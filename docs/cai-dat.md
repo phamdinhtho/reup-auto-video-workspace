@@ -1,0 +1,151 @@
+# Cài đặt, chạy và triển khai
+
+## Chọn cách dùng
+
+| Cách dùng | Dùng được | Cần cài |
+|---|---|---|
+| **Trên Vercel** (chế độ link trực tiếp) | Dán link, khám phá, dịch, phụ đề, phát video nhúng | `requirements.txt` (tự cài khi deploy) |
+| **Chạy trên máy cá nhân** | Tất cả như trên, cộng kênh đã lưu, tải về máy, chỉnh sửa video, lồng tiếng mp3 | Thêm ffmpeg; `requirements-local.txt` (giọng đọc); whisper.cpp (nhận dạng giọng nói, chỉ cần cho video không có phụ đề) |
+
+### Cài đủ để dùng mọi tính năng trên máy
+
+```bash
+brew install ffmpeg                          # chỉnh sửa video, lồng tiếng, ghép luồng
+pip install -r requirements-local.txt        # gồm edge-tts (giọng đọc); ./run-mac.sh tự làm bước này
+brew install whisper-cpp                     # tuỳ chọn: nhận dạng giọng nói tại máy
+```
+
+Hướng dẫn từng bước trên macOS ở mục [Chạy trên macOS](#chạy-trên-macos).
+
+Mô hình nhận dạng giọng nói tải ngay trong giao diện (nút "Tải mô hình nhận dạng giọng nói"), xem [tinh-nang.md](tinh-nang.md#lồng-tiếng-đa-ngôn-ngữ).
+
+## Chạy trên macOS
+
+### 1. Chuẩn bị (làm một lần)
+
+Mở **Terminal** (Cmd + Space, gõ "Terminal").
+
+**Có Homebrew** (hoặc cài theo hướng dẫn tại https://brew.sh):
+
+```bash
+brew install python git ffmpeg
+```
+
+**Không dùng Homebrew:** cài Python từ https://www.python.org/downloads/ (bộ cài macOS, bản 3.12 hoặc 3.13); chạy `xcode-select --install` để có git; ffmpeg là tuỳ chọn, tải bản dựng sẵn cho macOS tại https://ffmpeg.org/download.html và đặt `ffmpeg`, `ffprobe` vào `/usr/local/bin`.
+
+- `python`: cần Python 3.10 trở lên (kiểm tra bằng `python3 --version`). Bản `python3` có sẵn của macOS thường là 3.9, quá cũ; `./run-mac.sh` sẽ tự tìm bản mới hơn và báo rõ nếu không thấy.
+- `ffmpeg`: cần cho tab Chỉnh sửa và lồng tiếng. Không có ffmpeg thì các tính năng đó tự tắt, phần còn lại vẫn chạy.
+- Nếu hệ thống hỏi cài "Command Line Tools", hãy đồng ý.
+
+### 2. Lấy mã nguồn
+
+```bash
+git clone <địa-chỉ-repo> video-tool-workspace
+cd video-tool-workspace
+```
+
+(Nếu đã có thư mục dự án thì chỉ cần `cd` vào đó.)
+
+### 3. Chạy bằng một lệnh
+
+```bash
+./run-mac.sh
+```
+
+Script tự tạo môi trường ảo `.venv` nếu chưa có, cài thư viện (`requirements-local.txt`), mở server và tự bật trình duyệt tại **http://127.0.0.1:8000**. Dừng bằng `Ctrl + C`. Lần đầu có thể mất vài phút để cài thư viện.
+
+Tuỳ chọn: `PORT=9000 ./run-mac.sh` để đổi cổng, `NO_OPEN=1 ./run-mac.sh` để không tự mở trình duyệt. Nếu báo "permission denied", chạy `chmod +x run-mac.sh` một lần.
+
+Hãy mở trang bằng `127.0.0.1`, không dùng `localhost`: trên một số máy `localhost` trỏ nhầm sang một server khác đang chạy ở cổng đó.
+
+### 4. Chạy thủ công (nếu không dùng script)
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements-local.txt
+uvicorn backend.dev:app --host 127.0.0.1 --port 8000 --reload
+```
+
+`backend.dev` là bản chạy local: phục vụ cả giao diện (`public/`) lẫn API và tự nạp lại khi bạn sửa mã. Muốn chạy y hệt môi trường Vercel thì dùng `npx vercel dev` (hỏi đăng nhập lần đầu; `npx vercel dev --yes` để bỏ qua câu hỏi), mở http://localhost:3000; cách này không có các tính năng chỉ dành cho máy cá nhân.
+
+### 5. Kiểm tra nhanh
+
+- Mở http://127.0.0.1:8000, dán một link video rồi bấm "Phân tích".
+- http://127.0.0.1:8000/docs là trang thử API tự động của FastAPI.
+- `curl http://127.0.0.1:8000/api/edit/status` trả `{"enabled":true,...}` nếu ffmpeg đã sẵn sàng.
+
+### 6. Lỗi thường gặp khi chạy
+
+| Hiện tượng | Cách xử lý |
+|---|---|
+| `Address already in use` | Cổng đã bị chiếm: `PORT=8001 ./run-mac.sh`, hoặc tìm tiến trình bằng `lsof -i :8000` rồi `kill <PID>` |
+| `Không tìm thấy Python 3.10 trở lên` hoặc `python3: command not found` | `brew install python`, hoặc cài từ python.org, rồi mở lại Terminal |
+| `pip` báo lỗi khi cài thư viện | Dùng Python 3.12 hoặc 3.13: `PYTHON=python3.13 ./run-mac.sh` (xoá thư mục `.venv` cũ trước) |
+| Tab Chỉnh sửa báo "chỉ dùng khi chạy trên máy cá nhân và đã cài ffmpeg" | `brew install ffmpeg`, rồi khởi động lại server |
+| Lồng tiếng báo chưa cài giọng đọc | Chạy lại `./run-mac.sh` (script cài `edge-tts`) hoặc `pip install -r requirements-local.txt` |
+| Lồng tiếng báo chưa có bộ nhận dạng giọng nói | Chỉ cần cho video không có phụ đề: `brew install whisper-cpp` rồi bấm "Tải mô hình nhận dạng giọng nói" trong giao diện |
+| Trình duyệt hỏi quyền đọc clipboard khi bấm "Dán" | Chọn "Cho phép" |
+
+Xem các format yt-dlp thấy được của một link (dòng không ghi "video only"/"audio only" mới tải trực tiếp được):
+
+```bash
+source .venv/bin/activate
+yt-dlp -F "<link video>"
+```
+
+## Cookie (tuỳ chọn)
+
+Một số nền tảng chặn yêu cầu từ máy chủ nếu không có cookie: YouTube ("Sign in to confirm you're not a bot") và Douyin ("Fresh cookies are needed"). Cookie chỉ giúp **phân tích từng link**, không giúp khám phá TikTok/Douyin (thiếu extractor tìm kiếm).
+
+Xuất cookie bằng một tiện ích như "Get cookies.txt LOCALLY" (định dạng Netscape), rồi chọn một cách:
+
+| Cách | Dùng khi | Thiết lập |
+|---|---|---|
+| Biến môi trường `COOKIES_YOUTUBE`, `COOKIES_DOUYIN`, `COOKIES_TIKTOK`, `COOKIES_FACEBOOK` | Deploy trên Vercel | Dán nguyên nội dung cookies.txt vào biến môi trường của project (có thể viết một dòng, dùng `\n` thay dòng mới) |
+| File `cookies/<nền tảng>.txt` (chữ thường, ví dụ `cookies/youtube.txt`) | Chạy trên máy | Đặt file vào thư mục `cookies/` (đã nằm trong `.gitignore`) |
+| `COOKIES_FROM_BROWSER=chrome` | Chạy trên máy | Đọc thẳng từ Chrome đã đăng nhập, không áp dụng được trên Vercel |
+
+Lưu ý an toàn:
+- Cookie tương đương quyền đăng nhập tài khoản. Chỉ dùng **tài khoản phụ**, không dùng tài khoản chính.
+- Ai có quyền vào project Vercel đều đọc được biến môi trường. Cookie hết hạn thì phải xuất lại.
+- Nền tảng có thể khoá tài khoản khi thấy đăng nhập từ IP datacenter.
+- Website công khai nghĩa là mọi người dùng chung phiên đăng nhập của bạn; nên thêm rate limit (xem Mở rộng) trước khi mở rộng rãi.
+- Không bao giờ commit cookie. Cookie không được trả về trình duyệt hay ghi vào log.
+
+## Deploy
+
+Đẩy repo lên GitHub rồi import vào Vercel. Mỗi lần push sẽ tự deploy. `maxDuration` phụ thuộc gói Vercel, kiểm tra docs hiện tại và chỉnh trong `vercel.json`.
+
+### Gỡ cài đặt các thành phần của lồng tiếng
+
+whisper.cpp là **công cụ dòng lệnh** do Homebrew cài (không phải ứng dụng có giao diện nên không có trong Launchpad hay thư mục Applications); các lệnh nằm ở `/usr/local/bin/whisper-*`. Khi không dùng nữa:
+
+```bash
+brew uninstall whisper.cpp                       # gỡ whisper-cli, whisper-server...
+brew autoremove --dry-run                        # xem trước các gói phụ thuộc không còn cần (ggml, llama.cpp...)
+brew autoremove && brew cleanup                  # dọn thật sau khi đã xem danh sách
+rm -rf data/models                               # xoá mô hình đã tải (small ~470 MB, base ~150 MB)
+.venv/bin/pip uninstall edge-tts                 # gỡ giọng đọc (chỉ nằm trong .venv của dự án)
+```
+
+Sau khi gỡ, dự án vẫn chạy bình thường: tab Chỉnh sửa và lồng tiếng vẫn mở được, chỉ báo chưa có bộ nhận dạng giọng nói và gợi ý cài lại. Video YouTube có phụ đề vẫn lồng tiếng được vì không cần nhận dạng. `brew autoremove` có thể xoá cả gói bạn từng cài riêng mà không gói nào khác dùng, nên hãy xem kết quả của `--dry-run` trước.
+
+## Sự cố thường gặp
+
+| Vấn đề | Cách xử lý |
+|---|---|
+| Đột nhiên lỗi trên một nền tảng | Nền tảng đổi cấu trúc. Deploy lại để lấy yt-dlp mới nhất |
+| YouTube báo "Sign in to confirm you're not a bot" | IP Vercel bị chặn. Thử cấu hình cookie YouTube (mục Cookie), hoặc dùng VPS/proxy |
+| Timeout | Tăng `maxDuration` theo giới hạn gói |
+| Facebook báo cần đăng nhập | Video riêng tư/nhóm kín. Có thể thử cookie Facebook, không đảm bảo |
+| Tải ra lỗi 403 | Link gắn IP/header. Phân tích lại, hoặc dùng phương án VPS |
+| Chỉ tải được 360p/720p | Do chế độ link trực tiếp, xem phương án VPS |
+| TikTok còn watermark | Cập nhật yt-dlp |
+
+## Mở rộng
+
+- Phương án VPS: format tách luồng `bv*[height<=H]+ba`, ghép bằng ffmpeg, thêm `GET /api/download` trả `FileResponse`. Cần ffmpeg trên máy chủ, bật CORS nếu HTML ở domain khác.
+- Cache kết quả theo URL, rate limit theo IP.
+- Trả danh sách độ phân giải để người dùng chọn; tùy chọn chỉ tải audio (mp3, cần ffmpeg).
+- Đóng gói Docker (Python + ffmpeg).

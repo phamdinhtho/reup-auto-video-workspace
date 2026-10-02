@@ -1,0 +1,58 @@
+# API
+
+Toàn bộ endpoint do FastAPI phục vụ (xem [../backend/CLAUDE.md](../backend/CLAUDE.md) cho cấu trúc mã). Phần dưới đây mô tả hai endpoint chính; các endpoint còn lại được mô tả cùng tính năng của chúng trong [tinh-nang.md](tinh-nang.md).
+
+| Endpoint | Việc làm | Mô tả chi tiết |
+|---|---|---|
+| `POST /api/analyze` | Phân tích một link video | Bên dưới |
+| `GET /api/discover` | Khám phá video theo chủ đề | Bên dưới |
+| `POST /api/translate` | Dịch văn bản | [Dịch](tinh-nang.md#dịch-sang-tiếng-việt) |
+| `GET /api/subtitles` | Phụ đề YouTube | [Phụ đề](tinh-nang.md#phụ-đề-và-bản-dịch-tiếng-việt-youtube) |
+| `GET/POST/DELETE /api/profiles…` | Kênh đã lưu | [Kênh đã lưu](tinh-nang.md#kênh-đã-lưu-theo-dõi-kênh) |
+| `GET /api/download` | Tải qua server (chỉ chạy local) | [Tải về máy](tinh-nang.md#tải-về-máy-tải-qua-server) |
+| `/api/edit/…` | Chỉnh sửa video bằng ffmpeg (chỉ chạy local) | [Chỉnh sửa](tinh-nang.md#chỉnh-sửa-video-tab-chỉnh-sửa) |
+| `/api/dub/…`, `/api/stt/…` | Lồng tiếng và nhận dạng giọng nói (chỉ chạy local) | [Lồng tiếng](tinh-nang.md#lồng-tiếng-đa-ngôn-ngữ) |
+
+`POST /api/analyze`
+
+Request:
+
+```json
+{ "url": "https://www.tiktok.com/@user/video/123" }
+```
+
+Response 200:
+
+```json
+{
+  "platform": "TikTok",
+  "title": "...",
+  "thumbnail": "https://...",
+  "duration": 42,
+  "max_height": 1080,
+  "download_height": 1080,
+  "capped": false,
+  "ext": "mp4",
+  "direct_url": "https://..."
+}
+```
+
+Lỗi: `400` link không thuộc nền tảng hỗ trợ, `422` không phân tích được hoặc không có mp4 gộp sẵn. Nội dung lỗi nằm ở trường `detail`.
+
+`GET /api/discover` — khám phá video theo chủ đề (tab "Khám phá"):
+
+| Tham số | Giá trị | Mặc định |
+|---|---|---|
+| `q` | chủ đề, 1–100 ký tự (bắt buộc) | |
+| `region` | `vn`, `cn` | `vn` |
+| `platform` | `youtube`, `tiktok`, `douyin`, `bilibili` | `youtube` |
+| `sort` | `popular`, `new`, `relevance` | `popular` |
+| `period` | `any`, `hour`, `today`, `week`, `month`, `year` | `any` |
+| `limit` | 1–24 | 12 |
+| `query_lang` | `auto`, `none`, `en`, `zh-CN`, `ja`, `ko` | `auto` |
+
+`query_lang` là ngôn ngữ dịch từ khoá trước khi tìm: `auto` chỉ dịch tiếng Việt sang tiếng Trung ở khu vực `cn` (tên riêng/tiếng Anh giữ nguyên), `none` không dịch, các mã còn lại dịch sang ngôn ngữ đó nếu từ khoá chưa ở ngôn ngữ đó. Từ khoá thực sự dùng để tìm nằm ở `search_query`.
+
+Response 200: `{ region, platform, query, search_query, items: [{ id, title, thumbnail, duration, view_count, channel, url }] }`. Bấm một video trong danh sách sẽ điền `url` vào tab "Dán link" và gọi `/api/analyze`.
+
+Hiện **YouTube** (khu vực `vn`) và **Bilibili** (khu vực `cn`) hoạt động. YouTube dùng tìm kiếm qua yt-dlp. Bilibili dùng API tìm kiếm công khai với mã `buvid` ẩn danh (không cần đăng nhập hay API key), hỗ trợ đủ `sort`, `period`. Các video Bilibili trong danh sách chỉ xem/mở được trên Bilibili: video chỉ có luồng hình và tiếng tách riêng, và API chi tiết video bị chặn (412), nên `/api/analyze` trả lỗi giải thích. `tiktok` và `douyin` trả `501` kèm lý do: yt-dlp không lấy được danh sách TikTok (extractor bị đánh dấu hỏng), và Douyin không có tìm kiếm/hashtag (cookie không giúp phần này). Tổ hợp khu vực/nền tảng không hợp lệ trả `400`. Khu vực chỉ giả lập mã quốc gia khi gọi YouTube nên kết quả theo vùng mang tính tương đối.

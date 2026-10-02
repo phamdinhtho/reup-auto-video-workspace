@@ -24,6 +24,6 @@ async def api_subtitles(url: str = Query(..., max_length=500)):
         if "Sign in to confirm" in msg:
             raise HTTPException(
                 422,
-                "YouTube đang chặn yêu cầu từ máy chủ. Hãy thử lại sau hoặc cấu hình cookie YouTube (xem README).",
+                "YouTube đang chặn yêu cầu từ máy chủ. Hãy thử lại sau hoặc cấu hình cookie YouTube (xem docs/cai-dat.md, mục Cookie).",
             )
         raise HTTPException(422, f"Không lấy được phụ đề: {msg[:200]}")

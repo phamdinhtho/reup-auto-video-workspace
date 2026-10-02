@@ -44,7 +44,7 @@ async def api_dub_create(req: DubJob):
     if not v and not a:
         raise HTTPException(400, "Chưa chọn nguồn")
     if not req.cues and not (_stt_api_configured() or (WHISPER_BIN and _whisper_model_path().exists())):
-        raise HTTPException(400, "Video chưa có lời gốc và máy chưa có bộ nhận dạng giọng nói (xem README mục Lồng tiếng).")
+        raise HTTPException(400, "Video chưa có lời gốc và máy chưa có bộ nhận dạng giọng nói (xem docs/tinh-nang.md, mục Lồng tiếng).")
     job = _new_job("dub", req.name)
     threading.Thread(target=_run_dub_job, args=(job["id"], req, v, a), daemon=True).start()
     return {"id": job["id"]}

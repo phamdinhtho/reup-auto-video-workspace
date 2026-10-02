@@ -1,0 +1,128 @@
+# Tính năng
+
+Mô tả chi tiết từng tính năng của giao diện và API tương ứng. Cài đặt và gỡ cài đặt xem [cai-dat.md](cai-dat.md).
+
+- [Xem chi tiết và phát video](#xem-chi-tiết-và-phát-video)
+- [Kênh đã lưu (theo dõi kênh)](#kênh-đã-lưu-theo-dõi-kênh)
+- [Dịch sang tiếng Việt](#dịch-sang-tiếng-việt)
+- [Phụ đề và bản dịch tiếng Việt (YouTube)](#phụ-đề-và-bản-dịch-tiếng-việt-youtube)
+- [Tên file gợi ý](#tên-file-gợi-ý)
+- [Video nhiều lồng tiếng](#video-nhiều-lồng-tiếng)
+- [Tải về máy (tải qua server)](#tải-về-máy-tải-qua-server)
+- [Lồng tiếng đa ngôn ngữ](#lồng-tiếng-đa-ngôn-ngữ)
+- [Chỉnh sửa video (tab "Chỉnh sửa")](#chỉnh-sửa-video-tab-chỉnh-sửa)
+
+## Xem chi tiết và phát video
+
+Bấm một video trong tab Khám phá hoặc Kênh đã lưu sẽ mở khung chi tiết (ảnh, tiêu đề, kênh, lượt xem, link) thay vì chuyển sang phân tích ngay. Nút "Phân tích & tải" trong khung đó mới chuyển sang tab "Dán link" và phân tích. Nút ▶ phát video ngay trong khung bằng trình phát nhúng chính thức của YouTube, Bilibili và TikTok; video phát trực tiếp từ nền tảng, không đi qua server của bạn. Facebook và Douyin chưa có trình phát nhúng.
+
+## Kênh đã lưu (theo dõi kênh)
+
+Tab "Kênh đã lưu" lưu lại kênh/tác giả của các nền tảng để mở lại và xem video của họ. Có thể dán link kênh vào ô lưu, hoặc bấm "☆ Lưu kênh" ở một video (Khám phá hoặc kết quả phân tích).
+
+Dữ liệu lưu trong **file JSON cục bộ** `data/profiles.json` (đường dẫn đổi được bằng biến môi trường `PROFILES_FILE`; thư mục `data/` nằm trong `.gitignore`). Vì vậy tính năng chỉ dùng khi chạy trên máy cá nhân: trên Vercel hệ thống file không bền, lưu sẽ báo lỗi 503.
+
+| Endpoint | Việc làm |
+|---|---|
+| `GET /api/profiles` | Danh sách profile |
+| `POST /api/profiles` | Lưu kênh: `{ url, name?, avatar? }`; link phải là link kênh, không phải link video; trùng link thì trả lại profile cũ |
+| `DELETE /api/profiles/{id}` | Xoá profile |
+| `GET /api/profiles/{id}/videos?limit=` | Video mới nhất của kênh (mặc định 12, tối đa 24), cùng dạng với `/api/discover` |
+
+Link kênh hợp lệ: YouTube `/@tên`, `/channel/ID`, `/c/tên`, `/user/tên`; TikTok `/@tên`; Douyin `/user/ID`; Bilibili `space.bilibili.com/ID`; Facebook trang cá nhân (không phải link video/reel).
+
+Xem video của kênh chạy được với **YouTube** và **TikTok**. Bilibili (API bị chặn 412), Douyin (không có extractor) và Facebook (không lấy được danh sách) vẫn lưu được nhưng nút "Xem video" báo lý do.
+
+Mỗi profile gồm `id, platform, name, url, avatar, added_at` và hai trường dành sẵn cho luồng theo dõi video mới sau này: `last_checked_at` (lần kiểm tra gần nhất) và `seen_ids` (id video đã thấy). Hiện chưa có luồng tự kiểm tra, các trường này chưa được dùng.
+
+## Dịch sang tiếng Việt
+
+Giao diện có nút dịch tiêu đề video (tab Khám phá có ô "Dịch tiêu đề sang tiếng Việt", kết quả phân tích có nút "Dịch sang tiếng Việt"). Tab Khám phá có ô "Dịch từ khoá tìm kiếm" (Tự động, Không dịch, Anh, Trung, Nhật, Hàn); mặc định ở khu vực Trung Quốc chủ đề tiếng Việt được tự dịch sang tiếng Trung, tên riêng hoặc tiếng Anh giữ nguyên. Dịch bằng Google Translate dịch sát chữ (ví dụ "nhạc trẻ" thành "youth music"); muốn sát ngữ cảnh hơn hãy cấu hình nhà cung cấp AI bên dưới.
+
+`POST /api/translate` nhận `{ "texts": [...], "target": "vi" | "zh-CN" | "en" | "ja" | "ko" }` (tối đa 30 đoạn, mỗi đoạn tối đa 300 ký tự) và trả `{ "translations": [{ "text", "src" }] }`.
+
+Mặc định dùng endpoint công khai của Google Translate, không cần key (không chính thức nên có thể bị giới hạn lượt dùng). Muốn dịch tự nhiên hơn, cấu hình một nhà cung cấp AI tương thích giao thức chat completions kiểu OpenAI bằng biến môi trường:
+
+| Biến | Ý nghĩa |
+|---|---|
+| `TRANSLATE_API_KEY` | Khoá API của nhà cung cấp (bắt buộc để bật AI) |
+| `TRANSLATE_MODEL` | Tên model (bắt buộc), ví dụ `gpt-4o-mini` |
+| `TRANSLATE_API_BASE` | Địa chỉ API, mặc định `https://api.openai.com/v1` (đổi cho OpenRouter, Groq, DeepSeek, Ollama...) |
+
+AI lỗi hoặc trả sai định dạng thì tự quay về Google Translate. Khoá API chỉ nằm phía server. Endpoint dịch là công khai nên mỗi lượt dịch tốn quota/tiền của bạn; nên thêm rate limit trước khi mở rộng rãi.
+
+## Phụ đề và bản dịch tiếng Việt (YouTube)
+
+Trong khung chi tiết video YouTube có nút "📝 Phụ đề & bản dịch". Bấm vào sẽ lấy phụ đề gốc (ưu tiên bản người đăng tải theo ngôn ngữ video, nếu không có thì bản YouTube tự nhận dạng) và hiện hai tab:
+
+- **Tiếng Việt:** dùng phụ đề tiếng Việt do người đăng tải nếu có; nếu chưa có thì bấm "Dịch sang tiếng Việt" để dịch máy bằng bộ dịch của dự án (Google, hoặc AI nếu đã cấu hình). Chỉ dịch tối đa 300 dòng đầu mỗi video.
+- **Bản gốc:** phụ đề nguyên bản.
+
+Bấm vào một dòng để phát video từ mốc thời gian đó. Có nút "Tải .srt" và "Sao chép" cho tab đang xem. Kết quả được nhớ trong trang nên mở lại cùng video không phải tải/dịch lại.
+
+`GET /api/subtitles?url=` (chỉ link YouTube) trả `{ title, source: { lang, kind: "manual" | "auto", cues }, vi: { lang, kind: "manual", cues } | null }`; mỗi dòng phụ đề là `[bắt đầu (giây), độ dài (giây), nội dung]`, tối đa 1500 dòng. Bản tiếng Việt do chính YouTube tự dịch bị YouTube chặn (429) nên không dùng.
+
+Giới hạn: chỉ YouTube (Bilibili cần đăng nhập mới có phụ đề, TikTok hầu như không có). Video không có phụ đề thì báo "Video này không có phụ đề". YouTube có thể chặn hoặc giới hạn lượt lấy phụ đề từ máy chủ (xem [Cookie](cai-dat.md#cookie-tuỳ-chọn)). Dịch máy theo từng dòng nên kém tự nhiên hơn dịch bằng AI.
+
+## Tên file gợi ý
+
+Sau khi phân tích link, kết quả có dòng "Tên file": tiêu đề được đổi sang dạng chữ thường, bỏ dấu, nối bằng gạch dưới, ví dụ `[TRUYỆN AUDIO FULL] TÔI BỊ SA THẢI, NĂM PHÚT SAU CÔNG TY MẤT MỘT TỶ` thành `truyen_audio_full_toi_bi_sa_thai_nam_phut_sau_cong_ty_mat_mot_ty.mp4`. Tiêu đề không phải tiếng Việt sẽ được dịch sang tiếng Việt trước khi đổi. Có nút "Sao chép" để dán vào hộp thoại lưu file. Thuộc tính `download` của nút Tải xuống cũng được đặt theo tên này, nhưng trình duyệt bỏ qua với link khác domain nên thường vẫn phải đặt tên thủ công.
+
+## Video nhiều lồng tiếng
+
+Nếu video có nhiều luồng tiếng và mỗi luồng có khai báo ngôn ngữ (ví dụ video YouTube lồng tiếng tự động), kết quả phân tích có thêm mục "Video này có nhiều luồng lồng tiếng" với một nút tải cho mỗi ngôn ngữ (luồng m4a tốt nhất, luồng gốc xếp đầu). Dữ liệu nằm ở trường `audio_tracks` của `/api/analyze`: `[{ lang, ext, abr, default, url }]`, chỉ có khi từ 2 ngôn ngữ trở lên. Facebook thường không khai báo ngôn ngữ cho luồng tiếng nên mục này không hiện; link tiếng tải riêng có thể cần ghép lại với hình bằng ffmpeg.
+
+## Tải về máy (tải qua server)
+
+Link tải của CDN nằm ở domain khác nên trình duyệt bỏ qua thuộc tính `download` và chỉ mở file ở tab mới. Khi chạy trên máy cá nhân, kết quả phân tích có thêm `proxy_url`: nút Tải xuống trỏ tới `GET /api/download?t=<mã>&name=<tên>`, server phát lại file từ CDN kèm `Content-Disposition: attachment` nên trình duyệt tải thẳng về máy và lưu đúng tên gạch dưới. Áp dụng cả cho link tải hình/tiếng riêng và từng luồng lồng tiếng.
+
+- Mã tải chỉ đăng ký từ URL do kết quả phân tích sinh ra, hết hạn sau 30 phút; server không nhận URL tuỳ ý. Mã nằm trong bộ nhớ nên mất khi khởi động lại server (phân tích lại để lấy mã mới).
+- Tự tắt khi chạy trên Vercel (có biến `VERCEL`), khi đó nút Tải xuống mở link CDN như trước. Đặt `PROXY_DOWNLOAD=1` hoặc `0` để ép bật/tắt.
+- File đi qua máy chạy server nên tốn băng thông và thời gian của máy đó. Link YouTube vẫn gắn với IP nên chỉ tải được từ IP của máy phân tích.
+
+## Lồng tiếng đa ngôn ngữ
+
+Nút "🎙 Lồng tiếng mp3" ở kết quả phân tích tạo các file mp3 lồng tiếng sang tối đa 6 ngôn ngữ (Việt, Anh, Trung, Nhật, Hàn, Pháp, Đức, Tây Ban Nha, Bồ Đào Nha, Nga, Thái, Indonesia, Ý, Ả Rập, Hindi, Thổ Nhĩ Kỳ, Ba Lan, Hà Lan, Mã Lai). Chỉ chạy khi dùng trên máy cá nhân (cùng điều kiện với chỉnh sửa video).
+
+Chuỗi xử lý: **lời gốc → dịch → đọc thành tiếng → khớp thời lượng → ghép**.
+
+1. **Lời gốc:** dùng phụ đề YouTube nếu có; không thì **nhận dạng giọng nói** (xem bên dưới). Có thể buộc luôn nhận dạng giọng nói.
+2. **Dịch:** dùng lại bộ dịch của dự án (Google hoặc AI đã cấu hình, xem mục Dịch).
+3. **Đọc:** giọng tổng hợp `edge-tts` (giọng neural của Microsoft Edge, miễn phí, không chính thức, cần mạng), chọn giọng nữ hoặc nam.
+4. **Khớp thời lượng:** mỗi câu được đặt đúng mốc của lời gốc; câu đọc dài hơn khoảng cho phép thì được tăng tốc tối đa 1,8 lần và được tràn sang khoảng lặng phía sau.
+5. **Kết quả:** mỗi ngôn ngữ một file **mp3** riêng (gắn thẻ ngôn ngữ) kèm phụ đề `.srt` đã dịch. Tuỳ chọn (không bật sẵn): đóng gói tất cả vào một file `.zip`, và/hoặc ghép thêm các luồng tiếng vào một file mp4 (luồng gốc đứng đầu, mỗi ngôn ngữ một luồng gắn mã ngôn ngữ và tên). File lưu 3 giờ.
+
+**Cài đặt:**
+- Giọng đọc: `pip install -r requirements-local.txt` (thêm `edge-tts`).
+- Nhận dạng giọng nói (chỉ cần cho video không có phụ đề), chọn một:
+  - Tại máy: `brew install whisper-cpp`, rồi bấm "Tải mô hình nhận dạng giọng nói" trong giao diện (mô hình `small`, khoảng 470 MB, lưu ở `data/models/`). Đo thật trên máy Intel i7 đời 2014: `small` chạy xấp xỉ 1 lần thời lượng video (53 giây âm thanh mất 51 giây) và nhận dạng tiếng Việt khá chính xác; `base` (150 MB) nhanh gấp 3 nhưng sai nhiều với tiếng Việt ("Xin chào" thành "Phim chào"). Đặt `WHISPER_MODEL_NAME=base|tiny|small` để đổi, hoặc `WHISPER_MODEL=/đường/dẫn/ggml-xxx.bin` để dùng mô hình có sẵn.
+  - API kiểu OpenAI: đặt `TRANSCRIBE_API_KEY` (tuỳ chọn `TRANSCRIBE_MODEL`, mặc định `whisper-1`, và `TRANSCRIBE_API_BASE`). Âm thanh được cắt thành các đoạn 10 phút để gửi.
+
+Nhận dạng giọng nói còn dùng được ở tab Chỉnh sửa: chọn nguồn phụ đề "Nhận dạng giọng nói (tự động)", sửa lại lỗi nhận dạng trên timeline rồi mới xuất.
+
+Hạn chế: tiếng Việt thường dài hơn tiếng gốc nên đọc sẽ nhanh hơn; giọng đọc chung chung, không giữ giọng người gốc; nhạc nền và tiếng động của luồng gốc chỉ còn ở luồng gốc (các luồng lồng tiếng chỉ có giọng đọc); chất lượng nhận dạng phụ thuộc độ rõ của giọng; bản dịch từng dòng bằng Google kém tự nhiên hơn AI; tối đa 600 dòng mỗi video. Hãy cân nhắc bản quyền của video gốc.
+
+API (đều trả 503 nếu tắt): `GET /api/dub/status`, `POST /api/dub/jobs`, `GET /api/dub/jobs/{id}/files/{key}`, `POST /api/stt/jobs`, `POST /api/stt/model`; tiến độ và huỷ dùng chung `GET|DELETE /api/edit/jobs/{id}`.
+
+Cách gỡ whisper.cpp, mô hình và `edge-tts` khi không dùng nữa: xem [cai-dat.md](cai-dat.md#gỡ-cài-đặt-các-thành-phần-của-lồng-tiếng).
+
+## Chỉnh sửa video (tab "Chỉnh sửa")
+
+Giao diện kiểu trình dựng video cơ bản, xử lý bằng **ffmpeg trên máy bạn**; chỉ dùng khi chạy local và đã cài ffmpeg (tự tắt khi có biến `VERCEL`, hoặc đặt `EDITOR=0`).
+
+- **Nguồn:** video vừa phân tích (nút "✂ Chỉnh sửa" ở kết quả), file bạn tải lên (tối đa 2 GB), hoặc chỉ phụ đề không cần video.
+- **Khung xem trước:** phát/tạm dừng, tua; video vừa phân tích xem trước được nhờ đường tải qua server có hỗ trợ tua (Range). Video YouTube tách hình/tiếng được phát bằng hai luồng đồng bộ.
+- **Timeline:** thước thời gian, track Video (có hai tay nắm kéo để cắt đầu/cuối, vùng bị cắt bỏ được làm tối), track Tiếng, track Phụ đề (các khối vàng, bấm để chọn và sửa chữ/thời gian). Bấm hoặc kéo trên timeline để tua. Phím tắt: Space phát/dừng, `I` đặt đầu, `O` đặt cuối, ←/→ tua 0,5 giây (Shift: 5 giây).
+- **Phụ đề:** nguồn là tiếng Việt (có sẵn/dịch máy), bản gốc (YouTube) hoặc file `.srt`/`.vtt`; sửa trực tiếp từng dòng, thêm dòng tại vị trí đang xem; chữ hiện ngay trên khung xem trước. Cách dùng: nhúng mềm vào mp4 (bật/tắt được), đốt lên hình, hoặc xuất file `.srt` riêng (đã dời mốc theo đoạn cắt). Nguồn "Chỉ phụ đề" xuất `.srt` mà không cần video.
+- **Logo:** tải PNG/JPG/WebP, **kéo thả trên khung xem trước** để đặt vị trí (khớp với kết quả xuất), chỉnh kích thước (5–40% chiều rộng video) và độ đậm.
+- **Tắt tiếng:** nút 🔊/🔇 cạnh nút phát (phím `M`) hoặc ô "Tắt tiếng" trong bảng Clip; áp dụng cho cả xem trước và file xuất (mp4 không có âm thanh, track Tiếng hiện "Đã tắt tiếng"). Không dùng được khi xuất mp3/m4a.
+- **Tiếng lồng:** với video có nhiều ngôn ngữ, chọn tiếng muốn dùng (xem trước và xuất đúng tiếng đó).
+- **Xuất:** mp4, hoặc chỉ âm thanh mp3/m4a; có thanh phần trăm thật và nút Huỷ. Mặc định cắt nhanh bằng cách chép luồng (mốc cắt có thể lệch theo khung hình khoá); tick "Cắt chính xác" để mã hoá lại.
+
+Lưu ý: đốt phụ đề lên hình cần ffmpeg có libass (`ffmpeg -filters | grep subtitles`); nếu thiếu, giao diện tự khoá tuỳ chọn này (nhúng mềm và file `.srt` riêng vẫn dùng được). Chèn logo, đốt phụ đề hoặc cắt chính xác sẽ mã hoá lại video nên chậm và tốn CPU. File kết quả lưu ở `data/edit/` và được giữ 1 giờ (file tải lên 6 giờ).
+
+API (đều trả 503 nếu tắt): `GET /api/edit/status`, `POST /api/edit/upload?name=` (thân là nội dung file), `POST /api/edit/jobs`, `GET|DELETE /api/edit/jobs/{id}`, `GET /api/edit/jobs/{id}/file`, `GET /api/edit/jobs/{id}/subtitles`. Logo nhận `x`, `y` (0..1) để đặt vị trí tuỳ ý, hoặc `position` (4 góc).
+
+## Biểu tượng nền tảng
+
+Biểu tượng YouTube, TikTok, Facebook, Bilibili trong `public/icons.svg` lấy từ [Simple Icons](https://simpleicons.org) (CC0 1.0). Logo là nhãn hiệu của chủ sở hữu, chỉ dùng để chỉ ra nền tảng được hỗ trợ và không hàm ý được các nền tảng này bảo trợ. Douyin không có trong bộ icon nên dùng chữ "抖".

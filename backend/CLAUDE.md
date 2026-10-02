@@ -7,6 +7,7 @@ Backend FastAPI. Ngữ cảnh chung xem [../CLAUDE.md](../CLAUDE.md). `../api/in
 ```
 backend/
 ├── main.py          # tạo app, include các router
+├── dev.py           # bản chạy local: main.app + phục vụ public/ (không dùng trên Vercel)
 ├── config.py        # hằng số dùng chung: ROOT, PLATFORMS, MAX_HEIGHT_LIMIT, BILIBILI_UA
 ├── schemas.py       # mô hình pydantic của yêu cầu (AnalyzeRequest, EditJob, DubJob...)
 ├── routes/          # chỉ chứa route: nhận yêu cầu, kiểm tra, gọi service, trả JSON/HTTPException
@@ -47,7 +48,7 @@ Quy ước: route mỏng, logic nằm ở `services/`; services không import t�
 - Giữ format string không có dấu `+` (không có ffmpeg). Trần 1080p nằm ở `MAX_HEIGHT_LIMIT`.
 - Giữ `cachedir: False`; hệ thống file của function chỉ ghi được `/tmp`.
 - Không đọc/ghi file video trong function. Cookie chỉ lấy qua `cookie_opts(platform)`; không in, không log, không đưa giá trị cookie vào response hay thông báo lỗi.
-- Thêm trường vào response thì cập nhật `render()` ở frontend và mục "Hợp đồng API" trong README.
+- Thêm trường vào response thì cập nhật `render()` ở frontend và mục "Hợp đồng API" trong CLAUDE.md gốc và `docs/api.md`.
 - Thông báo lỗi và comment bằng tiếng Việt.
 - Dependency mới thêm vào `../requirements.txt`; không ghim yt-dlp.
 

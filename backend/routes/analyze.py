@@ -25,7 +25,7 @@ async def api_analyze(req: AnalyzeRequest):
             raise HTTPException(
                 422,
                 "YouTube đang chặn yêu cầu từ máy chủ (yêu cầu xác minh không phải bot). "
-                "Hãy thử video khác hoặc cấu hình cookie YouTube (xem README).",
+                "Hãy thử video khác hoặc cấu hình cookie YouTube (xem docs/cai-dat.md, mục Cookie).",
             )
         if platform == "Bilibili":
             raise HTTPException(
@@ -36,7 +36,7 @@ async def api_analyze(req: AnalyzeRequest):
         if "cookies" in str(e).lower() and platform == "Douyin":
             raise HTTPException(
                 422,
-                "Douyin cần cookie để phân tích video. Hãy cấu hình cookie Douyin (xem README).",
+                "Douyin cần cookie để phân tích video. Hãy cấu hình cookie Douyin (xem docs/cai-dat.md, mục Cookie).",
             )
         raise HTTPException(422, f"Không phân tích được video: {e}")
     if not data["direct_url"] and not data["split"]:

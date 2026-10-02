@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Tool tải video YouTube / TikTok / Facebook / Douyin / Bilibili. Người dùng dán URL, backend phân tích bằng yt-dlp, trình duyệt tải thẳng từ CDN. Chi tiết xem [README.md](README.md).
+Tool tải video YouTube / TikTok / Facebook / Douyin / Bilibili. Người dùng dán URL, backend phân tích bằng yt-dlp, trình duyệt tải thẳng từ CDN. Giới thiệu xem [README.md](README.md); cài đặt, tính năng và API chi tiết ở [docs/](docs/).
 
 ## Kiến trúc
 
@@ -26,7 +26,7 @@ Tool tải video YouTube / TikTok / Facebook / Douyin / Bilibili. Người dùng
 
 Response `/api/analyze`: `platform, title, thumbnail, duration, max_height, download_height, capped, ext, direct_url`. Lỗi trả `{"detail": "..."}` với 400 (link không hỗ trợ) hoặc 422 (phân tích thất bại / không có mp4 gộp sẵn). Đổi tên trường phải sửa cả `render()` trong `index.html`.
 
-Response `/api/discover`: `region, platform, query, items[{id,title,thumbnail,duration,view_count,channel,url}]`; frontend phụ thuộc qua `renderDiscover()`. Chỉ YouTube (vn) và Bilibili (cn) hoạt động; TikTok/Douyin trả 501 có chủ đích (xem README). Bilibili khám phá được nhưng không phân tích/tải được (chỉ có luồng DASH tách riêng, API chi tiết trả 412). URL tìm kiếm do server tự dựng với domain cố định, không nhận URL từ người dùng, nên không cần `detect_platform` ở endpoint này. Dịch: `POST /api/translate` (`translate_texts`) dùng Google Translate mặc định, hoặc AI tương thích OpenAI nếu có `TRANSLATE_API_KEY` + `TRANSLATE_MODEL`; khoá chỉ ở server, văn bản cần dịch là dữ liệu không tin cậy, luôn gán bằng `textContent`. Cookie không giúp lấy danh sách Douyin/TikTok (thiếu extractor tìm kiếm), chỉ giúp phân tích từng link.
+Response `/api/discover`: `region, platform, query, items[{id,title,thumbnail,duration,view_count,channel,url}]`; frontend phụ thuộc qua `renderDiscover()`. Chỉ YouTube (vn) và Bilibili (cn) hoạt động; TikTok/Douyin trả 501 có chủ đích (xem docs/api.md). Bilibili khám phá được nhưng không phân tích/tải được (chỉ có luồng DASH tách riêng, API chi tiết trả 412). URL tìm kiếm do server tự dựng với domain cố định, không nhận URL từ người dùng, nên không cần `detect_platform` ở endpoint này. Dịch: `POST /api/translate` (`translate_texts`) dùng Google Translate mặc định, hoặc AI tương thích OpenAI nếu có `TRANSLATE_API_KEY` + `TRANSLATE_MODEL`; khoá chỉ ở server, văn bản cần dịch là dữ liệu không tin cậy, luôn gán bằng `textContent`. Cookie không giúp lấy danh sách Douyin/TikTok (thiếu extractor tìm kiếm), chỉ giúp phân tích từng link.
 
 Profile (kênh đã lưu): `GET/POST /api/profiles`, `DELETE /api/profiles/{id}`, `GET /api/profiles/{id}/videos`. Lưu ở file JSON cục bộ `data/profiles.json` (`PROFILES_FILE`), không commit; chỉ dùng khi chạy trên máy cá nhân (Vercel không bền → 503). Link luôn qua `normalize_profile_url` (whitelist + đúng dạng link kênh) cả khi lưu lẫn khi dùng. `last_checked_at` và `seen_ids` là trường dành sẵn cho luồng theo dõi video mới; khi làm luồng đó hãy dùng lại `list_profile_videos` và các trường này. Danh sách video của kênh chỉ chạy cho YouTube và TikTok.
 
@@ -45,14 +45,16 @@ Lồng tiếng và nhận dạng giọng nói (`/api/dub/*`, `/api/stt/*`): cùn
 ## Chạy và kiểm tra
 
 ```bash
-source .venv/bin/activate          # .venv đã có, không commit
-uvicorn api.index:app --reload     # cần: pip install uvicorn (chạy từ thư mục gốc)
+./run-mac.sh                       # một lệnh: tạo .venv, cài thư viện, chạy http://127.0.0.1:8000
+# hoặc thủ công (từ thư mục gốc):
+source .venv/bin/activate
+uvicorn backend.dev:app --reload   # backend.dev = app + phục vụ public/; api.index:app chỉ có API
 ```
 
 `vercel dev` chạy cả web và API (cần cài Vercel CLI). Không có bộ test tự động; kiểm tra nhanh `detect_platform` và `/api/analyze` bằng `fastapi.testclient`. Việc phân tích video thật cần mạng và có thể bị YouTube chặn.
 
 ## Không nên làm
 
-- Không thêm endpoint tải file qua server trên Vercel. Nhu cầu 1080p đầy đủ → phương án VPS/Docker có ffmpeg (xem README, mục Mở rộng), tách khỏi bản Vercel.
+- Không thêm endpoint tải file qua server trên Vercel. Nhu cầu 1080p đầy đủ → phương án VPS/Docker có ffmpeg (xem docs/cai-dat.md, mục Mở rộng), tách khỏi bản Vercel.
 - Không commit `.venv/`, `.vercel/`, `cookies/`, giá trị cookie hay thông tin tài khoản.
 - Không dùng tài khoản chính cho cookie; chỉ dùng tài khoản phụ. Không hứa hỗ trợ video riêng tư/nhóm kín.
