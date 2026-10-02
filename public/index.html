@@ -3,74 +3,490 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Tải video</title>
+  <meta name="description" content="Dán link YouTube, TikTok hoặc Facebook để phân tích và tải video tối đa 1080p.">
+  <title>Tải video nhanh</title>
   <style>
-    body { font-family: system-ui, sans-serif; max-width: 640px; margin: 40px auto; padding: 0 16px; }
-    .row { display: flex; gap: 8px; }
-    input { flex: 1; padding: 10px; font-size: 16px; }
-    button { padding: 10px 16px; font-size: 16px; cursor: pointer; }
-    #result { margin-top: 24px; display: none; }
-    #thumb { max-width: 100%; border-radius: 8px; }
-    .badge { display: inline-block; padding: 2px 10px; border-radius: 12px; background: #e8f0fe; font-weight: 600; }
-    .note { color: #b45309; }
-    .hint { color: #6b7280; font-size: 14px; }
-    .error { color: #b91c1c; margin-top: 12px; }
-    a.dl { display: inline-block; margin-top: 12px; padding: 10px 18px; background: #16a34a; color: #fff; border-radius: 6px; text-decoration: none; }
+    :root {
+      --bg: #f6f7fb;
+      --surface: #ffffff;
+      --text: #111827;
+      --muted: #6b7280;
+      --border: #e5e7eb;
+      --primary: #4f46e5;
+      --primary-hover: #4338ca;
+      --success: #16a34a;
+      --success-hover: #15803d;
+      --warn-bg: #fef3c7;
+      --warn-text: #92400e;
+      --error-bg: #fee2e2;
+      --error-text: #b91c1c;
+      --chip-bg: #eef2ff;
+      --chip-text: #4338ca;
+      --shadow: 0 1px 2px rgba(0,0,0,.04), 0 8px 24px rgba(17,24,39,.06);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0b0f1a;
+        --surface: #151b2b;
+        --text: #e5e7eb;
+        --muted: #9ca3af;
+        --border: #263047;
+        --primary: #818cf8;
+        --primary-hover: #a5b4fc;
+        --success: #22c55e;
+        --success-hover: #4ade80;
+        --warn-bg: #3b2f0b;
+        --warn-text: #fcd34d;
+        --error-bg: #3b1212;
+        --error-text: #fca5a5;
+        --chip-bg: #232a4a;
+        --chip-text: #c7d2fe;
+        --shadow: 0 1px 2px rgba(0,0,0,.4), 0 8px 24px rgba(0,0,0,.35);
+      }
+    }
+
+    * { box-sizing: border-box; }
+    html { -webkit-text-size-adjust: 100%; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      line-height: 1.5;
+    }
+    .wrap { max-width: 720px; margin: 0 auto; padding: 32px 16px 56px; }
+
+    header { text-align: center; margin-bottom: 24px; }
+    header h1 { margin: 0 0 6px; font-size: 28px; letter-spacing: -.01em; }
+    header p { margin: 0; color: var(--muted); }
+    .platforms { display: flex; justify-content: center; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
+    .chip {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 3px 12px; border-radius: 999px;
+      background: var(--chip-bg); color: var(--chip-text);
+      font-size: 13px; font-weight: 600;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      box-shadow: var(--shadow);
+      padding: 16px;
+    }
+
+    .input-row { display: flex; gap: 8px; }
+    .input-wrap { position: relative; flex: 1; min-width: 0; }
+    input[type="url"] {
+      width: 100%;
+      padding: 12px 40px 12px 14px;
+      font-size: 16px;
+      color: var(--text);
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      outline: none;
+    }
+    input[type="url"]:focus { border-color: var(--primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 25%, transparent); }
+    #clear {
+      position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+      width: 28px; height: 28px; border: 0; border-radius: 50%;
+      background: transparent; color: var(--muted); font-size: 20px; line-height: 1;
+      cursor: pointer; display: none;
+    }
+    #clear:hover { background: var(--border); }
+
+    button { font: inherit; }
+    .btn {
+      padding: 12px 18px; border: 0; border-radius: 10px;
+      font-size: 16px; font-weight: 600; cursor: pointer;
+      color: #fff; background: var(--primary);
+      white-space: nowrap;
+    }
+    .btn:hover:not(:disabled) { background: var(--primary-hover); }
+    .btn:disabled { opacity: .6; cursor: progress; }
+    .btn.secondary { background: transparent; color: var(--text); border: 1px solid var(--border); }
+    .btn.secondary:hover:not(:disabled) { background: var(--bg); }
+    .btn.small { padding: 6px 12px; font-size: 14px; }
+
+    .actions { display: flex; gap: 8px; margin-top: 10px; }
+    .hint { color: var(--muted); font-size: 14px; }
+
+    .error {
+      display: none; margin-top: 14px; padding: 10px 14px;
+      background: var(--error-bg); color: var(--error-text);
+      border-radius: 10px; font-size: 15px; word-break: break-word;
+    }
+
+    /* Loading skeleton */
+    #loading { display: none; margin-top: 20px; }
+    .skeleton { background: linear-gradient(90deg, var(--border) 25%, var(--bg) 50%, var(--border) 75%); background-size: 200% 100%; animation: shimmer 1.2s infinite; border-radius: 8px; }
+    @keyframes shimmer { to { background-position: -200% 0; } }
+    .sk-thumb { aspect-ratio: 16 / 9; width: 100%; }
+    .sk-line { height: 16px; margin-top: 12px; }
+    .sk-line.short { width: 55%; }
+
+    /* Result */
+    #result { display: none; margin-top: 20px; }
+    .thumb-box { position: relative; background: #000; border-radius: 10px; overflow: hidden; aspect-ratio: 16 / 9; }
+    .thumb-box img { width: 100%; height: 100%; object-fit: contain; display: block; }
+    .thumb-box .no-thumb { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; color: #9ca3af; font-size: 14px; }
+    #duration {
+      position: absolute; right: 8px; bottom: 8px;
+      background: rgba(0,0,0,.75); color: #fff;
+      padding: 1px 7px; border-radius: 6px; font-size: 13px; font-variant-numeric: tabular-nums;
+    }
+    #title { margin: 14px 0 10px; font-size: 18px; line-height: 1.35; word-break: break-word; }
+    .meta { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .badge { padding: 2px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; background: var(--chip-bg); color: var(--chip-text); }
+    .badge.warn { background: var(--warn-bg); color: var(--warn-text); }
+
+    .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
+    .stat { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
+    .stat .label { font-size: 13px; color: var(--muted); }
+    .stat .value { font-size: 20px; font-weight: 700; }
+    #cap { display: none; margin-top: 10px; padding: 8px 12px; background: var(--warn-bg); color: var(--warn-text); border-radius: 10px; font-size: 14px; }
+
+    .result-actions { display: flex; gap: 8px; margin-top: 16px; flex-wrap: wrap; }
+    a.dl {
+      flex: 1; min-width: 160px; text-align: center;
+      padding: 12px 18px; border-radius: 10px;
+      background: var(--success); color: #fff; font-weight: 700; font-size: 16px;
+      text-decoration: none;
+    }
+    a.dl:hover { background: var(--success-hover); }
+
+    /* History */
+    #history-card { display: none; margin-top: 20px; }
+    .history-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+    .history-head h2 { margin: 0; font-size: 16px; }
+    #history { list-style: none; margin: 0; padding: 0; }
+    #history li { border-top: 1px solid var(--border); }
+    #history li:first-child { border-top: 0; }
+    #history button {
+      width: 100%; text-align: left; background: none; border: 0; padding: 10px 2px;
+      color: var(--text); cursor: pointer; display: flex; gap: 10px; align-items: center;
+    }
+    #history button:hover .h-title { text-decoration: underline; }
+    .h-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+    /* Guide / FAQ */
+    .guide { margin-top: 28px; }
+    .guide h2 { font-size: 18px; margin: 0 0 12px; }
+    details { border: 1px solid var(--border); background: var(--surface); border-radius: 10px; padding: 10px 14px; margin-bottom: 8px; }
+    summary { cursor: pointer; font-weight: 600; }
+    details p { margin: 8px 0 0; color: var(--muted); font-size: 15px; }
+    ol.steps { color: var(--muted); padding-left: 20px; margin: 0 0 18px; }
+
+    footer { margin-top: 28px; text-align: center; color: var(--muted); font-size: 13px; }
+
+    #toast {
+      position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%) translateY(20px);
+      background: #111827; color: #fff; padding: 8px 16px; border-radius: 999px;
+      font-size: 14px; opacity: 0; pointer-events: none; transition: all .25s;
+    }
+    #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+    @media (max-width: 480px) {
+      header h1 { font-size: 24px; }
+      .input-row { flex-direction: column; }
+      .btn#btn { width: 100%; }
+    }
   </style>
 </head>
 <body>
-  <h2>Tải video từ link</h2>
-  <div class="row">
-    <input id="url" placeholder="Dán link YouTube / TikTok / Facebook">
-    <button id="btn">Phân tích</button>
-  </div>
-  <div id="error" class="error"></div>
+  <div class="wrap">
+    <header>
+      <h1>Tải video nhanh</h1>
+      <p>Dán link, xem thông tin video và tải về tối đa 1080p.</p>
+      <div class="platforms">
+        <span class="chip">YouTube</span>
+        <span class="chip">TikTok</span>
+        <span class="chip">Facebook</span>
+      </div>
+    </header>
 
-  <div id="result">
-    <p>Nền tảng: <span id="platform" class="badge"></span></p>
-    <img id="thumb" alt="">
-    <h3 id="title"></h3>
-    <p>Độ phân giải tối đa của video: <b id="maxh"></b></p>
-    <p>Sẽ tải ở: <b id="dlh"></b> <span id="cap" class="note"></span></p>
-    <a id="download" class="dl" href="#" target="_blank" rel="noopener noreferrer" download>Tải xuống</a>
-    <p class="hint">Nếu video mở ra trong tab mới thay vì tải về, hãy bấm chuột phải (hoặc giữ lâu trên điện thoại) và chọn "Lưu video".</p>
+    <main>
+      <section class="card">
+        <form id="form" class="input-row" autocomplete="off">
+          <div class="input-wrap">
+            <input id="url" type="url" inputmode="url" placeholder="Dán link YouTube / TikTok / Facebook" aria-label="Link video" required>
+            <button id="clear" type="button" aria-label="Xoá link">&times;</button>
+          </div>
+          <button id="btn" class="btn" type="submit">Phân tích</button>
+        </form>
+        <div class="actions">
+          <button id="paste" class="btn secondary small" type="button">Dán từ clipboard</button>
+          <span id="detected" class="hint" style="align-self:center"></span>
+        </div>
+        <div id="error" class="error" role="alert"></div>
+
+        <div id="loading" aria-live="polite">
+          <div class="skeleton sk-thumb"></div>
+          <div class="skeleton sk-line"></div>
+          <div class="skeleton sk-line short"></div>
+        </div>
+
+        <div id="result">
+          <div class="thumb-box">
+            <img id="thumb" alt="" referrerpolicy="no-referrer">
+            <div id="no-thumb" class="no-thumb">Không có ảnh xem trước</div>
+            <span id="duration"></span>
+          </div>
+          <h3 id="title"></h3>
+          <div class="meta">
+            <span id="platform" class="badge"></span>
+            <span id="ext" class="badge"></span>
+          </div>
+          <div class="stats">
+            <div class="stat"><div class="label">Độ phân giải tối đa</div><div id="maxh" class="value"></div></div>
+            <div class="stat"><div class="label">Sẽ tải ở</div><div id="dlh" class="value"></div></div>
+          </div>
+          <div id="cap"></div>
+          <div class="result-actions">
+            <a id="download" class="dl" href="#" target="_blank" rel="noopener noreferrer" download>Tải xuống</a>
+            <button id="copy" class="btn secondary" type="button">Sao chép link tải</button>
+          </div>
+          <p class="hint">Nếu video mở ra trong tab mới thay vì tải về, hãy bấm chuột phải (hoặc giữ lâu trên điện thoại) và chọn "Lưu video".</p>
+        </div>
+      </section>
+
+      <section id="history-card" class="card">
+        <div class="history-head">
+          <h2>Gần đây</h2>
+          <button id="clear-history" class="btn secondary small" type="button">Xoá lịch sử</button>
+        </div>
+        <ul id="history"></ul>
+      </section>
+
+      <section class="guide">
+        <h2>Hướng dẫn</h2>
+        <ol class="steps">
+          <li>Sao chép link video từ YouTube, TikTok hoặc Facebook.</li>
+          <li>Dán vào ô phía trên rồi bấm "Phân tích".</li>
+          <li>Kiểm tra độ phân giải, sau đó bấm "Tải xuống".</li>
+        </ol>
+        <details>
+          <summary>Vì sao video không đạt 1080p?</summary>
+          <p>Công cụ chỉ lấy file đã gộp sẵn hình và tiếng để tải thẳng từ máy chủ của nền tảng. YouTube và Facebook thường chỉ gộp sẵn ở chất lượng thấp hơn, còn bản 1080p tách riêng hình và tiếng.</p>
+        </details>
+        <details>
+          <summary>Bấm tải ra lỗi hoặc link hết hạn?</summary>
+          <p>Link tải có hạn dùng ngắn và có thể gắn với IP lúc phân tích. Hãy bấm "Phân tích" lại để lấy link mới.</p>
+        </details>
+        <details>
+          <summary>Video riêng tư hoặc cần đăng nhập?</summary>
+          <p>Không hỗ trợ video riêng tư, nhóm kín hoặc bị giới hạn độ tuổi. YouTube đôi khi cũng chặn yêu cầu từ máy chủ.</p>
+        </details>
+      </section>
+    </main>
+
+    <footer>
+      Chỉ dùng cho nội dung của bạn hoặc nội dung được phép tải. Video thuộc bản quyền của người đăng.
+    </footer>
   </div>
+
+  <div id="toast" role="status"></div>
 
   <script>
     const $ = (id) => document.getElementById(id);
+    const HISTORY_KEY = "video-tool-history";
+    const HISTORY_MAX = 8;
 
-    $("btn").addEventListener("click", async () => {
+    const PLATFORMS = {
+      YouTube: ["youtube.com", "youtu.be"],
+      TikTok: ["tiktok.com"],
+      Facebook: ["facebook.com", "fb.watch", "fb.com"],
+    };
+
+    function detectPlatform(value) {
+      let u;
+      try { u = new URL(value); } catch { return null; }
+      if (!["http:", "https:"].includes(u.protocol)) return null;
+      const host = u.hostname.toLowerCase();
+      for (const [name, domains] of Object.entries(PLATFORMS)) {
+        if (domains.some((d) => host === d || host.endsWith("." + d))) return name;
+      }
+      return null;
+    }
+
+    function formatDuration(sec) {
+      if (!sec && sec !== 0) return "";
+      sec = Math.round(sec);
+      const h = Math.floor(sec / 3600);
+      const m = Math.floor((sec % 3600) / 60);
+      const s = sec % 60;
+      const pad = (n) => String(n).padStart(2, "0");
+      return h ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
+    }
+
+    let toastTimer;
+    function toast(msg) {
+      const t = $("toast");
+      t.textContent = msg;
+      t.classList.add("show");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => t.classList.remove("show"), 2000);
+    }
+
+    function showError(msg) {
+      const el = $("error");
+      el.textContent = msg;
+      el.style.display = msg ? "block" : "none";
+    }
+
+    /* ----- Lịch sử (localStorage, có thể không dùng được) ----- */
+    function loadHistory() {
+      try { return JSON.parse(localStorage.getItem(HISTORY_KEY)) || []; } catch { return []; }
+    }
+    function saveHistory(list) {
+      try { localStorage.setItem(HISTORY_KEY, JSON.stringify(list)); } catch {}
+    }
+    function addHistory(entry) {
+      const list = loadHistory().filter((h) => h.url !== entry.url);
+      list.unshift(entry);
+      saveHistory(list.slice(0, HISTORY_MAX));
+      renderHistory();
+    }
+    function renderHistory() {
+      const list = loadHistory();
+      const ul = $("history");
+      ul.textContent = "";
+      $("history-card").style.display = list.length ? "block" : "none";
+      for (const h of list) {
+        const li = document.createElement("li");
+        const b = document.createElement("button");
+        b.type = "button";
+        const badge = document.createElement("span");
+        badge.className = "badge";
+        badge.textContent = h.platform;
+        const title = document.createElement("span");
+        title.className = "h-title";
+        title.textContent = h.title || h.url;
+        b.append(badge, title);
+        b.addEventListener("click", () => {
+          $("url").value = h.url;
+          syncInput();
+          analyze();
+        });
+        li.appendChild(b);
+        ul.appendChild(li);
+      }
+    }
+
+    /* ----- Ô nhập ----- */
+    function syncInput() {
+      const v = $("url").value.trim();
+      $("clear").style.display = v ? "block" : "none";
+      const p = v ? detectPlatform(v) : null;
+      $("detected").textContent = v
+        ? (p ? "Nhận diện: " + p : "Link chưa được hỗ trợ")
+        : "";
+    }
+    $("url").addEventListener("input", syncInput);
+    $("clear").addEventListener("click", () => {
+      $("url").value = "";
+      syncInput();
+      showError("");
+      $("result").style.display = "none";
+      $("url").focus();
+    });
+    $("paste").addEventListener("click", async () => {
+      try {
+        const text = await navigator.clipboard.readText();
+        if (!text) return toast("Clipboard trống");
+        $("url").value = text.trim();
+        syncInput();
+        analyze();
+      } catch {
+        toast("Không đọc được clipboard, hãy dán thủ công");
+        $("url").focus();
+      }
+    });
+
+    /* ----- Phân tích ----- */
+    function setBusy(busy) {
+      $("btn").disabled = busy;
+      $("btn").textContent = busy ? "Đang phân tích..." : "Phân tích";
+      $("loading").style.display = busy ? "block" : "none";
+    }
+
+    async function analyze() {
       const url = $("url").value.trim();
-      $("error").textContent = "";
+      showError("");
       $("result").style.display = "none";
       if (!url) return;
+      if (!detectPlatform(url)) {
+        return showError("Link không thuộc YouTube, TikTok hoặc Facebook");
+      }
 
-      $("btn").disabled = true;
-      $("btn").textContent = "Đang phân tích...";
+      setBusy(true);
       try {
         const res = await fetch("/api/analyze", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ url }),
         });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || "Có lỗi xảy ra");
-
-        $("platform").textContent = data.platform;
-        $("title").textContent = data.title || "";
-        $("thumb").src = data.thumbnail || "";
-        $("maxh").textContent = data.max_height ? data.max_height + "p" : "Không rõ";
-        $("dlh").textContent = data.download_height ? data.download_height + "p" : "Tự động";
-        $("cap").textContent = data.capped ? "(đã giới hạn tối đa 1080p)" : "";
-        $("download").href = data.direct_url;
-        $("result").style.display = "block";
+        let data = {};
+        try { data = await res.json(); } catch {}
+        if (!res.ok) throw new Error(data.detail || "Có lỗi xảy ra, vui lòng thử lại");
+        render(data);
+        addHistory({ url, title: data.title || "", platform: data.platform });
       } catch (e) {
-        $("error").textContent = e.message;
+        showError(e.message);
       } finally {
-        $("btn").disabled = false;
-        $("btn").textContent = "Phân tích";
+        setBusy(false);
+      }
+    }
+
+    function render(data) {
+      $("platform").textContent = data.platform;
+      $("ext").textContent = (data.ext || "mp4").toUpperCase();
+      $("title").textContent = data.title || "(Không có tiêu đề)";
+      $("duration").textContent = formatDuration(data.duration);
+      $("duration").style.display = data.duration ? "block" : "none";
+
+      const thumb = $("thumb");
+      $("no-thumb").style.display = data.thumbnail ? "none" : "flex";
+      thumb.style.display = data.thumbnail ? "block" : "none";
+      thumb.onerror = () => { thumb.style.display = "none"; $("no-thumb").style.display = "flex"; };
+      thumb.src = data.thumbnail || "";
+
+      $("maxh").textContent = data.max_height ? data.max_height + "p" : "Không rõ";
+      $("dlh").textContent = data.download_height ? data.download_height + "p" : "Tự động";
+
+      const notes = [];
+      if (data.capped) notes.push("Video gốc cao hơn 1080p, đã giới hạn tối đa 1080p.");
+      if (data.max_height && data.download_height && data.download_height < Math.min(data.max_height, 1080)) {
+        notes.push(`Chỉ có bản ${data.download_height}p gộp sẵn hình và tiếng. Các bản cao hơn tách riêng nên không tải trực tiếp được.`);
+      }
+      $("cap").textContent = notes.join(" ");
+      $("cap").style.display = notes.length ? "block" : "none";
+
+      $("download").href = data.direct_url;
+      $("copy").dataset.url = data.direct_url;
+      $("result").style.display = "block";
+    }
+
+    $("form").addEventListener("submit", (e) => { e.preventDefault(); analyze(); });
+
+    $("copy").addEventListener("click", async () => {
+      const url = $("copy").dataset.url;
+      if (!url) return;
+      try {
+        await navigator.clipboard.writeText(url);
+        toast("Đã sao chép link tải");
+      } catch {
+        toast("Không sao chép được");
       }
     });
+
+    $("clear-history").addEventListener("click", () => {
+      saveHistory([]);
+      renderHistory();
+    });
+
+    renderHistory();
   </script>
 </body>
 </html>
