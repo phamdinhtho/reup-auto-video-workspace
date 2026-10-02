@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tải video</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 640px; margin: 40px auto; padding: 0 16px; }
+    .row { display: flex; gap: 8px; }
+    input { flex: 1; padding: 10px; font-size: 16px; }
+    button { padding: 10px 16px; font-size: 16px; cursor: pointer; }
+    #result { margin-top: 24px; display: none; }
+    #thumb { max-width: 100%; border-radius: 8px; }
+    .badge { display: inline-block; padding: 2px 10px; border-radius: 12px; background: #e8f0fe; font-weight: 600; }
+    .note { color: #b45309; }
+    .hint { color: #6b7280; font-size: 14px; }
+    .error { color: #b91c1c; margin-top: 12px; }
+    a.dl { display: inline-block; margin-top: 12px; padding: 10px 18px; background: #16a34a; color: #fff; border-radius: 6px; text-decoration: none; }
+  </style>
+</head>
+<body>
+  <h2>Tải video từ link</h2>
+  <div class="row">
+    <input id="url" placeholder="Dán link YouTube / TikTok / Facebook">
+    <button id="btn">Phân tích</button>
+  </div>
+  <div id="error" class="error"></div>
+
+  <div id="result">
+    <p>Nền tảng: <span id="platform" class="badge"></span></p>
+    <img id="thumb" alt="">
+    <h3 id="title"></h3>
+    <p>Độ phân giải tối đa của video: <b id="maxh"></b></p>
+    <p>Sẽ tải ở: <b id="dlh"></b> <span id="cap" class="note"></span></p>
+    <a id="download" class="dl" href="#" target="_blank" rel="noopener noreferrer" download>Tải xuống</a>
+    <p class="hint">Nếu video mở ra trong tab mới thay vì tải về, hãy bấm chuột phải (hoặc giữ lâu trên điện thoại) và chọn "Lưu video".</p>
+  </div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+
+    $("btn").addEventListener("click", async () => {
+      const url = $("url").value.trim();
+      $("error").textContent = "";
+      $("result").style.display = "none";
+      if (!url) return;
+
+      $("btn").disabled = true;
+      $("btn").textContent = "Đang phân tích...";
+      try {
+        const res = await fetch("/api/analyze", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Có lỗi xảy ra");
+
+        $("platform").textContent = data.platform;
+        $("title").textContent = data.title || "";
+        $("thumb").src = data.thumbnail || "";
+        $("maxh").textContent = data.max_height ? data.max_height + "p" : "Không rõ";
+        $("dlh").textContent = data.download_height ? data.download_height + "p" : "Tự động";
+        $("cap").textContent = data.capped ? "(đã giới hạn tối đa 1080p)" : "";
+        $("download").href = data.direct_url;
+        $("result").style.display = "block";
+      } catch (e) {
+        $("error").textContent = e.message;
+      } finally {
+        $("btn").disabled = false;
+        $("btn").textContent = "Phân tích";
+      }
+    });
+  </script>
+</body>
+</html>
