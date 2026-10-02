@@ -1,3 +1,6 @@
 .venv/
 .vercel/
 __pycache__/
+cookies/
+cookies.txt
+*.cookies.txt

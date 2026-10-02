@@ -10,6 +10,7 @@ Giao diện tĩnh, Vercel phục vụ trực tiếp (`index.html` ở đường 
 
 - `detectPlatform`: chỉ để gợi ý UI. Danh sách domain phải khớp `PLATFORMS` trong `../api/index.py`; server mới là nơi quyết định.
 - `analyze()` gọi `POST /api/analyze` (đường dẫn tương đối, cùng domain), `render(data)` đổ dữ liệu ra màn hình.
+- Có hai tab: "Dán link" và "Khám phá" (`showTab`). `discover()` gọi `GET /api/discover`, `renderDiscover()` dựng lưới video; bấm một video thì điền link, chuyển về tab "Dán link" và gọi `analyze()`. `REGION_PLATFORMS` ở frontend chỉ để hiển thị danh sách nền tảng theo khu vực, phải khớp backend.
 - Lịch sử gần đây lưu ở `localStorage` (khoá `video-tool-history`, tối đa 8 mục).
 
 ## Khi sửa

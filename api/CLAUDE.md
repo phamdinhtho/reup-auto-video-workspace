@@ -9,7 +9,9 @@ Backend FastAPI chạy như Vercel Python function. Ngữ cảnh chung xem [../C
 ## Các hàm
 
 - `detect_platform(url)`: nhận diện nền tảng theo hostname và là **whitelist chống SSRF**. Trả `None` nếu không hỗ trợ. Mọi endpoint nhận URL phải gọi hàm này trước khi đưa URL cho yt-dlp.
-- `analyze_video(url)`: hàm đồng bộ, gọi yt-dlp `extract_info(download=False)`. Luôn chạy qua `run_in_threadpool` để không chặn event loop.
+- `cookie_opts(platform)`: trả tuỳ chọn cookie cho yt-dlp (biến môi trường `COOKIES_<NỀN TẢNG>` → `cookies/<nền tảng>.txt` → `COOKIES_FROM_BROWSER`), ghi bản tạm vào `/tmp` với quyền 600.
+- `analyze_video(url, platform)`: hàm đồng bộ, gọi yt-dlp `extract_info(download=False)`. Luôn chạy qua `run_in_threadpool` để không chặn event loop.
+- `youtube_search_url` / `discover_youtube` / `api_discover`: khám phá video theo chủ đề. Sắp xếp và khoảng thời gian dùng tham số `sp` (protobuf base64) của trang kết quả YouTube; mã nằm ở `SORT_CODES`, `PERIOD_CODES`. `REGION_PLATFORMS` và `DISCOVER_UNSUPPORTED` quyết định tổ hợp khu vực/nền tảng nào chạy, nào trả 501. Thêm nền tảng khám phá mới: viết hàm lấy danh sách rồi bỏ nó khỏi `DISCOVER_UNSUPPORTED`.
 - `api_analyze`: validate → phân tích → trả JSON. Lỗi: 400 (link không hỗ trợ), 422 (yt-dlp lỗi hoặc không có mp4 gộp sẵn).
 
 ## Khi sửa
@@ -17,7 +19,7 @@ Backend FastAPI chạy như Vercel Python function. Ngữ cảnh chung xem [../C
 - Thêm nền tảng: thêm vào `PLATFORMS` **và** vào `PLATFORMS` trong `../public/index.html` (bản frontend chỉ để gợi ý UI).
 - Giữ format string không có dấu `+` (không có ffmpeg). Trần 1080p nằm ở `MAX_HEIGHT_LIMIT`.
 - Giữ `cachedir: False`; hệ thống file của function chỉ ghi được `/tmp`.
-- Không đọc/ghi file video trong function, không thêm cookie hay thông tin đăng nhập.
+- Không đọc/ghi file video trong function. Cookie chỉ lấy qua `cookie_opts(platform)`; không in, không log, không đưa giá trị cookie vào response hay thông báo lỗi.
 - Thêm trường vào response thì cập nhật `render()` ở frontend và mục "Hợp đồng API" trong README.
 - Thông báo lỗi và comment bằng tiếng Việt.
 - Dependency mới thêm vào `../requirements.txt`; không ghim yt-dlp.

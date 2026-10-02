@@ -1,10 +1,10 @@
 # CLAUDE.md
 
-Tool tải video YouTube / TikTok / Facebook. Người dùng dán URL, backend phân tích bằng yt-dlp, trình duyệt tải thẳng từ CDN. Chi tiết xem [README.md](README.md).
+Tool tải video YouTube / TikTok / Facebook / Douyin. Người dùng dán URL, backend phân tích bằng yt-dlp, trình duyệt tải thẳng từ CDN. Chi tiết xem [README.md](README.md).
 
 ## Kiến trúc
 
-- `api/index.py`: FastAPI, biến `app`, một endpoint `POST /api/analyze`. Chạy dưới dạng Vercel Python function.
+- `api/index.py`: FastAPI, biến `app`, hai endpoint `POST /api/analyze` và `GET /api/discover` (khám phá video theo chủ đề). Chạy dưới dạng Vercel Python function.
 - `public/index.html`: toàn bộ giao diện (HTML + CSS + JS thuần, một file, không build, không framework).
 - `vercel.json`: rewrite `/api/*` → `/api/index`, `maxDuration` 30.
 - Deploy qua git: push lên GitHub, Vercel tự build. Không dùng Vercel CLI để deploy.
@@ -16,12 +16,15 @@ Tool tải video YouTube / TikTok / Facebook. Người dùng dán URL, backend p
 - Trần độ phân giải là `MAX_HEIGHT_LIMIT = 1080`.
 - **Whitelist domain bắt buộc** qua `detect_platform` (chống SSRF). Mọi endpoint nhận URL đều phải gọi nó trước khi cho yt-dlp truy cập. Không nới lỏng bằng `in`/regex lỏng; so khớp `host == d or host.endswith("." + d)` và chỉ cho http/https.
 - `cachedir: False` cho yt-dlp vì serverless chỉ ghi được `/tmp`.
+- **Cookie (được phép, tuỳ chọn)**: `cookie_opts(platform)` đọc biến môi trường `COOKIES_<NỀN TẢNG>` (nội dung cookies.txt dạng Netscape), hoặc file `cookies/<nền tảng>.txt`, hoặc `COOKIES_FROM_BROWSER` (chỉ chạy máy cá nhân). Cookie chỉ dùng phía server: không trả về trình duyệt, không ghi log, không đưa vào thông báo lỗi, không commit (`cookies/` đã nằm trong `.gitignore` và `.vercelignore`). Mọi lệnh gọi yt-dlp tới nền tảng cần đăng nhập phải đi qua `cookie_opts`.
 - `requirements.txt` **không ghim phiên bản** yt-dlp để deploy lại là có bản mới (nền tảng hay đổi cấu trúc).
 - Format `m3u8`/`dash` bị loại (`direct_url = None`) vì không tải trực tiếp được.
 
 ## Hợp đồng API (frontend phụ thuộc)
 
 Response `/api/analyze`: `platform, title, thumbnail, duration, max_height, download_height, capped, ext, direct_url`. Lỗi trả `{"detail": "..."}` với 400 (link không hỗ trợ) hoặc 422 (phân tích thất bại / không có mp4 gộp sẵn). Đổi tên trường phải sửa cả `render()` trong `index.html`.
+
+Response `/api/discover`: `region, platform, query, items[{id,title,thumbnail,duration,view_count,channel,url}]`; frontend phụ thuộc qua `renderDiscover()`. Chỉ YouTube hoạt động; TikTok/Douyin trả 501 có chủ đích (xem README). URL tìm kiếm do server tự dựng với domain cố định, không nhận URL từ người dùng, nên không cần `detect_platform` ở endpoint này. Cookie không giúp lấy danh sách Douyin/TikTok (thiếu extractor tìm kiếm), chỉ giúp phân tích từng link.
 
 ## Quy ước
 
@@ -43,5 +46,5 @@ uvicorn api.index:app --reload     # cần: pip install uvicorn
 ## Không nên làm
 
 - Không thêm endpoint tải file qua server trên Vercel. Nhu cầu 1080p đầy đủ → phương án VPS/Docker có ffmpeg (xem README, mục Mở rộng), tách khỏi bản Vercel.
-- Không commit `.venv/`, `.vercel/`, cookie hay thông tin tài khoản.
-- Không hỗ trợ video riêng tư/cần đăng nhập bằng cookie.
+- Không commit `.venv/`, `.vercel/`, `cookies/`, giá trị cookie hay thông tin tài khoản.
+- Không dùng tài khoản chính cho cookie; chỉ dùng tài khoản phụ. Không hứa hỗ trợ video riêng tư/nhóm kín.

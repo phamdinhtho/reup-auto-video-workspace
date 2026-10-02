@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Dán link YouTube, TikTok hoặc Facebook để phân tích và tải video tối đa 1080p.">
+  <meta name="description" content="Dán link YouTube, TikTok, Facebook hoặc Douyin để phân tích và tải video tối đa 1080p.">
   <title>Tải video nhanh</title>
   <style>
     :root {
@@ -14,6 +14,8 @@
       --border: #e5e7eb;
       --primary: #4f46e5;
       --primary-hover: #4338ca;
+      --btn: #4f46e5;
+      --btn-hover: #4338ca;
       --success: #16a34a;
       --success-hover: #15803d;
       --warn-bg: #fef3c7;
@@ -33,6 +35,8 @@
         --border: #263047;
         --primary: #818cf8;
         --primary-hover: #a5b4fc;
+        --btn: #4f46e5;
+        --btn-hover: #6366f1;
         --success: #22c55e;
         --success-hover: #4ade80;
         --warn-bg: #3b2f0b;
@@ -100,10 +104,10 @@
     .btn {
       padding: 12px 18px; border: 0; border-radius: 10px;
       font-size: 16px; font-weight: 600; cursor: pointer;
-      color: #fff; background: var(--primary);
+      color: #fff; background: var(--btn);
       white-space: nowrap;
     }
-    .btn:hover:not(:disabled) { background: var(--primary-hover); }
+    .btn:hover:not(:disabled) { background: var(--btn-hover); }
     .btn:disabled { opacity: .6; cursor: progress; }
     .btn.secondary { background: transparent; color: var(--text); border: 1px solid var(--border); }
     .btn.secondary:hover:not(:disabled) { background: var(--bg); }
@@ -171,6 +175,28 @@
     .h-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
     /* Guide / FAQ */
+
+    /* Tabs + Khám phá */
+    .tabs { display: flex; gap: 4px; margin-bottom: 14px; background: var(--bg); padding: 4px; border-radius: 12px; border: 1px solid var(--border); }
+    .tab { flex: 1; padding: 8px 12px; border: 0; border-radius: 9px; background: transparent; color: var(--muted); font-weight: 600; cursor: pointer; }
+    .tab[aria-selected="true"] { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+    .filters { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 10px; }
+    .filters label { display: flex; flex-direction: column; gap: 3px; font-size: 13px; color: var(--muted); }
+    select { padding: 9px 10px; font-size: 15px; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 10px; }
+    .topics { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+    .topic { padding: 4px 12px; border: 1px solid var(--border); border-radius: 999px; background: transparent; color: var(--text); font-size: 14px; cursor: pointer; }
+    .topic:hover { background: var(--chip-bg); }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; margin-top: 16px; }
+    .vcard { text-align: left; padding: 0; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--text); cursor: pointer; overflow: hidden; }
+    .vcard:hover { border-color: var(--primary); }
+    .vcard .tb { position: relative; aspect-ratio: 16 / 9; background: #000; }
+    .vcard .tb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .vcard .dur { position: absolute; right: 6px; bottom: 6px; background: rgba(0,0,0,.75); color: #fff; padding: 0 6px; border-radius: 5px; font-size: 12px; font-variant-numeric: tabular-nums; }
+    .vcard .info { padding: 8px 10px 10px; }
+    .vcard .vt { font-size: 14px; font-weight: 600; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word; }
+    .vcard .vm { margin-top: 4px; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #d-empty { display: none; margin-top: 16px; color: var(--muted); text-align: center; }
+    #discover-panel { display: none; }
     .guide { margin-top: 28px; }
     .guide h2 { font-size: 18px; margin: 0 0 12px; }
     details { border: 1px solid var(--border); background: var(--surface); border-radius: 10px; padding: 10px 14px; margin-bottom: 8px; }
@@ -203,14 +229,57 @@
         <span class="chip">YouTube</span>
         <span class="chip">TikTok</span>
         <span class="chip">Facebook</span>
+        <span class="chip">Douyin</span>
       </div>
     </header>
 
     <main>
       <section class="card">
+        <div class="tabs" role="tablist">
+          <button class="tab" id="tab-link" role="tab" aria-selected="true" type="button">Dán link</button>
+          <button class="tab" id="tab-discover" role="tab" aria-selected="false" type="button">Khám phá</button>
+        </div>
+
+        <div id="discover-panel">
+          <form id="d-form" class="input-row" autocomplete="off">
+            <input id="d-q" type="search" placeholder="Nhập chủ đề, ví dụ: nhạc trẻ, review phim..." aria-label="Chủ đề" maxlength="100" required
+                   style="flex:1;min-width:0;padding:12px 14px;font-size:16px;color:var(--text);background:var(--bg);border:1px solid var(--border);border-radius:10px;">
+            <button id="d-btn" class="btn" type="submit">Tìm</button>
+          </form>
+          <div id="d-topics" class="topics"></div>
+          <div class="filters">
+            <label>Khu vực
+              <select id="d-region">
+                <option value="vn">Việt Nam</option>
+                <option value="cn">Trung Quốc</option>
+              </select>
+            </label>
+            <label>Nền tảng <select id="d-platform"></select></label>
+            <label>Sắp xếp
+              <select id="d-sort">
+                <option value="popular">Phổ biến nhất</option>
+                <option value="new">Mới nhất</option>
+                <option value="relevance">Liên quan nhất</option>
+              </select>
+            </label>
+            <label>Thời gian
+              <select id="d-period">
+                <option value="any">Mọi lúc</option>
+                <option value="today">Hôm nay</option>
+                <option value="week">Tuần này</option>
+                <option value="month">Tháng này</option>
+                <option value="year">Năm nay</option>
+              </select>
+            </label>
+          </div>
+          <div id="d-error" class="error" role="alert"></div>
+          <div id="d-empty">Không tìm thấy video nào.</div>
+          <div id="d-grid" class="grid"></div>
+        </div>
+
         <form id="form" class="input-row" autocomplete="off">
           <div class="input-wrap">
-            <input id="url" type="url" inputmode="url" placeholder="Dán link YouTube / TikTok / Facebook" aria-label="Link video" required>
+            <input id="url" type="url" inputmode="url" placeholder="Dán link YouTube / TikTok / Facebook / Douyin" aria-label="Link video" required>
             <button id="clear" type="button" aria-label="Xoá link">&times;</button>
           </div>
           <button id="btn" class="btn" type="submit">Phân tích</button>
@@ -262,7 +331,7 @@
       <section class="guide">
         <h2>Hướng dẫn</h2>
         <ol class="steps">
-          <li>Sao chép link video từ YouTube, TikTok hoặc Facebook.</li>
+          <li>Sao chép link video từ YouTube, TikTok, Facebook hoặc Douyin.</li>
           <li>Dán vào ô phía trên rồi bấm "Phân tích".</li>
           <li>Kiểm tra độ phân giải, sau đó bấm "Tải xuống".</li>
         </ol>
@@ -275,8 +344,8 @@
           <p>Link tải có hạn dùng ngắn và có thể gắn với IP lúc phân tích. Hãy bấm "Phân tích" lại để lấy link mới.</p>
         </details>
         <details>
-          <summary>Video riêng tư hoặc cần đăng nhập?</summary>
-          <p>Không hỗ trợ video riêng tư, nhóm kín hoặc bị giới hạn độ tuổi. YouTube đôi khi cũng chặn yêu cầu từ máy chủ.</p>
+          <summary>Video riêng tư, cần đăng nhập hoặc bị chặn?</summary>
+          <p>Video riêng tư, nhóm kín hoặc giới hạn độ tuổi thường không phân tích được. YouTube và Douyin có thể cần cookie do người quản trị cấu hình trên máy chủ.</p>
         </details>
       </section>
     </main>
@@ -297,6 +366,7 @@
       YouTube: ["youtube.com", "youtu.be"],
       TikTok: ["tiktok.com"],
       Facebook: ["facebook.com", "fb.watch", "fb.com"],
+      Douyin: ["douyin.com", "iesdouyin.com"],
     };
 
     function detectPlatform(value) {
@@ -417,7 +487,7 @@
       $("result").style.display = "none";
       if (!url) return;
       if (!detectPlatform(url)) {
-        return showError("Link không thuộc YouTube, TikTok hoặc Facebook");
+        return showError("Link không thuộc YouTube, TikTok, Facebook hoặc Douyin");
       }
 
       setBusy(true);
@@ -485,6 +555,146 @@
       saveHistory([]);
       renderHistory();
     });
+
+
+    /* ----- Tab + Khám phá ----- */
+    const REGION_PLATFORMS = {
+      vn: [["youtube", "YouTube", true], ["tiktok", "TikTok (chưa hỗ trợ)", false]],
+      cn: [["douyin", "Douyin (chưa hỗ trợ)", false]],
+    };
+    const TOPICS = ["Âm nhạc", "Game", "Tin tức", "Hài hước", "Ẩm thực", "Du lịch", "Công nghệ", "Thể thao"];
+
+    function showTab(name) {
+      const discover = name === "discover";
+      $("tab-link").setAttribute("aria-selected", String(!discover));
+      $("tab-discover").setAttribute("aria-selected", String(discover));
+      $("discover-panel").style.display = discover ? "block" : "none";
+      $("form").style.display = discover ? "none" : "";
+      $("paste").parentElement.style.display = discover ? "none" : "";
+      if (discover) {
+        $("error").style.display = "none";
+        $("loading").style.display = "none";
+        $("result").style.display = "none";
+      }
+      $("history-card").style.display = !discover && loadHistory().length ? "block" : "none";
+    }
+    $("tab-link").addEventListener("click", () => showTab("link"));
+    $("tab-discover").addEventListener("click", () => showTab("discover"));
+
+    function fillPlatforms() {
+      const sel = $("d-platform");
+      sel.textContent = "";
+      for (const [value, label] of REGION_PLATFORMS[$("d-region").value]) {
+        const o = document.createElement("option");
+        o.value = value;
+        o.textContent = label;
+        sel.appendChild(o);
+      }
+    }
+    $("d-region").addEventListener("change", fillPlatforms);
+    fillPlatforms();
+
+    for (const t of TOPICS) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "topic";
+      b.textContent = t;
+      b.addEventListener("click", () => { $("d-q").value = t; discover(); });
+      $("d-topics").appendChild(b);
+    }
+
+    function formatViews(n) {
+      if (n == null) return "";
+      if (n >= 1e9) return (n / 1e9).toFixed(1).replace(/\.0$/, "") + " tỷ lượt xem";
+      if (n >= 1e6) return (n / 1e6).toFixed(1).replace(/\.0$/, "") + " triệu lượt xem";
+      if (n >= 1e3) return (n / 1e3).toFixed(1).replace(/\.0$/, "") + "K lượt xem";
+      return n + " lượt xem";
+    }
+
+    function showDiscoverError(msg) {
+      const el = $("d-error");
+      el.textContent = msg;
+      el.style.display = msg ? "block" : "none";
+    }
+
+    function renderDiscover(items) {
+      const grid = $("d-grid");
+      grid.textContent = "";
+      $("d-empty").style.display = items.length ? "none" : "block";
+      for (const v of items) {
+        const card = document.createElement("button");
+        card.type = "button";
+        card.className = "vcard";
+
+        const tb = document.createElement("div");
+        tb.className = "tb";
+        const img = document.createElement("img");
+        img.alt = "";
+        img.loading = "lazy";
+        img.referrerPolicy = "no-referrer";
+        img.src = v.thumbnail || "";
+        tb.appendChild(img);
+        if (v.duration) {
+          const d = document.createElement("span");
+          d.className = "dur";
+          d.textContent = formatDuration(v.duration);
+          tb.appendChild(d);
+        }
+
+        const info = document.createElement("div");
+        info.className = "info";
+        const t = document.createElement("div");
+        t.className = "vt";
+        t.textContent = v.title || "(Không có tiêu đề)";
+        const m = document.createElement("div");
+        m.className = "vm";
+        m.textContent = [v.channel, formatViews(v.view_count)].filter(Boolean).join(" · ");
+        info.append(t, m);
+
+        card.append(tb, info);
+        card.addEventListener("click", () => {
+          $("url").value = v.url;
+          syncInput();
+          showTab("link");
+          window.scrollTo({ top: 0, behavior: "smooth" });
+          analyze();
+        });
+        grid.appendChild(card);
+      }
+    }
+
+    async function discover() {
+      const q = $("d-q").value.trim();
+      showDiscoverError("");
+      if (!q) return;
+      const params = new URLSearchParams({
+        q,
+        region: $("d-region").value,
+        platform: $("d-platform").value,
+        sort: $("d-sort").value,
+        period: $("d-period").value,
+      });
+      $("d-btn").disabled = true;
+      $("d-btn").textContent = "Đang tìm...";
+      $("d-empty").style.display = "none";
+      try {
+        const res = await fetch("/api/discover?" + params);
+        let data = {};
+        try { data = await res.json(); } catch {}
+        if (!res.ok) {
+          const detail = Array.isArray(data.detail) ? "Tham số không hợp lệ" : data.detail;
+          throw new Error(detail || "Có lỗi xảy ra, vui lòng thử lại");
+        }
+        renderDiscover(data.items || []);
+      } catch (e) {
+        $("d-grid").textContent = "";
+        showDiscoverError(e.message);
+      } finally {
+        $("d-btn").disabled = false;
+        $("d-btn").textContent = "Tìm";
+      }
+    }
+    $("d-form").addEventListener("submit", (e) => { e.preventDefault(); discover(); });
 
     renderHistory();
   </script>
