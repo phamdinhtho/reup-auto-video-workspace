@@ -3,222 +3,9 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Dán link YouTube, TikTok, Facebook hoặc Douyin để phân tích và tải video tối đa 1080p.">
+  <meta name="description" content="Dán link YouTube, TikTok, Facebook, Douyin hoặc Bilibili để phân tích và tải video tối đa 1080p.">
   <title>Tải video nhanh</title>
-  <style>
-    :root {
-      --bg: #f6f7fb;
-      --surface: #ffffff;
-      --text: #111827;
-      --muted: #6b7280;
-      --border: #e5e7eb;
-      --primary: #4f46e5;
-      --primary-hover: #4338ca;
-      --btn: #4f46e5;
-      --btn-hover: #4338ca;
-      --success: #16a34a;
-      --success-hover: #15803d;
-      --warn-bg: #fef3c7;
-      --warn-text: #92400e;
-      --error-bg: #fee2e2;
-      --error-text: #b91c1c;
-      --chip-bg: #eef2ff;
-      --chip-text: #4338ca;
-      --shadow: 0 1px 2px rgba(0,0,0,.04), 0 8px 24px rgba(17,24,39,.06);
-    }
-    @media (prefers-color-scheme: dark) {
-      :root {
-        --bg: #0b0f1a;
-        --surface: #151b2b;
-        --text: #e5e7eb;
-        --muted: #9ca3af;
-        --border: #263047;
-        --primary: #818cf8;
-        --primary-hover: #a5b4fc;
-        --btn: #4f46e5;
-        --btn-hover: #6366f1;
-        --success: #22c55e;
-        --success-hover: #4ade80;
-        --warn-bg: #3b2f0b;
-        --warn-text: #fcd34d;
-        --error-bg: #3b1212;
-        --error-text: #fca5a5;
-        --chip-bg: #232a4a;
-        --chip-text: #c7d2fe;
-        --shadow: 0 1px 2px rgba(0,0,0,.4), 0 8px 24px rgba(0,0,0,.35);
-      }
-    }
-
-    * { box-sizing: border-box; }
-    html { -webkit-text-size-adjust: 100%; }
-    body {
-      margin: 0;
-      background: var(--bg);
-      color: var(--text);
-      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-      line-height: 1.5;
-    }
-    .wrap { max-width: 720px; margin: 0 auto; padding: 32px 16px 56px; }
-
-    header { text-align: center; margin-bottom: 24px; }
-    header h1 { margin: 0 0 6px; font-size: 28px; letter-spacing: -.01em; }
-    header p { margin: 0; color: var(--muted); }
-    .platforms { display: flex; justify-content: center; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
-    .chip {
-      display: inline-flex; align-items: center; gap: 6px;
-      padding: 3px 12px; border-radius: 999px;
-      background: var(--chip-bg); color: var(--chip-text);
-      font-size: 13px; font-weight: 600;
-    }
-
-    .card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      box-shadow: var(--shadow);
-      padding: 16px;
-    }
-
-    .input-row { display: flex; gap: 8px; }
-    .input-wrap { position: relative; flex: 1; min-width: 0; }
-    input[type="url"] {
-      width: 100%;
-      padding: 12px 40px 12px 14px;
-      font-size: 16px;
-      color: var(--text);
-      background: var(--bg);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      outline: none;
-    }
-    input[type="url"]:focus { border-color: var(--primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 25%, transparent); }
-    #clear {
-      position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
-      width: 28px; height: 28px; border: 0; border-radius: 50%;
-      background: transparent; color: var(--muted); font-size: 20px; line-height: 1;
-      cursor: pointer; display: none;
-    }
-    #clear:hover { background: var(--border); }
-
-    button { font: inherit; }
-    .btn {
-      padding: 12px 18px; border: 0; border-radius: 10px;
-      font-size: 16px; font-weight: 600; cursor: pointer;
-      color: #fff; background: var(--btn);
-      white-space: nowrap;
-    }
-    .btn:hover:not(:disabled) { background: var(--btn-hover); }
-    .btn:disabled { opacity: .6; cursor: progress; }
-    .btn.secondary { background: transparent; color: var(--text); border: 1px solid var(--border); }
-    .btn.secondary:hover:not(:disabled) { background: var(--bg); }
-    .btn.small { padding: 6px 12px; font-size: 14px; }
-
-    .actions { display: flex; gap: 8px; margin-top: 10px; }
-    .hint { color: var(--muted); font-size: 14px; }
-
-    .error {
-      display: none; margin-top: 14px; padding: 10px 14px;
-      background: var(--error-bg); color: var(--error-text);
-      border-radius: 10px; font-size: 15px; word-break: break-word;
-    }
-
-    /* Loading skeleton */
-    #loading { display: none; margin-top: 20px; }
-    .skeleton { background: linear-gradient(90deg, var(--border) 25%, var(--bg) 50%, var(--border) 75%); background-size: 200% 100%; animation: shimmer 1.2s infinite; border-radius: 8px; }
-    @keyframes shimmer { to { background-position: -200% 0; } }
-    .sk-thumb { aspect-ratio: 16 / 9; width: 100%; }
-    .sk-line { height: 16px; margin-top: 12px; }
-    .sk-line.short { width: 55%; }
-
-    /* Result */
-    #result { display: none; margin-top: 20px; }
-    .thumb-box { position: relative; background: #000; border-radius: 10px; overflow: hidden; aspect-ratio: 16 / 9; }
-    .thumb-box img { width: 100%; height: 100%; object-fit: contain; display: block; }
-    .thumb-box .no-thumb { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; color: #9ca3af; font-size: 14px; }
-    #duration {
-      position: absolute; right: 8px; bottom: 8px;
-      background: rgba(0,0,0,.75); color: #fff;
-      padding: 1px 7px; border-radius: 6px; font-size: 13px; font-variant-numeric: tabular-nums;
-    }
-    #title { margin: 14px 0 10px; font-size: 18px; line-height: 1.35; word-break: break-word; }
-    .meta { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-    .badge { padding: 2px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; background: var(--chip-bg); color: var(--chip-text); }
-    .badge.warn { background: var(--warn-bg); color: var(--warn-text); }
-
-    .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
-    .stat { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
-    .stat .label { font-size: 13px; color: var(--muted); }
-    .stat .value { font-size: 20px; font-weight: 700; }
-    #cap { display: none; margin-top: 10px; padding: 8px 12px; background: var(--warn-bg); color: var(--warn-text); border-radius: 10px; font-size: 14px; }
-
-    .result-actions { display: flex; gap: 8px; margin-top: 16px; flex-wrap: wrap; }
-    a.dl {
-      flex: 1; min-width: 160px; text-align: center;
-      padding: 12px 18px; border-radius: 10px;
-      background: var(--success); color: #fff; font-weight: 700; font-size: 16px;
-      text-decoration: none;
-    }
-    a.dl:hover { background: var(--success-hover); }
-
-    /* History */
-    #history-card { display: none; margin-top: 20px; }
-    .history-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
-    .history-head h2 { margin: 0; font-size: 16px; }
-    #history { list-style: none; margin: 0; padding: 0; }
-    #history li { border-top: 1px solid var(--border); }
-    #history li:first-child { border-top: 0; }
-    #history button {
-      width: 100%; text-align: left; background: none; border: 0; padding: 10px 2px;
-      color: var(--text); cursor: pointer; display: flex; gap: 10px; align-items: center;
-    }
-    #history button:hover .h-title { text-decoration: underline; }
-    .h-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
-    /* Guide / FAQ */
-
-    /* Tabs + Khám phá */
-    .tabs { display: flex; gap: 4px; margin-bottom: 14px; background: var(--bg); padding: 4px; border-radius: 12px; border: 1px solid var(--border); }
-    .tab { flex: 1; padding: 8px 12px; border: 0; border-radius: 9px; background: transparent; color: var(--muted); font-weight: 600; cursor: pointer; }
-    .tab[aria-selected="true"] { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
-    .filters { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 10px; }
-    .filters label { display: flex; flex-direction: column; gap: 3px; font-size: 13px; color: var(--muted); }
-    select { padding: 9px 10px; font-size: 15px; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 10px; }
-    .topics { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
-    .topic { padding: 4px 12px; border: 1px solid var(--border); border-radius: 999px; background: transparent; color: var(--text); font-size: 14px; cursor: pointer; }
-    .topic:hover { background: var(--chip-bg); }
-    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; margin-top: 16px; }
-    .vcard { text-align: left; padding: 0; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--text); cursor: pointer; overflow: hidden; }
-    .vcard:hover { border-color: var(--primary); }
-    .vcard .tb { position: relative; aspect-ratio: 16 / 9; background: #000; }
-    .vcard .tb img { width: 100%; height: 100%; object-fit: cover; display: block; }
-    .vcard .dur { position: absolute; right: 6px; bottom: 6px; background: rgba(0,0,0,.75); color: #fff; padding: 0 6px; border-radius: 5px; font-size: 12px; font-variant-numeric: tabular-nums; }
-    .vcard .info { padding: 8px 10px 10px; }
-    .vcard .vt { font-size: 14px; font-weight: 600; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word; }
-    .vcard .vm { margin-top: 4px; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    #d-empty { display: none; margin-top: 16px; color: var(--muted); text-align: center; }
-    #discover-panel { display: none; }
-    .guide { margin-top: 28px; }
-    .guide h2 { font-size: 18px; margin: 0 0 12px; }
-    details { border: 1px solid var(--border); background: var(--surface); border-radius: 10px; padding: 10px 14px; margin-bottom: 8px; }
-    summary { cursor: pointer; font-weight: 600; }
-    details p { margin: 8px 0 0; color: var(--muted); font-size: 15px; }
-    ol.steps { color: var(--muted); padding-left: 20px; margin: 0 0 18px; }
-
-    footer { margin-top: 28px; text-align: center; color: var(--muted); font-size: 13px; }
-
-    #toast {
-      position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%) translateY(20px);
-      background: #111827; color: #fff; padding: 8px 16px; border-radius: 999px;
-      font-size: 14px; opacity: 0; pointer-events: none; transition: all .25s;
-    }
-    #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
-
-    @media (max-width: 480px) {
-      header h1 { font-size: 24px; }
-      .input-row { flex-direction: column; }
-      .btn#btn { width: 100%; }
-    }
-  </style>
+  <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <div class="wrap">
@@ -226,24 +13,25 @@
       <h1>Tải video nhanh</h1>
       <p>Dán link, xem thông tin video và tải về tối đa 1080p.</p>
       <div class="platforms">
-        <span class="chip">YouTube</span>
-        <span class="chip">TikTok</span>
-        <span class="chip">Facebook</span>
-        <span class="chip">Douyin</span>
+        <span class="chip" data-platform="youtube"><svg class="logo" aria-hidden="true"><use href="icons.svg#youtube"/></svg>YouTube</span>
+        <span class="chip" data-platform="tiktok"><svg class="logo" aria-hidden="true"><use href="icons.svg#tiktok"/></svg>TikTok</span>
+        <span class="chip" data-platform="facebook"><svg class="logo" aria-hidden="true"><use href="icons.svg#facebook"/></svg>Facebook</span>
+        <span class="chip" data-platform="douyin"><svg class="logo" aria-hidden="true"><use href="icons.svg#douyin"/></svg>Douyin</span>
+        <span class="chip" data-platform="bilibili"><svg class="logo" aria-hidden="true"><use href="icons.svg#bilibili"/></svg>Bilibili</span>
       </div>
     </header>
 
     <main>
-      <section class="card">
+      <section id="main-card" class="card">
         <div class="tabs" role="tablist">
           <button class="tab" id="tab-link" role="tab" aria-selected="true" type="button">Dán link</button>
           <button class="tab" id="tab-discover" role="tab" aria-selected="false" type="button">Khám phá</button>
+          <button class="tab" id="tab-saved" role="tab" aria-selected="false" type="button">Kênh đã lưu</button>
         </div>
 
         <div id="discover-panel">
           <form id="d-form" class="input-row" autocomplete="off">
-            <input id="d-q" type="search" placeholder="Nhập chủ đề, ví dụ: nhạc trẻ, review phim..." aria-label="Chủ đề" maxlength="100" required
-                   style="flex:1;min-width:0;padding:12px 14px;font-size:16px;color:var(--text);background:var(--bg);border:1px solid var(--border);border-radius:10px;">
+            <input id="d-q" class="text-input" type="search" placeholder="Nhập chủ đề, ví dụ: nhạc trẻ, review phim..." aria-label="Chủ đề" maxlength="100" required>
             <button id="d-btn" class="btn" type="submit">Tìm</button>
           </form>
           <div id="d-topics" class="topics"></div>
@@ -272,21 +60,60 @@
               </select>
             </label>
           </div>
+          <label class="check"><input id="d-translate" type="checkbox" checked> Dịch tiêu đề sang tiếng Việt</label>
+          <div id="d-note" class="hint"></div>
           <div id="d-error" class="error" role="alert"></div>
           <div id="d-empty">Không tìm thấy video nào.</div>
           <div id="d-grid" class="grid"></div>
         </div>
 
+        <div id="saved-panel">
+          <form id="p-form" class="input-row" autocomplete="off">
+            <input id="p-url" class="text-input" type="url" inputmode="url" placeholder="Dán link kênh / trang cá nhân để lưu" aria-label="Link kênh" required>
+            <button id="p-add" class="btn" type="submit">Lưu kênh</button>
+          </form>
+          <div id="p-error" class="error" role="alert"></div>
+          <div id="p-none">Chưa lưu kênh nào. Dán link kênh ở trên, hoặc bấm "☆ Lưu kênh" ở một video.</div>
+          <div id="p-toolbar">
+            <div id="p-filter" class="topics" role="group" aria-label="Lọc theo nền tảng"></div>
+            <label class="porder">Sắp xếp
+              <select id="p-order">
+                <option value="platform">Theo nền tảng</option>
+                <option value="new">Mới lưu nhất</option>
+                <option value="name">Tên A–Z</option>
+              </select>
+            </label>
+          </div>
+          <div id="p-list"></div>
+          <div id="p-videos">
+            <div class="history-head">
+              <h2 id="p-title"></h2>
+              <select id="p-sort" aria-label="Sắp xếp video">
+                <option value="new">Mới nhất</option>
+                <option value="popular">Nhiều lượt xem</option>
+              </select>
+            </div>
+            <label class="check"><input id="p-translate" type="checkbox" checked> Dịch tiêu đề sang tiếng Việt</label>
+            <div id="p-note" class="hint"></div>
+            <div id="p-empty">Kênh chưa có video nào.</div>
+            <div id="p-grid" class="grid"></div>
+          </div>
+        </div>
+
         <form id="form" class="input-row" autocomplete="off">
           <div class="input-wrap">
-            <input id="url" type="url" inputmode="url" placeholder="Dán link YouTube / TikTok / Facebook / Douyin" aria-label="Link video" required>
-            <button id="clear" type="button" aria-label="Xoá link">&times;</button>
+            <input id="url" type="url" inputmode="url" placeholder="Dán link YouTube / TikTok / Facebook / Douyin / Bilibili" aria-label="Link video" required>
+            <div class="input-actions">
+              <button id="clear" type="button" aria-label="Xoá link">&times;</button>
+              <button id="paste" class="paste-btn" type="button" title="Dán từ clipboard" aria-label="Dán từ clipboard">
+                <svg class="logo" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/></svg>Dán
+              </button>
+            </div>
           </div>
           <button id="btn" class="btn" type="submit">Phân tích</button>
         </form>
         <div class="actions">
-          <button id="paste" class="btn secondary small" type="button">Dán từ clipboard</button>
-          <span id="detected" class="hint" style="align-self:center"></span>
+          <span id="detected" class="hint"></span>
         </div>
         <div id="error" class="error" role="alert"></div>
 
@@ -306,6 +133,8 @@
           <div class="meta">
             <span id="platform" class="badge"></span>
             <span id="ext" class="badge"></span>
+            <button id="save-channel" class="btn secondary small" type="button" style="display:none">☆ Lưu kênh</button>
+            <button id="translate-title" class="btn secondary small" type="button">Dịch sang tiếng Việt</button>
           </div>
           <div class="stats">
             <div class="stat"><div class="label">Độ phân giải tối đa</div><div id="maxh" class="value"></div></div>
@@ -331,7 +160,7 @@
       <section class="guide">
         <h2>Hướng dẫn</h2>
         <ol class="steps">
-          <li>Sao chép link video từ YouTube, TikTok, Facebook hoặc Douyin.</li>
+          <li>Sao chép link video từ YouTube, TikTok, Facebook, Douyin hoặc Bilibili.</li>
           <li>Dán vào ô phía trên rồi bấm "Phân tích".</li>
           <li>Kiểm tra độ phân giải, sau đó bấm "Tải xuống".</li>
         </ol>
@@ -367,6 +196,7 @@
       TikTok: ["tiktok.com"],
       Facebook: ["facebook.com", "fb.watch", "fb.com"],
       Douyin: ["douyin.com", "iesdouyin.com"],
+      Bilibili: ["bilibili.com", "b23.tv"],
     };
 
     function detectPlatform(value) {
@@ -399,6 +229,41 @@
       toastTimer = setTimeout(() => t.classList.remove("show"), 2000);
     }
 
+    const PLATFORM_KEYS = ["youtube", "tiktok", "facebook", "douyin", "bilibili"];
+
+    // Biểu tượng nền tảng lấy từ icons.svg; tên lạ thì không có biểu tượng
+    function logoEl(platform) {
+      const key = (platform || "").toLowerCase();
+      if (!PLATFORM_KEYS.includes(key)) return null;
+      const NS = "http://www.w3.org/2000/svg";
+      const svg = document.createElementNS(NS, "svg");
+      svg.setAttribute("class", "logo");
+      svg.setAttribute("aria-hidden", "true");
+      const use = document.createElementNS(NS, "use");
+      use.setAttribute("href", `icons.svg#${key}`);
+      svg.appendChild(use);
+      return svg;
+    }
+
+    // Gán tên nền tảng kèm biểu tượng và màu cho một badge
+    function setBadge(el, platform) {
+      el.textContent = "";
+      const logo = logoEl(platform);
+      if (logo) el.appendChild(logo);
+      el.appendChild(document.createTextNode(platform || ""));
+      el.dataset.platform = (platform || "").toLowerCase();
+    }
+
+    // Đổi tông màu của khung chính theo nền tảng (youtube, tiktok, ...); rỗng = màu mặc định
+    function setTheme(platform) {
+      const key = (platform || "").toLowerCase();
+      if (key) $("main-card").dataset.platform = key;
+      else delete $("main-card").dataset.platform;
+    }
+    function activeTab() {
+      return document.querySelector('.tab[aria-selected="true"]').id.replace("tab-", "");
+    }
+
     function showError(msg) {
       const el = $("error");
       el.textContent = msg;
@@ -429,7 +294,7 @@
         b.type = "button";
         const badge = document.createElement("span");
         badge.className = "badge";
-        badge.textContent = h.platform;
+        setBadge(badge, h.platform);
         const title = document.createElement("span");
         title.className = "h-title";
         title.textContent = h.title || h.url;
@@ -449,9 +314,18 @@
       const v = $("url").value.trim();
       $("clear").style.display = v ? "block" : "none";
       const p = v ? detectPlatform(v) : null;
-      $("detected").textContent = v
-        ? (p ? "Nhận diện: " + p : "Link chưa được hỗ trợ")
-        : "";
+      const det = $("detected");
+      det.textContent = "";
+      if (v && p) {
+        det.append("Nhận diện: ");
+        const tag = document.createElement("span");
+        tag.className = "badge";
+        setBadge(tag, p);
+        det.appendChild(tag);
+      } else if (v) {
+        det.textContent = "Link chưa được hỗ trợ";
+      }
+      setTheme(p);
     }
     $("url").addEventListener("input", syncInput);
     $("clear").addEventListener("click", () => {
@@ -487,7 +361,7 @@
       $("result").style.display = "none";
       if (!url) return;
       if (!detectPlatform(url)) {
-        return showError("Link không thuộc YouTube, TikTok, Facebook hoặc Douyin");
+        return showError("Link không thuộc YouTube, TikTok, Facebook, Douyin hoặc Bilibili");
       }
 
       setBusy(true);
@@ -510,9 +384,17 @@
     }
 
     function render(data) {
-      $("platform").textContent = data.platform;
+      setBadge($("platform"), data.platform);
+      setTheme(data.platform);
       $("ext").textContent = (data.ext || "mp4").toUpperCase();
       $("title").textContent = data.title || "(Không có tiêu đề)";
+      resetResultTitle(data.title);
+      const sc = $("save-channel");
+      sc.style.display = data.channel_url ? "" : "none";
+      sc.dataset.url = data.channel_url || "";
+      sc.dataset.name = data.channel || "";
+      sc.textContent = "☆ Lưu kênh";
+      sc.disabled = false;
       $("duration").textContent = formatDuration(data.duration);
       $("duration").style.display = data.duration ? "block" : "none";
 
@@ -538,6 +420,42 @@
       $("result").style.display = "block";
     }
 
+    $("save-channel").addEventListener("click", (e) => {
+      const b = e.currentTarget;
+      saveChannel(b.dataset.url, b.dataset.name, null, b);
+    });
+
+    let resultTitle = { original: "", vi: undefined, showing: "original" };
+
+    function resetResultTitle(title) {
+      resultTitle = { original: title || "", vi: undefined, showing: "original" };
+      $("translate-title").textContent = "Dịch sang tiếng Việt";
+      $("translate-title").disabled = false;
+    }
+
+    $("translate-title").addEventListener("click", async () => {
+      if (resultTitle.showing === "vi") {
+        $("title").textContent = resultTitle.original;
+        resultTitle.showing = "original";
+        $("translate-title").textContent = "Dịch sang tiếng Việt";
+        return;
+      }
+      if (resultTitle.vi === undefined) {
+        $("translate-title").disabled = true;
+        try {
+          const [t] = await translateTexts([resultTitle.original]);
+          resultTitle.vi = t && !t.error ? t.text : null;
+        } catch {
+          resultTitle.vi = null;
+        }
+        $("translate-title").disabled = false;
+      }
+      if (!resultTitle.vi) return toast("Không dịch được tiêu đề");
+      $("title").textContent = resultTitle.vi;
+      resultTitle.showing = "vi";
+      $("translate-title").textContent = "Xem bản gốc";
+    });
+
     $("form").addEventListener("submit", (e) => { e.preventDefault(); analyze(); });
 
     $("copy").addEventListener("click", async () => {
@@ -560,26 +478,37 @@
     /* ----- Tab + Khám phá ----- */
     const REGION_PLATFORMS = {
       vn: [["youtube", "YouTube", true], ["tiktok", "TikTok (chưa hỗ trợ)", false]],
-      cn: [["douyin", "Douyin (chưa hỗ trợ)", false]],
+      cn: [["bilibili", "Bilibili", true], ["douyin", "Douyin (chưa hỗ trợ)", false]],
     };
-    const TOPICS = ["Âm nhạc", "Game", "Tin tức", "Hài hước", "Ẩm thực", "Du lịch", "Công nghệ", "Thể thao"];
+    const TOPICS = {
+      vn: ["Âm nhạc", "Game", "Tin tức", "Hài hước", "Ẩm thực", "Du lịch", "Công nghệ", "Thể thao"],
+      cn: ["音乐", "游戏", "新闻", "搞笑", "美食", "旅行", "科技", "体育"],
+    };
 
     function showTab(name) {
-      const discover = name === "discover";
-      $("tab-link").setAttribute("aria-selected", String(!discover));
-      $("tab-discover").setAttribute("aria-selected", String(discover));
-      $("discover-panel").style.display = discover ? "block" : "none";
-      $("form").style.display = discover ? "none" : "";
-      $("paste").parentElement.style.display = discover ? "none" : "";
-      if (discover) {
+      const tabs = { link: "tab-link", discover: "tab-discover", saved: "tab-saved" };
+      for (const [key, id] of Object.entries(tabs)) {
+        $(id).setAttribute("aria-selected", String(key === name));
+      }
+      const link = name === "link";
+      $("discover-panel").style.display = name === "discover" ? "block" : "none";
+      $("saved-panel").style.display = name === "saved" ? "block" : "none";
+      $("form").style.display = link ? "" : "none";
+      $("detected").parentElement.style.display = link ? "" : "none";
+      if (!link) {
         $("error").style.display = "none";
         $("loading").style.display = "none";
         $("result").style.display = "none";
       }
-      $("history-card").style.display = !discover && loadHistory().length ? "block" : "none";
+      $("history-card").style.display = link && loadHistory().length ? "block" : "none";
+      if (name === "link") syncInput();
+      else if (name === "discover") setTheme($("d-platform").value);
+      else setTheme(currentProfilePlatform);
+      if (name === "saved") loadProfiles();
     }
     $("tab-link").addEventListener("click", () => showTab("link"));
     $("tab-discover").addEventListener("click", () => showTab("discover"));
+    $("tab-saved").addEventListener("click", () => showTab("saved"));
 
     function fillPlatforms() {
       const sel = $("d-platform");
@@ -591,17 +520,26 @@
         sel.appendChild(o);
       }
     }
-    $("d-region").addEventListener("change", fillPlatforms);
+    function syncDiscoverTheme() {
+      if (activeTab() === "discover") setTheme($("d-platform").value);
+    }
+    $("d-region").addEventListener("change", () => { fillPlatforms(); syncDiscoverTheme(); });
+    $("d-platform").addEventListener("change", syncDiscoverTheme);
     fillPlatforms();
 
-    for (const t of TOPICS) {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.className = "topic";
-      b.textContent = t;
-      b.addEventListener("click", () => { $("d-q").value = t; discover(); });
-      $("d-topics").appendChild(b);
+    function fillTopics() {
+      $("d-topics").textContent = "";
+      for (const t of TOPICS[$("d-region").value]) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "topic";
+        b.textContent = t;
+        b.addEventListener("click", () => { $("d-q").value = t; discover(); });
+        $("d-topics").appendChild(b);
+      }
     }
+    $("d-region").addEventListener("change", fillTopics);
+    fillTopics();
 
     function formatViews(n) {
       if (n == null) return "";
@@ -617,11 +555,84 @@
       el.style.display = msg ? "block" : "none";
     }
 
-    function renderDiscover(items) {
-      const grid = $("d-grid");
-      grid.textContent = "";
-      $("d-empty").style.display = items.length ? "none" : "block";
+    async function translateTexts(texts) {
+      const res = await fetch("/api/translate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ texts, target: "vi" }),
+      });
+      if (!res.ok) throw new Error("translate failed");
+      return (await res.json()).translations;
+    }
+
+    // Mỗi lưới video (Khám phá, Kênh đã lưu) là một "view": phần tử + các dòng đang hiển thị
+    function createView(gridId, checkId, noteId, emptyId, saveButtons) {
+      return { grid: $(gridId), check: $(checkId), note: $(noteId), empty: $(emptyId), saveButtons, rows: [] };
+    }
+    const discoverView = createView("d-grid", "d-translate", "d-note", "d-empty", true);
+    const savedView = createView("p-grid", "p-translate", "p-note", "p-empty", false);
+
+    function applyTitles(view) {
+      const on = view.check.checked;
+      for (const { item, titleEl } of view.rows) {
+        const vi = item.titleVi;
+        titleEl.textContent = on && vi ? vi : item.title || "(Không có tiêu đề)";
+        titleEl.title = on && vi ? item.title || "" : "";
+      }
+    }
+
+    async function translateView(view) {
+      if (!view.check.checked) return applyTitles(view);
+      const pending = view.rows.filter(({ item }) => item.titleVi === undefined);
+      if (pending.length) {
+        const prev = view.note.textContent;
+        view.note.textContent = (prev ? prev + " · " : "") + "Đang dịch tiêu đề...";
+        try {
+          const out = await translateTexts(pending.map(({ item }) => item.title || ""));
+          pending.forEach(({ item }, i) => {
+            const t = out[i];
+            // Đã là tiếng Việt, hoặc dịch lỗi: giữ nguyên bản gốc
+            item.titleVi = t && !t.error && (t.src || "").slice(0, 2) !== "vi" ? t.text : null;
+          });
+        } catch {
+          toast("Không dịch được tiêu đề");
+        }
+        view.note.textContent = prev;
+      }
+      applyTitles(view);
+    }
+    discoverView.check.addEventListener("change", () => translateView(discoverView));
+    savedView.check.addEventListener("change", () => translateView(savedView));
+
+    async function saveChannel(url, name, avatar, btn) {
+      if (btn) btn.disabled = true;
+      try {
+        const res = await fetch("/api/profiles", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url, name: name || null, avatar: avatar || null }),
+        });
+        let data = {};
+        try { data = await res.json(); } catch {}
+        if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Không lưu được kênh");
+        toast(`Đã lưu kênh ${data.name}`);
+        if (btn) btn.textContent = "★ Đã lưu";
+        return true;
+      } catch (e) {
+        toast(e.message);
+        if (btn) btn.disabled = false;
+        return false;
+      }
+    }
+
+    function renderGrid(view, items) {
+      view.rows = [];
+      view.grid.textContent = "";
+      view.empty.style.display = items.length ? "none" : "block";
       for (const v of items) {
+        const wrap = document.createElement("div");
+        wrap.className = "vwrap";
+
         const card = document.createElement("button");
         card.type = "button";
         card.className = "vcard";
@@ -659,13 +670,26 @@
           window.scrollTo({ top: 0, behavior: "smooth" });
           analyze();
         });
-        grid.appendChild(card);
+        wrap.appendChild(card);
+
+        if (view.saveButtons && v.channel_url) {
+          const s = document.createElement("button");
+          s.type = "button";
+          s.className = "btn secondary small save-ch";
+          s.textContent = "☆ Lưu kênh";
+          s.addEventListener("click", () => saveChannel(v.channel_url, v.channel, v.channel_avatar, s));
+          wrap.appendChild(s);
+        }
+
+        view.rows.push({ item: v, titleEl: t });
+        view.grid.appendChild(wrap);
       }
     }
 
     async function discover() {
       const q = $("d-q").value.trim();
       showDiscoverError("");
+      $("d-note").textContent = "";
       if (!q) return;
       const params = new URLSearchParams({
         q,
@@ -685,7 +709,12 @@
           const detail = Array.isArray(data.detail) ? "Tham số không hợp lệ" : data.detail;
           throw new Error(detail || "Có lỗi xảy ra, vui lòng thử lại");
         }
-        renderDiscover(data.items || []);
+        renderGrid(discoverView, data.items || []);
+        $("d-note").textContent =
+          data.search_query && data.search_query !== data.query
+            ? `Đã tìm với: ${data.search_query}`
+            : "";
+        translateView(discoverView);
       } catch (e) {
         $("d-grid").textContent = "";
         showDiscoverError(e.message);
@@ -695,6 +724,260 @@
       }
     }
     $("d-form").addEventListener("submit", (e) => { e.preventDefault(); discover(); });
+
+    /* ----- Kênh đã lưu ----- */
+    let profiles = [];
+    let savedItems = [];
+    let currentProfilePlatform = "";   // nền tảng của kênh đang mở trong tab "Kênh đã lưu"
+
+    function setSavedError(msg) {
+      const el = $("p-error");
+      el.textContent = msg;
+      el.style.display = msg ? "block" : "none";
+    }
+
+    async function loadProfiles() {
+      setSavedError("");
+      try {
+        const res = await fetch("/api/profiles");
+        let data = {};
+        try { data = await res.json(); } catch {}
+        if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Không tải được danh sách kênh");
+        profiles = data.profiles || [];
+        renderProfiles();
+      } catch (e) {
+        setSavedError(e.message);
+      }
+    }
+
+    const PROFILE_ORDER_KEY = "video-tool-profile-order";
+    let profileOrder = "platform";
+    try {
+      const saved = localStorage.getItem(PROFILE_ORDER_KEY);
+      if (["platform", "new", "name"].includes(saved)) profileOrder = saved;
+    } catch {}
+    $("p-order").value = profileOrder;
+    let profileFilter = "";   // "" = tất cả, hoặc khoá nền tảng (youtube, tiktok, ...)
+
+    $("p-order").addEventListener("change", () => {
+      profileOrder = $("p-order").value;
+      try { localStorage.setItem(PROFILE_ORDER_KEY, profileOrder); } catch {}
+      renderProfiles();
+    });
+
+    const platformRank = (p) => {
+      const i = PLATFORM_KEYS.indexOf((p.platform || "").toLowerCase());
+      return i === -1 ? PLATFORM_KEYS.length : i;
+    };
+    const byName = (a, b) => (a.name || "").localeCompare(b.name || "", "vi", { sensitivity: "base" });
+
+    function sortProfiles(list) {
+      const out = [...list];
+      if (profileOrder === "name") return out.sort(byName);
+      if (profileOrder === "new") {
+        // File lưu kênh theo thứ tự thêm vào; đảo trước để kênh lưu sau xếp trước khi cùng một giây
+        return out.reverse().sort((a, b) => (b.added_at || "").localeCompare(a.added_at || ""));
+      }
+      return out.sort((a, b) => platformRank(a) - platformRank(b) || byName(a, b));
+    }
+
+    function renderProfileFilter() {
+      const box = $("p-filter");
+      box.textContent = "";
+      const counts = {};
+      for (const p of profiles) {
+        const k = (p.platform || "").toLowerCase();
+        counts[k] = (counts[k] || 0) + 1;
+      }
+      if (profileFilter && !counts[profileFilter]) profileFilter = "";   // nền tảng đã hết kênh
+      const entries = [["", "Tất cả", profiles.length]];
+      for (const k of PLATFORM_KEYS) if (counts[k]) entries.push([k, null, counts[k]]);
+      for (const [key, label, n] of entries) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "topic";
+        b.setAttribute("aria-pressed", String(profileFilter === key));
+        if (key) {
+          b.dataset.platform = key;
+          const logo = logoEl(key);
+          if (logo) b.appendChild(logo);
+          b.append(`${PLATFORM_LABELS[key]} (${n})`);
+        } else {
+          b.textContent = `${label} (${n})`;
+        }
+        b.addEventListener("click", () => {
+          profileFilter = profileFilter === key ? "" : key;
+          renderProfiles();
+        });
+        box.appendChild(b);
+      }
+    }
+
+    const PLATFORM_LABELS = { youtube: "YouTube", tiktok: "TikTok", facebook: "Facebook", douyin: "Douyin", bilibili: "Bilibili" };
+
+    function buildProfileRow(p, showBadge) {
+      const row = document.createElement("div");
+      row.className = "prow";
+      row.dataset.platform = (p.platform || "").toLowerCase();
+
+      const av = document.createElement("div");
+      av.className = "avatar";
+      const letter = () => { av.textContent = (p.name || "?").trim().charAt(0).toUpperCase(); };
+      if (p.avatar && /^https:\/\//.test(p.avatar)) {
+        const img = document.createElement("img");
+        img.alt = "";
+        img.referrerPolicy = "no-referrer";
+        img.addEventListener("error", () => { img.remove(); letter(); });
+        img.src = p.avatar;
+        av.appendChild(img);
+      } else {
+        letter();
+      }
+
+      const info = document.createElement("div");
+      info.className = "pinfo";
+      const name = document.createElement("div");
+      name.className = "pname";
+      name.textContent = p.name || p.url;
+      info.appendChild(name);
+      if (showBadge) {
+        const badge = document.createElement("span");
+        badge.className = "badge";
+        setBadge(badge, p.platform);
+        info.appendChild(badge);
+      }
+
+      const btns = document.createElement("div");
+      btns.className = "pbtns";
+      const view = document.createElement("button");
+      view.type = "button";
+      view.className = "btn small";
+      view.textContent = "Xem video";
+      view.addEventListener("click", () => openProfile(p));
+      const open = document.createElement("a");
+      open.className = "btn secondary small";
+      open.textContent = "Mở kênh";
+      if (/^https?:\/\//.test(p.url)) open.href = p.url;
+      open.target = "_blank";
+      open.rel = "noopener noreferrer";
+      const del = document.createElement("button");
+      del.type = "button";
+      del.className = "btn secondary small";
+      del.textContent = "Xoá";
+      del.addEventListener("click", () => deleteProfile(p));
+      btns.append(view, open, del);
+
+      row.append(av, info, btns);
+      return row;
+    }
+
+    function renderProfiles() {
+      const list = $("p-list");
+      list.textContent = "";
+      $("p-none").style.display = profiles.length ? "none" : "block";
+      $("p-toolbar").style.display = profiles.length ? "flex" : "none";
+      renderProfileFilter();
+
+      const shown = sortProfiles(
+        profiles.filter((p) => !profileFilter || (p.platform || "").toLowerCase() === profileFilter)
+      );
+      const grouped = profileOrder === "platform";
+      let lastKey = null;
+      for (const p of shown) {
+        const key = (p.platform || "").toLowerCase();
+        if (grouped && key !== lastKey) {
+          lastKey = key;
+          const head = document.createElement("div");
+          head.className = "pgroup";
+          head.dataset.platform = key;
+          const logo = logoEl(key);
+          if (logo) head.appendChild(logo);
+          head.append(PLATFORM_LABELS[key] || p.platform || "Khác");
+          const count = document.createElement("span");
+          count.className = "count";
+          count.textContent = shown.filter((q) => (q.platform || "").toLowerCase() === key).length + " kênh";
+          head.appendChild(count);
+          list.appendChild(head);
+        }
+        list.appendChild(buildProfileRow(p, !grouped));
+      }
+    }
+
+    function renderSaved() {
+      const items = $("p-sort").value === "popular"
+        ? [...savedItems].sort((a, b) => (b.view_count || 0) - (a.view_count || 0))
+        : savedItems;
+      renderGrid(savedView, items);
+      translateView(savedView);
+    }
+    $("p-sort").addEventListener("change", renderSaved);
+
+    async function openProfile(p) {
+      setSavedError("");
+      currentProfilePlatform = p.platform;
+      setTheme(p.platform);
+      $("p-videos").style.display = "block";
+      $("p-title").textContent = "Video của " + (p.name || "kênh");
+      savedView.grid.textContent = "";
+      savedView.empty.style.display = "none";
+      savedView.note.textContent = "Đang tải video...";
+      try {
+        const res = await fetch(`/api/profiles/${encodeURIComponent(p.id)}/videos?limit=18`);
+        let data = {};
+        try { data = await res.json(); } catch {}
+        if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Có lỗi xảy ra, vui lòng thử lại");
+        savedItems = data.items || [];
+        savedView.note.textContent = "";
+        renderSaved();
+      } catch (e) {
+        savedView.note.textContent = "";
+        $("p-videos").style.display = "none";
+        currentProfilePlatform = "";
+        setTheme("");
+        setSavedError(e.message);
+      }
+    }
+
+    async function deleteProfile(p) {
+      if (!confirm(`Xoá kênh "${p.name}" khỏi danh sách?`)) return;
+      try {
+        const res = await fetch(`/api/profiles/${encodeURIComponent(p.id)}`, { method: "DELETE" });
+        if (!res.ok) throw new Error("Không xoá được kênh");
+        $("p-videos").style.display = "none";
+        currentProfilePlatform = "";
+        setTheme("");
+        loadProfiles();
+      } catch (e) {
+        setSavedError(e.message);
+      }
+    }
+
+    $("p-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      setSavedError("");
+      const url = $("p-url").value.trim();
+      if (!url) return;
+      $("p-add").disabled = true;
+      $("p-add").textContent = "Đang lưu...";
+      try {
+        const res = await fetch("/api/profiles", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url }),
+        });
+        let data = {};
+        try { data = await res.json(); } catch {}
+        if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Không lưu được kênh");
+        $("p-url").value = "";
+        toast(`Đã lưu kênh ${data.name}`);
+        loadProfiles();
+      } catch (err) {
+        setSavedError(err.message);
+      } finally {
+        $("p-add").disabled = false;
+        $("p-add").textContent = "Lưu kênh";
+      }
+    });
 
     renderHistory();
   </script>

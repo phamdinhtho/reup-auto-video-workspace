@@ -4,19 +4,31 @@ Giao diện tĩnh, Vercel phục vụ trực tiếp (`index.html` ở đường 
 
 ## File
 
-- `index.html`: HTML + CSS + JS thuần trong **một file**, không build, không framework, không thư viện ngoài.
+- `index.html`: HTML + JS thuần, không build, không framework, không thư viện ngoài.
+- `styles.css`: toàn bộ CSS, nối vào bằng `<link rel="stylesheet" href="styles.css">` (đường dẫn tương đối, Vercel phục vụ như file tĩnh).
 
 ## Cấu trúc JS
 
 - `detectPlatform`: chỉ để gợi ý UI. Danh sách domain phải khớp `PLATFORMS` trong `../api/index.py`; server mới là nơi quyết định.
 - `analyze()` gọi `POST /api/analyze` (đường dẫn tương đối, cùng domain), `render(data)` đổ dữ liệu ra màn hình.
-- Có hai tab: "Dán link" và "Khám phá" (`showTab`). `discover()` gọi `GET /api/discover`, `renderDiscover()` dựng lưới video; bấm một video thì điền link, chuyển về tab "Dán link" và gọi `analyze()`. `REGION_PLATFORMS` ở frontend chỉ để hiển thị danh sách nền tảng theo khu vực, phải khớp backend.
+- Có hai tab: "Dán link" và "Khám phá" (`showTab`). `discover()` gọi `GET /api/discover`, `renderDiscover()` dựng lưới video; bấm một video thì điền link, chuyển về tab "Dán link" và gọi `analyze()`. `REGION_PLATFORMS` ở frontend chỉ để hiển thị danh sách nền tảng theo khu vực, phải khớp backend. Chủ đề gợi ý (`TOPICS`) đổi theo khu vực (khu vực `cn` dùng tiếng Trung).
+- Dịch tiêu đề: `translateTexts()` gọi `POST /api/translate`; `translateDiscoverTitles()`/`applyTitles()` đổi tiêu đề trong lưới (giữ bản gốc ở thuộc tính `title`), nút `#translate-title` dịch tiêu đề kết quả phân tích.
+- Tab "Kênh đã lưu": danh sách mặc định nhóm theo nền tảng (thứ tự theo `PLATFORM_KEYS`, có tiêu đề nhóm và số kênh), có thanh lọc theo nền tảng (`renderProfileFilter`) và chọn cách sắp xếp (`sortProfiles`: theo nền tảng / mới lưu / tên A–Z; lưu lựa chọn vào localStorage). Biểu tượng nền tảng lấy từ `icons.svg` qua `logoEl`/`setBadge`. `loadProfiles`/`renderProfiles`/`openProfile`/`deleteProfile`. Lưới video dùng chung với Khám phá qua `createView` + `renderGrid` + `translateView` (mỗi view là một lưới + ô dịch + dòng ghi chú). `saveChannel(url, name, avatar, btn)` gọi `POST /api/profiles`.
 - Lịch sử gần đây lưu ở `localStorage` (khoá `video-tool-history`, tối đa 8 mục).
+
+## Giao diện theo nền tảng
+
+- Biểu tượng nền tảng nằm trong `public/icons.svg` (sprite, dùng `<svg class="logo"><use href="icons.svg#youtube"/></svg>`): YouTube, TikTok, Facebook, Bilibili lấy từ Simple Icons (CC0, ghim phiên bản trong chú thích của file); Douyin không có trong bộ nên dùng chữ "抖". Logo là nhãn hiệu của chủ sở hữu, chỉ dùng để chỉ nền tảng được hỗ trợ; không tự vẽ lại hay sửa logo. Tô màu bằng `currentColor` theo `--p-fg`.
+
+- Phần tử có `data-platform="youtube|tiktok|facebook|douyin|bilibili"` đổi tông màu cho chính nó và các phần tử con qua biến CSS `--p-accent`, `--p-btn`, `--p-btn-hover`, `--p-bg`, `--p-fg`, `--p-stripe` (cuối `styles.css`, có bản dark mode). Không dùng logo, chỉ dùng màu.
+- Khung chính `#main-card` đổi theo ngữ cảnh qua `setTheme(platform)`: tab "Dán link" theo link đang nhập/kết quả phân tích, tab "Khám phá" theo nền tảng đang chọn, tab "Kênh đã lưu" theo kênh đang mở. Chip, badge và dòng profile tự đặt `data-platform` riêng.
+- Thêm nền tảng mới: thêm một khối `[data-platform="..."]` (light + dark) trong `styles.css`, một chip trong `index.html` và tên vào `PLATFORMS`.
 
 ## Khi sửa
 
 - Dữ liệu từ server (tiêu đề, thumbnail, URL) chỉ gán bằng `textContent` hoặc thuộc tính, **không dùng `innerHTML`**.
 - `localStorage` và `navigator.clipboard` luôn bọc try/catch; trang phải chạy được khi chúng không dùng được.
+- Sửa giao diện thì sửa `styles.css`; không thêm `<style>` vào `index.html`.
 - Màu dùng biến CSS ở `:root`, có bản dark mode trong `@media (prefers-color-scheme: dark)`. Không hard-code màu mới ngoài hệ biến.
 - Giữ layout dùng được ở màn hình điện thoại (breakpoint 480px).
 - Nút Tải xuống là link tới CDN khác domain nên thuộc tính `download` bị bỏ qua; giữ dòng gợi ý "Lưu video". Không thể `fetch` blob vì CDN không bật CORS.

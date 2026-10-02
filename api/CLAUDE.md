@@ -12,6 +12,9 @@ Backend FastAPI chạy như Vercel Python function. Ngữ cảnh chung xem [../C
 - `cookie_opts(platform)`: trả tuỳ chọn cookie cho yt-dlp (biến môi trường `COOKIES_<NỀN TẢNG>` → `cookies/<nền tảng>.txt` → `COOKIES_FROM_BROWSER`), ghi bản tạm vào `/tmp` với quyền 600.
 - `analyze_video(url, platform)`: hàm đồng bộ, gọi yt-dlp `extract_info(download=False)`. Luôn chạy qua `run_in_threadpool` để không chặn event loop.
 - `youtube_search_url` / `discover_youtube` / `api_discover`: khám phá video theo chủ đề. Sắp xếp và khoảng thời gian dùng tham số `sp` (protobuf base64) của trang kết quả YouTube; mã nằm ở `SORT_CODES`, `PERIOD_CODES`. `REGION_PLATFORMS` và `DISCOVER_UNSUPPORTED` quyết định tổ hợp khu vực/nền tảng nào chạy, nào trả 501. Thêm nền tảng khám phá mới: viết hàm lấy danh sách rồi bỏ nó khỏi `DISCOVER_UNSUPPORTED`.
+- `discover_bilibili`: gọi API `search/type` của Bilibili bằng `YoutubeDL.urlopen` (xử lý chứng chỉ/proxy), tự lấy `buvid` ẩn danh qua `finger/spi` khi chưa có cookie Bilibili. Trả `url` dạng `bilibili.com/video/<BV>`.
+- `translate_texts` / `api_translate`: dịch theo lô, có cache trong bộ nhớ. Thứ tự: cache → AI (nếu cấu hình) → Google Translate → trả nguyên văn kèm `error`. Ở `api_discover` khu vực `cn`, chỉ dịch chủ đề sang tiếng Trung khi ngôn ngữ nguồn được nhận là tiếng Việt (tránh làm sai tên riêng như "Genshin Impact").
+- Profile: `normalize_profile_url` (kiểm tra link kênh, chuẩn hoá), `_load_profiles`/`_save_profiles` (file JSON, ghi nguyên tử qua file tạm, có khoá luồng; file hỏng thì báo lỗi chứ không ghi đè), `fetch_profile_info`, `list_profile_videos`, các endpoint `/api/profiles*`. `PROFILE_LIST_UNSUPPORTED` chứa lý do cho Bilibili/Douyin/Facebook. Không đưa đường dẫn file hay dữ liệu cookie vào response.
 - `api_analyze`: validate → phân tích → trả JSON. Lỗi: 400 (link không hỗ trợ), 422 (yt-dlp lỗi hoặc không có mp4 gộp sẵn).
 
 ## Khi sửa

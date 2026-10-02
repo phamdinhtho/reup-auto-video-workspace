@@ -1,11 +1,11 @@
 # CLAUDE.md
 
-Tool tải video YouTube / TikTok / Facebook / Douyin. Người dùng dán URL, backend phân tích bằng yt-dlp, trình duyệt tải thẳng từ CDN. Chi tiết xem [README.md](README.md).
+Tool tải video YouTube / TikTok / Facebook / Douyin / Bilibili. Người dùng dán URL, backend phân tích bằng yt-dlp, trình duyệt tải thẳng từ CDN. Chi tiết xem [README.md](README.md).
 
 ## Kiến trúc
 
 - `api/index.py`: FastAPI, biến `app`, hai endpoint `POST /api/analyze` và `GET /api/discover` (khám phá video theo chủ đề). Chạy dưới dạng Vercel Python function.
-- `public/index.html`: toàn bộ giao diện (HTML + CSS + JS thuần, một file, không build, không framework).
+- `public/index.html`: HTML + JS thuần; `public/styles.css`: toàn bộ CSS (đã tách riêng). Không build, không framework.
 - `vercel.json`: rewrite `/api/*` → `/api/index`, `maxDuration` 30.
 - Deploy qua git: push lên GitHub, Vercel tự build. Không dùng Vercel CLI để deploy.
 
@@ -24,13 +24,15 @@ Tool tải video YouTube / TikTok / Facebook / Douyin. Người dùng dán URL, 
 
 Response `/api/analyze`: `platform, title, thumbnail, duration, max_height, download_height, capped, ext, direct_url`. Lỗi trả `{"detail": "..."}` với 400 (link không hỗ trợ) hoặc 422 (phân tích thất bại / không có mp4 gộp sẵn). Đổi tên trường phải sửa cả `render()` trong `index.html`.
 
-Response `/api/discover`: `region, platform, query, items[{id,title,thumbnail,duration,view_count,channel,url}]`; frontend phụ thuộc qua `renderDiscover()`. Chỉ YouTube hoạt động; TikTok/Douyin trả 501 có chủ đích (xem README). URL tìm kiếm do server tự dựng với domain cố định, không nhận URL từ người dùng, nên không cần `detect_platform` ở endpoint này. Cookie không giúp lấy danh sách Douyin/TikTok (thiếu extractor tìm kiếm), chỉ giúp phân tích từng link.
+Response `/api/discover`: `region, platform, query, items[{id,title,thumbnail,duration,view_count,channel,url}]`; frontend phụ thuộc qua `renderDiscover()`. Chỉ YouTube (vn) và Bilibili (cn) hoạt động; TikTok/Douyin trả 501 có chủ đích (xem README). Bilibili khám phá được nhưng không phân tích/tải được (chỉ có luồng DASH tách riêng, API chi tiết trả 412). URL tìm kiếm do server tự dựng với domain cố định, không nhận URL từ người dùng, nên không cần `detect_platform` ở endpoint này. Dịch: `POST /api/translate` (`translate_texts`) dùng Google Translate mặc định, hoặc AI tương thích OpenAI nếu có `TRANSLATE_API_KEY` + `TRANSLATE_MODEL`; khoá chỉ ở server, văn bản cần dịch là dữ liệu không tin cậy, luôn gán bằng `textContent`. Cookie không giúp lấy danh sách Douyin/TikTok (thiếu extractor tìm kiếm), chỉ giúp phân tích từng link.
+
+Profile (kênh đã lưu): `GET/POST /api/profiles`, `DELETE /api/profiles/{id}`, `GET /api/profiles/{id}/videos`. Lưu ở file JSON cục bộ `data/profiles.json` (`PROFILES_FILE`), không commit; chỉ dùng khi chạy trên máy cá nhân (Vercel không bền → 503). Link luôn qua `normalize_profile_url` (whitelist + đúng dạng link kênh) cả khi lưu lẫn khi dùng. `last_checked_at` và `seen_ids` là trường dành sẵn cho luồng theo dõi video mới; khi làm luồng đó hãy dùng lại `list_profile_videos` và các trường này. Danh sách video của kênh chỉ chạy cho YouTube và TikTok.
 
 ## Quy ước
 
 - Ngôn ngữ giao diện, thông báo lỗi và comment: **tiếng Việt**.
 - Frontend: dữ liệu từ server luôn gán bằng `textContent`, không dùng `innerHTML` (tránh XSS từ tiêu đề video). `localStorage` luôn bọc try/catch.
-- Giữ `index.html` là một file tự chứa, không thêm thư viện ngoài nếu không cần.
+- CSS nằm ở `public/styles.css`, không viết `<style>` hay style inline mới trong `index.html` (trừ giá trị đặt bằng JS). Không thêm thư viện ngoài nếu không cần.
 - Frontend có bản `detectPlatform` riêng chỉ để gợi ý UI. Danh sách domain phải khớp `PLATFORMS` trong `api/index.py`; server mới là nơi quyết định.
 - Giữ code đơn giản, bám theo phong cách hiện có.
 

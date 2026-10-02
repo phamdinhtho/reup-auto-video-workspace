@@ -1,6 +1,6 @@
 # Video Tool
 
-Công cụ web: dán link YouTube / TikTok / Facebook / Douyin, hệ thống nhận diện nền tảng, phân tích bằng yt-dlp, hiển thị độ phân giải tối đa (tải tối đa 1080p) và cung cấp nút **Tải xuống**.
+Công cụ web: dán link YouTube / TikTok / Facebook / Douyin / Bilibili, hệ thống nhận diện nền tảng, phân tích bằng yt-dlp, hiển thị độ phân giải tối đa (tải tối đa 1080p) và cung cấp nút **Tải xuống**.
 
 FastAPI và HTML nằm chung một repo, deploy lên **Vercel**.
 
@@ -29,7 +29,10 @@ Lý do: serverless của Vercel giới hạn thời gian chạy, kích thước 
 
 ```
 ├── api/index.py       # FastAPI app (biến tên là app): POST /api/analyze, GET /api/discover
-├── public/index.html  # Giao diện HTML + CSS + JS thuần, một file
+├── public/index.html  # Giao diện HTML + JS thuần
+├── public/styles.css  # CSS của giao diện
+├── public/icons.svg   # biểu tượng nền tảng (Simple Icons, CC0)
+├── data/profiles.json # kênh đã lưu (tự tạo, không commit)
 ├── requirements.txt   # fastapi, yt-dlp (không ghim phiên bản)
 └── vercel.json        # rewrite /api/* -> /api/index, maxDuration 30s
 ```
@@ -68,14 +71,14 @@ Lỗi: `400` link không thuộc nền tảng hỗ trợ, `422` không phân tí
 |---|---|---|
 | `q` | chủ đề, 1–100 ký tự (bắt buộc) | |
 | `region` | `vn`, `cn` | `vn` |
-| `platform` | `youtube`, `tiktok`, `douyin` | `youtube` |
+| `platform` | `youtube`, `tiktok`, `douyin`, `bilibili` | `youtube` |
 | `sort` | `popular`, `new`, `relevance` | `popular` |
 | `period` | `any`, `hour`, `today`, `week`, `month`, `year` | `any` |
 | `limit` | 1–24 | 12 |
 
 Response 200: `{ region, platform, query, items: [{ id, title, thumbnail, duration, view_count, channel, url }] }`. Bấm một video trong danh sách sẽ điền `url` vào tab "Dán link" và gọi `/api/analyze`.
 
-Hiện chỉ **YouTube** (khu vực `vn`) hoạt động, dùng tìm kiếm của YouTube qua yt-dlp (không cần API key). `tiktok` và `douyin` trả `501` kèm lý do: yt-dlp không lấy được danh sách TikTok (extractor bị đánh dấu hỏng), và Douyin không có tìm kiếm/hashtag (cookie không giúp phần này). Tổ hợp khu vực/nền tảng không hợp lệ trả `400`. Khu vực chỉ giả lập mã quốc gia khi gọi YouTube nên kết quả theo vùng mang tính tương đối.
+Hiện **YouTube** (khu vực `vn`) và **Bilibili** (khu vực `cn`) hoạt động. YouTube dùng tìm kiếm qua yt-dlp. Bilibili dùng API tìm kiếm công khai với mã `buvid` ẩn danh (không cần đăng nhập hay API key), hỗ trợ đủ `sort`, `period`. Các video Bilibili trong danh sách chỉ xem/mở được trên Bilibili: video chỉ có luồng hình và tiếng tách riêng, và API chi tiết video bị chặn (412), nên `/api/analyze` trả lỗi giải thích. `tiktok` và `douyin` trả `501` kèm lý do: yt-dlp không lấy được danh sách TikTok (extractor bị đánh dấu hỏng), và Douyin không có tìm kiếm/hashtag (cookie không giúp phần này). Tổ hợp khu vực/nền tảng không hợp lệ trả `400`. Khu vực chỉ giả lập mã quốc gia khi gọi YouTube nên kết quả theo vùng mang tính tương đối.
 
 ## Chạy trên máy
 
@@ -107,6 +110,25 @@ Xem các format yt-dlp thấy được của một link (dòng không ghi "video
 yt-dlp -F "<link video>"
 ```
 
+## Kênh đã lưu (theo dõi kênh)
+
+Tab "Kênh đã lưu" lưu lại kênh/tác giả của các nền tảng để mở lại và xem video của họ. Có thể dán link kênh vào ô lưu, hoặc bấm "☆ Lưu kênh" ở một video (Khám phá hoặc kết quả phân tích).
+
+Dữ liệu lưu trong **file JSON cục bộ** `data/profiles.json` (đường dẫn đổi được bằng biến môi trường `PROFILES_FILE`; thư mục `data/` nằm trong `.gitignore`). Vì vậy tính năng chỉ dùng khi chạy trên máy cá nhân: trên Vercel hệ thống file không bền, lưu sẽ báo lỗi 503.
+
+| Endpoint | Việc làm |
+|---|---|
+| `GET /api/profiles` | Danh sách profile |
+| `POST /api/profiles` | Lưu kênh: `{ url, name?, avatar? }`; link phải là link kênh, không phải link video; trùng link thì trả lại profile cũ |
+| `DELETE /api/profiles/{id}` | Xoá profile |
+| `GET /api/profiles/{id}/videos?limit=` | Video mới nhất của kênh (mặc định 12, tối đa 24), cùng dạng với `/api/discover` |
+
+Link kênh hợp lệ: YouTube `/@tên`, `/channel/ID`, `/c/tên`, `/user/tên`; TikTok `/@tên`; Douyin `/user/ID`; Bilibili `space.bilibili.com/ID`; Facebook trang cá nhân (không phải link video/reel).
+
+Xem video của kênh chạy được với **YouTube** và **TikTok**. Bilibili (API bị chặn 412), Douyin (không có extractor) và Facebook (không lấy được danh sách) vẫn lưu được nhưng nút "Xem video" báo lý do.
+
+Mỗi profile gồm `id, platform, name, url, avatar, added_at` và hai trường dành sẵn cho luồng theo dõi video mới sau này: `last_checked_at` (lần kiểm tra gần nhất) và `seen_ids` (id video đã thấy). Hiện chưa có luồng tự kiểm tra, các trường này chưa được dùng.
+
 ## Cookie (tuỳ chọn)
 
 Một số nền tảng chặn yêu cầu từ máy chủ nếu không có cookie: YouTube ("Sign in to confirm you're not a bot") và Douyin ("Fresh cookies are needed"). Cookie chỉ giúp **phân tích từng link**, không giúp khám phá TikTok/Douyin (thiếu extractor tìm kiếm).
@@ -125,6 +147,22 @@ Lưu ý an toàn:
 - Nền tảng có thể khoá tài khoản khi thấy đăng nhập từ IP datacenter.
 - Website công khai nghĩa là mọi người dùng chung phiên đăng nhập của bạn; nên thêm rate limit (xem Mở rộng) trước khi mở rộng rãi.
 - Không bao giờ commit cookie. Cookie không được trả về trình duyệt hay ghi vào log.
+
+## Dịch sang tiếng Việt
+
+Giao diện có nút dịch tiêu đề video (tab Khám phá có ô "Dịch tiêu đề sang tiếng Việt", kết quả phân tích có nút "Dịch sang tiếng Việt"). Ở khu vực Trung Quốc, chủ đề gõ bằng tiếng Việt được tự dịch sang tiếng Trung khi tìm; tên riêng hoặc tiếng Anh giữ nguyên.
+
+`POST /api/translate` nhận `{ "texts": [...], "target": "vi" | "zh-CN" }` (tối đa 30 đoạn, mỗi đoạn tối đa 300 ký tự) và trả `{ "translations": [{ "text", "src" }] }`.
+
+Mặc định dùng endpoint công khai của Google Translate, không cần key (không chính thức nên có thể bị giới hạn lượt dùng). Muốn dịch tự nhiên hơn, cấu hình một nhà cung cấp AI tương thích giao thức chat completions kiểu OpenAI bằng biến môi trường:
+
+| Biến | Ý nghĩa |
+|---|---|
+| `TRANSLATE_API_KEY` | Khoá API của nhà cung cấp (bắt buộc để bật AI) |
+| `TRANSLATE_MODEL` | Tên model (bắt buộc), ví dụ `gpt-4o-mini` |
+| `TRANSLATE_API_BASE` | Địa chỉ API, mặc định `https://api.openai.com/v1` (đổi cho OpenRouter, Groq, DeepSeek, Ollama...) |
+
+AI lỗi hoặc trả sai định dạng thì tự quay về Google Translate. Khoá API chỉ nằm phía server. Endpoint dịch là công khai nên mỗi lượt dịch tốn quota/tiền của bạn; nên thêm rate limit trước khi mở rộng rãi.
 
 ## Deploy
 
@@ -150,5 +188,7 @@ Lưu ý an toàn:
 - Đóng gói Docker (Python + ffmpeg).
 
 ## Lưu ý pháp lý
+
+Biểu tượng YouTube, TikTok, Facebook, Bilibili trong `public/icons.svg` lấy từ [Simple Icons](https://simpleicons.org) (CC0 1.0). Logo là nhãn hiệu của chủ sở hữu, chỉ dùng để chỉ ra nền tảng được hỗ trợ và không hàm ý được các nền tảng này bảo trợ. Douyin không có trong bộ icon nên dùng chữ "抖".
 
 Điều khoản của YouTube, TikTok, Facebook không cho phép tải nội dung ngoài tính năng chính thức, và video thuộc bản quyền của người đăng. Chỉ dùng cho mục đích cá nhân, nội dung của chính bạn hoặc nội dung được phép tải. Nếu mở công khai, cân nhắc rủi ro bị chặn IP, khiếu nại bản quyền và điều khoản sử dụng của Vercel.

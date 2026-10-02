@@ -2,5 +2,6 @@
 .vercel/
 __pycache__/
 cookies/
+data/
 cookies.txt
 *.cookies.txt
