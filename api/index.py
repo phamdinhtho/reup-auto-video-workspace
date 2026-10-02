@@ -3,10 +3,13 @@ import html
 import json
 import os
 import re
+import shutil
+import subprocess
 import threading
 import time
 import uuid
 import xml.etree.ElementTree as ET
+from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
@@ -15,7 +18,9 @@ from urllib.parse import quote, urlencode, urlparse
 
 import yt_dlp
 from fastapi import FastAPI, HTTPException, Query
+from fastapi import Request as HTTPRequest
 from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import FileResponse, StreamingResponse
 from yt_dlp.networking import Request
 from pydantic import BaseModel
 
@@ -161,6 +166,32 @@ def _audio_tracks(info: dict) -> list:
     return sorted(tracks, key=lambda t: (not t["default"], t["lang"]))
 
 
+# Tải qua server (chỉ khi chạy trên máy cá nhân): ép trình duyệt tải file về và đặt đúng tên.
+# Server chỉ tải các URL do chính kết quả phân tích sinh ra, đăng ký bằng mã tạm; không nhận URL tuỳ ý.
+# Tắt khi chạy trên Vercel (không phù hợp truyền file lớn); đặt PROXY_DOWNLOAD=1/0 để ép bật/tắt.
+PROXY_DOWNLOAD = os.environ.get("PROXY_DOWNLOAD", "0" if os.environ.get("VERCEL") else "1") == "1"
+DOWNLOAD_TTL = 1800
+DOWNLOAD_MAX_TOKENS = 500
+_download_tokens: "OrderedDict[str, tuple]" = OrderedDict()
+_download_lock = threading.Lock()
+
+
+def _register_download(url: str, ext: str) -> str | None:
+    """Đăng ký URL tải, trả đường dẫn /api/download?t=...; None nếu tắt hoặc URL không hợp lệ."""
+    if not PROXY_DOWNLOAD or not url or not url.lower().startswith(("http://", "https://")):
+        return None
+    token = uuid.uuid4().hex
+    now = time.time()
+    with _download_lock:
+        while _download_tokens and (
+            len(_download_tokens) >= DOWNLOAD_MAX_TOKENS
+            or now - next(iter(_download_tokens.values()))[2] > DOWNLOAD_TTL
+        ):
+            _download_tokens.popitem(last=False)
+        _download_tokens[token] = (url, ext, now)
+    return f"/api/download?t={token}"
+
+
 def analyze_video(url: str, platform: str) -> dict:
     # Chỉ lấy format đã gộp sẵn video+audio, cao nhất nhưng không quá 1080p.
     # "<=?" cho qua format không rõ chiều cao (Facebook sd/hd không khai báo height)
@@ -258,6 +289,13 @@ async def api_analyze(req: AnalyzeRequest):
             "(thường gặp ở YouTube/Facebook chất lượng cao).",
         )
     data["platform"] = platform
+    ext = data.get("ext") or "mp4"
+    data["proxy_url"] = _register_download(data["direct_url"], ext)
+    if data["split"]:
+        data["split"]["video"]["proxy_url"] = _register_download(data["split"]["video"]["url"], data["split"]["video"]["ext"])
+        data["split"]["audio"]["proxy_url"] = _register_download(data["split"]["audio"]["url"], data["split"]["audio"]["ext"])
+    for t in data["audio_tracks"]:
+        t["proxy_url"] = _register_download(t["url"], t["ext"])
     return data
 
 
@@ -855,3 +893,484 @@ async def api_subtitles(url: str = Query(..., max_length=500)):
                 "YouTube đang chặn yêu cầu từ máy chủ. Hãy thử lại sau hoặc cấu hình cookie YouTube (xem README).",
             )
         raise HTTPException(422, f"Không lấy được phụ đề: {msg[:200]}")
+
+
+@app.get("/api/download")
+async def api_download(request: HTTPRequest, t: str = Query(..., max_length=64), name: str = Query("", max_length=200)):
+    with _download_lock:
+        entry = _download_tokens.get(t)
+    if not PROXY_DOWNLOAD or not entry or time.time() - entry[2] > DOWNLOAD_TTL:
+        raise HTTPException(404, "Link tải đã hết hạn, hãy phân tích lại video.")
+    url, ext, _ = entry
+    base = re.sub(r"[^A-Za-z0-9._-]+", "_", name).strip("._") or "video"
+    base = re.sub(r"\.(mp4|m4a|webm|mp3|mkv)$", "", base, flags=re.I)[:150]
+    filename = f"{base}.{re.sub(r'[^a-z0-9]', '', ext.lower()) or 'mp4'}"
+
+    ydl = yt_dlp.YoutubeDL({"quiet": True, "cachedir": False, "socket_timeout": 30})
+    up_headers = {"User-Agent": BILIBILI_UA}
+    rng = request.headers.get("range", "")
+    if re.fullmatch(r"bytes=\d*-\d*", rng):             # cho phép tua khi xem trước
+        up_headers["Range"] = rng
+    try:
+        upstream = await run_in_threadpool(ydl.urlopen, Request(url, headers=up_headers))
+    except Exception as e:
+        ydl.close()
+        raise HTTPException(502, f"Nền tảng từ chối tải file (link có thể gắn với IP/header): {str(e)[:150]}")
+
+    def stream():
+        try:
+            while chunk := upstream.read(256 * 1024):
+                yield chunk
+        finally:
+            upstream.close()
+            ydl.close()
+
+    headers = {"Content-Disposition": f'attachment; filename="{filename}"; filename*=UTF-8\'\'{quote(filename)}',
+               "Accept-Ranges": "bytes"}
+    length = upstream.headers.get("Content-Length")
+    if length:
+        headers["Content-Length"] = length
+    status = 206 if upstream.status == 206 else 200
+    if status == 206 and upstream.headers.get("Content-Range"):
+        headers["Content-Range"] = upstream.headers["Content-Range"]
+    return StreamingResponse(
+        stream(), status_code=status,
+        media_type=upstream.headers.get("Content-Type") or "application/octet-stream", headers=headers,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Chỉnh sửa video bằng ffmpeg (chỉ chạy trên máy cá nhân đã cài ffmpeg): cắt đoạn, ghép hình + tiếng,
+# trích âm thanh, gắn phụ đề. Nguồn là video vừa phân tích (tham chiếu bằng mã tải, không nhận URL tuỳ ý)
+# hoặc file người dùng tải lên. Tự tắt khi có biến VERCEL; đặt EDITOR=0 để tắt.
+# ---------------------------------------------------------------------------
+FFMPEG = shutil.which("ffmpeg")
+FFPROBE = shutil.which("ffprobe")
+EDITOR_ENABLED = bool(FFMPEG and FFPROBE) and not os.environ.get("VERCEL") and os.environ.get("EDITOR", "1") == "1"
+EDIT_DIR = Path(os.environ.get("EDIT_DIR") or Path(__file__).resolve().parent.parent / "data" / "edit")
+EDIT_UPLOAD_MAX = 2 * 1024 ** 3
+EDIT_IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
+EDIT_UPLOAD_EXTS = {".mp4", ".m4v", ".mov", ".mkv", ".webm", ".avi", ".m4a", ".mp3", ".wav", ".aac", ".ogg", ".flac"}
+EDIT_JOB_TTL = 3600
+EDIT_UPLOAD_TTL = 6 * 3600
+EDIT_MAX_CUES = 3000
+_edit_jobs: dict = {}
+_edit_uploads: dict = {}
+_edit_lock = threading.Lock()
+_edit_slots = threading.Semaphore(2)
+_filters_cache: set | None = None
+
+
+def _require_editor():
+    if not EDITOR_ENABLED:
+        raise HTTPException(
+            503, "Chỉnh sửa video chỉ dùng khi chạy trên máy cá nhân và đã cài ffmpeg (không dùng được trên Vercel)."
+        )
+
+
+def _ffmpeg_filters() -> set:
+    global _filters_cache
+    if _filters_cache is None:
+        try:
+            out = subprocess.run([FFMPEG, "-hide_banner", "-filters"], capture_output=True, text=True, timeout=20).stdout
+            _filters_cache = {line.split()[1] for line in out.splitlines() if len(line.split()) > 2}
+        except Exception:
+            _filters_cache = set()
+    return _filters_cache
+
+
+def _probe(src: str) -> dict:
+    """Đọc thông tin file bằng ffprobe: thời lượng, có hình/tiếng, tên codec."""
+    out = subprocess.run(
+        [FFPROBE, "-v", "error", "-print_format", "json", "-show_format", "-show_streams", src],
+        capture_output=True, text=True, timeout=60,
+    )
+    if out.returncode != 0:
+        raise ValueError("Không đọc được file (không phải video/âm thanh hợp lệ?)")
+    info = json.loads(out.stdout)
+    streams = info.get("streams") or []
+    v = next((s for s in streams if s.get("codec_type") == "video" and s.get("disposition", {}).get("attached_pic") != 1), None)
+    a = next((s for s in streams if s.get("codec_type") == "audio"), None)
+    try:
+        duration = float((info.get("format") or {}).get("duration"))
+    except (TypeError, ValueError):
+        duration = None
+    return {
+        "duration": duration, "has_video": bool(v), "has_audio": bool(a),
+        "vcodec": v and v.get("codec_name"), "acodec": a and a.get("codec_name"),
+        "width": v and v.get("width"), "height": v and v.get("height"),
+    }
+
+
+def _edit_cleanup() -> None:
+    now = time.time()
+    with _edit_lock:
+        for jid, job in list(_edit_jobs.items()):
+            if job["status"] in ("done", "error") and now - job["created"] > EDIT_JOB_TTL:
+                shutil.rmtree(EDIT_DIR / "jobs" / jid, ignore_errors=True)
+                del _edit_jobs[jid]
+        for uid, up in list(_edit_uploads.items()):
+            if now - up["created"] > EDIT_UPLOAD_TTL:
+                Path(up["path"]).unlink(missing_ok=True)
+                del _edit_uploads[uid]
+
+
+@app.get("/api/edit/status")
+async def api_edit_status():
+    return {
+        "enabled": EDITOR_ENABLED,
+        "burn": EDITOR_ENABLED and "subtitles" in _ffmpeg_filters(),   # đốt phụ đề cần libass
+    }
+
+
+@app.post("/api/edit/upload")
+async def api_edit_upload(request: HTTPRequest, name: str = Query("video", max_length=200)):
+    _require_editor()
+    ext = Path(name).suffix.lower()
+    if ext not in EDIT_UPLOAD_EXTS | EDIT_IMAGE_EXTS:
+        raise HTTPException(400, "Định dạng file chưa được hỗ trợ")
+    _edit_cleanup()
+    uid = uuid.uuid4().hex[:12]
+    path = EDIT_DIR / "uploads" / f"{uid}{ext}"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    size = 0
+    try:
+        with open(path, "wb") as f:
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > EDIT_UPLOAD_MAX:
+                    raise HTTPException(413, "File quá lớn (tối đa 2 GB)")
+                f.write(chunk)
+        if size == 0:
+            raise HTTPException(400, "File rỗng")
+        info = await run_in_threadpool(_probe, str(path))
+    except HTTPException:
+        path.unlink(missing_ok=True)
+        raise
+    except Exception as e:
+        path.unlink(missing_ok=True)
+        raise HTTPException(422, str(e)[:200])
+    with _edit_lock:
+        _edit_uploads[uid] = {"path": str(path), "created": time.time(), **info}
+    return {"id": uid, "name": Path(name).name[:200], "size": size, **info}
+
+
+class EditSource(BaseModel):
+    kind: Literal["token", "upload"]
+    ref: str
+
+
+class EditSubtitles(BaseModel):
+    mode: Literal["soft", "burn", "file"] = "soft"     # nhúng mềm / đốt lên hình / xuất file .srt riêng
+    lang: str = "vi"
+    cues: list[list]            # [bắt đầu (giây), độ dài (giây), nội dung]
+
+
+class EditLogo(BaseModel):
+    source: EditSource                  # ảnh logo đã tải lên
+    position: Literal["tl", "tr", "bl", "br"] = "br"
+    x: float | None = None              # vị trí tuỳ ý, 0..1 trên phần còn trống (0 = sát trái/trên, 1 = sát phải/dưới)
+    y: float | None = None
+    size: float = 15                    # % chiều rộng video
+    opacity: float = 1.0
+
+
+class EditJob(BaseModel):
+    video: EditSource | None = None
+    audio: EditSource | None = None
+    start: float = 0
+    end: float | None = None
+    duration: float | None = None      # thời lượng nguồn (để tính phần trăm)
+    output: Literal["mp4", "mp3", "m4a", "srt"] = "mp4"       # "srt": chỉ xuất phụ đề, không cần video
+    precise: bool = False              # mã hoá lại để cắt chính xác từng khung hình
+    mute: bool = False                 # xuất video không có âm thanh
+    subtitles: EditSubtitles | None = None
+    logo: EditLogo | None = None
+    name: str = "video"
+
+
+def _resolve_source(src: EditSource | None):
+    """Trả (đường dẫn hoặc URL, đuôi file, thông tin probe hoặc None); lỗi nếu mã không hợp lệ."""
+    if src is None:
+        return None
+    if src.kind == "upload":
+        with _edit_lock:
+            up = _edit_uploads.get(src.ref)
+        if not up or not Path(up["path"]).exists():
+            raise HTTPException(404, "File tải lên đã hết hạn, hãy tải lại.")
+        return up["path"], Path(up["path"]).suffix.lstrip("."), up
+    token = src.ref.split("t=")[-1].split("&")[0]            # chấp nhận cả /api/download?t=<mã>
+    with _download_lock:
+        entry = _download_tokens.get(token)
+    if not entry or time.time() - entry[2] > DOWNLOAD_TTL:
+        raise HTTPException(404, "Link nguồn đã hết hạn, hãy phân tích lại video.")
+    return entry[0], entry[1], None
+
+
+def _srt_time(sec: float) -> str:
+    ms = round(sec * 1000)
+    return f"{ms // 3600000:02}:{ms // 60000 % 60:02}:{ms // 1000 % 60:02},{ms % 1000:03}"
+
+
+def _write_srt(path: Path, cues: list, start: float, length: float | None) -> int:
+    """Ghi SRT, dời mốc thời gian theo điểm bắt đầu cắt và bỏ dòng nằm ngoài đoạn."""
+    lines, n = [], 0
+    for cue in cues[:EDIT_MAX_CUES]:
+        try:
+            s, d, text = float(cue[0]) - start, max(float(cue[1]), 1.0), str(cue[2])
+        except (TypeError, ValueError, IndexError):
+            continue
+        e = s + d
+        if e <= 0 or (length is not None and s >= length):
+            continue
+        s = max(s, 0)
+        if length is not None:
+            e = min(e, length)
+        text = re.sub(r"[\x00-\x08\x0b-\x1f]", "", text).strip()[:300]
+        if text and e > s:
+            n += 1
+            lines.append(f"{n}\n{_srt_time(s)} --> {_srt_time(e)}\n{text}\n")
+    path.write_text("\n".join(lines), encoding="utf-8")
+    return n
+
+
+def _build_ffmpeg(job_dir: Path, req: EditJob, v, a, length: float | None, width: int | None) -> list:
+    if req.mute and req.output in ("mp3", "m4a"):
+        raise HTTPException(400, "Không thể xuất âm thanh khi đã tắt tiếng.")
+    inputs = [x for x in (v, a if a and not req.mute and (not v or a[0] != v[0]) else None) if x]
+    if not inputs:
+        raise HTTPException(400, "Chưa chọn nguồn video hoặc âm thanh")
+
+    cmd = [FFMPEG, "-hide_banner", "-nostdin", "-y", "-progress", "pipe:1", "-nostats"]
+    for path, _, _ in inputs:
+        if req.start > 0:
+            cmd += ["-ss", f"{req.start:.3f}"]
+        if length:
+            cmd += ["-t", f"{length:.3f}"]
+        if str(path).startswith("http"):
+            cmd += ["-user_agent", BILIBILI_UA, "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5"]
+        cmd += ["-i", str(path)]
+
+    n = len(inputs)
+    audio_idx = 1 if n > 1 else 0                  # đầu vào chứa tiếng
+    sidecar = bool(req.subtitles and req.subtitles.mode == "file")
+    if sidecar and _write_srt(job_dir / "subs.srt", req.subtitles.cues, req.start, length) == 0:
+        raise HTTPException(400, "Không có dòng phụ đề nào nằm trong đoạn đã chọn")
+    out = job_dir / f"out.{req.output}"
+
+    def aac_ok(item) -> bool:                      # tiếng có thể chép thẳng (không mã hoá lại)?
+        _, ext, probe = item
+        return probe.get("acodec") in ("aac", "mp3") if probe else ext in ("m4a", "mp4")
+
+    def h264_ok(item) -> bool:
+        _, ext, probe = item
+        return probe.get("vcodec") in ("h264", "hevc", "av1", "mpeg4") if probe else ext == "mp4"
+
+    if req.output in ("mp3", "m4a"):
+        cmd += ["-map", f"{audio_idx}:a:0", "-vn"]
+        if req.output == "mp3":
+            cmd += ["-c:a", "libmp3lame", "-q:a", "2"]
+        elif aac_ok(inputs[audio_idx]) and not req.precise:
+            cmd += ["-c:a", "copy"]
+        else:
+            cmd += ["-c:a", "aac", "-b:a", "192k"]
+        return cmd + [str(out)]
+
+    if v is None or (v[2] and not v[2].get("has_video")):
+        raise HTTPException(400, "Nguồn không có hình để xuất mp4, hãy chọn xuất âm thanh.")
+    burn = bool(req.subtitles and req.subtitles.mode == "burn")
+    soft = bool(req.subtitles and req.subtitles.mode == "soft")
+    if burn and "subtitles" not in _ffmpeg_filters():
+        raise HTTPException(400, "ffmpeg trên máy chưa hỗ trợ đốt phụ đề (thiếu libass). Hãy chọn nhúng phụ đề mềm.")
+
+    # Đầu vào phụ: logo rồi phụ đề mềm
+    logo_idx = sub_idx = None
+    if req.logo:
+        lp = _resolve_source(req.logo.source)
+        cmd += ["-loop", "1", "-i", lp[0]]
+        logo_idx, n = n, n + 1
+    if req.subtitles and not sidecar:
+        srt = job_dir / "subs.srt"
+        if _write_srt(srt, req.subtitles.cues, req.start, length) == 0:
+            raise HTTPException(400, "Không có dòng phụ đề nào nằm trong đoạn đã chọn")
+        if soft:
+            cmd += ["-i", str(srt)]
+            sub_idx, n = n, n + 1
+
+    # Bộ lọc hình: (đốt phụ đề) rồi (chèn logo); không có thì chép/mã hoá thẳng
+    steps, src = [], "[0:v:0]"
+    if burn:
+        steps.append(f"{src}subtitles=subs.srt[bg]")
+        src = "[bg]"
+    if req.logo:
+        w = width or 1280
+        lw = max(16, round(w * min(max(req.logo.size, 3), 60) / 100 / 2) * 2)
+        m = max(4, round(w * 0.02))
+        x = f"{m}" if req.logo.position in ("tl", "bl") else f"W-w-{m}"
+        y = f"{m}" if req.logo.position in ("tl", "tr") else f"H-h-{m}"
+        if req.logo.x is not None and req.logo.y is not None:
+            x = f"(W-w)*{min(max(req.logo.x, 0), 1):.4f}"
+            y = f"(H-h)*{min(max(req.logo.y, 0), 1):.4f}"
+        op = min(max(req.logo.opacity, 0.1), 1.0)
+        steps.append(f"[{logo_idx}:v]scale={lw}:-1,format=rgba,colorchannelmixer=aa={op:.2f}[lg]")
+        steps.append(f"{src}[lg]overlay={x}:{y}:shortest=1[vout]")
+        src = "[vout]"
+    elif burn:
+        steps[-1] = steps[-1].replace("[bg]", "[vout]")
+        src = "[vout]"
+    if steps:
+        cmd += ["-filter_complex", ";".join(steps), "-map", src]
+    else:
+        cmd += ["-map", "0:v:0"]
+    cmd += ["-an"] if req.mute else ["-map", f"{audio_idx}:a:0?"]
+    if soft:
+        cmd += ["-map", f"{sub_idx}:0"]
+
+    reencode_v = req.precise or bool(steps) or not h264_ok(inputs[0])
+    cmd += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p"] if reencode_v else ["-c:v", "copy"]
+    if not req.mute:
+        cmd += ["-c:a", "copy"] if (aac_ok(inputs[audio_idx]) and not req.precise) else ["-c:a", "aac", "-b:a", "192k"]
+    if soft:
+        lang = "vie" if req.subtitles.lang.startswith("vi") else "und"
+        cmd += ["-c:s", "mov_text", "-metadata:s:s:0", f"language={lang}"]
+    return cmd + ["-movflags", "+faststart", str(out)]
+
+
+def _run_edit_job(jid: str, cmd: list, job_dir: Path, length: float | None) -> None:
+    job = _edit_jobs[jid]
+    with _edit_slots:
+        if job.get("cancel"):
+            job["status"] = "error"; job["error"] = "Đã huỷ"
+            return
+        job["status"] = "running"
+        log = open(job_dir / "ffmpeg.log", "w")
+        try:
+            proc = subprocess.Popen(cmd, cwd=job_dir, stdout=subprocess.PIPE, stderr=log, text=True)
+            job["proc"] = proc
+            for line in proc.stdout:
+                if line.startswith("out_time_us=") or line.startswith("out_time_ms="):
+                    try:
+                        t = int(line.split("=")[1]) / 1_000_000
+                    except ValueError:
+                        continue
+                    if length:
+                        job["percent"] = max(0.0, min(99.0, t / length * 100))
+            proc.wait()
+        except Exception as e:
+            job["status"], job["error"] = "error", str(e)[:200]
+            return
+        finally:
+            log.close()
+            job.pop("proc", None)
+        out = next(job_dir.glob("out.*"), None)
+        if job.get("cancel"):
+            job["status"], job["error"] = "error", "Đã huỷ"
+        elif proc.returncode != 0 or not out or not out.exists():
+            tail = (job_dir / "ffmpeg.log").read_text(errors="ignore").strip().splitlines()[-3:]
+            job["status"], job["error"] = "error", "ffmpeg lỗi: " + " | ".join(tail)[:300]
+        else:
+            job.update(status="done", percent=100.0, size=out.stat().st_size, filename=out.name)
+
+
+@app.post("/api/edit/jobs")
+async def api_edit_create(req: EditJob):
+    _require_editor()
+    if req.start < 0 or (req.end is not None and req.end <= req.start):
+        raise HTTPException(400, "Khoảng cắt không hợp lệ")
+    base = re.sub(r"[^A-Za-z0-9._-]+", "_", req.name).strip("._")[:150] or "video"
+    if req.output == "srt":
+        # Chỉ xuất file phụ đề (có thể cắt theo khoảng thời gian), không dùng ffmpeg và không cần nguồn video
+        if not req.subtitles:
+            raise HTTPException(400, "Chưa có phụ đề để xuất")
+        _edit_cleanup()
+        jid = uuid.uuid4().hex[:12]
+        job_dir = EDIT_DIR / "jobs" / jid
+        job_dir.mkdir(parents=True, exist_ok=True)
+        span = (req.end - req.start) if req.end is not None else None
+        if _write_srt(job_dir / "subs.srt", req.subtitles.cues, req.start, span) == 0:
+            shutil.rmtree(job_dir, ignore_errors=True)
+            raise HTTPException(400, "Không có dòng phụ đề nào nằm trong đoạn đã chọn")
+        lang = re.sub(r"[^A-Za-z-]", "", req.subtitles.lang)[:8] or "vi"
+        with _edit_lock:
+            _edit_jobs[jid] = {"id": jid, "status": "done", "percent": 100.0, "error": None, "created": time.time(),
+                               "name": f"{base}.{lang}.srt", "size": (job_dir / "subs.srt").stat().st_size,
+                               "filename": "subs.srt", "srt_name": None}
+        return {"id": jid}
+    v = _resolve_source(req.video)
+    a = _resolve_source(req.audio)
+    length = (req.end - req.start) if req.end is not None else (
+        (req.duration - req.start) if req.duration and req.duration > req.start else None
+    )
+    width = None
+    if req.logo and v:
+        if req.logo.source.kind != "upload":
+            raise HTTPException(400, "Logo phải là ảnh tải lên")
+        vinfo = v[2]
+        if vinfo is None:                                   # nguồn là link: hỏi ffprobe để biết chiều rộng hình
+            try:
+                vinfo = await run_in_threadpool(_probe, v[0])
+            except Exception:
+                vinfo = {}
+        width = vinfo.get("width")
+    _edit_cleanup()
+    jid = uuid.uuid4().hex[:12]
+    job_dir = EDIT_DIR / "jobs" / jid
+    job_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        cmd = _build_ffmpeg(job_dir, req, v, a, length, width)
+    except HTTPException:
+        shutil.rmtree(job_dir, ignore_errors=True)
+        raise
+    job = {"id": jid, "status": "queued", "percent": 0.0, "error": None, "created": time.time(),
+           "name": f"{base}.{req.output}", "size": None, "filename": None,
+           "srt_name": f"{base}.{re.sub(r'[^A-Za-z-]', '', req.subtitles.lang)[:8] or 'vi'}.srt"
+           if req.subtitles and req.subtitles.mode == "file" else None}
+    with _edit_lock:
+        _edit_jobs[jid] = job
+    threading.Thread(target=_run_edit_job, args=(jid, cmd, job_dir, length), daemon=True).start()
+    return {"id": jid}
+
+
+def _public_job(job: dict) -> dict:
+    return {**{k: job[k] for k in ("id", "status", "percent", "error", "name", "size")},
+            "srt_name": job.get("srt_name")}
+
+
+@app.get("/api/edit/jobs/{jid}")
+async def api_edit_job(jid: str):
+    job = _edit_jobs.get(jid)
+    if not job:
+        raise HTTPException(404, "Không tìm thấy tác vụ")
+    return _public_job(job)
+
+
+@app.delete("/api/edit/jobs/{jid}")
+async def api_edit_cancel(jid: str):
+    job = _edit_jobs.get(jid)
+    if not job:
+        raise HTTPException(404, "Không tìm thấy tác vụ")
+    job["cancel"] = True
+    proc = job.get("proc")
+    if proc and proc.poll() is None:
+        proc.terminate()
+    return {"ok": True}
+
+
+@app.get("/api/edit/jobs/{jid}/file")
+async def api_edit_file(jid: str):
+    job = _edit_jobs.get(jid)
+    if not job or job["status"] != "done":
+        raise HTTPException(404, "File chưa sẵn sàng hoặc đã hết hạn")
+    path = EDIT_DIR / "jobs" / jid / job["filename"]
+    if not path.exists():
+        raise HTTPException(404, "File đã bị xoá")
+    return FileResponse(path, filename=job["name"])
+
+
+@app.get("/api/edit/jobs/{jid}/subtitles")
+async def api_edit_subtitles(jid: str):
+    job = _edit_jobs.get(jid)
+    path = EDIT_DIR / "jobs" / jid / "subs.srt"
+    if not job or not job.get("srt_name") or not path.exists():
+        raise HTTPException(404, "Không có file phụ đề")
+    return FileResponse(path, filename=job["srt_name"], media_type="application/x-subrip")

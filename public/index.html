@@ -27,6 +27,7 @@
           <button class="tab" id="tab-link" role="tab" aria-selected="true" type="button">Dán link</button>
           <button class="tab" id="tab-discover" role="tab" aria-selected="false" type="button">Khám phá</button>
           <button class="tab" id="tab-saved" role="tab" aria-selected="false" type="button">Kênh đã lưu</button>
+          <button class="tab" id="tab-edit" role="tab" aria-selected="false" type="button">Chỉnh sửa</button>
         </div>
 
         <div id="pbar" class="pbar" role="progressbar" aria-label="Tiến trình xử lý" aria-busy="true" hidden>
@@ -80,6 +81,130 @@
           <div id="d-error" class="error" role="alert"></div>
           <div id="d-empty">Không tìm thấy video nào.</div>
           <div id="d-grid" class="grid"></div>
+        </div>
+
+        <div id="edit-panel">
+          <div id="e-off" class="error">Chỉnh sửa video chỉ dùng khi chạy trên máy cá nhân và đã cài ffmpeg.</div>
+          <div id="e-form">
+            <div class="ed-toolbar">
+              <span class="ed-lab">Nguồn</span>
+              <button id="ed-src-analysis" class="btn secondary small" type="button">Video vừa phân tích</button>
+              <label class="btn secondary small ed-file">Tải file lên<input id="e-file" type="file" accept="video/*,audio/*,.mkv,.m4a,.aac,.flac"></label>
+              <button id="ed-src-subs" class="btn secondary small" type="button">Chỉ phụ đề</button>
+              <span id="ed-source-info" class="hint"></span>
+            </div>
+
+            <div class="ed-main">
+              <div class="ed-stage">
+                <div id="pv-wrap" class="pv-wrap">
+                  <video id="pv-video" playsinline preload="metadata"></video>
+                  <img id="pv-logo" class="pv-logo" alt="" draggable="false">
+                  <div id="pv-sub" class="pv-sub"></div>
+                  <div id="pv-empty" class="pv-empty">Chọn nguồn để bắt đầu</div>
+                </div>
+                <audio id="pv-audio" preload="auto"></audio>
+                <div class="pv-controls">
+                  <button id="pv-play" class="btn small" type="button" aria-label="Phát / tạm dừng (phím cách)">▶</button>
+                  <button id="pv-mute" class="btn secondary small" type="button" aria-pressed="false" title="Tắt/bật tiếng (phím M)">🔊</button>
+                  <span id="pv-time" class="pv-time">0:00.0 / 0:00.0</span>
+                  <span class="spacer"></span>
+                  <button id="ed-in" class="btn secondary small" type="button" title="Đặt điểm đầu tại vị trí hiện tại (phím I)">⟦ Đặt đầu</button>
+                  <button id="ed-out" class="btn secondary small" type="button" title="Đặt điểm cuối tại vị trí hiện tại (phím O)">Đặt cuối ⟧</button>
+                </div>
+              </div>
+
+              <div class="ed-side">
+                <details class="ed-sec" open>
+                  <summary>Clip</summary>
+                  <div class="ed-range">Từ <b id="e-start-l">0:00.0</b> đến <b id="e-end-l">0:00.0</b> · dài <b id="e-len">0:00.0</b></div>
+                  <label id="e-audio-wrap" class="e-field">Tiếng của video
+                    <select id="e-audio" autocomplete="off"></select>
+                  </label>
+                  <label class="check"><input id="e-mute" type="checkbox" autocomplete="off"> Tắt tiếng (xuất video không có âm thanh)</label>
+                  <label class="check"><input id="e-precise" type="checkbox" autocomplete="off"> Cắt chính xác (mã hoá lại, chậm hơn)</label>
+                </details>
+
+                <details class="ed-sec" open>
+                  <summary>Phụ đề</summary>
+                  <label class="e-field">Nguồn phụ đề
+                    <select id="e-sub-src" autocomplete="off">
+                      <option value="none">Không dùng phụ đề</option>
+                      <option value="vi">Tiếng Việt (có sẵn hoặc dịch máy)</option>
+                      <option value="src">Bản gốc của video</option>
+                      <option value="file">File của tôi (.srt / .vtt)</option>
+                    </select>
+                  </label>
+                  <input id="e-sub-file" type="file" accept=".srt,.vtt,text/vtt,application/x-subrip">
+                  <button id="e-sub-load" class="btn small" type="button">Nạp phụ đề</button>
+                  <div id="e-sub-info" class="hint"></div>
+                  <div id="e-cue-editor">
+                    <label class="e-field">Chữ của dòng đang chọn
+                      <textarea id="e-cue-text" rows="2" maxlength="300"></textarea>
+                    </label>
+                    <div class="e-pair">
+                      <label class="e-field">Bắt đầu (giây) <input id="e-cue-start" class="text-input" type="number" min="0" step="0.1"></label>
+                      <label class="e-field">Dài (giây) <input id="e-cue-dur" class="text-input" type="number" min="0.2" step="0.1"></label>
+                    </div>
+                    <button id="e-cue-del" class="btn secondary small" type="button">Xoá dòng này</button>
+                  </div>
+                  <button id="e-cue-add" class="btn secondary small" type="button">＋ Thêm dòng tại vị trí đang xem</button>
+                  <div class="e-radios" role="radiogroup" aria-label="Cách dùng phụ đề">
+                    <label><input type="radio" name="e-submode" value="soft" checked autocomplete="off"> Nhúng vào video (bật/tắt được)</label>
+                    <label><input type="radio" name="e-submode" value="burn" autocomplete="off"> Đốt lên hình</label>
+                    <label><input type="radio" name="e-submode" value="file" autocomplete="off"> Xuất file .srt riêng</label>
+                  </div>
+                  <div id="e-burn-note" class="hint"></div>
+                </details>
+
+                <details class="ed-sec" open>
+                  <summary>Logo</summary>
+                  <input id="e-logo-file" type="file" accept="image/png,image/jpeg,image/webp">
+                  <div id="e-logo-opts">
+                    <div class="hint">Kéo logo trên khung xem trước để đặt vị trí.</div>
+                    <label class="e-field">Kích thước <b id="e-logo-size-l">15%</b>
+                      <input id="e-logo-size" type="range" min="5" max="40" step="1" value="15" autocomplete="off">
+                    </label>
+                    <label class="e-field">Độ đậm <b id="e-logo-op-l">100%</b>
+                      <input id="e-logo-op" type="range" min="10" max="100" step="5" value="100" autocomplete="off">
+                    </label>
+                    <button id="e-logo-clear" class="btn secondary small" type="button">Bỏ logo</button>
+                  </div>
+                </details>
+              </div>
+            </div>
+
+            <div id="tl" class="tl" aria-label="Timeline">
+              <div class="tl-row"><div class="tl-label"></div><div id="tl-ruler" class="tl-lane tl-ruler"></div></div>
+              <div class="tl-row"><div class="tl-label">Video</div><div id="tl-video" class="tl-lane"></div></div>
+              <div class="tl-row"><div class="tl-label">Tiếng</div><div id="tl-audio" class="tl-lane"></div></div>
+              <div class="tl-row"><div class="tl-label">Phụ đề</div><div id="tl-subs" class="tl-lane"></div></div>
+              <div class="tl-overlay"><div id="tl-playhead" class="tl-playhead"></div></div>
+            </div>
+
+            <div class="ed-export">
+              <label class="e-field">Xuất ra
+                <select id="e-output" autocomplete="off">
+                  <option value="mp4">Video mp4</option>
+                  <option value="mp3">Chỉ âm thanh mp3</option>
+                  <option value="m4a">Chỉ âm thanh m4a</option>
+                </select>
+              </label>
+              <label class="e-field grow">Tên file (không cần đuôi)
+                <input id="e-name" class="text-input" type="text" maxlength="150" autocomplete="off">
+              </label>
+              <button id="e-run" class="btn" type="button">Xuất</button>
+              <button id="e-cancel" class="btn secondary" type="button">Huỷ</button>
+            </div>
+            <div id="e-error" class="error" role="alert"></div>
+            <div id="e-result" class="e-sec">
+              <h4>Hoàn tất</h4>
+              <div class="result-actions">
+                <a id="e-dl" class="dl">Tải kết quả</a>
+                <a id="e-dl-srt" class="dl">Tải file phụ đề .srt</a>
+              </div>
+              <div id="e-result-info" class="hint"></div>
+            </div>
+          </div>
         </div>
 
         <div id="saved-panel">
@@ -176,6 +301,7 @@
           <div class="result-actions">
             <a id="download" class="dl" href="#" target="_blank" rel="noopener noreferrer" download>Tải xuống</a>
             <button id="copy" class="btn secondary" type="button">Sao chép link tải</button>
+            <button id="to-edit" class="btn secondary" type="button">✂ Chỉnh sửa</button>
           </div>
           <p class="hint">Nếu video mở ra trong tab mới thay vì tải về, hãy bấm chuột phải (hoặc giữ lâu trên điện thoại) và chọn "Lưu video".</p>
         </div>
@@ -541,7 +667,10 @@
       }
     }
 
+    let lastAnalysis = null;   // kết quả phân tích gần nhất, dùng cho tab "Chỉnh sửa"
+
     function render(data) {
+      lastAnalysis = data;
       const token = String(Date.now() + Math.random());
       $("title").dataset.token = token;
       setBadge($("platform"), data.platform);
@@ -557,6 +686,14 @@
         const name = `${slug}.${data.ext || "mp4"}`;
         fnEl.textContent = name;
         if (!split) $("download").setAttribute("download", name);
+        // Link đi qua server: thêm tên file để trình duyệt lưu đúng tên
+        const withName = (proxy, suffix = "") => `${proxy}&name=${encodeURIComponent(slug + suffix)}`;
+        if (data.proxy_url) $("download").href = withName(data.proxy_url);
+        if (split && split.video.proxy_url) $("dl-video").href = withName(split.video.proxy_url, "_hinh");
+        if (split && split.audio.proxy_url) $("dl-audio").href = withName(split.audio.proxy_url, "_tieng");
+        $("tracks").querySelectorAll("a[data-proxy]").forEach((a) => {
+          a.href = withName(a.dataset.proxy, "_" + a.dataset.lang);
+        });
         $("fname-copy").disabled = false;
       });
       const sc = $("save-channel");
@@ -589,14 +726,17 @@
       $("split-box").style.display = split ? "block" : "none";
       $("download").style.display = split ? "none" : "";
       if (split) {
-        $("dl-video").href = data.split.video.url;
+        $("dl-video").href = data.split.video.proxy_url || data.split.video.url;
         $("dl-video").textContent = `Tải hình (${data.split.video.height}p, không tiếng)`;
-        $("dl-audio").href = data.split.audio.url;
+        $("dl-audio").href = data.split.audio.proxy_url || data.split.audio.url;
         $("dl-audio").textContent = "Tải tiếng";
         $("split-cmd").textContent =
           `ffmpeg -i video.${data.split.video.ext} -i audio.${data.split.audio.ext} -c copy ghep.mp4`;
       } else {
-        $("download").href = data.direct_url;
+        $("download").href = data.proxy_url || data.direct_url;
+        // Có proxy: tải thẳng về máy trong cùng tab; không thì mở link CDN ở tab mới
+        if (data.proxy_url) $("download").removeAttribute("target");
+        else $("download").target = "_blank";
       }
       const tracks = data.audio_tracks || [];
       $("tracks-box").style.display = tracks.length ? "block" : "none";
@@ -606,7 +746,14 @@
         a.className = "btn secondary small";
         a.target = "_blank";
         a.rel = "noopener noreferrer";
-        if (/^https:\/\//.test(t.url)) a.href = t.url;
+        if (t.proxy_url) {
+          a.href = t.proxy_url;
+          a.dataset.proxy = t.proxy_url;
+          a.dataset.lang = t.lang.replace(/[^A-Za-z0-9-]/g, "");
+          a.removeAttribute("target");
+        } else if (/^https:\/\//.test(t.url)) {
+          a.href = t.url;
+        }
         const lang = langName(t.lang);
         a.textContent = `Tiếng ${lang.replace(/^tiếng /, "")}${t.default ? " (gốc)" : ""} · ${t.ext}${t.abr ? ` ${t.abr}k` : ""}`;
         $("tracks").appendChild(a);
@@ -691,13 +838,14 @@
     };
 
     function showTab(name) {
-      const tabs = { link: "tab-link", discover: "tab-discover", saved: "tab-saved" };
+      const tabs = { link: "tab-link", discover: "tab-discover", saved: "tab-saved", edit: "tab-edit" };
       for (const [key, id] of Object.entries(tabs)) {
         $(id).setAttribute("aria-selected", String(key === name));
       }
       const link = name === "link";
       $("discover-panel").style.display = name === "discover" ? "block" : "none";
       $("saved-panel").style.display = name === "saved" ? "block" : "none";
+      $("edit-panel").style.display = name === "edit" ? "block" : "none";
       $("form").style.display = link ? "" : "none";
       $("detected").parentElement.style.display = link ? "" : "none";
       if (!link) {
@@ -708,12 +856,17 @@
       $("history-card").style.display = link && loadHistory().length ? "block" : "none";
       if (name === "link") syncInput();
       else if (name === "discover") setTheme($("d-platform").value);
-      else setTheme(currentProfilePlatform);
+      else if (name === "saved") setTheme(currentProfilePlatform);
+      else setTheme("");
       if (name === "saved") loadProfiles();
+      document.body.classList.toggle("editor-mode", name === "edit");
+      if (name !== "edit") edPause();
+      if (name === "edit") initEditTab();
     }
     $("tab-link").addEventListener("click", () => showTab("link"));
     $("tab-discover").addEventListener("click", () => showTab("discover"));
     $("tab-saved").addEventListener("click", () => showTab("saved"));
+    $("tab-edit").addEventListener("click", () => showTab("edit"));
 
     function fillPlatforms() {
       const sel = $("d-platform");
@@ -1476,6 +1629,759 @@
       fillTopics();
       syncDiscoverTheme();
     });
+
+
+    /* ----- Trình dựng video (ffmpeg chạy trên máy) ----- */
+    const ed = {
+      status: null,          // { enabled, burn } từ /api/edit/status
+      source: null,          // "analysis" | "upload" | "subs"
+      duration: 0,
+      start: 0,
+      end: 0,
+      t: 0,                  // vị trí con trỏ (giây)
+      upload: null,          // { id, name, duration, has_video, has_audio }
+      objUrl: null,
+      cues: [],              // các dòng phụ đề đang sửa: [bắt đầu, độ dài, chữ]
+      cueLang: "vi",
+      sel: -1,               // dòng phụ đề đang chọn
+      fileCues: null,        // phụ đề đọc từ file của người dùng
+      logo: null,            // { id, fx, fy }
+      altAudio: "",          // mã nguồn tiếng lồng đang chọn
+      mute: false,           // tắt tiếng: áp dụng cho cả xem trước và file xuất
+      busy: false,
+      jobId: null,
+      cancelled: false,
+    };
+    const pv = $("pv-video");
+    const pa = $("pv-audio");
+    const clampN = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+    const eSubMode = () => document.querySelector('input[name="e-submode"]:checked')?.value || "soft";
+    const hasMedia = () => !!pv.getAttribute("src");
+    const useAudioEl = () => !!pa.getAttribute("src");
+    const edTime = (s) => `${formatDuration(Math.floor(Math.max(0, s)))}.${Math.floor((Math.max(0, s) % 1) * 10)}`;
+    const pctOf = (t) => (ed.duration ? clampN((t / ed.duration) * 100, 0, 100) : 0);
+
+    function setEditError(msg) {
+      $("e-error").textContent = msg;
+      $("e-error").style.display = msg ? "block" : "none";
+    }
+
+    /* --- Xem trước --- */
+    // Tiếng đi qua #pv-audio khi tách luồng/chọn tiếng lồng; hình luôn tắt tiếng trong trường hợp đó
+    function syncMute() {
+      pv.muted = ed.mute || useAudioEl();
+      pa.muted = ed.mute;
+      $("pv-mute").textContent = ed.mute ? "🔇" : "🔊";
+      $("pv-mute").setAttribute("aria-pressed", String(ed.mute));
+      $("e-mute").checked = ed.mute;
+    }
+
+    function setMute(on) {
+      ed.mute = on;
+      syncMute();
+      if (ed.duration) renderRange();
+    }
+    $("pv-mute").addEventListener("click", () => setMute(!ed.mute));
+    $("e-mute").addEventListener("change", () => setMute($("e-mute").checked));
+
+    function edPause() {
+      pv.pause();
+      pa.pause();
+      $("pv-play").textContent = "▶";
+    }
+
+    function resetMedia() {
+      edPause();
+      for (const m of [pv, pa]) {
+        m.removeAttribute("src");
+        m.load();
+      }
+      if (ed.objUrl) { URL.revokeObjectURL(ed.objUrl); ed.objUrl = null; }
+      syncMute();
+      $("pv-wrap").classList.remove("has-media");
+      $("pv-wrap").style.aspectRatio = "";
+    }
+
+    function edSeek(t) {
+      ed.t = clampN(t, 0, ed.duration || 0);
+      if (hasMedia()) pv.currentTime = ed.t;
+      if (useAudioEl()) pa.currentTime = ed.t;
+      renderPlayhead();
+      updateOverlay();
+    }
+
+    function edTick() {
+      if (pv.paused) return;
+      if (!pv.paused) {
+        ed.t = pv.currentTime;
+        if (ed.t >= ed.end - 0.03) {
+          edPause();
+          edSeek(ed.start);
+          return;
+        }
+        if (useAudioEl() && Math.abs(pa.currentTime - ed.t) > 0.3) pa.currentTime = ed.t;   // giữ tiếng khớp hình
+        renderPlayhead();
+        updateOverlay();
+        requestAnimationFrame(edTick);
+      }
+    }
+
+    function edTogglePlay() {
+      if (!hasMedia() || !ed.duration) return;
+      if (!pv.paused) return edPause();
+      if (ed.t < ed.start || ed.t >= ed.end - 0.05) edSeek(ed.start);
+      syncMute();
+      pv.play().catch(() => toast("Trình duyệt không phát được video này"));
+      if (useAudioEl()) { pa.currentTime = pv.currentTime; pa.play().catch(() => {}); }
+      $("pv-play").textContent = "⏸";
+      requestAnimationFrame(edTick);
+    }
+    $("pv-play").addEventListener("click", edTogglePlay);
+    pv.addEventListener("ended", () => { edPause(); edSeek(ed.start); });
+    pv.addEventListener("click", edTogglePlay);
+
+    pv.addEventListener("loadedmetadata", () => {
+      if (pv.videoWidth) $("pv-wrap").style.aspectRatio = `${pv.videoWidth} / ${pv.videoHeight}`;
+      if (!ed.duration && isFinite(pv.duration)) {
+        ed.duration = pv.duration;
+        ed.start = 0;
+        ed.end = ed.duration;
+        renderTimeline();
+      }
+      $("pv-wrap").classList.add("has-media");
+    });
+    pv.addEventListener("error", () => { if (hasMedia()) setEditError("Không xem trước được video này (vẫn có thể cắt và xuất bình thường)."); });
+
+    function updateOverlay() {
+      $("pv-time").textContent = `${edTime(ed.t)} / ${edTime(ed.duration)}`;
+      const cue = ed.cues.find(([s, d]) => ed.t >= s && ed.t < s + d);
+      $("pv-sub").textContent = cue ? cue[2] : "";
+    }
+
+    /* --- Timeline --- */
+    function renderRuler() {
+      const ruler = $("tl-ruler");
+      ruler.textContent = "";
+      if (!ed.duration) return;
+      const steps = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800, 3600];
+      const step = steps.find((s) => ed.duration / s <= 10) || 3600;
+      for (let t = 0; t <= ed.duration; t += step) {
+        const tick = document.createElement("div");
+        tick.className = "tick";
+        tick.style.left = pctOf(t) + "%";
+        tick.textContent = formatDuration(t);
+        ruler.appendChild(tick);
+      }
+    }
+
+    function laneTrack(laneId, label, cls) {
+      const lane = $(laneId);
+      lane.textContent = "";
+      if (!ed.duration) return lane;
+      const clip = document.createElement("div");
+      clip.className = "tl-clip" + (cls ? " " + cls : "");
+      clip.textContent = label;
+      lane.appendChild(clip);
+      const l = document.createElement("div");
+      l.className = "tl-dim";
+      l.style.cssText = `left:0;width:${pctOf(ed.start)}%`;
+      const r = document.createElement("div");
+      r.className = "tl-dim";
+      r.style.cssText = `left:${pctOf(ed.end)}%;right:0`;
+      lane.append(l, r);
+      return lane;
+    }
+
+    // Cập nhật vị trí tay nắm/vùng tối/nhãn tại chỗ khi đang kéo (dựng lại DOM sẽ làm mất tay nắm đang kéo)
+    function updateRangeLive() {
+      for (const id of ["tl-video", "tl-audio"]) {
+        const dims = $(id).querySelectorAll(".tl-dim");
+        if (dims.length === 2) {
+          dims[0].style.width = pctOf(ed.start) + "%";
+          dims[1].style.left = pctOf(ed.end) + "%";
+        }
+      }
+      const handles = $("tl-video").querySelectorAll(".tl-handle");
+      if (handles.length === 2) {
+        handles[0].style.left = pctOf(ed.start) + "%";
+        handles[1].style.left = pctOf(ed.end) + "%";
+      }
+      $("e-start-l").textContent = edTime(ed.start);
+      $("e-end-l").textContent = edTime(ed.end);
+      $("e-len").textContent = edTime(ed.end - ed.start);
+    }
+
+    function renderRange() {
+      const info = ed.source === "analysis" ? (lastAnalysis?.title || "Video") : ed.upload ? ed.upload.name : "Phụ đề";
+      const vlane = laneTrack("tl-video", ed.source === "subs" ? "Không có hình" : info, "");
+      if (vlane && ed.duration && ed.source !== "subs") {
+        for (const side of ["start", "end"]) {
+          const h = document.createElement("div");
+          h.className = "tl-handle";
+          h.style.left = pctOf(ed[side]) + "%";
+          h.addEventListener("pointerdown", (e) => dragTime(e, (t) => {
+            if (side === "start") ed.start = clampN(t, 0, ed.end - 0.2);
+            else ed.end = clampN(t, ed.start + 0.2, ed.duration);
+            edSeek(side === "start" ? ed.start : ed.end);          // con trỏ đi theo tay nắm để thấy đúng khung hình
+            updateRangeLive();
+          }));
+          vlane.appendChild(h);
+        }
+      }
+      laneTrack(
+        "tl-audio",
+        ed.source === "subs" ? "Không có tiếng" : ed.mute ? "Đã tắt tiếng" : ($("e-audio").selectedOptions[0]?.textContent || "Tiếng gốc"),
+        "audio" + (ed.mute ? " muted" : "")
+      );
+      $("e-start-l").textContent = edTime(ed.start);
+      $("e-end-l").textContent = edTime(ed.end);
+      $("e-len").textContent = edTime(ed.end - ed.start);
+    }
+
+    function renderCues() {
+      const lane = $("tl-subs");
+      lane.textContent = "";
+      ed.cues.forEach(([s, d, text], i) => {
+        const b = document.createElement("div");
+        b.className = "cue-block" + (i === ed.sel ? " sel" : "");
+        b.style.left = pctOf(s) + "%";
+        b.style.width = Math.max(0.3, pctOf(s + d) - pctOf(s)) + "%";
+        b.textContent = text;
+        b.title = text;
+        b.addEventListener("pointerdown", (e) => e.stopPropagation());
+        b.addEventListener("click", () => { selectCue(i); edSeek(s); });
+        lane.appendChild(b);
+      });
+      renderCueEditor();
+    }
+
+    function renderPlayhead() {
+      $("tl-playhead").style.left = pctOf(ed.t) + "%";
+    }
+
+    function renderTimeline() {
+      renderRuler();
+      renderRange();
+      renderCues();
+      renderPlayhead();
+      updateOverlay();
+    }
+
+    // Kéo chuột/ngón tay theo trục thời gian; gọi onTime(giây) liên tục
+    function dragTime(e, onTime) {
+      e.preventDefault();
+      e.stopPropagation();
+      const rect = $("tl-ruler").getBoundingClientRect();
+      const at = (x) => clampN((x - rect.left) / rect.width, 0, 1) * ed.duration;
+      const el = e.currentTarget;
+      try { el.setPointerCapture(e.pointerId); } catch {}
+      const move = (ev) => onTime(at(ev.clientX));
+      const up = () => {
+        el.removeEventListener("pointermove", move);
+        el.removeEventListener("pointerup", up);
+        el.removeEventListener("pointercancel", up);
+      };
+      el.addEventListener("pointermove", move);
+      el.addEventListener("pointerup", up);
+      el.addEventListener("pointercancel", up);
+      onTime(at(e.clientX));
+    }
+    for (const id of ["tl-ruler", "tl-video", "tl-audio", "tl-subs"]) {
+      $(id).addEventListener("pointerdown", (e) => {
+        if (ed.duration) dragTime(e, (t) => edSeek(t));
+      });
+    }
+
+    function setRangeFromPlayhead(side) {
+      if (!ed.duration) return;
+      if (side === "start") ed.start = clampN(ed.t, 0, ed.end - 0.2);
+      else ed.end = clampN(ed.t, ed.start + 0.2, ed.duration);
+      renderRange();
+    }
+    $("ed-in").addEventListener("click", () => setRangeFromPlayhead("start"));
+    $("ed-out").addEventListener("click", () => setRangeFromPlayhead("end"));
+
+    document.addEventListener("keydown", (e) => {
+      if ($("edit-panel").style.display !== "block" || (e.target instanceof Element && e.target.closest("input, textarea, select"))) return;
+      if (e.code === "Space") { e.preventDefault(); edTogglePlay(); }
+      else if (e.key === "m" || e.key === "M") setMute(!ed.mute);
+      else if (e.key === "i" || e.key === "I") setRangeFromPlayhead("start");
+      else if (e.key === "o" || e.key === "O") setRangeFromPlayhead("end");
+      else if (e.key === "ArrowLeft") edSeek(ed.t - (e.shiftKey ? 5 : 0.5));
+      else if (e.key === "ArrowRight") edSeek(ed.t + (e.shiftKey ? 5 : 0.5));
+    });
+
+    /* --- Nguồn --- */
+    function setSourceInfo(text) {
+      $("ed-source-info").textContent = text || "";
+    }
+
+    function populateAudioChoices(a) {
+      const sel = $("e-audio");
+      sel.textContent = "";
+      const tracks = a ? (a.audio_tracks || []).filter((t) => t.proxy_url) : [];
+      $("e-audio-wrap").style.display = tracks.length ? "flex" : "none";
+      ed.altAudio = "";
+      if (!tracks.length) return;
+      const o = document.createElement("option");
+      o.value = "";
+      o.textContent = "Tiếng gốc của video";
+      sel.appendChild(o);
+      for (const t of tracks) {
+        const op = document.createElement("option");
+        op.value = t.proxy_url;
+        op.textContent = `Tiếng ${langName(t.lang).replace(/^tiếng /, "")}${t.default ? " (gốc)" : ""}`;
+        sel.appendChild(op);
+      }
+    }
+
+    function applyAudioChoice() {
+      const a = lastAnalysis;
+      ed.altAudio = $("e-audio").value;
+      if (ed.source !== "analysis" || !a) return;
+      const wasPlaying = !pv.paused;
+      edPause();
+      if (a.split) {
+        pa.src = ed.altAudio || a.split.audio.proxy_url;
+      } else if (ed.altAudio) {
+        pa.src = ed.altAudio;
+      } else {
+        pa.removeAttribute("src");
+        pa.load();
+      }
+      syncMute();
+      renderRange();
+      if (wasPlaying) edTogglePlay();
+    }
+    $("e-audio").addEventListener("change", applyAudioChoice);
+
+    function afterSourceChange(duration) {
+      ed.duration = duration || 0;
+      ed.start = 0;
+      ed.end = ed.duration;
+      ed.t = 0;
+      $("pv-wrap").classList.toggle("has-media", hasMedia());
+      renderTimeline();
+      refreshEditForm();
+    }
+
+    function useAnalysisSource() {
+      const a = lastAnalysis;
+      setEditError("");
+      if (!a || !(a.proxy_url || (a.split && a.split.video.proxy_url))) {
+        $("pv-empty").textContent = "Chưa có video nào. Hãy phân tích một link ở tab \"Dán link\" rồi bấm \"✂ Chỉnh sửa\".";
+        return;
+      }
+      resetMedia();
+      ed.source = "analysis";
+      ed.upload = null;
+      $("pv-empty").textContent = "";
+      pv.src = a.split ? a.split.video.proxy_url : a.proxy_url;
+      populateAudioChoices(a);
+      if (a.split) pa.src = a.split.audio.proxy_url;
+      syncMute();
+      setSourceInfo(a.title || "Video vừa phân tích");
+      if (!$("e-name").value) $("e-name").value = slugify(a.title || "") || "video";
+      afterSourceChange(a.duration || 0);
+    }
+    $("ed-src-analysis").addEventListener("click", useAnalysisSource);
+
+    function useSubsSource() {
+      resetMedia();
+      ed.source = "subs";
+      ed.upload = null;
+      populateAudioChoices(null);
+      $("pv-empty").textContent = "Chế độ chỉ phụ đề: nạp phụ đề ở khung bên phải rồi chỉnh và xuất file .srt.";
+      setSourceInfo("");
+      if ($("e-sub-src").value === "none") $("e-sub-src").value = "file";
+      afterSourceChange(ed.cues.length ? Math.max(...ed.cues.map((c) => c[0] + c[1])) : 0);
+    }
+    $("ed-src-subs").addEventListener("click", useSubsSource);
+
+    async function uploadEditFile(file) {
+      const prog = mainProgress.start(`Đang tải "${file.name}" lên...`);
+      try {
+        const res = await fetch(`/api/edit/upload?name=${encodeURIComponent(file.name)}`, { method: "POST", body: file });
+        let data = {};
+        try { data = await res.json(); } catch {}
+        if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Không tải được file lên");
+        prog.end("Đã tải lên");
+        return data;
+      } catch (e) {
+        prog.fail();
+        throw e;
+      }
+    }
+
+    $("e-file").addEventListener("change", async () => {
+      const file = $("e-file").files[0];
+      setEditError("");
+      if (!file) return;
+      try {
+        const up = await uploadEditFile(file);
+        resetMedia();
+        ed.source = "upload";
+        ed.upload = up;
+        populateAudioChoices(null);
+        ed.objUrl = URL.createObjectURL(file);
+        pv.src = ed.objUrl;
+        $("pv-empty").textContent = up.has_video ? "" : "Tệp chỉ có âm thanh";
+        setSourceInfo(`${up.name} · ${up.duration ? formatDuration(Math.floor(up.duration)) : "?"}`);
+        if (!$("e-name").value) $("e-name").value = slugify(file.name.replace(/\.[^.]+$/, "")) || "video";
+        if (!up.has_video) $("e-output").value = "mp3";
+        afterSourceChange(up.duration || 0);
+      } catch (e) {
+        setEditError(e.message);
+      }
+      $("e-file").value = "";
+    });
+
+    /* --- Phụ đề --- */
+    function selectCue(i) {
+      ed.sel = i;
+      renderCues();
+    }
+
+    function renderCueEditor() {
+      const cue = ed.cues[ed.sel];
+      $("e-cue-editor").style.display = cue ? "block" : "none";
+      if (!cue) return;
+      $("e-cue-text").value = cue[2];
+      $("e-cue-start").value = cue[0].toFixed(1);
+      $("e-cue-dur").value = cue[1].toFixed(1);
+    }
+
+    function cueChanged(rerender) {
+      const cue = ed.cues[ed.sel];
+      if (!cue) return;
+      cue[2] = $("e-cue-text").value;
+      cue[0] = Math.max(0, Number($("e-cue-start").value) || 0);
+      cue[1] = Math.max(0.2, Number($("e-cue-dur").value) || 0.2);
+      if (rerender) {
+        const cur = cue;
+        ed.cues.sort((a, b) => a[0] - b[0]);
+        ed.sel = ed.cues.indexOf(cur);
+        renderCues();
+      } else {
+        // chỉ cập nhật chữ trên khối đang chọn để không mất vị trí con trỏ trong ô nhập
+        const block = $("tl-subs").children[ed.sel];
+        if (block) { block.textContent = cue[2]; block.title = cue[2]; }
+      }
+      updateOverlay();
+    }
+    $("e-cue-text").addEventListener("input", () => cueChanged(false));
+    $("e-cue-start").addEventListener("change", () => cueChanged(true));
+    $("e-cue-dur").addEventListener("change", () => cueChanged(true));
+    $("e-cue-del").addEventListener("click", () => {
+      if (ed.sel < 0) return;
+      ed.cues.splice(ed.sel, 1);
+      ed.sel = -1;
+      renderCues();
+      updateOverlay();
+    });
+    $("e-cue-add").addEventListener("click", () => {
+      if (!ed.duration) return setEditError("Hãy chọn nguồn trước khi thêm phụ đề.");
+      ed.cues.push([ed.t, Math.min(2, Math.max(0.5, ed.duration - ed.t)), "Phụ đề mới"]);
+      ed.cues.sort((a, b) => a[0] - b[0]);
+      ed.sel = ed.cues.findIndex((c) => c[2] === "Phụ đề mới" && c[0] === ed.t);
+      renderCues();
+      updateOverlay();
+    });
+
+    function parseSubtitleFile(text) {
+      const cues = [];
+      const toSec = (h, m, s, ms) => Number(h || 0) * 3600 + Number(m) * 60 + Number(s) + Number(ms.padEnd(3, "0")) / 1000;
+      const re = /(?:(\d+):)?(\d+):(\d+)[.,](\d{1,3})\s*-->\s*(?:(\d+):)?(\d+):(\d+)[.,](\d{1,3})/;
+      for (const block of text.replace(/\r/g, "").split(/\n{2,}/)) {
+        const lines = block.split("\n");
+        const i = lines.findIndex((l) => re.test(l));
+        if (i === -1) continue;
+        const m = lines[i].match(re);
+        const start = toSec(m[1], m[2], m[3], m[4]);
+        const end = toSec(m[5], m[6], m[7], m[8]);
+        const body = lines.slice(i + 1).join(" ").replace(/<[^>]+>/g, "").trim();
+        if (body && end > start) cues.push([start, end - start, body]);
+      }
+      return cues;
+    }
+
+    $("e-sub-file").addEventListener("change", async () => {
+      const file = $("e-sub-file").files[0];
+      ed.fileCues = null;
+      if (!file) return;
+      const cues = parseSubtitleFile(await file.text());
+      if (!cues.length) { $("e-sub-info").textContent = "Không đọc được dòng phụ đề nào trong file này."; return; }
+      ed.fileCues = cues;
+      $("e-sub-info").textContent = `Đọc được ${cues.length} dòng phụ đề. Bấm "Nạp phụ đề".`;
+      if (!$("e-name").value) $("e-name").value = slugify(file.name.replace(/\.[^.]+$/, "")) || "phu_de";
+    });
+
+    // Lấy các dòng phụ đề theo nguồn đã chọn (tải/dịch khi cần)
+    async function fetchEditCues(choice, prog) {
+      if (choice === "file") {
+        if (!ed.fileCues) throw new Error("Hãy chọn file phụ đề (.srt hoặc .vtt).");
+        return { cues: ed.fileCues, lang: "vi" };
+      }
+      const pageUrl = $("url").value.trim();
+      const key = "analysis:" + pageUrl;
+      let data = subsCache.get(key);
+      if (!data) {
+        prog.set("Đang lấy phụ đề...");
+        const res = await fetch("/api/subtitles?" + new URLSearchParams({ url: pageUrl }));
+        let body = {};
+        try { body = await res.json(); } catch {}
+        if (!res.ok) throw new Error(typeof body.detail === "string" ? body.detail : "Không lấy được phụ đề");
+        data = body;
+        subsCache.set(key, data);
+      }
+      if (!data.source || !data.source.cues.length) throw new Error("Video này không có phụ đề.");
+      if (choice === "src") return { cues: data.source.cues, lang: data.source.lang };
+      if ((data.source.lang || "").split("-")[0] === "vi") return { cues: data.source.cues, lang: "vi" };
+      if (data.vi) return { cues: data.vi.cues, lang: "vi" };
+      if (!data.viMachine) {
+        const cues = data.source.cues.slice(0, SUB_TRANSLATE_MAX);
+        const out = [];
+        for (let i = 0; i < cues.length; i += 30) {
+          prog.set(`Đang dịch phụ đề: ${i}/${cues.length} dòng`, (i / cues.length) * 100);
+          const batch = cues.slice(i, i + 30);
+          const tr = await translateTexts(batch.map((c) => c[2]));
+          batch.forEach((c, j) => out.push([c[0], c[1], tr[j] && !tr[j].error && tr[j].text ? tr[j].text : c[2]]));
+        }
+        data.viMachine = { lang: "vi", kind: "machine", cues: out, truncated: data.source.cues.length > SUB_TRANSLATE_MAX };
+      }
+      return { cues: data.viMachine.cues, lang: "vi" };
+    }
+
+    $("e-sub-load").addEventListener("click", async () => {
+      const choice = $("e-sub-src").value;
+      setEditError("");
+      if (choice === "none") {
+        ed.cues = [];
+        ed.sel = -1;
+        renderCues();
+        updateOverlay();
+        return;
+      }
+      const prog = mainProgress.start("Đang nạp phụ đề...");
+      try {
+        const got = await fetchEditCues(choice, prog);
+        ed.cues = got.cues.map((c) => [c[0], c[1], c[2]]);   // bản sao để sửa mà không đổi bản gốc đã lưu
+        ed.cueLang = got.lang;
+        ed.sel = -1;
+        if (ed.source === "subs" && !ed.duration) afterSourceChange(Math.max(...ed.cues.map((c) => c[0] + c[1])));
+        else renderCues();
+        updateOverlay();
+        $("e-sub-info").textContent = `Đã nạp ${ed.cues.length} dòng. Bấm vào khối vàng trên timeline để sửa.`;
+        prog.end("Đã nạp phụ đề");
+      } catch (e) {
+        prog.fail();
+        setEditError(e.message);
+      }
+    });
+
+    /* --- Logo --- */
+    function applyLogoStyle() {
+      const el = $("pv-logo");
+      if (!ed.logo) { el.style.display = "none"; return; }
+      el.style.display = "block";
+      el.style.setProperty("--fx", ed.logo.fx);
+      el.style.setProperty("--fy", ed.logo.fy);
+      el.style.setProperty("--lsize", $("e-logo-size").value);
+      el.style.setProperty("--lop", Number($("e-logo-op").value) / 100);
+      $("e-logo-opts").style.display = "block";
+    }
+
+    $("e-logo-file").addEventListener("change", async () => {
+      const file = $("e-logo-file").files[0];
+      setEditError("");
+      if (!file) return;
+      try {
+        const up = await uploadEditFile(file);
+        ed.logo = { id: up.id, fx: 0.95, fy: 0.06 };
+        $("pv-logo").src = URL.createObjectURL(file);
+        applyLogoStyle();
+      } catch (e) {
+        setEditError(e.message);
+      }
+      $("e-logo-file").value = "";
+    });
+    $("e-logo-clear").addEventListener("click", () => {
+      ed.logo = null;
+      $("pv-logo").removeAttribute("src");
+      $("e-logo-opts").style.display = "none";
+      applyLogoStyle();
+    });
+    $("e-logo-size").addEventListener("input", () => { $("e-logo-size-l").textContent = $("e-logo-size").value + "%"; applyLogoStyle(); });
+    $("e-logo-op").addEventListener("input", () => { $("e-logo-op-l").textContent = $("e-logo-op").value + "%"; applyLogoStyle(); });
+
+    // Kéo logo trên khung xem trước: vị trí lưu dạng tỉ lệ 0..1 trên phần còn trống, khớp với ffmpeg
+    $("pv-logo").addEventListener("pointerdown", (e) => {
+      if (!ed.logo) return;
+      e.preventDefault();
+      const el = e.currentTarget;
+      try { el.setPointerCapture(e.pointerId); } catch {}
+      const wrap = $("pv-wrap").getBoundingClientRect();
+      const move = (ev) => {
+        const lw = el.offsetWidth, lh = el.offsetHeight;
+        ed.logo.fx = clampN((ev.clientX - wrap.left - lw / 2) / Math.max(1, wrap.width - lw), 0, 1);
+        ed.logo.fy = clampN((ev.clientY - wrap.top - lh / 2) / Math.max(1, wrap.height - lh), 0, 1);
+        applyLogoStyle();
+      };
+      const up = () => { el.removeEventListener("pointermove", move); el.removeEventListener("pointerup", up); };
+      el.addEventListener("pointermove", move);
+      el.addEventListener("pointerup", up);
+    });
+
+    /* --- Form chung --- */
+    function refreshEditForm() {
+      const a = lastAnalysis;
+      const yt = ed.source === "analysis" && a && a.platform === "YouTube";
+      for (const o of $("e-sub-src").options) {
+        if (o.value === "vi" || o.value === "src") o.disabled = !yt;
+      }
+      if (!yt && ["vi", "src"].includes($("e-sub-src").value)) $("e-sub-src").value = ed.source === "subs" ? "file" : "none";
+      const choice = $("e-sub-src").value;
+      $("e-sub-file").style.display = choice === "file" ? "block" : "none";
+      $("e-sub-load").style.display = choice === "none" ? "none" : "";
+      const audioOnly = $("e-output").value !== "mp4" || ed.source === "subs";
+      for (const r of document.querySelectorAll('input[name="e-submode"]')) {
+        r.disabled = r.value !== "file" && (audioOnly || (r.value === "burn" && !(ed.status && ed.status.burn)));
+      }
+      if (document.querySelector('input[name="e-submode"]:checked')?.disabled) {
+        document.querySelector('input[name="e-submode"][value="file"]').checked = true;
+      }
+      $("e-burn-note").textContent = ed.status && !ed.status.burn && ed.cues.length
+        ? "Đốt phụ đề lên hình cần ffmpeg có libass; ffmpeg trên máy bạn chưa có nên chỉ nhúng mềm hoặc xuất file .srt riêng."
+        : "";
+      $("e-output").parentElement.style.display = ed.source === "subs" ? "none" : "";
+      $("e-precise").parentElement.style.display = ed.source === "subs" ? "none" : "";
+    }
+    for (const id of ["e-output", "e-sub-src"]) $(id).addEventListener("change", refreshEditForm);
+
+    async function initEditTab() {
+      if (!ed.status) {
+        try {
+          ed.status = await (await fetch("/api/edit/status")).json();
+        } catch {
+          ed.status = { enabled: false, burn: false };
+        }
+      }
+      $("e-off").style.display = ed.status.enabled ? "none" : "block";
+      $("e-form").style.display = ed.status.enabled ? "" : "none";
+      if (!ed.status.enabled) return;
+      if (!ed.source) {
+        if (lastAnalysis) useAnalysisSource();
+        else $("pv-empty").textContent = "Chọn nguồn ở phía trên: video vừa phân tích, tải file lên, hoặc chỉ phụ đề.";
+      }
+      renderTimeline();
+      refreshEditForm();
+    }
+
+    $("to-edit").addEventListener("click", () => {
+      $("e-name").value = slugify(lastAnalysis?.title || "") || "video";
+      ed.source = null;               // buộc nạp lại theo video hiện tại
+      showTab("edit");
+      if (ed.status && ed.status.enabled) useAnalysisSource();
+    });
+
+    /* --- Xuất --- */
+    function setEditBusy(busy) {
+      ed.busy = busy;
+      $("e-run").disabled = busy;
+      $("e-cancel").style.display = busy ? "" : "none";
+    }
+
+    async function runEdit() {
+      setEditError("");
+      $("e-result").style.display = "none";
+      const a = lastAnalysis;
+      const subsOnly = ed.source === "subs";
+      if (!ed.source) return setEditError("Hãy chọn nguồn trước.");
+      edPause();
+      const prog = mainProgress.start("Đang chuẩn bị...");
+      setEditBusy(true);
+      ed.cancelled = false;
+      try {
+        const body = {
+          name: $("e-name").value.trim() || "video",
+          start: ed.start,
+          end: ed.end >= ed.duration - 0.05 ? null : ed.end,
+          duration: ed.duration || null,
+          output: subsOnly ? "srt" : $("e-output").value,
+          precise: $("e-precise").checked,
+          mute: ed.mute,
+        };
+        if (ed.mute && body.output !== "mp4" && !subsOnly) throw new Error("Đang tắt tiếng nên không thể xuất âm thanh. Hãy bỏ tắt tiếng hoặc xuất mp4.");
+        if (ed.source === "analysis") {
+          if (a.split) {
+            body.video = { kind: "token", ref: a.split.video.proxy_url };
+            body.audio = { kind: "token", ref: ed.altAudio || a.split.audio.proxy_url };
+          } else {
+            body.video = { kind: "token", ref: a.proxy_url };
+            if (ed.altAudio) body.audio = { kind: "token", ref: ed.altAudio };
+          }
+        } else if (ed.source === "upload") {
+          body.video = { kind: "upload", ref: ed.upload.id };
+        }
+        if (ed.cues.length) body.subtitles = { mode: subsOnly ? "file" : eSubMode(), lang: ed.cueLang, cues: ed.cues };
+        else if ($("e-sub-src").value !== "none" || subsOnly) throw new Error("Chưa có phụ đề: hãy bấm \"Nạp phụ đề\" trước.");
+        if (ed.logo && body.output === "mp4" && !subsOnly) {
+          body.logo = {
+            source: { kind: "upload", ref: ed.logo.id },
+            x: ed.logo.fx,
+            y: ed.logo.fy,
+            size: Number($("e-logo-size").value),
+            opacity: Number($("e-logo-op").value) / 100,
+          };
+        }
+        prog.set("Đang xử lý bằng ffmpeg...");
+        const res = await fetch("/api/edit/jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+        let job = {};
+        try { job = await res.json(); } catch {}
+        if (!res.ok) throw new Error(typeof job.detail === "string" ? job.detail : "Không tạo được tác vụ");
+        ed.jobId = job.id;
+
+        for (;;) {
+          await new Promise((r) => setTimeout(r, 700));
+          const st = await (await fetch(`/api/edit/jobs/${job.id}`)).json();
+          if (st.status === "error") throw new Error(ed.cancelled ? "Đã huỷ" : st.error || "Xử lý lỗi");
+          if (st.status === "done") {
+            showEditResult(st);
+            prog.end("Xử lý xong");
+            return;
+          }
+          const pct = st.status === "running" && st.percent > 0 ? st.percent : null;
+          prog.set(st.status === "queued" ? "Đang chờ đến lượt..." : `Đang xử lý bằng ffmpeg... ${pct != null ? Math.round(pct) + "%" : ""}`, pct);
+        }
+      } catch (e) {
+        prog.fail();
+        setEditError(e.message);
+      } finally {
+        setEditBusy(false);
+        ed.jobId = null;
+      }
+    }
+    $("e-run").addEventListener("click", runEdit);
+    $("e-cancel").addEventListener("click", () => {
+      ed.cancelled = true;
+      if (ed.jobId) fetch(`/api/edit/jobs/${ed.jobId}`, { method: "DELETE" }).catch(() => {});
+    });
+
+    function showEditResult(st) {
+      $("e-result").style.display = "block";
+      const dl = $("e-dl");
+      dl.href = `/api/edit/jobs/${st.id}/file`;
+      dl.textContent = `Tải ${st.name}`;
+      dl.setAttribute("download", st.name);
+      const srt = $("e-dl-srt");
+      srt.style.display = st.srt_name ? "" : "none";
+      if (st.srt_name) {
+        srt.href = `/api/edit/jobs/${st.id}/subtitles`;
+        srt.textContent = `Tải ${st.srt_name}`;
+        srt.setAttribute("download", st.srt_name);
+      }
+      $("e-result-info").textContent = st.size ? `Dung lượng ${(st.size / 1048576).toFixed(st.size > 10485760 ? 0 : 1)} MB. File được giữ trong 1 giờ.` : "";
+    }
 
     renderHistory();
   </script>

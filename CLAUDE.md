@@ -11,7 +11,8 @@ Tool tải video YouTube / TikTok / Facebook / Douyin / Bilibili. Người dùng
 
 ## Ràng buộc quan trọng
 
-- **Chế độ link trực tiếp**: file video không đi qua server. Không thêm logic stream/tải file vào function Vercel (giới hạn thời gian, dung lượng, không có ffmpeg).
+- **Chế độ link trực tiếp** (mặc định trên Vercel): file video không đi qua server. Không thêm logic stream/tải file vào function Vercel (giới hạn thời gian, dung lượng, không có ffmpeg).
+- **Tải qua server (chỉ chạy máy cá nhân)**: `GET /api/download?t=<mã>&name=<tên>` phát lại file từ CDN với `Content-Disposition: attachment` để ép tải về và đặt đúng tên. Mã đăng ký bằng `_register_download` từ URL do kết quả phân tích sinh ra (hết hạn sau 30 phút, tối đa 500 mã trong bộ nhớ); tuyệt đối không nhận URL tuỳ ý (tránh biến server thành proxy mở/SSRF). Tự tắt khi có biến `VERCEL`; ép bằng `PROXY_DOWNLOAD=1/0`. Trường `proxy_url` trong `/api/analyze` (và `split.*.proxy_url`, `audio_tracks[].proxy_url`) là `null` khi tắt; frontend khi đó rơi về link CDN mở tab mới.
 - Chỉ chọn format **gộp sẵn video+audio** (`b[height<=1080]...`). Không dùng dấu `+` trong format string vì không có ffmpeg.
 - Trần độ phân giải là `MAX_HEIGHT_LIMIT = 1080`.
 - **Whitelist domain bắt buộc** qua `detect_platform` (chống SSRF). Mọi endpoint nhận URL đều phải gọi nó trước khi cho yt-dlp truy cập. Không nới lỏng bằng `in`/regex lỏng; so khớp `host == d or host.endswith("." + d)` và chỉ cho http/https.
@@ -27,6 +28,8 @@ Response `/api/analyze`: `platform, title, thumbnail, duration, max_height, down
 Response `/api/discover`: `region, platform, query, items[{id,title,thumbnail,duration,view_count,channel,url}]`; frontend phụ thuộc qua `renderDiscover()`. Chỉ YouTube (vn) và Bilibili (cn) hoạt động; TikTok/Douyin trả 501 có chủ đích (xem README). Bilibili khám phá được nhưng không phân tích/tải được (chỉ có luồng DASH tách riêng, API chi tiết trả 412). URL tìm kiếm do server tự dựng với domain cố định, không nhận URL từ người dùng, nên không cần `detect_platform` ở endpoint này. Dịch: `POST /api/translate` (`translate_texts`) dùng Google Translate mặc định, hoặc AI tương thích OpenAI nếu có `TRANSLATE_API_KEY` + `TRANSLATE_MODEL`; khoá chỉ ở server, văn bản cần dịch là dữ liệu không tin cậy, luôn gán bằng `textContent`. Cookie không giúp lấy danh sách Douyin/TikTok (thiếu extractor tìm kiếm), chỉ giúp phân tích từng link.
 
 Profile (kênh đã lưu): `GET/POST /api/profiles`, `DELETE /api/profiles/{id}`, `GET /api/profiles/{id}/videos`. Lưu ở file JSON cục bộ `data/profiles.json` (`PROFILES_FILE`), không commit; chỉ dùng khi chạy trên máy cá nhân (Vercel không bền → 503). Link luôn qua `normalize_profile_url` (whitelist + đúng dạng link kênh) cả khi lưu lẫn khi dùng. `last_checked_at` và `seen_ids` là trường dành sẵn cho luồng theo dõi video mới; khi làm luồng đó hãy dùng lại `list_profile_videos` và các trường này. Danh sách video của kênh chỉ chạy cho YouTube và TikTok.
+
+Chỉnh sửa video (`/api/edit/*`): ffmpeg chạy trên máy cá nhân, tự tắt khi có `VERCEL` hoặc `EDITOR=0`. Nguồn chỉ là mã tải đã đăng ký (`_download_tokens`) hoặc file do chính người dùng tải lên (`data/edit/uploads`); không bao giờ nhận URL hay đường dẫn tuỳ ý, lệnh ffmpeg dựng bằng danh sách đối số (không qua shell), nội dung phụ đề chỉ đi vào file `.srt`. Đốt phụ đề cần bộ lọc `subtitles` (libass), kiểm tra bằng `_ffmpeg_filters()`.
 
 ## Quy ước
 

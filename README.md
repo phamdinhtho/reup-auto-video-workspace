@@ -155,6 +155,31 @@ Lưu ý an toàn:
 
 Bấm một video trong tab Khám phá hoặc Kênh đã lưu sẽ mở khung chi tiết (ảnh, tiêu đề, kênh, lượt xem, link) thay vì chuyển sang phân tích ngay. Nút "Phân tích & tải" trong khung đó mới chuyển sang tab "Dán link" và phân tích. Nút ▶ phát video ngay trong khung bằng trình phát nhúng chính thức của YouTube, Bilibili và TikTok; video phát trực tiếp từ nền tảng, không đi qua server của bạn. Facebook và Douyin chưa có trình phát nhúng.
 
+## Chỉnh sửa video (tab "Chỉnh sửa")
+
+Giao diện kiểu trình dựng video cơ bản, xử lý bằng **ffmpeg trên máy bạn**; chỉ dùng khi chạy local và đã cài ffmpeg (tự tắt khi có biến `VERCEL`, hoặc đặt `EDITOR=0`).
+
+- **Nguồn:** video vừa phân tích (nút "✂ Chỉnh sửa" ở kết quả), file bạn tải lên (tối đa 2 GB), hoặc chỉ phụ đề không cần video.
+- **Khung xem trước:** phát/tạm dừng, tua; video vừa phân tích xem trước được nhờ đường tải qua server có hỗ trợ tua (Range). Video YouTube tách hình/tiếng được phát bằng hai luồng đồng bộ.
+- **Timeline:** thước thời gian, track Video (có hai tay nắm kéo để cắt đầu/cuối, vùng bị cắt bỏ được làm tối), track Tiếng, track Phụ đề (các khối vàng, bấm để chọn và sửa chữ/thời gian). Bấm hoặc kéo trên timeline để tua. Phím tắt: Space phát/dừng, `I` đặt đầu, `O` đặt cuối, ←/→ tua 0,5 giây (Shift: 5 giây).
+- **Phụ đề:** nguồn là tiếng Việt (có sẵn/dịch máy), bản gốc (YouTube) hoặc file `.srt`/`.vtt`; sửa trực tiếp từng dòng, thêm dòng tại vị trí đang xem; chữ hiện ngay trên khung xem trước. Cách dùng: nhúng mềm vào mp4 (bật/tắt được), đốt lên hình, hoặc xuất file `.srt` riêng (đã dời mốc theo đoạn cắt). Nguồn "Chỉ phụ đề" xuất `.srt` mà không cần video.
+- **Logo:** tải PNG/JPG/WebP, **kéo thả trên khung xem trước** để đặt vị trí (khớp với kết quả xuất), chỉnh kích thước (5–40% chiều rộng video) và độ đậm.
+- **Tắt tiếng:** nút 🔊/🔇 cạnh nút phát (phím `M`) hoặc ô "Tắt tiếng" trong bảng Clip; áp dụng cho cả xem trước và file xuất (mp4 không có âm thanh, track Tiếng hiện "Đã tắt tiếng"). Không dùng được khi xuất mp3/m4a.
+- **Tiếng lồng:** với video có nhiều ngôn ngữ, chọn tiếng muốn dùng (xem trước và xuất đúng tiếng đó).
+- **Xuất:** mp4, hoặc chỉ âm thanh mp3/m4a; có thanh phần trăm thật và nút Huỷ. Mặc định cắt nhanh bằng cách chép luồng (mốc cắt có thể lệch theo khung hình khoá); tick "Cắt chính xác" để mã hoá lại.
+
+Lưu ý: đốt phụ đề lên hình cần ffmpeg có libass (`ffmpeg -filters | grep subtitles`); nếu thiếu, giao diện tự khoá tuỳ chọn này (nhúng mềm và file `.srt` riêng vẫn dùng được). Chèn logo, đốt phụ đề hoặc cắt chính xác sẽ mã hoá lại video nên chậm và tốn CPU. File kết quả lưu ở `data/edit/` và được giữ 1 giờ (file tải lên 6 giờ).
+
+API (đều trả 503 nếu tắt): `GET /api/edit/status`, `POST /api/edit/upload?name=` (thân là nội dung file), `POST /api/edit/jobs`, `GET|DELETE /api/edit/jobs/{id}`, `GET /api/edit/jobs/{id}/file`, `GET /api/edit/jobs/{id}/subtitles`. Logo nhận `x`, `y` (0..1) để đặt vị trí tuỳ ý, hoặc `position` (4 góc).
+
+## Tải về máy (tải qua server)
+
+Link tải của CDN nằm ở domain khác nên trình duyệt bỏ qua thuộc tính `download` và chỉ mở file ở tab mới. Khi chạy trên máy cá nhân, kết quả phân tích có thêm `proxy_url`: nút Tải xuống trỏ tới `GET /api/download?t=<mã>&name=<tên>`, server phát lại file từ CDN kèm `Content-Disposition: attachment` nên trình duyệt tải thẳng về máy và lưu đúng tên gạch dưới. Áp dụng cả cho link tải hình/tiếng riêng và từng luồng lồng tiếng.
+
+- Mã tải chỉ đăng ký từ URL do kết quả phân tích sinh ra, hết hạn sau 30 phút; server không nhận URL tuỳ ý. Mã nằm trong bộ nhớ nên mất khi khởi động lại server (phân tích lại để lấy mã mới).
+- Tự tắt khi chạy trên Vercel (có biến `VERCEL`), khi đó nút Tải xuống mở link CDN như trước. Đặt `PROXY_DOWNLOAD=1` hoặc `0` để ép bật/tắt.
+- File đi qua máy chạy server nên tốn băng thông và thời gian của máy đó. Link YouTube vẫn gắn với IP nên chỉ tải được từ IP của máy phân tích.
+
 ## Video nhiều lồng tiếng
 
 Nếu video có nhiều luồng tiếng và mỗi luồng có khai báo ngôn ngữ (ví dụ video YouTube lồng tiếng tự động), kết quả phân tích có thêm mục "Video này có nhiều luồng lồng tiếng" với một nút tải cho mỗi ngôn ngữ (luồng m4a tốt nhất, luồng gốc xếp đầu). Dữ liệu nằm ở trường `audio_tracks` của `/api/analyze`: `[{ lang, ext, abr, default, url }]`, chỉ có khi từ 2 ngôn ngữ trở lên. Facebook thường không khai báo ngôn ngữ cho luồng tiếng nên mục này không hiện; link tiếng tải riêng có thể cần ghép lại với hình bằng ffmpeg.
