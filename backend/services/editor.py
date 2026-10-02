@@ -1,0 +1,155 @@
+"""Dựng và chạy lệnh ffmpeg cho trình chỉnh sửa video."""
+
+from pathlib import Path
+import subprocess
+
+from fastapi import HTTPException
+
+from backend.config import BILIBILI_UA
+from backend.schemas import EditJob
+from backend.services.jobs import FFMPEG, _edit_jobs, _edit_slots, _ffmpeg_filters, _resolve_source, _write_srt
+
+
+EDIT_UPLOAD_MAX = 2 * 1024 ** 3
+
+EDIT_IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
+
+EDIT_UPLOAD_EXTS = {".mp4", ".m4v", ".mov", ".mkv", ".webm", ".avi", ".m4a", ".mp3", ".wav", ".aac", ".ogg", ".flac"}
+
+
+def _build_ffmpeg(job_dir: Path, req: EditJob, v, a, length: float | None, width: int | None) -> list:
+    if req.mute and req.output in ("mp3", "m4a"):
+        raise HTTPException(400, "Không thể xuất âm thanh khi đã tắt tiếng.")
+    inputs = [x for x in (v, a if a and not req.mute and (not v or a[0] != v[0]) else None) if x]
+    if not inputs:
+        raise HTTPException(400, "Chưa chọn nguồn video hoặc âm thanh")
+
+    cmd = [FFMPEG, "-hide_banner", "-nostdin", "-y", "-progress", "pipe:1", "-nostats"]
+    for path, _, _ in inputs:
+        if req.start > 0:
+            cmd += ["-ss", f"{req.start:.3f}"]
+        if length:
+            cmd += ["-t", f"{length:.3f}"]
+        if str(path).startswith("http"):
+            cmd += ["-user_agent", BILIBILI_UA, "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5"]
+        cmd += ["-i", str(path)]
+
+    n = len(inputs)
+    audio_idx = 1 if n > 1 else 0                  # đầu vào chứa tiếng
+    sidecar = bool(req.subtitles and req.subtitles.mode == "file")
+    if sidecar and _write_srt(job_dir / "subs.srt", req.subtitles.cues, req.start, length) == 0:
+        raise HTTPException(400, "Không có dòng phụ đề nào nằm trong đoạn đã chọn")
+    out = job_dir / f"out.{req.output}"
+
+    def aac_ok(item) -> bool:                      # tiếng có thể chép thẳng (không mã hoá lại)?
+        _, ext, probe = item
+        return probe.get("acodec") in ("aac", "mp3") if probe else ext in ("m4a", "mp4")
+
+    def h264_ok(item) -> bool:
+        _, ext, probe = item
+        return probe.get("vcodec") in ("h264", "hevc", "av1", "mpeg4") if probe else ext == "mp4"
+
+    if req.output in ("mp3", "m4a"):
+        cmd += ["-map", f"{audio_idx}:a:0", "-vn"]
+        if req.output == "mp3":
+            cmd += ["-c:a", "libmp3lame", "-q:a", "2"]
+        elif aac_ok(inputs[audio_idx]) and not req.precise:
+            cmd += ["-c:a", "copy"]
+        else:
+            cmd += ["-c:a", "aac", "-b:a", "192k"]
+        return cmd + [str(out)]
+
+    if v is None or (v[2] and not v[2].get("has_video")):
+        raise HTTPException(400, "Nguồn không có hình để xuất mp4, hãy chọn xuất âm thanh.")
+    burn = bool(req.subtitles and req.subtitles.mode == "burn")
+    soft = bool(req.subtitles and req.subtitles.mode == "soft")
+    if burn and "subtitles" not in _ffmpeg_filters():
+        raise HTTPException(400, "ffmpeg trên máy chưa hỗ trợ đốt phụ đề (thiếu libass). Hãy chọn nhúng phụ đề mềm.")
+
+    # Đầu vào phụ: logo rồi phụ đề mềm
+    logo_idx = sub_idx = None
+    if req.logo:
+        lp = _resolve_source(req.logo.source)
+        cmd += ["-loop", "1", "-i", lp[0]]
+        logo_idx, n = n, n + 1
+    if req.subtitles and not sidecar:
+        srt = job_dir / "subs.srt"
+        if _write_srt(srt, req.subtitles.cues, req.start, length) == 0:
+            raise HTTPException(400, "Không có dòng phụ đề nào nằm trong đoạn đã chọn")
+        if soft:
+            cmd += ["-i", str(srt)]
+            sub_idx, n = n, n + 1
+
+    # Bộ lọc hình: (đốt phụ đề) rồi (chèn logo); không có thì chép/mã hoá thẳng
+    steps, src = [], "[0:v:0]"
+    if burn:
+        steps.append(f"{src}subtitles=subs.srt[bg]")
+        src = "[bg]"
+    if req.logo:
+        w = width or 1280
+        lw = max(16, round(w * min(max(req.logo.size, 3), 60) / 100 / 2) * 2)
+        m = max(4, round(w * 0.02))
+        x = f"{m}" if req.logo.position in ("tl", "bl") else f"W-w-{m}"
+        y = f"{m}" if req.logo.position in ("tl", "tr") else f"H-h-{m}"
+        if req.logo.x is not None and req.logo.y is not None:
+            x = f"(W-w)*{min(max(req.logo.x, 0), 1):.4f}"
+            y = f"(H-h)*{min(max(req.logo.y, 0), 1):.4f}"
+        op = min(max(req.logo.opacity, 0.1), 1.0)
+        steps.append(f"[{logo_idx}:v]scale={lw}:-1,format=rgba,colorchannelmixer=aa={op:.2f}[lg]")
+        steps.append(f"{src}[lg]overlay={x}:{y}:shortest=1[vout]")
+        src = "[vout]"
+    elif burn:
+        steps[-1] = steps[-1].replace("[bg]", "[vout]")
+        src = "[vout]"
+    if steps:
+        cmd += ["-filter_complex", ";".join(steps), "-map", src]
+    else:
+        cmd += ["-map", "0:v:0"]
+    cmd += ["-an"] if req.mute else ["-map", f"{audio_idx}:a:0?"]
+    if soft:
+        cmd += ["-map", f"{sub_idx}:0"]
+
+    reencode_v = req.precise or bool(steps) or not h264_ok(inputs[0])
+    cmd += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p"] if reencode_v else ["-c:v", "copy"]
+    if not req.mute:
+        cmd += ["-c:a", "copy"] if (aac_ok(inputs[audio_idx]) and not req.precise) else ["-c:a", "aac", "-b:a", "192k"]
+    if soft:
+        lang = "vie" if req.subtitles.lang.startswith("vi") else "und"
+        cmd += ["-c:s", "mov_text", "-metadata:s:s:0", f"language={lang}"]
+    return cmd + ["-movflags", "+faststart", str(out)]
+
+
+def _run_edit_job(jid: str, cmd: list, job_dir: Path, length: float | None) -> None:
+    job = _edit_jobs[jid]
+    with _edit_slots:
+        if job.get("cancel"):
+            job["status"] = "error"; job["error"] = "Đã huỷ"
+            return
+        job["status"] = "running"
+        log = open(job_dir / "ffmpeg.log", "w")
+        try:
+            proc = subprocess.Popen(cmd, cwd=job_dir, stdout=subprocess.PIPE, stderr=log, text=True)
+            job["proc"] = proc
+            for line in proc.stdout:
+                if line.startswith("out_time_us=") or line.startswith("out_time_ms="):
+                    try:
+                        t = int(line.split("=")[1]) / 1_000_000
+                    except ValueError:
+                        continue
+                    if length:
+                        job["percent"] = max(0.0, min(99.0, t / length * 100))
+            proc.wait()
+        except Exception as e:
+            job["status"], job["error"] = "error", str(e)[:200]
+            return
+        finally:
+            log.close()
+            job.pop("proc", None)
+        out = next(job_dir.glob("out.*"), None)
+        if job.get("cancel"):
+            job["status"], job["error"] = "error", "Đã huỷ"
+        elif proc.returncode != 0 or not out or not out.exists():
+            tail = (job_dir / "ffmpeg.log").read_text(errors="ignore").strip().splitlines()[-3:]
+            job["status"], job["error"] = "error", "ffmpeg lỗi: " + " | ".join(tail)[:300]
+        else:
+            job.update(status="done", percent=100.0, size=out.stat().st_size, filename=out.name)

@@ -1,0 +1,176 @@
+"""Nhận dạng giọng nói: whisper.cpp tại máy hoặc API kiểu OpenAI."""
+
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import uuid
+
+import yt_dlp
+from yt_dlp.networking import Request
+
+from backend.config import BILIBILI_UA
+from backend.services.jobs import EDIT_DIR, FFMPEG, _check_cancel, _ffmpeg_in, _run_proc
+
+
+# ---------------------------------------------------------------------------
+# Nhận dạng giọng nói (STT) và lồng tiếng đa ngôn ngữ. Chỉ chạy trên máy cá nhân (cùng điều kiện với chỉnh sửa).
+#   STT:  API kiểu OpenAI (TRANSCRIBE_API_KEY, TRANSCRIBE_MODEL, TRANSCRIBE_API_BASE) hoặc whisper.cpp chạy tại máy
+#   Dịch: dùng lại translate_texts (Google hoặc AI đã cấu hình)
+#   Đọc:  edge-tts (giọng tổng hợp của Microsoft Edge, không chính thức, cần mạng)
+#   Ghép: ghép các đoạn đọc vào đúng mốc thời gian (co giãn nếu dài hơn), mỗi ngôn ngữ một luồng tiếng
+# ---------------------------------------------------------------------------
+WHISPER_BIN = shutil.which("whisper-cli") or shutil.which("whisper-cpp")
+
+MODELS_DIR = EDIT_DIR.parent / "models"
+
+
+def _whisper_model_path() -> Path:
+    env = os.environ.get("WHISPER_MODEL")
+    return Path(env) if env else MODELS_DIR / f"ggml-{os.environ.get('WHISPER_MODEL_NAME', 'small')}.bin"
+
+
+def _stt_api_configured() -> bool:
+    return bool(os.environ.get("TRANSCRIBE_API_KEY"))
+
+
+# ----- Nhận dạng giọng nói -----
+def _extract_wav(job: dict, src: str, out: Path) -> None:
+    job["stage"] = "Đang lấy âm thanh từ video..."
+    proc = _run_proc(job, [FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", *_ffmpeg_in(src), "-i", src,
+                           "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(out)],
+                     stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    err = proc.communicate()[1]
+    job.pop("proc", None)
+    _check_cancel(job)
+    if proc.returncode != 0 or not out.exists():
+        raise RuntimeError("Không lấy được âm thanh từ video: " + (err or "")[-200:])
+
+
+def _transcribe_whisper(job: dict, wav: Path, lo: float, hi: float):
+    model = _whisper_model_path()
+    base = wav.with_suffix("")
+    cmd = [WHISPER_BIN, "-m", str(model), "-f", str(wav), "-l", "auto", "-oj", "-of", str(base),
+           "-pp", "-t", str(max(2, (os.cpu_count() or 4) - 1))]
+    job["stage"] = "Đang nhận dạng giọng nói (whisper.cpp)..."
+    proc = _run_proc(job, cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    for line in proc.stderr:
+        m = re.search(r"progress\s*=\s*(\d+)%", line)
+        if m:
+            job["percent"] = lo + (hi - lo) * int(m.group(1)) / 100
+        if job.get("cancel"):
+            proc.terminate()
+    proc.wait()
+    job.pop("proc", None)
+    _check_cancel(job)
+    out = Path(str(base) + ".json")
+    if proc.returncode != 0 or not out.exists():
+        raise RuntimeError("whisper.cpp không chạy được. Kiểm tra mô hình và thử lại.")
+    data = json.loads(out.read_text(encoding="utf-8", errors="ignore"))
+    lang = ((data.get("result") or {}).get("language") or "").split("-")[0] or None
+    cues = []
+    for seg in data.get("transcription") or []:
+        text = (seg.get("text") or "").strip()
+        off = seg.get("offsets") or {}
+        if text and "from" in off and "to" in off and off["to"] > off["from"]:
+            cues.append([round(off["from"] / 1000, 2), round((off["to"] - off["from"]) / 1000, 2), text[:300]])
+    return lang, cues
+
+
+def _multipart(fields: dict, file_field: str, filename: str, content: bytes, ctype: str):
+    boundary = uuid.uuid4().hex
+    parts = []
+    for k, v in fields.items():
+        parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode())
+    parts.append((f'--{boundary}\r\nContent-Disposition: form-data; name="{file_field}"; filename="{filename}"\r\n'
+                  f'Content-Type: {ctype}\r\n\r\n').encode() + content + b"\r\n")
+    parts.append(f"--{boundary}--\r\n".encode())
+    return b"".join(parts), f"multipart/form-data; boundary={boundary}"
+
+
+def _transcribe_api(job: dict, wav: Path, lo: float, hi: float):
+    """Gửi từng đoạn 10 phút lên API kiểu OpenAI (/audio/transcriptions)."""
+    base = os.environ.get("TRANSCRIBE_API_BASE", "https://api.openai.com/v1").rstrip("/")
+    model = os.environ.get("TRANSCRIBE_MODEL", "whisper-1")
+    chunk_dir = wav.parent / "chunks"
+    chunk_dir.mkdir(exist_ok=True)
+    job["stage"] = "Đang chia nhỏ âm thanh..."
+    proc = _run_proc(job, [FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", str(wav), "-ac", "1",
+                           "-b:a", "32k", "-f", "segment", "-segment_time", "600", "-reset_timestamps", "1",
+                           str(chunk_dir / "c%03d.mp3")], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    proc.communicate()
+    job.pop("proc", None)
+    chunks = sorted(chunk_dir.glob("c*.mp3"))
+    if not chunks:
+        raise RuntimeError("Không chia được âm thanh để gửi nhận dạng.")
+    lang, cues = None, []
+    with yt_dlp.YoutubeDL({"quiet": True, "cachedir": False, "socket_timeout": 120}) as ydl:
+        for i, ch in enumerate(chunks):
+            _check_cancel(job)
+            job["stage"] = f"Đang nhận dạng giọng nói qua API ({i + 1}/{len(chunks)})..."
+            body, ctype = _multipart({"model": model, "response_format": "verbose_json"}, "file", ch.name,
+                                     ch.read_bytes(), "audio/mpeg")
+            req = Request(base + "/audio/transcriptions", data=body, method="POST",
+                          headers={"Authorization": "Bearer " + os.environ["TRANSCRIBE_API_KEY"], "Content-Type": ctype})
+            data = json.loads(ydl.urlopen(req).read().decode())
+            lang = lang or (str(data.get("language") or "")[:2].lower() or None)
+            for seg in data.get("segments") or []:
+                text = (seg.get("text") or "").strip()
+                if text and seg.get("end", 0) > seg.get("start", 0):
+                    cues.append([round(i * 600 + seg["start"], 2), round(seg["end"] - seg["start"], 2), text[:300]])
+            job["percent"] = lo + (hi - lo) * (i + 1) / len(chunks)
+    return lang, cues
+
+
+def _transcribe(job: dict, src: str, lo: float = 0.0, hi: float = 100.0):
+    """Nhận dạng giọng nói của nguồn; trả (mã ngôn ngữ, các dòng [bắt đầu, độ dài, chữ])."""
+    if not _stt_api_configured() and not (WHISPER_BIN and _whisper_model_path().exists()):
+        raise RuntimeError("Chưa có bộ nhận dạng giọng nói: cài whisper.cpp và tải mô hình, hoặc cấu hình TRANSCRIBE_API_KEY.")
+    wav = job["dir"] / "audio.wav"
+    _extract_wav(job, src, wav)
+    job["percent"] = lo + (hi - lo) * 0.05
+    if _stt_api_configured():
+        lang, cues = _transcribe_api(job, wav, lo, hi)
+    else:
+        lang, cues = _transcribe_whisper(job, wav, lo, hi)
+    wav.unlink(missing_ok=True)
+    if not cues:
+        raise RuntimeError("Không nhận dạng được lời nói nào trong video (có thể chỉ có nhạc hoặc tiếng ồn).")
+    return lang, cues
+
+
+def _run_stt_job(job: dict, src: str) -> None:
+    try:
+        job["status"] = "running"
+        lang, cues = _transcribe(job, src)
+        job.update(status="done", percent=100.0, stage="Hoàn tất", result={"lang": lang, "cues": cues})
+    except Exception as e:
+        job.update(status="error", error=str(e)[:300])
+
+
+# ----- Tải mô hình whisper -----
+def _run_model_job(job: dict, name: str) -> None:
+    try:
+        job["status"] = "running"
+        job["stage"] = f"Đang tải mô hình whisper {name}..."
+        MODELS_DIR.mkdir(parents=True, exist_ok=True)
+        dest = MODELS_DIR / f"ggml-{name}.bin"
+        tmp = dest.with_suffix(".part")
+        url = f"https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-{name}.bin"
+        with yt_dlp.YoutubeDL({"quiet": True, "cachedir": False, "socket_timeout": 60}) as ydl:
+            resp = ydl.urlopen(Request(url, headers={"User-Agent": BILIBILI_UA}))
+            total = int(resp.headers.get("Content-Length") or 0)
+            got = 0
+            with open(tmp, "wb") as f:
+                while chunk := resp.read(1024 * 1024):
+                    _check_cancel(job)
+                    f.write(chunk)
+                    got += len(chunk)
+                    if total:
+                        job["percent"] = got / total * 100
+        os.replace(tmp, dest)
+        job.update(status="done", percent=100.0, stage="Hoàn tất")
+    except Exception as e:
+        job.update(status="error", error=str(e)[:300])

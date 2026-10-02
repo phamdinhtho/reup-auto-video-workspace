@@ -1,0 +1,84 @@
+"""/api/profiles: kênh đã lưu"""
+
+from datetime import datetime, timezone
+import uuid
+
+from fastapi import APIRouter, HTTPException, Query
+from fastapi.concurrency import run_in_threadpool
+
+from backend.schemas import ProfileCreate
+from backend.services.platforms import detect_platform
+from backend.services.profiles import PROFILES_MAX, PROFILE_LIST_UNSUPPORTED, PROFILE_VIDEOS_MAX, _load_profiles, _profiles_lock, _save_profiles, fetch_profile_info, list_profile_videos, normalize_profile_url
+
+
+router = APIRouter()
+
+
+@router.get("/api/profiles")
+async def api_profiles_list():
+    return {"profiles": _load_profiles()}
+
+
+@router.post("/api/profiles")
+async def api_profiles_create(req: ProfileCreate):
+    platform, url = normalize_profile_url(req.url.strip())
+    with _profiles_lock:
+        existing = next((p for p in _load_profiles() if p.get("url") == url), None)
+    if existing:
+        return existing
+
+    name = (req.name or "").strip()[:100]
+    avatar = (req.avatar or "").strip()
+    if not name or not avatar:
+        info = await run_in_threadpool(fetch_profile_info, platform, url)
+        name = name or (info.get("name") or "").strip()[:100]
+        avatar = avatar or info.get("avatar") or ""
+    if not name:
+        name = url.rstrip("/").rsplit("/", 1)[-1]           # tạm lấy phần cuối của link
+    profile = {
+        "id": uuid.uuid4().hex[:12],
+        "platform": platform,
+        "name": name,
+        "url": url,
+        "avatar": avatar if avatar.startswith("https://") and len(avatar) <= 500 else None,
+        "added_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "last_checked_at": None,
+        "seen_ids": [],
+    }
+    with _profiles_lock:
+        profiles = _load_profiles()
+        existing = next((p for p in profiles if p.get("url") == url), None)
+        if existing:
+            return existing
+        if len(profiles) >= PROFILES_MAX:
+            raise HTTPException(400, f"Tối đa {PROFILES_MAX} profile")
+        profiles.append(profile)
+        _save_profiles(profiles)
+    return profile
+
+
+@router.delete("/api/profiles/{pid}")
+async def api_profiles_delete(pid: str):
+    with _profiles_lock:
+        profiles = _load_profiles()
+        kept = [p for p in profiles if p.get("id") != pid]
+        if len(kept) == len(profiles):
+            raise HTTPException(404, "Không tìm thấy profile")
+        _save_profiles(kept)
+    return {"ok": True}
+
+
+@router.get("/api/profiles/{pid}/videos")
+async def api_profile_videos(pid: str, limit: int = Query(12, ge=1, le=PROFILE_VIDEOS_MAX)):
+    profile = next((p for p in _load_profiles() if p.get("id") == pid), None)
+    if not profile:
+        raise HTTPException(404, "Không tìm thấy profile")
+    if profile.get("platform") in PROFILE_LIST_UNSUPPORTED:
+        raise HTTPException(501, PROFILE_LIST_UNSUPPORTED[profile["platform"]])
+    if detect_platform(profile.get("url", "")) != profile.get("platform"):   # file bị sửa tay
+        raise HTTPException(400, "Profile không hợp lệ")
+    try:
+        items = await run_in_threadpool(list_profile_videos, profile, limit)
+    except Exception as e:
+        raise HTTPException(422, f"Không lấy được video của kênh: {e}")
+    return {"profile": profile, "items": items}

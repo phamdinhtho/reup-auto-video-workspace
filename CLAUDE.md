@@ -4,7 +4,8 @@ Tool tải video YouTube / TikTok / Facebook / Douyin / Bilibili. Người dùng
 
 ## Kiến trúc
 
-- `api/index.py`: FastAPI, biến `app`, hai endpoint `POST /api/analyze` và `GET /api/discover` (khám phá video theo chủ đề). Chạy dưới dạng Vercel Python function.
+- `api/index.py`: điểm vào mỏng cho Vercel, chỉ `from backend.main import app`. **Không thêm file Python khác vào `api/`** (Vercel coi mỗi file là một hàm riêng).
+- `backend/`: toàn bộ backend FastAPI, chia `routes/` (route mỏng), `services/` (logic), `schemas.py`, `config.py`. Chi tiết và quy ước xem [backend/CLAUDE.md](backend/CLAUDE.md).
 - `public/index.html`: HTML + JS thuần; `public/styles.css`: toàn bộ CSS (đã tách riêng). Không build, không framework.
 - `vercel.json`: rewrite `/api/*` → `/api/index`, `maxDuration` 30.
 - Deploy qua git: push lên GitHub, Vercel tự build. Không dùng Vercel CLI để deploy.
@@ -31,19 +32,21 @@ Profile (kênh đã lưu): `GET/POST /api/profiles`, `DELETE /api/profiles/{id}`
 
 Chỉnh sửa video (`/api/edit/*`): ffmpeg chạy trên máy cá nhân, tự tắt khi có `VERCEL` hoặc `EDITOR=0`. Nguồn chỉ là mã tải đã đăng ký (`_download_tokens`) hoặc file do chính người dùng tải lên (`data/edit/uploads`); không bao giờ nhận URL hay đường dẫn tuỳ ý, lệnh ffmpeg dựng bằng danh sách đối số (không qua shell), nội dung phụ đề chỉ đi vào file `.srt`. Đốt phụ đề cần bộ lọc `subtitles` (libass), kiểm tra bằng `_ffmpeg_filters()`.
 
+Lồng tiếng và nhận dạng giọng nói (`/api/dub/*`, `/api/stt/*`): cùng điều kiện chạy local như chỉnh sửa; giọng đọc là `edge-tts` (chỉ trong `requirements-local.txt`, import lười), nhận dạng giọng bằng whisper.cpp tại máy hoặc API kiểu OpenAI (`TRANSCRIBE_API_KEY`). Nguồn chỉ là mã tải đã đăng ký hoặc file tải lên, không nhận URL tuỳ ý. Tiến độ/huỷ dùng chung `/api/edit/jobs/{id}`.
+
 ## Quy ước
 
 - Ngôn ngữ giao diện, thông báo lỗi và comment: **tiếng Việt**.
 - Frontend: dữ liệu từ server luôn gán bằng `textContent`, không dùng `innerHTML` (tránh XSS từ tiêu đề video). `localStorage` luôn bọc try/catch.
 - CSS nằm ở `public/styles.css`, không viết `<style>` hay style inline mới trong `index.html` (trừ giá trị đặt bằng JS). Không thêm thư viện ngoài nếu không cần.
-- Frontend có bản `detectPlatform` riêng chỉ để gợi ý UI. Danh sách domain phải khớp `PLATFORMS` trong `api/index.py`; server mới là nơi quyết định.
+- Frontend có bản `detectPlatform` riêng chỉ để gợi ý UI. Danh sách domain phải khớp `PLATFORMS` trong `backend/config.py`; server mới là nơi quyết định.
 - Giữ code đơn giản, bám theo phong cách hiện có.
 
 ## Chạy và kiểm tra
 
 ```bash
 source .venv/bin/activate          # .venv đã có, không commit
-uvicorn api.index:app --reload     # cần: pip install uvicorn
+uvicorn api.index:app --reload     # cần: pip install uvicorn (chạy từ thư mục gốc)
 ```
 
 `vercel dev` chạy cả web và API (cần cài Vercel CLI). Không có bộ test tự động; kiểm tra nhanh `detect_platform` và `/api/analyze` bằng `fastapi.testclient`. Việc phân tích video thật cần mạng và có thể bị YouTube chặn.

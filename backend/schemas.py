@@ -1,0 +1,77 @@
+"""Các mô hình dữ liệu (pydantic) của yêu cầu gửi lên API."""
+
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+
+class AnalyzeRequest(BaseModel):
+    url: str
+
+
+class TranslateRequest(BaseModel):
+    texts: list[str]
+    target: str = Field("vi", pattern=r"^[A-Za-z]{2,3}(-[A-Za-z]{2,4})?$")
+
+
+class ProfileCreate(BaseModel):
+    url: str
+    name: str | None = None
+    avatar: str | None = None
+
+
+class EditSource(BaseModel):
+    kind: Literal["token", "upload"]
+    ref: str
+
+
+class EditSubtitles(BaseModel):
+    mode: Literal["soft", "burn", "file"] = "soft"     # nhúng mềm / đốt lên hình / xuất file .srt riêng
+    lang: str = "vi"
+    cues: list[list]            # [bắt đầu (giây), độ dài (giây), nội dung]
+
+
+class EditLogo(BaseModel):
+    source: EditSource                  # ảnh logo đã tải lên
+    position: Literal["tl", "tr", "bl", "br"] = "br"
+    x: float | None = None              # vị trí tuỳ ý, 0..1 trên phần còn trống (0 = sát trái/trên, 1 = sát phải/dưới)
+    y: float | None = None
+    size: float = 15                    # % chiều rộng video
+    opacity: float = 1.0
+
+
+class EditJob(BaseModel):
+    video: EditSource | None = None
+    audio: EditSource | None = None
+    start: float = 0
+    end: float | None = None
+    duration: float | None = None      # thời lượng nguồn (để tính phần trăm)
+    output: Literal["mp4", "mp3", "m4a", "srt"] = "mp4"       # "srt": chỉ xuất phụ đề, không cần video
+    precise: bool = False              # mã hoá lại để cắt chính xác từng khung hình
+    mute: bool = False                 # xuất video không có âm thanh
+    subtitles: EditSubtitles | None = None
+    logo: EditLogo | None = None
+    name: str = "video"
+
+
+class ModelReq(BaseModel):
+    name: Literal["tiny", "base", "small"] = "small"
+
+
+class SttJob(BaseModel):
+    video: EditSource | None = None
+    audio: EditSource | None = None
+
+
+class DubJob(BaseModel):
+    video: EditSource | None = None
+    audio: EditSource | None = None
+    cues: list[list] | None = None          # lời gốc [bắt đầu, độ dài, chữ]; không có thì tự nhận dạng giọng nói
+    src_lang: str | None = None
+    langs: list[str]
+    gender: Literal["Female", "Male"] = "Female"
+    keep_original: bool = True              # khi ghép vào mp4: giữ tiếng gốc làm luồng đầu tiên
+    make_zip: bool = False                  # tuỳ chọn: gói tất cả mp3 và phụ đề vào một file .zip
+    mux_video: bool = False                 # tuỳ chọn: ngoài các file mp3, ghép thêm các luồng tiếng vào một mp4
+    duration: float | None = None
+    name: str = "video"

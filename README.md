@@ -28,12 +28,19 @@ Lý do: serverless của Vercel giới hạn thời gian chạy, kích thước 
 ## Cấu trúc
 
 ```
-├── api/index.py       # FastAPI app (biến tên là app): POST /api/analyze, GET /api/discover
+├── api/index.py       # điểm vào mỏng cho Vercel (import backend.main:app)
+├── backend/           # toàn bộ backend FastAPI
+│   ├── main.py        #   tạo app, gom các router
+│   ├── routes/        #   các route (analyze, download, discover, translate, profiles, subtitles, edit, jobs, stt, dub)
+│   ├── services/      #   logic nghiệp vụ (yt-dlp, dịch, ffmpeg, nhận dạng giọng nói, lồng tiếng...)
+│   ├── schemas.py     #   mô hình dữ liệu của yêu cầu
+│   └── config.py      #   hằng số dùng chung
 ├── public/index.html  # Giao diện HTML + JS thuần
 ├── public/styles.css  # CSS của giao diện
 ├── public/icons.svg   # biểu tượng nền tảng (Simple Icons, CC0)
 ├── data/profiles.json # kênh đã lưu (tự tạo, không commit)
 ├── requirements.txt   # fastapi, yt-dlp (không ghim phiên bản)
+├── requirements-local.txt # thêm gói chỉ dùng khi chạy local (edge-tts cho lồng tiếng)
 └── vercel.json        # rewrite /api/* -> /api/index, maxDuration 30s
 ```
 
@@ -154,6 +161,30 @@ Lưu ý an toàn:
 ## Xem chi tiết và phát video
 
 Bấm một video trong tab Khám phá hoặc Kênh đã lưu sẽ mở khung chi tiết (ảnh, tiêu đề, kênh, lượt xem, link) thay vì chuyển sang phân tích ngay. Nút "Phân tích & tải" trong khung đó mới chuyển sang tab "Dán link" và phân tích. Nút ▶ phát video ngay trong khung bằng trình phát nhúng chính thức của YouTube, Bilibili và TikTok; video phát trực tiếp từ nền tảng, không đi qua server của bạn. Facebook và Douyin chưa có trình phát nhúng.
+
+## Lồng tiếng đa ngôn ngữ
+
+Nút "🎙 Lồng tiếng mp3" ở kết quả phân tích tạo các file mp3 lồng tiếng sang tối đa 6 ngôn ngữ (Việt, Anh, Trung, Nhật, Hàn, Pháp, Đức, Tây Ban Nha, Bồ Đào Nha, Nga, Thái, Indonesia, Ý, Ả Rập, Hindi, Thổ Nhĩ Kỳ, Ba Lan, Hà Lan, Mã Lai). Chỉ chạy khi dùng trên máy cá nhân (cùng điều kiện với chỉnh sửa video).
+
+Chuỗi xử lý: **lời gốc → dịch → đọc thành tiếng → khớp thời lượng → ghép**.
+
+1. **Lời gốc:** dùng phụ đề YouTube nếu có; không thì **nhận dạng giọng nói** (xem bên dưới). Có thể buộc luôn nhận dạng giọng nói.
+2. **Dịch:** dùng lại bộ dịch của dự án (Google hoặc AI đã cấu hình, xem mục Dịch).
+3. **Đọc:** giọng tổng hợp `edge-tts` (giọng neural của Microsoft Edge, miễn phí, không chính thức, cần mạng), chọn giọng nữ hoặc nam.
+4. **Khớp thời lượng:** mỗi câu được đặt đúng mốc của lời gốc; câu đọc dài hơn khoảng cho phép thì được tăng tốc tối đa 1,8 lần và được tràn sang khoảng lặng phía sau.
+5. **Kết quả:** mỗi ngôn ngữ một file **mp3** riêng (gắn thẻ ngôn ngữ) kèm phụ đề `.srt` đã dịch. Tuỳ chọn (không bật sẵn): đóng gói tất cả vào một file `.zip`, và/hoặc ghép thêm các luồng tiếng vào một file mp4 (luồng gốc đứng đầu, mỗi ngôn ngữ một luồng gắn mã ngôn ngữ và tên). File lưu 3 giờ.
+
+**Cài đặt:**
+- Giọng đọc: `pip install -r requirements-local.txt` (thêm `edge-tts`).
+- Nhận dạng giọng nói (chỉ cần cho video không có phụ đề), chọn một:
+  - Tại máy: `brew install whisper-cpp`, rồi bấm "Tải mô hình nhận dạng giọng nói" trong giao diện (mô hình `small`, khoảng 470 MB, lưu ở `data/models/`). Đo thật trên máy Intel i7 đời 2014: `small` chạy xấp xỉ 1 lần thời lượng video (53 giây âm thanh mất 51 giây) và nhận dạng tiếng Việt khá chính xác; `base` (150 MB) nhanh gấp 3 nhưng sai nhiều với tiếng Việt ("Xin chào" thành "Phim chào"). Đặt `WHISPER_MODEL_NAME=base|tiny|small` để đổi, hoặc `WHISPER_MODEL=/đường/dẫn/ggml-xxx.bin` để dùng mô hình có sẵn.
+  - API kiểu OpenAI: đặt `TRANSCRIBE_API_KEY` (tuỳ chọn `TRANSCRIBE_MODEL`, mặc định `whisper-1`, và `TRANSCRIBE_API_BASE`). Âm thanh được cắt thành các đoạn 10 phút để gửi.
+
+Nhận dạng giọng nói còn dùng được ở tab Chỉnh sửa: chọn nguồn phụ đề "Nhận dạng giọng nói (tự động)", sửa lại lỗi nhận dạng trên timeline rồi mới xuất.
+
+Hạn chế: tiếng Việt thường dài hơn tiếng gốc nên đọc sẽ nhanh hơn; giọng đọc chung chung, không giữ giọng người gốc; nhạc nền và tiếng động của luồng gốc chỉ còn ở luồng gốc (các luồng lồng tiếng chỉ có giọng đọc); chất lượng nhận dạng phụ thuộc độ rõ của giọng; bản dịch từng dòng bằng Google kém tự nhiên hơn AI; tối đa 600 dòng mỗi video. Hãy cân nhắc bản quyền của video gốc.
+
+API (đều trả 503 nếu tắt): `GET /api/dub/status`, `POST /api/dub/jobs`, `GET /api/dub/jobs/{id}/files/{key}`, `POST /api/stt/jobs`, `POST /api/stt/model`; tiến độ và huỷ dùng chung `GET|DELETE /api/edit/jobs/{id}`.
 
 ## Chỉnh sửa video (tab "Chỉnh sửa")
 

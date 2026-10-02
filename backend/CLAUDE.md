@@ -1,0 +1,65 @@
+# backend/
+
+Backend FastAPI. Ngữ cảnh chung xem [../CLAUDE.md](../CLAUDE.md). `../api/index.py` chỉ là điểm vào mỏng cho Vercel (thêm thư mục gốc vào `sys.path` rồi `from backend.main import app`); đặt mã ở ngoài `api/` vì Vercel coi **mọi file Python trong `api/` là một hàm riêng**.
+
+## Cấu trúc
+
+```
+backend/
+├── main.py          # tạo app, include các router
+├── config.py        # hằng số dùng chung: ROOT, PLATFORMS, MAX_HEIGHT_LIMIT, BILIBILI_UA
+├── schemas.py       # mô hình pydantic của yêu cầu (AnalyzeRequest, EditJob, DubJob...)
+├── routes/          # chỉ chứa route: nhận yêu cầu, kiểm tra, gọi service, trả JSON/HTTPException
+│   ├── analyze.py  download.py  discover.py  translate.py  profiles.py  subtitles.py
+│   └── edit.py  jobs.py  stt.py  dub.py
+└── services/        # logic nghiệp vụ, không phụ thuộc route
+    ├── platforms.py  downloads.py  analyze.py  discover.py  translate.py  profiles.py  subtitles.py
+    └── jobs.py (hạ tầng job ffmpeg dùng chung)  editor.py  stt.py  dub.py
+```
+
+Quy ước: route mỏng, logic nằm ở `services/`; services không import từ `routes/`; `schemas.py` không import service (tránh vòng lặp). Thêm endpoint mới: thêm hàm vào service, mô hình vào `schemas.py` nếu cần, route vào `routes/<tên>.py` rồi `include_router` trong `main.py`. Đường dẫn file dựa vào `config.ROOT`, không dùng `__file__` trực tiếp. Kiểm tra nhanh sau khi sửa: `python -m pyflakes backend` và so sánh `app.openapi()["paths"]`.
+
+## Các hàm
+
+- `services/platforms.py` — `detect_platform(url)`: nhận diện nền tảng theo hostname và là **whitelist chống SSRF**. Trả `None` nếu không hỗ trợ. Mọi endpoint nhận URL phải gọi hàm này trước khi đưa URL cho yt-dlp.
+- `services/platforms.py` — `cookie_opts(platform)`: trả tuỳ chọn cookie cho yt-dlp (biến môi trường `COOKIES_<NỀN TẢNG>` → `cookies/<nền tảng>.txt` → `COOKIES_FROM_BROWSER`), ghi bản tạm vào `/tmp` với quyền 600.
+- `services/analyze.py` — `analyze_video(url, platform)`: hàm đồng bộ, gọi yt-dlp `extract_info(download=False)`. Luôn chạy qua `run_in_threadpool` để không chặn event loop.
+- `youtube_search_url` / `discover_youtube` / `api_discover`: khám phá video theo chủ đề. Sắp xếp và khoảng thời gian dùng tham số `sp` (protobuf base64) của trang kết quả YouTube; mã nằm ở `SORT_CODES`, `PERIOD_CODES`. `REGION_PLATFORMS` và `DISCOVER_UNSUPPORTED` quyết định tổ hợp khu vực/nền tảng nào chạy, nào trả 501. Thêm nền tảng khám phá mới: viết hàm lấy danh sách rồi bỏ nó khỏi `DISCOVER_UNSUPPORTED`.
+- `discover_bilibili`: gọi API `search/type` của Bilibili bằng `YoutubeDL.urlopen` (xử lý chứng chỉ/proxy), tự lấy `buvid` ẩn danh qua `finger/spi` khi chưa có cookie Bilibili. Trả `url` dạng `bilibili.com/video/<BV>`.
+- `translate_texts` / `api_translate`: dịch theo lô, có cache trong bộ nhớ. Thứ tự: cache → AI (nếu cấu hình) → Google Translate → trả nguyên văn kèm `error`. Ở `api_discover`, tham số `query_lang` quyết định dịch từ khoá: `auto` chỉ dịch tiếng Việt sang tiếng Trung ở khu vực `cn` (tránh làm sai tên riêng như "Genshin Impact"), ngôn ngữ cụ thể thì dịch nếu từ khoá chưa ở ngôn ngữ đó. Thêm ngôn ngữ mới: thêm vào `TARGET_NAMES`, `TranslateRequest.target`, `query_lang` và ô `#d-lang`.
+- Profile: `normalize_profile_url` (kiểm tra link kênh, chuẩn hoá), `_load_profiles`/`_save_profiles` (file JSON, ghi nguyên tử qua file tạm, có khoá luồng; file hỏng thì báo lỗi chứ không ghi đè), `fetch_profile_info`, `list_profile_videos`, các endpoint `/api/profiles*`. `PROFILE_LIST_UNSUPPORTED` chứa lý do cho Bilibili/Douyin/Facebook. Không đưa đường dẫn file hay dữ liệu cookie vào response.
+- `get_subtitles` / `api_subtitles`: lấy phụ đề YouTube bằng yt-dlp (`_pick_source` chọn bản gốc, `_fetch_track` đọc định dạng `srv1` XML qua `YoutubeDL.urlopen`, `_parse_srv1`). Chỉ nhận link YouTube (qua `detect_platform`) và chỉ tải URL trên `youtube.com`. Không dùng phụ đề `vi` tự dịch của YouTube (429). Việc dịch sang tiếng Việt nằm ở frontend qua `/api/translate`.
+- `_audio_tracks`: gom luồng tiếng theo ngôn ngữ (chỉ luồng có trường `language`), trả rỗng nếu dưới 2 ngôn ngữ; kết quả ở `audio_tracks` của `/api/analyze`.
+- `_register_download` / `api_download`: tải qua server (xem CLAUDE.md gốc). Giữ kiểm tra mã và TTL; tên file do người dùng đưa vào phải qua bộ lọc `[A-Za-z0-9._-]`; luôn đóng `upstream` và `ydl` trong `finally` của generator.
+- `/api/download` hỗ trợ `Range` (chuyển tiếp lên CDN, trả 206 + `Content-Range`) để xem trước tua được trong tab Chỉnh sửa; chỉ nhận tiêu đề dạng `bytes=a-b`.
+- Chỉnh sửa (`_probe`, `_build_ffmpeg`, `_run_edit_job`, `/api/edit/*`): job chạy ở thread nền (tối đa 2 job cùng lúc), tiến độ đọc từ `-progress pipe:1`, tự dọn job cũ (`_edit_cleanup`). Trường `mute` bỏ hẳn luồng tiếng (`-an`) và không nạp nguồn tiếng riêng; xuất mp3/m4a khi tắt tiếng trả 400. `_build_ffmpeg` chọn chép luồng khi codec tương thích mp4, mã hoá lại khi cắt chính xác/logo/đốt phụ đề. Phụ đề ghi qua `_write_srt` (dời mốc theo điểm cắt). Kiểu xuất `srt` không dùng ffmpeg. Thêm thao tác mới thì thêm trường vào `EditJob` và kiểm thử bằng ffmpeg thật (tạo video mẫu bằng `-f lavfi -i testsrc`).
+- `api_analyze`: validate → phân tích → trả JSON. Lỗi: 400 (link không hỗ trợ), 422 (yt-dlp lỗi hoặc không có mp4 gộp sẵn).
+
+## Nhận dạng giọng nói và lồng tiếng
+
+- `services/stt.py`: `_transcribe(job, src, lo, hi)` trích âm thanh 16 kHz bằng ffmpeg rồi chạy whisper.cpp (`whisper-cli -l auto -oj`, đọc tiến độ từ stderr) hoặc API kiểu OpenAI (`_transcribe_api`, cắt 10 phút/đoạn). Ưu tiên API nếu có `TRANSCRIBE_API_KEY`. `_run_model_job` tải mô hình `ggml-<tên>.bin` về `data/models/` (mặc định `small`: đã đo trên máy Intel i7 đời 2014, ~1 lần thời lượng, tiếng Việt chính xác hơn hẳn `base`).
+- `services/dub.py`: `_run_dub_job` chạy tuần tự: lời gốc (có sẵn hoặc `_transcribe`) → mỗi ngôn ngữ: `translate_texts` theo lô 30 → `_tts_all` (edge-tts, song song 4, thử lại 3 lần) → `_compose_track` (đặt vào mốc, tăng tốc `atempo` tối đa 1,8 lần, cộng tín hiệu khi chồng nhau) → m4a và `.srt` → ghép mp4 nhiều luồng bằng `-map`. `DUB_LANGS` là bảng ngôn ngữ (mã, vùng giọng, ISO-639-2 cho thẻ ngôn ngữ, tên hiển thị); thêm ngôn ngữ thì thêm vào đây và kiểm tra `edge_tts.list_voices()` có giọng.
+- Tất cả job dùng chung kho `_edit_jobs` và API `/api/edit/jobs/{id}` (trường `stage`, `percent`, `result`, `files`); kiểm tra `job["cancel"]` giữa các bước và gán `job["proc"]` cho tiến trình con để huỷ được. `edge-tts` import lười trong hàm, không có trong `requirements.txt` (chỉ trong `requirements-local.txt`) để bản Vercel không phình to.
+
+## Khi sửa
+
+- Thêm nền tảng: thêm vào `PLATFORMS` trong `config.py` **và** vào `PLATFORMS` trong `../public/index.html` (bản frontend chỉ để gợi ý UI).
+- Giữ format string không có dấu `+` (không có ffmpeg). Trần 1080p nằm ở `MAX_HEIGHT_LIMIT`.
+- Giữ `cachedir: False`; hệ thống file của function chỉ ghi được `/tmp`.
+- Không đọc/ghi file video trong function. Cookie chỉ lấy qua `cookie_opts(platform)`; không in, không log, không đưa giá trị cookie vào response hay thông báo lỗi.
+- Thêm trường vào response thì cập nhật `render()` ở frontend và mục "Hợp đồng API" trong README.
+- Thông báo lỗi và comment bằng tiếng Việt.
+- Dependency mới thêm vào `../requirements.txt`; không ghim yt-dlp.
+
+## Kiểm tra nhanh
+
+```bash
+source ../.venv/bin/activate
+python - <<'EOF'
+import sys; sys.path.insert(0, ".")
+from index import detect_platform
+print(detect_platform("https://vm.tiktok.com/x"), detect_platform("https://evil.com/youtube.com"))
+EOF
+```
+
+Gọi `/api/analyze` với link thật cần mạng và có thể bị YouTube chặn.

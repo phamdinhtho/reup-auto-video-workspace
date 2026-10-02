@@ -1,0 +1,26 @@
+"""Ứng dụng FastAPI: gom các router. Điểm vào cho Vercel là api/index.py."""
+from fastapi import FastAPI
+
+from backend.routes.analyze import router as analyze_router
+from backend.routes.discover import router as discover_router
+from backend.routes.download import router as download_router
+from backend.routes.dub import router as dub_router
+from backend.routes.edit import router as edit_router
+from backend.routes.jobs import router as jobs_router
+from backend.routes.profiles import router as profiles_router
+from backend.routes.stt import router as stt_router
+from backend.routes.subtitles import router as subtitles_router
+from backend.routes.translate import router as translate_router
+
+app = FastAPI()
+
+app.include_router(analyze_router)
+app.include_router(discover_router)
+app.include_router(download_router)
+app.include_router(dub_router)
+app.include_router(edit_router)
+app.include_router(jobs_router)
+app.include_router(profiles_router)
+app.include_router(stt_router)
+app.include_router(subtitles_router)
+app.include_router(translate_router)

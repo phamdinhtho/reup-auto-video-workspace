@@ -1,0 +1,260 @@
+"""Lồng tiếng đa ngôn ngữ: dịch, giọng đọc edge-tts, khớp thời lượng và ghép luồng tiếng."""
+
+import array
+import asyncio
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import wave
+import zipfile
+
+from backend.schemas import DubJob
+from backend.services.jobs import FFMPEG, _check_cancel, _edit_jobs, _ffmpeg_in, _probe, _run_proc, _srt_time
+from backend.services.stt import _transcribe
+from backend.services.translate import translate_texts
+
+
+DUB_MAX_CUES = 600
+
+DUB_MAX_LANGS = 6
+
+SAMPLE_RATE = 24000
+
+# mã ngôn ngữ -> (mã cho bộ dịch, vùng giọng đọc ưu tiên, mã ISO-639-2 cho mp4, tên hiển thị)
+DUB_LANGS = {
+    "vi": ("vi", "vi-VN", "vie", "Tiếng Việt"), "en": ("en", "en-US", "eng", "Tiếng Anh"),
+    "zh": ("zh-CN", "zh-CN", "zho", "Tiếng Trung"), "ja": ("ja", "ja-JP", "jpn", "Tiếng Nhật"),
+    "ko": ("ko", "ko-KR", "kor", "Tiếng Hàn"), "fr": ("fr", "fr-FR", "fra", "Tiếng Pháp"),
+    "de": ("de", "de-DE", "deu", "Tiếng Đức"), "es": ("es", "es-ES", "spa", "Tiếng Tây Ban Nha"),
+    "pt": ("pt", "pt-BR", "por", "Tiếng Bồ Đào Nha"), "ru": ("ru", "ru-RU", "rus", "Tiếng Nga"),
+    "th": ("th", "th-TH", "tha", "Tiếng Thái"), "id": ("id", "id-ID", "ind", "Tiếng Indonesia"),
+    "it": ("it", "it-IT", "ita", "Tiếng Ý"), "ar": ("ar", "ar-SA", "ara", "Tiếng Ả Rập"),
+    "hi": ("hi", "hi-IN", "hin", "Tiếng Hindi"), "tr": ("tr", "tr-TR", "tur", "Tiếng Thổ Nhĩ Kỳ"),
+    "pl": ("pl", "pl-PL", "pol", "Tiếng Ba Lan"), "nl": ("nl", "nl-NL", "nld", "Tiếng Hà Lan"),
+    "ms": ("ms", "ms-MY", "msa", "Tiếng Mã Lai"),
+}
+
+_voices_cache: list | None = None
+
+
+def _tts_installed() -> bool:
+    try:
+        import edge_tts  # noqa: F401
+        return True
+    except Exception:
+        return False
+
+
+# ----- Lồng tiếng -----
+async def _list_voices() -> list:
+    global _voices_cache
+    if _voices_cache is None:
+        import edge_tts
+        _voices_cache = await edge_tts.list_voices()
+    return _voices_cache
+
+
+def _pick_voice(voices: list, locale: str, gender: str) -> str | None:
+    prefix = locale.split("-")[0]
+    pool = [v for v in voices if v["Locale"] == locale] or [v for v in voices if v["Locale"].split("-")[0] == prefix]
+    same = [v for v in pool if v["Gender"] == gender]
+    pick = (same or pool or [None])[0]
+    return pick["ShortName"] if pick else None
+
+
+async def _tts_all(items: list, voice: str, job: dict, lo: float, hi: float) -> list:
+    """Đọc từng dòng thành file mp3 (song song tối đa 4); dòng lỗi trả None."""
+    import edge_tts
+    sem = asyncio.Semaphore(4)
+    done = 0
+
+    async def one(idx: int, text: str, path: Path):
+        nonlocal done
+        async with sem:
+            if job.get("cancel"):
+                return None
+            for attempt in range(3):
+                try:
+                    await edge_tts.Communicate(text, voice).save(str(path))
+                    ok = path.exists() and path.stat().st_size > 0
+                    break
+                except Exception:
+                    ok = False
+                    await asyncio.sleep(0.8 * (attempt + 1))
+            done += 1
+            job["percent"] = lo + (hi - lo) * done / len(items)
+            return str(path) if ok else None
+
+    return await asyncio.gather(*(one(i, t, p) for i, (t, p) in enumerate(items)))
+
+
+def _decode_pcm(path: str, tempo: float | None = None) -> "array.array":
+    filt = ["-filter:a", f"atempo={tempo:.3f}"] if tempo and abs(tempo - 1) > 0.01 else []
+    out = subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-i", path, *filt,
+                          "-f", "s16le", "-ac", "1", "-ar", str(SAMPLE_RATE), "-"], capture_output=True).stdout
+    pcm = array.array("h")
+    pcm.frombytes(out[: len(out) // 2 * 2])
+    return pcm
+
+
+def _compose_track(cues: list, paths: list, total_sec: float) -> "array.array":
+    """Đặt các đoạn đọc vào đúng mốc; đoạn dài hơn khoảng cho phép thì tăng tốc (tối đa 1,8 lần)."""
+    buf = array.array("h", bytes((int(total_sec * SAMPLE_RATE) + SAMPLE_RATE) * 2))
+    filled = 0
+    for i, (cue, path) in enumerate(zip(cues, paths)):
+        if not path:
+            continue
+        pcm = _decode_pcm(path)
+        if not len(pcm):
+            continue
+        start, slot = cue[0], max(cue[1], 0.3)
+        nxt = cues[i + 1][0] if i + 1 < len(cues) else total_sec
+        limit = max(slot, min(nxt - start, slot * 1.6))            # được tràn sang khoảng lặng phía sau
+        dur = len(pcm) / SAMPLE_RATE
+        if dur > limit * 1.02:
+            pcm = _decode_pcm(path, min(dur / limit, 1.8)) or pcm
+        off = int(start * SAMPLE_RATE)
+        end = min(off + len(pcm), len(buf))
+        if off >= len(buf):
+            continue
+        if off >= filled:
+            buf[off:end] = pcm[: end - off]
+        else:                                                      # chồng lên đoạn trước: cộng tín hiệu
+            for j in range(off, end):
+                s = buf[j] + pcm[j - off]
+                buf[j] = 32767 if s > 32767 else -32768 if s < -32768 else s
+        filled = max(filled, end)
+    return buf
+
+
+def _write_wav(path: Path, pcm: "array.array") -> None:
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(SAMPLE_RATE)
+        w.writeframes(pcm.tobytes())
+
+
+def _run_dub_job(jid: str, req: DubJob, v, a) -> None:
+    job = _edit_jobs[jid]
+    job_dir: Path = job["dir"]
+    try:
+        job["status"] = "running"
+        files: dict = {}
+        base = re.sub(r"[^A-Za-z0-9._-]+", "_", req.name).strip("._")[:100] or "video"
+        # 1. Lời gốc
+        cues, src_lang = req.cues, (req.src_lang or "").split("-")[0] or None
+        if not cues:
+            audio_src = (a or v)[0]
+            src_lang, cues = _transcribe(job, str(audio_src), 0, 25)
+        cues = sorted(([float(c[0]), max(float(c[1]), 0.2), str(c[2])[:300]] for c in cues[:DUB_MAX_CUES]), key=lambda c: c[0])
+        total = req.duration or max(c[0] + c[1] for c in cues) + 1
+        probe_src = (v or a)[0]
+        try:
+            total = _probe(str(probe_src)).get("duration") or total
+        except Exception:
+            pass
+        # 2-4. Từng ngôn ngữ: dịch, đọc, ghép
+        langs = [l for l in dict.fromkeys(req.langs) if l in DUB_LANGS and l != src_lang]
+        if not langs:
+            raise RuntimeError("Không có ngôn ngữ đích nào khác với ngôn ngữ gốc của video.")
+        voices = asyncio.run(_list_voices())
+        lo0 = 25.0 if not req.cues else 0.0
+        span = (92.0 - lo0) / len(langs)
+        done_tracks = []
+        for li, lang in enumerate(langs):
+            _check_cancel(job)
+            gcode, locale, iso3, label = DUB_LANGS[lang]
+            lo, hi = lo0 + span * li, lo0 + span * (li + 1)
+            voice = _pick_voice(voices, locale, req.gender)
+            if not voice:
+                raise RuntimeError(f"Không có giọng đọc cho {label}.")
+            job["stage"] = f"Đang dịch sang {label}..."
+            texts = []
+            for i in range(0, len(cues), 30):
+                _check_cancel(job)
+                batch = [c[2] for c in cues[i:i + 30]]
+                tr = translate_texts(batch, gcode)
+                texts += [t["text"] if t and not t.get("error") and t.get("text") else b for t, b in zip(tr, batch)]
+                job["percent"] = lo + (hi - lo) * 0.15 * min(1, (i + 30) / len(cues))
+            tdir = job_dir / f"tts_{lang}"
+            tdir.mkdir(exist_ok=True)
+            job["stage"] = f"Đang đọc {label} bằng giọng {voice.split('-')[-1].replace('Neural', '')}..."
+            paths = asyncio.run(_tts_all([(t, tdir / f"{i:04d}.mp3") for i, t in enumerate(texts)], voice, job, lo + (hi - lo) * 0.15, lo + (hi - lo) * 0.8))
+            _check_cancel(job)
+            job["stage"] = f"Đang ghép tiếng {label} vào mốc thời gian..."
+            pcm = _compose_track(cues, paths, total)
+            wav = job_dir / f"{lang}.wav"
+            _write_wav(wav, pcm)
+            mp3 = job_dir / f"{lang}.mp3"
+            subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", str(wav), "-c:a", "libmp3lame",
+                            "-q:a", "3", "-metadata", f"language={iso3}", "-metadata", f"title={base} ({label})", str(mp3)],
+                           check=True, capture_output=True)
+            m4a = None
+            if req.mux_video:                       # mp4 chứa luồng AAC nên cần thêm bản m4a để ghép
+                m4a = job_dir / f"{lang}.m4a"
+                subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", str(wav), "-c:a", "aac",
+                                "-b:a", "128k", str(m4a)], check=True, capture_output=True)
+            wav.unlink(missing_ok=True)
+            shutil.rmtree(tdir, ignore_errors=True)
+            srt = job_dir / f"{lang}.srt"
+            srt.write_text("\n".join(f"{i + 1}\n{_srt_time(c[0])} --> {_srt_time(c[0] + c[1])}\n{t}\n"
+                                     for i, (c, t) in enumerate(zip(cues, texts))), encoding="utf-8")
+            files[f"audio-{lang}"] = (mp3, f"{base}.{lang}.mp3")
+            files[f"srt-{lang}"] = (srt, f"{base}.{lang}.srt")
+            done_tracks.append((lang, iso3, label, m4a))
+            job["percent"] = hi
+        # 5. Tuỳ chọn: gói tất cả mp3 và phụ đề vào một file zip
+        if req.make_zip:
+            job["stage"] = "Đang đóng gói..."
+            zpath = job_dir / "all.zip"
+            with zipfile.ZipFile(zpath, "w", zipfile.ZIP_STORED) as z:
+                for k, (p, nm) in files.items():
+                    z.write(p, nm)
+            files["zip"] = (zpath, f"{base}.mp3_da_ngon_ngu.zip")
+        # 6. Tuỳ chọn: ghép hình + (tiếng gốc) + các luồng lồng tiếng vào một mp4
+        if v is not None and req.mux_video:
+            _check_cancel(job)
+            job["stage"] = "Đang ghép các luồng tiếng vào video..."
+            cmd = [FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", *_ffmpeg_in(str(v[0])), "-i", str(v[0])]
+            n = 1
+            orig_idx = None
+            if req.keep_original:
+                if a is not None and a[0] != v[0]:
+                    cmd += [*_ffmpeg_in(str(a[0])), "-i", str(a[0])]
+                    orig_idx, n = 1, 2
+                else:
+                    orig_idx = 0
+            for _, _, _, m4a in done_tracks:
+                cmd += ["-i", str(m4a)]
+            cmd += ["-map", "0:v:0"]
+            idx = 0
+            if orig_idx is not None:
+                cmd += ["-map", f"{orig_idx}:a:0?"]
+                idx = 1
+            for k in range(len(done_tracks)):
+                cmd += ["-map", f"{n + k}:a:0"]
+            vok = ((v[2] or {}).get("vcodec") in ("h264", "hevc", "av1", "mpeg4")) if v[2] else v[1] == "mp4"
+            cmd += ["-c:v", "copy" if vok else "libx264", "-c:a", "aac", "-b:a", "160k"]
+            if not vok:
+                cmd += ["-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p"]
+            if orig_idx is not None:
+                cmd += ["-metadata:s:a:0", f"language={DUB_LANGS.get(src_lang or '', ('', '', 'und', ''))[2]}", "-metadata:s:a:0", "title=Tiếng gốc"]
+            for k, (_, iso3, label, _) in enumerate(done_tracks):
+                cmd += [f"-metadata:s:a:{idx + k}", f"language={iso3}", f"-metadata:s:a:{idx + k}", f"title={label} (lồng tiếng)"]
+            cmd += ["-disposition:a:0", "default", "-shortest", "-movflags", "+faststart", str(job_dir / "dub.mp4")]
+            proc = _run_proc(job, cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+            err = proc.communicate()[1]
+            job.pop("proc", None)
+            _check_cancel(job)
+            if proc.returncode != 0:
+                raise RuntimeError("ffmpeg lỗi khi ghép: " + (err or "")[-200:])
+            files["video"] = (job_dir / "dub.mp4", f"{base}.long_tieng.mp4")
+        job["files"] = files
+        job["files_public"] = [{"key": k, "name": nm} for k, (_, nm) in files.items()]
+        job["result"] = {"src_lang": src_lang, "langs": [{"code": l, "name": lab} for l, _, lab, _ in done_tracks],
+                         "lines": len(cues), "has_video": bool(v is not None and req.mux_video)}
+        job.update(status="done", percent=100.0, stage="Hoàn tất")
+    except Exception as e:
+        job.update(status="error", error=str(e)[:300] or "Lỗi không rõ")
