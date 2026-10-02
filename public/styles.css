@@ -181,6 +181,7 @@ a.dl:hover { background: var(--success-hover); }
 .tab { flex: 1; padding: 8px 12px; border: 0; border-radius: 9px; background: transparent; color: var(--muted); font-weight: 600; cursor: pointer; }
 .tab[aria-selected="true"] { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
 .filters { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 10px; }
+.filters label.wide { grid-column: 1 / -1; }
 .filters label { display: flex; flex-direction: column; gap: 3px; font-size: 13px; color: var(--muted); }
 select { padding: 9px 10px; font-size: 15px; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 10px; }
 .topics { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
@@ -294,3 +295,35 @@ footer { margin-top: 28px; text-align: center; color: var(--muted); font-size: 1
 .card[data-platform] .topic:hover { background: var(--p-bg); }
 
 .prow[data-platform] .avatar { box-shadow: 0 0 0 2px var(--p-accent); }
+
+/* ---------- Khung chi tiết video ---------- */
+dialog#detail {
+  width: min(560px, calc(100% - 32px)); max-height: calc(100% - 32px); padding: 0;
+  border: 1px solid var(--border); border-radius: 14px; background: var(--surface); color: var(--text);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, .35); overflow: auto;
+}
+dialog#detail::backdrop { background: rgba(0, 0, 0, .55); }
+.dlg-inner { position: relative; padding: 16px; }
+.dlg-inner::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 4px; background: var(--p-stripe); }
+.dlg-inner h3 { margin: 14px 0 4px; font-size: 18px; line-height: 1.35; word-break: break-word; }
+.dlg-close {
+  position: absolute; top: 12px; right: 12px; z-index: 1; width: 32px; height: 32px; border: 0; border-radius: 50%;
+  background: rgba(0, 0, 0, .6); color: #fff; font-size: 22px; line-height: 1; cursor: pointer;
+}
+.dlg-dur { position: absolute; right: 8px; bottom: 8px; background: rgba(0, 0, 0, .75); color: #fff; padding: 1px 7px; border-radius: 6px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.dlg-url { margin-top: 10px; font-size: 13px; color: var(--muted); word-break: break-all; }
+#dt-orig:empty, #dt-meta:empty { display: none; }
+dialog#detail[data-platform] .btn:not(.secondary) { background: var(--p-btn); }
+dialog#detail[data-platform] .btn:not(.secondary):hover:not(:disabled) { background: var(--p-btn-hover); }
+
+/* Trình phát nhúng trong khung chi tiết */
+.play-btn {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: 64px; height: 64px; padding: 0 0 0 4px; border: 0; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--p-btn); color: #fff; font-size: 26px; cursor: pointer; box-shadow: 0 4px 16px rgba(0, 0, 0, .45);
+}
+.play-btn:hover { background: var(--p-btn-hover); }
+#dt-media iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+#dt-media.playing img, #dt-media.playing .dlg-dur, #dt-media.playing .play-btn { display: none; }
+#dt-media.portrait { aspect-ratio: auto; height: min(70vh, 620px); width: min(100%, 360px); margin: 0 auto; }

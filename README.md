@@ -75,8 +75,11 @@ Lỗi: `400` link không thuộc nền tảng hỗ trợ, `422` không phân tí
 | `sort` | `popular`, `new`, `relevance` | `popular` |
 | `period` | `any`, `hour`, `today`, `week`, `month`, `year` | `any` |
 | `limit` | 1–24 | 12 |
+| `query_lang` | `auto`, `none`, `en`, `zh-CN`, `ja`, `ko` | `auto` |
 
-Response 200: `{ region, platform, query, items: [{ id, title, thumbnail, duration, view_count, channel, url }] }`. Bấm một video trong danh sách sẽ điền `url` vào tab "Dán link" và gọi `/api/analyze`.
+`query_lang` là ngôn ngữ dịch từ khoá trước khi tìm: `auto` chỉ dịch tiếng Việt sang tiếng Trung ở khu vực `cn` (tên riêng/tiếng Anh giữ nguyên), `none` không dịch, các mã còn lại dịch sang ngôn ngữ đó nếu từ khoá chưa ở ngôn ngữ đó. Từ khoá thực sự dùng để tìm nằm ở `search_query`.
+
+Response 200: `{ region, platform, query, search_query, items: [{ id, title, thumbnail, duration, view_count, channel, url }] }`. Bấm một video trong danh sách sẽ điền `url` vào tab "Dán link" và gọi `/api/analyze`.
 
 Hiện **YouTube** (khu vực `vn`) và **Bilibili** (khu vực `cn`) hoạt động. YouTube dùng tìm kiếm qua yt-dlp. Bilibili dùng API tìm kiếm công khai với mã `buvid` ẩn danh (không cần đăng nhập hay API key), hỗ trợ đủ `sort`, `period`. Các video Bilibili trong danh sách chỉ xem/mở được trên Bilibili: video chỉ có luồng hình và tiếng tách riêng, và API chi tiết video bị chặn (412), nên `/api/analyze` trả lỗi giải thích. `tiktok` và `douyin` trả `501` kèm lý do: yt-dlp không lấy được danh sách TikTok (extractor bị đánh dấu hỏng), và Douyin không có tìm kiếm/hashtag (cookie không giúp phần này). Tổ hợp khu vực/nền tảng không hợp lệ trả `400`. Khu vực chỉ giả lập mã quốc gia khi gọi YouTube nên kết quả theo vùng mang tính tương đối.
 
@@ -148,11 +151,15 @@ Lưu ý an toàn:
 - Website công khai nghĩa là mọi người dùng chung phiên đăng nhập của bạn; nên thêm rate limit (xem Mở rộng) trước khi mở rộng rãi.
 - Không bao giờ commit cookie. Cookie không được trả về trình duyệt hay ghi vào log.
 
+## Xem chi tiết và phát video
+
+Bấm một video trong tab Khám phá hoặc Kênh đã lưu sẽ mở khung chi tiết (ảnh, tiêu đề, kênh, lượt xem, link) thay vì chuyển sang phân tích ngay. Nút "Phân tích & tải" trong khung đó mới chuyển sang tab "Dán link" và phân tích. Nút ▶ phát video ngay trong khung bằng trình phát nhúng chính thức của YouTube, Bilibili và TikTok; video phát trực tiếp từ nền tảng, không đi qua server của bạn. Facebook và Douyin chưa có trình phát nhúng.
+
 ## Dịch sang tiếng Việt
 
-Giao diện có nút dịch tiêu đề video (tab Khám phá có ô "Dịch tiêu đề sang tiếng Việt", kết quả phân tích có nút "Dịch sang tiếng Việt"). Ở khu vực Trung Quốc, chủ đề gõ bằng tiếng Việt được tự dịch sang tiếng Trung khi tìm; tên riêng hoặc tiếng Anh giữ nguyên.
+Giao diện có nút dịch tiêu đề video (tab Khám phá có ô "Dịch tiêu đề sang tiếng Việt", kết quả phân tích có nút "Dịch sang tiếng Việt"). Tab Khám phá có ô "Dịch từ khoá tìm kiếm" (Tự động, Không dịch, Anh, Trung, Nhật, Hàn); mặc định ở khu vực Trung Quốc chủ đề tiếng Việt được tự dịch sang tiếng Trung, tên riêng hoặc tiếng Anh giữ nguyên. Dịch bằng Google Translate dịch sát chữ (ví dụ "nhạc trẻ" thành "youth music"); muốn sát ngữ cảnh hơn hãy cấu hình nhà cung cấp AI bên dưới.
 
-`POST /api/translate` nhận `{ "texts": [...], "target": "vi" | "zh-CN" }` (tối đa 30 đoạn, mỗi đoạn tối đa 300 ký tự) và trả `{ "translations": [{ "text", "src" }] }`.
+`POST /api/translate` nhận `{ "texts": [...], "target": "vi" | "zh-CN" | "en" | "ja" | "ko" }` (tối đa 30 đoạn, mỗi đoạn tối đa 300 ký tự) và trả `{ "translations": [{ "text", "src" }] }`.
 
 Mặc định dùng endpoint công khai của Google Translate, không cần key (không chính thức nên có thể bị giới hạn lượt dùng). Muốn dịch tự nhiên hơn, cấu hình một nhà cung cấp AI tương thích giao thức chat completions kiểu OpenAI bằng biến môi trường:
 

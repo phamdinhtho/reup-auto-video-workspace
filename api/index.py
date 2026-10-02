@@ -277,7 +277,10 @@ def _translate_one(ydl, text: str, target: str) -> dict:
     return result
 
 
-TARGET_NAMES = {"vi": "Vietnamese", "zh-CN": "Simplified Chinese"}
+TARGET_NAMES = {
+    "vi": "Vietnamese", "zh-CN": "Simplified Chinese",
+    "en": "English", "ja": "Japanese", "ko": "Korean",
+}
 
 
 def _translate_ai(ydl, texts: list, target: str) -> list:
@@ -355,7 +358,7 @@ def translate_texts(texts: list, target: str) -> list:
 
 class TranslateRequest(BaseModel):
     texts: list[str]
-    target: Literal["vi", "zh-CN"] = "vi"
+    target: Literal["vi", "zh-CN", "en", "ja", "ko"] = "vi"
 
 
 @app.post("/api/translate")
@@ -441,6 +444,7 @@ async def api_discover(
     sort: Literal["relevance", "popular", "new"] = "popular",
     period: Literal["any", "hour", "today", "week", "month", "year"] = "any",
     limit: int = Query(12, ge=1, le=DISCOVER_MAX_LIMIT),
+    query_lang: Literal["auto", "none", "en", "zh-CN", "ja", "ko"] = "auto",
 ):
     query = q.strip()
     if not query:
@@ -449,11 +453,19 @@ async def api_discover(
         raise HTTPException(400, "Nền tảng này không có ở khu vực đã chọn")
     if platform in DISCOVER_UNSUPPORTED:
         raise HTTPException(501, DISCOVER_UNSUPPORTED[platform])
+    # Ngôn ngữ dịch từ khoá: "auto" = chỉ dịch tiếng Việt sang tiếng Trung ở khu vực cn
+    # (tên riêng/tiếng Anh giữ nguyên); ngôn ngữ cụ thể = dịch nếu từ khoá chưa ở ngôn ngữ đó
     search_query = query
-    if region == "cn" and not CJK_RE.search(query):
-        # Chủ đề tiếng Việt thì dịch sang tiếng Trung; tên riêng/tiếng Anh giữ nguyên
-        (tr,) = await run_in_threadpool(translate_texts, [query], "zh-CN")
-        if (tr.get("src") or "").startswith("vi") and not tr.get("error"):
+    target = None
+    if query_lang == "auto":
+        target = "zh-CN" if region == "cn" and not CJK_RE.search(query) else None
+    elif query_lang != "none":
+        target = query_lang
+    if target:
+        (tr,) = await run_in_threadpool(translate_texts, [query], target)
+        src = (tr.get("src") or "").split("-")[0]
+        wanted = src == "vi" if query_lang == "auto" else src not in ("", target.split("-")[0])
+        if wanted and not tr.get("error") and tr.get("text"):
             search_query = tr["text"]
     try:
         if platform == "bilibili":

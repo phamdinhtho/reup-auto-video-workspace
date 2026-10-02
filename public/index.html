@@ -37,21 +37,21 @@
           <div id="d-topics" class="topics"></div>
           <div class="filters">
             <label>Khu vực
-              <select id="d-region">
+              <select id="d-region" autocomplete="off">
                 <option value="vn">Việt Nam</option>
                 <option value="cn">Trung Quốc</option>
               </select>
             </label>
-            <label>Nền tảng <select id="d-platform"></select></label>
+            <label>Nền tảng <select id="d-platform" autocomplete="off"></select></label>
             <label>Sắp xếp
-              <select id="d-sort">
+              <select id="d-sort" autocomplete="off">
                 <option value="popular">Phổ biến nhất</option>
                 <option value="new">Mới nhất</option>
                 <option value="relevance">Liên quan nhất</option>
               </select>
             </label>
             <label>Thời gian
-              <select id="d-period">
+              <select id="d-period" autocomplete="off">
                 <option value="any">Mọi lúc</option>
                 <option value="today">Hôm nay</option>
                 <option value="week">Tuần này</option>
@@ -59,8 +59,18 @@
                 <option value="year">Năm nay</option>
               </select>
             </label>
+            <label class="wide">Dịch từ khoá tìm kiếm
+              <select id="d-lang" autocomplete="off">
+                <option value="auto">Tự động (Việt → Trung ở khu vực Trung Quốc)</option>
+                <option value="none">Không dịch</option>
+                <option value="en">Dịch sang tiếng Anh</option>
+                <option value="zh-CN">Dịch sang tiếng Trung</option>
+                <option value="ja">Dịch sang tiếng Nhật</option>
+                <option value="ko">Dịch sang tiếng Hàn</option>
+              </select>
+            </label>
           </div>
-          <label class="check"><input id="d-translate" type="checkbox" checked> Dịch tiêu đề sang tiếng Việt</label>
+          <label class="check"><input id="d-translate" autocomplete="off" type="checkbox" checked> Dịch tiêu đề sang tiếng Việt</label>
           <div id="d-note" class="hint"></div>
           <div id="d-error" class="error" role="alert"></div>
           <div id="d-empty">Không tìm thấy video nào.</div>
@@ -77,7 +87,7 @@
           <div id="p-toolbar">
             <div id="p-filter" class="topics" role="group" aria-label="Lọc theo nền tảng"></div>
             <label class="porder">Sắp xếp
-              <select id="p-order">
+              <select id="p-order" autocomplete="off">
                 <option value="platform">Theo nền tảng</option>
                 <option value="new">Mới lưu nhất</option>
                 <option value="name">Tên A–Z</option>
@@ -93,7 +103,7 @@
                 <option value="popular">Nhiều lượt xem</option>
               </select>
             </div>
-            <label class="check"><input id="p-translate" type="checkbox" checked> Dịch tiêu đề sang tiếng Việt</label>
+            <label class="check"><input id="p-translate" autocomplete="off" type="checkbox" checked> Dịch tiêu đề sang tiếng Việt</label>
             <div id="p-note" class="hint"></div>
             <div id="p-empty">Kênh chưa có video nào.</div>
             <div id="p-grid" class="grid"></div>
@@ -183,6 +193,30 @@
       Chỉ dùng cho nội dung của bạn hoặc nội dung được phép tải. Video thuộc bản quyền của người đăng.
     </footer>
   </div>
+
+  <dialog id="detail" aria-labelledby="dt-title">
+    <div class="dlg-inner">
+      <button id="dt-close" class="dlg-close" type="button" aria-label="Đóng">&times;</button>
+      <div id="dt-media" class="thumb-box">
+        <img id="dt-thumb" alt="" referrerpolicy="no-referrer">
+        <span id="dt-duration" class="dlg-dur"></span>
+        <button id="dt-play" class="play-btn" type="button" aria-label="Phát video">&#9654;</button>
+      </div>
+      <h3 id="dt-title"></h3>
+      <div id="dt-orig" class="hint"></div>
+      <div class="meta">
+        <span id="dt-platform" class="badge"></span>
+        <span id="dt-meta" class="hint"></span>
+      </div>
+      <div id="dt-url" class="dlg-url"></div>
+      <div class="result-actions">
+        <button id="dt-analyze" class="btn" type="button">Phân tích &amp; tải</button>
+        <a id="dt-open" class="btn secondary" target="_blank" rel="noopener noreferrer">Mở trên nền tảng</a>
+        <button id="dt-copy" class="btn secondary" type="button">Sao chép link</button>
+        <button id="dt-save" class="btn secondary" type="button">☆ Lưu kênh</button>
+      </div>
+    </div>
+  </dialog>
 
   <div id="toast" role="status"></div>
 
@@ -566,11 +600,11 @@
     }
 
     // Mỗi lưới video (Khám phá, Kênh đã lưu) là một "view": phần tử + các dòng đang hiển thị
-    function createView(gridId, checkId, noteId, emptyId, saveButtons) {
-      return { grid: $(gridId), check: $(checkId), note: $(noteId), empty: $(emptyId), saveButtons, rows: [] };
+    function createView(gridId, checkId, noteId, emptyId, saveButtons, platform) {
+      return { grid: $(gridId), check: $(checkId), note: $(noteId), empty: $(emptyId), saveButtons, platform, rows: [] };
     }
-    const discoverView = createView("d-grid", "d-translate", "d-note", "d-empty", true);
-    const savedView = createView("p-grid", "p-translate", "p-note", "p-empty", false);
+    const discoverView = createView("d-grid", "d-translate", "d-note", "d-empty", true, () => $("d-platform").value);
+    const savedView = createView("p-grid", "p-translate", "p-note", "p-empty", false, () => currentProfilePlatform.toLowerCase());
 
     function applyTitles(view) {
       const on = view.check.checked;
@@ -625,7 +659,93 @@
       }
     }
 
+    /* ----- Khung chi tiết video ----- */
+    const detail = $("detail");
+    detail.addEventListener("click", (e) => { if (e.target === detail) detail.close(); });   // bấm ra ngoài
+    $("dt-close").addEventListener("click", () => detail.close());
+
+    // Trình phát nhúng chính thức của nền tảng; id được kiểm tra chặt trước khi ghép vào URL
+    function embedUrl(key, v) {
+      const id = String(v.id || "");
+      if (key === "youtube" && /^[\w-]{11}$/.test(id)) {
+        return `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&rel=0`;
+      }
+      if (key === "bilibili" && /^BV[0-9A-Za-z]+$/.test(id)) {
+        return `https://player.bilibili.com/player.html?bvid=${id}&autoplay=1&high_quality=1`;
+      }
+      if (key === "tiktok" && /^\d+$/.test(id)) return `https://www.tiktok.com/embed/v2/${id}`;
+      return null;
+    }
+
+    function stopPlayer() {
+      const media = $("dt-media");
+      media.querySelector("iframe")?.remove();
+      media.classList.remove("playing", "portrait");
+    }
+    detail.addEventListener("close", stopPlayer);
+
+    function openDetail(v, platformKey, view) {
+      stopPlayer();
+      const key = PLATFORM_KEYS.includes(platformKey) ? platformKey : "";
+      if (key) detail.dataset.platform = key;
+      else delete detail.dataset.platform;
+
+      const thumb = $("dt-thumb");
+      thumb.style.display = v.thumbnail ? "block" : "none";
+      thumb.onerror = () => { thumb.style.display = "none"; };
+      thumb.src = v.thumbnail || "";
+      $("dt-duration").textContent = formatDuration(v.duration);
+      $("dt-duration").style.display = v.duration ? "block" : "none";
+
+      const translated = view.check.checked && v.titleVi;
+      $("dt-title").textContent = translated ? v.titleVi : v.title || "(Không có tiêu đề)";
+      $("dt-orig").textContent = translated ? "Bản gốc: " + v.title : "";
+      if (key) setBadge($("dt-platform"), PLATFORM_LABELS[key]);
+      else $("dt-platform").textContent = "";
+      $("dt-platform").style.display = key ? "" : "none";
+      $("dt-meta").textContent = [v.channel, formatViews(v.view_count)].filter(Boolean).join(" · ");
+      $("dt-url").textContent = v.url || "";
+
+      const embed = embedUrl(key, v);
+      $("dt-play").style.display = embed ? "" : "none";
+      $("dt-play").onclick = () => {
+        const frame = document.createElement("iframe");
+        frame.src = embed;
+        frame.title = "Trình phát video";
+        frame.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
+        frame.referrerPolicy = "strict-origin-when-cross-origin";   // YouTube cần referrer hợp lệ
+        frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-presentation allow-popups");
+        $("dt-media").appendChild(frame);
+        $("dt-media").classList.add("playing");
+        if (key === "tiktok") $("dt-media").classList.add("portrait");   // video dọc
+      };
+
+      $("dt-analyze").onclick = () => {
+        detail.close();
+        $("url").value = v.url;
+        syncInput();
+        showTab("link");
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        analyze();
+      };
+      const open = $("dt-open");
+      if (/^https?:\/\//.test(v.url || "")) open.href = v.url;
+      else open.removeAttribute("href");
+      $("dt-copy").onclick = async () => {
+        try { await navigator.clipboard.writeText(v.url); toast("Đã sao chép link video"); }
+        catch { toast("Không sao chép được"); }
+      };
+      const save = $("dt-save");
+      save.style.display = view.saveButtons && v.channel_url ? "" : "none";
+      save.textContent = "☆ Lưu kênh";
+      save.disabled = false;
+      save.onclick = () => saveChannel(v.channel_url, v.channel, v.channel_avatar, save);
+
+      detail.showModal();
+    }
+
     function renderGrid(view, items) {
+      const platformKey = view.platform();   // nền tảng của lưới tại thời điểm hiển thị
       view.rows = [];
       view.grid.textContent = "";
       view.empty.style.display = items.length ? "none" : "block";
@@ -663,13 +783,7 @@
         info.append(t, m);
 
         card.append(tb, info);
-        card.addEventListener("click", () => {
-          $("url").value = v.url;
-          syncInput();
-          showTab("link");
-          window.scrollTo({ top: 0, behavior: "smooth" });
-          analyze();
-        });
+        card.addEventListener("click", () => openDetail(v, platformKey, view));
         wrap.appendChild(card);
 
         if (view.saveButtons && v.channel_url) {
@@ -697,6 +811,7 @@
         platform: $("d-platform").value,
         sort: $("d-sort").value,
         period: $("d-period").value,
+        query_lang: $("d-lang").value,
       });
       $("d-btn").disabled = true;
       $("d-btn").textContent = "Đang tìm...";
@@ -712,7 +827,7 @@
         renderGrid(discoverView, data.items || []);
         $("d-note").textContent =
           data.search_query && data.search_query !== data.query
-            ? `Đã tìm với: ${data.search_query}`
+            ? `Đã dịch từ khoá "${data.query}" → tìm với: ${data.search_query}`
             : "";
         translateView(discoverView);
       } catch (e) {
@@ -977,6 +1092,14 @@
         $("p-add").disabled = false;
         $("p-add").textContent = "Lưu kênh";
       }
+    });
+
+    // Đồng bộ lại các ô phụ thuộc khu vực khi trang được khôi phục từ bộ nhớ đệm trình duyệt
+    window.addEventListener("pageshow", (e) => {
+      if (!e.persisted) return;
+      fillPlatforms();
+      fillTopics();
+      syncDiscoverTheme();
     });
 
     renderHistory();
