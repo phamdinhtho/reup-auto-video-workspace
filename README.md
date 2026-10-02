@@ -155,6 +155,27 @@ Lưu ý an toàn:
 
 Bấm một video trong tab Khám phá hoặc Kênh đã lưu sẽ mở khung chi tiết (ảnh, tiêu đề, kênh, lượt xem, link) thay vì chuyển sang phân tích ngay. Nút "Phân tích & tải" trong khung đó mới chuyển sang tab "Dán link" và phân tích. Nút ▶ phát video ngay trong khung bằng trình phát nhúng chính thức của YouTube, Bilibili và TikTok; video phát trực tiếp từ nền tảng, không đi qua server của bạn. Facebook và Douyin chưa có trình phát nhúng.
 
+## Video nhiều lồng tiếng
+
+Nếu video có nhiều luồng tiếng và mỗi luồng có khai báo ngôn ngữ (ví dụ video YouTube lồng tiếng tự động), kết quả phân tích có thêm mục "Video này có nhiều luồng lồng tiếng" với một nút tải cho mỗi ngôn ngữ (luồng m4a tốt nhất, luồng gốc xếp đầu). Dữ liệu nằm ở trường `audio_tracks` của `/api/analyze`: `[{ lang, ext, abr, default, url }]`, chỉ có khi từ 2 ngôn ngữ trở lên. Facebook thường không khai báo ngôn ngữ cho luồng tiếng nên mục này không hiện; link tiếng tải riêng có thể cần ghép lại với hình bằng ffmpeg.
+
+## Tên file gợi ý
+
+Sau khi phân tích link, kết quả có dòng "Tên file": tiêu đề được đổi sang dạng chữ thường, bỏ dấu, nối bằng gạch dưới, ví dụ `[TRUYỆN AUDIO FULL] TÔI BỊ SA THẢI, NĂM PHÚT SAU CÔNG TY MẤT MỘT TỶ` thành `truyen_audio_full_toi_bi_sa_thai_nam_phut_sau_cong_ty_mat_mot_ty.mp4`. Tiêu đề không phải tiếng Việt sẽ được dịch sang tiếng Việt trước khi đổi. Có nút "Sao chép" để dán vào hộp thoại lưu file. Thuộc tính `download` của nút Tải xuống cũng được đặt theo tên này, nhưng trình duyệt bỏ qua với link khác domain nên thường vẫn phải đặt tên thủ công.
+
+## Phụ đề và bản dịch tiếng Việt (YouTube)
+
+Trong khung chi tiết video YouTube có nút "📝 Phụ đề & bản dịch". Bấm vào sẽ lấy phụ đề gốc (ưu tiên bản người đăng tải theo ngôn ngữ video, nếu không có thì bản YouTube tự nhận dạng) và hiện hai tab:
+
+- **Tiếng Việt:** dùng phụ đề tiếng Việt do người đăng tải nếu có; nếu chưa có thì bấm "Dịch sang tiếng Việt" để dịch máy bằng bộ dịch của dự án (Google, hoặc AI nếu đã cấu hình). Chỉ dịch tối đa 300 dòng đầu mỗi video.
+- **Bản gốc:** phụ đề nguyên bản.
+
+Bấm vào một dòng để phát video từ mốc thời gian đó. Có nút "Tải .srt" và "Sao chép" cho tab đang xem. Kết quả được nhớ trong trang nên mở lại cùng video không phải tải/dịch lại.
+
+`GET /api/subtitles?url=` (chỉ link YouTube) trả `{ title, source: { lang, kind: "manual" | "auto", cues }, vi: { lang, kind: "manual", cues } | null }`; mỗi dòng phụ đề là `[bắt đầu (giây), độ dài (giây), nội dung]`, tối đa 1500 dòng. Bản tiếng Việt do chính YouTube tự dịch bị YouTube chặn (429) nên không dùng.
+
+Giới hạn: chỉ YouTube (Bilibili cần đăng nhập mới có phụ đề, TikTok hầu như không có). Video không có phụ đề thì báo "Video này không có phụ đề". YouTube có thể chặn hoặc giới hạn lượt lấy phụ đề từ máy chủ (xem mục Cookie). Dịch máy theo từng dòng nên kém tự nhiên hơn dịch bằng AI.
+
 ## Dịch sang tiếng Việt
 
 Giao diện có nút dịch tiêu đề video (tab Khám phá có ô "Dịch tiêu đề sang tiếng Việt", kết quả phân tích có nút "Dịch sang tiếng Việt"). Tab Khám phá có ô "Dịch từ khoá tìm kiếm" (Tự động, Không dịch, Anh, Trung, Nhật, Hàn); mặc định ở khu vực Trung Quốc chủ đề tiếng Việt được tự dịch sang tiếng Trung, tên riêng hoặc tiếng Anh giữ nguyên. Dịch bằng Google Translate dịch sát chữ (ví dụ "nhạc trẻ" thành "youth music"); muốn sát ngữ cảnh hơn hãy cấu hình nhà cung cấp AI bên dưới.

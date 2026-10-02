@@ -29,6 +29,11 @@
           <button class="tab" id="tab-saved" role="tab" aria-selected="false" type="button">Kênh đã lưu</button>
         </div>
 
+        <div id="pbar" class="pbar" role="progressbar" aria-label="Tiến trình xử lý" aria-busy="true" hidden>
+          <div class="pbar-track"><div class="pbar-fill"></div></div>
+          <div class="pbar-label hint" aria-live="polite"></div>
+        </div>
+
         <div id="discover-panel">
           <form id="d-form" class="input-row" autocomplete="off">
             <input id="d-q" class="text-input" type="search" placeholder="Nhập chủ đề, ví dụ: nhạc trẻ, review phim..." aria-label="Chủ đề" maxlength="100" required>
@@ -146,11 +151,28 @@
             <button id="save-channel" class="btn secondary small" type="button" style="display:none">☆ Lưu kênh</button>
             <button id="translate-title" class="btn secondary small" type="button">Dịch sang tiếng Việt</button>
           </div>
+          <div class="fname">
+            <span class="label">Tên file</span>
+            <code id="fname-text"></code>
+            <button id="fname-copy" class="btn secondary small" type="button">Sao chép</button>
+          </div>
           <div class="stats">
             <div class="stat"><div class="label">Độ phân giải tối đa</div><div id="maxh" class="value"></div></div>
             <div class="stat"><div class="label">Sẽ tải ở</div><div id="dlh" class="value"></div></div>
           </div>
           <div id="cap"></div>
+          <div id="tracks-box" class="split">
+            <p class="hint">Video này có nhiều luồng lồng tiếng. Tải riêng từng ngôn ngữ:</p>
+            <div id="tracks" class="result-actions"></div>
+          </div>
+          <div id="split-box" class="split">
+            <p class="hint">YouTube không có file gộp sẵn hình và tiếng. Tải hai file rồi ghép lại, ví dụ bằng ffmpeg:</p>
+            <div class="result-actions">
+              <a id="dl-video" class="dl" target="_blank" rel="noopener noreferrer">Tải hình</a>
+              <a id="dl-audio" class="dl" target="_blank" rel="noopener noreferrer">Tải tiếng</a>
+            </div>
+            <code id="split-cmd"></code>
+          </div>
           <div class="result-actions">
             <a id="download" class="dl" href="#" target="_blank" rel="noopener noreferrer" download>Tải xuống</a>
             <button id="copy" class="btn secondary" type="button">Sao chép link tải</button>
@@ -202,6 +224,10 @@
         <span id="dt-duration" class="dlg-dur"></span>
         <button id="dt-play" class="play-btn" type="button" aria-label="Phát video">&#9654;</button>
       </div>
+      <div id="dt-pbar" class="pbar" role="progressbar" aria-label="Tiến trình xử lý" aria-busy="true" hidden>
+          <div class="pbar-track"><div class="pbar-fill"></div></div>
+          <div class="pbar-label hint" aria-live="polite"></div>
+        </div>
       <h3 id="dt-title"></h3>
       <div id="dt-orig" class="hint"></div>
       <div class="meta">
@@ -209,6 +235,23 @@
         <span id="dt-meta" class="hint"></span>
       </div>
       <div id="dt-url" class="dlg-url"></div>
+      <div id="dt-subs" class="subs">
+        <button id="dt-subs-btn" class="btn secondary small" type="button">📝 Phụ đề &amp; bản dịch</button>
+        <div id="dt-subs-box">
+          <div class="subs-head">
+            <div class="subs-tabs" role="group" aria-label="Ngôn ngữ phụ đề">
+              <button id="st-vi" class="topic" type="button" aria-pressed="true">Tiếng Việt</button>
+              <button id="st-src" class="topic" type="button" aria-pressed="false">Bản gốc</button>
+            </div>
+            <div class="subs-tools">
+              <button id="st-srt" class="btn secondary small" type="button">Tải .srt</button>
+              <button id="st-copy" class="btn secondary small" type="button">Sao chép</button>
+            </div>
+          </div>
+          <div id="st-info" class="hint"></div>
+          <div id="st-list" class="cues"></div>
+        </div>
+      </div>
       <div class="result-actions">
         <button id="dt-analyze" class="btn" type="button">Phân tích &amp; tải</button>
         <a id="dt-open" class="btn secondary" target="_blank" rel="noopener noreferrer">Mở trên nền tảng</a>
@@ -297,6 +340,83 @@
     function activeTab() {
       return document.querySelector('.tab[aria-selected="true"]').id.replace("tab-", "");
     }
+
+    // "[TRUYỆN AUDIO FULL] TÔI BỊ SA THẢI" → "truyen_audio_full_toi_bi_sa_thai" (bỏ dấu, chữ thường, gạch dưới)
+    function slugify(text, max = 120) {
+      return (text || "")
+        .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+        .replace(/đ/g, "d").replace(/Đ/g, "D")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "_")
+        .replace(/^_+|_+$/g, "")
+        .slice(0, max).replace(/_+$/g, "");
+    }
+
+    // Tên file từ tiêu đề; tiêu đề không phải tiếng Việt thì dịch sang tiếng Việt trước
+    async function makeFileName(title) {
+      let vi = title || "";
+      try {
+        const [t] = await translateTexts([vi]);
+        if (t && !t.error && t.text && (t.src || "").slice(0, 2) !== "vi") vi = t.text;
+      } catch {}
+      return slugify(vi) || "video";
+    }
+
+    // Thanh tiến trình: có phần trăm thì chạy theo phần trăm, chưa biết thì chạy liên tục kèm số giây đã chờ.
+    // Chỉ lần start() mới nhất được điều khiển thanh; các lần cũ bị bỏ qua.
+    function createProgress(bar) {
+      const fill = bar.querySelector(".pbar-fill");
+      const label = bar.querySelector(".pbar-label");
+      let current = 0;
+      let timer = null;
+      return {
+        start(text) {
+          const h = { id: ++current, label: text, t0: Date.now() };
+          const paint = () => {
+            const s = Math.floor((Date.now() - h.t0) / 1000);
+            label.textContent = h.label + (s >= 2 ? ` (${s}s)` : "");
+          };
+          clearInterval(timer);
+          bar.hidden = false;
+          bar.setAttribute("aria-busy", "true");
+          fill.classList.add("indeterminate");
+          fill.style.width = "";
+          paint();
+          timer = setInterval(paint, 500);
+          const live = () => h.id === current;
+          return {
+            set(t, pct = null) {
+              if (!live()) return;
+              h.label = t;
+              if (pct == null) {
+                fill.classList.add("indeterminate");
+                fill.style.width = "";
+              } else {
+                fill.classList.remove("indeterminate");
+                fill.style.width = Math.max(0, Math.min(100, pct)) + "%";
+              }
+              paint();
+            },
+            end(text = "Hoàn tất") {
+              if (!live()) return;
+              clearInterval(timer);
+              bar.setAttribute("aria-busy", "false");
+              fill.classList.remove("indeterminate");
+              fill.style.width = "100%";
+              label.textContent = text;
+              setTimeout(() => { if (live()) bar.hidden = true; }, 700);
+            },
+            fail() {                      // lỗi: ẩn ngay, thông báo lỗi do nơi gọi hiển thị
+              if (!live()) return;
+              clearInterval(timer);
+              bar.hidden = true;
+            },
+          };
+        },
+      };
+    }
+    const mainProgress = createProgress($("pbar"));
+    const dialogProgress = createProgress($("dt-pbar"));
 
     function showError(msg) {
       const el = $("error");
@@ -399,6 +519,7 @@
       }
 
       setBusy(true);
+      const prog = mainProgress.start(`Đang phân tích video trên ${detectPlatform(url)}...`);
       try {
         const res = await fetch("/api/analyze", {
           method: "POST",
@@ -408,9 +529,12 @@
         let data = {};
         try { data = await res.json(); } catch {}
         if (!res.ok) throw new Error(data.detail || "Có lỗi xảy ra, vui lòng thử lại");
-        render(data);
+        prog.set("Đang tạo tên file...", 85);
+        const named = render(data);
+        named.finally(() => prog.end());
         addHistory({ url, title: data.title || "", platform: data.platform });
       } catch (e) {
+        prog.fail();
         showError(e.message);
       } finally {
         setBusy(false);
@@ -418,11 +542,23 @@
     }
 
     function render(data) {
+      const token = String(Date.now() + Math.random());
+      $("title").dataset.token = token;
       setBadge($("platform"), data.platform);
       setTheme(data.platform);
       $("ext").textContent = (data.ext || "mp4").toUpperCase();
       $("title").textContent = data.title || "(Không có tiêu đề)";
       resetResultTitle(data.title);
+      const fnEl = $("fname-text");
+      fnEl.textContent = "Đang tạo tên file...";
+      $("fname-copy").disabled = true;
+      const named = makeFileName(data.title).then((slug) => {
+        if ($("title").dataset.token !== token) return;   // đã phân tích link khác
+        const name = `${slug}.${data.ext || "mp4"}`;
+        fnEl.textContent = name;
+        if (!split) $("download").setAttribute("download", name);
+        $("fname-copy").disabled = false;
+      });
       const sc = $("save-channel");
       sc.style.display = data.channel_url ? "" : "none";
       sc.dataset.url = data.channel_url || "";
@@ -449,10 +585,45 @@
       $("cap").textContent = notes.join(" ");
       $("cap").style.display = notes.length ? "block" : "none";
 
-      $("download").href = data.direct_url;
+      const split = !data.direct_url && data.split;
+      $("split-box").style.display = split ? "block" : "none";
+      $("download").style.display = split ? "none" : "";
+      if (split) {
+        $("dl-video").href = data.split.video.url;
+        $("dl-video").textContent = `Tải hình (${data.split.video.height}p, không tiếng)`;
+        $("dl-audio").href = data.split.audio.url;
+        $("dl-audio").textContent = "Tải tiếng";
+        $("split-cmd").textContent =
+          `ffmpeg -i video.${data.split.video.ext} -i audio.${data.split.audio.ext} -c copy ghep.mp4`;
+      } else {
+        $("download").href = data.direct_url;
+      }
+      const tracks = data.audio_tracks || [];
+      $("tracks-box").style.display = tracks.length ? "block" : "none";
+      $("tracks").textContent = "";
+      for (const t of tracks) {
+        const a = document.createElement("a");
+        a.className = "btn secondary small";
+        a.target = "_blank";
+        a.rel = "noopener noreferrer";
+        if (/^https:\/\//.test(t.url)) a.href = t.url;
+        const lang = langName(t.lang);
+        a.textContent = `Tiếng ${lang.replace(/^tiếng /, "")}${t.default ? " (gốc)" : ""} · ${t.ext}${t.abr ? ` ${t.abr}k` : ""}`;
+        $("tracks").appendChild(a);
+      }
       $("copy").dataset.url = data.direct_url;
       $("result").style.display = "block";
+      return named;   // để nơi gọi biết khi nào tên file đã xong
     }
+
+    $("fname-copy").addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText($("fname-text").textContent);
+        toast("Đã sao chép tên file");
+      } catch {
+        toast("Không sao chép được");
+      }
+    });
 
     $("save-channel").addEventListener("click", (e) => {
       const b = e.currentTarget;
@@ -665,10 +836,10 @@
     $("dt-close").addEventListener("click", () => detail.close());
 
     // Trình phát nhúng chính thức của nền tảng; id được kiểm tra chặt trước khi ghép vào URL
-    function embedUrl(key, v) {
+    function embedUrl(key, v, start = 0) {
       const id = String(v.id || "");
       if (key === "youtube" && /^[\w-]{11}$/.test(id)) {
-        return `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&rel=0`;
+        return `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&rel=0&start=${Math.max(0, Math.floor(start))}`;
       }
       if (key === "bilibili" && /^BV[0-9A-Za-z]+$/.test(id)) {
         return `https://player.bilibili.com/player.html?bvid=${id}&autoplay=1&high_quality=1`;
@@ -677,12 +848,219 @@
       return null;
     }
 
+    let detailCtx = null;   // { v, key, embed } của video đang mở trong khung chi tiết
+
+    // Phát (hoặc phát lại từ giây start) bằng trình phát nhúng của video đang mở
+    function startPlayer(start) {
+      if (!detailCtx || !detailCtx.embed) return;
+      const { v, key } = detailCtx;
+      stopPlayer();
+      const frame = document.createElement("iframe");
+      frame.src = embedUrl(key, v, start);
+      frame.title = "Trình phát video";
+      frame.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
+      frame.referrerPolicy = "strict-origin-when-cross-origin";   // YouTube cần referrer hợp lệ
+      frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-presentation allow-popups");
+      $("dt-media").appendChild(frame);
+      $("dt-media").classList.add("playing");
+      if (key === "tiktok") $("dt-media").classList.add("portrait");   // video dọc
+      $("dt-media").scrollIntoView({ block: "nearest" });
+    }
+
     function stopPlayer() {
       const media = $("dt-media");
       media.querySelector("iframe")?.remove();
       media.classList.remove("playing", "portrait");
     }
     detail.addEventListener("close", stopPlayer);
+
+    /* ----- Phụ đề & bản dịch (YouTube) ----- */
+    const subsCache = new Map();   // id video → dữ liệu phụ đề (kèm bản dịch máy nếu đã dịch)
+    let subsState = null;          // { v, data, tab }
+    const SUB_TRANSLATE_MAX = 300; // số dòng dịch tối đa mỗi video
+    const LANG_NAMES = { en: "tiếng Anh", vi: "tiếng Việt", zh: "tiếng Trung", ja: "tiếng Nhật", ko: "tiếng Hàn", fr: "tiếng Pháp", de: "tiếng Đức", es: "tiếng Tây Ban Nha", ru: "tiếng Nga", th: "tiếng Thái", id: "tiếng Indonesia" };
+    const langName = (code) => LANG_NAMES[(code || "").split("-")[0]] || code || "không rõ";
+    const timeLabel = (sec) => formatDuration(Math.floor(sec));
+
+    function resetSubs(v, key) {
+      subsState = null;
+      $("dt-subs").style.display = key === "youtube" && v.url ? "" : "none";
+      $("dt-subs-box").style.display = "none";
+      $("st-list").textContent = "";
+      const btn = $("dt-subs-btn");
+      btn.style.display = "";
+      btn.disabled = false;
+      btn.textContent = "📝 Phụ đề & bản dịch";
+    }
+
+    // Nội dung của từng tab: "src" = bản gốc, "vi" = tiếng Việt (có sẵn, hoặc dịch máy)
+    function subsTrack(tab) {
+      const { data } = subsState;
+      const srcIsVi = (data.source.lang || "").split("-")[0] === "vi";
+      if (tab === "src") return { ...data.source, label: null };
+      if (srcIsVi) return data.source;
+      return data.vi || data.viMachine || null;
+    }
+
+    function renderSubs() {
+      const { data, tab } = subsState;
+      $("st-vi").setAttribute("aria-pressed", String(tab === "vi"));
+      $("st-src").setAttribute("aria-pressed", String(tab === "src"));
+      $("st-src").textContent = `Bản gốc (${langName(data.source.lang)})`;
+
+      const track = subsTrack(tab);
+      const list = $("st-list");
+      list.textContent = "";
+      $("st-srt").disabled = $("st-copy").disabled = !track;
+
+      if (!track) {
+        $("st-info").textContent = "Video chưa có phụ đề tiếng Việt.";
+        const wrap = document.createElement("div");
+        wrap.className = "cues-empty";
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "btn small";
+        b.textContent = "Dịch sang tiếng Việt";
+        b.addEventListener("click", translateSubs);
+        wrap.appendChild(b);
+        list.appendChild(wrap);
+        return;
+      }
+
+      let info;
+      if (tab === "src") {
+        info = `Phụ đề ${langName(track.lang)}, ${track.kind === "manual" ? "do người đăng tải" : "tự động nhận dạng"}`;
+      } else if (track.kind === "machine") {
+        info = "Tiếng Việt dịch máy, có thể chưa chính xác" + (track.truncated ? ` (chỉ dịch ${track.cues.length} dòng đầu)` : "");
+      } else {
+        info = "Phụ đề tiếng Việt do người đăng tải";
+      }
+      $("st-info").textContent = `${info} · ${track.cues.length} dòng · bấm vào dòng để phát từ đó`;
+
+      for (const [start, , text] of track.cues) {
+        const row = document.createElement("button");
+        row.type = "button";
+        row.className = "cue";
+        const t = document.createElement("span");
+        t.className = "t";
+        t.textContent = timeLabel(start);
+        const x = document.createElement("span");
+        x.textContent = text;
+        row.append(t, x);
+        row.addEventListener("click", () => startPlayer(start));
+        list.appendChild(row);
+      }
+    }
+
+    async function loadSubs() {
+      const v = detailCtx && detailCtx.v;
+      if (!v) return;
+      const btn = $("dt-subs-btn");
+      btn.disabled = true;
+      btn.textContent = "Đang lấy phụ đề...";
+      const prog = dialogProgress.start("Đang lấy phụ đề...");
+      try {
+        let data = subsCache.get(v.id);
+        if (!data) {
+          const res = await fetch("/api/subtitles?" + new URLSearchParams({ url: v.url }));
+          let body = {};
+          try { body = await res.json(); } catch {}
+          if (!res.ok) throw new Error(typeof body.detail === "string" ? body.detail : "Không lấy được phụ đề");
+          data = body;
+          subsCache.set(v.id, data);
+        }
+        if (detailCtx.v !== v) return prog.fail();   // đã chuyển sang video khác
+        if (!data.source || !data.source.cues.length) {
+          btn.textContent = "Video này không có phụ đề";
+          return prog.fail();
+        }
+        subsState = { v, data, tab: "vi" };
+        btn.style.display = "none";
+        $("dt-subs-box").style.display = "block";
+        renderSubs();
+        prog.end();
+      } catch (e) {
+        prog.fail();
+        btn.disabled = false;
+        btn.textContent = "📝 Phụ đề & bản dịch";
+        toast(e.message);
+      }
+    }
+    $("dt-subs-btn").addEventListener("click", loadSubs);
+
+    async function translateSubs() {
+      const state = subsState;
+      if (!state) return;
+      const cues = state.data.source.cues.slice(0, SUB_TRANSLATE_MAX);
+      const out = [];
+      const info = $("st-info");
+      const prog = dialogProgress.start("Đang dịch phụ đề sang tiếng Việt...");
+      try {
+        for (let i = 0; i < cues.length; i += 30) {
+          info.textContent = `Đang dịch ${Math.min(i + 30, cues.length)}/${cues.length} dòng...`;
+          prog.set(`Đang dịch phụ đề: ${i}/${cues.length} dòng`, (i / cues.length) * 100);
+          const batch = cues.slice(i, i + 30);
+          const tr = await translateTexts(batch.map((c) => c[2]));
+          batch.forEach((c, j) => {
+            const t = tr[j];
+            out.push([c[0], c[1], t && !t.error && t.text ? t.text : c[2]]);   // dịch lỗi thì giữ nguyên bản gốc
+          });
+        }
+      } catch {
+        prog.fail();
+        toast("Không dịch được phụ đề");
+        if (subsState === state) renderSubs();
+        return;
+      }
+      prog.end("Dịch xong");
+      state.data.viMachine = {
+        lang: "vi", kind: "machine", cues: out,
+        truncated: state.data.source.cues.length > SUB_TRANSLATE_MAX,
+      };
+      if (subsState === state) renderSubs();
+    }
+
+    function switchSubsTab(tab) {
+      if (!subsState) return;
+      subsState.tab = tab;
+      renderSubs();
+    }
+    $("st-vi").addEventListener("click", () => switchSubsTab("vi"));
+    $("st-src").addEventListener("click", () => switchSubsTab("src"));
+
+    const srtTime = (sec) => {
+      const ms = Math.round(sec * 1000);
+      const p = (n, w = 2) => String(n).padStart(w, "0");
+      return `${p(Math.floor(ms / 3600000))}:${p(Math.floor(ms / 60000) % 60)}:${p(Math.floor(ms / 1000) % 60)},${p(ms % 1000, 3)}`;
+    };
+
+    $("st-srt").addEventListener("click", () => {
+      if (!subsState) return;
+      const track = subsTrack(subsState.tab);
+      if (!track) return;
+      const text = track.cues
+        .map(([s, d, t], i) => `${i + 1}\n${srtTime(s)} --> ${srtTime(s + Math.max(d, 1))}\n${t}\n`)
+        .join("\n");
+      const name = (subsState.data.title || subsState.v.title || "phu-de")
+        .replace(/[^\p{L}\p{N}]+/gu, "_").slice(0, 60);
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([text], { type: "application/x-subrip;charset=utf-8" }));
+      a.download = `${name}.${subsState.tab === "vi" ? "vi" : track.lang}.srt`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    });
+
+    $("st-copy").addEventListener("click", async () => {
+      if (!subsState) return;
+      const track = subsTrack(subsState.tab);
+      if (!track) return;
+      try {
+        await navigator.clipboard.writeText(track.cues.map((c) => c[2]).join("\n"));
+        toast("Đã sao chép phụ đề");
+      } catch {
+        toast("Không sao chép được");
+      }
+    });
 
     function openDetail(v, platformKey, view) {
       stopPlayer();
@@ -707,18 +1085,10 @@
       $("dt-url").textContent = v.url || "";
 
       const embed = embedUrl(key, v);
+      detailCtx = { v, key, embed };
       $("dt-play").style.display = embed ? "" : "none";
-      $("dt-play").onclick = () => {
-        const frame = document.createElement("iframe");
-        frame.src = embed;
-        frame.title = "Trình phát video";
-        frame.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
-        frame.referrerPolicy = "strict-origin-when-cross-origin";   // YouTube cần referrer hợp lệ
-        frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-presentation allow-popups");
-        $("dt-media").appendChild(frame);
-        $("dt-media").classList.add("playing");
-        if (key === "tiktok") $("dt-media").classList.add("portrait");   // video dọc
-      };
+      $("dt-play").onclick = () => startPlayer(0);
+      resetSubs(v, key);
 
       $("dt-analyze").onclick = () => {
         detail.close();
@@ -816,6 +1186,7 @@
       $("d-btn").disabled = true;
       $("d-btn").textContent = "Đang tìm...";
       $("d-empty").style.display = "none";
+      const prog = mainProgress.start("Đang tìm video...");
       try {
         const res = await fetch("/api/discover?" + params);
         let data = {};
@@ -829,8 +1200,10 @@
           data.search_query && data.search_query !== data.query
             ? `Đã dịch từ khoá "${data.query}" → tìm với: ${data.search_query}`
             : "";
-        translateView(discoverView);
+        prog.set("Đang dịch tiêu đề...");
+        translateView(discoverView).finally(() => prog.end());
       } catch (e) {
+        prog.fail();
         $("d-grid").textContent = "";
         showDiscoverError(e.message);
       } finally {
@@ -1023,7 +1396,7 @@
         ? [...savedItems].sort((a, b) => (b.view_count || 0) - (a.view_count || 0))
         : savedItems;
       renderGrid(savedView, items);
-      translateView(savedView);
+      return translateView(savedView);
     }
     $("p-sort").addEventListener("change", renderSaved);
 
@@ -1035,16 +1408,18 @@
       $("p-title").textContent = "Video của " + (p.name || "kênh");
       savedView.grid.textContent = "";
       savedView.empty.style.display = "none";
-      savedView.note.textContent = "Đang tải video...";
+      savedView.note.textContent = "";
+      const prog = mainProgress.start("Đang tải video của kênh...");
       try {
         const res = await fetch(`/api/profiles/${encodeURIComponent(p.id)}/videos?limit=18`);
         let data = {};
         try { data = await res.json(); } catch {}
         if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Có lỗi xảy ra, vui lòng thử lại");
         savedItems = data.items || [];
-        savedView.note.textContent = "";
-        renderSaved();
+        prog.set("Đang dịch tiêu đề...");
+        renderSaved().finally(() => prog.end());
       } catch (e) {
+        prog.fail();
         savedView.note.textContent = "";
         $("p-videos").style.display = "none";
         currentProfilePlatform = "";

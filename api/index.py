@@ -6,6 +6,7 @@ import re
 import threading
 import time
 import uuid
+import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
@@ -111,6 +112,55 @@ def detect_platform(url: str):
     return None
 
 
+def _pick_split(info: dict):
+    """Chọn luồng hình (≤ 1080p, ưu tiên mp4) và luồng tiếng (ưu tiên m4a) tải trực tiếp qua https."""
+    def https(f):
+        return f.get("url") and (f.get("protocol") or "").startswith("https")
+
+    videos = [
+        f for f in info.get("formats") or []
+        if https(f) and f.get("vcodec") not in (None, "none") and f.get("acodec") in (None, "none")
+        and f.get("height") and f["height"] <= MAX_HEIGHT_LIMIT
+    ]
+    audios = [
+        f for f in info.get("formats") or []
+        if https(f) and f.get("acodec") not in (None, "none") and f.get("vcodec") in (None, "none")
+    ]
+    if not videos or not audios:
+        return None
+    v = max(videos, key=lambda f: (f["height"], f.get("ext") == "mp4", f.get("tbr") or 0))
+    a = max(audios, key=lambda f: (f.get("ext") == "m4a", f.get("abr") or 0))
+    return {
+        "video": {"url": v["url"], "height": v["height"], "ext": v.get("ext") or "mp4"},
+        "audio": {"url": a["url"], "ext": a.get("ext") or "m4a"},
+    }
+
+
+def _audio_tracks(info: dict) -> list:
+    """Các luồng tiếng riêng theo ngôn ngữ (video lồng tiếng): mỗi ngôn ngữ một luồng tốt nhất.
+    Chỉ tính luồng có khai báo ngôn ngữ; trả rỗng nếu video chỉ có một ngôn ngữ."""
+    best = {}
+    for f in info.get("formats") or []:
+        lang = f.get("language")
+        if not (lang and f.get("url") and (f.get("protocol") or "").startswith("https")):
+            continue
+        if f.get("vcodec") not in (None, "none") or f.get("acodec") in (None, "none"):
+            continue
+        key = (f.get("ext") == "m4a", f.get("abr") or 0)
+        if lang not in best or key > best[lang][0]:
+            best[lang] = (key, f)
+    if len(best) < 2:
+        return []
+    tracks = [{
+        "lang": lang,
+        "ext": f.get("ext") or "m4a",
+        "abr": round(f["abr"]) if f.get("abr") else None,
+        "default": "default" in (f.get("format_note") or "").lower(),
+        "url": f["url"],
+    } for lang, (_, f) in best.items()]
+    return sorted(tracks, key=lambda t: (not t["default"], t["lang"]))
+
+
 def analyze_video(url: str, platform: str) -> dict:
     # Chỉ lấy format đã gộp sẵn video+audio, cao nhất nhưng không quá 1080p.
     # "<=?" cho qua format không rõ chiều cao (Facebook sd/hd không khai báo height)
@@ -126,8 +176,19 @@ def analyze_video(url: str, platform: str) -> dict:
         "cachedir": False,          # môi trường serverless chỉ ghi được /tmp
         **cookie_opts(platform),
     }
-    with yt_dlp.YoutubeDL(opts) as ydl:
-        info = ydl.extract_info(url, download=False)
+    split = None
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(url, download=False)
+    except yt_dlp.utils.DownloadError as e:
+        # YouTube thường không có file gộp sẵn: trả link hình và tiếng riêng để người dùng tự ghép
+        if platform != "YouTube" or "Requested format is not available" not in str(e):
+            raise
+        with yt_dlp.YoutubeDL({**opts, "format": "bv*", "ignore_no_formats_error": True}) as ydl:
+            info = ydl.extract_info(url, download=False)
+        split = _pick_split(info)
+        if not split:
+            raise
 
     # Độ phân giải tối đa của video (tính trên mọi format có hình)
     heights = [
@@ -140,15 +201,17 @@ def analyze_video(url: str, platform: str) -> dict:
     # Format thực tế được chọn để tải trực tiếp
     protocol = (info.get("protocol") or "")
     direct_url = info.get("url")
-    if "m3u8" in protocol or "dash" in protocol:
-        direct_url = None           # luồng phân mảnh, không tải trực tiếp được
+    if "m3u8" in protocol or "dash" in protocol or split:
+        direct_url = None           # luồng phân mảnh/tách riêng, không tải trực tiếp được
 
     return {
         "title": info.get("title"),
         "thumbnail": info.get("thumbnail"),
         "duration": info.get("duration"),
         "max_height": max_height,
-        "download_height": info.get("height"),
+        "download_height": split["video"]["height"] if split else info.get("height"),
+        "split": split,
+        "audio_tracks": _audio_tracks(info),
         "capped": bool(max_height and max_height > MAX_HEIGHT_LIMIT),
         "ext": info.get("ext"),
         "channel": info.get("channel") or info.get("uploader"),
@@ -188,7 +251,7 @@ async def api_analyze(req: AnalyzeRequest):
                 "Douyin cần cookie để phân tích video. Hãy cấu hình cookie Douyin (xem README).",
             )
         raise HTTPException(422, f"Không phân tích được video: {e}")
-    if not data["direct_url"]:
+    if not data["direct_url"] and not data["split"]:
         raise HTTPException(
             422,
             "Video này không có file mp4 gộp sẵn để tải trực tiếp "
@@ -697,3 +760,98 @@ async def api_profile_videos(pid: str, limit: int = Query(12, ge=1, le=PROFILE_V
     except Exception as e:
         raise HTTPException(422, f"Không lấy được video của kênh: {e}")
     return {"profile": profile, "items": items}
+
+
+# ---------------------------------------------------------------------------
+# Phụ đề (chỉ YouTube): lấy phụ đề gốc, kèm bản tiếng Việt nếu người đăng đã có sẵn.
+# Bản tiếng Việt do YouTube tự dịch bị chặn 429 nên không dùng; phần dịch làm ở /api/translate.
+# ---------------------------------------------------------------------------
+SUBTITLE_MAX_CUES = 1500
+SUBTITLE_MAX_CHARS = 300
+
+
+def _parse_srv1(xml_text: str) -> list:
+    """Đọc phụ đề dạng srv1 (XML) thành danh sách [bắt đầu (giây), độ dài (giây), nội dung]."""
+    cues = []
+    for node in ET.fromstring(xml_text).iter("text"):
+        text = html.unescape("".join(node.itertext())).replace("\n", " ").strip()
+        if text:
+            cues.append([
+                round(float(node.get("start", 0)), 2),
+                round(float(node.get("dur", 0)), 2),
+                text[:SUBTITLE_MAX_CHARS],
+            ])
+    return cues[:SUBTITLE_MAX_CUES]
+
+
+def _fetch_track(ydl, formats: list):
+    fmt = next((f for f in formats if f.get("ext") == "srv1"), None)
+    if not fmt or not (urlparse(fmt.get("url", "")).hostname or "").endswith("youtube.com"):
+        return None
+    return _parse_srv1(ydl.urlopen(Request(fmt["url"])).read().decode("utf-8"))
+
+
+def _pick_source(subs: dict, auto: dict, lang: str):
+    """Chọn phụ đề gốc: ưu tiên bản người đăng theo ngôn ngữ video, rồi bản tự động gốc."""
+    manual = [k for k in subs if k != "live_chat"]
+    cands = []
+    if lang:
+        cands += [("manual", k) for k in manual if k.split("-")[0] == lang]
+        cands += [("auto", f"{lang}-orig"), ("auto", lang)]
+    cands += [("manual", "en")] + [("manual", k) for k in manual[:1]]
+    cands += [("auto", k) for k in auto if k.endswith("-orig")]
+    for kind, key in cands:
+        formats = (subs if kind == "manual" else auto).get(key)
+        if formats:
+            return kind, key, formats
+    return None
+
+
+def get_subtitles(url: str) -> dict:
+    opts = {
+        "quiet": True,
+        "skip_download": True,
+        "noplaylist": True,
+        "cachedir": False,
+        "socket_timeout": 25,
+        **cookie_opts("YouTube"),
+    }
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        info = ydl.extract_info(url, download=False)
+        subs = info.get("subtitles") or {}
+        auto = info.get("automatic_captions") or {}
+        lang = (info.get("language") or "").split("-")[0]
+        picked = _pick_source(subs, auto, lang)
+        if not picked:
+            return {"title": info.get("title"), "source": None, "vi": None}
+        kind, key, formats = picked
+        cues = _fetch_track(ydl, formats)
+        source = {"lang": key.replace("-orig", ""), "kind": kind, "cues": cues or []}
+
+        vi = None
+        if source["lang"].split("-")[0] != "vi":
+            vi_key = next((k for k in subs if k.split("-")[0] == "vi"), None)
+            if vi_key:
+                vi_cues = _fetch_track(ydl, subs[vi_key])
+                if vi_cues:
+                    vi = {"lang": vi_key, "kind": "manual", "cues": vi_cues}
+    return {"title": info.get("title"), "source": source, "vi": vi}
+
+
+@app.get("/api/subtitles")
+async def api_subtitles(url: str = Query(..., max_length=500)):
+    url = url.strip()
+    if detect_platform(url) != "YouTube":
+        raise HTTPException(400, "Phụ đề hiện chỉ hỗ trợ video YouTube")
+    try:
+        return await run_in_threadpool(get_subtitles, url)
+    except Exception as e:
+        msg = str(e)
+        if "429" in msg:
+            raise HTTPException(429, "YouTube đang giới hạn lấy phụ đề, hãy thử lại sau ít phút.")
+        if "Sign in to confirm" in msg:
+            raise HTTPException(
+                422,
+                "YouTube đang chặn yêu cầu từ máy chủ. Hãy thử lại sau hoặc cấu hình cookie YouTube (xem README).",
+            )
+        raise HTTPException(422, f"Không lấy được phụ đề: {msg[:200]}")

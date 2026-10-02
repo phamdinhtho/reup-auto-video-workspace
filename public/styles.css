@@ -327,3 +327,35 @@ dialog#detail[data-platform] .btn:not(.secondary):hover:not(:disabled) { backgro
 #dt-media iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
 #dt-media.playing img, #dt-media.playing .dlg-dur, #dt-media.playing .play-btn { display: none; }
 #dt-media.portrait { aspect-ratio: auto; height: min(70vh, 620px); width: min(100%, 360px); margin: 0 auto; }
+
+/* Phụ đề trong khung chi tiết */
+.subs { margin-top: 12px; }
+#dt-subs-box { display: none; margin-top: 10px; }
+.subs-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.subs-tabs, .subs-tools { display: flex; gap: 6px; }
+.subs .topic[aria-pressed="true"] { background: var(--p-bg); color: var(--p-fg); border-color: var(--p-accent); font-weight: 600; }
+#st-info { margin: 8px 0 6px; }
+.cues { max-height: 240px; overflow-y: auto; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); }
+.cue { display: grid; grid-template-columns: 52px 1fr; gap: 8px; width: 100%; padding: 5px 10px; border: 0; background: transparent; color: var(--text); text-align: left; font-size: 14px; line-height: 1.4; cursor: pointer; }
+.cue:hover { background: var(--p-bg); }
+.cue .t { color: var(--p-fg); font-size: 12px; font-variant-numeric: tabular-nums; padding-top: 2px; }
+.cues-empty { padding: 14px; text-align: center; color: var(--muted); }
+
+/* Tên file gợi ý */
+.fname { display: flex; align-items: center; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+.fname .label { font-size: 13px; color: var(--muted); }
+.fname code { flex: 1; min-width: 160px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); font-size: 13px; word-break: break-all; }
+
+/* Tải riêng hình và tiếng */
+.split { display: none; margin-top: 14px; }
+.split code { display: block; margin-top: 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); font-size: 12px; word-break: break-all; }
+
+/* Thanh tiến trình */
+.pbar { margin: 0 0 12px; }
+.pbar[hidden] { display: none; }
+.pbar-track { height: 6px; border-radius: 999px; background: var(--border); overflow: hidden; }
+.pbar-fill { height: 100%; width: 0; border-radius: 999px; background: var(--p-accent); transition: width .3s ease; }
+.pbar-fill.indeterminate { width: 40%; animation: pbar-slide 1.1s ease-in-out infinite; transition: none; }
+.pbar-label { margin-top: 4px; }
+@keyframes pbar-slide { 0% { margin-left: -40%; } 100% { margin-left: 100%; } }
+@media (prefers-reduced-motion: reduce) { .pbar-fill.indeterminate { animation: none; width: 100%; opacity: .5; } }
