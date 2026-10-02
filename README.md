@@ -186,6 +186,20 @@ Hạn chế: tiếng Việt thường dài hơn tiếng gốc nên đọc sẽ n
 
 API (đều trả 503 nếu tắt): `GET /api/dub/status`, `POST /api/dub/jobs`, `GET /api/dub/jobs/{id}/files/{key}`, `POST /api/stt/jobs`, `POST /api/stt/model`; tiến độ và huỷ dùng chung `GET|DELETE /api/edit/jobs/{id}`.
 
+### Gỡ cài đặt các thành phần của lồng tiếng
+
+whisper.cpp là **công cụ dòng lệnh** do Homebrew cài (không phải ứng dụng có giao diện nên không có trong Launchpad hay thư mục Applications); các lệnh nằm ở `/usr/local/bin/whisper-*`. Khi không dùng nữa:
+
+```bash
+brew uninstall whisper.cpp                       # gỡ whisper-cli, whisper-server...
+brew autoremove --dry-run                        # xem trước các gói phụ thuộc không còn cần (ggml, llama.cpp...)
+brew autoremove && brew cleanup                  # dọn thật sau khi đã xem danh sách
+rm -rf data/models                               # xoá mô hình đã tải (small ~470 MB, base ~150 MB)
+.venv/bin/pip uninstall edge-tts                 # gỡ giọng đọc (chỉ nằm trong .venv của dự án)
+```
+
+Sau khi gỡ, dự án vẫn chạy bình thường: tab Chỉnh sửa và lồng tiếng vẫn mở được, chỉ báo chưa có bộ nhận dạng giọng nói và gợi ý cài lại. Video YouTube có phụ đề vẫn lồng tiếng được vì không cần nhận dạng. `brew autoremove` có thể xoá cả gói bạn từng cài riêng mà không gói nào khác dùng, nên hãy xem kết quả của `--dry-run` trước.
+
 ## Chỉnh sửa video (tab "Chỉnh sửa")
 
 Giao diện kiểu trình dựng video cơ bản, xử lý bằng **ffmpeg trên máy bạn**; chỉ dùng khi chạy local và đã cài ffmpeg (tự tắt khi có biến `VERCEL`, hoặc đặt `EDITOR=0`).
