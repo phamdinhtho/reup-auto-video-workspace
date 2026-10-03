@@ -503,3 +503,9 @@ body.editor-mode .wrap { max-width: 1060px; }
 
 .ico { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vertical-align: -3px; }
 .btn.small .ico { width: 16px; height: 16px; vertical-align: -2px; }
+
+.topic.has-sub { display: inline-flex; flex-direction: column; align-items: center; line-height: 1.25; padding: 5px 14px; border-radius: 14px; }
+.topic .sub { font-size: 11px; font-weight: 400; color: var(--muted); }
+.topic[aria-pressed="true"] .sub { color: inherit; opacity: .8; }
+#d-q-vi:empty { display: none; }
+#d-q-vi { margin-top: 6px; }

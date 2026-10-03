@@ -55,6 +55,7 @@
               <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
             </button>
           </form>
+          <div id="d-q-vi" class="hint"></div>
           <div id="d-topics" class="topics"></div>
           <div id="d-groups" class="topics" aria-label="Nhóm gợi ý theo nền tảng"></div>
           <div id="d-suggest" class="topics"></div>
@@ -898,6 +899,32 @@
       vn: ["Âm nhạc", "Game", "Tin tức", "Hài hước", "Ẩm thực", "Du lịch", "Công nghệ", "Thể thao"],
       cn: ["音乐", "游戏", "新闻", "搞笑", "美食", "旅行", "科技", "体育"],
     };
+    // Nghĩa tiếng Việt của các từ khoá tiếng Trung gợi ý, hiện dưới chữ Trung để biết đang tìm gì
+    const VI = {
+      "音乐": "Âm nhạc", "游戏": "Game", "新闻": "Tin tức", "搞笑": "Hài hước", "美食": "Ẩm thực",
+      "旅行": "Du lịch", "科技": "Công nghệ", "体育": "Thể thao",
+      "抖音": "Douyin", "快手": "Kuaishou", "红果短剧": "Hongguo (phim ngắn)",
+      "AI短剧": "AI phim ngắn", "AI电影": "AI phim điện ảnh", "AI动画": "AI hoạt hình",
+      "AI漫剧": "AI phim truyện tranh", "AI特效": "AI kỹ xảo", "热门AI视频": "Video AI đang hot",
+      "AI变身": "AI biến hình", "红果短剧 AI": "Hongguo AI", "AI短剧 全集": "AI phim ngắn trọn bộ",
+      "AI短剧 完整版": "AI phim ngắn bản đầy đủ", "AI漫剧 全集": "AI truyện tranh trọn bộ",
+      "AI真人短剧": "AI phim ngắn người thật",
+    };
+    // Nút chủ đề: chữ chính, kèm dòng nghĩa tiếng Việt nhỏ bên dưới nếu có
+    function topicButton(text) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "topic";
+      b.append(document.createTextNode(text));
+      if (VI[text]) {
+        const sub = document.createElement("small");
+        sub.className = "sub";
+        sub.textContent = VI[text];
+        b.classList.add("has-sub");
+        b.appendChild(sub);
+      }
+      return b;
+    }
 
     $("theme-btn").addEventListener("click", () => {
       const root = document.documentElement;
@@ -975,10 +1002,7 @@
     function fillTopics() {
       $("d-topics").textContent = "";
       for (const t of TOPICS[$("d-region").value]) {
-        const b = document.createElement("button");
-        b.type = "button";
-        b.className = "topic";
-        b.textContent = t;
+        const b = topicButton(t);
         b.addEventListener("click", () => { $("d-q").value = t; discover(); });
         $("d-topics").appendChild(b);
       }
@@ -1007,10 +1031,7 @@
       for (const b of $("d-groups").children) b.setAttribute("aria-pressed", String(b.dataset.key === suggestGroup));
       if (!g) return;
       for (const w of g.words) {
-        const b = document.createElement("button");
-        b.type = "button";
-        b.className = "topic";
-        b.textContent = w;
+        const b = topicButton(w);
         b.addEventListener("click", () => {
           $("d-region").value = "cn";
           fillPlatforms();
@@ -1033,11 +1054,8 @@
       }
     }
     for (const [key, g] of Object.entries(SUGGEST_GROUPS)) {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.className = "topic";
+      const b = topicButton(g.label);
       b.dataset.key = key;
-      b.textContent = g.label;
       b.setAttribute("aria-pressed", "false");
       b.addEventListener("click", () => { suggestGroup = suggestGroup === key ? null : key; renderSuggest(); });
       $("d-groups").appendChild(b);
@@ -1467,10 +1485,25 @@
       }
     }
 
+    // Dưới ô nhập: nghĩa tiếng Việt của từ khoá tiếng Trung (từ điển gợi ý, không có thì nhờ bộ dịch)
+    let queryViSeq = 0;
+    async function showQueryVi(q) {
+      const el = $("d-q-vi");
+      const seq = ++queryViSeq;
+      el.textContent = "";
+      if (!/[\u4e00-\u9fff]/.test(q)) return;
+      let vi = VI[q];
+      if (!vi) {
+        try { vi = ((await translateTexts([q]))[0] || {}).text; } catch {}
+      }
+      if (vi && seq === queryViSeq) el.textContent = `Đang tìm: ${vi}`;
+    }
+
     async function discover() {
       const q = $("d-q").value.trim();
       showDiscoverError("");
       $("d-note").textContent = "";
+      showQueryVi(q);
       if (!q) return;
       const params = new URLSearchParams({
         q,
