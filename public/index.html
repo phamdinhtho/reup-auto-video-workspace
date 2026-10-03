@@ -564,7 +564,7 @@
     </div>
   </dialog>
 
-  <div id="toast" role="status"></div>
+  <div id="toast" role="status" popover="manual"></div>
 
   <script>
     const $ = (id) => document.getElementById(id);
@@ -605,9 +605,14 @@
     function toast(msg) {
       const t = $("toast");
       t.textContent = msg;
+      // Popover nằm ở lớp trên cùng nên vẫn thấy khi đang mở hộp thoại (showModal)
+      try { if (!t.matches(":popover-open")) t.showPopover(); } catch {}
       t.classList.add("show");
       clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => t.classList.remove("show"), 2000);
+      toastTimer = setTimeout(() => {
+        t.classList.remove("show");
+        setTimeout(() => { try { if (!t.classList.contains("show")) t.hidePopover(); } catch {} }, 300);
+      }, 2000);
     }
 
     const PLATFORM_KEYS = ["youtube", "tiktok", "facebook", "douyin", "bilibili", "kuaishou"];
@@ -3785,7 +3790,7 @@
       Object.assign(settings, SETTINGS_DEFAULT, { voices: {}, langs: [...SETTINGS_DEFAULT.langs] });
       saveSettings();
       syncSettingsForm();
-      toast("Đã đặt lại mặc định");
+      toast("✓ Đã đặt lại mặc định");
     });
 
     applySettings();
