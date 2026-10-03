@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse
 
 from backend.schemas import ComposeJob, EditJob
 from backend.services.editor import EDIT_IMAGE_EXTS, EDIT_UPLOAD_EXTS, EDIT_UPLOAD_MAX, _build_compose, _build_ffmpeg, _run_edit_job
-from backend.services.jobs import EDITOR_ENABLED, EDIT_DIR, _edit_cleanup, _edit_jobs, _edit_lock, _edit_uploads, _ffmpeg_filters, _probe, _require_editor, _resolve_source, _write_srt
+from backend.services.jobs import EDITOR_ENABLED, EDIT_DIR, _edit_cleanup, _edit_jobs, _edit_lock, _edit_uploads, _ffmpeg_filters, _probe, _require_editor, _resolve_source, _upload_from_file, _write_srt
 
 
 router = APIRouter()
@@ -224,6 +224,20 @@ async def api_edit_compose(req: ComposeJob):
         _edit_jobs[jid] = job
     threading.Thread(target=_run_edit_job, args=(jid, cmd, job_dir, length), daemon=True).start()
     return {"id": jid}
+
+
+@router.post("/api/edit/jobs/{jid}/as-source")
+async def api_edit_job_as_source(jid: str):
+    """Dùng kết quả mp4 của một tác vụ chỉnh sửa/ghép làm nguồn cho lần chỉnh sửa tiếp."""
+    _require_editor()
+    job = _edit_jobs.get(jid)
+    path = EDIT_DIR / "jobs" / jid / (job or {}).get("filename", "x") if job else None
+    if not job or job["status"] != "done" or not path or path.suffix != ".mp4" or not path.exists():
+        raise HTTPException(404, "File chưa sẵn sàng hoặc đã hết hạn")
+    try:
+        return await run_in_threadpool(_upload_from_file, str(path), job["name"])
+    except Exception as e:
+        raise HTTPException(422, str(e)[:200])
 
 
 @router.get("/api/edit/jobs/{jid}/file")

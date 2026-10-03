@@ -2,10 +2,7 @@
 
 import os
 from pathlib import Path
-import shutil
 import threading
-import time
-import uuid
 
 from fastapi import APIRouter, HTTPException
 from fastapi.concurrency import run_in_threadpool
@@ -13,7 +10,7 @@ from fastapi.responses import FileResponse
 
 from backend.schemas import DubJob
 from backend.services.dub import DUB_LANGS, DUB_MAX_LANGS, _run_dub_job, _tts_installed
-from backend.services.jobs import EDIT_DIR, EDITOR_ENABLED, _edit_cleanup, _edit_jobs, _edit_lock, _edit_uploads, _new_job, _probe, _require_editor, _resolve_source
+from backend.services.jobs import EDITOR_ENABLED, _edit_jobs, _new_job, _require_editor, _resolve_source, _upload_from_file
 from backend.services.stt import WHISPER_BIN, _stt_api_configured, _whisper_model_path
 
 
@@ -62,22 +59,10 @@ async def api_dub_as_source(jid: str, key: str):
     entry = (job or {}).get("files", {}).get(key) if job else None
     if not job or job["status"] != "done" or not entry or Path(entry[0]).suffix != ".mp4" or not Path(entry[0]).exists():
         raise HTTPException(404, "File chưa sẵn sàng hoặc đã hết hạn")
-    _edit_cleanup()
-    uid = uuid.uuid4().hex[:12]
-    dst = EDIT_DIR / "uploads" / f"{uid}.mp4"
-    dst.parent.mkdir(parents=True, exist_ok=True)
     try:
-        os.link(entry[0], dst)                      # cùng ổ đĩa thì không tốn thêm dung lượng
-    except OSError:
-        shutil.copyfile(entry[0], dst)
-    try:
-        info = await run_in_threadpool(_probe, str(dst))
+        return await run_in_threadpool(_upload_from_file, entry[0], entry[1])
     except Exception as e:
-        dst.unlink(missing_ok=True)
         raise HTTPException(422, str(e)[:200])
-    with _edit_lock:
-        _edit_uploads[uid] = {"path": str(dst), "created": time.time(), **info}
-    return {"id": uid, "name": entry[1], "size": dst.stat().st_size, **info}
 
 
 @router.get("/api/dub/jobs/{jid}/files/{key}")

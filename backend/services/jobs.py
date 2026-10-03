@@ -101,6 +101,26 @@ def _edit_cleanup() -> None:
                 del _edit_uploads[uid]
 
 
+def _upload_from_file(src_path: str, display_name: str) -> dict:
+    """Đăng ký một file kết quả (mp4) làm nguồn chỉnh sửa như file tải lên; trả thông tin cho frontend."""
+    _edit_cleanup()
+    uid = uuid.uuid4().hex[:12]
+    dst = EDIT_DIR / "uploads" / f"{uid}.mp4"
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        os.link(src_path, dst)                      # cùng ổ đĩa thì không tốn thêm dung lượng
+    except OSError:
+        shutil.copyfile(src_path, dst)
+    try:
+        info = _probe(str(dst))
+    except Exception:
+        dst.unlink(missing_ok=True)
+        raise
+    with _edit_lock:
+        _edit_uploads[uid] = {"path": str(dst), "created": time.time(), **info}
+    return {"id": uid, "name": display_name, "size": dst.stat().st_size, **info}
+
+
 def _resolve_source(src: EditSource | None):
     """Trả (đường dẫn hoặc URL, đuôi file, thông tin probe hoặc None); lỗi nếu mã không hợp lệ."""
     if src is None:
