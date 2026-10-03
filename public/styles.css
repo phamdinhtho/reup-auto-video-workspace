@@ -427,22 +427,29 @@ footer { margin-top: 36px; text-align: center; color: var(--muted); font-size: 1
 #wf-steps:not([hidden])::before, #sw-steps:not([hidden])::before { content: "Tiến trình"; color: var(--muted); }
 #wf-result:not(:empty), #sw-result:not(:empty) { margin-top: 18px; padding: 18px; border: 1px solid var(--primary); border-radius: var(--radius); background: color-mix(in srgb, var(--primary) 5%, var(--surface)); }
 #wf-result:not(:empty)::before, #sw-result:not(:empty)::before { content: "Kết quả"; color: var(--primary); }
-#wf-result > .wf-sec:first-of-type { margin-top: 0; padding-top: 0; border-top: 0; }
+#wf-result > .wf-sec:first-of-type { margin-top: 16px; padding-top: 0; border-top: 0; }
 #wf-result .wf-sec > .btn.small { margin-top: 12px; }
 .wf-sec { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border); }
 .wf-sec h4 { margin: 0 0 8px; font-size: 16px; }
-.wf-langs { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
-.wf-lang { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.wf-lang > span { min-width: 150px; font-size: 14px; }
+.wf-langs { display: flex; flex-direction: column; gap: 0; margin-top: 10px; }
+.wf-lang { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 9px 0; border-top: 1px solid var(--border); }
+.wf-lang:first-child { border-top: 0; }
+.wf-lang > span { min-width: 150px; font-size: 14px; font-weight: 600; }
 .wf-copy { margin-top: 12px; }
 .wf-copy-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
 .wf-copy-body { margin: 0; padding: 11px 13px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); font: inherit; font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 260px; overflow: auto; user-select: all; }
-.wf-player { margin-bottom: 14px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); display: flex; flex-direction: column; gap: 8px; }
-.wf-player-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.wf-player-head b { font-size: 14px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.wf-player video { width: 100%; max-height: 360px; background: #000; border-radius: 10px; }
-.wf-player audio { width: 100%; }
 .btn[aria-pressed="true"] { background: var(--primary-soft); color: var(--primary-text); border-color: var(--primary); }
+.wf-pv2 { display: flex; flex-direction: column; gap: 12px; }
+.wf-pv2 video { width: 100%; max-height: 420px; background: #000; border-radius: 12px; }
+.wf-pv2 audio { width: 100%; }
+.wf-pv2 video.ext-audio::-webkit-media-controls-volume-slider, .wf-pv2 video.ext-audio::-webkit-media-controls-mute-button { display: none; }
+.wf-pv2-row { display: flex; flex-direction: column; gap: 6px; }
+.wf-pv2-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.wf-pv2 .topic { margin: 0; }
+.wf-more-files { margin: 12px 0 0; background: transparent; border: 0; padding: 0; }
+.wf-more-files > summary { padding: 4px 0; font-size: 13px; color: var(--muted); }
+.wf-more-files .result-actions { margin-top: 6px; }
+.wf-lang-acts { display: flex; gap: 6px; flex-wrap: wrap; margin-left: auto; }
 .wf-detect { margin-top: 14px; padding: 9px 13px; border-radius: 12px; background: var(--primary-soft); color: var(--primary-text); font-weight: 650; font-size: 14px; }
 .wf-hist { display: flex; flex-direction: column; gap: 8px; }
 .wf-hist-row { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
@@ -572,6 +579,7 @@ body.editor-in-flow .wf-edit-slot .ed-toolbar .ed-lab { display: none; }
 .e-sec { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); }
 .e-sec h4 { margin: 0 0 8px; font-size: 15px; }
 #e-result a.dl { min-width: 0; }
+#e-result.covered { display: none !important; }
 #e-error { margin-top: 12px; }
 
 /* ---------- Hộp thoại ---------- */
