@@ -166,9 +166,9 @@
                       <label class="e-field">Bắt đầu (giây) <input id="e-cue-start" class="text-input" type="number" min="0" step="0.1"></label>
                       <label class="e-field">Dài (giây) <input id="e-cue-dur" class="text-input" type="number" min="0.2" step="0.1"></label>
                     </div>
-                    <button id="e-cue-del" class="btn secondary small" type="button">Xoá dòng này</button>
+                    <button id="e-cue-del" class="btn secondary small" type="button" aria-label="Xoá dòng này" title="Xoá dòng này"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg#ui-trash"/></svg></button>
                   </div>
-                  <button id="e-cue-add" class="btn secondary small" type="button">＋ Thêm dòng tại vị trí đang xem</button>
+                  <button id="e-cue-add" class="btn secondary small" type="button" aria-label="Thêm dòng tại vị trí đang xem" title="Thêm dòng tại vị trí đang xem"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg#ui-plus"/></svg></button>
                   <div class="e-radios" role="radiogroup" aria-label="Cách dùng phụ đề">
                     <label><input type="radio" name="e-submode" value="soft" checked autocomplete="off"> Nhúng vào video (bật/tắt được)</label>
                     <label><input type="radio" name="e-submode" value="burn" autocomplete="off"> Đốt lên hình</label>
@@ -188,7 +188,7 @@
                     <label class="e-field">Độ đậm <b id="e-logo-op-l">100%</b>
                       <input id="e-logo-op" type="range" min="10" max="100" step="5" value="100" autocomplete="off">
                     </label>
-                    <button id="e-logo-clear" class="btn secondary small" type="button">Bỏ logo</button>
+                    <button id="e-logo-clear" class="btn secondary small" type="button" aria-label="Bỏ logo" title="Bỏ logo"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg#ui-trash"/></svg></button>
                   </div>
                 </details>
               </div>
@@ -214,7 +214,7 @@
                 <input id="e-name" class="text-input" type="text" maxlength="150" autocomplete="off">
               </label>
               <button id="e-run" class="btn" type="button">Xuất</button>
-              <button id="e-cancel" class="btn secondary" type="button">Huỷ</button>
+              <button id="e-cancel" class="btn secondary" type="button" aria-label="Huỷ" title="Huỷ"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg#ui-x"/></svg></button>
             </div>
             <div id="e-error" class="error" role="alert"></div>
             <div id="e-result" class="e-sec">
@@ -234,7 +234,7 @@
             <button id="p-add" class="btn" type="submit">Lưu kênh</button>
           </form>
           <div id="p-error" class="error" role="alert"></div>
-          <div id="p-none">Chưa lưu kênh nào. Dán link kênh ở trên, hoặc bấm "☆ Lưu kênh" ở một video.</div>
+          <div id="p-none">Chưa lưu kênh nào. Dán link kênh ở trên, hoặc bấm "☆" ở một video.</div>
           <div id="p-toolbar">
             <div id="p-filter" class="topics" role="group" aria-label="Lọc theo nền tảng"></div>
             <label class="porder">Sắp xếp
@@ -294,13 +294,13 @@
           <div class="meta">
             <span id="platform" class="badge"></span>
             <span id="ext" class="badge"></span>
-            <button id="save-channel" class="btn secondary small" type="button" style="display:none">☆ Lưu kênh</button>
+            <button id="save-channel" class="btn secondary small" type="button" style="display:none" aria-label="Lưu kênh" title="Lưu kênh">☆</button>
             <button id="translate-title" class="btn secondary small" type="button">Dịch sang tiếng Việt</button>
           </div>
           <div class="fname">
             <span class="label">Tên file</span>
             <code id="fname-text"></code>
-            <button id="fname-copy" class="btn secondary small" type="button">Sao chép</button>
+            <button id="fname-copy" class="btn secondary small" type="button" aria-label="Sao chép tên file" title="Sao chép tên file"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg#ui-copy"/></svg></button>
           </div>
           <div class="stats">
             <div class="stat"><div class="label">Độ phân giải tối đa</div><div id="maxh" class="value"></div></div>
@@ -321,9 +321,9 @@
           </div>
           <div class="result-actions">
             <a id="download" class="dl" href="#" target="_blank" rel="noopener noreferrer" download>Tải xuống</a>
-            <button id="copy" class="btn secondary" type="button">Sao chép link tải</button>
-            <button id="to-edit" class="btn secondary" type="button">✂ Chỉnh sửa</button>
-            <button id="to-dub" class="btn secondary" type="button">🎙 Lồng tiếng mp3</button>
+            <button id="copy" class="btn secondary" type="button" aria-label="Sao chép link tải" title="Sao chép link tải"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg#ui-link"/></svg></button>
+            <button id="to-edit" class="btn secondary" type="button" aria-label="Chỉnh sửa" title="Chỉnh sửa"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg#ui-scissors"/></svg></button>
+            <button id="to-dub" class="btn secondary" type="button" aria-label="Lồng tiếng mp3" title="Lồng tiếng mp3"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg#ui-mic"/></svg></button>
           </div>
           <div id="dub-box" class="dub">
             <h4>🎙 Tải mp3 lồng tiếng theo từng ngôn ngữ</h4>
@@ -352,7 +352,7 @@
               <label class="check"><input id="dub-mux" type="checkbox" autocomplete="off"> Ngoài mp3, ghép thêm các luồng tiếng vào một file mp4 (chậm và nặng hơn)</label>
               <div class="result-actions">
                 <button id="dub-run" class="btn" type="button">Lồng tiếng và render</button>
-                <button id="dub-cancel" class="btn secondary" type="button">Huỷ</button>
+                <button id="dub-cancel" class="btn secondary" type="button" aria-label="Huỷ" title="Huỷ"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg#ui-x"/></svg></button>
               </div>
               <div id="dub-error" class="error" role="alert"></div>
               <div id="dub-result"></div>
@@ -365,7 +365,7 @@
       <section id="history-card" class="card">
         <div class="history-head">
           <h2>Gần đây</h2>
-          <button id="clear-history" class="btn secondary small" type="button">Xoá lịch sử</button>
+          <button id="clear-history" class="btn secondary small" type="button" aria-label="Xoá lịch sử" title="Xoá lịch sử"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg#ui-trash"/></svg></button>
         </div>
         <ul id="history"></ul>
       </section>
@@ -426,7 +426,7 @@
             </div>
             <div class="subs-tools">
               <button id="st-srt" class="btn secondary small" type="button">Tải .srt</button>
-              <button id="st-copy" class="btn secondary small" type="button">Sao chép</button>
+              <button id="st-copy" class="btn secondary small" type="button" aria-label="Sao chép phụ đề" title="Sao chép phụ đề"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg#ui-copy"/></svg></button>
             </div>
           </div>
           <div id="st-info" class="hint"></div>
@@ -436,8 +436,8 @@
       <div class="result-actions">
         <button id="dt-analyze" class="btn" type="button">Phân tích &amp; tải</button>
         <a id="dt-open" class="btn secondary" target="_blank" rel="noopener noreferrer">Mở trên nền tảng</a>
-        <button id="dt-copy" class="btn secondary" type="button">Sao chép link</button>
-        <button id="dt-save" class="btn secondary" type="button">☆ Lưu kênh</button>
+        <button id="dt-copy" class="btn secondary" type="button" aria-label="Sao chép link" title="Sao chép link"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg#ui-link"/></svg></button>
+        <button id="dt-save" class="btn secondary" type="button" aria-label="Lưu kênh" title="Lưu kênh">☆</button>
       </div>
     </div>
   </dialog>
@@ -762,7 +762,7 @@
       sc.style.display = data.channel_url ? "" : "none";
       sc.dataset.url = data.channel_url || "";
       sc.dataset.name = data.channel || "";
-      sc.textContent = "☆ Lưu kênh";
+      sc.textContent = "☆";
       sc.disabled = false;
       $("duration").textContent = formatDuration(data.duration);
       $("duration").style.display = data.duration ? "block" : "none";
@@ -1118,7 +1118,7 @@
         try { data = await res.json(); } catch {}
         if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Không lưu được kênh");
         toast(`Đã lưu kênh ${data.name}`);
-        if (btn) btn.textContent = "★ Đã lưu";
+        if (btn) btn.textContent = "★";
         return true;
       } catch (e) {
         toast(e.message);
@@ -1404,7 +1404,7 @@
       };
       const save = $("dt-save");
       save.style.display = view.saveButtons && v.channel_url ? "" : "none";
-      save.textContent = "☆ Lưu kênh";
+      save.textContent = "☆";
       save.disabled = false;
       save.onclick = () => saveChannel(v.channel_url, v.channel, v.channel_avatar, save);
 
@@ -1457,7 +1457,7 @@
           const s = document.createElement("button");
           s.type = "button";
           s.className = "btn secondary small save-ch";
-          s.textContent = "☆ Lưu kênh";
+          s.textContent = "☆";
           s.addEventListener("click", () => saveChannel(v.channel_url, v.channel, v.channel_avatar, s));
           wrap.appendChild(s);
         }
@@ -2113,7 +2113,7 @@
       const a = lastAnalysis;
       setEditError("");
       if (!a || !(a.proxy_url || (a.split && a.split.video.proxy_url))) {
-        $("pv-empty").textContent = "Chưa có video nào. Hãy phân tích một link ở tab \"Dán link\" rồi bấm \"✂ Chỉnh sửa\".";
+        $("pv-empty").textContent = "Chưa có video nào. Hãy phân tích một link ở tab \"Dán link\" rồi bấm nút ✂ ở phần kết quả.";
         return;
       }
       resetMedia();

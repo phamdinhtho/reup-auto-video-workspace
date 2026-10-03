@@ -49,3 +49,4 @@ Giao diện tĩnh, Vercel phục vụ trực tiếp (`index.html` ở đường 
 ## Kiểm tra
 
 Mở bằng `vercel dev` (cần API), hoặc mở file trực tiếp để xem giao diện (phân tích sẽ lỗi vì không có `/api`). Kiểm tra cả sáng/tối và màn hình hẹp.
+- Nút phụ/tiện ích dùng biểu tượng thay chữ: `<svg class="ico"><use href="icons.svg#ui-...">` (nét viền, symbol `ui-*` trong `icons.svg`) kèm `aria-label` và `title`. Nút có JS đổi chữ (Dịch, Phân tích, Xuất...) giữ nguyên chữ; nút lưu kênh dùng ☆/★.

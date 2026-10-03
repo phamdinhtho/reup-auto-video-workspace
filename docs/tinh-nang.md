@@ -23,7 +23,7 @@ Bấm một video trong tab Khám phá hoặc Kênh đã lưu sẽ mở khung ch
 
 ## Kênh đã lưu (theo dõi kênh)
 
-Tab "Kênh đã lưu" lưu lại kênh/tác giả của các nền tảng để mở lại và xem video của họ. Có thể dán link kênh vào ô lưu, hoặc bấm "☆ Lưu kênh" ở một video (Khám phá hoặc kết quả phân tích).
+Tab "Kênh đã lưu" lưu lại kênh/tác giả của các nền tảng để mở lại và xem video của họ. Có thể dán link kênh vào ô lưu, hoặc bấm "☆" ở một video (Khám phá hoặc kết quả phân tích).
 
 Dữ liệu lưu trong **file JSON cục bộ** `data/profiles.json` (đường dẫn đổi được bằng biến môi trường `PROFILES_FILE`; thư mục `data/` nằm trong `.gitignore`). Vì vậy tính năng chỉ dùng khi chạy trên máy cá nhân: trên Vercel hệ thống file không bền, lưu sẽ báo lỗi 503.
 
@@ -87,7 +87,7 @@ Link tải của CDN nằm ở domain khác nên trình duyệt bỏ qua thuộc
 
 ## Lồng tiếng đa ngôn ngữ
 
-Nút "🎙 Lồng tiếng mp3" ở kết quả phân tích (mặc định chọn sẵn tiếng Việt) tạo các file mp3 lồng tiếng sang tối đa 6 ngôn ngữ (Việt, Anh, Trung, Nhật, Hàn, Pháp, Đức, Tây Ban Nha, Bồ Đào Nha, Nga, Thái, Indonesia, Ý, Ả Rập, Hindi, Thổ Nhĩ Kỳ, Ba Lan, Hà Lan, Mã Lai). Chỉ chạy khi dùng trên máy cá nhân (cùng điều kiện với chỉnh sửa video).
+Nút micro 🎙 (Lồng tiếng mp3) ở kết quả phân tích (mặc định chọn sẵn tiếng Việt) tạo các file mp3 lồng tiếng sang tối đa 6 ngôn ngữ (Việt, Anh, Trung, Nhật, Hàn, Pháp, Đức, Tây Ban Nha, Bồ Đào Nha, Nga, Thái, Indonesia, Ý, Ả Rập, Hindi, Thổ Nhĩ Kỳ, Ba Lan, Hà Lan, Mã Lai). Chỉ chạy khi dùng trên máy cá nhân (cùng điều kiện với chỉnh sửa video).
 
 Chuỗi xử lý: **lời gốc → dịch → đọc thành tiếng → khớp thời lượng → ghép**.
 
@@ -116,7 +116,7 @@ Cách gỡ whisper.cpp, mô hình và `edge-tts` khi không dùng nữa: xem [ca
 
 Giao diện kiểu trình dựng video cơ bản, xử lý bằng **ffmpeg trên máy bạn**; chỉ dùng khi chạy local và đã cài ffmpeg (tự tắt khi có biến `VERCEL`, hoặc đặt `EDITOR=0`).
 
-- **Nguồn:** video vừa phân tích (nút "✂ Chỉnh sửa" ở kết quả), file bạn tải lên (tối đa 2 GB), hoặc chỉ phụ đề không cần video.
+- **Nguồn:** video vừa phân tích (nút kéo ✂ (Chỉnh sửa) ở kết quả), file bạn tải lên (tối đa 2 GB), hoặc chỉ phụ đề không cần video.
 - **Khung xem trước:** phát/tạm dừng, tua; video vừa phân tích xem trước được nhờ đường tải qua server có hỗ trợ tua (Range). Video YouTube tách hình/tiếng được phát bằng hai luồng đồng bộ.
 - **Timeline:** thước thời gian, track Video (có hai tay nắm kéo để cắt đầu/cuối, vùng bị cắt bỏ được làm tối), track Tiếng, track Phụ đề (các khối vàng, bấm để chọn và sửa chữ/thời gian). Bấm hoặc kéo trên timeline để tua. Phím tắt: Space phát/dừng, `I` đặt đầu, `O` đặt cuối, ←/→ tua 0,5 giây (Shift: 5 giây).
 - **Phụ đề:** nguồn là tiếng Việt (có sẵn/dịch máy), bản gốc (YouTube) hoặc file `.srt`/`.vtt`; sửa trực tiếp từng dòng, thêm dòng tại vị trí đang xem; chữ hiện ngay trên khung xem trước. Cách dùng: nhúng mềm vào mp4 (bật/tắt được), đốt lên hình, hoặc xuất file `.srt` riêng (đã dời mốc theo đoạn cắt). Nguồn "Chỉ phụ đề" xuất `.srt` mà không cần video.
