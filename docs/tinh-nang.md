@@ -24,7 +24,7 @@ Dán một link rồi bấm "Chạy quy trình" để làm liền một mạch (
 
 1. **Phân tích link** (như tab Dán link).
 2. **Dịch tên và mô tả sang tiếng Việt** và đặt tên file gạch dưới theo tên tiếng Việt.
-3. **Lời gốc, dịch và lồng tiếng** các ngôn ngữ đã chọn (mặc định tiếng Việt, có nút "Chọn tất cả"; không giới hạn số ngôn ngữ nhưng càng nhiều càng lâu). Lời gốc lấy từ phụ đề YouTube, không có thì nhận dạng giọng nói. Tuỳ chọn render mp4 có tiếng lồng và đốt phụ đề (xem mục Lồng tiếng).
+3. **Lời gốc, dịch và lồng tiếng** các ngôn ngữ đã chọn (mặc định tiếng Việt, có nút "Chọn tất cả"; không giới hạn số ngôn ngữ nhưng càng nhiều càng lâu). Lời gốc lấy từ phụ đề YouTube, không có thì nhận dạng giọng nói. Tuỳ chọn render mp4 có tiếng lồng và đốt phụ đề (xem mục Lồng tiếng). **Video từ nền tảng Trung Quốc (Douyin, Bilibili, Kuaishou):** tự bỏ tiếng gốc, bản render chỉ có tiếng lồng; tiếng Việt luôn được thêm và đứng đầu dù chưa chọn. Quy tắc này cũng áp dụng cho nút lồng tiếng ở tab Dán link.
 4. **Chỉnh sửa (tuỳ chọn):** nút "Chỉnh sửa, chèn logo..." đưa video đã lồng tiếng sang tab Chỉnh sửa để chèn logo, cắt đoạn, sửa phụ đề rồi xuất. Xuất xong bấm "Về Quy trình".
 5. **Tải xuống:** video đã chỉnh sửa (nếu có), video lồng tiếng, file zip (tất cả mp3 và phụ đề), và từng mp3, từng phụ đề `.srt` theo ngôn ngữ.
 6. **Tên và mô tả để đăng:** tên tiếng Việt, tên gốc, tên file và mô tả tiếng Việt (nếu video có), mỗi mục có nút sao chép. Mô tả dài chỉ dịch phần đầu; nếu bộ dịch lỗi thì giữ nguyên văn.
