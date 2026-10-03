@@ -151,7 +151,7 @@ API (đều trả 503 nếu tắt): `GET /api/dub/status`, `POST /api/dub/jobs`,
 
 **Video gốc tiếng Việt:** form quy trình có mục "Khi video gốc là tiếng Việt": tick (mặc định) thì dùng luôn tiếng gốc làm luồng mặc định khi render; bỏ tick thì chọn một ngôn ngữ lồng làm tiếng mặc định (`default_lang`, tiếng gốc xếp sau). Bước phát hiện ngôn ngữ ghi rõ lựa chọn đang áp dụng.
 
-**Lịch sử quy trình:** tab Quy trình liệt kê các lần chạy còn lưu (`GET /api/dub/jobs`): tên, nền tảng, giờ, trạng thái, số ngôn ngữ, báo khi cùng một link chạy nhiều lần; nút "Mở" dựng lại kết quả để tải, nút 🗑 xoá. Tác vụ lồng tiếng giữ 7 ngày rồi tự dọn (`DUB_JOB_TTL`), muốn dọn sớm thì xoá tay. Quy trình chạy trước khi có tính năng này không có link nên không báo trùng.
+**Lịch sử quy trình:** tab Quy trình liệt kê các lần chạy còn lưu (`GET /api/dub/jobs`): tên, nền tảng, giờ, trạng thái, số ngôn ngữ, báo khi cùng một link chạy nhiều lần; nút "Mở" dựng lại kết quả để tải, nút 🗑 xoá. **Mỗi link một quy trình:** chạy lại cùng link (so khớp bỏ `www.`, `#`, tham số theo dõi và dấu `/` cuối) thì hỏi có thay thế không; đồng ý thì bản cũ bị xoá sau khi bản mới bắt đầu chạy (lỗi giữa chừng không làm mất bản cũ), không đồng ý thì không chạy. Link đang có quy trình chạy thì chặn. Quy trình cũ không lưu link thì không được nhận ra. Tác vụ lồng tiếng giữ 7 ngày rồi tự dọn (`DUB_JOB_TTL`), muốn dọn sớm thì xoá tay. Quy trình chạy trước khi có tính năng này không có link nên không báo trùng.
 
 Cách gỡ whisper.cpp, mô hình và `edge-tts` khi không dùng nữa: xem [cai-dat.md](cai-dat.md#gỡ-cài-đặt-các-thành-phần-của-lồng-tiếng).
 

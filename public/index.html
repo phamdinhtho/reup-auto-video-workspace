@@ -3205,11 +3205,38 @@
       return { title: tr[0], description: desc };
     }
 
+    // Mỗi link chỉ giữ một quy trình: so khớp link đã bỏ phần #, www., tham số theo dõi và dấu / cuối
+    function wfNormUrl(u) {
+      try {
+        const x = new URL(u);
+        for (const k of [...x.searchParams.keys()]) if (/^(utm_|fbclid$|igshid$|si$|mibextid$)/i.test(k)) x.searchParams.delete(k);
+        const path = x.pathname.replace(/\/+$/, "");
+        return `${x.hostname.replace(/^www\./i, "").toLowerCase()}${path}${x.search}`;
+      } catch { return u; }
+    }
+    async function wfFindDuplicates(url) {
+      try {
+        const res = await fetch("/api/dub/jobs");
+        if (!res.ok) return [];
+        const key = wfNormUrl(url);
+        return (await res.json()).items.filter((it) => it.url && wfNormUrl(it.url) === key);
+      } catch { return []; }
+    }
+
     async function wfRun(ev) {
       ev.preventDefault();
       if (wf.busy) return;
       const url = $("wf-url").value.trim();
       const langs = [...$("wf-langs").querySelectorAll("input:checked")].map((i) => i.value);
+      // Link đã có quy trình: hỏi thay thế (bản cũ chỉ bị xoá sau khi bản mới bắt đầu chạy được)
+      const dups = url && detectPlatform(url) && langs.length ? await wfFindDuplicates(url) : [];
+      if (dups.some((d) => d.status === "running" || d.status === "queued")) return toast("Link này đang có quy trình chạy, hãy chờ hoặc huỷ trước");
+      if (dups.length) {
+        const d = dups[0];
+        const state = d.status === "done" ? "đã xong" : d.error === "Đã huỷ" ? "đã huỷ" : "bị lỗi";
+        const more = dups.length > 1 ? `, còn ${dups.length - 1} bản khác nữa` : "";
+        if (!confirm(`Link này đã có quy trình lúc ${fmtTime(d.created)} (${state}, ${d.langs} ngôn ngữ${more}).\n\nOK: chạy lại và xoá bản cũ để đỡ tốn dung lượng.\nHuỷ: không chạy (mở bản cũ trong Lịch sử).`)) return;
+      }
       setWfError("");
       $("wf-result").textContent = "";
       wf.result = wf.edited = wf.sourceId = wf.info = null;
@@ -3314,6 +3341,7 @@
         if (!jr.ok) throw new Error(typeof job.detail === "string" ? job.detail : "Không tạo được tác vụ lồng tiếng");
         wf.jobId = job.id;
         try { localStorage.setItem(WF_JOB_KEY, JSON.stringify({ id: job.id })); } catch {}
+        await Promise.all(dups.map((d) => fetch(`/api/dub/jobs/${d.id}`, { method: "DELETE" }).catch(() => {})));
         wfLoadHistory();
         const st = await pollJob(job.id, { set: (t, p) => { prog.set(t, p); wfStep(3, "run", t); } }, () => wf.cancelled);
         wfStep(3, "done", `${st.result.langs.length} ngôn ngữ, ${st.result.lines} dòng`);
