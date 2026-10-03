@@ -3610,7 +3610,7 @@
 
     /* ----- Cài đặt (giọng đọc, giá trị mặc định): lưu ở localStorage, áp dụng cho toàn trang ----- */
     const SETTINGS_KEY = "clipnest-settings";
-    const SETTINGS_DEFAULT = { gender: "Female", rate: 0, voices: {}, langs: ["vi"], render: true, burn: false };
+    const SETTINGS_DEFAULT = { gender: "Male", rate: 15, voices: {}, langs: ["vi"], render: true, burn: false };
     function loadSettings() {
       let o = {};
       try { o = JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {}; } catch {}

@@ -23,7 +23,7 @@ Dưới các chủ đề ở tab Khám phá có ba nhóm: 抖音, 快手, 红果
 
 Nút bánh răng ở header mở hộp **Cài đặt**, lưu ngay trong trình duyệt (`localStorage`, khoá `clipnest-settings`) và áp dụng cho toàn trang:
 
-- **Giọng đọc:** giọng mặc định nữ/nam, tốc độ đọc (−30% đến +30%), và giọng riêng cho từng ngôn ngữ (danh sách giọng của edge-tts, bỏ trống thì tự chọn theo nữ/nam). Nút loa cạnh mỗi ngôn ngữ **nghe thử** một câu mẫu bằng đúng giọng và tốc độ đang chọn (cần mạng và chạy trên máy cá nhân).
+- **Giọng đọc:** giọng mặc định nữ/nam (mặc định: nam), tốc độ đọc từ −30% đến +30% (mặc định: +15%), và giọng riêng cho từng ngôn ngữ (danh sách giọng của edge-tts, bỏ trống thì tự chọn theo nữ/nam). Nút loa cạnh mỗi ngôn ngữ **nghe thử** một câu mẫu bằng đúng giọng và tốc độ đang chọn (cần mạng và chạy trên máy cá nhân).
 - **Mặc định cho toàn trang:** các ngôn ngữ lồng tiếng và phụ đề được tick sẵn (mặc định chỉ tiếng Việt), render video có tiếng lồng, đốt phụ đề lên hình. Các giá trị này điền sẵn vào tab Quy trình và khung lồng tiếng ở tab Dán link; khung lồng tiếng ở tab Dán link vẫn chỉ cho tối đa 6 ngôn ngữ.
 - Giọng và tốc độ trong cài đặt được gửi kèm mọi tác vụ lồng tiếng. Nút "Đặt lại mặc định" xoá các tuỳ chỉnh.
 
