@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Dán link YouTube, TikTok, Facebook, Douyin hoặc Bilibili để phân tích và tải video tối đa 1080p.">
+  <meta name="description" content="Dán link YouTube, TikTok, Facebook, Douyin hoặc Bilibili để xem thông tin và tải video tối đa 1080p.">
   <title>ClipNest</title>
   <link rel="stylesheet" href="styles.css">
   <script>
@@ -11,35 +11,43 @@
   </script>
 </head>
 <body>
-  <div class="topbar">
-    <div class="topbar-in">
-      <a class="brand" href="/" aria-label="ClipNest, về trang chủ">ClipNest</a>
-      <nav class="tabs" role="tablist" aria-label="Chức năng">
-        <button class="tab" id="tab-flow" role="tab" aria-selected="true" type="button" title="Quy trình"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg#ui-flow"/></svg><span class="tab-t">Quy trình</span></button>
-        <button class="tab" id="tab-link" role="tab" aria-selected="false" type="button" title="Dán link"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg#ui-link"/></svg><span class="tab-t">Dán link</span></button>
-        <button class="tab" id="tab-discover" role="tab" aria-selected="false" type="button" title="Khám phá"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg#ui-compass"/></svg><span class="tab-t">Khám phá</span></button>
-        <button class="tab" id="tab-saved" role="tab" aria-selected="false" type="button" title="Kênh đã lưu"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg#ui-bookmark"/></svg><span class="tab-t">Kênh đã lưu</span></button>
-        <button class="tab" id="tab-edit" role="tab" aria-selected="false" type="button" title="Chỉnh sửa"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg#ui-scissors"/></svg><span class="tab-t">Chỉnh sửa</span></button>
+  <div class="app">
+    <aside class="sidebar">
+      <a class="brand" href="/" aria-label="ClipNest, về trang chủ">
+        <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="icons.svg?v=2#ui-play"/></svg></span>
+        <span class="brand-name">ClipNest</span>
+      </a>
+      <nav class="tabs" role="tablist" aria-label="Chức năng" aria-orientation="vertical">
+        <button class="tab" id="tab-flow" role="tab" aria-selected="true" type="button" title="Quy trình"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg?v=2#ui-flow"/></svg><span class="tab-t">Quy trình</span></button>
+        <button class="tab" id="tab-link" role="tab" aria-selected="false" type="button" title="Tải video"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg?v=2#ui-download"/></svg><span class="tab-t">Tải video</span></button>
+        <button class="tab" id="tab-discover" role="tab" aria-selected="false" type="button" title="Khám phá"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg?v=2#ui-compass"/></svg><span class="tab-t">Khám phá</span></button>
+        <button class="tab" id="tab-saved" role="tab" aria-selected="false" type="button" title="Kênh đã lưu"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg?v=2#ui-bookmark"/></svg><span class="tab-t">Kênh đã lưu</span></button>
+        <button class="tab" id="tab-edit" role="tab" aria-selected="false" type="button" title="Chỉnh sửa"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg?v=2#ui-scissors"/></svg><span class="tab-t">Chỉnh sửa</span></button>
       </nav>
-      <button id="reload-btn" class="theme-btn" type="button" aria-label="Tải lại trang" title="Tải lại trang"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v5h-5"/></svg></button>
-      <button id="settings-btn" class="theme-btn" type="button" aria-label="Cài đặt" title="Cài đặt"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg#ui-gear"/></svg></button>
-      <button id="theme-btn" class="theme-btn" type="button" aria-label="Đổi giao diện sáng/tối" title="Đổi giao diện sáng/tối">
-        <svg class="i-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
-        <svg class="i-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
-      </button>
-    </div>
-  </div>
+      <div class="side-foot">
+        <button id="reload-btn" class="theme-btn" type="button" aria-label="Tải lại trang" title="Tải lại trang"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v5h-5"/></svg></button>
+        <button id="settings-btn" class="theme-btn" type="button" aria-label="Cài đặt" title="Cài đặt"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg?v=2#ui-gear"/></svg></button>
+        <button id="theme-btn" class="theme-btn" type="button" aria-label="Đổi giao diện sáng/tối" title="Đổi giao diện sáng/tối">
+          <svg class="i-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+          <svg class="i-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+        </button>
+      </div>
+    </aside>
+
+    <div class="content">
   <div class="wrap">
-    <header>
-      <h2>Tải, chỉnh sửa và lồng tiếng video</h2>
-      <p>Dán link, xem thông tin video và tải về tối đa 1080p.</p>
-      <div class="platforms">
-        <span class="chip" data-platform="youtube"><svg class="logo" aria-hidden="true"><use href="icons.svg#youtube"/></svg>YouTube</span>
-        <span class="chip" data-platform="tiktok"><svg class="logo" aria-hidden="true"><use href="icons.svg#tiktok"/></svg>TikTok</span>
-        <span class="chip" data-platform="facebook"><svg class="logo" aria-hidden="true"><use href="icons.svg#facebook"/></svg>Facebook</span>
-        <span class="chip" data-platform="douyin"><svg class="logo" aria-hidden="true"><use href="icons.svg#douyin"/></svg>Douyin</span>
-        <span class="chip" data-platform="bilibili"><svg class="logo" aria-hidden="true"><use href="icons.svg#bilibili"/></svg>Bilibili</span>
-        <span class="chip" data-platform="kuaishou"><svg class="logo" aria-hidden="true"><use href="icons.svg#kuaishou"/></svg>Kuaishou <small class="soon">sắp có</small></span>
+    <header class="page-head">
+      <div class="page-head-text">
+        <h1 id="page-title">Quy trình</h1>
+        <p id="page-desc"></p>
+      </div>
+      <div id="platforms" class="platforms" aria-label="Nền tảng được hỗ trợ">
+        <span class="chip" data-platform="youtube"><svg class="logo" aria-hidden="true"><use href="icons.svg?v=2#youtube"/></svg>YouTube</span>
+        <span class="chip" data-platform="tiktok"><svg class="logo" aria-hidden="true"><use href="icons.svg?v=2#tiktok"/></svg>TikTok</span>
+        <span class="chip" data-platform="facebook"><svg class="logo" aria-hidden="true"><use href="icons.svg?v=2#facebook"/></svg>Facebook</span>
+        <span class="chip" data-platform="douyin"><svg class="logo" aria-hidden="true"><use href="icons.svg?v=2#douyin"/></svg>Douyin</span>
+        <span class="chip" data-platform="bilibili"><svg class="logo" aria-hidden="true"><use href="icons.svg?v=2#bilibili"/></svg>Bilibili</span>
+        <span class="chip" data-platform="kuaishou"><svg class="logo" aria-hidden="true"><use href="icons.svg?v=2#kuaishou"/></svg>Kuaishou <small class="soon">sắp có</small></span>
       </div>
     </header>
 
@@ -52,9 +60,9 @@
         </div>
 
         <div id="flow-panel">
-          <div id="wf-mode" class="seg" role="radiogroup" aria-label="Chọn quy trình">
-            <label><input type="radio" name="wf-mode" value="reup" checked><span>1 · Reup nhiều ngôn ngữ</span></label>
-            <label><input type="radio" name="wf-mode" value="swap"><span>2 · Thay tiếng vào video mới</span></label>
+          <div id="wf-mode" class="mode-cards" role="radiogroup" aria-label="Chọn quy trình">
+            <label><input type="radio" name="wf-mode" value="reup" checked><span><b>1 · Dịch &amp; lồng tiếng</b><small>Dán một link, nhận bản dịch, tiếng lồng và phụ đề cho nhiều ngôn ngữ.</small></span></label>
+            <label><input type="radio" name="wf-mode" value="swap"><span><b>2 · Ghép tiếng vào video khác</b><small>Lấy tiếng Việt từ một video có sẵn, ghép vào hình của video mới.</small></span></label>
           </div>
           <div id="wf-reup">
           <form id="wf-form" autocomplete="off">
@@ -67,11 +75,11 @@
                   </button>
                 </div>
               </div>
-              <button id="wf-run" class="btn" type="submit">Chạy quy trình</button>
-              <button id="wf-pause" class="btn secondary" type="button" title="Dừng lại để chạy tiếp sau (giữ các ngôn ngữ đã xong)" hidden>⏸ Tạm dừng</button>
-              <button id="wf-cancel" class="btn secondary icon-btn" type="button" aria-label="Huỷ" title="Huỷ" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg#ui-x"/></svg></button>
+              <button id="wf-run" class="btn lg" type="submit">Chạy quy trình</button>
+              <button id="wf-pause" class="btn lg secondary" type="button" title="Dừng lại để chạy tiếp sau (giữ các ngôn ngữ đã xong)" hidden>Tạm dừng</button>
+              <button id="wf-cancel" class="btn lg secondary icon-btn" type="button" aria-label="Huỷ" title="Huỷ" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg?v=2#ui-x"/></svg></button>
             </div>
-            <div class="filters wf-opts">
+            <div class="panel wf-opts">
               <div class="fgroup">
                 <div class="wf-head"><span class="flabel" id="wf-langs-l">Ngôn ngữ</span>
                   <span class="wf-quick">
@@ -88,13 +96,13 @@
                 </div>
               </div>
               <div class="wf-out">
-                <label class="check"><input id="wf-render" type="checkbox" checked> Render video có tiếng lồng</label>
+                <label class="check"><input id="wf-render" type="checkbox" checked> Xuất video có tiếng lồng</label>
                 <div id="wf-render-note" class="hint" hidden>Đã tắt render: chỉ xuất file âm thanh (mp3) và phụ đề, không dựng lại video. Dùng khi video gốc đã chuẩn.</div>
               </div>
               <details class="wf-more">
                 <summary>Tuỳ chọn khác</summary>
                 <label class="check"><input id="wf-srt" type="checkbox" checked> Xuất file phụ đề .srt</label>
-                <label class="check"><input id="wf-burn" type="checkbox"> Phụ đề cố định trên video (cần render)</label>
+                <label class="check"><input id="wf-burn" type="checkbox"> Phụ đề cứng, in lên hình (cần xuất video)</label>
                 <div id="wf-burn-note" class="hint" hidden>Chưa dùng được: ffmpeg thiếu libass.</div>
                 <div class="wf-vi">
                   <label class="check"><input id="wf-vi-keep" type="checkbox" checked> Video gốc tiếng Việt: giữ tiếng gốc làm mặc định</label>
@@ -109,7 +117,7 @@
             <div class="pbar-label hint" aria-live="polite"></div>
           </div>
           <ol id="wf-steps" class="wf-steps" hidden>
-            <li><span class="wf-dot"></span><div><b>Phân tích link</b><small></small></div></li>
+            <li><span class="wf-dot"></span><div><b>Lấy thông tin video</b><small></small></div></li>
             <li><span class="wf-dot"></span><div><b>Nhận diện ngôn ngữ</b><small></small></div></li>
             <li><span class="wf-dot"></span><div><b>Dịch tên và mô tả</b><small></small></div></li>
             <li><span class="wf-dot"></span><div><b>Lồng tiếng các ngôn ngữ</b><small></small></div></li>
@@ -128,8 +136,8 @@
 
           <div id="wf-swap" hidden>
             <form id="sw-form" autocomplete="off">
-              <div class="hint">Lấy âm thanh từ video đã có bản dịch tiếng Việt, ghép vào video hình mới (tắt tiếng gốc). Có thể ghép nhiều clip ngắn theo thứ tự.</div>
-              <div class="filters">
+              <div class="hint">Lấy âm thanh từ video đã có bản dịch tiếng Việt, ghép vào video hình mới (bỏ tiếng gốc của video mới). Có thể ghép nhiều clip ngắn theo thứ tự.</div>
+              <div class="panel">
                 <div class="fgroup"><span class="flabel">Video đã có tiếng Việt (nguồn âm thanh)</span>
                   <div class="sw-row">
                     <input id="sw-audio-url" class="text-input" type="url" inputmode="url" placeholder="Dán link video tiếng Việt" aria-label="Link video tiếng Việt">
@@ -137,7 +145,7 @@
                   </div>
                   <div id="sw-audio-name" class="hint"></div>
                 </div>
-                <div class="fgroup"><span class="flabel">Video hình mới (ghép theo thứ tự, tắt tiếng)</span>
+                <div class="fgroup"><span class="flabel">Video hình mới (ghép theo thứ tự, bỏ tiếng gốc)</span>
                   <div id="sw-clips" class="sw-clips"></div>
                   <div class="seg"><button id="sw-add" class="btn secondary small" type="button">＋ Thêm clip</button></div>
                 </div>
@@ -150,8 +158,8 @@
                 </div>
               </div>
               <div class="input-row sw-run">
-                <button id="sw-run" class="btn" type="submit">Ghép và thay tiếng</button>
-                <button id="sw-cancel" class="btn secondary icon-btn" type="button" aria-label="Huỷ" title="Huỷ" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg#ui-x"/></svg></button>
+                <button id="sw-run" class="btn lg" type="submit">Ghép và thay tiếng</button>
+                <button id="sw-cancel" class="btn lg secondary icon-btn" type="button" aria-label="Huỷ" title="Huỷ" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg?v=2#ui-x"/></svg></button>
               </div>
             </form>
             <div id="sw-pbar" class="pbar" role="progressbar" aria-label="Tiến trình quy trình 2" aria-busy="true" hidden>
@@ -159,7 +167,7 @@
               <div class="pbar-label hint" aria-live="polite"></div>
             </div>
             <ol id="sw-steps" class="wf-steps" hidden>
-              <li><span class="wf-dot"></span><div><b>Phân tích các link</b><small></small></div></li>
+              <li><span class="wf-dot"></span><div><b>Lấy thông tin các link</b><small></small></div></li>
               <li><span class="wf-dot"></span><div><b>Tách âm thanh (mp3)</b><small></small></div></li>
               <li><span class="wf-dot"></span><div><b>Ghép video và thay tiếng</b><small></small></div></li>
             </ol>
@@ -171,7 +179,7 @@
         <div id="discover-panel">
           <form id="d-form" class="input-row" autocomplete="off">
             <input id="d-q" class="text-input" type="search" placeholder="Nhập chủ đề, ví dụ: nhạc trẻ, review phim..." aria-label="Chủ đề" maxlength="100" required>
-            <button id="d-btn" class="btn icon-btn" type="submit" aria-label="Tìm" title="Tìm">
+            <button id="d-btn" class="btn lg icon-btn" type="submit" aria-label="Tìm" title="Tìm">
               <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
             </button>
           </form>
@@ -180,7 +188,9 @@
           <div id="d-groups" class="topics" aria-label="Nhóm gợi ý theo nền tảng"></div>
           <div id="d-suggest" class="topics"></div>
           <div id="d-suggest-note" class="hint"></div>
-          <div class="filters">
+          <details class="filter-box" open>
+            <summary><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg?v=2#ui-chevron"/></svg>Bộ lọc</summary>
+            <div class="panel filter-grid">
             <div class="fgroup"><span class="flabel" id="d-region-l">Khu vực</span>
               <div id="d-region" class="seg" role="radiogroup" aria-labelledby="d-region-l">
                 <label><input type="radio" name="d-region" value="vn" checked autocomplete="off"><span>🇻🇳 Việt Nam</span></label>
@@ -217,6 +227,7 @@
               </div>
             </div>
           </div>
+          </details>
           <label class="check"><input id="d-translate" autocomplete="off" type="checkbox" checked> Dịch tiêu đề sang tiếng Việt</label>
           <div id="d-note" class="hint"></div>
           <div id="d-error" class="error" role="alert"></div>
@@ -229,9 +240,9 @@
           <div id="e-form">
             <div class="ed-toolbar">
               <span class="ed-lab">Nguồn</span>
-              <button id="ed-src-analysis" class="btn secondary small" type="button">Video vừa phân tích</button>
-              <label class="btn secondary small ed-file">Tải file lên<input id="e-file" type="file" accept="video/*,audio/*,.mkv,.m4a,.aac,.flac"></label>
-              <button id="ed-src-subs" class="btn secondary small" type="button">Chỉ phụ đề</button>
+              <button id="ed-src-analysis" class="btn secondary small" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg?v=2#ui-link"/></svg>Video vừa lấy thông tin</button>
+              <label class="btn secondary small ed-file"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg?v=2#ui-upload"/></svg>Tải file lên<input id="e-file" type="file" accept="video/*,audio/*,.mkv,.m4a,.aac,.flac"></label>
+              <button id="ed-src-subs" class="btn secondary small" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg?v=2#ui-captions"/></svg>Chỉ phụ đề</button>
               <span id="ed-source-info" class="hint"></span>
             </div>
 
@@ -250,36 +261,36 @@
                   <button id="pv-mute" class="btn secondary small" type="button" aria-pressed="false" title="Tắt/bật tiếng (phím M)">🔊</button>
                   <span id="pv-time" class="pv-time">0:00.0 / 0:00.0</span>
                   <span class="spacer"></span>
-                  <button id="ed-in" class="btn secondary small" type="button" title="Đặt điểm đầu tại vị trí hiện tại (phím I)">⟦ Đặt đầu</button>
-                  <button id="ed-out" class="btn secondary small" type="button" title="Đặt điểm cuối tại vị trí hiện tại (phím O)">Đặt cuối ⟧</button>
+                  <button id="ed-in" class="btn secondary small" type="button" title="Lấy vị trí hiện tại làm điểm đầu (phím I)"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4v16M8 12h10"/></svg>Điểm đầu</button>
+                  <button id="ed-out" class="btn secondary small" type="button" title="Lấy vị trí hiện tại làm điểm cuối (phím O)">Điểm cuối<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 4v16M16 12H6"/></svg></button>
                 </div>
               </div>
 
               <div class="ed-side">
                 <details class="ed-sec" open>
-                  <summary>Clip</summary>
+                  <summary><span class="ed-sec-ico"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg?v=2#ui-scissors"/></svg></span><span class="ed-sec-t"><b>Đoạn cắt &amp; âm thanh</b><small>Chọn đoạn video, giữ hoặc bỏ tiếng</small></span></summary>
                   <div class="ed-range">Từ <b id="e-start-l">0:00.0</b> đến <b id="e-end-l">0:00.0</b> · dài <b id="e-len">0:00.0</b></div>
-                  <label id="e-audio-wrap" class="e-field">Tiếng của video
+                  <label id="e-audio-wrap" class="e-field">Âm thanh của video
                     <select id="e-audio" autocomplete="off"></select>
                   </label>
-                  <label class="check"><input id="e-mute" type="checkbox" autocomplete="off"> Tắt tiếng (xuất video không có âm thanh)</label>
-                  <label class="check"><input id="e-precise" type="checkbox" autocomplete="off"> Cắt chính xác (mã hoá lại, chậm hơn)</label>
+                  <label class="check"><input id="e-mute" type="checkbox" autocomplete="off"> Bỏ âm thanh (xuất video không có tiếng)</label>
+                  <label class="check"><input id="e-precise" type="checkbox" autocomplete="off"> Cắt chính xác từng khung hình (chậm hơn)</label>
                 </details>
 
                 <details class="ed-sec" open>
-                  <summary>Che chữ gốc</summary>
-                  <div class="hint">Che phụ đề hoặc logo có sẵn trong hình. Kéo khung trên video để đặt vùng, kéo góc để đổi cỡ. Mặc định áp dụng cả clip; đặt "Từ / Đến" để mỗi đoạn che một chỗ khác nhau.</div>
+                  <summary><span class="ed-sec-ico"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg?v=2#ui-eraser"/></svg></span><span class="ed-sec-t"><b>Xoá chữ &amp; logo gốc</b><small>Làm mờ hoặc che phụ đề, logo có sẵn</small></span></summary>
+                  <div class="hint">Làm mờ hoặc che phụ đề, logo có sẵn trong hình. Kéo khung trên video để đặt vùng, kéo góc để đổi cỡ. Mặc định áp dụng cả clip; đặt "Từ / Đến" để mỗi đoạn che một chỗ khác nhau.</div>
                   <div class="e-reg-add">
-                    <button id="e-reg-auto" class="btn small" type="button" title="Phân tích vài khung hình mẫu để đoán vị trí phụ đề cứng và logo">Tự tìm chữ/logo</button>
-                    <button id="e-reg-sub" class="btn secondary small" type="button">+ Dải phụ đề</button>
-                    <button id="e-reg-logo" class="btn secondary small" type="button">+ Góc logo</button>
+                    <button id="e-reg-auto" class="btn small" type="button" title="Xem vài khung hình mẫu để đoán vị trí phụ đề cứng và logo">Tự nhận diện</button>
+                    <button id="e-reg-sub" class="btn secondary small" type="button">+ Vùng phụ đề</button>
+                    <button id="e-reg-logo" class="btn secondary small" type="button">+ Vùng logo</button>
                   </div>
                   <div id="e-reg-list"></div>
                   <div id="e-reg-note" class="hint"></div>
                 </details>
 
-                <details class="ed-sec" open>
-                  <summary>Phụ đề</summary>
+                <details class="ed-sec">
+                  <summary><span class="ed-sec-ico"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg?v=2#ui-captions"/></svg></span><span class="ed-sec-t"><b>Phụ đề</b><small>Lấy, sửa và thêm phụ đề vào video</small></span></summary>
                   <label class="e-field">Nguồn phụ đề
                     <select id="e-sub-src" autocomplete="off">
                       <option value="none">Không dùng phụ đề</option>
@@ -290,7 +301,7 @@
                     </select>
                   </label>
                   <input id="e-sub-file" type="file" accept=".srt,.vtt,text/vtt,application/x-subrip">
-                  <button id="e-sub-load" class="btn small" type="button">Nạp phụ đề</button>
+                  <button id="e-sub-load" class="btn small" type="button">Lấy phụ đề</button>
                   <div id="e-sub-info" class="hint"></div>
                   <div id="e-cue-editor">
                     <label class="e-field">Chữ của dòng đang chọn
@@ -300,19 +311,19 @@
                       <label class="e-field">Bắt đầu (giây) <input id="e-cue-start" class="text-input" type="number" min="0" step="0.1"></label>
                       <label class="e-field">Dài (giây) <input id="e-cue-dur" class="text-input" type="number" min="0.2" step="0.1"></label>
                     </div>
-                    <button id="e-cue-del" class="btn secondary small" type="button" aria-label="Xoá dòng này" title="Xoá dòng này"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg#ui-trash"/></svg></button>
+                    <button id="e-cue-del" class="btn secondary small" type="button" aria-label="Xoá dòng này" title="Xoá dòng này"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg?v=2#ui-trash"/></svg></button>
                   </div>
-                  <button id="e-cue-add" class="btn secondary small" type="button" aria-label="Thêm dòng tại vị trí đang xem" title="Thêm dòng tại vị trí đang xem"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg#ui-plus"/></svg></button>
+                  <button id="e-cue-add" class="btn secondary small" type="button" aria-label="Thêm dòng tại vị trí đang xem" title="Thêm dòng tại vị trí đang xem"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg?v=2#ui-plus"/></svg></button>
                   <div class="e-radios" role="radiogroup" aria-label="Cách dùng phụ đề">
-                    <label><input type="radio" name="e-submode" value="soft" checked autocomplete="off"> Phụ đề tuỳ chọn trong video (bật/tắt được)</label>
-                    <label><input type="radio" name="e-submode" value="burn" autocomplete="off"> Phụ đề cố định trên video (không tắt được)</label>
+                    <label><input type="radio" name="e-submode" value="soft" checked autocomplete="off"> Phụ đề mềm, bật/tắt khi xem</label>
+                    <label><input type="radio" name="e-submode" value="burn" autocomplete="off"> Phụ đề cứng, in lên hình (không tắt được)</label>
                     <label><input type="radio" name="e-submode" value="file" autocomplete="off"> Xuất file .srt riêng</label>
                   </div>
                   <div id="e-burn-note" class="hint"></div>
                 </details>
 
-                <details class="ed-sec" open>
-                  <summary>Logo</summary>
+                <details class="ed-sec">
+                  <summary><span class="ed-sec-ico"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg?v=2#ui-image"/></svg></span><span class="ed-sec-t"><b>Logo của bạn</b><small>Chèn logo, kéo để đặt vị trí</small></span></summary>
                   <div id="e-logo-saved" class="hint" hidden>Đang dùng logo đã lưu (tự thêm vào mọi video). Tải ảnh khác để thay.</div>
                   <input id="e-logo-file" type="file" accept="image/png,image/jpeg,image/webp" aria-label="Tải logo (lưu làm mặc định)">
                   <div class="hint">Tải một lần, logo được lưu và lần sau tự dùng lại.</div>
@@ -324,8 +335,8 @@
                     <label class="e-field">Độ đậm <b id="e-logo-op-l">100%</b>
                       <input id="e-logo-op" type="range" min="10" max="100" step="5" value="100" autocomplete="off">
                     </label>
-                    <button id="e-logo-clear" class="btn secondary small" type="button" aria-label="Bỏ logo khỏi video này" title="Bỏ logo khỏi video này"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg#ui-x"/></svg></button>
-                    <button id="e-logo-forget" class="btn secondary small" type="button" aria-label="Xoá logo đã lưu" title="Xoá logo đã lưu" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg#ui-trash"/></svg></button>
+                    <button id="e-logo-clear" class="btn secondary small" type="button" aria-label="Bỏ logo khỏi video này" title="Bỏ logo khỏi video này"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg?v=2#ui-x"/></svg></button>
+                    <button id="e-logo-forget" class="btn secondary small" type="button" aria-label="Xoá logo đã lưu" title="Xoá logo đã lưu" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg?v=2#ui-trash"/></svg></button>
                   </div>
                 </details>
               </div>
@@ -334,28 +345,30 @@
             <div id="tl" class="tl" aria-label="Timeline">
               <div class="tl-row"><div class="tl-label"></div><div id="tl-ruler" class="tl-lane tl-ruler"></div></div>
               <div class="tl-row"><div class="tl-label">Video</div><div id="tl-video" class="tl-lane"></div></div>
-              <div class="tl-row"><div class="tl-label">Tiếng</div><div id="tl-audio" class="tl-lane"></div></div>
+              <div class="tl-row"><div class="tl-label">Âm thanh</div><div id="tl-audio" class="tl-lane"></div></div>
               <div class="tl-row"><div class="tl-label">Phụ đề</div><div id="tl-subs" class="tl-lane"></div></div>
               <div class="tl-overlay"><div id="tl-playhead" class="tl-playhead"></div></div>
             </div>
 
-            <div class="ed-export">
-              <label class="e-field">Xuất ra
-                <select id="e-output" autocomplete="off">
-                  <option value="mp4">Video mp4</option>
-                  <option value="mp3">Chỉ âm thanh mp3</option>
-                  <option value="m4a">Chỉ âm thanh m4a</option>
-                </select>
-              </label>
-              <label class="e-field grow">Tên file (không cần đuôi)
-                <input id="e-name" class="text-input" type="text" maxlength="150" autocomplete="off">
-              </label>
-              <button id="e-run" class="btn" type="button">Xuất</button>
-              <button id="e-cancel" class="btn secondary" type="button" aria-label="Huỷ" title="Huỷ"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg#ui-x"/></svg></button>
-            </div>
-            <div id="e-pbar" class="pbar" role="progressbar" aria-label="Tiến trình xuất" aria-busy="true" hidden>
-              <div class="pbar-track"><div class="pbar-fill"></div></div>
-              <div class="pbar-label hint" aria-live="polite"></div>
+            <div class="ed-dock">
+              <div class="ed-export">
+                <label class="e-field">Xuất ra
+                  <select id="e-output" autocomplete="off">
+                    <option value="mp4">Video mp4</option>
+                    <option value="mp3">Chỉ âm thanh mp3</option>
+                    <option value="m4a">Chỉ âm thanh m4a</option>
+                  </select>
+                </label>
+                <label class="e-field grow">Tên file (không cần đuôi)
+                  <input id="e-name" class="text-input" type="text" maxlength="150" autocomplete="off">
+                </label>
+                <button id="e-run" class="btn lg" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg?v=2#ui-download"/></svg>Xuất</button>
+                <button id="e-cancel" class="btn secondary" type="button" aria-label="Huỷ" title="Huỷ"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg?v=2#ui-x"/></svg></button>
+              </div>
+              <div id="e-pbar" class="pbar" role="progressbar" aria-label="Tiến trình xuất" aria-busy="true" hidden>
+                <div class="pbar-track"><div class="pbar-fill"></div></div>
+                <div class="pbar-label hint" aria-live="polite"></div>
+              </div>
             </div>
             <div id="e-error" class="error" role="alert"></div>
             <div id="e-result" class="e-sec">
@@ -365,7 +378,7 @@
                 <a id="e-dl-srt" class="dl">Tải file phụ đề .srt</a>
               </div>
               <div id="e-result-info" class="hint"></div>
-              <button id="e-back-flow" class="btn secondary small" type="button" hidden>← Về Quy trình để tải</button>
+              <button id="e-back-flow" class="btn secondary small" type="button" hidden>← Về tab Quy trình để tải</button>
             </div>
           </div>
         </div>
@@ -373,7 +386,7 @@
         <div id="saved-panel">
           <form id="p-form" class="input-row" autocomplete="off">
             <input id="p-url" class="text-input" type="url" inputmode="url" placeholder="Dán link kênh / trang cá nhân để lưu" aria-label="Link kênh" required>
-            <button id="p-add" class="btn" type="submit">Lưu kênh</button>
+            <button id="p-add" class="btn lg" type="submit">Lưu kênh</button>
           </form>
           <div id="p-error" class="error" role="alert"></div>
           <div id="p-none">Chưa lưu kênh nào. Dán link kênh ở trên, hoặc bấm "☆" ở một video.</div>
@@ -413,7 +426,7 @@
               </button>
             </div>
           </div>
-          <button id="btn" class="btn" type="submit">Phân tích</button>
+          <button id="btn" class="btn lg" type="submit">Lấy thông tin</button>
         </form>
         <div class="actions">
           <span id="detected" class="hint"></span>
@@ -442,7 +455,7 @@
           <div class="fname">
             <span class="label">Tên file</span>
             <code id="fname-text"></code>
-            <button id="fname-copy" class="btn secondary small" type="button" aria-label="Sao chép tên file" title="Sao chép tên file"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg#ui-copy"/></svg></button>
+            <button id="fname-copy" class="btn secondary small" type="button" aria-label="Sao chép tên file" title="Sao chép tên file"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg?v=2#ui-copy"/></svg></button>
           </div>
           <div class="stats">
             <div class="stat"><div class="label">Độ phân giải tối đa</div><div id="maxh" class="value"></div></div>
@@ -450,7 +463,7 @@
           </div>
           <div id="cap"></div>
           <div id="tracks-box" class="split">
-            <p class="hint">Video này có nhiều luồng lồng tiếng. Tải riêng từng ngôn ngữ:</p>
+            <p class="hint">Video này có nhiều bản tiếng lồng. Tải riêng từng ngôn ngữ:</p>
             <div id="tracks" class="result-actions"></div>
           </div>
           <div id="split-box" class="split">
@@ -463,12 +476,12 @@
           </div>
           <div class="result-actions">
             <a id="download" class="dl" href="#" target="_blank" rel="noopener noreferrer" download>Tải xuống</a>
-            <button id="copy" class="btn secondary" type="button" aria-label="Sao chép link tải" title="Sao chép link tải"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg#ui-link"/></svg></button>
-            <button id="to-edit" class="btn secondary" type="button" aria-label="Chỉnh sửa" title="Chỉnh sửa"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg#ui-scissors"/></svg></button>
-            <button id="to-dub" class="btn secondary" type="button" aria-label="Lồng tiếng mp3" title="Lồng tiếng mp3"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg#ui-mic"/></svg></button>
+            <button id="copy" class="btn secondary" type="button" aria-label="Sao chép link tải" title="Sao chép link tải"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg?v=2#ui-link"/></svg>Sao chép link</button>
+            <button id="to-edit" class="btn secondary" type="button" aria-label="Chỉnh sửa" title="Chỉnh sửa"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg?v=2#ui-scissors"/></svg>Chỉnh sửa</button>
+            <button id="to-dub" class="btn secondary" type="button" aria-label="Lồng tiếng mp3" title="Lồng tiếng mp3"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg?v=2#ui-mic"/></svg>Lồng tiếng</button>
           </div>
           <div id="dub-box" class="dub">
-            <h4>🎙 Tải mp3 lồng tiếng theo từng ngôn ngữ</h4>
+            <h4><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg?v=2#ui-mic"/></svg>Lồng tiếng theo từng ngôn ngữ</h4>
             <div id="dub-notes" class="hint"></div>
             <button id="dub-model" class="btn secondary small" type="button">Tải mô hình nhận dạng giọng nói (~470 MB)</button>
             <div id="dub-form">
@@ -488,13 +501,13 @@
                   </select>
                 </label>
               </div>
-              <label class="check"><input id="dub-render" type="checkbox" autocomplete="off" checked> Render video hoàn chỉnh: tiếng lồng là luồng mặc định, giữ tiếng gốc làm luồng phụ</label>
-              <label class="check"><input id="dub-burn" type="checkbox" autocomplete="off" checked> Phụ đề cố định trên video (theo ngôn ngữ đầu tiên đã chọn)</label>
+              <label class="check"><input id="dub-render" type="checkbox" autocomplete="off" checked> Xuất video hoàn chỉnh: tiếng lồng là bản âm thanh mặc định, giữ tiếng gốc làm bản phụ</label>
+              <label class="check"><input id="dub-burn" type="checkbox" autocomplete="off" checked> Phụ đề cứng, in lên hình (theo ngôn ngữ đầu tiên đã chọn)</label>
               <label class="check"><input id="dub-zip" type="checkbox" autocomplete="off"> Đóng gói tất cả vào một file .zip</label>
-              <label class="check"><input id="dub-mux" type="checkbox" autocomplete="off"> Ngoài mp3, ghép thêm các luồng tiếng vào một file mp4 (chậm và nặng hơn)</label>
+              <label class="check"><input id="dub-mux" type="checkbox" autocomplete="off"> Ngoài mp3, ghép thêm các bản âm thanh vào một file mp4 (chậm và nặng hơn)</label>
               <div class="result-actions">
-                <button id="dub-run" class="btn" type="button">Lồng tiếng và render</button>
-                <button id="dub-cancel" class="btn secondary" type="button" aria-label="Huỷ" title="Huỷ"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg#ui-x"/></svg></button>
+                <button id="dub-run" class="btn lg" type="button">Lồng tiếng và render</button>
+                <button id="dub-cancel" class="btn secondary" type="button" aria-label="Huỷ" title="Huỷ"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg?v=2#ui-x"/></svg></button>
               </div>
               <div id="dub-error" class="error" role="alert"></div>
               <div id="dub-result"></div>
@@ -507,16 +520,16 @@
       <section id="history-card" class="card">
         <div class="history-head">
           <h2>Gần đây</h2>
-          <button id="clear-history" class="btn secondary small" type="button" aria-label="Xoá lịch sử" title="Xoá lịch sử"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg#ui-trash"/></svg></button>
+          <button id="clear-history" class="btn secondary small" type="button" aria-label="Xoá lịch sử" title="Xoá lịch sử"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg?v=2#ui-trash"/></svg></button>
         </div>
         <ul id="history"></ul>
       </section>
 
-      <section class="guide">
+      <section id="guide" class="guide">
         <h2 id="guide-h">Hướng dẫn</h2>
         <ol class="steps" id="guide-steps">
           <li>Sao chép link video từ YouTube, TikTok, Facebook, Douyin hoặc Bilibili.</li>
-          <li>Dán vào ô phía trên rồi bấm "Phân tích".</li>
+          <li>Dán vào ô phía trên rồi bấm "Lấy thông tin".</li>
           <li>Kiểm tra độ phân giải, sau đó bấm "Tải xuống".</li>
         </ol>
         <details>
@@ -525,11 +538,11 @@
         </details>
         <details>
           <summary>Bấm tải ra lỗi hoặc link hết hạn?</summary>
-          <p>Link tải có hạn dùng ngắn và có thể gắn với IP lúc phân tích. Hãy bấm "Phân tích" lại để lấy link mới.</p>
+          <p>Link tải có hạn dùng ngắn và có thể gắn với IP lúc lấy thông tin. Hãy bấm "Lấy thông tin" lại để lấy link mới.</p>
         </details>
         <details>
           <summary>Video riêng tư, cần đăng nhập hoặc bị chặn?</summary>
-          <p>Video riêng tư, nhóm kín hoặc giới hạn độ tuổi thường không phân tích được. YouTube và Douyin có thể cần cookie do người quản trị cấu hình trên máy chủ.</p>
+          <p>Video riêng tư, nhóm kín hoặc giới hạn độ tuổi thường không lấy được thông tin. YouTube và Douyin có thể cần cookie do người quản trị cấu hình trên máy chủ.</p>
         </details>
       </section>
     </main>
@@ -537,6 +550,8 @@
     <footer>
       Chỉ dùng cho nội dung của bạn hoặc nội dung được phép tải. Video thuộc bản quyền của người đăng.
     </footer>
+  </div>
+    </div>
   </div>
 
   <dialog id="settings" aria-labelledby="st-title">
@@ -570,16 +585,16 @@
         <div class="fgroup"><span class="flabel" id="set-langs-l">Ngôn ngữ lồng tiếng và phụ đề</span>
           <div id="set-langs" class="seg" role="group" aria-labelledby="set-langs-l"></div>
         </div>
-        <label class="check"><input id="set-render" type="checkbox" autocomplete="off"> Render video có tiếng lồng</label>
+        <label class="check"><input id="set-render" type="checkbox" autocomplete="off"> Xuất video có tiếng lồng</label>
         <label class="check"><input id="set-srt" type="checkbox" autocomplete="off"> Xuất file phụ đề .srt cho từng ngôn ngữ</label>
-        <label class="check"><input id="set-burn" type="checkbox" autocomplete="off"> Phụ đề cố định trên video (cần ffmpeg hỗ trợ libass)</label>
+        <label class="check"><input id="set-burn" type="checkbox" autocomplete="off"> Phụ đề cứng, in lên hình (cần ffmpeg có libass)</label>
       </section>
 
       <section class="set-sec" id="set-data-sec">
         <h4>Dữ liệu trên máy</h4>
         <div id="set-data-info" class="hint"></div>
         <div class="hint">Xoá file mp3, phụ đề, video lồng tiếng và file tải lên do ứng dụng tạo ra. Không xoá mô hình nhận dạng giọng nói, logo, kênh đã lưu và cài đặt.</div>
-        <div><button id="set-clear" class="btn secondary small" type="button">🗑 Xoá file đã tạo</button></div>
+        <div><button id="set-clear" class="btn secondary small" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg?v=2#ui-trash"/></svg>Xoá file đã tạo</button></div>
       </section>
     </div>
   </dialog>
@@ -604,7 +619,7 @@
       </div>
       <div id="dt-url" class="dlg-url"></div>
       <div id="dt-subs" class="subs">
-        <button id="dt-subs-btn" class="btn secondary small" type="button">📝 Phụ đề &amp; bản dịch</button>
+        <button id="dt-subs-btn" class="btn secondary small" type="button">Phụ đề &amp; bản dịch</button>
         <div id="dt-subs-box">
           <div class="subs-head">
             <div class="subs-tabs" role="group" aria-label="Ngôn ngữ phụ đề">
@@ -613,7 +628,7 @@
             </div>
             <div class="subs-tools">
               <button id="st-srt" class="btn secondary small" type="button">Tải .srt</button>
-              <button id="st-copy" class="btn secondary small" type="button" aria-label="Sao chép phụ đề" title="Sao chép phụ đề"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg#ui-copy"/></svg></button>
+              <button id="st-copy" class="btn secondary small" type="button" aria-label="Sao chép phụ đề" title="Sao chép phụ đề"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg?v=2#ui-copy"/></svg></button>
             </div>
           </div>
           <div id="st-info" class="hint"></div>
@@ -621,9 +636,9 @@
         </div>
       </div>
       <div class="result-actions">
-        <button id="dt-analyze" class="btn" type="button">Phân tích &amp; tải</button>
+        <button id="dt-analyze" class="btn" type="button">Lấy thông tin &amp; tải</button>
         <a id="dt-open" class="btn secondary" target="_blank" rel="noopener noreferrer">Mở trên nền tảng</a>
-        <button id="dt-copy" class="btn secondary" type="button" aria-label="Sao chép link" title="Sao chép link"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg#ui-link"/></svg></button>
+        <button id="dt-copy" class="btn secondary" type="button" aria-label="Sao chép link" title="Sao chép link"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg?v=2#ui-link"/></svg></button>
         <button id="dt-save" class="btn secondary" type="button" aria-label="Lưu kênh" title="Lưu kênh">☆</button>
       </div>
     </div>
@@ -691,7 +706,7 @@
       svg.setAttribute("class", "logo");
       svg.setAttribute("aria-hidden", "true");
       const use = document.createElementNS(NS, "use");
-      use.setAttribute("href", `icons.svg#${key}`);
+      use.setAttribute("href", `icons.svg?v=2#${key}`);
       svg.appendChild(use);
       return svg;
     }
@@ -890,7 +905,7 @@
     /* ----- Phân tích ----- */
     function setBusy(busy) {
       $("btn").disabled = busy;
-      $("btn").textContent = busy ? "Đang phân tích..." : "Phân tích";
+      $("btn").textContent = busy ? "Đang lấy thông tin..." : "Lấy thông tin";
       $("loading").style.display = busy ? "block" : "none";
     }
 
@@ -904,11 +919,11 @@
       }
 
       if (detectPlatform(url) === "Kuaishou") {
-        return showError("Kuaishou (快手) sắp được hỗ trợ, hiện chưa phân tích được link này.");
+        return showError("Kuaishou (快手) sắp được hỗ trợ, hiện chưa lấy được thông tin link này.");
       }
 
       setBusy(true);
-      const prog = mainProgress.start(`Đang phân tích video trên ${detectPlatform(url)}...`);
+      const prog = mainProgress.start(`Đang lấy thông tin video trên ${detectPlatform(url)}...`);
       try {
         const res = await fetch("/api/analyze", {
           method: "POST",
@@ -930,7 +945,7 @@
       }
     }
 
-    let lastAnalysis = null;   // kết quả phân tích gần nhất, dùng cho tab "Chỉnh sửa"
+    let lastAnalysis = null;   // kết quả lấy thông tin gần nhất, dùng cho tab "Chỉnh sửa"
 
     function render(data) {
       lastAnalysis = data;
@@ -947,7 +962,7 @@
       fnEl.textContent = "Đang tạo tên file...";
       $("fname-copy").disabled = true;
       const named = makeFileName(data.title).then((slug) => {
-        if ($("title").dataset.token !== token) return;   // đã phân tích link khác
+        if ($("title").dataset.token !== token) return;   // đã lấy thông tin link khác
         const name = `${slug}.${data.ext || "mp4"}`;
         fnEl.textContent = name;
         if (!split) $("download").setAttribute("download", name);
@@ -1024,7 +1039,7 @@
         $("tracks").appendChild(a);
       }
       $("copy").dataset.url = data.direct_url;
-      $("result").style.display = "block";
+      $("result").style.display = "grid";
       return named;   // để nơi gọi biết khi nào tên file đã xong
     }
 
@@ -1135,8 +1150,21 @@
       try { localStorage.setItem("clipnest-theme", root.dataset.theme); } catch {}
     });
 
+    // Tiêu đề và mô tả ngắn của từng tab (hiện ở đầu trang)
+    const PAGE_META = {
+      flow: ["Quy trình", "Dán một link để tự dịch tên, mô tả và lồng tiếng sang nhiều ngôn ngữ, hoặc ghép tiếng có sẵn vào video khác."],
+      link: ["Tải video", "Dán link để xem thông tin và tải video về, tối đa 1080p."],
+      discover: ["Khám phá", "Tìm video theo chủ đề ở Việt Nam và Trung Quốc."],
+      saved: ["Kênh đã lưu", "Mở nhanh video mới nhất của các kênh bạn quan tâm."],
+      edit: ["Chỉnh sửa video", "Cắt đoạn, xoá chữ và logo gốc, thêm phụ đề và logo của bạn rồi xuất file."],
+    };
     function showTab(name) {
       const tabs = { link: "tab-link", flow: "tab-flow", discover: "tab-discover", saved: "tab-saved", edit: "tab-edit" };
+      const [pageTitle, pageDesc] = PAGE_META[name] || PAGE_META.flow;
+      $("page-title").textContent = pageTitle;
+      $("page-desc").textContent = pageDesc;
+      $("platforms").hidden = !(name === "link" || name === "flow");
+      $("guide").style.display = name === "link" ? "" : "none";
       for (const [key, id] of Object.entries(tabs)) {
         $(id).setAttribute("aria-selected", String(key === name));
       }
@@ -1145,10 +1173,9 @@
       $("discover-panel").style.display = name === "discover" ? "block" : "none";
       $("saved-panel").style.display = name === "saved" ? "block" : "none";
       if (name === "edit" && ed.inFlow) wfUnmountEditor();
-      const inFlow = name === "flow" && ed.inFlow;
+      const inFlow = name === "flow" && !!ed.inFlow;
       $("edit-panel").style.display = name === "edit" || inFlow ? "block" : "none";
       $("form").style.display = link ? "" : "none";
-      $("guide-h").style.display = $("guide-steps").style.display = link ? "" : "none";   // hướng dẫn nói về ô Phân tích, chỉ đúng ở tab Dán link
       $("detected").parentElement.style.display = link ? "" : "none";
       if (!link) {
         $("error").style.display = "none";
@@ -1413,7 +1440,7 @@
       const btn = $("dt-subs-btn");
       btn.style.display = "";
       btn.disabled = false;
-      btn.textContent = "📝 Phụ đề & bản dịch";
+      btn.textContent = "Phụ đề & bản dịch";
     }
 
     // Nội dung của từng tab: "src" = bản gốc, "vi" = tiếng Việt (có sẵn, hoặc dịch máy)
@@ -1505,7 +1532,7 @@
       } catch (e) {
         prog.fail();
         btn.disabled = false;
-        btn.textContent = "📝 Phụ đề & bản dịch";
+        btn.textContent = "Phụ đề & bản dịch";
         toast(e.message);
       }
     }
@@ -2221,7 +2248,7 @@
       }
       laneTrack(
         "tl-audio",
-        ed.source === "subs" ? "Không có tiếng" : ed.mute ? "Đã tắt tiếng" : ($("e-audio").selectedOptions[0]?.textContent || "Tiếng gốc"),
+        ed.source === "subs" ? "Không có âm thanh" : ed.mute ? "Đã bỏ âm thanh" : ($("e-audio").selectedOptions[0]?.textContent || "Tiếng gốc"),
         "audio" + (ed.mute ? " muted" : "")
       );
       $("e-start-l").textContent = edTime(ed.start);
@@ -2360,7 +2387,7 @@
       const a = lastAnalysis;
       setEditError("");
       if (!a || !(a.proxy_url || (a.split && a.split.video.proxy_url))) {
-        $("pv-empty").textContent = "Chưa có video nào. Hãy phân tích một link ở tab \"Dán link\" rồi bấm nút ✂ ở phần kết quả.";
+        $("pv-empty").textContent = "Chưa có video nào. Hãy lấy thông tin một link ở tab \"Tải video\" rồi bấm nút ✂ ở phần kết quả.";
         return;
       }
       resetMedia();
@@ -2371,7 +2398,7 @@
       populateAudioChoices(a);
       if (a.split) pa.src = a.split.audio.proxy_url;
       syncMute();
-      setSourceInfo(a.title || "Video vừa phân tích");
+      setSourceInfo(a.title || "Video vừa lấy thông tin");
       if (!$("e-name").value) $("e-name").value = slugify(a.title || "") || "video";
       afterSourceChange(a.duration || 0);
     }
@@ -2382,7 +2409,7 @@
       ed.source = "subs";
       ed.upload = null;
       populateAudioChoices(null);
-      $("pv-empty").textContent = "Chế độ chỉ phụ đề: nạp phụ đề ở khung bên phải rồi chỉnh và xuất file .srt.";
+      $("pv-empty").textContent = "Chế độ chỉ phụ đề: lấy phụ đề ở khung bên phải rồi chỉnh và xuất file .srt.";
       setSourceInfo("");
       if ($("e-sub-src").value === "none") $("e-sub-src").value = "file";
       afterSourceChange(ed.cues.length ? Math.max(...ed.cues.map((c) => c[0] + c[1])) : 0);
@@ -2508,7 +2535,7 @@
       const cues = parseSubtitleFile(await file.text());
       if (!cues.length) { $("e-sub-info").textContent = "Không đọc được dòng phụ đề nào trong file này."; return; }
       ed.fileCues = cues;
-      $("e-sub-info").textContent = `Đọc được ${cues.length} dòng phụ đề. Bấm "Nạp phụ đề".`;
+      $("e-sub-info").textContent = `Đọc được ${cues.length} dòng phụ đề. Bấm "Lấy phụ đề".`;
       if (!$("e-name").value) $("e-name").value = slugify(file.name.replace(/\.[^.]+$/, "")) || "phu_de";
     });
 
@@ -2567,7 +2594,7 @@
         updateOverlay();
         return;
       }
-      const prog = mainProgress.start("Đang nạp phụ đề...");
+      const prog = mainProgress.start("Đang lấy phụ đề...");
       try {
         const got = await fetchEditCues(choice, prog);
         ed.cues = got.cues.map((c) => [c[0], c[1], c[2]]);   // bản sao để sửa mà không đổi bản gốc đã lưu
@@ -2577,7 +2604,7 @@
         else renderCues();
         updateOverlay();
         $("e-sub-info").textContent = `Đã nạp ${ed.cues.length} dòng. Bấm vào khối vàng trên timeline để sửa.`;
-        prog.end("Đã nạp phụ đề");
+        prog.end("Đã lấy phụ đề");
       } catch (e) {
         prog.fail();
         setEditError(e.message);
@@ -2700,7 +2727,7 @@
     });
 
     /* --- Che chữ gốc --- */
-    const REGION_MODES = { blur: "Làm mờ", box: "Hộp đen", delogo: "Xoá logo (nội suy)" };
+    const REGION_MODES = { blur: "Làm mờ", box: "Che đen", delogo: "Xoá logo" };
     const REGION_MAX = 6;
 
     function renderRegions() {
@@ -2750,7 +2777,7 @@
         ico.setAttribute("viewBox", "0 0 24 24");
         ico.setAttribute("aria-hidden", "true");
         const use = document.createElementNS(NS, "use");
-        use.setAttribute("href", "icons.svg#ui-x");
+        use.setAttribute("href", "icons.svg?v=2#ui-x");
         ico.appendChild(use);
         del.appendChild(ico);
         del.addEventListener("click", () => { ed.regions.splice(i, 1); renderRegions(); });
@@ -2791,7 +2818,7 @@
         list.appendChild(span);
       });
       $("e-reg-note").textContent = ed.regions.some((r) => r.mode === "delogo")
-        ? "Xoá logo (nội suy) hợp với logo nhỏ ở góc; chữ lớn hoặc dài nên dùng làm mờ / hộp đen."
+        ? "Chế độ Xoá logo hợp với logo nhỏ ở góc; chữ lớn hoặc dài nên dùng làm mờ hoặc che đen."
         : "";
       for (const id of ["e-reg-auto", "e-reg-sub", "e-reg-logo"]) $(id).disabled = ed.regions.length >= REGION_MAX;
       updateOverlay();
@@ -2807,19 +2834,19 @@
       if (!video || !video.ref) return setEditError("Hãy chọn nguồn video trước.");
       const btn = $("e-reg-auto");
       btn.disabled = true;
-      const prog = mainProgress.start("Đang tìm chữ/logo trong video...");
+      const prog = mainProgress.start("Đang nhận diện chữ và logo...");
       try {
         const res = await fetch("/api/edit/detect-regions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ video }) });
         let data = {};
         try { data = await res.json(); } catch {}
-        if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Không phân tích được video");
+        if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Không đọc được video");
         const found = (data.regions || []).slice(0, REGION_MAX - ed.regions.length);
         for (const r of found) ed.regions.push({ x: r.x, y: r.y, w: r.w, h: r.h, mode: r.mode, label: r.label, start: 0, end: null });
         renderRegions();
         $("e-reg-note").textContent = found.length
           ? `Đã thêm ${found.length} vùng gợi ý. Đây chỉ là đoán từ khung hình mẫu, hãy kéo chỉnh cho khớp rồi xem trước.`
           : "Không thấy phụ đề cứng hay logo rõ ràng. Bạn có thể thêm vùng thủ công.";
-        prog.end("Đã phân tích xong");
+        prog.end("Nhận diện xong");
       } catch (e) {
         prog.fail();
         setEditError(e.message);
@@ -2888,7 +2915,7 @@
         document.querySelector('input[name="e-submode"][value="file"]').checked = true;
       }
       $("e-burn-note").textContent = ed.status && !ed.status.burn && ed.cues.length
-        ? "Phụ đề cố định trên video cần ffmpeg có libass; ffmpeg trên máy bạn chưa có nên chỉ nhúng mềm hoặc xuất file .srt riêng."
+        ? "Phụ đề cứng cần ffmpeg có libass; ffmpeg trên máy bạn chưa có nên chỉ dùng phụ đề mềm hoặc xuất file .srt riêng."
         : "";
       $("e-output").parentElement.style.display = ed.source === "subs" ? "none" : "";
       $("e-precise").parentElement.style.display = ed.source === "subs" ? "none" : "";
@@ -2909,7 +2936,7 @@
       if (!ed.status.enabled) return;
       if (!ed.source) {
         if (lastAnalysis) useAnalysisSource();
-        else $("pv-empty").textContent = "Chọn nguồn ở phía trên: video vừa phân tích, tải file lên, hoặc chỉ phụ đề.";
+        else $("pv-empty").textContent = "Chọn nguồn ở phía trên: video vừa lấy thông tin, tải file lên, hoặc chỉ phụ đề.";
       }
       renderTimeline();
       refreshEditForm();
@@ -2951,7 +2978,7 @@
           precise: $("e-precise").checked,
           mute: ed.mute,
         };
-        if (ed.mute && body.output !== "mp4" && !subsOnly) throw new Error("Đang tắt tiếng nên không thể xuất âm thanh. Hãy bỏ tắt tiếng hoặc xuất mp4.");
+        if (ed.mute && body.output !== "mp4" && !subsOnly) throw new Error("Đang bỏ âm thanh nên không thể xuất mp3/m4a. Hãy bật lại âm thanh hoặc xuất mp4.");
         if (ed.source === "analysis") {
           if (a.split) {
             body.video = { kind: "token", ref: a.split.video.proxy_url };
@@ -2964,7 +2991,7 @@
           body.video = { kind: "upload", ref: ed.upload.id };
         }
         if (ed.cues.length) body.subtitles = { mode: subsOnly ? "file" : eSubMode(), lang: ed.cueLang, cues: ed.cues };
-        else if ($("e-sub-src").value !== "none" || subsOnly) throw new Error("Chưa có phụ đề: hãy bấm \"Nạp phụ đề\" trước.");
+        else if ($("e-sub-src").value !== "none" || subsOnly) throw new Error("Chưa có phụ đề: hãy bấm \"Lấy phụ đề\" trước.");
         if (ed.logo && body.output === "mp4" && !subsOnly) {
           if (ed.logo.saved) ed.logo.id = await registerSavedLogo();
           body.logo = {
@@ -3141,7 +3168,7 @@
       };
       const top = document.createElement("div");
       top.className = "result-actions";
-      for (const [key, label] of [["zip", "Tải tất cả (.zip gồm mp3 và phụ đề)"], ["video", "Tải video nhiều luồng tiếng (mp4)"]]) {
+      for (const [key, label] of [["zip", "Tải tất cả (.zip gồm mp3 và phụ đề)"], ["video", "Tải video nhiều bản tiếng (mp4)"]]) {
         const a = link(key, label, "dl");
         if (a) top.appendChild(a);
       }
@@ -3167,7 +3194,7 @@
       setErr("");
       $("dub-result").textContent = "";
       const langs = [...$("dub-langs").querySelectorAll("input:checked")].map((i) => i.value);
-      if (!a || !(a.proxy_url || (a.split && a.split.video.proxy_url))) return setErr("Chưa có video để lồng tiếng. Hãy phân tích một link trước (chỉ chạy được khi dùng trên máy cá nhân).");
+      if (!a || !(a.proxy_url || (a.split && a.split.video.proxy_url))) return setErr("Chưa có video để lồng tiếng. Hãy lấy thông tin một link trước (chỉ chạy được khi dùng trên máy cá nhân).");
       if (!langs.length) return setErr("Hãy chọn ít nhất một ngôn ngữ.");
       const prog = mainProgress.start("Đang chuẩn bị lồng tiếng...");
       dub.busy = true;
@@ -3266,7 +3293,7 @@
       const promise = (async () => {
         const res = await fetch("/api/analyze", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url }) });
         const a = await jsonOrEmpty(res);
-        if (!res.ok) throw new Error(a.detail || "Không phân tích được link");
+        if (!res.ok) throw new Error(a.detail || "Không lấy được thông tin link");
         return a;
       })();
       const entry = { url, promise };
@@ -3533,7 +3560,7 @@
       let step = 0;
       try {
         // 1. Phân tích
-        wfStep(0, "run", "Đang phân tích...");
+        wfStep(0, "run", "Đang lấy thông tin...");
         const a = await wfAnalyze(url);
         if (!(a.proxy_url || (a.split && a.split.video.proxy_url))) throw new Error("Quy trình chỉ chạy được khi dùng trên máy cá nhân (cần tải qua server).");
         wfShowPreview(a);
@@ -3664,14 +3691,14 @@
         const go = document.createElement("button");
         go.type = "button";
         go.className = "btn small";
-        go.textContent = "▶ Chạy tiếp";
+        go.textContent = "Chạy tiếp";
         go.addEventListener("click", () => wfResume(id, go));
         acts.appendChild(go);
       }
       const del = document.createElement("button");
       del.type = "button";
       del.className = "btn secondary small";
-      del.textContent = "🗑 Xoá quy trình này";
+      del.textContent = "Xoá quy trình này";
       del.addEventListener("click", () => wfPurge(id));
       acts.appendChild(del);
       box.append(t, acts);
@@ -3680,7 +3707,7 @@
     function wfPauseReset() {
       $("wf-pause").hidden = true;
       $("wf-pause").disabled = false;
-      $("wf-pause").textContent = "⏸ Tạm dừng";
+      $("wf-pause").textContent = "Tạm dừng";
     }
     $("wf-pause").addEventListener("click", () => {
       if (!wf.jobId) return;
@@ -3695,7 +3722,7 @@
       if (!url) return toast("Quy trình cũ không lưu link, hãy dán lại link rồi chạy lại");
       btn.disabled = true;
       setWfError("");
-      wfStep(3, "run", "Đang phân tích lại link...");
+      wfStep(3, "run", "Đang lấy thông tin lại link...");
       try {
         wfAnalysis = null;
         const a = await wfAnalyze(url);
@@ -3760,7 +3787,7 @@
         const del = document.createElement("button");
         del.type = "button";
         del.className = "btn secondary small";
-        del.textContent = "🗑";
+        del.textContent = "Xoá";
         del.title = "Xoá quy trình và file của nó";
         del.setAttribute("aria-label", "Xoá quy trình này");
         del.addEventListener("click", () => wfPurge(it.id));
@@ -3887,7 +3914,7 @@
       ico.setAttribute("class", "ico");
       ico.setAttribute("viewBox", "0 0 24 24");
       const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
-      use.setAttribute("href", "icons.svg#ui-copy");
+      use.setAttribute("href", "icons.svg?v=2#ui-copy");
       ico.appendChild(use);
       b.appendChild(ico);
       b.addEventListener("click", async () => {
@@ -3930,7 +3957,7 @@
       chip.className = "wf-detect";
       chip.textContent = det ? `✓ Ngôn ngữ video: ${langLabel(det.lang)} (theo ${det.by})` : "Chưa xác định được ngôn ngữ của video";
       box.appendChild(chip);
-      const note = wf.info.isVi ? (wf.info.defLang ? `Video đã là tiếng Việt: dùng tiếng lồng ${langLabel(wf.info.defLang)} làm luồng mặc định, tiếng gốc xếp sau.` : "Video đã là tiếng Việt: giữ nguyên tiếng gốc làm luồng mặc định.") : wf.info.dropOrig ? "Video tiếng Trung: đã bỏ tiếng gốc, chỉ còn tiếng Việt." : "";
+      const note = wf.info.isVi ? (wf.info.defLang ? `Video đã là tiếng Việt: dùng tiếng lồng ${langLabel(wf.info.defLang)} làm tiếng mặc định, tiếng gốc xếp sau.` : "Video đã là tiếng Việt: giữ nguyên tiếng gốc làm tiếng mặc định.") : wf.info.dropOrig ? "Video tiếng Trung: đã bỏ tiếng gốc, chỉ còn tiếng Việt." : "";
       if (note) { const n = document.createElement("div"); n.className = "hint"; n.textContent = note; box.appendChild(n); }
       const url = (key) => `/api/dub/jobs/${st.id}/files/${encodeURIComponent(key)}`;
 
@@ -3979,7 +4006,7 @@
         const clean = document.createElement("button");
         clean.type = "button";
         clean.className = "btn secondary small";
-        clean.textContent = "🗑 Xoá file đã tạo";
+        clean.textContent = "Xoá file đã tạo";
         clean.title = "Xoá tác vụ và toàn bộ file mp3, phụ đề, video của quy trình này khỏi máy";
         clean.addEventListener("click", () => wfPurge(st.id));
         dl.appendChild(clean);
@@ -4106,7 +4133,7 @@
       ico.setAttribute("class", "ico");
       ico.setAttribute("viewBox", "0 0 24 24");
       const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
-      use.setAttribute("href", "icons.svg#ui-x");
+      use.setAttribute("href", "icons.svg?v=2#ui-x");
       ico.appendChild(use);
       del.appendChild(ico);
       del.addEventListener("click", () => { if ($("sw-clips").children.length > 1) row.remove(); });
@@ -4127,7 +4154,7 @@
       if (!detectPlatform(url)) throw new Error(`Link không thuộc nền tảng được hỗ trợ: ${url}`);
       const res = await fetch("/api/analyze", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url }) });
       const a = await jsonOrEmpty(res);
-      if (!res.ok) throw new Error(a.detail || "Không phân tích được link");
+      if (!res.ok) throw new Error(a.detail || "Không lấy được thông tin link");
       if (!(a.proxy_url || (a.split && a.split.video.proxy_url))) throw new Error("Chỉ chạy được khi dùng trên máy cá nhân (cần tải qua server).");
       return a;
     }
@@ -4300,7 +4327,7 @@
       applySettings();
     }
 
-    // Đưa giá trị cài đặt vào các biểu mẫu đã có (quy trình 1, khung lồng tiếng ở tab Dán link)
+    // Đưa giá trị cài đặt vào các biểu mẫu đã có (quy trình 1, khung lồng tiếng ở tab Tải video)
     function applySettings() {
       for (const r of document.querySelectorAll('input[name="wf-gender"]')) r.checked = r.value === settings.gender;
       $("dub-gender").value = settings.gender;
@@ -4370,7 +4397,7 @@
         ico.setAttribute("class", "ico");
         ico.setAttribute("viewBox", "0 0 24 24");
         const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
-        use.setAttribute("href", "icons.svg#ui-volume");
+        use.setAttribute("href", "icons.svg?v=2#ui-volume");
         ico.appendChild(use);
         play.appendChild(ico);
         sel.addEventListener("change", () => {

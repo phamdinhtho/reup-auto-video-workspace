@@ -71,7 +71,7 @@ uvicorn backend.dev:app --host 127.0.0.1 --port 8000 --reload
 
 ### 5. Kiểm tra nhanh
 
-- Mở http://127.0.0.1:8000, dán một link video rồi bấm "Phân tích".
+- Mở http://127.0.0.1:8000, dán một link video rồi bấm "Lấy thông tin".
 - http://127.0.0.1:8000/docs là trang thử API tự động của FastAPI.
 - `curl http://127.0.0.1:8000/api/edit/status` trả `{"enabled":true,...}` nếu ffmpeg đã sẵn sàng.
 

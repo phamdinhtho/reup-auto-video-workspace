@@ -336,7 +336,7 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False) -> None:
         want_video = bool(v is not None and done_tracks and (req.mux_video or req.render))
         if want_video:
             _check_cancel(job)
-            job["stage"] = "Đang render video (lồng tiếng + phụ đề)..." if req.render else "Đang ghép các luồng tiếng vào video..."
+            job["stage"] = "Đang xuất video (lồng tiếng + phụ đề)..." if req.render else "Đang ghép các bản tiếng vào video..."
             cmd = [FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", *_ffmpeg_in(str(v[0])), "-i", str(v[0])]
             n = 1
             orig_idx = None
@@ -351,7 +351,7 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False) -> None:
             # Render: tiếng lồng đứng trước (mặc định), tiếng gốc xếp sau (trừ video gốc tiếng Việt); bình thường thì ngược lại
             burn = req.render and req.burn_subs and done_tracks
             if burn and "subtitles" not in _ffmpeg_filters():
-                raise RuntimeError("ffmpeg trên máy chưa hỗ trợ phụ đề cố định trên video (thiếu libass).")
+                raise RuntimeError("ffmpeg trên máy chưa hỗ trợ phụ đề cứng (thiếu libass).")
             if burn:
                 style = "FontSize=18,Outline=2,Shadow=0,MarginV=24"
                 cmd += ["-filter_complex", f"[0:v:0]subtitles={done_tracks[0][0]}.srt:force_style='{style}'[vout]", "-map", "[vout]"]

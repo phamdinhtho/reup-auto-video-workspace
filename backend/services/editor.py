@@ -78,13 +78,13 @@ def _region_filter(r, i: int, src: str, width: int, height: int, offset: float, 
     w = min(int(r.w * width) // 2 * 2, width - margin - x) // 2 * 2
     h = min(int(r.h * height) // 2 * 2, height - margin - y) // 2 * 2
     if w < 8 or h < 8:
-        raise HTTPException(400, "Vùng che chữ quá nhỏ hoặc nằm ngoài khung hình")
+        raise HTTPException(400, "Vùng xoá chữ/logo quá nhỏ hoặc nằm ngoài khung hình")
     # Đoạn áp dụng: thời gian trong bộ lọc tính từ điểm cắt đầu nên trừ offset
     t0, t1 = max(0.0, r.start - offset), (None if r.end is None else r.end - offset)
     if t1 is not None and t1 <= t0:
-        raise HTTPException(400, "Đoạn che chữ không hợp lệ (điểm cuối phải sau điểm đầu)")
+        raise HTTPException(400, "Đoạn áp dụng của vùng xoá chữ/logo không hợp lệ (điểm cuối phải sau điểm đầu)")
     if length and t0 >= length:
-        raise HTTPException(400, "Có vùng che chữ nằm ngoài đoạn video đã chọn")
+        raise HTTPException(400, "Có vùng xoá chữ/logo nằm ngoài đoạn video đã chọn")
     if t1 is not None and length and t1 >= length:
         t1 = None
     if t0 <= 0 and t1 is None:
@@ -149,7 +149,7 @@ def _build_ffmpeg(job_dir: Path, req: EditJob, v, a, length: float | None, width
     burn = bool(req.subtitles and req.subtitles.mode == "burn")
     soft = bool(req.subtitles and req.subtitles.mode == "soft")
     if burn and "subtitles" not in _ffmpeg_filters():
-        raise HTTPException(400, "ffmpeg trên máy chưa hỗ trợ phụ đề cố định trên video (thiếu libass). Hãy chọn nhúng phụ đề mềm.")
+        raise HTTPException(400, "ffmpeg trên máy chưa hỗ trợ phụ đề cứng (thiếu libass). Hãy chọn phụ đề mềm hoặc xuất file .srt riêng.")
 
     # Đầu vào phụ: logo rồi phụ đề mềm
     logo_idx = sub_idx = None
@@ -169,7 +169,7 @@ def _build_ffmpeg(job_dir: Path, req: EditJob, v, a, length: float | None, width
     steps, src = [], "[0:v:0]"
     if req.regions:
         if not width or not height:
-            raise HTTPException(400, "Không đọc được kích thước hình để che chữ")
+            raise HTTPException(400, "Không đọc được kích thước hình để xoá chữ/logo")
         for i, r in enumerate(req.regions):
             steps.append(_region_filter(r, i, src, width, height, req.start, length))
             src = f"[r{i}]"

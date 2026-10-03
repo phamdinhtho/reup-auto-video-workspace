@@ -137,7 +137,7 @@ def _resolve_source(src: EditSource | None):
     with _download_lock:
         entry = _download_tokens.get(token)
     if not entry or time.time() - entry[2] > DOWNLOAD_TTL:
-        raise HTTPException(404, "Link nguồn đã hết hạn, hãy phân tích lại video.")
+        raise HTTPException(404, "Link nguồn đã hết hạn, hãy bấm Lấy thông tin lại.")
     return entry[0], entry[1], None
 
 

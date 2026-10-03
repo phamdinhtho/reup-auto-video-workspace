@@ -36,9 +36,9 @@ async def api_analyze(req: AnalyzeRequest):
         if "cookies" in str(e).lower() and platform == "Douyin":
             raise HTTPException(
                 422,
-                "Douyin cần cookie để phân tích video. Hãy cấu hình cookie Douyin (xem docs/cai-dat.md, mục Cookie).",
+                "Douyin cần cookie để lấy thông tin video. Hãy cấu hình cookie Douyin (xem docs/cai-dat.md, mục Cookie).",
             )
-        raise HTTPException(422, f"Không phân tích được video: {e}")
+        raise HTTPException(422, f"Không lấy được thông tin video: {e}")
     if not data["direct_url"] and not data["split"]:
         raise HTTPException(
             422,

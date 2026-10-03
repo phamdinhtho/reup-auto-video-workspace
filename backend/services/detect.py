@@ -63,7 +63,7 @@ def detect_regions(src: str, duration: float, width: int, height: int) -> list[d
     with ThreadPoolExecutor(4) as pool:
         raw = [f for f in pool.map(lambda t: _grab(src, t, w, h), times) if f]
     if len(raw) < 6:
-        raise HTTPException(422, "Không lấy đủ khung hình mẫu để phân tích")
+        raise HTTPException(422, "Không lấy đủ khung hình mẫu để nhận diện")
     F = np.stack([np.frombuffer(f, np.uint8).reshape(h, w) for f in raw]).astype(np.float32)
 
     gx = np.abs(np.diff(F, axis=2, prepend=F[:, :, :1]))
