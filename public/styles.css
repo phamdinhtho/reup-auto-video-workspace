@@ -565,3 +565,5 @@ dialog#settings { width: min(680px, calc(100% - 32px)); }
 .set-voice select { min-width: 0; width: 100%; }
 .set-voice .btn[aria-busy="true"] .ico { animation: icon-pulse 1s ease-in-out infinite; }
 @media (max-width: 480px) { .set-voice { grid-template-columns: 1fr auto; } .set-voice > span { grid-column: 1 / -1; } }
+.set-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 4px; }
+.set-head .btn { flex: none; }
