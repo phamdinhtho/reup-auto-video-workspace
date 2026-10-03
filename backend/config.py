@@ -18,4 +18,5 @@ PLATFORMS = {
     "Facebook": ("facebook.com", "fb.watch", "fb.com"),
     "Douyin": ("douyin.com", "iesdouyin.com"),
     "Bilibili": ("bilibili.com", "b23.tv"),
+    "Kuaishou": ("kuaishou.com", "chenzhongtech.com", "gifshow.com"),
 }

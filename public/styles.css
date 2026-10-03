@@ -254,7 +254,7 @@ footer { margin-top: 28px; text-align: center; color: var(--muted); font-size: 1
 #detected { align-self: center; }
 
 /* ---------- Giao diện theo nền tảng ----------
-   Phần tử có data-platform="youtube|tiktok|facebook|douyin|bilibili" sẽ đổi tông màu cho
+   Phần tử có data-platform="youtube|tiktok|facebook|douyin|bilibili|kuaishou" sẽ đổi tông màu cho
    chính nó và mọi phần tử con (khung chính, badge, chip, dòng profile...). */
 :root {
   --p-accent: var(--primary);
@@ -269,12 +269,14 @@ footer { margin-top: 28px; text-align: center; color: var(--muted); font-size: 1
 [data-platform="facebook"] { --p-accent: #1877f2; --p-btn: #1664d9; --p-btn-hover: #1253b8; --p-bg: #dbeafe; --p-fg: #1d4ed8; --p-stripe: #1877f2; }
 [data-platform="douyin"]   { --p-accent: #161823; --p-btn: #1f2937; --p-btn-hover: #111827; --p-bg: #e5e7eb; --p-fg: #111827; --p-stripe: linear-gradient(90deg, #161823, #25f4ee 55%, #fe2c55); }
 [data-platform="bilibili"] { --p-accent: #fb7299; --p-btn: #db2777; --p-btn-hover: #be185d; --p-bg: #ffe4ee; --p-fg: #be185d; --p-stripe: linear-gradient(90deg, #00a1d6, #fb7299); }
+[data-platform="kuaishou"] { --p-accent: #ff4906; --p-btn: #ea580c; --p-btn-hover: #c2410c; --p-bg: #ffedd5; --p-fg: #c2410c; --p-stripe: linear-gradient(90deg, #ff4906, #ffb300); }
 @media (prefers-color-scheme: dark) {
   [data-platform="youtube"]  { --p-accent: #ff5a5a; --p-bg: #3b1215; --p-fg: #fca5a5; }
   [data-platform="tiktok"]   { --p-accent: #ff6b8b; --p-bg: #3b1220; --p-fg: #fda4af; }
   [data-platform="facebook"] { --p-accent: #5aa0ff; --p-bg: #172554; --p-fg: #93c5fd; }
   [data-platform="douyin"]   { --p-accent: #d1d5db; --p-btn: #374151; --p-btn-hover: #4b5563; --p-bg: #262626; --p-fg: #e5e5e5; }
   [data-platform="bilibili"] { --p-accent: #ff8fb1; --p-bg: #3b1230; --p-fg: #f9a8d4; }
+  [data-platform="kuaishou"] { --p-accent: #ff7a45; --p-bg: #3b1d0f; --p-fg: #fdba74; }
 }
 
 .chip[data-platform], .badge[data-platform] { background: var(--p-bg); color: var(--p-fg); }

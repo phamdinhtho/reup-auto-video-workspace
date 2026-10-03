@@ -17,7 +17,7 @@ async def api_analyze(req: AnalyzeRequest):
     url = req.url.strip()
     platform = detect_platform(url)
     if not platform:
-        raise HTTPException(400, "Link không thuộc YouTube, TikTok, Facebook, Douyin hoặc Bilibili")
+        raise HTTPException(400, "Link không thuộc YouTube, TikTok, Facebook, Douyin, Bilibili hoặc Kuaishou")
     try:
         data = await run_in_threadpool(analyze_video, url, platform)
     except Exception as e:
