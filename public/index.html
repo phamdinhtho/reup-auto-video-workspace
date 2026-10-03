@@ -956,7 +956,9 @@
         r.checked = i === 0;
         r.autocomplete = "off";
         const sp = document.createElement("span");
-        sp.textContent = label;
+        const logo = logoEl(value);
+        if (logo) sp.appendChild(logo);
+        sp.appendChild(document.createTextNode(label));
         lab.append(r, sp);
         box.appendChild(lab);
       });
