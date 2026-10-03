@@ -8,9 +8,20 @@
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+  <div class="topbar">
+    <div class="topbar-in">
+      <a class="brand" href="/" aria-label="ClipNest, về trang chủ">ClipNest</a>
+      <nav class="tabs" role="tablist" aria-label="Chức năng">
+        <button class="tab" id="tab-link" role="tab" aria-selected="true" type="button">Dán link</button>
+        <button class="tab" id="tab-discover" role="tab" aria-selected="false" type="button">Khám phá</button>
+        <button class="tab" id="tab-saved" role="tab" aria-selected="false" type="button">Kênh đã lưu</button>
+        <button class="tab" id="tab-edit" role="tab" aria-selected="false" type="button">Chỉnh sửa</button>
+      </nav>
+    </div>
+  </div>
   <div class="wrap">
     <header>
-      <h1>ClipNest</h1>
+      <h2>Tải, chỉnh sửa và lồng tiếng video</h2>
       <p>Dán link, xem thông tin video và tải về tối đa 1080p.</p>
       <div class="platforms">
         <span class="chip" data-platform="youtube"><svg class="logo" aria-hidden="true"><use href="icons.svg#youtube"/></svg>YouTube</span>
@@ -24,12 +35,6 @@
 
     <main>
       <section id="main-card" class="card">
-        <div class="tabs" role="tablist">
-          <button class="tab" id="tab-link" role="tab" aria-selected="true" type="button">Dán link</button>
-          <button class="tab" id="tab-discover" role="tab" aria-selected="false" type="button">Khám phá</button>
-          <button class="tab" id="tab-saved" role="tab" aria-selected="false" type="button">Kênh đã lưu</button>
-          <button class="tab" id="tab-edit" role="tab" aria-selected="false" type="button">Chỉnh sửa</button>
-        </div>
 
         <div id="pbar" class="pbar" role="progressbar" aria-label="Tiến trình xử lý" aria-busy="true" hidden>
           <div class="pbar-track"><div class="pbar-fill"></div></div>
