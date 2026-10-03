@@ -29,6 +29,25 @@ Lý do: serverless của Vercel giới hạn thời gian chạy, kích thước 
 
 Khi chạy trên máy (có ffmpeg), server được phép xử lý file: phát lại file từ CDN để ép tải về với đúng tên, dựng video (cắt, ghép hình và tiếng, chèn logo, phụ đề), nhận dạng giọng nói và tạo bản lồng tiếng. Các tính năng này tự tắt trên Vercel vì không phù hợp với serverless.
 
+## Yêu cầu cấu hình máy Mac
+
+| Hạng mục | Tối thiểu (tải video) | Khuyến nghị (chỉnh sửa, lồng tiếng) |
+|---|---|---|
+| Hệ điều hành | macOS 11 Big Sur trở lên | macOS 13 Ventura trở lên |
+| Chip | Intel hoặc Apple Silicon (M1/M2/M3/M4) | Apple Silicon (dựng video và nhận dạng giọng nói nhanh hơn rõ rệt) |
+| RAM | 4 GB | 8 GB trở lên |
+| Ổ đĩa trống | 1 GB (Python, thư viện) | 5 GB trở lên (file video tạm, mô hình nhận dạng giọng nói small ~470 MB hoặc base ~150 MB) |
+| Python | 3.10 trở lên (khuyến nghị 3.12 hoặc 3.13) | như cột trái |
+| Phần mềm khác | `git` | `git`, `ffmpeg` (kèm `ffprobe`, có bộ lọc `subtitles`/libass nếu muốn đốt phụ đề lên hình), tuỳ chọn `whisper-cpp` |
+| Mạng | Cần kết nối Internet ổn định (phân tích link, tải video, dịch, giọng đọc edge-tts) | như cột trái |
+| Trình duyệt | Safari, Chrome hoặc Edge bản mới | như cột trái |
+
+Ghi chú:
+
+- Chỉ tải video thì máy rất nhẹ vì file video đi thẳng từ CDN về trình duyệt, không qua server.
+- Tab Chỉnh sửa, Lồng tiếng và nhận dạng giọng nói chạy ffmpeg và whisper.cpp ngay trên máy nên cần RAM, CPU và ổ đĩa như cột khuyến nghị. Thiếu `ffmpeg` thì các tab này tự tắt, phần còn lại vẫn dùng bình thường.
+- Cổng `8000` phải còn trống (đổi bằng `PORT=9000 ./run-mac.sh`).
+
 ## Chạy thử trên máy (macOS)
 
 Cần **Python 3.10 trở lên** (bản `python3` có sẵn của macOS thường chỉ là 3.9, quá cũ), `git`, và tuỳ chọn `ffmpeg`. Cài một lần theo một trong hai cách:
