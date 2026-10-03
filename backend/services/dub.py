@@ -228,7 +228,7 @@ def _run_dub_job(jid: str, req: DubJob, v, a) -> None:
                     orig_idx = 0
             for _, _, _, m4a in done_tracks:
                 cmd += ["-i", str(m4a)]
-            # Render: tiếng lồng đứng trước (mặc định), tiếng gốc xếp sau; bình thường thì ngược lại
+            # Render: tiếng lồng đứng trước (mặc định), tiếng gốc xếp sau (trừ video gốc tiếng Việt); bình thường thì ngược lại
             burn = req.render and req.burn_subs and done_tracks
             if burn and "subtitles" not in _ffmpeg_filters():
                 raise RuntimeError("ffmpeg trên máy chưa hỗ trợ đốt phụ đề (thiếu libass).")
@@ -241,7 +241,9 @@ def _run_dub_job(jid: str, req: DubJob, v, a) -> None:
             if orig_idx is not None:
                 orig = (f"{orig_idx}:a:0?", DUB_LANGS.get(src_lang or "", ("", "", "und", ""))[2], "Tiếng gốc")
             dubs = [(f"{n + k}:a:0", iso3, f"{label} (lồng tiếng)") for k, (_, iso3, label, _) in enumerate(done_tracks)]
-            order = (dubs + ([orig] if orig else [])) if req.render else (([orig] if orig else []) + dubs)
+            # Video đã là tiếng Việt thì tiếng gốc vẫn là luồng mặc định
+            dubs_first = req.render and src_lang != "vi"
+            order = (dubs + ([orig] if orig else [])) if dubs_first else (([orig] if orig else []) + dubs)
             for k, (spec, iso3, title) in enumerate(order):
                 cmd += ["-map", spec, f"-metadata:s:a:{k}", f"language={iso3}", f"-metadata:s:a:{k}", f"title={title}"]
             vok = (not burn) and (((v[2] or {}).get("vcodec") in ("h264", "hevc", "av1", "mpeg4")) if v[2] else v[1] == "mp4")

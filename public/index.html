@@ -77,6 +77,7 @@
           <div id="wf-notes" class="hint"></div>
           <ol id="wf-steps" class="wf-steps" hidden>
             <li><span class="wf-dot"></span><div><b>Phân tích link</b><small></small></div></li>
+            <li><span class="wf-dot"></span><div><b>Phát hiện ngôn ngữ của video (nghe âm thanh)</b><small></small></div></li>
             <li><span class="wf-dot"></span><div><b>Dịch tên và mô tả sang tiếng Việt, đặt tên file</b><small></small></div></li>
             <li><span class="wf-dot"></span><div><b>Lời gốc, dịch và lồng tiếng các ngôn ngữ</b><small></small></div></li>
           </ol>
@@ -2829,6 +2830,20 @@
       return force || langs.includes("vi") ? ["vi", ...rest] : rest;
     }
 
+    const LANG_FLAGS = { vi: "🇻🇳", en: "🇬🇧", zh: "🇨🇳", yue: "🇭🇰", ja: "🇯🇵", ko: "🇰🇷", fr: "🇫🇷", de: "🇩🇪", es: "🇪🇸", pt: "🇧🇷", ru: "🇷🇺", th: "🇹🇭", id: "🇮🇩", it: "🇮🇹", ar: "🇸🇦", hi: "🇮🇳", tr: "🇹🇷", pl: "🇵🇱", nl: "🇳🇱", ms: "🇲🇾" };
+    function langLabel(code) {
+      const known = dub.status && dub.status.languages.find((l) => l.code === code);
+      return `${LANG_FLAGS[code] || "🌐"} ${known ? known.name : code === "yue" ? "Tiếng Quảng Đông" : code}`;
+    }
+    // Đoán ngôn ngữ theo chữ viết của tiêu đề/mô tả (dự phòng khi chưa có bộ nhận dạng giọng nói)
+    function guessLangFromText(t) {
+      if (/[\u3040-\u30ff]/.test(t)) return "ja";
+      if (/[\uac00-\ud7af]/.test(t)) return "ko";
+      if (/[\u4e00-\u9fff]/.test(t)) return "zh";
+      if (/[ăđơưạảẹẻẽịỉĩọỏõụủũỳỵỷỹầấậẩẫềếệểễồốộổỗờớợởỡừứựửữ]/i.test(t)) return "vi";
+      return null;
+    }
+
     /* ----- Quy trình tự động: phân tích → dịch tên/mô tả → lời gốc, dịch, lồng tiếng → (chỉnh sửa) → tải ----- */
     const wf = { built: false, busy: false, cancelled: false, jobId: null, result: null, edited: null, sourceId: null, info: null };
 
@@ -2937,7 +2952,7 @@
       $("wf-run").disabled = true;
       $("wf-cancel").hidden = false;
       $("wf-steps").hidden = false;
-      for (let i = 0; i < 3; i++) wfStep(i, "pending", "");
+      for (let i = 0; i < 4; i++) wfStep(i, "pending", "");
       const prog = mainProgress.start("Đang chạy quy trình...");
       let step = 0;
       try {
@@ -2948,49 +2963,77 @@
         if (!res.ok) throw new Error(a.detail || "Không phân tích được link");
         if (!(a.proxy_url || (a.split && a.split.video.proxy_url))) throw new Error("Quy trình chỉ chạy được khi dùng trên máy cá nhân (cần tải qua server).");
         wfStep(0, "done", `${a.platform} · ${a.title || "(không có tiêu đề)"}`);
-        // 2. Tên và mô tả tiếng Việt, tên file
+        // 2. Phát hiện ngôn ngữ: nghe âm thanh; không có bộ nhận dạng thì theo phụ đề, rồi đoán theo tiêu đề/mô tả
         step = 1;
-        wfStep(1, "run", "Đang dịch...");
-        prog.set("Đang dịch tên và mô tả...");
-        const meta = await wfTranslateMeta(a.title, a.description);
-        const base = slugify(meta.title) || slugify(a.title || "") || "video";
-        wf.info = { cn: isCnPlatform(a.platform), platform: a.platform, title: a.title || "", titleVi: meta.title, descOrig: a.description || "", descVi: meta.description, base };
-        wfStep(1, "done", base);
-        // 3. Lời gốc → dịch → lồng tiếng
-        step = 2;
+        wfStep(1, "run", "Đang tìm phụ đề và nghe âm thanh...");
+        prog.set("Đang phát hiện ngôn ngữ của video...");
         let cues = null, srcLang = null;
         if (a.platform === "YouTube") {
-          wfStep(2, "run", "Đang tìm phụ đề của video...");
           try {
             const r = await fetch("/api/subtitles?" + new URLSearchParams({ url }));
             const d = await jsonOrEmpty(r);
             if (r.ok && d.source && d.source.cues.length) { cues = d.source.cues; srcLang = d.source.lang; }
           } catch {}
         }
+        let det = null;
+        if (sttReady(dub.status)) {
+          try {
+            const r = await fetch("/api/stt/detect", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(analysisSources(a)) });
+            const d = await jsonOrEmpty(r);
+            if (r.ok && d.lang) det = { lang: d.lang.split("-")[0], by: "âm thanh", p: d.p };
+          } catch {}
+        }
+        if (!det && srcLang) det = { lang: srcLang.split("-")[0], by: "phụ đề" };
+        if (!det) {
+          const g = guessLangFromText(`${a.title || ""} ${a.description || ""}`);
+          if (g) det = { lang: g, by: "tiêu đề/mô tả (chỉ là ước đoán)" };
+        }
+        const known = det ? det.lang : null;
+        const isVi = known === "vi";
+        // Video tiếng Trung (hoặc không rõ nhưng đến từ nền tảng Trung Quốc): bỏ tiếng gốc, thay bằng tiếng Việt
+        const dropOrig = known ? ["zh", "yue"].includes(known) : isCnPlatform(a.platform);
+        wfStep(1, "done", det ? `${langLabel(det.lang)} · theo ${det.by}${det.p ? `, tin cậy ${Math.round(det.p * 100)}%` : ""}` : "Không xác định được ngôn ngữ");
+        // 3. Tên và mô tả tiếng Việt, tên file (video đã là tiếng Việt thì giữ nguyên)
+        step = 2;
+        wfStep(2, "run", "Đang dịch...");
+        prog.set("Đang dịch tên và mô tả...");
+        const meta = isVi ? { title: a.title || "", description: a.description || "" } : await wfTranslateMeta(a.title, a.description);
+        const base = slugify(meta.title) || slugify(a.title || "") || "video";
+        wf.info = { det, dropOrig, isVi, platform: a.platform, title: a.title || "", titleVi: meta.title, descOrig: a.description || "", descVi: meta.description, base };
+        wfStep(2, "done", base);
+        // 4. Lời gốc → dịch → lồng tiếng
+        step = 3;
+        const targets = isVi ? langs.filter((l) => l !== "vi") : viFirst(langs, dropOrig);
+        if (!targets.length) {
+          wfStep(3, "done", "Video đã là tiếng Việt, giữ nguyên làm mặc định (không cần lồng tiếng)");
+          wf.result = { id: null, files: [], result: { langs: [], lines: 0 } };
+          renderWfResult();
+          prog.end("Quy trình hoàn tất");
+          return;
+        }
         if (!cues && !sttReady(dub.status)) throw new Error("Video không có phụ đề và máy chưa có bộ nhận dạng giọng nói (xem docs/tinh-nang.md, mục Lồng tiếng).");
         const render = $("wf-render").checked;
-        const cn = isCnPlatform(a.platform);
-        if (cn) wfStep(2, "run", "Video Trung Quốc: sẽ bỏ tiếng gốc, thay bằng tiếng Việt...");
+        if (dropOrig) wfStep(3, "run", "Video tiếng Trung: sẽ bỏ tiếng gốc, thay bằng tiếng Việt...");
         const body = {
           ...analysisSources(a),
           cues,
-          src_lang: srcLang,
-          langs: viFirst(langs, cn),
+          src_lang: srcLang || known,
+          langs: targets,
           gender: document.querySelector('input[name="wf-gender"]:checked').value,
-          keep_original: !cn,
+          keep_original: !dropOrig,
           make_zip: true,
           render,
           burn_subs: render && $("wf-burn").checked,
           duration: a.duration || null,
           name: base,
         };
-        wfStep(2, "run", "Đang bắt đầu...");
+        wfStep(3, "run", "Đang bắt đầu...");
         const jr = await fetch("/api/dub/jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
         const job = await jsonOrEmpty(jr);
         if (!jr.ok) throw new Error(typeof job.detail === "string" ? job.detail : "Không tạo được tác vụ lồng tiếng");
         wf.jobId = job.id;
-        const st = await pollJob(job.id, { set: (t, p) => { prog.set(t, p); wfStep(2, "run", t); } }, () => wf.cancelled);
-        wfStep(2, "done", `${st.result.langs.length} ngôn ngữ, ${st.result.lines} dòng`);
+        const st = await pollJob(job.id, { set: (t, p) => { prog.set(t, p); wfStep(3, "run", t); } }, () => wf.cancelled);
+        wfStep(3, "done", `${st.result.langs.length} ngôn ngữ, ${st.result.lines} dòng`);
         wf.result = st;
         renderWfResult();
         prog.end("Quy trình hoàn tất");
@@ -3067,14 +3110,21 @@
       box.textContent = "";
       if (!st || !wf.info) return;
       const files = Object.fromEntries((st.files || []).map((f) => [f.key, f.name]));
+      const det = wf.info.det;
+      const chip = document.createElement("div");
+      chip.className = "wf-detect";
+      chip.textContent = det ? `✓ Ngôn ngữ video: ${langLabel(det.lang)} (theo ${det.by})` : "Chưa xác định được ngôn ngữ của video";
+      box.appendChild(chip);
+      const note = wf.info.isVi ? "Video đã là tiếng Việt: giữ nguyên tiếng gốc làm luồng mặc định." : wf.info.dropOrig ? "Video tiếng Trung: đã bỏ tiếng gốc, chỉ còn tiếng Việt." : "";
+      if (note) { const n = document.createElement("div"); n.className = "hint"; n.textContent = note; box.appendChild(n); }
       const url = (key) => `/api/dub/jobs/${st.id}/files/${encodeURIComponent(key)}`;
 
       // Chỉnh sửa (chèn logo...)
-      if (files.video) {
+      if (st.id && files.video) {
         const sec = wfSection("Chỉnh sửa");
         const hint = document.createElement("div");
         hint.className = "hint";
-        hint.textContent = (wf.info.cn ? "Video Trung Quốc: đã bỏ tiếng gốc, chỉ còn tiếng Việt. " : "") + "Mở video đã lồng tiếng trong tab Chỉnh sửa để chèn logo, cắt đoạn, sửa phụ đề... rồi xuất. Xuất xong bấm \"Về Quy trình\" để tải.";
+        hint.textContent = "Mở video đã lồng tiếng trong tab Chỉnh sửa để chèn logo, cắt đoạn, sửa phụ đề... rồi xuất. Xuất xong bấm \"Về Quy trình\" để tải.";
         const b = document.createElement("button");
         b.type = "button";
         b.className = "btn";
@@ -3085,7 +3135,7 @@
       }
 
       // Tải xuống
-      const dl = wfSection("Tải xuống");
+      const dl = st.id ? wfSection("Tải xuống") : document.createElement("div");
       const top = document.createElement("div");
       top.className = "result-actions";
       if (wf.edited) top.appendChild(wfLink(`/api/edit/jobs/${wf.edited.id}/file`, "Video đã chỉnh sửa", wf.edited.name));
@@ -3105,7 +3155,7 @@
         list.appendChild(row);
       }
       dl.appendChild(list);
-      box.appendChild(dl);
+      if (st.id) box.appendChild(dl);
 
       // Tên và mô tả tiếng Việt để sao chép
       const meta = wfSection("Tên và mô tả để đăng");

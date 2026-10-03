@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import tempfile
 import uuid
 
 import yt_dlp
@@ -139,6 +140,46 @@ def _transcribe(job: dict, src: str, lo: float = 0.0, hi: float = 100.0):
     if not cues:
         raise RuntimeError("Không nhận dạng được lời nói nào trong video (có thể chỉ có nhạc hoặc tiếng ồn).")
     return lang, cues
+
+
+API_LANG_NAMES = {
+    "vietnamese": "vi", "chinese": "zh", "english": "en", "japanese": "ja", "korean": "ko", "french": "fr",
+    "german": "de", "spanish": "es", "portuguese": "pt", "russian": "ru", "thai": "th", "indonesian": "id",
+    "italian": "it", "arabic": "ar", "hindi": "hi", "turkish": "tr", "polish": "pl", "dutch": "nl", "malay": "ms",
+}
+
+
+def _detect_language(src: str) -> dict:
+    """Nghe 30 giây đầu của nguồn để đoán ngôn ngữ nói; trả {"lang": mã, "p": độ tin cậy hoặc None}."""
+    if not _stt_api_configured() and not (WHISPER_BIN and _whisper_model_path().exists()):
+        raise RuntimeError("Chưa có bộ nhận dạng giọng nói: cài whisper.cpp và tải mô hình, hoặc cấu hình TRANSCRIBE_API_KEY.")
+    tmp = EDIT_DIR / "tmp"
+    tmp.mkdir(parents=True, exist_ok=True)
+    work = Path(tempfile.mkdtemp(dir=tmp))
+    try:
+        wav = work / "a.wav"
+        out = subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", *_ffmpeg_in(src), "-t", "30",
+                              "-i", src, "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(wav)],
+                             capture_output=True, text=True, timeout=120)
+        if out.returncode != 0 or not wav.exists():
+            raise RuntimeError("Không lấy được âm thanh từ video: " + (out.stderr or "")[-200:])
+        if _stt_api_configured():
+            base = os.environ.get("TRANSCRIBE_API_BASE", "https://api.openai.com/v1").rstrip("/")
+            body, ctype = _multipart({"model": os.environ.get("TRANSCRIBE_MODEL", "whisper-1"), "response_format": "verbose_json"},
+                                     "file", "a.wav", wav.read_bytes(), "audio/wav")
+            req = Request(base + "/audio/transcriptions", data=body, method="POST",
+                          headers={"Authorization": "Bearer " + os.environ["TRANSCRIBE_API_KEY"], "Content-Type": ctype})
+            with yt_dlp.YoutubeDL({"quiet": True, "cachedir": False, "socket_timeout": 120}) as ydl:
+                name = str(json.loads(ydl.urlopen(req).read().decode()).get("language") or "").lower()
+            return {"lang": API_LANG_NAMES.get(name) or (name if len(name) == 2 else None), "p": None}
+        res = subprocess.run([WHISPER_BIN, "-m", str(_whisper_model_path()), "-f", str(wav), "-dl",
+                              "-t", str(max(2, (os.cpu_count() or 4) - 1))], capture_output=True, text=True, timeout=180)
+        m = re.search(r"auto-detected language:\s*(\w+)\s*\(p\s*=\s*([0-9.]+)\)", (res.stderr or "") + (res.stdout or ""))
+        if not m:
+            raise RuntimeError("Không phát hiện được ngôn ngữ (có thể chỉ có nhạc hoặc tiếng ồn).")
+        return {"lang": m.group(1), "p": round(float(m.group(2)), 2)}
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
 
 
 def _run_stt_job(job: dict, src: str) -> None:
