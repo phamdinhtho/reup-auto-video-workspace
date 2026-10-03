@@ -340,12 +340,12 @@ footer { margin-top: 28px; text-align: center; color: var(--muted); font-size: 1
 .prow[data-platform] .avatar { box-shadow: 0 0 0 2px var(--p-accent); }
 
 /* ---------- Khung chi tiết video ---------- */
-dialog#detail {
+dialog#detail, dialog#settings {
   width: min(560px, calc(100% - 32px)); max-height: calc(100% - 32px); padding: 0;
   border: 1px solid var(--border); border-radius: 14px; background: var(--surface); color: var(--text);
   box-shadow: 0 20px 60px rgba(0, 0, 0, .35); overflow: auto;
 }
-dialog#detail::backdrop { background: rgba(0, 0, 0, .55); }
+dialog#detail::backdrop, dialog#settings::backdrop { background: rgba(0, 0, 0, .55); }
 .dlg-inner { position: relative; padding: 16px; }
 .dlg-inner::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 4px; background: var(--p-stripe); }
 .dlg-inner h3 { margin: 14px 0 4px; font-size: 18px; line-height: 1.35; word-break: break-word; }
@@ -556,3 +556,12 @@ body.editor-in-flow .wf-edit-slot .ed-toolbar .ed-lab { display: none; }
   .tab-t { display: none; }
   .tab[aria-selected="true"] .tab-t { display: inline; }
 }
+
+dialog#settings { width: min(680px, calc(100% - 32px)); }
+.set-sec { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 10px; }
+.set-sec h4 { margin: 0; font-size: 16px; }
+.set-voices { display: flex; flex-direction: column; gap: 6px; }
+.set-voice { display: grid; grid-template-columns: 150px 1fr auto; gap: 8px; align-items: center; }
+.set-voice select { min-width: 0; width: 100%; }
+.set-voice .btn[aria-busy="true"] .ico { animation: icon-pulse 1s ease-in-out infinite; }
+@media (max-width: 480px) { .set-voice { grid-template-columns: 1fr auto; } .set-voice > span { grid-column: 1 / -1; } }

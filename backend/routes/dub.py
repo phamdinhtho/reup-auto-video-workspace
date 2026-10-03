@@ -4,12 +4,12 @@ import os
 from pathlib import Path
 import threading
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 
 from backend.schemas import DubJob
-from backend.services.dub import DUB_LANGS, DUB_MAX_LANGS, _run_dub_job, _tts_installed
+from backend.services.dub import DUB_LANGS, DUB_MAX_LANGS, DUB_RATE_LIMIT, DUB_SAMPLES, _list_voices, _pick_voice, _run_dub_job, _synthesize_sample, _tts_installed, _voice_ok
 from backend.services.jobs import EDITOR_ENABLED, _edit_jobs, _new_job, _require_editor, _resolve_source, _upload_from_file
 from backend.services.stt import WHISPER_BIN, _stt_api_configured, _whisper_model_path
 
@@ -31,6 +31,50 @@ async def api_dub_status():
     }
 
 
+@router.get("/api/dub/voices")
+async def api_dub_voices():
+    """Các giọng đọc của edge-tts, gom theo mã ngôn ngữ của dự án."""
+    if not _tts_installed():
+        raise HTTPException(503, "Chưa cài edge-tts. Chạy: pip install -r requirements-local.txt")
+    try:
+        voices = await _list_voices()
+    except Exception:
+        raise HTTPException(502, "Không lấy được danh sách giọng đọc (cần mạng).")
+    out = {}
+    for lang, (_, locale, _, _) in DUB_LANGS.items():
+        prefix = locale.split("-")[0]
+        out[lang] = [{"name": v["ShortName"], "locale": v["Locale"], "gender": v["Gender"]}
+                     for v in voices if v["Locale"].split("-")[0] == prefix]
+    return out
+
+
+@router.get("/api/dub/sample")
+async def api_dub_sample(lang: str, voice: str = "", gender: str = Query("Female", pattern="^(Female|Male)$"),
+                         rate: int = Query(0, ge=-DUB_RATE_LIMIT, le=DUB_RATE_LIMIT)):
+    """Đọc một câu mẫu để nghe thử giọng (không cần video)."""
+    _require_editor()
+    if not _tts_installed():
+        raise HTTPException(503, "Chưa cài edge-tts. Chạy: pip install -r requirements-local.txt")
+    if lang not in DUB_LANGS:
+        raise HTTPException(400, "Ngôn ngữ không được hỗ trợ")
+    try:
+        voices = await _list_voices()
+    except Exception:
+        raise HTTPException(502, "Không lấy được danh sách giọng đọc (cần mạng).")
+    if voice and not _voice_ok(voices, lang, voice):
+        raise HTTPException(400, "Giọng đọc không hợp lệ")
+    name = voice or _pick_voice(voices, DUB_LANGS[lang][1], gender)
+    if not name:
+        raise HTTPException(404, "Không có giọng đọc cho ngôn ngữ này")
+    try:
+        audio = await _synthesize_sample(DUB_SAMPLES[lang], name, rate)
+    except Exception:
+        raise HTTPException(502, "Không tạo được giọng đọc mẫu (cần mạng).")
+    if not audio:
+        raise HTTPException(502, "Không tạo được giọng đọc mẫu.")
+    return Response(audio, media_type="audio/mpeg", headers={"Cache-Control": "no-store"})
+
+
 @router.post("/api/dub/jobs")
 async def api_dub_create(req: DubJob):
     _require_editor()
@@ -40,6 +84,8 @@ async def api_dub_create(req: DubJob):
         raise HTTPException(400, f"Chọn từ 1 đến {DUB_MAX_LANGS} ngôn ngữ")
     if any(l not in DUB_LANGS for l in req.langs):
         raise HTTPException(400, "Ngôn ngữ không được hỗ trợ")
+    if any(k not in DUB_LANGS for k in (req.voices or {})):
+        raise HTTPException(400, "Ngôn ngữ của giọng đọc không được hỗ trợ")
     v = _resolve_source(req.video)
     a = _resolve_source(req.audio)
     if not v and not a:

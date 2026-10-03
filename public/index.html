@@ -21,6 +21,7 @@
         <button class="tab" id="tab-saved" role="tab" aria-selected="false" type="button" title="Kênh đã lưu"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg#ui-bookmark"/></svg><span class="tab-t">Kênh đã lưu</span></button>
         <button class="tab" id="tab-edit" role="tab" aria-selected="false" type="button" title="Chỉnh sửa"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg#ui-scissors"/></svg><span class="tab-t">Chỉnh sửa</span></button>
       </nav>
+      <button id="settings-btn" class="theme-btn" type="button" aria-label="Cài đặt" title="Cài đặt"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg#ui-gear"/></svg></button>
       <button id="theme-btn" class="theme-btn" type="button" aria-label="Đổi giao diện sáng/tối" title="Đổi giao diện sáng/tối">
         <svg class="i-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
         <svg class="i-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
@@ -481,6 +482,40 @@
       Chỉ dùng cho nội dung của bạn hoặc nội dung được phép tải. Video thuộc bản quyền của người đăng.
     </footer>
   </div>
+
+  <dialog id="settings" aria-labelledby="st-title">
+    <div class="dlg-inner">
+      <button id="set-close" class="dlg-close" type="button" aria-label="Đóng">&times;</button>
+      <h3 id="st-title">Cài đặt</h3>
+      <div class="hint">Lưu ngay trong trình duyệt này và áp dụng cho toàn bộ trang.</div>
+
+      <section class="set-sec">
+        <h4>Giọng đọc</h4>
+        <div class="fgroup"><span class="flabel" id="set-gender-l">Giọng mặc định</span>
+          <div id="set-gender" class="seg" role="radiogroup" aria-labelledby="set-gender-l">
+            <label><input type="radio" name="set-gender" value="Female"><span>Giọng nữ</span></label>
+            <label><input type="radio" name="set-gender" value="Male"><span>Giọng nam</span></label>
+          </div>
+        </div>
+        <label class="e-field">Tốc độ đọc <b id="set-rate-l">0%</b>
+          <input id="set-rate" type="range" min="-30" max="30" step="5" value="0" autocomplete="off">
+        </label>
+        <div class="hint">Chọn giọng riêng cho từng ngôn ngữ (bỏ trống thì tự chọn theo giọng nữ/nam), bấm loa để nghe thử câu mẫu.</div>
+        <div id="set-voices" class="set-voices"></div>
+        <div id="set-voices-note" class="hint"></div>
+      </section>
+
+      <section class="set-sec">
+        <h4>Mặc định cho toàn trang</h4>
+        <div class="fgroup"><span class="flabel" id="set-langs-l">Ngôn ngữ lồng tiếng và phụ đề</span>
+          <div id="set-langs" class="seg" role="group" aria-labelledby="set-langs-l"></div>
+        </div>
+        <label class="check"><input id="set-render" type="checkbox" autocomplete="off"> Render video có tiếng lồng</label>
+        <label class="check"><input id="set-burn" type="checkbox" autocomplete="off"> Đốt phụ đề lên hình (cần ffmpeg có libass)</label>
+        <button id="set-reset" class="btn secondary small" type="button">Đặt lại mặc định</button>
+      </section>
+    </div>
+  </dialog>
 
   <dialog id="detail" aria-labelledby="dt-title">
     <div class="dlg-inner">
@@ -2781,7 +2816,7 @@
           cb.addEventListener("change", () => {
             if ($("dub-langs").querySelectorAll("input:checked").length > 6) { cb.checked = false; toast("Tối đa 6 ngôn ngữ"); }
           });
-          cb.checked = l.code === "vi";           // mặc định tiếng Việt
+          cb.checked = settings.langs.includes(l.code);
           lab.append(cb, document.createTextNode(l.name));
           $("dub-langs").appendChild(lab);
         }
@@ -2793,6 +2828,7 @@
         if (!s.whisper && !s.stt_api) notes.push("Video không có phụ đề cần bộ nhận dạng giọng nói: chạy brew install whisper-cpp (hoặc cấu hình TRANSCRIBE_API_KEY).");
         else notes.push("Đã có whisper.cpp nhưng chưa có mô hình nhận dạng.");
       }
+      applySettings();
       $("dub-notes").textContent = notes.join(" ");
       $("dub-model").style.display = s.enabled && s.whisper && !s.model && !s.stt_api ? "" : "none";
       $("dub-form").style.display = s.enabled && s.tts ? "" : "none";
@@ -2894,6 +2930,8 @@
           src_lang: srcLang,
           langs: viFirst(langs, isCnPlatform(a.platform)),
           gender: $("dub-gender").value,
+          voices: settings.voices,
+          rate: settings.rate,
           keep_original: !isCnPlatform(a.platform),
           make_zip: $("dub-zip").checked,
           mux_video: $("dub-mux").checked,
@@ -2983,7 +3021,7 @@
           const cb = document.createElement("input");
           cb.type = "checkbox";
           cb.value = l.code;
-          cb.checked = l.code === "vi";
+          cb.checked = settings.langs.includes(l.code);
           const sp = document.createElement("span");
           sp.textContent = l.name;
           lab.append(cb, sp);
@@ -3001,6 +3039,7 @@
       $("wf-burn").disabled = !ed.status.burn;
       $("wf-notes").textContent = notes.join(" ");
       $("wf-form").style.display = s.enabled && s.tts ? "" : "none";
+      applySettings();
       if (wf.result) renderWfResult();
     }
 
@@ -3133,6 +3172,8 @@
           src_lang: srcLang || known,
           langs: targets,
           gender: document.querySelector('input[name="wf-gender"]:checked').value,
+          voices: settings.voices,
+          rate: settings.rate,
           keep_original: !dropOrig,
           make_zip: true,
           render,
@@ -3566,6 +3607,186 @@
       box.appendChild(meta);
     }
 
+
+    /* ----- Cài đặt (giọng đọc, giá trị mặc định): lưu ở localStorage, áp dụng cho toàn trang ----- */
+    const SETTINGS_KEY = "clipnest-settings";
+    const SETTINGS_DEFAULT = { gender: "Female", rate: 0, voices: {}, langs: ["vi"], render: true, burn: false };
+    function loadSettings() {
+      let o = {};
+      try { o = JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {}; } catch {}
+      const s = { ...SETTINGS_DEFAULT, voices: {}, langs: [...SETTINGS_DEFAULT.langs] };
+      if (o.gender === "Female" || o.gender === "Male") s.gender = o.gender;
+      if (Number.isFinite(o.rate)) s.rate = Math.max(-30, Math.min(30, Math.round(o.rate)));
+      if (o.voices && typeof o.voices === "object") for (const [k, v] of Object.entries(o.voices)) if (typeof v === "string") s.voices[k] = v;
+      if (Array.isArray(o.langs) && o.langs.length) s.langs = o.langs.filter((l) => typeof l === "string");
+      if (typeof o.render === "boolean") s.render = o.render;
+      if (typeof o.burn === "boolean") s.burn = o.burn;
+      return s;
+    }
+    const settings = loadSettings();
+    function saveSettings() {
+      try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch {}
+      applySettings();
+    }
+
+    // Đưa giá trị cài đặt vào các biểu mẫu đã có (quy trình 1, khung lồng tiếng ở tab Dán link)
+    function applySettings() {
+      for (const r of document.querySelectorAll('input[name="wf-gender"]')) r.checked = r.value === settings.gender;
+      $("dub-gender").value = settings.gender;
+      $("wf-render").checked = settings.render;
+      if (!$("wf-burn").disabled) $("wf-burn").checked = settings.burn;
+      for (const cb of $("wf-langs").querySelectorAll("input")) cb.checked = settings.langs.includes(cb.value);
+      let n = 0;                                                    // khung lồng tiếng chỉ cho tối đa 6 ngôn ngữ
+      for (const cb of $("dub-langs").querySelectorAll("input")) cb.checked = settings.langs.includes(cb.value) && ++n <= 6;
+    }
+
+    // Giọng đọc từng ngôn ngữ và nghe thử
+    const setVoices = { data: null, audio: null, busyBtn: null };
+    function voiceLabel(v) {
+      const short = v.name.split("-").slice(2).join("-").replace(/Neural$/, "");
+      return `${short} · ${v.locale} · ${v.gender === "Female" ? "nữ" : "nam"}`;
+    }
+
+    function stopSample() {
+      if (setVoices.audio) { setVoices.audio.pause(); setVoices.audio = null; }
+      if (setVoices.busyBtn) { setVoices.busyBtn.removeAttribute("aria-busy"); setVoices.busyBtn = null; }
+    }
+
+    function playSample(lang, voice, btn) {
+      stopSample();
+      const params = new URLSearchParams({ lang, voice: voice || "", gender: settings.gender, rate: String(settings.rate) });
+      const audio = new Audio(`/api/dub/sample?${params}`);
+      setVoices.audio = audio;
+      setVoices.busyBtn = btn;
+      btn.setAttribute("aria-busy", "true");
+      audio.addEventListener("playing", () => btn.removeAttribute("aria-busy"));
+      audio.addEventListener("ended", stopSample);
+      audio.addEventListener("error", () => { stopSample(); toast("Không nghe thử được (cần mạng và edge-tts)"); });
+      audio.play().catch(() => {});
+    }
+
+    function buildSettingsVoices() {
+      const box = $("set-voices");
+      box.textContent = "";
+      const langs = (dub.status && dub.status.languages) || [];
+      for (const l of langs) {
+        const row = document.createElement("div");
+        row.className = "set-voice";
+        const name = document.createElement("span");
+        name.textContent = langLabel(l.code);
+        const sel = document.createElement("select");
+        sel.setAttribute("aria-label", `Giọng đọc ${l.name}`);
+        const auto = document.createElement("option");
+        auto.value = "";
+        auto.textContent = "Tự chọn theo giọng nữ/nam";
+        sel.appendChild(auto);
+        for (const v of (setVoices.data && setVoices.data[l.code]) || []) {
+          const o = document.createElement("option");
+          o.value = v.name;
+          o.textContent = voiceLabel(v);
+          sel.appendChild(o);
+        }
+        sel.value = settings.voices[l.code] || "";
+        if (sel.value !== (settings.voices[l.code] || "")) sel.value = "";
+        const play = document.createElement("button");
+        play.type = "button";
+        play.className = "btn secondary small";
+        play.setAttribute("aria-label", `Nghe thử ${l.name}`);
+        play.title = "Nghe thử";
+        const ico = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        ico.setAttribute("class", "ico");
+        ico.setAttribute("viewBox", "0 0 24 24");
+        const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+        use.setAttribute("href", "icons.svg#ui-volume");
+        ico.appendChild(use);
+        play.appendChild(ico);
+        sel.addEventListener("change", () => {
+          if (sel.value) settings.voices[l.code] = sel.value; else delete settings.voices[l.code];
+          saveSettings();
+        });
+        play.addEventListener("click", () => playSample(l.code, sel.value, play));
+        row.append(name, sel, play);
+        box.appendChild(row);
+      }
+    }
+
+    function buildSettingsLangs() {
+      const box = $("set-langs");
+      box.textContent = "";
+      for (const l of (dub.status && dub.status.languages) || []) {
+        const lab = document.createElement("label");
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.value = l.code;
+        cb.checked = settings.langs.includes(l.code);
+        cb.addEventListener("change", () => {
+          const picked = [...box.querySelectorAll("input:checked")].map((i) => i.value);
+          if (!picked.length) { cb.checked = true; toast("Giữ ít nhất một ngôn ngữ"); return; }
+          settings.langs = picked;
+          saveSettings();
+        });
+        const sp = document.createElement("span");
+        sp.textContent = l.name;
+        lab.append(cb, sp);
+        box.appendChild(lab);
+      }
+    }
+
+    function syncSettingsForm() {
+      for (const r of document.querySelectorAll('input[name="set-gender"]')) r.checked = r.value === settings.gender;
+      $("set-rate").value = settings.rate;
+      $("set-rate-l").textContent = `${settings.rate > 0 ? "+" : ""}${settings.rate}%`;
+      $("set-render").checked = settings.render;
+      $("set-burn").checked = settings.burn;
+      $("set-burn").disabled = !(ed.status && ed.status.burn);
+      buildSettingsLangs();
+      buildSettingsVoices();
+    }
+
+    async function openSettings() {
+      if (!dub.status) await loadDubStatus();
+      if (!ed.status) {
+        try { ed.status = await (await fetch("/api/edit/status")).json(); } catch { ed.status = { enabled: false, burn: false }; }
+      }
+      syncSettingsForm();
+      $("settings").showModal();
+      const ready = dub.status.enabled && dub.status.tts;
+      $("set-voices-note").textContent = ready ? "" : "Nghe thử và chọn giọng chỉ dùng khi chạy trên máy cá nhân, đã cài ffmpeg và edge-tts.";
+      $("set-voices").hidden = !ready;
+      if (ready && !setVoices.data) {
+        $("set-voices-note").textContent = "Đang tải danh sách giọng...";
+        try {
+          const res = await fetch("/api/dub/voices");
+          if (!res.ok) throw new Error();
+          setVoices.data = await res.json();
+          $("set-voices-note").textContent = "";
+          buildSettingsVoices();
+        } catch {
+          $("set-voices-note").textContent = "Không tải được danh sách giọng (cần mạng). Vẫn nghe thử được giọng tự chọn.";
+        }
+      }
+    }
+    $("settings-btn").addEventListener("click", openSettings);
+    $("set-close").addEventListener("click", () => $("settings").close());
+    $("settings").addEventListener("close", stopSample);
+    for (const r of document.querySelectorAll('input[name="set-gender"]')) {
+      r.addEventListener("change", () => { settings.gender = r.value; saveSettings(); });
+    }
+    $("set-rate").addEventListener("input", () => {
+      settings.rate = Number($("set-rate").value);
+      $("set-rate-l").textContent = `${settings.rate > 0 ? "+" : ""}${settings.rate}%`;
+      saveSettings();
+    });
+    $("set-render").addEventListener("change", () => { settings.render = $("set-render").checked; saveSettings(); });
+    $("set-burn").addEventListener("change", () => { settings.burn = $("set-burn").checked; saveSettings(); });
+    $("set-reset").addEventListener("click", () => {
+      Object.assign(settings, SETTINGS_DEFAULT, { voices: {}, langs: [...SETTINGS_DEFAULT.langs] });
+      saveSettings();
+      syncSettingsForm();
+      toast("Đã đặt lại mặc định");
+    });
+
+    applySettings();
     showTab("flow");              // tab mặc định khi mở trang
   </script>
 </body>

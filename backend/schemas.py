@@ -77,6 +77,8 @@ class DubJob(BaseModel):
     src_lang: str | None = None
     langs: list[str]
     gender: Literal["Female", "Male"] = "Female"
+    voices: dict[str, str] | None = None    # giọng đọc riêng cho từng ngôn ngữ {mã ngôn ngữ: tên giọng edge-tts}
+    rate: int = Field(0, ge=-50, le=50)     # tốc độ đọc, % so với mặc định
     keep_original: bool = True              # khi ghép vào mp4: giữ tiếng gốc làm luồng đầu tiên
     make_zip: bool = False                  # tuỳ chọn: gói tất cả mp3 và phụ đề vào một file .zip
     mux_video: bool = False                 # tuỳ chọn: ngoài các file mp3, ghép thêm các luồng tiếng vào một mp4

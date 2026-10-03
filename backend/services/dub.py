@@ -35,6 +35,31 @@ DUB_LANGS = {
 
 DUB_MAX_LANGS = len(DUB_LANGS)
 
+# Câu mẫu để nghe thử giọng đọc (mỗi ngôn ngữ một câu)
+DUB_SAMPLES = {
+    "vi": "Xin chào, đây là giọng đọc mẫu của ClipNest.",
+    "en": "Hello, this is a sample voice from ClipNest.",
+    "zh": "你好，这是 ClipNest 的示范语音。",
+    "ja": "こんにちは、これは ClipNest のサンプル音声です。",
+    "ko": "안녕하세요, ClipNest의 샘플 음성입니다.",
+    "fr": "Bonjour, ceci est un exemple de voix de ClipNest.",
+    "de": "Hallo, dies ist eine Beispielstimme von ClipNest.",
+    "es": "Hola, esta es una voz de ejemplo de ClipNest.",
+    "pt": "Olá, esta é uma voz de exemplo do ClipNest.",
+    "ru": "Здравствуйте, это пример голоса ClipNest.",
+    "th": "สวัสดี นี่คือเสียงตัวอย่างจาก ClipNest",
+    "id": "Halo, ini adalah suara contoh dari ClipNest.",
+    "it": "Ciao, questa è una voce di esempio di ClipNest.",
+    "ar": "مرحبًا، هذا صوت تجريبي من ClipNest.",
+    "hi": "नमस्ते, यह ClipNest की नमूना आवाज़ है।",
+    "tr": "Merhaba, bu ClipNest'ten bir örnek sestir.",
+    "pl": "Cześć, to jest przykładowy głos z ClipNest.",
+    "nl": "Hallo, dit is een voorbeeldstem van ClipNest.",
+    "ms": "Helo, ini ialah suara contoh daripada ClipNest.",
+}
+
+DUB_RATE_LIMIT = 50                     # tốc độ đọc chỉnh trong khoảng ±50%
+
 _voices_cache: list | None = None
 
 
@@ -55,6 +80,21 @@ async def _list_voices() -> list:
     return _voices_cache
 
 
+def _voice_ok(voices: list, lang: str, name: str) -> bool:
+    """Giọng phải có trong danh sách edge-tts và thuộc đúng ngôn ngữ (tránh nhận tên giọng tuỳ ý)."""
+    prefix = DUB_LANGS[lang][1].split("-")[0]
+    return any(v["ShortName"] == name and v["Locale"].split("-")[0] == prefix for v in voices)
+
+
+async def _synthesize_sample(text: str, voice: str, rate: int) -> bytes:
+    import edge_tts
+    out = bytearray()
+    async for chunk in edge_tts.Communicate(text, voice, rate=f"{rate:+d}%").stream():
+        if chunk["type"] == "audio":
+            out += chunk["data"]
+    return bytes(out)
+
+
 def _pick_voice(voices: list, locale: str, gender: str) -> str | None:
     prefix = locale.split("-")[0]
     pool = [v for v in voices if v["Locale"] == locale] or [v for v in voices if v["Locale"].split("-")[0] == prefix]
@@ -63,7 +103,7 @@ def _pick_voice(voices: list, locale: str, gender: str) -> str | None:
     return pick["ShortName"] if pick else None
 
 
-async def _tts_all(items: list, voice: str, job: dict, lo: float, hi: float) -> list:
+async def _tts_all(items: list, voice: str, job: dict, lo: float, hi: float, rate: int = 0) -> list:
     """Đọc từng dòng thành file mp3 (song song tối đa 4); dòng lỗi trả None."""
     import edge_tts
     sem = asyncio.Semaphore(4)
@@ -76,7 +116,7 @@ async def _tts_all(items: list, voice: str, job: dict, lo: float, hi: float) -> 
                 return None
             for attempt in range(3):
                 try:
-                    await edge_tts.Communicate(text, voice).save(str(path))
+                    await edge_tts.Communicate(text, voice, rate=f"{rate:+d}%").save(str(path))
                     ok = path.exists() and path.stat().st_size > 0
                     break
                 except Exception:
@@ -167,7 +207,8 @@ def _run_dub_job(jid: str, req: DubJob, v, a) -> None:
             _check_cancel(job)
             gcode, locale, iso3, label = DUB_LANGS[lang]
             lo, hi = lo0 + span * li, lo0 + span * (li + 1)
-            voice = _pick_voice(voices, locale, req.gender)
+            chosen = (req.voices or {}).get(lang)
+            voice = chosen if chosen and _voice_ok(voices, lang, chosen) else _pick_voice(voices, locale, req.gender)
             if not voice:
                 raise RuntimeError(f"Không có giọng đọc cho {label}.")
             job["stage"] = f"Đang dịch sang {label}..."
@@ -181,7 +222,7 @@ def _run_dub_job(jid: str, req: DubJob, v, a) -> None:
             tdir = job_dir / f"tts_{lang}"
             tdir.mkdir(exist_ok=True)
             job["stage"] = f"Đang đọc {label} bằng giọng {voice.split('-')[-1].replace('Neural', '')}..."
-            paths = asyncio.run(_tts_all([(t, tdir / f"{i:04d}.mp3") for i, t in enumerate(texts)], voice, job, lo + (hi - lo) * 0.15, lo + (hi - lo) * 0.8))
+            paths = asyncio.run(_tts_all([(t, tdir / f"{i:04d}.mp3") for i, t in enumerate(texts)], voice, job, lo + (hi - lo) * 0.15, lo + (hi - lo) * 0.8, req.rate))
             _check_cancel(job)
             job["stage"] = f"Đang ghép tiếng {label} vào mốc thời gian..."
             pcm = _compose_track(cues, paths, total)

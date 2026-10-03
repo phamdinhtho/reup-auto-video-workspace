@@ -44,6 +44,12 @@ Lỗi: `400` link không thuộc nền tảng hỗ trợ, `422` không phân tí
 
 Logo mặc định (chỉ chạy local, lưu ở `data/logo/`): `GET /api/edit/logo` → `{ exists }`; `POST /api/edit/logo?name=logo.png` (body là ảnh, ≤ 10 MB, kiểm tra là ảnh hợp lệ) lưu và thay logo cũ; `DELETE /api/edit/logo`; `GET /api/edit/logo/file` trả ảnh để xem trước; `POST /api/edit/logo/use` đăng ký bản sao làm nguồn `{ kind: "upload", ref: id }` cho `logo.source` của `/api/edit/jobs` (mã hết hạn sau vài giờ nên đăng ký lại mỗi lần xuất).
 
+`GET /api/dub/voices` — các giọng edge-tts gom theo mã ngôn ngữ của dự án: `{ "vi": [{ name, locale, gender }], ... }` (cần mạng; `503` nếu chưa cài edge-tts).
+
+`GET /api/dub/sample?lang=vi&voice=<tên giọng>&gender=Female|Male&rate=0` — trả `audio/mpeg` đọc một câu mẫu để nghe thử (`voice` bỏ trống thì chọn theo `gender`; giọng phải thuộc đúng ngôn ngữ, nếu không trả `400`; `rate` trong ±50).
+
+`POST /api/dub/jobs` nhận thêm `voices` (`{mã ngôn ngữ: tên giọng}`, giọng sai ngôn ngữ thì bỏ qua và tự chọn) và `rate` (tốc độ đọc, % từ −50 đến 50).
+
 `POST /api/edit/jobs/{id}/as-source` — dùng kết quả mp4 của một tác vụ chỉnh sửa/ghép (đã xong) làm nguồn chỉnh sửa tiếp; trả như khi tải file lên.
 
 `POST /api/edit/compose` — body `{ clips: [{kind, ref}, ...] (1–30), audio: {kind, ref}, fit: "audio"|"loop"|"video", name }`: ghép các clip hình (bỏ tiếng) thành mp4 và đặt âm thanh của `audio`. Nguồn là mã tải hoặc file tải lên như các API chỉnh sửa khác; tiến độ và tải file qua `/api/edit/jobs/{id}` và `/api/edit/jobs/{id}/file`.
