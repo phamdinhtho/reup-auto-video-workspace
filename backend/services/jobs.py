@@ -34,6 +34,8 @@ EDIT_JOB_TTL = 3600
 
 EDIT_UPLOAD_TTL = 6 * 3600
 
+DUB_JOB_TTL = 7 * 24 * 3600                 # tác vụ lồng tiếng giữ 7 ngày để xem lại trong Lịch sử (xoá tay ở Cài đặt)
+
 EDIT_MAX_CUES = 3000
 
 _edit_jobs: dict = {}
@@ -92,7 +94,7 @@ def _edit_cleanup() -> None:
     now = time.time()
     with _edit_lock:
         for jid, job in list(_edit_jobs.items()):
-            if job["status"] in ("done", "error") and now - job["created"] > EDIT_JOB_TTL * (3 if job.get("kind") == "dub" else 1):
+            if job["status"] in ("done", "error") and now - job["created"] > (DUB_JOB_TTL if job.get("kind") == "dub" else EDIT_JOB_TTL):
                 shutil.rmtree(EDIT_DIR / "jobs" / jid, ignore_errors=True)
                 del _edit_jobs[jid]
         for uid, up in list(_edit_uploads.items()):
@@ -169,7 +171,7 @@ def _write_srt(path: Path, cues: list, start: float, length: float | None) -> in
 def _public_job(job: dict) -> dict:
     return {**{k: job[k] for k in ("id", "status", "percent", "error", "name", "size")},
             "srt_name": job.get("srt_name"), "stage": job.get("stage"),
-            "result": job.get("result"), "files": job.get("files_public")}
+            "result": job.get("result"), "files": job.get("files_public"), "meta": job.get("meta")}
 
 
 def _new_job(kind: str, name: str = "") -> dict:
@@ -180,7 +182,54 @@ def _new_job(kind: str, name: str = "") -> dict:
            "name": name, "size": None, "filename": None, "srt_name": None, "stage": "Đang chờ đến lượt...", "dir": job_dir}
     with _edit_lock:
         _edit_jobs[jid] = job
+    _save_job(job)
     return job
+
+
+# Trạng thái tác vụ lưu ở data/edit/jobs/<id>/job.json (thư mục data đóng vai trò cơ sở dữ liệu cục bộ):
+# tải lại trang hay khởi động lại server vẫn thấy tác vụ và các file đã xong.
+_SAVED_FIELDS = ("id", "kind", "status", "percent", "error", "created", "name", "size", "filename", "srt_name",
+                 "stage", "result", "files_public", "meta")
+
+
+def _save_job(job: dict) -> None:
+    try:
+        data = {k: job.get(k) for k in _SAVED_FIELDS}
+        data["files"] = {k: [str(p), nm] for k, (p, nm) in (job.get("files") or {}).items()}
+        path = Path(job["dir"]) / "job.json"
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, path)
+    except Exception:
+        pass                                    # không lưu được thì tác vụ vẫn chạy bình thường
+
+
+def _load_jobs() -> None:
+    """Nạp lại các tác vụ đã lưu khi server khởi động; tác vụ đang chạy dở được đánh dấu lỗi nhưng giữ các file đã xong."""
+    root = EDIT_DIR / "jobs"
+    if not root.is_dir():
+        return
+    for f in root.glob("*/job.json"):
+        try:
+            d = json.loads(f.read_text(encoding="utf-8"))
+            job = {k: d.get(k) for k in _SAVED_FIELDS}
+            job["files"] = {k: (Path(p), nm) for k, (p, nm) in (d.get("files") or {}).items()}
+            job["dir"] = f.parent
+            if job["id"] != f.parent.name:
+                continue
+            if job["status"] in ("queued", "running"):
+                job.update(status="error", error="Server đã khởi động lại khi tác vụ đang chạy. Các ngôn ngữ đã xong vẫn tải được.")
+                _save_job(job)
+            _edit_jobs[job["id"]] = job
+        except Exception:
+            continue
+
+
+def _purge_job(job: dict) -> None:
+    """Xoá tác vụ và toàn bộ file của nó (thư mục job, gồm job.json)."""
+    with _edit_lock:
+        _edit_jobs.pop(job["id"], None)
+    shutil.rmtree(job["dir"], ignore_errors=True)
 
 
 def _check_cancel(job: dict) -> None:
@@ -200,3 +249,7 @@ def _run_proc(job: dict, cmd: list, **kw):
     proc = subprocess.Popen(cmd, **kw)
     job["proc"] = proc
     return proc
+
+
+if EDITOR_ENABLED:
+    _load_jobs()

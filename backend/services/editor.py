@@ -117,7 +117,7 @@ def _build_ffmpeg(job_dir: Path, req: EditJob, v, a, length: float | None, width
     burn = bool(req.subtitles and req.subtitles.mode == "burn")
     soft = bool(req.subtitles and req.subtitles.mode == "soft")
     if burn and "subtitles" not in _ffmpeg_filters():
-        raise HTTPException(400, "ffmpeg trên máy chưa hỗ trợ đốt phụ đề (thiếu libass). Hãy chọn nhúng phụ đề mềm.")
+        raise HTTPException(400, "ffmpeg trên máy chưa hỗ trợ phụ đề cố định trên video (thiếu libass). Hãy chọn nhúng phụ đề mềm.")
 
     # Đầu vào phụ: logo rồi phụ đề mềm
     logo_idx = sub_idx = None

@@ -59,7 +59,14 @@
           <div id="wf-reup">
           <form id="wf-form" autocomplete="off">
             <div class="input-row">
-              <input id="wf-url" class="text-input" type="url" inputmode="url" placeholder="Dán link video để chạy quy trình tự động" aria-label="Link video" required>
+              <div class="input-wrap">
+                <input id="wf-url" class="text-input" type="url" inputmode="url" placeholder="Dán link video để chạy quy trình tự động" aria-label="Link video" required>
+                <div class="input-actions">
+                  <button id="wf-paste" class="paste-btn" type="button" title="Dán từ clipboard" aria-label="Dán từ clipboard">
+                    <svg class="logo" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/></svg>Dán
+                  </button>
+                </div>
+              </div>
               <button id="wf-run" class="btn" type="submit">Chạy quy trình</button>
               <button id="wf-cancel" class="btn secondary icon-btn" type="button" aria-label="Huỷ" title="Huỷ" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg#ui-x"/></svg></button>
             </div>
@@ -71,6 +78,12 @@
                   <button id="wf-none" class="btn secondary small" type="button">Chỉ tiếng Việt</button>
                 </div>
               </div>
+              <div class="fgroup wf-vi"><span class="flabel">Khi video gốc là tiếng Việt</span>
+                <label class="check"><input id="wf-vi-keep" type="checkbox" checked> Dùng luôn tiếng gốc của video làm tiếng mặc định khi render</label>
+                <label class="e-field">Bỏ tick để chọn tiếng lồng mặc định khác
+                  <select id="wf-vi-default" disabled autocomplete="off"></select>
+                </label>
+              </div>
               <div class="fgroup"><span class="flabel" id="wf-gender-l">Giọng đọc</span>
                 <div id="wf-gender" class="seg" role="radiogroup" aria-labelledby="wf-gender-l">
                   <label><input type="radio" name="wf-gender" value="Female" checked><span>Giọng nữ</span></label>
@@ -78,7 +91,8 @@
                 </div>
               </div>
               <label class="check"><input id="wf-render" type="checkbox" checked> Render video có tiếng lồng (tiếng lồng đầu tiên là mặc định, giữ tiếng gốc làm luồng phụ)</label>
-              <label class="check"><input id="wf-burn" type="checkbox"> Đốt phụ đề lên hình (cần ffmpeg có libass)</label>
+              <label class="check"><input id="wf-srt" type="checkbox" checked> Xuất file phụ đề .srt cho từng ngôn ngữ</label>
+              <label class="check"><input id="wf-burn" type="checkbox"> Phụ đề cố định trên video (cần ffmpeg hỗ trợ libass)</label>
             </div>
           </form>
           <div id="wf-notes" class="hint"></div>
@@ -88,8 +102,16 @@
             <li><span class="wf-dot"></span><div><b>Dịch tên và mô tả sang tiếng Việt, đặt tên file</b><small></small></div></li>
             <li><span class="wf-dot"></span><div><b>Lời gốc, dịch và lồng tiếng các ngôn ngữ</b><small></small></div></li>
           </ol>
+          <div id="wf-preview" class="wf-preview" hidden>
+            <video id="wf-pv-video" controls playsinline preload="metadata"></video>
+            <div id="wf-pv-title" class="wf-pv-title"></div>
+          </div>
           <div id="wf-error" class="error" role="alert"></div>
           <div id="wf-result"></div>
+          <section id="wf-history" class="wf-sec" hidden>
+            <h4>Lịch sử quy trình</h4>
+            <div id="wf-history-list" class="wf-hist"></div>
+          </section>
           </div>
 
           <div id="wf-swap" hidden>
@@ -253,8 +275,8 @@
                   </div>
                   <button id="e-cue-add" class="btn secondary small" type="button" aria-label="Thêm dòng tại vị trí đang xem" title="Thêm dòng tại vị trí đang xem"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg#ui-plus"/></svg></button>
                   <div class="e-radios" role="radiogroup" aria-label="Cách dùng phụ đề">
-                    <label><input type="radio" name="e-submode" value="soft" checked autocomplete="off"> Nhúng vào video (bật/tắt được)</label>
-                    <label><input type="radio" name="e-submode" value="burn" autocomplete="off"> Đốt lên hình</label>
+                    <label><input type="radio" name="e-submode" value="soft" checked autocomplete="off"> Phụ đề tuỳ chọn trong video (bật/tắt được)</label>
+                    <label><input type="radio" name="e-submode" value="burn" autocomplete="off"> Phụ đề cố định trên video (không tắt được)</label>
                     <label><input type="radio" name="e-submode" value="file" autocomplete="off"> Xuất file .srt riêng</label>
                   </div>
                   <div id="e-burn-note" class="hint"></div>
@@ -434,7 +456,7 @@
                 </label>
               </div>
               <label class="check"><input id="dub-render" type="checkbox" autocomplete="off" checked> Render video hoàn chỉnh: tiếng lồng là luồng mặc định, giữ tiếng gốc làm luồng phụ</label>
-              <label class="check"><input id="dub-burn" type="checkbox" autocomplete="off" checked> Đốt phụ đề lên hình (theo ngôn ngữ đầu tiên đã chọn)</label>
+              <label class="check"><input id="dub-burn" type="checkbox" autocomplete="off" checked> Phụ đề cố định trên video (theo ngôn ngữ đầu tiên đã chọn)</label>
               <label class="check"><input id="dub-zip" type="checkbox" autocomplete="off"> Đóng gói tất cả vào một file .zip</label>
               <label class="check"><input id="dub-mux" type="checkbox" autocomplete="off"> Ngoài mp3, ghép thêm các luồng tiếng vào một file mp4 (chậm và nặng hơn)</label>
               <div class="result-actions">
@@ -506,6 +528,7 @@
         </label>
         <div class="hint">Chọn giọng riêng cho từng ngôn ngữ (bỏ trống thì tự chọn theo giọng nữ/nam), bấm loa để nghe thử câu mẫu.</div>
         <div id="set-voices" class="set-voices"></div>
+        <button id="set-voices-more" class="btn secondary small" type="button" aria-expanded="false" hidden></button>
         <div id="set-voices-note" class="hint"></div>
       </section>
 
@@ -515,7 +538,15 @@
           <div id="set-langs" class="seg" role="group" aria-labelledby="set-langs-l"></div>
         </div>
         <label class="check"><input id="set-render" type="checkbox" autocomplete="off"> Render video có tiếng lồng</label>
-        <label class="check"><input id="set-burn" type="checkbox" autocomplete="off"> Đốt phụ đề lên hình (cần ffmpeg có libass)</label>
+        <label class="check"><input id="set-srt" type="checkbox" autocomplete="off"> Xuất file phụ đề .srt cho từng ngôn ngữ</label>
+        <label class="check"><input id="set-burn" type="checkbox" autocomplete="off"> Phụ đề cố định trên video (cần ffmpeg hỗ trợ libass)</label>
+      </section>
+
+      <section class="set-sec" id="set-data-sec">
+        <h4>Dữ liệu trên máy</h4>
+        <div id="set-data-info" class="hint"></div>
+        <div class="hint">Xoá file mp3, phụ đề, video lồng tiếng và file tải lên do ứng dụng tạo ra. Không xoá mô hình nhận dạng giọng nói, logo, kênh đã lưu và cài đặt.</div>
+        <div><button id="set-clear" class="btn secondary small" type="button">🗑 Xoá file đã tạo</button></div>
       </section>
     </div>
   </dialog>
@@ -1325,7 +1356,7 @@
     const subsCache = new Map();   // id video → dữ liệu phụ đề (kèm bản dịch máy nếu đã dịch)
     let subsState = null;          // { v, data, tab }
     const SUB_TRANSLATE_MAX = 300; // số dòng dịch tối đa mỗi video
-    const LANG_NAMES = { en: "tiếng Anh", vi: "tiếng Việt", zh: "tiếng Trung", ja: "tiếng Nhật", ko: "tiếng Hàn", fr: "tiếng Pháp", de: "tiếng Đức", es: "tiếng Tây Ban Nha", ru: "tiếng Nga", th: "tiếng Thái", id: "tiếng Indonesia" };
+    const LANG_NAMES = { en: "tiếng Anh", vi: "tiếng Việt", zh: "tiếng Trung", ja: "tiếng Nhật", ko: "tiếng Hàn", fr: "tiếng Pháp", de: "tiếng Đức", es: "tiếng Tây Ban Nha", ru: "tiếng Nga", th: "tiếng Thái", id: "tiếng Indonesia", it: "tiếng Ý", tr: "tiếng Thổ Nhĩ Kỳ", ar: "tiếng Ả Rập", hi: "tiếng Hindi" };
     const langName = (code) => LANG_NAMES[(code || "").split("-")[0]] || code || "không rõ";
     const timeLabel = (sec) => formatDuration(Math.floor(sec));
 
@@ -2639,7 +2670,7 @@
         document.querySelector('input[name="e-submode"][value="file"]').checked = true;
       }
       $("e-burn-note").textContent = ed.status && !ed.status.burn && ed.cues.length
-        ? "Đốt phụ đề lên hình cần ffmpeg có libass; ffmpeg trên máy bạn chưa có nên chỉ nhúng mềm hoặc xuất file .srt riêng."
+        ? "Phụ đề cố định trên video cần ffmpeg có libass; ffmpeg trên máy bạn chưa có nên chỉ nhúng mềm hoặc xuất file .srt riêng."
         : "";
       $("e-output").parentElement.style.display = ed.source === "subs" ? "none" : "";
       $("e-precise").parentElement.style.display = ed.source === "subs" ? "none" : "";
@@ -2815,7 +2846,7 @@
       const s = dub.status || (await loadDubStatus());
       if (!dub.built && s.languages.length) {
         dub.built = true;
-        for (const l of s.languages) {
+        for (const [n, l] of s.languages.entries()) {
           const lab = document.createElement("label");
           const cb = document.createElement("input");
           cb.type = "checkbox";
@@ -2825,7 +2856,7 @@
             if ($("dub-langs").querySelectorAll("input:checked").length > 6) { cb.checked = false; toast("Tối đa 6 ngôn ngữ"); }
           });
           cb.checked = settings.langs.includes(l.code);
-          lab.append(cb, document.createTextNode(l.name));
+          lab.append(cb, document.createTextNode(`${n + 1} · ${l.name}`));
           $("dub-langs").appendChild(lab);
         }
       }
@@ -2988,7 +3019,7 @@
       return force || langs.includes("vi") ? ["vi", ...rest] : rest;
     }
 
-    const LANG_FLAGS = { vi: "🇻🇳", en: "🇬🇧", zh: "🇨🇳", yue: "🇭🇰", ja: "🇯🇵", ko: "🇰🇷", fr: "🇫🇷", de: "🇩🇪", es: "🇪🇸", pt: "🇧🇷", ru: "🇷🇺", th: "🇹🇭", id: "🇮🇩", it: "🇮🇹", ar: "🇸🇦", hi: "🇮🇳", tr: "🇹🇷", pl: "🇵🇱", nl: "🇳🇱", ms: "🇲🇾" };
+    const LANG_FLAGS = { vi: "🇻🇳", en: "🇬🇧", zh: "🇨🇳", yue: "🇭🇰", ja: "🇯🇵", ko: "🇰🇷", fr: "🇫🇷", de: "🇩🇪", es: "🇪🇸", pt: "🇧🇷", ru: "🇷🇺", th: "🇹🇭", id: "🇮🇩", it: "🇮🇹", ar: "🇸🇦", hi: "🇮🇳", tr: "🇹🇷" };
     function langLabel(code) {
       const known = dub.status && dub.status.languages.find((l) => l.code === code);
       return `${LANG_FLAGS[code] || "🌐"} ${known ? known.name : code === "yue" ? "Tiếng Quảng Đông" : code}`;
@@ -3004,6 +3035,64 @@
 
     /* ----- Quy trình tự động: phân tích → dịch tên/mô tả → lời gốc, dịch, lồng tiếng → (chỉnh sửa) → tải ----- */
     const wf = { built: false, busy: false, cancelled: false, jobId: null, result: null, edited: null, sourceId: null, info: null };
+
+    // Phân tích link và hiện video xem trước ngay (khi dán link hoặc bấm chạy) để chắc chắn lấy được dữ liệu; nhớ kết quả theo link
+    let wfAnalysis = null;   // { url, promise }
+    function wfAnalyze(url) {
+      if (wfAnalysis && wfAnalysis.url === url) return wfAnalysis.promise;
+      const promise = (async () => {
+        const res = await fetch("/api/analyze", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url }) });
+        const a = await jsonOrEmpty(res);
+        if (!res.ok) throw new Error(a.detail || "Không phân tích được link");
+        return a;
+      })();
+      const entry = { url, promise };
+      wfAnalysis = entry;
+      promise.catch(() => { if (wfAnalysis === entry) wfAnalysis = null; });
+      return promise;
+    }
+    function wfShowPreview(a) {
+      const v = $("wf-pv-video");
+      const src = a.proxy_url || (a.split && a.split.video.proxy_url) || "";
+      v.poster = a.thumbnail || "";
+      v.src = src;
+      $("wf-pv-title").textContent = `${a.platform} · ${a.title || "(không có tiêu đề)"}`;
+      $("wf-preview").hidden = false;
+    }
+    function wfHidePreview() {
+      const v = $("wf-pv-video");
+      v.pause();
+      v.removeAttribute("src");
+      v.load();
+      $("wf-preview").hidden = true;
+    }
+    async function wfPreviewUrl() {
+      const url = $("wf-url").value.trim();
+      if (wf.busy) return;
+      wfHidePreview();
+      setWfError("");
+      if (!url || !detectPlatform(url)) return;
+      $("wf-pv-title").textContent = "";
+      try {
+        const a = await wfAnalyze(url);
+        if ($("wf-url").value.trim() === url && !wf.busy) wfShowPreview(a);
+      } catch (e) {
+        if ($("wf-url").value.trim() === url && !wf.busy) setWfError(e.message);
+      }
+    }
+    $("wf-url").addEventListener("paste", () => setTimeout(wfPreviewUrl, 0));
+    $("wf-url").addEventListener("change", wfPreviewUrl);
+    $("wf-paste").addEventListener("click", async () => {
+      try {
+        const text = await navigator.clipboard.readText();
+        if (!text) return toast("Clipboard trống");
+        $("wf-url").value = text.trim();
+        wfPreviewUrl();
+      } catch {
+        toast("Không đọc được clipboard, hãy dán thủ công");
+        $("wf-url").focus();
+      }
+    });
 
     function setWfError(msg) {
       $("wf-error").textContent = msg;
@@ -3024,14 +3113,26 @@
       const s = dub.status;
       if (!wf.built && s.languages.length) {
         wf.built = true;
+        const sel = $("wf-vi-default");
+        const auto = document.createElement("option");
+        auto.value = "";
+        auto.textContent = "Ngôn ngữ đầu tiên đã chọn";
+        sel.appendChild(auto);
         for (const l of s.languages) {
+          if (l.code === "vi") continue;
+          const o = document.createElement("option");
+          o.value = l.code;
+          o.textContent = l.name;
+          sel.appendChild(o);
+        }
+        for (const [n, l] of s.languages.entries()) {
           const lab = document.createElement("label");
           const cb = document.createElement("input");
           cb.type = "checkbox";
           cb.value = l.code;
           cb.checked = settings.langs.includes(l.code);
           const sp = document.createElement("span");
-          sp.textContent = l.name;
+          sp.textContent = `${n + 1} · ${l.name}`;
           lab.append(cb, sp);
           $("wf-langs").appendChild(lab);
         }
@@ -3042,15 +3143,17 @@
       if (s.enabled && !sttReady(s)) notes.push("Video không có phụ đề cần bộ nhận dạng giọng nói (xem docs/tinh-nang.md, mục Lồng tiếng).");
       if (!ed.status.burn) {
         $("wf-burn").checked = false;
-        notes.push("ffmpeg chưa có libass nên chưa đốt được phụ đề lên hình.");
+        notes.push("ffmpeg chưa có libass nên chưa gắn được phụ đề cố định lên video.");
       }
       $("wf-burn").disabled = !ed.status.burn;
       $("wf-notes").textContent = notes.join(" ");
       $("wf-form").style.display = s.enabled && s.tts ? "" : "none";
       applySettings();
       if (wf.result) renderWfResult();
+      wfRestore();
     }
 
+    $("wf-vi-keep").addEventListener("change", () => { $("wf-vi-default").disabled = $("wf-vi-keep").checked; });
     $("wf-all").addEventListener("click", () => { for (const i of $("wf-langs").querySelectorAll("input")) i.checked = true; });
     $("wf-none").addEventListener("click", () => { for (const i of $("wf-langs").querySelectorAll("input")) i.checked = i.value === "vi"; });
 
@@ -3118,10 +3221,9 @@
       try {
         // 1. Phân tích
         wfStep(0, "run", "Đang phân tích...");
-        const res = await fetch("/api/analyze", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url }) });
-        const a = await jsonOrEmpty(res);
-        if (!res.ok) throw new Error(a.detail || "Không phân tích được link");
+        const a = await wfAnalyze(url);
         if (!(a.proxy_url || (a.split && a.split.video.proxy_url))) throw new Error("Quy trình chỉ chạy được khi dùng trên máy cá nhân (cần tải qua server).");
+        wfShowPreview(a);
         wfStep(0, "done", `${a.platform} · ${a.title || "(không có tiêu đề)"}`);
         // 2. Phát hiện ngôn ngữ: nghe âm thanh; không có bộ nhận dạng thì theo phụ đề, rồi đoán theo tiêu đề/mô tả
         step = 1;
@@ -3152,18 +3254,25 @@
         const isVi = known === "vi";
         // Video tiếng Trung (hoặc không rõ nhưng đến từ nền tảng Trung Quốc): bỏ tiếng gốc, thay bằng tiếng Việt
         const dropOrig = known ? ["zh", "yue"].includes(known) : isCnPlatform(a.platform);
-        wfStep(1, "done", det ? `${langLabel(det.lang)} · theo ${det.by}${det.p ? `, tin cậy ${Math.round(det.p * 100)}%` : ""}` : "Không xác định được ngôn ngữ");
+        wfStep(1, "done", det ? `${langLabel(det.lang)} · theo ${det.by}${det.p ? `, tin cậy ${Math.round(det.p * 100)}%` : ""}${isVi ? ($("wf-vi-keep").checked ? " · video tiếng Việt: dùng luôn tiếng gốc làm tiếng mặc định" : " · video tiếng Việt: dùng tiếng lồng khác làm mặc định") : ""}` : "Không xác định được ngôn ngữ");
         // 3. Tên và mô tả tiếng Việt, tên file (video đã là tiếng Việt thì giữ nguyên)
         step = 2;
         wfStep(2, "run", "Đang dịch...");
         prog.set("Đang dịch tên và mô tả...");
         const meta = isVi ? { title: a.title || "", description: a.description || "" } : await wfTranslateMeta(a.title, a.description);
         const base = slugify(meta.title) || slugify(a.title || "") || "video";
-        wf.info = { det, dropOrig, isVi, platform: a.platform, title: a.title || "", titleVi: meta.title, descOrig: a.description || "", descVi: meta.description, base };
+        wf.info = { det, dropOrig, isVi, platform: a.platform, title: a.title || "", titleVi: meta.title, descOrig: a.description || "", descVi: meta.description, base, url };
         wfStep(2, "done", base);
         // 4. Lời gốc → dịch → lồng tiếng
         step = 3;
         const targets = isVi ? langs.filter((l) => l !== "vi") : viFirst(langs, dropOrig);
+        // Video tiếng Việt: mặc định giữ tiếng gốc; bỏ tick thì một ngôn ngữ lồng làm tiếng mặc định
+        let defLang = null;
+        if (isVi && !$("wf-vi-keep").checked) {
+          defLang = $("wf-vi-default").value || targets[0] || null;
+          if (defLang && !targets.includes(defLang)) targets.unshift(defLang);
+        }
+        wf.info.defLang = defLang;
         if (!targets.length) {
           wfStep(3, "done", "Video đã là tiếng Việt, giữ nguyên làm mặc định (không cần lồng tiếng)");
           wf.result = { id: null, files: [], result: { langs: [], lines: 0 } };
@@ -3185,15 +3294,20 @@
           keep_original: !dropOrig,
           make_zip: true,
           render,
+          default_lang: defLang,
+          export_srt: $("wf-srt").checked,
           burn_subs: render && $("wf-burn").checked,
           duration: a.duration || null,
           name: base,
+          meta: wf.info,
         };
         wfStep(3, "run", "Đang bắt đầu...");
         const jr = await fetch("/api/dub/jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
         const job = await jsonOrEmpty(jr);
         if (!jr.ok) throw new Error(typeof job.detail === "string" ? job.detail : "Không tạo được tác vụ lồng tiếng");
         wf.jobId = job.id;
+        try { localStorage.setItem(WF_JOB_KEY, JSON.stringify({ id: job.id })); } catch {}
+        wfLoadHistory();
         const st = await pollJob(job.id, { set: (t, p) => { prog.set(t, p); wfStep(3, "run", t); } }, () => wf.cancelled);
         wfStep(3, "done", `${st.result.langs.length} ngôn ngữ, ${st.result.lines} dòng`);
         wf.result = st;
@@ -3204,6 +3318,155 @@
         prog.fail();
         wfStep(step, "error", "");
         setWfError(e.message);
+        if (wf.jobId) await wfShowPartial(wf.jobId);
+      } finally {
+        wf.busy = false;
+        wf.jobId = null;
+        wfLoadHistory();
+        $("wf-run").disabled = false;
+        $("wf-cancel").hidden = true;
+      }
+    }
+    // Tác vụ lồng tiếng lưu ở server (data/edit/jobs): mở lại trang vẫn thấy tiến độ và các ngôn ngữ đã xong
+    const WF_JOB_KEY = "clipnest-wf-job";
+    async function wfShowPartial(id) {
+      try {
+        const res = await fetch(`/api/edit/jobs/${id}`);
+        if (!res.ok) return;
+        const st = await res.json();
+        if (!st.result || !st.result.langs.length || !wf.info) return;
+        wf.result = st;
+        renderWfResult();
+      } catch {}
+    }
+    function fmtTime(sec) {
+      const d = new Date(sec * 1000);
+      const p = (n) => String(n).padStart(2, "0");
+      return `${p(d.getHours())}:${p(d.getMinutes())} ${p(d.getDate())}/${p(d.getMonth() + 1)}`;
+    }
+    async function wfLoadHistory() {
+      const box = $("wf-history-list");
+      let items = [];
+      try {
+        const res = await fetch("/api/dub/jobs");
+        if (res.ok) items = (await res.json()).items;
+      } catch {}
+      box.textContent = "";
+      $("wf-history").hidden = !items.length;
+      const count = {};
+      for (const it of items) if (it.url) count[it.url] = (count[it.url] || 0) + 1;
+      for (const it of items) {
+        const row = document.createElement("div");
+        row.className = "wf-hist-row";
+        const info = document.createElement("div");
+        info.className = "wf-hist-info";
+        const t = document.createElement("b");
+        t.textContent = it.title || it.name || "(không có tên)";
+        const sub = document.createElement("small");
+        const state = it.status === "done" ? "xong" : it.status === "error" ? "lỗi/dừng" : "đang chạy";
+        const dup = it.url && count[it.url] > 1 ? ` · link này chạy ${count[it.url]} lần` : "";
+        sub.textContent = `${it.platform || ""} · ${fmtTime(it.created)} · ${state} · ${it.langs} ngôn ngữ${dup}`;
+        info.append(t, sub);
+        const open = document.createElement("button");
+        open.type = "button";
+        open.className = "btn secondary small";
+        open.textContent = "Mở";
+        open.addEventListener("click", async () => { await wfOpenJob(it.id); $("wf-result").scrollIntoView({ behavior: "smooth", block: "start" }); });
+        const del = document.createElement("button");
+        del.type = "button";
+        del.className = "btn secondary small";
+        del.textContent = "🗑";
+        del.title = "Xoá quy trình và file của nó";
+        del.setAttribute("aria-label", "Xoá quy trình này");
+        del.addEventListener("click", () => wfPurge(it.id));
+        row.append(info, open, del);
+        box.appendChild(row);
+      }
+    }
+
+    async function wfPurge(id) {
+      if (!confirm("Xoá toàn bộ file đã tạo của quy trình này (mp3, phụ đề, video lồng tiếng)? Không khôi phục được.")) return;
+      try {
+        const res = await fetch(`/api/dub/jobs/${id}`, { method: "DELETE" });
+        if (!res.ok && res.status !== 404) throw new Error();
+      } catch {
+        return toast("Không xoá được, thử lại sau");
+      }
+      let cur = null;
+      try { cur = (JSON.parse(localStorage.getItem(WF_JOB_KEY)) || {}).id; } catch {}
+      if (cur === id) {
+        try { localStorage.removeItem(WF_JOB_KEY); } catch {}
+        if (ed.inFlow) { wfUnmountEditor(); edPanelEl.style.display = "none"; document.body.classList.remove("editor-mode"); }
+        wf.result = wf.edited = wf.sourceId = wf.info = null;
+        $("wf-result").textContent = "";
+        $("wf-steps").hidden = true;
+        setWfError("");
+      }
+      toast("Đã xoá file của quy trình");
+      wfLoadHistory();
+    }
+    async function wfRestore() {
+      if (wf.busy || wf.restored) return;
+      wf.restored = true;
+      let id = null;
+      try { id = (JSON.parse(localStorage.getItem(WF_JOB_KEY)) || {}).id; } catch {}
+      if (id) await wfOpenJob(id);
+      wfLoadHistory();
+    }
+    // Mở lại một quy trình đã lưu ở server (khi mở trang hoặc chọn trong Lịch sử)
+    async function wfOpenJob(id) {
+      if (wf.busy) return toast("Đang có quy trình chạy, hãy chờ hoặc huỷ trước");
+      let st;
+      try {
+        const res = await fetch(`/api/edit/jobs/${id}`);
+        if (res.status === 404) { try { localStorage.removeItem(WF_JOB_KEY); } catch {} toast("Quy trình này đã bị xoá hoặc hết hạn"); wfLoadHistory(); return; }
+        st = await res.json();
+      } catch { return; }
+      setWfError("");
+      $("wf-result").textContent = "";
+      wf.result = wf.edited = wf.sourceId = null;
+      if (ed.inFlow) { wfUnmountEditor(); edPanelEl.style.display = "none"; document.body.classList.remove("editor-mode"); }
+      try { localStorage.setItem(WF_JOB_KEY, JSON.stringify({ id })); } catch {}
+      if (!st.meta) return toast("Quy trình cũ này không có đủ thông tin để mở lại");
+      wf.info = st.meta;
+      wf.jobId = id;
+      $("wf-steps").hidden = false;
+      const det = wf.info.det;
+      wfStep(0, "done", `${wf.info.platform} · ${wf.info.title || "(không có tiêu đề)"}`);
+      wfStep(1, "done", det ? `${langLabel(det.lang)} · theo ${det.by}` : "Không xác định được ngôn ngữ");
+      wfStep(2, "done", wf.info.base);
+      if (st.status === "done") {
+        wfStep(3, "done", st.result ? `${st.result.langs.length} ngôn ngữ, ${st.result.lines} dòng` : "");
+        wf.result = st;
+        wf.jobId = null;
+        renderWfResult();
+        return;
+      }
+      if (st.status === "error") {
+        wfStep(3, "error", "");
+        setWfError(st.error || "Tác vụ lỗi");
+        wf.jobId = null;
+        await wfShowPartial(id);
+        return;
+      }
+      // Đang chạy: nối lại theo dõi tiến độ
+      wf.busy = true;
+      wf.cancelled = false;
+      $("wf-run").disabled = true;
+      $("wf-cancel").hidden = false;
+      const prog = mainProgress.start("Đang chạy quy trình...");
+      try {
+        const done = await pollJob(id, { set: (t, p) => { prog.set(t, p); wfStep(3, "run", t); } }, () => wf.cancelled);
+        wfStep(3, "done", `${done.result.langs.length} ngôn ngữ, ${done.result.lines} dòng`);
+        wf.result = done;
+        renderWfResult();
+        prog.end("Quy trình hoàn tất");
+        if ((done.files || []).some((f) => f.key === "video")) await wfOpenEditor();
+      } catch (e) {
+        prog.fail();
+        wfStep(3, "error", "");
+        setWfError(e.message);
+        await wfShowPartial(id);
       } finally {
         wf.busy = false;
         wf.jobId = null;
@@ -3278,7 +3541,7 @@
       chip.className = "wf-detect";
       chip.textContent = det ? `✓ Ngôn ngữ video: ${langLabel(det.lang)} (theo ${det.by})` : "Chưa xác định được ngôn ngữ của video";
       box.appendChild(chip);
-      const note = wf.info.isVi ? "Video đã là tiếng Việt: giữ nguyên tiếng gốc làm luồng mặc định." : wf.info.dropOrig ? "Video tiếng Trung: đã bỏ tiếng gốc, chỉ còn tiếng Việt." : "";
+      const note = wf.info.isVi ? (wf.info.defLang ? `Video đã là tiếng Việt: dùng tiếng lồng ${langLabel(wf.info.defLang)} làm luồng mặc định, tiếng gốc xếp sau.` : "Video đã là tiếng Việt: giữ nguyên tiếng gốc làm luồng mặc định.") : wf.info.dropOrig ? "Video tiếng Trung: đã bỏ tiếng gốc, chỉ còn tiếng Việt." : "";
       if (note) { const n = document.createElement("div"); n.className = "hint"; n.textContent = note; box.appendChild(n); }
       const url = (key) => `/api/dub/jobs/${st.id}/files/${encodeURIComponent(key)}`;
 
@@ -3323,7 +3586,16 @@
         list.appendChild(row);
       }
       dl.appendChild(list);
-      if (st.id) box.appendChild(dl);
+      if (st.id) {
+        const clean = document.createElement("button");
+        clean.type = "button";
+        clean.className = "btn secondary small";
+        clean.textContent = "🗑 Xoá file đã tạo";
+        clean.title = "Xoá tác vụ và toàn bộ file mp3, phụ đề, video của quy trình này khỏi máy";
+        clean.addEventListener("click", () => wfPurge(st.id));
+        dl.appendChild(clean);
+        box.appendChild(dl);
+      }
 
       // Tên và mô tả tiếng Việt để sao chép
       const meta = wfSection("Tên và mô tả để đăng");
@@ -3618,7 +3890,7 @@
 
     /* ----- Cài đặt (giọng đọc, giá trị mặc định): lưu ở localStorage, áp dụng cho toàn trang ----- */
     const SETTINGS_KEY = "clipnest-settings";
-    const SETTINGS_DEFAULT = { gender: "Male", rate: 15, voices: {}, langs: ["vi"], render: true, burn: false };
+    const SETTINGS_DEFAULT = { gender: "Male", rate: 15, voices: {}, langs: ["vi", "en", "es", "pt", "id", "fr", "ar", "hi", "th"], render: true, burn: false, srt: true };
     function loadSettings() {
       let o = {};
       try { o = JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {}; } catch {}
@@ -3626,9 +3898,10 @@
       if (o.gender === "Female" || o.gender === "Male") s.gender = o.gender;
       if (Number.isFinite(o.rate)) s.rate = Math.max(-30, Math.min(30, Math.round(o.rate)));
       if (o.voices && typeof o.voices === "object") for (const [k, v] of Object.entries(o.voices)) if (typeof v === "string") s.voices[k] = v;
-      if (Array.isArray(o.langs) && o.langs.length) s.langs = o.langs.filter((l) => typeof l === "string");
+      if (Array.isArray(o.langs) && o.langs.length) { const ok = o.langs.filter((l) => typeof l === "string" && l in LANG_FLAGS && !["yue", "pl", "nl", "ms"].includes(l)); if (ok.length) s.langs = ok; }
       if (typeof o.render === "boolean") s.render = o.render;
       if (typeof o.burn === "boolean") s.burn = o.burn;
+      if (typeof o.srt === "boolean") s.srt = o.srt;
       return s;
     }
     const settings = loadSettings();
@@ -3642,6 +3915,7 @@
       for (const r of document.querySelectorAll('input[name="wf-gender"]')) r.checked = r.value === settings.gender;
       $("dub-gender").value = settings.gender;
       $("wf-render").checked = settings.render;
+      $("wf-srt").checked = settings.srt;
       if (!$("wf-burn").disabled) $("wf-burn").checked = settings.burn;
       for (const cb of $("wf-langs").querySelectorAll("input")) cb.checked = settings.langs.includes(cb.value);
       let n = 0;                                                    // khung lồng tiếng chỉ cho tối đa 6 ngôn ngữ
@@ -3716,12 +3990,26 @@
         row.append(name, sel, play);
         box.appendChild(row);
       }
+      updateVoicesFold();
     }
+
+    // Mặc định chỉ hiện 2 ngôn ngữ đầu, bấm "Xem thêm" để mở hết
+    const VOICES_FOLDED = 2;
+    let voicesOpen = false;
+    function updateVoicesFold() {
+      const rows = [...$("set-voices").children];
+      rows.forEach((r, i) => { r.hidden = !voicesOpen && i >= VOICES_FOLDED; });
+      const btn = $("set-voices-more");
+      btn.hidden = $("set-voices").hidden || rows.length <= VOICES_FOLDED;
+      btn.textContent = voicesOpen ? "Thu gọn" : `Xem thêm (${rows.length - VOICES_FOLDED} ngôn ngữ)`;
+      btn.setAttribute("aria-expanded", String(voicesOpen));
+    }
+    $("set-voices-more").addEventListener("click", () => { voicesOpen = !voicesOpen; updateVoicesFold(); });
 
     function buildSettingsLangs() {
       const box = $("set-langs");
       box.textContent = "";
-      for (const l of (dub.status && dub.status.languages) || []) {
+      for (const [n, l] of ((dub.status && dub.status.languages) || []).entries()) {
         const lab = document.createElement("label");
         const cb = document.createElement("input");
         cb.type = "checkbox";
@@ -3734,7 +4022,7 @@
           saveSettings();
         });
         const sp = document.createElement("span");
-        sp.textContent = l.name;
+        sp.textContent = `${n + 1} · ${l.name}`;
         lab.append(cb, sp);
         box.appendChild(lab);
       }
@@ -3745,6 +4033,7 @@
       $("set-rate").value = settings.rate;
       $("set-rate-l").textContent = `${settings.rate > 0 ? "+" : ""}${settings.rate}%`;
       $("set-render").checked = settings.render;
+      $("set-srt").checked = settings.srt;
       $("set-burn").checked = settings.burn;
       $("set-burn").disabled = !(ed.status && ed.status.burn);
       buildSettingsLangs();
@@ -3757,10 +4046,12 @@
         try { ed.status = await (await fetch("/api/edit/status")).json(); } catch { ed.status = { enabled: false, burn: false }; }
       }
       syncSettingsForm();
+      loadDataUsage();
       $("settings").showModal();
       const ready = dub.status.enabled && dub.status.tts;
       $("set-voices-note").textContent = ready ? "" : "Nghe thử và chọn giọng chỉ dùng khi chạy trên máy cá nhân, đã cài ffmpeg và edge-tts.";
       $("set-voices").hidden = !ready;
+      updateVoicesFold();
       if (ready && !setVoices.data) {
         $("set-voices-note").textContent = "Đang tải danh sách giọng...";
         try {
@@ -3774,6 +4065,40 @@
         }
       }
     }
+    const fmtBytes = (n) => n >= 1e9 ? (n / 1e9).toFixed(1) + " GB" : n >= 1e6 ? Math.round(n / 1e6) + " MB" : Math.max(1, Math.round(n / 1e3)) + " KB";
+    async function loadDataUsage() {
+      const info = $("set-data-info");
+      try {
+        const res = await fetch("/api/data/usage");
+        if (!res.ok) throw new Error();
+        const u = await res.json();
+        const gen = u.jobs + u.uploads + u.tmp;
+        info.textContent = `File đã tạo: ${fmtBytes(gen)} (${u.job_count} tác vụ). Mô hình nhận dạng giọng nói: ${fmtBytes(u.models)} (giữ lại).`;
+        $("set-clear").disabled = false;
+      } catch {
+        info.textContent = "Chỉ dùng khi chạy trên máy cá nhân.";
+        $("set-clear").disabled = true;
+      }
+    }
+    $("set-clear").addEventListener("click", async () => {
+      if (!confirm("Xoá toàn bộ file đã tạo (mp3, phụ đề, video lồng tiếng, file tải lên)? Không khôi phục được.")) return;
+      try {
+        const res = await fetch("/api/data/generated", { method: "DELETE" });
+        const d = await jsonOrEmpty(res);
+        if (!res.ok) throw new Error();
+        try { localStorage.removeItem(WF_JOB_KEY); } catch {}
+        if (!wf.busy) {
+          if (ed.inFlow) { wfUnmountEditor(); edPanelEl.style.display = "none"; document.body.classList.remove("editor-mode"); }
+          wf.result = wf.edited = wf.sourceId = wf.info = null;
+          $("wf-result").textContent = "";
+          $("wf-steps").hidden = true;
+        }
+        toast(d.skipped ? `✓ Đã xoá. Bỏ qua ${d.skipped} tác vụ đang chạy (hãy huỷ rồi xoá lại)` : "✓ Đã xoá file đã tạo");
+      } catch {
+        toast("Không xoá được, thử lại sau");
+      }
+      loadDataUsage();
+    });
     $("settings-btn").addEventListener("click", openSettings);
     $("reload-btn").addEventListener("click", () => location.reload());
     $("set-close").addEventListener("click", () => $("settings").close());
@@ -3787,6 +4112,7 @@
       saveSettings();
     });
     $("set-render").addEventListener("change", () => { settings.render = $("set-render").checked; saveSettings(); });
+    $("set-srt").addEventListener("change", () => { settings.srt = $("set-srt").checked; saveSettings(); });
     $("set-burn").addEventListener("change", () => { settings.burn = $("set-burn").checked; saveSettings(); });
     $("set-reset").addEventListener("click", () => {
       Object.assign(settings, SETTINGS_DEFAULT, { voices: {}, langs: [...SETTINGS_DEFAULT.langs] });

@@ -83,6 +83,9 @@ class DubJob(BaseModel):
     make_zip: bool = False                  # tuỳ chọn: gói tất cả mp3 và phụ đề vào một file .zip
     mux_video: bool = False                 # tuỳ chọn: ngoài các file mp3, ghép thêm các luồng tiếng vào một mp4
     render: bool = False                    # render mp4 hoàn chỉnh: tiếng lồng đầu tiên là luồng mặc định
+    default_lang: str | None = None         # khi render: ngôn ngữ lồng tiếng làm luồng mặc định (kể cả khi video gốc là tiếng Việt)
+    export_srt: bool = True                 # xuất file .srt từng ngôn ngữ (tắt thì không đưa vào kết quả và file zip)
     burn_subs: bool = False                 # khi render: đốt phụ đề của ngôn ngữ đầu tiên lên hình
     duration: float | None = None
     name: str = "video"
+    meta: dict | None = None                # ngữ cảnh do frontend gửi kèm (lưu cùng tác vụ để mở lại trang vẫn dựng được kết quả)

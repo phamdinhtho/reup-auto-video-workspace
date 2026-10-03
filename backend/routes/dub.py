@@ -1,6 +1,7 @@
 """/api/dub: trạng thái, tạo tác vụ lồng tiếng, tải kết quả"""
 
 import os
+import json
 from pathlib import Path
 import threading
 
@@ -10,7 +11,7 @@ from fastapi.responses import FileResponse, Response
 
 from backend.schemas import DubJob
 from backend.services.dub import DUB_LANGS, DUB_MAX_LANGS, DUB_RATE_LIMIT, DUB_SAMPLES, _list_voices, _pick_voice, _run_dub_job, _synthesize_sample, _tts_installed, _voice_ok
-from backend.services.jobs import EDITOR_ENABLED, _edit_jobs, _new_job, _require_editor, _resolve_source, _upload_from_file
+from backend.services.jobs import EDITOR_ENABLED, _edit_jobs, _new_job, _purge_job, _require_editor, _save_job, _resolve_source, _upload_from_file
 from backend.services.stt import WHISPER_BIN, _stt_api_configured, _whisper_model_path
 
 
@@ -92,7 +93,11 @@ async def api_dub_create(req: DubJob):
         raise HTTPException(400, "Chưa chọn nguồn")
     if not req.cues and not (_stt_api_configured() or (WHISPER_BIN and _whisper_model_path().exists())):
         raise HTTPException(400, "Video chưa có lời gốc và máy chưa có bộ nhận dạng giọng nói (xem docs/tinh-nang.md, mục Lồng tiếng).")
+    if req.meta is not None and len(json.dumps(req.meta, ensure_ascii=False)) > 30000:
+        raise HTTPException(400, "Dữ liệu đính kèm quá lớn")
     job = _new_job("dub", req.name)
+    job["meta"] = req.meta
+    _save_job(job)
     threading.Thread(target=_run_dub_job, args=(job["id"], req, v, a), daemon=True).start()
     return {"id": job["id"]}
 
@@ -115,6 +120,43 @@ async def api_dub_as_source(jid: str, key: str):
 async def api_dub_file(jid: str, key: str):
     job = _edit_jobs.get(jid)
     entry = (job or {}).get("files", {}).get(key) if job else None
-    if not job or job["status"] != "done" or not entry or not Path(entry[0]).exists():
+    if not job or not entry or not Path(entry[0]).exists():            # file đã xong từng ngôn ngữ tải được ngay, không cần chờ cả tác vụ
         raise HTTPException(404, "File chưa sẵn sàng hoặc đã hết hạn")
     return FileResponse(entry[0], filename=entry[1])
+
+
+@router.delete("/api/dub/jobs/{jid}")
+async def api_dub_delete(jid: str):
+    """Dừng (nếu đang chạy) và xoá tác vụ cùng toàn bộ file đã tạo."""
+    _require_editor()
+    job = _edit_jobs.get(jid)
+    if not job or job.get("kind") != "dub":
+        raise HTTPException(404, "Không tìm thấy tác vụ")
+    if job["status"] in ("queued", "running"):
+        job["cancel"] = True
+        job["purge"] = True                      # luồng nền tự dọn khi dừng xong
+        proc = job.get("proc")
+        if proc and proc.poll() is None:
+            proc.terminate()
+    else:
+        _purge_job(job)
+    return {"ok": True}
+
+
+@router.get("/api/dub/jobs")
+async def api_dub_list():
+    """Lịch sử quy trình lồng tiếng (mới nhất trước): lấy từ các tác vụ còn lưu ở data/edit/jobs."""
+    _require_editor()
+    out = []
+    for j in _edit_jobs.values():
+        if j.get("kind") != "dub":
+            continue
+        meta = j.get("meta") or {}
+        res = j.get("result") or {}
+        out.append({
+            "id": j["id"], "status": j["status"], "created": j["created"], "name": j.get("name"),
+            "url": meta.get("url"), "platform": meta.get("platform"), "title": meta.get("titleVi") or meta.get("title"),
+            "langs": len(res.get("langs") or []), "has_video": bool(res.get("has_video")),
+        })
+    out.sort(key=lambda x: x["created"], reverse=True)
+    return {"items": out}
