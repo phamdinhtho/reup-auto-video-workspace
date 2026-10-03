@@ -24,6 +24,7 @@ Giao diện tĩnh, Vercel phục vụ trực tiếp (`index.html` ở đường 
 - Dịch tiêu đề: `translateTexts()` gọi `POST /api/translate`; `translateDiscoverTitles()`/`applyTitles()` đổi tiêu đề trong lưới (giữ bản gốc ở thuộc tính `title`), nút `#translate-title` dịch tiêu đề kết quả phân tích.
 - Tab "Kênh đã lưu": danh sách mặc định nhóm theo nền tảng (thứ tự theo `PLATFORM_KEYS`, có tiêu đề nhóm và số kênh), có thanh lọc theo nền tảng (`renderProfileFilter`) và chọn cách sắp xếp (`sortProfiles`: theo nền tảng / mới lưu / tên A–Z; lưu lựa chọn vào localStorage). Biểu tượng nền tảng lấy từ `icons.svg` qua `logoEl`/`setBadge`. `loadProfiles`/`renderProfiles`/`openProfile`/`deleteProfile`. Lưới video dùng chung với Khám phá qua `createView` + `renderGrid` + `translateView` (mỗi view là một lưới + ô dịch + dòng ghi chú). `saveChannel(url, name, avatar, btn)` gọi `POST /api/profiles`.
 - Lịch sử gần đây lưu ở `localStorage` (khoá `video-tool-history`, tối đa 8 mục).
+- Giao diện sáng/tối: mặc định theo hệ thống, nút ở header ghi đè bằng `data-theme` trên `<html>` và lưu khoá `clipnest-theme`. Màu tối khai báo hai nơi (`@media (prefers-color-scheme: dark)` và `:root[data-theme="dark"]`), sửa màu thì sửa cả hai.
 
 ## Giao diện theo nền tảng
 
