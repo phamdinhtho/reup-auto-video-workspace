@@ -3142,7 +3142,8 @@
           const cb = document.createElement("input");
           cb.type = "checkbox";
           cb.value = l.code;
-          cb.checked = settings.langs.includes(l.code);
+          cb.checked = l.code === "vi" || settings.langs.includes(l.code);
+          if (l.code === "vi") { cb.disabled = true; lab.title = "Luôn xuất audio tiếng Việt (dịch và lồng tiếng, hoặc tách từ tiếng gốc nếu video đã là tiếng Việt)"; }
           const sp = document.createElement("span");
           sp.textContent = `${n + 1} · ${l.name.replace(/^Tiếng /, "")}`;
           lab.append(cb, sp);
@@ -3311,21 +3312,15 @@
         wfStep(2, "done", base);
         // 4. Lời gốc → dịch → lồng tiếng
         step = 3;
-        const targets = isVi ? langs.filter((l) => l !== "vi") : viFirst(langs, dropOrig);
+        // Video đã là tiếng Việt mà vẫn chọn "vi": server không lồng mà xuất luôn mp3 + phụ đề của tiếng gốc
+        const targets = isVi ? [...langs] : viFirst(langs, dropOrig);
         // Video tiếng Việt: mặc định giữ tiếng gốc; bỏ tick thì một ngôn ngữ lồng làm tiếng mặc định
         let defLang = null;
         if (isVi && !$("wf-vi-keep").checked) {
-          defLang = $("wf-vi-default").value || targets[0] || null;
+          defLang = $("wf-vi-default").value || targets.find((l) => l !== "vi") || null;
           if (defLang && !targets.includes(defLang)) targets.unshift(defLang);
         }
         wf.info.defLang = defLang;
-        if (!targets.length) {
-          wfStep(3, "done", "Video đã là tiếng Việt, giữ nguyên làm mặc định (không cần lồng tiếng)");
-          wf.result = { id: null, files: [], result: { langs: [], lines: 0 } };
-          renderWfResult();
-          prog.end("Quy trình hoàn tất");
-          return;
-        }
         if (!cues && !sttReady(dub.status)) throw new Error("Video không có phụ đề và máy chưa có bộ nhận dạng giọng nói (xem docs/tinh-nang.md, mục Lồng tiếng).");
         const render = $("wf-render").checked;
         if (dropOrig) wfStep(3, "run", "Video tiếng Trung: sẽ bỏ tiếng gốc, thay bằng tiếng Việt...");
@@ -4046,7 +4041,7 @@
       $("wf-srt").checked = settings.srt;
       wfSyncRender();
       if (!$("wf-burn").disabled) $("wf-burn").checked = settings.burn;
-      for (const cb of $("wf-langs").querySelectorAll("input")) cb.checked = settings.langs.includes(cb.value);
+      for (const cb of $("wf-langs").querySelectorAll("input")) cb.checked = cb.value === "vi" || settings.langs.includes(cb.value);
       let n = 0;                                                    // khung lồng tiếng chỉ cho tối đa 6 ngôn ngữ
       for (const cb of $("dub-langs").querySelectorAll("input")) cb.checked = settings.langs.includes(cb.value) && ++n <= 6;
     }

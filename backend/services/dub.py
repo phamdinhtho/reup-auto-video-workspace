@@ -208,12 +208,14 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False) -> None:
                 pass
         # 2-4. Từng ngôn ngữ: dịch, đọc, ghép
         langs = [l for l in dict.fromkeys(req.langs) if l in DUB_LANGS and l != src_lang]
-        if not langs:
+        # Chọn đúng ngôn ngữ gốc của video thì không lồng tiếng, chỉ xuất luôn mp3 và phụ đề của tiếng gốc
+        src_export = bool(src_lang in req.langs and src_lang in DUB_LANGS)
+        if not langs and not src_export:
             raise RuntimeError("Không có ngôn ngữ đích nào khác với ngôn ngữ gốc của video.")
         if req.default_lang in langs:               # ngôn ngữ mặc định làm trước để đứng đầu danh sách
             langs.remove(req.default_lang)
             langs.insert(0, req.default_lang)
-        voices = asyncio.run(_list_voices())
+        voices = asyncio.run(_list_voices()) if langs else []
         lo0 = 25.0 if not req.cues else 0.0
         lock = threading.Lock()
         progress = {l: (1.0 if l in results else 0.0) for l in langs}          # 0..1 cho từng ngôn ngữ
@@ -226,7 +228,7 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False) -> None:
                     stages[lang] = text
                 else:
                     stages.pop(lang, None)
-                job["percent"] = lo0 + (92.0 - lo0) * sum(progress.values()) / len(langs)
+                job["percent"] = lo0 + (92.0 - lo0) * sum(progress.values()) / max(1, len(langs))
                 job["stage"] = "; ".join(stages[l] for l in langs if l in stages) or job.get("stage")
 
         def work(lang: str) -> None:
@@ -298,6 +300,30 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False) -> None:
             raise
         ex.shutdown(wait=True)
         done_tracks = [(l, results[l][0], results[l][1], results[l][2]) for l in langs]
+        # 4b. Tiếng gốc của video (khi người dùng chọn chính ngôn ngữ đó): tách mp3 và ghi phụ đề từ lời gốc
+        src_item: list = []
+        if src_export:
+            _check_cancel(job)
+            job["stage"] = "Đang xuất tiếng gốc..."
+            _, _, s_iso3, s_label = DUB_LANGS[src_lang]
+            s_src = str((a or v)[0])
+            s_mp3 = job_dir / f"{src_lang}.mp3"
+            proc = _run_proc(job, [FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", *_ffmpeg_in(s_src), "-i", s_src,
+                                   "-vn", "-c:a", "libmp3lame", "-q:a", "3", "-metadata", f"language={s_iso3}",
+                                   "-metadata", f"title={base} ({s_label}, gốc)", str(s_mp3)],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+            err = proc.communicate()[1]
+            job.pop("proc", None)
+            _check_cancel(job)
+            if proc.returncode != 0:
+                raise RuntimeError("Không tách được tiếng gốc: " + (err or "")[-200:])
+            files[f"audio-{src_lang}"] = (s_mp3, f"{base}.{src_lang}.mp3")
+            if req.export_srt:
+                s_srt = job_dir / f"{src_lang}.srt"
+                s_srt.write_text("\n".join(f"{i + 1}\n{_srt_time(c[0])} --> {_srt_time(c[0] + c[1])}\n{c[2]}\n"
+                                           for i, c in enumerate(cues)), encoding="utf-8")
+                files[f"srt-{src_lang}"] = (s_srt, f"{base}.{src_lang}.srt")
+            src_item = [{"code": src_lang, "name": f"{s_label} (gốc)"}]
         # 5. Tuỳ chọn: gói tất cả mp3 và phụ đề vào một file zip
         if req.make_zip:
             job["stage"] = "Đang đóng gói..."
@@ -307,7 +333,8 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False) -> None:
                     z.write(p, nm)
             files["zip"] = (zpath, f"{base}.mp3_da_ngon_ngu.zip")
         # 6. Tuỳ chọn: ghép hình + (tiếng gốc) + các luồng lồng tiếng vào một mp4
-        if v is not None and (req.mux_video or req.render):
+        want_video = bool(v is not None and done_tracks and (req.mux_video or req.render))
+        if want_video:
             _check_cancel(job)
             job["stage"] = "Đang render video (lồng tiếng + phụ đề)..." if req.render else "Đang ghép các luồng tiếng vào video..."
             cmd = [FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", *_ffmpeg_in(str(v[0])), "-i", str(v[0])]
@@ -357,8 +384,8 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False) -> None:
             files["video"] = (job_dir / "dub.mp4", f"{base}.long_tieng.mp4")
         job["files"] = files
         job["files_public"] = [{"key": k, "name": nm} for k, (_, nm) in files.items()]
-        job["result"] = {"src_lang": src_lang, "langs": [{"code": l, "name": lab} for l, _, lab, _ in done_tracks],
-                         "lines": len(cues), "has_video": bool(v is not None and (req.mux_video or req.render))}
+        job["result"] = {"src_lang": src_lang, "langs": src_item + [{"code": l, "name": lab} for l, _, lab, _ in done_tracks],
+                         "lines": len(cues), "has_video": want_video}
         job.update(status="done", percent=100.0, stage="Hoàn tất")
         _save_job(job)
     except Exception as e:
