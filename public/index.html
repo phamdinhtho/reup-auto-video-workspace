@@ -21,6 +21,7 @@
         <button class="tab" id="tab-saved" role="tab" aria-selected="false" type="button" title="Kênh đã lưu"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg#ui-bookmark"/></svg><span class="tab-t">Kênh đã lưu</span></button>
         <button class="tab" id="tab-edit" role="tab" aria-selected="false" type="button" title="Chỉnh sửa"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg#ui-scissors"/></svg><span class="tab-t">Chỉnh sửa</span></button>
       </nav>
+      <button id="reload-btn" class="theme-btn" type="button" aria-label="Tải lại trang" title="Tải lại trang"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v5h-5"/></svg></button>
       <button id="settings-btn" class="theme-btn" type="button" aria-label="Cài đặt" title="Cài đặt"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg#ui-gear"/></svg></button>
       <button id="theme-btn" class="theme-btn" type="button" aria-label="Đổi giao diện sáng/tối" title="Đổi giao diện sáng/tối">
         <svg class="i-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
@@ -3774,6 +3775,7 @@
       }
     }
     $("settings-btn").addEventListener("click", openSettings);
+    $("reload-btn").addEventListener("click", () => location.reload());
     $("set-close").addEventListener("click", () => $("settings").close());
     $("settings").addEventListener("close", stopSample);
     for (const r of document.querySelectorAll('input[name="set-gender"]')) {
