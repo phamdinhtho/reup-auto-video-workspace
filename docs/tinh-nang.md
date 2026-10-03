@@ -3,6 +3,7 @@
 Mô tả chi tiết từng tính năng của giao diện và API tương ứng. Cài đặt và gỡ cài đặt xem [cai-dat.md](cai-dat.md).
 
 - [Nhóm gợi ý thịnh hành](#nhóm-gợi-ý-thịnh-hành-抖音-快手-红果短剧)
+- [Quy trình tự động](#quy-trình-tự-động-tab-quy-trình)
 - [Xem chi tiết và phát video](#xem-chi-tiết-và-phát-video)
 - [Kênh đã lưu (theo dõi kênh)](#kênh-đã-lưu-theo-dõi-kênh)
 - [Dịch sang tiếng Việt](#dịch-sang-tiếng-việt)
@@ -16,6 +17,17 @@ Mô tả chi tiết từng tính năng của giao diện và API tương ứng. 
 ## Nhóm gợi ý thịnh hành (抖音, 快手, 红果短剧)
 
 Dưới các chủ đề ở tab Khám phá có ba nhóm: 抖音, 快手, 红果短剧. Bấm một nhóm sẽ hiện các từ khoá gợi ý (phim AI, AI短剧, AI电影...). Bấm một từ khoá thì chuyển sang khu vực Trung Quốc, nền tảng Bilibili và tìm luôn, vì Douyin/Kuaishou/Hongguo chưa lấy được danh sách video. Nhóm 抖音 và 快手 có thêm nút "Mở ... ↗" để mở trang tìm kiếm gốc trong tab mới. Danh sách từ khoá là hằng `SUGGEST_GROUPS` trong `public/index.html`, tự chỉnh được.
+
+## Quy trình tự động (tab "Quy trình")
+
+Dán một link rồi bấm "Chạy quy trình" để làm liền một mạch (chỉ chạy khi dùng trên máy cá nhân, cùng điều kiện với lồng tiếng):
+
+1. **Phân tích link** (như tab Dán link).
+2. **Dịch tên và mô tả sang tiếng Việt** và đặt tên file gạch dưới theo tên tiếng Việt.
+3. **Lời gốc, dịch và lồng tiếng** các ngôn ngữ đã chọn (mặc định tiếng Việt, có nút "Chọn tất cả"; không giới hạn số ngôn ngữ nhưng càng nhiều càng lâu). Lời gốc lấy từ phụ đề YouTube, không có thì nhận dạng giọng nói. Tuỳ chọn render mp4 có tiếng lồng và đốt phụ đề (xem mục Lồng tiếng).
+4. **Chỉnh sửa (tuỳ chọn):** nút "Chỉnh sửa, chèn logo..." đưa video đã lồng tiếng sang tab Chỉnh sửa để chèn logo, cắt đoạn, sửa phụ đề rồi xuất. Xuất xong bấm "Về Quy trình".
+5. **Tải xuống:** video đã chỉnh sửa (nếu có), video lồng tiếng, file zip (tất cả mp3 và phụ đề), và từng mp3, từng phụ đề `.srt` theo ngôn ngữ.
+6. **Tên và mô tả để đăng:** tên tiếng Việt, tên gốc, tên file và mô tả tiếng Việt (nếu video có), mỗi mục có nút sao chép. Mô tả dài chỉ dịch phần đầu; nếu bộ dịch lỗi thì giữ nguyên văn.
 
 ## Xem chi tiết và phát video
 

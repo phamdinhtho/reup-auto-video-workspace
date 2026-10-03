@@ -16,6 +16,7 @@
       <a class="brand" href="/" aria-label="ClipNest, về trang chủ">ClipNest</a>
       <nav class="tabs" role="tablist" aria-label="Chức năng">
         <button class="tab" id="tab-link" role="tab" aria-selected="true" type="button">Dán link</button>
+        <button class="tab" id="tab-flow" role="tab" aria-selected="false" type="button">Quy trình</button>
         <button class="tab" id="tab-discover" role="tab" aria-selected="false" type="button">Khám phá</button>
         <button class="tab" id="tab-saved" role="tab" aria-selected="false" type="button">Kênh đã lưu</button>
         <button class="tab" id="tab-edit" role="tab" aria-selected="false" type="button">Chỉnh sửa</button>
@@ -46,6 +47,41 @@
         <div id="pbar" class="pbar" role="progressbar" aria-label="Tiến trình xử lý" aria-busy="true" hidden>
           <div class="pbar-track"><div class="pbar-fill"></div></div>
           <div class="pbar-label hint" aria-live="polite"></div>
+        </div>
+
+        <div id="flow-panel">
+          <form id="wf-form" autocomplete="off">
+            <div class="input-row">
+              <input id="wf-url" class="text-input" type="url" inputmode="url" placeholder="Dán link video để chạy quy trình tự động" aria-label="Link video" required>
+              <button id="wf-run" class="btn" type="submit">Chạy quy trình</button>
+              <button id="wf-cancel" class="btn secondary icon-btn" type="button" aria-label="Huỷ" title="Huỷ" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg#ui-x"/></svg></button>
+            </div>
+            <div class="filters">
+              <div class="fgroup"><span class="flabel" id="wf-langs-l">Ngôn ngữ lồng tiếng và phụ đề</span>
+                <div id="wf-langs" class="seg" role="group" aria-labelledby="wf-langs-l"></div>
+                <div class="seg">
+                  <button id="wf-all" class="btn secondary small" type="button">Chọn tất cả</button>
+                  <button id="wf-none" class="btn secondary small" type="button">Chỉ tiếng Việt</button>
+                </div>
+              </div>
+              <div class="fgroup"><span class="flabel" id="wf-gender-l">Giọng đọc</span>
+                <div id="wf-gender" class="seg" role="radiogroup" aria-labelledby="wf-gender-l">
+                  <label><input type="radio" name="wf-gender" value="Female" checked><span>Giọng nữ</span></label>
+                  <label><input type="radio" name="wf-gender" value="Male"><span>Giọng nam</span></label>
+                </div>
+              </div>
+              <label class="check"><input id="wf-render" type="checkbox" checked> Render video có tiếng lồng (tiếng lồng đầu tiên là mặc định, giữ tiếng gốc làm luồng phụ)</label>
+              <label class="check"><input id="wf-burn" type="checkbox"> Đốt phụ đề lên hình (cần ffmpeg có libass)</label>
+            </div>
+          </form>
+          <div id="wf-notes" class="hint"></div>
+          <ol id="wf-steps" class="wf-steps" hidden>
+            <li><span class="wf-dot"></span><div><b>Phân tích link</b><small></small></div></li>
+            <li><span class="wf-dot"></span><div><b>Dịch tên và mô tả sang tiếng Việt, đặt tên file</b><small></small></div></li>
+            <li><span class="wf-dot"></span><div><b>Lời gốc, dịch và lồng tiếng các ngôn ngữ</b><small></small></div></li>
+          </ol>
+          <div id="wf-error" class="error" role="alert"></div>
+          <div id="wf-result"></div>
         </div>
 
         <div id="discover-panel">
@@ -225,6 +261,7 @@
                 <a id="e-dl-srt" class="dl">Tải file phụ đề .srt</a>
               </div>
               <div id="e-result-info" class="hint"></div>
+              <button id="e-back-flow" class="btn secondary small" type="button" hidden>← Về Quy trình để tải</button>
             </div>
           </div>
         </div>
@@ -934,11 +971,12 @@
     });
 
     function showTab(name) {
-      const tabs = { link: "tab-link", discover: "tab-discover", saved: "tab-saved", edit: "tab-edit" };
+      const tabs = { link: "tab-link", flow: "tab-flow", discover: "tab-discover", saved: "tab-saved", edit: "tab-edit" };
       for (const [key, id] of Object.entries(tabs)) {
         $(id).setAttribute("aria-selected", String(key === name));
       }
       const link = name === "link";
+      $("flow-panel").style.display = name === "flow" ? "block" : "none";
       $("discover-panel").style.display = name === "discover" ? "block" : "none";
       $("saved-panel").style.display = name === "saved" ? "block" : "none";
       $("edit-panel").style.display = name === "edit" ? "block" : "none";
@@ -955,11 +993,13 @@
       else if (name === "saved") setTheme(currentProfilePlatform);
       else setTheme("");
       if (name === "saved") loadProfiles();
+      if (name === "flow") initFlowTab();
       document.body.classList.toggle("editor-mode", name === "edit");
       if (name !== "edit") edPause();
       if (name === "edit") initEditTab();
     }
     $("tab-link").addEventListener("click", () => showTab("link"));
+    $("tab-flow").addEventListener("click", () => showTab("flow"));
     $("tab-discover").addEventListener("click", () => showTab("discover"));
     $("tab-saved").addEventListener("click", () => showTab("saved"));
     $("tab-edit").addEventListener("click", () => showTab("edit"));
@@ -2190,23 +2230,28 @@
       }
     }
 
+    // Dùng một file đã có ở server (tải lên hoặc kết quả quy trình) làm nguồn; url dùng để xem trước
+    function useUploadSource(up, url, nameBase, isObjectUrl) {
+      resetMedia();
+      ed.source = "upload";
+      ed.upload = up;
+      populateAudioChoices(null);
+      if (isObjectUrl) ed.objUrl = url;
+      pv.src = url;
+      $("pv-empty").textContent = up.has_video ? "" : "Tệp chỉ có âm thanh";
+      setSourceInfo(`${up.name} · ${up.duration ? formatDuration(Math.floor(up.duration)) : "?"}`);
+      if (nameBase) $("e-name").value = nameBase;
+      if (!up.has_video) $("e-output").value = "mp3";
+      afterSourceChange(up.duration || 0);
+    }
+
     $("e-file").addEventListener("change", async () => {
       const file = $("e-file").files[0];
       setEditError("");
       if (!file) return;
       try {
         const up = await uploadEditFile(file);
-        resetMedia();
-        ed.source = "upload";
-        ed.upload = up;
-        populateAudioChoices(null);
-        ed.objUrl = URL.createObjectURL(file);
-        pv.src = ed.objUrl;
-        $("pv-empty").textContent = up.has_video ? "" : "Tệp chỉ có âm thanh";
-        setSourceInfo(`${up.name} · ${up.duration ? formatDuration(Math.floor(up.duration)) : "?"}`);
-        if (!$("e-name").value) $("e-name").value = slugify(file.name.replace(/\.[^.]+$/, "")) || "video";
-        if (!up.has_video) $("e-output").value = "mp3";
-        afterSourceChange(up.duration || 0);
+        useUploadSource(up, URL.createObjectURL(file), $("e-name").value ? "" : slugify(file.name.replace(/\.[^.]+$/, "")) || "video", true);
       } catch (e) {
         setEditError(e.message);
       }
@@ -2559,6 +2604,7 @@
 
     function showEditResult(st) {
       $("e-result").style.display = "block";
+      wfOnEdited(st);
       const dl = $("e-dl");
       dl.href = `/api/edit/jobs/${st.id}/file`;
       dl.textContent = `Tải ${st.name}`;
@@ -2774,6 +2820,317 @@
     }
 
     renderHistory();
+
+    /* ----- Quy trình tự động: phân tích → dịch tên/mô tả → lời gốc, dịch, lồng tiếng → (chỉnh sửa) → tải ----- */
+    const wf = { built: false, busy: false, cancelled: false, jobId: null, result: null, edited: null, sourceId: null, info: null };
+
+    function setWfError(msg) {
+      $("wf-error").textContent = msg;
+      $("wf-error").style.display = msg ? "block" : "none";
+    }
+
+    function wfStep(i, state, text) {
+      const li = $("wf-steps").children[i];
+      li.dataset.state = state;
+      li.querySelector("small").textContent = text || "";
+    }
+
+    async function initFlowTab() {
+      if (!dub.status) await loadDubStatus();
+      if (!ed.status) {
+        try { ed.status = await (await fetch("/api/edit/status")).json(); } catch { ed.status = { enabled: false, burn: false }; }
+      }
+      const s = dub.status;
+      if (!wf.built && s.languages.length) {
+        wf.built = true;
+        for (const l of s.languages) {
+          const lab = document.createElement("label");
+          const cb = document.createElement("input");
+          cb.type = "checkbox";
+          cb.value = l.code;
+          cb.checked = l.code === "vi";
+          const sp = document.createElement("span");
+          sp.textContent = l.name;
+          lab.append(cb, sp);
+          $("wf-langs").appendChild(lab);
+        }
+      }
+      const notes = [];
+      if (!s.enabled) notes.push("Quy trình chỉ dùng khi chạy trên máy cá nhân và đã cài ffmpeg.");
+      else if (!s.tts) notes.push("Chưa cài giọng đọc: chạy pip install -r requirements-local.txt rồi khởi động lại server.");
+      if (s.enabled && !sttReady(s)) notes.push("Video không có phụ đề cần bộ nhận dạng giọng nói (xem docs/tinh-nang.md, mục Lồng tiếng).");
+      if (!ed.status.burn) {
+        $("wf-burn").checked = false;
+        notes.push("ffmpeg chưa có libass nên chưa đốt được phụ đề lên hình.");
+      }
+      $("wf-burn").disabled = !ed.status.burn;
+      $("wf-notes").textContent = notes.join(" ");
+      $("wf-form").style.display = s.enabled && s.tts ? "" : "none";
+      if (wf.result) renderWfResult();
+    }
+
+    $("wf-all").addEventListener("click", () => { for (const i of $("wf-langs").querySelectorAll("input")) i.checked = true; });
+    $("wf-none").addEventListener("click", () => { for (const i of $("wf-langs").querySelectorAll("input")) i.checked = i.value === "vi"; });
+
+    // Chia dòng dài thành các đoạn ≤ max ký tự (bộ dịch cắt ở 300 ký tự)
+    function splitForTranslate(line, max = 280) {
+      if (line.length <= max) return [line];
+      const out = [];
+      let cur = "";
+      for (const part of line.split(/(?<=[.!?。！？])\s+/)) {
+        if (cur && (cur + " " + part).length > max) { out.push(cur); cur = part; }
+        else cur = cur ? cur + " " + part : part;
+        while (cur.length > max) { out.push(cur.slice(0, max)); cur = cur.slice(max); }
+      }
+      if (cur) out.push(cur);
+      return out;
+    }
+
+    async function wfTranslate(pieces) {
+      const out = [];
+      for (let i = 0; i < pieces.length; i += 30) {
+        const batch = pieces.slice(i, i + 30);
+        let tr = [];
+        try { tr = await translateTexts(batch); } catch {}
+        out.push(...batch.map((b, k) => (tr[k] && tr[k].text) || b));
+      }
+      return out;
+    }
+
+    // Dịch tên và mô tả (giữ nguyên xuống dòng); lỗi dịch thì giữ nguyên văn
+    async function wfTranslateMeta(title, description) {
+      const lines = (description || "").split("\n");
+      const pieces = [title || ""];
+      const map = [];                       // vị trí các đoạn của từng dòng
+      for (const ln of lines) {
+        const parts = ln.trim() ? splitForTranslate(ln.trim()) : [];
+        map.push([pieces.length, parts.length]);
+        pieces.push(...parts);
+        if (pieces.length > 220) break;     // mô tả quá dài thì dịch phần đầu
+      }
+      const tr = await wfTranslate(pieces);
+      const desc = map.map(([at, n]) => tr.slice(at, at + n).join(" ")).join("\n").trim();
+      return { title: tr[0], description: desc };
+    }
+
+    async function wfRun(ev) {
+      ev.preventDefault();
+      if (wf.busy) return;
+      const url = $("wf-url").value.trim();
+      const langs = [...$("wf-langs").querySelectorAll("input:checked")].map((i) => i.value);
+      setWfError("");
+      $("wf-result").textContent = "";
+      wf.result = wf.edited = wf.sourceId = wf.info = null;
+      if (!url) return;
+      if (!detectPlatform(url)) return setWfError("Link không thuộc YouTube, TikTok, Facebook, Douyin hoặc Bilibili");
+      if (!langs.length) return setWfError("Hãy chọn ít nhất một ngôn ngữ.");
+      wf.busy = true;
+      wf.cancelled = false;
+      $("wf-run").disabled = true;
+      $("wf-cancel").hidden = false;
+      $("wf-steps").hidden = false;
+      for (let i = 0; i < 3; i++) wfStep(i, "pending", "");
+      const prog = mainProgress.start("Đang chạy quy trình...");
+      let step = 0;
+      try {
+        // 1. Phân tích
+        wfStep(0, "run", "Đang phân tích...");
+        const res = await fetch("/api/analyze", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url }) });
+        const a = await jsonOrEmpty(res);
+        if (!res.ok) throw new Error(a.detail || "Không phân tích được link");
+        if (!(a.proxy_url || (a.split && a.split.video.proxy_url))) throw new Error("Quy trình chỉ chạy được khi dùng trên máy cá nhân (cần tải qua server).");
+        wfStep(0, "done", `${a.platform} · ${a.title || "(không có tiêu đề)"}`);
+        // 2. Tên và mô tả tiếng Việt, tên file
+        step = 1;
+        wfStep(1, "run", "Đang dịch...");
+        prog.set("Đang dịch tên và mô tả...");
+        const meta = await wfTranslateMeta(a.title, a.description);
+        const base = slugify(meta.title) || slugify(a.title || "") || "video";
+        wf.info = { platform: a.platform, title: a.title || "", titleVi: meta.title, descOrig: a.description || "", descVi: meta.description, base };
+        wfStep(1, "done", base);
+        // 3. Lời gốc → dịch → lồng tiếng
+        step = 2;
+        let cues = null, srcLang = null;
+        if (a.platform === "YouTube") {
+          wfStep(2, "run", "Đang tìm phụ đề của video...");
+          try {
+            const r = await fetch("/api/subtitles?" + new URLSearchParams({ url }));
+            const d = await jsonOrEmpty(r);
+            if (r.ok && d.source && d.source.cues.length) { cues = d.source.cues; srcLang = d.source.lang; }
+          } catch {}
+        }
+        if (!cues && !sttReady(dub.status)) throw new Error("Video không có phụ đề và máy chưa có bộ nhận dạng giọng nói (xem docs/tinh-nang.md, mục Lồng tiếng).");
+        const render = $("wf-render").checked;
+        const body = {
+          ...analysisSources(a),
+          cues,
+          src_lang: srcLang,
+          langs,
+          gender: document.querySelector('input[name="wf-gender"]:checked').value,
+          keep_original: true,
+          make_zip: true,
+          render,
+          burn_subs: render && $("wf-burn").checked,
+          duration: a.duration || null,
+          name: base,
+        };
+        wfStep(2, "run", "Đang bắt đầu...");
+        const jr = await fetch("/api/dub/jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+        const job = await jsonOrEmpty(jr);
+        if (!jr.ok) throw new Error(typeof job.detail === "string" ? job.detail : "Không tạo được tác vụ lồng tiếng");
+        wf.jobId = job.id;
+        const st = await pollJob(job.id, { set: (t, p) => { prog.set(t, p); wfStep(2, "run", t); } }, () => wf.cancelled);
+        wfStep(2, "done", `${st.result.langs.length} ngôn ngữ, ${st.result.lines} dòng`);
+        wf.result = st;
+        renderWfResult();
+        prog.end("Quy trình hoàn tất");
+      } catch (e) {
+        prog.fail();
+        wfStep(step, "error", "");
+        setWfError(e.message);
+      } finally {
+        wf.busy = false;
+        wf.jobId = null;
+        $("wf-run").disabled = false;
+        $("wf-cancel").hidden = true;
+      }
+    }
+    $("wf-form").addEventListener("submit", wfRun);
+    $("wf-cancel").addEventListener("click", () => {
+      wf.cancelled = true;
+      if (wf.jobId) fetch(`/api/edit/jobs/${wf.jobId}`, { method: "DELETE" }).catch(() => {});
+    });
+
+    // Hàng "nhãn + nội dung + nút sao chép"
+    function wfCopyBlock(label, text, multiline) {
+      const box = document.createElement("div");
+      box.className = "wf-copy";
+      const head = document.createElement("div");
+      head.className = "wf-copy-head";
+      const l = document.createElement("span");
+      l.className = "flabel";
+      l.textContent = label;
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "btn secondary small";
+      b.setAttribute("aria-label", `Sao chép ${label.toLowerCase()}`);
+      b.title = "Sao chép";
+      const ico = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      ico.setAttribute("class", "ico");
+      ico.setAttribute("viewBox", "0 0 24 24");
+      const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+      use.setAttribute("href", "icons.svg#ui-copy");
+      ico.appendChild(use);
+      b.appendChild(ico);
+      b.addEventListener("click", async () => {
+        try { await navigator.clipboard.writeText(text); toast("Đã sao chép"); } catch { toast("Không sao chép được"); }
+      });
+      head.append(l, b);
+      const body = document.createElement(multiline ? "pre" : "div");
+      body.className = "wf-copy-body";
+      body.textContent = text;
+      box.append(head, body);
+      return box;
+    }
+
+    function wfSection(title) {
+      const sec = document.createElement("section");
+      sec.className = "wf-sec";
+      const h = document.createElement("h4");
+      h.textContent = title;
+      sec.appendChild(h);
+      return sec;
+    }
+
+    function wfLink(href, text, name) {
+      const a = document.createElement("a");
+      a.className = "btn secondary small";
+      a.href = href;
+      a.textContent = text;
+      if (name) a.setAttribute("download", name);
+      return a;
+    }
+
+    function renderWfResult() {
+      const box = $("wf-result");
+      const st = wf.result;
+      box.textContent = "";
+      if (!st || !wf.info) return;
+      const files = Object.fromEntries((st.files || []).map((f) => [f.key, f.name]));
+      const url = (key) => `/api/dub/jobs/${st.id}/files/${encodeURIComponent(key)}`;
+
+      // Chỉnh sửa (chèn logo...)
+      if (files.video) {
+        const sec = wfSection("Chỉnh sửa");
+        const hint = document.createElement("div");
+        hint.className = "hint";
+        hint.textContent = "Mở video đã lồng tiếng trong tab Chỉnh sửa để chèn logo, cắt đoạn, sửa phụ đề... rồi xuất. Xuất xong bấm \"Về Quy trình\" để tải.";
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "btn";
+        b.textContent = "✂ Chỉnh sửa, chèn logo...";
+        b.addEventListener("click", wfOpenEditor);
+        sec.append(hint, b);
+        box.appendChild(sec);
+      }
+
+      // Tải xuống
+      const dl = wfSection("Tải xuống");
+      const top = document.createElement("div");
+      top.className = "result-actions";
+      if (wf.edited) top.appendChild(wfLink(`/api/edit/jobs/${wf.edited.id}/file`, "Video đã chỉnh sửa", wf.edited.name));
+      if (files.video) top.appendChild(wfLink(url("video"), wf.edited ? "Video lồng tiếng (chưa chỉnh sửa)" : "Video lồng tiếng", files.video));
+      if (files.zip) top.appendChild(wfLink(url("zip"), "Tất cả (zip: mp3 + phụ đề)", files.zip));
+      dl.appendChild(top);
+      const list = document.createElement("div");
+      list.className = "wf-langs";
+      for (const l of st.result.langs) {
+        const row = document.createElement("div");
+        row.className = "wf-lang";
+        const n = document.createElement("span");
+        n.textContent = l.name;
+        row.appendChild(n);
+        if (files[`audio-${l.code}`]) row.appendChild(wfLink(url(`audio-${l.code}`), "mp3", files[`audio-${l.code}`]));
+        if (files[`srt-${l.code}`]) row.appendChild(wfLink(url(`srt-${l.code}`), "phụ đề .srt", files[`srt-${l.code}`]));
+        list.appendChild(row);
+      }
+      dl.appendChild(list);
+      box.appendChild(dl);
+
+      // Tên và mô tả tiếng Việt để sao chép
+      const meta = wfSection("Tên và mô tả để đăng");
+      meta.appendChild(wfCopyBlock("Tên tiếng Việt", wf.info.titleVi || wf.info.title));
+      if (wf.info.titleVi && wf.info.titleVi !== wf.info.title) meta.appendChild(wfCopyBlock("Tên gốc", wf.info.title));
+      meta.appendChild(wfCopyBlock("Tên file", wf.info.base));
+      if (wf.info.descVi) meta.appendChild(wfCopyBlock("Mô tả tiếng Việt", wf.info.descVi, true));
+      box.appendChild(meta);
+    }
+
+    // Đưa video lồng tiếng sang tab Chỉnh sửa
+    async function wfOpenEditor() {
+      setWfError("");
+      try {
+        const res = await fetch(`/api/dub/jobs/${wf.result.id}/files/video/as-source`, { method: "POST" });
+        const up = await jsonOrEmpty(res);
+        if (!res.ok) throw new Error(typeof up.detail === "string" ? up.detail : "Không mở được video trong tab Chỉnh sửa");
+        wf.sourceId = up.id;
+        wf.edited = null;
+        useUploadSource(up, `/api/dub/jobs/${wf.result.id}/files/video`, wf.info.base, false);
+        showTab("edit");
+      } catch (e) {
+        setWfError(e.message);
+      }
+    }
+
+    // Bản xuất ở tab Chỉnh sửa từ video của quy trình thì gắn lại vào kết quả quy trình
+    function wfOnEdited(st) {
+      const mine = wf.sourceId && ed.source === "upload" && ed.upload && ed.upload.id === wf.sourceId && /\.mp4$/i.test(st.name || "");
+      $("e-back-flow").hidden = !mine;
+      if (!mine) return;
+      wf.edited = { id: st.id, name: st.name };
+      renderWfResult();
+    }
+    $("e-back-flow").addEventListener("click", () => showTab("flow"));
   </script>
 </body>
 </html>

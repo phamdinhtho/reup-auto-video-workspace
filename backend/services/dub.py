@@ -17,8 +17,6 @@ from backend.services.translate import translate_texts
 
 DUB_MAX_CUES = 600
 
-DUB_MAX_LANGS = 6
-
 SAMPLE_RATE = 24000
 
 # mã ngôn ngữ -> (mã cho bộ dịch, vùng giọng đọc ưu tiên, mã ISO-639-2 cho mp4, tên hiển thị)
@@ -34,6 +32,8 @@ DUB_LANGS = {
     "pl": ("pl", "pl-PL", "pol", "Tiếng Ba Lan"), "nl": ("nl", "nl-NL", "nld", "Tiếng Hà Lan"),
     "ms": ("ms", "ms-MY", "msa", "Tiếng Mã Lai"),
 }
+
+DUB_MAX_LANGS = len(DUB_LANGS)
 
 _voices_cache: list | None = None
 

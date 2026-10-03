@@ -33,11 +33,16 @@ Response 200:
   "download_height": 1080,
   "capped": false,
   "ext": "mp4",
-  "direct_url": "https://..."
+  "direct_url": "https://...",
+  "description": "..."
 }
 ```
 
+`description` là mô tả gốc của video (tối đa 4000 ký tự, có thể rỗng). Ngoài ra còn các trường `split`, `audio_tracks`, `channel`, `channel_url`, `proxy_url`.
+
 Lỗi: `400` link không thuộc nền tảng hỗ trợ, `422` không phân tích được hoặc không có mp4 gộp sẵn. Nội dung lỗi nằm ở trường `detail`.
+
+`POST /api/dub/jobs/{id}/files/{key}/as-source` — đăng ký file mp4 kết quả của tác vụ lồng tiếng làm nguồn của tab Chỉnh sửa (chỉ chạy local); trả `{ id, name, size, duration, has_video, ... }` như khi tải file lên, dùng với `{ kind: "upload", ref: id }`.
 
 `GET /api/discover` — khám phá video theo chủ đề (tab "Khám phá"):
 

@@ -6,6 +6,9 @@ from backend.config import MAX_HEIGHT_LIMIT
 from backend.services.platforms import cookie_opts
 
 
+DESCRIPTION_MAX = 4000
+
+
 def _pick_split(info: dict):
     """Chọn luồng hình (≤ 1080p, ưu tiên mp4) và luồng tiếng (ưu tiên m4a) tải trực tiếp qua https."""
     def https(f):
@@ -108,6 +111,7 @@ def analyze_video(url: str, platform: str) -> dict:
         "audio_tracks": _audio_tracks(info),
         "capped": bool(max_height and max_height > MAX_HEIGHT_LIMIT),
         "ext": info.get("ext"),
+        "description": (info.get("description") or "")[:DESCRIPTION_MAX],
         "channel": info.get("channel") or info.get("uploader"),
         "channel_url": info.get("channel_url") or info.get("uploader_url"),
         "direct_url": direct_url,

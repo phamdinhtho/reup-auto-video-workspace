@@ -509,3 +509,29 @@ body.editor-mode .wrap { max-width: 1060px; }
 .topic[aria-pressed="true"] .sub { color: inherit; opacity: .8; }
 #d-q-vi:empty { display: none; }
 #d-q-vi { margin-top: 6px; }
+
+[hidden] { display: none !important; }
+
+/* ---------- Quy trình ---------- */
+#flow-panel { display: none; }
+#flow-panel .input-row { margin-bottom: 0; }
+.wf-steps { list-style: none; margin: 14px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.wf-steps li { display: flex; gap: 10px; align-items: flex-start; }
+.wf-steps li > div { display: flex; flex-direction: column; min-width: 0; }
+.wf-steps small { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.wf-dot { flex: none; width: 20px; height: 20px; margin-top: 1px; border-radius: 50%; border: 2px solid var(--border); display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; color: #fff; }
+.wf-steps li[data-state="run"] .wf-dot { border-color: var(--primary); border-top-color: transparent; animation: wf-spin .8s linear infinite; }
+.wf-steps li[data-state="done"] .wf-dot { background: var(--success); border-color: var(--success); }
+.wf-steps li[data-state="done"] .wf-dot::before { content: "\2713"; }
+.wf-steps li[data-state="error"] .wf-dot { background: var(--error-text); border-color: var(--error-text); }
+.wf-steps li[data-state="error"] .wf-dot::before { content: "\2715"; }
+@keyframes wf-spin { to { transform: rotate(360deg); } }
+.wf-sec { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); }
+.wf-sec h4 { margin: 0 0 8px; font-size: 16px; }
+.wf-langs { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.wf-lang { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.wf-lang > span { min-width: 150px; font-size: 14px; }
+a.btn.small { text-decoration: none; display: inline-block; }
+.wf-copy { margin-top: 10px; }
+.wf-copy-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+.wf-copy-body { margin: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); font: inherit; font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 260px; overflow: auto; user-select: all; }
