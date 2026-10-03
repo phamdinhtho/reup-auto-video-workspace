@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Tool tải video YouTube / TikTok / Facebook / Douyin / Bilibili. Người dùng dán URL, backend phân tích bằng yt-dlp, trình duyệt tải thẳng từ CDN. Giới thiệu xem [README.md](README.md); cài đặt, tính năng và API chi tiết ở [docs/](docs/).
+ClipNest: tool tải video YouTube / TikTok / Facebook / Douyin / Bilibili. Người dùng dán URL, backend phân tích bằng yt-dlp, trình duyệt tải thẳng từ CDN. Giới thiệu xem [README.md](README.md); cài đặt, tính năng và API chi tiết ở [docs/](docs/).
 
 ## Kiến trúc
 
@@ -32,7 +32,7 @@ Profile (kênh đã lưu): `GET/POST /api/profiles`, `DELETE /api/profiles/{id}`
 
 Chỉnh sửa video (`/api/edit/*`): ffmpeg chạy trên máy cá nhân, tự tắt khi có `VERCEL` hoặc `EDITOR=0`. Nguồn chỉ là mã tải đã đăng ký (`_download_tokens`) hoặc file do chính người dùng tải lên (`data/edit/uploads`); không bao giờ nhận URL hay đường dẫn tuỳ ý, lệnh ffmpeg dựng bằng danh sách đối số (không qua shell), nội dung phụ đề chỉ đi vào file `.srt`. Đốt phụ đề cần bộ lọc `subtitles` (libass), kiểm tra bằng `_ffmpeg_filters()`.
 
-Lồng tiếng và nhận dạng giọng nói (`/api/dub/*`, `/api/stt/*`): cùng điều kiện chạy local như chỉnh sửa; giọng đọc là `edge-tts` (chỉ trong `requirements-local.txt`, import lười), nhận dạng giọng bằng whisper.cpp tại máy hoặc API kiểu OpenAI (`TRANSCRIBE_API_KEY`). Nguồn chỉ là mã tải đã đăng ký hoặc file tải lên, không nhận URL tuỳ ý. Tiến độ/huỷ dùng chung `/api/edit/jobs/{id}`.
+Lồng tiếng và nhận dạng giọng nói (`/api/dub/*`, `/api/stt/*`): cùng điều kiện chạy local như chỉnh sửa; giọng đọc là `edge-tts` (chỉ trong `requirements-local.txt`, import lười), nhận dạng giọng bằng whisper.cpp tại máy hoặc API kiểu OpenAI (`TRANSCRIBE_API_KEY`). Nguồn chỉ là mã tải đã đăng ký hoặc file tải lên, không nhận URL tuỳ ý. Tiến độ/huỷ dùng chung `/api/edit/jobs/{id}`. `DubJob.render` ghép mp4 với tiếng lồng của ngôn ngữ đầu tiên làm luồng mặc định (tiếng gốc xếp sau); `burn_subs` đốt phụ đề ngôn ngữ đó lên hình (cần libass, kiểm tra bằng `_ffmpeg_filters()`).
 
 ## Quy ước
 

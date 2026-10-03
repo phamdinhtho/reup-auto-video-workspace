@@ -4,13 +4,13 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Dán link YouTube, TikTok, Facebook, Douyin hoặc Bilibili để phân tích và tải video tối đa 1080p.">
-  <title>Tải video nhanh</title>
+  <title>ClipNest</title>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <div class="wrap">
     <header>
-      <h1>Tải video nhanh</h1>
+      <h1>ClipNest</h1>
       <p>Dán link, xem thông tin video và tải về tối đa 1080p.</p>
       <div class="platforms">
         <span class="chip" data-platform="youtube"><svg class="logo" aria-hidden="true"><use href="icons.svg#youtube"/></svg>YouTube</span>
@@ -326,10 +326,12 @@
                   </select>
                 </label>
               </div>
+              <label class="check"><input id="dub-render" type="checkbox" autocomplete="off" checked> Render video hoàn chỉnh: tiếng lồng là luồng mặc định, giữ tiếng gốc làm luồng phụ</label>
+              <label class="check"><input id="dub-burn" type="checkbox" autocomplete="off" checked> Đốt phụ đề lên hình (theo ngôn ngữ đầu tiên đã chọn)</label>
               <label class="check"><input id="dub-zip" type="checkbox" autocomplete="off"> Đóng gói tất cả vào một file .zip</label>
               <label class="check"><input id="dub-mux" type="checkbox" autocomplete="off"> Ngoài mp3, ghép thêm các luồng tiếng vào một file mp4 (chậm và nặng hơn)</label>
               <div class="result-actions">
-                <button id="dub-run" class="btn" type="button">Tạo file mp3</button>
+                <button id="dub-run" class="btn" type="button">Lồng tiếng và render</button>
                 <button id="dub-cancel" class="btn secondary" type="button">Huỷ</button>
               </div>
               <div id="dub-error" class="error" role="alert"></div>
@@ -2480,6 +2482,7 @@
           cb.addEventListener("change", () => {
             if ($("dub-langs").querySelectorAll("input:checked").length > 6) { cb.checked = false; toast("Tối đa 6 ngôn ngữ"); }
           });
+          cb.checked = l.code === "vi";           // mặc định tiếng Việt
           lab.append(cb, document.createTextNode(l.name));
           $("dub-langs").appendChild(lab);
         }
@@ -2595,6 +2598,8 @@
           keep_original: true,
           make_zip: $("dub-zip").checked,
           mux_video: $("dub-mux").checked,
+          render: $("dub-render").checked,
+          burn_subs: $("dub-render").checked && $("dub-burn").checked,
           duration: a.duration || null,
           name: ($("fname-text").textContent || "").replace(/\.[a-z0-9]+$/i, "") || "video",
         };

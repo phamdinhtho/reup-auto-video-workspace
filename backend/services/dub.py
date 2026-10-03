@@ -10,7 +10,7 @@ import wave
 import zipfile
 
 from backend.schemas import DubJob
-from backend.services.jobs import FFMPEG, _check_cancel, _edit_jobs, _ffmpeg_in, _probe, _run_proc, _srt_time
+from backend.services.jobs import FFMPEG, _check_cancel, _edit_jobs, _ffmpeg_filters, _ffmpeg_in, _probe, _run_proc, _srt_time
 from backend.services.stt import _transcribe
 from backend.services.translate import translate_texts
 
@@ -192,7 +192,7 @@ def _run_dub_job(jid: str, req: DubJob, v, a) -> None:
                             "-q:a", "3", "-metadata", f"language={iso3}", "-metadata", f"title={base} ({label})", str(mp3)],
                            check=True, capture_output=True)
             m4a = None
-            if req.mux_video:                       # mp4 chứa luồng AAC nên cần thêm bản m4a để ghép
+            if req.mux_video or req.render:         # mp4 chứa luồng AAC nên cần thêm bản m4a để ghép
                 m4a = job_dir / f"{lang}.m4a"
                 subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", str(wav), "-c:a", "aac",
                                 "-b:a", "128k", str(m4a)], check=True, capture_output=True)
@@ -214,9 +214,9 @@ def _run_dub_job(jid: str, req: DubJob, v, a) -> None:
                     z.write(p, nm)
             files["zip"] = (zpath, f"{base}.mp3_da_ngon_ngu.zip")
         # 6. Tuỳ chọn: ghép hình + (tiếng gốc) + các luồng lồng tiếng vào một mp4
-        if v is not None and req.mux_video:
+        if v is not None and (req.mux_video or req.render):
             _check_cancel(job)
-            job["stage"] = "Đang ghép các luồng tiếng vào video..."
+            job["stage"] = "Đang render video (lồng tiếng + phụ đề)..." if req.render else "Đang ghép các luồng tiếng vào video..."
             cmd = [FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", *_ffmpeg_in(str(v[0])), "-i", str(v[0])]
             n = 1
             orig_idx = None
@@ -228,23 +228,28 @@ def _run_dub_job(jid: str, req: DubJob, v, a) -> None:
                     orig_idx = 0
             for _, _, _, m4a in done_tracks:
                 cmd += ["-i", str(m4a)]
-            cmd += ["-map", "0:v:0"]
-            idx = 0
+            # Render: tiếng lồng đứng trước (mặc định), tiếng gốc xếp sau; bình thường thì ngược lại
+            burn = req.render and req.burn_subs and done_tracks
+            if burn and "subtitles" not in _ffmpeg_filters():
+                raise RuntimeError("ffmpeg trên máy chưa hỗ trợ đốt phụ đề (thiếu libass).")
+            if burn:
+                style = "FontSize=18,Outline=2,Shadow=0,MarginV=24"
+                cmd += ["-filter_complex", f"[0:v:0]subtitles={done_tracks[0][0]}.srt:force_style='{style}'[vout]", "-map", "[vout]"]
+            else:
+                cmd += ["-map", "0:v:0"]
+            orig = None
             if orig_idx is not None:
-                cmd += ["-map", f"{orig_idx}:a:0?"]
-                idx = 1
-            for k in range(len(done_tracks)):
-                cmd += ["-map", f"{n + k}:a:0"]
-            vok = ((v[2] or {}).get("vcodec") in ("h264", "hevc", "av1", "mpeg4")) if v[2] else v[1] == "mp4"
+                orig = (f"{orig_idx}:a:0?", DUB_LANGS.get(src_lang or "", ("", "", "und", ""))[2], "Tiếng gốc")
+            dubs = [(f"{n + k}:a:0", iso3, f"{label} (lồng tiếng)") for k, (_, iso3, label, _) in enumerate(done_tracks)]
+            order = (dubs + ([orig] if orig else [])) if req.render else (([orig] if orig else []) + dubs)
+            for k, (spec, iso3, title) in enumerate(order):
+                cmd += ["-map", spec, f"-metadata:s:a:{k}", f"language={iso3}", f"-metadata:s:a:{k}", f"title={title}"]
+            vok = (not burn) and (((v[2] or {}).get("vcodec") in ("h264", "hevc", "av1", "mpeg4")) if v[2] else v[1] == "mp4")
             cmd += ["-c:v", "copy" if vok else "libx264", "-c:a", "aac", "-b:a", "160k"]
             if not vok:
                 cmd += ["-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p"]
-            if orig_idx is not None:
-                cmd += ["-metadata:s:a:0", f"language={DUB_LANGS.get(src_lang or '', ('', '', 'und', ''))[2]}", "-metadata:s:a:0", "title=Tiếng gốc"]
-            for k, (_, iso3, label, _) in enumerate(done_tracks):
-                cmd += [f"-metadata:s:a:{idx + k}", f"language={iso3}", f"-metadata:s:a:{idx + k}", f"title={label} (lồng tiếng)"]
             cmd += ["-disposition:a:0", "default", "-shortest", "-movflags", "+faststart", str(job_dir / "dub.mp4")]
-            proc = _run_proc(job, cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+            proc = _run_proc(job, cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, cwd=job_dir)
             err = proc.communicate()[1]
             job.pop("proc", None)
             _check_cancel(job)
@@ -254,7 +259,7 @@ def _run_dub_job(jid: str, req: DubJob, v, a) -> None:
         job["files"] = files
         job["files_public"] = [{"key": k, "name": nm} for k, (_, nm) in files.items()]
         job["result"] = {"src_lang": src_lang, "langs": [{"code": l, "name": lab} for l, _, lab, _ in done_tracks],
-                         "lines": len(cues), "has_video": bool(v is not None and req.mux_video)}
+                         "lines": len(cues), "has_video": bool(v is not None and (req.mux_video or req.render))}
         job.update(status="done", percent=100.0, stage="Hoàn tất")
     except Exception as e:
         job.update(status="error", error=str(e)[:300] or "Lỗi không rõ")

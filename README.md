@@ -1,4 +1,4 @@
-# Video Tool
+# ClipNest
 
 Công cụ web: dán link **YouTube / TikTok / Facebook / Douyin / Bilibili**, hệ thống nhận diện nền tảng, phân tích bằng yt-dlp, hiển thị độ phân giải tối đa (tải tối đa 1080p) và cung cấp nút **Tải xuống**. FastAPI và HTML nằm chung một repo, deploy lên **Vercel**.
 

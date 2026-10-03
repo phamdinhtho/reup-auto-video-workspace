@@ -82,7 +82,7 @@ Link tải của CDN nằm ở domain khác nên trình duyệt bỏ qua thuộc
 
 ## Lồng tiếng đa ngôn ngữ
 
-Nút "🎙 Lồng tiếng mp3" ở kết quả phân tích tạo các file mp3 lồng tiếng sang tối đa 6 ngôn ngữ (Việt, Anh, Trung, Nhật, Hàn, Pháp, Đức, Tây Ban Nha, Bồ Đào Nha, Nga, Thái, Indonesia, Ý, Ả Rập, Hindi, Thổ Nhĩ Kỳ, Ba Lan, Hà Lan, Mã Lai). Chỉ chạy khi dùng trên máy cá nhân (cùng điều kiện với chỉnh sửa video).
+Nút "🎙 Lồng tiếng mp3" ở kết quả phân tích (mặc định chọn sẵn tiếng Việt) tạo các file mp3 lồng tiếng sang tối đa 6 ngôn ngữ (Việt, Anh, Trung, Nhật, Hàn, Pháp, Đức, Tây Ban Nha, Bồ Đào Nha, Nga, Thái, Indonesia, Ý, Ả Rập, Hindi, Thổ Nhĩ Kỳ, Ba Lan, Hà Lan, Mã Lai). Chỉ chạy khi dùng trên máy cá nhân (cùng điều kiện với chỉnh sửa video).
 
 Chuỗi xử lý: **lời gốc → dịch → đọc thành tiếng → khớp thời lượng → ghép**.
 
@@ -91,6 +91,7 @@ Chuỗi xử lý: **lời gốc → dịch → đọc thành tiếng → khớp 
 3. **Đọc:** giọng tổng hợp `edge-tts` (giọng neural của Microsoft Edge, miễn phí, không chính thức, cần mạng), chọn giọng nữ hoặc nam.
 4. **Khớp thời lượng:** mỗi câu được đặt đúng mốc của lời gốc; câu đọc dài hơn khoảng cho phép thì được tăng tốc tối đa 1,8 lần và được tràn sang khoảng lặng phía sau.
 5. **Kết quả:** mỗi ngôn ngữ một file **mp3** riêng (gắn thẻ ngôn ngữ) kèm phụ đề `.srt` đã dịch. Tuỳ chọn (không bật sẵn): đóng gói tất cả vào một file `.zip`, và/hoặc ghép thêm các luồng tiếng vào một file mp4 (luồng gốc đứng đầu, mỗi ngôn ngữ một luồng gắn mã ngôn ngữ và tên). File lưu 3 giờ.
+6. **Render video hoàn chỉnh (bật sẵn):** ghép thành một file mp4 trong đó luồng tiếng lồng của ngôn ngữ đầu tiên là luồng mặc định, các ngôn ngữ khác và tiếng gốc là luồng phụ. Kèm tuỳ chọn **đốt phụ đề** đã dịch của ngôn ngữ đầu tiên lên hình (mã hoá lại bằng x264, cần ffmpeg có bộ lọc `subtitles`/libass; thiếu thì báo lỗi, bỏ tick ô đốt phụ đề để vẫn render lồng tiếng). Trường API: `render`, `burn_subs` của `POST /api/dub/jobs`.
 
 **Cài đặt:**
 - Giọng đọc: `pip install -r requirements-local.txt` (thêm `edge-tts`).

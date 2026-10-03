@@ -73,5 +73,7 @@ class DubJob(BaseModel):
     keep_original: bool = True              # khi ghép vào mp4: giữ tiếng gốc làm luồng đầu tiên
     make_zip: bool = False                  # tuỳ chọn: gói tất cả mp3 và phụ đề vào một file .zip
     mux_video: bool = False                 # tuỳ chọn: ngoài các file mp3, ghép thêm các luồng tiếng vào một mp4
+    render: bool = False                    # render mp4 hoàn chỉnh: tiếng lồng đầu tiên là luồng mặc định
+    burn_subs: bool = False                 # khi render: đốt phụ đề của ngôn ngữ đầu tiên lên hình
     duration: float | None = None
     name: str = "video"

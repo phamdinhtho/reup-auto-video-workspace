@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Chạy Video Tool trên macOS (và Linux): tìm Python 3.10+, tạo .venv nếu chưa có, cài thư viện, mở server local.
+# Chạy ClipNest trên macOS (và Linux): tìm Python 3.10+, tạo .venv nếu chưa có, cài thư viện, mở server local.
 #   ./run-mac.sh                 # http://127.0.0.1:8000
 #   PORT=9000 ./run-mac.sh       # đổi cổng
 #   NO_OPEN=1 ./run-mac.sh       # không tự mở trình duyệt
