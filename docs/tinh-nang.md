@@ -2,6 +2,7 @@
 
 Mô tả chi tiết từng tính năng của giao diện và API tương ứng. Cài đặt và gỡ cài đặt xem [cai-dat.md](cai-dat.md).
 
+- [Nhóm gợi ý thịnh hành](#nhóm-gợi-ý-thịnh-hành-抖音-快手-红果短剧)
 - [Xem chi tiết và phát video](#xem-chi-tiết-và-phát-video)
 - [Kênh đã lưu (theo dõi kênh)](#kênh-đã-lưu-theo-dõi-kênh)
 - [Dịch sang tiếng Việt](#dịch-sang-tiếng-việt)
@@ -11,6 +12,10 @@ Mô tả chi tiết từng tính năng của giao diện và API tương ứng. 
 - [Tải về máy (tải qua server)](#tải-về-máy-tải-qua-server)
 - [Lồng tiếng đa ngôn ngữ](#lồng-tiếng-đa-ngôn-ngữ)
 - [Chỉnh sửa video (tab "Chỉnh sửa")](#chỉnh-sửa-video-tab-chỉnh-sửa)
+
+## Nhóm gợi ý thịnh hành (抖音, 快手, 红果短剧)
+
+Dưới các chủ đề ở tab Khám phá có ba nhóm: 抖音, 快手, 红果短剧. Bấm một nhóm sẽ hiện các từ khoá gợi ý (phim AI, AI短剧, AI电影...). Bấm một từ khoá thì chuyển sang khu vực Trung Quốc, nền tảng Bilibili và tìm luôn, vì Douyin/Kuaishou/Hongguo chưa lấy được danh sách video. Nhóm 抖音 và 快手 có thêm nút "Mở ... ↗" để mở trang tìm kiếm gốc trong tab mới. Danh sách từ khoá là hằng `SUGGEST_GROUPS` trong `public/index.html`, tự chỉnh được.
 
 ## Xem chi tiết và phát video
 

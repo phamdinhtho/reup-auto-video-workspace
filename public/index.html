@@ -42,6 +42,9 @@
             <button id="d-btn" class="btn" type="submit">Tìm</button>
           </form>
           <div id="d-topics" class="topics"></div>
+          <div id="d-groups" class="topics" aria-label="Nhóm gợi ý theo nền tảng"></div>
+          <div id="d-suggest" class="topics"></div>
+          <div id="d-suggest-note" class="hint"></div>
           <div class="filters">
             <label>Khu vực
               <select id="d-region" autocomplete="off">
@@ -937,6 +940,63 @@
     }
     $("d-region").addEventListener("change", fillTopics);
     fillTopics();
+
+    // Nhóm gợi ý "đang thịnh hành": Douyin/Kuaishou/Hongguo chưa lấy được danh sách nên từ khoá được tìm trên Bilibili
+    const SUGGEST_GROUPS = {
+      douyin: { label: "抖音", open: (q) => "https://www.douyin.com/search/" + encodeURIComponent(q),
+        words: ["AI短剧", "AI电影", "AI动画", "AI漫剧", "AI特效", "热门AI视频"] },
+      kuaishou: { label: "快手", open: (q) => "https://www.kuaishou.com/search/video?searchKey=" + encodeURIComponent(q),
+        words: ["AI短剧", "AI电影", "AI变身", "AI特效", "热门AI视频"] },
+      hongguo: { label: "红果短剧", open: null,
+        words: ["红果短剧 AI", "AI短剧 全集", "AI短剧 完整版", "AI漫剧 全集", "AI真人短剧"] },
+    };
+    let suggestGroup = null;
+
+    function renderSuggest() {
+      const box = $("d-suggest");
+      box.textContent = "";
+      const g = SUGGEST_GROUPS[suggestGroup];
+      $("d-suggest-note").textContent = g
+        ? `Gợi ý tìm kiếm ${g.label} đang thịnh hành. ${g.label} chưa lấy được danh sách video nên kết quả hiển thị từ Bilibili.`
+        : "";
+      for (const b of $("d-groups").children) b.setAttribute("aria-pressed", String(b.dataset.key === suggestGroup));
+      if (!g) return;
+      for (const w of g.words) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "topic";
+        b.textContent = w;
+        b.addEventListener("click", () => {
+          $("d-region").value = "cn";
+          fillPlatforms();
+          fillTopics();
+          $("d-platform").value = "bilibili";
+          syncDiscoverTheme();
+          $("d-q").value = w;
+          discover();
+        });
+        box.appendChild(b);
+      }
+      if (g.open) {
+        const q = document.createElement("a");
+        q.className = "topic";
+        q.target = "_blank";
+        q.rel = "noopener noreferrer";
+        q.textContent = `Mở ${g.label} ↗`;
+        q.href = g.open(g.words[0]);
+        box.appendChild(q);
+      }
+    }
+    for (const [key, g] of Object.entries(SUGGEST_GROUPS)) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "topic";
+      b.dataset.key = key;
+      b.textContent = g.label;
+      b.setAttribute("aria-pressed", "false");
+      b.addEventListener("click", () => { suggestGroup = suggestGroup === key ? null : key; renderSuggest(); });
+      $("d-groups").appendChild(b);
+    }
 
     function formatViews(n) {
       if (n == null) return "";

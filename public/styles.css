@@ -215,6 +215,7 @@ a.btn.small { text-decoration: none; display: inline-block; }
 #p-toolbar { display: none; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
 #p-toolbar .topics { margin-top: 0; }
 .porder { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+a.topic { text-decoration: none; }
 .topic[aria-pressed="true"] { background: var(--p-bg); color: var(--p-fg); border-color: var(--p-accent); font-weight: 600; }
 .topic .logo { margin-right: 5px; }
 .pgroup + .prow { border-top: 0; }
