@@ -3494,6 +3494,7 @@
       if (!st.meta) return toast("Quy trình cũ này không có đủ thông tin để mở lại");
       wf.info = st.meta;
       wf.jobId = id;
+      if (wf.info.url) $("wf-url").value = wf.info.url;      // hiện lại link của quy trình đang xem
       $("wf-steps").hidden = false;
       const det = wf.info.det;
       wfStep(0, "done", `${wf.info.platform} · ${wf.info.title || "(không có tiêu đề)"}`);
