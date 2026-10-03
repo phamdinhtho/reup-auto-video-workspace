@@ -40,6 +40,21 @@ class EditLogo(BaseModel):
     opacity: float = 1.0
 
 
+class EditRegion(BaseModel):
+    """Vùng chữ gốc cần che/xoá, toạ độ theo tỉ lệ 0..1 của khung hình."""
+    x: float = Field(ge=0, le=1)
+    y: float = Field(ge=0, le=1)
+    w: float = Field(gt=0, le=1)
+    h: float = Field(gt=0, le=1)
+    mode: Literal["blur", "box", "delogo"] = "blur"     # làm mờ / hộp đen đặc / xoá logo (nội suy từ viền)
+    start: float = Field(default=0, ge=0)               # đoạn áp dụng, tính bằng giây của video nguồn
+    end: float | None = Field(default=None, ge=0)       # None = đến hết
+
+
+class DetectRegions(BaseModel):
+    video: EditSource
+
+
 class EditJob(BaseModel):
     video: EditSource | None = None
     audio: EditSource | None = None
@@ -51,6 +66,7 @@ class EditJob(BaseModel):
     mute: bool = False                 # xuất video không có âm thanh
     subtitles: EditSubtitles | None = None
     logo: EditLogo | None = None
+    regions: list[EditRegion] = Field(default_factory=list, max_length=6)    # che/xoá chữ gốc, chạy trước phụ đề và logo
     name: str = "video"
 
 

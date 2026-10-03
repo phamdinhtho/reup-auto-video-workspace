@@ -70,7 +70,39 @@ def _build_compose(job_dir: Path, req: ComposeJob, clips: list, audio) -> tuple:
     return cmd, length
 
 
-def _build_ffmpeg(job_dir: Path, req: EditJob, v, a, length: float | None, width: int | None) -> list:
+def _region_filter(r, i: int, src: str, width: int, height: int, offset: float, length: float | None) -> str:
+    """Bước lọc che/xoá một vùng chữ gốc (toạ độ pixel chẵn, nằm trong khung hình); kết quả mang nhãn [r<i>]."""
+    margin = 2 if r.mode == "delogo" else 0                # delogo đòi vùng nằm lọt trong khung, cách mép
+    x = max(margin, int(r.x * width) // 2 * 2)
+    y = max(margin, int(r.y * height) // 2 * 2)
+    w = min(int(r.w * width) // 2 * 2, width - margin - x) // 2 * 2
+    h = min(int(r.h * height) // 2 * 2, height - margin - y) // 2 * 2
+    if w < 8 or h < 8:
+        raise HTTPException(400, "Vùng che chữ quá nhỏ hoặc nằm ngoài khung hình")
+    # Đoạn áp dụng: thời gian trong bộ lọc tính từ điểm cắt đầu nên trừ offset
+    t0, t1 = max(0.0, r.start - offset), (None if r.end is None else r.end - offset)
+    if t1 is not None and t1 <= t0:
+        raise HTTPException(400, "Đoạn che chữ không hợp lệ (điểm cuối phải sau điểm đầu)")
+    if length and t0 >= length:
+        raise HTTPException(400, "Có vùng che chữ nằm ngoài đoạn video đã chọn")
+    if t1 is not None and length and t1 >= length:
+        t1 = None
+    if t0 <= 0 and t1 is None:
+        en = ""
+    elif t1 is None:
+        en = f":enable='gte(t,{t0:.3f})'"
+    else:
+        en = f":enable='between(t,{t0:.3f},{t1:.3f})'"
+    if r.mode == "box":
+        return f"{src}drawbox=x={x}:y={y}:w={w}:h={h}:color=black:t=fill{en}[r{i}]"
+    if r.mode == "delogo":
+        return f"{src}delogo=x={x}:y={y}:w={w}:h={h}{en}[r{i}]"
+    radius = max(2, min(w, h) // 5)                        # bán kính làm mờ không được vượt 1/4 cạnh ngắn (mặt phẳng màu)
+    return (f"{src}split[s{i}a][s{i}b];[s{i}b]crop={w}:{h}:{x}:{y},boxblur=luma_radius={radius}:luma_power=3[s{i}c];"
+            f"[s{i}a][s{i}c]overlay={x}:{y}{en}[r{i}]")
+
+
+def _build_ffmpeg(job_dir: Path, req: EditJob, v, a, length: float | None, width: int | None, height: int | None = None) -> list:
     if req.mute and req.output in ("mp3", "m4a"):
         raise HTTPException(400, "Không thể xuất âm thanh khi đã tắt tiếng.")
     inputs = [x for x in (v, a if a and not req.mute and (not v or a[0] != v[0]) else None) if x]
@@ -133,8 +165,14 @@ def _build_ffmpeg(job_dir: Path, req: EditJob, v, a, length: float | None, width
             cmd += ["-i", str(srt)]
             sub_idx, n = n, n + 1
 
-    # Bộ lọc hình: (đốt phụ đề) rồi (chèn logo); không có thì chép/mã hoá thẳng
+    # Bộ lọc hình: (che chữ gốc) rồi (đốt phụ đề) rồi (chèn logo); không có thì chép/mã hoá thẳng
     steps, src = [], "[0:v:0]"
+    if req.regions:
+        if not width or not height:
+            raise HTTPException(400, "Không đọc được kích thước hình để che chữ")
+        for i, r in enumerate(req.regions):
+            steps.append(_region_filter(r, i, src, width, height, req.start, length))
+            src = f"[r{i}]"
     if burn:
         steps.append(f"{src}subtitles=subs.srt[bg]")
         src = "[bg]"
@@ -151,8 +189,8 @@ def _build_ffmpeg(job_dir: Path, req: EditJob, v, a, length: float | None, width
         steps.append(f"[{logo_idx}:v]scale={lw}:-1,format=rgba,colorchannelmixer=aa={op:.2f}[lg]")
         steps.append(f"{src}[lg]overlay={x}:{y}:shortest=1[vout]")
         src = "[vout]"
-    elif burn:
-        steps[-1] = steps[-1].replace("[bg]", "[vout]")
+    elif steps:
+        steps[-1] = steps[-1].rsplit("[", 1)[0] + "[vout]"     # bước cuối đặt nhãn đầu ra
         src = "[vout]"
     if steps:
         cmd += ["-filter_complex", ";".join(steps), "-map", src]

@@ -12,7 +12,8 @@ from fastapi import APIRouter, HTTPException, Query, Request as HTTPRequest
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 
-from backend.schemas import ComposeJob, EditJob
+from backend.schemas import ComposeJob, DetectRegions, EditJob
+from backend.services.detect import detect_regions
 from backend.services.editor import EDIT_IMAGE_EXTS, EDIT_UPLOAD_EXTS, EDIT_UPLOAD_MAX, _build_compose, _build_ffmpeg, _run_edit_job
 from backend.services.jobs import EDITOR_ENABLED, EDIT_DIR, _edit_cleanup, _edit_jobs, _edit_lock, _edit_uploads, _ffmpeg_filters, _probe, _require_editor, _resolve_source, _upload_from_file, _write_srt
 
@@ -169,23 +170,23 @@ async def api_edit_create(req: EditJob):
     length = (req.end - req.start) if req.end is not None else (
         (req.duration - req.start) if req.duration and req.duration > req.start else None
     )
-    width = None
-    if req.logo and v:
-        if req.logo.source.kind != "upload":
-            raise HTTPException(400, "Logo phải là ảnh tải lên")
+    width = height = None
+    if req.logo and v and req.logo.source.kind != "upload":
+        raise HTTPException(400, "Logo phải là ảnh tải lên")
+    if (req.logo or req.regions) and v:
         vinfo = v[2]
         if vinfo is None:                                   # nguồn là link: hỏi ffprobe để biết chiều rộng hình
             try:
                 vinfo = await run_in_threadpool(_probe, v[0])
             except Exception:
                 vinfo = {}
-        width = vinfo.get("width")
+        width, height = vinfo.get("width"), vinfo.get("height")
     _edit_cleanup()
     jid = uuid.uuid4().hex[:12]
     job_dir = EDIT_DIR / "jobs" / jid
     job_dir.mkdir(parents=True, exist_ok=True)
     try:
-        cmd = _build_ffmpeg(job_dir, req, v, a, length, width)
+        cmd = _build_ffmpeg(job_dir, req, v, a, length, width, height)
     except HTTPException:
         shutil.rmtree(job_dir, ignore_errors=True)
         raise
@@ -197,6 +198,26 @@ async def api_edit_create(req: EditJob):
         _edit_jobs[jid] = job
     threading.Thread(target=_run_edit_job, args=(jid, cmd, job_dir, length), daemon=True).start()
     return {"id": jid}
+
+
+@router.post("/api/edit/detect-regions")
+async def api_edit_detect_regions(req: DetectRegions):
+    """Đoán vị trí logo / phụ đề cứng từ vài khung hình mẫu; chỉ là gợi ý để người dùng chỉnh lại."""
+    _require_editor()
+    src = _resolve_source(req.video)
+    info = src[2]
+    if info is None:                                        # nguồn là link: hỏi ffprobe
+        try:
+            info = await run_in_threadpool(_probe, src[0])
+        except Exception:
+            raise HTTPException(422, "Không đọc được video nguồn")
+    if not info.get("has_video"):
+        raise HTTPException(400, "Nguồn không có hình")
+    try:
+        found = await run_in_threadpool(detect_regions, src[0], info.get("duration") or 0, info.get("width") or 0, info.get("height") or 0)
+    except ImportError:
+        raise HTTPException(503, "Thiếu thư viện numpy, hãy chạy: pip install -r requirements-local.txt")
+    return {"regions": found}
 
 
 @router.post("/api/edit/compose")

@@ -104,6 +104,10 @@
             </div>
           </form>
           <div id="wf-notes" class="hint"></div>
+          <div id="wf-pbar" class="pbar" role="progressbar" aria-label="Tiến trình quy trình 1" aria-busy="true" hidden>
+            <div class="pbar-track"><div class="pbar-fill"></div></div>
+            <div class="pbar-label hint" aria-live="polite"></div>
+          </div>
           <ol id="wf-steps" class="wf-steps" hidden>
             <li><span class="wf-dot"></span><div><b>Phân tích link</b><small></small></div></li>
             <li><span class="wf-dot"></span><div><b>Nhận diện ngôn ngữ</b><small></small></div></li>
@@ -150,6 +154,10 @@
                 <button id="sw-cancel" class="btn secondary icon-btn" type="button" aria-label="Huỷ" title="Huỷ" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg#ui-x"/></svg></button>
               </div>
             </form>
+            <div id="sw-pbar" class="pbar" role="progressbar" aria-label="Tiến trình quy trình 2" aria-busy="true" hidden>
+              <div class="pbar-track"><div class="pbar-fill"></div></div>
+              <div class="pbar-label hint" aria-live="polite"></div>
+            </div>
             <ol id="sw-steps" class="wf-steps" hidden>
               <li><span class="wf-dot"></span><div><b>Phân tích các link</b><small></small></div></li>
               <li><span class="wf-dot"></span><div><b>Tách âm thanh (mp3)</b><small></small></div></li>
@@ -232,6 +240,7 @@
                 <div id="pv-wrap" class="pv-wrap">
                   <video id="pv-video" playsinline preload="metadata"></video>
                   <img id="pv-logo" class="pv-logo" alt="" draggable="false">
+                  <div id="pv-regions" class="pv-regions"></div>
                   <div id="pv-sub" class="pv-sub"></div>
                   <div id="pv-empty" class="pv-empty">Chọn nguồn để bắt đầu</div>
                 </div>
@@ -255,6 +264,18 @@
                   </label>
                   <label class="check"><input id="e-mute" type="checkbox" autocomplete="off"> Tắt tiếng (xuất video không có âm thanh)</label>
                   <label class="check"><input id="e-precise" type="checkbox" autocomplete="off"> Cắt chính xác (mã hoá lại, chậm hơn)</label>
+                </details>
+
+                <details class="ed-sec" open>
+                  <summary>Che chữ gốc</summary>
+                  <div class="hint">Che phụ đề hoặc logo có sẵn trong hình. Kéo khung trên video để đặt vùng, kéo góc để đổi cỡ. Mặc định áp dụng cả clip; đặt "Từ / Đến" để mỗi đoạn che một chỗ khác nhau.</div>
+                  <div class="e-reg-add">
+                    <button id="e-reg-auto" class="btn small" type="button" title="Phân tích vài khung hình mẫu để đoán vị trí phụ đề cứng và logo">Tự tìm chữ/logo</button>
+                    <button id="e-reg-sub" class="btn secondary small" type="button">+ Dải phụ đề</button>
+                    <button id="e-reg-logo" class="btn secondary small" type="button">+ Góc logo</button>
+                  </div>
+                  <div id="e-reg-list"></div>
+                  <div id="e-reg-note" class="hint"></div>
                 </details>
 
                 <details class="ed-sec" open>
@@ -331,6 +352,10 @@
               </label>
               <button id="e-run" class="btn" type="button">Xuất</button>
               <button id="e-cancel" class="btn secondary" type="button" aria-label="Huỷ" title="Huỷ"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg#ui-x"/></svg></button>
+            </div>
+            <div id="e-pbar" class="pbar" role="progressbar" aria-label="Tiến trình xuất" aria-busy="true" hidden>
+              <div class="pbar-track"><div class="pbar-fill"></div></div>
+              <div class="pbar-label hint" aria-live="polite"></div>
             </div>
             <div id="e-error" class="error" role="alert"></div>
             <div id="e-result" class="e-sec">
@@ -713,6 +738,7 @@
 
     // Thanh tiến trình: có phần trăm thì chạy theo phần trăm, chưa biết thì chạy liên tục kèm số giây đã chờ.
     // Chỉ lần start() mới nhất được điều khiển thanh; các lần cũ bị bỏ qua.
+    const fmtSecs = (s) => (s < 60 ? `${s}s` : `${Math.floor(s / 60)}p${String(s % 60).padStart(2, "0")}s`);
     function createProgress(bar) {
       const fill = bar.querySelector(".pbar-fill");
       const label = bar.querySelector(".pbar-label");
@@ -720,10 +746,13 @@
       let timer = null;
       return {
         start(text) {
-          const h = { id: ++current, label: text, t0: Date.now() };
+          const h = { id: ++current, label: text, t0: Date.now(), pct: null, tp: 0, p0: 0 };
           const paint = () => {
             const s = Math.floor((Date.now() - h.t0) / 1000);
-            label.textContent = h.label + (s >= 2 ? ` (${s}s)` : "");
+            let extra = s >= 2 ? `${fmtSecs(s)}` : "";
+            const sp = (Date.now() - h.tp) / 1000;               // thời gian kể từ khi bắt đầu có phần trăm
+            if (h.tp && h.pct - h.p0 >= 3 && h.pct < 100 && sp >= 4) extra += `, còn khoảng ${fmtSecs(Math.max(1, Math.round(sp * (100 - h.pct) / (h.pct - h.p0))))}`;
+            label.textContent = h.label + (extra ? ` (${extra})` : "");
           };
           clearInterval(timer);
           bar.hidden = false;
@@ -737,6 +766,9 @@
             set(t, pct = null) {
               if (!live()) return;
               h.label = t;
+              if (pct == null) h.tp = 0;
+              else if (!h.tp || pct < h.pct) { h.tp = Date.now(); h.p0 = pct; }      // bắt đầu (hoặc làm lại) đo tốc độ
+              h.pct = pct;
               if (pct == null) {
                 fill.classList.add("indeterminate");
                 fill.style.width = "";
@@ -752,7 +784,8 @@
               bar.setAttribute("aria-busy", "false");
               fill.classList.remove("indeterminate");
               fill.style.width = "100%";
-              label.textContent = text;
+              const total = Math.round((Date.now() - h.t0) / 1000);
+              label.textContent = total >= 2 ? `${text} (${fmtSecs(total)})` : text;
               setTimeout(() => { if (live()) bar.hidden = true; }, 700);
             },
             fail() {                      // lỗi: ẩn ngay, thông báo lỗi do nơi gọi hiển thị
@@ -766,6 +799,9 @@
     }
     const mainProgress = createProgress($("pbar"));
     const dialogProgress = createProgress($("dt-pbar"));
+    const wfProgress = createProgress($("wf-pbar"));          // thanh ngay trên danh sách bước của từng quy trình
+    const swProgress = createProgress($("sw-pbar"));
+    const exportProgress = createProgress($("e-pbar"));      // thanh ngay dưới nút Xuất của trình chỉnh sửa
 
     function showError(msg) {
       const el = $("error");
@@ -1995,6 +2031,7 @@
       sel: -1,               // dòng phụ đề đang chọn
       fileCues: null,        // phụ đề đọc từ file của người dùng
       logo: null,            // { id, fx, fy }
+      regions: [],           // vùng che chữ gốc: { x, y, w, h, mode, start, end }, toạ độ 0..1 trên khung hình, thời gian theo video nguồn
       altAudio: "",          // mã nguồn tiếng lồng đang chọn
       mute: false,           // tắt tiếng: áp dụng cho cả xem trước và file xuất
       busy: false,
@@ -2105,6 +2142,11 @@
       $("pv-time").textContent = `${edTime(ed.t)} / ${edTime(ed.duration)}`;
       const cue = ed.cues.find(([s, d]) => ed.t >= s && ed.t < s + d);
       $("pv-sub").textContent = cue ? cue[2] : "";
+      // Vùng che chỉ hiện đậm khi con trỏ nằm trong đoạn áp dụng của nó
+      [...$("pv-regions").children].forEach((el, i) => {
+        const r = ed.regions[i];
+        el.classList.toggle("off", !!r && (ed.t < r.start || (r.end != null && ed.t >= r.end)));
+      });
     }
 
     /* --- Timeline --- */
@@ -2657,6 +2699,173 @@
       el.addEventListener("pointerup", up);
     });
 
+    /* --- Che chữ gốc --- */
+    const REGION_MODES = { blur: "Làm mờ", box: "Hộp đen", delogo: "Xoá logo (nội suy)" };
+    const REGION_MAX = 6;
+
+    function renderRegions() {
+      const layer = $("pv-regions");
+      layer.textContent = "";
+      const list = $("e-reg-list");
+      list.textContent = "";
+      ed.regions.forEach((r, i) => {
+        const box = document.createElement("div");
+        box.className = `pv-region m-${r.mode}`;
+        box.style.setProperty("--rx", r.x);
+        box.style.setProperty("--ry", r.y);
+        box.style.setProperty("--rw", r.w);
+        box.style.setProperty("--rh", r.h);
+        box.addEventListener("pointerdown", (e) => dragRegion(e, r, "move"));
+        const tag = document.createElement("span");
+        tag.className = "pv-region-tag";
+        tag.textContent = String(i + 1);
+        const handle = document.createElement("i");
+        handle.className = "pv-handle";
+        handle.addEventListener("pointerdown", (e) => dragRegion(e, r, "size"));
+        box.append(tag, handle);
+        layer.appendChild(box);
+
+        const row = document.createElement("div");
+        row.className = "e-reg";
+        const lab = document.createElement("b");
+        lab.textContent = r.label ? `Vùng ${i + 1} · ${r.label}` : `Vùng ${i + 1}`;
+        const sel = document.createElement("select");
+        sel.setAttribute("aria-label", `Cách che vùng ${i + 1}`);
+        for (const [v, t] of Object.entries(REGION_MODES)) {
+          const o = document.createElement("option");
+          o.value = v;
+          o.textContent = t;
+          sel.appendChild(o);
+        }
+        sel.value = r.mode;
+        sel.addEventListener("change", () => { r.mode = sel.value; renderRegions(); });
+        const del = document.createElement("button");
+        del.type = "button";
+        del.className = "btn secondary small";
+        del.title = `Bỏ vùng ${i + 1}`;
+        del.setAttribute("aria-label", del.title);
+        const NS = "http://www.w3.org/2000/svg";
+        const ico = document.createElementNS(NS, "svg");
+        ico.setAttribute("class", "ico");
+        ico.setAttribute("viewBox", "0 0 24 24");
+        ico.setAttribute("aria-hidden", "true");
+        const use = document.createElementNS(NS, "use");
+        use.setAttribute("href", "icons.svg#ui-x");
+        ico.appendChild(use);
+        del.appendChild(ico);
+        del.addEventListener("click", () => { ed.regions.splice(i, 1); renderRegions(); });
+        row.append(lab, sel, del);
+        list.appendChild(row);
+
+        // Đoạn áp dụng (giây của video nguồn); để trống "đến" = đến hết
+        const span = document.createElement("div");
+        span.className = "e-reg e-reg-time";
+        const mk = (key, label, ph) => {
+          const wrapL = document.createElement("label");
+          wrapL.textContent = label;
+          const inp = document.createElement("input");
+          inp.type = "number";
+          inp.className = "text-input";
+          inp.min = "0";
+          inp.step = "0.1";
+          inp.placeholder = ph;
+          inp.value = r[key] == null || (key === "start" && !r.start) ? "" : r[key];
+          inp.addEventListener("input", () => {
+            r[key] = inp.value === "" ? (key === "start" ? 0 : null) : Math.max(0, Number(inp.value));
+            updateOverlay();
+          });
+          const here = document.createElement("button");
+          here.type = "button";
+          here.className = "btn secondary small";
+          here.textContent = "Tại đây";
+          here.title = "Lấy vị trí đang xem";
+          here.addEventListener("click", () => {
+            r[key] = Math.round(ed.t * 10) / 10;
+            inp.value = r[key];
+            updateOverlay();
+          });
+          wrapL.append(inp, here);
+          return wrapL;
+        };
+        span.append(mk("start", "Từ (giây)", "đầu"), mk("end", "Đến (giây)", "hết"));
+        list.appendChild(span);
+      });
+      $("e-reg-note").textContent = ed.regions.some((r) => r.mode === "delogo")
+        ? "Xoá logo (nội suy) hợp với logo nhỏ ở góc; chữ lớn hoặc dài nên dùng làm mờ / hộp đen."
+        : "";
+      for (const id of ["e-reg-auto", "e-reg-sub", "e-reg-logo"]) $(id).disabled = ed.regions.length >= REGION_MAX;
+      updateOverlay();
+    }
+
+    // Đoán vùng chữ/logo từ khung hình mẫu; chỉ là gợi ý, người dùng kéo chỉnh lại
+    $("e-reg-auto").addEventListener("click", async () => {
+      setEditError("");
+      const a = lastAnalysis;
+      let video = null;
+      if (ed.source === "analysis" && a) video = { kind: "token", ref: a.split ? a.split.video.proxy_url : a.proxy_url };
+      else if (ed.source === "upload" && ed.upload) video = { kind: "upload", ref: ed.upload.id };
+      if (!video || !video.ref) return setEditError("Hãy chọn nguồn video trước.");
+      const btn = $("e-reg-auto");
+      btn.disabled = true;
+      const prog = mainProgress.start("Đang tìm chữ/logo trong video...");
+      try {
+        const res = await fetch("/api/edit/detect-regions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ video }) });
+        let data = {};
+        try { data = await res.json(); } catch {}
+        if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Không phân tích được video");
+        const found = (data.regions || []).slice(0, REGION_MAX - ed.regions.length);
+        for (const r of found) ed.regions.push({ x: r.x, y: r.y, w: r.w, h: r.h, mode: r.mode, label: r.label, start: 0, end: null });
+        renderRegions();
+        $("e-reg-note").textContent = found.length
+          ? `Đã thêm ${found.length} vùng gợi ý. Đây chỉ là đoán từ khung hình mẫu, hãy kéo chỉnh cho khớp rồi xem trước.`
+          : "Không thấy phụ đề cứng hay logo rõ ràng. Bạn có thể thêm vùng thủ công.";
+        prog.end("Đã phân tích xong");
+      } catch (e) {
+        prog.fail();
+        setEditError(e.message);
+      } finally {
+        btn.disabled = ed.regions.length >= REGION_MAX;
+      }
+    });
+
+    function addRegion(preset) {
+      if (ed.regions.length >= REGION_MAX) return;
+      ed.regions.push(preset);
+      renderRegions();
+    }
+    $("e-reg-sub").addEventListener("click", () => addRegion({ x: 0.05, y: 0.78, w: 0.9, h: 0.15, mode: "blur", start: 0, end: null }));
+    $("e-reg-logo").addEventListener("click", () => addRegion({ x: 0.78, y: 0.04, w: 0.18, h: 0.1, mode: "delogo", start: 0, end: null }));
+
+    // Kéo khung để dời, kéo góc dưới phải để đổi cỡ; toạ độ là tỉ lệ trên khung xem trước
+    function dragRegion(e, r, how) {
+      e.preventDefault();
+      e.stopPropagation();
+      const el = e.currentTarget.closest(".pv-region") || e.currentTarget;
+      const target = e.currentTarget;
+      try { target.setPointerCapture(e.pointerId); } catch {}
+      const wrap = $("pv-wrap").getBoundingClientRect();
+      const x0 = e.clientX, y0 = e.clientY, r0 = { ...r };
+      const MIN = 0.03;
+      const move = (ev) => {
+        const dx = (ev.clientX - x0) / Math.max(1, wrap.width);
+        const dy = (ev.clientY - y0) / Math.max(1, wrap.height);
+        if (how === "move") {
+          r.x = clampN(r0.x + dx, 0, 1 - r.w);
+          r.y = clampN(r0.y + dy, 0, 1 - r.h);
+        } else {
+          r.w = clampN(r0.w + dx, MIN, 1 - r.x);
+          r.h = clampN(r0.h + dy, MIN, 1 - r.y);
+        }
+        el.style.setProperty("--rx", r.x);
+        el.style.setProperty("--ry", r.y);
+        el.style.setProperty("--rw", r.w);
+        el.style.setProperty("--rh", r.h);
+      };
+      const up = () => { target.removeEventListener("pointermove", move); target.removeEventListener("pointerup", up); };
+      target.addEventListener("pointermove", move);
+      target.addEventListener("pointerup", up);
+    }
+
     /* --- Form chung --- */
     function refreshEditForm() {
       const a = lastAnalysis;
@@ -2728,7 +2937,8 @@
       const subsOnly = ed.source === "subs";
       if (!ed.source) return setEditError("Hãy chọn nguồn trước.");
       edPause();
-      const prog = mainProgress.start("Đang chuẩn bị...");
+      const prog = exportProgress.start("Đang chuẩn bị...");
+      $("e-pbar").scrollIntoView({ block: "nearest", behavior: "smooth" });
       setEditBusy(true);
       ed.cancelled = false;
       try {
@@ -2764,6 +2974,9 @@
             size: Number($("e-logo-size").value),
             opacity: Number($("e-logo-op").value) / 100,
           };
+        }
+        if (ed.regions.length && body.output === "mp4" && !subsOnly) {
+          body.regions = ed.regions.map((r) => ({ x: +r.x.toFixed(4), y: +r.y.toFixed(4), w: +r.w.toFixed(4), h: +r.h.toFixed(4), mode: r.mode, start: r.start || 0, end: r.end }));
         }
         prog.set("Đang xử lý bằng ffmpeg...");
         const res = await fetch("/api/edit/jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -3109,12 +3322,65 @@
       $("wf-error").style.display = msg ? "block" : "none";
     }
 
-    function wfStep(i, state, text) {
+    // Thanh tiến độ nhỏ trong từng bước (dùng cho bước lâu như lồng tiếng): chỉ hiện khi đang chạy và có phần trăm
+    const stripPct = (t) => String(t || "").replace(/\s*\d+%\s*$/, "");
+    function stepBar(li, state, pct) {
+      let bar = li.querySelector(".wf-bar");
+      let time = li.querySelector(".wf-time");
+      if (!bar) {
+        bar = document.createElement("div");
+        bar.className = "wf-bar";
+        bar.setAttribute("role", "progressbar");
+        bar.setAttribute("aria-valuemin", "0");
+        bar.setAttribute("aria-valuemax", "100");
+        bar.appendChild(document.createElement("div"));
+        time = document.createElement("div");
+        time.className = "wf-time hint";
+        const box = li.querySelector("div");
+        box.append(bar, time);
+      }
+      const on = state === "run" && pct != null;
+      bar.hidden = !on;
+      if (on) {
+        const v = Math.max(0, Math.min(100, pct));
+        bar.firstChild.style.width = v + "%";
+        bar.setAttribute("aria-valuenow", String(Math.round(v)));
+      }
+      // Đồng hồ của bước: đang chạy thì đếm giây (và ước tính thời gian còn lại nếu có phần trăm), xong thì giữ tổng thời gian
+      const now = Date.now();
+      if (state === "run") {
+        const t = li._t || (li._t = { t0: now, tp: 0, p0: 0, pct: null });
+        if (pct == null) t.tp = 0;
+        else if (!t.tp || pct < t.pct) { t.tp = now; t.p0 = pct; }
+        t.pct = pct;
+      } else {
+        const total = li._t ? Math.round((now - li._t.t0) / 1000) : 0;
+        li._t = null;
+        time.textContent = state === "done" && total >= 2 ? `Mất ${fmtSecs(total)}` : "";
+        return;
+      }
+      paintStepTime(li);
+    }
+    function paintStepTime(li) {
+      const t = li._t, el = li.querySelector(".wf-time");
+      if (!t || !el) return;
+      const now = Date.now();
+      const s = Math.floor((now - t.t0) / 1000);
+      let txt = s >= 1 ? `Đã chạy ${fmtSecs(s)}` : "";
+      const sp = (now - t.tp) / 1000;
+      if (t.tp && t.pct - t.p0 >= 3 && t.pct < 100 && sp >= 4) txt += `, còn khoảng ${fmtSecs(Math.max(1, Math.round(sp * (100 - t.pct) / (t.pct - t.p0))))}`;
+      el.textContent = txt;
+    }
+    setInterval(() => {
+      for (const li of document.querySelectorAll(".wf-steps li[data-state='run']")) paintStepTime(li);
+    }, 1000);
+    function wfStep(i, state, text, pct = null) {
       const li = $("wf-steps").children[i];
       li.dataset.state = state;
       const sm = li.querySelector("small");
       sm.textContent = text || "";
       sm.title = text || "";
+      stepBar(li, state, pct);
     }
 
     async function initFlowTab() {
@@ -3263,7 +3529,7 @@
       $("wf-cancel").hidden = false;
       $("wf-steps").hidden = false;
       for (let i = 0; i < 4; i++) wfStep(i, "pending", "");
-      const prog = mainProgress.start("Đang chạy quy trình...");
+      const prog = wfProgress.start("Đang chạy quy trình...");
       let step = 0;
       try {
         // 1. Phân tích
@@ -3351,7 +3617,7 @@
         await Promise.all(dups.map((d) => fetch(`/api/dub/jobs/${d.id}`, { method: "DELETE" }).catch(() => {})));
         wfLoadHistory();
         $("wf-pause").hidden = false;
-        const st = await pollJob(job.id, { set: (t, p) => { prog.set(t, p); wfStep(3, "run", t); } }, () => wf.cancelled);
+        const st = await pollJob(job.id, { set: (t, p) => { prog.set(t, p); wfStep(3, "run", stripPct(t), p); } }, () => wf.cancelled);
         wfStep(3, "done", `${st.result.langs.length} ngôn ngữ, ${st.result.lines} dòng`);
         wf.result = st;
         renderWfResult();
@@ -3577,9 +3843,9 @@
       $("wf-run").disabled = true;
       $("wf-cancel").hidden = false;
       $("wf-pause").hidden = false;
-      const prog = mainProgress.start("Đang chạy quy trình...");
+      const prog = wfProgress.start("Đang chạy quy trình...");
       try {
-        const done = await pollJob(id, { set: (t, p) => { prog.set(t, p); wfStep(3, "run", t); } }, () => wf.cancelled);
+        const done = await pollJob(id, { set: (t, p) => { prog.set(t, p); wfStep(3, "run", stripPct(t), p); } }, () => wf.cancelled);
         wfStep(3, "done", `${done.result.langs.length} ngôn ngữ, ${done.result.lines} dòng`);
         wf.result = done;
         renderWfResult();
@@ -3797,10 +4063,11 @@
 
     const sw = { busy: false, cancelled: false, jobIds: [], audioFile: null, last: null };
 
-    function swStep(i, state, text) {
+    function swStep(i, state, text, pct = null) {
       const li = $("sw-steps").children[i];
       li.dataset.state = state;
       li.querySelector("small").textContent = text || "";
+      stepBar(li, state, pct);
     }
     function setSwError(msg) {
       $("sw-error").textContent = msg;
@@ -3884,7 +4151,7 @@
       $("sw-cancel").hidden = false;
       $("sw-steps").hidden = false;
       for (let i = 0; i < 3; i++) swStep(i, "pending", "");
-      const prog = mainProgress.start("Đang chạy quy trình 2...");
+      const prog = swProgress.start("Đang chạy quy trình 2...");
       let step = 0;
       try {
         // 1. Phân tích / tải lên các nguồn
@@ -3921,14 +4188,14 @@
         swStep(1, "run", "Đang tách âm thanh...");
         const mp3Job = await swStartJob("/api/edit/jobs", { audio: audioSrc, output: "mp3", name: base, duration });
         sw.jobIds.push(mp3Job);
-        const mp3 = await pollJob(mp3Job, { set: (t, p) => { prog.set("Đang tách âm thanh..." + (p != null ? " " + Math.round(p) + "%" : ""), p); swStep(1, "run", t); } }, () => sw.cancelled);
+        const mp3 = await pollJob(mp3Job, { set: (t, p) => { prog.set("Đang tách âm thanh..." + (p != null ? " " + Math.round(p) + "%" : ""), p); swStep(1, "run", stripPct(t), p); } }, () => sw.cancelled);
         swStep(1, "done", mp3.name);
         // 3. Ghép video, thay tiếng
         step = 2;
         swStep(2, "run", "Đang ghép...");
         const vidJob = await swStartJob("/api/edit/compose", { clips, audio: audioSrc, fit: document.querySelector('input[name="sw-fit"]:checked').value, name: base });
         sw.jobIds.push(vidJob);
-        const vid = await pollJob(vidJob, { set: (t, p) => { prog.set("Đang ghép video..." + (p != null ? " " + Math.round(p) + "%" : ""), p); swStep(2, "run", p != null ? `${Math.round(p)}%` : t); } }, () => sw.cancelled);
+        const vid = await pollJob(vidJob, { set: (t, p) => { prog.set("Đang ghép video..." + (p != null ? " " + Math.round(p) + "%" : ""), p); swStep(2, "run", stripPct(t), p); } }, () => sw.cancelled);
         swStep(2, "done", vid.name);
         sw.last = { vid, mp3, title, desc, base };
         renderSwResult(sw.last);
