@@ -3950,9 +3950,81 @@
       const box = $("wf-result");
       const st = wf.result;
       box.textContent = "";
+    // Phát thử ngay trong kết quả quy trình: một khung phát dùng chung cho video (mp4) và âm thanh (mp3)
+    function wfMakePlayer() {
+      const el = document.createElement("div");
+      el.className = "wf-player";
+      el.hidden = true;
+      const head = document.createElement("div");
+      head.className = "wf-player-head";
+      const title = document.createElement("b");
+      const close = document.createElement("button");
+      close.type = "button";
+      close.className = "btn secondary small";
+      close.textContent = "Đóng";
+      head.append(title, close);
+      const video = document.createElement("video");
+      video.controls = true;
+      video.playsInline = true;
+      video.preload = "metadata";
+      const audio = document.createElement("audio");
+      audio.controls = true;
+      audio.preload = "metadata";
+      const note = document.createElement("div");
+      note.className = "hint";
+      el.append(head, video, audio, note);
+      let active = null;
+      const player = {
+        el,
+        stop() {
+          for (const m of [video, audio]) { m.pause(); m.removeAttribute("src"); m.load(); }
+          if (active) active.setAttribute("aria-pressed", "false");
+          active = null;
+          el.hidden = true;
+        },
+        play(kind, href, label, btn, hint) {
+          if (active === btn) return player.stop();           // bấm lại nút đang phát thì dừng
+          player.stop();
+          const m = kind === "video" ? video : audio;
+          video.hidden = kind !== "video";
+          audio.hidden = kind === "video";
+          title.textContent = `Đang phát: ${label}`;
+          note.textContent = hint || "";
+          note.hidden = !hint;
+          m.src = href;
+          el.hidden = false;
+          active = btn;
+          btn.setAttribute("aria-pressed", "true");
+          m.play().catch(() => {});                            // trình duyệt chặn tự phát thì người dùng bấm ▶ trên khung
+          el.scrollIntoView({ block: "nearest", behavior: "smooth" });
+        },
+      };
+      close.addEventListener("click", player.stop);
+      for (const m of [video, audio]) m.addEventListener("ended", () => { if (active) active.setAttribute("aria-pressed", "false"); active = null; });
+      return player;
+    }
+    function wfPlayBtn(player, kind, href, label, text, hint) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "btn secondary small";
+      b.setAttribute("aria-pressed", "false");
+      const NS = "http://www.w3.org/2000/svg";
+      const ico = document.createElementNS(NS, "svg");
+      ico.setAttribute("class", "ico");
+      ico.setAttribute("viewBox", "0 0 24 24");
+      ico.setAttribute("aria-hidden", "true");
+      const use = document.createElementNS(NS, "use");
+      use.setAttribute("href", "icons.svg?v=2#ui-play");
+      ico.appendChild(use);
+      b.append(ico, text);
+      b.addEventListener("click", () => player.play(kind, href, label, b, hint));
+      return b;
+    }
+
       if (!st || !wf.info) return;
       const files = Object.fromEntries((st.files || []).map((f) => [f.key, f.name]));
       const det = wf.info.det;
+      if (wf.player) wf.player.stop();                       // dựng lại kết quả thì dừng phát thử cũ
       const chip = document.createElement("div");
       chip.className = "wf-detect";
       chip.textContent = det ? `✓ Ngôn ngữ video: ${langLabel(det.lang)} (theo ${det.by})` : "Chưa xác định được ngôn ngữ của video";
@@ -3985,8 +4057,17 @@
       const dl = st.id ? wfSection("Tải xuống") : document.createElement("div");
       const top = document.createElement("div");
       top.className = "result-actions";
-      if (wf.edited) top.appendChild(wfLink(`/api/edit/jobs/${wf.edited.id}/file`, "Video đã chỉnh sửa", wf.edited.name));
-      if (files.video) top.appendChild(wfLink(url("video"), wf.edited ? "Video lồng tiếng (chưa chỉnh sửa)" : "Video lồng tiếng", files.video));
+      if (wf.edited) {
+        const editedUrl = `/api/edit/jobs/${wf.edited.id}/file`;
+        top.append(wfLink(editedUrl, "Video đã chỉnh sửa", wf.edited.name), wfPlayBtn(player, "video", editedUrl, "video đã chỉnh sửa", "Xem thử"));
+      }
+      if (files.video) {
+        const vname = wf.edited ? "Video lồng tiếng (chưa chỉnh sửa)" : "Video lồng tiếng";
+        top.append(wfLink(url("video"), vname, files.video), wfPlayBtn(player, "video", url("video"), vname.toLowerCase(), "Xem thử", MULTI));
+      }
+      const player = wf.player = wfMakePlayer();
+      dl.appendChild(player.el);
+      const MULTI = "Video có nhiều bản tiếng; trình duyệt chỉ phát bản mặc định (tiếng lồng của ngôn ngữ đầu). Nghe các ngôn ngữ khác ở nút mp3 bên dưới.";
       if (files.zip) top.appendChild(wfLink(url("zip"), "Tất cả (zip: mp3 + phụ đề)", files.zip));
       dl.appendChild(top);
       const list = document.createElement("div");
@@ -3997,7 +4078,10 @@
         const n = document.createElement("span");
         n.textContent = l.name;
         row.appendChild(n);
-        if (files[`audio-${l.code}`]) row.appendChild(wfLink(url(`audio-${l.code}`), "mp3", files[`audio-${l.code}`]));
+        if (files[`audio-${l.code}`]) {
+          row.appendChild(wfPlayBtn(player, "audio", url(`audio-${l.code}`), `${l.name} (mp3)`, "Nghe thử"));
+          row.appendChild(wfLink(url(`audio-${l.code}`), "mp3", files[`audio-${l.code}`]));
+        }
         if (files[`srt-${l.code}`]) row.appendChild(wfLink(url(`srt-${l.code}`), "phụ đề .srt", files[`srt-${l.code}`]));
         list.appendChild(row);
       }

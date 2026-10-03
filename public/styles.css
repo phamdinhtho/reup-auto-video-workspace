@@ -437,6 +437,12 @@ footer { margin-top: 36px; text-align: center; color: var(--muted); font-size: 1
 .wf-copy { margin-top: 12px; }
 .wf-copy-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
 .wf-copy-body { margin: 0; padding: 11px 13px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); font: inherit; font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 260px; overflow: auto; user-select: all; }
+.wf-player { margin-bottom: 14px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); display: flex; flex-direction: column; gap: 8px; }
+.wf-player-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.wf-player-head b { font-size: 14px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wf-player video { width: 100%; max-height: 360px; background: #000; border-radius: 10px; }
+.wf-player audio { width: 100%; }
+.btn[aria-pressed="true"] { background: var(--primary-soft); color: var(--primary-text); border-color: var(--primary); }
 .wf-detect { margin-top: 14px; padding: 9px 13px; border-radius: 12px; background: var(--primary-soft); color: var(--primary-text); font-weight: 650; font-size: 14px; }
 .wf-hist { display: flex; flex-direction: column; gap: 8px; }
 .wf-hist-row { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
