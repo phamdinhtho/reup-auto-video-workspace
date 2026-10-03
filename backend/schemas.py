@@ -89,3 +89,9 @@ class DubJob(BaseModel):
     duration: float | None = None
     name: str = "video"
     meta: dict | None = None                # ngữ cảnh do frontend gửi kèm (lưu cùng tác vụ để mở lại trang vẫn dựng được kết quả)
+
+
+class DubResume(BaseModel):
+    """Chạy tiếp tác vụ lồng tiếng đã tạm dừng: nguồn mới (mã tải vừa phân tích lại), phần còn lại dùng dữ liệu đã lưu."""
+    video: EditSource | None = None
+    audio: EditSource | None = None

@@ -9,9 +9,9 @@ from fastapi import APIRouter, HTTPException, Query
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, Response
 
-from backend.schemas import DubJob
+from backend.schemas import DubJob, DubResume
 from backend.services.dub import DUB_LANGS, DUB_MAX_LANGS, DUB_RATE_LIMIT, DUB_SAMPLES, _list_voices, _pick_voice, _run_dub_job, _synthesize_sample, _tts_installed, _voice_ok
-from backend.services.jobs import EDITOR_ENABLED, _edit_jobs, _new_job, _purge_job, _require_editor, _save_job, _resolve_source, _upload_from_file
+from backend.services.jobs import EDITOR_ENABLED, _edit_jobs, _can_resume, _new_job, _purge_job, _require_editor, _save_job, _resolve_source, _upload_from_file
 from backend.services.stt import WHISPER_BIN, _stt_api_configured, _whisper_model_path
 
 
@@ -97,6 +97,7 @@ async def api_dub_create(req: DubJob):
         raise HTTPException(400, "Dữ liệu đính kèm quá lớn")
     job = _new_job("dub", req.name)
     job["meta"] = req.meta
+    job["resume"] = {"req": req.model_dump(exclude={"video", "audio", "cues", "meta"})}      # để chạy tiếp được sau khi tạm dừng
     _save_job(job)
     threading.Thread(target=_run_dub_job, args=(job["id"], req, v, a), daemon=True).start()
     return {"id": job["id"]}
@@ -154,9 +155,51 @@ async def api_dub_list():
         meta = j.get("meta") or {}
         res = j.get("result") or {}
         out.append({
-            "id": j["id"], "status": j["status"], "error": j.get("error"), "created": j["created"], "name": j.get("name"),
+            "id": j["id"], "can_resume": _can_resume(j), "status": j["status"], "error": j.get("error"), "created": j["created"], "name": j.get("name"),
             "url": meta.get("url"), "platform": meta.get("platform"), "title": meta.get("titleVi") or meta.get("title"),
             "langs": len(res.get("langs") or []), "has_video": bool(res.get("has_video")),
         })
     out.sort(key=lambda x: x["created"], reverse=True)
     return {"items": out}
+
+
+@router.post("/api/dub/jobs/{jid}/pause")
+async def api_dub_pause(jid: str):
+    """Tạm dừng: dừng xử lý ngay, giữ các ngôn ngữ đã xong và lời gốc để chạy tiếp (kể cả hôm khác)."""
+    _require_editor()
+    job = _edit_jobs.get(jid)
+    if not job or job.get("kind") != "dub":
+        raise HTTPException(404, "Không tìm thấy tác vụ")
+    if job["status"] not in ("queued", "running"):
+        raise HTTPException(400, "Tác vụ không còn chạy")
+    job["pause"] = True
+    job["cancel"] = True
+    proc = job.get("proc")
+    if proc and proc.poll() is None:
+        proc.terminate()
+    return {"ok": True}
+
+
+@router.post("/api/dub/jobs/{jid}/resume")
+async def api_dub_resume(jid: str, body: DubResume):
+    """Chạy tiếp tác vụ đã dừng: bỏ qua nhận dạng giọng nói và các ngôn ngữ đã xong."""
+    _require_editor()
+    if not _tts_installed():
+        raise HTTPException(503, "Chưa cài edge-tts. Chạy: pip install -r requirements-local.txt")
+    job = _edit_jobs.get(jid)
+    if not job or job.get("kind") != "dub":
+        raise HTTPException(404, "Không tìm thấy tác vụ")
+    if not _can_resume(job):
+        raise HTTPException(400, "Tác vụ này không chạy tiếp được (chưa có lời gốc hoặc đã xong)")
+    v = _resolve_source(body.video)
+    a = _resolve_source(body.audio)
+    if not v and not a:
+        raise HTTPException(400, "Chưa chọn nguồn")
+    saved = job["resume"]
+    req = DubJob(**{**saved["req"], "cues": saved["cues"], "src_lang": saved.get("src_lang"),
+                    "video": body.video, "audio": body.audio, "meta": job.get("meta")})
+    job.update(status="queued", error=None, cancel=False, pause=False, purge=False, stage="Đang chờ đến lượt...")
+    job.pop("proc", None)
+    _save_job(job)
+    threading.Thread(target=_run_dub_job, args=(jid, req, v, a, True), daemon=True).start()
+    return {"id": jid}

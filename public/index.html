@@ -68,6 +68,7 @@
                 </div>
               </div>
               <button id="wf-run" class="btn" type="submit">Chạy quy trình</button>
+              <button id="wf-pause" class="btn secondary" type="button" title="Dừng lại để chạy tiếp sau (giữ các ngôn ngữ đã xong)" hidden>⏸ Tạm dừng</button>
               <button id="wf-cancel" class="btn secondary icon-btn" type="button" aria-label="Huỷ" title="Huỷ" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg#ui-x"/></svg></button>
             </div>
             <div class="filters wf-opts">
@@ -2818,6 +2819,7 @@
         await new Promise((r) => setTimeout(r, 800));
         const st = await (await fetch(`/api/edit/jobs/${id}`)).json();
         if (st.status === "error") throw new Error(isCancelled() ? "Đã huỷ" : st.error || "Xử lý lỗi");
+        if (st.status === "paused") throw new Error("Đã tạm dừng");
         if (st.status === "done") return st;
         const pct = st.status === "running" && st.percent > 0 ? st.percent : null;
         prog.set(`${st.stage || "Đang xử lý..."}${pct != null ? " " + Math.round(pct) + "%" : ""}`, pct);
@@ -3233,9 +3235,9 @@
       if (dups.some((d) => d.status === "running" || d.status === "queued")) return toast("Link này đang có quy trình chạy, hãy chờ hoặc huỷ trước");
       if (dups.length) {
         const d = dups[0];
-        const state = d.status === "done" ? "đã xong" : d.error === "Đã huỷ" ? "đã huỷ" : "bị lỗi";
+        const state = d.status === "done" ? "đã xong" : d.status === "paused" ? "đang tạm dừng, chạy tiếp được" : d.error === "Đã huỷ" ? "đã huỷ" : "bị lỗi";
         const more = dups.length > 1 ? `, còn ${dups.length - 1} bản khác nữa` : "";
-        if (!confirm(`Link này đã có quy trình lúc ${fmtTime(d.created)} (${state}, ${d.langs} ngôn ngữ${more}).\n\nOK: chạy lại và xoá bản cũ để đỡ tốn dung lượng.\nHuỷ: không chạy (mở bản cũ trong Lịch sử).`)) return;
+        if (!confirm(`Link này đã có quy trình lúc ${fmtTime(d.created)} (${state}, ${d.langs} ngôn ngữ${more}).\n\nOK: chạy lại và xoá bản cũ để đỡ tốn dung lượng.\nHuỷ: không chạy (mở bản cũ trong Lịch sử, có thể chạy tiếp nếu đang tạm dừng).`)) return;
       }
       setWfError("");
       $("wf-result").textContent = "";
@@ -3343,6 +3345,7 @@
         try { localStorage.setItem(WF_JOB_KEY, JSON.stringify({ id: job.id })); } catch {}
         await Promise.all(dups.map((d) => fetch(`/api/dub/jobs/${d.id}`, { method: "DELETE" }).catch(() => {})));
         wfLoadHistory();
+        $("wf-pause").hidden = false;
         const st = await pollJob(job.id, { set: (t, p) => { prog.set(t, p); wfStep(3, "run", t); } }, () => wf.cancelled);
         wfStep(3, "done", `${st.result.langs.length} ngôn ngữ, ${st.result.lines} dòng`);
         wf.result = st;
@@ -3353,11 +3356,7 @@
         prog.fail();
         const jid = wf.jobId;
         if (step === 3 && jid) {
-          const cancelled = isCancelMsg(e.message);
-          if (cancelled) wfStep(3, "pending", "Đã huỷ"); else wfStep(3, "error", "");
-          setWfError(cancelled ? "" : e.message);
-          await wfShowPartial(jid);
-          if (cancelled) wfEndNote(jid, "", true);
+          wfEndNote(jid, e.message, await wfShowPartial(jid));
         } else {
           wfStep(step, "error", "");
           setWfError(e.message);
@@ -3368,39 +3367,90 @@
         wfLoadHistory();
         $("wf-run").disabled = false;
         $("wf-cancel").hidden = true;
+        wfPauseReset();
       }
     }
     // Tác vụ lồng tiếng lưu ở server (data/edit/jobs): mở lại trang vẫn thấy tiến độ và các ngôn ngữ đã xong
     const WF_JOB_KEY = "clipnest-wf-job";
-    // Quy trình bị huỷ không phải lỗi: hiện trung tính (không tô đỏ)
-    const isCancelMsg = (m) => m === "Đã huỷ";
-    function wfEndNote(id, msg, cancelled) {
-      if (cancelled) wfStep(3, "pending", "Đã huỷ"); else wfStep(3, "error", "");
-      setWfError(cancelled ? "" : msg);
-      if (cancelled && !(wf.result && wf.result.result && wf.result.result.langs.length)) {
-        const box = document.createElement("div");
-        box.className = "wf-empty";
-        const t = document.createElement("span");
-        t.className = "hint";
-        t.textContent = "Quy trình đã dừng, chưa có ngôn ngữ nào hoàn tất.";
-        const del = document.createElement("button");
-        del.type = "button";
-        del.className = "btn secondary small";
-        del.textContent = "🗑 Xoá quy trình này";
-        del.addEventListener("click", () => wfPurge(id));
-        box.append(t, del);
-        $("wf-result").appendChild(box);
+    // Huỷ hoặc tạm dừng không phải lỗi: hiện trung tính (không tô đỏ). js là trạng thái tác vụ từ server (có can_resume)
+    function wfEndNote(id, msg, js) {
+      const paused = msg === "Đã tạm dừng", cancelled = msg === "Đã huỷ";
+      if (paused || cancelled) wfStep(3, "pending", msg); else wfStep(3, "error", "");
+      setWfError(paused || cancelled ? "" : msg);
+      const hasLangs = !!(wf.result && wf.result.result && wf.result.result.langs.length);
+      const canResume = !!(js && js.can_resume);
+      if (!canResume && !(cancelled && !hasLangs)) return;
+      const box = document.createElement("div");
+      box.className = "wf-empty";
+      const t = document.createElement("span");
+      t.className = "hint";
+      t.textContent = canResume
+        ? (hasLangs ? "Đã giữ các ngôn ngữ đã xong. Có thể chạy tiếp phần còn lại, kể cả hôm khác." : "Đã giữ lời gốc. Có thể chạy tiếp, không cần nhận dạng giọng nói lại.")
+        : "Quy trình đã dừng, chưa có ngôn ngữ nào hoàn tất.";
+      const acts = document.createElement("div");
+      acts.className = "wf-empty-acts";
+      if (canResume) {
+        const go = document.createElement("button");
+        go.type = "button";
+        go.className = "btn small";
+        go.textContent = "▶ Chạy tiếp";
+        go.addEventListener("click", () => wfResume(id, go));
+        acts.appendChild(go);
       }
+      const del = document.createElement("button");
+      del.type = "button";
+      del.className = "btn secondary small";
+      del.textContent = "🗑 Xoá quy trình này";
+      del.addEventListener("click", () => wfPurge(id));
+      acts.appendChild(del);
+      box.append(t, acts);
+      $("wf-result").appendChild(box);
+    }
+    function wfPauseReset() {
+      $("wf-pause").hidden = true;
+      $("wf-pause").disabled = false;
+      $("wf-pause").textContent = "⏸ Tạm dừng";
+    }
+    $("wf-pause").addEventListener("click", () => {
+      if (!wf.jobId) return;
+      $("wf-pause").disabled = true;
+      $("wf-pause").textContent = "Đang dừng...";
+      fetch(`/api/dub/jobs/${wf.jobId}/pause`, { method: "POST" }).catch(() => {});
+    });
+    // Chạy tiếp tác vụ đã dừng: phân tích lại link để lấy nguồn video mới (link tải cũ đã hết hạn)
+    async function wfResume(id, btn) {
+      if (wf.busy) return;
+      const url = (wf.info && wf.info.url) || $("wf-url").value.trim();
+      if (!url) return toast("Quy trình cũ không lưu link, hãy dán lại link rồi chạy lại");
+      btn.disabled = true;
+      setWfError("");
+      wfStep(3, "run", "Đang phân tích lại link...");
+      try {
+        wfAnalysis = null;
+        const a = await wfAnalyze(url);
+        if (!(a.proxy_url || (a.split && a.split.video.proxy_url))) throw new Error("Chỉ chạy được khi dùng trên máy cá nhân (cần tải qua server).");
+        const res = await fetch(`/api/dub/jobs/${id}/resume`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(analysisSources(a)) });
+        const d = await jsonOrEmpty(res);
+        if (!res.ok) throw new Error(typeof d.detail === "string" ? d.detail : "Không chạy tiếp được");
+      } catch (e) {
+        btn.disabled = false;
+        wfStep(3, "pending", "Đã tạm dừng");
+        return setWfError(e.message);
+      }
+      $("wf-result").textContent = "";
+      wf.result = null;
+      await wfFollow(id);
     }
     async function wfShowPartial(id) {
       try {
         const res = await fetch(`/api/edit/jobs/${id}`);
         if (!res.ok) return;
         const st = await res.json();
-        if (!st.result || !st.result.langs.length || !wf.info) return;
+        if (!st.result || !st.result.langs.length || !wf.info) return st;
         wf.result = st;
         renderWfResult();
-      } catch {}
+        return st;
+      } catch { return null; }
     }
     function fmtTime(sec) {
       const d = new Date(sec * 1000);
@@ -3427,7 +3477,7 @@
         const t = document.createElement("b");
         t.textContent = it.title || it.name || "(không có tên)";
         const sub = document.createElement("small");
-        const state = it.status === "done" ? "xong" : it.status === "error" ? (it.error === "Đã huỷ" ? "đã huỷ" : "lỗi") : "đang chạy";
+        const state = it.status === "done" ? "xong" : it.status === "paused" ? "tạm dừng" : it.status === "error" ? (it.error === "Đã huỷ" ? "đã huỷ" : "lỗi") : "đang chạy";
         const dup = it.url && count[it.url] > 1 ? ` · link này chạy ${count[it.url]} lần` : "";
         sub.textContent = `${it.platform || ""} · ${fmtTime(it.created)} · ${state} · ${it.langs} ngôn ngữ${dup}`;
         info.append(t, sub);
@@ -3507,17 +3557,21 @@
         renderWfResult();
         return;
       }
-      if (st.status === "error") {
+      if (st.status === "error" || st.status === "paused") {
         wf.jobId = null;
-        await wfShowPartial(id);
-        wfEndNote(id, st.error || "Tác vụ lỗi", isCancelMsg(st.error));
+        const js = await wfShowPartial(id);
+        wfEndNote(id, st.status === "paused" ? "Đã tạm dừng" : st.error || "Tác vụ lỗi", js || st);
         return;
       }
-      // Đang chạy: nối lại theo dõi tiến độ
+      await wfFollow(id);          // đang chạy: nối lại theo dõi tiến độ
+    }
+    async function wfFollow(id) {
+      wf.jobId = id;
       wf.busy = true;
       wf.cancelled = false;
       $("wf-run").disabled = true;
       $("wf-cancel").hidden = false;
+      $("wf-pause").hidden = false;
       const prog = mainProgress.start("Đang chạy quy trình...");
       try {
         const done = await pollJob(id, { set: (t, p) => { prog.set(t, p); wfStep(3, "run", t); } }, () => wf.cancelled);
@@ -3528,13 +3582,14 @@
         if ((done.files || []).some((f) => f.key === "video")) await wfOpenEditor();
       } catch (e) {
         prog.fail();
-        await wfShowPartial(id);
-        wfEndNote(id, e.message, isCancelMsg(e.message));
+        wfEndNote(id, e.message, await wfShowPartial(id));
       } finally {
         wf.busy = false;
         wf.jobId = null;
         $("wf-run").disabled = false;
         $("wf-cancel").hidden = true;
+        wfPauseReset();
+        wfLoadHistory();
       }
     }
     $("wf-form").addEventListener("submit", wfRun);

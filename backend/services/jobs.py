@@ -171,7 +171,14 @@ def _write_srt(path: Path, cues: list, start: float, length: float | None) -> in
 def _public_job(job: dict) -> dict:
     return {**{k: job[k] for k in ("id", "status", "percent", "error", "name", "size")},
             "srt_name": job.get("srt_name"), "stage": job.get("stage"),
-            "result": job.get("result"), "files": job.get("files_public"), "meta": job.get("meta")}
+            "result": job.get("result"), "files": job.get("files_public"), "meta": job.get("meta"),
+            "can_resume": _can_resume(job)}
+
+
+def _can_resume(job: dict) -> bool:
+    """Tác vụ lồng tiếng dừng giữa chừng (tạm dừng, huỷ, lỗi) mà đã có lời gốc thì chạy tiếp được."""
+    r = job.get("resume") or {}
+    return job.get("kind") == "dub" and job.get("status") in ("paused", "error") and bool(r.get("cues")) and Path(job["dir"]).exists()
 
 
 def _new_job(kind: str, name: str = "") -> dict:
@@ -189,7 +196,7 @@ def _new_job(kind: str, name: str = "") -> dict:
 # Trạng thái tác vụ lưu ở data/edit/jobs/<id>/job.json (thư mục data đóng vai trò cơ sở dữ liệu cục bộ):
 # tải lại trang hay khởi động lại server vẫn thấy tác vụ và các file đã xong.
 _SAVED_FIELDS = ("id", "kind", "status", "percent", "error", "created", "name", "size", "filename", "srt_name",
-                 "stage", "result", "files_public", "meta")
+                 "stage", "result", "files_public", "meta", "resume", "done_langs")
 
 
 def _save_job(job: dict) -> None:
@@ -218,7 +225,10 @@ def _load_jobs() -> None:
             if job["id"] != f.parent.name:
                 continue
             if job["status"] in ("queued", "running"):
-                job.update(status="error", error="Server đã khởi động lại khi tác vụ đang chạy. Các ngôn ngữ đã xong vẫn tải được.")
+                if (job.get("resume") or {}).get("cues"):
+                    job.update(status="paused", error=None, stage="Server đã khởi động lại, có thể chạy tiếp")
+                else:
+                    job.update(status="error", error="Server đã khởi động lại khi tác vụ đang chạy. Các ngôn ngữ đã xong vẫn tải được.")
                 _save_job(job)
             _edit_jobs[job["id"]] = job
         except Exception:

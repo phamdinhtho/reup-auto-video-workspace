@@ -606,3 +606,4 @@ body:has(dialog[open]) #toast { top: 8px; }
 #wf-result:not(:empty)::before { content: "Kết quả"; display: block; margin-bottom: 8px; font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--primary); }
 #wf-result > .wf-sec:first-of-type { margin-top: 0; padding-top: 0; border-top: 0; }
 #wf-result .wf-sec > .btn.small { margin-top: 12px; }
+.wf-empty-acts { display: flex; gap: 8px; flex-wrap: wrap; }

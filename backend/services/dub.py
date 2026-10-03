@@ -178,12 +178,19 @@ def _write_wav(path: Path, pcm: "array.array") -> None:
         w.writeframes(pcm.tobytes())
 
 
-def _run_dub_job(jid: str, req: DubJob, v, a) -> None:
+def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False) -> None:
     job = _edit_jobs[jid]
     job_dir: Path = job["dir"]
     try:
         job["status"] = "running"
         files: dict = {}
+        results: dict = {}                          # mã ngôn ngữ -> (iso3, tên, m4a)
+        if resumed:                                 # chạy tiếp: giữ các ngôn ngữ đã xong, làm lại phần ghép cuối (zip, video)
+            files = {k: v_ for k, v_ in (job.get("files") or {}).items() if k not in ("zip", "video")}
+            for d in job.get("done_langs") or []:
+                m4a = job_dir / f"{d['code']}.m4a"
+                if (job_dir / f"{d['code']}.mp3").exists() and (not d.get("m4a") or m4a.exists()):
+                    results[d["code"]] = (d["iso3"], d["label"], m4a if d.get("m4a") else None)
         base = re.sub(r"[^A-Za-z0-9._-]+", "_", req.name).strip("._")[:100] or "video"
         # 1. Lời gốc
         cues, src_lang = req.cues, (req.src_lang or "").split("-")[0] or None
@@ -191,6 +198,8 @@ def _run_dub_job(jid: str, req: DubJob, v, a) -> None:
             audio_src = (a or v)[0]
             src_lang, cues = _transcribe(job, str(audio_src), 0, 25)
         cues = sorted(([float(c[0]), max(float(c[1]), 0.2), str(c[2])[:300]] for c in cues[:DUB_MAX_CUES]), key=lambda c: c[0])
+        job.setdefault("resume", {}).update(cues=cues, src_lang=src_lang)       # lưu lời gốc để chạy tiếp được
+        _save_job(job)
         total = req.duration or max(c[0] + c[1] for c in cues) + 1
         probe_src = (v or a)[0]
         try:
@@ -207,9 +216,8 @@ def _run_dub_job(jid: str, req: DubJob, v, a) -> None:
         voices = asyncio.run(_list_voices())
         lo0 = 25.0 if not req.cues else 0.0
         lock = threading.Lock()
-        progress = {l: 0.0 for l in langs}          # 0..1 cho từng ngôn ngữ
+        progress = {l: (1.0 if l in results else 0.0) for l in langs}          # 0..1 cho từng ngôn ngữ
         stages: dict = {}
-        results: dict = {}                          # mã ngôn ngữ -> (iso3, tên, m4a)
 
         def step(lang: str, text: str | None, frac: float) -> None:
             with lock:
@@ -273,13 +281,15 @@ def _run_dub_job(jid: str, req: DubJob, v, a) -> None:
                 job["files_public"] = [{"key": k, "name": nm} for k, (_, nm) in files.items()]
                 job["result"] = {"src_lang": src_lang, "langs": [{"code": l, "name": results[l][1]} for l in langs if l in results],
                                  "lines": len(cues), "has_video": False, "partial": True}
+                job["done_langs"] = [{"code": l, "iso3": r[0], "label": r[1], "m4a": bool(r[2])} for l, r in results.items()]
                 _save_job(job)
             step(lang, None, 1.0)
 
         # Nhiều ngôn ngữ chạy song song (phần lớn thời gian là chờ mạng); lỗi ở một ngôn ngữ thì dừng cả tác vụ
-        ex = ThreadPoolExecutor(min(DUB_PARALLEL, len(langs)))
+        todo = [l for l in langs if l not in results]
+        ex = ThreadPoolExecutor(max(1, min(DUB_PARALLEL, len(todo))))
         try:
-            futs = [ex.submit(work, l) for l in langs]
+            futs = [ex.submit(work, l) for l in todo]
             for f in as_completed(futs):
                 f.result()
         except BaseException:
@@ -352,7 +362,10 @@ def _run_dub_job(jid: str, req: DubJob, v, a) -> None:
         job.update(status="done", percent=100.0, stage="Hoàn tất")
         _save_job(job)
     except Exception as e:
-        job.update(status="error", error=str(e)[:300] or "Lỗi không rõ")
+        if job.get("pause") and (job.get("resume") or {}).get("cues"):
+            job.update(status="paused", error=None, stage="Đã tạm dừng, có thể chạy tiếp")
+        else:
+            job.update(status="error", error=str(e)[:300] or "Lỗi không rõ")
         _save_job(job)
     finally:
         if job.get("purge"):                    # người dùng đã yêu cầu xoá khi tác vụ còn chạy
