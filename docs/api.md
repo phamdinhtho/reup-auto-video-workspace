@@ -42,6 +42,8 @@ Response 200:
 
 Lỗi: `400` link không thuộc nền tảng hỗ trợ, `422` không phân tích được hoặc không có mp4 gộp sẵn. Nội dung lỗi nằm ở trường `detail`.
 
+Logo mặc định (chỉ chạy local, lưu ở `data/logo/`): `GET /api/edit/logo` → `{ exists }`; `POST /api/edit/logo?name=logo.png` (body là ảnh, ≤ 10 MB, kiểm tra là ảnh hợp lệ) lưu và thay logo cũ; `DELETE /api/edit/logo`; `GET /api/edit/logo/file` trả ảnh để xem trước; `POST /api/edit/logo/use` đăng ký bản sao làm nguồn `{ kind: "upload", ref: id }` cho `logo.source` của `/api/edit/jobs` (mã hết hạn sau vài giờ nên đăng ký lại mỗi lần xuất).
+
 `POST /api/stt/detect` — body `{ video?, audio? }` (nguồn là mã tải hoặc file tải lên), nghe 30 giây đầu và trả `{ lang, p }` (mã ngôn ngữ, độ tin cậy hoặc `null` khi dùng API). Cần whisper.cpp + mô hình hoặc `TRANSCRIBE_API_KEY`; lỗi trả `422`.
 
 `POST /api/dub/jobs/{id}/files/{key}/as-source` — đăng ký file mp4 kết quả của tác vụ lồng tiếng làm nguồn của tab Chỉnh sửa (chỉ chạy local); trả `{ id, name, size, duration, has_video, ... }` như khi tải file lên, dùng với `{ kind: "upload", ref: id }`.

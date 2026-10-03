@@ -50,3 +50,4 @@ Giao diện tĩnh, Vercel phục vụ trực tiếp (`index.html` ở đường 
 
 Mở bằng `vercel dev` (cần API), hoặc mở file trực tiếp để xem giao diện (phân tích sẽ lỗi vì không có `/api`). Kiểm tra cả sáng/tối và màn hình hẹp.
 - Nút phụ/tiện ích dùng biểu tượng thay chữ: `<svg class="ico"><use href="icons.svg#ui-...">` (nét viền, symbol `ui-*` trong `icons.svg`) kèm `aria-label` và `title`. Nút có JS đổi chữ (Dịch, Phân tích, Xuất...) giữ nguyên chữ; nút lưu kênh dùng ☆/★.
+- Logo mặc định: lưu ở server (`/api/edit/logo`), tự nạp khi vào tab Chỉnh sửa (`autoLoadLogo`); vị trí/cỡ/độ đậm nhớ ở `localStorage` khoá `clipnest-logo`. Logo đã lưu được đăng ký lại bằng `registerSavedLogo()` mỗi lần xuất vì mã tải lên có hạn.

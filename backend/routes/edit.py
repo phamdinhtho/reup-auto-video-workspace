@@ -1,5 +1,6 @@
 """/api/edit: trạng thái, tải file lên, tạo tác vụ chỉnh sửa, tải kết quả"""
 
+import os
 from pathlib import Path
 import re
 import shutil
@@ -57,6 +58,86 @@ async def api_edit_upload(request: HTTPRequest, name: str = Query("video", max_l
     with _edit_lock:
         _edit_uploads[uid] = {"path": str(path), "created": time.time(), **info}
     return {"id": uid, "name": Path(name).name[:200], "size": size, **info}
+
+
+# ----- Logo mặc định: tải lên một lần, lần sau dùng lại không hỏi -----
+LOGO_DIR = EDIT_DIR.parent / "logo"
+
+LOGO_MAX = 10 * 1024 * 1024
+
+
+def _saved_logo() -> Path | None:
+    return next((p for p in sorted(LOGO_DIR.glob("default.*")) if p.suffix.lower() in EDIT_IMAGE_EXTS), None)
+
+
+@router.get("/api/edit/logo")
+async def api_logo_status():
+    return {"exists": bool(EDITOR_ENABLED and _saved_logo())}
+
+
+@router.post("/api/edit/logo")
+async def api_logo_save(request: HTTPRequest, name: str = Query("logo.png", max_length=200)):
+    _require_editor()
+    ext = Path(name).suffix.lower()
+    if ext not in EDIT_IMAGE_EXTS:
+        raise HTTPException(400, "Logo phải là ảnh png, jpg hoặc webp")
+    LOGO_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = LOGO_DIR / f"tmp{ext}"
+    size = 0
+    try:
+        with open(tmp, "wb") as f:
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > LOGO_MAX:
+                    raise HTTPException(413, "Logo quá lớn (tối đa 10 MB)")
+                f.write(chunk)
+        if size == 0:
+            raise HTTPException(400, "File rỗng")
+        info = await run_in_threadpool(_probe, str(tmp))
+        if not info.get("has_video") or not info.get("width") or not info.get("height"):
+            raise HTTPException(400, "File không phải ảnh hợp lệ")
+    except HTTPException:
+        tmp.unlink(missing_ok=True)
+        raise
+    except Exception as e:
+        tmp.unlink(missing_ok=True)
+        raise HTTPException(422, str(e)[:200])
+    for old in LOGO_DIR.glob("default.*"):
+        old.unlink(missing_ok=True)
+    os.replace(tmp, LOGO_DIR / f"default{ext}")
+    return {"exists": True}
+
+
+@router.delete("/api/edit/logo")
+async def api_logo_delete():
+    for old in LOGO_DIR.glob("default.*"):
+        old.unlink(missing_ok=True)
+    return {"exists": False}
+
+
+@router.get("/api/edit/logo/file")
+async def api_logo_file():
+    path = _saved_logo()
+    if not EDITOR_ENABLED or not path:
+        raise HTTPException(404, "Chưa lưu logo")
+    return FileResponse(path)
+
+
+@router.post("/api/edit/logo/use")
+async def api_logo_use():
+    """Đăng ký logo đã lưu làm nguồn (như file tải lên) để dùng trong tác vụ chỉnh sửa."""
+    _require_editor()
+    path = _saved_logo()
+    if not path:
+        raise HTTPException(404, "Chưa lưu logo")
+    _edit_cleanup()
+    uid = uuid.uuid4().hex[:12]
+    dst = EDIT_DIR / "uploads" / f"{uid}{path.suffix.lower()}"
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(path, dst)
+    with _edit_lock:
+        _edit_uploads[uid] = {"path": str(dst), "created": time.time()}
+    return {"id": uid}
 
 
 @router.post("/api/edit/jobs")

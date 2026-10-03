@@ -138,6 +138,8 @@ Giao diện kiểu trình dựng video cơ bản, xử lý bằng **ffmpeg trên
 - **Tiếng lồng:** với video có nhiều ngôn ngữ, chọn tiếng muốn dùng (xem trước và xuất đúng tiếng đó).
 - **Xuất:** mp4, hoặc chỉ âm thanh mp3/m4a; có thanh phần trăm thật và nút Huỷ. Mặc định cắt nhanh bằng cách chép luồng (mốc cắt có thể lệch theo khung hình khoá); tick "Cắt chính xác" để mã hoá lại.
 
+**Logo mặc định:** tải ảnh logo (png, jpg, webp, tối đa 10 MB) một lần ở mục Logo của tab Chỉnh sửa; logo được lưu ở `data/logo/` và tự thêm vào mọi video ở lần sau, không phải tải lại. Vị trí kéo thả, kích thước và độ đậm được nhớ trong trình duyệt. Nút ✕ bỏ logo khỏi video đang sửa (logo đã lưu vẫn còn), nút thùng rác xoá logo đã lưu. Tải ảnh khác sẽ thay logo cũ.
+
 Lưu ý: đốt phụ đề lên hình cần ffmpeg có libass (`ffmpeg -filters | grep subtitles`); nếu thiếu, giao diện tự khoá tuỳ chọn này (nhúng mềm và file `.srt` riêng vẫn dùng được). Chèn logo, đốt phụ đề hoặc cắt chính xác sẽ mã hoá lại video nên chậm và tốn CPU. File kết quả lưu ở `data/edit/` và được giữ 1 giờ (file tải lên 6 giờ).
 
 API (đều trả 503 nếu tắt): `GET /api/edit/status`, `POST /api/edit/upload?name=` (thân là nội dung file), `POST /api/edit/jobs`, `GET|DELETE /api/edit/jobs/{id}`, `GET /api/edit/jobs/{id}/file`, `GET /api/edit/jobs/{id}/subtitles`. Logo nhận `x`, `y` (0..1) để đặt vị trí tuỳ ý, hoặc `position` (4 góc).
