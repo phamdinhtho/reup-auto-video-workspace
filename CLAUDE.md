@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-ClipNest: tool tải video YouTube / TikTok / Facebook / Douyin / Bilibili / Kuaishou. Người dùng dán URL, backend phân tích bằng yt-dlp, trình duyệt tải thẳng từ CDN. Giới thiệu xem [README.md](README.md); cài đặt, tính năng và API chi tiết ở [docs/](docs/).
+ClipNest: tool tải video YouTube / TikTok / Facebook / Douyin / Bilibili (Kuaishou: đã whitelist và có chip "sắp có", chưa phân tích được vì yt-dlp không có extractor). Người dùng dán URL, backend phân tích bằng yt-dlp, trình duyệt tải thẳng từ CDN. Giới thiệu xem [README.md](README.md); cài đặt, tính năng và API chi tiết ở [docs/](docs/).
 
 ## Kiến trúc
 

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Dán link YouTube, TikTok, Facebook, Douyin, Bilibili hoặc Kuaishou để phân tích và tải video tối đa 1080p.">
+  <meta name="description" content="Dán link YouTube, TikTok, Facebook, Douyin hoặc Bilibili để phân tích và tải video tối đa 1080p.">
   <title>ClipNest</title>
   <link rel="stylesheet" href="styles.css">
 </head>
@@ -18,7 +18,7 @@
         <span class="chip" data-platform="facebook"><svg class="logo" aria-hidden="true"><use href="icons.svg#facebook"/></svg>Facebook</span>
         <span class="chip" data-platform="douyin"><svg class="logo" aria-hidden="true"><use href="icons.svg#douyin"/></svg>Douyin</span>
         <span class="chip" data-platform="bilibili"><svg class="logo" aria-hidden="true"><use href="icons.svg#bilibili"/></svg>Bilibili</span>
-        <span class="chip" data-platform="kuaishou"><svg class="logo" aria-hidden="true"><use href="icons.svg#kuaishou"/></svg>Kuaishou</span>
+        <span class="chip" data-platform="kuaishou"><svg class="logo" aria-hidden="true"><use href="icons.svg#kuaishou"/></svg>Kuaishou <small class="soon">sắp có</small></span>
       </div>
     </header>
 
@@ -247,7 +247,7 @@
 
         <form id="form" class="input-row" autocomplete="off">
           <div class="input-wrap">
-            <input id="url" type="url" inputmode="url" placeholder="Dán link YouTube / TikTok / Facebook / Douyin / Bilibili / Kuaishou" aria-label="Link video" required>
+            <input id="url" type="url" inputmode="url" placeholder="Dán link YouTube / TikTok / Facebook / Douyin / Bilibili" aria-label="Link video" required>
             <div class="input-actions">
               <button id="clear" type="button" aria-label="Xoá link">&times;</button>
               <button id="paste" class="paste-btn" type="button" title="Dán từ clipboard" aria-label="Dán từ clipboard">
@@ -357,7 +357,7 @@
       <section class="guide">
         <h2>Hướng dẫn</h2>
         <ol class="steps">
-          <li>Sao chép link video từ YouTube, TikTok, Facebook, Douyin, Bilibili hoặc Kuaishou.</li>
+          <li>Sao chép link video từ YouTube, TikTok, Facebook, Douyin hoặc Bilibili.</li>
           <li>Dán vào ô phía trên rồi bấm "Phân tích".</li>
           <li>Kiểm tra độ phân giải, sau đó bấm "Tải xuống".</li>
         </ol>
@@ -681,7 +681,11 @@
       $("result").style.display = "none";
       if (!url) return;
       if (!detectPlatform(url)) {
-        return showError("Link không thuộc YouTube, TikTok, Facebook, Douyin, Bilibili hoặc Kuaishou");
+        return showError("Link không thuộc YouTube, TikTok, Facebook, Douyin hoặc Bilibili");
+      }
+
+      if (detectPlatform(url) === "Kuaishou") {
+        return showError("Kuaishou (快手) sắp được hỗ trợ, hiện chưa phân tích được link này.");
       }
 
       setBusy(true);
