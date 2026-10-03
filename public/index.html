@@ -3150,6 +3150,7 @@
         wf.result = st;
         renderWfResult();
         prog.end("Quy trình hoàn tất");
+        if ((st.files || []).some((f) => f.key === "video")) await wfOpenEditor();   // tự mở chỉnh sửa
       } catch (e) {
         prog.fail();
         wfStep(step, "error", "");
