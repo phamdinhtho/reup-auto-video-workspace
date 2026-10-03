@@ -598,3 +598,11 @@ body:has(dialog[open]) #toast { top: 8px; }
   .tabs { min-width: 0; gap: 2px; }
   .tab { padding: 8px 8px; }
 }
+
+/* Tab Quy trình: tách "Tiến trình" và "Kết quả" thành hai khung riêng */
+#wf-steps:not([hidden]) { padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; }
+#wf-steps:not([hidden])::before { content: "Tiến trình"; display: block; margin-bottom: 8px; font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+#wf-result:not(:empty) { margin-top: 16px; padding: 14px; border: 1px solid var(--primary); border-radius: 12px; background: color-mix(in srgb, var(--primary) 5%, var(--surface)); }
+#wf-result:not(:empty)::before { content: "Kết quả"; display: block; margin-bottom: 8px; font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--primary); }
+#wf-result > .wf-sec:first-of-type { margin-top: 0; padding-top: 0; border-top: 0; }
+#wf-result .wf-sec > .btn.small { margin-top: 12px; }
