@@ -154,7 +154,7 @@ async def api_dub_list():
         meta = j.get("meta") or {}
         res = j.get("result") or {}
         out.append({
-            "id": j["id"], "status": j["status"], "created": j["created"], "name": j.get("name"),
+            "id": j["id"], "status": j["status"], "error": j.get("error"), "created": j["created"], "name": j.get("name"),
             "url": meta.get("url"), "platform": meta.get("platform"), "title": meta.get("titleVi") or meta.get("title"),
             "langs": len(res.get("langs") or []), "has_video": bool(res.get("has_video")),
         })

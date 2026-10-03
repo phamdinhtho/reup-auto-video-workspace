@@ -60,7 +60,7 @@
           <form id="wf-form" autocomplete="off">
             <div class="input-row">
               <div class="input-wrap">
-                <input id="wf-url" class="text-input" type="url" inputmode="url" placeholder="Dán link video để chạy quy trình tự động" aria-label="Link video" required>
+                <input id="wf-url" class="text-input" type="url" inputmode="url" placeholder="Dán link video" aria-label="Link video" required>
                 <div class="input-actions">
                   <button id="wf-paste" class="paste-btn" type="button" title="Dán từ clipboard" aria-label="Dán từ clipboard">
                     <svg class="logo" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/></svg>Dán
@@ -70,37 +70,41 @@
               <button id="wf-run" class="btn" type="submit">Chạy quy trình</button>
               <button id="wf-cancel" class="btn secondary icon-btn" type="button" aria-label="Huỷ" title="Huỷ" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="icons.svg#ui-x"/></svg></button>
             </div>
-            <div class="filters">
-              <div class="fgroup"><span class="flabel" id="wf-langs-l">Ngôn ngữ lồng tiếng và phụ đề</span>
+            <div class="filters wf-opts">
+              <div class="fgroup">
+                <div class="wf-head"><span class="flabel" id="wf-langs-l">Ngôn ngữ</span>
+                  <span class="wf-quick">
+                    <button id="wf-all" class="linkbtn" type="button">Chọn tất cả</button>
+                    <button id="wf-none" class="linkbtn" type="button">Chỉ tiếng Việt</button>
+                  </span>
+                </div>
                 <div id="wf-langs" class="seg" role="group" aria-labelledby="wf-langs-l"></div>
-                <div class="seg">
-                  <button id="wf-all" class="btn secondary small" type="button">Chọn tất cả</button>
-                  <button id="wf-none" class="btn secondary small" type="button">Chỉ tiếng Việt</button>
-                </div>
               </div>
-              <div class="fgroup wf-vi"><span class="flabel">Khi video gốc là tiếng Việt</span>
-                <label class="check"><input id="wf-vi-keep" type="checkbox" checked> Dùng luôn tiếng gốc của video làm tiếng mặc định khi render</label>
-                <label class="e-field">Bỏ tick để chọn tiếng lồng mặc định khác
-                  <select id="wf-vi-default" disabled autocomplete="off"></select>
-                </label>
-              </div>
-              <div class="fgroup"><span class="flabel" id="wf-gender-l">Giọng đọc</span>
+              <div class="wf-head"><span class="flabel" id="wf-gender-l">Giọng đọc</span>
                 <div id="wf-gender" class="seg" role="radiogroup" aria-labelledby="wf-gender-l">
-                  <label><input type="radio" name="wf-gender" value="Female" checked><span>Giọng nữ</span></label>
-                  <label><input type="radio" name="wf-gender" value="Male"><span>Giọng nam</span></label>
+                  <label><input type="radio" name="wf-gender" value="Female" checked><span>Nữ</span></label>
+                  <label><input type="radio" name="wf-gender" value="Male"><span>Nam</span></label>
                 </div>
               </div>
-              <label class="check"><input id="wf-render" type="checkbox" checked> Render video có tiếng lồng (tiếng lồng đầu tiên là mặc định, giữ tiếng gốc làm luồng phụ)</label>
-              <label class="check"><input id="wf-srt" type="checkbox" checked> Xuất file phụ đề .srt cho từng ngôn ngữ</label>
-              <label class="check"><input id="wf-burn" type="checkbox"> Phụ đề cố định trên video (cần ffmpeg hỗ trợ libass)</label>
+              <details class="wf-more">
+                <summary>Tuỳ chọn khác</summary>
+                <label class="check"><input id="wf-render" type="checkbox" checked> Render video có tiếng lồng</label>
+                <label class="check"><input id="wf-srt" type="checkbox" checked> Xuất file phụ đề .srt</label>
+                <label class="check"><input id="wf-burn" type="checkbox"> Phụ đề cố định trên video</label>
+                <div id="wf-burn-note" class="hint" hidden>Chưa dùng được: ffmpeg thiếu libass.</div>
+                <div class="wf-vi">
+                  <label class="check"><input id="wf-vi-keep" type="checkbox" checked> Video gốc tiếng Việt: giữ tiếng gốc làm mặc định</label>
+                  <select id="wf-vi-default" disabled autocomplete="off" aria-label="Tiếng lồng mặc định khi bỏ giữ tiếng gốc"></select>
+                </div>
+              </details>
             </div>
           </form>
           <div id="wf-notes" class="hint"></div>
           <ol id="wf-steps" class="wf-steps" hidden>
             <li><span class="wf-dot"></span><div><b>Phân tích link</b><small></small></div></li>
-            <li><span class="wf-dot"></span><div><b>Phát hiện ngôn ngữ của video (nghe âm thanh)</b><small></small></div></li>
-            <li><span class="wf-dot"></span><div><b>Dịch tên và mô tả sang tiếng Việt, đặt tên file</b><small></small></div></li>
-            <li><span class="wf-dot"></span><div><b>Lời gốc, dịch và lồng tiếng các ngôn ngữ</b><small></small></div></li>
+            <li><span class="wf-dot"></span><div><b>Nhận diện ngôn ngữ</b><small></small></div></li>
+            <li><span class="wf-dot"></span><div><b>Dịch tên và mô tả</b><small></small></div></li>
+            <li><span class="wf-dot"></span><div><b>Lồng tiếng các ngôn ngữ</b><small></small></div></li>
           </ol>
           <div id="wf-preview" class="wf-preview" hidden>
             <video id="wf-pv-video" controls playsinline preload="metadata"></video>
@@ -480,8 +484,8 @@
       </section>
 
       <section class="guide">
-        <h2>Hướng dẫn</h2>
-        <ol class="steps">
+        <h2 id="guide-h">Hướng dẫn</h2>
+        <ol class="steps" id="guide-steps">
           <li>Sao chép link video từ YouTube, TikTok, Facebook, Douyin hoặc Bilibili.</li>
           <li>Dán vào ô phía trên rồi bấm "Phân tích".</li>
           <li>Kiểm tra độ phân giải, sau đó bấm "Tải xuống".</li>
@@ -1104,6 +1108,7 @@
       const inFlow = name === "flow" && ed.inFlow;
       $("edit-panel").style.display = name === "edit" || inFlow ? "block" : "none";
       $("form").style.display = link ? "" : "none";
+      $("guide-h").style.display = $("guide-steps").style.display = link ? "" : "none";   // hướng dẫn nói về ô Phân tích, chỉ đúng ở tab Dán link
       $("detected").parentElement.style.display = link ? "" : "none";
       if (!link) {
         $("error").style.display = "none";
@@ -3102,7 +3107,9 @@
     function wfStep(i, state, text) {
       const li = $("wf-steps").children[i];
       li.dataset.state = state;
-      li.querySelector("small").textContent = text || "";
+      const sm = li.querySelector("small");
+      sm.textContent = text || "";
+      sm.title = text || "";
     }
 
     async function initFlowTab() {
@@ -3132,20 +3139,20 @@
           cb.value = l.code;
           cb.checked = settings.langs.includes(l.code);
           const sp = document.createElement("span");
-          sp.textContent = `${n + 1} · ${l.name}`;
+          sp.textContent = `${n + 1} · ${l.name.replace(/^Tiếng /, "")}`;
           lab.append(cb, sp);
           $("wf-langs").appendChild(lab);
         }
       }
       const notes = [];
-      if (!s.enabled) notes.push("Quy trình chỉ dùng khi chạy trên máy cá nhân và đã cài ffmpeg.");
-      else if (!s.tts) notes.push("Chưa cài giọng đọc: chạy pip install -r requirements-local.txt rồi khởi động lại server.");
-      if (s.enabled && !sttReady(s)) notes.push("Video không có phụ đề cần bộ nhận dạng giọng nói (xem docs/tinh-nang.md, mục Lồng tiếng).");
+      if (!s.enabled) notes.push("Chỉ chạy được trên máy cá nhân có ffmpeg.");
+      else if (!s.tts) notes.push("Chưa cài giọng đọc (pip install -r requirements-local.txt).");
+      if (s.enabled && !sttReady(s)) notes.push("Chưa có bộ nhận dạng giọng nói: video không có phụ đề sẽ không chạy được.");
       if (!ed.status.burn) {
         $("wf-burn").checked = false;
-        notes.push("ffmpeg chưa có libass nên chưa gắn được phụ đề cố định lên video.");
       }
       $("wf-burn").disabled = !ed.status.burn;
+      $("wf-burn-note").hidden = !!ed.status.burn;
       $("wf-notes").textContent = notes.join(" ");
       $("wf-form").style.display = s.enabled && s.tts ? "" : "none";
       applySettings();
@@ -3316,9 +3323,17 @@
         if ((st.files || []).some((f) => f.key === "video")) await wfOpenEditor();   // tự mở chỉnh sửa
       } catch (e) {
         prog.fail();
-        wfStep(step, "error", "");
-        setWfError(e.message);
-        if (wf.jobId) await wfShowPartial(wf.jobId);
+        const jid = wf.jobId;
+        if (step === 3 && jid) {
+          const cancelled = isCancelMsg(e.message);
+          if (cancelled) wfStep(3, "pending", "Đã huỷ"); else wfStep(3, "error", "");
+          setWfError(cancelled ? "" : e.message);
+          await wfShowPartial(jid);
+          if (cancelled) wfEndNote(jid, "", true);
+        } else {
+          wfStep(step, "error", "");
+          setWfError(e.message);
+        }
       } finally {
         wf.busy = false;
         wf.jobId = null;
@@ -3329,6 +3344,26 @@
     }
     // Tác vụ lồng tiếng lưu ở server (data/edit/jobs): mở lại trang vẫn thấy tiến độ và các ngôn ngữ đã xong
     const WF_JOB_KEY = "clipnest-wf-job";
+    // Quy trình bị huỷ không phải lỗi: hiện trung tính (không tô đỏ)
+    const isCancelMsg = (m) => m === "Đã huỷ";
+    function wfEndNote(id, msg, cancelled) {
+      if (cancelled) wfStep(3, "pending", "Đã huỷ"); else wfStep(3, "error", "");
+      setWfError(cancelled ? "" : msg);
+      if (cancelled && !(wf.result && wf.result.result && wf.result.result.langs.length)) {
+        const box = document.createElement("div");
+        box.className = "wf-empty";
+        const t = document.createElement("span");
+        t.className = "hint";
+        t.textContent = "Quy trình đã dừng, chưa có ngôn ngữ nào hoàn tất.";
+        const del = document.createElement("button");
+        del.type = "button";
+        del.className = "btn secondary small";
+        del.textContent = "🗑 Xoá quy trình này";
+        del.addEventListener("click", () => wfPurge(id));
+        box.append(t, del);
+        $("wf-result").appendChild(box);
+      }
+    }
     async function wfShowPartial(id) {
       try {
         const res = await fetch(`/api/edit/jobs/${id}`);
@@ -3358,12 +3393,13 @@
       for (const it of items) {
         const row = document.createElement("div");
         row.className = "wf-hist-row";
+        if (it.url) row.title = it.url;
         const info = document.createElement("div");
         info.className = "wf-hist-info";
         const t = document.createElement("b");
         t.textContent = it.title || it.name || "(không có tên)";
         const sub = document.createElement("small");
-        const state = it.status === "done" ? "xong" : it.status === "error" ? "lỗi/dừng" : "đang chạy";
+        const state = it.status === "done" ? "xong" : it.status === "error" ? (it.error === "Đã huỷ" ? "đã huỷ" : "lỗi") : "đang chạy";
         const dup = it.url && count[it.url] > 1 ? ` · link này chạy ${count[it.url]} lần` : "";
         sub.textContent = `${it.platform || ""} · ${fmtTime(it.created)} · ${state} · ${it.langs} ngôn ngữ${dup}`;
         info.append(t, sub);
@@ -3443,10 +3479,9 @@
         return;
       }
       if (st.status === "error") {
-        wfStep(3, "error", "");
-        setWfError(st.error || "Tác vụ lỗi");
         wf.jobId = null;
         await wfShowPartial(id);
+        wfEndNote(id, st.error || "Tác vụ lỗi", isCancelMsg(st.error));
         return;
       }
       // Đang chạy: nối lại theo dõi tiến độ
@@ -3464,9 +3499,8 @@
         if ((done.files || []).some((f) => f.key === "video")) await wfOpenEditor();
       } catch (e) {
         prog.fail();
-        wfStep(3, "error", "");
-        setWfError(e.message);
         await wfShowPartial(id);
+        wfEndNote(id, e.message, isCancelMsg(e.message));
       } finally {
         wf.busy = false;
         wf.jobId = null;
