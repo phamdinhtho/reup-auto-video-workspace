@@ -58,39 +58,41 @@
           <div id="d-suggest" class="topics"></div>
           <div id="d-suggest-note" class="hint"></div>
           <div class="filters">
-            <label>Khu vực
-              <select id="d-region" autocomplete="off">
-                <option value="vn">Việt Nam</option>
-                <option value="cn">Trung Quốc</option>
-              </select>
-            </label>
-            <label>Nền tảng <select id="d-platform" autocomplete="off"></select></label>
-            <label>Sắp xếp
-              <select id="d-sort" autocomplete="off">
-                <option value="popular">Phổ biến nhất</option>
-                <option value="new">Mới nhất</option>
-                <option value="relevance">Liên quan nhất</option>
-              </select>
-            </label>
-            <label>Thời gian
-              <select id="d-period" autocomplete="off">
-                <option value="any">Mọi lúc</option>
-                <option value="today">Hôm nay</option>
-                <option value="week">Tuần này</option>
-                <option value="month">Tháng này</option>
-                <option value="year">Năm nay</option>
-              </select>
-            </label>
-            <label class="wide">Dịch từ khoá tìm kiếm
-              <select id="d-lang" autocomplete="off">
-                <option value="auto">Tự động (Việt → Trung ở khu vực Trung Quốc)</option>
-                <option value="none">Không dịch</option>
-                <option value="en">Dịch sang tiếng Anh</option>
-                <option value="zh-CN">Dịch sang tiếng Trung</option>
-                <option value="ja">Dịch sang tiếng Nhật</option>
-                <option value="ko">Dịch sang tiếng Hàn</option>
-              </select>
-            </label>
+            <div class="fgroup"><span class="flabel" id="d-region-l">Khu vực</span>
+              <div id="d-region" class="seg" role="radiogroup" aria-labelledby="d-region-l">
+                <label><input type="radio" name="d-region" value="vn" checked autocomplete="off"><span>Việt Nam</span></label>
+                <label><input type="radio" name="d-region" value="cn" autocomplete="off"><span>Trung Quốc</span></label>
+              </div>
+            </div>
+            <div class="fgroup"><span class="flabel" id="d-platform-l">Nền tảng</span>
+              <div id="d-platform" class="seg" role="radiogroup" aria-labelledby="d-platform-l"></div>
+            </div>
+            <div class="fgroup"><span class="flabel" id="d-sort-l">Sắp xếp</span>
+              <div id="d-sort" class="seg" role="radiogroup" aria-labelledby="d-sort-l">
+                <label><input type="radio" name="d-sort" value="popular" checked autocomplete="off"><span>Phổ biến nhất</span></label>
+                <label><input type="radio" name="d-sort" value="new" autocomplete="off"><span>Mới nhất</span></label>
+                <label><input type="radio" name="d-sort" value="relevance" autocomplete="off"><span>Liên quan nhất</span></label>
+              </div>
+            </div>
+            <div class="fgroup"><span class="flabel" id="d-period-l">Thời gian</span>
+              <div id="d-period" class="seg" role="radiogroup" aria-labelledby="d-period-l">
+                <label><input type="radio" name="d-period" value="any" checked autocomplete="off"><span>Mọi lúc</span></label>
+                <label><input type="radio" name="d-period" value="today" autocomplete="off"><span>Hôm nay</span></label>
+                <label><input type="radio" name="d-period" value="week" autocomplete="off"><span>Tuần này</span></label>
+                <label><input type="radio" name="d-period" value="month" autocomplete="off"><span>Tháng này</span></label>
+                <label><input type="radio" name="d-period" value="year" autocomplete="off"><span>Năm nay</span></label>
+              </div>
+            </div>
+            <div class="fgroup"><span class="flabel" id="d-lang-l">Dịch từ khoá tìm kiếm</span>
+              <div id="d-lang" class="seg" role="radiogroup" aria-labelledby="d-lang-l">
+                <label><input type="radio" name="d-lang" value="auto" checked autocomplete="off"><span>Tự động (Việt → Trung ở khu vực Trung Quốc)</span></label>
+                <label><input type="radio" name="d-lang" value="none" autocomplete="off"><span>Không dịch</span></label>
+                <label><input type="radio" name="d-lang" value="en" autocomplete="off"><span>Tiếng Anh</span></label>
+                <label><input type="radio" name="d-lang" value="zh-CN" autocomplete="off"><span>Tiếng Trung</span></label>
+                <label><input type="radio" name="d-lang" value="ja" autocomplete="off"><span>Tiếng Nhật</span></label>
+                <label><input type="radio" name="d-lang" value="ko" autocomplete="off"><span>Tiếng Hàn</span></label>
+              </div>
+            </div>
           </div>
           <label class="check"><input id="d-translate" autocomplete="off" type="checkbox" checked> Dịch tiêu đề sang tiếng Việt</label>
           <div id="d-note" class="hint"></div>
@@ -933,15 +935,31 @@
     $("tab-saved").addEventListener("click", () => showTab("saved"));
     $("tab-edit").addEventListener("click", () => showTab("edit"));
 
+    // Nhóm radio hiện như ô chọn: có .value đọc/ghi và phát "change" như <select>
+    function radioGroup(el) {
+      Object.defineProperty(el, "value", {
+        get() { const c = el.querySelector("input:checked"); return c ? c.value : ""; },
+        set(v) { for (const i of el.querySelectorAll("input")) i.checked = i.value === v; },
+      });
+    }
+    for (const id of ["d-region", "d-platform", "d-sort", "d-period", "d-lang"]) radioGroup($(id));
+
     function fillPlatforms() {
-      const sel = $("d-platform");
-      sel.textContent = "";
-      for (const [value, label] of REGION_PLATFORMS[$("d-region").value]) {
-        const o = document.createElement("option");
-        o.value = value;
-        o.textContent = label;
-        sel.appendChild(o);
-      }
+      const box = $("d-platform");
+      box.textContent = "";
+      REGION_PLATFORMS[$("d-region").value].forEach(([value, label], i) => {
+        const lab = document.createElement("label");
+        const r = document.createElement("input");
+        r.type = "radio";
+        r.name = "d-platform";
+        r.value = value;
+        r.checked = i === 0;
+        r.autocomplete = "off";
+        const sp = document.createElement("span");
+        sp.textContent = label;
+        lab.append(r, sp);
+        box.appendChild(lab);
+      });
     }
     function syncDiscoverTheme() {
       if (activeTab() === "discover") setTheme($("d-platform").value);
