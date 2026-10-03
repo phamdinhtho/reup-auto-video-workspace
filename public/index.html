@@ -87,11 +87,14 @@
                   <label><input type="radio" name="wf-gender" value="Male"><span>Nam</span></label>
                 </div>
               </div>
+              <div class="wf-out">
+                <label class="check"><input id="wf-render" type="checkbox" checked> Render video có tiếng lồng</label>
+                <div id="wf-render-note" class="hint" hidden>Đã tắt render: chỉ xuất file âm thanh (mp3) và phụ đề, không dựng lại video. Dùng khi video gốc đã chuẩn.</div>
+              </div>
               <details class="wf-more">
                 <summary>Tuỳ chọn khác</summary>
-                <label class="check"><input id="wf-render" type="checkbox" checked> Render video có tiếng lồng</label>
                 <label class="check"><input id="wf-srt" type="checkbox" checked> Xuất file phụ đề .srt</label>
-                <label class="check"><input id="wf-burn" type="checkbox"> Phụ đề cố định trên video</label>
+                <label class="check"><input id="wf-burn" type="checkbox"> Phụ đề cố định trên video (cần render)</label>
                 <div id="wf-burn-note" class="hint" hidden>Chưa dùng được: ffmpeg thiếu libass.</div>
                 <div class="wf-vi">
                   <label class="check"><input id="wf-vi-keep" type="checkbox" checked> Video gốc tiếng Việt: giữ tiếng gốc làm mặc định</label>
@@ -3153,8 +3156,8 @@
       if (!ed.status.burn) {
         $("wf-burn").checked = false;
       }
-      $("wf-burn").disabled = !ed.status.burn;
       $("wf-burn-note").hidden = !!ed.status.burn;
+      wfSyncRender();
       $("wf-notes").textContent = notes.join(" ");
       $("wf-form").style.display = s.enabled && s.tts ? "" : "none";
       applySettings();
@@ -3162,6 +3165,13 @@
       wfRestore();
     }
 
+    // Tắt render thì chỉ xuất mp3 + phụ đề: hiện ghi chú và khoá tuỳ chọn đốt phụ đề (cần dựng lại video)
+    function wfSyncRender() {
+      const on = $("wf-render").checked;
+      $("wf-render-note").hidden = on;
+      $("wf-burn").disabled = !on || !(ed.status && ed.status.burn);
+    }
+    $("wf-render").addEventListener("change", wfSyncRender);
     $("wf-vi-keep").addEventListener("change", () => { $("wf-vi-default").disabled = $("wf-vi-keep").checked; });
     $("wf-all").addEventListener("click", () => { for (const i of $("wf-langs").querySelectorAll("input")) i.checked = true; });
     $("wf-none").addEventListener("click", () => { for (const i of $("wf-langs").querySelectorAll("input")) i.checked = i.value === "vi"; });
@@ -4034,6 +4044,7 @@
       $("dub-gender").value = settings.gender;
       $("wf-render").checked = settings.render;
       $("wf-srt").checked = settings.srt;
+      wfSyncRender();
       if (!$("wf-burn").disabled) $("wf-burn").checked = settings.burn;
       for (const cb of $("wf-langs").querySelectorAll("input")) cb.checked = settings.langs.includes(cb.value);
       let n = 0;                                                    // khung lồng tiếng chỉ cho tối đa 6 ngôn ngữ

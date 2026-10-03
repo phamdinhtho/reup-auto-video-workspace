@@ -201,11 +201,11 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False) -> None:
         job.setdefault("resume", {}).update(cues=cues, src_lang=src_lang)       # lưu lời gốc để chạy tiếp được
         _save_job(job)
         total = req.duration or max(c[0] + c[1] for c in cues) + 1
-        probe_src = (v or a)[0]
-        try:
-            total = _probe(str(probe_src)).get("duration") or total
-        except Exception:
-            pass
+        if req.duration is None or req.render or req.mux_video:     # không dựng video và đã biết thời lượng thì khỏi mở nguồn để đo lại
+            try:
+                total = _probe(str((v or a)[0])).get("duration") or total
+            except Exception:
+                pass
         # 2-4. Từng ngôn ngữ: dịch, đọc, ghép
         langs = [l for l in dict.fromkeys(req.langs) if l in DUB_LANGS and l != src_lang]
         if not langs:
