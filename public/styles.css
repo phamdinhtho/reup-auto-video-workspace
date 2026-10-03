@@ -543,3 +543,8 @@ a.btn.small { text-decoration: none; display: inline-block; }
 .sw-clips { display: flex; flex-direction: column; gap: 8px; }
 .sw-file { cursor: pointer; white-space: nowrap; margin: 0; }
 .sw-run { margin-top: 12px; }
+
+/* Trình chỉnh sửa nhúng trong tab Quy trình: bỏ khung chọn nguồn (đã có video của quy trình) */
+.wf-edit-slot { margin-top: 12px; }
+body.editor-in-flow .wf-edit-slot .ed-toolbar .btn,
+body.editor-in-flow .wf-edit-slot .ed-toolbar .ed-lab { display: none; }

@@ -1026,7 +1026,9 @@
       $("flow-panel").style.display = name === "flow" ? "block" : "none";
       $("discover-panel").style.display = name === "discover" ? "block" : "none";
       $("saved-panel").style.display = name === "saved" ? "block" : "none";
-      $("edit-panel").style.display = name === "edit" ? "block" : "none";
+      if (name === "edit" && ed.inFlow) wfUnmountEditor();
+      const inFlow = name === "flow" && ed.inFlow;
+      $("edit-panel").style.display = name === "edit" || inFlow ? "block" : "none";
       $("form").style.display = link ? "" : "none";
       $("detected").parentElement.style.display = link ? "" : "none";
       if (!link) {
@@ -1041,8 +1043,8 @@
       else setTheme("");
       if (name === "saved") loadProfiles();
       if (name === "flow") initFlowTab();
-      document.body.classList.toggle("editor-mode", name === "edit");
-      if (name !== "edit") edPause();
+      document.body.classList.toggle("editor-mode", name === "edit" || inFlow);
+      if (name !== "edit" && !inFlow) edPause();
       if (name === "edit") initEditTab();
     }
     $("tab-link").addEventListener("click", () => showTab("link"));
@@ -3054,6 +3056,7 @@
       setWfError("");
       $("wf-result").textContent = "";
       wf.result = wf.edited = wf.sourceId = wf.info = null;
+      if (ed.inFlow) { wfUnmountEditor(); edPanelEl.style.display = "none"; document.body.classList.remove("editor-mode"); }
       if (!url) return;
       if (!detectPlatform(url)) return setWfError("Link không thuộc YouTube, TikTok, Facebook, Douyin hoặc Bilibili");
       if (!langs.length) return setWfError("Hãy chọn ít nhất một ngôn ngữ.");
@@ -3234,13 +3237,18 @@
         const sec = wfSection("Chỉnh sửa");
         const hint = document.createElement("div");
         hint.className = "hint";
-        hint.textContent = "Mở video đã lồng tiếng trong tab Chỉnh sửa để chèn logo, cắt đoạn, sửa phụ đề... rồi xuất. Xuất xong bấm \"Về Quy trình\" để tải.";
-        const b = document.createElement("button");
-        b.type = "button";
-        b.className = "btn";
-        b.textContent = "✂ Chỉnh sửa, chèn logo...";
-        b.addEventListener("click", wfOpenEditor);
-        sec.append(hint, b);
+        hint.textContent = "Mở trình chỉnh sửa ngay tại đây để chèn logo, cắt đoạn, sửa phụ đề... rồi xuất.";
+        if (ed.inFlow) {
+          hint.textContent = "Chỉnh sửa ngay bên dưới (logo, cắt đoạn, phụ đề...) rồi bấm Xuất. Bản đã chỉnh sửa sẽ hiện ở mục Tải xuống.";
+          sec.append(hint, wfEditSlot);
+        } else {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = "btn";
+          b.textContent = "✂ Chỉnh sửa, chèn logo...";
+          b.addEventListener("click", wfOpenEditor);
+          sec.append(hint, b);
+        }
         box.appendChild(sec);
       }
 
@@ -3285,17 +3293,44 @@
         if (!res.ok) throw new Error(typeof up.detail === "string" ? up.detail : "Không mở được video trong tab Chỉnh sửa");
         wf.sourceId = up.id;
         wf.edited = null;
+        if (!ed.status) {
+          try { ed.status = await (await fetch("/api/edit/status")).json(); } catch { ed.status = { enabled: false, burn: false }; }
+        }
+        if (!dub.status) await loadDubStatus();
         useUploadSource(up, `/api/dub/jobs/${wf.result.id}/files/video`, wf.info.base, false);
-        showTab("edit");
+        wfMountEditor();
       } catch (e) {
         setWfError(e.message);
       }
     }
 
+    // Trình chỉnh sửa nhúng ngay trong quy trình: chuyển nguyên khối #edit-panel vào khung kết quả
+    const wfEditSlot = document.createElement("div");
+    wfEditSlot.className = "wf-edit-slot";
+    const edPanelEl = $("edit-panel");          // giữ tham chiếu vì khi nằm trong khung đang gỡ khỏi trang, getElementById không thấy
+    const edHomeMarker = document.createComment("edit-panel");
+    edPanelEl.before(edHomeMarker);
+
+    function wfMountEditor() {
+      ed.inFlow = true;
+      wfEditSlot.appendChild(edPanelEl);
+      edPanelEl.style.display = "block";
+      document.body.classList.add("editor-mode");
+      document.body.classList.add("editor-in-flow");
+      renderWfResult();
+      initEditTab();
+      wfEditSlot.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+    function wfUnmountEditor() {
+      ed.inFlow = false;
+      edHomeMarker.after(edPanelEl);
+      document.body.classList.remove("editor-in-flow");
+    }
+
     // Bản xuất ở tab Chỉnh sửa từ video của quy trình thì gắn lại vào kết quả quy trình
     function wfOnEdited(st) {
       const mine = wf.sourceId && ed.source === "upload" && ed.upload && ed.upload.id === wf.sourceId && /\.mp4$/i.test(st.name || "");
-      $("e-back-flow").hidden = !mine;
+      $("e-back-flow").hidden = !mine || !!ed.inFlow;
       if (!mine) return;
       wf.edited = { id: st.id, name: st.name };
       renderWfResult();
