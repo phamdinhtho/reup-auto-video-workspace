@@ -24,6 +24,7 @@ Dưới các chủ đề ở tab Khám phá có ba nhóm: 抖音, 快手, 红果
 Nút bánh răng ở header mở hộp **Cài đặt**, lưu ngay trong trình duyệt (`localStorage`, khoá `clipnest-settings`) và áp dụng cho toàn trang:
 
 - **Giọng đọc:** giọng mặc định nữ/nam (mặc định: nam), tốc độ đọc từ −30% đến +30% (mặc định: +15%), và giọng riêng cho từng ngôn ngữ (danh sách giọng của edge-tts, bỏ trống thì tự chọn theo nữ/nam). Nút loa cạnh mỗi ngôn ngữ **nghe thử** một câu mẫu bằng đúng giọng và tốc độ đang chọn (cần mạng và chạy trên máy cá nhân).
+- **Tên file phụ đề kiểu Facebook:** bật "Đặt tên file .srt theo chuẩn Facebook" thì file .srt được đặt tên `tên.vi_VN.srt`, `tên.en_US.srt`... (ngôn ngữ viết thường, quốc gia viết hoa, nối bằng `_`) để tải thẳng lên Facebook; áp dụng cho các file .srt của quy trình, lồng tiếng và xuất từ tab Chỉnh sửa. Mã quốc gia lấy từ bảng ngôn ngữ lồng tiếng (`srt_locale` trong `backend/services/dub.py`); mã của tiếng Ả Rập (`ar_SA`) và Bồ Đào Nha (`pt_BR`) chưa kiểm chứng với Facebook.
 - **Mặc định cho toàn trang:** các ngôn ngữ lồng tiếng và phụ đề được tick sẵn (mặc định: Việt, Anh, Tây Ban Nha, Bồ Đào Nha, Indonesia, Pháp, Ả Rập, Hindi, Thái), render video có tiếng lồng, xuất file .srt (tắt được), phụ đề cố định trên video. Các giá trị này điền sẵn vào tab Quy trình và khung lồng tiếng ở tab Dán link; khung lồng tiếng ở tab Dán link vẫn chỉ cho tối đa 6 ngôn ngữ.
 - Giọng và tốc độ trong cài đặt được gửi kèm mọi tác vụ lồng tiếng. Nút "Đặt lại mặc định" xoá các tuỳ chỉnh.
 

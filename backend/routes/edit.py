@@ -14,6 +14,7 @@ from fastapi.responses import FileResponse
 
 from backend.schemas import ComposeJob, DetectRegions, EditJob
 from backend.services.detect import detect_regions
+from backend.services.dub import srt_locale
 from backend.services.editor import EDIT_IMAGE_EXTS, EDIT_UPLOAD_EXTS, EDIT_UPLOAD_MAX, _build_compose, _build_ffmpeg, _run_edit_job
 from backend.services.jobs import EDITOR_ENABLED, EDIT_DIR, _edit_cleanup, _edit_jobs, _edit_lock, _edit_uploads, _ffmpeg_filters, _probe, _require_editor, _resolve_source, _upload_from_file, _write_srt
 
@@ -159,7 +160,7 @@ async def api_edit_create(req: EditJob):
         if _write_srt(job_dir / "subs.srt", req.subtitles.cues, req.start, span) == 0:
             shutil.rmtree(job_dir, ignore_errors=True)
             raise HTTPException(400, "Không có dòng phụ đề nào nằm trong đoạn đã chọn")
-        lang = re.sub(r"[^A-Za-z-]", "", req.subtitles.lang)[:8] or "vi"
+        lang = srt_locale(re.sub(r"[^A-Za-z-]", "", req.subtitles.lang)[:8] or "vi", req.subtitles.facebook_name)
         with _edit_lock:
             _edit_jobs[jid] = {"id": jid, "status": "done", "percent": 100.0, "error": None, "created": time.time(),
                                "name": f"{base}.{lang}.srt", "size": (job_dir / "subs.srt").stat().st_size,
@@ -192,7 +193,7 @@ async def api_edit_create(req: EditJob):
         raise
     job = {"id": jid, "status": "queued", "percent": 0.0, "error": None, "created": time.time(),
            "name": f"{base}.{req.output}", "size": None, "filename": None,
-           "srt_name": f"{base}.{re.sub(r'[^A-Za-z-]', '', req.subtitles.lang)[:8] or 'vi'}.srt"
+           "srt_name": f"{base}.{srt_locale(re.sub(r'[^A-Za-z-]', '', req.subtitles.lang)[:8] or 'vi', req.subtitles.facebook_name)}.srt"
            if req.subtitles and req.subtitles.mode == "file" else None}
     with _edit_lock:
         _edit_jobs[jid] = job

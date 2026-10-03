@@ -587,6 +587,8 @@
         </div>
         <label class="check"><input id="set-render" type="checkbox" autocomplete="off"> Xuất video có tiếng lồng</label>
         <label class="check"><input id="set-srt" type="checkbox" autocomplete="off"> Xuất file phụ đề .srt cho từng ngôn ngữ</label>
+        <label class="check"><input id="set-fbsrt" type="checkbox" autocomplete="off"> Đặt tên file .srt theo chuẩn Facebook (ten.vi_VN.srt, ten.en_US.srt...)</label>
+        <div class="hint">Facebook chỉ nhận phụ đề khi tên file có dạng <b>tên.ngôn ngữ_QUỐC GIA.srt</b>, ngôn ngữ viết thường, quốc gia viết hoa. Một số mã (ví dụ tiếng Ả Rập, Bồ Đào Nha) nên thử upload để chắc chắn.</div>
         <label class="check"><input id="set-burn" type="checkbox" autocomplete="off"> Phụ đề cứng, in lên hình (cần ffmpeg có libass)</label>
       </section>
 
@@ -2990,7 +2992,7 @@
         } else if (ed.source === "upload") {
           body.video = { kind: "upload", ref: ed.upload.id };
         }
-        if (ed.cues.length) body.subtitles = { mode: subsOnly ? "file" : eSubMode(), lang: ed.cueLang, cues: ed.cues };
+        if (ed.cues.length) body.subtitles = { mode: subsOnly ? "file" : eSubMode(), lang: ed.cueLang, facebook_name: settings.fbSrt, cues: ed.cues };
         else if ($("e-sub-src").value !== "none" || subsOnly) throw new Error("Chưa có phụ đề: hãy bấm \"Lấy phụ đề\" trước.");
         if (ed.logo && body.output === "mp4" && !subsOnly) {
           if (ed.logo.saved) ed.logo.id = await registerSavedLogo();
@@ -3223,6 +3225,7 @@
           rate: settings.rate,
           keep_original: !isCnPlatform(a.platform),
           make_zip: $("dub-zip").checked,
+          srt_facebook: settings.fbSrt,
           mux_video: $("dub-mux").checked,
           render: $("dub-render").checked,
           burn_subs: $("dub-render").checked && $("dub-burn").checked,
@@ -3627,6 +3630,7 @@
           rate: settings.rate,
           keep_original: !dropOrig,
           make_zip: true,
+          srt_facebook: settings.fbSrt,
           render,
           default_lang: defLang,
           export_srt: $("wf-srt").checked,
@@ -3946,10 +3950,6 @@
       return a;
     }
 
-    function renderWfResult() {
-      const box = $("wf-result");
-      const st = wf.result;
-      box.textContent = "";
     // Phát thử ngay trong kết quả quy trình: một khung phát dùng chung cho video (mp4) và âm thanh (mp3)
     function wfMakePlayer() {
       const el = document.createElement("div");
@@ -4021,10 +4021,14 @@
       return b;
     }
 
+    function renderWfResult() {
+      const box = $("wf-result");
+      const st = wf.result;
+      if (wf.player) wf.player.stop();                       // dựng lại kết quả thì dừng phát thử cũ
+      box.textContent = "";
       if (!st || !wf.info) return;
       const files = Object.fromEntries((st.files || []).map((f) => [f.key, f.name]));
       const det = wf.info.det;
-      if (wf.player) wf.player.stop();                       // dựng lại kết quả thì dừng phát thử cũ
       const chip = document.createElement("div");
       chip.className = "wf-detect";
       chip.textContent = det ? `✓ Ngôn ngữ video: ${langLabel(det.lang)} (theo ${det.by})` : "Chưa xác định được ngôn ngữ của video";
@@ -4055,6 +4059,9 @@
 
       // Tải xuống
       const dl = st.id ? wfSection("Tải xuống") : document.createElement("div");
+      const player = wf.player = wfMakePlayer();
+      dl.appendChild(player.el);
+      const MULTI = "Video có nhiều bản tiếng; trình duyệt chỉ phát bản mặc định (tiếng lồng của ngôn ngữ đầu). Nghe các ngôn ngữ khác ở nút mp3 bên dưới.";
       const top = document.createElement("div");
       top.className = "result-actions";
       if (wf.edited) {
@@ -4065,9 +4072,6 @@
         const vname = wf.edited ? "Video lồng tiếng (chưa chỉnh sửa)" : "Video lồng tiếng";
         top.append(wfLink(url("video"), vname, files.video), wfPlayBtn(player, "video", url("video"), vname.toLowerCase(), "Xem thử", MULTI));
       }
-      const player = wf.player = wfMakePlayer();
-      dl.appendChild(player.el);
-      const MULTI = "Video có nhiều bản tiếng; trình duyệt chỉ phát bản mặc định (tiếng lồng của ngôn ngữ đầu). Nghe các ngôn ngữ khác ở nút mp3 bên dưới.";
       if (files.zip) top.appendChild(wfLink(url("zip"), "Tất cả (zip: mp3 + phụ đề)", files.zip));
       dl.appendChild(top);
       const list = document.createElement("div");
@@ -4391,7 +4395,7 @@
 
     /* ----- Cài đặt (giọng đọc, giá trị mặc định): lưu ở localStorage, áp dụng cho toàn trang ----- */
     const SETTINGS_KEY = "clipnest-settings";
-    const SETTINGS_DEFAULT = { gender: "Male", rate: 15, voices: {}, langs: ["vi", "en", "es", "pt", "id", "fr", "ar", "hi", "th"], render: true, burn: false, srt: true };
+    const SETTINGS_DEFAULT = { gender: "Male", rate: 15, voices: {}, langs: ["vi", "en", "es", "pt", "id", "fr", "ar", "hi", "th"], render: true, burn: false, srt: true, fbSrt: false };
     function loadSettings() {
       let o = {};
       try { o = JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {}; } catch {}
@@ -4403,6 +4407,7 @@
       if (typeof o.render === "boolean") s.render = o.render;
       if (typeof o.burn === "boolean") s.burn = o.burn;
       if (typeof o.srt === "boolean") s.srt = o.srt;
+      if (typeof o.fbSrt === "boolean") s.fbSrt = o.fbSrt;
       return s;
     }
     const settings = loadSettings();
@@ -4536,6 +4541,7 @@
       $("set-rate-l").textContent = `${settings.rate > 0 ? "+" : ""}${settings.rate}%`;
       $("set-render").checked = settings.render;
       $("set-srt").checked = settings.srt;
+      $("set-fbsrt").checked = settings.fbSrt;
       $("set-burn").checked = settings.burn;
       $("set-burn").disabled = !(ed.status && ed.status.burn);
       buildSettingsLangs();
@@ -4615,6 +4621,7 @@
     });
     $("set-render").addEventListener("change", () => { settings.render = $("set-render").checked; saveSettings(); });
     $("set-srt").addEventListener("change", () => { settings.srt = $("set-srt").checked; saveSettings(); });
+    $("set-fbsrt").addEventListener("change", () => { settings.fbSrt = $("set-fbsrt").checked; saveSettings(); });
     $("set-burn").addEventListener("change", () => { settings.burn = $("set-burn").checked; saveSettings(); });
     $("set-reset").addEventListener("click", () => {
       Object.assign(settings, SETTINGS_DEFAULT, { voices: {}, langs: [...SETTINGS_DEFAULT.langs] });

@@ -36,6 +36,15 @@ DUB_LANGS = {
 
 DUB_MAX_LANGS = len(DUB_LANGS)
 
+
+def srt_locale(code: str, facebook: bool) -> str:
+    """Mã ngôn ngữ đặt trong tên file .srt. Mặc định giữ nguyên (vi, en); kiểu Facebook là ngôn ngữ_QUỐC GIA (vi_VN, en_US).
+    Ngôn ngữ ngoài bảng DUB_LANGS không biết mã quốc gia nên giữ nguyên."""
+    if not facebook:
+        return code
+    entry = DUB_LANGS.get(re.split(r"[-_]", code)[0].lower())
+    return entry[1].replace("-", "_") if entry else code
+
 # Câu mẫu để nghe thử giọng đọc (mỗi ngôn ngữ một câu)
 DUB_SAMPLES = {
     "vi": "Xin chào, đây là giọng đọc mẫu của ClipNest.",
@@ -276,7 +285,7 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False) -> None:
             with lock:
                 files[f"audio-{lang}"] = (mp3, f"{base}.{lang}.mp3")
                 if req.export_srt:
-                    files[f"srt-{lang}"] = (srt, f"{base}.{lang}.srt")
+                    files[f"srt-{lang}"] = (srt, f"{base}.{srt_locale(lang, req.srt_facebook)}.srt")
                 results[lang] = (iso3, label, m4a)
                 # Công bố ngay ngôn ngữ vừa xong để tải trước, kể cả khi các ngôn ngữ sau bị lỗi hoặc mất kết nối
                 job["files"] = dict(files)
@@ -322,7 +331,7 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False) -> None:
                 s_srt = job_dir / f"{src_lang}.srt"
                 s_srt.write_text("\n".join(f"{i + 1}\n{_srt_time(c[0])} --> {_srt_time(c[0] + c[1])}\n{c[2]}\n"
                                            for i, c in enumerate(cues)), encoding="utf-8")
-                files[f"srt-{src_lang}"] = (s_srt, f"{base}.{src_lang}.srt")
+                files[f"srt-{src_lang}"] = (s_srt, f"{base}.{srt_locale(src_lang, req.srt_facebook)}.srt")
             src_item = [{"code": src_lang, "name": f"{s_label} (gốc)"}]
         # 5. Tuỳ chọn: gói tất cả mp3 và phụ đề vào một file zip
         if req.make_zip:

@@ -28,6 +28,7 @@ class EditSource(BaseModel):
 class EditSubtitles(BaseModel):
     mode: Literal["soft", "burn", "file"] = "soft"     # nhúng mềm / đốt lên hình / xuất file .srt riêng
     lang: str = "vi"
+    facebook_name: bool = False  # đặt tên file .srt theo chuẩn Facebook (vi_VN, en_US...)
     cues: list[list]            # [bắt đầu (giây), độ dài (giây), nội dung]
 
 
@@ -101,6 +102,7 @@ class DubJob(BaseModel):
     render: bool = False                    # render mp4 hoàn chỉnh: tiếng lồng đầu tiên là luồng mặc định
     default_lang: str | None = None         # khi render: ngôn ngữ lồng tiếng làm luồng mặc định (kể cả khi video gốc là tiếng Việt)
     export_srt: bool = True                 # xuất file .srt từng ngôn ngữ (tắt thì không đưa vào kết quả và file zip)
+    srt_facebook: bool = False              # đặt tên file .srt theo chuẩn Facebook: <tên>.vi_VN.srt
     burn_subs: bool = False                 # khi render: đốt phụ đề của ngôn ngữ đầu tiên lên hình
     duration: float | None = None
     name: str = "video"
