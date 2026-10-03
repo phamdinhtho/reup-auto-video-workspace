@@ -51,7 +51,9 @@
         <div id="discover-panel">
           <form id="d-form" class="input-row" autocomplete="off">
             <input id="d-q" class="text-input" type="search" placeholder="Nhập chủ đề, ví dụ: nhạc trẻ, review phim..." aria-label="Chủ đề" maxlength="100" required>
-            <button id="d-btn" class="btn" type="submit">Tìm</button>
+            <button id="d-btn" class="btn icon-btn" type="submit" aria-label="Tìm" title="Tìm">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+            </button>
           </form>
           <div id="d-topics" class="topics"></div>
           <div id="d-groups" class="topics" aria-label="Nhóm gợi ý theo nền tảng"></div>
@@ -1479,7 +1481,7 @@
         query_lang: $("d-lang").value,
       });
       $("d-btn").disabled = true;
-      $("d-btn").textContent = "Đang tìm...";
+      $("d-btn").setAttribute("aria-busy", "true");
       $("d-empty").style.display = "none";
       const prog = mainProgress.start("Đang tìm video...");
       try {
@@ -1503,7 +1505,7 @@
         showDiscoverError(e.message);
       } finally {
         $("d-btn").disabled = false;
-        $("d-btn").textContent = "Tìm";
+        $("d-btn").removeAttribute("aria-busy");
       }
     }
     $("d-form").addEventListener("submit", (e) => { e.preventDefault(); discover(); });

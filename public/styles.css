@@ -495,3 +495,8 @@ body.editor-mode .wrap { max-width: 1060px; }
   :root:not([data-theme="light"]) .theme-btn .i-sun { display: block; }
   :root:not([data-theme="light"]) .theme-btn .i-moon { display: none; }
 }
+
+.icon-btn { display: inline-flex; align-items: center; justify-content: center; padding-left: 18px; padding-right: 18px; }
+.icon-btn svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
+.icon-btn[aria-busy="true"] svg { animation: icon-pulse 1s ease-in-out infinite; }
+@keyframes icon-pulse { 50% { opacity: .35; } }
