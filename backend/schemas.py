@@ -54,6 +54,13 @@ class EditJob(BaseModel):
     name: str = "video"
 
 
+class ComposeJob(BaseModel):
+    clips: list[EditSource]                 # các clip hình ghép theo thứ tự (tiếng gốc của clip bị bỏ)
+    audio: EditSource                       # nguồn âm thanh mới (ví dụ video đã có bản dịch tiếng Việt)
+    fit: Literal["audio", "loop", "video"] = "audio"   # độ dài kết quả theo âm thanh / lặp video cho đủ âm thanh / theo video
+    name: str = "video"
+
+
 class ModelReq(BaseModel):
     name: Literal["tiny", "base", "small"] = "small"
 

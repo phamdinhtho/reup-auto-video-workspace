@@ -536,3 +536,10 @@ a.btn.small { text-decoration: none; display: inline-block; }
 .wf-copy-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
 .wf-copy-body { margin: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); font: inherit; font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 260px; overflow: auto; user-select: all; }
 .wf-detect { margin-top: 14px; padding: 8px 12px; border-radius: 10px; background: var(--chip-bg); color: var(--chip-text); font-weight: 600; font-size: 14px; }
+
+#wf-mode { margin-bottom: 12px; }
+.sw-row { display: flex; gap: 8px; align-items: center; }
+.sw-row .text-input { flex: 1; min-width: 0; }
+.sw-clips { display: flex; flex-direction: column; gap: 8px; }
+.sw-file { cursor: pointer; white-space: nowrap; margin: 0; }
+.sw-run { margin-top: 12px; }

@@ -3,7 +3,7 @@
 Mô tả chi tiết từng tính năng của giao diện và API tương ứng. Cài đặt và gỡ cài đặt xem [cai-dat.md](cai-dat.md).
 
 - [Nhóm gợi ý thịnh hành](#nhóm-gợi-ý-thịnh-hành-抖音-快手-红果短剧)
-- [Quy trình tự động](#quy-trình-tự-động-tab-quy-trình)
+- [Quy trình tự động (2 quy trình)](#quy-trình-tự-động-tab-quy-trình)
 - [Xem chi tiết và phát video](#xem-chi-tiết-và-phát-video)
 - [Kênh đã lưu (theo dõi kênh)](#kênh-đã-lưu-theo-dõi-kênh)
 - [Dịch sang tiếng Việt](#dịch-sang-tiếng-việt)
@@ -20,6 +20,10 @@ Dưới các chủ đề ở tab Khám phá có ba nhóm: 抖音, 快手, 红果
 
 ## Quy trình tự động (tab "Quy trình")
 
+Tab có hai quy trình, chọn bằng công tắc ở đầu tab.
+
+### Quy trình 1: reup nhiều ngôn ngữ
+
 Dán một link rồi bấm "Chạy quy trình" để làm liền một mạch (chỉ chạy khi dùng trên máy cá nhân, cùng điều kiện với lồng tiếng):
 
 1. **Phân tích link** (như tab Dán link).
@@ -29,6 +33,15 @@ Dán một link rồi bấm "Chạy quy trình" để làm liền một mạch (
 4. **Chỉnh sửa (tuỳ chọn):** nút "Chỉnh sửa, chèn logo..." đưa video đã lồng tiếng sang tab Chỉnh sửa để chèn logo, cắt đoạn, sửa phụ đề rồi xuất. Xuất xong bấm "Về Quy trình".
 5. **Tải xuống:** video đã chỉnh sửa (nếu có), video lồng tiếng, file zip (tất cả mp3 và phụ đề), và từng mp3, từng phụ đề `.srt` theo ngôn ngữ.
 6. **Tên và mô tả để đăng:** tên tiếng Việt, tên gốc, tên file và mô tả tiếng Việt (nếu video có), mỗi mục có nút sao chép. Mô tả dài chỉ dịch phần đầu; nếu bộ dịch lỗi thì giữ nguyên văn.
+
+### Quy trình 2: thay tiếng vào video mới
+
+Dùng khi đã có một video **đã được dịch tiếng Việt** và muốn lấy tiếng đó đặt vào video hình khác:
+
+1. **Nguồn âm thanh:** link (hoặc file tải lên) của video đã có tiếng Việt.
+2. **Video hình mới:** một hoặc nhiều clip (link hoặc file tải lên, tối đa 30), ghép theo thứ tự. Tiếng gốc của các clip bị bỏ (tắt tiếng). Khung hình theo clip đầu tiên (tối đa 1920 cạnh dài), clip khác tỉ lệ được đệm viền đen, 30 khung/giây.
+3. **Độ dài kết quả:** theo âm thanh (mặc định: video ngắn hơn thì giữ khung hình cuối, dài hơn thì cắt), lặp video cho đủ âm thanh, hoặc theo video.
+4. **Kết quả:** tải video đã thay tiếng (mp4) và âm thanh đã tách (mp3), kèm tên và mô tả của video tiếng Việt để sao chép. Chỉ chạy trên máy cá nhân (cần ffmpeg).
 
 ## Xem chi tiết và phát video
 

@@ -6,8 +6,10 @@ import subprocess
 from fastapi import HTTPException
 
 from backend.config import BILIBILI_UA
-from backend.schemas import EditJob
-from backend.services.jobs import FFMPEG, _edit_jobs, _edit_slots, _ffmpeg_filters, _resolve_source, _write_srt
+import math
+
+from backend.schemas import ComposeJob, EditJob
+from backend.services.jobs import FFMPEG, _edit_jobs, _edit_slots, _ffmpeg_filters, _ffmpeg_in, _probe, _resolve_source, _write_srt
 
 
 EDIT_UPLOAD_MAX = 2 * 1024 ** 3
@@ -15,6 +17,57 @@ EDIT_UPLOAD_MAX = 2 * 1024 ** 3
 EDIT_IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
 
 EDIT_UPLOAD_EXTS = {".mp4", ".m4v", ".mov", ".mkv", ".webm", ".avi", ".m4a", ".mp3", ".wav", ".aac", ".ogg", ".flac"}
+
+
+COMPOSE_MAX_CLIPS = 30
+
+COMPOSE_MAX_INPUTS = 120
+
+
+def _build_compose(job_dir: Path, req: ComposeJob, clips: list, audio) -> tuple:
+    """Ghép các clip hình (bỏ tiếng) thành một video rồi đặt âm thanh từ nguồn khác; trả (lệnh, độ dài kết quả)."""
+    if not 1 <= len(clips) <= COMPOSE_MAX_CLIPS:
+        raise HTTPException(400, f"Chọn từ 1 đến {COMPOSE_MAX_CLIPS} clip")
+    infos = []
+    for path, _, probe in clips:
+        info = probe or _probe(str(path))
+        if not info.get("has_video") or not info.get("duration"):
+            raise HTTPException(400, "Có clip không có hình hoặc không đọc được thời lượng")
+        infos.append(info)
+    ainfo = audio[2] or _probe(str(audio[0]))
+    if not ainfo.get("has_audio") or not ainfo.get("duration"):
+        raise HTTPException(400, "Nguồn âm thanh không có tiếng")
+    adur = ainfo["duration"]
+    vtotal = sum(i["duration"] for i in infos)
+    w, h = infos[0].get("width") or 1280, infos[0].get("height") or 720
+    if max(w, h) > 1920:                                   # khung hình theo clip đầu, tối đa 1920 cạnh dài
+        k = 1920 / max(w, h)
+        w, h = w * k, h * k
+    w, h = int(w) // 2 * 2, int(h) // 2 * 2
+
+    reps = 1
+    if req.fit == "loop":
+        reps = max(1, math.ceil(adur / vtotal))
+    seq = [c for _ in range(reps) for c in clips]
+    if len(seq) > COMPOSE_MAX_INPUTS:
+        raise HTTPException(400, "Clip quá ngắn so với âm thanh nên phải lặp quá nhiều lần, hãy dùng clip dài hơn")
+    length = vtotal if req.fit == "video" else adur
+
+    cmd = [FFMPEG, "-hide_banner", "-nostdin", "-y", "-progress", "pipe:1", "-nostats"]
+    for path, _, _ in seq:
+        cmd += [*_ffmpeg_in(str(path)), "-i", str(path)]
+    cmd += [*_ffmpeg_in(str(audio[0])), "-i", str(audio[0])]
+    steps = [f"[{i}:v:0]scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p[v{i}]"
+             for i in range(len(seq))]
+    steps.append("".join(f"[v{i}]" for i in range(len(seq))) + f"concat=n={len(seq)}:v=1:a=0[vc]")
+    if req.fit == "audio" and adur > vtotal:               # video ngắn hơn âm thanh: giữ khung hình cuối
+        steps.append(f"[vc]tpad=stop_mode=clone:stop_duration={adur - vtotal + 0.5:.3f}[vout]")
+    else:
+        steps.append("[vc]null[vout]")
+    cmd += ["-filter_complex", ";".join(steps), "-map", "[vout]", "-map", f"{len(seq)}:a:0",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-b:a", "192k", "-t", f"{length:.3f}", "-movflags", "+faststart", str(job_dir / "out.mp4")]
+    return cmd, length
 
 
 def _build_ffmpeg(job_dir: Path, req: EditJob, v, a, length: float | None, width: int | None) -> list:

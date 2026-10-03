@@ -12,8 +12,8 @@ from fastapi import APIRouter, HTTPException, Query, Request as HTTPRequest
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 
-from backend.schemas import EditJob
-from backend.services.editor import EDIT_IMAGE_EXTS, EDIT_UPLOAD_EXTS, EDIT_UPLOAD_MAX, _build_ffmpeg, _run_edit_job
+from backend.schemas import ComposeJob, EditJob
+from backend.services.editor import EDIT_IMAGE_EXTS, EDIT_UPLOAD_EXTS, EDIT_UPLOAD_MAX, _build_compose, _build_ffmpeg, _run_edit_job
 from backend.services.jobs import EDITOR_ENABLED, EDIT_DIR, _edit_cleanup, _edit_jobs, _edit_lock, _edit_uploads, _ffmpeg_filters, _probe, _require_editor, _resolve_source, _write_srt
 
 
@@ -193,6 +193,33 @@ async def api_edit_create(req: EditJob):
            "name": f"{base}.{req.output}", "size": None, "filename": None,
            "srt_name": f"{base}.{re.sub(r'[^A-Za-z-]', '', req.subtitles.lang)[:8] or 'vi'}.srt"
            if req.subtitles and req.subtitles.mode == "file" else None}
+    with _edit_lock:
+        _edit_jobs[jid] = job
+    threading.Thread(target=_run_edit_job, args=(jid, cmd, job_dir, length), daemon=True).start()
+    return {"id": jid}
+
+
+@router.post("/api/edit/compose")
+async def api_edit_compose(req: ComposeJob):
+    """Ghép nhiều clip hình (tắt tiếng) và đặt âm thanh từ nguồn khác (ví dụ bản dịch tiếng Việt)."""
+    _require_editor()
+    clips = [_resolve_source(c) for c in req.clips]
+    audio = _resolve_source(req.audio)
+    base = re.sub(r"[^A-Za-z0-9._-]+", "_", req.name).strip("._")[:150] or "video"
+    _edit_cleanup()
+    jid = uuid.uuid4().hex[:12]
+    job_dir = EDIT_DIR / "jobs" / jid
+    job_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        cmd, length = await run_in_threadpool(_build_compose, job_dir, req, clips, audio)
+    except HTTPException:
+        shutil.rmtree(job_dir, ignore_errors=True)
+        raise
+    except Exception as e:
+        shutil.rmtree(job_dir, ignore_errors=True)
+        raise HTTPException(422, str(e)[:200])
+    job = {"id": jid, "status": "queued", "percent": 0.0, "error": None, "created": time.time(),
+           "name": f"{base}.mp4", "size": None, "filename": None, "srt_name": None}
     with _edit_lock:
         _edit_jobs[jid] = job
     threading.Thread(target=_run_edit_job, args=(jid, cmd, job_dir, length), daemon=True).start()
