@@ -70,7 +70,7 @@ def analyze_video(url: str, platform: str) -> dict:
         "skip_download": True,
         "noplaylist": True,
         "format": fmt,
-        "cachedir": False,          # môi trường serverless chỉ ghi được /tmp
+        "cachedir": False,          # không để yt-dlp ghi cache ra đĩa
         **cookie_opts(platform),
     }
     split = None

@@ -1,13 +1,13 @@
 # backend/
 
-Backend FastAPI. Ngữ cảnh chung xem [../CLAUDE.md](../CLAUDE.md). `../api/index.py` chỉ là điểm vào mỏng cho Vercel (thêm thư mục gốc vào `sys.path` rồi `from backend.main import app`); đặt mã ở ngoài `api/` vì Vercel coi **mọi file Python trong `api/` là một hàm riêng**.
+Backend FastAPI. Ngữ cảnh chung xem [../CLAUDE.md](../CLAUDE.md). Chạy local bằng `uvicorn backend.dev:app` (`dev.py` = `main.app` + phục vụ `public/`); không còn deploy Vercel/serverless.
 
 ## Cấu trúc
 
 ```
 backend/
 ├── main.py          # tạo app, include các router
-├── dev.py           # bản chạy local: main.app + phục vụ public/ (không dùng trên Vercel)
+├── dev.py           # bản chạy local: main.app + phục vụ public/
 ├── config.py        # hằng số dùng chung: ROOT, PLATFORMS, MAX_HEIGHT_LIMIT, BILIBILI_UA
 ├── schemas.py       # mô hình pydantic của yêu cầu (AnalyzeRequest, EditJob, DubJob...)
 ├── routes/          # chỉ chứa route: nhận yêu cầu, kiểm tra, gọi service, trả JSON/HTTPException
@@ -27,7 +27,7 @@ Quy ước: route mỏng, logic nằm ở `services/`; services không import t�
 - `services/analyze.py` — `analyze_video(url, platform)`: hàm đồng bộ, gọi yt-dlp `extract_info(download=False)`. Luôn chạy qua `run_in_threadpool` để không chặn event loop.
 - `youtube_search_url` / `discover_youtube` / `api_discover`: khám phá video theo chủ đề. Sắp xếp và khoảng thời gian dùng tham số `sp` (protobuf base64) của trang kết quả YouTube; mã nằm ở `SORT_CODES`, `PERIOD_CODES`. `REGION_PLATFORMS` và `DISCOVER_UNSUPPORTED` quyết định tổ hợp khu vực/nền tảng nào chạy, nào trả 501. Thêm nền tảng khám phá mới: viết hàm lấy danh sách rồi bỏ nó khỏi `DISCOVER_UNSUPPORTED`.
 - `discover_bilibili`: gọi API `search/type` của Bilibili bằng `YoutubeDL.urlopen` (xử lý chứng chỉ/proxy), tự lấy `buvid` ẩn danh qua `finger/spi` khi chưa có cookie Bilibili. Trả `url` dạng `bilibili.com/video/<BV>`.
-- `translate_texts` / `api_translate`: dịch theo lô, có cache trong bộ nhớ. Thứ tự: cache → AI (nếu cấu hình: CLI `claude -p` mặc định bật trừ khi `TRANSLATE_CLAUDE_CLI=0`/có `VERCEL`/đã cấu hình API key, tự tìm bằng `_find_claude`; ngược lại API kiểu OpenAI). → Google Translate → trả nguyên văn kèm `error`. Lỗi CLI báo lên banner `#ai-warn` qua `translate_status`, `GET /api/translate/status` và trường `warning` của `/api/translate`. Ở `api_discover`, tham số `query_lang` quyết định dịch từ khoá: `auto` chỉ dịch tiếng Việt sang tiếng Trung ở khu vực `cn` (tránh làm sai tên riêng như "Genshin Impact"), ngôn ngữ cụ thể thì dịch nếu từ khoá chưa ở ngôn ngữ đó. Thêm ngôn ngữ mới: thêm vào `TARGET_NAMES`, `TranslateRequest.target`, `query_lang` và ô `#d-lang`.
+- `translate_texts` / `api_translate`: dịch theo lô, có cache trong bộ nhớ. Thứ tự: cache → AI (nếu cấu hình: CLI `claude -p` mặc định bật trừ khi `TRANSLATE_CLAUDE_CLI=0` hoặc đã cấu hình API key, tự tìm bằng `_find_claude`; ngược lại API kiểu OpenAI) → Google Translate → trả nguyên văn kèm `error`. Lỗi CLI báo lên banner `#ai-warn` qua `translate_status`, `GET /api/translate/status` và trường `warning` của `/api/translate`. Ở `api_discover`, tham số `query_lang` quyết định dịch từ khoá: `auto` chỉ dịch tiếng Việt sang tiếng Trung ở khu vực `cn` (tránh làm sai tên riêng như "Genshin Impact"), ngôn ngữ cụ thể thì dịch nếu từ khoá chưa ở ngôn ngữ đó. Thêm ngôn ngữ mới: thêm vào `TARGET_NAMES`, `TranslateRequest.target`, `query_lang` và ô `#d-lang`.
 - Profile: `normalize_profile_url` (kiểm tra link kênh, chuẩn hoá), `_load_profiles`/`_save_profiles` (file JSON, ghi nguyên tử qua file tạm, có khoá luồng; file hỏng thì báo lỗi chứ không ghi đè), `fetch_profile_info`, `list_profile_videos`, các endpoint `/api/profiles*`. `PROFILE_LIST_UNSUPPORTED` chứa lý do cho Bilibili/Douyin/Facebook. Không đưa đường dẫn file hay dữ liệu cookie vào response.
 - `get_subtitles` / `api_subtitles`: lấy phụ đề YouTube bằng yt-dlp (`_pick_source` chọn bản gốc, `_fetch_track` đọc định dạng `srv1` XML qua `YoutubeDL.urlopen`, `_parse_srv1`). Chỉ nhận link YouTube (qua `detect_platform`) và chỉ tải URL trên `youtube.com`. Không dùng phụ đề `vi` tự dịch của YouTube (429). Việc dịch sang tiếng Việt nằm ở frontend qua `/api/translate`.
 - `_audio_tracks`: gom luồng tiếng theo ngôn ngữ (chỉ luồng có trường `language`), trả rỗng nếu dưới 2 ngôn ngữ; kết quả ở `audio_tracks` của `/api/analyze`.
@@ -40,7 +40,7 @@ Quy ước: route mỏng, logic nằm ở `services/`; services không import t�
 
 - `services/stt.py`: `_transcribe(job, src, lo, hi)` trích âm thanh 16 kHz bằng ffmpeg rồi chạy whisper.cpp (`whisper-cli -l auto -oj`, đọc tiến độ từ stderr) hoặc API kiểu OpenAI (`_transcribe_api`, cắt 10 phút/đoạn). Ưu tiên API nếu có `TRANSCRIBE_API_KEY`. `_run_model_job` tải mô hình `ggml-<tên>.bin` về `data/models/` (mặc định `small`: đã đo trên máy Intel i7 đời 2014, ~1 lần thời lượng, tiếng Việt chính xác hơn hẳn `base`).
 - `services/dub.py`: `_run_dub_job`: lời gốc (có sẵn hoặc `_transcribe`) → các ngôn ngữ chạy song song (`DUB_PARALLEL`, hàm `work`, tiến độ gộp qua `step`), mỗi ngôn ngữ: `translate_texts` theo lô 30 → `_tts_all` (edge-tts, song song 4, thử lại 3 lần) → `_compose_track` (đặt vào mốc, tăng tốc `atempo` tối đa 1,8 lần, cộng tín hiệu khi chồng nhau) → m4a và `.srt` → ghép mp4 nhiều luồng bằng `-map`. Với `render`, tiếng lồng xếp trước tiếng gốc; với `burn_subs` dùng bộ lọc `subtitles` trên `{lang}.srt` (ffmpeg chạy với `cwd=job_dir` để đường dẫn tương đối). Tác vụ lưu ở `data/edit/jobs/<id>/job.json` (`_save_job`/`_load_jobs` trong `services/jobs.py`); mỗi ngôn ngữ xong được công bố ngay vào `files`/`files_public`/`result` (có `partial`), tải file không cần chờ `status == done`; Tạm dừng/chạy tiếp: `POST /api/dub/jobs/{id}/pause|resume`; `job["resume"]` (req không gồm nguồn + lời gốc) và `done_langs` lưu trong job.json, trạng thái `paused`, `_can_resume`; `_run_dub_job(..., resumed=True)` giữ file các ngôn ngữ đã xong. `DubJob.meta` là ngữ cảnh frontend gửi kèm để dựng lại kết quả sau khi tải lại trang. `srt_locale(code, facebook)` đổi mã ngôn ngữ trong tên file .srt sang dạng Facebook (`vi_VN`) khi `DubJob.srt_facebook` hoặc `EditSubtitles.facebook_name` bật. `DUB_LANGS` là bảng ngôn ngữ (mã, vùng giọng, ISO-639-2 cho thẻ ngôn ngữ, tên hiển thị); thêm ngôn ngữ thì thêm vào đây và kiểm tra `edge_tts.list_voices()` có giọng.
-- Tất cả job dùng chung kho `_edit_jobs` và API `/api/edit/jobs/{id}` (trường `stage`, `percent`, `result`, `files`); kiểm tra `job["cancel"]` giữa các bước và gán `job["proc"]` cho tiến trình con để huỷ được. `edge-tts` import lười trong hàm, không có trong `requirements.txt` (chỉ trong `requirements-local.txt`) để bản Vercel không phình to.
+- Tất cả job dùng chung kho `_edit_jobs` và API `/api/edit/jobs/{id}` (trường `stage`, `percent`, `result`, `files`); kiểm tra `job["cancel"]` giữa các bước và gán `job["proc"]` cho tiến trình con để huỷ được. `edge-tts` import lười trong hàm, không có trong `requirements.txt` (chỉ trong `requirements-local.txt`) cho gọn (gói chỉ dùng khi chạy local nằm ở file riêng).
 
 ## Khi sửa
 
@@ -56,9 +56,8 @@ Quy ước: route mỏng, logic nằm ở `services/`; services không import t�
 
 ```bash
 source ../.venv/bin/activate
-python - <<'EOF'
-import sys; sys.path.insert(0, ".")
-from index import detect_platform
+cd .. && python - <<'EOF'
+from backend.services.platforms import detect_platform
 print(detect_platform("https://vm.tiktok.com/x"), detect_platform("https://evil.com/youtube.com"))
 EOF
 ```

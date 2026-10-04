@@ -1,33 +1,30 @@
 # ClipNest
 
-Công cụ web: dán link **YouTube / TikTok / Facebook / Douyin / Bilibili** (Kuaishou sắp có), hệ thống nhận diện nền tảng, phân tích bằng yt-dlp, hiển thị độ phân giải tối đa (tải tối đa 1080p) và cung cấp nút **Tải xuống**. FastAPI và HTML nằm chung một repo, deploy lên **Vercel**.
+Công cụ web: dán link **YouTube / TikTok / Facebook / Douyin / Bilibili** (Kuaishou sắp có), hệ thống nhận diện nền tảng, phân tích bằng yt-dlp, hiển thị độ phân giải tối đa (tải tối đa 1080p) và cung cấp nút **Tải xuống**. FastAPI và HTML nằm chung một repo, chạy trên máy cá nhân.
 
-Ngoài việc tải video, công cụ còn có: khám phá video theo chủ đề (YouTube, Bilibili), lưu kênh để theo dõi, dịch tiêu đề và phụ đề sang tiếng Việt, tạo tên file gạch dưới, và (khi chạy trên máy cá nhân) chỉnh sửa video bằng ffmpeg cùng lồng tiếng ra file mp3 theo từng ngôn ngữ.
+Ngoài việc tải video, công cụ còn có: khám phá video theo chủ đề (YouTube, Bilibili), lưu kênh để theo dõi, dịch tiêu đề và phụ đề sang tiếng Việt, tạo tên file gạch dưới, và chỉnh sửa video bằng ffmpeg (cần cài ffmpeg) cùng lồng tiếng ra file mp3 theo từng ngôn ngữ.
 
 ## Cách hoạt động
 
-File video **không đi qua server** (chế độ "link trực tiếp"):
-
 ```
-Trình duyệt ── POST /api/analyze {url} ──► FastAPI (Vercel function)
+Trình duyệt ── POST /api/analyze {url} ──► FastAPI (máy bạn)
                                               │ yt-dlp lấy metadata + URL mp4 trực tiếp
-◄──────── JSON: platform, max_height, direct_url ─┘
-Trình duyệt ── bấm Tải xuống ──► CDN của nền tảng (tải thẳng)
+◄──────── JSON: platform, max_height, direct_url, proxy_url ─┘
+Trình duyệt ── bấm Tải xuống ──► /api/download (server phát lại file từ CDN, đặt đúng tên)
 ```
 
-Lý do: serverless của Vercel giới hạn thời gian chạy, kích thước response và không có ffmpeg.
+Mặc định file đi qua server của bạn để ép tải về với đúng tên. Đặt `PROXY_DOWNLOAD=0` để trình duyệt tải thẳng từ CDN của nền tảng (mở tab mới).
 
 ### Đánh đổi
 
 - Chỉ chọn được format **đã gộp sẵn video + audio**. TikTok thường có. YouTube/Facebook thường chỉ gộp sẵn ở 360p–720p, bản 1080p tách riêng hình và tiếng nên không tải trực tiếp được.
 - Giao diện hiển thị hai con số: độ phân giải tối đa của video và độ phân giải sẽ tải thực tế (≤ 1080p).
 - Link CDN có hạn dùng ngắn, có thể gắn với IP hoặc header lúc phân tích, nên có thể lỗi 403 khi tải.
-- YouTube hay chặn IP datacenter của Vercel ("Sign in to confirm you're not a bot").
-- Cần đủ 1080p ổn định: chạy backend trên VPS/Docker có ffmpeg (xem [Mở rộng](docs/cai-dat.md#mở-rộng)).
+- YouTube đôi khi hỏi "Sign in to confirm you're not a bot": cấu hình cookie YouTube (xem [docs/cai-dat.md](docs/cai-dat.md)).
 
-### Chạy trên máy cá nhân mở thêm gì
+### Có ffmpeg thì mở thêm gì
 
-Khi chạy trên máy (có ffmpeg), server được phép xử lý file: phát lại file từ CDN để ép tải về với đúng tên, dựng video (cắt, ghép hình và tiếng, chèn logo, phụ đề), nhận dạng giọng nói và tạo bản lồng tiếng. Các tính năng này tự tắt trên Vercel vì không phù hợp với serverless.
+Khi máy có ffmpeg, server xử lý file: dựng video (cắt, ghép hình và tiếng, chèn logo, phụ đề), nhận dạng giọng nói và tạo bản lồng tiếng. Đặt `EDITOR=0` để tắt các tính năng này.
 
 ## Yêu cầu cấu hình máy Mac
 
@@ -77,12 +74,11 @@ Script tự tạo môi trường ảo `.venv`, cài thư viện, rồi mở trì
 - Không có `ffmpeg` vẫn chạy được, chỉ tab Chỉnh sửa và lồng tiếng bị tắt.
 - Đổi cổng: `PORT=9000 ./run-mac.sh`. Báo "permission denied": `chmod +x run-mac.sh`.
 - Hãy mở bằng `127.0.0.1`, không dùng `localhost`.
-- Chạy thủ công, nhận dạng giọng nói (whisper.cpp), cookie, deploy lên Vercel và xử lý lỗi: xem [docs/cai-dat.md](docs/cai-dat.md).
+- Chạy thủ công, nhận dạng giọng nói (whisper.cpp), cookie và xử lý lỗi: xem [docs/cai-dat.md](docs/cai-dat.md).
 
 ## Cấu trúc
 
 ```
-├── api/index.py       # điểm vào mỏng cho Vercel (import backend.main:app)
 ├── backend/           # toàn bộ backend FastAPI
 │   ├── main.py        #   tạo app, gom các router
 │   ├── dev.py         #   bản chạy local: thêm phục vụ giao diện public/
@@ -96,8 +92,7 @@ Script tự tạo môi trường ảo `.venv`, cài thư viện, rồi mở trì
 ├── public/icons.svg   # biểu tượng nền tảng (Simple Icons, CC0)
 ├── data/profiles.json # kênh đã lưu (tự tạo, không commit)
 ├── requirements.txt   # fastapi, yt-dlp (không ghim phiên bản)
-├── requirements-local.txt # thêm gói chỉ dùng khi chạy local (edge-tts cho lồng tiếng)
-└── vercel.json        # rewrite /api/* -> /api/index, maxDuration 30s
+└── requirements-local.txt # thêm gói chỉ dùng khi chạy local (edge-tts cho lồng tiếng)
 ```
 
 ## Lưu ý

@@ -1,4 +1,4 @@
-"""Ứng dụng FastAPI: gom các router. Điểm vào cho Vercel là api/index.py."""
+"""Ứng dụng FastAPI: gom các router. Chạy local qua backend.dev (thêm phục vụ public/)."""
 from fastapi import FastAPI
 
 from backend.routes.analyze import router as analyze_router

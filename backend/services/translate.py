@@ -21,7 +21,7 @@ from backend.config import BILIBILI_UA
 # chat completions kiểu OpenAI (TRANSLATE_API_BASE, mặc định https://api.openai.com/v1);
 # AI lỗi thì quay về Google. Dịch lỗi hẳn thì trả lại nguyên văn.
 # Chạy máy cá nhân mặc định gọi CLI `claude -p` (dùng hạn mức gói Claude Code đang đăng nhập, không
-# phải API key); tắt bằng TRANSLATE_CLAUDE_CLI=0, tự tắt khi có biến VERCEL.
+# phải API key); tắt bằng TRANSLATE_CLAUDE_CLI=0.
 # Kết quả chỉ nhớ tạm trong bộ nhớ của instance.
 TRANSLATE_MAX_ITEMS = 30
 
@@ -108,9 +108,9 @@ def _find_claude() -> str | None:
 
 def _claude_cli() -> tuple[str | None, str | None]:
     """(đường dẫn CLI, lỗi cấu hình). Mặc định bật trên máy cá nhân; tắt bằng TRANSLATE_CLAUDE_CLI=0,
-    tự tắt khi có VERCEL, và nhường cho API key nếu đã cấu hình mà không ép TRANSLATE_CLAUDE_CLI=1."""
+    nhường cho API key nếu đã cấu hình mà không ép TRANSLATE_CLAUDE_CLI=1."""
     flag = os.environ.get("TRANSLATE_CLAUDE_CLI")
-    if os.environ.get("VERCEL") or flag == "0":
+    if flag == "0":
         return None, None
     if flag != "1" and os.environ.get("TRANSLATE_API_KEY") and os.environ.get("TRANSLATE_MODEL"):
         return None, None

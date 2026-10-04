@@ -66,7 +66,7 @@ Bấm một video trong tab Khám phá hoặc Kênh đã lưu sẽ mở khung ch
 
 Tab "Kênh đã lưu" lưu lại kênh/tác giả của các nền tảng để mở lại và xem video của họ. Có thể dán link kênh vào ô lưu, hoặc bấm "☆" ở một video (Khám phá hoặc kết quả phân tích).
 
-Dữ liệu lưu trong **file JSON cục bộ** `data/profiles.json` (đường dẫn đổi được bằng biến môi trường `PROFILES_FILE`; thư mục `data/` nằm trong `.gitignore`). Vì vậy tính năng chỉ dùng khi chạy trên máy cá nhân: trên Vercel hệ thống file không bền, lưu sẽ báo lỗi 503.
+Dữ liệu lưu trong **file JSON cục bộ** `data/profiles.json` (đường dẫn đổi được bằng biến môi trường `PROFILES_FILE`; thư mục `data/` nằm trong `.gitignore`). Không ghi được file thì lưu báo lỗi 503.
 
 | Endpoint | Việc làm |
 |---|---|
@@ -95,7 +95,7 @@ Mặc định dùng endpoint công khai của Google Translate, không cần key
 | `TRANSLATE_MODEL` | Tên model (bắt buộc), ví dụ `gpt-4o-mini` |
 | `TRANSLATE_API_BASE` | Địa chỉ API, mặc định `https://api.openai.com/v1` (đổi cho OpenRouter, Groq, DeepSeek, Ollama...) |
 
-Chạy trên máy cá nhân, mặc định dịch bằng chính gói đăng ký Claude Code (CLI `claude -p`, không cần API key, không trừ credit) nếu máy đã cài và đăng nhập `claude`. Code tự tìm `claude` trong PATH rồi bản đi kèm extension VS Code; đặt `CLAUDE_BIN` để chỉ định đường dẫn khác, `TRANSLATE_CLAUDE_MODEL` để đổi model (mặc định `haiku`), `TRANSLATE_CLAUDE_CLI=0` để tắt. Nếu đã đặt `TRANSLATE_API_KEY` + `TRANSLATE_MODEL` thì dùng API đó trừ khi ép `TRANSLATE_CLAUDE_CLI=1`. Chỉ dùng cho một người trên máy của chính mình; tự tắt khi có `VERCEL`. Khi CLI không chạy được (không tìm thấy, sai đường dẫn, hết đăng nhập, quá thời gian), giao diện hiện cảnh báo vàng ở đầu trang và việc dịch quay về Google Translate; `GET /api/translate/status` trả `{ mode, warning }`, và `POST /api/translate` có thêm trường `warning`.
+Chạy trên máy cá nhân, mặc định dịch bằng chính gói đăng ký Claude Code (CLI `claude -p`, không cần API key, không trừ credit) nếu máy đã cài và đăng nhập `claude`. Code tự tìm `claude` trong PATH rồi bản đi kèm extension VS Code; đặt `CLAUDE_BIN` để chỉ định đường dẫn khác, `TRANSLATE_CLAUDE_MODEL` để đổi model (mặc định `haiku`), `TRANSLATE_CLAUDE_CLI=0` để tắt. Nếu đã đặt `TRANSLATE_API_KEY` + `TRANSLATE_MODEL` thì dùng API đó trừ khi ép `TRANSLATE_CLAUDE_CLI=1`. Chỉ dùng cho một người trên máy của chính mình. Khi CLI không chạy được (không tìm thấy, sai đường dẫn, hết đăng nhập, quá thời gian), giao diện hiện cảnh báo vàng ở đầu trang và việc dịch quay về Google Translate; `GET /api/translate/status` trả `{ mode, warning }`, và `POST /api/translate` có thêm trường `warning`.
 
 AI lỗi hoặc trả sai định dạng thì tự quay về Google Translate. Khoá API chỉ nằm phía server. Endpoint dịch là công khai nên mỗi lượt dịch tốn quota/tiền của bạn; nên thêm rate limit trước khi mở rộng rãi.
 
@@ -125,7 +125,7 @@ Nếu video có nhiều luồng tiếng và mỗi luồng có khai báo ngôn ng
 Link tải của CDN nằm ở domain khác nên trình duyệt bỏ qua thuộc tính `download` và chỉ mở file ở tab mới. Khi chạy trên máy cá nhân, kết quả phân tích có thêm `proxy_url`: nút Tải xuống trỏ tới `GET /api/download?t=<mã>&name=<tên>`, server phát lại file từ CDN kèm `Content-Disposition: attachment` nên trình duyệt tải thẳng về máy và lưu đúng tên gạch dưới. Áp dụng cả cho link tải hình/tiếng riêng và từng luồng lồng tiếng.
 
 - Mã tải chỉ đăng ký từ URL do kết quả phân tích sinh ra, hết hạn sau 30 phút; server không nhận URL tuỳ ý. Mã nằm trong bộ nhớ nên mất khi khởi động lại server (phân tích lại để lấy mã mới).
-- Tự tắt khi chạy trên Vercel (có biến `VERCEL`), khi đó nút Tải xuống mở link CDN như trước. Đặt `PROXY_DOWNLOAD=1` hoặc `0` để ép bật/tắt.
+- Mặc định bật. Đặt `PROXY_DOWNLOAD=0` để tắt, khi đó nút Tải xuống mở link CDN ở tab mới.
 - File đi qua máy chạy server nên tốn băng thông và thời gian của máy đó. Link YouTube vẫn gắn với IP nên chỉ tải được từ IP của máy phân tích.
 
 ## Lồng tiếng đa ngôn ngữ
@@ -166,7 +166,7 @@ Cách gỡ whisper.cpp, mô hình và `edge-tts` khi không dùng nữa: xem [ca
 
 ## Chỉnh sửa video (tab "Chỉnh sửa")
 
-Giao diện kiểu trình dựng video cơ bản, xử lý bằng **ffmpeg trên máy bạn**; chỉ dùng khi chạy local và đã cài ffmpeg (tự tắt khi có biến `VERCEL`, hoặc đặt `EDITOR=0`).
+Giao diện kiểu trình dựng video cơ bản, xử lý bằng **ffmpeg trên máy bạn**; cần đã cài ffmpeg (đặt `EDITOR=0` để tắt).
 
 - **Nguồn:** video vừa phân tích (nút kéo ✂ (Chỉnh sửa) ở kết quả), file bạn tải lên (tối đa 2 GB), hoặc chỉ phụ đề không cần video.
 - **Khung xem trước:** phát/tạm dừng, tua; video vừa phân tích xem trước được nhờ đường tải qua server có hỗ trợ tua (Range). Video YouTube tách hình/tiếng được phát bằng hai luồng đồng bộ.

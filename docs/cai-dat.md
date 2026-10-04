@@ -1,13 +1,10 @@
-# Cài đặt, chạy và triển khai
+# Cài đặt và chạy
 
-## Chọn cách dùng
+## Cách dùng
 
-| Cách dùng | Dùng được | Cần cài |
-|---|---|---|
-| **Trên Vercel** (chế độ link trực tiếp) | Dán link, khám phá, dịch, phụ đề, phát video nhúng | `requirements.txt` (tự cài khi deploy) |
-| **Chạy trên máy cá nhân** | Tất cả như trên, cộng kênh đã lưu, tải về máy, chỉnh sửa video, lồng tiếng mp3 | Thêm ffmpeg; `requirements-local.txt` (giọng đọc); whisper.cpp (nhận dạng giọng nói, chỉ cần cho video không có phụ đề) |
+ClipNest chỉ chạy trên máy cá nhân (một người dùng), không deploy lên serverless/Vercel. Cần `requirements-local.txt` (`./run-mac.sh` tự cài), cộng thêm tuỳ chọn: ffmpeg (chỉnh sửa video, lồng tiếng) và whisper.cpp (nhận dạng giọng nói, chỉ cần cho video không có phụ đề).
 
-### Cài đủ để dùng mọi tính năng trên máy
+### Cài đủ để dùng mọi tính năng
 
 ```bash
 brew install ffmpeg                          # chỉnh sửa video, lồng tiếng, ghép luồng
@@ -67,7 +64,7 @@ pip install -r requirements-local.txt
 uvicorn backend.dev:app --host 127.0.0.1 --port 8000 --reload
 ```
 
-`backend.dev` là bản chạy local: phục vụ cả giao diện (`public/`) lẫn API và tự nạp lại khi bạn sửa mã. Muốn chạy y hệt môi trường Vercel thì dùng `npx vercel dev` (hỏi đăng nhập lần đầu; `npx vercel dev --yes` để bỏ qua câu hỏi), mở http://localhost:3000; cách này không có các tính năng chỉ dành cho máy cá nhân.
+`backend.dev` là bản chạy local: phục vụ cả giao diện (`public/`) lẫn API và tự nạp lại khi bạn sửa mã.
 
 ### 5. Kiểm tra nhanh
 
@@ -102,20 +99,14 @@ Xuất cookie bằng một tiện ích như "Get cookies.txt LOCALLY" (định d
 
 | Cách | Dùng khi | Thiết lập |
 |---|---|---|
-| Biến môi trường `COOKIES_YOUTUBE`, `COOKIES_DOUYIN`, `COOKIES_TIKTOK`, `COOKIES_FACEBOOK` | Deploy trên Vercel | Dán nguyên nội dung cookies.txt vào biến môi trường của project (có thể viết một dòng, dùng `\n` thay dòng mới) |
-| File `cookies/<nền tảng>.txt` (chữ thường, ví dụ `cookies/youtube.txt`) | Chạy trên máy | Đặt file vào thư mục `cookies/` (đã nằm trong `.gitignore`) |
-| `COOKIES_FROM_BROWSER=chrome` | Chạy trên máy | Đọc thẳng từ Chrome đã đăng nhập, không áp dụng được trên Vercel |
+| Biến môi trường `COOKIES_YOUTUBE`, `COOKIES_DOUYIN`, `COOKIES_TIKTOK`, `COOKIES_FACEBOOK` | Không muốn để file | Đặt nội dung cookies.txt vào biến môi trường khi chạy (có thể viết một dòng, dùng `\n` thay dòng mới) |
+| File `cookies/<nền tảng>.txt` (chữ thường, ví dụ `cookies/youtube.txt`) | Cách thông dụng nhất | Đặt file vào thư mục `cookies/` (đã nằm trong `.gitignore`) |
+| `COOKIES_FROM_BROWSER=chrome` | Muốn khỏi xuất file | Đọc thẳng từ Chrome đã đăng nhập |
 
 Lưu ý an toàn:
 - Cookie tương đương quyền đăng nhập tài khoản. Chỉ dùng **tài khoản phụ**, không dùng tài khoản chính.
-- Ai có quyền vào project Vercel đều đọc được biến môi trường. Cookie hết hạn thì phải xuất lại.
-- Nền tảng có thể khoá tài khoản khi thấy đăng nhập từ IP datacenter.
-- Website công khai nghĩa là mọi người dùng chung phiên đăng nhập của bạn; nên thêm rate limit (xem Mở rộng) trước khi mở rộng rãi.
+- Cookie hết hạn thì phải xuất lại.
 - Không bao giờ commit cookie. Cookie không được trả về trình duyệt hay ghi vào log.
-
-## Deploy
-
-Đẩy repo lên GitHub rồi import vào Vercel. Mỗi lần push sẽ tự deploy. `maxDuration` phụ thuộc gói Vercel, kiểm tra docs hiện tại và chỉnh trong `vercel.json`.
 
 ### Gỡ cài đặt các thành phần của lồng tiếng
 
@@ -135,17 +126,16 @@ Sau khi gỡ, dự án vẫn chạy bình thường: tab Chỉnh sửa và lồn
 
 | Vấn đề | Cách xử lý |
 |---|---|
-| Đột nhiên lỗi trên một nền tảng | Nền tảng đổi cấu trúc. Deploy lại để lấy yt-dlp mới nhất |
-| YouTube báo "Sign in to confirm you're not a bot" | IP Vercel bị chặn. Thử cấu hình cookie YouTube (mục Cookie), hoặc dùng VPS/proxy |
-| Timeout | Tăng `maxDuration` theo giới hạn gói |
+| Đột nhiên lỗi trên một nền tảng | Nền tảng đổi cấu trúc. Cập nhật yt-dlp: `.venv/bin/pip install -U yt-dlp` |
+| YouTube báo "Sign in to confirm you're not a bot" | Cấu hình cookie YouTube (mục Cookie) |
 | Facebook báo cần đăng nhập | Video riêng tư/nhóm kín. Có thể thử cookie Facebook, không đảm bảo |
-| Tải ra lỗi 403 | Link gắn IP/header. Phân tích lại, hoặc dùng phương án VPS |
-| Chỉ tải được 360p/720p | Do chế độ link trực tiếp, xem phương án VPS |
+| Tải ra lỗi 403 | Link gắn IP/header. Phân tích lại để lấy link mới |
+| Chỉ tải được 360p/720p | Chỉ chọn format đã gộp sẵn video + audio; bản 1080p tách luồng chưa hỗ trợ (xem Mở rộng) |
 | TikTok còn watermark | Cập nhật yt-dlp |
 
 ## Mở rộng
 
-- Phương án VPS: format tách luồng `bv*[height<=H]+ba`, ghép bằng ffmpeg, thêm `GET /api/download` trả `FileResponse`. Cần ffmpeg trên máy chủ, bật CORS nếu HTML ở domain khác.
-- Cache kết quả theo URL, rate limit theo IP.
-- Trả danh sách độ phân giải để người dùng chọn; tùy chọn chỉ tải audio (mp3, cần ffmpeg).
-- Đóng gói Docker (Python + ffmpeg).
+- Tải 1080p đầy đủ: format tách luồng `bv*[height<=H]+ba` rồi ghép bằng ffmpeg (máy đã có ffmpeg).
+- Cache kết quả phân tích theo URL.
+- Trả danh sách độ phân giải để người dùng chọn.
+- Đóng gói Docker (Python + ffmpeg) nếu muốn chạy trên máy khác.

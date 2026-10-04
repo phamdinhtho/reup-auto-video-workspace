@@ -14,8 +14,7 @@ from backend.services.platforms import cookie_opts, detect_platform
 
 
 # ---------------------------------------------------------------------------
-# Profile: lưu kênh/tác giả để theo dõi. Lưu vào file JSON cục bộ (chỉ dùng khi chạy trên máy
-# cá nhân; trên Vercel hệ thống file chỉ ghi được /tmp và không bền nên ghi sẽ báo lỗi 503).
+# Profile: lưu kênh/tác giả để theo dõi. Lưu vào file JSON cục bộ.
 # last_checked_at và seen_ids là trường dành sẵn cho luồng theo dõi video mới sau này.
 # ---------------------------------------------------------------------------
 PROFILES_FILE = Path(
@@ -56,7 +55,7 @@ def _save_profiles(profiles: list) -> None:
     except OSError:
         raise HTTPException(
             503,
-            "Không ghi được file lưu trữ. Chức năng lưu profile chỉ hoạt động khi chạy trên máy cá nhân.",
+            "Không ghi được file lưu trữ profile (kiểm tra quyền ghi thư mục data/).",
         )
 
 

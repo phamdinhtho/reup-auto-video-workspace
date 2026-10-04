@@ -1,5 +1,4 @@
 .venv/
-.vercel/
 __pycache__/
 cookies/
 data/

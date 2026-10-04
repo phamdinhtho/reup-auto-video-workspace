@@ -20,13 +20,13 @@ from backend.services.downloads import DOWNLOAD_TTL, _download_lock, _download_t
 # ---------------------------------------------------------------------------
 # Chỉnh sửa video bằng ffmpeg (chỉ chạy trên máy cá nhân đã cài ffmpeg): cắt đoạn, ghép hình + tiếng,
 # trích âm thanh, gắn phụ đề. Nguồn là video vừa phân tích (tham chiếu bằng mã tải, không nhận URL tuỳ ý)
-# hoặc file người dùng tải lên. Tự tắt khi có biến VERCEL; đặt EDITOR=0 để tắt.
+# hoặc file người dùng tải lên. Đặt EDITOR=0 để tắt.
 # ---------------------------------------------------------------------------
 FFMPEG = shutil.which("ffmpeg")
 
 FFPROBE = shutil.which("ffprobe")
 
-EDITOR_ENABLED = bool(FFMPEG and FFPROBE) and not os.environ.get("VERCEL") and os.environ.get("EDITOR", "1") == "1"
+EDITOR_ENABLED = bool(FFMPEG and FFPROBE) and os.environ.get("EDITOR", "1") == "1"
 
 EDIT_DIR = Path(os.environ.get("EDIT_DIR") or ROOT / "data" / "edit")
 
@@ -52,7 +52,7 @@ _filters_cache: set | None = None
 def _require_editor():
     if not EDITOR_ENABLED:
         raise HTTPException(
-            503, "Chỉnh sửa video chỉ dùng khi chạy trên máy cá nhân và đã cài ffmpeg (không dùng được trên Vercel)."
+            503, "Chỉnh sửa video cần cài ffmpeg (và không đặt EDITOR=0)."
         )
 
 

@@ -7,10 +7,10 @@ import time
 import uuid
 
 
-# Tải qua server (chỉ khi chạy trên máy cá nhân): ép trình duyệt tải file về và đặt đúng tên.
+# Tải qua server: ép trình duyệt tải file về và đặt đúng tên.
 # Server chỉ tải các URL do chính kết quả phân tích sinh ra, đăng ký bằng mã tạm; không nhận URL tuỳ ý.
-# Tắt khi chạy trên Vercel (không phù hợp truyền file lớn); đặt PROXY_DOWNLOAD=1/0 để ép bật/tắt.
-PROXY_DOWNLOAD = os.environ.get("PROXY_DOWNLOAD", "0" if os.environ.get("VERCEL") else "1") == "1"
+# Mặc định bật; đặt PROXY_DOWNLOAD=0 để tắt (khi đó frontend mở link CDN ở tab mới).
+PROXY_DOWNLOAD = os.environ.get("PROXY_DOWNLOAD", "1") == "1"
 
 DOWNLOAD_TTL = 1800
 

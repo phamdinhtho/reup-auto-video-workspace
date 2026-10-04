@@ -1,11 +1,11 @@
 # public/
 
-Giao diện tĩnh, Vercel phục vụ trực tiếp (`index.html` ở đường dẫn `/`). Ngữ cảnh chung xem [../CLAUDE.md](../CLAUDE.md).
+Giao diện tĩnh, `backend/dev.py` phục vụ trực tiếp (`index.html` ở đường dẫn `/`). Ngữ cảnh chung xem [../CLAUDE.md](../CLAUDE.md).
 
 ## File
 
 - `index.html`: HTML + JS thuần, không build, không framework, không thư viện ngoài.
-- `styles.css`: toàn bộ CSS, nối vào bằng `<link rel="stylesheet" href="styles.css">` (đường dẫn tương đối, Vercel phục vụ như file tĩnh).
+- `styles.css`: toàn bộ CSS, nối vào bằng `<link rel="stylesheet" href="styles.css">` (đường dẫn tương đối, phục vụ như file tĩnh).
 
 ## Cấu trúc JS
 
@@ -50,7 +50,7 @@ Giao diện tĩnh, Vercel phục vụ trực tiếp (`index.html` ở đường 
 
 ## Kiểm tra
 
-Mở bằng `vercel dev` (cần API), hoặc mở file trực tiếp để xem giao diện (phân tích sẽ lỗi vì không có `/api`). Kiểm tra cả sáng/tối và màn hình hẹp.
+Mở bằng `./run-mac.sh` (cần API), hoặc mở file trực tiếp để xem giao diện (phân tích sẽ lỗi vì không có `/api`). Kiểm tra cả sáng/tối và màn hình hẹp.
 - Nút phụ/tiện ích dùng biểu tượng thay chữ: `<svg class="ico"><use href="icons.svg#ui-...">` (nét viền, symbol `ui-*` trong `icons.svg`) kèm `aria-label` và `title`. Nút có JS đổi chữ (Dịch, Phân tích, Xuất...) giữ nguyên chữ; nút lưu kênh dùng ☆/★.
 - Logo mặc định: lưu ở server (`/api/edit/logo`), tự nạp khi vào tab Chỉnh sửa (`autoLoadLogo`); vị trí/cỡ/độ đậm nhớ ở `localStorage` khoá `clipnest-logo`. Logo đã lưu được đăng ký lại bằng `registerSavedLogo()` mỗi lần xuất vì mã tải lên có hạn.
 - Trình chỉnh sửa nhúng trong tab Quy trình: `#edit-panel` được chuyển vào `wfEditSlot` (xem `wfMountEditor`/`wfUnmountEditor`); đừng tạo bản sao vì mã JS gắn theo id. `ed.inFlow` cho biết đang nhúng, `showTab` dựa vào đó để hiện panel và bật `editor-mode`.

@@ -1,4 +1,4 @@
-"""Chạy local: ứng dụng FastAPI kèm phục vụ giao diện trong public/ (không dùng trên Vercel).
+"""Chạy local: ứng dụng FastAPI kèm phục vụ giao diện trong public/.
 
     uvicorn backend.dev:app --reload
 """
