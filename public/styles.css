@@ -587,12 +587,12 @@ body.editor-in-flow .wf-edit-slot .ed-toolbar .ed-lab { display: none; }
 #e-error { margin-top: 12px; }
 
 /* ---------- Hộp thoại ---------- */
-dialog#detail, dialog#settings {
+dialog#detail, dialog#settings, dialog#data-dlg {
   width: min(580px, calc(100% - 32px)); max-height: calc(100% - 32px); padding: 0; border: 1px solid var(--border);
   border-radius: 18px; background: var(--surface); color: var(--text); box-shadow: 0 24px 70px rgba(0, 0, 0, .4); overflow: auto;
 }
 dialog#settings { width: min(700px, calc(100% - 32px)); }
-dialog#detail::backdrop, dialog#settings::backdrop { background: rgba(8, 10, 16, .6); }
+dialog#detail::backdrop, dialog#settings::backdrop, dialog#data-dlg::backdrop { background: rgba(8, 10, 16, .6); }
 .dlg-inner { position: relative; padding: 20px; }
 .dlg-inner::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 3px; background: var(--p-stripe); }
 .dlg-inner h3 { margin: 16px 0 4px; font-size: 18px; line-height: 1.35; word-break: break-word; }
@@ -620,6 +620,14 @@ dialog#detail::backdrop, dialog#settings::backdrop { background: rgba(8, 10, 16,
 .set-head .btn { flex: none; }
 .set-sec { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 12px; }
 .set-sec h4 { margin: 0; font-size: 16px; }
+.set-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.dd-list { display: flex; flex-direction: column; gap: 6px; margin: 12px 0 16px; }
+.dd-title { margin-top: 10px; font-weight: 650; font-size: 13.5px; color: var(--muted); }
+.dd-row { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 10px; font-size: 14px; }
+.dd-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.dd-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dd-text small { color: var(--muted); font-size: 12.5px; }
+.dd-row b { flex: none; font-weight: 600; }
 .set-voices { display: flex; flex-direction: column; gap: 8px; }
 .set-voice { display: grid; grid-template-columns: 150px 1fr auto; gap: 8px; align-items: center; }
 .set-voice select { min-width: 0; width: 100%; }
