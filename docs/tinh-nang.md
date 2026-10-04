@@ -95,6 +95,8 @@ Mặc định dùng endpoint công khai của Google Translate, không cần key
 | `TRANSLATE_MODEL` | Tên model (bắt buộc), ví dụ `gpt-4o-mini` |
 | `TRANSLATE_API_BASE` | Địa chỉ API, mặc định `https://api.openai.com/v1` (đổi cho OpenRouter, Groq, DeepSeek, Ollama...) |
 
+Chạy trên máy cá nhân, mặc định dịch bằng chính gói đăng ký Claude Code (CLI `claude -p`, không cần API key, không trừ credit) nếu máy đã cài và đăng nhập `claude`. Code tự tìm `claude` trong PATH rồi bản đi kèm extension VS Code; đặt `CLAUDE_BIN` để chỉ định đường dẫn khác, `TRANSLATE_CLAUDE_MODEL` để đổi model (mặc định `haiku`), `TRANSLATE_CLAUDE_CLI=0` để tắt. Nếu đã đặt `TRANSLATE_API_KEY` + `TRANSLATE_MODEL` thì dùng API đó trừ khi ép `TRANSLATE_CLAUDE_CLI=1`. Chỉ dùng cho một người trên máy của chính mình; tự tắt khi có `VERCEL`. Khi CLI không chạy được (không tìm thấy, sai đường dẫn, hết đăng nhập, quá thời gian), giao diện hiện cảnh báo vàng ở đầu trang và việc dịch quay về Google Translate; `GET /api/translate/status` trả `{ mode, warning }`, và `POST /api/translate` có thêm trường `warning`.
+
 AI lỗi hoặc trả sai định dạng thì tự quay về Google Translate. Khoá API chỉ nằm phía server. Endpoint dịch là công khai nên mỗi lượt dịch tốn quota/tiền của bạn; nên thêm rate limit trước khi mở rộng rãi.
 
 ## Phụ đề và bản dịch tiếng Việt (YouTube)

@@ -51,6 +51,8 @@
       </div>
     </header>
 
+    <div id="ai-warn" class="notice-warn" role="alert"></div>
+
     <main>
       <section id="main-card" class="card">
 
@@ -1319,8 +1321,18 @@
         body: JSON.stringify({ texts, target: "vi" }),
       });
       if (!res.ok) throw new Error("translate failed");
-      return (await res.json()).translations;
+      const data = await res.json();
+      showAiWarning(data.warning);
+      return data.translations;
     }
+
+    // Cảnh báo khi AI dịch (Claude CLI) không chạy được và đang dùng Google Translate
+    function showAiWarning(msg) {
+      const el = $("ai-warn");
+      el.textContent = msg ? "⚠ Dịch bằng Claude không hoạt động: " + msg : "";
+      el.style.display = msg ? "block" : "none";
+    }
+    fetch("/api/translate/status").then((r) => r.json()).then((d) => showAiWarning(d.warning)).catch(() => {});
 
     // Mỗi lưới video (Khám phá, Kênh đã lưu) là một "view": phần tử + các dòng đang hiển thị
     function createView(gridId, checkId, noteId, emptyId, saveButtons, platform) {
