@@ -95,6 +95,29 @@ Script tự tạo môi trường ảo `.venv`, cài thư viện, rồi mở trì
 └── requirements-local.txt # thêm gói chỉ dùng khi chạy local (edge-tts cho lồng tiếng)
 ```
 
+## Gỡ project (khi chủ sở hữu không dùng nữa)
+
+Mọi thứ của dự án nằm trong thư mục này; ngoài ra chỉ có vài gói Homebrew cài kèm. Làm theo thứ tự:
+
+1. **Dừng server**: bấm Ctrl+C ở cửa sổ Terminal đang chạy `./run-mac.sh`.
+2. **Sao lưu nếu cần** trước khi xoá, vì xoá thư mục là mất hết: `data/profiles.json` (kênh đã lưu), `data/edit/` (video đã chỉnh sửa, tự dọn sau 1–6 giờ), `cookies/` (nếu có dùng cookie).
+3. **Gỡ các gói Homebrew** (bỏ qua gói nào bạn còn dùng cho việc khác):
+
+   ```bash
+   brew uninstall whisper-cpp            # chỉ khi đã cài để nhận dạng giọng nói
+   brew uninstall ffmpeg                 # chỉ khi không dùng ffmpeg cho việc khác
+   brew autoremove --dry-run             # xem trước các gói phụ thuộc không còn ai cần
+   brew autoremove && brew cleanup       # dọn thật sau khi đã xem danh sách
+   ```
+
+   `brew autoremove` có thể xoá cả gói bạn từng cài riêng mà không gói nào khác dùng, nên hãy xem kết quả của `--dry-run` trước. Python và git thường là của máy, không cần gỡ.
+4. **Xoá thư mục dự án**: `rm -rf <đường dẫn tới thư mục này>`. Lệnh này xoá luôn `.venv/` (thư viện Python, gồm yt-dlp và edge-tts), `data/` (kể cả mô hình nhận dạng giọng nói `data/models`, 150–470 MB) và `cookies/`.
+5. **Nếu từng đẩy lên GitHub**: xoá hoặc lưu trữ (archive) kho mã ở trang Settings của kho đó. Bước này không tự làm được từ máy.
+6. **Nếu từng dùng cookie**: cookie là quyền đăng nhập, nên hãy đăng xuất tài khoản phụ đã dùng ở trình duyệt đã xuất cookie (hoặc đổi mật khẩu) để cookie cũ hết hiệu lực.
+7. **Nếu từng đặt khoá API** (`TRANSLATE_API_KEY`, `TRANSCRIBE_API_KEY`) trong biến môi trường hoặc file cấu hình shell (`~/.zshrc`...): xoá các dòng đó và thu hồi khoá ở trang của nhà cung cấp.
+
+Không còn gì khác cần gỡ: ClipNest không cài dịch vụ nền và không tự chạy khi khởi động. Chỉ có file tạm trong `/tmp` (bản cookie tạm, file xử lý giọng nói), macOS tự dọn khi khởi động lại. Chi tiết gỡ riêng phần lồng tiếng xem [docs/cai-dat.md](docs/cai-dat.md).
+
 ## Lưu ý
 
 Điều khoản của YouTube, TikTok, Facebook không cho phép tải nội dung ngoài tính năng chính thức, và video thuộc bản quyền của người đăng. Chỉ dùng cho mục đích cá nhân, nội dung của chính bạn hoặc nội dung được phép tải.
