@@ -24,8 +24,34 @@ COMPOSE_MAX_CLIPS = 30
 COMPOSE_MAX_INPUTS = 120
 
 
+def _fmt_dur(sec: float) -> str:
+    sec = int(round(sec))
+    h, m, s = sec // 3600, sec % 3600 // 60, sec % 60
+    return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
+
+
+def _compose_report(fit: str, vtotal: float, adur: float, length: float) -> dict:
+    """So độ dài clip hình với âm thanh để báo người dùng: level "warn" khi kết quả bị khuyết, "info" khi chỉ tự cắt/lặp."""
+    v, a = _fmt_dur(vtotal), _fmt_dur(adur)
+    diff = _fmt_dur(abs(adur - vtotal))
+    msg = level = None
+    if abs(adur - vtotal) < 1:                             # lệch dưới 1 giây coi như khớp
+        pass
+    elif fit == "audio" and vtotal < adur:
+        level, msg = "warn", f"Các clip hình chỉ dài {v}, ngắn hơn âm thanh ({a}) {diff}. Đoạn cuối video đang giữ nguyên khung hình cuối. Hãy thêm clip, hoặc chọn \"Lặp video cho đủ âm thanh\"."
+    elif fit == "loop" and vtotal < adur:
+        level, msg = "info", f"Các clip hình chỉ dài {v}, ngắn hơn âm thanh ({a}) nên đã lặp lại từ đầu cho đủ và cắt phần dư."
+    elif fit in ("audio", "loop"):
+        level, msg = "info", f"Các clip hình dài {v}, hơn âm thanh ({a}) {diff}. Đã tự cắt video cho vừa độ dài âm thanh."
+    elif adur > vtotal:
+        level, msg = "warn", f"Âm thanh dài {a}, hơn các clip hình ({v}) {diff}. Video kết thúc sớm nên phần cuối âm thanh bị cắt mất."
+    else:
+        level, msg = "warn", f"Các clip hình dài {v}, hơn âm thanh ({a}) {diff}. Đoạn cuối video sẽ không có tiếng."
+    return {"audio_duration": adur, "video_duration": vtotal, "length": length, "level": level, "message": msg}
+
+
 def _build_compose(job_dir: Path, req: ComposeJob, clips: list, audio) -> tuple:
-    """Ghép các clip hình (bỏ tiếng) thành một video rồi đặt âm thanh từ nguồn khác; trả (lệnh, độ dài kết quả)."""
+    """Ghép các clip hình (bỏ tiếng) thành một video rồi đặt âm thanh từ nguồn khác; trả (lệnh, độ dài kết quả, báo cáo độ dài)."""
     if not 1 <= len(clips) <= COMPOSE_MAX_CLIPS:
         raise HTTPException(400, f"Chọn từ 1 đến {COMPOSE_MAX_CLIPS} clip")
     infos = []
@@ -67,7 +93,7 @@ def _build_compose(job_dir: Path, req: ComposeJob, clips: list, audio) -> tuple:
     cmd += ["-filter_complex", ";".join(steps), "-map", "[vout]", "-map", f"{len(seq)}:a:0",
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
             "-c:a", "aac", "-b:a", "192k", "-t", f"{length:.3f}", "-movflags", "+faststart", str(job_dir / "out.mp4")]
-    return cmd, length
+    return cmd, length, _compose_report(req.fit, vtotal, adur, length)
 
 
 def _region_filter(r, i: int, src: str, width: int, height: int, offset: float, length: float | None) -> str:

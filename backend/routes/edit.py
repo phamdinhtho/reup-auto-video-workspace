@@ -233,7 +233,7 @@ async def api_edit_compose(req: ComposeJob):
     job_dir = EDIT_DIR / "jobs" / jid
     job_dir.mkdir(parents=True, exist_ok=True)
     try:
-        cmd, length = await run_in_threadpool(_build_compose, job_dir, req, clips, audio)
+        cmd, length, report = await run_in_threadpool(_build_compose, job_dir, req, clips, audio)
     except HTTPException:
         shutil.rmtree(job_dir, ignore_errors=True)
         raise
@@ -245,7 +245,7 @@ async def api_edit_compose(req: ComposeJob):
     with _edit_lock:
         _edit_jobs[jid] = job
     threading.Thread(target=_run_edit_job, args=(jid, cmd, job_dir, length), daemon=True).start()
-    return {"id": jid}
+    return {"id": jid, **report}
 
 
 @router.post("/api/edit/jobs/{jid}/as-source")

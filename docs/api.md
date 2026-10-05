@@ -52,7 +52,7 @@ Logo mặc định (chỉ chạy local, lưu ở `data/logo/`): `GET /api/edit/l
 
 `POST /api/edit/jobs/{id}/as-source` — dùng kết quả mp4 của một tác vụ chỉnh sửa/ghép (đã xong) làm nguồn chỉnh sửa tiếp; trả như khi tải file lên.
 
-`POST /api/edit/compose` — body `{ clips: [{kind, ref}, ...] (1–30), audio: {kind, ref}, fit: "audio"|"loop"|"video", name }`: ghép các clip hình (bỏ tiếng) thành mp4 và đặt âm thanh của `audio`. Nguồn là mã tải hoặc file tải lên như các API chỉnh sửa khác; tiến độ và tải file qua `/api/edit/jobs/{id}` và `/api/edit/jobs/{id}/file`.
+`POST /api/edit/compose` — body `{ clips: [{kind, ref}, ...] (1–30), audio: {kind, ref}, fit: "audio"|"loop"|"video", name }`: ghép các clip hình (bỏ tiếng) thành mp4 và đặt âm thanh của `audio`. Nguồn là mã tải hoặc file tải lên như các API chỉnh sửa khác; tiến độ và tải file qua `/api/edit/jobs/{id}` và `/api/edit/jobs/{id}/file`. Response `{id, audio_duration, video_duration, length, level, message}`: `level` là `warn` (video ngắn hơn âm thanh ở `audio`, hoặc lệch độ dài ở `video`, kết quả bị khuyết), `info` (đã tự cắt hoặc lặp cho vừa) hoặc `null` (khớp, lệch dưới 1 giây); `message` là câu tiếng Việt để hiện cho người dùng.
 
 `POST /api/stt/detect` — body `{ video?, audio? }` (nguồn là mã tải hoặc file tải lên), nghe 30 giây đầu và trả `{ lang, p }` (mã ngôn ngữ, độ tin cậy hoặc `null` khi dùng API). Cần whisper.cpp + mô hình hoặc `TRANSCRIBE_API_KEY`; lỗi trả `422`.
 

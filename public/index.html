@@ -174,6 +174,7 @@
               <li><span class="wf-dot"></span><div><b>Ghép video và thay tiếng</b><small></small></div></li>
             </ol>
             <div id="sw-error" class="error" role="alert"></div>
+            <div id="sw-notice" role="status"></div>
             <div id="sw-result"></div>
           </div>
         </div>
@@ -4322,6 +4323,13 @@
       li.querySelector("small").textContent = text || "";
       stepBar(li, state, pct);
     }
+    // level "warn": thiếu hình/tiếng cần người dùng biết; "info": đã tự cắt/lặp cho vừa
+    function setSwNotice(level, msg) {
+      const el = $("sw-notice");
+      el.textContent = msg || "";
+      el.className = level === "warn" ? "notice-warn" : "hint";
+      el.style.display = msg ? "block" : "none";
+    }
     function setSwError(msg) {
       $("sw-error").textContent = msg;
       $("sw-error").style.display = msg ? "block" : "none";
@@ -4389,6 +4397,7 @@
       ev.preventDefault();
       if (sw.busy) return;
       setSwError("");
+      setSwNotice();
       $("sw-result").textContent = "";
       const audioUrl = $("sw-audio-url").value.trim();
       const rows = [...$("sw-clips").children].filter((r) => r._file || r._url.value.trim());
@@ -4439,7 +4448,7 @@
         // 2. Tách âm thanh ra mp3
         step = 1;
         swStep(1, "run", "Đang tách âm thanh...");
-        const mp3Job = await swStartJob("/api/edit/jobs", { audio: audioSrc, output: "mp3", name: base, duration });
+        const mp3Job = (await swStartJob("/api/edit/jobs", { audio: audioSrc, output: "mp3", name: base, duration })).id;
         sw.jobIds.push(mp3Job);
         const mp3 = await pollJob(mp3Job, { set: (t, p) => { prog.set("Đang tách âm thanh..." + (p != null ? " " + Math.round(p) + "%" : ""), p); swStep(1, "run", stripPct(t), p); } }, () => sw.cancelled);
         swStep(1, "done", mp3.name);
@@ -4447,8 +4456,9 @@
         step = 2;
         swStep(2, "run", "Đang ghép...");
         const vidJob = await swStartJob("/api/edit/compose", { clips, audio: audioSrc, fit: document.querySelector('input[name="sw-fit"]:checked').value, name: base });
-        sw.jobIds.push(vidJob);
-        const vid = await pollJob(vidJob, { set: (t, p) => { prog.set("Đang ghép video..." + (p != null ? " " + Math.round(p) + "%" : ""), p); swStep(2, "run", stripPct(t), p); } }, () => sw.cancelled);
+        sw.jobIds.push(vidJob.id);
+        setSwNotice(vidJob.level, vidJob.message);
+        const vid = await pollJob(vidJob.id, { set: (t, p) => { prog.set("Đang ghép video..." + (p != null ? " " + Math.round(p) + "%" : ""), p); swStep(2, "run", stripPct(t), p); } }, () => sw.cancelled);
         swStep(2, "done", vid.name);
         sw.last = { vid, mp3, title, desc, base };
         renderSwResult(sw.last);
@@ -4469,7 +4479,7 @@
       const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const job = await jsonOrEmpty(res);
       if (!res.ok) throw new Error(typeof job.detail === "string" ? job.detail : "Không tạo được tác vụ");
-      return job.id;
+      return job;
     }
     $("sw-form").addEventListener("submit", swRun);
     $("sw-cancel").addEventListener("click", () => {
