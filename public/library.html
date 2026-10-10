@@ -62,6 +62,12 @@
                   <button id="lib-select-all" class="btn secondary small" type="button">Chọn tất cả</button>
                   <button id="lib-select-none" class="btn secondary small" type="button">Bỏ chọn</button>
                   <button id="lib-process" class="btn small" type="button" disabled title="Chuyển sang tab Quy trình để dịch và lồng tiếng hàng loạt">Xử lý các video đã chọn</button>
+                  <button id="lib-join" class="btn secondary small" type="button" disabled title="Nối các video đã chọn theo thứ tự bạn chọn thành một video">Nối video</button>
+                  <span class="lib-split">
+                    <button id="lib-split" class="btn secondary small" type="button" disabled title="Chia mỗi video đã chọn thành các phần bằng nhau">Chia thành</button>
+                    <input id="lib-split-n" class="text-input" type="number" min="2" max="20" step="1" value="3" aria-label="Số phần cần chia" autocomplete="off">
+                    <span class="hint">phần</span>
+                  </span>
                 </div>
                 <div id="lib-empty">Kho còn trống. Bấm "Lưu vào kho" ở tab Kênh đã lưu hoặc Tải video.</div>
                 <div id="lib-grid" class="lib-groups"></div>

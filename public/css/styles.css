@@ -734,6 +734,8 @@ body:has(dialog[open]) #toast { top: 8px; }
 #lib-select-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
 #lib-select-bar[hidden] { display: none; }
 #lib-select-count { flex: 1; min-width: 160px; }
+.lib-split { display: inline-flex; align-items: center; gap: 6px; }
+.lib-split .text-input { width: 64px; height: 32px; font-size: 14px; padding: 0 8px; flex: none; }
 #lib-empty { display: none; margin-top: 20px; color: var(--muted); text-align: center; }
 #lib-jobs { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; }
 #lib-jobs:empty { display: none; }
