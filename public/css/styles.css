@@ -629,6 +629,18 @@ dialog#detail::backdrop, dialog#settings::backdrop, dialog#lib-player::backdrop 
 .set-sec { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 12px; }
 .set-sec h4 { margin: 0; font-size: 16px; }
 .set-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.wfr-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+.wfr-tools .text-input { height: 36px; font-size: 14px; flex: 1 1 130px; min-width: 100px; width: auto; }
+.wfr-tools #wfr-shift { flex: 0 0 90px; min-width: 90px; }
+.wfr-list { margin-top: 10px; max-height: 380px; overflow: auto; border: 1px solid var(--border); border-radius: 10px; }
+.wfr-row { display: grid; grid-template-columns: 38px 74px 74px minmax(0, 1fr) auto; gap: 6px; align-items: center; padding: 5px 8px; border-bottom: 1px solid var(--border); }
+.wfr-row:last-child { border-bottom: 0; }
+.wfr-row input { height: 34px; font-size: 14px; padding: 0 8px; width: 100%; min-width: 0; }
+.wfr-row .wfr-idx { background: none; border: 0; color: var(--muted); cursor: pointer; font-variant-numeric: tabular-nums; text-align: left; padding: 0; }
+.wfr-row .wfr-idx:hover { color: var(--p-accent); }
+.wfr-row .wfr-acts { display: flex; gap: 4px; }
+.wfr-row .btn { padding: 0 8px; height: 30px; }
+@media (max-width: 560px) { .wfr-row { grid-template-columns: 30px 1fr 1fr; } .wfr-row .wfr-text, .wfr-row .wfr-acts { grid-column: 1 / -1; } }
 .ss-preview { position: relative; width: min(100%, 360px); aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden; background: linear-gradient(135deg, #3a4a63, #1c2432 55%, #4b3a58); border: 1px solid var(--border); }
 .ss-preview span { position: absolute; left: 5%; right: 5%; text-align: center; line-height: 1.25; white-space: pre-wrap; }
 .ss-preview span.has-box { left: 50%; right: auto; transform: translateX(-50%); white-space: nowrap; }

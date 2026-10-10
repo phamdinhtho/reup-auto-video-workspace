@@ -90,6 +90,7 @@
                   </div>
                   <div class="wf-out">
                     <label class="check"><input id="wf-render" type="checkbox" checked> Xuất video có tiếng lồng</label>
+                    <label class="check"><input id="wf-review" type="checkbox"> Dừng để duyệt và sửa phụ đề gốc trước khi dịch</label>
                     <div id="wf-render-note" class="hint" hidden>Đã tắt render: chỉ xuất file âm thanh (mp3) và phụ đề, không dựng lại video. Dùng khi video gốc đã chuẩn.</div>
                   </div>
                   <details class="wf-more">
@@ -136,6 +137,25 @@
                 <video id="wf-pv-video" controls playsinline preload="metadata"></video>
                 <div id="wf-pv-title" class="wf-pv-title"></div>
               </div>
+              <section id="wfr-panel" class="panel" hidden>
+                <div class="wf-head"><span class="flabel" id="wfr-title">Duyệt phụ đề gốc</span>
+                  <span class="wf-quick"><button id="wfr-undo" class="linkbtn" type="button" disabled>Hoàn tác</button></span>
+                </div>
+                <div class="hint">Sửa lỗi nhận dạng (nhất là lời bài hát hoặc tên riêng) trước khi dịch và lồng tiếng. Bấm số thứ tự để xem đoạn đó ở video phía trên.</div>
+                <div class="wfr-tools">
+                  <input id="wfr-find" class="text-input" type="text" placeholder="Tìm" aria-label="Tìm chữ" autocomplete="off">
+                  <input id="wfr-repl" class="text-input" type="text" placeholder="Thay bằng" aria-label="Thay bằng" autocomplete="off">
+                  <button id="wfr-replace" class="btn secondary small" type="button">Thay tất cả</button>
+                  <input id="wfr-shift" class="text-input" type="number" step="0.1" value="0" aria-label="Dời mốc thời gian (giây)" title="Dời mốc thời gian của mọi dòng (giây, âm là sớm hơn)">
+                  <button id="wfr-shift-btn" class="btn secondary small" type="button">Dời mốc</button>
+                  <button id="wfr-norm" class="btn secondary small" type="button" title="Bỏ khoảng trắng thừa, viết hoa chữ đầu dòng">Chuẩn hoá</button>
+                </div>
+                <div id="wfr-list" class="wfr-list"></div>
+                <div class="set-actions">
+                  <button id="wfr-continue" class="btn" type="button">Tiếp tục dịch và lồng tiếng</button>
+                  <button id="wfr-cancel" class="btn secondary" type="button">Huỷ</button>
+                </div>
+              </section>
               <div id="wf-error" class="error" role="alert"></div>
               <div id="wf-result"></div>
               <section id="wf-history" class="wf-sec" hidden>
@@ -204,6 +224,7 @@
   <script src="js/shared/api.js"></script>
   <script src="js/shared/settings.js"></script>
   <script src="js/features/editor.js"></script>
+  <script src="js/features/cue-tools.js"></script>
   <script src="js/pages/flow.js"></script>
   <script src="js/pages/swap.js"></script>
 </body>

@@ -3,7 +3,7 @@
 const wfProgress = createProgress($("wf-pbar"));          // thanh ngay trên danh sách bước của quy trình 1
 
 /* ----- Quy trình tự động: phân tích → dịch tên/mô tả → lời gốc, dịch, lồng tiếng → (chỉnh sửa) → tải ----- */
-const wf = { music: null, built: false, busy: false, cancelled: false, jobId: null, result: null, edited: null, sourceId: null, info: null };
+const wf = { sttJobId: null, music: null, built: false, busy: false, cancelled: false, jobId: null, result: null, edited: null, sourceId: null, info: null };
 
 // Phân tích link và hiện video xem trước ngay (khi dán link hoặc bấm chạy) để chắc chắn lấy được dữ liệu; nhớ kết quả theo link
 let wfAnalysis = null;   // { url, promise }
@@ -352,6 +352,25 @@ async function wfRunOne(src) {
     }
     wf.info.defLang = defLang;
     if (!cues && !sttReady(dub.status)) throw new Error("Video không có phụ đề và máy chưa có bộ nhận dạng giọng nói (xem docs/tinh-nang.md, mục Lồng tiếng).");
+    if ($("wf-review").checked) {
+      // Duyệt phụ đề gốc: nếu chưa có thì nhận dạng giọng nói trước, rồi chờ người dùng sửa xong mới dịch và lồng tiếng
+      if (!cues) {
+        wfStep(3, "run", "Đang nhận dạng giọng nói để duyệt...");
+        prog.set("Đang nhận dạng giọng nói...");
+        const sr = await fetch("/api/stt/jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(analysisSources(a)) });
+        const sj = await jsonOrEmpty(sr);
+        if (!sr.ok) throw new Error(typeof sj.detail === "string" ? sj.detail : "Không bắt đầu được nhận dạng giọng nói");
+        wf.sttJobId = sj.id;
+        const sd = await pollJob(sj.id, { set: (t, p) => { prog.set(t, p); wfStep(3, "run", stripPct(t), p); } }, () => wf.cancelled);
+        wf.sttJobId = null;
+        cues = sd.result.cues;
+        srcLang = (sd.result.lang || "").split("-")[0] || srcLang;
+        if (!cues.length) throw new Error("Không nhận dạng được lời nào trong video này.");
+      }
+      wfStep(3, "run", "Chờ bạn duyệt phụ đề gốc...");
+      prog.set("Chờ bạn duyệt phụ đề gốc...");
+      cues = await wfrAsk(cues, srcLang || known, a.title);
+    }
     const render = $("wf-render").checked;
     if (dropOrig) wfStep(3, "run", "Video tiếng Trung: sẽ bỏ tiếng gốc, thay bằng tiếng Việt...");
     const body = {
@@ -408,7 +427,8 @@ async function wfRunOne(src) {
     return { ok: false, error: e.message, jobId: jid };
   } finally {
     wf.busy = false;
-    wf.jobId = null;
+    wf.jobId = wf.sttJobId = null;
+    wfrClose();
     wfLoadHistory();
     $("wf-run").disabled = false;
     $("wf-cancel").hidden = true;
@@ -646,6 +666,8 @@ async function wfFollow(id) {
 $("wf-form").addEventListener("submit", wfRun);
 $("wf-cancel").addEventListener("click", () => {
   wf.cancelled = true;
+  wfrCancel();
+  if (wf.sttJobId) fetch(`/api/edit/jobs/${wf.sttJobId}`, { method: "DELETE" }).catch(() => {});
   if (wf.jobId) fetch(`/api/edit/jobs/${wf.jobId}`, { method: "DELETE" }).catch(() => {});
 });
 
@@ -1018,6 +1040,162 @@ function wfOnEdited(st) {
 }
 
 // Quy trình đang hiển thị trỏ tới tác vụ đã xoá thì dọn khung kết quả (gọi từ settings.js)
+/* ----- Duyệt phụ đề gốc trước khi dịch (tuỳ chọn): sửa lỗi nhận dạng rồi mới lồng tiếng ----- */
+const wfr = { cues: [], hist: cueHistory(), resolve: null, reject: null };
+
+function wfrSnapshot() { wfr.hist.push(wfr.cues); $("wfr-undo").disabled = false; }
+function wfrSet(cues) { wfr.cues = cues; wfrRender(); }
+
+function wfrSeek(t) {
+  const v = $("wf-pv-video");
+  if (!v || $("wf-preview").hidden) return;
+  try { v.currentTime = Math.max(0, t); v.play().catch(() => {}); } catch {}
+}
+
+function wfrRender() {
+  const list = $("wfr-list");
+  list.textContent = "";
+  $("wfr-title").textContent = `Duyệt phụ đề gốc (${wfr.cues.length} dòng)`;
+  wfr.cues.forEach((c, i) => {
+    const row = document.createElement("div");
+    row.className = "wfr-row";
+    const idx = document.createElement("button");
+    idx.type = "button";
+    idx.className = "wfr-idx";
+    idx.textContent = String(i + 1);
+    idx.title = "Xem đoạn này";
+    idx.addEventListener("click", () => wfrSeek(c[0]));
+    const num = (val, onChange, label) => {
+      const el = document.createElement("input");
+      el.type = "number";
+      el.step = "0.1";
+      el.min = "0";
+      el.className = "text-input";
+      el.value = String(+val.toFixed(2));
+      el.setAttribute("aria-label", label);
+      el.addEventListener("change", () => onChange(Number(el.value)));
+      return el;
+    };
+    const start = num(c[0], (v) => {
+      if (!Number.isFinite(v) || v < 0) return wfrRender();
+      wfrSnapshot();
+      const end = c[0] + c[1];
+      wfr.cues[i] = [v, Math.max(CUE_MIN_DUR, +(end - v).toFixed(3)), c[2]];
+      wfrRender();
+    }, `Dòng ${i + 1}: bắt đầu`);
+    const end = num(c[0] + c[1], (v) => {
+      if (!Number.isFinite(v) || v <= c[0]) return wfrRender();
+      wfrSnapshot();
+      wfr.cues[i] = [c[0], +(v - c[0]).toFixed(3), c[2]];
+      wfrRender();
+    }, `Dòng ${i + 1}: kết thúc`);
+    const text = document.createElement("input");
+    text.type = "text";
+    text.className = "text-input wfr-text";
+    text.value = c[2];
+    text.maxLength = 300;
+    text.setAttribute("aria-label", `Dòng ${i + 1}: nội dung`);
+    text.addEventListener("change", () => {
+      wfrSnapshot();
+      wfr.cues[i] = [c[0], c[1], text.value];
+    });
+    const acts = document.createElement("div");
+    acts.className = "wfr-acts";
+    const mk = (label, title, fn) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "btn secondary small";
+      b.textContent = label;
+      b.title = title;
+      b.addEventListener("click", fn);
+      return b;
+    };
+    acts.append(
+      mk("Tách", "Tách dòng tại vị trí con trỏ trong ô chữ", () => {
+        const at = text.selectionStart;
+        const out = at > 0 && at < text.value.length ? cueSplit(wfr.cues.map((x, k) => (k === i ? [x[0], x[1], text.value] : x)), i, at) : null;
+        if (!out) return toast("Đặt con trỏ vào giữa dòng chữ rồi bấm Tách");
+        wfrSnapshot();
+        wfrSet(out);
+      }),
+      mk("Gộp", "Gộp với dòng kế tiếp", () => {
+        const out = cueMerge(wfr.cues, i);
+        if (!out) return toast("Đây là dòng cuối");
+        wfrSnapshot();
+        wfrSet(out);
+      }),
+      mk("Xoá", "Xoá dòng này", () => {
+        wfrSnapshot();
+        wfrSet(wfr.cues.filter((_, k) => k !== i));
+      }),
+    );
+    row.append(idx, start, end, text, acts);
+    list.appendChild(row);
+  });
+}
+
+// Hiện khung duyệt; trả về Promise với các dòng đã sửa (người dùng bấm tiếp tục) hoặc lỗi "Đã huỷ"
+function wfrAsk(cues, lang, title) {
+  wfr.cues = cues.map((c) => [Number(c[0]) || 0, Math.max(CUE_MIN_DUR, Number(c[1]) || CUE_MIN_DUR), String(c[2] || "")]);
+  wfr.hist = cueHistory();
+  $("wfr-undo").disabled = true;
+  $("wfr-panel").hidden = false;
+  wfrRender();
+  if (title) toast(`Duyệt phụ đề: ${title.slice(0, 60)}${lang ? " (" + langLabel(lang) + ")" : ""}`);
+  $("wfr-panel").scrollIntoView({ block: "nearest" });
+  return new Promise((resolve, reject) => { wfr.resolve = resolve; wfr.reject = reject; });
+}
+
+function wfrClose() {
+  $("wfr-panel").hidden = true;
+  wfr.resolve = wfr.reject = null;
+}
+function wfrCancel() {
+  if (wfr.reject) {
+    wf.cancelled = true;      // người dùng huỷ: dừng cả hàng đợi, không báo là lỗi
+    wfr.reject(new Error("Đã huỷ"));
+  }
+  wfrClose();
+}
+
+$("wfr-continue").addEventListener("click", () => {
+  if (!wfr.resolve) return;
+  const cues = wfr.cues
+    .map((c) => [c[0], c[1], c[2].replace(/\s+/g, " ").trim()])
+    .filter((c) => c[2])
+    .sort((a, b) => a[0] - b[0]);
+  if (!cues.length) return toast("Chưa có dòng phụ đề nào, hãy thêm nội dung hoặc huỷ");
+  const done = wfr.resolve;
+  wfrClose();
+  done(cues);
+});
+$("wfr-cancel").addEventListener("click", wfrCancel);
+$("wfr-undo").addEventListener("click", () => {
+  const prev = wfr.hist.pop();
+  if (prev) wfrSet(prev);
+  $("wfr-undo").disabled = wfr.hist.size === 0;
+});
+$("wfr-replace").addEventListener("click", () => {
+  const find = $("wfr-find").value;
+  if (!find) return toast("Nhập chữ cần tìm");
+  const r = cueReplaceAll(wfr.cues, find, $("wfr-repl").value);
+  if (!r.count) return toast("Không có dòng nào chứa chữ này");
+  wfrSnapshot();
+  wfrSet(r.cues);
+  toast(`Đã thay ở ${r.count} dòng`);
+});
+$("wfr-shift-btn").addEventListener("click", () => {
+  const d = Number($("wfr-shift").value);
+  if (!Number.isFinite(d) || d === 0) return toast("Nhập số giây cần dời (âm là sớm hơn)");
+  wfrSnapshot();
+  wfrSet(cueShift(wfr.cues, d));
+});
+$("wfr-norm").addEventListener("click", () => {
+  wfrSnapshot();
+  wfrSet(cueNormalize(wfr.cues));
+});
+$("wf-review").addEventListener("change", () => { settings.review = $("wf-review").checked; saveSettings(); });
+
 /* ----- Nhạc nền và trộn âm lượng (tuỳ chọn khác của quy trình 1) ----- */
 function wfSyncBed() {
   $("wf-music-vol").value = Math.round(settings.musicVol * 100);
