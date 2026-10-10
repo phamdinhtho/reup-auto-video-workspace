@@ -982,6 +982,76 @@ function wfOnEdited(st) {
 }
 
 // Quy trình đang hiển thị trỏ tới tác vụ đã xoá thì dọn khung kết quả (gọi từ settings.js)
+/* ----- Hàng đợi từ Kho: các mục được chọn ở tab Kho (sessionStorage FLOW_QUEUE_KEY) ----- */
+const wfq = { items: [] };   // mỗi mục: chi tiết từ GET /api/library/{id} + state ("wait" | "run" | "done" | "error") + note
+
+function wfqSave() {
+  try {
+    if (wfq.items.length) sessionStorage.setItem(FLOW_QUEUE_KEY, JSON.stringify(wfq.items.map((q) => q.id)));
+    else sessionStorage.removeItem(FLOW_QUEUE_KEY);
+  } catch {}
+}
+
+function wfqRender() {
+  $("wf-queue").hidden = !wfq.items.length;
+  $("wfq-count").textContent = String(wfq.items.length);
+  const list = $("wfq-list");
+  list.textContent = "";
+  const labels = { wait: "Đang chờ", run: "Đang chạy...", done: "Xong", error: "Lỗi" };
+  for (const q of wfq.items) {
+    const row = document.createElement("div");
+    row.className = "dd-row";
+    const text = document.createElement("div");
+    text.className = "dd-text";
+    const name = document.createElement("span");
+    name.className = "dd-name";
+    name.textContent = q.title || "(Không có tiêu đề)";
+    const meta = document.createElement("small");
+    meta.textContent = [q.platform, q.channel, q.duration ? formatDuration(q.duration) : "", q.split ? "hình + tiếng riêng" : ""].filter(Boolean).join(" · ");
+    text.append(name, meta);
+    const st = document.createElement("span");
+    st.className = "hint";
+    st.textContent = q.note || labels[q.state] || "";
+    row.append(text, st);
+    if (q.state !== "run" && !wf.busy) {
+      const x = document.createElement("button");
+      x.type = "button";
+      x.className = "btn secondary small";
+      x.textContent = "Gỡ";
+      x.addEventListener("click", () => { wfq.items = wfq.items.filter((i) => i !== q); wfqSave(); wfqRender(); });
+      row.appendChild(x);
+    }
+    list.appendChild(row);
+  }
+  $("wfq-clear").disabled = wf.busy;
+}
+
+async function wfqLoad() {
+  let ids = [];
+  try { ids = JSON.parse(sessionStorage.getItem(FLOW_QUEUE_KEY) || "[]"); } catch {}
+  if (!Array.isArray(ids) || !ids.length) return;
+  const got = await Promise.all(ids.slice(0, 50).map(async (id) => {
+    try {
+      const res = await fetch(`/api/library/${encodeURIComponent(id)}`);
+      const d = await jsonOrEmpty(res);
+      return res.ok && !d.missing ? { ...d, state: "wait", note: "" } : null;
+    } catch { return null; }
+  }));
+  wfq.items = got.filter(Boolean);
+  const lost = ids.length - wfq.items.length;
+  wfqSave();
+  wfqRender();
+  $("wfq-note").textContent = lost ? `${lost} video không còn trong Kho nên đã bỏ khỏi hàng đợi.` : "";
+}
+
+$("wfq-clear").addEventListener("click", () => {
+  if (wf.busy) return;
+  wfq.items = [];
+  wfqSave();
+  wfqRender();
+  $("wfq-note").textContent = "";
+});
+
 function resetWorkflowView() {
   if (!wf.busy) {
     if (ed.inFlow) { wfUnmountEditor(); edPanelEl.style.display = "none"; document.body.classList.remove("editor-mode"); }
@@ -996,3 +1066,4 @@ ed.onEdited = wfOnEdited;
 ed.isCovered = (st) => !!(ed.inFlow && wf.edited && wf.edited.id === st.id);
 
 initFlowTab();
+wfqLoad();

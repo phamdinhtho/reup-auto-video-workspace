@@ -1,6 +1,7 @@
 /* Trang Kho: file video thật đã lưu trong thư mục trên máy chạy ClipNest (xem backend/services/library.py). */
 
-const lib = { items: [], jobs: [], crawls: [], dir: "", pollTimer: null, sig: "" };
+const lib = { items: [], jobs: [], crawls: [], dir: "", pollTimer: null, sig: "", selected: new Set() };
+const PROCESS_MAX = 50;   // số video tối đa mỗi lần chuyển sang Quy trình
 const libEmpty = $("lib-empty");
 
 async function loadLibrary() {
@@ -19,6 +20,8 @@ async function loadLibrary() {
   lib.jobs = d.jobs || [];
   lib.crawls = d.crawls || [];
   lib.dir = d.dir || "";
+  const ids = new Set(lib.items.filter((i) => !i.missing).map((i) => i.id));
+  for (const id of [...lib.selected]) if (!ids.has(id)) lib.selected.delete(id);   // mục đã xoá/mất file thì bỏ chọn
   // Chỉ dựng lại danh sách khi nội dung đổi (đang lưu thì thăm dò liên tục, tránh nhấp nháy)
   const sig = lib.items.map((i) => i.id + (i.missing ? "!" : "")).join(",");
   if (sig !== lib.sig) {
@@ -27,6 +30,7 @@ async function loadLibrary() {
     renderLibrary();
   }
   renderJobs();
+  updateSelectBar();
   clearTimeout(lib.pollTimer);
   if (lib.jobs.length || lib.crawls.length) lib.pollTimer = setTimeout(loadLibrary, 1500);   // đang lưu: cập nhật tiến độ
 }
@@ -232,6 +236,19 @@ function buildCard(i) {
   card.append(tb, info);
   card.addEventListener("click", () => openPlayer(i));
   wrap.appendChild(card);
+  if (!i.missing) {   // ô chọn để xử lý hàng loạt ở tab Quy trình
+    const c = document.createElement("input");
+    c.type = "checkbox";
+    c.className = "vsel";
+    c.setAttribute("aria-label", "Chọn video này");
+    c.checked = lib.selected.has(i.id);
+    c.addEventListener("change", () => {
+      if (c.checked) lib.selected.add(i.id);
+      else lib.selected.delete(i.id);
+      updateSelectBar();
+    });
+    wrap.appendChild(c);
+  }
 
   const act = document.createElement("div");
   act.className = "vact";
@@ -311,6 +328,34 @@ function closePlayer() {
 $("lp-close").addEventListener("click", closePlayer);
 player.addEventListener("close", () => { lpVideo.pause(); lpVideo.removeAttribute("src"); lp.item = null; });
 $("lp-delete").addEventListener("click", () => { if (lp.item) deleteItem(lp.item); });
+
+/* ----- Chọn nhiều video rồi xử lý ở tab Quy trình (hàng đợi) ----- */
+function updateSelectBar() {
+  const n = lib.selected.size;
+  $("lib-select-bar").hidden = !lib.items.some((i) => !i.missing);
+  $("lib-select-count").textContent = n ? `Đã chọn ${n} video` : "Chọn video để dịch và lồng tiếng hàng loạt";
+  $("lib-select-none").disabled = !n;
+  $("lib-process").disabled = !n;
+}
+
+function setLibSelected(on) {
+  for (const i of visibleItems()) {
+    if (i.missing) continue;
+    if (on) lib.selected.add(i.id);
+    else lib.selected.delete(i.id);
+  }
+  for (const c of document.querySelectorAll("#lib-grid .vsel")) c.checked = on;   // chỉ các thẻ đang hiện
+  updateSelectBar();
+}
+$("lib-select-all").addEventListener("click", () => setLibSelected(true));
+$("lib-select-none").addEventListener("click", () => setLibSelected(false));
+$("lib-process").addEventListener("click", () => {
+  const ids = [...lib.selected].slice(0, PROCESS_MAX);
+  if (!ids.length) return;
+  if (lib.selected.size > PROCESS_MAX) toast(`Chỉ chuyển ${PROCESS_MAX} video đầu tiên mỗi lần`);
+  try { sessionStorage.setItem(FLOW_QUEUE_KEY, JSON.stringify(ids)); } catch {}
+  location.href = "flow.html";
+});
 
 /* ----- Dán nhiều link: lưu lần lượt vào kho (POST /api/library/batch) ----- */
 const BATCH_MAX = 50;   // khớp BATCH_MAX ở backend/services/library.py

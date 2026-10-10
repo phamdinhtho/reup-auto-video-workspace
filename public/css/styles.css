@@ -708,6 +708,9 @@ body:has(dialog[open]) #toast { top: 8px; }
 #lib-toolbar .lib-filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; flex: 1; min-width: 220px; }
 #lib-toolbar input[type="search"] { flex: 1; min-width: 180px; width: auto; height: 40px; }
 #lib-summary { margin-top: 10px; }
+#lib-select-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+#lib-select-bar[hidden] { display: none; }
+#lib-select-count { flex: 1; min-width: 160px; }
 #lib-empty { display: none; margin-top: 20px; color: var(--muted); text-align: center; }
 #lib-jobs { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; }
 #lib-jobs:empty { display: none; }

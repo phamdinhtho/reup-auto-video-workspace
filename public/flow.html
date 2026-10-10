@@ -48,6 +48,13 @@
                 <label><input type="radio" name="wf-mode" value="swap"><span><b>2 · Ghép tiếng vào video khác</b><small>Lấy tiếng Việt từ một video có sẵn, ghép vào hình của video mới.</small></span></label>
               </div>
               <div id="wf-reup">
+              <section id="wf-queue" class="panel" hidden>
+                <div class="wf-head"><span class="flabel">Hàng đợi từ Kho (<span id="wfq-count">0</span> video)</span>
+                  <span class="wf-quick"><button id="wfq-clear" class="linkbtn" type="button">Xoá hàng đợi</button></span>
+                </div>
+                <div id="wfq-list" class="dd-list"></div>
+                <div id="wfq-note" class="hint" aria-live="polite"></div>
+              </section>
               <form id="wf-form" autocomplete="off">
                 <div class="input-row">
                   <div class="input-wrap">

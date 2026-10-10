@@ -4,6 +4,7 @@ const $ = (id) => document.getElementById(id);
 
 // Khoá lưu tạm giữa các trang
 const WF_JOB_KEY = "clipnest-wf-job";            // tác vụ quy trình đang theo dõi (flow.js, settings.js)
+const FLOW_QUEUE_KEY = "clipnest-flow-queue"; // mã các mục trong Kho chuyển sang trang Quy trình để xử lý hàng loạt (sessionStorage)
 const EDIT_HANDOFF_KEY = "clipnest-edit-source"; // kết quả lấy thông tin chuyển từ trang Tải video sang Chỉnh sửa (sessionStorage)
 
 let lastAnalysis = null;   // kết quả lấy thông tin gần nhất (trang Tải video), nạp lại ở trang Chỉnh sửa
