@@ -947,7 +947,16 @@ function renderWfResult() {
   const note = wf.info.isVi ? (wf.info.defLang ? `Video đã là tiếng Việt: dùng tiếng lồng ${langLabel(wf.info.defLang)} làm tiếng mặc định, tiếng gốc xếp sau.` : "Video đã là tiếng Việt: giữ nguyên tiếng gốc làm tiếng mặc định.") : wf.info.dropOrig ? "Video tiếng Trung: đã bỏ tiếng gốc, chỉ còn tiếng Việt." : "";
   if (note) { const n = document.createElement("div"); n.className = "hint"; n.textContent = note; box.appendChild(n); }
   const url = (key) => `/api/dub/jobs/${st.id}/files/${encodeURIComponent(key)}`;
-  const finalVideo = wf.edited ? { href: `/api/edit/jobs/${wf.edited.id}/file`, name: wf.edited.name } : files.video ? { href: url("video"), name: files.video } : null;
+  // Bản cuối: bản bạn chỉnh tay > bản chỉnh sửa tự động của quy trình theo lịch > bản lồng tiếng
+  const finalVideo = wf.edited ? { href: `/api/edit/jobs/${wf.edited.id}/file`, name: wf.edited.name }
+    : files["video-edited"] ? { href: url("video-edited"), name: files["video-edited"] }
+    : files.video ? { href: url("video"), name: files.video } : null;
+  if (st.result && st.result.edit_error) {
+    const w = document.createElement("div");
+    w.className = "wfa-warnline";
+    w.textContent = st.result.edit_error;
+    box.appendChild(w);
+  }
   const langs = (st.result.langs || []).map((l) => ({
     code: l.code, name: l.name,
     audioUrl: files[`audio-${l.code}`] ? url(`audio-${l.code}`) : "",
@@ -966,7 +975,7 @@ function renderWfResult() {
   const dl = st.id ? wfSection("Tải xuống") : document.createElement("div");
   if (finalVideo || files.zip) {
     const others = [];
-    if (wf.edited && files.video) others.push({ href: url("video"), label: "Video lồng tiếng (chưa chỉnh sửa)", name: files.video });
+    if ((wf.edited || files["video-edited"]) && files.video) others.push({ href: url("video"), label: "Video lồng tiếng (chưa chỉnh sửa)", name: files.video });
     if (files.zip) others.push({ href: url("zip"), label: "Tất cả (zip: mp3 + phụ đề)", name: files.zip, primary: !!finalVideo });
     const main = finalVideo ? { ...finalVideo, label: wf.edited ? "Tải video đã chỉnh sửa" : "Tải video lồng tiếng" } : { href: url("zip"), name: files.zip, label: "Tải tất cả (zip: mp3 + phụ đề)" };
     dl.appendChild(wfDownloadTop({ main, others: finalVideo ? others : [] }));
@@ -1443,7 +1452,7 @@ async function wfqLoad() {
     d = await jsonOrEmpty(res);
     if (!res.ok) return;
   } catch { return; }
-  wfq.items = (d.items || []).filter((i) => !i.missing);
+  wfq.items = (d.items || []).filter((i) => !i.missing && !i.product);   // thành phẩm của quy trình không phải nguồn
   const lost = [...wfq.selected].filter((id) => !wfqById(id));
   for (const id of lost) wfq.selected.delete(id);
   wfqSave();

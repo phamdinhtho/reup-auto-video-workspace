@@ -25,6 +25,7 @@ from backend.schemas import DubJob, EditSource, WorkflowOptions
 from backend.services import library as lib
 from backend.services.dub import DUB_LANGS, _tts_installed, create_dub_job
 from backend.services.jobs import EDITOR_ENABLED, _edit_jobs, _require_editor
+from backend.services.profiles import PROFILE_LIST_UNSUPPORTED, _load_profiles
 from backend.services.schedule import _next_run
 from backend.services.stt import WHISPER_BIN, _detect_language, _stt_api_configured, _whisper_model_path
 from backend.services.subtitles import get_subtitles
@@ -86,8 +87,17 @@ def _options_dict(o: WorkflowOptions) -> dict:
     return d
 
 
+def _clean_crawl(c: dict | None) -> dict:
+    ids = []
+    for pid in (c or {}).get("profiles") or []:
+        pid = str(pid)[:64]
+        if pid and pid not in ids:
+            ids.append(pid)
+    return {"profiles": ids, "limit": max(1, min(50, int((c or {}).get("limit") or 20)))}
+
+
 def _default_schedule() -> dict:
-    return {"enabled": False, "mode": "after_crawl", "every_hours": 6, "at": "08:00", "next_run": None}
+    return {"enabled": False, "mode": "daily", "every_hours": 6, "at": "08:00", "next_run": None}
 
 
 def _apply_schedule(cur: dict, patch: dict | None) -> dict:
@@ -107,13 +117,18 @@ def _find(wfs: list, wf_id: str) -> dict:
 
 
 # ---------------------------------------------------------------- chọn video
-def _matches(item: dict, sources: list) -> bool:
-    """Nguồn là "Nền tảng" (cả nền tảng) hoặc "Nền tảng/Kênh", cùng cách gọi tên với bộ lọc ở tab Kho; rỗng = cả Kho."""
-    if not sources:
+def _matches(item: dict, sources: list, profiles: list | tuple = ()) -> bool:
+    """Nguồn là "Nền tảng" (cả nền tảng) hoặc "Nền tảng/Kênh", cùng cách gọi tên với bộ lọc ở tab Kho, hoặc video lấy về từ
+    một kênh đã lưu (profiles, do bước crawl của quy trình gắn vào mục Kho); cả hai rỗng = cả Kho."""
+    if not sources and not profiles:
         return True
     p = item.get("platform") or "Khác"
     c = item.get("channel") or "Không rõ kênh"
-    return p in sources or f"{p}/{c}" in sources
+    return p in sources or f"{p}/{c}" in sources or (bool(profiles) and item.get("profile_id") in profiles)
+
+
+def _crawl_profiles(wf: dict) -> list:
+    return list((wf.get("crawl") or {}).get("profiles") or [])
 
 
 def _eligible(flow: dict | None) -> bool:
@@ -127,14 +142,14 @@ def _snapshot() -> list:
     out = []
     for i in lib.list_items():
         pub = lib.public_item(i)
-        if not pub["missing"]:
+        if not pub["missing"] and not pub["product"]:          # thành phẩm của quy trình không phải nguồn xử lý
             out.append((i, pub))
     out.sort(key=lambda t: t[0].get("added_at") or "")
     return out
 
 
-def _eligible_items(sources: list) -> list:
-    return [i for i, pub in _snapshot() if _eligible(pub["flow"]) and _matches(i, sources)]
+def _eligible_items(sources: list, profiles: list = ()) -> list:
+    return [i for i, pub in _snapshot() if _eligible(pub["flow"]) and _matches(i, sources, profiles)]
 
 
 # ---------------------------------------------------------------- chạy một video
@@ -263,6 +278,7 @@ def _build_request(item: dict, opts: WorkflowOptions) -> tuple:
         cues=cues, src_lang=src_lang or known, langs=targets, gender=opts.gender, voices=opts.voices, rate=opts.rate,
         keep_original=not drop_orig, make_zip=True, srt_facebook=opts.srt_facebook, render=opts.render,
         default_lang=def_lang, export_srt=opts.export_srt, burn_subs=opts.render and opts.burn_subs, cover_subs=cover,
+        auto_edit=opts.auto_edit if opts.render else None,
         sub_style=opts.sub_style, genre=opts.genre, style_note=opts.style_note, orig_volume=opts.orig_volume,
         duck=opts.duck, duration=item.get("duration"), name=base, meta=info,
     )
@@ -316,6 +332,11 @@ def _process_item(item: dict, opts: WorkflowOptions, name: str, st: dict, run: d
         time.sleep(2)
     if job["status"] == "done":
         st["status"] = "done"
+        res = job.get("result") or {}
+        if res.get("edit_error"):
+            st["note"] = res["edit_error"]
+        if opts.save_product:
+            _save_product(job, fresh, name, st)
     elif job["status"] == "paused":
         st["status"] = "paused"
     elif job.get("error") == "Đã huỷ":
@@ -324,15 +345,75 @@ def _process_item(item: dict, opts: WorkflowOptions, name: str, st: dict, run: d
         st.update(status="error", error=job.get("error"))
 
 
+def _save_product(job: dict, item: dict, workflow: str, st: dict) -> None:
+    """Lưu video thành phẩm cuối (bản chỉnh sửa tự động nếu có, không thì bản lồng tiếng) vào Kho."""
+    files = job.get("files") or {}
+    pick = files.get("video-edited") or files.get("video")
+    if not pick or not Path(pick[0]).is_file():
+        st["note"] = (st.get("note") or "") + " Không có video để lưu thành phẩm (chưa bật xuất video)."
+        return
+    try:
+        meta = job.get("meta") or {}
+        title = meta.get("titleVi") or meta.get("title") or item.get("title") or "video"
+        out = lib.add_product(Path(pick[0]), title, workflow, item["id"], item.get("duration"), job["id"])
+        st["product_id"] = out["id"]
+    except Exception as e:
+        st["note"] = f"Không lưu được thành phẩm vào Kho: {_error_text(e)[:120]}"
+
+
 def _public_run(r: dict) -> dict:
-    return {k: r[k] for k in ("id", "status", "trigger", "started_at", "finished_at", "items", "ok", "failed", "skipped", "error")}
+    return {k: r.get(k) for k in ("id", "status", "trigger", "started_at", "finished_at", "items", "ok", "failed", "skipped", "error", "stage", "crawl")}
+
+
+def _crawl_step(wf: dict, run: dict) -> None:
+    """Bước 1 của quy trình: lấy video mới nhất từ các kênh đã lưu về Kho (lần lượt từng kênh, bỏ qua video đã có)."""
+    cfg = wf.get("crawl") or {}
+    ids = list(cfg.get("profiles") or [])
+    if not ids:
+        return
+    limit = int(cfg.get("limit") or 20)
+    by_id = {p.get("id"): p for p in _load_profiles()}
+    run["crawl"] = []
+    for pid in ids:
+        if run["cancel"]:
+            return
+        p = by_id.get(pid)
+        entry = {"id": pid, "name": (p or {}).get("name") or pid, "platform": (p or {}).get("platform") or "", "status": "queued",
+                 "saved": 0, "skipped": 0, "failed": 0, "error": None}
+        run["crawl"].append(entry)
+        if not p:
+            entry.update(status="error", error="Kênh đã bị xoá khỏi tab Kênh đã lưu")
+            continue
+        if p.get("platform") in PROFILE_LIST_UNSUPPORTED:
+            entry.update(status="error", error="Nền tảng này chưa lấy được danh sách video của kênh")
+            continue
+        run["stage"] = f"Đang lấy video mới từ kênh {entry['name']}..."
+        entry["status"] = "running"
+        try:
+            c = lib.start_crawl(p, limit, 0)
+        except HTTPException as e:
+            entry.update(status="error", error=str(e.detail))
+            continue
+        while True:
+            stc = lib.crawl_state(c["id"]) or c
+            for k in ("saved", "skipped", "failed"):
+                entry[k] = stc[k]
+            if run["cancel"]:
+                lib.cancel_crawl(c["id"])
+            if stc["status"] not in ("listing", "running"):
+                break
+            time.sleep(1)
+        entry["status"] = {"done": "done", "cancelled": "cancelled"}.get(stc["status"], "error")
+        entry["error"] = stc.get("error")
+    run["stage"] = None
 
 
 def _run(wf: dict, run: dict) -> None:
     global _active
     try:
         opts = WorkflowOptions(**wf["options"])
-        todo = _eligible_items(wf.get("sources") or [])[: int(wf.get("limit") or 5)]
+        _crawl_step(wf, run)                                     # 1. lấy video mới từ các kênh đã lưu (nếu có cấu hình)
+        todo = [] if run["cancel"] else _eligible_items(wf.get("sources") or [], _crawl_profiles(wf))[: int(wf.get("limit") or 5)]
         run["items"] = [{"id": i["id"], "title": i.get("title") or "", "platform": i.get("platform") or "", "status": "queued",
                          "job_id": None, "percent": None, "stage": None, "error": None} for i in todo]
         for item, st in zip(todo, run["items"]):
@@ -352,7 +433,7 @@ def _run(wf: dict, run: dict) -> None:
             with _lock:
                 _active = None
                 # Lần tự chạy mà không có video nào chờ thì không ghi lịch sử (tránh đầy lịch sử các lần chạy rỗng)
-                if run["items"] or run["trigger"] != "auto" or run["error"]:
+                if run["items"] or run["trigger"] != "auto" or run["error"] or run.get("crawl"):
                     wfs = _load()
                     w = next((x for x in wfs if x.get("id") == wf["id"]), None)
                     if w is not None:
@@ -378,7 +459,8 @@ def run_now(wf_id: str, trigger: str = "manual") -> dict:
             other = next((w.get("name") for w in wfs if w.get("id") == _active), "khác")
             raise HTTPException(409, f"Đang chạy quy trình «{other}», hãy chờ xong hoặc huỷ trước.")
         run = {"id": uuid.uuid4().hex[:12], "status": "running", "trigger": trigger, "started_at": time.time(),
-               "finished_at": None, "cancel": False, "items": [], "ok": 0, "failed": 0, "skipped": 0, "error": None}
+               "finished_at": None, "cancel": False, "items": [], "ok": 0, "failed": 0, "skipped": 0, "error": None,
+               "stage": None, "crawl": None}
         _runs[wf_id] = run
         _active = wf_id
         wf = json.loads(json.dumps(wf))                          # bản sao: sửa cấu hình trong lúc chạy không ảnh hưởng lần này
@@ -395,12 +477,21 @@ def cancel_run(wf_id: str) -> bool:
 
 
 # ---------------------------------------------------------------- quản lý
+def _crawl_public(w: dict) -> dict:
+    cfg = w.get("crawl") or {}
+    by_id = {p.get("id"): p for p in _load_profiles()}
+    return {"limit": int(cfg.get("limit") or 20),
+            "profiles": [{"id": pid, "name": (by_id.get(pid) or {}).get("name") or "(đã xoá)", "platform": (by_id.get(pid) or {}).get("platform") or "",
+                          "missing": pid not in by_id} for pid in cfg.get("profiles") or []]}
+
+
 def _public(w: dict, snap: list) -> dict:
     """Quy trình kèm thông tin để người dùng biết nó sẽ lấy gì: số liệu, từng nguồn/kênh khớp và các video sẽ chạy ở lần tới."""
     run = _runs.get(w["id"])
     sources = w.get("sources") or []
     limit = int(w.get("limit") or 5)
-    matched = [(i, pub) for i, pub in snap if _matches(i, sources)]
+    profiles = _crawl_profiles(w)
+    matched = [(i, pub) for i, pub in snap if _matches(i, sources, profiles)]
     states = [(pub["flow"] or {}).get("status") for _, pub in matched]
     eligible = [(i, pub) for i, pub in matched if _eligible(pub["flow"])]
     stats = {
@@ -433,7 +524,7 @@ def _public(w: dict, snap: list) -> dict:
                   "duration": i.get("duration"), "error": (pub["flow"] or {}).get("error"),
                   "attempts": (pub["flow"] or {}).get("attempts") or 0, "retry": bool(pub["flow"])}
                  for i, pub in eligible[:min(limit, NEXT_PREVIEW)]],
-        "max_attempts": MAX_ATTEMPTS,
+        "crawl": _crawl_public(w), "max_attempts": MAX_ATTEMPTS,
         "run": _public_run(run) if run else None, "history": w.get("history") or [],
     }
 
@@ -451,7 +542,7 @@ def get_overview() -> dict:
     }
 
 
-def create(name: str, options: WorkflowOptions, sources: list, limit: int, schedule: dict | None) -> dict:
+def create(name: str, options: WorkflowOptions, sources: list, limit: int, schedule: dict | None, crawl: dict | None = None) -> dict:
     lib.require_library()
     opts = _options_dict(options)
     with _lock:
@@ -459,7 +550,7 @@ def create(name: str, options: WorkflowOptions, sources: list, limit: int, sched
         if len(wfs) >= MAX_WORKFLOWS:
             raise HTTPException(400, f"Tối đa {MAX_WORKFLOWS} quy trình theo lịch")
         wf = {"id": uuid.uuid4().hex[:12], "name": name.strip()[:60], "options": opts, "sources": _clean_sources(sources),
-              "limit": limit, "schedule": _apply_schedule({}, schedule),
+              "limit": limit, "schedule": _apply_schedule({}, schedule), "crawl": _clean_crawl(crawl),
               "created_at": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime()), "history": []}
         wfs.append(wf)
         _save(wfs)
@@ -474,11 +565,17 @@ def update(wf_id: str, patch: dict) -> dict:
         if patch.get("name") is not None:
             wf["name"] = patch["name"].strip()[:60]
         if patch.get("options") is not None:
-            wf["options"] = _options_dict(patch["options"])
+            new_opts = _options_dict(patch["options"])
+            for key in ("auto_edit", "save_product"):                       # lưu từ tab Quy trình không có các phần này: giữ bản cũ
+                if key not in patch["options"].model_fields_set and key in (wf.get("options") or {}):
+                    new_opts[key] = wf["options"][key]
+            wf["options"] = new_opts
         if patch.get("sources") is not None:
             wf["sources"] = _clean_sources(patch["sources"])
         if patch.get("limit") is not None:
             wf["limit"] = patch["limit"]
+        if patch.get("crawl") is not None:
+            wf["crawl"] = _clean_crawl(patch["crawl"])
         if patch.get("schedule") is not None:
             wf["schedule"] = _apply_schedule(wf.get("schedule"), patch["schedule"])
         _save(wfs)

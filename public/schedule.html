@@ -20,7 +20,7 @@
         <header class="page-head">
           <div class="page-head-text">
             <h1 id="page-title">Lịch</h1>
-            <p id="page-desc">Hai bước tự động: lấy video mới của các kênh về Kho, rồi chạy các quy trình lồng tiếng theo lịch cho video chưa xử lý.</p>
+            <p id="page-desc">Mỗi quy trình tự chạy trọn vẹn theo lịch: lấy video từ kênh, lồng tiếng và dựng video, chỉnh sửa, lưu thành phẩm.</p>
           </div>
         </header>
 
@@ -35,17 +35,25 @@
             <div id="schedule-panel">
               <div id="sc-off" class="error">Kho đang tắt (LIBRARY=0) nên lịch không dùng được.</div>
               <div id="sc-body">
-                <div class="sc-grid">
-                  <section class="sc-col" aria-labelledby="sc-h1">
-                    <div class="sc-colhead">
-                      <span class="sc-step" aria-hidden="true">1</span>
-                      <div>
-                        <h2 id="sc-h1">Lấy video về Kho</h2>
-                        <p class="hint">Lấy video mới của các kênh đang bật và lưu vào <a href="library.html">Kho</a>. Video đã có trong Kho được bỏ qua nên chạy lại rất nhanh.</p>
-                      </div>
+                <section class="sc-main" aria-labelledby="sc-h2">
+                  <div class="sc-top">
+                    <div>
+                      <h2 id="sc-h2">Quy trình</h2>
+                      <p class="hint">Mỗi quy trình là một chuỗi trọn vẹn chạy theo lịch riêng: <b>lấy video mới từ kênh</b> → dịch, lồng tiếng và dựng video → <b>chỉnh sửa tự động</b> → <b>lưu thành phẩm vào Kho</b>. Bấm một dòng để xem các bước và chỉnh sửa. Mỗi lúc chỉ một quy trình chạy.</p>
                     </div>
+                    <button id="wa-new" class="btn" type="button">＋ Tạo quy trình</button>
+                  </div>
+                  <div id="wa-warn" class="notice-warn" role="alert"></div>
+                  <div id="wa-list"></div>
+                  <div id="wa-empty">Chưa có quy trình nào. Bấm "Tạo quy trình" (hoặc lưu tuỳ chọn từ tab <a href="flow.html">Quy trình</a>), rồi chọn kênh nguồn, tuỳ chọn xử lý và lịch.</div>
+                </section>
+
+                <details class="sc-legacy">
+                  <summary>Chỉ lấy video về Kho (không xử lý)</summary>
+                  <div class="sc-legacy-body">
+                    <p class="hint">Dành cho khi bạn chỉ muốn tải video của các kênh về <a href="library.html">Kho</a>, chưa lồng tiếng. Quy trình ở trên đã tự lấy video từ kênh nó chọn, không cần dùng mục này.</p>
                     <div class="sc-run">
-                      <button id="sc-run" class="btn lg" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=3#ui-play"/></svg><span>Chạy ngay</span></button>
+                      <button id="sc-run" class="btn" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=3#ui-play"/></svg><span>Chạy ngay</span></button>
                       <button id="sc-cancel" class="btn secondary" type="button" hidden>Huỷ</button>
                     </div>
                     <div id="sc-status" aria-live="polite"></div>
@@ -76,24 +84,11 @@
                     </div>
                     <div id="sc-next" class="hint"></div>
                     <div class="hint">Lịch chỉ chạy khi ClipNest đang mở (server đang chạy). Mở lại sau khi tắt máy thì lịch tính tiếp từ lúc đó.</div>
-                  </section>
 
-                  <section class="sc-col" aria-labelledby="sc-h2">
-                    <div class="sc-colhead">
-                      <span class="sc-step" aria-hidden="true">2</span>
-                      <div>
-                        <h2 id="sc-h2">Quy trình theo lịch</h2>
-                        <p class="hint">Mỗi quy trình có tuỳ chọn, nguồn và lịch riêng, dịch và lồng tiếng video <b>chưa xử lý</b> trong Kho; mỗi lúc chỉ một quy trình chạy.</p>
-                      </div>
-                    </div>
-                    <div id="wa-warn" class="notice-warn" role="alert"></div>
-                    <div id="wa-list"></div>
-                    <div id="wa-empty">Chưa có quy trình nào. Vào tab <a href="flow.html">Quy trình</a>, chọn ngôn ngữ và tuỳ chọn rồi bấm "Lưu tuỳ chọn" ở khung "Hoặc lưu thành quy trình theo lịch".</div>
-                  </section>
-                </div>
-
-                <div class="wf-head sc-hhead"><h2 class="sc-h">Lịch sử lấy video</h2><button id="sc-history-clear" class="linkbtn" type="button" hidden>Xoá tất cả</button></div>
-                <div id="sc-history"></div>
+                    <div class="wf-head sc-hhead"><h3 class="sc-sub-h">Lịch sử lấy video</h3><button id="sc-history-clear" class="linkbtn" type="button" hidden>Xoá tất cả</button></div>
+                    <div id="sc-history"></div>
+                  </div>
+                </details>
               </div>
             </div>
           </section>

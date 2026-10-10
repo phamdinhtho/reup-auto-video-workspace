@@ -149,12 +149,23 @@ Tab "Lịch" gom các bước làm tay thành **một nút**: bấm "Chạy ngay
 
 ## Quy trình theo lịch (nhiều quy trình, mỗi cái một lịch)
 
-Quy trình 1 chạy tay (dán link hoặc tick video trong Kho) vẫn như cũ. Muốn **nhiều quy trình khác nhau tự chạy theo lịch** (ví dụ: video TikTok → tiếng Việt + Anh có xuất video, video Douyin → chỉ tiếng Việt) thì tạo từng quy trình theo lịch, mỗi cái gồm ba phần độc lập:
+Tab **Lịch** là một **bảng các quy trình**, mỗi dòng là một quy trình trọn vẹn tự chạy theo lịch riêng (bấm dòng để xem các bước và chỉnh sửa; "＋ Tạo quy trình" để thêm):
 
-- **Tuỳ chọn xử lý:** ở tab **Quy trình**, chọn ngôn ngữ, giọng, xuất video, thể loại dịch... như khi chạy tay, rồi ở khung "Quy trình theo lịch" đặt tên và bấm **Lưu tuỳ chọn** (hoặc chọn một quy trình có sẵn để cập nhật tuỳ chọn của nó). Lưu cả giọng đọc, tốc độ, kiểu phụ đề cứng, thể loại dịch đang đặt trong Cài đặt. Không gồm nhạc nền (file tải lên hết hạn sau 6 giờ) và bước duyệt phụ đề (cần người ngồi duyệt).
+1. **Lấy video:** các kênh đã lưu (tab Kênh đã lưu) được lấy N video mới nhất về Kho, bỏ qua video đã có.
+2. **Chọn video:** video đã có file trong Kho và chưa xử lý thành công, khớp nguồn của quy trình.
+3. **Dịch và lồng tiếng:** nhận diện ngôn ngữ, dịch tên và mô tả, lấy lời, dịch, đọc giọng.
+4. **Dựng video:** che phụ đề cứng gốc (nếu có), in phụ đề mới, gắn các luồng tiếng.
+5. **Chỉnh sửa tự động:** cắt đầu/cuối, chèn logo đã lưu, chữ watermark, che vùng cố định.
+6. **Lưu thành phẩm:** bản cuối cùng được lưu vào Kho, nhóm ClipNest / "Thành phẩm: <tên quy trình>", kèm ảnh xem trước (không bị quy trình nào lấy xử lý lại).
+
+Mục "Chỉ lấy video về Kho (không xử lý)" ở cuối trang là chức năng lấy video cũ của tab Lịch (kênh, lịch, lịch sử lấy video) cho khi chỉ cần tải về mà chưa lồng tiếng.
+
+Mỗi quy trình gồm ba phần độc lập:
+
+- **Tuỳ chọn xử lý:** đặt ngay trong khung **Chỉnh sửa** của dòng, chia mục gập: thông tin chung, lấy video từ kênh, giọng đọc, video gốc (ngôn ngữ nói, phụ đề cứng có sẵn), video xuất ra, chỉnh sửa tự động, thành phẩm, phụ đề .srt, dịch, tiếng gốc, nguồn và lịch. Công tắc bật thì mới hỏi tiếp chi tiết. Cũng có thể ở tab **Quy trình** chọn tuỳ chọn như khi chạy tay rồi bấm **Lưu tuỳ chọn** (không đụng tới các phần chỉnh sửa tự động, thành phẩm đã đặt). Không có nhạc nền và bước duyệt phụ đề.
 - **Video gốc đã có phụ đề:** ở khung tuỳ chọn (tab Quy trình, và mục "Video gốc" khi Sửa quy trình theo lịch) có "Ngôn ngữ nói của video gốc" (mặc định tự nhận diện; chọn thì bỏ bước nghe để đoán) và công tắc "Video gốc đã có phụ đề in trên hình". Bật công tắc thì hỏi tiếp: phụ đề trên hình là tiếng gì, có **che phụ đề gốc** không (hộp đen hoặc làm mờ, dải phía dưới/giữa/trên, chiều cao chọn được; chỉ dùng khi xuất video) và có **in phụ đề tiếng Việt mới lên chỗ đã che** không (chính là "Phụ đề cứng"). Server che dải đó rồi mới in phụ đề mới lên trên; dải ngang cố định, không tự dò vị trí chữ, và chưa đọc chữ trên hình để lấy lời (lời vẫn lấy từ âm thanh).
-- **Nguồn video:** ở tab **Lịch**, mục "Quy trình theo lịch" → Sửa: tick cả nền tảng ("Tất cả TikTok") hoặc từng kênh trong Kho; không tick gì là cả Kho. Mỗi lần chạy chỉ lấy video **đã có file trong Kho và chưa xử lý thành công**: chưa chạy bao giờ, hoặc đã lỗi mà chưa thử quá 3 lần (xem "Dấu quy trình" ở mục Kho). Video đang chạy, tạm dừng hoặc đã xong thì không lấy, nên một video không bị xử lý hai lần kể cả khi hai quy trình cùng nguồn. Lấy tối đa N video mỗi lần (1–50), **cũ nhất trước**.
-- **Lịch:** bật "Tự chạy" rồi chọn kiểu: *sau khi tab Lịch lấy video xong* (nối đúng thứ tự "lấy video → xử lý"), *cứ sau N giờ* hoặc *hằng ngày vào giờ*. Nút **Chạy ngay** chạy tay một lần, **Huỷ** dừng cả video đang lồng dở (video đó quay về chưa xử lý); **Xoá quy trình** nằm cuối khung Chỉnh sửa. Quy trình kiểu "sau khi lấy video xong" mà bước 1 không tự chạy thì thẻ có cảnh báo.
+- **Nguồn video:** ở tab **Lịch**, dòng quy trình → Chỉnh sửa → "Nguồn video và lịch" (và "Lấy video từ kênh" cho các kênh tự lấy về mỗi lần chạy, video của những kênh này luôn được tính vào nguồn): tick cả nền tảng ("Tất cả TikTok") hoặc từng kênh trong Kho; không tick gì là cả Kho. Mỗi lần chạy chỉ lấy video **đã có file trong Kho và chưa xử lý thành công**: chưa chạy bao giờ, hoặc đã lỗi mà chưa thử quá 3 lần (xem "Dấu quy trình" ở mục Kho). Video đang chạy, tạm dừng hoặc đã xong thì không lấy, nên một video không bị xử lý hai lần kể cả khi hai quy trình cùng nguồn. Lấy tối đa N video mỗi lần (1–50), **cũ nhất trước**.
+- **Lịch:** bật "Tự chạy" rồi chọn kiểu: *hằng ngày vào giờ* (mặc định), *cứ sau N giờ*, hoặc *sau khi "Chỉ lấy video về Kho" chạy xong* (chỉ dành cho ai vẫn dùng mục lấy video riêng; quy trình có bước lấy video từ kênh của chính nó thì không cần). Nút **Chạy ngay** chạy tay một lần, **Huỷ** dừng cả video đang lồng dở (video đó quay về chưa xử lý); **Xoá quy trình** nằm cuối khung Chỉnh sửa. Quy trình kiểu "sau khi lấy video xong" mà bước 1 không tự chạy thì thẻ có cảnh báo.
 
 Mỗi lần chạy làm lần lượt từng video giống quy trình 1: nhận diện ngôn ngữ (nghe 30 giây đầu; YouTube ưu tiên phụ đề có sẵn) → dịch tên và mô tả → lồng tiếng các ngôn ngữ đã chọn. Kết quả nằm trong **Lịch sử quy trình** ở tab Quy trình như mọi tác vụ khác; video trong danh sách "Video trong Kho" ghi "Quy trình theo lịch: <tên>". **Mỗi lúc chỉ một quy trình chạy** (máy cá nhân, ffmpeg và nhận dạng giọng nặng); quy trình đến hạn lúc máy bận thì chờ tới lượt.
 

@@ -12,6 +12,8 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
+import subprocess
 import threading
 import time
 import unicodedata
@@ -225,6 +227,57 @@ def set_flow(item_id: str, status: str | None, job_id: str | None = None, langs:
     return True
 
 
+def tag_profile(item_id: str, profile_id: str) -> None:
+    """Gắn kênh đã lưu vào một mục Kho (chỉ khi chưa có)."""
+    try:
+        with _index_lock:
+            items = _load_index()
+            item = next((i for i in items if i.get("id") == item_id), None)
+            if item and not item.get("profile_id"):
+                item["profile_id"] = profile_id
+                _save_index(items)
+    except Exception:
+        pass                                              # chỉ là gợi ý lọc, không làm hỏng crawl
+
+
+PRODUCT_PLATFORM = "ClipNest"
+PRODUCT_GROUP = "Thành phẩm"
+
+
+def add_product(src: Path, title: str, workflow: str, source_id: str, duration: float | None = None, job_id: str | None = None) -> dict:
+    """Lưu video thành phẩm của một quy trình vào Kho (ClipNest / Thành phẩm: <tên quy trình>). Mục mang dấu `flow` đã xong
+    và `product` nên không bao giờ bị quy trình nào lấy xử lý lại."""
+    require_library()
+    item_id = uuid.uuid4().hex[:12]
+    rel = _rel_for(PRODUCT_PLATFORM, f"{PRODUCT_GROUP}: {workflow}", title or "video", "mp4", item_id)
+    dest = LIBRARY_DIR / rel
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        os.link(src, dest)                                # cùng ổ đĩa thì không tốn thêm dung lượng
+    except OSError:
+        shutil.copyfile(src, dest)
+    thumb = dest.with_suffix(".jpg")
+    ffmpeg = shutil.which("ffmpeg")
+    has_thumb = bool(ffmpeg) and subprocess.run(
+        [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-ss", "0.5", "-i", str(dest), "-frames:v", "1", "-vf", "scale=480:-2", str(thumb)],
+        capture_output=True).returncode == 0 and thumb.is_file()
+    now = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime())
+    item = {
+        "id": item_id, "key": f"local:{item_id}", "url": "", "platform": PRODUCT_PLATFORM, "title": (title or "video")[:300],
+        "channel": f"{PRODUCT_GROUP}: {workflow}"[:120], "channel_url": None, "description": "", "duration": duration, "height": None,
+        "ext": "mp4", "audio_rel": None, "audio_ext": None, "rel": rel,
+        "thumb_rel": thumb.relative_to(LIBRARY_DIR).as_posix() if has_thumb else None,
+        "size": dest.stat().st_size, "added_at": now,
+        "flow": {"status": "done", "job_id": job_id, "langs": [], "error": None, "at": now, "by": workflow[:80], "attempts": 1},
+        "product": {"workflow": workflow[:80], "source_id": source_id},
+    }
+    with _index_lock:
+        items = _load_index()
+        items.append(item)
+        _save_index(items)
+    return public_item(item)
+
+
 def public_item(item: dict) -> dict:
     """Mục gửi về trình duyệt: không lộ đường dẫn trên đĩa."""
     p = _file_path(item)
@@ -238,6 +291,8 @@ def public_item(item: dict) -> dict:
         "split": bool(item.get("audio_rel")), "audio_ext": item.get("audio_ext"),
         "missing": not p.is_file() or (ap is not None and not ap.is_file()),
         "flow": _public_flow(item),
+        "profile_id": item.get("profile_id"),
+        "product": (item.get("product") or {}).get("workflow") or None,   # thành phẩm của một quy trình theo lịch (tên quy trình)
     }
 
 
@@ -376,7 +431,7 @@ def _download_stream(url: str, headers: dict | None, dest: Path, job: dict, lo: 
     return done
 
 
-def _run_job(job_id: str, url: str, platform: str, key: str) -> None:
+def _run_job(job_id: str, url: str, platform: str, key: str, profile_id: str | None = None) -> None:
     job = _jobs[job_id]
     parts = []   # file .part đang ghi dở: xoá hết khi lỗi/huỷ
     try:
@@ -434,6 +489,8 @@ def _run_job(job_id: str, url: str, platform: str, key: str) -> None:
                 "size": size,
                 "added_at": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime()),
             }
+            if profile_id:
+                item["profile_id"] = profile_id            # kênh đã lưu mà video được lấy về từ đó (crawl)
             with _index_lock:
                 items = _load_index()
                 items.append(item)
@@ -615,14 +672,17 @@ def _run_crawl(crawl_id: str, profile: dict) -> None:
                 c["errors"].append({"title": title, "error": str(e.detail)})
                 c["done"] += 1
                 continue
-            if find_by_key(key):
+            existing = find_by_key(key)
+            if existing:
+                if not existing.get("profile_id"):
+                    tag_profile(existing["id"], profile["id"])   # video đã có từ trước: gắn thêm kênh để quy trình theo lịch lọc theo kênh
                 c["skipped"] += 1
                 c["done"] += 1
                 continue
             job_id, reused = _new_job(url, platform, key)
             c["job_id"] = job_id
             if not reused:
-                _run_job(job_id, url, platform, key)        # chạy ngay trong luồng crawl: lần lượt từng video
+                _run_job(job_id, url, platform, key, profile["id"])   # chạy ngay trong luồng crawl: lần lượt từng video
             else:                                           # đang được lưu ở nơi khác: chờ xong
                 while _jobs.get(job_id, {}).get("status") in ACTIVE_STATUSES and not c["cancel"]:
                     time.sleep(1)

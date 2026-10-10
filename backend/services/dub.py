@@ -10,16 +10,18 @@ import re
 import shutil
 import subprocess
 import threading
+import time
+import uuid
 import wave
 import zipfile
 
-from backend.schemas import DubJob, EditRegion, SubStyle
+from backend.schemas import DubJob, EditJob, EditLogo, EditRegion, EditSource, SubStyle
 from backend.services import burnsub
-from backend.services.editor import _region_filter
+from backend.services.editor import _build_ffmpeg, _region_filter
 from backend.services import library
 from fastapi import HTTPException
 
-from backend.services.jobs import FFMPEG, _check_cancel, _edit_jobs, _new_job, _purge_job, _require_editor, _resolve_source, _save_job, _ffmpeg_filters, _ffmpeg_in, _probe, _run_proc, _srt_time
+from backend.services.jobs import EDIT_DIR, FFMPEG, _check_cancel, _edit_jobs, _edit_lock, _edit_uploads, _new_job, _purge_job, _require_editor, _resolve_source, _save_job, _ffmpeg_filters, _ffmpeg_in, _probe, _run_proc, _srt_time
 from backend.services.stt import WHISPER_BIN, _stt_api_configured, _transcribe, _whisper_model_path
 from backend.services.translate import translate_texts
 
@@ -475,10 +477,15 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
             if proc.returncode != 0:
                 raise RuntimeError("ffmpeg lỗi khi ghép: " + (err or "")[-200:])
             files["video"] = (job_dir / "dub.mp4", f"{base}.long_tieng.mp4")
+            if req.render and req.auto_edit:
+                note = _auto_edit(job, job_dir, req.auto_edit, job_dir / "dub.mp4", base, files)
+                if note:
+                    job["edit_error"] = note
         job["files"] = files
         job["files_public"] = [{"key": k, "name": nm} for k, (_, nm) in files.items()]
         job["result"] = {"src_lang": src_lang, "langs": src_item + [{"code": l, "name": lab} for l, _, lab, _ in done_tracks],
-                         "lines": len(cues), "has_video": want_video}
+                         "lines": len(cues), "has_video": want_video, "has_edited": "video-edited" in files,
+                         "edit_error": job.get("edit_error")}
         job.update(status="done", percent=100.0, stage="Hoàn tất")
         _save_job(job)
     except Exception as e:
@@ -490,6 +497,61 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
     finally:
         if job.get("purge"):                    # người dùng đã yêu cầu xoá khi tác vụ còn chạy
             _purge_job(job)
+
+
+# ---------------------------------------------------------------- chỉnh sửa tự động sau khi dựng video
+def _saved_logo_upload() -> str | None:
+    """Đăng ký logo mặc định (data/logo/default.*, lưu ở tab Chỉnh sửa) như một file tải lên; None nếu chưa có logo."""
+    logo = next((p for p in sorted((EDIT_DIR.parent / "logo").glob("default.*")) if p.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp")), None)
+    if logo is None:
+        return None
+    uid = uuid.uuid4().hex[:12]
+    dst = EDIT_DIR / "uploads" / f"{uid}{logo.suffix.lower()}"
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(logo, dst)
+    with _edit_lock:
+        _edit_uploads[uid] = {"path": str(dst), "created": time.time()}
+    return uid
+
+
+def _auto_edit(job: dict, job_dir: Path, cfg, video: Path, base: str, files: dict) -> str | None:
+    """Chỉnh sửa tự động bản video vừa dựng (cắt đầu/cuối, logo, watermark, che vùng cố định) bằng đúng bộ dựng lệnh của tab
+    Chỉnh sửa. Lỗi ở bước này không làm hỏng tác vụ: giữ bản vừa dựng và trả thông báo lỗi để hiện ở kết quả."""
+    try:
+        _check_cancel(job)
+        job["stage"] = "Đang chỉnh sửa tự động (logo, che vùng, cắt)..."
+        info = _probe(str(video))
+        total = info.get("duration") or 0
+        start = float(cfg.trim_start or 0)
+        end = (total - float(cfg.trim_end)) if cfg.trim_end and total else None
+        if total and (start >= total or (end is not None and end <= start + 0.5)):
+            return "Cắt bỏ đầu/cuối quá dài so với video, đã giữ bản gốc."
+        length = (end - start) if end is not None else ((total - start) if start and total else None)
+        logo = None
+        if cfg.logo:
+            uid = _saved_logo_upload()
+            if uid is None:
+                return "Chưa lưu logo mặc định ở tab Chỉnh sửa nên chưa chèn được logo."
+            logo = EditLogo(source=EditSource(kind="upload", ref=uid), position=cfg.logo.position, size=cfg.logo.size, opacity=cfg.logo.opacity)
+        req = EditJob(start=start, end=end, logo=logo, watermark=cfg.watermark, regions=list(cfg.regions), name=base)
+        if not (start or end or logo or cfg.watermark or cfg.regions):
+            return None
+        cmd = _build_ffmpeg(job_dir, req, (str(video), "mp4", info), None, length, info.get("width"), info.get("height"))
+        proc = _run_proc(job, cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, cwd=job_dir)
+        err = proc.communicate()[1]
+        job.pop("proc", None)
+        _check_cancel(job)
+        out = job_dir / "out.mp4"
+        if proc.returncode != 0 or not out.exists():
+            return "Chỉnh sửa tự động lỗi: " + (err or "")[-160:]
+        files["video-edited"] = (out, f"{base}.chinh_sua.mp4")
+        return None
+    except HTTPException as e:
+        return f"Chỉnh sửa tự động lỗi: {e.detail}"
+    except RuntimeError:
+        raise                                                    # huỷ: để _run_dub_job xử lý như mọi bước khác
+    except Exception as e:
+        return f"Chỉnh sửa tự động lỗi: {str(e)[:160]}"
 
 
 # ---------------------------------------------------------------- dấu quy trình của mục Kho

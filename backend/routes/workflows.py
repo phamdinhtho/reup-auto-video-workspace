@@ -18,7 +18,8 @@ async def api_workflows_list():
 @router.post("/api/workflows")
 async def api_workflows_create(req: WorkflowCreate):
     schedule = req.schedule.model_dump(exclude_none=True) if req.schedule else None
-    return await run_in_threadpool(wfs.create, req.name, req.options, req.sources, req.limit, schedule)
+    crawl = req.crawl.model_dump() if req.crawl else None
+    return await run_in_threadpool(wfs.create, req.name, req.options, req.sources, req.limit, schedule, crawl)
 
 
 @router.put("/api/workflows/{wf_id}")
@@ -26,6 +27,7 @@ async def api_workflows_update(wf_id: str, req: WorkflowUpdate):
     patch = {
         "name": req.name, "options": req.options, "sources": req.sources, "limit": req.limit,
         "schedule": req.schedule.model_dump(exclude_none=True) if req.schedule else None,
+        "crawl": req.crawl.model_dump() if req.crawl else None,
     }
     return await run_in_threadpool(wfs.update, wf_id, patch)
 

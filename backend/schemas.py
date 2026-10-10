@@ -183,6 +183,22 @@ class CoverSubs(BaseModel):
     height: float = Field(0.16, ge=0.05, le=0.5)        # chiều cao dải che, tỉ lệ chiều cao khung hình
 
 
+class AutoEditLogo(BaseModel):
+    """Logo mặc định (đã lưu ở tab Chỉnh sửa) tự chèn vào video thành phẩm."""
+    position: Literal["tl", "tr", "bl", "br"] = "br"
+    size: float = Field(15, ge=3, le=60)        # % chiều rộng video
+    opacity: float = Field(1.0, ge=0.1, le=1)
+
+
+class AutoEdit(BaseModel):
+    """Chỉnh sửa tự động sau khi dựng video lồng tiếng (quy trình theo lịch): cắt đầu/cuối, logo, chữ watermark, che vùng cố định."""
+    trim_start: float = Field(0, ge=0, le=600)  # giây cắt bỏ ở đầu
+    trim_end: float = Field(0, ge=0, le=600)    # giây cắt bỏ ở cuối
+    logo: AutoEditLogo | None = None
+    watermark: EditWatermark | None = None
+    regions: list[EditRegion] = Field(default_factory=list, max_length=6)
+
+
 class DubJob(BaseModel):
     video: EditSource | None = None
     audio: EditSource | None = None
@@ -201,6 +217,7 @@ class DubJob(BaseModel):
     srt_facebook: bool = False              # đặt tên file .srt theo chuẩn Facebook: <tên>.vi_VN.srt
     burn_subs: bool = False                 # khi render: đốt phụ đề của ngôn ngữ đầu tiên lên hình
     cover_subs: CoverSubs | None = None     # khi render: che dải phụ đề cứng có sẵn của video gốc (trước khi đốt phụ đề mới)
+    auto_edit: AutoEdit | None = None       # khi render: chỉnh sửa tự động bản video vừa dựng, kết quả là file "video-edited"
     sub_style: SubStyle | None = None       # kiểu chữ của phụ đề cứng (mặc định nếu không gửi)
     music: EditSource | None = None         # nhạc nền (file tải lên): trộn vào mọi bản tiếng lồng, lặp lại cho đủ độ dài
     music_volume: float = Field(0.25, ge=0, le=1)   # âm lượng nhạc nền so với giọng đọc
@@ -241,6 +258,8 @@ class WorkflowOptions(BaseModel):
     hard_subs: bool = False                 # video gốc đã có phụ đề in trên hình
     hard_sub_lang: str | None = Field(None, pattern=r"^[A-Za-z]{2,3}(-[A-Za-z]{2,4})?$")   # ngôn ngữ của phụ đề đó (None = giống tiếng nói)
     cover: CoverSubs | None = None          # che phụ đề cứng gốc (cần hard_subs và render)
+    auto_edit: AutoEdit | None = None       # chỉnh sửa tự động sau khi dựng video (cần render)
+    save_product: bool = True               # lưu video thành phẩm cuối (bản đã chỉnh sửa nếu có) vào Kho: ClipNest / Thành phẩm
 
 
 class WorkflowSchedule(BaseModel):
@@ -250,12 +269,19 @@ class WorkflowSchedule(BaseModel):
     at: str | None = Field(None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
 
 
+class WorkflowCrawl(BaseModel):
+    """Bước lấy video mới từ kênh đã lưu (crawl) chạy ngay trước khi xử lý, mỗi lần quy trình chạy."""
+    profiles: list[str] = Field(default_factory=list, max_length=20)   # mã kênh đã lưu (tab Kênh đã lưu)
+    limit: int = Field(20, ge=1, le=50)                                  # số video mới nhất của mỗi kênh
+
+
 class WorkflowCreate(BaseModel):
     name: str = Field(min_length=1, max_length=60)
     options: WorkflowOptions
     sources: list[str] = Field(default_factory=list, max_length=100)   # "Nền tảng" hoặc "Nền tảng/Kênh"; rỗng = cả Kho
     limit: int = Field(5, ge=1, le=50)                                  # số video tối đa mỗi lần chạy
     schedule: WorkflowSchedule | None = None
+    crawl: WorkflowCrawl | None = None
 
 
 class WorkflowUpdate(BaseModel):
@@ -264,3 +290,4 @@ class WorkflowUpdate(BaseModel):
     sources: list[str] | None = Field(None, max_length=100)
     limit: int | None = Field(None, ge=1, le=50)
     schedule: WorkflowSchedule | None = None
+    crawl: WorkflowCrawl | None = None
