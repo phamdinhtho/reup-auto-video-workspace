@@ -112,6 +112,23 @@ class EditLogo(BaseModel):
     opacity: float = 1.0
 
 
+class WatermarkText(BaseModel):
+    """Chữ watermark: nội dung và kiểu chữ (font chỉ nhận tên trong services/burnsub.FONT_FILES)."""
+    text: str = Field(min_length=1, max_length=80)
+    font: Literal["Arial", "Arial Black", "Verdana", "Tahoma", "Georgia", "Times New Roman", "Trebuchet MS"] = "Arial"
+    color: str = Field("#FFFFFF", pattern=_HEX)
+    outline_color: str = Field("#000000", pattern=_HEX)
+    outline: float = Field(2.0, ge=0, le=6)
+    bold: bool = True
+
+
+class EditWatermark(WatermarkText):
+    x: float = Field(0.04, ge=0, le=1)        # vị trí trên phần còn trống, như logo
+    y: float = Field(0.95, ge=0, le=1)
+    size: float = Field(25, ge=3, le=80)      # % chiều rộng video
+    opacity: float = Field(0.8, ge=0.1, le=1)
+
+
 class EditRegion(BaseModel):
     """Vùng chữ gốc cần che/xoá, toạ độ theo tỉ lệ 0..1 của khung hình."""
     x: float = Field(ge=0, le=1)
@@ -138,6 +155,7 @@ class EditJob(BaseModel):
     mute: bool = False                 # xuất video không có âm thanh
     subtitles: EditSubtitles | None = None
     logo: EditLogo | None = None
+    watermark: EditWatermark | None = None    # chữ in lên hình (vẽ bằng Pillow, chồng như logo)
     regions: list[EditRegion] = Field(default_factory=list, max_length=6)    # che/xoá chữ gốc, chạy trước phụ đề và logo
     name: str = "video"
 

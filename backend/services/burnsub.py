@@ -87,6 +87,32 @@ def _wrap(draw, text: str, font, max_w: int, stroke: int) -> list:
     return [ln for ln in lines if ln.strip()] or [""]
 
 
+def render_text_image(text: str, font_name: str, color: str, outline_color: str, outline: float, bold: bool, out: Path) -> Path:
+    """Vẽ một dòng chữ (watermark) thành PNG trong suốt, cắt sát chữ; ffmpeg sẽ thu về cỡ mong muốn khi chồng lên hình."""
+    from PIL import Image, ImageDraw, ImageFont
+
+    text = " ".join(str(text).split())[:80]
+    if not text:
+        raise RuntimeError("Chưa có chữ để vẽ watermark.")
+    path, fake_bold = font_path(font_name, bold)
+    if not path:
+        raise RuntimeError("Không tìm thấy font để vẽ watermark.")
+    px = 110                                            # vẽ lớn rồi thu nhỏ để nét mịn
+    font = ImageFont.truetype(path, px)
+    stroke = round(px * min(max(outline, 0), 6) * 0.04)
+    if fake_bold:
+        stroke = max(stroke, 2)
+    probe = ImageDraw.Draw(Image.new("RGBA", (8, 8)))
+    l, t, r, b = probe.textbbox((0, 0), text, font=font, stroke_width=stroke)
+    pad = stroke + 6
+    img = Image.new("RGBA", (r - l + 2 * pad, b - t + 2 * pad), (0, 0, 0, 0))
+    ImageDraw.Draw(img).text((pad - l, pad - t), text, font=font, fill=_rgb(color),
+                             stroke_width=stroke, stroke_fill=_rgb(outline_color))
+    out.parent.mkdir(parents=True, exist_ok=True)
+    img.save(out, compress_level=1)
+    return out
+
+
 def parse_srt(path: Path) -> list:
     """Đọc file .srt thành [[bắt đầu, độ dài, chữ], ...] (giây)."""
     import re

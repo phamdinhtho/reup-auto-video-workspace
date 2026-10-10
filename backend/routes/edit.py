@@ -4,15 +4,16 @@ import os
 from pathlib import Path
 import re
 import shutil
+import tempfile
 import threading
 import time
 import uuid
 
 from fastapi import APIRouter, HTTPException, Query, Request as HTTPRequest
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 
-from backend.schemas import ComposeJob, DetectRegions, EditJob
+from backend.schemas import ComposeJob, DetectRegions, EditJob, WatermarkText
 from backend.services.detect import detect_regions
 from backend.services.dub import srt_locale
 from backend.services.editor import EDIT_IMAGE_EXTS, EDIT_UPLOAD_EXTS, EDIT_UPLOAD_MAX, _build_compose, _build_ffmpeg, _run_edit_job
@@ -178,7 +179,7 @@ async def api_edit_create(req: EditJob):
     if req.logo and v and req.logo.source.kind != "upload":
         raise HTTPException(400, "Logo phải là ảnh tải lên")
     burn_sub = bool(req.subtitles and req.subtitles.mode == "burn")
-    if (req.logo or req.regions or burn_sub) and v:
+    if (req.logo or req.regions or burn_sub or req.watermark) and v:
         vinfo = v[2]
         if vinfo is None:                                   # nguồn là link: hỏi ffprobe để biết chiều rộng hình
             try:
@@ -203,6 +204,22 @@ async def api_edit_create(req: EditJob):
         _edit_jobs[jid] = job
     threading.Thread(target=_run_edit_job, args=(jid, cmd, job_dir, length), daemon=True).start()
     return {"id": jid}
+
+
+@router.post("/api/edit/watermark/preview")
+async def api_edit_watermark_preview(req: WatermarkText):
+    """Ảnh PNG của chữ watermark (cùng bản vẽ dùng khi xuất) để hiện xem trước trong trình chỉnh sửa."""
+    _require_editor()
+    if not burnsub.available():
+        raise HTTPException(400, "Watermark chữ cần Pillow (pip install -r requirements-local.txt).")
+    with tempfile.TemporaryDirectory() as d:
+        try:
+            png = await run_in_threadpool(burnsub.render_text_image, req.text, req.font, req.color, req.outline_color,
+                                          req.outline, req.bold, Path(d) / "wm.png")
+        except RuntimeError as e:
+            raise HTTPException(400, str(e))
+        data = png.read_bytes()
+    return Response(data, media_type="image/png", headers={"Cache-Control": "no-store"})
 
 
 @router.post("/api/edit/detect-regions")

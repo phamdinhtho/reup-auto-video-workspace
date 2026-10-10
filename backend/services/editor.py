@@ -180,11 +180,21 @@ def _build_ffmpeg(job_dir: Path, req: EditJob, v, a, length: float | None, width
         raise HTTPException(400, "Máy chưa đốt được phụ đề cứng (thiếu Pillow và libass của ffmpeg). Hãy chọn phụ đề mềm hoặc xuất file .srt riêng.")
 
     # Đầu vào phụ: logo rồi phụ đề mềm
-    logo_idx = sub_idx = None
+    logo_idx = sub_idx = wm_idx = None
     if req.logo:
         lp = _resolve_source(req.logo.source)
         cmd += ["-loop", "1", "-i", lp[0]]
         logo_idx, n = n, n + 1
+    if req.watermark:
+        if not burnsub.available():
+            raise HTTPException(400, "Watermark chữ cần Pillow (pip install -r requirements-local.txt).")
+        wm = req.watermark
+        try:
+            png = burnsub.render_text_image(wm.text, wm.font, wm.color, wm.outline_color, wm.outline, wm.bold, job_dir / "wm.png")
+        except RuntimeError as e:
+            raise HTTPException(400, str(e))
+        cmd += ["-loop", "1", "-i", str(png)]
+        wm_idx, n = n, n + 1
     if req.subtitles and not sidecar:
         srt = job_dir / "subs.srt"
         if _write_srt(srt, req.subtitles.cues, req.start, length) == 0:
@@ -217,19 +227,28 @@ def _build_ffmpeg(job_dir: Path, req: EditJob, v, a, length: float | None, width
     elif burn:
         steps.append(f"{src}subtitles=subs.srt[bg]")
         src = "[bg]"
+    # Các lớp chồng lên hình (logo rồi watermark chữ): (đầu vào, % chiều rộng, x, y, độ đậm)
+    w = width or 1280
+    overlays = []
     if req.logo:
-        w = width or 1280
-        lw = max(16, round(w * min(max(req.logo.size, 3), 60) / 100 / 2) * 2)
         m = max(4, round(w * 0.02))
         x = f"{m}" if req.logo.position in ("tl", "bl") else f"W-w-{m}"
         y = f"{m}" if req.logo.position in ("tl", "tr") else f"H-h-{m}"
         if req.logo.x is not None and req.logo.y is not None:
             x = f"(W-w)*{min(max(req.logo.x, 0), 1):.4f}"
             y = f"(H-h)*{min(max(req.logo.y, 0), 1):.4f}"
-        op = min(max(req.logo.opacity, 0.1), 1.0)
-        steps.append(f"[{logo_idx}:v]scale={lw}:-1,format=rgba,colorchannelmixer=aa={op:.2f}[lg]")
-        steps.append(f"{src}[lg]overlay={x}:{y}:shortest=1[vout]")
-        src = "[vout]"
+        overlays.append((logo_idx, min(max(req.logo.size, 3), 60), x, y, req.logo.opacity))
+    if req.watermark:
+        wm = req.watermark
+        overlays.append((wm_idx, min(max(wm.size, 3), 80), f"(W-w)*{wm.x:.4f}", f"(H-h)*{wm.y:.4f}", wm.opacity))
+    if overlays:
+        for k, (idx, size, x, y, opacity) in enumerate(overlays):
+            lw = max(16, round(w * size / 100 / 2) * 2)
+            op = min(max(opacity, 0.1), 1.0)
+            label = "[vout]" if k == len(overlays) - 1 else f"[ov{k}]"
+            steps.append(f"[{idx}:v]scale={lw}:-1,format=rgba,colorchannelmixer=aa={op:.2f}[lg{k}]")
+            steps.append(f"{src}[lg{k}]overlay={x}:{y}:shortest=1{label}")
+            src = label
     elif steps:
         steps[-1] = steps[-1].rsplit("[", 1)[0] + "[vout]"     # bước cuối đặt nhãn đầu ra
         src = "[vout]"
