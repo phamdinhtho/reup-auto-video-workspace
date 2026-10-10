@@ -855,6 +855,8 @@ body:has(dialog[open]) #toast { top: 8px; }
 .sc-run .btn.lg { min-width: 200px; justify-content: center; }
 .sc-run .btn .ico { width: 18px; height: 18px; }
 .sc-h { font-size: 15px; margin: 24px 0 8px; }
+.sc-hhead { align-items: baseline; }
+.sc-hhead .sc-h { margin-right: auto; }
 #sc-status:empty { display: none; }
 #sc-status { margin-top: 14px; display: flex; flex-direction: column; gap: 6px; }
 .sc-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; }

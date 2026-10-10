@@ -27,6 +27,16 @@ async def api_schedule_run():
     return await run_in_threadpool(sch.run_now, "manual")
 
 
+@router.delete("/api/schedule/history")
+async def api_schedule_history_clear():
+    return await run_in_threadpool(sch.delete_history, None)
+
+
+@router.delete("/api/schedule/history/{run_id}")
+async def api_schedule_history_delete(run_id: str):
+    return await run_in_threadpool(sch.delete_history, run_id)
+
+
 @router.delete("/api/schedule/run")
 async def api_schedule_cancel():
     if not sch.cancel_run():

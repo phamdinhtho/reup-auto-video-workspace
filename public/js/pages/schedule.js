@@ -148,6 +148,7 @@ function renderHistory() {
   const box = $("sc-history");
   box.textContent = "";
   const h = sc.state.history;
+  $("sc-history-clear").hidden = !h.length;
   if (!h.length) {
     const e = document.createElement("div");
     e.className = "hint";
@@ -166,10 +167,30 @@ function renderHistory() {
     const res = document.createElement("span");
     res.className = "sc-st";
     res.textContent = `${SC_STATUS[r.status] || r.status} · ${r.items.length} kênh · ${countsText(r)}`;
-    row.append(when, how, res);
+    const x = iconButton("ui-x", "", "btn secondary small");
+    x.setAttribute("aria-label", "Xoá lần chạy này khỏi lịch sử");
+    x.title = "Xoá khỏi lịch sử";
+    x.querySelector("span").remove();
+    x.addEventListener("click", () => scHistoryDelete(r.id));
+    row.append(when, how, res, x);
     box.appendChild(row);
   }
 }
+
+async function scHistoryDelete(id) {
+  try {
+    const res = await fetch(id ? `/api/schedule/history/${encodeURIComponent(id)}` : "/api/schedule/history", { method: "DELETE" });
+    const d = await jsonOrEmpty(res);
+    if (!res.ok) throw new Error(typeof d.detail === "string" ? d.detail : "Không xoá được");
+    sc.state = d;
+    renderSchedule();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+$("sc-history-clear").addEventListener("click", () => {
+  if (confirm("Xoá toàn bộ lịch sử lấy video? Video đã lưu trong Kho không bị ảnh hưởng.")) scHistoryDelete(null);
+});
 
 function renderSchedule() {
   renderStatus();

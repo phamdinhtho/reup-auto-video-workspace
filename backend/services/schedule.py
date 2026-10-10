@@ -214,6 +214,16 @@ def run_now(trigger: str = "manual") -> dict:
     return result
 
 
+def delete_history(run_id: str | None = None) -> dict:
+    """Xoá một lần chạy khỏi lịch sử (hoặc cả lịch sử khi không có mã). Không đụng tới lần chạy đang diễn ra."""
+    lib.require_library()
+    with _lock:
+        state = _load_state()
+        state["history"] = [] if run_id is None else [r for r in state["history"] if r.get("id") != run_id]
+        _save_state(state)
+    return get_overview()
+
+
 def cancel_run() -> bool:
     with _lock:
         if _current and _current["status"] == "running":
