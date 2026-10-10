@@ -424,6 +424,48 @@ def start_save(url: str) -> dict:
     return {"status": "started", "job_id": job_id}
 
 
+BATCH_MAX = 50                # tối đa link mỗi lần dán
+
+
+def _run_batch(todo: list) -> None:
+    """Lưu lần lượt từng video của một lô (không song song, nghỉ giữa các video) để nền tảng không chặn."""
+    for n, (job_id, url, platform, key) in enumerate(todo):
+        if n:
+            time.sleep(CRAWL_PAUSE)
+        _run_job(job_id, url, platform, key)   # tác vụ đã bị huỷ thì _run_job tự thoát ngay
+
+
+def start_batch(urls: list) -> list:
+    """Nhận nhiều link trang video, lưu vào kho. Trả kết quả từng link: exists / started / error.
+    Link đã có trong kho hoặc đang lưu thì không tải lại; link lỗi không chặn các link còn lại."""
+    require_library()
+    results, todo, seen = [], [], set()
+    for raw in urls[:BATCH_MAX]:
+        url = (raw or "").strip()
+        if not url or url in seen:
+            continue
+        seen.add(url)
+        if len(url) > 2000:
+            results.append({"url": url[:200], "status": "error", "error": "Link quá dài"})
+            continue
+        try:
+            platform, key = _check_link(url)
+        except HTTPException as e:
+            results.append({"url": url, "status": "error", "error": str(e.detail)})
+            continue
+        existing = find_by_key(key)
+        if existing:
+            results.append({"url": url, "status": "exists", "title": existing.get("title")})
+            continue
+        job_id, reused = _new_job(url, platform, key)
+        if not reused:
+            todo.append((job_id, url, platform, key))
+        results.append({"url": url, "status": "started", "job_id": job_id, "platform": platform})
+    if todo:
+        threading.Thread(target=_run_batch, args=(todo,), daemon=True).start()
+    return results
+
+
 def job_state(job_id: str) -> dict | None:
     j = _jobs.get(job_id)
     if not j:

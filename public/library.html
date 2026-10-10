@@ -35,6 +35,15 @@
             <div id="library-panel">
               <div id="lib-off" class="error">Kho đang tắt (LIBRARY=0).</div>
               <div id="lib-body">
+                <details id="lib-add" class="lib-add" open>
+                  <summary>Thêm video bằng link</summary>
+                  <textarea id="lib-urls" rows="4" placeholder="Dán link video, mỗi dòng một link (YouTube, TikTok, Facebook, Douyin, Bilibili). Tối đa 50 link mỗi lần." aria-label="Danh sách link video" autocomplete="off" spellcheck="false"></textarea>
+                  <div class="set-actions">
+                    <button id="lib-add-btn" class="btn" type="button">Lưu vào kho</button>
+                  </div>
+                  <div id="lib-add-note" class="hint" aria-live="polite"></div>
+                  <div id="lib-add-result"></div>
+                </details>
                 <div id="lib-toolbar">
                   <div class="lib-filters">
                     <input id="lib-q" class="text-input" type="search" placeholder="Tìm theo tiêu đề hoặc kênh" aria-label="Tìm trong kho" autocomplete="off">

@@ -698,6 +698,12 @@ body:has(dialog[open]) #toast { top: 8px; }
 }
 
 /* ---------- Kho ---------- */
+.lib-add { margin-bottom: 16px; }
+.lib-add > summary { cursor: pointer; font-weight: 600; margin-bottom: 8px; }
+.lib-add textarea { font-size: 14px; }
+.lib-add .set-actions { margin-top: 8px; }
+#lib-add-result { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+#lib-add-result:empty { display: none; }
 #lib-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 #lib-toolbar .lib-filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; flex: 1; min-width: 220px; }
 #lib-toolbar input[type="search"] { flex: 1; min-width: 180px; width: auto; height: 40px; }
@@ -709,7 +715,7 @@ body:has(dialog[open]) #toast { top: 8px; }
 .lib-job .lj-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lib-job .lj-state { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
 .lib-meta { font-size: 12px; color: var(--muted); }
-.lib-missing { color: var(--error-text); }
+.lib-missing, .lib-job .lj-state.lib-missing { color: var(--error-text); }
 .vcard .tb .no-thumb-lib { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #aaa; font-size: 12px; }
 .lp-video { display: block; width: 100%; max-height: 70vh; background: #000; border-radius: 10px; }
 #lib-folder { margin-top: 18px; }

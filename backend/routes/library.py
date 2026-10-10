@@ -7,7 +7,7 @@ from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import FileResponse
 
 from backend.config import ROOT
-from backend.schemas import LibraryCheck, LibraryCrawl, LibrarySave
+from backend.schemas import LibraryBatch, LibraryCheck, LibraryCrawl, LibrarySave
 from backend.services import library as lib
 from backend.services.platforms import detect_platform
 from backend.services.profiles import PROFILE_LIST_UNSUPPORTED, _load_profiles
@@ -38,6 +38,12 @@ async def api_library_list():
 @router.post("/api/library")
 async def api_library_save(req: LibrarySave):
     return lib.start_save(req.url.strip())
+
+
+@router.post("/api/library/batch")
+async def api_library_batch(req: LibraryBatch):
+    """Dán nhiều link video, lưu lần lượt vào kho. Chỉ nhận link trang video của nền tảng được hỗ trợ."""
+    return {"results": lib.start_batch(req.urls)}
 
 
 @router.post("/api/library/check")
