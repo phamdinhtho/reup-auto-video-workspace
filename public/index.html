@@ -3,14 +3,15 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Dán link YouTube, TikTok, Facebook, Douyin hoặc Bilibili để xem thông tin và tải video tối đa 1080p.">
-  <title>Quy trình · ClipNest</title>
+  <meta name="description" content="Tổng quan ClipNest: chạy lấy video mới một nút, xem kho và việc đang chạy.">
+  <title>Tổng quan · ClipNest</title>
   <link rel="stylesheet" href="css/styles.css">
   <script>
-    try { const t = localStorage.getItem("clipnest-theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch {}
+    // Mặc định giao diện tối; chỉ chuyển sang sáng khi người dùng đã chọn
+    try { document.documentElement.dataset.theme = localStorage.getItem("clipnest-theme") === "light" ? "light" : "dark"; } catch { document.documentElement.dataset.theme = "dark"; }
   </script>
 </head>
-<body data-page="flow">
+<body data-page="overview">
   <div class="app">
     <script src="js/templates/shell.js"></script>
 
@@ -18,150 +19,57 @@
       <div class="wrap">
         <header class="page-head">
           <div class="page-head-text">
-            <h1 id="page-title">Quy trình</h1>
-            <p id="page-desc">Dán một link để tự dịch tên, mô tả và lồng tiếng sang nhiều ngôn ngữ, hoặc ghép tiếng có sẵn vào video khác.</p>
+            <h1 id="page-title">Tổng quan</h1>
+            <p id="page-desc">Một nút để lấy video mới về kho, theo dõi việc đang chạy và mở nhanh các công cụ.</p>
           </div>
-            <div id="platforms" class="platforms" aria-label="Nền tảng được hỗ trợ">
-              <span class="chip" data-platform="youtube"><svg class="logo" aria-hidden="true"><use href="img/icons.svg?v=3#youtube"/></svg>YouTube</span>
-              <span class="chip" data-platform="tiktok"><svg class="logo" aria-hidden="true"><use href="img/icons.svg?v=3#tiktok"/></svg>TikTok</span>
-              <span class="chip" data-platform="facebook"><svg class="logo" aria-hidden="true"><use href="img/icons.svg?v=3#facebook"/></svg>Facebook</span>
-              <span class="chip" data-platform="douyin"><svg class="logo" aria-hidden="true"><use href="img/icons.svg?v=3#douyin"/></svg>Douyin</span>
-              <span class="chip" data-platform="bilibili"><svg class="logo" aria-hidden="true"><use href="img/icons.svg?v=3#bilibili"/></svg>Bilibili</span>
-              <span class="chip" data-platform="kuaishou"><svg class="logo" aria-hidden="true"><use href="img/icons.svg?v=3#kuaishou"/></svg>Kuaishou <small class="soon">sắp có</small></span>
-            </div>
         </header>
-
-        <div id="ai-warn" class="notice-warn" role="alert"></div>
 
         <main>
           <section id="main-card" class="card">
-
             <div id="pbar" class="pbar" role="progressbar" aria-label="Tiến trình xử lý" aria-busy="true" hidden>
               <div class="pbar-track"><div class="pbar-fill"></div></div>
               <div class="pbar-label hint" aria-live="polite"></div>
             </div>
 
-            <div id="flow-panel">
-              <div id="wf-mode" class="mode-cards" role="radiogroup" aria-label="Chọn quy trình">
-                <label><input type="radio" name="wf-mode" value="reup" checked><span><b>1 · Dịch &amp; lồng tiếng</b><small>Dán một link, nhận bản dịch, tiếng lồng và phụ đề cho nhiều ngôn ngữ.</small></span></label>
-                <label><input type="radio" name="wf-mode" value="swap"><span><b>2 · Ghép tiếng vào video khác</b><small>Lấy tiếng Việt từ một video có sẵn, ghép vào hình của video mới.</small></span></label>
+            <div class="ov-hero">
+              <div class="ov-state" aria-live="polite">
+                <b><span id="ov-dot" class="ov-dot"></span><span id="ov-title">Đang tải...</span></b>
+                <span id="ov-sub" class="hint"></span>
               </div>
-              <div id="wf-reup">
-              <form id="wf-form" autocomplete="off">
-                <div class="input-row">
-                  <div class="input-wrap">
-                    <input id="wf-url" class="text-input" type="url" inputmode="url" placeholder="Dán link video" aria-label="Link video" required>
-                    <div class="input-actions">
-                      <button id="wf-paste" class="paste-btn" type="button" title="Dán từ clipboard" aria-label="Dán từ clipboard">
-                        <svg class="logo" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/></svg>Dán
-                      </button>
-                    </div>
-                  </div>
-                  <button id="wf-run" class="btn lg" type="submit">Chạy quy trình</button>
-                  <button id="wf-pause" class="btn lg secondary" type="button" title="Dừng lại để chạy tiếp sau (giữ các ngôn ngữ đã xong)" hidden>Tạm dừng</button>
-                  <button id="wf-cancel" class="btn lg secondary icon-btn" type="button" aria-label="Huỷ" title="Huỷ" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=3#ui-x"/></svg></button>
-                </div>
-                <div class="panel wf-opts">
-                  <div class="fgroup">
-                    <div class="wf-head"><span class="flabel" id="wf-langs-l">Ngôn ngữ</span>
-                      <span class="wf-quick">
-                        <button id="wf-all" class="linkbtn" type="button">Chọn tất cả</button>
-                        <button id="wf-none" class="linkbtn" type="button">Chỉ tiếng Việt</button>
-                      </span>
-                    </div>
-                    <div id="wf-langs" class="seg" role="group" aria-labelledby="wf-langs-l"></div>
-                  </div>
-                  <div class="wf-head"><span class="flabel" id="wf-gender-l">Giọng đọc</span>
-                    <div id="wf-gender" class="seg" role="radiogroup" aria-labelledby="wf-gender-l">
-                      <label><input type="radio" name="wf-gender" value="Female" checked><span>Nữ</span></label>
-                      <label><input type="radio" name="wf-gender" value="Male"><span>Nam</span></label>
-                    </div>
-                  </div>
-                  <div class="wf-out">
-                    <label class="check"><input id="wf-render" type="checkbox" checked> Xuất video có tiếng lồng</label>
-                    <div id="wf-render-note" class="hint" hidden>Đã tắt render: chỉ xuất file âm thanh (mp3) và phụ đề, không dựng lại video. Dùng khi video gốc đã chuẩn.</div>
-                  </div>
-                  <details class="wf-more">
-                    <summary>Tuỳ chọn khác</summary>
-                    <label class="check"><input id="wf-srt" type="checkbox" checked> Xuất file phụ đề .srt</label>
-                    <label class="check"><input id="wf-burn" type="checkbox"> Phụ đề cứng, in lên hình (cần xuất video)</label>
-                    <div id="wf-burn-note" class="hint" hidden>Chưa dùng được: ffmpeg thiếu libass.</div>
-                    <div class="wf-vi">
-                      <label class="check"><input id="wf-vi-keep" type="checkbox" checked> Video gốc tiếng Việt: giữ tiếng gốc làm mặc định</label>
-                      <select id="wf-vi-default" disabled autocomplete="off" aria-label="Tiếng lồng mặc định khi bỏ giữ tiếng gốc"></select>
-                    </div>
-                  </details>
-                </div>
-              </form>
-              <div id="wf-notes" class="hint"></div>
-              <div id="wf-pbar" class="pbar" role="progressbar" aria-label="Tiến trình quy trình 1" aria-busy="true" hidden>
-                <div class="pbar-track"><div class="pbar-fill"></div></div>
-                <div class="pbar-label hint" aria-live="polite"></div>
-              </div>
-              <ol id="wf-steps" class="wf-steps" hidden>
-                <li><span class="wf-dot"></span><div><b>Lấy thông tin video</b><small></small></div></li>
-                <li><span class="wf-dot"></span><div><b>Nhận diện ngôn ngữ</b><small></small></div></li>
-                <li><span class="wf-dot"></span><div><b>Dịch tên và mô tả</b><small></small></div></li>
-                <li><span class="wf-dot"></span><div><b>Lồng tiếng các ngôn ngữ</b><small></small></div></li>
-              </ol>
-              <div id="wf-preview" class="wf-preview" hidden>
-                <video id="wf-pv-video" controls playsinline preload="metadata"></video>
-                <div id="wf-pv-title" class="wf-pv-title"></div>
-              </div>
-              <div id="wf-error" class="error" role="alert"></div>
-              <div id="wf-result"></div>
-              <section id="wf-history" class="wf-sec" hidden>
-                <h4>Lịch sử quy trình</h4>
-                <div id="wf-history-list" class="wf-hist"></div>
-              </section>
-              </div>
-
-              <div id="wf-swap" hidden>
-                <form id="sw-form" autocomplete="off">
-                  <div class="hint">Lấy âm thanh từ video đã có bản dịch tiếng Việt, ghép vào video hình mới (bỏ tiếng gốc của video mới). Có thể ghép nhiều clip ngắn theo thứ tự.</div>
-                  <div class="panel">
-                    <div class="fgroup"><span class="flabel">Video đã có tiếng Việt (nguồn âm thanh)</span>
-                      <div class="sw-row">
-                        <input id="sw-audio-url" class="text-input" type="url" inputmode="url" placeholder="Dán link video tiếng Việt" aria-label="Link video tiếng Việt">
-                        <label class="btn secondary small sw-file">Hoặc tải file<input id="sw-audio-file" type="file" accept="video/*,audio/*" hidden></label>
-                      </div>
-                      <div id="sw-audio-name" class="hint"></div>
-                    </div>
-                    <div class="fgroup"><span class="flabel">Video hình mới (ghép theo thứ tự, bỏ tiếng gốc)</span>
-                      <div id="sw-clips" class="sw-clips"></div>
-                      <div class="seg"><button id="sw-add" class="btn secondary small" type="button">＋ Thêm clip</button></div>
-                    </div>
-                    <div class="fgroup"><span class="flabel" id="sw-fit-l">Độ dài kết quả</span>
-                      <div id="sw-fit" class="seg" role="radiogroup" aria-labelledby="sw-fit-l">
-                        <label><input type="radio" name="sw-fit" value="audio" checked><span>Theo âm thanh (video ngắn thì giữ khung cuối)</span></label>
-                        <label><input type="radio" name="sw-fit" value="loop"><span>Lặp video cho đủ âm thanh</span></label>
-                        <label><input type="radio" name="sw-fit" value="video"><span>Theo video</span></label>
-                      </div>
-                    </div>
-                  </div>
-                  <div class="input-row sw-run">
-                    <button id="sw-run" class="btn lg" type="submit">Ghép và thay tiếng</button>
-                    <button id="sw-cancel" class="btn lg secondary icon-btn" type="button" aria-label="Huỷ" title="Huỷ" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=3#ui-x"/></svg></button>
-                  </div>
-                </form>
-                <div id="sw-pbar" class="pbar" role="progressbar" aria-label="Tiến trình quy trình 2" aria-busy="true" hidden>
-                  <div class="pbar-track"><div class="pbar-fill"></div></div>
-                  <div class="pbar-label hint" aria-live="polite"></div>
-                </div>
-                <ol id="sw-steps" class="wf-steps" hidden>
-                  <li><span class="wf-dot"></span><div><b>Lấy thông tin các link</b><small></small></div></li>
-                  <li><span class="wf-dot"></span><div><b>Tách âm thanh (mp3)</b><small></small></div></li>
-                  <li><span class="wf-dot"></span><div><b>Ghép video và thay tiếng</b><small></small></div></li>
-                </ol>
-                <div id="sw-error" class="error" role="alert"></div>
-                <div id="sw-notice" role="status"></div>
-                <div id="sw-result"></div>
+              <div class="ov-act">
+                <button id="ov-run" class="btn lg" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=3#ui-play"/></svg><span>Chạy ngay</span></button>
+                <button id="ov-cancel" class="btn secondary" type="button" hidden>Huỷ</button>
               </div>
             </div>
 
-            <div id="edit-panel-slot"></div>
-          </section>
+            <form id="ov-paste" class="ov-paste" autocomplete="off">
+              <input id="ov-url" class="text-input" type="url" inputmode="url" placeholder="Dán link video (YouTube, TikTok, Facebook, Douyin, Bilibili)" aria-label="Link video" required>
+              <button id="ov-info" class="btn secondary" type="submit">Lấy thông tin</button>
+              <button id="ov-save" class="btn" type="button">Lưu vào kho</button>
+            </form>
+            <div id="ov-note" class="hint" aria-live="polite"></div>
 
+            <div id="ov-stats" class="ov-stats"></div>
+
+            <div class="ov-cols">
+              <div class="ov-box">
+                <h2>Đang chạy</h2>
+                <div id="ov-running" class="ov-list"></div>
+              </div>
+              <div class="ov-box">
+                <h2>Lần chạy gần đây</h2>
+                <div id="ov-history" class="ov-list"></div>
+              </div>
+            </div>
+
+            <div class="ov-recent">
+              <h2><span>Video mới lưu</span><a href="library.html">Mở kho</a></h2>
+              <div id="ov-recent" class="grid"></div>
+              <div id="ov-recent-empty" class="ov-empty">Kho còn trống. Bấm "Chạy ngay" hoặc dán link ở trên để bắt đầu.</div>
+            </div>
+
+            <div id="ov-tools" class="ov-tools"></div>
+          </section>
         </main>
 
         <footer>
@@ -171,12 +79,9 @@
     </div>
   </div>
 
-  <script src="js/templates/editor-panel.js"></script>
   <script src="js/shared/core.js"></script>
   <script src="js/shared/api.js"></script>
   <script src="js/shared/settings.js"></script>
-  <script src="js/features/editor.js"></script>
-  <script src="js/pages/flow.js"></script>
-  <script src="js/pages/swap.js"></script>
+  <script src="js/pages/overview.js"></script>
 </body>
 </html>

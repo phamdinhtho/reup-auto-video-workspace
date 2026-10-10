@@ -5,7 +5,7 @@ ClipNest: tool tải video YouTube / TikTok / Facebook / Douyin / Bilibili (Kuai
 ## Kiến trúc
 
 - `backend/`: toàn bộ backend FastAPI, chia `routes/` (route mỏng), `services/` (logic), `schemas.py`, `config.py`. Chi tiết và quy ước xem [backend/CLAUDE.md](backend/CLAUDE.md).
-- `public/`: mỗi tab là một trang HTML riêng (`index.html` = Quy trình, `download.html`, `discover.html`, `saved.html`, `edit.html`); JS thuần chia module trong `public/js/{templates,shared,features,pages}`, CSS ở `public/css/styles.css`, biểu tượng ở `public/img/icons.svg`. Không build, không framework. Chi tiết xem [public/CLAUDE.md](public/CLAUDE.md).
+- `public/`: mỗi tab là một trang HTML riêng (`index.html` = Tổng quan, `flow.html` = Quy trình, `download.html`, `discover.html`, `saved.html`, `edit.html`, `library.html` = Kho, `schedule.html` = Lịch); JS thuần chia module trong `public/js/{templates,shared,features,pages}`, CSS ở `public/css/styles.css`, biểu tượng ở `public/img/icons.svg`. Không build, không framework. Chi tiết xem [public/CLAUDE.md](public/CLAUDE.md).
 - Chỉ chạy local trên máy cá nhân của một người dùng (`./run-mac.sh`), không deploy lên serverless/Vercel. `backend/main.py` là app API, `backend/dev.py` thêm phục vụ `public/`.
 
 ## Ràng buộc quan trọng

@@ -7,6 +7,7 @@ Mô tả chi tiết từng tính năng của giao diện và API tương ứng. 
 - [Quy trình tự động (2 quy trình)](#quy-trình-tự-động-tab-quy-trình)
 - [Xem chi tiết và phát video](#xem-chi-tiết-và-phát-video)
 - [Kênh đã lưu (theo dõi kênh)](#kênh-đã-lưu-theo-dõi-kênh)
+- [Tổng quan (trang chủ)](#tổng-quan-trang-chủ)
 - [Kho (lưu file video trên máy)](#kho-lưu-file-video-trên-máy)
 - [Lịch (một nút lấy video mới, tự chạy theo giờ)](#lịch-một-nút-lấy-video-mới-tự-chạy-theo-giờ)
 - [Dịch sang tiếng Việt](#dịch-sang-tiếng-việt)
@@ -82,6 +83,17 @@ Link kênh hợp lệ: YouTube `/@tên`, `/channel/ID`, `/c/tên`, `/user/tên`;
 Xem video của kênh chạy được với **YouTube** và **TikTok**. Bilibili (API bị chặn 412), Douyin (không có extractor) và Facebook (không lấy được danh sách) vẫn lưu được nhưng nút "Xem video" báo lý do.
 
 Mỗi profile gồm `id, platform, name, url, avatar, added_at` và hai trường dành sẵn cho luồng theo dõi video mới sau này: `last_checked_at` (lần kiểm tra gần nhất) và `seen_ids` (id video đã thấy). Hiện chưa có luồng tự kiểm tra, các trường này chưa được dùng.
+
+## Tổng quan (trang chủ)
+
+Trang đầu tiên khi mở ClipNest, gom những việc hay làm vào một chỗ:
+
+- Nút **Chạy ngay** (cùng cơ chế với tab [Lịch](#lịch-một-nút-lấy-video-mới-tự-chạy-theo-giờ)) và trạng thái lần chạy gần nhất.
+- Ô **dán link**: "Lấy thông tin" mở tab Tải video, "Lưu vào kho" lưu thẳng file vào Kho.
+- 4 số liệu: số video và dung lượng kho, kênh đang bật trong lịch, lần tự chạy tiếp theo, số kênh đã lưu.
+- Việc đang chạy (từng kênh của lần chạy, tác vụ lưu video lẻ), 5 lần chạy gần đây, video mới lưu (bấm để xem ngay trong Kho) và lối tắt tới mọi công cụ.
+
+Giao diện mặc định **tối**; bấm nút mặt trăng/mặt trời ở thanh bên để đổi sang sáng (nhớ lựa chọn). Thanh bên chia nhóm: Thu thập (Tải video, Khám phá, Kênh đã lưu), Xử lý (Quy trình, Chỉnh sửa), Lưu trữ (Kho, Lịch).
 
 ## Kho (lưu file video trên máy)
 

@@ -88,7 +88,7 @@ Script tự tạo môi trường ảo `.venv`, cài thư viện, rồi mở trì
 │   └── config.py      #   hằng số dùng chung
 ├── run-mac.sh         # chạy local trên macOS bằng một lệnh
 ├── public/            # giao diện: HTML + JS thuần, không build
-│   ├── index.html, download.html, discover.html, saved.html, edit.html   # mỗi tab một trang
+│   ├── index.html (Tổng quan), flow.html, download.html, discover.html, saved.html, edit.html, library.html, schedule.html   # mỗi tab một trang
 │   ├── css/styles.css #   CSS của giao diện
 │   ├── img/icons.svg  #   biểu tượng nền tảng (Simple Icons, CC0)
 │   └── js/            #   shared/ (dùng chung), features/, pages/ (mỗi trang), templates/ (HTML dựng bằng JS)

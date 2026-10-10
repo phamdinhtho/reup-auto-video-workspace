@@ -1,16 +1,19 @@
 # public/
 
-Giao diện tĩnh, `backend/dev.py` phục vụ trực tiếp (`index.html` ở đường dẫn `/`, các trang khác ở `/<tên>.html`). Ngữ cảnh chung xem [../CLAUDE.md](../CLAUDE.md).
+Giao diện tĩnh, `backend/dev.py` phục vụ trực tiếp (`index.html` = Tổng quan ở đường dẫn `/`, các trang khác ở `/<tên>.html`). Ngữ cảnh chung xem [../CLAUDE.md](../CLAUDE.md).
 
 ## Cấu trúc thư mục
 
 ```
 public/
-├── index.html        # Quy trình (trang chủ)
+├── index.html        # Tổng quan (trang chủ: một nút Chạy ngay, số liệu kho, việc đang chạy)
+├── flow.html         # Quy trình (dịch + lồng tiếng)
 ├── download.html     # Tải video
 ├── discover.html     # Khám phá
 ├── saved.html        # Kênh đã lưu
 ├── edit.html         # Chỉnh sửa
+├── library.html      # Kho (file video thật + file ClipNest đã tạo)
+├── schedule.html     # Lịch (một nút lấy video mới, tự chạy theo giờ)
 ├── css/styles.css    # toàn bộ CSS
 ├── img/icons.svg     # sprite biểu tượng
 └── js/
@@ -41,12 +44,13 @@ public/
 - Phụ đề (khung chi tiết, chỉ YouTube): `resetSubs`/`loadSubs`/`renderSubs`/`translateSubs`/`subsTrack`. Dữ liệu cache theo id video trong `subsCache`; bản dịch máy nằm ở `data.viMachine` (tối đa `SUB_TRANSLATE_MAX` dòng, dịch tuần tự từng lô 30 dòng qua `translateTexts`). Bấm dòng phụ đề gọi `startPlayer(start)` (iframe có `&start=`). Xuất `.srt` và sao chép làm hoàn toàn ở trình duyệt. Nội dung phụ đề luôn gán bằng `textContent`.
 - Các ô chọn ở tab Khám phá/Kênh đã lưu đặt `autocomplete="off"` để trình duyệt không khôi phục giá trị làm lệch danh sách nền tảng và chủ đề theo khu vực.
 - Dịch tiêu đề: `translateTexts()` gọi `POST /api/translate`; `translateDiscoverTitles()`/`applyTitles()` đổi tiêu đề trong lưới (giữ bản gốc ở thuộc tính `title`), nút `#translate-title` dịch tiêu đề kết quả phân tích.
+- Trang Tổng quan (`index.html`, `pages/overview.js`): gom `GET /api/library`, `/api/schedule`, `/api/profiles` (`ovLoad`, thăm dò 1,5 giây khi có việc đang chạy) thành nút Chạy ngay (`POST /api/schedule/run`), ô dán link (Lấy thông tin → `download.html?url=`, Lưu vào kho → `librarySave`), 4 số liệu, việc đang chạy, lần chạy gần đây, video mới lưu và lối tắt. Không có banner dịch (`#ai-warn`) ở Tổng quan/Kho/Lịch.
 - Trang Lịch (`schedule.html`, `pages/schedule.js`): nút `#sc-run` gọi `POST /api/schedule/run`, `scLoad` thăm dò `GET /api/schedule` mỗi 1,5 giây khi `current.status === "running"`; công tắc kênh, số video và cấu hình tự chạy gọi `PUT /api/schedule` (`scSave`) rồi dựng lại từ phản hồi.
 - Trang Kho (`library.html`, `pages/library.js`): danh sách file thật trong kho, nhóm theo nền tảng rồi kênh (`<details>`, trạng thái thu gọn nhớ ở `libClosed`; `renderLibrary`/`buildCard`), tìm/lọc nền tảng và kênh, trình phát `<dialog id="lib-player">` (`/api/library/{id}/file`, có `Range`), "Tải về", "Xoá"; tự thăm dò `GET /api/library` mỗi 1,5 giây khi còn tác vụ đang lưu; `?open=<mã>` mở thẳng trình phát. Ảnh xem trước lấy từ `/api/library/{id}/thumb` (server đã lưu về, không phụ thuộc link CDN hết hạn).
 - Crawl kênh (`pages/saved.js`): `#p-crawl-n` + `#p-crawl` gọi `POST /api/library/crawl`, `pollCrawl` thăm dò `/api/library/crawls/{id}` mỗi 1,5 giây, `renderCrawl` hiện tiến độ/huỷ ở `#p-crawl-note`, mỗi lần thăm dò gọi lại `markLibraryRows` để video mới lưu hiện "✓ Trong kho"; `resumeCrawl` nối lại khi mở kênh đang được crawl. Nút `#p-crawl-more` ("Lấy thêm", `updateCrawlMore`) dùng `crawled_to`/`crawl_complete` của kênh (server ghi sau mỗi lần crawl, `refreshSavedProfile` nạp lại) làm `offset`. Trang Kho hiện các crawl đang chạy cùng danh sách tác vụ (`renderJobs`) và chỉ dựng lại lưới khi danh sách mục đổi (`lib.sig`).
 - Tab "Kênh đã lưu": danh sách mặc định nhóm theo nền tảng (thứ tự theo `PLATFORM_KEYS`, có tiêu đề nhóm và số kênh), có thanh lọc theo nền tảng (`renderProfileFilter`) và chọn cách sắp xếp (`sortProfiles`: theo nền tảng / mới lưu / tên A–Z; lưu lựa chọn vào localStorage). Biểu tượng nền tảng lấy từ `icons.svg` qua `logoEl`/`setBadge`. `loadProfiles`/`renderProfiles`/`openProfile`/`deleteProfile`. Video của kênh tải theo lô `SAVED_PAGE` qua `fetchProfileVideos(p, offset)`; nút `#p-more` ("Xem thêm") nối thêm lô kế tiếp vào `savedItems` (bỏ trùng id) khi server báo `has_more`; `savedProfile` chặn kết quả của kênh cũ khi đã mở kênh khác. Lưới video dùng chung với Khám phá qua `createView` + `renderGrid` (mỗi view là một lưới + ô dịch + dòng ghi chú). Lưới Kênh đã lưu (YouTube, TikTok) không có ô dịch (`check` là `null`), luôn hiện tiêu đề gốc; chỉ lưới Khám phá gọi `translateView`. Lưới Kênh đã lưu bật `quickDownload`: mỗi thẻ có nút "Tải nhanh" (`quickDownload()` trong `features/grid.js`) gọi `/api/analyze` rồi tải thẳng `proxy_url&name=<tên file>` (không có proxy thì mở `direct_url` ở tab mới; video YouTube tách riêng hình và tiếng thì chuyển sang `download.html?url=` để chọn). Lưới này còn bật `library`: nút "Lưu vào kho" (`saveToLibrary`) gọi `librarySave(url, onStep)` trong `shared/api.js` (POST rồi thăm dò `/api/library/jobs/{id}`); sau khi dựng lưới `markLibraryRows` hỏi `libraryCheck(urls)` để gắn nhãn "✓ Trong kho" và đổi nút thành "Xem trong kho" (trỏ `library.html?open=<mã>`). Khoá video do server tính, JS không tự đoán. `saveChannel(url, name, avatar, btn)` gọi `POST /api/profiles`.
 - Lịch sử gần đây lưu ở `localStorage` (khoá `video-tool-history`, tối đa 8 mục).
-- Giao diện sáng/tối: mặc định theo hệ thống, nút ở thanh bên ghi đè bằng `data-theme` trên `<html>` và lưu khoá `clipnest-theme`. Màu khai báo **một lần** bằng `light-dark(sáng, tối)` trong `:root` của `css/styles.css` (kết hợp `color-scheme`), không còn hai bản; thêm màu mới thì viết `light-dark()` luôn.
+- Giao diện sáng/tối: **mặc định tối** (script nhỏ ở `<head>` mỗi trang đặt `data-theme="dark"` trừ khi `clipnest-theme` là `light`), nút ở thanh bên đổi và lưu khoá `clipnest-theme`. Thanh bên chia nhóm Thu thập / Xử lý / Lưu trữ (`GROUPS` trong `templates/shell.js`, ẩn tiêu đề nhóm ở màn hẹp); khối "Làm mới giao diện" cuối `styles.css` ghi đè kích thước/khoảng cách chung. Màu khai báo **một lần** bằng `light-dark(sáng, tối)` trong `:root` của `css/styles.css` (kết hợp `color-scheme`), không còn hai bản; thêm màu mới thì viết `light-dark()` luôn.
 
 ## Giao diện theo nền tảng
 
@@ -54,7 +58,7 @@ public/
 
 - Phần tử có `data-platform="youtube|tiktok|facebook|douyin|bilibili"` đổi tông màu cho chính nó và các phần tử con qua biến CSS `--p-accent`, `--p-btn`, `--p-btn-hover`, `--p-bg`, `--p-fg`, `--p-stripe` (đầu `css/styles.css`, màu viết bằng `light-dark()`). Không dùng logo, chỉ dùng màu.
 - Khung chính `#main-card` đổi theo ngữ cảnh qua `setTheme(platform)`: tab "Tải video" theo link đang nhập/kết quả phân tích, tab "Khám phá" theo nền tảng đang chọn, tab "Kênh đã lưu" theo kênh đang mở. Chip, badge và dòng profile tự đặt `data-platform` riêng.
-- Thêm nền tảng mới: thêm một khối `[data-platform="..."]` (màu `light-dark()`) trong `css/styles.css`, một chip trong `index.html` và `download.html` (`<div id="platforms">`) và tên vào `PLATFORMS` (`js/shared/core.js`).
+- Thêm nền tảng mới: thêm một khối `[data-platform="..."]` (màu `light-dark()`) trong `css/styles.css`, một chip trong `flow.html` và `download.html` (`<div id="platforms">`) và tên vào `PLATFORMS` (`js/shared/core.js`).
 
 ## Khi sửa
 

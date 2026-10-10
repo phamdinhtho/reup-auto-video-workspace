@@ -1,18 +1,28 @@
 /* Khung dùng chung của mọi trang: thanh bên, hộp thoại Cài đặt / Dữ liệu trên máy, thông báo nhanh.
    Chèn ngay tại vị trí thẻ <script> này (đầu .app); trang chọn mục đang mở qua <body data-page="..."> */
 (function () {
-  const PAGES = [
-    ["flow", "index.html", "Quy trình", "ui-flow"],
-    ["download", "download.html", "Tải video", "ui-download"],
-    ["discover", "discover.html", "Khám phá", "ui-compass"],
-    ["saved", "saved.html", "Kênh đã lưu", "ui-bookmark"],
-    ["edit", "edit.html", "Chỉnh sửa", "ui-scissors"],
-    ["library", "library.html", "Kho", "ui-archive"],
-    ["schedule", "schedule.html", "Lịch", "ui-clock"],
+  // Nhóm theo việc: Thu thập → Xử lý → Lưu trữ
+  const GROUPS = [
+    [null, [["overview", "index.html", "Tổng quan", "ui-grid"]]],
+    ["Thu thập", [
+      ["download", "download.html", "Tải video", "ui-download"],
+      ["discover", "discover.html", "Khám phá", "ui-compass"],
+      ["saved", "saved.html", "Kênh đã lưu", "ui-bookmark"],
+    ]],
+    ["Xử lý", [
+      ["flow", "flow.html", "Quy trình", "ui-flow"],
+      ["edit", "edit.html", "Chỉnh sửa", "ui-scissors"],
+    ]],
+    ["Lưu trữ", [
+      ["library", "library.html", "Kho", "ui-archive"],
+      ["schedule", "schedule.html", "Lịch", "ui-clock"],
+    ]],
   ];
   const page = document.body.dataset.page;
-  const tabs = PAGES.map(([key, href, label, icon]) =>
-    `<a class="tab" href="${href}" title="${label}"${key === page ? ' aria-current="page"' : ""}><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=3#${icon}"/></svg><span class="tab-t">${label}</span></a>`
+  const link = ([key, href, label, icon]) =>
+    `<a class="tab" href="${href}" title="${label}"${key === page ? ' aria-current="page"' : ""}><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=3#${icon}"/></svg><span class="tab-t">${label}</span></a>`;
+  const tabs = GROUPS.map(([title, items]) =>
+    (title ? `<div class="tab-group">${title}</div>` : "") + items.map(link).join("\n        ")
   ).join("\n        ");
 
   const sidebar = `
