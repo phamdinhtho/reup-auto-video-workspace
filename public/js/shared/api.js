@@ -65,7 +65,14 @@ async function pollJob(id, prog, isCancelled) {
 }
 
 // Nguồn gửi lên server từ kết quả phân tích: ưu tiên luồng tiếng riêng (nhẹ hơn khi nhận dạng)
+// Nguồn xử lý từ một mục trong Kho: file gộp sẵn là một nguồn; mục lưu tách riêng có thêm file tiếng
+function librarySources(item) {
+  const v = { kind: "library", ref: item.id };
+  return item.split ? { video: v, audio: { ...v, track: "audio" } } : { video: v };
+}
+
 function analysisSources(a) {
+  if (a.libItem) return librarySources(a.libItem);
   if (a.split) return { video: { kind: "token", ref: a.split.video.proxy_url }, audio: { kind: "token", ref: a.split.audio.proxy_url } };
   return { video: { kind: "token", ref: a.proxy_url } };
 }

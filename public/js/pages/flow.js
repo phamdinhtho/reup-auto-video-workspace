@@ -22,7 +22,8 @@ function wfAnalyze(url) {
 }
 function wfShowPreview(a) {
   const v = $("wf-pv-video");
-  const src = a.proxy_url || (a.split && a.split.video.proxy_url) || "";
+  const src = a.libItem ? `/api/library/${encodeURIComponent(a.libItem.id)}/file`
+    : a.proxy_url || (a.split && a.split.video.proxy_url) || "";
   v.poster = a.thumbnail || "";
   v.src = src;
   $("wf-pv-title").textContent = `${a.platform} · ${a.title || "(không có tiêu đề)"}`;
@@ -246,13 +247,29 @@ async function wfFindDuplicates(url) {
   } catch { return []; }
 }
 
+// Bấm "Chạy": ô link có nội dung thì chạy link đó; để trống mà có hàng đợi từ Kho thì chạy cả hàng đợi
 async function wfRun(ev) {
   ev.preventDefault();
   if (wf.busy) return;
   const url = $("wf-url").value.trim();
+  if (!url && wfqPending().length) return wfRunQueue();
+  return wfRunOne({ url });
+}
+
+// Giống một lần phân tích link nhưng nguồn là mục trong Kho: không gọi nền tảng, đọc file trong thư mục kho
+function wfLibraryAnalysis(q) {
+  return { libItem: q, platform: q.platform || "", title: q.title || "", description: q.description || "",
+           duration: q.duration || null, thumbnail: `/api/library/${encodeURIComponent(q.id)}/thumb`, proxy_url: "", split: null };
+}
+
+// src: { url } (chạy theo link) hoặc { lib: mục trong hàng đợi, quiet: true } (không tự mở trình chỉnh sửa).
+// Trả { ok, jobId, error }; các lỗi kiểm tra đầu vào chỉ hiện ở ô lỗi và trả undefined.
+async function wfRunOne(src) {
+  if (wf.busy) return { ok: false, error: "Đang có quy trình chạy" };
+  const url = src.lib ? src.lib.url || "" : src.url;
   const langs = [...$("wf-langs").querySelectorAll("input:checked")].map((i) => i.value);
   // Link đã có quy trình: hỏi thay thế (bản cũ chỉ bị xoá sau khi bản mới bắt đầu chạy được)
-  const dups = url && detectPlatform(url) && langs.length ? await wfFindDuplicates(url) : [];
+  const dups = !src.lib && url && detectPlatform(url) && langs.length ? await wfFindDuplicates(url) : [];
   if (dups.some((d) => d.status === "running" || d.status === "queued")) return toast("Link này đang có quy trình chạy, hãy chờ hoặc huỷ trước");
   if (dups.length) {
     const d = dups[0];
@@ -264,8 +281,8 @@ async function wfRun(ev) {
   $("wf-result").textContent = "";
   wf.result = wf.edited = wf.sourceId = wf.info = null;
   if (ed.inFlow) { wfUnmountEditor(); edPanelEl.style.display = "none"; document.body.classList.remove("editor-mode"); }
-  if (!url) return;
-  if (!detectPlatform(url)) return setWfError("Link không thuộc YouTube, TikTok, Facebook, Douyin hoặc Bilibili");
+  if (!src.lib && !url) return;
+  if (!src.lib && !detectPlatform(url)) return setWfError("Link không thuộc YouTube, TikTok, Facebook, Douyin hoặc Bilibili");
   if (!langs.length) return setWfError("Hãy chọn ít nhất một ngôn ngữ.");
   wf.busy = true;
   wf.cancelled = false;
@@ -278,8 +295,8 @@ async function wfRun(ev) {
   try {
     // 1. Phân tích
     wfStep(0, "run", "Đang lấy thông tin...");
-    const a = await wfAnalyze(url);
-    if (!(a.proxy_url || (a.split && a.split.video.proxy_url))) throw new Error("Quy trình chỉ chạy được khi dùng trên máy cá nhân (cần tải qua server).");
+    const a = src.lib ? wfLibraryAnalysis(src.lib) : await wfAnalyze(url);
+    if (!(a.libItem || a.proxy_url || (a.split && a.split.video.proxy_url))) throw new Error("Quy trình chỉ chạy được khi dùng trên máy cá nhân (cần tải qua server).");
     wfShowPreview(a);
     wfStep(0, "done", `${a.platform} · ${a.title || "(không có tiêu đề)"}`);
     // 2. Phát hiện ngôn ngữ: nghe âm thanh; không có bộ nhận dạng thì theo phụ đề, rồi đoán theo tiêu đề/mô tả
@@ -287,7 +304,7 @@ async function wfRun(ev) {
     wfStep(1, "run", "Đang tìm phụ đề và nghe âm thanh...");
     prog.set("Đang phát hiện ngôn ngữ của video...");
     let cues = null, srcLang = null;
-    if (a.platform === "YouTube") {
+    if (a.platform === "YouTube" && url) {
       try {
         const r = await fetch("/api/subtitles?" + new URLSearchParams({ url }));
         const d = await jsonOrEmpty(r);
@@ -319,6 +336,7 @@ async function wfRun(ev) {
     const meta = isVi ? { title: a.title || "", description: a.description || "" } : await wfTranslateMeta(a.title, a.description);
     const base = slugify(meta.title) || slugify(a.title || "") || "video";
     wf.info = { det, dropOrig, isVi, platform: a.platform, title: a.title || "", titleVi: meta.title, descOrig: a.description || "", descVi: meta.description, base, url };
+    if (a.libItem) Object.assign(wf.info, { libId: a.libItem.id, libSplit: !!a.libItem.split });   // để chạy tiếp từ Kho
     wfStep(2, "done", base);
     // 4. Lời gốc → dịch → lồng tiếng
     step = 3;
@@ -367,7 +385,8 @@ async function wfRun(ev) {
     wf.result = st;
     renderWfResult();
     prog.end("Quy trình hoàn tất");
-    if ((st.files || []).some((f) => f.key === "video")) await wfOpenEditor();   // tự mở chỉnh sửa
+    if (!src.quiet && (st.files || []).some((f) => f.key === "video")) await wfOpenEditor();   // tự mở chỉnh sửa
+    return { ok: true, jobId: job.id };
   } catch (e) {
     prog.fail();
     const jid = wf.jobId;
@@ -377,6 +396,7 @@ async function wfRun(ev) {
       wfStep(step, "error", "");
       setWfError(e.message);
     }
+    return { ok: false, error: e.message, jobId: jid };
   } finally {
     wf.busy = false;
     wf.jobId = null;
@@ -436,15 +456,22 @@ $("wf-pause").addEventListener("click", () => {
 async function wfResume(id, btn) {
   if (wf.busy) return;
   const url = (wf.info && wf.info.url) || $("wf-url").value.trim();
-  if (!url) return toast("Quy trình cũ không lưu link, hãy dán lại link rồi chạy lại");
+  const libId = wf.info && wf.info.libId;
+  if (!url && !libId) return toast("Quy trình cũ không lưu link, hãy dán lại link rồi chạy lại");
   btn.disabled = true;
   setWfError("");
-  wfStep(3, "run", "Đang lấy thông tin lại link...");
+  wfStep(3, "run", libId ? "Đang đọc lại video trong Kho..." : "Đang lấy thông tin lại link...");
   try {
-    wfAnalysis = null;
-    const a = await wfAnalyze(url);
-    if (!(a.proxy_url || (a.split && a.split.video.proxy_url))) throw new Error("Chỉ chạy được khi dùng trên máy cá nhân (cần tải qua server).");
-    const res = await fetch(`/api/dub/jobs/${id}/resume`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(analysisSources(a)) });
+    let sources;
+    if (libId) {
+      sources = librarySources({ id: libId, split: !!wf.info.libSplit });   // file trong Kho không hết hạn như link tải
+    } else {
+      wfAnalysis = null;
+      const a = await wfAnalyze(url);
+      if (!(a.proxy_url || (a.split && a.split.video.proxy_url))) throw new Error("Chỉ chạy được khi dùng trên máy cá nhân (cần tải qua server).");
+      sources = analysisSources(a);
+    }
+    const res = await fetch(`/api/dub/jobs/${id}/resume`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(sources) });
     const d = await jsonOrEmpty(res);
     if (!res.ok) throw new Error(typeof d.detail === "string" ? d.detail : "Không chạy tiếp được");
   } catch (e) {
@@ -985,12 +1012,24 @@ function wfOnEdited(st) {
 /* ----- Hàng đợi từ Kho: các mục được chọn ở tab Kho (sessionStorage FLOW_QUEUE_KEY) ----- */
 const wfq = { items: [] };   // mỗi mục: chi tiết từ GET /api/library/{id} + state ("wait" | "run" | "done" | "error") + note
 
-function wfqSave() {
+const wfqPending = () => wfq.items.filter((q) => q.state === "wait" || q.state === "error");
+
+function wfqSave() {   // chỉ nhớ các mục chưa xong để tải lại trang không chạy lại video đã xong
   try {
-    if (wfq.items.length) sessionStorage.setItem(FLOW_QUEUE_KEY, JSON.stringify(wfq.items.map((q) => q.id)));
+    const ids = wfq.items.filter((q) => q.state !== "done").map((q) => q.id);
+    if (ids.length) sessionStorage.setItem(FLOW_QUEUE_KEY, JSON.stringify(ids));
     else sessionStorage.removeItem(FLOW_QUEUE_KEY);
   } catch {}
 }
+
+// Nhãn nút chạy: ô link để trống và có hàng đợi thì nút chạy cả hàng đợi, ô link có nội dung thì chạy link
+function wfSyncRunLabel() {
+  const n = wfqPending().length;
+  const queueMode = n > 0 && !$("wf-url").value.trim();
+  $("wf-url").required = n === 0;
+  $("wf-run").textContent = queueMode ? `Chạy hàng đợi (${n})` : "Chạy quy trình";
+}
+$("wf-url").addEventListener("input", wfSyncRunLabel);
 
 function wfqRender() {
   $("wf-queue").hidden = !wfq.items.length;
@@ -1013,6 +1052,14 @@ function wfqRender() {
     st.className = "hint";
     st.textContent = q.note || labels[q.state] || "";
     row.append(text, st);
+    if (q.state === "done" && q.jobId) {
+      const open = document.createElement("button");
+      open.type = "button";
+      open.className = "btn secondary small";
+      open.textContent = "Xem kết quả";
+      open.addEventListener("click", () => wfOpenJob(q.jobId));
+      row.appendChild(open);
+    }
     if (q.state !== "run" && !wf.busy) {
       const x = document.createElement("button");
       x.type = "button";
@@ -1024,6 +1071,7 @@ function wfqRender() {
     list.appendChild(row);
   }
   $("wfq-clear").disabled = wf.busy;
+  wfSyncRunLabel();
 }
 
 async function wfqLoad() {
@@ -1042,6 +1090,42 @@ async function wfqLoad() {
   wfqSave();
   wfqRender();
   $("wfq-note").textContent = lost ? `${lost} video không còn trong Kho nên đã bỏ khỏi hàng đợi.` : "";
+}
+
+// Chạy lần lượt từng video trong hàng đợi với cùng một bộ tuỳ chọn đang chọn ở form (ngôn ngữ, giọng, xuất video...).
+// Huỷ hoặc tạm dừng thì dừng cả hàng đợi, các mục còn lại giữ nguyên để chạy tiếp sau.
+async function wfRunQueue() {
+  if (wf.busy) return;
+  if (![...$("wf-langs").querySelectorAll("input:checked")].length) return setWfError("Hãy chọn ít nhất một ngôn ngữ.");
+  const todo = wfqPending();
+  if (!todo.length) return;
+  let ok = 0, n = 0, stopped = false;
+  for (const q of todo) {
+    n++;
+    q.state = "run";
+    q.note = `Đang chạy (${n}/${todo.length})`;
+    wfqRender();
+    $("wfq-note").textContent = `Hàng đợi: đang xử lý video ${n}/${todo.length}...`;
+    const r = await wfRunOne({ lib: q, quiet: true });
+    const paused = !!r && r.error === "Đã tạm dừng";
+    if (r && r.ok) {
+      q.state = "done";
+      q.note = "";
+      q.jobId = r.jobId;
+      ok++;
+    } else {
+      q.state = "error";
+      q.note = (r && r.error) || "Không chạy được";
+      if (q.note === "Đã huỷ") q.state = "wait";
+      if (paused) q.jobId = r.jobId;
+    }
+    wfqSave();
+    wfqRender();
+    if (wf.cancelled || paused) { stopped = true; break; }   // huỷ/tạm dừng: dừng cả hàng đợi
+  }
+  $("wfq-note").textContent = stopped
+    ? `Đã dừng hàng đợi: xong ${ok}/${todo.length} video, các video còn lại giữ nguyên để chạy tiếp.`
+    : `Hàng đợi xong: ${ok}/${todo.length} video${ok < todo.length ? ", còn lỗi ở các mục tô đỏ, bấm chạy lại để thử lại" : ""}. Xem kết quả từng video ở nút bên cạnh hoặc trong Lịch sử quy trình.`;
 }
 
 $("wfq-clear").addEventListener("click", () => {
