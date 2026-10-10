@@ -171,7 +171,7 @@ async function initFlowTab() {
   $("wf-burn-note").hidden = !!edStatus.burn;
   wfSyncRender();
   $("wf-notes").textContent = notes.join(" ");
-  $("wf-form").style.display = s.enabled && s.tts ? "" : "none";
+  $("wf-work").style.display = s.enabled && s.tts ? "" : "none";
   applySettings();
   syncGenreSelects();
   wfSyncBed();
@@ -1240,7 +1240,7 @@ const WFQ_LABELS = { none: "Chưa xử lý", running: "Đang chạy", paused: "T
 const WFQ_FILTERS = [
   ["all", "Tất cả", null],
   ["none", "Chưa xử lý", ["none"]],
-  ["active", "Đang trong quy trình", ["running", "paused"]],
+  ["active", "Đang xử lý", ["running", "paused"]],
   ["done", "Đã xong", ["done"]],
   ["error", "Lỗi", ["error"]],
 ];
@@ -1259,9 +1259,13 @@ function wfqSave() {   // nhớ phần đã tick để tải lại trang không 
 // Nhãn nút chạy: ô link để trống và có video đã tick thì nút chạy cả hàng đợi, ô link có nội dung thì chạy link
 function wfSyncRunLabel() {
   const n = wfqPending().length;
-  const queueMode = n > 0 && !$("wf-url").value.trim();
+  const hasUrl = !!$("wf-url").value.trim();
+  const queueMode = n > 0 && !hasUrl;
   $("wf-url").required = n === 0;
   $("wf-run").textContent = queueMode ? `Chạy hàng đợi (${n})` : "Chạy quy trình";
+  $("wf-bar-note").textContent = queueMode ? `Sẽ chạy ${n} video đã chọn trong Kho, lần lượt từng video với các tuỳ chọn ở bên phải.`
+    : hasUrl ? `Sẽ chạy link đã dán${n ? ` (${n} video đã chọn trong Kho không chạy; xoá link để chạy hàng đợi)` : ""}.`
+    : "Chọn video trong Kho hoặc dán một link để bắt đầu.";
 }
 $("wf-url").addEventListener("input", wfSyncRunLabel);
 

@@ -20,7 +20,7 @@
         <header class="page-head">
           <div class="page-head-text">
             <h1 id="page-title">Lịch</h1>
-            <p id="page-desc">Bấm một nút để lấy video mới của các kênh đã chọn về Kho, hoặc đặt giờ để tự chạy.</p>
+            <p id="page-desc">Hai bước tự động: lấy video mới của các kênh về Kho, rồi chạy các quy trình lồng tiếng theo lịch cho video chưa xử lý.</p>
           </div>
         </header>
 
@@ -35,47 +35,64 @@
             <div id="schedule-panel">
               <div id="sc-off" class="error">Kho đang tắt (LIBRARY=0) nên lịch không dùng được.</div>
               <div id="sc-body">
-                <div class="sc-run">
-                  <button id="sc-run" class="btn lg" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=3#ui-play"/></svg><span>Chạy ngay</span></button>
-                  <button id="sc-cancel" class="btn secondary" type="button" hidden>Huỷ</button>
+                <div class="sc-grid">
+                  <section class="sc-col" aria-labelledby="sc-h1">
+                    <div class="sc-colhead">
+                      <span class="sc-step" aria-hidden="true">1</span>
+                      <div>
+                        <h2 id="sc-h1">Lấy video về Kho</h2>
+                        <p class="hint">Lấy video mới của các kênh đang bật và lưu vào <a href="library.html">Kho</a>. Video đã có trong Kho được bỏ qua nên chạy lại rất nhanh.</p>
+                      </div>
+                    </div>
+                    <div class="sc-run">
+                      <button id="sc-run" class="btn lg" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=3#ui-play"/></svg><span>Chạy ngay</span></button>
+                      <button id="sc-cancel" class="btn secondary" type="button" hidden>Huỷ</button>
+                    </div>
+                    <div id="sc-status" aria-live="polite"></div>
+
+                    <h3 class="sc-sub-h">Kênh trong lịch</h3>
+                    <div id="sc-channels"></div>
+                    <div id="sc-empty">Chưa có kênh nào. Hãy lưu kênh ở tab <a href="saved.html">Kênh đã lưu</a> (YouTube, TikTok hoặc Bilibili) rồi quay lại đây.</div>
+
+                    <h3 class="sc-sub-h">Tự chạy</h3>
+                    <label class="check"><input id="sc-auto" type="checkbox" autocomplete="off"> Tự lấy video theo lịch</label>
+                    <div id="sc-auto-opts">
+                      <select id="sc-mode" aria-label="Kiểu lịch" autocomplete="off">
+                        <option value="interval">Cứ sau một khoảng</option>
+                        <option value="daily">Hằng ngày vào giờ</option>
+                      </select>
+                      <label id="sc-hours-l">Mỗi
+                        <select id="sc-hours" aria-label="Số giờ" autocomplete="off">
+                          <option value="1">1 giờ</option>
+                          <option value="2">2 giờ</option>
+                          <option value="3">3 giờ</option>
+                          <option value="6">6 giờ</option>
+                          <option value="12">12 giờ</option>
+                          <option value="24">24 giờ</option>
+                          <option value="48">48 giờ</option>
+                        </select>
+                      </label>
+                      <label id="sc-at-l">Lúc <input id="sc-at" class="text-input" type="time" value="08:00" aria-label="Giờ chạy" autocomplete="off"></label>
+                    </div>
+                    <div id="sc-next" class="hint"></div>
+                    <div class="hint">Lịch chỉ chạy khi ClipNest đang mở (server đang chạy). Mở lại sau khi tắt máy thì lịch tính tiếp từ lúc đó.</div>
+                  </section>
+
+                  <section class="sc-col" aria-labelledby="sc-h2">
+                    <div class="sc-colhead">
+                      <span class="sc-step" aria-hidden="true">2</span>
+                      <div>
+                        <h2 id="sc-h2">Quy trình theo lịch</h2>
+                        <p class="hint">Mỗi quy trình có tuỳ chọn, nguồn và lịch riêng, dịch và lồng tiếng các video <b>chưa xử lý</b> trong Kho. Mỗi lúc chỉ một quy trình chạy. Tạo quy trình ở khung cuối tab <a href="flow.html">Quy trình</a>.</p>
+                      </div>
+                    </div>
+                    <div id="wa-warn" class="notice-warn" role="alert"></div>
+                    <div id="wa-list"></div>
+                    <div id="wa-empty">Chưa có quy trình nào. Vào tab <a href="flow.html">Quy trình</a>, chọn ngôn ngữ và tuỳ chọn rồi bấm "Lưu tuỳ chọn" ở khung "Hoặc lưu thành quy trình theo lịch".</div>
+                  </section>
                 </div>
-                <div class="hint">Lấy video mới của các kênh đang bật bên dưới và lưu vào <a href="library.html">Kho</a>. Video đã có trong kho được bỏ qua nên chạy lại rất nhanh.</div>
-                <div id="sc-status" aria-live="polite"></div>
 
-                <h2 class="sc-h">Kênh trong lịch</h2>
-                <div id="sc-channels"></div>
-                <div id="sc-empty">Chưa có kênh nào. Hãy lưu kênh ở tab <a href="saved.html">Kênh đã lưu</a> (YouTube hoặc TikTok) rồi quay lại đây.</div>
-
-                <h2 class="sc-h">Tự động chạy</h2>
-                <label class="check"><input id="sc-auto" type="checkbox" autocomplete="off"> Tự chạy theo lịch</label>
-                <div id="sc-auto-opts">
-                  <select id="sc-mode" aria-label="Kiểu lịch" autocomplete="off">
-                    <option value="interval">Cứ sau một khoảng</option>
-                    <option value="daily">Hằng ngày vào giờ</option>
-                  </select>
-                  <label id="sc-hours-l">Mỗi
-                    <select id="sc-hours" aria-label="Số giờ" autocomplete="off">
-                      <option value="1">1 giờ</option>
-                      <option value="2">2 giờ</option>
-                      <option value="3">3 giờ</option>
-                      <option value="6">6 giờ</option>
-                      <option value="12">12 giờ</option>
-                      <option value="24">24 giờ</option>
-                      <option value="48">48 giờ</option>
-                    </select>
-                  </label>
-                  <label id="sc-at-l">Lúc <input id="sc-at" class="text-input" type="time" value="08:00" aria-label="Giờ chạy" autocomplete="off"></label>
-                </div>
-                <div id="sc-next" class="hint"></div>
-                <div class="hint">Lịch chỉ chạy khi ClipNest đang mở (server đang chạy). Mở lại sau khi tắt máy thì lịch tính tiếp từ lúc đó.</div>
-
-                <h2 class="sc-h">Quy trình theo lịch</h2>
-                <div class="hint">Mỗi quy trình có tuỳ chọn xử lý riêng (ngôn ngữ, giọng, xuất video...), nguồn video trong Kho và lịch riêng; mỗi lần chạy dịch và lồng tiếng các video <b>chưa xử lý</b> khớp nguồn, lần lượt từng video. Tạo quy trình ở khung "Quy trình theo lịch" của tab <a href="flow.html">Quy trình</a> (lưu tuỳ chọn đang chọn), rồi đặt nguồn và lịch ở đây. Mỗi lúc chỉ một quy trình chạy; quy trình đến hạn lúc máy đang bận sẽ chờ tới lượt.</div>
-                <div id="wa-warn" class="notice-warn" role="alert"></div>
-                <div id="wa-list"></div>
-                <div id="wa-empty">Chưa có quy trình theo lịch nào.</div>
-
-                <h2 class="sc-h">Lịch sử</h2>
+                <h2 class="sc-h">Lịch sử lấy video</h2>
                 <div id="sc-history"></div>
               </div>
             </div>
