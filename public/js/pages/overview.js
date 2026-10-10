@@ -1,15 +1,13 @@
-/* Trang Tổng quan: một nút "Chạy ngay", số liệu kho, việc đang chạy, video mới lưu và lối tắt tới các công cụ. */
+/* Trang Tổng quan: trung tâm Thu thập (dán link, Tải video, Khám phá, Kênh đã lưu), số liệu, việc đang chạy của lịch và các quy trình,
+   video mới trong Kho và lối tắt tới các công cụ xử lý. */
 
-const ov = { lib: null, sch: null, profiles: null, timer: null };
+const ov = { lib: null, sch: null, profiles: null, wf: null, timer: null };
 
 const OV_TOOLS = [
-  ["download.html", "ui-download", "Tải video", "Dán link để xem thông tin và tải về máy."],
-  ["discover.html", "ui-compass", "Khám phá", "Tìm video theo chủ đề ở Việt Nam và Trung Quốc."],
-  ["saved.html", "ui-bookmark", "Kênh đã lưu", "Video mới nhất của các kênh, lưu cả kênh vào kho."],
   ["flow.html", "ui-flow", "Quy trình", "Dịch, lồng tiếng và phụ đề nhiều ngôn ngữ."],
   ["edit.html", "ui-scissors", "Chỉnh sửa", "Cắt đoạn, xoá chữ, thêm phụ đề và logo."],
-  ["library.html", "ui-archive", "Kho", "File video đã lưu, xem lại, tải về, xoá."],
-  ["schedule.html", "ui-clock", "Lịch", "Chạy một nút và đặt giờ tự chạy."],
+  ["library.html", "ui-archive", "Kho", "Video gốc, thành phẩm và dọn dẹp."],
+  ["schedule.html", "ui-clock", "Lịch", "Quy trình trọn vẹn tự chạy theo lịch."],
 ];
 
 async function ovFetch(url) {
@@ -23,11 +21,12 @@ async function ovFetch(url) {
 }
 
 async function ovLoad() {
-  [ov.lib, ov.sch, ov.profiles] = await Promise.all([ovFetch("/api/library"), ovFetch("/api/schedule"), ovFetch("/api/profiles")]);
+  [ov.lib, ov.sch, ov.profiles, ov.wf] = await Promise.all([ovFetch("/api/library"), ovFetch("/api/schedule"), ovFetch("/api/profiles"), ovFetch("/api/workflows")]);
   renderOverview();
   clearTimeout(ov.timer);
   const running = (ov.sch && ov.sch.current && ov.sch.current.status === "running")
-    || (ov.lib && ((ov.lib.jobs || []).length || (ov.lib.crawls || []).length));
+    || (ov.lib && ((ov.lib.jobs || []).length || (ov.lib.crawls || []).length))
+    || (ov.wf && ov.wf.workflows.some((w) => w.run && w.run.status === "running"));
   if (running) ov.timer = setTimeout(ovLoad, 1500);
 }
 
@@ -53,7 +52,7 @@ function renderHero() {
   $("ov-dot").classList.toggle("run", running);
   $("ov-run").disabled = running || !ov.sch;
   $("ov-cancel").hidden = !running;
-  $("ov-run").querySelector("span").textContent = running ? "Đang chạy..." : "Chạy ngay";
+  $("ov-run").querySelector("span").textContent = running ? "Đang lấy video..." : "Lấy video mới";
   const title = $("ov-title");
   const sub = $("ov-sub");
   if (!ov.sch) {
@@ -72,7 +71,7 @@ function renderHero() {
     sub.textContent = `Lần chạy gần nhất ${ovTime(h.started_at)}: ${ovCounts(h)}.`;
   } else {
     title.textContent = "Sẵn sàng";
-    sub.textContent = "Chưa chạy lần nào. Bấm \"Chạy ngay\" để lấy video mới của các kênh đã lưu về kho.";
+    sub.textContent = "Bấm \"Lấy video mới\" để lấy video mới của các kênh đang bật trong Lịch về Kho (không xử lý). Muốn tự động cả lồng tiếng thì dùng quy trình ở tab Lịch.";
   }
 }
 
@@ -80,12 +79,17 @@ function renderStats() {
   const box = $("ov-stats");
   box.textContent = "";
   const lib = ov.lib;
-  const sch = ov.sch;
-  const enabled = sch ? sch.channels.filter((c) => c.enabled).length : 0;
+  const items = lib ? (lib.items || []).filter((i) => !i.missing) : [];
+  const isProd = (i) => !!i.product || i.platform === "ClipNest";
+  const src = items.filter((i) => !isProd(i));
+  const todo = src.filter((i) => !i.flow || i.flow.status === "error").length;
+  const wfs = ov.wf ? ov.wf.workflows : null;
+  const auto = wfs ? wfs.filter((w) => w.schedule && w.schedule.enabled).length : 0;
   const cards = [
-    ["library.html", lib ? String(lib.count) : "–", "Video trong kho" + (lib ? ` · ${fmtBytes(lib.bytes)}` : "")],
-    ["schedule.html", sch ? `${enabled}/${sch.channels.length}` : "–", "Kênh bật trong lịch"],
-    ["schedule.html", sch && sch.auto.enabled && sch.auto.next_run ? ovTime(sch.auto.next_run) : "Tắt", "Lần tự chạy tiếp theo"],
+    ["library.html", lib ? String(src.length) : "–", "Video gốc trong Kho" + (lib ? ` · ${fmtBytes(lib.bytes)}` : "")],
+    ["library.html", lib ? String(todo) : "–", "Chưa xử lý thành công"],
+    ["library.html", lib ? String(items.filter(isProd).length) : "–", "Thành phẩm"],
+    ["schedule.html", wfs ? `${wfs.length}` : "–", `Quy trình${wfs ? ` · ${auto} tự chạy` : ""}`],
     ["saved.html", ov.profiles ? String(ov.profiles.profiles.length) : "–", "Kênh đã lưu"],
   ];
   for (const [href, n, l] of cards) {
@@ -95,6 +99,8 @@ function renderStats() {
     a.append(ovText("span", n, "n"), ovText("span", l, "l"));
     box.appendChild(a);
   }
+  const ch = $("ov-ch-count");
+  if (ch) ch.textContent = ov.profiles ? `(${ov.profiles.profiles.length})` : "";
 }
 
 function renderRunning() {
@@ -108,6 +114,15 @@ function renderRunning() {
       const state = i.status === "running" ? (i.total ? `${i.done}/${i.total} · ` : "") + ovCounts(i) : i.status === "queued" ? "đang chờ" : ovCounts(i);
       rows.push(ovRow([...(logo ? [logo] : []), ovText("b", i.name || "(kênh)"), ovText("span", state, "r")]));
     }
+  }
+  for (const w of (ov.wf && ov.wf.workflows) || []) {
+    const r = w.run;
+    if (!r || r.status !== "running") continue;
+    const items = r.items || [];
+    const settled = items.filter((i) => ["done", "error", "paused", "cancelled", "skipped"].includes(i.status)).length;
+    const cur2 = items.find((i) => ["preparing", "running"].includes(i.status));
+    const state = r.stage || (items.length ? `video ${Math.min(settled + 1, items.length)}/${items.length}${cur2 && cur2.stage ? " · " + cur2.stage : ""}` : "đang chuẩn bị");
+    rows.push(ovRow([ovText("b", `Quy trình: ${w.name}`), ovText("span", state, "r")]));
   }
   const lib = ov.lib;
   const inRoutine = cur && cur.status === "running";
@@ -128,14 +143,20 @@ function renderRunning() {
 function renderHistoryBox() {
   const box = $("ov-history");
   box.textContent = "";
-  const h = (ov.sch && ov.sch.history) || [];
-  if (!h.length) box.appendChild(ovText("div", "Chưa có lần chạy nào.", "ov-empty"));
-  for (const r of h.slice(0, 5)) {
-    box.appendChild(ovRow([
-      ovText("span", ovTime(r.started_at)),
-      ovText("span", r.trigger === "auto" ? "Tự động" : "Thủ công", "hint"),
-      ovText("span", `${r.items.length} kênh · ${ovCounts(r)}`, "r"),
-    ]));
+  const all = [];
+  for (const r of (ov.sch && ov.sch.history) || []) {
+    all.push({ at: r.started_at, who: r.trigger === "auto" ? "Tự động" : "Thủ công", what: `Lấy video · ${r.items.length} kênh · ${ovCounts(r)}` });
+  }
+  for (const w of (ov.wf && ov.wf.workflows) || []) {
+    for (const h of w.history || []) {
+      all.push({ at: h.started_at, who: h.trigger === "auto" ? "Tự động" : "Thủ công",
+                 what: `${w.name} · xong ${h.ok}${h.failed ? `, lỗi ${h.failed}` : ""}${h.skipped ? `, bỏ qua ${h.skipped}` : ""}` });
+    }
+  }
+  all.sort((a, b) => b.at - a.at);
+  if (!all.length) box.appendChild(ovText("div", "Chưa có lần chạy nào.", "ov-empty"));
+  for (const r of all.slice(0, 6)) {
+    box.appendChild(ovRow([ovText("span", ovTime(r.at)), ovText("span", r.who, "hint"), ovText("span", r.what, "r")]));
   }
 }
 

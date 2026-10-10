@@ -20,7 +20,7 @@
         <header class="page-head">
           <div class="page-head-text">
             <h1 id="page-title">Tổng quan</h1>
-            <p id="page-desc">Một nút để lấy video mới về kho, theo dõi việc đang chạy và mở nhanh các công cụ.</p>
+            <p id="page-desc">Trung tâm thu thập video (dán link, khám phá, kênh đã lưu), theo dõi việc đang chạy và các quy trình.</p>
           </div>
         </header>
 
@@ -31,23 +31,33 @@
               <div class="pbar-label hint" aria-live="polite"></div>
             </div>
 
-            <div class="ov-hero">
-              <div class="ov-state" aria-live="polite">
-                <b><span id="ov-dot" class="ov-dot"></span><span id="ov-title">Đang tải...</span></b>
-                <span id="ov-sub" class="hint"></span>
+            <section class="ov-collect" aria-labelledby="ov-collect-h">
+              <div class="ov-sec-h">
+                <h2 id="ov-collect-h">Thu thập video</h2>
+                <span class="hint">Lấy video về Kho từ link, từ chủ đề hoặc từ kênh đã lưu.</span>
               </div>
-              <div class="ov-act">
-                <button id="ov-run" class="btn lg" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=3#ui-play"/></svg><span>Chạy ngay</span></button>
-                <button id="ov-cancel" class="btn secondary" type="button" hidden>Huỷ</button>
+              <form id="ov-paste" class="ov-paste" autocomplete="off">
+                <input id="ov-url" class="text-input" type="url" inputmode="url" placeholder="Dán link video (YouTube, TikTok, Facebook, Douyin, Bilibili)" aria-label="Link video" required>
+                <button id="ov-info" class="btn secondary" type="submit">Lấy thông tin</button>
+                <button id="ov-save" class="btn" type="button">Lưu vào kho</button>
+              </form>
+              <div id="ov-note" class="hint" aria-live="polite"></div>
+              <div class="ov-ways">
+                <a class="ov-way" href="download.html"><b>Tải video</b><span>Dán link, xem thông tin rồi tải về máy hoặc lưu vào Kho.</span></a>
+                <a class="ov-way" href="discover.html"><b>Khám phá</b><span>Tìm video theo chủ đề ở Việt Nam và Trung Quốc.</span></a>
+                <a class="ov-way" href="saved.html"><b>Kênh đã lưu <small id="ov-ch-count"></small></b><span>Video mới nhất của các kênh, lưu cả kênh vào Kho.</span></a>
               </div>
-            </div>
-
-            <form id="ov-paste" class="ov-paste" autocomplete="off">
-              <input id="ov-url" class="text-input" type="url" inputmode="url" placeholder="Dán link video (YouTube, TikTok, Facebook, Douyin, Bilibili)" aria-label="Link video" required>
-              <button id="ov-info" class="btn secondary" type="submit">Lấy thông tin</button>
-              <button id="ov-save" class="btn" type="button">Lưu vào kho</button>
-            </form>
-            <div id="ov-note" class="hint" aria-live="polite"></div>
+              <div class="ov-hero">
+                <div class="ov-state" aria-live="polite">
+                  <b><span id="ov-dot" class="ov-dot"></span><span id="ov-title">Đang tải...</span></b>
+                  <span id="ov-sub" class="hint"></span>
+                </div>
+                <div class="ov-act">
+                  <button id="ov-run" class="btn" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=3#ui-play"/></svg><span>Lấy video mới</span></button>
+                  <button id="ov-cancel" class="btn secondary" type="button" hidden>Huỷ</button>
+                </div>
+              </div>
+            </section>
 
             <div id="ov-stats" class="ov-stats"></div>
 
@@ -63,11 +73,12 @@
             </div>
 
             <div class="ov-recent">
-              <h2><span>Video mới lưu</span><a href="library.html">Mở kho</a></h2>
+              <h2><span>Video mới trong Kho</span><a href="library.html">Mở kho</a></h2>
               <div id="ov-recent" class="grid"></div>
               <div id="ov-recent-empty" class="ov-empty">Kho còn trống. Bấm "Chạy ngay" hoặc dán link ở trên để bắt đầu.</div>
             </div>
 
+            <div class="ov-sec-h"><h2>Xử lý và lưu trữ</h2></div>
             <div id="ov-tools" class="ov-tools"></div>
           </section>
         </main>
