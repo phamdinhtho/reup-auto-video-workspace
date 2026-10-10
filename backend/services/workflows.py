@@ -1,8 +1,8 @@
 """Quy trình theo lịch: nhiều quy trình có tên, mỗi quy trình có tuỳ chọn xử lý riêng (ngôn ngữ, giọng, xuất video...),
 nguồn riêng (nền tảng/kênh trong Kho) và lịch riêng.
 
-Mỗi lần chạy lấy các video trong Kho CHƯA có dấu quy trình (`flow`, xem services/library.py) khớp nguồn, tối đa `limit`
-video, rồi lần lượt từng video: nhận diện ngôn ngữ → dịch tên/mô tả → tạo tác vụ lồng tiếng (`dub.create_dub_job`).
+Mỗi lần chạy lấy các video đã có file trong Kho và CHƯA xử lý thành công (chưa có dấu `flow`, hoặc dấu lỗi mà chưa thử
+quá MAX_ATTEMPTS lần; xem services/library.py) khớp nguồn, tối đa `limit` video, cũ nhất trước, rồi lần lượt từng video: nhận diện ngôn ngữ → dịch tên/mô tả → tạo tác vụ lồng tiếng (`dub.create_dub_job`).
 Các bước giống quy trình 1 chạy tay ở tab Quy trình (public/js/pages/flow.js: wfRunOne), chỉ khác là chạy ở server nên
 không cần mở trình duyệt; không có bước duyệt phụ đề (cần người ngồi duyệt) và nhạc nền (file tải lên hết hạn).
 Mỗi lần chỉ một quy trình chạy (ffmpeg và nhận dạng giọng nặng trên máy cá nhân); quy trình đến hạn mà máy đang bận thì
@@ -34,6 +34,8 @@ from backend.services.translate import translate_texts
 WORKFLOWS_FILE = Path(os.environ.get("WORKFLOWS_FILE") or ROOT / "data" / "workflows.json")
 
 MAX_WORKFLOWS = 20
+MAX_ATTEMPTS = 3                      # video lỗi được quy trình theo lịch thử lại tới số lần này rồi để người dùng xem
+NEXT_PREVIEW = 50
 HISTORY_MAX = 10
 TICK_SECONDS = 20
 CN_PLATFORMS = ("Douyin", "Bilibili", "Kuaishou")     # khớp CN_PLATFORMS ở public/js/shared/api.js
@@ -114,15 +116,25 @@ def _matches(item: dict, sources: list) -> bool:
     return p in sources or f"{p}/{c}" in sources
 
 
-def _unmarked_items() -> list:
-    """Các mục còn file và chưa có dấu quy trình, cũ nhất trước (theo thứ tự lưu vào Kho)."""
+def _eligible(flow: dict | None) -> bool:
+    """Video 'chưa xử lý thành công': chưa có dấu, hoặc dấu lỗi mà chưa thử quá MAX_ATTEMPTS lần.
+    Đang chạy, tạm dừng và đã xong thì không lấy."""
+    return flow is None or (flow["status"] == "error" and (flow.get("attempts") or 0) < MAX_ATTEMPTS)
+
+
+def _snapshot() -> list:
+    """[(mục, mục dạng công khai)] cho mọi mục Kho còn file, cũ nhất trước."""
     out = []
     for i in lib.list_items():
         pub = lib.public_item(i)
-        if not pub["missing"] and not pub["flow"]:
-            out.append(i)
-    out.sort(key=lambda i: i.get("added_at") or "")
+        if not pub["missing"]:
+            out.append((i, pub))
+    out.sort(key=lambda t: t[0].get("added_at") or "")
     return out
+
+
+def _eligible_items(sources: list) -> list:
+    return [i for i, pub in _snapshot() if _eligible(pub["flow"]) and _matches(i, sources)]
 
 
 # ---------------------------------------------------------------- chạy một video
@@ -260,11 +272,13 @@ def _error_text(e: Exception) -> str:
 def _process_item(item: dict, opts: WorkflowOptions, name: str, st: dict, run: dict) -> None:
     """Chạy một video và chờ xong; ghi kết quả vào st (status: done / error / paused / cancelled / skipped)."""
     fresh = lib.get_item(item["id"])
-    if not fresh or lib.public_item(fresh)["flow"]:              # trong lúc chờ đã có người chạy tay video này
+    flow = lib.public_item(fresh)["flow"] if fresh else None
+    if not fresh or not _eligible(flow):                         # trong lúc chờ đã có người chạy tay video này
         st["status"] = "skipped"
         return
+    st["attempt"] = (flow["attempts"] if flow else 0) + 1
     # Đánh dấu ngay để chạy tay hay quy trình khác không lấy lại video này trong lúc chuẩn bị (nhận dạng, dịch có thể mất vài phút)
-    lib.set_flow(item["id"], "running", langs=opts.langs, by=name)
+    lib.set_flow(item["id"], "running", langs=opts.langs, by=name, attempts=st["attempt"])
     st.update(status="preparing", stage="Đang nhận diện ngôn ngữ và dịch tên...")
     try:
         req, _ = _build_request(fresh, opts)
@@ -314,7 +328,7 @@ def _run(wf: dict, run: dict) -> None:
     global _active
     try:
         opts = WorkflowOptions(**wf["options"])
-        todo = [i for i in _unmarked_items() if _matches(i, wf.get("sources") or [])][: int(wf.get("limit") or 5)]
+        todo = _eligible_items(wf.get("sources") or [])[: int(wf.get("limit") or 5)]
         run["items"] = [{"id": i["id"], "title": i.get("title") or "", "platform": i.get("platform") or "", "status": "queued",
                          "job_id": None, "percent": None, "stage": None, "error": None} for i in todo]
         for item, st in zip(todo, run["items"]):
@@ -377,12 +391,45 @@ def cancel_run(wf_id: str) -> bool:
 
 
 # ---------------------------------------------------------------- quản lý
-def _public(w: dict, pending: int) -> dict:
+def _public(w: dict, snap: list) -> dict:
+    """Quy trình kèm thông tin để người dùng biết nó sẽ lấy gì: số liệu, từng nguồn/kênh khớp và các video sẽ chạy ở lần tới."""
     run = _runs.get(w["id"])
+    sources = w.get("sources") or []
+    limit = int(w.get("limit") or 5)
+    matched = [(i, pub) for i, pub in snap if _matches(i, sources)]
+    states = [(pub["flow"] or {}).get("status") for _, pub in matched]
+    eligible = [(i, pub) for i, pub in matched if _eligible(pub["flow"])]
+    stats = {
+        "total": len(matched),
+        "pending": len(eligible),
+        "fresh": len([1 for _, pub in eligible if not pub["flow"]]),          # chưa chạy bao giờ
+        "retry": len([1 for _, pub in eligible if pub["flow"]]),              # lỗi, sẽ thử lại
+        "done": states.count("done"),
+        "active": states.count("running") + states.count("paused"),
+        "failed": len([1 for _, pub in matched if pub["flow"] and pub["flow"]["status"] == "error" and not _eligible(pub["flow"])]),
+    }
+    chans: dict = {}
+    for i, pub in matched:
+        key = f"{i.get('platform') or 'Khác'}/{i.get('channel') or 'Không rõ kênh'}"
+        c = chans.setdefault(key, {"key": key, "platform": i.get("platform") or "Khác", "channel": i.get("channel") or "Không rõ kênh",
+                                   "total": 0, "pending": 0, "done": 0})
+        c["total"] += 1
+        c["pending"] += 1 if _eligible(pub["flow"]) else 0
+        c["done"] += 1 if (pub["flow"] or {}).get("status") == "done" else 0
+    source_info = []
+    for s in sources:
+        hit = [pub for i, pub in snap if _matches(i, [s])]
+        source_info.append({"key": s, "total": len(hit), "pending": len([1 for p in hit if _eligible(p["flow"])])})
     return {
-        "id": w["id"], "name": w.get("name") or "", "options": w.get("options") or {}, "sources": w.get("sources") or [],
-        "limit": w.get("limit") or 5, "schedule": {**_default_schedule(), **(w.get("schedule") or {})},
-        "created_at": w.get("created_at"), "pending": pending,
+        "id": w["id"], "name": w.get("name") or "", "options": w.get("options") or {}, "sources": sources,
+        "limit": limit, "schedule": {**_default_schedule(), **(w.get("schedule") or {})},
+        "created_at": w.get("created_at"), "pending": stats["pending"], "stats": stats, "source_info": source_info,
+        "channels": sorted(chans.values(), key=lambda c: (-c["pending"], c["key"]))[:50],
+        "next": [{"id": i["id"], "title": i.get("title") or "", "platform": i.get("platform") or "", "channel": i.get("channel") or "",
+                  "duration": i.get("duration"), "error": (pub["flow"] or {}).get("error"),
+                  "attempts": (pub["flow"] or {}).get("attempts") or 0, "retry": bool(pub["flow"])}
+                 for i, pub in eligible[:min(limit, NEXT_PREVIEW)]],
+        "max_attempts": MAX_ATTEMPTS,
         "run": _public_run(run) if run else None, "history": w.get("history") or [],
     }
 
@@ -392,9 +439,9 @@ def get_overview() -> dict:
     with _lock:
         wfs = _load()
         active = _active
-    unmarked = _unmarked_items()
+    snap = _snapshot()
     return {
-        "workflows": [_public(w, len([i for i in unmarked if _matches(i, w.get("sources") or [])])) for w in wfs],
+        "workflows": [_public(w, snap) for w in wfs],
         "active": active, "now": time.time(),
         "ready": {"editor": EDITOR_ENABLED, "tts": _tts_installed(), "stt": _stt_ready()},
     }

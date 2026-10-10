@@ -187,14 +187,15 @@ def _public_flow(item: dict) -> dict | None:
     if not isinstance(f, dict) or f.get("status") not in FLOW_STATUSES:
         return None                              # không có dấu = chưa qua quy trình
     return {"status": f["status"], "job_id": f.get("job_id"), "langs": f.get("langs") or [],
-            "error": f.get("error"), "at": f.get("at"), "by": f.get("by")}
+            "error": f.get("error"), "at": f.get("at"), "by": f.get("by"), "attempts": f.get("attempts") or 0}
 
 
 def set_flow(item_id: str, status: str | None, job_id: str | None = None, langs: list | None = None,
-             error: str | None = None, only_job: str | None = None, by: str | None = None) -> bool:
+             error: str | None = None, only_job: str | None = None, by: str | None = None, attempts: int | None = None) -> bool:
     """Đánh dấu một mục đang/đã qua quy trình lồng tiếng (status None = xoá dấu, coi như chưa xử lý).
     only_job: chỉ ghi khi dấu hiện tại thuộc đúng tác vụ đó, để tác vụ cũ kết thúc không đè lên tác vụ mới hơn.
     by: tên quy trình theo lịch đã chạy video này (None = chạy tay; giữ nguyên khi chỉ đổi trạng thái của cùng tác vụ).
+    attempts: số lần quy trình theo lịch đã thử video này (None = giữ số cũ; xoá dấu thì về 0).
     Dấu nằm trong chỉ mục nên còn nguyên sau khi tác vụ hết hạn; bước chạy tự động sau này chọn mục chưa có dấu."""
     if not LIBRARY_ENABLED:
         return False
@@ -213,10 +214,12 @@ def set_flow(item_id: str, status: str | None, job_id: str | None = None, langs:
         else:
             if by is None and job_id and cur_job == job_id:
                 by = (item.get("flow") or {}).get("by")
+            if attempts is None:
+                attempts = (item.get("flow") or {}).get("attempts") or 0
             item["flow"] = {
                 "status": status, "job_id": job_id, "langs": [str(l)[:12] for l in (langs or [])][:20],
                 "error": (error or "")[:300] or None, "at": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime()),
-                "by": (by or "")[:80] or None,
+                "by": (by or "")[:80] or None, "attempts": int(attempts or 0),
             }
         _save_index(items)
     return True

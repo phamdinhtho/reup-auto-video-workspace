@@ -701,10 +701,19 @@ dialog#detail::backdrop, dialog#settings::backdrop, dialog#lib-player::backdrop 
 .wfa-head b { flex: 1 1 auto; min-width: 0; font-size: 15.5px; overflow-wrap: anywhere; }
 .wfa-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .wfa-chip { padding: 2px 9px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); color: var(--muted); font-size: 12.5px; font-weight: 600; white-space: nowrap; }
-.wfa-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 14px; }
+.wfa-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; }
 .wfa-fact { display: flex; flex-direction: column; min-width: 0; }
 .wfa-k { font-size: 11.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
 .wfa-v { font-size: 14px; overflow-wrap: anywhere; }
+.wfa-src-info { display: flex; flex-direction: column; gap: 6px; }
+.wfa-more { margin: 0; padding: 0 12px; border-radius: 10px; background: var(--surface-2); }
+.wfa-more summary { padding: 8px 0; font-size: 13.5px; }
+.wfa-list { display: flex; flex-direction: column; gap: 6px; max-height: 260px; overflow-y: auto; padding-bottom: 10px; }
+.wfa-li { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-top: 1px solid var(--border); }
+.wfa-li:first-child { border-top: 0; }
+.wfa-li-t { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 13.5px; }
+.wfa-li-t span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wfa-li-t small { color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
 .wfa-run { display: flex; flex-direction: column; gap: 6px; padding-top: 10px; border-top: 1px dashed var(--border); }
 .wfa-meta { color: var(--muted); font-size: 13.5px; overflow-wrap: anywhere; }
 .wfa-progress { height: 6px; border-radius: 999px; background: var(--border); overflow: hidden; }
@@ -714,6 +723,10 @@ dialog#detail::backdrop, dialog#settings::backdrop, dialog#lib-player::backdrop 
 .wfa-btns { display: flex; gap: 8px; flex-wrap: wrap; }
 .wfa-edit { display: flex; flex-direction: column; gap: 10px; padding-top: 10px; border-top: 1px dashed var(--border); }
 .wfa-edit .text-input { flex: none; height: 38px; font-size: 14px; width: 100%; }
+.wfa-toggles { display: flex; flex-direction: column; }
+.wfa-toggles .check { margin-top: 8px; }
+.wfa-edit .fgroup > select { align-self: flex-start; max-width: 100%; }
+.wfa-edit input[type="range"] { flex: 1 1 160px; max-width: 320px; }
 .wfa-src { display: flex; flex-wrap: wrap; gap: 6px 16px; max-height: 180px; overflow-y: auto; }
 .wfa-src .check { margin: 0; font-size: 14px; }
 .wfa-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
