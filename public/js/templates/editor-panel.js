@@ -72,6 +72,19 @@
           <input id="e-sub-file" type="file" accept=".srt,.vtt,text/vtt,application/x-subrip">
           <button id="e-sub-load" class="btn small" type="button">Lấy phụ đề</button>
           <div id="e-sub-info" class="hint"></div>
+          <div id="e-ct" hidden>
+            <div class="e-ct-row">
+              <input id="e-ct-find" class="text-input" type="text" placeholder="Tìm" aria-label="Tìm chữ trong phụ đề" autocomplete="off">
+              <input id="e-ct-repl" class="text-input" type="text" placeholder="Thay bằng" aria-label="Thay bằng" autocomplete="off">
+              <button id="e-ct-replace" class="btn secondary small" type="button">Thay tất cả</button>
+            </div>
+            <div class="e-ct-row">
+              <input id="e-ct-shift" class="text-input" type="number" step="0.1" value="0" aria-label="Dời mốc thời gian (giây)" title="Dời mốc của mọi dòng (giây, âm là sớm hơn)">
+              <button id="e-ct-shift-btn" class="btn secondary small" type="button">Dời mốc cả bản</button>
+              <button id="e-ct-norm" class="btn secondary small" type="button" title="Bỏ khoảng trắng thừa, viết hoa chữ đầu dòng">Chuẩn hoá</button>
+              <button id="e-ct-undo" class="btn secondary small" type="button" disabled>Hoàn tác</button>
+            </div>
+          </div>
           <div id="e-cue-editor">
             <label class="e-field">Chữ của dòng đang chọn
               <textarea id="e-cue-text" rows="2" maxlength="300"></textarea>
@@ -80,6 +93,8 @@
               <label class="e-field">Bắt đầu (giây) <input id="e-cue-start" class="text-input" type="number" min="0" step="0.1"></label>
               <label class="e-field">Dài (giây) <input id="e-cue-dur" class="text-input" type="number" min="0.2" step="0.1"></label>
             </div>
+            <button id="e-cue-split" class="btn secondary small" type="button" title="Tách dòng tại vị trí con trỏ trong ô chữ">Tách</button>
+            <button id="e-cue-merge" class="btn secondary small" type="button" title="Gộp với dòng kế tiếp">Gộp với dòng sau</button>
             <button id="e-cue-del" class="btn secondary small" type="button" aria-label="Xoá dòng này" title="Xoá dòng này"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=3#ui-trash"/></svg></button>
           </div>
           <button id="e-cue-add" class="btn secondary small" type="button" aria-label="Thêm dòng tại vị trí đang xem" title="Thêm dòng tại vị trí đang xem"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=3#ui-plus"/></svg></button>

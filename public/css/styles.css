@@ -629,6 +629,11 @@ dialog#detail::backdrop, dialog#settings::backdrop, dialog#lib-player::backdrop 
 .set-sec { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 12px; }
 .set-sec h4 { margin: 0; font-size: 16px; }
 .set-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+#e-ct { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+#e-ct[hidden] { display: none; }
+.e-ct-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.e-ct-row .text-input { height: 34px; font-size: 13px; flex: 1 1 110px; min-width: 90px; width: auto; }
+.e-ct-row #e-ct-shift { flex: 0 0 80px; min-width: 80px; }
 .wfr-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
 .wfr-tools .text-input { height: 36px; font-size: 14px; flex: 1 1 130px; min-width: 100px; width: auto; }
 .wfr-tools #wfr-shift { flex: 0 0 90px; min-width: 90px; }

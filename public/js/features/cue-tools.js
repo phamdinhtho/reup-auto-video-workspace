@@ -62,6 +62,7 @@ function cueHistory(max = 50) {
   return {
     push(cues) { stack.push(cueClone(cues)); if (stack.length > max) stack.shift(); },
     pop() { return stack.pop() || null; },
+    peek() { return stack.length ? stack[stack.length - 1] : null; },
     get size() { return stack.length; },
   };
 }

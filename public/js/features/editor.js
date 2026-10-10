@@ -216,8 +216,26 @@ function renderRange() {
   $("e-len").textContent = edTime(ed.end - ed.start);
 }
 
+/* --- Công cụ sửa cả bản phụ đề (hàm thuần ở features/cue-tools.js) --- */
+const edCueHist = cueHistory();
+
+function edCueSnap() {   // lưu trạng thái trước khi sửa để hoàn tác; không lưu trùng liên tiếp
+  const cur = JSON.stringify(ed.cues);
+  const last = edCueHist.peek();
+  if (!last || JSON.stringify(last) !== cur) edCueHist.push(ed.cues);
+  $("e-ct-undo").disabled = false;
+}
+
+function edCueApply(cues, keepSel = true) {
+  ed.cues = cues;
+  if (!keepSel || ed.sel >= cues.length) ed.sel = -1;
+  renderCues();
+  updateOverlay();
+}
+
 function renderCues() {
   const lane = $("tl-subs");
+  $("e-ct").hidden = !ed.cues.length;
   lane.textContent = "";
   ed.cues.forEach(([s, d, text], i) => {
     const b = document.createElement("div");
@@ -420,6 +438,46 @@ $("e-file").addEventListener("change", async () => {
 });
 
 /* --- Phụ đề --- */
+$("e-ct-replace").addEventListener("click", () => {
+  const find = $("e-ct-find").value;
+  if (!find) return setEditError("Nhập chữ cần tìm.");
+  const r = cueReplaceAll(ed.cues, find, $("e-ct-repl").value);
+  if (!r.count) return toast("Không có dòng nào chứa chữ này");
+  edCueSnap();
+  edCueApply(r.cues);
+  toast(`Đã thay ở ${r.count} dòng`);
+});
+$("e-ct-shift-btn").addEventListener("click", () => {
+  const d = Number($("e-ct-shift").value);
+  if (!Number.isFinite(d) || d === 0) return toast("Nhập số giây cần dời (âm là sớm hơn)");
+  edCueSnap();
+  edCueApply(cueShift(ed.cues, d));
+});
+$("e-ct-norm").addEventListener("click", () => { edCueSnap(); edCueApply(cueNormalize(ed.cues)); });
+$("e-ct-undo").addEventListener("click", () => {
+  const prev = edCueHist.pop();
+  if (prev) edCueApply(prev);
+  $("e-ct-undo").disabled = edCueHist.size === 0;
+});
+$("e-cue-split").addEventListener("click", () => {
+  if (ed.sel < 0) return;
+  const text = $("e-cue-text");
+  const at = text.selectionStart;
+  const cues = ed.cues.map((c, k) => (k === ed.sel ? [c[0], c[1], text.value] : c));   // kể cả chữ đang gõ dở
+  const out = at > 0 && at < text.value.length ? cueSplit(cues, ed.sel, at) : null;
+  if (!out) return toast("Đặt con trỏ vào giữa dòng chữ rồi bấm Tách");
+  edCueSnap();
+  edCueApply(out);
+});
+$("e-cue-merge").addEventListener("click", () => {
+  if (ed.sel < 0) return;
+  const out = cueMerge(ed.cues, ed.sel);
+  if (!out) return toast("Đây là dòng cuối");
+  edCueSnap();
+  edCueApply(out);
+});
+for (const id of ["e-cue-text", "e-cue-start", "e-cue-dur"]) $(id).addEventListener("focus", edCueSnap);   // một lần sửa = một bước hoàn tác
+
 function selectCue(i) {
   ed.sel = i;
   renderCues();
@@ -457,6 +515,7 @@ $("e-cue-start").addEventListener("change", () => cueChanged(true));
 $("e-cue-dur").addEventListener("change", () => cueChanged(true));
 $("e-cue-del").addEventListener("click", () => {
   if (ed.sel < 0) return;
+  edCueSnap();
   ed.cues.splice(ed.sel, 1);
   ed.sel = -1;
   renderCues();
@@ -464,6 +523,7 @@ $("e-cue-del").addEventListener("click", () => {
 });
 $("e-cue-add").addEventListener("click", () => {
   if (!ed.duration) return setEditError("Hãy chọn nguồn trước khi thêm phụ đề.");
+  edCueSnap();
   ed.cues.push([ed.t, Math.min(2, Math.max(0.5, ed.duration - ed.t)), "Phụ đề mới"]);
   ed.cues.sort((a, b) => a[0] - b[0]);
   ed.sel = ed.cues.findIndex((c) => c[2] === "Phụ đề mới" && c[0] === ed.t);
@@ -558,6 +618,8 @@ $("e-sub-load").addEventListener("click", async () => {
   try {
     const got = await fetchEditCues(choice, prog);
     ed.cues = got.cues.map((c) => [c[0], c[1], c[2]]);   // bản sao để sửa mà không đổi bản gốc đã lưu
+    while (edCueHist.pop()) { /* bản mới: bỏ lịch sử hoàn tác của bản cũ */ }
+    $("e-ct-undo").disabled = true;
     ed.cueLang = got.lang;
     ed.sel = -1;
     if (ed.source === "subs" && !ed.duration) afterSourceChange(Math.max(...ed.cues.map((c) => c[0] + c[1])));
