@@ -20,7 +20,7 @@
         <header class="page-head">
           <div class="page-head-text">
             <h1 id="page-title">Kho</h1>
-            <p id="page-desc">Video đã lưu thành file thật trên máy chạy ClipNest: xem lại, tải về, xoá. Video đã có trong kho thì không phải tải lại.</p>
+            <p id="page-desc">Video đã lưu thành file thật trên máy chạy ClipNest. Video gốc là nguồn để xử lý, thành phẩm là kết quả cuối của các quy trình.</p>
           </div>
         </header>
 
@@ -34,8 +34,15 @@
 
             <div id="library-panel">
               <div id="lib-off" class="error">Kho đang tắt (LIBRARY=0).</div>
+              <div id="lib-stats" class="lib-stats" hidden></div>
+              <div class="lib-tabs" role="tablist" aria-label="Các mục của Kho">
+                <button class="lib-tab" role="tab" type="button" data-tab="source" aria-selected="true">Video gốc <span class="count" id="lib-count-source">0</span></button>
+                <button class="lib-tab" role="tab" type="button" data-tab="product" aria-selected="false">Thành phẩm <span class="count" id="lib-count-product">0</span></button>
+                <button class="lib-tab" role="tab" type="button" data-tab="files" aria-selected="false">Dọn dẹp và file tạo ra</button>
+                <button id="lib-add-toggle" class="btn small lib-add-toggle" type="button" aria-expanded="false" aria-controls="lib-add">＋ Thêm video bằng link</button>
+              </div>
               <div id="lib-body">
-                <details id="lib-add" class="lib-add" open>
+                <details id="lib-add" class="lib-add">
                   <summary>Thêm video bằng link</summary>
                   <textarea id="lib-urls" rows="4" placeholder="Dán link video, mỗi dòng một link (YouTube, TikTok, Facebook, Douyin, Bilibili). Tối đa 50 link mỗi lần." aria-label="Danh sách link video" autocomplete="off" spellcheck="false"></textarea>
                   <div class="set-actions">
@@ -44,6 +51,7 @@
                   <div id="lib-add-note" class="hint" aria-live="polite"></div>
                   <div id="lib-add-result"></div>
                 </details>
+                <div id="lib-tab-note" class="hint"></div>
                 <div id="lib-toolbar">
                   <div class="lib-filters">
                     <input id="lib-q" class="text-input" type="search" placeholder="Tìm theo tiêu đề hoặc kênh" aria-label="Tìm trong kho" autocomplete="off">
@@ -52,6 +60,13 @@
                     </select>
                     <select id="lib-channel" aria-label="Lọc theo kênh" autocomplete="off">
                       <option value="">Tất cả kênh</option>
+                    </select>
+                    <select id="lib-status" aria-label="Lọc theo trạng thái xử lý" autocomplete="off">
+                      <option value="">Mọi trạng thái xử lý</option>
+                      <option value="todo">Chưa xử lý (gồm lỗi)</option>
+                      <option value="active">Đang xử lý</option>
+                      <option value="done">Đã xử lý xong</option>
+                      <option value="error">Lỗi</option>
                     </select>
                   </div>
                 </div>
@@ -74,8 +89,8 @@
                 <div id="lib-folder" class="hint"></div>
               </div>
 
-              <section id="lib-files">
-                <h2>File ClipNest đã tạo</h2>
+              <section id="lib-files" hidden>
+                <h2>Dọn dẹp và file ClipNest đã tạo</h2>
                 <div class="hint">Mp3, phụ đề, video lồng tiếng và chỉnh sửa, file tải lên, mô hình nhận dạng giọng nói và logo do ClipNest tạo trên máy. Khác với kho video ở trên: xoá ở đây không đụng tới kho.</div>
                 <div id="lib-data-info" class="hint"></div>
                 <div id="lib-data-summary" class="hint"></div>
