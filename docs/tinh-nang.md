@@ -186,4 +186,4 @@ API (đều trả 503 nếu tắt): `GET /api/edit/status`, `POST /api/edit/uplo
 
 ## Biểu tượng nền tảng
 
-Biểu tượng YouTube, TikTok, Facebook, Bilibili trong `public/icons.svg` lấy từ [Simple Icons](https://simpleicons.org) (CC0 1.0). Logo là nhãn hiệu của chủ sở hữu, chỉ dùng để chỉ ra nền tảng được hỗ trợ và không hàm ý được các nền tảng này bảo trợ. Douyin không có trong bộ icon nên dùng chữ "抖"; Kuaishou dùng chữ "快".
+Biểu tượng YouTube, TikTok, Facebook, Bilibili trong `public/img/icons.svg` lấy từ [Simple Icons](https://simpleicons.org) (CC0 1.0). Logo là nhãn hiệu của chủ sở hữu, chỉ dùng để chỉ ra nền tảng được hỗ trợ và không hàm ý được các nền tảng này bảo trợ. Douyin không có trong bộ icon nên dùng chữ "抖"; Kuaishou dùng chữ "快".

@@ -1,0 +1,185 @@
+/* Tiện ích dùng chung cho mọi trang: DOM, nền tảng, thông báo, thanh tiến trình, giao diện sáng/tối. */
+
+const $ = (id) => document.getElementById(id);
+
+// Khoá lưu tạm giữa các trang
+const WF_JOB_KEY = "clipnest-wf-job";            // tác vụ quy trình đang theo dõi (flow.js, settings.js)
+const EDIT_HANDOFF_KEY = "clipnest-edit-source"; // kết quả lấy thông tin chuyển từ trang Tải video sang Chỉnh sửa (sessionStorage)
+
+let lastAnalysis = null;   // kết quả lấy thông tin gần nhất (trang Tải video), nạp lại ở trang Chỉnh sửa
+
+const PLATFORMS = {
+  YouTube: ["youtube.com", "youtu.be"],
+  TikTok: ["tiktok.com"],
+  Facebook: ["facebook.com", "fb.watch", "fb.com"],
+  Douyin: ["douyin.com", "iesdouyin.com"],
+  Bilibili: ["bilibili.com", "b23.tv"],
+  Kuaishou: ["kuaishou.com", "chenzhongtech.com", "gifshow.com"],
+};
+
+function detectPlatform(value) {
+  let u;
+  try { u = new URL(value); } catch { return null; }
+  if (!["http:", "https:"].includes(u.protocol)) return null;
+  const host = u.hostname.toLowerCase();
+  for (const [name, domains] of Object.entries(PLATFORMS)) {
+    if (domains.some((d) => host === d || host.endsWith("." + d))) return name;
+  }
+  return null;
+}
+
+function formatDuration(sec) {
+  if (!sec && sec !== 0) return "";
+  sec = Math.round(sec);
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const s = sec % 60;
+  const pad = (n) => String(n).padStart(2, "0");
+  return h ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
+}
+
+let toastTimer;
+function toast(msg) {
+  const t = $("toast");
+  t.textContent = msg;
+  // Popover nằm ở lớp trên cùng nên vẫn thấy khi đang mở hộp thoại (showModal)
+  try { if (!t.matches(":popover-open")) t.showPopover(); } catch {}
+  t.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    t.classList.remove("show");
+    setTimeout(() => { try { if (!t.classList.contains("show")) t.hidePopover(); } catch {} }, 300);
+  }, 2000);
+}
+
+const PLATFORM_KEYS = ["youtube", "tiktok", "facebook", "douyin", "bilibili", "kuaishou"];
+
+// Biểu tượng nền tảng lấy từ icons.svg; tên lạ thì không có biểu tượng
+function logoEl(platform) {
+  const key = (platform || "").toLowerCase();
+  if (!PLATFORM_KEYS.includes(key)) return null;
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("class", "logo");
+  svg.setAttribute("aria-hidden", "true");
+  const use = document.createElementNS(NS, "use");
+  use.setAttribute("href", `img/icons.svg?v=2#${key}`);
+  svg.appendChild(use);
+  return svg;
+}
+
+// Gán tên nền tảng kèm biểu tượng và màu cho một badge
+function setBadge(el, platform) {
+  el.textContent = "";
+  const logo = logoEl(platform);
+  if (logo) el.appendChild(logo);
+  el.appendChild(document.createTextNode(platform || ""));
+  el.dataset.platform = (platform || "").toLowerCase();
+}
+
+// Đổi tông màu của khung chính theo nền tảng (youtube, tiktok, ...); rỗng = màu mặc định
+function setTheme(platform) {
+  const key = (platform || "").toLowerCase();
+  if (key) $("main-card").dataset.platform = key;
+  else delete $("main-card").dataset.platform;
+}
+
+const PLATFORM_LABELS = { youtube: "YouTube", tiktok: "TikTok", facebook: "Facebook", douyin: "Douyin", bilibili: "Bilibili", kuaishou: "Kuaishou" };
+
+// Phụ đề dùng chung giữa khung chi tiết video và trình chỉnh sửa
+const subsCache = new Map();   // id video → dữ liệu phụ đề (kèm bản dịch máy nếu đã dịch)
+const SUB_TRANSLATE_MAX = 300; // số dòng dịch tối đa mỗi video
+const LANG_NAMES = { en: "tiếng Anh", vi: "tiếng Việt", zh: "tiếng Trung", ja: "tiếng Nhật", ko: "tiếng Hàn", fr: "tiếng Pháp", de: "tiếng Đức", es: "tiếng Tây Ban Nha", ru: "tiếng Nga", th: "tiếng Thái", id: "tiếng Indonesia", it: "tiếng Ý", tr: "tiếng Thổ Nhĩ Kỳ", ar: "tiếng Ả Rập", hi: "tiếng Hindi" };
+const langName = (code) => LANG_NAMES[(code || "").split("-")[0]] || code || "không rõ";
+
+// "[TRUYỆN AUDIO FULL] TÔI BỊ SA THẢI" → "truyen_audio_full_toi_bi_sa_thai" (bỏ dấu, chữ thường, gạch dưới)
+function slugify(text, max = 120) {
+  return (text || "")
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d").replace(/Đ/g, "D")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, max).replace(/_+$/g, "");
+}
+
+// Tên file từ tiêu đề; tiêu đề không phải tiếng Việt thì dịch sang tiếng Việt trước
+async function makeFileName(title) {
+  let vi = title || "";
+  try {
+    const [t] = await translateTexts([vi]);
+    if (t && !t.error && t.text && (t.src || "").slice(0, 2) !== "vi") vi = t.text;
+  } catch {}
+  return slugify(vi) || "video";
+}
+
+// Thanh tiến trình: có phần trăm thì chạy theo phần trăm, chưa biết thì chạy liên tục kèm số giây đã chờ.
+// Chỉ lần start() mới nhất được điều khiển thanh; các lần cũ bị bỏ qua.
+const fmtSecs = (s) => (s < 60 ? `${s}s` : `${Math.floor(s / 60)}p${String(s % 60).padStart(2, "0")}s`);
+function createProgress(bar) {
+  const fill = bar.querySelector(".pbar-fill");
+  const label = bar.querySelector(".pbar-label");
+  let current = 0;
+  let timer = null;
+  return {
+    start(text) {
+      const h = { id: ++current, label: text, t0: Date.now(), pct: null, tp: 0, p0: 0 };
+      const paint = () => {
+        const s = Math.floor((Date.now() - h.t0) / 1000);
+        let extra = s >= 2 ? `${fmtSecs(s)}` : "";
+        const sp = (Date.now() - h.tp) / 1000;               // thời gian kể từ khi bắt đầu có phần trăm
+        if (h.tp && h.pct - h.p0 >= 3 && h.pct < 100 && sp >= 4) extra += `, còn khoảng ${fmtSecs(Math.max(1, Math.round(sp * (100 - h.pct) / (h.pct - h.p0))))}`;
+        label.textContent = h.label + (extra ? ` (${extra})` : "");
+      };
+      clearInterval(timer);
+      bar.hidden = false;
+      bar.setAttribute("aria-busy", "true");
+      fill.classList.add("indeterminate");
+      fill.style.width = "";
+      paint();
+      timer = setInterval(paint, 500);
+      const live = () => h.id === current;
+      return {
+        set(t, pct = null) {
+          if (!live()) return;
+          h.label = t;
+          if (pct == null) h.tp = 0;
+          else if (!h.tp || pct < h.pct) { h.tp = Date.now(); h.p0 = pct; }      // bắt đầu (hoặc làm lại) đo tốc độ
+          h.pct = pct;
+          if (pct == null) {
+            fill.classList.add("indeterminate");
+            fill.style.width = "";
+          } else {
+            fill.classList.remove("indeterminate");
+            fill.style.width = Math.max(0, Math.min(100, pct)) + "%";
+          }
+          paint();
+        },
+        end(text = "Hoàn tất") {
+          if (!live()) return;
+          clearInterval(timer);
+          bar.setAttribute("aria-busy", "false");
+          fill.classList.remove("indeterminate");
+          fill.style.width = "100%";
+          const total = Math.round((Date.now() - h.t0) / 1000);
+          label.textContent = total >= 2 ? `${text} (${fmtSecs(total)})` : text;
+          setTimeout(() => { if (live()) bar.hidden = true; }, 700);
+        },
+        fail() {                      // lỗi: ẩn ngay, thông báo lỗi do nơi gọi hiển thị
+          if (!live()) return;
+          clearInterval(timer);
+          bar.hidden = true;
+        },
+      };
+    },
+  };
+}
+const mainProgress = createProgress($("pbar"));
+
+// Nút đổi giao diện sáng/tối ở thanh bên
+$("theme-btn").addEventListener("click", () => {
+  const root = document.documentElement;
+  const dark = root.dataset.theme ? root.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+  root.dataset.theme = dark ? "light" : "dark";
+  try { localStorage.setItem("clipnest-theme", root.dataset.theme); } catch {}
+});

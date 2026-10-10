@@ -1,0 +1,299 @@
+/* Trang Kênh đã lưu: danh sách kênh và video mới nhất của từng kênh. */
+
+/* ----- Kênh đã lưu ----- */
+let profiles = [];
+let savedItems = [];
+let savedProfile = null;     // kênh đang mở trong tab "Kênh đã lưu"
+let savedHasMore = false;    // server báo còn video để "Xem thêm"
+const SAVED_PAGE = 18;       // số video mỗi lần tải (backend tối đa PROFILE_VIDEOS_MAX)
+let currentProfilePlatform = "";   // nền tảng của kênh đang mở trong tab "Kênh đã lưu"
+
+function setSavedError(msg) {
+  const el = $("p-error");
+  el.textContent = msg;
+  el.style.display = msg ? "block" : "none";
+}
+
+async function loadProfiles() {
+  setSavedError("");
+  try {
+    const res = await fetch("/api/profiles");
+    let data = {};
+    try { data = await res.json(); } catch {}
+    if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Không tải được danh sách kênh");
+    profiles = data.profiles || [];
+    renderProfiles();
+  } catch (e) {
+    setSavedError(e.message);
+  }
+}
+
+const PROFILE_ORDER_KEY = "video-tool-profile-order";
+let profileOrder = "platform";
+try {
+  const saved = localStorage.getItem(PROFILE_ORDER_KEY);
+  if (["platform", "new", "name"].includes(saved)) profileOrder = saved;
+} catch {}
+$("p-order").value = profileOrder;
+let profileFilter = "";   // "" = tất cả, hoặc khoá nền tảng (youtube, tiktok, ...)
+
+$("p-order").addEventListener("change", () => {
+  profileOrder = $("p-order").value;
+  try { localStorage.setItem(PROFILE_ORDER_KEY, profileOrder); } catch {}
+  renderProfiles();
+});
+
+const platformRank = (p) => {
+  const i = PLATFORM_KEYS.indexOf((p.platform || "").toLowerCase());
+  return i === -1 ? PLATFORM_KEYS.length : i;
+};
+const byName = (a, b) => (a.name || "").localeCompare(b.name || "", "vi", { sensitivity: "base" });
+
+function sortProfiles(list) {
+  const out = [...list];
+  if (profileOrder === "name") return out.sort(byName);
+  if (profileOrder === "new") {
+    // File lưu kênh theo thứ tự thêm vào; đảo trước để kênh lưu sau xếp trước khi cùng một giây
+    return out.reverse().sort((a, b) => (b.added_at || "").localeCompare(a.added_at || ""));
+  }
+  return out.sort((a, b) => platformRank(a) - platformRank(b) || byName(a, b));
+}
+
+function renderProfileFilter() {
+  const box = $("p-filter");
+  box.textContent = "";
+  const counts = {};
+  for (const p of profiles) {
+    const k = (p.platform || "").toLowerCase();
+    counts[k] = (counts[k] || 0) + 1;
+  }
+  if (profileFilter && !counts[profileFilter]) profileFilter = "";   // nền tảng đã hết kênh
+  const entries = [["", "Tất cả", profiles.length]];
+  for (const k of PLATFORM_KEYS) if (counts[k]) entries.push([k, null, counts[k]]);
+  for (const [key, label, n] of entries) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "topic";
+    b.setAttribute("aria-pressed", String(profileFilter === key));
+    if (key) {
+      b.dataset.platform = key;
+      const logo = logoEl(key);
+      if (logo) b.appendChild(logo);
+      b.append(`${PLATFORM_LABELS[key]} (${n})`);
+    } else {
+      b.textContent = `${label} (${n})`;
+    }
+    b.addEventListener("click", () => {
+      profileFilter = profileFilter === key ? "" : key;
+      renderProfiles();
+    });
+    box.appendChild(b);
+  }
+}
+
+
+function buildProfileRow(p, showBadge) {
+  const row = document.createElement("div");
+  row.className = "prow";
+  row.dataset.platform = (p.platform || "").toLowerCase();
+
+  const av = document.createElement("div");
+  av.className = "avatar";
+  const letter = () => { av.textContent = (p.name || "?").trim().charAt(0).toUpperCase(); };
+  if (p.avatar && /^https:\/\//.test(p.avatar)) {
+    const img = document.createElement("img");
+    img.alt = "";
+    img.referrerPolicy = "no-referrer";
+    img.addEventListener("error", () => { img.remove(); letter(); });
+    img.src = p.avatar;
+    av.appendChild(img);
+  } else {
+    letter();
+  }
+
+  const info = document.createElement("div");
+  info.className = "pinfo";
+  const name = document.createElement("div");
+  name.className = "pname";
+  name.textContent = p.name || p.url;
+  info.appendChild(name);
+  if (showBadge) {
+    const badge = document.createElement("span");
+    badge.className = "badge";
+    setBadge(badge, p.platform);
+    info.appendChild(badge);
+  }
+
+  const btns = document.createElement("div");
+  btns.className = "pbtns";
+  const view = document.createElement("button");
+  view.type = "button";
+  view.className = "btn small";
+  view.textContent = "Xem video";
+  view.addEventListener("click", () => openProfile(p));
+  const open = document.createElement("a");
+  open.className = "btn secondary small";
+  open.textContent = "Mở kênh";
+  if (/^https?:\/\//.test(p.url)) open.href = p.url;
+  open.target = "_blank";
+  open.rel = "noopener noreferrer";
+  const del = document.createElement("button");
+  del.type = "button";
+  del.className = "btn secondary small";
+  del.textContent = "Xoá";
+  del.addEventListener("click", () => deleteProfile(p));
+  btns.append(view, open, del);
+
+  row.append(av, info, btns);
+  return row;
+}
+
+function renderProfiles() {
+  const list = $("p-list");
+  list.textContent = "";
+  $("p-none").style.display = profiles.length ? "none" : "block";
+  $("p-toolbar").style.display = profiles.length ? "flex" : "none";
+  renderProfileFilter();
+
+  const shown = sortProfiles(
+    profiles.filter((p) => !profileFilter || (p.platform || "").toLowerCase() === profileFilter)
+  );
+  const grouped = profileOrder === "platform";
+  let lastKey = null;
+  for (const p of shown) {
+    const key = (p.platform || "").toLowerCase();
+    if (grouped && key !== lastKey) {
+      lastKey = key;
+      const head = document.createElement("div");
+      head.className = "pgroup";
+      head.dataset.platform = key;
+      const logo = logoEl(key);
+      if (logo) head.appendChild(logo);
+      head.append(PLATFORM_LABELS[key] || p.platform || "Khác");
+      const count = document.createElement("span");
+      count.className = "count";
+      count.textContent = shown.filter((q) => (q.platform || "").toLowerCase() === key).length + " kênh";
+      head.appendChild(count);
+      list.appendChild(head);
+    }
+    list.appendChild(buildProfileRow(p, !grouped));
+  }
+}
+
+function renderSaved() {
+  const items = $("p-sort").value === "popular"
+    ? [...savedItems].sort((a, b) => (b.view_count || 0) - (a.view_count || 0))
+    : savedItems;
+  renderGrid(savedView, items);   // Kênh đã lưu (YouTube, TikTok) giữ nguyên tiêu đề gốc, không dịch
+  $("p-more-wrap").style.display = savedHasMore ? "block" : "none";
+}
+$("p-sort").addEventListener("change", renderSaved);
+
+async function openProfile(p) {
+  setSavedError("");
+  currentProfilePlatform = p.platform;
+  setTheme(p.platform);
+  $("p-videos").style.display = "block";
+  $("p-title").textContent = "Video của " + (p.name || "kênh");
+  savedView.grid.textContent = "";
+  savedView.empty.style.display = "none";
+  savedView.note.textContent = "";
+  savedItems = [];
+  savedProfile = p;
+  savedHasMore = false;
+  $("p-more-wrap").style.display = "none";
+  const prog = mainProgress.start("Đang tải video của kênh...");
+  try {
+    const data = await fetchProfileVideos(p, 0);
+    if (savedProfile !== p) return prog.end();   // đã mở kênh khác trong lúc chờ
+    savedItems = data.items || [];
+    savedHasMore = !!data.has_more;
+    renderSaved();
+    prog.end();
+  } catch (e) {
+    if (savedProfile !== p) return prog.end();
+    prog.fail();
+    savedView.note.textContent = "";
+    $("p-videos").style.display = "none";
+    currentProfilePlatform = "";
+    setTheme("");
+    setSavedError(e.message);
+  }
+}
+
+async function fetchProfileVideos(p, offset) {
+  const res = await fetch(`/api/profiles/${encodeURIComponent(p.id)}/videos?limit=${SAVED_PAGE}&offset=${offset}`);
+  let data = {};
+  try { data = await res.json(); } catch {}
+  if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Có lỗi xảy ra, vui lòng thử lại");
+  return data;
+}
+
+// Nút "Xem thêm": lấy lô tiếp theo của kênh đang mở, nối vào lưới (bỏ video trùng id)
+$("p-more").addEventListener("click", async () => {
+  const p = savedProfile;
+  if (!p) return;
+  const btn = $("p-more");
+  btn.disabled = true;
+  btn.textContent = "Đang tải...";
+  try {
+    const data = await fetchProfileVideos(p, savedItems.length);
+    if (savedProfile !== p) return;
+    const have = new Set(savedItems.map((v) => v.id));
+    const fresh = (data.items || []).filter((v) => !have.has(v.id));
+    savedItems = savedItems.concat(fresh);
+    savedHasMore = !!data.has_more && fresh.length > 0;
+    renderSaved();
+    if (!fresh.length) toast("Không còn video nào nữa");
+  } catch (e) {
+    toast(e.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Xem thêm";
+  }
+});
+
+async function deleteProfile(p) {
+  if (!confirm(`Xoá kênh "${p.name}" khỏi danh sách?`)) return;
+  try {
+    const res = await fetch(`/api/profiles/${encodeURIComponent(p.id)}`, { method: "DELETE" });
+    if (!res.ok) throw new Error("Không xoá được kênh");
+    $("p-videos").style.display = "none";
+    currentProfilePlatform = "";
+    setTheme("");
+    loadProfiles();
+  } catch (e) {
+    setSavedError(e.message);
+  }
+}
+
+$("p-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  setSavedError("");
+  const url = $("p-url").value.trim();
+  if (!url) return;
+  $("p-add").disabled = true;
+  $("p-add").textContent = "Đang lưu...";
+  try {
+    const res = await fetch("/api/profiles", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url }),
+    });
+    let data = {};
+    try { data = await res.json(); } catch {}
+    if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Không lưu được kênh");
+    $("p-url").value = "";
+    toast(`Đã lưu kênh ${data.name}`);
+    loadProfiles();
+  } catch (err) {
+    setSavedError(err.message);
+  } finally {
+    $("p-add").disabled = false;
+    $("p-add").textContent = "Lưu kênh";
+  }
+});
+
+const savedView = createView("p-grid", null, "p-note", "p-empty", false, () => currentProfilePlatform.toLowerCase());
+
+loadProfiles();

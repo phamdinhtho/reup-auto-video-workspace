@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Dán link YouTube, TikTok, Facebook, Douyin hoặc Bilibili để xem thông tin và tải video tối đa 1080p.">
+  <title>Chỉnh sửa video · ClipNest</title>
+  <link rel="stylesheet" href="css/styles.css">
+  <script>
+    try { const t = localStorage.getItem("clipnest-theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch {}
+  </script>
+</head>
+<body data-page="edit">
+  <div class="app">
+    <script src="js/templates/shell.js"></script>
+
+    <div class="content">
+      <div class="wrap">
+        <header class="page-head">
+          <div class="page-head-text">
+            <h1 id="page-title">Chỉnh sửa video</h1>
+            <p id="page-desc">Cắt đoạn, xoá chữ và logo gốc, thêm phụ đề và logo của bạn rồi xuất file.</p>
+          </div>
+        </header>
+
+        <div id="ai-warn" class="notice-warn" role="alert"></div>
+
+        <main>
+          <section id="main-card" class="card">
+
+            <div id="pbar" class="pbar" role="progressbar" aria-label="Tiến trình xử lý" aria-busy="true" hidden>
+              <div class="pbar-track"><div class="pbar-fill"></div></div>
+              <div class="pbar-label hint" aria-live="polite"></div>
+            </div>
+
+            <div id="edit-panel-slot"></div>
+          </section>
+
+        </main>
+
+        <footer>
+          Chỉ dùng cho nội dung của bạn hoặc nội dung được phép tải. Video thuộc bản quyền của người đăng.
+        </footer>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/templates/editor-panel.js"></script>
+  <script src="js/shared/core.js"></script>
+  <script src="js/shared/api.js"></script>
+  <script src="js/shared/settings.js"></script>
+  <script src="js/features/editor.js"></script>
+  <script src="js/pages/edit.js"></script>
+</body>
+</html>

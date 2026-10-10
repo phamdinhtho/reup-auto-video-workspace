@@ -86,11 +86,11 @@ a { color: var(--primary); }
 .tab {
   position: relative; display: flex; align-items: center; gap: 12px; width: 100%; height: 42px; padding: 0 12px;
   border: 0; border-radius: 10px; background: transparent; color: var(--muted); font-weight: 600; font-size: 14.5px;
-  text-align: left; cursor: pointer; white-space: nowrap; transition: background .12s, color .12s;
+  text-align: left; cursor: pointer; white-space: nowrap; text-decoration: none; transition: background .12s, color .12s;
 }
 .tab:hover { background: var(--surface-2); color: var(--text); }
-.tab[aria-selected="true"] { background: var(--primary-soft); color: var(--primary-text); }
-.tab[aria-selected="true"]::before { content: ""; position: absolute; left: -14px; top: 9px; bottom: 9px; width: 3px; border-radius: 0 3px 3px 0; background: var(--primary); }
+.tab[aria-current="page"] { background: var(--primary-soft); color: var(--primary-text); }
+.tab[aria-current="page"]::before { content: ""; position: absolute; left: -14px; top: 9px; bottom: 9px; width: 3px; border-radius: 0 3px 3px 0; background: var(--primary); }
 .tab .ico { width: 19px; height: 19px; flex: none; vertical-align: 0; }
 .side-foot { margin-top: auto; display: flex; gap: 6px; padding: 0 4px; }
 .theme-btn {
@@ -343,7 +343,7 @@ ol.steps li::before { content: counter(step); display: flex; align-items: center
 footer { margin-top: 36px; text-align: center; color: var(--muted); font-size: 13px; }
 
 /* ---------- Khám phá, kênh đã lưu ---------- */
-#discover-panel, #saved-panel, #flow-panel, #edit-panel { display: none; }
+#edit-panel { display: none; }   /* hiện ở trang Chỉnh sửa (edit.js) hoặc khi nhúng vào kết quả quy trình */
 #d-q-vi { margin-top: 8px; }
 #d-q-vi:empty { display: none; }
 #d-note { margin-top: 8px; }
@@ -669,7 +669,7 @@ body:has(dialog[open]) #toast { top: 8px; }
   }
   .tab { flex: 1; min-width: 0; flex-direction: column; justify-content: center; gap: 3px; height: 52px; padding: 4px 2px; font-size: 11px; text-align: center; }
   .tab .tab-t { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
-  .tab[aria-selected="true"]::before { display: none; }
+  .tab[aria-current="page"]::before { display: none; }
   .wrap { padding: 20px 16px calc(92px + env(safe-area-inset-bottom)); }
   .page-head h1 { font-size: 24px; }
   .card { padding: 16px; border-radius: 16px; }

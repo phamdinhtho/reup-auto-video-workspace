@@ -1,0 +1,248 @@
+/* Trang Quy trình, quy trình 2: lấy tiếng từ video đã có bản dịch Việt, thay vào video hình mới. */
+
+const swProgress = createProgress($("sw-pbar"));          // thanh ngay trên danh sách bước của quy trình 2
+
+/* ----- Quy trình 2: lấy tiếng từ video đã có bản dịch Việt, thay vào video hình mới (nhiều clip) ----- */
+for (const r of document.querySelectorAll('input[name="wf-mode"]')) {
+  r.addEventListener("change", () => {
+    if (ed.inFlow) { wfUnmountEditor(); edPanelEl.style.display = "none"; document.body.classList.remove("editor-mode"); }
+    const swap = document.querySelector('input[name="wf-mode"]:checked').value === "swap";
+    $("wf-reup").hidden = swap;
+    $("wf-swap").hidden = !swap;
+    if (swap && !$("sw-clips").children.length) swAddClip();
+  });
+}
+
+const sw = { busy: false, cancelled: false, jobIds: [], audioFile: null, last: null };
+
+function swStep(i, state, text, pct = null) {
+  const li = $("sw-steps").children[i];
+  li.dataset.state = state;
+  li.querySelector("small").textContent = text || "";
+  stepBar(li, state, pct);
+}
+// level "warn": thiếu hình/tiếng cần người dùng biết; "info": đã tự cắt/lặp cho vừa
+function setSwNotice(level, msg) {
+  const el = $("sw-notice");
+  el.textContent = msg || "";
+  el.className = level === "warn" ? "notice-warn" : "hint";
+  el.style.display = msg ? "block" : "none";
+}
+function setSwError(msg) {
+  $("sw-error").textContent = msg;
+  $("sw-error").style.display = msg ? "block" : "none";
+}
+
+// Mỗi clip một hàng: ô link hoặc file tải lên, nút xoá
+function swAddClip() {
+  const row = document.createElement("div");
+  row.className = "sw-row";
+  const url = document.createElement("input");
+  url.type = "url";
+  url.className = "text-input";
+  url.inputMode = "url";
+  url.placeholder = "Link clip hình";
+  url.setAttribute("aria-label", "Link clip hình");
+  const fl = document.createElement("label");
+  fl.className = "btn secondary small sw-file";
+  fl.append(document.createTextNode("Hoặc tải file"));
+  const file = document.createElement("input");
+  file.type = "file";
+  file.accept = "video/*";
+  file.hidden = true;
+  file.addEventListener("change", () => {
+    row._file = file.files[0] || null;
+    url.value = row._file ? `📎 ${row._file.name}` : "";
+    url.readOnly = !!row._file;
+  });
+  fl.appendChild(file);
+  const del = document.createElement("button");
+  del.type = "button";
+  del.className = "btn secondary small";
+  del.setAttribute("aria-label", "Xoá clip");
+  del.title = "Xoá clip";
+  const ico = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  ico.setAttribute("class", "ico");
+  ico.setAttribute("viewBox", "0 0 24 24");
+  const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+  use.setAttribute("href", "img/icons.svg?v=2#ui-x");
+  ico.appendChild(use);
+  del.appendChild(ico);
+  del.addEventListener("click", () => { if ($("sw-clips").children.length > 1) row.remove(); });
+  row.append(url, fl, del);
+  row._url = url;
+  row._file = null;
+  $("sw-clips").appendChild(row);
+}
+$("sw-add").addEventListener("click", swAddClip);
+$("sw-audio-file").addEventListener("change", () => {
+  sw.audioFile = $("sw-audio-file").files[0] || null;
+  $("sw-audio-name").textContent = sw.audioFile ? `Đã chọn file: ${sw.audioFile.name}` : "";
+  $("sw-audio-url").readOnly = !!sw.audioFile;
+  if (sw.audioFile) $("sw-audio-url").value = "";
+});
+
+async function swAnalyze(url) {
+  if (!detectPlatform(url)) throw new Error(`Link không thuộc nền tảng được hỗ trợ: ${url}`);
+  const res = await fetch("/api/analyze", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url }) });
+  const a = await jsonOrEmpty(res);
+  if (!res.ok) throw new Error(a.detail || "Không lấy được thông tin link");
+  if (!(a.proxy_url || (a.split && a.split.video.proxy_url))) throw new Error("Chỉ chạy được khi dùng trên máy cá nhân (cần tải qua server).");
+  return a;
+}
+
+async function swRun(ev) {
+  ev.preventDefault();
+  if (sw.busy) return;
+  setSwError("");
+  setSwNotice();
+  $("sw-result").textContent = "";
+  const audioUrl = $("sw-audio-url").value.trim();
+  const rows = [...$("sw-clips").children].filter((r) => r._file || r._url.value.trim());
+  if (!sw.audioFile && !audioUrl) return setSwError("Hãy nhập link (hoặc chọn file) video đã có tiếng Việt.");
+  if (!rows.length) return setSwError("Hãy thêm ít nhất một clip hình.");
+  sw.busy = true;
+  sw.cancelled = false;
+  sw.jobIds = [];
+  sw.last = null;
+  wf.edited = wf.sourceId = null;
+  if (ed.inFlow) { wfUnmountEditor(); edPanelEl.style.display = "none"; document.body.classList.remove("editor-mode"); }
+  $("sw-run").disabled = true;
+  $("sw-cancel").hidden = false;
+  $("sw-steps").hidden = false;
+  for (let i = 0; i < 3; i++) swStep(i, "pending", "");
+  const prog = swProgress.start("Đang chạy quy trình 2...");
+  let step = 0;
+  try {
+    // 1. Phân tích / tải lên các nguồn
+    swStep(0, "run", "Đang chuẩn bị nguồn âm thanh...");
+    let audioSrc, title = "", desc = "", duration = null;
+    if (sw.audioFile) {
+      const up = await uploadEditFile(sw.audioFile);
+      audioSrc = { kind: "upload", ref: up.id };
+      title = sw.audioFile.name.replace(/\.[^.]+$/, "");
+      duration = up.duration || null;
+    } else {
+      const a = await swAnalyze(audioUrl);
+      audioSrc = { kind: "token", ref: a.split ? a.split.audio.proxy_url : a.proxy_url };
+      title = a.title || "";
+      desc = a.description || "";
+      duration = a.duration || null;
+    }
+    const clips = [];
+    for (let i = 0; i < rows.length; i++) {
+      swStep(0, "run", `Đang chuẩn bị clip ${i + 1}/${rows.length}...`);
+      prog.set(`Đang chuẩn bị clip ${i + 1}/${rows.length}...`);
+      if (rows[i]._file) {
+        const up = await uploadEditFile(rows[i]._file);
+        clips.push({ kind: "upload", ref: up.id });
+      } else {
+        const a = await swAnalyze(rows[i]._url.value.trim());
+        clips.push({ kind: "token", ref: a.split ? a.split.video.proxy_url : a.proxy_url });
+      }
+    }
+    swStep(0, "done", `1 nguồn âm thanh, ${clips.length} clip hình`);
+    const base = slugify(title) || "video";
+    // 2. Tách âm thanh ra mp3
+    step = 1;
+    swStep(1, "run", "Đang tách âm thanh...");
+    const mp3Job = (await swStartJob("/api/edit/jobs", { audio: audioSrc, output: "mp3", name: base, duration })).id;
+    sw.jobIds.push(mp3Job);
+    const mp3 = await pollJob(mp3Job, { set: (t, p) => { prog.set("Đang tách âm thanh..." + (p != null ? " " + Math.round(p) + "%" : ""), p); swStep(1, "run", stripPct(t), p); } }, () => sw.cancelled);
+    swStep(1, "done", mp3.name);
+    // 3. Ghép video, thay tiếng
+    step = 2;
+    swStep(2, "run", "Đang ghép...");
+    const vidJob = await swStartJob("/api/edit/compose", { clips, audio: audioSrc, fit: document.querySelector('input[name="sw-fit"]:checked').value, name: base });
+    sw.jobIds.push(vidJob.id);
+    setSwNotice(vidJob.level, vidJob.message);
+    const vid = await pollJob(vidJob.id, { set: (t, p) => { prog.set("Đang ghép video..." + (p != null ? " " + Math.round(p) + "%" : ""), p); swStep(2, "run", stripPct(t), p); } }, () => sw.cancelled);
+    swStep(2, "done", vid.name);
+    sw.last = { vid, mp3, title, desc, base };
+    renderSwResult(sw.last);
+    prog.end("Quy trình 2 hoàn tất");
+    await swOpenEditor();                      // tự mở chỉnh sửa
+  } catch (e) {
+    prog.fail();
+    swStep(step, "error", "");
+    setSwError(e.message);
+  } finally {
+    sw.busy = false;
+    sw.jobIds = [];
+    $("sw-run").disabled = false;
+    $("sw-cancel").hidden = true;
+  }
+}
+async function swStartJob(path, body) {
+  const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const job = await jsonOrEmpty(res);
+  if (!res.ok) throw new Error(typeof job.detail === "string" ? job.detail : "Không tạo được tác vụ");
+  return job;
+}
+$("sw-form").addEventListener("submit", swRun);
+$("sw-cancel").addEventListener("click", () => {
+  sw.cancelled = true;
+  for (const id of sw.jobIds) fetch(`/api/edit/jobs/${id}`, { method: "DELETE" }).catch(() => {});
+});
+
+// Đưa video đã ghép vào trình chỉnh sửa nhúng (chèn logo...)
+async function swOpenEditor() {
+  setSwError("");
+  try {
+    const res = await fetch(`/api/edit/jobs/${sw.last.vid.id}/as-source`, { method: "POST" });
+    const up = await jsonOrEmpty(res);
+    if (!res.ok) throw new Error(typeof up.detail === "string" ? up.detail : "Không mở được trình chỉnh sửa");
+    wf.sourceId = up.id;
+    wf.edited = null;
+    wf.mount = "swap";
+    await loadEditStatus();
+    if (!dub.status) await loadDubStatus();
+    useUploadSource(up, `/api/edit/jobs/${sw.last.vid.id}/file`, sw.last.base, false);
+    wfMountEditor();
+  } catch (e) {
+    setSwError(e.message);
+  }
+}
+
+function renderSwResult({ vid, mp3, title, desc, base }) {
+  const box = $("sw-result");
+  if (wf.preview) wf.preview.stop();
+  wf.preview = null;
+  box.textContent = "";
+  const editedHere = wf.edited && wf.mount === "swap";
+  const vidUrl = `/api/edit/jobs/${vid.id}/file`;
+  const finalUrl = editedHere ? `/api/edit/jobs/${wf.edited.id}/file` : vidUrl;
+  // 1. Xem trước bản cuối cùng
+  const pv = wfSection("Xem trước");
+  wf.preview = wfPreviewCard({ videoUrl: finalUrl, offset: 0, langs: [], nativeLabel: "Theo video" });
+  pv.appendChild(wf.preview.el);
+  box.appendChild(pv);
+  // 2. Tải xuống: bản cuối cùng là nút chính, bản chưa chỉnh sửa gom vào "Bản khác"
+  const dl = wfSection("Tải xuống");
+  const others = [{ href: `/api/edit/jobs/${mp3.id}/file`, label: "Âm thanh đã tách (mp3)", name: mp3.name, primary: true }];
+  if (editedHere) others.push({ href: vidUrl, label: "Video thay tiếng (chưa chỉnh sửa)", name: vid.name });
+  dl.appendChild(wfDownloadTop({ main: { href: finalUrl, name: editedHere ? wf.edited.name : vid.name, label: editedHere ? "Tải video đã chỉnh sửa" : "Tải video đã thay tiếng" }, others }));
+  box.appendChild(dl);
+  // 3. Chỉnh sửa
+  const ec = wfSection(editedHere ? "Chỉnh sửa lại" : "Chỉnh sửa");
+  const hint = document.createElement("div");
+  hint.className = "hint";
+  if (ed.inFlow && wf.mount === "swap") {
+    hint.textContent = "Chỉnh sửa ngay bên dưới rồi bấm Xuất. Bản đã chỉnh sửa sẽ thành bản chính ở mục Xem trước và Tải xuống.";
+    ec.append(hint, wfEditSlot);
+  } else {
+    hint.textContent = "Mở trình chỉnh sửa ngay tại đây để xoá chữ/logo gốc, chèn logo, cắt đoạn, thêm phụ đề... rồi xuất.";
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "btn";
+    b.textContent = editedHere ? "Chỉnh sửa lại" : "Chỉnh sửa, xoá chữ/logo...";
+    b.addEventListener("click", swOpenEditor);
+    ec.append(hint, b);
+  }
+  box.appendChild(ec);
+  const meta = wfSection("Tên và mô tả để đăng");
+  if (title) meta.appendChild(wfCopyBlock("Tên", title));
+  meta.appendChild(wfCopyBlock("Tên file", base));
+  if (desc) meta.appendChild(wfCopyBlock("Mô tả", desc, true));
+  box.appendChild(meta);
+}

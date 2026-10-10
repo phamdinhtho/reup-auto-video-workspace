@@ -44,7 +44,7 @@ Quy ước: route mỏng, logic nằm ở `services/`; services không import t�
 
 ## Khi sửa
 
-- Thêm nền tảng: thêm vào `PLATFORMS` trong `config.py` **và** vào `PLATFORMS` trong `../public/index.html` (bản frontend chỉ để gợi ý UI).
+- Thêm nền tảng: thêm vào `PLATFORMS` trong `config.py` **và** vào `PLATFORMS` trong `../public/js/shared/core.js` (bản frontend chỉ để gợi ý UI).
 - Giữ format string không có dấu `+` (không có ffmpeg). Trần 1080p nằm ở `MAX_HEIGHT_LIMIT`.
 - Giữ `cachedir: False`; hệ thống file của function chỉ ghi được `/tmp`.
 - Không đọc/ghi file video trong function. Cookie chỉ lấy qua `cookie_opts(platform)`; không in, không log, không đưa giá trị cookie vào response hay thông báo lỗi.

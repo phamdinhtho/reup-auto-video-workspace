@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Dán link YouTube, TikTok, Facebook, Douyin hoặc Bilibili để xem thông tin và tải video tối đa 1080p.">
+  <title>Kênh đã lưu · ClipNest</title>
+  <link rel="stylesheet" href="css/styles.css">
+  <script>
+    try { const t = localStorage.getItem("clipnest-theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch {}
+  </script>
+</head>
+<body data-page="saved">
+  <div class="app">
+    <script src="js/templates/shell.js"></script>
+
+    <div class="content">
+      <div class="wrap">
+        <header class="page-head">
+          <div class="page-head-text">
+            <h1 id="page-title">Kênh đã lưu</h1>
+            <p id="page-desc">Mở nhanh video mới nhất của các kênh bạn quan tâm.</p>
+          </div>
+        </header>
+
+        <div id="ai-warn" class="notice-warn" role="alert"></div>
+
+        <main>
+          <section id="main-card" class="card">
+
+            <div id="pbar" class="pbar" role="progressbar" aria-label="Tiến trình xử lý" aria-busy="true" hidden>
+              <div class="pbar-track"><div class="pbar-fill"></div></div>
+              <div class="pbar-label hint" aria-live="polite"></div>
+            </div>
+
+            <div id="saved-panel">
+              <form id="p-form" class="input-row" autocomplete="off">
+                <input id="p-url" class="text-input" type="url" inputmode="url" placeholder="Dán link kênh / trang cá nhân để lưu" aria-label="Link kênh" required>
+                <button id="p-add" class="btn lg" type="submit">Lưu kênh</button>
+              </form>
+              <div id="p-error" class="error" role="alert"></div>
+              <div id="p-none">Chưa lưu kênh nào. Dán link kênh ở trên, hoặc bấm "☆" ở một video.</div>
+              <div id="p-toolbar">
+                <div id="p-filter" class="topics" role="group" aria-label="Lọc theo nền tảng"></div>
+                <label class="porder">Sắp xếp
+                  <select id="p-order" autocomplete="off">
+                    <option value="platform">Theo nền tảng</option>
+                    <option value="new">Mới lưu nhất</option>
+                    <option value="name">Tên A–Z</option>
+                  </select>
+                </label>
+              </div>
+              <div id="p-list"></div>
+              <div id="p-videos">
+                <div class="history-head">
+                  <h2 id="p-title"></h2>
+                  <select id="p-sort" aria-label="Sắp xếp video">
+                    <option value="new">Mới nhất</option>
+                    <option value="popular">Nhiều lượt xem</option>
+                  </select>
+                </div>
+                <div id="p-note" class="hint"></div>
+                <div id="p-empty">Kênh chưa có video nào.</div>
+                <div id="p-grid" class="grid"></div>
+                <div id="p-more-wrap"><button id="p-more" class="btn secondary" type="button">Xem thêm</button></div>
+              </div>
+            </div>
+          </section>
+
+        </main>
+
+        <footer>
+          Chỉ dùng cho nội dung của bạn hoặc nội dung được phép tải. Video thuộc bản quyền của người đăng.
+        </footer>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/templates/detail-dialog.js"></script>
+  <script src="js/shared/core.js"></script>
+  <script src="js/shared/api.js"></script>
+  <script src="js/shared/settings.js"></script>
+  <script src="js/features/grid.js"></script>
+  <script src="js/features/detail.js"></script>
+  <script src="js/features/subtitles.js"></script>
+  <script src="js/pages/saved.js"></script>
+</body>
+</html>

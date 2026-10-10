@@ -87,9 +87,11 @@ Script tự tạo môi trường ảo `.venv`, cài thư viện, rồi mở trì
 │   ├── schemas.py     #   mô hình dữ liệu của yêu cầu
 │   └── config.py      #   hằng số dùng chung
 ├── run-mac.sh         # chạy local trên macOS bằng một lệnh
-├── public/index.html  # Giao diện HTML + JS thuần
-├── public/styles.css  # CSS của giao diện
-├── public/icons.svg   # biểu tượng nền tảng (Simple Icons, CC0)
+├── public/            # giao diện: HTML + JS thuần, không build
+│   ├── index.html, download.html, discover.html, saved.html, edit.html   # mỗi tab một trang
+│   ├── css/styles.css #   CSS của giao diện
+│   ├── img/icons.svg  #   biểu tượng nền tảng (Simple Icons, CC0)
+│   └── js/            #   shared/ (dùng chung), features/, pages/ (mỗi trang), templates/ (HTML dựng bằng JS)
 ├── data/profiles.json # kênh đã lưu (tự tạo, không commit)
 ├── requirements.txt   # fastapi, yt-dlp (không ghim phiên bản)
 └── requirements-local.txt # thêm gói chỉ dùng khi chạy local (edge-tts cho lồng tiếng)
