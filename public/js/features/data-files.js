@@ -43,9 +43,15 @@ function renderDataEntries() {
     h.className = "dd-title";
     h.textContent = title;
     list.appendChild(h);
+    if (group === "model") {
+      const n = document.createElement("div");
+      n.className = "hint dd-warnnote";
+      n.textContent = "Cần để nhận dạng giọng nói (video không có phụ đề, nhận diện ngôn ngữ, quy trình theo lịch). Xoá thì phải tải lại và cần mạng.";
+      list.appendChild(n);
+    }
     for (const e of items) {
       const row = document.createElement("div");
-      row.className = "dd-row";
+      row.className = "dd-row" + (group === "model" ? " dd-warn" : "");
       const text = document.createElement("div");
       text.className = "dd-text";
       const name = document.createElement("span");
@@ -60,7 +66,7 @@ function renderDataEntries() {
       const del = document.createElement("button");
       del.type = "button";
       del.className = "btn secondary small";
-      del.textContent = e.status === "queued" || e.status === "running" ? "Dừng & xoá" : "Xoá";
+      del.textContent = e.status === "queued" || e.status === "running" ? "Dừng & xoá" : group === "model" ? "Xoá mô hình" : "Xoá";
       del.addEventListener("click", () => deleteDataEntry(e, del));
       row.append(text, size, del);
       list.appendChild(row);
@@ -80,9 +86,18 @@ function clearWorkflowJob() {
   try { localStorage.removeItem(WF_JOB_KEY); } catch {}
   if (typeof resetWorkflowView === "function") resetWorkflowView();
 }
+// Mô hình nhận dạng giọng nói rất nặng và nhiều chức năng phụ thuộc vào nó nên cảnh báo rõ trước khi xoá
+function modelWarning(label, size) {
+  return `⚠ XOÁ MÔ HÌNH NHẬN DẠNG GIỌNG NÓI?\n\n"${label}" (${fmtBytes(size)}) là bộ nhận dạng giọng nói chạy ngay trên máy bạn.\n\n` +
+    "Xoá thì:\n" +
+    "• Video không có phụ đề sẽ KHÔNG lồng tiếng được (kể cả quy trình theo lịch, chúng sẽ báo lỗi).\n" +
+    "• Không nhận diện được ngôn ngữ của video, không tạo được phụ đề từ giọng nói.\n" +
+    `• Muốn dùng lại phải tải về ~${fmtBytes(size)} và cần có mạng.\n\nVẫn xoá mô hình?`;
+}
 async function deleteDataEntry(e, btn) {
-  const warn = e.group === "model" ? ` Muốn dùng lại phải tải về (${fmtBytes(e.size)}).` : "";
-  if (!confirm(`Xoá "${e.label || e.id}"?${warn} Không khôi phục được.`)) return;
+  if (e.group === "model") {
+    if (!confirm(modelWarning(e.label || e.id, e.size))) return;
+  } else if (!confirm(`Xoá "${e.label || e.id}"? Không khôi phục được.`)) return;
   btn.disabled = true;
   try {
     const res = await fetch(`/api/data/items/${e.group}/${encodeURIComponent(e.id)}`, { method: "DELETE" });
@@ -99,7 +114,10 @@ async function deleteDataEntry(e, btn) {
 }
 async function clearData(everything) {
   const what = everything ? "TOÀN BỘ dữ liệu (file đã tạo, mô hình nhận dạng giọng nói, logo)" : "toàn bộ file đã tạo (mp3, phụ đề, video lồng tiếng, file tải lên)";
-  if (!confirm(`Xoá ${what}? Không khôi phục được.`)) return;
+  const models = everything && dataUsage ? dataUsage.models : 0;
+  if (!confirm(models
+    ? `⚠ Xoá ${what}?\n\nGồm mô hình nhận dạng giọng nói (${fmtBytes(models)}): xoá thì video không có phụ đề sẽ không lồng tiếng được cho tới khi tải lại mô hình.\n\nKhông khôi phục được.`
+    : `Xoá ${what}? Không khôi phục được.`)) return;
   try {
     const res = await fetch("/api/data/generated" + (everything ? "?everything=true" : ""), { method: "DELETE" });
     const d = await jsonOrEmpty(res);

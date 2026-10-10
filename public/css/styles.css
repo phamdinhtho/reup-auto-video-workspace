@@ -681,6 +681,9 @@ dialog#detail::backdrop, dialog#settings::backdrop, dialog#lib-player::backdrop 
 .dd-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dd-text small { color: var(--muted); font-size: 12.5px; }
 .dd-row b { flex: none; font-weight: 600; }
+.dd-warnnote { margin: -6px 0 8px; }
+.dd-row.dd-warn { border-color: color-mix(in srgb, var(--warn-text) 40%, var(--border)); }
+.dd-row.dd-warn .btn { color: var(--error-text); }
 
 /* Quy trình: video trong Kho kèm dấu quy trình */
 .wfq-tools { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
