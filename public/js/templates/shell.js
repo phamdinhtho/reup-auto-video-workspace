@@ -84,6 +84,17 @@
     </section>
 
     <section class="set-sec">
+      <h4>Cookie đăng nhập</h4>
+      <div class="hint">Cần cho YouTube ("xác minh không phải bot") và Douyin. Chọn <b>một</b> file cookies.txt (định dạng Netscape, xuất bằng tiện ích như Get cookies.txt LOCALLY), ClipNest tự tách theo nền tảng. Cookie chỉ nằm trên máy này, không gửi đi đâu. Chỉ dùng <b>tài khoản phụ</b>.</div>
+      <div class="set-actions">
+        <label class="btn secondary small" for="ck-file">Chọn file cookies.txt</label>
+        <input id="ck-file" type="file" accept=".txt,text/plain" hidden>
+      </div>
+      <div id="ck-note" class="hint" aria-live="polite"></div>
+      <div id="ck-list" class="dd-list"></div>
+    </section>
+
+    <section class="set-sec">
       <h4>Dữ liệu trên máy</h4>
       <div class="hint">Dung lượng, xoá file lồng tiếng/chỉnh sửa, mô hình giọng nói và logo nằm ở tab <a href="library.html">Kho</a>.</div>
     </section>

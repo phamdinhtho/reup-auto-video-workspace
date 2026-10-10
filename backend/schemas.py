@@ -49,6 +49,10 @@ class TranslateRequest(BaseModel):
     target: str = Field("vi", pattern=r"^[A-Za-z]{2,3}(-[A-Za-z]{2,4})?$")
 
 
+class CookieImport(BaseModel):
+    text: str    # nội dung cookies.txt; độ dài kiểm ở service (lỗi validate của pydantic sẽ lặp lại nội dung cookie)
+
+
 class ProfileCreate(BaseModel):
     url: str
     name: str | None = None

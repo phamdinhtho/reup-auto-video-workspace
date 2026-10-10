@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from backend.routes.analyze import router as analyze_router
+from backend.routes.cookies import router as cookies_router
 from backend.routes.discover import router as discover_router
 from backend.routes.download import router as download_router
 from backend.routes.dub import router as dub_router
@@ -27,6 +28,7 @@ async def lifespan(_app):
 app = FastAPI(lifespan=lifespan)
 
 app.include_router(analyze_router)
+app.include_router(cookies_router)
 app.include_router(discover_router)
 app.include_router(download_router)
 app.include_router(dub_router)
