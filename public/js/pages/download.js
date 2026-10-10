@@ -342,7 +342,7 @@ $("clear-history").addEventListener("click", () => {
 
 // Nút "Chỉnh sửa": chuyển kết quả lấy thông tin sang trang Chỉnh sửa
 $("to-edit").addEventListener("click", () => {
-  try { sessionStorage.setItem(EDIT_HANDOFF_KEY, JSON.stringify(lastAnalysis)); } catch {}
+  try { sessionStorage.setItem(EDIT_HANDOFF_KEY, JSON.stringify({ ...lastAnalysis, _savedAt: Date.now() })); } catch {}
   location.href = "edit.html";
 });
 
