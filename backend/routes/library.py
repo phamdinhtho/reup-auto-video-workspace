@@ -78,9 +78,10 @@ async def api_library_file(item_id: str, download: bool = False, name: str = Que
 async def api_library_thumb(item_id: str):
     lib.require_library()
     item = lib.get_item(item_id)
-    if not item or not item.get("thumb") or not (lib.FILES_DIR / item["thumb"]).is_file():
+    thumb = lib._thumb_path(item) if item else None
+    if thumb is None:
         raise HTTPException(404, "Không có ảnh xem trước")
-    return FileResponse(lib.FILES_DIR / item["thumb"], media_type="image/jpeg")
+    return FileResponse(thumb, media_type="image/jpeg")
 
 
 @router.delete("/api/library/{item_id}")

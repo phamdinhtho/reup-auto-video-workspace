@@ -710,3 +710,12 @@ body:has(dialog[open]) #toast { top: 8px; }
 .vcard .tb .no-thumb-lib { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #aaa; font-size: 12px; }
 .lp-video { display: block; width: 100%; max-height: 70vh; background: #000; border-radius: 10px; }
 #lib-folder { margin-top: 18px; }
+.lib-groups { display: flex; flex-direction: column; gap: 18px; margin-top: 16px; }
+.lib-plat { border: 0; background: none; padding: 0; margin: 0; }
+.lib-plat > summary { padding: 0 0 8px; border-bottom: 2px solid var(--p-accent); color: var(--p-fg); font-size: 16px; }
+.lib-plat > summary .logo { width: 18px; height: 18px; }
+.lib-plat > .lib-chan { margin: 14px 0 0; }
+.lib-chan > summary { font-size: 14.5px; }
+.lib-chan > .grid { margin-top: 4px; }
+.lib-plat summary .count, .lib-chan summary .count { margin-left: auto; font-size: 12.5px; font-weight: 500; color: var(--muted); }
+.lib-plat > summary::after, .lib-chan > summary::after { margin-left: 0; }

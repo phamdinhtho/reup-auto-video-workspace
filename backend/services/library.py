@@ -1,8 +1,9 @@
 """Kho: lưu file video thật vào một thư mục trên máy chạy ClipNest (mặc định data/library/).
 
 Chỉ nguồn do chính server phân tích ra (qua detect_platform + analyze_video) được tải về kho; không nhận
-URL CDN hay đường dẫn tuỳ ý từ trình duyệt. File lưu theo mã (`files/<id>.<đuôi>`), tên hiển thị nằm trong
-index.json. Đặt LIBRARY=0 để tắt, LIBRARY_DIR để đổi thư mục.
+URL CDN hay đường dẫn tuỳ ý từ trình duyệt. File xếp trong thư mục dễ đọc: <Nền tảng>/<Kênh>/<tiêu đề>.mp4
+(ảnh xem trước cùng tên .jpg); đường dẫn tương đối nằm trong index.json (`rel`), tên do server tự dựng từ
+dữ liệu phân tích. Đặt LIBRARY=0 để tắt, LIBRARY_DIR để đổi thư mục.
 """
 
 import json
@@ -26,7 +27,7 @@ from backend.services.platforms import detect_platform
 
 LIBRARY_ENABLED = os.environ.get("LIBRARY", "1") != "0"
 LIBRARY_DIR = Path(os.environ.get("LIBRARY_DIR") or ROOT / "data" / "library")
-FILES_DIR = LIBRARY_DIR / "files"
+LEGACY_FILES_DIR = LIBRARY_DIR / "files"   # bản cũ: files/<mã>.<đuôi>, tự chuyển sang cấu trúc mới
 INDEX_FILE = LIBRARY_DIR / "index.json"
 
 LIBRARY_PARALLEL = 2          # số video lưu cùng lúc
@@ -84,7 +85,65 @@ def _load_index() -> list:
         return []
     except (OSError, ValueError):
         raise HTTPException(500, f"Không đọc được chỉ mục kho ({INDEX_FILE.name})")   # không ghi đè file hỏng
-    return data if isinstance(data, list) else []
+    items = data if isinstance(data, list) else []
+    if any(i.get("filename") and not i.get("rel") for i in items):
+        _migrate_legacy(items)
+        _save_index(items)
+    return items
+
+
+# ---------------------------------------------------------------- tên thư mục / file
+def _safe_name(text: str, fallback: str, max_len: int = 80) -> str:
+    """Tên thư mục/file đọc được (giữ chữ có dấu), bỏ ký tự cấm và emoji; không bao giờ rỗng hay chứa '/'."""
+    text = unicodedata.normalize("NFC", text or "")
+    text = re.sub(r"[^\w\s\-.,()#&!']", "", text, flags=re.UNICODE)
+    text = re.sub(r"\s+", " ", text).strip(" .-_")
+    return text[:max_len].strip(" .-_") or fallback
+
+
+def _rel_for(platform: str, channel: str, title: str, ext: str, item_id: str) -> str:
+    """Đường dẫn tương đối <Nền tảng>/<Kênh>/<tiêu đề>.<đuôi>; trùng tên thì thêm mã ngắn."""
+    folder = f"{_safe_name(platform, 'Khác', 30)}/{_safe_name(channel, 'Không rõ kênh', 60)}"
+    base = _safe_name(title, "video")
+    rel = f"{folder}/{base}.{ext}"
+    if (LIBRARY_DIR / rel).exists() or (LIBRARY_DIR / rel).with_suffix(".jpg").exists():
+        rel = f"{folder}/{base} [{item_id[:6]}].{ext}"
+    return rel
+
+
+def _inside(path: Path) -> bool:
+    try:
+        path.resolve().relative_to(LIBRARY_DIR.resolve())
+        return True
+    except (ValueError, OSError):
+        return False
+
+
+def _migrate_legacy(items: list) -> None:
+    """Chuyển file từ files/<mã>.<đuôi> sang <Nền tảng>/<Kênh>/<tiêu đề>.<đuôi> và sửa chỉ mục tại chỗ."""
+    for item in items:
+        old = LEGACY_FILES_DIR / item.get("filename", "")
+        if item.get("rel") or not item.get("filename"):
+            continue
+        rel = _rel_for(item.get("platform") or "", item.get("channel") or "", item.get("title") or "", item.get("ext") or "mp4", item["id"])
+        new = LIBRARY_DIR / rel
+        try:
+            if old.is_file():
+                new.parent.mkdir(parents=True, exist_ok=True)
+                os.replace(old, new)
+            old_thumb = LEGACY_FILES_DIR / (item.get("thumb") or "")
+            if item.get("thumb") and old_thumb.is_file():
+                os.replace(old_thumb, new.with_suffix(".jpg"))
+        except OSError:
+            continue                                   # để nguyên, thử lại lần sau
+        item["rel"] = rel
+        item["thumb_rel"] = new.with_suffix(".jpg").relative_to(LIBRARY_DIR).as_posix() if item.get("thumb") else None
+        item.pop("filename", None)
+        item.pop("thumb", None)
+    try:
+        LEGACY_FILES_DIR.rmdir()                       # chỉ xoá khi đã rỗng
+    except OSError:
+        pass
 
 
 def _save_index(items: list) -> None:
@@ -98,7 +157,16 @@ def _save_index(items: list) -> None:
 
 
 def _file_path(item: dict) -> Path:
-    return FILES_DIR / item["filename"]
+    p = LIBRARY_DIR / (item.get("rel") or "__none__")
+    return p if _inside(p) else LIBRARY_DIR / "__invalid__"        # chỉ mục bị sửa tay trỏ ra ngoài kho thì coi như mất file
+
+
+def _thumb_path(item: dict) -> Path | None:
+    rel = item.get("thumb_rel")
+    if not rel:
+        return None
+    p = LIBRARY_DIR / rel
+    return p if _inside(p) and p.is_file() else None
 
 
 def public_item(item: dict) -> dict:
@@ -106,9 +174,10 @@ def public_item(item: dict) -> dict:
     p = _file_path(item)
     return {
         "id": item["id"], "key": item["key"], "url": item["url"], "title": item.get("title"),
-        "platform": item.get("platform"), "channel": item.get("channel"), "duration": item.get("duration"),
-        "height": item.get("height"), "ext": item.get("ext"), "size": item.get("size") or 0,
-        "added_at": item.get("added_at"), "has_thumb": bool(item.get("thumb")),
+        "platform": item.get("platform"), "channel": item.get("channel"), "channel_url": item.get("channel_url"),
+        "duration": item.get("duration"), "height": item.get("height"), "ext": item.get("ext"),
+        "size": item.get("size") or 0, "added_at": item.get("added_at"), "has_thumb": bool(item.get("thumb_rel")),
+        "folder": Path(item["rel"]).parent.as_posix() if item.get("rel") else "",
         "missing": not p.is_file(),
     }
 
@@ -146,14 +215,27 @@ def delete_item(item_id: str) -> bool:
         item = next((i for i in items if i.get("id") == item_id), None)
         if not item:
             return False
-        for name in (item.get("filename"), item.get("thumb")):
-            if name:
+        for p in (_file_path(item), _thumb_path(item)):
+            if p is not None:
                 try:
-                    (FILES_DIR / name).unlink()
+                    p.unlink()
                 except OSError:
                     pass
+        _prune_empty_dirs(_file_path(item).parent)
         _save_index([i for i in items if i.get("id") != item_id])
     return True
+
+
+def _prune_empty_dirs(folder: Path) -> None:
+    """Xoá thư mục kênh/nền tảng khi đã hết file (không bao giờ xoá chính thư mục kho)."""
+    lib_root = LIBRARY_DIR.resolve()
+    try:
+        folder = folder.resolve()
+        while folder != lib_root and lib_root in folder.parents:
+            folder.rmdir()
+            folder = folder.parent
+    except OSError:
+        pass
 
 
 def usage() -> dict:
@@ -204,9 +286,10 @@ def _run_job(job_id: str, url: str, platform: str, key: str) -> None:
             job["title"] = data.get("title")
             ext = re.sub(r"[^a-z0-9]", "", (data.get("ext") or "mp4").lower())[:5] or "mp4"
             item_id = uuid.uuid4().hex[:12]
-            FILES_DIR.mkdir(parents=True, exist_ok=True)
-            part = FILES_DIR / f"{item_id}.{ext}.part"
-            final = FILES_DIR / f"{item_id}.{ext}"
+            rel = _rel_for(platform, data.get("channel") or "", data.get("title") or "", ext, item_id)
+            final = LIBRARY_DIR / rel
+            final.parent.mkdir(parents=True, exist_ok=True)
+            part = final.with_name(final.name + ".part")
 
             job["status"] = "downloading"
             ydl = yt_dlp.YoutubeDL({"quiet": True, "cachedir": False, "socket_timeout": 30})
@@ -230,13 +313,14 @@ def _run_job(job_id: str, url: str, platform: str, key: str) -> None:
             os.replace(part, final)
             part = None
 
-            thumb_name = f"{item_id}.jpg"
-            has_thumb = _fetch_thumb(data.get("thumbnail") or "", FILES_DIR / thumb_name)
+            thumb_path = final.with_suffix(".jpg")
+            has_thumb = _fetch_thumb(data.get("thumbnail") or "", thumb_path)
             item = {
                 "id": item_id, "key": key, "url": url, "platform": platform,
                 "title": (data.get("title") or "")[:300], "channel": (data.get("channel") or "")[:120],
+                "channel_url": (data.get("channel_url") or "")[:300] or None,
                 "duration": data.get("duration"), "height": data.get("download_height"),
-                "ext": ext, "filename": final.name, "thumb": thumb_name if has_thumb else None,
+                "ext": ext, "rel": rel, "thumb_rel": thumb_path.relative_to(LIBRARY_DIR).as_posix() if has_thumb else None,
                 "size": final.stat().st_size,
                 "added_at": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime()),
             }
@@ -259,6 +343,7 @@ def _run_job(job_id: str, url: str, platform: str, key: str) -> None:
                 part.unlink()
             except OSError:
                 pass
+            _prune_empty_dirs(part.parent)
 
 
 def start_save(url: str) -> dict:

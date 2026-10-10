@@ -18,36 +18,48 @@ async function loadLibrary() {
   lib.items = d.items || [];
   lib.jobs = d.jobs || [];
   lib.dir = d.dir || "";
-  renderPlatforms();
+  renderFilters();
   renderLibrary();
   renderJobs();
   clearTimeout(lib.pollTimer);
   if (lib.jobs.length) lib.pollTimer = setTimeout(loadLibrary, 1500);   // đang có video được lưu: cập nhật tiến độ
 }
 
-function renderPlatforms() {
-  const sel = $("lib-platform");
+function fillSelect(sel, values, allLabel) {
   const cur = sel.value;
-  const names = [...new Set(lib.items.map((i) => i.platform).filter(Boolean))].sort();
   sel.textContent = "";
   const all = document.createElement("option");
   all.value = "";
-  all.textContent = "Tất cả nền tảng";
+  all.textContent = allLabel;
   sel.appendChild(all);
-  for (const n of names) {
+  for (const n of values) {
     const o = document.createElement("option");
     o.value = n;
     o.textContent = n;
     sel.appendChild(o);
   }
-  sel.value = names.includes(cur) ? cur : "";
+  sel.value = values.includes(cur) ? cur : "";
+}
+
+const platformOf = (i) => i.platform || "Khác";
+const channelOf = (i) => i.channel || "Không rõ kênh";
+const byName = (a, b) => a.localeCompare(b, "vi", { sensitivity: "base" });
+
+// Bộ lọc nền tảng và kênh (danh sách kênh theo nền tảng đang chọn)
+function renderFilters() {
+  fillSelect($("lib-platform"), [...new Set(lib.items.map(platformOf))].sort(byName), "Tất cả nền tảng");
+  const p = $("lib-platform").value;
+  const chans = lib.items.filter((i) => !p || platformOf(i) === p).map(channelOf);
+  fillSelect($("lib-channel"), [...new Set(chans)].sort(byName), "Tất cả kênh");
 }
 
 function visibleItems() {
   const q = $("lib-q").value.trim().toLowerCase();
   const p = $("lib-platform").value;
+  const c = $("lib-channel").value;
   return lib.items.filter((i) =>
-    (!p || i.platform === p) && (!q || `${i.title || ""} ${i.channel || ""}`.toLowerCase().includes(q)));
+    (!p || platformOf(i) === p) && (!c || channelOf(i) === c) &&
+    (!q || `${i.title || ""} ${i.channel || ""}`.toLowerCase().includes(q)));
 }
 
 function renderJobs() {
@@ -76,76 +88,137 @@ function renderJobs() {
 }
 
 function itemMeta(i) {
-  const bits = [i.platform, i.channel, i.height ? i.height + "p" : "", fmtBytes(i.size)];
+  const bits = [i.height ? i.height + "p" : "", fmtBytes(i.size)];
   if (i.added_at) bits.push(new Date(i.added_at).toLocaleDateString("vi-VN"));
   return bits.filter(Boolean).join(" · ");
 }
 
+// Nhóm đang thu gọn (nhớ qua các lần dựng lại danh sách)
+const libClosed = new Set();
+
+function summaryOf(items) {
+  const bytes = items.reduce((n, i) => n + (i.size || 0), 0);
+  return `${items.length} video · ${fmtBytes(bytes)}`;
+}
+
+function groupDetails(key, className, platform) {
+  const d = document.createElement("details");
+  d.className = className;
+  d.open = !libClosed.has(key);
+  if (platform) d.dataset.platform = platform.toLowerCase();
+  d.addEventListener("toggle", () => { if (d.open) libClosed.delete(key); else libClosed.add(key); });
+  return d;
+}
+
 function renderLibrary() {
   const all = lib.items;
-  const total = all.reduce((n, i) => n + (i.size || 0), 0);
-  $("lib-summary").textContent = all.length
-    ? `${all.length} video, tổng ${fmtBytes(total)}.`
+  $("lib-summary").textContent = all.length ? `${summaryOf(all)}.` : "";
+  $("lib-folder").textContent = lib.dir
+    ? `Thư mục lưu: ${lib.dir}/<Nền tảng>/<Kênh>/<tiêu đề>.mp4 (đổi gốc bằng biến môi trường LIBRARY_DIR). Xoá ở đây là xoá file thật; "Xoá file đã tạo" trong Cài đặt không đụng tới kho.`
     : "";
-  $("lib-folder").textContent = lib.dir ? `Thư mục lưu: ${lib.dir}/ (đổi bằng biến môi trường LIBRARY_DIR). Xoá ở đây là xoá file thật; cài đặt "Xoá file đã tạo" không đụng tới kho.` : "";
   const items = visibleItems();
-  const grid = $("lib-grid");
-  grid.textContent = "";
+  const root = $("lib-grid");
+  root.textContent = "";
   libEmpty.style.display = items.length || lib.jobs.length ? "none" : "block";
   libEmpty.textContent = all.length ? "Không có video nào khớp bộ lọc." : 'Kho còn trống. Bấm "Lưu vào kho" ở tab Kênh đã lưu hoặc Tải video.';
-  for (const i of items) {
-    const wrap = document.createElement("div");
-    wrap.className = "vwrap";
-    const card = document.createElement("button");
-    card.type = "button";
-    card.className = "vcard";
-    const tb = document.createElement("div");
-    tb.className = "tb";
-    if (i.has_thumb) {
-      const img = document.createElement("img");
-      img.alt = "";
-      img.loading = "lazy";
-      img.src = `/api/library/${i.id}/thumb`;
-      tb.appendChild(img);
-    } else {
-      const n = document.createElement("span");
-      n.className = "no-thumb-lib";
-      n.textContent = "Không có ảnh";
-      tb.appendChild(n);
-    }
-    if (i.duration) {
-      const d = document.createElement("span");
-      d.className = "dur";
-      d.textContent = formatDuration(i.duration);
-      tb.appendChild(d);
-    }
-    const info = document.createElement("div");
-    info.className = "info";
-    const t = document.createElement("div");
-    t.className = "vt";
-    t.textContent = i.title || "(Không có tiêu đề)";
-    const m = document.createElement("div");
-    m.className = "vm";
-    m.textContent = i.missing ? "File không còn trong thư mục kho" : itemMeta(i);
-    if (i.missing) m.classList.add("lib-missing");
-    info.append(t, m);
-    card.append(tb, info);
-    card.addEventListener("click", () => openPlayer(i));
-    wrap.appendChild(card);
 
-    const act = document.createElement("div");
-    act.className = "vact";
-    if (!i.missing) {
-      const dl = iconButton("ui-download", "Tải về", "btn secondary small");
-      dl.addEventListener("click", () => downloadItem(i));
-      act.appendChild(dl);
-    }
-    const del = iconButton("ui-trash", "Xoá", "btn secondary small");
-    del.addEventListener("click", () => deleteItem(i));
-    act.appendChild(del);
-    wrap.appendChild(act);
-    grid.appendChild(wrap);
+  const groups = new Map();   // nền tảng -> (kênh -> video)
+  for (const i of items) {
+    const p = platformOf(i);
+    if (!groups.has(p)) groups.set(p, new Map());
+    const chans = groups.get(p);
+    const c = channelOf(i);
+    if (!chans.has(c)) chans.set(c, []);
+    chans.get(c).push(i);
   }
+  for (const p of [...groups.keys()].sort(byName)) {
+    const chans = groups.get(p);
+    const platformItems = [...chans.values()].flat();
+    const pd = groupDetails("p:" + p, "lib-plat", p);
+    const ps = document.createElement("summary");
+    const logo = logoEl(p);
+    if (logo) ps.appendChild(logo);
+    const pn = document.createElement("b");
+    pn.textContent = p;
+    const pc = document.createElement("span");
+    pc.className = "count";
+    pc.textContent = `${chans.size} kênh · ${summaryOf(platformItems)}`;
+    ps.append(pn, pc);
+    pd.appendChild(ps);
+
+    for (const c of [...chans.keys()].sort(byName)) {
+      const list = chans.get(c);
+      const cd = groupDetails(`c:${p}/${c}`, "lib-chan");
+      const cs = document.createElement("summary");
+      const cn = document.createElement("b");
+      cn.textContent = c;
+      const cc = document.createElement("span");
+      cc.className = "count";
+      cc.textContent = summaryOf(list);
+      cs.append(cn, cc);
+      cd.appendChild(cs);
+      const grid = document.createElement("div");
+      grid.className = "grid";
+      for (const i of list) grid.appendChild(buildCard(i));
+      cd.appendChild(grid);
+      pd.appendChild(cd);
+    }
+    root.appendChild(pd);
+  }
+}
+
+function buildCard(i) {
+  const wrap = document.createElement("div");
+  wrap.className = "vwrap";
+  const card = document.createElement("button");
+  card.type = "button";
+  card.className = "vcard";
+  const tb = document.createElement("div");
+  tb.className = "tb";
+  if (i.has_thumb) {
+    const img = document.createElement("img");
+    img.alt = "";
+    img.loading = "lazy";
+    img.src = `/api/library/${i.id}/thumb`;
+    tb.appendChild(img);
+  } else {
+    const n = document.createElement("span");
+    n.className = "no-thumb-lib";
+    n.textContent = "Không có ảnh";
+    tb.appendChild(n);
+  }
+  if (i.duration) {
+    const d = document.createElement("span");
+    d.className = "dur";
+    d.textContent = formatDuration(i.duration);
+    tb.appendChild(d);
+  }
+  const info = document.createElement("div");
+  info.className = "info";
+  const t = document.createElement("div");
+  t.className = "vt";
+  t.textContent = i.title || "(Không có tiêu đề)";
+  const m = document.createElement("div");
+  m.className = "vm";
+  m.textContent = i.missing ? "File không còn trong thư mục kho" : itemMeta(i);
+  if (i.missing) m.classList.add("lib-missing");
+  info.append(t, m);
+  card.append(tb, info);
+  card.addEventListener("click", () => openPlayer(i));
+  wrap.appendChild(card);
+
+  const act = document.createElement("div");
+  act.className = "vact";
+  if (!i.missing) {
+    const dl = iconButton("ui-download", "Tải về", "btn secondary small");
+    dl.addEventListener("click", () => downloadItem(i));
+    act.appendChild(dl);
+  }
+  const del = iconButton("ui-trash", "Xoá", "btn secondary small");
+  del.addEventListener("click", () => deleteItem(i));
+  act.appendChild(del);
+  wrap.appendChild(act);
+  return wrap;
 }
 
 function itemDownloadHref(i) {
@@ -183,7 +256,7 @@ function openPlayer(i) {
   lp.item = i;
   $("lp-title").textContent = i.title || "(Không có tiêu đề)";
   setBadge($("lp-platform"), i.platform);
-  $("lp-meta").textContent = itemMeta(i);
+  $("lp-meta").textContent = [i.channel, itemMeta(i)].filter(Boolean).join(" · ");
   $("lp-download").href = itemDownloadHref(i);
   $("lp-download").setAttribute("download", "");
   const open = $("lp-open");
@@ -208,7 +281,8 @@ player.addEventListener("close", () => { lpVideo.pause(); lpVideo.removeAttribut
 $("lp-delete").addEventListener("click", () => { if (lp.item) deleteItem(lp.item); });
 
 $("lib-q").addEventListener("input", renderLibrary);
-$("lib-platform").addEventListener("change", renderLibrary);
+$("lib-platform").addEventListener("change", () => { renderFilters(); renderLibrary(); });
+$("lib-channel").addEventListener("change", renderLibrary);
 
 loadLibrary().then(() => {
   // ?open=<mã>: mở ngay trình phát (từ nút "Xem trong kho")

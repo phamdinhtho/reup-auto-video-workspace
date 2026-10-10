@@ -86,9 +86,9 @@ Mỗi profile gồm `id, platform, name, url, avatar, added_at` và hai trườn
 
 Tab "Kho" là nơi lưu **file video thật** trên máy chạy ClipNest, khác với nút "Tải xuống" (trình duyệt tự lưu vào thư mục Tải xuống, ClipNest không biết file ở đâu). Có hai cách đưa video vào kho: nút "Lưu vào kho" trên mỗi video ở tab Kênh đã lưu, và nút "Lưu vào kho" ở kết quả của tab Tải video.
 
-- **Nơi lưu:** thư mục `data/library/` (đổi bằng `LIBRARY_DIR`): `files/<mã>.mp4`, ảnh xem trước `files/<mã>.jpg` và `index.json`. `data/` nằm trong `.gitignore`. Tắt tính năng bằng `LIBRARY=0`.
+- **Nơi lưu:** thư mục `data/library/` (đổi bằng `LIBRARY_DIR`), xếp sẵn theo nền tảng và kênh để mở Finder là thấy: `data/library/<Nền tảng>/<Kênh>/<tiêu đề>.mp4`, ảnh xem trước cùng tên `.jpg`, và `index.json` ở gốc. Tên thư mục/file giữ chữ có dấu, bỏ ký tự cấm và emoji; trùng tên thì thêm mã ngắn `[abc123]`. Bản cũ lưu theo mã trong `files/` được tự chuyển sang cấu trúc này khi mở kho. `data/` nằm trong `.gitignore`. Tắt tính năng bằng `LIBRARY=0`.
 - **Chống tải trùng:** mỗi video có khoá theo nền tảng và mã video (các dạng link `youtu.be`, `watch?v=`, `shorts`, link TikTok có tham số... cho cùng khoá). Đã có file trong kho thì "Lưu vào kho" không tải lại mà chuyển tới kho; lưới video hiện "✓ Trong kho". Khoá kiểm tra ở server nên dùng chung mọi trình duyệt và biết file còn hay mất (mục bị mất file hiện cảnh báo, xoá rồi lưu lại).
-- **Quản lý:** tab Kho liệt kê (ảnh, tiêu đề, nền tảng, dung lượng, ngày lưu), tìm theo tiêu đề/kênh, lọc theo nền tảng, bấm để xem ngay trong trình duyệt (tua được), "Tải về" máy, "Xoá" (xoá file thật). Tác vụ đang lưu hiện ở đầu danh sách kèm nút huỷ.
+- **Quản lý:** tab Kho liệt kê (ảnh, tiêu đề, nền tảng, dung lượng, ngày lưu), tìm theo tiêu đề/kênh, lọc theo nền tảng và kênh, nhóm theo nền tảng rồi kênh (thu gọn/mở rộng, có số video và dung lượng từng nhóm), bấm để xem ngay trong trình duyệt (tua được), "Tải về" máy, "Xoá" (xoá file thật). Tác vụ đang lưu hiện ở đầu danh sách kèm nút huỷ.
 - **Giới hạn:** chỉ lưu được video có file gộp sẵn hình và tiếng (YouTube chỉ có hình và tiếng tách riêng thì dùng tab Tải video). "Xoá file đã tạo" / "Xoá tất cả" trong Cài đặt **không** đụng tới kho.
 
 | Endpoint | Việc làm |
