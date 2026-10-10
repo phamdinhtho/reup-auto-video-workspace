@@ -455,7 +455,7 @@ def start_batch(urls: list) -> list:
             continue
         existing = find_by_key(key)
         if existing:
-            results.append({"url": url, "status": "exists", "title": existing.get("title")})
+            results.append({"url": url, "status": "exists", "title": existing.get("title"), "item_id": existing["id"]})
             continue
         job_id, reused = _new_job(url, platform, key)
         if not reused:

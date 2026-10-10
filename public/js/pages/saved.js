@@ -200,6 +200,8 @@ async function openProfile(p) {
   savedView.note.textContent = "";
   savedItems = [];
   savedProfile = p;
+  savedView.selectedUrls.clear();
+  $("p-select-note").textContent = "";
   resumeCrawl(p);
   savedHasMore = false;
   $("p-more-wrap").style.display = "none";
@@ -432,5 +434,111 @@ async function resumeCrawl(profile) {
 const savedView = createView("p-grid", null, "p-note", "p-empty", false, () => currentProfilePlatform.toLowerCase());
 savedView.quickDownload = true;   // nút "Tải nhanh" (về trình duyệt) trên từng video
 savedView.library = true;         // nút "Lưu vào kho" (file thật trên máy chạy ClipNest)
+savedView.selectable = true;      // ô chọn nhiều video rồi "Lưu đã chọn vào kho"
+
+/* ----- Chọn nhiều video của kênh rồi lưu vào kho (POST /api/library/batch) ----- */
+let selectBusy = false;
+const SELECT_CHUNK = 50;   // khớp BATCH_MAX ở backend/services/library.py
+
+function selectedRows() { return savedView.rows.filter((r) => r.check && r.check.checked); }
+
+function updateSelectBar() {
+  const rows = savedView.rows.filter((r) => r.check);
+  $("p-select-bar").hidden = !rows.length;
+  const n = selectedRows().length;
+  $("p-select-count").textContent = n ? `Đã chọn ${n} video` : "Chọn video để lưu vào kho";
+  $("p-select-all").disabled = selectBusy || !rows.some((r) => !r.check.disabled && !r.check.checked);
+  $("p-select-none").disabled = selectBusy || !n;
+  $("p-select-save").disabled = selectBusy || !n;
+}
+savedView.onSelect = updateSelectBar;
+
+function setAllSelected(on) {
+  for (const r of savedView.rows) {
+    if (!r.check || r.check.disabled) continue;
+    r.check.checked = on;
+    if (on) savedView.selectedUrls.add(r.item.url);
+    else savedView.selectedUrls.delete(r.item.url);
+  }
+  updateSelectBar();
+}
+$("p-select-all").addEventListener("click", () => setAllSelected(true));
+$("p-select-none").addEventListener("click", () => setAllSelected(false));
+
+const rowByUrl = (url) => savedView.rows.find((r) => r.item.url === url);
+
+// Theo dõi các tác vụ đã nhận: video nào lưu xong thì gắn "✓ Trong kho" ngay trên lưới
+async function watchSelectJobs(p, started) {
+  const pending = new Map(started.map((s) => [s.job_id, s.url]));
+  let done = 0, failed = 0;
+  const total = pending.size;
+  const note = $("p-select-note");
+  while (pending.size && savedProfile === p) {
+    await new Promise((r) => setTimeout(r, 2000));
+    for (const [id, url] of [...pending]) {
+      let st;
+      try {
+        const res = await fetch(`/api/library/jobs/${id}`);
+        st = await jsonOrEmpty(res);
+        if (!res.ok) st = { status: "error" };
+      } catch { continue; }
+      if (st.status === "done") {
+        const row = rowByUrl(url);
+        if (row && st.item) markInLibrary(row, st.item.id);
+        pending.delete(id);
+        done++;
+      } else if (st.status === "error" || st.status === "cancelled") {
+        pending.delete(id);
+        failed++;
+      }
+    }
+    note.textContent = `Đã lưu ${done}/${total}` + (failed ? ` · lỗi ${failed}` : "") + (pending.size ? " · đang lưu lần lượt..." : "");
+  }
+}
+
+$("p-select-save").addEventListener("click", async () => {
+  const p = savedProfile;
+  const rows = selectedRows();
+  if (!p || !rows.length || selectBusy) return;
+  const urls = rows.map((r) => r.item.url);
+  const note = $("p-select-note");
+  selectBusy = true;
+  updateSelectBar();
+  note.textContent = "Đang gửi...";
+  const started = [];
+  let have = 0, bad = 0;
+  try {
+    for (let i = 0; i < urls.length; i += SELECT_CHUNK) {
+      const res = await fetch("/api/library/batch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ urls: urls.slice(i, i + SELECT_CHUNK) }),
+      });
+      const d = await jsonOrEmpty(res);
+      if (!res.ok) throw new Error(typeof d.detail === "string" ? d.detail : "Không gửi được danh sách video");
+      for (const r of d.results || []) {
+        if (r.status === "started") started.push(r);
+        else if (r.status === "exists") {
+          have++;
+          const row = rowByUrl(r.url);
+          if (row && r.item_id) markInLibrary(row, r.item_id);
+        } else bad++;
+      }
+    }
+  } catch (e) {
+    note.textContent = e.message;
+    selectBusy = false;
+    updateSelectBar();
+    return;
+  }
+  for (const r of rows) {   // bỏ chọn các video đã gửi đi
+    savedView.selectedUrls.delete(r.item.url);
+    if (r.check && !r.check.disabled) r.check.checked = false;
+  }
+  selectBusy = false;
+  updateSelectBar();
+  note.textContent = `${started.length} video đang lưu · ${have} đã có` + (bad ? ` · ${bad} lỗi` : "") + ".";
+  if (started.length) watchSelectJobs(p, started);
+});
 
 loadProfiles();

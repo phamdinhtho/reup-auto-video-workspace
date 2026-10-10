@@ -11,7 +11,10 @@ function formatViews(n) {
 
 // Mỗi lưới video (Khám phá, Kênh đã lưu) là một "view": phần tử + các dòng đang hiển thị
 function createView(gridId, checkId, noteId, emptyId, saveButtons, platform) {
-  return { grid: $(gridId), check: checkId ? $(checkId) : null, note: $(noteId), empty: $(emptyId), saveButtons, platform, rows: [] };
+  return {
+    grid: $(gridId), check: checkId ? $(checkId) : null, note: $(noteId), empty: $(emptyId), saveButtons, platform,
+    rows: [], selectedUrls: new Set(),   // selectedUrls: link các video đang được chọn (chỉ lưới bật `selectable`)
+  };
 }
 
 function applyTitles(view) {
@@ -87,6 +90,11 @@ async function quickDownload(v, btn) {
 // Thẻ đã có file trong kho: nhãn ở góc ảnh, nút "Lưu vào kho" đổi thành "Xem trong kho"
 function markInLibrary(row, id) {
   row.libId = id;
+  if (row.check && !row.check.disabled) {   // đã có trong kho thì không chọn nữa
+    row.check.checked = false;
+    row.check.disabled = true;
+    row.check.dispatchEvent(new Event("change"));
+  }
   if (!row.tb.querySelector(".in-lib")) {
     const b = document.createElement("span");
     b.className = "in-lib";
@@ -200,10 +208,26 @@ function renderGrid(view, items) {
       wrap.appendChild(s);
     }
 
+    if (view.selectable && v.url) {   // ô chọn để lưu nhiều video vào kho một lần (nhớ lựa chọn theo link)
+      const c = document.createElement("input");
+      c.type = "checkbox";
+      c.className = "vsel";
+      c.setAttribute("aria-label", "Chọn video này");
+      c.checked = view.selectedUrls.has(v.url);
+      c.addEventListener("change", () => {
+        if (c.checked) view.selectedUrls.add(v.url);
+        else view.selectedUrls.delete(v.url);
+        if (view.onSelect) view.onSelect();
+      });
+      row.check = c;
+      wrap.appendChild(c);
+    }
+
     view.rows.push(row);
     view.grid.appendChild(wrap);
   }
   markLibraryRows(view);
+  if (view.onSelect) view.onSelect();
 }
 
 // Dưới ô nhập: nghĩa tiếng Việt của từ khoá tiếng Trung (từ điển gợi ý, không có thì nhờ bộ dịch)
