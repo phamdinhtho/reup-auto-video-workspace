@@ -723,6 +723,14 @@ dialog#detail::backdrop, dialog#settings::backdrop, dialog#lib-player::backdrop 
 .wfa-btns { display: flex; gap: 8px; flex-wrap: wrap; }
 .wfa-edit { display: flex; flex-direction: column; gap: 10px; padding-top: 10px; border-top: 1px dashed var(--border); }
 .wfa-edit .text-input { flex: none; height: 38px; font-size: 14px; width: 100%; }
+.wfa-sec { margin: 0; padding: 0 14px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border); }
+.wfa-sec > summary { padding: 10px 0; gap: 10px; font-size: 14.5px; }
+.wfa-sec-t { font-weight: 650; }
+.wfa-sec-sum { margin-left: auto; margin-right: 22px; color: var(--muted); font-size: 12.5px; font-weight: 500; text-align: right; overflow-wrap: anywhere; }
+.wfa-sec-body { display: flex; flex-direction: column; gap: 12px; padding: 4px 0 14px; }
+.wfa-sec-body > .check, .wfa-sub > .check { margin-top: 0; }
+.wfa-sub { display: flex; flex-direction: column; gap: 12px; margin-left: 6px; padding: 4px 0 2px 14px; border-left: 2px solid var(--border-strong); }
+.wfa-edit .wfa-sec .wfa-more { background: transparent; padding: 0; border: 0; }
 .wfa-voices, .wfa-stylebody { display: flex; flex-direction: column; gap: 10px; padding-bottom: 12px; }
 .wfa-voices .wfa-row { display: grid; grid-template-columns: minmax(110px, 170px) minmax(0, 1fr); gap: 10px; }
 .wfa-voice-l { font-size: 13.5px; }
