@@ -1,0 +1,42 @@
+# MEMORY.md — ClipNest
+
+Memory của project này lưu ở file này (không dùng `~/.claude/projects/.../memory`). Ghi thêm mục mới vào cuối, giữ ngắn, mỗi mục nêu lý do và cách áp dụng.
+
+## Chạy local, không Vercel
+
+Từ 2026-10-04 người dùng nói không deploy Vercel nữa, project chỉ chạy local (`./run-mac.sh`), chỉ một mình họ dùng. Docs và `AGENTS.md` vẫn còn nhiều ràng buộc/mô tả theo Vercel (api/index.py, vercel.json, "không thêm tải file qua server trên Vercel", maxDuration...), nay đã lỗi thời.
+
+- **Why:** các ràng buộc serverless (không ffmpeg, giới hạn thời gian, chỉ ghi /tmp) không còn áp dụng, nên có thể dùng giải pháp chỉ chạy local (gọi CLI `claude -p` bằng gói đăng ký, ffmpeg, ghi file cục bộ).
+- **How to apply:** tính năng mới mặc định chạy local, không cần giữ tương thích Vercel; các nhánh `VERCEL` hiện có là vô hại nên chỉ gỡ khi người dùng yêu cầu dọn.
+
+## Dịch bằng Claude CLI
+
+Người dùng muốn dịch tiêu đề/nội dung sang tiếng Việt **tự nhiên**, không sát chữ như Google Translate, và muốn dùng hạn mức gói Claude Code thay vì trừ credit API. Đã làm (commit 43ed739): `translate_texts` gọi `claude -p` mặc định, tự tìm CLI (CLAUDE_BIN → PATH → extension VS Code), lỗi thì hiện banner `#ai-warn` rồi quay về Google.
+
+- **Why:** API key trừ credit; điều khoản không cho dùng token gói đăng ký trong app khác/Agent SDK, nên chọn cách gọi chính CLI cho một người dùng trên máy mình.
+- **How to apply:** không đề xuất SDK `anthropic` trừ khi người dùng cần API key; giữ prompt "dịch theo ý, giọng bản xứ".
+
+## Tự commit khi xong
+
+Làm xong và đã tự kiểm tra một thay đổi thì tự `git commit` luôn, không hỏi lại hay chờ người dùng bảo.
+
+- **Why:** người dùng đã phải nhắc nhiều lần ("commit lại các thay đổi", "ok xong rồi thì commit", rồi nói thẳng "làm xong rồi tự commit luôn"); hỏi lại chỉ tốn thêm một lượt.
+- **How to apply:** sau mỗi tính năng hoặc sửa lỗi hoàn chỉnh, đã chạy kiểm tra, thì `git add` các file liên quan và commit với thông điệp tiếng Việt, đúng phong cách lịch sử repo, kèm dòng Co-Authored-By theo hướng dẫn của phiên. Không tự `git push`. Không gộp thay đổi của việc khác chưa xong vào cùng commit. Vẫn báo lại hash commit và tóm tắt trong câu trả lời.
+
+## Lộ trình giai đoạn
+
+Lộ trình làm từng giai đoạn, mỗi việc commit riêng (không push). Nguồn: so sánh với AlexDownloadVideo và AlexTransVideo (10/2026).
+
+- **Đã xong (giai đoạn 1 đến 3):** dán nhiều link vào Kho (`/api/library/batch`), chọn từng video của kênh, nhập cookie qua Cài đặt, Kho làm nguồn xử lý (`EditSource.kind="library"`), chọn nhiều mục Kho → hàng đợi Quy trình, phụ đề cứng tự vẽ bằng Pillow (`services/burnsub.py`) có kiểu chữ, thể loại dịch, nhạc nền + trộn tiếng gốc. Đã chạy thật trọn chuỗi trên một video TikTok 25 giây (~100 giây, nhận dạng giọng chiếm ~60 giây). Sau đó thêm "Dừng để duyệt phụ đề gốc" (`wfr*` trong flow.js, `features/cue-tools.js`).
+- **Giai đoạn 4 đã xong:** công cụ sửa phụ đề ở tab Chỉnh sửa, chia/nối video trong Kho (`services/mediatools.py`, kết quả ở nhóm ClipNest / Đã xử lý), watermark chữ (`EditJob.watermark`).
+- **Còn lại:** danh sách kênh Douyin (rủi ro cao, cần thử nghiệm trước); nhạc nền cho Quy trình 2 và khung lồng tiếng ở trang Tải video.
+- **Đã quyết định HOÃN (10/2026): OCR phụ đề cứng**, vì phần cứng (i7 đời 2014) chưa đáp ứng; người dùng bảo ghi lại để làm sau, không đề xuất làm ngay. Đã tìm hiểu API ngoài: Google Video Intelligence đã khai tử (14/9/2026), AWS Rekognition không hỗ trợ tiếng Trung, Alibaba IMM không đọc chữ in trên hình; hướng đã chốt là chạy tại máy (Apple Vision qua `ocrmac` hoặc RapidOCR) rồi đưa vào bước duyệt phụ đề. Chi tiết ở `docs/chua-lam.md`; chỉ mở lại khi có máy mạnh hơn hoặc người dùng yêu cầu.
+
+- **Why:** người dùng chọn đi "từng cái" có quy trình ghép lại, ưu tiên ghép Kho với xử lý.
+- **How to apply:** khi người dùng hỏi "làm gì tiếp", đề xuất theo thứ tự trên; Kho là điểm nối, mọi tính năng xử lý mới nên nhận nguồn từ Kho.
+
+**Giới hạn đã biết:**
+- ffmpeg Homebrew bản gọn trên máy không có libass/drawtext, nên phụ đề cứng dùng Pillow.
+- Danh sách video kênh Bilibili (`recArchivesByKeywords`) bị Bilibili chặn 412 tạm thời khi gọi dồn, chỉ lấy được tối đa 30 video, `pn` và `ps` > 30 bị từ chối; đã kiểm chứng ngày 10/10/2026: một lần gọi `ps=30` cắt theo `offset` chạy được (offset 18 ra 12 video rồi hết); Bilibili chặn tạm vài chục phút nếu gọi dồn.
+- Nhận dạng giọng (whisper `small`) sai nhiều khi video là bài hát; cần sửa phụ đề trước khi dịch/lồng tiếng.
+- Mã file nhạc tải lên hết hạn sau 6 giờ.
