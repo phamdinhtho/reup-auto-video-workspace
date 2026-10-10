@@ -14,7 +14,7 @@ router = APIRouter()
 async def api_translate(req: TranslateRequest):
     if len(req.texts) > TRANSLATE_MAX_ITEMS:
         raise HTTPException(400, f"Tối đa {TRANSLATE_MAX_ITEMS} đoạn mỗi lần dịch")
-    items = await run_in_threadpool(translate_texts, req.texts, req.target)
+    items = await run_in_threadpool(translate_texts, req.texts, req.target, req.genre, req.note)
     return {"target": req.target, "translations": items, "warning": translate_status()["warning"]}
 
 

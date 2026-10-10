@@ -253,7 +253,7 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False) -> None:
 
             def translate_batch(batch: list) -> list:
                 _check_cancel(job)
-                tr = translate_texts(batch, gcode)
+                tr = translate_texts(batch, gcode, req.genre, req.style_note)
                 return [t["text"] if t and not t.get("error") and t.get("text") else b for t, b in zip(tr, batch)]
 
             with ThreadPoolExecutor(3) as ex:

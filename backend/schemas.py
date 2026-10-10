@@ -47,6 +47,8 @@ class LibraryCheck(BaseModel):
 class TranslateRequest(BaseModel):
     texts: list[str]
     target: str = Field("vi", pattern=r"^[A-Za-z]{2,3}(-[A-Za-z]{2,4})?$")
+    genre: str | None = Field(None, pattern=r"^[a-z_]{0,20}$")     # thể loại nội dung (mã trong services/translate.GENRES)
+    note: str | None = Field(None, max_length=300)                  # ghi chú cách dịch riêng của kênh
 
 
 class CookieImport(BaseModel):
@@ -164,6 +166,8 @@ class DubJob(BaseModel):
     srt_facebook: bool = False              # đặt tên file .srt theo chuẩn Facebook: <tên>.vi_VN.srt
     burn_subs: bool = False                 # khi render: đốt phụ đề của ngôn ngữ đầu tiên lên hình
     sub_style: SubStyle | None = None       # kiểu chữ của phụ đề cứng (mặc định nếu không gửi)
+    genre: str | None = Field(None, pattern=r"^[a-z_]{0,20}$")   # thể loại dịch (xem services/translate.GENRES)
+    style_note: str | None = Field(None, max_length=300)         # ghi chú cách dịch riêng
     duration: float | None = None
     name: str = "video"
     meta: dict | None = None                # ngữ cảnh do frontend gửi kèm (lưu cùng tác vụ để mở lại trang vẫn dựng được kết quả)
