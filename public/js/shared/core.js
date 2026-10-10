@@ -63,7 +63,7 @@ function logoEl(platform) {
   svg.setAttribute("class", "logo");
   svg.setAttribute("aria-hidden", "true");
   const use = document.createElementNS(NS, "use");
-  use.setAttribute("href", `img/icons.svg?v=2#${key}`);
+  use.setAttribute("href", `img/icons.svg?v=3#${key}`);
   svg.appendChild(use);
   return svg;
 }
@@ -183,3 +183,22 @@ $("theme-btn").addEventListener("click", () => {
   root.dataset.theme = dark ? "light" : "dark";
   try { localStorage.setItem("clipnest-theme", root.dataset.theme); } catch {}
 });
+
+// Nút có biểu tượng (symbol ui-* trong img/icons.svg) và chữ nằm trong <span> để đổi nhãn
+function iconButton(icon, text, className) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = className;
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("class", "ico");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  const use = document.createElementNS(NS, "use");
+  use.setAttribute("href", `img/icons.svg?v=3#${icon}`);
+  svg.appendChild(use);
+  const span = document.createElement("span");
+  span.textContent = text;
+  b.append(svg, span);
+  return b;
+}

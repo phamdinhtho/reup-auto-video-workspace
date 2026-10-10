@@ -29,7 +29,7 @@ document.body.insertAdjacentHTML("beforeend", `
           </div>
           <div class="subs-tools">
             <button id="st-srt" class="btn secondary small" type="button">Tải .srt</button>
-            <button id="st-copy" class="btn secondary small" type="button" aria-label="Sao chép phụ đề" title="Sao chép phụ đề"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=2#ui-copy"/></svg></button>
+            <button id="st-copy" class="btn secondary small" type="button" aria-label="Sao chép phụ đề" title="Sao chép phụ đề"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=3#ui-copy"/></svg></button>
           </div>
         </div>
         <div id="st-info" class="hint"></div>
@@ -39,7 +39,7 @@ document.body.insertAdjacentHTML("beforeend", `
     <div class="result-actions">
       <button id="dt-analyze" class="btn" type="button">Lấy thông tin &amp; tải</button>
       <a id="dt-open" class="btn secondary" target="_blank" rel="noopener noreferrer">Mở trên nền tảng</a>
-      <button id="dt-copy" class="btn secondary" type="button" aria-label="Sao chép link" title="Sao chép link"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=2#ui-link"/></svg></button>
+      <button id="dt-copy" class="btn secondary" type="button" aria-label="Sao chép link" title="Sao chép link"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=3#ui-link"/></svg></button>
       <button id="dt-save" class="btn secondary" type="button" aria-label="Lưu kênh" title="Lưu kênh">☆</button>
     </div>
   </div>

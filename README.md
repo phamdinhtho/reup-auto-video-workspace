@@ -93,6 +93,7 @@ Script tự tạo môi trường ảo `.venv`, cài thư viện, rồi mở trì
 │   ├── img/icons.svg  #   biểu tượng nền tảng (Simple Icons, CC0)
 │   └── js/            #   shared/ (dùng chung), features/, pages/ (mỗi trang), templates/ (HTML dựng bằng JS)
 ├── data/profiles.json # kênh đã lưu (tự tạo, không commit)
+├── data/library/      # Kho: file video đã lưu (tự tạo, không commit)
 ├── requirements.txt   # fastapi, yt-dlp (không ghim phiên bản)
 └── requirements-local.txt # thêm gói chỉ dùng khi chạy local (edge-tts cho lồng tiếng)
 ```

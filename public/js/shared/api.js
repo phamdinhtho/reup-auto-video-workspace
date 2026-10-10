@@ -108,3 +108,41 @@ function guessLangFromText(t) {
   if (/[ăđơưạảẹẻẽịỉĩọỏõụủũỳỵỷỹầấậẩẫềếệểễồốộổỗờớợởỡừứựửữ]/i.test(t)) return "vi";
   return null;
 }
+
+/* ----- Kho: file video thật lưu trong thư mục trên máy chạy ClipNest ----- */
+// {link: mã mục trong kho} cho các link đã có file trong kho (lỗi hoặc kho tắt thì coi như chưa có)
+async function libraryCheck(urls) {
+  try {
+    const res = await fetch("/api/library/check", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ urls }),
+    });
+    if (!res.ok) return {};
+    return (await res.json()).found || {};
+  } catch {
+    return {};
+  }
+}
+
+// Lưu một link vào kho rồi thăm dò tác vụ; onStep({status, percent}) để hiện tiến độ. Trả mục trong kho.
+async function librarySave(url, onStep) {
+  const res = await fetch("/api/library", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ url }),
+  });
+  const d = await jsonOrEmpty(res);
+  if (!res.ok) throw new Error(typeof d.detail === "string" ? d.detail : "Không lưu được vào kho");
+  if (d.status === "exists") return d.item;
+  for (;;) {
+    await new Promise((r) => setTimeout(r, 1000));
+    const r2 = await fetch(`/api/library/jobs/${d.job_id}`);
+    const st = await jsonOrEmpty(r2);
+    if (!r2.ok) throw new Error(typeof st.detail === "string" ? st.detail : "Mất kết nối với tác vụ lưu");
+    if (onStep) onStep(st);
+    if (st.status === "done") return st.item;
+    if (st.status === "error") throw new Error(st.error || "Không lưu được vào kho");
+    if (st.status === "cancelled") throw new Error("Đã huỷ lưu vào kho");
+  }
+}

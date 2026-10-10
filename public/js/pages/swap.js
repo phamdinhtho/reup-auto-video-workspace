@@ -65,7 +65,7 @@ function swAddClip() {
   ico.setAttribute("class", "ico");
   ico.setAttribute("viewBox", "0 0 24 24");
   const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
-  use.setAttribute("href", "img/icons.svg?v=2#ui-x");
+  use.setAttribute("href", "img/icons.svg?v=3#ui-x");
   ico.appendChild(use);
   del.appendChild(ico);
   del.addEventListener("click", () => { if ($("sw-clips").children.length > 1) row.remove(); });

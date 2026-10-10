@@ -9,6 +9,14 @@ class AnalyzeRequest(BaseModel):
     url: str
 
 
+class LibrarySave(BaseModel):
+    url: str
+
+
+class LibraryCheck(BaseModel):
+    urls: list[str] = Field(max_length=100)
+
+
 class TranslateRequest(BaseModel):
     texts: list[str]
     target: str = Field("vi", pattern=r"^[A-Za-z]{2,3}(-[A-Za-z]{2,4})?$")

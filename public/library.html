@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Kho video đã lưu trên máy chạy ClipNest: xem lại, tải về, xoá.">
+  <title>Kho · ClipNest</title>
+  <link rel="stylesheet" href="css/styles.css">
+  <script>
+    try { const t = localStorage.getItem("clipnest-theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch {}
+  </script>
+</head>
+<body data-page="library">
+  <div class="app">
+    <script src="js/templates/shell.js"></script>
+
+    <div class="content">
+      <div class="wrap">
+        <header class="page-head">
+          <div class="page-head-text">
+            <h1 id="page-title">Kho</h1>
+            <p id="page-desc">Video đã lưu thành file thật trên máy chạy ClipNest: xem lại, tải về, xoá. Video đã có trong kho thì không phải tải lại.</p>
+          </div>
+        </header>
+
+        <div id="ai-warn" class="notice-warn" role="alert"></div>
+
+        <main>
+          <section id="main-card" class="card">
+
+            <div id="pbar" class="pbar" role="progressbar" aria-label="Tiến trình xử lý" aria-busy="true" hidden>
+              <div class="pbar-track"><div class="pbar-fill"></div></div>
+              <div class="pbar-label hint" aria-live="polite"></div>
+            </div>
+
+            <div id="library-panel">
+              <div id="lib-off" class="error">Kho đang tắt (LIBRARY=0).</div>
+              <div id="lib-body">
+                <div id="lib-toolbar">
+                  <div class="lib-filters">
+                    <input id="lib-q" class="text-input" type="search" placeholder="Tìm theo tiêu đề hoặc kênh" aria-label="Tìm trong kho" autocomplete="off">
+                    <select id="lib-platform" aria-label="Lọc theo nền tảng" autocomplete="off">
+                      <option value="">Tất cả nền tảng</option>
+                    </select>
+                  </div>
+                </div>
+                <div id="lib-summary" class="hint"></div>
+                <div id="lib-jobs" aria-live="polite"></div>
+                <div id="lib-empty">Kho còn trống. Bấm "Lưu vào kho" ở tab Kênh đã lưu hoặc Tải video.</div>
+                <div id="lib-grid" class="grid"></div>
+                <div id="lib-folder" class="hint"></div>
+              </div>
+            </div>
+          </section>
+        </main>
+
+        <footer>
+          Chỉ dùng cho nội dung của bạn hoặc nội dung được phép tải. Video thuộc bản quyền của người đăng.
+        </footer>
+      </div>
+    </div>
+  </div>
+
+  <dialog id="lib-player" aria-labelledby="lp-title">
+    <div class="dlg-inner">
+      <button id="lp-close" class="dlg-close" type="button" aria-label="Đóng">&times;</button>
+      <video id="lp-video" class="lp-video" controls playsinline preload="metadata"></video>
+      <h3 id="lp-title"></h3>
+      <div class="meta">
+        <span id="lp-platform" class="badge"></span>
+        <span id="lp-meta" class="hint"></span>
+      </div>
+      <div class="result-actions">
+        <a id="lp-download" class="dl">Tải về máy</a>
+        <a id="lp-open" class="btn secondary" target="_blank" rel="noopener noreferrer">Mở link gốc</a>
+        <button id="lp-delete" class="btn secondary" type="button">Xoá khỏi kho</button>
+      </div>
+    </div>
+  </dialog>
+
+  <script src="js/shared/core.js"></script>
+  <script src="js/shared/api.js"></script>
+  <script src="js/shared/settings.js"></script>
+  <script src="js/pages/library.js"></script>
+</body>
+</html>

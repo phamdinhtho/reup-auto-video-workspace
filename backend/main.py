@@ -7,6 +7,7 @@ from backend.routes.download import router as download_router
 from backend.routes.dub import router as dub_router
 from backend.routes.edit import router as edit_router
 from backend.routes.jobs import router as jobs_router
+from backend.routes.library import router as library_router
 from backend.routes.profiles import router as profiles_router
 from backend.routes.stt import router as stt_router
 from backend.routes.subtitles import router as subtitles_router
@@ -20,6 +21,7 @@ app.include_router(download_router)
 app.include_router(dub_router)
 app.include_router(edit_router)
 app.include_router(jobs_router)
+app.include_router(library_router)
 app.include_router(profiles_router)
 app.include_router(stt_router)
 app.include_router(subtitles_router)

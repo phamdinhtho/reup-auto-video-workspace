@@ -737,7 +737,7 @@ function renderRegions() {
     ico.setAttribute("viewBox", "0 0 24 24");
     ico.setAttribute("aria-hidden", "true");
     const use = document.createElementNS(NS, "use");
-    use.setAttribute("href", "img/icons.svg?v=2#ui-x");
+    use.setAttribute("href", "img/icons.svg?v=3#ui-x");
     ico.appendChild(use);
     del.appendChild(ico);
     del.addEventListener("click", () => { ed.regions.splice(i, 1); renderRegions(); });

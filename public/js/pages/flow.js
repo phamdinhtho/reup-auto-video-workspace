@@ -631,7 +631,7 @@ function wfCopyBlock(label, text, multiline) {
   ico.setAttribute("class", "ico");
   ico.setAttribute("viewBox", "0 0 24 24");
   const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
-  use.setAttribute("href", "img/icons.svg?v=2#ui-copy");
+  use.setAttribute("href", "img/icons.svg?v=3#ui-copy");
   ico.appendChild(use);
   b.appendChild(ico);
   b.addEventListener("click", async () => {

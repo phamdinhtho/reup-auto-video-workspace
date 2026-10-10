@@ -94,6 +94,8 @@ function setBusy(busy) {
   $("loading").style.display = busy ? "block" : "none";
 }
 
+let downloadUrl = "";   // link của kết quả đang hiện (dùng cho nút "Lưu vào kho")
+
 async function analyze() {
   const url = $("url").value.trim();
   showError("");
@@ -119,6 +121,7 @@ async function analyze() {
     try { data = await res.json(); } catch {}
     if (!res.ok) throw new Error(data.detail || "Có lỗi xảy ra, vui lòng thử lại");
     prog.set("Đang tạo tên file...", 85);
+    downloadUrl = url;
     const named = render(data);
     named.finally(() => prog.end());
     addHistory({ url, title: data.title || "", platform: data.platform });
@@ -137,6 +140,16 @@ function render(data) {
   $("to-dub").style.display = data.proxy_url || (data.split && data.split.video.proxy_url) ? "" : "none";
   const token = String(Date.now() + Math.random());
   $("title").dataset.token = token;
+  setLibraryButton(null);
+  $("to-library").disabled = false;
+  $("to-library").style.display = data.direct_url ? "" : "none";   // chỉ lưu được video có file gộp sẵn
+  const checkedUrl = downloadUrl;
+  libraryCheck([checkedUrl]).then((found) => {
+    if (!found[checkedUrl] || $("title").dataset.token !== token) return;
+    setLibraryButton(found[checkedUrl]);
+    $("cap").textContent = [$("cap").textContent, "Video này đã có trong kho."].filter(Boolean).join(" ");
+    $("cap").style.display = "block";
+  });
   setBadge($("platform"), data.platform);
   setTheme(data.platform);
   $("ext").textContent = (data.ext || "mp4").toUpperCase();
@@ -226,6 +239,39 @@ function render(data) {
   $("result").style.display = "grid";
   return named;   // để nơi gọi biết khi nào tên file đã xong
 }
+
+// Kho: lưu file video thật vào thư mục trên máy chạy ClipNest (đã có thì chuyển tới kho, không tải lại)
+let libraryId = null;
+function setLibraryButton(id) {
+  libraryId = id;
+  $("to-library").querySelector("span").textContent = id ? "Xem trong kho" : "Lưu vào kho";
+}
+$("to-library").addEventListener("click", async () => {
+  if (libraryId) {
+    location.href = "library.html?open=" + encodeURIComponent(libraryId);
+    return;
+  }
+  const btn = $("to-library");
+  const label = btn.querySelector("span");
+  btn.disabled = true;
+  label.textContent = "Đang lưu...";
+  const prog = mainProgress.start("Đang lấy thông tin để lưu vào kho...");
+  try {
+    const item = await librarySave(downloadUrl, (st) => {
+      const pct = st.status === "downloading" ? st.percent || 0 : null;
+      prog.set(pct == null ? "Đang lấy thông tin để lưu vào kho..." : `Đang lưu vào kho: ${pct}%`, pct);
+    });
+    prog.end("Đã lưu vào kho");
+    setLibraryButton(item.id);
+    toast("✓ Đã lưu vào kho");
+  } catch (e) {
+    prog.fail();
+    toast(e.message);
+    label.textContent = "Lưu vào kho";
+  } finally {
+    btn.disabled = false;
+  }
+});
 
 $("fname-copy").addEventListener("click", async () => {
   try {

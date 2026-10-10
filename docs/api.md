@@ -10,6 +10,7 @@ Toàn bộ endpoint do FastAPI phục vụ (xem [../backend/CLAUDE.md](../backen
 | `GET /api/subtitles` | Phụ đề YouTube | [Phụ đề](tinh-nang.md#phụ-đề-và-bản-dịch-tiếng-việt-youtube) |
 | `GET/POST/DELETE /api/profiles…` | Kênh đã lưu | [Kênh đã lưu](tinh-nang.md#kênh-đã-lưu-theo-dõi-kênh) |
 | `GET /api/download` | Tải qua server (chỉ chạy local) | [Tải về máy](tinh-nang.md#tải-về-máy-tải-qua-server) |
+| `/api/library…` | Kho lưu file video trên máy (chỉ chạy local) | [Kho](tinh-nang.md#kho-lưu-file-video-trên-máy) |
 | `/api/edit/…` | Chỉnh sửa video bằng ffmpeg (chỉ chạy local) | [Chỉnh sửa](tinh-nang.md#chỉnh-sửa-video-tab-chỉnh-sửa) |
 | `/api/dub/…`, `/api/stt/…` | Lồng tiếng và nhận dạng giọng nói (chỉ chạy local) | [Lồng tiếng](tinh-nang.md#lồng-tiếng-đa-ngôn-ngữ) |
 

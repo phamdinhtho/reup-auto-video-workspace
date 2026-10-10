@@ -1,9 +1,10 @@
 """Phân tích một link video bằng yt-dlp: độ phân giải, link tải, luồng hình/tiếng tách riêng, luồng tiếng lồng."""
 
+from fastapi import HTTPException
 import yt_dlp
 
 from backend.config import MAX_HEIGHT_LIMIT
-from backend.services.platforms import cookie_opts
+from backend.services.platforms import cookie_opts, detect_platform
 
 
 DESCRIPTION_MAX = 4000
@@ -58,6 +59,22 @@ def _audio_tracks(info: dict) -> list:
     return sorted(tracks, key=lambda t: (not t["default"], t["lang"]))
 
 
+_DL_HEADER_KEYS = ("User-Agent", "Referer", "Origin")
+
+
+def _dl_headers(jar, base: dict, url: str) -> dict:
+    """Header để tải một URL CDN: User-Agent/Referer của yt-dlp và cookie của phiên phân tích (TikTok từ chối nếu thiếu).
+    Chỉ dùng phía server, không bao giờ trả về trình duyệt."""
+    h = {k: v for k, v in (base or {}).items() if k in _DL_HEADER_KEYS}
+    try:
+        cookie = jar.get_cookie_header(url)
+    except Exception:
+        cookie = ""
+    if cookie:
+        h["Cookie"] = cookie
+    return h
+
+
 def analyze_video(url: str, platform: str) -> dict:
     # Chỉ lấy format đã gộp sẵn video+audio, cao nhất nhưng không quá 1080p.
     # "<=?" cho qua format không rõ chiều cao (Facebook sd/hd không khai báo height)
@@ -77,12 +94,14 @@ def analyze_video(url: str, platform: str) -> dict:
     try:
         with yt_dlp.YoutubeDL(opts) as ydl:
             info = ydl.extract_info(url, download=False)
+            jar = ydl.cookiejar
     except yt_dlp.utils.DownloadError as e:
         # YouTube thường không có file gộp sẵn: trả link hình và tiếng riêng để người dùng tự ghép
         if platform != "YouTube" or "Requested format is not available" not in str(e):
             raise
         with yt_dlp.YoutubeDL({**opts, "format": "bv*", "ignore_no_formats_error": True}) as ydl:
             info = ydl.extract_info(url, download=False)
+            jar = ydl.cookiejar
         split = _pick_split(info)
         if not split:
             raise
@@ -101,14 +120,17 @@ def analyze_video(url: str, platform: str) -> dict:
     if "m3u8" in protocol or "dash" in protocol or split:
         direct_url = None           # luồng phân mảnh/tách riêng, không tải trực tiếp được
 
+    tracks = _audio_tracks(info)
+    dl_urls = [direct_url, *(split[k]["url"] for k in ("video", "audio") if split), *(t["url"] for t in tracks)]
     return {
+        "_dl": {u: _dl_headers(jar, info.get("http_headers"), u) for u in dl_urls if u},   # header tải theo URL (nội bộ)
         "title": info.get("title"),
         "thumbnail": info.get("thumbnail"),
         "duration": info.get("duration"),
         "max_height": max_height,
         "download_height": split["video"]["height"] if split else info.get("height"),
         "split": split,
-        "audio_tracks": _audio_tracks(info),
+        "audio_tracks": tracks,
         "capped": bool(max_height and max_height > MAX_HEIGHT_LIMIT),
         "ext": info.get("ext"),
         "description": (info.get("description") or "")[:DESCRIPTION_MAX],
@@ -116,3 +138,41 @@ def analyze_video(url: str, platform: str) -> dict:
         "channel_url": info.get("channel_url") or info.get("uploader_url"),
         "direct_url": direct_url,
     }
+
+
+def analyze_or_raise(url: str) -> tuple:
+    """Kiểm tra link (whitelist nền tảng), phân tích và đổi lỗi yt-dlp thành HTTPException dễ hiểu.
+    Trả (nền tảng, dữ liệu phân tích); dùng chung cho /api/analyze và kho."""
+    url = url.strip()
+    platform = detect_platform(url)
+    if not platform:
+        raise HTTPException(400, "Link không thuộc YouTube, TikTok, Facebook, Douyin hoặc Bilibili")
+    try:
+        data = analyze_video(url, platform)
+    except Exception as e:
+        if "Sign in to confirm" in str(e):
+            raise HTTPException(
+                422,
+                "YouTube đang chặn yêu cầu từ máy chủ (yêu cầu xác minh không phải bot). "
+                "Hãy thử video khác hoặc cấu hình cookie YouTube (xem docs/cai-dat.md, mục Cookie).",
+            )
+        if platform == "Bilibili":
+            raise HTTPException(
+                422,
+                "Bilibili chỉ cung cấp luồng hình và tiếng tách riêng (hoặc chặn yêu cầu "
+                "từ máy chủ) nên chưa tải trực tiếp được. Hãy mở video trên Bilibili.",
+            )
+        if "cookies" in str(e).lower() and platform == "Douyin":
+            raise HTTPException(
+                422,
+                "Douyin cần cookie để lấy thông tin video. Hãy cấu hình cookie Douyin (xem docs/cai-dat.md, mục Cookie).",
+            )
+        raise HTTPException(422, f"Không lấy được thông tin video: {e}")
+    if not data["direct_url"] and not data["split"]:
+        raise HTTPException(
+            422,
+            "Video này không có file mp4 gộp sẵn để tải trực tiếp "
+            "(thường gặp ở YouTube/Facebook chất lượng cao).",
+        )
+    data["platform"] = platform
+    return platform, data

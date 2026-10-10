@@ -44,6 +44,94 @@ async function translateView(view) {
   applyTitles(view);
 }
 
+// Nút "Tải nhanh" trên thẻ video: lấy thông tin rồi tải thẳng file gộp sẵn hình và tiếng về trình duyệt
+async function quickDownload(v, btn) {
+  const label = btn.querySelector("span");
+  btn.disabled = true;
+  label.textContent = "Đang lấy thông tin...";
+  try {
+    const res = await fetch("/api/analyze", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url: v.url }),
+    });
+    const data = await jsonOrEmpty(res);
+    if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Không lấy được thông tin video");
+    if (!data.direct_url) {
+      // YouTube tách riêng hình và tiếng: chọn tải từng phần ở trang Tải video
+      toast("Video này tách riêng hình và tiếng, mở trang Tải video để chọn");
+      location.href = "download.html?url=" + encodeURIComponent(v.url);
+      return;
+    }
+    const a = document.createElement("a");
+    if (data.proxy_url) {
+      const slug = await makeFileName(data.title || v.title);
+      a.href = `${data.proxy_url}&name=${encodeURIComponent(slug)}`;   // tải thẳng về máy với đúng tên
+    } else {
+      a.href = data.direct_url;                                       // PROXY_DOWNLOAD=0: mở link CDN ở tab mới
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+    }
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    label.textContent = "Đã bắt đầu tải";
+    setTimeout(() => { label.textContent = "Tải nhanh"; btn.disabled = false; }, 2500);
+  } catch (e) {
+    toast(e.message);
+    label.textContent = "Tải nhanh";
+    btn.disabled = false;
+  }
+}
+
+// Thẻ đã có file trong kho: nhãn ở góc ảnh, nút "Lưu vào kho" đổi thành "Xem trong kho"
+function markInLibrary(row, id) {
+  row.libId = id;
+  if (!row.tb.querySelector(".in-lib")) {
+    const b = document.createElement("span");
+    b.className = "in-lib";
+    b.textContent = "✓ Trong kho";
+    row.tb.appendChild(b);
+  }
+  if (row.libBtn) {
+    row.libBtn.querySelector("span").textContent = "Xem trong kho";
+    row.libBtn.disabled = false;
+  }
+}
+
+// Nút "Lưu vào kho": server tự lấy thông tin và ghi file vào thư mục kho; đã có thì chuyển tới kho
+async function saveToLibrary(row) {
+  if (row.libId) {
+    location.href = "library.html?open=" + encodeURIComponent(row.libId);
+    return;
+  }
+  const btn = row.libBtn;
+  const label = btn.querySelector("span");
+  btn.disabled = true;
+  label.textContent = "Đang lấy thông tin...";
+  try {
+    const item = await librarySave(row.item.url, (st) => {
+      label.textContent = st.status === "downloading" ? `Đang lưu ${st.percent || 0}%` : "Đang lấy thông tin...";
+    });
+    markInLibrary(row, item.id);
+    toast("✓ Đã lưu vào kho");
+  } catch (e) {
+    toast(e.message);
+    label.textContent = "Lưu vào kho";
+    btn.disabled = false;
+  }
+}
+
+// Sau khi dựng lưới: hỏi server video nào đã có trong kho để gắn nhãn
+async function markLibraryRows(view) {
+  const rows = view.rows;
+  const withBtn = rows.filter((r) => r.libBtn && r.item.url);
+  if (!withBtn.length) return;
+  const found = await libraryCheck(withBtn.map((r) => r.item.url));
+  if (view.rows !== rows) return;   // lưới đã dựng lại trong lúc chờ
+  for (const r of withBtn) if (found[r.item.url]) markInLibrary(r, found[r.item.url]);
+}
+
 function renderGrid(view, items) {
   const platformKey = view.platform();   // nền tảng của lưới tại thời điểm hiển thị
   view.rows = [];
@@ -86,6 +174,23 @@ function renderGrid(view, items) {
     card.addEventListener("click", () => openDetail(v, platformKey, view));
     wrap.appendChild(card);
 
+    const row = { item: v, titleEl: t, tb, libBtn: null, libId: null };
+    if ((view.quickDownload || view.library) && v.url) {
+      const act = document.createElement("div");
+      act.className = "vact";
+      if (view.quickDownload) {
+        const q = iconButton("ui-download", "Tải nhanh", "btn secondary small");
+        q.addEventListener("click", () => quickDownload(v, q));
+        act.appendChild(q);
+      }
+      if (view.library) {
+        row.libBtn = iconButton("ui-archive", "Lưu vào kho", "btn secondary small");
+        row.libBtn.addEventListener("click", () => saveToLibrary(row));
+        act.appendChild(row.libBtn);
+      }
+      wrap.appendChild(act);
+    }
+
     if (view.saveButtons && v.channel_url) {
       const s = document.createElement("button");
       s.type = "button";
@@ -95,9 +200,10 @@ function renderGrid(view, items) {
       wrap.appendChild(s);
     }
 
-    view.rows.push({ item: v, titleEl: t });
+    view.rows.push(row);
     view.grid.appendChild(wrap);
   }
+  markLibraryRows(view);
 }
 
 // Dưới ô nhập: nghĩa tiếng Việt của từ khoá tiếng Trung (từ điển gợi ý, không có thì nhờ bộ dịch)

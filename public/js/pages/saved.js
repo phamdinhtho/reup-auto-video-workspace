@@ -295,5 +295,7 @@ $("p-form").addEventListener("submit", async (e) => {
 });
 
 const savedView = createView("p-grid", null, "p-note", "p-empty", false, () => currentProfilePlatform.toLowerCase());
+savedView.quickDownload = true;   // nút "Tải nhanh" (về trình duyệt) trên từng video
+savedView.library = true;         // nút "Lưu vào kho" (file thật trên máy chạy ClipNest)
 
 loadProfiles();

@@ -14,7 +14,7 @@ from fastapi import HTTPException
 
 from backend.config import BILIBILI_UA, ROOT
 from backend.schemas import EditSource
-from backend.services.downloads import DOWNLOAD_TTL, _download_lock, _download_tokens
+from backend.services.downloads import DOWNLOAD_TTL, _download_lock, _download_tokens, headers_for_url
 
 
 # ---------------------------------------------------------------------------
@@ -250,7 +250,11 @@ def _check_cancel(job: dict) -> None:
 def _ffmpeg_in(src: str) -> list:
     """Tuỳ chọn đầu vào cho ffmpeg; nguồn là link thì thêm User-Agent và tự nối lại khi đứt."""
     if str(src).startswith("http"):
-        return ["-user_agent", BILIBILI_UA, "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5"]
+        opts = ["-user_agent", BILIBILI_UA, "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5"]
+        extra = {k: v for k, v in headers_for_url(str(src)).items() if k.lower() != "user-agent"}
+        if extra:   # Referer/Cookie của phiên phân tích (CDN TikTok từ chối nếu thiếu)
+            opts += ["-headers", "".join(f"{k}: {v}\r\n" for k, v in extra.items())]
+        return opts
     return []
 
 

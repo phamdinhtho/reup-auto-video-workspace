@@ -23,13 +23,13 @@ async def api_download(request: HTTPRequest, t: str = Query(..., max_length=64),
         entry = _download_tokens.get(t)
     if not PROXY_DOWNLOAD or not entry or time.time() - entry[2] > DOWNLOAD_TTL:
         raise HTTPException(404, "Link tải đã hết hạn, hãy bấm Lấy thông tin lại.")
-    url, ext, _ = entry
+    url, ext, _, extra = entry
     base = re.sub(r"[^A-Za-z0-9._-]+", "_", name).strip("._") or "video"
     base = re.sub(r"\.(mp4|m4a|webm|mp3|mkv)$", "", base, flags=re.I)[:150]
     filename = f"{base}.{re.sub(r'[^a-z0-9]', '', ext.lower()) or 'mp4'}"
 
     ydl = yt_dlp.YoutubeDL({"quiet": True, "cachedir": False, "socket_timeout": 30})
-    up_headers = {"User-Agent": BILIBILI_UA}
+    up_headers = {"User-Agent": BILIBILI_UA, **extra}   # extra: Referer/Cookie của phiên phân tích (TikTok cần)
     rng = request.headers.get("range", "")
     if re.fullmatch(r"bytes=\d*-\d*", rng):             # cho phép tua khi xem trước
         up_headers["Range"] = rng

@@ -7,6 +7,7 @@ Mô tả chi tiết từng tính năng của giao diện và API tương ứng. 
 - [Quy trình tự động (2 quy trình)](#quy-trình-tự-động-tab-quy-trình)
 - [Xem chi tiết và phát video](#xem-chi-tiết-và-phát-video)
 - [Kênh đã lưu (theo dõi kênh)](#kênh-đã-lưu-theo-dõi-kênh)
+- [Kho (lưu file video trên máy)](#kho-lưu-file-video-trên-máy)
 - [Dịch sang tiếng Việt](#dịch-sang-tiếng-việt)
 - [Phụ đề và bản dịch tiếng Việt (YouTube)](#phụ-đề-và-bản-dịch-tiếng-việt-youtube)
 - [Tên file gợi ý](#tên-file-gợi-ý)
@@ -64,7 +65,7 @@ Bấm một video trong tab Khám phá hoặc Kênh đã lưu sẽ mở khung ch
 
 ## Kênh đã lưu (theo dõi kênh)
 
-Tab "Kênh đã lưu" lưu lại kênh/tác giả của các nền tảng để mở lại và xem video của họ. Có thể dán link kênh vào ô lưu, hoặc bấm "☆" ở một video (Khám phá hoặc kết quả phân tích).
+Tab "Kênh đã lưu" lưu lại kênh/tác giả của các nền tảng để mở lại và xem video của họ. Mỗi video trong lưới có nút "Tải nhanh": lấy thông tin và tải thẳng file về máy (đặt tên theo tiêu đề) mà không phải sang tab "Tải video"; video YouTube chỉ có hình và tiếng tách riêng thì chuyển sang tab "Tải video" để chọn. Nút "Lưu vào kho" ghi file thật vào [Kho](#kho-lưu-file-video-trên-máy) (video đã có trong kho thì hiện "✓ Trong kho" và nút đổi thành "Xem trong kho"). Có thể dán link kênh vào ô lưu, hoặc bấm "☆" ở một video (Khám phá hoặc kết quả phân tích).
 
 Dữ liệu lưu trong **file JSON cục bộ** `data/profiles.json` (đường dẫn đổi được bằng biến môi trường `PROFILES_FILE`; thư mục `data/` nằm trong `.gitignore`). Không ghi được file thì lưu báo lỗi 503.
 
@@ -80,6 +81,25 @@ Link kênh hợp lệ: YouTube `/@tên`, `/channel/ID`, `/c/tên`, `/user/tên`;
 Xem video của kênh chạy được với **YouTube** và **TikTok**. Bilibili (API bị chặn 412), Douyin (không có extractor) và Facebook (không lấy được danh sách) vẫn lưu được nhưng nút "Xem video" báo lý do.
 
 Mỗi profile gồm `id, platform, name, url, avatar, added_at` và hai trường dành sẵn cho luồng theo dõi video mới sau này: `last_checked_at` (lần kiểm tra gần nhất) và `seen_ids` (id video đã thấy). Hiện chưa có luồng tự kiểm tra, các trường này chưa được dùng.
+
+## Kho (lưu file video trên máy)
+
+Tab "Kho" là nơi lưu **file video thật** trên máy chạy ClipNest, khác với nút "Tải xuống" (trình duyệt tự lưu vào thư mục Tải xuống, ClipNest không biết file ở đâu). Có hai cách đưa video vào kho: nút "Lưu vào kho" trên mỗi video ở tab Kênh đã lưu, và nút "Lưu vào kho" ở kết quả của tab Tải video.
+
+- **Nơi lưu:** thư mục `data/library/` (đổi bằng `LIBRARY_DIR`): `files/<mã>.mp4`, ảnh xem trước `files/<mã>.jpg` và `index.json`. `data/` nằm trong `.gitignore`. Tắt tính năng bằng `LIBRARY=0`.
+- **Chống tải trùng:** mỗi video có khoá theo nền tảng và mã video (các dạng link `youtu.be`, `watch?v=`, `shorts`, link TikTok có tham số... cho cùng khoá). Đã có file trong kho thì "Lưu vào kho" không tải lại mà chuyển tới kho; lưới video hiện "✓ Trong kho". Khoá kiểm tra ở server nên dùng chung mọi trình duyệt và biết file còn hay mất (mục bị mất file hiện cảnh báo, xoá rồi lưu lại).
+- **Quản lý:** tab Kho liệt kê (ảnh, tiêu đề, nền tảng, dung lượng, ngày lưu), tìm theo tiêu đề/kênh, lọc theo nền tảng, bấm để xem ngay trong trình duyệt (tua được), "Tải về" máy, "Xoá" (xoá file thật). Tác vụ đang lưu hiện ở đầu danh sách kèm nút huỷ.
+- **Giới hạn:** chỉ lưu được video có file gộp sẵn hình và tiếng (YouTube chỉ có hình và tiếng tách riêng thì dùng tab Tải video). "Xoá file đã tạo" / "Xoá tất cả" trong Cài đặt **không** đụng tới kho.
+
+| Endpoint | Việc làm |
+|---|---|
+| `GET /api/library` | Danh sách mục, tác vụ đang lưu, dung lượng, thư mục |
+| `POST /api/library` | `{ url }`: lưu một link; trả `{status: "exists", item}` hoặc `{status: "started", job_id}` |
+| `GET /api/library/jobs/{id}` | Tiến độ (`analyzing`/`downloading`/`done`/`error`), `DELETE` để huỷ |
+| `POST /api/library/check` | `{ urls }` → `{found: {link: mã}}` cho các link đã có trong kho |
+| `GET /api/library/{id}/file` | Phát hoặc tải file (hỗ trợ `Range`; `?download=1&name=` để ép tải) |
+| `GET /api/library/{id}/thumb` | Ảnh xem trước |
+| `DELETE /api/library/{id}` | Xoá mục và file |
 
 ## Dịch sang tiếng Việt
 
