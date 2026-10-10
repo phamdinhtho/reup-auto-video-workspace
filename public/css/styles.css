@@ -188,6 +188,8 @@ a.btn { text-decoration: none; }
 .ico { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vertical-align: -3px; }
 .btn.small .ico { width: 16px; height: 16px; vertical-align: -2px; }
 .flabel .ico { width: 15px; height: 15px; margin-right: 6px; vertical-align: -3px; }
+#guide-h { display: flex; align-items: center; gap: 8px; }
+#guide-h .ico { width: 18px; height: 18px; color: var(--primary); }
 .flow-badge .badge-ico { width: 13px; height: 13px; margin-right: 4px; vertical-align: -2px; stroke-width: 2.2; }
 .linkbtn { background: none; border: 0; padding: 0; color: var(--primary); font-size: 13px; font-weight: 600; cursor: pointer; }
 .linkbtn:hover { text-decoration: underline; }

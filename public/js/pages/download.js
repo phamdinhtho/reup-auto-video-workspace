@@ -90,7 +90,7 @@ $("paste").addEventListener("click", async () => {
 /* ----- Phân tích ----- */
 function setBusy(busy) {
   $("btn").disabled = busy;
-  $("btn").textContent = busy ? "Đang lấy thông tin..." : "Lấy thông tin";
+  setBtnText($("btn"), busy ? "Đang lấy thông tin..." : "Lấy thông tin");
   $("loading").style.display = busy ? "block" : "none";
 }
 
@@ -293,7 +293,7 @@ let resultTitle = { original: "", vi: undefined, showing: "original" };
 
 function resetResultTitle(title) {
   resultTitle = { original: title || "", vi: undefined, showing: "original" };
-  $("translate-title").textContent = "Dịch sang tiếng Việt";
+  setBtnText($("translate-title"), "Dịch sang tiếng Việt");
   $("translate-title").disabled = false;
 }
 
@@ -301,7 +301,7 @@ $("translate-title").addEventListener("click", async () => {
   if (resultTitle.showing === "vi") {
     $("title").textContent = resultTitle.original;
     resultTitle.showing = "original";
-    $("translate-title").textContent = "Dịch sang tiếng Việt";
+    setBtnText($("translate-title"), "Dịch sang tiếng Việt");
     return;
   }
   if (resultTitle.vi === undefined) {
@@ -317,7 +317,7 @@ $("translate-title").addEventListener("click", async () => {
   if (!resultTitle.vi) return toast("Không dịch được tiêu đề");
   $("title").textContent = resultTitle.vi;
   resultTitle.showing = "vi";
-  $("translate-title").textContent = "Xem bản gốc";
+  setBtnText($("translate-title"), "Xem bản gốc");
 });
 
 $("form").addEventListener("submit", (e) => { e.preventDefault(); analyze(); });

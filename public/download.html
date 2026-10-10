@@ -52,7 +52,7 @@
                   </button>
                 </div>
               </div>
-              <button id="btn" class="btn lg" type="submit">Lấy thông tin</button>
+              <button id="btn" class="btn lg" type="submit"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-search"/></svg><span class="btn-t">Lấy thông tin</span></button>
             </form>
             <div class="actions">
               <span id="detected" class="hint"></span>
@@ -76,7 +76,7 @@
                 <span id="platform" class="badge"></span>
                 <span id="ext" class="badge"></span>
                 <button id="save-channel" class="btn secondary small" type="button" style="display:none" aria-label="Lưu kênh" title="Lưu kênh">☆</button>
-                <button id="translate-title" class="btn secondary small" type="button">Dịch sang tiếng Việt</button>
+                <button id="translate-title" class="btn secondary small" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-globe"/></svg><span class="btn-t">Dịch sang tiếng Việt</span></button>
               </div>
               <div class="fname">
                 <span class="label">Tên file</span>
@@ -110,7 +110,7 @@
               <div id="dub-box" class="dub">
                 <h4><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-mic"/></svg>Lồng tiếng theo từng ngôn ngữ</h4>
                 <div id="dub-notes" class="hint"></div>
-                <button id="dub-model" class="btn secondary small" type="button">Tải mô hình nhận dạng giọng nói (~470 MB)</button>
+                <button id="dub-model" class="btn secondary small" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-download"/></svg>Tải mô hình nhận dạng giọng nói (~470 MB)</button>
                 <div id="dub-form">
                   <div class="hint">Chọn tối đa 6 ngôn ngữ, mỗi ngôn ngữ ra một file mp3 riêng:</div>
                   <div id="dub-langs" class="dub-langs"></div>
@@ -133,7 +133,7 @@
                   <label class="check"><input id="dub-zip" type="checkbox" autocomplete="off"> Đóng gói tất cả vào một file .zip</label>
                   <label class="check"><input id="dub-mux" type="checkbox" autocomplete="off"> Ngoài mp3, ghép thêm các bản âm thanh vào một file mp4 (chậm và nặng hơn)</label>
                   <div class="result-actions">
-                    <button id="dub-run" class="btn lg" type="button">Lồng tiếng và render</button>
+                    <button id="dub-run" class="btn lg" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-mic"/></svg>Lồng tiếng và render</button>
                     <button id="dub-cancel" class="btn secondary" type="button" aria-label="Huỷ" title="Huỷ"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-x"/></svg></button>
                   </div>
                   <div id="dub-error" class="error" role="alert"></div>
@@ -146,29 +146,29 @@
 
         <section id="history-card" class="card">
           <div class="history-head">
-            <h2>Gần đây</h2>
+            <h2><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-clock"/></svg> Gần đây</h2>
             <button id="clear-history" class="btn secondary small" type="button" aria-label="Xoá lịch sử" title="Xoá lịch sử"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-trash"/></svg></button>
           </div>
           <ul id="history"></ul>
         </section>
 
         <section id="guide" class="guide">
-          <h2 id="guide-h">Hướng dẫn</h2>
+          <h2 id="guide-h"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-list"/></svg> Hướng dẫn</h2>
           <ol class="steps" id="guide-steps">
             <li>Sao chép link video từ YouTube, TikTok, Facebook, Douyin hoặc Bilibili.</li>
             <li>Dán vào ô phía trên rồi bấm "Lấy thông tin".</li>
             <li>Kiểm tra độ phân giải, sau đó bấm "Tải xuống".</li>
           </ol>
           <details>
-            <summary>Vì sao video không đạt 1080p?</summary>
+            <summary><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-alert"/></svg>Vì sao video không đạt 1080p?</summary>
             <p>Công cụ chỉ lấy file đã gộp sẵn hình và tiếng để tải thẳng từ máy chủ của nền tảng. YouTube và Facebook thường chỉ gộp sẵn ở chất lượng thấp hơn, còn bản 1080p tách riêng hình và tiếng.</p>
           </details>
           <details>
-            <summary>Bấm tải ra lỗi hoặc link hết hạn?</summary>
+            <summary><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-alert"/></svg>Bấm tải ra lỗi hoặc link hết hạn?</summary>
             <p>Link tải có hạn dùng ngắn và có thể gắn với IP lúc lấy thông tin. Hãy bấm "Lấy thông tin" lại để lấy link mới.</p>
           </details>
           <details>
-            <summary>Video riêng tư, cần đăng nhập hoặc bị chặn?</summary>
+            <summary><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-alert"/></svg>Video riêng tư, cần đăng nhập hoặc bị chặn?</summary>
             <p>Video riêng tư, nhóm kín hoặc giới hạn độ tuổi thường không lấy được thông tin. YouTube và Douyin có thể cần cookie do người quản trị cấu hình trên máy chủ.</p>
           </details>
         </section>

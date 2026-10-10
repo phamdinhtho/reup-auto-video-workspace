@@ -37,7 +37,7 @@
             <div id="saved-panel">
               <form id="p-form" class="input-row" autocomplete="off">
                 <input id="p-url" class="text-input" type="url" inputmode="url" placeholder="Dán link kênh / trang cá nhân để lưu" aria-label="Link kênh" required>
-                <button id="p-add" class="btn lg" type="submit">Lưu kênh</button>
+                <button id="p-add" class="btn lg" type="submit"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-bookmark"/></svg><span class="btn-t">Lưu kênh</span></button>
               </form>
               <div id="p-error" class="error" role="alert"></div>
               <div id="p-none">Chưa lưu kênh nào. Dán link kênh ở trên, hoặc bấm "☆" ở một video.</div>
@@ -67,21 +67,21 @@
                     <option value="100">100 video mới nhất</option>
                     <option value="200">200 video mới nhất</option>
                   </select>
-                  <button id="p-crawl-more" class="btn secondary small" type="button" hidden></button>
+                  <button id="p-crawl-more" class="btn secondary small" type="button" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-refresh"/></svg><span class="btn-t"></span></button>
                   <button id="p-crawl" class="btn secondary small" type="button" title="Lưu hàng loạt video của kênh vào kho, bỏ qua video đã có"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-archive"/></svg><span>Lưu kênh vào kho</span></button>
                 </div>
                 <div id="p-crawl-note" class="hint" aria-live="polite"></div>
                 <div id="p-select-bar" hidden>
                   <span id="p-select-count" class="hint"></span>
-                  <button id="p-select-all" class="btn secondary small" type="button">Chọn tất cả</button>
-                  <button id="p-select-none" class="btn secondary small" type="button">Bỏ chọn</button>
-                  <button id="p-select-save" class="btn small" type="button" disabled>Lưu đã chọn vào kho</button>
+                  <button id="p-select-all" class="btn secondary small" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-check"/></svg>Chọn tất cả</button>
+                  <button id="p-select-none" class="btn secondary small" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-x"/></svg>Bỏ chọn</button>
+                  <button id="p-select-save" class="btn small" type="button" disabled><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-archive"/></svg>Lưu đã chọn vào kho</button>
                 </div>
                 <div id="p-select-note" class="hint" aria-live="polite"></div>
                 <div id="p-note" class="hint"></div>
                 <div id="p-empty">Kênh chưa có video nào.</div>
                 <div id="p-grid" class="grid"></div>
-                <div id="p-more-wrap"><button id="p-more" class="btn secondary" type="button">Xem thêm</button></div>
+                <div id="p-more-wrap"><button id="p-more" class="btn secondary" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-plus"/></svg><span class="btn-t">Xem thêm</span></button></div>
               </div>
             </div>
           </section>

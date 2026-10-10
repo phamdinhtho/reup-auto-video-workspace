@@ -204,6 +204,18 @@ function iconButton(icon, text, className) {
   return b;
 }
 
+// Đổi chữ của nút mà giữ biểu tượng: chữ nằm trong <span class="btn-t"> (tự bọc nếu nút mới chỉ có chữ)
+function setBtnText(btn, text) {
+  let span = btn.querySelector(":scope > .btn-t");
+  if (!span) {
+    for (const n of [...btn.childNodes]) if (n.nodeType === 3) n.remove();
+    span = document.createElement("span");
+    span.className = "btn-t";
+    btn.appendChild(span);
+  }
+  span.textContent = text;
+}
+
 // Biểu tượng nhỏ (nét viền) từ sprite img/icons.svg; trả về phần tử <svg> để chèn đầu nhãn, nút
 function iconEl(icon, cls) {
   const NS = "http://www.w3.org/2000/svg";

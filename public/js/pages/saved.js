@@ -238,7 +238,7 @@ $("p-more").addEventListener("click", async () => {
   if (!p) return;
   const btn = $("p-more");
   btn.disabled = true;
-  btn.textContent = "Đang tải...";
+  setBtnText(btn, "Đang tải...");
   try {
     const data = await fetchProfileVideos(p, savedItems.length);
     if (savedProfile !== p) return;
@@ -252,7 +252,7 @@ $("p-more").addEventListener("click", async () => {
     toast(e.message);
   } finally {
     btn.disabled = false;
-    btn.textContent = "Xem thêm";
+    setBtnText(btn, "Xem thêm");
   }
 });
 
@@ -276,7 +276,7 @@ $("p-form").addEventListener("submit", async (e) => {
   const url = $("p-url").value.trim();
   if (!url) return;
   $("p-add").disabled = true;
-  $("p-add").textContent = "Đang lưu...";
+  setBtnText($("p-add"), "Đang lưu...");
   try {
     const res = await fetch("/api/profiles", {
       method: "POST",
@@ -293,7 +293,7 @@ $("p-form").addEventListener("submit", async (e) => {
     setSavedError(err.message);
   } finally {
     $("p-add").disabled = false;
-    $("p-add").textContent = "Lưu kênh";
+    setBtnText($("p-add"), "Lưu kênh");
   }
 });
 
@@ -315,7 +315,7 @@ function updateCrawlMore() {
   const n = Number($("p-crawl-n").value);
   const show = !!p && p.crawled_to > 0 && !p.crawl_complete;
   btn.hidden = !show;
-  if (show) btn.textContent = `Lấy thêm ${n} video cũ hơn (từ video ${p.crawled_to + 1})`;
+  if (show) setBtnText(btn, `Lấy thêm ${n} video cũ hơn (từ video ${p.crawled_to + 1})`);
   if (p && p.crawl_complete && !$("p-crawl-note").textContent) {
     $("p-crawl-note").textContent = `Đã quét hết video của kênh (${p.crawled_to} video). Bấm "Lưu kênh vào kho" để lấy video mới đăng.`;
   }
