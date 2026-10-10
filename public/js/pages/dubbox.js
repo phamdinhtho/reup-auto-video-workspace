@@ -135,6 +135,7 @@ async function startDub() {
       mux_video: $("dub-mux").checked,
       render: $("dub-render").checked,
       burn_subs: $("dub-render").checked && $("dub-burn").checked,
+      sub_style: subStyleBody(),
       duration: a.duration || null,
       name: ($("fname-text").textContent || "").replace(/\.[a-z0-9]+$/i, "") || "video",
     };

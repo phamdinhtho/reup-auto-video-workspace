@@ -84,6 +84,50 @@
     </section>
 
     <section class="set-sec">
+      <h4>Kiểu phụ đề cứng</h4>
+      <div class="hint">Áp dụng khi in phụ đề lên hình (trình chỉnh sửa và quy trình lồng tiếng).</div>
+      <div id="ss-preview" class="ss-preview" aria-hidden="true"><span id="ss-sample">Xin chào các bạn, phụ đề mẫu</span></div>
+      <div class="ss-grid">
+        <label class="e-field">Font
+          <select id="ss-font" autocomplete="off"></select>
+        </label>
+        <label class="e-field">Cỡ chữ <b id="ss-size-l"></b>
+          <input id="ss-size" type="range" min="3" max="10" step="0.5" autocomplete="off">
+        </label>
+        <label class="e-field">Màu chữ
+          <input id="ss-color" type="color" autocomplete="off">
+        </label>
+        <label class="e-field">Màu viền
+          <input id="ss-outline-color" type="color" autocomplete="off">
+        </label>
+        <label class="e-field">Độ dày viền <b id="ss-outline-l"></b>
+          <input id="ss-outline" type="range" min="0" max="6" step="0.5" autocomplete="off">
+        </label>
+        <label class="e-field">Khoảng cách mép <b id="ss-margin-l"></b>
+          <input id="ss-margin" type="range" min="0" max="30" step="1" autocomplete="off">
+        </label>
+      </div>
+      <div class="fgroup"><span class="flabel" id="ss-pos-l">Vị trí</span>
+        <div id="ss-pos" class="seg" role="radiogroup" aria-labelledby="ss-pos-l">
+          <label><input type="radio" name="ss-pos" value="top"><span>Trên</span></label>
+          <label><input type="radio" name="ss-pos" value="middle"><span>Giữa</span></label>
+          <label><input type="radio" name="ss-pos" value="bottom"><span>Dưới</span></label>
+        </div>
+      </div>
+      <label class="check"><input id="ss-bold" type="checkbox" autocomplete="off"> Chữ đậm</label>
+      <label class="check"><input id="ss-box" type="checkbox" autocomplete="off"> Nền hộp phía sau chữ</label>
+      <div id="ss-box-opts" class="ss-grid">
+        <label class="e-field">Màu nền
+          <input id="ss-box-color" type="color" autocomplete="off">
+        </label>
+        <label class="e-field">Độ đậm nền <b id="ss-box-opacity-l"></b>
+          <input id="ss-box-opacity" type="range" min="0.1" max="1" step="0.05" autocomplete="off">
+        </label>
+      </div>
+      <div id="ss-note" class="hint"></div>
+    </section>
+
+    <section class="set-sec">
       <h4>Cookie đăng nhập</h4>
       <div class="hint">Cần cho YouTube ("xác minh không phải bot") và Douyin. Chọn <b>một</b> file cookies.txt (định dạng Netscape, xuất bằng tiện ích như Get cookies.txt LOCALLY), ClipNest tự tách theo nền tảng. Cookie chỉ nằm trên máy này, không gửi đi đâu. Chỉ dùng <b>tài khoản phụ</b>.</div>
       <div class="set-actions">

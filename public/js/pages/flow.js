@@ -367,6 +367,7 @@ async function wfRunOne(src) {
       default_lang: defLang,
       export_srt: $("wf-srt").checked,
       burn_subs: render && $("wf-burn").checked,
+      sub_style: subStyleBody(),
       duration: a.duration || null,
       name: base,
       meta: wf.info,

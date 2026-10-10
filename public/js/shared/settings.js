@@ -2,11 +2,15 @@
 
 /* ----- Cài đặt (giọng đọc, giá trị mặc định): lưu ở localStorage, áp dụng cho toàn trang ----- */
 const SETTINGS_KEY = "clipnest-settings";
-const SETTINGS_DEFAULT = { gender: "Male", rate: 15, voices: {}, langs: ["vi", "en", "es", "pt", "id", "fr", "ar", "hi", "th"], render: true, burn: false, srt: true, fbSrt: false };
+const SETTINGS_DEFAULT = { gender: "Male", rate: 15, voices: {}, langs: ["vi", "en", "es", "pt", "id", "fr", "ar", "hi", "th"], render: true, burn: false, srt: true, fbSrt: false,
+  subStyle: { font: "Arial", size: 5.5, color: "#FFFFFF", outlineColor: "#000000", outline: 2, box: false, boxColor: "#000000", boxOpacity: 0.6, bold: true, position: "bottom", margin: 6 } };
+const SUB_FONTS = ["Arial", "Arial Black", "Verdana", "Tahoma", "Georgia", "Times New Roman", "Trebuchet MS"];   // khớp FONT_FILES ở backend/services/burnsub.py
+const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
+function clampNum(v, lo, hi, d) { return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d; }
 function loadSettings() {
   let o = {};
   try { o = JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {}; } catch {}
-  const s = { ...SETTINGS_DEFAULT, voices: {}, langs: [...SETTINGS_DEFAULT.langs] };
+  const s = { ...SETTINGS_DEFAULT, voices: {}, langs: [...SETTINGS_DEFAULT.langs], subStyle: { ...SETTINGS_DEFAULT.subStyle } };
   if (o.gender === "Female" || o.gender === "Male") s.gender = o.gender;
   if (Number.isFinite(o.rate)) s.rate = Math.max(-30, Math.min(30, Math.round(o.rate)));
   if (o.voices && typeof o.voices === "object") for (const [k, v] of Object.entries(o.voices)) if (typeof v === "string") s.voices[k] = v;
@@ -15,6 +19,20 @@ function loadSettings() {
   if (typeof o.burn === "boolean") s.burn = o.burn;
   if (typeof o.srt === "boolean") s.srt = o.srt;
   if (typeof o.fbSrt === "boolean") s.fbSrt = o.fbSrt;
+  const q = o.subStyle && typeof o.subStyle === "object" ? o.subStyle : {}, d = SETTINGS_DEFAULT.subStyle;
+  s.subStyle = {
+    font: SUB_FONTS.includes(q.font) ? q.font : d.font,
+    size: clampNum(q.size, 3, 10, d.size),
+    color: HEX_COLOR.test(q.color) ? q.color : d.color,
+    outlineColor: HEX_COLOR.test(q.outlineColor) ? q.outlineColor : d.outlineColor,
+    outline: clampNum(q.outline, 0, 6, d.outline),
+    box: typeof q.box === "boolean" ? q.box : d.box,
+    boxColor: HEX_COLOR.test(q.boxColor) ? q.boxColor : d.boxColor,
+    boxOpacity: clampNum(q.boxOpacity, 0.1, 1, d.boxOpacity),
+    bold: typeof q.bold === "boolean" ? q.bold : d.bold,
+    position: ["top", "middle", "bottom"].includes(q.position) ? q.position : d.position,
+    margin: clampNum(q.margin, 0, 30, d.margin),
+  };
   return s;
 }
 const settings = loadSettings();
@@ -146,6 +164,88 @@ function buildSettingsLangs() {
   }
 }
 
+// Kiểu phụ đề cứng gửi lên server (SubStyle ở backend/schemas.py)
+function subStyleBody() {
+  const s = settings.subStyle;
+  return { font: s.font, size: s.size, color: s.color, outline_color: s.outlineColor, outline: s.outline, box: s.box,
+           box_color: s.boxColor, box_opacity: s.boxOpacity, bold: s.bold, position: s.position, margin: s.margin };
+}
+
+// Khung xem trước: cùng công thức với bản vẽ ở server (cỡ chữ theo % cạnh ngắn của khung hình)
+function renderSubPreview() {
+  const s = settings.subStyle, box = $("ss-preview"), t = $("ss-sample");
+  const px = box.clientHeight * s.size / 100;
+  const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)).join(",");
+  t.style.fontFamily = `"${s.font}", sans-serif`;
+  t.style.fontSize = `${px}px`;
+  t.style.fontWeight = s.bold ? "700" : "400";
+  t.style.color = s.color;
+  const stroke = px * s.outline * 0.04;
+  t.style.webkitTextStroke = stroke ? `${stroke * 2}px ${s.outlineColor}` : "0";
+  t.style.paintOrder = "stroke fill";
+  t.style.background = s.box ? `rgba(${rgb(s.boxColor)},${s.boxOpacity})` : "none";
+  t.style.padding = s.box ? `${px * 0.2}px ${px * 0.35}px` : "0";
+  t.style.borderRadius = s.box ? `${px * 0.25}px` : "0";
+  t.classList.toggle("has-box", s.box);
+  const m = box.clientHeight * s.margin / 100;
+  t.style.top = s.position === "top" ? `${m}px` : s.position === "middle" ? "50%" : "auto";
+  t.style.bottom = s.position === "bottom" ? `${m}px` : "auto";
+  t.style.transform = s.position === "middle" ? (s.box ? "translate(-50%, -50%)" : "translateY(-50%)") : (s.box ? "translateX(-50%)" : "none");
+}
+
+function syncSubStyleForm() {
+  const s = settings.subStyle;
+  const fonts = (edStatus && edStatus.burn_fonts && edStatus.burn_fonts.length) ? edStatus.burn_fonts : SUB_FONTS;
+  const sel = $("ss-font");
+  sel.textContent = "";
+  for (const f of fonts) {
+    const o = document.createElement("option");
+    o.value = f;
+    o.textContent = f;
+    sel.appendChild(o);
+  }
+  sel.value = fonts.includes(s.font) ? s.font : fonts[0];
+  $("ss-size").value = s.size;
+  $("ss-size-l").textContent = `${s.size}%`;
+  $("ss-color").value = s.color;
+  $("ss-outline-color").value = s.outlineColor;
+  $("ss-outline").value = s.outline;
+  $("ss-outline-l").textContent = String(s.outline);
+  $("ss-margin").value = s.margin;
+  $("ss-margin-l").textContent = `${s.margin}%`;
+  for (const r of document.querySelectorAll('input[name="ss-pos"]')) r.checked = r.value === s.position;
+  $("ss-bold").checked = s.bold;
+  $("ss-box").checked = s.box;
+  $("ss-box-color").value = s.boxColor;
+  $("ss-box-opacity").value = s.boxOpacity;
+  $("ss-box-opacity-l").textContent = `${Math.round(s.boxOpacity * 100)}%`;
+  $("ss-box-opts").hidden = !s.box;
+  const burnOk = !!(edStatus && edStatus.burn);
+  $("ss-note").textContent = !burnOk ? "Máy chưa đốt được phụ đề cứng (thiếu Pillow và libass của ffmpeg), kiểu chữ chưa có tác dụng."
+    : edStatus.burn_engine === "libass" ? "Đang dùng libass của ffmpeg: chỉ áp dụng kiểu mặc định. Cài Pillow (pip install -r requirements-local.txt) để chỉnh kiểu chữ."
+    : "Chữ Ả Rập và Hindi có thể không nối nét khi in lên hình.";
+  renderSubPreview();
+}
+
+function bindSubStyleForm() {
+  const upd = (key, fn) => $(key).addEventListener("input", () => { fn(); saveSettings(); syncSubStyleForm(); });
+  const s = () => settings.subStyle;
+  $("ss-font").addEventListener("change", () => { s().font = $("ss-font").value; saveSettings(); renderSubPreview(); });
+  upd("ss-size", () => { s().size = Number($("ss-size").value); });
+  upd("ss-color", () => { s().color = $("ss-color").value; });
+  upd("ss-outline-color", () => { s().outlineColor = $("ss-outline-color").value; });
+  upd("ss-outline", () => { s().outline = Number($("ss-outline").value); });
+  upd("ss-margin", () => { s().margin = Number($("ss-margin").value); });
+  upd("ss-box-color", () => { s().boxColor = $("ss-box-color").value; });
+  upd("ss-box-opacity", () => { s().boxOpacity = Number($("ss-box-opacity").value); });
+  $("ss-bold").addEventListener("change", () => { s().bold = $("ss-bold").checked; saveSettings(); renderSubPreview(); });
+  $("ss-box").addEventListener("change", () => { s().box = $("ss-box").checked; saveSettings(); syncSubStyleForm(); });
+  for (const r of document.querySelectorAll('input[name="ss-pos"]')) {
+    r.addEventListener("change", () => { s().position = r.value; saveSettings(); renderSubPreview(); });
+  }
+}
+bindSubStyleForm();
+
 function syncSettingsForm() {
   for (const r of document.querySelectorAll('input[name="set-gender"]')) r.checked = r.value === settings.gender;
   $("set-rate").value = settings.rate;
@@ -157,6 +257,7 @@ function syncSettingsForm() {
   $("set-burn").disabled = !(edStatus && edStatus.burn);
   buildSettingsLangs();
   buildSettingsVoices();
+  syncSubStyleForm();
 }
 
 async function openSettings() {
@@ -281,7 +382,7 @@ $("set-srt").addEventListener("change", () => { settings.srt = $("set-srt").chec
 $("set-fbsrt").addEventListener("change", () => { settings.fbSrt = $("set-fbsrt").checked; saveSettings(); });
 $("set-burn").addEventListener("change", () => { settings.burn = $("set-burn").checked; saveSettings(); });
 $("set-reset").addEventListener("click", () => {
-  Object.assign(settings, SETTINGS_DEFAULT, { voices: {}, langs: [...SETTINGS_DEFAULT.langs] });
+  Object.assign(settings, SETTINGS_DEFAULT, { voices: {}, langs: [...SETTINGS_DEFAULT.langs], subStyle: { ...SETTINGS_DEFAULT.subStyle } });
   saveSettings();
   syncSettingsForm();
   toast("✓ Đã đặt lại mặc định");

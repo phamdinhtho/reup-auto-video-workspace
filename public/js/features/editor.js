@@ -937,7 +937,10 @@ async function runEdit() {
     } else if (ed.source === "upload") {
       body.video = { kind: "upload", ref: ed.upload.id };
     }
-    if (ed.cues.length) body.subtitles = { mode: subsOnly ? "file" : eSubMode(), lang: ed.cueLang, facebook_name: settings.fbSrt, cues: ed.cues };
+    if (ed.cues.length) {
+      body.subtitles = { mode: subsOnly ? "file" : eSubMode(), lang: ed.cueLang, facebook_name: settings.fbSrt, cues: ed.cues };
+      if (body.subtitles.mode === "burn") body.subtitles.style = subStyleBody();
+    }
     else if ($("e-sub-src").value !== "none" || subsOnly) throw new Error("Chưa có phụ đề: hãy bấm \"Lấy phụ đề\" trước.");
     if (ed.logo && body.output === "mp4" && !subsOnly) {
       if (ed.logo.saved) ed.logo.id = await registerSavedLogo();
