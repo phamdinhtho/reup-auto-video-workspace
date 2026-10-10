@@ -20,6 +20,7 @@
         <div id="pv-wrap" class="pv-wrap">
           <video id="pv-video" playsinline preload="metadata"></video>
           <img id="pv-logo" class="pv-logo" alt="" draggable="false">
+          <img id="pv-wm" class="pv-logo" alt="" draggable="false">
           <div id="pv-regions" class="pv-regions"></div>
           <div id="pv-sub" class="pv-sub"></div>
           <div id="pv-empty" class="pv-empty">Chọn nguồn để bắt đầu</div>
@@ -121,6 +122,30 @@
             </label>
             <button id="e-logo-clear" class="btn secondary small" type="button" aria-label="Bỏ logo khỏi video này" title="Bỏ logo khỏi video này"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=3#ui-x"/></svg></button>
             <button id="e-logo-forget" class="btn secondary small" type="button" aria-label="Xoá logo đã lưu" title="Xoá logo đã lưu" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=3#ui-trash"/></svg></button>
+          </div>
+        </details>
+
+        <details class="ed-sec">
+          <summary><span class="ed-sec-ico"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=3#ui-captions"/></svg></span><span class="ed-sec-t"><b>Chữ watermark</b><small>Tên kênh hoặc dòng chữ in lên video</small></span></summary>
+          <label class="e-field">Nội dung
+            <input id="e-wm-text" class="text-input" type="text" maxlength="80" placeholder="Ví dụ: @tên_kênh" autocomplete="off">
+          </label>
+          <div id="e-wm-opts" hidden>
+            <div class="hint">Kéo chữ trên khung xem trước để đặt vị trí. Chỉ áp dụng khi xuất mp4.</div>
+            <label class="e-field">Font
+              <select id="e-wm-font" autocomplete="off"></select>
+            </label>
+            <div class="e-pair">
+              <label class="e-field">Màu chữ <input id="e-wm-color" type="color" value="#ffffff" autocomplete="off"></label>
+              <label class="e-field">Màu viền <input id="e-wm-outline" type="color" value="#000000" autocomplete="off"></label>
+            </div>
+            <label class="check"><input id="e-wm-bold" type="checkbox" checked autocomplete="off"> Chữ đậm</label>
+            <label class="e-field">Kích thước <b id="e-wm-size-l">25%</b>
+              <input id="e-wm-size" type="range" min="8" max="70" step="1" value="25" autocomplete="off">
+            </label>
+            <label class="e-field">Độ đậm <b id="e-wm-op-l">80%</b>
+              <input id="e-wm-op" type="range" min="10" max="100" step="5" value="80" autocomplete="off">
+            </label>
           </div>
         </details>
       </div>
