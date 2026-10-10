@@ -19,6 +19,23 @@ class LibraryCrawl(BaseModel):
     offset: int = Field(0, ge=0, le=5000)   # bắt đầu từ video thứ offset+1 ("Lấy thêm" video cũ hơn)
 
 
+class ScheduleAuto(BaseModel):
+    enabled: bool | None = None
+    mode: Literal["interval", "daily"] | None = None
+    every_hours: int | None = Field(None, ge=1, le=168)
+    at: str | None = Field(None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+
+
+class ScheduleChannel(BaseModel):
+    enabled: bool | None = None
+    limit: int | None = Field(None, ge=1, le=50)
+
+
+class ScheduleUpdate(BaseModel):
+    auto: ScheduleAuto | None = None
+    channels: dict[str, ScheduleChannel] | None = Field(None, max_length=200)
+
+
 class LibraryCheck(BaseModel):
     urls: list[str] = Field(max_length=100)
 

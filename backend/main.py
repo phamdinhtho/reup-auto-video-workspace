@@ -1,4 +1,6 @@
 """Ứng dụng FastAPI: gom các router. Chạy local qua backend.dev (thêm phục vụ public/)."""
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 
 from backend.routes.analyze import router as analyze_router
@@ -9,11 +11,20 @@ from backend.routes.edit import router as edit_router
 from backend.routes.jobs import router as jobs_router
 from backend.routes.library import router as library_router
 from backend.routes.profiles import router as profiles_router
+from backend.routes.schedule import router as schedule_router
 from backend.routes.stt import router as stt_router
 from backend.routes.subtitles import router as subtitles_router
 from backend.routes.translate import router as translate_router
+from backend.services.schedule import start_scheduler
 
-app = FastAPI()
+
+@asynccontextmanager
+async def lifespan(_app):
+    start_scheduler()      # bộ định giờ của tab Lịch: luồng nền chạy cùng server
+    yield
+
+
+app = FastAPI(lifespan=lifespan)
 
 app.include_router(analyze_router)
 app.include_router(discover_router)
@@ -23,6 +34,7 @@ app.include_router(edit_router)
 app.include_router(jobs_router)
 app.include_router(library_router)
 app.include_router(profiles_router)
+app.include_router(schedule_router)
 app.include_router(stt_router)
 app.include_router(subtitles_router)
 app.include_router(translate_router)

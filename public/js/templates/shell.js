@@ -8,6 +8,7 @@
     ["saved", "saved.html", "Kênh đã lưu", "ui-bookmark"],
     ["edit", "edit.html", "Chỉnh sửa", "ui-scissors"],
     ["library", "library.html", "Kho", "ui-archive"],
+    ["schedule", "schedule.html", "Lịch", "ui-clock"],
   ];
   const page = document.body.dataset.page;
   const tabs = PAGES.map(([key, href, label, icon]) =>

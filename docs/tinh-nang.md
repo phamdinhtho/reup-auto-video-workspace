@@ -8,6 +8,7 @@ Mô tả chi tiết từng tính năng của giao diện và API tương ứng. 
 - [Xem chi tiết và phát video](#xem-chi-tiết-và-phát-video)
 - [Kênh đã lưu (theo dõi kênh)](#kênh-đã-lưu-theo-dõi-kênh)
 - [Kho (lưu file video trên máy)](#kho-lưu-file-video-trên-máy)
+- [Lịch (một nút lấy video mới, tự chạy theo giờ)](#lịch-một-nút-lấy-video-mới-tự-chạy-theo-giờ)
 - [Dịch sang tiếng Việt](#dịch-sang-tiếng-việt)
 - [Phụ đề và bản dịch tiếng Việt (YouTube)](#phụ-đề-và-bản-dịch-tiếng-việt-youtube)
 - [Tên file gợi ý](#tên-file-gợi-ý)
@@ -103,6 +104,23 @@ Tab "Kho" là nơi lưu **file video thật** trên máy chạy ClipNest, khác 
 | `GET /api/library/{id}/file` | Phát hoặc tải file (hỗ trợ `Range`; `?download=1&name=` để ép tải) |
 | `GET /api/library/{id}/thumb` | Ảnh xem trước |
 | `DELETE /api/library/{id}` | Xoá mục và file |
+
+## Lịch (một nút lấy video mới, tự chạy theo giờ)
+
+Tab "Lịch" gom các bước làm tay thành **một nút**: bấm "Chạy ngay" thì ClipNest đi qua các kênh đã bật, lấy video mới nhất của từng kênh và lưu vào [Kho](#kho-lưu-file-video-trên-máy), bỏ qua video đã có (nên chạy lại rất nhanh).
+
+- **Kênh trong lịch:** là các kênh YouTube/TikTok đã lưu ở tab Kênh đã lưu. Mỗi kênh có công tắc bật/tắt và số video mới nhất cần kiểm tra mỗi lần (10/20/30/50). Kênh YouTube mặc định tắt vì thường không có file gộp sẵn hình và tiếng.
+- **Tiến độ:** lần lượt từng kênh, hiện ngay số video đã lưu / bỏ qua / lỗi và video đang xử lý; có nút Huỷ. Chuyển tab hay tải lại trang không làm dừng.
+- **Tự động chạy:** bật "Tự chạy theo lịch" rồi chọn cứ sau 1–48 giờ, hoặc hằng ngày vào giờ cố định (giờ của máy chạy ClipNest). Chạy bằng luồng nền của server nên chỉ hoạt động khi ClipNest đang mở; tắt máy rồi mở lại thì lịch tính tiếp từ lúc đó. Lần tự chạy bị bỏ qua nếu một lần chạy khác đang diễn ra.
+- **Lịch sử:** 30 lần chạy gần nhất (thủ công hay tự động, số kênh, kết quả).
+- Cấu hình lưu ở `data/schedule.json` (đổi bằng `SCHEDULE_FILE`, không commit). Tắt Kho (`LIBRARY=0`) thì lịch cũng tắt.
+
+| Endpoint | Việc làm |
+|---|---|
+| `GET /api/schedule` | Kênh trong lịch, cấu hình tự chạy (`auto`), lần chạy hiện tại (`current`), lịch sử |
+| `PUT /api/schedule` | Cập nhật một phần: `{auto: {enabled, mode, every_hours, at}, channels: {<id kênh>: {enabled, limit}}}` |
+| `POST /api/schedule/run` | Chạy ngay (đang chạy thì trả lại lần đó) |
+| `DELETE /api/schedule/run` | Huỷ lần chạy hiện tại |
 
 ## Dịch sang tiếng Việt
 
