@@ -723,6 +723,11 @@ dialog#detail::backdrop, dialog#settings::backdrop, dialog#lib-player::backdrop 
 .wfa-btns { display: flex; gap: 8px; flex-wrap: wrap; }
 .wfa-edit { display: flex; flex-direction: column; gap: 10px; padding-top: 10px; border-top: 1px dashed var(--border); }
 .wfa-edit .text-input { flex: none; height: 38px; font-size: 14px; width: 100%; }
+.wfa-voices, .wfa-stylebody { display: flex; flex-direction: column; gap: 10px; padding-bottom: 12px; }
+.wfa-voices .wfa-row { display: grid; grid-template-columns: minmax(110px, 170px) minmax(0, 1fr); gap: 10px; }
+.wfa-voice-l { font-size: 13.5px; }
+.wfa-voices .wfa-row select { width: 100%; max-width: none; }
+.wfa-edit input[type="color"] { width: 44px; height: 32px; padding: 2px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface); cursor: pointer; }
 .wfa-toggles { display: flex; flex-direction: column; }
 .wfa-toggles .check { margin-top: 8px; }
 .wfa-edit .fgroup > select { align-self: flex-start; max-width: 100%; }

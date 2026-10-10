@@ -1,7 +1,7 @@
 /* Trang Lịch, phần "Quy trình theo lịch": nhiều quy trình, mỗi cái có nguồn video và lịch riêng (backend/services/workflows.py).
    Tuỳ chọn xử lý (ngôn ngữ, giọng...) được lưu từ tab Quy trình; ở đây xem, đặt nguồn, lịch, chạy ngay, huỷ, xoá. */
 
-const wa = { list: [], ready: null, kho: [], timer: null, editing: new Set() };
+const wa = { list: [], ready: null, kho: [], timer: null, editing: new Set(), voices: null };
 
 const WA_STATUS = { queued: "đang chờ", preparing: "đang chuẩn bị", running: "đang lồng tiếng", done: "xong", error: "lỗi", paused: "tạm dừng", cancelled: "đã huỷ", skipped: "bỏ qua" };
 const WA_MODES = { after_crawl: "Sau khi tab Lịch lấy video xong", interval: "Cứ sau một khoảng", daily: "Hằng ngày vào giờ" };
@@ -27,6 +27,16 @@ async function waLoadKho() {
     const d = await jsonOrEmpty(res);
     wa.kho = res.ok ? (d.items || []).filter((i) => !i.missing) : [];
   } catch { wa.kho = []; }
+}
+
+// Danh sách giọng đọc theo ngôn ngữ (edge-tts, cần mạng); lỗi thì chỉ cho giữ giọng đang đặt hoặc để tự chọn
+async function waLoadVoices() {
+  if (wa.voices) return wa.voices;
+  try {
+    const res = await fetch("/api/dub/voices");
+    wa.voices = res.ok ? await res.json() : {};
+  } catch { wa.voices = {}; }
+  return wa.voices;
 }
 
 function waSourceOptions(selected) {
@@ -242,9 +252,140 @@ function waEditPanel(w) {
   box.appendChild(waField("Ghi chú cách dịch", note));
 
   const viKeep = waToggle("Video gốc tiếng Việt: giữ tiếng gốc làm tiếng mặc định", o.vi_keep !== false);
+  // Khi bỏ giữ tiếng gốc: chọn ngôn ngữ lồng làm tiếng mặc định (trống = ngôn ngữ đầu tiên không phải tiếng Việt)
+  const viDefault = document.createElement("select");
+  viDefault.autocomplete = "off";
+  viDefault.setAttribute("aria-label", "Tiếng lồng mặc định khi bỏ giữ tiếng gốc");
+  const syncViDefault = () => {
+    const keep = viDefault.value || o.vi_default || "";
+    viDefault.textContent = "";
+    const auto = document.createElement("option");
+    auto.value = "";
+    auto.textContent = "Tự chọn (ngôn ngữ đầu tiên không phải tiếng Việt)";
+    viDefault.appendChild(auto);
+    for (const i of langInputs) {
+      if (!i.checked || i.value === "vi") continue;
+      const op = document.createElement("option");
+      op.value = i.value;
+      op.textContent = (langs.find((l) => l.code === i.value) || {}).name || i.value;
+      viDefault.appendChild(op);
+    }
+    viDefault.value = [...viDefault.options].some((op) => op.value === keep) ? keep : "";
+    viDefault.disabled = viKeep.input.checked;
+  };
+  viKeep.input.addEventListener("change", syncViDefault);
   const duck = waToggle("Tự hạ tiếng gốc khi có giọng đọc", o.duck !== false);
   const orig = waRange(0, 60, 5, Math.round((o.orig_volume || 0) * 100), (v) => (v ? `${v}%` : "Tắt tiếng gốc"));
-  box.append(viKeep.el, waField("Giữ tiếng gốc nhỏ phía sau giọng đọc", orig.el), duck.el);
+  box.append(viKeep.el, waField("Tiếng lồng mặc định khi video gốc là tiếng Việt và bỏ giữ tiếng gốc", viDefault),
+             waField("Giữ tiếng gốc nhỏ phía sau giọng đọc", orig.el), duck.el);
+
+  /* Giọng đọc riêng từng ngôn ngữ (trống = tự chọn theo nam/nữ ở trên) */
+  const voices = { ...(o.voices || {}) };
+  const voiceBox = document.createElement("div");
+  voiceBox.className = "wfa-voices";
+  const renderVoices = () => {
+    voiceBox.textContent = "";
+    const chosen = langInputs.filter((i) => i.checked).map((i) => i.value);
+    if (!wa.voices) {
+      const n = document.createElement("div");
+      n.className = "hint";
+      n.textContent = "Đang tải danh sách giọng...";
+      voiceBox.appendChild(n);
+      return;
+    }
+    for (const code of chosen) {
+      const row = document.createElement("label");
+      row.className = "wfa-row";
+      const lab = document.createElement("span");
+      lab.className = "wfa-voice-l";
+      lab.textContent = typeof langLabel === "function" ? langLabel(code) : code;
+      const sel = document.createElement("select");
+      sel.autocomplete = "off";
+      const auto = document.createElement("option");
+      auto.value = "";
+      auto.textContent = "Tự chọn theo giọng nam/nữ";
+      sel.appendChild(auto);
+      const list = wa.voices[code] || [];
+      const cur = voices[code];
+      if (cur && !list.some((v) => v.name === cur)) {          // chưa tải được danh sách: vẫn giữ giọng đang đặt
+        const op = document.createElement("option");
+        op.value = cur;
+        op.textContent = cur;
+        sel.appendChild(op);
+      }
+      for (const v of list) {
+        const op = document.createElement("option");
+        op.value = v.name;
+        op.textContent = `${v.name} (${v.gender === "Female" ? "nữ" : "nam"})`;
+        sel.appendChild(op);
+      }
+      sel.value = cur || "";
+      sel.addEventListener("change", () => { if (sel.value) voices[code] = sel.value; else delete voices[code]; });
+      row.append(lab, sel);
+      voiceBox.appendChild(row);
+    }
+  };
+  const voiceDet = document.createElement("details");
+  voiceDet.className = "wfa-more";
+  const voiceSum = document.createElement("summary");
+  voiceSum.textContent = "Giọng đọc riêng từng ngôn ngữ";
+  voiceDet.append(voiceSum, voiceBox);
+  voiceDet.addEventListener("toggle", () => { if (voiceDet.open) { renderVoices(); waLoadVoices().then(renderVoices); } });
+  box.appendChild(voiceDet);
+  for (const i of langInputs) i.addEventListener("change", () => { syncViDefault(); if (voiceDet.open) renderVoices(); });
+  syncViDefault();
+
+  /* Kiểu phụ đề cứng */
+  const ss = { font: "Arial", size: 5.5, color: "#FFFFFF", outline_color: "#000000", outline: 2, box: false, box_color: "#000000", box_opacity: 0.6, bold: true, position: "bottom", margin: 6, ...(o.sub_style || {}) };
+  const fontSel = document.createElement("select");
+  fontSel.autocomplete = "off";
+  for (const f of (edStatus && edStatus.burn_fonts && edStatus.burn_fonts.length ? edStatus.burn_fonts : SUB_FONTS)) {
+    const op = document.createElement("option");
+    op.value = f;
+    op.textContent = f;
+    fontSel.appendChild(op);
+  }
+  fontSel.value = ss.font;
+  const colorIn = (v, label) => {
+    const c = document.createElement("input");
+    c.type = "color";
+    c.value = /^#[0-9a-fA-F]{6}$/.test(v) ? v : "#FFFFFF";
+    c.setAttribute("aria-label", label);
+    return c;
+  };
+  const cText = colorIn(ss.color, "Màu chữ"), cOutline = colorIn(ss.outline_color, "Màu viền chữ"), cBox = colorIn(ss.box_color, "Màu nền hộp");
+  const size = waRange(3, 10, 0.5, Math.min(10, Math.max(3, ss.size)), (v) => `${v}% cạnh ngắn`);
+  const outline = waRange(0, 6, 0.5, ss.outline, (v) => String(v));
+  const boxOp = waRange(10, 100, 5, Math.round(ss.box_opacity * 100), (v) => `${v}%`);
+  const margin = waRange(0, 30, 1, Math.min(30, ss.margin), (v) => `${v}%`);
+  const bold = waToggle("Chữ đậm", ss.bold);
+  const hasBox = waToggle("Nền hộp phía sau chữ", ss.box);
+  const posSel = document.createElement("select");
+  posSel.autocomplete = "off";
+  for (const [v, l] of [["bottom", "Phía dưới"], ["middle", "Giữa"], ["top", "Phía trên"]]) {
+    const op = document.createElement("option");
+    op.value = v;
+    op.textContent = l;
+    posSel.appendChild(op);
+  }
+  posSel.value = ss.position;
+  const colors = document.createElement("div");
+  colors.className = "wfa-row";
+  for (const [lab, inp] of [["Chữ", cText], ["Viền", cOutline], ["Nền", cBox]]) {
+    const l = document.createElement("label");
+    l.append(lab + " ", inp);
+    colors.appendChild(l);
+  }
+  const styleDet = document.createElement("details");
+  styleDet.className = "wfa-more";
+  const styleSum = document.createElement("summary");
+  styleSum.textContent = "Kiểu phụ đề cứng (khi bật in phụ đề lên hình)";
+  const styleBody = document.createElement("div");
+  styleBody.className = "wfa-stylebody";
+  styleBody.append(waField("Font", fontSel), waField("Màu sắc", colors), waField("Cỡ chữ", size.el), waField("Độ dày viền", outline.el),
+                   bold.el, hasBox.el, waField("Độ đậm nền hộp", boxOp.el), waField("Vị trí", posSel), waField("Cách mép", margin.el));
+  styleDet.append(styleSum, styleBody);
+  box.appendChild(styleDet);
 
   /* --- Nguồn và lịch --- */
   const srcBox = document.createElement("div");
@@ -318,7 +459,7 @@ function waEditPanel(w) {
 
   const hint = document.createElement("div");
   hint.className = "hint";
-  hint.textContent = "Giọng đọc riêng từng ngôn ngữ và kiểu phụ đề cứng lấy theo Cài đặt lúc lưu từ tab Quy trình; nhạc nền và duyệt phụ đề không dùng được ở quy trình theo lịch.";
+  hint.textContent = "Nhạc nền và bước duyệt phụ đề không dùng được ở quy trình theo lịch (nhạc là file tải lên hết hạn, duyệt cần người ngồi duyệt).";
   box.appendChild(hint);
 
   const acts = document.createElement("div");
@@ -344,9 +485,17 @@ function waEditPanel(w) {
       genre: genre.value || null,
       style_note: note.value.trim() || null,
       vi_keep: viKeep.input.checked,
+      vi_default: viDefault.value || null,
       orig_volume: Number(orig.input.value) / 100,
       duck: duck.input.checked,
+      voices: Object.fromEntries(Object.entries(voices).filter(([k]) => chosen.includes(k))),
+      sub_style: {
+        font: fontSel.value, size: Number(size.input.value), color: cText.value.toUpperCase(), outline_color: cOutline.value.toUpperCase(),
+        outline: Number(outline.input.value), box: hasBox.input.checked, box_color: cBox.value.toUpperCase(),
+        box_opacity: Number(boxOp.input.value) / 100, bold: bold.input.checked, position: posSel.value, margin: Number(margin.input.value),
+      },
     };
+    if (!Object.keys(options.voices).length) options.voices = null;
     const ok = await waSave(w.id, {
       name: nm, options, sources: [...picks], limit: Number(limit.value),
       schedule: { mode: mode.value, every_hours: Number(hours.value), at: at.value || "08:00", enabled: w.schedule.enabled },
@@ -609,6 +758,7 @@ async function waDelete(w) {
 }
 
 (async () => {
-  await Promise.all([waLoadKho(), typeof loadDubStatus === "function" ? loadDubStatus() : null, typeof loadGenres === "function" ? loadGenres() : null]);
+  await Promise.all([waLoadKho(), typeof loadDubStatus === "function" ? loadDubStatus() : null, typeof loadGenres === "function" ? loadGenres() : null,
+    typeof loadEditStatus === "function" ? loadEditStatus() : null]);
   waLoad();
 })();
