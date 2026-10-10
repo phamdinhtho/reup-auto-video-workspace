@@ -72,31 +72,13 @@
       <label class="check"><input id="set-burn" type="checkbox" autocomplete="off"> Phụ đề cứng, in lên hình (cần ffmpeg có libass)</label>
     </section>
 
-    <section class="set-sec" id="set-data-sec">
+    <section class="set-sec">
       <h4>Dữ liệu trên máy</h4>
-      <div id="set-data-info" class="hint"></div>
-      <div class="hint">Xoá file mp3, phụ đề, video lồng tiếng và file tải lên do ứng dụng tạo ra. Không xoá mô hình nhận dạng giọng nói, logo, kênh đã lưu, kho và cài đặt.</div>
-      <div class="set-actions">
-        <button id="set-manage" class="btn secondary small" type="button">Quản lý dữ liệu…</button>
-        <button id="set-clear" class="btn secondary small" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=3#ui-trash"/></svg>Xoá file đã tạo</button>
-      </div>
+      <div class="hint">Dung lượng, xoá file lồng tiếng/chỉnh sửa, mô hình giọng nói và logo nằm ở tab <a href="library.html">Kho</a>.</div>
     </section>
   </div>
 </dialog>
 
-<dialog id="data-dlg" aria-labelledby="dd-h">
-  <div class="dlg-inner">
-    <button id="dd-close" class="dlg-close" type="button" aria-label="Đóng">&times;</button>
-    <h3 id="dd-h">Dữ liệu trên máy</h3>
-    <div id="dd-summary" class="hint"></div>
-    <div id="dd-list" class="dd-list"></div>
-    <div class="set-actions">
-      <button id="dd-clear" class="btn secondary small" type="button">Xoá file đã tạo</button>
-      <button id="dd-clear-all" class="btn secondary small" type="button">Xoá tất cả (cả mô hình, logo)</button>
-    </div>
-    <div class="hint">Không bao giờ xoá kênh đã lưu, kho và cài đặt.</div>
-  </div>
-</dialog>
 
 <div id="toast" role="status" popover="manual"></div>`;
 

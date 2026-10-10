@@ -202,3 +202,6 @@ function iconButton(icon, text, className) {
   b.append(svg, span);
   return b;
 }
+
+// Dung lượng dễ đọc (KB/MB/GB)
+const fmtBytes = (n) => n <= 0 ? "0 KB" : n >= 1e9 ? (n / 1e9).toFixed(1) + " GB" : n >= 1e6 ? Math.round(n / 1e6) + " MB" : Math.max(1, Math.round(n / 1e3)) + " KB";
