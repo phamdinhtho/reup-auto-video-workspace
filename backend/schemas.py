@@ -209,3 +209,46 @@ class DubResume(BaseModel):
     """Chạy tiếp tác vụ lồng tiếng đã tạm dừng: nguồn mới (mã tải vừa phân tích lại), phần còn lại dùng dữ liệu đã lưu."""
     video: EditSource | None = None
     audio: EditSource | None = None
+
+
+class WorkflowOptions(BaseModel):
+    """Tuỳ chọn xử lý của một quy trình theo lịch: ảnh chụp các lựa chọn ở form Quy trình 1 lúc lưu
+    (không gồm nhạc nền vì file tải lên hết hạn sau 6 giờ, và không gồm bước duyệt phụ đề vì cần người ngồi duyệt)."""
+    langs: list[str] = Field(min_length=1, max_length=20)
+    gender: Literal["Female", "Male"] = "Female"
+    voices: dict[str, str] | None = None
+    rate: int = Field(0, ge=-50, le=50)
+    render: bool = True
+    export_srt: bool = True
+    burn_subs: bool = False
+    srt_facebook: bool = False
+    sub_style: SubStyle | None = None
+    genre: str | None = Field(None, pattern=r"^[a-z_]{0,20}$")
+    style_note: str | None = Field(None, max_length=300)
+    orig_volume: float = Field(0.0, ge=0, le=1)
+    duck: bool = True
+    vi_keep: bool = True                    # video gốc tiếng Việt: giữ tiếng gốc làm tiếng mặc định
+    vi_default: str | None = Field(None, max_length=8)
+
+
+class WorkflowSchedule(BaseModel):
+    enabled: bool | None = None
+    mode: Literal["interval", "daily", "after_crawl"] | None = None   # after_crawl: ngay sau khi tab Lịch lấy video xong
+    every_hours: int | None = Field(None, ge=1, le=168)
+    at: str | None = Field(None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+
+
+class WorkflowCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
+    options: WorkflowOptions
+    sources: list[str] = Field(default_factory=list, max_length=100)   # "Nền tảng" hoặc "Nền tảng/Kênh"; rỗng = cả Kho
+    limit: int = Field(5, ge=1, le=50)                                  # số video tối đa mỗi lần chạy
+    schedule: WorkflowSchedule | None = None
+
+
+class WorkflowUpdate(BaseModel):
+    name: str | None = Field(None, min_length=1, max_length=60)
+    options: WorkflowOptions | None = None
+    sources: list[str] | None = Field(None, max_length=100)
+    limit: int | None = Field(None, ge=1, le=50)
+    schedule: WorkflowSchedule | None = None

@@ -3,6 +3,7 @@
 import array
 import asyncio
 from concurrent.futures import ThreadPoolExecutor, as_completed
+import json
 import os
 from pathlib import Path
 import re
@@ -15,8 +16,10 @@ import zipfile
 from backend.schemas import DubJob, SubStyle
 from backend.services import burnsub
 from backend.services import library
-from backend.services.jobs import FFMPEG, _check_cancel, _edit_jobs, _purge_job, _save_job, _ffmpeg_filters, _ffmpeg_in, _probe, _run_proc, _srt_time
-from backend.services.stt import _transcribe
+from fastapi import HTTPException
+
+from backend.services.jobs import FFMPEG, _check_cancel, _edit_jobs, _new_job, _purge_job, _require_editor, _resolve_source, _save_job, _ffmpeg_filters, _ffmpeg_in, _probe, _run_proc, _srt_time
+from backend.services.stt import WHISPER_BIN, _stt_api_configured, _transcribe, _whisper_model_path
 from backend.services.translate import translate_texts
 
 
@@ -490,13 +493,42 @@ def _sync_library_flow(item_id: str, jid: str, langs: list) -> None:
     library.set_flow(item_id, status, job_id=jid, langs=langs, error=error, only_job=jid)
 
 
-def start_dub_thread(jid: str, req: DubJob, v, a, resumed: bool = False, music=None) -> None:
+def create_dub_job(req: DubJob, by: str | None = None) -> str:
+    """Kiểm tra yêu cầu, tạo tác vụ lồng tiếng và chạy ở luồng nền; trả mã tác vụ, lỗi là HTTPException.
+    Dùng chung cho POST /api/dub/jobs và quy trình theo lịch (by = tên quy trình, ghi vào dấu của mục Kho)."""
+    _require_editor()
+    if not _tts_installed():
+        raise HTTPException(503, "Chưa cài edge-tts. Chạy: pip install -r requirements-local.txt")
+    if not req.langs or len(req.langs) > DUB_MAX_LANGS:
+        raise HTTPException(400, f"Chọn từ 1 đến {DUB_MAX_LANGS} ngôn ngữ")
+    if any(l not in DUB_LANGS for l in req.langs):
+        raise HTTPException(400, "Ngôn ngữ không được hỗ trợ")
+    if any(k not in DUB_LANGS for k in (req.voices or {})):
+        raise HTTPException(400, "Ngôn ngữ của giọng đọc không được hỗ trợ")
+    v = _resolve_source(req.video)
+    a = _resolve_source(req.audio)
+    if not v and not a:
+        raise HTTPException(400, "Chưa chọn nguồn")
+    music = _resolve_source(req.music)           # nhạc nền (file tải lên); mã hết hạn thì báo lỗi rõ ràng
+    if not req.cues and not (_stt_api_configured() or (WHISPER_BIN and _whisper_model_path().exists())):
+        raise HTTPException(400, "Video chưa có lời gốc và máy chưa có bộ nhận dạng giọng nói (xem docs/tinh-nang.md, mục Lồng tiếng).")
+    if req.meta is not None and len(json.dumps(req.meta, ensure_ascii=False)) > 30000:
+        raise HTTPException(400, "Dữ liệu đính kèm quá lớn")
+    job = _new_job("dub", req.name)
+    job["meta"] = req.meta
+    job["resume"] = {"req": req.model_dump(exclude={"video", "audio", "cues", "meta"})}      # để chạy tiếp được sau khi tạm dừng
+    _save_job(job)
+    start_dub_thread(job["id"], req, v, a, False, music, by)
+    return job["id"]
+
+
+def start_dub_thread(jid: str, req: DubJob, v, a, resumed: bool = False, music=None, by: str | None = None) -> None:
     """Chạy tác vụ lồng tiếng ở luồng nền; nguồn là mục Kho thì đánh dấu 'đang chạy' ngay và ghi kết quả khi xong."""
     item_id = _library_item_of(req)
     langs = list(req.langs)
     if item_id:
         try:
-            library.set_flow(item_id, "running", job_id=jid, langs=langs)
+            library.set_flow(item_id, "running", job_id=jid, langs=langs, by=by)
         except Exception:
             pass                                       # dấu chỉ là gợi ý cho giao diện, không được làm hỏng tác vụ
 
@@ -520,8 +552,11 @@ def reconcile_library_flow() -> None:
             f = item.get("flow") or {}
             if f.get("status") != "running":
                 continue
-            job = _edit_jobs.get(f.get("job_id"))
+            if not f.get("job_id"):                  # quy trình theo lịch đang chuẩn bị (chưa tạo tác vụ) thì server đã tắt
+                library.set_flow(item["id"], None)
+                continue
+            job = _edit_jobs.get(f["job_id"])
             if job is None or job["status"] not in ("queued", "running"):
-                _sync_library_flow(item["id"], f.get("job_id") or "", f.get("langs") or [])
+                _sync_library_flow(item["id"], f["job_id"], f.get("langs") or [])
     except Exception:
         pass

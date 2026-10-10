@@ -1,7 +1,6 @@
 """/api/dub: trạng thái, tạo tác vụ lồng tiếng, tải kết quả"""
 
 import os
-import json
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Query
@@ -9,8 +8,8 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, Response
 
 from backend.schemas import DubJob, DubResume
-from backend.services.dub import DUB_LANGS, DUB_MAX_LANGS, DUB_RATE_LIMIT, DUB_SAMPLES, _list_voices, _pick_voice, _synthesize_sample, _tts_installed, _voice_ok, start_dub_thread
-from backend.services.jobs import EDITOR_ENABLED, _edit_jobs, _can_resume, _new_job, _purge_job, _require_editor, _save_job, _resolve_source, _upload_from_file
+from backend.services.dub import DUB_LANGS, DUB_RATE_LIMIT, DUB_SAMPLES, _list_voices, _pick_voice, _synthesize_sample, _tts_installed, _voice_ok, create_dub_job, start_dub_thread
+from backend.services.jobs import EDITOR_ENABLED, _edit_jobs, _can_resume, _purge_job, _require_editor, _save_job, _resolve_source, _upload_from_file
 from backend.services.stt import WHISPER_BIN, _stt_api_configured, _whisper_model_path
 
 
@@ -77,30 +76,7 @@ async def api_dub_sample(lang: str, voice: str = "", gender: str = Query("Female
 
 @router.post("/api/dub/jobs")
 async def api_dub_create(req: DubJob):
-    _require_editor()
-    if not _tts_installed():
-        raise HTTPException(503, "Chưa cài edge-tts. Chạy: pip install -r requirements-local.txt")
-    if not req.langs or len(req.langs) > DUB_MAX_LANGS:
-        raise HTTPException(400, f"Chọn từ 1 đến {DUB_MAX_LANGS} ngôn ngữ")
-    if any(l not in DUB_LANGS for l in req.langs):
-        raise HTTPException(400, "Ngôn ngữ không được hỗ trợ")
-    if any(k not in DUB_LANGS for k in (req.voices or {})):
-        raise HTTPException(400, "Ngôn ngữ của giọng đọc không được hỗ trợ")
-    v = _resolve_source(req.video)
-    a = _resolve_source(req.audio)
-    if not v and not a:
-        raise HTTPException(400, "Chưa chọn nguồn")
-    music = _resolve_source(req.music)           # nhạc nền (file tải lên); mã hết hạn thì báo lỗi rõ ràng
-    if not req.cues and not (_stt_api_configured() or (WHISPER_BIN and _whisper_model_path().exists())):
-        raise HTTPException(400, "Video chưa có lời gốc và máy chưa có bộ nhận dạng giọng nói (xem docs/tinh-nang.md, mục Lồng tiếng).")
-    if req.meta is not None and len(json.dumps(req.meta, ensure_ascii=False)) > 30000:
-        raise HTTPException(400, "Dữ liệu đính kèm quá lớn")
-    job = _new_job("dub", req.name)
-    job["meta"] = req.meta
-    job["resume"] = {"req": req.model_dump(exclude={"video", "audio", "cues", "meta"})}      # để chạy tiếp được sau khi tạm dừng
-    _save_job(job)
-    start_dub_thread(job["id"], req, v, a, False, music)
-    return {"id": job["id"]}
+    return {"id": create_dub_job(req)}
 
 
 @router.post("/api/dub/jobs/{jid}/files/{key}/as-source")

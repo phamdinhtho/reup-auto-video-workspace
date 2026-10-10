@@ -16,14 +16,17 @@ from backend.routes.schedule import router as schedule_router
 from backend.routes.stt import router as stt_router
 from backend.routes.subtitles import router as subtitles_router
 from backend.routes.translate import router as translate_router
+from backend.routes.workflows import router as workflows_router
 from backend.services.dub import reconcile_library_flow
 from backend.services.schedule import start_scheduler
+from backend.services.workflows import start_scheduler as start_workflows
 
 
 @asynccontextmanager
 async def lifespan(_app):
     reconcile_library_flow()   # dấu quy trình của Kho khớp lại với các tác vụ vừa nạp
     start_scheduler()      # bộ định giờ của tab Lịch: luồng nền chạy cùng server
+    start_workflows()      # bộ định giờ của các quy trình theo lịch
     yield
 
 
@@ -42,3 +45,4 @@ app.include_router(schedule_router)
 app.include_router(stt_router)
 app.include_router(subtitles_router)
 app.include_router(translate_router)
+app.include_router(workflows_router)

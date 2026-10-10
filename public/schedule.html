@@ -69,6 +69,12 @@
                 <div id="sc-next" class="hint"></div>
                 <div class="hint">Lịch chỉ chạy khi ClipNest đang mở (server đang chạy). Mở lại sau khi tắt máy thì lịch tính tiếp từ lúc đó.</div>
 
+                <h2 class="sc-h">Quy trình theo lịch</h2>
+                <div class="hint">Mỗi quy trình có tuỳ chọn xử lý riêng (ngôn ngữ, giọng, xuất video...), nguồn video trong Kho và lịch riêng; mỗi lần chạy dịch và lồng tiếng các video <b>chưa xử lý</b> khớp nguồn, lần lượt từng video. Tạo quy trình ở khung "Quy trình theo lịch" của tab <a href="flow.html">Quy trình</a> (lưu tuỳ chọn đang chọn), rồi đặt nguồn và lịch ở đây. Mỗi lúc chỉ một quy trình chạy; quy trình đến hạn lúc máy đang bận sẽ chờ tới lượt.</div>
+                <div id="wa-warn" class="notice-warn" role="alert"></div>
+                <div id="wa-list"></div>
+                <div id="wa-empty">Chưa có quy trình theo lịch nào.</div>
+
                 <h2 class="sc-h">Lịch sử</h2>
                 <div id="sc-history"></div>
               </div>
@@ -87,5 +93,6 @@
   <script src="js/shared/api.js"></script>
   <script src="js/shared/settings.js"></script>
   <script src="js/pages/schedule.js"></script>
+  <script src="js/pages/workflows.js"></script>
 </body>
 </html>

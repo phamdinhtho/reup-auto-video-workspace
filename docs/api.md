@@ -12,6 +12,7 @@ Toàn bộ endpoint do FastAPI phục vụ (xem [../backend/CLAUDE.md](../backen
 | `GET /api/download` | Tải qua server (chỉ chạy local) | [Tải về máy](tinh-nang.md#tải-về-máy-tải-qua-server) |
 | `/api/library…` | Kho lưu file video trên máy (chỉ chạy local) | [Kho](tinh-nang.md#kho-lưu-file-video-trên-máy) |
 | `/api/schedule…` | Lịch: một nút lấy video mới về kho, tự chạy theo giờ (chỉ chạy local) | [Lịch](tinh-nang.md#lịch-một-nút-lấy-video-mới-tự-chạy-theo-giờ) |
+| `/api/workflows…` | Quy trình theo lịch: nhiều quy trình lồng tiếng, mỗi cái có tuỳ chọn, nguồn trong Kho và lịch riêng (chỉ chạy local) | [Quy trình theo lịch](tinh-nang.md#quy-trình-theo-lịch-nhiều-quy-trình-mỗi-cái-một-lịch) |
 | `/api/edit/…` | Chỉnh sửa video bằng ffmpeg (chỉ chạy local) | [Chỉnh sửa](tinh-nang.md#chỉnh-sửa-video-tab-chỉnh-sửa) |
 | `/api/dub/…`, `/api/stt/…` | Lồng tiếng và nhận dạng giọng nói (chỉ chạy local) | [Lồng tiếng](tinh-nang.md#lồng-tiếng-đa-ngôn-ngữ) |
 

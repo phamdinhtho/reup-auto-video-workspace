@@ -180,6 +180,9 @@ def _run_routine(routine: dict, profiles: list) -> None:
                 _save_state(state)
         except Exception:
             pass
+        if routine["status"] == "done":       # quy trình theo lịch kiểu "sau khi Lịch lấy video xong" đến hạn ngay
+            from backend.services.workflows import notify_crawl_done   # nhập muộn: workflows nhập lại _next_run của file này
+            notify_crawl_done()
 
 
 def run_now(trigger: str = "manual") -> dict:

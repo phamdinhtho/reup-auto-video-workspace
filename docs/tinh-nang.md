@@ -9,6 +9,7 @@ Mô tả chi tiết từng tính năng của giao diện và API tương ứng. 
 - [Kênh đã lưu (theo dõi kênh)](#kênh-đã-lưu-theo-dõi-kênh)
 - [Tổng quan (trang chủ)](#tổng-quan-trang-chủ)
 - [Kho (lưu file video trên máy)](#kho-lưu-file-video-trên-máy)
+- [Quy trình theo lịch](#quy-trình-theo-lịch-nhiều-quy-trình-mỗi-cái-một-lịch)
 - [Lịch (một nút lấy video mới, tự chạy theo giờ)](#lịch-một-nút-lấy-video-mới-tự-chạy-theo-giờ)
 - [Dịch sang tiếng Việt](#dịch-sang-tiếng-việt)
 - [Phụ đề và bản dịch tiếng Việt (YouTube)](#phụ-đề-và-bản-dịch-tiếng-việt-youtube)
@@ -145,6 +146,20 @@ Tab "Lịch" gom các bước làm tay thành **một nút**: bấm "Chạy ngay
 | `PUT /api/schedule` | Cập nhật một phần: `{auto: {enabled, mode, every_hours, at}, channels: {<id kênh>: {enabled, limit}}}` |
 | `POST /api/schedule/run` | Chạy ngay (đang chạy thì trả lại lần đó) |
 | `DELETE /api/schedule/run` | Huỷ lần chạy hiện tại |
+
+## Quy trình theo lịch (nhiều quy trình, mỗi cái một lịch)
+
+Quy trình 1 chạy tay (dán link hoặc tick video trong Kho) vẫn như cũ. Muốn **nhiều quy trình khác nhau tự chạy theo lịch** (ví dụ: video TikTok → tiếng Việt + Anh có xuất video, video Douyin → chỉ tiếng Việt) thì tạo từng quy trình theo lịch, mỗi cái gồm ba phần độc lập:
+
+- **Tuỳ chọn xử lý:** ở tab **Quy trình**, chọn ngôn ngữ, giọng, xuất video, thể loại dịch... như khi chạy tay, rồi ở khung "Quy trình theo lịch" đặt tên và bấm **Lưu tuỳ chọn** (hoặc chọn một quy trình có sẵn để cập nhật tuỳ chọn của nó). Lưu cả giọng đọc, tốc độ, kiểu phụ đề cứng, thể loại dịch đang đặt trong Cài đặt. Không gồm nhạc nền (file tải lên hết hạn sau 6 giờ) và bước duyệt phụ đề (cần người ngồi duyệt).
+- **Nguồn video:** ở tab **Lịch**, mục "Quy trình theo lịch" → Sửa: tick cả nền tảng ("Tất cả TikTok") hoặc từng kênh trong Kho; không tick gì là cả Kho. Mỗi lần chạy chỉ lấy video **chưa có dấu quy trình** (xem "Dấu quy trình" ở mục Kho) nên một video không bao giờ bị xử lý hai lần, kể cả khi hai quy trình cùng nguồn. Lấy tối đa N video mỗi lần (1–50), **cũ nhất trước**.
+- **Lịch:** bật "Tự chạy" rồi chọn kiểu: *sau khi tab Lịch lấy video xong* (nối đúng thứ tự "lấy video → xử lý"), *cứ sau N giờ* hoặc *hằng ngày vào giờ*. Nút **Chạy ngay** chạy tay một lần, **Huỷ** dừng cả video đang lồng dở (video đó quay về chưa xử lý).
+
+Mỗi lần chạy làm lần lượt từng video giống quy trình 1: nhận diện ngôn ngữ (nghe 30 giây đầu; YouTube ưu tiên phụ đề có sẵn) → dịch tên và mô tả → lồng tiếng các ngôn ngữ đã chọn. Kết quả nằm trong **Lịch sử quy trình** ở tab Quy trình như mọi tác vụ khác; video trong danh sách "Video trong Kho" ghi "Quy trình theo lịch: <tên>". **Mỗi lúc chỉ một quy trình chạy** (máy cá nhân, ffmpeg và nhận dạng giọng nặng); quy trình đến hạn lúc máy bận thì chờ tới lượt.
+
+- Video lỗi (không có phụ đề và chưa cài nhận dạng giọng nói, dịch/giọng đọc lỗi...) được ghi dấu *Lỗi* và **không bị chạy lại tự động**; vào danh sách "Video trong Kho" ở tab Quy trình, lọc "Lỗi", bấm "Đặt lại" để thử lại.
+- Chỉ chạy khi server đang mở: bật máy rồi mở lại thì quy trình quá hạn chạy một lần rồi tính lại từ lúc đó.
+- Cấu hình lưu ở `data/workflows.json` (đổi bằng `WORKFLOWS_FILE`, không commit); không cần cơ sở dữ liệu ngoài.
 
 ## Dịch sang tiếng Việt
 
