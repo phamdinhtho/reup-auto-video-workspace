@@ -421,6 +421,9 @@ body[data-page="flow"] .card { overflow: clip; }   /* clip (không phải hidden
 .wf-head .seg { flex: 0 1 auto; }
 .wf-quick { display: flex; gap: 14px; }
 .wf-out .check { margin-top: 0; }
+.wf-srcbox { display: flex; flex-direction: column; gap: 10px; }
+.wf-srcbox .check { margin-top: 0; }
+.wf-sub { display: flex; flex-direction: column; gap: 10px; margin-left: 6px; padding: 2px 0 2px 14px; border-left: 2px solid var(--border-strong); }
 .wf-more { border: 0; background: transparent; padding: 0; margin: 0; }
 .wf-more summary { padding: 4px 0; color: var(--muted); font-size: 14px; font-weight: 600; }
 .wf-more[open] summary { color: var(--text); }

@@ -360,6 +360,55 @@ function waEditPanel(w) {
   render.input.addEventListener("change", () => { burnLine.hidden = render.input.checked; });
   secVideo.body.appendChild(burnLine);
 
+  /* ===== 3b. Video gốc: ngôn ngữ nói, phụ đề in sẵn trên hình, có che và in phụ đề mới không ===== */
+  const langOptions = [{ code: "", name: "Tự nhận diện" }, ...langs.map((l) => ({ code: l.code, name: l.name })), { code: "yue", name: "Tiếng Quảng Đông" }];
+  const optSelect = (list, value) => {
+    const sel = document.createElement("select");
+    sel.autocomplete = "off";
+    for (const l of list) {
+      const op = document.createElement("option");
+      op.value = l.code;
+      op.textContent = l.name;
+      sel.appendChild(op);
+    }
+    sel.value = list.some((l) => l.code === value) ? value : "";
+    return sel;
+  };
+  const srcLangSel = optSelect(langOptions, o.src_lang || "");
+  const hasHard = waToggle("Video gốc đã có phụ đề in trên hình", o.hard_subs);
+  const hardLangSel = optSelect([{ code: "", name: "Giống tiếng nói" }, ...langOptions.slice(1)], o.hard_sub_lang || "");
+  const cv = { mode: "box", position: "bottom", height: 0.16, ...(o.cover || {}) };
+  const cover = waToggle("Che phụ đề gốc trước khi dựng video", !!o.cover);
+  const coverMode = optSelect([{ code: "box", name: "Hộp đen" }, { code: "blur", name: "Làm mờ" }], cv.mode);
+  coverMode.value = cv.mode;
+  const coverPos = optSelect([{ code: "bottom", name: "Phía dưới" }, { code: "middle", name: "Giữa" }, { code: "top", name: "Phía trên" }], cv.position);
+  coverPos.value = cv.position;
+  const coverH = waRange(8, 40, 1, Math.round(cv.height * 100), (v) => `${v}%`);
+  const coverSub = waGate(cover, waField("Cách che", coverMode), waField("Vị trí phụ đề gốc", coverPos), waField("Chiều cao dải che", coverH.el));
+  const burn2 = waToggle("In phụ đề tiếng Việt mới lên (ghi đè chỗ đã che)", burn.input.checked);
+  burn2.input.addEventListener("change", () => { burn.input.checked = burn2.input.checked; burn.input.dispatchEvent(new Event("change")); });
+  burn.input.addEventListener("change", () => { burn2.input.checked = burn.input.checked; syncHard(); });
+  const hardNote = document.createElement("div");
+  hardNote.className = "hint";
+  const syncHard = () => {
+    const r = render.input.checked, c = r && hasHard.input.checked && cover.input.checked;
+    cover.input.disabled = !r;
+    burn2.input.disabled = !r;
+    hardNote.textContent = !r ? "Che và in phụ đề cần bật \"Dựng lại video có tiếng lồng\" ở mục Video xuất ra."
+      : c && !burn2.input.checked ? "Đang che phụ đề gốc nhưng không in phụ đề mới: video sẽ có một dải đen/mờ không có chữ."
+      : !c && burn2.input.checked ? "Phụ đề mới sẽ in đè lên phụ đề cũ, nhìn dễ rối. Nên bật che phụ đề gốc."
+      : "";
+  };
+  render.input.addEventListener("change", syncHard);
+  for (const el of [hasHard.input, cover.input, burn2.input]) el.addEventListener("change", syncHard);
+  syncHard();
+  const hardSub = waGate(hasHard, waField("Phụ đề trên hình là tiếng gì", hardLangSel), cover.el, coverSub, burn2.el, hardNote);
+  const secSrcVideo = add(waSection("Video gốc", false, () =>
+    [srcLangSel.value ? (langOptions.find((l) => l.code === srcLangSel.value) || {}).name : "Tự nhận diện ngôn ngữ",
+     hasHard.input.checked ? (cover.input.checked && render.input.checked ? "có phụ đề cứng, sẽ che" : "có phụ đề cứng, giữ nguyên") : "không có phụ đề cứng"].join(" · ")));
+  secSrcVideo.body.append(waField("Ngôn ngữ nói của video gốc", srcLangSel), hasHard.el, hardSub);
+  box.insertBefore(secSrcVideo.el, secVideo.el);
+
   /* ===== 4. Phụ đề .srt ===== */
   const srt = waToggle("Xuất file phụ đề .srt cho từng ngôn ngữ", o.export_srt !== false);
   const fb = waToggle("Đặt tên theo chuẩn Facebook (vi_VN)", o.srt_facebook);
@@ -540,6 +589,11 @@ function waEditPanel(w) {
       duck: duck.input.checked,
       vi_keep: viKeep.input.checked,
       vi_default: viKeep.input.checked ? null : viDefault.value || null,
+      src_lang: srcLangSel.value || null,
+      hard_subs: hasHard.input.checked,
+      hard_sub_lang: hasHard.input.checked ? hardLangSel.value || null : null,
+      cover: hasHard.input.checked && cover.input.checked && render.input.checked
+        ? { mode: coverMode.value, position: coverPos.value, height: Number(coverH.input.value) / 100 } : null,
     };
     const ok = await waSave(w.id, {
       name: nm, options, sources: [...picks], limit: Number(limit.value),
@@ -667,6 +721,8 @@ function waCard(w) {
   if (langs.length > 4) chips.appendChild(waChip(`+${langs.length - 4}`, langs.slice(4).map(label).join(", ")));
   chips.appendChild(waChip(o.gender === "Male" ? "Giọng nam" : "Giọng nữ"));
   if (o.rate) chips.appendChild(waChip(`Tốc độ ${o.rate > 0 ? "+" : ""}${o.rate}%`));
+  if (o.src_lang) chips.appendChild(waChip(`Video gốc: ${label(o.src_lang)}`));
+  if (o.hard_subs) chips.appendChild(waChip(o.cover ? "Che phụ đề gốc" : "Có phụ đề cứng, giữ nguyên"));
   chips.appendChild(waChip(o.render ? (o.burn_subs ? "Xuất video + phụ đề cứng" : "Xuất video") : "Chỉ mp3 + phụ đề"));
   if (o.genre) chips.appendChild(waChip(`Thể loại: ${o.genre}`));
   card.appendChild(chips);

@@ -176,6 +176,13 @@ class SttJob(BaseModel):
     audio: EditSource | None = None
 
 
+class CoverSubs(BaseModel):
+    """Che dải phụ đề cứng của video gốc trước khi in phụ đề mới (dải ngang toàn chiều rộng khung hình)."""
+    mode: Literal["box", "blur"] = "box"                # hộp đen đặc / làm mờ
+    position: Literal["bottom", "middle", "top"] = "bottom"
+    height: float = Field(0.16, ge=0.05, le=0.5)        # chiều cao dải che, tỉ lệ chiều cao khung hình
+
+
 class DubJob(BaseModel):
     video: EditSource | None = None
     audio: EditSource | None = None
@@ -193,6 +200,7 @@ class DubJob(BaseModel):
     export_srt: bool = True                 # xuất file .srt từng ngôn ngữ (tắt thì không đưa vào kết quả và file zip)
     srt_facebook: bool = False              # đặt tên file .srt theo chuẩn Facebook: <tên>.vi_VN.srt
     burn_subs: bool = False                 # khi render: đốt phụ đề của ngôn ngữ đầu tiên lên hình
+    cover_subs: CoverSubs | None = None     # khi render: che dải phụ đề cứng có sẵn của video gốc (trước khi đốt phụ đề mới)
     sub_style: SubStyle | None = None       # kiểu chữ của phụ đề cứng (mặc định nếu không gửi)
     music: EditSource | None = None         # nhạc nền (file tải lên): trộn vào mọi bản tiếng lồng, lặp lại cho đủ độ dài
     music_volume: float = Field(0.25, ge=0, le=1)   # âm lượng nhạc nền so với giọng đọc
@@ -229,6 +237,10 @@ class WorkflowOptions(BaseModel):
     duck: bool = True
     vi_keep: bool = True                    # video gốc tiếng Việt: giữ tiếng gốc làm tiếng mặc định
     vi_default: str | None = Field(None, max_length=8)
+    src_lang: str | None = Field(None, pattern=r"^[A-Za-z]{2,3}(-[A-Za-z]{2,4})?$")   # ngôn ngữ nói của video gốc (None = tự nhận diện)
+    hard_subs: bool = False                 # video gốc đã có phụ đề in trên hình
+    hard_sub_lang: str | None = Field(None, pattern=r"^[A-Za-z]{2,3}(-[A-Za-z]{2,4})?$")   # ngôn ngữ của phụ đề đó (None = giống tiếng nói)
+    cover: CoverSubs | None = None          # che phụ đề cứng gốc (cần hard_subs và render)
 
 
 class WorkflowSchedule(BaseModel):

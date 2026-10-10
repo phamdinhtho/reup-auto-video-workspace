@@ -13,8 +13,9 @@ import threading
 import wave
 import zipfile
 
-from backend.schemas import DubJob, SubStyle
+from backend.schemas import DubJob, EditRegion, SubStyle
 from backend.services import burnsub
+from backend.services.editor import _region_filter
 from backend.services import library
 from fastapi import HTTPException
 
@@ -424,11 +425,26 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                     burn = False                       # không có dòng phụ đề nào để đốt
             elif burn and "subtitles" not in _ffmpeg_filters():
                 raise RuntimeError("Máy chưa đốt được phụ đề cứng (thiếu Pillow và libass của ffmpeg).")
+            # Chuỗi lọc hình: che dải phụ đề cứng gốc (nếu có) rồi mới in phụ đề mới lên trên
+            cover = req.cover_subs if req.render else None
+            steps, cur = [], "[0:v:0]"
+            if cover:
+                cinfo = v[2] or _probe(str(v[0]))
+                if not cinfo.get("width") or not cinfo.get("height"):
+                    raise RuntimeError("Không đọc được kích thước hình để che phụ đề gốc.")
+                y = {"top": 0.01, "middle": (1 - cover.height) / 2, "bottom": 1 - cover.height - 0.01}[cover.position]
+                region = EditRegion(x=0, y=max(0.0, y), w=1, h=cover.height, mode=cover.mode)
+                steps.append(_region_filter(region, 0, cur, cinfo["width"], cinfo["height"], 0.0, None))
+                cur = "[r0]"
             if burn and ov_idx is not None:
-                cmd += ["-filter_complex", f"[0:v:0][{ov_idx}:v]overlay=0:0:eof_action=pass[vout]", "-map", "[vout]"]
+                steps.append(f"{cur}[{ov_idx}:v]overlay=0:0:eof_action=pass[vout]")
+                cur = "[vout]"
             elif burn:
                 style = "FontSize=18,Outline=2,Shadow=0,MarginV=24"
-                cmd += ["-filter_complex", f"[0:v:0]subtitles={done_tracks[0][0]}.srt:force_style='{style}'[vout]", "-map", "[vout]"]
+                steps.append(f"{cur}subtitles={done_tracks[0][0]}.srt:force_style='{style}'[vout]")
+                cur = "[vout]"
+            if steps:
+                cmd += ["-filter_complex", ";".join(steps), "-map", cur]
             else:
                 cmd += ["-map", "0:v:0"]
             orig = None
@@ -440,7 +456,7 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
             order = (dubs + ([orig] if orig else [])) if dubs_first else (([orig] if orig else []) + dubs)
             for k, (spec, iso3, title) in enumerate(order):
                 cmd += ["-map", spec, f"-metadata:s:a:{k}", f"language={iso3}", f"-metadata:s:a:{k}", f"title={title}"]
-            vok = (not burn) and (((v[2] or {}).get("vcodec") in ("h264", "hevc", "av1", "mpeg4")) if v[2] else v[1] == "mp4")
+            vok = (not burn) and (not cover) and (((v[2] or {}).get("vcodec") in ("h264", "hevc", "av1", "mpeg4")) if v[2] else v[1] == "mp4")
             cmd += ["-c:v", "copy" if vok else "libx264", "-c:a", "aac", "-b:a", "160k"]
             if not vok:
                 cmd += ["-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p"]

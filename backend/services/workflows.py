@@ -212,7 +212,9 @@ def _build_request(item: dict, opts: WorkflowOptions) -> tuple:
         except Exception:
             pass
     det = None
-    if _stt_ready():
+    if opts.src_lang:                                            # người dùng đã chỉ rõ ngôn ngữ nói của video gốc
+        det = {"lang": opts.src_lang.split("-")[0], "by": "bạn chọn"}
+    elif _stt_ready():
         try:
             d = _detect_language(audio_path)
             if d.get("lang"):
@@ -221,6 +223,7 @@ def _build_request(item: dict, opts: WorkflowOptions) -> tuple:
             pass
     if not det and src_lang:
         det = {"lang": src_lang.split("-")[0], "by": "phụ đề"}
+    cover = opts.cover if (opts.hard_subs and opts.render) else None
     if not det:
         g = _guess_lang(f"{title} {desc}")
         if g:
@@ -252,13 +255,14 @@ def _build_request(item: dict, opts: WorkflowOptions) -> tuple:
 
     info = {"det": det, "dropOrig": drop_orig, "isVi": is_vi, "platform": platform, "title": title, "titleVi": title_vi,
             "descOrig": desc, "descVi": desc_vi, "base": base, "url": url, "libId": item["id"], "libSplit": split,
-            "defLang": def_lang}
+            "defLang": def_lang, "hardSubs": opts.hard_subs, "hardSubLang": opts.hard_sub_lang,
+            "coverSubs": bool(cover)}
     v = EditSource(kind="library", ref=item["id"])
     req = DubJob(
         video=v, audio=EditSource(kind="library", ref=item["id"], track="audio") if split else None,
         cues=cues, src_lang=src_lang or known, langs=targets, gender=opts.gender, voices=opts.voices, rate=opts.rate,
         keep_original=not drop_orig, make_zip=True, srt_facebook=opts.srt_facebook, render=opts.render,
-        default_lang=def_lang, export_srt=opts.export_srt, burn_subs=opts.render and opts.burn_subs,
+        default_lang=def_lang, export_srt=opts.export_srt, burn_subs=opts.render and opts.burn_subs, cover_subs=cover,
         sub_style=opts.sub_style, genre=opts.genre, style_note=opts.style_note, orig_volume=opts.orig_volume,
         duck=opts.duck, duration=item.get("duration"), name=base, meta=info,
     )

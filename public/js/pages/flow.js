@@ -148,6 +148,14 @@ async function initFlowTab() {
       o.textContent = l.name;
       sel.appendChild(o);
     }
+    for (const id of ["wf-src-lang", "wf-hardsub-lang"]) {            // ngôn ngữ nói / ngôn ngữ phụ đề trên hình
+      for (const l of [...s.languages, { code: "yue", name: "Tiếng Quảng Đông" }]) {
+        const o = document.createElement("option");
+        o.value = l.code;
+        o.textContent = l.name;
+        $(id).appendChild(o);
+      }
+    }
     for (const [n, l] of s.languages.entries()) {
       const lab = document.createElement("label");
       const cb = document.createElement("input");
@@ -173,6 +181,7 @@ async function initFlowTab() {
   $("wf-notes").textContent = notes.join(" ");
   $("wf-work").style.display = s.enabled && s.tts ? "" : "none";
   applySettings();
+  wfSyncHardSub();
   syncGenreSelects();
   wfSyncBed();
   if (wf.result) renderWfResult();
@@ -184,8 +193,39 @@ function wfSyncRender() {
   const on = $("wf-render").checked;
   $("wf-render-note").hidden = on;
   $("wf-burn").disabled = !on || !(edStatus && edStatus.burn);
+  if (typeof wfSyncHardSub === "function") wfSyncHardSub();
 }
 $("wf-render").addEventListener("change", wfSyncRender);
+
+// Dải che phụ đề gốc gửi lên server (null khi không che hoặc không dựng lại video)
+function wfCoverBody() {
+  if (!($("wf-hardsub").checked && $("wf-cover").checked && $("wf-render").checked)) return null;
+  return { mode: $("wf-cover-mode").value, position: $("wf-cover-pos").value, height: Number($("wf-cover-h").value) / 100 };
+}
+
+// Video gốc có phụ đề in trên hình: hỏi tiếp có che không, có in phụ đề tiếng Việt mới lên không
+function wfSyncHardSub() {
+  const has = $("wf-hardsub").checked, render = $("wf-render").checked;
+  $("wf-hardsub-sub").hidden = !has;
+  $("wf-cover").disabled = !render;
+  const cover = has && render && $("wf-cover").checked;
+  $("wf-cover-sub").hidden = !cover;
+  $("wf-cover-h-l").textContent = `${$("wf-cover-h").value}%`;
+  const hsBurn = $("wf-hs-burn");
+  hsBurn.checked = $("wf-burn").checked;
+  hsBurn.disabled = $("wf-burn").disabled;
+  const note = $("wf-hs-note");
+  note.hidden = !has;
+  note.textContent = !render ? "Che và in phụ đề cần bật \"Xuất video có tiếng lồng\" (dựng lại video)."
+    : $("wf-burn").disabled ? "Chưa in được phụ đề lên hình: máy thiếu Pillow và libass."
+    : cover && !hsBurn.checked ? "Đang che phụ đề gốc nhưng không in phụ đề mới: video sẽ có một dải đen/mờ không có chữ."
+    : !cover && hsBurn.checked ? "Phụ đề mới sẽ in đè lên phụ đề cũ, nhìn dễ rối. Nên bật che phụ đề gốc."
+    : "";
+}
+for (const id of ["wf-hardsub", "wf-cover", "wf-cover-h"]) $(id).addEventListener("input", wfSyncHardSub);
+$("wf-hs-burn").addEventListener("change", () => { $("wf-burn").checked = $("wf-hs-burn").checked; wfSyncHardSub(); });
+$("wf-burn").addEventListener("change", wfSyncHardSub);
+$("wf-render").addEventListener("change", wfSyncHardSub);
 $("wf-vi-keep").addEventListener("change", () => { $("wf-vi-default").disabled = $("wf-vi-keep").checked; });
 $("wf-all").addEventListener("click", () => { for (const i of $("wf-langs").querySelectorAll("input")) i.checked = true; });
 $("wf-none").addEventListener("click", () => { for (const i of $("wf-langs").querySelectorAll("input")) i.checked = i.value === "vi"; });
@@ -315,7 +355,10 @@ async function wfRunOne(src) {
       } catch {}
     }
     let det = null;
-    if (sttReady(dub.status)) {
+    const forcedLang = $("wf-src-lang").value;
+    if (forcedLang) {
+      det = { lang: forcedLang, by: "bạn chọn" };
+    } else if (sttReady(dub.status)) {
       try {
         const r = await fetch("/api/stt/detect", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(analysisSources(a)) });
         const d = await jsonOrEmpty(r);
@@ -338,7 +381,8 @@ async function wfRunOne(src) {
     prog.set("Đang dịch tên và mô tả...");
     const meta = isVi ? { title: a.title || "", description: a.description || "" } : await wfTranslateMeta(a.title, a.description);
     const base = slugify(meta.title) || slugify(a.title || "") || "video";
-    wf.info = { det, dropOrig, isVi, platform: a.platform, title: a.title || "", titleVi: meta.title, descOrig: a.description || "", descVi: meta.description, base, url };
+    wf.info = { det, dropOrig, isVi, platform: a.platform, title: a.title || "", titleVi: meta.title, descOrig: a.description || "", descVi: meta.description, base, url,
+                hardSubs: $("wf-hardsub").checked, hardSubLang: $("wf-hardsub").checked ? $("wf-hardsub-lang").value || null : null, coverSubs: !!wfCoverBody() };
     if (a.libItem) Object.assign(wf.info, { libId: a.libItem.id, libSplit: !!a.libItem.split });   // để chạy tiếp từ Kho
     wfStep(2, "done", base);
     // 4. Lời gốc → dịch → lồng tiếng
@@ -389,6 +433,7 @@ async function wfRunOne(src) {
       default_lang: defLang,
       export_srt: $("wf-srt").checked,
       burn_subs: render && $("wf-burn").checked,
+      cover_subs: wfCoverBody(),
       sub_style: subStyleBody(),
       genre: settings.genre || null,
       style_note: settings.styleNote || null,
@@ -1483,6 +1528,10 @@ function wfAutoOptions() {
     duck: settings.duck,
     vi_keep: $("wf-vi-keep").checked,
     vi_default: $("wf-vi-default").value || null,
+    src_lang: $("wf-src-lang").value || null,
+    hard_subs: $("wf-hardsub").checked,
+    hard_sub_lang: $("wf-hardsub").checked ? $("wf-hardsub-lang").value || null : null,
+    cover: wfCoverBody(),
   };
 }
 
