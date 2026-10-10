@@ -58,7 +58,7 @@ async def api_library_crawl(req: LibraryCrawl):
         raise HTTPException(501, PROFILE_LIST_UNSUPPORTED[profile["platform"]])
     if detect_platform(profile.get("url", "")) != profile.get("platform"):   # file bị sửa tay
         raise HTTPException(400, "Profile không hợp lệ")
-    return lib.start_crawl(profile, req.limit)
+    return lib.start_crawl(profile, req.limit, req.offset)
 
 
 @router.get("/api/library/crawls")

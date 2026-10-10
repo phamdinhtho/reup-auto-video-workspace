@@ -417,6 +417,7 @@ def display_name(item: dict, name: str = "") -> str:
 
 # ---------------------------------------------------------------- crawl: lưu nhiều video của một kênh
 CRAWL_MAX = 200               # tối đa video mỗi lần crawl
+CRAWL_OFFSET_MAX = 5000       # vị trí bắt đầu tối đa khi "lấy thêm" video cũ hơn
 CRAWL_PAUSE = 1.5             # nghỉ giữa hai video để nền tảng không chặn
 CRAWL_STOP_AFTER = 5          # dừng khi có từng này video lỗi liên tiếp (thường là nền tảng chặn hoặc không có file gộp)
 _crawls: dict = {}            # crawl_id -> trạng thái
@@ -425,7 +426,7 @@ _CRAWL_ACTIVE = ("listing", "running")
 
 
 def _crawl_public(c: dict) -> dict:
-    keys = ("id", "profile_id", "name", "platform", "limit", "status", "total", "done", "saved", "skipped",
+    keys = ("id", "profile_id", "name", "platform", "limit", "offset", "status", "total", "done", "saved", "skipped",
             "failed", "current", "error", "errors", "created")
     return {k: c[k] for k in keys}
 
@@ -434,8 +435,9 @@ def _run_crawl(crawl_id: str, profile: dict) -> None:
     from backend.services.profiles import list_profile_videos   # nhập muộn: tránh phụ thuộc vòng
 
     c = _crawls[crawl_id]
+    videos = None
     try:
-        videos = list_profile_videos(profile, c["limit"], 0)
+        videos = list_profile_videos(profile, c["limit"], c["offset"])
         if c["cancel"]:
             c["status"] = "cancelled"
             return
@@ -498,12 +500,41 @@ def _run_crawl(crawl_id: str, profile: dict) -> None:
     finally:
         c["current"] = None
         c["job_id"] = None
+        listed = len(videos) if videos is not None else None
+        _remember_crawl_progress(
+            profile["id"], c["offset"], c["offset"] + c["done"] if listed else 0,
+            exhausted=listed is not None and listed < c["limit"] and c["status"] == "done",
+        )
 
 
-def start_crawl(profile: dict, limit: int) -> dict:
+def _remember_crawl_progress(profile_id: str, offset: int, reached: int, exhausted: bool) -> None:
+    """Ghi vào kênh đã lưu đã quét đến video thứ mấy (`crawled_to`) để "Lấy thêm" tiếp từ đó.
+    `crawl_complete` chỉ bật khi quét liền mạch từ mốc cũ mà danh sách hết (không phải nhảy cóc tới vị trí quá cuối)."""
+    from backend.services.profiles import _load_profiles, _profiles_lock, _save_profiles   # nhập muộn: tránh phụ thuộc vòng
+
+    try:
+        with _profiles_lock:
+            profiles = _load_profiles()
+            p = next((x for x in profiles if x.get("id") == profile_id), None)
+            if not p:
+                return
+            prev = int(p.get("crawled_to") or 0)
+            contiguous = offset <= prev
+            p["crawled_to"] = max(prev, reached)
+            if exhausted and contiguous:
+                p["crawl_complete"] = True
+            elif not exhausted and reached > prev:
+                p["crawl_complete"] = False             # còn video cũ hơn chưa quét
+            _save_profiles(profiles)
+    except Exception:
+        pass                                              # chỉ là gợi ý cho giao diện, không làm hỏng tác vụ
+
+
+def start_crawl(profile: dict, limit: int, offset: int = 0) -> dict:
     """Lưu các video mới nhất của một kênh đã lưu vào kho (tuần tự, bỏ qua video đã có). Mỗi kênh một lần chạy."""
     require_library()
     limit = max(1, min(int(limit), CRAWL_MAX))
+    offset = max(0, min(int(offset), CRAWL_OFFSET_MAX))
     with _crawls_lock:
         for c in _crawls.values():
             if c["profile_id"] == profile["id"] and c["status"] in _CRAWL_ACTIVE:
@@ -511,7 +542,7 @@ def start_crawl(profile: dict, limit: int) -> dict:
         crawl_id = uuid.uuid4().hex[:12]
         _crawls[crawl_id] = c = {
             "id": crawl_id, "profile_id": profile["id"], "name": profile.get("name") or "", "platform": profile["platform"],
-            "limit": limit, "status": "listing", "total": 0, "done": 0, "saved": 0, "skipped": 0, "failed": 0,
+            "limit": limit, "offset": offset, "status": "listing", "total": 0, "done": 0, "saved": 0, "skipped": 0, "failed": 0,
             "current": None, "error": None, "errors": [], "cancel": False, "job_id": None, "created": time.time(),
         }
         while len(_crawls) > 20:

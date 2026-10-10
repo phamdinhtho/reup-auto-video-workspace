@@ -306,10 +306,34 @@ function crawlSummary(c) {
   return bits.join(", ");
 }
 
+// Nút "Lấy thêm": kênh nhớ đã quét đến video thứ mấy (crawled_to, lưu cùng kênh), bấm để lấy tiếp các video cũ hơn
+function updateCrawlMore() {
+  const btn = $("p-crawl-more");
+  const p = savedProfile;
+  const n = Number($("p-crawl-n").value);
+  const show = !!p && p.crawled_to > 0 && !p.crawl_complete;
+  btn.hidden = !show;
+  if (show) btn.textContent = `Lấy thêm ${n} video cũ hơn (từ video ${p.crawled_to + 1})`;
+  if (p && p.crawl_complete && !$("p-crawl-note").textContent) {
+    $("p-crawl-note").textContent = `Đã quét hết video của kênh (${p.crawled_to} video). Bấm "Lưu kênh vào kho" để lấy video mới đăng.`;
+  }
+}
+$("p-crawl-n").addEventListener("change", updateCrawlMore);
+
+async function refreshSavedProfile() {
+  try {
+    const d = await jsonOrEmpty(await fetch("/api/profiles"));
+    const fresh = (d.profiles || []).find((x) => savedProfile && x.id === savedProfile.id);
+    if (fresh) Object.assign(savedProfile, fresh);
+  } catch {}
+  updateCrawlMore();
+}
+
 function renderCrawl(c) {
   const note = $("p-crawl-note");
   const running = c.status === "listing" || c.status === "running";
   $("p-crawl").disabled = running;
+  $("p-crawl-more").disabled = running;
   $("p-crawl-n").disabled = running;
   note.textContent = "";
   if (c.status === "listing") {
@@ -330,9 +354,9 @@ function renderCrawl(c) {
       note.appendChild(cur);
     }
   } else if (c.status === "done") {
-    note.textContent = `Xong: ${crawlSummary(c)} (kênh có ${c.total} video trong phạm vi). Xem ở tab Kho.`;
+    note.textContent = `Xong video ${c.offset + 1}–${c.offset + c.total}: ${crawlSummary(c)}. Xem ở tab Kho.`;
   } else if (c.status === "cancelled") {
-    note.textContent = `Đã huỷ: ${crawlSummary(c)}.`;
+    note.textContent = `Đã huỷ (đến video ${c.offset + c.done}): ${crawlSummary(c)}.`;
   } else {
     note.textContent = (c.error || "Không lưu được kênh vào kho.") + ` (${crawlSummary(c)})`;
   }
@@ -348,25 +372,30 @@ async function pollCrawl() {
     if (!res.ok) throw new Error();
   } catch {
     $("p-crawl-note").textContent = "Mất kết nối với tác vụ lưu kênh.";
-    $("p-crawl").disabled = $("p-crawl-n").disabled = false;
+    $("p-crawl").disabled = $("p-crawl-more").disabled = $("p-crawl-n").disabled = false;
     return;
   }
   renderCrawl(c);
   markLibraryRows(savedView);                      // video vừa lưu hiện nhãn "Trong kho" ngay
-  if (c.status === "listing" || c.status === "running") crawlTimer = setTimeout(pollCrawl, 1500);
-  else if (c.status === "done") toast(`✓ Đã lưu kênh vào kho: ${crawlSummary(c)}`);
+  if (c.status === "listing" || c.status === "running") {
+    crawlTimer = setTimeout(pollCrawl, 1500);
+  } else {
+    if (c.status === "done") toast(`✓ Đã lưu kênh vào kho: ${crawlSummary(c)}`);
+    await refreshSavedProfile();                   // cập nhật "đã quét đến video thứ mấy" cho nút Lấy thêm
+  }
 }
 
-$("p-crawl").addEventListener("click", async () => {
+async function startCrawl(offset) {
   if (!savedProfile) return;
   const n = Number($("p-crawl-n").value);
-  if (!confirm(`Lưu ${n} video mới nhất của "${savedProfile.name}" vào kho?\nVideo đã có trong kho sẽ được bỏ qua. Việc này chạy nền, có thể mất vài phút.`)) return;
-  $("p-crawl").disabled = true;
+  const what = offset ? `${n} video cũ hơn (từ video ${offset + 1})` : `${n} video mới nhất`;
+  if (!confirm(`Lưu ${what} của "${savedProfile.name}" vào kho?\nVideo đã có trong kho sẽ được bỏ qua. Việc này chạy nền, có thể mất vài phút.`)) return;
+  $("p-crawl").disabled = $("p-crawl-more").disabled = true;
   try {
     const res = await fetch("/api/library/crawl", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ profile_id: savedProfile.id, limit: n }),
+      body: JSON.stringify({ profile_id: savedProfile.id, limit: n, offset }),
     });
     const c = await jsonOrEmpty(res);
     if (!res.ok) throw new Error(typeof c.detail === "string" ? c.detail : "Không bắt đầu được");
@@ -375,16 +404,19 @@ $("p-crawl").addEventListener("click", async () => {
     pollCrawl();
   } catch (e) {
     toast(e.message);
-    $("p-crawl").disabled = false;
+    $("p-crawl").disabled = $("p-crawl-more").disabled = false;
   }
-});
+}
+$("p-crawl").addEventListener("click", () => startCrawl(0));
+$("p-crawl-more").addEventListener("click", () => startCrawl((savedProfile && savedProfile.crawled_to) || 0));
 
 // Mở lại kênh đang được crawl (hoặc vừa xong) thì nối lại thanh trạng thái
 async function resumeCrawl(profile) {
   crawlId = null;
   clearTimeout(crawlTimer);
   $("p-crawl-note").textContent = "";
-  $("p-crawl").disabled = $("p-crawl-n").disabled = false;
+  $("p-crawl").disabled = $("p-crawl-more").disabled = $("p-crawl-n").disabled = false;
+  updateCrawlMore();
   try {
     const res = await fetch("/api/library/crawls");
     const d = await jsonOrEmpty(res);

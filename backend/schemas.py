@@ -16,6 +16,7 @@ class LibrarySave(BaseModel):
 class LibraryCrawl(BaseModel):
     profile_id: str = Field(max_length=64)
     limit: int = Field(20, ge=1, le=200)
+    offset: int = Field(0, ge=0, le=5000)   # bắt đầu từ video thứ offset+1 ("Lấy thêm" video cũ hơn)
 
 
 class LibraryCheck(BaseModel):
