@@ -3,7 +3,7 @@
 const wfProgress = createProgress($("wf-pbar"));          // thanh ngay trên danh sách bước của quy trình 1
 
 /* ----- Quy trình tự động: phân tích → dịch tên/mô tả → lời gốc, dịch, lồng tiếng → (chỉnh sửa) → tải ----- */
-const wf = { built: false, busy: false, cancelled: false, jobId: null, result: null, edited: null, sourceId: null, info: null };
+const wf = { music: null, built: false, busy: false, cancelled: false, jobId: null, result: null, edited: null, sourceId: null, info: null };
 
 // Phân tích link và hiện video xem trước ngay (khi dán link hoặc bấm chạy) để chắc chắn lấy được dữ liệu; nhớ kết quả theo link
 let wfAnalysis = null;   // { url, promise }
@@ -174,6 +174,7 @@ async function initFlowTab() {
   $("wf-form").style.display = s.enabled && s.tts ? "" : "none";
   applySettings();
   syncGenreSelects();
+  wfSyncBed();
   if (wf.result) renderWfResult();
   wfRestore();
 }
@@ -371,6 +372,10 @@ async function wfRunOne(src) {
       sub_style: subStyleBody(),
       genre: settings.genre || null,
       style_note: settings.styleNote || null,
+      music: wf.music ? { kind: "upload", ref: wf.music.id } : null,
+      music_volume: settings.musicVol,
+      orig_volume: settings.origVol,
+      duck: settings.duck,
       duration: a.duration || null,
       name: base,
       meta: wf.info,
@@ -1013,6 +1018,38 @@ function wfOnEdited(st) {
 }
 
 // Quy trình đang hiển thị trỏ tới tác vụ đã xoá thì dọn khung kết quả (gọi từ settings.js)
+/* ----- Nhạc nền và trộn âm lượng (tuỳ chọn khác của quy trình 1) ----- */
+function wfSyncBed() {
+  $("wf-music-vol").value = Math.round(settings.musicVol * 100);
+  $("wf-music-vol-l").textContent = `${Math.round(settings.musicVol * 100)}%`;
+  $("wf-orig-vol").value = Math.round(settings.origVol * 100);
+  $("wf-orig-vol-l").textContent = settings.origVol > 0 ? `${Math.round(settings.origVol * 100)}%` : "tắt";
+  $("wf-duck").checked = settings.duck;
+  $("wf-duck").disabled = settings.origVol <= 0;
+  $("wf-music-name").textContent = wf.music ? wf.music.name : "Chưa chọn";
+  $("wf-music-clear").hidden = !wf.music;
+  $("wf-music-vol").disabled = !wf.music;
+}
+$("wf-music-vol").addEventListener("input", () => { settings.musicVol = Number($("wf-music-vol").value) / 100; saveSettings(); wfSyncBed(); });
+$("wf-orig-vol").addEventListener("input", () => { settings.origVol = Number($("wf-orig-vol").value) / 100; saveSettings(); wfSyncBed(); });
+$("wf-duck").addEventListener("change", () => { settings.duck = $("wf-duck").checked; saveSettings(); });
+$("wf-music-clear").addEventListener("click", () => { wf.music = null; wfSyncBed(); });
+$("wf-music-file").addEventListener("change", async () => {
+  const input = $("wf-music-file");
+  const file = input.files && input.files[0];
+  input.value = "";
+  if (!file) return;
+  try {
+    const up = await uploadEditFile(file);   // dùng chung với trình chỉnh sửa; mã tải lên sống 6 giờ
+    if (!up.has_audio) throw new Error("File này không có âm thanh.");
+    wf.music = { id: up.id, name: file.name };
+  } catch (e) {
+    wf.music = null;
+    toast(e.message);
+  }
+  wfSyncBed();
+});
+
 /* ----- Hàng đợi từ Kho: các mục được chọn ở tab Kho (sessionStorage FLOW_QUEUE_KEY) ----- */
 const wfq = { items: [] };   // mỗi mục: chi tiết từ GET /api/library/{id} + state ("wait" | "run" | "done" | "error") + note
 

@@ -97,6 +97,23 @@
                     <label class="check"><input id="wf-srt" type="checkbox" checked> Xuất file phụ đề .srt</label>
                     <label class="check"><input id="wf-burn" type="checkbox"> Phụ đề cứng, in lên hình (cần xuất video)</label>
                     <div id="wf-burn-note" class="hint" hidden>Chưa dùng được: ffmpeg thiếu libass.</div>
+                    <div class="wf-bed">
+                      <div class="fgroup"><span class="flabel">Nhạc nền (tuỳ chọn)</span>
+                        <div class="sw-row">
+                          <label class="btn secondary small sw-file">Chọn file nhạc<input id="wf-music-file" type="file" accept="audio/*" hidden></label>
+                          <span id="wf-music-name" class="hint">Chưa chọn</span>
+                          <button id="wf-music-clear" class="linkbtn" type="button" hidden>Bỏ nhạc</button>
+                        </div>
+                      </div>
+                      <label class="e-field">Âm lượng nhạc nền <b id="wf-music-vol-l"></b>
+                        <input id="wf-music-vol" type="range" min="5" max="100" step="5" autocomplete="off">
+                      </label>
+                      <label class="e-field">Giữ tiếng gốc nhỏ phía sau giọng đọc <b id="wf-orig-vol-l"></b>
+                        <input id="wf-orig-vol" type="range" min="0" max="60" step="5" autocomplete="off">
+                      </label>
+                      <label class="check"><input id="wf-duck" type="checkbox" autocomplete="off"> Tự hạ tiếng gốc khi có giọng đọc</label>
+                      <div class="hint">Nhạc và tiếng gốc được trộn vào từng bản tiếng lồng (mp3 và video). Tiếng gốc có cả lời nói của video nên chỉ nên để nhỏ.</div>
+                    </div>
                     <div class="wf-vi">
                       <label class="check"><input id="wf-vi-keep" type="checkbox" checked> Video gốc tiếng Việt: giữ tiếng gốc làm mặc định</label>
                       <select id="wf-vi-default" disabled autocomplete="off" aria-label="Tiếng lồng mặc định khi bỏ giữ tiếng gốc"></select>

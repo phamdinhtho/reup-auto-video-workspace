@@ -2,7 +2,7 @@
 
 /* ----- Cài đặt (giọng đọc, giá trị mặc định): lưu ở localStorage, áp dụng cho toàn trang ----- */
 const SETTINGS_KEY = "clipnest-settings";
-const SETTINGS_DEFAULT = { gender: "Male", rate: 15, voices: {}, langs: ["vi", "en", "es", "pt", "id", "fr", "ar", "hi", "th"], render: true, burn: false, srt: true, fbSrt: false, genre: "", styleNote: "",
+const SETTINGS_DEFAULT = { gender: "Male", rate: 15, voices: {}, langs: ["vi", "en", "es", "pt", "id", "fr", "ar", "hi", "th"], render: true, burn: false, srt: true, fbSrt: false, genre: "", styleNote: "", musicVol: 0.25, origVol: 0, duck: true,
   subStyle: { font: "Arial", size: 5.5, color: "#FFFFFF", outlineColor: "#000000", outline: 2, box: false, boxColor: "#000000", boxOpacity: 0.6, bold: true, position: "bottom", margin: 6 } };
 const SUB_FONTS = ["Arial", "Arial Black", "Verdana", "Tahoma", "Georgia", "Times New Roman", "Trebuchet MS"];   // khớp FONT_FILES ở backend/services/burnsub.py
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
@@ -19,6 +19,9 @@ function loadSettings() {
   if (typeof o.burn === "boolean") s.burn = o.burn;
   if (typeof o.srt === "boolean") s.srt = o.srt;
   if (typeof o.fbSrt === "boolean") s.fbSrt = o.fbSrt;
+  s.musicVol = clampNum(o.musicVol, 0.05, 1, SETTINGS_DEFAULT.musicVol);
+  s.origVol = clampNum(o.origVol, 0, 0.6, SETTINGS_DEFAULT.origVol);
+  if (typeof o.duck === "boolean") s.duck = o.duck;
   if (typeof o.genre === "string" && /^[a-z_]{0,20}$/.test(o.genre)) s.genre = o.genre;
   if (typeof o.styleNote === "string") s.styleNote = o.styleNote.slice(0, 300);
   const q = o.subStyle && typeof o.subStyle === "object" ? o.subStyle : {}, d = SETTINGS_DEFAULT.subStyle;
