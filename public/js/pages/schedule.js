@@ -197,6 +197,7 @@ function renderSchedule() {
   renderChannels();
   renderAuto();
   renderHistory();
+  if (typeof waRender === "function" && wa.list.length) waRender();   // cảnh báo ở thẻ quy trình phụ thuộc lịch lấy video
 }
 
 async function scSave(patch) {

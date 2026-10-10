@@ -50,8 +50,19 @@
               <div id="wf-reup">
               <div id="wf-work" class="wf-work">
                 <div class="wf-left">
+                  <div class="wf-link">
+                    <label class="flabel" for="wf-url">1 · Dán link video, hoặc chọn video trong Kho bên dưới</label>
+                    <div class="input-wrap">
+                      <input id="wf-url" class="text-input" type="url" inputmode="url" placeholder="Dán link YouTube, TikTok, Douyin, Bilibili..." aria-label="Link video" form="wf-form" required>
+                      <div class="input-actions">
+                        <button id="wf-paste" class="paste-btn" type="button" title="Dán từ clipboard" aria-label="Dán từ clipboard">
+                          <svg class="logo" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/></svg>Dán
+                        </button>
+                      </div>
+                    </div>
+                  </div>
               <section id="wf-queue" class="panel" hidden>
-                <div class="wf-head"><span class="flabel">1 · Chọn video trong Kho (<span id="wfq-count">0</span>)</span>
+                <div class="wf-head"><span class="flabel">Video trong Kho (<span id="wfq-count">0</span>)</span>
                   <span class="wf-quick">
                     <button id="wfq-pick" class="linkbtn" type="button">Chọn tất cả đang hiện</button>
                     <button id="wfq-clear" class="linkbtn" type="button">Bỏ chọn</button>
@@ -64,17 +75,6 @@
                 <div id="wfq-list" class="dd-list wfq-list"></div>
                 <div id="wfq-note" class="hint" aria-live="polite"></div>
               </section>
-                  <div class="wf-link">
-                    <label class="flabel" for="wf-url">Hoặc dán link video</label>
-                    <div class="input-wrap">
-                      <input id="wf-url" class="text-input" type="url" inputmode="url" placeholder="Dán link YouTube, TikTok, Douyin, Bilibili..." aria-label="Link video" form="wf-form" required>
-                      <div class="input-actions">
-                        <button id="wf-paste" class="paste-btn" type="button" title="Dán từ clipboard" aria-label="Dán từ clipboard">
-                          <svg class="logo" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/></svg>Dán
-                        </button>
-                      </div>
-                    </div>
-                  </div>
                 </div>
                 <div class="wf-right">
               <form id="wf-form" autocomplete="off">
