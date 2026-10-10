@@ -36,6 +36,7 @@ LIBRARY_PARALLEL = 2          # số video lưu cùng lúc
 THUMB_MAX_BYTES = 3 * 1024 * 1024
 CHECK_MAX_URLS = 100
 ACTIVE_STATUSES = ("queued", "analyzing", "downloading", "processing")   # tác vụ còn chạy (processing: chia/nối video)
+FLOW_STATUSES = ("running", "paused", "done", "error")   # dấu quy trình lồng tiếng của một mục; không có dấu = chưa xử lý
 
 _index_lock = threading.Lock()
 _jobs: dict = {}              # job_id -> {status, percent, url, key, title, item, error, cancel}
@@ -181,6 +182,41 @@ def _thumb_path(item: dict) -> Path | None:
     return p if _inside(p) and p.is_file() else None
 
 
+def _public_flow(item: dict) -> dict | None:
+    f = item.get("flow")
+    if not isinstance(f, dict) or f.get("status") not in FLOW_STATUSES:
+        return None                              # không có dấu = chưa qua quy trình
+    return {"status": f["status"], "job_id": f.get("job_id"), "langs": f.get("langs") or [],
+            "error": f.get("error"), "at": f.get("at")}
+
+
+def set_flow(item_id: str, status: str | None, job_id: str | None = None, langs: list | None = None,
+             error: str | None = None, only_job: str | None = None) -> bool:
+    """Đánh dấu một mục đang/đã qua quy trình lồng tiếng (status None = xoá dấu, coi như chưa xử lý).
+    only_job: chỉ ghi khi dấu hiện tại thuộc đúng tác vụ đó, để tác vụ cũ kết thúc không đè lên tác vụ mới hơn.
+    Dấu nằm trong chỉ mục nên còn nguyên sau khi tác vụ hết hạn; bước chạy tự động sau này chọn mục chưa có dấu."""
+    if not LIBRARY_ENABLED:
+        return False
+    with _index_lock:
+        items = _load_index()
+        item = next((i for i in items if i.get("id") == item_id), None)
+        if not item:
+            return False
+        if only_job is not None and (item.get("flow") or {}).get("job_id") != only_job:
+            return False
+        if status is None:
+            if "flow" not in item:
+                return True
+            del item["flow"]
+        else:
+            item["flow"] = {
+                "status": status, "job_id": job_id, "langs": [str(l)[:12] for l in (langs or [])][:20],
+                "error": (error or "")[:300] or None, "at": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime()),
+            }
+        _save_index(items)
+    return True
+
+
 def public_item(item: dict) -> dict:
     """Mục gửi về trình duyệt: không lộ đường dẫn trên đĩa."""
     p = _file_path(item)
@@ -193,6 +229,7 @@ def public_item(item: dict) -> dict:
         "folder": Path(item["rel"]).parent.as_posix() if item.get("rel") else "",
         "split": bool(item.get("audio_rel")), "audio_ext": item.get("audio_ext"),
         "missing": not p.is_file() or (ap is not None and not ap.is_file()),
+        "flow": _public_flow(item),
     }
 
 

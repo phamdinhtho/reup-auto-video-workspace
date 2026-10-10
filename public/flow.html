@@ -49,10 +49,17 @@
               </div>
               <div id="wf-reup">
               <section id="wf-queue" class="panel" hidden>
-                <div class="wf-head"><span class="flabel">Hàng đợi từ Kho (<span id="wfq-count">0</span> video)</span>
-                  <span class="wf-quick"><button id="wfq-clear" class="linkbtn" type="button">Xoá hàng đợi</button></span>
+                <div class="wf-head"><span class="flabel">Video trong Kho (<span id="wfq-count">0</span>)</span>
+                  <span class="wf-quick">
+                    <button id="wfq-pick" class="linkbtn" type="button">Chọn tất cả đang hiện</button>
+                    <button id="wfq-clear" class="linkbtn" type="button">Bỏ chọn</button>
+                  </span>
                 </div>
-                <div id="wfq-list" class="dd-list"></div>
+                <div class="wfq-tools">
+                  <div id="wfq-state" class="seg" role="radiogroup" aria-label="Lọc theo trạng thái quy trình"></div>
+                  <input id="wfq-q" class="text-input" type="text" placeholder="Tìm trong Kho" aria-label="Tìm video trong Kho" autocomplete="off">
+                </div>
+                <div id="wfq-list" class="dd-list wfq-list"></div>
                 <div id="wfq-note" class="hint" aria-live="polite"></div>
               </section>
               <form id="wf-form" autocomplete="off">
@@ -223,8 +230,8 @@
   <script src="js/shared/core.js"></script>
   <script src="js/shared/api.js"></script>
   <script src="js/shared/settings.js"></script>
-  <script src="js/features/editor.js"></script>
   <script src="js/features/cue-tools.js"></script>
+  <script src="js/features/editor.js"></script>
   <script src="js/pages/flow.js"></script>
   <script src="js/pages/swap.js"></script>
 </body>

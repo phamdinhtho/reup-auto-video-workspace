@@ -155,6 +155,19 @@ async def api_library_item(item_id: str):
     return item
 
 
+@router.delete("/api/library/{item_id}/flow")
+async def api_library_flow_reset(item_id: str):
+    """Đặt lại dấu quy trình về "chưa xử lý" (mục đang chạy thì phải tạm dừng hoặc huỷ trước)."""
+    lib.require_library()
+    item = lib.get_item(item_id)
+    if not item:
+        raise HTTPException(404, "Không tìm thấy mục trong kho")
+    if (item.get("flow") or {}).get("status") == "running":
+        raise HTTPException(409, "Video đang trong quy trình, hãy tạm dừng hoặc huỷ trước.")
+    lib.set_flow(item_id, None)
+    return {"ok": True}
+
+
 @router.delete("/api/library/{item_id}")
 async def api_library_delete(item_id: str):
     lib.require_library()

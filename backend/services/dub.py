@@ -14,6 +14,7 @@ import zipfile
 
 from backend.schemas import DubJob, SubStyle
 from backend.services import burnsub
+from backend.services import library
 from backend.services.jobs import FFMPEG, _check_cancel, _edit_jobs, _purge_job, _save_job, _ffmpeg_filters, _ffmpeg_in, _probe, _run_proc, _srt_time
 from backend.services.stt import _transcribe
 from backend.services.translate import translate_texts
@@ -467,3 +468,60 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
     finally:
         if job.get("purge"):                    # người dùng đã yêu cầu xoá khi tác vụ còn chạy
             _purge_job(job)
+
+
+# ---------------------------------------------------------------- dấu quy trình của mục Kho
+def _library_item_of(req: DubJob) -> str | None:
+    """Mã mục Kho là nguồn của tác vụ (None khi nguồn là link hoặc file tải lên): chỉ mục Kho mới có dấu."""
+    for s in (req.video, req.audio):
+        if s is not None and s.kind == "library":
+            return s.ref
+    return None
+
+
+def _sync_library_flow(item_id: str, jid: str, langs: list) -> None:
+    """Ghi trạng thái của tác vụ vào dấu quy trình của mục Kho. Huỷ, hoặc tác vụ bị xoá khi đang chạy: coi như chưa xử lý."""
+    job = _edit_jobs.get(jid)
+    status, error = None, None
+    if job is not None and job["status"] in ("done", "paused"):
+        status = job["status"]
+    elif job is not None and job["status"] == "error" and job.get("error") != "Đã huỷ":
+        status, error = "error", job.get("error")
+    library.set_flow(item_id, status, job_id=jid, langs=langs, error=error, only_job=jid)
+
+
+def start_dub_thread(jid: str, req: DubJob, v, a, resumed: bool = False, music=None) -> None:
+    """Chạy tác vụ lồng tiếng ở luồng nền; nguồn là mục Kho thì đánh dấu 'đang chạy' ngay và ghi kết quả khi xong."""
+    item_id = _library_item_of(req)
+    langs = list(req.langs)
+    if item_id:
+        try:
+            library.set_flow(item_id, "running", job_id=jid, langs=langs)
+        except Exception:
+            pass                                       # dấu chỉ là gợi ý cho giao diện, không được làm hỏng tác vụ
+
+    def run() -> None:
+        try:
+            _run_dub_job(jid, req, v, a, resumed, music)
+        finally:
+            if item_id:
+                try:
+                    _sync_library_flow(item_id, jid, langs)
+                except Exception:
+                    pass
+
+    threading.Thread(target=run, daemon=True).start()
+
+
+def reconcile_library_flow() -> None:
+    """Lúc server khởi động: mục còn dấu 'đang chạy' mà tác vụ không còn chạy (server tắt giữa chừng) thì đồng bộ theo tác vụ đã nạp."""
+    try:
+        for item in library.list_items():
+            f = item.get("flow") or {}
+            if f.get("status") != "running":
+                continue
+            job = _edit_jobs.get(f.get("job_id"))
+            if job is None or job["status"] not in ("queued", "running"):
+                _sync_library_flow(item["id"], f.get("job_id") or "", f.get("langs") or [])
+    except Exception:
+        pass

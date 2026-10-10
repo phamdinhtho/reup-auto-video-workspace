@@ -3,14 +3,13 @@
 import os
 import json
 from pathlib import Path
-import threading
 
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, Response
 
 from backend.schemas import DubJob, DubResume
-from backend.services.dub import DUB_LANGS, DUB_MAX_LANGS, DUB_RATE_LIMIT, DUB_SAMPLES, _list_voices, _pick_voice, _run_dub_job, _synthesize_sample, _tts_installed, _voice_ok
+from backend.services.dub import DUB_LANGS, DUB_MAX_LANGS, DUB_RATE_LIMIT, DUB_SAMPLES, _list_voices, _pick_voice, _synthesize_sample, _tts_installed, _voice_ok, start_dub_thread
 from backend.services.jobs import EDITOR_ENABLED, _edit_jobs, _can_resume, _new_job, _purge_job, _require_editor, _save_job, _resolve_source, _upload_from_file
 from backend.services.stt import WHISPER_BIN, _stt_api_configured, _whisper_model_path
 
@@ -100,7 +99,7 @@ async def api_dub_create(req: DubJob):
     job["meta"] = req.meta
     job["resume"] = {"req": req.model_dump(exclude={"video", "audio", "cues", "meta"})}      # để chạy tiếp được sau khi tạm dừng
     _save_job(job)
-    threading.Thread(target=_run_dub_job, args=(job["id"], req, v, a, False, music), daemon=True).start()
+    start_dub_thread(job["id"], req, v, a, False, music)
     return {"id": job["id"]}
 
 
@@ -203,5 +202,5 @@ async def api_dub_resume(jid: str, body: DubResume):
     job.update(status="queued", error=None, cancel=False, pause=False, purge=False, stage="Đang chờ đến lượt...")
     job.pop("proc", None)
     _save_job(job)
-    threading.Thread(target=_run_dub_job, args=(jid, req, v, a, True, music), daemon=True).start()
+    start_dub_thread(jid, req, v, a, True, music)
     return {"id": jid}

@@ -288,6 +288,7 @@ async function wfRunOne(src) {
   if (!langs.length) return setWfError("Hãy chọn ít nhất một ngôn ngữ.");
   wf.busy = true;
   wf.cancelled = false;
+  wfqRender();    // khoá ô tick và nút trong danh sách Kho khi đang chạy
   $("wf-run").disabled = true;
   $("wf-cancel").hidden = false;
   $("wf-steps").hidden = false;
@@ -430,6 +431,7 @@ async function wfRunOne(src) {
     wf.jobId = wf.sttJobId = null;
     wfrClose();
     wfLoadHistory();
+    wfqLoad();      // dấu quy trình của video trong Kho vừa đổi ở server
     $("wf-run").disabled = false;
     $("wf-cancel").hidden = true;
     wfPauseReset();
@@ -1228,20 +1230,33 @@ $("wf-music-file").addEventListener("change", async () => {
   wfSyncBed();
 });
 
-/* ----- Hàng đợi từ Kho: các mục được chọn ở tab Kho (sessionStorage FLOW_QUEUE_KEY) ----- */
-const wfq = { items: [] };   // mỗi mục: chi tiết từ GET /api/library/{id} + state ("wait" | "run" | "done" | "error") + note
+/* ----- Video trong Kho: mọi video của Kho kèm dấu quy trình (server ghi vào chỉ mục Kho), tick để chạy lần lượt ----- */
+// items: mục từ GET /api/library (có `flow`: null = chưa xử lý, hoặc {status: running|paused|done|error, job_id, error});
+// selected: mã mục đã tick, giữ thứ tự tick (cũng là thứ tự chạy); run: mã -> ghi chú tạm trong phiên này (đang chạy / lỗi trước khi tạo tác vụ)
+const wfq = { items: [], selected: new Set(), filter: "all", sig: "", timer: null, run: new Map() };
 
-const wfqPending = () => wfq.items.filter((q) => q.state === "wait" || q.state === "error");
+const WFQ_LABELS = { none: "Chưa xử lý", running: "Đang chạy", paused: "Tạm dừng", done: "Đã xong", error: "Lỗi" };
+// Nhóm lọc: "đang trong quy trình" gồm cả video tạm dừng (chạy tiếp được)
+const WFQ_FILTERS = [
+  ["all", "Tất cả", null],
+  ["none", "Chưa xử lý", ["none"]],
+  ["active", "Đang trong quy trình", ["running", "paused"]],
+  ["done", "Đã xong", ["done"]],
+  ["error", "Lỗi", ["error"]],
+];
+const wfqState = (i) => (i.flow && i.flow.status) || "none";
+const wfqById = (id) => wfq.items.find((i) => i.id === id);
+// Video chờ chạy: đã tick, còn file và không đang chạy ở tác vụ khác (theo thứ tự tick)
+const wfqPending = () => [...wfq.selected].map(wfqById).filter((i) => i && wfqState(i) !== "running");
 
-function wfqSave() {   // chỉ nhớ các mục chưa xong để tải lại trang không chạy lại video đã xong
+function wfqSave() {   // nhớ phần đã tick để tải lại trang không mất (cũng là đường nhận từ tab Kho)
   try {
-    const ids = wfq.items.filter((q) => q.state !== "done").map((q) => q.id);
-    if (ids.length) sessionStorage.setItem(FLOW_QUEUE_KEY, JSON.stringify(ids));
+    if (wfq.selected.size) sessionStorage.setItem(FLOW_QUEUE_KEY, JSON.stringify([...wfq.selected]));
     else sessionStorage.removeItem(FLOW_QUEUE_KEY);
   } catch {}
 }
 
-// Nhãn nút chạy: ô link để trống và có hàng đợi thì nút chạy cả hàng đợi, ô link có nội dung thì chạy link
+// Nhãn nút chạy: ô link để trống và có video đã tick thì nút chạy cả hàng đợi, ô link có nội dung thì chạy link
 function wfSyncRunLabel() {
   const n = wfqPending().length;
   const queueMode = n > 0 && !$("wf-url").value.trim();
@@ -1250,69 +1265,154 @@ function wfSyncRunLabel() {
 }
 $("wf-url").addEventListener("input", wfSyncRunLabel);
 
+function wfqVisible() {
+  const group = WFQ_FILTERS.find((f) => f[0] === wfq.filter);
+  const q = $("wfq-q").value.trim().toLowerCase();
+  return wfq.items.filter((i) =>
+    (!group[2] || group[2].includes(wfqState(i))) &&
+    (!q || `${i.title || ""} ${i.channel || ""} ${i.platform || ""}`.toLowerCase().includes(q)));
+}
+
+function wfqRenderFilters() {
+  const box = $("wfq-state");
+  box.textContent = "";
+  for (const [key, label, states] of WFQ_FILTERS) {
+    const n = states ? wfq.items.filter((i) => states.includes(wfqState(i))).length : wfq.items.length;
+    const lab = document.createElement("label");
+    const inp = document.createElement("input");
+    inp.type = "radio";
+    inp.name = "wfq-state";
+    inp.value = key;
+    inp.checked = wfq.filter === key;
+    inp.addEventListener("change", () => { wfq.filter = key; wfqRender(); });
+    const span = document.createElement("span");
+    span.textContent = `${label} (${n})`;
+    lab.append(inp, span);
+    box.appendChild(lab);
+  }
+}
+
+function wfqRow(i) {
+  const st = wfqState(i);
+  const local = wfq.run.get(i.id);
+  const row = document.createElement("div");
+  row.className = "dd-row wfq-row";
+  const tick = document.createElement("input");
+  tick.type = "checkbox";
+  tick.checked = wfq.selected.has(i.id);
+  tick.disabled = st === "running" || wf.busy;
+  tick.setAttribute("aria-label", "Chọn video này để chạy quy trình");
+  tick.addEventListener("change", () => {
+    if (tick.checked) wfq.selected.add(i.id); else wfq.selected.delete(i.id);
+    wfqSave();
+    wfSyncRunLabel();
+  });
+  row.appendChild(tick);
+  if (i.has_thumb) {
+    const img = document.createElement("img");
+    img.className = "wfq-thumb";
+    img.alt = "";
+    img.loading = "lazy";
+    img.src = `/api/library/${encodeURIComponent(i.id)}/thumb`;
+    row.appendChild(img);
+  }
+  const text = document.createElement("div");
+  text.className = "dd-text";
+  const name = document.createElement("span");
+  name.className = "dd-name";
+  name.textContent = i.title || "(Không có tiêu đề)";
+  const meta = document.createElement("small");
+  const extra = local ? local.note : st === "error" && i.flow.error ? i.flow.error : "";
+  meta.textContent = [i.platform, i.channel, i.duration ? formatDuration(i.duration) : "", i.split ? "hình + tiếng riêng" : "", extra].filter(Boolean).join(" · ");
+  text.append(name, meta);
+  row.appendChild(text);
+
+  const badge = document.createElement("span");
+  badge.className = "flow-badge";
+  const shown = local && local.state === "run" ? "running" : st;
+  badge.dataset.state = shown;
+  badge.textContent = WFQ_LABELS[shown];
+  row.appendChild(badge);
+
+  const jobId = i.flow && i.flow.job_id;
+  if (jobId && !wf.busy) {
+    const open = document.createElement("button");
+    open.type = "button";
+    open.className = "btn secondary small";
+    open.textContent = st === "done" ? "Xem kết quả" : st === "running" ? "Theo dõi" : "Mở";
+    open.addEventListener("click", async () => { await wfOpenJob(jobId); $("wf-result").scrollIntoView({ behavior: "smooth", block: "start" }); });
+    row.appendChild(open);
+  }
+  if (st !== "none" && st !== "running" && !wf.busy) {
+    const reset = document.createElement("button");
+    reset.type = "button";
+    reset.className = "btn secondary small";
+    reset.textContent = "Đặt lại";
+    reset.title = "Đánh dấu video này là chưa xử lý (không xoá kết quả đã tạo)";
+    reset.addEventListener("click", async () => {
+      reset.disabled = true;
+      try {
+        const res = await fetch(`/api/library/${encodeURIComponent(i.id)}/flow`, { method: "DELETE" });
+        if (!res.ok) throw new Error((await jsonOrEmpty(res)).detail || "Không đặt lại được");
+        wfq.run.delete(i.id);
+        await wfqLoad();
+      } catch (e) {
+        toast(e.message);
+        reset.disabled = false;
+      }
+    });
+    row.appendChild(reset);
+  }
+  return row;
+}
+
 function wfqRender() {
   $("wf-queue").hidden = !wfq.items.length;
   $("wfq-count").textContent = String(wfq.items.length);
+  wfqRenderFilters();
   const list = $("wfq-list");
   list.textContent = "";
-  const labels = { wait: "Đang chờ", run: "Đang chạy...", done: "Xong", error: "Lỗi" };
-  for (const q of wfq.items) {
-    const row = document.createElement("div");
-    row.className = "dd-row";
-    const text = document.createElement("div");
-    text.className = "dd-text";
-    const name = document.createElement("span");
-    name.className = "dd-name";
-    name.textContent = q.title || "(Không có tiêu đề)";
-    const meta = document.createElement("small");
-    meta.textContent = [q.platform, q.channel, q.duration ? formatDuration(q.duration) : "", q.split ? "hình + tiếng riêng" : ""].filter(Boolean).join(" · ");
-    text.append(name, meta);
-    const st = document.createElement("span");
-    st.className = "hint";
-    st.textContent = q.note || labels[q.state] || "";
-    row.append(text, st);
-    if (q.state === "done" && q.jobId) {
-      const open = document.createElement("button");
-      open.type = "button";
-      open.className = "btn secondary small";
-      open.textContent = "Xem kết quả";
-      open.addEventListener("click", () => wfOpenJob(q.jobId));
-      row.appendChild(open);
-    }
-    if (q.state !== "run" && !wf.busy) {
-      const x = document.createElement("button");
-      x.type = "button";
-      x.className = "btn secondary small";
-      x.textContent = "Gỡ";
-      x.addEventListener("click", () => { wfq.items = wfq.items.filter((i) => i !== q); wfqSave(); wfqRender(); });
-      row.appendChild(x);
-    }
-    list.appendChild(row);
+  const items = wfqVisible();
+  for (const i of items) list.appendChild(wfqRow(i));
+  if (!items.length && wfq.items.length) {
+    const none = document.createElement("div");
+    none.className = "hint";
+    none.textContent = "Không có video nào khớp bộ lọc.";
+    list.appendChild(none);
   }
-  $("wfq-clear").disabled = wf.busy;
+  $("wfq-pick").disabled = $("wfq-clear").disabled = wf.busy;
   wfSyncRunLabel();
 }
 
+// Đọc lại Kho (dấu quy trình do server giữ). Còn video đang chạy thì tự đọc lại sau vài giây để dấu luôn mới.
 async function wfqLoad() {
-  let ids = [];
-  try { ids = JSON.parse(sessionStorage.getItem(FLOW_QUEUE_KEY) || "[]"); } catch {}
-  if (!Array.isArray(ids) || !ids.length) return;
-  const got = await Promise.all(ids.slice(0, 50).map(async (id) => {
-    try {
-      const res = await fetch(`/api/library/${encodeURIComponent(id)}`);
-      const d = await jsonOrEmpty(res);
-      return res.ok && !d.missing ? { ...d, state: "wait", note: "" } : null;
-    } catch { return null; }
-  }));
-  wfq.items = got.filter(Boolean);
-  const lost = ids.length - wfq.items.length;
+  clearTimeout(wfq.timer);
+  let d;
+  try {
+    const res = await fetch("/api/library");
+    d = await jsonOrEmpty(res);
+    if (!res.ok) return;
+  } catch { return; }
+  wfq.items = (d.items || []).filter((i) => !i.missing);
+  const lost = [...wfq.selected].filter((id) => !wfqById(id));
+  for (const id of lost) wfq.selected.delete(id);
   wfqSave();
   wfqRender();
-  $("wfq-note").textContent = lost ? `${lost} video không còn trong Kho nên đã bỏ khỏi hàng đợi.` : "";
+  if (lost.length) $("wfq-note").textContent = `${lost.length} video không còn trong Kho nên đã bỏ khỏi hàng đợi.`;
+  if (wfq.items.some((i) => wfqState(i) === "running")) wfq.timer = setTimeout(wfqLoad, 4000);
 }
 
-// Chạy lần lượt từng video trong hàng đợi với cùng một bộ tuỳ chọn đang chọn ở form (ngôn ngữ, giọng, xuất video...).
-// Huỷ hoặc tạm dừng thì dừng cả hàng đợi, các mục còn lại giữ nguyên để chạy tiếp sau.
+// Chi tiết một mục (có mô tả, danh sách Kho không gửi) ngay trước khi chạy; null nếu mục đã mất
+async function wfqDetail(id) {
+  try {
+    const res = await fetch(`/api/library/${encodeURIComponent(id)}`);
+    const d = await jsonOrEmpty(res);
+    return res.ok && !d.missing ? d : null;
+  } catch { return null; }
+}
+
+// Chạy lần lượt từng video đã tick với cùng một bộ tuỳ chọn đang chọn ở form (ngôn ngữ, giọng, xuất video...).
+// Huỷ hoặc tạm dừng thì dừng cả hàng đợi, các video còn lại vẫn được tick để chạy tiếp sau.
 async function wfRunQueue() {
   if (wf.busy) return;
   if (![...$("wf-langs").querySelectorAll("input:checked")].length) return setWfError("Hãy chọn ít nhất một ngôn ngữ.");
@@ -1321,39 +1421,42 @@ async function wfRunQueue() {
   let ok = 0, n = 0, stopped = false;
   for (const q of todo) {
     n++;
-    q.state = "run";
-    q.note = `Đang chạy (${n}/${todo.length})`;
+    wfq.run.set(q.id, { state: "run", note: `Đang chạy (${n}/${todo.length})` });
     wfqRender();
     $("wfq-note").textContent = `Hàng đợi: đang xử lý video ${n}/${todo.length}...`;
-    const r = await wfRunOne({ lib: q, quiet: true });
+    const detail = await wfqDetail(q.id);
+    const r = detail ? await wfRunOne({ lib: detail, quiet: true }) : { ok: false, error: "Video không còn trong Kho" };
     const paused = !!r && r.error === "Đã tạm dừng";
+    wfq.run.delete(q.id);
     if (r && r.ok) {
-      q.state = "done";
-      q.note = "";
-      q.jobId = r.jobId;
+      wfq.selected.delete(q.id);
       ok++;
-    } else {
-      q.state = "error";
-      q.note = (r && r.error) || "Không chạy được";
-      if (q.note === "Đã huỷ") q.state = "wait";
-      if (paused) q.jobId = r.jobId;
+    } else if (!(r && r.error === "Đã huỷ")) {   // huỷ thì không ghi lỗi, video vẫn được tick
+      wfq.run.set(q.id, { state: "error", note: (r && r.error) || "Không chạy được" });
     }
     wfqSave();
-    wfqRender();
+    await wfqLoad();                              // dấu quy trình mới nhất từ server
     if (wf.cancelled || paused) { stopped = true; break; }   // huỷ/tạm dừng: dừng cả hàng đợi
   }
   $("wfq-note").textContent = stopped
     ? `Đã dừng hàng đợi: xong ${ok}/${todo.length} video, các video còn lại giữ nguyên để chạy tiếp.`
-    : `Hàng đợi xong: ${ok}/${todo.length} video${ok < todo.length ? ", còn lỗi ở các mục tô đỏ, bấm chạy lại để thử lại" : ""}. Xem kết quả từng video ở nút bên cạnh hoặc trong Lịch sử quy trình.`;
+    : `Hàng đợi xong: ${ok}/${todo.length} video${ok < todo.length ? ", còn lỗi ở các video có ghi chú, bấm chạy lại để thử lại" : ""}. Xem kết quả từng video ở nút bên cạnh hoặc trong Lịch sử quy trình.`;
 }
 
+$("wfq-pick").addEventListener("click", () => {
+  if (wf.busy) return;
+  for (const i of wfqVisible()) if (wfqState(i) !== "running") wfq.selected.add(i.id);
+  wfqSave();
+  wfqRender();
+});
 $("wfq-clear").addEventListener("click", () => {
   if (wf.busy) return;
-  wfq.items = [];
+  wfq.selected.clear();
   wfqSave();
   wfqRender();
   $("wfq-note").textContent = "";
 });
+$("wfq-q").addEventListener("input", wfqRender);
 
 function resetWorkflowView() {
   if (!wf.busy) {
@@ -1369,4 +1472,5 @@ ed.onEdited = wfOnEdited;
 ed.isCovered = (st) => !!(ed.inFlow && wf.edited && wf.edited.id === st.id);
 
 initFlowTab();
+try { for (const id of JSON.parse(sessionStorage.getItem(FLOW_QUEUE_KEY) || "[]").slice(0, 50)) wfq.selected.add(String(id)); } catch {}
 wfqLoad();
