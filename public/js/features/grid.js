@@ -94,7 +94,7 @@ function markInLibrary(row, id) {
     row.tb.appendChild(b);
   }
   if (row.libBtn) {
-    row.libBtn.querySelector("span").textContent = "Xem trong kho";
+    row.libBtn.querySelector("span").textContent = "Mở kho";
     row.libBtn.disabled = false;
   }
 }
