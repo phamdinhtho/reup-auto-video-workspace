@@ -18,7 +18,7 @@ from fastapi import HTTPException
 from backend.config import ROOT
 from backend.services import library as lib
 from backend.services.platforms import detect_platform
-from backend.services.profiles import PROFILE_LIST_UNSUPPORTED, _load_profiles
+from backend.services.profiles import PROFILE_SAVE_UNSUPPORTED, _load_profiles
 
 
 SCHEDULE_FILE = Path(os.environ.get("SCHEDULE_FILE") or ROOT / "data" / "schedule.json")
@@ -67,7 +67,7 @@ def _save_state(state: dict) -> None:
 
 # ---------------------------------------------------------------- kênh trong lịch
 def _supported(profile: dict) -> bool:
-    return (profile.get("platform") not in PROFILE_LIST_UNSUPPORTED
+    return (profile.get("platform") not in PROFILE_SAVE_UNSUPPORTED
             and detect_platform(profile.get("url", "")) == profile.get("platform"))
 
 

@@ -10,7 +10,7 @@ from backend.config import ROOT
 from backend.schemas import LibraryCheck, LibraryCrawl, LibrarySave
 from backend.services import library as lib
 from backend.services.platforms import detect_platform
-from backend.services.profiles import PROFILE_LIST_UNSUPPORTED, _load_profiles
+from backend.services.profiles import PROFILE_SAVE_UNSUPPORTED, _load_profiles
 
 
 router = APIRouter()
@@ -54,8 +54,8 @@ async def api_library_crawl(req: LibraryCrawl):
     profile = next((p for p in _load_profiles() if p.get("id") == req.profile_id), None)
     if not profile:
         raise HTTPException(404, "Không tìm thấy kênh đã lưu")
-    if profile.get("platform") in PROFILE_LIST_UNSUPPORTED:
-        raise HTTPException(501, PROFILE_LIST_UNSUPPORTED[profile["platform"]])
+    if profile.get("platform") in PROFILE_SAVE_UNSUPPORTED:
+        raise HTTPException(501, PROFILE_SAVE_UNSUPPORTED[profile["platform"]])
     if detect_platform(profile.get("url", "")) != profile.get("platform"):   # file bị sửa tay
         raise HTTPException(400, "Profile không hợp lệ")
     return lib.start_crawl(profile, req.limit, req.offset)

@@ -80,7 +80,7 @@ Dữ liệu lưu trong **file JSON cục bộ** `data/profiles.json` (đường 
 
 Link kênh hợp lệ: YouTube `/@tên`, `/channel/ID`, `/c/tên`, `/user/tên`; TikTok `/@tên`; Douyin `/user/ID`; Bilibili `space.bilibili.com/ID`; Facebook trang cá nhân (không phải link video/reel).
 
-Xem video của kênh chạy được với **YouTube** và **TikTok**. Bilibili (API bị chặn 412), Douyin (không có extractor) và Facebook (không lấy được danh sách) vẫn lưu được nhưng nút "Xem video" báo lý do.
+Xem video của kênh chạy được với **YouTube**, **TikTok** và **Bilibili**. Kênh Bilibili chỉ xem danh sách (chưa lưu được video vào kho vì Bilibili chỉ có luồng hình và tiếng tách riêng); mở liên tục có thể bị Bilibili tạm chặn (412), chờ vài phút rồi thử lại. Douyin (không có extractor) và Facebook (không lấy được danh sách) vẫn lưu được nhưng nút "Xem video" báo lý do.
 
 Mỗi profile gồm `id, platform, name, url, avatar, added_at` và hai trường dành sẵn cho luồng theo dõi video mới sau này: `last_checked_at` (lần kiểm tra gần nhất) và `seen_ids` (id video đã thấy). Hiện chưa có luồng tự kiểm tra, các trường này chưa được dùng.
 

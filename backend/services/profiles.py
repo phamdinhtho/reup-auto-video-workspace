@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 import threading
 import time
-from urllib.parse import urlparse
+from urllib.parse import urlencode, urlparse
 
 from fastapi import HTTPException
 import yt_dlp
@@ -30,10 +30,17 @@ PROFILE_VIDEOS_MAX = 24
 PROFILE_OFFSET_MAX = 480   # trần vị trí bắt đầu khi "Xem thêm" (mỗi lô tối đa PROFILE_VIDEOS_MAX)
 
 PROFILE_LIST_UNSUPPORTED = {
-    "Bilibili": "Bilibili chưa hỗ trợ xem video của kênh: API danh sách video bị chặn (412).",
     "Douyin": "Douyin chưa hỗ trợ xem video của kênh: yt-dlp không có extractor trang cá nhân Douyin.",
     "Facebook": "Facebook chưa hỗ trợ xem video của trang: yt-dlp không lấy được danh sách video.",
 }
+
+# Nền tảng xem được danh sách nhưng chưa tải được video về kho (dùng cho crawl kênh và lịch).
+PROFILE_SAVE_UNSUPPORTED = {
+    **PROFILE_LIST_UNSUPPORTED,
+    "Bilibili": "Bilibili chưa lưu được video vào kho: chỉ có luồng hình và tiếng tách riêng.",
+}
+
+BILIBILI_PAGE = 30   # cỡ trang cố định của API danh sách video kênh (đã thử, 30 chạy ổn)
 
 _profiles_lock = threading.Lock()
 
@@ -127,9 +134,64 @@ def fetch_profile_info(platform: str, url: str) -> dict:
     }
 
 
+def _list_bilibili_videos(profile: dict, limit: int, offset: int) -> list:
+    """Video mới nhất của một kênh Bilibili qua API công khai `recArchivesByKeywords` (không cần ký wbi).
+
+    API `space/arc/search` bị chặn 412 nếu không đăng nhập; endpoint này trả danh sách không cần cookie,
+    chỉ cần `buvid` ẩn danh như bên Khám phá. Phân trang theo trang cố định BILIBILI_PAGE rồi cắt đúng đoạn.
+    """
+    from backend.services.discover import _bilibili_json   # nhập muộn: dùng chung cách gọi API Bilibili
+
+    mid = urlparse(profile["url"]).path.strip("/").split("/")[0]
+    if not mid.isdigit():
+        raise RuntimeError("Link kênh Bilibili không hợp lệ")
+    opts = {"quiet": True, "cachedir": False, **cookie_opts("bilibili")}
+    first, last = offset // BILIBILI_PAGE, (offset + limit - 1) // BILIBILI_PAGE
+    raw = []
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        cookie = ""
+        if not any(k in opts for k in ("cookiefile", "cookiesfrombrowser")):
+            ids = _bilibili_json(ydl, "https://api.bilibili.com/x/frontend/finger/spi")
+            cookie = f"buvid3={ids['b_3']}; buvid4={ids['b_4']}"
+        for page in range(first, last + 1):
+            if page > first:
+                time.sleep(1)   # nghỉ giữa các trang để không bị Bilibili chặn (412)
+            query = urlencode({"mid": mid, "keywords": "", "ps": BILIBILI_PAGE, "pn": page + 1})
+            try:
+                data = _bilibili_json(ydl, "https://api.bilibili.com/x/series/recArchivesByKeywords?" + query, cookie)
+            except yt_dlp.utils.DownloadError as e:
+                if "412" in str(e):
+                    raise RuntimeError("Bilibili đang tạm chặn truy cập (412), hãy thử lại sau vài phút") from e
+                raise
+            archives = data.get("archives") or []
+            raw.extend(archives)
+            if len(archives) < BILIBILI_PAGE:
+                break
+    start = offset - first * BILIBILI_PAGE
+    items = []
+    for a in raw[start:start + limit]:
+        bvid = a.get("bvid")
+        if not bvid:
+            continue
+        pic = str(a.get("pic") or "")
+        items.append({
+            "id": bvid,
+            "title": a.get("title"),
+            "thumbnail": ("https://" + pic[len("http://"):]) if pic.startswith("http://") else (pic or None),
+            "duration": a.get("duration") if isinstance(a.get("duration"), int) else None,
+            "view_count": (a.get("stat") or {}).get("view"),
+            "channel": profile["name"],
+            "channel_url": profile["url"],
+            "url": f"https://www.bilibili.com/video/{bvid}",
+        })
+    return items
+
+
 def list_profile_videos(profile: dict, limit: int, offset: int = 0) -> list:
     platform = profile["platform"]
     url = profile["url"]
+    if platform == "Bilibili":
+        return _list_bilibili_videos(profile, limit, offset)
     opts = {
         "quiet": True,
         "skip_download": True,
