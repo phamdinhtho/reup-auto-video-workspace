@@ -186,6 +186,8 @@ function render(data) {
   $("no-thumb").style.display = data.thumbnail ? "none" : "flex";
   thumb.style.display = data.thumbnail ? "block" : "none";
   thumb.onerror = () => { thumb.style.display = "none"; $("no-thumb").style.display = "flex"; };
+  // Video dọc (TikTok, Shorts): khung xem trước cao theo tỉ lệ 9:16 thay vì thu nhỏ giữa khung ngang
+  thumb.onload = () => thumb.parentElement.classList.toggle("portrait", thumb.naturalHeight > thumb.naturalWidth);
   thumb.src = data.thumbnail || "";
 
   $("maxh").textContent = data.max_height ? data.max_height + "p" : "Không rõ";

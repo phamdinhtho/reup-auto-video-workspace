@@ -812,3 +812,6 @@ dialog { border-radius: 14px; }
 .ov-tool .ico { width: 20px; height: 20px; flex: none; margin-top: 2px; color: var(--primary); stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .ov-tool b { display: block; font-size: 14px; }
 .ov-tool span { color: var(--muted); font-size: 12.5px; line-height: 1.4; display: block; }
+
+/* ---------- Tải video ---------- */
+#result > .thumb-box.portrait { height: 420px; width: auto; max-width: 100%; aspect-ratio: 9 / 16; }
