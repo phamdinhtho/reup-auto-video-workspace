@@ -8,7 +8,8 @@ from fastapi import HTTPException
 from backend.config import BILIBILI_UA
 import math
 
-from backend.schemas import ComposeJob, EditJob
+from backend.schemas import ComposeJob, EditJob, SubStyle
+from backend.services import burnsub
 from backend.services.jobs import FFMPEG, _edit_jobs, _edit_slots, _ffmpeg_filters, _ffmpeg_in, _probe, _resolve_source, _write_srt
 
 
@@ -174,8 +175,9 @@ def _build_ffmpeg(job_dir: Path, req: EditJob, v, a, length: float | None, width
         raise HTTPException(400, "Nguồn không có hình để xuất mp4, hãy chọn xuất âm thanh.")
     burn = bool(req.subtitles and req.subtitles.mode == "burn")
     soft = bool(req.subtitles and req.subtitles.mode == "soft")
-    if burn and "subtitles" not in _ffmpeg_filters():
-        raise HTTPException(400, "ffmpeg trên máy chưa hỗ trợ phụ đề cứng (thiếu libass). Hãy chọn phụ đề mềm hoặc xuất file .srt riêng.")
+    overlay = burn and burnsub.available()      # ưu tiên tự vẽ bằng Pillow: không cần libass, có tuỳ chỉnh kiểu chữ
+    if burn and not overlay and "subtitles" not in _ffmpeg_filters():
+        raise HTTPException(400, "Máy chưa đốt được phụ đề cứng (thiếu Pillow và libass của ffmpeg). Hãy chọn phụ đề mềm hoặc xuất file .srt riêng.")
 
     # Đầu vào phụ: logo rồi phụ đề mềm
     logo_idx = sub_idx = None
@@ -190,6 +192,16 @@ def _build_ffmpeg(job_dir: Path, req: EditJob, v, a, length: float | None, width
         if soft:
             cmd += ["-i", str(srt)]
             sub_idx, n = n, n + 1
+    ov_idx = None
+    if overlay and req.subtitles and not sidecar:
+        if not width or not height:
+            raise HTTPException(400, "Không đọc được kích thước hình để đốt phụ đề")
+        lst, count = burnsub.render_overlay(req.subtitles.cues, req.subtitles.style or SubStyle(), width, height,
+                                            job_dir / "ov", req.start, length)
+        if not count:
+            raise HTTPException(400, "Không có dòng phụ đề nào nằm trong đoạn đã chọn")
+        cmd += ["-f", "concat", "-safe", "0", "-i", str(lst)]
+        ov_idx, n = n, n + 1
 
     # Bộ lọc hình: (che chữ gốc) rồi (đốt phụ đề) rồi (chèn logo); không có thì chép/mã hoá thẳng
     steps, src = [], "[0:v:0]"
@@ -199,7 +211,10 @@ def _build_ffmpeg(job_dir: Path, req: EditJob, v, a, length: float | None, width
         for i, r in enumerate(req.regions):
             steps.append(_region_filter(r, i, src, width, height, req.start, length))
             src = f"[r{i}]"
-    if burn:
+    if overlay and ov_idx is not None:
+        steps.append(f"{src}[{ov_idx}:v]overlay=0:0:eof_action=pass[bg]")
+        src = "[bg]"
+    elif burn:
         steps.append(f"{src}subtitles=subs.srt[bg]")
         src = "[bg]"
     if req.logo:

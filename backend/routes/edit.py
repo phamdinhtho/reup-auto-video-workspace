@@ -16,7 +16,8 @@ from backend.schemas import ComposeJob, DetectRegions, EditJob
 from backend.services.detect import detect_regions
 from backend.services.dub import srt_locale
 from backend.services.editor import EDIT_IMAGE_EXTS, EDIT_UPLOAD_EXTS, EDIT_UPLOAD_MAX, _build_compose, _build_ffmpeg, _run_edit_job
-from backend.services.jobs import EDITOR_ENABLED, EDIT_DIR, _edit_cleanup, _edit_jobs, _edit_lock, _edit_uploads, _ffmpeg_filters, _probe, _require_editor, _resolve_source, _upload_from_file, _write_srt
+from backend.services import burnsub
+from backend.services.jobs import EDITOR_ENABLED, EDIT_DIR, _edit_cleanup, _edit_jobs, _edit_lock, _edit_uploads, _can_burn, _ffmpeg_filters, _probe, _require_editor, _resolve_source, _upload_from_file, _write_srt
 
 
 router = APIRouter()
@@ -26,7 +27,9 @@ router = APIRouter()
 async def api_edit_status():
     return {
         "enabled": EDITOR_ENABLED,
-        "burn": EDITOR_ENABLED and "subtitles" in _ffmpeg_filters(),   # đốt phụ đề cần libass
+        "burn": EDITOR_ENABLED and _can_burn(),   # đốt phụ đề: tự vẽ bằng Pillow hoặc libass của ffmpeg
+        "burn_engine": ("overlay" if burnsub.available() else "libass" if "subtitles" in _ffmpeg_filters() else None) if EDITOR_ENABLED else None,
+        "burn_fonts": burnsub.available_fonts() if EDITOR_ENABLED else [],
     }
 
 
@@ -174,7 +177,8 @@ async def api_edit_create(req: EditJob):
     width = height = None
     if req.logo and v and req.logo.source.kind != "upload":
         raise HTTPException(400, "Logo phải là ảnh tải lên")
-    if (req.logo or req.regions) and v:
+    burn_sub = bool(req.subtitles and req.subtitles.mode == "burn")
+    if (req.logo or req.regions or burn_sub) and v:
         vinfo = v[2]
         if vinfo is None:                                   # nguồn là link: hỏi ffprobe để biết chiều rộng hình
             try:
@@ -187,7 +191,7 @@ async def api_edit_create(req: EditJob):
     job_dir = EDIT_DIR / "jobs" / jid
     job_dir.mkdir(parents=True, exist_ok=True)
     try:
-        cmd = _build_ffmpeg(job_dir, req, v, a, length, width, height)
+        cmd = await run_in_threadpool(_build_ffmpeg, job_dir, req, v, a, length, width, height)   # vẽ phụ đề có thể mất vài giây
     except HTTPException:
         shutil.rmtree(job_dir, ignore_errors=True)
         raise

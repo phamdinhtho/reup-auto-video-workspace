@@ -65,11 +65,30 @@ class EditSource(BaseModel):
     track: Literal["video", "audio"] = "video"       # chỉ dùng với library: "audio" = file tiếng của mục lưu tách riêng
 
 
+_HEX = r"^#[0-9A-Fa-f]{6}$"
+
+
+class SubStyle(BaseModel):
+    """Kiểu phụ đề cứng (xem services/burnsub.py). Tên font phải khớp FONT_FILES ở đó (schemas không import service)."""
+    font: Literal["Arial", "Arial Black", "Verdana", "Tahoma", "Georgia", "Times New Roman", "Trebuchet MS"] = "Arial"
+    size: float = Field(5.5, ge=2, le=12)             # % cạnh ngắn của khung hình
+    color: str = Field("#FFFFFF", pattern=_HEX)
+    outline_color: str = Field("#000000", pattern=_HEX)
+    outline: float = Field(2.0, ge=0, le=6)
+    box: bool = False                                  # nền hộp phía sau chữ
+    box_color: str = Field("#000000", pattern=_HEX)
+    box_opacity: float = Field(0.6, ge=0, le=1)
+    bold: bool = True
+    position: Literal["bottom", "middle", "top"] = "bottom"
+    margin: float = Field(6.0, ge=0, le=40)            # % chiều cao, tính từ mép trên/dưới
+
+
 class EditSubtitles(BaseModel):
     mode: Literal["soft", "burn", "file"] = "soft"     # nhúng mềm / đốt lên hình / xuất file .srt riêng
     lang: str = "vi"
     facebook_name: bool = False  # đặt tên file .srt theo chuẩn Facebook (vi_VN, en_US...)
     cues: list[list]            # [bắt đầu (giây), độ dài (giây), nội dung]
+    style: SubStyle | None = None   # chỉ dùng khi mode == "burn"
 
 
 class EditLogo(BaseModel):
@@ -144,6 +163,7 @@ class DubJob(BaseModel):
     export_srt: bool = True                 # xuất file .srt từng ngôn ngữ (tắt thì không đưa vào kết quả và file zip)
     srt_facebook: bool = False              # đặt tên file .srt theo chuẩn Facebook: <tên>.vi_VN.srt
     burn_subs: bool = False                 # khi render: đốt phụ đề của ngôn ngữ đầu tiên lên hình
+    sub_style: SubStyle | None = None       # kiểu chữ của phụ đề cứng (mặc định nếu không gửi)
     duration: float | None = None
     name: str = "video"
     meta: dict | None = None                # ngữ cảnh do frontend gửi kèm (lưu cùng tác vụ để mở lại trang vẫn dựng được kết quả)

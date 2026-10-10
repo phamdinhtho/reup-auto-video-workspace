@@ -12,7 +12,8 @@ import threading
 import wave
 import zipfile
 
-from backend.schemas import DubJob
+from backend.schemas import DubJob, SubStyle
+from backend.services import burnsub
 from backend.services.jobs import FFMPEG, _check_cancel, _edit_jobs, _purge_job, _save_job, _ffmpeg_filters, _ffmpeg_in, _probe, _run_proc, _srt_time
 from backend.services.stt import _transcribe
 from backend.services.translate import translate_texts
@@ -359,9 +360,25 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False) -> None:
                 cmd += ["-i", str(m4a)]
             # Render: tiếng lồng đứng trước (mặc định), tiếng gốc xếp sau (trừ video gốc tiếng Việt); bình thường thì ngược lại
             burn = req.render and req.burn_subs and done_tracks
-            if burn and "subtitles" not in _ffmpeg_filters():
-                raise RuntimeError("ffmpeg trên máy chưa hỗ trợ phụ đề cứng (thiếu libass).")
-            if burn:
+            ov_idx = None
+            if burn and burnsub.available():           # tự vẽ phụ đề bằng Pillow: không cần libass, có tuỳ chỉnh kiểu chữ
+                vinfo = v[2] or _probe(str(v[0]))
+                if not vinfo.get("width") or not vinfo.get("height"):
+                    raise RuntimeError("Không đọc được kích thước hình để đốt phụ đề.")
+                job["stage"] = "Đang vẽ phụ đề..."
+                lst, count = burnsub.render_overlay(burnsub.parse_srt(job_dir / f"{done_tracks[0][0]}.srt"),
+                                                    req.sub_style or SubStyle(), vinfo["width"], vinfo["height"], job_dir / "ov")
+                _check_cancel(job)
+                if count:
+                    cmd += ["-f", "concat", "-safe", "0", "-i", str(lst)]
+                    ov_idx = n + len(done_tracks)      # sau các đầu vào tiếng lồng
+                else:
+                    burn = False                       # không có dòng phụ đề nào để đốt
+            elif burn and "subtitles" not in _ffmpeg_filters():
+                raise RuntimeError("Máy chưa đốt được phụ đề cứng (thiếu Pillow và libass của ffmpeg).")
+            if burn and ov_idx is not None:
+                cmd += ["-filter_complex", f"[0:v:0][{ov_idx}:v]overlay=0:0:eof_action=pass[vout]", "-map", "[vout]"]
+            elif burn:
                 style = "FontSize=18,Outline=2,Shadow=0,MarginV=24"
                 cmd += ["-filter_complex", f"[0:v:0]subtitles={done_tracks[0][0]}.srt:force_style='{style}'[vout]", "-map", "[vout]"]
             else:

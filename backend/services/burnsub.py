@@ -1,0 +1,193 @@
+"""Đốt phụ đề cứng không cần libass: tự vẽ từng dòng phụ đề thành ảnh PNG trong suốt bằng Pillow, ghép thành
+một luồng (concat demuxer) rồi để ffmpeg chồng lên hình bằng bộ lọc overlay.
+
+Dùng khi ffmpeg thiếu libass (bản Homebrew gọn không có). Kiểu chữ (font, cỡ, màu, viền, nền, vị trí) do
+`SubStyle` quyết định, font tên cố định trong FONT_FILES nên không nhận tên font hay đường dẫn từ trình duyệt.
+Pillow import lười (chỉ có trong requirements-local.txt). Không có libraqm nên chữ Ả Rập/Hindi có thể không nối nét.
+"""
+
+import importlib.util
+from pathlib import Path
+
+# tên hiển thị -> (file thường, file đậm); chỉ chọn các font có đủ dấu tiếng Việt
+FONT_FILES = {
+    "Arial": ("Arial.ttf", "Arial Bold.ttf"),
+    "Arial Black": ("Arial Black.ttf", None),
+    "Verdana": ("Verdana.ttf", "Verdana Bold.ttf"),
+    "Tahoma": ("Tahoma.ttf", "Tahoma Bold.ttf"),
+    "Georgia": ("Georgia.ttf", "Georgia Bold.ttf"),
+    "Times New Roman": ("Times New Roman.ttf", "Times New Roman Bold.ttf"),
+    "Trebuchet MS": ("Trebuchet MS.ttf", "Trebuchet MS Bold.ttf"),
+}
+FONT_DIRS = (
+    "/System/Library/Fonts/Supplemental", "/Library/Fonts", "/System/Library/Fonts",
+    "/usr/share/fonts/truetype/msttcorefonts", "/usr/share/fonts/truetype/dejavu", "/usr/share/fonts/dejavu",
+)
+FALLBACK_FONTS = ("DejaVuSans.ttf", "DejaVuSans-Bold.ttf")
+MAX_CUES = 1500
+
+
+def _find(filename: str):
+    for d in FONT_DIRS:
+        p = Path(d) / filename
+        if p.is_file():
+            return str(p)
+    return None
+
+
+def font_path(name: str, bold: bool):
+    """(đường dẫn font, cần đậm giả bằng viền) cho tên font cho phép; font không có thì rơi về DejaVu."""
+    regular, bold_file = FONT_FILES.get(name, FONT_FILES["Arial"])
+    if bold and bold_file and (p := _find(bold_file)):
+        return p, False
+    if p := _find(regular):
+        return p, bool(bold)
+    if bold and (p := _find(FALLBACK_FONTS[1])):
+        return p, False
+    return _find(FALLBACK_FONTS[0]), bool(bold)
+
+
+def available_fonts() -> list:
+    return [n for n, (reg, _) in FONT_FILES.items() if _find(reg)]
+
+
+def available() -> bool:
+    """Có thể tự vẽ phụ đề: Pillow cài sẵn và tìm được ít nhất một font."""
+    if importlib.util.find_spec("PIL") is None:
+        return False
+    return bool(available_fonts()) or bool(_find(FALLBACK_FONTS[0]))
+
+
+def _rgb(hex_color: str) -> tuple:
+    h = (hex_color or "#FFFFFF").lstrip("#")
+    return int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+
+
+def _wrap(draw, text: str, font, max_w: int, stroke: int) -> list:
+    """Ngắt dòng theo độ rộng: theo từ, từ quá dài (tiếng Trung, không có dấu cách) thì ngắt theo ký tự."""
+    def width(s):
+        return draw.textlength(s, font=font) + 2 * stroke
+    lines = []
+    for para in text.replace("\r", "").split("\n"):
+        words, cur = para.split(" "), ""
+        for w in words:
+            trial = (cur + " " + w).strip()
+            if width(trial) <= max_w or not cur:
+                cur = trial
+            else:
+                lines.append(cur)
+                cur = w
+            while width(cur) > max_w and len(cur) > 1:    # từ dài hơn một dòng
+                k = len(cur)
+                while k > 1 and width(cur[:k]) > max_w:
+                    k -= 1
+                lines.append(cur[:k])
+                cur = cur[k:]
+        lines.append(cur)
+    return [ln for ln in lines if ln.strip()] or [""]
+
+
+def parse_srt(path: Path) -> list:
+    """Đọc file .srt thành [[bắt đầu, độ dài, chữ], ...] (giây)."""
+    import re
+
+    def sec(h, m, s, ms):
+        return int(h) * 3600 + int(m) * 60 + int(s) + int(ms.ljust(3, "0")[:3]) / 1000
+    cues = []
+    text = Path(path).read_text(encoding="utf-8", errors="ignore").replace("\r", "")
+    for block in re.split(r"\n{2,}", text.strip()):
+        lines = block.split("\n")
+        for i, ln in enumerate(lines):
+            m = re.match(r"\s*(\d+):(\d+):(\d+)[,.](\d+)\s*-->\s*(\d+):(\d+):(\d+)[,.](\d+)", ln)
+            if m:
+                s, e = sec(*m.groups()[:4]), sec(*m.groups()[4:])
+                body = re.sub(r"<[^>]+>", "", " ".join(lines[i + 1:])).strip()
+                if body and e > s:
+                    cues.append([s, e - s, body])
+                break
+    return cues
+
+
+def render_overlay(cues: list, style, width: int, height: int, out_dir: Path, start: float = 0.0, length=None):
+    """Vẽ phụ đề thành ảnh và trả đường dẫn file danh sách concat (ffmpeg: -f concat -safe 0 -i <file>).
+    cues: [[bắt đầu, độ dài, chữ], ...] tính theo giây của video nguồn; start/length: đoạn được cắt.
+    Trả (list_path, số dòng) hoặc (None, 0) nếu không có dòng nào nằm trong đoạn."""
+    from PIL import Image, ImageDraw, ImageFont
+
+    width, height = max(int(width), 16), max(int(height), 16)
+    px = max(10, round(min(width, height) * style.size / 100))
+    stroke = round(px * style.outline * 0.04)
+    path, fake_bold = font_path(style.font, style.bold)
+    if not path:
+        raise RuntimeError("Không tìm thấy font để vẽ phụ đề.")
+    font = ImageFont.truetype(path, px)
+    if fake_bold:
+        stroke = max(stroke, 1)
+    fill, edge = _rgb(style.color), _rgb(style.outline_color)
+    box_rgba = (*_rgb(style.box_color), round(min(max(style.box_opacity, 0), 1) * 255))
+    pad = round(px * 0.35)
+    max_w = int(width * 0.9) - (2 * pad if style.box else 0)
+
+    items = []
+    for cue in cues[:MAX_CUES]:
+        try:
+            s, d, text = float(cue[0]) - start, max(float(cue[1]), 1.0), str(cue[2]).strip()
+        except (TypeError, ValueError, IndexError):
+            continue
+        e = s + d
+        if not text or e <= 0 or (length is not None and s >= length):
+            continue
+        s = max(s, 0.0)
+        if length is not None:
+            e = min(e, length)
+        if e > s:
+            items.append([s, e, text])
+    items.sort(key=lambda c: c[0])
+    for a, b in zip(items, items[1:]):          # dòng chồng nhau: cắt dòng trước cho đến khi dòng sau bắt đầu
+        if a[1] > b[0]:
+            a[1] = b[0]
+    items = [c for c in items if c[1] - c[0] > 0.02]
+    if not items:
+        return None, 0
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    gap = out_dir / "gap.png"
+    Image.new("RGBA", (width, height), (0, 0, 0, 0)).save(gap, compress_level=1)
+    lines_out = ["ffconcat version 1.0"]
+    t = 0.0
+    probe = ImageDraw.Draw(Image.new("RGBA", (8, 8)))
+    ascent, descent = font.getmetrics()
+    line_h = ascent + descent + stroke
+    margin = round(height * style.margin / 100)
+    for n, (s, e, text) in enumerate(items):
+        if s > t + 0.001:
+            lines_out += ["file gap.png", f"duration {s - t:.3f}"]
+        img = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+        draw = ImageDraw.Draw(img)
+        lines = _wrap(probe, text, font, max_w, stroke)
+        block_h = line_h * len(lines)
+        if style.position == "top":
+            y0 = margin
+        elif style.position == "middle":
+            y0 = (height - block_h) // 2
+        else:
+            y0 = height - margin - block_h
+        y0 = max(0, min(y0, height - block_h))
+        if style.box:
+            bw = max(probe.textlength(ln, font=font) for ln in lines) + 2 * pad
+            x0 = (width - bw) / 2
+            draw.rounded_rectangle([x0, y0 - pad // 2, x0 + bw, y0 + block_h + pad // 2], radius=round(px * 0.25), fill=box_rgba)
+        for i, ln in enumerate(lines):
+            w = probe.textlength(ln, font=font)
+            draw.text(((width - w) / 2, y0 + i * line_h), ln, font=font, fill=fill,
+                      stroke_width=stroke, stroke_fill=edge)
+        name = f"c{n:04d}.png"
+        img.save(out_dir / name, compress_level=1)
+        lines_out += [f"file {name}", f"duration {e - s:.3f}"]
+        t = e
+    if length is not None and length > t + 0.001:
+        lines_out += ["file gap.png", f"duration {length - t:.3f}"]
+    lines_out.append("file gap.png" if length is not None and length > t + 0.001 else f"file c{len(items) - 1:04d}.png")
+    lst = out_dir / "subs.ffconcat"
+    lst.write_text("\n".join(lines_out) + "\n", encoding="utf-8")
+    return lst, len(items)

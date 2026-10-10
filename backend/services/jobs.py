@@ -67,6 +67,12 @@ def _ffmpeg_filters() -> set:
     return _filters_cache
 
 
+def _can_burn() -> bool:
+    """Đốt phụ đề cứng được: tự vẽ bằng Pillow (không cần libass) hoặc ffmpeg có libass."""
+    from backend.services import burnsub
+    return burnsub.available() or "subtitles" in _ffmpeg_filters()
+
+
 def _probe(src: str) -> dict:
     """Đọc thông tin file bằng ffprobe: thời lượng, có hình/tiếng, tên codec."""
     out = subprocess.run(
