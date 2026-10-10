@@ -378,6 +378,7 @@ footer { margin-top: 36px; text-align: center; color: var(--muted); font-size: 1
 .pbtns { display: flex; gap: 6px; flex-wrap: wrap; }
 #p-videos { display: none; margin-top: 10px; border-top: 1px solid var(--border); padding-top: 16px; }
 #p-title { font-size: 17px; word-break: break-word; }
+#p-more-wrap { display: none; margin-top: 20px; text-align: center; }
 
 /* ---------- Thanh tiến trình ---------- */
 .pbar { margin: 0 0 14px; }

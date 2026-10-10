@@ -8,7 +8,7 @@ from fastapi.concurrency import run_in_threadpool
 
 from backend.schemas import ProfileCreate
 from backend.services.platforms import detect_platform
-from backend.services.profiles import PROFILES_MAX, PROFILE_LIST_UNSUPPORTED, PROFILE_VIDEOS_MAX, _load_profiles, _profiles_lock, _save_profiles, fetch_profile_info, list_profile_videos, normalize_profile_url
+from backend.services.profiles import PROFILES_MAX, PROFILE_LIST_UNSUPPORTED, PROFILE_OFFSET_MAX, PROFILE_VIDEOS_MAX, _load_profiles, _profiles_lock, _save_profiles, fetch_profile_info, list_profile_videos, normalize_profile_url
 
 
 router = APIRouter()
@@ -69,7 +69,11 @@ async def api_profiles_delete(pid: str):
 
 
 @router.get("/api/profiles/{pid}/videos")
-async def api_profile_videos(pid: str, limit: int = Query(12, ge=1, le=PROFILE_VIDEOS_MAX)):
+async def api_profile_videos(
+    pid: str,
+    limit: int = Query(12, ge=1, le=PROFILE_VIDEOS_MAX),
+    offset: int = Query(0, ge=0, le=PROFILE_OFFSET_MAX),
+):
     profile = next((p for p in _load_profiles() if p.get("id") == pid), None)
     if not profile:
         raise HTTPException(404, "Không tìm thấy profile")
@@ -78,7 +82,8 @@ async def api_profile_videos(pid: str, limit: int = Query(12, ge=1, le=PROFILE_V
     if detect_platform(profile.get("url", "")) != profile.get("platform"):   # file bị sửa tay
         raise HTTPException(400, "Profile không hợp lệ")
     try:
-        items = await run_in_threadpool(list_profile_videos, profile, limit)
+        items = await run_in_threadpool(list_profile_videos, profile, limit, offset)
     except Exception as e:
         raise HTTPException(422, f"Không lấy được video của kênh: {e}")
-    return {"profile": profile, "items": items}
+    # Đủ một lô nghĩa là có thể còn video; chưa tới trần thì giao diện hiện nút "Xem thêm"
+    return {"profile": profile, "items": items, "has_more": len(items) >= limit and offset + limit <= PROFILE_OFFSET_MAX}

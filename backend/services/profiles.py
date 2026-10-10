@@ -3,7 +3,9 @@
 import json
 import os
 from pathlib import Path
+import re
 import threading
+import time
 from urllib.parse import urlparse
 
 from fastapi import HTTPException
@@ -25,6 +27,7 @@ PROFILES_FILE = Path(
 PROFILES_MAX = 200
 
 PROFILE_VIDEOS_MAX = 24
+PROFILE_OFFSET_MAX = 480   # trần vị trí bắt đầu khi "Xem thêm" (mỗi lô tối đa PROFILE_VIDEOS_MAX)
 
 PROFILE_LIST_UNSUPPORTED = {
     "Bilibili": "Bilibili chưa hỗ trợ xem video của kênh: API danh sách video bị chặn (412).",
@@ -33,6 +36,12 @@ PROFILE_LIST_UNSUPPORTED = {
 }
 
 _profiles_lock = threading.Lock()
+
+# TikTok thỉnh thoảng không trả được "secondary user ID" (lỗi chập chờn của trang hồ sơ). ID này
+# cố định theo kênh nên nhớ lại sau lần thành công và dùng "tiktokuser:<id>" cho các lần sau.
+_tiktok_sec_uids: dict = {}
+_SEC_UID_RE = re.compile(r"^[\w.-]{20,200}$")
+_LIST_ATTEMPTS = 3   # số lần thử cho TikTok khi trang hồ sơ không lấy được
 
 
 def _load_profiles() -> list:
@@ -118,25 +127,49 @@ def fetch_profile_info(platform: str, url: str) -> dict:
     }
 
 
-def list_profile_videos(profile: dict, limit: int) -> list:
+def list_profile_videos(profile: dict, limit: int, offset: int = 0) -> list:
     platform = profile["platform"]
     url = profile["url"]
     opts = {
         "quiet": True,
         "skip_download": True,
         "extract_flat": True,
-        "playlistend": limit,
+        "playlist_items": f"{offset + 1}-{offset + limit}",   # đánh số từ 1
         "cachedir": False,
         **cookie_opts(platform),
     }
-    with yt_dlp.YoutubeDL(opts) as ydl:
-        info = ydl.extract_info(url + "/videos" if platform == "YouTube" else url, download=False)
+    target = url + "/videos" if platform == "YouTube" else url
+    sec_uid = _tiktok_sec_uids.get(url) if platform == "TikTok" else None
+    if sec_uid:
+        target = "tiktokuser:" + sec_uid
+    attempts = _LIST_ATTEMPTS if platform == "TikTok" else 1
+    for n in range(attempts):
+        try:
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                info = ydl.extract_info(target, download=False)
+            break
+        except yt_dlp.utils.DownloadError:
+            if sec_uid:   # ID đã nhớ không dùng được nữa: bỏ đi, thử lại bằng link kênh
+                _tiktok_sec_uids.pop(url, None)
+                sec_uid, target = None, url
+            if n == attempts - 1:
+                raise
+            time.sleep(1.5)
+
+    handle = ""
+    if platform == "TikTok":
+        found = str(info.get("id") or "")
+        if _SEC_UID_RE.match(found):   # id của danh sách chính là secUid
+            _tiktok_sec_uids[url] = found
+            handle = urlparse(url).path.strip("/").lstrip("@")
 
     items = []
     for e in info.get("entries") or []:
         vid, link = e.get("id"), e.get("url") or e.get("webpage_url")
         if not vid or not link:
             continue
+        if handle and sec_uid:   # tiktokuser:<secUid> dựng link theo secUid; đổi lại thành tên kênh
+            link = link.replace("/@" + sec_uid + "/", "/@" + handle + "/")
         if platform == "YouTube":
             thumb = f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg"
         else:

@@ -73,7 +73,7 @@ Dữ liệu lưu trong **file JSON cục bộ** `data/profiles.json` (đường 
 | `GET /api/profiles` | Danh sách profile |
 | `POST /api/profiles` | Lưu kênh: `{ url, name?, avatar? }`; link phải là link kênh, không phải link video; trùng link thì trả lại profile cũ |
 | `DELETE /api/profiles/{id}` | Xoá profile |
-| `GET /api/profiles/{id}/videos?limit=` | Video mới nhất của kênh (mặc định 12, tối đa 24), cùng dạng với `/api/discover` |
+| `GET /api/profiles/{id}/videos?limit=&offset=` | Video mới nhất của kênh (`limit` mặc định 12, tối đa 24; `offset` từ 0, tối đa 480), cùng dạng với `/api/discover`, kèm `has_more`. Giao diện lấy 18 video mỗi lần, nút "Xem thêm" gọi tiếp với `offset` bằng số video đã có |
 
 Link kênh hợp lệ: YouTube `/@tên`, `/channel/ID`, `/c/tên`, `/user/tên`; TikTok `/@tên`; Douyin `/user/ID`; Bilibili `space.bilibili.com/ID`; Facebook trang cá nhân (không phải link video/reel).
 
