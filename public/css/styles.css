@@ -832,3 +832,11 @@ dialog { border-radius: 14px; }
   .ov-stats { grid-template-columns: 1fr 1fr; }
   .ov-stat .n { font-size: 22px; }
 }
+@media (max-width: 820px) {
+  #result > .thumb-box.portrait { height: 300px; }
+}
+@media (max-width: 560px) {
+  .grid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
+  .vact { flex-direction: column; }
+  .ov-recent .grid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+}
