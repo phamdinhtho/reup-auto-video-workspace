@@ -23,7 +23,7 @@ import yt_dlp
 from yt_dlp.networking import Request
 
 from backend.config import BILIBILI_UA, ROOT
-from backend.services.analyze import analyze_or_raise
+from backend.services.analyze import DESCRIPTION_MAX, analyze_or_raise
 from backend.services.platforms import detect_platform
 
 
@@ -195,6 +195,33 @@ def public_item(item: dict) -> dict:
     }
 
 
+def item_detail(item_id: str) -> dict | None:
+    """Một mục kèm mô tả (không đưa mô tả vào danh sách để /api/library gọn)."""
+    item = get_item(item_id)
+    if not item:
+        return None
+    return {**public_item(item), "description": item.get("description") or ""}
+
+
+def source_path(item_id: str, track: str = "video") -> tuple:
+    """(đường dẫn file, đuôi) của một mục trong kho dùng làm nguồn xử lý. Chỉ tra theo mã mục trong chỉ mục;
+    đường dẫn luôn qua _inside, không nhận đường dẫn từ trình duyệt."""
+    require_library()
+    item = get_item(item_id)
+    if not item:
+        raise HTTPException(404, "Không tìm thấy video trong kho, hãy chọn lại.")
+    if track == "audio":
+        path = _audio_path(item)
+        ext = item.get("audio_ext") or "m4a"
+        if path is None:
+            raise HTTPException(400, "Mục này không có file tiếng riêng.")
+    else:
+        path, ext = _file_path(item), item.get("ext") or "mp4"
+    if not path.is_file():
+        raise HTTPException(404, "File không còn trong thư mục kho, hãy xoá mục này và lưu lại.")
+    return str(path), ext
+
+
 def list_items() -> list:
     with _index_lock:
         items = _load_index()
@@ -355,6 +382,7 @@ def _run_job(job_id: str, url: str, platform: str, key: str) -> None:
                 "id": item_id, "key": key, "url": url, "platform": platform,
                 "title": (data.get("title") or "")[:300], "channel": (data.get("channel") or "")[:120],
                 "channel_url": (data.get("channel_url") or "")[:300] or None,
+                "description": (data.get("description") or "")[:DESCRIPTION_MAX],
                 "duration": data.get("duration"), "height": data.get("download_height"),
                 "ext": ext, "audio_rel": audio_rel, "audio_ext": audio_ext, "rel": rel, "thumb_rel": thumb_path.relative_to(LIBRARY_DIR).as_posix() if has_thumb else None,
                 "size": size,

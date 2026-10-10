@@ -60,8 +60,9 @@ class ProfileCreate(BaseModel):
 
 
 class EditSource(BaseModel):
-    kind: Literal["token", "upload"]
-    ref: str
+    kind: Literal["token", "upload", "library"]
+    ref: str                                         # token: mã/URL tải đã đăng ký; upload: mã file; library: mã mục trong kho
+    track: Literal["video", "audio"] = "video"       # chỉ dùng với library: "audio" = file tiếng của mục lưu tách riêng
 
 
 class EditSubtitles(BaseModel):

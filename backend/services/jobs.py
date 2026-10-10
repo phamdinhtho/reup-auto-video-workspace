@@ -127,6 +127,10 @@ def _resolve_source(src: EditSource | None):
     """Trả (đường dẫn hoặc URL, đuôi file, thông tin probe hoặc None); lỗi nếu mã không hợp lệ."""
     if src is None:
         return None
+    if src.kind == "library":
+        from backend.services import library as lib      # nhập muộn: library không phụ thuộc jobs, tránh vòng
+        path, ext = lib.source_path(src.ref, src.track)
+        return path, ext, None
     if src.kind == "upload":
         with _edit_lock:
             up = _edit_uploads.get(src.ref)

@@ -132,6 +132,15 @@ async def api_library_thumb(item_id: str):
     return FileResponse(thumb, media_type="image/jpeg")
 
 
+@router.get("/api/library/{item_id}")
+async def api_library_item(item_id: str):
+    lib.require_library()
+    item = lib.item_detail(item_id)
+    if not item:
+        raise HTTPException(404, "Không tìm thấy mục trong kho")
+    return item
+
+
 @router.delete("/api/library/{item_id}")
 async def api_library_delete(item_id: str):
     lib.require_library()
