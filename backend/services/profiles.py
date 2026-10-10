@@ -34,13 +34,7 @@ PROFILE_LIST_UNSUPPORTED = {
     "Facebook": "Facebook chưa hỗ trợ xem video của trang: yt-dlp không lấy được danh sách video.",
 }
 
-# Nền tảng xem được danh sách nhưng chưa tải được video về kho (dùng cho crawl kênh và lịch).
-PROFILE_SAVE_UNSUPPORTED = {
-    **PROFILE_LIST_UNSUPPORTED,
-    "Bilibili": "Bilibili chưa lưu được video vào kho: chỉ có luồng hình và tiếng tách riêng.",
-}
-
-BILIBILI_PAGE = 30   # cỡ trang cố định của API danh sách video kênh (đã thử, 30 chạy ổn)
+BILIBILI_PS = 30   # số video mỗi lần gọi API danh sách kênh Bilibili: chỉ cỡ này đã chạy được (ps lớn hơn và pn bị 412)
 
 _profiles_lock = threading.Lock()
 
@@ -138,7 +132,9 @@ def _list_bilibili_videos(profile: dict, limit: int, offset: int) -> list:
     """Video mới nhất của một kênh Bilibili qua API công khai `recArchivesByKeywords` (không cần ký wbi).
 
     API `space/arc/search` bị chặn 412 nếu không đăng nhập; endpoint này trả danh sách không cần cookie,
-    chỉ cần `buvid` ẩn danh như bên Khám phá. Phân trang theo trang cố định BILIBILI_PAGE rồi cắt đúng đoạn.
+    chỉ cần `buvid` ẩn danh như bên Khám phá. Thử thực tế: `pn` (trang 2 trở đi) và `ps` lớn hơn 30 đều bị
+    412 nên chỉ lấy đúng một lần BILIBILI_PS video mới nhất rồi cắt đoạn cần dùng (offset từ 30 trở đi trả
+    rỗng). Gọi dồn dập sẽ bị Bilibili tạm chặn vài chục phút.
     """
     from backend.services.discover import _bilibili_json   # nhập muộn: dùng chung cách gọi API Bilibili
 
@@ -146,30 +142,20 @@ def _list_bilibili_videos(profile: dict, limit: int, offset: int) -> list:
     if not mid.isdigit():
         raise RuntimeError("Link kênh Bilibili không hợp lệ")
     opts = {"quiet": True, "cachedir": False, **cookie_opts("bilibili")}
-    first, last = offset // BILIBILI_PAGE, (offset + limit - 1) // BILIBILI_PAGE
-    raw = []
     with yt_dlp.YoutubeDL(opts) as ydl:
         cookie = ""
         if not any(k in opts for k in ("cookiefile", "cookiesfrombrowser")):
             ids = _bilibili_json(ydl, "https://api.bilibili.com/x/frontend/finger/spi")
             cookie = f"buvid3={ids['b_3']}; buvid4={ids['b_4']}"
-        for page in range(first, last + 1):
-            if page > first:
-                time.sleep(1)   # nghỉ giữa các trang để không bị Bilibili chặn (412)
-            query = urlencode({"mid": mid, "keywords": "", "ps": BILIBILI_PAGE, "pn": page + 1})
-            try:
-                data = _bilibili_json(ydl, "https://api.bilibili.com/x/series/recArchivesByKeywords?" + query, cookie)
-            except yt_dlp.utils.DownloadError as e:
-                if "412" in str(e):
-                    raise RuntimeError("Bilibili đang tạm chặn truy cập (412), hãy thử lại sau vài phút") from e
-                raise
-            archives = data.get("archives") or []
-            raw.extend(archives)
-            if len(archives) < BILIBILI_PAGE:
-                break
-    start = offset - first * BILIBILI_PAGE
+        query = urlencode({"mid": mid, "keywords": "", "ps": BILIBILI_PS})
+        try:
+            data = _bilibili_json(ydl, "https://api.bilibili.com/x/series/recArchivesByKeywords?" + query, cookie)
+        except Exception as e:
+            if "412" in str(e):
+                raise RuntimeError("Bilibili đang tạm chặn truy cập (412), hãy thử lại sau vài chục phút") from e
+            raise
     items = []
-    for a in raw[start:start + limit]:
+    for a in (data.get("archives") or [])[offset:offset + limit]:
         bvid = a.get("bvid")
         if not bvid:
             continue

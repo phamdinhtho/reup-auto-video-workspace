@@ -3,7 +3,9 @@
 Chỉ nguồn do chính server phân tích ra (qua detect_platform + analyze_video) được tải về kho; không nhận
 URL CDN hay đường dẫn tuỳ ý từ trình duyệt. File xếp trong thư mục dễ đọc: <Nền tảng>/<Kênh>/<tiêu đề>.mp4
 (ảnh xem trước cùng tên .jpg); đường dẫn tương đối nằm trong index.json (`rel`), tên do server tự dựng từ
-dữ liệu phân tích. Đặt LIBRARY=0 để tắt, LIBRARY_DIR để đổi thư mục.
+dữ liệu phân tích. Video chỉ có hình và tiếng tách riêng (Bilibili, YouTube chất lượng cao) được lưu thành
+hai file `<tiêu đề> (hình).mp4` + `<tiêu đề> (tiếng).m4a`, không ghép: bước xử lý sau này tự ghép/lồng tiếng.
+Đặt LIBRARY=0 để tắt, LIBRARY_DIR để đổi thư mục.
 """
 
 import json
@@ -161,6 +163,15 @@ def _file_path(item: dict) -> Path:
     return p if _inside(p) else LIBRARY_DIR / "__invalid__"        # chỉ mục bị sửa tay trỏ ra ngoài kho thì coi như mất file
 
 
+def _audio_path(item: dict) -> Path | None:
+    """File tiếng của mục lưu tách riêng (None nếu mục là file gộp sẵn)."""
+    rel = item.get("audio_rel")
+    if not rel:
+        return None
+    p = LIBRARY_DIR / rel
+    return p if _inside(p) else LIBRARY_DIR / "__invalid__"
+
+
 def _thumb_path(item: dict) -> Path | None:
     rel = item.get("thumb_rel")
     if not rel:
@@ -172,13 +183,15 @@ def _thumb_path(item: dict) -> Path | None:
 def public_item(item: dict) -> dict:
     """Mục gửi về trình duyệt: không lộ đường dẫn trên đĩa."""
     p = _file_path(item)
+    ap = _audio_path(item)
     return {
         "id": item["id"], "key": item["key"], "url": item["url"], "title": item.get("title"),
         "platform": item.get("platform"), "channel": item.get("channel"), "channel_url": item.get("channel_url"),
         "duration": item.get("duration"), "height": item.get("height"), "ext": item.get("ext"),
         "size": item.get("size") or 0, "added_at": item.get("added_at"), "has_thumb": bool(item.get("thumb_rel")),
         "folder": Path(item["rel"]).parent.as_posix() if item.get("rel") else "",
-        "missing": not p.is_file(),
+        "split": bool(item.get("audio_rel")), "audio_ext": item.get("audio_ext"),
+        "missing": not p.is_file() or (ap is not None and not ap.is_file()),
     }
 
 
@@ -215,7 +228,7 @@ def delete_item(item_id: str) -> bool:
         item = next((i for i in items if i.get("id") == item_id), None)
         if not item:
             return False
-        for p in (_file_path(item), _thumb_path(item)):
+        for p in (_file_path(item), _audio_path(item), _thumb_path(item)):
             if p is not None:
                 try:
                     p.unlink()
@@ -267,9 +280,32 @@ def _fetch_thumb(url: str, dest: Path) -> bool:
         ydl.close()
 
 
+def _download_stream(url: str, headers: dict | None, dest: Path, job: dict, lo: int, hi: int) -> int:
+    """Tải một URL CDN về `dest` (file .part), cập nhật job["percent"] trong khoảng lo..hi; trả số byte đã tải."""
+    ydl = yt_dlp.YoutubeDL({"quiet": True, "cachedir": False, "socket_timeout": 30})
+    try:
+        up = _open(ydl, url, headers)   # TikTok cần cookie của phiên phân tích
+        total = int(up.headers.get("Content-Length") or 0)
+        done = 0
+        with open(dest, "wb") as f:
+            while chunk := up.read(256 * 1024):
+                if job["cancel"]:
+                    raise _Cancelled()
+                f.write(chunk)
+                done += len(chunk)
+                if total:
+                    job["percent"] = min(hi - 1, lo + round(done * (hi - lo) / total))
+        up.close()
+    finally:
+        ydl.close()
+    if done == 0:
+        raise RuntimeError("Nền tảng trả về file rỗng (link có thể gắn với IP/header).")
+    return done
+
+
 def _run_job(job_id: str, url: str, platform: str, key: str) -> None:
     job = _jobs[job_id]
-    part = None
+    parts = []   # file .part đang ghi dở: xoá hết khi lỗi/huỷ
     try:
         with _slots:
             if job["cancel"]:
@@ -277,41 +313,41 @@ def _run_job(job_id: str, url: str, platform: str, key: str) -> None:
             job["status"] = "analyzing"
             _, data = analyze_or_raise(url)
             direct = data.get("direct_url")
-            if not direct:
-                raise HTTPException(
-                    422,
-                    "Video này chỉ có hình và tiếng tách riêng (không có file gộp sẵn) nên chưa lưu vào kho được. "
-                    "Hãy dùng trang Tải video để tải riêng hình và tiếng.",
-                )
+            split = None if direct else data.get("split")
+            if not direct and not split:
+                raise HTTPException(422, "Video này không có luồng tải trực tiếp nên chưa lưu vào kho được.")
             job["title"] = data.get("title")
-            ext = re.sub(r"[^a-z0-9]", "", (data.get("ext") or "mp4").lower())[:5] or "mp4"
+            dl = data.get("_dl") or {}
             item_id = uuid.uuid4().hex[:12]
-            rel = _rel_for(platform, data.get("channel") or "", data.get("title") or "", ext, item_id)
+            title = data.get("title") or ""
+            audio_rel = audio_ext = None
+            if split:   # hình và tiếng riêng: lưu thành hai file, không ghép
+                ext = re.sub(r"[^a-z0-9]", "", (split["video"].get("ext") or "mp4").lower())[:5] or "mp4"
+                audio_ext = re.sub(r"[^a-z0-9]", "", (split["audio"].get("ext") or "m4a").lower())[:5] or "m4a"
+                short = _safe_name(title, "video", 66)   # chừa chỗ cho hậu tố, để không bị cắt mất khi tiêu đề dài
+                rel = _rel_for(platform, data.get("channel") or "", f"{short} (hình)", ext, item_id)
+                audio_rel = _rel_for(platform, data.get("channel") or "", f"{short} (tiếng)", audio_ext, item_id)
+            else:
+                ext = re.sub(r"[^a-z0-9]", "", (data.get("ext") or "mp4").lower())[:5] or "mp4"
+                rel = _rel_for(platform, data.get("channel") or "", title, ext, item_id)
             final = LIBRARY_DIR / rel
             final.parent.mkdir(parents=True, exist_ok=True)
             part = final.with_name(final.name + ".part")
+            parts.append(part)
 
             job["status"] = "downloading"
-            ydl = yt_dlp.YoutubeDL({"quiet": True, "cachedir": False, "socket_timeout": 30})
-            try:
-                up = _open(ydl, direct, (data.get("_dl") or {}).get(direct))   # TikTok cần cookie của phiên phân tích
-                total = int(up.headers.get("Content-Length") or 0)
-                done = 0
-                with open(part, "wb") as f:
-                    while chunk := up.read(256 * 1024):
-                        if job["cancel"]:
-                            raise _Cancelled()
-                        f.write(chunk)
-                        done += len(chunk)
-                        if total:
-                            job["percent"] = min(99, round(done * 100 / total))
-                up.close()
-            finally:
-                ydl.close()
-            if done == 0:
-                raise RuntimeError("Nền tảng trả về file rỗng (link có thể gắn với IP/header).")
+            if split:
+                vurl, aurl = split["video"]["url"], split["audio"]["url"]
+                size = _download_stream(vurl, dl.get(vurl), part, job, 0, 90)   # luồng hình chiếm phần lớn dung lượng
+                audio_final = LIBRARY_DIR / audio_rel
+                audio_part = audio_final.with_name(audio_final.name + ".part")
+                parts.append(audio_part)
+                size += _download_stream(aurl, dl.get(aurl), audio_part, job, 90, 100)
+                os.replace(audio_part, audio_final)
+            else:
+                size = _download_stream(direct, dl.get(direct), part, job, 0, 100)
             os.replace(part, final)
-            part = None
+            parts.clear()
 
             thumb_path = final.with_suffix(".jpg")
             has_thumb = _fetch_thumb(data.get("thumbnail") or "", thumb_path)
@@ -320,8 +356,8 @@ def _run_job(job_id: str, url: str, platform: str, key: str) -> None:
                 "title": (data.get("title") or "")[:300], "channel": (data.get("channel") or "")[:120],
                 "channel_url": (data.get("channel_url") or "")[:300] or None,
                 "duration": data.get("duration"), "height": data.get("download_height"),
-                "ext": ext, "rel": rel, "thumb_rel": thumb_path.relative_to(LIBRARY_DIR).as_posix() if has_thumb else None,
-                "size": final.stat().st_size,
+                "ext": ext, "audio_rel": audio_rel, "audio_ext": audio_ext, "rel": rel, "thumb_rel": thumb_path.relative_to(LIBRARY_DIR).as_posix() if has_thumb else None,
+                "size": size,
                 "added_at": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime()),
             }
             with _index_lock:
@@ -338,7 +374,7 @@ def _run_job(job_id: str, url: str, platform: str, key: str) -> None:
     except Exception as e:
         job["status"], job["error"] = "error", f"Không lưu được video vào kho: {str(e)[:200]}"
     finally:
-        if part is not None:
+        for part in parts:
             try:
                 part.unlink()
             except OSError:
@@ -410,9 +446,12 @@ def active_jobs() -> list:
     ]
 
 
-def display_name(item: dict, name: str = "") -> str:
+def display_name(item: dict, name: str = "", audio: bool = False) -> str:
     base = _slug(name or item.get("title") or "")
-    return f"{re.sub(r'[.](mp4|m4a|webm|mp3|mkv)$', '', base)}.{item.get('ext') or 'mp4'}"
+    base = re.sub(r"[.](mp4|m4a|webm|mp3|mkv)$", "", base)
+    if audio:
+        return f"{base}.{item.get('audio_ext') or 'm4a'}"
+    return f"{base}{'_hinh' if item.get('audio_rel') else ''}.{item.get('ext') or 'mp4'}"
 
 
 # ---------------------------------------------------------------- crawl: lưu nhiều video của một kênh

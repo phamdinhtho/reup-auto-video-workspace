@@ -114,7 +114,7 @@ function renderJobs() {
 }
 
 function itemMeta(i) {
-  const bits = [i.height ? i.height + "p" : "", fmtBytes(i.size)];
+  const bits = [i.height ? i.height + "p" : "", i.split ? "hình + tiếng riêng" : "", fmtBytes(i.size)];
   if (i.added_at) bits.push(new Date(i.added_at).toLocaleDateString("vi-VN"));
   return bits.filter(Boolean).join(" · ");
 }
@@ -236,9 +236,14 @@ function buildCard(i) {
   const act = document.createElement("div");
   act.className = "vact";
   if (!i.missing) {
-    const dl = iconButton("ui-download", "Tải về", "btn secondary small");
+    const dl = iconButton("ui-download", i.split ? "Tải hình" : "Tải về", "btn secondary small");
     dl.addEventListener("click", () => downloadItem(i));
     act.appendChild(dl);
+    if (i.split) {   // lưu tách riêng: thêm nút tải file tiếng
+      const dla = iconButton("ui-volume", "Tải tiếng", "btn secondary small");
+      dla.addEventListener("click", () => downloadItem(i, true));
+      act.appendChild(dla);
+    }
   }
   const del = iconButton("ui-trash", "Xoá", "btn secondary small");
   del.addEventListener("click", () => deleteItem(i));
@@ -247,13 +252,14 @@ function buildCard(i) {
   return wrap;
 }
 
-function itemDownloadHref(i) {
-  return `/api/library/${i.id}/file?download=1&name=${encodeURIComponent(slugify(i.title || "") || "video")}`;
+function itemDownloadHref(i, audio) {
+  const track = audio ? "&track=audio" : "";
+  return `/api/library/${i.id}/file?download=1${track}&name=${encodeURIComponent(slugify(i.title || "") || "video")}`;
 }
 
-function downloadItem(i) {
+function downloadItem(i, audio) {
   const a = document.createElement("a");
-  a.href = itemDownloadHref(i);
+  a.href = itemDownloadHref(i, audio);
   document.body.appendChild(a);
   a.click();
   a.remove();

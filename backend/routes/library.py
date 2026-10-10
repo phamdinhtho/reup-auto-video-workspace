@@ -10,7 +10,7 @@ from backend.config import ROOT
 from backend.schemas import LibraryCheck, LibraryCrawl, LibrarySave
 from backend.services import library as lib
 from backend.services.platforms import detect_platform
-from backend.services.profiles import PROFILE_SAVE_UNSUPPORTED, _load_profiles
+from backend.services.profiles import PROFILE_LIST_UNSUPPORTED, _load_profiles
 
 
 router = APIRouter()
@@ -54,8 +54,8 @@ async def api_library_crawl(req: LibraryCrawl):
     profile = next((p for p in _load_profiles() if p.get("id") == req.profile_id), None)
     if not profile:
         raise HTTPException(404, "Không tìm thấy kênh đã lưu")
-    if profile.get("platform") in PROFILE_SAVE_UNSUPPORTED:
-        raise HTTPException(501, PROFILE_SAVE_UNSUPPORTED[profile["platform"]])
+    if profile.get("platform") in PROFILE_LIST_UNSUPPORTED:
+        raise HTTPException(501, PROFILE_LIST_UNSUPPORTED[profile["platform"]])
     if detect_platform(profile.get("url", "")) != profile.get("platform"):   # file bị sửa tay
         raise HTTPException(400, "Profile không hợp lệ")
     return lib.start_crawl(profile, req.limit, req.offset)
@@ -97,16 +97,21 @@ async def api_library_job_cancel(job_id: str):
 
 
 @router.get("/api/library/{item_id}/file")
-async def api_library_file(item_id: str, download: bool = False, name: str = Query("", max_length=200)):
+async def api_library_file(
+    item_id: str, download: bool = False, name: str = Query("", max_length=200),
+    track: str = Query("video", pattern="^(video|audio)$"),
+):
     lib.require_library()
     item = lib.get_item(item_id)
-    path = lib._file_path(item) if item else None
-    if not item or not path.is_file():
+    audio = track == "audio"
+    path = (lib._audio_path(item) if audio else lib._file_path(item)) if item else None
+    if not item or path is None or not path.is_file():
         raise HTTPException(404, "Không tìm thấy file trong kho")
-    filename = lib.display_name(item, name)
+    filename = lib.display_name(item, name, audio)
     disposition = "attachment" if download else "inline"
+    ext = item.get("audio_ext") if audio else item.get("ext")
     return FileResponse(
-        path, media_type=f"video/{item.get('ext') or 'mp4'}" if item.get("ext") in ("mp4", "webm") else None,
+        path, media_type=("audio/mp4" if audio and ext == "m4a" else f"video/{ext}") if ext in ("mp4", "webm", "m4a") else None,
         headers={"Content-Disposition": f"{disposition}; filename=\"{re.sub(r'[^A-Za-z0-9._-]', '_', filename)}\"; filename*=UTF-8\'\'{quote(filename)}"},
     )
 

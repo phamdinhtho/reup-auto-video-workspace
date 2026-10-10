@@ -18,7 +18,7 @@ from fastapi import HTTPException
 from backend.config import ROOT
 from backend.services import library as lib
 from backend.services.platforms import detect_platform
-from backend.services.profiles import PROFILE_SAVE_UNSUPPORTED, _load_profiles
+from backend.services.profiles import PROFILE_LIST_UNSUPPORTED, _load_profiles
 
 
 SCHEDULE_FILE = Path(os.environ.get("SCHEDULE_FILE") or ROOT / "data" / "schedule.json")
@@ -67,16 +67,17 @@ def _save_state(state: dict) -> None:
 
 # ---------------------------------------------------------------- kênh trong lịch
 def _supported(profile: dict) -> bool:
-    return (profile.get("platform") not in PROFILE_SAVE_UNSUPPORTED
+    return (profile.get("platform") not in PROFILE_LIST_UNSUPPORTED
             and detect_platform(profile.get("url", "")) == profile.get("platform"))
 
 
 def _channel_cfg(state: dict, profile: dict) -> dict:
-    """Cấu hình của một kênh; chưa có thì mặc định bật (riêng YouTube tắt vì thường không có file gộp sẵn)."""
+    """Cấu hình của một kênh; chưa có thì mặc định bật (riêng YouTube và Bilibili tắt vì chỉ có hình/tiếng tách riêng,
+    file lớn, và Bilibili hay tạm chặn khi gọi dồn)."""
     cfg = state["channels"].get(profile["id"])
     if isinstance(cfg, dict):
         return {"enabled": bool(cfg.get("enabled")), "limit": int(cfg.get("limit") or DEFAULT_LIMIT)}
-    return {"enabled": profile.get("platform") != "YouTube", "limit": DEFAULT_LIMIT}
+    return {"enabled": profile.get("platform") not in ("YouTube", "Bilibili"), "limit": DEFAULT_LIMIT}
 
 
 def _next_run(auto: dict, now: float) -> float:

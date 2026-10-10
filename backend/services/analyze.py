@@ -96,8 +96,8 @@ def analyze_video(url: str, platform: str) -> dict:
             info = ydl.extract_info(url, download=False)
             jar = ydl.cookiejar
     except yt_dlp.utils.DownloadError as e:
-        # YouTube thường không có file gộp sẵn: trả link hình và tiếng riêng để người dùng tự ghép
-        if platform != "YouTube" or "Requested format is not available" not in str(e):
+        # YouTube và Bilibili thường không có file gộp sẵn: trả link hình và tiếng riêng để người dùng tự ghép
+        if platform not in ("YouTube", "Bilibili") or "Requested format is not available" not in str(e):
             raise
         with yt_dlp.YoutubeDL({**opts, "format": "bv*", "ignore_no_formats_error": True}) as ydl:
             info = ydl.extract_info(url, download=False)
