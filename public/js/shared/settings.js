@@ -2,7 +2,7 @@
 
 /* ----- Cài đặt (giọng đọc, giá trị mặc định): lưu ở localStorage, áp dụng cho toàn trang ----- */
 const SETTINGS_KEY = "clipnest-settings";
-const SETTINGS_DEFAULT = { gender: "Male", rate: 15, voices: {}, langs: ["vi", "en", "es", "pt", "id", "fr", "ar", "hi", "th"], render: true, burn: false, srt: true, fbSrt: false,
+const SETTINGS_DEFAULT = { gender: "Male", rate: 15, voices: {}, langs: ["vi", "en", "es", "pt", "id", "fr", "ar", "hi", "th"], render: true, burn: false, srt: true, fbSrt: false, genre: "", styleNote: "",
   subStyle: { font: "Arial", size: 5.5, color: "#FFFFFF", outlineColor: "#000000", outline: 2, box: false, boxColor: "#000000", boxOpacity: 0.6, bold: true, position: "bottom", margin: 6 } };
 const SUB_FONTS = ["Arial", "Arial Black", "Verdana", "Tahoma", "Georgia", "Times New Roman", "Trebuchet MS"];   // khớp FONT_FILES ở backend/services/burnsub.py
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
@@ -19,6 +19,8 @@ function loadSettings() {
   if (typeof o.burn === "boolean") s.burn = o.burn;
   if (typeof o.srt === "boolean") s.srt = o.srt;
   if (typeof o.fbSrt === "boolean") s.fbSrt = o.fbSrt;
+  if (typeof o.genre === "string" && /^[a-z_]{0,20}$/.test(o.genre)) s.genre = o.genre;
+  if (typeof o.styleNote === "string") s.styleNote = o.styleNote.slice(0, 300);
   const q = o.subStyle && typeof o.subStyle === "object" ? o.subStyle : {}, d = SETTINGS_DEFAULT.subStyle;
   s.subStyle = {
     font: SUB_FONTS.includes(q.font) ? q.font : d.font,
@@ -246,6 +248,42 @@ function bindSubStyleForm() {
 }
 bindSubStyleForm();
 
+// Thể loại dịch: danh sách lấy từ backend (GET /api/translate/status), dùng chung cho hộp Cài đặt và form Quy trình
+let genreList = null;
+async function loadGenres() {
+  if (genreList) return genreList;
+  try {
+    const d = await (await fetch("/api/translate/status")).json();
+    genreList = Array.isArray(d.genres) ? d.genres : [];
+  } catch { genreList = []; }
+  return genreList;
+}
+
+async function syncGenreSelects() {
+  const list = await loadGenres();
+  for (const id of ["set-genre", "wf-genre"]) {
+    const sel = $(id);
+    if (!sel) continue;
+    sel.textContent = "";
+    const none = document.createElement("option");
+    none.value = "";
+    none.textContent = "Chung (không chọn thể loại)";
+    sel.appendChild(none);
+    for (const g of list) {
+      const o = document.createElement("option");
+      o.value = g.code;
+      o.textContent = g.label;
+      sel.appendChild(o);
+    }
+    sel.value = list.some((g) => g.code === settings.genre) ? settings.genre : "";
+  }
+  if ($("set-note")) $("set-note").value = settings.styleNote;
+}
+for (const id of ["set-genre", "wf-genre"]) {
+  if ($(id)) $(id).addEventListener("change", () => { settings.genre = $(id).value; saveSettings(); syncGenreSelects(); });
+}
+if ($("set-note")) $("set-note").addEventListener("input", () => { settings.styleNote = $("set-note").value.slice(0, 300); saveSettings(); });
+
 function syncSettingsForm() {
   for (const r of document.querySelectorAll('input[name="set-gender"]')) r.checked = r.value === settings.gender;
   $("set-rate").value = settings.rate;
@@ -258,6 +296,7 @@ function syncSettingsForm() {
   buildSettingsLangs();
   buildSettingsVoices();
   syncSubStyleForm();
+  syncGenreSelects();
 }
 
 async function openSettings() {

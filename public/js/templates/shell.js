@@ -84,6 +84,17 @@
     </section>
 
     <section class="set-sec">
+      <h4>Cách dịch</h4>
+      <div class="hint">Dịch bằng AI (Claude) sẽ theo thể loại này khi dịch tên, mô tả và lời thoại. Google Translate dự phòng thì bỏ qua.</div>
+      <label class="e-field">Thể loại nội dung
+        <select id="set-genre" autocomplete="off"></select>
+      </label>
+      <label class="e-field">Ghi chú riêng cho kênh (tuỳ chọn)
+        <textarea id="set-note" rows="2" maxlength="300" placeholder="Ví dụ: xưng hô &quot;mình&quot; và &quot;các bạn&quot;, giữ nguyên tên nhân vật" autocomplete="off"></textarea>
+      </label>
+    </section>
+
+    <section class="set-sec">
       <h4>Kiểu phụ đề cứng</h4>
       <div class="hint">Áp dụng khi in phụ đề lên hình (trình chỉnh sửa và quy trình lồng tiếng).</div>
       <div id="ss-preview" class="ss-preview" aria-hidden="true"><span id="ss-sample">Xin chào các bạn, phụ đề mẫu</span></div>

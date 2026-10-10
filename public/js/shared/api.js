@@ -9,11 +9,20 @@ async function loadEditStatus() {
   return edStatus;
 }
 
+// Thể loại và ghi chú cách dịch đang chọn ở Cài đặt (chỉ có tác dụng khi dịch bằng AI)
+function translateStyle() {
+  if (typeof settings === "undefined") return {};
+  const s = {};
+  if (settings.genre) s.genre = settings.genre;
+  if (settings.styleNote) s.note = settings.styleNote;
+  return s;
+}
+
 async function translateTexts(texts) {
   const res = await fetch("/api/translate", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ texts, target: "vi" }),
+    body: JSON.stringify({ texts, target: "vi", ...translateStyle() }),
   });
   if (!res.ok) throw new Error("translate failed");
   const data = await res.json();

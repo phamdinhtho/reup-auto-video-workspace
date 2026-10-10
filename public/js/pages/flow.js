@@ -173,6 +173,7 @@ async function initFlowTab() {
   $("wf-notes").textContent = notes.join(" ");
   $("wf-form").style.display = s.enabled && s.tts ? "" : "none";
   applySettings();
+  syncGenreSelects();
   if (wf.result) renderWfResult();
   wfRestore();
 }
@@ -368,6 +369,8 @@ async function wfRunOne(src) {
       export_srt: $("wf-srt").checked,
       burn_subs: render && $("wf-burn").checked,
       sub_style: subStyleBody(),
+      genre: settings.genre || null,
+      style_note: settings.styleNote || null,
       duration: a.duration || null,
       name: base,
       meta: wf.info,
