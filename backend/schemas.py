@@ -40,6 +40,16 @@ class ScheduleUpdate(BaseModel):
     channels: dict[str, ScheduleChannel] | None = Field(None, max_length=200)
 
 
+class LibrarySplit(BaseModel):
+    item_id: str = Field(max_length=64)
+    parts: int = Field(2, ge=2, le=20)
+
+
+class LibraryJoin(BaseModel):
+    item_ids: list[str] = Field(min_length=2, max_length=20)
+    name: str | None = Field(None, max_length=120)
+
+
 class LibraryCheck(BaseModel):
     urls: list[str] = Field(max_length=100)
 

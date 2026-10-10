@@ -4,11 +4,13 @@ import re
 from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, Query
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 
 from backend.config import ROOT
-from backend.schemas import LibraryBatch, LibraryCheck, LibraryCrawl, LibrarySave
+from backend.schemas import LibraryBatch, LibraryCheck, LibraryCrawl, LibraryJoin, LibrarySave, LibrarySplit
 from backend.services import library as lib
+from backend.services import mediatools
 from backend.services.platforms import detect_platform
 from backend.services.profiles import PROFILE_LIST_UNSUPPORTED, _load_profiles
 
@@ -44,6 +46,18 @@ async def api_library_save(req: LibrarySave):
 async def api_library_batch(req: LibraryBatch):
     """Dán nhiều link video, lưu lần lượt vào kho. Chỉ nhận link trang video của nền tảng được hỗ trợ."""
     return {"results": lib.start_batch(req.urls)}
+
+
+@router.post("/api/library/split")
+async def api_library_split(req: LibrarySplit):
+    """Chia một video trong kho thành N phần bằng nhau; các phần được lưu ngược vào kho."""
+    return await run_in_threadpool(mediatools.start_split, req.item_id, req.parts)
+
+
+@router.post("/api/library/join")
+async def api_library_join(req: LibraryJoin):
+    """Nối các video trong kho theo thứ tự gửi lên thành một video; lưu ngược vào kho."""
+    return await run_in_threadpool(mediatools.start_join, req.item_ids, req.name or "")
 
 
 @router.post("/api/library/check")

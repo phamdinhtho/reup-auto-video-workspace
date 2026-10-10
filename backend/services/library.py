@@ -35,6 +35,7 @@ INDEX_FILE = LIBRARY_DIR / "index.json"
 LIBRARY_PARALLEL = 2          # số video lưu cùng lúc
 THUMB_MAX_BYTES = 3 * 1024 * 1024
 CHECK_MAX_URLS = 100
+ACTIVE_STATUSES = ("queued", "analyzing", "downloading", "processing")   # tác vụ còn chạy (processing: chia/nối video)
 
 _index_lock = threading.Lock()
 _jobs: dict = {}              # job_id -> {status, percent, url, key, title, item, error, cancel}
@@ -424,7 +425,7 @@ def _new_job(url: str, platform: str, key: str) -> tuple:
     """Đăng ký tác vụ lưu; trả (mã, đã_có_sẵn). Cùng video đang lưu thì dùng lại tác vụ đó."""
     with _jobs_lock:
         for jid, j in _jobs.items():
-            if j["key"] == key and j["status"] in ("queued", "analyzing", "downloading"):
+            if j["key"] == key and j["status"] in ACTIVE_STATUSES:
                 return jid, True
         job_id = uuid.uuid4().hex[:12]
         _jobs[job_id] = {
@@ -432,7 +433,7 @@ def _new_job(url: str, platform: str, key: str) -> tuple:
             "title": None, "item": None, "error": None, "cancel": False, "created": time.time(),
         }
         while len(_jobs) > 100:                            # giữ bộ nhớ gọn: bỏ tác vụ xong cũ nhất
-            old = next((k for k, v in _jobs.items() if v["status"] not in ("queued", "analyzing", "downloading")), None)
+            old = next((k for k, v in _jobs.items() if v["status"] not in ACTIVE_STATUSES), None)
             if old is None:
                 break
             del _jobs[old]
@@ -512,7 +513,7 @@ def cancel_job(job_id: str) -> bool:
 def active_jobs() -> list:
     return [
         {"id": jid, **{k: j[k] for k in ("status", "percent", "url", "platform", "title")}}
-        for jid, j in _jobs.items() if j["status"] in ("queued", "analyzing", "downloading")
+        for jid, j in _jobs.items() if j["status"] in ACTIVE_STATUSES
     ]
 
 
@@ -578,7 +579,7 @@ def _run_crawl(crawl_id: str, profile: dict) -> None:
             if not reused:
                 _run_job(job_id, url, platform, key)        # chạy ngay trong luồng crawl: lần lượt từng video
             else:                                           # đang được lưu ở nơi khác: chờ xong
-                while _jobs.get(job_id, {}).get("status") in ("queued", "analyzing", "downloading") and not c["cancel"]:
+                while _jobs.get(job_id, {}).get("status") in ACTIVE_STATUSES and not c["cancel"]:
                     time.sleep(1)
             st = _jobs.get(job_id, {})
             c["done"] += 1
