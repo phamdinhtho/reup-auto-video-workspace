@@ -354,7 +354,10 @@ footer { margin-top: 36px; text-align: center; color: var(--muted); font-size: 1
 .vact { display: flex; gap: 6px; }
 .vact .btn { flex: 1; min-width: 0; justify-content: center; white-space: nowrap; }
 .vact .btn span { overflow: hidden; text-overflow: ellipsis; }
-.save-ch { align-self: flex-start; }
+/* nút ☆ lưu kênh nằm đè góc ảnh xem trước để lưới gọn hơn */
+.vwrap { position: relative; }
+.vwrap .save-ch { position: absolute; top: 8px; right: 8px; z-index: 2; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 8px; background: rgba(0, 0, 0, .62); color: #fff; backdrop-filter: blur(4px); }
+.vwrap .save-ch:hover:not(:disabled) { background: rgba(0, 0, 0, .82); }
 .vcard { text-align: left; padding: 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); cursor: pointer; overflow: hidden; transition: border-color .12s, box-shadow .12s, transform .12s; }
 .vcard:hover { border-color: var(--p-accent); box-shadow: var(--shadow); transform: translateY(-1px); }
 .vcard .tb { position: relative; aspect-ratio: 16 / 9; background: #000; }
