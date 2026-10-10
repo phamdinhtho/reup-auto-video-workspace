@@ -119,6 +119,16 @@ def _duration_seconds(text) -> int | None:
     return seconds
 
 
+def _bilibili_avatar(upic) -> str | None:
+    """Ảnh đại diện kênh: API trả `//...` hoặc `https://...`; rỗng thì không có."""
+    s = str(upic or "").strip()
+    if s.startswith("//"):
+        return "https:" + s
+    if s.startswith("http://"):
+        return "https://" + s[len("http://"):]
+    return s if s.startswith("https://") else None
+
+
 def discover_bilibili(query: str, sort: str, period: str, limit: int) -> list:
     opts = {"quiet": True, "cachedir": False, **cookie_opts("bilibili")}
     with yt_dlp.YoutubeDL(opts) as ydl:
@@ -158,7 +168,7 @@ def discover_bilibili(query: str, sort: str, period: str, limit: int) -> list:
             "view_count": v.get("play") if isinstance(v.get("play"), int) else None,
             "channel": v.get("author"),
             "channel_url": f"https://space.bilibili.com/{v['mid']}" if v.get("mid") else None,
-            "channel_avatar": ("https:" + v["upic"]) if str(v.get("upic", "")).startswith("//") else None,
+            "channel_avatar": _bilibili_avatar(v.get("upic")),
             "url": f"https://www.bilibili.com/video/{bvid}",
         })
     return items
