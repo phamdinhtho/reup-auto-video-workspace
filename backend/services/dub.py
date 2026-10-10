@@ -377,11 +377,12 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
             if proc.returncode != 0:
                 raise RuntimeError("Không tách được tiếng gốc: " + (err or "")[-200:])
             files[f"audio-{src_lang}"] = (s_mp3, f"{base}.{src_lang}.mp3")
-            if req.export_srt:
+            if req.export_srt or (req.render and req.burn_subs):     # cần cả khi chỉ để in phụ đề gốc lên video
                 s_srt = job_dir / f"{src_lang}.srt"
                 s_srt.write_text("\n".join(f"{i + 1}\n{_srt_time(c[0])} --> {_srt_time(c[0] + c[1])}\n{c[2]}\n"
                                            for i, c in enumerate(cues)), encoding="utf-8")
-                files[f"srt-{src_lang}"] = (s_srt, f"{base}.{srt_locale(src_lang, req.srt_facebook)}.srt")
+                if req.export_srt:
+                    files[f"srt-{src_lang}"] = (s_srt, f"{base}.{srt_locale(src_lang, req.srt_facebook)}.srt")
             src_item = [{"code": src_lang, "name": f"{s_label} (gốc)"}]
         # 5. Tuỳ chọn: gói tất cả mp3 và phụ đề vào một file zip
         if req.make_zip:
@@ -392,14 +393,15 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                     z.write(p, nm)
             files["zip"] = (zpath, f"{base}.mp3_da_ngon_ngu.zip")
         # 6. Tuỳ chọn: ghép hình + (tiếng gốc) + các luồng lồng tiếng vào một mp4
-        want_video = bool(v is not None and done_tracks and (req.mux_video or req.render))
+        # Chỉ có tiếng gốc (video tiếng Việt chọn "vi"): vẫn dựng video khi bật render để che/in phụ đề và chỉnh sửa tiếp
+        want_video = bool(v is not None and (done_tracks or (src_export and req.render)) and (req.mux_video or req.render))
         if want_video:
             _check_cancel(job)
             job["stage"] = "Đang xuất video (lồng tiếng + phụ đề)..." if req.render else "Đang ghép các bản tiếng vào video..."
             cmd = [FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", *_ffmpeg_in(str(v[0])), "-i", str(v[0])]
             n = 1
             orig_idx = None
-            if req.keep_original:
+            if req.keep_original or not done_tracks:           # không có bản lồng thì phải giữ tiếng gốc, video không được câm
                 if a is not None and a[0] != v[0]:
                     cmd += [*_ffmpeg_in(str(a[0])), "-i", str(a[0])]
                     orig_idx, n = 1, 2
@@ -408,14 +410,15 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
             for _, _, _, m4a in done_tracks:
                 cmd += ["-i", str(m4a)]
             # Render: tiếng lồng đứng trước (mặc định), tiếng gốc xếp sau (trừ video gốc tiếng Việt); bình thường thì ngược lại
-            burn = req.render and req.burn_subs and done_tracks
+            burn_srt = done_tracks[0][0] if done_tracks else src_lang      # phụ đề in lên hình: bản của ngôn ngữ lồng đầu tiên
+            burn = req.render and req.burn_subs and bool(burn_srt)
             ov_idx = None
             if burn and burnsub.available():           # tự vẽ phụ đề bằng Pillow: không cần libass, có tuỳ chỉnh kiểu chữ
                 vinfo = v[2] or _probe(str(v[0]))
                 if not vinfo.get("width") or not vinfo.get("height"):
                     raise RuntimeError("Không đọc được kích thước hình để đốt phụ đề.")
                 job["stage"] = "Đang vẽ phụ đề..."
-                lst, count = burnsub.render_overlay(burnsub.parse_srt(job_dir / f"{done_tracks[0][0]}.srt"),
+                lst, count = burnsub.render_overlay(burnsub.parse_srt(job_dir / f"{burn_srt}.srt"),
                                                     req.sub_style or SubStyle(), vinfo["width"], vinfo["height"], job_dir / "ov")
                 _check_cancel(job)
                 if count:
@@ -441,7 +444,7 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                 cur = "[vout]"
             elif burn:
                 style = "FontSize=18,Outline=2,Shadow=0,MarginV=24"
-                steps.append(f"{cur}subtitles={done_tracks[0][0]}.srt:force_style='{style}'[vout]")
+                steps.append(f"{cur}subtitles={burn_srt}.srt:force_style='{style}'[vout]")
                 cur = "[vout]"
             if steps:
                 cmd += ["-filter_complex", ";".join(steps), "-map", cur]
