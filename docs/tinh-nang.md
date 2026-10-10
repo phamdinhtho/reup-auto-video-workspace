@@ -89,6 +89,7 @@ Tab "Kho" là nơi lưu **file video thật** trên máy chạy ClipNest, khác 
 - **Nơi lưu:** thư mục `data/library/` (đổi bằng `LIBRARY_DIR`), xếp sẵn theo nền tảng và kênh để mở Finder là thấy: `data/library/<Nền tảng>/<Kênh>/<tiêu đề>.mp4`, ảnh xem trước cùng tên `.jpg`, và `index.json` ở gốc. Tên thư mục/file giữ chữ có dấu, bỏ ký tự cấm và emoji; trùng tên thì thêm mã ngắn `[abc123]`. Bản cũ lưu theo mã trong `files/` được tự chuyển sang cấu trúc này khi mở kho. `data/` nằm trong `.gitignore`. Tắt tính năng bằng `LIBRARY=0`.
 - **Chống tải trùng:** mỗi video có khoá theo nền tảng và mã video (các dạng link `youtu.be`, `watch?v=`, `shorts`, link TikTok có tham số... cho cùng khoá). Đã có file trong kho thì "Lưu vào kho" không tải lại mà chuyển tới kho; lưới video hiện "✓ Trong kho". Khoá kiểm tra ở server nên dùng chung mọi trình duyệt và biết file còn hay mất (mục bị mất file hiện cảnh báo, xoá rồi lưu lại).
 - **Quản lý:** tab Kho liệt kê (ảnh, tiêu đề, nền tảng, dung lượng, ngày lưu), tìm theo tiêu đề/kênh, lọc theo nền tảng và kênh, nhóm theo nền tảng rồi kênh (thu gọn/mở rộng, có số video và dung lượng từng nhóm), bấm để xem ngay trong trình duyệt (tua được), "Tải về" máy, "Xoá" (xoá file thật). Tác vụ đang lưu hiện ở đầu danh sách kèm nút huỷ.
+- **Lưu cả kênh (crawl):** mở một kênh ở tab Kênh đã lưu, chọn số video (20/50/100/200 video mới nhất) rồi bấm "Lưu kênh vào kho". Server lấy danh sách video của kênh rồi lưu **lần lượt từng video** (nghỉ ~1,5 giây giữa hai video để nền tảng không chặn), bỏ qua video đã có trong kho. Chạy nền: chuyển tab hay tải lại trang vẫn tiếp tục, tiến độ hiện ở tab Kênh đã lưu và tab Kho (có nút huỷ); video nào đã lưu xong thì có trong kho ngay. Mỗi kênh chỉ chạy một lần cùng lúc. Dừng tự động sau 5 video lỗi liên tiếp (thường do nền tảng chặn, hoặc YouTube không có file gộp sẵn). Chỉ chạy với kênh đã lưu của YouTube và TikTok, giống danh sách video của kênh.
 - **Giới hạn:** chỉ lưu được video có file gộp sẵn hình và tiếng (YouTube chỉ có hình và tiếng tách riêng thì dùng tab Tải video). "Xoá file đã tạo" / "Xoá tất cả" trong Cài đặt **không** đụng tới kho.
 
 | Endpoint | Việc làm |
@@ -96,6 +97,8 @@ Tab "Kho" là nơi lưu **file video thật** trên máy chạy ClipNest, khác 
 | `GET /api/library` | Danh sách mục, tác vụ đang lưu, dung lượng, thư mục |
 | `POST /api/library` | `{ url }`: lưu một link; trả `{status: "exists", item}` hoặc `{status: "started", job_id}` |
 | `GET /api/library/jobs/{id}` | Tiến độ (`analyzing`/`downloading`/`done`/`error`), `DELETE` để huỷ |
+| `POST /api/library/crawl` | `{ profile_id, limit }` (1..200): lưu các video mới nhất của kênh đã lưu; trả trạng thái crawl, đang chạy thì trả lại lần chạy đó |
+| `GET /api/library/crawls`, `GET`/`DELETE /api/library/crawls/{id}` | Danh sách / tiến độ (`listing`, `running`, `done`, `cancelled`, `error`; `total`, `done`, `saved`, `skipped`, `failed`, `errors`) / huỷ |
 | `POST /api/library/check` | `{ urls }` → `{found: {link: mã}}` cho các link đã có trong kho |
 | `GET /api/library/{id}/file` | Phát hoặc tải file (hỗ trợ `Range`; `?download=1&name=` để ép tải) |
 | `GET /api/library/{id}/thumb` | Ảnh xem trước |

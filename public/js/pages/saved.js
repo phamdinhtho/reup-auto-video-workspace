@@ -200,6 +200,7 @@ async function openProfile(p) {
   savedView.note.textContent = "";
   savedItems = [];
   savedProfile = p;
+  resumeCrawl(p);
   savedHasMore = false;
   $("p-more-wrap").style.display = "none";
   const prog = mainProgress.start("Đang tải video của kênh...");
@@ -293,6 +294,108 @@ $("p-form").addEventListener("submit", async (e) => {
     $("p-add").textContent = "Lưu kênh";
   }
 });
+
+/* ----- Crawl: lưu hàng loạt video của kênh vào kho ----- */
+let crawlTimer = null;
+let crawlId = null;
+
+function crawlSummary(c) {
+  const bits = [`đã lưu ${c.saved}`];
+  if (c.skipped) bits.push(`bỏ qua ${c.skipped} (đã có trong kho)`);
+  if (c.failed) bits.push(`lỗi ${c.failed}`);
+  return bits.join(", ");
+}
+
+function renderCrawl(c) {
+  const note = $("p-crawl-note");
+  const running = c.status === "listing" || c.status === "running";
+  $("p-crawl").disabled = running;
+  $("p-crawl-n").disabled = running;
+  note.textContent = "";
+  if (c.status === "listing") {
+    note.textContent = "Đang lấy danh sách video của kênh...";
+  } else if (running) {
+    note.append(`Đang lưu ${c.done}/${c.total}: ${crawlSummary(c)}. `);
+    const cancel = document.createElement("a");
+    cancel.href = "#";
+    cancel.textContent = "Huỷ";
+    cancel.addEventListener("click", async (e) => {
+      e.preventDefault();
+      try { await fetch(`/api/library/crawls/${c.id}`, { method: "DELETE" }); } catch {}
+    });
+    note.appendChild(cancel);
+    if (c.current) {
+      const cur = document.createElement("div");
+      cur.textContent = "Đang xử lý: " + c.current;
+      note.appendChild(cur);
+    }
+  } else if (c.status === "done") {
+    note.textContent = `Xong: ${crawlSummary(c)} (kênh có ${c.total} video trong phạm vi). Xem ở tab Kho.`;
+  } else if (c.status === "cancelled") {
+    note.textContent = `Đã huỷ: ${crawlSummary(c)}.`;
+  } else {
+    note.textContent = (c.error || "Không lưu được kênh vào kho.") + ` (${crawlSummary(c)})`;
+  }
+}
+
+async function pollCrawl() {
+  clearTimeout(crawlTimer);
+  if (!crawlId) return;
+  let c;
+  try {
+    const res = await fetch(`/api/library/crawls/${crawlId}`);
+    c = await jsonOrEmpty(res);
+    if (!res.ok) throw new Error();
+  } catch {
+    $("p-crawl-note").textContent = "Mất kết nối với tác vụ lưu kênh.";
+    $("p-crawl").disabled = $("p-crawl-n").disabled = false;
+    return;
+  }
+  renderCrawl(c);
+  markLibraryRows(savedView);                      // video vừa lưu hiện nhãn "Trong kho" ngay
+  if (c.status === "listing" || c.status === "running") crawlTimer = setTimeout(pollCrawl, 1500);
+  else if (c.status === "done") toast(`✓ Đã lưu kênh vào kho: ${crawlSummary(c)}`);
+}
+
+$("p-crawl").addEventListener("click", async () => {
+  if (!savedProfile) return;
+  const n = Number($("p-crawl-n").value);
+  if (!confirm(`Lưu ${n} video mới nhất của "${savedProfile.name}" vào kho?\nVideo đã có trong kho sẽ được bỏ qua. Việc này chạy nền, có thể mất vài phút.`)) return;
+  $("p-crawl").disabled = true;
+  try {
+    const res = await fetch("/api/library/crawl", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ profile_id: savedProfile.id, limit: n }),
+    });
+    const c = await jsonOrEmpty(res);
+    if (!res.ok) throw new Error(typeof c.detail === "string" ? c.detail : "Không bắt đầu được");
+    crawlId = c.id;
+    renderCrawl(c);
+    pollCrawl();
+  } catch (e) {
+    toast(e.message);
+    $("p-crawl").disabled = false;
+  }
+});
+
+// Mở lại kênh đang được crawl (hoặc vừa xong) thì nối lại thanh trạng thái
+async function resumeCrawl(profile) {
+  crawlId = null;
+  clearTimeout(crawlTimer);
+  $("p-crawl-note").textContent = "";
+  $("p-crawl").disabled = $("p-crawl-n").disabled = false;
+  try {
+    const res = await fetch("/api/library/crawls");
+    const d = await jsonOrEmpty(res);
+    const c = (d.crawls || []).find((x) => x.profile_id === profile.id && (x.status === "listing" || x.status === "running"));
+    if (c && savedProfile === profile) {
+      crawlId = c.id;
+      renderCrawl(c);
+      pollCrawl();
+    }
+  } catch {}
+}
 
 const savedView = createView("p-grid", null, "p-note", "p-empty", false, () => currentProfilePlatform.toLowerCase());
 savedView.quickDownload = true;   // nút "Tải nhanh" (về trình duyệt) trên từng video

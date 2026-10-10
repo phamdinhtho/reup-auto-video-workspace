@@ -13,6 +13,11 @@ class LibrarySave(BaseModel):
     url: str
 
 
+class LibraryCrawl(BaseModel):
+    profile_id: str = Field(max_length=64)
+    limit: int = Field(20, ge=1, le=200)
+
+
 class LibraryCheck(BaseModel):
     urls: list[str] = Field(max_length=100)
 

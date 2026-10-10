@@ -59,6 +59,16 @@
                     <option value="popular">Nhiều lượt xem</option>
                   </select>
                 </div>
+                <div id="p-crawl-box">
+                  <select id="p-crawl-n" aria-label="Số video cần lưu" autocomplete="off">
+                    <option value="20">20 video mới nhất</option>
+                    <option value="50">50 video mới nhất</option>
+                    <option value="100">100 video mới nhất</option>
+                    <option value="200">200 video mới nhất</option>
+                  </select>
+                  <button id="p-crawl" class="btn secondary small" type="button" title="Lưu hàng loạt video của kênh vào kho, bỏ qua video đã có"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=3#ui-archive"/></svg><span>Lưu kênh vào kho</span></button>
+                </div>
+                <div id="p-crawl-note" class="hint" aria-live="polite"></div>
                 <div id="p-note" class="hint"></div>
                 <div id="p-empty">Kênh chưa có video nào.</div>
                 <div id="p-grid" class="grid"></div>

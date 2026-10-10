@@ -1,6 +1,6 @@
 /* Trang Kho: file video thật đã lưu trong thư mục trên máy chạy ClipNest (xem backend/services/library.py). */
 
-const lib = { items: [], jobs: [], dir: "", pollTimer: null };
+const lib = { items: [], jobs: [], crawls: [], dir: "", pollTimer: null, sig: "" };
 const libEmpty = $("lib-empty");
 
 async function loadLibrary() {
@@ -17,12 +17,18 @@ async function loadLibrary() {
   $("lib-body").style.display = d.enabled ? "" : "none";
   lib.items = d.items || [];
   lib.jobs = d.jobs || [];
+  lib.crawls = d.crawls || [];
   lib.dir = d.dir || "";
-  renderFilters();
-  renderLibrary();
+  // Chỉ dựng lại danh sách khi nội dung đổi (đang lưu thì thăm dò liên tục, tránh nhấp nháy)
+  const sig = lib.items.map((i) => i.id + (i.missing ? "!" : "")).join(",");
+  if (sig !== lib.sig) {
+    lib.sig = sig;
+    renderFilters();
+    renderLibrary();
+  }
   renderJobs();
   clearTimeout(lib.pollTimer);
-  if (lib.jobs.length) lib.pollTimer = setTimeout(loadLibrary, 1500);   // đang có video được lưu: cập nhật tiến độ
+  if (lib.jobs.length || lib.crawls.length) lib.pollTimer = setTimeout(loadLibrary, 1500);   // đang lưu: cập nhật tiến độ
 }
 
 function fillSelect(sel, values, allLabel) {
@@ -65,6 +71,26 @@ function visibleItems() {
 function renderJobs() {
   const box = $("lib-jobs");
   box.textContent = "";
+  for (const c of lib.crawls) {
+    const row = document.createElement("div");
+    row.className = "lib-job";
+    const t = document.createElement("span");
+    t.className = "lj-title";
+    t.textContent = `Lưu kênh ${c.name || ""}${c.current ? ": " + c.current : ""}`;
+    const s = document.createElement("span");
+    s.className = "lj-state";
+    s.textContent = c.status === "listing" ? "Đang lấy danh sách..." : `${c.done}/${c.total} · lưu ${c.saved}, bỏ qua ${c.skipped}, lỗi ${c.failed}`;
+    const x = iconButton("ui-x", "", "btn secondary small");
+    x.setAttribute("aria-label", "Huỷ lưu kênh");
+    x.title = "Huỷ lưu kênh";
+    x.querySelector("span").remove();
+    x.addEventListener("click", async () => {
+      try { await fetch(`/api/library/crawls/${c.id}`, { method: "DELETE" }); } catch {}
+      loadLibrary();
+    });
+    row.append(t, s, x);
+    box.appendChild(row);
+  }
   for (const j of lib.jobs) {
     const row = document.createElement("div");
     row.className = "lib-job";
@@ -119,7 +145,7 @@ function renderLibrary() {
   const items = visibleItems();
   const root = $("lib-grid");
   root.textContent = "";
-  libEmpty.style.display = items.length || lib.jobs.length ? "none" : "block";
+  libEmpty.style.display = items.length || lib.jobs.length || lib.crawls.length ? "none" : "block";
   libEmpty.textContent = all.length ? "Không có video nào khớp bộ lọc." : 'Kho còn trống. Bấm "Lưu vào kho" ở tab Kênh đã lưu hoặc Tải video.';
 
   const groups = new Map();   // nền tảng -> (kênh -> video)

@@ -7,8 +7,10 @@ from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import FileResponse
 
 from backend.config import ROOT
-from backend.schemas import LibraryCheck, LibrarySave
+from backend.schemas import LibraryCheck, LibraryCrawl, LibrarySave
 from backend.services import library as lib
+from backend.services.platforms import detect_platform
+from backend.services.profiles import PROFILE_LIST_UNSUPPORTED, _load_profiles
 
 
 router = APIRouter()
@@ -24,10 +26,11 @@ def _dir_label() -> str:
 @router.get("/api/library")
 async def api_library_list():
     if not lib.LIBRARY_ENABLED:
-        return {"enabled": False, "items": [], "jobs": [], "count": 0, "bytes": 0, "dir": ""}
+        return {"enabled": False, "items": [], "jobs": [], "crawls": [], "count": 0, "bytes": 0, "dir": ""}
     items = [lib.public_item(i) for i in lib.list_items()]
     return {
         "enabled": True, "items": items, "jobs": lib.active_jobs(), "dir": _dir_label(),
+        "crawls": [c for c in lib.list_crawls() if c["status"] in ("listing", "running")],
         "count": len(items), "bytes": sum(i["size"] for i in items),
     }
 
@@ -42,6 +45,40 @@ async def api_library_check(req: LibraryCheck):
     if not lib.LIBRARY_ENABLED:
         return {"found": {}}
     return {"found": lib.check_urls(req.urls)}
+
+
+@router.post("/api/library/crawl")
+async def api_library_crawl(req: LibraryCrawl):
+    """Lưu các video mới nhất của một kênh đã lưu vào kho. Chỉ nhận mã kênh đã lưu, không nhận URL tuỳ ý."""
+    lib.require_library()
+    profile = next((p for p in _load_profiles() if p.get("id") == req.profile_id), None)
+    if not profile:
+        raise HTTPException(404, "Không tìm thấy kênh đã lưu")
+    if profile.get("platform") in PROFILE_LIST_UNSUPPORTED:
+        raise HTTPException(501, PROFILE_LIST_UNSUPPORTED[profile["platform"]])
+    if detect_platform(profile.get("url", "")) != profile.get("platform"):   # file bị sửa tay
+        raise HTTPException(400, "Profile không hợp lệ")
+    return lib.start_crawl(profile, req.limit)
+
+
+@router.get("/api/library/crawls")
+async def api_library_crawls():
+    return {"crawls": lib.list_crawls()}
+
+
+@router.get("/api/library/crawls/{crawl_id}")
+async def api_library_crawl_state(crawl_id: str):
+    st = lib.crawl_state(crawl_id)
+    if not st:
+        raise HTTPException(404, "Không tìm thấy tác vụ crawl")
+    return st
+
+
+@router.delete("/api/library/crawls/{crawl_id}")
+async def api_library_crawl_cancel(crawl_id: str):
+    if not lib.cancel_crawl(crawl_id):
+        raise HTTPException(404, "Không tìm thấy tác vụ crawl")
+    return {"ok": True}
 
 
 @router.get("/api/library/jobs/{job_id}")
