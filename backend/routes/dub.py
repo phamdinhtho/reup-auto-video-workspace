@@ -91,6 +91,7 @@ async def api_dub_create(req: DubJob):
     a = _resolve_source(req.audio)
     if not v and not a:
         raise HTTPException(400, "Chưa chọn nguồn")
+    music = _resolve_source(req.music)           # nhạc nền (file tải lên); mã hết hạn thì báo lỗi rõ ràng
     if not req.cues and not (_stt_api_configured() or (WHISPER_BIN and _whisper_model_path().exists())):
         raise HTTPException(400, "Video chưa có lời gốc và máy chưa có bộ nhận dạng giọng nói (xem docs/tinh-nang.md, mục Lồng tiếng).")
     if req.meta is not None and len(json.dumps(req.meta, ensure_ascii=False)) > 30000:
@@ -99,7 +100,7 @@ async def api_dub_create(req: DubJob):
     job["meta"] = req.meta
     job["resume"] = {"req": req.model_dump(exclude={"video", "audio", "cues", "meta"})}      # để chạy tiếp được sau khi tạm dừng
     _save_job(job)
-    threading.Thread(target=_run_dub_job, args=(job["id"], req, v, a), daemon=True).start()
+    threading.Thread(target=_run_dub_job, args=(job["id"], req, v, a, False, music), daemon=True).start()
     return {"id": job["id"]}
 
 
@@ -198,8 +199,9 @@ async def api_dub_resume(jid: str, body: DubResume):
     saved = job["resume"]
     req = DubJob(**{**saved["req"], "cues": saved["cues"], "src_lang": saved.get("src_lang"),
                     "video": body.video, "audio": body.audio, "meta": job.get("meta")})
+    music = _resolve_source(req.music)           # nhạc nền đã chọn lúc tạo (lưu trong tác vụ); hết hạn thì phải tải lại
     job.update(status="queued", error=None, cancel=False, pause=False, purge=False, stage="Đang chờ đến lượt...")
     job.pop("proc", None)
     _save_job(job)
-    threading.Thread(target=_run_dub_job, args=(jid, req, v, a, True), daemon=True).start()
+    threading.Thread(target=_run_dub_job, args=(jid, req, v, a, True, music), daemon=True).start()
     return {"id": jid}

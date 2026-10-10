@@ -166,6 +166,10 @@ class DubJob(BaseModel):
     srt_facebook: bool = False              # đặt tên file .srt theo chuẩn Facebook: <tên>.vi_VN.srt
     burn_subs: bool = False                 # khi render: đốt phụ đề của ngôn ngữ đầu tiên lên hình
     sub_style: SubStyle | None = None       # kiểu chữ của phụ đề cứng (mặc định nếu không gửi)
+    music: EditSource | None = None         # nhạc nền (file tải lên): trộn vào mọi bản tiếng lồng, lặp lại cho đủ độ dài
+    music_volume: float = Field(0.25, ge=0, le=1)   # âm lượng nhạc nền so với giọng đọc
+    orig_volume: float = Field(0.0, ge=0, le=1)     # giữ tiếng gốc nhỏ phía sau giọng đọc (0 = tắt)
+    duck: bool = True                               # tự hạ tiếng gốc khi có giọng đọc
     genre: str | None = Field(None, pattern=r"^[a-z_]{0,20}$")   # thể loại dịch (xem services/translate.GENRES)
     style_note: str | None = Field(None, max_length=300)         # ghi chú cách dịch riêng
     duration: float | None = None

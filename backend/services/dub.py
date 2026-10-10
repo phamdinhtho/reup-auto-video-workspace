@@ -180,6 +180,44 @@ def _compose_track(cues: list, paths: list, total_sec: float) -> "array.array":
     return buf
 
 
+def _mix_bed(wav: Path, out: Path, total: float, orig_src, music_src, orig_vol: float, music_vol: float, duck: bool) -> None:
+    """Trộn giọng đọc với tiếng gốc nhỏ phía sau (tự hạ khi có giọng, nếu duck) và nhạc nền (lặp, mờ dần ở cuối).
+    Ghi `out` (wav stereo 44,1 kHz). Giọng đọc luôn là lớp to nhất; bộ giới hạn chống vỡ tiếng khi cộng các lớp."""
+    use_orig = bool(orig_src) and orig_vol > 0.01
+    use_music = bool(music_src) and music_vol > 0.01
+    if not (use_orig or use_music):
+        shutil.copyfile(wav, out)
+        return
+    fmt = "aformat=sample_rates=44100:channel_layouts=stereo"
+    cmd = [FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", str(wav)]
+    chains, parts, n = [], ["[vm]"], 1
+    if use_orig and duck:
+        chains.append(f"[0:a]{fmt},asplit=2[vm][vs]")
+    else:
+        chains.append(f"[0:a]{fmt}[vm]")
+    if use_orig:
+        cmd += [*_ffmpeg_in(str(orig_src)), "-i", str(orig_src)]
+        o = f"[{n}:a:0]{fmt},volume={orig_vol:.3f},atrim=0:{total:.2f},asetpts=PTS-STARTPTS"
+        if duck:    # giọng đọc là tín hiệu điều khiển: có giọng thì tiếng gốc bị nén xuống
+            chains += [f"{o}[ob]", "[ob][vs]sidechaincompress=threshold=0.02:ratio=10:attack=15:release=350[od]"]
+        else:
+            chains.append(f"{o}[od]")
+        parts.append("[od]")
+        n += 1
+    if use_music:
+        cmd += ["-stream_loop", "-1", "-i", str(music_src)]
+        chains.append(f"[{n}:a:0]{fmt},volume={music_vol:.3f},atrim=0:{total:.2f},asetpts=PTS-STARTPTS,"
+                      f"afade=t=out:st={max(total - 2, 0):.2f}:d=2[mu]")
+        parts.append("[mu]")
+    k = len(parts)
+    # amix chia mỗi lớp cho k nên nhân lại k để giọng đọc giữ nguyên mức
+    chains.append("".join(parts) + f"amix=inputs={k}:duration=first:dropout_transition=0,volume={k},alimiter=limit=0.95[mix]")
+    cmd += ["-filter_complex", ";".join(chains), "-map", "[mix]", "-ar", "44100", "-ac", "2", str(out)]
+    proc = subprocess.run(cmd, capture_output=True, text=True)
+    if proc.returncode != 0:
+        raise RuntimeError("Không trộn được nhạc nền/tiếng gốc: " + (proc.stderr or "")[-200:])
+
+
 def _write_wav(path: Path, pcm: "array.array") -> None:
     with wave.open(str(path), "wb") as w:
         w.setnchannels(1)
@@ -188,7 +226,7 @@ def _write_wav(path: Path, pcm: "array.array") -> None:
         w.writeframes(pcm.tobytes())
 
 
-def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False) -> None:
+def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None) -> None:
     job = _edit_jobs[jid]
     job_dir: Path = job["dir"]
     try:
@@ -269,6 +307,12 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False) -> None:
             pcm = _compose_track(cues, paths, total)
             wav = job_dir / f"{lang}.wav"
             _write_wav(wav, pcm)
+            if music is not None or req.orig_volume > 0.01:
+                step(lang, f"{label}: đang trộn nhạc nền và tiếng gốc", 0.85)
+                mixed = job_dir / f"{lang}.mix.wav"
+                src = (a or v)[0] if req.orig_volume > 0.01 else None
+                _mix_bed(wav, mixed, total, src, music[0] if music else None, req.orig_volume, req.music_volume, req.duck)
+                os.replace(mixed, wav)
             mp3 = job_dir / f"{lang}.mp3"
             subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", str(wav), "-c:a", "libmp3lame",
                             "-q:a", "3", "-metadata", f"language={iso3}", "-metadata", f"title={base} ({label})", str(mp3)],
