@@ -23,12 +23,12 @@
             <p id="page-desc">Dán một link để tự dịch tên, mô tả và lồng tiếng sang nhiều ngôn ngữ, hoặc ghép tiếng có sẵn vào video khác.</p>
           </div>
             <div id="platforms" class="platforms" aria-label="Nền tảng được hỗ trợ">
-              <span class="chip" data-platform="youtube"><svg class="logo" aria-hidden="true"><use href="img/icons.svg?v=3#youtube"/></svg>YouTube</span>
-              <span class="chip" data-platform="tiktok"><svg class="logo" aria-hidden="true"><use href="img/icons.svg?v=3#tiktok"/></svg>TikTok</span>
-              <span class="chip" data-platform="facebook"><svg class="logo" aria-hidden="true"><use href="img/icons.svg?v=3#facebook"/></svg>Facebook</span>
-              <span class="chip" data-platform="douyin"><svg class="logo" aria-hidden="true"><use href="img/icons.svg?v=3#douyin"/></svg>Douyin</span>
-              <span class="chip" data-platform="bilibili"><svg class="logo" aria-hidden="true"><use href="img/icons.svg?v=3#bilibili"/></svg>Bilibili</span>
-              <span class="chip" data-platform="kuaishou"><svg class="logo" aria-hidden="true"><use href="img/icons.svg?v=3#kuaishou"/></svg>Kuaishou <small class="soon">sắp có</small></span>
+              <span class="chip" data-platform="youtube"><svg class="logo" aria-hidden="true"><use href="img/icons.svg?v=4#youtube"/></svg>YouTube</span>
+              <span class="chip" data-platform="tiktok"><svg class="logo" aria-hidden="true"><use href="img/icons.svg?v=4#tiktok"/></svg>TikTok</span>
+              <span class="chip" data-platform="facebook"><svg class="logo" aria-hidden="true"><use href="img/icons.svg?v=4#facebook"/></svg>Facebook</span>
+              <span class="chip" data-platform="douyin"><svg class="logo" aria-hidden="true"><use href="img/icons.svg?v=4#douyin"/></svg>Douyin</span>
+              <span class="chip" data-platform="bilibili"><svg class="logo" aria-hidden="true"><use href="img/icons.svg?v=4#bilibili"/></svg>Bilibili</span>
+              <span class="chip" data-platform="kuaishou"><svg class="logo" aria-hidden="true"><use href="img/icons.svg?v=4#kuaishou"/></svg>Kuaishou <small class="soon">sắp có</small></span>
             </div>
         </header>
 
@@ -51,7 +51,7 @@
               <div id="wf-work" class="wf-work">
                 <div class="wf-left">
                   <div class="wf-link">
-                    <label class="flabel" for="wf-url">1 · Dán link video, hoặc chọn video trong Kho bên dưới</label>
+                    <label class="flabel" for="wf-url"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-link"/></svg>1 · Dán link video, hoặc chọn video trong Kho bên dưới</label>
                     <div class="input-wrap">
                       <input id="wf-url" class="text-input" type="url" inputmode="url" placeholder="Dán link YouTube, TikTok, Douyin, Bilibili..." aria-label="Link video" form="wf-form" required>
                       <div class="input-actions">
@@ -62,7 +62,7 @@
                     </div>
                   </div>
               <section id="wf-queue" class="panel" hidden>
-                <div class="wf-head"><span class="flabel">Video trong Kho (<span id="wfq-count">0</span>)</span>
+                <div class="wf-head"><span class="flabel"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-archive"/></svg>Video trong Kho (<span id="wfq-count">0</span>)</span>
                   <span class="wf-quick">
                     <button id="wfq-pick" class="linkbtn" type="button">Chọn tất cả đang hiện</button>
                     <button id="wfq-clear" class="linkbtn" type="button">Bỏ chọn</button>
@@ -80,7 +80,7 @@
               <form id="wf-form" autocomplete="off">
                 <div class="panel wf-opts">
                   <div class="fgroup">
-                    <div class="wf-head"><span class="flabel" id="wf-langs-l">2 · Ngôn ngữ lồng tiếng</span>
+                    <div class="wf-head"><span class="flabel" id="wf-langs-l"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-globe"/></svg>2 · Ngôn ngữ lồng tiếng</span>
                       <span class="wf-quick">
                         <button id="wf-all" class="linkbtn" type="button">Chọn tất cả</button>
                         <button id="wf-none" class="linkbtn" type="button">Chỉ tiếng Việt</button>
@@ -88,22 +88,22 @@
                     </div>
                     <div id="wf-langs" class="seg" role="group" aria-labelledby="wf-langs-l"></div>
                   </div>
-                  <div class="wf-head"><label class="flabel" for="wf-genre">Thể loại dịch</label>
+                  <div class="wf-head"><label class="flabel" for="wf-genre"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-wand"/></svg>Thể loại dịch</label>
                     <select id="wf-genre" autocomplete="off"><option value="">Chung (không chọn thể loại)</option></select>
                   </div>
-                  <div class="wf-head"><span class="flabel" id="wf-gender-l">Giọng đọc</span>
+                  <div class="wf-head"><span class="flabel" id="wf-gender-l"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-mic"/></svg>Giọng đọc</span>
                     <div id="wf-gender" class="seg" role="radiogroup" aria-labelledby="wf-gender-l">
                       <label><input type="radio" name="wf-gender" value="Female" checked><span>Nữ</span></label>
                       <label><input type="radio" name="wf-gender" value="Male"><span>Nam</span></label>
                     </div>
                   </div>
                   <div class="wf-srcbox">
-                    <div class="wf-head"><label class="flabel" for="wf-src-lang">Ngôn ngữ nói của video gốc</label>
+                    <div class="wf-head"><label class="flabel" for="wf-src-lang"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-volume"/></svg>Ngôn ngữ nói của video gốc</label>
                       <select id="wf-src-lang" autocomplete="off"><option value="">Tự nhận diện</option></select>
                     </div>
                     <label class="check"><input id="wf-hardsub" type="checkbox" autocomplete="off"> Video gốc đã có phụ đề in trên hình</label>
                     <div id="wf-hardsub-sub" class="wf-sub" hidden>
-                      <div class="wf-head"><label class="flabel" for="wf-hardsub-lang">Phụ đề trên hình là tiếng gì</label>
+                      <div class="wf-head"><label class="flabel" for="wf-hardsub-lang"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-captions"/></svg>Phụ đề trên hình là tiếng gì</label>
                         <select id="wf-hardsub-lang" autocomplete="off"><option value="">Giống tiếng nói</option></select>
                       </div>
                       <label class="check"><input id="wf-cover" type="checkbox" autocomplete="off"> Che phụ đề gốc trước khi dựng video</label>
@@ -157,12 +157,12 @@
                 </div>
               </form>
               <section id="wf-auto" class="panel" hidden>
-                <div class="wf-head"><span class="flabel">3 · Hoặc lưu thành quy trình theo lịch</span></div>
+                <div class="wf-head"><span class="flabel"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-clock"/></svg>3 · Hoặc lưu thành quy trình theo lịch</span></div>
                 <div class="hint">Lưu các tuỳ chọn đang chọn ở trên (ngôn ngữ, giọng, xuất video, thể loại dịch, kiểu phụ đề, giọng và tốc độ trong Cài đặt) thành một quy trình chạy theo lịch ở tab <a href="schedule.html">Lịch</a>. Không gồm nhạc nền và bước duyệt phụ đề.</div>
                 <div class="wfa-save">
                   <select id="wf-auto-target" aria-label="Lưu vào quy trình" autocomplete="off"><option value="">Tạo quy trình mới</option></select>
                   <input id="wf-auto-name" class="text-input" type="text" maxlength="60" placeholder="Tên quy trình mới" aria-label="Tên quy trình mới" autocomplete="off">
-                  <button id="wf-auto-save" class="btn secondary" type="button">Lưu tuỳ chọn</button>
+                  <button id="wf-auto-save" class="btn secondary" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-save"/></svg>Lưu tuỳ chọn</button>
                 </div>
                 <div id="wf-auto-note" class="hint" aria-live="polite"></div>
               </section>
@@ -170,9 +170,9 @@
                 <div class="wf-runbar">
                   <div id="wf-bar-note" class="hint" aria-live="polite"></div>
                   <div class="wf-runbar-btns">
-                    <button id="wf-pause" class="btn lg secondary" type="button" title="Dừng lại để chạy tiếp sau (giữ các ngôn ngữ đã xong)" hidden>Tạm dừng</button>
-                    <button id="wf-cancel" class="btn lg secondary icon-btn" type="button" aria-label="Huỷ" title="Huỷ" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=3#ui-x"/></svg></button>
-                    <button id="wf-run" class="btn lg" type="submit" form="wf-form">Chạy quy trình</button>
+                    <button id="wf-pause" class="btn lg secondary" type="button" title="Dừng lại để chạy tiếp sau (giữ các ngôn ngữ đã xong)" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-pause"/></svg><span>Tạm dừng</span></button>
+                    <button id="wf-cancel" class="btn lg secondary icon-btn" type="button" aria-label="Huỷ" title="Huỷ" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-x"/></svg></button>
+                    <button id="wf-run" class="btn lg" type="submit" form="wf-form"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-play"/></svg><span>Chạy quy trình</span></button>
                   </div>
                 </div>
               </div>
@@ -213,7 +213,7 @@
               <div id="wf-error" class="error" role="alert"></div>
               <div id="wf-result"></div>
               <section id="wf-history" class="wf-sec" hidden>
-                <h4>Lịch sử quy trình</h4>
+                <h4><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-clock"/></svg> Lịch sử quy trình</h4>
                 <div id="wf-history-list" class="wf-hist"></div>
               </section>
               </div>
@@ -243,7 +243,7 @@
                   </div>
                   <div class="input-row sw-run">
                     <button id="sw-run" class="btn lg" type="submit">Ghép và thay tiếng</button>
-                    <button id="sw-cancel" class="btn lg secondary icon-btn" type="button" aria-label="Huỷ" title="Huỷ" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=3#ui-x"/></svg></button>
+                    <button id="sw-cancel" class="btn lg secondary icon-btn" type="button" aria-label="Huỷ" title="Huỷ" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-x"/></svg></button>
                   </div>
                 </form>
                 <div id="sw-pbar" class="pbar" role="progressbar" aria-label="Tiến trình quy trình 2" aria-busy="true" hidden>

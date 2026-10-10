@@ -520,12 +520,12 @@ function wfEndNote(id, msg, js) {
 function wfPauseReset() {
   $("wf-pause").hidden = true;
   $("wf-pause").disabled = false;
-  $("wf-pause").textContent = "Tạm dừng";
+  $("wf-pause").querySelector("span").textContent = "Tạm dừng";
 }
 $("wf-pause").addEventListener("click", () => {
   if (!wf.jobId) return;
   $("wf-pause").disabled = true;
-  $("wf-pause").textContent = "Đang dừng...";
+  $("wf-pause").querySelector("span").textContent = "Đang dừng...";
   fetch(`/api/dub/jobs/${wf.jobId}/pause`, { method: "POST" }).catch(() => {});
 });
 // Chạy tiếp tác vụ đã dừng: phân tích lại link để lấy nguồn video mới (link tải cũ đã hết hạn)
@@ -736,7 +736,7 @@ function wfCopyBlock(label, text, multiline) {
   ico.setAttribute("class", "ico");
   ico.setAttribute("viewBox", "0 0 24 24");
   const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
-  use.setAttribute("href", "img/icons.svg?v=3#ui-copy");
+  use.setAttribute("href", "img/icons.svg?v=4#ui-copy");
   ico.appendChild(use);
   b.appendChild(ico);
   b.addEventListener("click", async () => {
@@ -1316,7 +1316,7 @@ function wfSyncRunLabel() {
   const hasUrl = !!$("wf-url").value.trim();
   const queueMode = n > 0 && !hasUrl;
   $("wf-url").required = n === 0;
-  $("wf-run").textContent = queueMode ? `Chạy hàng đợi (${n})` : "Chạy quy trình";
+  $("wf-run").querySelector("span").textContent = queueMode ? `Chạy hàng đợi (${n})` : "Chạy quy trình";
   $("wf-bar-note").textContent = queueMode ? `Sẽ chạy ${n} video đã chọn trong Kho, lần lượt từng video với các tuỳ chọn ở bên phải.`
     : hasUrl ? `Sẽ chạy link đã dán${n ? ` (${n} video đã chọn trong Kho không chạy; xoá link để chạy hàng đợi)` : ""}.`
     : "Chọn video trong Kho hoặc dán một link để bắt đầu.";
@@ -1386,19 +1386,15 @@ function wfqRow(i) {
   text.append(name, meta);
   row.appendChild(text);
 
-  const badge = document.createElement("span");
-  badge.className = "flow-badge";
   const shown = local && local.state === "run" ? "running" : st;
-  badge.dataset.state = shown;
-  badge.textContent = WFQ_LABELS[shown];
-  row.appendChild(badge);
+  row.appendChild(stateBadge(shown, WFQ_LABELS[shown]));
 
   const jobId = i.flow && i.flow.job_id;
   if (jobId && !wf.busy) {
     const open = document.createElement("button");
     open.type = "button";
     open.className = "btn secondary small";
-    open.textContent = st === "done" ? "Xem kết quả" : st === "running" ? "Theo dõi" : "Mở";
+    open.append(iconEl(st === "done" ? "ui-eye" : st === "running" ? "ui-refresh" : "ui-play"), document.createTextNode(st === "done" ? "Xem kết quả" : st === "running" ? "Theo dõi" : "Mở"));
     open.addEventListener("click", async () => { await wfOpenJob(jobId); $("wf-result").scrollIntoView({ behavior: "smooth", block: "start" }); });
     row.appendChild(open);
   }
@@ -1406,7 +1402,7 @@ function wfqRow(i) {
     const reset = document.createElement("button");
     reset.type = "button";
     reset.className = "btn secondary small";
-    reset.textContent = "Đặt lại";
+    reset.append(iconEl("ui-refresh"), document.createTextNode("Đặt lại"));
     reset.title = "Đánh dấu video này là chưa xử lý (không xoá kết quả đã tạo)";
     reset.addEventListener("click", async () => {
       reset.disabled = true;

@@ -203,7 +203,11 @@ function waSection(title, open, summaryFn) {
   const sum = document.createElement("summary");
   const t = document.createElement("span");
   t.className = "wfa-sec-t";
-  t.textContent = title;
+  const SEC_ICONS = { "Cách xử lý": "ui-sliders", "Thông tin chung": "ui-gear", "Lấy video từ kênh": "ui-download", "Giọng đọc": "ui-mic",
+                      "Video gốc": "ui-film", "Video xuất ra": "ui-play", "Chỉnh sửa tự động": "ui-scissors", "Thành phẩm": "ui-package",
+                      "Phụ đề .srt": "ui-captions", "Dịch": "ui-globe", "Tiếng gốc": "ui-volume", "Nguồn video và lịch": "ui-calendar" };
+  if (SEC_ICONS[title]) t.appendChild(iconEl(SEC_ICONS[title], "sec-ico"));
+  t.appendChild(document.createTextNode(title));
   const st = document.createElement("span");
   st.className = "wfa-sec-sum";
   sum.append(t, st);
@@ -819,7 +823,7 @@ function waEditPanel(w) {
   const save = document.createElement("button");
   save.type = "button";
   save.className = "btn small";
-  save.textContent = "Lưu";
+  save.append(iconEl("ui-save"), document.createTextNode("Lưu"));
   save.addEventListener("click", async () => {
     const nm = name.value.trim();
     if (!nm) return toast("Tên quy trình không được để trống");
@@ -885,7 +889,7 @@ function waEditPanel(w) {
   const del = document.createElement("button");
   del.type = "button";
   del.className = "linkbtn wfa-del";
-  del.textContent = "Xoá quy trình này";
+  del.append(iconEl("ui-trash"), document.createTextNode("Xoá quy trình này"));
   del.disabled = !!(w.run && w.run.status === "running");
   del.addEventListener("click", () => waDelete(w));
   acts.append(save, cancel, del);
@@ -953,11 +957,12 @@ function waFieldRow(k, node) {
   return f;
 }
 
-function waBtn(text, cls, fn) {
+function waBtn(text, cls, fn, icon) {
   const b = document.createElement("button");
   b.type = "button";
   b.className = `btn small ${cls}`.trim();
-  b.textContent = text;
+  if (icon) b.appendChild(iconEl(icon));
+  b.appendChild(document.createTextNode(text));
   b.addEventListener("click", (ev) => { ev.stopPropagation(); fn(ev); });
   return b;
 }
@@ -994,10 +999,12 @@ function waBody(w) {
     ["Chỉnh sửa tự động", o.render && o.auto_edit ? (editParts.join(", ") || "bật") : "Không"],
     ["Lưu thành phẩm", o.render && o.save_product !== false ? "Vào Kho (ClipNest / Thành phẩm)" : "Không lưu vào Kho"],
   ];
+  const STEP_ICONS = { "Lấy video": "ui-download", "Chọn video": "ui-filter", "Dịch và lồng tiếng": "ui-globe", "Dựng video": "ui-film",
+                       "Chỉnh sửa tự động": "ui-scissors", "Lưu thành phẩm": "ui-package", "Giữ video gốc": "ui-archive" };
   for (const [t, d] of steps) {
     const li = document.createElement("li");
     const b = document.createElement("b");
-    b.textContent = t;
+    b.append(iconEl(STEP_ICONS[t] || "ui-check", "step-ico"), document.createTextNode(t));
     const sm = document.createElement("span");
     sm.textContent = d;
     li.append(b, sm);
@@ -1110,13 +1117,9 @@ function waRow(w) {
   state.className = "wa-state";
   const last = !running && w.history && w.history[0];
   if (running) {
-    const pill = document.createElement("span");
-    pill.className = "flow-badge";
-    pill.dataset.state = "running";
     const items = (w.run && w.run.items) || [];
     const settled = items.filter((i) => ["done", "error", "paused", "cancelled", "skipped"].includes(i.status)).length;
-    pill.textContent = w.run.stage ? "Đang lấy video" : `Đang chạy ${settled}/${items.length}`;
-    state.appendChild(pill);
+    state.appendChild(stateBadge("running", w.run.stage ? "Đang lấy video" : `Đang chạy ${settled}/${items.length}`));
   } else if (last) {
     const t = document.createElement("small");
     t.textContent = `${timeLabel(last.started_at)}: ${WA_STATUS[last.status] || last.status}, xong ${last.ok}${last.failed ? `, lỗi ${last.failed}` : ""}`;
@@ -1147,14 +1150,14 @@ function waRow(w) {
     acts.appendChild(waBtn("Huỷ", "secondary", async () => {
       try { await fetch(`/api/workflows/${encodeURIComponent(w.id)}/run`, { method: "DELETE" }); } catch {}
       waLoad();
-    }));
+    }, "ui-x"));
   } else {
-    acts.appendChild(waBtn("Chạy ngay", "", () => waRun(w)));
+    acts.appendChild(waBtn("Chạy ngay", "", () => waRun(w), "ui-play"));
   }
   acts.appendChild(waBtn(wa.editing.has(w.id) ? "Đóng" : "Chỉnh sửa", "secondary", () => {
     if (wa.editing.has(w.id)) wa.editing.delete(w.id); else { wa.editing.add(w.id); wa.open.add(w.id); }
     waRender();
-  }));
+  }, wa.editing.has(w.id) ? "ui-x" : "ui-edit"));
   waCell(tr, "", acts, "wa-actions");
   return tr;
 }

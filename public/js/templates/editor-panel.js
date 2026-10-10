@@ -9,9 +9,9 @@
   <div id="e-form">
     <div class="ed-toolbar">
       <span class="ed-lab">Nguồn</span>
-      <button id="ed-src-analysis" class="btn secondary small" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=3#ui-link"/></svg>Video vừa lấy thông tin</button>
-      <label class="btn secondary small ed-file"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=3#ui-upload"/></svg>Tải file lên<input id="e-file" type="file" accept="video/*,audio/*,.mkv,.m4a,.aac,.flac"></label>
-      <button id="ed-src-subs" class="btn secondary small" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=3#ui-captions"/></svg>Chỉ phụ đề</button>
+      <button id="ed-src-analysis" class="btn secondary small" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-link"/></svg>Video vừa lấy thông tin</button>
+      <label class="btn secondary small ed-file"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-upload"/></svg>Tải file lên<input id="e-file" type="file" accept="video/*,audio/*,.mkv,.m4a,.aac,.flac"></label>
+      <button id="ed-src-subs" class="btn secondary small" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-captions"/></svg>Chỉ phụ đề</button>
       <span id="ed-source-info" class="hint"></span>
     </div>
 
@@ -38,7 +38,7 @@
 
       <div class="ed-side">
         <details class="ed-sec" open>
-          <summary><span class="ed-sec-ico"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=3#ui-scissors"/></svg></span><span class="ed-sec-t"><b>Đoạn cắt &amp; âm thanh</b><small>Chọn đoạn video, giữ hoặc bỏ tiếng</small></span></summary>
+          <summary><span class="ed-sec-ico"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-scissors"/></svg></span><span class="ed-sec-t"><b>Đoạn cắt &amp; âm thanh</b><small>Chọn đoạn video, giữ hoặc bỏ tiếng</small></span></summary>
           <div class="ed-range">Từ <b id="e-start-l">0:00.0</b> đến <b id="e-end-l">0:00.0</b> · dài <b id="e-len">0:00.0</b></div>
           <label id="e-audio-wrap" class="e-field">Âm thanh của video
             <select id="e-audio" autocomplete="off"></select>
@@ -48,7 +48,7 @@
         </details>
 
         <details class="ed-sec" open>
-          <summary><span class="ed-sec-ico"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=3#ui-eraser"/></svg></span><span class="ed-sec-t"><b>Xoá chữ &amp; logo gốc</b><small>Làm mờ hoặc che phụ đề, logo có sẵn</small></span></summary>
+          <summary><span class="ed-sec-ico"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-eraser"/></svg></span><span class="ed-sec-t"><b>Xoá chữ &amp; logo gốc</b><small>Làm mờ hoặc che phụ đề, logo có sẵn</small></span></summary>
           <div class="hint">Làm mờ hoặc che phụ đề, logo có sẵn trong hình. Kéo khung trên video để đặt vùng, kéo góc để đổi cỡ. Mặc định áp dụng cả clip; đặt "Từ / Đến" để mỗi đoạn che một chỗ khác nhau.</div>
           <div class="e-reg-add">
             <button id="e-reg-auto" class="btn small" type="button" title="Xem vài khung hình mẫu để đoán vị trí phụ đề cứng và logo">Tự nhận diện</button>
@@ -60,7 +60,7 @@
         </details>
 
         <details class="ed-sec">
-          <summary><span class="ed-sec-ico"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=3#ui-captions"/></svg></span><span class="ed-sec-t"><b>Phụ đề</b><small>Lấy, sửa và thêm phụ đề vào video</small></span></summary>
+          <summary><span class="ed-sec-ico"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-captions"/></svg></span><span class="ed-sec-t"><b>Phụ đề</b><small>Lấy, sửa và thêm phụ đề vào video</small></span></summary>
           <label class="e-field">Nguồn phụ đề
             <select id="e-sub-src" autocomplete="off">
               <option value="none">Không dùng phụ đề</option>
@@ -96,9 +96,9 @@
             </div>
             <button id="e-cue-split" class="btn secondary small" type="button" title="Tách dòng tại vị trí con trỏ trong ô chữ">Tách</button>
             <button id="e-cue-merge" class="btn secondary small" type="button" title="Gộp với dòng kế tiếp">Gộp với dòng sau</button>
-            <button id="e-cue-del" class="btn secondary small" type="button" aria-label="Xoá dòng này" title="Xoá dòng này"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=3#ui-trash"/></svg></button>
+            <button id="e-cue-del" class="btn secondary small" type="button" aria-label="Xoá dòng này" title="Xoá dòng này"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-trash"/></svg></button>
           </div>
-          <button id="e-cue-add" class="btn secondary small" type="button" aria-label="Thêm dòng tại vị trí đang xem" title="Thêm dòng tại vị trí đang xem"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=3#ui-plus"/></svg></button>
+          <button id="e-cue-add" class="btn secondary small" type="button" aria-label="Thêm dòng tại vị trí đang xem" title="Thêm dòng tại vị trí đang xem"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-plus"/></svg></button>
           <div class="e-radios" role="radiogroup" aria-label="Cách dùng phụ đề">
             <label><input type="radio" name="e-submode" value="soft" checked autocomplete="off"> Phụ đề mềm, bật/tắt khi xem</label>
             <label><input type="radio" name="e-submode" value="burn" autocomplete="off"> Phụ đề cứng, in lên hình (không tắt được)</label>
@@ -108,7 +108,7 @@
         </details>
 
         <details class="ed-sec">
-          <summary><span class="ed-sec-ico"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=3#ui-image"/></svg></span><span class="ed-sec-t"><b>Logo của bạn</b><small>Chèn logo, kéo để đặt vị trí</small></span></summary>
+          <summary><span class="ed-sec-ico"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-image"/></svg></span><span class="ed-sec-t"><b>Logo của bạn</b><small>Chèn logo, kéo để đặt vị trí</small></span></summary>
           <div id="e-logo-saved" class="hint" hidden>Đang dùng logo đã lưu (tự thêm vào mọi video). Tải ảnh khác để thay.</div>
           <input id="e-logo-file" type="file" accept="image/png,image/jpeg,image/webp" aria-label="Tải logo (lưu làm mặc định)">
           <div class="hint">Tải một lần, logo được lưu và lần sau tự dùng lại.</div>
@@ -120,13 +120,13 @@
             <label class="e-field">Độ đậm <b id="e-logo-op-l">100%</b>
               <input id="e-logo-op" type="range" min="10" max="100" step="5" value="100" autocomplete="off">
             </label>
-            <button id="e-logo-clear" class="btn secondary small" type="button" aria-label="Bỏ logo khỏi video này" title="Bỏ logo khỏi video này"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=3#ui-x"/></svg></button>
-            <button id="e-logo-forget" class="btn secondary small" type="button" aria-label="Xoá logo đã lưu" title="Xoá logo đã lưu" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=3#ui-trash"/></svg></button>
+            <button id="e-logo-clear" class="btn secondary small" type="button" aria-label="Bỏ logo khỏi video này" title="Bỏ logo khỏi video này"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-x"/></svg></button>
+            <button id="e-logo-forget" class="btn secondary small" type="button" aria-label="Xoá logo đã lưu" title="Xoá logo đã lưu" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-trash"/></svg></button>
           </div>
         </details>
 
         <details class="ed-sec">
-          <summary><span class="ed-sec-ico"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=3#ui-captions"/></svg></span><span class="ed-sec-t"><b>Chữ watermark</b><small>Tên kênh hoặc dòng chữ in lên video</small></span></summary>
+          <summary><span class="ed-sec-ico"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-captions"/></svg></span><span class="ed-sec-t"><b>Chữ watermark</b><small>Tên kênh hoặc dòng chữ in lên video</small></span></summary>
           <label class="e-field">Nội dung
             <input id="e-wm-text" class="text-input" type="text" maxlength="80" placeholder="Ví dụ: @tên_kênh" autocomplete="off">
           </label>
@@ -171,8 +171,8 @@
         <label class="e-field grow">Tên file (không cần đuôi)
           <input id="e-name" class="text-input" type="text" maxlength="150" autocomplete="off">
         </label>
-        <button id="e-run" class="btn lg" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=3#ui-download"/></svg>Xuất</button>
-        <button id="e-cancel" class="btn secondary" type="button" aria-label="Huỷ" title="Huỷ"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=3#ui-x"/></svg></button>
+        <button id="e-run" class="btn lg" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-download"/></svg>Xuất</button>
+        <button id="e-cancel" class="btn secondary" type="button" aria-label="Huỷ" title="Huỷ"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-x"/></svg></button>
       </div>
       <div id="e-pbar" class="pbar" role="progressbar" aria-label="Tiến trình xuất" aria-busy="true" hidden>
         <div class="pbar-track"><div class="pbar-fill"></div></div>

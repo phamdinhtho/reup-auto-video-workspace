@@ -36,17 +36,17 @@
               <div id="lib-off" class="error">Kho đang tắt (LIBRARY=0).</div>
               <div id="lib-stats" class="lib-stats" hidden></div>
               <div class="lib-tabs" role="tablist" aria-label="Các mục của Kho">
-                <button class="lib-tab" role="tab" type="button" data-tab="source" aria-selected="true">Video gốc <span class="count" id="lib-count-source">0</span></button>
-                <button class="lib-tab" role="tab" type="button" data-tab="product" aria-selected="false">Thành phẩm <span class="count" id="lib-count-product">0</span></button>
-                <button class="lib-tab" role="tab" type="button" data-tab="files" aria-selected="false">Dọn dẹp và file tạo ra</button>
-                <button id="lib-add-toggle" class="btn small lib-add-toggle" type="button" aria-expanded="false" aria-controls="lib-add">＋ Thêm video bằng link</button>
+                <button class="lib-tab" role="tab" type="button" data-tab="source" aria-selected="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-film"/></svg>Video gốc <span class="count" id="lib-count-source">0</span></button>
+                <button class="lib-tab" role="tab" type="button" data-tab="product" aria-selected="false"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-package"/></svg>Thành phẩm <span class="count" id="lib-count-product">0</span></button>
+                <button class="lib-tab" role="tab" type="button" data-tab="files" aria-selected="false"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-folder"/></svg>Dọn dẹp và file tạo ra</button>
+                <button id="lib-add-toggle" class="btn small lib-add-toggle" type="button" aria-expanded="false" aria-controls="lib-add"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-plus"/></svg>Thêm video bằng link</button>
               </div>
               <div id="lib-body">
                 <details id="lib-add" class="lib-add">
                   <summary>Thêm video bằng link</summary>
                   <textarea id="lib-urls" rows="4" placeholder="Dán link video, mỗi dòng một link (YouTube, TikTok, Facebook, Douyin, Bilibili). Tối đa 50 link mỗi lần." aria-label="Danh sách link video" autocomplete="off" spellcheck="false"></textarea>
                   <div class="set-actions">
-                    <button id="lib-add-btn" class="btn" type="button">Lưu vào kho</button>
+                    <button id="lib-add-btn" class="btn" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-archive"/></svg>Lưu vào kho</button>
                   </div>
                   <div id="lib-add-note" class="hint" aria-live="polite"></div>
                   <div id="lib-add-result"></div>
@@ -74,12 +74,12 @@
                 <div id="lib-jobs" aria-live="polite"></div>
                 <div id="lib-select-bar" hidden>
                   <span id="lib-select-count" class="hint"></span>
-                  <button id="lib-select-all" class="btn secondary small" type="button">Chọn tất cả</button>
-                  <button id="lib-select-none" class="btn secondary small" type="button">Bỏ chọn</button>
-                  <button id="lib-process" class="btn small" type="button" disabled title="Chuyển sang tab Quy trình để dịch và lồng tiếng hàng loạt">Xử lý các video đã chọn</button>
-                  <button id="lib-join" class="btn secondary small" type="button" disabled title="Nối các video đã chọn theo thứ tự bạn chọn thành một video">Nối video</button>
+                  <button id="lib-select-all" class="btn secondary small" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-check"/></svg>Chọn tất cả</button>
+                  <button id="lib-select-none" class="btn secondary small" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-x"/></svg>Bỏ chọn</button>
+                  <button id="lib-process" class="btn small" type="button" disabled title="Chuyển sang tab Quy trình để dịch và lồng tiếng hàng loạt"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-flow"/></svg>Xử lý các video đã chọn</button>
+                  <button id="lib-join" class="btn secondary small" type="button" disabled title="Nối các video đã chọn theo thứ tự bạn chọn thành một video"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-link"/></svg>Nối video</button>
                   <span class="lib-split">
-                    <button id="lib-split" class="btn secondary small" type="button" disabled title="Chia mỗi video đã chọn thành các phần bằng nhau">Chia thành</button>
+                    <button id="lib-split" class="btn secondary small" type="button" disabled title="Chia mỗi video đã chọn thành các phần bằng nhau"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-scissors"/></svg>Chia thành</button>
                     <input id="lib-split-n" class="text-input" type="number" min="2" max="20" step="1" value="3" aria-label="Số phần cần chia" autocomplete="off">
                     <span class="hint">phần</span>
                   </span>
@@ -90,13 +90,13 @@
               </div>
 
               <section id="lib-files" hidden>
-                <h2>Dọn dẹp và file ClipNest đã tạo</h2>
+                <h2><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-folder"/></svg> Dọn dẹp và file ClipNest đã tạo</h2>
                 <div class="hint">Mp3, phụ đề, video lồng tiếng và chỉnh sửa, file tải lên, mô hình nhận dạng giọng nói và logo do ClipNest tạo trên máy. Khác với kho video ở trên: xoá ở đây không đụng tới kho.</div>
                 <div id="lib-data-info" class="hint"></div>
                 <div id="lib-data-summary" class="hint"></div>
                 <div id="lib-data-list" class="dd-list"></div>
                 <div class="set-actions">
-                  <button id="lib-clear" class="btn secondary small" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=3#ui-trash"/></svg>Xoá file đã tạo</button>
+                  <button id="lib-clear" class="btn secondary small" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-trash"/></svg>Xoá file đã tạo</button>
                   <button id="lib-clear-all" class="btn secondary small" type="button">Xoá tất cả (cả mô hình, logo)</button>
                 </div>
                 <div class="hint">Không bao giờ xoá kênh đã lưu, kho video và cài đặt.</div>

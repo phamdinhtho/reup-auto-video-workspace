@@ -15,10 +15,10 @@
   ];
   const page = document.body.dataset.page;
   // Tổng quan là trung tâm Thu thập: ba trang con cùng sáng mục "Tổng quan" ở thanh bên và có thanh mục con ở đầu trang
-  const HUB = [["overview", "index.html", "Tổng quan"], ["download", "download.html", "Tải video"], ["discover", "discover.html", "Khám phá"], ["saved", "saved.html", "Kênh đã lưu"]];
+  const HUB = [["overview", "index.html", "Tổng quan", "ui-grid"], ["download", "download.html", "Tải video", "ui-download"], ["discover", "discover.html", "Khám phá", "ui-compass"], ["saved", "saved.html", "Kênh đã lưu", "ui-bookmark"]];
   const inHub = HUB.some((h) => h[0] === page);
   const link = ([key, href, label, icon]) =>
-    `<a class="tab" href="${href}" title="${label}"${key === page || (key === "overview" && inHub) ? ' aria-current="page"' : ""}><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=3#${icon}"/></svg><span class="tab-t">${label}</span></a>`;
+    `<a class="tab" href="${href}" title="${label}"${key === page || (key === "overview" && inHub) ? ' aria-current="page"' : ""}><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#${icon}"/></svg><span class="tab-t">${label}</span></a>`;
   const tabs = GROUPS.map(([title, items]) =>
     (title ? `<div class="tab-group">${title}</div>` : "") + items.map(link).join("\n        ")
   ).join("\n        ");
@@ -26,7 +26,7 @@
   const sidebar = `
     <aside class="sidebar">
       <a class="brand" href="index.html" aria-label="ClipNest, về trang chủ">
-        <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="img/icons.svg?v=3#ui-play"/></svg></span>
+        <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="img/icons.svg?v=4#ui-play"/></svg></span>
         <span class="brand-name">ClipNest</span>
       </a>
       <nav class="tabs" aria-label="Chức năng">
@@ -34,7 +34,7 @@
       </nav>
       <div class="side-foot">
         <button id="reload-btn" class="theme-btn" type="button" aria-label="Tải lại trang" title="Tải lại trang"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v5h-5"/></svg></button>
-        <button id="settings-btn" class="theme-btn" type="button" aria-label="Cài đặt" title="Cài đặt"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=3#ui-gear"/></svg></button>
+        <button id="settings-btn" class="theme-btn" type="button" aria-label="Cài đặt" title="Cài đặt"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-gear"/></svg></button>
         <button id="theme-btn" class="theme-btn" type="button" aria-label="Đổi giao diện sáng/tối" title="Đổi giao diện sáng/tối">
           <svg class="i-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
           <svg class="i-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
@@ -158,8 +158,8 @@
 <div id="toast" role="status" popover="manual"></div>`;
 
   if (inHub) {
-    const nav = `<nav class="hub-tabs" aria-label="Thu thập">${HUB.map(([key, href, label]) =>
-      `<a href="${href}"${key === page ? ' aria-current="page"' : ""}>${label}</a>`).join("")}</nav>`;
+    const nav = `<nav class="hub-tabs" aria-label="Thu thập">${HUB.map(([key, href, label, icon]) =>
+      `<a href="${href}"${key === page ? ' aria-current="page"' : ""}><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#${icon}"/></svg>${label}</a>`).join("")}</nav>`;
     document.addEventListener("DOMContentLoaded", () => {
       const head = document.querySelector(".page-head");
       if (head) head.insertAdjacentHTML("afterend", nav);

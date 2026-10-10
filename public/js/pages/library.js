@@ -97,13 +97,13 @@ function renderStats() {
   box.hidden = !lib.items.length;
   box.textContent = "";
   const tiles = [
-    ["Video gốc", src.length, "source", "", ""],
-    ["Chưa xử lý", todo, "source", "todo", todo ? "todo" : ""],
-    ["Đã xử lý xong", done, "source", "done", done ? "ok" : ""],
-    ["Thành phẩm", prod.length, "product", "", prod.length ? "ok" : ""],
-    ["Dung lượng", fmtBytes(lib.items.reduce((n, i) => n + (i.size || 0), 0)), "", "", ""],
+    ["Video gốc", src.length, "source", "", "", "ui-film"],
+    ["Chưa xử lý", todo, "source", "todo", todo ? "todo" : "", "ui-clock"],
+    ["Đã xử lý xong", done, "source", "done", done ? "ok" : "", "ui-check"],
+    ["Thành phẩm", prod.length, "product", "", prod.length ? "ok" : "", "ui-package"],
+    ["Dung lượng", fmtBytes(lib.items.reduce((n, i) => n + (i.size || 0), 0)), "", "", "", "ui-archive"],
   ];
-  for (const [label, value, tab, status, tone] of tiles) {
+  for (const [label, value, tab, status, tone, icon] of tiles) {
     const t = document.createElement(tab ? "button" : "div");
     t.className = "lib-stat";
     if (tone) t.dataset.tone = tone;
@@ -115,7 +115,7 @@ function renderStats() {
     v.textContent = String(value);
     const l = document.createElement("span");
     l.textContent = label;
-    t.append(v, l);
+    t.append(iconEl(icon, "lib-stat-ico"), v, l);
     box.appendChild(t);
   }
 }
@@ -305,14 +305,12 @@ function buildCard(i) {
   if (i.missing) m.classList.add("lib-missing");
   info.append(t, m);
   const st = flowState(i);
-  const tag = document.createElement("span");
-  tag.className = "flow-badge lib-flow";
+  let tag;
   if (isProduct(i)) {
-    tag.dataset.state = "done";
-    tag.textContent = i.product ? "Thành phẩm" : "Đã chia/nối";
+    tag = stateBadge("done", i.product ? "Thành phẩm" : "Đã chia/nối", "lib-flow");
+    if (i.product) tag.querySelector("svg use").setAttribute("href", "img/icons.svg?v=4#ui-package");
   } else {
-    tag.dataset.state = st;
-    tag.textContent = { none: "Chưa xử lý", running: "Đang xử lý", paused: "Tạm dừng", done: "Đã xử lý", error: "Lỗi" }[st];
+    tag = stateBadge(st, { none: "Chưa xử lý", running: "Đang xử lý", paused: "Tạm dừng", done: "Đã xử lý", error: "Lỗi" }[st], "lib-flow");
     if (i.flow && i.flow.by) tag.title = `Quy trình: ${i.flow.by}`;
     if (st === "error" && i.flow.error) tag.title = i.flow.error;
   }

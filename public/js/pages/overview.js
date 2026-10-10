@@ -86,17 +86,17 @@ function renderStats() {
   const wfs = ov.wf ? ov.wf.workflows : null;
   const auto = wfs ? wfs.filter((w) => w.schedule && w.schedule.enabled).length : 0;
   const cards = [
-    ["library.html", lib ? String(src.length) : "–", "Video gốc trong Kho" + (lib ? ` · ${fmtBytes(lib.bytes)}` : "")],
-    ["library.html", lib ? String(todo) : "–", "Chưa xử lý thành công"],
-    ["library.html", lib ? String(items.filter(isProd).length) : "–", "Thành phẩm"],
-    ["schedule.html", wfs ? `${wfs.length}` : "–", `Quy trình${wfs ? ` · ${auto} tự chạy` : ""}`],
-    ["saved.html", ov.profiles ? String(ov.profiles.profiles.length) : "–", "Kênh đã lưu"],
+    ["library.html", "ui-film", lib ? String(src.length) : "–", "Video gốc trong Kho" + (lib ? ` · ${fmtBytes(lib.bytes)}` : "")],
+    ["library.html", "ui-clock", lib ? String(todo) : "–", "Chưa xử lý thành công"],
+    ["library.html", "ui-package", lib ? String(items.filter(isProd).length) : "–", "Thành phẩm"],
+    ["schedule.html", "ui-flow", wfs ? `${wfs.length}` : "–", `Quy trình${wfs ? ` · ${auto} tự chạy` : ""}`],
+    ["saved.html", "ui-bookmark", ov.profiles ? String(ov.profiles.profiles.length) : "–", "Kênh đã lưu"],
   ];
-  for (const [href, n, l] of cards) {
+  for (const [href, icon, n, l] of cards) {
     const a = document.createElement("a");
     a.className = "ov-stat";
     a.href = href;
-    a.append(ovText("span", n, "n"), ovText("span", l, "l"));
+    a.append(iconEl(icon, "ov-stat-ico"), ovText("span", n, "n"), ovText("span", l, "l"));
     box.appendChild(a);
   }
   const ch = $("ov-ch-count");
@@ -201,7 +201,7 @@ function renderTools() {
     svg.setAttribute("viewBox", "0 0 24 24");
     svg.setAttribute("aria-hidden", "true");
     const use = document.createElementNS(NS, "use");
-    use.setAttribute("href", `img/icons.svg?v=3#${icon}`);
+    use.setAttribute("href", `img/icons.svg?v=4#${icon}`);
     svg.appendChild(use);
     const t = document.createElement("div");
     t.append(ovText("b", title), ovText("span", desc));

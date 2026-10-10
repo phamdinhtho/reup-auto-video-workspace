@@ -64,7 +64,7 @@ function logoEl(platform) {
   svg.setAttribute("class", "logo");
   svg.setAttribute("aria-hidden", "true");
   const use = document.createElementNS(NS, "use");
-  use.setAttribute("href", `img/icons.svg?v=3#${key}`);
+  use.setAttribute("href", `img/icons.svg?v=4#${key}`);
   svg.appendChild(use);
   return svg;
 }
@@ -196,11 +196,34 @@ function iconButton(icon, text, className) {
   svg.setAttribute("viewBox", "0 0 24 24");
   svg.setAttribute("aria-hidden", "true");
   const use = document.createElementNS(NS, "use");
-  use.setAttribute("href", `img/icons.svg?v=3#${icon}`);
+  use.setAttribute("href", `img/icons.svg?v=4#${icon}`);
   svg.appendChild(use);
   const span = document.createElement("span");
   span.textContent = text;
   b.append(svg, span);
+  return b;
+}
+
+// Biểu tượng nhỏ (nét viền) từ sprite img/icons.svg; trả về phần tử <svg> để chèn đầu nhãn, nút
+function iconEl(icon, cls) {
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("class", "ico" + (cls ? " " + cls : ""));
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  const use = document.createElementNS(NS, "use");
+  use.setAttribute("href", `img/icons.svg?v=4#${icon}`);
+  svg.appendChild(use);
+  return svg;
+}
+
+// Huy hiệu trạng thái có biểu tượng: state là none | running | paused | done | error (khớp .flow-badge[data-state])
+const STATE_ICONS = { none: "ui-clock", running: "ui-refresh", paused: "ui-pause-circle", done: "ui-check", error: "ui-alert" };
+function stateBadge(state, text, cls) {
+  const b = document.createElement("span");
+  b.className = "flow-badge" + (cls ? " " + cls : "");
+  b.dataset.state = state;
+  b.append(iconEl(STATE_ICONS[state] || "ui-clock", "badge-ico"), document.createTextNode(text));
   return b;
 }
 

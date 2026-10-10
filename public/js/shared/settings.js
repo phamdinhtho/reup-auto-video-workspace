@@ -122,7 +122,7 @@ function buildSettingsVoices() {
     ico.setAttribute("class", "ico");
     ico.setAttribute("viewBox", "0 0 24 24");
     const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
-    use.setAttribute("href", "img/icons.svg?v=3#ui-volume");
+    use.setAttribute("href", "img/icons.svg?v=4#ui-volume");
     ico.appendChild(use);
     play.appendChild(ico);
     sel.addEventListener("change", () => {
