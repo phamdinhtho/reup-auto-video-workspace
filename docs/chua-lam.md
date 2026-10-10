@@ -1,0 +1,53 @@
+# Việc chưa làm
+
+Danh sách những việc đã cân nhắc nhưng **chưa làm**, kèm lý do và điều kiện để làm lại. Cập nhật lần cuối 10/10/2026.
+
+## OCR phụ đề cứng (lấy chữ in sẵn trên hình)
+
+**Trạng thái:** hoãn, chưa viết dòng code nào.
+
+**Lý do hoãn:** phần cứng hiện tại chưa đáp ứng. Máy chạy ClipNest là Intel i7 đời 2014; nhận dạng giọng nói bằng whisper `small` đã mất khoảng 60 giây cho một video 25 giây. OCR phải đọc hàng trăm khung hình nên sẽ còn nặng hơn, dễ chậm đến mức không dùng được.
+
+**Mục đích:** video (nhất là Douyin, Bilibili) không có lời hoặc lời không đáng tin nhưng có phụ đề in sẵn. Cần lấy chữ đó thành các dòng phụ đề có mốc thời gian để đưa vào bước duyệt phụ đề, dịch và lồng tiếng như bình thường.
+
+### Đã tìm hiểu API bên ngoài (kiểm tra 10/10/2026)
+
+| Phương án | Đọc chữ in trên hình | Tiếng Trung | Kết luận |
+|---|---|---|---|
+| Google Video Intelligence (Text detection) | Có, trả mốc thời gian và khung chữ | Theo danh sách Cloud Vision | **Đã ngừng hỗ trợ từ 14/9/2026, tắt hẳn 14/9/2027**, Google khuyên chuyển sang Gemini. Không dùng |
+| AWS Rekognition Video (`StartTextDetection`) | Có (khoảng 0,10 USD/phút, nguồn thứ ba) | **Không**: chỉ Anh, Ả Rập, Nga, Đức, Pháp, Ý, Bồ Đào Nha, Tây Ban Nha | Loại |
+| Alibaba IMM / VOD "字幕提取" | **Không**: chỉ lấy luồng phụ đề có sẵn trong file, tài liệu ghi "不支持提取嵌入视频流图像中的字幕" | — | Loại (tên dễ gây hiểu nhầm) |
+| Azure AI Video Indexer | Có OCR từ gói Basic | Chưa xác nhận | Chưa lấy được bảng giá, chưa rõ |
+| Gemini API (đưa cả video) | Khả năng cao nhưng tài liệu **không nói chính thức**; lấy mẫu 1 khung/giây, hỏi theo mốc `MM:SS`, tính tiền theo token (~100 token/giây ở độ phân giải thấp) | Thường tốt | Ứng viên đám mây duy nhất hợp lý, cần thử chất lượng; cần API key |
+| Apple Vision (qua gói `ocrmac`, chạy tại máy) | Có, đọc từng khung | **Có** (`zh-Hans`, `zh-Hant`) | Miễn phí, offline; chưa thử trên máy này |
+| RapidOCR (mô hình PaddleOCR dạng ONNX) | Có | Có | Miễn phí, Apache 2.0; dự phòng, đa nền tảng |
+| VideOCR, VideoSubFinder | Công cụ chuyên dụng | Có | Miễn phí, tham khảo cách dò vùng phụ đề và khử dòng trùng |
+
+Kết luận: **không có API đám mây công khai nào phù hợp cho chữ Trung Quốc in trên hình**; hướng hợp lý là chạy tại máy.
+
+### Hướng làm đã chốt khi làm lại
+
+1. Dò dải phụ đề bằng `POST /api/edit/detect-regions` sẵn có (đã đoán được vùng chữ cứng ở rìa khung).
+2. Lấy mẫu khung hình trong dải đó (khoảng 2 khung/giây) bằng ffmpeg, OCR bằng Apple Vision (`ocrmac`, import lười, chỉ macOS).
+3. Gộp các dòng giống nhau liên tiếp thành dòng phụ đề `[bắt đầu, độ dài, chữ]`.
+4. Đưa vào bước duyệt phụ đề (`wfrAsk`, công cụ `features/cue-tools.js`) rồi dịch và lồng tiếng như thường.
+
+Nguồn lời gốc mới sẽ là một lựa chọn bên cạnh phụ đề YouTube và nhận dạng giọng nói (`POST /api/stt/jobs` tương tự).
+
+### Cần làm trước khi bắt tay
+
+- Thử nghiệm ngắn trên video có phụ đề tiếng Trung in sẵn: đo thời gian, độ chính xác (nhất là chữ trên nền hoạt hình, có bóng đổ) của Apple Vision và RapidOCR; kiểm tra `supportedRecognitionLanguages` trên máy.
+- Chọn tần số lấy mẫu và cách gộp dòng trùng cho cân bằng giữa tốc độ và bỏ sót.
+- Cân nhắc Gemini API như đường dự phòng cho máy yếu (cần khoá, dữ liệu rời khỏi máy).
+
+### Điều kiện để mở lại
+
+Có máy mạnh hơn (hoặc đồng ý dùng dịch vụ đám mây có tính phí), rồi chạy thử nghiệm ở trên.
+
+## Các việc còn lại khác
+
+- **Danh sách video của kênh Douyin:** yt-dlp không có extractor trang cá nhân Douyin, có thể phải tự xử lý chữ ký yêu cầu của Douyin; rủi ro cao, cần thử nghiệm trước.
+- **Nhạc nền và trộn tiếng gốc** cho Quy trình 2 (ghép tiếng vào video khác) và khung lồng tiếng ở trang Tải video (hiện chỉ có ở Quy trình 1; backend `dub._mix_bed` dùng lại được).
+- **Kênh Bilibili:** chỉ lấy được 30 video mới nhất (Bilibili từ chối phân trang), gọi dồn sẽ bị chặn tạm vài chục phút.
+- **Kuaishou:** đã whitelist nhưng yt-dlp không có extractor nên chưa phân tích được.
+- **Watermark chữ** chỉ áp ở xuất mp4 từ trình chỉnh sửa, quy trình lồng tiếng tự động chưa tự gắn.

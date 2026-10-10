@@ -130,3 +130,4 @@ Không còn gì khác cần gỡ: ClipNest không cài dịch vụ nền và kh�
 - [docs/cai-dat.md](docs/cai-dat.md): chạy trên macOS chi tiết và lỗi thường gặp, cài đặt, cookie, deploy, gỡ cài đặt, sự cố thường gặp
 - [docs/tinh-nang.md](docs/tinh-nang.md): mô tả từng tính năng
 - [docs/api.md](docs/api.md): các endpoint
+- [docs/chua-lam.md](docs/chua-lam.md): việc đã cân nhắc nhưng chưa làm (OCR phụ đề cứng và các việc còn lại), kèm lý do
