@@ -86,17 +86,59 @@ function clearWorkflowJob() {
   try { localStorage.removeItem(WF_JOB_KEY); } catch {}
   if (typeof resetWorkflowView === "function") resetWorkflowView();
 }
-// Mô hình nhận dạng giọng nói rất nặng và nhiều chức năng phụ thuộc vào nó nên cảnh báo rõ trước khi xoá
-function modelWarning(label, size) {
-  return `⚠ XOÁ MÔ HÌNH NHẬN DẠNG GIỌNG NÓI?\n\n"${label}" (${fmtBytes(size)}) là bộ nhận dạng giọng nói chạy ngay trên máy bạn.\n\n` +
-    "Xoá thì:\n" +
-    "• Video không có phụ đề sẽ KHÔNG lồng tiếng được (kể cả quy trình theo lịch, chúng sẽ báo lỗi).\n" +
-    "• Không nhận diện được ngôn ngữ của video, không tạo được phụ đề từ giọng nói.\n" +
-    `• Muốn dùng lại phải tải về ~${fmtBytes(size)} và cần có mạng.\n\nVẫn xoá mô hình?`;
+// Hộp thoại phải gõ đúng tên mới bấm xoá được (dành cho việc nặng và khó làm lại như xoá mô hình nhận dạng giọng nói)
+function typedConfirm({ title, points, expected, okLabel }) {
+  const dlg = $("typed-confirm"), input = $("tc-input"), ok = $("tc-ok");
+  $("tc-title").textContent = title;
+  $("tc-expected").textContent = expected;
+  $("tc-points").textContent = "";
+  for (const p of points) {
+    const li = document.createElement("li");
+    li.textContent = p;
+    $("tc-points").appendChild(li);
+  }
+  ok.textContent = okLabel || "Xoá";
+  input.value = "";
+  ok.disabled = true;
+  return new Promise((resolve) => {
+    let result = false;
+    const sync = () => { ok.disabled = input.value.trim() !== expected; };
+    const done = (v) => { result = v; dlg.close(); };
+    const onOk = () => { if (!ok.disabled) done(true); };
+    const onKey = (e) => { if (e.key === "Enter") { e.preventDefault(); onOk(); } };
+    const cleanup = () => {
+      input.removeEventListener("input", sync);
+      input.removeEventListener("keydown", onKey);
+      ok.removeEventListener("click", onOk);
+      $("tc-cancel").removeEventListener("click", onCancel);
+      dlg.removeEventListener("close", onClose);
+    };
+    const onCancel = () => done(false);
+    const onClose = () => { cleanup(); resolve(result); };
+    input.addEventListener("input", sync);
+    input.addEventListener("keydown", onKey);
+    ok.addEventListener("click", onOk);
+    $("tc-cancel").addEventListener("click", onCancel);
+    dlg.addEventListener("close", onClose);
+    dlg.showModal();
+    input.focus();
+  });
+}
+function modelPoints(size) {
+  return [
+    "Video không có phụ đề sẽ KHÔNG lồng tiếng được (kể cả quy trình theo lịch, chúng sẽ báo lỗi).",
+    "Không nhận diện được ngôn ngữ của video, không tạo được phụ đề từ giọng nói.",
+    `Muốn dùng lại phải tải về ~${fmtBytes(size)} và cần có mạng.`,
+    "Không khôi phục được.",
+  ];
 }
 async function deleteDataEntry(e, btn) {
   if (e.group === "model") {
-    if (!confirm(modelWarning(e.label || e.id, e.size))) return;
+    const yes = await typedConfirm({
+      title: `Xoá mô hình nhận dạng giọng nói (${fmtBytes(e.size)})?`, points: modelPoints(e.size),
+      expected: e.label || e.id, okLabel: "Xoá mô hình",
+    });
+    if (!yes) return;
   } else if (!confirm(`Xoá "${e.label || e.id}"? Không khôi phục được.`)) return;
   btn.disabled = true;
   try {
@@ -115,9 +157,15 @@ async function deleteDataEntry(e, btn) {
 async function clearData(everything) {
   const what = everything ? "TOÀN BỘ dữ liệu (file đã tạo, mô hình nhận dạng giọng nói, logo)" : "toàn bộ file đã tạo (mp3, phụ đề, video lồng tiếng, file tải lên)";
   const models = everything && dataUsage ? dataUsage.models : 0;
-  if (!confirm(models
-    ? `⚠ Xoá ${what}?\n\nGồm mô hình nhận dạng giọng nói (${fmtBytes(models)}): xoá thì video không có phụ đề sẽ không lồng tiếng được cho tới khi tải lại mô hình.\n\nKhông khôi phục được.`
-    : `Xoá ${what}? Không khôi phục được.`)) return;
+  if (models) {
+    const names = dataUsage.entries.filter((x) => x.group === "model").map((x) => x.label || x.id);
+    const yes = await typedConfirm({
+      title: "Xoá TOÀN BỘ dữ liệu, gồm cả mô hình nhận dạng giọng nói?",
+      points: [`Xoá file đã tạo, mô hình nhận dạng giọng nói (${fmtBytes(models)}) và logo.`, ...modelPoints(models)],
+      expected: names.length === 1 ? names[0] : "XOÁ TẤT CẢ", okLabel: "Xoá tất cả",
+    });
+    if (!yes) return;
+  } else if (!confirm(`Xoá ${what}? Không khôi phục được.`)) return;
   try {
     const res = await fetch("/api/data/generated" + (everything ? "?everything=true" : ""), { method: "DELETE" });
     const d = await jsonOrEmpty(res);

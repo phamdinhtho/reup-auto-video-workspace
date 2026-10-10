@@ -129,6 +129,19 @@
     </div>
   </dialog>
 
+  <dialog id="typed-confirm" aria-labelledby="tc-title">
+    <div class="dlg-inner tc-inner">
+      <h3 id="tc-title"></h3>
+      <ul id="tc-points" class="tc-points"></ul>
+      <label class="tc-label" for="tc-input">Để xác nhận, nhập đúng tên <b id="tc-expected"></b> vào ô bên dưới:</label>
+      <input id="tc-input" class="text-input" type="text" autocomplete="off" spellcheck="false" aria-describedby="tc-expected">
+      <div class="set-actions">
+        <button id="tc-ok" class="btn tc-danger" type="button" disabled>Xoá</button>
+        <button id="tc-cancel" class="btn secondary" type="button">Huỷ</button>
+      </div>
+    </div>
+  </dialog>
+
   <script src="js/shared/core.js"></script>
   <script src="js/shared/api.js"></script>
   <script src="js/shared/settings.js"></script>

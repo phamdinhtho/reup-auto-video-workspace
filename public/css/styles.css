@@ -615,15 +615,24 @@ body.editor-in-flow .wf-edit-slot .ed-toolbar .ed-lab { display: none; }
 #e-error { margin-top: 12px; }
 
 /* ---------- Hộp thoại ---------- */
-dialog#detail, dialog#settings, dialog#lib-player {
+dialog#detail, dialog#settings, dialog#lib-player, dialog#typed-confirm {
   width: min(580px, calc(100% - 32px)); max-height: calc(100% - 32px); padding: 0; border: 1px solid var(--border);
   border-radius: 18px; background: var(--surface); color: var(--text); box-shadow: 0 24px 70px rgba(0, 0, 0, .4); overflow: auto;
 }
 dialog#settings { width: min(700px, calc(100% - 32px)); }
-dialog#detail::backdrop, dialog#settings::backdrop, dialog#lib-player::backdrop { background: rgba(8, 10, 16, .6); }
+dialog#detail::backdrop, dialog#settings::backdrop, dialog#lib-player::backdrop, dialog#typed-confirm::backdrop { background: rgba(8, 10, 16, .6); }
 .dlg-inner { position: relative; padding: 20px; }
 .dlg-inner::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 3px; background: var(--p-stripe); }
 .dlg-inner h3 { margin: 16px 0 4px; font-size: 18px; line-height: 1.35; word-break: break-word; }
+dialog#typed-confirm { width: min(520px, calc(100% - 32px)); }
+.tc-inner::before { background: var(--error-text); }
+.tc-inner h3 { margin-top: 6px; }
+.tc-points { margin: 10px 0 14px; padding-left: 20px; color: var(--muted); font-size: 14px; display: flex; flex-direction: column; gap: 4px; }
+.tc-label { display: block; font-size: 14px; margin-bottom: 8px; }
+.tc-label b { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; padding: 1px 6px; user-select: all; }
+.tc-inner .text-input { width: 100%; height: 42px; }
+.btn.tc-danger { background: var(--error-text); border-color: var(--error-text); color: var(--error-bg); }
+.btn.tc-danger:disabled { opacity: .4; }
 .dlg-close { position: absolute; top: 14px; right: 14px; z-index: 1; width: 34px; height: 34px; border: 0; border-radius: 50%; background: rgba(0, 0, 0, .6); color: #fff; font-size: 22px; line-height: 1; cursor: pointer; }
 .dlg-close:hover { background: rgba(0, 0, 0, .8); }
 .dlg-url { margin-top: 10px; font-size: 13px; color: var(--muted); word-break: break-all; }
