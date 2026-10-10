@@ -14,6 +14,8 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
+import subprocess
 import threading
 import time
 import uuid
@@ -23,8 +25,9 @@ from fastapi import HTTPException
 from backend.config import ROOT
 from backend.schemas import DubJob, EditSource, WorkflowOptions
 from backend.services import library as lib
+from backend.services import dub
 from backend.services.dub import DUB_LANGS, _tts_installed, create_dub_job
-from backend.services.jobs import EDITOR_ENABLED, _edit_jobs, _require_editor
+from backend.services.jobs import EDIT_DIR, EDITOR_ENABLED, FFMPEG, _edit_jobs, _require_editor
 from backend.services.profiles import PROFILE_LIST_UNSUPPORTED, _load_profiles
 from backend.services.schedule import _next_run
 from backend.services.stt import WHISPER_BIN, _detect_language, _stt_api_configured, _whisper_model_path
@@ -289,6 +292,49 @@ def _error_text(e: Exception) -> str:
     return str(e.detail) if isinstance(e, HTTPException) else str(e)
 
 
+def _process_original(fresh: dict, opts: WorkflowOptions, name: str, st: dict, run: dict) -> None:
+    """Chế độ giữ video gốc: không dịch, không lồng tiếng, không render lại. Video gốc (mục lưu tách riêng hình/tiếng thì
+    ghép lại bằng -c copy) được chỉnh sửa tự động nếu có cấu hình rồi lưu thành phẩm vào Kho, coi như chỉ tải video gốc về."""
+    work = None
+    try:
+        path, _ = lib.source_path(fresh["id"])
+        final = Path(path)
+        title = fresh.get("title") or "video"
+        if fresh.get("audio_rel") or opts.auto_edit:
+            work = EDIT_DIR / "tmp" / uuid.uuid4().hex[:12]
+            work.mkdir(parents=True, exist_ok=True)
+            _require_editor()
+        if fresh.get("audio_rel"):
+            apath, _ = lib.source_path(fresh["id"], "audio")
+            merged = work / "merged.mp4"
+            r = subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", path, "-i", apath, "-map", "0:v:0",
+                                "-map", "1:a:0", "-c", "copy", "-movflags", "+faststart", str(merged)], capture_output=True, text=True)
+            if r.returncode != 0 or not merged.is_file():
+                raise RuntimeError("Không ghép được hình và tiếng của video gốc: " + (r.stderr or "")[-160:])
+            final = merged
+        if opts.auto_edit:
+            st["stage"] = "Đang chỉnh sửa tự động..."
+            files: dict = {}
+            fake = {"cancel": run["cancel"]}
+            note = dub._auto_edit(fake, work, opts.auto_edit, final, lib._slug(title, 80), files)
+            if note:
+                st["note"] = note
+            if files.get("video-edited"):
+                final = Path(files["video-edited"][0])
+        if opts.save_product:
+            out = lib.add_product(final, title, name, fresh["id"], fresh.get("duration"), None)
+            st["product_id"] = out["id"]
+        lib.set_flow(fresh["id"], "done", langs=[], by=name, attempts=st.get("attempt"))
+        st["status"] = "done"
+    except Exception as e:
+        msg = _error_text(e)[:300] or "Không lưu được video gốc"
+        lib.set_flow(fresh["id"], "error", langs=[], error=msg, by=name, attempts=st.get("attempt"))
+        st.update(status="error", error=msg)
+    finally:
+        if work is not None:
+            shutil.rmtree(work, ignore_errors=True)
+
+
 def _process_item(item: dict, opts: WorkflowOptions, name: str, st: dict, run: dict) -> None:
     """Chạy một video và chờ xong; ghi kết quả vào st (status: done / error / paused / cancelled / skipped)."""
     fresh = lib.get_item(item["id"])
@@ -297,6 +343,11 @@ def _process_item(item: dict, opts: WorkflowOptions, name: str, st: dict, run: d
         st["status"] = "skipped"
         return
     st["attempt"] = (flow["attempts"] if flow else 0) + 1
+    if opts.mode == "original":
+        lib.set_flow(item["id"], "running", langs=[], by=name, attempts=st["attempt"])
+        st.update(status="running", stage="Đang lưu video gốc làm thành phẩm...")
+        _process_original(fresh, opts, name, st, run)
+        return
     # Đánh dấu ngay để chạy tay hay quy trình khác không lấy lại video này trong lúc chuẩn bị (nhận dạng, dịch có thể mất vài phút)
     lib.set_flow(item["id"], "running", langs=opts.langs, by=name, attempts=st["attempt"])
     st.update(status="preparing", stage="Đang nhận diện ngôn ngữ và dịch tên...")
@@ -447,9 +498,16 @@ def run_now(wf_id: str, trigger: str = "manual") -> dict:
     """Bắt đầu một lần chạy; quy trình này đang chạy thì trả lại lần đó, máy đang chạy quy trình khác thì lỗi 409."""
     global _active
     lib.require_library()
-    _require_editor()
-    if not _tts_installed():
-        raise HTTPException(503, "Chưa cài edge-tts. Chạy: pip install -r requirements-local.txt")
+    with _lock:
+        wfs = _load()
+        wf = _find(wfs, wf_id)
+    wf_opts = wf.get("options") or {}
+    if wf_opts.get("mode") != "original":                        # giữ video gốc thì không cần ffmpeg/giọng đọc (trừ khi chỉnh sửa tự động)
+        _require_editor()
+        if not _tts_installed():
+            raise HTTPException(503, "Chưa cài edge-tts. Chạy: pip install -r requirements-local.txt")
+    elif wf_opts.get("auto_edit"):
+        _require_editor()
     with _lock:
         wfs = _load()
         wf = _find(wfs, wf_id)
@@ -566,7 +624,7 @@ def update(wf_id: str, patch: dict) -> dict:
             wf["name"] = patch["name"].strip()[:60]
         if patch.get("options") is not None:
             new_opts = _options_dict(patch["options"])
-            for key in ("auto_edit", "save_product"):                       # lưu từ tab Quy trình không có các phần này: giữ bản cũ
+            for key in ("auto_edit", "save_product", "mode"):                       # lưu từ tab Quy trình không có các phần này: giữ bản cũ
                 if key not in patch["options"].model_fields_set and key in (wf.get("options") or {}):
                     new_opts[key] = wf["options"][key]
             wf["options"] = new_opts

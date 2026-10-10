@@ -239,6 +239,7 @@ class DubResume(BaseModel):
 class WorkflowOptions(BaseModel):
     """Tuỳ chọn xử lý của một quy trình theo lịch: ảnh chụp các lựa chọn ở form Quy trình 1 lúc lưu
     (không gồm nhạc nền vì file tải lên hết hạn sau 6 giờ, và không gồm bước duyệt phụ đề vì cần người ngồi duyệt)."""
+    mode: Literal["dub", "original"] = "dub"    # dub: dịch, lồng tiếng, dựng lại video; original: giữ video gốc (không render lại), chỉ lưu thành phẩm
     langs: list[str] = Field(min_length=1, max_length=20)
     gender: Literal["Female", "Male"] = "Female"
     voices: dict[str, str] | None = None

@@ -158,6 +158,8 @@ Tab **Lịch** là một **bảng các quy trình**, mỗi dòng là một quy t
 5. **Chỉnh sửa tự động:** cắt đầu/cuối, chèn logo đã lưu, chữ watermark, che vùng cố định.
 6. **Lưu thành phẩm:** bản cuối cùng được lưu vào Kho, nhóm ClipNest / "Thành phẩm: <tên quy trình>", kèm ảnh xem trước (không bị quy trình nào lấy xử lý lại).
 
+**Câu hỏi đầu tiên của mỗi quy trình là "Cách xử lý"** (mục đầu khung Chỉnh sửa): *Dịch, lồng tiếng và dựng lại video* (6 bước trên) hoặc *Giữ video gốc, không render lại*. Chế độ giữ video gốc chỉ có: lấy video → chọn video → (tuỳ chọn) chỉnh sửa tự động → lưu thành phẩm; không dịch, không lồng tiếng, không cần giọng đọc, coi như chỉ tải video gốc về và lưu vào Kho (video lưu tách riêng hình/tiếng được ghép lại bằng `-c copy`, không mã hoá lại). Chọn chế độ này thì các mục giọng đọc, video gốc, xuất video, .srt, dịch, tiếng gốc được ẩn.
+
 Mục "Chỉ lấy video về Kho (không xử lý)" ở cuối trang là chức năng lấy video cũ của tab Lịch (kênh, lịch, lịch sử lấy video) cho khi chỉ cần tải về mà chưa lồng tiếng.
 
 Mỗi quy trình gồm ba phần độc lập:

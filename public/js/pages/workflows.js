@@ -234,6 +234,29 @@ function waEditPanel(w) {
   const sections = [];
   const add = (sec) => { sections.push(sec); box.appendChild(sec.el); return sec; };
 
+  /* ===== 0. Cách xử lý: dịch/lồng tiếng/dựng lại video, hay giữ video gốc và chỉ lưu thành phẩm ===== */
+  const modeBox = document.createElement("div");
+  modeBox.className = "seg wfa-mode";
+  const modeInputs = {};
+  for (const [v, label] of [["dub", "Dịch, lồng tiếng và dựng lại video"], ["original", "Giữ video gốc, không render lại"]]) {
+    const lab = document.createElement("label");
+    const inp = document.createElement("input");
+    inp.type = "radio";
+    inp.name = `wa-mode-${w.id}`;
+    inp.value = v;
+    inp.checked = (o.mode || "dub") === v;
+    const sp = document.createElement("span");
+    sp.textContent = label;
+    lab.append(inp, sp);
+    modeBox.appendChild(lab);
+    modeInputs[v] = inp;
+  }
+  const isOrig = () => modeInputs.original.checked;
+  const modeHint = document.createElement("div");
+  modeHint.className = "hint";
+  const secMode = add(waSection("Cách xử lý", true, () => (isOrig() ? "Giữ video gốc, lưu thành phẩm" : "Dịch, lồng tiếng, dựng lại video")));
+  secMode.body.append(modeBox, modeHint);
+
   /* ===== 1. Thông tin chung: tên + ngôn ngữ ===== */
   const name = document.createElement("input");
   name.className = "text-input";
@@ -262,7 +285,8 @@ function waEditPanel(w) {
   }
   const chosenLangs = () => langInputs.filter((i) => i.checked).map((i) => i.value);
   const secGeneral = add(waSection("Thông tin chung", true, () => `${chosenLangs().length} ngôn ngữ`));
-  secGeneral.body.append(waField("Tên quy trình", name), waField("Ngôn ngữ lồng tiếng", langsBox));
+  const langsField = waField("Ngôn ngữ lồng tiếng", langsBox);
+  secGeneral.body.append(waField("Tên quy trình", name), langsField);
 
   /* ===== 1b. Lấy video mới từ kênh đã lưu (crawl) trước khi xử lý ===== */
   const crawlCfg = w.crawl || { profiles: [], limit: 20 };
@@ -602,13 +626,13 @@ function waEditPanel(w) {
   const editNote = document.createElement("div");
   editNote.className = "hint";
   const syncEdit = () => {
-    autoOn.input.disabled = !render.input.checked;
-    editNote.textContent = render.input.checked ? "" : "Cần bật \"Dựng lại video có tiếng lồng\" ở mục Video xuất ra.";
+    autoOn.input.disabled = !(isOrig() || render.input.checked);
+    editNote.textContent = (isOrig() || render.input.checked) ? "" : "Cần bật \"Dựng lại video có tiếng lồng\" ở mục Video xuất ra.";
   };
   render.input.addEventListener("change", syncEdit);
   syncEdit();
   const secEdit = add(waSection("Chỉnh sửa tự động", false, () => {
-    if (!autoOn.input.checked || !render.input.checked) return "Tắt";
+    if (!autoOn.input.checked || !(isOrig() || render.input.checked)) return "Tắt";
     const parts = [trimOn.input.checked ? "cắt đầu/cuối" : "", logoOn.input.checked ? "logo" : "", wmOn.input.checked ? "watermark" : "",
                    regOn.input.checked ? `che ${regs.length} vùng` : ""].filter(Boolean);
     return parts.length ? parts.join(", ") : "Bật nhưng chưa chọn gì";
@@ -621,7 +645,7 @@ function waEditPanel(w) {
   const prodHint = document.createElement("div");
   prodHint.className = "hint";
   const syncProd = () => {
-    prodHint.textContent = render.input.checked
+    prodHint.textContent = (isOrig() || render.input.checked)
       ? "Lưu bản cuối cùng (đã chỉnh sửa tự động nếu bật) thành mục mới trong Kho, nhóm ClipNest, kèm ảnh xem trước. Thành phẩm không bị quy trình nào lấy xử lý lại."
       : "Cần bật \"Dựng lại video có tiếng lồng\" ở mục Video xuất ra thì mới có video để lưu.";
   };
@@ -775,7 +799,20 @@ function waEditPanel(w) {
   hint.textContent = "Nhạc nền và bước duyệt phụ đề không dùng được ở quy trình theo lịch (nhạc là file tải lên hết hạn, duyệt cần người ngồi duyệt).";
   box.appendChild(hint);
 
-  for (const sec of sections) sec.refresh();
+  const dubOnly = [secVoice, secSrcVideo, secVideo, secSrt, secTr, secOrig];
+  const syncProcMode = () => {
+    const orig = isOrig();
+    for (const sec of dubOnly) sec.el.hidden = orig;
+    langsField.hidden = orig;
+    modeHint.textContent = orig
+      ? "Không dịch, không lồng tiếng, không dựng lại video: video gốc được lưu làm thành phẩm vào Kho (có thể chèn logo, watermark, cắt hoặc che vùng ở mục Chỉnh sửa tự động), coi như chỉ tải video gốc về."
+      : "Dịch tên và mô tả, lồng tiếng các ngôn ngữ đã chọn, dựng lại video rồi (tuỳ chọn) chỉnh sửa tự động và lưu thành phẩm.";
+    syncEdit();
+    syncProd();
+    for (const sec of sections) sec.refresh();
+  };
+  for (const inp of Object.values(modeInputs)) inp.addEventListener("change", syncProcMode);
+  syncProcMode();
 
   const acts = document.createElement("div");
   acts.className = "wfa-row";
@@ -786,7 +823,8 @@ function waEditPanel(w) {
   save.addEventListener("click", async () => {
     const nm = name.value.trim();
     if (!nm) return toast("Tên quy trình không được để trống");
-    const chosen = chosenLangs();
+    let chosen = chosenLangs();
+    if (isOrig() && !chosen.length) chosen = (o.langs && o.langs.length ? o.langs : ["vi"]);   // giữ video gốc: không dùng ngôn ngữ
     if (!chosen.length) return toast("Hãy chọn ít nhất một ngôn ngữ");
     const voiceOut = useVoices.input.checked ? Object.fromEntries(Object.entries(voices).filter(([k]) => chosen.includes(k))) : {};
     const options = {
@@ -795,6 +833,7 @@ function waEditPanel(w) {
       gender: genderInputs.Male.checked ? "Male" : "Female",
       rate: Number(rate.input.value),
       voices: Object.keys(voiceOut).length ? voiceOut : null,
+      mode: isOrig() ? "original" : "dub",
       render: render.input.checked,
       burn_subs: render.input.checked && burn.input.checked,
       sub_style: {
@@ -815,7 +854,7 @@ function waEditPanel(w) {
       hard_subs: hasHard.input.checked,
       hard_sub_lang: hasHard.input.checked ? hardLangSel.value || null : null,
       auto_edit: (() => {
-        if (!autoOn.input.checked || !render.input.checked) return null;
+        if (!autoOn.input.checked || !(isOrig() || render.input.checked)) return null;
         const out = { trim_start: 0, trim_end: 0, logo: null, watermark: null, regions: [] };
         if (trimOn.input.checked) { out.trim_start = Math.max(0, Number(trimStart.value) || 0); out.trim_end = Math.max(0, Number(trimEnd.value) || 0); }
         if (logoOn.input.checked) out.logo = { position: logoPos.value, size: Number(logoSize.input.value), opacity: Number(logoOp.input.value) / 100 };
@@ -940,7 +979,14 @@ function waBody(w) {
     : [];
   const langs = o.langs || [];
   const label = (l) => (typeof langLabel === "function" ? langLabel(l) : l);
-  const steps = [
+  const orig = o.mode === "original";
+  const steps = orig ? [
+    ["Lấy video", cr.length ? `${cr.map((p) => p.name).join(", ")} · ${w.crawl.limit} video mới nhất mỗi kênh` : "Dùng video có sẵn trong Kho"],
+    ["Chọn video", `${w.sources.length || cr.length ? "Theo nguồn đã chọn" : "Cả Kho"} · chưa xử lý thành công · tối đa ${w.limit} video mỗi lần`],
+    ["Giữ video gốc", "Không dịch, không lồng tiếng, không render lại"],
+    ["Chỉnh sửa tự động", o.auto_edit ? (editParts.join(", ") || "bật") : "Không"],
+    ["Lưu thành phẩm", o.save_product !== false ? "Video gốc vào Kho (ClipNest / Thành phẩm)" : "Chỉ đánh dấu đã tải, không lưu bản sao"],
+  ] : [
     ["Lấy video", cr.length ? `${cr.map((p) => p.name).join(", ")} · ${w.crawl.limit} video mới nhất mỗi kênh` : "Dùng video có sẵn trong Kho"],
     ["Chọn video", `${w.sources.length || cr.length ? "Theo nguồn đã chọn" : "Cả Kho"} · chưa xử lý thành công · tối đa ${w.limit} video mỗi lần`],
     ["Dịch và lồng tiếng", `${langs.length} ngôn ngữ (${langs.slice(0, 4).map((l) => l.toUpperCase()).join(", ")}${langs.length > 4 ? `, +${langs.length - 4}` : ""}) · ${o.gender === "Male" ? "giọng nam" : "giọng nữ"}${o.rate ? ` · tốc độ ${o.rate > 0 ? "+" : ""}${o.rate}%` : ""}${o.src_lang ? ` · video gốc: ${label(o.src_lang)}` : ""}`],
@@ -1040,7 +1086,9 @@ function waRow(w) {
   const nm = document.createElement("b");
   nm.textContent = w.name;
   const sum = document.createElement("small");
-  sum.textContent = `${(o.langs || []).length} ngôn ngữ · ${o.render ? (o.auto_edit ? "xuất + chỉnh sửa" : "xuất video") : "chỉ mp3"}${o.render && o.save_product !== false ? " · lưu Kho" : ""}`;
+  sum.textContent = o.mode === "original"
+    ? `Giữ video gốc${o.auto_edit ? " + chỉnh sửa" : ""}${o.save_product !== false ? " · lưu Kho" : ""}`
+    : `${(o.langs || []).length} ngôn ngữ · ${o.render ? (o.auto_edit ? "xuất + chỉnh sửa" : "xuất video") : "chỉ mp3"}${o.render && o.save_product !== false ? " · lưu Kho" : ""}`;
   nameBox.append(nm, sum);
   waCell(tr, "Quy trình", nameBox, "wa-name");
 
@@ -1117,7 +1165,8 @@ function waRender() {
   $("wa-empty").style.display = wa.list.length ? "none" : "block";
   const r = wa.ready;
   const warn = $("wa-warn");
-  warn.textContent = r && !(r.editor && r.tts)
+  const onlyOriginal = wa.list.length > 0 && wa.list.every((w) => (w.options || {}).mode === "original");
+  warn.textContent = onlyOriginal ? "" : r && !(r.editor && r.tts)
     ? "Quy trình cần ffmpeg và edge-tts (xem tab Quy trình), máy chưa đủ nên chưa chạy được."
     : r && !r.stt
       ? "Chưa có bộ nhận dạng giọng nói: chỉ video YouTube có phụ đề chạy được, các video còn lại sẽ báo lỗi."
@@ -1206,7 +1255,7 @@ function waDefaultOptions() {
     langs, gender: settings.gender, voices: Object.keys(settings.voices).length ? { ...settings.voices } : null, rate: settings.rate,
     render: settings.render, export_srt: settings.srt, burn_subs: settings.render && settings.burn, srt_facebook: settings.fbSrt,
     sub_style: subStyleBody(), genre: settings.genre || null, style_note: settings.styleNote || null,
-    orig_volume: settings.origVol, duck: settings.duck, vi_keep: true, save_product: true,
+    orig_volume: settings.origVol, duck: settings.duck, vi_keep: true, save_product: true, mode: "dub",
   };
 }
 
