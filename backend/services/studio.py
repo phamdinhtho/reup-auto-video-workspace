@@ -44,7 +44,7 @@ def _load_cfg() -> dict:
     except (OSError, ValueError):
         raise HTTPException(500, f"Không đọc được file cấu hình Studio ({STUDIO_FILE.name})")   # không ghi đè file hỏng
     d = d if isinstance(d, dict) else {}
-    targets = [t for t in (d.get("targets") or []) if t in TARGETS]
+    targets = [t for t in (d.get("targets") or []) if t in TARGETS] or list(TARGETS)   # chưa chọn thì cả hai (Studio vẫn chờ bạn duyệt)
     return {"url": str(d.get("url") or DEFAULT_URL), "page": str(d.get("page") or ""), "targets": targets}
 
 
@@ -143,16 +143,32 @@ def _origin(item: dict) -> dict:
     return (lib.get_item(src) if src else None) or item
 
 
+def _workflow_default(item: dict) -> dict | None:
+    """Page và nơi đăng đã đặt ở quy trình đã tạo ra thành phẩm này (gửi tay thì theo đúng quy trình đó)."""
+    name = (item.get("product") or {}).get("workflow")
+    if not name:
+        return None
+    try:
+        from backend.services import workflows as wf          # import muộn: workflows import studio
+        for w in wf._load():
+            if w.get("name") == name and (w.get("options") or {}).get("studio"):
+                return w["options"]["studio"]
+    except Exception:
+        return None                                           # chỉ là gợi ý mặc định, không được làm hỏng việc gửi
+    return None
+
+
 def send_item(item_id: str, page: str | None = None, targets: list | None = None, force: bool = False) -> dict:
     lib.require_library()
     item = lib.get_item(item_id)
     if not item:
         raise HTTPException(404, "Không tìm thấy video trong kho.")
     cfg = _load_cfg()
-    page = page or cfg["page"]
-    targets = [t for t in dict.fromkeys(targets or cfg["targets"]) if t in TARGETS]
+    dflt = _workflow_default(item) if not (page and targets) else None   # thứ tự: yêu cầu > quy trình tạo ra nó > mặc định chung
+    page = page or (dflt or {}).get("page") or cfg["page"]
+    targets = [t for t in dict.fromkeys(targets or (dflt or {}).get("targets") or cfg["targets"]) if t in TARGETS]
     if not page or not re.fullmatch(r"[a-z0-9-]{2,40}", page):
-        raise HTTPException(400, "Chưa chọn page đích trong Studio (Cài đặt → Studio).")
+        raise HTTPException(400, "Chưa biết gửi tới page nào của Studio: chọn ở ô Page Studio (tab Kho) hoặc bật mục Gửi sang Studio trong quy trình đã tạo video này.")
     if not targets:
         raise HTTPException(400, "Chưa chọn nơi đăng (Facebook hoặc YouTube).")
     cur = lib.public_item(item)["publish"]

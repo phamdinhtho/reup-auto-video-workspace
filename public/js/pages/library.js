@@ -348,7 +348,7 @@ function buildCard(i) {
   }
   if (i.product && !i.missing && !i.split && (!i.publish || i.publish.status === "error")) {   // thành phẩm chưa gửi (hoặc gửi lỗi)
     const send = iconButton("ui-upload", i.publish ? "Gửi lại Studio" : "Gửi sang Studio", "btn secondary small");
-    send.title = "Gửi video này sang Studio để duyệt và đăng Facebook / YouTube (chọn page ở trang Lịch → Quy trình → Gửi sang Studio)";
+    send.title = "Gửi video này sang Studio để duyệt và đăng Facebook / YouTube. Page lấy theo quy trình đã tạo ra video (mục Gửi sang Studio), không có thì theo ô Page Studio ở trên.";
     send.addEventListener("click", () => sendToStudio(i));
     act.appendChild(send);
   }
@@ -387,6 +387,37 @@ async function sendToStudio(i) {
   }
   loadLibrary();
 }
+
+// Page mặc định cho nút "Gửi sang Studio" (quy trình đã đặt page riêng thì ưu tiên theo quy trình đó)
+async function loadStudioPick() {
+  try {
+    const res = await fetch("/api/studio");
+    const d = await jsonOrEmpty(res);
+    if (!res.ok || !d.reachable || !(d.pages || []).length) return;
+    const sel = $("lib-studio-page");
+    sel.textContent = "";
+    const none = document.createElement("option");
+    none.value = "";
+    none.textContent = "(chưa chọn)";
+    sel.appendChild(none);
+    for (const p of d.pages) {
+      const op = document.createElement("option");
+      op.value = p.slug;
+      op.textContent = p.name || p.slug;
+      sel.appendChild(op);
+    }
+    sel.value = d.page || "";
+    $("lib-studio-pick").hidden = false;
+  } catch { /* Studio chưa chạy: không hiện ô chọn */ }
+}
+$("lib-studio-page").addEventListener("change", async (e) => {
+  try {
+    const res = await fetch("/api/studio", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ page: e.target.value }) });
+    if (!res.ok) throw new Error();
+    toast(e.target.value ? "✓ Đã chọn page Studio" : "Đã bỏ chọn page Studio");
+  } catch { toast("Không lưu được page Studio"); }
+});
+loadStudioPick();
 
 $("lib-studio-sync").addEventListener("click", async () => {
   const btn = $("lib-studio-sync");
