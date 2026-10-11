@@ -85,7 +85,7 @@ def update_config(url: str | None, page: str | None, targets: list | None) -> di
 
 # ---------------------------------------------------------------- gọi Studio
 def _call(method: str, path: str, query: dict | None = None, file: Path | None = None, body: bytes | None = None,
-          timeout: float = PROBE_TIMEOUT) -> tuple:
+          timeout: float = PROBE_TIMEOUT, content_type: str = "application/octet-stream") -> tuple:
     """(mã HTTP, JSON). Gửi file theo từng mảnh để không nạp cả video vào bộ nhớ. Không có kết nối thì HTTPException 502."""
     host, port = _endpoint(_load_cfg()["url"])
     target = path + ("?" + urlencode(query) if query else "")
@@ -104,7 +104,7 @@ def _call(method: str, path: str, query: dict | None = None, file: Path | None =
                     conn.send(chunk)
         else:
             data = body or b""
-            conn.putheader("Content-Type", "application/octet-stream")
+            conn.putheader("Content-Type", content_type)
             conn.putheader("Content-Length", str(len(data)))
             conn.endheaders(data)
         res = conn.getresponse()
@@ -199,15 +199,24 @@ def send_item(item_id: str, page: str | None = None, targets: list | None = None
         lib.set_publish(item_id, {"status": "error", "page": page, "targets": targets, "error": str(e.detail)})
         raise
 
-    srt = lib._srt_path(item)
+    # Caption do ClipNest dịch sẵn (tiêu đề + mô tả của thành phẩm); Studio không ghi đè bản chủ page đã sửa
     note = None
+    try:
+        payload = json.dumps({"ma": item_id, "tieu_de": item.get("title") or "", "mo_ta": item.get("description") or ""}).encode("utf-8")
+        cc, rc = _call("POST", "/api/clipnest/caption", {"khong_gian": page}, body=payload, timeout=30, content_type="application/json")
+        if cc != 200:
+            note = f"Chưa gửi được caption: {rc.get('loi') or cc}"
+    except HTTPException as e:
+        note = f"Chưa gửi được caption: {e.detail}"
+
+    srt = lib._srt_path(item)
     if srt is not None:                                   # phụ đề lỗi không làm hỏng lần gửi: video đã sang rồi
         try:
             c2, r2 = _call("POST", "/api/clipnest/phu_de", {"khong_gian": page, "ma": item_id}, body=srt.read_bytes(), timeout=60)
             if c2 != 200:
-                note = f"Chưa gửi được phụ đề: {r2.get('loi') or c2}"
+                note = ((note + " · ") if note else "") + f"Chưa gửi được phụ đề: {r2.get('loi') or c2}"
         except (HTTPException, OSError) as e:
-            note = f"Chưa gửi được phụ đề: {getattr(e, 'detail', e)}"
+            note = ((note + " · ") if note else "") + f"Chưa gửi được phụ đề: {getattr(e, 'detail', e)}"
     lib.set_publish(item_id, {"status": _status_of(res), "page": page, "targets": targets,
                               "studio_status": res.get("trang_thai"), "dang": res.get("dang"), "error": note})
     return lib.public_item(lib.get_item(item_id))["publish"]

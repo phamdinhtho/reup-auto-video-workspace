@@ -286,7 +286,7 @@ PRODUCT_GROUP = "Thành phẩm"
 
 
 def add_product(src: Path, title: str, workflow: str, source_id: str, duration: float | None = None, job_id: str | None = None,
-                srt: Path | None = None) -> dict:
+                srt: Path | None = None, description: str = "") -> dict:
     """Lưu video thành phẩm của một quy trình vào Kho (ClipNest / Thành phẩm: <tên quy trình>). Mục mang dấu `flow` đã xong
     và `product` nên không bao giờ bị quy trình nào lấy xử lý lại."""
     require_library()
@@ -313,7 +313,7 @@ def add_product(src: Path, title: str, workflow: str, source_id: str, duration: 
     now = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime())
     item = {
         "id": item_id, "key": f"local:{item_id}", "url": "", "platform": PRODUCT_PLATFORM, "title": (title or "video")[:300],
-        "channel": f"{PRODUCT_GROUP}: {workflow}"[:120], "channel_url": None, "description": "", "duration": duration, "height": None,
+        "channel": f"{PRODUCT_GROUP}: {workflow}"[:120], "channel_url": None, "description": (description or "")[:DESCRIPTION_MAX], "duration": duration, "height": None,
         "ext": "mp4", "audio_rel": None, "audio_ext": None, "rel": rel,
         "thumb_rel": thumb.relative_to(LIBRARY_DIR).as_posix() if has_thumb else None, "srt_rel": srt_rel,
         "size": dest.stat().st_size, "added_at": now,

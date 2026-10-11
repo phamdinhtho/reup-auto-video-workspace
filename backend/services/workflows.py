@@ -325,7 +325,7 @@ def _process_original(fresh: dict, opts: WorkflowOptions, name: str, st: dict, r
             if files.get("video-edited"):
                 final = Path(files["video-edited"][0])
         if opts.save_product:
-            out = lib.add_product(final, title, name, fresh["id"], fresh.get("duration"), None)
+            out = lib.add_product(final, title, name, fresh["id"], fresh.get("duration"), None, description=fresh.get("description") or "")
             st["product_id"] = out["id"]
             _send_studio(out["id"], opts, st)
         lib.set_flow(fresh["id"], "done", langs=[], by=name, attempts=st.get("attempt"))
@@ -428,7 +428,8 @@ def _save_product(job: dict, item: dict, workflow: str, st: dict, opts: Workflow
             files = job.get("files") or {}
             first = next((files[k] for k in [f"srt-{l}" for l in opts.langs] if files.get(k)), None)
             srt = Path(first[0]) if first and Path(first[0]).is_file() else None
-        out = lib.add_product(Path(pick[0]), title, workflow, item["id"], item.get("duration"), job["id"], srt=srt)
+        out = lib.add_product(Path(pick[0]), title, workflow, item["id"], item.get("duration"), job["id"], srt=srt,
+                              description=meta.get("descVi") or item.get("description") or "")   # mô tả đã dịch: Studio dùng làm caption
         st["product_id"] = out["id"]
         if opts:
             _send_studio(out["id"], opts, st)

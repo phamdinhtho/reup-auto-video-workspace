@@ -294,4 +294,6 @@ Thành phẩm trong Kho (nhóm ClipNest / Thành phẩm) gửi được sang **S
 3. Hoặc ở tab Kho → **Thành phẩm**, bấm **Gửi sang Studio** trên một video. Page lấy theo quy trình đã tạo ra video đó; không có thì theo ô **Page Studio** ở đầu tab.
 4. Huy hiệu trên video cho biết: chờ duyệt ở Studio, đã đăng một nơi, đã đăng đủ (di chuột để xem link). **Cập nhật trạng thái Studio** hỏi lại Studio và gửi lại những video bị lỗi.
 
+Caption lấy từ ClipNest: dòng đầu là tiêu đề đã dịch, phần sau là mô tả đã dịch của thành phẩm; Studio không ghi đè nếu bạn đã sửa. Phụ đề `.srt` của ngôn ngữ đầu tiên đi kèm.
+
 Studio chỉ nhận video qua địa chỉ trên chính máy này (mặc định `http://127.0.0.1:8787`, đổi ở `data/studio.json`). Gửi lại cùng một video không tạo bản thứ hai; link gốc, kênh gốc và mô tả được gửi kèm để Studio ghi nguồn và chặn đăng trùng.
