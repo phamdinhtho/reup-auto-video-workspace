@@ -26,6 +26,7 @@ from backend.config import ROOT
 from backend.schemas import DubJob, EditSource, WorkflowOptions
 from backend.services import library as lib
 from backend.services import dub
+from backend.services import studio
 from backend.services.dub import DUB_LANGS, _tts_installed, create_dub_job
 from backend.services.jobs import EDIT_DIR, EDITOR_ENABLED, FFMPEG, _edit_jobs, _require_editor
 from backend.services.profiles import PROFILE_LIST_UNSUPPORTED, _load_profiles
@@ -85,6 +86,8 @@ def _options_dict(o: WorkflowOptions) -> dict:
         raise HTTPException(400, "Ngôn ngữ không được hỗ trợ")
     if any(k not in DUB_LANGS for k in (o.voices or {})):
         raise HTTPException(400, "Ngôn ngữ của giọng đọc không được hỗ trợ")
+    if o.studio and not o.save_product:
+        raise HTTPException(400, "Gửi sang Studio cần bật lưu video thành phẩm vào Kho.")
     d = o.model_dump()
     d["langs"] = list(dict.fromkeys(d["langs"]))
     return d
@@ -324,6 +327,7 @@ def _process_original(fresh: dict, opts: WorkflowOptions, name: str, st: dict, r
         if opts.save_product:
             out = lib.add_product(final, title, name, fresh["id"], fresh.get("duration"), None)
             st["product_id"] = out["id"]
+            _send_studio(out["id"], opts, st)
         lib.set_flow(fresh["id"], "done", langs=[], by=name, attempts=st.get("attempt"))
         st["status"] = "done"
     except Exception as e:
@@ -387,7 +391,7 @@ def _process_item(item: dict, opts: WorkflowOptions, name: str, st: dict, run: d
         if res.get("edit_error"):
             st["note"] = res["edit_error"]
         if opts.save_product:
-            _save_product(job, fresh, name, st)
+            _save_product(job, fresh, name, st, opts)
     elif job["status"] == "paused":
         st["status"] = "paused"
     elif job.get("error") == "Đã huỷ":
@@ -396,7 +400,20 @@ def _process_item(item: dict, opts: WorkflowOptions, name: str, st: dict, run: d
         st.update(status="error", error=job.get("error"))
 
 
-def _save_product(job: dict, item: dict, workflow: str, st: dict) -> None:
+def _send_studio(product_id: str, opts: WorkflowOptions, st: dict) -> None:
+    """Gửi thành phẩm vừa lưu sang Studio. Lỗi (Studio chưa chạy, page chưa bật reup...) chỉ ghi chú: thành phẩm đã nằm
+    trong Kho với dấu lỗi, nút Đồng bộ hoặc "Gửi sang Studio" gửi lại được; không làm hỏng việc xử lý video."""
+    if not opts.studio:
+        return
+    try:
+        studio.send_item(product_id, opts.studio.page, list(opts.studio.targets))
+        st["studio"] = "sent"
+    except Exception as e:
+        st["studio"] = "error"
+        st["note"] = ((st.get("note") or "") + f" Chưa gửi sang Studio: {_error_text(e)[:120]}").strip()
+
+
+def _save_product(job: dict, item: dict, workflow: str, st: dict, opts: WorkflowOptions | None = None) -> None:
     """Lưu video thành phẩm cuối (bản chỉnh sửa tự động nếu có, không thì bản lồng tiếng) vào Kho."""
     files = job.get("files") or {}
     pick = files.get("video-edited") or files.get("video")
@@ -406,8 +423,15 @@ def _save_product(job: dict, item: dict, workflow: str, st: dict) -> None:
     try:
         meta = job.get("meta") or {}
         title = meta.get("titleVi") or meta.get("title") or item.get("title") or "video"
-        out = lib.add_product(Path(pick[0]), title, workflow, item["id"], item.get("duration"), job["id"])
+        srt = None                                           # phụ đề của ngôn ngữ đầu tiên (đi cùng tiếng lồng mặc định)
+        if opts and opts.studio:
+            files = job.get("files") or {}
+            first = next((files[k] for k in [f"srt-{l}" for l in opts.langs] if files.get(k)), None)
+            srt = Path(first[0]) if first and Path(first[0]).is_file() else None
+        out = lib.add_product(Path(pick[0]), title, workflow, item["id"], item.get("duration"), job["id"], srt=srt)
         st["product_id"] = out["id"]
+        if opts:
+            _send_studio(out["id"], opts, st)
     except Exception as e:
         st["note"] = f"Không lưu được thành phẩm vào Kho: {_error_text(e)[:120]}"
 
@@ -624,7 +648,7 @@ def update(wf_id: str, patch: dict) -> dict:
             wf["name"] = patch["name"].strip()[:60]
         if patch.get("options") is not None:
             new_opts = _options_dict(patch["options"])
-            for key in ("auto_edit", "save_product", "mode"):                       # lưu từ tab Quy trình không có các phần này: giữ bản cũ
+            for key in ("auto_edit", "save_product", "mode", "studio"):                       # lưu từ tab Quy trình không có các phần này: giữ bản cũ
                 if key not in patch["options"].model_fields_set and key in (wf.get("options") or {}):
                     new_opts[key] = wf["options"][key]
             wf["options"] = new_opts

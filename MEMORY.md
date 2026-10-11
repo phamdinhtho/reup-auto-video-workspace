@@ -40,3 +40,10 @@ Lộ trình làm từng giai đoạn, mỗi việc commit riêng (không push). 
 - Danh sách video kênh Bilibili (`recArchivesByKeywords`) bị Bilibili chặn 412 tạm thời khi gọi dồn, chỉ lấy được tối đa 30 video, `pn` và `ps` > 30 bị từ chối; đã kiểm chứng ngày 10/10/2026: một lần gọi `ps=30` cắt theo `offset` chạy được (offset 18 ra 12 video rồi hết); Bilibili chặn tạm vài chục phút nếu gọi dồn.
 - Nhận dạng giọng (whisper `small`) sai nhiều khi video là bài hát; cần sửa phụ đề trước khi dịch/lồng tiếng.
 - Mã file nhạc tải lên hết hạn sau 6 giờ.
+
+## Ghép với Social Content Studio (10/2026)
+
+Người dùng muốn ClipNest xử lý video và Studio (repo `social-content-studio`) đăng lên nền tảng theo quy trình, từ reup đến đăng, gồm cả YouTube. Đã làm phía ClipNest: bước "Gửi sang Studio" cuối quy trình (`WorkflowOptions.studio`), nút gửi tay ở Kho, dấu `publish`, đồng bộ trạng thái và link đã đăng. Studio nhận bằng `POST /api/clipnest/nhan` vào page `che_do: "reup"`.
+
+- **Why:** luật của page tự quay trong Studio (luật 53, A2/H50) chặn clip reup, nên Studio có chế độ page riêng; ClipNest làm nhạc trưởng (lịch, thử lại, chống trùng) vì đã có sẵn.
+- **How to apply:** Studio là bên duyệt và đăng, ClipNest không tự đăng. Chưa có: caption tự động (Studio còn nhờ Claude xem frame bằng tay), khung giờ đăng, tự thử gửi lại theo lịch (hiện gửi lại khi bấm Đồng bộ). Giao diện mới chưa được mở trên trình duyệt thật.

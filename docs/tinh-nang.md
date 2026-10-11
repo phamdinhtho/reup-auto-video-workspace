@@ -284,3 +284,14 @@ API (đều trả 503 nếu tắt): `GET /api/edit/status`, `POST /api/edit/uplo
 ## Biểu tượng nền tảng
 
 Biểu tượng YouTube, TikTok, Facebook, Bilibili trong `public/img/icons.svg` lấy từ [Simple Icons](https://simpleicons.org) (CC0 1.0). Logo là nhãn hiệu của chủ sở hữu, chỉ dùng để chỉ ra nền tảng được hỗ trợ và không hàm ý được các nền tảng này bảo trợ. Douyin không có trong bộ icon nên dùng chữ "抖"; Kuaishou dùng chữ "快".
+
+## Gửi sang Studio
+
+Thành phẩm trong Kho (nhóm ClipNest / Thành phẩm) gửi được sang **Social Content Studio**, nơi bạn duyệt, viết caption rồi đăng Facebook Reels và YouTube. ClipNest không tự đăng.
+
+1. Mở Studio (`bash core/dashboard/start.sh` trong `social-content-studio`) và có một page bật chế độ reup (`page.json`: `"che_do": "reup"`).
+2. Ở trang Lịch → quy trình → mục **Gửi sang Studio**: bật, chọn page và nơi đăng. Mỗi video thành phẩm mới tự được gửi sau khi lưu vào Kho.
+3. Hoặc ở tab Kho, bấm **Gửi sang Studio** trên một thành phẩm.
+4. Huy hiệu trên video cho biết: chờ duyệt ở Studio, đã đăng một nơi, đã đăng đủ (di chuột để xem link). **Cập nhật trạng thái Studio** hỏi lại Studio và gửi lại những video bị lỗi.
+
+Studio chỉ nhận video qua địa chỉ trên chính máy này (mặc định `http://127.0.0.1:8787`, đổi ở `data/studio.json`). Gửi lại cùng một video không tạo bản thứ hai; link gốc, kênh gốc và mô tả được gửi kèm để Studio ghi nguồn và chặn đăng trùng.

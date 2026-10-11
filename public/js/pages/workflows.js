@@ -40,6 +40,15 @@ async function waLoadProfiles() {
   return wa.profiles;
 }
 
+// Studio (xưởng đăng Facebook/YouTube) có đang chạy không và có những page reup nào; không chạy thì chỉ giữ lựa chọn đã lưu
+async function waLoadStudio() {
+  try {
+    const res = await fetch("/api/studio");
+    const d = await jsonOrEmpty(res);
+    return res.ok ? d : { reachable: false, pages: [], error: d.detail || "Không hỏi được Studio" };
+  } catch { return { reachable: false, pages: [], error: "Không hỏi được Studio" }; }
+}
+
 // Danh sách giọng đọc theo ngôn ngữ (edge-tts, cần mạng); lỗi thì chỉ cho giữ giọng đang đặt hoặc để tự chọn
 async function waLoadVoices() {
   if (wa.voices) return wa.voices;
@@ -205,7 +214,7 @@ function waSection(title, open, summaryFn) {
   t.className = "wfa-sec-t";
   const SEC_ICONS = { "Cách xử lý": "ui-sliders", "Thông tin chung": "ui-gear", "Lấy video từ kênh": "ui-download", "Giọng đọc": "ui-mic",
                       "Video gốc": "ui-film", "Video xuất ra": "ui-play", "Chỉnh sửa tự động": "ui-scissors", "Thành phẩm": "ui-package",
-                      "Phụ đề .srt": "ui-captions", "Dịch": "ui-globe", "Tiếng gốc": "ui-volume", "Nguồn video và lịch": "ui-calendar" };
+                      "Phụ đề .srt": "ui-captions", "Gửi sang Studio": "ui-upload", "Dịch": "ui-globe", "Tiếng gốc": "ui-volume", "Nguồn video và lịch": "ui-calendar" };
   if (SEC_ICONS[title]) t.appendChild(iconEl(SEC_ICONS[title], "sec-ico"));
   t.appendChild(document.createTextNode(title));
   const st = document.createElement("span");
@@ -658,6 +667,50 @@ function waEditPanel(w) {
   const secProd = add(waSection("Thành phẩm", false, () => (saveProd.input.checked ? "Lưu vào Kho" : "Không lưu vào Kho")));
   secProd.body.append(saveProd.el, prodHint);
 
+  /* ===== 3e. Gửi sang Studio ===== */
+  const stu = o.studio || null;
+  const stuOn = waToggle("Gửi thành phẩm sang Studio để duyệt và đăng", !!stu);
+  const stuPage = document.createElement("select");
+  stuPage.className = "text-input";
+  const stuFb = waToggle("Facebook Reels", stu ? stu.targets.includes("facebook") : true);
+  const stuYt = waToggle("YouTube", stu ? stu.targets.includes("youtube") : true);
+  const stuHint = document.createElement("div");
+  stuHint.className = "hint";
+  const fillStudio = (d) => {
+    const keep = stuPage.value || (stu && stu.page) || d.page || "";
+    stuPage.textContent = "";
+    const slugs = (d.pages || []).map((p) => p.slug);
+    if (keep && !slugs.includes(keep)) {   // đã lưu từ trước mà Studio hiện không liệt kê: giữ nguyên để không mất lựa chọn
+      const op = document.createElement("option");
+      op.value = keep;
+      op.textContent = `${keep} (Studio không liệt kê)`;
+      stuPage.appendChild(op);
+    }
+    for (const p of d.pages || []) {
+      const op = document.createElement("option");
+      op.value = p.slug;
+      op.textContent = p.name || p.slug;
+      stuPage.appendChild(op);
+    }
+    if (keep) stuPage.value = keep;
+    stuHint.textContent = d.reachable
+      ? ((d.pages || []).length ? "Video vào hộp thư của page này ở Studio; bạn duyệt và đăng ở đó. Chỉ page bật chế độ reup (page.json: che_do) mới hiện ở đây."
+                                : "Studio chưa có page nào bật chế độ reup. Tạo không gian mới với che_do = reup rồi mở lại.")
+      : `Không kết nối được Studio${d.error ? ": " + d.error : ""}. Mở Studio (bash core/dashboard/start.sh) rồi tải lại trang; thành phẩm vẫn được lưu, gửi sau bằng nút ở tab Kho.`;
+  };
+  fillStudio({ reachable: true, pages: [] });
+  stuHint.textContent = "Đang hỏi Studio...";
+  waLoadStudio().then(fillStudio);
+  const stuSub = waGate(stuOn, waField("Page đích", stuPage), stuFb.el, stuYt.el, stuHint);
+  const stuTargets = () => [stuFb.input.checked ? "facebook" : "", stuYt.input.checked ? "youtube" : ""].filter(Boolean);
+  const secStu = add(waSection("Gửi sang Studio", false, () => {
+    if (!stuOn.input.checked) return "Không";
+    if (!saveProd.input.checked) return "Cần lưu thành phẩm vào Kho";
+    return `${stuPage.value || "chưa chọn page"} · ${stuTargets().map((t) => (t === "facebook" ? "Facebook" : "YouTube")).join(" + ") || "chưa chọn nơi đăng"}`;
+  }));
+  secStu.body.append(stuOn.el, stuSub);
+  saveProd.input.addEventListener("change", () => secStu.refresh());
+
   /* ===== 4. Phụ đề .srt ===== */
   const srt = waToggle("Xuất file phụ đề .srt cho từng ngôn ngữ", o.export_srt !== false);
   const fb = waToggle("Đặt tên theo chuẩn Facebook (vi_VN)", o.srt_facebook);
@@ -830,6 +883,11 @@ function waEditPanel(w) {
     let chosen = chosenLangs();
     if (isOrig() && !chosen.length) chosen = (o.langs && o.langs.length ? o.langs : ["vi"]);   // giữ video gốc: không dùng ngôn ngữ
     if (!chosen.length) return toast("Hãy chọn ít nhất một ngôn ngữ");
+    if (stuOn.input.checked) {
+      if (!saveProd.input.checked) return toast("Gửi sang Studio cần bật lưu video thành phẩm vào Kho");
+      if (!stuPage.value) return toast("Hãy chọn page đích ở mục Gửi sang Studio");
+      if (!stuTargets().length) return toast("Hãy chọn Facebook hoặc YouTube ở mục Gửi sang Studio");
+    }
     const voiceOut = useVoices.input.checked ? Object.fromEntries(Object.entries(voices).filter(([k]) => chosen.includes(k))) : {};
     const options = {
       ...o,
@@ -846,6 +904,7 @@ function waEditPanel(w) {
         box_opacity: Number(boxOp.input.value) / 100, bold: bold.input.checked, position: posSel.value, margin: Number(margin.input.value),
       },
       save_product: saveProd.input.checked,
+      studio: stuOn.input.checked && saveProd.input.checked ? { page: stuPage.value, targets: stuTargets() } : null,
       export_srt: srt.input.checked,
       srt_facebook: srt.input.checked && fb.input.checked,
       genre: hasStyle.input.checked ? genre.value || null : null,
@@ -985,12 +1044,15 @@ function waBody(w) {
   const langs = o.langs || [];
   const label = (l) => (typeof langLabel === "function" ? langLabel(l) : l);
   const orig = o.mode === "original";
+  const studioStep = o.studio && o.save_product !== false
+    ? [["Gửi sang Studio", `${o.studio.page} · ${o.studio.targets.map((t) => (t === "facebook" ? "Facebook" : "YouTube")).join(" + ")} · chờ bạn duyệt rồi đăng`]] : [];
   const steps = orig ? [
     ["Lấy video", cr.length ? `${cr.map((p) => p.name).join(", ")} · ${w.crawl.limit} video mới nhất mỗi kênh` : "Dùng video có sẵn trong Kho"],
     ["Chọn video", `${w.sources.length || cr.length ? "Theo nguồn đã chọn" : "Cả Kho"} · chưa xử lý thành công · tối đa ${w.limit} video mỗi lần`],
     ["Giữ video gốc", "Không dịch, không lồng tiếng, không render lại"],
     ["Chỉnh sửa tự động", o.auto_edit ? (editParts.join(", ") || "bật") : "Không"],
     ["Lưu thành phẩm", o.save_product !== false ? "Video gốc vào Kho (ClipNest / Thành phẩm)" : "Chỉ đánh dấu đã tải, không lưu bản sao"],
+    ...studioStep,
   ] : [
     ["Lấy video", cr.length ? `${cr.map((p) => p.name).join(", ")} · ${w.crawl.limit} video mới nhất mỗi kênh` : "Dùng video có sẵn trong Kho"],
     ["Chọn video", `${w.sources.length || cr.length ? "Theo nguồn đã chọn" : "Cả Kho"} · chưa xử lý thành công · tối đa ${w.limit} video mỗi lần`],
@@ -998,9 +1060,10 @@ function waBody(w) {
     ["Dựng video", o.render ? [o.hard_subs ? (o.cover ? "che phụ đề gốc" : "giữ phụ đề gốc") : "", o.burn_subs ? "in phụ đề mới" : "", "xuất mp4"].filter(Boolean).join(" · ") : "Không dựng video (chỉ mp3 + phụ đề)"],
     ["Chỉnh sửa tự động", o.render && o.auto_edit ? (editParts.join(", ") || "bật") : "Không"],
     ["Lưu thành phẩm", o.render && o.save_product !== false ? "Vào Kho (ClipNest / Thành phẩm)" : "Không lưu vào Kho"],
+    ...studioStep,
   ];
   const STEP_ICONS = { "Lấy video": "ui-download", "Chọn video": "ui-filter", "Dịch và lồng tiếng": "ui-globe", "Dựng video": "ui-film",
-                       "Chỉnh sửa tự động": "ui-scissors", "Lưu thành phẩm": "ui-package", "Giữ video gốc": "ui-archive" };
+                       "Chỉnh sửa tự động": "ui-scissors", "Lưu thành phẩm": "ui-package", "Giữ video gốc": "ui-archive", "Gửi sang Studio": "ui-upload" };
   for (const [t, d] of steps) {
     const li = document.createElement("li");
     const b = document.createElement("b");

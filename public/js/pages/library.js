@@ -315,6 +315,8 @@ function buildCard(i) {
     if (st === "error" && i.flow.error) tag.title = i.flow.error;
   }
   info.appendChild(tag);
+  const pub = studioBadge(i);
+  if (pub) info.appendChild(pub);
   card.append(tb, info);
   card.addEventListener("click", () => openPlayer(i));
   wrap.appendChild(card);
@@ -344,12 +346,62 @@ function buildCard(i) {
       act.appendChild(dla);
     }
   }
+  if (i.product && !i.missing && !i.split && (!i.publish || i.publish.status === "error")) {   // thành phẩm chưa gửi (hoặc gửi lỗi)
+    const send = iconButton("ui-upload", i.publish ? "Gửi lại Studio" : "Gửi sang Studio", "btn secondary small");
+    send.title = "Gửi video này sang Studio để duyệt và đăng Facebook / YouTube (chọn page ở trang Lịch → Quy trình → Gửi sang Studio)";
+    send.addEventListener("click", () => sendToStudio(i));
+    act.appendChild(send);
+  }
   const del = iconButton("ui-trash", "Xoá", "btn secondary small");
   del.addEventListener("click", () => deleteItem(i));
   act.appendChild(del);
   wrap.appendChild(act);
   return wrap;
 }
+
+// Huy hiệu "đã gửi sang Studio": chờ duyệt (vàng), đăng một phần, đã đăng đủ, lỗi
+function studioBadge(i) {
+  const p = i.publish;
+  if (!p) return null;
+  const names = { facebook: "Facebook", youtube: "YouTube" };
+  const done = Object.keys(p.dang || {}).map((k) => names[k] || k);
+  const [state, text] = {
+    sent: ["paused", "Chờ duyệt ở Studio"],
+    partial: ["running", `Đã đăng ${done.join(", ")}`],
+    published: ["done", `Đã đăng ${done.join(", ")}`],
+    error: ["error", "Gửi Studio lỗi"],
+  }[p.status] || ["none", "Studio"];
+  const b = stateBadge(state, text, "lib-flow");
+  b.title = p.error || [p.page && `Page: ${p.page}`, ...Object.entries(p.dang || {}).map(([k, v]) => `${names[k] || k}: ${(v && v.link) || ""}`)].filter(Boolean).join("\n");
+  return b;
+}
+
+async function sendToStudio(i) {
+  try {
+    const res = await fetch(`/api/library/${i.id}/studio`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+    const d = await jsonOrEmpty(res);
+    if (!res.ok) throw new Error(d.detail || "Không gửi được");
+    toast("✓ Đã gửi sang Studio, chờ bạn duyệt ở đó");
+  } catch (e) {
+    toast(e.message || "Không gửi được sang Studio");
+  }
+  loadLibrary();
+}
+
+$("lib-studio-sync").addEventListener("click", async () => {
+  const btn = $("lib-studio-sync");
+  btn.disabled = true;
+  try {
+    const res = await fetch("/api/studio/sync", { method: "POST" });
+    const d = await jsonOrEmpty(res);
+    if (!res.ok) throw new Error(d.detail || "Không cập nhật được");
+    toast(d.errors && d.errors.length ? `Studio: ${d.errors[0]}` : `✓ Đã cập nhật ${d.updated} video${d.retried ? `, gửi lại ${d.retried}` : ""}`);
+  } catch (e) {
+    toast(e.message || "Không cập nhật được");
+  }
+  btn.disabled = false;
+  loadLibrary();
+});
 
 function itemDownloadHref(i, audio) {
   const track = audio ? "&track=audio" : "";
@@ -417,6 +469,7 @@ function updateSelectBar() {
   $("lib-select-bar").hidden = !lib.items.some((i) => !i.missing);
   $("lib-select-count").textContent = n ? `Đã chọn ${n} video` : "Chọn video để dịch và lồng tiếng hàng loạt";
   $("lib-select-none").disabled = !n;
+  $("lib-studio-sync").hidden = !lib.items.some((i) => i.publish);
   $("lib-process").disabled = !n;
   $("lib-join").disabled = n < 2;
   $("lib-split").disabled = !n;

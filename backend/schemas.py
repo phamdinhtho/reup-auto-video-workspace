@@ -236,6 +236,24 @@ class DubResume(BaseModel):
     audio: EditSource | None = None
 
 
+class StudioSend(BaseModel):
+    """Gửi thành phẩm sang Social Content Studio (xưởng đăng Facebook/YouTube) ngay sau khi lưu vào Kho."""
+    page: str = Field(pattern=r"^[a-z0-9-]{2,40}$")     # slug không gian page (chế độ reup) trong Studio
+    targets: list[Literal["facebook", "youtube"]] = Field(min_length=1, max_length=2)
+
+
+class StudioConfigUpdate(BaseModel):
+    url: str | None = Field(None, max_length=200)      # địa chỉ Studio; chỉ nhận máy này (127.0.0.1 / localhost)
+    page: str | None = Field(None, pattern=r"^([a-z0-9-]{2,40})?$")
+    targets: list[Literal["facebook", "youtube"]] | None = Field(None, max_length=2)
+
+
+class StudioSendRequest(BaseModel):
+    page: str | None = Field(None, pattern=r"^[a-z0-9-]{2,40}$")
+    targets: list[Literal["facebook", "youtube"]] | None = Field(None, min_length=1, max_length=2)
+    force: bool = False                                 # gửi lại dù đã có dấu đã gửi
+
+
 class WorkflowOptions(BaseModel):
     """Tuỳ chọn xử lý của một quy trình theo lịch: ảnh chụp các lựa chọn ở form Quy trình 1 lúc lưu
     (không gồm nhạc nền vì file tải lên hết hạn sau 6 giờ, và không gồm bước duyệt phụ đề vì cần người ngồi duyệt)."""
@@ -261,6 +279,7 @@ class WorkflowOptions(BaseModel):
     cover: CoverSubs | None = None          # che phụ đề cứng gốc (cần hard_subs và render)
     auto_edit: AutoEdit | None = None       # chỉnh sửa tự động sau khi dựng video (cần render)
     save_product: bool = True               # lưu video thành phẩm cuối (bản đã chỉnh sửa nếu có) vào Kho: ClipNest / Thành phẩm
+    studio: StudioSend | None = None        # gửi thành phẩm vừa lưu sang Studio để duyệt và đăng (cần save_product)
 
 
 class WorkflowSchedule(BaseModel):

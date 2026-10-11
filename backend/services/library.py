@@ -38,6 +38,7 @@ LIBRARY_PARALLEL = 2          # số video lưu cùng lúc
 THUMB_MAX_BYTES = 3 * 1024 * 1024
 CHECK_MAX_URLS = 100
 ACTIVE_STATUSES = ("queued", "analyzing", "downloading", "processing")   # tác vụ còn chạy (processing: chia/nối video)
+PUBLISH_STATUSES = ("sent", "partial", "published", "error")   # dấu gửi sang Studio của một thành phẩm; không có = chưa gửi
 FLOW_STATUSES = ("running", "paused", "done", "error")   # dấu quy trình lồng tiếng của một mục; không có dấu = chưa xử lý
 
 _index_lock = threading.Lock()
@@ -184,6 +185,46 @@ def _thumb_path(item: dict) -> Path | None:
     return p if _inside(p) and p.is_file() else None
 
 
+def _srt_path(item: dict) -> Path | None:
+    rel = item.get("srt_rel")
+    if not rel:
+        return None
+    p = LIBRARY_DIR / rel
+    return p if _inside(p) and p.is_file() else None
+
+
+def _public_publish(item: dict) -> dict | None:
+    p = item.get("publish")
+    if not isinstance(p, dict) or p.get("status") not in PUBLISH_STATUSES:
+        return None
+    return {"status": p["status"], "page": p.get("page"), "targets": p.get("targets") or [], "sent_at": p.get("sent_at"),
+            "studio_status": p.get("studio_status"), "dang": p.get("dang") or {}, "error": p.get("error")}
+
+
+def set_publish(item_id: str, data: dict | None) -> bool:
+    """Ghi (hoặc xoá, data None) dấu gửi sang Studio của một mục. Dấu nằm ở chỉ mục nên còn nguyên khi tác vụ hết hạn."""
+    if not LIBRARY_ENABLED:
+        return False
+    with _index_lock:
+        items = _load_index()
+        item = next((i for i in items if i.get("id") == item_id), None)
+        if not item:
+            return False
+        if data is None:
+            item.pop("publish", None)
+        else:
+            item["publish"] = {
+                "status": data["status"], "page": (data.get("page") or "")[:40] or None,
+                "targets": [str(t)[:12] for t in (data.get("targets") or [])][:4],
+                "sent_at": data.get("sent_at") or time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime()),
+                "studio_status": (data.get("studio_status") or "")[:20] or None,
+                "dang": {str(k)[:12]: {"link": (v or {}).get("link")} for k, v in (data.get("dang") or {}).items()},
+                "error": (data.get("error") or "")[:300] or None,
+            }
+        _save_index(items)
+    return True
+
+
 def _public_flow(item: dict) -> dict | None:
     f = item.get("flow")
     if not isinstance(f, dict) or f.get("status") not in FLOW_STATUSES:
@@ -244,7 +285,8 @@ PRODUCT_PLATFORM = "ClipNest"
 PRODUCT_GROUP = "Thành phẩm"
 
 
-def add_product(src: Path, title: str, workflow: str, source_id: str, duration: float | None = None, job_id: str | None = None) -> dict:
+def add_product(src: Path, title: str, workflow: str, source_id: str, duration: float | None = None, job_id: str | None = None,
+                srt: Path | None = None) -> dict:
     """Lưu video thành phẩm của một quy trình vào Kho (ClipNest / Thành phẩm: <tên quy trình>). Mục mang dấu `flow` đã xong
     và `product` nên không bao giờ bị quy trình nào lấy xử lý lại."""
     require_library()
@@ -261,12 +303,19 @@ def add_product(src: Path, title: str, workflow: str, source_id: str, duration: 
     has_thumb = bool(ffmpeg) and subprocess.run(
         [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-ss", "0.5", "-i", str(dest), "-frames:v", "1", "-vf", "scale=480:-2", str(thumb)],
         capture_output=True).returncode == 0 and thumb.is_file()
+    srt_rel = None
+    if srt is not None:                                   # phụ đề đi cạnh thành phẩm để còn gửi sang Studio sau khi tác vụ hết hạn
+        try:
+            shutil.copyfile(srt, dest.with_suffix(".srt"))
+            srt_rel = dest.with_suffix(".srt").relative_to(LIBRARY_DIR).as_posix()
+        except OSError:
+            srt_rel = None
     now = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime())
     item = {
         "id": item_id, "key": f"local:{item_id}", "url": "", "platform": PRODUCT_PLATFORM, "title": (title or "video")[:300],
         "channel": f"{PRODUCT_GROUP}: {workflow}"[:120], "channel_url": None, "description": "", "duration": duration, "height": None,
         "ext": "mp4", "audio_rel": None, "audio_ext": None, "rel": rel,
-        "thumb_rel": thumb.relative_to(LIBRARY_DIR).as_posix() if has_thumb else None,
+        "thumb_rel": thumb.relative_to(LIBRARY_DIR).as_posix() if has_thumb else None, "srt_rel": srt_rel,
         "size": dest.stat().st_size, "added_at": now,
         "flow": {"status": "done", "job_id": job_id, "langs": [], "error": None, "at": now, "by": workflow[:80], "attempts": 1},
         "product": {"workflow": workflow[:80], "source_id": source_id},
@@ -291,6 +340,8 @@ def public_item(item: dict) -> dict:
         "split": bool(item.get("audio_rel")), "audio_ext": item.get("audio_ext"),
         "missing": not p.is_file() or (ap is not None and not ap.is_file()),
         "flow": _public_flow(item),
+        "publish": _public_publish(item),
+        "has_srt": bool(_srt_path(item)),
         "profile_id": item.get("profile_id"),
         "product": (item.get("product") or {}).get("workflow") or None,   # thành phẩm của một quy trình theo lịch (tên quy trình)
     }
@@ -356,7 +407,7 @@ def delete_item(item_id: str) -> bool:
         item = next((i for i in items if i.get("id") == item_id), None)
         if not item:
             return False
-        for p in (_file_path(item), _audio_path(item), _thumb_path(item)):
+        for p in (_file_path(item), _audio_path(item), _thumb_path(item), _srt_path(item)):
             if p is not None:
                 try:
                     p.unlink()
