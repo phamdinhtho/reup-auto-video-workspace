@@ -44,7 +44,7 @@ def _load_cfg() -> dict:
     except (OSError, ValueError):
         raise HTTPException(500, f"Không đọc được file cấu hình Studio ({STUDIO_FILE.name})")   # không ghi đè file hỏng
     d = d if isinstance(d, dict) else {}
-    targets = [t for t in (d.get("targets") or []) if t in TARGETS] or list(TARGETS)   # chưa chọn thì cả hai (Studio vẫn chờ bạn duyệt)
+    targets = [t for t in (d.get("targets") or []) if t in TARGETS]   # rỗng = chưa chọn: lúc gửi theo nền tảng đã kết nối
     return {"url": str(d.get("url") or DEFAULT_URL), "page": str(d.get("page") or ""), "targets": targets}
 
 
@@ -129,7 +129,8 @@ def get_status() -> dict:
         if code != 200:
             raise HTTPException(502, f"Studio trả mã {code}")
         out["reachable"] = True
-        out["pages"] = [{"slug": p.get("slug"), "name": p.get("ten") or p.get("slug")}
+        out["pages"] = [{"slug": p.get("slug"), "name": p.get("ten") or p.get("slug"),
+                         "facebook": bool(p.get("co_facebook")), "youtube": bool(p.get("co_youtube"))}   # nền tảng nào đã kết nối
                         for p in data.get("danh_sach") or [] if p.get("che_do") == "reup"]
     except HTTPException as e:
         out["error"] = e.detail
@@ -167,6 +168,10 @@ def send_item(item_id: str, page: str | None = None, targets: list | None = None
     dflt = _workflow_default(item) if not (page and targets) else None   # thứ tự: yêu cầu > quy trình tạo ra nó > mặc định chung
     page = page or (dflt or {}).get("page") or cfg["page"]
     targets = [t for t in dict.fromkeys(targets or (dflt or {}).get("targets") or cfg["targets"]) if t in TARGETS]
+    if not targets and page and re.fullmatch(r"[a-z0-9-]{2,40}", page):
+        # Không ai chọn nơi đăng: chỉ gửi tới nền tảng mà nơi đăng đã kết nối (YouTube-only thì không chờ Facebook)
+        conn = next((p for p in get_status()["pages"] if p["slug"] == page), None)
+        targets = [t for t in TARGETS if conn and conn.get(t)] or list(TARGETS)
     if not page or not re.fullmatch(r"[a-z0-9-]{2,40}", page):
         raise HTTPException(400, "Chưa biết gửi tới page nào của Studio: chọn ở ô Page Studio (tab Kho) hoặc bật mục Gửi sang Studio trong quy trình đã tạo video này.")
     if not targets:

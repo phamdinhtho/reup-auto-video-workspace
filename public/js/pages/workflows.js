@@ -676,7 +676,18 @@ function waEditPanel(w) {
   const stuYt = waToggle("YouTube", stu ? stu.targets.includes("youtube") : true);
   const stuHint = document.createElement("div");
   stuHint.className = "hint";
+  const stuConn = document.createElement("div");   // nền tảng nào của nơi đăng đã kết nối
+  stuConn.className = "hint";
+  let stuPages = [];
+  const veKetNoi = () => {
+    const p = stuPages.find((x) => x.slug === stuPage.value);
+    const thieu = p ? [p.facebook ? "" : "Facebook", p.youtube ? "" : "YouTube"].filter(Boolean) : [];
+    stuConn.textContent = !p ? "" : thieu.length
+      ? `Nơi đăng này chưa kết nối ${thieu.join(" và ")}: kết nối ở Studio (trang Kết nối) trước khi gửi, nếu không video sẽ chờ ở đó.`
+      : "Nơi đăng này đã kết nối cả Facebook và YouTube.";
+  };
   const fillStudio = (d) => {
+    stuPages = d.pages || [];
     const keep = stuPage.value || (stu && stu.page) || d.page || "";
     stuPage.textContent = "";
     const slugs = (d.pages || []).map((p) => p.slug);
@@ -693,6 +704,7 @@ function waEditPanel(w) {
       stuPage.appendChild(op);
     }
     if (keep) stuPage.value = keep;
+    veKetNoi();
     stuHint.textContent = d.reachable
       ? ((d.pages || []).length ? "Video vào hộp thư của page này ở Studio; bạn duyệt và đăng ở đó. Chỉ page bật chế độ reup (page.json: che_do) mới hiện ở đây."
                                 : "Studio chưa có page nào bật chế độ reup. Tạo không gian mới với che_do = reup rồi mở lại.")
@@ -701,7 +713,8 @@ function waEditPanel(w) {
   fillStudio({ reachable: true, pages: [] });
   stuHint.textContent = "Đang hỏi Studio...";
   waLoadStudio().then(fillStudio);
-  const stuSub = waGate(stuOn, waField("Page đích", stuPage), stuFb.el, stuYt.el, stuHint);
+  stuPage.addEventListener("change", veKetNoi);
+  const stuSub = waGate(stuOn, waField("Page đích", stuPage), stuFb.el, stuYt.el, stuConn, stuHint);
   const stuTargets = () => [stuFb.input.checked ? "facebook" : "", stuYt.input.checked ? "youtube" : ""].filter(Boolean);
   const secStu = add(waSection("Gửi sang Studio", false, () => {
     if (!stuOn.input.checked) return "Không";
