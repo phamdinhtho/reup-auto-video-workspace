@@ -55,6 +55,19 @@ Tuỳ chọn: `PORT=9000 ./run-mac.sh` để đổi cổng, `NO_OPEN=1 ./run-mac
 
 Hãy mở trang bằng `127.0.0.1`, không dùng `localhost`: trên một số máy `localhost` trỏ nhầm sang một server khác đang chạy ở cổng đó.
 
+### Windows
+
+Dùng `run-windows.bat` thay cho `./run-mac.sh` (cùng cách hoạt động: tìm Python 3.10+ bằng `py` launcher, tạo `.venv`, cài thư viện, mở server). Cài Python và ffmpeg bằng `winget install Python.Python.3.13` và `winget install Gyan.FFmpeg`. Nhận dạng giọng nói tại máy (tuỳ chọn): tải bản dựng sẵn của whisper.cpp ở trang Releases của dự án, đặt `whisper-cli.exe` vào một thư mục có trong `PATH`. Chạy thủ công:
+
+```bat
+py -3 -m venv .venv
+.venv\Scripts\python -m pip install -r requirements-local.txt
+set PYTHONUTF8=1
+.venv\Scripts\python -m uvicorn backend.dev:app --host 127.0.0.1 --port 8000 --reload
+```
+
+`PYTHONUTF8=1` giữ cho file JSON/phụ đề tiếng Việt luôn đọc ghi bằng UTF-8 (script đã tự đặt). Cổng bị chiếm: `netstat -ano | findstr :8000` rồi `taskkill /PID <PID> /F`.
+
 ### 4. Chạy thủ công (nếu không dùng script)
 
 ```bash

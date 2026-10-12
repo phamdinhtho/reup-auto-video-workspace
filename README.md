@@ -76,6 +76,27 @@ Script tự tạo môi trường ảo `.venv`, cài thư viện, rồi mở trì
 - Hãy mở bằng `127.0.0.1`, không dùng `localhost`.
 - Chạy thủ công, nhận dạng giọng nói (whisper.cpp), cookie và xử lý lỗi: xem [docs/cai-dat.md](docs/cai-dat.md).
 
+## Chạy thử trên máy (Windows)
+
+Cần **Python 3.10 trở lên** và tuỳ chọn `ffmpeg`. Cài một lần bằng `winget` (có sẵn trên Windows 10/11):
+
+```bat
+winget install Python.Python.3.13
+winget install Gyan.FFmpeg
+```
+
+Rồi bấm đúp `run-windows.bat`, hoặc chạy trong Terminal:
+
+```bat
+run-windows.bat
+```
+
+Script tự tạo `.venv`, cài thư viện và mở **http://127.0.0.1:8000** (dừng bằng `Ctrl + C`).
+
+- Đổi cổng: `set "PORT=9000" && run-windows.bat`. Không tự mở trình duyệt: `set "NO_OPEN=1" && run-windows.bat`. Chỉ định Python: `set "PYTHON=py -3.12" && run-windows.bat`.
+- Kho video và file tạm nằm trong thư mục dự án (`data/`); ổ đĩa ít chỗ trống thì đặt `LIBRARY_DIR` sang ổ khác, ví dụ `set "LIBRARY_DIR=D:\clipnest-kho" && run-windows.bat`.
+- Cài `ffmpeg` xong cần mở lại cửa sổ Terminal để `PATH` có hiệu lực.
+
 ## Cấu trúc
 
 ```
@@ -87,6 +108,7 @@ Script tự tạo môi trường ảo `.venv`, cài thư viện, rồi mở trì
 │   ├── schemas.py     #   mô hình dữ liệu của yêu cầu
 │   └── config.py      #   hằng số dùng chung
 ├── run-mac.sh         # chạy local trên macOS bằng một lệnh
+├── run-windows.bat    # chạy local trên Windows bằng một lệnh
 ├── public/            # giao diện: HTML + JS thuần, không build
 │   ├── index.html (Tổng quan), flow.html, download.html, discover.html, saved.html, edit.html, library.html, schedule.html   # mỗi tab một trang
 │   ├── css/styles.css #   CSS của giao diện

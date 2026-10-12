@@ -1,0 +1,72 @@
+@echo off
+rem Chạy ClipNest trên Windows: tìm Python 3.10+, tạo .venv nếu chưa có, cài thư viện, mở server local.
+rem   run-windows.bat                  (http://127.0.0.1:8000, hoặc bấm đúp vào file)
+rem   set "PORT=9000" && run-windows.bat     đổi cổng
+rem   set "NO_OPEN=1" && run-windows.bat     không tự mở trình duyệt
+rem   set "PYTHON=py -3.12" && run-windows.bat    chỉ định Python muốn dùng
+setlocal enabledelayedexpansion
+chcp 65001 >nul
+cd /d "%~dp0"
+
+if not defined PORT set "PORT=8000"
+set "PYTHONUTF8=1"
+
+if not exist ".venv\Scripts\python.exe" (
+  call :find_python
+  if not defined PY (
+    echo Không tìm thấy Python 3.10 trở lên.
+    echo Cài một trong hai cách rồi chạy lại run-windows.bat:
+    echo   - winget install Python.Python.3.13
+    echo   - Hoặc tải bộ cài tại https://www.python.org/downloads/ ^(nhớ tick "Add python.exe to PATH"^)
+    goto :fail
+  )
+  echo Đang tạo môi trường .venv bằng: !PY!
+  !PY! -m venv .venv
+  if errorlevel 1 (
+    echo Không tạo được .venv. Xoá thư mục .venv ^(nếu có^) rồi chạy lại.
+    goto :fail
+  )
+)
+
+set "VPY=.venv\Scripts\python.exe"
+"%VPY%" -c "import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)" >nul 2>nul
+if errorlevel 1 (
+  echo Thư mục .venv được tạo bằng Python cũ ^(< 3.10^). Hãy xoá nó ^(rmdir /s /q .venv^) rồi chạy lại.
+  goto :fail
+)
+
+"%VPY%" -m pip install -q -r requirements-local.txt
+if errorlevel 1 (
+  echo Cài thư viện thất bại ^(xem lỗi phía trên^).
+  goto :fail
+)
+
+where ffmpeg >nul 2>nul
+if errorlevel 1 echo Lưu ý: chưa có ffmpeg nên tab Chỉnh sửa và lồng tiếng bị tắt ^(cài bằng: winget install Gyan.FFmpeg^).
+
+if not defined NO_OPEN (
+  start "" /b powershell -NoProfile -WindowStyle Hidden -Command "Start-Sleep -Seconds 2; Start-Process 'http://127.0.0.1:%PORT%'"
+)
+echo Đang chạy tại http://127.0.0.1:%PORT% ^(bấm Ctrl + C để dừng^)
+"%VPY%" -m uvicorn backend.dev:app --host 127.0.0.1 --port %PORT% --reload
+exit /b %errorlevel%
+
+:find_python
+rem Python phải từ 3.10 trở lên. Ưu tiên py launcher (bản Microsoft Store/python.exe giả thường không dùng được).
+set "PY="
+if defined PYTHON call :try "%PYTHON%"
+if not defined PY if defined PYTHON call :try %PYTHON%
+if not defined PY for %%V in (3.14 3.13 3.12 3.11 3.10) do if not defined PY call :try py -%%V
+if not defined PY call :try py -3
+if not defined PY call :try python
+if not defined PY call :try python3
+exit /b 0
+
+:try
+%* -c "import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)" >nul 2>nul
+if not errorlevel 1 set "PY=%*"
+exit /b 0
+
+:fail
+pause
+exit /b 1

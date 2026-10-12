@@ -6,7 +6,7 @@ ClipNest: tool tải video YouTube / TikTok / Facebook / Douyin / Bilibili (Kuai
 
 - `backend/`: toàn bộ backend FastAPI, chia `routes/` (route mỏng), `services/` (logic), `schemas.py`, `config.py`. Chi tiết và quy ước xem [backend/CLAUDE.md](backend/CLAUDE.md).
 - `public/`: mỗi tab là một trang HTML riêng (`index.html` = Tổng quan, `flow.html` = Quy trình, `download.html`, `discover.html`, `saved.html`, `edit.html`, `library.html` = Kho, `schedule.html` = Lịch); JS thuần chia module trong `public/js/{templates,shared,features,pages}`, CSS ở `public/css/styles.css`, biểu tượng ở `public/img/icons.svg`. Không build, không framework. Chi tiết xem [public/CLAUDE.md](public/CLAUDE.md).
-- Chỉ chạy local trên máy cá nhân của một người dùng (`./run-mac.sh`), không deploy lên serverless/Vercel. `backend/main.py` là app API, `backend/dev.py` thêm phục vụ `public/`.
+- Chỉ chạy local trên máy cá nhân của một người dùng (`./run-mac.sh`, hoặc `run-windows.bat` trên Windows), không deploy lên serverless/Vercel. `backend/main.py` là app API, `backend/dev.py` thêm phục vụ `public/`.
 
 ## Ràng buộc quan trọng
 
@@ -47,6 +47,7 @@ Lồng tiếng và nhận dạng giọng nói (`/api/dub/*`, `/api/stt/*`): cùn
 
 ```bash
 ./run-mac.sh                       # một lệnh: tạo .venv, cài thư viện, chạy http://127.0.0.1:8000
+run-windows.bat                    # tương đương trên Windows (đặt PYTHONUTF8=1, dùng py launcher)
 # hoặc thủ công (từ thư mục gốc):
 source .venv/bin/activate
 uvicorn backend.dev:app --reload   # backend.dev = app + phục vụ public/
