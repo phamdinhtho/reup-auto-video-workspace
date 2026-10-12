@@ -94,7 +94,7 @@ run-windows.bat
 Script tự tạo `.venv`, cài thư viện và mở **http://127.0.0.1:8000** (dừng bằng `Ctrl + C`).
 
 - Đổi cổng: `set "PORT=9000" && run-windows.bat`. Không tự mở trình duyệt: `set "NO_OPEN=1" && run-windows.bat`. Chỉ định Python: `set "PYTHON=py -3.12" && run-windows.bat`.
-- Kho video và file tạm nằm trong thư mục dự án (`data/`); ổ đĩa ít chỗ trống thì đặt `LIBRARY_DIR` sang ổ khác, ví dụ `set "LIBRARY_DIR=D:\clipnest-kho" && run-windows.bat`.
+- Mọi dữ liệu sinh ra khi chạy (kho video, tác vụ, mô hình nhận dạng giọng nói, logo, cấu hình) mặc định nằm ở `data/` trong dự án. Ổ C: ít chỗ thì đặt biến môi trường `DATA_DIR` sang ổ khác. Chỉ cho lần chạy này: `set "DATA_DIR=D:\clipnest-data" && run-windows.bat`. Đặt lâu dài: `setx DATA_DIR D:\clipnest-data` rồi mở lại Terminal. Dữ liệu cũ ở `data/` không tự chuyển; muốn giữ thì chép sang thư mục mới.
 - Cài `ffmpeg` xong cần mở lại cửa sổ Terminal để `PATH` có hiệu lực.
 
 ## Cấu trúc

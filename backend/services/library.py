@@ -24,13 +24,13 @@ from fastapi import HTTPException
 import yt_dlp
 from yt_dlp.networking import Request
 
-from backend.config import BILIBILI_UA, ROOT
+from backend.config import BILIBILI_UA, DATA_DIR
 from backend.services.analyze import DESCRIPTION_MAX, analyze_or_raise
 from backend.services.platforms import detect_platform
 
 
 LIBRARY_ENABLED = os.environ.get("LIBRARY", "1") != "0"
-LIBRARY_DIR = Path(os.environ.get("LIBRARY_DIR") or ROOT / "data" / "library")
+LIBRARY_DIR = Path(os.environ.get("LIBRARY_DIR") or DATA_DIR / "library")
 LEGACY_FILES_DIR = LIBRARY_DIR / "files"   # bản cũ: files/<mã>.<đuôi>, tự chuyển sang cấu trúc mới
 INDEX_FILE = LIBRARY_DIR / "index.json"
 

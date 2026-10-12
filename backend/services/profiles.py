@@ -11,7 +11,7 @@ from urllib.parse import urlencode, urlparse
 from fastapi import HTTPException
 import yt_dlp
 
-from backend.config import ROOT
+from backend.config import DATA_DIR
 from backend.services.platforms import cookie_opts, detect_platform
 
 
@@ -21,7 +21,7 @@ from backend.services.platforms import cookie_opts, detect_platform
 # ---------------------------------------------------------------------------
 PROFILES_FILE = Path(
     os.environ.get("PROFILES_FILE")
-    or ROOT / "data" / "profiles.json"
+    or DATA_DIR / "profiles.json"
 )
 
 PROFILES_MAX = 200

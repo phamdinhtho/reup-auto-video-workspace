@@ -22,7 +22,7 @@ import uuid
 
 from fastapi import HTTPException
 
-from backend.config import ROOT
+from backend.config import DATA_DIR
 from backend.schemas import DubJob, EditSource, WorkflowOptions
 from backend.services import library as lib
 from backend.services import dub
@@ -36,7 +36,7 @@ from backend.services.subtitles import get_subtitles
 from backend.services.translate import translate_texts
 
 
-WORKFLOWS_FILE = Path(os.environ.get("WORKFLOWS_FILE") or ROOT / "data" / "workflows.json")
+WORKFLOWS_FILE = Path(os.environ.get("WORKFLOWS_FILE") or DATA_DIR / "workflows.json")
 
 MAX_WORKFLOWS = 20
 MAX_ATTEMPTS = 3                      # video lỗi được quy trình theo lịch thử lại tới số lần này rồi để người dùng xem

@@ -66,7 +66,9 @@ set PYTHONUTF8=1
 .venv\Scripts\python -m uvicorn backend.dev:app --host 127.0.0.1 --port 8000 --reload
 ```
 
-`PYTHONUTF8=1` giữ cho file JSON/phụ đề tiếng Việt luôn đọc ghi bằng UTF-8 (script đã tự đặt). Cổng bị chiếm: `netstat -ano | findstr :8000` rồi `taskkill /PID <PID> /F`.
+`PYTHONUTF8=1` giữ cho file JSON/phụ đề tiếng Việt luôn đọc ghi bằng UTF-8 (script đã tự đặt).
+
+**Đổi nơi lưu dữ liệu** (khi ổ C: ít chỗ): biến môi trường `DATA_DIR` thay cho thư mục `data/` của dự án, áp dụng cho kho video, tác vụ chỉnh sửa/lồng tiếng, mô hình whisper, logo và các file cấu hình (`profiles.json`, `schedule.json`, `workflows.json`, `studio.json`). Biến riêng lẻ (`LIBRARY_DIR`, `EDIT_DIR`, `PROFILES_FILE`...) vẫn ghi đè được và thắng `DATA_DIR`. `cookies/` không đổi (nằm trong dự án). Chỉ lần chạy này: `set "DATA_DIR=D:\clipnest-data" && run-windows.bat`; lâu dài: `setx DATA_DIR D:\clipnest-data` (mở lại Terminal). Thư mục chưa có thì script tự tạo, ổ không tồn tại thì báo lỗi và dừng. Cổng bị chiếm: `netstat -ano | findstr :8000` rồi `taskkill /PID <PID> /F`.
 
 ### 4. Chạy thủ công (nếu không dùng script)
 

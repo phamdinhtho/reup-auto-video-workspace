@@ -4,12 +4,23 @@ rem   run-windows.bat                  (http://127.0.0.1:8000, hoặc bấm đú
 rem   set "PORT=9000" && run-windows.bat     đổi cổng
 rem   set "NO_OPEN=1" && run-windows.bat     không tự mở trình duyệt
 rem   set "PYTHON=py -3.12" && run-windows.bat    chỉ định Python muốn dùng
+rem   set "DATA_DIR=D:\clipnest-data" && run-windows.bat    lưu mọi dữ liệu (kho video, tác vụ, mô hình) ở ổ khác
+rem   (đặt vĩnh viễn: setx DATA_DIR D:\clipnest-data, rồi mở lại Terminal)
 setlocal enabledelayedexpansion
 chcp 65001 >nul
 cd /d "%~dp0"
 
 if not defined PORT set "PORT=8000"
 set "PYTHONUTF8=1"
+
+if defined DATA_DIR (
+  if not exist "!DATA_DIR!\" mkdir "!DATA_DIR!" 2>nul
+  if not exist "!DATA_DIR!\" (
+    echo Không tạo được thư mục dữ liệu: !DATA_DIR!
+    goto :fail
+  )
+  echo Dữ liệu lưu tại: !DATA_DIR!
+)
 
 if not exist ".venv\Scripts\python.exe" (
   call :find_python

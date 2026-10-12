@@ -12,7 +12,7 @@ import uuid
 
 from fastapi import HTTPException
 
-from backend.config import BILIBILI_UA, ROOT
+from backend.config import BILIBILI_UA, DATA_DIR
 from backend.schemas import EditSource
 from backend.services.downloads import DOWNLOAD_TTL, _download_lock, _download_tokens, headers_for_url
 
@@ -28,7 +28,7 @@ FFPROBE = shutil.which("ffprobe")
 
 EDITOR_ENABLED = bool(FFMPEG and FFPROBE) and os.environ.get("EDITOR", "1") == "1"
 
-EDIT_DIR = Path(os.environ.get("EDIT_DIR") or ROOT / "data" / "edit")
+EDIT_DIR = Path(os.environ.get("EDIT_DIR") or DATA_DIR / "edit")
 
 EDIT_JOB_TTL = 3600
 

@@ -8,7 +8,7 @@ Backend FastAPI. Ngữ cảnh chung xem [../CLAUDE.md](../CLAUDE.md). Chạy loc
 backend/
 ├── main.py          # tạo app, include các router
 ├── dev.py           # bản chạy local: main.app + phục vụ public/
-├── config.py        # hằng số dùng chung: ROOT, PLATFORMS, MAX_HEIGHT_LIMIT, BILIBILI_UA
+├── config.py        # hằng số dùng chung: ROOT, DATA_DIR (env DATA_DIR, mặc định data/), PLATFORMS, MAX_HEIGHT_LIMIT, BILIBILI_UA
 ├── schemas.py       # mô hình pydantic của yêu cầu (AnalyzeRequest, EditJob, DubJob...)
 ├── routes/          # chỉ chứa route: nhận yêu cầu, kiểm tra, gọi service, trả JSON/HTTPException
 │   ├── analyze.py  download.py  discover.py  translate.py  profiles.py  subtitles.py

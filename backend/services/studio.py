@@ -19,11 +19,11 @@ from urllib.parse import urlencode, urlparse
 
 from fastapi import HTTPException
 
-from backend.config import ROOT
+from backend.config import DATA_DIR
 from backend.services import library as lib
 
 
-STUDIO_FILE = Path(os.environ.get("STUDIO_FILE") or ROOT / "data" / "studio.json")
+STUDIO_FILE = Path(os.environ.get("STUDIO_FILE") or DATA_DIR / "studio.json")
 DEFAULT_URL = os.environ.get("STUDIO_URL") or "http://127.0.0.1:8787"
 TARGETS = ("facebook", "youtube")
 MAX_UPLOAD_MB = 300                    # giới hạn của Studio (/api/clipnest/nhan); báo trước để khỏi gửi vô ích

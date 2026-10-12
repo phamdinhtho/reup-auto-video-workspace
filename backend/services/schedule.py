@@ -15,13 +15,13 @@ import uuid
 
 from fastapi import HTTPException
 
-from backend.config import ROOT
+from backend.config import DATA_DIR
 from backend.services import library as lib
 from backend.services.platforms import detect_platform
 from backend.services.profiles import PROFILE_LIST_UNSUPPORTED, _load_profiles
 
 
-SCHEDULE_FILE = Path(os.environ.get("SCHEDULE_FILE") or ROOT / "data" / "schedule.json")
+SCHEDULE_FILE = Path(os.environ.get("SCHEDULE_FILE") or DATA_DIR / "schedule.json")
 
 DEFAULT_LIMIT = 20
 HISTORY_MAX = 30
