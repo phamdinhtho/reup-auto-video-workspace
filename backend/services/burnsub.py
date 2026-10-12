@@ -7,6 +7,7 @@ Pillow import lười (chỉ có trong requirements-local.txt). Không có libra
 """
 
 import importlib.util
+import os
 from pathlib import Path
 
 # tên hiển thị -> (file thường, file đậm); chỉ chọn các font có đủ dấu tiếng Việt
@@ -22,16 +23,24 @@ FONT_FILES = {
 FONT_DIRS = (
     "/System/Library/Fonts/Supplemental", "/Library/Fonts", "/System/Library/Fonts",
     "/usr/share/fonts/truetype/msttcorefonts", "/usr/share/fonts/truetype/dejavu", "/usr/share/fonts/dejavu",
+    str(Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts"),
 )
+# Windows đặt tên file font khác macOS/Linux (không phân biệt hoa thường nên "Arial.ttf" vẫn khớp "arial.ttf")
+WINDOWS_FILE_NAMES = {
+    "Arial Bold.ttf": "arialbd.ttf", "Arial Black.ttf": "ariblk.ttf",
+    "Verdana Bold.ttf": "verdanab.ttf", "Tahoma Bold.ttf": "tahomabd.ttf", "Georgia Bold.ttf": "georgiab.ttf",
+    "Times New Roman.ttf": "times.ttf", "Times New Roman Bold.ttf": "timesbd.ttf",
+    "Trebuchet MS.ttf": "trebuc.ttf", "Trebuchet MS Bold.ttf": "trebucbd.ttf",
+}
 FALLBACK_FONTS = ("DejaVuSans.ttf", "DejaVuSans-Bold.ttf")
 MAX_CUES = 1500
 
 
 def _find(filename: str):
     for d in FONT_DIRS:
-        p = Path(d) / filename
-        if p.is_file():
-            return str(p)
+        for name in (filename, WINDOWS_FILE_NAMES.get(filename)):
+            if name and (Path(d) / name).is_file():
+                return str(Path(d) / name)
     return None
 
 
