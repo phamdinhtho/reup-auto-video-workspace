@@ -890,6 +890,7 @@
         "swRun",
         "swStartJob",
         "swStep",
+        "swSyncMusic",
         "syncGenreSelects",
         "syncMute",
         "syncSettingsForm",
@@ -1131,6 +1132,13 @@
         "sw-fit",
         "sw-fit-l",
         "sw-form",
+        "sw-music-clear",
+        "sw-music-file",
+        "sw-music-name",
+        "sw-music-on",
+        "sw-music-opts",
+        "sw-music-vol",
+        "sw-music-vol-l",
         "sw-notice",
         "sw-pbar",
         "sw-result",
@@ -1226,8 +1234,8 @@
         "wfr-title",
         "wfr-undo"
       ],
-      "elements": 910,
-      "buttons": 54,
+      "elements": 924,
+      "buttons": 55,
       "title": "Quy trình · ClipNest"
     },
     "download": {
@@ -5182,6 +5190,161 @@
       "reset-view": {
         "value": {
           "busy": false
+        },
+        "errors": []
+      }
+    },
+    "flowSwap": {
+      "switch-to-swap": {
+        "value": {
+          "reupHidden": true,
+          "swapHidden": false,
+          "clips": 1
+        },
+        "errors": []
+      },
+      "music-default": {
+        "value": {
+          "on": false,
+          "optsHidden": true,
+          "name": "Chưa chọn",
+          "clearHidden": true,
+          "vol": "25",
+          "label": "25%",
+          "music": null
+        },
+        "errors": []
+      },
+      "toggle-and-volume": {
+        "value": {
+          "on": {
+            "checked": true,
+            "optsHidden": false
+          },
+          "label": "60%",
+          "off": {
+            "checked": false,
+            "optsHidden": true
+          }
+        },
+        "errors": []
+      },
+      "clear-music": {
+        "value": {
+          "a": {
+            "name": "bg.mp3",
+            "clearHidden": false
+          },
+          "b": {
+            "music": null,
+            "name": "Chưa chọn",
+            "clearHidden": true
+          }
+        },
+        "errors": []
+      },
+      "validate-sources": {
+        "value": {
+          "error": "Hãy nhập link (hoặc chọn file) video đã có tiếng Việt.",
+          "calls": 0,
+          "busy": false
+        },
+        "errors": []
+      },
+      "validate-music-without-file": {
+        "value": {
+          "error": "Hãy chọn file nhạc nền hoặc tắt nhạc nền.",
+          "calls": 0,
+          "busy": false
+        },
+        "errors": []
+      },
+      "compose-without-music": {
+        "value": {
+          "sequence": [
+            "/api/analyze",
+            "/api/analyze",
+            "/api/edit/jobs",
+            "/api/edit/compose"
+          ],
+          "compose": {
+            "clips": [
+              {
+                "kind": "token",
+                "ref": "/api/download?t=tok"
+              }
+            ],
+            "audio": {
+              "kind": "token",
+              "ref": "/api/download?t=tok"
+            },
+            "fit": "audio",
+            "name": "ban_viet"
+          },
+          "error": "dừng ở đây (kịch bản kiểm tra)"
+        },
+        "errors": []
+      },
+      "compose-with-music": {
+        "value": {
+          "sequence": [
+            "/api/analyze",
+            "/api/analyze",
+            "/api/edit/jobs",
+            "/api/edit/compose"
+          ],
+          "compose": {
+            "clips": [
+              {
+                "kind": "token",
+                "ref": "/api/download?t=tok"
+              }
+            ],
+            "audio": {
+              "kind": "token",
+              "ref": "/api/download?t=tok"
+            },
+            "fit": "audio",
+            "name": "ban_viet",
+            "music": {
+              "kind": "upload",
+              "ref": "up_music"
+            },
+            "music_volume": 0.6
+          },
+          "error": "dừng ở đây (kịch bản kiểm tra)"
+        },
+        "errors": []
+      },
+      "upload-music": {
+        "value": {
+          "music": {
+            "id": "up1",
+            "name": "nhac.mp3"
+          },
+          "name": "nhac.mp3",
+          "clearHidden": false,
+          "calls": [
+            "/api/edit/upload"
+          ]
+        },
+        "errors": []
+      },
+      "upload-file-without-audio": {
+        "value": {
+          "music": null,
+          "error": "File này không có âm thanh."
+        },
+        "errors": []
+      },
+      "functions": {
+        "value": {
+          "swSyncMusic": true,
+          "swRun": true,
+          "swAddClip": true,
+          "swAnalyze": true,
+          "swStartJob": true,
+          "renderSwResult": true
         },
         "errors": []
       }

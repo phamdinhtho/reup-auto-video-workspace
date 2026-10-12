@@ -51,8 +51,10 @@ def _compose_report(fit: str, vtotal: float, adur: float, length: float) -> dict
     return {"audio_duration": adur, "video_duration": vtotal, "length": length, "level": level, "message": msg}
 
 
-def _build_compose(job_dir: Path, req: ComposeJob, clips: list, audio) -> tuple:
-    """Ghép các clip hình (bỏ tiếng) thành một video rồi đặt âm thanh từ nguồn khác; trả (lệnh, độ dài kết quả, báo cáo độ dài)."""
+def _build_compose(job_dir: Path, req: ComposeJob, clips: list, audio, music=None) -> tuple:
+    """Ghép các clip hình (bỏ tiếng) thành một video rồi đặt âm thanh từ nguồn khác, tuỳ chọn trộn thêm nhạc nền
+    (`music` = (đường dẫn, đuôi, thông tin probe); nhạc lặp cho đủ độ dài, mờ dần ở cuối, nhỏ hơn âm thanh chính).
+    Trả (lệnh, độ dài kết quả, báo cáo độ dài)."""
     if not 1 <= len(clips) <= COMPOSE_MAX_CLIPS:
         raise HTTPException(400, f"Chọn từ 1 đến {COMPOSE_MAX_CLIPS} clip")
     infos = []
@@ -80,10 +82,18 @@ def _build_compose(job_dir: Path, req: ComposeJob, clips: list, audio) -> tuple:
         raise HTTPException(400, "Clip quá ngắn so với âm thanh nên phải lặp quá nhiều lần, hãy dùng clip dài hơn")
     length = vtotal if req.fit == "video" else adur
 
+    use_music = music is not None and req.music_volume > 0.01
+    if use_music:
+        minfo = music[2] or _probe(str(music[0]))
+        if not minfo.get("has_audio"):
+            raise HTTPException(400, "File nhạc nền không có âm thanh")
+
     cmd = [FFMPEG, "-hide_banner", "-nostdin", "-y", "-progress", "pipe:1", "-nostats"]
     for path, _, _ in seq:
         cmd += [*_ffmpeg_in(str(path)), "-i", str(path)]
     cmd += [*_ffmpeg_in(str(audio[0])), "-i", str(audio[0])]
+    if use_music:
+        cmd += ["-stream_loop", "-1", "-i", str(music[0])]    # nhạc ngắn hơn video thì lặp lại
     steps = [f"[{i}:v:0]scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p[v{i}]"
              for i in range(len(seq))]
     steps.append("".join(f"[v{i}]" for i in range(len(seq))) + f"concat=n={len(seq)}:v=1:a=0[vc]")
@@ -91,7 +101,19 @@ def _build_compose(job_dir: Path, req: ComposeJob, clips: list, audio) -> tuple:
         steps.append(f"[vc]tpad=stop_mode=clone:stop_duration={adur - vtotal + 0.5:.3f}[vout]")
     else:
         steps.append("[vc]null[vout]")
-    cmd += ["-filter_complex", ";".join(steps), "-map", "[vout]", "-map", f"{len(seq)}:a:0",
+    amap = f"{len(seq)}:a:0"
+    if use_music:
+        # Âm thanh chính được đệm im lặng tới hết độ dài trước khi amix: nếu nó ngắn hơn video, amix sẽ "đẩy to" nhạc gấp đôi
+        # ngay khi âm thanh chính hết. amix chia mỗi lớp cho 2 nên nhân lại 2 để âm thanh chính giữ nguyên mức.
+        fmt = "aformat=sample_rates=44100:channel_layouts=stereo"
+        steps += [
+            f"[{len(seq)}:a:0]{fmt},apad,atrim=0:{length:.2f},asetpts=PTS-STARTPTS[va]",
+            f"[{len(seq) + 1}:a:0]{fmt},volume={req.music_volume:.3f},atrim=0:{length:.2f},asetpts=PTS-STARTPTS,"
+            f"afade=t=out:st={max(length - 2, 0):.2f}:d=2[mu]",
+            "[va][mu]amix=inputs=2:duration=first:dropout_transition=0,volume=2,alimiter=limit=0.95[aout]",
+        ]
+        amap = "[aout]"
+    cmd += ["-filter_complex", ";".join(steps), "-map", "[vout]", "-map", amap,
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
             "-c:a", "aac", "-b:a", "192k", "-t", f"{length:.3f}", "-movflags", "+faststart", str(job_dir / "out.mp4")]
     return cmd, length, _compose_report(req.fit, vtotal, adur, length)

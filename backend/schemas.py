@@ -172,6 +172,8 @@ class ComposeJob(BaseModel):
     audio: EditSource                       # nguồn âm thanh mới (ví dụ video đã có bản dịch tiếng Việt)
     fit: Literal["audio", "loop", "video"] = "audio"   # độ dài kết quả theo âm thanh / lặp video cho đủ âm thanh / theo video
     name: str = "video"
+    music: EditSource | None = None         # nhạc nền (None = tắt): lặp cho đủ độ dài, mờ dần ở cuối, trộn nhỏ phía sau âm thanh
+    music_volume: float = Field(0.25, ge=0, le=1)   # âm lượng nhạc nền so với âm thanh chính; <= 0,01 coi như tắt
 
 
 class ModelReq(BaseModel):

@@ -59,8 +59,9 @@ Dùng khi đã có một video **đã được dịch tiếng Việt** và muố
 1. **Nguồn âm thanh:** link (hoặc file tải lên) của video đã có tiếng Việt.
 2. **Video hình mới:** một hoặc nhiều clip (link hoặc file tải lên, tối đa 30), ghép theo thứ tự. Tiếng gốc của các clip bị bỏ (tắt tiếng). Khung hình theo clip đầu tiên (tối đa 1920 cạnh dài), clip khác tỉ lệ được đệm viền đen, 30 khung/giây.
 3. **Độ dài kết quả:** theo âm thanh (mặc định: video ngắn hơn thì giữ khung hình cuối, dài hơn thì cắt), lặp video cho đủ âm thanh, hoặc theo video.
-4. **Chỉnh sửa:** ghép xong, trình chỉnh sửa tự mở ngay trong tab (như quy trình 1) với video đã ghép để chèn logo, cắt đoạn... Bản đã chỉnh sửa hiện ở mục Tải xuống.
-5. **Kết quả:** tải video đã thay tiếng (mp4) và âm thanh đã tách (mp3), kèm tên và mô tả của video tiếng Việt để sao chép. Chỉ chạy trên máy cá nhân (cần ffmpeg).
+4. **Nhạc nền (tuỳ chọn, tắt mặc định):** bật công tắc **Thêm nhạc nền vào video**, chọn file nhạc và âm lượng (5–100%, mặc định 25% so với âm thanh chính). Nhạc lặp cho đủ độ dài video, mờ dần 2 giây ở cuối và chỉ trộn vào **video**; file mp3 tách ra vẫn là âm thanh gốc. Giọng giữ nguyên mức, và nhạc vẫn chạy tiếp khi giọng ngắn hơn video. File nhạc tải lên hết hạn sau 6 giờ nên không nhớ qua phiên. Tắt công tắc thì video chỉ có âm thanh của nguồn.
+5. **Chỉnh sửa:** ghép xong, trình chỉnh sửa tự mở ngay trong tab (như quy trình 1) với video đã ghép để chèn logo, cắt đoạn... Bản đã chỉnh sửa hiện ở mục Tải xuống.
+6. **Kết quả:** tải video đã thay tiếng (mp4) và âm thanh đã tách (mp3), kèm tên và mô tả của video tiếng Việt để sao chép. Chỉ chạy trên máy cá nhân (cần ffmpeg).
 
 ## Xem chi tiết và phát video
 

@@ -171,6 +171,77 @@ const edit = {
   ],
 };
 
+// ---- Quy trình 2 (pages/swap.js): công tắc nhạc nền, kiểm tra hợp lệ và body gửi tới /api/edit/compose.
+// fetch trong trang được thay bằng bản giả (phân tích, tải lên, tác vụ); tác vụ ghép cuối cùng báo lỗi để không phải dựng media.
+const SWSTUB = `
+if (!window.__swStub) {
+  window.__swStub = true; window.__calls = [];
+  const real = window.fetch.bind(window);
+  const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json' } });
+  window.fetch = async (url, opts = {}) => {
+    const u = String(url), m = (opts.method || 'GET').toUpperCase();
+    let body = null;
+    try { body = typeof opts.body === 'string' ? JSON.parse(opts.body) : null; } catch {}
+    if (u === '/api/analyze') { window.__calls.push({ m, u, body }); return json({ title: 'Bản Việt', description: '', duration: 5, proxy_url: '/api/download?t=tok' }); }
+    if (u.startsWith('/api/edit/upload')) {
+      window.__calls.push({ m, u: '/api/edit/upload' });
+      return json({ id: 'up1', duration: 5, has_audio: !u.includes('pic.mp4'), has_video: u.includes('pic.mp4') });
+    }
+    if (u === '/api/edit/jobs' && m === 'POST') { window.__calls.push({ m, u, body }); return json({ id: 'job_mp3' }); }
+    if (u === '/api/edit/compose') { window.__calls.push({ m, u, body }); return json({ id: 'job_vid', level: null, message: '' }); }
+    if (u === '/api/edit/jobs/job_mp3') return json({ status: 'done', percent: 100, id: 'job_mp3', name: 'x.mp3' });
+    if (u === '/api/edit/jobs/job_vid') return json({ status: 'error', error: 'dừng ở đây (kịch bản kiểm tra)' });
+    return real(url, opts);
+  };
+}`;
+const SWH = `
+${SWSTUB}
+const calls = () => window.__calls.splice(0);
+const idle = async () => { for (let i = 0; i < 80 && sw.busy; i++) await wait(100); };
+const fillSources = () => { $('sw-audio-url').value = 'https://youtu.be/abc'; $('sw-clips').children[0]._url.value = 'https://youtu.be/clip'; };
+const setMusic = (on, vol) => { const c = $('sw-music-on'); if (c.checked !== on) c.click(); if (vol) { $('sw-music-vol').value = String(vol); $('sw-music-vol').dispatchEvent(new Event('input', { bubbles: true })); } };
+const compose = (cs) => (cs.find((c) => c.u === '/api/edit/compose') || {}).body;
+`;
+const swRun = (body) => run(`${SWH} ${body}`);
+
+const flowSwap = {
+  page: "flow",
+  steps: [
+    ["switch-to-swap", swRun(`document.querySelector('input[name="wf-mode"][value="swap"]').click(); await wait(100);
+        return { reupHidden: $('wf-reup').hidden, swapHidden: $('wf-swap').hidden, clips: $('sw-clips').children.length };`)],
+    ["music-default", swRun(`return { on: $('sw-music-on').checked, optsHidden: $('sw-music-opts').hidden, name: $('sw-music-name').textContent,
+        clearHidden: $('sw-music-clear').hidden, vol: $('sw-music-vol').value, label: $('sw-music-vol-l').textContent, music: sw.music };`)],
+    ["toggle-and-volume", swRun(`const out = {};
+        $('sw-music-on').click(); await wait(20); out.on = { checked: $('sw-music-on').checked, optsHidden: $('sw-music-opts').hidden };
+        $('sw-music-vol').value = '60'; $('sw-music-vol').dispatchEvent(new Event('input', { bubbles: true })); out.label = $('sw-music-vol-l').textContent;
+        $('sw-music-on').click(); await wait(20); out.off = { checked: $('sw-music-on').checked, optsHidden: $('sw-music-opts').hidden };
+        return out;`)],
+    ["clear-music", swRun(`sw.music = { id: 'x', name: 'bg.mp3' }; swSyncMusic(); const a = { name: $('sw-music-name').textContent, clearHidden: $('sw-music-clear').hidden };
+        $('sw-music-clear').click(); await wait(20);
+        return { a, b: { music: sw.music, name: $('sw-music-name').textContent, clearHidden: $('sw-music-clear').hidden } };`)],
+    ["validate-sources", swRun(`$('sw-audio-url').value = ''; $('sw-run').click(); await wait(100); await idle();
+        return { error: $('sw-error').textContent, calls: calls().length, busy: sw.busy };`)],
+    ["validate-music-without-file", swRun(`fillSources(); setMusic(true); sw.music = null; swSyncMusic();
+        $('sw-run').click(); await wait(100); await idle();
+        const r = { error: $('sw-error').textContent, calls: calls().length, busy: sw.busy }; setMusic(false); return r;`)],
+    ["compose-without-music", swRun(`fillSources(); setMusic(false); sw.music = null;
+        $('sw-run').click(); await wait(300); await idle();
+        const cs = calls(); return { sequence: cs.map((c) => c.u), compose: compose(cs), error: $('sw-error').textContent };`)],
+    ["compose-with-music", swRun(`fillSources(); sw.music = { id: 'up_music', name: 'bg.mp3' }; setMusic(true, 60);
+        $('sw-run').click(); await wait(300); await idle();
+        const cs = calls(); return { sequence: cs.map((c) => c.u), compose: compose(cs), error: $('sw-error').textContent };`)],
+    ["upload-music", swRun(`setMusic(true); sw.music = null; swSyncMusic();
+        const dt = new DataTransfer(); dt.items.add(new File(['x'], 'nhac.mp3', { type: 'audio/mpeg' })); $('sw-music-file').files = dt.files;
+        $('sw-music-file').dispatchEvent(new Event('change', { bubbles: true })); await wait(300);
+        return { music: sw.music, name: $('sw-music-name').textContent, clearHidden: $('sw-music-clear').hidden, calls: calls().map((c) => c.u) };`)],
+    ["upload-file-without-audio", swRun(`sw.music = null; swSyncMusic();
+        const dt = new DataTransfer(); dt.items.add(new File(['x'], 'pic.mp4', { type: 'video/mp4' })); $('sw-music-file').files = dt.files;
+        $('sw-music-file').dispatchEvent(new Event('change', { bubbles: true })); await wait(300);
+        return { music: sw.music, error: $('sw-error').textContent };`)],
+    ["functions", swRun(`const out = {}; for (const n of ['swSyncMusic','swRun','swAddClip','swAnalyze','swStartJob','renderSwResult']) out[n] = exists(n); return out;`)],
+  ],
+};
+
 // ---- Trang Kho (pages/library.js): tab, bộ lọc, tìm kiếm, chọn nhiều, trình phát, link tải, dán link
 const LIBH = `
 const all = (sel) => [...document.querySelectorAll(sel)];
@@ -294,4 +365,4 @@ const settingsDialog = {
   ],
 };
 
-export default { schedule, scheduleSave, flow, edit, library, settingsDialog };
+export default { schedule, scheduleSave, flow, flowSwap, edit, library, settingsDialog };

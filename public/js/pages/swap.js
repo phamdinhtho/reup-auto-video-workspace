@@ -13,7 +13,7 @@ for (const r of document.querySelectorAll('input[name="wf-mode"]')) {
   });
 }
 
-const sw = { busy: false, cancelled: false, jobIds: [], audioFile: null, last: null };
+const sw = { busy: false, cancelled: false, jobIds: [], audioFile: null, last: null, music: null };
 
 function swStep(i, state, text, pct = null) {
   const li = $("sw-steps").children[i];
@@ -75,6 +75,33 @@ function swAddClip() {
   $("sw-clips").appendChild(row);
 }
 $("sw-add").addEventListener("click", swAddClip);
+/* ----- Nhạc nền (tuỳ chọn, tắt mặc định): công tắc, file tải lên (mã sống 6 giờ) và âm lượng ----- */
+function swSyncMusic() {
+  $("sw-music-opts").hidden = !$("sw-music-on").checked;
+  $("sw-music-name").textContent = sw.music ? sw.music.name : "Chưa chọn";
+  $("sw-music-clear").hidden = !sw.music;
+  $("sw-music-vol-l").textContent = `${$("sw-music-vol").value}%`;
+}
+$("sw-music-on").addEventListener("change", swSyncMusic);
+$("sw-music-vol").addEventListener("input", swSyncMusic);
+$("sw-music-clear").addEventListener("click", () => { sw.music = null; swSyncMusic(); });
+$("sw-music-file").addEventListener("change", async () => {
+  const input = $("sw-music-file");
+  const file = input.files && input.files[0];
+  input.value = "";
+  if (!file) return;
+  try {
+    const up = await uploadEditFile(file);
+    if (!up.has_audio) throw new Error("File này không có âm thanh.");
+    sw.music = { id: up.id, name: file.name };
+    setSwError("");
+  } catch (e) {
+    sw.music = null;
+    setSwError(e.message);
+  }
+  swSyncMusic();
+});
+swSyncMusic();
 $("sw-audio-file").addEventListener("change", () => {
   sw.audioFile = $("sw-audio-file").files[0] || null;
   $("sw-audio-name").textContent = sw.audioFile ? `Đã chọn file: ${sw.audioFile.name}` : "";
@@ -101,6 +128,8 @@ async function swRun(ev) {
   const rows = [...$("sw-clips").children].filter((r) => r._file || r._url.value.trim());
   if (!sw.audioFile && !audioUrl) return setSwError("Hãy nhập link (hoặc chọn file) video đã có tiếng Việt.");
   if (!rows.length) return setSwError("Hãy thêm ít nhất một clip hình.");
+  const musicOn = $("sw-music-on").checked;
+  if (musicOn && !sw.music) return setSwError("Hãy chọn file nhạc nền hoặc tắt nhạc nền.");
   sw.busy = true;
   sw.cancelled = false;
   sw.jobIds = [];
@@ -153,7 +182,9 @@ async function swRun(ev) {
     // 3. Ghép video, thay tiếng
     step = 2;
     swStep(2, "run", "Đang ghép...");
-    const vidJob = await swStartJob("/api/edit/compose", { clips, audio: audioSrc, fit: document.querySelector('input[name="sw-fit"]:checked').value, name: base });
+    const body = { clips, audio: audioSrc, fit: document.querySelector('input[name="sw-fit"]:checked').value, name: base };
+    if (musicOn) { body.music = { kind: "upload", ref: sw.music.id }; body.music_volume = Number($("sw-music-vol").value) / 100; }
+    const vidJob = await swStartJob("/api/edit/compose", body);
     sw.jobIds.push(vidJob.id);
     setSwNotice(vidJob.level, vidJob.message);
     const vid = await pollJob(vidJob.id, { set: (t, p) => { prog.set("Đang ghép video..." + (p != null ? " " + Math.round(p) + "%" : ""), p); swStep(2, "run", stripPct(t), p); } }, () => sw.cancelled);

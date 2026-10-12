@@ -248,13 +248,14 @@ async def api_edit_compose(req: ComposeJob):
     _require_editor()
     clips = [_resolve_source(c) for c in req.clips]
     audio = _resolve_source(req.audio)
+    music = _resolve_source(req.music) if req.music else None     # nhạc nền (file tải lên); mã hết hạn thì báo lỗi rõ ràng
     base = re.sub(r"[^A-Za-z0-9._-]+", "_", req.name).strip("._")[:150] or "video"
     _edit_cleanup()
     jid = new_id()
     job_dir = EDIT_DIR / "jobs" / jid
     job_dir.mkdir(parents=True, exist_ok=True)
     try:
-        cmd, length, report = await run_in_threadpool(_build_compose, job_dir, req, clips, audio)
+        cmd, length, report = await run_in_threadpool(_build_compose, job_dir, req, clips, audio, music)
     except HTTPException:
         shutil.rmtree(job_dir, ignore_errors=True)
         raise
