@@ -137,11 +137,11 @@ body.editor-mode .wrap { max-width: 1360px; }
 
 .input-row { display: flex; gap: 10px; align-items: stretch; }
 .input-wrap { position: relative; flex: 1; min-width: 0; }
-input[type="url"], input[type="search"], input[type="text"], input[type="number"], .text-input, select, textarea {
+input[type="url"], input[type="search"], input[type="text"], input[type="number"], input[type="password"], .text-input, select, textarea {
   font: inherit; font-size: 15px; color: var(--text); background: var(--surface); border: 1px solid var(--border-strong);
   border-radius: 12px; outline: none; transition: border-color .12s, box-shadow .12s;
 }
-input[type="url"], input[type="search"], input[type="text"], input[type="number"], .text-input { width: 100%; height: 48px; padding: 0 14px; }
+input[type="url"], input[type="search"], input[type="text"], input[type="number"], input[type="password"], .text-input { width: 100%; height: 48px; padding: 0 14px; }
 .text-input { flex: 1; min-width: 0; }
 label .text-input { flex: none; }      /* trong nhãn xếp dọc thì không co chiều cao */
 .input-wrap input { padding-right: 116px; }

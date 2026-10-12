@@ -61,6 +61,13 @@ class TranslateRequest(BaseModel):
     note: str | None = Field(None, max_length=300)                  # ghi chú cách dịch riêng của kênh
 
 
+class TranslateConfig(BaseModel):
+    provider: str
+    api_key: str | None = None    # rỗng = giữ key đã lưu; độ dài/ký tự kiểm ở service (lỗi validate của pydantic lặp lại nội dung)
+    model: str | None = None
+    base: str | None = None       # chỉ dùng với provider "custom"
+
+
 class CookieImport(BaseModel):
     text: str    # nội dung cookies.txt; độ dài kiểm ở service (lỗi validate của pydantic sẽ lặp lại nội dung cookie)
 

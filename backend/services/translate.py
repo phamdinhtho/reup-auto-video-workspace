@@ -8,18 +8,21 @@ import re
 import shutil
 import subprocess
 import tempfile
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlparse
 
+from fastapi import HTTPException
 import yt_dlp
 from yt_dlp.networking import Request
 
-from backend.config import BILIBILI_UA
+from backend.config import BILIBILI_UA, DATA_DIR
+from backend.services.platforms import _write_private
 
 
 # Dịch. Mặc định dùng endpoint công khai (không chính thức) của Google Translate, không cần key.
 # Nếu đặt TRANSLATE_API_KEY và TRANSLATE_MODEL thì dùng nhà cung cấp AI tương thích giao thức
 # chat completions kiểu OpenAI (TRANSLATE_API_BASE, mặc định https://api.openai.com/v1);
-# AI lỗi thì quay về Google. Dịch lỗi hẳn thì trả lại nguyên văn.
+# hoặc nhập key ở hộp Cài đặt (lưu ở data/translate.json, xem save_ai_config; biến môi trường
+# được ưu tiên hơn file). AI lỗi thì quay về Google. Dịch lỗi hẳn thì trả lại nguyên văn.
 # Chạy máy cá nhân mặc định gọi CLI `claude -p` (dùng hạn mức gói Claude Code đang đăng nhập, không
 # phải API key); tắt bằng TRANSLATE_CLAUDE_CLI=0.
 # Kết quả chỉ nhớ tạm trong bộ nhớ của instance.
@@ -124,6 +127,132 @@ def _parse_ai(content: str, texts: list) -> list:
 # Lỗi gần nhất của AI (None = chưa lỗi / lần gần nhất thành công); hiện lên giao diện qua translate_status
 _ai_error: str | None = None
 
+# Key AI nhập qua giao diện: chỉ ghi phía server (quyền 600), không bao giờ trả về trình duyệt, không ghi log,
+# không đưa vào thông báo lỗi. Thứ tự dùng: biến môi trường TRANSLATE_* rồi file này.
+AI_FILE = DATA_DIR / "translate.json"
+# id -> (nhãn, địa chỉ API kiểu OpenAI, model gợi ý)
+AI_PROVIDERS = {
+    "gemini": ("Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.5-flash"),
+    "openai": ("OpenAI", "https://api.openai.com/v1", "gpt-4o-mini"),
+    "custom": ("Khác (tương thích OpenAI)", "", ""),
+}
+
+
+def _read_ai_file() -> dict:
+    try:
+        d = json.loads(AI_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return d if isinstance(d, dict) else {}
+
+
+def _ai_config() -> dict | None:
+    """Cấu hình AI đang dùng ({key, model, base, source}), None nếu chưa có. Biến môi trường ưu tiên hơn file."""
+    key, model = os.environ.get("TRANSLATE_API_KEY"), os.environ.get("TRANSLATE_MODEL")
+    if key and model:
+        base = os.environ.get("TRANSLATE_API_BASE", AI_PROVIDERS["openai"][1]).rstrip("/")
+        return {"key": key, "model": model, "base": base, "source": "env"}
+    d = _read_ai_file()
+    prov, key, model = d.get("provider"), d.get("api_key"), d.get("model")
+    if prov not in AI_PROVIDERS or not isinstance(key, str) or not isinstance(model, str) or not key or not model:
+        return None
+    base = str(d.get("base") or "") if prov == "custom" else AI_PROVIDERS[prov][1]
+    if not base:
+        return None
+    return {"key": key, "model": model, "base": base.rstrip("/"), "source": "file"}
+
+
+def ai_config_status() -> dict:
+    """Trạng thái cấu hình AI cho giao diện: không có giá trị key."""
+    cfg = _ai_config()
+    saved = _read_ai_file()
+    prov = saved.get("provider") if saved.get("provider") in AI_PROVIDERS else "gemini"
+    return {
+        "providers": [{"id": k, "label": v[0], "base": v[1], "model": v[2]} for k, v in AI_PROVIDERS.items()],
+        "configured": cfg is not None,
+        "source": cfg["source"] if cfg else None,
+        "provider": prov,
+        "model": str(saved.get("model") or ""),
+        "base": str(saved.get("base") or "") if prov == "custom" else "",
+        "has_saved_key": bool(saved.get("api_key")),
+    }
+
+
+def save_ai_config(provider: str, api_key: str | None, model: str | None, base: str | None) -> dict:
+    """Lưu cấu hình AI. api_key rỗng thì giữ key đã lưu của cùng nhà cung cấp (để đổi model không phải nhập lại)."""
+    global _ai_error
+    if provider not in AI_PROVIDERS:
+        raise HTTPException(400, "Nhà cung cấp không hợp lệ")
+    saved = _read_ai_file()
+    key = (api_key or "").strip()
+    if not key and saved.get("provider") == provider:
+        key = str(saved.get("api_key") or "")
+    if not key:
+        raise HTTPException(400, "Chưa nhập API key")
+    if len(key) > 300 or not re.fullmatch(r"[\x21-\x7e]+", key):
+        raise HTTPException(400, "API key không hợp lệ (chỉ gồm ký tự thường gặp, không có khoảng trắng hay xuống dòng)")
+    model = (model or "").strip() or AI_PROVIDERS[provider][2]
+    if not re.fullmatch(r"[A-Za-z0-9._:/-]{1,80}", model):
+        raise HTTPException(400, "Nhập tên model hợp lệ (ví dụ gemini-2.5-flash)")
+    base = (base or "").strip().rstrip("/") if provider == "custom" else ""
+    if provider == "custom":
+        u = urlparse(base)
+        if u.scheme not in ("http", "https") or not u.hostname or len(base) > 200:
+            raise HTTPException(400, "Địa chỉ API phải bắt đầu bằng http:// hoặc https://")
+    try:
+        AI_FILE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = AI_FILE.with_name(AI_FILE.name + ".tmp")
+        _write_private(tmp, json.dumps({"provider": provider, "api_key": key, "model": model, "base": base}))
+        os.replace(tmp, AI_FILE)
+    except OSError:
+        raise HTTPException(503, "Không ghi được file cấu hình (kiểm tra quyền ghi thư mục dữ liệu).")
+    _ai_error = None
+    return ai_config_status()
+
+
+def delete_ai_config() -> dict:
+    global _ai_error
+    try:
+        AI_FILE.unlink()
+    except FileNotFoundError:
+        pass
+    except OSError:
+        raise HTTPException(503, "Không xoá được file cấu hình")
+    _ai_error = None
+    return ai_config_status()
+
+
+def _ai_error_message(e: Exception) -> str:
+    """Thông báo lỗi AI cho giao diện: chỉ nêu mã trạng thái hoặc loại lỗi, không đưa nội dung phản hồi."""
+    status = getattr(e, "status", None)
+    if not isinstance(status, int):
+        m = re.search(r"HTTP Error (\d{3})", str(e))
+        status = int(m.group(1)) if m else None
+    if status in (400, 401, 403):
+        return "API key không hợp lệ hoặc không có quyền dùng model này."
+    if status == 404:
+        return "Không tìm thấy model hoặc địa chỉ API (kiểm tra tên model)."
+    if status == 429:
+        return "Đã hết hạn mức hoặc gọi quá nhanh, thử lại sau."
+    if status:
+        return f"Nhà cung cấp AI trả lỗi {status}."
+    if isinstance(e, (ValueError, KeyError, IndexError, TypeError)):
+        return "AI trả về sai định dạng."
+    return "Không kết nối được tới nhà cung cấp AI (kiểm tra mạng)."
+
+
+def test_ai_config() -> dict:
+    """Dịch thử một câu bằng cấu hình đang dùng để kiểm tra key."""
+    cfg = _ai_config()
+    if not cfg:
+        raise HTTPException(400, "Chưa có API key")
+    with yt_dlp.YoutubeDL({"quiet": True, "cachedir": False, "socket_timeout": 25}) as ydl:
+        try:
+            out = _translate_ai(ydl, cfg, ["Hello, how are you today?"], "vi")
+        except Exception as e:
+            raise HTTPException(502, _ai_error_message(e))
+    return {"ok": True, "sample": out[0]["text"], "source": cfg["source"]}
+
 
 def _find_claude() -> str | None:
     """CLAUDE_BIN, rồi PATH, rồi bản đi kèm extension VS Code (mới nhất)."""
@@ -143,7 +272,7 @@ def _claude_cli() -> tuple[str | None, str | None]:
     flag = os.environ.get("TRANSLATE_CLAUDE_CLI")
     if flag == "0":
         return None, None
-    if flag != "1" and os.environ.get("TRANSLATE_API_KEY") and os.environ.get("TRANSLATE_MODEL"):
+    if flag != "1" and _ai_config():
         return None, None
     binary = _find_claude()
     if not binary:
@@ -156,8 +285,7 @@ def _claude_cli() -> tuple[str | None, str | None]:
 def translate_status() -> dict:
     """Chế độ dịch đang dùng và cảnh báo (nếu có) để giao diện hiển thị."""
     cli, cli_error = _claude_cli()
-    api = bool(os.environ.get("TRANSLATE_API_KEY") and os.environ.get("TRANSLATE_MODEL"))
-    mode = "claude-cli" if (cli or cli_error) else "api" if api else "google"
+    mode = "claude-cli" if (cli or cli_error) else "api" if _ai_config() else "google"
     warning = cli_error or _ai_error
     if warning:
         warning += " Đang dùng Google Translate (dịch sát chữ)."
@@ -189,11 +317,10 @@ def _translate_claude(binary: str, texts: list, target: str, genre=None, note=No
         raise RuntimeError("Claude CLI trả về kết quả sai định dạng.")
 
 
-def _translate_ai(ydl, texts: list, target: str, genre=None, note=None) -> list:
+def _translate_ai(ydl, cfg: dict, texts: list, target: str, genre=None, note=None) -> list:
     """Dịch cả lô bằng một lời gọi AI; ném lỗi nếu kết quả không đúng định dạng."""
-    base = os.environ.get("TRANSLATE_API_BASE", "https://api.openai.com/v1").rstrip("/")
     payload = {
-        "model": os.environ["TRANSLATE_MODEL"],
+        "model": cfg["model"],
         "temperature": 0,
         "messages": [
             {"role": "system", "content": _ai_instruction(target, genre, note)},
@@ -201,12 +328,12 @@ def _translate_ai(ydl, texts: list, target: str, genre=None, note=None) -> list:
         ],
     }
     req = Request(
-        base + "/chat/completions",
+        cfg["base"] + "/chat/completions",
         data=json.dumps(payload).encode(),
         method="POST",
         headers={
             "Content-Type": "application/json",
-            "Authorization": "Bearer " + os.environ["TRANSLATE_API_KEY"],
+            "Authorization": "Bearer " + cfg["key"],
         },
     )
     body = json.loads(ydl.urlopen(req).read().decode())
@@ -228,21 +355,20 @@ def translate_texts(texts: list, target: str, genre=None, note=None) -> list:
         todo = [i for i, r in enumerate(results) if r is None]
         global _ai_error
         cli, cli_error = _claude_cli()
-        use_api = bool(os.environ.get("TRANSLATE_API_KEY") and os.environ.get("TRANSLATE_MODEL"))
-        if todo and (cli or use_api):
+        cfg = _ai_config()
+        if todo and (cli or cfg):
             try:
                 batch = [texts[i] for i in todo]
-                ai = _translate_claude(cli, batch, target, genre, note) if cli else _translate_ai(ydl, batch, target, genre, note)
-                if cli:
-                    _ai_error = None
+                ai = _translate_claude(cli, batch, target, genre, note) if cli else _translate_ai(ydl, cfg, batch, target, genre, note)
+                _ai_error = None
                 for i, r in zip(todo, ai):
                     results[i] = r
                     if len(_translate_cache) >= TRANSLATE_CACHE_MAX:
                         _translate_cache.clear()
                     _translate_cache[(target, style, texts[i])] = r
             except Exception as e:
-                if cli:
-                    _ai_error = str(e)            # báo lên giao diện, rồi quay về Google Translate bên dưới
+                # báo lên giao diện, rồi quay về Google Translate bên dưới
+                _ai_error = str(e) if cli else _ai_error_message(e)
 
         todo = [i for i, r in enumerate(results) if r is None]
 

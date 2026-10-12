@@ -184,7 +184,9 @@ Giao diện có nút dịch tiêu đề video (tab Khám phá có ô "Dịch ti�
 
 `POST /api/translate` nhận `{ "texts": [...], "target": "vi" | "zh-CN" | "en" | "ja" | "ko" }` (tối đa 30 đoạn, mỗi đoạn tối đa 300 ký tự) và trả `{ "translations": [{ "text", "src" }] }`.
 
-Mặc định dùng endpoint công khai của Google Translate, không cần key (không chính thức nên có thể bị giới hạn lượt dùng). Muốn dịch tự nhiên hơn, cấu hình một nhà cung cấp AI tương thích giao thức chat completions kiểu OpenAI bằng biến môi trường:
+Mặc định dùng endpoint công khai của Google Translate, không cần key (không chính thức nên có thể bị giới hạn lượt dùng, hay gặp lỗi 429 khi dịch nhiều). Muốn dịch tự nhiên hơn, cấu hình một nhà cung cấp AI tương thích giao thức chat completions kiểu OpenAI, **ngay trên giao diện**: Cài đặt → "AI dịch (API key)", chọn Google Gemini / OpenAI / Khác, dán key, bấm *Lưu key* rồi *Dịch thử* để kiểm tra. Key lưu ở `data/translate.json` (quyền 600, không commit), server không bao giờ trả lại giá trị key cho trình duyệt. API: `GET/PUT/DELETE /api/translate/config` (trạng thái, lưu, xoá) và `POST /api/translate/config/test` (dịch thử một câu). Gemini dùng địa chỉ `https://generativelanguage.googleapis.com/v1beta/openai`, model gợi ý `gemini-2.5-flash` (đổi được ở ô Model).
+
+Hoặc cấu hình bằng biến môi trường (được ưu tiên hơn key lưu ở giao diện):
 
 | Biến | Ý nghĩa |
 |---|---|
@@ -192,9 +194,9 @@ Mặc định dùng endpoint công khai của Google Translate, không cần key
 | `TRANSLATE_MODEL` | Tên model (bắt buộc), ví dụ `gpt-4o-mini` |
 | `TRANSLATE_API_BASE` | Địa chỉ API, mặc định `https://api.openai.com/v1` (đổi cho OpenRouter, Groq, DeepSeek, Ollama...) |
 
-Chạy trên máy cá nhân, mặc định dịch bằng chính gói đăng ký Claude Code (CLI `claude -p`, không cần API key, không trừ credit) nếu máy đã cài và đăng nhập `claude`. Code tự tìm `claude` trong PATH rồi bản đi kèm extension VS Code; đặt `CLAUDE_BIN` để chỉ định đường dẫn khác, `TRANSLATE_CLAUDE_MODEL` để đổi model (mặc định `haiku`), `TRANSLATE_CLAUDE_CLI=0` để tắt. Nếu đã đặt `TRANSLATE_API_KEY` + `TRANSLATE_MODEL` thì dùng API đó trừ khi ép `TRANSLATE_CLAUDE_CLI=1`. Chỉ dùng cho một người trên máy của chính mình. Khi CLI không chạy được (không tìm thấy, sai đường dẫn, hết đăng nhập, quá thời gian), giao diện hiện cảnh báo vàng ở đầu trang và việc dịch quay về Google Translate; `GET /api/translate/status` trả `{ mode, warning }`, và `POST /api/translate` có thêm trường `warning`.
+Chạy trên máy cá nhân, mặc định dịch bằng chính gói đăng ký Claude Code (CLI `claude -p`, không cần API key, không trừ credit) nếu máy đã cài và đăng nhập `claude`. Code tự tìm `claude` trong PATH rồi bản đi kèm extension VS Code; đặt `CLAUDE_BIN` để chỉ định đường dẫn khác, `TRANSLATE_CLAUDE_MODEL` để đổi model (mặc định `haiku`), `TRANSLATE_CLAUDE_CLI=0` để tắt. Nếu đã có key (đặt `TRANSLATE_API_KEY` + `TRANSLATE_MODEL`, hoặc nhập ở Cài đặt) thì dùng API đó trừ khi ép `TRANSLATE_CLAUDE_CLI=1`. Chỉ dùng cho một người trên máy của chính mình. Khi CLI không chạy được (không tìm thấy, sai đường dẫn, hết đăng nhập, quá thời gian), giao diện hiện cảnh báo vàng ở đầu trang và việc dịch quay về Google Translate; `GET /api/translate/status` trả `{ mode, warning }`, và `POST /api/translate` có thêm trường `warning`.
 
-AI lỗi hoặc trả sai định dạng thì tự quay về Google Translate. Khoá API chỉ nằm phía server. Endpoint dịch là công khai nên mỗi lượt dịch tốn quota/tiền của bạn; nên thêm rate limit trước khi mở rộng rãi.
+AI lỗi hoặc trả sai định dạng thì tự quay về Google Translate và hiện cảnh báo ở đầu trang (ví dụ "API key không hợp lệ", "hết hạn mức"; chỉ nêu loại lỗi, không đưa nội dung phản hồi). Khoá API chỉ nằm phía server. Endpoint dịch là công khai nên mỗi lượt dịch tốn quota/tiền của bạn; nên thêm rate limit trước khi mở rộng rãi.
 
 ## Phụ đề và bản dịch tiếng Việt (YouTube)
 

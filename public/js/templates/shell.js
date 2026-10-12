@@ -83,13 +83,36 @@
 
     <section class="set-sec">
       <h4>Cách dịch</h4>
-      <div class="hint">Dịch bằng AI (Claude) sẽ theo thể loại này khi dịch tên, mô tả và lời thoại. Google Translate dự phòng thì bỏ qua.</div>
+      <div class="hint">Dịch bằng AI (Claude hoặc API key bên dưới) sẽ theo thể loại này khi dịch tên, mô tả và lời thoại. Google Translate dự phòng thì bỏ qua.</div>
       <label class="e-field">Thể loại nội dung
         <select id="set-genre" autocomplete="off"></select>
       </label>
       <label class="e-field">Ghi chú riêng cho kênh (tuỳ chọn)
         <textarea id="set-note" rows="2" maxlength="300" placeholder="Ví dụ: xưng hô &quot;mình&quot; và &quot;các bạn&quot;, giữ nguyên tên nhân vật" autocomplete="off"></textarea>
       </label>
+    </section>
+
+    <section class="set-sec">
+      <h4>AI dịch (API key)</h4>
+      <div class="hint">Dán API key để dịch tự nhiên thay cho Google Translate. Gemini: tạo key ở <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Google AI Studio</a>. Key chỉ lưu trên máy này và không hiện lại sau khi lưu. Có key thì không dùng Claude CLI nữa.</div>
+      <label class="e-field">Nhà cung cấp
+        <select id="ai-provider" autocomplete="off"></select>
+      </label>
+      <label class="e-field">API key
+        <input id="ai-key" type="password" spellcheck="false" autocomplete="off" placeholder="Dán key vào đây">
+      </label>
+      <label class="e-field">Model
+        <input id="ai-model" type="text" spellcheck="false" autocomplete="off">
+      </label>
+      <label class="e-field" id="ai-base-l">Địa chỉ API (kiểu OpenAI, kết thúc trước /chat/completions)
+        <input id="ai-base" type="text" spellcheck="false" autocomplete="off" placeholder="https://.../v1">
+      </label>
+      <div class="set-actions">
+        <button id="ai-save" class="btn small" type="button">Lưu key</button>
+        <button id="ai-test" class="btn secondary small" type="button">Dịch thử</button>
+        <button id="ai-clear" class="btn secondary small" type="button">Xoá key</button>
+      </div>
+      <div id="ai-note" class="hint" aria-live="polite"></div>
     </section>
 
     <section class="set-sec">

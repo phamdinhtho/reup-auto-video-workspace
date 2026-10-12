@@ -30,11 +30,11 @@ async function translateTexts(texts) {
   return data.translations;
 }
 
-// Cảnh báo khi AI dịch (Claude CLI) không chạy được và đang dùng Google Translate
+// Cảnh báo khi AI dịch (Claude CLI hoặc API key) không chạy được và đang dùng Google Translate
 function showAiWarning(msg) {
   const el = $("ai-warn");
   if (!el) return;                       // trang không dùng dịch (Tổng quan, Kho, Lịch) không có khung này
-  el.textContent = msg ? "⚠ Dịch bằng Claude không hoạt động: " + msg : "";
+  el.textContent = msg ? "⚠ Dịch bằng AI không hoạt động: " + msg : "";
   el.style.display = msg ? "block" : "none";
 }
 if ($("ai-warn")) fetch("/api/translate/status").then((r) => r.json()).then((d) => showAiWarning(d.warning)).catch(() => {});
