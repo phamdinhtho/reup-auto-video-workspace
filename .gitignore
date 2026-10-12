@@ -1,0 +1,32 @@
+# --- hai project con: mỗi project là một repo git riêng ---
+# repo gốc chỉ giữ các file ngữ cảnh chung (README, CLAUDE, AGENTS, MEMORY).
+# không theo dõi để khỏi thành repo lồng nhau / gitlink.
+clipnest/
+social-content-studio/
+
+# --- kho lưu trữ cục bộ: có .env chứa page token, và media nặng ---
+_luu-tru/
+
+# --- bí mật: TUYỆT ĐỐI không commit ---
+.env
+.env.*
+**/.env
+**/.env.*
+!**/env.example
+cookies/
+cookies.txt
+*.cookies.txt
+
+# --- dữ liệu chạy local ---
+data/
+
+# --- môi trường / thư viện ---
+.venv/
+__pycache__/
+node_modules/
+
+# --- rác hệ điều hành và editor ---
+.DS_Store
+.playwright-mcp/
+.vscode/
+.idea/
