@@ -1,0 +1,67 @@
+/* Cài đặt (giọng đọc, giá trị mặc định) và quản lý dữ liệu trên máy; lưu ở localStorage, áp dụng cho mọi trang. */
+
+/* ----- Cài đặt (giọng đọc, giá trị mặc định): lưu ở localStorage, áp dụng cho toàn trang ----- */
+const SETTINGS_KEY = "clipnest-settings";
+const SETTINGS_DEFAULT = { gender: "Male", rate: 15, voices: {}, langs: ["vi", "en", "es", "pt", "id", "fr", "ar", "hi", "th"], render: true, burn: false, srt: true, fbSrt: false, genre: "", styleNote: "", musicVol: 0.25, origVol: 0, duck: true, review: false,
+  subStyle: { font: "Arial", size: 5.5, color: "#FFFFFF", outlineColor: "#000000", outline: 2, box: false, boxColor: "#000000", boxOpacity: 0.6, bold: true, position: "bottom", margin: 6 } };
+const SUB_FONTS = ["Arial", "Arial Black", "Verdana", "Tahoma", "Georgia", "Times New Roman", "Trebuchet MS"];   // khớp FONT_FILES ở backend/services/burnsub.py
+const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
+function clampNum(v, lo, hi, d) { return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d; }
+function loadSettings() {
+  let o = {};
+  try { o = JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {}; } catch {}
+  const s = { ...SETTINGS_DEFAULT, voices: {}, langs: [...SETTINGS_DEFAULT.langs], subStyle: { ...SETTINGS_DEFAULT.subStyle } };
+  if (o.gender === "Female" || o.gender === "Male") s.gender = o.gender;
+  if (Number.isFinite(o.rate)) s.rate = Math.max(-30, Math.min(30, Math.round(o.rate)));
+  if (o.voices && typeof o.voices === "object") for (const [k, v] of Object.entries(o.voices)) if (typeof v === "string") s.voices[k] = v;
+  if (Array.isArray(o.langs) && o.langs.length) { const ok = o.langs.filter((l) => typeof l === "string" && l in LANG_FLAGS && !["yue", "pl", "nl", "ms"].includes(l)); if (ok.length) s.langs = ok; }
+  if (typeof o.render === "boolean") s.render = o.render;
+  if (typeof o.burn === "boolean") s.burn = o.burn;
+  if (typeof o.srt === "boolean") s.srt = o.srt;
+  if (typeof o.fbSrt === "boolean") s.fbSrt = o.fbSrt;
+  s.musicVol = clampNum(o.musicVol, 0.05, 1, SETTINGS_DEFAULT.musicVol);
+  s.origVol = clampNum(o.origVol, 0, 0.6, SETTINGS_DEFAULT.origVol);
+  if (typeof o.duck === "boolean") s.duck = o.duck;
+  if (typeof o.review === "boolean") s.review = o.review;
+  if (typeof o.genre === "string" && /^[a-z_]{0,20}$/.test(o.genre)) s.genre = o.genre;
+  if (typeof o.styleNote === "string") s.styleNote = o.styleNote.slice(0, 300);
+  const q = o.subStyle && typeof o.subStyle === "object" ? o.subStyle : {}, d = SETTINGS_DEFAULT.subStyle;
+  s.subStyle = {
+    font: SUB_FONTS.includes(q.font) ? q.font : d.font,
+    size: clampNum(q.size, 3, 10, d.size),
+    color: HEX_COLOR.test(q.color) ? q.color : d.color,
+    outlineColor: HEX_COLOR.test(q.outlineColor) ? q.outlineColor : d.outlineColor,
+    outline: clampNum(q.outline, 0, 6, d.outline),
+    box: typeof q.box === "boolean" ? q.box : d.box,
+    boxColor: HEX_COLOR.test(q.boxColor) ? q.boxColor : d.boxColor,
+    boxOpacity: clampNum(q.boxOpacity, 0.1, 1, d.boxOpacity),
+    bold: typeof q.bold === "boolean" ? q.bold : d.bold,
+    position: ["top", "middle", "bottom"].includes(q.position) ? q.position : d.position,
+    margin: clampNum(q.margin, 0, 30, d.margin),
+  };
+  return s;
+}
+const settings = loadSettings();
+function saveSettings() {
+  try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch {}
+  applySettings();
+}
+
+// Đưa giá trị cài đặt vào các biểu mẫu có trên trang (quy trình 1 ở trang Quy trình, khung lồng tiếng ở trang Tải video)
+function applySettings() {
+  if ($("wf-render")) {
+    for (const r of document.querySelectorAll('input[name="wf-gender"]')) r.checked = r.value === settings.gender;
+    $("wf-render").checked = settings.render;
+    $("wf-review").checked = settings.review;
+    $("wf-srt").checked = settings.srt;
+    wfSyncRender();
+    if (!$("wf-burn").disabled) $("wf-burn").checked = settings.burn;
+    for (const cb of $("wf-langs").querySelectorAll("input")) cb.checked = cb.value === "vi" || settings.langs.includes(cb.value);
+  }
+  if ($("dub-gender")) {
+    $("dub-gender").value = settings.gender;
+    let n = 0;                                                    // khung lồng tiếng chỉ cho tối đa 6 ngôn ngữ
+    for (const cb of $("dub-langs").querySelectorAll("input")) cb.checked = settings.langs.includes(cb.value) && ++n <= 6;
+  }
+}
+

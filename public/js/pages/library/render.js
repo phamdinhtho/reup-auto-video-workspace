@@ -1,0 +1,221 @@
+// Trang Kho: danh sách tác vụ đang lưu (renderJobs), nhóm nền tảng/kênh và thẻ video (renderLibrary, buildCard).
+function renderJobs() {
+  const box = $("lib-jobs");
+  box.textContent = "";
+  for (const c of lib.crawls) {
+    const row = document.createElement("div");
+    row.className = "lib-job";
+    const t = document.createElement("span");
+    t.className = "lj-title";
+    t.textContent = `Lưu kênh ${c.name || ""}${c.current ? ": " + c.current : ""}`;
+    const s = document.createElement("span");
+    s.className = "lj-state";
+    s.textContent = c.status === "listing" ? "Đang lấy danh sách..." : `${c.done}/${c.total} · lưu ${c.saved}, bỏ qua ${c.skipped}, lỗi ${c.failed}`;
+    const x = iconButton("ui-x", "", "btn secondary small");
+    x.setAttribute("aria-label", "Huỷ lưu kênh");
+    x.title = "Huỷ lưu kênh";
+    x.querySelector("span").remove();
+    x.addEventListener("click", async () => {
+      try { await fetch(`/api/library/crawls/${c.id}`, { method: "DELETE" }); } catch {}
+      loadLibrary();
+    });
+    row.append(t, s, x);
+    box.appendChild(row);
+  }
+  for (const j of lib.jobs) {
+    const row = document.createElement("div");
+    row.className = "lib-job";
+    const t = document.createElement("span");
+    t.className = "lj-title";
+    t.textContent = j.title || j.url;
+    const s = document.createElement("span");
+    s.className = "lj-state";
+    s.textContent = j.status === "downloading" ? `Đang lưu ${j.percent || 0}%`
+      : j.status === "processing" ? `Đang xử lý ${Math.round(j.percent || 0)}%`
+      : j.status === "queued" ? "Đang chờ" : "Đang lấy thông tin...";
+    const x = iconButton("ui-x", "", "btn secondary small");
+    x.setAttribute("aria-label", "Huỷ");
+    x.title = "Huỷ";
+    x.querySelector("span").remove();
+    x.addEventListener("click", async () => {
+      try { await fetch(`/api/library/jobs/${j.id}`, { method: "DELETE" }); } catch {}
+      loadLibrary();
+    });
+    row.append(t, s, x);
+    box.appendChild(row);
+  }
+}
+
+function itemMeta(i) {
+  const bits = [i.height ? i.height + "p" : "", i.split ? "hình + tiếng riêng" : "", fmtBytes(i.size)];
+  if (i.added_at) bits.push(new Date(i.added_at).toLocaleDateString("vi-VN"));
+  return bits.filter(Boolean).join(" · ");
+}
+
+// Nhóm đang thu gọn (nhớ qua các lần dựng lại danh sách)
+const libClosed = new Set();
+
+function summaryOf(items) {
+  const bytes = items.reduce((n, i) => n + (i.size || 0), 0);
+  return `${items.length} video · ${fmtBytes(bytes)}`;
+}
+
+function groupDetails(key, className, platform) {
+  const d = document.createElement("details");
+  d.className = className;
+  d.open = !libClosed.has(key);
+  if (platform) d.dataset.platform = platform.toLowerCase();
+  d.addEventListener("toggle", () => { if (d.open) libClosed.delete(key); else libClosed.add(key); });
+  return d;
+}
+
+function renderLibrary() {
+  const all = scoped();
+  $("lib-summary").textContent = all.length ? `${summaryOf(all)}${all.length !== visibleItems().length ? ` · đang hiện ${visibleItems().length}` : ""}.` : "";
+  $("lib-folder").textContent = lib.dir
+    ? `Thư mục lưu: ${lib.dir}/<Nền tảng>/<Kênh>/<tiêu đề>.mp4 (đổi gốc bằng biến môi trường LIBRARY_DIR). Xoá ở đây là xoá file thật; mục "File ClipNest đã tạo" bên dưới không đụng tới kho.`
+    : "";
+  const items = visibleItems();
+  const root = $("lib-grid");
+  root.textContent = "";
+  libEmpty.style.display = items.length || lib.jobs.length || lib.crawls.length ? "none" : "block";
+  libEmpty.textContent = scoped().length ? "Không có video nào khớp bộ lọc."
+    : lib.tab === "product" ? "Chưa có thành phẩm. Chạy một quy trình ở tab Lịch (hoặc chia/nối video) để có thành phẩm ở đây."
+    : 'Kho còn trống. Bấm "Thêm video bằng link" ở trên, hoặc "Lưu vào kho" ở tab Kênh đã lưu hoặc Tải video.';
+
+  const groups = new Map();   // nền tảng -> (kênh -> video)
+  for (const i of items) {
+    const p = platformOf(i);
+    if (!groups.has(p)) groups.set(p, new Map());
+    const chans = groups.get(p);
+    const c = channelOf(i);
+    if (!chans.has(c)) chans.set(c, []);
+    chans.get(c).push(i);
+  }
+  for (const p of [...groups.keys()].sort(byName)) {
+    const chans = groups.get(p);
+    const platformItems = [...chans.values()].flat();
+    const pd = groupDetails("p:" + p, "lib-plat", p);
+    const ps = document.createElement("summary");
+    const logo = logoEl(p);
+    if (logo) ps.appendChild(logo);
+    const pn = document.createElement("b");
+    pn.textContent = p;
+    const pc = document.createElement("span");
+    pc.className = "count";
+    pc.textContent = `${chans.size} kênh · ${summaryOf(platformItems)}`;
+    ps.append(pn, pc);
+    pd.appendChild(ps);
+
+    for (const c of [...chans.keys()].sort(byName)) {
+      const list = chans.get(c);
+      const cd = groupDetails(`c:${p}/${c}`, "lib-chan");
+      const cs = document.createElement("summary");
+      const cn = document.createElement("b");
+      cn.textContent = c;
+      const cc = document.createElement("span");
+      cc.className = "count";
+      cc.textContent = summaryOf(list);
+      cs.append(cn, cc);
+      cd.appendChild(cs);
+      const grid = document.createElement("div");
+      grid.className = "grid";
+      for (const i of list) grid.appendChild(buildCard(i));
+      cd.appendChild(grid);
+      pd.appendChild(cd);
+    }
+    root.appendChild(pd);
+  }
+}
+
+function buildCard(i) {
+  const wrap = document.createElement("div");
+  wrap.className = "vwrap";
+  const card = document.createElement("button");
+  card.type = "button";
+  card.className = "vcard";
+  const tb = document.createElement("div");
+  tb.className = "tb";
+  if (i.has_thumb) {
+    const img = document.createElement("img");
+    img.alt = "";
+    img.loading = "lazy";
+    img.src = `/api/library/${i.id}/thumb`;
+    tb.appendChild(img);
+  } else {
+    const n = document.createElement("span");
+    n.className = "no-thumb-lib";
+    n.textContent = "Không có ảnh";
+    tb.appendChild(n);
+  }
+  if (i.duration) {
+    const d = document.createElement("span");
+    d.className = "dur";
+    d.textContent = formatDuration(i.duration);
+    tb.appendChild(d);
+  }
+  const info = document.createElement("div");
+  info.className = "info";
+  const t = document.createElement("div");
+  t.className = "vt";
+  t.textContent = i.title || "(Không có tiêu đề)";
+  const m = document.createElement("div");
+  m.className = "vm";
+  m.textContent = i.missing ? "File không còn trong thư mục kho" : itemMeta(i);
+  if (i.missing) m.classList.add("lib-missing");
+  info.append(t, m);
+  const st = flowState(i);
+  let tag;
+  if (isProduct(i)) {
+    tag = stateBadge("done", i.product ? "Thành phẩm" : "Đã chia/nối", "lib-flow");
+    if (i.product) tag.querySelector("svg use").setAttribute("href", "img/icons.svg?v=4#ui-package");
+  } else {
+    tag = stateBadge(st, { none: "Chưa xử lý", running: "Đang xử lý", paused: "Tạm dừng", done: "Đã xử lý", error: "Lỗi" }[st], "lib-flow");
+    if (i.flow && i.flow.by) tag.title = `Quy trình: ${i.flow.by}`;
+    if (st === "error" && i.flow.error) tag.title = i.flow.error;
+  }
+  info.appendChild(tag);
+  const pub = studioBadge(i);
+  if (pub) info.appendChild(pub);
+  card.append(tb, info);
+  card.addEventListener("click", () => openPlayer(i));
+  wrap.appendChild(card);
+  if (!i.missing) {   // ô chọn để xử lý hàng loạt ở tab Quy trình
+    const c = document.createElement("input");
+    c.type = "checkbox";
+    c.className = "vsel";
+    c.setAttribute("aria-label", "Chọn video này");
+    c.checked = lib.selected.has(i.id);
+    c.addEventListener("change", () => {
+      if (c.checked) lib.selected.add(i.id);
+      else lib.selected.delete(i.id);
+      updateSelectBar();
+    });
+    wrap.appendChild(c);
+  }
+
+  const act = document.createElement("div");
+  act.className = "vact";
+  if (!i.missing) {
+    const dl = iconButton("ui-download", i.split ? "Tải hình" : "Tải về", "btn secondary small");
+    dl.addEventListener("click", () => downloadItem(i));
+    act.appendChild(dl);
+    if (i.split) {   // lưu tách riêng: thêm nút tải file tiếng
+      const dla = iconButton("ui-volume", "Tải tiếng", "btn secondary small");
+      dla.addEventListener("click", () => downloadItem(i, true));
+      act.appendChild(dla);
+    }
+  }
+  if (i.product && !i.missing && !i.split && (!i.publish || i.publish.status === "error")) {   // thành phẩm chưa gửi (hoặc gửi lỗi)
+    const send = iconButton("ui-upload", i.publish ? "Gửi lại Studio" : "Gửi sang Studio", "btn secondary small");
+    send.title = "Gửi video này sang Studio để duyệt và đăng Facebook / YouTube. Page lấy theo quy trình đã tạo ra video (mục Gửi sang Studio), không có thì theo ô Page Studio ở trên.";
+    send.addEventListener("click", () => sendToStudio(i));
+    act.appendChild(send);
+  }
+  const del = iconButton("ui-trash", "Xoá", "btn secondary small");
+  del.addEventListener("click", () => deleteItem(i));
+  act.appendChild(del);
+  wrap.appendChild(act);
+  return wrap;
+}
+
