@@ -73,10 +73,11 @@ Logo mặc định (chỉ chạy local, lưu ở `data/logo/`): `GET /api/edit/l
 | `sort` | `popular`, `new`, `relevance` | `popular` |
 | `period` | `any`, `hour`, `today`, `week`, `month`, `year` | `any` |
 | `limit` | 1–24 | 12 |
+| `offset` | 0–96, vị trí bắt đầu của lô (nút "Xem thêm") | 0 |
 | `query_lang` | `auto`, `none`, `en`, `zh-CN`, `ja`, `ko` | `auto` |
 
 `query_lang` là ngôn ngữ dịch từ khoá trước khi tìm: `auto` chỉ dịch tiếng Việt sang tiếng Trung ở khu vực `cn` (tên riêng/tiếng Anh giữ nguyên), `none` không dịch, các mã còn lại dịch sang ngôn ngữ đó nếu từ khoá chưa ở ngôn ngữ đó. Từ khoá thực sự dùng để tìm nằm ở `search_query`.
 
-Response 200: `{ region, platform, query, search_query, items: [{ id, title, thumbnail, duration, view_count, channel, url }] }`. Bấm một video trong danh sách sẽ điền `url` vào tab "Dán link" và gọi `/api/analyze`.
+Response 200: `{ region, platform, query, search_query, items: [{ id, title, thumbnail, duration, view_count, channel, url }], has_more }`. `has_more` là `true` khi lô đầy (`items` đủ `limit`) và `offset + limit` chưa chạm 96; giao diện lấy 12 video mỗi lần và nút "Xem thêm" gọi tiếp với `offset` bằng số video server đã trả (Bilibili tính trang theo `offset // limit`, nên `offset` nên là bội của `limit`). Bấm một video trong danh sách sẽ điền `url` vào tab "Dán link" và gọi `/api/analyze`.
 
 Hiện **YouTube** (khu vực `vn`) và **Bilibili** (khu vực `cn`) hoạt động. YouTube dùng tìm kiếm qua yt-dlp. Bilibili dùng API tìm kiếm công khai với mã `buvid` ẩn danh (không cần đăng nhập hay API key), hỗ trợ đủ `sort`, `period`. Các video Bilibili trong danh sách chỉ xem/mở được trên Bilibili: video chỉ có luồng hình và tiếng tách riêng, và API chi tiết video bị chặn (412), nên `/api/analyze` trả lỗi giải thích. `tiktok` và `douyin` trả `501` kèm lý do: yt-dlp không lấy được danh sách TikTok (extractor bị đánh dấu hỏng), và Douyin không có tìm kiếm/hashtag (cookie không giúp phần này). Tổ hợp khu vực/nền tảng không hợp lệ trả `400`. Khu vực chỉ giả lập mã quốc gia khi gọi YouTube nên kết quả theo vùng mang tính tương đối.

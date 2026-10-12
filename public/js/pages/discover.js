@@ -156,33 +156,50 @@ async function showQueryVi(q) {
   if (vi && seq === queryViSeq) el.textContent = `Đang tìm: ${vi}`;
 }
 
+const DISCOVER_PAGE = 12;   // số video mỗi lần tìm / mỗi lần "Xem thêm" (khớp mặc định `limit` của backend)
+let discoverState = null;   // lần tìm đang hiện: { params, items, offset, hasMore }; offset = số video server đã trả
+
+function renderDiscoverMore() {
+  $("d-more-wrap").hidden = !(discoverState && discoverState.hasMore);
+}
+
+async function fetchDiscover(params, offset) {
+  const res = await fetch("/api/discover?" + new URLSearchParams({ ...params, limit: DISCOVER_PAGE, offset }));
+  let data = {};
+  try { data = await res.json(); } catch {}
+  if (!res.ok) {
+    const detail = Array.isArray(data.detail) ? "Tham số không hợp lệ" : data.detail;
+    throw new Error(detail || "Có lỗi xảy ra, vui lòng thử lại");
+  }
+  return data;
+}
+
 async function discover() {
   const q = $("d-q").value.trim();
   showDiscoverError("");
   $("d-note").textContent = "";
   showQueryVi(q);
   if (!q) return;
-  const params = new URLSearchParams({
+  const params = {
     q,
     region: $("d-region").value,
     platform: $("d-platform").value,
     sort: $("d-sort").value,
     period: $("d-period").value,
     query_lang: $("d-lang").value,
-  });
+  };
+  discoverState = null;
+  renderDiscoverMore();
   $("d-btn").disabled = true;
   $("d-btn").setAttribute("aria-busy", "true");
   $("d-empty").style.display = "none";
   const prog = mainProgress.start("Đang tìm video...");
   try {
-    const res = await fetch("/api/discover?" + params);
-    let data = {};
-    try { data = await res.json(); } catch {}
-    if (!res.ok) {
-      const detail = Array.isArray(data.detail) ? "Tham số không hợp lệ" : data.detail;
-      throw new Error(detail || "Có lỗi xảy ra, vui lòng thử lại");
-    }
-    renderGrid(discoverView, data.items || []);
+    const data = await fetchDiscover(params, 0);
+    const items = data.items || [];
+    discoverState = { params, items, offset: items.length, hasMore: !!data.has_more };
+    renderGrid(discoverView, items);
+    renderDiscoverMore();
     $("d-note").textContent =
       data.search_query && data.search_query !== data.query
         ? `Đã dịch từ khoá "${data.query}" → tìm với: ${data.search_query}`
@@ -192,6 +209,8 @@ async function discover() {
   } catch (e) {
     prog.fail();
     $("d-grid").textContent = "";
+    discoverState = null;
+    renderDiscoverMore();
     showDiscoverError(e.message);
   } finally {
     $("d-btn").disabled = false;
@@ -199,6 +218,34 @@ async function discover() {
   }
 }
 $("d-form").addEventListener("submit", (e) => { e.preventDefault(); discover(); });
+
+// Nút "Xem thêm": lấy lô tiếp theo của đúng lần tìm đang hiện, nối vào lưới (bỏ video trùng id)
+$("d-more").addEventListener("click", async () => {
+  const state = discoverState;
+  if (!state) return;
+  const btn = $("d-more");
+  btn.disabled = true;
+  setBtnText(btn, "Đang tải...");
+  try {
+    const data = await fetchDiscover(state.params, state.offset);
+    if (discoverState !== state) return;   // đã tìm từ khoá khác trong lúc chờ
+    const got = data.items || [];
+    const have = new Set(state.items.map((v) => v.id));
+    const fresh = got.filter((v) => !have.has(v.id));
+    state.items = state.items.concat(fresh);
+    state.offset += got.length;
+    state.hasMore = !!data.has_more && fresh.length > 0;
+    renderGrid(discoverView, state.items);
+    renderDiscoverMore();
+    translateView(discoverView);
+    if (!fresh.length) toast("Không còn video nào nữa");
+  } catch (e) {
+    toast(e.message);
+  } finally {
+    btn.disabled = false;
+    setBtnText(btn, "Xem thêm");
+  }
+});
 
 
 // Đồng bộ lại các ô phụ thuộc khu vực khi trang được khôi phục từ bộ nhớ đệm trình duyệt

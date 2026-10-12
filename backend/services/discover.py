@@ -20,6 +20,8 @@ SORT_CODES = {"relevance": 0, "new": 2, "popular": 3}
 PERIOD_CODES = {"any": 0, "hour": 1, "today": 2, "week": 3, "month": 4, "year": 5}
 
 DISCOVER_MAX_LIMIT = 24
+# Nút "Xem thêm": vị trí bắt đầu tối đa (tránh kéo mãi một từ khoá, Bilibili chặn 412 khi gọi dồn)
+DISCOVER_OFFSET_MAX = 96
 
 # Bilibili: tên tham số order và độ dài khoảng thời gian (giây) của API tìm kiếm
 BILIBILI_ORDER = {"popular": "click", "new": "pubdate", "relevance": "totalrank"}
@@ -66,12 +68,12 @@ def youtube_search_url(query: str, sort: str, period: str) -> str:
     )
 
 
-def discover_youtube(query: str, sort: str, period: str, limit: int, region: str) -> list:
+def discover_youtube(query: str, sort: str, period: str, limit: int, region: str, offset: int = 0) -> list:
     opts = {
         "quiet": True,
         "skip_download": True,
         "extract_flat": True,       # chỉ lấy danh sách, không phân tích từng video
-        "playlistend": limit,
+        "playlist_items": f"{offset + 1}-{offset + limit}",   # đánh số từ 1
         "cachedir": False,
         "geo_bypass_country": REGION_GEO[region],
         **cookie_opts("youtube"),
@@ -129,7 +131,7 @@ def _bilibili_avatar(upic) -> str | None:
     return s if s.startswith("https://") else None
 
 
-def discover_bilibili(query: str, sort: str, period: str, limit: int) -> list:
+def discover_bilibili(query: str, sort: str, period: str, limit: int, offset: int = 0) -> list:
     opts = {"quiet": True, "cachedir": False, **cookie_opts("bilibili")}
     with yt_dlp.YoutubeDL(opts) as ydl:
         cookie = ""
@@ -141,7 +143,7 @@ def discover_bilibili(query: str, sort: str, period: str, limit: int) -> list:
             "search_type": "video",
             "keyword": query,
             "order": BILIBILI_ORDER[sort],
-            "page": 1,
+            "page": offset // limit + 1,   # API chia theo trang cỡ `limit`; offset lẻ thì bỏ phần đầu trang
             "page_size": limit,
         }
         if period in PERIOD_SECONDS:
@@ -155,7 +157,7 @@ def discover_bilibili(query: str, sort: str, period: str, limit: int) -> list:
         )
 
     items = []
-    for v in (data.get("result") or [])[:limit]:
+    for v in (data.get("result") or [])[offset % limit:limit]:
         bvid = v.get("bvid")
         if not bvid:
             continue

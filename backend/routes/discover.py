@@ -5,7 +5,14 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.concurrency import run_in_threadpool
 
-from backend.services.discover import DISCOVER_MAX_LIMIT, DISCOVER_UNSUPPORTED, REGION_PLATFORMS, discover_bilibili, discover_youtube
+from backend.services.discover import (
+    DISCOVER_MAX_LIMIT,
+    DISCOVER_OFFSET_MAX,
+    DISCOVER_UNSUPPORTED,
+    REGION_PLATFORMS,
+    discover_bilibili,
+    discover_youtube,
+)
 from backend.services.translate import CJK_RE, translate_texts
 
 
@@ -20,6 +27,7 @@ async def api_discover(
     sort: Literal["relevance", "popular", "new"] = "popular",
     period: Literal["any", "hour", "today", "week", "month", "year"] = "any",
     limit: int = Query(12, ge=1, le=DISCOVER_MAX_LIMIT),
+    offset: int = Query(0, ge=0, le=DISCOVER_OFFSET_MAX),
     query_lang: Literal["auto", "none", "en", "zh-CN", "ja", "ko"] = "auto",
 ):
     query = q.strip()
@@ -45,10 +53,12 @@ async def api_discover(
             search_query = tr["text"]
     try:
         if platform == "bilibili":
-            items = await run_in_threadpool(discover_bilibili, search_query, sort, period, limit)
+            items = await run_in_threadpool(
+                discover_bilibili, search_query, sort, period, limit, offset
+            )
         else:
             items = await run_in_threadpool(
-                discover_youtube, search_query, sort, period, limit, region
+                discover_youtube, search_query, sort, period, limit, region, offset
             )
     except Exception as e:
         raise HTTPException(422, f"Không lấy được danh sách video: {e}")
@@ -58,4 +68,5 @@ async def api_discover(
         "query": query,
         "search_query": search_query,
         "items": items,
+        "has_more": len(items) >= limit and offset + limit < DISCOVER_OFFSET_MAX,
     }
