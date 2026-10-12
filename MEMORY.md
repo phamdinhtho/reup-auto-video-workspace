@@ -47,3 +47,10 @@ Người dùng muốn ClipNest xử lý video và Studio (repo `social-content-s
 
 - **Why:** luật của page tự quay trong Studio (luật 53, A2/H50) chặn clip reup, nên Studio có chế độ page riêng; ClipNest làm nhạc trưởng (lịch, thử lại, chống trùng) vì đã có sẵn.
 - **How to apply:** Studio là bên duyệt và đăng, ClipNest không tự đăng. Chưa có: caption tự động (Studio còn nhờ Claude xem frame bằng tay), khung giờ đăng, tự thử gửi lại theo lịch (hiện gửi lại khi bấm Đồng bộ). Giao diện mới chưa được mở trên trình duyệt thật.
+
+## Chạy trên Windows, cài mọi thứ vào ổ D
+
+Người dùng chạy ClipNest trên Windows và muốn phần mềm cài thêm nằm ở ổ D, không để ổ C. Đã cài ffmpeg 9.0.2 (Gyan.FFmpeg) bằng `winget install --id Gyan.FFmpeg -e --location "D:\Tools\ffmpeg"`; `run-windows.bat` chạy được, `.venv` và `data/` nằm sẵn trong thư mục project trên D.
+
+- **Why:** ổ C hạn chế dung lượng; kho video, mô hình nhận dạng giọng và công cụ đều nặng.
+- **How to apply:** khi hướng dẫn hoặc tự cài công cụ cho Windows (ffmpeg, whisper, Python...), dùng `--location` hoặc thư mục dưới `D:\Tools\`; dữ liệu lớn dùng `DATA_DIR` trỏ sang ổ D. Python gốc của `.venv` hiện vẫn ở `C:\Users\Admin\AppData\Local\Programs\Python\Python314` (chỉ nhẹ, chưa ai yêu cầu chuyển).
