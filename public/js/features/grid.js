@@ -104,6 +104,7 @@ function markInLibrary(row, id) {
   if (row.libBtn) {
     row.libBtn.querySelector("span").textContent = "Mở kho";
     row.libBtn.disabled = false;
+    row.libBtn.removeAttribute("aria-busy");   // đang lưu hàng loạt thì nút từng bận (xem setRowBusy ở saved.js)
   }
 }
 

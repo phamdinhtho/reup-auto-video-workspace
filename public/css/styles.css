@@ -181,6 +181,7 @@ a.btn { text-decoration: none; }
 .btn.icon-btn.lg { width: 48px; }
 .icon-btn svg { flex: none; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
 .icon-btn[aria-busy="true"] svg { animation: icon-pulse 1s ease-in-out infinite; }
+#p-select-save[aria-busy="true"] .ico, .vact .btn[aria-busy="true"] .ico { animation: icon-pulse 1s ease-in-out infinite; }
 @keyframes icon-pulse { 50% { opacity: .35; } }
 .btn.small[aria-label]:has(> .ico) { width: 32px; padding: 0; }
 .card[data-platform] .btn:not(.secondary), dialog[data-platform] .btn:not(.secondary) { background: var(--p-btn); }

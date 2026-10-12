@@ -467,14 +467,30 @@ $("p-select-none").addEventListener("click", () => setAllSelected(false));
 
 const rowByUrl = (url) => savedView.rows.find((r) => r.item.url === url);
 
-// Theo dõi các tác vụ đã nhận: video nào lưu xong thì gắn "✓ Trong kho" ngay trên lưới
-async function watchSelectJobs(p, started) {
+// Nút "Lưu vào kho" trên thẻ: đang gửi/đang lưu thì khoá và hiện chữ trạng thái; xong thì markInLibrary lo, lỗi thì trả lại
+function setRowBusy(row, text) {
+  if (!row || !row.libBtn || row.libId) return;
+  row.libBtn.disabled = true;
+  row.libBtn.setAttribute("aria-busy", "true");
+  row.libBtn.querySelector("span").textContent = text;
+}
+function resetRowBtn(row) {
+  if (!row || !row.libBtn || row.libId) return;
+  row.libBtn.disabled = false;
+  row.libBtn.removeAttribute("aria-busy");
+  row.libBtn.querySelector("span").textContent = "Lưu vào kho";
+}
+
+// Theo dõi các tác vụ đã nhận: video nào lưu xong thì gắn "✓ Trong kho" ngay trên lưới;
+// thanh tiến trình chính chạy theo số video đã xong (cộng phần trăm của video đang tải)
+async function watchSelectJobs(p, started, prog) {
   const pending = new Map(started.map((s) => [s.job_id, s.url]));
   let done = 0, failed = 0;
   const total = pending.size;
   const note = $("p-select-note");
   while (pending.size && savedProfile === p) {
     await new Promise((r) => setTimeout(r, 2000));
+    let running = 0;   // phần trăm của video đang tải (0..100)
     for (const [id, url] of [...pending]) {
       let st;
       try {
@@ -482,18 +498,27 @@ async function watchSelectJobs(p, started) {
         st = await jsonOrEmpty(res);
         if (!res.ok) st = { status: "error" };
       } catch { continue; }
+      const row = rowByUrl(url);
       if (st.status === "done") {
-        const row = rowByUrl(url);
         if (row && st.item) markInLibrary(row, st.item.id);
         pending.delete(id);
         done++;
       } else if (st.status === "error" || st.status === "cancelled") {
+        resetRowBtn(row);
         pending.delete(id);
         failed++;
+      } else if (st.status === "downloading") {
+        running = Math.max(running, st.percent || 0);
+        setRowBusy(row, `Đang lưu ${st.percent || 0}%`);
+      } else {
+        setRowBusy(row, st.status === "queued" ? "Đang chờ..." : "Đang lấy thông tin...");
       }
     }
     note.textContent = `Đã lưu ${done}/${total}` + (failed ? ` · lỗi ${failed}` : "") + (pending.size ? " · đang lưu lần lượt..." : "");
+    prog.set(`Đang lưu vào kho: ${done + failed}/${total} video`, Math.round(((done + failed + running / 100) / total) * 100));
   }
+  if (savedProfile === p && failed === total) prog.fail();
+  else prog.end();
 }
 
 $("p-select-save").addEventListener("click", async () => {
@@ -502,11 +527,22 @@ $("p-select-save").addEventListener("click", async () => {
   if (!p || !rows.length || selectBusy) return;
   const urls = rows.map((r) => r.item.url);
   const note = $("p-select-note");
+  const btn = $("p-select-save");
+  const idleLabel = "Lưu đã chọn vào kho";
   selectBusy = true;
   updateSelectBar();
+  btn.setAttribute("aria-busy", "true");
+  setBtnText(btn, "Đang gửi...");
+  rows.forEach((r) => setRowBusy(r, "Đang gửi..."));
+  const prog = mainProgress.start(`Đang gửi ${urls.length} video vào kho...`);
   note.textContent = "Đang gửi...";
   const started = [];
   let have = 0, bad = 0;
+  const endBusy = () => {
+    selectBusy = false;
+    btn.removeAttribute("aria-busy");
+    setBtnText(btn, idleLabel);
+  };
   try {
     for (let i = 0; i < urls.length; i += SELECT_CHUNK) {
       const res = await fetch("/api/library/batch", {
@@ -526,19 +562,25 @@ $("p-select-save").addEventListener("click", async () => {
       }
     }
   } catch (e) {
+    prog.fail();
+    rows.forEach(resetRowBtn);
     note.textContent = e.message;
-    selectBusy = false;
+    endBusy();
     updateSelectBar();
     return;
   }
+  const startedUrls = new Set(started.map((s) => s.url));
   for (const r of rows) {   // bỏ chọn các video đã gửi đi
     savedView.selectedUrls.delete(r.item.url);
     if (r.check && !r.check.disabled) r.check.checked = false;
+    if (startedUrls.has(r.item.url)) setRowBusy(r, "Đang chờ...");
+    else resetRowBtn(r);   // đã có trong kho (markInLibrary lo) hoặc link lỗi: trả lại nút
   }
-  selectBusy = false;
+  endBusy();
   updateSelectBar();
   note.textContent = `${started.length} video đang lưu · ${have} đã có` + (bad ? ` · ${bad} lỗi` : "") + ".";
-  if (started.length) watchSelectJobs(p, started);
+  if (started.length) watchSelectJobs(p, started, prog);
+  else prog.end();
 });
 
 loadProfiles();
