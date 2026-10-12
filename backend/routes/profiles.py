@@ -1,7 +1,6 @@
 """/api/profiles: kênh đã lưu"""
 
 from datetime import datetime, timezone
-import uuid
 
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.concurrency import run_in_threadpool
@@ -9,6 +8,7 @@ from fastapi.concurrency import run_in_threadpool
 from backend.schemas import ProfileCreate
 from backend.services.platforms import detect_platform
 from backend.services.profiles import PROFILES_MAX, PROFILE_LIST_UNSUPPORTED, PROFILE_OFFSET_MAX, PROFILE_VIDEOS_MAX, _load_profiles, _profiles_lock, _save_profiles, fetch_profile_info, list_profile_videos, normalize_profile_url
+from backend.services.store import new_id
 
 
 router = APIRouter()
@@ -36,7 +36,7 @@ async def api_profiles_create(req: ProfileCreate):
     if not name:
         name = url.rstrip("/").rsplit("/", 1)[-1]           # tạm lấy phần cuối của link
     profile = {
-        "id": uuid.uuid4().hex[:12],
+        "id": new_id(),
         "platform": platform,
         "name": name,
         "url": url,

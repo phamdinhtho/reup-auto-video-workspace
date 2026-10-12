@@ -6,12 +6,10 @@ trong kho) bằng đúng cơ chế crawl của kho (services/library.py). Cấu 
 """
 
 from datetime import datetime, timedelta
-import json
 import os
 from pathlib import Path
 import threading
 import time
-import uuid
 
 from fastapi import HTTPException
 
@@ -19,6 +17,7 @@ from backend.config import DATA_DIR
 from backend.services import library as lib
 from backend.services.platforms import detect_platform
 from backend.services.profiles import PROFILE_LIST_UNSUPPORTED, _load_profiles
+from backend.services.store import new_id, read_json, write_json
 
 
 SCHEDULE_FILE = Path(os.environ.get("SCHEDULE_FILE") or DATA_DIR / "schedule.json")
@@ -39,12 +38,7 @@ def _default_state() -> dict:
 
 
 def _load_state() -> dict:
-    try:
-        data = json.loads(SCHEDULE_FILE.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        return _default_state()
-    except (OSError, ValueError):
-        raise HTTPException(500, f"Không đọc được file lịch ({SCHEDULE_FILE.name})")   # không ghi đè file hỏng
+    data = read_json(SCHEDULE_FILE, "file lịch")
     base = _default_state()
     if isinstance(data, dict):
         base["auto"].update({k: v for k, v in (data.get("auto") or {}).items() if k in base["auto"]})
@@ -56,13 +50,7 @@ def _load_state() -> dict:
 
 
 def _save_state(state: dict) -> None:
-    tmp = SCHEDULE_FILE.with_name(SCHEDULE_FILE.name + ".tmp")
-    try:
-        SCHEDULE_FILE.parent.mkdir(parents=True, exist_ok=True)
-        tmp.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
-        os.replace(tmp, SCHEDULE_FILE)
-    except OSError:
-        raise HTTPException(503, "Không ghi được file lịch (kiểm tra quyền ghi thư mục data/).")
+    write_json(SCHEDULE_FILE, state, "file lịch")
 
 
 # ---------------------------------------------------------------- kênh trong lịch
@@ -203,7 +191,7 @@ def run_now(trigger: str = "manual") -> dict:
         if not picked:
             raise HTTPException(422, "Chưa có kênh nào được bật trong lịch. Hãy lưu kênh ở tab Kênh đã lưu rồi bật ở đây.")
         _current = routine = {
-            "id": uuid.uuid4().hex[:12], "status": "running", "trigger": trigger, "started_at": time.time(),
+            "id": new_id(), "status": "running", "trigger": trigger, "started_at": time.time(),
             "finished_at": None, "cancel": False, "saved": 0, "skipped": 0, "failed": 0, "error": None,
             "items": [{"profile_id": p["id"], "name": p.get("name") or "", "platform": p["platform"], "limit": limit,
                        "status": "queued", "total": 0, "done": 0, "saved": 0, "skipped": 0, "failed": 0,

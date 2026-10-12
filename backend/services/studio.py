@@ -21,6 +21,7 @@ from fastapi import HTTPException
 
 from backend.config import DATA_DIR
 from backend.services import library as lib
+from backend.services.store import read_json, write_json
 
 
 STUDIO_FILE = Path(os.environ.get("STUDIO_FILE") or DATA_DIR / "studio.json")
@@ -37,25 +38,14 @@ _lock = threading.Lock()
 
 # ---------------------------------------------------------------- cấu hình
 def _load_cfg() -> dict:
-    try:
-        d = json.loads(STUDIO_FILE.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        d = {}
-    except (OSError, ValueError):
-        raise HTTPException(500, f"Không đọc được file cấu hình Studio ({STUDIO_FILE.name})")   # không ghi đè file hỏng
+    d = read_json(STUDIO_FILE, "file cấu hình Studio")
     d = d if isinstance(d, dict) else {}
     targets = [t for t in (d.get("targets") or []) if t in TARGETS]   # rỗng = chưa chọn: lúc gửi theo nền tảng đã kết nối
     return {"url": str(d.get("url") or DEFAULT_URL), "page": str(d.get("page") or ""), "targets": targets}
 
 
 def _save_cfg(cfg: dict) -> None:
-    tmp = STUDIO_FILE.with_name(STUDIO_FILE.name + ".tmp")
-    try:
-        STUDIO_FILE.parent.mkdir(parents=True, exist_ok=True)
-        tmp.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
-        os.replace(tmp, STUDIO_FILE)
-    except OSError:
-        raise HTTPException(503, "Không ghi được file cấu hình Studio (kiểm tra quyền ghi thư mục data/).")
+    write_json(STUDIO_FILE, cfg, "file cấu hình Studio")
 
 
 def _endpoint(url: str) -> tuple:

@@ -18,7 +18,6 @@ import shutil
 import subprocess
 import threading
 import time
-import uuid
 
 from fastapi import HTTPException
 
@@ -32,6 +31,7 @@ from backend.services.jobs import EDIT_DIR, EDITOR_ENABLED, FFMPEG, _edit_jobs, 
 from backend.services.profiles import PROFILE_LIST_UNSUPPORTED, _load_profiles
 from backend.services.schedule import _next_run
 from backend.services.stt import WHISPER_BIN, _detect_language, _stt_api_configured, _whisper_model_path
+from backend.services.store import new_id, read_json, write_json
 from backend.services.subtitles import get_subtitles
 from backend.services.translate import translate_texts
 
@@ -53,23 +53,12 @@ _started = False
 
 # ---------------------------------------------------------------- lưu cấu hình
 def _load() -> list:
-    try:
-        data = json.loads(WORKFLOWS_FILE.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        return []
-    except (OSError, ValueError):
-        raise HTTPException(500, f"Không đọc được file quy trình theo lịch ({WORKFLOWS_FILE.name})")   # không ghi đè file hỏng
+    data = read_json(WORKFLOWS_FILE, "file quy trình theo lịch")
     return [w for w in data if isinstance(w, dict) and w.get("id")] if isinstance(data, list) else []
 
 
 def _save(wfs: list) -> None:
-    tmp = WORKFLOWS_FILE.with_name(WORKFLOWS_FILE.name + ".tmp")
-    try:
-        WORKFLOWS_FILE.parent.mkdir(parents=True, exist_ok=True)
-        tmp.write_text(json.dumps(wfs, ensure_ascii=False, indent=2), encoding="utf-8")
-        os.replace(tmp, WORKFLOWS_FILE)
-    except OSError:
-        raise HTTPException(503, "Không ghi được file quy trình theo lịch (kiểm tra quyền ghi thư mục data/).")
+    write_json(WORKFLOWS_FILE, wfs, "file quy trình theo lịch")
 
 
 def _clean_sources(sources) -> list:
@@ -304,7 +293,7 @@ def _process_original(fresh: dict, opts: WorkflowOptions, name: str, st: dict, r
         final = Path(path)
         title = fresh.get("title") or "video"
         if fresh.get("audio_rel") or opts.auto_edit:
-            work = EDIT_DIR / "tmp" / uuid.uuid4().hex[:12]
+            work = EDIT_DIR / "tmp" / new_id()
             work.mkdir(parents=True, exist_ok=True)
             _require_editor()
         if fresh.get("audio_rel"):
@@ -541,7 +530,7 @@ def run_now(wf_id: str, trigger: str = "manual") -> dict:
                 return _public_run(_runs[wf_id])
             other = next((w.get("name") for w in wfs if w.get("id") == _active), "khác")
             raise HTTPException(409, f"Đang chạy quy trình «{other}», hãy chờ xong hoặc huỷ trước.")
-        run = {"id": uuid.uuid4().hex[:12], "status": "running", "trigger": trigger, "started_at": time.time(),
+        run = {"id": new_id(), "status": "running", "trigger": trigger, "started_at": time.time(),
                "finished_at": None, "cancel": False, "items": [], "ok": 0, "failed": 0, "skipped": 0, "error": None,
                "stage": None, "crawl": None}
         _runs[wf_id] = run
@@ -632,7 +621,7 @@ def create(name: str, options: WorkflowOptions, sources: list, limit: int, sched
         wfs = _load()
         if len(wfs) >= MAX_WORKFLOWS:
             raise HTTPException(400, f"Tối đa {MAX_WORKFLOWS} quy trình theo lịch")
-        wf = {"id": uuid.uuid4().hex[:12], "name": name.strip()[:60], "options": opts, "sources": _clean_sources(sources),
+        wf = {"id": new_id(), "name": name.strip()[:60], "options": opts, "sources": _clean_sources(sources),
               "limit": limit, "schedule": _apply_schedule({}, schedule), "crawl": _clean_crawl(crawl),
               "created_at": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime()), "history": []}
         wfs.append(wf)

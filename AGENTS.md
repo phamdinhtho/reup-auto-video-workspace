@@ -53,7 +53,7 @@ source .venv/bin/activate
 uvicorn backend.dev:app --reload   # backend.dev = app + phục vụ public/
 ```
 
-Không có bộ test tự động; kiểm tra nhanh `detect_platform` và `/api/analyze` bằng `fastapi.testclient`. Việc phân tích video thật cần mạng và có thể bị YouTube chặn.
+Test nằm ở `tests/` (chỉ dùng `unittest` của thư viện chuẩn, chưa phủ hết): `python -m unittest discover -s tests -t .`. Phần còn lại kiểm tra nhanh `detect_platform` và `/api/analyze` bằng `fastapi.testclient`. Việc phân tích video thật cần mạng và có thể bị YouTube chặn.
 
 ## Không nên làm
 

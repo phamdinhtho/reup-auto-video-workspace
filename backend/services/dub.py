@@ -11,7 +11,6 @@ import shutil
 import subprocess
 import threading
 import time
-import uuid
 import wave
 import zipfile
 
@@ -22,6 +21,7 @@ from backend.services import library
 from fastapi import HTTPException
 
 from backend.services.jobs import EDIT_DIR, FFMPEG, _check_cancel, _edit_jobs, _edit_lock, _edit_uploads, _new_job, _purge_job, _require_editor, _resolve_source, _save_job, _ffmpeg_filters, _ffmpeg_in, _probe, _run_proc, _srt_time
+from backend.services.store import new_id
 from backend.services.stt import WHISPER_BIN, _stt_api_configured, _transcribe, _whisper_model_path
 from backend.services.translate import translate_texts
 
@@ -505,7 +505,7 @@ def _saved_logo_upload() -> str | None:
     logo = next((p for p in sorted((EDIT_DIR.parent / "logo").glob("default.*")) if p.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp")), None)
     if logo is None:
         return None
-    uid = uuid.uuid4().hex[:12]
+    uid = new_id()
     dst = EDIT_DIR / "uploads" / f"{uid}{logo.suffix.lower()}"
     dst.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(logo, dst)

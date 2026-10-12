@@ -8,7 +8,6 @@ hai file `<tiêu đề> (hình).mp4` + `<tiêu đề> (tiếng).m4a`, không gh�
 Đặt LIBRARY=0 để tắt, LIBRARY_DIR để đổi thư mục.
 """
 
-import json
 import os
 from pathlib import Path
 import re
@@ -18,7 +17,6 @@ import threading
 import time
 import unicodedata
 from urllib.parse import parse_qs, urlparse
-import uuid
 
 from fastapi import HTTPException
 import yt_dlp
@@ -27,6 +25,7 @@ from yt_dlp.networking import Request
 from backend.config import BILIBILI_UA, DATA_DIR
 from backend.services.analyze import DESCRIPTION_MAX, analyze_or_raise
 from backend.services.platforms import detect_platform
+from backend.services.store import new_id, read_json, write_json
 
 
 LIBRARY_ENABLED = os.environ.get("LIBRARY", "1") != "0"
@@ -86,12 +85,7 @@ def _slug(text: str, max_len: int = 100, default: str = "video") -> str:
 
 # ---------------------------------------------------------------- chỉ mục
 def _load_index() -> list:
-    try:
-        data = json.loads(INDEX_FILE.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        return []
-    except (OSError, ValueError):
-        raise HTTPException(500, f"Không đọc được chỉ mục kho ({INDEX_FILE.name})")   # không ghi đè file hỏng
+    data = read_json(INDEX_FILE, "chỉ mục kho")
     items = data if isinstance(data, list) else []
     if any(i.get("filename") and not i.get("rel") for i in items):
         _migrate_legacy(items)
@@ -154,13 +148,7 @@ def _migrate_legacy(items: list) -> None:
 
 
 def _save_index(items: list) -> None:
-    tmp = INDEX_FILE.with_name(INDEX_FILE.name + ".tmp")
-    try:
-        LIBRARY_DIR.mkdir(parents=True, exist_ok=True)
-        tmp.write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
-        os.replace(tmp, INDEX_FILE)
-    except OSError:
-        raise HTTPException(503, "Không ghi được chỉ mục kho (kiểm tra quyền ghi thư mục kho).")
+    write_json(INDEX_FILE, items, "chỉ mục kho", "thư mục kho")
 
 
 def _file_path(item: dict) -> Path:
@@ -290,7 +278,7 @@ def add_product(src: Path, title: str, workflow: str, source_id: str, duration: 
     """Lưu video thành phẩm của một quy trình vào Kho (ClipNest / Thành phẩm: <tên quy trình>). Mục mang dấu `flow` đã xong
     và `product` nên không bao giờ bị quy trình nào lấy xử lý lại."""
     require_library()
-    item_id = uuid.uuid4().hex[:12]
+    item_id = new_id()
     rel = _rel_for(PRODUCT_PLATFORM, f"{PRODUCT_GROUP}: {workflow}", title or "video", "mp4", item_id)
     dest = LIBRARY_DIR / rel
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -497,7 +485,7 @@ def _run_job(job_id: str, url: str, platform: str, key: str, profile_id: str | N
                 raise HTTPException(422, "Video này không có luồng tải trực tiếp nên chưa lưu vào kho được.")
             job["title"] = data.get("title")
             dl = data.get("_dl") or {}
-            item_id = uuid.uuid4().hex[:12]
+            item_id = new_id()
             title = data.get("title") or ""
             audio_rel = audio_ext = None
             if split:   # hình và tiếng riêng: lưu thành hai file, không ghép
@@ -580,7 +568,7 @@ def _new_job(url: str, platform: str, key: str) -> tuple:
         for jid, j in _jobs.items():
             if j["key"] == key and j["status"] in ACTIVE_STATUSES:
                 return jid, True
-        job_id = uuid.uuid4().hex[:12]
+        job_id = new_id()
         _jobs[job_id] = {
             "status": "queued", "percent": 0, "url": url, "key": key, "platform": platform,
             "title": None, "item": None, "error": None, "cancel": False, "created": time.time(),
@@ -805,7 +793,7 @@ def start_crawl(profile: dict, limit: int, offset: int = 0) -> dict:
         for c in _crawls.values():
             if c["profile_id"] == profile["id"] and c["status"] in _CRAWL_ACTIVE:
                 return _crawl_public(c)
-        crawl_id = uuid.uuid4().hex[:12]
+        crawl_id = new_id()
         _crawls[crawl_id] = c = {
             "id": crawl_id, "profile_id": profile["id"], "name": profile.get("name") or "", "platform": profile["platform"],
             "limit": limit, "offset": offset, "status": "listing", "total": 0, "done": 0, "saved": 0, "skipped": 0, "failed": 0,

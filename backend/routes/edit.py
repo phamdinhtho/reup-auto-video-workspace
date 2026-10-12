@@ -7,7 +7,6 @@ import shutil
 import tempfile
 import threading
 import time
-import uuid
 
 from fastapi import APIRouter, HTTPException, Query, Request as HTTPRequest
 from fastapi.concurrency import run_in_threadpool
@@ -19,6 +18,7 @@ from backend.services.dub import srt_locale
 from backend.services.editor import EDIT_IMAGE_EXTS, EDIT_UPLOAD_EXTS, EDIT_UPLOAD_MAX, _build_compose, _build_ffmpeg, _run_edit_job
 from backend.services import burnsub
 from backend.services.jobs import EDITOR_ENABLED, EDIT_DIR, _edit_cleanup, _edit_jobs, _edit_lock, _edit_uploads, _can_burn, _ffmpeg_filters, _probe, _require_editor, _resolve_source, _upload_from_file, _write_srt
+from backend.services.store import new_id
 
 
 router = APIRouter()
@@ -41,7 +41,7 @@ async def api_edit_upload(request: HTTPRequest, name: str = Query("video", max_l
     if ext not in EDIT_UPLOAD_EXTS | EDIT_IMAGE_EXTS:
         raise HTTPException(400, "Định dạng file chưa được hỗ trợ")
     _edit_cleanup()
-    uid = uuid.uuid4().hex[:12]
+    uid = new_id()
     path = EDIT_DIR / "uploads" / f"{uid}{ext}"
     path.parent.mkdir(parents=True, exist_ok=True)
     size = 0
@@ -137,7 +137,7 @@ async def api_logo_use():
     if not path:
         raise HTTPException(404, "Chưa lưu logo")
     _edit_cleanup()
-    uid = uuid.uuid4().hex[:12]
+    uid = new_id()
     dst = EDIT_DIR / "uploads" / f"{uid}{path.suffix.lower()}"
     dst.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(path, dst)
@@ -157,7 +157,7 @@ async def api_edit_create(req: EditJob):
         if not req.subtitles:
             raise HTTPException(400, "Chưa có phụ đề để xuất")
         _edit_cleanup()
-        jid = uuid.uuid4().hex[:12]
+        jid = new_id()
         job_dir = EDIT_DIR / "jobs" / jid
         job_dir.mkdir(parents=True, exist_ok=True)
         span = (req.end - req.start) if req.end is not None else None
@@ -188,7 +188,7 @@ async def api_edit_create(req: EditJob):
                 vinfo = {}
         width, height = vinfo.get("width"), vinfo.get("height")
     _edit_cleanup()
-    jid = uuid.uuid4().hex[:12]
+    jid = new_id()
     job_dir = EDIT_DIR / "jobs" / jid
     job_dir.mkdir(parents=True, exist_ok=True)
     try:
@@ -250,7 +250,7 @@ async def api_edit_compose(req: ComposeJob):
     audio = _resolve_source(req.audio)
     base = re.sub(r"[^A-Za-z0-9._-]+", "_", req.name).strip("._")[:150] or "video"
     _edit_cleanup()
-    jid = uuid.uuid4().hex[:12]
+    jid = new_id()
     job_dir = EDIT_DIR / "jobs" / jid
     job_dir.mkdir(parents=True, exist_ok=True)
     try:

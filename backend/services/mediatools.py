@@ -9,12 +9,12 @@ import shutil
 import subprocess
 import threading
 import time
-import uuid
 
 from fastapi import HTTPException
 
 from backend.services import library as lib
 from backend.services.jobs import FFMPEG, _edit_slots, _probe, _require_editor
+from backend.services.store import new_id
 
 
 SPLIT_MAX_PARTS = 20
@@ -47,7 +47,7 @@ def _clip(item_id: str) -> dict:
 
 
 def _new_media_job(title: str, key: str) -> tuple:
-    job_id = uuid.uuid4().hex[:12]
+    job_id = new_id()
     job = {"status": "queued", "percent": 0, "url": "", "key": key, "platform": OUT_PLATFORM, "title": title,
            "item": None, "error": None, "cancel": False, "created": time.time()}
     with lib._jobs_lock:
@@ -151,7 +151,7 @@ def _split_worker(job_id: str, clip: dict, parts: int) -> None:
                 raise RuntimeError("Không chia được video (kết quả ít hơn 2 phần).")
             first = None
             for k, src in enumerate(outs, 1):
-                item_id = uuid.uuid4().hex[:12]
+                item_id = new_id()
                 title = f"{clip['title']} (phần {k}/{len(outs)})"
                 rel = lib._rel_for(OUT_PLATFORM, OUT_CHANNEL, title, "mp4", item_id)
                 final = lib.LIBRARY_DIR / rel
@@ -214,7 +214,7 @@ def _join_worker(job_id: str, clips: list, name: str) -> None:
             if job["cancel"]:
                 raise _Cancelled()
             job["status"] = "processing"
-            item_id = uuid.uuid4().hex[:12]
+            item_id = new_id()
             title = name or f"{clips[0]['title']} (nối {len(clips)} clip)"
             rel = lib._rel_for(OUT_PLATFORM, OUT_CHANNEL, title, "mp4", item_id)
             final = lib.LIBRARY_DIR / rel

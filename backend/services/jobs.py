@@ -8,13 +8,13 @@ import shutil
 import subprocess
 import threading
 import time
-import uuid
 
 from fastapi import HTTPException
 
 from backend.config import BILIBILI_UA, DATA_DIR
 from backend.schemas import EditSource
 from backend.services.downloads import DOWNLOAD_TTL, _download_lock, _download_tokens, headers_for_url
+from backend.services.store import new_id
 
 
 # ---------------------------------------------------------------------------
@@ -112,7 +112,7 @@ def _edit_cleanup() -> None:
 def _upload_from_file(src_path: str, display_name: str) -> dict:
     """Đăng ký một file kết quả (mp4) làm nguồn chỉnh sửa như file tải lên; trả thông tin cho frontend."""
     _edit_cleanup()
-    uid = uuid.uuid4().hex[:12]
+    uid = new_id()
     dst = EDIT_DIR / "uploads" / f"{uid}.mp4"
     dst.parent.mkdir(parents=True, exist_ok=True)
     try:
@@ -192,7 +192,7 @@ def _can_resume(job: dict) -> bool:
 
 
 def _new_job(kind: str, name: str = "") -> dict:
-    jid = uuid.uuid4().hex[:12]
+    jid = new_id()
     job_dir = EDIT_DIR / "jobs" / jid
     job_dir.mkdir(parents=True, exist_ok=True)
     job = {"id": jid, "kind": kind, "status": "queued", "percent": 0.0, "error": None, "created": time.time(),

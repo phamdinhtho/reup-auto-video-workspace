@@ -1,6 +1,5 @@
 """Lưu kênh/tác giả vào file JSON cục bộ và lấy danh sách video của kênh."""
 
-import json
 import os
 from pathlib import Path
 import re
@@ -13,6 +12,7 @@ import yt_dlp
 
 from backend.config import DATA_DIR
 from backend.services.platforms import cookie_opts, detect_platform
+from backend.services.store import read_json, write_json
 
 
 # ---------------------------------------------------------------------------
@@ -46,27 +46,12 @@ _LIST_ATTEMPTS = 3   # số lần thử cho TikTok khi trang hồ sơ không l�
 
 
 def _load_profiles() -> list:
-    try:
-        data = json.loads(PROFILES_FILE.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        return []
-    except (OSError, ValueError):
-        # Không ghi đè file hỏng; để người dùng tự kiểm tra
-        raise HTTPException(500, f"Không đọc được file lưu trữ profile ({PROFILES_FILE.name})")
+    data = read_json(PROFILES_FILE, "file lưu trữ profile")
     return data if isinstance(data, list) else []
 
 
 def _save_profiles(profiles: list) -> None:
-    tmp = PROFILES_FILE.with_name(PROFILES_FILE.name + ".tmp")
-    try:
-        PROFILES_FILE.parent.mkdir(parents=True, exist_ok=True)
-        tmp.write_text(json.dumps(profiles, ensure_ascii=False, indent=2), encoding="utf-8")
-        os.replace(tmp, PROFILES_FILE)
-    except OSError:
-        raise HTTPException(
-            503,
-            "Không ghi được file lưu trữ profile (kiểm tra quyền ghi thư mục data/).",
-        )
+    write_json(PROFILES_FILE, profiles, "file lưu trữ profile")
 
 
 def normalize_profile_url(url: str) -> tuple:
