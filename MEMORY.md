@@ -46,7 +46,7 @@ Lộ trình làm từng giai đoạn, mỗi việc commit riêng (không push). 
 Người dùng muốn ClipNest xử lý video và Studio (repo `social-content-studio`) đăng lên nền tảng theo quy trình, từ reup đến đăng, gồm cả YouTube. Đã làm phía ClipNest: bước "Gửi sang Studio" cuối quy trình (`WorkflowOptions.studio`), nút gửi tay ở Kho, dấu `publish`, đồng bộ trạng thái và link đã đăng. Studio nhận bằng `POST /api/clipnest/nhan` vào page `che_do: "reup"`.
 
 - **Why:** luật của page tự quay trong Studio (luật 53, A2/H50) chặn clip reup, nên Studio có chế độ page riêng; ClipNest làm nhạc trưởng (lịch, thử lại, chống trùng) vì đã có sẵn.
-- **How to apply:** Studio là bên duyệt và đăng, ClipNest không tự đăng. Chưa có: caption tự động (Studio còn nhờ Claude xem frame bằng tay), khung giờ đăng, tự thử gửi lại theo lịch (hiện gửi lại khi bấm Đồng bộ). Giao diện mới chưa được mở trên trình duyệt thật.
+- **How to apply:** Studio là bên duyệt và đăng, ClipNest không tự đăng. Chưa có: caption tự động (Studio còn nhờ Claude xem frame bằng tay), khung giờ đăng. Đã có (12/10/2026): tự đồng bộ và tự gửi lại mục lỗi tối đa 3 lần (`studio.auto_sync`), Studio tắt thì chờ không tốn lượt. Giao diện Kho và Cài đặt đã có bộ kiểm tra trình duyệt thật (`tests/browser/`).
 
 ## Chạy trên Windows, cài mọi thứ vào ổ D
 

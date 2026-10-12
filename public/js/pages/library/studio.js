@@ -1,5 +1,19 @@
 // Trang Kho: gửi thành phẩm sang Studio (nhãn trạng thái, nút gửi tay, chọn page, đồng bộ).
 // Huy hiệu "đã gửi sang Studio": chờ duyệt (vàng), đăng một phần, đã đăng đủ, lỗi
+const STUDIO_AUTO_MAX = 3;   // khớp AUTO_MAX_RETRIES ở backend/services/studio.py
+
+// Ghi chú về việc tự gửi lại một mục lỗi (backend tự thử lại, tối đa STUDIO_AUTO_MAX lần, giãn dần)
+function studioRetryNote(p) {
+  if (p.status !== "error") return "";
+  const n = p.attempts || 0;
+  if (n >= STUDIO_AUTO_MAX) return `Đã tự gửi lại ${n}/${STUDIO_AUTO_MAX} lần và dừng. Bấm "Cập nhật trạng thái Studio" để thử lại.`;
+  if (p.retry_at) {
+    const at = new Date(p.retry_at * 1000).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
+    return `Đã tự gửi lại ${n}/${STUDIO_AUTO_MAX} lần, sẽ thử tiếp lúc ${at}.`;
+  }
+  return "Sẽ tự gửi lại khi Studio chạy.";
+}
+
 function studioBadge(i) {
   const p = i.publish;
   if (!p) return null;
@@ -12,7 +26,9 @@ function studioBadge(i) {
     error: ["error", "Gửi Studio lỗi"],
   }[p.status] || ["none", "Studio"];
   const b = stateBadge(state, text, "lib-flow");
-  b.title = p.error || [p.page && `Page: ${p.page}`, ...Object.entries(p.dang || {}).map(([k, v]) => `${names[k] || k}: ${(v && v.link) || ""}`)].filter(Boolean).join("\n");
+  const info = p.error || [p.page && `Page: ${p.page}`, ...Object.entries(p.dang || {}).map(([k, v]) => `${names[k] || k}: ${(v && v.link) || ""}`)].filter(Boolean).join("\n");
+  const note = studioRetryNote(p);
+  b.title = note ? `${info}\n${note}` : info;
   return b;
 }
 

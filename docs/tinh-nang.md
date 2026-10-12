@@ -294,7 +294,7 @@ Thành phẩm trong Kho (nhóm ClipNest / Thành phẩm) gửi được sang **S
 1. Mở Studio (`bash core/dashboard/start.sh` trong `social-content-studio`) và có một page bật chế độ reup (`page.json`: `"che_do": "reup"`).
 2. Ở trang Lịch → quy trình → mục **Gửi sang Studio**: bật, chọn page và nơi đăng. Mỗi video thành phẩm mới tự được gửi sau khi lưu vào Kho.
 3. Hoặc ở tab Kho → **Thành phẩm**, bấm **Gửi sang Studio** trên một video. Page lấy theo quy trình đã tạo ra video đó; không có thì theo ô **Page Studio** ở đầu tab.
-4. Huy hiệu trên video cho biết: chờ duyệt ở Studio, đã đăng một nơi, đã đăng đủ (di chuột để xem link). **Cập nhật trạng thái Studio** hỏi lại Studio và gửi lại những video bị lỗi.
+4. Huy hiệu trên video cho biết: chờ duyệt ở Studio, đã đăng một nơi, đã đăng đủ (di chuột để xem link). **Cập nhật trạng thái Studio** hỏi lại Studio và gửi lại những video bị lỗi ngay, không giới hạn lượt. Khi ClipNest đang mở, nó cũng tự làm việc này mỗi 5 phút: cập nhật trạng thái các video đã gửi và tự gửi lại video lỗi tối đa 3 lần (cách 5 phút, rồi 15 phút). Studio đang tắt thì chờ, không tính lượt. Hết lượt thì huy hiệu ghi "đã tự gửi lại 3/3 lần và dừng", bấm nút trên để thử lại. Tắt tự động bằng biến môi trường `STUDIO_AUTO=0`.
 
 Caption lấy từ ClipNest: dòng đầu là tiêu đề đã dịch, phần sau là mô tả đã dịch của thành phẩm; Studio không ghi đè nếu bạn đã sửa. Phụ đề `.srt` của ngôn ngữ đầu tiên đi kèm.
 

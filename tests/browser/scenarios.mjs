@@ -213,6 +213,12 @@ const library = {
           link: $('lp-open').getAttribute('href'), src: lpVideo.getAttribute('src'), platform: player.dataset.platform };
         closePlayer(); await wait(100); out.closed = { open: player.open, src: lpVideo.getAttribute('src'), item: lp.item };
         const missing = { ...item, missing: true }; openPlayer(missing); await wait(50); out.missingOpens = player.open; return out;`)],
+    ["studio-retry-note", libRun(`const base = { status: 'error', error: 'Studio trả mã 500', page: 'pagethu', targets: ['facebook'], dang: {} };
+        const at = Date.UTC(2026, 9, 12, 3, 5) / 1000;
+        const note = (p) => studioRetryNote({ ...base, ...p });
+        const badge = studioBadge({ publish: { ...base, attempts: 3 } });
+        return { fresh: note({}), retrying: note({ attempts: 1, retry_at: at }).replace(/\\d{2}:\\d{2}/, 'HH:MM'), spent: note({ attempts: 3 }),
+          notError: studioRetryNote({ status: 'sent' }), badgeTitle: badge.title, badgeText: badge.textContent.trim() };`)],
     ["download-links", libRun(`const split = lib.items.find((i) => i.split); const one = lib.items[0];
         return { video: itemDownloadHref(one), audio: itemDownloadHref(split, true), splitMeta: itemMeta(split), meta: itemMeta(one) };`)],
     ["add-links", libRun(`const out = {};

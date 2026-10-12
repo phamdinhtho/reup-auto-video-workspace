@@ -38,7 +38,7 @@ def free_port() -> int:
 
 def server_env(data_dir: Path, **extra) -> dict:
     env = {k: v for k, v in os.environ.items() if k not in SCRUB and not k.startswith("COOKIES_")}
-    env.update(DATA_DIR=str(data_dir), PYTHONUTF8="1", PYTHONIOENCODING="utf-8", **extra)
+    env.update(DATA_DIR=str(data_dir), PYTHONUTF8="1", PYTHONIOENCODING="utf-8", STUDIO_AUTO="0", **extra)   # không gọi Studio thật
     return env
 
 

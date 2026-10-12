@@ -33,7 +33,18 @@ UPLOAD_TIMEOUT = 900
 PROBE_TIMEOUT = 5
 CHUNK = 1 << 20
 
+# Tự đồng bộ: luồng nền hỏi Studio các video đã gửi tới đâu và gửi lại mục lỗi (tắt bằng STUDIO_AUTO=0)
+AUTO_ENABLED = os.environ.get("STUDIO_AUTO", "1") != "0"
+AUTO_INTERVAL = 300                    # giây giữa hai lần kiểm tra
+AUTO_FIRST_DELAY = 30                  # chờ sau khi server khởi động rồi mới kiểm tra lần đầu
+AUTO_MAX_RETRIES = 3                   # số lần tự gửi lại tối đa cho mỗi mục lỗi (thử tay bằng nút Đồng bộ thì không giới hạn)
+AUTO_BACKOFF = (300, 900, 3600)        # giây chờ sau lần tự gửi lại lỗi thứ 1, 2, 3 (sau lần thứ 3 thì dừng, không còn lượt)
+
 _lock = threading.Lock()
+_sync_lock = threading.Lock()          # một lần đồng bộ tại một thời điểm (tay hay tự động)
+_auto = {"last_run": None, "last": None}
+_auto_started = False
+_auto_stop = threading.Event()         # chỉ để test dừng luồng nền có kiểm soát
 
 
 # ---------------------------------------------------------------- cấu hình
@@ -113,7 +124,8 @@ def _call(method: str, path: str, query: dict | None = None, file: Path | None =
 def get_status() -> dict:
     """Cấu hình + Studio có đang chạy không + các page đã bật chế độ reup (chỉ những page đó nhận được)."""
     cfg = _load_cfg()
-    out = {**cfg, "reachable": False, "pages": [], "error": None}
+    out = {**cfg, "reachable": False, "pages": [], "error": None,
+           "auto": {"enabled": AUTO_ENABLED, "interval": AUTO_INTERVAL, "max_retries": AUTO_MAX_RETRIES, **_auto}}
     try:
         code, data = _call("GET", "/api/khong_gian")
         if code != 200:
@@ -226,9 +238,21 @@ def _status_of(res: dict) -> str:
 
 
 # ---------------------------------------------------------------- đồng bộ
-def sync(retry: bool = True) -> dict:
-    """Hỏi Studio các video đã gửi tới đâu rồi; `retry` gửi lại những mục lỗi (Studio nhận theo mã nên không tạo bản thứ hai)."""
+def sync(retry: bool = True, auto: bool = False, now: float | None = None) -> dict:
+    """Hỏi Studio các video đã gửi tới đâu rồi; `retry` gửi lại những mục lỗi (Studio nhận theo mã nên không tạo bản thứ hai).
+
+    Bấm tay (auto=False) thì gửi lại mọi mục lỗi. Tự động (auto=True) chỉ gửi lại mục còn lượt (AUTO_MAX_RETRIES) và đã
+    tới hạn chờ (AUTO_BACKOFF), mỗi lần lỗi tính một lượt; không chờ khoá nếu đang có lần đồng bộ khác."""
     lib.require_library()
+    if not _sync_lock.acquire(blocking=not auto):
+        return {"updated": 0, "retried": 0, "errors": [], "busy": True}
+    try:
+        return _sync_locked(retry, auto, time.time() if now is None else now)
+    finally:
+        _sync_lock.release()
+
+
+def _sync_locked(retry: bool, auto: bool, now: float) -> dict:
     items = [i for i in lib.list_items() if (i.get("publish") or {}).get("status") in lib.PUBLISH_STATUSES]
     updated, retried, errors = 0, 0, []
     by_page: dict = {}
@@ -256,10 +280,68 @@ def sync(retry: bool = True) -> dict:
     if retry and not errors:
         for i in items:
             p = i["publish"]
-            if p["status"] == "error" and p.get("page") and p.get("targets"):
-                try:
-                    send_item(i["id"], p["page"], p["targets"], force=True)
-                    retried += 1
-                except HTTPException as e:
-                    errors.append(str(e.detail))
+            if p["status"] != "error" or not p.get("page") or not p.get("targets"):
+                continue
+            n = p.get("attempts") or 0
+            if auto and (n >= AUTO_MAX_RETRIES or (p.get("retry_at") or 0) > now):
+                continue                                  # hết lượt tự gửi lại, hoặc chưa tới giờ thử tiếp
+            try:
+                send_item(i["id"], p["page"], p["targets"], force=True)
+                retried += 1
+            except HTTPException as e:
+                errors.append(str(e.detail))
+                if auto:                                  # send_item đã ghi dấu lỗi (về 0 lượt); ghi lại số lượt đã dùng
+                    n += 1
+                    lib.set_publish(i["id"], {"status": "error", "page": p["page"], "targets": p["targets"], "error": str(e.detail),
+                                              "attempts": n, "retry_at": now + AUTO_BACKOFF[min(n, len(AUTO_BACKOFF)) - 1]})
     return {"updated": updated, "retried": retried, "errors": errors[:5]}
+
+
+# ---------------------------------------------------------------- tự đồng bộ
+def auto_sync(now: float | None = None) -> dict | None:
+    """Một vòng tự đồng bộ. Không có việc gì (không mục nào đã gửi chờ đăng hay lỗi tới hạn) thì không gọi Studio và trả None.
+
+    Studio không chạy thì chờ chứ không tính lượt: lượt chỉ bị trừ khi Studio đang chạy mà việc gửi vẫn lỗi, nên mở máy
+    qua đêm với Studio tắt không làm mục lỗi hết lượt."""
+    if not lib.LIBRARY_ENABLED:
+        return None
+    now = time.time() if now is None else now
+    items = [i for i in lib.list_items() if (i.get("publish") or {}).get("status") in lib.PUBLISH_STATUSES]
+    waiting = any(i["publish"]["status"] in ("sent", "partial") and i["publish"].get("page") for i in items)
+    due = any(
+        i["publish"]["status"] == "error" and i["publish"].get("page") and i["publish"].get("targets")
+        and (i["publish"].get("attempts") or 0) < AUTO_MAX_RETRIES and (i["publish"].get("retry_at") or 0) <= now
+        for i in items)
+    if not (waiting or due):
+        return None
+    try:
+        _call("GET", "/api/khong_gian")                   # Studio đang chạy không?
+    except HTTPException as e:
+        res = {"updated": 0, "retried": 0, "errors": [str(e.detail)[:200]], "unreachable": True}
+    else:
+        res = sync(retry=True, auto=True, now=now)
+    _auto.update(last_run=now, last=res)
+    return res
+
+
+def _auto_loop() -> None:
+    if _auto_stop.wait(AUTO_FIRST_DELAY):
+        return
+    while True:
+        try:
+            auto_sync()
+        except Exception:
+            pass                                          # luồng nền không được chết vì một lỗi bất ngờ
+        if _auto_stop.wait(AUTO_INTERVAL):
+            return
+
+
+def start_auto_sync() -> threading.Thread | None:
+    """Gọi một lần khi server khởi động (lifespan trong backend/main.py). Trả luồng đã khởi động (None nếu tắt/đã chạy)."""
+    global _auto_started
+    if _auto_started or not AUTO_ENABLED:
+        return None
+    _auto_started = True
+    t = threading.Thread(target=_auto_loop, daemon=True, name="clipnest-studio-sync")
+    t.start()
+    return t

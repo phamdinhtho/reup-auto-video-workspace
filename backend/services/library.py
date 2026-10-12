@@ -208,7 +208,8 @@ def _public_publish(item: dict) -> dict | None:
     if not isinstance(p, dict) or p.get("status") not in PUBLISH_STATUSES:
         return None
     return {"status": p["status"], "page": p.get("page"), "targets": p.get("targets") or [], "sent_at": p.get("sent_at"),
-            "studio_status": p.get("studio_status"), "dang": p.get("dang") or {}, "error": p.get("error")}
+            "studio_status": p.get("studio_status"), "dang": p.get("dang") or {}, "error": p.get("error"),
+            "attempts": p.get("attempts") or 0, "retry_at": p.get("retry_at")}
 
 
 def set_publish(item_id: str, data: dict | None) -> bool:
@@ -230,6 +231,9 @@ def set_publish(item_id: str, data: dict | None) -> bool:
                 "studio_status": (data.get("studio_status") or "")[:20] or None,
                 "dang": {str(k)[:12]: {"link": (v or {}).get("link")} for k, v in (data.get("dang") or {}).items()},
                 "error": (data.get("error") or "")[:300] or None,
+                # Số lần tự gửi lại đã lỗi và mốc (giây epoch) được thử tiếp; không truyền thì về 0 (gửi thành công là hết nợ)
+                "attempts": max(0, min(int(data.get("attempts") or 0), 99)),
+                "retry_at": float(data["retry_at"]) if data.get("retry_at") else None,
             }
         _save_index(items)
     return True

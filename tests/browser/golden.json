@@ -3541,6 +3541,7 @@
         "SETTINGS_KEY",
         "STATE_ICONS",
         "STATUS_FILTERS",
+        "STUDIO_AUTO_MAX",
         "SUB_FONTS",
         "SUB_TRANSLATE_MAX",
         "ScreenDetailed",
@@ -3752,6 +3753,7 @@
         "stopSample",
         "sttReady",
         "studioBadge",
+        "studioRetryNote",
         "subStyleBody",
         "subsCache",
         "summaryOf",
@@ -5510,6 +5512,17 @@
             "item": null
           },
           "missingOpens": false
+        },
+        "errors": []
+      },
+      "studio-retry-note": {
+        "value": {
+          "fresh": "Sẽ tự gửi lại khi Studio chạy.",
+          "retrying": "Đã tự gửi lại 1/3 lần, sẽ thử tiếp lúc HH:MM.",
+          "spent": "Đã tự gửi lại 3/3 lần và dừng. Bấm \"Cập nhật trạng thái Studio\" để thử lại.",
+          "notError": "",
+          "badgeTitle": "Studio trả mã 500\nĐã tự gửi lại 3/3 lần và dừng. Bấm \"Cập nhật trạng thái Studio\" để thử lại.",
+          "badgeText": "Gửi Studio lỗi"
         },
         "errors": []
       },
