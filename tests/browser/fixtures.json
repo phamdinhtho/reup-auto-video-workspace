@@ -1,0 +1,140 @@
+{
+  "/api/edit/status": {
+    "enabled": true,
+    "burn": true,
+    "burn_engine": "overlay",
+    "burn_fonts": [
+      "Arial",
+      "Arial Black",
+      "Verdana",
+      "Tahoma",
+      "Georgia",
+      "Times New Roman",
+      "Trebuchet MS"
+    ]
+  },
+  "/api/dub/status": {
+    "enabled": true,
+    "tts": true,
+    "whisper": false,
+    "model": false,
+    "model_name": "small",
+    "stt_api": false,
+    "languages": [
+      {
+        "code": "vi",
+        "name": "Tiếng Việt"
+      },
+      {
+        "code": "en",
+        "name": "Tiếng Anh"
+      },
+      {
+        "code": "es",
+        "name": "Tiếng Tây Ban Nha"
+      },
+      {
+        "code": "pt",
+        "name": "Tiếng Bồ Đào Nha"
+      },
+      {
+        "code": "id",
+        "name": "Tiếng Indonesia"
+      },
+      {
+        "code": "de",
+        "name": "Tiếng Đức"
+      },
+      {
+        "code": "fr",
+        "name": "Tiếng Pháp"
+      },
+      {
+        "code": "it",
+        "name": "Tiếng Ý"
+      },
+      {
+        "code": "tr",
+        "name": "Tiếng Thổ Nhĩ Kỳ"
+      },
+      {
+        "code": "ru",
+        "name": "Tiếng Nga"
+      },
+      {
+        "code": "ar",
+        "name": "Tiếng Ả Rập"
+      },
+      {
+        "code": "hi",
+        "name": "Tiếng Hindi (Ấn Độ)"
+      },
+      {
+        "code": "th",
+        "name": "Tiếng Thái"
+      },
+      {
+        "code": "ko",
+        "name": "Tiếng Hàn"
+      },
+      {
+        "code": "zh",
+        "name": "Tiếng Trung (giản thể)"
+      },
+      {
+        "code": "ja",
+        "name": "Tiếng Nhật"
+      }
+    ]
+  },
+  "/api/translate/status": {
+    "mode": "claude-cli",
+    "warning": "Không tìm thấy lệnh claude. Cài Claude Code hoặc đặt CLAUDE_BIN là đường dẫn tới file claude. Đang dùng Google Translate (dịch sát chữ).",
+    "genres": [
+      {
+        "code": "movie",
+        "label": "Review phim"
+      },
+      {
+        "code": "animals",
+        "label": "Động vật, thực vật"
+      },
+      {
+        "code": "sport",
+        "label": "Thể thao"
+      },
+      {
+        "code": "vlog",
+        "label": "Vlog đời sống"
+      },
+      {
+        "code": "science",
+        "label": "Khoa học, công nghệ, AI"
+      },
+      {
+        "code": "product",
+        "label": "Review sản phẩm"
+      },
+      {
+        "code": "sales",
+        "label": "Bán hàng, quảng cáo"
+      },
+      {
+        "code": "comedy",
+        "label": "Hài, giải trí"
+      },
+      {
+        "code": "education",
+        "label": "Giáo dục, hướng dẫn"
+      }
+    ]
+  },
+  "/api/studio": {
+    "url": "http://127.0.0.1:8787",
+    "page": "",
+    "targets": [],
+    "reachable": false,
+    "pages": [],
+    "error": "Không kết nối được Studio (127.0.0.1:8787). Hãy chạy Studio trước."
+  }
+}

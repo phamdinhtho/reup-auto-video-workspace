@@ -53,7 +53,7 @@ source .venv/bin/activate
 uvicorn backend.dev:app --reload   # backend.dev = app + phục vụ public/
 ```
 
-Test nằm ở `tests/` (chỉ dùng `unittest` của thư viện chuẩn, chưa phủ hết): `python -m unittest discover -s tests -t .`. Phần còn lại kiểm tra nhanh `detect_platform` và `/api/analyze` bằng `fastapi.testclient`. Việc phân tích video thật cần mạng và có thể bị YouTube chặn.
+Test nằm ở `tests/` (chỉ dùng `unittest` của thư viện chuẩn, chưa phủ hết): `python -m unittest discover -s tests -t .`. Giao diện có bộ kiểm tra riêng trên Chrome thật (`tests/browser/`, cần Node 22+ và Chrome, ~1 phút): `python tests/browser/run.py` (hoặc `BROWSER_TESTS=1` với `unittest`); sau khi đổi/tách file JS dùng `--against <commit trước>` để so với bản cũ. Xem `tests/browser/README.md`. Phần còn lại kiểm tra nhanh `detect_platform` và `/api/analyze` bằng `fastapi.testclient`. Việc phân tích video thật cần mạng và có thể bị YouTube chặn.
 
 ## Không nên làm
 
