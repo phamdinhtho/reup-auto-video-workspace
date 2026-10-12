@@ -117,7 +117,8 @@ const fixtures = JSON.parse(fs.readFileSync(path.join(HERE, "fixtures.json"), "u
 
 const userDir = fs.mkdtempSync(path.join(os.tmpdir(), "clipnest-cdp-"));
 const flags = ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${userDir}`, "--no-first-run",
-  "--no-default-browser-check", "--disable-gpu", "--disable-extensions", "--window-size=1400,1000"];
+  "--no-default-browser-check", "--disable-gpu", "--disable-extensions", "--window-size=1400,1000",
+  "--lang=vi-VN"];                              // ngày giờ, số hiển thị theo locale: cố định để kết quả không đổi giữa các máy
 if (process.getuid && process.getuid() === 0) flags.push("--no-sandbox");
 const chrome = spawn(chromePath, [...flags, "about:blank"], { stdio: "ignore" });
 const exited = new Promise((r) => chrome.once("exit", r));

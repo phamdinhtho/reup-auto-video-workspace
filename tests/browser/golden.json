@@ -4426,8 +4426,8 @@
       "after-toggle": {
         "value": {
           "found": true,
-          "nodes": 748,
-          "html": -731301680,
+          "nodes": 610,
+          "html": -1337952018,
           "state": -462463849,
           "visible": 353,
           "controls": 111
@@ -4435,15 +4435,15 @@
         "errors": []
       },
       "radios-and-selects": {
-        "value": 33,
+        "value": 19,
         "errors": []
       },
       "after-inputs": {
         "value": {
           "found": true,
-          "nodes": 748,
-          "html": -595496305,
-          "state": 1206556305,
+          "nodes": 610,
+          "html": 118152429,
+          "state": -439077256,
           "visible": 145,
           "controls": 111
         },
@@ -4641,7 +4641,7 @@
                 "gender": "Female",
                 "voices": {
                   "vi": "vi-VN-NamMinhNeural",
-                  "en": "en-US-SteffanNeural"
+                  "en": "en-US-GuyNeural"
                 },
                 "rate": 0,
                 "render": false,
@@ -4717,7 +4717,7 @@
                 "gender": "Female",
                 "voices": {
                   "vi": "vi-VN-NamMinhNeural",
-                  "en": "en-US-SteffanNeural"
+                  "en": "en-US-GuyNeural"
                 },
                 "rate": 0,
                 "render": false,
@@ -4794,7 +4794,7 @@
                 "gender": "Female",
                 "voices": {
                   "vi": "vi-VN-NamMinhNeural",
-                  "en": "en-US-SteffanNeural"
+                  "en": "en-US-GuyNeural"
                 },
                 "rate": 0,
                 "render": true,
@@ -4919,7 +4919,7 @@
                 "gender": "Female",
                 "voices": {
                   "vi": "vi-VN-NamMinhNeural",
-                  "en": "en-US-SteffanNeural"
+                  "en": "en-US-GuyNeural"
                 },
                 "rate": 0,
                 "render": true,
@@ -5327,6 +5327,622 @@
       "refresh-form": {
         "value": {
           "state": -427241347
+        },
+        "errors": []
+      }
+    },
+    "library": {
+      "loaded": {
+        "value": {
+          "locale": "vi-VN",
+          "items": 6,
+          "tab": "source",
+          "src": "5",
+          "prod": "1",
+          "cards": 5,
+          "summary": "5 video · 33 KB.",
+          "stats": [
+            "5Video gốc",
+            "4Chưa xử lý",
+            "1Đã xử lý xong",
+            "1Thành phẩm",
+            "43 KBDung lượng"
+          ],
+          "platforms": [
+            "",
+            "Bilibili",
+            "Douyin",
+            "TikTok",
+            "YouTube"
+          ],
+          "channels": [
+            "",
+            "Kênh Ẩm Thực",
+            "nguoidung",
+            "UP chủ",
+            "抖音号"
+          ],
+          "empty": "none",
+          "folderShown": true
+        },
+        "errors": []
+      },
+      "tabs": {
+        "value": {
+          "source": {
+            "cards": 5,
+            "selected": "true",
+            "filesHidden": true,
+            "statusShown": true,
+            "note": "Video tải từ nền tảng về, là n",
+            "summary": "5 video · 33 KB."
+          },
+          "product": {
+            "cards": 1,
+            "selected": "true",
+            "filesHidden": true,
+            "statusShown": false,
+            "note": "Kết quả cuối của các quy trình",
+            "summary": "1 video · 10 KB."
+          },
+          "files": {
+            "cards": 1,
+            "selected": "true",
+            "filesHidden": false,
+            "statusShown": false,
+            "note": "Video tải từ nền tảng về, là n",
+            "summary": "1 video · 10 KB."
+          },
+          "back": 5
+        },
+        "errors": []
+      },
+      "filters": {
+        "value": {
+          "youtube": {
+            "cards": 2,
+            "channels": [
+              "",
+              "Kênh Ẩm Thực"
+            ]
+          },
+          "channel": 2,
+          "platformReset": {
+            "cards": 2,
+            "channel": "Kênh Ẩm Thực"
+          },
+          "status:todo": 1,
+          "status:active": 0,
+          "status:done": 1,
+          "status:error": 0,
+          "status:": 2,
+          "search": 2,
+          "none": {
+            "cards": 0,
+            "empty": "Không có video nào khớp bộ lọc."
+          },
+          "back": 2
+        },
+        "errors": []
+      },
+      "selection": {
+        "value": {
+          "boxes": 2,
+          "start": {
+            "n": 0,
+            "text": "Chọn video để dịch và lồng tiếng hàng loạt",
+            "join": true,
+            "split": true,
+            "process": true,
+            "none": true,
+            "hidden": false
+          },
+          "one": {
+            "n": 1,
+            "text": "Đã chọn 1 video",
+            "join": true,
+            "split": false,
+            "process": false,
+            "none": false,
+            "hidden": false
+          },
+          "two": {
+            "n": 2,
+            "text": "Đã chọn 2 video",
+            "join": false,
+            "split": false,
+            "process": false,
+            "none": false,
+            "hidden": false
+          },
+          "cleared": {
+            "n": 0,
+            "text": "Chọn video để dịch và lồng tiếng hàng loạt",
+            "join": true,
+            "split": true,
+            "process": true,
+            "none": true,
+            "hidden": false
+          },
+          "all": {
+            "n": 2,
+            "text": "Đã chọn 2 video",
+            "join": false,
+            "split": false,
+            "process": false,
+            "none": false,
+            "hidden": false
+          },
+          "end": {
+            "n": 0,
+            "text": "Chọn video để dịch và lồng tiếng hàng loạt",
+            "join": true,
+            "split": true,
+            "process": true,
+            "none": true,
+            "hidden": false
+          }
+        },
+        "errors": []
+      },
+      "studio-bar": {
+        "value": {
+          "syncHidden": false,
+          "pickHidden": true,
+          "pages": []
+        },
+        "errors": []
+      },
+      "player": {
+        "value": {
+          "open": {
+            "open": true,
+            "title": "Video thử số 2: nấu phở bò kiểu Hà Nội",
+            "meta": "Kênh Ẩm Thực · 720p · 4 KB · 2/10/2026",
+            "dl": "/api/library/it02/file?download=1&name=video_thu_so_2_nau_pho_bo_kieu_ha_noi",
+            "link": "https://youtu.be/k2",
+            "src": "/api/library/it02/file",
+            "platform": "youtube"
+          },
+          "closed": {
+            "open": false,
+            "src": null,
+            "item": null
+          },
+          "missingOpens": false
+        },
+        "errors": []
+      },
+      "download-links": {
+        "value": {
+          "video": "/api/library/it06/file?download=1&name=video_thu_so_6_nau_pho_bo_kieu_ha_noi",
+          "audio": "/api/library/it04/file?download=1&track=audio&name=video_thu_so_4_nau_pho_bo_kieu_ha_noi",
+          "splitMeta": "720p · hình + tiếng riêng · 8 KB · 4/10/2026",
+          "meta": "720p · 12 KB · 6/10/2026"
+        },
+        "errors": []
+      },
+      "add-links": {
+        "value": {
+          "parsed": [
+            "https://a.com/x",
+            "http://b.org/y"
+          ],
+          "open": {
+            "open": true,
+            "aria": "true"
+          },
+          "empty": "Chưa có link nào (link phải bắt đầu bằng http:// hoặc https://).",
+          "junk": "Chưa có link nào (link phải bắt đầu bằng http:// hoặc https://).",
+          "closed": {
+            "open": false,
+            "aria": "false"
+          },
+          "row": "Có sẵnĐã có trong kho",
+          "rowErr": "https://x.y/zLỗi thử"
+        },
+        "errors": []
+      },
+      "functions": {
+        "value": {
+          "loadLibrary": true,
+          "fillSelect": true,
+          "renderFilters": true,
+          "visibleItems": true,
+          "renderStats": true,
+          "setTab": true,
+          "renderJobs": true,
+          "itemMeta": true,
+          "summaryOf": true,
+          "groupDetails": true,
+          "renderLibrary": true,
+          "buildCard": true,
+          "studioBadge": true,
+          "sendToStudio": true,
+          "loadStudioPick": true,
+          "itemDownloadHref": true,
+          "downloadItem": true,
+          "deleteItem": true,
+          "openPlayer": true,
+          "closePlayer": true,
+          "updateSelectBar": true,
+          "setLibSelected": true,
+          "mediaToolPost": true,
+          "clearLibSelection": true,
+          "parseLinks": true,
+          "addResultRow": true,
+          "addLinks": true
+        },
+        "errors": []
+      }
+    },
+    "settingsDialog": {
+      "defaults": {
+        "value": {
+          "settings": {
+            "gender": "Male",
+            "rate": 15,
+            "voices": {},
+            "langs": [
+              "vi",
+              "en",
+              "es",
+              "pt",
+              "id",
+              "fr",
+              "ar",
+              "hi",
+              "th"
+            ],
+            "render": true,
+            "burn": false,
+            "srt": true,
+            "fbSrt": false,
+            "genre": "",
+            "styleNote": "",
+            "musicVol": 0.25,
+            "origVol": 0,
+            "duck": true,
+            "review": false,
+            "subStyle": {
+              "font": "Arial",
+              "size": 5.5,
+              "color": "#FFFFFF",
+              "outlineColor": "#000000",
+              "outline": 2,
+              "box": false,
+              "boxColor": "#000000",
+              "boxOpacity": 0.6,
+              "bold": true,
+              "position": "bottom",
+              "margin": 6
+            }
+          },
+          "hash": -1511498604,
+          "stored": null
+        },
+        "errors": []
+      },
+      "open": {
+        "value": {
+          "open": true,
+          "state": 1743871346,
+          "langs": [
+            "1 · Tiếng Việt",
+            "2 · Tiếng Anh",
+            "3 · Tiếng Tây Ban Nha",
+            "4 · Tiếng Bồ Đào Nha",
+            "5 · Tiếng Indonesia",
+            "6 · Tiếng Đức",
+            "7 · Tiếng Pháp",
+            "8 · Tiếng Ý",
+            "9 · Tiếng Thổ Nhĩ Kỳ",
+            "10 · Tiếng Nga",
+            "11 · Tiếng Ả Rập",
+            "12 · Tiếng Hindi (Ấn Độ)",
+            "13 · Tiếng Thái",
+            "14 · Tiếng Hàn",
+            "15 · Tiếng Trung (giản thể)",
+            "16 · Tiếng Nhật"
+          ],
+          "voicesHidden": false,
+          "voiceNote": "",
+          "voiceRows": 16,
+          "cookies": [
+            "YouTubechưa có",
+            "TikTokchưa có",
+            "Facebookchưa có",
+            "Douyinchưa có",
+            "Bilibilichưa có"
+          ],
+          "ckNote": "",
+          "ai": {
+            "provider": "gemini",
+            "baseHidden": false,
+            "note": "Chưa có key: đang dùng Claude CLI hoặc Google Translate."
+          },
+          "genres": [
+            "",
+            "movie",
+            "animals",
+            "sport",
+            "vlog",
+            "science",
+            "product",
+            "sales",
+            "comedy",
+            "education"
+          ],
+          "preview": true
+        },
+        "errors": []
+      },
+      "gender-rate": {
+        "value": {
+          "gender": "Male",
+          "rate": 20,
+          "label": "+20%",
+          "stored": "Male"
+        },
+        "errors": []
+      },
+      "checkboxes": {
+        "value": {
+          "set-render": false,
+          "set-srt": false,
+          "set-fbsrt": true,
+          "set-burn": true,
+          "settings": {
+            "render": false,
+            "srt": false,
+            "fbSrt": true,
+            "burn": true
+          }
+        },
+        "errors": []
+      },
+      "languages": {
+        "value": {
+          "total": 16,
+          "picked": [
+            "vi",
+            "en",
+            "id",
+            "fr",
+            "ar",
+            "hi",
+            "th"
+          ],
+          "afterAll": [
+            "th"
+          ]
+        },
+        "errors": []
+      },
+      "voices": {
+        "value": {
+          "n": 16,
+          "voices": {
+            "vi": "vi-VN-NamMinhNeural"
+          },
+          "fold": {
+            "open": true,
+            "text": "Thu gọn"
+          },
+          "fold2": false
+        },
+        "errors": []
+      },
+      "sub-style": {
+        "value": {
+          "sub": {
+            "font": "Trebuchet MS",
+            "size": 7,
+            "color": "#112233",
+            "outlineColor": "#445566",
+            "outline": 3,
+            "box": true,
+            "boxColor": "#778899",
+            "boxOpacity": 0.4,
+            "bold": false,
+            "position": "top",
+            "margin": 10
+          },
+          "body": {
+            "font": "Trebuchet MS",
+            "size": 7,
+            "color": "#112233",
+            "outline_color": "#445566",
+            "outline": 3,
+            "box": true,
+            "box_color": "#778899",
+            "box_opacity": 0.4,
+            "bold": false,
+            "position": "top",
+            "margin": 10
+          },
+          "boxOpts": false,
+          "sizeLabel": "7%",
+          "stored": {
+            "font": "Trebuchet MS",
+            "size": 7,
+            "color": "#112233",
+            "outlineColor": "#445566",
+            "outline": 3,
+            "box": true,
+            "boxColor": "#778899",
+            "boxOpacity": 0.4,
+            "bold": false,
+            "position": "top",
+            "margin": 10
+          }
+        },
+        "errors": []
+      },
+      "genre-note": {
+        "value": {
+          "options": 10,
+          "settings": {
+            "genre": "movie",
+            "styleNote": "Giữ nguyên tên nhân vật"
+          }
+        },
+        "errors": []
+      },
+      "ai-form": {
+        "value": {
+          "gemini": {
+            "baseHidden": false,
+            "baseLabelHidden": true,
+            "model": "Mặc định: gemini-2.5-flash"
+          },
+          "openai": {
+            "baseHidden": false,
+            "baseLabelHidden": true,
+            "model": "Mặc định: gpt-4o-mini"
+          },
+          "custom": {
+            "baseHidden": false,
+            "baseLabelHidden": false,
+            "model": "Tên model"
+          }
+        },
+        "errors": []
+      },
+      "settings-saved": {
+        "value": {
+          "stored": {
+            "gender": "Male",
+            "rate": 20,
+            "voices": {
+              "vi": "vi-VN-NamMinhNeural"
+            },
+            "langs": [
+              "th"
+            ],
+            "render": false,
+            "burn": true,
+            "srt": false,
+            "fbSrt": true,
+            "genre": "movie",
+            "styleNote": "Giữ nguyên tên nhân vật",
+            "musicVol": 0.25,
+            "origVol": 0,
+            "duck": true,
+            "review": false,
+            "subStyle": {
+              "font": "Trebuchet MS",
+              "size": 7,
+              "color": "#112233",
+              "outlineColor": "#445566",
+              "outline": 3,
+              "box": true,
+              "boxColor": "#778899",
+              "boxOpacity": 0.4,
+              "bold": false,
+              "position": "top",
+              "margin": 10
+            }
+          },
+          "same": true,
+          "hash": 1859319683
+        },
+        "errors": []
+      },
+      "reload-from-storage": {
+        "value": {
+          "same": true,
+          "langs": [
+            "th"
+          ],
+          "gender": "Male"
+        },
+        "errors": []
+      },
+      "reset": {
+        "value": {
+          "settings": {
+            "gender": "Male",
+            "rate": 15,
+            "voices": {},
+            "langs": [
+              "vi",
+              "en",
+              "es",
+              "pt",
+              "id",
+              "fr",
+              "ar",
+              "hi",
+              "th"
+            ],
+            "render": true,
+            "burn": false,
+            "srt": true,
+            "fbSrt": false,
+            "genre": "",
+            "styleNote": "",
+            "musicVol": 0.25,
+            "origVol": 0,
+            "duck": true,
+            "review": false,
+            "subStyle": {
+              "font": "Arial",
+              "size": 5.5,
+              "color": "#FFFFFF",
+              "outlineColor": "#000000",
+              "outline": 2,
+              "box": false,
+              "boxColor": "#000000",
+              "boxOpacity": 0.6,
+              "bold": true,
+              "position": "bottom",
+              "margin": 6
+            }
+          },
+          "hash": -1511498604,
+          "form": 441789492
+        },
+        "errors": []
+      },
+      "close": {
+        "value": {
+          "open": false
+        },
+        "errors": []
+      },
+      "functions": {
+        "value": {
+          "loadSettings": true,
+          "saveSettings": true,
+          "applySettings": true,
+          "voiceLabel": true,
+          "stopSample": true,
+          "playSample": true,
+          "buildSettingsVoices": true,
+          "updateVoicesFold": true,
+          "buildSettingsLangs": true,
+          "subStyleBody": true,
+          "renderSubPreview": true,
+          "syncSubStyleForm": true,
+          "bindSubStyleForm": true,
+          "loadGenres": true,
+          "syncGenreSelects": true,
+          "syncSettingsForm": true,
+          "openSettings": true,
+          "aiStatusText": true,
+          "aiSyncProvider": true,
+          "aiRender": true,
+          "aiRequest": true,
+          "aiRefreshWarning": true,
+          "aiLoad": true,
+          "aiSave": true,
+          "aiTest": true,
+          "aiClear": true,
+          "renderCookies": true,
+          "loadCookies": true,
+          "deleteCookies": true,
+          "clampNum": true
         },
         "errors": []
       }

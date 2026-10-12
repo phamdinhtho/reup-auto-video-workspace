@@ -171,4 +171,121 @@ const edit = {
   ],
 };
 
-export default { schedule, scheduleSave, flow, edit };
+// ---- Trang Kho (pages/library.js): tab, bộ lọc, tìm kiếm, chọn nhiều, trình phát, link tải, dán link
+const LIBH = `
+const all = (sel) => [...document.querySelectorAll(sel)];
+const cards = () => all('#lib-grid .vcard').length;
+const fire = (el, v, ev = 'change') => { el.value = v; el.dispatchEvent(new Event(ev, { bubbles: true })); };
+const tabBtn = (t) => all('.lib-tab').find((b) => b.dataset.tab === t);
+`;
+const libRun = (body) => run(`${LIBH} ${body}`);
+
+const library = {
+  page: "library",
+  steps: [
+    ["loaded", libRun(`return { locale: navigator.language, items: lib.items.length, tab: lib.tab, src: $('lib-count-source').textContent, prod: $('lib-count-product').textContent,
+        cards: cards(), summary: $('lib-summary').textContent, stats: all('#lib-stats .lib-stat').map((t) => t.textContent),
+        platforms: [...$('lib-platform').options].map((o) => o.value), channels: [...$('lib-channel').options].map((o) => o.value),
+        empty: $('lib-empty').style.display, folderShown: $('lib-folder').textContent.length > 0 };`)],
+    ["tabs", libRun(`const out = {};
+        for (const b of all('.lib-tab')) { b.click(); await wait(100);
+          out[b.dataset.tab] = { cards: cards(), selected: b.getAttribute('aria-selected'), filesHidden: $('lib-files').hidden,
+            statusShown: $('lib-status').style.display !== 'none', note: $('lib-tab-note').textContent.slice(0, 30), summary: $('lib-summary').textContent }; }
+        tabBtn('source').click(); await wait(100); out.back = cards(); return out;`)],
+    ["filters", libRun(`const out = {};
+        fire($('lib-platform'), 'YouTube'); await wait(30); out.youtube = { cards: cards(), channels: [...$('lib-channel').options].map((o) => o.value) };
+        fire($('lib-channel'), 'Kênh Ẩm Thực'); await wait(30); out.channel = cards();
+        fire($('lib-platform'), ''); await wait(30); out.platformReset = { cards: cards(), channel: $('lib-channel').value };
+        for (const s of ['todo', 'active', 'done', 'error', '']) { fire($('lib-status'), s); await wait(30); out['status:' + s] = cards(); }
+        fire($('lib-q'), 'phở', 'input'); await wait(30); out.search = cards();
+        fire($('lib-q'), 'zzzz-khong-co', 'input'); await wait(30); out.none = { cards: cards(), empty: $('lib-empty').textContent };
+        fire($('lib-q'), '', 'input'); await wait(30); out.back = cards(); return out;`)],
+    ["selection", libRun(`const boxes = all('#lib-grid .vsel'); const out = { boxes: boxes.length };
+        const bar = () => ({ n: lib.selected.size, text: $('lib-select-count').textContent, join: $('lib-join').disabled, split: $('lib-split').disabled,
+          process: $('lib-process').disabled, none: $('lib-select-none').disabled, hidden: $('lib-select-bar').hidden });
+        out.start = bar(); boxes[0].click(); await wait(20); out.one = bar(); boxes[1].click(); await wait(20); out.two = bar();
+        $('lib-select-none').click(); await wait(20); out.cleared = bar(); $('lib-select-all').click(); await wait(20); out.all = bar();
+        $('lib-select-none').click(); await wait(20); out.end = bar(); return out;`)],
+    ["studio-bar", libRun(`return { syncHidden: $('lib-studio-sync').hidden, pickHidden: $('lib-studio-pick').hidden, pages: [...$('lib-studio-page').options].map((o) => o.value) };`)],
+    ["player", libRun(`const item = lib.items.find((i) => !i.missing && i.platform === 'YouTube'); const out = {};
+        openPlayer(item); await wait(150);
+        out.open = { open: player.open, title: $('lp-title').textContent, meta: $('lp-meta').textContent, dl: $('lp-download').getAttribute('href'),
+          link: $('lp-open').getAttribute('href'), src: lpVideo.getAttribute('src'), platform: player.dataset.platform };
+        closePlayer(); await wait(100); out.closed = { open: player.open, src: lpVideo.getAttribute('src'), item: lp.item };
+        const missing = { ...item, missing: true }; openPlayer(missing); await wait(50); out.missingOpens = player.open; return out;`)],
+    ["download-links", libRun(`const split = lib.items.find((i) => i.split); const one = lib.items[0];
+        return { video: itemDownloadHref(one), audio: itemDownloadHref(split, true), splitMeta: itemMeta(split), meta: itemMeta(one) };`)],
+    ["add-links", libRun(`const out = {};
+        out.parsed = parseLinks('  https://a.com/x  junk\\nhttp://b.org/y https://a.com/x ftp://z\\n');
+        $('lib-add-toggle').click(); await wait(30); out.open = { open: $('lib-add').open, aria: $('lib-add-toggle').getAttribute('aria-expanded') };
+        $('lib-urls').value = ''; $('lib-add-btn').click(); await wait(50); out.empty = $('lib-add-note').textContent;
+        $('lib-urls').value = 'chi co chu khong co link'; $('lib-add-btn').click(); await wait(50); out.junk = $('lib-add-note').textContent;
+        $('lib-add-toggle').click(); await wait(30); out.closed = { open: $('lib-add').open, aria: $('lib-add-toggle').getAttribute('aria-expanded') };
+        out.row = addResultRow({ url: 'https://x.y/z', status: 'exists', title: 'Có sẵn' }).textContent;
+        out.rowErr = addResultRow({ url: 'https://x.y/z', status: 'error', error: 'Lỗi thử' }).textContent; return out;`)],
+    ["functions", libRun(`const names = ['loadLibrary','fillSelect','renderFilters','visibleItems','renderStats','setTab','renderJobs','itemMeta','summaryOf','groupDetails',
+        'renderLibrary','buildCard','studioBadge','sendToStudio','loadStudioPick','itemDownloadHref','downloadItem','deleteItem','openPlayer','closePlayer',
+        'updateSelectBar','setLibSelected','mediaToolPost','clearLibSelection','parseLinks','addResultRow','addLinks'];
+        const out = {}; for (const n of names) out[n] = exists(n); return out;`)],
+  ],
+};
+
+// ---- Hộp Cài đặt (shared/settings.js, nạp ở mọi trang; thử trên trang Tải video)
+const SETH = `
+const all = (sel) => [...document.querySelectorAll(sel)];
+const fire = (el, v, ev = 'input') => { el.value = v; el.dispatchEvent(new Event(ev, { bubbles: true })); };
+const stored = () => { try { return JSON.parse(localStorage.getItem(SETTINGS_KEY)); } catch { return 'ERR'; } };
+const dlg = () => $('settings');
+`;
+const setRun = (body) => run(`${SETH} ${body}`);
+
+const settingsDialog = {
+  page: "download",
+  steps: [
+    ["defaults", setRun(`return { settings: JSON.parse(JSON.stringify(settings)), hash: h(JSON.stringify(settings)), stored: stored() };`)],
+    ["open", setRun(`await openSettings(); await wait(400);
+        return { open: dlg().open, state: formState(dlg()), langs: all('#set-langs label').map((l) => l.textContent.trim()),
+          voicesHidden: $('set-voices').hidden, voiceNote: $('set-voices-note').textContent, voiceRows: all('#set-voices select').length,
+          cookies: all('#ck-list > *').map((e) => e.textContent.trim().slice(0, 60)), ckNote: $('ck-note').textContent,
+          ai: { provider: $('ai-provider').value, baseHidden: $('ai-base').hidden, note: $('ai-note').textContent.slice(0, 60) },
+          genres: all('#set-genre option').map((o) => o.value), preview: !!document.querySelector('#ss-preview, .ss-preview') };`)],
+    ["gender-rate", setRun(`all('input[name="set-gender"]').find((r) => r.value === 'Male').click(); await wait(20);
+        fire($('set-rate'), '20'); await wait(20);
+        return { gender: settings.gender, rate: settings.rate, label: $('set-rate-l').textContent, stored: stored().gender };`)],
+    ["checkboxes", setRun(`const out = {};
+        for (const id of ['set-render', 'set-srt', 'set-fbsrt', 'set-burn']) { const el = $(id); if (!el.disabled) el.click(); await wait(20); out[id] = el.checked; }
+        out.settings = { render: settings.render, srt: settings.srt, fbSrt: settings.fbSrt, burn: settings.burn }; return out;`)],
+    ["languages", setRun(`const cbs = all('#set-langs input'); const out = { total: cbs.length };
+        cbs[2].click(); await wait(20); cbs[3].click(); await wait(20); out.picked = settings.langs.slice();
+        for (const c of cbs.filter((c) => c.checked)) { c.click(); await wait(10); }   // gỡ hết: phải giữ lại ít nhất một
+        out.afterAll = settings.langs.slice(); return out;`)],
+    ["voices", setRun(`const out = {}; const sels = all('#set-voices select'); out.n = sels.length;
+        if (sels.length) { const s = sels[0]; fire(s, s.options[s.options.length - 1].value, 'change'); await wait(30); out.voices = JSON.parse(JSON.stringify(settings.voices)); }
+        $('set-voices-more').click(); await wait(30); out.fold = { open: voicesOpen, text: $('set-voices-more').textContent.trim() };
+        $('set-voices-more').click(); await wait(30); out.fold2 = voicesOpen; return out;`)],
+    ["sub-style", setRun(`fire($('ss-size'), '7'); fire($('ss-outline'), '3'); fire($('ss-margin'), '10'); fire($('ss-color'), '#112233'); fire($('ss-outline-color'), '#445566');
+        $('ss-bold').click(); $('ss-box').click(); await wait(30); fire($('ss-box-color'), '#778899'); fire($('ss-box-opacity'), '0.4');
+        all('input[name="ss-pos"]').find((r) => r.value === 'top').click(); await wait(30);
+        const s = $('ss-font'); fire(s, s.options[s.options.length - 1].value, 'change'); await wait(30);
+        return { sub: JSON.parse(JSON.stringify(settings.subStyle)), body: subStyleBody(), boxOpts: $('ss-box-opts').hidden, sizeLabel: $('ss-size-l').textContent, stored: stored().subStyle };`)],
+    ["genre-note", setRun(`const g = $('set-genre'); const out = { options: g.options.length };
+        if (g.options.length > 1) { fire(g, g.options[1].value, 'change'); await wait(20); }
+        fire($('set-note'), 'Giữ nguyên tên nhân vật', 'input'); await wait(20);
+        out.settings = { genre: settings.genre, styleNote: settings.styleNote }; return out;`)],
+    ["ai-form", setRun(`const sel = $('ai-provider'); const out = {};
+        for (const o of [...sel.options]) { fire(sel, o.value, 'change'); await wait(20);
+          out[o.value] = { baseHidden: $('ai-base').hidden, baseLabelHidden: $('ai-base-l').hidden, model: $('ai-model').placeholder }; }
+        return out;`)],
+    ["settings-saved", setRun(`return { stored: stored(), same: JSON.stringify(stored()) === JSON.stringify(settings), hash: h(JSON.stringify(settings)) };`)],
+    ["reload-from-storage", setRun(`const fresh = loadSettings(); return { same: JSON.stringify(fresh) === JSON.stringify(settings), langs: fresh.langs, gender: fresh.gender };`)],
+    ["reset", setRun(`$('set-reset').click(); await wait(100);
+        return { settings: JSON.parse(JSON.stringify(settings)), hash: h(JSON.stringify(settings)), form: formState(dlg()) };`)],
+    ["close", setRun(`$('set-close').click(); await wait(50); return { open: dlg().open };`)],
+    ["functions", setRun(`const names = ['loadSettings','saveSettings','applySettings','voiceLabel','stopSample','playSample','buildSettingsVoices','updateVoicesFold',
+        'buildSettingsLangs','subStyleBody','renderSubPreview','syncSubStyleForm','bindSubStyleForm','loadGenres','syncGenreSelects','syncSettingsForm','openSettings',
+        'aiStatusText','aiSyncProvider','aiRender','aiRequest','aiRefreshWarning','aiLoad','aiSave','aiTest','aiClear','renderCookies','loadCookies','deleteCookies','clampNum'];
+        const out = {}; for (const n of names) out[n] = exists(n); return out;`)],
+  ],
+};
+
+export default { schedule, scheduleSave, flow, edit, library, settingsDialog };

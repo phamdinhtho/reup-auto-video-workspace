@@ -136,5 +136,113 @@
     "reachable": false,
     "pages": [],
     "error": "Không kết nối được Studio (127.0.0.1:8787). Hãy chạy Studio trước."
+  },
+  "/api/dub/voices": {
+    "vi": [
+      {
+        "name": "vi-VN-HoaiMyNeural",
+        "locale": "vi-VN",
+        "gender": "Female"
+      },
+      {
+        "name": "vi-VN-NamMinhNeural",
+        "locale": "vi-VN",
+        "gender": "Male"
+      }
+    ],
+    "en": [
+      {
+        "name": "en-US-AriaNeural",
+        "locale": "en-US",
+        "gender": "Female"
+      },
+      {
+        "name": "en-US-GuyNeural",
+        "locale": "en-US",
+        "gender": "Male"
+      }
+    ],
+    "es": [],
+    "pt": [],
+    "id": [],
+    "de": [],
+    "fr": [],
+    "it": [],
+    "tr": [],
+    "ru": [],
+    "ar": [],
+    "hi": [],
+    "th": [],
+    "ko": [],
+    "zh": [],
+    "ja": []
+  },
+  "/api/cookies": {
+    "platforms": [
+      {
+        "platform": "YouTube",
+        "source": null,
+        "count": null,
+        "updated_at": null,
+        "file": false
+      },
+      {
+        "platform": "TikTok",
+        "source": null,
+        "count": null,
+        "updated_at": null,
+        "file": false
+      },
+      {
+        "platform": "Facebook",
+        "source": null,
+        "count": null,
+        "updated_at": null,
+        "file": false
+      },
+      {
+        "platform": "Douyin",
+        "source": null,
+        "count": null,
+        "updated_at": null,
+        "file": false
+      },
+      {
+        "platform": "Bilibili",
+        "source": null,
+        "count": null,
+        "updated_at": null,
+        "file": false
+      }
+    ],
+    "browser": null
+  },
+  "/api/translate/config": {
+    "providers": [
+      {
+        "id": "gemini",
+        "label": "Google Gemini",
+        "base": "https://generativelanguage.googleapis.com/v1beta/openai",
+        "model": "gemini-2.5-flash"
+      },
+      {
+        "id": "openai",
+        "label": "OpenAI",
+        "base": "https://api.openai.com/v1",
+        "model": "gpt-4o-mini"
+      },
+      {
+        "id": "custom",
+        "label": "Khác (tương thích OpenAI)",
+        "base": "",
+        "model": ""
+      }
+    ],
+    "configured": false,
+    "source": null,
+    "provider": "gemini",
+    "model": "",
+    "base": "",
+    "has_saved_key": false
   }
 }
