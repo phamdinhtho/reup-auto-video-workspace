@@ -43,6 +43,66 @@ const schedule = {
   ],
 };
 
+// ---- Trang Lịch: dữ liệu mà nút "Lưu" của khung chỉnh sửa gửi đi (waSave) ở nhiều trạng thái form khác nhau, cùng các
+// thông báo kiểm tra hợp lệ. Đây là đầu ra thật của waEditPanel; chặn waSave/toast để không ghi gì lên server.
+const SAVE = `
+if (!window.__hooked) {
+  window.__hooked = true; window.__saved = []; window.__toasts = [];
+  window.waSave = async (id, patch) => { window.__saved.push(JSON.parse(JSON.stringify(patch))); return false; };
+  window.toast = (m) => { window.__toasts.push(String(m)); };
+}
+const P = () => document.querySelector('.wfa-edit');
+const tgl = (text) => {
+  const all = [...P().querySelectorAll('label.check')];
+  return (all.find((l) => l.textContent.trim() === text) || all.find((l) => l.textContent.includes(text))).querySelector('input');
+};
+const set = (el, v) => { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); };
+const flip = async (el) => { el.click(); await wait(20); };
+const ensure = async (text, want) => { const i = tgl(text); if (i.checked !== want && !i.disabled) await flip(i); };
+const langBoxes = () => [...P().querySelectorAll('input[type=checkbox]')].filter((i) => i.value !== 'on' && /^[a-z]{2,3}$/.test(i.value));
+const nameInput = () => P().querySelector('input[aria-label="Tên quy trình"]');
+const doSave = async () => {
+  [...P().querySelectorAll('button')].find((b) => b.textContent.trim() === 'Lưu').click();
+  await wait(100);
+  return { saved: window.__saved.splice(0), toasts: window.__toasts.splice(0) };
+};
+`;
+const saveRun = (body) => run(`${SAVE} ${body}`);
+
+const scheduleSave = {
+  page: "schedule",
+  steps: [
+    ["open-and-save", saveRun(`const id = wa.list[0].id; wa.editing.add(id); wa.open.add(id); waRender(); await wait(500); return await doSave();`)],
+    ["empty-name", saveRun(`set(nameInput(), ''); const r = await doSave(); set(nameInput(), 'Quy trình A'); return r;`)],
+    ["no-language", saveRun(`const on = langBoxes().filter((i) => i.checked); for (const i of on) await flip(i);
+        const r = await doSave(); for (const i of on) await flip(i); return { r, back: langBoxes().filter((i) => i.checked).map((i) => i.value) };`)],
+    ["toggle-everything", saveRun(`const lang = new Set(langBoxes()), studio = tgl('Gửi thành phẩm sang Studio');   // Studio để nguyên: bật lên sẽ chặn lưu
+        for (const c of [...P().querySelectorAll('input[type=checkbox]')]) { if (!lang.has(c) && c !== studio && !c.disabled) await flip(c); }
+        return await doSave();`)],
+    ["selects-and-text", saveRun(`for (const s of [...P().querySelectorAll('select')]) { if (s.options.length > 1) set(s, s.options[s.options.length - 1].value); }
+        set(nameInput(), 'Tên quy trình mới');
+        for (const t of [...P().querySelectorAll('input.text-input[type=text]')]) { if (t !== nameInput()) set(t, 'abc'); }
+        for (const n of [...P().querySelectorAll('input[type=number]')]) set(n, '7');
+        for (const c of [...P().querySelectorAll('input[type=color]')]) set(c, '#336699');
+        return await doSave();`)],
+    ["original-mode", saveRun(`P().querySelector('.wfa-mode input[value=original]').click(); await wait(50); const r = await doSave();
+        P().querySelector('.wfa-mode input[value=dub]').click(); await wait(50); return r;`)],
+    ["regions", saveRun(`await ensure('Dựng lại video có tiếng lồng', true); await ensure('Tự chỉnh sửa video sau khi dựng', true);
+        await ensure('Che các vùng cố định', true);
+        const add = () => [...P().querySelectorAll('.wfa-regions button')].find((b) => b.textContent.includes('Thêm vùng'));
+        add().click(); await wait(20); add().click(); await wait(20);
+        const first = P().querySelectorAll('.wfa-regions .wfa-row')[0].querySelectorAll('input[type=number]');
+        set(first[0], '10'); set(first[2], '30');
+        return { rows: P().querySelectorAll('.wfa-regions .wfa-row').length, ...(await doSave()) };`)],
+    ["studio-without-page", saveRun(`await ensure('Lưu video thành phẩm vào Kho', true); await ensure('Gửi thành phẩm sang Studio', true); return await doSave();`)],
+    ["studio-with-page", saveRun(`const sel = [...P().querySelectorAll('.fgroup')].find((g) => g.textContent.includes('Page đích')).querySelector('select');
+        const op = document.createElement('option'); op.value = 'pagethu'; op.textContent = 'pagethu'; sel.appendChild(op); set(sel, 'pagethu');
+        await ensure('Facebook Reels', true); await ensure('YouTube', false);
+        return await doSave();`)],
+    ["studio-without-product", saveRun(`await ensure('Lưu video thành phẩm vào Kho', false); return await doSave();`)],
+  ],
+};
+
 // ---- Trang Quy trình: hàng đợi Kho, bộ lọc, tìm kiếm, form, đọc tuỳ chọn (pages/flow/)
 const flow = {
   page: "flow",
@@ -111,4 +171,4 @@ const edit = {
   ],
 };
 
-export default { schedule, flow, edit };
+export default { schedule, scheduleSave, flow, edit };

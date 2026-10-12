@@ -4447,6 +4447,580 @@
         "errors": []
       }
     },
+    "scheduleSave": {
+      "open-and-save": {
+        "value": {
+          "saved": [
+            {
+              "name": "Quy trình A",
+              "options": {
+                "mode": "dub",
+                "langs": [
+                  "vi",
+                  "en"
+                ],
+                "gender": "Female",
+                "voices": null,
+                "rate": 0,
+                "render": true,
+                "export_srt": true,
+                "burn_subs": false,
+                "srt_facebook": false,
+                "sub_style": {
+                  "font": "Arial",
+                  "size": 5.5,
+                  "color": "#FFFFFF",
+                  "outline_color": "#000000",
+                  "outline": 2,
+                  "box": false,
+                  "box_color": "#000000",
+                  "box_opacity": 0.6,
+                  "bold": true,
+                  "position": "bottom",
+                  "margin": 6
+                },
+                "genre": null,
+                "style_note": null,
+                "orig_volume": 0,
+                "duck": true,
+                "vi_keep": true,
+                "vi_default": null,
+                "src_lang": null,
+                "hard_subs": false,
+                "hard_sub_lang": null,
+                "cover": null,
+                "auto_edit": null,
+                "save_product": true,
+                "studio": null
+              },
+              "sources": [
+                "YouTube"
+              ],
+              "limit": 5,
+              "crawl": {
+                "profiles": [
+                  "pr1"
+                ],
+                "limit": 10
+              },
+              "schedule": {
+                "mode": "interval",
+                "every_hours": 6,
+                "at": "08:00",
+                "enabled": false
+              }
+            }
+          ],
+          "toasts": []
+        },
+        "errors": []
+      },
+      "empty-name": {
+        "value": {
+          "saved": [],
+          "toasts": [
+            "Tên quy trình không được để trống"
+          ]
+        },
+        "errors": []
+      },
+      "no-language": {
+        "value": {
+          "r": {
+            "saved": [],
+            "toasts": [
+              "Hãy chọn ít nhất một ngôn ngữ"
+            ]
+          },
+          "back": [
+            "vi",
+            "en"
+          ]
+        },
+        "errors": []
+      },
+      "toggle-everything": {
+        "value": {
+          "saved": [
+            {
+              "name": "Quy trình A",
+              "options": {
+                "mode": "dub",
+                "langs": [
+                  "vi",
+                  "en"
+                ],
+                "gender": "Female",
+                "voices": null,
+                "rate": 0,
+                "render": false,
+                "export_srt": false,
+                "burn_subs": false,
+                "srt_facebook": false,
+                "sub_style": {
+                  "font": "Arial",
+                  "size": 5.5,
+                  "color": "#FFFFFF",
+                  "outline_color": "#000000",
+                  "outline": 2,
+                  "box": true,
+                  "box_color": "#000000",
+                  "box_opacity": 0.6,
+                  "bold": false,
+                  "position": "bottom",
+                  "margin": 6
+                },
+                "genre": null,
+                "style_note": null,
+                "orig_volume": 0.2,
+                "duck": false,
+                "vi_keep": false,
+                "vi_default": null,
+                "src_lang": null,
+                "hard_subs": true,
+                "hard_sub_lang": null,
+                "cover": null,
+                "auto_edit": null,
+                "save_product": false,
+                "studio": null
+              },
+              "sources": [
+                "Bilibili",
+                "ClipNest",
+                "Douyin",
+                "TikTok",
+                "Bilibili/UP chủ",
+                "ClipNest/Thành phẩm: Quy trình A",
+                "Douyin/抖音号",
+                "TikTok/nguoidung",
+                "YouTube/Kênh Ẩm Thực"
+              ],
+              "limit": 5,
+              "crawl": {
+                "profiles": [],
+                "limit": 10
+              },
+              "schedule": {
+                "mode": "interval",
+                "every_hours": 6,
+                "at": "08:00",
+                "enabled": false
+              }
+            }
+          ],
+          "toasts": []
+        },
+        "errors": []
+      },
+      "selects-and-text": {
+        "value": {
+          "saved": [
+            {
+              "name": "Tên quy trình mới",
+              "options": {
+                "mode": "dub",
+                "langs": [
+                  "vi",
+                  "en"
+                ],
+                "gender": "Female",
+                "voices": {
+                  "vi": "vi-VN-NamMinhNeural",
+                  "en": "en-US-SteffanNeural"
+                },
+                "rate": 0,
+                "render": false,
+                "export_srt": false,
+                "burn_subs": false,
+                "srt_facebook": false,
+                "sub_style": {
+                  "font": "Trebuchet MS",
+                  "size": 5.5,
+                  "color": "#336699",
+                  "outline_color": "#336699",
+                  "outline": 2,
+                  "box": true,
+                  "box_color": "#336699",
+                  "box_opacity": 0.6,
+                  "bold": false,
+                  "position": "top",
+                  "margin": 6
+                },
+                "genre": "education",
+                "style_note": "abc",
+                "orig_volume": 0.2,
+                "duck": false,
+                "vi_keep": false,
+                "vi_default": "en",
+                "src_lang": "yue",
+                "hard_subs": true,
+                "hard_sub_lang": "yue",
+                "cover": null,
+                "auto_edit": null,
+                "save_product": false,
+                "studio": null
+              },
+              "sources": [
+                "Bilibili",
+                "ClipNest",
+                "Douyin",
+                "TikTok",
+                "Bilibili/UP chủ",
+                "ClipNest/Thành phẩm: Quy trình A",
+                "Douyin/抖音号",
+                "TikTok/nguoidung",
+                "YouTube/Kênh Ẩm Thực"
+              ],
+              "limit": 50,
+              "crawl": {
+                "profiles": [],
+                "limit": 50
+              },
+              "schedule": {
+                "mode": "after_crawl",
+                "every_hours": 48,
+                "at": "08:00",
+                "enabled": false
+              }
+            }
+          ],
+          "toasts": []
+        },
+        "errors": []
+      },
+      "original-mode": {
+        "value": {
+          "saved": [
+            {
+              "name": "Tên quy trình mới",
+              "options": {
+                "mode": "original",
+                "langs": [
+                  "vi",
+                  "en"
+                ],
+                "gender": "Female",
+                "voices": {
+                  "vi": "vi-VN-NamMinhNeural",
+                  "en": "en-US-SteffanNeural"
+                },
+                "rate": 0,
+                "render": false,
+                "export_srt": false,
+                "burn_subs": false,
+                "srt_facebook": false,
+                "sub_style": {
+                  "font": "Trebuchet MS",
+                  "size": 5.5,
+                  "color": "#336699",
+                  "outline_color": "#336699",
+                  "outline": 2,
+                  "box": true,
+                  "box_color": "#336699",
+                  "box_opacity": 0.6,
+                  "bold": false,
+                  "position": "top",
+                  "margin": 6
+                },
+                "genre": "education",
+                "style_note": "abc",
+                "orig_volume": 0.2,
+                "duck": false,
+                "vi_keep": false,
+                "vi_default": "en",
+                "src_lang": "yue",
+                "hard_subs": true,
+                "hard_sub_lang": "yue",
+                "cover": null,
+                "auto_edit": null,
+                "save_product": false,
+                "studio": null
+              },
+              "sources": [
+                "Bilibili",
+                "ClipNest",
+                "Douyin",
+                "TikTok",
+                "Bilibili/UP chủ",
+                "ClipNest/Thành phẩm: Quy trình A",
+                "Douyin/抖音号",
+                "TikTok/nguoidung",
+                "YouTube/Kênh Ẩm Thực"
+              ],
+              "limit": 50,
+              "crawl": {
+                "profiles": [],
+                "limit": 50
+              },
+              "schedule": {
+                "mode": "after_crawl",
+                "every_hours": 48,
+                "at": "08:00",
+                "enabled": false
+              }
+            }
+          ],
+          "toasts": []
+        },
+        "errors": []
+      },
+      "regions": {
+        "value": {
+          "rows": 2,
+          "saved": [
+            {
+              "name": "Tên quy trình mới",
+              "options": {
+                "mode": "dub",
+                "langs": [
+                  "vi",
+                  "en"
+                ],
+                "gender": "Female",
+                "voices": {
+                  "vi": "vi-VN-NamMinhNeural",
+                  "en": "en-US-SteffanNeural"
+                },
+                "rate": 0,
+                "render": true,
+                "export_srt": false,
+                "burn_subs": false,
+                "srt_facebook": false,
+                "sub_style": {
+                  "font": "Trebuchet MS",
+                  "size": 5.5,
+                  "color": "#336699",
+                  "outline_color": "#336699",
+                  "outline": 2,
+                  "box": true,
+                  "box_color": "#336699",
+                  "box_opacity": 0.6,
+                  "bold": false,
+                  "position": "top",
+                  "margin": 6
+                },
+                "genre": "education",
+                "style_note": "abc",
+                "orig_volume": 0.2,
+                "duck": false,
+                "vi_keep": false,
+                "vi_default": "en",
+                "src_lang": "yue",
+                "hard_subs": true,
+                "hard_sub_lang": "yue",
+                "cover": {
+                  "mode": "blur",
+                  "position": "top",
+                  "height": 0.16
+                },
+                "auto_edit": {
+                  "trim_start": 7,
+                  "trim_end": 7,
+                  "logo": {
+                    "position": "br",
+                    "size": 15,
+                    "opacity": 1
+                  },
+                  "watermark": {
+                    "text": "abc",
+                    "font": "Trebuchet MS",
+                    "color": "#336699",
+                    "outline_color": "#000000",
+                    "outline": 2,
+                    "bold": true,
+                    "x": 0.96,
+                    "y": 0.05,
+                    "size": 25,
+                    "opacity": 0.8
+                  },
+                  "regions": [
+                    {
+                      "x": 0.1,
+                      "y": 0.02,
+                      "w": 0.3,
+                      "h": 0.1,
+                      "mode": "blur"
+                    },
+                    {
+                      "x": 0.02,
+                      "y": 0.02,
+                      "w": 0.2,
+                      "h": 0.1,
+                      "mode": "blur"
+                    }
+                  ]
+                },
+                "save_product": false,
+                "studio": null
+              },
+              "sources": [
+                "Bilibili",
+                "ClipNest",
+                "Douyin",
+                "TikTok",
+                "Bilibili/UP chủ",
+                "ClipNest/Thành phẩm: Quy trình A",
+                "Douyin/抖音号",
+                "TikTok/nguoidung",
+                "YouTube/Kênh Ẩm Thực"
+              ],
+              "limit": 50,
+              "crawl": {
+                "profiles": [],
+                "limit": 50
+              },
+              "schedule": {
+                "mode": "after_crawl",
+                "every_hours": 48,
+                "at": "08:00",
+                "enabled": false
+              }
+            }
+          ],
+          "toasts": []
+        },
+        "errors": []
+      },
+      "studio-without-page": {
+        "value": {
+          "saved": [],
+          "toasts": [
+            "Hãy chọn page đích ở mục Gửi sang Studio"
+          ]
+        },
+        "errors": []
+      },
+      "studio-with-page": {
+        "value": {
+          "saved": [
+            {
+              "name": "Tên quy trình mới",
+              "options": {
+                "mode": "dub",
+                "langs": [
+                  "vi",
+                  "en"
+                ],
+                "gender": "Female",
+                "voices": {
+                  "vi": "vi-VN-NamMinhNeural",
+                  "en": "en-US-SteffanNeural"
+                },
+                "rate": 0,
+                "render": true,
+                "export_srt": false,
+                "burn_subs": false,
+                "srt_facebook": false,
+                "sub_style": {
+                  "font": "Trebuchet MS",
+                  "size": 5.5,
+                  "color": "#336699",
+                  "outline_color": "#336699",
+                  "outline": 2,
+                  "box": true,
+                  "box_color": "#336699",
+                  "box_opacity": 0.6,
+                  "bold": false,
+                  "position": "top",
+                  "margin": 6
+                },
+                "genre": "education",
+                "style_note": "abc",
+                "orig_volume": 0.2,
+                "duck": false,
+                "vi_keep": false,
+                "vi_default": "en",
+                "src_lang": "yue",
+                "hard_subs": true,
+                "hard_sub_lang": "yue",
+                "cover": {
+                  "mode": "blur",
+                  "position": "top",
+                  "height": 0.16
+                },
+                "auto_edit": {
+                  "trim_start": 7,
+                  "trim_end": 7,
+                  "logo": {
+                    "position": "br",
+                    "size": 15,
+                    "opacity": 1
+                  },
+                  "watermark": {
+                    "text": "abc",
+                    "font": "Trebuchet MS",
+                    "color": "#336699",
+                    "outline_color": "#000000",
+                    "outline": 2,
+                    "bold": true,
+                    "x": 0.96,
+                    "y": 0.05,
+                    "size": 25,
+                    "opacity": 0.8
+                  },
+                  "regions": [
+                    {
+                      "x": 0.1,
+                      "y": 0.02,
+                      "w": 0.3,
+                      "h": 0.1,
+                      "mode": "blur"
+                    },
+                    {
+                      "x": 0.02,
+                      "y": 0.02,
+                      "w": 0.2,
+                      "h": 0.1,
+                      "mode": "blur"
+                    }
+                  ]
+                },
+                "save_product": true,
+                "studio": {
+                  "page": "pagethu",
+                  "targets": [
+                    "facebook"
+                  ]
+                }
+              },
+              "sources": [
+                "Bilibili",
+                "ClipNest",
+                "Douyin",
+                "TikTok",
+                "Bilibili/UP chủ",
+                "ClipNest/Thành phẩm: Quy trình A",
+                "Douyin/抖音号",
+                "TikTok/nguoidung",
+                "YouTube/Kênh Ẩm Thực"
+              ],
+              "limit": 50,
+              "crawl": {
+                "profiles": [],
+                "limit": 50
+              },
+              "schedule": {
+                "mode": "after_crawl",
+                "every_hours": 48,
+                "at": "08:00",
+                "enabled": false
+              }
+            }
+          ],
+          "toasts": []
+        },
+        "errors": []
+      },
+      "studio-without-product": {
+        "value": {
+          "saved": [],
+          "toasts": [
+            "Gửi sang Studio cần bật lưu video thành phẩm vào Kho"
+          ]
+        },
+        "errors": []
+      }
+    },
     "flow": {
       "queue-loaded": {
         "value": {
