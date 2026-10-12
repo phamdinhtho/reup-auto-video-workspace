@@ -41,6 +41,7 @@ PUBLISH_STATUSES = ("sent", "partial", "published", "error")   # dấu gửi san
 FLOW_STATUSES = ("running", "paused", "done", "error")   # dấu quy trình lồng tiếng của một mục; không có dấu = chưa xử lý
 
 _index_lock = threading.Lock()
+_index_cache: tuple | None = None   # (chữ ký file, các mục, theo mã, theo khoá): bản chụp CHỈ ĐỌC cho hàm tra cứu
 _jobs: dict = {}              # job_id -> {status, percent, url, key, title, item, error, cancel}
 _jobs_lock = threading.Lock()
 _slots = threading.Semaphore(LIBRARY_PARALLEL)
@@ -91,6 +92,32 @@ def _load_index() -> list:
         _migrate_legacy(items)
         _save_index(items)
     return items
+
+
+def _index_sig() -> tuple | None:
+    try:
+        st = INDEX_FILE.stat()
+        return st.st_mtime_ns, st.st_size
+    except OSError:
+        return None
+
+
+def _snapshot() -> tuple:
+    """(các mục, theo mã, theo khoá) của chỉ mục, dùng lại tới khi file đổi (kể cả sửa tay bên ngoài). Gọi khi đang
+    giữ _index_lock. Dict trong đó dùng chung giữa các lần gọi nên chỉ đọc; muốn sửa thì dùng _load_index() (bản mới)."""
+    global _index_cache
+    sig = _index_sig()
+    if _index_cache and sig is not None and _index_cache[0] == sig:
+        return _index_cache[1:]
+    items = _load_index()
+    by_id: dict = {}
+    by_key: dict = {}
+    for i in items:
+        by_id.setdefault(i.get("id"), i)                  # trùng mã thì lấy mục đầu, như tra tuần tự trước đây
+        by_key.setdefault(i.get("key"), []).append(i)
+    sig = _index_sig()                                    # sau _load_index vì nó có thể di chuyển file và ghi lại chỉ mục
+    _index_cache = (sig, items, by_id, by_key) if sig is not None else None
+    return items, by_id, by_key
 
 
 # ---------------------------------------------------------------- tên thư mục / file
@@ -148,6 +175,8 @@ def _migrate_legacy(items: list) -> None:
 
 
 def _save_index(items: list) -> None:
+    global _index_cache
+    _index_cache = None                                   # bỏ bản chụp cũ, kể cả khi ghi dở
     write_json(INDEX_FILE, items, "chỉ mục kho", "thư mục kho")
 
 
@@ -363,29 +392,35 @@ def source_path(item_id: str, track: str = "video") -> tuple:
 
 
 def list_items() -> list:
+    """Các mục, mới nhất trước. Dict dùng chung với bản chụp chỉ mục nên người gọi không được sửa."""
     with _index_lock:
-        items = _load_index()
+        items, _, _ = _snapshot()
     return sorted(items, key=lambda i: i.get("added_at") or "", reverse=True)
 
 
 def get_item(item_id: str) -> dict | None:
+    """Một mục theo mã (dict dùng chung, chỉ đọc); muốn sửa thì đi qua hàm ghi của kho như set_flow."""
     with _index_lock:
-        return next((i for i in _load_index() if i.get("id") == item_id), None)
+        return _snapshot()[1].get(item_id)
 
 
 def find_by_key(key: str) -> dict | None:
     with _index_lock:
-        return next((i for i in _load_index() if i.get("key") == key and _file_path(i).is_file()), None)
+        return next((i for i in _snapshot()[2].get(key, ()) if _file_path(i).is_file()), None)
 
 
 def check_urls(urls: list) -> dict:
     """{url: id} cho các link đã có file trong kho."""
-    with _index_lock:
-        by_key = {i["key"]: i["id"] for i in _load_index() if _file_path(i).is_file()}
     out = {}
-    for url in urls[:CHECK_MAX_URLS]:
-        if isinstance(url, str) and (found := by_key.get(video_key(url))):
-            out[url] = found
+    with _index_lock:
+        by_key = _snapshot()[2]
+        for url in urls[:CHECK_MAX_URLS]:
+            if not isinstance(url, str):
+                continue
+            # nhiều mục cùng khoá thì lấy mục sau cùng còn file, như trước đây
+            found = next((i for i in reversed(by_key.get(video_key(url), ())) if _file_path(i).is_file()), None)
+            if found:
+                out[url] = found["id"]
     return out
 
 
