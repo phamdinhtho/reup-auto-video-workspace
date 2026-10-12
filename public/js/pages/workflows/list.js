@@ -1,0 +1,314 @@
+// Quy trình theo lịch: danh sách quy trình và từng dòng (waRow, waBody, waRender).
+function waChip(text, title) {
+  const c = document.createElement("span");
+  c.className = "wfa-chip";
+  c.textContent = text;
+  if (title) c.title = title;
+  return c;
+}
+
+// Mục gập: tiêu đề + danh sách dòng { text, sub, badge }
+function waDetails(title, rows, emptyText) {
+  const d = document.createElement("details");
+  d.className = "wfa-more";
+  const sum = document.createElement("summary");
+  sum.textContent = title;
+  d.appendChild(sum);
+  const list = document.createElement("div");
+  list.className = "wfa-list";
+  if (!rows.length) {
+    const e = document.createElement("div");
+    e.className = "hint";
+    e.textContent = emptyText;
+    list.appendChild(e);
+  }
+  for (const r of rows) {
+    const row = document.createElement("div");
+    row.className = "wfa-li";
+    const t = document.createElement("div");
+    t.className = "wfa-li-t";
+    const n = document.createElement("span");
+    n.textContent = r.text;
+    t.appendChild(n);
+    if (r.sub) {
+      const sm = document.createElement("small");
+      sm.textContent = r.sub;
+      t.appendChild(sm);
+    }
+    row.appendChild(t);
+    if (r.badge) {
+      const bd = document.createElement("span");
+      bd.className = "flow-badge";
+      bd.dataset.state = r.state || "none";
+      bd.textContent = r.badge;
+      row.appendChild(bd);
+    }
+    list.appendChild(row);
+  }
+  d.appendChild(list);
+  return d;
+}
+
+function waFieldRow(k, node) {
+  const f = document.createElement("div");
+  f.className = "wfa-src-info";
+  const a = document.createElement("span");
+  a.className = "wfa-k";
+  a.textContent = k;
+  f.append(a, node);
+  return f;
+}
+
+function waBtn(text, cls, fn, icon) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = `btn small ${cls}`.trim();
+  if (icon) b.appendChild(iconEl(icon));
+  b.appendChild(document.createTextNode(text));
+  b.addEventListener("click", (ev) => { ev.stopPropagation(); fn(ev); });
+  return b;
+}
+
+// Phần mở rộng của một dòng: chuỗi các bước, tuỳ chọn, video sẽ chạy, lần chạy, khung sửa
+function waBody(w) {
+  const body = document.createElement("div");
+  body.className = "wfa";
+  const o = w.options || {};
+  const st = w.stats || { total: 0, pending: 0, fresh: 0, retry: 0, done: 0, active: 0, failed: 0 };
+  const cr = (w.crawl && w.crawl.profiles) || [];
+
+  /* Chuỗi bước của quy trình, đúng thứ tự chạy */
+  const flow = document.createElement("ol");
+  flow.className = "wfa-steps";
+  const editParts = o.auto_edit
+    ? [o.auto_edit.trim_start || o.auto_edit.trim_end ? "cắt đầu/cuối" : "", o.auto_edit.logo ? "logo" : "", o.auto_edit.watermark ? "watermark" : "",
+       (o.auto_edit.regions || []).length ? `che ${o.auto_edit.regions.length} vùng` : ""].filter(Boolean)
+    : [];
+  const langs = o.langs || [];
+  const label = (l) => (typeof langLabel === "function" ? langLabel(l) : l);
+  const orig = o.mode === "original";
+  const studioStep = o.studio && o.save_product !== false
+    ? [["Gửi sang Studio", `${o.studio.page} · ${o.studio.targets.map((t) => (t === "facebook" ? "Facebook" : "YouTube")).join(" + ")} · chờ bạn duyệt rồi đăng`]] : [];
+  const steps = orig ? [
+    ["Lấy video", cr.length ? `${cr.map((p) => p.name).join(", ")} · ${w.crawl.limit} video mới nhất mỗi kênh` : "Dùng video có sẵn trong Kho"],
+    ["Chọn video", `${w.sources.length || cr.length ? "Theo nguồn đã chọn" : "Cả Kho"} · chưa xử lý thành công · tối đa ${w.limit} video mỗi lần`],
+    ["Giữ video gốc", "Không dịch, không lồng tiếng, không render lại"],
+    ["Chỉnh sửa tự động", o.auto_edit ? (editParts.join(", ") || "bật") : "Không"],
+    ["Lưu thành phẩm", o.save_product !== false ? "Video gốc vào Kho (ClipNest / Thành phẩm)" : "Chỉ đánh dấu đã tải, không lưu bản sao"],
+    ...studioStep,
+  ] : [
+    ["Lấy video", cr.length ? `${cr.map((p) => p.name).join(", ")} · ${w.crawl.limit} video mới nhất mỗi kênh` : "Dùng video có sẵn trong Kho"],
+    ["Chọn video", `${w.sources.length || cr.length ? "Theo nguồn đã chọn" : "Cả Kho"} · chưa xử lý thành công · tối đa ${w.limit} video mỗi lần`],
+    ["Dịch và lồng tiếng", `${langs.length} ngôn ngữ (${langs.slice(0, 4).map((l) => l.toUpperCase()).join(", ")}${langs.length > 4 ? `, +${langs.length - 4}` : ""}) · ${o.gender === "Male" ? "giọng nam" : "giọng nữ"}${o.rate ? ` · tốc độ ${o.rate > 0 ? "+" : ""}${o.rate}%` : ""}${o.src_lang ? ` · video gốc: ${label(o.src_lang)}` : ""}`],
+    ["Dựng video", o.render ? [o.hard_subs ? (o.cover ? "che phụ đề gốc" : "giữ phụ đề gốc") : "", o.burn_subs ? "in phụ đề mới" : "", "xuất mp4"].filter(Boolean).join(" · ") : "Không dựng video (chỉ mp3 + phụ đề)"],
+    ["Chỉnh sửa tự động", o.render && o.auto_edit ? (editParts.join(", ") || "bật") : "Không"],
+    ["Lưu thành phẩm", o.render && o.save_product !== false ? "Vào Kho (ClipNest / Thành phẩm)" : "Không lưu vào Kho"],
+    ...studioStep,
+  ];
+  const STEP_ICONS = { "Lấy video": "ui-download", "Chọn video": "ui-filter", "Dịch và lồng tiếng": "ui-globe", "Dựng video": "ui-film",
+                       "Chỉnh sửa tự động": "ui-scissors", "Lưu thành phẩm": "ui-package", "Giữ video gốc": "ui-archive", "Gửi sang Studio": "ui-upload" };
+  for (const [t, d] of steps) {
+    const li = document.createElement("li");
+    const b = document.createElement("b");
+    b.append(iconEl(STEP_ICONS[t] || "ui-check", "step-ico"), document.createTextNode(t));
+    const sm = document.createElement("span");
+    sm.textContent = d;
+    li.append(b, sm);
+    flow.appendChild(li);
+  }
+  body.appendChild(flow);
+
+  if (w.schedule.enabled && w.schedule.mode === "after_crawl") {
+    const warn = document.createElement("div");
+    warn.className = "wfa-warnline";
+    warn.textContent = "Quy trình này chạy sau khi \"Chỉ lấy video về Kho\" (mục cuối trang) lấy xong. Đổi sang lịch riêng ở Chỉnh sửa → Nguồn video và lịch nếu muốn nó tự lấy video.";
+    body.appendChild(warn);
+  }
+
+  const stats = document.createElement("div");
+  stats.className = "wfa-stats";
+  const stat = (n, text, tone) => {
+    const t = document.createElement("div");
+    t.className = "wfa-stat";
+    if (tone) t.dataset.tone = tone;
+    const v = document.createElement("b");
+    v.textContent = String(n);
+    const l = document.createElement("span");
+    l.textContent = text;
+    t.append(v, l);
+    return t;
+  };
+  stats.append(stat(st.pending, st.retry ? `chờ xử lý (${st.retry} lỗi thử lại)` : "chờ xử lý", st.pending ? "todo" : ""),
+               stat(st.done, "đã xong", st.done ? "ok" : ""), stat(st.active, "đang xử lý"), stat(st.failed, "lỗi quá số lần", st.failed ? "err" : ""));
+  body.appendChild(stats);
+
+  body.appendChild(waDetails(
+    `Video sẽ xử lý ở lần chạy tới (${(w.next || []).length}${st.pending > (w.next || []).length ? ` trên ${st.pending}` : ""})`,
+    (w.next || []).map((n) => ({
+      text: n.title || "(Không có tiêu đề)",
+      sub: [n.platform, n.channel, n.duration ? formatDuration(n.duration) : "", n.retry && n.error ? n.error : ""].filter(Boolean).join(" · "),
+      badge: n.retry ? `Lỗi · thử lại ${n.attempts}/${w.max_attempts || 3}` : "Chưa xử lý", state: n.retry ? "error" : "none",
+    })),
+    "Không có video nào chờ xử lý khớp nguồn này. Chỉ lấy video đã có file trong Kho và chưa xử lý thành công (chưa chạy, hoặc lỗi thì thử lại tối đa " + (w.max_attempts || 3) + " lần).",
+  ));
+  body.appendChild(waDetails(
+    `Kênh trong Kho khớp nguồn (${(w.channels || []).length})`,
+    (w.channels || []).map((c) => ({ text: `${c.platform} / ${c.channel}`, sub: `${c.total} video · ${c.done} đã xong · ${c.pending} chờ xử lý` })),
+    "Chưa có video nào trong Kho khớp nguồn này.",
+  ));
+  body.appendChild(waDetails(
+    `Lịch sử chạy (${(w.history || []).length})`,
+    (w.history || []).map((h) => ({
+      text: `${timeLabel(h.started_at)} · ${h.trigger === "auto" ? "tự động" : "thủ công"}`,
+      sub: `${WA_STATUS[h.status] || h.status} · xong ${h.ok}${h.failed ? `, lỗi ${h.failed}` : ""}${h.skipped ? `, bỏ qua ${h.skipped}` : ""}${(h.crawl || []).length ? ` · lấy video từ ${h.crawl.length} kênh` : ""}`,
+    })),
+    "Chưa có lần chạy nào.",
+  ));
+
+  const run = waRunBlock(w);
+  if (run) body.appendChild(run);
+  if (wa.editing.has(w.id)) body.appendChild(waEditPanel(w));
+  return body;
+}
+
+function waCell(row, label, node, cls) {
+  const td = document.createElement("td");
+  td.dataset.label = label;
+  if (cls) td.className = cls;
+  if (typeof node === "string") td.textContent = node; else if (node) td.appendChild(node);
+  row.appendChild(td);
+  return td;
+}
+
+// Một quy trình = một dòng bảng; bấm dòng để mở chi tiết ngay bên dưới
+function waRow(w) {
+  const running = !!w.run && w.run.status === "running";
+  const st = w.stats || {};
+  const cr = (w.crawl && w.crawl.profiles) || [];
+  const open = wa.open.has(w.id) || wa.editing.has(w.id);
+  const tr = document.createElement("tr");
+  tr.className = "wa-row" + (open ? " is-open" : "");
+  tr.tabIndex = 0;
+  tr.setAttribute("aria-expanded", String(open));
+  const toggle = () => { if (wa.open.has(w.id)) { wa.open.delete(w.id); wa.editing.delete(w.id); } else wa.open.add(w.id); waRender(); };
+  tr.addEventListener("click", toggle);
+  tr.addEventListener("keydown", (e) => { if (e.target === tr && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); toggle(); } });
+
+  const o = w.options || {};
+  const nameBox = document.createElement("div");
+  const nm = document.createElement("b");
+  nm.textContent = w.name;
+  const sum = document.createElement("small");
+  sum.textContent = o.mode === "original"
+    ? `Giữ video gốc${o.auto_edit ? " + chỉnh sửa" : ""}${o.save_product !== false ? " · lưu Kho" : ""}`
+    : `${(o.langs || []).length} ngôn ngữ · ${o.render ? (o.auto_edit ? "xuất + chỉnh sửa" : "xuất video") : "chỉ mp3"}${o.render && o.save_product !== false ? " · lưu Kho" : ""}`;
+  nameBox.append(nm, sum);
+  waCell(tr, "Quy trình", nameBox, "wa-name");
+
+  const src = cr.length ? `Lấy từ: ${cr.map((p) => p.name).join(", ")}` : w.sources.length ? w.sources.map((x) => x.replace("/", " / ")).join(", ") : "Cả Kho";
+  waCell(tr, "Nguồn", src, "wa-src");
+  waCell(tr, "Lịch", waScheduleText(w), "wa-sched");
+
+  const counts = document.createElement("div");
+  counts.className = "wa-counts";
+  for (const [n, t, tone] of [[st.pending || 0, "chờ", "todo"], [st.done || 0, "xong", "ok"], [(st.failed || 0) + 0, "lỗi", "err"]]) {
+    const c = document.createElement("span");
+    c.dataset.tone = n ? tone : "";
+    c.textContent = `${n} ${t}`;
+    counts.appendChild(c);
+  }
+  waCell(tr, "Video", counts, "wa-counts-td");
+
+  const state = document.createElement("div");
+  state.className = "wa-state";
+  const last = !running && w.history && w.history[0];
+  if (running) {
+    const items = (w.run && w.run.items) || [];
+    const settled = items.filter((i) => ["done", "error", "paused", "cancelled", "skipped"].includes(i.status)).length;
+    state.appendChild(stateBadge("running", w.run.stage ? "Đang lấy video" : `Đang chạy ${settled}/${items.length}`));
+  } else if (last) {
+    const t = document.createElement("small");
+    t.textContent = `${timeLabel(last.started_at)}: ${WA_STATUS[last.status] || last.status}, xong ${last.ok}${last.failed ? `, lỗi ${last.failed}` : ""}`;
+    state.appendChild(t);
+  } else {
+    const t = document.createElement("small");
+    t.textContent = "Chưa chạy";
+    state.appendChild(t);
+  }
+  waCell(tr, "Trạng thái", state, "wa-status");
+
+  const auto = document.createElement("label");
+  auto.className = "check";
+  const cb = document.createElement("input");
+  cb.type = "checkbox";
+  cb.checked = !!w.schedule.enabled;
+  cb.autocomplete = "off";
+  cb.setAttribute("aria-label", `Tự chạy: ${w.name}`);
+  cb.addEventListener("click", (e) => e.stopPropagation());
+  cb.addEventListener("change", () => waSave(w.id, { schedule: { enabled: cb.checked, mode: w.schedule.mode, every_hours: w.schedule.every_hours, at: w.schedule.at } }));
+  auto.addEventListener("click", (e) => e.stopPropagation());
+  auto.appendChild(cb);
+  waCell(tr, "Tự chạy", auto, "wa-auto");
+
+  const acts = document.createElement("div");
+  acts.className = "wa-acts";
+  if (running) {
+    acts.appendChild(waBtn("Huỷ", "secondary", async () => {
+      try { await fetch(`/api/workflows/${encodeURIComponent(w.id)}/run`, { method: "DELETE" }); } catch {}
+      waLoad();
+    }, "ui-x"));
+  } else {
+    acts.appendChild(waBtn("Chạy ngay", "", () => waRun(w), "ui-play"));
+  }
+  acts.appendChild(waBtn(wa.editing.has(w.id) ? "Đóng" : "Chỉnh sửa", "secondary", () => {
+    if (wa.editing.has(w.id)) wa.editing.delete(w.id); else { wa.editing.add(w.id); wa.open.add(w.id); }
+    waRender();
+  }, wa.editing.has(w.id) ? "ui-x" : "ui-edit"));
+  waCell(tr, "", acts, "wa-actions");
+  return tr;
+}
+
+function waRender() {
+  const box = $("wa-list");
+  box.textContent = "";
+  $("wa-empty").style.display = wa.list.length ? "none" : "block";
+  const r = wa.ready;
+  const warn = $("wa-warn");
+  const onlyOriginal = wa.list.length > 0 && wa.list.every((w) => (w.options || {}).mode === "original");
+  warn.textContent = onlyOriginal ? "" : r && !(r.editor && r.tts)
+    ? "Quy trình cần ffmpeg và edge-tts (xem tab Quy trình), máy chưa đủ nên chưa chạy được."
+    : r && !r.stt
+      ? "Chưa có bộ nhận dạng giọng nói: chỉ video YouTube có phụ đề chạy được, các video còn lại sẽ báo lỗi."
+      : "";
+  warn.style.display = warn.textContent ? "block" : "none";
+  if (!wa.list.length) return;
+  const table = document.createElement("table");
+  table.className = "wa-table";
+  const head = document.createElement("thead");
+  const hr = document.createElement("tr");
+  for (const h of ["Quy trình", "Nguồn", "Lịch", "Video", "Trạng thái", "Tự chạy", ""]) {
+    const th = document.createElement("th");
+    th.textContent = h;
+    hr.appendChild(th);
+  }
+  head.appendChild(hr);
+  const tbody = document.createElement("tbody");
+  for (const w of wa.list) {
+    tbody.appendChild(waRow(w));
+    if (wa.open.has(w.id) || wa.editing.has(w.id)) {
+      const tr = document.createElement("tr");
+      tr.className = "wa-detail";
+      const td = document.createElement("td");
+      td.colSpan = 7;
+      td.appendChild(waBody(w));
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+    }
+  }
+  table.append(head, tbody);
+  const wrap = document.createElement("div");
+  wrap.className = "wa-tablewrap";
+  wrap.appendChild(table);
+  box.appendChild(wrap);
+}
+

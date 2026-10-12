@@ -1,0 +1,57 @@
+// Quy trình theo lịch: lưu, chạy, xoá và tuỳ chọn mặc định cho quy trình mới.
+async function waSave(id, patch) {
+  try {
+    const res = await fetch(`/api/workflows/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch),
+    });
+    const d = await jsonOrEmpty(res);
+    if (!res.ok) throw new Error(typeof d.detail === "string" ? d.detail : "Không lưu được quy trình");
+    wa.list = d.workflows;
+    wa.ready = d.ready;
+    waRender();
+    return true;
+  } catch (e) {
+    toast(e.message);
+    waLoad();
+    return false;
+  }
+}
+
+async function waRun(w) {
+  try {
+    const res = await fetch(`/api/workflows/${encodeURIComponent(w.id)}/run`, { method: "POST" });
+    const d = await jsonOrEmpty(res);
+    if (!res.ok) throw new Error(typeof d.detail === "string" ? d.detail : "Không chạy được");
+    toast("Đã bắt đầu chạy quy trình");
+  } catch (e) {
+    toast(e.message);
+  }
+  waLoad();
+}
+
+async function waDelete(w) {
+  wa.open.delete(w.id);
+  wa.editing.delete(w.id);
+  if (!confirm(`Xoá quy trình "${w.name}"? Video đã xử lý và kết quả đã tạo vẫn được giữ.`)) return;
+  try {
+    const res = await fetch(`/api/workflows/${encodeURIComponent(w.id)}`, { method: "DELETE" });
+    if (!res.ok) throw new Error((await jsonOrEmpty(res)).detail || "Không xoá được");
+  } catch (e) {
+    toast(typeof e.message === "string" ? e.message : "Không xoá được");
+  }
+  waLoad();
+}
+
+// Quy trình mới: tuỳ chọn mặc định lấy từ Cài đặt (ngôn ngữ, giọng, tốc độ, kiểu phụ đề...), sau đó mở khung Chỉnh sửa để tinh chỉnh
+function waDefaultOptions() {
+  const langs = [...new Set(["vi", ...(settings.langs || [])])];
+  return {
+    langs, gender: settings.gender, voices: Object.keys(settings.voices).length ? { ...settings.voices } : null, rate: settings.rate,
+    render: settings.render, export_srt: settings.srt, burn_subs: settings.render && settings.burn, srt_facebook: settings.fbSrt,
+    sub_style: subStyleBody(), genre: settings.genre || null, style_note: settings.styleNote || null,
+    orig_volume: settings.origVol, duck: settings.duck, vi_keep: true, save_product: true, mode: "dub",
+  };
+}
+
