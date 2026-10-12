@@ -1,0 +1,164 @@
+// Quy trình theo lịch, khung chỉnh sửa: các mục về tiếng và chữ (giọng đọc, phụ đề .srt, dịch, tiếng gốc).
+
+// Mục 2. Giọng đọc
+function waEditVoice(ctx) {
+  const { w, o, add } = ctx;
+  const { chosenLangs } = ctx.general;
+  const genderBox = document.createElement("div");
+  genderBox.className = "seg";
+  const gname = `wa-gender-${w.id}`;
+  const genderInputs = {};
+  for (const [v, label] of [["Female", "Nữ"], ["Male", "Nam"]]) {
+    const lab = document.createElement("label");
+    const inp = document.createElement("input");
+    inp.type = "radio";
+    inp.name = gname;
+    inp.value = v;
+    inp.checked = (o.gender || "Female") === v;
+    const sp = document.createElement("span");
+    sp.textContent = label;
+    lab.append(inp, sp);
+    genderBox.appendChild(lab);
+    genderInputs[v] = inp;
+  }
+  const rate = waRange(-30, 30, 5, o.rate || 0, (v) => `${v > 0 ? "+" : ""}${v}%`);
+
+  const voices = { ...(o.voices || {}) };
+  const useVoices = waToggle("Chọn giọng riêng cho từng ngôn ngữ", Object.keys(voices).length > 0);
+  const voiceBox = document.createElement("div");
+  voiceBox.className = "wfa-voices";
+  const renderVoices = () => {
+    voiceBox.textContent = "";
+    if (!wa.voices) {
+      const n = document.createElement("div");
+      n.className = "hint";
+      n.textContent = "Đang tải danh sách giọng...";
+      voiceBox.appendChild(n);
+      return;
+    }
+    for (const code of chosenLangs()) {
+      const row = document.createElement("label");
+      row.className = "wfa-row";
+      const lab = document.createElement("span");
+      lab.className = "wfa-voice-l";
+      lab.textContent = typeof langLabel === "function" ? langLabel(code) : code;
+      const sel = document.createElement("select");
+      sel.autocomplete = "off";
+      const auto = document.createElement("option");
+      auto.value = "";
+      auto.textContent = "Tự chọn theo giọng nam/nữ";
+      sel.appendChild(auto);
+      const list = wa.voices[code] || [];
+      const cur = voices[code];
+      if (cur && !list.some((v) => v.name === cur)) {          // chưa tải được danh sách: vẫn giữ giọng đang đặt
+        const op = document.createElement("option");
+        op.value = cur;
+        op.textContent = cur;
+        sel.appendChild(op);
+      }
+      for (const v of list) {
+        const op = document.createElement("option");
+        op.value = v.name;
+        op.textContent = `${v.name} (${v.gender === "Female" ? "nữ" : "nam"})`;
+        sel.appendChild(op);
+      }
+      sel.value = cur || "";
+      sel.addEventListener("change", () => { if (sel.value) voices[code] = sel.value; else delete voices[code]; });
+      row.append(lab, sel);
+      voiceBox.appendChild(row);
+    }
+  };
+  const voicesSub = waGate(useVoices, voiceBox);
+  useVoices.input.addEventListener("change", () => { if (useVoices.input.checked) { renderVoices(); waLoadVoices().then(renderVoices); } });
+  if (useVoices.input.checked) { renderVoices(); waLoadVoices().then(renderVoices); }
+  const secVoice = add(waSection("Giọng đọc", false, () =>
+    [genderInputs.Male.checked ? "Nam" : "Nữ", `${Number(rate.input.value) > 0 ? "+" : ""}${rate.input.value}%`, useVoices.input.checked ? "giọng riêng từng ngôn ngữ" : ""].filter(Boolean).join(" · ")));
+  secVoice.body.append(waField("Giọng mặc định", genderBox), waField("Tốc độ đọc", rate.el), useVoices.el, voicesSub);
+  return { genderInputs, rate, voices, useVoices, renderVoices, sec: secVoice };
+}
+
+// Mục 4. Phụ đề .srt
+function waEditSrt(ctx) {
+  const { o, add } = ctx;
+  const srt = waToggle("Xuất file phụ đề .srt cho từng ngôn ngữ", o.export_srt !== false);
+  const fb = waToggle("Đặt tên theo chuẩn Facebook (vi_VN)", o.srt_facebook);
+  const srtSub = waGate(srt, fb.el);
+  const secSrt = add(waSection("Phụ đề .srt", false, () => (!srt.input.checked ? "Không xuất" : fb.input.checked ? "Xuất, tên kiểu Facebook" : "Xuất")));
+  secSrt.body.append(srt.el, srtSub);
+  return { srt, fb, sec: secSrt };
+}
+
+// Mục 5. Dịch
+function waEditTranslate(ctx) {
+  const { o, add } = ctx;
+  const hasStyle = waToggle("Dịch theo thể loại hoặc ghi chú riêng", !!(o.genre || o.style_note));
+  const genre = document.createElement("select");
+  genre.autocomplete = "off";
+  const none = document.createElement("option");
+  none.value = "";
+  none.textContent = "Chung (không chọn thể loại)";
+  genre.appendChild(none);
+  for (const g of typeof genreList !== "undefined" && genreList ? genreList : []) {
+    const op = document.createElement("option");
+    op.value = g.code;
+    op.textContent = g.label;
+    genre.appendChild(op);
+  }
+  genre.value = o.genre || "";
+  const note = document.createElement("input");
+  note.className = "text-input";
+  note.type = "text";
+  note.maxLength = 300;
+  note.value = o.style_note || "";
+  note.placeholder = "Ghi chú cách dịch (xưng hô, tên nhân vật giữ nguyên...)";
+  note.setAttribute("aria-label", "Ghi chú cách dịch");
+  note.autocomplete = "off";
+  const styleSub = waGate(hasStyle, waField("Thể loại", genre), waField("Ghi chú cách dịch", note));
+  const secTr = add(waSection("Dịch", false, () => (hasStyle.input.checked ? (genre.selectedOptions[0].textContent || "") + (note.value.trim() ? " + ghi chú" : "") : "Dịch chung")));
+  secTr.body.append(hasStyle.el, styleSub);
+  return { hasStyle, genre, note, sec: secTr };
+}
+
+// Mục 6. Tiếng gốc
+function waEditAudio(ctx) {
+  const { o, add } = ctx;
+  const { langs, langInputs, chosenLangs } = ctx.general;
+  const { useVoices, renderVoices } = ctx.voice;
+  const keepOrig = waToggle("Giữ tiếng gốc nhỏ phía sau giọng lồng", (o.orig_volume || 0) > 0);
+  const orig = waRange(5, 60, 5, Math.max(5, Math.round((o.orig_volume || 0.2) * 100)), (v) => `${v}%`);
+  const duck = waToggle("Tự hạ tiếng gốc khi có giọng đọc", o.duck !== false);
+  const origSub = waGate(keepOrig, waField("Âm lượng tiếng gốc", orig.el), duck.el);
+  const viKeep = waToggle("Video gốc tiếng Việt: giữ tiếng gốc làm tiếng mặc định", o.vi_keep !== false);
+  const viDefault = document.createElement("select");
+  viDefault.autocomplete = "off";
+  viDefault.setAttribute("aria-label", "Tiếng lồng mặc định");
+  const syncViDefault = () => {
+    const keep = viDefault.value || o.vi_default || "";
+    viDefault.textContent = "";
+    const auto = document.createElement("option");
+    auto.value = "";
+    auto.textContent = "Tự chọn (ngôn ngữ đầu tiên không phải tiếng Việt)";
+    viDefault.appendChild(auto);
+    for (const code of chosenLangs()) {
+      if (code === "vi") continue;
+      const op = document.createElement("option");
+      op.value = code;
+      op.textContent = (langs.find((l) => l.code === code) || {}).name || code;
+      viDefault.appendChild(op);
+    }
+    viDefault.value = [...viDefault.options].some((op) => op.value === keep) ? keep : "";
+  };
+  const viSub = document.createElement("div");
+  viSub.className = "wfa-sub";
+  viSub.appendChild(waField("Tiếng lồng làm mặc định", viDefault));
+  const syncVi = () => { viSub.hidden = viKeep.input.checked; };
+  viKeep.input.addEventListener("change", syncVi);
+  syncVi();
+  for (const i of langInputs) i.addEventListener("change", () => { syncViDefault(); if (useVoices.input.checked) renderVoices(); });
+  syncViDefault();
+  const secOrig = add(waSection("Tiếng gốc", false, () =>
+    [keepOrig.input.checked ? `Giữ nhỏ ${orig.input.value}%${duck.input.checked ? ", tự hạ" : ""}` : "Bỏ tiếng gốc", viKeep.input.checked ? "" : "video tiếng Việt dùng tiếng lồng"].filter(Boolean).join(" · ")));
+  secOrig.body.append(keepOrig.el, origSub, viKeep.el, viSub);
+  return { keepOrig, orig, duck, viKeep, viDefault, sec: secOrig };
+}
+

@@ -26,7 +26,7 @@ không đụng `data/` thật), chọn cổng trống, dựng server, gọi `che
 - **Mỗi trang** (8 trang): lỗi (exception, `console.error`, HTTP >= 400, request hỏng), tên toàn cục (hàm và `const`
   cấp cao), danh sách `id`, số phần tử (không tính `<script>`, nên đổi cách chia file không làm lệch), số nút, các
   endpoint `/api` được gọi.
-- **Kịch bản tương tác** (`scenarios.mjs`: trang Lịch, Quy trình, Chỉnh sửa): bấm công tắc, đổi ô chọn, lọc/tìm hàng
+- **Kịch bản tương tác** (`scenarios.mjs`: trang Lịch, Quy trình, Chỉnh sửa; riêng `scheduleSave` đo **payload thật** của nút Lưu ở khung chỉnh sửa quy trình, gồm cả các thông báo kiểm tra hợp lệ): bấm công tắc, đổi ô chọn, lọc/tìm hàng
   đợi, thêm vùng che, parse phụ đề... và ghi trạng thái form/DOM sau từng bước.
 
 Có lỗi trong trang thì luôn thất bại, kể cả khi golden khớp.

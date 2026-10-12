@@ -1,0 +1,184 @@
+// Quy trình theo lịch, khung chỉnh sửa: các mục cơ bản (cách xử lý, thông tin chung, lấy video từ kênh, nguồn và lịch).
+// Mỗi hàm dựng một mục, nhận ctx { w, o, box, add } và trả về các ô mà mục khác hoặc nút Lưu cần đọc.
+
+// Mục 0. Cách xử lý: dịch/lồng tiếng/dựng lại video, hay giữ video gốc
+function waEditMode(ctx) {
+  const { w, o, add } = ctx;
+  const modeBox = document.createElement("div");
+  modeBox.className = "seg wfa-mode";
+  const modeInputs = {};
+  for (const [v, label] of [["dub", "Dịch, lồng tiếng và dựng lại video"], ["original", "Giữ video gốc, không render lại"]]) {
+    const lab = document.createElement("label");
+    const inp = document.createElement("input");
+    inp.type = "radio";
+    inp.name = `wa-mode-${w.id}`;
+    inp.value = v;
+    inp.checked = (o.mode || "dub") === v;
+    const sp = document.createElement("span");
+    sp.textContent = label;
+    lab.append(inp, sp);
+    modeBox.appendChild(lab);
+    modeInputs[v] = inp;
+  }
+  const isOrig = () => modeInputs.original.checked;
+  const modeHint = document.createElement("div");
+  modeHint.className = "hint";
+  const secMode = add(waSection("Cách xử lý", true, () => (isOrig() ? "Giữ video gốc, lưu thành phẩm" : "Dịch, lồng tiếng, dựng lại video")));
+  secMode.body.append(modeBox, modeHint);
+  return { inputs: modeInputs, isOrig, hint: modeHint, sec: secMode };
+}
+
+// Mục 1. Thông tin chung: tên + ngôn ngữ
+function waEditGeneral(ctx) {
+  const { w, o, add } = ctx;
+  const name = document.createElement("input");
+  name.className = "text-input";
+  name.type = "text";
+  name.maxLength = 60;
+  name.value = w.name;
+  name.setAttribute("aria-label", "Tên quy trình");
+  name.autocomplete = "off";
+
+  const langsBox = document.createElement("div");
+  langsBox.className = "seg";
+  const langs = (dub.status && dub.status.languages) || (o.langs || []).map((code) => ({ code, name: code }));
+  const langInputs = [];
+  for (const l of langs) {
+    const lab = document.createElement("label");
+    const inp = document.createElement("input");
+    inp.type = "checkbox";
+    inp.value = l.code;
+    inp.checked = (o.langs || []).includes(l.code);
+    inp.autocomplete = "off";
+    const sp = document.createElement("span");
+    sp.textContent = `${LANG_FLAGS[l.code] || ""} ${l.name}`.trim();
+    lab.append(inp, sp);
+    langsBox.appendChild(lab);
+    langInputs.push(inp);
+  }
+  const chosenLangs = () => langInputs.filter((i) => i.checked).map((i) => i.value);
+  const secGeneral = add(waSection("Thông tin chung", true, () => `${chosenLangs().length} ngôn ngữ`));
+  const langsField = waField("Ngôn ngữ lồng tiếng", langsBox);
+  secGeneral.body.append(waField("Tên quy trình", name), langsField);
+  return { name, langs, langInputs, chosenLangs, langsField, sec: secGeneral };
+}
+
+// Mục 1b. Lấy video mới từ kênh đã lưu (crawl) trước khi xử lý
+function waEditCrawl(ctx) {
+  const { w, add } = ctx;
+  const crawlCfg = w.crawl || { profiles: [], limit: 20 };
+  const crawlOn = waToggle("Tự lấy video mới từ kênh đã lưu trước mỗi lần chạy", (crawlCfg.profiles || []).length > 0);
+  const crawlPicks = new Set((crawlCfg.profiles || []).map((p) => p.id));
+  const crawlBox = document.createElement("div");
+  crawlBox.className = "wfa-src";
+  const knownIds = new Set((wa.profiles || []).map((p) => p.id));
+  for (const p of [...(wa.profiles || []), ...(crawlCfg.profiles || []).filter((p) => !knownIds.has(p.id)).map((p) => ({ id: p.id, name: `${p.name} (đã xoá)`, platform: p.platform }))]) {
+    const lab = document.createElement("label");
+    lab.className = "check";
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.checked = crawlPicks.has(p.id);
+    cb.autocomplete = "off";
+    cb.addEventListener("change", () => { if (cb.checked) crawlPicks.add(p.id); else crawlPicks.delete(p.id); });
+    const t = document.createElement("span");
+    t.textContent = `${p.platform} · ${p.name}`;
+    lab.append(cb, t);
+    crawlBox.appendChild(lab);
+  }
+  if (!crawlBox.children.length) {
+    const e = document.createElement("span");
+    e.className = "hint";
+    e.textContent = "Chưa có kênh nào: lưu kênh ở tab Kênh đã lưu (YouTube, TikTok hoặc Bilibili).";
+    crawlBox.appendChild(e);
+  }
+  const crawlLimit = document.createElement("select");
+  crawlLimit.autocomplete = "off";
+  for (const n of [10, 20, 30, 50]) {
+    const op = document.createElement("option");
+    op.value = String(n);
+    op.textContent = `${n} video mới nhất mỗi kênh`;
+    crawlLimit.appendChild(op);
+  }
+  crawlLimit.value = String([10, 20, 30, 50].includes(crawlCfg.limit) ? crawlCfg.limit : 20);
+  const crawlHint = document.createElement("div");
+  crawlHint.className = "hint";
+  crawlHint.textContent = "Mỗi lần chạy: lấy video mới của các kênh này về Kho (bỏ qua video đã có), rồi xử lý các video của những kênh này chưa xử lý thành công. Chỉ video của các kênh đã chọn mới được xử lý (cùng với nguồn tick ở mục Nguồn).";
+  const crawlSub = waGate(crawlOn, waField("Kênh đã lưu", crawlBox), waField("Số video kiểm tra mỗi kênh", crawlLimit), crawlHint);
+  const secCrawl = add(waSection("Lấy video từ kênh", false, () => (crawlOn.input.checked ? `${crawlPicks.size} kênh · ${crawlLimit.value} video mới nhất` : "Không (dùng video có sẵn trong Kho)")));
+  secCrawl.body.append(crawlOn.el, crawlSub);
+  return { on: crawlOn, picks: crawlPicks, limit: crawlLimit, sec: secCrawl };
+}
+
+// Mục 7. Nguồn video và lịch
+function waEditSchedule(ctx) {
+  const { w, add } = ctx;
+  const srcBox = document.createElement("div");
+  srcBox.className = "wfa-src";
+  const picks = new Set(w.sources);
+  const opts = waSourceOptions(w.sources);
+  if (!opts.length) {
+    const e = document.createElement("span");
+    e.className = "hint";
+    e.textContent = "Kho còn trống.";
+    srcBox.appendChild(e);
+  }
+  for (const op of opts) {
+    const lab = document.createElement("label");
+    lab.className = "check";
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.checked = picks.has(op.key);
+    cb.autocomplete = "off";
+    cb.addEventListener("change", () => { if (cb.checked) picks.add(op.key); else picks.delete(op.key); });
+    const t = document.createElement("span");
+    t.textContent = `${op.label} (${op.n})`;
+    lab.append(cb, t);
+    srcBox.appendChild(lab);
+  }
+  const limit = document.createElement("select");
+  limit.autocomplete = "off";
+  limit.setAttribute("aria-label", "Số video mỗi lần");
+  for (const n of [1, 3, 5, 10, 20, 50]) {
+    const op = document.createElement("option");
+    op.value = String(n);
+    op.textContent = `${n} video mỗi lần`;
+    limit.appendChild(op);
+  }
+  limit.value = String([1, 3, 5, 10, 20, 50].includes(w.limit) ? w.limit : 5);
+  const mode = document.createElement("select");
+  mode.autocomplete = "off";
+  mode.setAttribute("aria-label", "Kiểu lịch");
+  for (const [k, v] of Object.entries(WA_MODES)) {
+    const op = document.createElement("option");
+    op.value = k;
+    op.textContent = v;
+    mode.appendChild(op);
+  }
+  mode.value = w.schedule.mode;
+  const hours = document.createElement("select");
+  hours.autocomplete = "off";
+  hours.setAttribute("aria-label", "Số giờ");
+  for (const n of [1, 2, 3, 6, 12, 24, 48]) {
+    const op = document.createElement("option");
+    op.value = String(n);
+    op.textContent = `mỗi ${n} giờ`;
+    hours.appendChild(op);
+  }
+  hours.value = String([1, 2, 3, 6, 12, 24, 48].includes(w.schedule.every_hours) ? w.schedule.every_hours : 6);
+  const at = document.createElement("input");
+  at.className = "text-input";
+  at.type = "time";
+  at.value = w.schedule.at || "08:00";
+  at.setAttribute("aria-label", "Giờ chạy");
+  const syncMode = () => { hours.hidden = mode.value !== "interval"; at.hidden = mode.value !== "daily"; };
+  mode.addEventListener("change", syncMode);
+  syncMode();
+  const row = document.createElement("div");
+  row.className = "wfa-row";
+  row.append(limit, mode, hours, at);
+  const secSrc = add(waSection("Nguồn video và lịch", false, () =>
+    `${picks.size ? `${picks.size} nguồn` : "Cả Kho"} · ${limit.value} video/lần · ${WA_MODES[mode.value]}`));
+  secSrc.body.append(waField("Nguồn video trong Kho (không chọn gì = cả Kho)", srcBox), waField("Số video và lịch chạy", row));
+  return { picks, limit, mode, hours, at, sec: secSrc };
+}
+
