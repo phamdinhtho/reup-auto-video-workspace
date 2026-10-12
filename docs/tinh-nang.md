@@ -291,6 +291,8 @@ Biểu tượng YouTube, TikTok, Facebook, Bilibili trong `public/img/icons.svg`
 
 Thành phẩm trong Kho (nhóm ClipNest / Thành phẩm) gửi được sang **Social Content Studio**, nơi bạn duyệt, viết caption rồi đăng Facebook Reels và YouTube. ClipNest không tự đăng.
 
+**Đây là tuỳ chọn, không bắt buộc.** Quy trình chỉ gửi sang Studio khi bạn bật mục **Gửi sang Studio** của quy trình đó (mặc định tắt) hoặc bấm gửi tay ở tab Kho. Không dùng thì ClipNest không bao giờ gọi Studio: không có mục nào đã gửi thì cả bước tự đồng bộ ở dưới cũng không làm gì.
+
 1. Mở Studio (`bash core/dashboard/start.sh` trong `social-content-studio`) và có một page bật chế độ reup (`page.json`: `"che_do": "reup"`).
 2. Ở trang Lịch → quy trình → mục **Gửi sang Studio**: bật, chọn page và nơi đăng. Mỗi video thành phẩm mới tự được gửi sau khi lưu vào Kho.
 3. Hoặc ở tab Kho → **Thành phẩm**, bấm **Gửi sang Studio** trên một video. Page lấy theo quy trình đã tạo ra video đó; không có thì theo ô **Page Studio** ở đầu tab.

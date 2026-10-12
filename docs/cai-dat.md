@@ -138,6 +138,16 @@ rm -rf data/models                               # xoá mô hình đã tải (sm
 
 Sau khi gỡ, dự án vẫn chạy bình thường: tab Chỉnh sửa và lồng tiếng vẫn mở được, chỉ báo chưa có bộ nhận dạng giọng nói và gợi ý cài lại. Video YouTube có phụ đề vẫn lồng tiếng được vì không cần nhận dạng. `brew autoremove` có thể xoá cả gói bạn từng cài riêng mà không gói nào khác dùng, nên hãy xem kết quả của `--dry-run` trước.
 
+
+**Trên Windows** (PowerShell, trong thư mục dự án). Khác macOS ở chỗ whisper.cpp không có trình gỡ vì bạn tự tải bản dựng sẵn về:
+
+```powershell
+Remove-Item -Recurse -Force data\models                      # mô hình đã tải (hoặc "$env:DATA_DIR\models" nếu đã đặt DATA_DIR)
+.venv\Scripts\python -m pip uninstall -y edge-tts             # gỡ giọng đọc (chỉ nằm trong .venv của dự án)
+Remove-Item "<thư mục whisper>\whisper-cli.exe"               # cùng các file .dll đi kèm; hoặc xoá cả thư mục đã giải nén
+```
+
+Nếu từng thêm thư mục whisper vào `PATH` thì gỡ dòng đó (`rundll32 sysdm.cpl,EditEnvironmentVariables`). Cũng như macOS, sau khi gỡ dự án vẫn chạy bình thường. Gỡ toàn bộ dự án trên Windows xem mục "Gỡ project" ở [README](../README.md).
 ## Sự cố thường gặp
 
 | Vấn đề | Cách xử lý |
