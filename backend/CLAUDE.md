@@ -24,7 +24,7 @@ Quy ước: route mỏng, logic nằm ở `services/`; services không import t�
 ## Các hàm
 
 - `services/platforms.py` — `detect_platform(url)`: nhận diện nền tảng theo hostname và là **whitelist chống SSRF**. Trả `None` nếu không hỗ trợ. Mọi endpoint nhận URL phải gọi hàm này trước khi đưa URL cho yt-dlp.
-- `services/platforms.py` — `cookie_opts(platform)`: trả tuỳ chọn cookie cho yt-dlp (biến môi trường `COOKIES_<NỀN TẢNG>` → `cookies/<nền tảng>.txt` → `COOKIES_FROM_BROWSER`), ghi bản tạm vào `/tmp` với quyền 600.
+- `services/platforms.py` — `cookie_opts(platform)`: trả tuỳ chọn cookie cho yt-dlp (biến môi trường `COOKIES_<NỀN TẢNG>` → `cookies/<nền tảng>.txt` → `COOKIES_FROM_BROWSER`), ghi bản tạm vào thư mục tạm của hệ điều hành (`tempfile.gettempdir()`: `/tmp` trên macOS/Linux, `%TEMP%` trên Windows) với quyền 600 (trên Windows bit quyền gần như không có tác dụng).
 - `services/store.py` — hạ tầng lưu JSON cục bộ dùng chung: `read_json(path, what)` (chưa có file → `None`, file hỏng → 500 và **không ghi đè**), `write_json(path, data, what, where)` (ghi file tạm rồi `os.replace`, lỗi → 503) và `new_id()` (mã 12 ký tự hex). Service mới cần lưu cấu hình/danh sách ra JSON thì dùng lại, không tự viết lại cặp đọc/ghi.
 - `services/library.py` — tra cứu chỉ mục: `list_items`/`get_item`/`find_by_key`/`check_urls` đọc từ **bản chụp chỉ đọc** (`_snapshot`, cache theo `(mtime_ns, size)` của `index.json`, `_save_index` xoá cache), nên các dict trả về dùng chung và **không được sửa tại chỗ**. Muốn sửa mục thì giữ `_index_lock`, dùng `_load_index()` (bản mới), rồi `_save_index` như `set_flow`/`set_publish`. Trước khi có cache, mỗi ảnh xem trước đọc lại cả chỉ mục (đo trên dữ liệu giả lập 2.000 mục: ~49 giây cho một lần mở trang Kho; sau cache ~0,03 giây).
 - `services/analyze.py` — `analyze_video(url, platform)`: hàm đồng bộ, gọi yt-dlp `extract_info(download=False)`. Luôn chạy qua `run_in_threadpool` để không chặn event loop.
@@ -63,12 +63,12 @@ Quy ước: route mỏng, logic nằm ở `services/`; services không import t�
 ## Khi sửa
 
 - Thêm nền tảng: thêm vào `PLATFORMS` trong `config.py` **và** vào `PLATFORMS` trong `../public/js/shared/core.js` (bản frontend chỉ để gợi ý UI).
-- Giữ format string không có dấu `+` (không có ffmpeg). Trần 1080p nằm ở `MAX_HEIGHT_LIMIT`.
-- Giữ `cachedir: False`; hệ thống file của function chỉ ghi được `/tmp`.
-- Không đọc/ghi file video trong function. Cookie chỉ lấy qua `cookie_opts(platform)`; không in, không log, không đưa giá trị cookie vào response hay thông báo lỗi.
+- Giữ format string không có dấu `+` (`/api/analyze` trả một `direct_url`; luồng hình và tiếng tách riêng đi qua `split`/`_pick_split`). Trần 1080p nằm ở `MAX_HEIGHT_LIMIT`.
+- Giữ `cachedir: False` ở mọi lệnh gọi yt-dlp (không để yt-dlp ghi cache ra đĩa).
+- Phần phân tích (`analyze_video`, `/api/analyze`) không đọc/ghi file video; việc ghi file chỉ nằm ở Kho, chỉnh sửa và lồng tiếng. Cookie chỉ lấy qua `cookie_opts(platform)`; không in, không log, không đưa giá trị cookie vào response hay thông báo lỗi.
 - Thêm trường vào response thì cập nhật `render()` ở frontend và mục "Hợp đồng API" trong CLAUDE.md gốc và `docs/api.md`.
 - Thông báo lỗi và comment bằng tiếng Việt.
-- Dependency mới thêm vào `../requirements.txt`; không ghim yt-dlp.
+- Dependency mới: gói cần cho phần API thêm vào `../requirements.txt`, gói chỉ dùng khi chạy local (giọng đọc, xử lý ảnh/số) thêm vào `../requirements-local.txt`; không ghim yt-dlp.
 
 ## Kiểm tra nhanh
 

@@ -141,7 +141,7 @@ Mọi thứ của dự án nằm trong thư mục này; ngoài ra chỉ có vài
 6. **Nếu từng dùng cookie**: cookie là quyền đăng nhập, nên hãy đăng xuất tài khoản phụ đã dùng ở trình duyệt đã xuất cookie (hoặc đổi mật khẩu) để cookie cũ hết hiệu lực.
 7. **Nếu từng đặt khoá API** (`TRANSLATE_API_KEY`, `TRANSCRIBE_API_KEY`) trong biến môi trường hoặc file cấu hình shell (`~/.zshrc`...): xoá các dòng đó và thu hồi khoá ở trang của nhà cung cấp.
 
-Không còn gì khác cần gỡ: ClipNest không cài dịch vụ nền và không tự chạy khi khởi động. Chỉ có file tạm trong `/tmp` (bản cookie tạm, file xử lý giọng nói), macOS tự dọn khi khởi động lại. Chi tiết gỡ riêng phần lồng tiếng xem [docs/cai-dat.md](docs/cai-dat.md).
+Không còn gì khác cần gỡ: ClipNest không cài dịch vụ nền và không tự chạy khi khởi động. Chỉ có file tạm trong thư mục tạm của hệ điều hành (`/tmp` trên macOS, `%TEMP%` trên Windows; gồm bản cookie tạm `cookies_*.txt`, file xử lý giọng nói). macOS tự dọn khi khởi động lại; Windows không tự dọn, có thể xoá tay các file đó. Chi tiết gỡ riêng phần lồng tiếng xem [docs/cai-dat.md](docs/cai-dat.md).
 
 ## Lưu ý
 
@@ -149,7 +149,7 @@ Không còn gì khác cần gỡ: ClipNest không cài dịch vụ nền và kh�
 
 ## Tài liệu chi tiết
 
-- [docs/cai-dat.md](docs/cai-dat.md): chạy trên macOS chi tiết và lỗi thường gặp, cài đặt, cookie, deploy, gỡ cài đặt, sự cố thường gặp
+- [docs/cai-dat.md](docs/cai-dat.md): chạy trên macOS và Windows, lỗi thường gặp khi chạy, cookie, gỡ các thành phần của lồng tiếng, sự cố thường gặp
 - [docs/tinh-nang.md](docs/tinh-nang.md): mô tả từng tính năng
 - [docs/api.md](docs/api.md): các endpoint
 - [docs/chua-lam.md](docs/chua-lam.md): việc đã cân nhắc nhưng chưa làm (OCR phụ đề cứng và các việc còn lại), kèm lý do

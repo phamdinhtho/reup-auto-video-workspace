@@ -142,7 +142,7 @@ Sau khi gỡ, dự án vẫn chạy bình thường: tab Chỉnh sửa và lồn
 
 | Vấn đề | Cách xử lý |
 |---|---|
-| Đột nhiên lỗi trên một nền tảng | Nền tảng đổi cấu trúc. Cập nhật yt-dlp: `.venv/bin/pip install -U yt-dlp` |
+| Đột nhiên lỗi trên một nền tảng | Nền tảng đổi cấu trúc. Cập nhật yt-dlp (script chạy không tự nâng cấp): macOS `.venv/bin/pip install -U yt-dlp`, Windows `.venv\Scripts\python -m pip install -U yt-dlp` |
 | YouTube báo "Sign in to confirm you're not a bot" | Cấu hình cookie YouTube (mục Cookie) |
 | Facebook báo cần đăng nhập | Video riêng tư/nhóm kín. Có thể thử cookie Facebook, không đảm bảo |
 | Tải ra lỗi 403 | Link gắn IP/header. Phân tích lại để lấy link mới |

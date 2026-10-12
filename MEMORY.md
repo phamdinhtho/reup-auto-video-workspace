@@ -4,10 +4,10 @@ Memory của project này lưu ở file này (không dùng `~/.claude/projects/.
 
 ## Chạy local, không Vercel
 
-Từ 2026-10-04 người dùng nói không deploy Vercel nữa, project chỉ chạy local (`./run-mac.sh`), chỉ một mình họ dùng. Docs và `AGENTS.md` vẫn còn nhiều ràng buộc/mô tả theo Vercel (api/index.py, vercel.json, "không thêm tải file qua server trên Vercel", maxDuration...), nay đã lỗi thời.
+Từ 2026-10-04 người dùng nói không deploy Vercel nữa, project chỉ chạy local (`./run-mac.sh`), chỉ một mình họ dùng. Đã dọn xong (2026-10-12): `AGENTS.md`, `backend/CLAUDE.md`, `README.md` và `docs/` không còn ràng buộc/mô tả theo Vercel hay serverless (api/index.py, vercel.json, maxDuration, "chỉ ghi được /tmp", "không có ffmpeg"...), và code cũng không còn nhánh `VERCEL` nào (đã grep). Gặp lại mô tả kiểu đó trong tài liệu thì coi là lỗi thời.
 
 - **Why:** các ràng buộc serverless (không ffmpeg, giới hạn thời gian, chỉ ghi /tmp) không còn áp dụng, nên có thể dùng giải pháp chỉ chạy local (gọi CLI `claude -p` bằng gói đăng ký, ffmpeg, ghi file cục bộ).
-- **How to apply:** tính năng mới mặc định chạy local, không cần giữ tương thích Vercel; các nhánh `VERCEL` hiện có là vô hại nên chỉ gỡ khi người dùng yêu cầu dọn.
+- **How to apply:** tính năng mới mặc định chạy local, không cần giữ tương thích Vercel hay serverless.
 
 ## Dịch bằng Claude CLI
 
