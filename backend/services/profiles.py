@@ -121,24 +121,23 @@ def _list_bilibili_videos(profile: dict, limit: int, offset: int) -> list:
     412 nên chỉ lấy đúng một lần BILIBILI_PS video mới nhất rồi cắt đoạn cần dùng (offset từ 30 trở đi trả
     rỗng). Gọi dồn dập sẽ bị Bilibili tạm chặn vài chục phút.
     """
-    from backend.services.discover import _bilibili_json   # nhập muộn: dùng chung cách gọi API Bilibili
+    # nhập muộn: dùng chung cách gọi, bộ nhớ đệm và chế độ nghỉ sau 412 với Khám phá
+    from backend.services.discover import _bilibili_json, bilibili_cached, bilibili_cookie
 
     mid = urlparse(profile["url"]).path.strip("/").split("/")[0]
     if not mid.isdigit():
         raise RuntimeError("Link kênh Bilibili không hợp lệ")
-    opts = {"quiet": True, "cachedir": False, **cookie_opts("bilibili")}
-    with yt_dlp.YoutubeDL(opts) as ydl:
-        cookie = ""
-        if not any(k in opts for k in ("cookiefile", "cookiesfrombrowser")):
-            ids = _bilibili_json(ydl, "https://api.bilibili.com/x/frontend/finger/spi")
-            cookie = f"buvid3={ids['b_3']}; buvid4={ids['b_4']}"
+
+    def fetch() -> dict:
+        opts = {"quiet": True, "cachedir": False, **cookie_opts("bilibili")}
         query = urlencode({"mid": mid, "keywords": "", "ps": BILIBILI_PS})
-        try:
-            data = _bilibili_json(ydl, "https://api.bilibili.com/x/series/recArchivesByKeywords?" + query, cookie)
-        except Exception as e:
-            if "412" in str(e):
-                raise RuntimeError("Bilibili đang tạm chặn truy cập (412), hãy thử lại sau vài chục phút") from e
-            raise
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            return _bilibili_json(
+                ydl, "https://api.bilibili.com/x/series/recArchivesByKeywords?" + query, bilibili_cookie(ydl, opts)
+            )
+
+    # Một lần gọi lấy trọn 30 video mới nhất: mở lại kênh, "Xem thêm" và crawl chỉ cắt từ bản đã nhớ
+    data = bilibili_cached(("archives", mid), fetch)
     items = []
     for a in (data.get("archives") or [])[offset:offset + limit]:
         bvid = a.get("bvid")

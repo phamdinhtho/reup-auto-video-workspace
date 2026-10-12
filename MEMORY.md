@@ -41,6 +41,13 @@ Lộ trình làm từng giai đoạn, mỗi việc commit riêng (không push). 
 - Nhận dạng giọng (whisper `small`) sai nhiều khi video là bài hát; cần sửa phụ đề trước khi dịch/lồng tiếng.
 - Mã file nhạc tải lên hết hạn sau 6 giờ.
 
+## Bilibili hay trả 412: giảm số lần gọi, không đổi header
+
+Người dùng gặp "Bilibili đang tạm chặn truy cập (412)" ở kênh đã lưu dù vào Bilibili bằng trình duyệt thì bình thường, nên muốn hạn chế tối đa lỗi này. Đã làm (10/2026): lớp bảo vệ trong `services/discover.py` (nhớ kết quả 5 phút, dùng lại `buvid` 1 giờ, nghỉ 10 phút sau 412), dùng chung cho Khám phá và danh sách kênh; một lần mở kênh Bilibili trước đây tốn 2 lời gọi mỗi lần bấm, giờ tối đa 2 lời gọi mỗi 5 phút.
+
+- **Why:** Bilibili chấm điểm rủi ro theo tần suất yêu cầu ẩn danh từ một IP; gọi dồn (mở kênh, "Xem thêm", crawl, Khám phá) dễ bị chặn vài chục phút, còn gọi tiếp khi đang bị chặn chỉ kéo dài thêm. Một lần thử thêm `Origin`/`Accept`/`Accept-Language` giống trình duyệt thì bị 412 ngay (cùng lúc `User-Agent` + `Referer` vẫn ổn); chỉ có một mẫu nên chưa kết luận chắc do header, vì vậy giữ đúng hai header cũ.
+- **How to apply:** mọi lời gọi API Bilibili mới phải đi qua `_bilibili_json` + `bilibili_cached`, không gọi thẳng. Muốn bớt 412 hơn nữa thì dùng cookie tài khoản phụ (Cài đặt → Cookie) hoặc tăng `BILIBILI_CACHE_TTL`; đừng thêm header thử.
+
 ## Ghép với Social Content Studio (10/2026)
 
 Người dùng muốn ClipNest xử lý video và Studio (repo `social-content-studio`) đăng lên nền tảng theo quy trình, từ reup đến đăng, gồm cả YouTube. Đã làm phía ClipNest: bước "Gửi sang Studio" cuối quy trình (`WorkflowOptions.studio`), nút gửi tay ở Kho, dấu `publish`, đồng bộ trạng thái và link đã đăng. Studio nhận bằng `POST /api/clipnest/nhan` vào page `che_do: "reup"`.
