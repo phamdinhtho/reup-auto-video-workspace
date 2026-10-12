@@ -23,6 +23,14 @@ def read_json(path: Path, what: str):
         raise HTTPException(500, f"Không đọc được {what} ({path.name})")
 
 
+def write_private(path: Path, text: str) -> str:
+    """Ghi file chỉ chủ sở hữu đọc được (quyền 600) ngay từ lúc tạo; dùng cho cookie và khoá API."""
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(text)
+    return str(path)
+
+
 def write_json(path: Path, data, what: str, where: str = "thư mục data/") -> None:
     """Ghi JSON nguyên tử (ghi file tạm rồi đổi tên) để mất điện giữa chừng không làm hỏng file cũ."""
     tmp = path.with_name(path.name + ".tmp")

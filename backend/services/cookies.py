@@ -10,7 +10,8 @@ import os
 from fastapi import HTTPException
 
 from backend.config import PLATFORMS
-from backend.services.platforms import COOKIES_DIR, _write_private
+from backend.services.platforms import COOKIES_DIR
+from backend.services.store import write_private
 
 
 COOKIE_TEXT_MAX = 2_000_000
@@ -105,7 +106,7 @@ def import_cookies(text: str) -> dict:
         for platform, lines in by_platform.items():
             path = _file_for(platform)
             tmp = path.with_name(path.name + ".tmp")
-            _write_private(tmp, "# Netscape HTTP Cookie File\n" + "\n".join(lines) + "\n")
+            write_private(tmp,"# Netscape HTTP Cookie File\n" + "\n".join(lines) + "\n")
             os.replace(tmp, path)
     except OSError:
         raise HTTPException(503, "Không ghi được thư mục cookies (kiểm tra quyền ghi).")

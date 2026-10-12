@@ -6,7 +6,7 @@ import unittest
 
 from fastapi import HTTPException
 
-from backend.services.store import new_id, read_json, write_json
+from backend.services.store import new_id, read_json, write_json, write_private
 
 
 class StoreTest(unittest.TestCase):
@@ -44,6 +44,12 @@ class StoreTest(unittest.TestCase):
             write_json(blocker / "con.json", {}, "file thử", "thư mục kho")   # cha là file, không tạo được
         self.assertEqual(ctx.exception.status_code, 503)
         self.assertIn("thư mục kho", ctx.exception.detail)
+
+    def test_write_private_overwrites_and_returns_path(self):
+        path = self.dir / "bi-mat.txt"
+        self.assertEqual(write_private(path, "dài hơn bản sau"), str(path))
+        write_private(path, "ngắn")
+        self.assertEqual(path.read_text(encoding="utf-8"), "ngắn")      # O_TRUNC: không sót phần cũ
 
     def test_new_id_is_12_hex_and_unique(self):
         ids = {new_id() for _ in range(500)}

@@ -15,7 +15,7 @@ import yt_dlp
 from yt_dlp.networking import Request
 
 from backend.config import BILIBILI_UA, DATA_DIR
-from backend.services.platforms import _write_private
+from backend.services.store import write_private
 
 
 # Dịch. Mặc định dùng endpoint công khai (không chính thức) của Google Translate, không cần key.
@@ -202,7 +202,7 @@ def save_ai_config(provider: str, api_key: str | None, model: str | None, base: 
     try:
         AI_FILE.parent.mkdir(parents=True, exist_ok=True)
         tmp = AI_FILE.with_name(AI_FILE.name + ".tmp")
-        _write_private(tmp, json.dumps({"provider": provider, "api_key": key, "model": model, "base": base}))
+        write_private(tmp, json.dumps({"provider": provider, "api_key": key, "model": model, "base": base}))
         os.replace(tmp, AI_FILE)
     except OSError:
         raise HTTPException(503, "Không ghi được file cấu hình (kiểm tra quyền ghi thư mục dữ liệu).")
