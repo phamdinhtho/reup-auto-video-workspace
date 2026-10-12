@@ -8,6 +8,8 @@ import re
 import shutil
 import subprocess
 import tempfile
+import urllib.error
+import urllib.request
 from urllib.parse import urlencode, urlparse
 
 from fastapi import HTTPException
@@ -37,16 +39,26 @@ _translate_cache: dict = {}
 CJK_RE = re.compile(r"[\u3400-\u9fff]")
 
 
+def _google_json(ydl, url: str) -> list:
+    """Gọi endpoint Google Translate. Dùng urllib thường trước: yt-dlp thêm header của trình duyệt khiến Google
+    trả 429 (đo 10/2026, cùng URL urllib nhận 200). Chỉ khi urllib lỗi kết nối/chứng chỉ mới nhờ yt-dlp
+    (nó lo chứng chỉ và proxy); lỗi HTTP của Google thì báo ngay."""
+    headers = {"User-Agent": BILIBILI_UA}
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=25) as r:
+            return json.loads(r.read().decode())
+    except urllib.error.HTTPError:
+        raise
+    except Exception:
+        return json.loads(ydl.urlopen(Request(url, headers=headers)).read().decode())
+
+
 def _translate_one(ydl, text: str, target: str, style: str = "") -> dict:
     key = (target, style, text)
     if key in _translate_cache:
         return _translate_cache[key]
     query = urlencode({"client": "gtx", "sl": "auto", "tl": target, "dt": "t", "q": text})
-    req = Request(
-        "https://translate.googleapis.com/translate_a/single?" + query,
-        headers={"User-Agent": BILIBILI_UA},
-    )
-    data = json.loads(ydl.urlopen(req).read().decode())
+    data = _google_json(ydl, "https://translate.googleapis.com/translate_a/single?" + query)
     result = {
         "text": "".join(seg[0] for seg in data[0] if seg and seg[0]),
         "src": data[2] if len(data) > 2 else None,

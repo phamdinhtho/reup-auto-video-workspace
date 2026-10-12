@@ -61,3 +61,17 @@ Người dùng chạy ClipNest trên Windows và muốn phần mềm cài thêm 
 
 - **Why:** ổ C hạn chế dung lượng; kho video, mô hình nhận dạng giọng và công cụ đều nặng.
 - **How to apply:** khi hướng dẫn hoặc tự cài công cụ cho Windows (ffmpeg, whisper, Python...), dùng `--location` hoặc thư mục dưới `D:\Tools\`; dữ liệu lớn dùng `DATA_DIR` trỏ sang ổ D. Python gốc của `.venv` hiện vẫn ở `C:\Users\Admin\AppData\Local\Programs\Python\Python314` (chỉ nhẹ, chưa ai yêu cầu chuyển).
+
+## Dịch dự phòng Google bị 429 khi gọi bằng yt-dlp (đã sửa 13/10/2026)
+
+Dịch dự phòng của `services/translate.py` trả `error: true` hết vì Google Translate trả 429 cho `ydl.urlopen`, trong khi `urllib` thường cùng URL nhận 200. Đã chuyển `_google_json` sang `urllib` trước, chỉ nhờ yt-dlp khi lỗi kết nối/chứng chỉ (`tests/test_translate_google.py`).
+
+- **Why:** cấu hình AI của người dùng đang sai tên model nên mọi lần dịch rơi về Google; lỗi bị nuốt (`except Exception`) nên giao diện chỉ thấy chữ không đổi.
+- **How to apply:** gặp "dịch không đổi chữ" thì kiểm tra `POST /api/translate` có `error: true` không trước khi đổ lỗi cho nội dung. Đừng gọi Google Translate bằng yt-dlp. Người dùng vẫn nên sửa model ở Cài đặt → AI dịch (đang cảnh báo "Không tìm thấy model hoặc địa chỉ API").
+
+## Thay chữ Trung trên ảnh bìa bằng tiếng Việt: đã thử khả thi, chưa làm vào app (13/10/2026)
+
+Người dùng muốn ảnh bìa (thumbnail) chữ Trung được thay bằng tiếng Việt khi qua quy trình. Thử riêng ở `D:\Tools\ocr-spike\venv` (RapidOCR 3.10 + onnxruntime CPU + OpenCV, Python 3.14, không đụng `.venv` dự án): OCR một ảnh 2560×1440 mất khoảng 1,6 đến 2,3 giây, tiêu đề lớn đọc đúng độ tin cậy ~1.0; chữ trắng viền đen xoá bằng `cv2.inpaint` rồi vẽ chữ Việt bằng Pillow cho kết quả tốt; chữ cách điệu màu (tiêu đề cam) và bong bóng thoại nhiều dòng thì chưa đạt.
+
+- **Why:** khác OCR phụ đề cứng của video (hoãn vì hàng trăm khung hình), ảnh bìa chỉ một ảnh nên máy cũ vẫn chịu được.
+- **How to apply:** nếu làm: gộp các hộp OCR liền kề thành một cụm trước khi dịch; mặt nạ lấy thành phần trắng không chạm viền rồi giãn đúng độ dày viền (đừng lấy mọi điểm trắng/đen, sẽ làm nhoè mặt và tóc); ép nguồn `zh-CN` khi dịch (tự nhận ngôn ngữ đã dịch "人上人" thành "jonin"); chỉ thay chữ lớn (cao > 4,5% ảnh), giữ chữ in trên bao bì; lưu bản mới cạnh ảnh gốc, không ghi đè. Thư viện OCR là phụ thuộc mới nên phải hỏi người dùng trước khi thêm vào `requirements-local.txt`.
