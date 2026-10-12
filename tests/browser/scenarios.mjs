@@ -324,7 +324,7 @@ const settingsDialog = {
         return { open: dlg().open, state: formState(dlg()), langs: all('#set-langs label').map((l) => l.textContent.trim()),
           voicesHidden: $('set-voices').hidden, voiceNote: $('set-voices-note').textContent, voiceRows: all('#set-voices select').length,
           cookies: all('#ck-list > *').map((e) => e.textContent.trim().slice(0, 60)), ckNote: $('ck-note').textContent,
-          ai: { provider: $('ai-provider').value, baseHidden: $('ai-base').hidden, note: $('ai-note').textContent.slice(0, 60) },
+          ai: { note: $('ai-note').textContent.slice(0, 60), link: !!document.querySelector('#settings a[href="ai.html"]') },
           genres: all('#set-genre option').map((o) => o.value), preview: !!document.querySelector('#ss-preview, .ss-preview') };`)],
     ["gender-rate", setRun(`all('input[name="set-gender"]').find((r) => r.value === 'Male').click(); await wait(20);
         fire($('set-rate'), '20'); await wait(20);
@@ -349,10 +349,6 @@ const settingsDialog = {
         if (g.options.length > 1) { fire(g, g.options[1].value, 'change'); await wait(20); }
         fire($('set-note'), 'Giữ nguyên tên nhân vật', 'input'); await wait(20);
         out.settings = { genre: settings.genre, styleNote: settings.styleNote }; return out;`)],
-    ["ai-form", setRun(`const sel = $('ai-provider'); const out = {};
-        for (const o of [...sel.options]) { fire(sel, o.value, 'change'); await wait(20);
-          out[o.value] = { baseHidden: $('ai-base').hidden, baseLabelHidden: $('ai-base-l').hidden, model: $('ai-model').placeholder }; }
-        return out;`)],
     ["settings-saved", setRun(`return { stored: stored(), same: JSON.stringify(stored()) === JSON.stringify(settings), hash: h(JSON.stringify(settings)) };`)],
     ["reload-from-storage", setRun(`const fresh = loadSettings(); return { same: JSON.stringify(fresh) === JSON.stringify(settings), langs: fresh.langs, gender: fresh.gender };`)],
     ["reset", setRun(`$('set-reset').click(); await wait(100);
@@ -360,7 +356,7 @@ const settingsDialog = {
     ["close", setRun(`$('set-close').click(); await wait(50); return { open: dlg().open };`)],
     ["functions", setRun(`const names = ['loadSettings','saveSettings','applySettings','voiceLabel','stopSample','playSample','buildSettingsVoices','updateVoicesFold',
         'buildSettingsLangs','subStyleBody','renderSubPreview','syncSubStyleForm','bindSubStyleForm','loadGenres','syncGenreSelects','syncSettingsForm','openSettings',
-        'aiStatusText','aiSyncProvider','aiRender','aiRequest','aiRefreshWarning','aiLoad','aiSave','aiTest','aiClear','renderCookies','loadCookies','deleteCookies','clampNum'];
+        'aiSummary','aiRequest','aiRefreshWarning','aiLoad','renderCookies','loadCookies','deleteCookies','clampNum'];
         const out = {}; for (const n of names) out[n] = exists(n); return out;`)],
   ],
 };

@@ -7,7 +7,7 @@ Toàn bộ endpoint do FastAPI phục vụ (xem [../backend/CLAUDE.md](../backen
 | `POST /api/analyze` | Phân tích một link video | Bên dưới |
 | `GET /api/discover` | Khám phá video theo chủ đề | Bên dưới |
 | `POST /api/translate` | Dịch văn bản | [Dịch](tinh-nang.md#dịch-sang-tiếng-việt) |
-| `GET/PUT/DELETE /api/translate/config`, `POST /api/translate/config/test` | Xem, lưu, xoá, dịch thử API key AI dịch (không bao giờ trả giá trị key) | [Dịch](tinh-nang.md#dịch-sang-tiếng-việt) |
+| `GET/POST /api/translate/keys`, `PATCH/DELETE /api/translate/keys/{id}`, `POST .../activate`, `POST .../test`, `GET .../models`, `POST /api/translate/models` | Quản lý nhiều API key AI dịch (thêm, sửa, xoá, chọn key đang dùng), dịch thử, và tải danh sách model qua địa chỉ API (không bao giờ trả giá trị key) | [Dịch](tinh-nang.md#dịch-sang-tiếng-việt) |
 | `GET /api/subtitles` | Phụ đề YouTube | [Phụ đề](tinh-nang.md#phụ-đề-và-bản-dịch-tiếng-việt-youtube) |
 | `GET/POST/DELETE /api/profiles…` | Kênh đã lưu | [Kênh đã lưu](tinh-nang.md#kênh-đã-lưu-theo-dõi-kênh) |
 | `GET /api/download` | Tải qua server (chỉ chạy local) | [Tải về máy](tinh-nang.md#tải-về-máy-tải-qua-server) |

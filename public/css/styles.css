@@ -1103,3 +1103,17 @@ dialog { border-radius: 14px; }
   .vact { flex-direction: column; }
   .ov-recent .grid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
 }
+
+/* ---------- Trang AI dịch ---------- */
+.aik-h { font-size: 17px; margin: 0 0 6px; }
+.aik-list { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; }
+.aik-row { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); }
+.aik-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.aik-name { font-weight: 650; word-break: break-word; }
+.aik-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.aik-keywrap { display: flex; gap: 8px; align-items: center; }
+.aik-keywrap > select, .aik-keywrap > .text-input { flex: 1; min-width: 0; }
+.aik-add { margin-top: 18px; }
+.aik-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 16px; margin-top: 8px; }
+.aik-wide { grid-column: 1 / -1; }
+@media (max-width: 560px) { .aik-grid { grid-template-columns: 1fr; } }

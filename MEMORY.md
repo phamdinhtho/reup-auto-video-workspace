@@ -75,3 +75,10 @@ Người dùng muốn ảnh bìa (thumbnail) chữ Trung được thay bằng ti
 
 - **Why:** khác OCR phụ đề cứng của video (hoãn vì hàng trăm khung hình), ảnh bìa chỉ một ảnh nên máy cũ vẫn chịu được.
 - **How to apply:** nếu làm: gộp các hộp OCR liền kề thành một cụm trước khi dịch; mặt nạ lấy thành phần trắng không chạm viền rồi giãn đúng độ dày viền (đừng lấy mọi điểm trắng/đen, sẽ làm nhoè mặt và tóc); ép nguồn `zh-CN` khi dịch (tự nhận ngôn ngữ đã dịch "人上人" thành "jonin"); chỉ thay chữ lớn (cao > 4,5% ảnh), giữ chữ in trên bao bì; lưu bản mới cạnh ảnh gốc, không ghi đè. Thư viện OCR là phụ thuộc mới nên phải hỏi người dùng trước khi thêm vào `requirements-local.txt`.
+
+## AI dịch: trang riêng ai.html, model lấy động, key Gemini của người dùng bị Google từ chối (13/10/2026)
+
+Người dùng muốn quản lý key và chọn model tự động thay vì gõ tay, nên làm trang `ai.html` (nhiều key, một key đang dùng, model tải qua `GET {địa chỉ}/models`, nút Kiểm tra kết nối ở form thêm, sửa và từng key). Dùng cả cho model đặt tên mới liên tục: `gemini-2.5-flash` đã "không còn mở cho key mới" (404), nên giá trị gợi ý trong `AI_PROVIDERS` có thể lỗi thời.
+
+- **Why:** liệt kê model qua `/models` thành công không có nghĩa là gọi được: với hai key Gemini khác nhau của người dùng, 18 model đều lỗi khi dịch (403 "project has been denied access" cho model mới, 404 cho model cũ, 429 hạn mức cho vài model); đây là phía Google/tài khoản, không phải lỗi ClipNest.
+- **How to apply:** khi người dùng báo lỗi model "chọn từ danh sách mà vẫn lỗi", bảo bấm Kiểm tra kết nối và đọc lý do (đã dịch sẵn trong `_ai_error_message`); gợi ý tạo key ở project mới/tài khoản Google khác hoặc dùng nhà cung cấp khác qua "Khác (tương thích OpenAI)". Đừng đổi `AI_PROVIDERS` model gợi ý mà không thử bằng key thật. Không bao giờ ghi key người dùng dán trong chat vào file, memory hay commit.

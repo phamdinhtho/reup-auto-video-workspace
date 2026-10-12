@@ -8,9 +8,11 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 import urllib.error
 import urllib.request
 from urllib.parse import urlencode, urlparse
+import uuid
 
 from fastapi import HTTPException
 import yt_dlp
@@ -40,17 +42,8 @@ CJK_RE = re.compile(r"[\u3400-\u9fff]")
 
 
 def _google_json(ydl, url: str) -> list:
-    """Gọi endpoint Google Translate. Dùng urllib thường trước: yt-dlp thêm header của trình duyệt khiến Google
-    trả 429 (đo 10/2026, cùng URL urllib nhận 200). Chỉ khi urllib lỗi kết nối/chứng chỉ mới nhờ yt-dlp
-    (nó lo chứng chỉ và proxy); lỗi HTTP của Google thì báo ngay."""
-    headers = {"User-Agent": BILIBILI_UA}
-    try:
-        with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=25) as r:
-            return json.loads(r.read().decode())
-    except urllib.error.HTTPError:
-        raise
-    except Exception:
-        return json.loads(ydl.urlopen(Request(url, headers=headers)).read().decode())
+    """Gọi endpoint Google Translate bằng _http_json (urllib trước: yt-dlp bị Google trả 429, đo 10/2026)."""
+    return _http_json(ydl, url, {"User-Agent": BILIBILI_UA})
 
 
 def _translate_one(ydl, text: str, target: str, style: str = "") -> dict:
@@ -142,12 +135,21 @@ _ai_error: str | None = None
 # Key AI nhập qua giao diện: chỉ ghi phía server (quyền 600), không bao giờ trả về trình duyệt, không ghi log,
 # không đưa vào thông báo lỗi. Thứ tự dùng: biến môi trường TRANSLATE_* rồi file này.
 AI_FILE = DATA_DIR / "translate.json"
-# id -> (nhãn, địa chỉ API kiểu OpenAI, model gợi ý)
+AI_KEYS_MAX = 10
+# id -> (nhãn, địa chỉ API kiểu OpenAI, model gợi ý khi chưa chọn)
 AI_PROVIDERS = {
-    "gemini": ("Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.5-flash"),
+    "gemini": ("Google AI Studio (Gemini)", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.5-flash"),
     "openai": ("OpenAI", "https://api.openai.com/v1", "gpt-4o-mini"),
     "custom": ("Khác (tương thích OpenAI)", "", ""),
 }
+# Danh sách model của nhà cung cấp lẫn cả embedding, ảnh, giọng...: chỉ giữ model chat/văn bản dùng để dịch
+_MODEL_SKIP = (
+    "embed", "tts", "image", "imagen", "veo", "live", "audio", "speech", "transcribe", "whisper",
+    "moderation", "dall-e", "realtime", "aqa", "search", "rerank", "guard",
+    "robotics", "banana", "computer-use",
+)
+_MODEL_KEEP = {"gemini": re.compile(r"^gemini-"), "openai": re.compile(r"^(gpt-|o\d|chatgpt-)")}
+_MODEL_RE = re.compile(r"[A-Za-z0-9._:/-]{1,80}")
 
 
 def _read_ai_file() -> dict:
@@ -158,88 +160,289 @@ def _read_ai_file() -> dict:
     return d if isinstance(d, dict) else {}
 
 
+def _load_store() -> dict:
+    """{'active': id | None, 'keys': [...]}. Đọc cả file cũ chỉ có một key (provider/api_key/model/base)."""
+    d = _read_ai_file()
+    keys = d.get("keys")
+    if isinstance(keys, list):
+        out = [
+            k for k in keys
+            if isinstance(k, dict) and isinstance(k.get("id"), str) and k.get("provider") in AI_PROVIDERS
+            and isinstance(k.get("api_key"), str) and k["api_key"]
+        ]
+        active = d.get("active") if any(k["id"] == d.get("active") for k in out) else None
+        return {"active": active or (out[0]["id"] if out else None), "keys": out}
+    if d.get("provider") in AI_PROVIDERS and isinstance(d.get("api_key"), str) and d["api_key"]:
+        old = {
+            "id": "k1", "label": AI_PROVIDERS[d["provider"]][0], "provider": d["provider"], "api_key": d["api_key"],
+            "model": str(d.get("model") or ""), "base": str(d.get("base") or ""), "added_at": "",
+        }
+        return {"active": "k1", "keys": [old]}
+    return {"active": None, "keys": []}
+
+
+def _save_store(store: dict) -> None:
+    global _ai_error
+    try:
+        AI_FILE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = AI_FILE.with_name(AI_FILE.name + ".tmp")
+        write_private(tmp, json.dumps({"version": 2, "active": store["active"], "keys": store["keys"]}))
+        os.replace(tmp, AI_FILE)
+    except OSError:
+        raise HTTPException(503, "Không ghi được file cấu hình (kiểm tra quyền ghi thư mục dữ liệu).")
+    _ai_error = None
+
+
+def _key_base(k: dict) -> str:
+    return (str(k.get("base") or "") or AI_PROVIDERS[k["provider"]][1]).rstrip("/")
+
+
 def _ai_config() -> dict | None:
     """Cấu hình AI đang dùng ({key, model, base, source}), None nếu chưa có. Biến môi trường ưu tiên hơn file."""
     key, model = os.environ.get("TRANSLATE_API_KEY"), os.environ.get("TRANSLATE_MODEL")
     if key and model:
         base = os.environ.get("TRANSLATE_API_BASE", AI_PROVIDERS["openai"][1]).rstrip("/")
         return {"key": key, "model": model, "base": base, "source": "env"}
-    d = _read_ai_file()
-    prov, key, model = d.get("provider"), d.get("api_key"), d.get("model")
-    if prov not in AI_PROVIDERS or not isinstance(key, str) or not isinstance(model, str) or not key or not model:
+    store = _load_store()
+    k = next((k for k in store["keys"] if k["id"] == store["active"]), None)
+    if not k or not k.get("model") or not _key_base(k):
         return None
-    base = str(d.get("base") or "") if prov == "custom" else AI_PROVIDERS[prov][1]
-    if not base:
-        return None
-    return {"key": key, "model": model, "base": base.rstrip("/"), "source": "file"}
+    return {"key": k["api_key"], "model": k["model"], "base": _key_base(k), "source": "file"}
 
 
-def ai_config_status() -> dict:
-    """Trạng thái cấu hình AI cho giao diện: không có giá trị key."""
-    cfg = _ai_config()
-    saved = _read_ai_file()
-    prov = saved.get("provider") if saved.get("provider") in AI_PROVIDERS else "gemini"
+def ai_keys_status() -> dict:
+    """Danh sách key cho giao diện: không bao giờ có giá trị key."""
+    store = _load_store()
     return {
         "providers": [{"id": k, "label": v[0], "base": v[1], "model": v[2]} for k, v in AI_PROVIDERS.items()],
-        "configured": cfg is not None,
-        "source": cfg["source"] if cfg else None,
-        "provider": prov,
-        "model": str(saved.get("model") or ""),
-        "base": str(saved.get("base") or "") if prov == "custom" else "",
-        "has_saved_key": bool(saved.get("api_key")),
+        "env": bool(os.environ.get("TRANSLATE_API_KEY") and os.environ.get("TRANSLATE_MODEL")),
+        "active": store["active"],
+        "keys": [
+            {
+                "id": k["id"], "label": k.get("label") or AI_PROVIDERS[k["provider"]][0], "provider": k["provider"],
+                "provider_label": AI_PROVIDERS[k["provider"]][0], "model": k.get("model") or "",
+                "base": _key_base(k),
+                "added_at": k.get("added_at") or "", "active": k["id"] == store["active"],
+            }
+            for k in store["keys"]
+        ],
     }
 
 
-def save_ai_config(provider: str, api_key: str | None, model: str | None, base: str | None) -> dict:
-    """Lưu cấu hình AI. api_key rỗng thì giữ key đã lưu của cùng nhà cung cấp (để đổi model không phải nhập lại)."""
-    global _ai_error
-    if provider not in AI_PROVIDERS:
-        raise HTTPException(400, "Nhà cung cấp không hợp lệ")
-    saved = _read_ai_file()
+def _clean_key(api_key: str | None) -> str:
     key = (api_key or "").strip()
-    if not key and saved.get("provider") == provider:
-        key = str(saved.get("api_key") or "")
     if not key:
         raise HTTPException(400, "Chưa nhập API key")
     if len(key) > 300 or not re.fullmatch(r"[\x21-\x7e]+", key):
         raise HTTPException(400, "API key không hợp lệ (chỉ gồm ký tự thường gặp, không có khoảng trắng hay xuống dòng)")
+    return key
+
+
+def _clean_model(model: str | None, provider: str) -> str:
     model = (model or "").strip() or AI_PROVIDERS[provider][2]
-    if not re.fullmatch(r"[A-Za-z0-9._:/-]{1,80}", model):
-        raise HTTPException(400, "Nhập tên model hợp lệ (ví dụ gemini-2.5-flash)")
-    base = (base or "").strip().rstrip("/") if provider == "custom" else ""
-    if provider == "custom":
-        u = urlparse(base)
-        if u.scheme not in ("http", "https") or not u.hostname or len(base) > 200:
-            raise HTTPException(400, "Địa chỉ API phải bắt đầu bằng http:// hoặc https://")
-    try:
-        AI_FILE.parent.mkdir(parents=True, exist_ok=True)
-        tmp = AI_FILE.with_name(AI_FILE.name + ".tmp")
-        write_private(tmp, json.dumps({"provider": provider, "api_key": key, "model": model, "base": base}))
-        os.replace(tmp, AI_FILE)
-    except OSError:
-        raise HTTPException(503, "Không ghi được file cấu hình (kiểm tra quyền ghi thư mục dữ liệu).")
-    _ai_error = None
-    return ai_config_status()
+    if model and not _MODEL_RE.fullmatch(model):
+        raise HTTPException(400, "Tên model không hợp lệ")
+    return model
 
 
-def delete_ai_config() -> dict:
+def _clean_base(provider: str, base: str | None) -> str:
+    """Địa chỉ API (kiểu OpenAI). Để trống thì lấy địa chỉ gợi ý của nhà cung cấp (riêng "Khác" bắt buộc nhập)."""
+    base = re.sub(r"/chat/completions$", "", (base or "").strip().rstrip("/")).rstrip("/")   # dán cả địa chỉ đầy đủ cũng được
+    if not base:
+        if provider == "custom":
+            raise HTTPException(400, "Nhập địa chỉ API (bắt đầu bằng http:// hoặc https://)")
+        return AI_PROVIDERS[provider][1]
+    u = urlparse(base)
+    if u.scheme not in ("http", "https") or not u.hostname or len(base) > 200:
+        raise HTTPException(400, "Địa chỉ API phải bắt đầu bằng http:// hoặc https://")
+    return base
+
+
+def _find_key(store: dict, kid: str) -> dict:
+    k = next((k for k in store["keys"] if k["id"] == kid), None)
+    if not k:
+        raise HTTPException(404, "Không tìm thấy key")
+    return k
+
+
+def add_ai_key(provider: str, api_key: str | None, model: str | None, base: str | None, label: str | None) -> dict:
+    if provider not in AI_PROVIDERS:
+        raise HTTPException(400, "Nhà cung cấp không hợp lệ")
+    store = _load_store()
+    if len(store["keys"]) >= AI_KEYS_MAX:
+        raise HTTPException(400, f"Tối đa {AI_KEYS_MAX} key, hãy xoá bớt key không dùng")
+    entry = {
+        "id": uuid.uuid4().hex[:8],
+        "label": re.sub(r"\s+", " ", label or "").strip()[:40] or AI_PROVIDERS[provider][0],
+        "provider": provider,
+        "api_key": _clean_key(api_key),
+        "model": _clean_model(model, provider),
+        "base": _clean_base(provider, base),
+        "added_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+    }
+    store["keys"].append(entry)
+    if not store["active"]:   # key đầu tiên tự thành key đang dùng; key sau chỉ dùng khi bấm "Dùng key này"
+        store["active"] = entry["id"]
+    _save_store(store)
+    return ai_keys_status()
+
+
+def update_ai_key(kid: str, label: str | None, model: str | None, api_key: str | None, base: str | None) -> dict:
+    store = _load_store()
+    k = _find_key(store, kid)
+    if label is not None:
+        k["label"] = re.sub(r"\s+", " ", label).strip()[:40] or AI_PROVIDERS[k["provider"]][0]
+    if model is not None:
+        k["model"] = _clean_model(model, k["provider"])
+    if api_key:   # rỗng = giữ key cũ
+        k["api_key"] = _clean_key(api_key)
+    if base is not None:
+        k["base"] = _clean_base(k["provider"], base)
+    _save_store(store)
+    return ai_keys_status()
+
+
+def delete_ai_key(kid: str) -> dict:
     global _ai_error
+    store = _load_store()
+    _find_key(store, kid)
+    store["keys"] = [k for k in store["keys"] if k["id"] != kid]
+    if store["active"] == kid:
+        store["active"] = store["keys"][0]["id"] if store["keys"] else None
+    if store["keys"]:
+        _save_store(store)
+    else:   # hết key thì bỏ hẳn file (không giữ lại thứ gì nhạy cảm)
+        try:
+            AI_FILE.unlink()
+        except FileNotFoundError:
+            pass
+        except OSError:
+            raise HTTPException(503, "Không xoá được file cấu hình")
+        _ai_error = None
+    return ai_keys_status()
+
+
+def activate_ai_key(kid: str) -> dict:
+    store = _load_store()
+    _find_key(store, kid)
+    store["active"] = kid
+    _save_store(store)
+    return ai_keys_status()
+
+
+def _http_json(ydl, url: str, headers: dict | None = None, data: bytes | None = None):
+    """GET/POST JSON. Dùng urllib thường trước: yt-dlp thêm header kiểu trình duyệt khiến một số nơi (Google
+    Translate) trả 429. Chỉ khi urllib lỗi kết nối/chứng chỉ mới nhờ yt-dlp (nó lo chứng chỉ và proxy);
+    lỗi HTTP của máy chủ thì báo ngay."""
+    headers = headers or {}
     try:
-        AI_FILE.unlink()
-    except FileNotFoundError:
-        pass
-    except OSError:
-        raise HTTPException(503, "Không xoá được file cấu hình")
-    _ai_error = None
-    return ai_config_status()
+        req = urllib.request.Request(url, data=data, headers=headers)
+        with urllib.request.urlopen(req, timeout=25) as r:
+            return json.loads(r.read().decode())
+    except urllib.error.HTTPError:
+        raise
+    except Exception:
+        return json.loads(ydl.urlopen(Request(url, data=data, headers=headers)).read().decode())
+
+
+def _fetch_models(ydl, provider: str, key: str, base: str) -> list:
+    """Hỏi nhà cung cấp danh sách model (GET {base}/models, kiểu OpenAI) rồi giữ lại model dùng để dịch."""
+    body = _http_json(ydl, base.rstrip("/") + "/models", {"Authorization": "Bearer " + key, "User-Agent": BILIBILI_UA})
+    rows = body.get("data") or body.get("models") if isinstance(body, dict) else body
+    keep = _MODEL_KEEP.get(provider)
+    ids = set()
+    for r in rows or []:
+        mid = r.get("id") or r.get("name") if isinstance(r, dict) else r
+        if not isinstance(mid, str):
+            continue
+        mid = mid.removeprefix("models/")   # Gemini trả "models/gemini-..." nhưng gọi chat dùng tên trần
+        low = mid.lower()
+        if any(s in low for s in _MODEL_SKIP) or (keep and not keep.match(low)) or not _MODEL_RE.fullmatch(mid):
+            continue
+        ids.add(mid)
+    return sorted(ids, reverse=True)   # tên mới hơn (số phiên bản lớn hơn) lên trước
+
+
+def list_ai_models(kid: str) -> dict:
+    store = _load_store()
+    k = _find_key(store, kid)
+    return _models_response(k["provider"], k["api_key"], _key_base(k), k.get("model") or "")
+
+
+def preview_ai_models(provider: str, api_key: str | None, base: str | None, key_id: str | None = None) -> dict:
+    """Liệt kê model bằng đúng địa chỉ đang nhập trong form (thêm hoặc sửa). Sửa mà để trống key thì dùng key đã lưu."""
+    if provider not in AI_PROVIDERS:
+        raise HTTPException(400, "Nhà cung cấp không hợp lệ")
+    key = (api_key or "").strip()
+    current = ""
+    if not key and key_id:
+        saved = _find_key(_load_store(), key_id)
+        key, current = saved["api_key"], saved.get("model") or ""
+    return _models_response(provider, _clean_key(key), _clean_base(provider, base), current)
+
+
+def _models_response(provider: str, key: str, base: str, current: str) -> dict:
+    with yt_dlp.YoutubeDL({"quiet": True, "cachedir": False, "socket_timeout": 25}) as ydl:
+        try:
+            models = _fetch_models(ydl, provider, key, base)
+        except Exception as e:
+            raise HTTPException(502, _ai_error_message(e))
+    if not models:
+        raise HTTPException(502, "Nhà cung cấp không trả về model nào dùng được để dịch.")
+    default = AI_PROVIDERS[provider][2]
+    return {"models": models, "current": current, "default": default if default in models else ""}
+
+
+def test_ai_connection(provider: str, api_key: str | None, base: str | None, model: str | None,
+                       key_id: str | None = None) -> dict:
+    """Kiểm tra kết nối: dịch thử một câu bằng đúng model, địa chỉ và key đang nhập (chưa cần lưu). Để trống key
+    mà có key_id (hộp Sửa) thì dùng key đã lưu. Trả {ok, sample, model, ms}; lỗi thì ném 502 kèm lý do."""
+    if provider not in AI_PROVIDERS:
+        raise HTTPException(400, "Nhà cung cấp không hợp lệ")
+    key = (api_key or "").strip()
+    if not key and key_id:
+        key = _find_key(_load_store(), key_id)["api_key"]
+    model = (model or "").strip()
+    if not model:
+        raise HTTPException(400, "Chưa chọn model")
+    if not _MODEL_RE.fullmatch(model):
+        raise HTTPException(400, "Tên model không hợp lệ")
+    cfg = {"key": _clean_key(key), "model": model, "base": _clean_base(provider, base), "source": "form"}
+    t0 = time.perf_counter()
+    with yt_dlp.YoutubeDL({"quiet": True, "cachedir": False, "socket_timeout": 25}) as ydl:
+        try:
+            out = _translate_ai(ydl, cfg, ["Hello, how are you today?"], "vi")
+        except Exception as e:
+            raise HTTPException(502, _ai_error_message(e))
+    return {"ok": True, "sample": out[0]["text"], "model": model, "ms": int((time.perf_counter() - t0) * 1000)}
+
+
+def test_ai_key(kid: str) -> dict:
+    """Kiểm tra kết nối của một key đã lưu (với model đã chọn cho nó)."""
+    k = _find_key(_load_store(), kid)
+    return test_ai_connection(k["provider"], None, _key_base(k), k.get("model") or "", kid)
 
 
 def _ai_error_message(e: Exception) -> str:
-    """Thông báo lỗi AI cho giao diện: chỉ nêu mã trạng thái hoặc loại lỗi, không đưa nội dung phản hồi."""
+    """Thông báo lỗi AI cho giao diện: chỉ nêu mã trạng thái hoặc loại lỗi (nhận diện vài lỗi thường gặp qua nội
+    dung phản hồi), không bao giờ đưa nguyên nội dung phản hồi lên giao diện."""
     status = getattr(e, "status", None)
     if not isinstance(status, int):
         m = re.search(r"HTTP Error (\d{3})", str(e))
         status = int(m.group(1)) if m else None
+    body = ""
+    try:
+        if callable(getattr(e, "read", None)):
+            body = e.read(4000).decode("utf-8", "replace").lower()
+    except Exception:
+        pass
+    if "no longer available" in body:
+        return "Model này nhà cung cấp không còn mở cho key mới. Hãy chọn model khác trong danh sách."
+    if "denied access" in body or "permission_denied" in body:
+        return ("Nhà cung cấp từ chối quyền truy cập của project chứa key này. Hãy tạo key mới "
+                "(Gemini: aistudio.google.com/apikey) hoặc liên hệ hỗ trợ của nhà cung cấp.")
+    if "api key not valid" in body or "api_key_invalid" in body or "incorrect api key" in body:
+        return "API key không đúng. Kiểm tra lại key đã dán."
     if status in (400, 401, 403):
         return "API key không hợp lệ hoặc không có quyền dùng model này."
     if status == 404:
@@ -251,19 +454,6 @@ def _ai_error_message(e: Exception) -> str:
     if isinstance(e, (ValueError, KeyError, IndexError, TypeError)):
         return "AI trả về sai định dạng."
     return "Không kết nối được tới nhà cung cấp AI (kiểm tra mạng)."
-
-
-def test_ai_config() -> dict:
-    """Dịch thử một câu bằng cấu hình đang dùng để kiểm tra key."""
-    cfg = _ai_config()
-    if not cfg:
-        raise HTTPException(400, "Chưa có API key")
-    with yt_dlp.YoutubeDL({"quiet": True, "cachedir": False, "socket_timeout": 25}) as ydl:
-        try:
-            out = _translate_ai(ydl, cfg, ["Hello, how are you today?"], "vi")
-        except Exception as e:
-            raise HTTPException(502, _ai_error_message(e))
-    return {"ok": True, "sample": out[0]["text"], "source": cfg["source"]}
 
 
 def _find_claude() -> str | None:
@@ -339,16 +529,11 @@ def _translate_ai(ydl, cfg: dict, texts: list, target: str, genre=None, note=Non
             {"role": "user", "content": json.dumps(texts, ensure_ascii=False)},
         ],
     }
-    req = Request(
-        cfg["base"] + "/chat/completions",
-        data=json.dumps(payload).encode(),
-        method="POST",
-        headers={
-            "Content-Type": "application/json",
-            "Authorization": "Bearer " + cfg["key"],
-        },
+    body = _http_json(
+        ydl, cfg["base"] + "/chat/completions",
+        {"Content-Type": "application/json", "Authorization": "Bearer " + cfg["key"], "User-Agent": BILIBILI_UA},
+        json.dumps(payload).encode(),
     )
-    body = json.loads(ydl.urlopen(req).read().decode())
     return _parse_ai(body["choices"][0]["message"]["content"], texts)
 
 

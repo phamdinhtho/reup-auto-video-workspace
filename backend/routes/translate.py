@@ -1,9 +1,9 @@
-"""POST /api/translate, /api/translate/config (key AI nhập qua giao diện, không bao giờ trả giá trị key)"""
+"""POST /api/translate, /api/translate/keys (key AI nhập qua giao diện, không bao giờ trả giá trị key)"""
 
 from fastapi import APIRouter, HTTPException
 from fastapi.concurrency import run_in_threadpool
 
-from backend.schemas import TranslateConfig, TranslateRequest
+from backend.schemas import AiConnectionTest, AiKeyCreate, AiKeyUpdate, AiModelsPreview, TranslateRequest
 from backend.services import translate as tr
 from backend.services.translate import TRANSLATE_MAX_ITEMS, translate_status, translate_texts
 
@@ -24,21 +24,48 @@ async def api_translate_status():
     return translate_status()
 
 
-@router.get("/api/translate/config")
-async def api_translate_config():
-    return tr.ai_config_status()
+@router.get("/api/translate/keys")
+async def api_ai_keys():
+    return tr.ai_keys_status()
 
 
-@router.put("/api/translate/config")
-async def api_translate_config_save(req: TranslateConfig):
-    return tr.save_ai_config(req.provider, req.api_key, req.model, req.base)
+@router.post("/api/translate/keys")
+async def api_ai_key_add(req: AiKeyCreate):
+    return tr.add_ai_key(req.provider, req.api_key, req.model, req.base, req.label)
 
 
-@router.delete("/api/translate/config")
-async def api_translate_config_delete():
-    return tr.delete_ai_config()
+# Liệt kê model cho key chưa lưu: key nằm trong body (không đưa lên URL), server không ghi log
+@router.post("/api/translate/models")
+async def api_ai_models_preview(req: AiModelsPreview):
+    return await run_in_threadpool(tr.preview_ai_models, req.provider, req.api_key, req.base, req.key_id)
 
 
-@router.post("/api/translate/config/test")
-async def api_translate_config_test():
-    return await run_in_threadpool(tr.test_ai_config)
+# Kiểm tra kết nối bằng giá trị đang nhập trong form (thêm hoặc sửa), chưa cần lưu
+@router.post("/api/translate/test")
+async def api_ai_connection_test(req: AiConnectionTest):
+    return await run_in_threadpool(tr.test_ai_connection, req.provider, req.api_key, req.base, req.model, req.key_id)
+
+
+@router.patch("/api/translate/keys/{kid}")
+async def api_ai_key_update(kid: str, req: AiKeyUpdate):
+    return tr.update_ai_key(kid, req.label, req.model, req.api_key, req.base)
+
+
+@router.delete("/api/translate/keys/{kid}")
+async def api_ai_key_delete(kid: str):
+    return tr.delete_ai_key(kid)
+
+
+@router.post("/api/translate/keys/{kid}/activate")
+async def api_ai_key_activate(kid: str):
+    return tr.activate_ai_key(kid)
+
+
+@router.get("/api/translate/keys/{kid}/models")
+async def api_ai_key_models(kid: str):
+    return await run_in_threadpool(tr.list_ai_models, kid)
+
+
+@router.post("/api/translate/keys/{kid}/test")
+async def api_ai_key_test(kid: str):
+    return await run_in_threadpool(tr.test_ai_key, kid)

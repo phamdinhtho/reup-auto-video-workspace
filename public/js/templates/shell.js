@@ -12,6 +12,9 @@
       ["library", "library.html", "Kho", "ui-archive"],
       ["schedule", "schedule.html", "Lịch", "ui-clock"],
     ]],
+    ["Cấu hình", [
+      ["ai", "ai.html", "AI dịch", "ui-wand"],
+    ]],
   ];
   const page = document.body.dataset.page;
   // Tổng quan là trung tâm Thu thập: ba trang con cùng sáng mục "Tổng quan" ở thanh bên và có thanh mục con ở đầu trang
@@ -94,24 +97,7 @@
 
     <section class="set-sec">
       <h4>AI dịch (API key)</h4>
-      <div class="hint">Dán API key để dịch tự nhiên thay cho Google Translate. Gemini: tạo key ở <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Google AI Studio</a>. Key chỉ lưu trên máy này và không hiện lại sau khi lưu. Có key thì không dùng Claude CLI nữa.</div>
-      <label class="e-field">Nhà cung cấp
-        <select id="ai-provider" autocomplete="off"></select>
-      </label>
-      <label class="e-field">API key
-        <input id="ai-key" type="password" spellcheck="false" autocomplete="off" placeholder="Dán key vào đây">
-      </label>
-      <label class="e-field">Model
-        <input id="ai-model" type="text" spellcheck="false" autocomplete="off">
-      </label>
-      <label class="e-field" id="ai-base-l">Địa chỉ API (kiểu OpenAI, kết thúc trước /chat/completions)
-        <input id="ai-base" type="text" spellcheck="false" autocomplete="off" placeholder="https://.../v1">
-      </label>
-      <div class="set-actions">
-        <button id="ai-save" class="btn small" type="button">Lưu key</button>
-        <button id="ai-test" class="btn secondary small" type="button">Dịch thử</button>
-        <button id="ai-clear" class="btn secondary small" type="button">Xoá key</button>
-      </div>
+      <div class="hint">Thêm, xoá API key, chọn key đang dùng và model ở trang <a href="ai.html">AI dịch</a>. Key chỉ lưu trên máy này và không hiện lại sau khi lưu.</div>
       <div id="ai-note" class="hint" aria-live="polite"></div>
     </section>
 

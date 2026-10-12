@@ -217,11 +217,11 @@
     ],
     "browser": null
   },
-  "/api/translate/config": {
+  "/api/translate/keys": {
     "providers": [
       {
         "id": "gemini",
-        "label": "Google Gemini",
+        "label": "Google AI Studio (Gemini)",
         "base": "https://generativelanguage.googleapis.com/v1beta/openai",
         "model": "gemini-2.5-flash"
       },
@@ -238,11 +238,8 @@
         "model": ""
       }
     ],
-    "configured": false,
-    "source": null,
-    "provider": "gemini",
-    "model": "",
-    "base": "",
-    "has_saved_key": false
+    "env": false,
+    "active": null,
+    "keys": []
   }
 }

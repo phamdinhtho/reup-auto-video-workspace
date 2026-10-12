@@ -61,11 +61,35 @@ class TranslateRequest(BaseModel):
     note: str | None = Field(None, max_length=300)                  # ghi chú cách dịch riêng của kênh
 
 
-class TranslateConfig(BaseModel):
+# Key AI dịch: độ dài/ký tự của api_key kiểm ở service (lỗi validate của pydantic lặp lại nội dung key)
+class AiKeyCreate(BaseModel):
     provider: str
-    api_key: str | None = None    # rỗng = giữ key đã lưu; độ dài/ký tự kiểm ở service (lỗi validate của pydantic lặp lại nội dung)
+    api_key: str | None = None
+    model: str | None = None      # rỗng = model gợi ý của nhà cung cấp
+    base: str | None = None       # địa chỉ API; rỗng = địa chỉ gợi ý của nhà cung cấp (riêng "custom" bắt buộc)
+    label: str | None = None
+
+
+class AiKeyUpdate(BaseModel):
+    label: str | None = None
     model: str | None = None
-    base: str | None = None       # chỉ dùng với provider "custom"
+    api_key: str | None = None    # rỗng = giữ key đã lưu
+    base: str | None = None
+
+
+class AiConnectionTest(BaseModel):
+    provider: str
+    model: str | None = None
+    api_key: str | None = None    # rỗng + key_id = dùng key đã lưu (hộp Sửa)
+    base: str | None = None
+    key_id: str | None = Field(None, pattern=r"^[A-Za-z0-9]{1,16}$")
+
+
+class AiModelsPreview(BaseModel):
+    provider: str
+    api_key: str | None = None    # rỗng + key_id = dùng key đã lưu (hộp Sửa)
+    base: str | None = None
+    key_id: str | None = Field(None, pattern=r"^[A-Za-z0-9]{1,16}$")
 
 
 class CookieImport(BaseModel):
