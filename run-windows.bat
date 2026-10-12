@@ -53,6 +53,9 @@ if errorlevel 1 (
 )
 
 where ffmpeg >nul 2>nul
+rem Terminal mở trước khi cài ffmpeg bằng winget chưa nhận PATH mới: bù thư mục Links của winget (không cần mở lại terminal).
+if errorlevel 1 if exist "%LOCALAPPDATA%\Microsoft\WinGet\Links\ffmpeg.exe" set "PATH=%PATH%;%LOCALAPPDATA%\Microsoft\WinGet\Links"
+where ffmpeg >nul 2>nul
 if errorlevel 1 echo Lưu ý: chưa có ffmpeg nên tab Chỉnh sửa và lồng tiếng bị tắt ^(cài bằng: winget install Gyan.FFmpeg^).
 
 if not defined NO_OPEN (
