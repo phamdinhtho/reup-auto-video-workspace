@@ -40,6 +40,9 @@ pip install -q -r requirements-local.txt
 
 command -v ffmpeg >/dev/null 2>&1 || echo "Lưu ý: chưa có ffmpeg nên tab Chỉnh sửa và lồng tiếng bị tắt (xem README để cài)."
 
+# Cập nhật yt-dlp (tối đa một lần mỗi 24 giờ, không bao giờ chặn việc khởi động). Tắt: YTDLP_UPDATE=0; ép ngay: YTDLP_UPDATE=now
+python tools/update_ytdlp.py || true
+
 if [ -z "${NO_OPEN:-}" ]; then
   (sleep 2 && open "http://127.0.0.1:${PORT}" 2>/dev/null || true) &
 fi

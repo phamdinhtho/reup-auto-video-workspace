@@ -58,6 +58,9 @@ if errorlevel 1 if exist "%LOCALAPPDATA%\Microsoft\WinGet\Links\ffmpeg.exe" set 
 where ffmpeg >nul 2>nul
 if errorlevel 1 echo Lưu ý: chưa có ffmpeg nên tab Chỉnh sửa và lồng tiếng bị tắt ^(cài bằng: winget install Gyan.FFmpeg^).
 
+rem Cập nhật yt-dlp (tối đa một lần mỗi 24 giờ, không bao giờ chặn việc khởi động). Tắt: set "YTDLP_UPDATE=0"; ép ngay: set "YTDLP_UPDATE=now"
+"%VPY%" tools\update_ytdlp.py
+
 if not defined NO_OPEN (
   start "" /b powershell -NoProfile -WindowStyle Hidden -Command "Start-Sleep -Seconds 2; Start-Process 'http://127.0.0.1:%PORT%'"
 )
