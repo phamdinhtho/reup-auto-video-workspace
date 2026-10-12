@@ -1,5 +1,8 @@
 """Kho: lưu file video thật vào một thư mục trên máy chạy ClipNest (mặc định data/library/).
 
+Đây là phần lõi: chỉ mục, đường dẫn, các mục, dấu quy trình/đăng, sổ tác vụ. Việc tải về nằm ở library_save.py
+(một link, một lô) và library_crawl.py (cả kênh).
+
 Chỉ nguồn do chính server phân tích ra (qua detect_platform + analyze_video) được tải về kho; không nhận
 URL CDN hay đường dẫn tuỳ ý từ trình duyệt. File xếp trong thư mục dễ đọc: <Nền tảng>/<Kênh>/<tiêu đề>.mp4
 (ảnh xem trước cùng tên .jpg); đường dẫn tương đối nằm trong index.json (`rel`), tên do server tự dựng từ
@@ -19,12 +22,9 @@ import unicodedata
 from urllib.parse import parse_qs, urlparse
 
 from fastapi import HTTPException
-import yt_dlp
-from yt_dlp.networking import Request
 
-from backend.config import BILIBILI_UA, DATA_DIR
-from backend.services.analyze import DESCRIPTION_MAX, analyze_or_raise
-from backend.services.platforms import detect_platform
+from backend.config import DATA_DIR
+from backend.services.analyze import DESCRIPTION_MAX
 from backend.services.store import new_id, read_json, write_json
 
 
@@ -33,8 +33,6 @@ LIBRARY_DIR = Path(os.environ.get("LIBRARY_DIR") or DATA_DIR / "library")
 LEGACY_FILES_DIR = LIBRARY_DIR / "files"   # bản cũ: files/<mã>.<đuôi>, tự chuyển sang cấu trúc mới
 INDEX_FILE = LIBRARY_DIR / "index.json"
 
-LIBRARY_PARALLEL = 2          # số video lưu cùng lúc
-THUMB_MAX_BYTES = 3 * 1024 * 1024
 CHECK_MAX_URLS = 100
 ACTIVE_STATUSES = ("queued", "analyzing", "downloading", "processing")   # tác vụ còn chạy (processing: chia/nối video)
 PUBLISH_STATUSES = ("sent", "partial", "published", "error")   # dấu gửi sang Studio của một thành phẩm; không có = chưa gửi
@@ -42,13 +40,8 @@ FLOW_STATUSES = ("running", "paused", "done", "error")   # dấu quy trình lồ
 
 _index_lock = threading.Lock()
 _index_cache: tuple | None = None   # (chữ ký file, các mục, theo mã, theo khoá): bản chụp CHỈ ĐỌC cho hàm tra cứu
-_jobs: dict = {}              # job_id -> {status, percent, url, key, title, item, error, cancel}
+_jobs: dict = {}              # job_id -> {status, percent, url, key, title, item, error, cancel}; library_save và mediatools ghi vào
 _jobs_lock = threading.Lock()
-_slots = threading.Semaphore(LIBRARY_PARALLEL)
-
-
-class _Cancelled(Exception):
-    pass
 
 
 def require_library() -> None:
@@ -458,219 +451,6 @@ def usage() -> dict:
     return {"count": len(items), "bytes": sum(i.get("size") or 0 for i in items)}
 
 
-# ---------------------------------------------------------------- lưu video
-def _open(ydl, url: str, headers: dict | None = None):
-    return ydl.urlopen(Request(url, headers={"User-Agent": BILIBILI_UA, **(headers or {})}))
-
-
-def _fetch_thumb(url: str, dest: Path) -> bool:
-    """Ảnh xem trước (tuỳ chọn): lỗi thì bỏ qua, kho vẫn dùng được."""
-    if not url or not url.lower().startswith(("http://", "https://")):
-        return False
-    ydl = yt_dlp.YoutubeDL({"quiet": True, "cachedir": False, "socket_timeout": 15})
-    try:
-        up = _open(ydl, url)
-        data = up.read(THUMB_MAX_BYTES + 1)
-        up.close()
-        if not data or len(data) > THUMB_MAX_BYTES:
-            return False
-        dest.write_bytes(data)
-        return True
-    except Exception:
-        return False
-    finally:
-        ydl.close()
-
-
-def _download_stream(url: str, headers: dict | None, dest: Path, job: dict, lo: int, hi: int) -> int:
-    """Tải một URL CDN về `dest` (file .part), cập nhật job["percent"] trong khoảng lo..hi; trả số byte đã tải."""
-    ydl = yt_dlp.YoutubeDL({"quiet": True, "cachedir": False, "socket_timeout": 30})
-    try:
-        up = _open(ydl, url, headers)   # TikTok cần cookie của phiên phân tích
-        total = int(up.headers.get("Content-Length") or 0)
-        done = 0
-        with open(dest, "wb") as f:
-            while chunk := up.read(256 * 1024):
-                if job["cancel"]:
-                    raise _Cancelled()
-                f.write(chunk)
-                done += len(chunk)
-                if total:
-                    job["percent"] = min(hi - 1, lo + round(done * (hi - lo) / total))
-        up.close()
-    finally:
-        ydl.close()
-    if done == 0:
-        raise RuntimeError("Nền tảng trả về file rỗng (link có thể gắn với IP/header).")
-    return done
-
-
-def _run_job(job_id: str, url: str, platform: str, key: str, profile_id: str | None = None) -> None:
-    job = _jobs[job_id]
-    parts = []   # file .part đang ghi dở: xoá hết khi lỗi/huỷ
-    try:
-        with _slots:
-            if job["cancel"]:
-                raise _Cancelled()
-            job["status"] = "analyzing"
-            _, data = analyze_or_raise(url)
-            direct = data.get("direct_url")
-            split = None if direct else data.get("split")
-            if not direct and not split:
-                raise HTTPException(422, "Video này không có luồng tải trực tiếp nên chưa lưu vào kho được.")
-            job["title"] = data.get("title")
-            dl = data.get("_dl") or {}
-            item_id = new_id()
-            title = data.get("title") or ""
-            audio_rel = audio_ext = None
-            if split:   # hình và tiếng riêng: lưu thành hai file, không ghép
-                ext = re.sub(r"[^a-z0-9]", "", (split["video"].get("ext") or "mp4").lower())[:5] or "mp4"
-                audio_ext = re.sub(r"[^a-z0-9]", "", (split["audio"].get("ext") or "m4a").lower())[:5] or "m4a"
-                short = _safe_name(title, "video", 66)   # chừa chỗ cho hậu tố, để không bị cắt mất khi tiêu đề dài
-                rel = _rel_for(platform, data.get("channel") or "", f"{short} (hình)", ext, item_id)
-                audio_rel = _rel_for(platform, data.get("channel") or "", f"{short} (tiếng)", audio_ext, item_id)
-            else:
-                ext = re.sub(r"[^a-z0-9]", "", (data.get("ext") or "mp4").lower())[:5] or "mp4"
-                rel = _rel_for(platform, data.get("channel") or "", title, ext, item_id)
-            final = LIBRARY_DIR / rel
-            final.parent.mkdir(parents=True, exist_ok=True)
-            part = final.with_name(final.name + ".part")
-            parts.append(part)
-
-            job["status"] = "downloading"
-            if split:
-                vurl, aurl = split["video"]["url"], split["audio"]["url"]
-                size = _download_stream(vurl, dl.get(vurl), part, job, 0, 90)   # luồng hình chiếm phần lớn dung lượng
-                audio_final = LIBRARY_DIR / audio_rel
-                audio_part = audio_final.with_name(audio_final.name + ".part")
-                parts.append(audio_part)
-                size += _download_stream(aurl, dl.get(aurl), audio_part, job, 90, 100)
-                os.replace(audio_part, audio_final)
-            else:
-                size = _download_stream(direct, dl.get(direct), part, job, 0, 100)
-            os.replace(part, final)
-            parts.clear()
-
-            thumb_path = final.with_suffix(".jpg")
-            has_thumb = _fetch_thumb(data.get("thumbnail") or "", thumb_path)
-            item = {
-                "id": item_id, "key": key, "url": url, "platform": platform,
-                "title": (data.get("title") or "")[:300], "channel": (data.get("channel") or "")[:120],
-                "channel_url": (data.get("channel_url") or "")[:300] or None,
-                "description": (data.get("description") or "")[:DESCRIPTION_MAX],
-                "duration": data.get("duration"), "height": data.get("download_height"),
-                "ext": ext, "audio_rel": audio_rel, "audio_ext": audio_ext, "rel": rel, "thumb_rel": thumb_path.relative_to(LIBRARY_DIR).as_posix() if has_thumb else None,
-                "size": size,
-                "added_at": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime()),
-            }
-            if profile_id:
-                item["profile_id"] = profile_id            # kênh đã lưu mà video được lấy về từ đó (crawl)
-            with _index_lock:
-                items = _load_index()
-                items.append(item)
-                _save_index(items)
-            job["item"] = public_item(item)
-            job["percent"] = 100
-            job["status"] = "done"
-    except _Cancelled:
-        job["status"] = "cancelled"
-    except HTTPException as e:
-        job["status"], job["error"] = "error", str(e.detail)
-    except Exception as e:
-        job["status"], job["error"] = "error", f"Không lưu được video vào kho: {str(e)[:200]}"
-    finally:
-        for part in parts:
-            try:
-                part.unlink()
-            except OSError:
-                pass
-            _prune_empty_dirs(part.parent)
-
-
-def _check_link(url: str) -> tuple:
-    """(nền tảng, khoá video) của một link trang video; lỗi nếu nền tảng không hỗ trợ."""
-    platform = detect_platform(url)
-    if not platform:
-        raise HTTPException(400, "Link không thuộc YouTube, TikTok, Facebook, Douyin hoặc Bilibili")
-    if platform == "Kuaishou":
-        raise HTTPException(422, "Kuaishou (快手) sắp được hỗ trợ, hiện chưa lưu được link này.")
-    return platform, video_key(url)
-
-
-def _new_job(url: str, platform: str, key: str) -> tuple:
-    """Đăng ký tác vụ lưu; trả (mã, đã_có_sẵn). Cùng video đang lưu thì dùng lại tác vụ đó."""
-    with _jobs_lock:
-        for jid, j in _jobs.items():
-            if j["key"] == key and j["status"] in ACTIVE_STATUSES:
-                return jid, True
-        job_id = new_id()
-        _jobs[job_id] = {
-            "status": "queued", "percent": 0, "url": url, "key": key, "platform": platform,
-            "title": None, "item": None, "error": None, "cancel": False, "created": time.time(),
-        }
-        while len(_jobs) > 100:                            # giữ bộ nhớ gọn: bỏ tác vụ xong cũ nhất
-            old = next((k for k, v in _jobs.items() if v["status"] not in ACTIVE_STATUSES), None)
-            if old is None:
-                break
-            del _jobs[old]
-    return job_id, False
-
-
-def start_save(url: str) -> dict:
-    """Bắt đầu lưu một link vào kho. Trả {"status": "exists", item} hoặc {"status": "started", job_id}."""
-    require_library()
-    platform, key = _check_link(url)
-    existing = find_by_key(key)
-    if existing:
-        return {"status": "exists", "item": public_item(existing)}
-    job_id, reused = _new_job(url, platform, key)
-    if not reused:
-        threading.Thread(target=_run_job, args=(job_id, url, platform, key), daemon=True).start()
-    return {"status": "started", "job_id": job_id}
-
-
-BATCH_MAX = 50                # tối đa link mỗi lần dán
-
-
-def _run_batch(todo: list) -> None:
-    """Lưu lần lượt từng video của một lô (không song song, nghỉ giữa các video) để nền tảng không chặn."""
-    for n, (job_id, url, platform, key) in enumerate(todo):
-        if n:
-            time.sleep(CRAWL_PAUSE)
-        _run_job(job_id, url, platform, key)   # tác vụ đã bị huỷ thì _run_job tự thoát ngay
-
-
-def start_batch(urls: list) -> list:
-    """Nhận nhiều link trang video, lưu vào kho. Trả kết quả từng link: exists / started / error.
-    Link đã có trong kho hoặc đang lưu thì không tải lại; link lỗi không chặn các link còn lại."""
-    require_library()
-    results, todo, seen = [], [], set()
-    for raw in urls[:BATCH_MAX]:
-        url = (raw or "").strip()
-        if not url or url in seen:
-            continue
-        seen.add(url)
-        if len(url) > 2000:
-            results.append({"url": url[:200], "status": "error", "error": "Link quá dài"})
-            continue
-        try:
-            platform, key = _check_link(url)
-        except HTTPException as e:
-            results.append({"url": url, "status": "error", "error": str(e.detail)})
-            continue
-        existing = find_by_key(key)
-        if existing:
-            results.append({"url": url, "status": "exists", "title": existing.get("title"), "item_id": existing["id"]})
-            continue
-        job_id, reused = _new_job(url, platform, key)
-        if not reused:
-            todo.append((job_id, url, platform, key))
-        results.append({"url": url, "status": "started", "job_id": job_id, "platform": platform})
-    if todo:
-        threading.Thread(target=_run_batch, args=(todo,), daemon=True).start()
-    return results
-
-
 def job_state(job_id: str) -> dict | None:
     j = _jobs.get(job_id)
     if not j:
@@ -699,164 +479,3 @@ def display_name(item: dict, name: str = "", audio: bool = False) -> str:
     if audio:
         return f"{base}.{item.get('audio_ext') or 'm4a'}"
     return f"{base}{'_hinh' if item.get('audio_rel') else ''}.{item.get('ext') or 'mp4'}"
-
-
-# ---------------------------------------------------------------- crawl: lưu nhiều video của một kênh
-CRAWL_MAX = 200               # tối đa video mỗi lần crawl
-CRAWL_OFFSET_MAX = 5000       # vị trí bắt đầu tối đa khi "lấy thêm" video cũ hơn
-CRAWL_PAUSE = 1.5             # nghỉ giữa hai video để nền tảng không chặn
-CRAWL_STOP_AFTER = 5          # dừng khi có từng này video lỗi liên tiếp (thường là nền tảng chặn hoặc không có file gộp)
-_crawls: dict = {}            # crawl_id -> trạng thái
-_crawls_lock = threading.Lock()
-_CRAWL_ACTIVE = ("listing", "running")
-
-
-def _crawl_public(c: dict) -> dict:
-    keys = ("id", "profile_id", "name", "platform", "limit", "offset", "status", "total", "done", "saved", "skipped",
-            "failed", "current", "error", "errors", "created")
-    return {k: c[k] for k in keys}
-
-
-def _run_crawl(crawl_id: str, profile: dict) -> None:
-    from backend.services.profiles import list_profile_videos   # nhập muộn: tránh phụ thuộc vòng
-
-    c = _crawls[crawl_id]
-    videos = None
-    try:
-        videos = list_profile_videos(profile, c["limit"], c["offset"])
-        if c["cancel"]:
-            c["status"] = "cancelled"
-            return
-        c["total"] = len(videos)
-        c["status"] = "running"
-        if not videos:
-            c["status"] = "done"
-            return
-        streak = 0
-        for v in videos:
-            if c["cancel"]:
-                c["status"] = "cancelled"
-                return
-            url, title = v.get("url") or "", v.get("title") or ""
-            c["current"] = title or url
-            try:
-                platform, key = _check_link(url)
-            except HTTPException as e:
-                c["failed"] += 1
-                c["errors"].append({"title": title, "error": str(e.detail)})
-                c["done"] += 1
-                continue
-            existing = find_by_key(key)
-            if existing:
-                if not existing.get("profile_id"):
-                    tag_profile(existing["id"], profile["id"])   # video đã có từ trước: gắn thêm kênh để quy trình theo lịch lọc theo kênh
-                c["skipped"] += 1
-                c["done"] += 1
-                continue
-            job_id, reused = _new_job(url, platform, key)
-            c["job_id"] = job_id
-            if not reused:
-                _run_job(job_id, url, platform, key, profile["id"])   # chạy ngay trong luồng crawl: lần lượt từng video
-            else:                                           # đang được lưu ở nơi khác: chờ xong
-                while _jobs.get(job_id, {}).get("status") in ACTIVE_STATUSES and not c["cancel"]:
-                    time.sleep(1)
-            st = _jobs.get(job_id, {})
-            c["done"] += 1
-            if st.get("status") == "done":
-                c["saved"] += 1
-                streak = 0
-            elif st.get("status") == "cancelled":
-                c["status"] = "cancelled"
-                return
-            else:
-                c["failed"] += 1
-                streak += 1
-                if len(c["errors"]) < 20:
-                    c["errors"].append({"title": title, "error": st.get("error") or "Không lưu được"})
-                if streak >= CRAWL_STOP_AFTER:
-                    c["error"] = (
-                        f"Dừng sau {CRAWL_STOP_AFTER} video lỗi liên tiếp. Lỗi gần nhất: "
-                        f"{(st.get('error') or '')[:200]}"
-                    )
-                    c["status"] = "error"
-                    return
-            time.sleep(CRAWL_PAUSE)
-        c["status"] = "done"
-    except HTTPException as e:
-        c["status"], c["error"] = "error", str(e.detail)
-    except Exception as e:
-        c["status"], c["error"] = "error", f"Không lấy được danh sách video của kênh: {str(e)[:200]}"
-    finally:
-        c["current"] = None
-        c["job_id"] = None
-        listed = len(videos) if videos is not None else None
-        _remember_crawl_progress(
-            profile["id"], c["offset"], c["offset"] + c["done"] if listed else 0,
-            exhausted=listed is not None and listed < c["limit"] and c["status"] == "done",
-        )
-
-
-def _remember_crawl_progress(profile_id: str, offset: int, reached: int, exhausted: bool) -> None:
-    """Ghi vào kênh đã lưu đã quét đến video thứ mấy (`crawled_to`) để "Lấy thêm" tiếp từ đó.
-    `crawl_complete` chỉ bật khi quét liền mạch từ mốc cũ mà danh sách hết (không phải nhảy cóc tới vị trí quá cuối)."""
-    from backend.services.profiles import _load_profiles, _profiles_lock, _save_profiles   # nhập muộn: tránh phụ thuộc vòng
-
-    try:
-        with _profiles_lock:
-            profiles = _load_profiles()
-            p = next((x for x in profiles if x.get("id") == profile_id), None)
-            if not p:
-                return
-            prev = int(p.get("crawled_to") or 0)
-            contiguous = offset <= prev
-            p["crawled_to"] = max(prev, reached)
-            if exhausted and contiguous:
-                p["crawl_complete"] = True
-            elif not exhausted and reached > prev:
-                p["crawl_complete"] = False             # còn video cũ hơn chưa quét
-            _save_profiles(profiles)
-    except Exception:
-        pass                                              # chỉ là gợi ý cho giao diện, không làm hỏng tác vụ
-
-
-def start_crawl(profile: dict, limit: int, offset: int = 0) -> dict:
-    """Lưu các video mới nhất của một kênh đã lưu vào kho (tuần tự, bỏ qua video đã có). Mỗi kênh một lần chạy."""
-    require_library()
-    limit = max(1, min(int(limit), CRAWL_MAX))
-    offset = max(0, min(int(offset), CRAWL_OFFSET_MAX))
-    with _crawls_lock:
-        for c in _crawls.values():
-            if c["profile_id"] == profile["id"] and c["status"] in _CRAWL_ACTIVE:
-                return _crawl_public(c)
-        crawl_id = new_id()
-        _crawls[crawl_id] = c = {
-            "id": crawl_id, "profile_id": profile["id"], "name": profile.get("name") or "", "platform": profile["platform"],
-            "limit": limit, "offset": offset, "status": "listing", "total": 0, "done": 0, "saved": 0, "skipped": 0, "failed": 0,
-            "current": None, "error": None, "errors": [], "cancel": False, "job_id": None, "created": time.time(),
-        }
-        while len(_crawls) > 20:
-            old = next((k for k, v in _crawls.items() if v["status"] not in _CRAWL_ACTIVE), None)
-            if old is None:
-                break
-            del _crawls[old]
-    threading.Thread(target=_run_crawl, args=(crawl_id, dict(profile)), daemon=True).start()
-    return _crawl_public(c)
-
-
-def crawl_state(crawl_id: str) -> dict | None:
-    c = _crawls.get(crawl_id)
-    return _crawl_public(c) if c else None
-
-
-def list_crawls() -> list:
-    return sorted((_crawl_public(c) for c in _crawls.values()), key=lambda c: c["created"], reverse=True)
-
-
-def cancel_crawl(crawl_id: str) -> bool:
-    c = _crawls.get(crawl_id)
-    if not c:
-        return False
-    c["cancel"] = True
-    if c.get("job_id"):
-        cancel_job(c["job_id"])                             # dừng cả video đang tải dở
-    return True

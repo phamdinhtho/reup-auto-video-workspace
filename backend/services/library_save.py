@@ -1,0 +1,247 @@
+"""Kho: lưu video vào thư mục kho từ một link hoặc một lô link (phần lõi của Kho ở services/library.py).
+
+Chỉ nhận link trang video của nền tảng được hỗ trợ: server tự phân tích (analyze_or_raise) rồi tải `direct_url` hoặc
+hai luồng hình/tiếng riêng; không nhận URL CDN hay đường dẫn từ trình duyệt. Crawl cả kênh nằm ở library_crawl.py,
+dùng lại _check_link/_new_job/_run_job ở đây.
+"""
+
+import os
+from pathlib import Path
+import re
+import threading
+import time
+
+from fastapi import HTTPException
+import yt_dlp
+from yt_dlp.networking import Request
+
+from backend.config import BILIBILI_UA
+from backend.services import library as lib      # LIBRARY_DIR đọc qua lib. để thấy giá trị đã được ghi đè (test)
+from backend.services.analyze import DESCRIPTION_MAX, analyze_or_raise
+from backend.services.library import (
+    ACTIVE_STATUSES, _index_lock, _jobs, _jobs_lock, _load_index, _prune_empty_dirs, _rel_for, _safe_name,
+    _save_index, find_by_key, public_item, require_library, video_key,
+)
+from backend.services.platforms import detect_platform
+from backend.services.store import new_id
+
+
+LIBRARY_PARALLEL = 2          # số video lưu cùng lúc
+THUMB_MAX_BYTES = 3 * 1024 * 1024
+CRAWL_PAUSE = 1.5             # nghỉ giữa hai video (lô, crawl) để nền tảng không chặn
+_slots = threading.Semaphore(LIBRARY_PARALLEL)
+
+
+class _Cancelled(Exception):
+    pass
+
+
+def _open(ydl, url: str, headers: dict | None = None):
+    return ydl.urlopen(Request(url, headers={"User-Agent": BILIBILI_UA, **(headers or {})}))
+
+
+def _fetch_thumb(url: str, dest: Path) -> bool:
+    """Ảnh xem trước (tuỳ chọn): lỗi thì bỏ qua, kho vẫn dùng được."""
+    if not url or not url.lower().startswith(("http://", "https://")):
+        return False
+    ydl = yt_dlp.YoutubeDL({"quiet": True, "cachedir": False, "socket_timeout": 15})
+    try:
+        up = _open(ydl, url)
+        data = up.read(THUMB_MAX_BYTES + 1)
+        up.close()
+        if not data or len(data) > THUMB_MAX_BYTES:
+            return False
+        dest.write_bytes(data)
+        return True
+    except Exception:
+        return False
+    finally:
+        ydl.close()
+
+
+def _download_stream(url: str, headers: dict | None, dest: Path, job: dict, lo: int, hi: int) -> int:
+    """Tải một URL CDN về `dest` (file .part), cập nhật job["percent"] trong khoảng lo..hi; trả số byte đã tải."""
+    ydl = yt_dlp.YoutubeDL({"quiet": True, "cachedir": False, "socket_timeout": 30})
+    try:
+        up = _open(ydl, url, headers)   # TikTok cần cookie của phiên phân tích
+        total = int(up.headers.get("Content-Length") or 0)
+        done = 0
+        with open(dest, "wb") as f:
+            while chunk := up.read(256 * 1024):
+                if job["cancel"]:
+                    raise _Cancelled()
+                f.write(chunk)
+                done += len(chunk)
+                if total:
+                    job["percent"] = min(hi - 1, lo + round(done * (hi - lo) / total))
+        up.close()
+    finally:
+        ydl.close()
+    if done == 0:
+        raise RuntimeError("Nền tảng trả về file rỗng (link có thể gắn với IP/header).")
+    return done
+
+
+def _run_job(job_id: str, url: str, platform: str, key: str, profile_id: str | None = None) -> None:
+    job = _jobs[job_id]
+    parts = []   # file .part đang ghi dở: xoá hết khi lỗi/huỷ
+    try:
+        with _slots:
+            if job["cancel"]:
+                raise _Cancelled()
+            job["status"] = "analyzing"
+            _, data = analyze_or_raise(url)
+            direct = data.get("direct_url")
+            split = None if direct else data.get("split")
+            if not direct and not split:
+                raise HTTPException(422, "Video này không có luồng tải trực tiếp nên chưa lưu vào kho được.")
+            job["title"] = data.get("title")
+            dl = data.get("_dl") or {}
+            item_id = new_id()
+            title = data.get("title") or ""
+            audio_rel = audio_ext = None
+            if split:   # hình và tiếng riêng: lưu thành hai file, không ghép
+                ext = re.sub(r"[^a-z0-9]", "", (split["video"].get("ext") or "mp4").lower())[:5] or "mp4"
+                audio_ext = re.sub(r"[^a-z0-9]", "", (split["audio"].get("ext") or "m4a").lower())[:5] or "m4a"
+                short = _safe_name(title, "video", 66)   # chừa chỗ cho hậu tố, để không bị cắt mất khi tiêu đề dài
+                rel = _rel_for(platform, data.get("channel") or "", f"{short} (hình)", ext, item_id)
+                audio_rel = _rel_for(platform, data.get("channel") or "", f"{short} (tiếng)", audio_ext, item_id)
+            else:
+                ext = re.sub(r"[^a-z0-9]", "", (data.get("ext") or "mp4").lower())[:5] or "mp4"
+                rel = _rel_for(platform, data.get("channel") or "", title, ext, item_id)
+            final = lib.LIBRARY_DIR / rel
+            final.parent.mkdir(parents=True, exist_ok=True)
+            part = final.with_name(final.name + ".part")
+            parts.append(part)
+
+            job["status"] = "downloading"
+            if split:
+                vurl, aurl = split["video"]["url"], split["audio"]["url"]
+                size = _download_stream(vurl, dl.get(vurl), part, job, 0, 90)   # luồng hình chiếm phần lớn dung lượng
+                audio_final = lib.LIBRARY_DIR / audio_rel
+                audio_part = audio_final.with_name(audio_final.name + ".part")
+                parts.append(audio_part)
+                size += _download_stream(aurl, dl.get(aurl), audio_part, job, 90, 100)
+                os.replace(audio_part, audio_final)
+            else:
+                size = _download_stream(direct, dl.get(direct), part, job, 0, 100)
+            os.replace(part, final)
+            parts.clear()
+
+            thumb_path = final.with_suffix(".jpg")
+            has_thumb = _fetch_thumb(data.get("thumbnail") or "", thumb_path)
+            item = {
+                "id": item_id, "key": key, "url": url, "platform": platform,
+                "title": (data.get("title") or "")[:300], "channel": (data.get("channel") or "")[:120],
+                "channel_url": (data.get("channel_url") or "")[:300] or None,
+                "description": (data.get("description") or "")[:DESCRIPTION_MAX],
+                "duration": data.get("duration"), "height": data.get("download_height"),
+                "ext": ext, "audio_rel": audio_rel, "audio_ext": audio_ext, "rel": rel, "thumb_rel": thumb_path.relative_to(lib.LIBRARY_DIR).as_posix() if has_thumb else None,
+                "size": size,
+                "added_at": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime()),
+            }
+            if profile_id:
+                item["profile_id"] = profile_id            # kênh đã lưu mà video được lấy về từ đó (crawl)
+            with _index_lock:
+                items = _load_index()
+                items.append(item)
+                _save_index(items)
+            job["item"] = public_item(item)
+            job["percent"] = 100
+            job["status"] = "done"
+    except _Cancelled:
+        job["status"] = "cancelled"
+    except HTTPException as e:
+        job["status"], job["error"] = "error", str(e.detail)
+    except Exception as e:
+        job["status"], job["error"] = "error", f"Không lưu được video vào kho: {str(e)[:200]}"
+    finally:
+        for part in parts:
+            try:
+                part.unlink()
+            except OSError:
+                pass
+            _prune_empty_dirs(part.parent)
+
+
+def _check_link(url: str) -> tuple:
+    """(nền tảng, khoá video) của một link trang video; lỗi nếu nền tảng không hỗ trợ."""
+    platform = detect_platform(url)
+    if not platform:
+        raise HTTPException(400, "Link không thuộc YouTube, TikTok, Facebook, Douyin hoặc Bilibili")
+    if platform == "Kuaishou":
+        raise HTTPException(422, "Kuaishou (快手) sắp được hỗ trợ, hiện chưa lưu được link này.")
+    return platform, video_key(url)
+
+
+def _new_job(url: str, platform: str, key: str) -> tuple:
+    """Đăng ký tác vụ lưu; trả (mã, đã_có_sẵn). Cùng video đang lưu thì dùng lại tác vụ đó."""
+    with _jobs_lock:
+        for jid, j in _jobs.items():
+            if j["key"] == key and j["status"] in ACTIVE_STATUSES:
+                return jid, True
+        job_id = new_id()
+        _jobs[job_id] = {
+            "status": "queued", "percent": 0, "url": url, "key": key, "platform": platform,
+            "title": None, "item": None, "error": None, "cancel": False, "created": time.time(),
+        }
+        while len(_jobs) > 100:                            # giữ bộ nhớ gọn: bỏ tác vụ xong cũ nhất
+            old = next((k for k, v in _jobs.items() if v["status"] not in ACTIVE_STATUSES), None)
+            if old is None:
+                break
+            del _jobs[old]
+    return job_id, False
+
+
+def start_save(url: str) -> dict:
+    """Bắt đầu lưu một link vào kho. Trả {"status": "exists", item} hoặc {"status": "started", job_id}."""
+    require_library()
+    platform, key = _check_link(url)
+    existing = find_by_key(key)
+    if existing:
+        return {"status": "exists", "item": public_item(existing)}
+    job_id, reused = _new_job(url, platform, key)
+    if not reused:
+        threading.Thread(target=_run_job, args=(job_id, url, platform, key), daemon=True).start()
+    return {"status": "started", "job_id": job_id}
+
+BATCH_MAX = 50                # tối đa link mỗi lần dán
+
+
+def _run_batch(todo: list) -> None:
+    """Lưu lần lượt từng video của một lô (không song song, nghỉ giữa các video) để nền tảng không chặn."""
+    for n, (job_id, url, platform, key) in enumerate(todo):
+        if n:
+            time.sleep(CRAWL_PAUSE)
+        _run_job(job_id, url, platform, key)   # tác vụ đã bị huỷ thì _run_job tự thoát ngay
+
+
+def start_batch(urls: list) -> list:
+    """Nhận nhiều link trang video, lưu vào kho. Trả kết quả từng link: exists / started / error.
+    Link đã có trong kho hoặc đang lưu thì không tải lại; link lỗi không chặn các link còn lại."""
+    require_library()
+    results, todo, seen = [], [], set()
+    for raw in urls[:BATCH_MAX]:
+        url = (raw or "").strip()
+        if not url or url in seen:
+            continue
+        seen.add(url)
+        if len(url) > 2000:
+            results.append({"url": url[:200], "status": "error", "error": "Link quá dài"})
+            continue
+        try:
+            platform, key = _check_link(url)
+        except HTTPException as e:
+            results.append({"url": url, "status": "error", "error": str(e.detail)})
+            continue
+        existing = find_by_key(key)
+        if existing:
+            results.append({"url": url, "status": "exists", "title": existing.get("title"), "item_id": existing["id"]})
+            continue
+        job_id, reused = _new_job(url, platform, key)
+        if not reused:
+            todo.append((job_id, url, platform, key))
+        results.append({"url": url, "status": "started", "job_id": job_id, "platform": platform})
+    if todo:
+        threading.Thread(target=_run_batch, args=(todo,), daemon=True).start()
+    return results

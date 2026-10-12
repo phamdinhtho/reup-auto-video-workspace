@@ -15,6 +15,7 @@ from fastapi import HTTPException
 
 from backend.config import DATA_DIR
 from backend.services import library as lib
+from backend.services import library_crawl
 from backend.services.platforms import detect_platform
 from backend.services.profiles import PROFILE_LIST_UNSUPPORTED, _load_profiles
 from backend.services.store import new_id, read_json, write_json
@@ -133,18 +134,18 @@ def _run_routine(routine: dict, profiles: list) -> None:
                 break
             item["status"] = "running"
             try:
-                crawl = lib.start_crawl(profile, limit, 0)
+                crawl = library_crawl.start_crawl(profile, limit, 0)
             except HTTPException as e:
                 item["status"], item["error"] = "error", str(e.detail)
                 continue
             cid = crawl["id"]
             while True:
-                st = lib.crawl_state(cid) or crawl
+                st = library_crawl.crawl_state(cid) or crawl
                 for k in ("total", "done", "saved", "skipped", "failed"):
                     item[k] = st[k]
                 item["current"] = st.get("current")
                 if routine["cancel"]:
-                    lib.cancel_crawl(cid)
+                    library_crawl.cancel_crawl(cid)
                 if st["status"] not in ("listing", "running"):
                     break
                 time.sleep(1)

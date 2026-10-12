@@ -1,0 +1,209 @@
+"""Kiểm tra luồng lưu video (library_save) và crawl kênh (library_crawl) với mạng/yt-dlp được thay bằng mock."""
+
+from pathlib import Path
+import tempfile
+import unittest
+from unittest import mock
+
+from fastapi import HTTPException
+
+from backend.services import library as lib
+from backend.services import library_crawl as crawl
+from backend.services import library_save as save
+from backend.services import profiles
+
+
+def _data(**kw):
+    base = {"title": "Phở bò ngon", "channel": "Kênh A", "direct_url": "https://cdn.example/v.mp4", "ext": "mp4",
+            "thumbnail": "", "duration": 12, "download_height": 720, "description": "mô tả", "_dl": {}}
+    base.update(kw)
+    return base
+
+
+def _fake_download(url, headers, dest, job, lo, hi):
+    Path(dest).write_bytes(b"x" * 100)
+    job["percent"] = hi
+    return 100
+
+
+class _LibraryCase(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name) / "kho"
+        self.root.mkdir()
+        patches = [mock.patch.object(lib, "LIBRARY_DIR", self.root),
+                   mock.patch.object(lib, "INDEX_FILE", self.root / "index.json"),
+                   mock.patch.object(lib, "_index_cache", None),
+                   mock.patch.dict(lib._jobs, clear=True),
+                   mock.patch.dict(crawl._crawls, clear=True)]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+        self.addCleanup(self._tmp.cleanup)
+
+    def _save_item(self, item_id, key, rel="YouTube/K/v.mp4", **extra):
+        path = self.root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"x")
+        items = lib._load_index()
+        items.append({"id": item_id, "key": key, "url": "https://youtu.be/" + item_id, "title": "T", "rel": rel,
+                      "ext": "mp4", "added_at": "2026-10-01T00:00:00", **extra})
+        lib._save_index(items)
+
+
+class RunJobTest(_LibraryCase):
+    def _start(self, url="https://youtu.be/abc"):
+        platform, key = save._check_link(url)
+        job_id, reused = save._new_job(url, platform, key)
+        self.assertFalse(reused)
+        return job_id, url, platform, key
+
+    def test_direct_download_saves_file_and_index_entry(self):
+        job_id, url, platform, key = self._start()
+        with mock.patch.object(save, "analyze_or_raise", return_value=("YouTube", _data())), \
+                mock.patch.object(save, "_download_stream", side_effect=_fake_download), \
+                mock.patch.object(save, "_fetch_thumb", return_value=False):
+            save._run_job(job_id, url, platform, key, profile_id="p1")
+        self.assertEqual(lib._jobs[job_id]["status"], "done")
+        item = lib.find_by_key("youtube:abc")
+        self.assertIsNotNone(item)
+        self.assertEqual((item["profile_id"], item["ext"], item["size"]), ("p1", "mp4", 100))
+        self.assertTrue((self.root / item["rel"]).is_file())
+        self.assertTrue(item["rel"].startswith("YouTube/Kênh A/"))
+        self.assertEqual([p.name for p in self.root.rglob("*.part")], [])          # không còn file dở
+
+    def test_split_streams_are_saved_as_two_files(self):
+        job_id, url, platform, key = self._start("https://www.bilibili.com/video/BV1xx")
+        split = {"video": {"url": "https://cdn/v", "ext": "mp4"}, "audio": {"url": "https://cdn/a", "ext": "m4a"}}
+        with mock.patch.object(save, "analyze_or_raise", return_value=("Bilibili", _data(direct_url=None, split=split))), \
+                mock.patch.object(save, "_download_stream", side_effect=_fake_download), \
+                mock.patch.object(save, "_fetch_thumb", return_value=False):
+            save._run_job(job_id, url, platform, key)
+        item = lib.get_item(next(iter(lib._jobs.values()))["item"]["id"])
+        self.assertTrue(item["rel"].endswith("(hình).mp4") and item["audio_rel"].endswith("(tiếng).m4a"))
+        self.assertTrue((self.root / item["rel"]).is_file() and (self.root / item["audio_rel"]).is_file())
+
+    def test_cancelled_job_writes_nothing(self):
+        job_id, url, platform, key = self._start()
+        lib._jobs[job_id]["cancel"] = True
+        with mock.patch.object(save, "analyze_or_raise") as analyze:
+            save._run_job(job_id, url, platform, key)
+        analyze.assert_not_called()
+        self.assertEqual(lib._jobs[job_id]["status"], "cancelled")
+        self.assertEqual(lib.list_items(), [])
+
+    def test_analyze_error_is_reported_on_job(self):
+        job_id, url, platform, key = self._start()
+        with mock.patch.object(save, "analyze_or_raise", side_effect=HTTPException(422, "Không phân tích được")):
+            save._run_job(job_id, url, platform, key)
+        self.assertEqual((lib._jobs[job_id]["status"], lib._jobs[job_id]["error"]), ("error", "Không phân tích được"))
+
+    def test_failed_download_cleans_part_files(self):
+        job_id, url, platform, key = self._start()
+
+        def boom(url, headers, dest, job, lo, hi):
+            Path(dest).write_bytes(b"do dang")
+            raise RuntimeError("đứt mạng")
+
+        with mock.patch.object(save, "analyze_or_raise", return_value=("YouTube", _data())), \
+                mock.patch.object(save, "_download_stream", side_effect=boom):
+            save._run_job(job_id, url, platform, key)
+        self.assertEqual(lib._jobs[job_id]["status"], "error")
+        self.assertIn("đứt mạng", lib._jobs[job_id]["error"])
+        self.assertEqual(list(self.root.rglob("*.part")), [])
+
+
+class StartSaveTest(_LibraryCase):
+    def test_check_link_rejects_unsupported_and_kuaishou(self):
+        with self.assertRaises(HTTPException) as ctx:
+            save._check_link("https://evil.example/watch?v=1")
+        self.assertEqual(ctx.exception.status_code, 400)
+        with self.assertRaises(HTTPException) as ctx:
+            save._check_link("https://www.kuaishou.com/short-video/abc")
+        self.assertEqual(ctx.exception.status_code, 422)
+
+    def test_new_job_reuses_active_job_for_same_video(self):
+        a, reused_a = save._new_job("https://youtu.be/abc", "YouTube", "youtube:abc")
+        b, reused_b = save._new_job("https://youtu.be/abc", "YouTube", "youtube:abc")
+        self.assertEqual((a, reused_a, b, reused_b), (a, False, a, True))
+
+    def test_start_save_returns_exists_for_saved_video(self):
+        self._save_item("i1", "youtube:abc")
+        with mock.patch.object(save.threading, "Thread") as thread:
+            res = save.start_save("https://youtu.be/abc")
+        self.assertEqual((res["status"], res["item"]["id"]), ("exists", "i1"))
+        thread.assert_not_called()
+
+    def test_start_batch_mixes_error_exists_started_and_skips_duplicates(self):
+        self._save_item("i1", "youtube:have")
+        urls = ["https://evil.example/x", "https://youtu.be/have", "https://youtu.be/new", "https://youtu.be/new", "  ", "https://youtu.be/" + "a" * 2100]
+        with mock.patch.object(save.threading, "Thread") as thread:
+            res = save.start_batch(urls)
+        self.assertEqual([r["status"] for r in res], ["error", "exists", "started", "error"])
+        self.assertEqual(res[1]["item_id"], "i1")
+        self.assertEqual(thread.call_count, 1)                     # một luồng nền cho cả lô
+
+
+class CrawlTest(_LibraryCase):
+    PROFILE = {"id": "p1", "name": "Kênh thử", "platform": "YouTube", "url": "https://www.youtube.com/@k"}
+
+    def _videos(self, n):
+        return [{"url": f"https://youtu.be/v{i}", "title": f"Video {i}"} for i in range(n)]
+
+    def _run(self, videos, run_job, limit=10):
+        c = {"id": "c1", "profile_id": "p1", "name": "", "platform": "YouTube", "limit": limit, "offset": 0, "status": "listing",
+             "total": 0, "done": 0, "saved": 0, "skipped": 0, "failed": 0, "current": None, "error": None, "errors": [],
+             "cancel": False, "job_id": None, "created": 0}
+        crawl._crawls["c1"] = c
+        with mock.patch.object(profiles, "list_profile_videos", return_value=videos), \
+                mock.patch.object(crawl, "_run_job", side_effect=run_job), \
+                mock.patch.object(crawl, "_remember_crawl_progress") as remember, \
+                mock.patch.object(crawl.time, "sleep"):
+            crawl._run_crawl("c1", dict(self.PROFILE))
+        return c, remember
+
+    @staticmethod
+    def _finish(status, error=None):
+        def run_job(job_id, url, platform, key, profile_id=None):
+            lib._jobs[job_id].update(status=status, error=error)
+        return run_job
+
+    def test_saves_new_skips_existing_and_tags_channel(self):
+        self._save_item("old", "youtube:v1")                       # đã có từ trước, chưa gắn kênh
+        c, remember = self._run(self._videos(3), self._finish("done"))
+        self.assertEqual((c["status"], c["saved"], c["skipped"], c["failed"], c["done"]), ("done", 2, 1, 0, 3))
+        self.assertEqual(lib.get_item("old")["profile_id"], "p1")
+        remember.assert_called_once_with("p1", 0, 3, exhausted=True)
+
+    def test_stops_after_consecutive_failures(self):
+        c, remember = self._run(self._videos(8), self._finish("error", "bị chặn"))
+        self.assertEqual(c["status"], "error")
+        self.assertEqual(c["failed"], crawl.CRAWL_STOP_AFTER)
+        self.assertIn("bị chặn", c["error"])
+        self.assertFalse(remember.call_args.kwargs["exhausted"])
+
+    def test_unsupported_link_counts_as_failed_not_fatal(self):
+        videos = [{"url": "https://evil.example/x", "title": "Lạ"}, *self._videos(1)]
+        c, _ = self._run(videos, self._finish("done"))
+        self.assertEqual((c["status"], c["failed"], c["saved"]), ("done", 1, 1))
+
+    def test_start_crawl_clamps_limit_and_reuses_active_crawl(self):
+        with mock.patch.object(crawl.threading, "Thread") as thread:
+            first = crawl.start_crawl(self.PROFILE, 99999, -5)
+            again = crawl.start_crawl(self.PROFILE, 5, 0)
+        self.assertEqual((first["limit"], first["offset"]), (crawl.CRAWL_MAX, 0))
+        self.assertEqual(again["id"], first["id"])
+        self.assertEqual(thread.call_count, 1)
+
+    def test_cancel_crawl_also_cancels_running_job(self):
+        with mock.patch.object(crawl.threading, "Thread"):
+            c = crawl.start_crawl(self.PROFILE, 5, 0)
+        crawl._crawls[c["id"]]["job_id"] = "j1"
+        lib._jobs["j1"] = {"status": "downloading", "cancel": False}
+        self.assertTrue(crawl.cancel_crawl(c["id"]))
+        self.assertTrue(lib._jobs["j1"]["cancel"])
+        self.assertFalse(crawl.cancel_crawl("khong-co"))
+
+
+if __name__ == "__main__":
+    unittest.main()

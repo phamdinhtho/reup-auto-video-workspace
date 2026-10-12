@@ -10,6 +10,8 @@ from fastapi.responses import FileResponse
 from backend.config import ROOT
 from backend.schemas import LibraryBatch, LibraryCheck, LibraryCrawl, LibraryJoin, LibrarySave, LibrarySplit
 from backend.services import library as lib
+from backend.services import library_crawl as crawl
+from backend.services import library_save as save
 from backend.services import mediatools
 from backend.services.platforms import detect_platform
 from backend.services.profiles import PROFILE_LIST_UNSUPPORTED, _load_profiles
@@ -32,20 +34,20 @@ async def api_library_list():
     items = [lib.public_item(i) for i in lib.list_items()]
     return {
         "enabled": True, "items": items, "jobs": lib.active_jobs(), "dir": _dir_label(),
-        "crawls": [c for c in lib.list_crawls() if c["status"] in ("listing", "running")],
+        "crawls": [c for c in crawl.list_crawls() if c["status"] in ("listing", "running")],
         "count": len(items), "bytes": sum(i["size"] for i in items),
     }
 
 
 @router.post("/api/library")
 async def api_library_save(req: LibrarySave):
-    return lib.start_save(req.url.strip())
+    return save.start_save(req.url.strip())
 
 
 @router.post("/api/library/batch")
 async def api_library_batch(req: LibraryBatch):
     """Dán nhiều link video, lưu lần lượt vào kho. Chỉ nhận link trang video của nền tảng được hỗ trợ."""
-    return {"results": lib.start_batch(req.urls)}
+    return {"results": save.start_batch(req.urls)}
 
 
 @router.post("/api/library/split")
@@ -78,17 +80,17 @@ async def api_library_crawl(req: LibraryCrawl):
         raise HTTPException(501, PROFILE_LIST_UNSUPPORTED[profile["platform"]])
     if detect_platform(profile.get("url", "")) != profile.get("platform"):   # file bị sửa tay
         raise HTTPException(400, "Profile không hợp lệ")
-    return lib.start_crawl(profile, req.limit, req.offset)
+    return crawl.start_crawl(profile, req.limit, req.offset)
 
 
 @router.get("/api/library/crawls")
 async def api_library_crawls():
-    return {"crawls": lib.list_crawls()}
+    return {"crawls": crawl.list_crawls()}
 
 
 @router.get("/api/library/crawls/{crawl_id}")
 async def api_library_crawl_state(crawl_id: str):
-    st = lib.crawl_state(crawl_id)
+    st = crawl.crawl_state(crawl_id)
     if not st:
         raise HTTPException(404, "Không tìm thấy tác vụ crawl")
     return st
@@ -96,7 +98,7 @@ async def api_library_crawl_state(crawl_id: str):
 
 @router.delete("/api/library/crawls/{crawl_id}")
 async def api_library_crawl_cancel(crawl_id: str):
-    if not lib.cancel_crawl(crawl_id):
+    if not crawl.cancel_crawl(crawl_id):
         raise HTTPException(404, "Không tìm thấy tác vụ crawl")
     return {"ok": True}
 

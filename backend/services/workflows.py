@@ -24,6 +24,7 @@ from fastapi import HTTPException
 from backend.config import DATA_DIR
 from backend.schemas import DubJob, EditSource, WorkflowOptions
 from backend.services import library as lib
+from backend.services import library_crawl
 from backend.services import dub
 from backend.services import studio
 from backend.services.dub import DUB_LANGS, _tts_installed, create_dub_job
@@ -455,16 +456,16 @@ def _crawl_step(wf: dict, run: dict) -> None:
         run["stage"] = f"Đang lấy video mới từ kênh {entry['name']}..."
         entry["status"] = "running"
         try:
-            c = lib.start_crawl(p, limit, 0)
+            c = library_crawl.start_crawl(p, limit, 0)
         except HTTPException as e:
             entry.update(status="error", error=str(e.detail))
             continue
         while True:
-            stc = lib.crawl_state(c["id"]) or c
+            stc = library_crawl.crawl_state(c["id"]) or c
             for k in ("saved", "skipped", "failed"):
                 entry[k] = stc[k]
             if run["cancel"]:
-                lib.cancel_crawl(c["id"])
+                library_crawl.cancel_crawl(c["id"])
             if stc["status"] not in ("listing", "running"):
                 break
             time.sleep(1)
