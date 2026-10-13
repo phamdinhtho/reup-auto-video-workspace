@@ -32,7 +32,7 @@ function waEditPanel(w) {
   const { srcLangSel, hasHard, hardLangSel, cover, coverMode, coverPos, coverH, sec: secSrcVideo } = origVideo;
   const { autoOn, trimOn, trimStart, trimEnd, logoOn, logoPos, logoSize, logoOp, wmOn, wmText, wmFont, wmColor, wmPos, wmSize, wmOp, regOn, regs, syncEdit } = autoEdit;
   const { wm } = autoEdit;
-  const { saveProd, syncProd } = product;
+  const { saveProd, thumbVi, syncProd } = product;
   const { stuOn, stuPage, stuTargets } = studio;
   const { srt, fb, sec: secSrt } = srtSec;
   const { hasStyle, genre, note, sec: secTr } = trans;
@@ -92,6 +92,7 @@ function waEditPanel(w) {
         box_opacity: Number(boxOp.input.value) / 100, bold: bold.input.checked, position: posSel.value, margin: Number(margin.input.value),
       },
       save_product: saveProd.input.checked,
+      thumb_vi: saveProd.input.checked && thumbVi.input.checked,
       studio: stuOn.input.checked && saveProd.input.checked ? { page: stuPage.value, targets: stuTargets() } : null,
       export_srt: srt.input.checked,
       srt_facebook: srt.input.checked && fb.input.checked,

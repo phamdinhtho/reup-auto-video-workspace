@@ -13,10 +13,9 @@ from backend.services import library as lib
 from backend.services import library_crawl as crawl
 from backend.services import library_save as save
 from backend.services import mediatools
-from backend.services import thumbtext
+from backend.services import thumbvi
 from backend.services.platforms import detect_platform
 from backend.services.profiles import PROFILE_LIST_UNSUPPORTED, _load_profiles
-from backend.services.translate import translate_texts
 
 
 router = APIRouter()
@@ -155,26 +154,10 @@ async def api_library_thumb(item_id: str, lang: str = Query("", pattern="^(vi)?$
 async def api_library_thumb_localize(item_id: str):
     """Thay chữ Trung lớn trên ảnh bìa bằng tiếng Việt. Ảnh mới lưu cạnh ảnh gốc (`.vi.jpg`), không ghi đè ảnh gốc."""
     lib.require_library()
-    item = lib.get_item(item_id)
-    src = lib._thumb_path(item) if item else None
-    if src is None:
-        raise HTTPException(404, "Mục này không có ảnh bìa")
-    ok, why = thumbtext.available()
-    if not ok:
-        raise HTTPException(503, why)
-    dst = src.with_name(src.stem + ".vi.jpg")
-
-    def work():
-        return thumbtext.localize(src, dst, lambda texts: translate_texts(texts, "vi"))
-
     try:
-        result = await run_in_threadpool(work)
-    except ValueError as e:   # ảnh không có chữ để thay / không đọc được ảnh
-        raise HTTPException(422, str(e))
-    except RuntimeError as e:   # dịch lỗi
-        raise HTTPException(502, str(e))
-    lib.set_thumb_vi(item_id, dst.relative_to(lib.LIBRARY_DIR).as_posix())
-    return {**result, "has_thumb_vi": True}
+        return await run_in_threadpool(thumbvi.localize_item, item_id)
+    except thumbvi.ThumbViError as e:
+        raise HTTPException(e.status, str(e))
 
 
 @router.delete("/api/library/{item_id}/thumb/vi")

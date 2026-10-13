@@ -27,6 +27,7 @@ from backend.services import library as lib
 from backend.services import library_crawl
 from backend.services import dub
 from backend.services import studio
+from backend.services import thumbvi
 from backend.services.dub import DUB_LANGS, _tts_installed, create_dub_job
 from backend.services.jobs import EDIT_DIR, EDITOR_ENABLED, FFMPEG, _edit_jobs, _require_editor
 from backend.services.profiles import PROFILE_LIST_UNSUPPORTED, _load_profiles
@@ -78,6 +79,8 @@ def _options_dict(o: WorkflowOptions) -> dict:
         raise HTTPException(400, "Ngôn ngữ của giọng đọc không được hỗ trợ")
     if o.studio and not o.save_product:
         raise HTTPException(400, "Gửi sang Studio cần bật lưu video thành phẩm vào Kho.")
+    if o.thumb_vi and not o.save_product:
+        raise HTTPException(400, "Ảnh bìa tiếng Việt cần bật lưu video thành phẩm vào Kho.")
     d = o.model_dump()
     d["langs"] = list(dict.fromkeys(d["langs"]))
     return d
@@ -317,6 +320,7 @@ def _process_original(fresh: dict, opts: WorkflowOptions, name: str, st: dict, r
         if opts.save_product:
             out = lib.add_product(final, title, name, fresh["id"], fresh.get("duration"), None, description=fresh.get("description") or "")
             st["product_id"] = out["id"]
+            _make_thumb_vi(fresh["id"], opts, st)
             _send_studio(out["id"], opts, st)
         lib.set_flow(fresh["id"], "done", langs=[], by=name, attempts=st.get("attempt"))
         st["status"] = "done"
@@ -390,6 +394,26 @@ def _process_item(item: dict, opts: WorkflowOptions, name: str, st: dict, run: d
         st.update(status="error", error=job.get("error"))
 
 
+def _make_thumb_vi(source_id: str, opts: WorkflowOptions, st: dict) -> None:
+    """Tạo ảnh bìa tiếng Việt cho video nguồn (đã có rồi thì dùng lại). Lỗi (ảnh không có chữ Trung, chưa cài OCR, dịch
+    lỗi) chỉ ghi chú: không làm hỏng việc xử lý video, và Studio vẫn nhận video với ảnh bìa mặc định."""
+    if not opts.thumb_vi:
+        return
+    src = lib.get_item(source_id)
+    if not src or not src.get("thumb_rel"):
+        st["note"] = ((st.get("note") or "") + " Ảnh bìa tiếng Việt: video gốc không có ảnh bìa.").strip()
+        return
+    if lib._thumb_vi_path(src) is not None:
+        st["thumb_vi"] = "ok"
+        return
+    try:
+        thumbvi.localize_item(source_id)
+        st["thumb_vi"] = "ok"
+    except Exception as e:
+        st["thumb_vi"] = "error"
+        st["note"] = ((st.get("note") or "") + f" Ảnh bìa tiếng Việt: {_error_text(e)[:120]}").strip()
+
+
 def _send_studio(product_id: str, opts: WorkflowOptions, st: dict) -> None:
     """Gửi thành phẩm vừa lưu sang Studio. Lỗi (Studio chưa chạy, page chưa bật reup...) chỉ ghi chú: thành phẩm đã nằm
     trong Kho với dấu lỗi, nút Đồng bộ hoặc "Gửi sang Studio" gửi lại được; không làm hỏng việc xử lý video."""
@@ -422,6 +446,7 @@ def _save_product(job: dict, item: dict, workflow: str, st: dict, opts: Workflow
                               description=meta.get("descVi") or item.get("description") or "")   # mô tả đã dịch: Studio dùng làm caption
         st["product_id"] = out["id"]
         if opts:
+            _make_thumb_vi(item["id"], opts, st)
             _send_studio(out["id"], opts, st)
     except Exception as e:
         st["note"] = f"Không lưu được thành phẩm vào Kho: {_error_text(e)[:120]}"
@@ -639,7 +664,7 @@ def update(wf_id: str, patch: dict) -> dict:
             wf["name"] = patch["name"].strip()[:60]
         if patch.get("options") is not None:
             new_opts = _options_dict(patch["options"])
-            for key in ("auto_edit", "save_product", "mode", "studio"):                       # lưu từ tab Quy trình không có các phần này: giữ bản cũ
+            for key in ("auto_edit", "save_product", "mode", "studio", "thumb_vi"):           # lưu từ tab Quy trình không có các phần này: giữ bản cũ
                 if key not in patch["options"].model_fields_set and key in (wf.get("options") or {}):
                     new_opts[key] = wf["options"][key]
             wf["options"] = new_opts

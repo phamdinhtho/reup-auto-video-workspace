@@ -4764,28 +4764,28 @@
       "open-edit": {
         "value": {
           "found": true,
-          "nodes": 541,
-          "html": -1032229989,
-          "state": 1558117001,
-          "visible": 275,
-          "controls": 97
+          "nodes": 546,
+          "html": -961834318,
+          "state": -640737802,
+          "visible": 280,
+          "controls": 98
         },
         "errors": []
       },
       "toggle-each-checkbox": {
         "value": {
-          "n": 52
+          "n": 53
         },
         "errors": []
       },
       "after-toggle": {
         "value": {
           "found": true,
-          "nodes": 610,
-          "html": -1337952018,
-          "state": -462463849,
+          "nodes": 615,
+          "html": 1657781138,
+          "state": -595022311,
           "visible": 353,
-          "controls": 111
+          "controls": 112
         },
         "errors": []
       },
@@ -4796,11 +4796,11 @@
       "after-inputs": {
         "value": {
           "found": true,
-          "nodes": 610,
-          "html": 118152429,
-          "state": -439077256,
+          "nodes": 615,
+          "html": -1532788463,
+          "state": 1135221114,
           "visible": 145,
-          "controls": 111
+          "controls": 112
         },
         "errors": []
       },
@@ -4861,7 +4861,8 @@
                 "cover": null,
                 "auto_edit": null,
                 "save_product": true,
-                "studio": null
+                "studio": null,
+                "thumb_vi": false
               },
               "sources": [
                 "YouTube"
@@ -4952,7 +4953,8 @@
                 "cover": null,
                 "auto_edit": null,
                 "save_product": false,
-                "studio": null
+                "studio": null,
+                "thumb_vi": false
               },
               "sources": [
                 "Bilibili",
@@ -5028,7 +5030,8 @@
                 "cover": null,
                 "auto_edit": null,
                 "save_product": false,
-                "studio": null
+                "studio": null,
+                "thumb_vi": false
               },
               "sources": [
                 "Bilibili",
@@ -5104,7 +5107,8 @@
                 "cover": null,
                 "auto_edit": null,
                 "save_product": false,
-                "studio": null
+                "studio": null,
+                "thumb_vi": false
               },
               "sources": [
                 "Bilibili",
@@ -5221,7 +5225,8 @@
                   ]
                 },
                 "save_product": false,
-                "studio": null
+                "studio": null,
+                "thumb_vi": false
               },
               "sources": [
                 "Bilibili",
@@ -5351,7 +5356,8 @@
                   "targets": [
                     "facebook"
                   ]
-                }
+                },
+                "thumb_vi": true
               },
               "sources": [
                 "Bilibili",

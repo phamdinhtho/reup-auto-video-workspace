@@ -15,9 +15,18 @@ function waEditProduct(ctx) {
   };
   render.input.addEventListener("change", syncProd);
   syncProd();
-  const secProd = add(waSection("Thành phẩm", false, () => (saveProd.input.checked ? "Lưu vào Kho" : "Không lưu vào Kho")));
-  secProd.body.append(saveProd.el, prodHint);
-  return { saveProd, syncProd, sec: secProd };
+  // Ảnh bìa tiếng Việt: OCR chữ Trung trên ảnh bìa video gốc, dịch, vẽ lại; gửi kèm sang Studio (YouTube đặt làm ảnh bìa)
+  const thumbVi = waToggle("Tạo ảnh bìa tiếng Việt từ ảnh bìa video gốc", !!o.thumb_vi);
+  const thumbHint = document.createElement("div");
+  thumbHint.className = "hint";
+  thumbHint.textContent = "Đọc chữ Trung lớn trên ảnh bìa (OCR tại máy) rồi dịch và vẽ lại bằng tiếng Việt; chữ cách điệu trên nền phức tạp giữ nguyên. Gửi kèm sang Studio nếu bật Gửi sang Studio. Thêm khoảng 15 giây mỗi video.";
+  const secProd = add(waSection("Thành phẩm", false, () => {
+    if (!saveProd.input.checked) return "Không lưu vào Kho";
+    return thumbVi.input.checked ? "Lưu vào Kho · ảnh bìa tiếng Việt" : "Lưu vào Kho";
+  }));
+  secProd.body.append(saveProd.el, prodHint, waGate(saveProd, thumbVi.el, thumbHint));
+  thumbVi.input.addEventListener("change", () => secProd.refresh());
+  return { saveProd, thumbVi, syncProd, sec: secProd };
 }
 
 // Mục 3e. Gửi sang Studio

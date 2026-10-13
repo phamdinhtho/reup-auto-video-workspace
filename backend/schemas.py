@@ -313,6 +313,7 @@ class WorkflowOptions(BaseModel):
     auto_edit: AutoEdit | None = None       # chỉnh sửa tự động sau khi dựng video (cần render)
     save_product: bool = True               # lưu video thành phẩm cuối (bản đã chỉnh sửa nếu có) vào Kho: ClipNest / Thành phẩm
     studio: StudioSend | None = None        # gửi thành phẩm vừa lưu sang Studio để duyệt và đăng (cần save_product)
+    thumb_vi: bool = False                  # tạo ảnh bìa tiếng Việt từ ảnh bìa video gốc (thay chữ Trung), gửi kèm sang Studio (cần save_product)
 
 
 class WorkflowSchedule(BaseModel):

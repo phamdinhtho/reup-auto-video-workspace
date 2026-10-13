@@ -21,6 +21,7 @@ from fastapi import HTTPException
 
 from backend.config import DATA_DIR
 from backend.services import library as lib
+from backend.services import thumbvi
 from backend.services.store import read_json, write_json
 
 
@@ -224,6 +225,17 @@ def send_item(item_id: str, page: str | None = None, targets: list | None = None
                 note = ((note + " · ") if note else "") + f"Chưa gửi được phụ đề: {r2.get('loi') or c2}"
         except (HTTPException, OSError) as e:
             note = ((note + " · ") if note else "") + f"Chưa gửi được phụ đề: {getattr(e, 'detail', e)}"
+    # Ảnh bìa tiếng Việt (nếu đã tạo ở Kho hoặc bởi quy trình): Studio đặt làm ảnh bìa YouTube khi đăng
+    cover = thumbvi.cover_for_studio(item, origin)
+    if cover is not None:
+        try:
+            c3, r3 = _call("POST", "/api/clipnest/anh_bia", {"khong_gian": page, "ma": item_id}, body=cover.read_bytes(),
+                           timeout=60, content_type="image/jpeg")
+            if c3 != 200:
+                why = "Studio bản cũ chưa nhận ảnh bìa, hãy cập nhật Studio" if c3 == 404 else (r3.get("loi") or c3)
+                note = ((note + " · ") if note else "") + f"Chưa gửi được ảnh bìa: {why}"
+        except (HTTPException, OSError) as e:
+            note = ((note + " · ") if note else "") + f"Chưa gửi được ảnh bìa: {getattr(e, 'detail', e)}"
     lib.set_publish(item_id, {"status": _status_of(res), "page": page, "targets": targets,
                               "studio_status": res.get("trang_thai"), "dang": res.get("dang"), "error": note})
     return lib.public_item(lib.get_item(item_id))["publish"]
