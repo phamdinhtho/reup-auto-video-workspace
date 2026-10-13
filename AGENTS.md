@@ -4,12 +4,12 @@ Workspace `reup-auto-video-workspace` gồm **hai repo git độc lập**, đặ
 
 | Thư mục | Repo | Là gì |
 |---|---|---|
-| `clipnest/` | `phamdinhtho/video-tool-workspace` | ClipNest: tool tải video YouTube / TikTok / Facebook / Douyin / Bilibili, kèm kho video, chỉnh sửa, lồng tiếng, quy trình theo lịch. Backend FastAPI, frontend JS thuần, chỉ chạy local. |
-| `social-content-studio/` | `phamdinhtho/fb-page-studio` | Studio: đăng nội dung ClipNest gửi sang lên Facebook / YouTube và quản lý bài đã đăng (xem, sửa, xoá). Mỗi Page / kênh là một nơi đăng trong `khong-gian/<slug>/`, code ở `core/`. Chạy local, không thư viện ngoài. |
+| `autoreup/` | `phamdinhtho/video-tool-workspace` | AutoReup: tool tải video YouTube / TikTok / Facebook / Douyin / Bilibili, kèm kho video, chỉnh sửa, lồng tiếng, quy trình theo lịch. Backend FastAPI, frontend JS thuần, chỉ chạy local. |
+| `social-content-studio/` | `phamdinhtho/fb-page-studio` | Studio: đăng nội dung AutoReup gửi sang lên Facebook / YouTube và quản lý bài đã đăng (xem, sửa, xoá). Mỗi Page / kênh là một nơi đăng trong `khong-gian/<slug>/`, code ở `core/`. Chạy local, không thư viện ngoài. |
 
 ## Cách làm việc
 
-- Trước khi sửa trong một project, **đọc `AGENTS.md` và `MEMORY.md` của chính project đó** (`clipnest/AGENTS.md`, `clipnest/MEMORY.md`; `social-content-studio/AGENTS.md`, `social-content-studio/MEMORY.md`). Ràng buộc kiến trúc và bảo mật nằm ở đó, không lặp lại ở đây.
+- Trước khi sửa trong một project, **đọc `AGENTS.md` và `MEMORY.md` của chính project đó** (`autoreup/AGENTS.md`, `autoreup/MEMORY.md`; `social-content-studio/AGENTS.md`, `social-content-studio/MEMORY.md`). Ràng buộc kiến trúc và bảo mật nằm ở đó, không lặp lại ở đây.
 - Mỗi repo commit riêng, chạy lệnh git từ bên trong thư mục của repo đó. Không `git push` nếu người dùng chưa bảo.
 - Ngôn ngữ giao diện, thông báo lỗi, comment và commit: tiếng Việt.
 - Không đọc, in hay commit giá trị cookie, token, file `.env`, thư mục `cookies/`, `data/`.

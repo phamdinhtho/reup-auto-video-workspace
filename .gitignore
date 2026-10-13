@@ -1,7 +1,7 @@
 # --- hai project con: mỗi project là một repo git riêng ---
 # repo gốc chỉ giữ các file ngữ cảnh chung (README, CLAUDE, AGENTS, MEMORY).
 # không theo dõi để khỏi thành repo lồng nhau / gitlink.
-clipnest/
+autoreup/
 social-content-studio/
 
 # --- kho lưu trữ cục bộ: có .env chứa page token, và media nặng ---
