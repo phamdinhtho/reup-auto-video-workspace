@@ -71,6 +71,8 @@ function resetMedia() {
     m.load();
   }
   if (ed.objUrl) { URL.revokeObjectURL(ed.objUrl); ed.objUrl = null; }
+  ed.libItem = null;                       // nguồn từ Kho (library.js); nguồn khác thì không còn dấu "đã chỉnh sửa" của nó
+  $("ed-edited").hidden = true;
   syncMute();
   $("pv-wrap").classList.remove("has-media");
   $("pv-wrap").style.aspectRatio = "";

@@ -11,8 +11,14 @@
       <span class="ed-lab">Nguồn</span>
       <button id="ed-src-analysis" class="btn secondary small" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-link"/></svg>Video vừa lấy thông tin</button>
       <label class="btn secondary small ed-file"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-upload"/></svg>Tải file lên<input id="e-file" type="file" accept="video/*,audio/*,.mkv,.m4a,.aac,.flac"></label>
+      <button id="ed-src-library" class="btn secondary small ed-page-only" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-archive"/></svg>Chọn từ Kho</button>
       <button id="ed-src-subs" class="btn secondary small" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-captions"/></svg>Chỉ phụ đề</button>
       <span id="ed-source-info" class="hint"></span>
+    </div>
+    <div id="ed-edited" class="ed-edited ed-page-only" hidden>
+      <span id="ed-edited-text"></span>
+      <a id="ed-edited-product" class="btn secondary small" hidden>Xem bản đã lưu trong Kho</a>
+      <button id="ed-edited-reset" class="btn secondary small" type="button" title="Bỏ thông số của lần chỉnh sửa trước và dấu đã chỉnh sửa">Bỏ thông số cũ</button>
     </div>
 
     <div class="ed-main">
@@ -45,6 +51,34 @@
           </label>
           <label class="check"><input id="e-mute" type="checkbox" autocomplete="off"> Bỏ âm thanh (xuất video không có tiếng)</label>
           <label class="check"><input id="e-precise" type="checkbox" autocomplete="off"> Cắt chính xác từng khung hình (chậm hơn)</label>
+        </details>
+
+        <details id="ed-platform" class="ed-sec ed-page-only" open>
+          <summary><span class="ed-sec-ico"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-film"/></svg></span><span class="ed-sec-t"><b>Khung hình &amp; nền tảng</b><small>Xuất cho YouTube, Reels hoặc giữ nguyên</small></span></summary>
+          <label class="e-field">Xuất theo dạng xem
+            <select id="e-format" autocomplete="off">
+              <option value="original">Giữ nguyên khung hình</option>
+              <option value="youtube">YouTube · ngang 16:9 (1920×1080)</option>
+              <option value="reels">Facebook Reels · YouTube Shorts · dọc 9:16 (1080×1920)</option>
+              <option value="square">Vuông 1:1 (1080×1080)</option>
+            </select>
+          </label>
+          <label id="e-fit-wrap" class="e-field">Khi khác tỉ lệ với video gốc
+            <select id="e-fit" autocomplete="off">
+              <option value="blur">Giữ đủ hình trên nền mờ</option>
+              <option value="crop">Cắt giữa, lấp đầy khung</option>
+              <option value="pad">Viền đen</option>
+            </select>
+          </label>
+          <div class="e-field">Giới hạn độ dài (tính từ điểm đầu)
+            <div class="e-qlen" role="group" aria-label="Giới hạn độ dài">
+              <button class="btn secondary small" type="button" data-len="30">30 giây</button>
+              <button class="btn secondary small" type="button" data-len="60">60 giây</button>
+              <button class="btn secondary small" type="button" data-len="90">90 giây</button>
+              <button class="btn secondary small" type="button" data-len="0">Cả video</button>
+            </div>
+          </div>
+          <div id="e-format-note" class="hint"></div>
         </details>
 
         <details class="ed-sec" open>
@@ -174,12 +208,22 @@
         <button id="e-run" class="btn lg" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-download"/></svg>Xuất</button>
         <button id="e-cancel" class="btn secondary" type="button" aria-label="Huỷ" title="Huỷ"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-x"/></svg></button>
       </div>
+      <label id="e-save-lib-wrap" class="check ed-page-only" hidden><input id="e-save-lib" type="checkbox" checked autocomplete="off"> Lưu bản xuất vào Kho (thành phẩm "Chỉnh sửa", thay bản lần trước)</label>
       <div id="e-pbar" class="pbar" role="progressbar" aria-label="Tiến trình xuất" aria-busy="true" hidden>
         <div class="pbar-track"><div class="pbar-fill"></div></div>
         <div class="pbar-label hint" aria-live="polite"></div>
       </div>
     </div>
     <div id="e-error" class="error" role="alert"></div>
+    <dialog id="ed-lib-dlg" class="ed-lib-dlg ed-page-only" aria-labelledby="ed-lib-title">
+      <div class="dlg-inner">
+        <button id="ed-lib-close" class="dlg-close" type="button" aria-label="Đóng">&times;</button>
+        <h3 id="ed-lib-title">Chọn video từ Kho</h3>
+        <input id="ed-lib-q" class="text-input" type="search" placeholder="Tìm theo tiêu đề hoặc kênh" aria-label="Tìm video trong Kho" autocomplete="off">
+        <div id="ed-lib-list" class="ed-lib-list"></div>
+        <div id="ed-lib-note" class="hint" aria-live="polite"></div>
+      </div>
+    </dialog>
     <div id="e-result" class="e-sec">
       <h4>Hoàn tất</h4>
       <div class="result-actions">

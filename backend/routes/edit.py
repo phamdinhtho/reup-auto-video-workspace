@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse, Response
 from backend.schemas import ComposeJob, DetectRegions, EditJob, WatermarkText
 from backend.services.detect import detect_regions
 from backend.services.dub import srt_locale
-from backend.services.editor import EDIT_IMAGE_EXTS, EDIT_UPLOAD_EXTS, EDIT_UPLOAD_MAX, _build_compose, _build_ffmpeg, _run_edit_job
+from backend.services.editor import EDIT_IMAGE_EXTS, EDIT_UPLOAD_EXTS, EDIT_UPLOAD_MAX, _build_compose, _build_ffmpeg, _run_edit_job, edit_params
 from backend.services import burnsub
 from backend.services import webpreview
 from backend.services.jobs import EDITOR_ENABLED, EDIT_DIR, _edit_cleanup, _edit_jobs, _edit_lock, _edit_uploads, _can_burn, _ffmpeg_filters, _probe, _require_editor, _resolve_source, _upload_from_file, _write_srt
@@ -180,7 +180,7 @@ async def api_edit_create(req: EditJob):
     if req.logo and v and req.logo.source.kind != "upload":
         raise HTTPException(400, "Logo phải là ảnh tải lên")
     burn_sub = bool(req.subtitles and req.subtitles.mode == "burn")
-    if (req.logo or req.regions or burn_sub or req.watermark) and v:
+    if (req.logo or req.regions or burn_sub or req.watermark or req.format != "original") and v:
         vinfo = v[2]
         if vinfo is None:                                   # nguồn là link: hỏi ffprobe để biết chiều rộng hình
             try:
@@ -201,6 +201,10 @@ async def api_edit_create(req: EditJob):
            "name": f"{base}.{req.output}", "size": None, "filename": None,
            "srt_name": f"{base}.{srt_locale(re.sub(r'[^A-Za-z-]', '', req.subtitles.lang)[:8] or 'vi', req.subtitles.facebook_name)}.srt"
            if req.subtitles and req.subtitles.mode == "file" else None}
+    if req.video and req.video.kind == "library":
+        # Nguồn từ Kho: khi xuất xong thì đánh dấu mục "đã chỉnh sửa" và lưu thông số để mở lại thấy lại (editor.py)
+        job["lib_edit"] = {"item_id": req.video.ref, "params": edit_params(req), "save": req.save_to_library,
+                           "duration": length or req.duration}
     with _edit_lock:
         _edit_jobs[jid] = job
     threading.Thread(target=_run_edit_job, args=(jid, cmd, job_dir, length), daemon=True).start()

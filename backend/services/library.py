@@ -221,6 +221,57 @@ def set_thumb_vi(item_id: str, rel: str | None) -> bool:
     return True
 
 
+def _public_edit(item: dict) -> dict | None:
+    """Dấu "đã chỉnh sửa" của một mục (không kèm thông số đầy đủ: lấy bằng get_edit khi mở trình chỉnh sửa)."""
+    e = item.get("edit")
+    if not isinstance(e, dict):
+        return None
+    return {"at": e.get("at"), "format": e.get("format") or "original", "fit": e.get("fit"), "output": e.get("output"),
+            "name": e.get("name"), "product_id": e.get("product_id"), "count": e.get("count") or 1}
+
+
+def get_edit(item_id: str) -> dict | None:
+    """Dấu và thông số lần chỉnh sửa gần nhất của một mục (None nếu chưa chỉnh sửa)."""
+    item = get_item(item_id)
+    e = (item or {}).get("edit")
+    if not isinstance(e, dict):
+        return None
+    return {**(_public_edit(item) or {}), "params": e.get("params") if isinstance(e.get("params"), dict) else {}}
+
+
+def set_edit(item_id: str, data: dict | None) -> bool:
+    """Ghi (hoặc xoá, data None) dấu đã chỉnh sửa và thông số của một mục. Số lần xuất cộng dồn."""
+    if not LIBRARY_ENABLED:
+        return False
+    with _index_lock:
+        items = _load_index()
+        item = next((i for i in items if i.get("id") == item_id), None)
+        if not item:
+            return False
+        if data is None:
+            item.pop("edit", None)
+        else:
+            prev = item.get("edit") if isinstance(item.get("edit"), dict) else {}
+            item["edit"] = {
+                "at": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime()),
+                "format": str(data.get("format") or "original")[:12], "fit": str(data.get("fit") or "")[:8] or None,
+                "output": str(data.get("output") or "")[:6] or None, "name": str(data.get("name") or "")[:150] or None,
+                "product_id": data.get("product_id") or None, "count": int(prev.get("count") or 0) + 1,
+                "params": data.get("params") if isinstance(data.get("params"), dict) else {},
+            }
+        _save_index(items)
+    return True
+
+
+def save_edit_product(item_id: str, src: Path, title: str, duration: float | None = None) -> str:
+    """Lưu bản xuất vào Kho (ClipNest / Thành phẩm: Chỉnh sửa), thay bản chỉnh sửa trước đó của cùng mục nếu có."""
+    old = ((get_item(item_id) or {}).get("edit") or {}).get("product_id")
+    out = add_product(src, title, "Chỉnh sửa", item_id, duration, None)
+    if old and old != out["id"]:
+        delete_item(old)
+    return out["id"]
+
+
 def _srt_path(item: dict) -> Path | None:
     rel = item.get("srt_rel")
     if not rel:
@@ -377,6 +428,7 @@ def public_item(item: dict) -> dict:
         "duration": item.get("duration"), "height": item.get("height"), "ext": item.get("ext"),
         "size": item.get("size") or 0, "added_at": item.get("added_at"), "has_thumb": bool(item.get("thumb_rel")),
         "has_thumb_vi": bool(_thumb_vi_path(item)),
+        "edited": _public_edit(item),
         "folder": Path(item["rel"]).parent.as_posix() if item.get("rel") else "",
         "split": bool(item.get("audio_rel")), "audio_ext": item.get("audio_ext"),
         "missing": not p.is_file() or (ap is not None and not ap.is_file()),

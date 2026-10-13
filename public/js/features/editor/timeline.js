@@ -64,7 +64,7 @@ function updateRangeLive() {
 }
 
 function renderRange() {
-  const info = ed.source === "analysis" ? (lastAnalysis?.title || "Video") : ed.upload ? ed.upload.name : "Phụ đề";
+  const info = ed.source === "analysis" ? (lastAnalysis?.title || "Video") : ed.source === "library" ? (ed.libItem?.title || "Video trong Kho") : ed.upload ? ed.upload.name : "Phụ đề";
   const vlane = laneTrack("tl-video", ed.source === "subs" ? "Không có hình" : info, "");
   if (vlane && ed.duration && ed.source !== "subs") {
     for (const side of ["start", "end"]) {

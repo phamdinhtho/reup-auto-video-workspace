@@ -500,6 +500,8 @@
         "DigitalCredential",
         "DocumentPictureInPicture",
         "EDIT_HANDOFF_KEY",
+        "ED_FORMAT_NAMES",
+        "ED_FORMAT_SIZES",
         "EyeDropper",
         "FLOW_QUEUE_KEY",
         "FederatedCredential",
@@ -755,14 +757,24 @@
         "dub",
         "eSubMode",
         "ed",
+        "edApplyParams",
         "edCueApply",
         "edCueHist",
         "edCueSnap",
+        "edFetchEdit",
         "edHomeMarker",
+        "edLib",
+        "edLibDlg",
+        "edLibRender",
+        "edLibUrl",
+        "edOpenLibraryById",
+        "edOpenPicker",
         "edPanelEl",
         "edPause",
         "edSeek",
+        "edShowEdited",
         "edStatus",
+        "edSyncFormatUi",
         "edTick",
         "edTime",
         "edTogglePlay",
@@ -884,6 +896,7 @@
         "uploadEditFile",
         "useAnalysisSource",
         "useAudioEl",
+        "useLibrarySource",
         "useSavedLogo",
         "useSubsSource",
         "useUploadSource",
@@ -990,7 +1003,11 @@
         "e-end-l",
         "e-error",
         "e-file",
+        "e-fit",
+        "e-fit-wrap",
         "e-form",
+        "e-format",
+        "e-format-note",
         "e-len",
         "e-logo-clear",
         "e-logo-file",
@@ -1015,6 +1032,8 @@
         "e-result",
         "e-result-info",
         "e-run",
+        "e-save-lib",
+        "e-save-lib-wrap",
         "e-start-l",
         "e-sub-file",
         "e-sub-info",
@@ -1030,10 +1049,22 @@
         "e-wm-size",
         "e-wm-size-l",
         "e-wm-text",
+        "ed-edited",
+        "ed-edited-product",
+        "ed-edited-reset",
+        "ed-edited-text",
         "ed-in",
+        "ed-lib-close",
+        "ed-lib-dlg",
+        "ed-lib-list",
+        "ed-lib-note",
+        "ed-lib-q",
+        "ed-lib-title",
         "ed-out",
+        "ed-platform",
         "ed-source-info",
         "ed-src-analysis",
+        "ed-src-library",
         "ed-src-subs",
         "edit-panel",
         "flow-panel",
@@ -1206,8 +1237,8 @@
         "wfr-title",
         "wfr-undo"
       ],
-      "elements": 917,
-      "buttons": 52,
+      "elements": 959,
+      "buttons": 59,
       "title": "Quy trình · ClipNest"
     },
     "download": {
@@ -2775,6 +2806,9 @@
         "DigitalCredential",
         "DocumentPictureInPicture",
         "EDIT_HANDOFF_KEY",
+        "EDIT_LIB_ID",
+        "ED_FORMAT_NAMES",
+        "ED_FORMAT_SIZES",
         "EyeDropper",
         "FLOW_QUEUE_KEY",
         "FederatedCredential",
@@ -3028,12 +3062,22 @@
         "dub",
         "eSubMode",
         "ed",
+        "edApplyParams",
         "edCueApply",
         "edCueHist",
         "edCueSnap",
+        "edFetchEdit",
+        "edLib",
+        "edLibDlg",
+        "edLibRender",
+        "edLibUrl",
+        "edOpenLibraryById",
+        "edOpenPicker",
         "edPause",
         "edSeek",
+        "edShowEdited",
         "edStatus",
+        "edSyncFormatUi",
         "edTick",
         "edTime",
         "edTogglePlay",
@@ -3134,6 +3178,7 @@
         "uploadEditFile",
         "useAnalysisSource",
         "useAudioEl",
+        "useLibrarySource",
         "useSavedLogo",
         "useSubsSource",
         "useUploadSource",
@@ -3179,7 +3224,11 @@
         "e-end-l",
         "e-error",
         "e-file",
+        "e-fit",
+        "e-fit-wrap",
         "e-form",
+        "e-format",
+        "e-format-note",
         "e-len",
         "e-logo-clear",
         "e-logo-file",
@@ -3204,6 +3253,8 @@
         "e-result",
         "e-result-info",
         "e-run",
+        "e-save-lib",
+        "e-save-lib-wrap",
         "e-start-l",
         "e-sub-file",
         "e-sub-info",
@@ -3219,10 +3270,22 @@
         "e-wm-size",
         "e-wm-size-l",
         "e-wm-text",
+        "ed-edited",
+        "ed-edited-product",
+        "ed-edited-reset",
+        "ed-edited-text",
         "ed-in",
+        "ed-lib-close",
+        "ed-lib-dlg",
+        "ed-lib-list",
+        "ed-lib-note",
+        "ed-lib-q",
+        "ed-lib-title",
         "ed-out",
+        "ed-platform",
         "ed-source-info",
         "ed-src-analysis",
+        "ed-src-library",
         "ed-src-subs",
         "edit-panel",
         "main-card",
@@ -3290,8 +3353,8 @@
         "tl-video",
         "toast"
       ],
-      "elements": 421,
-      "buttons": 28,
+      "elements": 463,
+      "buttons": 35,
       "title": "Chỉnh sửa video · ClipNest"
     },
     "library": {
@@ -3824,8 +3887,8 @@
         "toast",
         "typed-confirm"
       ],
-      "elements": 494,
-      "buttons": 46,
+      "elements": 514,
+      "buttons": 51,
       "title": "Kho · ClipNest"
     },
     "schedule": {
@@ -5789,19 +5852,19 @@
       },
       "form-before": {
         "value": {
-          "state": 509554445,
-          "visible": 150
+          "state": -1720454505,
+          "visible": 170
         },
         "errors": []
       },
       "toggle-checkboxes": {
-        "value": 3,
+        "value": 4,
         "errors": []
       },
       "form-after-toggle": {
         "value": {
-          "state": 80255426,
-          "visible": 150
+          "state": -1126085097,
+          "visible": 170
         },
         "errors": []
       },
@@ -5843,15 +5906,15 @@
       },
       "selects": {
         "value": {
-          "n": 5,
-          "state": -427241347,
-          "visible": 204
+          "n": 7,
+          "state": -633483773,
+          "visible": 226
         },
         "errors": []
       },
       "refresh-form": {
         "value": {
-          "state": -427241347
+          "state": -633483773
         },
         "errors": []
       }

@@ -189,6 +189,11 @@ class EditJob(BaseModel):
     watermark: EditWatermark | None = None    # chữ in lên hình (vẽ bằng Pillow, chồng như logo)
     regions: list[EditRegion] = Field(default_factory=list, max_length=6)    # che/xoá chữ gốc, chạy trước phụ đề và logo
     name: str = "video"
+    # Khung hình xuất (chỉ mp4): original giữ nguyên; youtube 16:9 (1920x1080), reels 9:16 (1080x1920, dùng cho Facebook
+    # Reels / YouTube Shorts), square 1:1 (1080x1080). Khác tỉ lệ nguồn thì xử lý theo `fit`.
+    format: Literal["original", "youtube", "reels", "square"] = "original"
+    fit: Literal["blur", "crop", "pad"] = "blur"        # blur: giữ đủ hình trên nền mờ · crop: cắt giữa lấp đầy · pad: viền đen
+    save_to_library: bool = False                       # nguồn từ Kho: lưu bản xuất vào Kho (ClipNest / Thành phẩm: Chỉnh sửa)
 
 
 class ComposeJob(BaseModel):

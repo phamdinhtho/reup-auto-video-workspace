@@ -1,5 +1,6 @@
 """Dựng và chạy lệnh ffmpeg cho trình chỉnh sửa video."""
 
+import json
 from pathlib import Path
 import subprocess
 
@@ -151,6 +152,29 @@ def _region_filter(r, i: int, src: str, width: int, height: int, offset: float, 
             f"[s{i}a][s{i}c]overlay={x}:{y}{en}[r{i}]")
 
 
+# Khung hình xuất theo nền tảng (rộng, cao)
+FRAME_SIZES = {"youtube": (1920, 1080), "reels": (1080, 1920), "square": (1080, 1080)}
+
+
+def _reframe_steps(src: str, sw: int, sh: int, tw: int, th: int, fit: str, out: str = "[rf]") -> list:
+    """Các bước bộ lọc đưa hình `sw`x`sh` về khung `tw`x`th`. Cùng tỉ lệ (lệch dưới 1%) thì chỉ co giãn; khác tỉ lệ thì:
+    blur = hình đủ khổ ở giữa trên nền chính nó làm mờ, crop = cắt giữa lấp đầy khung, pad = viền đen."""
+    if abs(sw / sh - tw / th) / (tw / th) < 0.01:
+        return [f"{src}scale={tw}:{th},setsar=1{out}"]
+    if fit == "crop":
+        return [f"{src}scale={tw}:{th}:force_original_aspect_ratio=increase,crop={tw}:{th},setsar=1{out}"]
+    if fit == "pad":
+        return [f"{src}scale={tw}:{th}:force_original_aspect_ratio=decrease,pad={tw}:{th}:(ow-iw)/2:(oh-ih)/2:black,setsar=1{out}"]
+    # blur: nền = bản phóng lấp đầy rồi thu nhỏ trước khi làm mờ (nhanh hơn nhiều trên máy yếu), hình chính nằm giữa
+    return [
+        f"{src}split[rfa][rfb]",
+        f"[rfa]scale={tw}:{th}:force_original_aspect_ratio=increase,crop={tw}:{th},scale={tw // 8}:{th // 8},"
+        f"boxblur=4:2,scale={tw}:{th}[rfbg]",
+        f"[rfb]scale={tw}:{th}:force_original_aspect_ratio=decrease[rffg]",
+        f"[rfbg][rffg]overlay=(W-w)/2:(H-h)/2,setsar=1{out}",
+    ]
+
+
 def _build_ffmpeg(job_dir: Path, req: EditJob, v, a, length: float | None, width: int | None, height: int | None = None) -> list:
     if req.mute and req.output in ("mp3", "m4a"):
         raise HTTPException(400, "Không thể xuất âm thanh khi đã tắt tiếng.")
@@ -201,6 +225,12 @@ def _build_ffmpeg(job_dir: Path, req: EditJob, v, a, length: float | None, width
     if burn and not overlay and "subtitles" not in _ffmpeg_filters():
         raise HTTPException(400, "Máy chưa đốt được phụ đề cứng (thiếu Pillow và libass của ffmpeg). Hãy chọn phụ đề mềm hoặc xuất file .srt riêng.")
 
+    # Khung hình xuất theo nền tảng: che chữ gốc ở toạ độ nguồn, rồi đổi khung, rồi phụ đề/logo vẽ trên khung đích
+    frame = FRAME_SIZES.get(req.format)
+    if frame and (not width or not height):
+        raise HTTPException(400, "Không đọc được kích thước hình để đổi khung hình xuất")
+    out_w, out_h = frame if frame else (width, height)
+
     # Đầu vào phụ: logo rồi phụ đề mềm
     logo_idx = sub_idx = wm_idx = None
     if req.logo:
@@ -226,9 +256,9 @@ def _build_ffmpeg(job_dir: Path, req: EditJob, v, a, length: float | None, width
             sub_idx, n = n, n + 1
     ov_idx = None
     if overlay and req.subtitles and not sidecar:
-        if not width or not height:
+        if not out_w or not out_h:
             raise HTTPException(400, "Không đọc được kích thước hình để đốt phụ đề")
-        lst, count = burnsub.render_overlay(req.subtitles.cues, req.subtitles.style or SubStyle(), width, height,
+        lst, count = burnsub.render_overlay(req.subtitles.cues, req.subtitles.style or SubStyle(), out_w, out_h,
                                             job_dir / "ov", req.start, length)
         if not count:
             raise HTTPException(400, "Không có dòng phụ đề nào nằm trong đoạn đã chọn")
@@ -243,6 +273,9 @@ def _build_ffmpeg(job_dir: Path, req: EditJob, v, a, length: float | None, width
         for i, r in enumerate(req.regions):
             steps.append(_region_filter(r, i, src, width, height, req.start, length))
             src = f"[r{i}]"
+    if frame:
+        steps += _reframe_steps(src, width, height, frame[0], frame[1], req.fit)
+        src = "[rf]"
     if overlay and ov_idx is not None:
         steps.append(f"{src}[{ov_idx}:v]overlay=0:0:eof_action=pass[bg]")
         src = "[bg]"
@@ -250,7 +283,7 @@ def _build_ffmpeg(job_dir: Path, req: EditJob, v, a, length: float | None, width
         steps.append(f"{src}subtitles=subs.srt[bg]")
         src = "[bg]"
     # Các lớp chồng lên hình (logo rồi watermark chữ): (đầu vào, % chiều rộng, x, y, độ đậm)
-    w = width or 1280
+    w = out_w or width or 1280
     overlays = []
     if req.logo:
         m = max(4, round(w * 0.02))
@@ -292,6 +325,38 @@ def _build_ffmpeg(job_dir: Path, req: EditJob, v, a, length: float | None, width
     return cmd + ["-movflags", "+faststart", str(out)]
 
 
+EDIT_PARAMS_MAX_BYTES = 1_500_000    # thông số lưu cùng mục Kho: quá lớn (phụ đề dài) thì bỏ phần phụ đề
+
+
+def edit_params(req: EditJob) -> dict:
+    """Thông số chỉnh sửa lưu cùng mục Kho để mở lại thấy lại: toàn bộ yêu cầu trừ nguồn (nguồn là chính mục Kho)."""
+    d = req.model_dump(mode="json", exclude={"video", "audio"})
+    if len(json.dumps(d, ensure_ascii=False)) > EDIT_PARAMS_MAX_BYTES:
+        d["subtitles"] = None
+    return d
+
+
+def _mark_library_edit(job: dict, out: Path) -> None:
+    """Xuất từ Kho xong: đánh dấu mục "đã chỉnh sửa" kèm thông số, và (nếu bật) lưu bản xuất vào Kho thay cho bản
+    chỉnh sửa trước đó. Lỗi chỉ ghi chú vào tác vụ, không làm hỏng việc xuất."""
+    info = job.get("lib_edit")
+    if not info:
+        return
+    from backend.services import library as lib      # nhập muộn: library không phụ thuộc editor, tránh vòng
+    try:
+        product_id = None
+        if info.get("save"):
+            product_id = lib.save_edit_product(info["item_id"], out, Path(job["name"]).stem, info.get("duration"))
+        p = info["params"]
+        lib.set_edit(info["item_id"], {
+            "format": p.get("format"), "fit": p.get("fit"), "output": p.get("output"), "name": p.get("name"),
+            "product_id": product_id, "params": p,
+        })
+        job["marked"] = True
+    except Exception as e:
+        job["note"] = f"Chưa đánh dấu được video trong Kho: {str(e)[:120]}"
+
+
 def _run_edit_job(jid: str, cmd: list, job_dir: Path, length: float | None) -> None:
     job = _edit_jobs[jid]
     with _edit_slots:
@@ -325,4 +390,5 @@ def _run_edit_job(jid: str, cmd: list, job_dir: Path, length: float | None) -> N
             tail = (job_dir / "ffmpeg.log").read_text(errors="ignore").strip().splitlines()[-3:]
             job["status"], job["error"] = "error", "ffmpeg lỗi: " + " | ".join(tail)[:300]
         else:
+            _mark_library_edit(job, out)                    # trước khi báo xong để giao diện hỏi lại là thấy dấu ngay
             job.update(status="done", percent=100.0, size=out.stat().st_size, filename=out.name)

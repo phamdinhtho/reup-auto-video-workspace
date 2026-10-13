@@ -177,6 +177,15 @@ function buildCard(i) {
   info.appendChild(tag);
   const pub = studioBadge(i);
   if (pub) info.appendChild(pub);
+  if (i.edited) {   // đã xuất từ trang Chỉnh sửa: dấu + định dạng; mở lại sẽ hiện thông số lần xuất gần nhất
+    const fmt = { original: "giữ khung hình", youtube: "YouTube 16:9", reels: "Reels 9:16", square: "vuông 1:1" }[i.edited.format] || i.edited.format;
+    const tag2 = document.createElement("span");
+    tag2.className = "flow-badge";
+    tag2.dataset.state = "done";
+    tag2.textContent = `Đã chỉnh sửa · ${fmt}`;
+    tag2.title = `Xuất ${i.edited.count || 1} lần, gần nhất ${i.edited.at ? new Date(i.edited.at).toLocaleString("vi-VN") : ""}`;
+    info.appendChild(tag2);
+  }
   card.append(tb, info);
   card.addEventListener("click", () => openPlayer(i));
   wrap.appendChild(card);
@@ -211,6 +220,12 @@ function buildCard(i) {
     send.title = "Gửi video này sang Studio để duyệt và đăng Facebook / YouTube. Page lấy theo quy trình đã tạo ra video (mục Gửi sang Studio), không có thì theo ô Page Studio ở trên.";
     send.addEventListener("click", () => sendToStudio(i));
     act.appendChild(send);
+  }
+  if (!i.missing) {   // mở trang Chỉnh sửa với video này (cắt, đổi khung YouTube/Reels, xoá chữ, phụ đề...)
+    const editBtn = iconButton("ui-scissors", i.edited ? "Sửa lại" : "Chỉnh sửa", "btn secondary small");
+    editBtn.title = i.edited ? "Mở trang Chỉnh sửa với thông số của lần xuất trước" : "Mở trang Chỉnh sửa với video này";
+    editBtn.addEventListener("click", () => { location.href = `edit.html?lib=${encodeURIComponent(i.id)}`; });
+    act.appendChild(editBtn);
   }
   if (i.has_thumb) {   // thay chữ Trung lớn trên ảnh bìa bằng tiếng Việt (thumbvi.js)
     const tv = iconButton("ui-wand", i.has_thumb_vi ? "Ảnh bìa Việt ✓" : "Ảnh bìa Việt", "btn secondary small");

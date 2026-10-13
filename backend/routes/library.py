@@ -188,6 +188,25 @@ async def api_library_item(item_id: str):
     return item
 
 
+@router.get("/api/library/{item_id}/edit")
+async def api_library_edit_get(item_id: str):
+    """Dấu và thông số lần chỉnh sửa gần nhất (để trình chỉnh sửa hiện lại thông số cũ)."""
+    lib.require_library()
+    if not lib.get_item(item_id):
+        raise HTTPException(404, "Không tìm thấy mục trong kho")
+    return {"edit": lib.get_edit(item_id)}
+
+
+@router.delete("/api/library/{item_id}/edit")
+async def api_library_edit_reset(item_id: str):
+    """Bỏ dấu "đã chỉnh sửa" và thông số đã lưu (không xoá bản đã lưu vào Kho)."""
+    lib.require_library()
+    if not lib.get_item(item_id):
+        raise HTTPException(404, "Không tìm thấy mục trong kho")
+    lib.set_edit(item_id, None)
+    return {"ok": True}
+
+
 @router.delete("/api/library/{item_id}/flow")
 async def api_library_flow_reset(item_id: str):
     """Đặt lại dấu quy trình về "chưa xử lý" (mục đang chạy thì phải tạm dừng hoặc huỷ trước)."""

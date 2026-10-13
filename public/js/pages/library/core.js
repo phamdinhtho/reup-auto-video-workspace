@@ -30,7 +30,7 @@ async function loadLibrary() {
   const ids = new Set(lib.items.filter((i) => !i.missing).map((i) => i.id));
   for (const id of [...lib.selected]) if (!ids.has(id)) lib.selected.delete(id);   // mục đã xoá/mất file thì bỏ chọn
   // Chỉ dựng lại danh sách khi nội dung đổi (đang lưu thì thăm dò liên tục, tránh nhấp nháy)
-  const sig = lib.items.map((i) => i.id + (i.missing ? "!" : "") + (i.has_thumb_vi ? "v" : "") + flowState(i)).join(",");
+  const sig = lib.items.map((i) => i.id + (i.missing ? "!" : "") + (i.has_thumb_vi ? "v" : "") + (i.edited ? "e" + (i.edited.count || 1) : "") + flowState(i)).join(",");
   renderStats();
   if (sig !== lib.sig) {
     lib.sig = sig;

@@ -3,7 +3,7 @@
 function refreshEditForm() {
   const a = lastAnalysis;
   const yt = ed.source === "analysis" && a && a.platform === "YouTube";
-  const canStt = (ed.source === "analysis" || ed.source === "upload") && sttReady(dub.status);
+  const canStt = (ed.source === "analysis" || ed.source === "upload" || ed.source === "library") && sttReady(dub.status);
   for (const o of $("e-sub-src").options) {
     if (o.value === "vi" || o.value === "src") o.disabled = !yt;
     if (o.value === "stt") o.disabled = !canStt;
@@ -25,6 +25,7 @@ function refreshEditForm() {
     : "";
   $("e-output").parentElement.style.display = ed.source === "subs" ? "none" : "";
   $("e-precise").parentElement.style.display = ed.source === "subs" ? "none" : "";
+  if (typeof edSyncFormatUi === "function") edSyncFormatUi();
 }
 for (const id of ["e-output", "e-sub-src"]) $(id).addEventListener("change", refreshEditForm);
 
@@ -82,6 +83,14 @@ async function runEdit() {
       }
     } else if (ed.source === "upload") {
       body.video = { kind: "upload", ref: ed.upload.id };
+    } else if (ed.source === "library") {
+      body.video = { kind: "library", ref: ed.libItem.id };
+      if (ed.libItem.split) body.audio = { kind: "library", ref: ed.libItem.id, track: "audio" };   // hình và tiếng lưu riêng
+      body.save_to_library = $("e-save-lib").checked;
+    }
+    if (!subsOnly) {   // khung hình xuất theo nền tảng (chỉ có ở trang Chỉnh sửa, ở Quy trình giữ nguyên)
+      body.format = $("e-format").value;
+      body.fit = $("e-fit").value;
     }
     if (ed.cues.length) {
       body.subtitles = { mode: subsOnly ? "file" : eSubMode(), lang: ed.cueLang, facebook_name: settings.fbSrt, cues: ed.cues };
@@ -154,5 +163,13 @@ function showEditResult(st) {
     srt.textContent = `Tải ${st.srt_name}`;
     srt.setAttribute("download", st.srt_name);
   }
-  $("e-result-info").textContent = st.size ? `Dung lượng ${(st.size / 1048576).toFixed(st.size > 10485760 ? 0 : 1)} MB. File được giữ trong 1 giờ.` : "";
+  const size = st.size ? `Dung lượng ${(st.size / 1048576).toFixed(st.size > 10485760 ? 0 : 1)} MB. File được giữ trong 1 giờ.` : "";
+  $("e-result-info").textContent = size;
+  // Xuất từ Kho: server đã đánh dấu "đã chỉnh sửa" và lưu thông số; hiện lại dấu mới ngay
+  if (ed.source === "library" && ed.libItem && st.marked) {
+    $("e-result-info").textContent = `${size} Đã đánh dấu video này là đã chỉnh sửa trong Kho và lưu thông số.`.trim();
+    edFetchEdit(ed.libItem.id).then((edit) => edShowEdited(edit));
+  } else if (ed.source === "library" && st.note) {
+    $("e-result-info").textContent = `${size} ${st.note}`.trim();
+  }
 }

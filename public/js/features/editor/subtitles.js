@@ -30,7 +30,9 @@ $("e-sub-file").addEventListener("change", async () => {
 // Lấy các dòng phụ đề theo nguồn đã chọn (tải/dịch khi cần)
 async function fetchEditCues(choice, prog) {
   if (choice === "stt") {
-    const src = ed.source === "analysis" ? analysisSources(lastAnalysis) : { video: { kind: "upload", ref: ed.upload.id } };
+    const src = ed.source === "analysis" ? analysisSources(lastAnalysis)
+      : ed.source === "library" ? (ed.libItem.split ? { audio: { kind: "library", ref: ed.libItem.id, track: "audio" } } : { video: { kind: "library", ref: ed.libItem.id } })
+      : { video: { kind: "upload", ref: ed.upload.id } };
     prog.set("Đang nhận dạng giọng nói...");
     const res = await fetch("/api/stt/jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(src) });
     const job = await jsonOrEmpty(res);

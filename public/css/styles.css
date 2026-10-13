@@ -1125,3 +1125,20 @@ dialog { border-radius: 14px; }
 .lt-empty { display: flex; align-items: center; justify-content: center; text-align: center; }
 .lt-pair figcaption { margin-top: 4px; font-size: 13px; color: var(--muted); text-align: center; }
 @media (max-width: 560px) { .lt-pair { grid-template-columns: 1fr; } }
+
+/* ---------- Chỉnh sửa: nguồn từ Kho, khung hình xuất, dấu đã chỉnh sửa ---------- */
+body[data-page="flow"] .ed-page-only { display: none !important; }
+.ed-edited { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 10px 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); font-size: 13.5px; }
+.ed-edited[hidden] { display: none; }
+.ed-edited span { flex: 1; min-width: 200px; }
+.e-qlen { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+.ed-sec.disabled .e-field, .ed-sec.disabled .e-qlen { opacity: 0.55; }
+#e-save-lib-wrap { margin-top: 8px; }
+#e-save-lib-wrap[hidden] { display: none; }
+.ed-lib-dlg { width: min(720px, 94vw); }
+.ed-lib-list { display: flex; flex-direction: column; gap: 6px; max-height: 60vh; overflow: auto; margin-top: 10px; }
+.ed-lib-row { display: flex; gap: 10px; align-items: center; text-align: left; width: 100%; padding: 6px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); color: inherit; cursor: pointer; }
+.ed-lib-row:hover { border-color: var(--border-strong); }
+.ed-lib-row img { width: 96px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 8px; background: var(--surface); flex: none; }
+.ed-lib-t { min-width: 0; }
+.ed-lib-t .vt { font-weight: 600; word-break: break-word; }

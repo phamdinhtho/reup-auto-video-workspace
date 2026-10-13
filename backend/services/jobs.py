@@ -181,6 +181,7 @@ def _write_srt(path: Path, cues: list, start: float, length: float | None) -> in
 def _public_job(job: dict) -> dict:
     return {**{k: job[k] for k in ("id", "status", "percent", "error", "name", "size")},
             "srt_name": job.get("srt_name"), "stage": job.get("stage"),
+            "marked": bool(job.get("marked")), "note": job.get("note"),
             "result": job.get("result"), "files": job.get("files_public"), "meta": job.get("meta"),
             "can_resume": _can_resume(job)}
 
