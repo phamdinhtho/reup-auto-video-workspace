@@ -1383,3 +1383,15 @@ body[data-page="schedule"] .page-head { margin-bottom: 28px; }
 .pf-info .hint { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pf-info a { font-size: 13px; overflow-wrap: anywhere; }
 .pf-act { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+/* ---------- Kênh đã lưu: dòng thời gian kết quả lưu kênh ---------- */
+.crawl-log { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 260px; overflow: auto; }
+.crawl-log[hidden] { display: none; }
+.crawl-log li { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto auto; align-items: center; gap: 4px 10px; padding: 6px 10px; border-radius: 8px; background: var(--surface-2); font-size: 13px; }
+.crawl-log .ico { width: 15px; height: 15px; color: var(--muted); }
+.crawl-log li[data-state="saved"] .ico { color: var(--success); }
+.crawl-log li[data-state="failed"] .ico { color: var(--error-text); }
+.crawl-log .cl-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.crawl-log small { color: var(--muted); max-width: 46ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.crawl-log li[data-state="failed"] small { color: var(--error-text); }
+.crawl-log time { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12px; }

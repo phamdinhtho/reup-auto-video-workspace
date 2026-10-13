@@ -458,7 +458,32 @@ async function refreshSavedProfile() {
   updateCrawlMore();
 }
 
+// Dòng thời gian kết quả từng video của lần lưu kênh (mới nhất ở trên): ✓ đã lưu, ⏭ đã có trong Kho, ✗ lỗi kèm lý do
+function renderCrawlLog(c) {
+  const ol = $("p-crawl-log");
+  const rows = c.log || [];
+  ol.textContent = "";
+  ol.hidden = !rows.length;
+  const ICON = { saved: "ui-check", skipped: "ui-archive", failed: "ui-alert" };
+  const LABEL = { saved: "Đã lưu", skipped: "Đã có trong Kho", failed: "Lỗi" };
+  for (const r of [...rows].reverse().slice(0, 60)) {
+    const li = document.createElement("li");
+    li.dataset.state = r.status;
+    li.appendChild(iconEl(ICON[r.status] || "ui-clock"));
+    const t = document.createElement("span");
+    t.className = "cl-t";
+    t.textContent = r.title || "(không có tiêu đề)";
+    const s = document.createElement("small");
+    s.textContent = r.status === "failed" && r.error ? `${LABEL.failed}: ${r.error}` : LABEL[r.status] || r.status;
+    const tm = document.createElement("time");
+    tm.textContent = r.at ? new Date(r.at * 1000).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "";
+    li.append(t, s, tm);
+    ol.appendChild(li);
+  }
+}
+
 function renderCrawl(c) {
+  renderCrawlLog(c);
   const note = $("p-crawl-note");
   const running = c.status === "listing" || c.status === "running";
   $("p-crawl").disabled = running;
@@ -477,6 +502,9 @@ function renderCrawl(c) {
       try { await fetch(`/api/library/crawls/${c.id}`, { method: "DELETE" }); } catch {}
     });
     note.appendChild(cancel);
+    const bg = document.createElement("div");
+    bg.textContent = "Việc này chạy nền trên máy chủ: bạn có thể sang trang khác, xem lại ở Tổng quan hoặc Kho.";
+    note.appendChild(bg);
     if (c.current) {
       const cur = document.createElement("div");
       cur.textContent = "Đang xử lý: " + c.current;

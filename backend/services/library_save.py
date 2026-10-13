@@ -59,28 +59,78 @@ def _fetch_thumb(url: str, dest: Path) -> bool:
         ydl.close()
 
 
+STREAM_CHUNK = 4 * 1024 * 1024        # mỗi yêu cầu Range xin tối đa từng này byte: CDN hay cắt kết nối dài (Bilibili ~0,5 MB)
+STREAM_STALL_RETRIES = 4              # số lần thử lại liên tiếp mà không tải thêm được byte nào thì bỏ cuộc
+
+
 def _download_stream(url: str, headers: dict | None, dest: Path, job: dict, lo: int, hi: int) -> int:
-    """Tải một URL CDN về `dest` (file .part), cập nhật job["percent"] trong khoảng lo..hi; trả số byte đã tải."""
-    ydl = yt_dlp.YoutubeDL({"quiet": True, "cachedir": False, "socket_timeout": 30})
-    try:
-        up = _open(ydl, url, headers)   # TikTok cần cookie của phiên phân tích
-        total = int(up.headers.get("Content-Length") or 0)
-        done = 0
-        with open(dest, "wb") as f:
-            while chunk := up.read(256 * 1024):
-                if job["cancel"]:
-                    raise _Cancelled()
-                f.write(chunk)
-                done += len(chunk)
-                if total:
-                    job["percent"] = min(hi - 1, lo + round(done * (hi - lo) / total))
-        up.close()
-    finally:
-        ydl.close()
+    """Tải một URL CDN về `dest` (file .part), cập nhật job[\"percent\"] trong khoảng lo..hi; trả số byte đã tải.
+
+    Tải theo từng đoạn Range (STREAM_CHUNK) và nối tiếp từ chỗ đã tải khi kết nối bị cắt giữa chừng (IncompleteRead,
+    ngắt kết nối...), nên một CDN hay ngắt không làm hỏng cả video. Nguồn không hỗ trợ Range (trả 200) thì đọc trọn
+    một lượt; bị cắt giữa chừng thì thử lại và bắt đầu lại từ đầu."""
+    done = 0
+    total = 0
+    stalls = 0
+    with open(dest, "wb") as f:
+        while True:
+            hdrs = dict(headers or {})
+            hdrs["Range"] = f"bytes={done}-{done + STREAM_CHUNK - 1}"
+            ydl = yt_dlp.YoutubeDL({"quiet": True, "cachedir": False, "socket_timeout": 30})
+            got = 0
+            status = 200
+            try:
+                up = _open(ydl, url, hdrs)   # TikTok cần cookie của phiên phân tích
+                status = int(getattr(up, "status", None) or 200)
+                if status == 200 and done:    # nguồn bỏ qua Range: ghi đè từ đầu, không nối vào dữ liệu cũ
+                    f.seek(0)
+                    f.truncate()
+                    done = 0
+                if status == 206:
+                    m = re.match(r"bytes (\d+)-(\d+)/(\d+|\*)", up.headers.get("Content-Range") or "")
+                    if m and m.group(3).isdigit():
+                        total = int(m.group(3))
+                else:
+                    total = int(up.headers.get("Content-Length") or 0)
+                try:
+                    while chunk := up.read(256 * 1024):
+                        if job["cancel"]:
+                            raise _Cancelled()
+                        f.write(chunk)
+                        done += len(chunk)
+                        got += len(chunk)
+                        if total:
+                            job["percent"] = min(hi - 1, lo + round(done * (hi - lo) / total))
+                finally:
+                    up.close()
+            except _Cancelled:
+                raise
+            except Exception as e:
+                code = getattr(e, "status", None)
+                if code == 416 and done:       # đã xin vượt quá cuối file: coi như đã đủ
+                    break
+                if code in (400, 401, 403, 404, 410):   # lỗi hẳn (link hết hạn/không có quyền): thử lại vô ích
+                    raise
+                stalls = 0 if got else stalls + 1
+                if stalls > STREAM_STALL_RETRIES:
+                    raise
+                f.flush()
+                time.sleep(min(1.5 * (stalls + 1), 6))
+                continue
+            finally:
+                ydl.close()
+            stalls = 0 if got else stalls + 1
+            if status != 206:                  # đọc trọn một lượt (nguồn không hỗ trợ Range)
+                break
+            if total and done >= total:
+                break
+            if not got and stalls > STREAM_STALL_RETRIES:
+                break
     if done == 0:
         raise RuntimeError("Nền tảng trả về file rỗng (link có thể gắn với IP/header).")
+    if total and done < total:
+        raise RuntimeError(f"Tải chưa đủ: {done} / {total} byte (nền tảng cắt kết nối).")
     return done
-
 
 def _run_job(job_id: str, url: str, platform: str, key: str, profile_id: str | None = None) -> None:
     job = _jobs[job_id]

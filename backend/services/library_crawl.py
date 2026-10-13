@@ -24,8 +24,20 @@ _CRAWL_ACTIVE = ("listing", "running")
 
 def _crawl_public(c: dict) -> dict:
     keys = ("id", "profile_id", "name", "platform", "limit", "offset", "status", "total", "done", "saved", "skipped",
-            "failed", "current", "error", "errors", "created")
-    return {k: c[k] for k in keys}
+            "failed", "current", "error", "errors", "log", "created")
+    out = {k: c[k] for k in keys if k != "log"}
+    out["log"] = c.get("log") or []        # trạng thái dựng bởi mã cũ/test có thể chưa có nhật ký
+    return out
+
+
+LOG_MAX = 200
+
+
+def _log(c: dict, title: str, status: str, error: str | None = None) -> None:
+    """Thêm một dòng vào nhật ký kết quả của lần crawl (saved | skipped | failed), giữ tối đa LOG_MAX dòng gần nhất."""
+    c.setdefault("log", []).append({"title": (title or "")[:200], "status": status, "error": (error or "")[:300] or None, "at": time.time()})
+    if len(c["log"]) > LOG_MAX:
+        del c["log"][: len(c["log"]) - LOG_MAX]
 
 
 def _run_crawl(crawl_id: str, profile: dict) -> None:
@@ -55,6 +67,7 @@ def _run_crawl(crawl_id: str, profile: dict) -> None:
             except HTTPException as e:
                 c["failed"] += 1
                 c["errors"].append({"title": title, "error": str(e.detail)})
+                _log(c, title, "failed", str(e.detail))
                 c["done"] += 1
                 continue
             existing = find_by_key(key)
@@ -62,6 +75,7 @@ def _run_crawl(crawl_id: str, profile: dict) -> None:
                 if not existing.get("profile_id"):
                     tag_profile(existing["id"], profile["id"])   # video đã có từ trước: gắn thêm kênh để quy trình theo lịch lọc theo kênh
                 c["skipped"] += 1
+                _log(c, title, "skipped")
                 c["done"] += 1
                 continue
             job_id, reused = _new_job(url, platform, key)
@@ -75,6 +89,7 @@ def _run_crawl(crawl_id: str, profile: dict) -> None:
             c["done"] += 1
             if st.get("status") == "done":
                 c["saved"] += 1
+                _log(c, title, "saved")
                 streak = 0
             elif st.get("status") == "cancelled":
                 c["status"] = "cancelled"
@@ -82,6 +97,7 @@ def _run_crawl(crawl_id: str, profile: dict) -> None:
             else:
                 c["failed"] += 1
                 streak += 1
+                _log(c, title, "failed", st.get("error") or "Không lưu được")
                 if len(c["errors"]) < 20:
                     c["errors"].append({"title": title, "error": st.get("error") or "Không lưu được"})
                 if streak >= CRAWL_STOP_AFTER:
@@ -143,7 +159,7 @@ def start_crawl(profile: dict, limit: int, offset: int = 0) -> dict:
         _crawls[crawl_id] = c = {
             "id": crawl_id, "profile_id": profile["id"], "name": profile.get("name") or "", "platform": profile["platform"],
             "limit": limit, "offset": offset, "status": "listing", "total": 0, "done": 0, "saved": 0, "skipped": 0, "failed": 0,
-            "current": None, "error": None, "errors": [], "cancel": False, "job_id": None, "created": time.time(),
+            "current": None, "error": None, "errors": [], "log": [], "cancel": False, "job_id": None, "created": time.time(),
         }
         while len(_crawls) > 20:
             old = next((k for k, v in _crawls.items() if v["status"] not in _CRAWL_ACTIVE), None)

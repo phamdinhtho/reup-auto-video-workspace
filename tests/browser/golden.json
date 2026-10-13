@@ -2661,6 +2661,7 @@
         "refreshSavedProfile",
         "renderCookies",
         "renderCrawl",
+        "renderCrawlLog",
         "renderGrid",
         "renderProfileFilter",
         "renderProfiles",
@@ -2755,6 +2756,7 @@
         "p-add",
         "p-crawl",
         "p-crawl-box",
+        "p-crawl-log",
         "p-crawl-more",
         "p-crawl-n",
         "p-crawl-note",
@@ -2841,7 +2843,7 @@
         "top-status",
         "top-status-t"
       ],
-      "elements": 338,
+      "elements": 339,
       "buttons": 30,
       "title": "Kênh đã lưu · AutoReup"
     },
