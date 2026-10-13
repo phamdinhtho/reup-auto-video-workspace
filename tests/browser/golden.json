@@ -365,7 +365,8 @@
         "updateVoicesFold",
         "viFirst",
         "voiceLabel",
-        "voicesOpen"
+        "voicesOpen",
+        "webSafeVideo"
       ],
       "ids": [
         "ai-note",
@@ -889,6 +890,7 @@
         "viFirst",
         "voiceLabel",
         "voicesOpen",
+        "webSafeVideo",
         "wf",
         "wfAnalysis",
         "wfAnalyze",
@@ -1574,7 +1576,8 @@
         "updateVoicesFold",
         "viFirst",
         "voiceLabel",
-        "voicesOpen"
+        "voicesOpen",
+        "webSafeVideo"
       ],
       "ids": [
         "ai-note",
@@ -2079,7 +2082,8 @@
         "updateVoicesFold",
         "viFirst",
         "voiceLabel",
-        "voicesOpen"
+        "voicesOpen",
+        "webSafeVideo"
       ],
       "ids": [
         "ai-note",
@@ -2601,7 +2605,8 @@
         "viFirst",
         "voiceLabel",
         "voicesOpen",
-        "watchSelectJobs"
+        "watchSelectJobs",
+        "webSafeVideo"
       ],
       "ids": [
         "ai-note",
@@ -3135,6 +3140,7 @@
         "viFirst",
         "voiceLabel",
         "voicesOpen",
+        "webSafeVideo",
         "wm",
         "wmApplyStyle",
         "wmFields",
@@ -3695,7 +3701,8 @@
         "viFirst",
         "visibleItems",
         "voiceLabel",
-        "voicesOpen"
+        "voicesOpen",
+        "webSafeVideo"
       ],
       "ids": [
         "ai-note",
@@ -4230,7 +4237,8 @@
         "waScheduleText",
         "waSection",
         "waSourceOptions",
-        "waToggle"
+        "waToggle",
+        "webSafeVideo"
       ],
       "ids": [
         "ai-note",
@@ -4673,7 +4681,8 @@
         "updateVoicesFold",
         "viFirst",
         "voiceLabel",
-        "voicesOpen"
+        "voicesOpen",
+        "webSafeVideo"
       ],
       "ids": [
         "ai-note",

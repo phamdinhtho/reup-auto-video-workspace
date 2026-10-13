@@ -27,6 +27,7 @@ const ed = {
 };
 const pv = $("pv-video");
 const pa = $("pv-audio");
+webSafeVideo(pv);   // hình HEVC/AV1 mà trình duyệt không giải mã: chuyển sang bản H.264 do server dựng
 const clampN = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const eSubMode = () => document.querySelector('input[name="e-submode"]:checked')?.value || "soft";
 const hasMedia = () => !!pv.getAttribute("src");

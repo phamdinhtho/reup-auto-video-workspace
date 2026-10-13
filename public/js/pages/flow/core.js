@@ -22,6 +22,7 @@ function wfAnalyze(url) {
 }
 function wfShowPreview(a) {
   const v = $("wf-pv-video");
+  if (!v.dataset.webSafe) { v.dataset.webSafe = "1"; webSafeVideo(v); }
   const src = a.libItem ? `/api/library/${encodeURIComponent(a.libItem.id)}/file`
     : a.proxy_url || (a.split && a.split.video.proxy_url) || "";
   v.poster = a.thumbnail || "";

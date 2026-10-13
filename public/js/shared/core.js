@@ -53,6 +53,28 @@ function toast(msg) {
   }, 2000);
 }
 
+// Hình đen mà vẫn có tiếng nghĩa là trình duyệt không giải mã được luồng hình (HEVC/AV1 của Bilibili...). Lúc đó chuyển
+// sang bản H.264 do server dựng khi cần (thêm web=1, xem backend/services/webpreview.py). Chỉ áp cho link /api của server.
+function webSafeVideo(video) {
+  video.addEventListener("loadedmetadata", () => {
+    const src = video.currentSrc || "";
+    if (video.videoWidth > 0 || !src || src.startsWith("blob:") || /[?&]web=1(&|$)/.test(src)) return;
+    let u;
+    try { u = new URL(src, location.href); } catch { return; }
+    if (u.origin !== location.origin || !u.pathname.startsWith("/api/")) return;
+    u.searchParams.set("web", "1");
+    toast("Trình duyệt chưa phát được định dạng hình của video này, đang tạo bản xem thử tương thích (có thể mất vài chục giây)...");
+    const t = video.currentTime;
+    const playing = !video.paused;
+    video.src = u.pathname + u.search;
+    video.addEventListener("loadedmetadata", () => {
+      try { video.currentTime = t; } catch {}
+      if (playing) video.play().catch(() => {});
+    }, { once: true });
+    video.load();
+  });
+}
+
 const PLATFORM_KEYS = ["youtube", "tiktok", "facebook", "douyin", "bilibili", "kuaishou"];
 
 // Biểu tượng nền tảng lấy từ icons.svg; tên lạ thì không có biểu tượng

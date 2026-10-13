@@ -29,6 +29,7 @@ async function deleteItem(i) {
 const lp = { item: null };
 const player = $("lib-player");
 const lpVideo = $("lp-video");
+webSafeVideo(lpVideo);
 
 function openPlayer(i) {
   if (i.missing) return toast("File không còn trong thư mục kho, hãy xoá mục này và lưu lại");

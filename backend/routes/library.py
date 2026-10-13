@@ -14,6 +14,7 @@ from backend.services import library_crawl as crawl
 from backend.services import library_save as save
 from backend.services import mediatools
 from backend.services import thumbvi
+from backend.services import webpreview
 from backend.services.platforms import detect_platform
 from backend.services.profiles import PROFILE_LIST_UNSUPPORTED, _load_profiles
 
@@ -122,7 +123,7 @@ async def api_library_job_cancel(job_id: str):
 @router.get("/api/library/{item_id}/file")
 async def api_library_file(
     item_id: str, download: bool = False, name: str = Query("", max_length=200),
-    track: str = Query("video", pattern="^(video|audio)$"),
+    track: str = Query("video", pattern="^(video|audio)$"), web: int = Query(0, ge=0, le=1),
 ):
     lib.require_library()
     item = lib.get_item(item_id)
@@ -130,6 +131,8 @@ async def api_library_file(
     path = (lib._audio_path(item) if audio else lib._file_path(item)) if item else None
     if not item or path is None or not path.is_file():
         raise HTTPException(404, "Không tìm thấy file trong kho")
+    if web and not audio and not download:   # bản H.264 để xem khi hình gốc là HEVC/AV1 (services/webpreview.py)
+        return FileResponse(await run_in_threadpool(webpreview.ensure, path), media_type="video/mp4")
     filename = lib.display_name(item, name, audio)
     disposition = "attachment" if download else "inline"
     ext = item.get("audio_ext") if audio else item.get("ext")

@@ -10,6 +10,7 @@ from fastapi.responses import FileResponse, Response
 from backend.schemas import DubJob, DubResume
 from backend.services.dub import DUB_LANGS, DUB_RATE_LIMIT, DUB_SAMPLES, _list_voices, _pick_voice, _synthesize_sample, _tts_installed, _voice_ok, create_dub_job, start_dub_thread
 from backend.services.jobs import EDITOR_ENABLED, _edit_jobs, _can_resume, _purge_job, _require_editor, _save_job, _resolve_source, _upload_from_file
+from backend.services import webpreview
 from backend.services.stt import WHISPER_BIN, _stt_api_configured, _whisper_model_path
 
 
@@ -94,11 +95,14 @@ async def api_dub_as_source(jid: str, key: str):
 
 
 @router.get("/api/dub/jobs/{jid}/files/{key}")
-async def api_dub_file(jid: str, key: str):
+async def api_dub_file(jid: str, key: str, web: int = Query(0, ge=0, le=1)):
+    """web=1: bản H.264 để xem trong trình duyệt khi hình gốc là HEVC/AV1 (xem services/webpreview.py)."""
     job = _edit_jobs.get(jid)
     entry = (job or {}).get("files", {}).get(key) if job else None
     if not job or not entry or not Path(entry[0]).exists():            # file đã xong từng ngôn ngữ tải được ngay, không cần chờ cả tác vụ
         raise HTTPException(404, "File chưa sẵn sàng hoặc đã hết hạn")
+    if web:
+        return FileResponse(await run_in_threadpool(webpreview.ensure, Path(entry[0])))
     return FileResponse(entry[0], filename=entry[1])
 
 

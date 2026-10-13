@@ -61,6 +61,7 @@ function wfPreviewCard(opts) {
   video.playsInline = true;
   video.preload = "metadata";
   video.hidden = !hasVideo;
+  webSafeVideo(video);                                     // hình HEVC/AV1 mà trình duyệt không giải mã: chuyển sang bản H.264
   const audio = document.createElement("audio");
   audio.preload = "auto";
   audio.controls = !hasVideo;                              // chỉ có âm thanh thì dùng thanh điều khiển của chính nó
