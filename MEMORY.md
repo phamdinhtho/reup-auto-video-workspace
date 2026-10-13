@@ -55,6 +55,13 @@ Người dùng muốn ClipNest xử lý video và Studio (repo `social-content-s
 - **Why:** luật của page tự quay trong Studio (luật 53, A2/H50) chặn clip reup, nên Studio có chế độ page riêng; ClipNest làm nhạc trưởng (lịch, thử lại, chống trùng) vì đã có sẵn.
 - **How to apply:** Studio là bên duyệt và đăng, ClipNest không tự đăng. Chưa có: caption tự động (Studio còn nhờ Claude xem frame bằng tay), khung giờ đăng. Đã có (12/10/2026): tự đồng bộ và tự gửi lại mục lỗi tối đa 3 lần (`studio.auto_sync`), Studio tắt thì chờ không tốn lượt. Giao diện Kho và Cài đặt đã có bộ kiểm tra trình duyệt thật (`tests/browser/`).
 
+## whisper.cpp đã cài trên máy Windows (13/10/2026)
+
+Quy trình theo lịch báo lỗi "Video không có phụ đề và máy chưa có bộ nhận dạng giọng nói" vì máy Windows chưa có whisper (trên Mac đã `brew install whisper-cpp`). Đã cài theo lựa chọn của người dùng: `D:\Tools\whisper\bin\Release\whisper-cli.exe` (bản `whisper-bin-x64.zip` thẻ `b5454`, SHA-256 đã kiểm) và mô hình `data\models\ggml-small.bin` (487.601.967 byte). `run-windows.bat` tự đặt `WHISPER_BIN` nếu thấy `\Tools\whisper\bin\Release\whisper-cli.exe` cùng ổ; `stt.py` đọc `WHISPER_BIN`. Đã chạy thật: video Bilibili 207 giây nhận dạng xong sau 218 giây, ra tiếng Trung đúng.
+
+- **Why:** video Bilibili không có phụ đề nên mọi mục trong quy trình cần nhận dạng giọng; máy i7 đời 2014 chạy khoảng 1 lần thời lượng nên 18 video dài sẽ mất nhiều giờ (chạy một quy trình tại một thời điểm).
+- **How to apply:** mục Kho lưu tách riêng hình và tiếng thì nhận dạng từ file tiếng (`track: "audio"`), file hình không có âm thanh (ffmpeg báo "Output file does not contain any stream"). Muốn nhanh hơn thì cấu hình `TRANSCRIBE_API_KEY` (OpenAI/Groq) thay vì whisper tại máy.
+
 ## Chạy trên Windows, cài mọi thứ vào ổ D
 
 Người dùng chạy ClipNest trên Windows và muốn phần mềm cài thêm nằm ở ổ D, không để ổ C. Đã cài ffmpeg 9.0.2 (Gyan.FFmpeg) bằng `winget install --id Gyan.FFmpeg -e --location "D:\Tools\ffmpeg"`; `run-windows.bat` chạy được, `.venv` và `data/` nằm sẵn trong thư mục project trên D.

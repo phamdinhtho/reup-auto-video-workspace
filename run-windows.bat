@@ -58,6 +58,10 @@ if errorlevel 1 if exist "%LOCALAPPDATA%\Microsoft\WinGet\Links\ffmpeg.exe" set 
 where ffmpeg >nul 2>nul
 if errorlevel 1 echo Lưu ý: chưa có ffmpeg nên tab Chỉnh sửa và lồng tiếng bị tắt ^(cài bằng: winget install Gyan.FFmpeg^).
 
+rem whisper.cpp (nhận dạng giọng nói tại máy): tự tìm whisper-cli.exe ở \Tools\whisper\bin\Release cùng ổ với dự án,
+rem hoặc đặt sẵn WHISPER_BIN. Không có thì dùng whisper-cli trong PATH (nếu có).
+if not defined WHISPER_BIN if exist "%~d0\Tools\whisper\bin\Release\whisper-cli.exe" set "WHISPER_BIN=%~d0\Tools\whisper\bin\Release\whisper-cli.exe"
+
 rem Cập nhật yt-dlp (tối đa một lần mỗi 24 giờ, không bao giờ chặn việc khởi động). Tắt: set "YTDLP_UPDATE=0"; ép ngay: set "YTDLP_UPDATE=now"
 "%VPY%" tools\update_ytdlp.py
 

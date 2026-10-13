@@ -23,7 +23,11 @@ from backend.services.jobs import EDIT_DIR, FFMPEG, _check_cancel, _ffmpeg_in, _
 #   Đọc:  edge-tts (giọng tổng hợp của Microsoft Edge, không chính thức, cần mạng)
 #   Ghép: ghép các đoạn đọc vào đúng mốc thời gian (co giãn nếu dài hơn), mỗi ngôn ngữ một luồng tiếng
 # ---------------------------------------------------------------------------
-WHISPER_BIN = shutil.which("whisper-cli") or shutil.which("whisper-cpp")
+# WHISPER_BIN: đường dẫn tới whisper-cli (đặt khi không muốn thêm vào PATH; run-windows.bat tự đặt nếu thấy \Tools\whisper)
+WHISPER_BIN = (
+    (os.environ.get("WHISPER_BIN") if os.path.isfile(os.environ.get("WHISPER_BIN") or "") else None)
+    or shutil.which("whisper-cli") or shutil.which("whisper-cpp")
+)
 
 MODELS_DIR = EDIT_DIR.parent / "models"
 
