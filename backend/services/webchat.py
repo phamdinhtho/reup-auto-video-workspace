@@ -228,16 +228,18 @@ def _launch(url: str = "about:blank", size: str = "900,760", offscreen: bool = F
         raise
 
 
-def _launch_plain(url: str, size: str = "520,760"):
+def _launch_plain(url: str, size: str = "920,720"):
     """Mở trình duyệt như người dùng thường, KHÔNG có cổng gỡ lỗi (dùng để đăng nhập). Có cổng gỡ lỗi thì
-    `navigator.webdriver` bằng true (đã đo 14/10/2026) và Google/Apple báo "trình duyệt không an toàn", không cho đăng nhập."""
+    `navigator.webdriver` bằng true (đã đo 14/10/2026) và Google/Apple báo "trình duyệt không an toàn", không cho đăng nhập.
+    Vị trí cửa sổ luôn được ép trên màn hình: hồ sơ này cũng dùng cho cửa sổ dịch ngoài màn hình nên Edge nhớ vị trí
+    âm của lần trước và mở cửa sổ đăng nhập ở ngoài tầm nhìn (đã gặp: x = -870)."""
     exe = bb.find_browser()
     if not exe:
         raise WebChatError("Không tìm thấy Edge hoặc Chrome trên máy (đặt CHROME_PATH nếu cài ở chỗ khác).")
     profile = _profile_dir()
     profile.mkdir(parents=True, exist_ok=True)
     flags = ["--no-first-run", "--no-default-browser-check", "--lang=vi", f"--window-size={size}",
-             f"--user-data-dir={profile}"]
+             "--window-position=60,40", f"--user-data-dir={profile}"]
     return subprocess.Popen([exe, *flags, url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 

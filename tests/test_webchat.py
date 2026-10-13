@@ -183,6 +183,35 @@ class SessionReuseTest(unittest.TestCase):
         self.assertIn("trình duyệt", str(cm.exception))
 
 
+class LaunchPlainTest(unittest.TestCase):
+    def test_login_window_is_forced_on_screen_and_has_no_debug_port(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(webchat, "PROFILE_ROOT", Path(tmp)), \
+                mock.patch.object(webchat.bb, "find_browser", return_value="msedge.exe"), \
+                mock.patch.object(webchat.subprocess, "Popen") as popen:
+            webchat._launch_plain("https://chat.deepseek.com/")
+        argv = popen.call_args.args[0]
+        pos = [a for a in argv if a.startswith("--window-position=")]
+        self.assertEqual(len(pos), 1)
+        x, y = (int(v) for v in pos[0].split("=")[1].split(","))
+        self.assertTrue(0 <= x < 500 and 0 <= y < 300, "vị trí phải nằm trong màn hình, không dùng vị trí âm đã lưu của cửa sổ dịch")
+        self.assertFalse([a for a in argv if "remote-debugging" in a])
+        self.assertFalse([a for a in argv if "headless" in a])
+
+    def test_translation_window_is_the_only_one_parked_off_screen(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(webchat, "PROFILE_ROOT", Path(tmp)), \
+                mock.patch.object(webchat.bb, "find_browser", return_value="msedge.exe"), \
+                mock.patch.object(webchat.bb, "_read_port", return_value=(1, "/x")), \
+                mock.patch.object(webchat.bb, "_CDP"), \
+                mock.patch.object(webchat, "SHOW", False), \
+                mock.patch.object(webchat.subprocess, "Popen") as popen:
+            webchat._launch(offscreen=True)
+        argv = popen.call_args.args[0]
+        self.assertIn("--window-position=-32000,-32000", argv)
+        self.assertTrue([a for a in argv if a.startswith("--remote-debugging-port")])
+
+
 class LoginFlowTest(unittest.TestCase):
     """_login_run: cửa sổ đăng nhập mở KHÔNG có cổng gỡ lỗi, người dùng đóng thì mới kiểm tra phiên."""
 
