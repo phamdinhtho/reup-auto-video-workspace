@@ -106,4 +106,6 @@ async def api_profile_videos(
     except Exception as e:
         raise HTTPException(422, f"Không lấy được video của kênh: {e}")
     # Đủ một lô nghĩa là có thể còn video; chưa tới trần thì giao diện hiện nút "Xem thêm"
-    return {"profile": profile, "items": items, "has_more": len(items) >= limit and offset + limit <= PROFILE_OFFSET_MAX}
+    stale_at = next((i["stale_at"] for i in items if i.get("stale_at")), None)   # Bilibili đang chặn: danh sách là bản nhớ cũ
+    return {"profile": profile, "items": items, "stale_at": stale_at,
+            "has_more": len(items) >= limit and offset + limit <= PROFILE_OFFSET_MAX}

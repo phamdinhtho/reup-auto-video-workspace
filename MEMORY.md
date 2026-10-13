@@ -146,3 +146,10 @@ Người dùng tự đổi tên thư mục `clipnest/` thành `autoreup/` trong 
 
 - **Why:** `job.json` lưu đường dẫn tuyệt đối của file tác vụ nên đổi thư mục từng làm tác vụ cũ mất file; đã sửa bằng `jobs._rebase_job_file` (nối phần sau thư mục tác vụ vào thư mục hiện tại). Windows chặn đổi tên khi còn tiến trình có thư mục làm việc bên trong (terminal bash của IDE, server, MCP chạy từ thư mục đó).
 - **How to apply:** đừng gắn cứng đường dẫn tuyệt đối vào dữ liệu lưu; muốn lưu đường dẫn thì lưu tương đối so với `DATA_DIR`/`LIBRARY_DIR`. Đổi tên thư mục lần nữa thì dừng server và đóng terminal trong thư mục trước.
+
+## Bilibili 412: đã đo, giả vân tay TLS không giúp; giải pháp nhiều lớp (13/10/2026)
+
+Người dùng gặp lại "Bilibili đang tạm chặn truy cập (412)" khi mở kênh và muốn cách triệt để, có thể giả lập trình duyệt. Đã đo trực tiếp: `curl_cffi` `impersonate="chrome"` (cả `chrome131`) bị 412 ở `recArchivesByKeywords` trong khi `urllib` thường cùng lúc qua (30 video); endpoint nhẹ `finger/spi` thì mọi kiểu đều qua. Vì vậy 412 là rủi ro theo tần suất/danh tính, không phải thiếu vân tay. Đã làm: trạng thái bền `data/bilibili.json`, danh sách kênh nhớ 30 phút và dùng lại bản cũ khi bị chặn (`stale_at` + ghi chú ở giao diện), nghỉ lâu dần 10 phút → 2 giờ, giãn cách yêu cầu, và đường dự phòng Edge/Chrome thật không giao diện (`services/bilibili_browser.py`). Đã thử thật: hồ sơ trống 4 giây, lấy đủ 30 video, cứu được một 412 giả lập.
+
+- **Why:** trình duyệt thật mở cả trang kênh tự bắn hàng chục yêu cầu tới Bilibili nên chính nó tạo đợt dồn và bị 412 (đo được); dùng `robots.txt` + tự xin `buvid` chỉ tốn 3 yêu cầu. Các đợt 412 kéo vài giây đến vài chục phút, thử lại cách nhau vài giây trong cùng phiên đôi khi qua.
+- **How to apply:** mọi API Bilibili mới đi qua `_bilibili_json` + `bilibili_cached`; không thêm header kiểu Chrome hay impersonate vào yêu cầu trực tiếp. Muốn bớt 412 hơn nữa thì nhập cookie đăng nhập tài khoản phụ (Cài đặt, Cookie) để có hạn mức cao hơn ẩn danh. Khi thử tay, cách nhau ít nhất 20 giây và không gọi liên tiếp để khỏi tự gây chặn.

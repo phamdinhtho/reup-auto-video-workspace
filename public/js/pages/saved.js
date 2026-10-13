@@ -212,6 +212,7 @@ async function openProfile(p) {
     savedItems = data.items || [];
     savedHasMore = !!data.has_more;
     renderSaved();
+    showStaleNote(data.stale_at);
     prog.end();
   } catch (e) {
     if (savedProfile !== p) return prog.end();
@@ -222,6 +223,13 @@ async function openProfile(p) {
     setTheme("");
     setSavedError(e.message);
   }
+}
+
+// Bilibili đang tạm chặn: danh sách là bản đã nhớ (server dùng lại thay vì báo lỗi), nói rõ để người dùng không tưởng là mới nhất
+function showStaleNote(staleAt) {
+  savedView.note.textContent = staleAt
+    ? `Bilibili đang tạm chặn truy cập nên đây là danh sách đã lưu lúc ${new Date(staleAt * 1000).toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" })}. Sẽ tự cập nhật khi Bilibili cho phép lại.`
+    : "";
 }
 
 async function fetchProfileVideos(p, offset) {
@@ -247,6 +255,7 @@ $("p-more").addEventListener("click", async () => {
     savedItems = savedItems.concat(fresh);
     savedHasMore = !!data.has_more && fresh.length > 0;
     renderSaved();
+    showStaleNote(data.stale_at);
     if (!fresh.length) toast("Không còn video nào nữa");
   } catch (e) {
     toast(e.message);

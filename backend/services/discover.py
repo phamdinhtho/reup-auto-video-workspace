@@ -3,6 +3,8 @@
 import base64
 import html
 import json
+import os
+from pathlib import Path
 import re
 import threading
 import time
@@ -11,8 +13,9 @@ from urllib.parse import quote, urlencode
 import yt_dlp
 from yt_dlp.networking import Request
 
-from backend.config import BILIBILI_UA
+from backend.config import BILIBILI_UA, DATA_DIR
 from backend.services.platforms import ytdlp_opts
+from backend.services.store import write_json
 
 
 # Khám phá video: mã bộ lọc của YouTube (tham số sp trong URL kết quả tìm kiếm)
@@ -100,58 +103,164 @@ def discover_youtube(query: str, sort: str, period: str, limit: int, region: str
     return items
 
 
-# Bilibili chặn 412 khi nhận nhiều yêu cầu ẩn danh liên tiếp (vài chục phút). Ba lớp giảm rủi ro, dùng chung
-# cho Khám phá và danh sách video kênh: nhớ kết quả vừa lấy, dùng lại mã thiết bị ẩn danh, và ngừng gọi
-# một lúc sau khi bị chặn (gọi tiếp chỉ kéo dài thời gian bị chặn).
-BILIBILI_CACHE_TTL = 300     # giây: mở lại kênh / bấm "Xem thêm" / crawl lặp lại không gọi Bilibili nữa
+# Bilibili chặn 412 khi nhận nhiều yêu cầu ẩn danh liên tiếp (vài chục phút). Các lớp giảm rủi ro, dùng chung cho
+# Khám phá và danh sách video kênh:
+#   1. nhớ kết quả vừa lấy (kể cả qua lần khởi động lại: data/bilibili.json), và khi Bilibili đang chặn thì
+#      dùng lại bản nhớ cũ để người dùng vẫn thấy danh sách (bilibili_take_stale cho biết bản đó cũ tới đâu);
+#   2. dùng lại mã thiết bị ẩn danh (buvid), cũng nhớ qua lần khởi động lại;
+#   3. ngừng gọi một lúc sau khi bị chặn, nghỉ lâu dần nếu bị chặn liên tiếp (10 phút, 20, 40... tối đa 2 giờ);
+#   4. giãn cách các yêu cầu (BILIBILI_MIN_GAP);
+#   5. bị 412 khi gọi trực tiếp thì thử một lần qua trình duyệt thật (bilibili_browser.py), có nghỉ giữa các lần thử.
+# Đã đo (13/10/2026): giả lập vân tay TLS Chrome bằng curl_cffi bị 412 ở đúng endpoint danh sách kênh trong khi
+# yêu cầu urllib thường lại qua, nên không dùng cách đó; trình duyệt thật mới là đường dự phòng đáng tin.
+BILIBILI_CACHE_TTL = 300     # giây: kết quả tìm kiếm (Khám phá)
+BILIBILI_LIST_TTL = 1800     # giây: danh sách video của kênh (ít đổi: mở lại kênh, "Xem thêm", crawl không gọi nữa)
+BILIBILI_STALE_MAX = 7 * 86400   # giây: bản nhớ cũ nhất còn dùng được khi Bilibili đang chặn
 BILIBILI_CACHE_MAX = 64
 BILIBILI_BUVID_TTL = 3600    # giây: xin mã `buvid` mới mỗi lần trông như một thiết bị lạ
-BILIBILI_BLOCK_PAUSE = 600   # giây nghỉ sau khi nhận 412 (Bilibili thường chặn vài chục phút)
+BILIBILI_BLOCK_PAUSE = 600   # giây nghỉ sau lần 412 đầu tiên (nhân đôi mỗi lần bị chặn liên tiếp)
+BILIBILI_BLOCK_MAX = 7200    # giây: trần thời gian nghỉ
+BILIBILI_MIN_GAP = 1.2       # giây tối thiểu giữa hai yêu cầu tới Bilibili
+BILIBILI_BROWSER_COOLDOWN = 600   # giây giữa hai lần thử qua trình duyệt thật
+BILIBILI_STATE_FILE = Path(os.environ.get("BILIBILI_STATE_FILE") or DATA_DIR / "bilibili.json")
+BILIBILI_PERSIST = os.environ.get("BILIBILI_PERSIST", "1") != "0"
 
 _bili_lock = threading.Lock()
-_bili_state = {"buvid": "", "buvid_at": 0.0, "blocked_until": 0.0}
+_bili_net_lock = threading.Lock()
+_bili_state = {"buvid": "", "buvid_at": 0.0, "blocked_until": 0.0, "block_count": 0, "browser_at": 0.0, "last_call": 0.0}
 _bili_cache: dict = {}   # khoá -> (thời điểm lưu, dữ liệu)
+_bili_loaded = False
+_bili_tl = threading.local()   # stale_at của lần bilibili_cached gần nhất trên luồng này
+_BILI_SAVED_KEYS = ("buvid", "buvid_at", "blocked_until", "block_count")
+
+
+class BilibiliBlocked(RuntimeError):
+    """Bilibili đang chặn (412) hoặc đang nghỉ sau lần chặn."""
+
+
+def _bili_ensure_loaded() -> None:
+    """Nạp trạng thái đã lưu (mã thiết bị, thời hạn chặn, bộ nhớ) một lần cho mỗi lần chạy."""
+    global _bili_loaded
+    if _bili_loaded:
+        return
+    _bili_loaded = True
+    if not BILIBILI_PERSIST:
+        return
+    try:
+        raw = json.loads(BILIBILI_STATE_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    if not isinstance(raw, dict):
+        return
+    with _bili_lock:
+        for k in _BILI_SAVED_KEYS:
+            v = raw.get(k)
+            if isinstance(_bili_state[k], str):
+                if isinstance(v, str):
+                    _bili_state[k] = v
+            elif isinstance(v, (int, float)) and not isinstance(v, bool):
+                _bili_state[k] = v
+        for row in raw.get("cache") or []:
+            try:
+                key, ts, data = row
+                _bili_cache[tuple(key) if isinstance(key, list) else key] = (float(ts), data)
+            except (TypeError, ValueError):
+                continue
+
+
+def _bili_save() -> None:
+    if not BILIBILI_PERSIST:
+        return
+    with _bili_lock:
+        payload = {k: _bili_state[k] for k in _BILI_SAVED_KEYS}
+        payload["cache"] = [[list(k) if isinstance(k, tuple) else k, ts, data] for k, (ts, data) in _bili_cache.items()]
+    try:
+        write_json(BILIBILI_STATE_FILE, payload, "trạng thái Bilibili")
+    except Exception:
+        pass                                  # không ghi được thì vẫn chạy bình thường (chỉ mất khi khởi động lại)
 
 
 def _bilibili_blocked_error(wait: float) -> RuntimeError:
     minutes = max(1, round(wait / 60))
-    return RuntimeError(f"Bilibili đang tạm chặn truy cập (412), hãy thử lại sau khoảng {minutes} phút")
+    return BilibiliBlocked(f"Bilibili đang tạm chặn truy cập (412), hãy thử lại sau khoảng {minutes} phút")
 
 
 def _bilibili_block() -> RuntimeError:
-    """Ghi nhận bị 412: ngừng gọi một lúc và bỏ mã thiết bị cũ để lần sau xin mã mới."""
+    """Ghi nhận bị 412: ngừng gọi một lúc (lâu dần nếu bị liên tiếp) và bỏ mã thiết bị cũ để lần sau xin mã mới."""
     with _bili_lock:
-        _bili_state["blocked_until"] = time.time() + BILIBILI_BLOCK_PAUSE
-        _bili_state["buvid"] = ""
-    return _bilibili_blocked_error(BILIBILI_BLOCK_PAUSE)
+        n = int(_bili_state.get("block_count") or 0) + 1
+        pause = min(BILIBILI_BLOCK_PAUSE * 2 ** (n - 1), BILIBILI_BLOCK_MAX)
+        _bili_state.update(blocked_until=time.time() + pause, block_count=n, buvid="")
+    _bili_save()
+    return _bilibili_blocked_error(pause)
+
+
+def _bili_space_out() -> None:
+    """Giãn cách giữa hai yêu cầu liên tiếp (mọi luồng dùng chung) để không bắn dồn."""
+    with _bili_net_lock:
+        wait = BILIBILI_MIN_GAP - (time.time() - _bili_state["last_call"])
+        if wait > 0:
+            time.sleep(wait)
+        _bili_state["last_call"] = time.time()
+
+
+def _bilibili_via_browser(url: str):
+    """Thử một lần qua trình duyệt thật khi gọi trực tiếp bị 412. Trả `data` nếu được, không thì None."""
+    from backend.services import bilibili_browser
+
+    if not bilibili_browser.available():
+        return None
+    now = time.time()
+    if now - _bili_state["browser_at"] < BILIBILI_BROWSER_COOLDOWN:
+        return None
+    _bili_state["browser_at"] = now
+    try:
+        data = bilibili_browser.fetch_json(url)
+    except Exception:
+        return None
+    if isinstance(data, dict) and data.get("code") == 0:
+        return data.get("data") or {}
+    return None
 
 
 def _bilibili_json(ydl, url: str, cookie: str = "") -> dict:
+    _bili_ensure_loaded()
     wait = _bili_state["blocked_until"] - time.time()
     if wait > 0:
         raise _bilibili_blocked_error(wait)   # đang nghỉ sau 412: không gọi để khỏi bị chặn lâu hơn
-    # Chỉ UA + Referer (đã chạy ổn lâu nay); một lần thử thêm Origin/Accept/Accept-Language bị 412 ngay nên không thêm
+    _bili_space_out()
+    # Chỉ UA + Referer (đã chạy ổn lâu nay); thêm Origin/Accept/Accept-Language hay giả vân tay Chrome đều bị 412
     headers = {"User-Agent": BILIBILI_UA, "Referer": "https://www.bilibili.com/"}
     if cookie:
         headers["Cookie"] = cookie
+    err = None
+    data = None
     try:
         data = json.loads(ydl.urlopen(Request(url, headers=headers)).read().decode())
     except Exception as e:
-        if "412" in str(e):
-            raise _bilibili_block() from e
-        raise
-    if data.get("code") == -412:
-        raise _bilibili_block()
+        if "412" not in str(e):
+            raise
+        err = e
+    if err is not None or data.get("code") == -412:
+        viaed = _bilibili_via_browser(url)       # trình duyệt thật có thể qua được khi urllib bị chặn
+        if viaed is not None:
+            _bili_state["block_count"] = 0
+            return viaed
+        raise _bilibili_block() from err
     if data.get("code") != 0:
         raise RuntimeError(data.get("message") or "Bilibili trả lỗi")
+    if _bili_state["block_count"]:
+        _bili_state["block_count"] = 0            # gọi được trở lại: lần chặn sau tính từ đầu
+        _bili_save()
     return data["data"]
 
 
 def bilibili_cookie(ydl, opts: dict) -> str:
     """Cookie gửi kèm API Bilibili. Rỗng khi đã có cookie đăng nhập (yt-dlp tự gắn); không thì là mã `buvid`
-    ẩn danh (không cần đăng nhập), được dùng lại tới BILIBILI_BUVID_TTL."""
+    ẩn danh (không cần đăng nhập), được dùng lại tới BILIBILI_BUVID_TTL (cả qua lần khởi động lại)."""
     if any(k in opts for k in ("cookiefile", "cookiesfrombrowser")):
         return ""
+    _bili_ensure_loaded()
     with _bili_lock:
         fresh = _bili_state["buvid"] and time.time() - _bili_state["buvid_at"] < BILIBILI_BUVID_TTL
     if fresh:
@@ -160,22 +269,42 @@ def bilibili_cookie(ydl, opts: dict) -> str:
     with _bili_lock:
         _bili_state["buvid"] = f"buvid3={ids['b_3']}; buvid4={ids['b_4']}"
         _bili_state["buvid_at"] = time.time()
-        return _bili_state["buvid"]
+        value = _bili_state["buvid"]
+    _bili_save()
+    return value
 
 
-def bilibili_cached(key, fetch):
-    """Trả dữ liệu đã nhớ cho `key` nếu còn trong BILIBILI_CACHE_TTL, không thì gọi `fetch()` rồi nhớ lại.
-    Lỗi không được nhớ."""
+def bilibili_cached(key, fetch, ttl: float | None = None):
+    """Trả dữ liệu đã nhớ cho `key` nếu còn trong `ttl` (mặc định BILIBILI_CACHE_TTL), không thì gọi `fetch()` rồi
+    nhớ lại. Lỗi không được nhớ. Nếu `fetch` báo Bilibili đang chặn mà có bản nhớ cũ (trong BILIBILI_STALE_MAX) thì
+    trả bản cũ đó và ghi thời điểm của nó cho bilibili_take_stale()."""
+    _bili_ensure_loaded()
+    _bili_tl.stale_at = None
+    ttl = BILIBILI_CACHE_TTL if ttl is None else ttl
     now = time.time()
     hit = _bili_cache.get(key)
-    if hit and now - hit[0] < BILIBILI_CACHE_TTL:
+    if hit and now - hit[0] < ttl:
         return hit[1]
-    data = fetch()
+    try:
+        data = fetch()
+    except BilibiliBlocked:
+        if hit and now - hit[0] < BILIBILI_STALE_MAX:
+            _bili_tl.stale_at = hit[0]
+            return hit[1]
+        raise
     with _bili_lock:
-        if len(_bili_cache) >= BILIBILI_CACHE_MAX:
+        if key not in _bili_cache and len(_bili_cache) >= BILIBILI_CACHE_MAX:
             _bili_cache.pop(next(iter(_bili_cache)), None)   # bỏ mục nhớ lâu nhất
         _bili_cache[key] = (now, data)
+    _bili_save()
     return data
+
+
+def bilibili_take_stale() -> float | None:
+    """Thời điểm (epoch) của bản nhớ cũ mà lần bilibili_cached vừa rồi (trên luồng này) phải dùng; None nếu dữ liệu mới."""
+    value = getattr(_bili_tl, "stale_at", None)
+    _bili_tl.stale_at = None
+    return value
 
 
 def _duration_seconds(text) -> int | None:

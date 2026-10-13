@@ -164,7 +164,7 @@ def _list_bilibili_videos(profile: dict, limit: int, offset: int) -> list:
     rỗng). Gọi dồn dập sẽ bị Bilibili tạm chặn vài chục phút.
     """
     # nhập muộn: dùng chung cách gọi, bộ nhớ đệm và chế độ nghỉ sau 412 với Khám phá
-    from backend.services.discover import _bilibili_json, bilibili_cached, bilibili_cookie
+    from backend.services.discover import BILIBILI_LIST_TTL, _bilibili_json, bilibili_cached, bilibili_cookie, bilibili_take_stale
 
     mid = urlparse(profile["url"]).path.strip("/").split("/")[0]
     if not mid.isdigit():
@@ -179,7 +179,8 @@ def _list_bilibili_videos(profile: dict, limit: int, offset: int) -> list:
             )
 
     # Một lần gọi lấy trọn 30 video mới nhất: mở lại kênh, "Xem thêm" và crawl chỉ cắt từ bản đã nhớ
-    data = bilibili_cached(("archives", mid), fetch)
+    data = bilibili_cached(("archives", mid), fetch, ttl=BILIBILI_LIST_TTL)
+    stale_at = bilibili_take_stale()   # Bilibili đang chặn: đây là bản nhớ cũ, giao diện báo cho người dùng
     items = []
     for a in (data.get("archives") or [])[offset:offset + limit]:
         bvid = a.get("bvid")
@@ -195,6 +196,7 @@ def _list_bilibili_videos(profile: dict, limit: int, offset: int) -> list:
             "channel": profile["name"],
             "channel_url": profile["url"],
             "url": f"https://www.bilibili.com/video/{bvid}",
+            **({"stale_at": stale_at} if stale_at else {}),
         })
     return items
 
