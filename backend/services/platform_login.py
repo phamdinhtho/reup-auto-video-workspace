@@ -33,8 +33,14 @@ LOGINS = {
 LOGIN_ROOT = Path(os.environ.get("PLATFORM_LOGIN_DIR") or DATA_DIR / "login")
 LOGIN_TIMEOUT = 600        # giây chờ người dùng đăng nhập xong
 POLL_SECONDS = 2.0
+REFRESH_PAGES = {"Bilibili": "https://www.bilibili.com/", "Douyin": "https://www.douyin.com/", "TikTok": "https://www.tiktok.com/"}
+REFRESH_SETTLE = 6.0        # giây để trang chạy script và gia hạn cookie trước khi đọc
+AUTO_REFRESH = os.environ.get("LOGIN_AUTO_REFRESH", "1") != "0"
+AUTO_INTERVAL = 6 * 3600    # giây giữa hai lần kiểm tra tự làm mới
+AUTO_FIRST_DELAY = 120      # giây sau khi khởi động mới kiểm tra lần đầu
 
 _lock = threading.Lock()
+_refresh_lock = threading.Lock()   # một lượt làm mới tại một thời điểm (hai trình duyệt cùng hồ sơ sẽ dính vào nhau)
 _cancel = threading.Event()
 _state = {"platform": None, "state": "idle", "message": "", "count": 0, "started_at": 0.0}
 
@@ -147,9 +153,111 @@ def _run(platform: str) -> None:
                 proc.kill()
 
 
+def _pick(platform: str):
+    return next((p for p in LOGINS if p.lower() == (platform or "").lower()), None)
+
+
+def refresh(platform: str) -> dict:
+    """Làm mới êm cookie của một nền tảng đã đăng nhập bằng cửa sổ riêng: mở trình duyệt ẨN với hồ sơ đã đăng nhập,
+    truy cập trang chủ để nền tảng gia hạn/đổi cookie, đọc lại và ghi đè cookies/<nền tảng>.txt. Không cần người dùng.
+    Trả {"refreshed": bool, "message": str}; hồ sơ hết phiên thì refreshed=False (cần đăng nhập lại)."""
+    name = _pick(platform)
+    if not name:
+        raise HTTPException(404, "Nền tảng này chưa hỗ trợ làm mới tự động.")
+    exe = bb.find_browser()
+    if not exe:
+        raise HTTPException(503, "Không tìm thấy Edge hoặc Chrome trên máy.")
+    profile = LOGIN_ROOT / name.lower()
+    if not profile.is_dir():
+        raise HTTPException(409, f"Chưa đăng nhập {name} bằng cửa sổ riêng nên chưa có gì để làm mới. Hãy bấm Đăng nhập.")
+    with _lock:
+        if _state["state"] == "waiting":
+            raise HTTPException(409, "Đang có một cửa sổ đăng nhập mở, hãy hoàn tất hoặc huỷ trước.")
+    if not _refresh_lock.acquire(blocking=False):
+        return {"refreshed": False, "message": "Đang có một lượt làm mới khác, hãy thử lại sau ít giây."}
+    proc = cdp = None
+    try:
+        try:
+            (profile / "DevToolsActivePort").unlink()
+        except OSError:
+            pass
+        flags = ["--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--mute-audio",
+                 "--remote-debugging-port=0", f"--user-data-dir={profile}", REFRESH_PAGES[name]]
+        proc = subprocess.Popen([exe, *flags], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        port, path = bb._read_port(profile, proc)
+        cdp = bb._CDP(f"ws://127.0.0.1:{port}{path}")
+        time.sleep(REFRESH_SETTLE)
+        cookies = cdp.call("Storage.getCookies", timeout=10).get("cookies") or []
+    except HTTPException:
+        raise
+    except Exception as e:
+        return {"refreshed": False, "message": f"Không làm mới được ({type(e).__name__})."}
+    finally:
+        if cdp:
+            try:
+                cdp.call("Browser.close", timeout=3)
+            except Exception:
+                pass
+            cdp.close()
+        if proc:
+            try:
+                proc.wait(timeout=5)
+            except Exception:
+                proc.kill()
+        _refresh_lock.release()
+    if not has_login(cookies, name):
+        return {"refreshed": False,
+                "message": f"Phiên đăng nhập {name} đã hết hạn. Hãy bấm Đăng nhập lại (nên dùng tài khoản phụ)."}
+    result = ck.import_cookies(to_netscape(cookies, name))
+    n = (result.get("imported") or {}).get(name, 0)
+    return {"refreshed": True, "message": f"Đã làm mới {n} cookie {name}."}
+
+
+def needs_refresh(platform: str, now: float | None = None) -> bool:
+    """Có file cookie, có hồ sơ đăng nhập riêng, và cookie đăng nhập hết hạn / sắp hết hạn / không ghi hạn."""
+    if not (LOGIN_ROOT / platform.lower()).is_dir() or not ck._file_for(platform).is_file():
+        return False
+    exp = ck.login_expiry(platform)
+    now = time.time() if now is None else now
+    return exp is None or exp - now < ck.EXPIRY_SOON_DAYS * 86400
+
+
+def auto_refresh_once() -> dict:
+    """Một lượt kiểm tra: làm mới các nền tảng cần làm mới (mỗi nền tảng một trình duyệt ẩn, lần lượt). Trả kết quả."""
+    out = {}
+    for name in LOGINS:
+        if not needs_refresh(name):
+            continue
+        try:
+            out[name] = refresh(name)
+        except HTTPException as e:
+            out[name] = {"refreshed": False, "message": str(e.detail)}
+        except Exception as e:
+            out[name] = {"refreshed": False, "message": type(e).__name__}
+    return out
+
+
+def start_auto_refresh() -> None:
+    """Luồng nền: sau khi khởi động và mỗi AUTO_INTERVAL giây kiểm tra cookie sắp hết hạn rồi làm mới êm."""
+    if not AUTO_REFRESH:
+        return
+
+    def loop():
+        time.sleep(AUTO_FIRST_DELAY)
+        while True:
+            try:
+                for name, res in auto_refresh_once().items():
+                    print(f"Làm mới cookie {name}: {res.get('message')}")
+            except Exception:
+                pass
+            time.sleep(AUTO_INTERVAL)
+
+    threading.Thread(target=loop, daemon=True).start()
+
+
 def start(platform: str) -> dict:
     """Mở cửa sổ đăng nhập `platform` và theo dõi ở luồng nền. Đang có một cửa sổ chạy thì trả trạng thái hiện có."""
-    name = next((p for p in LOGINS if p.lower() == (platform or "").lower()), None)
+    name = _pick(platform)
     if not name:
         raise HTTPException(404, "Nền tảng này chưa hỗ trợ đăng nhập bằng cửa sổ riêng (hãy nhập file cookies.txt).")
     if not bb.find_browser():

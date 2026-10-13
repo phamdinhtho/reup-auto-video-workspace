@@ -1,6 +1,7 @@
 """/api/cookies: nhập/xoá cookie của từng nền tảng (xem services/cookies.py). Không bao giờ trả giá trị cookie."""
 
 from fastapi import APIRouter
+from fastapi.concurrency import run_in_threadpool
 
 from backend.schemas import CookieImport
 from backend.services import cookies as ck
@@ -31,6 +32,12 @@ async def api_login_status():
 async def api_login_start(platform: str):
     """Mở cửa sổ trình duyệt riêng để đăng nhập `platform`; cookie được lấy và lưu tự động khi đăng nhập xong."""
     return {**platform_login.start(platform), "supported": platform_login.supported()}
+
+
+@router.post("/api/cookies/refresh/{platform}")
+async def api_login_refresh(platform: str):
+    """Làm mới êm cookie của nền tảng đã đăng nhập bằng cửa sổ riêng (mất cỡ 10 giây)."""
+    return await run_in_threadpool(platform_login.refresh, platform)
 
 
 @router.delete("/api/cookies/login")

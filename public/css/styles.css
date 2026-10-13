@@ -1396,3 +1396,8 @@ body[data-page="schedule"] .page-head { margin-bottom: 28px; }
 .crawl-log small { color: var(--muted); max-width: 46ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .crawl-log li[data-state="failed"] small { color: var(--error-text); }
 .crawl-log time { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12px; }
+
+/* ---------- Cookie: hạn đăng nhập ---------- */
+.ck-exp { color: var(--muted); }
+.ck-exp.warn { color: var(--warn-text); font-weight: 600; }
+.ck-exp.bad { color: var(--error-text); font-weight: 600; }

@@ -123,7 +123,7 @@ Xuất cookie bằng một tiện ích như "Get cookies.txt LOCALLY" (định d
 
 Lưu ý an toàn:
 - Cookie tương đương quyền đăng nhập tài khoản. Chỉ dùng **tài khoản phụ**, không dùng tài khoản chính.
-- Cookie hết hạn thì phải xuất lại.
+- **Cookie hết hạn:** Cài đặt hiện hạn đăng nhập của từng nền tảng (xanh: còn lâu; vàng: dưới 7 ngày; đỏ: đã hết hạn). Với nền tảng đã đăng nhập bằng cửa sổ riêng (Bilibili, Douyin, TikTok), AutoReup **tự làm mới êm** (mỗi 6 giờ, và nút **Làm mới** ở từng hàng): mở trình duyệt ẨN bằng phiên đã đăng nhập, để nền tảng gia hạn cookie rồi lưu lại, không cần thao tác. Phiên đã hết hạn hẳn thì báo cần **Đăng nhập lại**. Cookie nhập bằng file cookies.txt thì phải xuất lại tay. Tắt tự làm mới bằng `LOGIN_AUTO_REFRESH=0`.
 - Không bao giờ commit cookie. Cookie không được trả về trình duyệt hay ghi vào log.
 
 ### Gỡ cài đặt các thành phần của lồng tiếng

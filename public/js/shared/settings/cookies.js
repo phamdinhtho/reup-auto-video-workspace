@@ -22,7 +22,24 @@ function renderCookies(d) {
     } else {
       state.textContent = "chưa có";
     }
+    if (p.file && p.expires_at) {
+      const when = new Date(p.expires_at).toLocaleDateString("vi-VN");
+      const tag = document.createElement("span");
+      tag.className = "ck-exp" + (p.expired ? " bad" : p.expiring_soon ? " warn" : "");
+      tag.textContent = p.expired ? `đã hết hạn ${when}` : p.expiring_soon ? `sắp hết hạn ${when}` : `đăng nhập tới ${when}`;
+      state.append(" · ", tag);
+    }
     row.append(name, state);
+    if (loginSupported.includes(p.platform) && p.file) {
+      const rf = document.createElement("button");
+      rf.type = "button";
+      rf.className = "btn secondary small ck-refresh";
+      rf.textContent = "Làm mới";
+      rf.title = "Mở trình duyệt ẩn bằng phiên đã đăng nhập để gia hạn cookie (không cần thao tác)";
+      rf.disabled = loginWaiting;
+      rf.addEventListener("click", () => refreshLogin(p.platform, rf));
+      row.appendChild(rf);
+    }
     if (loginSupported.includes(p.platform)) {
       const login = document.createElement("button");
       login.type = "button";
@@ -102,6 +119,22 @@ async function pollLogin() {
     loginTimer = setTimeout(pollLogin, 2000);
   } else if (s.state === "done") {
     loadCookies();   // hiện số cookie vừa lưu
+  }
+}
+
+async function refreshLogin(platform, btn) {
+  btn.disabled = true;
+  $("ck-login-note").textContent = `Đang làm mới cookie ${platform} (cỡ 10 giây)...`;
+  try {
+    const res = await fetch(`/api/cookies/refresh/${encodeURIComponent(platform)}`, { method: "POST" });
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(typeof d.detail === "string" ? d.detail : "Không làm mới được");
+    $("ck-login-note").textContent = d.message || "";
+    loadCookies();
+  } catch (e) {
+    $("ck-login-note").textContent = e.message;
+  } finally {
+    btn.disabled = false;
   }
 }
 

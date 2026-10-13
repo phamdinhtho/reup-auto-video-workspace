@@ -19,6 +19,15 @@ COOKIE_PLATFORMS = [p for p in PLATFORMS if p != "Kuaishou"]   # Kuaishou chưa 
 # Tên miền phụ cần cho đăng nhập (YouTube lưu một phần cookie đăng nhập ở google.com)
 COOKIE_EXTRA_DOMAINS = {"YouTube": ("google.com",)}
 _HTTPONLY = "#HttpOnly_"
+# Cookie chứng tỏ đã đăng nhập của từng nền tảng (để biết hạn dùng; không phải danh sách cookie cần có)
+LOGIN_COOKIES = {
+    "Bilibili": ("SESSDATA",),
+    "Douyin": ("sessionid", "sessionid_ss"),
+    "TikTok": ("sessionid", "sessionid_ss"),
+    "YouTube": ("__Secure-3PSID", "SAPISID", "SID"),
+    "Facebook": ("xs", "c_user"),
+}
+EXPIRY_SOON_DAYS = 7
 
 
 def _parse_line(raw: str):
@@ -56,14 +65,43 @@ def _count_cookies(path) -> int:
         return 0
 
 
+def login_expiry(platform: str):
+    """Hạn dùng (epoch giây) muộn nhất của cookie đăng nhập trong cookies/<nền tảng>.txt; None nếu không có file, không
+    có cookie đăng nhập hoặc chỉ có cookie phiên (không ghi hạn)."""
+    names = LOGIN_COOKIES.get(platform)
+    path = _file_for(platform)
+    if not names or not path.is_file():
+        return None
+    best = None
+    try:
+        lines = path.read_text(errors="ignore").splitlines()
+    except OSError:
+        return None
+    for ln in lines:
+        if not _parse_line(ln):
+            continue
+        body = ln[len(_HTTPONLY):] if ln.startswith(_HTTPONLY) else ln
+        f = body.split("\t")
+        if len(f) == 7 and f[5] in names and f[4].strip().isdigit() and int(f[4]) > 0:
+            best = max(best or 0, int(f[4]))
+    return float(best) if best else None
+
+
 def platform_status(platform: str) -> dict:
     """Trạng thái cookie của một nền tảng: nguồn đang dùng (theo thứ tự ưu tiên của cookie_opts), không có giá trị."""
     key = platform.lower()
     path = _file_for(platform)
-    info = {"platform": platform, "source": None, "count": None, "updated_at": None, "file": path.is_file()}
+    info = {"platform": platform, "source": None, "count": None, "updated_at": None, "file": path.is_file(),
+            "expires_at": None, "expired": False, "expiring_soon": False}
     if path.is_file():
         info["count"] = _count_cookies(path)
         info["updated_at"] = datetime.fromtimestamp(path.stat().st_mtime, timezone.utc).isoformat(timespec="seconds")
+        exp = login_expiry(platform)
+        if exp:
+            now = datetime.now(timezone.utc).timestamp()
+            info["expires_at"] = datetime.fromtimestamp(exp, timezone.utc).isoformat(timespec="seconds")
+            info["expired"] = exp < now
+            info["expiring_soon"] = not info["expired"] and exp - now < EXPIRY_SOON_DAYS * 86400
     if os.environ.get(f"COOKIES_{key.upper()}", "").strip():
         info["source"] = "env"           # biến môi trường được ưu tiên hơn file
     elif path.is_file():

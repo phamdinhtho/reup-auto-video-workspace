@@ -20,6 +20,7 @@ from backend.routes.translate import router as translate_router
 from backend.routes.workflows import router as workflows_router
 from backend.services.dub import reconcile_library_flow
 from backend.services.migrate import rename_product_platform
+from backend.services.platform_login import start_auto_refresh as start_login_refresh
 from backend.services.schedule import start_scheduler
 from backend.services.studio import start_auto_sync as start_studio_sync
 from backend.services.workflows import start_scheduler as start_workflows
@@ -31,6 +32,7 @@ async def lifespan(_app):
     reconcile_library_flow()   # dấu quy trình của Kho khớp lại với các tác vụ vừa nạp
     start_scheduler()      # bộ định giờ của tab Lịch: luồng nền chạy cùng server
     start_workflows()      # bộ định giờ của các quy trình theo lịch
+    start_login_refresh()  # cookie đăng nhập sắp hết hạn: làm mới êm bằng hồ sơ trình duyệt riêng (LOGIN_AUTO_REFRESH=0 để tắt)
     start_studio_sync()    # tự hỏi Studio các video đã gửi tới đâu và gửi lại mục lỗi (STUDIO_AUTO=0 để tắt)
     yield
 
