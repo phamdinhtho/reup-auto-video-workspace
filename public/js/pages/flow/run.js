@@ -66,13 +66,15 @@ async function wfRunOne(src) {
   $("wf-run").disabled = true;
   $("wf-cancel").hidden = false;
   $("wf-steps").hidden = false;
-  for (let i = 0; i < 4; i++) wfStep(i, "pending", "");
+  for (let i = 0; i < $("wf-steps").children.length; i++) wfStep(i, "pending", "");
   const prog = wfProgress.start("Đang chạy quy trình...");
   let step = 0;
   try {
     // 1. Nguồn: mục trong Kho (link thì lưu vào Kho trước, rồi xử lý như mọi mục Kho)
     wfStep(0, "run", src.lib ? "Đang đọc video trong Kho..." : "Đang lưu video vào Kho...");
     const item = src.lib || await librarySaveLink(url, { prog, isCancelled: () => wf.cancelled, onJob: (id) => { wf.saveJobId = id; } });
+    wfq.focus = item.id;                 // dải công đoạn theo dõi video này cả khi đã xong
+    wfqLoad();                           // đọc Kho ngay và đọc lại mỗi 4 giây trong lúc chạy để dải công đoạn chạy theo
     const a = wfLibraryAnalysis(item);
     wfShowPreview(a);
     wfStep(0, "done", `${a.platform} · ${a.title || "(không có tiêu đề)"}`);
@@ -118,6 +120,7 @@ async function wfRunOne(src) {
     $("wf-pause").hidden = false;
     const st = await pollJob(pj.id, { set: (t, p) => { prog.set(t, p); wfStep(3, "run", stripPct(t), p); } }, () => wf.cancelled);
     wfStep(3, "done", `${st.result.langs.length} ngôn ngữ, ${st.result.lines} dòng`);
+    wfStep(4, "done", "Đã lồng tiếng xong, tải về hoặc làm ảnh bìa ở bước kế tiếp");
     wf.result = st;
     renderWfResult();
     prog.end("Quy trình hoàn tất");

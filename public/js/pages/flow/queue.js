@@ -2,7 +2,8 @@
 /* ----- Video trong Kho: mọi video của Kho kèm dấu quy trình (server ghi vào chỉ mục Kho), tick để chạy lần lượt ----- */
 // items: mục từ GET /api/library (có `flow`: null = chưa xử lý, hoặc {status: running|paused|done|error, job_id, error});
 // selected: mã mục đã tick, giữ thứ tự tick (cũng là thứ tự chạy); run: mã -> ghi chú tạm trong phiên này (đang chạy / lỗi trước khi tạo tác vụ)
-const wfq = { items: [], selected: new Set(), filter: "all", sig: "", timer: null, run: new Map() };
+// focus: mã mục vừa chạy hoặc vừa mở lại (dải công đoạn theo dõi nó khi không có video đang chạy hay đã tick)
+const wfq = { items: [], selected: new Set(), filter: "all", sig: "", timer: null, run: new Map(), focus: "" };
 
 const WFQ_LABELS = { none: "Chưa xử lý", running: "Đang chạy", paused: "Tạm dừng", done: "Đã xong", error: "Lỗi" };
 // Nhóm lọc: "đang trong quy trình" gồm cả video tạm dừng (chạy tiếp được)
@@ -161,9 +162,11 @@ const wfPipe = { sig: "", seq: 0 };
 async function wfPipelineRefresh() {
   const box = $("wf-pipeline");
   const note = $("wf-pipe-focus");
-  const running = wfq.items.find((i) => wfqState(i) === "running");
+  // Đang chạy ở tab này thì theo dõi đúng video đó ngay từ lúc lưu/nhận dạng (server chưa kịp đánh dấu "đang chạy")
+  const running = (wf.busy && wfqById(wfq.focus)) || wfq.items.find((i) => wfqState(i) === "running");
   const picked = running ? null : wfqPending()[0];
-  const item = running || picked || wfq.items[0];
+  const last = running || picked ? null : wfqById(wfq.focus);
+  const item = running || picked || last || wfq.items[0];
   if (!item) {
     wfPipe.sig = "";
     renderPipelineStrip(box, null);
@@ -174,7 +177,7 @@ async function wfPipelineRefresh() {
   if (sig === wfPipe.sig && !running) return;
   wfPipe.sig = sig;
   const seq = ++wfPipe.seq;
-  note.textContent = `${running ? "Đang chạy" : picked ? "Video đã chọn" : "Video mới nhất trong Kho"}: ${item.title || "(Không có tiêu đề)"}`;
+  note.textContent = `${running ? "Đang chạy" : picked ? "Video đã chọn" : last ? "Video vừa xử lý" : "Video mới nhất trong Kho"}: ${item.title || "(Không có tiêu đề)"}`;
   let stages = null;
   try {
     const res = await fetch(`/api/library/${encodeURIComponent(item.id)}/stages`);
@@ -199,7 +202,7 @@ async function wfqLoad() {
   wfqSave();
   wfqRender();
   if (lost.length) $("wfq-note").textContent = `${lost.length} video không còn trong Kho nên đã bỏ khỏi hàng đợi.`;
-  if (wfq.items.some((i) => wfqState(i) === "running")) wfq.timer = setTimeout(wfqLoad, 4000);
+  if (wf.busy || wfq.items.some((i) => wfqState(i) === "running")) wfq.timer = setTimeout(wfqLoad, 4000);
 }
 
 // Chạy lần lượt từng video đã tick với cùng một bộ tuỳ chọn đang chọn ở form (ngôn ngữ, giọng, xuất video...).

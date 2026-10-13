@@ -91,6 +91,8 @@ async function wfOpenJob(id) {
   if (!st.meta) return toast("Quy trình cũ này không có đủ thông tin để mở lại");
   wf.info = st.meta;
   wf.jobId = id;
+  if (wf.info.libId) wfq.focus = wf.info.libId;
+  for (let i = 3; i < $("wf-steps").children.length; i++) wfStep(i, "pending", "");   // bước sau lồng tiếng của lần xem trước
   if (wf.info.url) $("wf-url").value = wf.info.url;      // hiện lại link của quy trình đang xem
   $("wf-steps").hidden = false;
   const det = wf.info.det;
@@ -99,6 +101,7 @@ async function wfOpenJob(id) {
   wfStep(2, "done", wf.info.base);
   if (st.status === "done") {
     wfStep(3, "done", st.result ? `${st.result.langs.length} ngôn ngữ, ${st.result.lines} dòng` : "");
+    wfStep(4, "done", "Đã lồng tiếng xong, tải về hoặc làm ảnh bìa ở bước kế tiếp");
     wf.result = st;
     wf.jobId = null;
     renderWfResult();
@@ -123,6 +126,7 @@ async function wfFollow(id) {
   try {
     const done = await pollJob(id, { set: (t, p) => { prog.set(t, p); wfStep(3, "run", stripPct(t), p); } }, () => wf.cancelled);
     wfStep(3, "done", `${done.result.langs.length} ngôn ngữ, ${done.result.lines} dòng`);
+    wfStep(4, "done", "Đã lồng tiếng xong, tải về hoặc làm ảnh bìa ở bước kế tiếp");
     wf.result = done;
     renderWfResult();
     prog.end("Quy trình hoàn tất");

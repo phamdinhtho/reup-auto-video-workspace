@@ -317,7 +317,10 @@ function renderWfResult() {
     box.appendChild(sec);
   }
 
-  // 4. Tên và mô tả tiếng Việt để sao chép
+  // 4. Ảnh bìa tiếng Việt (bước cuối của quy trình chuẩn, tự làm bằng nút; video nào cũng đi qua Kho nên có libId)
+  if (st.id && wf.info.libId) box.appendChild(wfThumbSection(wf.info.libId));
+
+  // 5. Tên và mô tả tiếng Việt để sao chép
   const meta = wfSection("Tên và mô tả để đăng");
   meta.appendChild(wfCopyBlock("Tên tiếng Việt", wf.info.titleVi || wf.info.title));
   if (wf.info.titleVi && wf.info.titleVi !== wf.info.title) meta.appendChild(wfCopyBlock("Tên gốc", wf.info.title));

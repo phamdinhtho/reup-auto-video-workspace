@@ -91,5 +91,38 @@ class WorkflowThumbViTest(unittest.TestCase):
         self.assertIn("không có ảnh bìa", st["note"])
 
 
+class MarkCoverTest(unittest.TestCase):
+    """Tạo/xoá ảnh bìa bằng tay (nút ở Kho, bước cuối tab Quy trình) phải hiện ở công đoạn "Ảnh bìa"."""
+
+    def test_manual_item_is_recorded_without_signature(self):
+        with mock.patch.object(workflows.lib, "get_item", return_value={"id": "a", "flow": {"status": "done"}}), \
+                mock.patch.object(workflows.pipeline, "record") as rec:
+            workflows.mark_cover("a")
+        entries = rec.call_args.args[1]
+        self.assertEqual(rec.call_args.args[0], "a")
+        self.assertEqual(entries["cover"]["status"], "success")
+        self.assertIsNone(entries["cover"]["sig"])
+
+    def test_item_of_a_workflow_uses_its_signature(self):
+        item = {"id": "a", "flow": {"status": "done", "by": "Reup"}}
+        found = {"id": "w1", "name": "Reup", "options": _opts().model_dump()}
+        with mock.patch.object(workflows.lib, "get_item", return_value=item), \
+                mock.patch.object(workflows, "lookup", return_value=found), \
+                mock.patch.object(workflows, "_mark") as mark:
+            workflows.mark_cover("a")
+        self.assertEqual(mark.call_args.args[0], "a")
+        self.assertEqual(mark.call_args.args[2:], ("success", ("cover",)))
+
+    def test_deleting_cover_clears_the_record(self):
+        with mock.patch.object(workflows.lib, "get_item", return_value={"id": "a"}), \
+                mock.patch.object(workflows.pipeline, "record") as rec:
+            workflows.mark_cover("a", done=False)
+        rec.assert_called_once_with("a", {"cover": None})
+
+    def test_never_raises(self):
+        with mock.patch.object(workflows.lib, "get_item", side_effect=RuntimeError("hỏng chỉ mục")):
+            workflows.mark_cover("a")
+
+
 if __name__ == "__main__":
     unittest.main()

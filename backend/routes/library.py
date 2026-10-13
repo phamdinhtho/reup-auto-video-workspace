@@ -162,9 +162,11 @@ async def api_library_thumb_localize(item_id: str):
     """Thay chữ Trung lớn trên ảnh bìa bằng tiếng Việt. Ảnh mới lưu cạnh ảnh gốc (`.vi.jpg`), không ghi đè ảnh gốc."""
     lib.require_library()
     try:
-        return await run_in_threadpool(thumbvi.localize_item, item_id)
+        result = await run_in_threadpool(thumbvi.localize_item, item_id)
     except thumbvi.ThumbViError as e:
         raise HTTPException(e.status, str(e))
+    workflows.mark_cover(item_id)                # công đoạn "Ảnh bìa" hiện là xong ở dải công đoạn
+    return result
 
 
 @router.delete("/api/library/{item_id}/thumb/vi")
@@ -180,6 +182,7 @@ async def api_library_thumb_vi_delete(item_id: str):
         except OSError:
             raise HTTPException(503, "Không xoá được ảnh bìa tiếng Việt")
     lib.set_thumb_vi(item_id, None)
+    workflows.mark_cover(item_id, done=False)
     return {"ok": True}
 
 

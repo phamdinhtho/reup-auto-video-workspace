@@ -518,6 +518,27 @@ def _make_thumb_vi(source_id: str, opts: WorkflowOptions, st: dict) -> None:
         st["note"] = ((st.get("note") or "") + f" Ảnh bìa tiếng Việt: {_error_text(e)[:120]}").strip()
 
 
+def mark_cover(item_id: str, done: bool = True) -> None:
+    """Ghi (hoặc bỏ) công đoạn ảnh bìa khi người dùng tạo/xoá ảnh bìa tiếng Việt bằng tay (nút ở Kho hoặc bước cuối của tab
+    Quy trình). Mục đã chạy qua một quy trình theo lịch thì ghi theo chữ ký của quy trình đó (công đoạn tắt thì bỏ qua);
+    mục chạy tay thì ghi không chữ ký (giao diện không có tuỳ chọn để so). Chỉ là sổ ghi nhận: không bao giờ ném lỗi."""
+    try:
+        item = lib.get_item(item_id)
+        if not item:
+            return
+        if not done:
+            pipeline.record(item_id, {"cover": None})
+            return
+        by = (item.get("flow") or {}).get("by")
+        found = lookup(name=by) if by else None
+        if found:
+            _mark(item_id, WorkflowOptions(**found["options"]), "success", ("cover",))
+        else:
+            pipeline.record(item_id, {"cover": pipeline.make_record("success")})
+    except Exception:
+        pass
+
+
 def _send_studio(product_id: str, opts: WorkflowOptions, st: dict, source_id: str | None = None) -> None:
     """Gửi thành phẩm vừa lưu sang Studio. Lỗi (Studio chưa chạy, page chưa bật reup...) chỉ ghi chú: thành phẩm đã nằm
     trong Kho với dấu lỗi, nút Đồng bộ hoặc "Gửi sang Studio" gửi lại được; không làm hỏng việc xử lý video."""

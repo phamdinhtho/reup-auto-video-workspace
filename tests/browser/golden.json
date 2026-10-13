@@ -716,6 +716,7 @@
         "WFQ_LABELS",
         "WF_CUES_BY",
         "WF_JOB_KEY",
+        "WF_THUMB_STEP",
         "WGSLLanguageFeatures",
         "WM_PREFS_KEY",
         "WakeLock",
@@ -1008,6 +1009,8 @@
         "wfSyncHardSub",
         "wfSyncRender",
         "wfSyncRunLabel",
+        "wfThumbRefreshStrip",
+        "wfThumbSection",
         "wfUnmountEditor",
         "wfq",
         "wfqById",
@@ -1314,7 +1317,7 @@
         "wfr-title",
         "wfr-undo"
       ],
-      "elements": 1054,
+      "elements": 1064,
       "buttons": 60,
       "title": "Quy trình · AutoReup"
     },
@@ -5940,7 +5943,9 @@
             "done:YouTube · Video thử số 1: nấu phở bò kiểu Hà Nội",
             "done:🇨🇳 Tiếng Trung (giản thể) · theo âm thanh",
             "done:tv-base",
-            "done:1 ngôn ngữ, 2 dòng"
+            "done:1 ngôn ngữ, 2 dòng",
+            "done:Đã lồng tiếng xong, tải về hoặc làm ảnh bìa ở bước kế tiếp",
+            "pending:"
           ],
           "info": "tv-base",
           "busy": false,
@@ -5966,7 +5971,9 @@
             "done:YouTube · Video thử số 1: nấu phở bò kiểu Hà Nội",
             "done:🇨🇳 Tiếng Trung (giản thể) · theo âm thanh",
             "done:tv-base",
-            "done:1 ngôn ngữ, 2 dòng"
+            "done:1 ngôn ngữ, 2 dòng",
+            "done:Đã lồng tiếng xong, tải về hoặc làm ảnh bìa ở bước kế tiếp",
+            "pending:"
           ],
           "error": ""
         },
@@ -6010,7 +6017,9 @@
             "done:YouTube · Video thử số 1: nấu phở bò kiểu Hà Nội",
             "done:🇨🇳 Tiếng Trung (giản thể) · theo âm thanh",
             "done:tv-base",
-            "done:1 ngôn ngữ, 2 dòng"
+            "done:1 ngôn ngữ, 2 dòng",
+            "done:Đã lồng tiếng xong, tải về hoặc làm ảnh bìa ở bước kế tiếp",
+            "pending:"
           ]
         },
         "errors": []
@@ -6036,6 +6045,8 @@
             "done:YouTube · Video thử số 1: nấu phở bò kiểu Hà Nội",
             "done:🇨🇳 Tiếng Trung (giản thể) · lời gốc từ nhận dạng giọng nói",
             "error:",
+            "pending:",
+            "pending:",
             "pending:"
           ],
           "error": "Video đang trong quy trình, hãy chờ xong hoặc huỷ trước.",
