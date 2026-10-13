@@ -85,6 +85,10 @@ class AiConnectionTest(BaseModel):
     key_id: str | None = Field(None, pattern=r"^[A-Za-z0-9]{1,16}$")
 
 
+class WebChatSet(BaseModel):
+    enabled: bool                 # bật/tắt dịch qua trang web chat (services/webchat.py)
+
+
 class AiModelsPreview(BaseModel):
     provider: str
     api_key: str | None = None    # rỗng + key_id = dùng key đã lưu (hộp Sửa)

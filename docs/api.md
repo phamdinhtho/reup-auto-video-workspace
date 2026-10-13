@@ -7,6 +7,7 @@ Toàn bộ endpoint do FastAPI phục vụ (xem [../backend/CLAUDE.md](../backen
 | `POST /api/analyze` | Phân tích một link video | Bên dưới |
 | `GET /api/discover` | Khám phá video theo chủ đề | Bên dưới |
 | `POST /api/translate` | Dịch văn bản | [Dịch](tinh-nang.md#dịch-sang-tiếng-việt) |
+| `GET/PUT /api/translate/web`, `POST /api/translate/web/login`, `POST …/login/cancel`, `POST …/test` | Dịch bằng trang web chat DeepSeek qua cửa sổ trình duyệt đăng nhập sẵn (không cần API key): trạng thái, bật/tắt, đăng nhập một lần, kiểm tra bằng một câu dịch thử | [Dịch](tinh-nang.md#dịch-sang-tiếng-việt) |
 | `GET/POST /api/translate/keys`, `PATCH/DELETE /api/translate/keys/{id}`, `POST .../activate`, `POST .../test`, `GET .../models`, `POST /api/translate/models` | Quản lý nhiều API key AI dịch (thêm, sửa, xoá, chọn key đang dùng), dịch thử, và tải danh sách model qua địa chỉ API (không bao giờ trả giá trị key) | [Dịch](tinh-nang.md#dịch-sang-tiếng-việt) |
 | `GET /api/subtitles` | Phụ đề YouTube | [Phụ đề](tinh-nang.md#phụ-đề-và-bản-dịch-tiếng-việt-youtube) |
 | `GET /api/activity` (việc đang chạy nền và kết quả vừa xong, cho khung góc phải dưới) | Khung "Tác vụ nền" ở mọi trang | [Tác vụ nền](tinh-nang.md) |

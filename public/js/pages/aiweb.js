@@ -1,0 +1,75 @@
+/* Trang AI dịch: dịch bằng trang web chat DeepSeek qua một cửa sổ trình duyệt đăng nhập sẵn, không cần API key
+   (server giữ phiên đăng nhập trong hồ sơ trình duyệt riêng, xem backend/services/webchat.py). */
+
+let aiwData = null;
+let aiwTimer = null;
+
+function aiwSummary(d) {
+  if (!d.browser) return "Không tìm thấy Edge hoặc Chrome trên máy nên chưa dùng được cách này.";
+  if (d.login.state === "waiting") return d.login.message;
+  if (d.enabled) return `Đang dịch bằng ${d.label} qua trang web chat.`;
+  if (d.logged_in_at) {
+    let when = d.logged_in_at;
+    try { when = new Date(d.logged_in_at).toLocaleString("vi-VN"); } catch { /* giữ chuỗi gốc */ }
+    return `Đã đăng nhập ${d.label} lúc ${when}. Bấm Kiểm tra rồi Dùng để dịch.`;
+  }
+  return `Chưa đăng nhập ${d.label}.`;
+}
+
+function aiwRender(d) {
+  aiwData = d;
+  const waiting = d.login.state === "waiting";
+  const loggedIn = !!d.logged_in_at;
+  $("aiw-status").textContent = aiwSummary(d);
+  $("aiw-login").disabled = waiting || !d.browser;
+  $("aiw-login").textContent = loggedIn ? `Đăng nhập lại ${d.label}` : `Đăng nhập ${d.label}`;
+  $("aiw-cancel").hidden = !waiting;
+  $("aiw-test").disabled = waiting || !loggedIn;
+  $("aiw-toggle").disabled = waiting || !loggedIn;
+  $("aiw-toggle").textContent = d.enabled ? "Ngừng dùng để dịch" : "Dùng để dịch";
+  $("aiw-toggle").classList.toggle("secondary", d.enabled);
+  if (d.login.state === "failed" && d.login.message) $("aiw-note").textContent = d.login.message;
+  else if (d.last.ok === false && d.last.message) $("aiw-note").textContent = "Lần dịch gần nhất lỗi: " + d.last.message;
+  clearTimeout(aiwTimer);
+  if (waiting) aiwTimer = setTimeout(aiwLoad, 2000);
+}
+
+async function aiwLoad() {
+  try {
+    aiwRender(await aiRequest("GET", "/api/translate/web"));
+  } catch {
+    $("aiw-status").textContent = "Không đọc được trạng thái dịch bằng web chat.";
+  }
+}
+
+async function aiwAct(method, url, body) {
+  $("aiw-note").textContent = "";
+  try {
+    aiwRender(await aiRequest(method, url, body));
+    aiRefreshWarning();
+  } catch (e) {
+    $("aiw-note").textContent = e.message;
+  }
+}
+
+$("aiw-login").addEventListener("click", () => aiwAct("POST", "/api/translate/web/login"));
+$("aiw-cancel").addEventListener("click", () => aiwAct("POST", "/api/translate/web/login/cancel"));
+$("aiw-toggle").addEventListener("click", () => aiwAct("PUT", "/api/translate/web", { enabled: !aiwData.enabled }));
+
+$("aiw-test").addEventListener("click", async () => {
+  const btn = $("aiw-test");
+  const note = $("aiw-note");
+  btn.disabled = true;
+  note.textContent = "Đang kiểm tra: mở cửa sổ ẩn và dịch thử một câu, có thể mất tới 1 phút...";
+  try {
+    const d = await aiRequest("POST", "/api/translate/web/test");
+    note.textContent = `✓ ${d.model} dịch được (${d.ms} ms). "Hello, how are you today?" → "${d.sample}"`;
+  } catch (e) {
+    note.textContent = "✗ " + e.message;
+  } finally {
+    btn.disabled = false;
+    aiwLoad();
+  }
+});
+
+aiwLoad();

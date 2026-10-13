@@ -3,8 +3,9 @@
 from fastapi import APIRouter, HTTPException
 from fastapi.concurrency import run_in_threadpool
 
-from backend.schemas import AiConnectionTest, AiKeyCreate, AiKeyUpdate, AiModelsPreview, TranslateRequest
+from backend.schemas import AiConnectionTest, AiKeyCreate, AiKeyUpdate, AiModelsPreview, TranslateRequest, WebChatSet
 from backend.services import translate as tr
+from backend.services import webchat
 from backend.services.translate import TRANSLATE_MAX_ITEMS, translate_status, translate_texts
 
 
@@ -22,6 +23,32 @@ async def api_translate(req: TranslateRequest):
 @router.get("/api/translate/status")
 async def api_translate_status():
     return translate_status()
+
+
+# Dịch bằng trang web chat (DeepSeek) qua cửa sổ trình duyệt đăng nhập sẵn; không có key nào đi qua các route này
+@router.get("/api/translate/web")
+async def api_webchat_status():
+    return webchat.status()
+
+
+@router.put("/api/translate/web")
+async def api_webchat_set(req: WebChatSet):
+    return webchat.set_enabled(req.enabled)
+
+
+@router.post("/api/translate/web/login")
+async def api_webchat_login():
+    return webchat.login_start()
+
+
+@router.post("/api/translate/web/login/cancel")
+async def api_webchat_login_cancel():
+    return webchat.login_cancel()
+
+
+@router.post("/api/translate/web/test")
+async def api_webchat_test():
+    return await run_in_threadpool(tr.test_webchat)
 
 
 @router.get("/api/translate/keys")

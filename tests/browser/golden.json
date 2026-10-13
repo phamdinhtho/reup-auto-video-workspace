@@ -4626,7 +4626,8 @@
         "GET /api/activity",
         "GET /api/library",
         "GET /api/translate/keys",
-        "GET /api/translate/status"
+        "GET /api/translate/status",
+        "GET /api/translate/web"
       ],
       "globals": [
         "$",
@@ -4903,6 +4904,12 @@
         "aikRow",
         "aikStatus",
         "aikSyncProvider",
+        "aiwAct",
+        "aiwData",
+        "aiwLoad",
+        "aiwRender",
+        "aiwSummary",
+        "aiwTimer",
         "analysisSources",
         "apiErr",
         "apiPost",
@@ -5014,6 +5021,13 @@
         "aik-provider",
         "aik-save",
         "aik-status",
+        "aiw-cancel",
+        "aiw-h",
+        "aiw-login",
+        "aiw-note",
+        "aiw-status",
+        "aiw-test",
+        "aiw-toggle",
         "ar-activity",
         "ck-file",
         "ck-list",
@@ -5074,8 +5088,8 @@
         "top-status",
         "top-status-t"
       ],
-      "elements": 235,
-      "buttons": 11,
+      "elements": 245,
+      "buttons": 15,
       "title": "AI dịch · AutoReup"
     }
   },

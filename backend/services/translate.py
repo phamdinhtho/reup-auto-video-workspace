@@ -19,6 +19,7 @@ import yt_dlp
 from yt_dlp.networking import Request
 
 from backend.config import BILIBILI_UA, DATA_DIR
+from backend.services import webchat
 from backend.services.store import write_private
 
 
@@ -29,6 +30,8 @@ from backend.services.store import write_private
 # được ưu tiên hơn file). AI lỗi thì quay về Google. Dịch lỗi hẳn thì trả lại nguyên văn.
 # Chạy máy cá nhân mặc định gọi CLI `claude -p` (dùng hạn mức gói Claude Code đang đăng nhập, không
 # phải API key); tắt bằng TRANSLATE_CLAUDE_CLI=0.
+# Công tắc "Dùng để dịch" ở trang AI dịch (services/webchat.py, data/webchat.json) đưa việc dịch qua trang web chat
+# DeepSeek trong một cửa sổ trình duyệt đã đăng nhập, ưu tiên hơn cả Claude CLI và API key; lỗi thì quay về Google.
 # Kết quả chỉ nhớ tạm trong bộ nhớ của instance.
 TRANSLATE_MAX_ITEMS = 30
 
@@ -474,7 +477,7 @@ def _claude_cli() -> tuple[str | None, str | None]:
     flag = os.environ.get("TRANSLATE_CLAUDE_CLI")
     if flag == "0":
         return None, None
-    if flag != "1" and _ai_config():
+    if flag != "1" and (webchat.enabled() or _ai_config()):
         return None, None
     binary = _find_claude()
     if not binary:
@@ -487,7 +490,8 @@ def _claude_cli() -> tuple[str | None, str | None]:
 def translate_status() -> dict:
     """Chế độ dịch đang dùng và cảnh báo (nếu có) để giao diện hiển thị."""
     cli, cli_error = _claude_cli()
-    mode = "claude-cli" if (cli or cli_error) else "api" if _ai_config() else "google"
+    web = webchat.enabled()
+    mode = "webchat" if web else "claude-cli" if (cli or cli_error) else "api" if _ai_config() else "google"
     warning = cli_error or _ai_error
     if warning:
         warning += " Đang dùng Google Translate (dịch sát chữ)."
@@ -517,6 +521,38 @@ def _translate_claude(binary: str, texts: list, target: str, genre=None, note=No
         return _parse_ai(proc.stdout, texts)
     except Exception:
         raise RuntimeError("Claude CLI trả về kết quả sai định dạng.")
+
+
+# Trang chat dựng markdown: ép mảng JSON nằm trong một khối mã để ký tự như * _ # không bị biến đổi
+WEB_FORMAT_NOTE = " Put the JSON array inside a single ```json code block and write nothing outside the code block."
+
+
+def _translate_web(texts: list, target: str, genre=None, note=None) -> list:
+    """Dịch cả lô qua trang web chat (webchat.ask); lỗi luôn là WebChatError với thông báo tiếng Việt."""
+    want = len(texts)
+
+    def done(answer: str) -> bool:
+        arr = webchat.extract_json_array(answer)
+        return arr is not None and len(arr) == want
+
+    prompt = (_ai_instruction(target, genre, note) + WEB_FORMAT_NOTE
+              + "\n\nJSON array to translate:\n" + json.dumps(texts, ensure_ascii=False))
+    answer = webchat.ask(prompt, done)
+    try:
+        return _parse_ai(json.dumps(webchat.extract_json_array(answer)), texts)
+    except Exception:
+        raise webchat.WebChatError("Trang chat trả về kết quả sai định dạng.") from None
+
+
+def test_webchat() -> dict:
+    """Kiểm tra kết nối web chat: dịch thử một câu bằng đúng đường đang dùng. Lỗi thì 502 kèm lý do."""
+    t0 = time.perf_counter()
+    try:
+        out = _translate_web(["Hello, how are you today?"], "vi")
+    except webchat.WebChatError as e:
+        raise HTTPException(502, str(e))
+    return {"ok": True, "sample": out[0]["text"], "model": webchat.status()["label"] + " (web)",
+            "ms": int((time.perf_counter() - t0) * 1000)}
 
 
 def _translate_ai(ydl, cfg: dict, texts: list, target: str, genre=None, note=None) -> list:
@@ -551,12 +587,18 @@ def translate_texts(texts: list, target: str, genre=None, note=None) -> list:
 
         todo = [i for i, r in enumerate(results) if r is None]
         global _ai_error
+        web = webchat.enabled()
         cli, cli_error = _claude_cli()
         cfg = _ai_config()
-        if todo and (cli or cfg):
+        if todo and (web or cli or cfg):
             try:
                 batch = [texts[i] for i in todo]
-                ai = _translate_claude(cli, batch, target, genre, note) if cli else _translate_ai(ydl, cfg, batch, target, genre, note)
+                if web:
+                    ai = _translate_web(batch, target, genre, note)
+                elif cli:
+                    ai = _translate_claude(cli, batch, target, genre, note)
+                else:
+                    ai = _translate_ai(ydl, cfg, batch, target, genre, note)
                 _ai_error = None
                 for i, r in zip(todo, ai):
                     results[i] = r
@@ -565,7 +607,7 @@ def translate_texts(texts: list, target: str, genre=None, note=None) -> list:
                     _translate_cache[(target, style, texts[i])] = r
             except Exception as e:
                 # báo lên giao diện, rồi quay về Google Translate bên dưới
-                _ai_error = str(e) if cli else _ai_error_message(e)
+                _ai_error = str(e) if (web or cli) else _ai_error_message(e)
 
         todo = [i for i, r in enumerate(results) if r is None]
 

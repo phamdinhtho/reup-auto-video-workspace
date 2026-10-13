@@ -1,0 +1,434 @@
+"""Dịch bằng trang web chat của một dịch vụ AI (hiện: DeepSeek) qua một cửa sổ Edge/Chrome THẬT, không cần API key.
+
+Vì sao điều khiển trình duyệt thật chứ không gọi HTTP bằng cookie: chat.deepseek.com không chỉ cần cookie mà còn cần
+Bearer token trong localStorage, thử thách proof-of-work cho mỗi tin nhắn và có thể có xác minh Cloudflare; các điểm đó
+đổi thường xuyên. Trang chat thật tự lo hết (token, PoW, vân tay), ta chỉ gõ prompt rồi đọc câu trả lời, giống cách
+`bilibili_browser`/`platform_login` đã làm.
+
+**Không dùng được chế độ headless** (đã đo 14/10/2026): với UA `HeadlessChrome` CloudFront của DeepSeek trả 403
+"Request blocked", còn cửa sổ thường thì vào được. Vì vậy phiên dịch mở một cửa sổ thật đặt ngoài màn hình
+(`--window-position=-32000,-32000`) và GIỮ NÓ giữa các lô dịch (đóng sau `IDLE_CLOSE` giây không dùng, hoặc khi tắt
+server) để không bật cửa sổ mới cho mỗi lô. Không giả UA hay che dấu hiệu tự động hoá.
+
+Hồ sơ trình duyệt riêng nằm ở `data/login/<nhà cung cấp>-web/` (không đụng hồ sơ Edge/Chrome của người dùng, không
+commit). Người dùng đăng nhập MỘT lần bằng cửa sổ riêng (nên dùng TÀI KHOẢN PHỤ). Token/cookie nằm trong hồ sơ trình
+duyệt, không bao giờ ra khỏi nó: ta chỉ hỏi trang "có token hay không" (đúng/sai), không đọc giá trị, không log,
+không đưa vào thông báo lỗi.
+
+Chỉ một trình duyệt tại một thời điểm (cùng hồ sơ). Hiện cửa sổ khi gỡ lỗi bằng WEBCHAT_SHOW=1; chọn trình duyệt bằng
+CHROME_PATH. Giao diện trang thay đổi thì sửa bằng biến môi trường WEBCHAT_INPUT_SELECTOR (ô nhập) và
+WEBCHAT_MESSAGE_SELECTOR (khối câu trả lời của trợ lý).
+"""
+
+import atexit
+import json
+import os
+from pathlib import Path
+import subprocess
+import threading
+import time
+
+from fastapi import HTTPException
+
+from backend.config import DATA_DIR
+from backend.services import bilibili_browser as bb
+from backend.services.store import read_json, write_json
+
+PROVIDERS = {
+    "deepseek": {"label": "DeepSeek", "url": "https://chat.deepseek.com/"},
+}
+DEFAULT_PROVIDER = "deepseek"
+CONFIG_FILE = DATA_DIR / "webchat.json"
+PROFILE_ROOT = Path(os.environ.get("WEBCHAT_DIR") or DATA_DIR / "login")
+SHOW = os.environ.get("WEBCHAT_SHOW", "0") == "1"       # đặt cửa sổ dịch trên màn hình (gỡ lỗi)
+INPUT_SELECTOR = os.environ.get("WEBCHAT_INPUT_SELECTOR") or "textarea"
+MESSAGE_SELECTOR = os.environ.get("WEBCHAT_MESSAGE_SELECTOR") or ".ds-markdown"
+
+PAGE_TIMEOUT = 30        # giây chờ trang bắt đầu tải
+READY_TIMEOUT = 45       # giây chờ ô chat xuất hiện (trang là ứng dụng một trang, tải script rồi mới dựng)
+ASK_TIMEOUT = 240        # giây chờ câu trả lời hoàn chỉnh
+QUEUE_TIMEOUT = 900      # giây một lời gọi chờ tới lượt (các ngôn ngữ lồng tiếng chạy song song nên xếp hàng)
+POLL = 1.0
+SETTLE = 1.5             # giây câu trả lời đã đủ và đứng yên mới coi là xong
+GIVE_UP_STABLE = 45      # giây văn bản đứng yên mà vẫn sai định dạng thì bỏ cuộc
+RESEND_AFTER = 5         # giây sau khi gửi mà ô nhập vẫn còn chữ thì ấn Enter thêm một lần
+IDLE_CLOSE = 120         # giây không có lượt dịch nào thì đóng cửa sổ dịch
+LOGIN_TIMEOUT = 600
+LOGIN_POLL = 2.0
+
+_browser_lock = threading.Lock()      # cửa sổ dịch hoặc cửa sổ đăng nhập: một cái tại một thời điểm (cùng hồ sơ)
+_login_lock = threading.Lock()
+_login_cancel = threading.Event()
+_login = {"state": "idle", "message": "", "started_at": 0.0}
+_last = {"ok": None, "message": "", "at": 0.0}   # kết quả lần dùng gần nhất, chỉ để giao diện hiển thị
+_session: dict | None = None          # cửa sổ dịch đang mở: {"proc", "cdp", "sid", "used"}; chỉ đụng khi giữ _browser_lock
+_reaper_started = False
+
+
+class WebChatError(RuntimeError):
+    """Lỗi dịch bằng web chat; thông báo là tiếng Việt, không chứa nội dung phản hồi hay dữ liệu đăng nhập."""
+
+
+# ---------------------------------------------------------------- cấu hình
+
+def _read_config() -> dict:
+    try:
+        d = read_json(CONFIG_FILE, "cấu hình dịch bằng web chat")
+    except HTTPException:
+        return {}
+    return d if isinstance(d, dict) else {}
+
+
+def _update_config(**changes) -> None:
+    cfg = _read_config()
+    cfg.update(changes)
+    cfg["provider"] = provider()
+    write_json(CONFIG_FILE, cfg, "cấu hình dịch bằng web chat")
+
+
+def provider() -> str:
+    p = _read_config().get("provider")
+    return p if p in PROVIDERS else DEFAULT_PROVIDER
+
+
+def enabled() -> bool:
+    return _read_config().get("enabled") is True
+
+
+def _profile_dir() -> Path:
+    return PROFILE_ROOT / f"{provider()}-web"
+
+
+def set_enabled(on: bool) -> dict:
+    if on and not _read_config().get("logged_in_at"):
+        raise HTTPException(409, f"Chưa đăng nhập {PROVIDERS[provider()]['label']}: hãy bấm Đăng nhập trước.")
+    _update_config(enabled=bool(on))
+    return status()
+
+
+def status() -> dict:
+    cfg = _read_config()
+    with _login_lock:
+        login = {"state": _login["state"], "message": _login["message"]}
+    return {
+        "provider": provider(),
+        "label": PROVIDERS[provider()]["label"],
+        "enabled": cfg.get("enabled") is True,
+        "logged_in_at": str(cfg.get("logged_in_at") or ""),
+        "browser": bb.find_browser() is not None,
+        "login": login,
+        "last": dict(_last),
+    }
+
+
+def _set_last(ok: bool, message: str = "") -> None:
+    _last.update(ok=ok, message=message, at=time.time())
+
+
+# ---------------------------------------------------------------- phân tích câu trả lời
+
+def extract_json_array(text: str) -> list | None:
+    """Mảng JSON đầu tiên đọc được trong câu trả lời, bỏ phần chữ thừa của giao diện (nhãn "json", nút Copy...).
+    Trả None khi chưa có mảng hoàn chỉnh (đang gõ dở hoặc sai định dạng)."""
+    text = (text or "").replace("\xa0", " ")
+    start, tries = text.find("["), 0
+    while start >= 0 and tries < 4:
+        end = text.rfind("]")
+        while end > start:
+            try:
+                value = json.loads(text[start:end + 1])
+            except ValueError:
+                end = text.rfind("]", start, end)
+                continue
+            if isinstance(value, list):
+                return value
+            break
+        start = text.find("[", start + 1)
+        tries += 1
+    return None
+
+
+# ---------------------------------------------------------------- điều khiển trình duyệt
+
+# Chạy trong trang: có ô chat không, đường dẫn (chưa đăng nhập thì trang tự chuyển sang /sign_in), số khối trả lời
+# và chữ của khối cuối. Không đọc localStorage/cookie: `userToken` có cả khi chưa đăng nhập nên không phải dấu hiệu.
+_STATE_SCRIPT = """(() => {
+  const input = document.querySelector(__INPUT__);
+  const nodes = document.querySelectorAll(__MESSAGE__);
+  const last = nodes.length ? nodes[nodes.length - 1] : null;
+  const typed = input ? (input.value !== undefined ? input.value : (input.innerText || '')) : '';
+  return JSON.stringify({input: !!input, path: location.pathname, typed: typed.length,
+                         n: nodes.length, text: last ? (last.innerText || '') : ''});
+})()"""
+
+_FOCUS_SCRIPT = """(() => {
+  const el = document.querySelector(__INPUT__);
+  if (!el) return false;
+  el.focus();
+  return document.activeElement === el;
+})()"""
+
+
+def _signed_out(st: dict) -> bool:
+    return "sign_in" in str(st.get("path") or "")
+
+
+def _script(template: str, prov: dict) -> str:
+    return template.replace("__INPUT__", json.dumps(INPUT_SELECTOR)).replace("__MESSAGE__", json.dumps(MESSAGE_SELECTOR))
+
+
+def _eval(cdp, sid, expression: str, timeout: float = 20):
+    r = cdp.call("Runtime.evaluate", {"expression": expression, "returnByValue": True}, session=sid, timeout=timeout)
+    return (r.get("result") or {}).get("value")
+
+
+def _state(cdp, sid, prov: dict) -> dict:
+    try:
+        d = json.loads(_eval(cdp, sid, _script(_STATE_SCRIPT, prov)))
+    except Exception:
+        return {}
+    return d if isinstance(d, dict) else {}
+
+
+def _attach_page(cdp):
+    """Gắn vào tab đầu tiên của trình duyệt; trả sessionId hoặc None."""
+    try:
+        page = next(t for t in cdp.call("Target.getTargets").get("targetInfos") or [] if t.get("type") == "page")
+        return cdp.call("Target.attachToTarget", {"targetId": page["targetId"], "flatten": True})["sessionId"]
+    except Exception:
+        return None
+
+
+def _launch(url: str = "about:blank", size: str = "900,760", offscreen: bool = False):
+    """Mở trình duyệt (cửa sổ thường, KHÔNG headless: headless bị DeepSeek chặn) với hồ sơ riêng; trả (tiến trình, DevTools)."""
+    exe = bb.find_browser()
+    if not exe:
+        raise WebChatError("Không tìm thấy Edge hoặc Chrome trên máy (đặt CHROME_PATH nếu cài ở chỗ khác).")
+    profile = _profile_dir()
+    profile.mkdir(parents=True, exist_ok=True)
+    try:
+        (profile / "DevToolsActivePort").unlink()
+    except OSError:
+        pass
+    flags = ["--no-first-run", "--no-default-browser-check", "--lang=vi", f"--window-size={size}",
+             "--remote-debugging-port=0", f"--user-data-dir={profile}", "--mute-audio"]
+    if offscreen and not SHOW:
+        # cửa sổ ngoài màn hình có thể bị coi là bị che: tắt các cơ chế giảm tốc để trang vẫn chạy và dựng chữ
+        flags += ["--window-position=-32000,-32000", "--disable-features=CalculateNativeWinOcclusion",
+                  "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding",
+                  "--disable-background-timer-throttling"]
+    proc = subprocess.Popen([exe, *flags, url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        port, path = bb._read_port(profile, proc)
+        return proc, bb._CDP(f"ws://127.0.0.1:{port}{path}")
+    except Exception:
+        _shutdown(proc, None)
+        raise
+
+
+def _shutdown(proc, cdp) -> None:
+    if cdp:
+        try:
+            cdp.call("Browser.close", timeout=3)
+        except Exception:
+            pass
+        cdp.close()
+    try:
+        proc.wait(timeout=8)
+    except Exception:
+        proc.kill()
+
+
+def _close_session() -> None:
+    """Đóng cửa sổ dịch đang giữ (nếu có). Gọi khi đang giữ _browser_lock, hoặc lúc thoát tiến trình."""
+    global _session
+    s, _session = _session, None
+    if s:
+        _shutdown(s["proc"], s["cdp"])
+
+
+def _page():
+    """(DevTools, sessionId) của tab dịch; mở cửa sổ nếu chưa có hoặc đã bị đóng. Gọi khi đang giữ _browser_lock."""
+    global _session, _reaper_started
+    if _session is not None and _session["proc"].poll() is not None:
+        _close_session()
+    if _session is None:
+        proc, cdp = _launch(offscreen=True)
+        try:
+            target = cdp.call("Target.createTarget", {"url": "about:blank"})["targetId"]
+            sid = cdp.call("Target.attachToTarget", {"targetId": target, "flatten": True})["sessionId"]
+            cdp.call("Page.enable", session=sid)
+        except Exception:
+            _shutdown(proc, cdp)
+            raise
+        _session = {"proc": proc, "cdp": cdp, "sid": sid, "used": time.time()}
+        if not _reaper_started:
+            _reaper_started = True
+            atexit.register(_close_session)
+            threading.Thread(target=_reap_idle, daemon=True).start()
+    return _session["cdp"], _session["sid"]
+
+
+def _reap_idle() -> None:
+    """Luồng nền: đóng cửa sổ dịch khi rảnh quá IDLE_CLOSE giây (không chen vào lúc đang dịch hay đang đăng nhập)."""
+    while True:
+        time.sleep(10)
+        s = _session
+        if s is not None and time.time() - s["used"] > IDLE_CLOSE and _browser_lock.acquire(blocking=False):
+            try:
+                _close_session()
+            finally:
+                _browser_lock.release()
+
+
+def _press_enter(cdp, sid) -> None:
+    key = {"key": "Enter", "code": "Enter", "windowsVirtualKeyCode": 13, "nativeVirtualKeyCode": 13}
+    cdp.call("Input.dispatchKeyEvent", {"type": "keyDown", "text": "\r", **key}, session=sid)
+    cdp.call("Input.dispatchKeyEvent", {"type": "keyUp", **key}, session=sid)
+
+
+def _ask_locked(prov: dict, prompt: str, done, timeout: float) -> str:
+    cdp, sid = _page()
+    cdp.call("Page.navigate", {"url": prov["url"]}, session=sid, timeout=PAGE_TIMEOUT)   # trang gốc = cuộc trò chuyện mới
+
+    deadline, st = time.time() + READY_TIMEOUT, {}
+    while time.time() < deadline:
+        st = _state(cdp, sid, prov)
+        if _signed_out(st):
+            raise WebChatError(f"Chưa đăng nhập {prov['label']} hoặc phiên đã hết hạn: hãy bấm Đăng nhập lại.")
+        if st.get("input"):
+            break
+        time.sleep(0.5)
+    else:
+        raise WebChatError(
+            f"Không thấy ô chat của {prov['label']}: giao diện trang có thể đã đổi (chỉnh WEBCHAT_INPUT_SELECTOR) "
+            "hoặc trang đang đòi xác minh (đặt WEBCHAT_SHOW=1 rồi khởi động lại để hiện cửa sổ và xem)."
+        )
+    before = int(st.get("n") or 0)
+    if _eval(cdp, sid, _script(_FOCUS_SCRIPT, prov)) is not True:
+        raise WebChatError(f"Không đặt được con trỏ vào ô chat của {prov['label']}.")
+    cdp.call("Input.insertText", {"text": prompt}, session=sid, timeout=30)
+    _press_enter(cdp, sid)
+
+    t0 = time.time()
+    last_text, changed_at, resent = None, t0, False
+    while time.time() - t0 < timeout:
+        time.sleep(POLL)
+        s = _state(cdp, sid, prov)
+        if not s:
+            continue
+        if int(s.get("n") or 0) <= before:   # chưa có khối trả lời mới
+            if not resent and time.time() - t0 > RESEND_AFTER and int(s.get("typed") or 0) > 0:
+                _press_enter(cdp, sid)       # ô nhập vẫn còn chữ: lần Enter đầu chưa gửi
+                resent = True
+            continue
+        text = str(s.get("text") or "")
+        now = time.time()
+        if text != last_text:
+            last_text, changed_at = text, now
+            continue
+        if text and done(text) and now - changed_at >= SETTLE:
+            return text
+        if text and now - changed_at >= GIVE_UP_STABLE:
+            raise WebChatError(f"{prov['label']} trả về kết quả sai định dạng.")
+    raise WebChatError(f"{prov['label']} không phản hồi sau {int(timeout)} giây.")
+
+
+def ask(prompt: str, done, timeout: float = ASK_TIMEOUT) -> str:
+    """Gửi `prompt` vào một cuộc trò chuyện mới và trả chữ của câu trả lời khi `done(chữ)` đúng và chữ đã đứng yên."""
+    prov = PROVIDERS[provider()]
+    with _login_lock:
+        if _login["state"] == "waiting":
+            raise WebChatError(f"Đang mở cửa sổ đăng nhập {prov['label']}, hãy hoàn tất hoặc huỷ trước.")
+    if not _browser_lock.acquire(timeout=QUEUE_TIMEOUT):
+        raise WebChatError(f"{prov['label']} đang bận với lượt dịch khác, hãy thử lại sau.")
+    try:
+        text = _ask_locked(prov, prompt, done, timeout)
+        if _session is not None:
+            _session["used"] = time.time()
+    except WebChatError as e:
+        if _session is not None:
+            _session["used"] = time.time()
+        _set_last(False, str(e))
+        raise
+    except Exception as e:
+        try:
+            _close_session()     # kết nối DevTools có thể đã hỏng: lần sau mở lại cửa sổ
+        except Exception:
+            pass
+        err = WebChatError(f"Không điều khiển được trình duyệt ({type(e).__name__}: {str(e)[:80]}).")
+        _set_last(False, str(err))
+        raise err from None
+    finally:
+        _browser_lock.release()
+    _set_last(True)
+    return text
+
+
+# ---------------------------------------------------------------- đăng nhập
+
+def _set_login(state: str, message: str = "") -> None:
+    with _login_lock:
+        _login.update(state=state, message=message)
+
+
+def _login_run() -> None:
+    """Chạy ở luồng nền, giữ _browser_lock (do login_start lấy) tới khi xong."""
+    prov = PROVIDERS[provider()]
+    proc = cdp = None
+    try:
+        _close_session()    # hồ sơ chỉ mở được một trình duyệt: đóng cửa sổ dịch đang giữ
+        proc, cdp = _launch(url=prov["url"], size="520,760")
+        _set_login("waiting", f"Hãy đăng nhập {prov['label']} trong cửa sổ vừa mở (nên dùng tài khoản phụ).")
+        deadline, ok = time.time() + LOGIN_TIMEOUT, False
+        while time.time() < deadline:
+            if _login_cancel.is_set() or proc.poll() is not None:
+                break
+            sid = _attach_page(cdp)
+            st = _state(cdp, sid, prov) if sid else {}
+            if st.get("input") and not _signed_out(st):
+                ok = True
+                break
+            time.sleep(LOGIN_POLL)
+        if not ok:
+            _set_login("failed", "Đã huỷ." if _login_cancel.is_set() else
+                       "Chưa đăng nhập: cửa sổ đã đóng hoặc hết thời gian chờ (10 phút). Bấm nút để thử lại.")
+            return
+        _set_login("waiting", "Đã đăng nhập, đang lưu phiên (vài giây), xin đừng đóng cửa sổ...")
+        time.sleep(4)   # để trang ghi nốt localStorage vào hồ sơ; Browser.close khi thoát sẽ đẩy xuống đĩa
+        _shutdown(proc, cdp)
+        proc = cdp = None
+        _update_config(logged_in_at=time.strftime("%Y-%m-%dT%H:%M:%S"))
+        _set_login("done", f"Đã đăng nhập {prov['label']}. Bấm Kiểm tra rồi bật Dùng để dịch.")
+    except WebChatError as e:
+        _set_login("failed", str(e))
+    except Exception as e:
+        _set_login("failed", f"Không mở được cửa sổ đăng nhập ({type(e).__name__}).")
+    finally:
+        if proc is not None:
+            try:
+                _shutdown(proc, cdp)
+            except Exception:
+                pass
+        _browser_lock.release()
+
+
+def login_start() -> dict:
+    """Mở cửa sổ đăng nhập (hồ sơ riêng) và theo dõi ở luồng nền. Đang có cửa sổ thì trả trạng thái hiện có."""
+    if not bb.find_browser():
+        raise HTTPException(503, "Không tìm thấy Edge hoặc Chrome trên máy (đặt CHROME_PATH nếu cài ở chỗ khác).")
+    with _login_lock:
+        if _login["state"] == "waiting":
+            return status()
+    if not _browser_lock.acquire(blocking=False):
+        raise HTTPException(409, "Đang dịch bằng web chat, hãy thử lại sau ít giây.")
+    _login_cancel.clear()
+    with _login_lock:
+        _login.update(state="waiting", message="Đang mở cửa sổ đăng nhập...", started_at=time.time())
+    threading.Thread(target=_login_run, daemon=True).start()   # luồng này giữ _browser_lock tới khi xong
+    return status()
+
+
+def login_cancel() -> dict:
+    _login_cancel.set()
+    return status()

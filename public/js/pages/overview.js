@@ -335,7 +335,7 @@ function renderSystem() {
   const { edit, dub, tr } = ov.sys;
   const box = $("ov-sys");
   box.textContent = "";
-  const trMode = { api: "AI (API key)", claude: "Claude CLI" };
+  const trMode = { api: "AI (API key)", "claude-cli": "Claude CLI", webchat: "DeepSeek (web chat)" };
   const rows = [
     ["ffmpeg (dựng, chỉnh sửa)", edit ? (edit.enabled ? "ok" : "off") : "unknown", edit ? (edit.enabled ? "Sẵn sàng" : "Chưa có") : "Không đọc được"],
     ["Giọng đọc (edge-tts)", dub ? (dub.tts ? "ok" : "off") : "unknown", dub ? (dub.tts ? "Sẵn sàng" : "Chưa cài") : "Không đọc được"],
