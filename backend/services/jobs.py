@@ -223,6 +223,19 @@ def _save_job(job: dict) -> None:
         pass                                    # không lưu được thì tác vụ vẫn chạy bình thường
 
 
+def _rebase_job_file(p, job_dir: Path) -> Path:
+    """Đường dẫn file của tác vụ đã lưu (tuyệt đối). Thư mục dự án/dữ liệu đã đổi chỗ thì file cũ không còn ở đường
+    dẫn đó: lấy phần nằm sau thư mục tác vụ (data/edit/jobs/<mã>/...) rồi nối vào thư mục tác vụ hiện tại."""
+    path = Path(p)
+    if path.exists():
+        return path
+    parts = path.parts
+    if job_dir.name in parts:
+        i = len(parts) - 1 - parts[::-1].index(job_dir.name)
+        return job_dir.joinpath(*parts[i + 1:])
+    return path
+
+
 def _load_jobs() -> None:
     """Nạp lại các tác vụ đã lưu khi server khởi động; tác vụ đang chạy dở được đánh dấu lỗi nhưng giữ các file đã xong."""
     root = EDIT_DIR / "jobs"
@@ -232,7 +245,7 @@ def _load_jobs() -> None:
         try:
             d = json.loads(f.read_text(encoding="utf-8"))
             job = {k: d.get(k) for k in _SAVED_FIELDS}
-            job["files"] = {k: (Path(p), nm) for k, (p, nm) in (d.get("files") or {}).items()}
+            job["files"] = {k: (_rebase_job_file(p, f.parent), nm) for k, (p, nm) in (d.get("files") or {}).items()}
             job["dir"] = f.parent
             if job["id"] != f.parent.name:
                 continue
