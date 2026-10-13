@@ -28,9 +28,9 @@
 
   const sidebar = `
     <aside class="sidebar">
-      <a class="brand" href="index.html" aria-label="ClipNest, về trang chủ">
+      <a class="brand" href="index.html" aria-label="AutoReup, về trang chủ">
         <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="img/icons.svg?v=4#ui-play"/></svg></span>
-        <span class="brand-text"><span class="brand-name">ClipNest</span><span class="brand-sub">Reup video tự động</span></span>
+        <span class="brand-text"><span class="brand-name">AutoReup</span><span class="brand-sub">Reup video tự động</span></span>
       </a>
       <nav class="tabs" aria-label="Chức năng">
         ${tabs}
@@ -51,7 +51,7 @@
         <kbd aria-hidden="true">Ctrl + K</kbd>
       </form>
       <div class="top-actions">
-        <span id="top-status" class="top-status" data-state="wait" title="Máy chủ ClipNest chạy trên máy này"><span class="top-dot"></span><span id="top-status-t">Máy chủ cục bộ</span></span>
+        <span id="top-status" class="top-status" data-state="wait" title="Máy chủ AutoReup chạy trên máy này"><span class="top-dot"></span><span id="top-status-t">Máy chủ cục bộ</span></span>
         <button id="reload-btn" class="theme-btn" type="button" aria-label="Tải lại trang" title="Tải lại trang"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v5h-5"/></svg></button>
         <button id="settings-btn" class="theme-btn" type="button" aria-label="Cài đặt" title="Cài đặt"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-gear"/></svg></button>
         <button id="theme-btn" class="theme-btn" type="button" aria-label="Đổi giao diện sáng/tối" title="Đổi giao diện sáng/tối">
@@ -163,7 +163,7 @@
 
     <section class="set-sec">
       <h4>Cookie đăng nhập</h4>
-      <div class="hint">Cần cho YouTube ("xác minh không phải bot") và Douyin. Chọn <b>một</b> file cookies.txt (định dạng Netscape, xuất bằng tiện ích như Get cookies.txt LOCALLY), ClipNest tự tách theo nền tảng. Cookie chỉ nằm trên máy này, không gửi đi đâu. Chỉ dùng <b>tài khoản phụ</b>.</div>
+      <div class="hint">Cần cho YouTube ("xác minh không phải bot") và Douyin. Chọn <b>một</b> file cookies.txt (định dạng Netscape, xuất bằng tiện ích như Get cookies.txt LOCALLY), AutoReup tự tách theo nền tảng. Cookie chỉ nằm trên máy này, không gửi đi đâu. Chỉ dùng <b>tài khoản phụ</b>.</div>
       <div class="set-actions">
         <label class="btn secondary small" for="ck-file">Chọn file cookies.txt</label>
         <input id="ck-file" type="file" accept=".txt,text/plain" hidden>

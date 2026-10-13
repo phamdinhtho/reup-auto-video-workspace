@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Kho video đã lưu trên máy chạy ClipNest: xem lại, tải về, xoá.">
-  <title>Kho · ClipNest</title>
+  <meta name="description" content="Kho video đã lưu trên máy chạy AutoReup: xem lại, tải về, xoá.">
+  <title>Kho · AutoReup</title>
   <link rel="stylesheet" href="css/styles.css">
   <script>
     // Mặc định giao diện tối; chỉ chuyển sang sáng khi người dùng đã chọn
@@ -20,7 +20,7 @@
         <header class="page-head">
           <div class="page-head-text">
             <h1 id="page-title">Kho</h1>
-            <p id="page-desc">Video đã lưu thành file thật trên máy chạy ClipNest. Video gốc là nguồn để xử lý, thành phẩm là kết quả cuối của các quy trình.</p>
+            <p id="page-desc">Video đã lưu thành file thật trên máy chạy AutoReup. Video gốc là nguồn để xử lý, thành phẩm là kết quả cuối của các quy trình.</p>
           </div>
         </header>
 
@@ -90,7 +90,7 @@
                   <button id="lib-select-none" class="btn secondary small" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-x"/></svg>Bỏ chọn</button>
                   <button id="lib-process" class="btn small" type="button" disabled title="Chuyển sang tab Quy trình để dịch và lồng tiếng hàng loạt"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-flow"/></svg>Xử lý các video đã chọn</button>
                   <label id="lib-studio-pick" class="hint" hidden>Page Studio <select id="lib-studio-page" class="text-input" aria-label="Page Studio nhận video gửi tay"></select></label>
-                  <button id="lib-studio-sync" class="btn secondary small" type="button" hidden title="Hỏi Studio các video đã gửi tới đâu rồi (đã duyệt, đã đăng, link) và gửi lại những video bị lỗi. ClipNest cũng tự làm việc này mỗi 5 phút khi đang mở (tự gửi lại tối đa 3 lần); nút này gửi lại ngay, không giới hạn lượt"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-refresh"/></svg>Cập nhật trạng thái Studio</button>
+                  <button id="lib-studio-sync" class="btn secondary small" type="button" hidden title="Hỏi Studio các video đã gửi tới đâu rồi (đã duyệt, đã đăng, link) và gửi lại những video bị lỗi. AutoReup cũng tự làm việc này mỗi 5 phút khi đang mở (tự gửi lại tối đa 3 lần); nút này gửi lại ngay, không giới hạn lượt"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-refresh"/></svg>Cập nhật trạng thái Studio</button>
                   <button id="lib-join" class="btn secondary small" type="button" disabled title="Nối các video đã chọn theo thứ tự bạn chọn thành một video"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-link"/></svg>Nối video</button>
                   <span class="lib-split">
                     <button id="lib-split" class="btn secondary small" type="button" disabled title="Chia mỗi video đã chọn thành các phần bằng nhau"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-scissors"/></svg>Chia thành</button>
@@ -104,8 +104,8 @@
               </div>
 
               <section id="lib-files" hidden>
-                <h2><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-folder"/></svg> Dọn dẹp và file ClipNest đã tạo</h2>
-                <div class="hint">Mp3, phụ đề, video lồng tiếng và chỉnh sửa, file tải lên, mô hình nhận dạng giọng nói và logo do ClipNest tạo trên máy. Khác với kho video ở trên: xoá ở đây không đụng tới kho.</div>
+                <h2><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-folder"/></svg> Dọn dẹp và file AutoReup đã tạo</h2>
+                <div class="hint">Mp3, phụ đề, video lồng tiếng và chỉnh sửa, file tải lên, mô hình nhận dạng giọng nói và logo do AutoReup tạo trên máy. Khác với kho video ở trên: xoá ở đây không đụng tới kho.</div>
                 <div id="lib-data-info" class="hint"></div>
                 <div id="lib-data-summary" class="hint"></div>
                 <div id="lib-data-list" class="dd-list"></div>

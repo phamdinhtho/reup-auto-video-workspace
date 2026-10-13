@@ -477,7 +477,7 @@
       ],
       "elements": 523,
       "buttons": 10,
-      "title": "Tổng quan · ClipNest"
+      "title": "Tổng quan · AutoReup"
     },
     "flow": {
       "exceptions": [],
@@ -1292,7 +1292,7 @@
       ],
       "elements": 1050,
       "buttons": 59,
-      "title": "Quy trình · ClipNest"
+      "title": "Quy trình · AutoReup"
     },
     "download": {
       "exceptions": [],
@@ -1783,7 +1783,7 @@
       ],
       "elements": 372,
       "buttons": 20,
-      "title": "Tải video · ClipNest"
+      "title": "Tải video · AutoReup"
     },
     "discover": {
       "exceptions": [],
@@ -2294,7 +2294,7 @@
       ],
       "elements": 373,
       "buttons": 29,
-      "title": "Khám phá · ClipNest"
+      "title": "Khám phá · AutoReup"
     },
     "saved": {
       "exceptions": [],
@@ -2829,7 +2829,7 @@
       ],
       "elements": 337,
       "buttons": 30,
-      "title": "Kênh đã lưu · ClipNest"
+      "title": "Kênh đã lưu · AutoReup"
     },
     "edit": {
       "exceptions": [],
@@ -3447,7 +3447,7 @@
       ],
       "elements": 486,
       "buttons": 35,
-      "title": "Chỉnh sửa video · ClipNest"
+      "title": "Chỉnh sửa video · AutoReup"
     },
     "library": {
       "exceptions": [],
@@ -4003,7 +4003,7 @@
       ],
       "elements": 547,
       "buttons": 51,
-      "title": "Kho · ClipNest"
+      "title": "Kho · AutoReup"
     },
     "schedule": {
       "exceptions": [],
@@ -4504,7 +4504,7 @@
       ],
       "elements": 320,
       "buttons": 12,
-      "title": "Lịch · ClipNest"
+      "title": "Lịch · AutoReup"
     },
     "ai": {
       "exceptions": [],
@@ -4954,7 +4954,7 @@
       ],
       "elements": 231,
       "buttons": 10,
-      "title": "AI dịch · ClipNest"
+      "title": "AI dịch · AutoReup"
     }
   },
   "scenarios": {

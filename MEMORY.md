@@ -132,3 +132,10 @@ Người dùng gửi ảnh mẫu VietFlow Studio (dark navy, thanh bên có mô 
 - **How to apply:** muốn thêm phần nào của mẫu (preview + timeline, nhật ký xử lý, thông tin hệ thống) thì hỏi dữ liệu lấy từ đâu trước; chưa làm lại các trang con (Quy trình, Kho, Chỉnh sửa, Lịch) theo bố cục mẫu, chúng chỉ đổi màu và khung.
 
 - **Theme tối (13/10/2026):** người dùng chê bản navy/xanh "xanh quá, giống theme AI design". Đã đổi sang than chì trung tính + màu nhấn cam đất (`--btn` #bf5a35), bỏ gradient/glow/đổ bóng. Muốn đổi màu nhấn chỉ sửa `--primary`, `--primary-soft`, `--primary-text`, `--btn` ở `:root`. Tránh quay lại xanh dương/tím, gradient, hiệu ứng phát sáng.
+
+## Thương hiệu hiển thị là AutoReup (13/10/2026)
+
+Người dùng bảo "sửa Thương hiệu ClipNest thành AutoReup". Đã đổi chữ hiển thị trên giao diện: tiêu đề trang, thanh bên, mô tả, hộp Cài đặt, trang Kho/Lịch. **Giữ nguyên "ClipNest"** ở: tên nhóm dữ liệu (`platform === "ClipNest"`, thư mục `ClipNest/Thành phẩm`, `ClipNest/Đã xử lý`), khoá `localStorage` `clipnest-*`, tên repo/thư mục/mã, `README.md`, `docs/`, `AGENTS.md`.
+
+- **Why:** đổi tên nhóm dữ liệu hay khoá lưu trữ sẽ làm mất liên kết với thành phẩm và cài đặt đã có (cần migrate); người dùng chỉ yêu cầu thương hiệu.
+- **How to apply:** chữ mới hiển thị cho người dùng dùng "AutoReup". Muốn đổi cả tên nhóm Kho thì phải hỏi và viết migrate chỉ mục `index.json` + thư mục; tài liệu và README chưa đổi, hỏi trước khi sửa.

@@ -87,7 +87,7 @@ function renderLibrary() {
   const all = scoped();
   $("lib-summary").textContent = all.length ? `${summaryOf(all)}${all.length !== visibleItems().length ? ` · đang hiện ${visibleItems().length}` : ""}.` : "";
   $("lib-folder").textContent = lib.dir
-    ? `Thư mục lưu: ${lib.dir}/<Nền tảng>/<Kênh>/<tiêu đề>.mp4 (đổi gốc bằng biến môi trường LIBRARY_DIR). Xoá ở đây là xoá file thật; mục "File ClipNest đã tạo" bên dưới không đụng tới kho.`
+    ? `Thư mục lưu: ${lib.dir}/<Nền tảng>/<Kênh>/<tiêu đề>.mp4 (đổi gốc bằng biến môi trường LIBRARY_DIR). Xoá ở đây là xoá file thật; mục "File AutoReup đã tạo" bên dưới không đụng tới kho.`
     : "";
   const items = visibleItems();
   const root = $("lib-grid");
