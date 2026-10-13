@@ -66,7 +66,7 @@ STAGES = (
     Stage("transcript", "Lời gốc (phụ đề / nhận dạng giọng)", ("download",), ("src_lang",), _dub),
     Stage("translate", "Dịch", ("transcript",), ("langs", "genre", "style_note"), _dub),
     Stage("voice", "Lồng tiếng và trộn âm", ("translate",),
-          ("langs", "gender", "voices", "rate", "orig_volume", "duck", "vi_keep", "vi_default"), _dub),
+          ("langs", "gender", "voices", "rate", "orig_volume", "duck", "vi_keep", "vi_default"), _dub),   # kết quả: .voice/
     Stage("render", "Dựng video", ("voice",), ("burn_subs", "sub_style", "hard_subs", "hard_sub_lang", "cover"), _renders),
     Stage("edit", "Chỉnh sửa tự động", ("render", "download"), ("auto_edit",), _edits),
     Stage("qc", "Kiểm tra thành phẩm", ("render", "edit"), (), _renders),
@@ -220,5 +220,7 @@ def invalidate(item_id: str, key: str) -> list:
         lib.clear_cues(item_id)
     if "translate" in dropped:
         lib.clear_translations(item_id)
+    if "voice" in dropped:
+        lib.clear_voice(item_id)
     record(item_id, {k: None for k in dropped})
     return dropped

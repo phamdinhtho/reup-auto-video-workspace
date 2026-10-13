@@ -214,6 +214,71 @@ class TranslationCacheTest(LibraryCase):
             self.assertNotEqual(base, other)
 
 
+class VoiceCacheTest(LibraryCase):
+    def _files(self, with_m4a=True):
+        d = Path(self._tmp.name)
+        (d / "x.mp3").write_bytes(b"mp3")
+        if with_m4a:
+            (d / "x.m4a").write_bytes(b"m4a")
+        return d / "x.mp3", (d / "x.m4a" if with_m4a else None)
+
+    def test_roundtrip_next_to_the_video(self):
+        mp3, m4a = self._files()
+        self.assertIsNone(lib.get_voice("a1", "vi", "k"))
+        self.assertTrue(lib.save_voice("a1", "vi", "k", mp3, m4a))
+        self.assertTrue((self.root / "Bilibili/K/v.voice/vi.mp3").is_file())
+        got = lib.get_voice("a1", "vi", "k", need_m4a=True)
+        self.assertEqual((got["mp3"].read_bytes(), got["m4a"].read_bytes()), (b"mp3", b"m4a"))
+
+    def test_wrong_key_or_missing_m4a_is_a_miss(self):
+        mp3, _ = self._files(with_m4a=False)
+        lib.save_voice("a1", "vi", "k", mp3, None)
+        self.assertIsNone(lib.get_voice("a1", "vi", "k-khac"))
+        self.assertIsNotNone(lib.get_voice("a1", "vi", "k", need_m4a=False))
+        self.assertIsNone(lib.get_voice("a1", "vi", "k", need_m4a=True))
+        self.assertIsNone(lib.get_voice("a1", "en", "k"))
+
+    def test_bad_language_code_is_rejected(self):
+        mp3, m4a = self._files()
+        self.assertFalse(lib.save_voice("a1", "../x", "k", mp3, m4a))
+        self.assertIsNone(lib.get_voice("a1", "../x", "k"))
+
+    def test_resave_without_m4a_drops_the_old_m4a(self):
+        mp3, m4a = self._files()
+        lib.save_voice("a1", "vi", "k1", mp3, m4a)
+        lib.save_voice("a1", "vi", "k2", mp3, None)
+        self.assertFalse((self.root / "Bilibili/K/v.voice/vi.m4a").exists())
+
+    def test_clear_delete_and_invalidate_remove_the_directory(self):
+        mp3, m4a = self._files()
+        lib.save_voice("a1", "vi", "k", mp3, m4a)
+        self.assertTrue(lib.clear_voice("a1"))
+        self.assertFalse((self.root / "Bilibili/K/v.voice").exists())
+        lib.save_voice("a1", "vi", "k", mp3, m4a)
+        pipeline.invalidate("a1", "voice")
+        self.assertFalse((self.root / "Bilibili/K/v.voice").exists())
+        lib.save_voice("a1", "vi", "k", mp3, m4a)
+        self.assertTrue(lib.delete_item("a1"))
+        self.assertFalse((self.root / "Bilibili/K/v.voice").exists())
+
+    def test_invalidating_render_keeps_the_voice(self):
+        mp3, m4a = self._files()
+        lib.save_voice("a1", "vi", "k", mp3, m4a)
+        pipeline.invalidate("a1", "render")
+        self.assertIsNotNone(lib.get_voice("a1", "vi", "k", need_m4a=True))
+
+    def test_voice_key_follows_every_input_that_changes_the_sound(self):
+        base = dub._voice_key(["a"], "vi-VN-HoaiMyNeural", 0, 6.0, 0.0, True, None)
+        self.assertEqual(base, dub._voice_key(["a"], "vi-VN-HoaiMyNeural", 0, 6.0, 0.0, True, None))
+        for other in (dub._voice_key(["b"], "vi-VN-HoaiMyNeural", 0, 6.0, 0.0, True, None),
+                      dub._voice_key(["a"], "vi-VN-NamMinhNeural", 0, 6.0, 0.0, True, None),
+                      dub._voice_key(["a"], "vi-VN-HoaiMyNeural", 10, 6.0, 0.0, True, None),
+                      dub._voice_key(["a"], "vi-VN-HoaiMyNeural", 0, 7.0, 0.0, True, None),
+                      dub._voice_key(["a"], "vi-VN-HoaiMyNeural", 0, 6.0, 0.2, True, None),
+                      dub._voice_key(["a"], "vi-VN-HoaiMyNeural", 0, 6.0, 0.0, False, None)):
+            self.assertNotEqual(base, other)
+
+
 class MarkJobResultTest(LibraryCase):
     def _result(self, job: dict, **opt) -> dict:
         opts = WorkflowOptions(langs=["vi"], **opt)

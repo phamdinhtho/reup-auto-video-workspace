@@ -27,7 +27,7 @@ flowchart LR
 | `download` | Video nằm trong Kho | (theo file: mã và dung lượng) | file trong Kho |
 | `transcript` | Phụ đề YouTube hoặc nhận dạng giọng nói | `src_lang` | `<tiêu đề>.cues.json` |
 | `translate` | Dịch lời gốc sang từng ngôn ngữ | `langs`, `genre`, `style_note` | `<tiêu đề>.tr.json` |
-| `voice` | Đọc giọng, ghép theo mốc, trộn tiếng gốc/nhạc, chuẩn hoá âm lượng | `langs`, `gender`, `voices`, `rate`, `orig_volume`, `duck`, `vi_keep`, `vi_default` | (chưa có) |
+| `voice` | Đọc giọng, ghép theo mốc, trộn tiếng gốc/nhạc, chuẩn hoá âm lượng | `langs`, `gender`, `voices`, `rate`, `orig_volume`, `duck`, `vi_keep`, `vi_default` | `<tiêu đề>.voice/<ngôn ngữ>.mp3` và `.m4a` |
 | `render` | Che phụ đề cứng, in phụ đề mới, gắn các luồng tiếng | `burn_subs`, `sub_style`, `hard_subs`, `hard_sub_lang`, `cover` | (chưa có) |
 | `edit` | Khung hình 9:16, cắt, logo, watermark, che vùng | `auto_edit` | (chưa có) |
 | `qc` | Kiểm tra thành phẩm | (không có) | số đo trong kết quả tác vụ |
@@ -84,6 +84,8 @@ Mã công đoạn đã lưu trong chỉ mục thì **không đổi tên**.
 
 ## Còn thiếu
 
-- `voice`, `render`, `edit` chưa lưu kết quả trung gian để dùng lại: chạy lại từ `voice` hiện vẫn đọc giọng lại từ đầu
-  (nhưng không nhận dạng và không dịch lại). Đây là bước tiếp theo, làm lần lượt từng công đoạn.
+- `render` và `edit` chưa lưu kết quả trung gian: đổi tuỳ chọn dựng hay chỉnh sửa vẫn dựng lại video từ đầu (nhưng
+  không nhận dạng, không dịch, không đọc giọng lại). Bản tiếng đã đọc được lưu theo khoá băm của lời dịch + giọng +
+  tốc độ + trộn tiếng gốc, nên đổi tuỳ chọn dựng/chỉnh sửa/ảnh bìa không đụng tới nó; mỗi ngôn ngữ chiếm vài MB cạnh
+  video (xoá cùng mục Kho, hoặc "chạy lại từ bước Lồng tiếng").
 - Luồng chạy tay ở tab Quy trình (`flow.js`) chưa ghi trạng thái công đoạn, mới chỉ quy trình theo lịch.

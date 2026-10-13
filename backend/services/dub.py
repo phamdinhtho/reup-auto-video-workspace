@@ -313,6 +313,21 @@ def _normalize_loudness(wav: Path) -> None:
     out.unlink(missing_ok=True)
 
 
+def _voice_key(texts: list, voice: str, rate: int, total: float, orig_volume: float, duck: bool, orig_src) -> str:
+    """Khoá của một bản tiếng đã đọc và mix: băm của lời dịch, giọng, tốc độ, độ dài nền, trộn tiếng gốc (kèm nhận dạng
+    file tiếng gốc) và mức chuẩn hoá. Đổi bất kỳ thứ nào thì khoá đổi nên bản đã lưu tự không khớp."""
+    ident = None
+    if orig_src:
+        try:
+            st = Path(orig_src).stat()
+            ident = [Path(orig_src).name, st.st_size, int(st.st_mtime)]
+        except OSError:
+            ident = [str(orig_src)]
+    raw = json.dumps([texts, voice, rate, round(float(total), 2), round(float(orig_volume), 3), bool(duck), ident,
+                      LOUDNESS_TARGET, SAMPLE_RATE], ensure_ascii=False)
+    return hashlib.sha1(raw.encode("utf-8")).hexdigest()
+
+
 def _translation_key(texts: list, gcode: str, genre, note) -> str:
     """Khoá của một bản dịch đã lưu: băm của lời gốc, ngôn ngữ đích, thể loại và ghi chú dịch."""
     raw = json.dumps([gcode, genre or "", (note or "").strip(), texts], ensure_ascii=False)
@@ -460,51 +475,68 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                 if lib_item and not fell_back:      # lưu cạnh video: đổi giọng/dựng lại không phải dịch lại
                     library.save_translation(lib_item, lang, tr_key, texts)
             job["phase"] = "voice"
-            tdir = job_dir / f"tts_{lang}"
-            tdir.mkdir(exist_ok=True)
             voice_name = voice.split("-")[-1].replace("Neural", "")
-            step(lang, f"{label}: đang đọc bằng giọng {voice_name}", 0.15)
-            items = [(t, tdir / f"{i:04d}.mp3") for i, t in enumerate(texts)]
-            paths = asyncio.run(_tts_all(items, voice, job,
-                                         lambda f: step(lang, f"{label}: đang đọc bằng giọng {voice_name}", 0.15 + 0.65 * f), req.rate))
-            _check_cancel(job)
-            retry = [i for i, p in enumerate(paths) if not p and _speakable(texts[i])]
-            if retry:                               # edge-tts hay rớt lẻ tẻ: đọc lại một lượt những dòng lỗi trước khi tính là lỗi
-                again = asyncio.run(_tts_all([items[i] for i in retry], voice, job, lambda f: None, req.rate))
-                for i, p in zip(retry, again):
-                    paths[i] = p
-                _check_cancel(job)
-            failed, speakable = _tts_failures(texts, paths)
-            if failed > speakable * TTS_MAX_FAIL:
-                raise RuntimeError(f"{label}: {failed}/{speakable} dòng không đọc được bằng giọng {voice_name}, "
-                                   "video sẽ bị thiếu tiếng. Hãy chạy lại sau (dịch vụ đọc có thể đang tạm lỗi).")
-            if failed:
-                with lock:
-                    warnings.append(f"{label}: {failed}/{speakable} dòng không đọc được nên bị bỏ trống.")
-            step(lang, f"{label}: đang ghép vào mốc thời gian", 0.8)
-            pcm = _compose_track(cues, paths, total)
-            wav = job_dir / f"{lang}.wav"
-            _write_wav(wav, pcm)
-            if music is not None or req.orig_volume > 0.01:
-                step(lang, f"{label}: đang trộn nhạc nền và tiếng gốc", 0.85)
-                mixed = job_dir / f"{lang}.mix.wav"
-                src = (a or v)[0] if req.orig_volume > 0.01 else None
-                _mix_bed(wav, mixed, total, src, music[0] if music else None, req.orig_volume, req.music_volume, req.duck)
-                os.replace(mixed, wav)
-            if LOUDNESS_TARGET:
-                step(lang, f"{label}: đang chuẩn hoá âm lượng", 0.9)
-                _normalize_loudness(wav)
+            need_m4a = bool(req.mux_video or req.render)            # mp4 chứa luồng AAC nên cần thêm bản m4a để ghép
+            # Bản tiếng đã đọc và mix ở lần chạy trước (cùng lời dịch, giọng, tốc độ, tiếng gốc...) thì dùng lại, khỏi đọc lại.
+            # Có nhạc nền (file tải lên hết hạn) thì không lưu/dùng.
+            vkey = None
+            if lib_item and music is None:
+                orig_src = (a or v)[0] if req.orig_volume > 0.01 else None
+                vkey = _voice_key(texts, voice, req.rate, total, req.orig_volume, req.duck, orig_src)
+            cached = library.get_voice(lib_item, lang, vkey, need_m4a) if vkey else None
             mp3 = job_dir / f"{lang}.mp3"
-            subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", str(wav), "-c:a", "libmp3lame",
-                            "-q:a", "3", "-metadata", f"language={iso3}", "-metadata", f"title={base} ({label})", str(mp3)],
-                           check=True, capture_output=True)
-            m4a = None
-            if req.mux_video or req.render:         # mp4 chứa luồng AAC nên cần thêm bản m4a để ghép
-                m4a = job_dir / f"{lang}.m4a"
-                subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", str(wav), "-c:a", "aac",
-                                "-b:a", "128k", str(m4a)], check=True, capture_output=True)
-            wav.unlink(missing_ok=True)
-            shutil.rmtree(tdir, ignore_errors=True)
+            m4a = job_dir / f"{lang}.m4a" if need_m4a else None
+            if cached:
+                step(lang, f"{label}: dùng bản tiếng đã lưu", 0.9)
+                subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", str(cached["mp3"]), "-c", "copy",
+                                "-metadata", f"language={iso3}", "-metadata", f"title={base} ({label})", str(mp3)],
+                               check=True, capture_output=True)       # chép luồng, chỉ ghi lại thẻ tên theo tiêu đề hiện tại
+                if m4a is not None:
+                    shutil.copyfile(cached["m4a"], m4a)
+            else:
+                tdir = job_dir / f"tts_{lang}"
+                tdir.mkdir(exist_ok=True)
+                step(lang, f"{label}: đang đọc bằng giọng {voice_name}", 0.15)
+                items = [(t, tdir / f"{i:04d}.mp3") for i, t in enumerate(texts)]
+                paths = asyncio.run(_tts_all(items, voice, job,
+                                             lambda f: step(lang, f"{label}: đang đọc bằng giọng {voice_name}", 0.15 + 0.65 * f), req.rate))
+                _check_cancel(job)
+                retry = [i for i, p in enumerate(paths) if not p and _speakable(texts[i])]
+                if retry:                           # edge-tts hay rớt lẻ tẻ: đọc lại một lượt những dòng lỗi trước khi tính là lỗi
+                    again = asyncio.run(_tts_all([items[i] for i in retry], voice, job, lambda f: None, req.rate))
+                    for i, p in zip(retry, again):
+                        paths[i] = p
+                    _check_cancel(job)
+                failed, speakable = _tts_failures(texts, paths)
+                if failed > speakable * TTS_MAX_FAIL:
+                    raise RuntimeError(f"{label}: {failed}/{speakable} dòng không đọc được bằng giọng {voice_name}, "
+                                       "video sẽ bị thiếu tiếng. Hãy chạy lại sau (dịch vụ đọc có thể đang tạm lỗi).")
+                if failed:
+                    with lock:
+                        warnings.append(f"{label}: {failed}/{speakable} dòng không đọc được nên bị bỏ trống.")
+                step(lang, f"{label}: đang ghép vào mốc thời gian", 0.8)
+                pcm = _compose_track(cues, paths, total)
+                wav = job_dir / f"{lang}.wav"
+                _write_wav(wav, pcm)
+                if music is not None or req.orig_volume > 0.01:
+                    step(lang, f"{label}: đang trộn nhạc nền và tiếng gốc", 0.85)
+                    mixed = job_dir / f"{lang}.mix.wav"
+                    src = (a or v)[0] if req.orig_volume > 0.01 else None
+                    _mix_bed(wav, mixed, total, src, music[0] if music else None, req.orig_volume, req.music_volume, req.duck)
+                    os.replace(mixed, wav)
+                if LOUDNESS_TARGET:
+                    step(lang, f"{label}: đang chuẩn hoá âm lượng", 0.9)
+                    _normalize_loudness(wav)
+                subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", str(wav), "-c:a", "libmp3lame",
+                                "-q:a", "3", "-metadata", f"language={iso3}", "-metadata", f"title={base} ({label})", str(mp3)],
+                               check=True, capture_output=True)
+                if m4a is not None:
+                    subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", str(wav), "-c:a", "aac",
+                                    "-b:a", "128k", str(m4a)], check=True, capture_output=True)
+                wav.unlink(missing_ok=True)
+                shutil.rmtree(tdir, ignore_errors=True)
+                if vkey and not failed:             # đọc đủ mọi dòng mới lưu (bản thiếu dòng sẽ được thử lại ở lần sau)
+                    library.save_voice(lib_item, lang, vkey, mp3, m4a)
             srt = job_dir / f"{lang}.srt"
             srt.write_text("\n".join(f"{i + 1}\n{_srt_time(c[0])} --> {_srt_time(c[0] + c[1])}\n{t}\n"
                                      for i, (c, t) in enumerate(zip(cues, texts))), encoding="utf-8")

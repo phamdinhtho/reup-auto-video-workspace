@@ -464,6 +464,88 @@ def clear_translations(item_id: str) -> bool:
     return True
 
 
+_LANG_RE = re.compile(r"^[A-Za-z]{2,3}(-[A-Za-z]{2,4})?$")
+
+
+def _voice_dir(item: dict) -> Path | None:
+    """Thư mục bản tiếng đã đọc và mix của một mục (<tiêu đề>.voice/), nằm cạnh video."""
+    rel = item.get("voice_rel")
+    if not rel:
+        return None
+    p = LIBRARY_DIR / rel
+    return p if _inside(p) and p.is_dir() else None
+
+
+def get_voice(item_id: str, lang: str, key: str, need_m4a: bool = False) -> dict | None:
+    """Bản tiếng đã đọc và mix của một ngôn ngữ nếu đúng `key` (băm của lời dịch, giọng, tốc độ, trộn tiếng gốc...):
+    {"mp3": Path, "m4a": Path | None}. Thiếu file, sai key, hay cần m4a mà chưa có thì None. Không bao giờ dùng bản của
+    nội dung khác vì key đổi theo mọi đầu vào làm đổi tiếng."""
+    if not _LANG_RE.match(lang or ""):
+        return None
+    item = get_item(item_id)
+    d = _voice_dir(item) if item else None
+    if d is None:
+        return None
+    try:
+        meta = json.loads((d / f"{lang}.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    mp3, m4a = d / f"{lang}.mp3", d / f"{lang}.m4a"
+    if not isinstance(meta, dict) or meta.get("key") != key or not mp3.is_file() or (need_m4a and not m4a.is_file()):
+        return None
+    return {"mp3": mp3, "m4a": m4a if m4a.is_file() else None}
+
+
+def save_voice(item_id: str, lang: str, key: str, mp3: Path, m4a: Path | None) -> bool:
+    """Lưu bản tiếng của một ngôn ngữ cạnh video (chép file, vì thư mục tác vụ sẽ bị dọn). Lỗi ghi file chỉ trả False."""
+    if not LIBRARY_ENABLED or not _LANG_RE.match(lang or ""):
+        return False
+    try:
+        with _index_lock:
+            items = _load_index()
+            item = next((i for i in items if i.get("id") == item_id), None)
+            if not item or not item.get("rel"):
+                return False
+            d = _file_path(item).with_suffix(".voice")
+            if not _inside(d):
+                return False
+            d.mkdir(parents=True, exist_ok=True)
+            for name, src in ((f"{lang}.mp3", mp3), (f"{lang}.m4a", m4a)):
+                dst = d / name
+                if src is None:
+                    dst.unlink(missing_ok=True)                  # không có m4a thì bỏ bản cũ để khỏi nhầm với key mới
+                    continue
+                tmp = d / (name + ".tmp")
+                shutil.copyfile(src, tmp)
+                os.replace(tmp, dst)
+            meta = d / f"{lang}.json"
+            tmp = d / f"{lang}.json.tmp"
+            tmp.write_text(json.dumps({"key": key, "saved_at": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime())}), encoding="utf-8")
+            os.replace(tmp, meta)
+            item["voice_rel"] = d.relative_to(LIBRARY_DIR).as_posix()
+            _save_index(items)
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def clear_voice(item_id: str) -> bool:
+    """Xoá mọi bản tiếng đã lưu của một mục (bắt đọc giọng lại từ đầu)."""
+    if not LIBRARY_ENABLED:
+        return False
+    with _index_lock:
+        items = _load_index()
+        item = next((i for i in items if i.get("id") == item_id), None)
+        if not item or not item.get("voice_rel"):
+            return False
+        d = _voice_dir(item)
+        if d is not None:
+            shutil.rmtree(d, ignore_errors=True)
+        item.pop("voice_rel", None)
+        _save_index(items)
+    return True
+
+
 def _public_publish(item: dict) -> dict | None:
     p = item.get("publish")
     if not isinstance(p, dict) or p.get("status") not in PUBLISH_STATUSES:
@@ -696,6 +778,9 @@ def delete_item(item_id: str) -> bool:
                     p.unlink()
                 except OSError:
                     pass
+        vdir = _voice_dir(item)
+        if vdir is not None:
+            shutil.rmtree(vdir, ignore_errors=True)
         _prune_empty_dirs(_file_path(item).parent)
         _save_index([i for i in items if i.get("id") != item_id])
     return True
