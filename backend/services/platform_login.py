@@ -35,6 +35,8 @@ LOGIN_TIMEOUT = 600        # giây chờ người dùng đăng nhập xong
 POLL_SECONDS = 2.0
 REFRESH_PAGES = {"Bilibili": "https://www.bilibili.com/", "Douyin": "https://www.douyin.com/", "TikTok": "https://www.tiktok.com/"}
 REFRESH_SETTLE = 6.0        # giây để trang chạy script và gia hạn cookie trước khi đọc
+SETTLE_SECONDS = 10         # giây chờ trang ghi nốt trạng thái đăng nhập (refresh_token) trước khi đóng cửa sổ
+TOKEN_KEY = "ac_time_value"  # khoá localStorage chứa refresh_token của Bilibili (cần để Bilibili gia hạn cookie)
 AUTO_REFRESH = os.environ.get("LOGIN_AUTO_REFRESH", "1") != "0"
 AUTO_INTERVAL = 6 * 3600    # giây giữa hai lần kiểm tra tự làm mới
 AUTO_FIRST_DELAY = 120      # giây sau khi khởi động mới kiểm tra lần đầu
@@ -105,6 +107,50 @@ def poll_until_logged_in(get_cookies, alive, cancelled, platform: str, timeout: 
     return None
 
 
+def _attach_page(cdp):
+    """Gắn vào tab đầu tiên của trình duyệt; trả sessionId hoặc None."""
+    try:
+        page = next(t for t in cdp.call("Target.getTargets").get("targetInfos") or [] if t.get("type") == "page")
+        return cdp.call("Target.attachToTarget", {"targetId": page["targetId"], "flatten": True})["sessionId"]
+    except Exception:
+        return None
+
+
+def _has_token(cdp, sid) -> bool:
+    """Trang hiện tại có refresh_token của Bilibili trong localStorage không (chỉ trả đúng/sai, không đọc giá trị)."""
+    try:
+        r = cdp.call("Runtime.evaluate", {"expression": f"!!localStorage.getItem('{TOKEN_KEY}')", "returnByValue": True},
+                     session=sid, timeout=10)
+        return (r.get("result") or {}).get("value") is True
+    except Exception:
+        return False
+
+
+def settle(cdp, platform: str, sleep=time.sleep, seconds: int = SETTLE_SECONDS) -> bool:
+    """Sau khi đăng nhập xong: ở lại trang một lúc để trang ghi nốt trạng thái (Bilibili lưu refresh_token vào
+    localStorage sau khi báo thành công), rồi về trang chủ nền tảng và chờ tiếp. Trả True nếu thấy refresh_token
+    (chỉ có ý nghĩa với Bilibili; nền tảng khác luôn True). Đóng cửa sổ ngay lúc vừa thấy cookie sẽ làm mất bước này."""
+    sid = _attach_page(cdp)
+    if sid is None:
+        return platform != "Bilibili"
+    if platform != "Bilibili":
+        sleep(3)
+        return True
+    for _ in range(seconds):
+        if _has_token(cdp, sid):
+            return True
+        sleep(1)
+    try:
+        cdp.call("Page.navigate", {"url": REFRESH_PAGES[platform]}, session=sid, timeout=30)
+    except Exception:
+        return False
+    for _ in range(seconds):
+        sleep(1)
+        if _has_token(cdp, sid):
+            return True
+    return False
+
+
 def _run(platform: str) -> None:
     exe = bb.find_browser()
     profile = LOGIN_ROOT / platform.lower()
@@ -131,9 +177,19 @@ def _run(platform: str) -> None:
             _set("failed", "Đã huỷ." if _cancel.is_set() else
                  "Chưa đăng nhập: cửa sổ đã đóng hoặc hết thời gian chờ (10 phút). Bấm nút để thử lại.")
             return
+        _set("waiting", "Đã đăng nhập, đang chờ trang ghi nốt phiên (vài giây), xin đừng đóng cửa sổ...")
+        has_token = settle(cdp, platform)
+        try:
+            fresh = cdp.call("Storage.getCookies", timeout=10).get("cookies") or []
+            if has_login(fresh, platform):
+                cookies = fresh                     # đọc lại sau khi trang ổn định: đủ cookie hơn
+        except Exception:
+            pass
         result = ck.import_cookies(to_netscape(cookies, platform))
         n = (result.get("imported") or {}).get(platform, 0)
-        _set("done", f"Đã lưu {n} cookie {platform}. Cửa sổ đăng nhập sẽ tự đóng.", n)
+        note = "" if has_token else (" Chưa thấy refresh_token nên Bilibili có thể bắt đăng nhập lại sau khoảng 1 ngày."
+                                     if platform == "Bilibili" else "")
+        _set("done", f"Đã lưu {n} cookie {platform}.{note} Cửa sổ đăng nhập sẽ tự đóng.", n)
     except HTTPException as e:
         _set("failed", str(e.detail))
     except Exception as e:
@@ -188,6 +244,8 @@ def refresh(platform: str) -> dict:
         cdp = bb._CDP(f"ws://127.0.0.1:{port}{path}")
         time.sleep(REFRESH_SETTLE)
         cookies = cdp.call("Storage.getCookies", timeout=10).get("cookies") or []
+        sid = _attach_page(cdp)
+        missing_token = name == "Bilibili" and sid is not None and not _has_token(cdp, sid)
     except HTTPException:
         raise
     except Exception as e:
@@ -210,6 +268,9 @@ def refresh(platform: str) -> dict:
                 "message": f"Phiên đăng nhập {name} đã hết hạn. Hãy bấm Đăng nhập lại (nên dùng tài khoản phụ)."}
     result = ck.import_cookies(to_netscape(cookies, name))
     n = (result.get("imported") or {}).get(name, 0)
+    if missing_token:
+        return {"refreshed": True, "message": f"Đã đọc lại {n} cookie {name}, nhưng phiên thiếu refresh_token nên "
+                                              "Bilibili không gia hạn được: hãy Đăng nhập lại một lần (đợi tới khi cửa sổ tự đóng)."}
     return {"refreshed": True, "message": f"Đã làm mới {n} cookie {name}."}
 
 

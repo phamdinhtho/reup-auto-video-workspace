@@ -156,5 +156,68 @@ class RefreshTest(Env):
         self.assertEqual(list(out), ["Bilibili"])
 
 
+class _PageCDP:
+    """CDP giả có một tab; `token_after` = số lần hỏi localStorage trước khi refresh_token xuất hiện (None: không bao giờ)."""
+
+    def __init__(self, token_after=None):
+        self.token_after = token_after
+        self.asked = 0
+        self.navigated = []
+
+    def call(self, method, params=None, session=None, timeout=30):
+        if method == "Target.getTargets":
+            return {"targetInfos": [{"type": "page", "targetId": "t1"}]}
+        if method == "Target.attachToTarget":
+            return {"sessionId": "s1"}
+        if method == "Page.navigate":
+            self.navigated.append(params["url"])
+            return {}
+        if method == "Runtime.evaluate":
+            self.asked += 1
+            ok = self.token_after is not None and self.asked > self.token_after
+            return {"result": {"value": ok}}
+        return {}
+
+
+class SettleTest(unittest.TestCase):
+    def test_waits_on_the_page_until_the_refresh_token_appears(self):
+        cdp = _PageCDP(token_after=3)
+        self.assertTrue(pl.settle(cdp, "Bilibili", sleep=lambda s: None))
+        self.assertEqual(cdp.navigated, [])                    # chưa cần về trang chủ
+
+    def test_goes_home_and_waits_again_if_it_does_not_show_up(self):
+        cdp = _PageCDP(token_after=pl.SETTLE_SECONDS + 2)
+        self.assertTrue(pl.settle(cdp, "Bilibili", sleep=lambda s: None))
+        self.assertEqual(cdp.navigated, [pl.REFRESH_PAGES["Bilibili"]])
+
+    def test_reports_missing_token(self):
+        cdp = _PageCDP(token_after=None)
+        self.assertFalse(pl.settle(cdp, "Bilibili", sleep=lambda s: None))
+
+    def test_other_platforms_have_no_token_requirement(self):
+        self.assertTrue(pl.settle(_PageCDP(), "Douyin", sleep=lambda s: None))
+
+
+class RefreshMissingTokenTest(Env):
+    def test_message_tells_user_to_log_in_again(self):
+        (self.login / "bilibili").mkdir()
+        cdp = _PageCDP(token_after=None)
+        cookies = [{"name": "SESSDATA", "value": "S", "domain": ".bilibili.com", "path": "/", "expires": 9999999999}]
+        orig = cdp.call
+
+        def call(method, params=None, session=None, timeout=30):
+            return {"cookies": cookies} if method == "Storage.getCookies" else orig(method, params, session, timeout)
+
+        cdp.call = call
+        cdp.close = lambda: None
+        with mock.patch.object(pl.bb, "find_browser", return_value="edge.exe"), \
+                mock.patch.object(pl.subprocess, "Popen", return_value=_Proc()), \
+                mock.patch.object(pl.bb, "_read_port", return_value=(9222, "/x")), \
+                mock.patch.object(pl.bb, "_CDP", return_value=cdp), \
+                mock.patch.object(pl.time, "sleep"):
+            out = pl.refresh("Bilibili")
+        self.assertTrue(out["refreshed"])
+        self.assertIn("Đăng nhập lại", out["message"])
+
 if __name__ == "__main__":
     unittest.main()
