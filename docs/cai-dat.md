@@ -115,9 +115,10 @@ Xuất cookie bằng một tiện ích như "Get cookies.txt LOCALLY" (định d
 | Cách | Dùng khi | Thiết lập |
 |---|---|---|
 | Biến môi trường `COOKIES_YOUTUBE`, `COOKIES_DOUYIN`, `COOKIES_TIKTOK`, `COOKIES_FACEBOOK` | Không muốn để file | Đặt nội dung cookies.txt vào biến môi trường khi chạy (có thể viết một dòng, dùng `\n` thay dòng mới) |
+| **Đăng nhập bằng cửa sổ riêng** (Bilibili, Douyin, TikTok): nút bánh răng → "Cookie đăng nhập" → bấm **Đăng nhập** ở hàng nền tảng | Không muốn cài tiện ích xuất cookie | AutoReup mở một cửa sổ Edge/Chrome riêng (hồ sơ `data/login/<nền tảng>/`, không đụng trình duyệt của bạn); bạn đăng nhập (quét QR cũng được), cookie được lấy qua DevTools và lưu vào `cookies/<nền tảng>.txt`. Dùng **tài khoản phụ** |
 | **Nhập trên giao diện**: nút bánh răng → "Cookie đăng nhập" → chọn một file cookies.txt chung | Dễ nhất, không phải sửa file | AutoReup tự tách theo nền tảng và ghi vào `cookies/<nền tảng>.txt` (quyền 600); chỉ nhận cookie của YouTube (kèm google.com), TikTok, Facebook, Douyin, Bilibili, bỏ cookie trang khác. Nhập lại sẽ ghi đè cookie của các nền tảng có trong file, có nút Xoá từng nền tảng. Biến môi trường vẫn được ưu tiên hơn file |
 | File `cookies/<nền tảng>.txt` (chữ thường, ví dụ `cookies/youtube.txt`) | Cách thông dụng nhất | Đặt file vào thư mục `cookies/` (đã nằm trong `.gitignore`) |
-| `COOKIES_FROM_BROWSER=chrome` | Muốn khỏi xuất file | Đọc thẳng từ Chrome đã đăng nhập |
+| `COOKIES_FROM_BROWSER=chrome` | Muốn khỏi xuất file | Đọc thẳng từ Chrome đã đăng nhập. **Thường không dùng được trên Windows** với Chrome/Edge mới (cookie mã hoá gắn ứng dụng, file bị khoá khi trình duyệt mở); Firefox thì được |
 
 Lưu ý an toàn:
 - Cookie tương đương quyền đăng nhập tài khoản. Chỉ dùng **tài khoản phụ**, không dùng tài khoản chính.

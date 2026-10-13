@@ -163,12 +163,14 @@
 
     <section class="set-sec">
       <h4>Cookie đăng nhập</h4>
-      <div class="hint">Cần cho YouTube ("xác minh không phải bot") và Douyin. Chọn <b>một</b> file cookies.txt (định dạng Netscape, xuất bằng tiện ích như Get cookies.txt LOCALLY), AutoReup tự tách theo nền tảng. Cookie chỉ nằm trên máy này, không gửi đi đâu. Chỉ dùng <b>tài khoản phụ</b>.</div>
+      <div class="hint">Cần cho YouTube ("xác minh không phải bot") và Douyin. Chọn <b>một</b> file cookies.txt (định dạng Netscape, xuất bằng tiện ích như Get cookies.txt LOCALLY), AutoReup tự tách theo nền tảng. Cookie chỉ nằm trên máy này, không gửi đi đâu. Chỉ dùng <b>tài khoản phụ</b>. Với Bilibili, Douyin, TikTok có thể bấm <b>Đăng nhập</b> ở từng hàng bên dưới: AutoReup mở một cửa sổ trình duyệt riêng để bạn đăng nhập, rồi tự lấy cookie.</div>
       <div class="set-actions">
         <label class="btn secondary small" for="ck-file">Chọn file cookies.txt</label>
         <input id="ck-file" type="file" accept=".txt,text/plain" hidden>
+        <button id="ck-login-cancel" class="btn secondary small" type="button" hidden>Huỷ đăng nhập</button>
       </div>
       <div id="ck-note" class="hint" aria-live="polite"></div>
+      <div id="ck-login-note" class="hint" aria-live="polite"></div>
       <div id="ck-list" class="dd-list"></div>
     </section>
 

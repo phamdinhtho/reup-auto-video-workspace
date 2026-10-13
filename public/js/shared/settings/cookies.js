@@ -2,6 +2,9 @@
 /* ----- Cookie đăng nhập: nhập một file cookies.txt, server tách theo nền tảng (xem backend/services/cookies.py) ----- */
 const COOKIE_SOURCE = { file: "đang dùng file đã nhập", env: "đang dùng biến môi trường", browser: "đang đọc từ trình duyệt" };
 
+let loginSupported = [];      // nền tảng có thể đăng nhập bằng cửa sổ riêng (server báo)
+let loginWaiting = false;
+
 function renderCookies(d) {
   const list = $("ck-list");
   list.textContent = "";
@@ -20,6 +23,16 @@ function renderCookies(d) {
       state.textContent = "chưa có";
     }
     row.append(name, state);
+    if (loginSupported.includes(p.platform)) {
+      const login = document.createElement("button");
+      login.type = "button";
+      login.className = "btn small ck-login";
+      login.textContent = p.file ? "Đăng nhập lại" : "Đăng nhập";
+      login.title = `Mở một cửa sổ trình duyệt riêng của AutoReup để bạn đăng nhập ${p.platform}; cookie được lấy và lưu tự động`;
+      login.disabled = loginWaiting;
+      login.addEventListener("click", () => startLogin(p.platform));
+      row.appendChild(login);
+    }
     if (p.file) {
       const del = document.createElement("button");
       del.type = "button";
@@ -34,8 +47,14 @@ function renderCookies(d) {
 
 async function loadCookies() {
   try {
-    const res = await fetch("/api/cookies");
+    const [res, lg] = await Promise.all([fetch("/api/cookies"), fetch("/api/cookies/login").catch(() => null)]);
     if (!res.ok) throw new Error();
+    if (lg && lg.ok) {
+      const s = await lg.json().catch(() => ({}));
+      loginSupported = s.supported || [];
+      loginWaiting = s.state === "waiting";
+      if (loginWaiting) pollLogin();
+    }
     renderCookies(await res.json());
   } catch {
     $("ck-note").textContent = "Không đọc được trạng thái cookie.";
@@ -54,6 +73,55 @@ async function deleteCookies(platform) {
     $("ck-note").textContent = e.message;
   }
 }
+
+/* ----- Đăng nhập bằng cửa sổ riêng: server mở Edge/Chrome, lấy cookie qua DevTools khi đăng nhập xong ----- */
+let loginTimer = null;
+
+function renderLogin(s) {
+  loginSupported = s.supported || loginSupported;
+  loginWaiting = s.state === "waiting";
+  for (const btn of document.querySelectorAll("#ck-list .ck-login")) btn.disabled = loginWaiting;
+  $("ck-login-cancel").hidden = !loginWaiting;
+  $("ck-login-note").textContent = s.state === "idle" ? "" : s.message || "";
+}
+
+async function pollLogin() {
+  clearTimeout(loginTimer);
+  let s;
+  try {
+    const res = await fetch("/api/cookies/login");
+    s = await res.json();
+    if (!res.ok) throw new Error();
+  } catch {
+    $("ck-login-note").textContent = "Mất kết nối với máy chủ.";
+    loginWaiting = false;
+    return;
+  }
+  renderLogin(s);
+  if (s.state === "waiting") {
+    loginTimer = setTimeout(pollLogin, 2000);
+  } else if (s.state === "done") {
+    loadCookies();   // hiện số cookie vừa lưu
+  }
+}
+
+async function startLogin(platform) {
+  $("ck-login-note").textContent = "Đang mở cửa sổ đăng nhập...";
+  try {
+    const res = await fetch(`/api/cookies/login/${encodeURIComponent(platform)}`, { method: "POST" });
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(typeof d.detail === "string" ? d.detail : "Không mở được cửa sổ đăng nhập");
+    renderLogin(d);
+    pollLogin();
+  } catch (e) {
+    $("ck-login-note").textContent = e.message;
+  }
+}
+
+$("ck-login-cancel").addEventListener("click", async () => {
+  try { await fetch("/api/cookies/login", { method: "DELETE" }); } catch {}
+  pollLogin();
+});
 
 $("ck-file").addEventListener("change", async () => {
   const input = $("ck-file");

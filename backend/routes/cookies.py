@@ -4,6 +4,7 @@ from fastapi import APIRouter
 
 from backend.schemas import CookieImport
 from backend.services import cookies as ck
+from backend.services import platform_login
 
 
 router = APIRouter()
@@ -17,6 +18,24 @@ async def api_cookies_status():
 @router.post("/api/cookies")
 async def api_cookies_import(req: CookieImport):
     return ck.import_cookies(req.text)
+
+
+@router.get("/api/cookies/login")
+async def api_login_status():
+    """Trạng thái cửa sổ đăng nhập riêng (idle | waiting | done | failed) kèm nền tảng đang đăng nhập và danh sách nền
+    tảng hỗ trợ. Chỉ chữ và số lượng cookie, không có giá trị cookie."""
+    return {**platform_login.status(), "supported": platform_login.supported()}
+
+
+@router.post("/api/cookies/login/{platform}")
+async def api_login_start(platform: str):
+    """Mở cửa sổ trình duyệt riêng để đăng nhập `platform`; cookie được lấy và lưu tự động khi đăng nhập xong."""
+    return {**platform_login.start(platform), "supported": platform_login.supported()}
+
+
+@router.delete("/api/cookies/login")
+async def api_login_cancel():
+    return {**platform_login.cancel(), "supported": platform_login.supported()}
 
 
 @router.delete("/api/cookies/{platform}")
