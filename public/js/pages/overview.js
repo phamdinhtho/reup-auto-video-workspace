@@ -1,7 +1,8 @@
-/* Trang Tổng quan: trung tâm Thu thập (dán link, Tải video, Khám phá, Kênh đã lưu), số liệu, việc đang chạy của lịch và các quy trình,
-   video mới trong Kho và lối tắt tới các công cụ xử lý. */
+/* Trang Tổng quan: dải công đoạn của quy trình chuẩn cho video đang theo dõi, hàng đợi xử lý, trung tâm Thu thập
+   (dán link, Tải video, Khám phá, Kênh đã lưu), số liệu, việc đang chạy của lịch và các quy trình, video mới trong Kho
+   và lối tắt tới các công cụ xử lý. */
 
-const ov = { lib: null, sch: null, profiles: null, wf: null, timer: null };
+const ov = { lib: null, sch: null, profiles: null, wf: null, timer: null, focus: null, stages: null };
 
 const OV_TOOLS = [
   ["flow.html", "ui-flow", "Quy trình", "Dịch, lồng tiếng và phụ đề nhiều ngôn ngữ."],
@@ -23,6 +24,7 @@ async function ovFetch(url) {
 async function ovLoad() {
   [ov.lib, ov.sch, ov.profiles, ov.wf] = await Promise.all([ovFetch("/api/library"), ovFetch("/api/schedule"), ovFetch("/api/profiles"), ovFetch("/api/workflows")]);
   renderOverview();
+  ovLoadStages();
   clearTimeout(ov.timer);
   const running = (ov.sch && ov.sch.current && ov.sch.current.status === "running")
     || (ov.lib && ((ov.lib.jobs || []).length || (ov.lib.crawls || []).length))
@@ -210,7 +212,135 @@ function renderTools() {
   }
 }
 
+// ---------- Quy trình chuẩn: dải 9 công đoạn + video đang theo dõi + hàng đợi ----------
+// Tên ngắn cho dải công đoạn (khoá khớp STAGES ở backend/services/pipeline.py; khoá lạ thì dùng nhãn của server)
+const OV_STAGE_SHORT = {
+  download: ["Tải về", "ui-download"], transcript: ["Lời gốc", "ui-captions"], translate: ["Dịch", "ui-globe"],
+  voice: ["Lồng tiếng", "ui-mic"], render: ["Dựng video", "ui-film"], edit: ["Chỉnh sửa", "ui-scissors"],
+  qc: ["Kiểm tra", "ui-eye"], cover: ["Ảnh bìa", "ui-image"], publish: ["Gửi Studio", "ui-upload"],
+};
+const OV_STATE_TEXT = { done: "Hoàn thành", running: "Đang xử lý", pending: "Chờ xử lý", failed: "Lỗi", stale: "Cần làm lại", off: "Không dùng" };
+const OV_FLOW_TEXT = { none: "Chưa xử lý", running: "Đang xử lý", paused: "Tạm dừng", done: "Hoàn thành", error: "Lỗi" };
+const ovFlow = (i) => (i.flow && i.flow.status) || "none";
+
+// Video đang theo dõi: đang chạy → tạm dừng → lỗi → xong → video gốc mới nhất của Kho
+function ovFocus() {
+  const src = ((ov.lib && ov.lib.items) || []).filter((i) => !i.missing && !i.product && i.platform !== "ClipNest");
+  for (const st of ["running", "paused", "error", "done"]) {
+    const hit = src.find((i) => ovFlow(i) === st);
+    if (hit) return hit;
+  }
+  return src[0] || null;
+}
+
+async function ovLoadStages() {
+  const item = ovFocus();
+  ov.focus = item;
+  ov.stages = null;
+  if (item) {
+    const d = await ovFetch(`/api/library/${encodeURIComponent(item.id)}/stages`);
+    // Chỉ nhận kết quả nếu video đang theo dõi chưa đổi trong lúc chờ
+    if (d && ov.focus === item) ov.stages = d.stages || [];
+  }
+  renderPipeline();
+  renderCurrent();
+}
+
+function renderPipeline() {
+  const box = $("ov-pipeline");
+  box.textContent = "";
+  const stages = ov.stages || Object.keys(OV_STAGE_SHORT).map((key) => ({ key, label: OV_STAGE_SHORT[key][0], state: "pending" }));
+  stages.forEach((s, n) => {
+    const [name, icon] = OV_STAGE_SHORT[s.key] || [s.label, "ui-flow"];
+    const li = document.createElement("li");
+    li.className = "pipe-step";
+    li.dataset.state = s.state;
+    const badge = document.createElement("span");
+    badge.className = "pipe-ico";
+    badge.appendChild(iconEl(s.state === "done" ? "ui-check" : s.state === "failed" ? "ui-alert" : icon));
+    const t = document.createElement("span");
+    t.className = "pipe-t";
+    t.append(ovText("b", `${n + 1}. ${name}`), ovText("small", OV_STATE_TEXT[s.state] || s.state));
+    li.title = s.label + (s.error ? ": " + s.error : "");
+    li.append(badge, t);
+    box.appendChild(li);
+  });
+}
+
+function renderCurrent() {
+  const cur = $("ov-current");
+  const steps = $("ov-steps");
+  cur.textContent = "";
+  steps.textContent = "";
+  const item = ov.focus;
+  if (!item) {
+    cur.appendChild(ovText("div", ov.lib ? "Kho chưa có video. Dán link ở dưới để bắt đầu." : "Kho đang tắt hoặc không đọc được.", "ov-empty"));
+    return;
+  }
+  const th = document.createElement("div");
+  th.className = "ov-cur-th";
+  if (item.has_thumb) {
+    const img = document.createElement("img");
+    img.alt = "";
+    img.src = `/api/library/${item.id}/thumb`;
+    th.appendChild(img);
+  }
+  const info = document.createElement("div");
+  info.className = "ov-cur-info";
+  const a = document.createElement("a");
+  a.href = "library.html?open=" + encodeURIComponent(item.id);
+  a.className = "ov-cur-t";
+  a.textContent = item.title || "(Không có tiêu đề)";
+  const st = ovFlow(item);
+  info.append(a, ovText("span", [item.platform, item.channel, item.duration ? formatDuration(item.duration) : ""].filter(Boolean).join(" · "), "hint"),
+              stateBadge(st, OV_FLOW_TEXT[st] || st));
+  const stages = (ov.stages || []).filter((s) => s.state !== "off");
+  const done = stages.filter((s) => s.state === "done").length;
+  const pct = stages.length ? Math.round((done / stages.length) * 100) : 0;
+  const bar = document.createElement("div");
+  bar.className = "ov-bar";
+  bar.setAttribute("role", "progressbar");
+  bar.setAttribute("aria-valuenow", String(pct));
+  bar.setAttribute("aria-valuemin", "0");
+  bar.setAttribute("aria-valuemax", "100");
+  const fill = document.createElement("div");
+  fill.style.width = pct + "%";
+  bar.appendChild(fill);
+  const row = ovText("div", stages.length ? `Tiến độ ${done}/${stages.length} công đoạn` : "Chưa có công đoạn nào được ghi nhận", "ov-bar-l");
+  if (stages.length) row.appendChild(ovText("b", pct + "%"));
+  cur.append(th, info, bar, row);
+  for (const s of ov.stages || []) {
+    const li = document.createElement("li");
+    li.dataset.state = s.state;
+    li.append(ovText("span", s.label), ovText("small", OV_STATE_TEXT[s.state] || s.state));
+    steps.appendChild(li);
+  }
+}
+
+function renderQueue() {
+  const box = $("ov-queue");
+  box.textContent = "";
+  const todo = ((ov.lib && ov.lib.items) || []).filter((i) => !i.missing && !i.product && i.platform !== "ClipNest" && ovFlow(i) !== "done");
+  // đang chạy lên trước, rồi tạm dừng/lỗi, rồi chưa xử lý
+  const rank = { running: 0, paused: 1, error: 2, none: 3 };
+  todo.sort((a, b) => (rank[ovFlow(a)] ?? 4) - (rank[ovFlow(b)] ?? 4));
+  if (!todo.length) {
+    box.appendChild(ovText("div", ov.lib ? "Không có video nào đang chờ xử lý." : "Kho đang tắt hoặc không đọc được.", "ov-empty"));
+    return;
+  }
+  for (const i of todo.slice(0, 6)) {
+    const a = document.createElement("a");
+    a.className = "ov-q-row";
+    a.href = "library.html?open=" + encodeURIComponent(i.id);
+    const st = ovFlow(i);
+    a.append(ovText("span", i.title || "(Không có tiêu đề)", "ov-q-t"), ovText("span", i.channel || i.platform || "", "hint ov-q-c"), stateBadge(st, OV_FLOW_TEXT[st] || st));
+    box.appendChild(a);
+  }
+  if (todo.length > 6) box.appendChild(ovText("div", `và ${todo.length - 6} video khác`, "hint ov-q-more"));
+}
+
 function renderOverview() {
+  renderQueue();
   renderHero();
   renderStats();
   renderRunning();

@@ -123,3 +123,10 @@ Người dùng nhờ đánh giá pipeline A → video mới đăng nền tảng 
 
 - **Why:** trước đây video thiếu giọng vẫn báo "xong", quy trình theo lịch không ra được 9:16 dù đích là Reels/Shorts, âm lượng lệch giữa các video, metadata nguồn đi theo file. Thử thật: client YouTube không cần JS vẫn chạy (chưa lỗi), nhưng đó là đường dự phòng sắp bị bỏ. Máy Windows đo được: i3-10100, 24 GB RAM, UHD 630 (ffmpeg Gyan full có `h264_qsv`, `librubberband`, `libass`, `loudnorm`).
 - **How to apply:** các việc còn lại theo thứ tự đã đề xuất. **Gói 2:** whisper.cpp thêm `--vad`/`-bs 1 -bo 1`/`-sns`/`-mc 0` và bỏ lượt `-dl` riêng, lưu transcript (cues) theo mục Kho để chạy lại không nhận dạng lại, ghép tiếng bằng numpy thay vì mỗi dòng một ffmpeg, `h264_qsv` có fallback, QC đầu ra (thời lượng, `silencedetect`). **Gói 3:** tách giọng bằng `audio-separator[cpu]` (tuỳ chọn, chưa đo tốc độ), `rubberband` thay `atempo` (trần 1,8x hiện quá gấp), dịch theo ngân sách thời lượng. Thử A/B `sherpa-onnx` + SenseVoice cho tiếng Trung trước khi đổi ASR (chưa có số đo). Không đề xuất kỹ thuật né nhận diện bản quyền (lật hình, đổi pitch...).
+
+## Giao diện làm lại theo mẫu VietFlow Studio (13/10/2026)
+
+Người dùng gửi ảnh mẫu VietFlow Studio (dark navy, thanh bên có mô tả, thanh trên có ô tìm, dải 9 bước) và bảo "làm lại theo giao diện mẫu". Đã làm: bảng màu navy/xanh, thanh bên + thanh trên mới, dải công đoạn và "video đang theo dõi" ở Tổng quan (dữ liệu thật từ quy trình chuẩn). **Không** thêm trang mà ClipNest không có backend (Nhận dạng, TTS, Ảnh bìa, YouTube Studio, Đánh giá, chuông, avatar, CPU/RAM trong mẫu); thanh bên chỉ gồm trang thật.
+
+- **Why:** trước đó người dùng đã chốt không viết lại theo đặc tả VietFlow (React/SQLite), chỉ lấy ý tưởng; 9 công đoạn của mẫu trùng đúng 9 `STAGES` của `pipeline.py` nên ánh xạ được.
+- **How to apply:** muốn thêm phần nào của mẫu (preview + timeline, nhật ký xử lý, thông tin hệ thống) thì hỏi dữ liệu lấy từ đâu trước; chưa làm lại các trang con (Quy trình, Kho, Chỉnh sửa, Lịch) theo bố cục mẫu, chúng chỉ đổi màu và khung.

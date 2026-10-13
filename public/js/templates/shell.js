@@ -30,12 +30,28 @@
     <aside class="sidebar">
       <a class="brand" href="index.html" aria-label="ClipNest, về trang chủ">
         <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="img/icons.svg?v=4#ui-play"/></svg></span>
-        <span class="brand-name">ClipNest</span>
+        <span class="brand-text"><span class="brand-name">ClipNest</span><span class="brand-sub">Reup video tự động</span></span>
       </a>
       <nav class="tabs" aria-label="Chức năng">
         ${tabs}
       </nav>
-      <div class="side-foot">
+      <a class="side-card" href="library.html" title="Mở Kho" aria-label="Dung lượng Kho">
+        <span class="side-card-h">Dung lượng Kho</span>
+        <span id="side-storage" class="side-card-n">–</span>
+        <span id="side-storage-sub" class="side-card-s"></span>
+      </a>
+    </aside>`;
+
+  // Thanh trên: tìm trong Kho, trạng thái máy chủ cục bộ, tải lại / cài đặt / giao diện sáng-tối (giữ nguyên id cũ)
+  const topbar = `
+    <header class="topbar">
+      <form id="top-search" class="top-search" role="search" action="library.html" method="get">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-search"/></svg>
+        <input id="top-q" name="q" type="search" placeholder="Tìm video trong Kho theo tiêu đề hoặc kênh..." aria-label="Tìm video trong Kho" autocomplete="off">
+        <kbd aria-hidden="true">Ctrl + K</kbd>
+      </form>
+      <div class="top-actions">
+        <span id="top-status" class="top-status" data-state="wait" title="Máy chủ ClipNest chạy trên máy này"><span class="top-dot"></span><span id="top-status-t">Máy chủ cục bộ</span></span>
         <button id="reload-btn" class="theme-btn" type="button" aria-label="Tải lại trang" title="Tải lại trang"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v5h-5"/></svg></button>
         <button id="settings-btn" class="theme-btn" type="button" aria-label="Cài đặt" title="Cài đặt"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-gear"/></svg></button>
         <button id="theme-btn" class="theme-btn" type="button" aria-label="Đổi giao diện sáng/tối" title="Đổi giao diện sáng/tối">
@@ -43,7 +59,7 @@
           <svg class="i-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
         </button>
       </div>
-    </aside>`;
+    </header>`;
 
   const dialogs = `
 <dialog id="settings" aria-labelledby="st-title">
@@ -174,6 +190,37 @@
       if (head) head.insertAdjacentHTML("afterend", nav);
     });
   }
-  document.currentScript.insertAdjacentHTML("beforebegin", sidebar);
+  // Đồng bộ chèn (các script sau gắn listener vào #theme-btn, #settings-btn ngay lúc nạp)
+  document.currentScript.insertAdjacentHTML("beforebegin", sidebar + topbar);
   document.body.insertAdjacentHTML("beforeend", dialogs);
+
+  // Ctrl+K (hoặc "/") nhảy tới ô tìm; trên trang Kho thì tìm ngay tại chỗ
+  document.addEventListener("keydown", (e) => {
+    const typing = /^(INPUT|TEXTAREA|SELECT)$/.test((e.target.tagName || "")) || e.target.isContentEditable;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k" || (e.key === "/" && !typing)) {
+      e.preventDefault();
+      const q = document.getElementById("top-q");
+      if (q) q.focus();
+    }
+  });
+
+  // Trạng thái máy chủ và dung lượng Kho (đọc nhẹ, lỗi thì chỉ báo "ngoại tuyến", không làm hỏng trang)
+  document.addEventListener("DOMContentLoaded", async () => {
+    const st = document.getElementById("top-status");
+    const stT = document.getElementById("top-status-t");
+    try {
+      const res = await fetch("/api/library");
+      st.dataset.state = res.ok || res.status === 503 ? "ok" : "off";
+      stT.textContent = res.ok || res.status === 503 ? "Máy chủ cục bộ" : "Máy chủ lỗi";
+      if (!res.ok) return;
+      const d = await res.json();
+      const items = (d.items || []).filter((i) => !i.missing);
+      const gb = (d.bytes || 0) / 1073741824;
+      document.getElementById("side-storage").textContent = gb >= 1 ? gb.toFixed(1) + " GB" : Math.round((d.bytes || 0) / 1048576) + " MB";
+      document.getElementById("side-storage-sub").textContent = items.length + " video trong Kho";
+    } catch {
+      st.dataset.state = "off";
+      stT.textContent = "Ngoại tuyến";
+    }
+  });
 })();
