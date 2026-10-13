@@ -1117,3 +1117,11 @@ dialog { border-radius: 14px; }
 .aik-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 16px; margin-top: 8px; }
 .aik-wide { grid-column: 1 / -1; }
 @media (max-width: 560px) { .aik-grid { grid-template-columns: 1fr; } }
+
+/* ---------- Ảnh bìa tiếng Việt (trang Kho) ---------- */
+.lt-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 12px 0; }
+.lt-pair figure { margin: 0; }
+.lt-pair img, .lt-empty { width: 100%; aspect-ratio: 16 / 9; object-fit: contain; border-radius: var(--radius); border: 1px solid var(--border); background: var(--surface-2); }
+.lt-empty { display: flex; align-items: center; justify-content: center; text-align: center; }
+.lt-pair figcaption { margin-top: 4px; font-size: 13px; color: var(--muted); text-align: center; }
+@media (max-width: 560px) { .lt-pair { grid-template-columns: 1fr; } }

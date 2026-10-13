@@ -131,6 +131,31 @@
     </div>
   </dialog>
 
+  <dialog id="lib-thumb" aria-labelledby="lt-title">
+    <div class="dlg-inner">
+      <button id="lt-close" class="dlg-close" type="button" aria-label="Đóng">&times;</button>
+      <h3 id="lt-title">Ảnh bìa tiếng Việt</h3>
+      <div class="lt-pair">
+        <figure>
+          <img id="lt-orig" alt="Ảnh bìa gốc" referrerpolicy="no-referrer">
+          <figcaption>Ảnh gốc</figcaption>
+        </figure>
+        <figure>
+          <img id="lt-vi" alt="Ảnh bìa tiếng Việt" hidden>
+          <div id="lt-empty" class="lt-empty hint">Chưa có bản tiếng Việt.</div>
+          <figcaption>Tiếng Việt</figcaption>
+        </figure>
+      </div>
+      <div id="lt-note" class="hint" aria-live="polite"></div>
+      <ul id="lt-list" class="tc-points"></ul>
+      <div class="result-actions">
+        <button id="lt-make" class="btn" type="button">Tạo ảnh bìa tiếng Việt</button>
+        <a id="lt-download" class="btn secondary" hidden>Tải ảnh tiếng Việt</a>
+        <button id="lt-delete" class="btn secondary" type="button" hidden>Xoá bản tiếng Việt</button>
+      </div>
+    </div>
+  </dialog>
+
   <dialog id="typed-confirm" aria-labelledby="tc-title">
     <div class="dlg-inner tc-inner">
       <h3 id="tc-title"></h3>
@@ -159,6 +184,7 @@
   <script src="js/pages/library/render.js"></script>
   <script src="js/pages/library/studio.js"></script>
   <script src="js/pages/library/player.js"></script>
+  <script src="js/pages/library/thumbvi.js"></script>
   <script src="js/pages/library/select.js"></script>
   <script src="js/pages/library/add.js"></script>
   <script src="js/pages/library/main.js"></script>

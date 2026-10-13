@@ -195,6 +195,32 @@ def _thumb_path(item: dict) -> Path | None:
     return p if _inside(p) and p.is_file() else None
 
 
+def _thumb_vi_path(item: dict) -> Path | None:
+    """Ảnh bìa đã thay chữ Trung bằng tiếng Việt (services/thumbtext.py), nằm cạnh ảnh gốc."""
+    rel = item.get("thumb_vi_rel")
+    if not rel:
+        return None
+    p = LIBRARY_DIR / rel
+    return p if _inside(p) and p.is_file() else None
+
+
+def set_thumb_vi(item_id: str, rel: str | None) -> bool:
+    """Ghi (hoặc xoá, rel None) đường dẫn ảnh bìa tiếng Việt của một mục. rel là đường dẫn tương đối trong kho."""
+    if not LIBRARY_ENABLED:
+        return False
+    with _index_lock:
+        items = _load_index()
+        item = next((i for i in items if i.get("id") == item_id), None)
+        if not item:
+            return False
+        if rel is None:
+            item.pop("thumb_vi_rel", None)
+        else:
+            item["thumb_vi_rel"] = rel
+        _save_index(items)
+    return True
+
+
 def _srt_path(item: dict) -> Path | None:
     rel = item.get("srt_rel")
     if not rel:
@@ -350,6 +376,7 @@ def public_item(item: dict) -> dict:
         "platform": item.get("platform"), "channel": item.get("channel"), "channel_url": item.get("channel_url"),
         "duration": item.get("duration"), "height": item.get("height"), "ext": item.get("ext"),
         "size": item.get("size") or 0, "added_at": item.get("added_at"), "has_thumb": bool(item.get("thumb_rel")),
+        "has_thumb_vi": bool(_thumb_vi_path(item)),
         "folder": Path(item["rel"]).parent.as_posix() if item.get("rel") else "",
         "split": bool(item.get("audio_rel")), "audio_ext": item.get("audio_ext"),
         "missing": not p.is_file() or (ap is not None and not ap.is_file()),
@@ -427,7 +454,7 @@ def delete_item(item_id: str) -> bool:
         item = next((i for i in items if i.get("id") == item_id), None)
         if not item:
             return False
-        for p in (_file_path(item), _audio_path(item), _thumb_path(item), _srt_path(item)):
+        for p in (_file_path(item), _audio_path(item), _thumb_path(item), _thumb_vi_path(item), _srt_path(item)):
             if p is not None:
                 try:
                     p.unlink()

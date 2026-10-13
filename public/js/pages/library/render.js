@@ -212,6 +212,12 @@ function buildCard(i) {
     send.addEventListener("click", () => sendToStudio(i));
     act.appendChild(send);
   }
+  if (i.has_thumb) {   // thay chữ Trung lớn trên ảnh bìa bằng tiếng Việt (thumbvi.js)
+    const tv = iconButton("ui-wand", i.has_thumb_vi ? "Ảnh bìa Việt ✓" : "Ảnh bìa Việt", "btn secondary small");
+    tv.title = "Thay chữ Trung lớn trên ảnh bìa bằng tiếng Việt";
+    tv.addEventListener("click", () => openThumbVi(i));
+    act.appendChild(tv);
+  }
   const del = iconButton("ui-trash", "Xoá", "btn secondary small");
   del.addEventListener("click", () => deleteItem(i));
   act.appendChild(del);

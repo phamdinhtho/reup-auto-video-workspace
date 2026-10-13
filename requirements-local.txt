@@ -3,3 +3,7 @@ edge-tts
 uvicorn
 numpy
 Pillow
+# Đọc chữ Trung trên ảnh bìa để thay bằng tiếng Việt (services/thumbtext.py); chạy tại máy, nhập muộn
+rapidocr
+onnxruntime
+opencv-python-headless

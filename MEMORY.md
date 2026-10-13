@@ -69,7 +69,9 @@ Dịch dự phòng của `services/translate.py` trả `error: true` hết vì G
 - **Why:** cấu hình AI của người dùng đang sai tên model nên mọi lần dịch rơi về Google; lỗi bị nuốt (`except Exception`) nên giao diện chỉ thấy chữ không đổi.
 - **How to apply:** gặp "dịch không đổi chữ" thì kiểm tra `POST /api/translate` có `error: true` không trước khi đổ lỗi cho nội dung. Đừng gọi Google Translate bằng yt-dlp. Người dùng vẫn nên sửa model ở Cài đặt → AI dịch (đang cảnh báo "Không tìm thấy model hoặc địa chỉ API").
 
-## Thay chữ Trung trên ảnh bìa bằng tiếng Việt: đã thử khả thi, chưa làm vào app (13/10/2026)
+## Thay chữ Trung trên ảnh bìa bằng tiếng Việt: ĐÃ LÀM vào app (13/10/2026, nút "Ảnh bìa Việt" ở Kho)
+
+Đã đưa vào app (`services/thumbtext.py`, `pages/library/thumbvi.js`), cài `rapidocr`/`onnxruntime`/`opencv-python-headless` vào `.venv` và `requirements-local.txt`. Chưa làm: tự chạy trong quy trình theo lịch, và gửi bản tiếng Việt sang Studio. Bản thử ban đầu:
 
 Người dùng muốn ảnh bìa (thumbnail) chữ Trung được thay bằng tiếng Việt khi qua quy trình. Thử riêng ở `D:\Tools\ocr-spike\venv` (RapidOCR 3.10 + onnxruntime CPU + OpenCV, Python 3.14, không đụng `.venv` dự án): OCR một ảnh 2560×1440 mất khoảng 1,6 đến 2,3 giây, tiêu đề lớn đọc đúng độ tin cậy ~1.0; chữ trắng viền đen xoá bằng `cv2.inpaint` rồi vẽ chữ Việt bằng Pillow cho kết quả tốt; chữ cách điệu màu (tiêu đề cam) và bong bóng thoại nhiều dòng thì chưa đạt.
 

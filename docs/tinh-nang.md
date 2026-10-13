@@ -130,8 +130,12 @@ Tab "Kho" là nơi lưu **file video thật** trên máy chạy ClipNest, khác 
 | `GET /api/library/crawls`, `GET`/`DELETE /api/library/crawls/{id}` | Danh sách / tiến độ (`listing`, `running`, `done`, `cancelled`, `error`; `total`, `done`, `saved`, `skipped`, `failed`, `errors`) / huỷ |
 | `POST /api/library/check` | `{ urls }` → `{found: {link: mã}}` cho các link đã có trong kho |
 | `GET /api/library/{id}/file` | Phát hoặc tải file (hỗ trợ `Range`; `?download=1&name=` để ép tải) |
-| `GET /api/library/{id}/thumb` | Ảnh xem trước |
+| `GET /api/library/{id}/thumb` | Ảnh xem trước; `?lang=vi` là bản đã thay chữ Trung bằng tiếng Việt |
+| `POST /api/library/{id}/thumb/localize` | Thay chữ Trung lớn trên ảnh bìa bằng tiếng Việt (OCR tại máy rồi dịch), lưu `<ảnh>.vi.jpg` cạnh ảnh gốc, không ghi đè. Trả `{ phrases: [{zh, vi, mode}], skipped, has_thumb_vi }`; `422` khi ảnh không có chữ Trung đủ lớn, `503` khi chưa cài thư viện OCR |
+| `DELETE /api/library/{id}/thumb/vi` | Xoá bản ảnh bìa tiếng Việt (ảnh gốc giữ nguyên) |
 | `DELETE /api/library/{id}` | Xoá mục và file |
+
+**Ảnh bìa tiếng Việt** (nút "Ảnh bìa Việt" trên thẻ video ở Kho): ClipNest đọc chữ Trung trên ảnh bìa bằng RapidOCR chạy tại máy (khoảng 2 giây một ảnh, ảnh không gửi đi đâu), gom các dòng liền kề thành cụm, dịch bằng bộ dịch đang dùng (nên bật AI dịch để ra câu tự nhiên), xoá chữ cũ rồi vẽ chữ Việt cùng chỗ. Chỉ thay **chữ lớn** (tiêu đề, nhãn xếp hạng); chữ nhỏ trên bao bì giữ nguyên. Chữ trắng viền đen được xoá đúng nét; chữ trên nền một màu được phủ màu nền; chữ **cách điệu trên nền phức tạp được giữ nguyên** và báo số cụm bỏ qua. Hộp thoại cho xem ảnh gốc cạnh bản tiếng Việt, tải về, làm lại hoặc xoá. Cần `rapidocr`, `onnxruntime`, `opencv-python-headless` (có trong `requirements-local.txt`).
 
 ## Lịch (một nút lấy video mới, tự chạy theo giờ)
 
