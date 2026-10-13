@@ -4631,6 +4631,8 @@
       ],
       "globals": [
         "$",
+        "AIO_STATE",
+        "AIO_SWITCH_URL",
         "AbsoluteOrientationSensor",
         "Accelerometer",
         "AudioDecoder",
@@ -4900,10 +4902,14 @@
         "aikModelValue",
         "aikModels",
         "aikOption",
+        "aikReload",
         "aikRender",
         "aikRow",
         "aikStatus",
         "aikSyncProvider",
+        "aioRender",
+        "aioRow",
+        "aioToggle",
         "aiwAct",
         "aiwData",
         "aiwLoad",
@@ -5021,6 +5027,10 @@
         "aik-provider",
         "aik-save",
         "aik-status",
+        "aio-current",
+        "aio-h",
+        "aio-list",
+        "aio-note",
         "aiw-cancel",
         "aiw-h",
         "aiw-login",
@@ -5088,7 +5098,7 @@
         "top-status",
         "top-status-t"
       ],
-      "elements": 245,
+      "elements": 251,
       "buttons": 15,
       "title": "AI dịch · AutoReup"
     }

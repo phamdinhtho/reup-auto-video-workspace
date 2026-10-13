@@ -28,6 +28,14 @@
         <div id="ai-warn" class="notice-warn" role="alert"></div>
 
         <main>
+          <section class="card" aria-labelledby="aio-h">
+            <h2 id="aio-h" class="aik-h">Thứ tự ưu tiên dịch</h2>
+            <div id="aio-current" class="aik-name" aria-live="polite"></div>
+            <div class="hint">Từ trên xuống: trình dịch đầu tiên đang bật và dùng được sẽ làm việc; lượt nào lỗi thì rơi xuống Google Translate (có cảnh báo). Tắt công tắc không xoá key hay đăng nhập.</div>
+            <div id="aio-list" class="aik-list"></div>
+            <div id="aio-note" class="hint" aria-live="polite"></div>
+          </section>
+
           <section id="main-card" class="card" aria-labelledby="aik-h-list">
             <div id="pbar" class="pbar" role="progressbar" aria-label="Tiến trình xử lý" aria-busy="true" hidden>
               <div class="pbar-track"><div class="pbar-fill"></div></div>
@@ -108,5 +116,6 @@
   <script src="js/shared/settings/main.js"></script>
   <script src="js/pages/aikeys.js"></script>
   <script src="js/pages/aiweb.js"></script>
+  <script src="js/pages/aiorder.js"></script>
 </body>
 </html>

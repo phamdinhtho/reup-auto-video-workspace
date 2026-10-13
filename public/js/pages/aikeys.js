@@ -345,6 +345,14 @@ $("aik-form").addEventListener("submit", async (e) => {
   }
 });
 
+// Đọc lại danh sách key sau khi công tắc ở khối "Thứ tự ưu tiên" đổi (aiorder.js)
+async function aikReload() {
+  try {
+    aikData = await aiRequest("GET", "/api/translate/keys");
+    aikRender();
+  } catch { /* giữ bản đang hiện */ }
+}
+
 (async function aikInit() {
   try {
     aikData = await aiRequest("GET", "/api/translate/keys");

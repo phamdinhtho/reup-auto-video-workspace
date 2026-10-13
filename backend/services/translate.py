@@ -164,8 +164,10 @@ def _read_ai_file() -> dict:
 
 
 def _load_store() -> dict:
-    """{'active': id | None, 'keys': [...]}. Đọc cả file cũ chỉ có một key (provider/api_key/model/base)."""
+    """{'active': id | None, 'keys': [...], 'enabled': bool}. Đọc cả file cũ chỉ có một key (provider/api_key/model/base).
+    `enabled` là công tắc dịch bằng API key (tắt thì key vẫn được giữ nhưng không dùng), mặc định bật."""
     d = _read_ai_file()
+    enabled = d.get("enabled") is not False
     keys = d.get("keys")
     if isinstance(keys, list):
         out = [
@@ -174,14 +176,14 @@ def _load_store() -> dict:
             and isinstance(k.get("api_key"), str) and k["api_key"]
         ]
         active = d.get("active") if any(k["id"] == d.get("active") for k in out) else None
-        return {"active": active or (out[0]["id"] if out else None), "keys": out}
+        return {"active": active or (out[0]["id"] if out else None), "keys": out, "enabled": enabled}
     if d.get("provider") in AI_PROVIDERS and isinstance(d.get("api_key"), str) and d["api_key"]:
         old = {
             "id": "k1", "label": AI_PROVIDERS[d["provider"]][0], "provider": d["provider"], "api_key": d["api_key"],
             "model": str(d.get("model") or ""), "base": str(d.get("base") or ""), "added_at": "",
         }
-        return {"active": "k1", "keys": [old]}
-    return {"active": None, "keys": []}
+        return {"active": "k1", "keys": [old], "enabled": enabled}
+    return {"active": None, "keys": [], "enabled": enabled}
 
 
 def _save_store(store: dict) -> None:
@@ -189,7 +191,9 @@ def _save_store(store: dict) -> None:
     try:
         AI_FILE.parent.mkdir(parents=True, exist_ok=True)
         tmp = AI_FILE.with_name(AI_FILE.name + ".tmp")
-        write_private(tmp, json.dumps({"version": 2, "active": store["active"], "keys": store["keys"]}))
+        write_private(tmp, json.dumps({
+            "version": 2, "active": store["active"], "keys": store["keys"], "enabled": store.get("enabled", True),
+        }))
         os.replace(tmp, AI_FILE)
     except OSError:
         raise HTTPException(503, "Không ghi được file cấu hình (kiểm tra quyền ghi thư mục dữ liệu).")
@@ -201,12 +205,15 @@ def _key_base(k: dict) -> str:
 
 
 def _ai_config() -> dict | None:
-    """Cấu hình AI đang dùng ({key, model, base, source}), None nếu chưa có. Biến môi trường ưu tiên hơn file."""
+    """Cấu hình AI đang dùng ({key, model, base, source}), None nếu chưa có hoặc đã tắt bằng công tắc.
+    Biến môi trường ưu tiên hơn file."""
+    store = _load_store()
+    if not store["enabled"]:
+        return None
     key, model = os.environ.get("TRANSLATE_API_KEY"), os.environ.get("TRANSLATE_MODEL")
     if key and model:
         base = os.environ.get("TRANSLATE_API_BASE", AI_PROVIDERS["openai"][1]).rstrip("/")
         return {"key": key, "model": model, "base": base, "source": "env"}
-    store = _load_store()
     k = next((k for k in store["keys"] if k["id"] == store["active"]), None)
     if not k or not k.get("model") or not _key_base(k):
         return None
@@ -220,6 +227,7 @@ def ai_keys_status() -> dict:
         "providers": [{"id": k, "label": v[0], "base": v[1], "model": v[2]} for k, v in AI_PROVIDERS.items()],
         "env": bool(os.environ.get("TRANSLATE_API_KEY") and os.environ.get("TRANSLATE_MODEL")),
         "active": store["active"],
+        "enabled": store["enabled"],
         "keys": [
             {
                 "id": k["id"], "label": k.get("label") or AI_PROVIDERS[k["provider"]][0], "provider": k["provider"],
@@ -322,6 +330,16 @@ def delete_ai_key(kid: str) -> dict:
         except OSError:
             raise HTTPException(503, "Không xoá được file cấu hình")
         _ai_error = None
+    return ai_keys_status()
+
+
+def set_api_enabled(on: bool) -> dict:
+    """Bật/tắt dịch bằng API key (key đang dùng, ví dụ Google AI Studio/Gemini) mà không xoá key."""
+    store = _load_store()
+    if not store["keys"] and not (os.environ.get("TRANSLATE_API_KEY") and os.environ.get("TRANSLATE_MODEL")):
+        raise HTTPException(409, "Chưa có key nào để bật hoặc tắt: hãy thêm key trước.")
+    store["enabled"] = bool(on)
+    _save_store(store)
     return ai_keys_status()
 
 
@@ -487,6 +505,73 @@ def _claude_cli() -> tuple[str | None, str | None]:
     return binary, None
 
 
+def _claude_available() -> bool:
+    """CLI dùng được trên máy này (không xét việc đang bị DeepSeek web/API key nhường chỗ)."""
+    if os.environ.get("TRANSLATE_CLAUDE_CLI") == "0":
+        return False
+    binary = _find_claude()
+    return bool(binary and os.path.isfile(binary) and os.access(binary, os.X_OK))
+
+
+def translator_chain() -> dict:
+    """Các trình dịch theo thứ tự ưu tiên thật của translate_texts, và cái đang được dùng.
+    Mỗi mục: id, label, state (active = đang dùng; ready = sẵn sàng nhưng đang nhường; off = không dùng được),
+    note, switch ({on, can} nếu có công tắc). Lỗi dịch chỉ làm lượt đó rơi xuống Google, không đổi thứ tự."""
+    web = webchat.enabled()
+    cfg = _ai_config()
+    cli, _cli_error = _claude_cli()
+    current = "webchat" if web else "claude-cli" if cli else "api" if cfg else "google"
+
+    store = _load_store()
+    env = bool(os.environ.get("TRANSLATE_API_KEY") and os.environ.get("TRANSLATE_MODEL"))
+    active = next((k for k in store["keys"] if k["id"] == store["active"]), None)
+    if env:
+        api_label = f"API key (biến môi trường) · {os.environ.get('TRANSLATE_MODEL')}"
+    elif active:
+        api_label = f"{AI_PROVIDERS[active['provider']][0]} · {active.get('model') or 'chưa chọn model'}"
+    else:
+        api_label = "AI qua API key (Google AI Studio, OpenAI...)"
+    if cfg:
+        api_note = ""
+    elif not (env or store["keys"]):
+        api_note = "Chưa có key: thêm key ở bên dưới."
+    elif not store["enabled"]:
+        api_note = "Đã tắt bằng công tắc (key vẫn được giữ)."
+    else:
+        api_note = "Key đang dùng chưa chọn model hoặc thiếu địa chỉ API."
+
+    wc = webchat.status()
+    flag = os.environ.get("TRANSLATE_CLAUDE_CLI")
+    cli_ready = _claude_available()
+    if flag == "0":
+        cli_note = "Đã tắt bằng TRANSLATE_CLAUDE_CLI=0."
+    elif not cli_ready:
+        cli_note = "Không tìm thấy lệnh claude trên máy."
+    elif current in ("webchat", "api"):
+        cli_note = "Chỉ dùng khi không bật DeepSeek web và không có key API."
+    else:
+        cli_note = ""
+    rows = [
+        {"id": "webchat", "label": f"{wc['label']} qua trang web chat", "ready": web,
+         "note": "" if web else ("Đang tắt." if wc["logged_in_at"] else "Chưa đăng nhập."),
+         "switch": {"on": web, "can": bool(wc["logged_in_at"])}},
+        {"id": "api", "label": api_label, "ready": cfg is not None, "note": api_note,
+         "switch": {"on": store["enabled"], "can": bool(env or store["keys"])}},
+        {"id": "claude-cli", "label": "Claude CLI (gói đang đăng nhập trên máy)", "ready": cli_ready,
+         "note": cli_note, "switch": None},
+        {"id": "google", "label": "Google Translate (dịch sát chữ)", "ready": True,
+         "note": "Dự phòng khi trình dịch ở trên lỗi hoặc đang tắt.", "switch": None},
+    ]
+    chain = []
+    for r in rows:
+        state = "active" if r["id"] == current else "ready" if r["ready"] else "off"
+        item = {"id": r["id"], "label": r["label"], "state": state, "note": r["note"], "switch": r["switch"]}
+        if state == "active" and r["id"] != "google" and _ai_error:
+            item["error"] = _ai_error
+        chain.append(item)
+    return {"current": current, "chain": chain}
+
+
 def translate_status() -> dict:
     """Chế độ dịch đang dùng và cảnh báo (nếu có) để giao diện hiển thị."""
     cli, cli_error = _claude_cli()
@@ -495,7 +580,7 @@ def translate_status() -> dict:
     warning = cli_error or _ai_error
     if warning:
         warning += " Đang dùng Google Translate (dịch sát chữ)."
-    return {"mode": mode, "warning": warning, "genres": genre_list()}
+    return {"mode": mode, "warning": warning, "genres": genre_list(), **translator_chain()}
 
 
 def _translate_claude(binary: str, texts: list, target: str, genre=None, note=None) -> list:

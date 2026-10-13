@@ -161,6 +161,13 @@ Người dùng dặn video reup về sau có thể dài vài giờ. Đã đo và
 - **Why:** video dài cần nhiều giờ tải ẩn danh (1 GB ≈ 2 giờ, 4 GB ≈ 7 giờ ở tốc độ đo được) và nhiều giờ nhận dạng/đọc giọng trên máy i3; nếu để mặc định thì lỗi lặt vặt giữa chừng làm mất cả công.
 - **How to apply:** khuyên nhập cookie tài khoản phụ (Cài đặt, Cookie) để CDN bớt ghìm tốc độ; chưa làm tải song song nhiều kết nối (dễ bị phạt nặng hơn) và chưa lưu `.part` để nối tiếp qua các lần chạy lại (mới nối tiếp trong một lần tải). Chia video dài thành phần ngắn (tab Kho, nút Chia thành) trước khi lồng tiếng nếu vượt 6000 dòng. Cần kiểm tra bộ nhớ ghép tiếng (`_compose_track`, mảng int32 theo cả độ dài) với video 3 giờ trước khi hứa chạy được.
 
+## Thứ tự ưu tiên dịch và công tắc Gemini (14/10/2026)
+
+Người dùng cần công tắc bật/tắt Google AI Studio (Gemini) và muốn thấy trình dịch nào đang được ưu tiên. Đã làm: cờ `enabled` chung cho dịch bằng API key (`translate.set_api_enabled`, `PUT /api/translate/api`), `translator_chain()` trả `current` + `chain[]` kèm `GET /api/translate/status`, khối "Thứ tự ưu tiên dịch" đầu `ai.html`. Thứ tự thật: DeepSeek web → API key → Claude CLI → Google (CLI chỉ chạy khi không có hai cái trên).
+
+- **Why:** trước đó phải tự suy ra từ code (CLI nhường chỗ khi có key, web chat nhường tất cả) và muốn thử DeepSeek thì phải xoá key; người dùng chỉ có một key Gemini nên công tắc nằm ở cấp "API key đang dùng" chứ không theo từng nhà cung cấp.
+- **How to apply:** thêm trình dịch mới thì thêm một dòng vào `rows` của `translator_chain` đúng thứ tự mà `translate_texts` thử; giữ hai chỗ khớp nhau (đã có test `tests/test_translator_chain.py`). Công tắc áp dụng cả key ở biến môi trường.
+
 ## Dịch bằng web chat DeepSeek qua trình duyệt thật (14/10/2026)
 
 Người dùng muốn thay AI dịch bằng DeepSeek hoặc Meta AI, ý tưởng ban đầu là lấy cookie rồi fetch giả lập trình duyệt để gửi nội dung vào phiên chat. Đã chốt (người dùng chọn): điều khiển **trình duyệt thật** qua DevTools, DeepSeek trước. Đã làm: `services/webchat.py`, khối "DeepSeek bằng tài khoản web" ở `ai.html`, công tắc ưu tiên hơn Claude CLI/API key, lỗi thì quay về Google. Meta AI **chưa làm** (thư viện không chính thức `meta-ai-api` chỉ có bản 2024, chưa kiểm chứng được giao thức hiện tại).

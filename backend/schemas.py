@@ -89,6 +89,10 @@ class WebChatSet(BaseModel):
     enabled: bool                 # bật/tắt dịch qua trang web chat (services/webchat.py)
 
 
+class AiEnabledSet(BaseModel):
+    enabled: bool                 # bật/tắt dịch bằng API key đang dùng (key vẫn được giữ)
+
+
 class AiModelsPreview(BaseModel):
     provider: str
     api_key: str | None = None    # rỗng + key_id = dùng key đã lưu (hộp Sửa)

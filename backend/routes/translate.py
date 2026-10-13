@@ -3,7 +3,9 @@
 from fastapi import APIRouter, HTTPException
 from fastapi.concurrency import run_in_threadpool
 
-from backend.schemas import AiConnectionTest, AiKeyCreate, AiKeyUpdate, AiModelsPreview, TranslateRequest, WebChatSet
+from backend.schemas import (
+    AiConnectionTest, AiEnabledSet, AiKeyCreate, AiKeyUpdate, AiModelsPreview, TranslateRequest, WebChatSet,
+)
 from backend.services import translate as tr
 from backend.services import webchat
 from backend.services.translate import TRANSLATE_MAX_ITEMS, translate_status, translate_texts
@@ -54,6 +56,12 @@ async def api_webchat_test():
 @router.get("/api/translate/keys")
 async def api_ai_keys():
     return tr.ai_keys_status()
+
+
+# Công tắc dịch bằng API key (Google AI Studio/Gemini...): tắt thì key vẫn được giữ nhưng không dùng
+@router.put("/api/translate/api")
+async def api_ai_enabled(req: AiEnabledSet):
+    return tr.set_api_enabled(req.enabled)
 
 
 @router.post("/api/translate/keys")
