@@ -387,6 +387,7 @@ def _write_wav(path: Path, pcm: "array.array") -> None:
 def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None) -> None:
     job = _edit_jobs[jid]
     job_dir: Path = job["dir"]
+    job.pop("_phase_locked", None)
     try:
         job["status"] = "running"
         files: dict = {}
@@ -444,13 +445,24 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                 job["stage"] = "; ".join(stages[l] for l in langs if l in stages) or job.get("stage")
 
         def work(lang: str) -> None:
+            """Một ngôn ngữ (chạy song song với các ngôn ngữ khác). Lỗi thì ghi công đoạn đang làm của CHÍNH ngôn ngữ này
+            vào job["phase"], để workflows biết bước nào hỏng (không bị ngôn ngữ khác ghi đè)."""
+            ph = {"p": "voice"}
+            try:
+                _work(lang, ph)
+            except BaseException:
+                if not job.get("_phase_locked"):     # lỗi đầu tiên mới đáng kể; các ngôn ngữ khác bị huỷ theo sau không được ghi đè
+                    job["phase"], job["_phase_locked"] = ph["p"], True
+                raise
+
+        def _work(lang: str, ph: dict) -> None:
             _check_cancel(job)
             gcode, locale, iso3, label = DUB_LANGS[lang]
             chosen = (req.voices or {}).get(lang)
             voice = chosen if chosen and _voice_ok(voices, lang, chosen) else _pick_voice(voices, locale, req.gender)
             if not voice:
                 raise RuntimeError(f"Không có giọng đọc cho {label}.")
-            job["phase"] = "translate"
+            ph["p"] = "translate"
             tr_key = _translation_key([c[2] for c in cues], gcode, req.genre, req.style_note)
             texts = library.get_translation(lib_item, lang, tr_key, len(cues)) if lib_item else None
             if texts is None:
@@ -474,7 +486,7 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                     texts = [t for part in ex.map(translate_batch, batches) for t in part]
                 if lib_item and not fell_back:      # lưu cạnh video: đổi giọng/dựng lại không phải dịch lại
                     library.save_translation(lib_item, lang, tr_key, texts)
-            job["phase"] = "voice"
+            ph["p"] = "voice"
             voice_name = voice.split("-")[-1].replace("Neural", "")
             need_m4a = bool(req.mux_video or req.render)            # mp4 chứa luồng AAC nên cần thêm bản m4a để ghép
             # Bản tiếng đã đọc và mix ở lần chạy trước (cùng lời dịch, giọng, tốc độ, tiếng gốc...) thì dùng lại, khỏi đọc lại.

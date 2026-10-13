@@ -294,7 +294,6 @@
         "formatDuration",
         "genreList",
         "getScreenDetails",
-        "guessLangFromText",
         "iconButton",
         "iconEl",
         "isCnPlatform",
@@ -662,6 +661,7 @@
         "VirtualKeyboard",
         "WFQ_FILTERS",
         "WFQ_LABELS",
+        "WF_CUES_BY",
         "WF_JOB_KEY",
         "WGSLLanguageFeatures",
         "WM_PREFS_KEY",
@@ -787,7 +787,6 @@
         "formatDuration",
         "genreList",
         "getScreenDetails",
-        "guessLangFromText",
         "hasMedia",
         "iconButton",
         "iconEl",
@@ -865,7 +864,6 @@
         "showSaveFilePicker",
         "showSavedLogo",
         "slugify",
-        "splitForTranslate",
         "stateBadge",
         "stepBar",
         "stopSample",
@@ -935,6 +933,7 @@
         "wfRun",
         "wfRunOne",
         "wfRunQueue",
+        "wfSaveToLibrary",
         "wfSection",
         "wfShowPartial",
         "wfShowPreview",
@@ -943,8 +942,6 @@
         "wfSyncHardSub",
         "wfSyncRender",
         "wfSyncRunLabel",
-        "wfTranslate",
-        "wfTranslateMeta",
         "wfUnmountEditor",
         "wfq",
         "wfqById",
@@ -1538,7 +1535,6 @@
         "formatDuration",
         "genreList",
         "getScreenDetails",
-        "guessLangFromText",
         "iconButton",
         "iconEl",
         "initDubBox",
@@ -2033,7 +2029,6 @@
         "formatViews",
         "genreList",
         "getScreenDetails",
-        "guessLangFromText",
         "iconButton",
         "iconEl",
         "isCnPlatform",
@@ -2536,7 +2531,6 @@
         "formatViews",
         "genreList",
         "getScreenDetails",
-        "guessLangFromText",
         "iconButton",
         "iconEl",
         "isCnPlatform",
@@ -3092,7 +3086,6 @@
         "formatDuration",
         "genreList",
         "getScreenDetails",
-        "guessLangFromText",
         "hasMedia",
         "iconButton",
         "iconEl",
@@ -3677,7 +3670,6 @@
         "genreList",
         "getScreenDetails",
         "groupDetails",
-        "guessLangFromText",
         "iconButton",
         "iconEl",
         "isCnPlatform",
@@ -4205,7 +4197,6 @@
         "formatDuration",
         "genreList",
         "getScreenDetails",
-        "guessLangFromText",
         "iconButton",
         "iconEl",
         "isCnPlatform",
@@ -4701,7 +4692,6 @@
         "formatDuration",
         "genreList",
         "getScreenDetails",
-        "guessLangFromText",
         "iconButton",
         "iconEl",
         "isCnPlatform",
@@ -5610,7 +5600,6 @@
           "wfLoadHistory": true,
           "wfOpenJob": true,
           "wfFollow": true,
-          "wfTranslate": true,
           "initFlowTab": true,
           "wfqLoad": true,
           "wfqRender": true,
@@ -5630,6 +5619,193 @@
       "reset-view": {
         "value": {
           "busy": false
+        },
+        "errors": []
+      }
+    },
+    "flowRun": {
+      "library-item": {
+        "value": {
+          "r": {
+            "ok": true,
+            "jobId": "dj1"
+          },
+          "sequence": [
+            "POST /api/library/ITEM/transcript",
+            "POST /api/library/ITEM/process"
+          ],
+          "transcript": {
+            "src_lang": null
+          },
+          "process": {
+            "cues": [
+              [
+                0,
+                2,
+                "你好"
+              ],
+              [
+                2.5,
+                2,
+                "再见"
+              ]
+            ],
+            "cues_lang": "zh",
+            "cues_by": "asr",
+            "music": null,
+            "optionKeys": [
+              "burn_subs",
+              "cover",
+              "duck",
+              "export_srt",
+              "gender",
+              "genre",
+              "hard_sub_lang",
+              "hard_subs",
+              "langs",
+              "orig_volume",
+              "rate",
+              "render",
+              "src_lang",
+              "srt_facebook",
+              "style_note",
+              "sub_style",
+              "vi_default",
+              "vi_keep",
+              "voices"
+            ],
+            "langs": [
+              "vi",
+              "en",
+              "es",
+              "pt",
+              "id",
+              "fr",
+              "ar",
+              "hi",
+              "th"
+            ],
+            "render": true
+          },
+          "steps": [
+            "done:YouTube · Video thử số 1: nấu phở bò kiểu Hà Nội",
+            "done:🇨🇳 Tiếng Trung (giản thể) · theo âm thanh",
+            "done:tv-base",
+            "done:1 ngôn ngữ, 2 dòng"
+          ],
+          "info": "tv-base",
+          "busy": false,
+          "error": ""
+        },
+        "errors": []
+      },
+      "link-goes-through-the-library": {
+        "value": {
+          "r": {
+            "ok": true,
+            "jobId": "dj1"
+          },
+          "sequence": [
+            "POST /api/library",
+            "POST /api/library/ITEM/transcript",
+            "POST /api/library/ITEM/process"
+          ],
+          "saveBody": {
+            "url": "https://youtu.be/k1"
+          },
+          "steps": [
+            "done:YouTube · Video thử số 1: nấu phở bò kiểu Hà Nội",
+            "done:🇨🇳 Tiếng Trung (giản thể) · theo âm thanh",
+            "done:tv-base",
+            "done:1 ngôn ngữ, 2 dòng"
+          ],
+          "error": ""
+        },
+        "errors": []
+      },
+      "review-edits-are-sent": {
+        "value": {
+          "r": {
+            "ok": true,
+            "jobId": "dj1"
+          },
+          "asked": {
+            "cues": [
+              [
+                0,
+                2,
+                "你好"
+              ],
+              [
+                2.5,
+                2,
+                "再见"
+              ]
+            ],
+            "lang": "zh",
+            "title": "Video thử số 1: nấu phở bò kiểu Hà Nội"
+          },
+          "sent": [
+            [
+              0,
+              2,
+              "你好!"
+            ],
+            [
+              2.5,
+              2,
+              "再见!"
+            ]
+          ],
+          "steps": [
+            "done:YouTube · Video thử số 1: nấu phở bò kiểu Hà Nội",
+            "done:🇨🇳 Tiếng Trung (giản thể) · theo âm thanh",
+            "done:tv-base",
+            "done:1 ngôn ngữ, 2 dòng"
+          ]
+        },
+        "errors": []
+      },
+      "forced-language-is-the-hint": {
+        "value": {
+          "hint": {
+            "src_lang": "ja"
+          },
+          "optionSrcLang": "ja"
+        },
+        "errors": []
+      },
+      "server-refusal-is-shown": {
+        "value": {
+          "r": {
+            "ok": false,
+            "error": "Video đang trong quy trình, hãy chờ xong hoặc huỷ trước.",
+            "jobId": null
+          },
+          "steps": [
+            "done:YouTube · Video thử số 1: nấu phở bò kiểu Hà Nội",
+            "done:🇨🇳 Tiếng Trung (giản thể) · lời gốc từ nhận dạng giọng nói",
+            "error:",
+            "pending:"
+          ],
+          "error": "Video đang trong quy trình, hãy chờ xong hoặc huỷ trước.",
+          "busy": false,
+          "jobId": null
+        },
+        "errors": []
+      },
+      "functions": {
+        "value": {
+          "wfRunOne": true,
+          "wfSaveToLibrary": true,
+          "wfLibraryAnalysis": true,
+          "wfResume": true,
+          "wfEndNote": true,
+          "wfShowPartial": true,
+          "wfTranslate": false,
+          "wfTranslateMeta": false,
+          "splitForTranslate": false,
+          "guessLangFromText": false
         },
         "errors": []
       }

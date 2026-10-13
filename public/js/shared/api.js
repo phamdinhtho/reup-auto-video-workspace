@@ -117,14 +117,6 @@ function langLabel(code) {
   const known = dub.status && dub.status.languages.find((l) => l.code === code);
   return `${LANG_FLAGS[code] || "🌐"} ${known ? known.name : code === "yue" ? "Tiếng Quảng Đông" : code}`;
 }
-// Đoán ngôn ngữ theo chữ viết của tiêu đề/mô tả (dự phòng khi chưa có bộ nhận dạng giọng nói)
-function guessLangFromText(t) {
-  if (/[\u3040-\u30ff]/.test(t)) return "ja";
-  if (/[\uac00-\ud7af]/.test(t)) return "ko";
-  if (/[\u4e00-\u9fff]/.test(t)) return "zh";
-  if (/[ăđơưạảẹẻẽịỉĩọỏõụủũỳỵỷỹầấậẩẫềếệểễồốộổỗờớợởỡừứựửữ]/i.test(t)) return "vi";
-  return null;
-}
 
 /* ----- Kho: file video thật lưu trong thư mục trên máy chạy ClipNest ----- */
 // {link: mã mục trong kho} cho các link đã có file trong kho (lỗi hoặc kho tắt thì coi như chưa có)

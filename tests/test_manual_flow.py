@@ -1,0 +1,122 @@
+"""Nút chạy tay ở tab Quy trình dùng chung logic với quy trình theo lịch: lấy lời gốc (/transcript) rồi chạy ngay
+(/process) bằng `_build_request`. Chạy thật tác vụ lồng tiếng với ffmpeg thật, giọng đọc và dịch giả."""
+
+import unittest
+from unittest import mock
+
+from fastapi import HTTPException
+
+from backend.schemas import WorkflowOptions
+from backend.services import library as lib
+from backend.services import pipeline, workflows
+
+from tests.dub_env import HAVE_FFMPEG, DubEnvCase
+
+CUES = [[0.0, 2.0, "你好"], [2.5, 2.0, "再见"]]
+
+
+@unittest.skipUnless(HAVE_FFMPEG, "cần ffmpeg và ffprobe")
+class TranscriptJobTest(DubEnvCase):
+    def _run(self, lang=None):
+        jid = workflows.start_transcript_job("a1", lang)["id"]
+        return self.wait_job(jid)
+
+    def test_saved_cues_are_returned_without_transcribing(self):
+        lib.save_cues("a1", "zh", CUES)
+        with mock.patch.object(workflows, "_transcribe", side_effect=AssertionError("không được nhận dạng lại")):
+            job = self._run()
+        self.assertEqual(job["status"], "done", job.get("error"))
+        self.assertEqual(job["result"], {"lang": "zh", "cues": CUES, "by": "saved"})
+
+    def test_transcribes_once_saves_and_reports_the_source(self):
+        calls = []
+
+        def fake(job, src, lo, hi, lang):
+            calls.append(lang)
+            job["percent"] = 50.0
+            return "zh", CUES
+        with mock.patch.object(workflows, "_stt_ready", return_value=True), mock.patch.object(workflows, "_transcribe", side_effect=fake):
+            job = self._run(lang="zh")
+            self.assertEqual((job["status"], job["result"]["by"], job["result"]["lang"]), ("done", "asr", "zh"))
+            self.assertEqual(calls, ["zh"])                      # ngôn ngữ người dùng chỉ rõ được truyền cho bộ nhận dạng
+            again = self._run()                                  # lần sau đọc bản đã lưu
+        self.assertEqual(again["result"]["by"], "saved")
+        self.assertEqual(calls, ["zh"])
+
+    def test_no_subtitles_and_no_recognizer_is_a_clear_error(self):
+        with mock.patch.object(workflows, "_stt_ready", return_value=False):
+            job = self._run()
+        self.assertEqual(job["status"], "error")
+        self.assertIn("nhận dạng giọng nói", job["error"])
+
+    def test_missing_item_is_404(self):
+        with self.assertRaises(HTTPException) as cm:
+            workflows.start_transcript_job("khong-co", None)
+        self.assertEqual(cm.exception.status_code, 404)
+
+
+@unittest.skipUnless(HAVE_FFMPEG, "cần ffmpeg và ffprobe")
+class ProcessNowTest(DubEnvCase):
+    OPTS = dict(langs=["vi", "en"], render=True)
+
+    def _process(self, **kw):
+        opts = WorkflowOptions(**{**self.OPTS, **kw.pop("opts", {})})
+        return workflows.process_now("a1", opts, **{"cues": CUES, "cues_lang": "zh", "cues_by": "asr", **kw})
+
+    def test_uses_the_same_decisions_as_the_scheduled_flow(self):
+        out = self._process()
+        info = out["info"]
+        self.assertEqual(info["det"], {"lang": "zh", "by": "âm thanh"})
+        self.assertTrue(info["dropOrig"])                          # tiếng Trung: bỏ tiếng gốc như quy trình theo lịch
+        self.assertEqual((info["libId"], info["platform"]), ("a1", "Bilibili"))
+        self.assertEqual(info["titleVi"], "Xin chào V")             # tên được dịch bằng cùng hàm _translate_meta
+        job = self.wait_job(out["id"])
+        self.assertEqual(job["status"], "done", job.get("error"))
+        self.assertEqual(job["meta"]["base"], info["base"])         # ngữ cảnh lưu cùng tác vụ để mở lại trang vẫn dựng được
+        self.assertEqual([l["code"] for l in job["result"]["langs"]], ["vi", "en"])   # vi đứng đầu khi bỏ tiếng gốc
+
+    def test_records_stages_and_saves_reviewed_cues(self):
+        out = self._process(cues=[[0.0, 2.0, "你好"], [2.5, 2.0, "đã sửa"]])
+        self.wait_job(out["id"])
+        opts = WorkflowOptions(**self.OPTS)
+        self.assertTrue(self.wait_until(
+            lambda: {d["key"]: d["state"] for d in pipeline.describe(lib.get_item("a1"), opts.model_dump())}.get("qc") == "done"),
+            "công đoạn phải được ghi nhận sau khi tác vụ xong")
+        states = {d["key"]: d["state"] for d in pipeline.describe(lib.get_item("a1"), opts.model_dump())}
+        self.assertEqual([states[k] for k in ("transcript", "translate", "voice", "render", "qc")], ["done"] * 5)
+        self.assertEqual(lib.get_cues("a1"), ("zh", [[0.0, 2.0, "你好"], [2.5, 2.0, "đã sửa"]]))   # lời đã duyệt được giữ
+
+    def test_subtitle_cues_are_not_saved_over_the_source(self):
+        out = self._process(cues_by="subtitles", cues_lang="zh")
+        self.wait_job(out["id"])
+        self.assertIsNone(lib.get_cues("a1"))
+
+    def test_running_video_is_refused(self):
+        lib.set_flow("a1", "running", job_id="j1")
+        with self.assertRaises(HTTPException) as cm:
+            self._process()
+        self.assertEqual(cm.exception.status_code, 409)
+
+    def test_a_language_without_a_voice_is_recorded_as_a_voice_failure(self):
+        out = self._process(opts={"langs": ["vi", "de"]})            # giọng giả chỉ có tiếng Việt và tiếng Anh
+        job = self.wait_job(out["id"])
+        self.assertEqual(job["status"], "error")
+        self.assertIn("Không có giọng đọc", job["error"])
+        self.assertEqual(job["phase"], "voice")                      # không bị ngôn ngữ khác (đang dịch) ghi đè
+        opts = WorkflowOptions(langs=["vi", "de"], render=True)
+        self.assertTrue(self.wait_until(
+            lambda: {d["key"]: d["state"] for d in pipeline.describe(lib.get_item("a1"), opts.model_dump())}.get("voice") == "failed"))
+        states = {d["key"]: d["state"] for d in pipeline.describe(lib.get_item("a1"), opts.model_dump())}
+        self.assertNotEqual(states["translate"], "failed")
+
+    def test_vietnamese_source_is_kept_and_not_translated(self):
+        out = self._process(cues_lang="vi", opts={"langs": ["vi"]})
+        info = out["info"]
+        self.assertTrue(info["isVi"])
+        self.assertFalse(info["dropOrig"])
+        self.assertEqual(info["titleVi"], "V")                      # video đã là tiếng Việt thì giữ nguyên tên
+        self.assertEqual(self.wait_job(out["id"])["status"], "done")
+
+
+if __name__ == "__main__":
+    unittest.main()

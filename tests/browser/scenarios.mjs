@@ -131,7 +131,7 @@ const flow = {
     ["form-after-inputs", run(`const f = $('wf-form'); return { state: formState(f), visible: vis(f) };`)],
     ["auto-options", run(`const o = wfAutoOptions(); return { keys: Object.keys(o).sort(), hash: h(JSON.stringify(o)) };`)],
     ["functions", run(`const names = ['wfAnalyze','wfRunOne','wfRunQueue','wfRun','renderWfResult','wfMountEditor','wfUnmountEditor','wfOnEdited','wfrRender','wfrAsk',
-        'wfSyncBed','wfAutoOptions','wfAutoLoad','resetWorkflowView','wfLoadHistory','wfOpenJob','wfFollow','wfTranslate','initFlowTab','wfqLoad','wfqRender','fmtTime','stepBar'];
+        'wfSyncBed','wfAutoOptions','wfAutoLoad','resetWorkflowView','wfLoadHistory','wfOpenJob','wfFollow','initFlowTab','wfqLoad','wfqRender','fmtTime','stepBar'];
         const out = {}; for (const n of names) out[n] = exists(n); return out;`)],
     ["editor-hooks", run(`return { onEdited: typeof ed.onEdited, isCovered: typeof ed.isCovered, inFlow: ed.inFlow, panel: !!document.getElementById('edit-panel') };`)],
     ["reset-view", run(`resetWorkflowView(); await wait(50); return { busy: wf.busy };`)],
@@ -239,6 +239,67 @@ const flowSwap = {
         $('sw-music-file').dispatchEvent(new Event('change', { bubbles: true })); await wait(300);
         return { music: sw.music, error: $('sw-error').textContent };`)],
     ["functions", swRun(`const out = {}; for (const n of ['swSyncMusic','swRun','swAddClip','swAnalyze','swStartJob','renderSwResult']) out[n] = exists(n); return out;`)],
+  ],
+};
+
+// ---- Trang Quy trình 1 (pages/flow/run.js): luồng chạy tay chỉ điều phối, mọi quyết định do server làm. fetch trong trang
+// được thay bằng bản giả cho 4 endpoint của luồng; ghi lại thứ tự gọi, nội dung gửi đi và trạng thái các bước.
+const RUNSTUB = `
+if (!window.__runStub) {
+  window.__runStub = true; window.__calls = []; window.__processError = null; window.__review = null;
+  const real = window.fetch.bind(window);
+  const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json' } });
+  const INFO = { det: { lang: 'zh', by: 'âm thanh' }, dropOrig: true, isVi: false, platform: 'YouTube', title: 'T', titleVi: 'Tv', descOrig: '', descVi: '',
+    base: 'tv-base', url: '', libId: 'it01', libSplit: false, defLang: null, hardSubs: false, hardSubLang: null, coverSubs: false };
+  window.fetch = async (url, opts = {}) => {
+    const u = String(url), m = (opts.method || 'GET').toUpperCase();
+    let body = null;
+    try { body = typeof opts.body === 'string' ? JSON.parse(opts.body) : null; } catch {}
+    const rec = () => window.__calls.push({ m, u, body });
+    if (u === '/api/library' && m === 'POST') { rec(); return json({ status: 'exists', item: { id: 'it01' } }); }
+    if (/^\\/api\\/library\\/[^/]+\\/transcript$/.test(u) && m === 'POST') { rec(); return json({ id: 'tj1' }); }
+    if (u === '/api/edit/jobs/tj1') return json({ status: 'done', id: 'tj1', result: { lang: 'zh', cues: [[0, 2, '你好'], [2.5, 2, '再见']], by: 'asr' } });
+    if (/^\\/api\\/library\\/[^/]+\\/process$/.test(u) && m === 'POST') {
+      rec();
+      if (window.__processError) return json({ detail: window.__processError }, 409);
+      return json({ id: 'dj1', info: { ...INFO, libId: u.split('/')[3] } });
+    }
+    if (u === '/api/edit/jobs/dj1') return json({ status: 'done', id: 'dj1', name: 'tv-base', files: [], files_public: [], meta: INFO,
+      result: { langs: [{ code: 'vi', name: 'Tiếng Việt' }], lines: 2, src_lang: 'zh', has_video: false } });
+    return real(url, opts);
+  };
+  window.wfrAsk = async (cues, lang, title) => { window.__review = { cues, lang, title }; return cues.map((c) => [c[0], c[1], c[2] + '!']); };
+}`;
+const RUNH = `
+${RUNSTUB}
+const calls = () => window.__calls.splice(0);
+const stepStates = () => [...document.querySelectorAll('#wf-steps li')].map((li) => li.dataset.state + ':' + li.querySelector('small').textContent);
+const item = async (id) => (await (await fetch('/api/library/' + id)).json());
+const slim = (cs) => cs.map((c) => c.m + ' ' + c.u.replace(/it0\\d/, 'ITEM'));
+`;
+const runRun = (body) => run(`${RUNH} ${body}`);
+
+const flowRun = {
+  page: "flow",
+  steps: [
+    ["library-item", runRun(`const r = await wfRunOne({ lib: await item('it01'), quiet: true }); const cs = calls();
+        const proc = cs.find((c) => c.u.endsWith('/process')).body, tr = cs.find((c) => c.u.endsWith('/transcript')).body;
+        return { r, sequence: slim(cs), transcript: tr, process: { cues: proc.cues, cues_lang: proc.cues_lang, cues_by: proc.cues_by, music: proc.music,
+          optionKeys: Object.keys(proc.options).sort(), langs: proc.options.langs, render: proc.options.render },
+          steps: stepStates(), info: wf.info && wf.info.base, busy: wf.busy, error: $('wf-error').textContent };`)],
+    ["link-goes-through-the-library", runRun(`const r = await wfRunOne({ url: 'https://youtu.be/k1' }); const cs = calls();
+        return { r, sequence: slim(cs), saveBody: cs[0].body, steps: stepStates(), error: $('wf-error').textContent };`)],
+    ["review-edits-are-sent", runRun(`$('wf-review').checked = true;
+        const r = await wfRunOne({ lib: await item('it01'), quiet: true }); const cs = calls(); $('wf-review').checked = false;
+        return { r, asked: window.__review, sent: cs.find((c) => c.u.endsWith('/process')).body.cues, steps: stepStates() };`)],
+    ["forced-language-is-the-hint", runRun(`const sel = $('wf-src-lang'); const opt = [...sel.options].find((o) => o.value === 'ja'); if (opt) sel.value = 'ja';
+        await wfRunOne({ lib: await item('it01'), quiet: true }); const cs = calls(); sel.value = '';
+        return { hint: cs.find((c) => c.u.endsWith('/transcript')).body, optionSrcLang: cs.find((c) => c.u.endsWith('/process')).body.options.src_lang };`)],
+    ["server-refusal-is-shown", runRun(`window.__processError = 'Video đang trong quy trình, hãy chờ xong hoặc huỷ trước.';
+        const r = await wfRunOne({ lib: await item('it01'), quiet: true }); calls(); window.__processError = null;
+        return { r, steps: stepStates(), error: $('wf-error').textContent, busy: wf.busy, jobId: wf.jobId };`)],
+    ["functions", runRun(`const out = {}; for (const n of ['wfRunOne','wfSaveToLibrary','wfLibraryAnalysis','wfResume','wfEndNote','wfShowPartial']) out[n] = exists(n);
+        for (const n of ['wfTranslate','wfTranslateMeta','splitForTranslate','guessLangFromText']) out[n] = exists(n); return out;`)],
   ],
 };
 
@@ -372,4 +433,4 @@ const settingsDialog = {
   ],
 };
 
-export default { schedule, scheduleSave, flow, flowSwap, edit, library, settingsDialog };
+export default { schedule, scheduleSave, flow, flowRun, flowSwap, edit, library, settingsDialog };

@@ -30,7 +30,7 @@ from backend.services import pipeline
 from backend.services import studio
 from backend.services import thumbvi
 from backend.services.dub import DUB_LANGS, _tts_installed, create_dub_job
-from backend.services.jobs import EDIT_DIR, EDITOR_ENABLED, FFMPEG, _edit_jobs, _require_editor
+from backend.services.jobs import EDIT_DIR, EDITOR_ENABLED, FFMPEG, _edit_jobs, _new_job, _require_editor
 from backend.services.profiles import PROFILE_LIST_UNSUPPORTED, _load_profiles
 from backend.services.schedule import _next_run
 from backend.services.stt import WHISPER_BIN, _detect_language, _stt_api_configured, _transcribe, _whisper_model_path
@@ -158,7 +158,7 @@ def _stt_ready() -> bool:
 
 
 def _guess_lang(text: str) -> str | None:
-    """Đoán ngôn ngữ theo chữ viết (dự phòng khi chưa có bộ nhận dạng giọng nói); khớp guessLangFromText ở api.js."""
+    """Đoán ngôn ngữ theo chữ viết (dự phòng khi chưa có bộ nhận dạng giọng nói)."""
     if re.search(r"[぀-ヿ]", text):
         return "ja"
     if re.search(r"[가-힯]", text):
@@ -210,49 +210,71 @@ def _translate_meta(title: str, description: str, genre, note) -> tuple:
     return out[0], desc
 
 
-def _transcribe_item(item_id: str, audio_path: str, lang: str | None, run: dict | None) -> tuple:
+def _transcribe_item(item_id: str, audio_path: str, lang: str | None, run: dict | None, job: dict | None = None) -> tuple:
     """Nhận dạng giọng nói của một mục Kho một lần, lưu lời gốc cạnh video (lần chạy lại dùng bản đã lưu) và trả
     (mã ngôn ngữ, các dòng). `lang` chỉ truyền khi người dùng đã chỉ rõ ngôn ngữ nói; không thì để whisper tự nhận.
-    Đăng ký tác vụ tạm vào run["pre_job"] để nút Huỷ dừng được bước này."""
-    work = EDIT_DIR / "tmp" / new_id()
-    work.mkdir(parents=True, exist_ok=True)
-    job = {"dir": work, "cancel": bool(run and run["cancel"]), "stage": None, "percent": 0.0}
-    if run is not None:
-        run["pre_job"] = job
+    Quy trình theo lịch: đăng ký tác vụ tạm vào run["pre_job"] để nút Huỷ dừng được bước này. Chạy từ tác vụ nhận
+    dạng của giao diện thì truyền `job` (tiến độ và nút huỷ của chính tác vụ đó)."""
+    own = job is None
+    if own:
+        work = EDIT_DIR / "tmp" / new_id()
+        work.mkdir(parents=True, exist_ok=True)
+        job = {"dir": work, "cancel": bool(run and run["cancel"]), "stage": None, "percent": 0.0}
+        if run is not None:
+            run["pre_job"] = job
     try:
         found, cues = _transcribe(job, audio_path, 0.0, 100.0, lang)
     finally:
-        if run is not None:
-            run.pop("pre_job", None)
-        shutil.rmtree(work, ignore_errors=True)
+        if own:
+            if run is not None:
+                run.pop("pre_job", None)
+            shutil.rmtree(job["dir"], ignore_errors=True)
     lib.save_cues(item_id, found, cues)
     return found, cues
 
 
-def _build_request(item: dict, opts: WorkflowOptions, run: dict | None = None) -> tuple:
-    """Dựng yêu cầu tác vụ lồng tiếng cho một mục Kho, cùng các bước và quy tắc với wfRunOne ở frontend."""
-    src_path, _ = lib.source_path(item["id"])                    # 404 nếu file đã mất
-    split = bool(item.get("audio_rel"))
-    audio_path = lib.source_path(item["id"], "audio")[0] if split else src_path
-    platform, url = item.get("platform") or "", item.get("url") or ""
-    title, desc = item.get("title") or "", item.get("description") or ""
+def _audio_path_of(item: dict) -> str:
+    """File dùng để nghe/nhận dạng: file tiếng riêng nếu mục lưu tách hình/tiếng, không thì chính video."""
+    path, _ = lib.source_path(item["id"])                        # 404 nếu file đã mất
+    return lib.source_path(item["id"], "audio")[0] if item.get("audio_rel") else path
 
-    cues = src_lang = asr_lang = None
+
+def gather_cues(item: dict, lang_hint: str | None, run: dict | None = None, job: dict | None = None) -> tuple:
+    """Lời gốc của một mục Kho: (các dòng, mã ngôn ngữ, nguồn) hoặc (None, None, None) nếu không có cách nào.
+    Thứ tự: bản đã lưu từ lần trước ("saved") → phụ đề YouTube ("subtitles") → nhận dạng giọng nói ("asr", lưu lại)."""
     saved = lib.get_cues(item["id"])                             # lời gốc đã nhận dạng ở lần chạy trước: khỏi nhận dạng lại
     if saved:
-        src_lang, cues = saved
-        asr_lang = src_lang
-    elif platform == "YouTube" and url:                          # phụ đề có sẵn chính xác hơn và nhanh hơn nhận dạng giọng nói
+        lang, cues = saved
+        return cues, lang, "saved"
+    platform, url = item.get("platform") or "", item.get("url") or ""
+    if platform == "YouTube" and url:                            # phụ đề có sẵn chính xác hơn và nhanh hơn nhận dạng giọng nói
         try:
             src = (get_subtitles(url) or {}).get("source") or {}
             if src.get("cues"):
-                cues, src_lang = src["cues"], src.get("lang")
+                return src["cues"], src.get("lang"), "subtitles"
         except Exception:
             pass
-    if not cues and _stt_ready():
-        # Nhận dạng ngay ở đây (một lượt, có ngôn ngữ) thay cho lượt nhận ngôn ngữ riêng rồi nhận dạng lại trong tác vụ lồng tiếng
-        asr_lang, cues = _transcribe_item(item["id"], audio_path, opts.src_lang, run)
-        src_lang = asr_lang
+    if _stt_ready():
+        lang, cues = _transcribe_item(item["id"], _audio_path_of(item), lang_hint, run, job)
+        return cues, lang, "asr"
+    return None, None, None
+
+
+def _build_request(item: dict, opts: WorkflowOptions, run: dict | None = None, cues: list | None = None,
+                   cues_lang: str | None = None, cues_by: str | None = None) -> tuple:
+    """Dựng yêu cầu tác vụ lồng tiếng cho một mục Kho. Là NƠI DUY NHẤT quyết định ngôn ngữ nguồn, bỏ tiếng gốc, danh sách
+    ngôn ngữ đích, tên/mô tả tiếng Việt; quy trình theo lịch và nút chạy tay ở tab Quy trình cùng dùng hàm này.
+    `cues` (kèm cues_lang, cues_by = nguồn của chúng) là lời gốc người gọi đã có (ví dụ đã duyệt); không có thì tự lấy."""
+    audio_path = _audio_path_of(item)
+    split = bool(item.get("audio_rel"))
+    platform, url = item.get("platform") or "", item.get("url") or ""
+    title, desc = item.get("title") or "", item.get("description") or ""
+
+    if cues:
+        src_lang, by = cues_lang, cues_by
+    else:
+        cues, src_lang, by = gather_cues(item, opts.src_lang, run)
+    asr_lang = src_lang if by in ("saved", "asr") else None      # ngôn ngữ nghe được từ chính âm thanh
     det = None
     if opts.src_lang:                                            # người dùng đã chỉ rõ ngôn ngữ nói của video gốc
         det = {"lang": opts.src_lang.split("-")[0], "by": "bạn chọn"}
@@ -648,6 +670,67 @@ def run_now(wf_id: str, trigger: str = "manual") -> dict:
         wf = json.loads(json.dumps(wf))                          # bản sao: sửa cấu hình trong lúc chạy không ảnh hưởng lần này
     threading.Thread(target=_run, args=(wf, run), daemon=True).start()
     return _public_run(run)
+
+
+# ---------------------------------------------------------------- nút chạy tay ở tab Quy trình dùng chung các hàm trên
+def _run_transcript_job(job: dict, item: dict, lang_hint: str | None) -> None:
+    try:
+        job["status"] = "running"
+        cues, lang, by = gather_cues(item, lang_hint, job=job)
+        if not cues:
+            raise RuntimeError("Video không có phụ đề và máy chưa có bộ nhận dạng giọng nói (xem docs/tinh-nang.md, mục Lồng tiếng).")
+        job.update(status="done", percent=100.0, stage="Hoàn tất", result={"lang": lang, "cues": cues, "by": by})
+    except Exception as e:
+        job.update(status="error", error=_error_text(e)[:300] or "Lỗi không rõ")
+
+
+def start_transcript_job(item_id: str, lang_hint: str | None) -> dict:
+    """Tác vụ lấy lời gốc của một mục Kho (bản đã lưu → phụ đề YouTube → nhận dạng giọng nói) có tiến độ và huỷ được qua
+    /api/edit/jobs/{id}; kết quả {lang, cues, by}. Cùng hàm `gather_cues` với quy trình theo lịch."""
+    lib.require_library()
+    _require_editor()
+    item = lib.get_item(item_id)
+    if not item:
+        raise HTTPException(404, "Không tìm thấy video trong kho, hãy chọn lại.")
+    _audio_path_of(item)                                         # 404 sớm nếu file đã mất
+    job = _new_job("stt", item.get("title") or "")
+    threading.Thread(target=_run_transcript_job, args=(job, item, lang_hint), daemon=True).start()
+    return {"id": job["id"]}
+
+
+def _watch_job(item_id: str, opts: WorkflowOptions, jid: str) -> None:
+    """Ghi trạng thái công đoạn khi tác vụ lồng tiếng chạy từ giao diện kết thúc (không có quy trình theo lịch theo dõi nó)."""
+    job = None
+    while True:
+        job = _edit_jobs.get(jid)
+        if job is None or job["status"] in ("done", "error", "paused"):
+            break
+        time.sleep(2)
+    if job is not None:
+        _mark_job_result(item_id, opts, job)
+
+
+def process_now(item_id: str, opts: WorkflowOptions, cues: list | None = None, cues_lang: str | None = None,
+                cues_by: str | None = None, music=None, music_volume: float = 0.25) -> dict:
+    """Chạy ngay một mục Kho với bộ tuỳ chọn `opts` (nút chạy tay): dựng yêu cầu bằng `_build_request` (cùng quy tắc với quy
+    trình theo lịch) rồi tạo tác vụ lồng tiếng. Trả {"id": mã tác vụ, "info": ngữ cảnh để hiện kết quả}."""
+    lib.require_library()
+    _require_editor()
+    item = lib.get_item(item_id)
+    if not item:
+        raise HTTPException(404, "Không tìm thấy video trong kho, hãy chọn lại.")
+    flow = lib.public_item(item)["flow"]
+    if flow and flow["status"] == "running":
+        raise HTTPException(409, "Video đang trong quy trình, hãy chờ xong hoặc huỷ trước.")
+    req, info = _build_request(item, opts, None, cues, cues_lang, cues_by)
+    if cues and cues_by != "subtitles":                          # lời đã duyệt hoặc đã nhận dạng: lưu cạnh video để chạy lại khỏi làm lại
+        lib.save_cues(item_id, cues_lang, cues)
+    if music is not None:
+        req.music, req.music_volume = music, music_volume
+    _mark(item_id, opts, "success", ("transcript",))
+    jid = create_dub_job(req)
+    threading.Thread(target=_watch_job, args=(item_id, opts, jid), daemon=True).start()
+    return {"id": jid, "info": info}
 
 
 def lookup(wf_id: str | None = None, name: str | None = None) -> dict | None:

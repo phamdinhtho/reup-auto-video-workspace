@@ -144,6 +144,7 @@ $("wf-cancel").addEventListener("click", () => {
   wf.cancelled = true;
   wfrCancel();
   if (wf.sttJobId) fetch(`/api/edit/jobs/${wf.sttJobId}`, { method: "DELETE" }).catch(() => {});
+  if (wf.saveJobId) fetch(`/api/library/jobs/${wf.saveJobId}`, { method: "DELETE" }).catch(() => {});
   if (wf.jobId) fetch(`/api/edit/jobs/${wf.jobId}`, { method: "DELETE" }).catch(() => {});
 });
 

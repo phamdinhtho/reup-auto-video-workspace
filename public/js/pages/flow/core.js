@@ -3,7 +3,7 @@
 const wfProgress = createProgress($("wf-pbar"));          // thanh ngay trên danh sách bước của quy trình 1
 
 /* ----- Quy trình tự động: phân tích → dịch tên/mô tả → lời gốc, dịch, lồng tiếng → (chỉnh sửa) → tải ----- */
-const wf = { sttJobId: null, music: null, built: false, busy: false, cancelled: false, jobId: null, result: null, edited: null, sourceId: null, info: null };
+const wf = { sttJobId: null, saveJobId: null, music: null, built: false, busy: false, cancelled: false, jobId: null, result: null, edited: null, sourceId: null, info: null };
 
 // Phân tích link và hiện video xem trước ngay (khi dán link hoặc bấm chạy) để chắc chắn lấy được dữ liệu; nhớ kết quả theo link
 let wfAnalysis = null;   // { url, promise }

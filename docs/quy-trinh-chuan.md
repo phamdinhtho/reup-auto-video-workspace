@@ -62,10 +62,25 @@ với quy trình đã xử lý video đó), trạng thái từng bước, thông
 (có hỏi xác nhận; không hiện khi video đang chạy). Thành phẩm và video chưa qua quy trình nào thì không hiện mục này.
 Danh sách lấy hết từ backend nên thêm công đoạn mới ở `pipeline.py` là tự hiện, không sửa giao diện.
 
+## Chạy tay và chạy theo lịch là một đường
+
+Nút chạy tay ở tab **Quy trình** không còn tự quyết định gì: nó chỉ điều phối và hiện tiến độ, còn việc "lời gốc lấy từ
+đâu, video nói tiếng gì, có bỏ tiếng gốc không, dịch ra những ngôn ngữ nào, tên và mô tả dịch ra sao" do **một** hàm ở
+server làm (`workflows._build_request`), cũng là hàm quy trình theo lịch dùng. Chạy tay với link thì link được lưu vào
+Kho trước rồi xử lý như mọi mục Kho, nên video chạy tay cũng có trạng thái công đoạn, lời gốc/bản dịch/bản tiếng được lưu
+và dùng lại như video chạy theo lịch.
+
+```
+link ──► POST /api/library ─┐
+mục Kho ────────────────────┴─► POST /api/library/{id}/transcript ─► (duyệt phụ đề) ─► POST /api/library/{id}/process
+```
+
 ## API
 
 | Endpoint | Việc |
 |---|---|
+| `POST /api/library/{id}/transcript` | Tác vụ lấy lời gốc của một mục Kho: bản đã lưu → phụ đề YouTube → nhận dạng giọng nói (lưu lại). Tiến độ, huỷ qua `/api/edit/jobs/{id}`; kết quả `{lang, cues, by}` với `by` là `saved`/`subtitles`/`asr` |
+| `POST /api/library/{id}/process` | Chạy ngay một mục Kho với `options` (cùng dạng `WorkflowOptions` của quy trình theo lịch), tuỳ chọn `cues` đã duyệt (kèm `cues_lang`, `cues_by`), `music`: nhận diện ngôn ngữ, dịch tên/mô tả, tạo tác vụ lồng tiếng. Trả `{id, info}`; 409 khi video đang trong quy trình |
 | `GET /api/library/{id}/stages?workflow=<mã quy trình>` | Danh sách công đoạn kèm trạng thái. Có `workflow` thì tính theo tuỳ chọn của quy trình đó (`done`/`stale`/…) và trả `next`: các công đoạn sẽ chạy; không truyền thì dùng quy trình đã xử lý mục này (tên ở dấu `flow.by`); không tìm ra thì chỉ báo điều đã ghi nhận |
 | `POST /api/library/{id}/stages/{key}/rerun` | Bắt công đoạn `key` và mọi công đoạn sau nó làm lại: xoá trạng thái và kết quả đã lưu của chúng (lời gốc, bản dịch), đặt mục về "chưa xử lý" để quy trình nhặt lại. Công đoạn trước giữ nguyên. 409 khi video đang chạy |
 
@@ -88,4 +103,5 @@ Mã công đoạn đã lưu trong chỉ mục thì **không đổi tên**.
   không nhận dạng, không dịch, không đọc giọng lại). Bản tiếng đã đọc được lưu theo khoá băm của lời dịch + giọng +
   tốc độ + trộn tiếng gốc, nên đổi tuỳ chọn dựng/chỉnh sửa/ảnh bìa không đụng tới nó; mỗi ngôn ngữ chiếm vài MB cạnh
   video (xoá cùng mục Kho, hoặc "chạy lại từ bước Lồng tiếng").
-- Luồng chạy tay ở tab Quy trình (`flow.js`) chưa ghi trạng thái công đoạn, mới chỉ quy trình theo lịch.
+- Quy trình 2 (ghép tiếng vào video khác, `pages/swap.js`) và khung lồng tiếng ở trang Tải video (`dubbox.js`) vẫn có
+  luồng riêng, chưa đi qua quy trình chuẩn.

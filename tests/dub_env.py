@@ -1,0 +1,86 @@
+"""Môi trường dùng chung cho các test chạy thật tác vụ lồng tiếng: một Kho tạm có một video 6 giây thật (ffmpeg thật),
+giọng đọc và bộ dịch là bản giả đếm số lần gọi. Không phải test (tên không bắt đầu bằng test_)."""
+
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import time
+import unittest
+from unittest import mock
+
+from backend.services import dub, jobs, workflows
+from backend.services import library as lib
+
+FFMPEG = shutil.which("ffmpeg")
+HAVE_FFMPEG = bool(FFMPEG and shutil.which("ffprobe"))
+
+
+def ff(*args) -> None:
+    subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", *args], check=True, capture_output=True)
+
+
+class DubEnvCase(unittest.TestCase):
+    """Mục Kho "a1" (Bilibili/K/v.mp4, 6 giây). self.tts_calls / self.translate_calls: số dòng của mỗi lần gọi."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        base = Path(self._tmp.name)
+        self.base = base
+        self.root = base / "kho"
+        (self.root / "Bilibili/K").mkdir(parents=True)
+        ff("-f", "lavfi", "-i", "testsrc=size=640x360:rate=25:duration=6", "-f", "lavfi", "-i", "sine=frequency=220:duration=6",
+           "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(self.root / "Bilibili/K/v.mp4"))
+        self.tts_calls: list = []
+        self.translate_calls: list = []
+
+        async def fake_voices():
+            return [{"ShortName": "vi-VN-HoaiMyNeural", "Locale": "vi-VN", "Gender": "Female"},
+                    {"ShortName": "en-US-JennyNeural", "Locale": "en-US", "Gender": "Female"}]
+
+        async def fake_tts(items, voice, job, on_progress, rate=0):
+            self.tts_calls.append(len(items))
+            out = []
+            for _text, path in items:
+                ff("-f", "lavfi", "-i", "sine=frequency=440:duration=1.2", "-ac", "1", "-ar", "24000", str(path))
+                out.append(str(path))
+            on_progress(1.0)
+            return out
+
+        def fake_translate(batch, target, genre=None, note=None):
+            self.translate_calls.append(len(batch))
+            return [{"text": "Xin chào " + t, "src": "zh"} for t in batch]
+
+        self._patches = [
+            mock.patch.object(lib, "LIBRARY_DIR", self.root), mock.patch.object(lib, "INDEX_FILE", self.root / "index.json"),
+            mock.patch.object(lib, "_index_cache", None), mock.patch.object(jobs, "EDIT_DIR", base / "edit"),
+            mock.patch.object(dub, "EDIT_DIR", base / "edit"), mock.patch.object(dub, "_list_voices", fake_voices),
+            mock.patch.object(dub, "_tts_all", fake_tts), mock.patch.object(dub, "translate_texts", fake_translate),
+            mock.patch.object(workflows, "translate_texts", fake_translate),     # tên/mô tả dịch bằng bản giả, không gọi mạng
+        ]
+        for p in self._patches:
+            p.start()
+        lib._save_index([{"id": "a1", "key": "k:a1", "url": "", "title": "V", "rel": "Bilibili/K/v.mp4", "ext": "mp4",
+                          "duration": 6, "size": 1, "added_at": "2026-10-01T10:00:00", "platform": "Bilibili"}])
+
+    def tearDown(self):
+        for p in reversed(self._patches):
+            p.stop()
+        self._tmp.cleanup()
+
+    def wait_job(self, jid: str, timeout: float = 180) -> dict:
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            job = jobs._edit_jobs[jid]
+            if job["status"] in ("done", "error"):
+                return job
+            time.sleep(0.2)
+        self.fail("tác vụ không kết thúc trong thời hạn")
+
+    def wait_until(self, cond, timeout: float = 15):
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            if cond():
+                return True
+            time.sleep(0.2)
+        return False

@@ -327,6 +327,21 @@ class WorkflowOptions(BaseModel):
     thumb_vi: bool = False                  # tạo ảnh bìa tiếng Việt từ ảnh bìa video gốc (thay chữ Trung), gửi kèm sang Studio (cần save_product)
 
 
+class LibraryTranscript(BaseModel):
+    """Lấy lời gốc của một mục Kho (bản đã lưu, phụ đề YouTube, hoặc nhận dạng giọng nói)."""
+    src_lang: str | None = Field(None, pattern=r"^[A-Za-z]{2,3}(-[A-Za-z]{2,4})?$")   # ngôn ngữ nói nếu người dùng đã chỉ rõ
+
+
+class LibraryProcess(BaseModel):
+    """Chạy ngay một mục Kho (nút chạy tay ở tab Quy trình): cùng bộ tuỳ chọn và cùng quy tắc với quy trình theo lịch."""
+    options: WorkflowOptions
+    cues: list[list] | None = None            # lời gốc đã có (ví dụ đã duyệt); không có thì server tự lấy
+    cues_lang: str | None = Field(None, pattern=r"^[A-Za-z]{2,3}(-[A-Za-z]{2,4})?$")
+    cues_by: Literal["saved", "subtitles", "asr"] | None = None     # nguồn của `cues` (trả về từ bước lấy lời gốc)
+    music: EditSource | None = None           # nhạc nền (file tải lên): lặp cho đủ độ dài, trộn nhỏ phía sau giọng
+    music_volume: float = Field(0.25, ge=0, le=1)
+
+
 class WorkflowSchedule(BaseModel):
     enabled: bool | None = None
     mode: Literal["interval", "daily", "after_crawl"] | None = None   # after_crawl: ngay sau khi tab Lịch lấy video xong

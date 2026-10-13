@@ -12,6 +12,7 @@ Toàn bộ endpoint do FastAPI phục vụ (xem [../backend/CLAUDE.md](../backen
 | `GET/POST/DELETE /api/profiles…` | Kênh đã lưu | [Kênh đã lưu](tinh-nang.md#kênh-đã-lưu-theo-dõi-kênh) |
 | `GET /api/download` | Tải qua server (chỉ chạy local) | [Tải về máy](tinh-nang.md#tải-về-máy-tải-qua-server) |
 | `/api/library…` | Kho lưu file video trên máy (chỉ chạy local) | [Kho](tinh-nang.md#kho-lưu-file-video-trên-máy) |
+| `POST /api/library/{id}/transcript`, `POST /api/library/{id}/process` | Nút chạy tay ở tab Quy trình: lấy lời gốc của một mục Kho rồi chạy ngay với bộ tuỳ chọn gửi lên, cùng quy tắc với quy trình theo lịch (chỉ chạy local) | [Quy trình chuẩn](quy-trinh-chuan.md#chạy-tay-và-chạy-theo-lịch-là-một-đường) |
 | `GET /api/library/{id}/stages`, `POST /api/library/{id}/stages/{key}/rerun` | Quy trình chuẩn: công đoạn của một video và trạng thái (`done`/`stale`/`pending`/`failed`/`off`), bắt làm lại từ một công đoạn (chỉ chạy local) | [Quy trình chuẩn](quy-trinh-chuan.md) |
 | `/api/schedule…` | Lịch: một nút lấy video mới về kho, tự chạy theo giờ (chỉ chạy local) | [Lịch](tinh-nang.md#lịch-một-nút-lấy-video-mới-tự-chạy-theo-giờ) |
 | `/api/workflows…` | Quy trình theo lịch: nhiều quy trình lồng tiếng, mỗi cái có tuỳ chọn, nguồn trong Kho và lịch riêng (chỉ chạy local) | [Quy trình theo lịch](tinh-nang.md#quy-trình-theo-lịch-nhiều-quy-trình-mỗi-cái-một-lịch) |
