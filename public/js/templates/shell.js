@@ -215,8 +215,8 @@
       if (!res.ok) return;
       const d = await res.json();
       const items = (d.items || []).filter((i) => !i.missing);
-      const gb = (d.bytes || 0) / 1073741824;
-      document.getElementById("side-storage").textContent = gb >= 1 ? gb.toFixed(1) + " GB" : Math.round((d.bytes || 0) / 1048576) + " MB";
+      const b = d.bytes || 0;
+      document.getElementById("side-storage").textContent = b >= 1e9 ? (b / 1e9).toFixed(1) + " GB" : b >= 1e6 ? Math.round(b / 1e6) + " MB" : Math.max(b ? 1 : 0, Math.round(b / 1e3)) + " KB";
       document.getElementById("side-storage-sub").textContent = items.length + " video trong Kho";
     } catch {
       st.dataset.state = "off";
