@@ -627,7 +627,7 @@ dialog#detail, dialog#settings, dialog#lib-player, dialog#typed-confirm {
   border-radius: 18px; background: var(--surface); color: var(--text); box-shadow: 0 24px 70px rgba(0, 0, 0, .4); overflow: auto;
 }
 dialog#settings { width: min(700px, calc(100% - 32px)); }
-dialog#detail::backdrop, dialog#settings::backdrop, dialog#lib-player::backdrop, dialog#typed-confirm::backdrop { background: rgba(8, 10, 16, .6); }
+dialog#detail::backdrop, dialog#settings::backdrop, dialog#lib-player::backdrop, dialog#typed-confirm::backdrop { background: rgba(0, 0, 0, .6); }
 .dlg-inner { position: relative; padding: 20px; }
 .dlg-inner::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 3px; background: var(--p-stripe); }
 .dlg-inner h3 { margin: 16px 0 4px; font-size: 18px; line-height: 1.35; word-break: break-word; }
@@ -1291,3 +1291,28 @@ body[data-page="overview"] #main-card { background: transparent; border: 0; box-
 body[data-page="overview"] .ov-collect { margin-bottom: 0; }
 body[data-page="overview"] .ov-stats { margin-top: 16px; }
 @media (max-width: 820px) { .topbar { background: color-mix(in srgb, var(--surface) 96%, transparent); } }
+
+/* ---------- Các trang còn lại: cùng độ rộng, cùng bo góc và cỡ ô nhập ---------- */
+.wrap, body.editor-mode .wrap, body[data-page="flow"] .wrap, body[data-page="schedule"] .wrap { max-width: 1480px; }
+body[data-page="ai"] .wrap { max-width: 1040px; }
+input[type="url"], input[type="search"], input[type="text"], input[type="number"], input[type="password"], .text-input, select, textarea { border-radius: 8px; }
+input[type="url"], input[type="search"], input[type="text"], input[type="number"], input[type="password"], .text-input { height: 42px; }
+select { height: 38px; }
+.ov-paste .text-input, .ov-paste .btn { height: 42px; }
+.panel, .filters, .stat, .ed-sec, .wa-tablewrap, .lib-job, .sc-item, .sc-chan, .sc-hist, .aik-row, .ed-edited { border-radius: 10px; }
+.mode-cards span { border-radius: 10px; }
+.mode-cards input:checked + span { box-shadow: none; border-color: var(--primary); }
+.seg span { border-radius: 8px; }
+.ed-sec-ico { border-radius: 8px; }
+dialog, dialog#detail, dialog#settings, dialog#lib-player, dialog#typed-confirm { border-radius: 12px; }
+dialog::backdrop { background: rgba(0, 0, 0, .6); }
+.card[data-platform]::before { height: 2px; }
+.wf-runbar { border-radius: 10px; }
+.stat .value { font-weight: 650; }
+.wa-table th { font-weight: 650; }
+
+/* Bỏ khung ngoài ở các trang mà bên trong đã là các ô riêng (không lồng viền trong viền) */
+body[data-page="library"] #main-card, body[data-page="edit"] #main-card, body[data-page="flow"] #main-card, body[data-page="schedule"] #main-card {
+  background: transparent; border: 0; box-shadow: none; padding: 0;
+}
+body[data-page="schedule"] .page-head { margin-bottom: 28px; }
