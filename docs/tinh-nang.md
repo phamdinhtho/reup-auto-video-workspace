@@ -162,8 +162,8 @@ Tab **Lịch** là một **bảng các quy trình**, mỗi dòng là một quy t
 
 1. **Lấy video:** các kênh đã lưu (tab Kênh đã lưu) được lấy N video mới nhất về Kho, bỏ qua video đã có.
 2. **Chọn video:** video đã có file trong Kho và chưa xử lý thành công, khớp nguồn của quy trình.
-3. **Dịch và lồng tiếng:** nhận diện ngôn ngữ, dịch tên và mô tả, lấy lời, dịch, đọc giọng.
-4. **Dựng video:** che phụ đề cứng gốc (nếu có), in phụ đề mới, gắn các luồng tiếng.
+3. **Dịch và lồng tiếng:** lấy lời (phụ đề YouTube, lời đã nhận dạng lần trước, hoặc nhận dạng giọng nói một lượt, ngôn ngữ được nhận ra từ chính lượt đó), dịch tên và mô tả, dịch lời, đọc giọng. Lời gốc nhận dạng xong được lưu cạnh video (`<tiêu đề>.cues.json`) nên video lỗi chạy lại, hoặc dựng lại với tuỳ chọn khác, không phải nhận dạng lại; nút "đặt lại" của mục trong Kho xoá bản lưu này. Dòng đọc lỗi được đọc lại một lượt; quá 10% số dòng vẫn lỗi thì tác vụ lỗi (video thiếu tiếng không bị báo "xong").
+4. **Dựng video:** che phụ đề cứng gốc (nếu có), in phụ đề mới, gắn các luồng tiếng; mỗi bản tiếng được chuẩn hoá độ to về -16 LUFS. Trước khi báo xong có bước **kiểm tra thành phẩm**: thiếu hình/tiếng, câm hoặc lệch thời lượng nhiều thì tác vụ lỗi (không lưu và không gửi sang Studio), lệch nhẹ chỉ ghi chú.
 5. **Chỉnh sửa tự động:** đổi khung hình xuất (dọc 9:16 cho Facebook Reels / YouTube Shorts, ngang 16:9, vuông 1:1; khác tỉ lệ nguồn thì giữ đủ hình trên nền mờ, cắt giữa hoặc viền đen), cắt đầu/cuối, chèn logo đã lưu, chữ watermark, che vùng cố định.
 6. **Lưu thành phẩm:** bản cuối cùng được lưu vào Kho, nhóm ClipNest / "Thành phẩm: <tên quy trình>", kèm ảnh xem trước (không bị quy trình nào lấy xử lý lại).
 

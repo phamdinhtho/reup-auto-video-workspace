@@ -32,7 +32,7 @@ from backend.services.dub import DUB_LANGS, _tts_installed, create_dub_job
 from backend.services.jobs import EDIT_DIR, EDITOR_ENABLED, FFMPEG, _edit_jobs, _require_editor
 from backend.services.profiles import PROFILE_LIST_UNSUPPORTED, _load_profiles
 from backend.services.schedule import _next_run
-from backend.services.stt import WHISPER_BIN, _detect_language, _stt_api_configured, _whisper_model_path
+from backend.services.stt import WHISPER_BIN, _detect_language, _stt_api_configured, _transcribe, _whisper_model_path
 from backend.services.store import new_id, read_json, write_json
 from backend.services.subtitles import get_subtitles
 from backend.services.translate import translate_texts
@@ -209,7 +209,26 @@ def _translate_meta(title: str, description: str, genre, note) -> tuple:
     return out[0], desc
 
 
-def _build_request(item: dict, opts: WorkflowOptions) -> tuple:
+def _transcribe_item(item_id: str, audio_path: str, lang: str | None, run: dict | None) -> tuple:
+    """Nhận dạng giọng nói của một mục Kho một lần, lưu lời gốc cạnh video (lần chạy lại dùng bản đã lưu) và trả
+    (mã ngôn ngữ, các dòng). `lang` chỉ truyền khi người dùng đã chỉ rõ ngôn ngữ nói; không thì để whisper tự nhận.
+    Đăng ký tác vụ tạm vào run["pre_job"] để nút Huỷ dừng được bước này."""
+    work = EDIT_DIR / "tmp" / new_id()
+    work.mkdir(parents=True, exist_ok=True)
+    job = {"dir": work, "cancel": bool(run and run["cancel"]), "stage": None, "percent": 0.0}
+    if run is not None:
+        run["pre_job"] = job
+    try:
+        found, cues = _transcribe(job, audio_path, 0.0, 100.0, lang)
+    finally:
+        if run is not None:
+            run.pop("pre_job", None)
+        shutil.rmtree(work, ignore_errors=True)
+    lib.save_cues(item_id, found, cues)
+    return found, cues
+
+
+def _build_request(item: dict, opts: WorkflowOptions, run: dict | None = None) -> tuple:
     """Dựng yêu cầu tác vụ lồng tiếng cho một mục Kho, cùng các bước và quy tắc với wfRunOne ở frontend."""
     src_path, _ = lib.source_path(item["id"])                    # 404 nếu file đã mất
     split = bool(item.get("audio_rel"))
@@ -217,18 +236,28 @@ def _build_request(item: dict, opts: WorkflowOptions) -> tuple:
     platform, url = item.get("platform") or "", item.get("url") or ""
     title, desc = item.get("title") or "", item.get("description") or ""
 
-    cues = src_lang = None
-    if platform == "YouTube" and url:                            # phụ đề có sẵn chính xác hơn và nhanh hơn nhận dạng giọng nói
+    cues = src_lang = asr_lang = None
+    saved = lib.get_cues(item["id"])                             # lời gốc đã nhận dạng ở lần chạy trước: khỏi nhận dạng lại
+    if saved:
+        src_lang, cues = saved
+        asr_lang = src_lang
+    elif platform == "YouTube" and url:                          # phụ đề có sẵn chính xác hơn và nhanh hơn nhận dạng giọng nói
         try:
             src = (get_subtitles(url) or {}).get("source") or {}
             if src.get("cues"):
                 cues, src_lang = src["cues"], src.get("lang")
         except Exception:
             pass
+    if not cues and _stt_ready():
+        # Nhận dạng ngay ở đây (một lượt, có ngôn ngữ) thay cho lượt nhận ngôn ngữ riêng rồi nhận dạng lại trong tác vụ lồng tiếng
+        asr_lang, cues = _transcribe_item(item["id"], audio_path, opts.src_lang, run)
+        src_lang = asr_lang
     det = None
     if opts.src_lang:                                            # người dùng đã chỉ rõ ngôn ngữ nói của video gốc
         det = {"lang": opts.src_lang.split("-")[0], "by": "bạn chọn"}
-    elif _stt_ready():
+    elif asr_lang:
+        det = {"lang": asr_lang.split("-")[0], "by": "âm thanh"}
+    elif cues and _stt_ready():                                  # có phụ đề YouTube: vẫn nghe 30 giây đầu để chắc ngôn ngữ nói
         try:
             d = _detect_language(audio_path)
             if d.get("lang"):
@@ -349,9 +378,9 @@ def _process_item(item: dict, opts: WorkflowOptions, name: str, st: dict, run: d
         return
     # Đánh dấu ngay để chạy tay hay quy trình khác không lấy lại video này trong lúc chuẩn bị (nhận dạng, dịch có thể mất vài phút)
     lib.set_flow(item["id"], "running", langs=opts.langs, by=name, attempts=st["attempt"])
-    st.update(status="preparing", stage="Đang nhận diện ngôn ngữ và dịch tên...")
+    st.update(status="preparing", stage="Đang nhận dạng giọng nói và dịch tên...")
     try:
-        req, _ = _build_request(fresh, opts)
+        req, _ = _build_request(fresh, opts, run)
         if run["cancel"]:
             lib.set_flow(item["id"], None)
             st["status"] = "cancelled"
@@ -359,6 +388,10 @@ def _process_item(item: dict, opts: WorkflowOptions, name: str, st: dict, run: d
         st["stage"] = "Đang bắt đầu lồng tiếng..."
         jid = create_dub_job(req, by=name)
     except Exception as e:
+        if run["cancel"]:                                        # huỷ giữa lúc nhận dạng: không tính là lỗi của video
+            lib.set_flow(item["id"], None)
+            st["status"] = "cancelled"
+            return
         msg = _error_text(e)[:300] or "Không chạy được"
         lib.set_flow(item["id"], "error", langs=opts.langs, error=msg, by=name)   # có dấu lỗi để không bị chạy lại mãi
         st.update(status="error", error=msg)
@@ -571,7 +604,11 @@ def run_now(wf_id: str, trigger: str = "manual") -> dict:
 def cancel_run(wf_id: str) -> bool:
     with _lock:
         if _active == wf_id and wf_id in _runs:
-            _runs[wf_id]["cancel"] = True
+            run = _runs[wf_id]
+            run["cancel"] = True
+            pre = run.get("pre_job")                             # đang nhận dạng giọng nói trước khi tạo tác vụ lồng tiếng
+            if pre is not None:
+                pre["cancel"] = True
             return True
     return False
 

@@ -217,6 +217,7 @@ async def api_library_flow_reset(item_id: str):
     if (item.get("flow") or {}).get("status") == "running":
         raise HTTPException(409, "Video đang trong quy trình, hãy tạm dừng hoặc huỷ trước.")
     lib.set_flow(item_id, None)
+    lib.clear_cues(item_id)                      # làm lại từ đầu: nhận dạng giọng nói lại, không dùng lời gốc đã lưu
     return {"ok": True}
 
 

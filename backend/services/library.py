@@ -11,6 +11,7 @@ hai file `<tiêu đề> (hình).mp4` + `<tiêu đề> (tiếng).m4a`, không gh�
 Đặt LIBRARY=0 để tắt, LIBRARY_DIR để đổi thư mục.
 """
 
+import json
 import os
 from pathlib import Path
 import re
@@ -290,6 +291,81 @@ def _srt_path(item: dict) -> Path | None:
     return p if _inside(p) and p.is_file() else None
 
 
+CUES_MAX = 3000                  # số dòng lời gốc tối đa lưu cạnh một video
+
+
+def _cues_path(item: dict) -> Path | None:
+    """File lời gốc (nhận dạng giọng nói) lưu cạnh video: <tiêu đề>.cues.json."""
+    rel = item.get("cues_rel")
+    if not rel:
+        return None
+    p = LIBRARY_DIR / rel
+    return p if _inside(p) and p.is_file() else None
+
+
+def get_cues(item_id: str) -> tuple | None:
+    """(mã ngôn ngữ hoặc None, các dòng [bắt đầu, độ dài, chữ]) đã nhận dạng trước đó của một mục; None nếu chưa có.
+    Dùng lại khi chạy lại một video lỗi hoặc dựng lại với tuỳ chọn khác, khỏi nhận dạng giọng nói lần nữa."""
+    item = get_item(item_id)
+    path = _cues_path(item) if item else None
+    if path is None:
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        cues = [[float(c[0]), float(c[1]), str(c[2])] for c in data["cues"]]
+    except (OSError, ValueError, KeyError, TypeError, IndexError):
+        return None
+    if not cues:
+        return None
+    lang = data.get("lang")
+    return (str(lang)[:12] if lang else None), cues
+
+
+def save_cues(item_id: str, lang: str | None, cues: list) -> bool:
+    """Lưu lời gốc của một mục cạnh file video (ghi đè bản cũ). Lỗi ghi file chỉ trả False, không làm hỏng việc đang chạy."""
+    if not LIBRARY_ENABLED or not cues:
+        return False
+    try:
+        with _index_lock:
+            items = _load_index()
+            item = next((i for i in items if i.get("id") == item_id), None)
+            if not item or not item.get("rel"):
+                return False
+            path = _file_path(item).with_suffix(".cues.json")
+            if not _inside(path):
+                return False
+            data = {"lang": lang, "saved_at": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime()),
+                    "cues": [[round(float(c[0]), 2), round(float(c[1]), 2), str(c[2])] for c in cues[:CUES_MAX]]}
+            tmp = path.with_name(path.name + ".tmp")
+            tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+            os.replace(tmp, path)
+            item["cues_rel"] = path.relative_to(LIBRARY_DIR).as_posix()
+            _save_index(items)
+        return True
+    except (OSError, ValueError, TypeError, IndexError):
+        return False
+
+
+def clear_cues(item_id: str) -> bool:
+    """Xoá lời gốc đã lưu của một mục (để lần sau nhận dạng lại từ đầu)."""
+    if not LIBRARY_ENABLED:
+        return False
+    with _index_lock:
+        items = _load_index()
+        item = next((i for i in items if i.get("id") == item_id), None)
+        if not item or not item.get("cues_rel"):
+            return False
+        path = _cues_path(item)
+        if path is not None:
+            try:
+                path.unlink()
+            except OSError:
+                pass
+        item.pop("cues_rel", None)
+        _save_index(items)
+    return True
+
+
 def _public_publish(item: dict) -> dict | None:
     p = item.get("publish")
     if not isinstance(p, dict) or p.get("status") not in PUBLISH_STATUSES:
@@ -516,7 +592,7 @@ def delete_item(item_id: str) -> bool:
         item = next((i for i in items if i.get("id") == item_id), None)
         if not item:
             return False
-        for p in (_file_path(item), _audio_path(item), _thumb_path(item), _thumb_vi_path(item), _srt_path(item)):
+        for p in (_file_path(item), _audio_path(item), _thumb_path(item), _thumb_vi_path(item), _srt_path(item), _cues_path(item)):
             if p is not None:
                 try:
                     p.unlink()

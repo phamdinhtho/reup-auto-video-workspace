@@ -14,7 +14,7 @@ brew install whisper-cpp                     # tuỳ chọn: nhận dạng giọ
 
 Hướng dẫn từng bước trên macOS ở mục [Chạy trên macOS](#chạy-trên-macos).
 
-Mô hình nhận dạng giọng nói tải ngay trong giao diện (nút "Tải mô hình nhận dạng giọng nói"), xem [tinh-nang.md](tinh-nang.md#lồng-tiếng-đa-ngôn-ngữ).
+Mô hình nhận dạng giọng nói tải ngay trong giao diện (nút "Tải mô hình nhận dạng giọng nói"), xem [tinh-nang.md](tinh-nang.md#lồng-tiếng-đa-ngôn-ngữ). Nút này tải kèm mô hình VAD Silero (~0,9 MB, `data/models/ggml-silero-v5.1.2.bin`; muốn thì tải tay file đó từ `huggingface.co/ggml-org/whisper-vad` vào cùng thư mục): có nó whisper.cpp chạy kèm VAD, giải mã beam 1 và bỏ token không phải lời nói, nhanh hơn khoảng 35% (đo 10/2026: 60 giây tiếng Trung, 35s → 22s) với văn bản gần như giữ nguyên. `WHISPER_FAST=0` quay về cấu hình mặc định của whisper-cli, `WHISPER_VAD_MODEL` đổi đường dẫn mô hình VAD.
 
 ## Chạy trên macOS
 

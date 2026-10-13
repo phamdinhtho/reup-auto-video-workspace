@@ -183,8 +183,52 @@ def _decode_pcm(path: str, tempo: float | None = None) -> "array.array":
     return pcm
 
 
-def _compose_track(cues: list, paths: list, total_sec: float) -> "array.array":
-    """Đặt các đoạn đọc vào đúng mốc; đoạn dài hơn khoảng cho phép thì tăng tốc (tối đa 1,8 lần)."""
+DECODE_WORKERS = 4                      # số ffmpeg giải mã các dòng đọc chạy cùng lúc
+
+
+def _slot_limit(cues: list, i: int, total_sec: float) -> float:
+    """Thời gian tối đa (giây) cho dòng đọc thứ i: khoảng của dòng, được tràn sang khoảng lặng phía sau."""
+    start, slot = cues[i][0], max(cues[i][1], 0.3)
+    nxt = cues[i + 1][0] if i + 1 < len(cues) else total_sec
+    return max(slot, min(nxt - start, slot * 1.6))
+
+
+def _compose_track(cues: list, paths: list, total_sec: float):
+    """Đặt các đoạn đọc vào đúng mốc; đoạn dài hơn khoảng cho phép thì tăng tốc (tối đa 1,8 lần).
+    Có numpy thì giải mã song song và cộng các lớp bằng vector (nhanh hơn nhiều với hàng trăm dòng)."""
+    try:
+        import numpy as np
+    except ImportError:
+        return _compose_track_py(cues, paths, total_sec)
+    n = int(total_sec * SAMPLE_RATE) + SAMPLE_RATE
+    buf = np.zeros(n, dtype=np.int32)                           # int32 để cộng các lớp chồng nhau không bị tràn
+    with ThreadPoolExecutor(DECODE_WORKERS) as ex:
+        pcms = list(ex.map(lambda p: _decode_pcm(p) if p else None, paths))
+        redo = {}
+        for i, pcm in enumerate(pcms):
+            if pcm is None or not len(pcm):
+                continue
+            limit = _slot_limit(cues, i, total_sec)
+            dur = len(pcm) / SAMPLE_RATE
+            if dur > limit * 1.02:
+                redo[i] = ex.submit(_decode_pcm, paths[i], min(dur / limit, 1.8))
+        for i, fut in redo.items():
+            fast = fut.result()
+            if len(fast):
+                pcms[i] = fast
+    for cue, pcm in zip(cues, pcms):
+        off = int(cue[0] * SAMPLE_RATE)
+        if pcm is None or not len(pcm) or off >= n:
+            continue
+        arr = np.frombuffer(pcm, dtype=np.int16)
+        end = min(off + len(arr), n)
+        buf[off:end] += arr[: end - off]
+    np.clip(buf, -32768, 32767, out=buf)
+    return buf.astype(np.int16)
+
+
+def _compose_track_py(cues: list, paths: list, total_sec: float) -> "array.array":
+    """Bản không cần numpy của _compose_track (chậm hơn)."""
     buf = array.array("h", bytes((int(total_sec * SAMPLE_RATE) + SAMPLE_RATE) * 2))
     filled = 0
     for i, (cue, path) in enumerate(zip(cues, paths)):
@@ -268,6 +312,48 @@ def _normalize_loudness(wav: Path) -> None:
     out.unlink(missing_ok=True)
 
 
+QC_SILENT_DB = -50.0                    # tiếng lớn nhất thấp hơn mức này coi như video câm
+
+
+def _max_volume(path: Path) -> float | None:
+    """Mức lớn nhất (dB) của luồng tiếng đầu tiên, bằng bộ lọc volumedetect; None nếu không đo được."""
+    try:
+        r = subprocess.run([FFMPEG, "-hide_banner", "-nostdin", "-i", str(path), "-map", "0:a:0", "-vn", "-af", "volumedetect",
+                            "-f", "null", "-"], capture_output=True, text=True, timeout=600)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    m = re.search(r"max_volume:\s*(-?[0-9.]+|-inf)\s*dB", r.stderr or "")
+    if not m:
+        return None
+    return -100.0 if m.group(1) == "-inf" else float(m.group(1))
+
+
+def _qc_video(path: Path, expect_sec: float | None, strict_audio: bool = True) -> tuple:
+    """Kiểm tra thành phẩm: (lỗi, cảnh báo, số đo). Lỗi = video không dùng được (thiếu hình/tiếng, lệch thời lượng nhiều,
+    câm); cảnh báo = lệch nhẹ. strict_audio=False (chỉ có tiếng gốc) thì câm chỉ là cảnh báo."""
+    errors, warns = [], []
+    try:
+        info = _probe(str(path))
+    except Exception as e:
+        return [f"không đọc được file ({str(e)[:80]})"], [], None
+    dur = info.get("duration") or 0.0
+    if not info.get("has_video"):
+        errors.append("không có hình")
+    if not info.get("has_audio"):
+        errors.append("không có tiếng")
+    if expect_sec and dur:
+        diff = abs(dur - expect_sec)
+        if diff > max(5.0, expect_sec * 0.15):
+            errors.append(f"thời lượng {dur:.0f}s lệch nhiều so với dự kiến {expect_sec:.0f}s")
+        elif diff > max(1.5, expect_sec * 0.03):
+            warns.append(f"Thời lượng thành phẩm {dur:.0f}s, dự kiến {expect_sec:.0f}s.")
+    vol = _max_volume(path) if info.get("has_audio") else None
+    if vol is not None and vol < QC_SILENT_DB:
+        (errors if strict_audio else warns).append("tiếng gần như im lặng" if strict_audio else "Tiếng của thành phẩm gần như im lặng.")
+    return errors, warns, {"duration": round(dur, 1), "expected": round(expect_sec, 1) if expect_sec else None,
+                           "max_volume": vol}
+
+
 def _write_wav(path: Path, pcm: "array.array") -> None:
     with wave.open(str(path), "wb") as w:
         w.setnchannels(1)
@@ -294,7 +380,10 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
         cues, src_lang = req.cues, (req.src_lang or "").split("-")[0] or None
         if not cues:
             audio_src = (a or v)[0]
-            src_lang, cues = _transcribe(job, str(audio_src), 0, 25)
+            src_lang, cues = _transcribe(job, str(audio_src), 0, 25)   # tự nhận ngôn ngữ: src_lang của yêu cầu có thể chỉ là ước đoán
+            item_id = _library_item_of(req)
+            if item_id:                             # lưu cạnh video: chạy lại hay dựng lại không phải nhận dạng lại
+                library.save_cues(item_id, src_lang, cues)
         cues = sorted(([float(c[0]), max(float(c[1]), 0.2), str(c[2])[:300]] for c in cues[:DUB_MAX_CUES]), key=lambda c: c[0])
         job.setdefault("resume", {}).update(cues=cues, src_lang=src_lang)       # lưu lời gốc để chạy tiếp được
         _save_job(job)
@@ -458,6 +547,7 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
         # 6. Tuỳ chọn: ghép hình + (tiếng gốc) + các luồng lồng tiếng vào một mp4
         # Chỉ có tiếng gốc (video tiếng Việt chọn "vi"): vẫn dựng video khi bật render để che/in phụ đề và chỉnh sửa tiếp
         want_video = bool(v is not None and (done_tracks or (src_export and req.render)) and (req.mux_video or req.render))
+        qc = None
         if want_video:
             _check_cancel(job)
             job["stage"] = "Đang xuất video (lồng tiếng + phụ đề)..." if req.render else "Đang ghép các bản tiếng vào video..."
@@ -544,11 +634,21 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                 note = _auto_edit(job, job_dir, req.auto_edit, job_dir / "dub.mp4", base, files)
                 if note:
                     job["edit_error"] = note
+            # Kiểm tra thành phẩm trước khi báo xong: video câm, cụt hay lệch thời lượng thì lỗi, không đưa sang Studio
+            job["stage"] = "Đang kiểm tra thành phẩm..."
+            final = files.get("video-edited") or files["video"]
+            expect = total
+            if "video-edited" in files and req.auto_edit and total:
+                expect = max(0.0, total - float(req.auto_edit.trim_start or 0) - float(req.auto_edit.trim_end or 0))
+            qc_errors, qc_warns, qc = _qc_video(Path(final[0]), expect, strict_audio=bool(done_tracks))
+            warnings.extend(qc_warns)
+            if qc_errors:
+                raise RuntimeError("Thành phẩm không đạt kiểm tra: " + "; ".join(qc_errors))
         job["files"] = files
         job["files_public"] = [{"key": k, "name": nm} for k, (_, nm) in files.items()]
         job["result"] = {"src_lang": src_lang, "langs": src_item + [{"code": l, "name": lab} for l, _, lab, _ in done_tracks],
                          "lines": len(cues), "has_video": want_video, "has_edited": "video-edited" in files,
-                         "edit_error": job.get("edit_error"), "warnings": list(warnings)}
+                         "edit_error": job.get("edit_error"), "warnings": list(warnings), "qc": qc}
         job.update(status="done", percent=100.0, stage="Hoàn tất")
         _save_job(job)
     except Exception as e:
