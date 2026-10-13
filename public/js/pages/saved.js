@@ -23,8 +23,38 @@ async function loadProfiles() {
     if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Không tải được danh sách kênh");
     profiles = data.profiles || [];
     renderProfiles();
+    fillMissingAvatars();
   } catch (e) {
     setSavedError(e.message);
+  }
+}
+
+// Kênh lưu từ trước hoặc lưu khi nền tảng chưa cho lấy ảnh thì chưa có avatar: nhờ server bổ sung, lần lượt từng kênh
+// (server có giãn cách và lớp bảo vệ 412), mỗi kênh chỉ thử một lần mỗi lần mở trang.
+const avatarTried = new Set();
+let avatarBusy = false;
+async function fillMissingAvatars() {
+  if (avatarBusy) return;
+  avatarBusy = true;
+  try {
+    for (const p of [...profiles]) {
+      if (p.avatar || avatarTried.has(p.id) || !["Bilibili", "YouTube", "TikTok"].includes(p.platform)) continue;
+      avatarTried.add(p.id);
+      try {
+        const res = await fetch(`/api/profiles/${encodeURIComponent(p.id)}/refresh`, { method: "POST" });
+        if (!res.ok) continue;
+        const fresh = await res.json();
+        if (fresh && fresh.avatar) {
+          const i = profiles.findIndex((q) => q.id === p.id);
+          if (i >= 0) {
+            profiles[i] = fresh;
+            renderProfiles();
+          }
+        }
+      } catch {}
+    }
+  } finally {
+    avatarBusy = false;
   }
 }
 

@@ -128,8 +128,37 @@ def resolve_video_channel(platform: str, url: str) -> dict:
     raise HTTPException(422, "Không xác định được kênh của video này (nền tảng không cho biết người đăng).")
 
 
+def _bilibili_profile_info(url: str) -> dict:
+    """Tên và avatar của kênh Bilibili qua API công khai `web-interface/card` (nhẹ, không cần ký wbi). Dùng chung lớp
+    bảo vệ 412 và bộ nhớ với Khám phá/danh sách kênh; avatar ít đổi nên nhớ 1 ngày. Lỗi thì trả dict rỗng."""
+    from backend.services.discover import _bilibili_json, bilibili_cached, bilibili_cookie
+
+    mid = urlparse(url).path.strip("/").split("/")[0]
+    if not mid.isdigit():
+        return {}
+
+    def fetch() -> dict:
+        opts = {"quiet": True, "cachedir": False, **ytdlp_opts("bilibili")}
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            return _bilibili_json(
+                ydl, "https://api.bilibili.com/x/web-interface/card?" + urlencode({"mid": mid, "photo": "false"}),
+                bilibili_cookie(ydl, opts),
+            )
+
+    try:
+        card = (bilibili_cached(("card", mid), fetch, ttl=86400).get("card") or {})
+    except Exception:
+        return {}
+    face = str(card.get("face") or "")
+    if face.startswith("http://"):
+        face = "https://" + face[len("http://"):]
+    return {"name": card.get("name"), "avatar": face if face.startswith("https://") else None}
+
+
 def fetch_profile_info(platform: str, url: str) -> dict:
     """Lấy tên và ảnh đại diện của kênh nếu nền tảng cho phép; lỗi thì trả dict rỗng."""
+    if platform == "Bilibili":
+        return _bilibili_profile_info(url)
     if platform not in ("YouTube", "TikTok"):
         return {}
     opts = {

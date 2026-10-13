@@ -77,6 +77,36 @@ async def api_profiles_resolve(req: ProfileCreate):
     return {"kind": kind, "platform": platform, "url": canon, "name": name or (saved or {}).get("name"), "saved": saved, "video": video}
 
 
+@router.post("/api/profiles/{pid}/refresh")
+async def api_profiles_refresh(pid: str):
+    """Bổ sung avatar (và tên, nếu tên chỉ là phần cuối của link) cho một kênh đã lưu còn thiếu. Không đổi gì khi
+    nền tảng không cho lấy hoặc đang bị chặn; luôn trả về profile hiện tại."""
+    with _profiles_lock:
+        profile = next((p for p in _load_profiles() if p.get("id") == pid), None)
+    if not profile:
+        raise HTTPException(404, "Không tìm thấy profile")
+    if profile.get("avatar"):
+        return profile
+    if detect_platform(profile.get("url", "")) != profile.get("platform"):   # file bị sửa tay
+        raise HTTPException(400, "Profile không hợp lệ")
+    info = await run_in_threadpool(fetch_profile_info, profile["platform"], profile["url"])
+    avatar = (info.get("avatar") or "").strip()
+    if not (avatar.startswith("https://") and len(avatar) <= 500):
+        return profile
+    with _profiles_lock:
+        profiles = _load_profiles()
+        cur = next((p for p in profiles if p.get("id") == pid), None)
+        if not cur:
+            raise HTTPException(404, "Không tìm thấy profile")
+        cur["avatar"] = avatar
+        tail = cur.get("url", "").rstrip("/").rsplit("/", 1)[-1]
+        name = (info.get("name") or "").strip()[:100]
+        if name and (not cur.get("name") or cur.get("name") == tail):
+            cur["name"] = name
+        _save_profiles(profiles)
+        return cur
+
+
 @router.delete("/api/profiles/{pid}")
 async def api_profiles_delete(pid: str):
     with _profiles_lock:

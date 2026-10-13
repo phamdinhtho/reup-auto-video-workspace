@@ -2309,7 +2309,9 @@
       "api": [
         "GET /api/library",
         "GET /api/profiles",
-        "GET /api/translate/status"
+        "GET /api/translate/status",
+        "POST /api/profiles/pr1/refresh",
+        "POST /api/profiles/pr2/refresh"
       ],
       "globals": [
         "$",
@@ -2579,6 +2581,8 @@
         "apiPost",
         "applySettings",
         "applyTitles",
+        "avatarBusy",
+        "avatarTried",
         "bindSubStyleForm",
         "buildProfileRow",
         "buildSettingsLangs",
@@ -2605,6 +2609,7 @@
         "embedUrl",
         "fetchLater",
         "fetchProfileVideos",
+        "fillMissingAvatars",
         "fmtBytes",
         "fmtSecs",
         "formatDuration",
