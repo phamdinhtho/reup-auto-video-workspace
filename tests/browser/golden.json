@@ -3721,6 +3721,7 @@
         "analysisSources",
         "apiErr",
         "apiPost",
+        "applyLibView",
         "applySettings",
         "bindSubStyleForm",
         "buildCard",
@@ -3766,6 +3767,7 @@
         "lib",
         "libClosed",
         "libEmpty",
+        "libView",
         "libraryCheck",
         "libraryDetail",
         "libraryProcess",
@@ -3901,6 +3903,7 @@
         "lib-thumb",
         "lib-toolbar",
         "lib-urls",
+        "lib-view",
         "library-panel",
         "lp-close",
         "lp-delete",
@@ -3984,7 +3987,7 @@
         "top-status-t",
         "typed-confirm"
       ],
-      "elements": 533,
+      "elements": 540,
       "buttons": 51,
       "title": "Kho · ClipNest"
     },

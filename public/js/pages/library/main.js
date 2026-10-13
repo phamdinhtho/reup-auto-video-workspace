@@ -8,6 +8,20 @@ $("lib-channel").addEventListener("change", renderLibrary);
 const topQuery = new URLSearchParams(location.search).get("q");
 if (topQuery) $("lib-q").value = topQuery;
 
+// Kiểu hiển thị: lưới thẻ hoặc danh sách (nhớ ở localStorage, khoá clipnest-lib-view)
+function applyLibView(view) {
+  $("lib-grid").classList.toggle("lib-list", view === "list");
+  const r = document.querySelector(`input[name="lib-view"][value="${view}"]`);
+  if (r) r.checked = true;
+}
+let libView = "grid";
+try { libView = localStorage.getItem("clipnest-lib-view") === "list" ? "list" : "grid"; } catch {}
+applyLibView(libView);
+$("lib-view").addEventListener("change", (e) => {
+  applyLibView(e.target.value);
+  try { localStorage.setItem("clipnest-lib-view", e.target.value); } catch {}
+});
+
 setTab(lib.tab);
 loadLibrary().then(() => {
   // ?open=<mã>: mở ngay trình phát (từ nút "Xem trong kho")

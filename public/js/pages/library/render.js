@@ -236,6 +236,8 @@ function buildCard(i) {
   const del = iconButton("ui-trash", "Xoá", "btn secondary small");
   del.addEventListener("click", () => deleteItem(i));
   act.appendChild(del);
+  // Chế độ danh sách chỉ hiện biểu tượng: giữ tên nút làm gợi ý khi rê chuột
+  for (const b of act.querySelectorAll("button")) if (!b.title) b.title = b.textContent.trim();
   wrap.appendChild(act);
   return wrap;
 }
