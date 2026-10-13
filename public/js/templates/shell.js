@@ -29,7 +29,7 @@
   const sidebar = `
     <aside class="sidebar">
       <a class="brand" href="index.html" aria-label="AutoReup, về trang chủ">
-        <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="img/icons.svg?v=4#ui-play"/></svg></span>
+        <span class="brand-mark" aria-hidden="true"><img src="img/logo.png?v=1" alt="" width="34" height="34"></span>
         <span class="brand-text"><span class="brand-name">AutoReup</span><span class="brand-sub">Reup video tự động</span></span>
       </a>
       <nav class="tabs" aria-label="Chức năng">

@@ -17,6 +17,7 @@ public/
 ├── ai.html           # AI dịch (quản lý API key, chọn model tải động)
 ├── css/styles.css    # toàn bộ CSS
 ├── img/icons.svg     # sprite biểu tượng
+├── img/logo.png      # logo AutoReup 256px (thanh bên và favicon)
 └── js/
     ├── templates/    # HTML dựng bằng JS (chèn vào trang): shell.js, editor-panel.js, detail-dialog.js
     ├── shared/       # mọi trang đều nạp: core.js, api.js, settings/ (core, voices, substyle, genres, form, ai, cookies, main)
