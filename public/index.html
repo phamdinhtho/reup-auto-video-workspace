@@ -39,14 +39,21 @@
             <div class="ov-dash">
               <section class="ov-panel" aria-labelledby="ov-cur-h">
                 <h2 id="ov-cur-h">Video đang theo dõi</h2>
+                <div id="ov-preview-box" class="ov-preview" hidden><video id="ov-preview" controls playsinline preload="none"></video></div>
                 <div id="ov-current" class="ov-cur"></div>
                 <h3 class="ov-sub-h">Chi tiết từng bước</h3>
                 <ol id="ov-steps" class="ov-steps"></ol>
               </section>
+              <div class="ov-side">
               <section class="ov-panel" aria-labelledby="ov-queue-h">
                 <h2 id="ov-queue-h"><span>Hàng đợi xử lý</span><a href="flow.html">Mở Quy trình</a></h2>
                 <div id="ov-queue" class="ov-queue"></div>
               </section>
+              <section class="ov-panel" aria-labelledby="ov-sys-h">
+                <h2 id="ov-sys-h"><span>Thông tin hệ thống</span><a href="library.html">Mở Kho</a></h2>
+                <div id="ov-sys" class="ov-sys"></div>
+              </section>
+              </div>
             </div>
 
             <section class="ov-collect" aria-labelledby="ov-collect-h">

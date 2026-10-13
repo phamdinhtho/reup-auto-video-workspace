@@ -2,7 +2,7 @@
    (dán link, Tải video, Khám phá, Kênh đã lưu), số liệu, việc đang chạy của lịch và các quy trình, video mới trong Kho
    và lối tắt tới các công cụ xử lý. */
 
-const ov = { lib: null, sch: null, profiles: null, wf: null, timer: null, focus: null, stages: null };
+const ov = { lib: null, sch: null, profiles: null, wf: null, timer: null, focus: null, stages: null, sys: null };
 
 const OV_TOOLS = [
   ["flow.html", "ui-flow", "Quy trình", "Dịch, lồng tiếng và phụ đề nhiều ngôn ngữ."],
@@ -243,7 +243,23 @@ function renderPipeline() {
   renderPipelineStrip($("ov-pipeline"), ov.stages);
 }
 
+function renderPreview(item) {
+  const box = $("ov-preview-box");
+  const pv = $("ov-preview");
+  const show = !!item && !item.missing;
+  box.hidden = !show;
+  if (!show) {
+    if (pv.dataset.id) { pv.pause(); pv.removeAttribute("src"); pv.removeAttribute("poster"); pv.load(); pv.dataset.id = ""; }
+    return;
+  }
+  if (pv.dataset.id === item.id) return;
+  pv.dataset.id = item.id;
+  if (item.has_thumb) pv.poster = `/api/library/${encodeURIComponent(item.id)}/thumb`; else pv.removeAttribute("poster");
+  pv.src = `/api/library/${encodeURIComponent(item.id)}/file`;
+}
+
 function renderCurrent() {
+  renderPreview(ov.focus);
   const cur = $("ov-current");
   const steps = $("ov-steps");
   cur.textContent = "";
@@ -252,14 +268,6 @@ function renderCurrent() {
   if (!item) {
     cur.appendChild(ovText("div", ov.lib ? "Kho chưa có video. Dán link ở dưới để bắt đầu." : "Kho đang tắt hoặc không đọc được.", "ov-empty"));
     return;
-  }
-  const th = document.createElement("div");
-  th.className = "ov-cur-th";
-  if (item.has_thumb) {
-    const img = document.createElement("img");
-    img.alt = "";
-    img.src = `/api/library/${item.id}/thumb`;
-    th.appendChild(img);
   }
   const info = document.createElement("div");
   info.className = "ov-cur-info";
@@ -284,7 +292,7 @@ function renderCurrent() {
   bar.appendChild(fill);
   const row = ovText("div", stages.length ? `Tiến độ ${done}/${stages.length} công đoạn` : "Chưa có công đoạn nào được ghi nhận", "ov-bar-l");
   if (stages.length) row.appendChild(ovText("b", pct + "%"));
-  cur.append(th, info, bar, row);
+  cur.append(info, bar, row);
   for (const s of ov.stages || []) {
     const li = document.createElement("li");
     li.dataset.state = s.state;
@@ -315,7 +323,36 @@ function renderQueue() {
   if (todo.length > 6) box.appendChild(ovText("div", `và ${todo.length - 6} video khác`, "hint ov-q-more"));
 }
 
+// Thông tin hệ thống: công cụ cần cho quy trình đã sẵn sàng chưa (đọc từ các endpoint trạng thái có sẵn)
+async function ovLoadSystem() {
+  const [edit, dub, tr] = await Promise.all([ovFetch("/api/edit/status"), ovFetch("/api/dub/status"), ovFetch("/api/translate/status")]);
+  ov.sys = { edit, dub, tr };
+  renderSystem();
+}
+
+function renderSystem() {
+  if (!ov.sys) return;
+  const { edit, dub, tr } = ov.sys;
+  const box = $("ov-sys");
+  box.textContent = "";
+  const trMode = { api: "AI (API key)", claude: "Claude CLI" };
+  const rows = [
+    ["ffmpeg (dựng, chỉnh sửa)", edit ? (edit.enabled ? "ok" : "off") : "unknown", edit ? (edit.enabled ? "Sẵn sàng" : "Chưa có") : "Không đọc được"],
+    ["Giọng đọc (edge-tts)", dub ? (dub.tts ? "ok" : "off") : "unknown", dub ? (dub.tts ? "Sẵn sàng" : "Chưa cài") : "Không đọc được"],
+    ["Nhận dạng giọng nói", dub ? (dub.stt_api ? "ok" : dub.whisper && dub.model ? "ok" : "off") : "unknown",
+      dub ? (dub.stt_api ? "API ngoài" : dub.whisper && dub.model ? `whisper ${dub.model_name || ""}`.trim() : "Chưa có") : "Không đọc được"],
+    ["Dịch", tr ? (tr.warning ? "warn" : "ok") : "unknown", tr ? (tr.warning ? "Đang dùng Google (dự phòng)" : trMode[tr.mode] || "Google Translate") : "Không đọc được"],
+    ["Dung lượng Kho", "ok", ov.lib ? fmtBytes(ov.lib.bytes) : "–"],
+  ];
+  for (const [name, state, text] of rows) {
+    const dot = ovText("span", "", "ov-sys-dot");
+    dot.dataset.state = state;
+    box.appendChild(ovRow([dot, ovText("span", name), ovText("span", text, "r")]));
+  }
+}
+
 function renderOverview() {
+  renderSystem();
   renderQueue();
   renderHero();
   renderStats();
@@ -379,5 +416,7 @@ $("ov-save").addEventListener("click", async () => {
     btn.disabled = false;
   }
 });
-
+
+webSafeVideo($("ov-preview"));
 ovLoad();
+ovLoadSystem();

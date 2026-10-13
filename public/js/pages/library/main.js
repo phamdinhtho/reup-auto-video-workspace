@@ -3,6 +3,11 @@ $("lib-status").addEventListener("change", renderLibrary);
 $("lib-q").addEventListener("input", renderLibrary);
 $("lib-platform").addEventListener("change", () => { renderFilters(); renderLibrary(); });
 $("lib-channel").addEventListener("change", renderLibrary);
+$("lib-sort").addEventListener("change", () => {
+  try { localStorage.setItem("clipnest-lib-sort", $("lib-sort").value); } catch {}
+  renderLibrary();
+});
+try { const sv = localStorage.getItem("clipnest-lib-sort"); if (sv && SORTERS[sv]) $("lib-sort").value = sv; } catch {}
 
 // ?q=<từ khoá>: từ ô tìm ở thanh trên của mọi trang
 const topQuery = new URLSearchParams(location.search).get("q");

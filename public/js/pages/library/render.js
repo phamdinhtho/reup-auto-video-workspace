@@ -52,6 +52,20 @@ function itemMeta(i) {
   return bits.filter(Boolean).join(" · ");
 }
 
+// Sắp xếp trong từng kênh theo ô #lib-sort (mặc định giữ thứ tự server trả về)
+const SORT_STATUS = { running: 0, error: 1, paused: 2, none: 3, done: 4 };
+const SORTERS = {
+  added: (a, b) => String(b.added_at || "").localeCompare(String(a.added_at || "")),
+  title: (a, b) => byName(a.title || "", b.title || ""),
+  duration: (a, b) => (b.duration || 0) - (a.duration || 0),
+  size: (a, b) => (b.size || 0) - (a.size || 0),
+  status: (a, b) => (SORT_STATUS[flowState(a)] ?? 9) - (SORT_STATUS[flowState(b)] ?? 9),
+};
+function sortItems(list) {
+  const fn = SORTERS[$("lib-sort").value];
+  return fn ? [...list].sort(fn) : list;
+}
+
 // Nhóm đang thu gọn (nhớ qua các lần dựng lại danh sách)
 const libClosed = new Set();
 
@@ -120,7 +134,7 @@ function renderLibrary() {
       cd.appendChild(cs);
       const grid = document.createElement("div");
       grid.className = "grid";
-      for (const i of list) grid.appendChild(buildCard(i));
+      for (const i of sortItems(list)) grid.appendChild(buildCard(i));
       cd.appendChild(grid);
       pd.appendChild(cd);
     }

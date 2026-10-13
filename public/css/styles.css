@@ -1360,3 +1360,15 @@ body[data-page="schedule"] .page-head { margin-bottom: 28px; }
   .lib-list .vwrap .vcard { grid-template-columns: 88px minmax(0, 1fr); }
   .lib-view { margin-left: 0; }
 }
+
+/* ---------- Tổng quan: xem trước video, thông tin hệ thống ---------- */
+.ov-side { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.ov-preview { margin-bottom: 12px; }
+.ov-preview video { display: block; width: 100%; aspect-ratio: 16 / 9; background: #000; border-radius: 10px; object-fit: contain; }
+.ov-cur { grid-template-columns: minmax(0, 1fr); }
+.ov-sys { display: flex; flex-direction: column; gap: 6px; }
+.ov-sys-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--muted); }
+.ov-sys-dot[data-state="ok"] { background: var(--success); }
+.ov-sys-dot[data-state="off"] { background: var(--error-text); }
+.ov-sys-dot[data-state="warn"] { background: var(--warn-text); }
+.ov-preview video { max-height: 300px; }
