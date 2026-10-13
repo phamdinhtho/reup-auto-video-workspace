@@ -310,3 +310,7 @@ Thành phẩm trong Kho (nhóm AutoReup / Thành phẩm) gửi được sang **S
 Caption lấy từ AutoReup: dòng đầu là tiêu đề đã dịch, phần sau là mô tả đã dịch của thành phẩm; Studio không ghi đè nếu bạn đã sửa. Phụ đề `.srt` của ngôn ngữ đầu tiên đi kèm.
 
 Studio chỉ nhận video qua địa chỉ trên chính máy này (mặc định `http://127.0.0.1:8787`, đổi ở `data/studio.json`). Gửi lại cùng một video không tạo bản thứ hai; link gốc, kênh gốc và mô tả được gửi kèm để Studio ghi nguồn và chặn đăng trùng.
+
+## Tác vụ nền (khung ở góc phải dưới)
+
+Việc chạy nền trên máy chủ (lưu cả kênh vào Kho, lưu video, quy trình theo lịch) hiện ở một khung nhỏ nổi ở **góc phải dưới của mọi trang**, nên bạn không phải ở lại trang đã bấm. Mỗi việc là một thẻ: thanh tiến độ, số video **đã lưu / đã có trong Kho / lỗi**, video đang xử lý, và dòng kết quả của vài video gần nhất (kèm giờ và lý do lỗi khi rê chuột). Bấm ▼ để thu gọn thành một dòng tóm tắt (lựa chọn được nhớ), **Huỷ** để dừng việc đang chạy, **Ẩn** để bỏ một kết quả đã xong; kết quả tự bỏ sau 15 phút. Khi một việc xong sẽ có thông báo ngắn.

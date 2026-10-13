@@ -8,6 +8,7 @@
       "http": [],
       "failed": [],
       "api": [
+        "GET /api/activity",
         "GET /api/dub/status",
         "GET /api/edit/status",
         "GET /api/library",
@@ -397,6 +398,7 @@
       ],
       "ids": [
         "ai-note",
+        "ar-activity",
         "ck-file",
         "ck-list",
         "ck-login-cancel",
@@ -485,7 +487,7 @@
         "top-status",
         "top-status-t"
       ],
-      "elements": 526,
+      "elements": 527,
       "buttons": 11,
       "title": "Tổng quan · AutoReup"
     },
@@ -496,6 +498,7 @@
       "http": [],
       "failed": [],
       "api": [
+        "GET /api/activity",
         "GET /api/dub/jobs",
         "GET /api/dub/status",
         "GET /api/edit/status",
@@ -1034,6 +1037,7 @@
       "ids": [
         "ai-note",
         "ai-warn",
+        "ar-activity",
         "ck-file",
         "ck-list",
         "ck-login-cancel",
@@ -1310,7 +1314,7 @@
         "wfr-title",
         "wfr-undo"
       ],
-      "elements": 1053,
+      "elements": 1054,
       "buttons": 60,
       "title": "Quy trình · AutoReup"
     },
@@ -1321,6 +1325,7 @@
       "http": [],
       "failed": [],
       "api": [
+        "GET /api/activity",
         "GET /api/library",
         "GET /api/translate/status"
       ],
@@ -1697,6 +1702,7 @@
       "ids": [
         "ai-note",
         "ai-warn",
+        "ar-activity",
         "btn",
         "cap",
         "ck-file",
@@ -1811,7 +1817,7 @@
         "translate-title",
         "url"
       ],
-      "elements": 375,
+      "elements": 376,
       "buttons": 21,
       "title": "Tải video · AutoReup"
     },
@@ -1822,6 +1828,7 @@
       "http": [],
       "failed": [],
       "api": [
+        "GET /api/activity",
         "GET /api/library",
         "GET /api/translate/status"
       ],
@@ -2222,6 +2229,7 @@
       "ids": [
         "ai-note",
         "ai-warn",
+        "ar-activity",
         "ck-file",
         "ck-list",
         "ck-login-cancel",
@@ -2332,7 +2340,7 @@
         "top-status",
         "top-status-t"
       ],
-      "elements": 376,
+      "elements": 377,
       "buttons": 30,
       "title": "Khám phá · AutoReup"
     },
@@ -2343,6 +2351,7 @@
       "http": [],
       "failed": [],
       "api": [
+        "GET /api/activity",
         "GET /api/library",
         "GET /api/profiles",
         "GET /api/translate/status",
@@ -2773,6 +2782,7 @@
       "ids": [
         "ai-note",
         "ai-warn",
+        "ar-activity",
         "ck-file",
         "ck-list",
         "ck-login-cancel",
@@ -2888,7 +2898,7 @@
         "top-status",
         "top-status-t"
       ],
-      "elements": 342,
+      "elements": 343,
       "buttons": 31,
       "title": "Kênh đã lưu · AutoReup"
     },
@@ -2899,6 +2909,7 @@
       "http": [],
       "failed": [],
       "api": [
+        "GET /api/activity",
         "GET /api/dub/status",
         "GET /api/edit/logo",
         "GET /api/edit/status",
@@ -3348,6 +3359,7 @@
       "ids": [
         "ai-note",
         "ai-warn",
+        "ar-activity",
         "ck-file",
         "ck-list",
         "ck-login-cancel",
@@ -3516,7 +3528,7 @@
         "top-status",
         "top-status-t"
       ],
-      "elements": 489,
+      "elements": 490,
       "buttons": 36,
       "title": "Chỉnh sửa video · AutoReup"
     },
@@ -3527,6 +3539,7 @@
       "http": [],
       "failed": [],
       "api": [
+        "GET /api/activity",
         "GET /api/data/usage",
         "GET /api/library",
         "GET /api/studio"
@@ -3951,6 +3964,7 @@
       ],
       "ids": [
         "ai-note",
+        "ar-activity",
         "ck-file",
         "ck-list",
         "ck-login-cancel",
@@ -4082,7 +4096,7 @@
         "top-status-t",
         "typed-confirm"
       ],
-      "elements": 550,
+      "elements": 551,
       "buttons": 52,
       "title": "Kho · AutoReup"
     },
@@ -4093,6 +4107,7 @@
       "http": [],
       "failed": [],
       "api": [
+        "GET /api/activity",
         "GET /api/dub/status",
         "GET /api/edit/status",
         "GET /api/library",
@@ -4511,6 +4526,7 @@
       ],
       "ids": [
         "ai-note",
+        "ar-activity",
         "ck-file",
         "ck-list",
         "ck-login-cancel",
@@ -4593,7 +4609,7 @@
         "wa-new",
         "wa-warn"
       ],
-      "elements": 323,
+      "elements": 324,
       "buttons": 13,
       "title": "Lịch · AutoReup"
     },
@@ -4604,6 +4620,7 @@
       "http": [],
       "failed": [],
       "api": [
+        "GET /api/activity",
         "GET /api/library",
         "GET /api/translate/keys",
         "GET /api/translate/status"
@@ -4994,6 +5011,7 @@
         "aik-provider",
         "aik-save",
         "aik-status",
+        "ar-activity",
         "ck-file",
         "ck-list",
         "ck-login-cancel",
@@ -5053,7 +5071,7 @@
         "top-status",
         "top-status-t"
       ],
-      "elements": 234,
+      "elements": 235,
       "buttons": 11,
       "title": "AI dịch · AutoReup"
     }
@@ -7081,6 +7099,101 @@
           "loadCookies": true,
           "deleteCookies": true,
           "clampNum": true
+        },
+        "errors": []
+      }
+    },
+    "activity": {
+      "hidden-when-idle": {
+        "value": {
+          "exists": true,
+          "hidden": true
+        },
+        "errors": []
+      },
+      "running": {
+        "value": {
+          "hidden": false,
+          "head": [
+            "Đang chạy 1 việc · 3/20 video"
+          ],
+          "cards": 1,
+          "title": [
+            "Lưu kênh 小贝饿了"
+          ],
+          "chip": [
+            "3/20"
+          ],
+          "sum": [
+            "✓ 1 đã lưu · ⏭ 1 đã có · ✗ 1 lỗi"
+          ],
+          "cur": [
+            "Đang xử lý: Video đang xử lý"
+          ],
+          "logRows": [
+            "Video C",
+            "Video B",
+            "Video A"
+          ],
+          "logStates": [
+            "failed",
+            "skipped",
+            "saved"
+          ],
+          "actions": [
+            "Huỷ"
+          ],
+          "bar": "15%"
+        },
+        "errors": []
+      },
+      "collapse-and-expand": {
+        "value": {
+          "collapsed": {
+            "body": false,
+            "cls": true
+          },
+          "expanded": {
+            "body": true,
+            "cls": false
+          },
+          "stored": "0"
+        },
+        "errors": []
+      },
+      "finished-then-dismiss": {
+        "value": {
+          "shown": {
+            "hidden": false,
+            "head": [
+              "Đã xong · ✓ 17 · ✗ 2"
+            ],
+            "chip": [
+              "Xong"
+            ],
+            "actions": [
+              "Ẩn"
+            ]
+          },
+          "afterDismiss": true
+        },
+        "errors": []
+      },
+      "old-results-are-not-shown": {
+        "value": {
+          "hidden": true
+        },
+        "errors": []
+      },
+      "many-jobs-are-folded": {
+        "value": {
+          "cards": 4,
+          "more": [
+            "và 3 video khác đang lưu..."
+          ],
+          "head": [
+            "Đang chạy 7 việc"
+          ]
         },
         "errors": []
       }

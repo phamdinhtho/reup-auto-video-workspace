@@ -196,6 +196,13 @@
   document.currentScript.insertAdjacentHTML("beforebegin", sidebar + topbar);
   document.body.insertAdjacentHTML("beforeend", dialogs);
 
+  // Khung "Tác vụ nền" nổi ở góc phải dưới (js/shared/activity.js)
+  document.addEventListener("DOMContentLoaded", () => {
+    const s = document.createElement("script");
+    s.src = "js/shared/activity.js";
+    document.body.appendChild(s);
+  });
+
   // Ctrl+K (hoặc "/") nhảy tới ô tìm; trên trang Kho thì tìm ngay tại chỗ
   document.addEventListener("keydown", (e) => {
     const typing = /^(INPUT|TEXTAREA|SELECT)$/.test((e.target.tagName || "")) || e.target.isContentEditable;

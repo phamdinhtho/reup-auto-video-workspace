@@ -27,6 +27,7 @@ def _crawl_public(c: dict) -> dict:
             "failed", "current", "error", "errors", "log", "created")
     out = {k: c[k] for k in keys if k != "log"}
     out["log"] = c.get("log") or []        # trạng thái dựng bởi mã cũ/test có thể chưa có nhật ký
+    out["finished_at"] = c.get("finished_at")   # None khi còn chạy
     return out
 
 
@@ -116,6 +117,7 @@ def _run_crawl(crawl_id: str, profile: dict) -> None:
     finally:
         c["current"] = None
         c["job_id"] = None
+        c["finished_at"] = time.time()
         listed = len(videos) if videos is not None else None
         _remember_crawl_progress(
             profile["id"], c["offset"], c["offset"] + c["done"] if listed else 0,

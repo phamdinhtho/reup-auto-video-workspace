@@ -466,4 +466,56 @@ const settingsDialog = {
   ],
 };
 
-export default { schedule, scheduleSave, flow, flowRun, downloadDub, flowSwap, edit, library, settingsDialog };
+// ---- Khung "Tác vụ nền" nổi (js/shared/activity.js): thay phản hồi của /api/activity bằng dữ liệu cố định
+const ACT_T = 1790000000;
+const ACT_CRAWL = {
+  id: "c1", name: "小贝饿了", platform: "Bilibili", status: "running", total: 20, done: 3, saved: 1, skipped: 1, failed: 1,
+  current: "Video đang xử lý", error: null, created: ACT_T, finished_at: null,
+  log: [{ title: "Video A", status: "saved", error: null, at: ACT_T + 1 }, { title: "Video B", status: "skipped", error: null, at: ACT_T + 2 },
+        { title: "Video C", status: "failed", error: "491011 bytes read", at: ACT_T + 3 }],
+};
+const ACT_STUB = `
+if (!window.__actStubbed) {
+  const real = window.fetch;
+  window.fetch = (u, ...r) => String(u).includes('/api/activity')
+    ? Promise.resolve(new Response(JSON.stringify(window.__actNow), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    : real(u, ...r);
+  window.__actStubbed = true;
+}
+const setAct = async (d) => { window.__actNow = d; window.dispatchEvent(new Event('autoreup:activity')); await wait(150); };
+const box = () => document.getElementById('ar-activity');
+const text = (sel) => [...box().querySelectorAll(sel)].map((n) => n.textContent.trim());
+`;
+const actRun = (body) => run(ACT_STUB + body);
+const actCrawl = (over) => JSON.stringify({ ...ACT_CRAWL, ...over });
+const activity = {
+  page: "library",
+  steps: [
+    ["hidden-when-idle", actRun(`await setAct({ crawls: [], jobs: [], runs: [], now: ${ACT_T} });
+      return { exists: !!box(), hidden: box().hidden };`)],
+    ["running", actRun(`await setAct({ crawls: [${actCrawl({})}], jobs: [], runs: [], now: ${ACT_T + 5} });
+      return { hidden: box().hidden, head: text('.act-head-t'), cards: box().querySelectorAll('.act-card').length, title: text('.act-title'),
+               chip: text('.act-chip'), sum: text('.act-sum'), cur: text('.act-cur'), logRows: text('.act-log li .act-log-t'),
+               logStates: [...box().querySelectorAll('.act-log li')].map((l) => l.dataset.state), actions: text('.act-link'),
+               bar: box().querySelector('.act-bar > div').style.width };`)],
+    ["collapse-and-expand", actRun(`const toggle = () => box().querySelector('.act-head button[aria-expanded]');
+      toggle().click(); await wait(50);
+      const collapsed = { body: !!box().querySelector('.act-body'), cls: box().classList.contains('collapsed') };
+      toggle().click(); await wait(50);
+      return { collapsed, expanded: { body: !!box().querySelector('.act-body'), cls: box().classList.contains('collapsed') },
+               stored: localStorage.getItem('autoreup-activity-collapsed') };`)],
+    ["finished-then-dismiss", actRun(`const done = ${actCrawl({ status: "done", done: 20, saved: 17, skipped: 1, failed: 2, current: null, finished_at: ACT_T + 60 })};
+      await setAct({ crawls: [done], jobs: [], runs: [], now: ${ACT_T + 70} });
+      const shown = { hidden: box().hidden, head: text('.act-head-t'), chip: text('.act-chip'), actions: text('.act-link') };
+      [...box().querySelectorAll('.act-link')].find((b) => b.textContent === 'Ẩn').click(); await wait(50);
+      return { shown, afterDismiss: box().hidden };`)],
+    ["old-results-are-not-shown", actRun(`const old = ${actCrawl({ id: "c-old", status: "done", finished_at: ACT_T - 5000 })};
+      await setAct({ crawls: [old], jobs: [], runs: [], now: ${ACT_T} });
+      return { hidden: box().hidden };`)],
+    ["many-jobs-are-folded", actRun(`const jobs = Array.from({ length: 7 }, (_, i) => ({ id: 'j' + i, status: 'downloading', percent: 10 * i, url: 'u' + i, platform: 'Bilibili', title: 'V' + i }));
+      await setAct({ crawls: [], jobs, runs: [], now: ${ACT_T} });
+      return { cards: box().querySelectorAll('.act-card').length, more: text('.act-more'), head: text('.act-head-t') };`)],
+  ],
+};
+
+export default { schedule, scheduleSave, flow, flowRun, downloadDub, flowSwap, edit, library, settingsDialog, activity };

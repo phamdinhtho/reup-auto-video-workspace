@@ -821,6 +821,21 @@ def _public(w: dict, snap: list) -> dict:
     }
 
 
+def public_runs() -> list:
+    """Lần chạy gần nhất (đang chạy hoặc vừa xong) của từng quy trình, kèm tên; nhẹ (không tính thống kê Kho), dùng cho
+    khung hoạt động nổi ở giao diện."""
+    with _lock:
+        names = {w.get("id"): w.get("name") for w in _load()}
+        runs = [(wid, dict(r)) for wid, r in _runs.items()]
+    out = []
+    for wid, r in runs:
+        pub = _public_run(r)
+        pub["workflow_id"] = wid
+        pub["name"] = names.get(wid) or "Quy trình"
+        out.append(pub)
+    return out
+
+
 def get_overview() -> dict:
     lib.require_library()
     with _lock:
