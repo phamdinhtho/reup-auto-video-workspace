@@ -86,6 +86,48 @@ def normalize_profile_url(url: str) -> tuple:
     return platform, canon
 
 
+def resolve_video_channel(platform: str, url: str) -> dict:
+    """Từ link MỘT video, tìm kênh/tác giả của nó. Trả {"name", "url" (link kênh đã chuẩn hoá), "title", "thumbnail"}.
+    Link video đã qua detect_platform ở nơi gọi (whitelist); link kênh dựng ra cũng phải qua normalize_profile_url."""
+    opts = {
+        "quiet": True,
+        "skip_download": True,
+        "noplaylist": True,
+        "cachedir": False,
+        "ignore_no_formats_error": True,        # chỉ cần siêu dữ liệu, không cần file tải được
+        **ytdlp_opts(platform),
+    }
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(url, download=False)
+    except Exception as e:
+        raise HTTPException(422, f"Không lấy được thông tin video để tìm kênh: {e}")
+    if not isinstance(info, dict):
+        raise HTTPException(422, "Không lấy được thông tin video để tìm kênh")
+
+    uid = str(info.get("uploader_id") or "").strip()
+    handle = str(info.get("uploader") or "").strip()
+    candidates = [info.get("channel_url"), info.get("uploader_url")]
+    if platform == "Bilibili" and uid.isdigit():
+        candidates.append("https://space.bilibili.com/" + uid)
+    elif platform == "TikTok" and handle and re.fullmatch(r"[\w.]{1,50}", handle):
+        candidates.append("https://www.tiktok.com/@" + handle)
+    elif platform == "Douyin" and uid:
+        candidates.append("https://www.douyin.com/user/" + uid)
+    for c in candidates:
+        if not isinstance(c, str) or not c.startswith("http"):
+            continue
+        try:
+            plat, canon = normalize_profile_url(c)
+        except HTTPException:
+            continue
+        if plat != platform:
+            continue
+        name = (info.get("channel") or info.get("uploader") or info.get("creator") or "").strip()[:100]
+        return {"name": name, "url": canon, "title": info.get("title"), "thumbnail": info.get("thumbnail")}
+    raise HTTPException(422, "Không xác định được kênh của video này (nền tảng không cho biết người đăng).")
+
+
 def fetch_profile_info(platform: str, url: str) -> dict:
     """Lấy tên và ảnh đại diện của kênh nếu nền tảng cho phép; lỗi thì trả dict rỗng."""
     if platform not in ("YouTube", "TikTok"):

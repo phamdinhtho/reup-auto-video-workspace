@@ -9,7 +9,7 @@ Toàn bộ endpoint do FastAPI phục vụ (xem [../backend/CLAUDE.md](../backen
 | `POST /api/translate` | Dịch văn bản | [Dịch](tinh-nang.md#dịch-sang-tiếng-việt) |
 | `GET/POST /api/translate/keys`, `PATCH/DELETE /api/translate/keys/{id}`, `POST .../activate`, `POST .../test`, `GET .../models`, `POST /api/translate/models` | Quản lý nhiều API key AI dịch (thêm, sửa, xoá, chọn key đang dùng), dịch thử, và tải danh sách model qua địa chỉ API (không bao giờ trả giá trị key) | [Dịch](tinh-nang.md#dịch-sang-tiếng-việt) |
 | `GET /api/subtitles` | Phụ đề YouTube | [Phụ đề](tinh-nang.md#phụ-đề-và-bản-dịch-tiếng-việt-youtube) |
-| `GET/POST/DELETE /api/profiles…` | Kênh đã lưu | [Kênh đã lưu](tinh-nang.md#kênh-đã-lưu-theo-dõi-kênh) |
+| `GET/POST/DELETE /api/profiles…`, `POST /api/profiles/resolve` (link video hoặc link kênh → kênh, chưa lưu) | Kênh đã lưu | [Kênh đã lưu](tinh-nang.md#kênh-đã-lưu-theo-dõi-kênh) |
 | `GET /api/download` | Tải qua server (chỉ chạy local) | [Tải về máy](tinh-nang.md#tải-về-máy-tải-qua-server) |
 | `/api/library…` | Kho lưu file video trên máy (chỉ chạy local) | [Kho](tinh-nang.md#kho-lưu-file-video-trên-máy) |
 | `POST /api/library/{id}/transcript`, `POST /api/library/{id}/process` | Nút chạy tay ở tab Quy trình: lấy lời gốc của một mục Kho rồi chạy ngay với bộ tuỳ chọn gửi lên, cùng quy tắc với quy trình theo lịch (chỉ chạy local) | [Quy trình chuẩn](quy-trinh-chuan.md#chạy-tay-và-chạy-theo-lịch-là-một-đường) |

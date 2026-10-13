@@ -7,7 +7,7 @@ from fastapi.concurrency import run_in_threadpool
 
 from backend.schemas import ProfileCreate
 from backend.services.platforms import detect_platform
-from backend.services.profiles import PROFILES_MAX, PROFILE_LIST_UNSUPPORTED, PROFILE_OFFSET_MAX, PROFILE_VIDEOS_MAX, _load_profiles, _profiles_lock, _save_profiles, fetch_profile_info, list_profile_videos, normalize_profile_url
+from backend.services.profiles import PROFILES_MAX, PROFILE_LIST_UNSUPPORTED, PROFILE_OFFSET_MAX, PROFILE_VIDEOS_MAX, _load_profiles, _profiles_lock, _save_profiles, fetch_profile_info, list_profile_videos, normalize_profile_url, resolve_video_channel
 from backend.services.store import new_id
 
 
@@ -55,6 +55,26 @@ async def api_profiles_create(req: ProfileCreate):
         profiles.append(profile)
         _save_profiles(profiles)
     return profile
+
+
+@router.post("/api/profiles/resolve")
+async def api_profiles_resolve(req: ProfileCreate):
+    """Tìm kênh từ một link bất kỳ: link kênh thì trả lại luôn (kind=channel, không gọi mạng); link video thì lấy người
+    đăng qua yt-dlp (kind=video). `saved` là profile đã lưu cùng link kênh, nếu có. Chưa lưu gì."""
+    url = req.url.strip()
+    platform = detect_platform(url)
+    if not platform:
+        raise HTTPException(400, "Link không thuộc nền tảng được hỗ trợ")
+    kind, name, video = "channel", None, None
+    try:
+        platform, canon = normalize_profile_url(url)
+    except HTTPException:
+        found = await run_in_threadpool(resolve_video_channel, platform, url)
+        canon, name, kind = found["url"], found["name"], "video"
+        video = {"title": found.get("title"), "thumbnail": found.get("thumbnail")}
+    with _profiles_lock:
+        saved = next((p for p in _load_profiles() if p.get("url") == canon), None)
+    return {"kind": kind, "platform": platform, "url": canon, "name": name or (saved or {}).get("name"), "saved": saved, "video": video}
 
 
 @router.delete("/api/profiles/{pid}")

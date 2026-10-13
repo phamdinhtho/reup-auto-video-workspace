@@ -2611,6 +2611,7 @@
         "formatViews",
         "genreList",
         "getScreenDetails",
+        "hideFound",
         "iconButton",
         "iconEl",
         "jsonOrEmpty",
@@ -2684,6 +2685,7 @@
         "settings",
         "showAiWarning",
         "showDirectoryPicker",
+        "showFound",
         "showOpenFilePicker",
         "showSaveFilePicker",
         "slugify",
@@ -2754,6 +2756,7 @@
         "p-error",
         "p-filter",
         "p-form",
+        "p-found",
         "p-grid",
         "p-list",
         "p-more",
@@ -2832,7 +2835,7 @@
         "top-status",
         "top-status-t"
       ],
-      "elements": 337,
+      "elements": 338,
       "buttons": 30,
       "title": "Kênh đã lưu · AutoReup"
     },

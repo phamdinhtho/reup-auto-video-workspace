@@ -36,10 +36,11 @@
 
             <div id="saved-panel">
               <form id="p-form" class="input-row" autocomplete="off">
-                <input id="p-url" class="text-input" type="url" inputmode="url" placeholder="Dán link kênh / trang cá nhân để lưu" aria-label="Link kênh" required>
+                <input id="p-url" class="text-input" type="url" inputmode="url" placeholder="Dán link kênh để lưu, hoặc link một video để tìm kênh của video đó" aria-label="Link kênh hoặc link video" required>
                 <button id="p-add" class="btn lg" type="submit"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-bookmark"/></svg><span class="btn-t">Lưu kênh</span></button>
               </form>
               <div id="p-error" class="error" role="alert"></div>
+              <div id="p-found" class="pfound" hidden aria-live="polite"></div>
               <div id="p-none">Chưa lưu kênh nào. Dán link kênh ở trên, hoặc bấm "☆" ở một video.</div>
               <div id="p-toolbar">
                 <div id="p-filter" class="topics" role="group" aria-label="Lọc theo nền tảng"></div>

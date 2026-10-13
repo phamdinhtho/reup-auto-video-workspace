@@ -270,14 +270,102 @@ async function deleteProfile(p) {
   }
 }
 
+/* ----- Tìm kênh từ link video ----- */
+function hideFound() {
+  const box = $("p-found");
+  box.hidden = true;
+  box.textContent = "";
+}
+
+// found = trả lời của POST /api/profiles/resolve (kind "video"): hiện kênh tìm được và cho lưu / mở
+function showFound(found) {
+  const box = $("p-found");
+  box.textContent = "";
+  const head = document.createElement("div");
+  head.className = "pf-head";
+  const logo = logoEl(found.platform);
+  if (logo) head.appendChild(logo);
+  const info = document.createElement("div");
+  info.className = "pf-info";
+  const name = document.createElement("b");
+  name.textContent = found.name || found.url;
+  const sub = document.createElement("span");
+  sub.className = "hint";
+  sub.textContent = "Kênh đăng video" + (found.video && found.video.title ? ": " + found.video.title : "");
+  const link = document.createElement("a");
+  link.href = found.url;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  link.textContent = found.url;
+  info.append(name, sub, link);
+  head.appendChild(info);
+
+  const act = document.createElement("div");
+  act.className = "pf-act";
+  if (found.saved) {
+    act.appendChild(stateBadge("done", "Đã lưu"));
+    const open = iconButton("ui-eye", "Mở kênh", "btn small");
+    open.addEventListener("click", () => {
+      hideFound();
+      $("p-url").value = "";
+      openProfile(found.saved);
+    });
+    act.appendChild(open);
+  } else {
+    const save = iconButton("ui-bookmark", "Lưu kênh này", "btn small");
+    save.addEventListener("click", async () => {
+      save.disabled = true;
+      setSavedError("");
+      try {
+        const res = await fetch("/api/profiles", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url: found.url, name: found.name || null }),
+        });
+        let data = {};
+        try { data = await res.json(); } catch {}
+        if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Không lưu được kênh");
+        toast(`Đã lưu kênh ${data.name}`);
+        hideFound();
+        $("p-url").value = "";
+        await loadProfiles();
+      } catch (err) {
+        setSavedError(err.message);
+        save.disabled = false;
+      }
+    });
+    act.appendChild(save);
+  }
+  const close = iconButton("ui-x", "Đóng", "btn secondary small");
+  close.addEventListener("click", hideFound);
+  act.appendChild(close);
+  box.append(head, act);
+  box.hidden = false;
+}
+
 $("p-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   setSavedError("");
+  hideFound();
   const url = $("p-url").value.trim();
   if (!url) return;
   $("p-add").disabled = true;
-  setBtnText($("p-add"), "Đang lưu...");
+  setBtnText($("p-add"), "Đang tìm kênh...");
   try {
+    // Link kênh thì đi tiếp lưu ngay; link video thì tìm kênh của video rồi hỏi lại trước khi lưu
+    const rr = await fetch("/api/profiles/resolve", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url }),
+    });
+    let found = {};
+    try { found = await rr.json(); } catch {}
+    if (!rr.ok) throw new Error(typeof found.detail === "string" ? found.detail : "Không tìm được kênh từ link này");
+    if (found.kind === "video") {
+      showFound(found);
+      return;
+    }
+    setBtnText($("p-add"), "Đang lưu...");
     const res = await fetch("/api/profiles", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
