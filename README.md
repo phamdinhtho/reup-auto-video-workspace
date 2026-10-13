@@ -1,4 +1,4 @@
-# ClipNest
+# AutoReup
 
 Công cụ web: dán link **YouTube / TikTok / Facebook / Douyin / Bilibili** (Kuaishou sắp có), hệ thống nhận diện nền tảng, phân tích bằng yt-dlp, hiển thị độ phân giải tối đa (tải tối đa 1080p) và cung cấp nút **Tải xuống**. FastAPI và HTML nằm chung một repo, chạy trên máy cá nhân.
 
@@ -122,7 +122,7 @@ Script tự tạo `.venv`, cài thư viện và mở **http://127.0.0.1:8000** (
 
 ## Gỡ project (khi chủ sở hữu không dùng nữa)
 
-Chọn phần theo hệ điều hành bạn đã chạy ClipNest.
+Chọn phần theo hệ điều hành bạn đã chạy AutoReup.
 
 ### macOS
 
@@ -145,11 +145,11 @@ Mọi thứ của dự án nằm trong thư mục này; ngoài ra chỉ có vài
 6. **Nếu từng dùng cookie**: cookie là quyền đăng nhập, nên hãy đăng xuất tài khoản phụ đã dùng ở trình duyệt đã xuất cookie (hoặc đổi mật khẩu) để cookie cũ hết hiệu lực.
 7. **Nếu từng đặt khoá API** (`TRANSLATE_API_KEY`, `TRANSCRIBE_API_KEY`) trong biến môi trường hoặc file cấu hình shell (`~/.zshrc`...): xoá các dòng đó và thu hồi khoá ở trang của nhà cung cấp.
 
-Không còn gì khác cần gỡ: ClipNest không cài dịch vụ nền và không tự chạy khi khởi động. Chỉ có file tạm trong `/tmp` (bản cookie tạm `cookies_*.txt`, file xử lý giọng nói), macOS tự dọn khi khởi động lại. Chi tiết gỡ riêng phần lồng tiếng xem [docs/cai-dat.md](docs/cai-dat.md).
+Không còn gì khác cần gỡ: AutoReup không cài dịch vụ nền và không tự chạy khi khởi động. Chỉ có file tạm trong `/tmp` (bản cookie tạm `cookies_*.txt`, file xử lý giọng nói), macOS tự dọn khi khởi động lại. Chi tiết gỡ riêng phần lồng tiếng xem [docs/cai-dat.md](docs/cai-dat.md).
 
 ### Windows
 
-Mọi thứ của dự án nằm trong thư mục này (và thư mục `DATA_DIR` nếu bạn đã đặt); ngoài ra chỉ có vài công cụ cài bằng `winget` và các biến môi trường bạn tự đặt. ClipNest không cài dịch vụ nền, không tạo tác vụ định kỳ, không ghi registry và không tự chạy khi khởi động Windows (`run-windows.bat` chỉ thêm `PATH` cho riêng cửa sổ đang chạy). Mở **PowerShell** và làm theo thứ tự:
+Mọi thứ của dự án nằm trong thư mục này (và thư mục `DATA_DIR` nếu bạn đã đặt); ngoài ra chỉ có vài công cụ cài bằng `winget` và các biến môi trường bạn tự đặt. AutoReup không cài dịch vụ nền, không tạo tác vụ định kỳ, không ghi registry và không tự chạy khi khởi động Windows (`run-windows.bat` chỉ thêm `PATH` cho riêng cửa sổ đang chạy). Mở **PowerShell** và làm theo thứ tự:
 
 1. **Dừng server**: bấm Ctrl+C ở cửa sổ đang chạy `run-windows.bat` (hoặc đóng cửa sổ đó). Nếu cổng vẫn bị giữ: `netstat -ano | findstr :8000` rồi `taskkill /PID <PID> /F`.
 2. **Xem dữ liệu nằm ở đâu và sao lưu nếu cần** trước khi xoá, vì xoá là mất hết:
@@ -160,7 +160,7 @@ Mọi thứ của dự án nằm trong thư mục này (và thư mục `DATA_DIR
    ```
 
    Cần giữ gì thì chép ra trước: `library\` (video đã lưu là file mp4 thường, xếp `<Nền tảng>\<Kênh>\<tiêu đề>.mp4`), `profiles.json` (kênh đã lưu), `workflows.json` (quy trình theo lịch) trong thư mục dữ liệu, và `cookies\` (luôn nằm trong dự án, nếu có dùng cookie).
-3. **Studio (chỉ khi từng bật)**: gửi sang Studio là tuỳ chọn của từng quy trình; chưa từng bật thì bỏ qua bước này. Nếu đã gửi, các video đó nằm trong hộp thư của page ở Studio (dự án riêng), gỡ ClipNest không xoá chúng; muốn xoá thì làm ở Studio.
+3. **Studio (chỉ khi từng bật)**: gửi sang Studio là tuỳ chọn của từng quy trình; chưa từng bật thì bỏ qua bước này. Nếu đã gửi, các video đó nằm trong hộp thư của page ở Studio (dự án riêng), gỡ AutoReup không xoá chúng; muốn xoá thì làm ở Studio.
 4. **Gỡ công cụ cài bằng winget** (bỏ qua cái nào bạn còn dùng cho việc khác):
 
    ```powershell

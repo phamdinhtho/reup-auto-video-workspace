@@ -2,7 +2,7 @@
 
 ## Cách dùng
 
-ClipNest chỉ chạy trên máy cá nhân (một người dùng), không deploy lên serverless/Vercel. Cần `requirements-local.txt` (`./run-mac.sh` tự cài), cộng thêm tuỳ chọn: ffmpeg (chỉnh sửa video, lồng tiếng) và whisper.cpp (nhận dạng giọng nói, chỉ cần cho video không có phụ đề).
+AutoReup chỉ chạy trên máy cá nhân (một người dùng), không deploy lên serverless/Vercel. Cần `requirements-local.txt` (`./run-mac.sh` tự cài), cộng thêm tuỳ chọn: ffmpeg (chỉnh sửa video, lồng tiếng) và whisper.cpp (nhận dạng giọng nói, chỉ cần cho video không có phụ đề).
 
 ### Cài đủ để dùng mọi tính năng
 
@@ -115,7 +115,7 @@ Xuất cookie bằng một tiện ích như "Get cookies.txt LOCALLY" (định d
 | Cách | Dùng khi | Thiết lập |
 |---|---|---|
 | Biến môi trường `COOKIES_YOUTUBE`, `COOKIES_DOUYIN`, `COOKIES_TIKTOK`, `COOKIES_FACEBOOK` | Không muốn để file | Đặt nội dung cookies.txt vào biến môi trường khi chạy (có thể viết một dòng, dùng `\n` thay dòng mới) |
-| **Nhập trên giao diện**: nút bánh răng → "Cookie đăng nhập" → chọn một file cookies.txt chung | Dễ nhất, không phải sửa file | ClipNest tự tách theo nền tảng và ghi vào `cookies/<nền tảng>.txt` (quyền 600); chỉ nhận cookie của YouTube (kèm google.com), TikTok, Facebook, Douyin, Bilibili, bỏ cookie trang khác. Nhập lại sẽ ghi đè cookie của các nền tảng có trong file, có nút Xoá từng nền tảng. Biến môi trường vẫn được ưu tiên hơn file |
+| **Nhập trên giao diện**: nút bánh răng → "Cookie đăng nhập" → chọn một file cookies.txt chung | Dễ nhất, không phải sửa file | AutoReup tự tách theo nền tảng và ghi vào `cookies/<nền tảng>.txt` (quyền 600); chỉ nhận cookie của YouTube (kèm google.com), TikTok, Facebook, Douyin, Bilibili, bỏ cookie trang khác. Nhập lại sẽ ghi đè cookie của các nền tảng có trong file, có nút Xoá từng nền tảng. Biến môi trường vẫn được ưu tiên hơn file |
 | File `cookies/<nền tảng>.txt` (chữ thường, ví dụ `cookies/youtube.txt`) | Cách thông dụng nhất | Đặt file vào thư mục `cookies/` (đã nằm trong `.gitignore`) |
 | `COOKIES_FROM_BROWSER=chrome` | Muốn khỏi xuất file | Đọc thẳng từ Chrome đã đăng nhập |
 
@@ -152,7 +152,7 @@ Nếu từng thêm thư mục whisper vào `PATH` thì gỡ dòng đó (`rundll3
 
 | Vấn đề | Cách xử lý |
 |---|---|
-| Đột nhiên lỗi trên một nền tảng | Nền tảng đổi cấu trúc. Cập nhật yt-dlp. `run-mac.sh`/`run-windows.bat` tự làm tối đa một lần mỗi 24 giờ khi mở (cần mạng; tắt bằng `YTDLP_UPDATE=0`, ép ngay bằng `YTDLP_UPDATE=now`). Chạy tay: macOS `.venv/bin/pip install -U yt-dlp`, Windows `.venv\Scripts\python -m pip install -U yt-dlp`. Khởi động lại ClipNest để dùng bản mới |
+| Đột nhiên lỗi trên một nền tảng | Nền tảng đổi cấu trúc. Cập nhật yt-dlp. `run-mac.sh`/`run-windows.bat` tự làm tối đa một lần mỗi 24 giờ khi mở (cần mạng; tắt bằng `YTDLP_UPDATE=0`, ép ngay bằng `YTDLP_UPDATE=now`). Chạy tay: macOS `.venv/bin/pip install -U yt-dlp`, Windows `.venv\Scripts\python -m pip install -U yt-dlp`. Khởi động lại AutoReup để dùng bản mới |
 | YouTube báo "Sign in to confirm you're not a bot" | Cấu hình cookie YouTube (mục Cookie) |
 | Facebook báo cần đăng nhập | Video riêng tư/nhóm kín. Có thể thử cookie Facebook, không đảm bảo |
 | Tải ra lỗi 403 | Link gắn IP/header. Phân tích lại để lấy link mới |

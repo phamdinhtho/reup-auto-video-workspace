@@ -1,4 +1,4 @@
-# MEMORY.md — ClipNest
+# MEMORY.md — AutoReup
 
 Memory của project này lưu ở file này (không dùng `~/.claude/projects/.../memory`). Ghi thêm mục mới vào cuối, giữ ngắn, mỗi mục nêu lý do và cách áp dụng.
 

@@ -6,7 +6,7 @@ Danh sách những việc đã cân nhắc nhưng **chưa làm**, kèm lý do v�
 
 **Trạng thái:** hoãn, chưa viết dòng code nào.
 
-**Lý do hoãn:** phần cứng hiện tại chưa đáp ứng. Máy chạy ClipNest là Intel i7 đời 2014; nhận dạng giọng nói bằng whisper `small` đã mất khoảng 60 giây cho một video 25 giây. OCR phải đọc hàng trăm khung hình nên sẽ còn nặng hơn, dễ chậm đến mức không dùng được.
+**Lý do hoãn:** phần cứng hiện tại chưa đáp ứng. Máy chạy AutoReup là Intel i7 đời 2014; nhận dạng giọng nói bằng whisper `small` đã mất khoảng 60 giây cho một video 25 giây. OCR phải đọc hàng trăm khung hình nên sẽ còn nặng hơn, dễ chậm đến mức không dùng được.
 
 **Mục đích:** video (nhất là Douyin, Bilibili) không có lời hoặc lời không đáng tin nhưng có phụ đề in sẵn. Cần lấy chữ đó thành các dòng phụ đề có mốc thời gian để đưa vào bước duyệt phụ đề, dịch và lồng tiếng như bình thường.
 

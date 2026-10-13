@@ -56,22 +56,22 @@ def srt_locale(code: str, facebook: bool) -> str:
 
 # Câu mẫu để nghe thử giọng đọc (mỗi ngôn ngữ một câu)
 DUB_SAMPLES = {
-    "vi": "Xin chào, đây là giọng đọc mẫu của ClipNest.",
-    "en": "Hello, this is a sample voice from ClipNest.",
-    "es": "Hola, esta es una voz de ejemplo de ClipNest.",
-    "pt": "Olá, esta é uma voz de exemplo do ClipNest.",
-    "id": "Halo, ini adalah suara contoh dari ClipNest.",
-    "de": "Hallo, dies ist eine Beispielstimme von ClipNest.",
-    "fr": "Bonjour, ceci est un exemple de voix de ClipNest.",
-    "it": "Ciao, questa è una voce di esempio di ClipNest.",
-    "tr": "Merhaba, bu ClipNest'ten bir örnek sestir.",
-    "ru": "Здравствуйте, это пример голоса ClipNest.",
-    "ar": "مرحبًا، هذا صوت تجريبي من ClipNest.",
-    "hi": "नमस्ते, यह ClipNest की नमूना आवाज़ है।",
-    "th": "สวัสดี นี่คือเสียงตัวอย่างจาก ClipNest",
-    "ko": "안녕하세요, ClipNest의 샘플 음성입니다.",
-    "zh": "你好，这是 ClipNest 的示范语音。",
-    "ja": "こんにちは、これは ClipNest のサンプル音声です。",
+    "vi": "Xin chào, đây là giọng đọc mẫu của AutoReup.",
+    "en": "Hello, this is a sample voice from AutoReup.",
+    "es": "Hola, esta es una voz de ejemplo de AutoReup.",
+    "pt": "Olá, esta é uma voz de exemplo do AutoReup.",
+    "id": "Halo, ini adalah suara contoh dari AutoReup.",
+    "de": "Hallo, dies ist eine Beispielstimme von AutoReup.",
+    "fr": "Bonjour, ceci est un exemple de voix de AutoReup.",
+    "it": "Ciao, questa è una voce di esempio di AutoReup.",
+    "tr": "Merhaba, bu AutoReup'ten bir örnek sestir.",
+    "ru": "Здравствуйте, это пример голоса AutoReup.",
+    "ar": "مرحبًا، هذا صوت تجريبي من AutoReup.",
+    "hi": "नमस्ते, यह AutoReup की नमूना आवाज़ है।",
+    "th": "สวัสดี นี่คือเสียงตัวอย่างจาก AutoReup",
+    "ko": "안녕하세요, AutoReup의 샘플 음성입니다.",
+    "zh": "你好，这是 AutoReup 的示范语音。",
+    "ja": "こんにちは、これは AutoReup のサンプル音声です。",
 }
 
 # Số ngôn ngữ xử lý song song và số dòng đọc giọng cùng lúc cho mỗi ngôn ngữ (đặt DUB_PARALLEL=1 nếu bị giới hạn tốc độ)

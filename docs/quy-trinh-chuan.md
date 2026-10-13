@@ -1,6 +1,6 @@
 # Quy trình chuẩn
 
-Một danh sách công đoạn duy nhất mà mọi nơi trong ClipNest dùng chung để biết "video đi qua những bước nào, bước nào
+Một danh sách công đoạn duy nhất mà mọi nơi trong AutoReup dùng chung để biết "video đi qua những bước nào, bước nào
 phụ thuộc bước nào, bước nào phải làm lại khi đổi cấu hình". Mã nguồn: `backend/services/pipeline.py`
 (`STAGES`). Trạng thái từng công đoạn của một video lưu ở chỉ mục Kho (`item["stages"]`).
 
