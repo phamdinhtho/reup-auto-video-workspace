@@ -1,4 +1,6 @@
-/* Trang Tải video: khung "Lồng tiếng" theo từng ngôn ngữ ở kết quả lấy thông tin. */
+/* Trang Tải video: khung "Lồng tiếng" theo từng ngôn ngữ ở kết quả lấy thông tin.
+   Chỉ điều phối và hiện kết quả: lưu link vào Kho rồi chạy bằng đúng quy trình chuẩn của server (shared/api.js:
+   librarySaveLink → libraryTranscript → libraryProcess), cùng đường với tab Quy trình và quy trình theo lịch. */
 
 async function initDubBox() {
   const s = dub.status || (await loadDubStatus());
@@ -62,7 +64,7 @@ function renderDubResult(st) {
   out.className = "dub-out";
   const info = document.createElement("div");
   info.className = "hint";
-  info.textContent = `Đã tạo mp3 cho ${st.result.langs.map((l) => l.name).join(", ")} (${st.result.lines} dòng, ngôn ngữ gốc: ${st.result.src_lang ? langName(st.result.src_lang) : "không rõ"}). File giữ trong 3 giờ.`;
+  info.textContent = `Đã tạo mp3 cho ${st.result.langs.map((l) => l.name).join(", ")} (${st.result.lines} dòng, ngôn ngữ gốc: ${st.result.src_lang ? langName(st.result.src_lang) : "không rõ"}). File giữ trong 7 ngày, xem lại ở tab Quy trình.`;
   out.appendChild(info);
   const link = (key, label, cls) => {
     const f = (st.files || []).find((x) => x.key === key);
@@ -97,56 +99,47 @@ function renderDubResult(st) {
 }
 
 async function startDub() {
-  const a = lastAnalysis;
   const setErr = (m) => { $("dub-error").textContent = m; $("dub-error").style.display = m ? "block" : "none"; };
   setErr("");
   $("dub-result").textContent = "";
+  const url = $("url").value.trim();
   const langs = [...$("dub-langs").querySelectorAll("input:checked")].map((i) => i.value);
-  if (!a || !(a.proxy_url || (a.split && a.split.video.proxy_url))) return setErr("Chưa có video để lồng tiếng. Hãy lấy thông tin một link trước (chỉ chạy được khi dùng trên máy cá nhân).");
+  if (!url || !detectPlatform(url)) return setErr("Chưa có video để lồng tiếng. Hãy lấy thông tin một link trước.");
   if (!langs.length) return setErr("Hãy chọn ít nhất một ngôn ngữ.");
   const prog = mainProgress.start("Đang chuẩn bị lồng tiếng...");
   dub.busy = true;
   dub.cancelled = false;
+  let saveJob = null, sttJob = null;
+  dub.cancelHook = () => {                       // nút Huỷ: dừng bước đang chạy (lưu vào Kho / lấy lời gốc / lồng tiếng)
+    if (saveJob) fetch(`/api/library/jobs/${saveJob}`, { method: "DELETE" }).catch(() => {});
+    if (sttJob) fetch(`/api/edit/jobs/${sttJob}`, { method: "DELETE" }).catch(() => {});
+  };
   $("dub-run").disabled = true;
   $("dub-cancel").style.display = "";
   try {
-    // Lời gốc: phụ đề YouTube nếu có; không thì để server nhận dạng giọng nói
-    let cues = null, srcLang = null;
-    if ($("dub-src").value === "auto" && a.platform === "YouTube") {
-      prog.set("Đang tìm phụ đề của video...");
-      try {
-        const res = await fetch("/api/subtitles?" + new URLSearchParams({ url: $("url").value.trim() }));
-        const data = await jsonOrEmpty(res);
-        if (res.ok && data.source && data.source.cues.length) { cues = data.source.cues; srcLang = data.source.lang; }
-      } catch {}
-    }
-    if (!cues && !sttReady(dub.status)) throw new Error("Video không có phụ đề và máy chưa có bộ nhận dạng giọng nói (xem ghi chú phía trên).");
-    const body = {
-      ...analysisSources(a),
-      cues,
-      src_lang: srcLang,
-      langs: viFirst(langs, isCnPlatform(a.platform)),
-      gender: $("dub-gender").value,
-      voices: settings.voices,
-      rate: settings.rate,
-      keep_original: !isCnPlatform(a.platform),
-      make_zip: $("dub-zip").checked,
-      srt_facebook: settings.fbSrt,
-      mux_video: $("dub-mux").checked,
-      render: $("dub-render").checked,
-      burn_subs: $("dub-render").checked && $("dub-burn").checked,
-      sub_style: subStyleBody(),
-      genre: settings.genre || null,
-      style_note: settings.styleNote || null,
-      duration: a.duration || null,
-      name: ($("fname-text").textContent || "").replace(/\.[a-z0-9]+$/i, "") || "video",
-    };
+    // 1. Nguồn: link được lưu vào Kho (đã có thì dùng luôn), rồi xử lý như mọi mục Kho
+    const item = await librarySaveLink(url, { prog, isCancelled: () => dub.cancelled, onJob: (id) => { saveJob = id; } });
+    // 2. Lời gốc: server lấy (bản đã lưu, phụ đề YouTube, hoặc nhận dạng giọng nói tuỳ ô "Lời gốc lấy từ")
+    prog.set("Đang lấy lời lồng tiếng của video...");
+    const tr = await libraryTranscript(item.id, { asr: $("dub-src").value === "stt" }, {
+      prog, isCancelled: () => dub.cancelled, onJob: (id) => { sttJob = id; },
+    });
+    // 3. Server quyết định ngôn ngữ nguồn, tiếng gốc, ngôn ngữ đích, dịch tên/mô tả rồi tạo tác vụ lồng tiếng
     prog.set("Đang bắt đầu...");
-    const res = await fetch("/api/dub/jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    const job = await jsonOrEmpty(res);
-    if (!res.ok) throw new Error(typeof job.detail === "string" ? job.detail : "Không tạo được tác vụ lồng tiếng");
-    dub.jobId = job.id;
-    const st = await pollJob(job.id, prog, () => dub.cancelled);
+    const render = $("dub-render").checked;
+    const sourceLang = (tr.lang || "").split("-")[0] || null;
+    const pj = await libraryProcess(item.id, {
+      options: {
+        langs, gender: $("dub-gender").value, voices: Object.keys(settings.voices).length ? { ...settings.voices } : null,
+        rate: settings.rate, render, export_srt: true, burn_subs: render && $("dub-burn").checked, srt_facebook: settings.fbSrt,
+        sub_style: subStyleBody(), genre: settings.genre || null, style_note: settings.styleNote || null,
+        orig_volume: settings.origVol, duck: settings.duck,
+      },
+      cues: tr.cues, cues_lang: sourceLang, cues_by: tr.by,
+      make_zip: $("dub-zip").checked, mux_video: $("dub-mux").checked,
+    });
+    dub.jobId = pj.id;
+    const st = await pollJob(pj.id, prog, () => dub.cancelled);
     renderDubResult(st);
     prog.end("Lồng tiếng xong");
   } catch (e) {
@@ -155,6 +148,7 @@ async function startDub() {
   } finally {
     dub.busy = false;
     dub.jobId = null;
+    dub.cancelHook = null;
     $("dub-run").disabled = false;
     $("dub-cancel").style.display = "none";
   }
@@ -162,6 +156,7 @@ async function startDub() {
 $("dub-run").addEventListener("click", startDub);
 $("dub-cancel").addEventListener("click", () => {
   dub.cancelled = true;
+  if (dub.cancelHook) dub.cancelHook();
   if (dub.jobId) fetch(`/api/edit/jobs/${dub.jobId}`, { method: "DELETE" }).catch(() => {});
 });
 // Mỗi lần có kết quả phân tích mới thì đóng hộp lồng tiếng cũ

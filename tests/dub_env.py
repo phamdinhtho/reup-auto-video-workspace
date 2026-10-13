@@ -5,6 +5,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
@@ -64,6 +65,11 @@ class DubEnvCase(unittest.TestCase):
                           "duration": 6, "size": 1, "added_at": "2026-10-01T10:00:00", "platform": "Bilibili"}])
 
     def tearDown(self):
+        # Chờ các luồng nền của tác vụ (ghi dấu quy trình, theo dõi công đoạn) xong trước khi dọn Kho tạm: chúng ghi
+        # index.json, nên dọn sớm sẽ lỗi "file đang được dùng" trên Windows và có thể ghi nhầm sang test sau
+        for t in threading.enumerate():
+            if t.name.startswith(("clipnest-watch-", "clipnest-dub-")):
+                t.join(timeout=30)
         for p in reversed(self._patches):
             p.stop()
         self._tmp.cleanup()

@@ -43,6 +43,17 @@ class TranscriptJobTest(DubEnvCase):
         self.assertEqual(again["result"]["by"], "saved")
         self.assertEqual(calls, ["zh"])
 
+    def test_force_asr_ignores_saved_cues_and_replaces_them(self):
+        lib.save_cues("a1", "zh", CUES)
+        fresh = [[0.0, 3.0, "こんにちは"]]
+        with mock.patch.object(workflows, "_stt_ready", return_value=True), \
+             mock.patch.object(workflows, "_transcribe", return_value=("ja", fresh)) as tr:
+            jid = workflows.start_transcript_job("a1", None, force_asr=True)["id"]
+            job = self.wait_job(jid)
+        tr.assert_called_once()
+        self.assertEqual(job["result"], {"lang": "ja", "cues": fresh, "by": "asr"})
+        self.assertEqual(lib.get_cues("a1"), ("ja", fresh))
+
     def test_no_subtitles_and_no_recognizer_is_a_clear_error(self):
         with mock.patch.object(workflows, "_stt_ready", return_value=False):
             job = self._run()
@@ -90,6 +101,18 @@ class ProcessNowTest(DubEnvCase):
         out = self._process(cues_by="subtitles", cues_lang="zh")
         self.wait_job(out["id"])
         self.assertIsNone(lib.get_cues("a1"))
+
+    def test_zip_and_mux_flags_reach_the_job(self):
+        out = self._process(opts={"langs": ["vi"], "render": False}, make_zip=False, mux_video=True)
+        job = self.wait_job(out["id"])
+        self.assertEqual(job["status"], "done", job.get("error"))
+        files = job["files"]
+        self.assertNotIn("zip", files)                              # make_zip tắt
+        self.assertIn("video", files)                               # mux_video: có mp4 ghép dù không dựng lại (render tắt)
+        self.assertTrue(job["result"]["has_video"])
+        again = self.wait_job(self._process(opts={"langs": ["vi"], "render": False})["id"])
+        self.assertIn("zip", again["files"])                        # mặc định vẫn đóng gói
+        self.assertNotIn("video", again["files"])                   # và không ghép mp4 khi chỉ xuất mp3
 
     def test_running_video_is_refused(self):
         lib.set_flow("a1", "running", job_id="j1")

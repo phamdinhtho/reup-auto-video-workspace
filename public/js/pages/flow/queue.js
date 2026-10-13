@@ -172,15 +172,6 @@ async function wfqLoad() {
   if (wfq.items.some((i) => wfqState(i) === "running")) wfq.timer = setTimeout(wfqLoad, 4000);
 }
 
-// Chi tiết một mục (có mô tả, danh sách Kho không gửi) ngay trước khi chạy; null nếu mục đã mất
-async function wfqDetail(id) {
-  try {
-    const res = await fetch(`/api/library/${encodeURIComponent(id)}`);
-    const d = await jsonOrEmpty(res);
-    return res.ok && !d.missing ? d : null;
-  } catch { return null; }
-}
-
 // Chạy lần lượt từng video đã tick với cùng một bộ tuỳ chọn đang chọn ở form (ngôn ngữ, giọng, xuất video...).
 // Huỷ hoặc tạm dừng thì dừng cả hàng đợi, các video còn lại vẫn được tick để chạy tiếp sau.
 async function wfRunQueue() {
@@ -194,7 +185,7 @@ async function wfRunQueue() {
     wfq.run.set(q.id, { state: "run", note: `Đang chạy (${n}/${todo.length})` });
     wfqRender();
     $("wfq-note").textContent = `Hàng đợi: đang xử lý video ${n}/${todo.length}...`;
-    const detail = await wfqDetail(q.id);
+    const detail = await libraryDetail(q.id);        // chi tiết (có mô tả, danh sách Kho không gửi); null nếu mục đã mất
     const r = detail ? await wfRunOne({ lib: detail, quiet: true }) : { ok: false, error: "Video không còn trong Kho" };
     const paused = !!r && r.error === "Đã tạm dừng";
     wfq.run.delete(q.id);

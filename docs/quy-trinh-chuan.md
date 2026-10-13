@@ -64,7 +64,9 @@ Danh sách lấy hết từ backend nên thêm công đoạn mới ở `pipeline
 
 ## Chạy tay và chạy theo lịch là một đường
 
-Nút chạy tay ở tab **Quy trình** không còn tự quyết định gì: nó chỉ điều phối và hiện tiến độ, còn việc "lời gốc lấy từ
+Nút chạy tay ở tab **Quy trình** và khung **Lồng tiếng** ở trang **Tải video** không còn tự quyết định gì: chúng chỉ
+điều phối và hiện tiến độ (cùng ba hàm dùng chung ở `public/js/shared/api.js`: `librarySaveLink`, `libraryTranscript`,
+`libraryProcess`), còn việc "lời gốc lấy từ
 đâu, video nói tiếng gì, có bỏ tiếng gốc không, dịch ra những ngôn ngữ nào, tên và mô tả dịch ra sao" do **một** hàm ở
 server làm (`workflows._build_request`), cũng là hàm quy trình theo lịch dùng. Chạy tay với link thì link được lưu vào
 Kho trước rồi xử lý như mọi mục Kho, nên video chạy tay cũng có trạng thái công đoạn, lời gốc/bản dịch/bản tiếng được lưu
@@ -79,8 +81,8 @@ mục Kho ────────────────────┴─► 
 
 | Endpoint | Việc |
 |---|---|
-| `POST /api/library/{id}/transcript` | Tác vụ lấy lời gốc của một mục Kho: bản đã lưu → phụ đề YouTube → nhận dạng giọng nói (lưu lại). Tiến độ, huỷ qua `/api/edit/jobs/{id}`; kết quả `{lang, cues, by}` với `by` là `saved`/`subtitles`/`asr` |
-| `POST /api/library/{id}/process` | Chạy ngay một mục Kho với `options` (cùng dạng `WorkflowOptions` của quy trình theo lịch), tuỳ chọn `cues` đã duyệt (kèm `cues_lang`, `cues_by`), `music`: nhận diện ngôn ngữ, dịch tên/mô tả, tạo tác vụ lồng tiếng. Trả `{id, info}`; 409 khi video đang trong quy trình |
+| `POST /api/library/{id}/transcript` | Tác vụ lấy lời gốc của một mục Kho: bản đã lưu → phụ đề YouTube → nhận dạng giọng nói (lưu lại); `source: "asr"` luôn nhận dạng giọng nói. Tiến độ, huỷ qua `/api/edit/jobs/{id}`; kết quả `{lang, cues, by}` với `by` là `saved`/`subtitles`/`asr` |
+| `POST /api/library/{id}/process` | Chạy ngay một mục Kho với `options` (cùng dạng `WorkflowOptions` của quy trình theo lịch), tuỳ chọn `cues` đã duyệt (kèm `cues_lang`, `cues_by`), `music`, `make_zip`, `mux_video`: nhận diện ngôn ngữ, dịch tên/mô tả, tạo tác vụ lồng tiếng. Trả `{id, info}`; 409 khi video đang trong quy trình |
 | `GET /api/library/{id}/stages?workflow=<mã quy trình>` | Danh sách công đoạn kèm trạng thái. Có `workflow` thì tính theo tuỳ chọn của quy trình đó (`done`/`stale`/…) và trả `next`: các công đoạn sẽ chạy; không truyền thì dùng quy trình đã xử lý mục này (tên ở dấu `flow.by`); không tìm ra thì chỉ báo điều đã ghi nhận |
 | `POST /api/library/{id}/stages/{key}/rerun` | Bắt công đoạn `key` và mọi công đoạn sau nó làm lại: xoá trạng thái và kết quả đã lưu của chúng (lời gốc, bản dịch), đặt mục về "chưa xử lý" để quy trình nhặt lại. Công đoạn trước giữ nguyên. 409 khi video đang chạy |
 
@@ -103,5 +105,7 @@ Mã công đoạn đã lưu trong chỉ mục thì **không đổi tên**.
   không nhận dạng, không dịch, không đọc giọng lại). Bản tiếng đã đọc được lưu theo khoá băm của lời dịch + giọng +
   tốc độ + trộn tiếng gốc, nên đổi tuỳ chọn dựng/chỉnh sửa/ảnh bìa không đụng tới nó; mỗi ngôn ngữ chiếm vài MB cạnh
   video (xoá cùng mục Kho, hoặc "chạy lại từ bước Lồng tiếng").
-- Quy trình 2 (ghép tiếng vào video khác, `pages/swap.js`) và khung lồng tiếng ở trang Tải video (`dubbox.js`) vẫn có
-  luồng riêng, chưa đi qua quy trình chuẩn.
+- **Quy trình 2** (`pages/swap.js`: lấy tiếng từ một video đã có bản Việt, ghép vào các clip hình mới) cố ý **không** đi
+  qua quy trình chuẩn: nó không nhận dạng, không dịch, không đọc giọng, chỉ tách mp3 và ghép bằng `/api/edit/jobs` và
+  `/api/edit/compose`, nên không có quyết định nào để dùng chung. Dẫn nguồn qua Kho sẽ chỉ làm Kho đầy clip tạm.
+- `wfResume` còn nhánh phân tích lại link, chỉ để chạy tiếp tác vụ cũ không có mã mục Kho.

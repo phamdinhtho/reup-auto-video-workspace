@@ -862,7 +862,7 @@ def start_dub_thread(jid: str, req: DubJob, v, a, resumed: bool = False, music=N
                 except Exception:
                     pass
 
-    threading.Thread(target=run, daemon=True).start()
+    threading.Thread(target=run, daemon=True, name=f"clipnest-dub-{jid}").start()
 
 
 def reconcile_library_flow() -> None:

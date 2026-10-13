@@ -298,8 +298,41 @@ const flowRun = {
     ["server-refusal-is-shown", runRun(`window.__processError = 'Video đang trong quy trình, hãy chờ xong hoặc huỷ trước.';
         const r = await wfRunOne({ lib: await item('it01'), quiet: true }); calls(); window.__processError = null;
         return { r, steps: stepStates(), error: $('wf-error').textContent, busy: wf.busy, jobId: wf.jobId };`)],
-    ["functions", runRun(`const out = {}; for (const n of ['wfRunOne','wfSaveToLibrary','wfLibraryAnalysis','wfResume','wfEndNote','wfShowPartial']) out[n] = exists(n);
-        for (const n of ['wfTranslate','wfTranslateMeta','splitForTranslate','guessLangFromText']) out[n] = exists(n); return out;`)],
+    ["functions", runRun(`const out = {}; for (const n of ['wfRunOne','wfLibraryAnalysis','wfResume','wfEndNote','wfShowPartial','librarySaveLink','libraryTranscript','libraryProcess']) out[n] = exists(n);
+        for (const n of ['wfTranslate','wfTranslateMeta','splitForTranslate','guessLangFromText','wfqDetail']) out[n] = exists(n); return out;`)],
+  ],
+};
+
+// ---- Trang Tải video, khung Lồng tiếng (pages/dubbox.js): cùng đường với tab Quy trình (lưu link vào Kho → lấy lời gốc →
+// chạy), chỉ khác tuỳ chọn gửi lên. fetch được thay bằng bản giả như ở kịch bản flowRun.
+const downloadDub = {
+  page: "download",
+  steps: [
+    ["build-form", runRun(`await initDubBox(); const langs = [...$('dub-langs').querySelectorAll('input')];
+        for (const c of langs) c.checked = c.value === 'vi' || c.value === 'en';
+        return { langs: langs.length, formShown: $('dub-form').style.display !== 'none', src: [...$('dub-src').options].map((o) => o.value) };`)],
+    ["run-through-the-library", runRun(`$('url').value = 'https://youtu.be/k1'; $('dub-gender').value = 'Male';
+        $('dub-zip').checked = true; $('dub-mux').checked = true; $('dub-render').checked = true; $('dub-burn').checked = false;
+        $('dub-run').click(); for (let i = 0; i < 80 && dub.busy; i++) await wait(100);
+        const cs = calls(); const proc = cs.find((c) => c.u.endsWith('/process')).body, tr = cs.find((c) => c.u.endsWith('/transcript')).body;
+        return { sequence: slim(cs), transcript: tr, cues: proc.cues, cues_lang: proc.cues_lang, cues_by: proc.cues_by,
+          langs: proc.options.langs, gender: proc.options.gender, render: proc.options.render, burn: proc.options.burn_subs,
+          zip: proc.make_zip, mux: proc.mux_video, result: $('dub-result').textContent.slice(0, 60), error: $('dub-error').textContent, busy: dub.busy };`)],
+    ["always-recognize-speech", runRun(`$('url').value = 'https://youtu.be/k1'; $('dub-src').value = 'stt'; $('dub-zip').checked = false; $('dub-mux').checked = false;
+        $('dub-run').click(); for (let i = 0; i < 80 && dub.busy; i++) await wait(100);
+        const cs = calls(); $('dub-src').value = 'auto';
+        return { transcript: cs.find((c) => c.u.endsWith('/transcript')).body, zip: cs.find((c) => c.u.endsWith('/process')).body.make_zip,
+          mux: cs.find((c) => c.u.endsWith('/process')).body.mux_video };`)],
+    ["server-refusal-is-shown", runRun(`window.__processError = 'Video đang trong quy trình, hãy chờ xong hoặc huỷ trước.';
+        $('url').value = 'https://youtu.be/k1'; $('dub-run').click(); for (let i = 0; i < 80 && dub.busy; i++) await wait(100);
+        calls(); window.__processError = null;
+        return { error: $('dub-error').textContent, result: $('dub-result').textContent, busy: dub.busy, runDisabled: $('dub-run').disabled };`)],
+    ["validation", runRun(`$('url').value = ''; $('dub-run').click(); await wait(50); const a = $('dub-error').textContent;
+        $('url').value = 'https://youtu.be/k1'; for (const c of $('dub-langs').querySelectorAll('input')) c.checked = false;
+        $('dub-run').click(); await wait(50); const b = $('dub-error').textContent;
+        return { noUrl: a, noLang: b, calls: calls().length };`)],
+    ["functions", runRun(`const out = {}; for (const n of ['initDubBox','startDub','renderDubResult','resetDubBox','librarySaveLink','libraryTranscript','libraryProcess','libraryDetail']) out[n] = exists(n);
+        for (const n of ['viFirst','isCnPlatform']) out[n] = exists(n); return out;`)],
   ],
 };
 
@@ -433,4 +466,4 @@ const settingsDialog = {
   ],
 };
 
-export default { schedule, scheduleSave, flow, flowRun, flowSwap, edit, library, settingsDialog };
+export default { schedule, scheduleSave, flow, flowRun, downloadDub, flowSwap, edit, library, settingsDialog };

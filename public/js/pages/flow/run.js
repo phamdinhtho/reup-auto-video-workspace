@@ -36,34 +36,6 @@ function wfLibraryAnalysis(q) {
            duration: q.duration || null, thumbnail: q.has_thumb ? `/api/library/${encodeURIComponent(q.id)}/thumb` : "", proxy_url: "", split: null };
 }
 
-// Lưu một link vào Kho (đã có thì dùng mục có sẵn) để xử lý như mọi mục Kho. Trả chi tiết mục (kèm mô tả).
-async function wfSaveToLibrary(url, prog) {
-  const res = await fetch("/api/library", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url }) });
-  const d = await jsonOrEmpty(res);
-  if (!res.ok) throw new Error(typeof d.detail === "string" ? d.detail : "Không lưu được link vào Kho");
-  let id = d.item && d.item.id;
-  if (d.status !== "exists") {
-    wf.saveJobId = d.job_id;
-    try {
-      for (;;) {
-        await new Promise((r) => setTimeout(r, 800));
-        if (wf.cancelled) throw new Error("Đã huỷ");
-        const st = await jsonOrEmpty(await fetch(`/api/library/jobs/${encodeURIComponent(d.job_id)}`));
-        if (!st.status) throw new Error("Tác vụ lưu video vào Kho đã bị xoá");
-        if (st.status === "error") throw new Error(st.error || "Không lưu được video vào Kho");
-        if (st.status === "cancelled") throw new Error("Đã huỷ");
-        if (st.status === "done") { id = st.item && st.item.id; break; }
-        prog.set(`Đang lưu video vào Kho${st.percent ? " " + Math.round(st.percent) + "%" : ""}`, st.percent || null);
-      }
-    } finally {
-      wf.saveJobId = null;
-    }
-  }
-  const detail = id ? await wfqDetail(id) : null;
-  if (!detail) throw new Error("Không đọc được video vừa lưu trong Kho");
-  return detail;
-}
-
 const WF_CUES_BY = { saved: "bản đã lưu", subtitles: "phụ đề có sẵn", asr: "nhận dạng giọng nói" };
 
 // src: { url } (chạy theo link) hoặc { lib: mục trong hàng đợi, quiet: true } (không tự mở trình chỉnh sửa).
@@ -100,7 +72,7 @@ async function wfRunOne(src) {
   try {
     // 1. Nguồn: mục trong Kho (link thì lưu vào Kho trước, rồi xử lý như mọi mục Kho)
     wfStep(0, "run", src.lib ? "Đang đọc video trong Kho..." : "Đang lưu video vào Kho...");
-    const item = src.lib || await wfSaveToLibrary(url, prog);
+    const item = src.lib || await librarySaveLink(url, { prog, isCancelled: () => wf.cancelled, onJob: (id) => { wf.saveJobId = id; } });
     const a = wfLibraryAnalysis(item);
     wfShowPreview(a);
     wfStep(0, "done", `${a.platform} · ${a.title || "(không có tiêu đề)"}`);
@@ -108,17 +80,13 @@ async function wfRunOne(src) {
     step = 1;
     wfStep(1, "run", "Đang lấy lời gốc và nghe ngôn ngữ...");
     prog.set("Đang lấy lời gốc của video...");
-    const tr = await fetch(`/api/library/${encodeURIComponent(item.id)}/transcript`, {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ src_lang: $("wf-src-lang").value || null }),
+    const td = await libraryTranscript(item.id, { srcLang: $("wf-src-lang").value || null }, {
+      set: (t, p) => { prog.set(t, p); wfStep(1, "run", stripPct(t), p); },
+      isCancelled: () => wf.cancelled, onJob: (id) => { wf.sttJobId = id; },
     });
-    const tj = await jsonOrEmpty(tr);
-    if (!tr.ok) throw new Error(typeof tj.detail === "string" ? tj.detail : "Không bắt đầu được việc lấy lời gốc");
-    wf.sttJobId = tj.id;
-    const td = await pollJob(tj.id, { set: (t, p) => { prog.set(t, p); wfStep(1, "run", stripPct(t), p); } }, () => wf.cancelled);
-    wf.sttJobId = null;
-    let cues = td.result.cues;
-    const cuesLang = (td.result.lang || "").split("-")[0] || null;
-    wfStep(1, "done", `${cuesLang ? langLabel(cuesLang) : "Chưa rõ ngôn ngữ"} · lời gốc từ ${WF_CUES_BY[td.result.by] || td.result.by}`);
+    let cues = td.cues;
+    const cuesLang = (td.lang || "").split("-")[0] || null;
+    wfStep(1, "done", `${cuesLang ? langLabel(cuesLang) : "Chưa rõ ngôn ngữ"} · lời gốc từ ${WF_CUES_BY[td.by] || td.by}`);
     if ($("wf-review").checked) {
       // Duyệt phụ đề gốc: chờ người dùng sửa xong mới dịch và lồng tiếng
       step = 3;
@@ -130,15 +98,10 @@ async function wfRunOne(src) {
     step = 2;
     wfStep(2, "run", "Đang dịch...");
     prog.set("Đang dịch tên và mô tả...");
-    const pr = await fetch(`/api/library/${encodeURIComponent(item.id)}/process`, {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        options: wfAutoOptions(), cues, cues_lang: cuesLang, cues_by: td.result.by,
-        music: wf.music ? { kind: "upload", ref: wf.music.id } : null, music_volume: settings.musicVol,
-      }),
+    const pj = await libraryProcess(item.id, {
+      options: wfAutoOptions(), cues, cues_lang: cuesLang, cues_by: td.by,
+      music: wf.music ? { kind: "upload", ref: wf.music.id } : null, music_volume: settings.musicVol,
     });
-    const pj = await jsonOrEmpty(pr);
-    if (!pr.ok) throw new Error(typeof pj.detail === "string" ? pj.detail : "Không tạo được tác vụ lồng tiếng");
     wf.info = pj.info;
     const det = wf.info.det;
     const isVi = !!wf.info.isVi;

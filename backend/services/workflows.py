@@ -46,7 +46,7 @@ MAX_ATTEMPTS = 3                      # video lỗi được quy trình theo l�
 NEXT_PREVIEW = 50
 HISTORY_MAX = 10
 TICK_SECONDS = 20
-CN_PLATFORMS = ("Douyin", "Bilibili", "Kuaishou")     # khớp CN_PLATFORMS ở public/js/shared/api.js
+CN_PLATFORMS = ("Douyin", "Bilibili", "Kuaishou")     # nền tảng Trung Quốc: không rõ ngôn ngữ thì coi là tiếng Trung
 
 _lock = threading.Lock()
 _runs: dict = {}                      # mã quy trình -> lần chạy gần nhất (đang chạy hoặc vừa xong), trong bộ nhớ
@@ -239,15 +239,17 @@ def _audio_path_of(item: dict) -> str:
     return lib.source_path(item["id"], "audio")[0] if item.get("audio_rel") else path
 
 
-def gather_cues(item: dict, lang_hint: str | None, run: dict | None = None, job: dict | None = None) -> tuple:
+def gather_cues(item: dict, lang_hint: str | None, run: dict | None = None, job: dict | None = None,
+                force_asr: bool = False) -> tuple:
     """Lời gốc của một mục Kho: (các dòng, mã ngôn ngữ, nguồn) hoặc (None, None, None) nếu không có cách nào.
-    Thứ tự: bản đã lưu từ lần trước ("saved") → phụ đề YouTube ("subtitles") → nhận dạng giọng nói ("asr", lưu lại)."""
-    saved = lib.get_cues(item["id"])                             # lời gốc đã nhận dạng ở lần chạy trước: khỏi nhận dạng lại
+    Thứ tự: bản đã lưu từ lần trước ("saved") → phụ đề YouTube ("subtitles") → nhận dạng giọng nói ("asr", lưu lại).
+    force_asr: người dùng muốn luôn nhận dạng giọng nói, bỏ qua hai nguồn đầu."""
+    saved = None if force_asr else lib.get_cues(item["id"])      # lời gốc đã nhận dạng ở lần chạy trước: khỏi nhận dạng lại
     if saved:
         lang, cues = saved
         return cues, lang, "saved"
     platform, url = item.get("platform") or "", item.get("url") or ""
-    if platform == "YouTube" and url:                            # phụ đề có sẵn chính xác hơn và nhanh hơn nhận dạng giọng nói
+    if platform == "YouTube" and url and not force_asr:          # phụ đề có sẵn chính xác hơn và nhanh hơn nhận dạng giọng nói
         try:
             src = (get_subtitles(url) or {}).get("source") or {}
             if src.get("cues"):
@@ -673,10 +675,10 @@ def run_now(wf_id: str, trigger: str = "manual") -> dict:
 
 
 # ---------------------------------------------------------------- nút chạy tay ở tab Quy trình dùng chung các hàm trên
-def _run_transcript_job(job: dict, item: dict, lang_hint: str | None) -> None:
+def _run_transcript_job(job: dict, item: dict, lang_hint: str | None, force_asr: bool = False) -> None:
     try:
         job["status"] = "running"
-        cues, lang, by = gather_cues(item, lang_hint, job=job)
+        cues, lang, by = gather_cues(item, lang_hint, job=job, force_asr=force_asr)
         if not cues:
             raise RuntimeError("Video không có phụ đề và máy chưa có bộ nhận dạng giọng nói (xem docs/tinh-nang.md, mục Lồng tiếng).")
         job.update(status="done", percent=100.0, stage="Hoàn tất", result={"lang": lang, "cues": cues, "by": by})
@@ -684,7 +686,7 @@ def _run_transcript_job(job: dict, item: dict, lang_hint: str | None) -> None:
         job.update(status="error", error=_error_text(e)[:300] or "Lỗi không rõ")
 
 
-def start_transcript_job(item_id: str, lang_hint: str | None) -> dict:
+def start_transcript_job(item_id: str, lang_hint: str | None, force_asr: bool = False) -> dict:
     """Tác vụ lấy lời gốc của một mục Kho (bản đã lưu → phụ đề YouTube → nhận dạng giọng nói) có tiến độ và huỷ được qua
     /api/edit/jobs/{id}; kết quả {lang, cues, by}. Cùng hàm `gather_cues` với quy trình theo lịch."""
     lib.require_library()
@@ -694,7 +696,7 @@ def start_transcript_job(item_id: str, lang_hint: str | None) -> dict:
         raise HTTPException(404, "Không tìm thấy video trong kho, hãy chọn lại.")
     _audio_path_of(item)                                         # 404 sớm nếu file đã mất
     job = _new_job("stt", item.get("title") or "")
-    threading.Thread(target=_run_transcript_job, args=(job, item, lang_hint), daemon=True).start()
+    threading.Thread(target=_run_transcript_job, args=(job, item, lang_hint, force_asr), daemon=True).start()
     return {"id": job["id"]}
 
 
@@ -711,7 +713,8 @@ def _watch_job(item_id: str, opts: WorkflowOptions, jid: str) -> None:
 
 
 def process_now(item_id: str, opts: WorkflowOptions, cues: list | None = None, cues_lang: str | None = None,
-                cues_by: str | None = None, music=None, music_volume: float = 0.25) -> dict:
+                cues_by: str | None = None, music=None, music_volume: float = 0.25, make_zip: bool = True,
+                mux_video: bool = False) -> dict:
     """Chạy ngay một mục Kho với bộ tuỳ chọn `opts` (nút chạy tay): dựng yêu cầu bằng `_build_request` (cùng quy tắc với quy
     trình theo lịch) rồi tạo tác vụ lồng tiếng. Trả {"id": mã tác vụ, "info": ngữ cảnh để hiện kết quả}."""
     lib.require_library()
@@ -727,9 +730,10 @@ def process_now(item_id: str, opts: WorkflowOptions, cues: list | None = None, c
         lib.save_cues(item_id, cues_lang, cues)
     if music is not None:
         req.music, req.music_volume = music, music_volume
+    req.make_zip, req.mux_video = make_zip, mux_video
     _mark(item_id, opts, "success", ("transcript",))
     jid = create_dub_job(req)
-    threading.Thread(target=_watch_job, args=(item_id, opts, jid), daemon=True).start()
+    threading.Thread(target=_watch_job, args=(item_id, opts, jid), daemon=True, name=f"clipnest-watch-{jid}").start()
     return {"id": jid, "info": info}
 
 

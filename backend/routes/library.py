@@ -215,7 +215,7 @@ async def api_library_edit_reset(item_id: str):
 async def api_library_transcript(item_id: str, body: LibraryTranscript):
     """Bắt đầu tác vụ lấy lời gốc của một mục Kho: bản đã lưu, rồi phụ đề YouTube, rồi nhận dạng giọng nói. Tiến độ và huỷ
     qua /api/edit/jobs/{id}; kết quả `{lang, cues, by}` (by: saved | subtitles | asr)."""
-    return await run_in_threadpool(workflows.start_transcript_job, item_id, body.src_lang)
+    return await run_in_threadpool(workflows.start_transcript_job, item_id, body.src_lang, body.source == "asr")
 
 
 @router.post("/api/library/{item_id}/process")
@@ -223,7 +223,7 @@ async def api_library_process(item_id: str, body: LibraryProcess):
     """Chạy ngay một mục Kho với bộ tuỳ chọn gửi lên: nhận diện ngôn ngữ, dịch tên/mô tả, dựng yêu cầu và tạo tác vụ lồng
     tiếng, bằng đúng các hàm của quy trình theo lịch. Trả `{id, info}`; tiến độ qua /api/edit/jobs/{id}."""
     return await run_in_threadpool(workflows.process_now, item_id, body.options, body.cues, body.cues_lang, body.cues_by,
-                                   body.music, body.music_volume)
+                                   body.music, body.music_volume, body.make_zip, body.mux_video)
 
 
 @router.get("/api/library/{item_id}/stages")

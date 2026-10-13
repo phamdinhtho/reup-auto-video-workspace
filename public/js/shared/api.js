@@ -90,8 +90,75 @@ async function jsonOrEmpty(res) {
   try { return await res.json(); } catch { return {}; }
 }
 
+/* ----- Chạy một mục Kho qua quy trình chuẩn của server (tab Quy trình và khung lồng tiếng ở trang Tải video dùng chung) -----
+   Giao diện chỉ điều phối và hiện tiến độ; mọi quyết định (lời gốc từ đâu, ngôn ngữ nói, bỏ tiếng gốc, ngôn ngữ đích, dịch
+   tên/mô tả) do server làm bằng backend/services/workflows.py. hooks: { prog: {set}, isCancelled(), onJob(id | null) }. */
+const apiPost = (url, body) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+const apiErr = (d, fallback) => (d && typeof d.detail === "string" ? d.detail : fallback);
 
-const dub = { status: null, built: false, jobId: null, cancelled: false, busy: false };
+// Chi tiết một mục Kho (kèm mô tả); null nếu mục đã mất
+async function libraryDetail(id) {
+  try {
+    const res = await fetch(`/api/library/${encodeURIComponent(id)}`);
+    const d = await jsonOrEmpty(res);
+    return res.ok && !d.missing ? d : null;
+  } catch { return null; }
+}
+
+// Lưu một link vào Kho (đã có thì dùng mục có sẵn) rồi trả chi tiết mục
+async function librarySaveLink(url, hooks = {}) {
+  const res = await apiPost("/api/library", { url });
+  const d = await jsonOrEmpty(res);
+  if (!res.ok) throw new Error(apiErr(d, "Không lưu được link vào Kho"));
+  let id = d.item && d.item.id;
+  if (d.status !== "exists") {
+    if (hooks.onJob) hooks.onJob(d.job_id);
+    try {
+      for (;;) {
+        await new Promise((r) => setTimeout(r, 800));
+        if (hooks.isCancelled && hooks.isCancelled()) throw new Error("Đã huỷ");
+        const st = await jsonOrEmpty(await fetch(`/api/library/jobs/${encodeURIComponent(d.job_id)}`));
+        if (!st.status) throw new Error("Tác vụ lưu video vào Kho đã bị xoá");
+        if (st.status === "error") throw new Error(st.error || "Không lưu được video vào Kho");
+        if (st.status === "cancelled") throw new Error("Đã huỷ");
+        if (st.status === "done") { id = st.item && st.item.id; break; }
+        if (hooks.prog) hooks.prog.set(`Đang lưu video vào Kho${st.percent ? " " + Math.round(st.percent) + "%" : ""}`, st.percent || null);
+      }
+    } finally {
+      if (hooks.onJob) hooks.onJob(null);
+    }
+  }
+  const detail = id ? await libraryDetail(id) : null;
+  if (!detail) throw new Error("Không đọc được video vừa lưu trong Kho");
+  return detail;
+}
+
+// Lấy lời gốc của một mục: bản đã lưu → phụ đề YouTube → nhận dạng giọng nói. Trả { lang, cues, by }.
+// opts: { srcLang (ngôn ngữ nói nếu đã biết), asr (luôn nhận dạng giọng nói) }
+async function libraryTranscript(itemId, opts = {}, hooks = {}) {
+  const res = await apiPost(`/api/library/${encodeURIComponent(itemId)}/transcript`, { src_lang: opts.srcLang || null, source: opts.asr ? "asr" : "auto" });
+  const d = await jsonOrEmpty(res);
+  if (!res.ok) throw new Error(apiErr(d, "Không bắt đầu được việc lấy lời gốc"));
+  if (hooks.onJob) hooks.onJob(d.id);
+  try {
+    const st = await pollJob(d.id, { set: hooks.set || (hooks.prog ? (t, p) => hooks.prog.set(t, p) : () => {}) }, hooks.isCancelled || (() => false));
+    return st.result;
+  } finally {
+    if (hooks.onJob) hooks.onJob(null);
+  }
+}
+
+// Quyết định và tạo tác vụ lồng tiếng cho một mục. body: { options, cues, cues_lang, cues_by, music, music_volume, make_zip, mux_video }.
+// Trả { id, info }; tiến độ theo dõi bằng pollJob(id, ...).
+async function libraryProcess(itemId, body) {
+  const res = await apiPost(`/api/library/${encodeURIComponent(itemId)}/process`, body);
+  const d = await jsonOrEmpty(res);
+  if (!res.ok) throw new Error(apiErr(d, "Không tạo được tác vụ lồng tiếng"));
+  return d;
+}
+
+
+const dub = { status: null, built: false, jobId: null, cancelled: false, busy: false, cancelHook: null };
 const sttReady = (s) => !!(s && (s.stt_api || (s.whisper && s.model)));
 
 async function loadDubStatus() {
@@ -103,14 +170,6 @@ async function loadDubStatus() {
   return dub.status;
 }
 
-
-// Video từ nền tảng Trung Quốc: bỏ tiếng gốc, chỉ giữ bản lồng tiếng Việt (tiếng Việt luôn đứng đầu)
-const CN_PLATFORMS = ["Douyin", "Bilibili", "Kuaishou"];
-const isCnPlatform = (p) => CN_PLATFORMS.includes(p);
-function viFirst(langs, force) {
-  const rest = langs.filter((l) => l !== "vi");
-  return force || langs.includes("vi") ? ["vi", ...rest] : rest;
-}
 
 const LANG_FLAGS = { vi: "🇻🇳", en: "🇬🇧", zh: "🇨🇳", yue: "🇭🇰", ja: "🇯🇵", ko: "🇰🇷", fr: "🇫🇷", de: "🇩🇪", es: "🇪🇸", pt: "🇧🇷", ru: "🇷🇺", th: "🇹🇭", id: "🇮🇩", it: "🇮🇹", ar: "🇸🇦", hi: "🇮🇳", tr: "🇹🇷" };
 function langLabel(code) {

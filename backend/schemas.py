@@ -330,6 +330,7 @@ class WorkflowOptions(BaseModel):
 class LibraryTranscript(BaseModel):
     """Lấy lời gốc của một mục Kho (bản đã lưu, phụ đề YouTube, hoặc nhận dạng giọng nói)."""
     src_lang: str | None = Field(None, pattern=r"^[A-Za-z]{2,3}(-[A-Za-z]{2,4})?$")   # ngôn ngữ nói nếu người dùng đã chỉ rõ
+    source: Literal["auto", "asr"] = "auto"   # asr: luôn nhận dạng giọng nói, bỏ qua bản đã lưu và phụ đề có sẵn
 
 
 class LibraryProcess(BaseModel):
@@ -340,6 +341,8 @@ class LibraryProcess(BaseModel):
     cues_by: Literal["saved", "subtitles", "asr"] | None = None     # nguồn của `cues` (trả về từ bước lấy lời gốc)
     music: EditSource | None = None           # nhạc nền (file tải lên): lặp cho đủ độ dài, trộn nhỏ phía sau giọng
     music_volume: float = Field(0.25, ge=0, le=1)
+    make_zip: bool = True                     # gói mp3 và phụ đề vào một file .zip
+    mux_video: bool = False                   # không dựng lại video (render tắt) mà vẫn ghép các bản tiếng vào một mp4
 
 
 class WorkflowSchedule(BaseModel):
