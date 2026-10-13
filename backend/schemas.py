@@ -238,6 +238,9 @@ class AutoEdit(BaseModel):
     logo: AutoEditLogo | None = None
     watermark: EditWatermark | None = None
     regions: list[EditRegion] = Field(default_factory=list, max_length=6)
+    # Khung hình xuất, cùng nghĩa với EditJob.format/fit: reels 9:16 (Facebook Reels / YouTube Shorts), youtube 16:9, square 1:1
+    format: Literal["original", "youtube", "reels", "square"] = "original"
+    fit: Literal["blur", "crop", "pad"] = "blur"
 
 
 class DubJob(BaseModel):

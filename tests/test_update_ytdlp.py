@@ -44,7 +44,7 @@ class UpdateYtdlpTest(unittest.TestCase):
         args = run.call_args.args[0]
         self.assertEqual(args[1:4], ["-m", "pip", "install"])
         self.assertIn("-U", args)
-        self.assertEqual(args[-1], "yt-dlp")                      # chỉ nâng yt-dlp, không đụng gói khác
+        self.assertEqual(args[-1], "yt-dlp[default,curl-cffi]")   # chỉ nâng yt-dlp (kèm extras như requirements.txt), không đụng gói khác
         self.assertTrue(self.stamp.exists())
         self.assertIn("1.0 -> 2.0", self.out[-1])
 

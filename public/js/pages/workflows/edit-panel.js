@@ -30,7 +30,7 @@ function waEditPanel(w) {
   const { genderInputs, rate, voices, useVoices, sec: secVoice } = voice;
   const { render, burn, fontSel, cText, cOutline, cBox, size, outline, boxOp, margin, bold, hasBox, posSel, sec: secVideo } = video;
   const { srcLangSel, hasHard, hardLangSel, cover, coverMode, coverPos, coverH, sec: secSrcVideo } = origVideo;
-  const { autoOn, trimOn, trimStart, trimEnd, logoOn, logoPos, logoSize, logoOp, wmOn, wmText, wmFont, wmColor, wmPos, wmSize, wmOp, regOn, regs, syncEdit } = autoEdit;
+  const { autoOn, fmtSel, fitSel, trimOn, trimStart, trimEnd, logoOn, logoPos, logoSize, logoOp, wmOn, wmText, wmFont, wmColor, wmPos, wmSize, wmOp, regOn, regs, syncEdit } = autoEdit;
   const { wm } = autoEdit;
   const { saveProd, thumbVi, syncProd } = product;
   const { stuOn, stuPage, stuTargets } = studio;
@@ -116,7 +116,8 @@ function waEditPanel(w) {
                             bold: wm.bold, x: px, y: py, size: Number(wmSize.input.value), opacity: Number(wmOp.input.value) / 100 };
         }
         if (regOn.input.checked) out.regions = regs.filter((r) => r.w > 0 && r.h > 0).map((r) => ({ x: r.x, y: r.y, w: r.w, h: r.h, mode: r.mode || "blur" }));
-        const any = out.trim_start || out.trim_end || out.logo || out.watermark || out.regions.length;
+        if (fmtSel.value !== "original") { out.format = fmtSel.value; out.fit = fitSel.value; }     // không gửi khi giữ khung gốc
+        const any = out.trim_start || out.trim_end || out.logo || out.watermark || out.regions.length || out.format;
         return any ? out : null;
       })(),
       cover: hasHard.input.checked && cover.input.checked && render.input.checked

@@ -12,7 +12,7 @@ import yt_dlp
 from yt_dlp.networking import Request
 
 from backend.config import BILIBILI_UA
-from backend.services.platforms import cookie_opts
+from backend.services.platforms import ytdlp_opts
 
 
 # Khám phá video: mã bộ lọc của YouTube (tham số sp trong URL kết quả tìm kiếm)
@@ -77,7 +77,7 @@ def discover_youtube(query: str, sort: str, period: str, limit: int, region: str
         "playlist_items": f"{offset + 1}-{offset + limit}",   # đánh số từ 1
         "cachedir": False,
         "geo_bypass_country": REGION_GEO[region],
-        **cookie_opts("youtube"),
+        **ytdlp_opts("youtube"),
     }
     with yt_dlp.YoutubeDL(opts) as ydl:
         info = ydl.extract_info(youtube_search_url(query, sort, period), download=False)
@@ -201,7 +201,7 @@ def _bilibili_avatar(upic) -> str | None:
 
 
 def discover_bilibili(query: str, sort: str, period: str, limit: int, offset: int = 0) -> list:
-    opts = {"quiet": True, "cachedir": False, **cookie_opts("bilibili")}
+    opts = {"quiet": True, "cachedir": False, **ytdlp_opts("bilibili")}
     with yt_dlp.YoutubeDL(opts) as ydl:
         params = {
             "search_type": "video",

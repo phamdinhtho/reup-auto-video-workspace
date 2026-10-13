@@ -116,7 +116,7 @@ Script tự tạo `.venv`, cài thư viện và mở **http://127.0.0.1:8000** (
 │   └── js/            #   shared/ (dùng chung), features/, pages/ (mỗi trang), templates/ (HTML dựng bằng JS)
 ├── data/profiles.json # kênh đã lưu (tự tạo, không commit)
 ├── data/library/      # Kho: file video đã lưu (tự tạo, không commit)
-├── requirements.txt   # fastapi, yt-dlp (không ghim phiên bản)
+├── requirements.txt   # fastapi, yt-dlp[default,curl-cffi] (không ghim phiên bản)
 └── requirements-local.txt # thêm gói chỉ dùng khi chạy local (edge-tts cho lồng tiếng)
 ```
 

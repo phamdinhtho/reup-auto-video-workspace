@@ -17,7 +17,8 @@ import time
 
 PERIOD = 24 * 3600
 STAMP = Path(sys.prefix) / ".clipnest-ytdlp-check"      # nằm trong .venv nên xoá .venv là xoá luôn mốc
-PIP_ARGS = ["-m", "pip", "install", "-q", "-U", "--disable-pip-version-check", "--timeout", "8", "--retries", "1", "yt-dlp"]
+PIP_ARGS = ["-m", "pip", "install", "-q", "-U", "--disable-pip-version-check", "--timeout", "8", "--retries", "1",
+            "yt-dlp[default,curl-cffi]"]            # cùng extras với requirements.txt để yt-dlp-ejs và curl-cffi không bị gỡ
 
 
 def installed_version() -> str | None:

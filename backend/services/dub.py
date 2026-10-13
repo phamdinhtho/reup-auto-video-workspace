@@ -16,7 +16,7 @@ import zipfile
 
 from backend.schemas import DubJob, EditJob, EditLogo, EditRegion, EditSource, SubStyle
 from backend.services import burnsub
-from backend.services.editor import _build_ffmpeg, _region_filter
+from backend.services.editor import FRAME_SIZES, _build_ffmpeg, _region_filter
 from backend.services import library
 from fastapi import HTTPException
 
@@ -78,6 +78,21 @@ DUB_PARALLEL = max(1, min(6, int(os.environ.get("DUB_PARALLEL", "3") or 3)))
 DUB_TTS_CONCURRENCY = max(1, min(10, int(os.environ.get("DUB_TTS_CONCURRENCY", "5") or 5)))
 
 DUB_RATE_LIMIT = 50                     # tốc độ đọc chỉnh trong khoảng ±50%
+
+# Quá tỷ lệ này số dòng không đọc được (sau khi đã thử lại) thì tác vụ lỗi, để video thiếu giọng không bị báo "xong"
+TTS_MAX_FAIL = 0.1
+
+
+def _loudness_target() -> float:
+    """Độ to đích (LUFS) của mỗi bản tiếng lồng; DUB_LOUDNESS=0 tắt chuẩn hoá. Giá trị sai thì dùng -16."""
+    try:
+        v = float(os.environ.get("DUB_LOUDNESS", "-16") or 0)
+    except ValueError:
+        return -16.0
+    return max(-40.0, min(-8.0, v)) if v else 0.0
+
+
+LOUDNESS_TARGET = _loudness_target()
 
 _voices_cache: list | None = None
 
@@ -146,6 +161,17 @@ async def _tts_all(items: list, voice: str, job: dict, on_progress, rate: int = 
             return str(path) if ok else None
 
     return await asyncio.gather(*(one(i, t, p) for i, (t, p) in enumerate(items)))
+
+
+def _speakable(text: str) -> bool:
+    """Dòng có chữ hoặc số để đọc (dòng chỉ có ♪, … không có gì để đọc nên không tính là lỗi)."""
+    return bool(re.search(r"\w", text or ""))
+
+
+def _tts_failures(texts: list, paths: list) -> tuple:
+    """(số dòng đọc lỗi, số dòng đáng lẽ phải có tiếng)."""
+    idx = [i for i, t in enumerate(texts) if _speakable(t)]
+    return len([i for i in idx if not paths[i]]), len(idx)
 
 
 def _decode_pcm(path: str, tempo: float | None = None) -> "array.array":
@@ -225,6 +251,23 @@ def _mix_bed(wav: Path, out: Path, total: float, orig_src, music_src, orig_vol: 
         raise RuntimeError("Không trộn được nhạc nền/tiếng gốc: " + (proc.stderr or "")[-200:])
 
 
+def _normalize_loudness(wav: Path) -> None:
+    """Đưa độ to về LOUDNESS_TARGET LUFS (EBU R128, một lượt) để các video cùng mức, không to nhỏ lệch nhau.
+    Lỗi thì giữ nguyên file: chuẩn hoá chỉ là bước làm đẹp, không được làm hỏng tác vụ."""
+    if not LOUDNESS_TARGET:
+        return
+    out = wav.with_name(wav.stem + ".norm.wav")
+    try:
+        r = subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", str(wav),
+                            "-af", f"loudnorm=I={LOUDNESS_TARGET:g}:TP=-1.5:LRA=11", "-ar", "44100", str(out)],
+                           capture_output=True)
+        if r.returncode == 0 and out.is_file() and out.stat().st_size > 0:
+            os.replace(out, wav)
+    except OSError:
+        pass
+    out.unlink(missing_ok=True)
+
+
 def _write_wav(path: Path, pcm: "array.array") -> None:
     with wave.open(str(path), "wb") as w:
         w.setnchannels(1)
@@ -273,6 +316,7 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
         voices = asyncio.run(_list_voices()) if langs else []
         lo0 = 25.0 if not req.cues else 0.0
         lock = threading.Lock()
+        warnings: list = []                         # cảnh báo không làm hỏng tác vụ (dòng đọc lỗi bị bỏ trống...)
         progress = {l: (1.0 if l in results else 0.0) for l in langs}          # 0..1 cho từng ngôn ngữ
         stages: dict = {}
 
@@ -307,9 +351,23 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
             tdir.mkdir(exist_ok=True)
             voice_name = voice.split("-")[-1].replace("Neural", "")
             step(lang, f"{label}: đang đọc bằng giọng {voice_name}", 0.15)
-            paths = asyncio.run(_tts_all([(t, tdir / f"{i:04d}.mp3") for i, t in enumerate(texts)], voice, job,
+            items = [(t, tdir / f"{i:04d}.mp3") for i, t in enumerate(texts)]
+            paths = asyncio.run(_tts_all(items, voice, job,
                                          lambda f: step(lang, f"{label}: đang đọc bằng giọng {voice_name}", 0.15 + 0.65 * f), req.rate))
             _check_cancel(job)
+            retry = [i for i, p in enumerate(paths) if not p and _speakable(texts[i])]
+            if retry:                               # edge-tts hay rớt lẻ tẻ: đọc lại một lượt những dòng lỗi trước khi tính là lỗi
+                again = asyncio.run(_tts_all([items[i] for i in retry], voice, job, lambda f: None, req.rate))
+                for i, p in zip(retry, again):
+                    paths[i] = p
+                _check_cancel(job)
+            failed, speakable = _tts_failures(texts, paths)
+            if failed > speakable * TTS_MAX_FAIL:
+                raise RuntimeError(f"{label}: {failed}/{speakable} dòng không đọc được bằng giọng {voice_name}, "
+                                   "video sẽ bị thiếu tiếng. Hãy chạy lại sau (dịch vụ đọc có thể đang tạm lỗi).")
+            if failed:
+                with lock:
+                    warnings.append(f"{label}: {failed}/{speakable} dòng không đọc được nên bị bỏ trống.")
             step(lang, f"{label}: đang ghép vào mốc thời gian", 0.8)
             pcm = _compose_track(cues, paths, total)
             wav = job_dir / f"{lang}.wav"
@@ -320,6 +378,9 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                 src = (a or v)[0] if req.orig_volume > 0.01 else None
                 _mix_bed(wav, mixed, total, src, music[0] if music else None, req.orig_volume, req.music_volume, req.duck)
                 os.replace(mixed, wav)
+            if LOUDNESS_TARGET:
+                step(lang, f"{label}: đang chuẩn hoá âm lượng", 0.9)
+                _normalize_loudness(wav)
             mp3 = job_dir / f"{lang}.mp3"
             subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", str(wav), "-c:a", "libmp3lame",
                             "-q:a", "3", "-metadata", f"language={iso3}", "-metadata", f"title={base} ({label})", str(mp3)],
@@ -462,6 +523,8 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
             for k, (spec, iso3, title) in enumerate(order):
                 cmd += ["-map", spec, f"-metadata:s:a:{k}", f"language={iso3}", f"-metadata:s:a:{k}", f"title={title}"]
             vok = (not burn) and (not cover) and (((v[2] or {}).get("vcodec") in ("h264", "hevc", "av1", "mpeg4")) if v[2] else v[1] == "mp4")
+            # Bỏ metadata toàn cục và chương của file nguồn (tiêu đề, comment, mã video của nền tảng gốc)
+            cmd += ["-map_metadata", "-1", "-map_chapters", "-1"]
             cmd += ["-c:v", "copy" if vok else "libx264", "-c:a", "aac", "-b:a", "160k"]
             if not vok:
                 cmd += ["-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p"]
@@ -485,7 +548,7 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
         job["files_public"] = [{"key": k, "name": nm} for k, (_, nm) in files.items()]
         job["result"] = {"src_lang": src_lang, "langs": src_item + [{"code": l, "name": lab} for l, _, lab, _ in done_tracks],
                          "lines": len(cues), "has_video": want_video, "has_edited": "video-edited" in files,
-                         "edit_error": job.get("edit_error")}
+                         "edit_error": job.get("edit_error"), "warnings": list(warnings)}
         job.update(status="done", percent=100.0, stage="Hoàn tất")
         _save_job(job)
     except Exception as e:
@@ -533,8 +596,13 @@ def _auto_edit(job: dict, job_dir: Path, cfg, video: Path, base: str, files: dic
             if uid is None:
                 return "Chưa lưu logo mặc định ở tab Chỉnh sửa nên chưa chèn được logo."
             logo = EditLogo(source=EditSource(kind="upload", ref=uid), position=cfg.logo.position, size=cfg.logo.size, opacity=cfg.logo.opacity)
-        req = EditJob(start=start, end=end, logo=logo, watermark=cfg.watermark, regions=list(cfg.regions), name=base)
-        if not (start or end or logo or cfg.watermark or cfg.regions):
+        # Đổi khung hình (9:16 cho Reels/Shorts...): bỏ qua khi video đã đúng khung, khỏi mã hoá lại vô ích
+        fmt = cfg.format
+        if fmt != "original" and (info.get("width"), info.get("height")) == FRAME_SIZES[fmt]:
+            fmt = "original"
+        req = EditJob(start=start, end=end, logo=logo, watermark=cfg.watermark, regions=list(cfg.regions), name=base,
+                      format=fmt, fit=cfg.fit)
+        if not (start or end or logo or cfg.watermark or cfg.regions or fmt != "original"):
             return None
         cmd = _build_ffmpeg(job_dir, req, (str(video), "mp4", info), None, length, info.get("width"), info.get("height"))
         proc = _run_proc(job, cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, cwd=job_dir)

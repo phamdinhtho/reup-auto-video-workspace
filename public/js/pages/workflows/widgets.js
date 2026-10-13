@@ -1,4 +1,8 @@
 // Quy trình theo lịch: các mảnh giao diện nhỏ dùng chung (công tắc, ô nhập, thanh trượt, mục gập) và khối tiến độ chạy.
+
+// Tên ngắn của khung hình xuất (AutoEdit.format) dùng ở tóm tắt mục và danh sách quy trình
+const WA_FRAME_NAMES = { reels: "dọc 9:16", youtube: "ngang 16:9", square: "vuông 1:1" };
+
 function waSourceOptions(selected) {
   const plats = new Map(), chans = new Map();
   for (const i of wa.kho) {

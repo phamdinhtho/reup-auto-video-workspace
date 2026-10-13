@@ -304,7 +304,8 @@ def _process_original(fresh: dict, opts: WorkflowOptions, name: str, st: dict, r
             apath, _ = lib.source_path(fresh["id"], "audio")
             merged = work / "merged.mp4"
             r = subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", path, "-i", apath, "-map", "0:v:0",
-                                "-map", "1:a:0", "-c", "copy", "-movflags", "+faststart", str(merged)], capture_output=True, text=True)
+                                "-map", "1:a:0", "-map_metadata", "-1", "-map_chapters", "-1", "-c", "copy", "-movflags", "+faststart",
+                                str(merged)], capture_output=True, text=True)
             if r.returncode != 0 or not merged.is_file():
                 raise RuntimeError("Không ghép được hình và tiếng của video gốc: " + (r.stderr or "")[-160:])
             final = merged
@@ -382,8 +383,9 @@ def _process_item(item: dict, opts: WorkflowOptions, name: str, st: dict, run: d
     if job["status"] == "done":
         st["status"] = "done"
         res = job.get("result") or {}
-        if res.get("edit_error"):
-            st["note"] = res["edit_error"]
+        notes = [n for n in [res.get("edit_error"), *(res.get("warnings") or [])] if n]
+        if notes:
+            st["note"] = " ".join(notes)
         if opts.save_product:
             _save_product(job, fresh, name, st, opts)
     elif job["status"] == "paused":

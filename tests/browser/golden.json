@@ -4110,6 +4110,7 @@
         "VideoDecoder",
         "VideoEncoder",
         "VirtualKeyboard",
+        "WA_FRAME_NAMES",
         "WA_MODES",
         "WA_STATUS",
         "WA_WM_POS",
@@ -4842,11 +4843,11 @@
       "open-edit": {
         "value": {
           "found": true,
-          "nodes": 546,
-          "html": -961834318,
-          "state": -640737802,
+          "nodes": 559,
+          "html": 1303666817,
+          "state": 1433182644,
           "visible": 280,
-          "controls": 98
+          "controls": 100
         },
         "errors": []
       },
@@ -4859,26 +4860,26 @@
       "after-toggle": {
         "value": {
           "found": true,
-          "nodes": 615,
-          "html": 1657781138,
-          "state": -595022311,
+          "nodes": 628,
+          "html": 1528316929,
+          "state": 907814039,
           "visible": 353,
-          "controls": 112
+          "controls": 114
         },
         "errors": []
       },
       "radios-and-selects": {
-        "value": 19,
+        "value": 21,
         "errors": []
       },
       "after-inputs": {
         "value": {
           "found": true,
-          "nodes": 615,
-          "html": -1532788463,
-          "state": 1135221114,
+          "nodes": 628,
+          "html": 1852528659,
+          "state": 1196318388,
           "visible": 145,
-          "controls": 112
+          "controls": 114
         },
         "errors": []
       },
@@ -5300,7 +5301,9 @@
                       "h": 0.1,
                       "mode": "blur"
                     }
-                  ]
+                  ],
+                  "format": "square",
+                  "fit": "pad"
                 },
                 "save_product": false,
                 "studio": null,
@@ -5426,7 +5429,9 @@
                       "h": 0.1,
                       "mode": "blur"
                     }
-                  ]
+                  ],
+                  "format": "square",
+                  "fit": "pad"
                 },
                 "save_product": true,
                 "studio": {

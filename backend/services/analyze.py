@@ -4,7 +4,7 @@ from fastapi import HTTPException
 import yt_dlp
 
 from backend.config import MAX_HEIGHT_LIMIT
-from backend.services.platforms import cookie_opts, detect_platform
+from backend.services.platforms import detect_platform, ytdlp_opts
 
 
 DESCRIPTION_MAX = 4000
@@ -88,7 +88,7 @@ def analyze_video(url: str, platform: str) -> dict:
         "noplaylist": True,
         "format": fmt,
         "cachedir": False,          # không để yt-dlp ghi cache ra đĩa
-        **cookie_opts(platform),
+        **ytdlp_opts(platform),
     }
     split = None
     try:

@@ -238,7 +238,19 @@ function waEditAutoEdit(ctx) {
   renderRegs();
   const regSub = waGate(regOn, regBox);
 
-  const editSub = waGate(autoOn, trimOn.el, trimSub, logoOn.el, logoSub, wmOn.el, wmSub, regOn.el, regSub);
+  // Khung hình xuất: Reels/Shorts cần dọc 9:16, video Bilibili/YouTube thường ngang 16:9
+  const fmtSel = waOptSelect([{ code: "original", name: "Giữ nguyên khung hình gốc" }, { code: "reels", name: "Dọc 9:16 (Facebook Reels, YouTube Shorts)" },
+                              { code: "youtube", name: "Ngang 16:9 (YouTube)" }, { code: "square", name: "Vuông 1:1" }], ae.format || "original");
+  fmtSel.value = ae.format || "original";
+  const fitSel = waOptSelect([{ code: "blur", name: "Giữ đủ hình, nền làm mờ" }, { code: "crop", name: "Cắt giữa, lấp đầy khung" }, { code: "pad", name: "Viền đen" }],
+                             ae.fit || "blur");
+  fitSel.value = ae.fit || "blur";
+  const fitField = waField("Khi khác tỉ lệ video gốc", fitSel);
+  const syncFit = () => { fitField.hidden = fmtSel.value === "original"; };
+  fmtSel.addEventListener("change", syncFit);
+  syncFit();
+
+  const editSub = waGate(autoOn, waField("Khung hình xuất", fmtSel), fitField, trimOn.el, trimSub, logoOn.el, logoSub, wmOn.el, wmSub, regOn.el, regSub);
   const editNote = document.createElement("div");
   editNote.className = "hint";
   const syncEdit = () => {
@@ -249,12 +261,12 @@ function waEditAutoEdit(ctx) {
   syncEdit();
   const secEdit = add(waSection("Chỉnh sửa tự động", false, () => {
     if (!autoOn.input.checked || !(isOrig() || render.input.checked)) return "Tắt";
-    const parts = [trimOn.input.checked ? "cắt đầu/cuối" : "", logoOn.input.checked ? "logo" : "", wmOn.input.checked ? "watermark" : "",
-                   regOn.input.checked ? `che ${regs.length} vùng` : ""].filter(Boolean);
+    const parts = [fmtSel.value !== "original" ? `khung ${WA_FRAME_NAMES[fmtSel.value]}` : "", trimOn.input.checked ? "cắt đầu/cuối" : "",
+                   logoOn.input.checked ? "logo" : "", wmOn.input.checked ? "watermark" : "", regOn.input.checked ? `che ${regs.length} vùng` : ""].filter(Boolean);
     return parts.length ? parts.join(", ") : "Bật nhưng chưa chọn gì";
   }));
   secEdit.body.append(autoOn.el, editNote, editSub);
   box.insertBefore(secEdit.el, secVideo.el.nextSibling);
-  return { autoOn, trimOn, trimStart, trimEnd, logoOn, logoPos, logoSize, logoOp, wmOn, wm, wmText, wmFont, wmColor, wmPos, wmSize, wmOp, regOn, regs, syncEdit, sec: secEdit };
+  return { autoOn, fmtSel, fitSel, trimOn, trimStart, trimEnd, logoOn, logoPos, logoSize, logoOp, wmOn, wm, wmText, wmFont, wmColor, wmPos, wmSize, wmOp, regOn, regs, syncEdit, sec: secEdit };
 }
 

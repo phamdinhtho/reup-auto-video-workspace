@@ -11,7 +11,7 @@ from fastapi import HTTPException
 import yt_dlp
 
 from backend.config import DATA_DIR
-from backend.services.platforms import cookie_opts, detect_platform
+from backend.services.platforms import ytdlp_opts, detect_platform
 from backend.services.store import read_json, write_json
 
 
@@ -96,7 +96,7 @@ def fetch_profile_info(platform: str, url: str) -> dict:
         "extract_flat": True,
         "playlistend": 1,
         "cachedir": False,
-        **cookie_opts(platform),
+        **ytdlp_opts(platform),
     }
     try:
         with yt_dlp.YoutubeDL(opts) as ydl:
@@ -129,7 +129,7 @@ def _list_bilibili_videos(profile: dict, limit: int, offset: int) -> list:
         raise RuntimeError("Link kênh Bilibili không hợp lệ")
 
     def fetch() -> dict:
-        opts = {"quiet": True, "cachedir": False, **cookie_opts("bilibili")}
+        opts = {"quiet": True, "cachedir": False, **ytdlp_opts("bilibili")}
         query = urlencode({"mid": mid, "keywords": "", "ps": BILIBILI_PS})
         with yt_dlp.YoutubeDL(opts) as ydl:
             return _bilibili_json(
@@ -168,7 +168,7 @@ def list_profile_videos(profile: dict, limit: int, offset: int = 0) -> list:
         "extract_flat": True,
         "playlist_items": f"{offset + 1}-{offset + limit}",   # đánh số từ 1
         "cachedir": False,
-        **cookie_opts(platform),
+        **ytdlp_opts(platform),
     }
     target = url + "/videos" if platform == "YouTube" else url
     sec_uid = _tiktok_sec_uids.get(url) if platform == "TikTok" else None

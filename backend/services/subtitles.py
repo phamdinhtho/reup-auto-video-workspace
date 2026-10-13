@@ -7,7 +7,7 @@ import xml.etree.ElementTree as ET
 import yt_dlp
 from yt_dlp.networking import Request
 
-from backend.services.platforms import cookie_opts
+from backend.services.platforms import ytdlp_opts
 
 
 # ---------------------------------------------------------------------------
@@ -63,7 +63,7 @@ def get_subtitles(url: str) -> dict:
         "noplaylist": True,
         "cachedir": False,
         "socket_timeout": 25,
-        **cookie_opts("YouTube"),
+        **ytdlp_opts("YouTube"),
     }
     with yt_dlp.YoutubeDL(opts) as ydl:
         info = ydl.extract_info(url, download=False)

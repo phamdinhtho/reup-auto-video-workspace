@@ -1,6 +1,7 @@
 """Nhận diện nền tảng theo hostname (whitelist chống SSRF) và cookie tuỳ chọn cho yt-dlp."""
 
 import os
+import shutil
 import tempfile
 from pathlib import Path
 from urllib.parse import urlparse
@@ -35,6 +36,19 @@ def cookie_opts(platform: str) -> dict:
     if browser:
         return {"cookiesfrombrowser": (browser,)}
     return {}
+
+
+def js_runtime_opts() -> dict:
+    """YouTube cần một JS runtime ngoài (cùng gói yt-dlp-ejs) để giải thử thách chữ ký; yt-dlp mặc định chỉ bật deno.
+    Bật thêm những runtime máy đang có (node, bun); không có cái nào thì để yt-dlp tự xử lý."""
+    found = {name: {} for name in ("deno", "node", "bun") if shutil.which(name)}
+    return {"js_runtimes": found} if found else {}
+
+
+def ytdlp_opts(platform: str) -> dict:
+    """Tuỳ chọn yt-dlp dùng chung cho mọi lời gọi tới một nền tảng: cookie (cookie_opts) và JS runtime cho YouTube."""
+    extra = js_runtime_opts() if platform.lower() == "youtube" else {}
+    return {**extra, **cookie_opts(platform)}
 
 
 def detect_platform(url: str):

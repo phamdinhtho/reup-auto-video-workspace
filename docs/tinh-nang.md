@@ -164,7 +164,7 @@ Tab **Lịch** là một **bảng các quy trình**, mỗi dòng là một quy t
 2. **Chọn video:** video đã có file trong Kho và chưa xử lý thành công, khớp nguồn của quy trình.
 3. **Dịch và lồng tiếng:** nhận diện ngôn ngữ, dịch tên và mô tả, lấy lời, dịch, đọc giọng.
 4. **Dựng video:** che phụ đề cứng gốc (nếu có), in phụ đề mới, gắn các luồng tiếng.
-5. **Chỉnh sửa tự động:** cắt đầu/cuối, chèn logo đã lưu, chữ watermark, che vùng cố định.
+5. **Chỉnh sửa tự động:** đổi khung hình xuất (dọc 9:16 cho Facebook Reels / YouTube Shorts, ngang 16:9, vuông 1:1; khác tỉ lệ nguồn thì giữ đủ hình trên nền mờ, cắt giữa hoặc viền đen), cắt đầu/cuối, chèn logo đã lưu, chữ watermark, che vùng cố định.
 6. **Lưu thành phẩm:** bản cuối cùng được lưu vào Kho, nhóm ClipNest / "Thành phẩm: <tên quy trình>", kèm ảnh xem trước (không bị quy trình nào lấy xử lý lại).
 
 **Câu hỏi đầu tiên của mỗi quy trình là "Cách xử lý"** (mục đầu khung Chỉnh sửa): *Dịch, lồng tiếng và dựng lại video* (6 bước trên) hoặc *Giữ video gốc, không render lại*. Chế độ giữ video gốc chỉ có: lấy video → chọn video → (tuỳ chọn) chỉnh sửa tự động → lưu thành phẩm; không dịch, không lồng tiếng, không cần giọng đọc, coi như chỉ tải video gốc về và lưu vào Kho (video lưu tách riêng hình/tiếng được ghép lại bằng `-c copy`, không mã hoá lại). Chọn chế độ này thì các mục giọng đọc, video gốc, xuất video, .srt, dịch, tiếng gốc được ẩn.
