@@ -91,6 +91,14 @@ async function runEdit() {
     if (!subsOnly) {   // khung hình xuất theo nền tảng (chỉ có ở trang Chỉnh sửa, ở Quy trình giữ nguyên)
       body.format = $("e-format").value;
       body.fit = $("e-fit").value;
+      const split = Number($("e-split").value) || 0;
+      if (split && body.output === "mp4") {
+        const mode = ed.cues.length ? eSubMode() : "";
+        if (mode === "soft" || mode === "file") {
+          throw new Error("Chia thành nhiều phần chỉ dùng với phụ đề cứng (in lên hình) hoặc không phụ đề. Hãy đổi cách dùng phụ đề hoặc bỏ chia phần.");
+        }
+        body.split_seconds = split;
+      }
     }
     if (ed.cues.length) {
       body.subtitles = { mode: subsOnly ? "file" : eSubMode(), lang: ed.cueLang, facebook_name: settings.fbSrt, cues: ed.cues };
@@ -154,7 +162,7 @@ function showEditResult(st) {
   $("e-result").classList.toggle("covered", !!(ed.isCovered && ed.isCovered(st)));
   const dl = $("e-dl");
   dl.href = `/api/edit/jobs/${st.id}/file`;
-  dl.textContent = `Tải ${st.name}`;
+  dl.textContent = st.parts && st.parts.length ? `Tải tất cả ${st.parts.length} phần (${st.name})` : `Tải ${st.name}`;
   dl.setAttribute("download", st.name);
   const srt = $("e-dl-srt");
   srt.style.display = st.srt_name ? "" : "none";
@@ -165,6 +173,18 @@ function showEditResult(st) {
   }
   const size = st.size ? `Dung lượng ${(st.size / 1048576).toFixed(st.size > 10485760 ? 0 : 1)} MB. File được giữ trong 1 giờ.` : "";
   $("e-result-info").textContent = size;
+  // Xuất chia phần: file chính là zip, kèm danh sách từng phần để tải riêng (đăng từng tập)
+  const parts = $("e-parts");
+  parts.textContent = "";
+  parts.hidden = !(st.parts && st.parts.length);
+  for (const x of st.parts || []) {
+    const a = document.createElement("a");
+    a.className = "dl";
+    a.href = `/api/edit/jobs/${encodeURIComponent(st.id)}/part/${x.n}`;
+    a.setAttribute("download", x.name);
+    a.textContent = `Phần ${x.n} · ${edTime(x.start)} đến ${edTime(x.end)} · ${(x.size / 1048576).toFixed(1)} MB`;
+    parts.appendChild(a);
+  }
   // Xuất từ Kho: server đã đánh dấu "đã chỉnh sửa" và lưu thông số; hiện lại dấu mới ngay
   if (ed.source === "library" && ed.libItem && st.marked) {
     $("e-result-info").textContent = `${size} Đã đánh dấu video này là đã chỉnh sửa trong Kho và lưu thông số.`.trim();

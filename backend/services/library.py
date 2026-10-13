@@ -227,7 +227,8 @@ def _public_edit(item: dict) -> dict | None:
     if not isinstance(e, dict):
         return None
     return {"at": e.get("at"), "format": e.get("format") or "original", "fit": e.get("fit"), "output": e.get("output"),
-            "name": e.get("name"), "product_id": e.get("product_id"), "count": e.get("count") or 1}
+            "name": e.get("name"), "product_id": e.get("product_id"), "product_ids": e.get("product_ids") or [],
+            "count": e.get("count") or 1}
 
 
 def get_edit(item_id: str) -> dict | None:
@@ -256,20 +257,29 @@ def set_edit(item_id: str, data: dict | None) -> bool:
                 "at": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime()),
                 "format": str(data.get("format") or "original")[:12], "fit": str(data.get("fit") or "")[:8] or None,
                 "output": str(data.get("output") or "")[:6] or None, "name": str(data.get("name") or "")[:150] or None,
-                "product_id": data.get("product_id") or None, "count": int(prev.get("count") or 0) + 1,
+                "product_id": data.get("product_id") or None, "product_ids": [str(x) for x in (data.get("product_ids") or [])][:50],
+                "count": int(prev.get("count") or 0) + 1,
                 "params": data.get("params") if isinstance(data.get("params"), dict) else {},
             }
         _save_index(items)
     return True
 
 
+def save_edit_products(item_id: str, files: list) -> list:
+    """Lưu các bản xuất [(file, tiêu đề, thời lượng)] vào Kho (ClipNest / Thành phẩm: Chỉnh sửa), thay các bản của lần
+    chỉnh sửa trước của cùng mục. Trả danh sách mã mục mới theo thứ tự."""
+    e = (get_item(item_id) or {}).get("edit") or {}
+    old = list(e.get("product_ids") or ([e["product_id"]] if e.get("product_id") else []))
+    ids = [add_product(src, title, "Chỉnh sửa", item_id, duration, None)["id"] for src, title, duration in files]
+    for oid in old:
+        if oid not in ids:
+            delete_item(oid)
+    return ids
+
+
 def save_edit_product(item_id: str, src: Path, title: str, duration: float | None = None) -> str:
-    """Lưu bản xuất vào Kho (ClipNest / Thành phẩm: Chỉnh sửa), thay bản chỉnh sửa trước đó của cùng mục nếu có."""
-    old = ((get_item(item_id) or {}).get("edit") or {}).get("product_id")
-    out = add_product(src, title, "Chỉnh sửa", item_id, duration, None)
-    if old and old != out["id"]:
-        delete_item(old)
-    return out["id"]
+    """Lưu một bản xuất vào Kho, thay bản chỉnh sửa trước đó của cùng mục nếu có."""
+    return save_edit_products(item_id, [(src, title, duration)])[0]
 
 
 def _srt_path(item: dict) -> Path | None:

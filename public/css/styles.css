@@ -1142,3 +1142,6 @@ body[data-page="flow"] .ed-page-only { display: none !important; }
 .ed-lib-row img { width: 96px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 8px; background: var(--surface); flex: none; }
 .ed-lib-t { min-width: 0; }
 .ed-lib-t .vt { font-weight: 600; word-break: break-word; }
+
+.e-parts { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.e-parts[hidden] { display: none; }

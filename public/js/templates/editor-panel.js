@@ -78,6 +78,15 @@
               <button class="btn secondary small" type="button" data-len="0">Cả video</button>
             </div>
           </div>
+          <label id="e-split-wrap" class="e-field">Chia thành nhiều phần (đăng nhiều tập)
+            <select id="e-split" autocomplete="off">
+              <option value="">Không chia</option>
+              <option value="30">Mỗi phần tối đa 30 giây</option>
+              <option value="60">Mỗi phần tối đa 60 giây</option>
+              <option value="90">Mỗi phần tối đa 90 giây (Reels)</option>
+              <option value="180">Mỗi phần tối đa 3 phút</option>
+            </select>
+          </label>
           <div id="e-format-note" class="hint"></div>
         </details>
 
@@ -230,6 +239,7 @@
         <a id="e-dl" class="dl">Tải kết quả</a>
         <a id="e-dl-srt" class="dl">Tải file phụ đề .srt</a>
       </div>
+      <div id="e-parts" class="e-parts" hidden></div>
       <div id="e-result-info" class="hint"></div>
     </div>
   </div>

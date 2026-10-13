@@ -84,6 +84,64 @@ class BuildFfmpegFrameTest(unittest.TestCase):
         self.assertTrue(fc.rstrip().endswith("[vout]"))
 
 
+class SplitExportTest(unittest.TestCase):
+    def test_split_uses_segment_muxer_and_reencodes(self):
+        req = EditJob(name="x", output="mp4", split_seconds=60)
+        with tempfile.TemporaryDirectory() as d:
+            cmd = editor._build_ffmpeg(Path(d), req, VIDEO, None, None, 1920, 1080)
+        self.assertIn("segment", cmd)
+        self.assertEqual(cmd[cmd.index("-segment_time") + 1], "60")
+        self.assertIn("libx264", cmd)                       # cắt đúng mốc nên phải mã hoá lại
+        self.assertTrue(cmd[-1].endswith("part_%03d.mp4"))
+        self.assertIn("expr:gte(t,n_forced*60)", cmd)
+        self.assertEqual(cmd[cmd.index("-segment_time_delta") + 1], "0.05")   # thiếu thì phần đầu dài hơn mốc
+
+    def test_split_with_reels_format(self):
+        req = EditJob(name="x", output="mp4", split_seconds=90, format="reels")
+        with tempfile.TemporaryDirectory() as d:
+            cmd = editor._build_ffmpeg(Path(d), req, VIDEO, None, None, 1920, 1080)
+        self.assertIn("scale=1080:1920", _fc(cmd))
+        self.assertIn("segment", cmd)
+
+    def test_split_refused_with_soft_subtitles(self):
+        req = EditJob(name="x", output="mp4", split_seconds=60,
+                      subtitles={"mode": "soft", "lang": "vi", "cues": [[0, 2, "xin chào"]]})
+        with tempfile.TemporaryDirectory() as d:
+            with self.assertRaises(HTTPException):
+                editor._build_ffmpeg(Path(d), req, VIDEO, None, None, 1920, 1080)
+
+    def test_split_range_validation(self):
+        with self.assertRaises(Exception):
+            EditJob(name="x", split_seconds=3)
+        with self.assertRaises(Exception):
+            EditJob(name="x", split_seconds=100000)
+
+    def test_finalize_many_parts_makes_zip_and_info(self):
+        import zipfile
+        with tempfile.TemporaryDirectory() as d:
+            job_dir = Path(d)
+            for n in (1, 2, 3):
+                (job_dir / f"part_{n:03d}.mp4").write_bytes(b"x" * n)
+            job = {"name": "bản.mp4"}
+            with mock.patch.object(editor, "_probe", return_value={"duration": 60.0}):
+                editor._finalize_parts(job, job_dir)
+            self.assertEqual(job["name"], "bản.zip")
+            self.assertEqual([x["name"] for x in job["parts_info"]], ["bản-p1.mp4", "bản-p2.mp4", "bản-p3.mp4"])
+            self.assertEqual((job["parts_info"][1]["start"], job["parts_info"][1]["end"]), (60.0, 120.0))
+            with zipfile.ZipFile(job_dir / "out.zip") as z:
+                self.assertEqual(sorted(z.namelist()), ["bản-p1.mp4", "bản-p2.mp4", "bản-p3.mp4"])
+
+    def test_finalize_single_part_is_plain_mp4(self):
+        with tempfile.TemporaryDirectory() as d:
+            job_dir = Path(d)
+            (job_dir / "part_000.mp4").write_bytes(b"x")
+            job = {"name": "a.mp4"}
+            editor._finalize_parts(job, job_dir)
+            self.assertTrue((job_dir / "out.mp4").is_file())
+            self.assertNotIn("parts_info", job)
+            self.assertEqual(job["name"], "a.mp4")
+
+
 class EditParamsTest(unittest.TestCase):
     def test_params_drop_sources_and_keep_settings(self):
         req = EditJob(name="Ten", start=3, end=40, mute=True, format="reels", fit="blur",
@@ -133,18 +191,43 @@ class LibraryEditMarkTest(unittest.TestCase):
     def test_unknown_item(self):
         self.assertFalse(lib.set_edit("khong-co", {"format": "reels"}))
 
+    def test_save_products_replaces_previous_parts(self):
+        lib.set_edit("a1", {"format": "reels", "product_ids": ["old1", "old2"], "product_id": "old1", "params": {}})
+        made = iter(["n1", "n2", "n3"])
+        with mock.patch.object(lib, "add_product", side_effect=lambda *a, **k: {"id": next(made)}) as add, \
+                mock.patch.object(lib, "delete_item") as delete:
+            ids = lib.save_edit_products("a1", [(Path("p1.mp4"), "T · phần 1/3", 60.0), (Path("p2.mp4"), "T · phần 2/3", 60.0),
+                                                (Path("p3.mp4"), "T · phần 3/3", 20.0)])
+        self.assertEqual(ids, ["n1", "n2", "n3"])
+        self.assertEqual(add.call_count, 3)
+        self.assertEqual(sorted(c.args[0] for c in delete.call_args_list), ["old1", "old2"])
+        lib.set_edit("a1", {"format": "reels", "product_ids": ids, "product_id": ids[0], "params": {}})
+        self.assertEqual(lib.get_edit("a1")["product_ids"], ["n1", "n2", "n3"])
+
 
 class MarkAfterExportTest(unittest.TestCase):
     def test_marks_item_with_params_and_replaces_product(self):
         job = {"name": "bản.mp4", "lib_edit": {"item_id": "a1", "save": True, "duration": 30.0,
                                                "params": {"format": "reels", "fit": "crop", "output": "mp4", "name": "bản"}}}
-        with mock.patch("backend.services.library.save_edit_product", return_value="p9") as save, \
+        with mock.patch("backend.services.library.save_edit_products", return_value=["p9"]) as save, \
                 mock.patch("backend.services.library.set_edit", return_value=True) as setter:
             editor._mark_library_edit(job, Path("out.mp4"))
-        save.assert_called_once_with("a1", Path("out.mp4"), "bản", 30.0)
+        save.assert_called_once_with("a1", [(Path("out.mp4"), "bản", 30.0)])
         sent = setter.call_args.args[1]
-        self.assertEqual((sent["format"], sent["product_id"]), ("reels", "p9"))
+        self.assertEqual((sent["format"], sent["product_id"], sent["product_ids"]), ("reels", "p9", ["p9"]))
         self.assertTrue(job["marked"])
+
+    def test_split_job_saves_every_part(self):
+        job = {"name": "bản.zip", "parts_info": [{"n": 1, "file": "part_001.mp4", "duration": 60.0},
+                                                 {"n": 2, "file": "part_002.mp4", "duration": 25.0}],
+               "lib_edit": {"item_id": "a1", "save": True, "params": {"format": "reels", "split_seconds": 60}}}
+        with mock.patch("backend.services.library.save_edit_products", return_value=["p1", "p2"]) as save, \
+                mock.patch("backend.services.library.set_edit", return_value=True) as setter:
+            editor._mark_library_edit(job, Path("job") / "out.zip")
+        files = save.call_args.args[1]
+        self.assertEqual([(f[0].name, f[1], f[2]) for f in files],
+                         [("part_001.mp4", "bản · phần 1/2", 60.0), ("part_002.mp4", "bản · phần 2/2", 25.0)])
+        self.assertEqual(setter.call_args.args[1]["product_ids"], ["p1", "p2"])
 
     def test_failure_only_adds_a_note(self):
         job = {"name": "x.mp4", "lib_edit": {"item_id": "a1", "save": False, "params": {"format": "youtube"}}}

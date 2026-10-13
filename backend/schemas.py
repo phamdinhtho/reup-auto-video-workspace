@@ -194,6 +194,9 @@ class EditJob(BaseModel):
     format: Literal["original", "youtube", "reels", "square"] = "original"
     fit: Literal["blur", "crop", "pad"] = "blur"        # blur: giữ đủ hình trên nền mờ · crop: cắt giữa lấp đầy · pad: viền đen
     save_to_library: bool = False                       # nguồn từ Kho: lưu bản xuất vào Kho (ClipNest / Thành phẩm: Chỉnh sửa)
+    # Chia đoạn đã chọn thành các phần dài tối đa chừng này giây (chỉ mp4, mã hoá lại để cắt đúng mốc); nhiều hơn một phần
+    # thì kết quả là file zip và từng phần tải riêng được. Không dùng với phụ đề mềm / file .srt riêng.
+    split_seconds: int | None = Field(None, ge=10, le=600)
 
 
 class ComposeJob(BaseModel):

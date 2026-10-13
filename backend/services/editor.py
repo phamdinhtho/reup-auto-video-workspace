@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 import subprocess
+import zipfile
 
 from fastapi import HTTPException
 
@@ -315,13 +316,23 @@ def _build_ffmpeg(job_dir: Path, req: EditJob, v, a, length: float | None, width
     if soft:
         cmd += ["-map", f"{sub_idx}:0"]
 
-    reencode_v = req.precise or bool(steps) or not h264_ok(inputs[0])
+    split = req.split_seconds
+    if split and (soft or sidecar):
+        raise HTTPException(400, "Chia thành nhiều phần chỉ dùng với phụ đề cứng (in lên hình) hoặc không phụ đề.")
+    reencode_v = req.precise or bool(steps) or not h264_ok(inputs[0]) or bool(split)
     cmd += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p"] if reencode_v else ["-c:v", "copy"]
     if not req.mute:
-        cmd += ["-c:a", "copy"] if (aac_ok(inputs[audio_idx]) and not req.precise) else ["-c:a", "aac", "-b:a", "192k"]
+        cmd += ["-c:a", "copy"] if (aac_ok(inputs[audio_idx]) and not req.precise and not split) else ["-c:a", "aac", "-b:a", "192k"]
     if soft:
         lang = "vie" if req.subtitles.lang.startswith("vi") else "und"
         cmd += ["-c:s", "mov_text", "-metadata:s:s:0", f"language={lang}"]
+    if split:
+        # Khung then chốt đúng mốc mỗi `split` giây rồi cắt phân đoạn: một lệnh ra part_000.mp4, part_001.mp4...
+        # segment_time_delta: muxer chỉ cắt ở khung có pts > mốc, nên keyframe đúng mốc bị bỏ qua và phần đầu dài hơn
+        # (đo: 25 giây chia 10 giây ra 18,4 + 6,7); cho sai số nhỏ thì ra đúng 10 + 10 + 5.
+        return cmd + ["-force_key_frames", f"expr:gte(t,n_forced*{split})", "-f", "segment", "-segment_time", str(split),
+                      "-segment_time_delta", "0.05", "-reset_timestamps", "1", "-segment_format", "mp4",
+                      "-segment_format_options", "movflags=+faststart", str(job_dir / "part_%03d.mp4")]
     return cmd + ["-movflags", "+faststart", str(out)]
 
 
@@ -336,21 +347,53 @@ def edit_params(req: EditJob) -> dict:
     return d
 
 
+def _finalize_parts(job: dict, job_dir: Path) -> None:
+    """Xuất chia phần: ffmpeg ra part_001.mp4, part_002.mp4...; một phần thì đổi thành out.mp4, nhiều phần thì gói
+    out.zip (mp4 đã nén nên không nén lại) và ghi `parts_info` để tải từng phần."""
+    parts = sorted(job_dir.glob("part_*.mp4"))
+    if not parts:
+        return
+    if len(parts) == 1:
+        parts[0].replace(job_dir / "out.mp4")
+        return
+    base = Path(job["name"]).stem
+    info, t = [], 0.0
+    for n, p in enumerate(parts, 1):
+        try:
+            dur = float(_probe(str(p)).get("duration") or 0)
+        except Exception:
+            dur = 0.0
+        info.append({"n": n, "name": f"{base}-p{n}.mp4", "file": p.name, "size": p.stat().st_size,
+                     "start": round(t, 2), "end": round(t + dur, 2), "duration": round(dur, 2)})
+        t += dur
+    with zipfile.ZipFile(job_dir / "out.zip", "w", zipfile.ZIP_STORED) as z:
+        for x in info:
+            z.write(job_dir / x["file"], x["name"])
+    job["parts_info"] = info
+    job["name"] = f"{base}.zip"
+
+
 def _mark_library_edit(job: dict, out: Path) -> None:
     """Xuất từ Kho xong: đánh dấu mục "đã chỉnh sửa" kèm thông số, và (nếu bật) lưu bản xuất vào Kho thay cho bản
-    chỉnh sửa trước đó. Lỗi chỉ ghi chú vào tác vụ, không làm hỏng việc xuất."""
+    chỉnh sửa trước đó (chia phần thì lưu từng phần). Lỗi chỉ ghi chú vào tác vụ, không làm hỏng việc xuất."""
     info = job.get("lib_edit")
     if not info:
         return
     from backend.services import library as lib      # nhập muộn: library không phụ thuộc editor, tránh vòng
     try:
-        product_id = None
+        product_ids: list = []
         if info.get("save"):
-            product_id = lib.save_edit_product(info["item_id"], out, Path(job["name"]).stem, info.get("duration"))
+            title = Path(job["name"]).stem
+            parts = job.get("parts_info")
+            if parts:
+                product_ids = lib.save_edit_products(info["item_id"], [
+                    (out.parent / x["file"], f"{title} · phần {x['n']}/{len(parts)}", x.get("duration") or None) for x in parts])
+            else:
+                product_ids = lib.save_edit_products(info["item_id"], [(out, title, info.get("duration"))])
         p = info["params"]
         lib.set_edit(info["item_id"], {
             "format": p.get("format"), "fit": p.get("fit"), "output": p.get("output"), "name": p.get("name"),
-            "product_id": product_id, "params": p,
+            "product_id": product_ids[0] if product_ids else None, "product_ids": product_ids, "params": p,
         })
         job["marked"] = True
     except Exception as e:
@@ -383,6 +426,8 @@ def _run_edit_job(jid: str, cmd: list, job_dir: Path, length: float | None) -> N
         finally:
             log.close()
             job.pop("proc", None)
+        if job.get("split") and proc.returncode == 0 and not job.get("cancel"):
+            _finalize_parts(job, job_dir)
         out = next(job_dir.glob("out.*"), None)
         if job.get("cancel"):
             job["status"], job["error"] = "error", "Đã huỷ"

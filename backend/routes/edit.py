@@ -201,6 +201,8 @@ async def api_edit_create(req: EditJob):
            "name": f"{base}.{req.output}", "size": None, "filename": None,
            "srt_name": f"{base}.{srt_locale(re.sub(r'[^A-Za-z-]', '', req.subtitles.lang)[:8] or 'vi', req.subtitles.facebook_name)}.srt"
            if req.subtitles and req.subtitles.mode == "file" else None}
+    if req.split_seconds and req.output == "mp4":
+        job["split"] = True            # ffmpeg ra part_NNN.mp4; editor._finalize_parts gói zip và ghi parts_info
     if req.video and req.video.kind == "library":
         # Nguồn từ Kho: khi xuất xong thì đánh dấu mục "đã chỉnh sửa" và lưu thông số để mở lại thấy lại (editor.py)
         job["lib_edit"] = {"item_id": req.video.ref, "params": edit_params(req), "save": req.save_to_library,
@@ -301,6 +303,20 @@ async def api_edit_file(jid: str, web: int = Query(0, ge=0, le=1)):
     if web:
         return FileResponse(await run_in_threadpool(webpreview.ensure, path))
     return FileResponse(path, filename=job["name"])
+
+
+@router.get("/api/edit/jobs/{jid}/part/{n}")
+async def api_edit_part(jid: str, n: int):
+    """Một phần của lần xuất chia phần (n tính từ 1)."""
+    job = _edit_jobs.get(jid)
+    parts = (job or {}).get("parts_info") or []
+    if not job or job["status"] != "done" or not 1 <= n <= len(parts):
+        raise HTTPException(404, "Không có phần này hoặc đã hết hạn")
+    x = parts[n - 1]
+    path = EDIT_DIR / "jobs" / jid / x["file"]
+    if not path.is_file():
+        raise HTTPException(404, "File đã bị xoá")
+    return FileResponse(path, filename=x["name"])
 
 
 @router.get("/api/edit/jobs/{jid}/subtitles")

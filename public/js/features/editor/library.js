@@ -14,10 +14,17 @@ function edSyncFormatUi() {
   $("ed-platform").classList.toggle("disabled", !mp4);
   $("e-format").disabled = !mp4;
   $("e-fit-wrap").style.display = fmt === "original" ? "none" : "";
+  $("e-split").disabled = !mp4;
   const len = Math.max(0, ed.end - ed.start);
+  const split = Number($("e-split").value) || 0;
   const notes = [];
-  if (!mp4) notes.push("Khung hình chỉ áp dụng khi xuất video mp4.");
-  else if (fmt !== "original") {
+  if (!mp4) notes.push("Khung hình và chia phần chỉ áp dụng khi xuất video mp4.");
+  else if (split) {
+    const n = Math.max(1, Math.ceil((len - 0.05) / split));
+    notes.push(n > 1 ? `Đoạn ${Math.round(len)} giây sẽ chia thành ${n} phần (tối đa ${split} giây mỗi phần), kết quả là file zip.` : `Đoạn ngắn hơn ${split} giây nên chỉ ra một phần.`);
+    notes.push("Chia phần cần phụ đề cứng hoặc không phụ đề (phụ đề mềm và file .srt riêng không chia theo phần).");
+  }
+  if (mp4 && fmt !== "original") {
     notes.push(`Xuất ${ED_FORMAT_SIZES[fmt]} (${ED_FORMAT_NAMES[fmt]}).`);
     if (fmt === "reels" && len > 90) notes.push(`Đoạn đang chọn dài ${Math.round(len)} giây, Reels thường nên ngắn hơn 90 giây: bấm "90 giây" để cắt.`);
     notes.push("Phụ đề cứng, logo và chữ watermark được vẽ trên khung đã đổi.");
@@ -28,6 +35,7 @@ function edSyncFormatUi() {
 }
 $("e-format").addEventListener("change", edSyncFormatUi);
 $("e-fit").addEventListener("change", edSyncFormatUi);
+$("e-split").addEventListener("change", edSyncFormatUi);
 
 for (const b of document.querySelectorAll(".e-qlen button")) {
   b.addEventListener("click", () => {
@@ -73,6 +81,7 @@ function edApplyParams(p) {
   if (p.name) $("e-name").value = p.name;
   $("e-format").value = ["original", "youtube", "reels", "square"].includes(p.format) ? p.format : "original";
   $("e-fit").value = ["blur", "crop", "pad"].includes(p.fit) ? p.fit : "blur";
+  $("e-split").value = [...$("e-split").options].some((o) => o.value === String(p.split_seconds || "")) ? String(p.split_seconds || "") : "";
 
   ed.regions = (p.regions || []).map((r) => ({ x: r.x, y: r.y, w: r.w, h: r.h, mode: r.mode || "blur", start: r.start || 0, end: r.end ?? null }));
   renderRegions();
@@ -144,6 +153,7 @@ async function useLibrarySource(item, opts = {}) {
   $("e-output").value = "mp4";
   $("e-format").value = "original";
   $("e-fit").value = "blur";
+  $("e-split").value = "";
   $("e-save-lib").checked = true;
   edShowEdited(null);
   if (opts.restore !== false) {

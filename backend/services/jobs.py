@@ -182,6 +182,7 @@ def _public_job(job: dict) -> dict:
     return {**{k: job[k] for k in ("id", "status", "percent", "error", "name", "size")},
             "srt_name": job.get("srt_name"), "stage": job.get("stage"),
             "marked": bool(job.get("marked")), "note": job.get("note"),
+            "parts": [{k: x[k] for k in ("n", "name", "size", "start", "end", "duration")} for x in job.get("parts_info") or []] or None,
             "result": job.get("result"), "files": job.get("files_public"), "meta": job.get("meta"),
             "can_resume": _can_resume(job)}
 

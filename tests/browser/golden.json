@@ -1022,6 +1022,7 @@
         "e-name",
         "e-off",
         "e-output",
+        "e-parts",
         "e-pbar",
         "e-precise",
         "e-reg-auto",
@@ -1034,6 +1035,8 @@
         "e-run",
         "e-save-lib",
         "e-save-lib-wrap",
+        "e-split",
+        "e-split-wrap",
         "e-start-l",
         "e-sub-file",
         "e-sub-info",
@@ -1237,7 +1240,7 @@
         "wfr-title",
         "wfr-undo"
       ],
-      "elements": 959,
+      "elements": 967,
       "buttons": 59,
       "title": "Quy trình · ClipNest"
     },
@@ -3243,6 +3246,7 @@
         "e-name",
         "e-off",
         "e-output",
+        "e-parts",
         "e-pbar",
         "e-precise",
         "e-reg-auto",
@@ -3255,6 +3259,8 @@
         "e-run",
         "e-save-lib",
         "e-save-lib-wrap",
+        "e-split",
+        "e-split-wrap",
         "e-start-l",
         "e-sub-file",
         "e-sub-info",
@@ -3353,7 +3359,7 @@
         "tl-video",
         "toast"
       ],
-      "elements": 463,
+      "elements": 471,
       "buttons": 35,
       "title": "Chỉnh sửa video · ClipNest"
     },
@@ -5852,8 +5858,8 @@
       },
       "form-before": {
         "value": {
-          "state": -1720454505,
-          "visible": 170
+          "state": 1838533429,
+          "visible": 172
         },
         "errors": []
       },
@@ -5863,8 +5869,8 @@
       },
       "form-after-toggle": {
         "value": {
-          "state": -1126085097,
-          "visible": 170
+          "state": 1030346869,
+          "visible": 172
         },
         "errors": []
       },
@@ -5906,15 +5912,15 @@
       },
       "selects": {
         "value": {
-          "n": 7,
-          "state": -633483773,
-          "visible": 226
+          "n": 8,
+          "state": -171870641,
+          "visible": 228
         },
         "errors": []
       },
       "refresh-form": {
         "value": {
-          "state": -633483773
+          "state": -171870641
         },
         "errors": []
       }
