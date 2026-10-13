@@ -5,12 +5,12 @@ function waEditProduct(ctx) {
   const { o, add } = ctx;
   const { isOrig } = ctx.mode;
   const { render } = ctx.video;
-  const saveProd = waToggle("Lưu video thành phẩm vào Kho (ClipNest / Thành phẩm)", o.save_product !== false);
+  const saveProd = waToggle("Lưu video thành phẩm vào Kho (AutoReup / Thành phẩm)", o.save_product !== false);
   const prodHint = document.createElement("div");
   prodHint.className = "hint";
   const syncProd = () => {
     prodHint.textContent = (isOrig() || render.input.checked)
-      ? "Lưu bản cuối cùng (đã chỉnh sửa tự động nếu bật) thành mục mới trong Kho, nhóm ClipNest, kèm ảnh xem trước. Thành phẩm không bị quy trình nào lấy xử lý lại."
+      ? "Lưu bản cuối cùng (đã chỉnh sửa tự động nếu bật) thành mục mới trong Kho, nhóm AutoReup, kèm ảnh xem trước. Thành phẩm không bị quy trình nào lấy xử lý lại."
       : "Cần bật \"Dựng lại video có tiếng lồng\" ở mục Video xuất ra thì mới có video để lưu.";
   };
   render.input.addEventListener("change", syncProd);

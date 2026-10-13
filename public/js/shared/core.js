@@ -75,6 +75,8 @@ function webSafeVideo(video) {
   });
 }
 
+// Nhóm thành phẩm của Kho: tên mới "AutoReup"; "ClipNest" là tên cũ (server tự chuyển khi khởi động, vẫn nhận để an toàn)
+const PRODUCT_PLATFORMS = ["AutoReup", "ClipNest"];
 const PLATFORM_KEYS = ["youtube", "tiktok", "facebook", "douyin", "bilibili", "kuaishou"];
 
 // Biểu tượng nền tảng lấy từ icons.svg; tên lạ thì không có biểu tượng

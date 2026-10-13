@@ -4,8 +4,8 @@ const lib = { items: [], jobs: [], crawls: [], dir: "", pollTimer: null, sig: ""
 try { lib.tab = localStorage.getItem("clipnest-lib-tab") || "source"; } catch {}
 if (!["source", "product", "files"].includes(lib.tab)) lib.tab = "source";
 
-// Thành phẩm: kết quả cuối của quy trình theo lịch và video đã chia/nối (nhóm ClipNest); còn lại là video gốc tải từ nền tảng
-const isProduct = (i) => !!i.product || i.platform === "ClipNest";
+// Thành phẩm: kết quả cuối của quy trình theo lịch và video đã chia/nối (nhóm AutoReup); còn lại là video gốc tải từ nền tảng
+const isProduct = (i) => !!i.product || PRODUCT_PLATFORMS.includes(i.platform);
 const flowState = (i) => (i.flow && i.flow.status) || "none";
 const scoped = () => lib.items.filter((i) => (lib.tab === "product" ? isProduct(i) : !isProduct(i)));
 const PROCESS_MAX = 50;   // số video tối đa mỗi lần chuyển sang Quy trình

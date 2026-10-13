@@ -19,6 +19,7 @@ from backend.routes.subtitles import router as subtitles_router
 from backend.routes.translate import router as translate_router
 from backend.routes.workflows import router as workflows_router
 from backend.services.dub import reconcile_library_flow
+from backend.services.migrate import rename_product_platform
 from backend.services.schedule import start_scheduler
 from backend.services.studio import start_auto_sync as start_studio_sync
 from backend.services.workflows import start_scheduler as start_workflows
@@ -26,6 +27,7 @@ from backend.services.workflows import start_scheduler as start_workflows
 
 @asynccontextmanager
 async def lifespan(_app):
+    rename_product_platform()   # nhóm Kho "ClipNest" đã đổi tên thành "AutoReup": chuyển dữ liệu cũ (idempotent)
     reconcile_library_flow()   # dấu quy trình của Kho khớp lại với các tác vụ vừa nạp
     start_scheduler()      # bộ định giờ của tab Lịch: luồng nền chạy cùng server
     start_workflows()      # bộ định giờ của các quy trình theo lịch

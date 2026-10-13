@@ -19,7 +19,7 @@ from backend.services.store import new_id
 
 SPLIT_MAX_PARTS = 20
 JOIN_MAX_CLIPS = 20
-OUT_PLATFORM = "ClipNest"
+OUT_PLATFORM = lib.PRODUCT_PLATFORM
 OUT_CHANNEL = "Đã xử lý"
 JOIN_MAX_SIDE = 1920
 

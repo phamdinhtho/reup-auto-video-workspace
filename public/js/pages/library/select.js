@@ -20,7 +20,7 @@ function setLibSelected(on) {
   for (const c of document.querySelectorAll("#lib-grid .vsel")) c.checked = on;   // chỉ các thẻ đang hiện
   updateSelectBar();
 }
-// Chia/nối: server ghi kết quả ngược vào Kho (nhóm ClipNest / Đã xử lý); tiến độ nằm ở danh sách tác vụ
+// Chia/nối: server ghi kết quả ngược vào Kho (nhóm AutoReup / Đã xử lý); tiến độ nằm ở danh sách tác vụ
 async function mediaToolPost(url, body) {
   const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const d = await jsonOrEmpty(res);
@@ -38,7 +38,7 @@ $("lib-join").addEventListener("click", async () => {
   $("lib-join").disabled = true;
   try {
     await mediaToolPost("/api/library/join", { item_ids: ids });
-    toast(`Đang nối ${ids.length} video, kết quả sẽ có trong nhóm ClipNest`);
+    toast(`Đang nối ${ids.length} video, kết quả sẽ có trong nhóm AutoReup`);
     clearLibSelection();
     loadLibrary();
   } catch (e) {
@@ -58,7 +58,7 @@ $("lib-split").addEventListener("click", async () => {
     try { await mediaToolPost("/api/library/split", { item_id: id, parts }); ok++; }
     catch (e) { errors.push(e.message); }
   }
-  if (ok) toast(`Đang chia ${ok} video thành ${parts} phần, kết quả sẽ có trong nhóm ClipNest`);
+  if (ok) toast(`Đang chia ${ok} video thành ${parts} phần, kết quả sẽ có trong nhóm AutoReup`);
   if (errors.length) toast(errors[0]);
   if (ok) clearLibSelection();
   updateSelectBar();

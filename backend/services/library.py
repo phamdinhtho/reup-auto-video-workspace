@@ -638,7 +638,7 @@ def tag_profile(item_id: str, profile_id: str) -> None:
         pass                                              # chỉ là gợi ý lọc, không làm hỏng crawl
 
 
-PRODUCT_PLATFORM = "ClipNest"
+PRODUCT_PLATFORM = "AutoReup"   # đổi từ "ClipNest" (13/10/2026); services/migrate.py chuyển dữ liệu cũ khi khởi động
 PRODUCT_GROUP = "Thành phẩm"
 
 

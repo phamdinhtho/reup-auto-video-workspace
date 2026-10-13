@@ -48,7 +48,7 @@ items = [
          flow={"status": "error", "job_id": "j2", "langs": ["vi"], "error": "Lỗi thử", "attempts": 2, "at": "2026-10-03T11:00:00"}),
     item(4, "Bilibili", "UP chủ", rel="Bilibili/UP chủ/Video thử 4 (hình).mp4",
          audio_rel="Bilibili/UP chủ/Video thử 4 (tiếng).m4a", audio_ext="m4a"),
-    item(5, "ClipNest", "Thành phẩm: Quy trình A", rel="ClipNest/Thành phẩm/Video thử 5.mp4", url="",
+    item(5, "AutoReup", "Thành phẩm: Quy trình A", rel="AutoReup/Thành phẩm/Video thử 5.mp4", url="",
          product={"workflow": "Quy trình A", "source_id": "it02"},
          publish={"status": "published", "page": "pagethu", "targets": ["facebook"],
                   "dang": {"facebook": {"link": "https://facebook.com/x"}}}),

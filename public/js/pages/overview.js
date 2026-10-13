@@ -82,7 +82,7 @@ function renderStats() {
   box.textContent = "";
   const lib = ov.lib;
   const items = lib ? (lib.items || []).filter((i) => !i.missing) : [];
-  const isProd = (i) => !!i.product || i.platform === "ClipNest";
+  const isProd = (i) => !!i.product || PRODUCT_PLATFORMS.includes(i.platform);
   const src = items.filter((i) => !isProd(i));
   const todo = src.filter((i) => !i.flow || i.flow.status === "error").length;
   const wfs = ov.wf ? ov.wf.workflows : null;
@@ -218,7 +218,7 @@ const ovFlow = (i) => (i.flow && i.flow.status) || "none";
 
 // Video đang theo dõi: đang chạy → tạm dừng → lỗi → xong → video gốc mới nhất của Kho
 function ovFocus() {
-  const src = ((ov.lib && ov.lib.items) || []).filter((i) => !i.missing && !i.product && i.platform !== "ClipNest");
+  const src = ((ov.lib && ov.lib.items) || []).filter((i) => !i.missing && !i.product && !PRODUCT_PLATFORMS.includes(i.platform));
   for (const st of ["running", "paused", "error", "done"]) {
     const hit = src.find((i) => ovFlow(i) === st);
     if (hit) return hit;
@@ -304,7 +304,7 @@ function renderCurrent() {
 function renderQueue() {
   const box = $("ov-queue");
   box.textContent = "";
-  const todo = ((ov.lib && ov.lib.items) || []).filter((i) => !i.missing && !i.product && i.platform !== "ClipNest" && ovFlow(i) !== "done");
+  const todo = ((ov.lib && ov.lib.items) || []).filter((i) => !i.missing && !i.product && !PRODUCT_PLATFORMS.includes(i.platform) && ovFlow(i) !== "done");
   // đang chạy lên trước, rồi tạm dừng/lỗi, rồi chưa xử lý
   const rank = { running: 0, paused: 1, error: 2, none: 3 };
   todo.sort((a, b) => (rank[ovFlow(a)] ?? 4) - (rank[ovFlow(b)] ?? 4));
