@@ -1,0 +1,83 @@
+# Quy trình chuẩn
+
+Một danh sách công đoạn duy nhất mà mọi nơi trong ClipNest dùng chung để biết "video đi qua những bước nào, bước nào
+phụ thuộc bước nào, bước nào phải làm lại khi đổi cấu hình". Mã nguồn: `backend/services/pipeline.py`
+(`STAGES`). Trạng thái từng công đoạn của một video lưu ở chỉ mục Kho (`item["stages"]`).
+
+## Các công đoạn
+
+```mermaid
+flowchart LR
+    D["download<br/>Tải về Kho"] --> T["transcript<br/>Lời gốc"]
+    T --> TR["translate<br/>Dịch"]
+    TR --> V["voice<br/>Lồng tiếng + mix"]
+    V --> R["render<br/>Dựng video"]
+    R --> E["edit<br/>Chỉnh sửa tự động"]
+    R --> Q["qc<br/>Kiểm tra"]
+    E --> Q
+    D --> C["cover<br/>Ảnh bìa Việt"]
+    D --> E
+    Q --> P["publish<br/>Gửi Studio"]
+    E --> P
+    C --> P
+```
+
+| Mã | Làm gì | Tuỳ chọn làm đổi kết quả | Kết quả được giữ lại để dùng lại |
+|---|---|---|---|
+| `download` | Video nằm trong Kho | (theo file: mã và dung lượng) | file trong Kho |
+| `transcript` | Phụ đề YouTube hoặc nhận dạng giọng nói | `src_lang` | `<tiêu đề>.cues.json` |
+| `translate` | Dịch lời gốc sang từng ngôn ngữ | `langs`, `genre`, `style_note` | `<tiêu đề>.tr.json` |
+| `voice` | Đọc giọng, ghép theo mốc, trộn tiếng gốc/nhạc, chuẩn hoá âm lượng | `langs`, `gender`, `voices`, `rate`, `orig_volume`, `duck`, `vi_keep`, `vi_default` | (chưa có) |
+| `render` | Che phụ đề cứng, in phụ đề mới, gắn các luồng tiếng | `burn_subs`, `sub_style`, `hard_subs`, `hard_sub_lang`, `cover` | (chưa có) |
+| `edit` | Khung hình 9:16, cắt, logo, watermark, che vùng | `auto_edit` | (chưa có) |
+| `qc` | Kiểm tra thành phẩm | (không có) | số đo trong kết quả tác vụ |
+| `cover` | Ảnh bìa tiếng Việt | `thumb_vi` | ảnh cạnh ảnh bìa gốc |
+| `publish` | Gửi sang Studio | `studio` | dấu `publish` của mục thành phẩm |
+
+Công đoạn **không áp dụng** với cấu hình hiện tại (ví dụ không bật chỉnh sửa tự động, hay chế độ giữ video gốc) có
+trạng thái `off` và được bỏ qua: công đoạn phía sau nối thẳng sang công đoạn đứng trước nó.
+
+## Chữ ký và "cần làm lại"
+
+Mỗi công đoạn có một **chữ ký** = băm của (các tuỳ chọn làm đổi kết quả của nó + chữ ký các công đoạn nó cần). Khi một
+công đoạn chạy xong, chữ ký được ghi cùng trạng thái. Đổi một tuỳ chọn thì chữ ký của công đoạn đó và mọi công đoạn
+phía sau đổi theo, nên "cần làm lại" chỉ là so chữ ký đã ghi với chữ ký hiện tính, không có danh sách thủ công nào để
+quên cập nhật.
+
+| Trạng thái | Nghĩa |
+|---|---|
+| `done` | Đã xong và còn đúng với cấu hình hiện tại |
+| `stale` | Đã xong nhưng cấu hình (hoặc bước trước) đã đổi, cần làm lại |
+| `pending` | Chưa chạy |
+| `running` / `failed` | Đang chạy / lỗi (kèm thông báo) |
+| `off` | Không áp dụng với cấu hình này |
+
+Ví dụ: đổi giọng nam/nữ → `voice`, `render`, `edit`, `qc`, `publish` thành `stale`; `transcript` và `translate` vẫn
+`done` nên lời gốc và bản dịch được dùng lại, không nhận dạng hay dịch lại.
+
+## API
+
+| Endpoint | Việc |
+|---|---|
+| `GET /api/library/{id}/stages?workflow=<mã quy trình>` | Danh sách công đoạn kèm trạng thái. Có `workflow` thì tính theo tuỳ chọn của quy trình đó (`done`/`stale`/…) và trả `next`: các công đoạn sẽ chạy; không có thì chỉ báo điều đã ghi nhận |
+| `POST /api/library/{id}/stages/{key}/rerun` | Bắt công đoạn `key` và mọi công đoạn sau nó làm lại: xoá trạng thái và kết quả đã lưu của chúng (lời gốc, bản dịch), đặt mục về "chưa xử lý" để quy trình nhặt lại. Công đoạn trước giữ nguyên. 409 khi video đang chạy |
+
+## Thêm một công đoạn
+
+1. Thêm một dòng `Stage(...)` vào `STAGES` ở `pipeline.py`, đúng thứ tự (đứng sau mọi công đoạn nó cần; sai thứ tự
+   hoặc trùng mã thì lỗi ngay lúc import). Khai báo `needs`, `options` (khoá của `WorkflowOptions` làm đổi kết quả) và
+   `when` (khi nào áp dụng).
+2. Nếu công đoạn có tuỳ chọn mới, thêm trường vào `WorkflowOptions` (`schemas.py`).
+3. Nơi chạy công đoạn gọi `workflows._mark(item_id, opts, "success" | "failed", ("mã",))` khi xong. Không cần sửa chỗ
+   nào khác để có trạng thái, `stale` và rerun dây chuyền.
+4. Nếu công đoạn tạo kết quả có thể dùng lại, lưu cạnh video như `cues.json`/`tr.json` và thêm bước xoá vào
+   `pipeline.invalidate` (cùng `library.delete_item`).
+
+Mã công đoạn đã lưu trong chỉ mục thì **không đổi tên**.
+
+## Còn thiếu
+
+- `voice`, `render`, `edit` chưa lưu kết quả trung gian để dùng lại: chạy lại từ `voice` hiện vẫn đọc giọng lại từ đầu
+  (nhưng không nhận dạng và không dịch lại). Đây là bước tiếp theo, làm lần lượt từng công đoạn.
+- Giao diện chưa hiện danh sách công đoạn; hiện dùng qua API ở trên.
+- Luồng chạy tay ở tab Quy trình (`flow.js`) chưa ghi trạng thái công đoạn, mới chỉ quy trình theo lịch.

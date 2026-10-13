@@ -203,5 +203,6 @@ Không còn gì khác cần gỡ.
 
 - [docs/cai-dat.md](docs/cai-dat.md): chạy trên macOS và Windows, lỗi thường gặp khi chạy, cookie, gỡ các thành phần của lồng tiếng, sự cố thường gặp
 - [docs/tinh-nang.md](docs/tinh-nang.md): mô tả từng tính năng
+- [docs/quy-trinh-chuan.md](docs/quy-trinh-chuan.md): quy trình chuẩn (danh sách công đoạn, chữ ký "cần làm lại", cách thêm một công đoạn)
 - [docs/api.md](docs/api.md): các endpoint
 - [docs/chua-lam.md](docs/chua-lam.md): việc đã cân nhắc nhưng chưa làm (OCR phụ đề cứng và các việc còn lại), kèm lý do

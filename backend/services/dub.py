@@ -3,6 +3,7 @@
 import array
 import asyncio
 from concurrent.futures import ThreadPoolExecutor, as_completed
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -312,6 +313,12 @@ def _normalize_loudness(wav: Path) -> None:
     out.unlink(missing_ok=True)
 
 
+def _translation_key(texts: list, gcode: str, genre, note) -> str:
+    """Khoá của một bản dịch đã lưu: băm của lời gốc, ngôn ngữ đích, thể loại và ghi chú dịch."""
+    raw = json.dumps([gcode, genre or "", (note or "").strip(), texts], ensure_ascii=False)
+    return hashlib.sha1(raw.encode("utf-8")).hexdigest()
+
+
 QC_SILENT_DB = -50.0                    # tiếng lớn nhất thấp hơn mức này coi như video câm
 
 
@@ -379,6 +386,7 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
         # 1. Lời gốc
         cues, src_lang = req.cues, (req.src_lang or "").split("-")[0] or None
         if not cues:
+            job["phase"] = "transcript"
             audio_src = (a or v)[0]
             src_lang, cues = _transcribe(job, str(audio_src), 0, 25)   # tự nhận ngôn ngữ: src_lang của yêu cầu có thể chỉ là ước đoán
             item_id = _library_item_of(req)
@@ -403,6 +411,7 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
             langs.remove(req.default_lang)
             langs.insert(0, req.default_lang)
         voices = asyncio.run(_list_voices()) if langs else []
+        lib_item = _library_item_of(req)            # mục Kho là nguồn (None khi nguồn là link/file tải lên): chỉ mục Kho mới lưu bản dịch
         lo0 = 25.0 if not req.cues else 0.0
         lock = threading.Lock()
         warnings: list = []                         # cảnh báo không làm hỏng tác vụ (dòng đọc lỗi bị bỏ trống...)
@@ -426,16 +435,31 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
             voice = chosen if chosen and _voice_ok(voices, lang, chosen) else _pick_voice(voices, locale, req.gender)
             if not voice:
                 raise RuntimeError(f"Không có giọng đọc cho {label}.")
-            step(lang, f"{label}: đang dịch", 0.0)
-            batches = [[c[2] for c in cues[i:i + 30]] for i in range(0, len(cues), 30)]
+            job["phase"] = "translate"
+            tr_key = _translation_key([c[2] for c in cues], gcode, req.genre, req.style_note)
+            texts = library.get_translation(lib_item, lang, tr_key, len(cues)) if lib_item else None
+            if texts is None:
+                step(lang, f"{label}: đang dịch", 0.0)
+                batches = [[c[2] for c in cues[i:i + 30]] for i in range(0, len(cues), 30)]
+                fell_back: list = []                # dòng dịch lỗi phải giữ nguyên văn (không được lưu bản dịch này)
 
-            def translate_batch(batch: list) -> list:
-                _check_cancel(job)
-                tr = translate_texts(batch, gcode, req.genre, req.style_note)
-                return [t["text"] if t and not t.get("error") and t.get("text") else b for t, b in zip(tr, batch)]
+                def translate_batch(batch: list) -> list:
+                    _check_cancel(job)
+                    tr = translate_texts(batch, gcode, req.genre, req.style_note)
+                    out = []
+                    for t, b in zip(tr, batch):
+                        if t and not t.get("error") and t.get("text"):
+                            out.append(t["text"])
+                        else:
+                            fell_back.append(b)
+                            out.append(b)
+                    return out
 
-            with ThreadPoolExecutor(3) as ex:
-                texts = [t for part in ex.map(translate_batch, batches) for t in part]
+                with ThreadPoolExecutor(3) as ex:
+                    texts = [t for part in ex.map(translate_batch, batches) for t in part]
+                if lib_item and not fell_back:      # lưu cạnh video: đổi giọng/dựng lại không phải dịch lại
+                    library.save_translation(lib_item, lang, tr_key, texts)
+            job["phase"] = "voice"
             tdir = job_dir / f"tts_{lang}"
             tdir.mkdir(exist_ok=True)
             voice_name = voice.split("-")[-1].replace("Neural", "")
@@ -550,6 +574,7 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
         qc = None
         if want_video:
             _check_cancel(job)
+            job["phase"] = "render"
             job["stage"] = "Đang xuất video (lồng tiếng + phụ đề)..." if req.render else "Đang ghép các bản tiếng vào video..."
             cmd = [FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", *_ffmpeg_in(str(v[0])), "-i", str(v[0])]
             n = 1
@@ -631,10 +656,12 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                 raise RuntimeError("ffmpeg lỗi khi ghép: " + (err or "")[-200:])
             files["video"] = (job_dir / "dub.mp4", f"{base}.long_tieng.mp4")
             if req.render and req.auto_edit:
+                job["phase"] = "edit"
                 note = _auto_edit(job, job_dir, req.auto_edit, job_dir / "dub.mp4", base, files)
                 if note:
                     job["edit_error"] = note
             # Kiểm tra thành phẩm trước khi báo xong: video câm, cụt hay lệch thời lượng thì lỗi, không đưa sang Studio
+            job["phase"] = "qc"
             job["stage"] = "Đang kiểm tra thành phẩm..."
             final = files.get("video-edited") or files["video"]
             expect = total

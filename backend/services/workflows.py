@@ -26,6 +26,7 @@ from backend.schemas import DubJob, EditSource, WorkflowOptions
 from backend.services import library as lib
 from backend.services import library_crawl
 from backend.services import dub
+from backend.services import pipeline
 from backend.services import studio
 from backend.services import thumbvi
 from backend.services.dub import DUB_LANGS, _tts_installed, create_dub_job
@@ -347,11 +348,14 @@ def _process_original(fresh: dict, opts: WorkflowOptions, name: str, st: dict, r
                 st["note"] = note
             if files.get("video-edited"):
                 final = Path(files["video-edited"][0])
+                _mark(fresh["id"], opts, "success", ("edit",))
+            else:
+                _mark(fresh["id"], opts, "failed", ("edit",), error=note)
         if opts.save_product:
             out = lib.add_product(final, title, name, fresh["id"], fresh.get("duration"), None, description=fresh.get("description") or "")
             st["product_id"] = out["id"]
             _make_thumb_vi(fresh["id"], opts, st)
-            _send_studio(out["id"], opts, st)
+            _send_studio(out["id"], opts, st, fresh["id"])
         lib.set_flow(fresh["id"], "done", langs=[], by=name, attempts=st.get("attempt"))
         st["status"] = "done"
     except Exception as e:
@@ -361,6 +365,41 @@ def _process_original(fresh: dict, opts: WorkflowOptions, name: str, st: dict, r
     finally:
         if work is not None:
             shutil.rmtree(work, ignore_errors=True)
+
+
+def _mark(item_id: str, opts: WorkflowOptions, status: str, keys, error: str | None = None, job_id: str | None = None) -> None:
+    """Ghi trạng thái các công đoạn của quy trình chuẩn (services/pipeline.py) cho một mục Kho. Chỉ ghi công đoạn đang áp
+    dụng với cấu hình này. Chỉ là sổ ghi nhận cho giao diện: lỗi ở đây không bao giờ làm hỏng việc xử lý video."""
+    try:
+        item = lib.get_item(item_id)
+        if not item:
+            return
+        sigs = pipeline.signatures(item, opts.model_dump())
+        pipeline.record(item_id, {k: pipeline.make_record(status, sigs[k], error, job_id) for k in keys if k in sigs})
+    except Exception:
+        pass
+
+
+# Công đoạn của tác vụ lồng tiếng đứng sau từng "phase" mà dub._run_dub_job đang chạy (job["phase"])
+_AFTER_TRANSLATE = ("render", "edit", "qc")
+
+
+def _mark_job_result(item_id: str, opts: WorkflowOptions, job: dict) -> None:
+    """Ghi các công đoạn mà tác vụ lồng tiếng đã làm xong hay làm hỏng."""
+    jid = job.get("id")
+    if job["status"] == "done":
+        _mark(item_id, opts, "success", ("translate", "voice", "render", "qc"), job_id=jid)
+        edit_error = (job.get("result") or {}).get("edit_error")
+        if edit_error:                                           # chỉnh sửa tự động lỗi: thành phẩm giữ bản chưa chỉnh sửa
+            _mark(item_id, opts, "failed", ("edit",), error=edit_error, job_id=jid)
+        else:
+            _mark(item_id, opts, "success", ("edit",), job_id=jid)
+    elif job["status"] == "error" and job.get("error") != "Đã huỷ":
+        phase = job.get("phase")
+        if phase in pipeline.BY_KEY:
+            if phase in _AFTER_TRANSLATE:                        # đã qua bước dịch (bản dịch đã lưu cạnh video)
+                _mark(item_id, opts, "success", ("translate",), job_id=jid)
+            _mark(item_id, opts, "failed", (phase,), error=job.get("error"), job_id=jid)
 
 
 def _process_item(item: dict, opts: WorkflowOptions, name: str, st: dict, run: dict) -> None:
@@ -381,6 +420,7 @@ def _process_item(item: dict, opts: WorkflowOptions, name: str, st: dict, run: d
     st.update(status="preparing", stage="Đang nhận dạng giọng nói và dịch tên...")
     try:
         req, _ = _build_request(fresh, opts, run)
+        _mark(item["id"], opts, "success", ("transcript",))
         if run["cancel"]:
             lib.set_flow(item["id"], None)
             st["status"] = "cancelled"
@@ -394,6 +434,7 @@ def _process_item(item: dict, opts: WorkflowOptions, name: str, st: dict, run: d
             return
         msg = _error_text(e)[:300] or "Không chạy được"
         lib.set_flow(item["id"], "error", langs=opts.langs, error=msg, by=name)   # có dấu lỗi để không bị chạy lại mãi
+        _mark(item["id"], opts, "failed", ("transcript",), error=msg)
         st.update(status="error", error=msg)
         return
     st.update(status="running", job_id=jid)
@@ -413,6 +454,7 @@ def _process_item(item: dict, opts: WorkflowOptions, name: str, st: dict, run: d
             if proc and proc.poll() is None:
                 proc.terminate()
         time.sleep(2)
+    _mark_job_result(item["id"], opts, job)
     if job["status"] == "done":
         st["status"] = "done"
         res = job.get("result") or {}
@@ -440,16 +482,19 @@ def _make_thumb_vi(source_id: str, opts: WorkflowOptions, st: dict) -> None:
         return
     if lib._thumb_vi_path(src) is not None:
         st["thumb_vi"] = "ok"
+        _mark(source_id, opts, "success", ("cover",))
         return
     try:
         thumbvi.localize_item(source_id)
         st["thumb_vi"] = "ok"
+        _mark(source_id, opts, "success", ("cover",))
     except Exception as e:
         st["thumb_vi"] = "error"
+        _mark(source_id, opts, "failed", ("cover",), error=_error_text(e))
         st["note"] = ((st.get("note") or "") + f" Ảnh bìa tiếng Việt: {_error_text(e)[:120]}").strip()
 
 
-def _send_studio(product_id: str, opts: WorkflowOptions, st: dict) -> None:
+def _send_studio(product_id: str, opts: WorkflowOptions, st: dict, source_id: str | None = None) -> None:
     """Gửi thành phẩm vừa lưu sang Studio. Lỗi (Studio chưa chạy, page chưa bật reup...) chỉ ghi chú: thành phẩm đã nằm
     trong Kho với dấu lỗi, nút Đồng bộ hoặc "Gửi sang Studio" gửi lại được; không làm hỏng việc xử lý video."""
     if not opts.studio:
@@ -457,8 +502,12 @@ def _send_studio(product_id: str, opts: WorkflowOptions, st: dict) -> None:
     try:
         studio.send_item(product_id, opts.studio.page, list(opts.studio.targets))
         st["studio"] = "sent"
+        if source_id:
+            _mark(source_id, opts, "success", ("publish",))
     except Exception as e:
         st["studio"] = "error"
+        if source_id:
+            _mark(source_id, opts, "failed", ("publish",), error=_error_text(e))
         st["note"] = ((st.get("note") or "") + f" Chưa gửi sang Studio: {_error_text(e)[:120]}").strip()
 
 
@@ -482,7 +531,7 @@ def _save_product(job: dict, item: dict, workflow: str, st: dict, opts: Workflow
         st["product_id"] = out["id"]
         if opts:
             _make_thumb_vi(item["id"], opts, st)
-            _send_studio(out["id"], opts, st)
+            _send_studio(out["id"], opts, st, item["id"])
     except Exception as e:
         st["note"] = f"Không lưu được thành phẩm vào Kho: {_error_text(e)[:120]}"
 
@@ -599,6 +648,19 @@ def run_now(wf_id: str, trigger: str = "manual") -> dict:
         wf = json.loads(json.dumps(wf))                          # bản sao: sửa cấu hình trong lúc chạy không ảnh hưởng lần này
     threading.Thread(target=_run, args=(wf, run), daemon=True).start()
     return _public_run(run)
+
+
+def get_options(wf_id: str) -> dict | None:
+    """Tuỳ chọn đã lưu của một quy trình theo lịch, đủ mọi trường (cùng dạng với lúc ghi nhận công đoạn, để chữ ký
+    của quy trình chuẩn so khớp được); None nếu không có quy trình đó."""
+    with _lock:
+        w = next((x for x in _load() if x.get("id") == wf_id), None)
+    if w is None:
+        return None
+    try:
+        return WorkflowOptions(**(w.get("options") or {})).model_dump()
+    except Exception:
+        return None
 
 
 def cancel_run(wf_id: str) -> bool:

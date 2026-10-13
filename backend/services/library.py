@@ -366,6 +366,104 @@ def clear_cues(item_id: str) -> bool:
     return True
 
 
+def update_stages(item_id: str, fn) -> bool:
+    """Sửa trạng thái các công đoạn của một mục (services/pipeline.py): fn(stages) sửa dict tại chỗ, một lần ghi chỉ mục."""
+    if not LIBRARY_ENABLED:
+        return False
+    with _index_lock:
+        items = _load_index()
+        item = next((i for i in items if i.get("id") == item_id), None)
+        if not item:
+            return False
+        stages = dict(item["stages"]) if isinstance(item.get("stages"), dict) else {}
+        fn(stages)
+        if stages:
+            item["stages"] = stages
+        else:
+            item.pop("stages", None)
+        _save_index(items)
+    return True
+
+
+def _tr_path(item: dict) -> Path | None:
+    rel = item.get("tr_rel")
+    if not rel:
+        return None
+    p = LIBRARY_DIR / rel
+    return p if _inside(p) and p.is_file() else None
+
+
+def _read_translations(item: dict) -> dict:
+    path = _tr_path(item)
+    if path is None:
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    langs = data.get("langs") if isinstance(data, dict) else None
+    return langs if isinstance(langs, dict) else {}
+
+
+def get_translation(item_id: str, lang: str, key: str, count: int) -> list | None:
+    """Bản dịch đã lưu của một ngôn ngữ nếu đúng `key` (băm của lời gốc + thể loại + ghi chú dịch) và đủ `count` dòng.
+    Đổi lời gốc hay cách dịch thì key đổi nên tự không khớp; không bao giờ dùng bản dịch của nội dung khác."""
+    item = get_item(item_id)
+    entry = _read_translations(item).get(lang) if item else None
+    if not isinstance(entry, dict) or entry.get("key") != key:
+        return None
+    texts = entry.get("texts")
+    if not isinstance(texts, list) or len(texts) != count or not all(isinstance(t, str) for t in texts):
+        return None
+    return texts
+
+
+def save_translation(item_id: str, lang: str, key: str, texts: list) -> bool:
+    """Lưu bản dịch một ngôn ngữ cạnh video (<tiêu đề>.tr.json). Chỉ gọi khi MỌI dòng đã dịch được (không dính dòng
+    rơi về nguyên văn do lỗi dịch), nếu không bản lỗi sẽ bị dùng lại mãi."""
+    if not LIBRARY_ENABLED or not texts:
+        return False
+    try:
+        with _index_lock:
+            items = _load_index()
+            item = next((i for i in items if i.get("id") == item_id), None)
+            if not item or not item.get("rel"):
+                return False
+            path = _file_path(item).with_suffix(".tr.json")
+            if not _inside(path):
+                return False
+            langs = _read_translations(item)
+            langs[lang] = {"key": key, "texts": [str(t) for t in texts]}
+            tmp = path.with_name(path.name + ".tmp")
+            tmp.write_text(json.dumps({"langs": langs}, ensure_ascii=False), encoding="utf-8")
+            os.replace(tmp, path)
+            item["tr_rel"] = path.relative_to(LIBRARY_DIR).as_posix()
+            _save_index(items)
+        return True
+    except (OSError, ValueError, TypeError):
+        return False
+
+
+def clear_translations(item_id: str) -> bool:
+    """Xoá mọi bản dịch đã lưu của một mục (bắt dịch lại từ đầu)."""
+    if not LIBRARY_ENABLED:
+        return False
+    with _index_lock:
+        items = _load_index()
+        item = next((i for i in items if i.get("id") == item_id), None)
+        if not item or not item.get("tr_rel"):
+            return False
+        path = _tr_path(item)
+        if path is not None:
+            try:
+                path.unlink()
+            except OSError:
+                pass
+        item.pop("tr_rel", None)
+        _save_index(items)
+    return True
+
+
 def _public_publish(item: dict) -> dict | None:
     p = item.get("publish")
     if not isinstance(p, dict) or p.get("status") not in PUBLISH_STATUSES:
@@ -592,7 +690,7 @@ def delete_item(item_id: str) -> bool:
         item = next((i for i in items if i.get("id") == item_id), None)
         if not item:
             return False
-        for p in (_file_path(item), _audio_path(item), _thumb_path(item), _thumb_vi_path(item), _srt_path(item), _cues_path(item)):
+        for p in (_file_path(item), _audio_path(item), _thumb_path(item), _thumb_vi_path(item), _srt_path(item), _cues_path(item), _tr_path(item)):
             if p is not None:
                 try:
                     p.unlink()

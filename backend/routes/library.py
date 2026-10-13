@@ -13,7 +13,9 @@ from backend.services import library as lib
 from backend.services import library_crawl as crawl
 from backend.services import library_save as save
 from backend.services import mediatools
+from backend.services import pipeline
 from backend.services import thumbvi
+from backend.services import workflows
 from backend.services import webpreview
 from backend.services.platforms import detect_platform
 from backend.services.profiles import PROFILE_LIST_UNSUPPORTED, _load_profiles
@@ -205,6 +207,41 @@ async def api_library_edit_reset(item_id: str):
         raise HTTPException(404, "Không tìm thấy mục trong kho")
     lib.set_edit(item_id, None)
     return {"ok": True}
+
+
+@router.get("/api/library/{item_id}/stages")
+async def api_library_stages(item_id: str, workflow: str | None = Query(None, max_length=64)):
+    """Các công đoạn của quy trình chuẩn cho một mục (services/pipeline.py) kèm trạng thái. Có `workflow` (mã quy trình
+    theo lịch) thì tính theo tuỳ chọn của quy trình đó: done / stale (cần làm lại) / pending / failed / off; không có
+    thì chỉ báo điều đã ghi nhận."""
+    lib.require_library()
+    item = lib.get_item(item_id)
+    if not item:
+        raise HTTPException(404, "Không tìm thấy mục trong kho")
+    options = None
+    if workflow:
+        options = workflows.get_options(workflow)
+        if options is None:
+            raise HTTPException(404, "Không tìm thấy quy trình")
+    return {"workflow": workflow, "stages": pipeline.describe(item, options),
+            "next": pipeline.next_runs(item, options) if options is not None else None}
+
+
+@router.post("/api/library/{item_id}/stages/{key}/rerun")
+async def api_library_stage_rerun(item_id: str, key: str):
+    """Bắt công đoạn `key` và mọi công đoạn phía sau làm lại: xoá trạng thái và kết quả đã lưu của chúng (lời gốc, bản
+    dịch) rồi đặt mục về "chưa xử lý" để quy trình (chạy tay hay theo lịch) nhặt lại. Các công đoạn phía trước giữ nguyên."""
+    lib.require_library()
+    item = lib.get_item(item_id)
+    if not item:
+        raise HTTPException(404, "Không tìm thấy mục trong kho")
+    if key not in pipeline.BY_KEY:
+        raise HTTPException(404, "Không có công đoạn này trong quy trình chuẩn")
+    if (item.get("flow") or {}).get("status") == "running":
+        raise HTTPException(409, "Video đang trong quy trình, hãy tạm dừng hoặc huỷ trước.")
+    dropped = pipeline.invalidate(item_id, key)
+    lib.set_flow(item_id, None)
+    return {"ok": True, "dropped": dropped}
 
 
 @router.delete("/api/library/{item_id}/flow")
