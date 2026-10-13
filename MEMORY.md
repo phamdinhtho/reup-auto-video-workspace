@@ -139,3 +139,10 @@ Người dùng bảo "sửa Thương hiệu ClipNest thành AutoReup". Đã đ�
 
 - **Why:** đổi tên nhóm dữ liệu hay khoá lưu trữ sẽ làm mất liên kết với thành phẩm và cài đặt đã có (cần migrate); người dùng chỉ yêu cầu thương hiệu.
 - **How to apply:** chữ mới hiển thị cho người dùng dùng "AutoReup". Muốn đổi cả tên nhóm Kho thì phải hỏi và viết migrate chỉ mục `index.json` + thư mục; tài liệu và README chưa đổi, hỏi trước khi sửa.
+
+## Thư mục dự án đổi từ clipnest/ sang autoreup/ (13/10/2026)
+
+Người dùng tự đổi tên thư mục `clipnest/` thành `autoreup/` trong workspace (IDE tự thay tham chiếu ở `AGENTS.md`, `MEMORY.md`, `README.md`, `.gitignore` ở gốc). `.venv`, `data/`, `cookies/` đi theo thư mục; server chạy lại bình thường từ đường dẫn mới, 268 test và bộ kiểm tra trình duyệt đều qua. Tên repo GitHub (`video-tool-workspace`) không đổi. Tài liệu trong repo (README, docs/, AGENTS.md, backend/CLAUDE.md) vẫn gọi "ClipNest" cho tới khi người dùng bảo đổi.
+
+- **Why:** `job.json` lưu đường dẫn tuyệt đối của file tác vụ nên đổi thư mục từng làm tác vụ cũ mất file; đã sửa bằng `jobs._rebase_job_file` (nối phần sau thư mục tác vụ vào thư mục hiện tại). Windows chặn đổi tên khi còn tiến trình có thư mục làm việc bên trong (terminal bash của IDE, server, MCP chạy từ thư mục đó).
+- **How to apply:** đừng gắn cứng đường dẫn tuyệt đối vào dữ liệu lưu; muốn lưu đường dẫn thì lưu tương đối so với `DATA_DIR`/`LIBRARY_DIR`. Đổi tên thư mục lần nữa thì dừng server và đóng terminal trong thư mục trước.
