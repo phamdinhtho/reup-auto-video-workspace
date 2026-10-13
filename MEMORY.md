@@ -130,3 +130,5 @@ Người dùng gửi ảnh mẫu VietFlow Studio (dark navy, thanh bên có mô 
 
 - **Why:** trước đó người dùng đã chốt không viết lại theo đặc tả VietFlow (React/SQLite), chỉ lấy ý tưởng; 9 công đoạn của mẫu trùng đúng 9 `STAGES` của `pipeline.py` nên ánh xạ được.
 - **How to apply:** muốn thêm phần nào của mẫu (preview + timeline, nhật ký xử lý, thông tin hệ thống) thì hỏi dữ liệu lấy từ đâu trước; chưa làm lại các trang con (Quy trình, Kho, Chỉnh sửa, Lịch) theo bố cục mẫu, chúng chỉ đổi màu và khung.
+
+- **Theme tối (13/10/2026):** người dùng chê bản navy/xanh "xanh quá, giống theme AI design". Đã đổi sang than chì trung tính + màu nhấn cam đất (`--btn` #bf5a35), bỏ gradient/glow/đổ bóng. Muốn đổi màu nhấn chỉ sửa `--primary`, `--primary-soft`, `--primary-text`, `--btn` ở `:root`. Tránh quay lại xanh dương/tím, gradient, hiệu ứng phát sáng.
