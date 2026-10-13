@@ -153,3 +153,10 @@ Người dùng gặp lại "Bilibili đang tạm chặn truy cập (412)" khi m�
 
 - **Why:** trình duyệt thật mở cả trang kênh tự bắn hàng chục yêu cầu tới Bilibili nên chính nó tạo đợt dồn và bị 412 (đo được); dùng `robots.txt` + tự xin `buvid` chỉ tốn 3 yêu cầu. Các đợt 412 kéo vài giây đến vài chục phút, thử lại cách nhau vài giây trong cùng phiên đôi khi qua.
 - **How to apply:** mọi API Bilibili mới đi qua `_bilibili_json` + `bilibili_cached`; không thêm header kiểu Chrome hay impersonate vào yêu cầu trực tiếp. Muốn bớt 412 hơn nữa thì nhập cookie đăng nhập tài khoản phụ (Cài đặt, Cookie) để có hạn mức cao hơn ẩn danh. Khi thử tay, cách nhau ít nhất 20 giây và không gọi liên tiếp để khỏi tự gây chặn.
+
+## Video dài vài giờ và tải Bilibili ẩn danh (13/10/2026)
+
+Người dùng dặn video reup về sau có thể dài vài giờ. Đã đo và sửa: (1) lỗi "N bytes read, M more expected" làm crawl Bilibili dừng sau 5 video: `_download_stream` chỉ gửi một GET, không Range/thử lại; nay tải theo đoạn Range 4 MB, đọc khối 16 KiB, nối tiếp khi bị cắt, kiên nhẫn tới ~25 phút không có byte mới. (2) CDN Bilibili ẩn danh cho ~16 MB rồi từ chối kết nối mới ~1,5 phút; bộ tải gốc của yt-dlp cũng tới 96,9% rồi bỏ cuộc; tải thử 21 MB mất 140 giây (~150 KB/s trung bình). (3) `DUB_MAX_CUES` 600 từng cắt IM LẶNG lời thoại sau dòng 600; nay 6000 (≈3 giờ) và vượt thì báo lỗi rõ.
+
+- **Why:** video dài cần nhiều giờ tải ẩn danh (1 GB ≈ 2 giờ, 4 GB ≈ 7 giờ ở tốc độ đo được) và nhiều giờ nhận dạng/đọc giọng trên máy i3; nếu để mặc định thì lỗi lặt vặt giữa chừng làm mất cả công.
+- **How to apply:** khuyên nhập cookie tài khoản phụ (Cài đặt, Cookie) để CDN bớt ghìm tốc độ; chưa làm tải song song nhiều kết nối (dễ bị phạt nặng hơn) và chưa lưu `.part` để nối tiếp qua các lần chạy lại (mới nối tiếp trong một lần tải). Chia video dài thành phần ngắn (tab Kho, nút Chia thành) trước khi lồng tiếng nếu vượt 6000 dòng. Cần kiểm tra bộ nhớ ghép tiếng (`_compose_track`, mảng int32 theo cả độ dài) với video 3 giờ trước khi hứa chạy được.

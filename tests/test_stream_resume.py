@@ -60,7 +60,7 @@ class StreamResumeTest(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.dest = Path(self._tmp.name) / "v.part"
         self.job = {"cancel": False, "percent": 0}
-        self._sleep = mock.patch.object(library_save.time, "sleep")   # không chờ thật giữa các lần thử lại
+        self._sleep = mock.patch.object(library_save, "_sleep_cancellable")   # không chờ thật giữa các lần thử lại
         self._sleep.start()
 
     def tearDown(self):
@@ -91,6 +91,13 @@ class StreamResumeTest(unittest.TestCase):
         self.assertEqual(size, len(DATA))
         self.assertEqual(self.dest.read_bytes(), DATA)         # đúng từng byte, không lặp hay thiếu
         self.assertTrue(any(r and not r.startswith("bytes=0-") for r in state["ranges"]))
+
+    def test_cuts_shorter_than_one_read_still_make_progress(self):
+        # CDN chỉ trả ~70 KB mỗi kết nối rồi cắt: đọc khối lớn từng làm mất cả đoạn đệm dở nên đứng yên mãi một vị trí
+        with mock.patch.object(library_save, "STREAM_CHUNK", 1024 * 1024):
+            size, state = self._run("flaky", cut=70_000, cuts_left=80)
+        self.assertEqual(size, len(DATA))
+        self.assertEqual(self.dest.read_bytes(), DATA)
 
     def test_server_without_range_streams_whole_file(self):
         size, state = self._run("no-range", cuts_left=0)

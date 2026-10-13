@@ -52,5 +52,15 @@ class DubEndToEndTest(DubEnvCase):
         self.assertEqual(self.translate_calls, [2])
 
 
+    def test_too_many_cues_is_an_explicit_error_not_a_silent_cut(self):
+        cues = [[float(i), 0.5, "你好"] for i in range(dub.DUB_MAX_CUES + 1)]
+        req = DubJob(video=EditSource(kind="library", ref="a1"), cues=cues, src_lang="zh", langs=["vi"], keep_original=False,
+                     render=False, name="dai", duration=6)
+        job = self.wait_job(dub.create_dub_job(req))
+        self.assertEqual(job["status"], "error")
+        self.assertIn(str(dub.DUB_MAX_CUES), job["error"])
+        self.assertEqual(self.tts_calls, [], "không được đọc một phần rồi bỏ phần còn lại")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -8,6 +8,7 @@ dùng lại _check_link/_new_job/_run_job ở đây.
 import os
 from pathlib import Path
 import re
+import shutil
 import threading
 import time
 
@@ -60,7 +61,23 @@ def _fetch_thumb(url: str, dest: Path) -> bool:
 
 
 STREAM_CHUNK = 4 * 1024 * 1024        # mỗi yêu cầu Range xin tối đa từng này byte: CDN hay cắt kết nối dài (Bilibili ~0,5 MB)
-STREAM_STALL_RETRIES = 4              # số lần thử lại liên tiếp mà không tải thêm được byte nào thì bỏ cuộc
+STREAM_STALL_RETRIES = 30             # số lần thử lại liên tiếp mà không tải thêm được byte nào thì bỏ cuộc (~25 phút kiên nhẫn)
+STREAM_BACKOFF_MAX = 60               # giây: trần thời gian nghỉ giữa hai lần thử (CDN ẩn danh hay đóng kết nối mới hàng phút)
+STREAM_FREE_MARGIN = 512 * 1024 * 1024   # chừa ngần này trống trên ổ khi tải một luồng lớn
+STREAM_READ = 16 * 1024               # đọc theo khối nhỏ: khi kết nối bị cắt, thư viện mạng bỏ cả khối đang đệm dở, nên khối
+                                      # lớn (256 KiB) làm mất hết tiến độ nếu CDN chỉ trả ~70 KB mỗi kết nối (đã gặp ở Bilibili)
+
+
+def _sleep_cancellable(job: dict, seconds: float) -> None:
+    """Nghỉ `seconds` giây nhưng kiểm tra huỷ mỗi giây (thời gian chờ dài không làm nút Huỷ mất tác dụng)."""
+    end = time.time() + seconds
+    while True:
+        if job["cancel"]:
+            raise _Cancelled()
+        left = end - time.time()
+        if left <= 0:
+            return
+        time.sleep(min(1.0, left))
 
 
 def _download_stream(url: str, headers: dict | None, dest: Path, job: dict, lo: int, hi: int) -> int:
@@ -92,8 +109,11 @@ def _download_stream(url: str, headers: dict | None, dest: Path, job: dict, lo: 
                         total = int(m.group(3))
                 else:
                     total = int(up.headers.get("Content-Length") or 0)
+                if total and total - done > shutil.disk_usage(dest.parent).free - STREAM_FREE_MARGIN:
+                    up.close()
+                    raise RuntimeError(f"Ổ đĩa không đủ chỗ trống để lưu video này (cần khoảng {total // 1048576} MB).")
                 try:
-                    while chunk := up.read(256 * 1024):
+                    while chunk := up.read(STREAM_READ):
                         if job["cancel"]:
                             raise _Cancelled()
                         f.write(chunk)
@@ -115,7 +135,9 @@ def _download_stream(url: str, headers: dict | None, dest: Path, job: dict, lo: 
                 if stalls > STREAM_STALL_RETRIES:
                     raise
                 f.flush()
-                time.sleep(min(1.5 * (stalls + 1), 6))
+                wait = 0.5 if got else min(3 * stalls, STREAM_BACKOFF_MAX)   # còn nhận được dữ liệu thì nối ngay, chỉ nghỉ dài khi đứng yên
+                print(f"Tải luồng bị ngắt ({type(e).__name__}) ở {done} byte, thử lại sau {wait}s (lần {stalls})")
+                _sleep_cancellable(job, wait)
                 continue
             finally:
                 ydl.close()

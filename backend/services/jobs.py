@@ -36,7 +36,7 @@ EDIT_UPLOAD_TTL = 6 * 3600
 
 DUB_JOB_TTL = 7 * 24 * 3600                 # tác vụ lồng tiếng giữ 7 ngày để xem lại trong Lịch sử (xoá tay ở Cài đặt)
 
-EDIT_MAX_CUES = 3000
+EDIT_MAX_CUES = 10000
 
 _edit_jobs: dict = {}
 

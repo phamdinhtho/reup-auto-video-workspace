@@ -27,7 +27,7 @@ from backend.services.stt import WHISPER_BIN, _stt_api_configured, _transcribe, 
 from backend.services.translate import translate_texts
 
 
-DUB_MAX_CUES = 600
+DUB_MAX_CUES = 6000          # ~3 giờ thoại dày; vượt thì báo lỗi rõ ràng (không cắt im lặng phần sau)
 
 SAMPLE_RATE = 24000
 
@@ -408,7 +408,11 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
             item_id = _library_item_of(req)
             if item_id:                             # lưu cạnh video: chạy lại hay dựng lại không phải nhận dạng lại
                 library.save_cues(item_id, src_lang, cues)
-        cues = sorted(([float(c[0]), max(float(c[1]), 0.2), str(c[2])[:300]] for c in cues[:DUB_MAX_CUES]), key=lambda c: c[0])
+        if len(cues) > DUB_MAX_CUES:
+            raise RuntimeError(
+                f"Lời thoại có {len(cues)} dòng, vượt giới hạn {DUB_MAX_CUES} dòng của một lần lồng tiếng. "
+                "Hãy chia video thành các phần ngắn hơn (tab Kho, nút Chia thành) rồi chạy từng phần.")
+        cues = sorted(([float(c[0]), max(float(c[1]), 0.2), str(c[2])[:300]] for c in cues), key=lambda c: c[0])
         job.setdefault("resume", {}).update(cues=cues, src_lang=src_lang)       # lưu lời gốc để chạy tiếp được
         _save_job(job)
         total = req.duration or max(c[0] + c[1] for c in cues) + 1
