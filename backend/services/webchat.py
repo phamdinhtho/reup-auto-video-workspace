@@ -11,7 +11,9 @@ Bearer token trong localStorage, thử thách proof-of-work cho mỗi tin nhắn
 server) để không bật cửa sổ mới cho mỗi lô. Không giả UA hay che dấu hiệu tự động hoá.
 
 Hồ sơ trình duyệt riêng nằm ở `data/login/<nhà cung cấp>-web/` (không đụng hồ sơ Edge/Chrome của người dùng, không
-commit). Người dùng đăng nhập MỘT lần bằng cửa sổ riêng (nên dùng TÀI KHOẢN PHỤ). Token/cookie nằm trong hồ sơ trình
+commit). Người dùng đăng nhập MỘT lần bằng cửa sổ riêng (nên dùng TÀI KHOẢN PHỤ). Cửa sổ đăng nhập mở KHÔNG có cổng
+gỡ lỗi: có cổng thì `navigator.webdriver` = true (đã đo) và Google/Apple từ chối "trình duyệt không an toàn"; vì thế
+người dùng tự đóng cửa sổ khi xong, rồi ta mở lại bằng cửa sổ dịch để kiểm tra phiên. Token/cookie nằm trong hồ sơ trình
 duyệt, không bao giờ ra khỏi nó: ta chỉ hỏi trang "có token hay không" (đúng/sai), không đọc giá trị, không log,
 không đưa vào thông báo lỗi.
 
@@ -226,6 +228,19 @@ def _launch(url: str = "about:blank", size: str = "900,760", offscreen: bool = F
         raise
 
 
+def _launch_plain(url: str, size: str = "520,760"):
+    """Mở trình duyệt như người dùng thường, KHÔNG có cổng gỡ lỗi (dùng để đăng nhập). Có cổng gỡ lỗi thì
+    `navigator.webdriver` bằng true (đã đo 14/10/2026) và Google/Apple báo "trình duyệt không an toàn", không cho đăng nhập."""
+    exe = bb.find_browser()
+    if not exe:
+        raise WebChatError("Không tìm thấy Edge hoặc Chrome trên máy (đặt CHROME_PATH nếu cài ở chỗ khác).")
+    profile = _profile_dir()
+    profile.mkdir(parents=True, exist_ok=True)
+    flags = ["--no-first-run", "--no-default-browser-check", "--lang=vi", f"--window-size={size}",
+             f"--user-data-dir={profile}"]
+    return subprocess.Popen([exe, *flags, url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
 def _shutdown(proc, cdp) -> None:
     if cdp:
         try:
@@ -233,6 +248,11 @@ def _shutdown(proc, cdp) -> None:
         except Exception:
             pass
         cdp.close()
+    else:
+        try:
+            proc.terminate()    # cửa sổ đăng nhập không có DevTools để đóng nhẹ nhàng
+        except Exception:
+            pass
     try:
         proc.wait(timeout=8)
     except Exception:
@@ -375,29 +395,35 @@ def _set_login(state: str, message: str = "") -> None:
 def _login_run() -> None:
     """Chạy ở luồng nền, giữ _browser_lock (do login_start lấy) tới khi xong."""
     prov = PROVIDERS[provider()]
-    proc = cdp = None
+    proc = None
     try:
         _close_session()    # hồ sơ chỉ mở được một trình duyệt: đóng cửa sổ dịch đang giữ
-        proc, cdp = _launch(url=prov["url"], size="520,760")
-        _set_login("waiting", f"Hãy đăng nhập {prov['label']} trong cửa sổ vừa mở (nên dùng tài khoản phụ).")
-        deadline, ok = time.time() + LOGIN_TIMEOUT, False
-        while time.time() < deadline:
-            if _login_cancel.is_set() or proc.poll() is not None:
-                break
-            sid = _attach_page(cdp)
-            st = _state(cdp, sid, prov) if sid else {}
-            if st.get("input") and not _signed_out(st):
-                ok = True
-                break
+        proc = _launch_plain(prov["url"])
+        _set_login("waiting", f"Hãy đăng nhập {prov['label']} trong cửa sổ vừa mở (nên dùng tài khoản phụ), "
+                              "xong thì ĐÓNG cửa sổ đó để hoàn tất.")
+        deadline = time.time() + LOGIN_TIMEOUT
+        while proc.poll() is None and time.time() < deadline and not _login_cancel.is_set():
             time.sleep(LOGIN_POLL)
-        if not ok:
+        if proc.poll() is None:   # hết giờ hoặc huỷ: đóng giúp
+            _shutdown(proc, None)
             _set_login("failed", "Đã huỷ." if _login_cancel.is_set() else
-                       "Chưa đăng nhập: cửa sổ đã đóng hoặc hết thời gian chờ (10 phút). Bấm nút để thử lại.")
+                       "Hết thời gian chờ (10 phút) mà cửa sổ chưa đóng. Bấm nút để thử lại.")
             return
-        _set_login("waiting", "Đã đăng nhập, đang lưu phiên (vài giây), xin đừng đóng cửa sổ...")
-        time.sleep(4)   # để trang ghi nốt localStorage vào hồ sơ; Browser.close khi thoát sẽ đẩy xuống đĩa
-        _shutdown(proc, cdp)
-        proc = cdp = None
+        # Người dùng đã đóng cửa sổ (localStorage đã được ghi xuống hồ sơ): mở lại bằng cửa sổ dịch để kiểm tra phiên
+        _set_login("waiting", "Đang kiểm tra phiên đăng nhập...")
+        cdp, sid = _page()
+        cdp.call("Page.navigate", {"url": prov["url"]}, session=sid, timeout=PAGE_TIMEOUT)
+        st, end = {}, time.time() + READY_TIMEOUT
+        while time.time() < end:
+            st = _state(cdp, sid, prov)
+            if st.get("input") or _signed_out(st):
+                break
+            time.sleep(0.5)
+        _close_session()
+        if not st.get("input") or _signed_out(st):
+            _set_login("failed", f"Chưa thấy phiên đăng nhập {prov['label']}: có thể bạn đóng cửa sổ trước khi "
+                                 "đăng nhập xong. Bấm nút để thử lại.")
+            return
         _update_config(logged_in_at=time.strftime("%Y-%m-%dT%H:%M:%S"))
         _set_login("done", f"Đã đăng nhập {prov['label']}. Bấm Kiểm tra rồi bật Dùng để dịch.")
     except WebChatError as e:
@@ -405,9 +431,9 @@ def _login_run() -> None:
     except Exception as e:
         _set_login("failed", f"Không mở được cửa sổ đăng nhập ({type(e).__name__}).")
     finally:
-        if proc is not None:
+        if proc is not None and proc.poll() is None:
             try:
-                _shutdown(proc, cdp)
+                _shutdown(proc, None)
             except Exception:
                 pass
         _browser_lock.release()

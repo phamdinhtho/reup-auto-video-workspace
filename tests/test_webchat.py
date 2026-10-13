@@ -135,6 +135,9 @@ class FakeProc:
     def wait(self, timeout=None):
         return 0
 
+    def terminate(self):
+        self.code = -15
+
     def kill(self):
         self.code = -9
 
@@ -178,6 +181,71 @@ class SessionReuseTest(unittest.TestCase):
                 webchat.ask("p", lambda t: True)
         self.assertIsNone(webchat._session)
         self.assertIn("trình duyệt", str(cm.exception))
+
+
+class LoginFlowTest(unittest.TestCase):
+    """_login_run: cửa sổ đăng nhập mở KHÔNG có cổng gỡ lỗi, người dùng đóng thì mới kiểm tra phiên."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        patches = [
+            mock.patch.object(webchat, "CONFIG_FILE", Path(self.tmp.name) / "webchat.json"),
+            mock.patch.object(webchat.time, "sleep", lambda s: None),
+            mock.patch.object(webchat, "_reaper_started", True),
+        ]
+        self.patches = patches
+        for p in patches:
+            p.start()
+        webchat._login_cancel.clear()
+        webchat._browser_lock.acquire()      # login_start giữ khoá này rồi giao cho luồng đăng nhập
+
+    def tearDown(self):
+        for p in self.patches:
+            p.stop()
+        webchat._session = None
+        webchat._login.update(state="idle", message="")
+        self.tmp.cleanup()
+
+    def run_login(self, proc, state):
+        cdp = FakeCdpWithClose()
+        with mock.patch.object(webchat, "_launch_plain", return_value=proc) as plain, \
+                mock.patch.object(webchat, "_launch", side_effect=AssertionError("đăng nhập không được mở cổng gỡ lỗi")), \
+                mock.patch.object(webchat, "_page", return_value=(cdp, "s1")), \
+                mock.patch.object(webchat, "_state", return_value=state):
+            webchat._login_run()
+        return plain, cdp
+
+    def test_success_after_user_closes_window(self):
+        class Closing(FakeProc):
+            def __init__(self):
+                super().__init__()
+                self.n = 0
+
+            def poll(self):
+                self.n += 1
+                return 0 if self.n > 3 else None
+
+        plain, cdp = self.run_login(Closing(), {"input": True, "path": "/"})
+        plain.assert_called_once()
+        self.assertEqual(webchat._login["state"], "done")
+        self.assertTrue(webchat._read_config().get("logged_in_at"))
+        self.assertIn(("Page.navigate", {"url": "https://chat.deepseek.com/"}), cdp.calls)
+        self.assertFalse(webchat._browser_lock.locked())
+
+    def test_still_on_sign_in_page_is_failure(self):
+        proc = FakeProc()
+        proc.code = 0   # cửa sổ đã đóng ngay
+        self.run_login(proc, {"input": False, "path": "/sign_in"})
+        self.assertEqual(webchat._login["state"], "failed")
+        self.assertFalse(webchat._read_config().get("logged_in_at"))
+
+    def test_cancel_closes_the_window(self):
+        proc = FakeProc()
+        webchat._login_cancel.set()
+        self.run_login(proc, {"input": False, "path": "/"})
+        self.assertEqual(webchat._login["state"], "failed")
+        self.assertEqual(webchat._login["message"], "Đã huỷ.")
+        self.assertEqual(proc.code, -15)    # đã bị terminate
 
 
 class FakeCdpWithClose(FakeCdp):
