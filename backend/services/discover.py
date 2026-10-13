@@ -214,12 +214,16 @@ def _bilibili_via_browser(url: str):
     if now - _bili_state["browser_at"] < BILIBILI_BROWSER_COOLDOWN:
         return None
     _bili_state["browser_at"] = now
+    print("Bilibili trả 412: thử một lần qua trình duyệt thật...")
     try:
         data = bilibili_browser.fetch_json(url)
-    except Exception:
+    except Exception as e:
+        print(f"Bilibili: trình duyệt thật không qua được ({e})")
         return None
     if isinstance(data, dict) and data.get("code") == 0:
+        print("Bilibili: đã qua được bằng trình duyệt thật")
         return data.get("data") or {}
+    print(f"Bilibili: trình duyệt thật nhận code={data.get('code') if isinstance(data, dict) else '?'}")
     return None
 
 
