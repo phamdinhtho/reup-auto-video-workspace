@@ -48,6 +48,11 @@
                 <label><input type="radio" name="wf-mode" value="swap"><span><b>2 · Ghép tiếng vào video khác</b><small>Lấy tiếng Việt từ một video có sẵn, ghép vào hình của video mới.</small></span></label>
               </div>
               <div id="wf-reup">
+              <section class="ov-pipe" aria-labelledby="wf-pipe-h">
+                <h2 id="wf-pipe-h" class="vh">Công đoạn của quy trình chuẩn</h2>
+                <div id="wf-pipe-focus" class="wf-pipe-focus hint" aria-live="polite"></div>
+                <ol id="wf-pipeline" class="pipe"></ol>
+              </section>
               <div id="wf-work" class="wf-work">
                 <div class="wf-left">
                   <div class="wf-link">
@@ -74,6 +79,48 @@
                 </div>
                 <div id="wfq-list" class="dd-list wfq-list"></div>
                 <div id="wfq-note" class="hint" aria-live="polite"></div>
+              </section>
+                </div>
+                <div class="wf-center">
+              <div id="wf-notes" class="hint"></div>
+              <div id="wf-pbar" class="pbar" role="progressbar" aria-label="Tiến trình quy trình 1" aria-busy="true" hidden>
+                <div class="pbar-track"><div class="pbar-fill"></div></div>
+                <div class="pbar-label hint" aria-live="polite"></div>
+              </div>
+              <ol id="wf-steps" class="wf-steps" hidden>
+                <li><span class="wf-dot"></span><div><b>Lấy thông tin video</b><small></small></div></li>
+                <li><span class="wf-dot"></span><div><b>Nhận diện ngôn ngữ</b><small></small></div></li>
+                <li><span class="wf-dot"></span><div><b>Dịch tên và mô tả</b><small></small></div></li>
+                <li><span class="wf-dot"></span><div><b>Lồng tiếng các ngôn ngữ</b><small></small></div></li>
+              </ol>
+              <div id="wf-preview" class="wf-preview" hidden>
+                <video id="wf-pv-video" controls playsinline preload="metadata"></video>
+                <div id="wf-pv-title" class="wf-pv-title"></div>
+              </div>
+              <section id="wfr-panel" class="panel" hidden>
+                <div class="wf-head"><span class="flabel" id="wfr-title">Duyệt phụ đề gốc</span>
+                  <span class="wf-quick"><button id="wfr-undo" class="linkbtn" type="button" disabled>Hoàn tác</button></span>
+                </div>
+                <div class="hint">Sửa lỗi nhận dạng (nhất là lời bài hát hoặc tên riêng) trước khi dịch và lồng tiếng. Bấm số thứ tự để xem đoạn đó ở video phía trên.</div>
+                <div class="wfr-tools">
+                  <input id="wfr-find" class="text-input" type="text" placeholder="Tìm" aria-label="Tìm chữ" autocomplete="off">
+                  <input id="wfr-repl" class="text-input" type="text" placeholder="Thay bằng" aria-label="Thay bằng" autocomplete="off">
+                  <button id="wfr-replace" class="btn secondary small" type="button">Thay tất cả</button>
+                  <input id="wfr-shift" class="text-input" type="number" step="0.1" value="0" aria-label="Dời mốc thời gian (giây)" title="Dời mốc thời gian của mọi dòng (giây, âm là sớm hơn)">
+                  <button id="wfr-shift-btn" class="btn secondary small" type="button">Dời mốc</button>
+                  <button id="wfr-norm" class="btn secondary small" type="button" title="Bỏ khoảng trắng thừa, viết hoa chữ đầu dòng">Chuẩn hoá</button>
+                </div>
+                <div id="wfr-list" class="wfr-list"></div>
+                <div class="set-actions">
+                  <button id="wfr-continue" class="btn" type="button">Tiếp tục dịch và lồng tiếng</button>
+                  <button id="wfr-cancel" class="btn secondary" type="button">Huỷ</button>
+                </div>
+              </section>
+              <div id="wf-error" class="error" role="alert"></div>
+              <div id="wf-result"></div>
+              <section id="wf-history" class="wf-sec" hidden>
+                <h4><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-clock"/></svg> Lịch sử quy trình</h4>
+                <div id="wf-history-list" class="wf-hist"></div>
               </section>
                 </div>
                 <div class="wf-right">
@@ -176,46 +223,6 @@
                   </div>
                 </div>
               </div>
-              <div id="wf-notes" class="hint"></div>
-              <div id="wf-pbar" class="pbar" role="progressbar" aria-label="Tiến trình quy trình 1" aria-busy="true" hidden>
-                <div class="pbar-track"><div class="pbar-fill"></div></div>
-                <div class="pbar-label hint" aria-live="polite"></div>
-              </div>
-              <ol id="wf-steps" class="wf-steps" hidden>
-                <li><span class="wf-dot"></span><div><b>Lấy thông tin video</b><small></small></div></li>
-                <li><span class="wf-dot"></span><div><b>Nhận diện ngôn ngữ</b><small></small></div></li>
-                <li><span class="wf-dot"></span><div><b>Dịch tên và mô tả</b><small></small></div></li>
-                <li><span class="wf-dot"></span><div><b>Lồng tiếng các ngôn ngữ</b><small></small></div></li>
-              </ol>
-              <div id="wf-preview" class="wf-preview" hidden>
-                <video id="wf-pv-video" controls playsinline preload="metadata"></video>
-                <div id="wf-pv-title" class="wf-pv-title"></div>
-              </div>
-              <section id="wfr-panel" class="panel" hidden>
-                <div class="wf-head"><span class="flabel" id="wfr-title">Duyệt phụ đề gốc</span>
-                  <span class="wf-quick"><button id="wfr-undo" class="linkbtn" type="button" disabled>Hoàn tác</button></span>
-                </div>
-                <div class="hint">Sửa lỗi nhận dạng (nhất là lời bài hát hoặc tên riêng) trước khi dịch và lồng tiếng. Bấm số thứ tự để xem đoạn đó ở video phía trên.</div>
-                <div class="wfr-tools">
-                  <input id="wfr-find" class="text-input" type="text" placeholder="Tìm" aria-label="Tìm chữ" autocomplete="off">
-                  <input id="wfr-repl" class="text-input" type="text" placeholder="Thay bằng" aria-label="Thay bằng" autocomplete="off">
-                  <button id="wfr-replace" class="btn secondary small" type="button">Thay tất cả</button>
-                  <input id="wfr-shift" class="text-input" type="number" step="0.1" value="0" aria-label="Dời mốc thời gian (giây)" title="Dời mốc thời gian của mọi dòng (giây, âm là sớm hơn)">
-                  <button id="wfr-shift-btn" class="btn secondary small" type="button">Dời mốc</button>
-                  <button id="wfr-norm" class="btn secondary small" type="button" title="Bỏ khoảng trắng thừa, viết hoa chữ đầu dòng">Chuẩn hoá</button>
-                </div>
-                <div id="wfr-list" class="wfr-list"></div>
-                <div class="set-actions">
-                  <button id="wfr-continue" class="btn" type="button">Tiếp tục dịch và lồng tiếng</button>
-                  <button id="wfr-cancel" class="btn secondary" type="button">Huỷ</button>
-                </div>
-              </section>
-              <div id="wf-error" class="error" role="alert"></div>
-              <div id="wf-result"></div>
-              <section id="wf-history" class="wf-sec" hidden>
-                <h4><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-clock"/></svg> Lịch sử quy trình</h4>
-                <div id="wf-history-list" class="wf-hist"></div>
-              </section>
               </div>
 
               <div id="wf-swap" hidden>
@@ -289,6 +296,7 @@
   <script src="js/templates/editor-panel.js"></script>
   <script src="js/shared/core.js"></script>
   <script src="js/shared/api.js"></script>
+  <script src="js/shared/pipeline-strip.js"></script>
   <script src="js/shared/settings/core.js"></script>
   <script src="js/shared/settings/voices.js"></script>
   <script src="js/shared/settings/substyle.js"></script>

@@ -213,13 +213,6 @@ function renderTools() {
 }
 
 // ---------- Quy trình chuẩn: dải 9 công đoạn + video đang theo dõi + hàng đợi ----------
-// Tên ngắn cho dải công đoạn (khoá khớp STAGES ở backend/services/pipeline.py; khoá lạ thì dùng nhãn của server)
-const OV_STAGE_SHORT = {
-  download: ["Tải về", "ui-download"], transcript: ["Lời gốc", "ui-captions"], translate: ["Dịch", "ui-globe"],
-  voice: ["Lồng tiếng", "ui-mic"], render: ["Dựng video", "ui-film"], edit: ["Chỉnh sửa", "ui-scissors"],
-  qc: ["Kiểm tra", "ui-eye"], cover: ["Ảnh bìa", "ui-image"], publish: ["Gửi Studio", "ui-upload"],
-};
-const OV_STATE_TEXT = { done: "Hoàn thành", running: "Đang xử lý", pending: "Chờ xử lý", failed: "Lỗi", stale: "Cần làm lại", off: "Không dùng" };
 const OV_FLOW_TEXT = { none: "Chưa xử lý", running: "Đang xử lý", paused: "Tạm dừng", done: "Hoàn thành", error: "Lỗi" };
 const ovFlow = (i) => (i.flow && i.flow.status) || "none";
 
@@ -247,24 +240,7 @@ async function ovLoadStages() {
 }
 
 function renderPipeline() {
-  const box = $("ov-pipeline");
-  box.textContent = "";
-  const stages = ov.stages || Object.keys(OV_STAGE_SHORT).map((key) => ({ key, label: OV_STAGE_SHORT[key][0], state: "pending" }));
-  stages.forEach((s, n) => {
-    const [name, icon] = OV_STAGE_SHORT[s.key] || [s.label, "ui-flow"];
-    const li = document.createElement("li");
-    li.className = "pipe-step";
-    li.dataset.state = s.state;
-    const badge = document.createElement("span");
-    badge.className = "pipe-ico";
-    badge.appendChild(iconEl(s.state === "done" ? "ui-check" : s.state === "failed" ? "ui-alert" : icon));
-    const t = document.createElement("span");
-    t.className = "pipe-t";
-    t.append(ovText("b", `${n + 1}. ${name}`), ovText("small", OV_STATE_TEXT[s.state] || s.state));
-    li.title = s.label + (s.error ? ": " + s.error : "");
-    li.append(badge, t);
-    box.appendChild(li);
-  });
+  renderPipelineStrip($("ov-pipeline"), ov.stages);
 }
 
 function renderCurrent() {
@@ -312,7 +288,7 @@ function renderCurrent() {
   for (const s of ov.stages || []) {
     const li = document.createElement("li");
     li.dataset.state = s.state;
-    li.append(ovText("span", s.label), ovText("small", OV_STATE_TEXT[s.state] || s.state));
+    li.append(ovText("span", s.label), ovText("small", PIPE_STATE_TEXT[s.state] || s.state));
     steps.appendChild(li);
   }
 }

@@ -152,6 +152,36 @@ function wfqRender() {
   }
   $("wfq-pick").disabled = $("wfq-clear").disabled = wf.busy;
   wfSyncRunLabel();
+  wfPipelineRefresh();
+}
+
+// Dải công đoạn trên đầu trang: theo dõi video đang chạy, không có thì video đã tick đầu tiên, rồi video mới nhất của Kho.
+// Công đoạn lấy từ server (quy trình chuẩn); chỉ hỏi lại khi đổi video/dấu quy trình, hoặc mỗi lần đọc Kho khi đang chạy.
+const wfPipe = { sig: "", seq: 0 };
+async function wfPipelineRefresh() {
+  const box = $("wf-pipeline");
+  const note = $("wf-pipe-focus");
+  const running = wfq.items.find((i) => wfqState(i) === "running");
+  const picked = running ? null : wfqPending()[0];
+  const item = running || picked || wfq.items[0];
+  if (!item) {
+    wfPipe.sig = "";
+    renderPipelineStrip(box, null);
+    note.textContent = "Chọn một video trong Kho để xem các công đoạn của nó.";
+    return;
+  }
+  const sig = `${item.id}|${wfqState(item)}|${(item.flow && item.flow.job_id) || ""}`;
+  if (sig === wfPipe.sig && !running) return;
+  wfPipe.sig = sig;
+  const seq = ++wfPipe.seq;
+  note.textContent = `${running ? "Đang chạy" : picked ? "Video đã chọn" : "Video mới nhất trong Kho"}: ${item.title || "(Không có tiêu đề)"}`;
+  let stages = null;
+  try {
+    const res = await fetch(`/api/library/${encodeURIComponent(item.id)}/stages`);
+    const d = await jsonOrEmpty(res);
+    if (res.ok) stages = d.stages;
+  } catch {}
+  if (seq === wfPipe.seq) renderPipelineStrip(box, stages);
 }
 
 // Đọc lại Kho (dấu quy trình do server giữ). Còn video đang chạy thì tự đọc lại sau vài giây để dấu luôn mới.
