@@ -245,5 +245,51 @@ class MarkJobResultTest(LibraryCase):
         self.assertEqual([st[k]["state"] for k in ("translate", "voice", "render", "qc")], ["pending"] * 4)
 
 
+class StagesRouteTest(LibraryCase):
+    def setUp(self):
+        super().setUp()
+        self._wf_dir = tempfile.TemporaryDirectory()
+        self._wf = mock.patch.object(workflows, "WORKFLOWS_FILE", Path(self._wf_dir.name) / "wf.json")
+        self._wf.start()
+        self.wf_id = workflows.create("Quy trình A", WorkflowOptions(langs=["vi"]), [], 5, None)["workflows"][0]["id"]
+
+    def tearDown(self):
+        self._wf.stop()
+        self._wf_dir.cleanup()
+        super().tearDown()
+
+    def _get(self, **kw):
+        import asyncio
+        from backend.routes import library as routes
+        return asyncio.run(routes.api_library_stages("a1", **{"workflow": None, **kw}))
+
+    def test_lookup_by_id_and_by_name(self):
+        by_id = workflows.lookup(wf_id=self.wf_id)
+        by_name = workflows.lookup(name="Quy trình A")
+        self.assertEqual(by_id, by_name)
+        self.assertEqual(by_id["options"], WorkflowOptions(langs=["vi"]).model_dump())
+        self.assertIsNone(workflows.lookup(name="Không có"))
+        self.assertIsNone(workflows.lookup(wf_id="khong-co"))
+
+    def test_route_uses_the_workflow_that_processed_the_item(self):
+        lib.set_flow("a1", "done", job_id="j1", by="Quy trình A")
+        d = self._get()
+        self.assertEqual((d["workflow"], d["workflow_name"]), (self.wf_id, "Quy trình A"))
+        self.assertIn("transcript", d["next"])
+        self.assertEqual({s["key"]: s["state"] for s in d["stages"]}["edit"], "off")
+
+    def test_route_without_any_workflow_reports_only_recorded(self):
+        d = self._get()
+        self.assertEqual((d["workflow"], d["next"]), (None, None))
+        self.assertNotIn("off", {s["state"] for s in d["stages"]})
+
+    def test_route_explicit_workflow_and_unknown_workflow(self):
+        from fastapi import HTTPException
+        self.assertEqual(self._get(workflow=self.wf_id)["workflow"], self.wf_id)
+        with self.assertRaises(HTTPException) as cm:
+            self._get(workflow="khong-co")
+        self.assertEqual(cm.exception.status_code, 404)
+
+
 if __name__ == "__main__":
     unittest.main()

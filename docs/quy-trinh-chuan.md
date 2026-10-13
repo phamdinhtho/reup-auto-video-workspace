@@ -55,11 +55,18 @@ quên cập nhật.
 Ví dụ: đổi giọng nam/nữ → `voice`, `render`, `edit`, `qc`, `publish` thành `stale`; `transcript` và `translate` vẫn
 `done` nên lời gốc và bản dịch được dùng lại, không nhận dạng hay dịch lại.
 
+## Xem trên giao diện
+
+Tab **Kho**, bấm một video gốc để mở hộp xem video: mục **Các bước xử lý** liệt kê công đoạn (chỉ những bước áp dụng
+với quy trình đã xử lý video đó), trạng thái từng bước, thông báo lỗi nếu có, và nút **Chạy lại từ bước này**
+(có hỏi xác nhận; không hiện khi video đang chạy). Thành phẩm và video chưa qua quy trình nào thì không hiện mục này.
+Danh sách lấy hết từ backend nên thêm công đoạn mới ở `pipeline.py` là tự hiện, không sửa giao diện.
+
 ## API
 
 | Endpoint | Việc |
 |---|---|
-| `GET /api/library/{id}/stages?workflow=<mã quy trình>` | Danh sách công đoạn kèm trạng thái. Có `workflow` thì tính theo tuỳ chọn của quy trình đó (`done`/`stale`/…) và trả `next`: các công đoạn sẽ chạy; không có thì chỉ báo điều đã ghi nhận |
+| `GET /api/library/{id}/stages?workflow=<mã quy trình>` | Danh sách công đoạn kèm trạng thái. Có `workflow` thì tính theo tuỳ chọn của quy trình đó (`done`/`stale`/…) và trả `next`: các công đoạn sẽ chạy; không truyền thì dùng quy trình đã xử lý mục này (tên ở dấu `flow.by`); không tìm ra thì chỉ báo điều đã ghi nhận |
 | `POST /api/library/{id}/stages/{key}/rerun` | Bắt công đoạn `key` và mọi công đoạn sau nó làm lại: xoá trạng thái và kết quả đã lưu của chúng (lời gốc, bản dịch), đặt mục về "chưa xử lý" để quy trình nhặt lại. Công đoạn trước giữ nguyên. 409 khi video đang chạy |
 
 ## Thêm một công đoạn
@@ -79,5 +86,4 @@ Mã công đoạn đã lưu trong chỉ mục thì **không đổi tên**.
 
 - `voice`, `render`, `edit` chưa lưu kết quả trung gian để dùng lại: chạy lại từ `voice` hiện vẫn đọc giọng lại từ đầu
   (nhưng không nhận dạng và không dịch lại). Đây là bước tiếp theo, làm lần lượt từng công đoạn.
-- Giao diện chưa hiện danh sách công đoạn; hiện dùng qua API ở trên.
 - Luồng chạy tay ở tab Quy trình (`flow.js`) chưa ghi trạng thái công đoạn, mới chỉ quy trình theo lịch.

@@ -945,6 +945,13 @@ button.lib-stat:hover { border-color: var(--border-strong); background: var(--su
 .lib-missing, .lib-job .lj-state.lib-missing { color: var(--error-text); }
 .vcard .tb .no-thumb-lib { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #aaa; font-size: 12px; }
 .lp-video { display: block; width: 100%; max-height: 70vh; background: #000; border-radius: 10px; }
+.lp-stages { margin-top: 16px; }
+.lp-stages h4 { margin: 0 0 4px; font-size: 14.5px; }
+.lp-stages .hint { margin: 0 0 8px; }
+.lp-stages ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.lp-stages li { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 10px; font-size: 14px; }
+.lp-stages .ls-name { flex: 1; min-width: 0; }
+.lp-stages .ls-err { flex-basis: 100%; font-size: 12.5px; color: var(--error-text); }
 #lib-folder { margin-top: 18px; }
 .lib-groups { display: flex; flex-direction: column; gap: 18px; margin-top: 16px; }
 .lib-plat { border: 0; background: none; padding: 0; margin: 0; }

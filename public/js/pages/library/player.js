@@ -47,6 +47,7 @@ function openPlayer(i) {
   lpVideo.src = `/api/library/${i.id}/file`;
   player.showModal();
   lpVideo.play().catch(() => {});
+  loadStages(i);
 }
 
 function closePlayer() {

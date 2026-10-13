@@ -212,18 +212,22 @@ async def api_library_edit_reset(item_id: str):
 @router.get("/api/library/{item_id}/stages")
 async def api_library_stages(item_id: str, workflow: str | None = Query(None, max_length=64)):
     """Các công đoạn của quy trình chuẩn cho một mục (services/pipeline.py) kèm trạng thái. Có `workflow` (mã quy trình
-    theo lịch) thì tính theo tuỳ chọn của quy trình đó: done / stale (cần làm lại) / pending / failed / off; không có
-    thì chỉ báo điều đã ghi nhận."""
+    theo lịch) thì tính theo tuỳ chọn của quy trình đó: done / stale (cần làm lại) / pending / failed / off. Không truyền
+    thì dùng quy trình đã xử lý mục này (tên ghi ở dấu `flow.by`); không tìm ra thì chỉ báo điều đã ghi nhận."""
     lib.require_library()
     item = lib.get_item(item_id)
     if not item:
         raise HTTPException(404, "Không tìm thấy mục trong kho")
-    options = None
     if workflow:
-        options = workflows.get_options(workflow)
-        if options is None:
+        found = workflows.lookup(wf_id=workflow)
+        if found is None:
             raise HTTPException(404, "Không tìm thấy quy trình")
-    return {"workflow": workflow, "stages": pipeline.describe(item, options),
+    else:
+        by = (item.get("flow") or {}).get("by")
+        found = workflows.lookup(name=by) if by else None
+    options = found["options"] if found else None
+    return {"workflow": found["id"] if found else None, "workflow_name": found["name"] if found else None,
+            "stages": pipeline.describe(item, options),
             "next": pipeline.next_runs(item, options) if options is not None else None}
 
 

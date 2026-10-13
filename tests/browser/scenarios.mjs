@@ -284,6 +284,17 @@ const library = {
           link: $('lp-open').getAttribute('href'), src: lpVideo.getAttribute('src'), platform: player.dataset.platform };
         closePlayer(); await wait(100); out.closed = { open: player.open, src: lpVideo.getAttribute('src'), item: lp.item };
         const missing = { ...item, missing: true }; openPlayer(missing); await wait(50); out.missingOpens = player.open; return out;`)],
+    ["stages", libRun(`const out = {};
+        const read = () => ({ hidden: $('lp-stages').hidden, note: $('lp-stages-note').textContent.slice(0, 40),
+          rows: all('#lp-stages-list li').map((li) => li.querySelector('.ls-name').textContent + ':' + li.querySelector('.flow-badge').dataset.state + ':' + li.querySelectorAll('button').length) });
+        // it06 có dấu "đang chạy" nhưng server tự gỡ khi khởi động (tác vụ không còn), nên giả lập bằng bản sao của it02
+        const base = (id) => lib.items.find((i) => i.id === id);
+        const cases = { it02: base('it02'), it01: base('it01'), it05: base('it05'),
+          running: { ...base('it02'), flow: { status: 'running', by: 'Quy trình A', langs: [] } } };
+        for (const [name, item] of Object.entries(cases)) {
+          openPlayer(item); await wait(500); out[name] = read(); closePlayer(); await wait(50);
+        }
+        return out;`)],
     ["studio-retry-note", libRun(`const base = { status: 'error', error: 'Studio trả mã 500', page: 'pagethu', targets: ['facebook'], dang: {} };
         const at = Date.UTC(2026, 9, 12, 3, 5) / 1000;
         const note = (p) => studioRetryNote({ ...base, ...p });
@@ -302,7 +313,7 @@ const library = {
         out.rowErr = addResultRow({ url: 'https://x.y/z', status: 'error', error: 'Lỗi thử' }).textContent; return out;`)],
     ["functions", libRun(`const names = ['loadLibrary','fillSelect','renderFilters','visibleItems','renderStats','setTab','renderJobs','itemMeta','summaryOf','groupDetails',
         'renderLibrary','buildCard','studioBadge','sendToStudio','loadStudioPick','itemDownloadHref','downloadItem','deleteItem','openPlayer','closePlayer',
-        'updateSelectBar','setLibSelected','mediaToolPost','clearLibSelection','parseLinks','addResultRow','addLinks'];
+        'updateSelectBar','setLibSelected','mediaToolPost','clearLibSelection','parseLinks','addResultRow','addLinks','loadStages','rerunStage'];
         const out = {}; for (const n of names) out[n] = exists(n); return out;`)],
   ],
 };

@@ -650,17 +650,23 @@ def run_now(wf_id: str, trigger: str = "manual") -> dict:
     return _public_run(run)
 
 
-def get_options(wf_id: str) -> dict | None:
-    """Tuỳ chọn đã lưu của một quy trình theo lịch, đủ mọi trường (cùng dạng với lúc ghi nhận công đoạn, để chữ ký
-    của quy trình chuẩn so khớp được); None nếu không có quy trình đó."""
+def lookup(wf_id: str | None = None, name: str | None = None) -> dict | None:
+    """Quy trình theo lịch theo mã hoặc theo tên (trùng tên thì lấy cái đầu): {"id", "name", "options"} với options đủ mọi
+    trường (cùng dạng với lúc ghi nhận công đoạn, để chữ ký của quy trình chuẩn so khớp được); None nếu không có."""
     with _lock:
-        w = next((x for x in _load() if x.get("id") == wf_id), None)
+        w = next((x for x in _load() if (wf_id and x.get("id") == wf_id) or (not wf_id and name and x.get("name") == name)), None)
     if w is None:
         return None
     try:
-        return WorkflowOptions(**(w.get("options") or {})).model_dump()
+        options = WorkflowOptions(**(w.get("options") or {})).model_dump()
     except Exception:
         return None
+    return {"id": w["id"], "name": w.get("name") or "", "options": options}
+
+
+def get_options(wf_id: str) -> dict | None:
+    found = lookup(wf_id)
+    return found["options"] if found else None
 
 
 def cancel_run(wf_id: str) -> bool:

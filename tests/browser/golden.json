@@ -3539,6 +3539,7 @@
         "RelativeOrientationSensor",
         "SETTINGS_DEFAULT",
         "SETTINGS_KEY",
+        "STAGE_BADGE",
         "STATE_ICONS",
         "STATUS_FILTERS",
         "STUDIO_AUTO_MAX",
@@ -3700,6 +3701,7 @@
         "loadGenres",
         "loadLibrary",
         "loadSettings",
+        "loadStages",
         "loadStudioPick",
         "logoEl",
         "lp",
@@ -3733,6 +3735,7 @@
         "renderLibrary",
         "renderStats",
         "renderSubPreview",
+        "rerunStage",
         "saveChannel",
         "saveSettings",
         "scoped",
@@ -3826,6 +3829,9 @@
         "lp-meta",
         "lp-open",
         "lp-platform",
+        "lp-stages",
+        "lp-stages-list",
+        "lp-stages-note",
         "lp-title",
         "lp-video",
         "lt-close",
@@ -3893,7 +3899,7 @@
         "toast",
         "typed-confirm"
       ],
-      "elements": 514,
+      "elements": 518,
       "buttons": 51,
       "title": "Kho · ClipNest"
     },
@@ -6112,6 +6118,45 @@
         },
         "errors": []
       },
+      "stages": {
+        "value": {
+          "it02": {
+            "hidden": false,
+            "note": "Theo quy trình «Quy trình A». Chạy lại t",
+            "rows": [
+              "Tải về Kho:done:0",
+              "Lời gốc (phụ đề / nhận dạng giọng):none:1",
+              "Dịch:none:1",
+              "Lồng tiếng và trộn âm:none:1",
+              "Dựng video:none:1",
+              "Kiểm tra thành phẩm:none:1"
+            ]
+          },
+          "it01": {
+            "hidden": true,
+            "note": "",
+            "rows": []
+          },
+          "it05": {
+            "hidden": true,
+            "note": "",
+            "rows": []
+          },
+          "running": {
+            "hidden": false,
+            "note": "Theo quy trình «Quy trình A». Chạy lại t",
+            "rows": [
+              "Tải về Kho:done:0",
+              "Lời gốc (phụ đề / nhận dạng giọng):none:0",
+              "Dịch:none:0",
+              "Lồng tiếng và trộn âm:none:0",
+              "Dựng video:none:0",
+              "Kiểm tra thành phẩm:none:0"
+            ]
+          }
+        },
+        "errors": []
+      },
       "studio-retry-note": {
         "value": {
           "fresh": "Sẽ tự gửi lại khi Studio chạy.",
@@ -6181,7 +6226,9 @@
           "clearLibSelection": true,
           "parseLinks": true,
           "addResultRow": true,
-          "addLinks": true
+          "addLinks": true,
+          "loadStages": true,
+          "rerunStage": true
         },
         "errors": []
       }
