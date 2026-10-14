@@ -241,6 +241,17 @@ Link tải của CDN nằm ở domain khác nên trình duyệt bỏ qua thuộc
 - Khám phá và Kênh đã lưu chỉ có tiêu đề, thời lượng nên không có sẵn độ phân giải: mở một video rồi bấm "Độ phân giải & fps" (`POST /api/quality`, một lần phân tích cho video đó, không đăng ký mã tải).
 - Giới hạn fps (mặc định không giới hạn, đặt bằng biến môi trường): `MAX_FPS` cho tab Tải video và quy trình, `LIBRARY_MAX_FPS` riêng cho việc lưu vào Kho (ví dụ `LIBRARY_MAX_FPS=30` để Kho không giữ bản 60 fps). Đây là mức **ưu tiên**: chọn bản cao nhất không vượt mức; video không có bản nào đủ thấp thì vẫn lấy bản tốt nhất còn lại và báo `fps_over` (giao diện ghi chú). Không mã hoá lại để hạ fps.
 
+## Bilibili qua snapwc.com (ưu tiên)
+
+- Với Bilibili, AutoReup ưu tiên lấy video qua dịch vụ ngoài **snapwc.com**: app mở một cửa sổ Edge/Chrome riêng (ngoài màn hình), dán link rồi nhận một file mp4 H.264 + AAC gộp sẵn. Đã đo: video 8 phút, 64 MB trong ~60 giây, 720×1280, đủ độ dài; trong khi tải trực tiếp bị CDN cắt/ghìm.
+- Nếu luồng trực tiếp có chất lượng 1080 (cạnh ngắn, ví dụ 1080×1920) thì thử nó trước tối đa `LIBRARY_DIRECT_WAIT` giây (mặc định 75; tăng nếu bạn muốn ưu tiên 1080 hơn tốc độ), không kịp thì chuyển sang snapwc, cuối cùng mới tải trực tiếp kiên nhẫn.
+- snapwc chỉ đưa "Original MP4" (với khách chưa đăng nhập là 720p); app chọn dòng có 1080 nếu dịch vụ có. Link video bạn lưu được gửi cho dịch vụ này; dịch vụ có thể bật captcha hoặc đổi giao diện, khi đó app tự quay về tải trực tiếp.
+- Công tắc ở **Cài đặt → Tải Bilibili qua snapwc.com**; tắt hẳn bằng `SNAPWC=0`; hiện cửa sổ để xem bằng `SNAPWC_SHOW=1`; chọn trình duyệt bằng `CHROME_PATH`.
+
+## Giới hạn 1080p theo cạnh ngắn
+
+Giới hạn 1080p tính theo cạnh ngắn của khung hình, nên video dọc 1080×1920 được lấy đủ (trước đây bị loại vì cao 1920 và rơi xuống 852p). `max_height`/`download_height` của `/api/analyze` là cạnh ngắn.
+
 ## Tốc độ lưu vào Kho
 
 - Một video dùng lại **một kết nối** cho cả file và xin đoạn lớn dần khi nền tảng không cắt kết nối (file 30 MB: 6,2 giây xuống ~1,5 giây trên CDN thử). Nền tảng hay cắt (Bilibili) vẫn nối tiếp từng đoạn nhỏ như cũ.

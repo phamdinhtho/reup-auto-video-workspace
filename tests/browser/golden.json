@@ -327,6 +327,7 @@
         "loadEditStatus",
         "loadGenres",
         "loadSettings",
+        "loadSnapwc",
         "loadVoiceCatalog",
         "loginSupported",
         "loginTimer",
@@ -372,6 +373,7 @@
         "renderQueue",
         "renderRecent",
         "renderRunning",
+        "renderSnapwc",
         "renderStats",
         "renderSubPreview",
         "renderSystem",
@@ -495,6 +497,8 @@
         "ss-size",
         "ss-size-l",
         "st-title",
+        "sw-snap",
+        "sw-snap-note",
         "theme-btn",
         "toast",
         "top-q",
@@ -502,7 +506,7 @@
         "top-status",
         "top-status-t"
       ],
-      "elements": 531,
+      "elements": 537,
       "buttons": 11,
       "title": "Tổng quan · AutoReup"
     },
@@ -890,6 +894,7 @@
         "loadGenres",
         "loadLogoPrefs",
         "loadSettings",
+        "loadSnapwc",
         "loadVoiceCatalog",
         "loginSupported",
         "loginTimer",
@@ -928,6 +933,7 @@
         "renderRange",
         "renderRegions",
         "renderRuler",
+        "renderSnapwc",
         "renderSubPreview",
         "renderSwResult",
         "renderTimeline",
@@ -1260,6 +1266,8 @@
         "sw-pbar",
         "sw-result",
         "sw-run",
+        "sw-snap",
+        "sw-snap-note",
         "sw-steps",
         "theme-btn",
         "tl",
@@ -1362,7 +1370,7 @@
         "wfr-title",
         "wfr-undo"
       ],
-      "elements": 1169,
+      "elements": 1175,
       "buttons": 70,
       "title": "Quy trình · AutoReup"
     },
@@ -1690,6 +1698,7 @@
         "loadGenres",
         "loadHistory",
         "loadSettings",
+        "loadSnapwc",
         "loadVoiceCatalog",
         "loginSupported",
         "loginTimer",
@@ -1716,6 +1725,7 @@
         "renderDubResult",
         "renderHistory",
         "renderLogin",
+        "renderSnapwc",
         "renderSubPreview",
         "resetDubBox",
         "resetResultTitle",
@@ -1864,6 +1874,8 @@
         "ss-size",
         "ss-size-l",
         "st-title",
+        "sw-snap",
+        "sw-snap-note",
         "theme-btn",
         "thumb",
         "title",
@@ -1880,7 +1892,7 @@
         "translate-title",
         "url"
       ],
-      "elements": 376,
+      "elements": 382,
       "buttons": 21,
       "title": "Tải video · AutoReup"
     },
@@ -2218,6 +2230,7 @@
         "loadEditStatus",
         "loadGenres",
         "loadSettings",
+        "loadSnapwc",
         "loadSubs",
         "loadVoiceCatalog",
         "loginSupported",
@@ -2250,6 +2263,7 @@
         "renderDiscoverMore",
         "renderGrid",
         "renderLogin",
+        "renderSnapwc",
         "renderSubPreview",
         "renderSubs",
         "renderSuggest",
@@ -2413,6 +2427,8 @@
         "st-srt",
         "st-title",
         "st-vi",
+        "sw-snap",
+        "sw-snap-note",
         "theme-btn",
         "toast",
         "top-q",
@@ -2420,7 +2436,7 @@
         "top-status",
         "top-status-t"
       ],
-      "elements": 380,
+      "elements": 386,
       "buttons": 31,
       "title": "Khám phá · AutoReup"
     },
@@ -2766,6 +2782,7 @@
         "loadGenres",
         "loadProfiles",
         "loadSettings",
+        "loadSnapwc",
         "loadSubs",
         "loadVoiceCatalog",
         "loginSupported",
@@ -2807,6 +2824,7 @@
         "renderProfileFilter",
         "renderProfiles",
         "renderSaved",
+        "renderSnapwc",
         "renderSubPreview",
         "renderSubs",
         "resetRowBtn",
@@ -2988,6 +3006,8 @@
         "st-srt",
         "st-title",
         "st-vi",
+        "sw-snap",
+        "sw-snap-note",
         "theme-btn",
         "toast",
         "top-q",
@@ -2995,7 +3015,7 @@
         "top-status",
         "top-status-t"
       ],
-      "elements": 346,
+      "elements": 352,
       "buttons": 32,
       "title": "Kênh đã lưu · AutoReup"
     },
@@ -3371,6 +3391,7 @@
         "loadGenres",
         "loadLogoPrefs",
         "loadSettings",
+        "loadSnapwc",
         "loadVoiceCatalog",
         "loginSupported",
         "loginTimer",
@@ -3407,6 +3428,7 @@
         "renderRange",
         "renderRegions",
         "renderRuler",
+        "renderSnapwc",
         "renderSubPreview",
         "renderTimeline",
         "resetMedia",
@@ -3634,6 +3656,8 @@
         "ss-size",
         "ss-size-l",
         "st-title",
+        "sw-snap",
+        "sw-snap-note",
         "theme-btn",
         "tl",
         "tl-audio",
@@ -3647,7 +3671,7 @@
         "top-status",
         "top-status-t"
       ],
-      "elements": 507,
+      "elements": 513,
       "buttons": 36,
       "title": "Chỉnh sửa video · AutoReup"
     },
@@ -4003,6 +4027,7 @@
         "loadGenres",
         "loadLibrary",
         "loadSettings",
+        "loadSnapwc",
         "loadStages",
         "loadStudioPick",
         "loadVoiceCatalog",
@@ -4046,6 +4071,7 @@
         "renderJobs",
         "renderLibrary",
         "renderLogin",
+        "renderSnapwc",
         "renderStats",
         "renderSubPreview",
         "rerunStage",
@@ -4217,6 +4243,8 @@
         "ss-size",
         "ss-size-l",
         "st-title",
+        "sw-snap",
+        "sw-snap-note",
         "tc-cancel",
         "tc-expected",
         "tc-input",
@@ -4231,7 +4259,7 @@
         "top-status-t",
         "typed-confirm"
       ],
-      "elements": 551,
+      "elements": 557,
       "buttons": 52,
       "title": "Kho · AutoReup"
     },
@@ -4564,6 +4592,7 @@
         "loadEditStatus",
         "loadGenres",
         "loadSettings",
+        "loadSnapwc",
         "loadVoiceCatalog",
         "loginSupported",
         "loginTimer",
@@ -4591,6 +4620,7 @@
         "renderHistory",
         "renderLogin",
         "renderSchedule",
+        "renderSnapwc",
         "renderStatus",
         "renderSubPreview",
         "saveChannel",
@@ -4748,6 +4778,8 @@
         "ss-size",
         "ss-size-l",
         "st-title",
+        "sw-snap",
+        "sw-snap-note",
         "theme-btn",
         "toast",
         "top-q",
@@ -4759,7 +4791,7 @@
         "wa-new",
         "wa-warn"
       ],
-      "elements": 324,
+      "elements": 330,
       "buttons": 13,
       "title": "Lịch · AutoReup"
     },
@@ -5108,6 +5140,7 @@
         "loadEditStatus",
         "loadGenres",
         "loadSettings",
+        "loadSnapwc",
         "loadVoiceCatalog",
         "loginSupported",
         "loginTimer",
@@ -5131,6 +5164,7 @@
         "refreshVoiceUIs",
         "renderCookies",
         "renderLogin",
+        "renderSnapwc",
         "renderSubPreview",
         "saveChannel",
         "saveSettings",
@@ -5253,6 +5287,8 @@
         "ss-size",
         "ss-size-l",
         "st-title",
+        "sw-snap",
+        "sw-snap-note",
         "theme-btn",
         "toast",
         "top-q",
@@ -5260,7 +5296,7 @@
         "top-status",
         "top-status-t"
       ],
-      "elements": 251,
+      "elements": 257,
       "buttons": 15,
       "title": "AI dịch · AutoReup"
     }
@@ -7065,7 +7101,7 @@
       "open": {
         "value": {
           "open": true,
-          "state": 1450839517,
+          "state": -1686965338,
           "langs": [
             "1 · Tiếng Việt",
             "2 · Tiếng Anh",
@@ -7330,7 +7366,7 @@
             }
           },
           "hash": 1200610600,
-          "form": 1450839517
+          "form": -1686965338
         },
         "errors": []
       },

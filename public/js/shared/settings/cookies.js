@@ -62,7 +62,47 @@ function renderCookies(d) {
   }
 }
 
+/* ----- Tải Bilibili qua snapwc.com: công tắc + trạng thái ----- */
+function renderSnapwc(s) {
+  const box = $("sw-snap");
+  if (!box) return;
+  box.checked = !!s.enabled;
+  box.disabled = !s.env_enabled || !s.browser;
+  const bits = [];
+  if (!s.env_enabled) bits.push("Đang tắt bằng biến môi trường SNAPWC=0.");
+  else if (!s.browser) bits.push("Không tìm thấy Edge hoặc Chrome trên máy.");
+  if (s.cooldown_seconds > 0) bits.push(`Tạm nghỉ ${Math.ceil(s.cooldown_seconds / 60)} phút vì dịch vụ vừa lỗi liên tiếp.`);
+  if (s.last_error) bits.push("Lỗi gần nhất: " + s.last_error);
+  $("sw-snap-note").textContent = bits.join(" ");
+}
+
+async function loadSnapwc() {
+  if (!$("sw-snap")) return;
+  try {
+    const res = await fetch("/api/snapwc");
+    if (!res.ok) throw new Error();
+    renderSnapwc(await res.json());
+  } catch {
+    $("sw-snap-note").textContent = "";
+  }
+}
+
+$("sw-snap")?.addEventListener("change", async (e) => {
+  const on = e.target.checked;
+  try {
+    const res = await fetch("/api/snapwc", {
+      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled: on }),
+    });
+    if (!res.ok) throw new Error();
+    renderSnapwc(await res.json());
+  } catch {
+    e.target.checked = !on;
+    $("sw-snap-note").textContent = "Không đổi được cài đặt.";
+  }
+});
+
 async function loadCookies() {
+  loadSnapwc();
   try {
     const [res, lg] = await Promise.all([fetch("/api/cookies"), fetch("/api/cookies/login").catch(() => null)]);
     if (!res.ok) throw new Error();

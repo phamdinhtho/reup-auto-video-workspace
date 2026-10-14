@@ -36,13 +36,13 @@ class FakeYDL:
 
 class FormatSelectorTest(unittest.TestCase):
     def test_no_limit_keeps_old_selector(self):
-        self.assertEqual(analyze._format_selector(0), "b[height<=?1080][ext=mp4]/b[height<=?1080]")
+        self.assertEqual(analyze._format_selector(0), "b[height<=?1080][ext=mp4]/b[height<=?1080]/b")
 
     def test_limit_is_tried_first_then_falls_back(self):
         sel = analyze._format_selector(30).split("/")
         self.assertEqual(sel[0], "b[height<=?1080][fps<=?30][ext=mp4]")
         self.assertEqual(sel[1], "b[height<=?1080][fps<=?30]")
-        self.assertEqual(sel[-1], "b[height<=?1080]")          # không có bản đủ thấp thì vẫn lấy được bản tốt nhất
+        self.assertEqual(sel[-2:], ["b[height<=?1080]", "b"])   # không có bản đủ thấp thì vẫn lấy được bản tốt nhất
 
     def test_fps_rounds_ntsc_and_ignores_unknown(self):
         self.assertEqual((analyze._fps(29.97), analyze._fps(59.94), analyze._fps(None), analyze._fps(0)), (30, 60, None, None))
@@ -65,6 +65,46 @@ class PickSplitTest(unittest.TestCase):
         info = self._info(_fmt(1080, 60), _fmt(720, 60))
         v = analyze._pick_split(info, 30)["video"]
         self.assertEqual((v["height"], v["fps"]), (1080, 60))
+
+
+class ShortSideTest(unittest.TestCase):
+    """Giới hạn 1080p tính theo cạnh NGẮN: video dọc 1080×1920 (cao 1920) phải được chọn, không rơi xuống 852p."""
+
+    @staticmethod
+    def _v(w, h, url, ext="mp4", acodec="none", tbr=None):
+        return {**_fmt(h, 30, url=url, ext=ext, acodec=acodec), "width": w, "tbr": tbr or h}
+
+    def test_vertical_1080x1920_is_picked_for_split_streams_and_reported_as_1080p(self):
+        info = {"formats": [self._v(360, 640, "https://cdn/360"), self._v(480, 852, "https://cdn/480"),
+                            self._v(720, 1280, "https://cdn/720"), self._v(1080, 1920, "https://cdn/1080"), AUDIO]}
+        split = analyze._pick_split(info, 0)
+        self.assertEqual((split["video"]["url"], split["video"]["short"], split["video"]["height"]), ("https://cdn/1080", 1080, 1920))
+        self.assertEqual([a["short"] for a in split["alternates"]["video"]], [720, 480, 360])
+
+    def test_landscape_above_1080_is_excluded_but_vertical_1080_is_not(self):
+        info = {"formats": [self._v(1920, 1080, "https://cdn/land"), self._v(2560, 1440, "https://cdn/2k"),
+                            self._v(1080, 1920, "https://cdn/vert"), AUDIO]}
+        split = analyze._pick_split(info, 0)
+        self.assertEqual(split["video"]["url"], "https://cdn/vert")        # cùng cạnh ngắn 1080 (hiếm trong một video): cao hơn thắng
+        picks = {f["url"] for f in [split["video"], *split["alternates"]["video"]]}
+        self.assertNotIn("https://cdn/2k", picks)                          # cạnh ngắn 1440 vượt giới hạn
+
+    def test_combined_vertical_formats_use_short_side_and_report_it(self):
+        def comb(w, h, url, tbr):
+            return {"url": url, "width": w, "height": h, "ext": "mp4", "protocol": "https", "vcodec": "avc1", "acodec": "mp4a", "fps": 30, "tbr": tbr}
+
+        info = {"title": "t", "url": "https://cdn/576", "ext": "mp4", "protocol": "https", "height": 1024, "width": 576, "fps": 30,
+                "formats": [comb(576, 1024, "https://cdn/576", 900), comb(1080, 1920, "https://cdn/1080", 3000)]}
+        FakeYDL.info = info
+        with mock.patch.object(analyze.yt_dlp, "YoutubeDL", FakeYDL):
+            d = analyze.analyze_video("https://www.tiktok.com/@u/video/1", "TikTok", 0)
+        self.assertEqual((d["direct_url"], d["download_height"], d["max_height"], d["capped"]), ("https://cdn/1080", 1080, 1080, False))
+        self.assertEqual([a["url"] for a in d["direct_alternates"]], ["https://cdn/576"])
+
+    def test_pick_direct_ignores_hls_and_video_only(self):
+        info = {"formats": [{"url": "https://cdn/hls", "protocol": "m3u8_native", "vcodec": "avc1", "acodec": "mp4a", "height": 1080},
+                            {"url": "https://cdn/v", "protocol": "https", "vcodec": "avc1", "acodec": "none", "height": 1080}]}
+        self.assertIsNone(analyze._pick_direct(info, 0))
 
 
 class AlternatesTest(unittest.TestCase):
@@ -134,8 +174,13 @@ class AnalyzeVideoTest(unittest.TestCase):
         self.assertIn("[fps<=?30]", FakeYDL.last_opts["format"])
 
     def test_flags_when_selected_fps_exceeds_limit(self):
-        d = self._run(self._combined(fps=60), 30)       # yt-dlp buộc lấy bản 60 fps vì không còn bản nào thấp hơn
+        only60 = [_fmt(1080, 60, acodec="mp4a"), _fmt(720, 60, acodec="mp4a")]      # không có bản nào ≤ 30 fps
+        d = self._run(self._combined(fps=60, formats=only60), 30)
         self.assertEqual((d["download_fps"], d["fps_over"]), (60, True))
+
+    def test_picker_enforces_fps_limit_itself_even_if_ytdlp_chose_the_60fps_one(self):
+        d = self._run(self._combined(fps=60), 30)       # yt-dlp trả bản 60 fps nhưng có bản 720p30
+        self.assertEqual((d["download_height"], d["download_fps"], d["fps_over"]), (720, 30, False))
 
     def test_no_limit_means_no_flag(self):
         d = self._run(self._combined(fps=60), 0)

@@ -15,6 +15,7 @@ from backend.routes.jobs import router as jobs_router
 from backend.routes.library import router as library_router
 from backend.routes.profiles import router as profiles_router
 from backend.routes.schedule import router as schedule_router
+from backend.routes.snapwc import router as snapwc_router
 from backend.routes.studio import router as studio_router
 from backend.routes.stt import router as stt_router
 from backend.routes.subtitles import router as subtitles_router
@@ -54,6 +55,7 @@ app.include_router(jobs_router)
 app.include_router(library_router)
 app.include_router(profiles_router)
 app.include_router(schedule_router)
+app.include_router(snapwc_router)
 app.include_router(studio_router)
 app.include_router(stt_router)
 app.include_router(subtitles_router)

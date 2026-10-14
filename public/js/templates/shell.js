@@ -175,6 +175,13 @@
     </section>
 
     <section class="set-sec">
+      <h4>Tải Bilibili qua snapwc.com</h4>
+      <div class="hint">Bilibili hay ghìm hoặc cắt luồng tải trực tiếp. Khi bật, AutoReup dùng dịch vụ ngoài snapwc.com (qua một cửa sổ trình duyệt riêng) để lấy một file mp4 gộp sẵn hình và tiếng; bản 1080 trực tiếp vẫn được thử trước nếu có. Link video được gửi cho dịch vụ này. Lỗi hoặc gặp captcha thì tự quay về tải trực tiếp.</div>
+      <label class="check"><input id="sw-snap" type="checkbox"> Ưu tiên tải Bilibili qua snapwc.com</label>
+      <div id="sw-snap-note" class="hint" aria-live="polite"></div>
+    </section>
+
+    <section class="set-sec">
       <h4>Dữ liệu trên máy</h4>
       <div class="hint">Dung lượng, xoá file lồng tiếng/chỉnh sửa, mô hình giọng nói và logo nằm ở tab <a href="library.html">Kho</a>.</div>
     </section>

@@ -110,6 +110,10 @@ class ProfileCreate(BaseModel):
     avatar: str | None = None
 
 
+class SnapwcUpdate(BaseModel):
+    enabled: bool
+
+
 class EditSource(BaseModel):
     kind: Literal["token", "upload", "library"]
     ref: str                                         # token: mã/URL tải đã đăng ký; upload: mã file; library: mã mục trong kho

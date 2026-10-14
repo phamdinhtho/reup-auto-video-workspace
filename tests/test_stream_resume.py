@@ -61,6 +61,15 @@ def _make_server(mode: str, cut: int = 400_000, cuts_left: int = 6, delay: float
             for k, v in extra.items():
                 self.send_header(k, v)
             self.end_headers()
+            if mode == "slow":                       # nhỏ giọt: không đứng yên nhưng chậm
+                try:
+                    for i in range(0, len(body), 32 * 1024):
+                        self.wfile.write(body[i:i + 32 * 1024])
+                        self.wfile.flush()
+                        time.sleep(0.05)
+                except OSError:
+                    pass
+                return
             if mode != "clean" and state["cuts_left"] > 0 and len(body) > cut:
                 state["cuts_left"] -= 1
                 self.wfile.write(body[:cut])        # cắt giữa chừng: Content-Length hứa nhiều hơn số byte gửi
@@ -219,6 +228,46 @@ class StreamResumeTest(unittest.TestCase):
                     srv.server_close()
         self.assertLess(state["requests"], 8)                  # ~3 lần thử thay vì 30
         self.assertLess(time.time() - t0, 10)
+
+    def test_too_slow_stream_is_dropped_when_budget_says_whole_file_cannot_make_it(self):
+        with mock.patch.object(library_save, "BUDGET_CHECK_AFTER", 0.3), mock.patch.object(library_save, "STREAM_CHUNK", 8 * 1024 * 1024):
+            t0 = time.time()
+            with self.assertRaises(library_save._TooSlow):
+                srv, state = _make_server("slow")
+                try:
+                    url = f"http://127.0.0.1:{srv.server_address[1]}/v.mp4"
+                    library_save._download_stream(url, None, self.dest, self.job, 0, 100, 1, None, 0.5)
+                finally:
+                    srv.shutdown()
+                    srv.server_close()
+        self.assertLess(time.time() - t0, 5)                   # bỏ sớm, không tải hết cả file ở tốc độ nhỏ giọt
+
+    def test_budget_does_not_trigger_when_download_is_fast_enough(self):
+        with mock.patch.object(library_save, "BUDGET_CHECK_AFTER", 0.0):
+            size, state = self._run("clean")                   # tải bình thường
+            self.assertEqual(size, len(DATA))
+        srv, state = _make_server("clean")
+        try:
+            url = f"http://127.0.0.1:{srv.server_address[1]}/v.mp4"
+            with mock.patch.object(library_save, "BUDGET_CHECK_AFTER", 0.0):
+                size = library_save._download_stream(url, None, self.dest, self.job, 0, 100, 1, None, 60)
+        finally:
+            srv.shutdown()
+            srv.server_close()
+        self.assertEqual(size, len(DATA))
+
+    def test_deadline_stops_the_attempt_even_if_stream_keeps_trickling(self):
+        with mock.patch.object(library_save, "STREAM_CHUNK", 8 * 1024 * 1024):
+            t0 = time.time()
+            with self.assertRaises(library_save._TooSlow):
+                srv, state = _make_server("slow")
+                try:
+                    url = f"http://127.0.0.1:{srv.server_address[1]}/v.mp4"
+                    library_save._download_stream(url, None, self.dest, self.job, 0, 100, 1, None, None, time.time() + 0.4)
+                finally:
+                    srv.shutdown()
+                    srv.server_close()
+        self.assertLess(time.time() - t0, 4)
 
     def test_cancel_is_honoured(self):
         self.job["cancel"] = True

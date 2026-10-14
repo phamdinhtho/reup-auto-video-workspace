@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import subprocess
 import threading
 import time
 
@@ -17,13 +18,14 @@ import yt_dlp
 from yt_dlp.networking import Request
 from yt_dlp.networking.exceptions import TransportError
 
-from backend.config import BILIBILI_UA, LIBRARY_CONNECTIONS, LIBRARY_MAX_FPS
+from backend.config import BILIBILI_UA, LIBRARY_CONNECTIONS, LIBRARY_DIRECT_WAIT, LIBRARY_MAX_FPS
 from backend.services import library as lib      # LIBRARY_DIR đọc qua lib. để thấy giá trị đã được ghi đè (test)
 from backend.services.analyze import DESCRIPTION_MAX, analyze_or_raise
 from backend.services.library import (
     ACTIVE_STATUSES, _index_lock, _jobs, _jobs_lock, _load_index, _prune_empty_dirs, _rel_for, _safe_name,
     _save_index, find_by_key, public_item, require_library, video_key,
 )
+from backend.services import snapwc
 from backend.services.platforms import detect_platform
 from backend.services.store import new_id
 
@@ -36,6 +38,10 @@ _slots = threading.Semaphore(LIBRARY_PARALLEL)
 
 class _Cancelled(Exception):
     pass
+
+
+class _TooSlow(RuntimeError):
+    """Tốc độ đo được cho thấy cả file sẽ vượt ngân sách thời gian (còn đường khác nhanh hơn để thử)."""
 
 
 def _open(ydl, url: str, headers: dict | None = None):
@@ -64,6 +70,11 @@ def _fetch_thumb(url: str, dest: Path) -> bool:
 STREAM_CHUNK = 4 * 1024 * 1024        # mỗi yêu cầu Range xin tối đa từng này byte: CDN hay cắt kết nối dài (Bilibili ~0,5 MB)
 PARALLEL_MIN_BYTES = 8 * 1024 * 1024  # phần còn lại nhỏ hơn mức này thì một kết nối là đủ
 PARALLEL_NEVER = {"Bilibili"}         # nền tảng đã ghi nhận phạt nặng khi mở nhiều kết nối: luôn một kết nối
+BUDGET_CHECK_AFTER = 8               # giây: sau từng này mới đo tốc độ để so với ngân sách thời gian
+SWITCH_TRIES = 3                     # khi còn đường khác (snapwc), chỉ thử tối đa từng này luồng trực tiếp trước khi chuyển
+DIRECT_DEADLINE = LIBRARY_DIRECT_WAIT  # giây: hạn chót tổng cho lượt thử luồng trực tiếp khi còn đường khác (snapwc)
+DIRECT_BUDGET_MIN = 120              # giây: ngân sách tối thiểu cho một lần tải trực tiếp khi còn đường khác để thử
+DIRECT_BUDGET_FACTOR = 0.35          # ... hoặc từng này nhân thời lượng video, lấy số lớn hơn
 STREAM_SWITCH_STALLS = 2             # luồng đứng yên từng này lần liền (~10 giây) mà còn luồng thay thế thì đổi luồng
 STREAM_CHUNK_MAX = 32 * 1024 * 1024   # đoạn Range lớn dần tới mức này khi CDN không cắt (về STREAM_CHUNK sau mỗi lỗi)
 STREAM_STALL_RETRIES = 30           # số lần thử lại liên tiếp mà không tải thêm được byte nào thì bỏ cuộc (~25 phút kiên nhẫn)
@@ -160,7 +171,7 @@ def _download_parallel(url: str, headers: dict | None, dest: Path, job: dict, lo
 
 
 def _download_stream(url: str, headers: dict | None, dest: Path, job: dict, lo: int, hi: int, connections: int = 1,
-                     max_stalls: int | None = None) -> int:
+                     max_stalls: int | None = None, time_budget: float | None = None, deadline: float | None = None) -> int:
     """Tải một URL CDN về `dest` (file .part), cập nhật job[\"percent\"] trong khoảng lo..hi; trả số byte đã tải.
 
     Tải theo từng đoạn Range (STREAM_CHUNK) và nối tiếp từ chỗ đã tải khi kết nối bị cắt giữa chừng (IncompleteRead,
@@ -170,6 +181,7 @@ def _download_stream(url: str, headers: dict | None, dest: Path, job: dict, lo: 
     done = 0
     parallel_from = None
     max_stalls = STREAM_STALL_RETRIES if max_stalls is None else max_stalls
+    t_first, d_first = None, 0
     total = 0
     stalls = 0
     span = STREAM_CHUNK             # cỡ đoạn Range đang xin
@@ -204,14 +216,24 @@ def _download_stream(url: str, headers: dict | None, dest: Path, job: dict, lo: 
                     while chunk := up.read(STREAM_READ):
                         if job["cancel"]:
                             raise _Cancelled()
+                        if deadline and time.time() > deadline:
+                            raise _TooSlow("Hết thời gian dành cho luồng trực tiếp")
                         f.write(chunk)
                         done += len(chunk)
                         got += len(chunk)
                         if total:
                             job["percent"] = min(hi - 1, lo + round(done * (hi - lo) / total))
+                            if time_budget:       # còn đường khác: nếu cả file sẽ mất quá ngân sách thì bỏ luồng này
+                                now = time.time()
+                                if t_first is None:   # đo từ lúc có byte đầu tiên, không tính độ trễ kết nối
+                                    t_first, d_first = now, done
+                                elif now - t_first >= BUDGET_CHECK_AFTER and done > d_first:
+                                    need = (total - d_first) * (now - t_first) / (done - d_first)
+                                    if need > time_budget:
+                                        raise _TooSlow(f"Tải quá chậm: {(done - d_first) / (now - t_first) / 1024:.0f} KB/s, cả file cần ~{need:.0f}s")
                 finally:
                     up.close()
-            except _Cancelled:
+            except (_Cancelled, _TooSlow):
                 ydl.close()
                 raise
             except Exception as e:
@@ -231,6 +253,8 @@ def _download_stream(url: str, headers: dict | None, dest: Path, job: dict, lo: 
                     raise
                 f.flush()
                 wait = 0.5 if got else min(3 * stalls, STREAM_BACKOFF_MAX)   # còn nhận được dữ liệu thì nối ngay, chỉ nghỉ dài khi đứng yên
+                if deadline and time.time() + wait > deadline:
+                    raise _TooSlow("Hết thời gian dành cho luồng trực tiếp")
                 print(f"Tải luồng bị ngắt ({type(e).__name__}) ở {done} byte, thử lại sau {wait}s (lần {stalls})")
                 _sleep_cancellable(job, wait)
                 continue
@@ -297,14 +321,23 @@ class Lookahead:
         return pre if pre is not None and pre.url == url else None
 
 
-def _download_with_fallback(primary: dict, alternates: list, dl: dict, dest: Path, job: dict, lo: int, hi: int, kw: dict) -> tuple:
+def _download_with_fallback(primary: dict, alternates: list, dl: dict, dest: Path, job: dict, lo: int, hi: int, kw: dict,
+                            last_patient: bool = True, budget: float | None = None, deadline: float | None = None) -> tuple:
     """Tải luồng `primary`; đứng yên quá STREAM_SWITCH_STALLS lần thì thử lần lượt các luồng thay thế (CDN có lúc cắt hẳn
-    một luồng nhưng luồng khác của cùng video vẫn nhanh). Luồng cuối cùng được kiên nhẫn đầy đủ như trước.
-    Trả (số byte, luồng đã dùng)."""
+    một luồng nhưng luồng khác của cùng video vẫn nhanh). Luồng cuối cùng được kiên nhẫn đầy đủ như trước, trừ khi
+    `last_patient` là False (còn đường khác để thử, ví dụ snapwc). Trả (số byte, luồng đã dùng)."""
     options = [primary, *alternates]
+    if not last_patient:
+        options = options[:SWITCH_TRIES]            # còn đường khác (snapwc): đừng mất cả phút thử hết các luồng
     for i, cand in enumerate(options):
         last = i == len(options) - 1
-        extra = dict(kw) if last else {**kw, "max_stalls": STREAM_SWITCH_STALLS}
+        if deadline and time.time() >= deadline:
+            raise _TooSlow("Hết thời gian dành cho luồng trực tiếp")
+        extra = dict(kw) if (last and last_patient) else {**kw, "max_stalls": STREAM_SWITCH_STALLS}
+        if budget and not (last and last_patient):
+            extra["time_budget"] = budget
+        if deadline and not (last and last_patient):
+            extra["deadline"] = deadline
         try:
             return _download_stream(cand["url"], dl.get(cand["url"]), dest, job, lo, hi, **extra), cand
         except _Cancelled:
@@ -312,9 +345,52 @@ def _download_with_fallback(primary: dict, alternates: list, dl: dict, dest: Pat
         except Exception as e:
             if last:
                 raise
-            print(f"Luồng {cand.get('height') or 'tiếng'} bị đứng yên ({type(e).__name__}), đổi sang luồng khác ({i + 1}/{len(options) - 1})")
+            print(f"Luồng {cand.get('short') or cand.get('height') or 'tiếng'} bị đứng yên ({type(e).__name__}), đổi sang luồng khác ({i + 1}/{len(options) - 1})")
             job["percent"] = lo
     raise RuntimeError("Không có luồng nào để tải.")
+
+
+def _via_snapwc(url: str, data: dict, job: dict) -> Path | None:
+    """ƯU TIÊN cho Bilibili: tải một file mp4 gộp sẵn qua snapwc.com (xem services/snapwc.py). Trả đường dẫn file tạm
+    đã kiểm tra, hoặc None khi dịch vụ không dùng được (captcha, đổi giao diện, file cụt...) để quay về tải trực tiếp."""
+    job["status"] = "downloading"
+
+    def progress(pct: float) -> None:
+        job["percent"] = min(99, int(pct))
+
+    try:
+        return snapwc.fetch(url, job, data.get("duration"), progress)
+    except snapwc.SnapError as e:
+        if e.kind == "cancelled":
+            raise _Cancelled() from e
+        print(f"snapwc không dùng được ({e.kind}): {str(e)[:160]}, quay về tải trực tiếp")
+        job["percent"] = 0
+        return None
+
+
+def _title_from_file(path: Path) -> str:
+    """Tiêu đề từ tên file snapwc trả về ("<tiêu đề> - Original.mp4"), dùng khi bước phân tích không lấy được."""
+    return re.sub(r"\s*-\s*Original(\s*\(\d+\))?$", "", path.stem).strip() or "video"
+
+
+def _frame_thumb(video: Path, dest: Path) -> bool:
+    """Ảnh xem trước từ khung hình đầu của file (khi không lấy được ảnh bìa từ nền tảng)."""
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        return False
+    try:
+        r = subprocess.run([ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-ss", "0.5", "-i", str(video),
+                            "-frames:v", "1", "-vf", "scale=480:-2", str(dest)], capture_output=True, timeout=60)
+        return r.returncode == 0 and dest.is_file()
+    except Exception:
+        return False
+
+
+HIGH_QUALITY = 1080     # cạnh ngắn từ mức này (1080×1920 dọc, 1920×1080 ngang) là "chất lượng cao": thử luồng trực tiếp trước snapwc
+
+
+def _video_short(split_or_main: dict | None) -> int:
+    return int((split_or_main or {}).get("short") or (split_or_main or {}).get("height") or 0)
 
 
 def _run_job(job_id: str, url: str, platform: str, key: str, profile_id: str | None = None,
@@ -326,53 +402,135 @@ def _run_job(job_id: str, url: str, platform: str, key: str, profile_id: str | N
             if job["cancel"]:
                 raise _Cancelled()
             job["status"] = "analyzing"
-            _, data = prefetch.get() if prefetch else analyze_or_raise(url, LIBRARY_MAX_FPS)
+            use_snap = platform == "Bilibili" and snapwc.available()
+            analysis_error = None
+            try:
+                _, data = prefetch.get() if prefetch else analyze_or_raise(url, LIBRARY_MAX_FPS)
+            except Exception as e:
+                if not use_snap:
+                    raise
+                analysis_error, data = e, {}     # Bilibili hay chặn 412 ở bước phân tích; snapwc không cần bước này
             if on_analyzed:
                 on_analyzed()                # video này sắp tải: phân tích trước video kế tiếp cho kịp lượt
             direct = data.get("direct_url")
             split = None if direct else data.get("split")
-            if not direct and not split:
+            has_direct = bool(direct or split)
+            if not has_direct and not use_snap:
                 raise HTTPException(422, "Video này không có luồng tải trực tiếp nên chưa lưu vào kho được.")
             job["title"] = data.get("title")
             dl = data.get("_dl") or {}
             item_id = new_id()
-            title = data.get("title") or ""
-            audio_rel = audio_ext = None
-            if split:   # hình và tiếng riêng: lưu thành hai file, không ghép
-                ext = re.sub(r"[^a-z0-9]", "", (split["video"].get("ext") or "mp4").lower())[:5] or "mp4"
-                audio_ext = re.sub(r"[^a-z0-9]", "", (split["audio"].get("ext") or "m4a").lower())[:5] or "m4a"
-                short = _safe_name(title, "video", 66)   # chừa chỗ cho hậu tố, để không bị cắt mất khi tiêu đề dài
-                rel = _rel_for(platform, data.get("channel") or "", f"{short} (hình)", ext, item_id)
-                audio_rel = _rel_for(platform, data.get("channel") or "", f"{short} (tiếng)", audio_ext, item_id)
-            else:
-                ext = re.sub(r"[^a-z0-9]", "", (data.get("ext") or "mp4").lower())[:5] or "mp4"
-                rel = _rel_for(platform, data.get("channel") or "", title, ext, item_id)
-            final = lib.LIBRARY_DIR / rel
-            final.parent.mkdir(parents=True, exist_ok=True)
-            part = final.with_name(final.name + ".part")
-            parts.append(part)
-
-            job["status"] = "downloading"
             conns = 1 if platform in PARALLEL_NEVER else LIBRARY_CONNECTIONS
             kw = {"connections": conns} if conns > 1 else {}
-            if split:
-                alt = split.get("alternates") or {}
-                size, used = _download_with_fallback(split["video"], alt.get("video") or [], dl, part, job, 0, 90, kw)   # hình chiếm phần lớn dung lượng
-                data["download_fps"] = used.get("fps") or data.get("download_fps")
-                audio_final = lib.LIBRARY_DIR / audio_rel
-                audio_part = audio_final.with_name(audio_final.name + ".part")
-                parts.append(audio_part)
-                size += _download_with_fallback(split["audio"], alt.get("audio") or [], dl, audio_part, job, 90, 100, kw)[0]
-                os.replace(audio_part, audio_final)
+            channel = data.get("channel") or ""
+
+            def attempt_direct(patient: bool) -> dict:
+                """Tải luồng trực tiếp (hai file hình + tiếng, hoặc một file gộp sẵn). Ném lỗi nếu không tải được."""
+                title = data.get("title") or "video"
+                part_files = []
+                try:
+                    if split:   # hình và tiếng riêng: lưu thành hai file, không ghép
+                        ext = re.sub(r"[^a-z0-9]", "", (split["video"].get("ext") or "mp4").lower())[:5] or "mp4"
+                        audio_ext = re.sub(r"[^a-z0-9]", "", (split["audio"].get("ext") or "m4a").lower())[:5] or "m4a"
+                        short = _safe_name(title, "video", 66)   # chừa chỗ cho hậu tố, để không bị cắt mất khi tiêu đề dài
+                        rel = _rel_for(platform, channel, f"{short} (hình)", ext, item_id)
+                        audio_rel = _rel_for(platform, channel, f"{short} (tiếng)", audio_ext, item_id)
+                    else:
+                        ext = re.sub(r"[^a-z0-9]", "", (data.get("ext") or "mp4").lower())[:5] or "mp4"
+                        audio_ext = audio_rel = None
+                        rel = _rel_for(platform, channel, title, ext, item_id)
+                    final = lib.LIBRARY_DIR / rel
+                    final.parent.mkdir(parents=True, exist_ok=True)
+                    part = final.with_name(final.name + ".part")
+                    part_files.append(part)
+                    parts.append(part)
+                    job["status"] = "downloading"
+                    job["percent"] = 0
+                    fps = data.get("download_fps")
+                    budget = None if patient else max(DIRECT_BUDGET_MIN, DIRECT_BUDGET_FACTOR * float(data.get("duration") or 0))
+                    deadline = None if patient else time.time() + DIRECT_DEADLINE
+                    if split:
+                        alt = split.get("alternates") or {}
+                        size, used = _download_with_fallback(split["video"], alt.get("video") or [], dl, part, job, 0, 90, kw, patient, budget, deadline)
+                        fps = used.get("fps") or fps
+                        audio_final = lib.LIBRARY_DIR / audio_rel
+                        audio_part = audio_final.with_name(audio_final.name + ".part")
+                        parts.append(audio_part)
+                        a_deadline = None if patient else time.time() + 30       # tiếng nhỏ và nhanh: cho riêng một hạn chót ngắn
+                        size += _download_with_fallback(split["audio"], alt.get("audio") or [], dl, audio_part, job, 90, 100, kw, patient, budget, a_deadline)[0]
+                        os.replace(audio_part, audio_final)
+                    else:
+                        main = {"url": direct, "height": data.get("download_height"), "fps": fps}
+                        size, used = _download_with_fallback(main, data.get("direct_alternates") or [], dl, part, job, 0, 100, kw, patient, budget, deadline)
+                        fps = used.get("fps") or fps
+                    os.replace(part, final)
+                    return {"rel": rel, "ext": ext, "audio_rel": audio_rel, "audio_ext": audio_ext, "size": size, "final": final, "fps": fps}
+                except BaseException:
+                    for pf in part_files:
+                        try:
+                            pf.unlink()
+                        except OSError:
+                            pass
+                    raise
+
+            def attempt_snap() -> dict | None:
+                f = _via_snapwc(url, data, job)
+                if f is None:
+                    return None
+                data.setdefault("title", _title_from_file(f))
+                job["title"] = data.get("title")
+                rel = _rel_for(platform, channel, data["title"], "mp4", item_id)
+                final = lib.LIBRARY_DIR / rel
+                final.parent.mkdir(parents=True, exist_ok=True)
+                part = final.with_name(final.name + ".part")
+                parts.append(part)
+                shutil.move(str(f), part)
+                os.replace(part, final)
+                return {"rel": rel, "ext": "mp4", "audio_rel": None, "audio_ext": None, "size": final.stat().st_size, "final": final,
+                        "fps": data.get("download_fps")}
+
+            # Thứ tự thử. Luồng trực tiếp đạt 1080 (cạnh ngắn) cao hơn bản snapwc ẩn danh (720p) nên thử trước, kèm các luồng thay
+            # thế; hỏng thì snapwc; cuối cùng mới tới luồng trực tiếp với đầy đủ kiên nhẫn. Không đạt 1080 thì snapwc trước.
+            best = (split or {}).get("video") if split else {"short": data.get("download_height")}
+            high = has_direct and _video_short(best) >= HIGH_QUALITY
+            order = []
+            if has_direct and use_snap and high:
+                order = [("direct", False), ("snap", None), ("direct", True)]
+            elif has_direct and use_snap:
+                order = [("snap", None), ("direct", True)]
+            elif use_snap:
+                order = [("snap", None)]
             else:
-                main = {"url": direct, "height": data.get("download_height"), "fps": data.get("download_fps")}
-                size, used = _download_with_fallback(main, data.get("direct_alternates") or [], dl, part, job, 0, 100, kw)
-                data["download_fps"] = used.get("fps") or data.get("download_fps")
-            os.replace(part, final)
+                order = [("direct", True)]
+            got = None
+            last_error: BaseException | None = analysis_error
+            tried_direct_patient = False
+            for kind, patient in order:
+                if got:
+                    break
+                if kind == "snap":
+                    got = attempt_snap()
+                    continue
+                if patient and tried_direct_patient:
+                    break
+                try:
+                    got = attempt_direct(patient)
+                except _Cancelled:
+                    raise
+                except Exception as e:
+                    last_error = e
+                if patient:
+                    tried_direct_patient = True
+            if not got:
+                if isinstance(last_error, HTTPException):
+                    raise last_error
+                raise last_error or RuntimeError("Không tải được video bằng cách nào.")
             parts.clear()
 
+            final, rel, ext = got["final"], got["rel"], got["ext"]
+            audio_rel, audio_ext, size = got["audio_rel"], got["audio_ext"], got["size"]
             thumb_path = final.with_suffix(".jpg")
-            has_thumb = _fetch_thumb(data.get("thumbnail") or "", thumb_path)
+            has_thumb = _fetch_thumb(data.get("thumbnail") or "", thumb_path) or _frame_thumb(final, thumb_path)
             width, height = lib.probe_size(final)          # kích thước thật của file, không phải độ cao lúc phân tích
             item = {
                 "id": item_id, "key": key, "url": url, "platform": platform,
@@ -380,7 +538,7 @@ def _run_job(job_id: str, url: str, platform: str, key: str, profile_id: str | N
                 "channel_url": (data.get("channel_url") or "")[:300] or None,
                 "description": (data.get("description") or "")[:DESCRIPTION_MAX],
                 "duration": data.get("duration"), "width": width, "height": height or data.get("download_height"),
-                "fps": data.get("download_fps"),
+                "fps": got["fps"],
                 "ext": ext, "audio_rel": audio_rel, "audio_ext": audio_ext, "rel": rel, "thumb_rel": thumb_path.relative_to(lib.LIBRARY_DIR).as_posix() if has_thumb else None,
                 "size": size,
                 "added_at": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime()),

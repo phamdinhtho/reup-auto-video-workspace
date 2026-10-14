@@ -11,6 +11,7 @@ from backend.services import library as lib
 from backend.services import library_crawl as crawl
 from backend.services import library_save as save
 from backend.services import profiles
+from backend.services import snapwc
 
 
 def _data(**kw):
@@ -31,7 +32,8 @@ class _LibraryCase(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.root = Path(self._tmp.name) / "kho"
         self.root.mkdir()
-        patches = [mock.patch.object(lib, "LIBRARY_DIR", self.root),
+        patches = [mock.patch.object(snapwc, "available", return_value=False),     # không bao giờ mở trình duyệt thật khi chạy test
+                   mock.patch.object(lib, "LIBRARY_DIR", self.root),
                    mock.patch.object(lib, "INDEX_FILE", self.root / "index.json"),
                    mock.patch.object(lib, "_index_cache", None),
                    mock.patch.dict(lib._jobs, clear=True),
@@ -157,6 +159,129 @@ class RunJobTest(_LibraryCase):
             save._run_job(job_id, url, platform, key)
         self.assertEqual((lib._jobs[job_id]["status"], tried), ("done", ["https://cdn.example/v.mp4", "https://cdn/ok"]))
         self.assertEqual(lib.find_by_key(key)["fps"], 24)
+
+    def _fake_snap_file(self, name="Món ăn - Original.mp4"):
+        src = self.root / "snaptmp"
+        src.mkdir(exist_ok=True)
+        f = src / name
+        f.write_bytes(b"y" * 321)
+        return f
+
+    def test_bilibili_prefers_snapwc_and_saves_a_single_mp4(self):
+        job_id, url, platform, key = self._start("https://www.bilibili.com/video/BV1tmwRzdExn")
+        snap = self._fake_snap_file()
+        with mock.patch.object(snapwc, "available", return_value=True), \
+                mock.patch.object(snapwc, "fetch", return_value=snap) as fetch, \
+                mock.patch.object(save, "analyze_or_raise", return_value=("Bilibili", _data(direct_url=None, split={
+                    "video": {"url": "https://cdn/v", "ext": "mp4", "height": 852, "fps": 30},
+                    "audio": {"url": "https://cdn/a", "ext": "m4a"}}, duration=476))), \
+                mock.patch.object(save, "_download_stream", side_effect=AssertionError("không được tải trực tiếp")), \
+                mock.patch.object(save, "_fetch_thumb", return_value=False), \
+                mock.patch.object(save, "_frame_thumb", return_value=False):
+            save._run_job(job_id, url, platform, key)
+        self.assertEqual(lib._jobs[job_id]["status"], "done")
+        item = lib.find_by_key(key)
+        self.assertEqual((item["ext"], item["audio_rel"], item["size"]), ("mp4", None, 321))   # một file gộp sẵn, không tách hình/tiếng
+        self.assertTrue((self.root / item["rel"]).is_file())
+        self.assertEqual(fetch.call_args.args[0], url)
+        self.assertEqual(fetch.call_args.args[2], 476)                                      # thời lượng để kiểm tra file không cụt
+        self.assertFalse(snap.exists())                                                     # file tạm đã được chuyển vào kho
+
+    def test_bilibili_falls_back_to_direct_download_when_snapwc_fails(self):
+        job_id, url, platform, key = self._start("https://www.bilibili.com/video/BV1tmwRzdExn")
+        tried = []
+
+        def fake(url_, headers, dest, job, lo, hi, **kw):
+            tried.append(url_)
+            return _fake_download(url_, headers, dest, job, lo, hi)
+
+        with mock.patch.object(snapwc, "available", return_value=True), \
+                mock.patch.object(snapwc, "fetch", side_effect=snapwc.SnapError("captcha", "captcha")), \
+                mock.patch.object(save, "analyze_or_raise", return_value=("Bilibili", _data(direct_url=None, split={
+                    "video": {"url": "https://cdn/v", "ext": "mp4", "height": 852, "fps": 30},
+                    "audio": {"url": "https://cdn/a", "ext": "m4a"}}))), \
+                mock.patch.object(save, "_download_stream", side_effect=fake), \
+                mock.patch.object(save, "_fetch_thumb", return_value=False):
+            save._run_job(job_id, url, platform, key)
+        self.assertEqual((lib._jobs[job_id]["status"], tried), ("done", ["https://cdn/v", "https://cdn/a"]))
+        self.assertTrue(lib.find_by_key(key)["audio_rel"])                                  # đường cũ: hai file hình + tiếng
+
+    # --- thứ tự thử: luồng trực tiếp 1080 → snapwc → luồng trực tiếp kiên nhẫn
+    def _split(self, short):
+        return {"video": {"url": "https://cdn/v", "ext": "mp4", "height": short * 16 // 9, "short": short, "fps": 30},
+                "audio": {"url": "https://cdn/a", "ext": "m4a"},
+                "alternates": {"video": [{"url": "https://cdn/v2", "ext": "mp4", "height": 1280, "short": 720, "fps": 30}], "audio": []}}
+
+    def _order_run(self, short, direct_fails, snap_result):
+        job_id, url, platform, key = self._start("https://www.bilibili.com/video/BV1tmwRzdExn")
+        calls = []
+
+        def fake(url_, headers, dest, job, lo, hi, **kw):
+            calls.append(("direct", url_, "patient" if "max_stalls" not in kw else "short"))
+            if direct_fails:
+                raise RuntimeError("đứng yên")
+            return _fake_download(url_, headers, dest, job, lo, hi)
+
+        def fetch(*a, **k):
+            calls.append(("snap",))
+            if isinstance(snap_result, Exception):
+                raise snap_result
+            return snap_result
+
+        with mock.patch.object(snapwc, "available", return_value=True), mock.patch.object(snapwc, "fetch", side_effect=fetch),                 mock.patch.object(save, "analyze_or_raise", return_value=("Bilibili", _data(direct_url=None, split=self._split(short)))),                 mock.patch.object(save, "_download_stream", side_effect=fake),                 mock.patch.object(save, "_fetch_thumb", return_value=False), mock.patch.object(save, "_frame_thumb", return_value=False):
+            save._run_job(job_id, url, platform, key)
+        return lib._jobs[job_id], calls
+
+    def test_1080_direct_stream_is_tried_before_snapwc(self):
+        job, calls = self._order_run(1080, False, self._fake_snap_file())
+        self.assertEqual(job["status"], "done")
+        self.assertNotIn(("snap",), calls)                       # luồng 1080 tải được thì không cần snapwc
+        self.assertEqual(calls[0][:2], ("direct", "https://cdn/v"))
+
+    def test_failed_1080_direct_falls_to_snapwc_then_never_waits_patiently(self):
+        job, calls = self._order_run(1080, True, self._fake_snap_file())
+        self.assertEqual(job["status"], "done")
+        kinds = [c[0] for c in calls]
+        self.assertEqual(kinds[-1], "snap")                       # xong ở snapwc
+        self.assertTrue(all(c[2] == "short" for c in calls if c[0] == "direct"))   # lần thử trực tiếp trước đó chỉ chờ ngắn
+
+    def test_all_paths_fail_gives_last_direct_error_after_one_patient_attempt(self):
+        job, calls = self._order_run(1080, True, snapwc.SnapError("captcha", "captcha"))
+        self.assertEqual(job["status"], "error")
+        self.assertIn("đứng yên", job["error"])
+        self.assertEqual(sum(1 for c in calls if c[0] == "direct" and c[2] == "patient"), 1)   # đúng một lần kiên nhẫn đầy đủ
+
+    def test_below_1080_goes_to_snapwc_first_and_skips_direct_when_it_works(self):
+        job, calls = self._order_run(480, False, self._fake_snap_file())
+        self.assertEqual((job["status"], calls), ("done", [("snap",)]))
+
+    def test_snapwc_still_works_when_analysis_is_blocked_with_412(self):
+        job_id, url, platform, key = self._start("https://www.bilibili.com/video/BV1tmwRzdExn")
+        snap = self._fake_snap_file("Tên từ file - Original.mp4")
+        with mock.patch.object(snapwc, "available", return_value=True), \
+                mock.patch.object(snapwc, "fetch", return_value=snap), \
+                mock.patch.object(save, "analyze_or_raise", side_effect=HTTPException(422, "Bilibili chặn 412")), \
+                mock.patch.object(save, "_fetch_thumb", return_value=False), \
+                mock.patch.object(save, "_frame_thumb", return_value=False):
+            save._run_job(job_id, url, platform, key)
+        self.assertEqual(lib._jobs[job_id]["status"], "done")
+        self.assertEqual(lib.find_by_key(key)["title"], "Tên từ file")
+
+    def test_analysis_error_is_reported_when_snapwc_also_fails(self):
+        job_id, url, platform, key = self._start("https://www.bilibili.com/video/BV1tmwRzdExn")
+        with mock.patch.object(snapwc, "available", return_value=True), \
+                mock.patch.object(snapwc, "fetch", side_effect=snapwc.SnapError("hết thời gian", "timeout")), \
+                mock.patch.object(save, "analyze_or_raise", side_effect=HTTPException(422, "Bilibili chặn 412")):
+            save._run_job(job_id, url, platform, key)
+        self.assertEqual((lib._jobs[job_id]["status"], lib._jobs[job_id]["error"]), ("error", "Bilibili chặn 412"))
+
+    def test_cancel_while_snapwc_downloads_cancels_the_job(self):
+        job_id, url, platform, key = self._start("https://www.bilibili.com/video/BV1tmwRzdExn")
+        with mock.patch.object(snapwc, "available", return_value=True), \
+                mock.patch.object(snapwc, "fetch", side_effect=snapwc.SnapError("Đã huỷ", "cancelled")), \
+                mock.patch.object(save, "analyze_or_raise", return_value=("Bilibili", _data())):
+            save._run_job(job_id, url, platform, key)
+        self.assertEqual(lib._jobs[job_id]["status"], "cancelled")
 
     def test_connections_option_is_never_used_for_bilibili(self):
         calls = []
