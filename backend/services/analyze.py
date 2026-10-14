@@ -8,6 +8,7 @@ from backend.services.platforms import detect_platform, ytdlp_opts
 
 
 DESCRIPTION_MAX = 4000
+SPLIT_ALTERNATES = 4          # số luồng thay thế giữ lại cho mỗi loại (hình, tiếng) của video tách riêng
 
 
 def _format_selector(max_fps: int = 0) -> str:
@@ -47,11 +48,21 @@ def _pick_split(info: dict, max_fps: int = 0):
         return None
     if max_fps:   # ưu tiên bản không vượt mức; không bản nào đủ thấp thì giữ nguyên danh sách
         videos = [f for f in videos if not _fps(f.get("fps")) or _fps(f["fps"]) <= max_fps] or videos
-    v = max(videos, key=lambda f: (f["height"], f.get("ext") == "mp4", f.get("tbr") or 0))
-    a = max(audios, key=lambda f: (f.get("ext") == "m4a", f.get("abr") or 0))
+    vkey = lambda f: (f["height"], f.get("ext") == "mp4", f.get("tbr") or 0)       # noqa: E731
+    akey = lambda f: (f.get("ext") == "m4a", f.get("abr") or 0)                    # noqa: E731
+    v = max(videos, key=vkey)
+    a = max(audios, key=akey)
+    # Luồng thay thế (tốt nhất trước, không gồm luồng đã chọn): CDN có lúc cắt hẳn MỘT luồng (đã gặp ở Bilibili: bản 852p
+    # H.264 bị cắt ở 208 KiB mọi lần trong khi bản HEVC cùng độ phân giải tải 2 MB/s), nên Kho cần luồng khác để đổi sang
+    v_alt = [x for x in sorted(videos, key=vkey, reverse=True) if x["url"] != v["url"]][:SPLIT_ALTERNATES]
+    a_alt = [x for x in sorted(audios, key=akey, reverse=True) if x["url"] != a["url"]][:SPLIT_ALTERNATES]
     return {
         "video": {"url": v["url"], "height": v["height"], "fps": _fps(v.get("fps")), "ext": v.get("ext") or "mp4"},
         "audio": {"url": a["url"], "ext": a.get("ext") or "m4a"},
+        "alternates": {
+            "video": [{"url": x["url"], "height": x["height"], "fps": _fps(x.get("fps")), "ext": x.get("ext") or "mp4"} for x in v_alt],
+            "audio": [{"url": x["url"], "ext": x.get("ext") or "m4a"} for x in a_alt],
+        },
     }
 
 
@@ -137,7 +148,9 @@ def analyze_video(url: str, platform: str, max_fps: int = 0) -> dict:
         direct_url = None           # luồng phân mảnh/tách riêng, không tải trực tiếp được
 
     tracks = _audio_tracks(info)
-    dl_urls = [direct_url, *(split[k]["url"] for k in ("video", "audio") if split), *(t["url"] for t in tracks)]
+    alternates = (split or {}).get("alternates") or {}
+    dl_urls = [direct_url, *(split[k]["url"] for k in ("video", "audio") if split),
+               *(a["url"] for k in ("video", "audio") for a in alternates.get(k) or []), *(t["url"] for t in tracks)]
     return {
         "_dl": {u: _dl_headers(jar, info.get("http_headers"), u) for u in dl_urls if u},   # header tải theo URL (nội bộ)
         "title": info.get("title"),

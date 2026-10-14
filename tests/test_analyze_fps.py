@@ -67,6 +67,37 @@ class PickSplitTest(unittest.TestCase):
         self.assertEqual((v["height"], v["fps"]), (1080, 60))
 
 
+class AlternatesTest(unittest.TestCase):
+    def test_alternates_exclude_the_chosen_stream_and_keep_best_first(self):
+        info = {"formats": [_fmt(852, 30, url="https://cdn/avc"), _fmt(852, 30, url="https://cdn/hevc", vcodec="hev1"),
+                            _fmt(640, 30, url="https://cdn/low"), AUDIO,
+                            {**AUDIO, "url": "https://cdn/a2", "abr": 64}]}
+        info["formats"][0]["tbr"], info["formats"][1]["tbr"] = 647, 359
+        split = analyze._pick_split(info, 0)
+        self.assertEqual(split["video"]["url"], "https://cdn/avc")
+        self.assertEqual([a["url"] for a in split["alternates"]["video"]], ["https://cdn/hevc", "https://cdn/low"])
+        self.assertEqual([a["url"] for a in split["alternates"]["audio"]], ["https://cdn/a2"])
+
+    def test_alternate_urls_get_download_headers_too(self):
+        FakeYDL.info = {"title": "t", "protocol": "https", "formats": [
+            _fmt(852, 30, url="https://cdn/avc"), _fmt(852, 30, url="https://cdn/hevc", vcodec="hev1"), AUDIO]}
+        with mock.patch.object(analyze.yt_dlp, "YoutubeDL", FakeYDL), \
+                mock.patch.object(analyze, "_dl_headers", side_effect=lambda jar, base, u: {"Referer": u}):
+            # lần đầu yt-dlp báo thiếu format gộp sẵn nên rơi vào nhánh tách riêng
+            first = [True]
+            real_extract = FakeYDL.extract_info
+
+            def extract(self, url, download=False):
+                if first[0]:
+                    first[0] = False
+                    raise analyze.yt_dlp.utils.DownloadError("Requested format is not available")
+                return real_extract(self, url, download)
+
+            with mock.patch.object(FakeYDL, "extract_info", extract):
+                d = analyze.analyze_video("https://www.bilibili.com/video/BV1xx", "Bilibili", 0)
+        self.assertIn("https://cdn/hevc", d["_dl"])
+
+
 class AnalyzeVideoTest(unittest.TestCase):
     def _run(self, info, max_fps):
         FakeYDL.info = info

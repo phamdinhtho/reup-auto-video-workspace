@@ -93,6 +93,53 @@ class RunJobTest(_LibraryCase):
         analyze.assert_called_once_with(url, 30)       # mức riêng của Kho, không dùng MAX_FPS của tab Tải video
         self.assertEqual(lib.public_item(lib.find_by_key("youtube:abc"))["fps"], 30)
 
+    def test_stalled_stream_switches_to_alternate_and_last_one_keeps_full_patience(self):
+        primary = {"url": "https://cdn/p", "height": 852, "fps": 30}
+        alts = [{"url": "https://cdn/a1", "height": 852, "fps": 25}, {"url": "https://cdn/a2", "height": 640, "fps": 30}]
+        calls = []
+
+        def fake(url, headers, dest, job, lo, hi, **kw):
+            calls.append((url, kw))
+            if url != "https://cdn/a2":
+                raise RuntimeError("đứng yên")
+            return 777
+
+        with mock.patch.object(save, "_download_stream", side_effect=fake):
+            size, used = save._download_with_fallback(primary, alts, {}, Path("x.part"), {"percent": 50}, 0, 90, {})
+        self.assertEqual((size, used["url"]), (777, "https://cdn/a2"))
+        self.assertEqual([c[0] for c in calls], ["https://cdn/p", "https://cdn/a1", "https://cdn/a2"])
+        self.assertEqual(calls[0][1], {"max_stalls": save.STREAM_SWITCH_STALLS})   # luồng đầu: chỉ chờ ngắn
+        self.assertEqual(calls[2][1], {})                                          # luồng cuối: kiên nhẫn như cũ
+
+    def test_all_streams_failing_raises_the_last_error_and_cancel_is_not_swallowed(self):
+        with mock.patch.object(save, "_download_stream", side_effect=RuntimeError("hết")):
+            with self.assertRaises(RuntimeError):
+                save._download_with_fallback({"url": "u1"}, [{"url": "u2"}], {}, Path("x"), {"percent": 0}, 0, 100, {})
+        with mock.patch.object(save, "_download_stream", side_effect=save._Cancelled()):
+            with self.assertRaises(save._Cancelled):
+                save._download_with_fallback({"url": "u1"}, [{"url": "u2"}], {}, Path("x"), {"percent": 0}, 0, 100, {})
+
+    def test_split_video_falls_back_to_alternate_stream_and_records_its_fps(self):
+        job_id, url, platform, key = self._start("https://www.bilibili.com/video/BV1xx")
+        split = {"video": {"url": "https://cdn/bad", "ext": "mp4", "height": 852, "fps": 30},
+                 "audio": {"url": "https://cdn/a", "ext": "m4a"},
+                 "alternates": {"video": [{"url": "https://cdn/good", "ext": "mp4", "height": 852, "fps": 24}], "audio": []}}
+        tried = []
+
+        def fake(url, headers, dest, job, lo, hi, **kw):
+            tried.append(url)
+            if url == "https://cdn/bad":
+                raise RuntimeError("bị cắt ở 208 KiB")
+            return _fake_download(url, headers, dest, job, lo, hi)
+
+        with mock.patch.object(save, "analyze_or_raise", return_value=("Bilibili", _data(direct_url=None, split=split, download_fps=30))), \
+                mock.patch.object(save, "_download_stream", side_effect=fake), \
+                mock.patch.object(save, "_fetch_thumb", return_value=False):
+            save._run_job(job_id, url, platform, key)
+        self.assertEqual(lib._jobs[job_id]["status"], "done")
+        self.assertEqual(tried, ["https://cdn/bad", "https://cdn/good", "https://cdn/a"])
+        self.assertEqual(lib.find_by_key(key)["fps"], 24)           # fps của luồng thật sự đã tải
+
     def test_connections_option_is_never_used_for_bilibili(self):
         calls = []
 

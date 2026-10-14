@@ -7,11 +7,11 @@ from urllib.parse import quote
 from fastapi import APIRouter, HTTPException, Query, Request as HTTPRequest
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
-import yt_dlp
-from yt_dlp.networking import Request
 
-from backend.config import BILIBILI_UA
-from backend.services.downloads import DOWNLOAD_TTL, PROXY_DOWNLOAD, _download_lock, _download_tokens
+from backend.services.downloads import (
+    DOWNLOAD_TTL, PROXY_DOWNLOAD, _download_lock, _download_tokens, alternates_for, open_best, parse_range_start,
+    resumable_chunks,
+)
 
 
 router = APIRouter()
@@ -28,25 +28,17 @@ async def api_download(request: HTTPRequest, t: str = Query(..., max_length=64),
     base = re.sub(r"\.(mp4|m4a|webm|mp3|mkv)$", "", base, flags=re.I)[:150]
     filename = f"{base}.{re.sub(r'[^a-z0-9]', '', ext.lower()) or 'mp4'}"
 
-    ydl = yt_dlp.YoutubeDL({"quiet": True, "cachedir": False, "socket_timeout": 30})
-    up_headers = {"User-Agent": BILIBILI_UA, **extra}   # extra: Referer/Cookie của phiên phân tích (TikTok cần)
     rng = request.headers.get("range", "")
-    if re.fullmatch(r"bytes=\d*-\d*", rng):             # cho phép tua khi xem trước
-        up_headers["Range"] = rng
+    if not re.fullmatch(r"bytes=\d*-\d*", rng):       # chỉ nhận dạng đơn giản (tua khi xem trước)
+        rng = ""
+    # Luồng chính trước; CDN có lúc cắt hẳn một luồng (Bilibili) nên còn luồng thay thế thì thử đọc đầu luồng trước khi trả file
+    candidates = [(url, extra), *alternates_for(t)]
     try:
-        upstream = await run_in_threadpool(ydl.urlopen, Request(url, headers=up_headers))
+        upstream, ydl, head, used_url, used_extra = await run_in_threadpool(open_best, candidates, rng)
     except Exception as e:
-        ydl.close()
         raise HTTPException(502, f"Nền tảng từ chối tải file (link có thể gắn với IP/header): {str(e)[:150]}")
 
-    def stream():
-        try:
-            while chunk := upstream.read(256 * 1024):
-                yield chunk
-        finally:
-            upstream.close()
-            ydl.close()
-
+    end = rng.split("-", 1)[1] if rng else ""
     headers = {"Content-Disposition": f'attachment; filename="{filename}"; filename*=UTF-8\'\'{quote(filename)}',
                "Accept-Ranges": "bytes"}
     length = upstream.headers.get("Content-Length")
@@ -55,7 +47,8 @@ async def api_download(request: HTTPRequest, t: str = Query(..., max_length=64),
     status = 206 if upstream.status == 206 else 200
     if status == 206 and upstream.headers.get("Content-Range"):
         headers["Content-Range"] = upstream.headers["Content-Range"]
+    start = parse_range_start(rng) if status == 206 or not rng else None
     return StreamingResponse(
-        stream(), status_code=status,
+        resumable_chunks(upstream, ydl, head, used_url, used_extra, start, end), status_code=status,
         media_type=upstream.headers.get("Content-Type") or "application/octet-stream", headers=headers,
     )

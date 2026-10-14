@@ -64,6 +64,7 @@ def _fetch_thumb(url: str, dest: Path) -> bool:
 STREAM_CHUNK = 4 * 1024 * 1024        # mỗi yêu cầu Range xin tối đa từng này byte: CDN hay cắt kết nối dài (Bilibili ~0,5 MB)
 PARALLEL_MIN_BYTES = 8 * 1024 * 1024  # phần còn lại nhỏ hơn mức này thì một kết nối là đủ
 PARALLEL_NEVER = {"Bilibili"}         # nền tảng đã ghi nhận phạt nặng khi mở nhiều kết nối: luôn một kết nối
+STREAM_SWITCH_STALLS = 2             # luồng đứng yên từng này lần liền (~10 giây) mà còn luồng thay thế thì đổi luồng
 STREAM_CHUNK_MAX = 32 * 1024 * 1024   # đoạn Range lớn dần tới mức này khi CDN không cắt (về STREAM_CHUNK sau mỗi lỗi)
 STREAM_STALL_RETRIES = 30           # số lần thử lại liên tiếp mà không tải thêm được byte nào thì bỏ cuộc (~25 phút kiên nhẫn)
 STREAM_BACKOFF_MAX = 60               # giây: trần thời gian nghỉ giữa hai lần thử (CDN ẩn danh hay đóng kết nối mới hàng phút)
@@ -158,7 +159,8 @@ def _download_parallel(url: str, headers: dict | None, dest: Path, job: dict, lo
         raise RuntimeError(f"Tải chưa đủ: {state['done']} / {total} byte (nền tảng cắt kết nối).")
 
 
-def _download_stream(url: str, headers: dict | None, dest: Path, job: dict, lo: int, hi: int, connections: int = 1) -> int:
+def _download_stream(url: str, headers: dict | None, dest: Path, job: dict, lo: int, hi: int, connections: int = 1,
+                     max_stalls: int | None = None) -> int:
     """Tải một URL CDN về `dest` (file .part), cập nhật job[\"percent\"] trong khoảng lo..hi; trả số byte đã tải.
 
     Tải theo từng đoạn Range (STREAM_CHUNK) và nối tiếp từ chỗ đã tải khi kết nối bị cắt giữa chừng (IncompleteRead,
@@ -167,6 +169,7 @@ def _download_stream(url: str, headers: dict | None, dest: Path, job: dict, lo: 
     lượng và nguồn có Range) phần còn lại đủ lớn được chia cho nhiều kết nối song song (_download_parallel)."""
     done = 0
     parallel_from = None
+    max_stalls = STREAM_STALL_RETRIES if max_stalls is None else max_stalls
     total = 0
     stalls = 0
     span = STREAM_CHUNK             # cỡ đoạn Range đang xin
@@ -224,7 +227,7 @@ def _download_stream(url: str, headers: dict | None, dest: Path, job: dict, lo: 
                 if reused_stale:               # mở phiên mới và thử ngay một lần, không tính vào số lần đứng yên
                     continue
                 stalls = 0 if got else stalls + 1
-                if stalls > STREAM_STALL_RETRIES:
+                if stalls > max_stalls:
                     raise
                 f.flush()
                 wait = 0.5 if got else min(3 * stalls, STREAM_BACKOFF_MAX)   # còn nhận được dữ liệu thì nối ngay, chỉ nghỉ dài khi đứng yên
@@ -242,7 +245,7 @@ def _download_stream(url: str, headers: dict | None, dest: Path, job: dict, lo: 
                 break
             if total and done >= total:
                 break
-            if not got and stalls > STREAM_STALL_RETRIES:
+            if not got and stalls > max_stalls:
                 break
     if ydl is not None:
         ydl.close()
@@ -294,6 +297,26 @@ class Lookahead:
         return pre if pre is not None and pre.url == url else None
 
 
+def _download_with_fallback(primary: dict, alternates: list, dl: dict, dest: Path, job: dict, lo: int, hi: int, kw: dict) -> tuple:
+    """Tải luồng `primary`; đứng yên quá STREAM_SWITCH_STALLS lần thì thử lần lượt các luồng thay thế (CDN có lúc cắt hẳn
+    một luồng nhưng luồng khác của cùng video vẫn nhanh). Luồng cuối cùng được kiên nhẫn đầy đủ như trước.
+    Trả (số byte, luồng đã dùng)."""
+    options = [primary, *alternates]
+    for i, cand in enumerate(options):
+        last = i == len(options) - 1
+        extra = dict(kw) if last else {**kw, "max_stalls": STREAM_SWITCH_STALLS}
+        try:
+            return _download_stream(cand["url"], dl.get(cand["url"]), dest, job, lo, hi, **extra), cand
+        except _Cancelled:
+            raise
+        except Exception as e:
+            if last:
+                raise
+            print(f"Luồng {cand.get('height') or 'tiếng'} bị đứng yên ({type(e).__name__}), đổi sang luồng khác ({i + 1}/{len(options) - 1})")
+            job["percent"] = lo
+    raise RuntimeError("Không có luồng nào để tải.")
+
+
 def _run_job(job_id: str, url: str, platform: str, key: str, profile_id: str | None = None,
              prefetch: "Prefetch | None" = None, on_analyzed=None) -> None:
     job = _jobs[job_id]
@@ -333,12 +356,13 @@ def _run_job(job_id: str, url: str, platform: str, key: str, profile_id: str | N
             conns = 1 if platform in PARALLEL_NEVER else LIBRARY_CONNECTIONS
             kw = {"connections": conns} if conns > 1 else {}
             if split:
-                vurl, aurl = split["video"]["url"], split["audio"]["url"]
-                size = _download_stream(vurl, dl.get(vurl), part, job, 0, 90, **kw)   # luồng hình chiếm phần lớn dung lượng
+                alt = split.get("alternates") or {}
+                size, used = _download_with_fallback(split["video"], alt.get("video") or [], dl, part, job, 0, 90, kw)   # hình chiếm phần lớn dung lượng
+                data["download_fps"] = used.get("fps") or data.get("download_fps")
                 audio_final = lib.LIBRARY_DIR / audio_rel
                 audio_part = audio_final.with_name(audio_final.name + ".part")
                 parts.append(audio_part)
-                size += _download_stream(aurl, dl.get(aurl), audio_part, job, 90, 100, **kw)
+                size += _download_with_fallback(split["audio"], alt.get("audio") or [], dl, audio_part, job, 90, 100, kw)[0]
                 os.replace(audio_part, audio_final)
             else:
                 size = _download_stream(direct, dl.get(direct), part, job, 0, 100, **kw)

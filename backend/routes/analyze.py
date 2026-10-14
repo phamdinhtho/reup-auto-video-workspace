@@ -18,9 +18,11 @@ async def api_analyze(req: AnalyzeRequest):
     ext = data.get("ext") or "mp4"
     data["proxy_url"] = _register_download(data["direct_url"], ext, dl.get(data["direct_url"]))
     if data["split"]:
+        alt = data["split"].pop("alternates", None) or {}   # chỉ dùng phía server, không trả về trình duyệt
         for k in ("video", "audio"):
             part = data["split"][k]
-            part["proxy_url"] = _register_download(part["url"], part["ext"], dl.get(part["url"]))
+            others = [(a["url"], dl.get(a["url"])) for a in alt.get(k) or []]   # luồng thay thế khi luồng chính bị CDN cắt
+            part["proxy_url"] = _register_download(part["url"], part["ext"], dl.get(part["url"]), others)
     for t in data["audio_tracks"]:
         t["proxy_url"] = _register_download(t["url"], t["ext"], dl.get(t["url"]))
     return data

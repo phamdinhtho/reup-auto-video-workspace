@@ -206,6 +206,20 @@ class StreamResumeTest(unittest.TestCase):
             size, state = self._run("clean", delay=0.02)
         self.assertEqual(state["max_active"], 1)
 
+    def test_max_stalls_gives_up_early_so_caller_can_switch_stream(self):
+        t0 = time.time()
+        with mock.patch.object(library_save, "STREAM_CHUNK", 1024 * 1024):
+            with self.assertRaises(Exception):
+                srv, state = _make_server("flaky", cut=0, cuts_left=999)
+                try:
+                    url = f"http://127.0.0.1:{srv.server_address[1]}/v.mp4"
+                    library_save._download_stream(url, None, self.dest, self.job, 0, 100, 1, 2)
+                finally:
+                    srv.shutdown()
+                    srv.server_close()
+        self.assertLess(state["requests"], 8)                  # ~3 lần thử thay vì 30
+        self.assertLess(time.time() - t0, 10)
+
     def test_cancel_is_honoured(self):
         self.job["cancel"] = True
         with self.assertRaises(library_save._Cancelled):
