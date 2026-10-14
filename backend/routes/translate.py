@@ -6,6 +6,7 @@ from fastapi.concurrency import run_in_threadpool
 from backend.schemas import (
     AiConnectionTest, AiEnabledSet, AiKeyCreate, AiKeyUpdate, AiModelsPreview, TranslateRequest, WebChatSet,
 )
+from backend.services import geminiweb
 from backend.services import translate as tr
 from backend.services import webchat
 from backend.services.translate import TRANSLATE_MAX_ITEMS, translate_status, translate_texts
@@ -51,6 +52,36 @@ async def api_webchat_login_cancel():
 @router.post("/api/translate/web/test")
 async def api_webchat_test():
     return await run_in_threadpool(tr.test_webchat)
+
+
+# Tạo ảnh bìa tiếng Việt bằng trang web Gemini (cửa sổ trình duyệt đăng nhập sẵn, hồ sơ riêng với DeepSeek)
+@router.get("/api/thumbnail/gemini")
+async def api_gemini_status():
+    return geminiweb.status()
+
+
+@router.put("/api/thumbnail/gemini")
+async def api_gemini_set(req: WebChatSet):
+    return geminiweb.set_enabled(req.enabled)
+
+
+@router.post("/api/thumbnail/gemini/login")
+async def api_gemini_login():
+    return geminiweb.login_start()
+
+
+@router.post("/api/thumbnail/gemini/login/cancel")
+async def api_gemini_login_cancel():
+    return geminiweb.login_cancel()
+
+
+@router.post("/api/thumbnail/gemini/test")
+async def api_gemini_test():
+    """Kiểm tra phiên đăng nhập: chỉ mở trang và tìm ô chat, không gửi gì và không tốn lượt tạo ảnh."""
+    try:
+        return await run_in_threadpool(geminiweb.check)
+    except geminiweb.GeminiWebError as e:
+        raise HTTPException(502, str(e))
 
 
 @router.get("/api/translate/keys")

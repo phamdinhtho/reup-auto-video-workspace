@@ -61,6 +61,19 @@
             <div id="aiw-note" class="hint" aria-live="polite"></div>
           </section>
 
+          <section class="card" aria-labelledby="aig-h">
+            <h2 id="aig-h" class="aik-h">Gemini tạo ảnh bìa (tài khoản web, không cần API key)</h2>
+            <div class="hint">Khi bật, bước "Ảnh bìa tiếng Việt" gửi ảnh bìa gốc cho trang gemini.google.com và lấy ảnh Gemini tạo ra (thay chữ Trung bằng tiếng Việt) thay cho cách đọc chữ tại máy. Đăng nhập một lần bằng cửa sổ riêng (nên dùng tài khoản phụ), xong thì đóng cửa sổ đó. Mỗi ảnh mất khoảng 20 đến 60 giây, tính vào hạn mức tạo ảnh của tài khoản, có thể kèm dấu hiệu của Gemini và có thể hỏng khi Gemini đổi giao diện. Lỗi thì báo lỗi, không tự đổi sang cách đọc chữ tại máy (tắt công tắc để quay lại cách đó).</div>
+            <div id="aig-status" class="hint" aria-live="polite"></div>
+            <div class="set-actions">
+              <button id="aig-login" class="btn secondary" type="button">Đăng nhập Gemini</button>
+              <button id="aig-cancel" class="btn secondary" type="button" hidden>Huỷ đăng nhập</button>
+              <button id="aig-test" class="btn secondary" type="button" disabled>Kiểm tra</button>
+              <button id="aig-toggle" class="btn" type="button" disabled>Dùng để tạo ảnh bìa</button>
+            </div>
+            <div id="aig-note" class="hint" aria-live="polite"></div>
+          </section>
+
           <section class="card aik-add" aria-labelledby="aik-h-add">
             <h2 id="aik-h-add" class="aik-h">Thêm key</h2>
             <div class="hint">Gemini: tạo key ở <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Google AI Studio</a>. Key chỉ lưu trên máy này và không hiện lại sau khi lưu. Có key đang dùng thì không dùng Claude CLI nữa.</div>
@@ -116,6 +129,7 @@
   <script src="js/shared/settings/main.js"></script>
   <script src="js/pages/aikeys.js"></script>
   <script src="js/pages/aiweb.js"></script>
+  <script src="js/pages/aigemini.js"></script>
   <script src="js/pages/aiorder.js"></script>
 </body>
 </html>

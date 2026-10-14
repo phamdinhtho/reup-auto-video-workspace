@@ -3,6 +3,7 @@
 Phần xử lý ảnh nằm ở thumbtext.py; ở đây nối với Kho (ảnh gốc, chỉ mục) và bộ dịch.
 """
 
+from backend.services import geminiweb
 from backend.services import library as lib
 from backend.services import thumbtext
 from backend.services.translate import translate_texts
@@ -20,15 +21,23 @@ class ThumbViError(Exception):
 
 def localize_item(item_id: str) -> dict:
     """Thay chữ Trung lớn trên ảnh bìa của mục bằng tiếng Việt; ảnh mới `.vi.jpg` nằm cạnh ảnh gốc, không ghi đè.
-    Trả {phrases, skipped, has_thumb_vi}."""
+    Công tắc Gemini (services/geminiweb.py) bật thì Gemini web tự tạo ảnh, lỗi thì báo lỗi chứ KHÔNG tự đổi sang OCR
+    (người dùng chọn như vậy); tắt thì OCR tại máy + Pillow. Trả {phrases, skipped, has_thumb_vi, engine}."""
     item = lib.get_item(item_id)
     src = lib._thumb_path(item) if item else None
     if src is None:
         raise ThumbViError(404, "Mục này không có ảnh bìa")
+    dst = src.with_name(src.stem + ".vi.jpg")
+    if geminiweb.enabled():
+        try:
+            geminiweb.generate_cover(src, dst)
+        except geminiweb.GeminiWebError as e:
+            raise ThumbViError(502, str(e))
+        lib.set_thumb_vi(item_id, dst.relative_to(lib.LIBRARY_DIR).as_posix())
+        return {"phrases": [], "skipped": 0, "has_thumb_vi": True, "engine": "gemini"}
     ok, why = thumbtext.available()
     if not ok:
         raise ThumbViError(503, why)
-    dst = src.with_name(src.stem + ".vi.jpg")
     try:
         result = thumbtext.localize(src, dst, lambda texts: translate_texts(texts, "vi"))
     except ValueError as e:      # ảnh không có chữ để thay / không đọc được ảnh
@@ -36,7 +45,7 @@ def localize_item(item_id: str) -> dict:
     except RuntimeError as e:    # dịch lỗi
         raise ThumbViError(502, str(e))
     lib.set_thumb_vi(item_id, dst.relative_to(lib.LIBRARY_DIR).as_posix())
-    return {**result, "has_thumb_vi": True}
+    return {**result, "has_thumb_vi": True, "engine": "ocr"}
 
 
 def cover_for_studio(item: dict, origin: dict | None = None):

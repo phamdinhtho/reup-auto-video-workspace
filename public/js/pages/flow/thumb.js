@@ -121,7 +121,7 @@ function wfThumbSection(id) {
   make.addEventListener("click", async () => {
     if (busy || !item) return;
     busy = true;
-    note.textContent = "Đang đọc chữ trên ảnh, dịch và vẽ lại (khoảng 10 đến 20 giây)...";
+    note.textContent = "Đang tạo ảnh bìa tiếng Việt (đọc chữ tại máy khoảng 10 đến 20 giây, nhờ Gemini khoảng 20 đến 60 giây)...";
     wfStep(WF_THUMB_STEP, "run", "Đang đọc chữ trên ảnh, dịch và vẽ lại...");
     paint();
     try {
@@ -129,9 +129,14 @@ function wfThumbSection(id) {
       const d = await jsonOrEmpty(res);
       if (!res.ok) throw new Error(typeof d.detail === "string" ? d.detail : "Không tạo được ảnh bìa tiếng Việt");
       item.has_thumb_vi = true;
-      count = (d.phrases || []).length;
-      note.textContent = `Đã thay ${count} cụm chữ` +
-        (d.skipped ? `, giữ nguyên ${d.skipped} cụm chữ cách điệu hoặc trên nền phức tạp` : "") + ". Xem lại rồi tải về.";
+      if (d.engine === "gemini") {      // Gemini tự vẽ lại cả ảnh, không có danh sách cụm chữ
+        count = null;
+        note.textContent = "Gemini đã tạo ảnh bìa tiếng Việt. Xem lại rồi tải về.";
+      } else {
+        count = (d.phrases || []).length;
+        note.textContent = `Đã thay ${count} cụm chữ` +
+          (d.skipped ? `, giữ nguyên ${d.skipped} cụm chữ cách điệu hoặc trên nền phức tạp` : "") + ". Xem lại rồi tải về.";
+      }
       busy = false;
       paint();
       wfThumbRefreshStrip();

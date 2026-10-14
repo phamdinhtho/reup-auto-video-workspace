@@ -38,7 +38,7 @@ async function ltMake() {
   lt.busy = true;
   btn.disabled = true;
   setBtnText(btn, "Đang đọc và thay chữ...");
-  $("lt-note").textContent = "Đang đọc chữ trên ảnh, dịch và vẽ lại (khoảng 10 đến 20 giây)...";
+  $("lt-note").textContent = "Đang tạo ảnh bìa tiếng Việt (đọc chữ tại máy khoảng 10 đến 20 giây, nhờ Gemini khoảng 20 đến 60 giây)...";
   $("lt-list").textContent = "";
   try {
     const res = await fetch(`/api/library/${encodeURIComponent(i.id)}/thumb/localize`, { method: "POST" });
@@ -50,10 +50,11 @@ async function ltMake() {
       li.textContent = `${p.zh} → ${p.vi}`;
       $("lt-list").appendChild(li);
     }
-    $("lt-note").textContent =
-      `Đã thay ${(d.phrases || []).length} cụm chữ` +
-      (d.skipped ? `, giữ nguyên ${d.skipped} cụm chữ cách điệu hoặc trên nền phức tạp` : "") +
-      ". Xem lại rồi tải về.";
+    $("lt-note").textContent = d.engine === "gemini"
+      ? "Gemini đã tạo ảnh bìa tiếng Việt. Xem lại rồi tải về."
+      : `Đã thay ${(d.phrases || []).length} cụm chữ` +
+        (d.skipped ? `, giữ nguyên ${d.skipped} cụm chữ cách điệu hoặc trên nền phức tạp` : "") +
+        ". Xem lại rồi tải về.";
     loadLibrary();
   } catch (e) {
     $("lt-note").textContent = e.message;

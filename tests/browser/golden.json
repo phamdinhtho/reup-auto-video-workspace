@@ -4850,6 +4850,7 @@
       "api": [
         "GET /api/activity",
         "GET /api/library",
+        "GET /api/thumbnail/gemini",
         "GET /api/translate/keys",
         "GET /api/translate/status",
         "GET /api/translate/web"
@@ -5118,6 +5119,12 @@
         "aiRefreshWarning",
         "aiRequest",
         "aiSummary",
+        "aigAct",
+        "aigData",
+        "aigLoad",
+        "aigRender",
+        "aigSummary",
+        "aigTimer",
         "aikAct",
         "aikBtn",
         "aikCheck",
@@ -5252,6 +5259,13 @@
       "ids": [
         "ai-note",
         "ai-warn",
+        "aig-cancel",
+        "aig-h",
+        "aig-login",
+        "aig-note",
+        "aig-status",
+        "aig-test",
+        "aig-toggle",
         "aik-base",
         "aik-base-l",
         "aik-check",
@@ -5344,8 +5358,8 @@
         "top-status",
         "top-status-t"
       ],
-      "elements": 262,
-      "buttons": 15,
+      "elements": 272,
+      "buttons": 19,
       "title": "AI dịch · AutoReup"
     }
   },

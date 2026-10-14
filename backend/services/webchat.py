@@ -201,12 +201,13 @@ def _attach_page(cdp):
         return None
 
 
-def _launch(url: str = "about:blank", size: str = "900,760", offscreen: bool = False):
-    """Mở trình duyệt (cửa sổ thường, KHÔNG headless: headless bị DeepSeek chặn) với hồ sơ riêng; trả (tiến trình, DevTools)."""
+def _launch(url: str = "about:blank", size: str = "900,760", offscreen: bool = False, profile: Path | None = None):
+    """Mở trình duyệt (cửa sổ thường, KHÔNG headless: headless bị DeepSeek chặn) với hồ sơ riêng; trả (tiến trình, DevTools).
+    `profile`: hồ sơ khác hồ sơ dịch (dùng cho Gemini, services/geminiweb.py)."""
     exe = bb.find_browser()
     if not exe:
         raise WebChatError("Không tìm thấy Edge hoặc Chrome trên máy (đặt CHROME_PATH nếu cài ở chỗ khác).")
-    profile = _profile_dir()
+    profile = profile or _profile_dir()
     profile.mkdir(parents=True, exist_ok=True)
     try:
         (profile / "DevToolsActivePort").unlink()
@@ -228,7 +229,7 @@ def _launch(url: str = "about:blank", size: str = "900,760", offscreen: bool = F
         raise
 
 
-def _launch_plain(url: str, size: str = "920,720"):
+def _launch_plain(url: str, size: str = "920,720", profile: Path | None = None):
     """Mở trình duyệt như người dùng thường, KHÔNG có cổng gỡ lỗi (dùng để đăng nhập). Có cổng gỡ lỗi thì
     `navigator.webdriver` bằng true (đã đo 14/10/2026) và Google/Apple báo "trình duyệt không an toàn", không cho đăng nhập.
     Vị trí cửa sổ luôn được ép trên màn hình: hồ sơ này cũng dùng cho cửa sổ dịch ngoài màn hình nên Edge nhớ vị trí
@@ -236,7 +237,7 @@ def _launch_plain(url: str, size: str = "920,720"):
     exe = bb.find_browser()
     if not exe:
         raise WebChatError("Không tìm thấy Edge hoặc Chrome trên máy (đặt CHROME_PATH nếu cài ở chỗ khác).")
-    profile = _profile_dir()
+    profile = profile or _profile_dir()
     profile.mkdir(parents=True, exist_ok=True)
     flags = ["--no-first-run", "--no-default-browser-check", "--lang=vi", f"--window-size={size}",
              "--window-position=60,40", f"--user-data-dir={profile}"]
