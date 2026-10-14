@@ -86,7 +86,7 @@ class SaveWithLinkTest(unittest.TestCase):
     def _start(self, link=None, meta=None):
         link = link or (LINK % (time.time() + 3600))
         with mock.patch.object(save.threading, "Thread") as thread:
-            res = save.start_save(PAGE, link, meta or META)
+            res = save.start_save(PAGE, link, META if meta is None else meta)
         return res, thread
 
     def _run(self, res, content=None):
