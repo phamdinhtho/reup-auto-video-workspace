@@ -228,6 +228,16 @@ function renderWfResult() {
   box.appendChild(chip);
   const note = wf.info.isVi ? (wf.info.defLang ? `Video đã là tiếng Việt: dùng tiếng lồng ${langLabel(wf.info.defLang)} làm tiếng mặc định, tiếng gốc xếp sau.` : "Video đã là tiếng Việt: giữ nguyên tiếng gốc làm tiếng mặc định.") : wf.info.dropOrig ? "Video tiếng Trung: đã bỏ tiếng gốc, chỉ còn tiếng Việt." : "";
   if (note) { const n = document.createElement("div"); n.className = "hint"; n.textContent = note; box.appendChild(n); }
+  // Trình dịch THẬT SỰ đã dùng cho từng ngôn ngữ (server ghi vào result.translate; khác với "đang chọn" nếu AI lỗi rồi rơi về Google)
+  const trs = (st.result && st.result.translate) || [];
+  if (trs.length) {
+    const bys = [...new Set(trs.map((x) => x.by))];
+    const n = document.createElement("div");
+    n.className = trs.some((x) => x.fallback) ? "wfa-warnline" : "hint";
+    n.textContent = "Dịch bằng: " + (bys.length === 1 ? bys[0] : trs.map((x) => `${x.name.replace(/^Tiếng /, "")}: ${x.by}`).join(" · "));
+    box.appendChild(n);
+  }
+  if (typeof wfRenderTranslator === "function") wfRenderTranslator();
   const url = (key) => `/api/dub/jobs/${st.id}/files/${encodeURIComponent(key)}`;
   // Bản cuối: bản bạn chỉnh tay > bản chỉnh sửa tự động của quy trình theo lịch > bản lồng tiếng
   const finalVideo = wf.edited ? { href: `/api/edit/jobs/${wf.edited.id}/file`, name: wf.edited.name }

@@ -25,7 +25,7 @@ from fastapi import HTTPException
 from backend.services.jobs import EDIT_DIR, FFMPEG, _check_cancel, _edit_jobs, _edit_lock, _edit_uploads, _new_job, _purge_job, _require_editor, _resolve_source, _save_job, _ffmpeg_filters, _ffmpeg_in, _probe, _run_proc, _srt_time
 from backend.services.store import new_id
 from backend.services.stt import WHISPER_BIN, _stt_api_configured, _transcribe, _whisper_model_path
-from backend.services.translate import translate_texts
+from backend.services.translate import current_engine, engine_name, translate_texts
 
 
 DUB_MAX_CUES = 6000          # ~3 giờ thoại dày; vượt thì báo lỗi rõ ràng (không cắt im lặng phần sau)
@@ -492,7 +492,8 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
         lo0 = 25.0 if not req.cues else 0.0
         lock = threading.Lock()
         warnings: list = []                         # cảnh báo không làm hỏng tác vụ (dòng đọc lỗi bị bỏ trống...)
-        progress = {l: (1.0 if l in results else 0.0) for l in langs}          # 0..1 cho từng ngôn ngữ
+        translators: dict = {}                      # {mã ngôn ngữ: {name, by, fallback}}: trình dịch THẬT SỰ đã dùng, để giao diện hiện
+        progress ={l: (1.0 if l in results else 0.0) for l in langs}          # 0..1 cho từng ngôn ngữ
         stages: dict = {}
 
         def step(lang: str, text: str | None, frac: float) -> None:
@@ -527,13 +528,17 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
             tr_key = _translation_key([c[2] for c in cues], gcode, req.genre, req.style_note)
             texts = library.get_translation(lib_item, lang, tr_key, len(cues)) if lib_item else None
             if texts is None:
-                step(lang, f"{label}: đang dịch", 0.0)
+                eng = current_engine()
+                step(lang, f"{label}: đang dịch bằng {engine_name(eng)}", 0.0)
                 batches = [[c[2] for c in cues[i:i + 30]] for i in range(0, len(cues), 30)]
                 fell_back: list = []                # dòng dịch lỗi phải giữ nguyên văn (không được lưu bản dịch này)
+                reports: list = []                  # mỗi lô một báo cáo: trình dịch thật sự dùng, có rơi về Google không
 
                 def translate_batch(batch: list) -> list:
                     _check_cancel(job)
-                    tr = translate_texts(batch, gcode, req.genre, req.style_note)
+                    rep: dict = {}
+                    tr = translate_texts(batch, gcode, req.genre, req.style_note, rep)
+                    reports.append(rep)
                     out = []
                     for t, b in zip(tr, batch):
                         if t and not t.get("error") and t.get("text"):
@@ -547,6 +552,20 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                     texts = [t for part in ex.map(translate_batch, batches) for t in part]
                 if lib_item and not fell_back:      # lưu cạnh video: đổi giọng/dựng lại không phải dịch lại
                     library.save_translation(lib_item, lang, tr_key, texts)
+                fb = next((r for r in reports if r.get("fallback")), None)
+                if fb:                               # AI lỗi giữa chừng nên cả lô rơi về Google: nói rõ để người dùng biết
+                    used = f"{engine_name(eng)} lỗi, đã dùng Google Translate"
+                    with lock:
+                        warnings.append(f"{label}: {engine_name(eng)} lỗi ({fb.get('error') or 'không rõ'}), "
+                                        "phần đó đã dịch bằng Google Translate (sát chữ).")
+                else:
+                    seen = [r["engine"] for r in reports if r.get("engine")]
+                    used = engine_name(max(set(seen), key=seen.count)) if seen else engine_name(eng)
+                with lock:
+                    translators[lang] = {"code": lang, "name": label, "by": used, "fallback": bool(fb)}
+            else:
+                with lock:
+                    translators[lang] = {"code": lang, "name": label, "by": engine_name("cache"), "fallback": False}
             ph["p"] = "voice"
             voice_name = _voice_label(voice)
             need_m4a = bool(req.mux_video or req.render)            # mp4 chứa luồng AAC nên cần thêm bản m4a để ghép
@@ -780,7 +799,8 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
         job["files_public"] = [{"key": k, "name": nm} for k, (_, nm) in files.items()]
         job["result"] = {"src_lang": src_lang, "langs": src_item + [{"code": l, "name": lab} for l, _, lab, _ in done_tracks],
                          "lines": len(cues), "has_video": want_video, "has_edited": "video-edited" in files,
-                         "edit_error": job.get("edit_error"), "warnings": list(warnings), "qc": qc}
+                         "edit_error": job.get("edit_error"), "warnings": list(warnings), "qc": qc,
+                         "translate": [translators[l] for l in langs if l in translators]}
         job.update(status="done", percent=100.0, stage="Hoàn tất")
         _save_job(job)
     except Exception as e:

@@ -537,6 +537,9 @@ body.editor-in-flow .wf-edit-slot .ed-toolbar .ed-lab { display: none; }
 .pv-wrap video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
 .pv-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #9ca3af; font-size: 14px; text-align: center; padding: 16px; }
 .pv-empty:empty, .pv-wrap.has-media .pv-empty { display: none; }
+.pv-sub.is-burn { white-space: pre-wrap; line-height: 1.25; }
+.pv-sub.is-sample { opacity: .75; outline: 1px dashed rgba(255, 255, 255, .6); outline-offset: 4px; }
+.ed-burnpos { display: flex; flex-direction: column; gap: 10px; margin-top: 4px; }
 .pv-sub { position: absolute; left: 6%; right: 6%; bottom: 7%; text-align: center; color: #fff; font-size: clamp(12px, 2.6vw, 20px); font-weight: 600; line-height: 1.3; text-shadow: 0 1px 3px #000, 0 0 6px #000; pointer-events: none; }
 .pv-logo { display: none; position: absolute; left: calc(var(--fx, .95) * 100%); top: calc(var(--fy, .05) * 100%); transform: translate(calc(var(--fx, .95) * -100%), calc(var(--fy, .05) * -100%)); width: calc(var(--lsize, 15) * 1%); opacity: var(--lop, 1); cursor: grab; touch-action: none; user-select: none; outline: 1px dashed rgba(255, 255, 255, .7); }
 .pv-logo:active { cursor: grabbing; }

@@ -94,6 +94,7 @@ function edApplyParams(p) {
   const mode = s && ["soft", "burn", "file"].includes(s.mode) ? s.mode : "soft";
   const radio = document.querySelector(`input[name="e-submode"][value="${mode}"]`);
   if (radio && !radio.disabled) radio.checked = true;
+  if (typeof edSyncBurnPos === "function") edSyncBurnPos();
   ed.sel = -1;
 
   const wmk = p.watermark;

@@ -109,6 +109,28 @@ def _edit_cleanup() -> None:
                 del _edit_uploads[uid]
 
 
+_UPLOAD_ID = re.compile(r"^[0-9a-f]{12}$")           # đúng dạng new_id(): chặn mã có ký tự đường dẫn
+
+
+def _recover_upload(uid: str) -> dict | None:
+    """Mã tải lên đã mất khỏi bộ nhớ (server khởi động lại, kể cả khi --reload nạp lại vì sửa mã) nhưng file còn trên đĩa:
+    dựng lại mục để phiên chỉnh sửa đang mở dùng tiếp, thay vì báo hết hạn. File quá hạn thì coi như đã hết."""
+    if not isinstance(uid, str) or not _UPLOAD_ID.match(uid):
+        return None
+    for p in (EDIT_DIR / "uploads").glob(f"{uid}.*"):
+        try:
+            if time.time() - p.stat().st_mtime > EDIT_UPLOAD_TTL:
+                return None
+            info = _probe(str(p))
+        except Exception:
+            return None
+        up = {"path": str(p), "created": time.time(), **info}
+        with _edit_lock:
+            _edit_uploads[uid] = up
+        return up
+    return None
+
+
 def _upload_from_file(src_path: str, display_name: str) -> dict:
     """Đăng ký một file kết quả (mp4) làm nguồn chỉnh sửa như file tải lên; trả thông tin cho frontend."""
     _edit_cleanup()
@@ -140,6 +162,8 @@ def _resolve_source(src: EditSource | None):
     if src.kind == "upload":
         with _edit_lock:
             up = _edit_uploads.get(src.ref)
+        if not up:
+            up = _recover_upload(src.ref)
         if not up or not Path(up["path"]).exists():
             raise HTTPException(404, "File tải lên đã hết hạn, hãy tải lại.")
         return up["path"], Path(up["path"]).suffix.lstrip("."), up

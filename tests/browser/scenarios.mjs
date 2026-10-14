@@ -174,6 +174,21 @@ const edit = {
         try { $(id).click(); out[id] = 'ok'; } catch (e) { out[id] = 'THROW ' + e.message; } await wait(15); }
         out.cues = (ed.cues || []).length; return out;`)],
     ["subtitle-parse", run(`return JSON.stringify(parseSubtitleFile('1\\n00:00:01,000 --> 00:00:02,500\\nXin chào\\n\\n2\\n00:00:03,000 --> 00:00:04,000\\nTạm biệt\\n', 'a.srt'));`)],
+    // Phụ đề cứng: chỉnh vị trí ngay trong trình chỉnh sửa (features/editor/subtitles.js: edSyncBurnPos, edSyncSubPreview).
+    // Dùng chung settings.subStyle với hộp Cài đặt, nên cuối bước trả về mặc định để không ảnh hưởng kịch bản sau.
+    ["burn-position", run(`const stored = () => JSON.parse(localStorage.getItem('clipnest-settings')).subStyle;
+        const burn = document.querySelector('input[name=e-submode][value=burn]'); const out = { shownBefore: !$('e-burn-pos').hidden };
+        burn.disabled = false; burn.checked = true; burn.dispatchEvent(new Event('change', { bubbles: true })); await wait(30);
+        out.shown = !$('e-burn-pos').hidden; out.sample = $('pv-sub').textContent; out.cls = $('pv-sub').className;
+        document.querySelector('input[name=e-subpos][value=top]').click(); await wait(30);
+        const m = $('e-subm'); m.value = '12'; m.dispatchEvent(new Event('input', { bubbles: true })); await wait(30);
+        out.changed = { position: settings.subStyle.position, margin: settings.subStyle.margin, label: $('e-subm-l').textContent, stored: [stored().position, stored().margin],
+          radio: document.querySelector('input[name=e-subpos]:checked').value };
+        document.querySelector('input[name=e-subpos][value=bottom]').click(); await wait(20); m.value = '6'; m.dispatchEvent(new Event('input', { bubbles: true })); await wait(20);
+        out.restored = [settings.subStyle.position, settings.subStyle.margin];
+        const soft = document.querySelector('input[name=e-submode][value=soft]'); soft.disabled = false; soft.click(); await wait(30);
+        out.soft = { hidden: $('e-burn-pos').hidden, cls: $('pv-sub').className, text: $('pv-sub').textContent };
+        return out;`)],
     ["selects", run(`const p = $('edit-panel'); let n = 0;
         for (const s of [...p.querySelectorAll('select')]) { if (s.options.length > 1) { s.selectedIndex = s.options.length - 1; s.dispatchEvent(new Event('change', { bubbles: true })); n++; await wait(15); } }
         return { n, state: formState(p), visible: vis(p) };`)],

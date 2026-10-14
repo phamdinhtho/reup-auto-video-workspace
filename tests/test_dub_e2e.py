@@ -30,6 +30,8 @@ class DubEndToEndTest(DubEnvCase):
         self.assertEqual((info["width"], info["height"]), (1080, 1920))     # đổi khung 9:16 thật
         self.assertEqual(self.tts_calls, [2])
         self.assertEqual(self.translate_calls, [2])
+        # kết quả ghi trình dịch thật sự đã dùng (bản giả của test báo "google")
+        self.assertEqual([(t["code"], t["by"], t["fallback"]) for t in res["translate"]], [("vi", "Google Translate", False)])
         # bản dịch và bản tiếng đã lưu cạnh video
         self.assertTrue((self.root / "Bilibili/K/v.tr.json").is_file())
         self.assertTrue((self.root / "Bilibili/K/v.voice/vi.mp3").is_file())
@@ -40,6 +42,7 @@ class DubEndToEndTest(DubEnvCase):
         self.assertEqual(again["status"], "done", again.get("error"))
         self.assertEqual(self.tts_calls, [2], "không được đọc giọng lại")
         self.assertEqual(self.translate_calls, [2], "không được dịch lại")
+        self.assertEqual([t["by"] for t in again["result"]["translate"]], ["bản dịch đã nhớ"])
         info2 = jobs._probe(str(Path(again["files"]["video-edited"][0])))
         self.assertEqual((info2["width"], info2["height"]), (1080, 1080))
 

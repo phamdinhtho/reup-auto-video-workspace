@@ -148,6 +148,19 @@
             <label><input type="radio" name="e-submode" value="file" autocomplete="off"> Xuất file .srt riêng</label>
           </div>
           <div id="e-burn-note" class="hint"></div>
+          <div id="e-burn-pos" class="ed-burnpos" hidden>
+            <div class="wf-head"><span class="flabel" id="e-subpos-l">Vị trí phụ đề trên hình</span>
+              <div class="seg" role="radiogroup" aria-labelledby="e-subpos-l">
+                <label><input type="radio" name="e-subpos" value="top" autocomplete="off"><span>Trên</span></label>
+                <label><input type="radio" name="e-subpos" value="middle" autocomplete="off"><span>Giữa</span></label>
+                <label><input type="radio" name="e-subpos" value="bottom" autocomplete="off"><span>Dưới</span></label>
+              </div>
+            </div>
+            <label class="e-field">Cách mép <b id="e-subm-l">6%</b>
+              <input id="e-subm" type="range" min="0" max="30" step="1" autocomplete="off">
+            </label>
+            <div class="hint">Xem trước ngay trên khung video. Dùng chung kiểu phụ đề cứng của Cài đặt, nên các lần xuất khác cũng theo vị trí này.</div>
+          </div>
         </details>
 
         <details class="ed-sec">

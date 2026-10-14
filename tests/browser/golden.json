@@ -563,6 +563,7 @@
         "DigitalCredential",
         "DocumentPictureInPicture",
         "EDIT_HANDOFF_KEY",
+        "EDIT_SUB_SAMPLE",
         "ED_FORMAT_NAMES",
         "ED_FORMAT_SIZES",
         "EyeDropper",
@@ -848,7 +849,9 @@
         "edSeek",
         "edShowEdited",
         "edStatus",
+        "edSyncBurnPos",
         "edSyncFormatUi",
+        "edSyncSubPreview",
         "edTick",
         "edTime",
         "edTogglePlay",
@@ -1023,6 +1026,7 @@
         "wfPreviewUrl",
         "wfProgress",
         "wfPurge",
+        "wfRenderTranslator",
         "wfRenderVoices",
         "wfRestore",
         "wfResume",
@@ -1078,6 +1082,7 @@
         "e-audio",
         "e-audio-wrap",
         "e-burn-note",
+        "e-burn-pos",
         "e-cancel",
         "e-ct",
         "e-ct-find",
@@ -1139,6 +1144,9 @@
         "e-sub-info",
         "e-sub-load",
         "e-sub-src",
+        "e-subm",
+        "e-subm-l",
+        "e-subpos-l",
         "e-wm-bold",
         "e-wm-color",
         "e-wm-font",
@@ -1322,6 +1330,8 @@
         "wf-srt",
         "wf-steps",
         "wf-swap",
+        "wf-translator",
+        "wf-translator-t",
         "wf-url",
         "wf-vi-default",
         "wf-vi-keep",
@@ -1348,7 +1358,7 @@
         "wfr-title",
         "wfr-undo"
       ],
-      "elements": 1149,
+      "elements": 1169,
       "buttons": 70,
       "title": "Quy trình · AutoReup"
     },
@@ -3032,6 +3042,7 @@
         "DocumentPictureInPicture",
         "EDIT_HANDOFF_KEY",
         "EDIT_LIB_ID",
+        "EDIT_SUB_SAMPLE",
         "ED_FORMAT_NAMES",
         "ED_FORMAT_SIZES",
         "EyeDropper",
@@ -3309,7 +3320,9 @@
         "edSeek",
         "edShowEdited",
         "edStatus",
+        "edSyncBurnPos",
         "edSyncFormatUi",
+        "edSyncSubPreview",
         "edTick",
         "edTime",
         "edTogglePlay",
@@ -3454,6 +3467,7 @@
         "e-audio",
         "e-audio-wrap",
         "e-burn-note",
+        "e-burn-pos",
         "e-cancel",
         "e-ct",
         "e-ct-find",
@@ -3515,6 +3529,9 @@
         "e-sub-info",
         "e-sub-load",
         "e-sub-src",
+        "e-subm",
+        "e-subm-l",
+        "e-subpos-l",
         "e-wm-bold",
         "e-wm-color",
         "e-wm-font",
@@ -3614,7 +3631,7 @@
         "top-status",
         "top-status-t"
       ],
-      "elements": 490,
+      "elements": 507,
       "buttons": 36,
       "title": "Chỉnh sửa video · AutoReup"
     },
@@ -5925,7 +5942,7 @@
       "form-before": {
         "value": {
           "state": 829639562,
-          "visible": 146
+          "visible": 149
         },
         "errors": []
       },
@@ -5936,7 +5953,7 @@
       "form-after-toggle": {
         "value": {
           "state": -1803960556,
-          "visible": 154
+          "visible": 157
         },
         "errors": []
       },
@@ -5947,7 +5964,7 @@
       "form-after-inputs": {
         "value": {
           "state": -581430218,
-          "visible": 165
+          "visible": 168
         },
         "errors": []
       },
@@ -6579,7 +6596,7 @@
       },
       "form-before": {
         "value": {
-          "state": 1838533429,
+          "state": -1578253548,
           "visible": 172
         },
         "errors": []
@@ -6590,7 +6607,7 @@
       },
       "form-after-toggle": {
         "value": {
-          "state": 1030346869,
+          "state": -1100160428,
           "visible": 172
         },
         "errors": []
@@ -6631,17 +6648,45 @@
         "value": "[[1,1.5,\"Xin chào\"],[3,1,\"Tạm biệt\"]]",
         "errors": []
       },
+      "burn-position": {
+        "value": {
+          "shownBefore": false,
+          "shown": true,
+          "sample": "Vị trí phụ đề",
+          "cls": "pv-sub is-burn is-sample",
+          "changed": {
+            "position": "top",
+            "margin": 12,
+            "label": "12%",
+            "stored": [
+              "top",
+              12
+            ],
+            "radio": "top"
+          },
+          "restored": [
+            "bottom",
+            6
+          ],
+          "soft": {
+            "hidden": true,
+            "cls": "pv-sub",
+            "text": ""
+          }
+        },
+        "errors": []
+      },
       "selects": {
         "value": {
           "n": 8,
-          "state": -171870641,
+          "state": -367073682,
           "visible": 228
         },
         "errors": []
       },
       "refresh-form": {
         "value": {
-          "state": -171870641
+          "state": -367073682
         },
         "errors": []
       }

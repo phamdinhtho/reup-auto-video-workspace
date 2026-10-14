@@ -95,6 +95,31 @@ class ChainTest(unittest.TestCase):
         ai.assert_called_once()
         self.assertEqual(out[0]["text"], "Từ Gemini")
 
+    def test_report_names_the_translator_actually_used(self):
+        tr.add_ai_key("gemini", SECRET, "gemini-2.5-flash", None, None)
+        tr._translate_cache.clear()
+        self.assertIn("gemini-2.5-flash", tr.translate_status()["current_name"])
+        rep: dict = {}
+        with mock.patch.object(tr, "_translate_ai", return_value=[{"text": "Từ Gemini", "src": "en"}]):
+            tr.translate_texts(["Hello report"], "vi", report=rep)
+        self.assertEqual(rep["engine"], "api")
+        self.assertNotIn("fallback", rep)
+        again: dict = {}
+        tr.translate_texts(["Hello report"], "vi", report=again)         # đã nhớ trong bộ nhớ: không gọi trình dịch nào
+        self.assertEqual(again["engine"], "cache")
+
+    def test_report_marks_fallback_to_google_when_ai_fails(self):
+        tr.add_ai_key("gemini", SECRET, "gemini-2.5-flash", None, None)
+        tr._translate_cache.clear()
+        rep: dict = {}
+        with mock.patch.object(tr, "_translate_ai", side_effect=RuntimeError("boom")), \
+                mock.patch.object(tr, "_translate_one", return_value={"text": "Google", "src": "en"}):
+            out = tr.translate_texts(["Hello fallback"], "vi", report=rep)
+        self.assertEqual(out[0]["text"], "Google")
+        self.assertEqual(rep["engine"], "api")                           # trình dịch đã THỬ
+        self.assertTrue(rep["fallback"])
+        self.assertTrue(rep["error"])
+
     def test_switch_survives_adding_and_activating_keys(self):
         a = tr.add_ai_key("gemini", SECRET, "m", None, None)["keys"][0]["id"]
         tr.set_api_enabled(False)

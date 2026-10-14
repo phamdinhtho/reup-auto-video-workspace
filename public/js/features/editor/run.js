@@ -23,6 +23,7 @@ function refreshEditForm() {
   $("e-burn-note").textContent = edStatus && !edStatus.burn && ed.cues.length
     ? "Phụ đề cứng cần ffmpeg có libass; ffmpeg trên máy bạn chưa có nên chỉ dùng phụ đề mềm hoặc xuất file .srt riêng."
     : "";
+  if (typeof edSyncBurnPos === "function") edSyncBurnPos();                 // chế độ phụ đề có thể vừa bị khoá/đổi ở trên
   $("e-output").parentElement.style.display = ed.source === "subs" ? "none" : "";
   $("e-precise").parentElement.style.display = ed.source === "subs" ? "none" : "";
   if (typeof edSyncFormatUi === "function") edSyncFormatUi();

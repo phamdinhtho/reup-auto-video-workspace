@@ -3,6 +3,7 @@ function updateOverlay() {
   $("pv-time").textContent = `${edTime(ed.t)} / ${edTime(ed.duration)}`;
   const cue = ed.cues.find(([s, d]) => ed.t >= s && ed.t < s + d);
   $("pv-sub").textContent = cue ? cue[2] : "";
+  if (typeof edSyncSubPreview === "function") edSyncSubPreview();     // phụ đề cứng: kiểu in lên hình / chữ mẫu khi chưa có dòng
   // Vùng che chỉ hiện đậm khi con trỏ nằm trong đoạn áp dụng của nó
   [...$("pv-regions").children].forEach((el, i) => {
     const r = ed.regions[i];

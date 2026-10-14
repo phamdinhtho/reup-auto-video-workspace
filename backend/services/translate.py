@@ -572,6 +572,26 @@ def translator_chain() -> dict:
     return {"current": current, "chain": chain}
 
 
+def current_engine() -> str:
+    """Trình dịch mà translate_texts sẽ thử đầu tiên: webchat, claude-cli, api hoặc google."""
+    cli, _cli_error = _claude_cli()
+    return "webchat" if webchat.enabled() else "claude-cli" if cli else "api" if _ai_config() else "google"
+
+
+def engine_name(engine: str) -> str:
+    """Tên hiển thị của một trình dịch (id lấy từ current_engine / report["engine"] của translate_texts)."""
+    if engine == "webchat":
+        return f"{webchat.status()['label']} (web chat)"
+    if engine == "claude-cli":
+        return "Claude CLI"
+    if engine == "api":
+        cfg = _ai_config()
+        return f"AI {cfg['model']} (API key)" if cfg else "AI (API key)"
+    if engine == "cache":
+        return "bản dịch đã nhớ"
+    return "Google Translate"
+
+
 def translate_status() -> dict:
     """Chế độ dịch đang dùng và cảnh báo (nếu có) để giao diện hiển thị."""
     cli, cli_error = _claude_cli()
@@ -580,7 +600,8 @@ def translate_status() -> dict:
     warning = cli_error or _ai_error
     if warning:
         warning += " Đang dùng Google Translate (dịch sát chữ)."
-    return {"mode": mode, "warning": warning, "genres": genre_list(), **translator_chain()}
+    chain = translator_chain()
+    return {"mode": mode, "warning": warning, "genres": genre_list(), "current_name": engine_name(chain["current"]), **chain}
 
 
 def _translate_claude(binary: str, texts: list, target: str, genre=None, note=None) -> list:
@@ -658,8 +679,10 @@ def _translate_ai(ydl, cfg: dict, texts: list, target: str, genre=None, note=Non
     return _parse_ai(body["choices"][0]["message"]["content"], texts)
 
 
-def translate_texts(texts: list, target: str, genre=None, note=None) -> list:
-    """Dịch theo lô. genre (mã trong GENRES) và note (ghi chú riêng) chỉ ảnh hưởng khi dịch bằng AI."""
+def translate_texts(texts: list, target: str, genre=None, note=None, report: dict | None = None) -> list:
+    """Dịch theo lô. genre (mã trong GENRES) và note (ghi chú riêng) chỉ ảnh hưởng khi dịch bằng AI.
+    `report` (tuỳ chọn) được điền để người gọi biết trình dịch THẬT SỰ dùng: `engine` (webchat, claude-cli, api, google,
+    hoặc cache khi mọi dòng đã có sẵn), `fallback` và `error` khi AI lỗi nên phải rơi về Google Translate."""
     texts = [t.strip()[:TRANSLATE_MAX_CHARS] for t in texts]
     style = _style_key(genre, note)
     results: list = [None] * len(texts)
@@ -675,6 +698,8 @@ def translate_texts(texts: list, target: str, genre=None, note=None) -> list:
         web = webchat.enabled()
         cli, cli_error = _claude_cli()
         cfg = _ai_config()
+        if report is not None:
+            report["engine"] = ("webchat" if web else "claude-cli" if cli else "api" if cfg else "google") if todo else "cache"
         if todo and (web or cli or cfg):
             try:
                 batch = [texts[i] for i in todo]
@@ -693,6 +718,9 @@ def translate_texts(texts: list, target: str, genre=None, note=None) -> list:
             except Exception as e:
                 # báo lên giao diện, rồi quay về Google Translate bên dưới
                 _ai_error = str(e) if (web or cli) else _ai_error_message(e)
+                if report is not None:
+                    report["fallback"] = True
+                    report["error"] = _ai_error
 
         todo = [i for i, r in enumerate(results) if r is None]
 

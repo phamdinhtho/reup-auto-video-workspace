@@ -1,0 +1,73 @@
+"""File tải lên còn trên đĩa nhưng mất khỏi bộ nhớ (server khởi động lại, kể cả --reload): dùng tiếp được, không báo hết hạn."""
+
+import os
+import shutil
+import subprocess
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from fastapi import HTTPException
+
+from backend.schemas import EditSource
+from backend.services import jobs
+
+FFMPEG = shutil.which("ffmpeg")
+HAVE_FFMPEG = bool(FFMPEG and shutil.which("ffprobe"))
+
+
+@unittest.skipUnless(HAVE_FFMPEG, "cần ffmpeg")
+class RecoverUploadTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.edit = Path(self.tmp.name) / "edit"
+        (self.edit / "uploads").mkdir(parents=True)
+        self.uid = "a1b2c3d4e5f6"
+        self.path = self.edit / "uploads" / f"{self.uid}.mp4"
+        subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-f", "lavfi", "-i",
+                        "testsrc=size=320x180:rate=10:duration=1", "-pix_fmt", "yuv420p", str(self.path)], check=True)
+        self.patches = [mock.patch.object(jobs, "EDIT_DIR", self.edit), mock.patch.dict(jobs._edit_uploads, {}, clear=True)]
+        for p in self.patches:
+            p.start()
+
+    def tearDown(self):
+        for p in reversed(self.patches):
+            p.stop()
+        self.tmp.cleanup()
+
+    def src(self, ref):
+        return EditSource(kind="upload", ref=ref)
+
+    def test_mat_khoi_bo_nho_van_dung_lai_duoc(self):
+        self.assertNotIn(self.uid, jobs._edit_uploads)             # như sau khi server khởi động lại
+        path, ext, info = jobs._resolve_source(self.src(self.uid))
+        self.assertEqual(Path(path), self.path)
+        self.assertEqual(ext, "mp4")
+        self.assertTrue(info["has_video"])
+        self.assertIn(self.uid, jobs._edit_uploads)                 # đã đăng ký lại cho các lần sau
+
+    def test_ma_la_hoac_co_ky_tu_duong_dan_bi_tu_choi(self):
+        for ref in ("../uploads/" + self.uid, "khong-co-file", "A1B2C3D4E5F6", self.uid + "/../x", ""):
+            with self.assertRaises(HTTPException, msg=ref) as cm:
+                jobs._resolve_source(self.src(ref))
+            self.assertEqual(cm.exception.status_code, 404)
+
+    def test_file_qua_han_thi_van_het_han(self):
+        old = time.time() - jobs.EDIT_UPLOAD_TTL - 60
+        os.utime(self.path, (old, old))
+        with self.assertRaises(HTTPException) as cm:
+            jobs._resolve_source(self.src(self.uid))
+        self.assertEqual(cm.exception.status_code, 404)
+
+    def test_khong_phai_video_hop_le_thi_khong_dang_ky(self):
+        bad = self.edit / "uploads" / "ffffffffffff.mp4"
+        bad.write_bytes(b"khong phai video")
+        with self.assertRaises(HTTPException):
+            jobs._resolve_source(self.src("ffffffffffff"))
+        self.assertNotIn("ffffffffffff", jobs._edit_uploads)
+
+
+if __name__ == "__main__":
+    unittest.main()

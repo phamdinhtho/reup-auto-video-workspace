@@ -103,3 +103,78 @@ $("e-sub-load").addEventListener("click", async () => {
   }
 });
 
+/* --- Phụ đề cứng: chỉnh vị trí ngay tại đây, xem trước trên khung video ---
+   Dùng chung settings.subStyle (position, margin) với hộp Cài đặt và các quy trình, nên WYSIWYG với bản in lên hình. */
+function edSyncBurnPos() {
+  const burn = eSubMode() === "burn";
+  $("e-burn-pos").hidden = !burn;
+  const s = settings.subStyle;
+  for (const r of document.querySelectorAll('input[name="e-subpos"]')) r.checked = r.value === s.position;
+  $("e-subm").value = s.margin;
+  $("e-subm-l").textContent = `${s.margin}%`;
+  edSyncSubPreview();
+}
+
+// Dòng phụ đề ở khung xem trước: kiểu in lên hình khi chọn phụ đề cứng (cùng công thức với settings/substyle.js và bản vẽ
+// ở server: cỡ chữ theo % cạnh ngắn, lề theo % chiều cao); chưa có dòng nào ở vị trí con trỏ thì hiện chữ mẫu để thấy vị trí.
+const EDIT_SUB_SAMPLE = "Vị trí phụ đề";
+function edSyncSubPreview() {
+  const el = $("pv-sub"), wrap = $("pv-wrap");
+  if (!el || !wrap) return;
+  const burn = eSubMode() === "burn" && !$("e-burn-pos").hidden;
+  el.classList.toggle("is-burn", burn);
+  // Chữ mẫu do chính hàm này đặt (dataset.sample) khác dòng phụ đề thật: updateOverlay ghi đè bằng dòng thật hoặc chuỗi rỗng
+  const ours = el.dataset.sample === "1" && el.textContent === EDIT_SUB_SAMPLE;
+  if (!burn) {
+    if (ours) el.textContent = "";                                            // rời chế độ cứng thì bỏ chữ mẫu
+    delete el.dataset.sample;
+    el.classList.remove("is-sample");
+  } else if (ours || !el.textContent.trim()) {
+    el.textContent = EDIT_SUB_SAMPLE;
+    el.dataset.sample = "1";
+    el.classList.add("is-sample");
+  } else {
+    delete el.dataset.sample;
+    el.classList.remove("is-sample");
+  }
+  if (!burn) {
+    if (el.dataset.k) { el.removeAttribute("style"); delete el.dataset.k; }
+    return;
+  }
+  const s = settings.subStyle, w = wrap.clientWidth, h = wrap.clientHeight;
+  if (!w || !h) return;
+  const key = [w, h, s.font, s.size, s.color, s.outlineColor, s.outline, s.box, s.boxColor, s.boxOpacity, s.bold, s.position, s.margin].join("|");
+  if (el.dataset.k === key) return;
+  el.dataset.k = key;
+  const px = Math.min(w, h) * s.size / 100;
+  const rgb = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)).join(",");
+  const m = h * s.margin / 100;
+  const st = el.style;
+  st.left = "50%";
+  st.right = "auto";
+  st.width = "max-content";
+  st.maxWidth = "92%";
+  st.fontFamily = `"${s.font}", sans-serif`;
+  st.fontSize = `${px}px`;
+  st.fontWeight = s.bold ? "700" : "400";
+  st.color = s.color;
+  st.textShadow = "none";
+  st.webkitTextStroke = s.outline ? `${px * s.outline * 0.04 * 2}px ${s.outlineColor}` : "0";
+  st.paintOrder = "stroke fill";
+  st.background = s.box ? `rgba(${rgb(s.boxColor)},${s.boxOpacity})` : "none";
+  st.padding = s.box ? `${px * 0.2}px ${px * 0.35}px` : "0";
+  st.borderRadius = s.box ? `${px * 0.25}px` : "0";
+  st.top = s.position === "top" ? `${m}px` : s.position === "middle" ? "50%" : "auto";
+  st.bottom = s.position === "bottom" ? `${m}px` : "auto";
+  st.transform = s.position === "middle" ? "translate(-50%, -50%)" : "translateX(-50%)";
+}
+
+for (const r of document.querySelectorAll('input[name="e-submode"]')) r.addEventListener("change", edSyncBurnPos);
+for (const r of document.querySelectorAll('input[name="e-subpos"]')) {
+  r.addEventListener("change", () => { settings.subStyle.position = r.value; saveSettings(); edSyncBurnPos(); });
+}
+$("e-subm").addEventListener("input", () => { settings.subStyle.margin = Number($("e-subm").value); saveSettings(); edSyncBurnPos(); });
+$("settings").addEventListener("close", edSyncBurnPos);                  // kiểu chữ vừa đổi ở Cài đặt
+if (typeof ResizeObserver === "function") new ResizeObserver(() => edSyncSubPreview()).observe($("pv-wrap"));
+edSyncBurnPos();
+
