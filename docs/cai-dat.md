@@ -16,6 +16,20 @@ Hướng dẫn từng bước trên macOS ở mục [Chạy trên macOS](#chạy
 
 Mô hình nhận dạng giọng nói tải ngay trong giao diện (nút "Tải mô hình nhận dạng giọng nói"), xem [tinh-nang.md](tinh-nang.md#lồng-tiếng-đa-ngôn-ngữ). Nút này tải kèm mô hình VAD Silero (~0,9 MB, `data/models/ggml-silero-v5.1.2.bin`; muốn thì tải tay file đó từ `huggingface.co/ggml-org/whisper-vad` vào cùng thư mục): có nó whisper.cpp chạy kèm VAD, giải mã beam 1 và bỏ token không phải lời nói, nhanh hơn khoảng 35% (đo 10/2026: 60 giây tiếng Trung, 35s → 22s) với văn bản gần như giữ nguyên. `WHISPER_FAST=0` quay về cấu hình mặc định của whisper-cli, `WHISPER_VAD_MODEL` đổi đường dẫn mô hình VAD.
 
+### Giọng VieNeu (tiếng Việt, tuỳ chọn)
+
+Giọng edge-tts tiếng Việt chỉ có 2 giọng (HoaiMy, NamMinh). **VieNeu-TTS** là mô hình AI chạy tại máy bằng CPU (Apache 2.0, miễn phí) cho giọng tự nhiên hơn; AutoReup mở 3 giọng: **Trúc Ly** (nữ, mặc định), **Adam bựa** (nam, mặc định) và **Thiện Minh** (nam). Đã đo trên i3-10100: nạp mô hình ~5 giây, đọc nhanh hơn thời gian thực (RTF ≈ 0,65); cần khoảng 1 GB RAM khi đang chạy (tự tắt sau 5 phút rảnh).
+
+`vieneu` cần Python 3.10 đến 3.13 (phụ thuộc `kaldi-native-fbank` chưa có bản dựng sẵn cho 3.14) nên **không cài vào `.venv`** mà chạy trong một Python riêng, AutoReup gọi qua tiến trình con. Cài trên Windows (mọi thứ nằm ở một thư mục, vd. ổ D):
+
+```bat
+uv venv --python 3.12 D:\Tools\vieneu-spike\venv
+uv pip install --python D:\Tools\vieneu-spike\venv\Scripts\python.exe vieneu
+D:\Tools\vieneu-spike\venv\Scripts\python.exe -c "from huggingface_hub import snapshot_download as d; b=r'D:\Tools\vieneu-spike\model'; d('pnnbao-ump/VieNeu-TTS-v3-Turbo', local_dir=b+r'\main', allow_patterns=['*.json','denoiser.onnx','speaker_encoder.onnx','onnx_update/*']); d('OpenMOSS-Team/MOSS-Audio-Tokenizer-Nano-ONNX', local_dir=b+r'\codec')"
+```
+
+Mô hình tải vào thư mục thường (`local_dir`, ~570 MB), **không** dùng cache Hugging Face vì onnxruntime không nhận symlink của cache. `run-windows.bat` tự đặt `VIENEU_PYTHON` và `VIENEU_MODEL_DIR` nếu thấy `\Tools\vieneu-spike` cùng ổ với dự án; nơi khác thì tự đặt hai biến đó (đường dẫn `python.exe` và thư mục có `main\`, `codec\`). `VIENEU=0` tắt hẳn (tiếng Việt quay về edge-tts). Trạng thái hiện ở Tổng quan, mục "Thông tin hệ thống".
+
 ## Chạy trên macOS
 
 ### 1. Chuẩn bị (làm một lần)

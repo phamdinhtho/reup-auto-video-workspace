@@ -339,6 +339,7 @@ function renderSystem() {
   const rows = [
     ["ffmpeg (dựng, chỉnh sửa)", edit ? (edit.enabled ? "ok" : "off") : "unknown", edit ? (edit.enabled ? "Sẵn sàng" : "Chưa có") : "Không đọc được"],
     ["Giọng đọc (edge-tts)", dub ? (dub.tts ? "ok" : "off") : "unknown", dub ? (dub.tts ? "Sẵn sàng" : "Chưa cài") : "Không đọc được"],
+    ["Giọng tiếng Việt (VieNeu)", dub ? (dub.vieneu ? "ok" : "off") : "unknown", dub ? (dub.vieneu ? "Sẵn sàng" : "Chưa cấu hình (dùng edge-tts)") : "Không đọc được"],
     ["Nhận dạng giọng nói", dub ? (dub.stt_api ? "ok" : dub.whisper && dub.model ? "ok" : "off") : "unknown",
       dub ? (dub.stt_api ? "API ngoài" : dub.whisper && dub.model ? `whisper ${dub.model_name || ""}`.trim() : "Chưa có") : "Không đọc được"],
     ["Dịch", tr ? (tr.warning ? "warn" : "ok") : "unknown", tr ? (tr.warning ? "Đang dùng Google (dự phòng)" : trMode[tr.mode] || "Google Translate") : "Không đọc được"],
@@ -416,7 +417,7 @@ $("ov-save").addEventListener("click", async () => {
     btn.disabled = false;
   }
 });
-
+
 webSafeVideo($("ov-preview"));
 ovLoad();
 ovLoadSystem();

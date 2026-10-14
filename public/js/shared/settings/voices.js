@@ -2,7 +2,8 @@
 // Giọng đọc từng ngôn ngữ và nghe thử
 const setVoices = { data: null, audio: null, busyBtn: null };
 function voiceLabel(v) {
-  const short = v.name.split("-").slice(2).join("-").replace(/Neural$/, "");
+  // Giọng VieNeu có sẵn nhãn từ server (tên không theo dạng vi-VN-HoaiMyNeural)
+  const short = v.label || v.name.split("-").slice(2).join("-").replace(/Neural$/, "");
   return `${short} · ${v.locale} · ${v.gender === "Female" ? "nữ" : "nam"}`;
 }
 

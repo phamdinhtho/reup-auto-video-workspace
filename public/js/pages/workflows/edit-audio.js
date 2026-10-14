@@ -59,7 +59,7 @@ function waEditVoice(ctx) {
       for (const v of list) {
         const op = document.createElement("option");
         op.value = v.name;
-        op.textContent = `${v.name} (${v.gender === "Female" ? "nữ" : "nam"})`;
+        op.textContent = `${v.label || v.name} (${v.gender === "Female" ? "nữ" : "nam"})`;
         sel.appendChild(op);
       }
       sel.value = cur || "";

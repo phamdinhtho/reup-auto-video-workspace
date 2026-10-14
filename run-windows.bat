@@ -62,6 +62,11 @@ rem whisper.cpp (nhận dạng giọng nói tại máy): tự tìm whisper-cli.e
 rem hoặc đặt sẵn WHISPER_BIN. Không có thì dùng whisper-cli trong PATH (nếu có).
 if not defined WHISPER_BIN if exist "%~d0\Tools\whisper\bin\Release\whisper-cli.exe" set "WHISPER_BIN=%~d0\Tools\whisper\bin\Release\whisper-cli.exe"
 
+rem Giọng VieNeu (tiếng Việt, mô hình AI chạy tại máy): tự tìm Python 3.12 riêng và mô hình ở \Tools\vieneu-spike cùng ổ với dự án,
+rem hoặc đặt sẵn VIENEU_PYTHON và VIENEU_MODEL_DIR. Không có thì tiếng Việt dùng edge-tts (HoaiMy, NamMinh). Tắt hẳn: set "VIENEU=0"
+if not defined VIENEU_PYTHON if exist "%~d0\Tools\vieneu-spike\venv\Scripts\python.exe" set "VIENEU_PYTHON=%~d0\Tools\vieneu-spike\venv\Scripts\python.exe"
+if not defined VIENEU_MODEL_DIR if exist "%~d0\Tools\vieneu-spike\model\main\" set "VIENEU_MODEL_DIR=%~d0\Tools\vieneu-spike\model"
+
 rem Cập nhật yt-dlp (tối đa một lần mỗi 24 giờ, không bao giờ chặn việc khởi động). Tắt: set "YTDLP_UPDATE=0"; ép ngay: set "YTDLP_UPDATE=now"
 "%VPY%" tools\update_ytdlp.py
 

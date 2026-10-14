@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse, Response
 from backend.schemas import DubJob, DubResume
 from backend.services.dub import DUB_LANGS, DUB_RATE_LIMIT, DUB_SAMPLES, _list_voices, _pick_voice, _synthesize_sample, _tts_installed, _voice_ok, create_dub_job, start_dub_thread
 from backend.services.jobs import EDITOR_ENABLED, _edit_jobs, _can_resume, _purge_job, _require_editor, _save_job, _resolve_source, _upload_from_file
-from backend.services import webpreview
+from backend.services import vieneu, webpreview
 from backend.services.stt import WHISPER_BIN, _stt_api_configured, _whisper_model_path
 
 
@@ -27,13 +27,14 @@ async def api_dub_status():
         "model": model.exists(),
         "model_name": os.environ.get("WHISPER_MODEL_NAME", "small"),
         "stt_api": _stt_api_configured(),
+        "vieneu": vieneu.available(),
         "languages": [{"code": k, "name": v[3]} for k, v in DUB_LANGS.items()],
     }
 
 
 @router.get("/api/dub/voices")
 async def api_dub_voices():
-    """Các giọng đọc của edge-tts, gom theo mã ngôn ngữ của dự án."""
+    """Các giọng đọc của edge-tts (cộng giọng VieNeu cho tiếng Việt khi đã cấu hình), gom theo mã ngôn ngữ của dự án."""
     if not _tts_installed():
         raise HTTPException(503, "Chưa cài edge-tts. Chạy: pip install -r requirements-local.txt")
     try:
@@ -45,6 +46,7 @@ async def api_dub_voices():
         prefix = locale.split("-")[0]
         out[lang] = [{"name": v["ShortName"], "locale": v["Locale"], "gender": v["Gender"]}
                      for v in voices if v["Locale"].split("-")[0] == prefix]
+    out["vi"] = vieneu.catalog() + out.get("vi", [])         # giọng VieNeu đứng đầu danh sách tiếng Việt
     return out
 
 
@@ -68,11 +70,14 @@ async def api_dub_sample(lang: str, voice: str = "", gender: str = Query("Female
         raise HTTPException(404, "Không có giọng đọc cho ngôn ngữ này")
     try:
         audio = await _synthesize_sample(DUB_SAMPLES[lang], name, rate)
+    except vieneu.Unavailable as e:
+        raise HTTPException(502, str(e))
     except Exception:
         raise HTTPException(502, "Không tạo được giọng đọc mẫu (cần mạng).")
     if not audio:
         raise HTTPException(502, "Không tạo được giọng đọc mẫu.")
-    return Response(audio, media_type="audio/mpeg", headers={"Cache-Control": "no-store"})
+    media = "audio/wav" if audio[:4] == b"RIFF" else "audio/mpeg"      # VieNeu trả wav, edge-tts trả mp3
+    return Response(audio, media_type=media, headers={"Cache-Control": "no-store"})
 
 
 @router.post("/api/dub/jobs")

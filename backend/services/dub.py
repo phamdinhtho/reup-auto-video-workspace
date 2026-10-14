@@ -19,6 +19,7 @@ from backend.schemas import DubJob, EditJob, EditLogo, EditRegion, EditSource, S
 from backend.services import burnsub
 from backend.services.editor import FRAME_SIZES, _build_ffmpeg, _region_filter
 from backend.services import library
+from backend.services import vieneu
 from fastapi import HTTPException
 
 from backend.services.jobs import EDIT_DIR, FFMPEG, _check_cancel, _edit_jobs, _edit_lock, _edit_uploads, _new_job, _purge_job, _require_editor, _resolve_source, _save_job, _ffmpeg_filters, _ffmpeg_in, _probe, _run_proc, _srt_time
@@ -116,12 +117,48 @@ async def _list_voices() -> list:
 
 
 def _voice_ok(voices: list, lang: str, name: str) -> bool:
-    """Giọng phải có trong danh sách edge-tts và thuộc đúng ngôn ngữ (tránh nhận tên giọng tuỳ ý)."""
+    """Giọng phải có trong danh sách edge-tts (hoặc VieNeu, chỉ cho tiếng Việt) và thuộc đúng ngôn ngữ (tránh nhận tên giọng tuỳ ý)."""
+    if name.startswith(vieneu.PREFIX):
+        return lang == "vi" and vieneu.voice_ok(name)
     prefix = DUB_LANGS[lang][1].split("-")[0]
     return any(v["ShortName"] == name and v["Locale"].split("-")[0] == prefix for v in voices)
 
 
+def _voice_label(voice: str) -> str:
+    """Tên ngắn của giọng để hiện trong tiến độ và lỗi (HoaiMy, Trúc Ly...)."""
+    return vieneu.label(voice) if voice.startswith(vieneu.PREFIX) else voice.split("-")[-1].replace("Neural", "")
+
+
+def _set_tempo(wav: Path, rate: int) -> None:
+    """Chỉnh tốc độ đọc của giọng VieNeu (mô hình không có tham số tốc độ như edge-tts) bằng atempo, giữ cao độ."""
+    if not rate:
+        return
+    tmp = wav.with_name(wav.stem + ".t.wav")
+    subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", str(wav),
+                    "-filter:a", f"atempo={1 + rate / 100:.3f}", str(tmp)], check=True, capture_output=True)
+    os.replace(tmp, wav)
+
+
+def _vieneu_line(text: str, voice: str, wav: Path, rate: int) -> bool:
+    """Đọc một dòng bằng VieNeu, thử lại một lần khi dòng lỗi. Không dùng được VieNeu thì ném vieneu.Unavailable."""
+    for _ in range(2):
+        try:
+            if vieneu.synthesize(text, voice, wav):
+                _set_tempo(wav, rate)
+                return True
+        except (subprocess.CalledProcessError, OSError):
+            pass
+    return False
+
+
 async def _synthesize_sample(text: str, voice: str, rate: int) -> bytes:
+    if voice.startswith(vieneu.PREFIX):                 # WAV (edge-tts trả mp3)
+        import tempfile
+        with tempfile.TemporaryDirectory() as td:
+            wav = Path(td) / "sample.wav"
+            if not await asyncio.to_thread(_vieneu_line, text, voice, wav, rate):
+                return b""
+            return wav.read_bytes()
     import edge_tts
     out = bytearray()
     async for chunk in edge_tts.Communicate(text, voice, rate=f"{rate:+d}%").stream():
@@ -132,6 +169,8 @@ async def _synthesize_sample(text: str, voice: str, rate: int) -> bytes:
 
 def _pick_voice(voices: list, locale: str, gender: str) -> str | None:
     prefix = locale.split("-")[0]
+    if prefix == "vi" and vieneu.available():            # tiếng Việt: ưu tiên giọng VieNeu (Trúc Ly nữ, Adam bựa nam)
+        return vieneu.default_voice(gender)
     pool = [v for v in voices if v["Locale"] == locale] or [v for v in voices if v["Locale"].split("-")[0] == prefix]
     same = [v for v in pool if v["Gender"] == gender]
     pick = (same or pool or [None])[0]
@@ -139,7 +178,10 @@ def _pick_voice(voices: list, locale: str, gender: str) -> str | None:
 
 
 async def _tts_all(items: list, voice: str, job: dict, on_progress, rate: int = 0) -> list:
-    """Đọc từng dòng thành file mp3 (song song theo DUB_TTS_CONCURRENCY); dòng lỗi trả None."""
+    """Đọc từng dòng thành file mp3 (song song theo DUB_TTS_CONCURRENCY); dòng lỗi trả None.
+    Giọng VieNeu (tiền tố `vieneu:`) chạy tuần tự qua một tiến trình riêng và ghi file wav cạnh đường dẫn mp3 đã định."""
+    if voice.startswith(vieneu.PREFIX):
+        return await _tts_all_vieneu(items, voice, job, on_progress, rate)
     import edge_tts
     sem = asyncio.Semaphore(DUB_TTS_CONCURRENCY)
     done = 0
@@ -162,6 +204,21 @@ async def _tts_all(items: list, voice: str, job: dict, on_progress, rate: int = 
             return str(path) if ok else None
 
     return await asyncio.gather(*(one(i, t, p) for i, (t, p) in enumerate(items)))
+
+
+async def _tts_all_vieneu(items: list, voice: str, job: dict, on_progress, rate: int) -> list:
+    out: list = []
+    for i, (text, path) in enumerate(items):
+        wav = Path(path).with_suffix(".wav")
+        ok = False
+        if not job.get("cancel") and _speakable(text):          # dòng chỉ có ♪, … thì không có gì để đọc
+            try:
+                ok = await asyncio.to_thread(_vieneu_line, text, voice, wav, rate)
+            except vieneu.Unavailable as e:
+                raise RuntimeError(f"{e} Chọn giọng HoaiMy/NamMinh trong Cài đặt hoặc kiểm tra cấu hình VieNeu.") from e
+        out.append(str(wav) if ok else None)
+        on_progress((i + 1) / len(items))
+    return out
 
 
 def _speakable(text: str) -> bool:
@@ -491,7 +548,7 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                 if lib_item and not fell_back:      # lưu cạnh video: đổi giọng/dựng lại không phải dịch lại
                     library.save_translation(lib_item, lang, tr_key, texts)
             ph["p"] = "voice"
-            voice_name = voice.split("-")[-1].replace("Neural", "")
+            voice_name = _voice_label(voice)
             need_m4a = bool(req.mux_video or req.render)            # mp4 chứa luồng AAC nên cần thêm bản m4a để ghép
             # Bản tiếng đã đọc và mix ở lần chạy trước (cùng lời dịch, giọng, tốc độ, tiếng gốc...) thì dùng lại, khỏi đọc lại.
             # Có nhạc nền (file tải lên hết hạn) thì không lưu/dùng.
