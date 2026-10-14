@@ -250,6 +250,7 @@ Link tải của CDN nằm ở domain khác nên trình duyệt bỏ qua thuộc
 
 ## Lưu vào kho bằng link tải xuống (Kênh đã lưu)
 
+- Áp dụng ở **Khám phá**, **Kênh đã lưu**, **Tải video** và **Tổng quan**. Lưu hàng loạt (chọn nhiều video, crawl kênh, lịch, quy trình) vẫn tự động.
 - Bấm **Lưu vào kho** trên thẻ video mở hộp thoại xem trước. Ở đó có ô **dán link tải xuống (mp4)**: AutoReup tải đúng file đó và lưu vào Kho, không tự phân tích video; sau đó quy trình chạy như bình thường.
 - Có nút **Lấy link tải ở snapwc.com** (Bilibili, YouTube, Facebook, TikTok) mở trang lấy link ở tab mới, và nút **Tự động, không cần link** (cách cũ).
 - Chỉ nhận link https của các máy chủ video đã biết (Bilibili, YouTube, Facebook, TikTok, snapwc...); máy chủ khác thêm bằng biến môi trường `LIBRARY_LINK_HOSTS` (cách nhau dấu phẩy). Link quá hạn hoặc trỏ tới địa chỉ nội bộ bị từ chối.

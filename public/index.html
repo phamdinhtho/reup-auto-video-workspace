@@ -68,6 +68,22 @@
                 <button id="ov-save" class="btn" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-archive"/></svg>Lưu vào kho</button>
               </form>
               <div id="ov-note" class="hint" aria-live="polite"></div>
+              <div id="ov-lib" class="dlg-lib" hidden>
+                <h4>Lưu vào kho</h4>
+                <div class="hint">Dán <b>link tải xuống</b> (mp4) của video này: AutoReup tải đúng file đó rồi lưu vào Kho, không tự phân tích video. Sau đó quy trình chạy như bình thường.</div>
+                <div class="dlg-lib-row">
+                  <input id="ov-meta-title" type="text" maxlength="200" placeholder="Tiêu đề video (tuỳ chọn)" aria-label="Tiêu đề video" autocomplete="off">
+                </div>
+                <div class="dlg-lib-row">
+                  <input id="ov-link" type="url" placeholder="https://… (link tải xuống mp4)" aria-label="Link tải xuống" autocomplete="off" spellcheck="false">
+                  <button id="ov-link-save" class="btn" type="button">Lưu bằng link này</button>
+                </div>
+                <div class="dlg-lib-row">
+                  <a id="ov-snap" class="btn secondary small" target="_blank" rel="noopener noreferrer" hidden>Lấy link tải ở snapwc.com</a>
+                  <button id="ov-link-auto" class="btn secondary small" type="button">Tự động, không cần link</button>
+                </div>
+                <div id="ov-lib-note" class="hint" aria-live="polite"></div>
+              </div>
               <div class="ov-ways">
                 <a class="ov-way" href="download.html"><b><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-download"/></svg>Tải video</b><span>Dán link, xem thông tin rồi tải về máy hoặc lưu vào Kho.</span></a>
                 <a class="ov-way" href="discover.html"><b><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-compass"/></svg>Khám phá</b><span>Tìm video theo chủ đề ở Việt Nam và Trung Quốc.</span></a>

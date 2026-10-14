@@ -142,7 +142,8 @@ function render(data) {
   $("title").dataset.token = token;
   setLibraryButton(null);
   $("to-library").disabled = false;
-  $("to-library").style.display = data.direct_url ? "" : "none";   // chỉ lưu được video có file gộp sẵn
+  $("to-library").style.display = "";                              // lưu được cả video tách hình/tiếng (Kho tự xử lý) hoặc bằng link tải xuống
+  $("dl-lib").hidden = true;
   const checkedUrl = downloadUrl;
   libraryCheck([checkedUrl]).then((found) => {
     if (!found[checkedUrl] || $("title").dataset.token !== token) return;
@@ -249,31 +250,28 @@ function setLibraryButton(id) {
   libraryId = id;
   $("to-library").querySelector("span").textContent = id ? "Xem trong kho" : "Lưu vào kho";
 }
-$("to-library").addEventListener("click", async () => {
+// Bấm "Lưu vào kho": mở khối dán link tải xuống (bấm lần nữa để đóng); đã có trong kho thì chuyển tới kho
+$("to-library").addEventListener("click", () => {
   if (libraryId) {
     location.href = "library.html?open=" + encodeURIComponent(libraryId);
     return;
   }
-  const btn = $("to-library");
-  const label = btn.querySelector("span");
-  btn.disabled = true;
-  label.textContent = "Đang lưu...";
-  const prog = mainProgress.start("Đang lấy thông tin để lưu vào kho...");
-  try {
-    const item = await librarySave(downloadUrl, (st) => {
-      const pct = st.status === "downloading" ? st.percent || 0 : null;
-      prog.set(pct == null ? "Đang lấy thông tin để lưu vào kho..." : `Đang lưu vào kho: ${pct}%`, pct);
-    });
-    prog.end("Đã lưu vào kho");
-    setLibraryButton(item.id);
-    toast("✓ Đã lưu vào kho");
-  } catch (e) {
-    prog.fail();
-    toast(e.message);
-    label.textContent = "Lưu vào kho";
-  } finally {
-    btn.disabled = false;
-  }
+  const box = $("dl-lib");
+  if (!box.hidden) { box.hidden = true; return; }
+  const d = lastAnalysis || {};
+  bindLibraryLinkPanel(
+    { link: $("dl-link"), save: $("dl-link-save"), auto: $("dl-link-auto"), snap: $("dl-snap"), note: $("dl-lib-note") },
+    {
+      url: downloadUrl, key: d.platform, have: false,
+      meta: () => ({
+        title: d.title || "", channel: d.channel || "", channel_url: d.channel_url || "",
+        description: d.description || "", duration: d.duration || null,
+      }),
+      onSaved: (item) => setLibraryButton(item.id),
+    },
+  );
+  box.hidden = false;
+  $("dl-link").focus();
 });
 
 $("fname-copy").addEventListener("click", async () => {

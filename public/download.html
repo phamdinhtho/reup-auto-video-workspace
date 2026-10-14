@@ -108,6 +108,19 @@
                 <button id="to-edit" class="btn secondary" type="button" aria-label="Chỉnh sửa" title="Chỉnh sửa"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-scissors"/></svg>Chỉnh sửa</button>
                 <button id="to-dub" class="btn secondary" type="button" aria-label="Lồng tiếng mp3" title="Lồng tiếng mp3"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-mic"/></svg>Lồng tiếng</button>
               </div>
+<div id="dl-lib" class="dlg-lib" hidden>
+  <h4>Lưu vào kho</h4>
+  <div class="hint">Dán <b>link tải xuống</b> (mp4) của video này: AutoReup tải đúng file đó rồi lưu vào Kho, không tự phân tích video. Sau đó quy trình chạy như bình thường.</div>
+  <div class="dlg-lib-row">
+    <input id="dl-link" type="url" placeholder="https://… (link tải xuống mp4)" aria-label="Link tải xuống" autocomplete="off" spellcheck="false">
+    <button id="dl-link-save" class="btn" type="button">Lưu bằng link này</button>
+  </div>
+  <div class="dlg-lib-row">
+    <a id="dl-snap" class="btn secondary small" target="_blank" rel="noopener noreferrer" hidden>Lấy link tải ở snapwc.com</a>
+    <button id="dl-link-auto" class="btn secondary small" type="button">Tự động, không cần link</button>
+  </div>
+  <div id="dl-lib-note" class="hint" aria-live="polite"></div>
+</div>
               <div id="dub-box" class="dub">
                 <h4><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-mic"/></svg>Lồng tiếng theo từng ngôn ngữ</h4>
                 <div id="dub-notes" class="hint"></div>

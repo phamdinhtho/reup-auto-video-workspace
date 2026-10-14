@@ -392,30 +392,33 @@ $("ov-paste").addEventListener("submit", (e) => {
   const url = ovUrl();
   if (url) location.href = "download.html?url=" + encodeURIComponent(url);
 });
-$("ov-save").addEventListener("click", async () => {
+// "Lưu vào kho": mở khối dán link tải xuống (không phân tích video); "Tự động" là cách cũ
+$("ov-save").addEventListener("click", () => {
   const url = ovUrl();
   if (!url) return;
-  const btn = $("ov-save");
-  const note = $("ov-note");
-  btn.disabled = true;
-  note.textContent = "Đang lấy thông tin...";
-  try {
-    const item = await librarySave(url, (st) => {
-      note.textContent = st.status === "downloading" ? `Đang lưu vào kho: ${st.percent || 0}%` : "Đang lấy thông tin...";
-    });
-    note.textContent = "";
-    note.append("✓ Đã lưu vào kho: ");
-    const a = document.createElement("a");
-    a.href = "library.html?open=" + encodeURIComponent(item.id);
-    a.textContent = item.title || "xem trong kho";
-    note.appendChild(a);
-    $("ov-url").value = "";
-    ovLoad();
-  } catch (e) {
-    note.textContent = e.message;
-  } finally {
-    btn.disabled = false;
-  }
+  const box = $("ov-lib");
+  if (!box.hidden) { box.hidden = true; return; }
+  $("ov-meta-title").value = "";
+  bindLibraryLinkPanel(
+    { link: $("ov-link"), save: $("ov-link-save"), auto: $("ov-link-auto"), snap: $("ov-snap"), note: $("ov-lib-note") },
+    {
+      url, key: detectPlatform(url), have: false,
+      meta: () => ({ title: $("ov-meta-title").value.trim() }),
+      onSaved: (item) => {
+        const note = $("ov-note");
+        note.textContent = "";
+        note.append("✓ Đã lưu vào kho: ");
+        const a = document.createElement("a");
+        a.href = "library.html?open=" + encodeURIComponent(item.id);
+        a.textContent = item.title || "xem trong kho";
+        note.appendChild(a);
+        $("ov-url").value = "";
+        ovLoad();
+      },
+    },
+  );
+  box.hidden = false;
+  $("ov-link").focus();
 });
 
 webSafeVideo($("ov-preview"));

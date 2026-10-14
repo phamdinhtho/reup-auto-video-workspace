@@ -193,6 +193,50 @@ async function libraryCheck(urls) {
   }
 }
 
+// Trang snapwc.com để lấy link tải xuống theo nền tảng (khoá viết thường: bilibili, youtube, facebook, tiktok)
+const SNAPWC_PAGES = { bilibili: "bilibili", youtube: "youtube-v2", facebook: "facebook", tiktok: "tiktok" };
+
+// Khối "Lưu vào kho bằng link tải xuống" dùng chung (hộp thoại xem trước, trang Tải video, Tổng quan).
+// els: { link, save, auto, snap, note }; opts: { url (link trang video), key (nền tảng), have (đã có trong kho),
+// meta() (title/channel/... hiển thị), onSaved(item) }. Dán link → server tải đúng file đó, không phân tích video;
+// "Tự động" là cách cũ (server tự phân tích và tải).
+function bindLibraryLinkPanel(els, opts) {
+  const { link, save, auto, snap, note } = els;
+  const busy = (on) => { link.disabled = save.disabled = auto.disabled = on; };
+  link.value = "";
+  busy(!!opts.have);
+  note.textContent = opts.have ? "Video này đã có trong kho." : "";
+  const page = SNAPWC_PAGES[String(opts.key || "").toLowerCase()];
+  snap.hidden = !page;
+  if (page) snap.href = `https://snapwc.com/vi/${page}`;
+
+  const run = async (extra) => {
+    busy(true);
+    note.textContent = "Đang bắt đầu...";
+    try {
+      const item = await librarySave(opts.url, (st) => {
+        note.textContent = st.status === "downloading" ? `Đang lưu ${Math.round(st.percent || 0)}%` : "Đang chuẩn bị...";
+      }, extra);
+      note.textContent = "✓ Đã lưu vào kho.";
+      toast("✓ Đã lưu vào kho");
+      if (opts.onSaved) opts.onSaved(item);
+    } catch (e) {
+      note.textContent = e.message;
+      busy(false);
+    }
+  };
+  save.onclick = () => {
+    const u = link.value.trim();
+    if (!/^https:\/\//i.test(u)) {
+      note.textContent = "Hãy dán link tải xuống bắt đầu bằng https://";
+      link.focus();
+      return;
+    }
+    run({ download_url: u, ...(opts.meta ? opts.meta() : {}) });
+  };
+  auto.onclick = () => run(null);
+}
+
 // Lưu một link vào kho rồi thăm dò tác vụ; onStep({status, percent}) để hiện tiến độ. Trả mục trong kho.
 // `extra`: trường thêm gửi kèm (download_url = link tải xuống do người dùng dán, title/channel/... hiển thị trong kho)
 async function librarySave(url, onStep, extra) {

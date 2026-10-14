@@ -410,7 +410,8 @@ def _run_link_job(job_id: str, url: str, platform: str, key: str, profile_id: st
         with _slots:
             if job["cancel"]:
                 raise _Cancelled()
-            title = _clean_text(meta.get("title"), 300) or job.get("title_hint") or "video"
+            title = (_clean_text(meta.get("title"), 300) or job.get("title_hint")
+                     or f"{platform} {re.split(r'[:/]', key)[-1] or 'video'}")[:300]       # không có thông tin: "<Nền tảng> <mã video>"
             channel = _clean_text(meta.get("channel"), 120)
             job["title"] = title
             job["status"] = "downloading"

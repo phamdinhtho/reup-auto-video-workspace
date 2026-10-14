@@ -121,6 +121,14 @@ class SaveWithLinkTest(unittest.TestCase):
         # nằm trong nhóm Kho đúng như video lưu tự động: <Nền tảng>/<Kênh>/
         self.assertTrue(item["rel"].startswith("YouTube/Bếp nhà Lan/"), item["rel"])
 
+    def test_without_any_info_title_falls_back_to_platform_and_video_id(self):
+        res, _ = self._start(meta={})                                  # Tổng quan: chỉ có link, không có thông tin video
+        job, _ = self._run(res)
+        self.assertEqual(job["status"], "done", job.get("error"))
+        item = lib.find_by_key(save.video_key(PAGE))
+        self.assertEqual(item["title"], "YouTube abc123DEFgh")
+        self.assertEqual(item["channel"], "")
+
     def test_saved_again_reports_exists_and_bilibili_gets_referer(self):
         res, _ = self._start()
         self._run(res)

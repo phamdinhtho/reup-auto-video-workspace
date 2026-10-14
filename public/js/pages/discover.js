@@ -141,6 +141,7 @@ function showDiscoverError(msg) {
 
 
 const discoverView = createView("d-grid", "d-translate", "d-note", "d-empty", true, () => $("d-platform").value);
+discoverView.library = true;         // nút "Lưu vào kho": mở hộp thoại xem trước, dán link tải xuống hoặc lưu tự động
 discoverView.check.addEventListener("change", () => translateView(discoverView));
 
 let queryViSeq = 0;
