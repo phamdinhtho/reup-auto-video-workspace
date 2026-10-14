@@ -24,17 +24,59 @@ function wfThumbSection(id) {
   const make = document.createElement("button");
   make.type = "button";
   make.className = "btn";
-  const dl = document.createElement("a");
-  dl.className = "btn secondary small";
-  dl.textContent = "Tải ảnh bìa";
-  dl.hidden = true;
-  acts.append(make, dl);
+  acts.append(make);
   sec.append(hint, pics, note, acts);
 
   const enc = encodeURIComponent(id);
   let item = null, busy = false, count = null;
+  const baseName = () => slugify((wf.info && wf.info.title) || "") || "anh-bia";
 
-  const figure = (caption, src) => {
+  // Tải ảnh về máy: đuôi file lấy theo loại ảnh server trả, không đoán
+  async function downloadImage(src, name, btn) {
+    btn.disabled = true;
+    try {
+      const res = await fetch(src);
+      if (!res.ok) throw new Error();
+      const blob = await res.blob();
+      const ext = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" }[blob.type] || "jpg";
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `${name}.${ext}`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    } catch {
+      toast("Không tải được ảnh, thử lại sau");
+    } finally {
+      btn.disabled = false;
+    }
+  }
+  // Sao chép ảnh vào clipboard: clipboard chỉ nhận PNG nên ảnh JPEG/WebP được đổi sang PNG bằng canvas.
+  // Truyền Promise vào ClipboardItem để vẫn tính là thao tác của người dùng khi ảnh còn đang tải/đổi.
+  async function copyImage(src, btn) {
+    btn.disabled = true;
+    try {
+      const png = (async () => {
+        const blob = await (await fetch(src)).blob();
+        if (blob.type === "image/png") return blob;
+        const bmp = await createImageBitmap(blob);
+        const cv = document.createElement("canvas");
+        cv.width = bmp.width;
+        cv.height = bmp.height;
+        cv.getContext("2d").drawImage(bmp, 0, 0);
+        return new Promise((ok, no) => cv.toBlob((b) => (b ? ok(b) : no(new Error("png"))), "image/png"));
+      })();
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
+      toast("Đã sao chép ảnh");
+    } catch {
+      toast("Không sao chép được ảnh, hãy dùng nút Tải xuống");
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  const figure = (caption, src, fileName) => {
     const f = document.createElement("figure");
     const img = document.createElement("img");
     img.alt = caption;
@@ -42,23 +84,33 @@ function wfThumbSection(id) {
     img.src = src;
     const c = document.createElement("figcaption");
     c.textContent = caption;
-    f.append(img, c);
+    const bar = document.createElement("div");
+    bar.className = "result-actions wf-thumb-acts";
+    const dl = document.createElement("button");
+    dl.type = "button";
+    dl.className = "btn secondary small";
+    dl.append(iconEl("ui-download"), document.createTextNode("Tải xuống"));
+    dl.addEventListener("click", () => downloadImage(src, fileName, dl));
+    const cp = document.createElement("button");
+    cp.type = "button";
+    cp.className = "btn secondary small icon-btn";
+    cp.title = "Sao chép ảnh";
+    cp.setAttribute("aria-label", "Sao chép ảnh");
+    cp.appendChild(iconEl("ui-copy"));
+    cp.addEventListener("click", () => copyImage(src, cp));
+    bar.append(dl, cp);
+    f.append(img, c, bar);
     return f;
   };
   function paint() {
     const hasCover = !!(item && item.has_thumb);
     const has = !!(item && item.has_thumb_vi);
     pics.textContent = "";
-    if (hasCover) pics.appendChild(figure("Ảnh gốc", `/api/library/${enc}/thumb`));
-    if (has) pics.appendChild(figure("Ảnh tiếng Việt", `/api/library/${enc}/thumb?lang=vi&t=${Date.now()}`));
+    if (hasCover) pics.appendChild(figure("Ảnh gốc", `/api/library/${enc}/thumb`, `${baseName()}-goc`));
+    if (has) pics.appendChild(figure("Ảnh tiếng Việt", `/api/library/${enc}/thumb?lang=vi&t=${Date.now()}`, `${baseName()}-vi`));
     pics.hidden = !pics.childElementCount;
     make.disabled = busy || !hasCover;
     setBtnText(make, busy ? "Đang đọc và thay chữ..." : has ? "Làm lại ảnh bìa" : "Tạo ảnh bìa tiếng Việt");
-    dl.hidden = !has;
-    if (has) {
-      dl.href = `/api/library/${enc}/thumb?lang=vi`;
-      dl.setAttribute("download", `${slugify((wf.info && wf.info.title) || "") || "anh-bia"}-vi.jpg`);
-    }
     if (busy) return;
     if (!item) wfStep(WF_THUMB_STEP, "pending", "");
     else if (!hasCover) wfStep(WF_THUMB_STEP, "pending", "Video gốc không có ảnh bìa");

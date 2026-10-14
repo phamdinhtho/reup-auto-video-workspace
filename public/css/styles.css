@@ -1476,3 +1476,4 @@ body[data-page="flow"] .act { bottom: 88px; }
 .wf-thumbs figure { margin: 0; display: flex; flex-direction: column; gap: 6px; }
 .wf-thumbs img { width: 100%; height: auto; display: block; border-radius: 8px; border: 1px solid var(--border); background: var(--surface-2); }
 .wf-thumbs figcaption { font-size: 13px; color: var(--muted); }
+.wf-thumbs .wf-thumb-acts { margin-top: 0; }
