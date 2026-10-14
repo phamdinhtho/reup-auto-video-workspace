@@ -7,7 +7,7 @@ Token/cookie nằm trong hồ sơ, không bao giờ ra khỏi nó: ta chỉ hỏ
 
 Một lượt tạo ảnh: mở cuộc trò chuyện mới → dán ảnh bìa gốc vào ô chat (sự kiện paste, không cần chọn file) → gõ yêu cầu
 thay chữ Trung bằng tiếng Việt → gửi → chờ ảnh Gemini tạo ra → tải ảnh gốc độ phân giải đầy đủ (đuôi `=s0` của URL ảnh,
-đọc bằng `Network.loadNetworkResource` vì ảnh khác nguồn nên `fetch`/canvas trong trang bị chặn) → lưu JPEG.
+mở URL ảnh trong tab riêng rồi đọc bằng fetch cùng nguồn, vì `fetch`/canvas trong trang Gemini bị chặn) → lưu JPEG.
 
 Không có đường lui trong module này: lỗi thì ném GeminiWebError (thông báo tiếng Việt, không chứa nội dung trả lời dài);
 nơi gọi (`thumbvi.localize_item`) quyết định báo lỗi. Giao diện thay đổi thì chỉnh bằng biến môi trường
@@ -44,6 +44,9 @@ IMAGE_SELECTOR = os.environ.get("GEMINI_IMAGE_SELECTOR") or "generated-image img
 
 PAGE_TIMEOUT = 30
 READY_TIMEOUT = 45         # giây chờ ô chat xuất hiện
+WARMUP = 5                 # giây chờ trang gắn xong trình xử lý trước khi dán ảnh
+PASTE_TRIES = 3            # số lần dán nếu chưa thấy ảnh đính kèm
+PASTE_WAIT = 8             # giây chờ ảnh đính kèm hiện sau mỗi lần dán
 UPLOAD_TIMEOUT = 40        # giây chờ ảnh dán lên xong
 GENERATE_TIMEOUT = 240     # giây chờ Gemini tạo ảnh
 QUEUE_TIMEOUT = 900        # giây chờ tới lượt (mỗi lúc một cửa sổ)
@@ -171,14 +174,18 @@ _SEND_SCRIPT = """(() => {
   return true;
 })()"""
 
-_RECT_SCRIPT = """(() => {
+_LAST_IMG = """(() => {
   const all = document.querySelectorAll('model-response');
   const last = all.length ? all[all.length - 1] : null;
-  const img = last && last.querySelector(__IMAGE__);
-  if (!img) return null;
-  const r = img.getBoundingClientRect();
-  return JSON.stringify({x: r.x + window.scrollX, y: r.y + window.scrollY, width: r.width, height: r.height});
+  return last && last.querySelector(__IMAGE__);
 })()"""
+
+_SCROLL_SCRIPT = ("(() => { const img = " + _LAST_IMG + "; if (!img) return false; "
+                  "img.scrollIntoView({block: 'center', inline: 'center'}); return true; })()")
+
+_RECT_SCRIPT = ("(() => { const img = " + _LAST_IMG + "; if (!img) return null; const r = img.getBoundingClientRect(); "
+                "return JSON.stringify({x: r.x, y: r.y, width: r.width, height: r.height, "
+                "vw: window.innerWidth, vh: window.innerHeight}); })()")
 
 
 def _js(template: str, **values) -> str:
@@ -210,7 +217,8 @@ def _page():
     if _session is not None and _session["proc"].poll() is not None:
         _close_session()
     if _session is None:
-        proc, cdp = webchat._launch(offscreen=True, profile=PROFILE)
+        # cửa sổ rộng để Gemini dùng bố cục máy tính (cửa sổ hẹp ra bố cục điện thoại)
+        proc, cdp = webchat._launch(size="1280,900", offscreen=True, profile=PROFILE)
         try:
             target = cdp.call("Target.createTarget", {"url": "about:blank"})["targetId"]
             sid = cdp.call("Target.attachToTarget", {"targetId": target, "flatten": True})["sessionId"]
@@ -277,46 +285,114 @@ def _prepare_image(src: Path) -> str:
     return base64.b64encode(buf.getvalue()).decode("ascii")
 
 
-def _read_stream(cdp, sid, handle: str) -> bytes:
-    chunks = []
+_load_note = {"why": ""}      # lý do lần load_resource gần nhất thất bại (chỉ mã/loại lỗi, để chẩn đoán)
+
+# Chạy trong tab đang mở đúng URL ảnh: tài liệu ảnh cùng nguồn nên fetch không bị CORS/CSP chặn
+_IMAGE_TAB_SCRIPT = """(async () => {
+  if (document.readyState !== 'complete' || !/^(https?|blob):/.test(location.href)) return null;
+  const r = await fetch(location.href, {credentials: 'include'});
+  if (!r.ok) return 'HTTP ' + r.status;
+  const b = await r.blob();
+  return await new Promise((ok) => { const f = new FileReader(); f.onload = () => ok(f.result); f.readAsDataURL(b); });
+})()"""
+
+
+# URL `blob:` của chính trang Gemini thì đọc thẳng trong trang (cùng nguồn, không bị CORS)
+_PAGE_FETCH_SCRIPT = """(async () => {
+  const r = await fetch(__URL__);
+  if (!r.ok) return 'HTTP ' + r.status;
+  const b = await r.blob();
+  return await new Promise((ok) => { const f = new FileReader(); f.onload = () => ok(f.result); f.readAsDataURL(b); });
+})()"""
+
+
+def _read_in_page(cdp, sid, url: str) -> bytes | None:
     try:
-        while True:
-            d = cdp.call("IO.read", {"handle": handle, "size": 1 << 20}, session=sid, timeout=60)
-            data = d.get("data") or ""
-            chunks.append(base64.b64decode(data) if d.get("base64Encoded") else data.encode("latin-1"))
-            if d.get("eof"):
-                break
-    finally:
-        try:
-            cdp.call("IO.close", {"handle": handle}, session=sid, timeout=10)
-        except Exception:
-            pass
-    return b"".join(chunks)
+        r = cdp.call("Runtime.evaluate", {"expression": _PAGE_FETCH_SCRIPT.replace("__URL__", json.dumps(url)),
+                                          "awaitPromise": True, "returnByValue": True}, session=sid, timeout=60)
+        val = (r.get("result") or {}).get("value")
+        if isinstance(val, str) and val.startswith("data:"):
+            return base64.b64decode(val.split(",", 1)[1])
+        _load_note["why"] = str(val or (r.get("exceptionDetails") or {}).get("text") or "không đọc được")[:60]
+    except Exception as e:
+        _load_note["why"] = f"{type(e).__name__}: {str(e)[:80]}"
+    return None
 
 
 def load_resource(cdp, sid, url: str) -> bytes | None:
-    """Tải một URL bằng chính trình duyệt (kèm cookie, không bị CORS chặn). None nếu không được."""
+    """Tải một URL ảnh bằng chính trình duyệt (kèm cookie đăng nhập). URL blob: của trang thì đọc ngay trong trang; URL
+    http(s) thì mở trong một tab riêng rồi đọc ảnh ngay trong tab đó. Không dùng được `fetch`/canvas trong trang Gemini
+    với ảnh lh3.googleusercontent.com (CORS, ảnh bị "tainted") và cũng không dùng được `Network.loadNetworkResource`
+    (bị CSP của trang chặn: "CSP violation", đã đo 14/10/2026). None nếu không được."""
+    if url.startswith("blob:"):
+        data = _read_in_page(cdp, sid, url)
+        if data:
+            return data
+    target = None
     try:
-        frame = cdp.call("Page.getFrameTree", session=sid)["frameTree"]["frame"]["id"]
-        r = cdp.call("Network.loadNetworkResource", {
-            "frameId": frame, "url": url, "options": {"disableCache": True, "includeCredentials": True},
-        }, session=sid, timeout=60)
-        res = r.get("resource") or {}
-        if not res.get("success") or not res.get("stream"):
-            return None
-        return _read_stream(cdp, sid, res["stream"])
-    except Exception:
+        target = cdp.call("Target.createTarget", {"url": url})["targetId"]
+        tsid = cdp.call("Target.attachToTarget", {"targetId": target, "flatten": True})["sessionId"]
+        deadline = time.time() + 40
+        while time.time() < deadline:
+            r = cdp.call("Runtime.evaluate", {"expression": _IMAGE_TAB_SCRIPT, "awaitPromise": True,
+                                              "returnByValue": True}, session=tsid, timeout=60)
+            val = (r.get("result") or {}).get("value")
+            if isinstance(val, str) and val.startswith("data:"):
+                return base64.b64decode(val.split(",", 1)[1])
+            if isinstance(val, str):
+                _load_note["why"] = val[:60]
+                return None
+            time.sleep(0.5)
+        try:   # chỉ ghi nơi/loại/trạng thái tài liệu (không ghi URL: có mã truy cập)
+            info = cdp.call("Runtime.evaluate", {
+                "expression": "location.protocol + '//' + location.host + ' ' + document.contentType + ' ' + document.readyState",
+                "returnByValue": True}, session=tsid, timeout=10)
+            _load_note["why"] = "hết thời gian chờ tab ảnh: " + str((info.get("result") or {}).get("value"))[:100]
+        except Exception:
+            _load_note["why"] = "hết thời gian chờ tab ảnh"
         return None
+    except Exception as e:
+        _load_note["why"] = f"{type(e).__name__}: {str(e)[:80]}"
+        return None
+    finally:
+        if target:
+            try:
+                cdp.call("Target.closeTarget", {"targetId": target}, timeout=10)
+            except Exception:
+                pass
+
+
+_CANVAS_SCRIPT = ("(() => { const img = " + _LAST_IMG + "; if (!img || !img.naturalWidth) return null; "
+                  "const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight; "
+                  "c.getContext('2d').drawImage(img, 0, 0); return c.toDataURL('image/png'); })()")
+
+
+def _canvas_image(cdp, sid) -> bytes | None:
+    """Ảnh blob: là cùng nguồn với trang nên canvas không bị chặn: lấy đúng điểm ảnh đã giải mã của thẻ <img>."""
+    try:
+        val = webchat._eval(cdp, sid, _js(_CANVAS_SCRIPT), timeout=60)
+        if isinstance(val, str) and val.startswith("data:"):
+            return base64.b64decode(val.split(",", 1)[1])
+    except Exception as e:
+        _load_note["why"] = f"canvas: {type(e).__name__}: {str(e)[:60]}"
+    return None
 
 
 def _screenshot_image(cdp, sid) -> bytes | None:
-    """Phương án cuối: chụp đúng khung ảnh trên trang (độ phân giải theo khung hiển thị)."""
+    """Phương án cuối: chụp đúng khung ảnh trên trang (độ phân giải theo khung hiển thị). Cuộn ảnh vào giữa khung nhìn
+    trước (câu trả lời nằm trong vùng cuộn riêng của Gemini, ngoài khung nhìn thì ảnh chụp ra trang trống), rồi chụp theo
+    toạ độ khung nhìn; không thấy ảnh hoặc ảnh bị cắt khỏi khung nhìn thì trả None thay vì chụp bừa."""
     try:
-        rect = json.loads(webchat._eval(cdp, sid, _js(_RECT_SCRIPT)) or "null")
-        if not rect or rect["width"] < 100:
+        webchat._eval(cdp, sid, _js(_SCROLL_SCRIPT))
+        time.sleep(0.8)
+        raw = webchat._eval(cdp, sid, _js(_RECT_SCRIPT))
+        rect = json.loads(raw) if raw else None
+        if not rect or rect["width"] < 100 or rect["height"] < 60:
+            return None
+        if rect["x"] < 0 or rect["y"] < 0 or rect["x"] + rect["width"] > rect["vw"] + 1 or rect["y"] + rect["height"] > rect["vh"] + 1:
             return None
         shot = cdp.call("Page.captureScreenshot", {
-            "format": "png", "captureBeyondViewport": True,
+            "format": "png", "captureBeyondViewport": False,
             "clip": {"x": rect["x"], "y": rect["y"], "width": rect["width"], "height": rect["height"], "scale": 1},
         }, session=sid, timeout=30)
         return base64.b64decode(shot.get("data") or "")
@@ -326,14 +402,20 @@ def _screenshot_image(cdp, sid) -> bytes | None:
 
 def _fetch_result(cdp, sid, src: str) -> bytes:
     base = re.sub(r"=[A-Za-z0-9\-]+$", "", src)
-    for url in (base + "=s0", src):        # =s0: bản gốc đủ độ phân giải; src: bản xem trước 1024 px
+    # lh3.googleusercontent.com: =s0 là bản gốc đủ độ phân giải, src là bản xem trước 1024 px; blob: thì chỉ có src
+    if src.startswith("blob:"):
+        data = _canvas_image(cdp, sid)
+        if data and len(data) > 5000:
+            return data
+    for url in ((src,) if src.startswith("blob:") else (base + "=s0", src)):
         data = load_resource(cdp, sid, url)
         if data and len(data) > 5000:
             return data
     data = _screenshot_image(cdp, sid)
     if data:
         return data
-    raise GeminiWebError(f"{LABEL} đã tạo ảnh nhưng app không tải được ảnh về. Hãy thử lại.")
+    why = f" ({_load_note['why']})" if _load_note["why"] else ""
+    raise GeminiWebError(f"{LABEL} đã tạo ảnh nhưng app không tải được ảnh về{why}. Hãy thử lại.")
 
 
 def _save_jpeg(data: bytes, dst: Path) -> None:
@@ -354,16 +436,32 @@ def _generate_locked(src: Path, dst: Path, prompt: str) -> None:
     _open_chat(cdp, sid)
     users_before = int(_state(cdp, sid).get("users") or 0)
 
-    if webchat._eval(cdp, sid, _js(_PASTE_SCRIPT, data=_prepare_image(src))) is not True:
-        raise GeminiWebError(f"Không dán được ảnh vào ô chat của {LABEL}.")
-    deadline, st = time.time() + UPLOAD_TIMEOUT, {}
+    # Ô chat hiện trước khi trang gắn xong trình xử lý dán (đã đo: dán ngay lúc ô vừa hiện thì bị bỏ qua, chờ ~5 giây thì
+    # nhận): chờ khởi động rồi dán, chưa thấy ảnh đính kèm thì dán lại tối đa PASTE_TRIES lần.
+    data = _prepare_image(src)
+    time.sleep(WARMUP)
+    st = {}
+    for attempt in range(PASTE_TRIES):
+        if webchat._eval(cdp, sid, _js(_PASTE_SCRIPT, data=data)) is not True:
+            raise GeminiWebError(f"Không dán được ảnh vào ô chat của {LABEL}.")
+        seen = time.time() + PASTE_WAIT
+        while time.time() < seen:
+            st = _state(cdp, sid)
+            if int(st.get("attached") or 0) >= 1:
+                break
+            time.sleep(0.5)
+        if int(st.get("attached") or 0) >= 1:
+            break
+    else:
+        raise GeminiWebError(f"{LABEL} không nhận ảnh bìa (có thể giao diện đã đổi hoặc ảnh quá lớn).")
+    deadline = time.time() + UPLOAD_TIMEOUT
     while time.time() < deadline:
         st = _state(cdp, sid)
         if int(st.get("attached") or 0) >= 1 and not st.get("uploading"):
             break
         time.sleep(0.5)
     else:
-        raise GeminiWebError(f"{LABEL} không nhận ảnh bìa (có thể giao diện đã đổi hoặc ảnh quá lớn).")
+        raise GeminiWebError(f"{LABEL} không tải xong ảnh bìa lên (quá {UPLOAD_TIMEOUT} giây).")
     time.sleep(1.0)                          # cho nút Gửi bật sau khi ảnh tải xong
 
     if webchat._eval(cdp, sid, _js(_FOCUS_SCRIPT)) is not True:

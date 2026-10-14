@@ -63,6 +63,28 @@ class FetchResultTest(unittest.TestCase):
             self.assertEqual(geminiweb._fetch_result(None, "s", self.SRC), b"png-bytes")
         self.assertEqual(seen, ["https://lh3.googleusercontent.com/gg/AAA=s0", self.SRC])
 
+    def test_blob_image_is_read_from_canvas_first(self):
+        with mock.patch.object(geminiweb, "_canvas_image", return_value=b"p" * 6000) as canvas, \
+                mock.patch.object(geminiweb, "load_resource") as load:
+            data = geminiweb._fetch_result(None, "s", "blob:https://gemini.google.com/1234-abcd")
+        self.assertEqual(len(data), 6000)
+        canvas.assert_called_once()
+        load.assert_not_called()
+
+    def test_blob_url_never_gets_a_size_suffix(self):
+        seen = []
+
+        def load(cdp, sid, url):
+            seen.append(url)
+            return None
+
+        with mock.patch.object(geminiweb, "_canvas_image", return_value=None), \
+                mock.patch.object(geminiweb, "load_resource", side_effect=load), \
+                mock.patch.object(geminiweb, "_screenshot_image", return_value=None):
+            with self.assertRaises(geminiweb.GeminiWebError):
+                geminiweb._fetch_result(None, "s", "blob:https://gemini.google.com/1234-abcd")
+        self.assertEqual(seen, ["blob:https://gemini.google.com/1234-abcd"])
+
     def test_nothing_works_is_a_clear_error(self):
         with mock.patch.object(geminiweb, "load_resource", return_value=None), \
                 mock.patch.object(geminiweb, "_screenshot_image", return_value=None):
