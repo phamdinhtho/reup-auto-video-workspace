@@ -140,6 +140,24 @@ class RunJobTest(_LibraryCase):
         self.assertEqual(tried, ["https://cdn/bad", "https://cdn/good", "https://cdn/a"])
         self.assertEqual(lib.find_by_key(key)["fps"], 24)           # fps của luồng thật sự đã tải
 
+    def test_direct_video_falls_back_to_alternate_combined_file(self):
+        job_id, url, platform, key = self._start("https://www.tiktok.com/@u/video/123")
+        alts = [{"url": "https://cdn/ok", "height": 720, "fps": 24, "ext": "mp4"}]
+        tried = []
+
+        def fake(url, headers, dest, job, lo, hi, **kw):
+            tried.append(url)
+            if url == "https://cdn.example/v.mp4":
+                raise RuntimeError("bị cắt")
+            return _fake_download(url, headers, dest, job, lo, hi)
+
+        with mock.patch.object(save, "analyze_or_raise", return_value=("TikTok", _data(direct_alternates=alts, download_fps=30))), \
+                mock.patch.object(save, "_download_stream", side_effect=fake), \
+                mock.patch.object(save, "_fetch_thumb", return_value=False):
+            save._run_job(job_id, url, platform, key)
+        self.assertEqual((lib._jobs[job_id]["status"], tried), ("done", ["https://cdn.example/v.mp4", "https://cdn/ok"]))
+        self.assertEqual(lib.find_by_key(key)["fps"], 24)
+
     def test_connections_option_is_never_used_for_bilibili(self):
         calls = []
 

@@ -365,7 +365,9 @@ def _run_job(job_id: str, url: str, platform: str, key: str, profile_id: str | N
                 size += _download_with_fallback(split["audio"], alt.get("audio") or [], dl, audio_part, job, 90, 100, kw)[0]
                 os.replace(audio_part, audio_final)
             else:
-                size = _download_stream(direct, dl.get(direct), part, job, 0, 100, **kw)
+                main = {"url": direct, "height": data.get("download_height"), "fps": data.get("download_fps")}
+                size, used = _download_with_fallback(main, data.get("direct_alternates") or [], dl, part, job, 0, 100, kw)
+                data["download_fps"] = used.get("fps") or data.get("download_fps")
             os.replace(part, final)
             parts.clear()
 

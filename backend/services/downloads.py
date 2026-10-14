@@ -30,6 +30,9 @@ _download_lock = threading.Lock()
 # mã -> [(url, header)] các luồng thay thế cùng nội dung (cùng video, codec khác) khi luồng chính bị CDN cắt
 _download_alternates: dict = {}
 
+# mã -> URL đã đọc thử được (trong số luồng chính và thay thế): ffmpeg của tab Chỉnh sửa/Lồng tiếng đọc đúng URL này
+_download_chosen: dict = {}
+
 PROBE_BYTES = 1024 * 1024        # đọc thử đầu luồng chính từng này trước khi trả file: CDN có lúc cắt hẳn một luồng ở vài trăm KiB
 RESUME_RETRIES = 6               # số lần nối tiếp liền nhau mà không nhận thêm byte nào thì bỏ cuộc
 
@@ -48,6 +51,7 @@ def _register_download(url: str, ext: str, headers: dict | None = None, alternat
         ):
             old, _ = _download_tokens.popitem(last=False)
             _download_alternates.pop(old, None)
+            _download_chosen.pop(old, None)
         _download_tokens[token] = (url, ext, now, headers or {})
         alts = [(u, h or {}) for u, h in (alternates or []) if isinstance(u, str) and u.lower().startswith(("http://", "https://"))]
         if alts:
@@ -61,6 +65,10 @@ def headers_for_url(url: str) -> dict:
         for entry in reversed(_download_tokens.values()):
             if entry[0] == url:
                 return entry[3]
+        for alts in reversed(_download_alternates.values()):      # luồng thay thế cũng cần Referer/Cookie của phiên phân tích
+            for alt_url, alt_headers in alts:
+                if alt_url == url:
+                    return alt_headers
     return {}
 
 
@@ -152,3 +160,27 @@ def resumable_chunks(up, ydl, head: bytes, url: str, extra: dict, start: int | N
         except Exception:
             pass
         ydl.close()
+
+
+def working_url(token: str, url: str, extra: dict) -> str:
+    """URL nên cho ffmpeg đọc: luồng chính, hoặc luồng thay thế đọc được khi luồng chính bị CDN cắt (ffmpeg gặp luồng bị
+    cắt vẫn thoát "thành công" với file ngắn ngủn nên không tự phát hiện được). Có luồng thay thế thì đọc thử PROBE_BYTES
+    một lần và nhớ kết quả cho mã này; không có thì trả luôn `url`."""
+    alts = alternates_for(token)
+    if not alts:
+        return url
+    with _download_lock:
+        chosen = _download_chosen.get(token)
+    if chosen:
+        return chosen
+    used = url
+    try:
+        up, ydl, _, used, _ = open_best([(url, extra), *alts])
+        up.close()
+        ydl.close()
+    except Exception:
+        used = url                                            # không thử được thì giữ luồng chính như trước
+    with _download_lock:
+        if token in _download_tokens:
+            _download_chosen[token] = used
+    return used

@@ -78,6 +78,26 @@ class AlternatesTest(unittest.TestCase):
         self.assertEqual([a["url"] for a in split["alternates"]["video"]], ["https://cdn/hevc", "https://cdn/low"])
         self.assertEqual([a["url"] for a in split["alternates"]["audio"]], ["https://cdn/a2"])
 
+    def test_alternates_never_mix_containers(self):
+        info = {"formats": [_fmt(1080, 30, url="https://cdn/mp4", ext="mp4"), _fmt(1080, 30, url="https://cdn/webm", ext="webm"),
+                            _fmt(720, 30, url="https://cdn/low", ext="mp4"), AUDIO,
+                            {**AUDIO, "url": "https://cdn/opus", "ext": "webm", "abr": 160}]}
+        split = analyze._pick_split(info, 0)
+        self.assertEqual(split["video"]["url"], "https://cdn/mp4")
+        self.assertEqual([a["url"] for a in split["alternates"]["video"]], ["https://cdn/low"])   # webm bị loại
+        self.assertEqual(split["alternates"]["audio"], [])                                         # opus/webm khác m4a
+
+    def test_direct_alternates_are_other_combined_https_files_of_same_ext(self):
+        def comb(url, h, ext="mp4", proto="https", v="avc1", a="mp4a", tbr=None):
+            return {"url": url, "height": h, "ext": ext, "protocol": proto, "vcodec": v, "acodec": a, "fps": 30, "tbr": tbr or h}
+
+        info = {"ext": "mp4", "formats": [comb("https://cdn/hd", 1080), comb("https://cdn/sd", 720), comb("https://cdn/4k", 2160),
+                                          comb("https://cdn/hls", 1080, proto="m3u8_native"), comb("https://cdn/webm", 1080, ext="webm"),
+                                          comb("https://cdn/vonly", 1080, a="none"), comb("https://cdn/chosen", 1080)]}
+        alt = analyze._direct_alternates(info, "https://cdn/chosen", 0)
+        self.assertEqual([a["url"] for a in alt], ["https://cdn/hd", "https://cdn/sd"])   # ≤1080p, không m3u8/webm/chỉ hình, không gồm bản đã chọn
+        self.assertEqual(analyze._direct_alternates(info, None, 0), [])
+
     def test_alternate_urls_get_download_headers_too(self):
         FakeYDL.info = {"title": "t", "protocol": "https", "formats": [
             _fmt(852, 30, url="https://cdn/avc"), _fmt(852, 30, url="https://cdn/hevc", vcodec="hev1"), AUDIO]}

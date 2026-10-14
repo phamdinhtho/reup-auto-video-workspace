@@ -52,6 +52,15 @@ class LibraryIndexTest(unittest.TestCase):
         self.assertEqual(lib.get_item("b2")["width"], 1920)
         self.assertIsNone(lib.get_item("mat-file").get("width"))
 
+    def test_backfill_marks_unreadable_items_and_does_not_probe_them_again(self):
+        self._touch("YouTube/K/a1.mp4")
+        lib._save_index([_item("a1")])
+        with mock.patch.object(lib, "probe_size", return_value=(None, None)) as probe:
+            self.assertEqual(lib.backfill_sizes(), 0)
+            self.assertEqual(lib.backfill_sizes(), 0)
+            probe.assert_called_once()                          # lần khởi động sau không probe lại
+        self.assertTrue(lib.get_item("a1")["size_probed"])
+
     def test_probe_size_without_ffprobe_returns_none(self):
         with mock.patch.object(lib.shutil, "which", return_value=None):
             self.assertEqual(lib.probe_size(self.root / "x.mp4"), (None, None))

@@ -16,7 +16,9 @@ async def api_analyze(req: AnalyzeRequest):
     _, data = await run_in_threadpool(analyze_or_raise, req.url)
     dl = data.pop("_dl", {})   # header/cookie phía server, không trả về trình duyệt
     ext = data.get("ext") or "mp4"
-    data["proxy_url"] = _register_download(data["direct_url"], ext, dl.get(data["direct_url"]))
+    direct_alt = data.pop("direct_alternates", None) or []   # chỉ dùng phía server, không trả về trình duyệt
+    data["proxy_url"] = _register_download(data["direct_url"], ext, dl.get(data["direct_url"]),
+                                           [(a["url"], dl.get(a["url"])) for a in direct_alt])
     if data["split"]:
         alt = data["split"].pop("alternates", None) or {}   # chỉ dùng phía server, không trả về trình duyệt
         for k in ("video", "audio"):

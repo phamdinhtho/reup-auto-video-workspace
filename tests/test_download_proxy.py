@@ -151,6 +151,46 @@ class ResumeTest(unittest.TestCase):
             _drain(downloads.resumable_chunks(up, ydl, head, used, extra, None, "", sleep=lambda s: None))
 
 
+class WorkingUrlTest(unittest.TestCase):
+    def setUp(self):
+        self.srv, self.state = _server({"/bad": {"cut_at": 200_000, "cuts": None}, "/good": {}})
+        self.base = f"http://127.0.0.1:{self.srv.server_address[1]}"
+        downloads._download_tokens.clear()
+        downloads._download_alternates.clear()
+        downloads._download_chosen.clear()
+
+    def tearDown(self):
+        self.srv.shutdown()
+        self.srv.server_close()
+        downloads._download_tokens.clear()
+        downloads._download_alternates.clear()
+        downloads._download_chosen.clear()
+
+    def _register(self, primary, alts):
+        return downloads._register_download(self.base + primary, "mp4", {"Referer": "https://r/"}, alts).split("t=")[1]
+
+    def test_ffmpeg_gets_the_alternate_when_primary_is_cut_and_choice_is_remembered(self):
+        from backend.schemas import EditSource
+        from backend.services import jobs
+
+        token = self._register("/bad", [(self.base + "/good", {"Referer": "https://alt/"})])
+        path, ext, _ = jobs._resolve_source(EditSource(kind="token", ref=f"/api/download?t={token}"))
+        self.assertEqual((path, ext), (self.base + "/good", "mp4"))
+        n = len(self.state["requests"])
+        jobs._resolve_source(EditSource(kind="token", ref=token))
+        self.assertEqual(len(self.state["requests"]), n)             # lần sau dùng kết quả đã nhớ, không đọc thử lại
+        self.assertEqual(downloads.headers_for_url(self.base + "/good"), {"Referer": "https://alt/"})   # header của luồng thay thế
+
+    def test_healthy_primary_is_kept(self):
+        token = self._register("/good", [(self.base + "/bad", {})])
+        self.assertEqual(downloads.working_url(token, self.base + "/good", {}), self.base + "/good")
+
+    def test_without_alternates_no_probe_is_made(self):
+        token = self._register("/bad", [])
+        self.assertEqual(downloads.working_url(token, self.base + "/bad", {}), self.base + "/bad")
+        self.assertEqual(self.state["requests"], [])
+
+
 class RouteTest(unittest.TestCase):
     def setUp(self):
         self.srv, self.state = _server({"/bad": {"cut_at": 200_000, "cuts": None}, "/good": {}})

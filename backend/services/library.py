@@ -195,14 +195,17 @@ def backfill_sizes() -> int:
         return 0
     try:
         with _index_lock:
-            todo = [(i["id"], _file_path(i)) for i in _snapshot()[0] if i.get("id") and not i.get("width")]
-        found = {}
+            todo = [(i["id"], _file_path(i)) for i in _snapshot()[0]
+                    if i.get("id") and not i.get("width") and not i.get("size_probed")]
+        found, unreadable = {}, set()
         for item_id, path in todo:
             if path.is_file():
                 w, h = probe_size(path)
                 if w and h:
                     found[item_id] = (w, h)
-        if not found:
+                else:
+                    unreadable.add(item_id)            # không có hình/ffprobe không đọc được: đừng thử lại mỗi lần khởi động
+        if not found and not unreadable:
             return 0
         with _index_lock:
             items = _load_index()
@@ -211,8 +214,9 @@ def backfill_sizes() -> int:
                 if i.get("id") in found and not i.get("width"):
                     i["width"], i["height"] = found[i["id"]]
                     n += 1
-            if n:
-                _save_index(items)
+                elif i.get("id") in unreadable:
+                    i["size_probed"] = True
+            _save_index(items)
         return n
     except Exception:
         return 0                                          # chỉ là thông tin hiển thị, không được làm hỏng khởi động

@@ -13,7 +13,7 @@ from fastapi import HTTPException
 
 from backend.config import BILIBILI_UA, DATA_DIR
 from backend.schemas import EditSource
-from backend.services.downloads import DOWNLOAD_TTL, _download_lock, _download_tokens, headers_for_url
+from backend.services.downloads import DOWNLOAD_TTL, _download_lock, _download_tokens, headers_for_url, working_url
 from backend.services.store import new_id
 
 
@@ -172,7 +172,7 @@ def _resolve_source(src: EditSource | None):
         entry = _download_tokens.get(token)
     if not entry or time.time() - entry[2] > DOWNLOAD_TTL:
         raise HTTPException(404, "Link nguồn đã hết hạn, hãy bấm Lấy thông tin lại.")
-    return entry[0], entry[1], None
+    return working_url(token, entry[0], entry[3]), entry[1], None
 
 
 def _srt_time(sec: float) -> str:

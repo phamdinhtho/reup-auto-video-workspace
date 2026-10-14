@@ -54,8 +54,11 @@ def _pick_split(info: dict, max_fps: int = 0):
     a = max(audios, key=akey)
     # Luồng thay thế (tốt nhất trước, không gồm luồng đã chọn): CDN có lúc cắt hẳn MỘT luồng (đã gặp ở Bilibili: bản 852p
     # H.264 bị cắt ở 208 KiB mọi lần trong khi bản HEVC cùng độ phân giải tải 2 MB/s), nên Kho cần luồng khác để đổi sang
-    v_alt = [x for x in sorted(videos, key=vkey, reverse=True) if x["url"] != v["url"]][:SPLIT_ALTERNATES]
-    a_alt = [x for x in sorted(audios, key=akey, reverse=True) if x["url"] != a["url"]][:SPLIT_ALTERNATES]
+    # Cùng đuôi với luồng chính: Kho đặt tên file theo luồng chính, nên webm không được đội lốt .mp4
+    v_alt = [x for x in sorted(videos, key=vkey, reverse=True)
+             if x["url"] != v["url"] and x.get("ext") == v.get("ext")][:SPLIT_ALTERNATES]
+    a_alt = [x for x in sorted(audios, key=akey, reverse=True)
+             if x["url"] != a["url"] and x.get("ext") == a.get("ext")][:SPLIT_ALTERNATES]
     return {
         "video": {"url": v["url"], "height": v["height"], "fps": _fps(v.get("fps")), "ext": v.get("ext") or "mp4"},
         "audio": {"url": a["url"], "ext": a.get("ext") or "m4a"},
@@ -64,6 +67,28 @@ def _pick_split(info: dict, max_fps: int = 0):
             "audio": [{"url": x["url"], "ext": x.get("ext") or "m4a"} for x in a_alt],
         },
     }
+
+
+def _direct_alternates(info: dict, chosen_url: str | None, max_fps: int = 0) -> list:
+    """Các file gộp sẵn hình+tiếng khác của video (cùng đuôi với bản đã chọn, https, không phải m3u8/dash), tốt nhất trước,
+    để Kho đổi sang khi bản đã chọn bị CDN cắt. Rỗng khi không có."""
+    if not chosen_url:
+        return []
+    ext = info.get("ext")
+    out = []
+    for f in info.get("formats") or []:
+        if not (f.get("url") and f["url"] != chosen_url and (f.get("protocol") or "").startswith("https")):
+            continue
+        if f.get("vcodec") in (None, "none") or f.get("acodec") in (None, "none") or f.get("ext") != ext:
+            continue
+        if f.get("height") and f["height"] > MAX_HEIGHT_LIMIT:
+            continue
+        out.append(f)
+    if max_fps:
+        out = [f for f in out if not _fps(f.get("fps")) or _fps(f["fps"]) <= max_fps] or out
+    out.sort(key=lambda f: (f.get("height") or 0, f.get("tbr") or 0), reverse=True)
+    return [{"url": f["url"], "height": f.get("height"), "fps": _fps(f.get("fps")), "ext": f.get("ext") or "mp4"}
+            for f in out[:SPLIT_ALTERNATES]]
 
 
 def _audio_tracks(info: dict) -> list:
@@ -149,8 +174,10 @@ def analyze_video(url: str, platform: str, max_fps: int = 0) -> dict:
 
     tracks = _audio_tracks(info)
     alternates = (split or {}).get("alternates") or {}
+    direct_alt = _direct_alternates(info, direct_url, max_fps)
     dl_urls = [direct_url, *(split[k]["url"] for k in ("video", "audio") if split),
-               *(a["url"] for k in ("video", "audio") for a in alternates.get(k) or []), *(t["url"] for t in tracks)]
+               *(a["url"] for k in ("video", "audio") for a in alternates.get(k) or []),
+               *(a["url"] for a in direct_alt), *(t["url"] for t in tracks)]
     return {
         "_dl": {u: _dl_headers(jar, info.get("http_headers"), u) for u in dl_urls if u},   # header tải theo URL (nội bộ)
         "title": info.get("title"),
@@ -163,6 +190,7 @@ def analyze_video(url: str, platform: str, max_fps: int = 0) -> dict:
         "fps_limit": max_fps or None,
         "fps_over": bool(max_fps and download_fps and download_fps > max_fps),   # không có bản nào ≤ mức đặt nên lấy bản cao hơn
         "split": split,
+        "direct_alternates": direct_alt,       # chỉ dùng phía server (route /api/analyze bỏ trước khi trả)
         "audio_tracks": tracks,
         "capped": bool(max_height and max_height > MAX_HEIGHT_LIMIT),
         "ext": info.get("ext"),
