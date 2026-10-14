@@ -506,7 +506,7 @@
         "top-status",
         "top-status-t"
       ],
-      "elements": 537,
+      "elements": 542,
       "buttons": 11,
       "title": "Tổng quan · AutoReup"
     },
@@ -1370,7 +1370,7 @@
         "wfr-title",
         "wfr-undo"
       ],
-      "elements": 1175,
+      "elements": 1180,
       "buttons": 70,
       "title": "Quy trình · AutoReup"
     },
@@ -1892,7 +1892,7 @@
         "translate-title",
         "url"
       ],
-      "elements": 382,
+      "elements": 387,
       "buttons": 21,
       "title": "Tải video · AutoReup"
     },
@@ -2071,6 +2071,7 @@
         "RelativeOrientationSensor",
         "SETTINGS_DEFAULT",
         "SETTINGS_KEY",
+        "SNAPWC_PAGES",
         "STATE_ICONS",
         "SUB_FONTS",
         "SUB_TRANSLATE_MAX",
@@ -2277,6 +2278,7 @@
         "setVoices",
         "settings",
         "settingsVoices",
+        "setupSavePanel",
         "showAiWarning",
         "showDirectoryPicker",
         "showDiscoverError",
@@ -2358,6 +2360,11 @@
         "dt-close",
         "dt-copy",
         "dt-duration",
+        "dt-lib",
+        "dt-lib-note",
+        "dt-link",
+        "dt-link-auto",
+        "dt-link-save",
         "dt-media",
         "dt-meta",
         "dt-open",
@@ -2368,6 +2375,7 @@
         "dt-q",
         "dt-quality",
         "dt-save",
+        "dt-snap",
         "dt-subs",
         "dt-subs-box",
         "dt-subs-btn",
@@ -2436,8 +2444,8 @@
         "top-status",
         "top-status-t"
       ],
-      "elements": 386,
-      "buttons": 31,
+      "elements": 402,
+      "buttons": 33,
       "title": "Khám phá · AutoReup"
     },
     "saved": {
@@ -2619,6 +2627,7 @@
         "SELECT_CHUNK",
         "SETTINGS_DEFAULT",
         "SETTINGS_KEY",
+        "SNAPWC_PAGES",
         "STATE_ICONS",
         "SUB_FONTS",
         "SUB_TRANSLATE_MAX",
@@ -2849,6 +2858,7 @@
         "setVoices",
         "settings",
         "settingsVoices",
+        "setupSavePanel",
         "showAiWarning",
         "showDirectoryPicker",
         "showFound",
@@ -2906,6 +2916,11 @@
         "dt-close",
         "dt-copy",
         "dt-duration",
+        "dt-lib",
+        "dt-lib-note",
+        "dt-link",
+        "dt-link-auto",
+        "dt-link-save",
         "dt-media",
         "dt-meta",
         "dt-open",
@@ -2916,6 +2931,7 @@
         "dt-q",
         "dt-quality",
         "dt-save",
+        "dt-snap",
         "dt-subs",
         "dt-subs-box",
         "dt-subs-btn",
@@ -3015,8 +3031,8 @@
         "top-status",
         "top-status-t"
       ],
-      "elements": 352,
-      "buttons": 32,
+      "elements": 368,
+      "buttons": 34,
       "title": "Kênh đã lưu · AutoReup"
     },
     "edit": {
@@ -3671,7 +3687,7 @@
         "top-status",
         "top-status-t"
       ],
-      "elements": 513,
+      "elements": 518,
       "buttons": 36,
       "title": "Chỉnh sửa video · AutoReup"
     },
@@ -3707,6 +3723,7 @@
         "BluetoothRemoteGATTDescriptor",
         "BluetoothRemoteGATTServer",
         "BluetoothRemoteGATTService",
+        "CDN_LINK",
         "COOKIE_SOURCE",
         "Cache",
         "CacheStorage",
@@ -4259,7 +4276,7 @@
         "top-status-t",
         "typed-confirm"
       ],
-      "elements": 557,
+      "elements": 567,
       "buttons": 52,
       "title": "Kho · AutoReup"
     },
@@ -4791,7 +4808,7 @@
         "wa-new",
         "wa-warn"
       ],
-      "elements": 330,
+      "elements": 335,
       "buttons": 13,
       "title": "Lịch · AutoReup"
     },
@@ -5296,7 +5313,7 @@
         "top-status",
         "top-status-t"
       ],
-      "elements": 257,
+      "elements": 262,
       "buttons": 15,
       "title": "AI dịch · AutoReup"
     }

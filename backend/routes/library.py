@@ -47,7 +47,9 @@ async def api_library_list():
 
 @router.post("/api/library")
 async def api_library_save(req: LibrarySave):
-    return save.start_save(req.url.strip())
+    meta = {"title": req.title, "channel": req.channel, "channel_url": req.channel_url,
+            "description": req.description, "duration": req.duration}
+    return save.start_save(req.url.strip(), (req.download_url or "").strip() or None, meta)
 
 
 @router.post("/api/library/batch")

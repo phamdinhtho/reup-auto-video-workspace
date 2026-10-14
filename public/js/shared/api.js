@@ -194,11 +194,12 @@ async function libraryCheck(urls) {
 }
 
 // Lưu một link vào kho rồi thăm dò tác vụ; onStep({status, percent}) để hiện tiến độ. Trả mục trong kho.
-async function librarySave(url, onStep) {
+// `extra`: trường thêm gửi kèm (download_url = link tải xuống do người dùng dán, title/channel/... hiển thị trong kho)
+async function librarySave(url, onStep, extra) {
   const res = await fetch("/api/library", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ url }),
+    body: JSON.stringify({ url, ...(extra || {}) }),
   });
   const d = await jsonOrEmpty(res);
   if (!res.ok) throw new Error(typeof d.detail === "string" ? d.detail : "Không lưu được vào kho");

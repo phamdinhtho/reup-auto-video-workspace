@@ -40,6 +40,19 @@ document.body.insertAdjacentHTML("beforeend", `
         <div id="st-list" class="cues"></div>
       </div>
     </div>
+    <div id="dt-lib" class="dlg-lib" hidden>
+      <h4>Lưu vào kho</h4>
+      <div class="hint">Dán <b>link tải xuống</b> (mp4) của video này: AutoReup tải đúng file đó rồi lưu vào Kho, không tự phân tích video. Sau đó quy trình chạy như bình thường.</div>
+      <div class="dlg-lib-row">
+        <input id="dt-link" type="url" placeholder="https://… (link tải xuống mp4)" aria-label="Link tải xuống" autocomplete="off" spellcheck="false">
+        <button id="dt-link-save" class="btn" type="button">Lưu bằng link này</button>
+      </div>
+      <div class="dlg-lib-row">
+        <a id="dt-snap" class="btn secondary small" target="_blank" rel="noopener noreferrer" hidden>Lấy link tải ở snapwc.com</a>
+        <button id="dt-link-auto" class="btn secondary small" type="button">Tự động, không cần link</button>
+      </div>
+      <div id="dt-lib-note" class="hint" aria-live="polite"></div>
+    </div>
     <div class="result-actions">
       <button id="dt-analyze" class="btn" type="button">Lấy thông tin &amp; tải</button>
       <a id="dt-open" class="btn secondary" target="_blank" rel="noopener noreferrer">Mở trên nền tảng</a>

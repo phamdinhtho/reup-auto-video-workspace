@@ -11,6 +11,14 @@ class AnalyzeRequest(BaseModel):
 
 class LibrarySave(BaseModel):
     url: str
+    # Lưu bằng link tải xuống do người dùng dán (mp4): server tải file đó thay vì tự phân tích và tải; thông tin hiển thị lấy từ
+    # thẻ video mà người dùng đang xem (chỉ là chữ, không dùng để tải gì)
+    download_url: str | None = Field(None, max_length=4000)
+    title: str = Field("", max_length=300)
+    channel: str = Field("", max_length=120)
+    channel_url: str = Field("", max_length=300)
+    description: str = Field("", max_length=4000)
+    duration: float | None = Field(None, ge=0, le=86400 * 3)
 
 
 class LibraryBatch(BaseModel):

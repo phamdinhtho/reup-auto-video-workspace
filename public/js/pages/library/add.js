@@ -2,10 +2,19 @@
 /* ----- Dán nhiều link: lưu lần lượt vào kho (POST /api/library/batch) ----- */
 const BATCH_MAX = 50;   // khớp BATCH_MAX ở backend/services/library.py
 
+// Dán nhiều link, cách nhau bằng dòng mới hoặc dấu cách. Riêng link tải trực tiếp của CDN Bilibili có thể kèm tiêu đề sau link
+// trên cùng một dòng ("<link> <tiêu đề>"): link đó không mang thông tin video. Trả danh sách mục gửi lên server (đã bỏ trùng theo link).
+const CDN_LINK = /^https:\/\/[^/\s]*(?:bilivideo\.(?:com|cn)|akamaized\.net)\//i;
+
 function parseLinks(text) {
-  const out = [];
-  for (const part of text.split(/\s+/)) {
-    if (/^https?:\/\//i.test(part) && !out.includes(part)) out.push(part);
+  const out = [], seen = new Set();
+  const add = (entry, url) => { if (!seen.has(url)) { seen.add(url); out.push(entry); } };
+  for (const raw of text.split(/\r?\n/)) {
+    const tokens = raw.trim().split(/\s+/).filter(Boolean);
+    const urls = tokens.filter((t) => /^https?:\/\//i.test(t));
+    if (!urls.length) continue;
+    if (urls.length === 1 && tokens[0] === urls[0] && CDN_LINK.test(urls[0])) add(tokens.join(" "), urls[0]);   // link CDN + tiêu đề
+    else for (const u of urls) add(u, u);
   }
   return out;
 }
@@ -59,7 +68,8 @@ async function addLinks() {
     note.textContent = bits.join(" · ") + (n("started") ? ". Các video được lưu lần lượt, theo dõi ở danh sách phía dưới." : ".");
     // Giữ lại các link lỗi để sửa; link đã nhận thì xoá khỏi ô
     const bad = new Set(results.filter((r) => r.status === "error").map((r) => r.url));
-    box.value = [...bad, ...all.slice(BATCH_MAX)].join("\n");
+    const keep = links.filter((line) => bad.has(line.split(/\s+/)[0]));
+    box.value = [...keep, ...all.slice(BATCH_MAX)].join("\n");
     loadLibrary();
   } catch (e) {
     note.textContent = e.message;

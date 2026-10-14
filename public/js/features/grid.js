@@ -108,27 +108,13 @@ function markInLibrary(row, id) {
   }
 }
 
-// Nút "Lưu vào kho": server tự lấy thông tin và ghi file vào thư mục kho; đã có thì chuyển tới kho
-async function saveToLibrary(row) {
+// Nút "Lưu vào kho": mở hộp thoại xem trước, ở đó dán link tải xuống (hoặc chọn tự động); đã có thì chuyển tới kho
+function saveToLibrary(row) {
   if (row.libId) {
     location.href = "library.html?open=" + encodeURIComponent(row.libId);
     return;
   }
-  const btn = row.libBtn;
-  const label = btn.querySelector("span");
-  btn.disabled = true;
-  label.textContent = "Đang lấy thông tin...";
-  try {
-    const item = await librarySave(row.item.url, (st) => {
-      label.textContent = st.status === "downloading" ? `Đang lưu ${st.percent || 0}%` : "Đang lấy thông tin...";
-    });
-    markInLibrary(row, item.id);
-    toast("✓ Đã lưu vào kho");
-  } catch (e) {
-    toast(e.message);
-    label.textContent = "Lưu vào kho";
-    btn.disabled = false;
-  }
+  openDetail(row.item, row.platformKey, row.view, { focusLink: true });
 }
 
 // Sau khi dựng lưới: hỏi server video nào đã có trong kho để gắn nhãn
@@ -183,7 +169,7 @@ function renderGrid(view, items) {
     card.addEventListener("click", () => openDetail(v, platformKey, view));
     wrap.appendChild(card);
 
-    const row = { item: v, titleEl: t, tb, libBtn: null, libId: null };
+    const row = { item: v, titleEl: t, tb, libBtn: null, libId: null, view, platformKey };
     if ((view.quickDownload || view.library) && v.url) {
       const act = document.createElement("div");
       act.className = "vact";

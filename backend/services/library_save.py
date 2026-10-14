@@ -8,10 +8,13 @@ dùng lại _check_link/_new_job/_run_job ở đây.
 import os
 from pathlib import Path
 import re
+import ipaddress
 import shutil
+import socket
 import subprocess
 import threading
 import time
+from urllib.parse import parse_qs, urlparse
 
 from fastapi import HTTPException
 import yt_dlp
@@ -393,9 +396,151 @@ def _video_short(split_or_main: dict | None) -> int:
     return int((split_or_main or {}).get("short") or (split_or_main or {}).get("height") or 0)
 
 
+def _clean_text(value, limit: int) -> str:
+    return re.sub(r"\s+", " ", str(value or "")).strip()[:limit]
+
+
+def _run_link_job(job_id: str, url: str, platform: str, key: str, profile_id: str | None = None) -> None:
+    """Lưu video bằng LINK TẢI XUỐNG do người dùng dán (mp4): tải đúng file đó, không phân tích, rồi ghi vào kho như video
+    thường (có `url` trang video để dedupe/mở lại, kênh, tiêu đề lấy từ thẻ video đang xem) nên quy trình phía sau chạy như cũ."""
+    job = _jobs[job_id]
+    meta = job.get("meta") or {}
+    parts = []
+    try:
+        with _slots:
+            if job["cancel"]:
+                raise _Cancelled()
+            title = _clean_text(meta.get("title"), 300) or job.get("title_hint") or "video"
+            channel = _clean_text(meta.get("channel"), 120)
+            job["title"] = title
+            job["status"] = "downloading"
+            item_id = new_id()
+            rel = _rel_for(platform, channel, title, "mp4", item_id)
+            final = lib.LIBRARY_DIR / rel
+            final.parent.mkdir(parents=True, exist_ok=True)
+            part = final.with_name(final.name + ".part")
+            parts.append(part)
+            headers = {"Referer": "https://www.bilibili.com/"} if platform == "Bilibili" else {}
+            size = _download_stream(job["download_url"], headers, part, job, 0, 100)
+            if size > CDN_MAX_BYTES:
+                raise RuntimeError("File quá lớn.")
+            os.replace(part, final)
+            parts.clear()
+            width, height = lib.probe_size(final)
+            if not (width and height):
+                final.unlink(missing_ok=True)
+                raise RuntimeError("File tải về không phải video hợp lệ (link có thể đã hết hạn hoặc gắn với IP khác).")
+            try:
+                real_duration = snapwc.probe(final).get("duration")
+            except Exception:
+                real_duration = None
+            thumb_path = final.with_suffix(".jpg")
+            has_thumb = _frame_thumb(final, thumb_path)         # ảnh xem trước lấy từ chính file, không tải URL ảnh từ trình duyệt
+            item = {
+                "id": item_id, "key": key, "url": url, "platform": platform, "title": title,
+                "channel": channel, "channel_url": _clean_text(meta.get("channel_url"), 300) or None,
+                "description": str(meta.get("description") or "")[:DESCRIPTION_MAX],
+                "duration": real_duration or meta.get("duration"), "width": width, "height": height, "fps": None,
+                "ext": "mp4", "audio_rel": None, "audio_ext": None, "rel": rel,
+                "thumb_rel": thumb_path.relative_to(lib.LIBRARY_DIR).as_posix() if has_thumb else None, "size": size,
+                "added_at": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime()),
+            }
+            if profile_id:
+                item["profile_id"] = profile_id
+            with _index_lock:
+                items = _load_index()
+                items.append(item)
+                _save_index(items)
+            job["item"] = public_item(item)
+            job["percent"] = 100
+            job["status"] = "done"
+    except _Cancelled:
+        job["status"] = "cancelled"
+    except HTTPException as e:
+        job["status"], job["error"] = "error", str(e.detail)
+    except Exception as e:
+        job["status"], job["error"] = "error", f"Không lưu được video vào kho: {str(e)[:200]}"
+    finally:
+        for part in parts:
+            try:
+                part.unlink()
+            except OSError:
+                pass
+            _prune_empty_dirs(part.parent)
+
+
+def _run_cdn_job(job_id: str, url: str, key: str, profile_id: str | None = None) -> None:
+    """Lưu một link tải trực tiếp của CDN Bilibili (người dùng dán thẳng, thường lấy từ "Sao chép liên kết tải xuống" của
+    snapwc.com): tải đúng file đó bằng _download_stream, không phân tích, không qua dịch vụ ngoài. Đã tải ~36 giây cho 63 MB."""
+    job = _jobs[job_id]
+    parts = []
+    try:
+        with _slots:
+            if job["cancel"]:
+                raise _Cancelled()
+            vid = lib.cdn_video_id(url)
+            title = job.get("title_hint") or f"Bilibili {vid}"
+            job["title"] = title
+            job["status"] = "downloading"
+            item_id = new_id()
+            rel = _rel_for("Bilibili", CDN_CHANNEL, title, "mp4", item_id)
+            final = lib.LIBRARY_DIR / rel
+            final.parent.mkdir(parents=True, exist_ok=True)
+            part = final.with_name(final.name + ".part")
+            parts.append(part)
+            size = _download_stream(url, {"Referer": "https://www.bilibili.com/"}, part, job, 0, 100)
+            if size > CDN_MAX_BYTES:
+                raise RuntimeError("File quá lớn.")
+            os.replace(part, final)
+            parts.clear()
+            width, height = lib.probe_size(final)
+            if not (width and height):                # không phải video hợp lệ (trang lỗi, link hết hạn trả HTML...)
+                final.unlink(missing_ok=True)
+                raise RuntimeError("File tải về không phải video hợp lệ (link có thể đã hết hạn hoặc gắn với IP khác).")
+            try:
+                duration = snapwc.probe(final).get("duration")
+            except Exception:
+                duration = None
+            thumb_path = final.with_suffix(".jpg")
+            has_thumb = _frame_thumb(final, thumb_path)
+            item = {
+                "id": item_id, "key": key, "url": "", "platform": "Bilibili", "title": title[:300], "channel": CDN_CHANNEL,
+                "channel_url": None, "description": "", "duration": duration, "width": width, "height": height, "fps": None,
+                "ext": "mp4", "audio_rel": None, "audio_ext": None, "rel": rel,
+                "thumb_rel": thumb_path.relative_to(lib.LIBRARY_DIR).as_posix() if has_thumb else None, "size": size,
+                "added_at": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime()),
+            }
+            if profile_id:
+                item["profile_id"] = profile_id
+            with _index_lock:
+                items = _load_index()
+                items.append(item)
+                _save_index(items)
+            job["item"] = public_item(item)
+            job["percent"] = 100
+            job["status"] = "done"
+    except _Cancelled:
+        job["status"] = "cancelled"
+    except HTTPException as e:
+        job["status"], job["error"] = "error", str(e.detail)
+    except Exception as e:
+        job["status"], job["error"] = "error", f"Không lưu được video vào kho: {str(e)[:200]}"
+    finally:
+        for part in parts:
+            try:
+                part.unlink()
+            except OSError:
+                pass
+            _prune_empty_dirs(part.parent)
+
+
 def _run_job(job_id: str, url: str, platform: str, key: str, profile_id: str | None = None,
              prefetch: "Prefetch | None" = None, on_analyzed=None) -> None:
     job = _jobs[job_id]
+    if job.get("download_url"):
+        return _run_link_job(job_id, url, platform, key, profile_id)
+    if lib.cdn_video_id(url):
+        return _run_cdn_job(job_id, url, key, profile_id)
     parts = []   # file .part đang ghi dở: xoá hết khi lỗi/huỷ
     try:
         with _slots:
@@ -567,8 +712,62 @@ def _run_job(job_id: str, url: str, platform: str, key: str, profile_id: str | N
             _prune_empty_dirs(part.parent)
 
 
+# Máy chủ được phép cho link tải xuống do người dùng dán (https, hậu tố tên miền). Thêm máy chủ tin cậy khác bằng biến môi trường
+# LIBRARY_LINK_HOSTS (cách nhau dấu phẩy). Mọi link còn phải phân giải ra địa chỉ công khai (chống SSRF).
+LINK_HOSTS = (
+    "bilivideo.com", "bilivideo.cn", "hdslb.com", "akamaized.net", "googlevideo.com", "fbcdn.net", "fbsbx.com",
+    "tiktokcdn.com", "tiktokcdn-us.com", "byteoversea.com", "douyinvod.com", "snapwc.com",
+    *(h.strip().lower().lstrip(".") for h in os.environ.get("LIBRARY_LINK_HOSTS", "").split(",") if h.strip()),
+)
+CDN_CHANNEL = "Link tải trực tiếp"
+CDN_MAX_BYTES = 6 * 1024 ** 3        # từ chối file lớn hơn mức này (một video Bilibili thường vài chục đến vài trăm MB)
+
+
+def _check_cdn_link(url: str) -> tuple:
+    """(nền tảng, khoá video) của một link tải trực tiếp của CDN Bilibili; lỗi rõ ràng nếu link hết hạn, host không công khai
+    hoặc không đúng dạng. Chỉ host/đường dẫn đúng dạng của Bilibili (xem library.cdn_video_id) mới tới được đây."""
+    host = (urlparse(url).hostname or "").lower()
+    try:
+        addrs = {ai[4][0] for ai in socket.getaddrinfo(host, 443, proto=socket.IPPROTO_TCP)}
+    except OSError:
+        raise HTTPException(422, "Không phân giải được tên miền của link tải.") from None
+    if not addrs or not all(ipaddress.ip_address(a).is_global for a in addrs):
+        raise HTTPException(400, "Link tải trỏ tới địa chỉ không công khai nên bị từ chối.")   # chống SSRF
+    deadline = (parse_qs(urlparse(url).query).get("deadline") or [""])[0]
+    if deadline.isdigit() and int(deadline) < time.time():
+        raise HTTPException(422, "Link tải đã hết hạn (tham số deadline). Hãy lấy link tải mới rồi dán lại.")
+    return "Bilibili", video_key(url)
+
+
+def _check_download_link(download_url: str) -> str:
+    """Kiểm tra link tải xuống do người dùng dán (https, máy chủ trong LINK_HOSTS, DNS ra địa chỉ công khai, chưa hết hạn).
+    Trả link đã cắt khoảng trắng; ném HTTPException với thông báo tiếng Việt nếu không dùng được."""
+    link = (download_url or "").strip()
+    u = urlparse(link)
+    host = (u.hostname or "").lower()
+    if u.scheme != "https" or not host or u.username or u.password or u.port not in (None, 443):
+        raise HTTPException(400, "Link tải xuống phải là link https:// của máy chủ video.")
+    if not any(host == h or host.endswith("." + h) for h in LINK_HOSTS):
+        raise HTTPException(
+            400, f"Máy chủ \"{host}\" chưa nằm trong danh sách được phép. Nếu bạn tin cậy nó, thêm vào biến môi trường "
+                 "LIBRARY_LINK_HOSTS rồi khởi động lại AutoReup.")
+    try:
+        addrs = {ai[4][0] for ai in socket.getaddrinfo(host, 443, proto=socket.IPPROTO_TCP)}
+    except OSError:
+        raise HTTPException(422, "Không phân giải được tên miền của link tải xuống.") from None
+    if not addrs or not all(ipaddress.ip_address(a).is_global for a in addrs):
+        raise HTTPException(400, "Link tải xuống trỏ tới địa chỉ không công khai nên bị từ chối.")   # chống SSRF
+    q = parse_qs(u.query)
+    deadline = next((q[k][0] for k in ("deadline", "expire", "expires") if q.get(k)), "")   # Bilibili: deadline, YouTube: expire
+    if deadline.isdigit() and int(deadline) < time.time():
+        raise HTTPException(422, "Link tải xuống đã hết hạn. Hãy lấy link mới rồi dán lại.")
+    return link
+
+
 def _check_link(url: str) -> tuple:
-    """(nền tảng, khoá video) của một link trang video; lỗi nếu nền tảng không hỗ trợ."""
+    """(nền tảng, khoá video) của một link trang video (hoặc link tải trực tiếp của CDN Bilibili); lỗi nếu không hỗ trợ."""
+    if lib.cdn_video_id(url):
+        return _check_cdn_link(url)
     platform = detect_platform(url)
     if not platform:
         raise HTTPException(400, "Link không thuộc YouTube, TikTok, Facebook, Douyin hoặc Bilibili")
@@ -577,8 +776,9 @@ def _check_link(url: str) -> tuple:
     return platform, video_key(url)
 
 
-def _new_job(url: str, platform: str, key: str) -> tuple:
-    """Đăng ký tác vụ lưu; trả (mã, đã_có_sẵn). Cùng video đang lưu thì dùng lại tác vụ đó."""
+def _new_job(url: str, platform: str, key: str, title: str = "", extra: dict | None = None) -> tuple:
+    """Đăng ký tác vụ lưu; trả (mã, đã_có_sẵn). Cùng video đang lưu thì dùng lại tác vụ đó. `title`: tiêu đề gợi ý
+    (chỉ dùng cho link tải trực tiếp vì link đó không mang thông tin video)."""
     with _jobs_lock:
         for jid, j in _jobs.items():
             if j["key"] == key and j["status"] in ACTIVE_STATUSES:
@@ -587,6 +787,8 @@ def _new_job(url: str, platform: str, key: str) -> tuple:
         _jobs[job_id] = {
             "status": "queued", "percent": 0, "url": url, "key": key, "platform": platform,
             "title": None, "item": None, "error": None, "cancel": False, "created": time.time(),
+            "title_hint": (title or "").strip()[:200],
+            **(extra or {}),
         }
         while len(_jobs) > 100:                            # giữ bộ nhớ gọn: bỏ tác vụ xong cũ nhất
             old = next((k for k, v in _jobs.items() if v["status"] not in ACTIVE_STATUSES), None)
@@ -596,14 +798,22 @@ def _new_job(url: str, platform: str, key: str) -> tuple:
     return job_id, False
 
 
-def start_save(url: str) -> dict:
-    """Bắt đầu lưu một link vào kho. Trả {"status": "exists", item} hoặc {"status": "started", job_id}."""
+def start_save(url: str, download_url: str | None = None, meta: dict | None = None) -> dict:
+    """Bắt đầu lưu một link vào kho. Trả {"status": "exists", item} hoặc {"status": "started", job_id}.
+    `download_url`: link tải xuống (mp4) do người dùng dán: server tải đúng file đó và lưu vào kho với thông tin trong `meta`
+    (title, channel, channel_url, description, duration), không phân tích video."""
     require_library()
+    parts_ = (url or "").strip().split(None, 1)               # "<link> <tiêu đề tuỳ chọn>"
+    url, title = (parts_[0] if parts_ else ""), (parts_[1] if len(parts_) > 1 else "")
     platform, key = _check_link(url)
     existing = find_by_key(key)
     if existing:
         return {"status": "exists", "item": public_item(existing)}
-    job_id, reused = _new_job(url, platform, key)
+    extra = None
+    if download_url:
+        extra = {"download_url": _check_download_link(download_url), "meta": dict(meta or {})}
+        title = title or str((meta or {}).get("title") or "")
+    job_id, reused = _new_job(url, platform, key, title, extra)
     if not reused:
         threading.Thread(target=_run_job, args=(job_id, url, platform, key), daemon=True).start()
     return {"status": "started", "job_id": job_id}
@@ -628,7 +838,9 @@ def start_batch(urls: list) -> list:
     require_library()
     results, todo, seen = [], [], set()
     for raw in urls[:BATCH_MAX]:
-        url = (raw or "").strip()
+        parts_ = (raw or "").strip().split(None, 1)            # "<link> <tiêu đề tuỳ chọn>"; tiêu đề chỉ dùng cho link tải trực tiếp
+        url = parts_[0] if parts_ else ""
+        title = parts_[1].strip() if len(parts_) > 1 else ""
         if not url or url in seen:
             continue
         seen.add(url)
@@ -644,7 +856,7 @@ def start_batch(urls: list) -> list:
         if existing:
             results.append({"url": url, "status": "exists", "title": existing.get("title"), "item_id": existing["id"]})
             continue
-        job_id, reused = _new_job(url, platform, key)
+        job_id, reused = _new_job(url, platform, key, title)
         if not reused:
             todo.append((job_id, url, platform, key))
         results.append({"url": url, "status": "started", "job_id": job_id, "platform": platform})

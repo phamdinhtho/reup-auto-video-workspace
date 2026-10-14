@@ -46,7 +46,52 @@ function stopPlayer() {
 detail.addEventListener("close", stopPlayer);
 
 
-function openDetail(v, platformKey, view) {
+// Trang snapwc.com để lấy link tải xuống theo nền tảng (mở ở tab mới)
+const SNAPWC_PAGES = { bilibili: "bilibili", youtube: "youtube-v2", facebook: "facebook", tiktok: "tiktok" };
+
+// Khối "Lưu vào kho": dán link tải xuống (mp4) → server tải đúng file đó và lưu vào Kho, hoặc "Tự động" như trước
+function setupSavePanel(v, key, row) {
+  const link = $("dt-link"), note = $("dt-lib-note"), snap = $("dt-snap");
+  const saveBtn = $("dt-link-save"), autoBtn = $("dt-link-auto");
+  const have = !!row.libId;
+  link.value = "";
+  link.disabled = saveBtn.disabled = autoBtn.disabled = have;
+  note.textContent = have ? "Video này đã có trong kho." : "";
+  const page = SNAPWC_PAGES[key];
+  snap.hidden = !page;
+  if (page) snap.href = `https://snapwc.com/vi/${page}`;
+
+  const run = async (extra) => {
+    link.disabled = saveBtn.disabled = autoBtn.disabled = true;
+    note.textContent = "Đang bắt đầu...";
+    try {
+      const item = await librarySave(v.url, (st) => {
+        note.textContent = st.status === "downloading" ? `Đang lưu ${Math.round(st.percent || 0)}%` : "Đang chuẩn bị...";
+      }, extra);
+      markInLibrary(row, item.id);
+      note.textContent = "✓ Đã lưu vào kho.";
+      toast("✓ Đã lưu vào kho");
+    } catch (e) {
+      note.textContent = e.message;
+      link.disabled = saveBtn.disabled = autoBtn.disabled = false;
+    }
+  };
+  saveBtn.onclick = () => {
+    const u = link.value.trim();
+    if (!/^https:\/\//i.test(u)) {
+      note.textContent = "Hãy dán link tải xuống bắt đầu bằng https://";
+      link.focus();
+      return;
+    }
+    run({
+      download_url: u, title: v.title || "", channel: v.channel || "", channel_url: v.channel_url || "",
+      description: v.description || "", duration: v.duration || null,
+    });
+  };
+  autoBtn.onclick = () => run(null);
+}
+
+function openDetail(v, platformKey, view, opts = {}) {
   stopPlayer();
   const key = PLATFORM_KEYS.includes(platformKey) ? platformKey : "";
   if (key) detail.dataset.platform = key;
@@ -111,5 +156,10 @@ function openDetail(v, platformKey, view) {
   save.disabled = false;
   save.onclick = () => saveChannel(v.channel_url, v.channel, v.channel_avatar, save);
 
+  const libRow = view.library && v.url ? view.rows.find((r) => r.item === v) : null;
+  $("dt-lib").hidden = !libRow;
+  if (libRow) setupSavePanel(v, key, libRow);
+
   detail.showModal();
+  if (opts.focusLink && libRow && !libRow.libId) $("dt-link").focus();
 }

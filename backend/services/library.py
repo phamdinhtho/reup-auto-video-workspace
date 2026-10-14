@@ -51,8 +51,30 @@ def require_library() -> None:
 
 
 # ---------------------------------------------------------------- khoá video
+# Link tải trực tiếp (file mp4/flv đã ký) của CDN Bilibili: người dùng dán thẳng, không qua trang video. Chỉ nhận đúng các host
+# của Bilibili (không nhận host tuỳ ý: tránh biến server thành proxy mở/SSRF).
+CDN_HOST = re.compile(r"^(?:[a-z0-9-]+\.)+bilivideo\.(?:com|cn)$|^upos-[a-z0-9-]+\.akamaized\.net$")
+CDN_PATH = re.compile(r"^/upgcxcode/.+/(\d{5,})-\d+-\d+\.(?:mp4|flv)$", re.I)
+
+
+def cdn_video_id(url: str) -> str | None:
+    """Mã số video trong một link tải trực tiếp của CDN Bilibili (https, host và đường dẫn đúng dạng); None nếu không phải."""
+    try:
+        u = urlparse((url or "").strip())
+    except ValueError:
+        return None
+    host = (u.hostname or "").lower()
+    if u.scheme != "https" or u.username or u.password or u.port not in (None, 443) or not CDN_HOST.match(host):
+        return None
+    m = CDN_PATH.match(u.path)
+    return m.group(1) if m else None
+
+
 def video_key(url: str) -> str:
     """Khoá ổn định của một video: các dạng link khác nhau của cùng video ra cùng khoá."""
+    cdn = cdn_video_id(url)
+    if cdn:
+        return f"bilibili:cdn:{cdn}"                  # cùng video ở chất lượng khác có cùng mã số
     u = urlparse(url)
     host = re.sub(r"^(www|m)\.", "", (u.hostname or "").lower())
     qs = parse_qs(u.query)

@@ -248,6 +248,18 @@ Link tải của CDN nằm ở domain khác nên trình duyệt bỏ qua thuộc
 - snapwc chỉ đưa "Original MP4" (với khách chưa đăng nhập là 720p); app chọn dòng có 1080 nếu dịch vụ có. Link video bạn lưu được gửi cho dịch vụ này; dịch vụ có thể bật captcha hoặc đổi giao diện, khi đó app tự quay về tải trực tiếp.
 - Công tắc ở **Cài đặt → Tải Bilibili qua snapwc.com**; tắt hẳn bằng `SNAPWC=0`; hiện cửa sổ để xem bằng `SNAPWC_SHOW=1`; chọn trình duyệt bằng `CHROME_PATH`.
 
+## Lưu vào kho bằng link tải xuống (Kênh đã lưu)
+
+- Bấm **Lưu vào kho** trên thẻ video mở hộp thoại xem trước. Ở đó có ô **dán link tải xuống (mp4)**: AutoReup tải đúng file đó và lưu vào Kho, không tự phân tích video; sau đó quy trình chạy như bình thường.
+- Có nút **Lấy link tải ở snapwc.com** (Bilibili, YouTube, Facebook, TikTok) mở trang lấy link ở tab mới, và nút **Tự động, không cần link** (cách cũ).
+- Chỉ nhận link https của các máy chủ video đã biết (Bilibili, YouTube, Facebook, TikTok, snapwc...); máy chủ khác thêm bằng biến môi trường `LIBRARY_LINK_HOSTS` (cách nhau dấu phẩy). Link quá hạn hoặc trỏ tới địa chỉ nội bộ bị từ chối.
+
+## Dán link tải trực tiếp của Bilibili
+
+- Ở tab Kho, ô "Thêm video bằng link" nhận cả **link tải trực tiếp** của CDN Bilibili (dạng `https://…bilivideo.com/upgcxcode/…-1-192.mp4?…`), ví dụ lấy từ nút "Sao chép liên kết tải xuống" của snapwc.com. App tải thẳng đúng file đó (đã đo: 63 MB trong ~34 giây), không phân tích, không mở trình duyệt.
+- Link không mang thông tin video: thêm tiêu đề sau link trên cùng một dòng (`<link> <tiêu đề>`), không thì đặt tên "Bilibili <số>". Video vào nhóm Bilibili / Link tải trực tiếp.
+- Link đã ký có hạn (`deadline`, thường vài giờ) và gắn với IP của máy bạn: hết hạn thì app báo rõ để bạn lấy link mới. Chỉ host của Bilibili được nhận; mọi thứ khác bị từ chối.
+
 ## Giới hạn 1080p theo cạnh ngắn
 
 Giới hạn 1080p tính theo cạnh ngắn của khung hình, nên video dọc 1080×1920 được lấy đủ (trước đây bị loại vì cao 1920 và rơi xuống 852p). `max_height`/`download_height` của `/api/analyze` là cạnh ngắn.
