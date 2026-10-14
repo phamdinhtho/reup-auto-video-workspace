@@ -15,6 +15,7 @@ import time
 from fastapi import HTTPException
 import yt_dlp
 from yt_dlp.networking import Request
+from yt_dlp.networking.exceptions import TransportError
 
 from backend.config import BILIBILI_UA, LIBRARY_MAX_FPS
 from backend.services import library as lib      # LIBRARY_DIR đọc qua lib. để thấy giá trị đã được ghi đè (test)
@@ -61,7 +62,8 @@ def _fetch_thumb(url: str, dest: Path) -> bool:
 
 
 STREAM_CHUNK = 4 * 1024 * 1024        # mỗi yêu cầu Range xin tối đa từng này byte: CDN hay cắt kết nối dài (Bilibili ~0,5 MB)
-STREAM_STALL_RETRIES = 30             # số lần thử lại liên tiếp mà không tải thêm được byte nào thì bỏ cuộc (~25 phút kiên nhẫn)
+STREAM_CHUNK_MAX = 32 * 1024 * 1024   # đoạn Range lớn dần tới mức này khi CDN không cắt (về STREAM_CHUNK sau mỗi lỗi)
+STREAM_STALL_RETRIES = 30           # số lần thử lại liên tiếp mà không tải thêm được byte nào thì bỏ cuộc (~25 phút kiên nhẫn)
 STREAM_BACKOFF_MAX = 60               # giây: trần thời gian nghỉ giữa hai lần thử (CDN ẩn danh hay đóng kết nối mới hàng phút)
 STREAM_FREE_MARGIN = 512 * 1024 * 1024   # chừa ngần này trống trên ổ khi tải một luồng lớn
 STREAM_READ = 16 * 1024               # đọc theo khối nhỏ: khi kết nối bị cắt, thư viện mạng bỏ cả khối đang đệm dở, nên khối
@@ -89,11 +91,16 @@ def _download_stream(url: str, headers: dict | None, dest: Path, job: dict, lo: 
     done = 0
     total = 0
     stalls = 0
+    span = STREAM_CHUNK             # cỡ đoạn Range đang xin
+    ydl = None                      # MỘT phiên cho cả file: giữ kết nối, không bắt tay TLS lại mỗi đoạn (đã đo: 3 lần nhanh hơn)
+    fresh = True                    # phiên chưa phục vụ đoạn nào (lỗi ở phiên đã dùng có thể chỉ là kết nối cũ bị CDN đóng)
     with open(dest, "wb") as f:
         while True:
             hdrs = dict(headers or {})
-            hdrs["Range"] = f"bytes={done}-{done + STREAM_CHUNK - 1}"
-            ydl = yt_dlp.YoutubeDL({"quiet": True, "cachedir": False, "socket_timeout": 30})
+            hdrs["Range"] = f"bytes={done}-{done + span - 1}"
+            if ydl is None:
+                ydl = yt_dlp.YoutubeDL({"quiet": True, "cachedir": False, "socket_timeout": 30})
+                fresh = True
             got = 0
             status = 200
             try:
@@ -124,13 +131,20 @@ def _download_stream(url: str, headers: dict | None, dest: Path, job: dict, lo: 
                 finally:
                     up.close()
             except _Cancelled:
+                ydl.close()
                 raise
             except Exception as e:
                 code = getattr(e, "status", None)
+                reused_stale = not got and not fresh and isinstance(e, TransportError)   # kết nối dùng lại bị CDN đóng ngầm
+                ydl.close()
+                ydl = None                     # kết nối nghi hỏng: lần thử sau dùng phiên mới
+                span = STREAM_CHUNK
                 if code == 416 and done:       # đã xin vượt quá cuối file: coi như đã đủ
                     break
                 if code in (400, 401, 403, 404, 410):   # lỗi hẳn (link hết hạn/không có quyền): thử lại vô ích
                     raise
+                if reused_stale:               # mở phiên mới và thử ngay một lần, không tính vào số lần đứng yên
+                    continue
                 stalls = 0 if got else stalls + 1
                 if stalls > STREAM_STALL_RETRIES:
                     raise
@@ -139,8 +153,9 @@ def _download_stream(url: str, headers: dict | None, dest: Path, job: dict, lo: 
                 print(f"Tải luồng bị ngắt ({type(e).__name__}) ở {done} byte, thử lại sau {wait}s (lần {stalls})")
                 _sleep_cancellable(job, wait)
                 continue
-            finally:
-                ydl.close()
+            fresh = False
+            if status == 206 and got >= span:       # CDN không cắt: xin đoạn lớn hơn cho đỡ tốn lượt yêu cầu
+                span = min(span * 2, STREAM_CHUNK_MAX)
             stalls = 0 if got else stalls + 1
             if status != 206:                  # đọc trọn một lượt (nguồn không hỗ trợ Range)
                 break
@@ -148,6 +163,8 @@ def _download_stream(url: str, headers: dict | None, dest: Path, job: dict, lo: 
                 break
             if not got and stalls > STREAM_STALL_RETRIES:
                 break
+    if ydl is not None:
+        ydl.close()
     if done == 0:
         raise RuntimeError("Nền tảng trả về file rỗng (link có thể gắn với IP/header).")
     if total and done < total:

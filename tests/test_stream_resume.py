@@ -78,12 +78,45 @@ class StreamResumeTest(unittest.TestCase):
         return size, state
 
     def test_clean_download_in_chunks(self):
-        with mock.patch.object(library_save, "STREAM_CHUNK", 1024 * 1024):
+        with mock.patch.object(library_save, "STREAM_CHUNK", 1024 * 1024), \
+                mock.patch.object(library_save, "STREAM_CHUNK_MAX", 1024 * 1024):   # không tăng đoạn: đếm đúng số yêu cầu
             size, state = self._run("clean")
         self.assertEqual(size, len(DATA))
         self.assertEqual(self.dest.read_bytes(), DATA)
         self.assertGreaterEqual(state["requests"], 4)          # 3 MB / 1 MB
         self.assertEqual(self.job["percent"], 99)
+
+    def test_one_session_is_reused_for_every_chunk(self):
+        sessions = []
+        real = library_save.yt_dlp.YoutubeDL
+
+        def counting(*a, **kw):
+            sessions.append(1)
+            return real(*a, **kw)
+
+        with mock.patch.object(library_save, "STREAM_CHUNK", 512 * 1024), \
+                mock.patch.object(library_save, "STREAM_CHUNK_MAX", 512 * 1024), \
+                mock.patch.object(library_save.yt_dlp, "YoutubeDL", counting):
+            size, state = self._run("clean")
+        self.assertEqual(size, len(DATA))
+        self.assertGreaterEqual(state["requests"], 6)          # nhiều đoạn...
+        self.assertEqual(len(sessions), 1)                     # ...nhưng chỉ một phiên/kết nối
+
+    def test_chunk_grows_when_cdn_does_not_cut_and_resets_after_a_cut(self):
+        with mock.patch.object(library_save, "STREAM_CHUNK", 256 * 1024), \
+                mock.patch.object(library_save, "STREAM_CHUNK_MAX", 1024 * 1024):
+            size, state = self._run("clean")
+        self.assertEqual(size, len(DATA))
+        widths = [int(b) - int(a) + 1 for a, b in (re.match(r"bytes=(\d+)-(\d+)", r).groups() for r in state["ranges"])]
+        self.assertEqual(widths[:3], [256 * 1024, 512 * 1024, 1024 * 1024])    # gấp đôi dần tới trần
+        self.assertLess(state["requests"], 12)                 # ít hơn 3 MB / 256 KB nếu giữ nguyên cỡ đoạn
+
+        with mock.patch.object(library_save, "STREAM_CHUNK", 256 * 1024), \
+                mock.patch.object(library_save, "STREAM_CHUNK_MAX", 1024 * 1024):
+            size, state = self._run("flaky", cut=100_000, cuts_left=3)
+        self.assertEqual((size, self.dest.read_bytes()), (len(DATA), DATA))
+        after_cut = [int(b) - int(a) + 1 for a, b in (re.match(r"bytes=(\d+)-(\d+)", r).groups() for r in state["ranges"])]
+        self.assertEqual(after_cut[1], 256 * 1024)             # lỗi thì về cỡ đoạn nhỏ, đúng cho CDN hay cắt như Bilibili
 
     def test_connection_cut_mid_body_is_resumed(self):
         with mock.patch.object(library_save, "STREAM_CHUNK", 1024 * 1024):
