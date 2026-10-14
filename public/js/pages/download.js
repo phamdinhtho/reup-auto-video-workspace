@@ -190,10 +190,11 @@ function render(data) {
   thumb.onload = () => thumb.parentElement.classList.toggle("portrait", thumb.naturalHeight > thumb.naturalWidth);
   thumb.src = data.thumbnail || "";
 
-  $("maxh").textContent = data.max_height ? data.max_height + "p" : "Không rõ";
-  $("dlh").textContent = data.download_height ? data.download_height + "p" : "Tự động";
+  $("maxh").textContent = qualityLabel(data.max_height, data.max_fps) || "Không rõ";
+  $("dlh").textContent = qualityLabel(data.download_height, data.download_fps) || "Tự động";
 
   const notes = [];
+  if (data.fps_over) notes.push(`Không có bản nào từ ${data.fps_limit} fps trở xuống nên lấy bản ${data.download_fps} fps.`);
   if (data.capped) notes.push("Video gốc cao hơn 1080p, đã giới hạn tối đa 1080p.");
   if (data.max_height && data.download_height && data.download_height < Math.min(data.max_height, 1080)) {
     notes.push(`Chỉ có bản ${data.download_height}p gộp sẵn hình và tiếng. Các bản cao hơn tách riêng nên không tải trực tiếp được.`);

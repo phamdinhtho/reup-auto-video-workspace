@@ -41,6 +41,10 @@ Response 200:
   "duration": 42,
   "max_height": 1080,
   "download_height": 1080,
+  "max_fps": 60,
+  "download_fps": 30,
+  "fps_limit": 30,
+  "fps_over": false,
   "capped": false,
   "ext": "mp4",
   "direct_url": "https://...",
@@ -48,7 +52,9 @@ Response 200:
 }
 ```
 
-`description` là mô tả gốc của video (tối đa 4000 ký tự, có thể rỗng). Ngoài ra còn các trường `split`, `audio_tracks`, `channel`, `channel_url`, `proxy_url`.
+`description` là mô tả gốc của video (tối đa 4000 ký tự, có thể rỗng). Ngoài ra còn các trường `split`, `audio_tracks`, `channel`, `channel_url`, `proxy_url`. `max_fps`/`download_fps` là số nguyên hoặc `null` khi nền tảng không khai báo; `fps_limit` là mức `MAX_FPS` đang đặt (`null` = không giới hạn) và `fps_over` là `true` khi không có bản nào ≤ mức đó nên đã lấy bản cao hơn.
+
+`POST /api/quality` — cùng body với `/api/analyze`, chỉ trả `{ max_height, download_height, max_fps, download_fps, fps_limit, fps_over, capped }` và không đăng ký mã tải (dùng cho nút "Độ phân giải & fps" ở Khám phá và Kênh đã lưu). Lỗi giống `/api/analyze`.
 
 Lỗi: `400` link không thuộc nền tảng hỗ trợ, `422` không phân tích được hoặc không có mp4 gộp sẵn. Nội dung lỗi nằm ở trường `detail`.
 

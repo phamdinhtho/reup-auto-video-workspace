@@ -3,15 +3,34 @@
 from fastapi import HTTPException
 import yt_dlp
 
-from backend.config import MAX_HEIGHT_LIMIT
+from backend.config import MAX_FPS, MAX_HEIGHT_LIMIT
 from backend.services.platforms import detect_platform, ytdlp_opts
 
 
 DESCRIPTION_MAX = 4000
 
 
-def _pick_split(info: dict):
-    """Chọn luồng hình (≤ 1080p, ưu tiên mp4) và luồng tiếng (ưu tiên m4a) tải trực tiếp qua https."""
+def _format_selector(max_fps: int = 0) -> str:
+    """Format gộp sẵn hình+tiếng, cao nhất nhưng không quá 1080p. Có `max_fps` thì thử bản ≤ mức đó trước, không có thì
+    rơi về bản tốt nhất. "<=?" cho qua format không rõ chiều cao/fps (Facebook sd/hd không khai báo)."""
+    h = f"[height<=?{MAX_HEIGHT_LIMIT}]"
+    steps = [f"b{h}[ext=mp4]", f"b{h}"]
+    if max_fps:
+        f = f"[fps<=?{max_fps}]"
+        steps = [f"b{h}{f}[ext=mp4]", f"b{h}{f}", *steps]
+    return "/".join(steps)
+
+
+def _fps(value) -> int | None:
+    """fps làm tròn (29.97 → 30); None khi không rõ."""
+    try:
+        return round(float(value)) or None
+    except (TypeError, ValueError):
+        return None
+
+
+def _pick_split(info: dict, max_fps: int = 0):
+    """Chọn luồng hình (≤ 1080p, ưu tiên mp4, ≤ max_fps nếu có bản như vậy) và luồng tiếng (ưu tiên m4a) tải trực tiếp qua https."""
     def https(f):
         return f.get("url") and (f.get("protocol") or "").startswith("https")
 
@@ -26,10 +45,12 @@ def _pick_split(info: dict):
     ]
     if not videos or not audios:
         return None
+    if max_fps:   # ưu tiên bản không vượt mức; không bản nào đủ thấp thì giữ nguyên danh sách
+        videos = [f for f in videos if not _fps(f.get("fps")) or _fps(f["fps"]) <= max_fps] or videos
     v = max(videos, key=lambda f: (f["height"], f.get("ext") == "mp4", f.get("tbr") or 0))
     a = max(audios, key=lambda f: (f.get("ext") == "m4a", f.get("abr") or 0))
     return {
-        "video": {"url": v["url"], "height": v["height"], "ext": v.get("ext") or "mp4"},
+        "video": {"url": v["url"], "height": v["height"], "fps": _fps(v.get("fps")), "ext": v.get("ext") or "mp4"},
         "audio": {"url": a["url"], "ext": a.get("ext") or "m4a"},
     }
 
@@ -75,18 +96,13 @@ def _dl_headers(jar, base: dict, url: str) -> dict:
     return h
 
 
-def analyze_video(url: str, platform: str) -> dict:
-    # Chỉ lấy format đã gộp sẵn video+audio, cao nhất nhưng không quá 1080p.
-    # "<=?" cho qua format không rõ chiều cao (Facebook sd/hd không khai báo height)
-    fmt = (
-        f"b[height<=?{MAX_HEIGHT_LIMIT}][ext=mp4]"
-        f"/b[height<=?{MAX_HEIGHT_LIMIT}]"
-    )
+def analyze_video(url: str, platform: str, max_fps: int = 0) -> dict:
+    # Chỉ lấy format đã gộp sẵn video+audio, cao nhất nhưng không quá 1080p (và ưu tiên ≤ max_fps nếu đặt)
     opts = {
         "quiet": True,
         "skip_download": True,
         "noplaylist": True,
-        "format": fmt,
+        "format": _format_selector(max_fps),
         "cachedir": False,          # không để yt-dlp ghi cache ra đĩa
         **ytdlp_opts(platform),
     }
@@ -102,17 +118,17 @@ def analyze_video(url: str, platform: str) -> dict:
         with yt_dlp.YoutubeDL({**opts, "format": "bv*", "ignore_no_formats_error": True}) as ydl:
             info = ydl.extract_info(url, download=False)
             jar = ydl.cookiejar
-        split = _pick_split(info)
+        split = _pick_split(info, max_fps)
         if not split:
             raise
 
-    # Độ phân giải tối đa của video (tính trên mọi format có hình)
-    heights = [
-        f["height"]
-        for f in info.get("formats", [])
-        if f.get("height") and f.get("vcodec") not in (None, "none")
-    ]
+    # Độ phân giải và tốc độ khung hình tối đa của video (tính trên mọi format có hình)
+    video_formats = [f for f in info.get("formats", []) if f.get("vcodec") not in (None, "none")]
+    heights = [f["height"] for f in video_formats if f.get("height")]
     max_height = max(heights) if heights else None
+    fps_all = [x for x in (_fps(f.get("fps")) for f in video_formats) if x]
+    max_fps_seen = max(fps_all) if fps_all else None
+    download_fps = split["video"]["fps"] if split else _fps(info.get("fps"))
 
     # Format thực tế được chọn để tải trực tiếp
     protocol = (info.get("protocol") or "")
@@ -129,6 +145,10 @@ def analyze_video(url: str, platform: str) -> dict:
         "duration": info.get("duration"),
         "max_height": max_height,
         "download_height": split["video"]["height"] if split else info.get("height"),
+        "max_fps": max_fps_seen,
+        "download_fps": download_fps,
+        "fps_limit": max_fps or None,
+        "fps_over": bool(max_fps and download_fps and download_fps > max_fps),   # không có bản nào ≤ mức đặt nên lấy bản cao hơn
         "split": split,
         "audio_tracks": tracks,
         "capped": bool(max_height and max_height > MAX_HEIGHT_LIMIT),
@@ -140,15 +160,15 @@ def analyze_video(url: str, platform: str) -> dict:
     }
 
 
-def analyze_or_raise(url: str) -> tuple:
+def analyze_or_raise(url: str, max_fps: int | None = None) -> tuple:
     """Kiểm tra link (whitelist nền tảng), phân tích và đổi lỗi yt-dlp thành HTTPException dễ hiểu.
-    Trả (nền tảng, dữ liệu phân tích); dùng chung cho /api/analyze và kho."""
+    Trả (nền tảng, dữ liệu phân tích); dùng chung cho /api/analyze và kho. `max_fps` None là dùng MAX_FPS, 0 là không giới hạn."""
     url = url.strip()
     platform = detect_platform(url)
     if not platform:
         raise HTTPException(400, "Link không thuộc YouTube, TikTok, Facebook, Douyin hoặc Bilibili")
     try:
-        data = analyze_video(url, platform)
+        data = analyze_video(url, platform, MAX_FPS if max_fps is None else max_fps)
     except Exception as e:
         if "Sign in to confirm" in str(e):
             raise HTTPException(

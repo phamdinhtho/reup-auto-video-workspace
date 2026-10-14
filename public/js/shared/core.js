@@ -39,6 +39,22 @@ function formatDuration(sec) {
   return h ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
 }
 
+// "1080p · 60 fps"; bỏ phần nào không rõ (cả hai không rõ thì rỗng)
+function qualityLabel(height, fps) {
+  return [height ? height + "p" : "", fps ? fps + " fps" : ""].filter(Boolean).join(" · ");
+}
+
+// Dòng mô tả kết quả /api/analyze hoặc /api/quality: bản cao nhất của video, bản sẽ tải và ghi chú khi vượt mức fps đã đặt
+function qualityText(d) {
+  const top = qualityLabel(d.max_height, d.max_fps);
+  const got = qualityLabel(d.download_height, d.download_fps);
+  const bits = [];
+  if (top) bits.push(`Cao nhất ${top}`);
+  if (got) bits.push(`sẽ tải ${got}`);
+  if (d.fps_over) bits.push(`vượt mức tối đa ${d.fps_limit} fps đã đặt (không có bản thấp hơn)`);
+  return bits.join(" · ") || "Không rõ độ phân giải";
+}
+
 let toastTimer;
 function toast(msg) {
   const t = $("toast");

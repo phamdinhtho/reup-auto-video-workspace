@@ -110,7 +110,7 @@ def _register(job_id: str, job: dict, final: Path, rel: str, title: str, duratio
         pass
     item = {
         "id": item_id, "key": f"local:{item_id}", "url": "", "platform": OUT_PLATFORM, "title": title[:300], "channel": OUT_CHANNEL,
-        "channel_url": None, "description": "", "duration": info.get("duration") or duration, "height": info.get("height"),
+        "channel_url": None, "description": "", "duration": info.get("duration") or duration, "width": info.get("width"), "height": info.get("height"),
         "ext": "mp4", "audio_rel": None, "audio_ext": None, "rel": rel,
         "thumb_rel": thumb.relative_to(lib.LIBRARY_DIR).as_posix() if has_thumb else None,
         "size": final.stat().st_size, "added_at": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime()),

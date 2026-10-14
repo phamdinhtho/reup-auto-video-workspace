@@ -1,0 +1,106 @@
+"""Chọn bản theo tốc độ khung hình tối đa (MAX_FPS / LIBRARY_MAX_FPS) ở services/analyze.py, yt-dlp được thay bằng giả."""
+
+import unittest
+from unittest import mock
+
+from backend import config
+from backend.services import analyze
+
+
+def _fmt(height, fps, ext="mp4", vcodec="avc1", acodec="none", url=None):
+    return {"url": url or f"https://cdn/{height}p{fps}.{ext}", "protocol": "https", "height": height, "fps": fps,
+            "ext": ext, "vcodec": vcodec, "acodec": acodec, "tbr": height}
+
+
+AUDIO = {"url": "https://cdn/a.m4a", "protocol": "https", "vcodec": "none", "acodec": "mp4a", "ext": "m4a", "abr": 128}
+
+
+class FakeYDL:
+    """Thay yt_dlp.YoutubeDL: trả sẵn một `info`, ghi lại format đã yêu cầu."""
+    last_opts = None
+    info: dict = {}
+
+    def __init__(self, opts):
+        FakeYDL.last_opts = opts
+        self.cookiejar = mock.Mock(get_cookie_header=lambda url: "")
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def extract_info(self, url, download=False):
+        return FakeYDL.info
+
+
+class FormatSelectorTest(unittest.TestCase):
+    def test_no_limit_keeps_old_selector(self):
+        self.assertEqual(analyze._format_selector(0), "b[height<=?1080][ext=mp4]/b[height<=?1080]")
+
+    def test_limit_is_tried_first_then_falls_back(self):
+        sel = analyze._format_selector(30).split("/")
+        self.assertEqual(sel[0], "b[height<=?1080][fps<=?30][ext=mp4]")
+        self.assertEqual(sel[1], "b[height<=?1080][fps<=?30]")
+        self.assertEqual(sel[-1], "b[height<=?1080]")          # không có bản đủ thấp thì vẫn lấy được bản tốt nhất
+
+    def test_fps_rounds_ntsc_and_ignores_unknown(self):
+        self.assertEqual((analyze._fps(29.97), analyze._fps(59.94), analyze._fps(None), analyze._fps(0)), (30, 60, None, None))
+
+
+class PickSplitTest(unittest.TestCase):
+    def _info(self, *videos):
+        return {"formats": [*videos, AUDIO]}
+
+    def test_prefers_highest_resolution_within_limit(self):
+        info = self._info(_fmt(1080, 60), _fmt(1080, 30, ext="webm"), _fmt(720, 30))
+        v = analyze._pick_split(info, 30)["video"]
+        self.assertEqual((v["height"], v["fps"]), (1080, 30))
+
+    def test_without_limit_takes_best_regardless_of_fps(self):
+        info = self._info(_fmt(1080, 60), _fmt(1080, 30), _fmt(720, 30))
+        self.assertEqual(analyze._pick_split(info, 0)["video"]["fps"], 60)
+
+    def test_falls_back_when_every_video_is_above_limit(self):
+        info = self._info(_fmt(1080, 60), _fmt(720, 60))
+        v = analyze._pick_split(info, 30)["video"]
+        self.assertEqual((v["height"], v["fps"]), (1080, 60))
+
+
+class AnalyzeVideoTest(unittest.TestCase):
+    def _run(self, info, max_fps):
+        FakeYDL.info = info
+        with mock.patch.object(analyze.yt_dlp, "YoutubeDL", FakeYDL):
+            return analyze.analyze_video("https://www.tiktok.com/@u/video/1", "TikTok", max_fps)
+
+    def _combined(self, **kw):
+        return {"title": "t", "url": "https://cdn/v.mp4", "ext": "mp4", "protocol": "https", "height": 720, "fps": 30,
+                "formats": [_fmt(1080, 60, acodec="mp4a"), _fmt(720, 30, acodec="mp4a")], **kw}
+
+    def test_reports_max_and_download_fps(self):
+        d = self._run(self._combined(), 30)
+        self.assertEqual((d["max_fps"], d["download_fps"], d["fps_limit"], d["fps_over"]), (60, 30, 30, False))
+        self.assertIn("[fps<=?30]", FakeYDL.last_opts["format"])
+
+    def test_flags_when_selected_fps_exceeds_limit(self):
+        d = self._run(self._combined(fps=60), 30)       # yt-dlp buộc lấy bản 60 fps vì không còn bản nào thấp hơn
+        self.assertEqual((d["download_fps"], d["fps_over"]), (60, True))
+
+    def test_no_limit_means_no_flag(self):
+        d = self._run(self._combined(fps=60), 0)
+        self.assertEqual((d["fps_limit"], d["fps_over"]), (None, False))
+        self.assertNotIn("fps<=", FakeYDL.last_opts["format"])
+
+
+class ConfigTest(unittest.TestCase):
+    def test_env_fps_parses_and_ignores_garbage(self):
+        with mock.patch.dict("os.environ", {"X_FPS": "30"}):
+            self.assertEqual(config._env_fps("X_FPS"), 30)
+        for bad in ("", "abc", "-5", "0"):
+            with mock.patch.dict("os.environ", {"X_FPS": bad}):
+                self.assertEqual(config._env_fps("X_FPS"), 0)
+        self.assertEqual(config._env_fps("KHONG_CO_BIEN_NAY"), 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

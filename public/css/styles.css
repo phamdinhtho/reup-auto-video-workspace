@@ -647,6 +647,7 @@ dialog#typed-confirm { width: min(520px, calc(100% - 32px)); }
 .dlg-close { position: absolute; top: 14px; right: 14px; z-index: 1; width: 34px; height: 34px; border: 0; border-radius: 50%; background: rgba(0, 0, 0, .6); color: #fff; font-size: 22px; line-height: 1; cursor: pointer; }
 .dlg-close:hover { background: rgba(0, 0, 0, .8); }
 .dlg-url { margin-top: 10px; font-size: 13px; color: var(--muted); word-break: break-all; }
+.dlg-quality { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-top: 10px; }
 #dt-orig:empty, #dt-meta:empty { display: none; }
 .play-btn { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 66px; height: 66px; padding: 0 0 0 4px; border: 0; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--p-btn); color: #fff; font-size: 26px; cursor: pointer; box-shadow: 0 6px 20px rgba(0, 0, 0, .45); }
 .play-btn:hover { background: var(--p-btn-hover); }

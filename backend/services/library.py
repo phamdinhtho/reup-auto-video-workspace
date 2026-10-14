@@ -174,6 +174,50 @@ def _save_index(items: list) -> None:
     write_json(INDEX_FILE, items, "chỉ mục kho", "thư mục kho")
 
 
+def probe_size(path: Path) -> tuple:
+    """(rộng, cao) thật của luồng hình trong file; (None, None) khi không có ffprobe hoặc không đọc được."""
+    ffprobe = shutil.which("ffprobe")
+    if not ffprobe:
+        return None, None
+    try:
+        out = subprocess.run([ffprobe, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height",
+                              "-of", "csv=p=0", str(path)], capture_output=True, text=True, timeout=30, check=True)
+        w, h = out.stdout.strip().split(",")[:2]
+        return int(w), int(h)
+    except Exception:
+        return None, None
+
+
+def backfill_sizes() -> int:
+    """Mục lưu từ bản cũ chưa có `width` (còn `height` chỉ là độ cao lúc phân tích): đọc kích thước thật của file một lần.
+    Chạy ở luồng nền lúc khởi động, probe ngoài khoá và ghi một lần cho cả lô. Trả số mục đã cập nhật."""
+    if not LIBRARY_ENABLED:
+        return 0
+    try:
+        with _index_lock:
+            todo = [(i["id"], _file_path(i)) for i in _snapshot()[0] if i.get("id") and not i.get("width")]
+        found = {}
+        for item_id, path in todo:
+            if path.is_file():
+                w, h = probe_size(path)
+                if w and h:
+                    found[item_id] = (w, h)
+        if not found:
+            return 0
+        with _index_lock:
+            items = _load_index()
+            n = 0
+            for i in items:
+                if i.get("id") in found and not i.get("width"):
+                    i["width"], i["height"] = found[i["id"]]
+                    n += 1
+            if n:
+                _save_index(items)
+        return n
+    except Exception:
+        return 0                                          # chỉ là thông tin hiển thị, không được làm hỏng khởi động
+
+
 def _file_path(item: dict) -> Path:
     p = LIBRARY_DIR / (item.get("rel") or "__none__")
     return p if _inside(p) else LIBRARY_DIR / "__invalid__"        # chỉ mục bị sửa tay trỏ ra ngoài kho thì coi như mất file
@@ -668,9 +712,11 @@ def add_product(src: Path, title: str, workflow: str, source_id: str, duration: 
         except OSError:
             srt_rel = None
     now = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime())
+    width, height = probe_size(dest)
     item = {
         "id": item_id, "key": f"local:{item_id}", "url": "", "platform": PRODUCT_PLATFORM, "title": (title or "video")[:300],
-        "channel": f"{PRODUCT_GROUP}: {workflow}"[:120], "channel_url": None, "description": (description or "")[:DESCRIPTION_MAX], "duration": duration, "height": None,
+        "channel": f"{PRODUCT_GROUP}: {workflow}"[:120], "channel_url": None, "description": (description or "")[:DESCRIPTION_MAX], "duration": duration,
+        "width": width, "height": height,
         "ext": "mp4", "audio_rel": None, "audio_ext": None, "rel": rel,
         "thumb_rel": thumb.relative_to(LIBRARY_DIR).as_posix() if has_thumb else None, "srt_rel": srt_rel,
         "size": dest.stat().st_size, "added_at": now,
@@ -691,7 +737,7 @@ def public_item(item: dict) -> dict:
     return {
         "id": item["id"], "key": item["key"], "url": item["url"], "title": item.get("title"),
         "platform": item.get("platform"), "channel": item.get("channel"), "channel_url": item.get("channel_url"),
-        "duration": item.get("duration"), "height": item.get("height"), "ext": item.get("ext"),
+        "duration": item.get("duration"), "width": item.get("width"), "height": item.get("height"), "fps": item.get("fps"), "ext": item.get("ext"),
         "size": item.get("size") or 0, "added_at": item.get("added_at"), "has_thumb": bool(item.get("thumb_rel")),
         "has_thumb_vi": bool(_thumb_vi_path(item)),
         "edited": _public_edit(item),

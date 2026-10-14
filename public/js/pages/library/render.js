@@ -46,8 +46,15 @@ function renderJobs() {
   }
 }
 
+// "1280×720 (720p) · 30 fps": kích thước thật của file; "p" tính theo cạnh ngắn nên video dọc 1080×1920 vẫn là 1080p
+function resolutionText(i) {
+  const fps = i.fps ? `${i.fps} fps` : "";
+  if (i.width && i.height) return [`${i.width}×${i.height} (${Math.min(i.width, i.height)}p)`, fps].filter(Boolean).join(" · ");
+  return qualityLabel(i.height, i.fps);
+}
+
 function itemMeta(i) {
-  const bits = [i.height ? i.height + "p" : "", i.split ? "hình + tiếng riêng" : "", fmtBytes(i.size)];
+  const bits = [resolutionText(i), i.split ? "hình + tiếng riêng" : "", fmtBytes(i.size)];
   if (i.added_at) bits.push(new Date(i.added_at).toLocaleDateString("vi-VN"));
   return bits.filter(Boolean).join(" · ");
 }

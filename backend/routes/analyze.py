@@ -1,4 +1,4 @@
-"""POST /api/analyze"""
+"""POST /api/analyze, POST /api/quality"""
 
 from fastapi import APIRouter
 from fastapi.concurrency import run_in_threadpool
@@ -24,3 +24,13 @@ async def api_analyze(req: AnalyzeRequest):
     for t in data["audio_tracks"]:
         t["proxy_url"] = _register_download(t["url"], t["ext"], dl.get(t["url"]))
     return data
+
+
+QUALITY_KEYS = ("max_height", "download_height", "max_fps", "download_fps", "fps_limit", "fps_over", "capped")
+
+
+@router.post("/api/quality")
+async def api_quality(req: AnalyzeRequest):
+    """Độ phân giải và fps của video, không đăng ký mã tải (nút "Kiểm tra chất lượng" ở Khám phá và Kênh đã lưu)."""
+    _, data = await run_in_threadpool(analyze_or_raise, req.url)
+    return {k: data.get(k) for k in QUALITY_KEYS}

@@ -1,5 +1,6 @@
 """Ứng dụng FastAPI: gom các router. Chạy local qua backend.dev (thêm phục vụ public/)."""
 from contextlib import asynccontextmanager
+import threading
 
 from fastapi import FastAPI
 
@@ -20,6 +21,7 @@ from backend.routes.subtitles import router as subtitles_router
 from backend.routes.translate import router as translate_router
 from backend.routes.workflows import router as workflows_router
 from backend.services.dub import reconcile_library_flow
+from backend.services.library import backfill_sizes
 from backend.services.migrate import rename_product_platform
 from backend.services.platform_login import start_auto_refresh as start_login_refresh
 from backend.services.schedule import start_scheduler
@@ -31,6 +33,7 @@ from backend.services.workflows import start_scheduler as start_workflows
 async def lifespan(_app):
     rename_product_platform()   # nhóm Kho "ClipNest" đã đổi tên thành "AutoReup": chuyển dữ liệu cũ (idempotent)
     reconcile_library_flow()   # dấu quy trình của Kho khớp lại với các tác vụ vừa nạp
+    threading.Thread(target=backfill_sizes, daemon=True).start()   # mục Kho cũ chưa có độ phân giải thật: đọc bằng ffprobe một lần
     start_scheduler()      # bộ định giờ của tab Lịch: luồng nền chạy cùng server
     start_workflows()      # bộ định giờ của các quy trình theo lịch
     start_login_refresh()  # cookie đăng nhập sắp hết hạn: làm mới êm bằng hồ sơ trình duyệt riêng (LOGIN_AUTO_REFRESH=0 để tắt)

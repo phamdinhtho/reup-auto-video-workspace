@@ -234,6 +234,13 @@ Link tải của CDN nằm ở domain khác nên trình duyệt bỏ qua thuộc
 - Mặc định bật. Đặt `PROXY_DOWNLOAD=0` để tắt, khi đó nút Tải xuống mở link CDN ở tab mới.
 - File đi qua máy chạy server nên tốn băng thông và thời gian của máy đó. Link YouTube vẫn gắn với IP nên chỉ tải được từ IP của máy phân tích.
 
+## Độ phân giải và tốc độ khung hình (fps)
+
+- Kết quả phân tích có `max_height`/`max_fps` (bản cao nhất của video) và `download_height`/`download_fps` (bản sẽ tải); tab Tải video hiện dạng "1080p · 60 fps".
+- Kho ghi **kích thước thật của file** (đọc bằng ffprobe sau khi tải, ví dụ `1280×720 (720p) · 30 fps`), không phải độ cao lúc phân tích. Mục cũ chưa có thì được bù một lần ở luồng nền khi server khởi động.
+- Khám phá và Kênh đã lưu chỉ có tiêu đề, thời lượng nên không có sẵn độ phân giải: mở một video rồi bấm "Độ phân giải & fps" (`POST /api/quality`, một lần phân tích cho video đó, không đăng ký mã tải).
+- Giới hạn fps (mặc định không giới hạn, đặt bằng biến môi trường): `MAX_FPS` cho tab Tải video và quy trình, `LIBRARY_MAX_FPS` riêng cho việc lưu vào Kho (ví dụ `LIBRARY_MAX_FPS=30` để Kho không giữ bản 60 fps). Đây là mức **ưu tiên**: chọn bản cao nhất không vượt mức; video không có bản nào đủ thấp thì vẫn lấy bản tốt nhất còn lại và báo `fps_over` (giao diện ghi chú). Không mã hoá lại để hạ fps.
+
 ## Lồng tiếng đa ngôn ngữ
 
 Nút micro 🎙 (Lồng tiếng mp3) ở kết quả phân tích (mặc định chọn sẵn tiếng Việt) tạo các file mp3 lồng tiếng sang tối đa 6 ngôn ngữ (Việt, Anh, Trung, Nhật, Hàn, Pháp, Đức, Tây Ban Nha, Bồ Đào Nha, Nga, Thái, Indonesia, Ý, Ả Rập, Hindi, Thổ Nhĩ Kỳ, Ba Lan, Hà Lan, Mã Lai). Chỉ chạy khi dùng trên máy cá nhân (cùng điều kiện với chỉnh sửa video).

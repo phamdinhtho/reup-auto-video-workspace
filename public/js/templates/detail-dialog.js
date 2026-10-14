@@ -19,6 +19,10 @@ document.body.insertAdjacentHTML("beforeend", `
       <span id="dt-meta" class="hint"></span>
     </div>
     <div id="dt-url" class="dlg-url"></div>
+    <div class="dlg-quality">
+      <button id="dt-quality" class="btn secondary small" type="button">Độ phân giải &amp; fps</button>
+      <span id="dt-q" class="hint" aria-live="polite"></span>
+    </div>
     <div id="dt-subs" class="subs">
       <button id="dt-subs-btn" class="btn secondary small" type="button">Phụ đề &amp; bản dịch</button>
       <div id="dt-subs-box">

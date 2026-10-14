@@ -40,6 +40,22 @@ class LibraryIndexTest(unittest.TestCase):
         self.assertEqual(lib.get_item("b2")["title"], "Video b2")
         self.assertIsNone(lib.get_item("khong-co"))
 
+    def test_backfill_sizes_fills_old_items_once(self):
+        self._touch("YouTube/K/a1.mp4")
+        self._touch("YouTube/K/b2.mp4")
+        lib._save_index([_item("a1"), {**_item("b2"), "width": 1920, "height": 1080}, _item("mat-file")])
+        with mock.patch.object(lib, "probe_size", return_value=(854, 480)) as probe:
+            self.assertEqual(lib.backfill_sizes(), 1)           # chỉ a1: b2 đã có, mat-file không còn file
+            probe.assert_called_once()
+            self.assertEqual(lib.backfill_sizes(), 0)           # lần sau không probe lại mục đã có
+        self.assertEqual((lib.get_item("a1")["width"], lib.get_item("a1")["height"]), (854, 480))
+        self.assertEqual(lib.get_item("b2")["width"], 1920)
+        self.assertIsNone(lib.get_item("mat-file").get("width"))
+
+    def test_probe_size_without_ffprobe_returns_none(self):
+        with mock.patch.object(lib.shutil, "which", return_value=None):
+            self.assertEqual(lib.probe_size(self.root / "x.mp4"), (None, None))
+
     def test_second_lookup_does_not_reparse_the_index(self):
         lib._save_index([_item("a1")])
         lib.get_item("a1")

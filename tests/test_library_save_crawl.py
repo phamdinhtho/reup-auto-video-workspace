@@ -72,6 +72,37 @@ class RunJobTest(_LibraryCase):
         self.assertTrue(item["rel"].startswith("YouTube/Kênh A/"))
         self.assertEqual([p.name for p in self.root.rglob("*.part")], [])          # không còn file dở
 
+    def test_real_file_size_is_stored_and_beats_analysis_height(self):
+        job_id, url, platform, key = self._start()
+        with mock.patch.object(save, "analyze_or_raise", return_value=("YouTube", _data(download_height=720))), \
+                mock.patch.object(save, "_download_stream", side_effect=_fake_download), \
+                mock.patch.object(save, "_fetch_thumb", return_value=False), \
+                mock.patch.object(lib, "probe_size", return_value=(854, 480)):
+            save._run_job(job_id, url, platform, key)
+        item = lib.find_by_key("youtube:abc")
+        self.assertEqual((item["width"], item["height"]), (854, 480))
+        self.assertEqual((lib.public_item(item)["width"], lib.public_item(item)["height"]), (854, 480))
+
+    def test_library_uses_its_own_fps_limit_and_stores_fps(self):
+        job_id, url, platform, key = self._start()
+        with mock.patch.object(save, "analyze_or_raise", return_value=("YouTube", _data(download_fps=30))) as analyze, \
+                mock.patch.object(save, "LIBRARY_MAX_FPS", 30), \
+                mock.patch.object(save, "_download_stream", side_effect=_fake_download), \
+                mock.patch.object(save, "_fetch_thumb", return_value=False):
+            save._run_job(job_id, url, platform, key)
+        analyze.assert_called_once_with(url, 30)       # mức riêng của Kho, không dùng MAX_FPS của tab Tải video
+        self.assertEqual(lib.public_item(lib.find_by_key("youtube:abc"))["fps"], 30)
+
+    def test_unreadable_file_falls_back_to_analysis_height(self):
+        job_id, url, platform, key = self._start()
+        with mock.patch.object(save, "analyze_or_raise", return_value=("YouTube", _data(download_height=720))), \
+                mock.patch.object(save, "_download_stream", side_effect=_fake_download), \
+                mock.patch.object(save, "_fetch_thumb", return_value=False), \
+                mock.patch.object(lib, "probe_size", return_value=(None, None)):
+            save._run_job(job_id, url, platform, key)
+        item = lib.find_by_key("youtube:abc")
+        self.assertEqual((item["width"], item["height"]), (None, 720))
+
     def test_split_streams_are_saved_as_two_files(self):
         job_id, url, platform, key = self._start("https://www.bilibili.com/video/BV1xx")
         split = {"video": {"url": "https://cdn/v", "ext": "mp4"}, "audio": {"url": "https://cdn/a", "ext": "m4a"}}

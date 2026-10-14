@@ -74,6 +74,26 @@ function openDetail(v, platformKey, view) {
   $("dt-play").onclick = () => startPlayer(0);
   resetSubs(v, key);
 
+  // Danh sách chỉ có tiêu đề/thời lượng, không có độ phân giải: hỏi server khi người dùng bấm (một lần phân tích cho một video)
+  const qBtn = $("dt-quality"), qOut = $("dt-q");
+  qOut.textContent = "";
+  qBtn.disabled = !/^https?:\/\//.test(v.url || "");
+  qBtn.onclick = async () => {
+    qBtn.disabled = true;
+    qOut.textContent = "Đang kiểm tra...";
+    let text;
+    try {
+      const res = await fetch("/api/quality", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url: v.url }),
+      });
+      const d = await res.json().catch(() => ({}));
+      text = res.ok ? qualityText(d) : d.detail || "Không kiểm tra được.";
+    } catch {
+      text = "Không kiểm tra được (mất kết nối tới máy chủ).";
+    }
+    if (detailCtx && detailCtx.v === v) { qOut.textContent = text; qBtn.disabled = false; }   // khung đã mở video khác thì bỏ kết quả cũ
+  };
+
   $("dt-analyze").onclick = () => {
     detail.close();
     location.href = "download.html?url=" + encodeURIComponent(v.url);   // trang Tải video tự lấy thông tin

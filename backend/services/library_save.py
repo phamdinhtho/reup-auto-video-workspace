@@ -16,7 +16,7 @@ from fastapi import HTTPException
 import yt_dlp
 from yt_dlp.networking import Request
 
-from backend.config import BILIBILI_UA
+from backend.config import BILIBILI_UA, LIBRARY_MAX_FPS
 from backend.services import library as lib      # LIBRARY_DIR đọc qua lib. để thấy giá trị đã được ghi đè (test)
 from backend.services.analyze import DESCRIPTION_MAX, analyze_or_raise
 from backend.services.library import (
@@ -162,7 +162,7 @@ def _run_job(job_id: str, url: str, platform: str, key: str, profile_id: str | N
             if job["cancel"]:
                 raise _Cancelled()
             job["status"] = "analyzing"
-            _, data = analyze_or_raise(url)
+            _, data = analyze_or_raise(url, LIBRARY_MAX_FPS)
             direct = data.get("direct_url")
             split = None if direct else data.get("split")
             if not direct and not split:
@@ -202,12 +202,14 @@ def _run_job(job_id: str, url: str, platform: str, key: str, profile_id: str | N
 
             thumb_path = final.with_suffix(".jpg")
             has_thumb = _fetch_thumb(data.get("thumbnail") or "", thumb_path)
+            width, height = lib.probe_size(final)          # kích thước thật của file, không phải độ cao lúc phân tích
             item = {
                 "id": item_id, "key": key, "url": url, "platform": platform,
                 "title": (data.get("title") or "")[:300], "channel": (data.get("channel") or "")[:120],
                 "channel_url": (data.get("channel_url") or "")[:300] or None,
                 "description": (data.get("description") or "")[:DESCRIPTION_MAX],
-                "duration": data.get("duration"), "height": data.get("download_height"),
+                "duration": data.get("duration"), "width": width, "height": height or data.get("download_height"),
+                "fps": data.get("download_fps"),
                 "ext": ext, "audio_rel": audio_rel, "audio_ext": audio_ext, "rel": rel, "thumb_rel": thumb_path.relative_to(lib.LIBRARY_DIR).as_posix() if has_thumb else None,
                 "size": size,
                 "added_at": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime()),
