@@ -119,6 +119,17 @@ const flow = {
     ["clear", run(`$('wfq-clear').click(); await wait(30); return { selected: wfq.selected.size, label: $('wf-run').querySelector('span').textContent };`)],
     ["url-label", run(`const u = $('wf-url'); u.value = 'https://youtu.be/abc'; u.dispatchEvent(new Event('input', { bubbles: true })); await wait(20);
         const t = $('wf-bar-note').textContent; u.value = ''; u.dispatchEvent(new Event('input', { bubbles: true })); return t;`)],
+    // Link do "mở lại quy trình cũ" điền sẵn không được đè hàng đợi: chọn video trong Kho thì ô link cũ bị bỏ, chạy hàng đợi
+    ["stale-job-url", run(`const u = $('wf-url'); const label = () => $('wf-run').querySelector('span').textContent;
+        u.value = 'https://www.bilibili.com/video/BVcu'; wf.urlFromJob = true; wfSyncRunLabel();
+        const tick = [...document.querySelectorAll('#wfq-list .wfq-row input[type=checkbox]')].find((c) => !c.disabled);
+        const before = { url: !!u.value, label: label() };
+        tick.click(); await wait(30);
+        const after = { url: u.value, fromJob: wf.urlFromJob, selected: wfq.selected.size, label: label() };
+        u.value = 'https://youtu.be/abc'; wf.urlFromJob = true; wfSyncRunLabel();   // còn link cũ + còn video chọn: vẫn chạy hàng đợi
+        const kept = label();
+        u.value = ''; u.dispatchEvent(new Event('input', { bubbles: true })); $('wfq-clear').click(); await wait(30);
+        return { before, after, kept, selected: wfq.selected.size };`)],
     ["form-before", run(`const f = $('wf-form'); return { state: formState(f), visible: vis(f) };`)],
     ["toggle-checkboxes", run(`const f = $('wf-form'); let n = 0;
         for (const c of [...f.querySelectorAll('input[type=checkbox]')]) { if (c.disabled || c.id === 'wf-review') continue; c.click(); n++; await wait(20); }

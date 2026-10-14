@@ -25,9 +25,8 @@ async function wfFindDuplicates(url) {
 async function wfRun(ev) {
   ev.preventDefault();
   if (wf.busy) return;
-  const url = $("wf-url").value.trim();
-  if (!url && wfqPending().length) return wfRunQueue();
-  return wfRunOne({ url });
+  if (!wfTypedUrl() && wfqPending().length) return wfRunQueue();
+  return wfRunOne({ url: $("wf-url").value.trim() });
 }
 
 // Giống một lần phân tích link nhưng nguồn là mục trong Kho: không gọi nền tảng, đọc file trong thư mục kho

@@ -1027,6 +1027,7 @@
         "wfCopyBlock",
         "wfCoverBody",
         "wfDownloadTop",
+        "wfDropJobUrl",
         "wfEditSlot",
         "wfEndNote",
         "wfFindDuplicates",
@@ -1064,6 +1065,7 @@
         "wfSyncRunLabel",
         "wfThumbRefreshStrip",
         "wfThumbSection",
+        "wfTypedUrl",
         "wfUnmountEditor",
         "wfVoicesOpen",
         "wfq",
@@ -6042,6 +6044,23 @@
       },
       "url-label": {
         "value": "Sẽ chạy link đã dán.",
+        "errors": []
+      },
+      "stale-job-url": {
+        "value": {
+          "before": {
+            "url": true,
+            "label": "Chạy quy trình"
+          },
+          "after": {
+            "url": "",
+            "fromJob": false,
+            "selected": 1,
+            "label": "Chạy hàng đợi (1)"
+          },
+          "kept": "Chạy hàng đợi (1)",
+          "selected": 0
+        },
         "errors": []
       },
       "form-before": {

@@ -26,10 +26,20 @@ function wfqSave() {   // nhớ phần đã tick để tải lại trang không 
   } catch {}
 }
 
+// Link người dùng chủ động nhập/dán; link do mở lại quy trình cũ điền sẵn thì không tính (không được đè hàng đợi)
+const wfTypedUrl = () => (wf.urlFromJob ? "" : $("wf-url").value.trim());
+// Chọn video trong Kho thì bỏ link cũ điền sẵn để ô link không còn dính video đã chạy trước đó
+function wfDropJobUrl() {
+  if (!wf.urlFromJob) return;
+  wf.urlFromJob = false;
+  $("wf-url").value = "";
+  wfHidePreview();
+}
+
 // Nhãn nút chạy: ô link để trống và có video đã tick thì nút chạy cả hàng đợi, ô link có nội dung thì chạy link
 function wfSyncRunLabel() {
   const n = wfqPending().length;
-  const hasUrl = !!$("wf-url").value.trim();
+  const hasUrl = !!wfTypedUrl();
   const queueMode = n > 0 && !hasUrl;
   $("wf-url").required = n === 0;
   $("wf-run").querySelector("span").textContent = queueMode ? `Chạy hàng đợi (${n})` : "Chạy quy trình";
@@ -77,7 +87,7 @@ function wfqRow(i) {
   tick.disabled = st === "running" || wf.busy;
   tick.setAttribute("aria-label", "Chọn video này để chạy quy trình");
   tick.addEventListener("change", () => {
-    if (tick.checked) wfq.selected.add(i.id); else wfq.selected.delete(i.id);
+    if (tick.checked) { wfq.selected.add(i.id); wfDropJobUrl(); } else wfq.selected.delete(i.id);
     wfqSave();
     wfSyncRunLabel();
   });
@@ -240,6 +250,7 @@ async function wfRunQueue() {
 $("wfq-pick").addEventListener("click", () => {
   if (wf.busy) return;
   for (const i of wfqVisible()) if (wfqState(i) !== "running") wfq.selected.add(i.id);
+  wfDropJobUrl();
   wfqSave();
   wfqRender();
 });

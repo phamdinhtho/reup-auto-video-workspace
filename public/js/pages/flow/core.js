@@ -3,7 +3,8 @@
 const wfProgress = createProgress($("wf-pbar"));          // thanh ngay trên danh sách bước của quy trình 1
 
 /* ----- Quy trình tự động: phân tích → dịch tên/mô tả → lời gốc, dịch, lồng tiếng → (chỉnh sửa) → tải ----- */
-const wf = { sttJobId: null, saveJobId: null, music: null, built: false, busy: false, cancelled: false, jobId: null, result: null, edited: null, sourceId: null, info: null };
+// urlFromJob: ô link đang giữ link do "mở lại quy trình cũ" điền sẵn, không phải link người dùng muốn chạy mới
+const wf = { sttJobId: null, saveJobId: null, music: null, built: false, busy: false, cancelled: false, jobId: null, result: null, edited: null, sourceId: null, info: null, urlFromJob: false };
 
 // Phân tích link và hiện video xem trước ngay (khi dán link hoặc bấm chạy) để chắc chắn lấy được dữ liệu; nhớ kết quả theo link
 let wfAnalysis = null;   // { url, promise }
@@ -53,11 +54,13 @@ async function wfPreviewUrl() {
 }
 $("wf-url").addEventListener("paste", () => setTimeout(wfPreviewUrl, 0));
 $("wf-url").addEventListener("change", wfPreviewUrl);
+$("wf-url").addEventListener("input", () => { wf.urlFromJob = false; });   // người dùng tự gõ/dán thì là link muốn chạy
 $("wf-paste").addEventListener("click", async () => {
   try {
     const text = await navigator.clipboard.readText();
     if (!text) return toast("Clipboard trống");
     $("wf-url").value = text.trim();
+    wf.urlFromJob = false;
     wfPreviewUrl();
   } catch {
     toast("Không đọc được clipboard, hãy dán thủ công");

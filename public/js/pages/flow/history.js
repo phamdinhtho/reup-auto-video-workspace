@@ -71,11 +71,12 @@ async function wfRestore() {
   wf.restored = true;
   let id = null;
   try { id = (JSON.parse(localStorage.getItem(WF_JOB_KEY)) || {}).id; } catch {}
-  if (id) await wfOpenJob(id);
+  if (id) await wfOpenJob(id, { auto: true });
   wfLoadHistory();
 }
-// Mở lại một quy trình đã lưu ở server (khi mở trang hoặc chọn trong Lịch sử)
-async function wfOpenJob(id) {
+// Mở lại một quy trình đã lưu ở server (khi mở trang hoặc chọn trong Lịch sử).
+// opts.auto: tự mở lúc vào trang; khi đã có video chọn sẵn từ Kho thì bỏ qua quy trình cũ đã dừng/xong (chỉ nối lại nếu còn chạy)
+async function wfOpenJob(id, opts = {}) {
   if (wf.busy) return toast("Đang có quy trình chạy, hãy chờ hoặc huỷ trước");
   let st;
   try {
@@ -83,6 +84,7 @@ async function wfOpenJob(id) {
     if (res.status === 404) { try { localStorage.removeItem(WF_JOB_KEY); } catch {} toast("Quy trình này đã bị xoá hoặc hết hạn"); wfLoadHistory(); return; }
     st = await res.json();
   } catch { return; }
+  if (opts.auto && wfq.selected.size && st.status !== "running" && st.status !== "queued") return;
   setWfError("");
   $("wf-result").textContent = "";
   wf.result = wf.edited = wf.sourceId = null;
@@ -93,7 +95,11 @@ async function wfOpenJob(id) {
   wf.jobId = id;
   if (wf.info.libId) wfq.focus = wf.info.libId;
   for (let i = 3; i < $("wf-steps").children.length; i++) wfStep(i, "pending", "");   // bước sau lồng tiếng của lần xem trước
-  if (wf.info.url) $("wf-url").value = wf.info.url;      // hiện lại link của quy trình đang xem
+  if (wf.info.url) {                                       // hiện lại link của quy trình đang xem (không tính là link muốn chạy)
+    $("wf-url").value = wf.info.url;
+    wf.urlFromJob = true;
+    wfSyncRunLabel();
+  }
   $("wf-steps").hidden = false;
   const det = wf.info.det;
   wfStep(0, "done", `${wf.info.platform} · ${wf.info.title || "(không có tiêu đề)"}`);
