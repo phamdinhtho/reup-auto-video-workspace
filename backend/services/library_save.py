@@ -17,7 +17,7 @@ import yt_dlp
 from yt_dlp.networking import Request
 from yt_dlp.networking.exceptions import TransportError
 
-from backend.config import BILIBILI_UA, LIBRARY_MAX_FPS
+from backend.config import BILIBILI_UA, LIBRARY_CONNECTIONS, LIBRARY_MAX_FPS
 from backend.services import library as lib      # LIBRARY_DIR đọc qua lib. để thấy giá trị đã được ghi đè (test)
 from backend.services.analyze import DESCRIPTION_MAX, analyze_or_raise
 from backend.services.library import (
@@ -62,6 +62,8 @@ def _fetch_thumb(url: str, dest: Path) -> bool:
 
 
 STREAM_CHUNK = 4 * 1024 * 1024        # mỗi yêu cầu Range xin tối đa từng này byte: CDN hay cắt kết nối dài (Bilibili ~0,5 MB)
+PARALLEL_MIN_BYTES = 8 * 1024 * 1024  # phần còn lại nhỏ hơn mức này thì một kết nối là đủ
+PARALLEL_NEVER = {"Bilibili"}         # nền tảng đã ghi nhận phạt nặng khi mở nhiều kết nối: luôn một kết nối
 STREAM_CHUNK_MAX = 32 * 1024 * 1024   # đoạn Range lớn dần tới mức này khi CDN không cắt (về STREAM_CHUNK sau mỗi lỗi)
 STREAM_STALL_RETRIES = 30           # số lần thử lại liên tiếp mà không tải thêm được byte nào thì bỏ cuộc (~25 phút kiên nhẫn)
 STREAM_BACKOFF_MAX = 60               # giây: trần thời gian nghỉ giữa hai lần thử (CDN ẩn danh hay đóng kết nối mới hàng phút)
@@ -82,13 +84,89 @@ def _sleep_cancellable(job: dict, seconds: float) -> None:
         time.sleep(min(1.0, left))
 
 
-def _download_stream(url: str, headers: dict | None, dest: Path, job: dict, lo: int, hi: int) -> int:
+def _download_parallel(url: str, headers: dict | None, dest: Path, job: dict, lo: int, hi: int, start: int, total: int, n: int) -> None:
+    """Tải phần còn lại [start, total) của `dest` bằng n kết nối cùng lúc: mỗi kết nối một dải liền nhau, ghi thẳng vào
+    đúng vị trí. Kết nối bị cắt thì nối tiếp trong dải của nó; một dải hỏng hẳn thì dừng cả lượt và ném lỗi đó."""
+    seg = -(-(total - start) // n)                                   # chia đều, làm tròn lên
+    spans = [(start + i * seg, min(total, start + (i + 1) * seg) - 1) for i in range(n) if start + i * seg < total]
+    lock = threading.Lock()
+    state = {"done": start, "error": None}
+    stop = threading.Event()
+
+    def worker(a: int, b: int) -> None:
+        pos, stalls, ydl = a, 0, None
+        try:
+            with open(dest, "r+b") as f:
+                while pos <= b and not stop.is_set():
+                    if job["cancel"]:
+                        raise _Cancelled()
+                    if ydl is None:
+                        ydl = yt_dlp.YoutubeDL({"quiet": True, "cachedir": False, "socket_timeout": 30})
+                    hdrs = dict(headers or {})
+                    hdrs["Range"] = f"bytes={pos}-{min(b, pos + STREAM_CHUNK_MAX - 1)}"
+                    got = 0
+                    try:
+                        up = _open(ydl, url, hdrs)
+                        if int(getattr(up, "status", None) or 200) != 206:
+                            up.close()
+                            raise RuntimeError("Nguồn không hỗ trợ tải theo dải (Range) nên không dùng được nhiều kết nối.")
+                        f.seek(pos)
+                        try:
+                            while chunk := up.read(STREAM_READ):
+                                if job["cancel"] or stop.is_set():
+                                    raise _Cancelled()
+                                f.write(chunk)
+                                pos += len(chunk)
+                                got += len(chunk)
+                                with lock:
+                                    state["done"] += len(chunk)
+                                    job["percent"] = min(hi - 1, lo + round(state["done"] * (hi - lo) / total))
+                        finally:
+                            up.close()
+                    except _Cancelled:
+                        raise
+                    except Exception as e:
+                        if isinstance(e, RuntimeError) or getattr(e, "status", None) in (400, 401, 403, 404, 410):
+                            raise
+                        ydl.close()
+                        ydl = None                                   # kết nối nghi hỏng: lần thử sau dùng phiên mới
+                        stalls = 0 if got else stalls + 1
+                        if stalls > STREAM_STALL_RETRIES:
+                            raise
+                        f.flush()
+                        _sleep_cancellable(job, 0.5 if got else min(3 * stalls, STREAM_BACKOFF_MAX))
+                        continue
+                    stalls = 0 if got else stalls + 1
+                    if stalls > STREAM_STALL_RETRIES:
+                        raise RuntimeError("Nền tảng không trả thêm dữ liệu cho một dải tải.")
+        except BaseException as e:
+            with lock:
+                state["error"] = state["error"] or e
+            stop.set()                                               # các dải còn lại dừng ngay, không tải tiếp vô ích
+        finally:
+            if ydl is not None:
+                ydl.close()
+
+    threads = [threading.Thread(target=worker, args=span, daemon=True) for span in spans]
+    for th in threads:
+        th.start()
+    for th in threads:
+        th.join()
+    if state["error"] is not None:
+        raise state["error"]
+    if state["done"] < total:
+        raise RuntimeError(f"Tải chưa đủ: {state['done']} / {total} byte (nền tảng cắt kết nối).")
+
+
+def _download_stream(url: str, headers: dict | None, dest: Path, job: dict, lo: int, hi: int, connections: int = 1) -> int:
     """Tải một URL CDN về `dest` (file .part), cập nhật job[\"percent\"] trong khoảng lo..hi; trả số byte đã tải.
 
     Tải theo từng đoạn Range (STREAM_CHUNK) và nối tiếp từ chỗ đã tải khi kết nối bị cắt giữa chừng (IncompleteRead,
     ngắt kết nối...), nên một CDN hay ngắt không làm hỏng cả video. Nguồn không hỗ trợ Range (trả 200) thì đọc trọn
-    một lượt; bị cắt giữa chừng thì thử lại và bắt đầu lại từ đầu."""
+    một lượt; bị cắt giữa chừng thì thử lại và bắt đầu lại từ đầu. `connections` > 1: sau đoạn đầu (đã biết tổng dung
+    lượng và nguồn có Range) phần còn lại đủ lớn được chia cho nhiều kết nối song song (_download_parallel)."""
     done = 0
+    parallel_from = None
     total = 0
     stalls = 0
     span = STREAM_CHUNK             # cỡ đoạn Range đang xin
@@ -156,6 +234,9 @@ def _download_stream(url: str, headers: dict | None, dest: Path, job: dict, lo: 
             fresh = False
             if status == 206 and got >= span:       # CDN không cắt: xin đoạn lớn hơn cho đỡ tốn lượt yêu cầu
                 span = min(span * 2, STREAM_CHUNK_MAX)
+            if connections > 1 and status == 206 and total and total - done >= PARALLEL_MIN_BYTES:
+                parallel_from = done                # chuyển sang nhiều kết nối cho phần còn lại
+                break
             stalls = 0 if got else stalls + 1
             if status != 206:                  # đọc trọn một lượt (nguồn không hỗ trợ Range)
                 break
@@ -165,13 +246,56 @@ def _download_stream(url: str, headers: dict | None, dest: Path, job: dict, lo: 
                 break
     if ydl is not None:
         ydl.close()
+    if parallel_from is not None:
+        _download_parallel(url, headers, dest, job, lo, hi, parallel_from, total, connections)
+        done = total
     if done == 0:
         raise RuntimeError("Nền tảng trả về file rỗng (link có thể gắn với IP/header).")
     if total and done < total:
         raise RuntimeError(f"Tải chưa đủ: {done} / {total} byte (nền tảng cắt kết nối).")
     return done
 
-def _run_job(job_id: str, url: str, platform: str, key: str, profile_id: str | None = None) -> None:
+class Prefetch:
+    """Phân tích trước một link ở luồng nền để tới lượt chỉ còn tải (đỡ vài giây chờ yt-dlp mỗi video)."""
+
+    def __init__(self, url: str):
+        self.url = url
+        self._result = None
+        self._error: BaseException | None = None
+        self._thread = threading.Thread(target=self._run, daemon=True)
+        self._thread.start()
+
+    def _run(self) -> None:
+        try:
+            self._result = analyze_or_raise(self.url, LIBRARY_MAX_FPS)
+        except BaseException as e:           # trả lại đúng lỗi ở luồng dùng nó (HTTPException có thông báo tiếng Việt)
+            self._error = e
+
+    def get(self) -> tuple:
+        self._thread.join()
+        if self._error is not None:
+            raise self._error
+        return self._result
+
+
+class Lookahead:
+    """Giữ tối đa MỘT bản phân tích trước cho video kế tiếp của lô/crawl; chỉ bắt đầu khi video hiện tại đã phân tích
+    xong (không có hai lời gọi yt-dlp tới cùng nền tảng dồn vào nhau) và khi video hiện tại đang tải."""
+
+    def __init__(self):
+        self._pre: Prefetch | None = None
+
+    def start(self, url: str | None) -> None:
+        if url and self._pre is None:
+            self._pre = Prefetch(url)
+
+    def take(self, url: str) -> "Prefetch | None":
+        pre, self._pre = self._pre, None
+        return pre if pre is not None and pre.url == url else None
+
+
+def _run_job(job_id: str, url: str, platform: str, key: str, profile_id: str | None = None,
+             prefetch: "Prefetch | None" = None, on_analyzed=None) -> None:
     job = _jobs[job_id]
     parts = []   # file .part đang ghi dở: xoá hết khi lỗi/huỷ
     try:
@@ -179,7 +303,9 @@ def _run_job(job_id: str, url: str, platform: str, key: str, profile_id: str | N
             if job["cancel"]:
                 raise _Cancelled()
             job["status"] = "analyzing"
-            _, data = analyze_or_raise(url, LIBRARY_MAX_FPS)
+            _, data = prefetch.get() if prefetch else analyze_or_raise(url, LIBRARY_MAX_FPS)
+            if on_analyzed:
+                on_analyzed()                # video này sắp tải: phân tích trước video kế tiếp cho kịp lượt
             direct = data.get("direct_url")
             split = None if direct else data.get("split")
             if not direct and not split:
@@ -204,16 +330,18 @@ def _run_job(job_id: str, url: str, platform: str, key: str, profile_id: str | N
             parts.append(part)
 
             job["status"] = "downloading"
+            conns = 1 if platform in PARALLEL_NEVER else LIBRARY_CONNECTIONS
+            kw = {"connections": conns} if conns > 1 else {}
             if split:
                 vurl, aurl = split["video"]["url"], split["audio"]["url"]
-                size = _download_stream(vurl, dl.get(vurl), part, job, 0, 90)   # luồng hình chiếm phần lớn dung lượng
+                size = _download_stream(vurl, dl.get(vurl), part, job, 0, 90, **kw)   # luồng hình chiếm phần lớn dung lượng
                 audio_final = lib.LIBRARY_DIR / audio_rel
                 audio_part = audio_final.with_name(audio_final.name + ".part")
                 parts.append(audio_part)
-                size += _download_stream(aurl, dl.get(aurl), audio_part, job, 90, 100)
+                size += _download_stream(aurl, dl.get(aurl), audio_part, job, 90, 100, **kw)
                 os.replace(audio_part, audio_final)
             else:
-                size = _download_stream(direct, dl.get(direct), part, job, 0, 100)
+                size = _download_stream(direct, dl.get(direct), part, job, 0, 100, **kw)
             os.replace(part, final)
             parts.clear()
 
@@ -301,10 +429,13 @@ BATCH_MAX = 50                # tối đa link mỗi lần dán
 
 def _run_batch(todo: list) -> None:
     """Lưu lần lượt từng video của một lô (không song song, nghỉ giữa các video) để nền tảng không chặn."""
+    ahead = Lookahead()
     for n, (job_id, url, platform, key) in enumerate(todo):
         if n:
             time.sleep(CRAWL_PAUSE)
-        _run_job(job_id, url, platform, key)   # tác vụ đã bị huỷ thì _run_job tự thoát ngay
+        nxt = todo[n + 1][1] if n + 1 < len(todo) else None
+        _run_job(job_id, url, platform, key, prefetch=ahead.take(url),   # tác vụ đã bị huỷ thì _run_job tự thoát ngay
+                 on_analyzed=lambda nxt=nxt: ahead.start(nxt))
 
 
 def start_batch(urls: list) -> list:

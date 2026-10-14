@@ -241,6 +241,12 @@ Link tải của CDN nằm ở domain khác nên trình duyệt bỏ qua thuộc
 - Khám phá và Kênh đã lưu chỉ có tiêu đề, thời lượng nên không có sẵn độ phân giải: mở một video rồi bấm "Độ phân giải & fps" (`POST /api/quality`, một lần phân tích cho video đó, không đăng ký mã tải).
 - Giới hạn fps (mặc định không giới hạn, đặt bằng biến môi trường): `MAX_FPS` cho tab Tải video và quy trình, `LIBRARY_MAX_FPS` riêng cho việc lưu vào Kho (ví dụ `LIBRARY_MAX_FPS=30` để Kho không giữ bản 60 fps). Đây là mức **ưu tiên**: chọn bản cao nhất không vượt mức; video không có bản nào đủ thấp thì vẫn lấy bản tốt nhất còn lại và báo `fps_over` (giao diện ghi chú). Không mã hoá lại để hạ fps.
 
+## Tốc độ lưu vào Kho
+
+- Một video dùng lại **một kết nối** cho cả file và xin đoạn lớn dần khi nền tảng không cắt kết nối (file 30 MB: 6,2 giây xuống ~1,5 giây trên CDN thử). Nền tảng hay cắt (Bilibili) vẫn nối tiếp từng đoạn nhỏ như cũ.
+- Lưu nhiều link hoặc crawl cả kênh: trong lúc tải video hiện tại, app **phân tích trước** video kế tiếp nên không phải chờ yt-dlp giữa các video.
+- Tuỳ chọn `LIBRARY_CONNECTIONS` (1 đến 8, mặc định 1): file lớn được tải bằng nhiều kết nối song song. **Bilibili luôn dùng 1 kết nối** vì đã ghi nhận bị phạt nặng. Đã kiểm tra tải đúng từng byte, nhưng chưa đo được lợi ích trên nền tảng thật (trên CDN thử với file 30 MB chưa khác biệt rõ), nên mặc định tắt; hãy thử với một kênh trước khi bật cho lịch tự chạy.
+
 ## Lồng tiếng đa ngôn ngữ
 
 Nút micro 🎙 (Lồng tiếng mp3) ở kết quả phân tích (mặc định chọn sẵn tiếng Việt) tạo các file mp3 lồng tiếng sang tối đa 6 ngôn ngữ (Việt, Anh, Trung, Nhật, Hàn, Pháp, Đức, Tây Ban Nha, Bồ Đào Nha, Nga, Thái, Indonesia, Ý, Ả Rập, Hindi, Thổ Nhĩ Kỳ, Ba Lan, Hà Lan, Mã Lai). Chỉ chạy khi dùng trên máy cá nhân (cùng điều kiện với chỉnh sửa video).

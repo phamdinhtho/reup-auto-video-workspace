@@ -93,6 +93,21 @@ class RunJobTest(_LibraryCase):
         analyze.assert_called_once_with(url, 30)       # mức riêng của Kho, không dùng MAX_FPS của tab Tải video
         self.assertEqual(lib.public_item(lib.find_by_key("youtube:abc"))["fps"], 30)
 
+    def test_connections_option_is_never_used_for_bilibili(self):
+        calls = []
+
+        def fake(url, headers, dest, job, lo, hi, **kw):
+            calls.append(kw)
+            return _fake_download(url, headers, dest, job, lo, hi)
+
+        for platform, link, want in (("YouTube", "https://youtu.be/abc", {"connections": 4}),
+                                     ("Bilibili", "https://www.bilibili.com/video/BV1xx", {})):
+            calls.clear()
+            job_id, url, plat, key = self._start(link)
+            with mock.patch.object(save, "analyze_or_raise", return_value=(platform, _data())),                     mock.patch.object(save, "LIBRARY_CONNECTIONS", 4),                     mock.patch.object(save, "_download_stream", side_effect=fake),                     mock.patch.object(save, "_fetch_thumb", return_value=False):
+                save._run_job(job_id, url, plat, key)
+            self.assertEqual(calls, [want], platform)
+
     def test_unreadable_file_falls_back_to_analysis_height(self):
         job_id, url, platform, key = self._start()
         with mock.patch.object(save, "analyze_or_raise", return_value=("YouTube", _data(download_height=720))), \
@@ -175,6 +190,42 @@ class StartSaveTest(_LibraryCase):
         self.assertEqual(thread.call_count, 1)                     # một luồng nền cho cả lô
 
 
+class LookaheadTest(unittest.TestCase):
+    def test_take_returns_only_the_prefetch_of_the_same_link(self):
+        ahead = save.Lookahead()
+        with mock.patch.object(save, "analyze_or_raise", return_value=("YouTube", {"title": "A"})) as analyze:
+            ahead.start("https://youtu.be/a")
+            ahead.start("https://youtu.be/b")                      # đã có một bản chờ: không phân tích thêm
+            self.assertIsNone(ahead.take("https://youtu.be/khac"))
+            self.assertIsNone(ahead.take("https://youtu.be/a"))    # bản không khớp đã bị bỏ khi take lần trước
+            ahead.start("https://youtu.be/a")
+            pre = ahead.take("https://youtu.be/a")
+            self.assertEqual(pre.get(), ("YouTube", {"title": "A"}))
+        self.assertEqual(analyze.call_count, 2)
+
+    def test_prefetch_reraises_the_original_error_in_the_consumer(self):
+        with mock.patch.object(save, "analyze_or_raise", side_effect=HTTPException(422, "Không phân tích được")):
+            pre = save.Prefetch("https://youtu.be/a")
+            with self.assertRaises(HTTPException) as cm:
+                pre.get()
+        self.assertEqual(cm.exception.detail, "Không phân tích được")
+
+    def test_run_job_uses_prefetched_analysis_and_calls_hook_once(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "kho"
+            root.mkdir()
+            with mock.patch.object(lib, "LIBRARY_DIR", root), mock.patch.object(lib, "INDEX_FILE", root / "index.json"),                     mock.patch.object(lib, "_index_cache", None), mock.patch.dict(lib._jobs, clear=True):
+                platform, key = save._check_link("https://youtu.be/abc")
+                job_id, _ = save._new_job("https://youtu.be/abc", platform, key)
+                pre = mock.Mock(get=mock.Mock(return_value=("YouTube", _data())))
+                hook = mock.Mock()
+                with mock.patch.object(save, "analyze_or_raise") as analyze,                         mock.patch.object(save, "_download_stream", side_effect=_fake_download),                         mock.patch.object(save, "_fetch_thumb", return_value=False):
+                    save._run_job(job_id, "https://youtu.be/abc", platform, key, prefetch=pre, on_analyzed=hook)
+                analyze.assert_not_called()                        # dùng bản phân tích có sẵn, không gọi yt-dlp lại
+                hook.assert_called_once()
+                self.assertEqual(lib._jobs[job_id]["status"], "done")
+
+
 class CrawlTest(_LibraryCase):
     PROFILE = {"id": "p1", "name": "Kênh thử", "platform": "YouTube", "url": "https://www.youtube.com/@k"}
 
@@ -195,7 +246,7 @@ class CrawlTest(_LibraryCase):
 
     @staticmethod
     def _finish(status, error=None):
-        def run_job(job_id, url, platform, key, profile_id=None):
+        def run_job(job_id, url, platform, key, profile_id=None, **_ahead):
             lib._jobs[job_id].update(status=status, error=error)
         return run_job
 
@@ -205,6 +256,21 @@ class CrawlTest(_LibraryCase):
         self.assertEqual((c["status"], c["saved"], c["skipped"], c["failed"], c["done"]), ("done", 2, 1, 0, 3))
         self.assertEqual(lib.get_item("old")["profile_id"], "p1")
         remember.assert_called_once_with("p1", 0, 3, exhausted=True)
+
+    def test_next_unsaved_video_is_analysed_ahead(self):
+        self._save_item("old", "youtube:v1")                       # v1 đã có: bản phân tích trước phải nhảy qua nó tới v2
+        seen = []
+
+        def run_job(job_id, url, platform, key, profile_id=None, prefetch=None, on_analyzed=None):
+            seen.append((url, prefetch))
+            on_analyzed()                                          # như _run_job thật: phân tích xong thì bắt đầu video kế
+            lib._jobs[job_id].update(status="done", error=None)
+
+        started = []
+        with mock.patch.object(crawl.Lookahead, "start", lambda self, url: started.append(url)):
+            c, _ = self._run(self._videos(4), run_job)
+        self.assertEqual(c["saved"], 3)
+        self.assertEqual(started, ["https://youtu.be/v2", "https://youtu.be/v3", None])    # v0 → v2 (bỏ v1) → v3 → hết
 
     def test_stops_after_consecutive_failures(self):
         c, remember = self._run(self._videos(8), self._finish("error", "bị chặn"))

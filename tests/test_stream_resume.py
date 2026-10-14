@@ -6,6 +6,7 @@ import os
 import re
 import tempfile
 import threading
+import time
 import unittest
 from unittest import mock
 
@@ -14,17 +15,35 @@ from backend.services import library_save
 DATA = os.urandom(3 * 1024 * 1024 + 12345)   # ~3 MB, không chia hết cho cỡ đoạn
 
 
-def _make_server(mode: str, cut: int = 400_000, cuts_left: int = 6):
-    state = {"cuts_left": cuts_left, "requests": 0, "ranges": []}
+def _make_server(mode: str, cut: int = 400_000, cuts_left: int = 6, delay: float = 0.0):
+    state = {"cuts_left": cuts_left, "requests": 0, "ranges": [], "active": 0, "max_active": 0}
+    lock = threading.Lock()
 
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a):
             pass
 
         def do_GET(self):
-            state["requests"] += 1
+            with lock:
+                state["requests"] += 1
+                state["active"] += 1
+                state["max_active"] = max(state["max_active"], state["active"])
+                n = state["requests"]
+            try:
+                self._serve(n)
+            finally:
+                with lock:
+                    state["active"] -= 1
+
+        def _serve(self, n):
             rng = self.headers.get("Range")
             state["ranges"].append(rng)
+            if delay:
+                time.sleep(delay)                  # giữ yêu cầu đủ lâu để các kết nối song song chồng lên nhau
+            if mode == "forbid-after-first" and n > 1:
+                self.send_response(403)
+                self.end_headers()
+                return
             if mode == "no-range" or not rng:
                 body, status, extra = DATA, 200, {}
             else:
@@ -67,11 +86,11 @@ class StreamResumeTest(unittest.TestCase):
         self._sleep.stop()
         self._tmp.cleanup()
 
-    def _run(self, mode, **kw):
+    def _run(self, mode, connections=1, **kw):
         srv, state = _make_server(mode, **kw)
         try:
             url = f"http://127.0.0.1:{srv.server_address[1]}/v.mp4"
-            size = library_save._download_stream(url, None, self.dest, self.job, 0, 100)
+            size = library_save._download_stream(url, None, self.dest, self.job, 0, 100, connections)
         finally:
             srv.shutdown()
             srv.server_close()
@@ -148,6 +167,44 @@ class StreamResumeTest(unittest.TestCase):
         with mock.patch.object(library_save, "STREAM_CHUNK", 1024 * 1024):
             with self.assertRaises(Exception):
                 self._run("flaky", cut=0, cuts_left=999)
+
+    def _parallel_patches(self):
+        return (mock.patch.object(library_save, "STREAM_CHUNK", 256 * 1024),
+                mock.patch.object(library_save, "STREAM_CHUNK_MAX", 512 * 1024),
+                mock.patch.object(library_save, "PARALLEL_MIN_BYTES", 512 * 1024))
+
+    def test_parallel_download_is_byte_exact_and_really_uses_several_connections(self):
+        a, b, c = self._parallel_patches()
+        with a, b, c:
+            size, state = self._run("clean", connections=4, delay=0.05)
+        self.assertEqual((size, self.dest.read_bytes()), (len(DATA), DATA))
+        self.assertGreaterEqual(state["max_active"], 3)        # bốn dải chạy chồng lên nhau
+        self.assertEqual(self.job["percent"], 99)
+
+    def test_parallel_download_resumes_each_segment_after_cuts(self):
+        a, b, c = self._parallel_patches()
+        with a, b, c:
+            size, state = self._run("flaky", connections=4, cut=60_000, cuts_left=25)
+        self.assertEqual((size, self.dest.read_bytes()), (len(DATA), DATA))
+
+    def test_parallel_failure_of_one_segment_fails_the_download(self):
+        a, b, c = self._parallel_patches()
+        with a, b, c:
+            with self.assertRaises(Exception):
+                self._run("forbid-after-first", connections=4)
+
+    def test_server_without_range_ignores_parallel_and_streams_whole_file(self):
+        a, b, c = self._parallel_patches()
+        with a, b, c:
+            size, state = self._run("no-range", connections=4, cuts_left=0)
+        self.assertEqual((size, self.dest.read_bytes()), (len(DATA), DATA))
+        self.assertEqual(state["requests"], 1)
+
+    def test_single_connection_by_default(self):
+        a, b, c = self._parallel_patches()
+        with a, b, c:
+            size, state = self._run("clean", delay=0.02)
+        self.assertEqual(state["max_active"], 1)
 
     def test_cancel_is_honoured(self):
         self.job["cancel"] = True

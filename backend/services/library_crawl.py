@@ -10,7 +10,7 @@ import time
 from fastapi import HTTPException
 
 from backend.services.library import ACTIVE_STATUSES, _jobs, cancel_job, find_by_key, require_library, tag_profile
-from backend.services.library_save import CRAWL_PAUSE, _check_link, _new_job, _run_job
+from backend.services.library_save import CRAWL_PAUSE, Lookahead, _check_link, _new_job, _run_job
 from backend.services.store import new_id
 
 
@@ -41,6 +41,19 @@ def _log(c: dict, title: str, status: str, error: str | None = None) -> None:
         del c["log"][: len(c["log"]) - LOG_MAX]
 
 
+def _next_to_save(videos: list, after: int) -> str | None:
+    """Link của video kế tiếp thật sự sẽ được lưu (hợp lệ và chưa có trong Kho) để phân tích trước; None nếu hết."""
+    for v in videos[after + 1:]:
+        url = v.get("url") or ""
+        try:
+            _, key = _check_link(url)
+        except HTTPException:
+            continue
+        if not find_by_key(key):
+            return url
+    return None
+
+
 def _run_crawl(crawl_id: str, profile: dict) -> None:
     from backend.services.profiles import list_profile_videos   # nhập muộn: tránh phụ thuộc vòng
 
@@ -57,7 +70,8 @@ def _run_crawl(crawl_id: str, profile: dict) -> None:
             c["status"] = "done"
             return
         streak = 0
-        for v in videos:
+        ahead = Lookahead()
+        for i, v in enumerate(videos):
             if c["cancel"]:
                 c["status"] = "cancelled"
                 return
@@ -82,7 +96,9 @@ def _run_crawl(crawl_id: str, profile: dict) -> None:
             job_id, reused = _new_job(url, platform, key)
             c["job_id"] = job_id
             if not reused:
-                _run_job(job_id, url, platform, key, profile["id"])   # chạy ngay trong luồng crawl: lần lượt từng video
+                nxt = _next_to_save(videos, i)
+                _run_job(job_id, url, platform, key, profile["id"],   # chạy ngay trong luồng crawl: lần lượt từng video
+                         prefetch=ahead.take(url), on_analyzed=lambda nxt=nxt: ahead.start(nxt))
             else:                                           # đang được lưu ở nơi khác: chờ xong
                 while _jobs.get(job_id, {}).get("status") in ACTIVE_STATUSES and not c["cancel"]:
                     time.sleep(1)

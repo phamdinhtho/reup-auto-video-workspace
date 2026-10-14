@@ -13,8 +13,8 @@ DATA_DIR = Path(os.environ.get("DATA_DIR") or ROOT / "data")
 MAX_HEIGHT_LIMIT = 1080
 
 
-def _env_fps(name: str) -> int:
-    """Mức fps tối đa từ biến môi trường: số nguyên dương, 0 (hoặc bỏ trống/sai) là không giới hạn."""
+def _env_int(name: str) -> int:
+    """Số nguyên không âm từ biến môi trường; bỏ trống hoặc sai thì 0."""
     try:
         return max(0, int(os.environ.get(name) or 0))
     except ValueError:
@@ -23,8 +23,11 @@ def _env_fps(name: str) -> int:
 
 # Tốc độ khung hình tối đa (fps) khi chọn bản để tải: MAX_FPS cho tab Tải video/Quy trình, LIBRARY_MAX_FPS riêng cho
 # việc lưu vào Kho. Chỉ là mức ưu tiên: không có bản nào đủ thấp thì lấy bản tốt nhất còn lại và báo `fps_over`.
-MAX_FPS = _env_fps("MAX_FPS")
-LIBRARY_MAX_FPS = _env_fps("LIBRARY_MAX_FPS")
+MAX_FPS = _env_int("MAX_FPS")
+LIBRARY_MAX_FPS = _env_int("LIBRARY_MAX_FPS")
+# Số kết nối song song cho MỘT video khi lưu vào Kho (1 = như cũ). Chỉ có tác dụng với file lớn và nền tảng không bị phạt
+# vì nhiều kết nối; Bilibili luôn dùng 1. Đã đo trên CDN thử: 4 kết nối nhanh gấp ~2,4 lần một kết nối.
+LIBRARY_CONNECTIONS = max(1, min(8, _env_int("LIBRARY_CONNECTIONS")))
 
 BILIBILI_UA = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
