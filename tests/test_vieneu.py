@@ -92,6 +92,30 @@ class CatalogTest(VieneuEnv):
             self.assertEqual(dub._pick_voice(edge, "vi-VN", "Female"), "vi-VN-HoaiMyNeural")  # tắt VieNeu thì về edge-tts
             self.assertFalse(dub._voice_ok(edge, "vi", "vieneu:Trúc Ly"))
 
+    def test_danh_sach_giong_danh_dau_giong_mac_dinh(self):
+        """/api/dub/voices ghi `default` cho đúng giọng mà tác vụ sẽ dùng khi không chọn riêng (giao diện ghi tên giọng đó)."""
+        from backend.routes import dub as route
+        edge = [{"ShortName": "vi-VN-HoaiMyNeural", "Locale": "vi-VN", "Gender": "Female"},
+                {"ShortName": "vi-VN-NamMinhNeural", "Locale": "vi-VN", "Gender": "Male"},
+                {"ShortName": "en-US-AvaNeural", "Locale": "en-US", "Gender": "Female"},
+                {"ShortName": "en-US-AndrewNeural", "Locale": "en-US", "Gender": "Male"},
+                {"ShortName": "en-US-BrianNeural", "Locale": "en-US", "Gender": "Male"}]
+
+        async def fake_list():
+            return edge
+
+        def defaults(data, lang):
+            return {v["gender"]: v["name"] for v in data[lang] if v["default"]}
+
+        with mock.patch.object(route, "_list_voices", fake_list), mock.patch.object(route, "_tts_installed", lambda: True):
+            data = asyncio.run(route.api_dub_voices())
+            self.assertEqual(defaults(data, "vi"), {"Female": "vieneu:Trúc Ly", "Male": "vieneu:Adam bựa"})
+            self.assertEqual(defaults(data, "en"), {"Female": "en-US-AvaNeural", "Male": "en-US-AndrewNeural"})
+            self.assertEqual([v["name"] for v in data["vi"]][:3], ["vieneu:Trúc Ly", "vieneu:Adam bựa", "vieneu:Thiện Minh"])
+            with mock.patch.dict(os.environ, {"VIENEU": "0"}):               # tắt VieNeu: mặc định về edge-tts
+                data = asyncio.run(route.api_dub_voices())
+                self.assertEqual(defaults(data, "vi"), {"Female": "vi-VN-HoaiMyNeural", "Male": "vi-VN-NamMinhNeural"})
+
     def test_nhan_hien_thi(self):
         self.assertEqual(dub._voice_label("vieneu:Trúc Ly"), "Trúc Ly")
         self.assertEqual(dub._voice_label("vi-VN-HoaiMyNeural"), "HoaiMy")

@@ -840,8 +840,13 @@ dialog#typed-confirm { width: min(520px, calc(100% - 32px)); }
 .flow-badge[data-state="done"] { background: color-mix(in srgb, var(--success) 16%, transparent); color: var(--success); border-color: transparent; }
 .flow-badge[data-state="error"] { background: var(--error-bg); color: var(--error-text); border-color: transparent; }
 .set-voices { display: flex; flex-direction: column; gap: 8px; }
-.set-voice { display: grid; grid-template-columns: 150px 1fr auto; gap: 8px; align-items: center; }
+.set-voice { display: grid; grid-template-columns: 110px 1fr; gap: 8px; align-items: center; }
 .set-voice select { min-width: 0; width: 100%; }
+.vpicks { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.vpick { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; min-width: 0; }
+.vpick.tagged { grid-template-columns: 30px 1fr auto; }
+.vpick-g { font-size: 12.5px; font-weight: 650; color: var(--muted); }
+.wf-voices { margin-top: -4px; }
 .set-voice .btn[aria-busy="true"] .ico { animation: icon-pulse 1s ease-in-out infinite; }
 #set-gender + * { margin-top: 0; }
 
@@ -893,8 +898,7 @@ body:has(dialog[open]) #toast { top: 8px; }
   .input-row > .btn { flex: 1; }
   .input-row > .input-wrap, .input-row > .text-input { flex: 1 1 100%; }
   .stats { grid-template-columns: 1fr 1fr; }
-  .set-voice { grid-template-columns: 1fr auto; }
-  .set-voice > span { grid-column: 1 / -1; }
+  .set-voice { grid-template-columns: 1fr; }
   .grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
   .input-wrap input { padding-right: 96px; }
   .ed-export .e-field:first-child { flex: 1 1 100%; }

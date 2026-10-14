@@ -3,10 +3,11 @@
 // Ảnh chụp các lựa chọn hiện tại: form Quy trình 1 + phần liên quan trong Cài đặt (giọng, tốc độ, kiểu phụ đề...)
 function wfAutoOptions() {
   const render = $("wf-render").checked;
+  const gender = document.querySelector('input[name="wf-gender"]:checked').value;
   return {
     langs: [...$("wf-langs").querySelectorAll("input:checked")].map((i) => i.value),
-    gender: document.querySelector('input[name="wf-gender"]:checked').value,
-    voices: Object.keys(settings.voices).length ? { ...settings.voices } : null,
+    gender,
+    voices: settingsVoices(gender),
     rate: settings.rate,
     render,
     export_srt: $("wf-srt").checked,

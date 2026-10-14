@@ -82,7 +82,7 @@
       <label class="e-field">Tốc độ đọc <b id="set-rate-l">0%</b>
         <input id="set-rate" type="range" min="-30" max="30" step="5" value="0" autocomplete="off">
       </label>
-      <div class="hint">Chọn giọng riêng cho từng ngôn ngữ (bỏ trống thì tự chọn theo giọng nữ/nam), bấm loa để nghe thử câu mẫu.</div>
+      <div class="hint">Chọn sẵn giọng nữ và giọng nam cho từng ngôn ngữ (để "Mặc định" thì dùng giọng được ghi tên), bấm loa để nghe thử câu mẫu. Nữ hay nam dùng cho video là theo lựa chọn ở trên.</div>
       <div id="set-voices" class="set-voices"></div>
       <button id="set-voices-more" class="btn secondary small" type="button" aria-expanded="false" hidden></button>
       <div id="set-voices-note" class="hint"></div>

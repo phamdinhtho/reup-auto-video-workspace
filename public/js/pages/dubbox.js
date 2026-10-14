@@ -130,7 +130,7 @@ async function startDub() {
     const sourceLang = (tr.lang || "").split("-")[0] || null;
     const pj = await libraryProcess(item.id, {
       options: {
-        langs, gender: $("dub-gender").value, voices: Object.keys(settings.voices).length ? { ...settings.voices } : null,
+        langs, gender: $("dub-gender").value, voices: settingsVoices($("dub-gender").value),
         rate: settings.rate, render, export_srt: true, burn_subs: render && $("dub-burn").checked, srt_facebook: settings.fbSrt,
         sub_style: subStyleBody(), genre: settings.genre || null, style_note: settings.styleNote || null,
         orig_volume: settings.origVol, duck: settings.duck,

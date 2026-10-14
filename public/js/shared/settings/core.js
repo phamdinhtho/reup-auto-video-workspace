@@ -2,18 +2,29 @@
 
 /* ----- Cài đặt (giọng đọc, giá trị mặc định): lưu ở localStorage, áp dụng cho toàn trang ----- */
 const SETTINGS_KEY = "clipnest-settings";
-const SETTINGS_DEFAULT = { gender: "Male", rate: 15, voices: {}, langs: ["vi", "en", "es", "pt", "id", "fr", "ar", "hi", "th"], render: true, burn: false, srt: true, fbSrt: false, genre: "", styleNote: "", musicVol: 0.25, origVol: 0, duck: true, review: false,
+// voiceBy = giọng đã chọn theo giới tính rồi ngôn ngữ ({Female: {vi: "vieneu:Trúc Ly"}, Male: {...}}); bỏ trống thì dùng giọng mặc định của server.
+// voices là kiểu cũ (một giọng cho cả nữ lẫn nam), tự chuyển sang voiceBy khi danh sách giọng được tải (migrateLegacyVoices).
+const SETTINGS_DEFAULT = { gender: "Male", rate: 15, voices: {}, voiceBy: { Female: {}, Male: {} }, langs: ["vi", "en", "es", "pt", "id", "fr", "ar", "hi", "th"], render: true, burn: false, srt: true, fbSrt: false, genre: "", styleNote: "", musicVol: 0.25, origVol: 0, duck: true, review: false,
   subStyle: { font: "Arial", size: 5.5, color: "#FFFFFF", outlineColor: "#000000", outline: 2, box: false, boxColor: "#000000", boxOpacity: 0.6, bold: true, position: "bottom", margin: 6 } };
 const SUB_FONTS = ["Arial", "Arial Black", "Verdana", "Tahoma", "Georgia", "Times New Roman", "Trebuchet MS"];   // khớp FONT_FILES ở backend/services/burnsub.py
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
 function clampNum(v, lo, hi, d) { return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d; }
+function cleanVoiceBy(src) {
+  const out = { Female: {}, Male: {} };
+  for (const g of ["Female", "Male"]) {
+    const m = src && typeof src === "object" ? src[g] : null;
+    if (m && typeof m === "object") for (const [k, v] of Object.entries(m)) if (typeof v === "string" && v.length <= 80) out[g][k] = v;
+  }
+  return out;
+}
 function loadSettings() {
   let o = {};
   try { o = JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {}; } catch {}
-  const s = { ...SETTINGS_DEFAULT, voices: {}, langs: [...SETTINGS_DEFAULT.langs], subStyle: { ...SETTINGS_DEFAULT.subStyle } };
+  const s = { ...SETTINGS_DEFAULT, voices: {}, voiceBy: cleanVoiceBy(null), langs: [...SETTINGS_DEFAULT.langs], subStyle: { ...SETTINGS_DEFAULT.subStyle } };
   if (o.gender === "Female" || o.gender === "Male") s.gender = o.gender;
   if (Number.isFinite(o.rate)) s.rate = Math.max(-30, Math.min(30, Math.round(o.rate)));
   if (o.voices && typeof o.voices === "object") for (const [k, v] of Object.entries(o.voices)) if (typeof v === "string") s.voices[k] = v;
+  s.voiceBy = cleanVoiceBy(o.voiceBy);
   if (Array.isArray(o.langs) && o.langs.length) { const ok = o.langs.filter((l) => typeof l === "string" && l in LANG_FLAGS && !["yue", "pl", "nl", "ms"].includes(l)); if (ok.length) s.langs = ok; }
   if (typeof o.render === "boolean") s.render = o.render;
   if (typeof o.burn === "boolean") s.burn = o.burn;
@@ -42,9 +53,18 @@ function loadSettings() {
   return s;
 }
 const settings = loadSettings();
-function saveSettings() {
+// Chỉ ghi ra localStorage (không đụng form): dùng khi đổi giọng để không đặt lại ô Nữ/Nam của form Quy trình
+function storeSettings() {
   try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch {}
+}
+function saveSettings() {
+  storeSettings();
   applySettings();
+}
+// Giọng gửi lên server cho một giới tính ({mã ngôn ngữ: tên giọng}); null khi để server tự chọn giọng mặc định
+function settingsVoices(gender) {
+  const m = { ...settings.voices, ...(settings.voiceBy[gender] || {}) };
+  return Object.keys(m).length ? m : null;
 }
 
 // Đưa giá trị cài đặt vào các biểu mẫu có trên trang (quy trình 1 ở trang Quy trình, khung lồng tiếng ở trang Tải video)
@@ -63,5 +83,6 @@ function applySettings() {
     let n = 0;                                                    // khung lồng tiếng chỉ cho tối đa 6 ngôn ngữ
     for (const cb of $("dub-langs").querySelectorAll("input")) cb.checked = settings.langs.includes(cb.value) && ++n <= 6;
   }
+  if (typeof wfRenderVoices === "function") wfRenderVoices();      // giọng theo giới tính/ngôn ngữ ở form Quy trình
 }
 

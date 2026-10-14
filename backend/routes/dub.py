@@ -47,6 +47,11 @@ async def api_dub_voices():
         out[lang] = [{"name": v["ShortName"], "locale": v["Locale"], "gender": v["Gender"]}
                      for v in voices if v["Locale"].split("-")[0] == prefix]
     out["vi"] = vieneu.catalog() + out.get("vi", [])         # giọng VieNeu đứng đầu danh sách tiếng Việt
+    for lang, (_, locale, _, _) in DUB_LANGS.items():
+        # `default`: giọng mà tác vụ lồng tiếng dùng khi người dùng không chọn riêng (cùng _pick_voice), để giao diện ghi tên
+        picked = {g: _pick_voice(voices, locale, g) for g in ("Female", "Male")}
+        for v in out[lang]:
+            v["default"] = picked.get(v["gender"]) == v["name"]
     return out
 
 

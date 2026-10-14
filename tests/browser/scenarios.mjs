@@ -130,8 +130,18 @@ const flow = {
         return n;`)],
     ["form-after-inputs", run(`const f = $('wf-form'); return { state: formState(f), visible: vis(f) };`)],
     ["auto-options", run(`const o = wfAutoOptions(); return { keys: Object.keys(o).sort(), hash: h(JSON.stringify(o)) };`)],
+    // Giọng đọc theo ngôn ngữ đã chọn (pages/flow/voices.js): hiện tên giọng mặc định, chọn giọng khác thì lưu theo giới tính và gửi đi
+    ["voice-pickers", run(`const sel = () => document.querySelector('#wf-voices select'); const J = (x) => JSON.parse(JSON.stringify(x));
+        const out = { shown: !$('wf-voices').hidden, rows: document.querySelectorAll('#wf-voices .set-voice').length, more: $('wf-voices-more').textContent.trim(),
+          gender: document.querySelector('input[name=wf-gender]:checked').value, aria: sel().getAttribute('aria-label'), auto: sel().options[0].textContent, n: sel().options.length };
+        sel().value = sel().options[sel().options.length - 1].value; sel().dispatchEvent(new Event('change', { bubbles: true })); await wait(30);
+        out.picked = J(settings.voiceBy); out.sent = wfAutoOptions().voices;
+        sel().value = ''; sel().dispatchEvent(new Event('change', { bubbles: true })); await wait(30);
+        out.cleared = J(settings.voiceBy); out.sentAfter = wfAutoOptions().voices;
+        document.querySelector('input[name=wf-gender]:not(:checked)').click(); await wait(30);
+        out.otherAria = sel().getAttribute('aria-label'); return out;`)],
     ["functions", run(`const names = ['wfAnalyze','wfRunOne','wfRunQueue','wfRun','renderWfResult','wfMountEditor','wfUnmountEditor','wfOnEdited','wfrRender','wfrAsk',
-        'wfSyncBed','wfAutoOptions','wfAutoLoad','resetWorkflowView','wfLoadHistory','wfOpenJob','wfFollow','initFlowTab','wfqLoad','wfqRender','fmtTime','stepBar'];
+        'wfSyncBed','wfRenderVoices','wfAutoOptions','wfAutoLoad','resetWorkflowView','wfLoadHistory','wfOpenJob','wfFollow','initFlowTab','wfqLoad','wfqRender','fmtTime','stepBar'];
         const out = {}; for (const n of names) out[n] = exists(n); return out;`)],
     ["editor-hooks", run(`return { onEdited: typeof ed.onEdited, isCovered: typeof ed.isCovered, inFlow: ed.inFlow, panel: !!document.getElementById('edit-panel') };`)],
     ["reset-view", run(`resetWorkflowView(); await wait(50); return { busy: wf.busy };`)],
@@ -442,7 +452,7 @@ const settingsDialog = {
         for (const c of cbs.filter((c) => c.checked)) { c.click(); await wait(10); }   // gỡ hết: phải giữ lại ít nhất một
         out.afterAll = settings.langs.slice(); return out;`)],
     ["voices", setRun(`const out = {}; const sels = all('#set-voices select'); out.n = sels.length;
-        if (sels.length) { const s = sels[0]; fire(s, s.options[s.options.length - 1].value, 'change'); await wait(30); out.voices = JSON.parse(JSON.stringify(settings.voices)); }
+        if (sels.length) { const s = sels[0]; fire(s, s.options[s.options.length - 1].value, 'change'); await wait(30); out.voiceBy = JSON.parse(JSON.stringify(settings.voiceBy)); }
         $('set-voices-more').click(); await wait(30); out.fold = { open: voicesOpen, text: $('set-voices-more').textContent.trim() };
         $('set-voices-more').click(); await wait(30); out.fold2 = voicesOpen; return out;`)],
     ["sub-style", setRun(`fire($('ss-size'), '7'); fire($('ss-outline'), '3'); fire($('ss-margin'), '10'); fire($('ss-color'), '#112233'); fire($('ss-outline-color'), '#445566');

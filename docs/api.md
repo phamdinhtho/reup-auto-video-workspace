@@ -54,7 +54,7 @@ Lỗi: `400` link không thuộc nền tảng hỗ trợ, `422` không phân tí
 
 Logo mặc định (chỉ chạy local, lưu ở `data/logo/`): `GET /api/edit/logo` → `{ exists }`; `POST /api/edit/logo?name=logo.png` (body là ảnh, ≤ 10 MB, kiểm tra là ảnh hợp lệ) lưu và thay logo cũ; `DELETE /api/edit/logo`; `GET /api/edit/logo/file` trả ảnh để xem trước; `POST /api/edit/logo/use` đăng ký bản sao làm nguồn `{ kind: "upload", ref: id }` cho `logo.source` của `/api/edit/jobs` (mã hết hạn sau vài giờ nên đăng ký lại mỗi lần xuất).
 
-`GET /api/dub/voices` — các giọng edge-tts gom theo mã ngôn ngữ của dự án: `{ "vi": [{ name, locale, gender, label? }], ... }` (cần mạng; `503` nếu chưa cài edge-tts). Khi đã cấu hình VieNeu (xem [cai-dat.md](cai-dat.md#giọng-vieneu-tiếng-việt-tuỳ-chọn)), danh sách `vi` mở đầu bằng 3 giọng có tên dạng `vieneu:Trúc Ly` kèm `label`. `GET /api/dub/status` có thêm `vieneu` (đã dùng được hay chưa).
+`GET /api/dub/voices` — các giọng edge-tts gom theo mã ngôn ngữ của dự án: `{ "vi": [{ name, locale, gender, label?, default }], ... }` (`default` = giọng được dùng khi không chọn riêng, đúng một giọng cho mỗi giới tính; cần mạng; `503` nếu chưa cài edge-tts). Khi đã cấu hình VieNeu (xem [cai-dat.md](cai-dat.md#giọng-vieneu-tiếng-việt-tuỳ-chọn)), danh sách `vi` mở đầu bằng 3 giọng có tên dạng `vieneu:Trúc Ly` kèm `label`. `GET /api/dub/status` có thêm `vieneu` (đã dùng được hay chưa).
 
 `GET /api/dub/sample?lang=vi&voice=<tên giọng>&gender=Female|Male&rate=0` — trả `audio/mpeg` (edge-tts) hoặc `audio/wav` (VieNeu) đọc một câu mẫu để nghe thử (`voice` bỏ trống thì chọn theo `gender`, tiếng Việt ưu tiên giọng VieNeu khi có; giọng phải thuộc đúng ngôn ngữ, nếu không trả `400`; `rate` trong ±50).
 

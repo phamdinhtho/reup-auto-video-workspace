@@ -55,6 +55,7 @@ async function initFlowTab() {
   wfSyncBed();
   if (wf.result) renderWfResult();
   wfRestore();
+  if (s.enabled && s.tts) loadVoiceCatalog().then(wfRenderVoices);          // tên giọng nữ/nam theo ngôn ngữ đã chọn
 }
 
 // Tắt render thì chỉ xuất mp3 + phụ đề: hiện ghi chú và khoá tuỳ chọn đốt phụ đề (cần dựng lại video)

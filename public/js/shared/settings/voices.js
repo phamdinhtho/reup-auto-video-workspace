@@ -1,10 +1,49 @@
-// Cài đặt: giọng đọc (nghe thử, danh sách theo ngôn ngữ, thu gọn) và danh sách ngôn ngữ lồng tiếng.
-// Giọng đọc từng ngôn ngữ và nghe thử
-const setVoices = { data: null, audio: null, busyBtn: null };
+// Cài đặt: giọng đọc (chọn giọng nữ/nam theo ngôn ngữ, nghe thử, thu gọn) và danh sách ngôn ngữ lồng tiếng.
+// Phần chọn giọng dùng chung với form Quy trình (pages/flow/voices.js): loadVoiceCatalog, buildVoiceRows, foldVoiceRows.
+// Danh sách giọng của server: { vi: [{ name, label?, locale, gender, default }], ... }
+const setVoices = { data: null, loading: null, audio: null, busyBtn: null };
+const GENDER_VI = { Female: "nữ", Male: "nam" };
+
+function voiceName(v) {
+  return v.label || v.name.split("-").slice(2).join("-").replace(/Neural$/, "");
+}
 function voiceLabel(v) {
-  // Giọng VieNeu có sẵn nhãn từ server (tên không theo dạng vi-VN-HoaiMyNeural)
-  const short = v.label || v.name.split("-").slice(2).join("-").replace(/Neural$/, "");
-  return `${short} · ${v.locale} · ${v.gender === "Female" ? "nữ" : "nam"}`;
+  return `${voiceName(v)} · ${v.locale}`;
+}
+// Giọng của một ngôn ngữ theo giới tính; giọng `default` là giọng server sẽ dùng khi không chọn riêng
+function voiceList(lang, gender) {
+  return ((setVoices.data && setVoices.data[lang]) || []).filter((v) => v.gender === gender);
+}
+function voiceDefault(lang, gender) {
+  const list = voiceList(lang, gender);
+  return list.find((v) => v.default) || list[0] || null;
+}
+
+// Giọng lưu kiểu cũ (một giọng cho cả nữ lẫn nam) chuyển sang đúng giới tính của giọng đó; giọng không còn trong danh sách thì bỏ
+function migrateLegacyVoices() {
+  const legacy = Object.entries(settings.voices);
+  if (!legacy.length || !setVoices.data) return;
+  for (const [lang, name] of legacy) {
+    const v = (setVoices.data[lang] || []).find((x) => x.name === name);
+    if (v && v.gender in settings.voiceBy) settings.voiceBy[v.gender][lang] = name;
+  }
+  settings.voices = {};
+  storeSettings();
+}
+
+function loadVoiceCatalog() {
+  if (setVoices.data) return Promise.resolve(setVoices.data);
+  if (!setVoices.loading) {
+    setVoices.loading = fetch("/api/dub/voices")
+      .then((res) => (res.ok ? res.json() : null))
+      .catch(() => null)
+      .then((d) => {
+        setVoices.loading = null;
+        if (d && typeof d === "object") { setVoices.data = d; migrateLegacyVoices(); }
+        return setVoices.data;
+      });
+  }
+  return setVoices.loading;
 }
 
 function stopSample() {
@@ -12,75 +51,112 @@ function stopSample() {
   if (setVoices.busyBtn) { setVoices.busyBtn.removeAttribute("aria-busy"); setVoices.busyBtn = null; }
 }
 
-function playSample(lang, voice, btn) {
+function playSample(lang, voice, btn, gender) {
   stopSample();
-  const params = new URLSearchParams({ lang, voice: voice || "", gender: settings.gender, rate: String(settings.rate) });
+  const params = new URLSearchParams({ lang, voice: voice || "", gender: gender || settings.gender, rate: String(settings.rate) });
   const audio = new Audio(`/api/dub/sample?${params}`);
   setVoices.audio = audio;
   setVoices.busyBtn = btn;
   btn.setAttribute("aria-busy", "true");
   audio.addEventListener("playing", () => btn.removeAttribute("aria-busy"));
   audio.addEventListener("ended", stopSample);
-  audio.addEventListener("error", () => { stopSample(); toast("Không nghe thử được (cần mạng và edge-tts)"); });
+  audio.addEventListener("error", () => { stopSample(); toast("Không nghe thử được (giọng VieNeu cần cấu hình, giọng edge-tts cần mạng)"); });
   audio.play().catch(() => {});
 }
 
-function buildSettingsVoices() {
-  const box = $("set-voices");
+// Sau khi đổi giọng ở một nơi thì dựng lại nơi kia (nơi vừa đổi giữ nguyên để không mất tiêu điểm)
+function refreshVoiceUIs(origin) {
+  if (origin !== "settings") buildSettingsVoices();
+  if (origin !== "flow" && typeof wfRenderVoices === "function") wfRenderVoices();
+}
+
+// Một ô chọn giọng (nữ hoặc nam) của một ngôn ngữ, kèm nút nghe thử. Bỏ trống = giọng mặc định (ghi rõ tên).
+function buildVoicePicker(lang, langName, gender, origin) {
+  const wrap = document.createElement("div");
+  wrap.className = "vpick";
+  const sel = document.createElement("select");
+  sel.setAttribute("aria-label", `Giọng ${GENDER_VI[gender]} · ${langName}`);
+  sel.autocomplete = "off";
+  const def = voiceDefault(lang, gender);
+  const auto = document.createElement("option");
+  auto.value = "";
+  auto.textContent = def ? `Mặc định · ${voiceName(def)}` : "Tự chọn";
+  sel.appendChild(auto);
+  for (const v of voiceList(lang, gender)) {
+    const o = document.createElement("option");
+    o.value = v.name;
+    o.textContent = voiceLabel(v);
+    sel.appendChild(o);
+  }
+  const cur = (settings.voiceBy[gender] || {})[lang] || "";
+  sel.value = cur;
+  if (sel.value !== cur) sel.value = "";                         // giọng đã lưu không còn trong danh sách
+  const play = document.createElement("button");
+  play.type = "button";
+  play.className = "btn secondary small";
+  play.setAttribute("aria-label", `Nghe thử giọng ${GENDER_VI[gender]} ${langName}`);
+  play.title = "Nghe thử";
+  const ico = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  ico.setAttribute("class", "ico");
+  ico.setAttribute("viewBox", "0 0 24 24");
+  const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+  use.setAttribute("href", "img/icons.svg?v=4#ui-volume");
+  ico.appendChild(use);
+  play.appendChild(ico);
+  sel.addEventListener("change", () => {
+    const m = settings.voiceBy[gender];
+    if (sel.value) m[lang] = sel.value; else delete m[lang];
+    storeSettings();
+    refreshVoiceUIs(origin);
+  });
+  play.addEventListener("click", () => playSample(lang, sel.value || (def ? def.name : ""), play, gender));
+  wrap.append(sel, play);
+  return wrap;
+}
+
+// Mỗi ngôn ngữ một hàng; mỗi giới tính trong `genders` một ô chọn (có nhãn Nữ/Nam khi hiện cả hai)
+function buildVoiceRows(box, langs, genders, origin) {
   box.textContent = "";
-  const langs = (dub.status && dub.status.languages) || [];
   for (const l of langs) {
     const row = document.createElement("div");
     row.className = "set-voice";
     const name = document.createElement("span");
     name.textContent = langLabel(l.code);
-    const sel = document.createElement("select");
-    sel.setAttribute("aria-label", `Giọng đọc ${l.name}`);
-    const auto = document.createElement("option");
-    auto.value = "";
-    auto.textContent = "Tự chọn theo giọng nữ/nam";
-    sel.appendChild(auto);
-    for (const v of (setVoices.data && setVoices.data[l.code]) || []) {
-      const o = document.createElement("option");
-      o.value = v.name;
-      o.textContent = voiceLabel(v);
-      sel.appendChild(o);
+    const picks = document.createElement("div");
+    picks.className = "vpicks";
+    for (const g of genders) {
+      const p = buildVoicePicker(l.code, l.name, g, origin);
+      if (genders.length > 1) {
+        const tag = document.createElement("span");
+        tag.className = "vpick-g";
+        tag.textContent = g === "Female" ? "Nữ" : "Nam";
+        p.prepend(tag);
+        p.classList.add("tagged");
+      }
+      picks.appendChild(p);
     }
-    sel.value = settings.voices[l.code] || "";
-    if (sel.value !== (settings.voices[l.code] || "")) sel.value = "";
-    const play = document.createElement("button");
-    play.type = "button";
-    play.className = "btn secondary small";
-    play.setAttribute("aria-label", `Nghe thử ${l.name}`);
-    play.title = "Nghe thử";
-    const ico = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    ico.setAttribute("class", "ico");
-    ico.setAttribute("viewBox", "0 0 24 24");
-    const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
-    use.setAttribute("href", "img/icons.svg?v=4#ui-volume");
-    ico.appendChild(use);
-    play.appendChild(ico);
-    sel.addEventListener("change", () => {
-      if (sel.value) settings.voices[l.code] = sel.value; else delete settings.voices[l.code];
-      saveSettings();
-    });
-    play.addEventListener("click", () => playSample(l.code, sel.value, play));
-    row.append(name, sel, play);
+    row.append(name, picks);
     box.appendChild(row);
   }
-  updateVoicesFold();
 }
 
 // Mặc định chỉ hiện 2 ngôn ngữ đầu, bấm "Xem thêm" để mở hết
 const VOICES_FOLDED = 2;
+function foldVoiceRows(box, btn, open) {
+  const rows = [...box.children];
+  rows.forEach((r, i) => { r.hidden = !open && i >= VOICES_FOLDED; });
+  btn.hidden = box.hidden || rows.length <= VOICES_FOLDED;
+  btn.textContent = open ? "Thu gọn" : `Xem thêm (${rows.length - VOICES_FOLDED} ngôn ngữ)`;
+  btn.setAttribute("aria-expanded", String(open));
+}
+
 let voicesOpen = false;
+function buildSettingsVoices() {
+  buildVoiceRows($("set-voices"), (dub.status && dub.status.languages) || [], ["Female", "Male"], "settings");
+  updateVoicesFold();
+}
 function updateVoicesFold() {
-  const rows = [...$("set-voices").children];
-  rows.forEach((r, i) => { r.hidden = !voicesOpen && i >= VOICES_FOLDED; });
-  const btn = $("set-voices-more");
-  btn.hidden = $("set-voices").hidden || rows.length <= VOICES_FOLDED;
-  btn.textContent = voicesOpen ? "Thu gọn" : `Xem thêm (${rows.length - VOICES_FOLDED} ngôn ngữ)`;
-  btn.setAttribute("aria-expanded", String(voicesOpen));
+  foldVoiceRows($("set-voices"), $("set-voices-more"), voicesOpen);
 }
 $("set-voices-more").addEventListener("click", () => { voicesOpen = !voicesOpen; updateVoicesFold(); });
 

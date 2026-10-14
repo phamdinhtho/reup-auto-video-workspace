@@ -28,13 +28,10 @@ async function openSettings() {
   updateVoicesFold();
   if (ready && !setVoices.data) {
     $("set-voices-note").textContent = "Đang tải danh sách giọng...";
-    try {
-      const res = await fetch("/api/dub/voices");
-      if (!res.ok) throw new Error();
-      setVoices.data = await res.json();
+    if (await loadVoiceCatalog()) {
       $("set-voices-note").textContent = "";
       buildSettingsVoices();
-    } catch {
+    } else {
       $("set-voices-note").textContent = "Không tải được danh sách giọng (cần mạng). Vẫn nghe thử được giọng tự chọn.";
     }
   }

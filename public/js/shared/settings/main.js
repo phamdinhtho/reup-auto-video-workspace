@@ -16,7 +16,7 @@ $("set-srt").addEventListener("change", () => { settings.srt = $("set-srt").chec
 $("set-fbsrt").addEventListener("change", () => { settings.fbSrt = $("set-fbsrt").checked; saveSettings(); });
 $("set-burn").addEventListener("change", () => { settings.burn = $("set-burn").checked; saveSettings(); });
 $("set-reset").addEventListener("click", () => {
-  Object.assign(settings, SETTINGS_DEFAULT, { voices: {}, langs: [...SETTINGS_DEFAULT.langs], subStyle: { ...SETTINGS_DEFAULT.subStyle } });
+  Object.assign(settings, SETTINGS_DEFAULT, { voices: {}, voiceBy: cleanVoiceBy(null), langs: [...SETTINGS_DEFAULT.langs], subStyle: { ...SETTINGS_DEFAULT.subStyle } });
   saveSettings();
   syncSettingsForm();
   toast("✓ Đã đặt lại mặc định");
