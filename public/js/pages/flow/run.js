@@ -35,6 +35,31 @@ function wfLibraryAnalysis(q) {
            duration: q.duration || null, thumbnail: q.has_thumb ? `/api/library/${encodeURIComponent(q.id)}/thumb` : "", proxy_url: "", split: null };
 }
 
+// Lấy lời bằng Meta AI, bật mặc định nên phải có đường lui: Meta AI lỗi, hoặc đứng yên quá WF_META_STALL_MS (cửa sổ Meta
+// treo, mất kết nối) thì tự dừng và chuyển sang nhận dạng giọng nói tại máy. Người dùng bấm Huỷ thì dừng hẳn.
+const WF_META_STALL_MS = 240000;
+async function wfMetaWithFallback(item, a, hooks) {
+  let stalled = false, last = Date.now(), lastKey = "";
+  const watched = {
+    ...hooks,
+    set: (t, p) => { const k = `${t}|${p}`; if (k !== lastKey) { lastKey = k; last = Date.now(); } hooks.set(t, p); },
+  };
+  const dog = setInterval(() => {
+    if (!wf.sttJobId || Date.now() - last < WF_META_STALL_MS) return;
+    stalled = true;
+    fetch(`/api/edit/jobs/${wf.sttJobId}`, { method: "DELETE" }).catch(() => {});   // dừng tác vụ Meta đang treo
+  }, 5000);
+  try {
+    return await libraryMeta(item.id, { lang: wfMetaLang(a.platform) }, watched);
+  } catch (e) {
+    if (wf.cancelled) throw e;
+    toast(stalled ? "Meta AI không phản hồi, chuyển sang nhận dạng giọng nói tại máy" : `Meta AI lỗi (${e.message}), chuyển sang nhận dạng giọng nói tại máy`);
+    return libraryTranscript(item.id, { srcLang: $("wf-src-lang").value || null }, hooks);
+  } finally {
+    clearInterval(dog);
+  }
+}
+
 const WF_CUES_BY = { saved: "bản đã lưu", subtitles: "phụ đề có sẵn", asr: "nhận dạng giọng nói", ocr: "chữ in trên hình", meta: "Meta AI nghe video" };
 
 // Đọc chữ trên hình thay cho nghe giọng: chỉ khi đã tick "có phụ đề in trên hình" và "lấy lời từ chữ in trên hình"
@@ -108,11 +133,7 @@ async function wfRunOne(src) {
     const td = useOcr
       ? await libraryOcr(item.id, { position: (item.hard_subs && item.hard_sub_pos) || $("wf-ocr-pos").value, lang: wfOcrLang(a.platform) }, hooks)
       : useMeta
-      ? await libraryMeta(item.id, { lang: wfMetaLang(a.platform) }, hooks).catch((e) => {
-          if (wf.cancelled) throw e;
-          toast(`Meta AI lỗi (${e.message}), chuyển sang nhận dạng giọng nói tại máy`);   // bật mặc định nên phải có đường lui
-          return libraryTranscript(item.id, { srcLang: $("wf-src-lang").value || null }, hooks);
-        })
+      ? await wfMetaWithFallback(item, a, hooks)
       : await libraryTranscript(item.id, { srcLang: $("wf-src-lang").value || null }, hooks);
     let cues = td.cues;
     const cuesLang = (td.lang || "").split("-")[0] || null;
