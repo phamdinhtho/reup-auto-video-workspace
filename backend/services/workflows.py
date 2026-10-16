@@ -26,6 +26,7 @@ from backend.schemas import DubJob, EditSource, WorkflowOptions
 from backend.services import library as lib
 from backend.services import library_crawl
 from backend.services import dub
+from backend.services import estimate
 from backend.services import pipeline
 from backend.services import studio
 from backend.services import thumbvi
@@ -222,8 +223,10 @@ def _transcribe_item(item_id: str, audio_path: str, lang: str | None, run: dict 
         job = {"dir": work, "cancel": bool(run and run["cancel"]), "stage": None, "percent": 0.0}
         if run is not None:
             run["pre_job"] = job
+    t0 = time.time()
     try:
         found, cues = _transcribe(job, audio_path, 0.0, 100.0, lang)
+        estimate.record("asr", (lib.get_item(item_id) or {}).get("duration"), time.time() - t0)
     finally:
         if own:
             if run is not None:
@@ -412,6 +415,9 @@ def _mark_job_result(item_id: str, opts: WorkflowOptions, job: dict) -> None:
     """Ghi các công đoạn mà tác vụ lồng tiếng đã làm xong hay làm hỏng."""
     jid = job.get("id")
     if job["status"] == "done":
+        # Thời gian thật của tác vụ (dịch + đọc + dựng) để lần sau ước tính đúng
+        estimate.record("job", (lib.get_item(item_id) or {}).get("duration"), time.time() - (job.get("created") or time.time()),
+                        len(opts.langs or []) or 1)
         _mark(item_id, opts, "success", ("translate", "voice", "render", "qc"), job_id=jid)
         edit_error = (job.get("result") or {}).get("edit_error")
         if edit_error:                                           # chỉnh sửa tự động lỗi: thành phẩm giữ bản chưa chỉnh sửa

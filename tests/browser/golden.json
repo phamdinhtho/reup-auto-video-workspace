@@ -760,6 +760,7 @@
         "WFQ_FILTERS",
         "WFQ_LABELS",
         "WF_CUES_BY",
+        "WF_EST_DELAY",
         "WF_JOB_KEY",
         "WF_THUMB_STEP",
         "WGSLLanguageFeatures",
@@ -1044,6 +1045,9 @@
         "wfDropJobUrl",
         "wfEditSlot",
         "wfEndNote",
+        "wfEst",
+        "wfEstText",
+        "wfEstimate",
         "wfFindDuplicates",
         "wfFollow",
         "wfHidePreview",
@@ -1316,6 +1320,7 @@
         "wf-auto-note",
         "wf-auto-save",
         "wf-auto-target",
+        "wf-bar-est",
         "wf-bar-note",
         "wf-burn",
         "wf-burn-note",
@@ -1399,7 +1404,7 @@
         "wfr-title",
         "wfr-undo"
       ],
-      "elements": 1185,
+      "elements": 1187,
       "buttons": 70,
       "title": "Quy trình · AutoReup"
     },
@@ -6079,6 +6084,13 @@
         },
         "errors": []
       },
+      "estimate": {
+        "value": {
+          "withQueue": "Ước tính ≈ 41 phút cho 5 video × 9 ngôn ngữ, nhận dạng giọng nói ~2 phút (ước tính ban đầu, chính xác hơn sau vài lần chạy).",
+          "afterLang": "Ước tính ≈ 41 phút cho 5 video × 9 ngôn ngữ, nhận dạng giọng nói ~2 phút (ước tính ban đầu, chính xác hơn sau vài lần chạy)."
+        },
+        "errors": []
+      },
       "search": {
         "value": {
           "a": 5,
@@ -6091,7 +6103,8 @@
       "clear": {
         "value": {
           "selected": 0,
-          "label": "Chạy quy trình"
+          "label": "Chạy quy trình",
+          "est": ""
         },
         "errors": []
       },

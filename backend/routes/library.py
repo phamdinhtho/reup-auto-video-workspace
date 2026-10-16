@@ -9,8 +9,10 @@ from fastapi.responses import FileResponse
 
 from backend.config import ROOT
 from backend.schemas import (
-    LibraryBatch, LibraryCheck, LibraryCrawl, LibraryJoin, LibraryProcess, LibrarySave, LibrarySplit, LibraryTranscript,
+    LibraryBatch, LibraryCheck, LibraryCrawl, LibraryEstimate, LibraryJoin, LibraryProcess, LibrarySave, LibrarySplit,
+    LibraryTranscript,
 )
+from backend.services import estimate
 from backend.services import library as lib
 from backend.services import library_crawl as crawl
 from backend.services import library_save as save
@@ -76,6 +78,13 @@ async def api_library_split(req: LibrarySplit):
 async def api_library_join(req: LibraryJoin):
     """Nối các video trong kho theo thứ tự gửi lên thành một video; lưu ngược vào kho."""
     return await run_in_threadpool(mediatools.start_join, req.item_ids, req.name or "")
+
+
+@router.post("/api/library/estimate")
+async def api_library_estimate(req: LibraryEstimate):
+    """Ước tính thời gian xử lý các mục Kho đã chọn với `langs` ngôn ngữ (học từ các lần chạy thật trên máy này)."""
+    lib.require_library()
+    return await run_in_threadpool(estimate.predict, req.item_ids, req.langs)
 
 
 @router.post("/api/library/check")

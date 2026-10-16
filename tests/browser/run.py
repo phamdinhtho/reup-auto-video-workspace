@@ -27,7 +27,7 @@ SKIP = 3
 
 # biến môi trường của người dùng có thể đổi hành vi server (tắt Kho, đổi thư mục...): bỏ đi để kết quả cố định
 SCRUB = ("DATA_DIR", "LIBRARY", "LIBRARY_DIR", "EDIT_DIR", "EDITOR", "PROFILES_FILE", "SCHEDULE_FILE", "WORKFLOWS_FILE",
-         "STUDIO_FILE", "STUDIO_URL", "PROXY_DOWNLOAD", "COOKIES_FROM_BROWSER")
+         "STUDIO_FILE", "STUDIO_URL", "PROXY_DOWNLOAD", "COOKIES_FROM_BROWSER", "TIMINGS_FILE")
 
 
 def free_port() -> int:

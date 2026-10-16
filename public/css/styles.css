@@ -1489,3 +1489,8 @@ body[data-page="flow"] .act { bottom: 88px; }
 .ov-attn-item span { grid-column: 1; color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
 .ov-attn-item .btn { grid-column: 2; grid-row: 1 / span 2; white-space: nowrap; }
 @media (max-width: 560px) { .ov-attn-item { grid-template-columns: minmax(0, 1fr); } .ov-attn-item .btn { grid-column: 1; grid-row: auto; justify-self: start; } }
+
+/* Thanh chạy của tab Quy trình: ghi chú + dòng ước tính thời gian xếp dọc */
+.wf-runbar-text { flex: 1 1 260px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.wf-runbar-text .hint { flex: none; }
+.wf-runbar-text .hint:empty { display: none; }

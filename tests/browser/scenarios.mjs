@@ -111,12 +111,16 @@ const flow = {
     ["filters", run(`const out = {}; for (const r of [...document.querySelectorAll('#wfq-state input')]) { r.click(); await wait(20); out[r.value] = document.querySelectorAll('#wfq-list .wfq-row').length; } return out;`)],
     ["pick-all", run(`document.querySelector('#wfq-state input[value=all]').click(); await wait(20); $('wfq-pick').click(); await wait(50);
         return { selected: wfq.selected.size, label: $('wf-run').querySelector('span').textContent, note: $('wf-bar-note').textContent, pending: wfqPending().length };`)],
+    // Dòng ước tính thời gian (pages/flow/estimate.js): hỏi server sau ~300 ms khi đổi lựa chọn; bỏ chọn thì ẩn
+    ["estimate", run(`await wait(900); const withQueue = $('wf-bar-est').textContent;
+        const lang = document.querySelector('#wf-langs input'); lang.click(); await wait(900); const afterLang = $('wf-bar-est').textContent; lang.click(); await wait(100);
+        return { withQueue, afterLang };`)],
     ["search", run(`const q = $('wfq-q'); q.value = 'phở'; q.dispatchEvent(new Event('input', { bubbles: true })); await wait(30);
         const a = document.querySelectorAll('#wfq-list .wfq-row').length; q.value = 'zzzz-khong-co'; q.dispatchEvent(new Event('input', { bubbles: true })); await wait(30);
         const b = document.querySelectorAll('#wfq-list .wfq-row').length; const hint = !!document.querySelector('#wfq-list .hint');
         q.value = ''; q.dispatchEvent(new Event('input', { bubbles: true })); await wait(30);
         return { a, b, hint, back: document.querySelectorAll('#wfq-list .wfq-row').length };`)],
-    ["clear", run(`$('wfq-clear').click(); await wait(30); return { selected: wfq.selected.size, label: $('wf-run').querySelector('span').textContent };`)],
+    ["clear", run(`$('wfq-clear').click(); await wait(30); return { selected: wfq.selected.size, label: $('wf-run').querySelector('span').textContent, est: $('wf-bar-est').textContent };`)],
     ["url-label", run(`const u = $('wf-url'); u.value = 'https://youtu.be/abc'; u.dispatchEvent(new Event('input', { bubbles: true })); await wait(20);
         const t = $('wf-bar-note').textContent; u.value = ''; u.dispatchEvent(new Event('input', { bubbles: true })); return t;`)],
     // Link do "mở lại quy trình cũ" điền sẵn không được đè hàng đợi: chọn video trong Kho thì ô link cũ bị bỏ, chạy hàng đợi

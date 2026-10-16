@@ -62,6 +62,11 @@ class LibraryCheck(BaseModel):
     urls: list[str] = Field(max_length=100)
 
 
+class LibraryEstimate(BaseModel):
+    item_ids: list[str] = Field(max_length=500)
+    langs: int = Field(1, ge=1, le=16)
+
+
 class TranslateRequest(BaseModel):
     texts: list[str]
     target: str = Field("vi", pattern=r"^[A-Za-z]{2,3}(-[A-Za-z]{2,4})?$")
