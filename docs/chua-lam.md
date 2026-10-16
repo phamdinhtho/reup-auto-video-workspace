@@ -53,7 +53,7 @@ Thay vì chạy OCR tại máy (nặng với phần cứng cũ), lấy các khun
 - Chữ trả về vẫn phải qua bước duyệt phụ đề gốc (có thể sai chữ, thiếu dòng), và hạn mức/lịch sử tài khoản chat sẽ đầy nếu chạy hàng loạt.
 - Không giả UA hay che dấu hiệu tự động hoá để vượt chặn (đã chốt khi làm DeepSeek/Gemini web).
 
-Cách này bỏ được rào cản phần cứng, nên hướng cũ "chạy tại máy" chỉ còn là phương án dự phòng. Chưa làm; chờ người dùng bảo.
+**Đã chốt (16/10/2026): chỉ dùng DeepSeek** (Gemini chỉ để tạo ảnh bìa). **Đã làm cơ chế dán ảnh và đọc chữ:** `webchat.ask(..., images=[...])` dán từng ảnh vào ô chat bằng sự kiện `paste` rồi chờ trang tải xong (hết vòng tròn tiến độ trong ô ảnh), `webchat.ocr_images(images)` trả mỗi ảnh một chuỗi (nhiều dòng nối " / ", rỗng nếu không có chữ). Đã chạy thật: 3 ảnh (chữ Trung hai dòng, một dòng, ảnh trống) đọc đúng trong 8,8 giây. **Chưa làm:** lấy mẫu khung hình, cắt vùng phụ đề, ghép ảnh lưới, gộp thành dòng phụ đề có mốc thời gian, nối vào bước duyệt phụ đề; chờ người dùng bảo.
 
 ## Các việc còn lại khác
 

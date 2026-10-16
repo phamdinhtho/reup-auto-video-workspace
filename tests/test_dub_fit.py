@@ -101,11 +101,16 @@ class ShortenTextsTest(unittest.TestCase):
         self.assertIn("max_chars", seen["system"])
         self.assertEqual(seen["items"][0], {"text": "một dòng rất dài", "max_chars": 8})
 
-    def test_no_ai_means_a_clear_error(self):
-        with mock.patch.object(webchat, "enabled", return_value=False), mock.patch.object(translate, "_claude_cli", return_value=(None, None)), \
-                mock.patch.object(translate, "_ai_config", return_value=None):
-            with self.assertRaises(RuntimeError):
+    def test_only_deepseek_is_used_never_the_other_translators(self):
+        # Quy ước dự án: AI ngoài ảnh bìa là DeepSeek. Có Claude CLI hay API key cũng không rơi sang chúng.
+        with mock.patch.object(webchat, "enabled", return_value=False), mock.patch.object(translate, "_claude_cli", return_value=("claude", None)), \
+                mock.patch.object(translate, "_ai_config", return_value={"model": "m", "base": "b", "key": "k"}), \
+                mock.patch.object(translate, "_translate_claude") as cli, mock.patch.object(translate, "_translate_ai") as api:
+            with self.assertRaises(RuntimeError) as cm:
                 translate.shorten_texts([{"text": "a", "max_chars": 3}], "vi")
+        self.assertIn("DeepSeek", str(cm.exception))
+        cli.assert_not_called()
+        api.assert_not_called()
 
 
 @unittest.skipUnless(HAVE_FFMPEG, "cần ffmpeg và ffprobe")
@@ -124,7 +129,7 @@ class DubFitEndToEndTest(DubEnvCase):
                 out.append(str(path))
             on_progress(1.0)
             return out
-        self._more = [mock.patch.object(dub, "_tts_all", tts), mock.patch.object(dub, "current_engine", lambda: "webchat")]
+        self._more = [mock.patch.object(dub, "_tts_all", tts), mock.patch.object(webchat, "enabled", lambda: True)]
         for p in self._more:
             p.start()
 
@@ -167,9 +172,9 @@ class DubFitEndToEndTest(DubEnvCase):
         self.assertTrue(any("không rút gọn được" in w and "hết lượt AI" in w for w in job["result"]["warnings"]))
         self.assertEqual(self.tts_calls, [2])
 
-    def test_google_translate_is_never_asked_to_shorten(self):
+    def test_without_deepseek_the_fit_step_is_skipped_silently(self):
         shorten = mock.Mock()
-        with mock.patch.object(dub, "shorten_texts", shorten), mock.patch.object(dub, "current_engine", lambda: "google"):
+        with mock.patch.object(dub, "shorten_texts", shorten), mock.patch.object(webchat, "enabled", lambda: False):
             job = self._run()
         self.assertEqual(job["status"], "done", job.get("error"))
         shorten.assert_not_called()

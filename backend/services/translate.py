@@ -604,14 +604,14 @@ def translate_status() -> dict:
     return {"mode": mode, "warning": warning, "genres": genre_list(), "current_name": engine_name(chain["current"]), **chain}
 
 
-def _translate_claude(binary: str, texts: list, target: str, genre=None, note=None, system: str | None = None) -> list:
-    """Dịch cả lô qua `claude -p`: tắt công cụ, không lưu phiên, chạy ở thư mục tạm. `system` thay lời dặn mặc định (rút gọn dòng)."""
+def _translate_claude(binary: str, texts: list, target: str, genre=None, note=None) -> list:
+    """Dịch cả lô qua `claude -p`: tắt công cụ, không lưu phiên, chạy ở thư mục tạm."""
     try:
         proc = subprocess.run(
             [
                 binary, "-p", "--model", os.environ.get("TRANSLATE_CLAUDE_MODEL", "haiku"),
                 "--tools", "", "--no-session-persistence", "--setting-sources", "",
-                "--system-prompt", system or _ai_instruction(target, genre, note),
+                "--system-prompt", _ai_instruction(target, genre, note),
             ],
             input=json.dumps(texts, ensure_ascii=False),
             capture_output=True, text=True, timeout=90, cwd=tempfile.gettempdir(),
@@ -629,8 +629,7 @@ def _translate_claude(binary: str, texts: list, target: str, genre=None, note=No
         raise RuntimeError("Claude CLI trả về kết quả sai định dạng.")
 
 
-# Trang chat dựng markdown: ép mảng JSON nằm trong một khối mã để ký tự như * _ # không bị biến đổi
-WEB_FORMAT_NOTE = " Put the JSON array inside a single ```json code block and write nothing outside the code block."
+WEB_FORMAT_NOTE = webchat.WEB_FORMAT_NOTE      # định nghĩa ở webchat.py (cũng dùng cho đọc chữ trên ảnh)
 
 
 def _translate_web(texts: list, target: str, genre=None, note=None, system: str | None = None) -> list:
@@ -661,13 +660,13 @@ def test_webchat() -> dict:
             "ms": int((time.perf_counter() - t0) * 1000)}
 
 
-def _translate_ai(ydl, cfg: dict, texts: list, target: str, genre=None, note=None, system: str | None = None) -> list:
+def _translate_ai(ydl, cfg: dict, texts: list, target: str, genre=None, note=None) -> list:
     """Dịch cả lô bằng một lời gọi AI; ném lỗi nếu kết quả không đúng định dạng."""
     payload = {
         "model": cfg["model"],
         "temperature": 0,
         "messages": [
-            {"role": "system", "content": system or _ai_instruction(target, genre, note)},
+            {"role": "system", "content": _ai_instruction(target, genre, note)},
             {"role": "user", "content": json.dumps(texts, ensure_ascii=False)},
         ],
     }
@@ -693,22 +692,13 @@ def _shorten_instruction(target: str) -> str:
 
 def shorten_texts(items: list, target: str) -> list:
     """Rút gọn từng dòng cho vừa ngân sách ký tự (dòng đọc dài hơn khoảng thời gian của nó). `items` là [{"text", "max_chars"}].
-    Chỉ dùng trình dịch AI đang bật (web chat, Claude CLI, API key), Google Translate không rút gọn được nên ném RuntimeError.
-    Trả danh sách chữ mới cùng thứ tự; dòng AI trả rỗng hoặc dài hơn bản gốc thì giữ nguyên bản gốc."""
-    web = webchat.enabled()
-    cli, _ = _claude_cli()
-    cfg = _ai_config()
-    if not (web or cli or cfg):
-        raise RuntimeError("Chưa có trình dịch AI để rút gọn dòng.")
+    CHỈ qua DeepSeek (web chat) theo quy ước của dự án: AI làm mọi việc ngoài ảnh bìa đều là DeepSeek (Gemini chỉ tạo ảnh bìa);
+    chưa bật DeepSeek thì ném RuntimeError. Trả danh sách chữ mới cùng thứ tự; dòng AI trả rỗng hoặc dài hơn bản gốc thì giữ
+    nguyên bản gốc."""
+    if not webchat.enabled():
+        raise RuntimeError("Chưa bật DeepSeek (trang AI dịch) để rút gọn dòng.")
     items = [{"text": str(i["text"])[:TRANSLATE_MAX_CHARS], "max_chars": int(i["max_chars"])} for i in items]
-    system = _shorten_instruction(target)
-    if web:
-        out = _translate_web(items, target, system=system)
-    elif cli:
-        out = _translate_claude(cli, items, target, system=system)
-    else:
-        with yt_dlp.YoutubeDL({"quiet": True, "cachedir": False, "socket_timeout": 25}) as ydl:
-            out = _translate_ai(ydl, cfg, items, target, system=system)
+    out = _translate_web(items, target, system=_shorten_instruction(target))
     res = []
     for it, o in zip(items, out):
         new = (o.get("text") or "").strip()

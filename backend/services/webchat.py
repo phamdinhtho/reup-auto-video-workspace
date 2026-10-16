@@ -304,13 +304,74 @@ def _reap_idle() -> None:
                 _browser_lock.release()
 
 
+# Dán ảnh vào ô chat bằng sự kiện paste (không cần chọn file): đã đo trên chat.deepseek.com (16/10/2026), ảnh hiện thành hình
+# thu nhỏ trong ô chat và DeepSeek đọc được cả chữ Trung. Mỗi lần dán một ảnh; trang tải ảnh lên ngay lúc dán.
+# Trang chat dựng markdown: ép mảng JSON nằm trong một khối mã để ký tự như * _ # không bị biến đổi
+WEB_FORMAT_NOTE = " Put the JSON array inside a single ```json code block and write nothing outside the code block."
+
+IMAGES_MAX = 8            # số ảnh tối đa mỗi lần hỏi (giữ thấp để trang tải kịp và câu trả lời không quá dài)
+IMAGE_READY_TIMEOUT = 40  # giây chờ mọi ảnh tải lên xong trước khi gửi
+MAX_IMAGE_BYTES = 5 * 1024 * 1024
+
+_PASTE_IMAGE_SCRIPT = """(() => {
+  const ed = document.querySelector(__INPUT__);
+  if (!ed) return false;
+  const bin = atob(__DATA__);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const dt = new DataTransfer();
+  dt.items.add(new File([bytes], __NAME__, {type: __MIME__}));
+  ed.focus();
+  ed.dispatchEvent(new ClipboardEvent('paste', {clipboardData: dt, bubbles: true, cancelable: true}));
+  return true;
+})()"""
+
+# Số ảnh đã đính (hình thu nhỏ blob:) và số ảnh còn đang tải: trong lúc tải, ô ảnh có vòng tròn tiến độ (circle), tải xong thì mất
+_IMAGES_STATE_SCRIPT = """(() => {
+  const imgs = [...document.querySelectorAll('img[src^="blob:"]')];
+  const loading = imgs.filter((i) => { const chip = i.parentElement && i.parentElement.parentElement; return chip && chip.querySelector('circle'); }).length;
+  return JSON.stringify({attached: imgs.length, loading: loading});
+})()"""
+
+
+def _image_mime(data: bytes) -> str:
+    return "image/png" if data[:4] == b"\x89PNG" else "image/webp" if data[:4] == b"RIFF" else "image/jpeg"
+
+
+def _attach_images(cdp, sid, images: list) -> None:
+    """Dán từng ảnh vào ô chat rồi chờ trang tải xong tất cả. Lỗi là WebChatError."""
+    import base64
+    if len(images) > IMAGES_MAX:
+        raise WebChatError(f"Chỉ đính được tối đa {IMAGES_MAX} ảnh mỗi lần.")
+    for n, data in enumerate(images, 1):
+        if not isinstance(data, (bytes, bytearray)) or not data or len(data) > MAX_IMAGE_BYTES:
+            raise WebChatError("Ảnh đính kèm rỗng hoặc quá lớn.")
+        script = (_PASTE_IMAGE_SCRIPT.replace("__INPUT__", json.dumps(INPUT_SELECTOR))
+                  .replace("__DATA__", json.dumps(base64.b64encode(bytes(data)).decode()))
+                  .replace("__NAME__", json.dumps(f"khung-{n}.png")).replace("__MIME__", json.dumps(_image_mime(bytes(data)))))
+        if _eval(cdp, sid, script, timeout=30) is not True:
+            raise WebChatError("Không dán được ảnh vào ô chat.")
+        time.sleep(0.3)
+    deadline = time.time() + IMAGE_READY_TIMEOUT
+    while time.time() < deadline:
+        try:
+            st = json.loads(_eval(cdp, sid, _IMAGES_STATE_SCRIPT))
+        except Exception:
+            st = {}
+        if int(st.get("attached") or 0) >= len(images) and not int(st.get("loading") or 0):
+            time.sleep(0.5)                      # để nút gửi kịp bật sau khi tải xong
+            return
+        time.sleep(0.4)
+    raise WebChatError("Trang chưa tải xong ảnh đính kèm (hoặc từ chối ảnh): hãy thử lại sau.")
+
+
 def _press_enter(cdp, sid) -> None:
     key = {"key": "Enter", "code": "Enter", "windowsVirtualKeyCode": 13, "nativeVirtualKeyCode": 13}
     cdp.call("Input.dispatchKeyEvent", {"type": "keyDown", "text": "\r", **key}, session=sid)
     cdp.call("Input.dispatchKeyEvent", {"type": "keyUp", **key}, session=sid)
 
 
-def _ask_locked(prov: dict, prompt: str, done, timeout: float) -> str:
+def _ask_locked(prov: dict, prompt: str, done, timeout: float, images: list | None = None) -> str:
     cdp, sid = _page()
     cdp.call("Page.navigate", {"url": prov["url"]}, session=sid, timeout=PAGE_TIMEOUT)   # trang gốc = cuộc trò chuyện mới
 
@@ -330,6 +391,9 @@ def _ask_locked(prov: dict, prompt: str, done, timeout: float) -> str:
     before = int(st.get("n") or 0)
     if _eval(cdp, sid, _script(_FOCUS_SCRIPT, prov)) is not True:
         raise WebChatError(f"Không đặt được con trỏ vào ô chat của {prov['label']}.")
+    if images:
+        _attach_images(cdp, sid, images)
+        _eval(cdp, sid, _script(_FOCUS_SCRIPT, prov))        # dán ảnh đổi tiêu điểm: đặt lại con trỏ trước khi gõ chữ
     cdp.call("Input.insertText", {"text": prompt}, session=sid, timeout=30)
     _press_enter(cdp, sid)
 
@@ -357,8 +421,9 @@ def _ask_locked(prov: dict, prompt: str, done, timeout: float) -> str:
     raise WebChatError(f"{prov['label']} không phản hồi sau {int(timeout)} giây.")
 
 
-def ask(prompt: str, done, timeout: float = ASK_TIMEOUT) -> str:
-    """Gửi `prompt` vào một cuộc trò chuyện mới và trả chữ của câu trả lời khi `done(chữ)` đúng và chữ đã đứng yên."""
+def ask(prompt: str, done, timeout: float = ASK_TIMEOUT, images: list | None = None) -> str:
+    """Gửi `prompt` (kèm `images`: danh sách byte ảnh PNG/JPEG, tối đa IMAGES_MAX, tuỳ chọn) vào một cuộc trò chuyện mới và trả
+    chữ của câu trả lời khi `done(chữ)` đúng và chữ đã đứng yên."""
     prov = PROVIDERS[provider()]
     with _login_lock:
         if _login["state"] == "waiting":
@@ -366,7 +431,7 @@ def ask(prompt: str, done, timeout: float = ASK_TIMEOUT) -> str:
     if not _browser_lock.acquire(timeout=QUEUE_TIMEOUT):
         raise WebChatError(f"{prov['label']} đang bận với lượt dịch khác, hãy thử lại sau.")
     try:
-        text = _ask_locked(prov, prompt, done, timeout)
+        text = _ask_locked(prov, prompt, done, timeout, images)
         if _session is not None:
             _session["used"] = time.time()
     except WebChatError as e:
@@ -386,6 +451,27 @@ def ask(prompt: str, done, timeout: float = ASK_TIMEOUT) -> str:
         _browser_lock.release()
     _set_last(True)
     return text
+
+
+def ocr_images(images: list, languages: str = "Chinese") -> list:
+    """Đọc chữ in trên từng ảnh bằng DeepSeek (dán ảnh vào một cuộc trò chuyện mới). Trả mỗi ảnh một chuỗi (nhiều dòng chữ nối
+    bằng " / ", rỗng nếu không có chữ), đúng thứ tự ảnh. Không dịch, không mô tả. Lỗi là WebChatError."""
+    n = len(images)
+    if not n:
+        return []
+    prompt = (f"Read ALL the visible text ({languages} subtitles/captions/overlay text) in each of the {n} attached images, in the order "
+              f"they were attached. Do NOT translate, summarize or describe. Reply with ONLY a JSON array of exactly {n} strings, one per "
+              "image in the same order; if an image has several lines of text join them with ' / '; use an empty string when an image "
+              "has no text." + WEB_FORMAT_NOTE)
+
+    def done(answer: str) -> bool:
+        arr = extract_json_array(answer)
+        return arr is not None and len(arr) == n and all(isinstance(x, str) for x in arr)
+    answer = ask(prompt, done, images=images)
+    arr = extract_json_array(answer)
+    if arr is None or len(arr) != n:
+        raise WebChatError("DeepSeek trả về kết quả đọc chữ sai định dạng.")
+    return [str(x).strip() for x in arr]
 
 
 # ---------------------------------------------------------------- đăng nhập

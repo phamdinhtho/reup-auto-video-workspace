@@ -25,6 +25,7 @@ from fastapi import HTTPException
 from backend.services.jobs import EDIT_DIR, FFMPEG, _check_cancel, _edit_jobs, _edit_lock, _edit_uploads, _new_job, _purge_job, _require_editor, _resolve_source, _save_job, _ffmpeg_filters, _ffmpeg_in, _probe, _run_proc, _srt_time
 from backend.services.store import new_id
 from backend.services.stt import WHISPER_BIN, _stt_api_configured, _transcribe, _whisper_model_path
+from backend.services import webchat
 from backend.services.translate import current_engine, engine_name, shorten_texts, translate_texts
 
 
@@ -260,9 +261,13 @@ def _slot_limit(cues: list, i: int, total_sec: float) -> float:
 
 
 # Dịch theo ngân sách thời lượng: giọng đọc dài hơn khoảng của dòng thì phải tăng tốc (nghe gấp). Dòng cần tăng tốc quá FIT_ABOVE
-# lần được nhờ AI rút gọn cho vừa (còn cần tăng tối đa ~FIT_TARGET lần) rồi đọc lại riêng các dòng đó. Chỉ khi đang dùng trình
-# dịch AI (Google Translate không rút gọn được); tắt bằng DUB_FIT=0.
+# lần được nhờ AI rút gọn cho vừa (còn cần tăng tối đa ~FIT_TARGET lần) rồi đọc lại riêng các dòng đó. CHỈ qua DeepSeek (quy ước
+# dự án: AI ngoài ảnh bìa là DeepSeek); chưa bật DeepSeek thì bỏ qua bước này. Tắt hẳn bằng DUB_FIT=0.
 FIT_ENABLED = os.environ.get("DUB_FIT", "1") != "0"
+
+
+def _fit_available() -> bool:
+    return FIT_ENABLED and webchat.enabled()
 FIT_ABOVE = 1.3
 FIT_TARGET = 1.15
 FIT_MAX_LINES = 60          # tối đa số dòng rút gọn cho mỗi ngôn ngữ (chặn tốn lượt AI với video dày thoại)
@@ -677,7 +682,7 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                 if failed:
                     with lock:
                         warnings.append(f"{label}: {failed}/{speakable} dòng không đọc được nên bị bỏ trống.")
-                if FIT_ENABLED and not failed and current_engine() != "google":
+                if _fit_available() and not failed:
                     step(lang, f"{label}: đang rút gọn các dòng đọc quá dài", 0.78)
 
                     def redo(pairs: list) -> list:

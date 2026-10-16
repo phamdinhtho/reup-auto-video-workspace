@@ -224,7 +224,14 @@ Gợi ý dọn ở Kho (`services/cleanup.py`, `library.archive_item`) chỉ xo�
 
 ## Giọng khớp thời lượng: rubberband và rút gọn dòng dịch bằng AI (16/10/2026)
 
-Làm theo "gói 3" trong lộ trình: `dub._tempo_filter` dùng `rubberband` (đo trên ffmpeg Gyan full của máy Windows: chạy được, ~129 ms so với 53 ms của `atempo` mỗi dòng 6 giây); `dub._fit_to_slots` + `translate.shorten_texts` nhờ trình dịch AI đang bật rút gọn dòng cần tăng tốc quá 1,3 lần rồi đọc lại riêng dòng đó. Chưa nghe thử chất lượng bằng tai (không đo được bằng máy); công tắc `DUB_FIT=0`, `DUB_STRETCH=atempo` để quay về như cũ.
+Làm theo "gói 3" trong lộ trình: `dub._tempo_filter` dùng `rubberband` (đo trên ffmpeg Gyan full của máy Windows: chạy được, ~129 ms so với 53 ms của `atempo` mỗi dòng 6 giây); `dub._fit_to_slots` + `translate.shorten_texts` nhờ DeepSeek (web chat) rút gọn dòng cần tăng tốc quá 1,3 lần rồi đọc lại riêng dòng đó. Chưa nghe thử chất lượng bằng tai (không đo được bằng máy); công tắc `DUB_FIT=0`, `DUB_STRETCH=atempo` để quay về như cũ.
 
 - **Why:** trần tăng tốc 1,8 lần làm giọng nghe gấp; dịch AI thường dài hơn lời gốc nhất là khi dịch từ tiếng Trung sang Việt.
 - **How to apply:** đổi cách rút gọn thì sửa `_shorten_instruction` (translate.py) và ngưỡng `FIT_ABOVE/FIT_TARGET` (dub.py), không thêm logic vào quy trình. Còn lại của gói 3: tách giọng (`audio-separator`, chưa đo tốc độ). Ý OCR phụ đề cứng qua AI web chat (người dùng đề xuất 16/10/2026) đã ghi ở `docs/chua-lam.md`, chưa làm.
+
+## Quy ước AI: Gemini chỉ tạo ảnh bìa, mọi việc AI khác qua DeepSeek (16/10/2026)
+
+Người dùng chốt: Gemini web (`services/geminiweb.py`) chỉ làm đúng một việc là tạo ảnh bìa; dịch, rút gọn dòng cho vừa thời lượng, đọc chữ trên ảnh (OCR phụ đề cứng) đều qua DeepSeek web chat (`services/webchat.py`). Đã làm theo cho việc mới: `translate.shorten_texts` và bước rút gọn của `dub` chỉ dùng DeepSeek (không rơi sang Claude CLI/API key), `webchat.ask(images=...)` dán ảnh vào ô chat và `webchat.ocr_images` đọc chữ trên ảnh (đã thử thật, đọc đúng chữ Trung).
+
+- **Why:** một tài khoản/một kênh AI cho việc chữ giúp dễ kiểm soát hạn mức và hành vi; Gemini web tốn hạn mức tạo ảnh nên để dành cho ảnh bìa.
+- **How to apply:** việc AI mới đi qua `webchat`, đừng thêm đường Gemini hay API key. Chuỗi dịch cũ (`translator_chain`: DeepSeek → API key → Claude CLI → Google) chưa đổi; hỏi người dùng trước khi bỏ API key/Claude CLI khỏi chuỗi dịch. Cơ chế dán ảnh đã đo: ô `textarea`, dán bằng `ClipboardEvent('paste')` + `DataTransfer`, ảnh hiện thành `img[src^="blob:"]`, đang tải thì ô ảnh có `circle`; DeepSeek hiểu ảnh PNG chữ Trung. Giao diện đổi thì chỉnh `_IMAGES_STATE_SCRIPT`, đừng đoán tiếp.
