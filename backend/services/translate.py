@@ -1,13 +1,9 @@
 """Dịch văn bản theo lô: bộ nhớ đệm, AI tương thích OpenAI nếu cấu hình, mặc định Google Translate."""
 
 from concurrent.futures import ThreadPoolExecutor
-import glob
 import json
 import os
 import re
-import shutil
-import subprocess
-import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -28,10 +24,9 @@ from backend.services.store import write_private
 # chat completions kiểu OpenAI (TRANSLATE_API_BASE, mặc định https://api.openai.com/v1);
 # hoặc nhập key ở hộp Cài đặt (lưu ở data/translate.json, xem save_ai_config; biến môi trường
 # được ưu tiên hơn file). AI lỗi thì quay về Google. Dịch lỗi hẳn thì trả lại nguyên văn.
-# Chạy máy cá nhân mặc định gọi CLI `claude -p` (dùng hạn mức gói Claude Code đang đăng nhập, không
-# phải API key); tắt bằng TRANSLATE_CLAUDE_CLI=0.
 # Công tắc "Dùng để dịch" ở trang AI dịch (services/webchat.py, data/webchat.json) đưa việc dịch qua trang web chat
-# DeepSeek trong một cửa sổ trình duyệt đã đăng nhập, ưu tiên hơn cả Claude CLI và API key; lỗi thì quay về Google.
+# DeepSeek trong một cửa sổ trình duyệt đã đăng nhập, ưu tiên hơn API key; lỗi thì quay về Google.
+# (Đã bỏ dịch bằng Claude CLI theo yêu cầu người dùng 16/10/2026.)
 # Kết quả chỉ nhớ tạm trong bộ nhớ của instance.
 TRANSLATE_MAX_ITEMS = 30
 
@@ -477,50 +472,13 @@ def _ai_error_message(e: Exception) -> str:
     return "Không kết nối được tới nhà cung cấp AI (kiểm tra mạng)."
 
 
-def _find_claude() -> str | None:
-    """CLAUDE_BIN, rồi PATH, rồi bản đi kèm extension VS Code (mới nhất)."""
-    custom = os.environ.get("CLAUDE_BIN")
-    if custom:
-        return custom
-    found = shutil.which("claude")
-    if found:
-        return found
-    pattern = os.path.expanduser("~/.vscode*/extensions/anthropic.claude-code-*/resources/native-binary/claude")
-    return max(glob.glob(pattern), key=os.path.getmtime, default=None)
-
-
-def _claude_cli() -> tuple[str | None, str | None]:
-    """(đường dẫn CLI, lỗi cấu hình). Mặc định bật trên máy cá nhân; tắt bằng TRANSLATE_CLAUDE_CLI=0,
-    nhường cho API key nếu đã cấu hình mà không ép TRANSLATE_CLAUDE_CLI=1."""
-    flag = os.environ.get("TRANSLATE_CLAUDE_CLI")
-    if flag == "0":
-        return None, None
-    if flag != "1" and (webchat.enabled() or _ai_config()):
-        return None, None
-    binary = _find_claude()
-    if not binary:
-        return None, "Không tìm thấy lệnh claude. Cài Claude Code hoặc đặt CLAUDE_BIN là đường dẫn tới file claude."
-    if not (os.path.isfile(binary) and os.access(binary, os.X_OK)):
-        return None, f"CLAUDE_BIN không dùng được (không có file hoặc không chạy được): {binary}"
-    return binary, None
-
-
-def _claude_available() -> bool:
-    """CLI dùng được trên máy này (không xét việc đang bị DeepSeek web/API key nhường chỗ)."""
-    if os.environ.get("TRANSLATE_CLAUDE_CLI") == "0":
-        return False
-    binary = _find_claude()
-    return bool(binary and os.path.isfile(binary) and os.access(binary, os.X_OK))
-
-
 def translator_chain() -> dict:
     """Các trình dịch theo thứ tự ưu tiên thật của translate_texts, và cái đang được dùng.
     Mỗi mục: id, label, state (active = đang dùng; ready = sẵn sàng nhưng đang nhường; off = không dùng được),
     note, switch ({on, can} nếu có công tắc). Lỗi dịch chỉ làm lượt đó rơi xuống Google, không đổi thứ tự."""
     web = webchat.enabled()
     cfg = _ai_config()
-    cli, _cli_error = _claude_cli()
-    current = "webchat" if web else "claude-cli" if cli else "api" if cfg else "google"
+    current = "webchat" if web else "api" if cfg else "google"
 
     store = _load_store()
     env = bool(os.environ.get("TRANSLATE_API_KEY") and os.environ.get("TRANSLATE_MODEL"))
@@ -541,24 +499,12 @@ def translator_chain() -> dict:
         api_note = "Key đang dùng chưa chọn model hoặc thiếu địa chỉ API."
 
     wc = webchat.status()
-    flag = os.environ.get("TRANSLATE_CLAUDE_CLI")
-    cli_ready = _claude_available()
-    if flag == "0":
-        cli_note = "Đã tắt bằng TRANSLATE_CLAUDE_CLI=0."
-    elif not cli_ready:
-        cli_note = "Không tìm thấy lệnh claude trên máy."
-    elif current in ("webchat", "api"):
-        cli_note = "Chỉ dùng khi không bật DeepSeek web và không có key API."
-    else:
-        cli_note = ""
     rows = [
         {"id": "webchat", "label": f"{wc['label']} qua trang web chat", "ready": web,
          "note": "" if web else ("Đang tắt." if wc["logged_in_at"] else "Chưa đăng nhập."),
          "switch": {"on": web, "can": bool(wc["logged_in_at"])}},
         {"id": "api", "label": api_label, "ready": cfg is not None, "note": api_note,
          "switch": {"on": store["enabled"], "can": bool(env or store["keys"])}},
-        {"id": "claude-cli", "label": "Claude CLI (gói đang đăng nhập trên máy)", "ready": cli_ready,
-         "note": cli_note, "switch": None},
         {"id": "google", "label": "Google Translate (dịch sát chữ)", "ready": True,
          "note": "Dự phòng khi trình dịch ở trên lỗi hoặc đang tắt.", "switch": None},
     ]
@@ -573,17 +519,14 @@ def translator_chain() -> dict:
 
 
 def current_engine() -> str:
-    """Trình dịch mà translate_texts sẽ thử đầu tiên: webchat, claude-cli, api hoặc google."""
-    cli, _cli_error = _claude_cli()
-    return "webchat" if webchat.enabled() else "claude-cli" if cli else "api" if _ai_config() else "google"
+    """Trình dịch mà translate_texts sẽ thử đầu tiên: webchat, api hoặc google."""
+    return "webchat" if webchat.enabled() else "api" if _ai_config() else "google"
 
 
 def engine_name(engine: str) -> str:
     """Tên hiển thị của một trình dịch (id lấy từ current_engine / report["engine"] của translate_texts)."""
     if engine == "webchat":
         return f"{webchat.status()['label']} (web chat)"
-    if engine == "claude-cli":
-        return "Claude CLI"
     if engine == "api":
         cfg = _ai_config()
         return f"AI {cfg['model']} (API key)" if cfg else "AI (API key)"
@@ -594,39 +537,13 @@ def engine_name(engine: str) -> str:
 
 def translate_status() -> dict:
     """Chế độ dịch đang dùng và cảnh báo (nếu có) để giao diện hiển thị."""
-    cli, cli_error = _claude_cli()
     web = webchat.enabled()
-    mode = "webchat" if web else "claude-cli" if (cli or cli_error) else "api" if _ai_config() else "google"
-    warning = cli_error or _ai_error
+    mode = "webchat" if web else "api" if _ai_config() else "google"
+    warning = _ai_error
     if warning:
         warning += " Đang dùng Google Translate (dịch sát chữ)."
     chain = translator_chain()
     return {"mode": mode, "warning": warning, "genres": genre_list(), "current_name": engine_name(chain["current"]), **chain}
-
-
-def _translate_claude(binary: str, texts: list, target: str, genre=None, note=None) -> list:
-    """Dịch cả lô qua `claude -p`: tắt công cụ, không lưu phiên, chạy ở thư mục tạm."""
-    try:
-        proc = subprocess.run(
-            [
-                binary, "-p", "--model", os.environ.get("TRANSLATE_CLAUDE_MODEL", "haiku"),
-                "--tools", "", "--no-session-persistence", "--setting-sources", "",
-                "--system-prompt", _ai_instruction(target, genre, note),
-            ],
-            input=json.dumps(texts, ensure_ascii=False),
-            capture_output=True, text=True, timeout=90, cwd=tempfile.gettempdir(),
-        )
-    except subprocess.TimeoutExpired:
-        raise RuntimeError("Claude CLI không phản hồi sau 90 giây.")
-    except OSError:
-        raise RuntimeError(f"Không chạy được Claude CLI: {binary}")
-    if proc.returncode != 0:
-        # Lỗi thường gặp nhất là hết phiên đăng nhập; không đưa nội dung stderr lên giao diện
-        raise RuntimeError("Claude CLI báo lỗi (có thể chưa đăng nhập: chạy `claude` trong terminal để đăng nhập, hoặc đã hết hạn mức).")
-    try:
-        return _parse_ai(proc.stdout, texts)
-    except Exception:
-        raise RuntimeError("Claude CLI trả về kết quả sai định dạng.")
 
 
 WEB_FORMAT_NOTE = webchat.WEB_FORMAT_NOTE      # định nghĩa ở webchat.py (cũng dùng cho đọc chữ trên ảnh)
@@ -708,7 +625,7 @@ def shorten_texts(items: list, target: str) -> list:
 
 def translate_texts(texts: list, target: str, genre=None, note=None, report: dict | None = None) -> list:
     """Dịch theo lô. genre (mã trong GENRES) và note (ghi chú riêng) chỉ ảnh hưởng khi dịch bằng AI.
-    `report` (tuỳ chọn) được điền để người gọi biết trình dịch THẬT SỰ dùng: `engine` (webchat, claude-cli, api, google,
+    `report` (tuỳ chọn) được điền để người gọi biết trình dịch THẬT SỰ dùng: `engine` (webchat, api, google,
     hoặc cache khi mọi dòng đã có sẵn), `fallback` và `error` khi AI lỗi nên phải rơi về Google Translate."""
     texts = [t.strip()[:TRANSLATE_MAX_CHARS] for t in texts]
     style = _style_key(genre, note)
@@ -723,17 +640,14 @@ def translate_texts(texts: list, target: str, genre=None, note=None, report: dic
         todo = [i for i, r in enumerate(results) if r is None]
         global _ai_error
         web = webchat.enabled()
-        cli, cli_error = _claude_cli()
         cfg = _ai_config()
         if report is not None:
-            report["engine"] = ("webchat" if web else "claude-cli" if cli else "api" if cfg else "google") if todo else "cache"
-        if todo and (web or cli or cfg):
+            report["engine"] = ("webchat" if web else "api" if cfg else "google") if todo else "cache"
+        if todo and (web or cfg):
             try:
                 batch = [texts[i] for i in todo]
                 if web:
                     ai = _translate_web(batch, target, genre, note)
-                elif cli:
-                    ai = _translate_claude(cli, batch, target, genre, note)
                 else:
                     ai = _translate_ai(ydl, cfg, batch, target, genre, note)
                 _ai_error = None
@@ -744,7 +658,7 @@ def translate_texts(texts: list, target: str, genre=None, note=None, report: dic
                     _translate_cache[(target, style, texts[i])] = r
             except Exception as e:
                 # báo lên giao diện, rồi quay về Google Translate bên dưới
-                _ai_error = str(e) if (web or cli) else _ai_error_message(e)
+                _ai_error = str(e) if web else _ai_error_message(e)
                 if report is not None:
                     report["fallback"] = True
                     report["error"] = _ai_error

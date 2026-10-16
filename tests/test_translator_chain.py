@@ -23,12 +23,11 @@ class ChainTest(unittest.TestCase):
         self.patches = [
             mock.patch.object(tr, "AI_FILE", root / "translate.json"),
             mock.patch.object(webchat, "CONFIG_FILE", root / "webchat.json"),
-            mock.patch.object(tr, "_find_claude", return_value=None),   # mặc định máy không có Claude CLI
             mock.patch.dict(os.environ, {}, clear=False),
         ]
         for p in self.patches:
             p.start()
-        for name in ("TRANSLATE_API_KEY", "TRANSLATE_MODEL", "TRANSLATE_API_BASE", "TRANSLATE_CLAUDE_CLI"):
+        for name in ("TRANSLATE_API_KEY", "TRANSLATE_MODEL", "TRANSLATE_API_BASE"):
             os.environ.pop(name, None)
         tr._ai_error = None
         tr._translate_cache.clear()
@@ -43,9 +42,9 @@ class ChainTest(unittest.TestCase):
         c = tr.translator_chain()
         return c["current"], {i["id"]: i for i in c["chain"]}
 
-    def test_order_is_webchat_api_cli_google(self):
+    def test_order_is_webchat_api_google(self):
         c = tr.translator_chain()
-        self.assertEqual([i["id"] for i in c["chain"]], ["webchat", "api", "claude-cli", "google"])
+        self.assertEqual([i["id"] for i in c["chain"]], ["webchat", "api", "google"])
 
     def test_nothing_configured_uses_google(self):
         current, by = self.states()
@@ -153,14 +152,12 @@ class ChainTest(unittest.TestCase):
         self.assertEqual(by["webchat"]["state"], "active")
         self.assertEqual(by["api"]["state"], "ready")     # sẵn sàng nhưng đang nhường
 
-    def test_claude_cli_is_used_only_without_api_key(self):
-        with mock.patch.object(tr, "_find_claude", return_value=sys.executable):
-            self.assertEqual(tr.translator_chain()["current"], "claude-cli")
-            tr.add_ai_key("gemini", SECRET, "m", None, None)
-            current, by = self.states()
-        self.assertEqual(current, "api")
-        self.assertEqual(by["claude-cli"]["state"], "ready")
-        self.assertIn("Chỉ dùng khi", by["claude-cli"]["note"])
+    def test_claude_cli_is_gone_from_the_chain(self):
+        self.assertNotIn("claude-cli", [i["id"] for i in tr.translator_chain()["chain"]])
+        self.assertFalse(hasattr(tr, "_claude_cli"))
+        self.assertFalse(hasattr(tr, "_translate_claude"))
+        tr.add_ai_key("gemini", SECRET, "m", None, None)
+        self.assertEqual(tr.translator_chain()["current"], "api")
 
     def test_last_error_is_attached_to_the_active_translator_only(self):
         tr.add_ai_key("gemini", SECRET, "m", None, None)

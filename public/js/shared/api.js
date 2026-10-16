@@ -30,7 +30,7 @@ async function translateTexts(texts) {
   return data.translations;
 }
 
-// Cảnh báo khi AI dịch (Claude CLI hoặc API key) không chạy được và đang dùng Google Translate
+// Cảnh báo khi AI dịch (DeepSeek web hoặc API key) không chạy được và đang dùng Google Translate
 function showAiWarning(msg) {
   const el = $("ai-warn");
   if (!el) return;                       // trang không dùng dịch (Tổng quan, Kho, Lịch) không có khung này

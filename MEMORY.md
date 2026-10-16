@@ -9,7 +9,9 @@ Từ 2026-10-04 người dùng nói không deploy Vercel nữa, project chỉ ch
 - **Why:** các ràng buộc serverless (không ffmpeg, giới hạn thời gian, chỉ ghi /tmp) không còn áp dụng, nên có thể dùng giải pháp chỉ chạy local (gọi CLI `claude -p` bằng gói đăng ký, ffmpeg, ghi file cục bộ).
 - **How to apply:** tính năng mới mặc định chạy local, không cần giữ tương thích Vercel hay serverless.
 
-## Dịch bằng Claude CLI
+## Dịch bằng Claude CLI (ĐÃ BỎ 16/10/2026)
+
+Người dùng đã yêu cầu xoá Claude CLI khỏi danh sách trình dịch (mục 3 ở trang AI dịch); `_claude_cli`, `_translate_claude`, `TRANSLATE_CLAUDE_CLI`, `CLAUDE_BIN` không còn. Chuỗi dịch hiện là DeepSeek web → API key → Google. Nội dung bên dưới chỉ còn là lịch sử.
 
 Người dùng muốn dịch tiêu đề/nội dung sang tiếng Việt **tự nhiên**, không sát chữ như Google Translate, và muốn dùng hạn mức gói Claude Code thay vì trừ credit API. Đã làm (commit 43ed739): `translate_texts` gọi `claude -p` mặc định, tự tìm CLI (CLAUDE_BIN → PATH → extension VS Code), lỗi thì hiện banner `#ai-warn` rồi quay về Google.
 
@@ -234,7 +236,7 @@ Làm theo "gói 3" trong lộ trình: `dub._tempo_filter` dùng `rubberband` (đ
 Người dùng chốt: Gemini web (`services/geminiweb.py`) chỉ làm đúng một việc là tạo ảnh bìa; dịch, rút gọn dòng cho vừa thời lượng, đọc chữ trên ảnh (OCR phụ đề cứng) đều qua DeepSeek web chat (`services/webchat.py`). Đã làm theo cho việc mới: `translate.shorten_texts` và bước rút gọn của `dub` chỉ dùng DeepSeek (không rơi sang Claude CLI/API key), `webchat.ask(images=...)` dán ảnh vào ô chat và `webchat.ocr_images` đọc chữ trên ảnh (đã thử thật, đọc đúng chữ Trung).
 
 - **Why:** một tài khoản/một kênh AI cho việc chữ giúp dễ kiểm soát hạn mức và hành vi; Gemini web tốn hạn mức tạo ảnh nên để dành cho ảnh bìa.
-- **How to apply:** việc AI mới đi qua `webchat`, đừng thêm đường Gemini hay API key. Chuỗi dịch cũ (`translator_chain`: DeepSeek → API key → Claude CLI → Google) chưa đổi; hỏi người dùng trước khi bỏ API key/Claude CLI khỏi chuỗi dịch. Cơ chế dán ảnh đã đo: ô `textarea`, dán bằng `ClipboardEvent('paste')` + `DataTransfer`, ảnh hiện thành `img[src^="blob:"]`, đang tải thì ô ảnh có `circle`; DeepSeek hiểu ảnh PNG chữ Trung. Giao diện đổi thì chỉnh `_IMAGES_STATE_SCRIPT`, đừng đoán tiếp.
+- **How to apply:** việc AI mới đi qua `webchat`, đừng thêm đường Gemini hay API key. Chuỗi dịch hiện là `translator_chain`: DeepSeek → API key → Google (Claude CLI đã bỏ 16/10/2026 theo yêu cầu); hỏi người dùng trước khi bỏ nốt API key khỏi chuỗi. Cơ chế dán ảnh đã đo: ô `textarea`, dán bằng `ClipboardEvent('paste')` + `DataTransfer`, ảnh hiện thành `img[src^="blob:"]`, đang tải thì ô ảnh có `circle`; DeepSeek hiểu ảnh PNG chữ Trung. Giao diện đổi thì chỉnh `_IMAGES_STATE_SCRIPT`, đừng đoán tiếp.
 
 ## OCR phụ đề cứng đã làm, qua DeepSeek (16/10/2026)
 

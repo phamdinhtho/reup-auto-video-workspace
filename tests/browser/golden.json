@@ -8083,7 +8083,7 @@
           ],
           "ckNote": "",
           "ai": {
-            "note": "Chưa có key: đang dùng Claude CLI hoặc Google Translate.",
+            "note": "Chưa có key: đang dùng DeepSeek (nếu đã bật) hoặc Google Tra",
             "link": true
           },
           "genres": [

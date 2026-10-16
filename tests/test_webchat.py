@@ -339,18 +339,16 @@ class TranslateRoutingTest(unittest.TestCase):
     def tearDown(self):
         tr._ai_error = None
 
-    def test_enabled_web_chat_replaces_claude_cli(self):
+    def test_enabled_web_chat_is_the_translation_mode(self):
         with mock.patch.object(webchat, "enabled", return_value=True):
-            self.assertEqual(tr._claude_cli(), (None, None))
             self.assertEqual(tr.translate_status()["mode"], "webchat")
 
     def test_translates_through_web_chat(self):
         with mock.patch.object(webchat, "enabled", return_value=True), \
                 mock.patch.object(webchat, "ask", return_value=self.ANSWER) as ask, \
-                mock.patch.object(tr, "_translate_claude") as cli, mock.patch.object(tr, "_translate_one") as google:
+                mock.patch.object(tr, "_translate_one") as google:
             out = tr.translate_texts(["Hello", "Bye"], "vi")
         self.assertEqual([o["text"] for o in out], ["Xin chào", "Tạm biệt"])
-        cli.assert_not_called()
         google.assert_not_called()
         prompt = ask.call_args.args[0]
         self.assertIn("```json", prompt)

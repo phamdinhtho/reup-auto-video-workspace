@@ -24,7 +24,7 @@ function aiSummary(d) {
   if (act && d.enabled === false) return `Đã tắt dịch bằng key (${act.label}); key vẫn được giữ. Bật lại ở trang AI dịch.`;
   if (act) return `Đang dịch bằng AI: ${act.label} · ${act.model || "chưa chọn model"}.`;
   if ((d.keys || []).length) return "Có key đã lưu nhưng chưa chọn key đang dùng.";
-  return "Chưa có key: đang dùng Claude CLI hoặc Google Translate.";
+  return "Chưa có key: đang dùng DeepSeek (nếu đã bật) hoặc Google Translate.";
 }
 
 async function aiLoad() {
