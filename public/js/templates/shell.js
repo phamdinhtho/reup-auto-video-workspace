@@ -72,6 +72,12 @@
     </div>
 
     <section class="set-sec">
+      <h4>Thông báo</h4>
+      <label class="check"><input id="set-notify" type="checkbox" autocomplete="off"> Báo khi quy trình hoặc lưu kênh xong / lỗi</label>
+      <div id="set-notify-note" class="hint"></div>
+    </section>
+
+    <section class="set-sec">
       <h4>Giọng đọc</h4>
       <div class="fgroup"><span class="flabel" id="set-gender-l">Giọng mặc định</span>
         <div id="set-gender" class="seg" role="radiogroup" aria-labelledby="set-gender-l">

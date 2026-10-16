@@ -9,6 +9,7 @@
       "failed": [],
       "api": [
         "GET /api/activity",
+        "GET /api/attention",
         "GET /api/dub/status",
         "GET /api/edit/status",
         "GET /api/library",
@@ -154,6 +155,7 @@
         "NavigatorLogin",
         "NavigatorManagedData",
         "OTPCredential",
+        "OV_ATTN_EVERY",
         "OV_FLOW_TEXT",
         "OV_TOOLS",
         "OrientationSensor",
@@ -289,6 +291,7 @@
         "apiErr",
         "apiPost",
         "applySettings",
+        "autoreupNotify",
         "bindLibraryLinkPanel",
         "bindSubStyleForm",
         "buildSettingsLangs",
@@ -350,6 +353,7 @@
         "ovFlow",
         "ovFocus",
         "ovLoad",
+        "ovLoadAttention",
         "ovLoadStages",
         "ovLoadSystem",
         "ovRow",
@@ -364,6 +368,7 @@
         "queryLocalFonts",
         "refreshLogin",
         "refreshVoiceUIs",
+        "renderAttention",
         "renderCookies",
         "renderCurrent",
         "renderHero",
@@ -425,6 +430,10 @@
         "ck-login-note",
         "ck-note",
         "main-card",
+        "ov-attn",
+        "ov-attn-h",
+        "ov-attn-list",
+        "ov-attn-n",
         "ov-cancel",
         "ov-ch-count",
         "ov-collect-h",
@@ -474,6 +483,8 @@
         "set-langs",
         "set-langs-l",
         "set-note",
+        "set-notify",
+        "set-notify-note",
         "set-rate",
         "set-rate-l",
         "set-render",
@@ -516,8 +527,8 @@
         "top-status",
         "top-status-t"
       ],
-      "elements": 555,
-      "buttons": 13,
+      "elements": 575,
+      "buttons": 14,
       "title": "Tổng quan · AutoReup"
     },
     "flow": {
@@ -823,6 +834,7 @@
         "applyLogoStyle",
         "applySettings",
         "autoLoadLogo",
+        "autoreupNotify",
         "bindLibraryLinkPanel",
         "bindSubStyleForm",
         "buildSettingsLangs",
@@ -1227,6 +1239,8 @@
         "set-langs",
         "set-langs-l",
         "set-note",
+        "set-notify",
+        "set-notify-note",
         "set-rate",
         "set-rate-l",
         "set-render",
@@ -1385,7 +1399,7 @@
         "wfr-title",
         "wfr-undo"
       ],
-      "elements": 1180,
+      "elements": 1185,
       "buttons": 70,
       "title": "Quy trình · AutoReup"
     },
@@ -1670,6 +1684,7 @@
         "apiErr",
         "apiPost",
         "applySettings",
+        "autoreupNotify",
         "bindLibraryLinkPanel",
         "bindSubStyleForm",
         "buildSettingsLangs",
@@ -1862,6 +1877,8 @@
         "set-langs",
         "set-langs-l",
         "set-note",
+        "set-notify",
+        "set-notify-note",
         "set-rate",
         "set-rate-l",
         "set-render",
@@ -1915,7 +1932,7 @@
         "translate-title",
         "url"
       ],
-      "elements": 398,
+      "elements": 403,
       "buttons": 23,
       "title": "Tải video · AutoReup"
     },
@@ -2202,6 +2219,7 @@
         "apiPost",
         "applySettings",
         "applyTitles",
+        "autoreupNotify",
         "bindLibraryLinkPanel",
         "bindSubStyleForm",
         "buildSettingsLangs",
@@ -2420,6 +2438,8 @@
         "set-langs",
         "set-langs-l",
         "set-note",
+        "set-notify",
+        "set-notify-note",
         "set-rate",
         "set-rate-l",
         "set-render",
@@ -2468,7 +2488,7 @@
         "top-status",
         "top-status-t"
       ],
-      "elements": 402,
+      "elements": 407,
       "buttons": 33,
       "title": "Khám phá · AutoReup"
     },
@@ -2756,6 +2776,7 @@
         "apiPost",
         "applySettings",
         "applyTitles",
+        "autoreupNotify",
         "avatarBusy",
         "avatarTried",
         "bindLibraryLinkPanel",
@@ -3008,6 +3029,8 @@
         "set-langs",
         "set-langs-l",
         "set-note",
+        "set-notify",
+        "set-notify-note",
         "set-rate",
         "set-rate-l",
         "set-render",
@@ -3056,7 +3079,7 @@
         "top-status",
         "top-status-t"
       ],
-      "elements": 368,
+      "elements": 373,
       "buttons": 34,
       "title": "Kênh đã lưu · AutoReup"
     },
@@ -3354,6 +3377,7 @@
         "applyLogoStyle",
         "applySettings",
         "autoLoadLogo",
+        "autoreupNotify",
         "bindLibraryLinkPanel",
         "bindSubStyleForm",
         "buildSettingsLangs",
@@ -3666,6 +3690,8 @@
         "set-langs",
         "set-langs-l",
         "set-note",
+        "set-notify",
+        "set-notify-note",
         "set-rate",
         "set-rate-l",
         "set-render",
@@ -3714,7 +3740,7 @@
         "top-status",
         "top-status-t"
       ],
-      "elements": 518,
+      "elements": 523,
       "buttons": 36,
       "title": "Chỉnh sửa video · AutoReup"
     },
@@ -4010,6 +4036,7 @@
         "apiPost",
         "applyLibView",
         "applySettings",
+        "autoreupNotify",
         "bindLibraryLinkPanel",
         "bindSubStyleForm",
         "buildCard",
@@ -4257,6 +4284,8 @@
         "set-langs",
         "set-langs-l",
         "set-note",
+        "set-notify",
+        "set-notify-note",
         "set-rate",
         "set-rate-l",
         "set-render",
@@ -4306,7 +4335,7 @@
         "top-status-t",
         "typed-confirm"
       ],
-      "elements": 567,
+      "elements": 572,
       "buttons": 52,
       "title": "Kho · AutoReup"
     },
@@ -4599,6 +4628,7 @@
         "apiPost",
         "applySettings",
         "autoPatch",
+        "autoreupNotify",
         "bindLibraryLinkPanel",
         "bindSubStyleForm",
         "buildSettingsLangs",
@@ -4795,6 +4825,8 @@
         "set-langs",
         "set-langs-l",
         "set-note",
+        "set-notify",
+        "set-notify-note",
         "set-rate",
         "set-rate-l",
         "set-render",
@@ -4841,7 +4873,7 @@
         "wa-new",
         "wa-warn"
       ],
-      "elements": 335,
+      "elements": 340,
       "buttons": 13,
       "title": "Lịch · AutoReup"
     },
@@ -5158,6 +5190,7 @@
         "apiErr",
         "apiPost",
         "applySettings",
+        "autoreupNotify",
         "bindLibraryLinkPanel",
         "bindSubStyleForm",
         "buildSettingsLangs",
@@ -5320,6 +5353,8 @@
         "set-langs",
         "set-langs-l",
         "set-note",
+        "set-notify",
+        "set-notify-note",
         "set-rate",
         "set-rate-l",
         "set-render",
@@ -5362,7 +5397,7 @@
         "top-status",
         "top-status-t"
       ],
-      "elements": 272,
+      "elements": 277,
       "buttons": 19,
       "title": "AI dịch · AutoReup"
     }
@@ -7184,7 +7219,7 @@
       "open": {
         "value": {
           "open": true,
-          "state": -1686965338,
+          "state": 1703784739,
           "langs": [
             "1 · Tiếng Việt",
             "2 · Tiếng Anh",
@@ -7449,7 +7484,7 @@
             }
           },
           "hash": 1200610600,
-          "form": -1686965338
+          "form": 1703784739
         },
         "errors": []
       },

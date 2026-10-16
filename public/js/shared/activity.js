@@ -23,6 +23,66 @@
   const dismissed = new Set();
   const wasActive = new Set();   // mã việc đã thấy đang chạy: khi xong thì báo một lần
 
+  // ---- thông báo khi xong/lỗi: đổi tiêu đề tab và (nếu người dùng bật ở Cài đặt) thông báo của trình duyệt
+  const NOTIFY_KEY = "autoreup-notify";
+  const baseTitle = document.title;
+  let notifyOn = false;
+  let unseen = null;             // việc xong lúc tab đang ẩn: { n, bad }; xoá khi người dùng quay lại tab
+  let activeCount = 0;
+
+  try { notifyOn = localStorage.getItem(NOTIFY_KEY) === "1"; } catch {}
+
+  function updateTitle() {
+    let prefix = "";
+    if (unseen) prefix = unseen.bad ? `❌ ${unseen.bad} lỗi · ` : "✅ Xong · ";
+    else if (activeCount) prefix = `⏳ ${activeCount} việc · `;
+    document.title = prefix + baseTitle;
+  }
+
+  const canNotify = () => notifyOn && "Notification" in window && Notification.permission === "granted";
+
+  // Một việc vừa xong (bad = có lỗi). Chỉ làm ồn khi người dùng đang ở tab/cửa sổ khác; ở tại tab thì đã có toast.
+  function notifyDone(title, body, bad) {
+    if (!document.hidden) return;
+    unseen = { n: (unseen ? unseen.n : 0) + 1, bad: (unseen ? unseen.bad : 0) + (bad ? 1 : 0) };
+    updateTitle();
+    if (!canNotify()) return;
+    try {
+      const n = new Notification(title, { body: body || "", tag: "autoreup-done", icon: "img/logo.png" });
+      n.onclick = () => { window.focus(); n.close(); };
+    } catch {}
+  }
+  window.autoreupNotify = notifyDone;     // trang Quy trình gọi khi chạy tay xong
+
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && unseen) { unseen = null; updateTitle(); } });
+
+  // Ô bật/tắt trong hộp Cài đặt (có ở mọi trang): bật thì xin quyền ngay trong lần bấm (trình duyệt chỉ cho xin khi có thao tác)
+  function bindNotifySetting() {
+    const box = document.getElementById("set-notify");
+    const note = document.getElementById("set-notify-note");
+    if (!box) return;
+    const sync = () => {
+      const supported = "Notification" in window;
+      box.disabled = !supported;
+      box.checked = supported && notifyOn && Notification.permission === "granted";
+      if (!note) return;
+      note.textContent = !supported ? "Trình duyệt này không hỗ trợ thông báo."
+        : Notification.permission === "denied" ? "Trình duyệt đang chặn thông báo của trang này: mở biểu tượng ổ khoá cạnh địa chỉ để cho phép."
+        : "Chỉ báo khi bạn đang ở tab khác. Tiêu đề tab luôn hiện ⏳ (đang chạy), ✅ (xong), ❌ (có lỗi).";
+    };
+    box.addEventListener("change", async () => {
+      notifyOn = box.checked;
+      if (notifyOn && Notification.permission === "default") {
+        try { await Notification.requestPermission(); } catch {}
+      }
+      if (Notification.permission !== "granted") notifyOn = false;
+      try { localStorage.setItem(NOTIFY_KEY, notifyOn ? "1" : "0"); } catch {}
+      sync();
+    });
+    document.getElementById("settings-btn")?.addEventListener("click", sync);
+    sync();
+  }
+
   try { collapsed = localStorage.getItem(COLLAPSE_KEY) === "1"; } catch {}
   try { for (const id of JSON.parse(sessionStorage.getItem(DISMISS_KEY) || "[]")) dismissed.add(id); } catch {}
 
@@ -82,9 +142,18 @@
       if (t.active) { wasActive.add(t.key); continue; }
       if (!wasActive.has(t.key)) continue;
       wasActive.delete(t.key);
-      if (typeof toast !== "function") continue;
-      if (t.kind === "crawl") toast(`Lưu kênh ${t.c.name || ""}: xong ${t.c.saved} video, bỏ qua ${t.c.skipped}, lỗi ${t.c.failed}`);
-      else if (t.kind === "run") toast(`Quy trình ${t.r.name}: xong ${t.r.ok || 0}, lỗi ${t.r.failed || 0}`);
+      let msg = "", bad = false, head = "";
+      if (t.kind === "crawl") {
+        head = `Lưu kênh ${t.c.name || ""}`;
+        msg = `xong ${t.c.saved} video, bỏ qua ${t.c.skipped}, lỗi ${t.c.failed}`;
+        bad = t.c.status === "error" || t.c.failed > 0;
+      } else if (t.kind === "run") {
+        head = `Quy trình ${t.r.name}`;
+        msg = `xong ${t.r.ok || 0}, lỗi ${t.r.failed || 0}`;
+        bad = !!t.r.failed || !!t.r.error;
+      } else continue;
+      if (typeof toast === "function") toast(`${head}: ${msg}`);
+      notifyDone(`${bad ? "❌" : "✅"} ${head}`, msg, bad);
     }
   }
 
@@ -218,6 +287,8 @@
     if (!root) return;
     const list = tasks();
     announceFinished(list);
+    activeCount = list.filter((t) => t.active).length;
+    updateTitle();
     root.hidden = !list.length;
     if (!list.length) { root.textContent = ""; return; }
     const active = list.filter((t) => t.active);
@@ -305,6 +376,7 @@
 
   function start() {
     build();
+    bindNotifySetting();
     refresh();
     document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
     window.addEventListener("autoreup:activity", refresh);   // các trang báo vừa bắt đầu việc nền để khung hiện ngay

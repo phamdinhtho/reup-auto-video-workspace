@@ -242,6 +242,7 @@ async function wfRunQueue() {
     await wfqLoad();                              // dấu quy trình mới nhất từ server
     if (wf.cancelled || paused) { stopped = true; break; }   // huỷ/tạm dừng: dừng cả hàng đợi
   }
+  if (window.autoreupNotify && !stopped) autoreupNotify(`${ok < todo.length ? "❌" : "✅"} Hàng đợi xong`, `${ok}/${todo.length} video`, ok < todo.length);
   $("wfq-note").textContent = stopped
     ? `Đã dừng hàng đợi: xong ${ok}/${todo.length} video, các video còn lại giữ nguyên để chạy tiếp.`
     : `Hàng đợi xong: ${ok}/${todo.length} video${ok < todo.length ? ", còn lỗi ở các video có ghi chú, bấm chạy lại để thử lại" : ""}. Xem kết quả từng video ở nút bên cạnh hoặc trong Lịch sử quy trình.`;

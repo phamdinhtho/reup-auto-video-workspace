@@ -421,6 +421,50 @@ $("ov-save").addEventListener("click", () => {
   $("ov-link").focus();
 });
 
+// ---------- Cần chú ý: việc cần người để mắt tới (video lỗi/tạm dừng, Studio lỗi, cookie, ổ đĩa) ----------
+const OV_ATTN_EVERY = 30000;   // ms
+
+function renderAttention(d) {
+  const box = $("ov-attn");
+  const list = $("ov-attn-list");
+  list.textContent = "";
+  const entries = (d && d.entries) || [];
+  box.hidden = !entries.length;
+  if (!entries.length) return;
+  $("ov-attn-n").textContent = d.errors ? `${d.errors} lỗi · ${entries.length} mục` : `${entries.length} mục`;
+  for (const e of entries) {
+    const li = document.createElement("li");
+    li.className = "ov-attn-item";
+    li.dataset.level = e.level;
+    li.append(ovText("b", e.title));
+    if (e.detail) li.append(ovText("span", e.detail));
+    if (e.action && (e.href || e.do)) {
+      let act;
+      if (e.href) {
+        act = document.createElement("a");
+        act.href = e.href;
+      } else {
+        act = document.createElement("button");
+        act.type = "button";
+        // Chỉ có một hành động giao diện: mở hộp Cài đặt (nơi nhập/đăng nhập lại cookie)
+        if (e.do === "settings") act.addEventListener("click", () => { const b = $("settings-btn"); if (b) b.click(); });
+      }
+      act.className = "btn secondary small";
+      act.textContent = e.action;
+      li.append(act);
+    }
+    list.appendChild(li);
+  }
+}
+
+async function ovLoadAttention() {
+  const d = await ovFetch("/api/attention");
+  if (d) renderAttention(d);          // lỗi mạng thì giữ nguyên khối đang hiện
+}
+setInterval(() => { if (!document.hidden) ovLoadAttention(); }, OV_ATTN_EVERY);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) ovLoadAttention(); });
+
 webSafeVideo($("ov-preview"));
 ovLoad();
 ovLoadSystem();
+ovLoadAttention();

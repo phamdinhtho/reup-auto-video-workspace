@@ -1475,3 +1475,17 @@ body[data-page="flow"] .act { bottom: 88px; }
 .wf-thumbs img { width: 100%; height: auto; display: block; border-radius: 8px; border: 1px solid var(--border); background: var(--surface-2); }
 .wf-thumbs figcaption { font-size: 13px; color: var(--muted); }
 .wf-thumbs .wf-thumb-acts { margin-top: 0; }
+
+/* ---------- Tổng quan: khối "Cần chú ý" ---------- */
+.ov-attn { margin-bottom: 16px; padding: 14px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); }
+.ov-attn[hidden] { display: none; }
+.ov-attn h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; font-size: 15px; }
+.ov-attn h2 .ico { width: 17px; height: 17px; color: var(--warn-text); }
+.ov-attn h2 small { margin-left: auto; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.ov-attn-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.ov-attn-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 12px; padding: 9px 12px; border-radius: 8px; background: var(--surface); border-left: 3px solid var(--warn-text); }
+.ov-attn-item[data-level="error"] { border-left-color: var(--error-text); }
+.ov-attn-item b { font-size: 13.5px; overflow-wrap: anywhere; }
+.ov-attn-item span { grid-column: 1; color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
+.ov-attn-item .btn { grid-column: 2; grid-row: 1 / span 2; white-space: nowrap; }
+@media (max-width: 560px) { .ov-attn-item { grid-template-columns: minmax(0, 1fr); } .ov-attn-item .btn { grid-column: 1; grid-row: auto; justify-self: start; } }

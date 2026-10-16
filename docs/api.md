@@ -12,6 +12,7 @@ Toàn bộ endpoint do FastAPI phục vụ (xem [../backend/CLAUDE.md](../backen
 | `GET/POST /api/translate/keys`, `PATCH/DELETE /api/translate/keys/{id}`, `POST .../activate`, `POST .../test`, `GET .../models`, `POST /api/translate/models` | Quản lý nhiều API key AI dịch (thêm, sửa, xoá, chọn key đang dùng), dịch thử, và tải danh sách model qua địa chỉ API (không bao giờ trả giá trị key) | [Dịch](tinh-nang.md#dịch-sang-tiếng-việt) |
 | `GET /api/subtitles` | Phụ đề YouTube | [Phụ đề](tinh-nang.md#phụ-đề-và-bản-dịch-tiếng-việt-youtube) |
 | `GET /api/activity` (việc đang chạy nền và kết quả vừa xong, cho khung góc phải dưới) | Khung "Tác vụ nền" ở mọi trang | [Tác vụ nền](tinh-nang.md) |
+| `GET /api/attention` | `{entries[{key, level: error\|warn, title, detail, href, action, do}], errors}`: việc cần người để mắt tới (video xử lý lỗi/tạm dừng, gửi Studio lỗi, cookie hết/sắp hết hạn, lượt chạy quy trình lỗi, ổ đĩa dưới 10 GB). Dữ liệu từ `services/attention.py`, chỉ đọc | Khối "Cần chú ý" ở Tổng quan |
 | `GET/POST/DELETE /api/profiles…`, `POST /api/profiles/resolve` (link video hoặc link kênh → kênh, chưa lưu), `POST /api/profiles/{id}/refresh` (bổ sung avatar/tên còn thiếu) | Kênh đã lưu | [Kênh đã lưu](tinh-nang.md#kênh-đã-lưu-theo-dõi-kênh) |
 | `GET /api/download` | Tải qua server (chỉ chạy local) | [Tải về máy](tinh-nang.md#tải-về-máy-tải-qua-server) |
 | `/api/library…` | Kho lưu file video trên máy (chỉ chạy local) | [Kho](tinh-nang.md#kho-lưu-file-video-trên-máy) |

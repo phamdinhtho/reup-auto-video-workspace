@@ -6,6 +6,7 @@ from fastapi import FastAPI
 
 from backend.routes.activity import router as activity_router
 from backend.routes.analyze import router as analyze_router
+from backend.routes.attention import router as attention_router
 from backend.routes.cookies import router as cookies_router
 from backend.routes.discover import router as discover_router
 from backend.routes.download import router as download_router
@@ -46,6 +47,7 @@ app = FastAPI(lifespan=lifespan)
 
 app.include_router(activity_router)
 app.include_router(analyze_router)
+app.include_router(attention_router)
 app.include_router(cookies_router)
 app.include_router(discover_router)
 app.include_router(download_router)

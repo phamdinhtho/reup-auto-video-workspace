@@ -123,10 +123,12 @@ async function wfRunOne(src) {
     wf.result = st;
     renderWfResult();
     prog.end("Quy trình hoàn tất");
+    if (!src.quiet && window.autoreupNotify) autoreupNotify("✅ Quy trình xong", (wf.info && wf.info.base) || "", false);   // hàng đợi báo một lần ở cuối
     if (!src.quiet && (st.files || []).some((f) => f.key === "video")) await wfOpenEditor();   // tự mở chỉnh sửa
     return { ok: true, jobId: pj.id };
   } catch (e) {
     prog.fail();
+    if (!src.quiet && window.autoreupNotify && e.message !== "Đã huỷ" && e.message !== "Đã tạm dừng") autoreupNotify("❌ Quy trình lỗi", e.message, true);
     const jid = wf.jobId;
     if (step === 3 && jid) {
       wfEndNote(jid, e.message, await wfShowPartial(jid));
