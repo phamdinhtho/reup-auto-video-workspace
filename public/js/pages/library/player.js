@@ -32,15 +32,29 @@ const player = $("lib-player");
 const lpVideo = $("lp-video");
 webSafeVideo(lpVideo);
 
-// Ngôn ngữ nói gắn với video: đặt ở đây thì quy trình dùng luôn, không phân tích lại; chọn "Theo nền tảng" để xoá giá trị riêng
-function lpFillSrcLang(i) {
-  const wrap = $("lp-lang-wrap");
-  wrap.hidden = isProduct(i);
-  const sel = $("lp-src-lang");
+// Thông số của video gốc (ngôn ngữ nói, phụ đề in trên hình): đặt ở đây thì quy trình dùng luôn, không hỏi hay phân tích lại
+async function lpSaveParams(i, patch, sels) {
+  for (const s of sels) s.disabled = true;
+  try {
+    const res = await fetch(`/api/library/${encodeURIComponent(i.id)}/params`, {
+      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch),
+    });
+    const d = await jsonOrEmpty(res);
+    if (!res.ok) throw new Error(typeof d.detail === "string" ? d.detail : "Không lưu được");
+    Object.assign(i, d);                                   // giữ bản trong bộ nhớ khớp với server
+    toast("✓ Đã lưu thông số của video");
+    loadLibrary();
+  } catch (e) {
+    toast(e.message);
+  }
+  for (const s of sels) s.disabled = false;
+}
+
+function lpFillLangSelect(sel, firstLabel) {
   sel.textContent = "";
   const base = document.createElement("option");
   base.value = "";
-  base.textContent = "Theo nền tảng" + (PLATFORM_LANG_HINT[i.platform] ? ` (${PLATFORM_LANG_HINT[i.platform]})` : " (tự nhận diện)");
+  base.textContent = firstLabel;
   sel.appendChild(base);
   for (const [code, name] of Object.entries(SRC_LANG_NAMES)) {
     const o = document.createElement("option");
@@ -48,22 +62,27 @@ function lpFillSrcLang(i) {
     o.textContent = "Tiếng " + name;
     sel.appendChild(o);
   }
+}
+
+function lpFillSrcLang(i) {
+  const product = isProduct(i);
+  $("lp-lang-wrap").hidden = product;
+  $("lp-hs-wrap").hidden = product;
+  if (product) return;
+  const sel = $("lp-src-lang");
+  lpFillLangSelect(sel, "Theo nền tảng" + (PLATFORM_LANG_HINT[i.platform] ? ` (${PLATFORM_LANG_HINT[i.platform]})` : " (tự nhận diện)"));
   sel.value = i.src_lang_by === "set" ? i.src_lang : "";
-  sel.onchange = async () => {
-    sel.disabled = true;
-    try {
-      const res = await fetch(`/api/library/${encodeURIComponent(i.id)}/src-lang`, {
-        method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ src_lang: sel.value || null }),
-      });
-      const d = await jsonOrEmpty(res);
-      if (!res.ok) throw new Error(d.detail || "Không lưu được");
-      toast("✓ Đã lưu ngôn ngữ nói của video");
-      loadLibrary();
-    } catch (e) {
-      toast(e.message);
-    }
-    sel.disabled = false;
-  };
+  sel.onchange = () => lpSaveParams(i, { src_lang: sel.value || null }, [sel]);
+
+  const box = $("lp-hardsub"), lang = $("lp-hs-lang"), pos = $("lp-hs-pos");
+  lpFillLangSelect(lang, "Phụ đề giống tiếng nói");
+  box.checked = !!i.hard_subs;
+  lang.value = i.hard_sub_lang || "";
+  pos.value = i.hard_sub_pos || "bottom";
+  $("lp-hs-sub").hidden = !box.checked;
+  box.onchange = () => { $("lp-hs-sub").hidden = !box.checked; lpSaveParams(i, { hard_subs: box.checked }, [box, lang, pos]); };
+  lang.onchange = () => lpSaveParams(i, { hard_sub_lang: lang.value || null }, [lang]);
+  pos.onchange = () => lpSaveParams(i, { hard_sub_pos: pos.value }, [pos]);
 }
 const PLATFORM_LANG_HINT = { Douyin: "Trung", Bilibili: "Trung", YouTube: "Việt", Facebook: "Việt" };
 

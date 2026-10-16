@@ -383,6 +383,14 @@ class LibrarySrcLang(BaseModel):
     src_lang: str | None = Field(None, pattern=r"^[A-Za-z]{2,3}(-[A-Za-z]{2,4})?$")
 
 
+class LibraryParams(BaseModel):
+    """Thông số mô tả video gốc trong Kho (chỉ các trường gửi lên mới đổi; rỗng/null/false = xoá, về mặc định)."""
+    src_lang: str | None = Field(None, pattern=r"^[A-Za-z]{2,3}(-[A-Za-z]{2,4})?$")
+    hard_subs: bool | None = None
+    hard_sub_lang: str | None = Field(None, pattern=r"^[A-Za-z]{2,3}(-[A-Za-z]{2,4})?$")
+    hard_sub_pos: Literal["bottom", "middle", "top"] | None = None
+
+
 class LibraryProcess(BaseModel):
     """Chạy ngay một mục Kho (nút chạy tay ở tab Quy trình): cùng bộ tuỳ chọn và cùng quy tắc với quy trình theo lịch."""
     options: WorkflowOptions

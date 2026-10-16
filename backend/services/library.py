@@ -788,6 +788,33 @@ def set_src_lang(item_id: str, lang: str | None) -> bool:
         return True
 
 
+VIDEO_PARAMS = ("src_lang", "hard_subs", "hard_sub_lang", "hard_sub_pos")   # thông số mô tả chính video gốc
+
+
+def set_video_params(item_id: str, patch: dict) -> bool:
+    """Đặt các thông số mô tả video gốc (VIDEO_PARAMS); giá trị rỗng/None/False = xoá, quay về mặc định. Quy trình dùng luôn
+    các thông số này nên không phải hỏi hay phân tích lại ở tab Quy trình."""
+    if not LIBRARY_ENABLED:
+        return False
+    with _index_lock:
+        items = _load_index()
+        item = next((i for i in items if i.get("id") == item_id), None)
+        if not item:
+            return False
+        for k, v in patch.items():
+            if k not in VIDEO_PARAMS:
+                continue
+            if v in (None, "", False):
+                item.pop(k, None)
+            else:
+                item[k] = v
+        if not item.get("hard_subs"):                    # không có phụ đề in trên hình thì bỏ luôn ngôn ngữ/vị trí của nó
+            item.pop("hard_sub_lang", None)
+            item.pop("hard_sub_pos", None)
+        _save_index(items)
+        return True
+
+
 def public_item(item: dict) -> dict:
     """Mục gửi về trình duyệt: không lộ đường dẫn trên đĩa."""
     p = _file_path(item)
@@ -805,6 +832,8 @@ def public_item(item: dict) -> dict:
         "missing": not p.is_file() or (ap is not None and not ap.is_file()),
         "archived": bool(item.get("archived")),          # đã dọn file gốc để lấy lại dung lượng, còn hồ sơ (cũng là missing)
         "src_lang": src_lang, "src_lang_by": src_lang_by,      # ngôn ngữ nói của video (đặt riêng hoặc theo nền tảng)
+        "hard_subs": bool(item.get("hard_subs")), "hard_sub_lang": item.get("hard_sub_lang"),   # phụ đề in trên hình của video gốc
+        "hard_sub_pos": item.get("hard_sub_pos") or "bottom",
         "flow": _public_flow(item),
         "publish": _public_publish(item),
         "has_srt": bool(_srt_path(item)),

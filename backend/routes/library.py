@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse
 
 from backend.config import ROOT
 from backend.schemas import (
-    LibraryBatch, LibraryCheck, LibraryCleanup, LibraryCrawl, LibraryEstimate, LibraryJoin, LibraryMeta, LibraryOcr, LibraryProcess, LibrarySave,
+    LibraryBatch, LibraryCheck, LibraryCleanup, LibraryCrawl, LibraryEstimate, LibraryJoin, LibraryMeta, LibraryOcr, LibraryProcess, LibraryParams, LibrarySave,
     LibrarySplit, LibrarySrcLang, LibraryTranscript,
 )
 from backend.services import cleanup
@@ -325,6 +325,17 @@ async def api_library_src_lang(item_id: str, body: LibrarySrcLang):
     if not lib.set_src_lang(item_id, body.src_lang):
         raise HTTPException(404, "Không tìm thấy mục trong kho")
     return {"ok": True, **{k: v for k, v in lib.public_item(lib.get_item(item_id)).items() if k in ("src_lang", "src_lang_by")}}
+
+
+@router.put("/api/library/{item_id}/params")
+async def api_library_params(item_id: str, body: LibraryParams):
+    """Đặt thông số mô tả video gốc (ngôn ngữ nói, có phụ đề in trên hình, ngôn ngữ và vị trí của nó); quy trình dùng luôn."""
+    lib.require_library()
+    patch = {k: getattr(body, k) for k in body.model_fields_set}
+    if not lib.set_video_params(item_id, patch):
+        raise HTTPException(404, "Không tìm thấy mục trong kho")
+    pub = lib.public_item(lib.get_item(item_id))
+    return {"ok": True, **{k: pub[k] for k in ("src_lang", "src_lang_by", "hard_subs", "hard_sub_lang", "hard_sub_pos")}}
 
 
 @router.delete("/api/library/{item_id}/flow")

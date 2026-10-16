@@ -211,7 +211,7 @@ const SRC_LANG_NAMES = { zh: "Trung", vi: "Việt", en: "Anh", ja: "Nhật", ko:
 function srcLangText(item) {
   if (!item || !item.src_lang) return "";
   const name = SRC_LANG_NAMES[item.src_lang] || item.src_lang;
-  return `Nói tiếng ${name}${item.src_lang_by === "platform" ? " (theo nền tảng)" : ""}`;
+  return `Nói tiếng ${name}${item.src_lang_by === "platform" ? " (theo nền tảng)" : ""}${item.hard_subs ? " · có phụ đề in trên hình" : ""}`;
 }
 
 /* ----- Kho: file video thật lưu trong thư mục trên máy chạy ClipNest ----- */

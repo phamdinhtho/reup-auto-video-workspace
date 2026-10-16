@@ -167,6 +167,15 @@
       <label id="lp-lang-wrap" class="hint lp-lang">Ngôn ngữ nói của video
         <select id="lp-src-lang" autocomplete="off" aria-label="Ngôn ngữ nói của video"></select>
       </label>
+      <div id="lp-hs-wrap" class="lp-lang">
+        <label class="check"><input id="lp-hardsub" type="checkbox" autocomplete="off"> Video có phụ đề in trên hình</label>
+        <span id="lp-hs-sub" class="lp-hs-sub" hidden>
+          <select id="lp-hs-lang" autocomplete="off" aria-label="Ngôn ngữ phụ đề trên hình"></select>
+          <select id="lp-hs-pos" autocomplete="off" aria-label="Vị trí phụ đề trên hình">
+            <option value="bottom">Chữ ở phía dưới</option><option value="middle">Chữ ở giữa</option><option value="top">Chữ ở phía trên</option>
+          </select>
+        </span>
+      </div>
       <div class="result-actions">
         <a id="lp-download" class="dl">Tải về máy</a>
         <a id="lp-open" class="btn secondary" target="_blank" rel="noopener noreferrer">Mở link gốc</a>

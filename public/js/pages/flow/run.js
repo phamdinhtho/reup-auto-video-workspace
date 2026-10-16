@@ -104,7 +104,7 @@ async function wfRunOne(src) {
       isCancelled: () => wf.cancelled, onJob: (id) => { wf.sttJobId = id; },
     };
     const td = useOcr
-      ? await libraryOcr(item.id, { position: $("wf-ocr-pos").value, lang: wfOcrLang(a.platform) }, hooks)
+      ? await libraryOcr(item.id, { position: item.hard_sub_pos || $("wf-ocr-pos").value, lang: wfOcrLang(a.platform) }, hooks)
       : useMeta
       ? await libraryMeta(item.id, { lang: wfMetaLang(a.platform) }, hooks).catch((e) => {
           if (wf.cancelled) throw e;

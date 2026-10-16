@@ -65,6 +65,40 @@ class VideoParamTest(unittest.TestCase):
         self.assertEqual(info["det"], {"lang": "en", "by": "bạn chọn"})
 
 
+class HardSubParamTest(unittest.TestCase):
+    """Phụ đề in trên hình là thông số của video: quy trình dùng luôn dù form chưa tick."""
+
+    def _info(self, **item_extra):
+        item = {"id": "a1", "platform": "Bilibili", "title": "T", "description": "D", "url": "https://x/", "duration": 30, **item_extra}
+        with mock.patch.object(workflows.lib, "source_path", return_value=("/x/a.mp4", "mp4")), \
+             mock.patch.object(workflows.lib, "get_cues", return_value=None), \
+             mock.patch.object(workflows, "_stt_ready", return_value=False), \
+             mock.patch.object(workflows, "_translate_meta", return_value=("Tiêu đề", "Mô tả")):
+            return workflows._build_request(item, WorkflowOptions(langs=["vi"]), cues=CUES, cues_lang="zh", cues_by="asr")[1]
+
+    def test_video_without_param_has_no_hard_subs(self):
+        info = self._info()
+        self.assertFalse(info["hardSubs"])
+
+    def test_video_param_applies_without_the_form(self):
+        info = self._info(hard_subs=True, hard_sub_lang="zh")
+        self.assertTrue(info["hardSubs"])
+        self.assertEqual(info["hardSubLang"], "zh")
+
+    def test_params_are_stored_and_cleared(self):
+        from backend.services import library as lib
+        item = {"id": "p1", "platform": "Douyin"}
+        with mock.patch.object(lib, "LIBRARY_ENABLED", True), mock.patch.object(lib, "_load_index", return_value=[item]), \
+             mock.patch.object(lib, "_save_index") as save:
+            self.assertTrue(lib.set_video_params("p1", {"hard_subs": True, "hard_sub_lang": "zh", "hard_sub_pos": "top", "bogus": 1}))
+            self.assertEqual((item["hard_subs"], item["hard_sub_lang"], item["hard_sub_pos"]), (True, "zh", "top"))
+            self.assertNotIn("bogus", item)                       # chỉ nhận các thông số đã khai báo
+            self.assertTrue(lib.set_video_params("p1", {"hard_subs": False}))
+            self.assertNotIn("hard_sub_lang", item)               # bỏ phụ đề in trên hình thì bỏ luôn ngôn ngữ/vị trí của nó
+            self.assertNotIn("hard_sub_pos", item)
+            self.assertEqual(save.call_count, 2)
+
+
 class GuessLanguageTest(unittest.TestCase):
     def test_unknown_platform_asks_deepseek(self):
         _, info, g = build("TikTok", cues=CUES, cues_by="subtitles", guess="en")

@@ -368,7 +368,9 @@ def _build_request(item: dict, opts: WorkflowOptions, run: dict | None = None, c
                 pass
     if not det and src_lang:
         det = {"lang": src_lang.split("-")[0], "by": "phụ đề"}
-    cover = opts.cover if (opts.hard_subs and opts.render) else None
+    hard_subs = bool(opts.hard_subs or item.get("hard_subs"))        # tuỳ chọn ở form hoặc thông số của video trong Kho
+    hard_sub_lang = opts.hard_sub_lang or item.get("hard_sub_lang")
+    cover = opts.cover if (hard_subs and opts.render) else None
     if not det:
         g = _guess_lang(f"{title} {desc}")
         if g:
@@ -400,7 +402,7 @@ def _build_request(item: dict, opts: WorkflowOptions, run: dict | None = None, c
 
     info = {"det": det, "dropOrig": drop_orig, "isVi": is_vi, "platform": platform, "title": title, "titleVi": title_vi,
             "descOrig": desc, "descVi": desc_vi, "base": base, "url": url, "libId": item["id"], "libSplit": split,
-            "defLang": def_lang, "hardSubs": opts.hard_subs, "hardSubLang": opts.hard_sub_lang,
+            "defLang": def_lang, "hardSubs": hard_subs, "hardSubLang": hard_sub_lang,
             "coverSubs": bool(cover)}
     v = EditSource(kind="library", ref=item["id"])
     req = DubJob(
