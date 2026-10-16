@@ -106,6 +106,9 @@ async function runEdit() {
       if (body.subtitles.mode === "burn") body.subtitles.style = subStyleBody();
     }
     else if ($("e-sub-src").value !== "none" || subsOnly) throw new Error("Chưa có phụ đề: hãy bấm \"Lấy phụ đề\" trước.");
+    else if (!subsOnly && body.output === "mp4" && eSubMode() === "burn") {   // chọn in phụ đề mà chưa có dòng nào: báo rõ, không xuất im lặng bản không có phụ đề
+      throw new Error("Chưa có phụ đề để in lên hình: chọn nguồn phụ đề rồi bấm \"Lấy phụ đề\" (hoặc chọn file .srt) trước khi xuất.");
+    }
     if (ed.logo && body.output === "mp4" && !subsOnly) {
       if (ed.logo.saved) ed.logo.id = await registerSavedLogo();
       body.logo = {

@@ -341,6 +341,26 @@ function renderWfResult() {
 }
 
 // Đưa video lồng tiếng sang tab Chỉnh sửa
+// Nạp sẵn phụ đề của ngôn ngữ lồng đầu tiên vào trình chỉnh sửa nhúng: chọn "Phụ đề cứng" là in được ngay, khỏi phải tìm file .srt.
+// Lỗi thì bỏ qua (người dùng vẫn tự lấy phụ đề được).
+async function wfLoadResultCues() {
+  try {
+    const first = ((wf.result && wf.result.result && wf.result.result.langs) || [])[0];
+    const files = Object.fromEntries(((wf.result && wf.result.files) || []).map((f) => [f.key, f.name]));
+    if (!first || !files[`srt-${first.code}`]) return;
+    const text = await (await fetch(`/api/dub/jobs/${wf.result.id}/files/${encodeURIComponent(`srt-${first.code}`)}`)).text();
+    const cues = parseSubtitleFile(text);
+    if (!cues.length) return;
+    ed.cues = cues.map((c) => [c[0], c[1], c[2]]);
+    ed.cueLang = first.code;
+    ed.sel = -1;
+    $("e-sub-src").value = "file";
+    renderCues();
+    updateOverlay();
+    $("e-sub-info").textContent = `Đã nạp sẵn ${ed.cues.length} dòng phụ đề ${first.name || first.code} của quy trình. Chọn "Phụ đề cứng" để in lên hình.`;
+  } catch { /* không nạp được thì thôi */ }
+}
+
 async function wfOpenEditor() {
   setWfError("");
   try {
@@ -354,6 +374,7 @@ async function wfOpenEditor() {
     if (!dub.status) await loadDubStatus();
     useUploadSource(up, `/api/dub/jobs/${wf.result.id}/files/video`, wf.info.base, false);
     wfMountEditor();
+    await wfLoadResultCues();
   } catch (e) {
     setWfError(e.message);
   }
