@@ -29,6 +29,10 @@ function wfShowPreview(a) {
   v.poster = a.thumbnail || "";
   v.src = src;
   $("wf-pv-title").textContent = `${a.platform} · ${a.title || "(không có tiêu đề)"}`;
+  const q = a.libItem;       // thông tin của video trong Kho: kênh, thời lượng, độ phân giải, ngôn ngữ nói
+  $("wf-pv-info").textContent = q
+    ? [q.channel, q.duration ? formatDuration(q.duration) : "", q.width && q.height ? `${q.width}×${q.height}` : "", srcLangText(q)].filter(Boolean).join(" · ")
+    : "";
   $("wf-preview").hidden = false;
 }
 function wfHidePreview() {

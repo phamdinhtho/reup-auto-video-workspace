@@ -41,6 +41,17 @@
     label.textContent = n ? `Đã chọn ${n} video từ Kho (tổng ${wfq.items.length})` : `Chọn video từ Kho (${wfq.items.length})`;
     trigger.hidden = !wfq.items.length;
     trigger.classList.toggle("has-pick", n > 0);
+    showPick();
+  }
+
+  // Video vừa tick (cuối danh sách) hiện ở khung xem trước bên trái kèm thông tin, chưa cần bấm chạy
+  let shownId = null;
+  function showPick() {
+    if (wf.busy || $("wf-url").value.trim()) return;
+    const ids = [...wfq.selected];
+    const item = ids.length ? wfqById(ids[ids.length - 1]) : null;
+    if (item && item.id !== shownId) { shownId = item.id; wfShowPreview(wfLibraryAnalysis(item)); }
+    else if (!item && shownId) { shownId = null; wfHidePreview(); }
   }
 
   trigger.addEventListener("click", () => { if (!dlg.open) dlg.showModal(); });
