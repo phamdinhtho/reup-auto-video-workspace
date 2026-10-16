@@ -611,8 +611,9 @@ def login_start() -> dict:
     if not bb.find_browser():
         raise HTTPException(503, "Không tìm thấy Edge hoặc Chrome trên máy (đặt CHROME_PATH nếu cài ở chỗ khác).")
     with _login_lock:
-        if _login["state"] == "waiting":
-            return status()
+        waiting = _login["state"] == "waiting"
+    if waiting:                         # status() cũng lấy _login_lock: gọi trong khối trên là tự khoá chết
+        return status()
     if not _browser_lock.acquire(blocking=False):
         raise HTTPException(409, f"Đang tạo ảnh bằng {LABEL}, hãy thử lại sau ít giây.")
     _login_cancel.clear()

@@ -74,6 +74,18 @@
             <div id="aig-note" class="hint" aria-live="polite"></div>
           </section>
 
+          <section class="card" aria-labelledby="aim-h">
+            <h2 id="aim-h" class="aik-h">Meta AI (thử nghiệm, tài khoản web)</h2>
+            <div class="hint">Đang thử xem Meta AI có nhận file video, đọc lời và chữ trong video nhanh hơn cách đọc chữ trên hình và nhận dạng giọng nói tại máy không. Chưa nối vào quy trình nào. Đăng nhập một lần bằng cửa sổ riêng (nên dùng tài khoản phụ), xong thì đóng cửa sổ đó; bấm Kiểm tra để xem trang có nhận mp4 không.</div>
+            <div id="aim-status" class="hint" aria-live="polite"></div>
+            <div class="set-actions">
+              <button id="aim-login" class="btn secondary" type="button">Đăng nhập Meta AI</button>
+              <button id="aim-cancel" class="btn secondary" type="button" hidden>Huỷ đăng nhập</button>
+              <button id="aim-test" class="btn secondary" type="button" disabled>Kiểm tra</button>
+            </div>
+            <div id="aim-note" class="hint" aria-live="polite"></div>
+          </section>
+
           <section class="card aik-add" aria-labelledby="aik-h-add">
             <h2 id="aik-h-add" class="aik-h">Thêm key</h2>
             <div class="hint">Gemini: tạo key ở <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Google AI Studio</a>. Key chỉ lưu trên máy này và không hiện lại sau khi lưu. Có key đang dùng thì không dùng Claude CLI nữa.</div>
@@ -130,6 +142,7 @@
   <script src="js/pages/aikeys.js"></script>
   <script src="js/pages/aiweb.js"></script>
   <script src="js/pages/aigemini.js"></script>
+  <script src="js/pages/aimeta.js"></script>
   <script src="js/pages/aiorder.js"></script>
 </body>
 </html>

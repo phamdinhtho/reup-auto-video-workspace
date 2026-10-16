@@ -242,3 +242,9 @@ Người dùng chốt: Gemini web (`services/geminiweb.py`) chỉ làm đúng m�
 
 - **Why:** máy chạy OCR tại chỗ quá nặng với phần cứng cũ (đã hoãn 10/2026); DeepSeek web chat đọc ảnh tốt và không tốn máy.
 - **How to apply:** chữ sai thì chỉnh `_read_batches`/`ocr_images` (prompt) chứ không thêm OCR tại máy. Dedupe khung dựa vào độ giống của cả dải nên video nền chuyển động thì ít khung bị gộp; muốn nhanh hơn thì tăng `OCR_STEP` hoặc giảm `BAND_H`. Chưa có trong quy trình theo lịch (cần người duyệt chữ).
+
+## Meta AI: khung đăng nhập có, chưa đo tốc độ (16/10/2026)
+
+Người dùng muốn thử Meta AI (gửi mp4, lấy chữ gốc rồi dịch bằng DeepSeek) để so tốc độ với OCR qua DeepSeek và whisper tại máy. Đã làm `services/metaweb.py` + thẻ ở trang AI dịch: đăng nhập bằng cửa sổ riêng, kiểm tra phiên và liệt kê ô chọn file. **Chưa đo gì**: meta.ai bắt buộc đăng nhập (đã xem trang chưa đăng nhập: có nút "Thêm file đính kèm", chưa biết nhận mp4 không), người dùng cần đăng nhập một lần. Đã chọn điều khiển trình duyệt thật thay vì lưu token rồi `fetch` giả lập (token xoay vòng, ngược quy ước không giả UA).
+
+- **How to apply:** sau khi người dùng đăng nhập, chạy `metaweb.check()` để xem kiểu file, rồi thử gửi một video thử có tiếng nói (dán/chọn file qua `DOM.setFileInputFiles`), đo từ lúc gửi đến lúc có chữ và so với OCR (12 giây cho video 21 giây) và whisper (0,4 đến 0,6 lần thời lượng). Cần kiểm: giới hạn dung lượng/độ dài, có mốc thời gian không, có bịa lời không. Dịch phần chữ trả về bằng DeepSeek (quy ước Gemini chỉ ảnh bìa). Phát hiện kèm theo: `login_start` của webchat/geminiweb từng tự khoá chết khi bấm Đăng nhập lần hai lúc cửa sổ đang chờ (đã sửa, có test).

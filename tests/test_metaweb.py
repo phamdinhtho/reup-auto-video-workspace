@@ -1,0 +1,173 @@
+"""Meta AI web (services/metaweb.py): trạng thái, nhận biết đã đăng nhập, kiểm tra phiên và đăng nhập, không mở trình duyệt thật."""
+
+import asyncio
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest import mock
+
+from fastapi import HTTPException
+
+from backend.routes import translate as routes
+from backend.services import metaweb as mw
+from backend.services import webchat
+
+
+class MetaCase(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self._p = [mock.patch.object(mw, "CONFIG_FILE", Path(self._tmp.name) / "metaweb.json"),
+                   mock.patch.object(mw, "_session", None), mock.patch.object(mw.bb, "find_browser", return_value="edge.exe")]
+        for p in self._p:
+            p.start()
+        mw._login.update(state="idle", message="")
+        mw._last.update(ok=None, message="")
+
+    def tearDown(self):
+        for p in reversed(self._p):
+            p.stop()
+        self._tmp.cleanup()
+
+
+class StatusTest(MetaCase):
+    def test_default_status_is_logged_out_with_browser_found(self):
+        s = mw.status()
+        self.assertEqual((s["label"], s["logged_in_at"], s["browser"], s["login"]["state"]), ("Meta AI", "", True, "idle"))
+
+    def test_no_browser_is_reported(self):
+        with mock.patch.object(mw.bb, "find_browser", return_value=None):
+            self.assertFalse(mw.status()["browser"])
+            with self.assertRaises(HTTPException) as cm:
+                mw.login_start()
+        self.assertEqual(cm.exception.status_code, 503)
+
+
+class SignedInTest(unittest.TestCase):
+    def test_needs_an_input_and_no_login_prompt(self):
+        self.assertTrue(mw.signed_in({"input": True, "login_cta": False}))
+        self.assertFalse(mw.signed_in({"input": True, "login_cta": True}))        # có ô nhập nhưng trang còn mời đăng nhập
+        self.assertFalse(mw.signed_in({"input": False, "login_cta": False}))
+        self.assertFalse(mw.signed_in({}))
+
+
+class CheckTest(MetaCase):
+    def fake_page(self, states):
+        cdp = mock.Mock()
+        states = iter(states)
+        return mock.patch.object(mw, "_page", return_value=(cdp, "sid")), mock.patch.object(mw, "_state", lambda *a: next(states))
+
+    def test_signed_in_returns_file_inputs_so_we_can_see_if_mp4_is_accepted(self):
+        page, state = self.fake_page([{"input": True, "login_cta": False, "files": [{"accept": "image/*,video/mp4", "multiple": True}], "attach": True}])
+        with page, state:
+            out = mw.check()
+        self.assertTrue(out["ok"])
+        self.assertEqual(out["files"], [{"accept": "image/*,video/mp4", "multiple": True}])
+        self.assertTrue(out["attach"])
+        self.assertTrue(mw._last["ok"])
+
+    def test_login_prompt_means_not_signed_in(self):
+        page, state = self.fake_page([{"input": False, "login_cta": True}])
+        with page, state, self.assertRaises(mw.MetaWebError) as cm:
+            mw.check()
+        self.assertIn("Chưa đăng nhập", str(cm.exception))
+        self.assertFalse(mw._last["ok"])
+
+    def test_page_that_never_shows_an_input_is_a_clear_error(self):
+        page, _ = self.fake_page([])
+        clock = iter(range(0, 10000, 20))
+        with page, mock.patch.object(mw, "_state", lambda *a: {}), mock.patch.object(mw.time, "sleep", lambda s: None), \
+                mock.patch.object(mw.time, "time", lambda: next(clock)):
+            with self.assertRaises(mw.MetaWebError) as cm:
+                mw.check()
+        self.assertIn("META_INPUT_SELECTOR", str(cm.exception))
+
+    def test_lock_is_released_after_an_error(self):
+        page, state = self.fake_page([{"input": False, "login_cta": True}])
+        with page, state, self.assertRaises(mw.MetaWebError):
+            mw.check()
+        self.assertTrue(mw._browser_lock.acquire(blocking=False))
+        mw._browser_lock.release()
+
+
+class StateScriptTest(unittest.TestCase):
+    def test_script_embeds_the_input_selector_and_never_reads_storage(self):
+        js = mw._js(mw._STATE_SCRIPT)
+        self.assertIn(json.dumps(mw.INPUT_SELECTOR), js)
+        self.assertNotIn("localStorage", js)
+        self.assertNotIn("document.cookie", js)
+
+
+class LoginTest(MetaCase):
+    def test_login_start_marks_waiting_and_a_second_start_does_not_open_another_window(self):
+        with mock.patch.object(mw.threading, "Thread") as thread:
+            first = mw.login_start()
+            second = mw.login_start()
+        self.assertEqual(first["login"]["state"], "waiting")
+        self.assertEqual(second["login"]["state"], "waiting")
+        thread.assert_called_once()
+        mw._browser_lock.release()
+
+    def test_login_blocked_while_the_browser_is_in_use(self):
+        mw._browser_lock.acquire()
+        try:
+            with self.assertRaises(HTTPException) as cm:
+                mw.login_start()
+        finally:
+            mw._browser_lock.release()
+        self.assertEqual(cm.exception.status_code, 409)
+
+    def test_cancel_sets_the_flag(self):
+        mw._login_cancel.clear()
+        mw.login_cancel()
+        self.assertTrue(mw._login_cancel.is_set())
+        mw._login_cancel.clear()
+
+
+class RouteTest(MetaCase):
+    def test_status_and_test_routes(self):
+        self.assertEqual(asyncio.run(routes.api_meta_status())["label"], "Meta AI")
+        with mock.patch.object(mw, "check", side_effect=mw.MetaWebError("Chưa đăng nhập Meta AI")):
+            with self.assertRaises(HTTPException) as cm:
+                asyncio.run(routes.api_meta_test())
+        self.assertEqual(cm.exception.status_code, 502)
+
+    def test_profile_is_separate_from_deepseek_and_gemini(self):
+        from backend.services import geminiweb
+        self.assertEqual(mw.PROFILE.name, "meta-web")
+        self.assertNotEqual(mw.PROFILE, webchat._profile_dir())
+        self.assertNotEqual(mw.PROFILE, geminiweb.PROFILE)
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class LoginTwiceDoesNotDeadlockTest(unittest.TestCase):
+    """login_start bấm lần hai khi cửa sổ đang chờ từng tự khoá chết (giữ _login_lock rồi gọi status() cũng cần khoá đó)."""
+
+    def run_with_timeout(self, fn, seconds=5):
+        import threading
+        out = {}
+        t = threading.Thread(target=lambda: out.update(v=fn()), daemon=True)
+        t.start()
+        t.join(seconds)
+        self.assertFalse(t.is_alive(), "login_start bị treo (khoá chết)")
+        return out["v"]
+
+    def check_module(self, mod):
+        with mock.patch.object(mod.bb, "find_browser", return_value="edge.exe"), mock.patch.dict(mod._login, {"state": "waiting", "message": "x"}):
+            st = self.run_with_timeout(mod.login_start)
+        self.assertEqual(st["login"]["state"], "waiting")
+
+    def test_meta(self):
+        self.check_module(mw)
+
+    def test_deepseek(self):
+        with mock.patch.object(webchat, "CONFIG_FILE", Path(tempfile.gettempdir()) / "khong-ton-tai-webchat.json"):
+            self.check_module(webchat)
+
+    def test_gemini(self):
+        from backend.services import geminiweb
+        with mock.patch.object(geminiweb, "CONFIG_FILE", Path(tempfile.gettempdir()) / "khong-ton-tai-gemini.json"):
+            self.check_module(geminiweb)

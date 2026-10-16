@@ -7,6 +7,7 @@ from backend.schemas import (
     AiConnectionTest, AiEnabledSet, AiKeyCreate, AiKeyUpdate, AiModelsPreview, TranslateRequest, WebChatSet,
 )
 from backend.services import geminiweb
+from backend.services import metaweb
 from backend.services import translate as tr
 from backend.services import webchat
 from backend.services.translate import TRANSLATE_MAX_ITEMS, translate_status, translate_texts
@@ -135,3 +136,28 @@ async def api_ai_key_models(kid: str):
 @router.post("/api/translate/keys/{kid}/test")
 async def api_ai_key_test(kid: str):
     return await run_in_threadpool(tr.test_ai_key, kid)
+
+
+# Meta AI qua trang web (thử nghiệm: phân tích video, chưa nối vào quy trình): đăng nhập và kiểm tra phiên, hồ sơ riêng
+@router.get("/api/meta")
+async def api_meta_status():
+    return metaweb.status()
+
+
+@router.post("/api/meta/login")
+async def api_meta_login():
+    return metaweb.login_start()
+
+
+@router.post("/api/meta/login/cancel")
+async def api_meta_login_cancel():
+    return metaweb.login_cancel()
+
+
+@router.post("/api/meta/test")
+async def api_meta_test():
+    """Kiểm tra phiên đăng nhập: chỉ mở trang và tìm ô nhập, không gửi gì."""
+    try:
+        return await run_in_threadpool(metaweb.check)
+    except metaweb.MetaWebError as e:
+        raise HTTPException(502, str(e))
