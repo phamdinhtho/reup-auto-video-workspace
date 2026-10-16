@@ -29,6 +29,13 @@ WHISPER_BIN = (
     or shutil.which("whisper-cli") or shutil.which("whisper-cpp")
 )
 
+# whisper.cpp TẮT HOÀN TOÀN trừ khi đặt WHISPER_ENABLED=1 (người dùng chọn 17/10/2026): quy trình lấy lời gốc bằng AI
+# (phụ đề có sẵn, Meta AI nghe video, DeepSeek đọc chữ trên hình). WHISPER_BIN rỗng thì mọi chỗ kiểm tra "có whisper không"
+# (quy trình, lồng tiếng, trạng thái hiển thị) đều coi là chưa có, không cần sửa từng nơi.
+WHISPER_ENABLED = os.environ.get("WHISPER_ENABLED", "0") == "1"
+if not WHISPER_ENABLED:
+    WHISPER_BIN = None
+
 MODELS_DIR = EDIT_DIR.parent / "models"
 
 

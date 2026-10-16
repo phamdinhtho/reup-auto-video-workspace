@@ -35,10 +35,11 @@ function wfLibraryAnalysis(q) {
            duration: q.duration || null, thumbnail: q.has_thumb ? `/api/library/${encodeURIComponent(q.id)}/thumb` : "", proxy_url: "", split: null };
 }
 
-// Lấy lời bằng Meta AI, bật mặc định nên phải có đường lui: Meta AI lỗi, hoặc đứng yên quá WF_META_STALL_MS (cửa sổ Meta
-// treo, mất kết nối) thì tự dừng và chuyển sang nhận dạng giọng nói tại máy. Người dùng bấm Huỷ thì dừng hẳn.
+// Lấy lời gốc bằng AI (server: bản đã lưu, phụ đề có sẵn, Meta AI nghe video; whisper tại máy đã tắt). Không có đường lui sang
+// nhận dạng tại máy, nên chỉ có hạn chờ: không có tiến triển nào quá WF_META_STALL_MS (cửa sổ Meta treo, mất kết nối) thì dừng
+// tác vụ và báo lỗi rõ ràng để chạy lại; kết quả Meta AI đã lưu thì lần chạy lại dùng ngay.
 const WF_META_STALL_MS = 240000;
-async function wfMetaWithFallback(item, a, hooks) {
+async function wfTranscribeWatched(item, hooks) {
   let stalled = false, last = Date.now(), lastKey = "";
   const watched = {
     ...hooks,
@@ -47,14 +48,13 @@ async function wfMetaWithFallback(item, a, hooks) {
   const dog = setInterval(() => {
     if (!wf.sttJobId || Date.now() - last < WF_META_STALL_MS) return;
     stalled = true;
-    fetch(`/api/edit/jobs/${wf.sttJobId}`, { method: "DELETE" }).catch(() => {});   // dừng tác vụ Meta đang treo
+    fetch(`/api/edit/jobs/${wf.sttJobId}`, { method: "DELETE" }).catch(() => {});   // dừng tác vụ đang treo
   }, 5000);
   try {
-    return await libraryMeta(item.id, { lang: wfMetaLang(a.platform) }, watched);
+    return await libraryTranscript(item.id, { srcLang: $("wf-src-lang").value || null }, watched);
   } catch (e) {
-    if (wf.cancelled) throw e;
-    toast(stalled ? "Meta AI không phản hồi, chuyển sang nhận dạng giọng nói tại máy" : `Meta AI lỗi (${e.message}), chuyển sang nhận dạng giọng nói tại máy`);
-    return libraryTranscript(item.id, { srcLang: $("wf-src-lang").value || null }, hooks);
+    if (stalled && !wf.cancelled) throw new Error(`Meta AI không phản hồi sau ${WF_META_STALL_MS / 60000} phút. Bấm chạy lại để thử tiếp (phần đã xong được giữ).`);
+    throw e;
   } finally {
     clearInterval(dog);
   }
@@ -123,9 +123,8 @@ async function wfRunOne(src) {
     // 2. Lời gốc và ngôn ngữ nói: server lấy (bản đã lưu → phụ đề YouTube → nhận dạng giọng nói), tiến độ qua tác vụ
     step = 1;
     const useOcr = wfUseOcr();
-    const useMeta = !useOcr && $("wf-meta").checked;
     $("wf-steps").children[WF_STEP.REVIEW].hidden = !($("wf-review").checked || useOcr);   // bước duyệt chỉ hiện khi bật
-    wfStep(1, "run", useOcr ? "Đang đọc chữ in trên hình..." : useMeta ? "Đang gửi video cho Meta AI nghe..." : "Đang lấy lời gốc và nghe ngôn ngữ...");
+    wfStep(1, "run", useOcr ? "Đang đọc chữ in trên hình..." : "Đang lấy lời gốc (phụ đề có sẵn hoặc Meta AI nghe video)...");
     prog.set(useOcr ? "Đang đọc chữ in trên hình bằng DeepSeek..." : "Đang lấy lời gốc của video...");
     const hooks = {
       set: (t, p) => { prog.set(t, p); wfStep(1, "run", stripPct(t), p); },
@@ -133,9 +132,7 @@ async function wfRunOne(src) {
     };
     const td = useOcr
       ? await libraryOcr(item.id, { position: (item.hard_subs && item.hard_sub_pos) || $("wf-ocr-pos").value, lang: wfOcrLang(a.platform) }, hooks)
-      : useMeta
-      ? await wfMetaWithFallback(item, a, hooks)
-      : await libraryTranscript(item.id, { srcLang: $("wf-src-lang").value || null }, hooks);
+      : await wfTranscribeWatched(item, hooks);
     let cues = td.cues;
     const cuesLang = (td.lang || "").split("-")[0] || null;
     wfStep(1, "done", `${cuesLang ? langLabel(cuesLang) : "Chưa rõ ngôn ngữ"} · lời gốc từ ${WF_CUES_BY[td.by] || td.by}`);

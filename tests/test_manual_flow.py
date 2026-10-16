@@ -54,11 +54,19 @@ class TranscriptJobTest(DubEnvCase):
         self.assertEqual(job["result"], {"lang": "ja", "cues": fresh, "by": "asr"})
         self.assertEqual(lib.get_cues("a1"), ("ja", fresh))
 
-    def test_no_subtitles_and_no_recognizer_is_a_clear_error(self):
-        with mock.patch.object(workflows, "_stt_ready", return_value=False):
+    def test_no_subtitles_and_no_ai_login_is_a_clear_error(self):
+        with mock.patch.object(workflows, "_stt_ready", return_value=False),              mock.patch.object(workflows.metaweb, "status", return_value={"logged_in_at": None}):
             job = self._run()
         self.assertEqual(job["status"], "error")
-        self.assertIn("nhận dạng giọng nói", job["error"])
+        self.assertIn("Meta AI chưa đăng nhập", job["error"])             # whisper tắt: nói rõ phải đăng nhập Meta AI
+
+    def test_without_whisper_meta_ai_listens_to_the_video(self):
+        meta = {"lang": "zh", "cues": [[0.0, 2.0, "你好"]], "by": "meta"}
+        with mock.patch.object(workflows, "_stt_ready", return_value=False),              mock.patch.object(workflows.metaweb, "status", return_value={"logged_in_at": "2026-10-16T15:57:19"}),              mock.patch.object(workflows.metatranscript, "run", return_value=meta) as run:
+            job = self._run()
+        run.assert_called_once()
+        self.assertEqual(job["status"], "done")
+        self.assertEqual(job["result"]["by"], "meta")
 
     def test_missing_item_is_404(self):
         with self.assertRaises(HTTPException) as cm:

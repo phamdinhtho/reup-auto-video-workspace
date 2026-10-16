@@ -39,7 +39,7 @@ from backend.services.schedule import _next_run
 from backend.services.stt import WHISPER_BIN, _detect_language, _stt_api_configured, _transcribe, _whisper_model_path
 from backend.services.store import new_id, read_json, write_json
 from backend.services.subtitles import get_subtitles
-from backend.services import webchat
+from backend.services import metatranscript, metaweb, webchat
 from backend.services.translate import guess_language, translate_texts
 
 
@@ -214,6 +214,10 @@ def _stt_ready() -> bool:
     return bool(_stt_api_configured() or (WHISPER_BIN and _whisper_model_path().exists()))
 
 
+NO_CUES_MESSAGE = ("Không lấy được lời gốc: video không có phụ đề và Meta AI chưa đăng nhập "
+                   "(vào trang AI dịch, bấm Đăng nhập Meta AI). Nhận dạng giọng nói tại máy đang tắt (WHISPER_ENABLED=1 để bật).")
+
+
 def _guess_lang(text: str) -> str | None:
     """Đoán ngôn ngữ theo chữ viết (dự phòng khi chưa có bộ nhận dạng giọng nói)."""
     if re.search(r"[぀-ヿ]", text):
@@ -298,11 +302,32 @@ def _audio_path_of(item: dict) -> str:
     return lib.source_path(item["id"], "audio")[0] if item.get("audio_rel") else path
 
 
+def _transcribe_meta(item: dict, lang: str | None, run: dict | None, job: dict | None = None) -> tuple:
+    """Lấy lời gốc bằng Meta AI nghe video (đã có bản Meta lưu từ lần trước thì dùng lại; lưu ngay khi xong). Trả (mã ngôn ngữ,
+    các dòng, nguồn). Quy trình theo lịch: đăng ký tác vụ tạm vào run["pre_job"] để nút Huỷ dừng được bước này."""
+    own = job is None
+    if own:
+        work = EDIT_DIR / "tmp" / new_id()
+        work.mkdir(parents=True, exist_ok=True)
+        job = {"dir": work, "cancel": bool(run and run["cancel"]), "stage": None, "percent": 0.0}
+        if run is not None:
+            run["pre_job"] = job
+    try:
+        res = metatranscript.run(job, item, lang)
+    finally:
+        if own:
+            if run is not None:
+                run.pop("pre_job", None)
+            shutil.rmtree(job["dir"], ignore_errors=True)
+    return res.get("lang") or lang, res["cues"], res.get("by") or "meta"
+
+
 def gather_cues(item: dict, lang_hint: str | None, run: dict | None = None, job: dict | None = None,
                 force_asr: bool = False) -> tuple:
     """Lời gốc của một mục Kho: (các dòng, mã ngôn ngữ, nguồn) hoặc (None, None, None) nếu không có cách nào.
-    Thứ tự: bản đã lưu từ lần trước ("saved") → phụ đề YouTube ("subtitles") → nhận dạng giọng nói ("asr", lưu lại).
-    force_asr: người dùng muốn luôn nhận dạng giọng nói, bỏ qua hai nguồn đầu."""
+    Thứ tự: bản đã lưu từ lần trước ("saved") → phụ đề YouTube ("subtitles") → nhận dạng giọng nói tại máy ("asr", chỉ khi
+    bật WHISPER_ENABLED=1) → Meta AI nghe video ("meta", lưu lại). Mặc định whisper tắt nên là AI.
+    force_asr: người dùng muốn luôn nghe lại từ âm thanh, bỏ qua hai nguồn đầu."""
     saved = None if force_asr else lib.get_cues(item["id"])      # lời gốc đã nhận dạng ở lần chạy trước: khỏi nhận dạng lại
     if saved:
         lang, cues = saved
@@ -318,6 +343,9 @@ def gather_cues(item: dict, lang_hint: str | None, run: dict | None = None, job:
     if _stt_ready():
         lang, cues = _transcribe_item(item["id"], _audio_path_of(item), lang_hint, run, job)
         return cues, lang, "asr"
+    if metaweb.status()["logged_in_at"]:                         # không có whisper: Meta AI nghe video thay
+        lang, cues, by = _transcribe_meta(item, lang_hint, run, job)
+        return cues, lang, by
     return None, None, None
 
 
@@ -376,8 +404,8 @@ def _build_request(item: dict, opts: WorkflowOptions, run: dict | None = None, c
         g = _guess_lang(f"{title} {desc}")
         if g:
             det = {"lang": g, "by": "tiêu đề/mô tả (chỉ là ước đoán)"}
-    if not cues and not _stt_ready():
-        raise RuntimeError("Video không có phụ đề và máy chưa có bộ nhận dạng giọng nói.")
+    if not cues:
+        raise RuntimeError(NO_CUES_MESSAGE)
 
     known = det["lang"] if det else None
     is_vi = known == "vi"
@@ -799,7 +827,7 @@ def _run_transcript_job(job: dict, item: dict, lang_hint: str | None, force_asr:
         lang_hint = lang_hint or lib.src_lang_of(item)[0]
         cues, lang, by = gather_cues(item, lang_hint, job=job, force_asr=force_asr)
         if not cues:
-            raise RuntimeError("Video không có phụ đề và máy chưa có bộ nhận dạng giọng nói (xem docs/tinh-nang.md, mục Lồng tiếng).")
+            raise RuntimeError(NO_CUES_MESSAGE)
         job.update(status="done", percent=100.0, stage="Hoàn tất", result={"lang": lang, "cues": cues, "by": by})
     except Exception as e:
         job.update(status="error", error=_error_text(e)[:300] or "Lỗi không rõ")
