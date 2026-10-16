@@ -40,7 +40,7 @@ from backend.services.stt import WHISPER_BIN, _detect_language, _stt_api_configu
 from backend.services.store import new_id, read_json, write_json
 from backend.services.subtitles import get_subtitles
 from backend.services import metatranscript, metaweb, webchat
-from backend.services.translate import guess_language, translate_texts
+from backend.services.translate import META_TITLE_MAX, clip_text, compose_meta, guess_language, translate_texts
 
 
 WORKFLOWS_FILE = Path(os.environ.get("WORKFLOWS_FILE") or DATA_DIR / "workflows.json")
@@ -250,7 +250,22 @@ def _split_for_translate(line: str, limit: int = 280) -> list:
     return out
 
 
-def _translate_meta(title: str, description: str, genre, note) -> tuple:
+def _translate_meta(title: str, description: str, genre, note, cues: list | None = None) -> tuple:
+    """Tên (tối đa 100 ký tự) và mô tả tiếng Việt của video. Ưu tiên nhờ DeepSeek VIẾT dựa trên tên, mô tả gốc và lời thoại;
+    DeepSeek chưa bật hoặc lỗi thì dịch từng đoạn bằng bộ dịch thường (giữ xuống dòng, lỗi dịch thì giữ nguyên văn)."""
+    if webchat.enabled():
+        try:
+            lines = [c[2] for c in (cues or []) if len(c) > 2][:80]
+            t, d = compose_meta(title, description, lines, genre, note)
+            if t:
+                return t, d
+        except Exception:
+            pass                                    # rơi về dịch thường bên dưới
+    t, d = _translate_meta_plain(title, description, genre, note)
+    return clip_text(t, META_TITLE_MAX), d
+
+
+def _translate_meta_plain(title: str, description: str, genre, note) -> tuple:
     """Dịch tên và mô tả sang tiếng Việt (giữ xuống dòng); lỗi dịch thì giữ nguyên văn."""
     pieces, mapping = [title or ""], []
     for ln in (description or "").split("\n"):
@@ -415,12 +430,13 @@ def _build_request(item: dict, opts: WorkflowOptions, run: dict | None = None, c
     if is_vi:
         title_vi, desc_vi = title, desc
     else:
-        mkey = hashlib.sha1(json.dumps([title, desc, opts.genre, opts.style_note], ensure_ascii=False).encode("utf-8")).hexdigest()
+        said = [c[2] for c in cues if len(c) > 2][:80]       # lời thoại cũng là đầu vào của tên/mô tả nên nằm trong khoá lưu
+        mkey = hashlib.sha1(json.dumps(["v2", title, desc, opts.genre, opts.style_note, said], ensure_ascii=False).encode("utf-8")).hexdigest()
         cached = lib.get_meta_vi(item["id"], mkey)           # đã dịch tên/mô tả ở lần chạy trước: dùng lại
         if cached:
             (title_vi, desc_vi), meta_cached = cached, True
         else:
-            title_vi, desc_vi = _translate_meta(title, desc, opts.genre, opts.style_note)
+            title_vi, desc_vi = _translate_meta(title, desc, opts.genre, opts.style_note, cues)
             if title and title_vi and title_vi != title:     # dịch được thật (không rơi về nguyên văn do lỗi dịch) thì lưu
                 lib.save_meta_vi(item["id"], mkey, title_vi, desc_vi)
     base = lib._slug(title_vi, 120, "") or lib._slug(title, 120, "") or "video"

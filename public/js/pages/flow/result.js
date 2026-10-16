@@ -332,7 +332,8 @@ function renderWfResult() {
 
   // 5. Tên và mô tả tiếng Việt để sao chép
   const meta = wfSection("Tên và mô tả để đăng");
-  meta.appendChild(wfCopyBlock("Tên tiếng Việt", wf.info.titleVi || wf.info.title));
+  const vt = wf.info.titleVi || wf.info.title || "";
+  meta.appendChild(wfCopyBlock(`Tên tiếng Việt (${vt.length}/100 ký tự)`, vt));
   if (wf.info.titleVi && wf.info.titleVi !== wf.info.title) meta.appendChild(wfCopyBlock("Tên gốc", wf.info.title));
   meta.appendChild(wfCopyBlock("Tên file", wf.info.base));
   if (wf.info.descVi) meta.appendChild(wfCopyBlock("Mô tả tiếng Việt", wf.info.descVi, true));

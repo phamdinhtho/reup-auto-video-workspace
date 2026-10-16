@@ -60,6 +60,7 @@ class DubEnvCase(unittest.TestCase):
             mock.patch.object(dub, "EDIT_DIR", base / "edit"), mock.patch.object(dub, "_list_voices", fake_voices),
             mock.patch.object(dub, "_tts_all", fake_tts), mock.patch.object(dub, "translate_texts", fake_translate),
             mock.patch.object(workflows, "translate_texts", fake_translate),     # tên/mô tả dịch bằng bản giả, không gọi mạng
+            mock.patch.object(workflows.webchat, "enabled", return_value=False),  # không chạm DeepSeek thật của máy đang chạy test
         ]
         for p in self._patches:
             p.start()

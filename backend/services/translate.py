@@ -623,6 +623,54 @@ def shorten_texts(items: list, target: str) -> list:
     return res
 
 
+META_TITLE_MAX = 100      # tên video tiếng Việt tối đa (ký tự, tính cả dấu cách)
+META_DESC_MAX = 1500
+
+
+def clip_text(text: str, limit: int, keep_lines: bool = False) -> str:
+    """Cắt gọn về `limit` ký tự, ưu tiên cắt ở dấu cách để không đứt giữa từ."""
+    text = str(text or "")
+    text = "\n".join(" ".join(ln.split()) for ln in text.splitlines()).strip() if keep_lines else " ".join(text.split())
+    if len(text) <= limit:
+        return text
+    cut = text[:limit]
+    sp = cut.rfind(" ")
+    return (cut[:sp] if sp >= limit * 0.6 else cut).rstrip(" ,;:-")
+
+
+def compose_meta(title: str, description: str, lines: list, genre=None, note=None) -> tuple:
+    """DeepSeek viết MỘT tên tiếng Việt (tối đa META_TITLE_MAX ký tự) và MỘT mô tả cho video, dựa trên tên gốc, mô tả gốc và
+    lời thoại. Trả (tên, mô tả). Chưa bật DeepSeek thì ném RuntimeError; lỗi trang chat là WebChatError."""
+    if not webchat.enabled():
+        raise RuntimeError("Chưa bật DeepSeek (trang AI dịch) để viết tên và mô tả.")
+    transcript = " ".join(str(x).strip() for x in lines if str(x).strip())[:1800]
+    style = ""
+    if genre in GENRES:
+        style += " " + GENRES[genre][1]
+    n = re.sub(r"\s+", " ", (note or "")).strip()[:STYLE_NOTE_MAX]
+    if n:
+        style += " Extra notes from the user: " + n
+    instruction = (
+        "You write the metadata of a re-uploaded video for a Vietnamese audience. Using the ORIGINAL title, ORIGINAL description and "
+        "TRANSCRIPT in the JSON below, write ONE catchy Vietnamese title of AT MOST 100 characters (count spaces) and ONE Vietnamese "
+        "description of 2 to 5 short natural sentences that says what the video is about. Use everyday modern Vietnamese, do not "
+        "translate word for word, do not copy channel names, watermarks or hashtags, do not invent facts that are not in the input."
+        + style + " Reply with a JSON array of exactly two strings: [title, description]."
+    )
+    payload = json.dumps({"original_title": title or "", "original_description": (description or "")[:1200], "transcript": transcript},
+                         ensure_ascii=False)
+
+    def done(answer: str) -> bool:
+        arr = webchat.extract_json_array(answer)
+        return arr is not None and len(arr) == 2 and all(isinstance(x, str) for x in arr)
+
+    answer = webchat.ask(instruction + WEB_FORMAT_NOTE + "\n\n" + payload, done)
+    arr = webchat.extract_json_array(answer)
+    if not (arr and len(arr) == 2):
+        raise webchat.WebChatError("Trang chat trả về tên và mô tả sai định dạng.")
+    return clip_text(arr[0], META_TITLE_MAX), clip_text(arr[1], META_DESC_MAX, keep_lines=True)
+
+
 GUESS_CODES = ("vi", "zh", "en", "ja", "ko", "th", "id", "fr", "de", "es", "pt", "ru", "it", "ar", "hi", "tr", "ms")
 
 
