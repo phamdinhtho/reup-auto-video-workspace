@@ -129,6 +129,21 @@
                 <div class="wf-right">
               <form id="wf-form" autocomplete="off">
                 <div class="panel wf-opts">
+                  <div class="wf-presets">
+                    <div class="wf-head"><label class="flabel" for="wf-preset"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-save"/></svg>Mẫu cấu hình</label>
+                      <span class="wf-quick">
+                        <select id="wf-preset" autocomplete="off" aria-label="Chọn mẫu cấu hình"><option value="">Không dùng mẫu</option></select>
+                        <button id="wf-preset-save" class="btn secondary small" type="button">Lưu mẫu</button>
+                        <button id="wf-preset-del" class="btn secondary small" type="button" hidden>Xoá</button>
+                      </span>
+                    </div>
+                    <div id="wf-preset-new" class="wf-preset-new" hidden>
+                      <input id="wf-preset-name" class="text-input" type="text" maxlength="40" placeholder="Tên mẫu, ví dụ: Reels Việt giọng nữ" aria-label="Tên mẫu" autocomplete="off">
+                      <button id="wf-preset-ok" class="btn small" type="button">Lưu</button>
+                      <button id="wf-preset-cancel" class="btn secondary small" type="button">Bỏ</button>
+                    </div>
+                    <div id="wf-preset-note" class="hint" aria-live="polite"></div>
+                  </div>
                   <div class="fgroup">
                     <div class="wf-head"><span class="flabel" id="wf-langs-l"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-globe"/></svg>2 · Ngôn ngữ lồng tiếng</span>
                       <span class="wf-quick">
@@ -336,6 +351,7 @@
   <script src="js/pages/flow/thumb.js"></script>
   <script src="js/pages/flow/editor-review.js"></script>
   <script src="js/pages/flow/music.js"></script>
+  <script src="js/pages/flow/presets.js"></script>
   <script src="js/pages/flow/estimate.js"></script>
   <script src="js/pages/flow/queue.js"></script>
   <script src="js/pages/flow/auto.js"></script>

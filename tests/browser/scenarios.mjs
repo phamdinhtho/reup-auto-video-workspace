@@ -115,6 +115,25 @@ const flow = {
     ["estimate", run(`await wait(900); const withQueue = $('wf-bar-est').textContent;
         const lang = document.querySelector('#wf-langs input'); lang.click(); await wait(900); const afterLang = $('wf-bar-est').textContent; lang.click(); await wait(100);
         return { withQueue, afterLang };`)],
+    // Mẫu cấu hình (pages/flow/presets.js): lưu, đổi form, áp lại, xoá hai bước; khôi phục Cài đặt cũ để không ảnh hưởng bước sau
+    ["presets", run(`const orig = JSON.parse(JSON.stringify(settings)); localStorage.removeItem('autoreup-presets'); wfPresetRender('');
+        const radio = (g) => document.querySelector('input[name=wf-gender][value=' + g + ']');
+        const langs = () => [...document.querySelectorAll('#wf-langs input:checked')].map((i) => i.value).join(',');
+        const out = { empty: [...$('wf-preset').options].map((o) => o.value) };
+        $('wf-none').click(); document.querySelector('#wf-langs input[value=en]').click(); radio('Female').click(); $('wf-srt').checked = false;
+        $('wf-preset-save').click(); out.nameBoxOpen = !$('wf-preset-new').hidden;
+        $('wf-preset-name').value = ''; $('wf-preset-ok').click(); out.noName = $('wf-preset-note').textContent;
+        $('wf-preset-name').value = 'Mẫu A'; $('wf-preset-ok').click();
+        out.saved = { opts: [...$('wf-preset').options].map((o) => o.value), sel: $('wf-preset').value, note: $('wf-preset-note').textContent, boxHidden: $('wf-preset-new').hidden, del: !$('wf-preset-del').hidden };
+        $('wf-all').click(); radio('Male').click(); $('wf-srt').checked = true;
+        out.changed = { langs: langs(), gender: document.querySelector('input[name=wf-gender]:checked').value, srt: $('wf-srt').checked };
+        $('wf-preset').value = 'Mẫu A'; $('wf-preset').dispatchEvent(new Event('change', { bubbles: true }));
+        out.applied = { langs: langs(), gender: document.querySelector('input[name=wf-gender]:checked').value, srt: $('wf-srt').checked, setGender: settings.gender, note: $('wf-preset-note').textContent };
+        $('wf-preset-del').click(); out.armed = $('wf-preset-del').textContent;
+        $('wf-preset-del').click(); out.afterDelete = { opts: [...$('wf-preset').options].map((o) => o.value), stored: localStorage.getItem('autoreup-presets'), note: $('wf-preset-note').textContent };
+        Object.assign(settings, cleanSettings(orig)); storeSettings(); applySettings(); wfSyncRunLabel(); await wait(400);
+        out.restored = { langs: langs(), gender: settings.gender };
+        return out;`)],
     ["search", run(`const q = $('wfq-q'); q.value = 'phở'; q.dispatchEvent(new Event('input', { bubbles: true })); await wait(30);
         const a = document.querySelectorAll('#wfq-list .wfq-row').length; q.value = 'zzzz-khong-co'; q.dispatchEvent(new Event('input', { bubbles: true })); await wait(30);
         const b = document.querySelectorAll('#wfq-list .wfq-row').length; const hint = !!document.querySelector('#wfq-list .hint');

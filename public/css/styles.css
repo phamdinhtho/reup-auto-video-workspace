@@ -1494,3 +1494,11 @@ body[data-page="flow"] .act { bottom: 88px; }
 .wf-runbar-text { flex: 1 1 260px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .wf-runbar-text .hint { flex: none; }
 .wf-runbar-text .hint:empty { display: none; }
+
+/* Mẫu cấu hình của tab Quy trình */
+.wf-presets { display: flex; flex-direction: column; gap: 8px; padding-bottom: 12px; margin-bottom: 4px; border-bottom: 1px solid var(--border); }
+.wf-presets select { min-width: 0; max-width: 200px; }
+.wf-preset-new { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.wf-preset-new input { flex: 1 1 200px; min-width: 0; }
+.wf-presets .hint:empty { display: none; }
+.wf-presets .wf-quick { flex-wrap: wrap; gap: 8px; }

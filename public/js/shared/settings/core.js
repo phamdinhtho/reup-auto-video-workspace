@@ -20,6 +20,11 @@ function cleanVoiceBy(src) {
 function loadSettings() {
   let o = {};
   try { o = JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {}; } catch {}
+  return cleanSettings(o);
+}
+// Đưa một đối tượng bất kỳ (localStorage, mẫu cấu hình đã lưu) về cài đặt hợp lệ: giá trị lạ bị bỏ, thiếu thì lấy mặc định
+function cleanSettings(o) {
+  if (!o || typeof o !== "object") o = {};
   const s = { ...SETTINGS_DEFAULT, voices: {}, voiceBy: cleanVoiceBy(null), langs: [...SETTINGS_DEFAULT.langs], subStyle: { ...SETTINGS_DEFAULT.subStyle } };
   if (o.gender === "Female" || o.gender === "Male") s.gender = o.gender;
   if (Number.isFinite(o.rate)) s.rate = Math.max(-30, Math.min(30, Math.round(o.rate)));

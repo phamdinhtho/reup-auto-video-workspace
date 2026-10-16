@@ -300,6 +300,7 @@
         "buildVoiceRows",
         "caches",
         "clampNum",
+        "cleanSettings",
         "cleanVoiceBy",
         "cookieStore",
         "createProgress",
@@ -762,6 +763,9 @@
         "WF_CUES_BY",
         "WF_EST_DELAY",
         "WF_JOB_KEY",
+        "WF_PRESET_KEY",
+        "WF_PRESET_MAX",
+        "WF_PRESET_NAME_MAX",
         "WF_THUMB_STEP",
         "WGSLLanguageFeatures",
         "WM_PREFS_KEY",
@@ -845,6 +849,7 @@
         "caches",
         "clampN",
         "clampNum",
+        "cleanSettings",
         "cleanVoiceBy",
         "cookieStore",
         "createProgress",
@@ -1062,6 +1067,14 @@
         "wfPauseReset",
         "wfPipe",
         "wfPipelineRefresh",
+        "wfPresetApply",
+        "wfPresetDelTimer",
+        "wfPresetNote",
+        "wfPresetRender",
+        "wfPresetResetDel",
+        "wfPresetSnapshot",
+        "wfPresetsLoad",
+        "wfPresetsStore",
         "wfPreviewCard",
         "wfPreviewUrl",
         "wfProgress",
@@ -1362,6 +1375,14 @@
         "wf-pipe-focus",
         "wf-pipe-h",
         "wf-pipeline",
+        "wf-preset",
+        "wf-preset-cancel",
+        "wf-preset-del",
+        "wf-preset-name",
+        "wf-preset-new",
+        "wf-preset-note",
+        "wf-preset-ok",
+        "wf-preset-save",
         "wf-preview",
         "wf-pv-title",
         "wf-pv-video",
@@ -1404,8 +1425,8 @@
         "wfr-title",
         "wfr-undo"
       ],
-      "elements": 1187,
-      "buttons": 70,
+      "elements": 1202,
+      "buttons": 74,
       "title": "Quy trình · AutoReup"
     },
     "download": {
@@ -1698,6 +1719,7 @@
         "buildVoiceRows",
         "caches",
         "clampNum",
+        "cleanSettings",
         "cleanVoiceBy",
         "cookieStore",
         "createProgress",
@@ -2233,6 +2255,7 @@
         "buildVoiceRows",
         "caches",
         "clampNum",
+        "cleanSettings",
         "cleanVoiceBy",
         "cookieStore",
         "createProgress",
@@ -2794,6 +2817,7 @@
         "byName",
         "caches",
         "clampNum",
+        "cleanSettings",
         "cleanVoiceBy",
         "cookieStore",
         "crawlId",
@@ -3392,6 +3416,7 @@
         "caches",
         "clampN",
         "clampNum",
+        "cleanSettings",
         "cleanVoiceBy",
         "cookieStore",
         "createProgress",
@@ -4053,6 +4078,7 @@
         "caches",
         "channelOf",
         "clampNum",
+        "cleanSettings",
         "cleanVoiceBy",
         "clearData",
         "clearLibSelection",
@@ -4642,6 +4668,7 @@
         "buildVoiceRows",
         "caches",
         "clampNum",
+        "cleanSettings",
         "cleanVoiceBy",
         "cookieStore",
         "countsText",
@@ -5204,6 +5231,7 @@
         "buildVoiceRows",
         "caches",
         "clampNum",
+        "cleanSettings",
         "cleanVoiceBy",
         "cookieStore",
         "createProgress",
@@ -6091,6 +6119,50 @@
         },
         "errors": []
       },
+      "presets": {
+        "value": {
+          "empty": [
+            ""
+          ],
+          "nameBoxOpen": true,
+          "noName": "Hãy đặt tên cho mẫu.",
+          "saved": {
+            "opts": [
+              "",
+              "Mẫu A"
+            ],
+            "sel": "Mẫu A",
+            "note": "Đã lưu mẫu \"Mẫu A\".",
+            "boxHidden": true,
+            "del": true
+          },
+          "changed": {
+            "langs": "vi,en,es,pt,id,de,fr,it,tr,ru,ar,hi,th,ko,zh,ja",
+            "gender": "Male",
+            "srt": true
+          },
+          "applied": {
+            "langs": "vi,en",
+            "gender": "Female",
+            "srt": false,
+            "setGender": "Female",
+            "note": "Đã áp dụng mẫu \"Mẫu A\". Giọng, tốc độ, kiểu phụ đề và thể loại trong Cài đặt cũng đổi theo."
+          },
+          "armed": "Bấm lại để xoá",
+          "afterDelete": {
+            "opts": [
+              ""
+            ],
+            "stored": "[]",
+            "note": "Đã xoá mẫu \"Mẫu A\"."
+          },
+          "restored": {
+            "langs": "vi,en,es,pt,id,fr,ar,hi,th",
+            "gender": "Male"
+          }
+        },
+        "errors": []
+      },
       "search": {
         "value": {
           "a": 5,
@@ -6131,8 +6203,8 @@
       },
       "form-before": {
         "value": {
-          "state": 829639562,
-          "visible": 149
+          "state": 648065216,
+          "visible": 158
         },
         "errors": []
       },
@@ -6142,8 +6214,8 @@
       },
       "form-after-toggle": {
         "value": {
-          "state": -1803960556,
-          "visible": 157
+          "state": -245401526,
+          "visible": 166
         },
         "errors": []
       },
@@ -6153,8 +6225,8 @@
       },
       "form-after-inputs": {
         "value": {
-          "state": -581430218,
-          "visible": 168
+          "state": 2091081708,
+          "visible": 177
         },
         "errors": []
       },

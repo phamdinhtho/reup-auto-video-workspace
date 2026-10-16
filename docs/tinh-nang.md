@@ -351,3 +351,8 @@ Studio chỉ nhận video qua địa chỉ trên chính máy này (mặc định
 ## Tác vụ nền (khung ở góc phải dưới)
 
 Việc chạy nền trên máy chủ (lưu cả kênh vào Kho, lưu video, quy trình theo lịch) hiện ở một khung nhỏ nổi ở **góc phải dưới của mọi trang**, nên bạn không phải ở lại trang đã bấm. Mỗi việc là một thẻ: thanh tiến độ, số video **đã lưu / đã có trong Kho / lỗi**, video đang xử lý, và dòng kết quả của vài video gần nhất (kèm giờ và lý do lỗi khi rê chuột). Bấm ▼ để thu gọn thành một dòng tóm tắt (lựa chọn được nhớ), **Huỷ** để dừng việc đang chạy, **Ẩn** để bỏ một kết quả đã xong; kết quả tự bỏ sau 15 phút. Khi một việc xong sẽ có thông báo ngắn.
+
+### Mẫu cấu hình và ước tính thời gian (tab Quy trình)
+
+- **Mẫu cấu hình**: ở đầu cột tuỳ chọn có ô "Mẫu cấu hình". "Lưu mẫu" chụp lại ngôn ngữ, giới tính giọng, giọng từng ngôn ngữ, tốc độ, xuất video/.srt/phụ đề cứng, duyệt phụ đề, thể loại dịch, kiểu phụ đề và giữ tiếng gốc (không gồm ngôn ngữ nói, phụ đề in trên hình, nhạc nền vì riêng từng video). Chọn một mẫu thì áp ngay; vì giọng, tốc độ, kiểu phụ đề và thể loại nằm trong Cài đặt nên chúng đổi theo. Tối đa 12 mẫu, lưu ở trình duyệt này (`autoreup-presets`); xoá cần bấm hai lần.
+- **Ước tính thời gian**: khi đã tick video trong Kho, thanh chạy hiện "Ước tính ≈ 2 giờ 10 phút cho 12 video × 4 ngôn ngữ, nhận dạng giọng nói ~40 phút". Số liệu học từ các lần nhận dạng và lồng tiếng thật trên máy này (trung vị của giây xử lý trên mỗi giây video mỗi ngôn ngữ, ghi ở `data/timings.json`); chưa có lần nào thì dùng hệ số khởi điểm và ghi rõ "ước tính ban đầu". YouTube và video đã có lời gốc lưu sẵn không tính thời gian nhận dạng giọng.
