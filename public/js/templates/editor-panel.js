@@ -55,14 +55,6 @@
 
         <details id="ed-platform" class="ed-sec ed-page-only" name="ed-acc">
           <summary><span class="ed-sec-ico"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-film"/></svg></span><span class="ed-sec-t"><b>Khung hình &amp; nền tảng</b><small>Xuất cho YouTube, Reels hoặc giữ nguyên</small></span></summary>
-          <label class="e-field">Xuất theo dạng xem
-            <select id="e-format" autocomplete="off">
-              <option value="original">Giữ nguyên khung hình</option>
-              <option value="youtube">YouTube · ngang 16:9 (1920×1080)</option>
-              <option value="reels">Facebook Reels · YouTube Shorts · dọc 9:16 (1080×1920)</option>
-              <option value="square">Vuông 1:1 (1080×1080)</option>
-            </select>
-          </label>
           <label id="e-fit-wrap" class="e-field">Khi khác tỉ lệ với video gốc
             <select id="e-fit" autocomplete="off">
               <option value="blur">Giữ đủ hình trên nền mờ</option>
@@ -222,6 +214,14 @@
             <option value="mp4">Video mp4</option>
             <option value="mp3">Chỉ âm thanh mp3</option>
             <option value="m4a">Chỉ âm thanh m4a</option>
+          </select>
+        </label>
+        <label class="e-field ed-page-only">Xuất theo dạng xem
+          <select id="e-format" autocomplete="off">
+            <option value="original">Giữ nguyên khung hình</option>
+            <option value="youtube">YouTube · ngang 16:9 (1920×1080)</option>
+            <option value="reels">Facebook Reels · YouTube Shorts · dọc 9:16 (1080×1920)</option>
+            <option value="square">Vuông 1:1 (1080×1080)</option>
           </select>
         </label>
         <label class="e-field grow">Tên file (không cần đuôi)
