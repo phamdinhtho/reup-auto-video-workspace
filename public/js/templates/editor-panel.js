@@ -216,7 +216,7 @@
             <option value="m4a">Chỉ âm thanh m4a</option>
           </select>
         </label>
-        <label class="e-field ed-page-only">Xuất theo dạng xem
+        <label class="e-field">Xuất theo dạng xem
           <select id="e-format" autocomplete="off">
             <option value="original">Giữ nguyên khung hình</option>
             <option value="youtube">YouTube · ngang 16:9 (1920×1080)</option>
