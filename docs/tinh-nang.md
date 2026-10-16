@@ -376,3 +376,10 @@ Bấm `?` (hoặc nút `?` ở thanh trên) để xem bảng phím tắt. `Ctrl 
 ## Nhật ký lỗi
 
 Trang **Nhật ký lỗi** (thanh bên, nhóm Cấu hình; phím `g` rồi `j`) gom lỗi đã xảy ra từ mọi nơi vào một danh sách mới nhất trước: video xử lý lỗi (kèm tên quy trình), gửi Studio lỗi, lỗi của quy trình theo lịch, lấy video theo lịch và lưu kênh. Lọc theo loại, tìm trong tiêu đề hoặc lý do; bấm tên video để mở nó trong Kho. Cùng video và cùng lý do chỉ hiện một lần. Nút **Sao chép chẩn đoán** chép một khối chữ gồm phiên bản Python, yt-dlp, tình trạng ffmpeg/giọng đọc/nhận dạng giọng nói và 10 lỗi gần nhất (không có đường dẫn, cookie hay khoá) để dán khi cần hỏi nhờ. Dữ liệu lấy từ lịch sử đã lưu nên chỉ có lỗi còn trong lịch sử (`GET /api/errors`, `services/errorlog.py`).
+
+## Giọng lồng khớp thời lượng (rút gọn dòng dịch, co giãn bằng rubberband)
+
+Giọng đọc dài hơn khoảng thời gian của dòng thoại thì phải tăng tốc (trần 1,8 lần) nên nghe gấp. Hai việc giảm chuyện này:
+
+- **Rút gọn dòng dịch**: sau khi đọc thử, dòng nào cần tăng tốc quá 1,3 lần được nhờ chính trình dịch AI đang dùng (DeepSeek web, Claude CLI hoặc API key) viết lại ngắn hơn theo số ký tự tối đa tính từ thời lượng, rồi chỉ đọc lại các dòng đó (tối đa 60 dòng mỗi ngôn ngữ). Chỉ nhận bản đọc lại nếu thật sự ngắn hơn. Bản đã rút gọn được lưu cạnh video nên lần chạy lại không phải làm lại; phụ đề cũng theo bản rút gọn. Google Translate không rút gọn được nên không áp dụng; AI lỗi thì giữ bản cũ và ghi chú trong kết quả. Tắt bằng `DUB_FIT=0`.
+- **Co giãn bằng rubberband**: phần còn phải tăng tốc (và tốc độ đọc +/-% của giọng VieNeu) dùng bộ lọc `rubberband` của ffmpeg (giữ giọng tự nhiên hơn `atempo`, thêm khoảng 75 ms mỗi dòng cần tăng tốc) nếu ffmpeg có; không có hoặc đặt `DUB_STRETCH=atempo` thì dùng `atempo` như trước.

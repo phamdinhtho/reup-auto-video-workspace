@@ -221,3 +221,10 @@ Gợi ý dọn ở Kho (`services/cleanup.py`, `library.archive_item`) chỉ xo�
 
 - **Why:** xoá hẳn mục làm lần quét kênh/lịch sau tải lại đúng video đó (chống trùng dựa vào chỉ mục) rồi xử lý và đăng trùng. Đã chọn giữ hồ sơ thay vì dựng bảng "khoá đã xoá" riêng.
 - **How to apply:** code mới đọc `missing` thì mục `archived` cũng bị loại (đúng ý: không chọn xử lý được). Nếu thêm chỗ mới liệt kê "video có file" thì dựa vào `missing`, đừng đếm `archived`. Muốn xử lý lại một video đã dọn thì xoá mục (nút xoá ở Kho) rồi lưu lại từ link. Xoá thủ công một mục vẫn xoá hẳn, có thể bị quét lại: đó là hành vi cũ.
+
+## Giọng khớp thời lượng: rubberband và rút gọn dòng dịch bằng AI (16/10/2026)
+
+Làm theo "gói 3" trong lộ trình: `dub._tempo_filter` dùng `rubberband` (đo trên ffmpeg Gyan full của máy Windows: chạy được, ~129 ms so với 53 ms của `atempo` mỗi dòng 6 giây); `dub._fit_to_slots` + `translate.shorten_texts` nhờ trình dịch AI đang bật rút gọn dòng cần tăng tốc quá 1,3 lần rồi đọc lại riêng dòng đó. Chưa nghe thử chất lượng bằng tai (không đo được bằng máy); công tắc `DUB_FIT=0`, `DUB_STRETCH=atempo` để quay về như cũ.
+
+- **Why:** trần tăng tốc 1,8 lần làm giọng nghe gấp; dịch AI thường dài hơn lời gốc nhất là khi dịch từ tiếng Trung sang Việt.
+- **How to apply:** đổi cách rút gọn thì sửa `_shorten_instruction` (translate.py) và ngưỡng `FIT_ABOVE/FIT_TARGET` (dub.py), không thêm logic vào quy trình. Còn lại của gói 3: tách giọng (`audio-separator`, chưa đo tốc độ). Ý OCR phụ đề cứng qua AI web chat (người dùng đề xuất 16/10/2026) đã ghi ở `docs/chua-lam.md`, chưa làm.

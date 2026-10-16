@@ -25,7 +25,7 @@ from fastapi import HTTPException
 from backend.services.jobs import EDIT_DIR, FFMPEG, _check_cancel, _edit_jobs, _edit_lock, _edit_uploads, _new_job, _purge_job, _require_editor, _resolve_source, _save_job, _ffmpeg_filters, _ffmpeg_in, _probe, _run_proc, _srt_time
 from backend.services.store import new_id
 from backend.services.stt import WHISPER_BIN, _stt_api_configured, _transcribe, _whisper_model_path
-from backend.services.translate import current_engine, engine_name, translate_texts
+from backend.services.translate import current_engine, engine_name, shorten_texts, translate_texts
 
 
 DUB_MAX_CUES = 6000          # ~3 giờ thoại dày; vượt thì báo lỗi rõ ràng (không cắt im lặng phần sau)
@@ -129,13 +129,21 @@ def _voice_label(voice: str) -> str:
     return vieneu.label(voice) if voice.startswith(vieneu.PREFIX) else voice.split("-")[-1].replace("Neural", "")
 
 
+def _tempo_filter(tempo: float) -> str:
+    """Bộ lọc ffmpeg đổi tốc độ giọng đọc mà giữ cao độ. Dùng rubberband (nghe tự nhiên hơn atempo khi tăng tốc nhiều, đo trên
+    máy này: thêm ~75 ms mỗi dòng) nếu ffmpeg có; không có hoặc đặt DUB_STRETCH=atempo thì dùng atempo."""
+    if os.environ.get("DUB_STRETCH", "auto").lower() != "atempo" and "rubberband" in _ffmpeg_filters():
+        return f"rubberband=tempo={tempo:.3f}:formant=preserved"
+    return f"atempo={tempo:.3f}"
+
+
 def _set_tempo(wav: Path, rate: int) -> None:
-    """Chỉnh tốc độ đọc của giọng VieNeu (mô hình không có tham số tốc độ như edge-tts) bằng atempo, giữ cao độ."""
+    """Chỉnh tốc độ đọc của giọng VieNeu (mô hình không có tham số tốc độ như edge-tts), giữ cao độ."""
     if not rate:
         return
     tmp = wav.with_name(wav.stem + ".t.wav")
     subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", str(wav),
-                    "-filter:a", f"atempo={1 + rate / 100:.3f}", str(tmp)], check=True, capture_output=True)
+                    "-filter:a", _tempo_filter(1 + rate / 100), str(tmp)], check=True, capture_output=True)
     os.replace(tmp, wav)
 
 
@@ -233,7 +241,7 @@ def _tts_failures(texts: list, paths: list) -> tuple:
 
 
 def _decode_pcm(path: str, tempo: float | None = None) -> "array.array":
-    filt = ["-filter:a", f"atempo={tempo:.3f}"] if tempo and abs(tempo - 1) > 0.01 else []
+    filt = ["-filter:a", _tempo_filter(tempo)] if tempo and abs(tempo - 1) > 0.01 else []
     out = subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-i", path, *filt,
                           "-f", "s16le", "-ac", "1", "-ar", str(SAMPLE_RATE), "-"], capture_output=True).stdout
     pcm = array.array("h")
@@ -249,6 +257,67 @@ def _slot_limit(cues: list, i: int, total_sec: float) -> float:
     start, slot = cues[i][0], max(cues[i][1], 0.3)
     nxt = cues[i + 1][0] if i + 1 < len(cues) else total_sec
     return max(slot, min(nxt - start, slot * 1.6))
+
+
+# Dịch theo ngân sách thời lượng: giọng đọc dài hơn khoảng của dòng thì phải tăng tốc (nghe gấp). Dòng cần tăng tốc quá FIT_ABOVE
+# lần được nhờ AI rút gọn cho vừa (còn cần tăng tối đa ~FIT_TARGET lần) rồi đọc lại riêng các dòng đó. Chỉ khi đang dùng trình
+# dịch AI (Google Translate không rút gọn được); tắt bằng DUB_FIT=0.
+FIT_ENABLED = os.environ.get("DUB_FIT", "1") != "0"
+FIT_ABOVE = 1.3
+FIT_TARGET = 1.15
+FIT_MAX_LINES = 60          # tối đa số dòng rút gọn cho mỗi ngôn ngữ (chặn tốn lượt AI với video dày thoại)
+FIT_BATCH = 30
+
+
+def _durations(paths: list) -> list:
+    """Độ dài (giây) của từng đoạn đọc (None nếu dòng không có tiếng), giải mã song song."""
+    def one(p):
+        if not p:
+            return None
+        n = len(_decode_pcm(p))
+        return n / SAMPLE_RATE if n else None
+    with ThreadPoolExecutor(DECODE_WORKERS) as ex:
+        return list(ex.map(one, paths))
+
+
+def _fit_candidates(cues: list, texts: list, durs: list, total_sec: float) -> list:
+    """[(chỉ số dòng, số ký tự tối đa)] của các dòng đọc quá dài so với khoảng cho phép, dòng quá nhất trước, tối đa FIT_MAX_LINES."""
+    out = []
+    for i, (text, d) in enumerate(zip(texts, durs)):
+        if not d or not text:
+            continue
+        limit = _slot_limit(cues, i, total_sec)
+        if d > limit * FIT_ABOVE:
+            budget = max(6, int(len(text) * limit * FIT_TARGET / d))
+            if budget < len(text):
+                out.append((d / limit, i, budget))
+    out.sort(reverse=True)
+    return [(i, b) for _, i, b in out[:FIT_MAX_LINES]]
+
+
+def _fit_to_slots(cues: list, texts: list, paths: list, total_sec: float, shorten, redo_tts) -> int:
+    """Rút gọn các dòng quá dài và đọc lại; sửa `texts` và `paths` tại chỗ, trả số dòng đã được rút gọn.
+    shorten(items) -> danh sách chữ mới (như translate.shorten_texts); redo_tts([(chữ, đường dẫn)]) -> đường dẫn mới hoặc None.
+    Lỗi ở bất kỳ bước nào thì giữ nguyên bản cũ (video vẫn ra, chỉ phải tăng tốc như trước)."""
+    durs = _durations(paths)
+    cand = _fit_candidates(cues, texts, durs, total_sec)
+    if not cand:
+        return 0
+    new = []
+    for k in range(0, len(cand), FIT_BATCH):
+        chunk = cand[k:k + FIT_BATCH]
+        new += shorten([{"text": texts[i], "max_chars": m} for i, m in chunk])
+    changed = [(i, t) for (i, _), t in zip(cand, new) if t and t != texts[i]]
+    if not changed:
+        return 0
+    fresh = redo_tts([(t, i) for i, t in changed])
+    new_durs = _durations(fresh)
+    n = 0
+    for (i, t), p, nd in zip(changed, fresh, new_durs):
+        if p and nd and nd < durs[i]:                      # chỉ nhận bản đọc lại nếu thật sự ngắn hơn
+            texts[i], paths[i] = t, p
+            n += 1
+    return n
 
 
 def _compose_track(cues: list, paths: list, total_sec: float):
@@ -527,6 +596,7 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
             ph["p"] = "translate"
             tr_key = _translation_key([c[2] for c in cues], gcode, req.genre, req.style_note)
             texts = library.get_translation(lib_item, lang, tr_key, len(cues)) if lib_item else None
+            tr_trusted = texts is not None
             if texts is None:
                 eng = current_engine()
                 step(lang, f"{label}: đang dịch bằng {engine_name(eng)}", 0.0)
@@ -550,7 +620,8 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
 
                 with ThreadPoolExecutor(3) as ex:
                     texts = [t for part in ex.map(translate_batch, batches) for t in part]
-                if lib_item and not fell_back:      # lưu cạnh video: đổi giọng/dựng lại không phải dịch lại
+                tr_trusted = not fell_back          # bản dịch đủ tin cậy để lưu (không có dòng rơi về nguyên văn)
+                if lib_item and tr_trusted:         # lưu cạnh video: đổi giọng/dựng lại không phải dịch lại
                     library.save_translation(lib_item, lang, tr_key, texts)
                 fb = next((r for r in reports if r.get("fallback")), None)
                 if fb:                               # AI lỗi giữa chừng nên cả lô rơi về Google: nói rõ để người dùng biết
@@ -572,8 +643,8 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
             # Bản tiếng đã đọc và mix ở lần chạy trước (cùng lời dịch, giọng, tốc độ, tiếng gốc...) thì dùng lại, khỏi đọc lại.
             # Có nhạc nền (file tải lên hết hạn) thì không lưu/dùng.
             vkey = None
+            orig_src = (a or v)[0] if req.orig_volume > 0.01 else None
             if lib_item and music is None:
-                orig_src = (a or v)[0] if req.orig_volume > 0.01 else None
                 vkey = _voice_key(texts, voice, req.rate, total, req.orig_volume, req.duck, orig_src)
             cached = library.get_voice(lib_item, lang, vkey, need_m4a) if vkey else None
             mp3 = job_dir / f"{lang}.mp3"
@@ -606,6 +677,27 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                 if failed:
                     with lock:
                         warnings.append(f"{label}: {failed}/{speakable} dòng không đọc được nên bị bỏ trống.")
+                if FIT_ENABLED and not failed and current_engine() != "google":
+                    step(lang, f"{label}: đang rút gọn các dòng đọc quá dài", 0.78)
+
+                    def redo(pairs: list) -> list:
+                        extra = [(t, tdir / f"{i:04d}.fit.mp3") for t, i in pairs]
+                        return asyncio.run(_tts_all(extra, voice, job, lambda f: None, req.rate))
+                    try:
+                        fitted = _fit_to_slots(cues, texts, paths, total, lambda items: shorten_texts(items, gcode), redo)
+                    except Exception as e:             # AI lỗi hay hết lượt: giữ bản cũ, chỉ phải tăng tốc như trước
+                        _check_cancel(job)
+                        fitted = 0
+                        with lock:
+                            warnings.append(f"{label}: không rút gọn được các dòng đọc quá dài ({str(e)[:100]}), giọng sẽ được tăng tốc.")
+                    _check_cancel(job)
+                    if fitted:
+                        with lock:
+                            warnings.append(f"{label}: đã rút gọn {fitted} dòng dịch dài hơn khoảng thời gian của dòng để giọng khỏi bị tăng tốc quá gấp.")
+                        if lib_item and tr_trusted:    # lưu bản đã rút gọn: lần chạy sau dùng lại, khoá bản tiếng đổi theo lời mới
+                            library.save_translation(lib_item, lang, tr_key, texts)
+                        if vkey:
+                            vkey = _voice_key(texts, voice, req.rate, total, req.orig_volume, req.duck, orig_src)
                 step(lang, f"{label}: đang ghép vào mốc thời gian", 0.8)
                 pcm = _compose_track(cues, paths, total)
                 wav = job_dir / f"{lang}.wav"

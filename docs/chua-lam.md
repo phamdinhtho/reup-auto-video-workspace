@@ -44,6 +44,17 @@ Nguồn lời gốc mới sẽ là một lựa chọn bên cạnh phụ đề Yo
 
 Có máy mạnh hơn (hoặc đồng ý dùng dịch vụ đám mây có tính phí), rồi chạy thử nghiệm ở trên.
 
+### Ý tưởng mới (16/10/2026, người dùng đề xuất): đưa khung hình cho AI web chat đọc chữ
+
+Thay vì chạy OCR tại máy (nặng với phần cứng cũ), lấy các khung hình có chữ rồi gửi vào MỘT phiên chat trên web (DeepSeek, hoặc Gemini web đã có sẵn cơ chế dán ảnh ở `services/geminiweb.py`) để AI đọc chữ và trả về, giống cách đang dịch bằng `services/webchat.py`. Việc cần kiểm chứng trước khi làm:
+
+- DeepSeek web có nhận ảnh và đọc đúng chữ Trung in trên hình không (`webchat.py` hiện chỉ gửi chữ; cần thêm cách đính ảnh, dựa theo `geminiweb.py` dán ảnh bằng sự kiện `paste`). Gemini web nhận ảnh chắc chắn nhưng đã tốn hạn mức tạo ảnh của tài khoản.
+- Số khung hình: không gửi từng khung. Lấy mẫu khoảng 1 khung/giây ở dải phụ đề (`POST /api/edit/detect-regions` đã dò vùng chữ), bỏ khung trùng chữ, ghép nhiều khung đã cắt vùng chữ thành một ảnh lưới có đánh số rồi hỏi một lần. Mốc thời gian lấy từ chỉ số khung (AI chỉ trả chữ theo số), không nhờ AI đoán giờ.
+- Chữ trả về vẫn phải qua bước duyệt phụ đề gốc (có thể sai chữ, thiếu dòng), và hạn mức/lịch sử tài khoản chat sẽ đầy nếu chạy hàng loạt.
+- Không giả UA hay che dấu hiệu tự động hoá để vượt chặn (đã chốt khi làm DeepSeek/Gemini web).
+
+Cách này bỏ được rào cản phần cứng, nên hướng cũ "chạy tại máy" chỉ còn là phương án dự phòng. Chưa làm; chờ người dùng bảo.
+
 ## Các việc còn lại khác
 
 - **Danh sách video của kênh Douyin:** yt-dlp không có extractor trang cá nhân Douyin, có thể phải tự xử lý chữ ký yêu cầu của Douyin; rủi ro cao, cần thử nghiệm trước.
