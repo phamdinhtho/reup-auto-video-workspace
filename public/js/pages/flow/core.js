@@ -21,6 +21,48 @@ function wfAnalyze(url) {
   promise.catch(() => { if (wfAnalysis === entry) wfAnalysis = null; });
   return promise;
 }
+// Khung hình theo tỉ lệ rộng:cao ("9:16 · dọc")
+function wfAspectText(w, h) {
+  if (!w || !h) return "";
+  const g = (x, y) => (y ? g(y, x % y) : x);
+  const d = g(w, h);
+  const r = `${w / d}:${h / d}`;
+  const shown = ["16:9", "9:16", "4:3", "3:4", "1:1", "21:9"].includes(r) ? r : (w / h).toFixed(2) + ":1";
+  return `${shown} · ${w > h ? "ngang" : w < h ? "dọc" : "vuông"}`;
+}
+
+// Thẻ thông tin video: ảnh bìa, tên, rồi bảng thuộc tính. Dữ liệu từ Kho (a.libItem) hoặc từ kết quả phân tích link.
+function wfFillPreviewCard(a) {
+  const q = a.libItem || {};
+  const thumb = $("wf-pv-thumb");
+  thumb.hidden = !a.thumbnail;
+  if (a.thumbnail) thumb.src = a.thumbnail;
+  $("wf-pv-title").textContent = a.title || "(không có tiêu đề)";
+  const w = q.width || null, h = q.height || null;
+  const short = w && h ? Math.min(w, h) : a.download_height || null;
+  const facts = [
+    ["Nền tảng", a.platform],
+    ["Kênh", q.channel],
+    ["Thời lượng", (a.duration || q.duration) ? formatDuration(a.duration || q.duration) : ""],
+    ["Khung hình", wfAspectText(w, h)],
+    ["Độ phân giải", w && h ? `${w}×${h} (${short}p)` : short ? `${short}p` : ""],
+    ["Lời gốc", q.src_lang ? `Tiếng ${SRC_LANG_NAMES[q.src_lang] || q.src_lang}${q.src_lang_by === "platform" ? " (theo nền tảng)" : ""}` : ""],
+    ["Phụ đề trên hình", q.hard_subs ? "Có" + (q.hard_sub_lang ? ` · tiếng ${SRC_LANG_NAMES[q.hard_sub_lang] || q.hard_sub_lang}` : "") : ""],
+    ["Dung lượng", q.size ? fmtBytes(q.size) : ""],
+  ].filter(([, v]) => v);
+  const dl = $("wf-pv-facts");
+  dl.textContent = "";
+  for (const [k, v] of facts) {
+    const row = document.createElement("div");
+    const dt = document.createElement("dt");
+    dt.textContent = k;
+    const dd = document.createElement("dd");
+    dd.textContent = v;
+    row.append(dt, dd);
+    dl.appendChild(row);
+  }
+}
+
 function wfShowPreview(a) {
   const v = $("wf-pv-video");
   if (!v.dataset.webSafe) { v.dataset.webSafe = "1"; webSafeVideo(v); }
@@ -28,11 +70,7 @@ function wfShowPreview(a) {
     : a.proxy_url || (a.split && a.split.video.proxy_url) || "";
   v.poster = a.thumbnail || "";
   v.src = src;
-  $("wf-pv-title").textContent = `${a.platform} · ${a.title || "(không có tiêu đề)"}`;
-  const q = a.libItem;       // thông tin của video trong Kho: kênh, thời lượng, độ phân giải, ngôn ngữ nói
-  $("wf-pv-info").textContent = q
-    ? [q.channel, q.duration ? formatDuration(q.duration) : "", q.width && q.height ? `${q.width}×${q.height}` : "", srcLangText(q)].filter(Boolean).join(" · ")
-    : "";
+  wfFillPreviewCard(a);
   $("wf-preview").hidden = false;
 }
 function wfHidePreview() {
