@@ -478,7 +478,7 @@ const library = {
         'updateSelectBar','setLibSelected','mediaToolPost','clearLibSelection','parseLinks','addResultRow','addLinks','loadStages','rerunStage'];
         const out = {}; for (const n of names) out[n] = exists(n); return out;`)],
     // Gợi ý dọn video gốc (pages/library/cleanup.js). Để cuối vì bước dọn thật đổi dữ liệu Kho mẫu.
-    ["cleanup", libRun(`const out = {}; const rows = () => all('#lib-clean-list .lib-clean-row').map((r) => r.textContent.replace(/\s+/g, ' ').trim());
+    ["cleanup", libRun(`const out = {}; const rows = () => all('#lib-clean-list .lib-clean-row').map((r) => r.textContent.split(/ +/).join(' ').trim());
         tabBtn('files').click(); await wait(400);
         out.default = { sum: $('lib-clean-sum').textContent, rows: rows(), go: $('lib-clean-go').disabled, all: $('lib-clean-all').disabled };
         const box = $('lib-clean-unposted'); box.click(); await wait(400);
@@ -548,6 +548,19 @@ const settingsDialog = {
         'buildSettingsLangs','subStyleBody','renderSubPreview','syncSubStyleForm','bindSubStyleForm','loadGenres','syncGenreSelects','syncSettingsForm','openSettings',
         'aiSummary','aiRequest','aiRefreshWarning','aiLoad','renderCookies','loadCookies','deleteCookies','clampNum'];
         const out = {}; for (const n of names) out[n] = exists(n); return out;`)],
+    // Sao lưu cấu hình (shared/backup.js): xuất ra file (chặn tải thật), file sai thì báo ngay mà không gọi máy chủ
+    ["backup", setRun(`const out = {}; let blob = null; const realURL = URL.createObjectURL, realClick = HTMLAnchorElement.prototype.click;
+        URL.createObjectURL = (b) => { blob = b; return 'blob:test'; };
+        HTMLAnchorElement.prototype.click = function () { out.download = this.download.replace(/[0-9]{4}-[0-9]{2}-[0-9]{2}/, 'YYYY-MM-DD'); };
+        $('bk-export').click(); await wait(700);
+        URL.createObjectURL = realURL; HTMLAnchorElement.prototype.click = realClick;
+        const d = blob ? JSON.parse(await blob.text()) : null;
+        out.bundle = d ? { app: d.app, version: d.version, keys: Object.keys(d).sort(), profiles: d.profiles.length, workflows: d.workflows.length, hasSettings: !!(d.browser && d.browser.settings) } : null;
+        out.note = $('bk-note').textContent;
+        const bad = new File(['{"app":"Khac"}'], 'x.json', { type: 'application/json' }); const dt = new DataTransfer(); dt.items.add(bad);
+        $('bk-file').files = dt.files; $('bk-file').dispatchEvent(new Event('change', { bubbles: true })); await wait(300);
+        out.badNote = $('bk-note').textContent;
+        return out;`)],
   ],
 };
 

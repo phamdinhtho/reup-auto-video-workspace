@@ -62,6 +62,10 @@ class LibraryCheck(BaseModel):
     urls: list[str] = Field(max_length=100)
 
 
+class BackupRestore(BaseModel):
+    bundle: dict                           # nội dung file sao lưu; services/backup.py kiểm tra từng phần
+
+
 class LibraryCleanup(BaseModel):
     item_ids: list[str] = Field(min_length=1, max_length=500)
     unposted: bool = False                 # gồm cả video đã có thành phẩm nhưng chưa đăng

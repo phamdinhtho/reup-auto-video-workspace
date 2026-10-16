@@ -196,6 +196,16 @@
     </section>
 
     <section class="set-sec">
+      <h4>Sao lưu cấu hình</h4>
+      <div class="hint">Gói kênh đã lưu, quy trình theo lịch, lịch lấy video, cấu hình Studio và cài đặt trình duyệt này (giọng, mẫu cấu hình) vào một file để chuyển máy hoặc khôi phục khi mất dữ liệu. Không gồm cookie, khoá API, video.</div>
+      <div class="set-actions">
+        <button id="bk-export" class="btn secondary small" type="button">Tải bản sao lưu</button>
+        <label class="btn secondary small sw-file">Khôi phục từ file<input id="bk-file" type="file" accept=".json,application/json" hidden></label>
+      </div>
+      <div id="bk-note" class="hint" aria-live="polite"></div>
+    </section>
+
+    <section class="set-sec">
       <h4>Dữ liệu trên máy</h4>
       <div class="hint">Dung lượng, xoá file lồng tiếng/chỉnh sửa, mô hình giọng nói và logo nằm ở tab <a href="library.html">Kho</a>.</div>
     </section>
@@ -211,9 +221,11 @@
 
   // Khung "Tác vụ nền" nổi ở góc phải dưới (js/shared/activity.js)
   document.addEventListener("DOMContentLoaded", () => {
-    const s = document.createElement("script");
-    s.src = "js/shared/activity.js";
-    document.body.appendChild(s);
+    for (const src of ["js/shared/activity.js", "js/shared/backup.js"]) {     // backup.js: nút sao lưu/khôi phục trong Cài đặt
+      const s = document.createElement("script");
+      s.src = src;
+      document.body.appendChild(s);
+    }
   });
 
   // Ctrl+K (hoặc "/") nhảy tới ô tìm; trên trang Kho thì tìm ngay tại chỗ

@@ -426,6 +426,9 @@
       "ids": [
         "ai-note",
         "ar-activity",
+        "bk-export",
+        "bk-file",
+        "bk-note",
         "ck-file",
         "ck-list",
         "ck-login-cancel",
@@ -529,8 +532,8 @@
         "top-status",
         "top-status-t"
       ],
-      "elements": 575,
-      "buttons": 14,
+      "elements": 583,
+      "buttons": 15,
       "title": "Tổng quan · AutoReup"
     },
     "flow": {
@@ -1133,6 +1136,9 @@
         "ai-note",
         "ai-warn",
         "ar-activity",
+        "bk-export",
+        "bk-file",
+        "bk-note",
         "ck-file",
         "ck-list",
         "ck-login-cancel",
@@ -1439,8 +1445,8 @@
         "wfr-title",
         "wfr-undo"
       ],
-      "elements": 1230,
-      "buttons": 75,
+      "elements": 1238,
+      "buttons": 76,
       "title": "Quy trình · AutoReup"
     },
     "download": {
@@ -1850,6 +1856,9 @@
         "ai-note",
         "ai-warn",
         "ar-activity",
+        "bk-export",
+        "bk-file",
+        "bk-note",
         "btn",
         "cap",
         "ck-file",
@@ -1974,8 +1983,8 @@
         "translate-title",
         "url"
       ],
-      "elements": 403,
-      "buttons": 23,
+      "elements": 411,
+      "buttons": 24,
       "title": "Tải video · AutoReup"
     },
     "discover": {
@@ -2410,6 +2419,9 @@
         "ai-note",
         "ai-warn",
         "ar-activity",
+        "bk-export",
+        "bk-file",
+        "bk-note",
         "ck-file",
         "ck-list",
         "ck-login-cancel",
@@ -2532,8 +2544,8 @@
         "top-status",
         "top-status-t"
       ],
-      "elements": 407,
-      "buttons": 33,
+      "elements": 415,
+      "buttons": 34,
       "title": "Khám phá · AutoReup"
     },
     "saved": {
@@ -3006,6 +3018,9 @@
         "ai-note",
         "ai-warn",
         "ar-activity",
+        "bk-export",
+        "bk-file",
+        "bk-note",
         "ck-file",
         "ck-list",
         "ck-login-cancel",
@@ -3133,8 +3148,8 @@
         "top-status",
         "top-status-t"
       ],
-      "elements": 377,
-      "buttons": 36,
+      "elements": 385,
+      "buttons": 37,
       "title": "Kênh đã lưu · AutoReup"
     },
     "edit": {
@@ -3620,6 +3635,9 @@
         "ai-note",
         "ai-warn",
         "ar-activity",
+        "bk-export",
+        "bk-file",
+        "bk-note",
         "ck-file",
         "ck-list",
         "ck-login-cancel",
@@ -3796,8 +3814,8 @@
         "top-status",
         "top-status-t"
       ],
-      "elements": 536,
-      "buttons": 36,
+      "elements": 544,
+      "buttons": 37,
       "title": "Chỉnh sửa video · AutoReup"
     },
     "library": {
@@ -4261,6 +4279,9 @@
       "ids": [
         "ai-note",
         "ar-activity",
+        "bk-export",
+        "bk-file",
+        "bk-note",
         "ck-file",
         "ck-list",
         "ck-login-cancel",
@@ -4402,8 +4423,8 @@
         "top-status-t",
         "typed-confirm"
       ],
-      "elements": 597,
-      "buttons": 54,
+      "elements": 605,
+      "buttons": 55,
       "title": "Kho · AutoReup"
     },
     "schedule": {
@@ -4856,6 +4877,9 @@
       "ids": [
         "ai-note",
         "ar-activity",
+        "bk-export",
+        "bk-file",
+        "bk-note",
         "ck-file",
         "ck-list",
         "ck-login-cancel",
@@ -4942,8 +4966,8 @@
         "wa-new",
         "wa-warn"
       ],
-      "elements": 353,
-      "buttons": 13,
+      "elements": 361,
+      "buttons": 14,
       "title": "Lịch · AutoReup"
     },
     "ai": {
@@ -5405,6 +5429,9 @@
         "aiw-test",
         "aiw-toggle",
         "ar-activity",
+        "bk-export",
+        "bk-file",
+        "bk-note",
         "ck-file",
         "ck-list",
         "ck-login-cancel",
@@ -5468,8 +5495,8 @@
         "top-status",
         "top-status-t"
       ],
-      "elements": 290,
-      "buttons": 19,
+      "elements": 298,
+      "buttons": 20,
       "title": "AI dịch · AutoReup"
     }
   },
@@ -7326,7 +7353,7 @@
           "default": {
             "sum": "1 video gốc có thể dọn, lấy lại tối đa 2 KB.",
             "rows": [
-              "Video thử  ố 2: nấu phở bò kiểu Hà NộiYouTube · Kênh Ẩm Thực · Đã đăng xong2 KB"
+              "Video thử số 2: nấu phở bò kiểu Hà NộiYouTube · Kênh Ẩm Thực · Đã đăng xong2 KB"
             ],
             "go": true,
             "all": false
@@ -7334,7 +7361,7 @@
           "unposted": {
             "sum": "1 video gốc có thể dọn, lấy lại tối đa 2 KB.",
             "rows": [
-              "Video thử  ố 2: nấu phở bò kiểu Hà NộiYouTube · Kênh Ẩm Thực · Đã đăng xong2 KB"
+              "Video thử số 2: nấu phở bò kiểu Hà NộiYouTube · Kênh Ẩm Thực · Đã đăng xong2 KB"
             ],
             "go": true,
             "all": "Chọn tất cả"
@@ -7419,7 +7446,7 @@
       "open": {
         "value": {
           "open": true,
-          "state": 1703784739,
+          "state": 954028562,
           "langs": [
             "1 · Tiếng Việt",
             "2 · Tiếng Anh",
@@ -7684,7 +7711,7 @@
             }
           },
           "hash": 1200610600,
-          "form": 1703784739
+          "form": 954028562
         },
         "errors": []
       },
@@ -7721,6 +7748,31 @@
           "loadCookies": true,
           "deleteCookies": true,
           "clampNum": true
+        },
+        "errors": []
+      },
+      "backup": {
+        "value": {
+          "download": "autoreup-backup-YYYY-MM-DD.json",
+          "bundle": {
+            "app": "AutoReup",
+            "version": 1,
+            "keys": [
+              "app",
+              "browser",
+              "created",
+              "profiles",
+              "schedule",
+              "studio",
+              "version",
+              "workflows"
+            ],
+            "profiles": 2,
+            "workflows": 1,
+            "hasSettings": true
+          },
+          "note": "Đã tạo bản sao lưu: 2 kênh, 1 quy trình.",
+          "badNote": "Đây không phải file sao lưu của AutoReup."
         },
         "errors": []
       }
