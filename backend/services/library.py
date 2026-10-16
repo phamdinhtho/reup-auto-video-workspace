@@ -778,6 +778,17 @@ def public_item(item: dict) -> dict:
     }
 
 
+def summary() -> dict:
+    """Số video (không tính mục mất file) và tổng dung lượng, cho thanh bên: nhẹ hơn nhiều so với cả danh sách."""
+    items = list_items()
+    present = 0
+    for i in items:
+        ap = _audio_path(i)
+        if _file_path(i).is_file() and (ap is None or ap.is_file()):
+            present += 1
+    return {"count": present, "bytes": sum(i.get("size") or 0 for i in items)}
+
+
 def item_detail(item_id: str) -> dict | None:
     """Một mục kèm mô tả (không đưa mô tả vào danh sách để /api/library gọn)."""
     item = get_item(item_id)

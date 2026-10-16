@@ -13,6 +13,7 @@
         "GET /api/edit/status",
         "GET /api/library",
         "GET /api/library/it03/stages",
+        "GET /api/library/summary",
         "GET /api/profiles",
         "GET /api/schedule",
         "GET /api/translate/status",
@@ -533,6 +534,7 @@
         "GET /api/edit/status",
         "GET /api/library",
         "GET /api/library/it06/stages",
+        "GET /api/library/summary",
         "GET /api/translate/status",
         "GET /api/workflows"
       ],
@@ -1395,7 +1397,7 @@
       "failed": [],
       "api": [
         "GET /api/activity",
-        "GET /api/library",
+        "GET /api/library/summary",
         "GET /api/translate/status"
       ],
       "globals": [
@@ -1925,7 +1927,7 @@
       "failed": [],
       "api": [
         "GET /api/activity",
-        "GET /api/library",
+        "GET /api/library/summary",
         "GET /api/translate/status"
       ],
       "globals": [
@@ -2478,7 +2480,7 @@
       "failed": [],
       "api": [
         "GET /api/activity",
-        "GET /api/library",
+        "GET /api/library/summary",
         "GET /api/profiles",
         "GET /api/translate/status",
         "POST /api/profiles/pr1/refresh",
@@ -3069,7 +3071,7 @@
         "GET /api/dub/status",
         "GET /api/edit/logo",
         "GET /api/edit/status",
-        "GET /api/library",
+        "GET /api/library/summary",
         "GET /api/translate/status"
       ],
       "globals": [
@@ -3726,6 +3728,7 @@
         "GET /api/activity",
         "GET /api/data/usage",
         "GET /api/library",
+        "GET /api/library/summary",
         "GET /api/studio"
       ],
       "globals": [
@@ -4318,6 +4321,7 @@
         "GET /api/dub/status",
         "GET /api/edit/status",
         "GET /api/library",
+        "GET /api/library/summary",
         "GET /api/profiles",
         "GET /api/schedule",
         "GET /api/translate/status",
@@ -4849,7 +4853,7 @@
       "failed": [],
       "api": [
         "GET /api/activity",
-        "GET /api/library",
+        "GET /api/library/summary",
         "GET /api/thumbnail/gemini",
         "GET /api/translate/keys",
         "GET /api/translate/status",

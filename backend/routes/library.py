@@ -45,6 +45,14 @@ async def api_library_list():
     }
 
 
+@router.get("/api/library/summary")
+async def api_library_summary():
+    """Số video và dung lượng của kho (thanh bên mọi trang); không trả danh sách mục."""
+    if not lib.LIBRARY_ENABLED:
+        return {"enabled": False, "count": 0, "bytes": 0}
+    return {"enabled": True, **await run_in_threadpool(lib.summary)}
+
+
 @router.post("/api/library")
 async def api_library_save(req: LibrarySave):
     meta = {"title": req.title, "channel": req.channel, "channel_url": req.channel_url,

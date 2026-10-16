@@ -151,6 +151,25 @@ class DescribeTest(LibraryCase):
         st = self.state(None)
         self.assertEqual((st["voice"], st["render"]), ("done", "pending"))
 
+    def test_finished_item_without_options_treats_unrecorded_optional_stages_as_off(self):
+        # Chạy tay xong (không biết cấu hình): chỉnh sửa/ảnh bìa/Studio chưa từng ghi thì là "không dùng", không kẹt 6/9
+        done = {"success": pipeline.make_record("success", "x")}
+        pipeline.record("a1", {k: done["success"] for k in ("transcript", "translate", "voice", "render", "qc")})
+        item = {**self.item(), "flow": {"status": "done"}}
+        st = {d["key"]: d["state"] for d in pipeline.describe(item, None)}
+        self.assertEqual((st["edit"], st["cover"], st["publish"]), ("off", "off", "off"))
+        self.assertEqual(sum(1 for v in st.values() if v == "done"), 6)
+        self.assertNotIn("pending", st.values())
+        # Công đoạn tuỳ chọn đã ghi nhận thì vẫn là done; video chưa xong thì vẫn là pending
+        pipeline.record("a1", {"publish": done["success"]})
+        self.assertEqual({d["key"]: d["state"] for d in pipeline.describe({**self.item(), "flow": {"status": "done"}}, None)}["publish"], "done")
+        self.assertEqual({d["key"]: d["state"] for d in pipeline.describe(self.item(), None)}["edit"], "pending")
+
+    def test_library_summary_counts_present_items_and_bytes(self):
+        self.assertEqual(lib.summary(), {"count": 1, "bytes": 1000})
+        (self.root / "Bilibili/K/v.mp4").unlink()
+        self.assertEqual(lib.summary(), {"count": 0, "bytes": 1000})
+
     def test_unknown_stage_key_is_rejected(self):
         with self.assertRaises(KeyError):
             pipeline.record("a1", {"khong-co": pipeline.make_record("success", "x")})

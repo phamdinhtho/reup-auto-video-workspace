@@ -58,6 +58,7 @@ class Stage:
     needs: tuple = ()                          # công đoạn phải xong trước
     options: tuple = ()                        # khoá tuỳ chọn quy trình làm đổi kết quả của công đoạn này
     when: Callable[[dict], bool] = lambda o: True   # công đoạn có áp dụng với tuỳ chọn này không
+    optional: bool = False                     # bật riêng theo quy trình: video xong mà chưa từng ghi nhận thì coi là không dùng
 
 
 # Thứ tự trong danh sách cũng là thứ tự chạy (mỗi công đoạn chỉ cần công đoạn đứng trước nó).
@@ -68,12 +69,12 @@ STAGES = (
     Stage("voice", "Lồng tiếng và trộn âm", ("translate",),
           ("langs", "gender", "voices", "rate", "orig_volume", "duck", "vi_keep", "vi_default"), _dub),   # kết quả: .voice/
     Stage("render", "Dựng video", ("voice",), ("burn_subs", "sub_style", "hard_subs", "hard_sub_lang", "cover"), _renders),
-    Stage("edit", "Chỉnh sửa tự động", ("render", "download"), ("auto_edit",), _edits),
+    Stage("edit", "Chỉnh sửa tự động", ("render", "download"), ("auto_edit",), _edits, optional=True),
     Stage("qc", "Kiểm tra thành phẩm", ("render", "edit"), (), _renders),
     Stage("cover", "Ảnh bìa tiếng Việt", ("download",), ("thumb_vi",),
-          lambda o: bool(o.get("thumb_vi")) and _saves(o)),
+          lambda o: bool(o.get("thumb_vi")) and _saves(o), optional=True),
     Stage("publish", "Gửi sang Studio", ("qc", "edit", "cover"), ("studio",),
-          lambda o: bool(o.get("studio")) and _saves(o)),
+          lambda o: bool(o.get("studio")) and _saves(o), optional=True),
 )
 
 BY_KEY = {s.key: s for s in STAGES}
@@ -179,6 +180,9 @@ def describe(item: dict, options: dict | None = None) -> list:
     (không biết "cần làm lại"); có `options` thì tính đủ done / stale / pending / off."""
     recorded = item.get("stages") if isinstance(item.get("stages"), dict) else {}
     sigs = signatures(item, options) if options is not None else {}
+    # Không biết cấu hình (chạy tay): video đã xong mà công đoạn tuỳ chọn chưa từng được ghi nhận thì là không dùng,
+    # nếu không thanh tiến độ kẹt ở 6/9 dù video đã "Hoàn thành".
+    finished = options is None and (item.get("flow") or {}).get("status") == "done"
     state: dict = {}
     out = []
     for s in STAGES:
@@ -197,6 +201,8 @@ def describe(item: dict, options: dict | None = None) -> list:
             else:
                 upstream_ok = all(state.get(d) == DONE for d in deps(s.key, options))
                 st = DONE if rec.get("sig") == sigs.get(s.key) and upstream_ok else STALE
+        elif finished and s.optional:
+            st = OFF
         else:
             st = PENDING
         state[s.key] = st

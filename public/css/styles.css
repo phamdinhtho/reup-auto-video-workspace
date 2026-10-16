@@ -53,7 +53,7 @@
 
 /* ---------- Nền tảng cơ bản ---------- */
 * { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; }
+html { -webkit-text-size-adjust: 100%; scrollbar-gutter: stable; }
 body {
   margin: 0;
   background: var(--bg);
@@ -407,7 +407,6 @@ footer { margin-top: 36px; text-align: center; color: var(--muted); font-size: 1
 
 /* ---------- Quy trình ---------- */
 /* Bố cục hai cột: trái chọn video (Kho hoặc link), phải tuỳ chọn xử lý; thanh chạy dính đáy khi cuộn */
-body[data-page="flow"] .wrap, body[data-page="schedule"] .wrap { max-width: 1180px; }
 body[data-page="flow"] .card { overflow: clip; }   /* clip (không phải hidden) để thanh chạy position: sticky còn dính */
 .wf-work { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 16px 20px; align-items: start; }
 .wf-left, .wf-right { display: flex; flex-direction: column; min-width: 0; }
@@ -1024,7 +1023,7 @@ body { font-size: 14.5px; }
 .tab { height: 38px; padding: 0 10px; font-size: 14px; font-weight: 560; border-radius: 8px; gap: 11px; }
 .tab .ico { width: 18px; height: 18px; }
 .tab[aria-current="page"] { font-weight: 650; }
-.wrap { max-width: 1080px; padding: 30px 36px 72px; }
+.wrap { max-width: 1180px; padding: 30px 36px 72px; }
 .page-head { margin-bottom: 20px; }
 .page-head h1 { font-size: 24px; font-weight: 700; letter-spacing: -.02em; }
 .page-head p { font-size: 14px; }
@@ -1308,7 +1307,6 @@ body[data-page="overview"] .ov-stats { margin-top: 16px; }
 
 /* ---------- Các trang còn lại: cùng độ rộng, cùng bo góc và cỡ ô nhập ---------- */
 .wrap, body.editor-mode .wrap, body[data-page="flow"] .wrap, body[data-page="schedule"] .wrap { max-width: 1480px; }
-body[data-page="ai"] .wrap { max-width: 1040px; }
 input[type="url"], input[type="search"], input[type="text"], input[type="number"], input[type="password"], .text-input, select, textarea { border-radius: 8px; }
 input[type="url"], input[type="search"], input[type="text"], input[type="number"], input[type="password"], .text-input { height: 42px; }
 select { height: 38px; }

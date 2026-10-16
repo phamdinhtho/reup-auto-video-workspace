@@ -231,15 +231,15 @@
     const st = document.getElementById("top-status");
     const stT = document.getElementById("top-status-t");
     try {
-      const res = await fetch("/api/library");
+      // Endpoint tóm tắt (số video + dung lượng): không kéo cả danh sách Kho ở mỗi lần đổi trang
+      const res = await fetch("/api/library/summary");
       st.dataset.state = res.ok || res.status === 503 ? "ok" : "off";
       stT.textContent = res.ok || res.status === 503 ? "Máy chủ cục bộ" : "Máy chủ lỗi";
       if (!res.ok) return;
       const d = await res.json();
-      const items = (d.items || []).filter((i) => !i.missing);
       const b = d.bytes || 0;
       document.getElementById("side-storage").textContent = b >= 1e9 ? (b / 1e9).toFixed(1) + " GB" : b >= 1e6 ? Math.round(b / 1e6) + " MB" : Math.max(b ? 1 : 0, Math.round(b / 1e3)) + " KB";
-      document.getElementById("side-storage-sub").textContent = items.length + " video trong Kho";
+      document.getElementById("side-storage-sub").textContent = (d.count || 0) + " video trong Kho";
     } catch {
       st.dataset.state = "off";
       stT.textContent = "Ngoại tuyến";
