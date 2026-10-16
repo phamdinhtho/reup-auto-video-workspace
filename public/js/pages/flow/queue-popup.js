@@ -1,0 +1,57 @@
+// Tab Quy trình: danh sách video trong Kho (#wf-queue) nằm trong popup cho gọn; ngoài trang chỉ còn một nút tóm tắt.
+// Chuyển nguyên khối #wf-queue vào <dialog> nên mọi id và listener của queue.js giữ nguyên. Phải nạp SAU queue.js.
+(function () {
+  const panel = $("wf-queue");
+  if (!panel) return;
+
+  const trigger = document.createElement("button");
+  trigger.id = "wfq-open";
+  trigger.type = "button";
+  trigger.className = "btn secondary wfq-open";
+  trigger.setAttribute("aria-haspopup", "dialog");
+  const label = document.createElement("span");
+  label.className = "wfq-open-t";
+  trigger.append(iconEl("ui-archive"), label);
+  panel.before(trigger);
+
+  const dlg = document.createElement("dialog");
+  dlg.id = "wfq-dlg";
+  dlg.className = "wfq-dlg";
+  dlg.setAttribute("aria-labelledby", "wfq-dlg-h");
+  const inner = document.createElement("div");
+  inner.className = "dlg-inner";
+  const close = document.createElement("button");
+  close.type = "button";
+  close.className = "dlg-close";
+  close.setAttribute("aria-label", "Đóng");
+  close.textContent = "×";
+  const h = document.createElement("h3");
+  h.id = "wfq-dlg-h";
+  h.textContent = "Chọn video từ Kho";
+  const done = document.createElement("button");
+  done.type = "button";
+  done.className = "btn small wfq-done";
+  done.textContent = "Xong";
+  inner.append(close, h, panel, done);
+  dlg.appendChild(inner);
+  document.body.appendChild(dlg);
+
+  function sync() {
+    const n = wfq.selected.size;
+    label.textContent = n ? `Đã chọn ${n} video từ Kho (tổng ${wfq.items.length})` : `Chọn video từ Kho (${wfq.items.length})`;
+    trigger.hidden = !wfq.items.length;
+    trigger.classList.toggle("has-pick", n > 0);
+  }
+
+  trigger.addEventListener("click", () => { if (!dlg.open) dlg.showModal(); });
+  close.addEventListener("click", () => dlg.close());
+  done.addEventListener("click", () => dlg.close());
+  dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg.close(); });   // bấm ra ngoài khung thì đóng
+
+  // Tóm tắt trên nút theo kịp mọi lần tick/bỏ tick và mỗi lần danh sách được đọc lại
+  const render = wfqRender;
+  wfqRender = function () { render(); sync(); };            // eslint-disable-line no-global-assign
+  const save = wfqSave;
+  wfqSave = function () { save(); sync(); };                // eslint-disable-line no-global-assign
+  sync();
+})();

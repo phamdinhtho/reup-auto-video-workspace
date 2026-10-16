@@ -8448,3 +8448,14 @@ body[data-page="flow"].adv-off .wf-opts > .wf-more { display: none; }
 body[data-page="edit"].adv-off .ed-side > details.ed-sec:nth-of-type(3),
 body[data-page="edit"].adv-off .ed-side > details.ed-sec:nth-of-type(5),
 body[data-page="edit"].adv-off .ed-side > details.ed-sec:nth-of-type(6) { display: none; }
+
+/* Quy trình: danh sách video trong Kho nằm trong popup (pages/flow/queue-popup.js), ngoài trang chỉ có nút tóm tắt */
+.wfq-open { width: 100%; justify-content: flex-start; margin-top: 14px; }
+.wfq-open.has-pick { border-color: var(--primary); background: var(--primary-soft); color: var(--primary-text); }
+.wfq-open[hidden] { display: none; }
+dialog.wfq-dlg { width: min(760px, calc(100% - 32px)); max-height: calc(100% - 32px); padding: 0; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--text); box-shadow: 0 24px 70px rgba(0, 0, 0, .4); overflow: auto; }
+dialog.wfq-dlg::backdrop { background: rgba(0, 0, 0, .6); }
+.wfq-dlg .dlg-inner h3 { margin: 0 0 12px; }
+.wfq-dlg .panel { margin: 0; padding: 0; border: 0; background: transparent; }
+.wfq-dlg .wfq-list { max-height: min(56vh, 520px); }
+.wfq-dlg .wfq-done { margin-top: 14px; }

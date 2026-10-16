@@ -94,7 +94,9 @@ async function wfOpenJob(id, opts = {}) {
   wf.info = st.meta;
   wf.jobId = id;
   if (wf.info.libId) wfq.focus = wf.info.libId;
-  for (let i = 3; i < $("wf-steps").children.length; i++) wfStep(i, "pending", "");   // bước sau lồng tiếng của lần xem trước
+  for (let i = 0; i < $("wf-steps").children.length; i++) wfStep(i, "pending", "");   // làm lại từ đầu cho lần xem này
+  $("wf-steps").children[WF_STEP.REVIEW].hidden = true;
+  wf.dubStep = WF_STEP.TRANSLATE;
   if (wf.info.url) {                                       // hiện lại link của quy trình đang xem (không tính là link muốn chạy)
     $("wf-url").value = wf.info.url;
     wf.urlFromJob = true;
@@ -102,12 +104,13 @@ async function wfOpenJob(id, opts = {}) {
   }
   $("wf-steps").hidden = false;
   const det = wf.info.det;
-  wfStep(0, "done", `${wf.info.platform} · ${wf.info.title || "(không có tiêu đề)"}`);
-  wfStep(1, "done", det ? `${langLabel(det.lang)} · theo ${det.by}` : "Không xác định được ngôn ngữ");
-  wfStep(2, "done", wf.info.base);
+  wfStep(WF_STEP.SAVE, "done", `${wf.info.platform} · ${wf.info.title || "(không có tiêu đề)"}`);
+  wfStep(WF_STEP.TRANSCRIPT, "done", "Đã có lời gốc");
+  wfStep(WF_STEP.LANG, "done", det ? `${langLabel(det.lang)} · theo ${det.by}` : "Không xác định được ngôn ngữ");
+  wfStep(WF_STEP.META, "done", wf.info.base);
   if (st.status === "done") {
-    wfStep(3, "done", st.result ? `${st.result.langs.length} ngôn ngữ, ${st.result.lines} dòng` : "");
-    wfStep(4, "done", "Đã lồng tiếng xong, tải về hoặc làm ảnh bìa ở bước kế tiếp");
+    wfDubDone(st.result ? `${st.result.langs.length} ngôn ngữ, ${st.result.lines} dòng` : "");
+    wfStep(WF_STEP.DONE, "done", "Đã lồng tiếng xong, tải về hoặc làm ảnh bìa ở bước kế tiếp");
     wf.result = st;
     wf.jobId = null;
     renderWfResult();
@@ -130,9 +133,9 @@ async function wfFollow(id) {
   $("wf-pause").hidden = false;
   const prog = wfProgress.start("Đang chạy quy trình...");
   try {
-    const done = await pollJob(id, { set: (t, p) => { prog.set(t, p); wfStep(3, "run", stripPct(t), p); } }, () => wf.cancelled);
-    wfStep(3, "done", `${done.result.langs.length} ngôn ngữ, ${done.result.lines} dòng`);
-    wfStep(4, "done", "Đã lồng tiếng xong, tải về hoặc làm ảnh bìa ở bước kế tiếp");
+    const done = await pollJob(id, { set: (t, p) => { prog.set(t, p); wfDubProgress(t, p); } }, () => wf.cancelled);
+    wfDubDone(`${done.result.langs.length} ngôn ngữ, ${done.result.lines} dòng`);
+    wfStep(WF_STEP.DONE, "done", "Đã lồng tiếng xong, tải về hoặc làm ảnh bìa ở bước kế tiếp");
     wf.result = done;
     renderWfResult();
     prog.end("Quy trình hoàn tất");

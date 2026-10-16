@@ -125,6 +125,33 @@ function paintStepTime(li) {
 setInterval(() => {
   for (const li of document.querySelectorAll(".wf-steps li[data-state='run']")) paintStepTime(li);
 }, 1000);
+// Vị trí các bước trong #wf-steps (flow.html). Lồng tiếng chạy một tác vụ trên server nhưng hiện thành bốn bước con
+// (dịch lời → đọc giọng → dựng video → kiểm tra) theo chữ tiến độ của tác vụ.
+const WF_STEP = { SAVE: 0, TRANSCRIPT: 1, LANG: 2, REVIEW: 3, META: 4, TRANSLATE: 5, VOICE: 6, RENDER: 7, QC: 8, DONE: 9, THUMB: 10 };
+
+function wfDubIndex(text) {
+  const t = String(text || "").toLowerCase();
+  if (t.includes("kiểm tra thành phẩm")) return WF_STEP.QC;
+  if (/xuất video|ghép các bản|vẽ phụ đề|chỉnh sửa tự động|đóng gói|xuất tiếng gốc/.test(t)) return WF_STEP.RENDER;
+  if (/đọc bằng giọng|rút gọn|ghép vào mốc|trộn nhạc|chuẩn hoá/.test(t)) return WF_STEP.VOICE;
+  if (t.includes("dịch")) return WF_STEP.TRANSLATE;
+  return null;
+}
+
+// Tiến độ của tác vụ lồng tiếng: chỉ đi tới, bước trước đó đánh dấu xong
+function wfDubProgress(text, pct) {
+  const idx = wfDubIndex(text);
+  if (idx !== null && idx > wf.dubStep) {
+    for (let i = wf.dubStep; i < idx; i++) wfStep(i, "done", "");
+    wf.dubStep = idx;
+  }
+  wfStep(wf.dubStep, "run", stripPct(text), pct);
+}
+
+function wfDubDone(summary) {
+  for (let i = WF_STEP.TRANSLATE; i <= WF_STEP.QC; i++) wfStep(i, "done", i === WF_STEP.RENDER ? summary : "");
+}
+
 function wfStep(i, state, text, pct = null) {
   const li = $("wf-steps").children[i];
   li.dataset.state = state;

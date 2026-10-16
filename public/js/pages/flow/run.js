@@ -82,6 +82,7 @@ async function wfRunOne(src) {
   $("wf-cancel").hidden = false;
   $("wf-steps").hidden = false;
   for (let i = 0; i < $("wf-steps").children.length; i++) wfStep(i, "pending", "");
+  wf.dubStep = WF_STEP.TRANSLATE;
   const prog = wfProgress.start("Đang chạy quy trình...");
   let step = 0;
   try {
@@ -97,6 +98,7 @@ async function wfRunOne(src) {
     step = 1;
     const useOcr = wfUseOcr();
     const useMeta = !useOcr && $("wf-meta").checked;
+    $("wf-steps").children[WF_STEP.REVIEW].hidden = !($("wf-review").checked || useOcr);   // bước duyệt chỉ hiện khi bật
     wfStep(1, "run", useOcr ? "Đang đọc chữ in trên hình..." : useMeta ? "Đang gửi video cho Meta AI nghe..." : "Đang lấy lời gốc và nghe ngôn ngữ...");
     prog.set(useOcr ? "Đang đọc chữ in trên hình bằng DeepSeek..." : "Đang lấy lời gốc của video...");
     const hooks = {
@@ -104,7 +106,7 @@ async function wfRunOne(src) {
       isCancelled: () => wf.cancelled, onJob: (id) => { wf.sttJobId = id; },
     };
     const td = useOcr
-      ? await libraryOcr(item.id, { position: item.hard_sub_pos || $("wf-ocr-pos").value, lang: wfOcrLang(a.platform) }, hooks)
+      ? await libraryOcr(item.id, { position: (item.hard_subs && item.hard_sub_pos) || $("wf-ocr-pos").value, lang: wfOcrLang(a.platform) }, hooks)
       : useMeta
       ? await libraryMeta(item.id, { lang: wfMetaLang(a.platform) }, hooks).catch((e) => {
           if (wf.cancelled) throw e;
@@ -117,14 +119,16 @@ async function wfRunOne(src) {
     wfStep(1, "done", `${cuesLang ? langLabel(cuesLang) : "Chưa rõ ngôn ngữ"} · lời gốc từ ${WF_CUES_BY[td.by] || td.by}`);
     if ($("wf-review").checked || useOcr) {      // chữ đọc từ hình có thể sai: luôn dừng cho người dùng duyệt
       // Duyệt phụ đề gốc: chờ người dùng sửa xong mới dịch và lồng tiếng
-      step = 3;
-      wfStep(3, "run", "Chờ bạn duyệt phụ đề gốc...");
+      step = WF_STEP.REVIEW;
+      wfStep(WF_STEP.REVIEW, "run", "Chờ bạn duyệt phụ đề gốc...");
       prog.set("Chờ bạn duyệt phụ đề gốc...");
       cues = await wfrAsk(cues, cuesLang, a.title);
+      wfStep(WF_STEP.REVIEW, "done", "Đã duyệt");
     }
     // 3. Server quyết định ngôn ngữ nguồn, tiếng gốc, danh sách ngôn ngữ đích, dịch tên và mô tả rồi tạo tác vụ lồng tiếng
-    step = 2;
-    wfStep(2, "run", "Đang dịch...");
+    step = WF_STEP.META;
+    wfStep(WF_STEP.LANG, "run", "Đang xác định ngôn ngữ nói...");
+    wfStep(WF_STEP.META, "run", "Đang dịch tên và mô tả...");
     prog.set("Đang dịch tên và mô tả...");
     const pj = await libraryProcess(item.id, {
       options: wfAutoOptions(), cues, cues_lang: cuesLang, cues_by: td.by,
@@ -133,20 +137,21 @@ async function wfRunOne(src) {
     wf.info = pj.info;
     const det = wf.info.det;
     const isVi = !!wf.info.isVi;
-    wfStep(1, "done", det ? `${langLabel(det.lang)} · theo ${det.by}${det.p ? `, tin cậy ${Math.round(det.p * 100)}%` : ""}${isVi ? ($("wf-vi-keep").checked ? " · video tiếng Việt: dùng luôn tiếng gốc làm tiếng mặc định" : " · video tiếng Việt: dùng tiếng lồng khác làm mặc định") : ""}` : "Không xác định được ngôn ngữ");
-    wfStep(2, "done", wf.info.base);
+    wfStep(WF_STEP.LANG, "done", det ? `${langLabel(det.lang)} · theo ${det.by}${det.p ? `, tin cậy ${Math.round(det.p * 100)}%` : ""}${isVi ? ($("wf-vi-keep").checked ? " · video tiếng Việt: dùng luôn tiếng gốc làm tiếng mặc định" : " · video tiếng Việt: dùng tiếng lồng khác làm mặc định") : ""}` : "Không xác định được ngôn ngữ");
+    wfStep(WF_STEP.META, "done", wf.info.base);
     // 4. Lồng tiếng: tác vụ đã chạy ở server, theo dõi tiến độ
-    step = 3;
+    step = WF_STEP.TRANSLATE;
+    wf.dubStep = WF_STEP.TRANSLATE;
     wf.jobId = pj.id;
     try { localStorage.setItem(WF_JOB_KEY, JSON.stringify({ id: pj.id })); } catch {}
-    if (wf.info.dropOrig) wfStep(3, "run", "Video tiếng Trung: sẽ bỏ tiếng gốc, thay bằng tiếng Việt...");
-    else wfStep(3, "run", "Đang bắt đầu...");
+    if (wf.info.dropOrig) wfStep(WF_STEP.TRANSLATE, "run", "Video tiếng Trung: sẽ bỏ tiếng gốc, thay bằng tiếng Việt...");
+    else wfStep(WF_STEP.TRANSLATE, "run", "Đang bắt đầu...");
     await Promise.all(dups.map((d) => fetch(`/api/dub/jobs/${d.id}`, { method: "DELETE" }).catch(() => {})));
     wfLoadHistory();
     $("wf-pause").hidden = false;
-    const st = await pollJob(pj.id, { set: (t, p) => { prog.set(t, p); wfStep(3, "run", stripPct(t), p); } }, () => wf.cancelled);
-    wfStep(3, "done", `${st.result.langs.length} ngôn ngữ, ${st.result.lines} dòng`);
-    wfStep(4, "done", "Đã lồng tiếng xong, tải về hoặc làm ảnh bìa ở bước kế tiếp");
+    const st = await pollJob(pj.id, { set: (t, p) => { prog.set(t, p); wfDubProgress(t, p); } }, () => wf.cancelled);
+    wfDubDone(`${st.result.langs.length} ngôn ngữ, ${st.result.lines} dòng`);
+    wfStep(WF_STEP.DONE, "done", "Đã lồng tiếng xong, tải về hoặc làm ảnh bìa ở bước kế tiếp");
     wf.result = st;
     renderWfResult();
     prog.end("Quy trình hoàn tất");
@@ -157,7 +162,7 @@ async function wfRunOne(src) {
     prog.fail();
     if (!src.quiet && window.autoreupNotify && e.message !== "Đã huỷ" && e.message !== "Đã tạm dừng") autoreupNotify("❌ Quy trình lỗi", e.message, true);
     const jid = wf.jobId;
-    if (step === 3 && jid) {
+    if (step >= WF_STEP.TRANSLATE && jid) {
       wfEndNote(jid, e.message, await wfShowPartial(jid));
     } else {
       wfStep(step, "error", "");
@@ -179,7 +184,8 @@ async function wfRunOne(src) {
 // Huỷ hoặc tạm dừng không phải lỗi: hiện trung tính (không tô đỏ). js là trạng thái tác vụ từ server (có can_resume)
 function wfEndNote(id, msg, js) {
   const paused = msg === "Đã tạm dừng", cancelled = msg === "Đã huỷ";
-  if (paused || cancelled) wfStep(3, "pending", msg); else wfStep(3, "error", "");
+  const at = wf.dubStep || WF_STEP.TRANSLATE;          // bước con của lồng tiếng đang dở
+  if (paused || cancelled) wfStep(at, "pending", msg); else wfStep(at, "error", "");
   setWfError(paused || cancelled ? "" : msg);
   const hasLangs = !!(wf.result && wf.result.result && wf.result.result.langs.length);
   const canResume = !!(js && js.can_resume);
@@ -229,7 +235,7 @@ async function wfResume(id, btn) {
   if (!url && !libId) return toast("Quy trình cũ không lưu link, hãy dán lại link rồi chạy lại");
   btn.disabled = true;
   setWfError("");
-  wfStep(3, "run", libId ? "Đang đọc lại video trong Kho..." : "Đang lấy thông tin lại link...");
+  wfStep(wf.dubStep || WF_STEP.TRANSLATE, "run", libId ? "Đang đọc lại video trong Kho..." : "Đang lấy thông tin lại link...");
   try {
     let sources;
     if (libId) {
@@ -245,7 +251,7 @@ async function wfResume(id, btn) {
     if (!res.ok) throw new Error(typeof d.detail === "string" ? d.detail : "Không chạy tiếp được");
   } catch (e) {
     btn.disabled = false;
-    wfStep(3, "pending", "Đã tạm dừng");
+    wfStep(wf.dubStep || WF_STEP.TRANSLATE, "pending", "Đã tạm dừng");
     return setWfError(e.message);
   }
   $("wf-result").textContent = "";
