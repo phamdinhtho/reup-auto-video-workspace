@@ -764,6 +764,7 @@
         "WF_CUES_BY",
         "WF_EST_DELAY",
         "WF_JOB_KEY",
+        "WF_LANG_NAMES_SHOWN",
         "WF_PRESET_KEY",
         "WF_PRESET_MAX",
         "WF_PRESET_NAME_MAX",
@@ -1042,6 +1043,7 @@
         "voicesOpen",
         "webSafeVideo",
         "wf",
+        "wfAccSync",
         "wfAnalysis",
         "wfAnalyze",
         "wfAutoLoad",
@@ -1058,6 +1060,7 @@
         "wfFindDuplicates",
         "wfFollow",
         "wfHidePreview",
+        "wfLangNames",
         "wfLibraryAnalysis",
         "wfLink",
         "wfLoadHistory",
@@ -1329,6 +1332,12 @@
         "top-search",
         "top-status",
         "top-status-t",
+        "wf-acc-out",
+        "wf-acc-out-s",
+        "wf-acc-src",
+        "wf-acc-src-s",
+        "wf-acc-voice",
+        "wf-acc-voice-s",
         "wf-all",
         "wf-auto",
         "wf-auto-name",
@@ -1360,7 +1369,10 @@
         "wf-hs-burn",
         "wf-hs-note",
         "wf-langs",
+        "wf-langs-box",
+        "wf-langs-edit",
         "wf-langs-l",
+        "wf-langs-sum",
         "wf-mode",
         "wf-music-clear",
         "wf-music-file",
@@ -1427,8 +1439,8 @@
         "wfr-title",
         "wfr-undo"
       ],
-      "elements": 1215,
-      "buttons": 74,
+      "elements": 1230,
+      "buttons": 75,
       "title": "Quy trình · AutoReup"
     },
     "download": {
@@ -6247,7 +6259,7 @@
       "form-before": {
         "value": {
           "state": 648065216,
-          "visible": 158
+          "visible": 119
         },
         "errors": []
       },
@@ -6258,7 +6270,7 @@
       "form-after-toggle": {
         "value": {
           "state": -245401526,
-          "visible": 166
+          "visible": 127
         },
         "errors": []
       },
@@ -6269,7 +6281,7 @@
       "form-after-inputs": {
         "value": {
           "state": 2091081708,
-          "visible": 177
+          "visible": 138
         },
         "errors": []
       },

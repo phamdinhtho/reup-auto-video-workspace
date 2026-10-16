@@ -1505,3 +1505,19 @@ dialog.confirm-dlg::backdrop { background: rgba(0, 0, 0, .6); }
 .cf-text { margin: 0 0 8px; color: var(--muted); font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
 .cf-actions { margin-top: 16px; display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; }
 .btn.cf-danger:not(.secondary):not(.icon-btn) { background: var(--error-text); border-color: var(--error-text); color: var(--error-bg); }
+
+/* Cột tuỳ chọn của tab Quy trình: các mục thu gọn, mỗi lúc mở một mục (name="wf-acc") */
+.wf-acc { border: 0; border-top: 1px solid var(--border); border-radius: 0; background: transparent; padding: 12px 0 0; margin: 0; }
+.wf-acc > summary { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 0 0 12px; cursor: pointer; color: var(--text); font-size: 14.5px; font-weight: 650; list-style: none; }
+.wf-acc > summary::-webkit-details-marker { display: none; }
+.wf-acc > summary::after { content: ""; flex: none; width: 8px; height: 8px; margin-left: 4px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(45deg) translateY(-3px); transition: transform .15s; }
+.wf-acc[open] > summary::after { transform: rotate(-135deg) translateY(-3px); }
+.wf-acc-t { flex: none; }
+.wf-acc-s { flex: 1 1 auto; min-width: 0; text-align: right; color: var(--muted); font-size: 12.5px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wf-acc[open] .wf-acc-s { display: none; }
+.wf-acc[open] > summary { padding-bottom: 14px; }
+.wf-acc.wf-more > summary { color: var(--text); }
+.wf-acc > :not(summary) + :not(summary) { margin-top: 14px; }
+#wf-langs-sum { margin: 2px 0 0; }
+#wf-langs-box { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+#wf-langs-box[hidden] { display: none; }

@@ -47,6 +47,7 @@ function wfSyncRunLabel() {
     : hasUrl ? `Sẽ chạy link đã dán${n ? ` (${n} video đã chọn trong Kho không chạy; xoá link để chạy hàng đợi)` : ""}.`
     : "Chọn video trong Kho hoặc dán một link để bắt đầu.";
   wfEstimate(queueMode ? wfqPending().map((i) => i.id) : []);
+  wfAccSync();     // tóm tắt các mục tuỳ chọn (mẫu cấu hình đổi form bằng mã nên không có sự kiện change)
 }
 $("wf-url").addEventListener("input", wfSyncRunLabel);
 
