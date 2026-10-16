@@ -106,7 +106,11 @@ async function wfRunOne(src) {
     const td = useOcr
       ? await libraryOcr(item.id, { position: $("wf-ocr-pos").value, lang: wfOcrLang(a.platform) }, hooks)
       : useMeta
-      ? await libraryMeta(item.id, { lang: wfMetaLang(a.platform) }, hooks)
+      ? await libraryMeta(item.id, { lang: wfMetaLang(a.platform) }, hooks).catch((e) => {
+          if (wf.cancelled) throw e;
+          toast(`Meta AI lỗi (${e.message}), chuyển sang nhận dạng giọng nói tại máy`);   // bật mặc định nên phải có đường lui
+          return libraryTranscript(item.id, { srcLang: $("wf-src-lang").value || null }, hooks);
+        })
       : await libraryTranscript(item.id, { srcLang: $("wf-src-lang").value || null }, hooks);
     let cues = td.cues;
     const cuesLang = (td.lang || "").split("-")[0] || null;
