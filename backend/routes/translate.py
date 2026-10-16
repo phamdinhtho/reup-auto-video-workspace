@@ -50,6 +50,15 @@ async def api_webchat_login_cancel():
     return webchat.login_cancel()
 
 
+@router.post("/api/translate/web/check")
+async def api_webchat_check():
+    """Kiểm tra kết nối nhanh (không nhờ AI dịch): đã đăng nhập và thấy ô chat. Lỗi thì 502 kèm lý do."""
+    try:
+        return await run_in_threadpool(webchat.check)
+    except webchat.WebChatError as e:
+        raise HTTPException(502, str(e))
+
+
 @router.post("/api/translate/web/test")
 async def api_webchat_test():
     return await run_in_threadpool(tr.test_webchat)

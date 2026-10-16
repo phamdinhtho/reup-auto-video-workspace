@@ -214,8 +214,8 @@ def _close_session() -> None:
 def _page():
     """(DevTools, sessionId) của tab làm việc; mở cửa sổ nếu chưa có. Gọi khi đang giữ _browser_lock."""
     global _session, _reaper_started
-    if _session is not None and _session["proc"].poll() is not None:
-        _close_session()
+    if _session is not None and (_session["proc"].poll() is not None or not webchat._alive(_session)):
+        _close_session()        # cửa sổ đã đóng, hoặc còn cửa sổ mà kết nối DevTools đã đứt: mở lại thay vì chờ lệnh hết hạn
     if _session is None:
         # cửa sổ rộng để Gemini dùng bố cục máy tính (cửa sổ hẹp ra bố cục điện thoại)
         proc, cdp = webchat._launch(size="1280,900", offscreen=True, profile=PROFILE)

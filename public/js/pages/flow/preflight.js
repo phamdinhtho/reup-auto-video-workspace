@@ -2,10 +2,11 @@
 // kiểm tra thành công (tích xanh) thì quy trình mới bắt đầu; thiếu một cái thì dừng và nói rõ cái nào, vì sao.
 // Kiểm tra từng cái một (mỗi cái mở một cửa sổ trình duyệt riêng, máy yếu không nên mở cùng lúc).
 const WF_PF_TOOLS = [
-  { id: "deepseek", name: "DeepSeek", use: "dịch tên, mô tả và lời thoại", status: "/api/translate/web", test: "/api/translate/web/test" },
+  { id: "deepseek", name: "DeepSeek", use: "dịch tên, mô tả và lời thoại", status: "/api/translate/web", test: "/api/translate/web/check" },
   { id: "gemini", name: "Gemini", use: "tạo ảnh bìa tiếng Việt", status: "/api/thumbnail/gemini", test: "/api/thumbnail/gemini/test" },
   { id: "meta", name: "Meta AI", use: "lấy lời gốc từ video", status: "/api/meta", test: "/api/meta/test" },
 ];
+const WF_PF_TIMEOUT_MS = 60000;          // hạn chờ cứng cho mỗi lần kiểm tra
 const WF_PF_FRESH_MS = 10 * 60 * 1000;     // vừa kiểm tra xong thì chạy hàng đợi các video kế tiếp không kiểm tra lại
 
 function wfPfRow(tool) {
@@ -35,7 +36,16 @@ async function wfPfCheck(tool) {
   // Phiên trình duyệt cũ có thể đã đứt (server tự đóng nó khi lỗi), nên lần đầu hỏng thì thử lại một lần trước khi báo lỗi
   let last = "Kiểm tra kết nối thất bại";
   for (let attempt = 0; attempt < 2; attempt++) {
-    const res = await fetch(tool.test, { method: "POST" });
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), WF_PF_TIMEOUT_MS);
+    let res;
+    try {
+      res = await fetch(tool.test, { method: "POST", signal: ctl.signal });
+    } catch {
+      throw new Error(`Không phản hồi sau ${WF_PF_TIMEOUT_MS / 1000} giây`);
+    } finally {
+      clearTimeout(timer);
+    }
     const d = await jsonOrEmpty(res);
     if (res.ok && d.ok !== false) return d;
     last = typeof d.detail === "string" ? d.detail : last;

@@ -49,6 +49,8 @@ MESSAGE_SELECTOR = os.environ.get("WEBCHAT_MESSAGE_SELECTOR") or ".ds-markdown"
 PAGE_TIMEOUT = 30        # giây chờ trang bắt đầu tải
 READY_TIMEOUT = 45       # giây chờ ô chat xuất hiện (trang là ứng dụng một trang, tải script rồi mới dựng)
 ASK_TIMEOUT = 240        # giây chờ câu trả lời hoàn chỉnh
+CHECK_QUEUE_TIMEOUT = 15    # giây một lượt KIỂM TRA chờ cửa sổ dịch đang bận (kiểm tra mà phải chờ lâu là có lượt dịch treo)
+CHECK_READY_TIMEOUT = 25    # giây chờ ô chat khi kiểm tra
 QUEUE_TIMEOUT = 900      # giây một lời gọi chờ tới lượt (các ngôn ngữ lồng tiếng chạy song song nên xếp hàng)
 POLL = 1.0
 SETTLE = 1.5             # giây câu trả lời đã đủ và đứng yên mới coi là xong
@@ -270,11 +272,21 @@ def _close_session() -> None:
         _shutdown(s["proc"], s["cdp"])
 
 
+def _alive(session: dict) -> bool:
+    """Kết nối DevTools của phiên còn sống không? Tiến trình trình duyệt còn chưa đủ: websocket có thể đã đứt (log báo
+    "keepalive ping timeout"), khi đó mọi lệnh sau đều treo tới hết hạn và giữ _browser_lock suốt thời gian đó."""
+    try:
+        session["cdp"].call("Runtime.evaluate", {"expression": "1"}, session=session["sid"], timeout=5)
+        return True
+    except Exception:
+        return False
+
+
 def _page():
     """(DevTools, sessionId) của tab dịch; mở cửa sổ nếu chưa có hoặc đã bị đóng. Gọi khi đang giữ _browser_lock."""
     global _session, _reaper_started
-    if _session is not None and _session["proc"].poll() is not None:
-        _close_session()
+    if _session is not None and (_session["proc"].poll() is not None or not _alive(_session)):
+        _close_session()        # cửa sổ đã đóng, hoặc còn cửa sổ mà kết nối DevTools đã đứt: mở lại thay vì chờ lệnh hết hạn
     if _session is None:
         proc, cdp = _launch(offscreen=True)
         try:
@@ -417,8 +429,51 @@ def _ask_locked(prov: dict, prompt: str, done, timeout: float, images: list | No
         if text and done(text) and now - changed_at >= SETTLE:
             return text
         if text and now - changed_at >= GIVE_UP_STABLE:
-            raise WebChatError(f"{prov['label']} trả về kết quả sai định dạng.")
+            snippet = " ".join(text.split())[:160]
+            raise WebChatError(f"{prov['label']} trả về kết quả sai định dạng (nhận được: \"{snippet}\").")
     raise WebChatError(f"{prov['label']} không phản hồi sau {int(timeout)} giây.")
+
+
+def check() -> dict:
+    """Kiểm tra kết nối KHÔNG gửi gì: mở trang, xác nhận đã đăng nhập và thấy ô chat. Nhanh (vài giây), có hạn chờ ngắn; khác
+    test_webchat (nhờ AI dịch thử, có thể chờ tới ASK_TIMEOUT). Lỗi là WebChatError. Trả {ok, ms}."""
+    prov = PROVIDERS[provider()]
+    with _login_lock:
+        if _login["state"] == "waiting":
+            raise WebChatError(f"Đang mở cửa sổ đăng nhập {prov['label']}, hãy hoàn tất hoặc huỷ trước.")
+    if not _browser_lock.acquire(timeout=CHECK_QUEUE_TIMEOUT):
+        raise WebChatError(f"{prov['label']} đang bận với một lượt dịch khác (có thể lượt đó bị treo): hãy đợi nó xong hoặc khởi động lại AutoReup.")
+    t0 = time.time()
+    try:
+        cdp, sid = _page()
+        cdp.call("Page.navigate", {"url": prov["url"]}, session=sid, timeout=PAGE_TIMEOUT)
+        deadline = time.time() + CHECK_READY_TIMEOUT
+        while time.time() < deadline:
+            st = _state(cdp, sid, prov)
+            if _signed_out(st):
+                raise WebChatError(f"Chưa đăng nhập {prov['label']} hoặc phiên đã hết hạn: hãy bấm Đăng nhập lại.")
+            if st.get("input"):
+                break
+            time.sleep(0.5)
+        else:
+            raise WebChatError(f"Không thấy ô chat của {prov['label']}: giao diện trang có thể đã đổi hoặc trang đang đòi xác minh.")
+        if _session is not None:
+            _session["used"] = time.time()
+    except WebChatError as e:
+        _set_last(False, str(e))
+        raise
+    except Exception as e:
+        try:
+            _close_session()          # kết nối DevTools có thể đã hỏng: lần sau mở lại cửa sổ
+        except Exception:
+            pass
+        err = WebChatError(f"Không điều khiển được trình duyệt ({type(e).__name__}: {str(e)[:80]}).")
+        _set_last(False, str(err))
+        raise err from None
+    finally:
+        _browser_lock.release()
+    _set_last(True)
+    return {"ok": True, "ms": int((time.time() - t0) * 1000)}
 
 
 def ask(prompt: str, done, timeout: float = ASK_TIMEOUT, images: list | None = None) -> str:
