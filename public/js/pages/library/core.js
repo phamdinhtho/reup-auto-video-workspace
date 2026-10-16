@@ -84,40 +84,39 @@ function visibleItems() {
     (!q || `${i.title || ""} ${i.channel || ""}`.toLowerCase().includes(q)));
 }
 
-// Thống kê đầu trang (bấm một ô để chuyển tới mục và bộ lọc tương ứng) và số lượng trên tab
+// Lọc nhanh theo trạng thái xử lý (chỉ mục Video gốc) kèm số lượng; số lượng trên tab
+const STATUS_CHIPS = [["", "Tất cả"], ["todo", "Chưa xử lý"], ["active", "Đang xử lý"], ["done", "Đã xử lý xong"], ["error", "Lỗi"]];
 function renderStats() {
   const ok = lib.items.filter((i) => !i.missing);
   const src = ok.filter((i) => !isProduct(i));
   const prod = ok.filter(isProduct);
-  const todo = src.filter((i) => ["none", "error"].includes(flowState(i))).length;
-  const done = src.filter((i) => flowState(i) === "done").length;
   $("lib-count-source").textContent = String(src.length);
   $("lib-count-product").textContent = String(prod.length);
   const box = $("lib-stats");
-  box.hidden = !lib.items.length;
+  box.hidden = lib.tab !== "source" || !src.length;
   box.textContent = "";
-  const tiles = [
-    ["Video gốc", src.length, "source", "", "", "ui-film"],
-    ["Chưa xử lý", todo, "source", "todo", todo ? "todo" : "", "ui-clock"],
-    ["Đã xử lý xong", done, "source", "done", done ? "ok" : "", "ui-check"],
-    ["Thành phẩm", prod.length, "product", "", prod.length ? "ok" : "", "ui-package"],
-    ["Dung lượng", fmtBytes(lib.items.reduce((n, i) => n + (i.size || 0), 0)), "", "", "", "ui-archive"],
-  ];
-  for (const [label, value, tab, status, tone, icon] of tiles) {
-    const t = document.createElement(tab ? "button" : "div");
-    t.className = "lib-stat";
-    if (tone) t.dataset.tone = tone;
-    if (tab) {
-      t.type = "button";
-      t.addEventListener("click", () => { $("lib-status").value = status; setTab(tab); });
-    }
-    const v = document.createElement("b");
-    v.textContent = String(value);
-    const l = document.createElement("span");
-    l.textContent = label;
-    t.append(iconEl(icon, "lib-stat-ico"), v, l);
-    box.appendChild(t);
+  const cur = $("lib-status").value;
+  for (const [value, label] of STATUS_CHIPS) {
+    const n = value ? src.filter((i) => STATUS_FILTERS[value].includes(flowState(i))).length : src.length;
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "lib-chip";
+    b.setAttribute("aria-pressed", String(cur === value));
+    if (value === "error" && n) b.dataset.tone = "err";
+    b.append(label + " ", Object.assign(document.createElement("b"), { textContent: String(n) }));
+    b.addEventListener("click", () => {
+      $("lib-status").value = value;
+      renderStats();
+      renderLibrary();
+    });
+    box.appendChild(b);
   }
+}
+
+// Số bộ lọc nền tảng/kênh/sắp xếp đang bật, hiện cạnh mục "Lọc theo nền tảng, kênh và sắp xếp"
+function renderMoreCount() {
+  const n = ["lib-platform", "lib-channel", "lib-sort"].filter((id) => $(id).value).length;
+  $("lib-more-n").textContent = n ? String(n) : "";
 }
 
 function setTab(tab) {
@@ -127,8 +126,11 @@ function setTab(tab) {
   const files = tab === "files";
   $("lib-files").hidden = !files;
   if (files && typeof libCleanLoad === "function") libCleanLoad();      // gợi ý dọn video gốc (pages/library/cleanup.js)
-  for (const id of ["lib-toolbar", "lib-summary", "lib-jobs", "lib-select-bar", "lib-empty", "lib-grid", "lib-folder", "lib-tab-note"]) $(id).style.display = files ? "none" : "";
-  $("lib-status").style.display = tab === "source" ? "" : "none";
+  for (const id of ["lib-toolbar", "lib-more", "lib-summary", "lib-jobs", "lib-empty", "lib-grid", "lib-folder", "lib-tab-note"]) $(id).style.display = files ? "none" : "";
+  if (files) $("lib-select-bar").hidden = true;
+  $("lib-studio").hidden = tab !== "product";
+  if (tab !== "source") $("lib-status").value = "";   // trạng thái xử lý chỉ áp cho video gốc
+  renderStats();
   $("lib-tab-note").textContent = tab === "product"
     ? "Kết quả cuối của các quy trình (video đã lồng tiếng, chỉnh sửa) và video đã chia/nối. Không bị quy trình nào lấy xử lý lại."
     : "Video tải từ nền tảng về, là nguồn để dịch, lồng tiếng hoặc xử lý. Nhãn trên mỗi video cho biết đã qua quy trình chưa.";

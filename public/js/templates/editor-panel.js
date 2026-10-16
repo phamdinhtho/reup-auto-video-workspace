@@ -43,7 +43,7 @@
       </div>
 
       <div class="ed-side">
-        <details class="ed-sec" open>
+        <details class="ed-sec" name="ed-acc" open>
           <summary><span class="ed-sec-ico"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-scissors"/></svg></span><span class="ed-sec-t"><b>Đoạn cắt &amp; âm thanh</b><small>Chọn đoạn video, giữ hoặc bỏ tiếng</small></span></summary>
           <div class="ed-range">Từ <b id="e-start-l">0:00.0</b> đến <b id="e-end-l">0:00.0</b> · dài <b id="e-len">0:00.0</b></div>
           <label id="e-audio-wrap" class="e-field">Âm thanh của video
@@ -53,7 +53,7 @@
           <label class="check"><input id="e-precise" type="checkbox" autocomplete="off"> Cắt chính xác từng khung hình (chậm hơn)</label>
         </details>
 
-        <details id="ed-platform" class="ed-sec ed-page-only" open>
+        <details id="ed-platform" class="ed-sec ed-page-only" name="ed-acc">
           <summary><span class="ed-sec-ico"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-film"/></svg></span><span class="ed-sec-t"><b>Khung hình &amp; nền tảng</b><small>Xuất cho YouTube, Reels hoặc giữ nguyên</small></span></summary>
           <label class="e-field">Xuất theo dạng xem
             <select id="e-format" autocomplete="off">
@@ -90,7 +90,7 @@
           <div id="e-format-note" class="hint"></div>
         </details>
 
-        <details class="ed-sec" open>
+        <details class="ed-sec" name="ed-acc">
           <summary><span class="ed-sec-ico"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-eraser"/></svg></span><span class="ed-sec-t"><b>Xoá chữ &amp; logo gốc</b><small>Làm mờ hoặc che phụ đề, logo có sẵn</small></span></summary>
           <div class="hint">Làm mờ hoặc che phụ đề, logo có sẵn trong hình. Kéo khung trên video để đặt vùng, kéo góc để đổi cỡ. Mặc định áp dụng cả clip; đặt "Từ / Đến" để mỗi đoạn che một chỗ khác nhau.</div>
           <div class="e-reg-add">
@@ -102,7 +102,7 @@
           <div id="e-reg-note" class="hint"></div>
         </details>
 
-        <details class="ed-sec">
+        <details class="ed-sec" name="ed-acc">
           <summary><span class="ed-sec-ico"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-captions"/></svg></span><span class="ed-sec-t"><b>Phụ đề</b><small>Lấy, sửa và thêm phụ đề vào video</small></span></summary>
           <label class="e-field">Nguồn phụ đề
             <select id="e-sub-src" autocomplete="off">
@@ -163,7 +163,7 @@
           </div>
         </details>
 
-        <details class="ed-sec">
+        <details class="ed-sec" name="ed-acc">
           <summary><span class="ed-sec-ico"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-image"/></svg></span><span class="ed-sec-t"><b>Logo của bạn</b><small>Chèn logo, kéo để đặt vị trí</small></span></summary>
           <div id="e-logo-saved" class="hint" hidden>Đang dùng logo đã lưu (tự thêm vào mọi video). Tải ảnh khác để thay.</div>
           <input id="e-logo-file" type="file" accept="image/png,image/jpeg,image/webp" aria-label="Tải logo (lưu làm mặc định)">
@@ -181,7 +181,7 @@
           </div>
         </details>
 
-        <details class="ed-sec">
+        <details class="ed-sec" name="ed-acc">
           <summary><span class="ed-sec-ico"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-captions"/></svg></span><span class="ed-sec-t"><b>Chữ watermark</b><small>Tên kênh hoặc dòng chữ in lên video</small></span></summary>
           <label class="e-field">Nội dung
             <input id="e-wm-text" class="text-input" type="text" maxlength="80" placeholder="Ví dụ: @tên_kênh" autocomplete="off">

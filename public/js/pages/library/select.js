@@ -2,8 +2,8 @@
 /* ----- Chọn nhiều video rồi xử lý ở tab Quy trình (hàng đợi) ----- */
 function updateSelectBar() {
   const n = lib.selected.size;
-  $("lib-select-bar").hidden = !lib.items.some((i) => !i.missing);
-  $("lib-select-count").textContent = n ? `Đã chọn ${n} video` : "Chọn video để dịch và lồng tiếng hàng loạt";
+  $("lib-select-bar").hidden = !n || lib.tab === "files";   // chỉ hiện khi đã chọn video
+  $("lib-select-count").textContent = n ? `Đã chọn ${n} video` : "";
   $("lib-select-none").disabled = !n;
   $("lib-studio-sync").hidden = !lib.items.some((i) => i.publish);
   $("lib-process").disabled = !n;

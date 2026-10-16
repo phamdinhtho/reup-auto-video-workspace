@@ -35,7 +35,6 @@
 
             <div id="library-panel">
               <div id="lib-off" class="error">Kho đang tắt (LIBRARY=0).</div>
-              <div id="lib-stats" class="lib-stats" hidden></div>
               <div class="lib-tabs" role="tablist" aria-label="Các mục của Kho">
                 <button class="lib-tab" role="tab" type="button" data-tab="source" aria-selected="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-film"/></svg>Video gốc <span class="count" id="lib-count-source">0</span></button>
                 <button class="lib-tab" role="tab" type="button" data-tab="product" aria-selected="false"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-package"/></svg>Thành phẩm <span class="count" id="lib-count-product">0</span></button>
@@ -60,20 +59,29 @@
                 </details>
                 <div id="lib-tab-note" class="hint"></div>
                 <div id="lib-toolbar">
+                  <input id="lib-q" class="text-input" type="search" placeholder="Tìm theo tiêu đề hoặc kênh" aria-label="Tìm trong kho" autocomplete="off">
+                  <button id="lib-select-all" class="btn secondary small" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-check"/></svg>Chọn tất cả</button>
+                  <div id="lib-view" class="seg lib-view" role="radiogroup" aria-label="Kiểu hiển thị">
+                    <label><input type="radio" name="lib-view" value="grid" checked><span>Lưới</span></label>
+                    <label><input type="radio" name="lib-view" value="list"><span>Danh sách</span></label>
+                  </div>
+                </div>
+                <div id="lib-stats" class="lib-chips" role="group" aria-label="Lọc nhanh theo trạng thái xử lý" hidden></div>
+                <select id="lib-status" aria-label="Lọc theo trạng thái xử lý" autocomplete="off" hidden>
+                  <option value="">Mọi trạng thái xử lý</option>
+                  <option value="todo">Chưa xử lý (gồm lỗi)</option>
+                  <option value="active">Đang xử lý</option>
+                  <option value="done">Đã xử lý xong</option>
+                  <option value="error">Lỗi</option>
+                </select>
+                <details id="lib-more" class="lib-more">
+                  <summary><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-filter"/></svg>Lọc theo nền tảng, kênh và sắp xếp <span id="lib-more-n" class="count"></span></summary>
                   <div class="lib-filters">
-                    <input id="lib-q" class="text-input" type="search" placeholder="Tìm theo tiêu đề hoặc kênh" aria-label="Tìm trong kho" autocomplete="off">
                     <select id="lib-platform" aria-label="Lọc theo nền tảng" autocomplete="off">
                       <option value="">Tất cả nền tảng</option>
                     </select>
                     <select id="lib-channel" aria-label="Lọc theo kênh" autocomplete="off">
                       <option value="">Tất cả kênh</option>
-                    </select>
-                    <select id="lib-status" aria-label="Lọc theo trạng thái xử lý" autocomplete="off">
-                      <option value="">Mọi trạng thái xử lý</option>
-                      <option value="todo">Chưa xử lý (gồm lỗi)</option>
-                      <option value="active">Đang xử lý</option>
-                      <option value="done">Đã xử lý xong</option>
-                      <option value="error">Lỗi</option>
                     </select>
                     <select id="lib-sort" aria-label="Sắp xếp video" autocomplete="off">
                       <option value="">Sắp xếp: mặc định</option>
@@ -83,30 +91,27 @@
                       <option value="size">Nặng nhất trước</option>
                       <option value="status">Trạng thái xử lý</option>
                     </select>
-                    <div id="lib-view" class="seg lib-view" role="radiogroup" aria-label="Kiểu hiển thị">
-                      <label><input type="radio" name="lib-view" value="grid" checked><span>Lưới</span></label>
-                      <label><input type="radio" name="lib-view" value="list"><span>Danh sách</span></label>
-                    </div>
                   </div>
-                </div>
+                </details>
                 <div id="lib-summary" class="hint"></div>
                 <div id="lib-jobs" aria-live="polite"></div>
-                <div id="lib-select-bar" hidden>
-                  <span id="lib-select-count" class="hint"></span>
-                  <button id="lib-select-all" class="btn secondary small" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-check"/></svg>Chọn tất cả</button>
-                  <button id="lib-select-none" class="btn secondary small" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-x"/></svg>Bỏ chọn</button>
-                  <button id="lib-process" class="btn small" type="button" disabled title="Chuyển sang tab Quy trình để dịch và lồng tiếng hàng loạt"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-flow"/></svg>Xử lý các video đã chọn</button>
+                <div id="lib-studio" class="lib-studio" hidden>
                   <label id="lib-studio-pick" class="hint" hidden>Page Studio <select id="lib-studio-page" class="text-input" aria-label="Page Studio nhận video gửi tay"></select></label>
                   <button id="lib-studio-sync" class="btn secondary small" type="button" hidden title="Hỏi Studio các video đã gửi tới đâu rồi (đã duyệt, đã đăng, link) và gửi lại những video bị lỗi. AutoReup cũng tự làm việc này mỗi 5 phút khi đang mở (tự gửi lại tối đa 3 lần); nút này gửi lại ngay, không giới hạn lượt"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-refresh"/></svg>Cập nhật trạng thái Studio</button>
+                </div>
+                <div id="lib-empty"></div>
+                <div id="lib-grid" class="lib-groups"></div>
+                <div id="lib-select-bar" class="lib-select-bar" role="toolbar" aria-label="Thao tác với các video đã chọn" hidden>
+                  <span id="lib-select-count" class="hint"></span>
+                  <button id="lib-process" class="btn small" type="button" disabled title="Chuyển sang tab Quy trình để dịch và lồng tiếng hàng loạt"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-flow"/></svg>Xử lý các video đã chọn</button>
                   <button id="lib-join" class="btn secondary small" type="button" disabled title="Nối các video đã chọn theo thứ tự bạn chọn thành một video"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-link"/></svg>Nối video</button>
                   <span class="lib-split">
                     <button id="lib-split" class="btn secondary small" type="button" disabled title="Chia mỗi video đã chọn thành các phần bằng nhau"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-scissors"/></svg>Chia thành</button>
                     <input id="lib-split-n" class="text-input" type="number" min="2" max="20" step="1" value="3" aria-label="Số phần cần chia" autocomplete="off">
                     <span class="hint">phần</span>
                   </span>
+                  <button id="lib-select-none" class="btn secondary small" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-x"/></svg>Bỏ chọn</button>
                 </div>
-                <div id="lib-empty">Kho còn trống. Bấm "Lưu vào kho" ở tab Kênh đã lưu hoặc Tải video.</div>
-                <div id="lib-grid" class="lib-groups"></div>
                 <div id="lib-folder" class="hint"></div>
               </div>
 

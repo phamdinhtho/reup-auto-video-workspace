@@ -1458,8 +1458,8 @@
         "wfr-title",
         "wfr-undo"
       ],
-      "elements": 1258,
-      "buttons": 77,
+      "elements": 1260,
+      "buttons": 78,
       "title": "Quy trình · AutoReup"
     },
     "download": {
@@ -3839,8 +3839,8 @@
         "top-status",
         "top-status-t"
       ],
-      "elements": 549,
-      "buttons": 38,
+      "elements": 551,
+      "buttons": 39,
       "title": "Chỉnh sửa video · AutoReup"
     },
     "library": {
@@ -4029,6 +4029,7 @@
         "SORT_STATUS",
         "STAGE_BADGE",
         "STATE_ICONS",
+        "STATUS_CHIPS",
         "STATUS_FILTERS",
         "STUDIO_AUTO_MAX",
         "SUB_FONTS",
@@ -4256,6 +4257,7 @@
         "renderJobs",
         "renderLibrary",
         "renderLogin",
+        "renderMoreCount",
         "renderSnapwc",
         "renderStats",
         "renderSubPreview",
@@ -4349,6 +4351,8 @@
         "lib-grid",
         "lib-jobs",
         "lib-join",
+        "lib-more",
+        "lib-more-n",
         "lib-off",
         "lib-platform",
         "lib-player",
@@ -4363,6 +4367,7 @@
         "lib-split-n",
         "lib-stats",
         "lib-status",
+        "lib-studio",
         "lib-studio-page",
         "lib-studio-pick",
         "lib-studio-sync",
@@ -4466,8 +4471,8 @@
         "top-status-t",
         "typed-confirm"
       ],
-      "elements": 621,
-      "buttons": 59,
+      "elements": 627,
+      "buttons": 60,
       "title": "Kho · AutoReup"
     },
     "schedule": {
@@ -5035,6 +5040,7 @@
         "$",
         "AIO_STATE",
         "AIO_SWITCH_URL",
+        "AIT_TABS",
         "AbsoluteOrientationSensor",
         "Accelerometer",
         "AudioDecoder",
@@ -5326,6 +5332,8 @@
         "aioRender",
         "aioRow",
         "aioToggle",
+        "aitInit",
+        "aitSelect",
         "aiwAct",
         "aiwData",
         "aiwLoad",
@@ -5453,6 +5461,8 @@
         "aig-status",
         "aig-test",
         "aig-toggle",
+        "aik-add-box",
+        "aik-add-toggle",
         "aik-base",
         "aik-base-l",
         "aik-check",
@@ -5482,6 +5492,12 @@
         "aio-h",
         "aio-list",
         "aio-note",
+        "aip-cover",
+        "aip-lab",
+        "aip-translate",
+        "ait-cover",
+        "ait-lab",
+        "ait-translate",
         "aiw-cancel",
         "aiw-h",
         "aiw-login",
@@ -5557,8 +5573,8 @@
         "top-status",
         "top-status-t"
       ],
-      "elements": 312,
-      "buttons": 24,
+      "elements": 329,
+      "buttons": 28,
       "title": "AI dịch · AutoReup"
     },
     "log": {
@@ -6837,7 +6853,7 @@
       "form-before": {
         "value": {
           "state": -486666025,
-          "visible": 123
+          "visible": 69
         },
         "errors": []
       },
@@ -6848,7 +6864,7 @@
       "form-after-toggle": {
         "value": {
           "state": 1432969323,
-          "visible": 139
+          "visible": 67
         },
         "errors": []
       },
@@ -6859,7 +6875,7 @@
       "form-after-inputs": {
         "value": {
           "state": 2077167819,
-          "visible": 150
+          "visible": 69
         },
         "errors": []
       },
@@ -7540,7 +7556,7 @@
       "form-before": {
         "value": {
           "state": -1578253548,
-          "visible": 172
+          "visible": 146
         },
         "errors": []
       },
@@ -7551,7 +7567,7 @@
       "form-after-toggle": {
         "value": {
           "state": -1100160428,
-          "visible": 172
+          "visible": 146
         },
         "errors": []
       },
@@ -7623,7 +7639,7 @@
         "value": {
           "n": 8,
           "state": -367073682,
-          "visible": 228
+          "visible": 162
         },
         "errors": []
       },
@@ -7645,11 +7661,11 @@
           "cards": 5,
           "summary": "5 video · 33 KB.",
           "stats": [
-            "5Video gốc",
-            "4Chưa xử lý",
-            "1Đã xử lý xong",
-            "1Thành phẩm",
-            "43 KBDung lượng"
+            "Tất cả 5",
+            "Chưa xử lý 4",
+            "Đang xử lý 0",
+            "Đã xử lý xong 1",
+            "Lỗi 1"
           ],
           "platforms": [
             "",
@@ -7684,7 +7700,7 @@
             "cards": 1,
             "selected": "true",
             "filesHidden": true,
-            "statusShown": false,
+            "statusShown": true,
             "note": "Kết quả cuối của các quy trình",
             "summary": "1 video · 10 KB."
           },
@@ -7692,7 +7708,7 @@
             "cards": 1,
             "selected": "true",
             "filesHidden": false,
-            "statusShown": false,
+            "statusShown": true,
             "note": "Video tải từ nền tảng về, là n",
             "summary": "1 video · 10 KB."
           },
@@ -7733,12 +7749,12 @@
           "boxes": 2,
           "start": {
             "n": 0,
-            "text": "Chọn video để dịch và lồng tiếng hàng loạt",
+            "text": "",
             "join": true,
             "split": true,
             "process": true,
             "none": true,
-            "hidden": false
+            "hidden": true
           },
           "one": {
             "n": 1,
@@ -7760,12 +7776,12 @@
           },
           "cleared": {
             "n": 0,
-            "text": "Chọn video để dịch và lồng tiếng hàng loạt",
+            "text": "",
             "join": true,
             "split": true,
             "process": true,
             "none": true,
-            "hidden": false
+            "hidden": true
           },
           "all": {
             "n": 2,
@@ -7778,12 +7794,12 @@
           },
           "end": {
             "n": 0,
-            "text": "Chọn video để dịch và lồng tiếng hàng loạt",
+            "text": "",
             "join": true,
             "split": true,
             "process": true,
             "none": true,
-            "hidden": false
+            "hidden": true
           }
         },
         "errors": []

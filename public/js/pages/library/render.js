@@ -103,6 +103,15 @@ function renderLibrary() {
   libEmpty.textContent = scoped().length ? "Không có video nào khớp bộ lọc."
     : lib.tab === "product" ? "Chưa có thành phẩm. Chạy một quy trình ở tab Lịch (hoặc chia/nối video) để có thành phẩm ở đây."
     : 'Kho còn trống. Bấm "Thêm video bằng link" ở trên, hoặc "Lưu vào kho" ở tab Kênh đã lưu hoặc Tải video.';
+  if (!scoped().length && lib.tab === "source" && !lib.jobs.length) {   // kho trống: dẫn thẳng tới việc cần làm
+    libEmpty.append(" ");
+    const go = document.createElement("button");
+    go.type = "button";
+    go.className = "linkbtn";
+    go.textContent = "Thêm video bằng link";
+    go.addEventListener("click", () => { const t = $("lib-add-toggle"); if (!$("lib-add").open) t.click(); $("lib-urls").focus(); });
+    libEmpty.appendChild(go);
+  }
 
   const groups = new Map();   // nền tảng -> (kênh -> video)
   for (const i of items) {
@@ -225,41 +234,40 @@ function buildCard(i) {
     wrap.appendChild(c);
   }
 
+  // Nút chính: Chỉnh sửa (việc hay làm nhất). Các việc còn lại gom trong menu "⋯"; bấm thẻ để mở hộp xem video.
   const act = document.createElement("div");
   act.className = "vact";
-  if (!i.missing) {
-    const dl = iconButton("ui-download", i.split ? "Tải hình" : "Tải về", "btn secondary small");
-    dl.addEventListener("click", () => downloadItem(i));
-    act.appendChild(dl);
-    if (i.split) {   // lưu tách riêng: thêm nút tải file tiếng
-      const dla = iconButton("ui-volume", "Tải tiếng", "btn secondary small");
-      dla.addEventListener("click", () => downloadItem(i, true));
-      act.appendChild(dla);
-    }
-  }
-  if (i.product && !i.missing && !i.split && (!i.publish || i.publish.status === "error")) {   // thành phẩm chưa gửi (hoặc gửi lỗi)
-    const send = iconButton("ui-upload", i.publish ? "Gửi lại Studio" : "Gửi sang Studio", "btn secondary small");
-    send.title = "Gửi video này sang Studio để duyệt và đăng Facebook / YouTube. Page lấy theo quy trình đã tạo ra video (mục Gửi sang Studio), không có thì theo ô Page Studio ở trên.";
-    send.addEventListener("click", () => sendToStudio(i));
-    act.appendChild(send);
-  }
+  const menu = document.createElement("details");
+  menu.className = "vmenu";
+  const mSum = document.createElement("summary");
+  mSum.textContent = "⋯";
+  mSum.title = "Thêm thao tác";
+  mSum.setAttribute("aria-label", "Thêm thao tác");
+  const mList = document.createElement("div");
+  mList.className = "vmenu-list";
+  const addItem = (icon, text, title, fn, danger) => {
+    const b = iconButton(icon, text, "vmenu-item" + (danger ? " danger" : ""));
+    if (title) b.title = title;
+    b.addEventListener("click", () => { menu.open = false; fn(); });
+    mList.appendChild(b);
+  };
   if (!i.missing) {   // mở trang Chỉnh sửa với video này (cắt, đổi khung YouTube/Reels, xoá chữ, phụ đề...)
     const editBtn = iconButton("ui-scissors", i.edited ? "Sửa lại" : "Chỉnh sửa", "btn secondary small");
     editBtn.title = i.edited ? "Mở trang Chỉnh sửa với thông số của lần xuất trước" : "Mở trang Chỉnh sửa với video này";
     editBtn.addEventListener("click", () => { location.href = `edit.html?lib=${encodeURIComponent(i.id)}`; });
     act.appendChild(editBtn);
+    addItem("ui-download", i.split ? "Tải hình" : "Tải về", "", () => downloadItem(i));
+    if (i.split) addItem("ui-volume", "Tải tiếng", "", () => downloadItem(i, true));   // lưu tách riêng: thêm file tiếng
   }
-  if (i.has_thumb) {   // thay chữ Trung lớn trên ảnh bìa bằng tiếng Việt (thumbvi.js)
-    const tv = iconButton("ui-wand", i.has_thumb_vi ? "Ảnh bìa Việt ✓" : "Ảnh bìa Việt", "btn secondary small");
-    tv.title = "Thay chữ Trung lớn trên ảnh bìa bằng tiếng Việt";
-    tv.addEventListener("click", () => openThumbVi(i));
-    act.appendChild(tv);
+  if (i.product && !i.missing && !i.split && (!i.publish || i.publish.status === "error")) {   // thành phẩm chưa gửi (hoặc gửi lỗi)
+    addItem("ui-upload", i.publish ? "Gửi lại Studio" : "Gửi sang Studio",
+      "Gửi video này sang Studio để duyệt và đăng Facebook / YouTube. Page lấy theo quy trình đã tạo ra video (mục Gửi sang Studio), không có thì theo ô Page Studio ở trên.",
+      () => sendToStudio(i));
   }
-  const del = iconButton("ui-trash", "Xoá", "btn secondary small");
-  del.addEventListener("click", () => deleteItem(i));
-  act.appendChild(del);
-  // Chế độ danh sách chỉ hiện biểu tượng: giữ tên nút làm gợi ý khi rê chuột
-  for (const b of act.querySelectorAll("button")) if (!b.title) b.title = b.textContent.trim();
+  if (i.has_thumb) addItem("ui-wand", i.has_thumb_vi ? "Ảnh bìa Việt ✓" : "Ảnh bìa Việt", "Thay chữ Trung lớn trên ảnh bìa bằng tiếng Việt", () => openThumbVi(i));   // thumbvi.js
+  addItem("ui-trash", "Xoá", "Xoá video này khỏi kho", () => deleteItem(i), true);
+  menu.append(mSum, mList);
+  act.appendChild(menu);
   wrap.appendChild(act);
   return wrap;
 }

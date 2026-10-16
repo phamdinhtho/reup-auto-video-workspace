@@ -429,7 +429,7 @@ const library = {
   page: "library",
   steps: [
     ["loaded", libRun(`return { locale: navigator.language, items: lib.items.length, tab: lib.tab, src: $('lib-count-source').textContent, prod: $('lib-count-product').textContent,
-        cards: cards(), summary: $('lib-summary').textContent, stats: all('#lib-stats .lib-stat').map((t) => t.textContent),
+        cards: cards(), summary: $('lib-summary').textContent, stats: all('#lib-stats .lib-chip').map((t) => t.textContent),
         platforms: [...$('lib-platform').options].map((o) => o.value), channels: [...$('lib-channel').options].map((o) => o.value),
         empty: $('lib-empty').style.display, folderShown: $('lib-folder').textContent.length > 0 };`)],
     ["tabs", libRun(`const out = {};

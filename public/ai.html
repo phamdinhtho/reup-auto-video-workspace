@@ -21,105 +21,135 @@
         <header class="page-head">
           <div class="page-head-text">
             <h1 id="page-title">AI dịch</h1>
-            <p id="page-desc">Quản lý API key và chọn model để dịch tự nhiên thay cho Google Translate.</p>
+            <p id="page-desc">Chọn AI nào dịch, đăng nhập tài khoản web và quản lý API key. Mọi thay đổi có hiệu lực ngay.</p>
           </div>
         </header>
 
         <div id="ai-warn" class="notice-warn" role="alert"></div>
 
         <main>
+          <!-- Luôn hiện ở đầu trang: AI nào đang làm việc và thứ tự dự phòng -->
           <section class="card" aria-labelledby="aio-h">
-            <h2 id="aio-h" class="aik-h">Thứ tự ưu tiên dịch</h2>
+            <h2 id="aio-h" class="aik-h">Đang dịch bằng</h2>
             <div id="aio-current" class="aik-name" aria-live="polite"></div>
-            <div class="hint">Từ trên xuống: trình dịch đầu tiên đang bật và dùng được sẽ làm việc; lượt nào lỗi thì rơi xuống Google Translate (có cảnh báo). Tắt công tắc không xoá key hay đăng nhập.</div>
             <div id="aio-list" class="aik-list"></div>
             <div id="aio-note" class="hint" aria-live="polite"></div>
+            <details class="ai-more">
+              <summary>Thứ tự này hoạt động thế nào?</summary>
+              <p class="hint">Từ trên xuống: trình dịch đầu tiên đang bật và dùng được sẽ làm việc; lượt nào lỗi thì rơi xuống Google Translate (có cảnh báo). Tắt công tắc không xoá key hay đăng nhập.</p>
+            </details>
           </section>
 
-          <section id="main-card" class="card" aria-labelledby="aik-h-list">
-            <div id="pbar" class="pbar" role="progressbar" aria-label="Tiến trình xử lý" aria-busy="true" hidden>
-              <div class="pbar-track"><div class="pbar-fill"></div></div>
-              <div class="pbar-label hint" aria-live="polite"></div>
-            </div>
-            <h2 id="aik-h-list" class="aik-h">Key đã lưu</h2>
-            <div id="aik-status" class="hint" aria-live="polite"></div>
-            <div id="aik-env" class="notice-warn" hidden>Đang dùng biến môi trường <b>TRANSLATE_API_KEY</b>, ưu tiên hơn các key bên dưới.</div>
-            <div id="aik-list" class="aik-list"></div>
-            <div id="aik-empty" class="hint" hidden>Chưa có key nào. Đang dịch bằng DeepSeek (nếu đã bật ở trên) hoặc Google Translate (dịch sát chữ).</div>
-          </section>
+          <div class="lib-tabs ai-tabs" role="tablist" aria-label="Nhóm cấu hình AI">
+            <button class="lib-tab" type="button" role="tab" id="ait-translate" data-tab="translate" aria-controls="aip-translate" aria-selected="true">Dịch văn bản</button>
+            <button class="lib-tab" type="button" role="tab" id="ait-cover" data-tab="cover" aria-controls="aip-cover" aria-selected="false" tabindex="-1">Ảnh bìa</button>
+            <button class="lib-tab" type="button" role="tab" id="ait-lab" data-tab="lab" aria-controls="aip-lab" aria-selected="false" tabindex="-1">Thử nghiệm</button>
+          </div>
 
-          <section class="card" aria-labelledby="aiw-h">
-            <h2 id="aiw-h" class="aik-h">DeepSeek bằng tài khoản web (không cần API key)</h2>
-            <div class="hint">Đăng nhập DeepSeek một lần bằng cửa sổ riêng (nên dùng tài khoản phụ), xong thì đóng cửa sổ đó để app kiểm tra phiên. Khi bật, mọi lượt dịch đi qua trang chat.deepseek.com trong một cửa sổ trình duyệt đặt ngoài màn hình, ưu tiên hơn Claude CLI và key bên trên. Chậm hơn API (vài giây đến vài chục giây mỗi lô) và có thể hỏng khi DeepSeek đổi giao diện; lỗi thì tự quay về Google Translate. Mỗi lượt dịch tạo một cuộc trò chuyện trong lịch sử tài khoản đó.</div>
-            <div id="aiw-status" class="hint" aria-live="polite"></div>
-            <div class="set-actions">
-              <button id="aiw-login" class="btn secondary" type="button">Đăng nhập DeepSeek</button>
-              <button id="aiw-cancel" class="btn secondary" type="button" hidden>Huỷ đăng nhập</button>
-              <button id="aiw-test" class="btn secondary" type="button" disabled>Kiểm tra</button>
-              <button id="aiw-toggle" class="btn" type="button" disabled>Dùng để dịch</button>
-            </div>
-            <div id="aiw-note" class="hint" aria-live="polite"></div>
-          </section>
-
-          <section class="card" aria-labelledby="aig-h">
-            <h2 id="aig-h" class="aik-h">Gemini tạo ảnh bìa (tài khoản web, không cần API key)</h2>
-            <div class="hint">Khi bật, bước "Ảnh bìa tiếng Việt" gửi ảnh bìa gốc cho trang gemini.google.com và lấy ảnh Gemini tạo ra (thay chữ Trung bằng tiếng Việt) thay cho cách đọc chữ tại máy. Đăng nhập một lần bằng cửa sổ riêng (nên dùng tài khoản phụ), xong thì đóng cửa sổ đó. Mỗi ảnh mất khoảng 20 đến 60 giây, tính vào hạn mức tạo ảnh của tài khoản, có thể kèm dấu hiệu của Gemini và có thể hỏng khi Gemini đổi giao diện. Lỗi thì báo lỗi, không tự đổi sang cách đọc chữ tại máy (tắt công tắc để quay lại cách đó).</div>
-            <div id="aig-status" class="hint" aria-live="polite"></div>
-            <div class="set-actions">
-              <button id="aig-login" class="btn secondary" type="button">Đăng nhập Gemini</button>
-              <button id="aig-cancel" class="btn secondary" type="button" hidden>Huỷ đăng nhập</button>
-              <button id="aig-test" class="btn secondary" type="button" disabled>Kiểm tra</button>
-              <button id="aig-toggle" class="btn" type="button" disabled>Dùng để tạo ảnh bìa</button>
-            </div>
-            <div id="aig-note" class="hint" aria-live="polite"></div>
-          </section>
-
-          <section class="card" aria-labelledby="aim-h">
-            <h2 id="aim-h" class="aik-h">Meta AI (thử nghiệm, tài khoản web)</h2>
-            <div class="hint">Đang thử xem Meta AI có nhận file video, đọc lời và chữ trong video nhanh hơn cách đọc chữ trên hình và nhận dạng giọng nói tại máy không. Chưa nối vào quy trình nào. Đăng nhập một lần bằng cửa sổ riêng (nên dùng tài khoản phụ), xong thì đóng cửa sổ đó; bấm Kiểm tra để xem trang có nhận mp4 không.</div>
-            <div id="aim-status" class="hint" aria-live="polite"></div>
-            <div class="set-actions">
-              <button id="aim-login" class="btn secondary" type="button">Đăng nhập Meta AI</button>
-              <button id="aim-cancel" class="btn secondary" type="button" hidden>Huỷ đăng nhập</button>
-              <button id="aim-test" class="btn secondary" type="button" disabled>Kiểm tra</button>
-            </div>
-            <div id="aim-note" class="hint" aria-live="polite"></div>
-          </section>
-
-          <section class="card aik-add" aria-labelledby="aik-h-add">
-            <h2 id="aik-h-add" class="aik-h">Thêm key</h2>
-            <div class="hint">Gemini: tạo key ở <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Google AI Studio</a>. Key chỉ lưu trên máy này và không hiện lại sau khi lưu. Có key đang dùng thì không dùng Claude CLI nữa.</div>
-            <form id="aik-form" class="aik-grid" autocomplete="off">
-              <label class="e-field">Nhà cung cấp
-                <select id="aik-provider" autocomplete="off"></select>
-              </label>
-              <label class="e-field">Tên gợi nhớ (tuỳ chọn)
-                <input id="aik-label" class="text-input" type="text" maxlength="40" placeholder="Ví dụ: Gemini cá nhân" autocomplete="off">
-              </label>
-              <label class="e-field aik-wide">API key
-                <span class="aik-keywrap">
-                  <input id="aik-key" class="text-input" type="password" spellcheck="false" autocomplete="off" placeholder="Dán key vào đây">
-                  <button id="aik-eye" class="btn secondary small" type="button" aria-pressed="false">Hiện</button>
-                </span>
-              </label>
-              <label class="e-field aik-wide" id="aik-base-l">Địa chỉ API (kiểu OpenAI; danh sách model được tải qua địa chỉ này)
-                <input id="aik-base" class="text-input" type="text" spellcheck="false" autocomplete="off" placeholder="https://.../v1">
-              </label>
-              <div class="e-field aik-wide">Model
-                <span class="aik-keywrap">
-                  <select id="aik-model" autocomplete="off" disabled></select>
-                  <button id="aik-load" class="btn secondary small" type="button">Lấy danh sách model</button>
-                </span>
-                <input id="aik-model-text" class="text-input" type="text" spellcheck="false" autocomplete="off" placeholder="Tên model (khi nhà cung cấp không có danh sách)" hidden>
-                <span class="hint">Danh sách do nhà cung cấp trả về, chưa chắc key của bạn gọi được model nào (key có thể bị hết hạn mức hoặc bị từ chối). Chọn model rồi bấm Kiểm tra kết nối.</span>
+          <!-- Tab 1: mọi thứ liên quan đến dịch -->
+          <div id="aip-translate" class="ai-panel" role="tabpanel" aria-labelledby="ait-translate">
+            <section class="card" aria-labelledby="aiw-h">
+              <h2 id="aiw-h" class="aik-h">DeepSeek bằng tài khoản web</h2>
+              <div class="hint">Không cần API key. Đăng nhập một lần bằng cửa sổ riêng (nên dùng tài khoản phụ), đóng cửa sổ đó rồi bấm Kiểm tra và bật "Dùng để dịch".</div>
+              <div id="aiw-status" class="hint" aria-live="polite"></div>
+              <div class="set-actions">
+                <button id="aiw-login" class="btn secondary" type="button">Đăng nhập DeepSeek</button>
+                <button id="aiw-cancel" class="btn secondary" type="button" hidden>Huỷ đăng nhập</button>
+                <button id="aiw-test" class="btn secondary" type="button" disabled>Kiểm tra</button>
+                <button id="aiw-toggle" class="btn" type="button" disabled>Dùng để dịch</button>
               </div>
-              <div class="set-actions aik-wide">
-                <button id="aik-save" class="btn" type="submit">Lưu key</button>
-                <button id="aik-check" class="btn secondary" type="button">Kiểm tra kết nối</button>
+              <div id="aiw-note" class="hint" aria-live="polite"></div>
+              <details class="ai-more">
+                <summary>Lưu ý khi dùng</summary>
+                <p class="hint">Khi bật, mọi lượt dịch đi qua trang chat.deepseek.com trong một cửa sổ trình duyệt đặt ngoài màn hình, ưu tiên hơn API key. Chậm hơn API (vài giây đến vài chục giây mỗi lô) và có thể hỏng khi DeepSeek đổi giao diện; lỗi thì tự quay về Google Translate. Mỗi lượt dịch tạo một cuộc trò chuyện trong lịch sử tài khoản đó.</p>
+              </details>
+            </section>
+
+            <section id="main-card" class="card" aria-labelledby="aik-h-list">
+              <div id="pbar" class="pbar" role="progressbar" aria-label="Tiến trình xử lý" aria-busy="true" hidden>
+                <div class="pbar-track"><div class="pbar-fill"></div></div>
+                <div class="pbar-label hint" aria-live="polite"></div>
               </div>
-            </form>
-            <div id="aik-note" class="hint" aria-live="polite"></div>
-          </section>
+              <div class="ai-head">
+                <h2 id="aik-h-list" class="aik-h">API key</h2>
+                <button id="aik-add-toggle" class="btn small" type="button" aria-expanded="false" aria-controls="aik-add-box">＋ Thêm key</button>
+              </div>
+              <div id="aik-status" class="hint" aria-live="polite"></div>
+              <div id="aik-env" class="notice-warn" hidden>Đang dùng biến môi trường <b>TRANSLATE_API_KEY</b>, ưu tiên hơn các key bên dưới.</div>
+              <div id="aik-list" class="aik-list"></div>
+              <div id="aik-empty" class="hint" hidden>Chưa có key nào. Đang dịch bằng DeepSeek (nếu đã bật ở trên) hoặc Google Translate (dịch sát chữ).</div>
+
+              <div id="aik-add-box" class="aik-add-box" hidden>
+                <h3 id="aik-h-add" class="aik-sub">Thêm key mới</h3>
+                <div class="hint">Gemini: tạo key ở <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Google AI Studio</a>. Key chỉ lưu trên máy này và không hiện lại sau khi lưu.</div>
+                <form id="aik-form" class="aik-grid" autocomplete="off">
+                  <label class="e-field">Nhà cung cấp
+                    <select id="aik-provider" autocomplete="off"></select>
+                  </label>
+                  <label class="e-field">Tên gợi nhớ (tuỳ chọn)
+                    <input id="aik-label" class="text-input" type="text" maxlength="40" placeholder="Ví dụ: Gemini cá nhân" autocomplete="off">
+                  </label>
+                  <label class="e-field aik-wide">API key
+                    <span class="aik-keywrap">
+                      <input id="aik-key" class="text-input" type="password" spellcheck="false" autocomplete="off" placeholder="Dán key vào đây">
+                      <button id="aik-eye" class="btn secondary small" type="button" aria-pressed="false">Hiện</button>
+                    </span>
+                  </label>
+                  <label class="e-field aik-wide" id="aik-base-l">Địa chỉ API (kiểu OpenAI; danh sách model được tải qua địa chỉ này)
+                    <input id="aik-base" class="text-input" type="text" spellcheck="false" autocomplete="off" placeholder="https://.../v1">
+                  </label>
+                  <div class="e-field aik-wide">Model
+                    <span class="aik-keywrap">
+                      <select id="aik-model" autocomplete="off" disabled></select>
+                      <button id="aik-load" class="btn secondary small" type="button">Lấy danh sách model</button>
+                    </span>
+                    <input id="aik-model-text" class="text-input" type="text" spellcheck="false" autocomplete="off" placeholder="Tên model (khi nhà cung cấp không có danh sách)" hidden>
+                    <span class="hint">Danh sách do nhà cung cấp trả về, chưa chắc key của bạn gọi được model nào (key có thể bị hết hạn mức hoặc bị từ chối). Chọn model rồi bấm Kiểm tra kết nối.</span>
+                  </div>
+                  <div class="set-actions aik-wide">
+                    <button id="aik-save" class="btn" type="submit">Lưu key</button>
+                    <button id="aik-check" class="btn secondary" type="button">Kiểm tra kết nối</button>
+                  </div>
+                </form>
+                <div id="aik-note" class="hint" aria-live="polite"></div>
+              </div>
+            </section>
+          </div>
+
+          <!-- Tab 2: ảnh bìa -->
+          <div id="aip-cover" class="ai-panel" role="tabpanel" aria-labelledby="ait-cover" hidden>
+            <section class="card" aria-labelledby="aig-h">
+              <h2 id="aig-h" class="aik-h">Gemini tạo ảnh bìa</h2>
+              <div class="hint">Bước "Ảnh bìa tiếng Việt" gửi ảnh bìa gốc cho gemini.google.com và lấy ảnh Gemini tạo ra (thay chữ Trung bằng tiếng Việt). Không cần API key; đăng nhập một lần bằng cửa sổ riêng (nên dùng tài khoản phụ), đóng cửa sổ đó rồi bấm Kiểm tra.</div>
+              <div id="aig-status" class="hint" aria-live="polite"></div>
+              <div class="set-actions">
+                <button id="aig-login" class="btn secondary" type="button">Đăng nhập Gemini</button>
+                <button id="aig-cancel" class="btn secondary" type="button" hidden>Huỷ đăng nhập</button>
+                <button id="aig-test" class="btn secondary" type="button" disabled>Kiểm tra</button>
+                <button id="aig-toggle" class="btn" type="button" disabled>Dùng để tạo ảnh bìa</button>
+              </div>
+              <div id="aig-note" class="hint" aria-live="polite"></div>
+              <details class="ai-more">
+                <summary>Lưu ý khi dùng</summary>
+                <p class="hint">Mỗi ảnh mất khoảng 20 đến 60 giây, tính vào hạn mức tạo ảnh của tài khoản, có thể kèm dấu hiệu của Gemini và có thể hỏng khi Gemini đổi giao diện. Lỗi thì báo lỗi, không tự đổi sang cách đọc chữ tại máy (tắt công tắc để quay lại cách đó).</p>
+              </details>
+            </section>
+          </div>
+
+          <!-- Tab 3: thử nghiệm -->
+          <div id="aip-lab" class="ai-panel" role="tabpanel" aria-labelledby="ait-lab" hidden>
+            <section class="card" aria-labelledby="aim-h">
+              <h2 id="aim-h" class="aik-h">Meta AI (thử nghiệm)</h2>
+              <div class="hint">Dùng ở tab Quy trình để lấy lời gốc từ video (nhanh hơn nhận dạng giọng tại máy). Đăng nhập một lần bằng cửa sổ riêng (nên dùng tài khoản phụ), đóng cửa sổ đó rồi bấm Kiểm tra để xem trang có nhận mp4 không.</div>
+              <div id="aim-status" class="hint" aria-live="polite"></div>
+              <div class="set-actions">
+                <button id="aim-login" class="btn secondary" type="button">Đăng nhập Meta AI</button>
+                <button id="aim-cancel" class="btn secondary" type="button" hidden>Huỷ đăng nhập</button>
+                <button id="aim-test" class="btn secondary" type="button" disabled>Kiểm tra</button>
+              </div>
+              <div id="aim-note" class="hint" aria-live="polite"></div>
+            </section>
+          </div>
         </main>
 
         <footer>
@@ -144,5 +174,6 @@
   <script src="js/pages/aigemini.js"></script>
   <script src="js/pages/aimeta.js"></script>
   <script src="js/pages/aiorder.js"></script>
+  <script src="js/pages/aitabs.js"></script>
 </body>
 </html>
