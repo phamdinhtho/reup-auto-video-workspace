@@ -1,4 +1,4 @@
-/* Trang AI dịch: Meta AI qua một cửa sổ trình duyệt đăng nhập sẵn (thử nghiệm, chưa nối vào quy trình). Server giữ phiên đăng nhập
+/* Trang AI dịch: Meta AI qua một cửa sổ trình duyệt đăng nhập sẵn (đã nối vào tab Quy trình để lấy lời gốc). Server giữ phiên đăng nhập
    trong hồ sơ trình duyệt riêng, xem backend/services/metaweb.py. */
 
 let aimData = null;

@@ -623,6 +623,25 @@ def shorten_texts(items: list, target: str) -> list:
     return res
 
 
+GUESS_CODES = ("vi", "zh", "en", "ja", "ko", "th", "id", "fr", "de", "es", "pt", "ru", "it", "ar", "hi", "tr", "ms")
+
+
+def guess_language(texts: list) -> str | None:
+    """Đoán ngôn ngữ của lời (phụ đề, lời đã nhận dạng) bằng DeepSeek (web chat), mã ISO 639-1 hoặc None.
+    Chỉ đọc vài dòng đầu nên nhanh; chưa bật DeepSeek thì trả None (người gọi tự dùng cách khác). Lỗi trang chat là WebChatError."""
+    if not webchat.enabled():
+        return None
+    sample = [str(t).strip()[:120] for t in texts if t and str(t).strip()][:12]
+    if not sample:
+        return None
+    pat = re.compile(r"\b(" + "|".join(GUESS_CODES) + r")\b")
+    prompt = ("Identify the language of these lines (video subtitles). Reply with ONLY its ISO 639-1 code "
+              "(for example vi, zh, en, ja, ko), nothing else.\n\n" + "\n".join(sample))
+    answer = webchat.ask(prompt, lambda a: bool(pat.search(a.strip().lower())), timeout=90)
+    m = pat.search(answer.strip().lower())
+    return m.group(1) if m else None
+
+
 def translate_texts(texts: list, target: str, genre=None, note=None, report: dict | None = None) -> list:
     """Dịch theo lô. genre (mã trong GENRES) và note (ghi chú riêng) chỉ ảnh hưởng khi dịch bằng AI.
     `report` (tuỳ chọn) được điền để người gọi biết trình dịch THẬT SỰ dùng: `engine` (webchat, api, google,

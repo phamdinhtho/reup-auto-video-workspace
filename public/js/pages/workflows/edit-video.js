@@ -87,7 +87,7 @@ function waEditOrigVideo(ctx) {
   const { o, box, add } = ctx;
   const { langs } = ctx.general;
   const { render, burn, sec: secVideo } = ctx.video;
-  const langOptions = [{ code: "", name: "Tự nhận diện" }, ...langs.map((l) => ({ code: l.code, name: l.name })), { code: "yue", name: "Tiếng Quảng Đông" }];
+  const langOptions = [{ code: "", name: "Theo nền tảng" }, ...langs.map((l) => ({ code: l.code, name: l.name })), { code: "yue", name: "Tiếng Quảng Đông" }];
   const srcLangSel = waOptSelect(langOptions, o.src_lang || "");
   const hasHard = waToggle("Video gốc đã có phụ đề in trên hình", o.hard_subs);
   const hardLangSel = waOptSelect([{ code: "", name: "Giống tiếng nói" }, ...langOptions.slice(1)], o.hard_sub_lang || "");

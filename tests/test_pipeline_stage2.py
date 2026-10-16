@@ -220,7 +220,7 @@ class BuildRequestTranscriptTest(unittest.TestCase):
         req, info, tr = self._build(None, asr=("zh", CUES))
         tr.assert_called_once()
         self.assertEqual(tr.call_args.args[0], "a1")
-        self.assertIsNone(tr.call_args.args[2])                    # người dùng không chỉ rõ ngôn ngữ: để whisper tự nhận
+        self.assertEqual(tr.call_args.args[2], "zh")                 # không chỉ rõ: gợi ý theo nền tảng (Bilibili = tiếng Trung)
         self.assertEqual(req.cues, CUES)
         self.assertEqual(req.src_lang, "zh")
 

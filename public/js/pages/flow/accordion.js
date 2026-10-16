@@ -22,7 +22,7 @@ function wfAccSync() {
   $("wf-acc-voice-s").textContent = `${names.length} ngôn ngữ · giọng ${gender && gender.value === "Female" ? "nữ" : "nam"}${genreText}`;
 
   const src = $("wf-src-lang");
-  const srcText = src.value && src.selectedOptions[0] ? src.selectedOptions[0].textContent.replace(/^Tiếng /, "") : "tự nhận diện";
+  const srcText = src.value && src.selectedOptions[0] ? src.selectedOptions[0].textContent.replace(/^Tiếng /, "") : "theo nền tảng";
   const hard = $("wf-hardsub").checked ? ($("wf-ocr").checked ? " · lấy lời từ chữ trên hình" : " · có phụ đề in trên hình") : "";
   $("wf-acc-src-s").textContent = `Nói: ${srcText}${hard}`;
 

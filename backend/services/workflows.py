@@ -38,7 +38,8 @@ from backend.services.schedule import _next_run
 from backend.services.stt import WHISPER_BIN, _detect_language, _stt_api_configured, _transcribe, _whisper_model_path
 from backend.services.store import new_id, read_json, write_json
 from backend.services.subtitles import get_subtitles
-from backend.services.translate import translate_texts
+from backend.services import webchat
+from backend.services.translate import guess_language, translate_texts
 
 
 WORKFLOWS_FILE = Path(os.environ.get("WORKFLOWS_FILE") or DATA_DIR / "workflows.json")
@@ -48,6 +49,9 @@ MAX_ATTEMPTS = 3                      # video lỗi được quy trình theo l�
 NEXT_PREVIEW = 50
 HISTORY_MAX = 10
 TICK_SECONDS = 20
+# Ngôn ngữ nói mặc định theo nền tảng khi người dùng không chọn "Ngôn ngữ nói" (người dùng chọn 17/10/2026).
+# Nền tảng không có trong bảng (TikTok...) thì tự nhận diện bằng lời đã có hoặc âm thanh.
+PLATFORM_SRC_LANG = {"Douyin": "zh", "Bilibili": "zh", "YouTube": "vi", "Facebook": "vi"}
 CN_PLATFORMS = ("Douyin", "Bilibili", "Kuaishou")     # nền tảng Trung Quốc: không rõ ngôn ngữ thì coi là tiếng Trung
 
 _lock = threading.Lock()
@@ -327,11 +331,13 @@ def _build_request(item: dict, opts: WorkflowOptions, run: dict | None = None, c
     split = bool(item.get("audio_rel"))
     platform, url = item.get("platform") or "", item.get("url") or ""
     title, desc = item.get("title") or "", item.get("description") or ""
+    plat_lang = PLATFORM_SRC_LANG.get(platform)                  # mặc định theo nền tảng (chỉ khi không có bằng chứng nào khác)
+    pref = opts.src_lang or plat_lang                            # gợi ý cho bước nhận dạng giọng nói
 
     if cues:
         src_lang, by = cues_lang, cues_by
     else:
-        cues, src_lang, by = gather_cues(item, opts.src_lang, run)
+        cues, src_lang, by = gather_cues(item, pref, run)
     asr_lang = src_lang if by in ("saved", "asr") else None      # ngôn ngữ nghe được từ chính âm thanh
     det = None
     if opts.src_lang:                                            # người dùng đã chỉ rõ ngôn ngữ nói của video gốc
@@ -342,13 +348,22 @@ def _build_request(item: dict, opts: WorkflowOptions, run: dict | None = None, c
         det = {"lang": src_lang.split("-")[0], "by": "Meta AI"}
     elif by == "ocr" and src_lang:                               # lời lấy từ chữ in trên hình: ngôn ngữ của chữ, không nghe âm thanh
         det = {"lang": src_lang.split("-")[0], "by": "chữ trên hình"}
-    elif cues and _stt_ready():                                  # có phụ đề YouTube: vẫn nghe 30 giây đầu để chắc ngôn ngữ nói
+    elif plat_lang:                                              # không có bằng chứng từ lời/âm thanh: theo nền tảng
+        det = {"lang": plat_lang, "by": "mặc định theo nền tảng"}
+    elif cues and (_stt_ready() or webchat.enabled()):           # có lời nhưng chưa biết ngôn ngữ nói
         try:
-            d = _detect_language(audio_path)
-            if d.get("lang"):
-                det = {"lang": d["lang"].split("-")[0], "by": "âm thanh", "p": d.get("p")}
+            g = guess_language([c[2] for c in cues if len(c) > 2])   # cue = [mốc, thời lượng, chữ]; DeepSeek đọc vài dòng đầu: nhanh
+            if g:
+                det = {"lang": g, "by": "DeepSeek (đọc lời)"}
         except Exception:
             pass
+        if not det and _stt_ready():                             # DeepSeek không dùng được: nghe 30 giây đầu
+            try:
+                d = _detect_language(audio_path)
+                if d.get("lang"):
+                    det = {"lang": d["lang"].split("-")[0], "by": "âm thanh", "p": d.get("p")}
+            except Exception:
+                pass
     if not det and src_lang:
         det = {"lang": src_lang.split("-")[0], "by": "phụ đề"}
     cover = opts.cover if (opts.hard_subs and opts.render) else None
@@ -768,6 +783,7 @@ def run_now(wf_id: str, trigger: str = "manual") -> dict:
 def _run_transcript_job(job: dict, item: dict, lang_hint: str | None, force_asr: bool = False) -> None:
     try:
         job["status"] = "running"
+        lang_hint = lang_hint or PLATFORM_SRC_LANG.get(item.get("platform") or "")
         cues, lang, by = gather_cues(item, lang_hint, job=job, force_asr=force_asr)
         if not cues:
             raise RuntimeError("Video không có phụ đề và máy chưa có bộ nhận dạng giọng nói (xem docs/tinh-nang.md, mục Lồng tiếng).")

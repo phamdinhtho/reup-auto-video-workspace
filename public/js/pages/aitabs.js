@@ -1,4 +1,4 @@
-/* Trang AI dịch: chuyển tab (Dịch văn bản | Ảnh bìa | Thử nghiệm) và mở/đóng form thêm key.
+/* Trang AI dịch: chuyển tab (Dịch văn bản | Ảnh bìa | Lấy lời từ video) và mở/đóng form thêm key.
    Tab nhớ ở localStorage khoá clipnest-ai-tab; #cover, #lab, #translate trên URL mở thẳng tab đó. */
 
 const AIT_TABS = ["translate", "cover", "lab"];
