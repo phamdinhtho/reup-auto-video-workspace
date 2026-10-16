@@ -61,9 +61,12 @@ SEND_MAX_SIDE = 1600       # thu nhỏ ảnh gốc trước khi dán (nhẹ hơn
 
 PROMPT = (
     "Edit this image. Replace every piece of Chinese text on the cover with a natural, catchy Vietnamese translation "
-    "(keep numbers and brand names), keeping the same position, size, font style, colors and outline so it looks like "
-    "the original design. Keep everything else exactly the same: the people, the food, the background, the layout and "
-    "the aspect ratio. Do not add any new text, logo or watermark. Reply with only the edited image."
+    "(keep numbers and product brand names), keeping the same position, size, font style, colors and outline so it "
+    "looks like the original design. Also REMOVE every logo, watermark, channel name, username and platform name or "
+    "icon from the image (for example the Bilibili logo, the \"bilibili\" text, its little TV mascot, Douyin or TikTok "
+    "marks), and fill those areas naturally with the surrounding background so no trace is left. Keep everything else "
+    "exactly the same: the people, the food, the background, the layout and the aspect ratio. Do not add any new text, "
+    "logo or watermark. Reply with only the edited image."
 )
 
 _browser_lock = threading.Lock()
