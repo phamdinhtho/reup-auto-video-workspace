@@ -53,7 +53,7 @@
           <label class="check"><input id="e-precise" type="checkbox" autocomplete="off"> Cắt chính xác từng khung hình (chậm hơn)</label>
         </details>
 
-        <details id="ed-platform" class="ed-sec ed-page-only" name="ed-acc">
+        <details id="ed-platform" class="ed-sec" name="ed-acc">
           <summary><span class="ed-sec-ico"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-film"/></svg></span><span class="ed-sec-t"><b>Khung hình &amp; nền tảng</b><small>Xuất cho YouTube, Reels hoặc giữ nguyên</small></span></summary>
           <label id="e-fit-wrap" class="e-field">Khi khác tỉ lệ với video gốc
             <select id="e-fit" autocomplete="off">
