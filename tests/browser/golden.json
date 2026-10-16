@@ -1196,6 +1196,7 @@
         "e-mute",
         "e-name",
         "e-off",
+        "e-out-res",
         "e-output",
         "e-parts",
         "e-pbar",
@@ -1458,7 +1459,7 @@
         "wfr-title",
         "wfr-undo"
       ],
-      "elements": 1260,
+      "elements": 1261,
       "buttons": 78,
       "title": "Quy trình · AutoReup"
     },
@@ -3711,6 +3712,7 @@
         "e-mute",
         "e-name",
         "e-off",
+        "e-out-res",
         "e-output",
         "e-parts",
         "e-pbar",
@@ -3839,7 +3841,7 @@
         "top-status",
         "top-status-t"
       ],
-      "elements": 551,
+      "elements": 552,
       "buttons": 39,
       "title": "Chỉnh sửa video · AutoReup"
     },
@@ -7556,7 +7558,7 @@
       "form-before": {
         "value": {
           "state": 1004432532,
-          "visible": 146
+          "visible": 147
         },
         "errors": []
       },
@@ -7567,7 +7569,7 @@
       "form-after-toggle": {
         "value": {
           "state": -2022492396,
-          "visible": 146
+          "visible": 147
         },
         "errors": []
       },
@@ -7639,7 +7641,7 @@
         "value": {
           "n": 8,
           "state": 1797563758,
-          "visible": 162
+          "visible": 163
         },
         "errors": []
       },

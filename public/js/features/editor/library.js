@@ -30,12 +30,22 @@ function edSyncFormatUi() {
     notes.push("Phụ đề cứng, logo và chữ watermark được vẽ trên khung đã đổi.");
   }
   $("e-format-note").textContent = notes.join(" ");
+  // Độ phân giải sẽ xuất ra (luôn hiện cạnh ô khung hình)
+  let res = "";
+  if ($("e-output").value !== "mp4") res = "Chỉ âm thanh, không có hình";
+  else if (fmt !== "original") res = `Xuất ra ${ED_FORMAT_SIZES[fmt]}`;
+  else if (pv.videoWidth && pv.videoHeight) res = `Xuất ra ${pv.videoWidth}×${pv.videoHeight} (giữ nguyên video gốc)`;
+  else res = "Độ phân giải = video gốc";
+  $("e-out-res").textContent = res;
   const lib = ed.source === "library";
   $("e-save-lib-wrap").hidden = !lib;
 }
 $("e-format").addEventListener("change", edSyncFormatUi);
 $("e-fit").addEventListener("change", edSyncFormatUi);
 $("e-split").addEventListener("change", edSyncFormatUi);
+$("e-output").addEventListener("change", edSyncFormatUi);
+pv.addEventListener("loadedmetadata", edSyncFormatUi);
+edSyncFormatUi();
 
 for (const b of document.querySelectorAll(".e-qlen button")) {
   b.addEventListener("click", () => {

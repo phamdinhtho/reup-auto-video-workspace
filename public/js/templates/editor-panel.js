@@ -223,6 +223,7 @@
             <option value="reels">Facebook Reels · YouTube Shorts · dọc 9:16 (1080×1920)</option>
             <option value="square">Vuông 1:1 (1080×1080)</option>
           </select>
+          <span id="e-out-res" class="hint"></span>
         </label>
         <label class="e-field grow">Tên file (không cần đuôi)
           <input id="e-name" class="text-input" type="text" maxlength="150" autocomplete="off">
