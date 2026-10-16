@@ -1,0 +1,76 @@
+"""Lời gốc bằng cách gửi video cho Meta AI nghe (services/metaweb.py), một nguồn cạnh nhận dạng giọng nói tại máy và đọc chữ trên hình
+(services/ocr.py). Trả [bắt đầu, độ dài, chữ gốc] như các nguồn khác; luôn đi qua bước duyệt phụ đề ở tab Quy trình."""
+
+import os
+import shutil
+import subprocess
+import threading
+
+from fastapi import HTTPException
+
+from backend.services import library as lib
+from backend.services import metaweb
+from backend.services.jobs import EDIT_DIR, FFMPEG, _check_cancel, _new_job, _probe, _require_editor
+from backend.services.store import new_id
+
+MAX_MB = 400            # trên mức này không gửi (chưa thử lớn hơn 28 MB; trang có thể từ chối sớm hơn)
+MAX_SECONDS = 3600
+
+
+def _prepare(item: dict, work) -> str:
+    """File mp4 có cả hình và tiếng để gửi: mục lưu tách hình/tiếng thì ghép (chép luồng, không mã hoá lại)."""
+    video, _ = lib.source_path(item["id"])
+    if not item.get("audio_rel"):
+        return video
+    audio, _ = lib.source_path(item["id"], "audio")
+    out = work / "meta.mp4"
+    r = subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", video, "-i", audio, "-c", "copy",
+                        "-movflags", "+faststart", str(out)], capture_output=True, text=True)
+    if r.returncode != 0:
+        raise RuntimeError("Không ghép được hình và tiếng để gửi: " + (r.stderr or "")[-150:])
+    return str(out)
+
+
+def run(job: dict, item: dict, lang: str | None) -> dict:
+    work = EDIT_DIR / "tmp" / new_id()
+    work.mkdir(parents=True, exist_ok=True)
+    try:
+        job["stage"], job["percent"] = "Đang chuẩn bị video...", 2.0
+        path = _prepare(item, work)
+        info = _probe(path)
+        if (info.get("duration") or 0) > MAX_SECONDS:
+            raise RuntimeError("Video dài quá một giờ, hãy chia thành các phần ngắn hơn.")
+        if os.path.getsize(path) > MAX_MB * 1024 * 1024:
+            raise RuntimeError(f"File video lớn hơn {MAX_MB} MB, hãy chia nhỏ hoặc dùng nhận dạng giọng nói tại máy.")
+        _check_cancel(job)
+        text = metaweb.ask_video(path, metaweb.prompt_for(lang), job)
+        lines = metaweb.parse_lines(text)
+        if not lines:
+            raise RuntimeError("Meta AI trả lời nhưng không đúng định dạng từng câu có mốc giờ; thử lại hoặc dùng nhận dạng giọng nói tại máy.")
+        cues = metaweb.to_cues(lines, info.get("duration"))
+        return {"lang": lang, "cues": cues, "by": "meta", "vi": [vi for _, _, vi in lines]}
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def _run_job(job: dict, item: dict, lang: str | None) -> None:
+    try:
+        job["status"] = "running"
+        job.update(status="done", percent=100.0, stage="Hoàn tất", result=run(job, item, lang))
+    except Exception as e:
+        job.update(status="error", error=(str(e) or "Lỗi không rõ")[:300])
+
+
+def start_job(item_id: str, lang: str | None = None) -> dict:
+    """Tác vụ lấy lời gốc bằng Meta AI cho một mục Kho (tiến độ và huỷ qua /api/edit/jobs/{id}); kết quả {lang, cues, by: "meta"}."""
+    lib.require_library()
+    _require_editor()
+    if not metaweb.status()["logged_in_at"]:
+        raise HTTPException(409, "Chưa đăng nhập Meta AI: vào trang AI dịch, bấm Đăng nhập Meta AI trước.")
+    item = lib.get_item(item_id)
+    if not item:
+        raise HTTPException(404, "Không tìm thấy video trong kho, hãy chọn lại.")
+    lib.source_path(item_id)
+    job = _new_job("stt", item.get("title") or "")
+    threading.Thread(target=_run_job, args=(job, item, lang), daemon=True, name=f"clipnest-meta-{job['id']}").start()
+    return {"id": job["id"]}

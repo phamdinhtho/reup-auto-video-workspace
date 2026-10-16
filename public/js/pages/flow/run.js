@@ -35,10 +35,16 @@ function wfLibraryAnalysis(q) {
            duration: q.duration || null, thumbnail: q.has_thumb ? `/api/library/${encodeURIComponent(q.id)}/thumb` : "", proxy_url: "", split: null };
 }
 
-const WF_CUES_BY = { saved: "bản đã lưu", subtitles: "phụ đề có sẵn", asr: "nhận dạng giọng nói", ocr: "chữ in trên hình" };
+const WF_CUES_BY = { saved: "bản đã lưu", subtitles: "phụ đề có sẵn", asr: "nhận dạng giọng nói", ocr: "chữ in trên hình", meta: "Meta AI nghe video" };
 
 // Đọc chữ trên hình thay cho nghe giọng: chỉ khi đã tick "có phụ đề in trên hình" và "lấy lời từ chữ in trên hình"
 const wfUseOcr = () => $("wf-hardsub").checked && $("wf-ocr").checked;
+// Ngôn ngữ nói gửi cho Meta AI: ngôn ngữ nói đã chọn, hoặc tiếng Trung với nền tảng Trung Quốc, còn lại để Meta tự nhận
+function wfMetaLang(platform) {
+  const picked = $("wf-src-lang").value;
+  if (picked) return picked.split("-")[0];
+  return ["Douyin", "Bilibili", "Kuaishou"].includes(platform) ? "zh" : null;
+}
 // Ngôn ngữ chữ trên hình: người dùng chọn, hoặc ngôn ngữ nói đã chọn, hoặc tiếng Trung với các nền tảng Trung Quốc; còn lại để AI tự nhận
 function wfOcrLang(platform) {
   const picked = $("wf-hardsub-lang").value || $("wf-src-lang").value;
@@ -90,7 +96,8 @@ async function wfRunOne(src) {
     // 2. Lời gốc và ngôn ngữ nói: server lấy (bản đã lưu → phụ đề YouTube → nhận dạng giọng nói), tiến độ qua tác vụ
     step = 1;
     const useOcr = wfUseOcr();
-    wfStep(1, "run", useOcr ? "Đang đọc chữ in trên hình..." : "Đang lấy lời gốc và nghe ngôn ngữ...");
+    const useMeta = !useOcr && $("wf-meta").checked;
+    wfStep(1, "run", useOcr ? "Đang đọc chữ in trên hình..." : useMeta ? "Đang gửi video cho Meta AI nghe..." : "Đang lấy lời gốc và nghe ngôn ngữ...");
     prog.set(useOcr ? "Đang đọc chữ in trên hình bằng DeepSeek..." : "Đang lấy lời gốc của video...");
     const hooks = {
       set: (t, p) => { prog.set(t, p); wfStep(1, "run", stripPct(t), p); },
@@ -98,6 +105,8 @@ async function wfRunOne(src) {
     };
     const td = useOcr
       ? await libraryOcr(item.id, { position: $("wf-ocr-pos").value, lang: wfOcrLang(a.platform) }, hooks)
+      : useMeta
+      ? await libraryMeta(item.id, { lang: wfMetaLang(a.platform) }, hooks)
       : await libraryTranscript(item.id, { srcLang: $("wf-src-lang").value || null }, hooks);
     let cues = td.cues;
     const cuesLang = (td.lang || "").split("-")[0] || null;

@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse
 
 from backend.config import ROOT
 from backend.schemas import (
-    LibraryBatch, LibraryCheck, LibraryCleanup, LibraryCrawl, LibraryEstimate, LibraryJoin, LibraryOcr, LibraryProcess, LibrarySave,
+    LibraryBatch, LibraryCheck, LibraryCleanup, LibraryCrawl, LibraryEstimate, LibraryJoin, LibraryMeta, LibraryOcr, LibraryProcess, LibrarySave,
     LibrarySplit, LibraryTranscript,
 )
 from backend.services import cleanup
@@ -18,6 +18,7 @@ from backend.services import library as lib
 from backend.services import library_crawl as crawl
 from backend.services import library_save as save
 from backend.services import mediatools
+from backend.services import metatranscript
 from backend.services import ocr
 from backend.services import pipeline
 from backend.services import thumbvi
@@ -254,6 +255,13 @@ async def api_library_transcript(item_id: str, body: LibraryTranscript):
     """Bắt đầu tác vụ lấy lời gốc của một mục Kho: bản đã lưu, rồi phụ đề YouTube, rồi nhận dạng giọng nói. Tiến độ và huỷ
     qua /api/edit/jobs/{id}; kết quả `{lang, cues, by}` (by: saved | subtitles | asr)."""
     return await run_in_threadpool(workflows.start_transcript_job, item_id, body.src_lang, body.source == "asr")
+
+
+@router.post("/api/library/{item_id}/meta-transcript")
+async def api_library_meta_transcript(item_id: str, body: LibraryMeta):
+    """Bắt đầu tác vụ lấy lời gốc bằng cách gửi video cho Meta AI nghe (cần đăng nhập Meta AI ở trang AI dịch). Tiến độ và huỷ qua
+    /api/edit/jobs/{id}; kết quả `{lang, cues, by: "meta"}`."""
+    return await run_in_threadpool(metatranscript.start_job, item_id, body.lang)
 
 
 @router.post("/api/library/{item_id}/ocr")

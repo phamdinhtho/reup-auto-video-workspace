@@ -14,6 +14,7 @@ WEBCHAT_SHOW=1 để hiện cửa sổ khi gỡ lỗi.
 import atexit
 import json
 import os
+import re
 import threading
 import time
 
@@ -277,3 +278,111 @@ def login_start() -> dict:
 def login_cancel() -> dict:
     _login_cancel.set()
     return status()
+
+
+# ---------------------------------------------------------------- nghe video (lời gốc)
+# Đã đo (16/10/2026): gửi mp4 (tới 28 MB, 207 giây đã thử) rồi hỏi, Meta AI nghe tiếng và trả từng câu kèm mốc giây (lệch trung
+# bình ~0,4 giây trên video thử có giờ thật), khoảng 0,35 lần thời lượng video. Trang có bước "đang nghe lại nội dung" nên có lúc
+# chữ đứng yên vài giây khi chưa trả lời xong: chỉ coi là xong khi đã có dòng đúng định dạng và nút Gửi hiện lại.
+UPLOAD_TIMEOUT = 300
+ANSWER_TIMEOUT = 900
+SETTLE = 3.0              # giây chữ đứng yên (cộng nút Gửi hiện lại) mới coi là xong
+QUIET_FALLBACK = 20.0     # không thấy nút Gửi nhưng chữ đã có dòng và đứng yên chừng này giây thì cũng coi là xong
+LINE_RE = re.compile(r"^\s*\[?(\d+(?:\.\d+)?)\s*s?\]?\s*\|\s*(.*?)\s*\|\s*(.*?)\s*$")
+_SEND_STATE = """(() => { const b = [...document.querySelectorAll('button')].find((x) => (x.getAttribute('aria-label') || '').trim() === 'Gửi');
+  return b ? JSON.stringify({disabled: b.disabled || b.getAttribute('aria-disabled') === 'true'}) : null; })()"""
+_SEND_CLICK = ("(() => { const b = [...document.querySelectorAll('button')].find((x) => (x.getAttribute('aria-label') || '').trim() === 'Gửi'); "
+               "if (!b) return false; b.click(); return true; })()")
+
+
+def prompt_for(lang: str | None) -> str:
+    where = {"zh": "simplified Chinese", "en": "English", "ja": "Japanese", "ko": "Korean"}.get((lang or "").split("-")[0], "the original language")
+    return (f"Transcribe everything that is spoken in this video in {where} and translate each sentence to Vietnamese. Output ONLY lines in "
+            "this exact format, one per spoken sentence, no other text: start_seconds | original sentence | Vietnamese translation")
+
+
+def parse_lines(text: str) -> list:
+    """[(giây bắt đầu, câu gốc, bản dịch)] từ câu trả lời, bỏ dòng không đúng định dạng, sắp theo giờ."""
+    out = []
+    for ln in (text or "").splitlines():
+        m = LINE_RE.match(ln)
+        if m and m.group(2):
+            out.append((float(m.group(1)), m.group(2), m.group(3)))
+    return sorted(out, key=lambda x: x[0])
+
+
+def to_cues(lines: list, total: float | None = None, max_dur: float = 8.0) -> list:
+    """[bắt đầu, độ dài, chữ gốc]: độ dài = tới câu sau (tối đa max_dur giây), câu cuối tới hết video hoặc 4 giây."""
+    cues = []
+    for i, (start, zh, _vi) in enumerate(lines):
+        nxt = lines[i + 1][0] if i + 1 < len(lines) else (total if total and total > start else start + 4.0)
+        cues.append([round(start, 3), round(max(0.6, min(max_dur, nxt - start)), 3), zh])
+    return cues
+
+
+def ask_video(path: str, prompt: str, job: dict) -> str:
+    """Gửi một file mp4 và câu lệnh cho Meta AI, trả chữ của phần trả lời. Lỗi là MetaWebError. Huỷ qua job['cancel']."""
+    from backend.services.jobs import _check_cancel
+    if not _browser_lock.acquire(timeout=QUEUE_TIMEOUT):
+        raise MetaWebError(f"{LABEL} đang bận với lượt khác, hãy thử lại sau.")
+    try:
+        cdp, sid = _page()
+        _open_chat(cdp, sid)
+        job["stage"] = "Đang gửi video cho Meta AI..."
+        cdp.call("DOM.enable", session=sid)
+        doc = cdp.call("DOM.getDocument", {"depth": 1}, session=sid)
+        node = cdp.call("DOM.querySelector", {"nodeId": doc["root"]["nodeId"], "selector": "input[type=file]"}, session=sid).get("nodeId")
+        if not node:
+            raise MetaWebError("Không thấy ô chọn file của Meta AI: giao diện trang có thể đã đổi.")
+        cdp.call("DOM.setFileInputFiles", {"files": [path], "nodeId": node}, session=sid)
+        t0 = time.time()
+        while time.time() - t0 < UPLOAD_TIMEOUT:                       # nút Gửi chỉ bật khi video đã tải xong
+            _check_cancel(job)
+            s = webchat._eval(cdp, sid, _SEND_STATE)
+            if s and not json.loads(s).get("disabled"):
+                break
+            time.sleep(0.25)
+        else:
+            raise MetaWebError("Meta AI chưa nhận xong file video (quá lớn hoặc bị từ chối).")
+        webchat._eval(cdp, sid, "document.querySelector('textarea').focus()")
+        cdp.call("Input.insertText", {"text": prompt}, session=sid, timeout=30)
+        time.sleep(0.5)
+        if webchat._eval(cdp, sid, _SEND_CLICK) is not True:
+            raise MetaWebError("Không bấm được nút Gửi của Meta AI.")
+        job["stage"] = "Meta AI đang nghe video..."
+        time.sleep(1.5)
+        echo = webchat._eval(cdp, sid, "document.body.innerText") or ""
+        t_send, last, changed = time.time(), echo, time.time()
+        while time.time() - t_send < ANSWER_TIMEOUT:
+            _check_cancel(job)
+            time.sleep(0.5)
+            cur = webchat._eval(cdp, sid, "document.body.innerText") or ""
+            now = time.time()
+            if cur != last:
+                last, changed = cur, now
+                job["percent"] = min(90.0, 10.0 + (now - t_send) / 3)
+                continue
+            if not parse_lines(cur):
+                continue                                              # chưa có dòng nào đúng định dạng: còn đang nghe
+            send_back = webchat._eval(cdp, sid, _SEND_STATE) is not None
+            if (send_back and now - changed >= SETTLE) or now - changed >= QUIET_FALLBACK:
+                _set_last(True)
+                if _session is not None:
+                    _session["used"] = time.time()
+                return cur
+        raise MetaWebError("Meta AI không trả lời xong sau 15 phút.")
+    except MetaWebError as e:
+        _set_last(False, str(e))
+        raise
+    except RuntimeError:
+        raise                                                         # huỷ ("Đã huỷ") đi thẳng lên tác vụ
+    except Exception as e:
+        try:
+            _close_session()
+        except Exception:
+            pass
+        err = MetaWebError(f"Không điều khiển được trình duyệt ({type(e).__name__}: {str(e)[:80]}).")
+        _set_last(False, str(err))
+        raise err from None
+    finally:
+        _browser_lock.release()

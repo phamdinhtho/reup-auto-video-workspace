@@ -325,6 +325,7 @@
         "lastAnalysis",
         "libraryCheck",
         "libraryDetail",
+        "libraryMeta",
         "libraryOcr",
         "libraryProcess",
         "librarySave",
@@ -922,6 +923,7 @@
         "lastAnalysis",
         "libraryCheck",
         "libraryDetail",
+        "libraryMeta",
         "libraryOcr",
         "libraryProcess",
         "librarySave",
@@ -1070,6 +1072,7 @@
         "wfLibraryAnalysis",
         "wfLink",
         "wfLoadHistory",
+        "wfMetaLang",
         "wfMountEditor",
         "wfNormUrl",
         "wfOcrLang",
@@ -1385,6 +1388,7 @@
         "wf-langs-edit",
         "wf-langs-l",
         "wf-langs-sum",
+        "wf-meta",
         "wf-mode",
         "wf-music-clear",
         "wf-music-file",
@@ -1454,7 +1458,7 @@
         "wfr-title",
         "wfr-undo"
       ],
-      "elements": 1254,
+      "elements": 1258,
       "buttons": 77,
       "title": "Quy trình · AutoReup"
     },
@@ -1776,6 +1780,7 @@
         "libraryCheck",
         "libraryDetail",
         "libraryId",
+        "libraryMeta",
         "libraryOcr",
         "libraryProcess",
         "librarySave",
@@ -2327,6 +2332,7 @@
         "lastAnalysis",
         "libraryCheck",
         "libraryDetail",
+        "libraryMeta",
         "libraryOcr",
         "libraryProcess",
         "librarySave",
@@ -2899,6 +2905,7 @@
         "lastAnalysis",
         "libraryCheck",
         "libraryDetail",
+        "libraryMeta",
         "libraryOcr",
         "libraryProcess",
         "librarySave",
@@ -3533,6 +3540,7 @@
         "lastAnalysis",
         "libraryCheck",
         "libraryDetail",
+        "libraryMeta",
         "libraryOcr",
         "libraryProcess",
         "librarySave",
@@ -4186,6 +4194,7 @@
         "libView",
         "libraryCheck",
         "libraryDetail",
+        "libraryMeta",
         "libraryOcr",
         "libraryProcess",
         "librarySave",
@@ -4786,6 +4795,7 @@
         "lastAnalysis",
         "libraryCheck",
         "libraryDetail",
+        "libraryMeta",
         "libraryOcr",
         "libraryProcess",
         "librarySave",
@@ -5360,6 +5370,7 @@
         "lastAnalysis",
         "libraryCheck",
         "libraryDetail",
+        "libraryMeta",
         "libraryOcr",
         "libraryProcess",
         "librarySave",
@@ -5861,6 +5872,7 @@
         "lastAnalysis",
         "libraryCheck",
         "libraryDetail",
+        "libraryMeta",
         "libraryOcr",
         "libraryProcess",
         "librarySave",
@@ -6824,19 +6836,19 @@
       },
       "form-before": {
         "value": {
-          "state": -24142149,
-          "visible": 119
+          "state": -486666025,
+          "visible": 123
         },
         "errors": []
       },
       "toggle-checkboxes": {
-        "value": 22,
+        "value": 23,
         "errors": []
       },
       "form-after-toggle": {
         "value": {
-          "state": 605703834,
-          "visible": 135
+          "state": 1432969323,
+          "visible": 139
         },
         "errors": []
       },
@@ -6846,8 +6858,8 @@
       },
       "form-after-inputs": {
         "value": {
-          "state": -269590982,
-          "visible": 146
+          "state": 2077167819,
+          "visible": 150
         },
         "errors": []
       },
