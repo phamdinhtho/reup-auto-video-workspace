@@ -375,6 +375,10 @@ class WorkflowSchedule(BaseModel):
     mode: Literal["interval", "daily", "after_crawl"] | None = None   # after_crawl: ngay sau khi tab Lịch lấy video xong
     every_hours: int | None = Field(None, ge=1, le=168)
     at: str | None = Field(None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    # Khung giờ chạy tự động trong ngày (có thể qua nửa đêm, ví dụ 22:00 đến 06:00); "Chạy ngay" không bị giới hạn
+    window_on: bool | None = None
+    window_from: str | None = Field(None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    window_to: str | None = Field(None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
 
 
 class WorkflowCrawl(BaseModel):

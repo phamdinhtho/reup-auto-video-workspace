@@ -176,9 +176,28 @@ function waEditSchedule(ctx) {
   const row = document.createElement("div");
   row.className = "wfa-row";
   row.append(limit, mode, hours, at);
+  // Khung giờ chạy tự động (chỉ giới hạn lần tự chạy theo lịch, "Chạy ngay" không bị chặn); có thể qua nửa đêm
+  const winOn = waToggle("Chỉ tự chạy trong khung giờ (ví dụ ban đêm để máy rảnh lúc làm việc)", !!w.schedule.window_on);
+  const winFrom = document.createElement("input");
+  winFrom.className = "text-input";
+  winFrom.type = "time";
+  winFrom.value = w.schedule.window_from || "22:00";
+  winFrom.setAttribute("aria-label", "Khung giờ bắt đầu");
+  const winTo = document.createElement("input");
+  winTo.className = "text-input";
+  winTo.type = "time";
+  winTo.value = w.schedule.window_to || "06:00";
+  winTo.setAttribute("aria-label", "Khung giờ kết thúc");
+  const winRow = document.createElement("div");
+  winRow.className = "wfa-row";
+  const winHint = document.createElement("div");
+  winHint.className = "hint";
+  winHint.textContent = "Chỉ áp cho lần tự chạy theo lịch (kể cả \"Sau khi lấy video\"): đến hạn ngoài khung giờ thì chờ khung mở. Hết khung giờ giữa chừng thì không nhận video mới (video đang dở vẫn chạy xong), phần còn lại chờ lần tới. Bấm \"Chạy ngay\" thì chạy bất kể giờ.";
+  winRow.append(document.createTextNode("Từ"), winFrom, document.createTextNode("đến"), winTo);
+  const winGate = waGate(winOn, winRow, winHint);
   const secSrc = add(waSection("Nguồn video và lịch", false, () =>
-    `${picks.size ? `${picks.size} nguồn` : "Cả Kho"} · ${limit.value} video/lần · ${WA_MODES[mode.value]}`));
-  secSrc.body.append(waField("Nguồn video trong Kho (không chọn gì = cả Kho)", srcBox), waField("Số video và lịch chạy", row));
-  return { picks, limit, mode, hours, at, sec: secSrc };
+    `${picks.size ? `${picks.size} nguồn` : "Cả Kho"} · ${limit.value} video/lần · ${WA_MODES[mode.value]}${winOn.input.checked ? ` · ${winFrom.value}–${winTo.value}` : ""}`));
+  secSrc.body.append(waField("Nguồn video trong Kho (không chọn gì = cả Kho)", srcBox), waField("Số video và lịch chạy", row), winOn.el, winGate);
+  return { picks, limit, mode, hours, at, winOn, winFrom, winTo, sec: secSrc };
 }
 

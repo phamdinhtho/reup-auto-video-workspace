@@ -37,7 +37,7 @@ function waEditPanel(w) {
   const { srt, fb, sec: secSrt } = srtSec;
   const { hasStyle, genre, note, sec: secTr } = trans;
   const { keepOrig, orig, duck, viKeep, viDefault, sec: secOrig } = audio;
-  const { picks, limit, mode, hours, at } = sched;
+  const { picks, limit, mode, hours, at, winOn, winFrom, winTo } = sched;
 
   const hint = document.createElement("div");
   hint.className = "hint";
@@ -126,7 +126,8 @@ function waEditPanel(w) {
     const ok = await waSave(w.id, {
       name: nm, options, sources: [...picks], limit: Number(limit.value),
       crawl: { profiles: crawlOn.input.checked ? [...crawlPicks] : [], limit: Number(crawlLimit.value) },
-      schedule: { mode: mode.value, every_hours: Number(hours.value), at: at.value || "08:00", enabled: w.schedule.enabled },
+      schedule: { mode: mode.value, every_hours: Number(hours.value), at: at.value || "08:00", enabled: w.schedule.enabled,
+                  window_on: winOn.input.checked, window_from: winFrom.value || "22:00", window_to: winTo.value || "06:00" },
     });
     if (ok) { wa.editing.delete(w.id); waRender(); }
   });

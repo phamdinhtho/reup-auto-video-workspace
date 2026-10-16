@@ -267,6 +267,7 @@
       }
       card.appendChild(ol);
     }
+    if (r.note) card.appendChild(el("div", "act-cur", r.note));
     if (r.error) card.appendChild(el("div", "act-err", r.error));
     if (t.active) {
       card.appendChild(actions(["Mở trang Lịch", () => { location.href = "schedule.html"; }]));

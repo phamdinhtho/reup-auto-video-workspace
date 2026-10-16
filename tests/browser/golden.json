@@ -5446,28 +5446,28 @@
       "open-edit": {
         "value": {
           "found": true,
-          "nodes": 559,
-          "html": -2053740371,
-          "state": 1433182644,
-          "visible": 280,
-          "controls": 100
+          "nodes": 567,
+          "html": 1261926622,
+          "state": 1533219283,
+          "visible": 283,
+          "controls": 103
         },
         "errors": []
       },
       "toggle-each-checkbox": {
         "value": {
-          "n": 53
+          "n": 54
         },
         "errors": []
       },
       "after-toggle": {
         "value": {
           "found": true,
-          "nodes": 628,
-          "html": -1378385030,
-          "state": 907814039,
-          "visible": 353,
-          "controls": 114
+          "nodes": 636,
+          "html": -963902810,
+          "state": 471053675,
+          "visible": 361,
+          "controls": 117
         },
         "errors": []
       },
@@ -5478,11 +5478,11 @@
       "after-inputs": {
         "value": {
           "found": true,
-          "nodes": 628,
-          "html": 156293759,
-          "state": 1196318388,
-          "visible": 145,
-          "controls": 114
+          "nodes": 636,
+          "html": -1982283317,
+          "state": -41377976,
+          "visible": 153,
+          "controls": 117
         },
         "errors": []
       },
@@ -5560,7 +5560,10 @@
                 "mode": "interval",
                 "every_hours": 6,
                 "at": "08:00",
-                "enabled": false
+                "enabled": false,
+                "window_on": false,
+                "window_from": "22:00",
+                "window_to": "06:00"
               }
             }
           ],
@@ -5658,7 +5661,10 @@
                 "mode": "interval",
                 "every_hours": 6,
                 "at": "08:00",
-                "enabled": false
+                "enabled": false,
+                "window_on": true,
+                "window_from": "22:00",
+                "window_to": "06:00"
               }
             }
           ],
@@ -5735,7 +5741,10 @@
                 "mode": "after_crawl",
                 "every_hours": 48,
                 "at": "08:00",
-                "enabled": false
+                "enabled": false,
+                "window_on": true,
+                "window_from": "22:00",
+                "window_to": "06:00"
               }
             }
           ],
@@ -5812,7 +5821,10 @@
                 "mode": "after_crawl",
                 "every_hours": 48,
                 "at": "08:00",
-                "enabled": false
+                "enabled": false,
+                "window_on": true,
+                "window_from": "22:00",
+                "window_to": "06:00"
               }
             }
           ],
@@ -5932,7 +5944,10 @@
                 "mode": "after_crawl",
                 "every_hours": 48,
                 "at": "08:00",
-                "enabled": false
+                "enabled": false,
+                "window_on": true,
+                "window_from": "22:00",
+                "window_to": "06:00"
               }
             }
           ],
@@ -6065,7 +6080,10 @@
                 "mode": "after_crawl",
                 "every_hours": 48,
                 "at": "08:00",
-                "enabled": false
+                "enabled": false,
+                "window_on": true,
+                "window_from": "22:00",
+                "window_to": "06:00"
               }
             }
           ],

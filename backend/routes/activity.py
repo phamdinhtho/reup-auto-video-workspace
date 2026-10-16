@@ -27,7 +27,7 @@ def _crawl(c: dict) -> dict:
 
 
 def _run(r: dict) -> dict:
-    keys = ("id", "workflow_id", "name", "status", "stage", "trigger", "started_at", "finished_at", "ok", "failed", "skipped", "error")
+    keys = ("id", "workflow_id", "name", "status", "stage", "trigger", "started_at", "finished_at", "ok", "failed", "skipped", "error", "note")
     out = {k: r.get(k) for k in keys}
     out["items"] = [{k: i.get(k) for k in ("title", "status", "stage")} for i in (r.get("items") or [])[:RUN_ITEMS_MAX]]
     out["total"] = len(r.get("items") or [])

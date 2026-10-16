@@ -10,6 +10,7 @@ chờ tới lượt. Cấu hình lưu ở data/workflows.json (WORKFLOWS_FILE), 
 server nên chỉ tự chạy khi server đang mở.
 """
 
+from datetime import datetime, timedelta
 import json
 import os
 from pathlib import Path
@@ -98,7 +99,59 @@ def _clean_crawl(c: dict | None) -> dict:
 
 
 def _default_schedule() -> dict:
-    return {"enabled": False, "mode": "daily", "every_hours": 6, "at": "08:00", "next_run": None}
+    return {"enabled": False, "mode": "daily", "every_hours": 6, "at": "08:00", "next_run": None,
+            "window_on": False, "window_from": "22:00", "window_to": "06:00"}
+
+
+# ---------------------------------------------------------------- khung giờ chạy tự động
+def _minutes(hhmm: str) -> int:
+    h, m = str(hhmm).split(":")
+    return int(h) * 60 + int(m)
+
+
+def window_bounds(s: dict) -> tuple | None:
+    """(phút bắt đầu, phút kết thúc) của khung giờ trong ngày; None khi không giới hạn (tắt, giờ hỏng hoặc bắt đầu = kết thúc)."""
+    if not (s or {}).get("window_on"):
+        return None
+    try:
+        a, b = _minutes(s.get("window_from") or "22:00"), _minutes(s.get("window_to") or "06:00")
+    except (ValueError, AttributeError):
+        return None
+    return None if a == b else (a, b)
+
+
+def in_window(s: dict, ts: float) -> bool:
+    """Lúc `ts` có nằm trong khung giờ chạy tự động không. Khung có thể qua nửa đêm (22:00 đến 06:00). Chỉ áp cho lần tự
+    chạy theo lịch; bấm "Chạy ngay" thì luôn chạy."""
+    bounds = window_bounds(s)
+    if bounds is None:
+        return True
+    a, b = bounds
+    t = datetime.fromtimestamp(ts)
+    cur = t.hour * 60 + t.minute
+    return a <= cur < b if a < b else (cur >= a or cur < b)
+
+
+def next_window_open(s: dict, ts: float) -> float:
+    """Lúc sớm nhất từ `ts` mà khung giờ đang mở (chính `ts` nếu đã mở)."""
+    if in_window(s, ts):
+        return ts
+    a, _ = window_bounds(s)
+    t = datetime.fromtimestamp(ts).replace(hour=a // 60, minute=a % 60, second=0, microsecond=0)
+    if t.timestamp() <= ts:
+        t += timedelta(days=1)
+    return t.timestamp()
+
+
+def _public_schedule(w: dict) -> dict:
+    """Lịch gửi cho giao diện: `next_run` là lúc thật sự chạy (lần đến hạn nhưng ngoài khung giờ thì dời tới lúc khung mở),
+    `in_window` cho biết bây giờ khung giờ có đang mở không."""
+    s = {**_default_schedule(), **(w.get("schedule") or {})}
+    now = time.time()
+    s["in_window"] = in_window(s, now)
+    if s.get("next_run") and window_bounds(s):
+        s["next_run"] = next_window_open(s, max(s["next_run"], now))
+    return s
 
 
 def _apply_schedule(cur: dict, patch: dict | None) -> dict:
@@ -588,7 +641,7 @@ def _save_product(job: dict, item: dict, workflow: str, st: dict, opts: Workflow
 
 
 def _public_run(r: dict) -> dict:
-    return {k: r.get(k) for k in ("id", "status", "trigger", "started_at", "finished_at", "items", "ok", "failed", "skipped", "error", "stage", "crawl")}
+    return {k: r.get(k) for k in ("id", "status", "trigger", "started_at", "finished_at", "items", "ok", "failed", "skipped", "error", "stage", "crawl", "note")}
 
 
 def _crawl_step(wf: dict, run: dict) -> None:
@@ -642,9 +695,15 @@ def _run(wf: dict, run: dict) -> None:
         todo = [] if run["cancel"] else _eligible_items(wf.get("sources") or [], _crawl_profiles(wf))[: int(wf.get("limit") or 5)]
         run["items"] = [{"id": i["id"], "title": i.get("title") or "", "platform": i.get("platform") or "", "status": "queued",
                          "job_id": None, "percent": None, "stage": None, "error": None} for i in todo]
+        sched = wf.get("schedule") or {}
         for item, st in zip(todo, run["items"]):
             if run["cancel"]:
                 st["status"] = "cancelled"
+                continue
+            # Lần tự chạy: hết khung giờ thì không bắt đầu video mới (video đang dở vẫn chạy xong), phần còn lại chờ lần tới
+            if run["trigger"] == "auto" and not in_window(sched, time.time()):
+                st.update(status="skipped", stage="Hết khung giờ chạy")
+                run["note"] = f"Dừng nhận video mới vì hết khung giờ chạy ({sched.get('window_from')} đến {sched.get('window_to')}); các video còn lại chờ lần tới."
                 continue
             _process_item(item, opts, wf["name"], st, run)
         run["status"] = "cancelled" if run["cancel"] else "done"
@@ -836,7 +895,7 @@ def _public(w: dict, snap: list) -> dict:
         source_info.append({"key": s, "total": len(hit), "pending": len([1 for p in hit if _eligible(p["flow"])])})
     return {
         "id": w["id"], "name": w.get("name") or "", "options": w.get("options") or {}, "sources": sources,
-        "limit": limit, "schedule": {**_default_schedule(), **(w.get("schedule") or {})},
+        "limit": limit, "schedule": _public_schedule(w),
         "created_at": w.get("created_at"), "pending": stats["pending"], "stats": stats, "source_info": source_info,
         "channels": sorted(chans.values(), key=lambda c: (-c["pending"], c["key"]))[:50],
         "next": [{"id": i["id"], "title": i.get("title") or "", "platform": i.get("platform") or "", "channel": i.get("channel") or "",
@@ -951,7 +1010,8 @@ def _tick() -> None:
         if _active:
             return                                               # máy đang bận: quy trình đến hạn chờ tới lượt
         wfs = _load()
-    due = [w for w in wfs if (w.get("schedule") or {}).get("enabled") and (w["schedule"].get("next_run") or 0) and w["schedule"]["next_run"] <= now]
+    due = [w for w in wfs if (w.get("schedule") or {}).get("enabled") and (w["schedule"].get("next_run") or 0) and w["schedule"]["next_run"] <= now
+           and in_window(w["schedule"], now)]                    # ngoài khung giờ thì giữ nguyên "đến hạn", mở khung là chạy
     if not due:
         return
     wf = min(due, key=lambda w: w["schedule"]["next_run"])

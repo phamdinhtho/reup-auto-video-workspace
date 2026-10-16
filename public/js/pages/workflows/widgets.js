@@ -20,7 +20,8 @@ function waScheduleText(w) {
   const s = w.schedule;
   if (!s.enabled) return "Chỉ chạy tay";
   const t = s.mode === "after_crawl" ? "Sau khi \"Chỉ lấy video\" chạy xong" : s.mode === "daily" ? `Hằng ngày lúc ${s.at}` : `Mỗi ${s.every_hours} giờ`;
-  return s.next_run ? `${t} · lần tới ${timeLabel(s.next_run)}` : t;
+  const win = s.window_on ? ` · chỉ chạy ${s.window_from}–${s.window_to}${s.in_window ? "" : " (đang ngoài khung giờ)"}` : "";
+  return (s.next_run ? `${t} · lần tới ${timeLabel(s.next_run)}` : t) + win;
 }
 
 function waRunBlock(w) {
@@ -41,6 +42,12 @@ function waRunBlock(w) {
     sg.className = "hint";
     sg.textContent = run.stage;
     box.appendChild(sg);
+  }
+  if (run.note) {
+    const nt = document.createElement("div");
+    nt.className = "hint";
+    nt.textContent = run.note;
+    box.appendChild(nt);
   }
   for (const c of run.crawl || []) {
     const row = document.createElement("div");
