@@ -756,10 +756,43 @@ def add_product(src: Path, title: str, workflow: str, source_id: str, duration: 
     return public_item(item)
 
 
+# Ngôn ngữ nói mặc định theo nền tảng (người dùng chọn 17/10/2026); mỗi video đặt riêng được (item["src_lang"]).
+# Nền tảng không có trong bảng (TikTok...) thì chưa biết: quy trình tự nhận diện.
+PLATFORM_SRC_LANG = {"Douyin": "zh", "Bilibili": "zh", "YouTube": "vi", "Facebook": "vi"}
+
+
+def src_lang_of(item: dict) -> tuple:
+    """Ngôn ngữ nói của video gốc: (mã, nguồn). nguồn "set" = đặt riêng cho video này, "platform" = mặc định theo nền tảng,
+    (None, None) = chưa biết. Quy trình dùng thẳng giá trị này, không phân tích lại."""
+    own = (item.get("src_lang") or "").strip()
+    if own:
+        return own, "set"
+    plat = PLATFORM_SRC_LANG.get(item.get("platform") or "")
+    return (plat, "platform") if plat else (None, None)
+
+
+def set_src_lang(item_id: str, lang: str | None) -> bool:
+    """Đặt (hoặc xoá, lang rỗng/None = quay về mặc định theo nền tảng) ngôn ngữ nói của một mục Kho."""
+    if not LIBRARY_ENABLED:
+        return False
+    with _index_lock:
+        items = _load_index()
+        item = next((i for i in items if i.get("id") == item_id), None)
+        if not item:
+            return False
+        if lang:
+            item["src_lang"] = lang
+        else:
+            item.pop("src_lang", None)
+        _save_index(items)
+        return True
+
+
 def public_item(item: dict) -> dict:
     """Mục gửi về trình duyệt: không lộ đường dẫn trên đĩa."""
     p = _file_path(item)
     ap = _audio_path(item)
+    src_lang, src_lang_by = src_lang_of(item)
     return {
         "id": item["id"], "key": item["key"], "url": item["url"], "title": item.get("title"),
         "platform": item.get("platform"), "channel": item.get("channel"), "channel_url": item.get("channel_url"),
@@ -771,6 +804,7 @@ def public_item(item: dict) -> dict:
         "split": bool(item.get("audio_rel")), "audio_ext": item.get("audio_ext"),
         "missing": not p.is_file() or (ap is not None and not ap.is_file()),
         "archived": bool(item.get("archived")),          # đã dọn file gốc để lấy lại dung lượng, còn hồ sơ (cũng là missing)
+        "src_lang": src_lang, "src_lang_by": src_lang_by,      # ngôn ngữ nói của video (đặt riêng hoặc theo nền tảng)
         "flow": _public_flow(item),
         "publish": _public_publish(item),
         "has_srt": bool(_srt_path(item)),

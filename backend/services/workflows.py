@@ -49,9 +49,7 @@ MAX_ATTEMPTS = 3                      # video lỗi được quy trình theo l�
 NEXT_PREVIEW = 50
 HISTORY_MAX = 10
 TICK_SECONDS = 20
-# Ngôn ngữ nói mặc định theo nền tảng khi người dùng không chọn "Ngôn ngữ nói" (người dùng chọn 17/10/2026).
-# Nền tảng không có trong bảng (TikTok...) thì tự nhận diện bằng lời đã có hoặc âm thanh.
-PLATFORM_SRC_LANG = {"Douyin": "zh", "Bilibili": "zh", "YouTube": "vi", "Facebook": "vi"}
+PLATFORM_SRC_LANG = lib.PLATFORM_SRC_LANG          # bảng ngôn ngữ nói theo nền tảng nằm ở services/library.py
 CN_PLATFORMS = ("Douyin", "Bilibili", "Kuaishou")     # nền tảng Trung Quốc: không rõ ngôn ngữ thì coi là tiếng Trung
 
 _lock = threading.Lock()
@@ -331,8 +329,10 @@ def _build_request(item: dict, opts: WorkflowOptions, run: dict | None = None, c
     split = bool(item.get("audio_rel"))
     platform, url = item.get("platform") or "", item.get("url") or ""
     title, desc = item.get("title") or "", item.get("description") or ""
-    plat_lang = PLATFORM_SRC_LANG.get(platform)                  # mặc định theo nền tảng (chỉ khi không có bằng chứng nào khác)
-    pref = opts.src_lang or plat_lang                            # gợi ý cho bước nhận dạng giọng nói
+    item_lang, item_by = lib.src_lang_of(item)                   # ngôn ngữ nói gắn với video trong Kho
+    set_lang = item_lang if item_by == "set" else None           # đặt riêng cho video này
+    plat_lang = item_lang if item_by == "platform" else None     # mặc định theo nền tảng (chỉ khi không có bằng chứng nào khác)
+    pref = opts.src_lang or item_lang                            # gợi ý cho bước nhận dạng giọng nói
 
     if cues:
         src_lang, by = cues_lang, cues_by
@@ -342,6 +342,8 @@ def _build_request(item: dict, opts: WorkflowOptions, run: dict | None = None, c
     det = None
     if opts.src_lang:                                            # người dùng đã chỉ rõ ngôn ngữ nói của video gốc
         det = {"lang": opts.src_lang.split("-")[0], "by": "bạn chọn"}
+    elif set_lang:                                               # ngôn ngữ đã đặt cho video trong Kho: dùng luôn, không phân tích lại
+        det = {"lang": set_lang.split("-")[0], "by": "thông số của video"}
     elif asr_lang:
         det = {"lang": asr_lang.split("-")[0], "by": "âm thanh"}
     elif by == "meta" and src_lang:                              # lời do Meta AI nghe từ video: ngôn ngữ bạn chọn hoặc nền tảng, không nghe lại
@@ -783,7 +785,7 @@ def run_now(wf_id: str, trigger: str = "manual") -> dict:
 def _run_transcript_job(job: dict, item: dict, lang_hint: str | None, force_asr: bool = False) -> None:
     try:
         job["status"] = "running"
-        lang_hint = lang_hint or PLATFORM_SRC_LANG.get(item.get("platform") or "")
+        lang_hint = lang_hint or lib.src_lang_of(item)[0]
         cues, lang, by = gather_cues(item, lang_hint, job=job, force_asr=force_asr)
         if not cues:
             raise RuntimeError("Video không có phụ đề và máy chưa có bộ nhận dạng giọng nói (xem docs/tinh-nang.md, mục Lồng tiếng).")

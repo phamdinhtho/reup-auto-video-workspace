@@ -32,6 +32,41 @@ const player = $("lib-player");
 const lpVideo = $("lp-video");
 webSafeVideo(lpVideo);
 
+// Ngôn ngữ nói gắn với video: đặt ở đây thì quy trình dùng luôn, không phân tích lại; chọn "Theo nền tảng" để xoá giá trị riêng
+function lpFillSrcLang(i) {
+  const wrap = $("lp-lang-wrap");
+  wrap.hidden = isProduct(i);
+  const sel = $("lp-src-lang");
+  sel.textContent = "";
+  const base = document.createElement("option");
+  base.value = "";
+  base.textContent = "Theo nền tảng" + (PLATFORM_LANG_HINT[i.platform] ? ` (${PLATFORM_LANG_HINT[i.platform]})` : " (tự nhận diện)");
+  sel.appendChild(base);
+  for (const [code, name] of Object.entries(SRC_LANG_NAMES)) {
+    const o = document.createElement("option");
+    o.value = code;
+    o.textContent = "Tiếng " + name;
+    sel.appendChild(o);
+  }
+  sel.value = i.src_lang_by === "set" ? i.src_lang : "";
+  sel.onchange = async () => {
+    sel.disabled = true;
+    try {
+      const res = await fetch(`/api/library/${encodeURIComponent(i.id)}/src-lang`, {
+        method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ src_lang: sel.value || null }),
+      });
+      const d = await jsonOrEmpty(res);
+      if (!res.ok) throw new Error(d.detail || "Không lưu được");
+      toast("✓ Đã lưu ngôn ngữ nói của video");
+      loadLibrary();
+    } catch (e) {
+      toast(e.message);
+    }
+    sel.disabled = false;
+  };
+}
+const PLATFORM_LANG_HINT = { Douyin: "Trung", Bilibili: "Trung", YouTube: "Việt", Facebook: "Việt" };
+
 function openPlayer(i) {
   if (i.archived) return toast("Đã dọn file gốc của video này. Cần xem hoặc xử lý lại thì xoá mục này rồi lưu lại từ link");
   if (i.missing) return toast("File không còn trong thư mục kho, hãy xoá mục này và lưu lại");
@@ -39,6 +74,7 @@ function openPlayer(i) {
   $("lp-title").textContent = i.title || "(Không có tiêu đề)";
   setBadge($("lp-platform"), i.platform);
   $("lp-meta").textContent = [i.channel, itemMeta(i)].filter(Boolean).join(" · ");
+  lpFillSrcLang(i);
   $("lp-download").href = itemDownloadHref(i);
   $("lp-download").setAttribute("download", "");
   const open = $("lp-open");

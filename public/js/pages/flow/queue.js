@@ -110,7 +110,7 @@ function wfqRow(i) {
   const meta = document.createElement("small");
   const extra = local ? local.note : st === "error" && i.flow.error ? i.flow.error : "";
   const by = i.flow && i.flow.by ? `Quy trình theo lịch: ${i.flow.by}` : "";
-  meta.textContent = [i.platform, i.channel, i.duration ? formatDuration(i.duration) : "", i.split ? "hình + tiếng riêng" : "", by, extra].filter(Boolean).join(" · ");
+  meta.textContent = [i.platform, i.channel, i.duration ? formatDuration(i.duration) : "", i.split ? "hình + tiếng riêng" : "", srcLangText(i), by, extra].filter(Boolean).join(" · ");
   text.append(name, meta);
   row.appendChild(text);
 

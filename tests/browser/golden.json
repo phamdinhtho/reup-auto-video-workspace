@@ -6064,7 +6064,7 @@
         "value": {
           "found": true,
           "nodes": 567,
-          "html": 1261926622,
+          "html": -85931265,
           "state": 1533219283,
           "visible": 283,
           "controls": 103
@@ -6081,7 +6081,7 @@
         "value": {
           "found": true,
           "nodes": 636,
-          "html": -963902810,
+          "html": -1573853337,
           "state": 471053675,
           "visible": 361,
           "controls": 117
@@ -6096,7 +6096,7 @@
         "value": {
           "found": true,
           "nodes": 636,
-          "html": -1982283317,
+          "html": 1579800716,
           "state": -41377976,
           "visible": 153,
           "controls": 117
@@ -7182,7 +7182,7 @@
             "done:Đã lồng tiếng xong, tải về hoặc làm ảnh bìa ở bước kế tiếp",
             "pending:"
           ],
-          "accSummary": "Nói: tự nhận diện · lấy lời từ chữ trên hình"
+          "accSummary": "Nói: theo nền tảng · lấy lời từ chữ trên hình"
         },
         "errors": []
       },

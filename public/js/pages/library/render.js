@@ -54,7 +54,7 @@ function resolutionText(i) {
 }
 
 function itemMeta(i) {
-  const bits = [resolutionText(i), i.split ? "hình + tiếng riêng" : "", fmtBytes(i.size)];
+  const bits = [resolutionText(i), i.split ? "hình + tiếng riêng" : "", fmtBytes(i.size), isProduct(i) ? "" : srcLangText(i)];
   if (i.added_at) bits.push(new Date(i.added_at).toLocaleDateString("vi-VN"));
   return bits.filter(Boolean).join(" · ");
 }

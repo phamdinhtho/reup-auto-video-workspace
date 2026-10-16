@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse
 from backend.config import ROOT
 from backend.schemas import (
     LibraryBatch, LibraryCheck, LibraryCleanup, LibraryCrawl, LibraryEstimate, LibraryJoin, LibraryMeta, LibraryOcr, LibraryProcess, LibrarySave,
-    LibrarySplit, LibraryTranscript,
+    LibrarySplit, LibrarySrcLang, LibraryTranscript,
 )
 from backend.services import cleanup
 from backend.services import estimate
@@ -316,6 +316,15 @@ async def api_library_stage_rerun(item_id: str, key: str):
     dropped = pipeline.invalidate(item_id, key)
     lib.set_flow(item_id, None)
     return {"ok": True, "dropped": dropped}
+
+
+@router.put("/api/library/{item_id}/src-lang")
+async def api_library_src_lang(item_id: str, body: LibrarySrcLang):
+    """Đặt ngôn ngữ nói của video (quy trình dùng luôn, không phân tích lại); để trống = theo nền tảng."""
+    lib.require_library()
+    if not lib.set_src_lang(item_id, body.src_lang):
+        raise HTTPException(404, "Không tìm thấy mục trong kho")
+    return {"ok": True, **{k: v for k, v in lib.public_item(lib.get_item(item_id)).items() if k in ("src_lang", "src_lang_by")}}
 
 
 @router.delete("/api/library/{item_id}/flow")

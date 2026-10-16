@@ -206,6 +206,14 @@ function langLabel(code) {
   return `${LANG_FLAGS[code] || "🌐"} ${known ? known.name : code === "yue" ? "Tiếng Quảng Đông" : code}`;
 }
 
+// Ngôn ngữ nói của video trong Kho (mã do server tính: đặt riêng cho video hoặc mặc định theo nền tảng, xem library.src_lang_of)
+const SRC_LANG_NAMES = { zh: "Trung", vi: "Việt", en: "Anh", ja: "Nhật", ko: "Hàn", th: "Thái", id: "Indonesia", fr: "Pháp", de: "Đức", es: "Tây Ban Nha", ru: "Nga" };
+function srcLangText(item) {
+  if (!item || !item.src_lang) return "";
+  const name = SRC_LANG_NAMES[item.src_lang] || item.src_lang;
+  return `Nói tiếng ${name}${item.src_lang_by === "platform" ? " (theo nền tảng)" : ""}`;
+}
+
 /* ----- Kho: file video thật lưu trong thư mục trên máy chạy ClipNest ----- */
 // {link: mã mục trong kho} cho các link đã có file trong kho (lỗi hoặc kho tắt thì coi như chưa có)
 async function libraryCheck(urls) {

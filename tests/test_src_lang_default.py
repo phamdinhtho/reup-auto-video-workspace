@@ -8,8 +8,10 @@ from backend.services import translate, workflows
 CUES = [[0.0, 1.0, "Hello everyone"], [1.0, 1.0, "Welcome back"]]
 
 
-def build(platform, opts=None, cues=None, cues_lang=None, cues_by=None, guess=None):
+def build(platform, opts=None, cues=None, cues_lang=None, cues_by=None, guess=None, src_lang=None):
     item = {"id": "a1", "platform": platform, "title": "T", "description": "D", "url": "https://x/", "duration": 30}
+    if src_lang:
+        item["src_lang"] = src_lang
     opts = opts or WorkflowOptions(langs=["vi"])
     with mock.patch.object(workflows.lib, "source_path", return_value=("/x/a.mp4", "mp4")), \
          mock.patch.object(workflows.lib, "get_cues", return_value=None), \
@@ -43,6 +45,24 @@ class PlatformDefaultTest(unittest.TestCase):
     def test_known_language_of_the_cues_beats_platform(self):
         _, info, _ = build("Bilibili", cues=CUES, cues_lang="vi", cues_by="asr")
         self.assertEqual(info["det"]["lang"], "vi")                # nghe được là tiếng Việt thì tin âm thanh, không tin bảng
+
+
+class VideoParamTest(unittest.TestCase):
+    """Ngôn ngữ nói gắn với từng video trong Kho (library.src_lang_of): quy trình dùng luôn, không phân tích lại."""
+
+    def test_src_lang_of(self):
+        self.assertEqual(workflows.lib.src_lang_of({"platform": "Bilibili"}), ("zh", "platform"))
+        self.assertEqual(workflows.lib.src_lang_of({"platform": "TikTok"}), (None, None))
+        self.assertEqual(workflows.lib.src_lang_of({"platform": "YouTube", "src_lang": "ja"}), ("ja", "set"))
+
+    def test_video_setting_beats_platform_and_cues(self):
+        _, info, g = build("YouTube", cues=CUES, cues_lang="en", cues_by="asr", src_lang="ja")
+        self.assertEqual(info["det"], {"lang": "ja", "by": "thông số của video"})
+        g.assert_not_called()
+
+    def test_user_choice_in_the_form_beats_video_setting(self):
+        _, info, _ = build("YouTube", opts=WorkflowOptions(langs=["vi"], src_lang="en"), cues=CUES, cues_by="subtitles", src_lang="ja")
+        self.assertEqual(info["det"], {"lang": "en", "by": "bạn chọn"})
 
 
 class GuessLanguageTest(unittest.TestCase):

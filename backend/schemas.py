@@ -378,6 +378,11 @@ class LibraryTranscript(BaseModel):
     source: Literal["auto", "asr"] = "auto"   # asr: luôn nhận dạng giọng nói, bỏ qua bản đã lưu và phụ đề có sẵn
 
 
+class LibrarySrcLang(BaseModel):
+    """Đặt ngôn ngữ nói của video trong Kho (rỗng = quay về mặc định theo nền tảng)."""
+    src_lang: str | None = Field(None, pattern=r"^[A-Za-z]{2,3}(-[A-Za-z]{2,4})?$")
+
+
 class LibraryProcess(BaseModel):
     """Chạy ngay một mục Kho (nút chạy tay ở tab Quy trình): cùng bộ tuỳ chọn và cùng quy tắc với quy trình theo lịch."""
     options: WorkflowOptions
