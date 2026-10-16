@@ -5,3 +5,6 @@ data/
 cookies.txt
 *.cookies.txt
 .playwright-mcp/
+
+server.err.log
+server.out.log
