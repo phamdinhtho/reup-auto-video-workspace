@@ -148,7 +148,9 @@ async function wfRunOne(src) {
     }
     // 3. Server quyết định ngôn ngữ nguồn, tiếng gốc, danh sách ngôn ngữ đích, dịch tên và mô tả rồi tạo tác vụ lồng tiếng
     step = WF_STEP.META;
-    wfStep(WF_STEP.LANG, "run", "Đang xác định ngôn ngữ nói...");
+    // Lời gốc đã cho biết ngôn ngữ nói thì bước này xong ngay (server chỉ xác nhận lại bên dưới); chỉ chạy khi chưa rõ
+    if (cuesLang) wfStep(WF_STEP.LANG, "done", `${langLabel(cuesLang)} · theo lời gốc`);
+    else wfStep(WF_STEP.LANG, "run", "Chưa rõ ngôn ngữ, đang xác định...");
     wfStep(WF_STEP.META, "run", "Đang dịch tên và mô tả...");
     prog.set("Đang dịch tên và mô tả...");
     const pj = await libraryProcess(item.id, {
