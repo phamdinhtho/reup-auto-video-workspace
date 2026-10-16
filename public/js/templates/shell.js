@@ -19,6 +19,7 @@
     ]],
     ["Cấu hình", [
       ["ai", "ai.html", "AI dịch", "ui-wand"],
+      ["log", "log.html", "Nhật ký lỗi", "ui-alert"],
     ]],
   ];
   const page = document.body.dataset.page;

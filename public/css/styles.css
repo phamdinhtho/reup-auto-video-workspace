@@ -1545,3 +1545,17 @@ dialog.confirm-dlg::backdrop { background: rgba(0, 0, 0, .6); }
 .lp-compare-h .check { margin: 0; font-size: 13px; }
 .lp-nav { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; }
 .lp-nav .hint { margin: 0; }
+
+/* Nhật ký lỗi */
+.log-bar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
+.log-bar select { max-width: 220px; }
+.log-bar .text-input { flex: 1 1 220px; min-width: 0; height: 36px; }
+.log-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.log-row { padding: 10px 12px; border: 1px solid var(--border); border-left: 3px solid var(--error-text); border-radius: 10px; background: var(--surface); }
+.log-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.log-title { font-weight: 650; overflow-wrap: anywhere; flex: 1 1 200px; min-width: 0; }
+a.log-title { color: var(--text); text-decoration: none; }
+a.log-title:hover { color: var(--primary-text); text-decoration: underline; }
+.log-head time { margin-left: auto; font-size: 12.5px; white-space: nowrap; }
+.log-detail { margin-top: 4px; color: var(--muted); font-size: 13.5px; overflow-wrap: anywhere; }
+.log-fallback { width: 100%; min-height: 160px; margin-top: 8px; font: 12.5px ui-monospace, SFMono-Regular, Menlo, monospace; }

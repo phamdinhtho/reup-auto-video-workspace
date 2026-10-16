@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Nhật ký lỗi tập trung của AutoReup: video xử lý lỗi, gửi Studio lỗi, quy trình và lịch lấy video, kèm khối chẩn đoán để sao chép.">
+  <title>Nhật ký lỗi · AutoReup</title>
+  <link rel="icon" type="image/png" href="img/logo.png?v=1">
+  <link rel="stylesheet" href="css/styles.css">
+  <script>
+    // Mặc định giao diện tối; chỉ chuyển sang sáng khi người dùng đã chọn
+    try { document.documentElement.dataset.theme = localStorage.getItem("clipnest-theme") === "light" ? "light" : "dark"; } catch { document.documentElement.dataset.theme = "dark"; }
+  </script>
+</head>
+<body data-page="log">
+  <div class="app">
+    <script src="js/templates/shell.js"></script>
+
+    <div class="content">
+      <div class="wrap">
+        <header class="page-head">
+          <div class="page-head-text">
+            <h1 id="page-title">Nhật ký lỗi</h1>
+            <p id="page-desc">Mọi lỗi đã xảy ra ở một chỗ, mới nhất trước: video xử lý lỗi, gửi Studio lỗi, quy trình theo lịch, lấy video theo lịch và lưu kênh.</p>
+          </div>
+        </header>
+
+        <main>
+          <section id="main-card" class="card" aria-labelledby="log-h">
+            <div id="pbar" class="pbar" role="progressbar" aria-label="Tiến trình xử lý" aria-busy="true" hidden>
+              <div class="pbar-track"><div class="pbar-fill"></div></div>
+              <div class="pbar-label hint" aria-live="polite"></div>
+            </div>
+            <h2 id="log-h" class="vh">Danh sách lỗi</h2>
+            <div class="log-bar">
+              <select id="log-kind" aria-label="Lọc theo loại" autocomplete="off"><option value="">Tất cả loại</option></select>
+              <input id="log-q" class="text-input" type="search" placeholder="Tìm trong tiêu đề hoặc lý do..." aria-label="Tìm trong nhật ký" autocomplete="off">
+              <button id="log-reload" class="btn secondary small" type="button">Làm mới</button>
+              <button id="log-copy" class="btn small" type="button">Sao chép chẩn đoán</button>
+            </div>
+            <div id="log-note" class="hint" aria-live="polite"></div>
+            <ol id="log-list" class="log-list"></ol>
+            <div id="log-empty" class="hint" hidden>Không có lỗi nào khớp. Nhật ký lấy từ dữ liệu đã lưu của Kho, quy trình và lịch, nên chỉ có lỗi còn trong lịch sử.</div>
+          </section>
+        </main>
+
+        <footer>
+          Chỉ dùng cho nội dung của bạn hoặc nội dung được phép tải. Video thuộc bản quyền của người đăng.
+        </footer>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/shared/core.js"></script>
+  <script src="js/shared/api.js"></script>
+  <script src="js/shared/settings/core.js"></script>
+  <script src="js/shared/settings/voices.js"></script>
+  <script src="js/shared/settings/substyle.js"></script>
+  <script src="js/shared/settings/genres.js"></script>
+  <script src="js/shared/settings/form.js"></script>
+  <script src="js/shared/settings/ai.js"></script>
+  <script src="js/shared/settings/cookies.js"></script>
+  <script src="js/shared/settings/main.js"></script>
+  <script src="js/pages/log.js"></script>
+</body>
+</html>

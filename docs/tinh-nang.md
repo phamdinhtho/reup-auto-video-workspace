@@ -372,3 +372,7 @@ Hộp Cài đặt có mục **Sao lưu cấu hình**. "Tải bản sao lưu" lư
 ## Phím tắt
 
 Bấm `?` (hoặc nút `?` ở thanh trên) để xem bảng phím tắt. `Ctrl + K` hoặc `/` tìm video trong Kho; `n` nhảy tới ô dán link của trang đang mở (ở trang không có ô link thì mở Tải video); `g` rồi một phím chuyển trang: `o` Tổng quan, `t` Tải video, `d` Khám phá, `s` Kênh đã lưu, `q` Quy trình, `e` Chỉnh sửa, `k` Kho, `l` Lịch, `a` AI dịch. Phím tắt không chạy khi đang gõ trong ô nhập hoặc đang mở hộp thoại (`shared/shortcuts.js`).
+
+## Nhật ký lỗi
+
+Trang **Nhật ký lỗi** (thanh bên, nhóm Cấu hình; phím `g` rồi `j`) gom lỗi đã xảy ra từ mọi nơi vào một danh sách mới nhất trước: video xử lý lỗi (kèm tên quy trình), gửi Studio lỗi, lỗi của quy trình theo lịch, lấy video theo lịch và lưu kênh. Lọc theo loại, tìm trong tiêu đề hoặc lý do; bấm tên video để mở nó trong Kho. Cùng video và cùng lý do chỉ hiện một lần. Nút **Sao chép chẩn đoán** chép một khối chữ gồm phiên bản Python, yt-dlp, tình trạng ffmpeg/giọng đọc/nhận dạng giọng nói và 10 lỗi gần nhất (không có đường dẫn, cookie hay khoá) để dán khi cần hỏi nhờ. Dữ liệu lấy từ lịch sử đã lưu nên chỉ có lỗi còn trong lịch sử (`GET /api/errors`, `services/errorlog.py`).

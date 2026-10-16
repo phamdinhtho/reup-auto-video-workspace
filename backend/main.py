@@ -13,6 +13,7 @@ from backend.routes.discover import router as discover_router
 from backend.routes.download import router as download_router
 from backend.routes.dub import router as dub_router
 from backend.routes.edit import router as edit_router
+from backend.routes.errors import router as errors_router
 from backend.routes.jobs import router as jobs_router
 from backend.routes.library import router as library_router
 from backend.routes.profiles import router as profiles_router
@@ -55,6 +56,7 @@ app.include_router(discover_router)
 app.include_router(download_router)
 app.include_router(dub_router)
 app.include_router(edit_router)
+app.include_router(errors_router)
 app.include_router(jobs_router)
 app.include_router(library_router)
 app.include_router(profiles_router)

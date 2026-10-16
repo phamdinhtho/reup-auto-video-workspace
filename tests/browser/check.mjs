@@ -16,7 +16,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const PAGES = ["index", "flow", "download", "discover", "saved", "edit", "library", "schedule", "ai"];
+const PAGES = ["index", "flow", "download", "discover", "saved", "edit", "library", "schedule", "ai", "log"];
 const SETTLE_MS = 2500;                         // chờ các fetch /api/* và render xong sau khi nạp trang
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 

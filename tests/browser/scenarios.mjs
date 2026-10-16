@@ -643,4 +643,25 @@ const activity = {
   ],
 };
 
-export default { schedule, scheduleSave, flow, flowRun, downloadDub, flowSwap, edit, library, settingsDialog, activity };
+
+// ---- Trang Nhật ký lỗi (pages/log.js): gom lỗi, lọc theo loại, tìm chữ, sao chép chẩn đoán
+const logPage = {
+  page: "log",
+  steps: [
+    ["loaded", run(`await wait(500); return { events: logState.events.map((e) => e.kind + ':' + e.title + ':' + e.detail), rows: document.querySelectorAll('#log-list .log-row').length,
+        kinds: [...$('log-kind').options].map((o) => o.value + '|' + o.textContent), note: $('log-note').textContent, emptyHidden: $('log-empty').hidden,
+        link: document.querySelector('#log-list a.log-title') ? document.querySelector('#log-list a.log-title').getAttribute('href') : null,
+        diagHead: logState.diagnostics.split(String.fromCharCode(10))[0] };`)],
+    ["filter-search", run(`const out = {}; const rows = () => document.querySelectorAll('#log-list .log-row').length;
+        $('log-kind').value = 'studio'; $('log-kind').dispatchEvent(new Event('change', { bubbles: true })); out.studio = { rows: rows(), note: $('log-note').textContent };
+        $('log-kind').value = ''; $('log-kind').dispatchEvent(new Event('change', { bubbles: true }));
+        const q = $('log-q'); q.value = 'khong-co-tu-nay'; q.dispatchEvent(new Event('input', { bubbles: true })); out.none = { rows: rows(), empty: !$('log-empty').hidden };
+        q.value = 'lỗi thử'; q.dispatchEvent(new Event('input', { bubbles: true })); out.match = rows();
+        return out;`)],
+    ["copy", run(`let copied = ''; const real = navigator.clipboard && navigator.clipboard.writeText;
+        Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (t) => { copied = t; } }, configurable: true });
+        $('log-copy').click(); await wait(100);
+        return { copied: copied.split(String.fromCharCode(10))[0], hasErrors: copied.includes('lỗi gần nhất'), noPath: !copied.includes(':' + String.fromCharCode(92)), toast: document.getElementById('toast').textContent };`)],
+  ],
+};
+export default { schedule, scheduleSave, flow, flowRun, downloadDub, flowSwap, edit, library, settingsDialog, activity, logPage };
