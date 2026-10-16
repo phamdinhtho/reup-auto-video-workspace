@@ -247,7 +247,7 @@ class TranscribeItemTest(unittest.TestCase):
         self.assertIsNotNone(seen["pre"])                          # có tay nắm để huỷ trong lúc nhận dạng
         self.assertNotIn("pre_job", run)
         self.assertEqual(seen["lang"], "zh")
-        save.assert_called_once_with("a1", "zh", CUES)
+        save.assert_called_once_with("a1", "zh", CUES, by="asr")
 
     def test_cancel_run_marks_the_pre_job(self):
         pre = {"cancel": False}

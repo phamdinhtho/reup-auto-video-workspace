@@ -131,7 +131,7 @@ function wfqRow(i) {
     reset.type = "button";
     reset.className = "btn secondary small";
     reset.append(iconEl("ui-refresh"), document.createTextNode("Đặt lại"));
-    reset.title = "Đánh dấu video này là chưa xử lý (không xoá kết quả đã tạo)";
+    reset.title = "Làm lại từ đầu: bỏ dấu đã xử lý và xoá lời gốc đã lưu của video này (không xoá kết quả đã tạo). Muốn chạy tiếp thì đừng bấm nút này, chỉ cần chạy lại.";
     reset.addEventListener("click", async () => {
       reset.disabled = true;
       try {

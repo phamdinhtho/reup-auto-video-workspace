@@ -391,8 +391,22 @@ def get_cues(item_id: str) -> tuple | None:
     return (str(lang)[:12] if lang else None), cues
 
 
-def save_cues(item_id: str, lang: str | None, cues: list) -> bool:
-    """Lưu lời gốc của một mục cạnh file video (ghi đè bản cũ). Lỗi ghi file chỉ trả False, không làm hỏng việc đang chạy."""
+def cues_by(item_id: str) -> str | None:
+    """Nguồn của lời gốc đã lưu ("asr", "meta", "ocr", "ocr:<vị trí>"), None nếu chưa lưu hoặc bản cũ không ghi nguồn.
+    Meta AI/OCR chỉ dùng lại bản đã lưu khi đúng nguồn của chúng (không lấy lời whisper thay cho lựa chọn của người dùng)."""
+    item = get_item(item_id)
+    path = _cues_path(item) if item else None
+    if path is None:
+        return None
+    try:
+        return json.loads(path.read_text(encoding="utf-8")).get("by") or None
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def save_cues(item_id: str, lang: str | None, cues: list, by: str | None = None) -> bool:
+    """Lưu lời gốc của một mục cạnh file video (ghi đè bản cũ). `by` là nguồn của lời (không truyền thì giữ nguồn đã ghi).
+    Lỗi ghi file chỉ trả False, không làm hỏng việc đang chạy."""
     if not LIBRARY_ENABLED or not cues:
         return False
     try:
@@ -404,8 +418,15 @@ def save_cues(item_id: str, lang: str | None, cues: list) -> bool:
             path = _file_path(item).with_suffix(".cues.json")
             if not _inside(path):
                 return False
+            if by is None:
+                try:
+                    by = json.loads(path.read_text(encoding="utf-8")).get("by")
+                except (OSError, ValueError, AttributeError):
+                    by = None
             data = {"lang": lang, "saved_at": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime()),
                     "cues": [[round(float(c[0]), 2), round(float(c[1]), 2), str(c[2])] for c in cues[:CUES_MAX]]}
+            if by:
+                data["by"] = by
             tmp = path.with_name(path.name + ".tmp")
             tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
             os.replace(tmp, path)
@@ -414,6 +435,29 @@ def save_cues(item_id: str, lang: str | None, cues: list) -> bool:
         return True
     except (OSError, ValueError, TypeError, IndexError):
         return False
+
+
+def get_meta_vi(item_id: str, key: str) -> tuple | None:
+    """(tên, mô tả) tiếng Việt đã dịch của một mục nếu đúng `key` (băm của tên, mô tả, thể loại và ghi chú dịch), không thì None.
+    Dùng lại khi chạy lại video, khỏi dịch tên và mô tả lần nữa (cũng không tốn lượt DeepSeek)."""
+    item = get_item(item_id)
+    mv = (item or {}).get("meta_vi")
+    if isinstance(mv, dict) and mv.get("key") == key and isinstance(mv.get("title"), str):
+        return mv["title"], str(mv.get("desc") or "")
+    return None
+
+
+def save_meta_vi(item_id: str, key: str, title: str, desc: str) -> bool:
+    if not LIBRARY_ENABLED:
+        return False
+    with _index_lock:
+        items = _load_index()
+        item = next((i for i in items if i.get("id") == item_id), None)
+        if not item:
+            return False
+        item["meta_vi"] = {"key": key, "title": title, "desc": desc}
+        _save_index(items)
+        return True
 
 
 def clear_cues(item_id: str) -> bool:

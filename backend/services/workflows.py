@@ -11,6 +11,7 @@ server nên chỉ tự chạy khi server đang mở.
 """
 
 from datetime import datetime, timedelta
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -287,7 +288,7 @@ def _transcribe_item(item_id: str, audio_path: str, lang: str | None, run: dict 
             if run is not None:
                 run.pop("pre_job", None)
             shutil.rmtree(job["dir"], ignore_errors=True)
-    lib.save_cues(item_id, found, cues)
+    lib.save_cues(item_id, found, cues, by="asr")
     return found, cues
 
 
@@ -382,10 +383,18 @@ def _build_request(item: dict, opts: WorkflowOptions, run: dict | None = None, c
     is_vi = known == "vi"
     # Video tiếng Trung (hoặc không rõ nhưng đến từ nền tảng Trung Quốc): bỏ tiếng gốc, thay bằng tiếng Việt
     drop_orig = known in ("zh", "yue") if known else platform in CN_PLATFORMS
+    meta_cached = False
     if is_vi:
         title_vi, desc_vi = title, desc
     else:
-        title_vi, desc_vi = _translate_meta(title, desc, opts.genre, opts.style_note)
+        mkey = hashlib.sha1(json.dumps([title, desc, opts.genre, opts.style_note], ensure_ascii=False).encode("utf-8")).hexdigest()
+        cached = lib.get_meta_vi(item["id"], mkey)           # đã dịch tên/mô tả ở lần chạy trước: dùng lại
+        if cached:
+            (title_vi, desc_vi), meta_cached = cached, True
+        else:
+            title_vi, desc_vi = _translate_meta(title, desc, opts.genre, opts.style_note)
+            if title and title_vi and title_vi != title:     # dịch được thật (không rơi về nguyên văn do lỗi dịch) thì lưu
+                lib.save_meta_vi(item["id"], mkey, title_vi, desc_vi)
     base = lib._slug(title_vi, 120, "") or lib._slug(title, 120, "") or "video"
 
     langs = list(dict.fromkeys(opts.langs))
@@ -403,7 +412,7 @@ def _build_request(item: dict, opts: WorkflowOptions, run: dict | None = None, c
     info = {"det": det, "dropOrig": drop_orig, "isVi": is_vi, "platform": platform, "title": title, "titleVi": title_vi,
             "descOrig": desc, "descVi": desc_vi, "base": base, "url": url, "libId": item["id"], "libSplit": split,
             "defLang": def_lang, "hardSubs": hard_subs, "hardSubLang": hard_sub_lang,
-            "coverSubs": bool(cover)}
+            "coverSubs": bool(cover), "metaCached": meta_cached}
     v = EditSource(kind="library", ref=item["id"])
     req = DubJob(
         video=v, audio=EditSource(kind="library", ref=item["id"], track="audio") if split else None,
@@ -837,7 +846,7 @@ def process_now(item_id: str, opts: WorkflowOptions, cues: list | None = None, c
         raise HTTPException(409, "Video đang trong quy trình, hãy chờ xong hoặc huỷ trước.")
     req, info = _build_request(item, opts, None, cues, cues_lang, cues_by)
     if cues and cues_by != "subtitles":                          # lời đã duyệt hoặc đã nhận dạng: lưu cạnh video để chạy lại khỏi làm lại
-        lib.save_cues(item_id, cues_lang, cues)
+        lib.save_cues(item_id, cues_lang, cues, by=cues_by if cues_by in ("meta", "ocr", "asr") else None)
     if music is not None:
         req.music, req.music_volume = music, music_volume
     req.make_zip, req.mux_video = make_zip, mux_video

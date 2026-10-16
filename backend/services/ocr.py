@@ -156,6 +156,10 @@ def _read_batches(strips: list, lang: str | None, job: dict, lo: float, hi: floa
 
 def run_ocr(job: dict, item: dict, position: str, lang: str | None) -> dict:
     """Chạy trọn quy trình OCR cho một mục Kho; trả {lang, cues, by, frames, requests}."""
+    saved = lib.get_cues(item["id"])
+    if saved and lib.cues_by(item["id"]) in ("ocr", f"ocr:{position}"):   # đã đọc chữ trên hình của video này (đúng vị trí): dùng lại
+        job["stage"], job["percent"] = "Dùng chữ trên hình đã đọc", 100.0
+        return {"lang": saved[0] or lang, "cues": saved[1], "by": "saved", "frames": 0, "requests": 0}
     video, _ = lib.source_path(item["id"])                          # file hình (mục lưu tách hình/tiếng thì là file hình)
     info = _probe(video)
     duration = float(info.get("duration") or item.get("duration") or 0)
@@ -181,6 +185,7 @@ def run_ocr(job: dict, item: dict, position: str, lang: str | None) -> dict:
         cues = build_cues(per_frame, step)
         if not cues:
             raise RuntimeError("DeepSeek không đọc được chữ nào trên hình.")
+        lib.save_cues(item["id"], lang, cues, by=f"ocr:{position}")   # lưu ngay: chưa duyệt xong hoặc bước sau hỏng thì khỏi đọc lại
         return {"lang": lang, "cues": cues, "by": "ocr", "frames": len(unique), "requests": -(-len(unique) // per_ask)}
     finally:
         shutil.rmtree(work, ignore_errors=True)

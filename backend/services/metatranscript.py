@@ -32,6 +32,10 @@ def _prepare(item: dict, work) -> str:
 
 
 def run(job: dict, item: dict, lang: str | None) -> dict:
+    saved = lib.get_cues(item["id"])
+    if saved and lib.cues_by(item["id"]) == "meta":        # Meta AI đã nghe video này rồi (lần chạy trước hỏng giữa chừng): dùng lại
+        job["stage"], job["percent"] = "Dùng lời gốc Meta AI đã lưu", 100.0
+        return {"lang": saved[0], "cues": saved[1], "by": "saved"}
     work = EDIT_DIR / "tmp" / new_id()
     work.mkdir(parents=True, exist_ok=True)
     try:
@@ -48,6 +52,7 @@ def run(job: dict, item: dict, lang: str | None) -> dict:
         if not lines:
             raise RuntimeError("Meta AI trả lời nhưng không đúng định dạng từng câu có mốc giờ; thử lại hoặc dùng nhận dạng giọng nói tại máy.")
         cues = metaweb.to_cues(lines, info.get("duration"))
+        lib.save_cues(item["id"], lang, cues, by="meta")      # lưu ngay: các bước sau hỏng thì lần sau khỏi hỏi Meta AI lại
         return {"lang": lang, "cues": cues, "by": "meta", "vi": [vi for _, _, vi in lines]}
     finally:
         shutil.rmtree(work, ignore_errors=True)

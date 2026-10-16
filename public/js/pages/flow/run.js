@@ -162,7 +162,7 @@ async function wfRunOne(src) {
     const det = wf.info.det;
     const isVi = !!wf.info.isVi;
     wfStep(WF_STEP.LANG, "done", det ? `${langLabel(det.lang)} · theo ${det.by}${det.p ? `, tin cậy ${Math.round(det.p * 100)}%` : ""}${isVi ? ($("wf-vi-keep").checked ? " · video tiếng Việt: dùng luôn tiếng gốc làm tiếng mặc định" : " · video tiếng Việt: dùng tiếng lồng khác làm mặc định") : ""}` : "Không xác định được ngôn ngữ");
-    wfStep(WF_STEP.META, "done", wf.info.base);
+    wfStep(WF_STEP.META, "done", wf.info.base + (wf.info.metaCached ? " · dùng bản dịch đã lưu" : ""));
     // 4. Lồng tiếng: tác vụ đã chạy ở server, theo dõi tiến độ
     step = WF_STEP.TRANSLATE;
     wf.dubStep = WF_STEP.TRANSLATE;
