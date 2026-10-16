@@ -361,6 +361,12 @@ class WorkflowOptions(BaseModel):
     thumb_vi: bool = False                  # tạo ảnh bìa tiếng Việt từ ảnh bìa video gốc (thay chữ Trung), gửi kèm sang Studio (cần save_product)
 
 
+class LibraryOcr(BaseModel):
+    """Đọc chữ in sẵn trên hình (phụ đề cứng) của một mục Kho bằng DeepSeek."""
+    position: Literal["bottom", "middle", "top"] = "bottom"      # dải hình nơi phụ đề hay nằm
+    lang: str | None = Field(None, pattern=r"^[A-Za-z]{2,3}(-[A-Za-z]{2,4})?$")   # ngôn ngữ của chữ trên hình nếu biết
+
+
 class LibraryTranscript(BaseModel):
     """Lấy lời gốc của một mục Kho (bản đã lưu, phụ đề YouTube, hoặc nhận dạng giọng nói)."""
     src_lang: str | None = Field(None, pattern=r"^[A-Za-z]{2,3}(-[A-Za-z]{2,4})?$")   # ngôn ngữ nói nếu người dùng đã chỉ rõ

@@ -325,6 +325,7 @@
         "lastAnalysis",
         "libraryCheck",
         "libraryDetail",
+        "libraryOcr",
         "libraryProcess",
         "librarySave",
         "librarySaveLink",
@@ -921,6 +922,7 @@
         "lastAnalysis",
         "libraryCheck",
         "libraryDetail",
+        "libraryOcr",
         "libraryProcess",
         "librarySave",
         "librarySaveLink",
@@ -1070,6 +1072,7 @@
         "wfLoadHistory",
         "wfMountEditor",
         "wfNormUrl",
+        "wfOcrLang",
         "wfOnEdited",
         "wfOpenEditor",
         "wfOpenJob",
@@ -1107,6 +1110,7 @@
         "wfThumbSection",
         "wfTypedUrl",
         "wfUnmountEditor",
+        "wfUseOcr",
         "wfVoicesOpen",
         "wfq",
         "wfqById",
@@ -1389,6 +1393,9 @@
         "wf-music-vol-l",
         "wf-none",
         "wf-notes",
+        "wf-ocr",
+        "wf-ocr-pos",
+        "wf-ocr-sub",
         "wf-orig-vol",
         "wf-orig-vol-l",
         "wf-paste",
@@ -1447,7 +1454,7 @@
         "wfr-title",
         "wfr-undo"
       ],
-      "elements": 1243,
+      "elements": 1254,
       "buttons": 77,
       "title": "Quy trình · AutoReup"
     },
@@ -1769,6 +1776,7 @@
         "libraryCheck",
         "libraryDetail",
         "libraryId",
+        "libraryOcr",
         "libraryProcess",
         "librarySave",
         "librarySaveLink",
@@ -2319,6 +2327,7 @@
         "lastAnalysis",
         "libraryCheck",
         "libraryDetail",
+        "libraryOcr",
         "libraryProcess",
         "librarySave",
         "librarySaveLink",
@@ -2890,6 +2899,7 @@
         "lastAnalysis",
         "libraryCheck",
         "libraryDetail",
+        "libraryOcr",
         "libraryProcess",
         "librarySave",
         "librarySaveLink",
@@ -3523,6 +3533,7 @@
         "lastAnalysis",
         "libraryCheck",
         "libraryDetail",
+        "libraryOcr",
         "libraryProcess",
         "librarySave",
         "librarySaveLink",
@@ -4175,6 +4186,7 @@
         "libView",
         "libraryCheck",
         "libraryDetail",
+        "libraryOcr",
         "libraryProcess",
         "librarySave",
         "librarySaveLink",
@@ -4774,6 +4786,7 @@
         "lastAnalysis",
         "libraryCheck",
         "libraryDetail",
+        "libraryOcr",
         "libraryProcess",
         "librarySave",
         "librarySaveLink",
@@ -5340,6 +5353,7 @@
         "lastAnalysis",
         "libraryCheck",
         "libraryDetail",
+        "libraryOcr",
         "libraryProcess",
         "librarySave",
         "librarySaveLink",
@@ -5834,6 +5848,7 @@
         "lastAnalysis",
         "libraryCheck",
         "libraryDetail",
+        "libraryOcr",
         "libraryProcess",
         "librarySave",
         "librarySaveLink",
@@ -6796,30 +6811,30 @@
       },
       "form-before": {
         "value": {
-          "state": 648065216,
+          "state": -24142149,
           "visible": 119
         },
         "errors": []
       },
       "toggle-checkboxes": {
-        "value": 21,
+        "value": 22,
         "errors": []
       },
       "form-after-toggle": {
         "value": {
-          "state": -245401526,
-          "visible": 127
+          "state": 605703834,
+          "visible": 135
         },
         "errors": []
       },
       "radios-selects": {
-        "value": 9,
+        "value": 10,
         "errors": []
       },
       "form-after-inputs": {
         "value": {
-          "state": 2091081708,
-          "visible": 138
+          "state": -269590982,
+          "visible": 146
         },
         "errors": []
       },
@@ -7077,6 +7092,54 @@
             "source": "auto"
           },
           "optionSrcLang": "ja"
+        },
+        "errors": []
+      },
+      "ocr-source-forces-review": {
+        "value": {
+          "r": {
+            "ok": true,
+            "jobId": "dj1"
+          },
+          "subShown": true,
+          "sequence": [
+            "POST /api/library/ITEM/ocr",
+            "POST /api/library/ITEM/process"
+          ],
+          "ocrBody": {
+            "position": "middle",
+            "lang": null
+          },
+          "noTranscript": true,
+          "asked": {
+            "lang": "zh",
+            "cues": 2
+          },
+          "sent": {
+            "by": "ocr",
+            "lang": "zh",
+            "cues": [
+              [
+                1,
+                2,
+                "大家好!"
+              ],
+              [
+                3,
+                3,
+                "今天教你做红烧肉!"
+              ]
+            ]
+          },
+          "steps": [
+            "done:YouTube · Video thử số 1: nấu phở bò kiểu Hà Nội",
+            "done:🇨🇳 Tiếng Trung (giản thể) · theo âm thanh",
+            "done:tv-base",
+            "done:1 ngôn ngữ, 2 dòng",
+            "done:Đã lồng tiếng xong, tải về hoặc làm ảnh bìa ở bước kế tiếp",
+            "pending:"
+          ],
+          "accSummary": "Nói: tự nhận diện · lấy lời từ chữ trên hình"
         },
         "errors": []
       },

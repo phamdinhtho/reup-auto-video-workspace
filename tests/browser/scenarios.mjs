@@ -326,6 +326,8 @@ if (!window.__runStub) {
     const rec = () => window.__calls.push({ m, u, body });
     if (u === '/api/library' && m === 'POST') { rec(); return json({ status: 'exists', item: { id: 'it01' } }); }
     if (/^\\/api\\/library\\/[^/]+\\/transcript$/.test(u) && m === 'POST') { rec(); return json({ id: 'tj1' }); }
+    if (u.endsWith('/ocr') && m === 'POST') { rec(); return json({ id: 'oj1' }); }
+    if (u === '/api/edit/jobs/oj1') return json({ status: 'done', id: 'oj1', result: { lang: 'zh', cues: [[1, 2, '大家好'], [3, 3, '今天教你做红烧肉']], by: 'ocr' } });
     if (u === '/api/edit/jobs/tj1') return json({ status: 'done', id: 'tj1', result: { lang: 'zh', cues: [[0, 2, '你好'], [2.5, 2, '再见']], by: 'asr' } });
     if (/^\\/api\\/library\\/[^/]+\\/process$/.test(u) && m === 'POST') {
       rec();
@@ -363,6 +365,16 @@ const flowRun = {
     ["forced-language-is-the-hint", runRun(`const sel = $('wf-src-lang'); const opt = [...sel.options].find((o) => o.value === 'ja'); if (opt) sel.value = 'ja';
         await wfRunOne({ lib: await item('it01'), quiet: true }); const cs = calls(); sel.value = '';
         return { hint: cs.find((c) => c.u.endsWith('/transcript')).body, optionSrcLang: cs.find((c) => c.u.endsWith('/process')).body.options.src_lang };`)],
+    // Lấy lời từ chữ in trên hình: gọi /ocr thay vì /transcript, luôn dừng cho người dùng duyệt (kể cả khi không tick duyệt), gửi cues_by ocr
+    ["ocr-source-forces-review", runRun(`$('wf-hardsub').checked = true; $('wf-ocr').checked = true; wfSyncHardSub();
+        const sub = !$('wf-ocr-sub').hidden; $('wf-ocr-pos').value = 'middle'; window.__review = null;
+        const r = await wfRunOne({ lib: await item('it01'), quiet: true }); const cs = calls();
+        const ocrCall = cs.find((c) => c.u.endsWith('/ocr')), proc = cs.find((c) => c.u.endsWith('/process')).body;
+        const out = { r, subShown: sub, sequence: slim(cs), ocrBody: ocrCall && ocrCall.body, noTranscript: !cs.some((c) => c.u.endsWith('/transcript')),
+          asked: window.__review && { lang: window.__review.lang, cues: window.__review.cues.length }, sent: { by: proc.cues_by, lang: proc.cues_lang, cues: proc.cues },
+          steps: stepStates(), accSummary: $('wf-acc-src-s').textContent };
+        $('wf-ocr').checked = false; $('wf-hardsub').checked = false; wfSyncHardSub(); $('wf-ocr-pos').value = 'bottom';
+        return out;`)],
     ["server-refusal-is-shown", runRun(`window.__processError = 'Video đang trong quy trình, hãy chờ xong hoặc huỷ trước.';
         const r = await wfRunOne({ lib: await item('it01'), quiet: true }); calls(); window.__processError = null;
         return { r, steps: stepStates(), error: $('wf-error').textContent, busy: wf.busy, jobId: wf.jobId };`)],

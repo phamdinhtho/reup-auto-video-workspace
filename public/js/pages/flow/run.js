@@ -35,7 +35,16 @@ function wfLibraryAnalysis(q) {
            duration: q.duration || null, thumbnail: q.has_thumb ? `/api/library/${encodeURIComponent(q.id)}/thumb` : "", proxy_url: "", split: null };
 }
 
-const WF_CUES_BY = { saved: "bản đã lưu", subtitles: "phụ đề có sẵn", asr: "nhận dạng giọng nói" };
+const WF_CUES_BY = { saved: "bản đã lưu", subtitles: "phụ đề có sẵn", asr: "nhận dạng giọng nói", ocr: "chữ in trên hình" };
+
+// Đọc chữ trên hình thay cho nghe giọng: chỉ khi đã tick "có phụ đề in trên hình" và "lấy lời từ chữ in trên hình"
+const wfUseOcr = () => $("wf-hardsub").checked && $("wf-ocr").checked;
+// Ngôn ngữ chữ trên hình: người dùng chọn, hoặc ngôn ngữ nói đã chọn, hoặc tiếng Trung với các nền tảng Trung Quốc; còn lại để AI tự nhận
+function wfOcrLang(platform) {
+  const picked = $("wf-hardsub-lang").value || $("wf-src-lang").value;
+  if (picked) return picked.split("-")[0];
+  return ["Douyin", "Bilibili", "Kuaishou"].includes(platform) ? "zh" : null;
+}
 
 // src: { url } (chạy theo link) hoặc { lib: mục trong hàng đợi, quiet: true } (không tự mở trình chỉnh sửa).
 // Trả { ok, jobId, error }; các lỗi kiểm tra đầu vào chỉ hiện ở ô lỗi và trả undefined.
@@ -80,16 +89,20 @@ async function wfRunOne(src) {
     wfStep(0, "done", `${a.platform} · ${a.title || "(không có tiêu đề)"}`);
     // 2. Lời gốc và ngôn ngữ nói: server lấy (bản đã lưu → phụ đề YouTube → nhận dạng giọng nói), tiến độ qua tác vụ
     step = 1;
-    wfStep(1, "run", "Đang lấy lời gốc và nghe ngôn ngữ...");
-    prog.set("Đang lấy lời gốc của video...");
-    const td = await libraryTranscript(item.id, { srcLang: $("wf-src-lang").value || null }, {
+    const useOcr = wfUseOcr();
+    wfStep(1, "run", useOcr ? "Đang đọc chữ in trên hình..." : "Đang lấy lời gốc và nghe ngôn ngữ...");
+    prog.set(useOcr ? "Đang đọc chữ in trên hình bằng DeepSeek..." : "Đang lấy lời gốc của video...");
+    const hooks = {
       set: (t, p) => { prog.set(t, p); wfStep(1, "run", stripPct(t), p); },
       isCancelled: () => wf.cancelled, onJob: (id) => { wf.sttJobId = id; },
-    });
+    };
+    const td = useOcr
+      ? await libraryOcr(item.id, { position: $("wf-ocr-pos").value, lang: wfOcrLang(a.platform) }, hooks)
+      : await libraryTranscript(item.id, { srcLang: $("wf-src-lang").value || null }, hooks);
     let cues = td.cues;
     const cuesLang = (td.lang || "").split("-")[0] || null;
     wfStep(1, "done", `${cuesLang ? langLabel(cuesLang) : "Chưa rõ ngôn ngữ"} · lời gốc từ ${WF_CUES_BY[td.by] || td.by}`);
-    if ($("wf-review").checked) {
+    if ($("wf-review").checked || useOcr) {      // chữ đọc từ hình có thể sai: luôn dừng cho người dùng duyệt
       // Duyệt phụ đề gốc: chờ người dùng sửa xong mới dịch và lồng tiếng
       step = 3;
       wfStep(3, "run", "Chờ bạn duyệt phụ đề gốc...");

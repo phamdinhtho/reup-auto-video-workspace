@@ -185,6 +185,13 @@
                       <div class="wf-head"><label class="flabel" for="wf-hardsub-lang"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-captions"/></svg>Phụ đề trên hình là tiếng gì</label>
                         <select id="wf-hardsub-lang" autocomplete="off"><option value="">Giống tiếng nói</option></select>
                       </div>
+                      <label class="check"><input id="wf-ocr" type="checkbox" autocomplete="off"> Lấy lời từ chữ in trên hình thay vì nghe giọng (qua DeepSeek)</label>
+                      <div id="wf-ocr-sub" class="wf-sub" hidden>
+                        <div class="wf-head"><label class="flabel" for="wf-ocr-pos">Chữ nằm ở</label>
+                          <select id="wf-ocr-pos" autocomplete="off"><option value="bottom">Phía dưới</option><option value="middle">Giữa</option><option value="top">Phía trên</option></select>
+                        </div>
+                        <div class="hint">Cần đăng nhập và bật DeepSeek ở trang <a href="ai.html" class="linkbtn">AI dịch</a>. Mỗi video mất vài chục giây đến vài phút; kết quả luôn dừng lại cho bạn duyệt và sửa chữ trước khi dịch (chữ có thể sai hoặc dính tên kênh, logo).</div>
+                      </div>
                       <label class="check"><input id="wf-cover" type="checkbox" autocomplete="off"> Che phụ đề gốc trước khi dựng video</label>
                       <div id="wf-cover-sub" class="wf-sub" hidden>
                         <div class="wf-head"><label class="flabel" for="wf-cover-mode">Cách che</label>

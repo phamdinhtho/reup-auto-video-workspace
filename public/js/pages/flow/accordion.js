@@ -23,7 +23,8 @@ function wfAccSync() {
 
   const src = $("wf-src-lang");
   const srcText = src.value && src.selectedOptions[0] ? src.selectedOptions[0].textContent.replace(/^Tiếng /, "") : "tự nhận diện";
-  $("wf-acc-src-s").textContent = `Nói: ${srcText}${$("wf-hardsub").checked ? " · có phụ đề in trên hình" : ""}`;
+  const hard = $("wf-hardsub").checked ? ($("wf-ocr").checked ? " · lấy lời từ chữ trên hình" : " · có phụ đề in trên hình") : "";
+  $("wf-acc-src-s").textContent = `Nói: ${srcText}${hard}`;
 
   const out = [$("wf-render").checked ? "video có tiếng lồng" : "chỉ mp3 và phụ đề"];
   if ($("wf-review").checked) out.push("duyệt phụ đề");

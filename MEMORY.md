@@ -235,3 +235,10 @@ Người dùng chốt: Gemini web (`services/geminiweb.py`) chỉ làm đúng m�
 
 - **Why:** một tài khoản/một kênh AI cho việc chữ giúp dễ kiểm soát hạn mức và hành vi; Gemini web tốn hạn mức tạo ảnh nên để dành cho ảnh bìa.
 - **How to apply:** việc AI mới đi qua `webchat`, đừng thêm đường Gemini hay API key. Chuỗi dịch cũ (`translator_chain`: DeepSeek → API key → Claude CLI → Google) chưa đổi; hỏi người dùng trước khi bỏ API key/Claude CLI khỏi chuỗi dịch. Cơ chế dán ảnh đã đo: ô `textarea`, dán bằng `ClipboardEvent('paste')` + `DataTransfer`, ảnh hiện thành `img[src^="blob:"]`, đang tải thì ô ảnh có `circle`; DeepSeek hiểu ảnh PNG chữ Trung. Giao diện đổi thì chỉnh `_IMAGES_STATE_SCRIPT`, đừng đoán tiếp.
+
+## OCR phụ đề cứng đã làm, qua DeepSeek (16/10/2026)
+
+`services/ocr.py` + `POST /api/library/{id}/ocr` + tuỳ chọn "Lấy lời từ chữ in trên hình" ở tab Quy trình (ô `#wf-ocr`, chỉ hiện khi tick "có phụ đề in trên hình"). Lấy mẫu 1 khung/giây, cắt dải 30% chiều cao (dưới/giữa/trên), bỏ khung trống và trùng, xếp 4 dải dọc/ảnh, tối đa 8 ảnh/lần hỏi (32 khung); đã đo thật: 21 khung (7 câu tiếng Trung) đọc đúng cả 7 trong 12 giây. Kết quả luôn buộc qua bước duyệt phụ đề gốc; lời lưu cạnh video như lời gốc khác (`cues_by: "ocr"`, `_build_request` lấy ngôn ngữ từ chữ trên hình thay vì nghe âm thanh).
+
+- **Why:** máy chạy OCR tại chỗ quá nặng với phần cứng cũ (đã hoãn 10/2026); DeepSeek web chat đọc ảnh tốt và không tốn máy.
+- **How to apply:** chữ sai thì chỉnh `_read_batches`/`ocr_images` (prompt) chứ không thêm OCR tại máy. Dedupe khung dựa vào độ giống của cả dải nên video nền chuyển động thì ít khung bị gộp; muốn nhanh hơn thì tăng `OCR_STEP` hoặc giảm `BAND_H`. Chưa có trong quy trình theo lịch (cần người duyệt chữ).

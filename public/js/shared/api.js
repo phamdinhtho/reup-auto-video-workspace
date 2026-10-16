@@ -148,6 +148,21 @@ async function libraryTranscript(itemId, opts = {}, hooks = {}) {
   }
 }
 
+// Đọc chữ in sẵn trên hình (phụ đề cứng) của một mục bằng DeepSeek. Trả { lang, cues, by: "ocr" }.
+// opts: { position: "bottom" | "middle" | "top" (chỗ chữ nằm), lang (ngôn ngữ của chữ nếu biết) }; hooks như libraryTranscript.
+async function libraryOcr(itemId, opts = {}, hooks = {}) {
+  const res = await apiPost(`/api/library/${encodeURIComponent(itemId)}/ocr`, { position: opts.position || "bottom", lang: opts.lang || null });
+  const d = await jsonOrEmpty(res);
+  if (!res.ok) throw new Error(apiErr(d, "Không bắt đầu được việc đọc chữ trên hình"));
+  if (hooks.onJob) hooks.onJob(d.id);
+  try {
+    const st = await pollJob(d.id, { set: hooks.set || (hooks.prog ? (t, p) => hooks.prog.set(t, p) : () => {}) }, hooks.isCancelled || (() => false));
+    return st.result;
+  } finally {
+    if (hooks.onJob) hooks.onJob(null);
+  }
+}
+
 // Quyết định và tạo tác vụ lồng tiếng cho một mục. body: { options, cues, cues_lang, cues_by, music, music_volume, make_zip, mux_video }.
 // Trả { id, info }; tiến độ theo dõi bằng pollJob(id, ...).
 async function libraryProcess(itemId, body) {

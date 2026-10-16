@@ -338,6 +338,8 @@ def _build_request(item: dict, opts: WorkflowOptions, run: dict | None = None, c
         det = {"lang": opts.src_lang.split("-")[0], "by": "bạn chọn"}
     elif asr_lang:
         det = {"lang": asr_lang.split("-")[0], "by": "âm thanh"}
+    elif by == "ocr" and src_lang:                               # lời lấy từ chữ in trên hình: ngôn ngữ của chữ, không nghe âm thanh
+        det = {"lang": src_lang.split("-")[0], "by": "chữ trên hình"}
     elif cues and _stt_ready():                                  # có phụ đề YouTube: vẫn nghe 30 giây đầu để chắc ngôn ngữ nói
         try:
             d = _detect_language(audio_path)

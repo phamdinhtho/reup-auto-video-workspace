@@ -453,16 +453,28 @@ def ask(prompt: str, done, timeout: float = ASK_TIMEOUT, images: list | None = N
     return text
 
 
-def ocr_images(images: list, languages: str = "Chinese") -> list:
+def ocr_images(images: list, languages: str = "Chinese", counts: list | None = None) -> list:
     """Đọc chữ in trên từng ảnh bằng DeepSeek (dán ảnh vào một cuộc trò chuyện mới). Trả mỗi ảnh một chuỗi (nhiều dòng chữ nối
-    bằng " / ", rỗng nếu không có chữ), đúng thứ tự ảnh. Không dịch, không mô tả. Lỗi là WebChatError."""
-    n = len(images)
-    if not n:
+    bằng " / ", rỗng nếu không có chữ), đúng thứ tự ảnh. Không dịch, không mô tả. Lỗi là WebChatError.
+    `counts` (tuỳ chọn): mỗi ảnh gồm bấy nhiêu dải xếp dọc cách nhau bằng đường kẻ đỏ (để đọc nhiều khung hình một lần); khi đó
+    kết quả có một chuỗi cho MỖI DẢI, theo thứ tự ảnh rồi từ trên xuống."""
+    if not images:
         return []
-    prompt = (f"Read ALL the visible text ({languages} subtitles/captions/overlay text) in each of the {n} attached images, in the order "
-              f"they were attached. Do NOT translate, summarize or describe. Reply with ONLY a JSON array of exactly {n} strings, one per "
-              "image in the same order; if an image has several lines of text join them with ' / '; use an empty string when an image "
-              "has no text." + WEB_FORMAT_NOTE)
+    counts = list(counts) if counts else [1] * len(images)
+    n = sum(counts)
+    if len(counts) != len(images):
+        raise WebChatError("Số dải của từng ảnh không khớp số ảnh.")
+    if n == len(images):
+        what = f"each of the {n} attached images, in the order they were attached"
+        unit = "image"
+    else:
+        what = (f"each of the {n} strips in the {len(images)} attached images. Every image is several horizontal strips stacked top to "
+                "bottom and separated by thin red lines; the images hold " + ", ".join(str(c) for c in counts) + " strips in order. "
+                "Read the strips in order: first image top to bottom, then the next image")
+        unit = "strip"
+    prompt = (f"Read ALL the visible text ({languages} subtitles/captions/overlay text) in {what}. Do NOT translate, summarize or "
+              f"describe. Reply with ONLY a JSON array of exactly {n} strings, one per {unit} in that order; if a {unit} has several "
+              f"lines of text join them with ' / '; use an empty string when a {unit} has no text." + WEB_FORMAT_NOTE)
 
     def done(answer: str) -> bool:
         arr = extract_json_array(answer)

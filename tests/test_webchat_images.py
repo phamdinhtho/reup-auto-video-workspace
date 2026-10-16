@@ -105,3 +105,24 @@ class AskPassesImagesTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OcrStripsTest(unittest.TestCase):
+    def test_stacked_strips_ask_for_one_string_per_strip(self):
+        cap = {}
+
+        def fake_ask(prompt, done, timeout=240, images=None):
+            cap.update(prompt=prompt, ok=done('["a","b","c","d","e"]'), short=done('["a","b"]'))
+            return '["a","b","c","d","e"]'
+        with mock.patch.object(wc, "ask", fake_ask):
+            out = wc.ocr_images([PNG, JPG], "Chinese", [4, 1])
+        self.assertEqual(out, ["a", "b", "c", "d", "e"])
+        self.assertIn("exactly 5 strings", cap["prompt"])
+        self.assertIn("4, 1 strips", cap["prompt"])
+        self.assertIn("red lines", cap["prompt"])
+        self.assertTrue(cap["ok"])
+        self.assertFalse(cap["short"])
+
+    def test_counts_must_match_the_images(self):
+        with self.assertRaises(wc.WebChatError):
+            wc.ocr_images([PNG], "Chinese", [4, 1])
