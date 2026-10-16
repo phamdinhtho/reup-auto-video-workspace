@@ -477,6 +477,23 @@ const library = {
         'renderLibrary','buildCard','studioBadge','sendToStudio','loadStudioPick','itemDownloadHref','downloadItem','deleteItem','openPlayer','closePlayer',
         'updateSelectBar','setLibSelected','mediaToolPost','clearLibSelection','parseLinks','addResultRow','addLinks','loadStages','rerunStage'];
         const out = {}; for (const n of names) out[n] = exists(n); return out;`)],
+    // Gợi ý dọn video gốc (pages/library/cleanup.js). Để cuối vì bước dọn thật đổi dữ liệu Kho mẫu.
+    ["cleanup", libRun(`const out = {}; const rows = () => all('#lib-clean-list .lib-clean-row').map((r) => r.textContent.replace(/\s+/g, ' ').trim());
+        tabBtn('files').click(); await wait(400);
+        out.default = { sum: $('lib-clean-sum').textContent, rows: rows(), go: $('lib-clean-go').disabled, all: $('lib-clean-all').disabled };
+        const box = $('lib-clean-unposted'); box.click(); await wait(400);
+        out.unposted = { sum: $('lib-clean-sum').textContent, rows: rows(), go: $('lib-clean-go').disabled, all: $('lib-clean-all').textContent };
+        $('lib-clean-all').click(); out.picked = { sum: $('lib-clean-sum').textContent, go: $('lib-clean-go').disabled, all: $('lib-clean-all').textContent };
+        const before = lib.items.find((i) => i.id === 'it02');
+        $('lib-clean-go').click(); await wait(200);
+        const dlg = document.querySelector('dialog.confirm-dlg');
+        out.confirm = dlg ? { title: dlg.querySelector('h3').textContent, danger: !!dlg.querySelector('.cf-danger'), text: dlg.querySelector('.dlg-inner').textContent.includes('CHƯA đăng') } : null;
+        dlg.querySelector('.btn.secondary').click(); await wait(100);
+        out.afterCancel = { archived: lib.items.find((i) => i.id === 'it02').archived, rows: rows().length };
+        $('lib-clean-go').click(); await wait(200); document.querySelector('dialog.confirm-dlg .cf-danger').click(); await wait(900);
+        const after = lib.items.find((i) => i.id === 'it02');
+        out.done = { archived: after.archived, missing: after.missing, rows: rows().length, sum: $('lib-clean-sum').textContent, sizeBefore: before.size > 0, sizeAfter: after.size };
+        return out;`)],
   ],
 };
 

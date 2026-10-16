@@ -214,3 +214,10 @@ Người dùng muốn Gemini (https://gemini.google.com/app, mở bằng trình 
 
 - **Why:** DeepSeek web chỉ dịch chữ, còn ảnh do OCR + Pillow vẽ nên chữ cách điệu trên nền phức tạp bị bỏ qua; Gemini sửa ảnh trực tiếp xử lý được loại này.
 - **How to apply:** đã đo trên trang thật: ô nhập `rich-textarea .ql-editor`; dán ảnh bằng sự kiện `paste` có `DataTransfer` (không cần chọn file); ảnh trả về `generated-image img.image`, đổi hậu tố `=s1024-rj` thành `=s0` ra bản đầy đủ; `fetch`/canvas trong trang bị CORS chặn nên đọc bằng `Network.loadNetworkResource` + `IO.read`; đã đăng nhập thì có `a[href*="SignOutOptions"]`. **Chưa chạy trọn một lượt tạo ảnh thật** (cần người dùng đăng nhập hồ sơ riêng ở trang AI dịch rồi bấm "Làm lại ảnh bìa"). Gemini đổi giao diện thì chỉnh `GEMINI_INPUT_SELECTOR`/`GEMINI_IMAGE_SELECTOR`, đừng đoán tiếp. Ảnh Gemini tạo có thể kèm dấu hiệu của Gemini và tốn hạn mức tạo ảnh của tài khoản; quy trình theo lịch có `thumb_vi` bật sẽ gọi Gemini cho từng video.
+
+## Dọn file gốc nhưng giữ hồ sơ (`archived`), không xoá hẳn mục (16/10/2026)
+
+Gợi ý dọn ở Kho (`services/cleanup.py`, `library.archive_item`) chỉ xoá file video/tiếng gốc và bản tiếng đã đọc của video gốc đã xong và có thành phẩm, còn mục trong `index.json` được đánh dấu `archived` (`size` = 0, `missing` thành true). `find_by_key` và `check_urls` coi mục `archived` là "đã có".
+
+- **Why:** xoá hẳn mục làm lần quét kênh/lịch sau tải lại đúng video đó (chống trùng dựa vào chỉ mục) rồi xử lý và đăng trùng. Đã chọn giữ hồ sơ thay vì dựng bảng "khoá đã xoá" riêng.
+- **How to apply:** code mới đọc `missing` thì mục `archived` cũng bị loại (đúng ý: không chọn xử lý được). Nếu thêm chỗ mới liệt kê "video có file" thì dựa vào `missing`, đừng đếm `archived`. Muốn xử lý lại một video đã dọn thì xoá mục (nút xoá ở Kho) rồi lưu lại từ link. Xoá thủ công một mục vẫn xoá hẳn, có thể bị quét lại: đó là hành vi cũ.

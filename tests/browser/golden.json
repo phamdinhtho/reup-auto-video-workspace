@@ -4142,6 +4142,9 @@
         "langName",
         "lastAnalysis",
         "lib",
+        "libClean",
+        "libCleanLoad",
+        "libCleanRender",
         "libClosed",
         "libEmpty",
         "libView",
@@ -4270,6 +4273,12 @@
         "lib-add-toggle",
         "lib-body",
         "lib-channel",
+        "lib-clean",
+        "lib-clean-all",
+        "lib-clean-go",
+        "lib-clean-list",
+        "lib-clean-sum",
+        "lib-clean-unposted",
         "lib-clear",
         "lib-clear-all",
         "lib-count-product",
@@ -4393,8 +4402,8 @@
         "top-status-t",
         "typed-confirm"
       ],
-      "elements": 585,
-      "buttons": 52,
+      "elements": 597,
+      "buttons": 54,
       "title": "Kho · AutoReup"
     },
     "schedule": {
@@ -7309,6 +7318,49 @@
           "addLinks": true,
           "loadStages": true,
           "rerunStage": true
+        },
+        "errors": []
+      },
+      "cleanup": {
+        "value": {
+          "default": {
+            "sum": "1 video gốc có thể dọn, lấy lại tối đa 2 KB.",
+            "rows": [
+              "Video thử  ố 2: nấu phở bò kiểu Hà NộiYouTube · Kênh Ẩm Thực · Đã đăng xong2 KB"
+            ],
+            "go": true,
+            "all": false
+          },
+          "unposted": {
+            "sum": "1 video gốc có thể dọn, lấy lại tối đa 2 KB.",
+            "rows": [
+              "Video thử  ố 2: nấu phở bò kiểu Hà NộiYouTube · Kênh Ẩm Thực · Đã đăng xong2 KB"
+            ],
+            "go": true,
+            "all": "Chọn tất cả"
+          },
+          "picked": {
+            "sum": "1 video gốc có thể dọn, lấy lại tối đa 2 KB. Đã chọn 1: 2 KB.",
+            "go": false,
+            "all": "Bỏ chọn tất cả"
+          },
+          "confirm": {
+            "title": "Dọn file gốc?",
+            "danger": true,
+            "text": false
+          },
+          "afterCancel": {
+            "archived": false,
+            "rows": 1
+          },
+          "done": {
+            "archived": true,
+            "missing": true,
+            "rows": 0,
+            "sum": "Chưa có video gốc nào đủ điều kiện dọn.",
+            "sizeBefore": true,
+            "sizeAfter": 0
+          }
         },
         "errors": []
       }

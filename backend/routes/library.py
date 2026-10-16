@@ -9,9 +9,10 @@ from fastapi.responses import FileResponse
 
 from backend.config import ROOT
 from backend.schemas import (
-    LibraryBatch, LibraryCheck, LibraryCrawl, LibraryEstimate, LibraryJoin, LibraryProcess, LibrarySave, LibrarySplit,
-    LibraryTranscript,
+    LibraryBatch, LibraryCheck, LibraryCleanup, LibraryCrawl, LibraryEstimate, LibraryJoin, LibraryProcess, LibrarySave,
+    LibrarySplit, LibraryTranscript,
 )
+from backend.services import cleanup
 from backend.services import estimate
 from backend.services import library as lib
 from backend.services import library_crawl as crawl
@@ -78,6 +79,20 @@ async def api_library_split(req: LibrarySplit):
 async def api_library_join(req: LibraryJoin):
     """Nối các video trong kho theo thứ tự gửi lên thành một video; lưu ngược vào kho."""
     return await run_in_threadpool(mediatools.start_join, req.item_ids, req.name or "")
+
+
+@router.get("/api/library/cleanup")
+async def api_library_cleanup_list(unposted: bool = Query(False)):
+    """Gợi ý dọn: video gốc đã xử lý xong, có thành phẩm (mặc định chỉ khi đã đăng) và dung lượng sẽ lấy lại được."""
+    lib.require_library()
+    return await run_in_threadpool(lambda: cleanup.candidates(lib.list_items(), unposted))
+
+
+@router.post("/api/library/cleanup")
+async def api_library_cleanup(req: LibraryCleanup):
+    """Dọn file gốc của các mục đã chọn (giữ hồ sơ để không tải lại). Máy chủ kiểm lại từng mã còn là ứng viên."""
+    lib.require_library()
+    return await run_in_threadpool(cleanup.archive, req.item_ids, req.unposted)
 
 
 @router.post("/api/library/estimate")

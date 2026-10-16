@@ -770,6 +770,7 @@ def public_item(item: dict) -> dict:
         "folder": Path(item["rel"]).parent.as_posix() if item.get("rel") else "",
         "split": bool(item.get("audio_rel")), "audio_ext": item.get("audio_ext"),
         "missing": not p.is_file() or (ap is not None and not ap.is_file()),
+        "archived": bool(item.get("archived")),          # đã dọn file gốc để lấy lại dung lượng, còn hồ sơ (cũng là missing)
         "flow": _public_flow(item),
         "publish": _public_publish(item),
         "has_srt": bool(_srt_path(item)),
@@ -830,8 +831,10 @@ def get_item(item_id: str) -> dict | None:
 
 
 def find_by_key(key: str) -> dict | None:
+    """Mục đã có trong Kho theo khoá video: còn file, hoặc đã được dọn file gốc (`archived`, vẫn giữ hồ sơ để các lần quét
+    kênh sau không tải lại và xử lý trùng video đã đăng)."""
     with _index_lock:
-        return next((i for i in _snapshot()[2].get(key, ()) if _file_path(i).is_file()), None)
+        return next((i for i in _snapshot()[2].get(key, ()) if i.get("archived") or _file_path(i).is_file()), None)
 
 
 def check_urls(urls: list) -> dict:
@@ -843,7 +846,7 @@ def check_urls(urls: list) -> dict:
             if not isinstance(url, str):
                 continue
             # nhiều mục cùng khoá thì lấy mục sau cùng còn file, như trước đây
-            found = next((i for i in reversed(by_key.get(video_key(url), ())) if _file_path(i).is_file()), None)
+            found = next((i for i in reversed(by_key.get(video_key(url), ())) if i.get("archived") or _file_path(i).is_file()), None)
             if found:
                 out[url] = found["id"]
     return out
@@ -867,6 +870,47 @@ def delete_item(item_id: str) -> bool:
         _prune_empty_dirs(_file_path(item).parent)
         _save_index([i for i in items if i.get("id") != item_id])
     return True
+
+
+def _tree_size(path: Path) -> int:
+    total = 0
+    try:
+        for f in path.rglob("*"):
+            if f.is_file():
+                total += f.stat().st_size
+    except OSError:
+        pass
+    return total
+
+
+def archive_item(item_id: str, reason: str = "") -> int | None:
+    """Dọn file video (và file tiếng riêng, bản tiếng đã đọc) của một mục để lấy lại dung lượng nhưng GIỮ hồ sơ trong chỉ mục
+    (khoá video, tiêu đề, kênh, ảnh bìa, dấu quy trình/đăng) đánh dấu `archived`. Nhờ vậy `find_by_key` vẫn thấy video, các
+    lần quét kênh sau không tải lại và xử lý trùng. Trả số byte đã giải phóng; None nếu không có mục hoặc đã dọn rồi."""
+    with _index_lock:
+        items = _load_index()
+        item = next((i for i in items if i.get("id") == item_id), None)
+        if not item or item.get("archived"):
+            return None
+        freed = 0
+        for p in (_file_path(item), _audio_path(item)):
+            if p is not None and p.is_file():
+                try:
+                    size = p.stat().st_size
+                    p.unlink()
+                    freed += size
+                except OSError:
+                    pass
+        vdir = _voice_dir(item)
+        if vdir is not None:
+            freed += _tree_size(vdir)
+            shutil.rmtree(vdir, ignore_errors=True)
+        item.pop("voice_rel", None)
+        item["size"] = 0                                  # không còn tính vào dung lượng Kho
+        item["archived"] = {"at": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime()), "freed": freed, "reason": reason[:80]}
+        _prune_empty_dirs(_file_path(item).parent)
+        _save_index(items)
+    return freed
 
 
 def _prune_empty_dirs(folder: Path) -> None:

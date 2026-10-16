@@ -126,6 +126,7 @@ function setTab(tab) {
   for (const b of document.querySelectorAll(".lib-tab")) b.setAttribute("aria-selected", String(b.dataset.tab === tab));
   const files = tab === "files";
   $("lib-files").hidden = !files;
+  if (files && typeof libCleanLoad === "function") libCleanLoad();      // gợi ý dọn video gốc (pages/library/cleanup.js)
   for (const id of ["lib-toolbar", "lib-summary", "lib-jobs", "lib-select-bar", "lib-empty", "lib-grid", "lib-folder", "lib-tab-note"]) $(id).style.display = files ? "none" : "";
   $("lib-status").style.display = tab === "source" ? "" : "none";
   $("lib-tab-note").textContent = tab === "product"

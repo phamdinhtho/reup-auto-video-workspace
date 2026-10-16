@@ -182,7 +182,8 @@ function buildCard(i) {
   t.textContent = i.title || "(Không có tiêu đề)";
   const m = document.createElement("div");
   m.className = "vm";
-  m.textContent = i.missing ? "File không còn trong thư mục kho" : itemMeta(i);
+  m.textContent = i.archived ? "Đã dọn file gốc để lấy lại dung lượng (còn hồ sơ, quét kênh sau không tải lại)"
+    : i.missing ? "File không còn trong thư mục kho" : itemMeta(i);
   if (i.missing) m.classList.add("lib-missing");
   info.append(t, m);
   const st = flowState(i);

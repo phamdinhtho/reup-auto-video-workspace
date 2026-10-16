@@ -33,6 +33,7 @@ const lpVideo = $("lp-video");
 webSafeVideo(lpVideo);
 
 function openPlayer(i) {
+  if (i.archived) return toast("Đã dọn file gốc của video này. Cần xem hoặc xử lý lại thì xoá mục này rồi lưu lại từ link");
   if (i.missing) return toast("File không còn trong thư mục kho, hãy xoá mục này và lưu lại");
   lp.item = i;
   $("lp-title").textContent = i.title || "(Không có tiêu đề)";

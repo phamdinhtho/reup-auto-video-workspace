@@ -111,6 +111,17 @@
               </div>
 
               <section id="lib-files" hidden>
+                <div id="lib-clean" class="lib-clean">
+                  <h2><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-archive"/></svg> Gợi ý dọn video gốc</h2>
+                  <div class="hint">Video gốc đã xử lý xong và đã có thành phẩm thì file gốc (thường nặng nhất) không còn cần nữa. Dọn chỉ xoá file video/tiếng gốc; hồ sơ video vẫn giữ nên lần quét kênh sau không tải lại, và thành phẩm không bị đụng tới.</div>
+                  <label class="check"><input id="lib-clean-unposted" type="checkbox" autocomplete="off"> Gồm cả video đã có thành phẩm nhưng chưa đăng</label>
+                  <div id="lib-clean-sum" class="hint" aria-live="polite"></div>
+                  <div id="lib-clean-list" class="dd-list"></div>
+                  <div class="set-actions">
+                    <button id="lib-clean-all" class="btn secondary small" type="button" disabled>Chọn tất cả</button>
+                    <button id="lib-clean-go" class="btn small" type="button" disabled>Dọn video đã chọn</button>
+                  </div>
+                </div>
                 <h2><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-folder"/></svg> Dọn dẹp và file AutoReup đã tạo</h2>
                 <div class="hint">Mp3, phụ đề, video lồng tiếng và chỉnh sửa, file tải lên, mô hình nhận dạng giọng nói và logo do AutoReup tạo trên máy. Khác với kho video ở trên: xoá ở đây không đụng tới kho.</div>
                 <div id="lib-data-info" class="hint"></div>
@@ -210,6 +221,7 @@
   <script src="js/pages/library/player.js"></script>
   <script src="js/pages/library/stages.js"></script>
   <script src="js/pages/library/thumbvi.js"></script>
+  <script src="js/pages/library/cleanup.js"></script>
   <script src="js/pages/library/select.js"></script>
   <script src="js/pages/library/add.js"></script>
   <script src="js/pages/library/main.js"></script>
