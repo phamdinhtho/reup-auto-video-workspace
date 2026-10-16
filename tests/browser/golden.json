@@ -434,6 +434,7 @@
         "ck-login-cancel",
         "ck-login-note",
         "ck-note",
+        "kb-btn",
         "main-card",
         "ov-attn",
         "ov-attn-h",
@@ -532,8 +533,8 @@
         "top-status",
         "top-status-t"
       ],
-      "elements": 583,
-      "buttons": 15,
+      "elements": 584,
+      "buttons": 16,
       "title": "Tổng quan · AutoReup"
     },
     "flow": {
@@ -1241,6 +1242,7 @@
         "ed-src-subs",
         "edit-panel",
         "flow-panel",
+        "kb-btn",
         "main-card",
         "page-desc",
         "page-title",
@@ -1445,8 +1447,8 @@
         "wfr-title",
         "wfr-undo"
       ],
-      "elements": 1238,
-      "buttons": 76,
+      "elements": 1239,
+      "buttons": 77,
       "title": "Quy trình · AutoReup"
     },
     "download": {
@@ -1906,6 +1908,7 @@
         "guide-steps",
         "history",
         "history-card",
+        "kb-btn",
         "loading",
         "main-card",
         "maxh",
@@ -1983,8 +1986,8 @@
         "translate-title",
         "url"
       ],
-      "elements": 411,
-      "buttons": 24,
+      "elements": 412,
+      "buttons": 25,
       "title": "Tải video · AutoReup"
     },
     "discover": {
@@ -2480,6 +2483,7 @@
         "dt-thumb",
         "dt-title",
         "dt-url",
+        "kb-btn",
         "main-card",
         "page-desc",
         "page-title",
@@ -2544,8 +2548,8 @@
         "top-status",
         "top-status-t"
       ],
-      "elements": 415,
-      "buttons": 34,
+      "elements": 416,
+      "buttons": 35,
       "title": "Khám phá · AutoReup"
     },
     "saved": {
@@ -3053,6 +3057,7 @@
         "dt-thumb",
         "dt-title",
         "dt-url",
+        "kb-btn",
         "main-card",
         "p-add",
         "p-crawl",
@@ -3148,8 +3153,8 @@
         "top-status",
         "top-status-t"
       ],
-      "elements": 385,
-      "buttons": 37,
+      "elements": 386,
+      "buttons": 38,
       "title": "Kênh đã lưu · AutoReup"
     },
     "edit": {
@@ -3739,6 +3744,7 @@
         "ed-src-library",
         "ed-src-subs",
         "edit-panel",
+        "kb-btn",
         "main-card",
         "page-desc",
         "page-title",
@@ -3814,8 +3820,8 @@
         "top-status",
         "top-status-t"
       ],
-      "elements": 544,
-      "buttons": 37,
+      "elements": 545,
+      "buttons": 38,
       "title": "Chỉnh sửa video · AutoReup"
     },
     "library": {
@@ -4287,6 +4293,7 @@
         "ck-login-cancel",
         "ck-login-note",
         "ck-note",
+        "kb-btn",
         "lib-add",
         "lib-add-btn",
         "lib-add-note",
@@ -4423,8 +4430,8 @@
         "top-status-t",
         "typed-confirm"
       ],
-      "elements": 605,
-      "buttons": 55,
+      "elements": 606,
+      "buttons": 56,
       "title": "Kho · AutoReup"
     },
     "schedule": {
@@ -4885,6 +4892,7 @@
         "ck-login-cancel",
         "ck-login-note",
         "ck-note",
+        "kb-btn",
         "main-card",
         "page-desc",
         "page-title",
@@ -4966,8 +4974,8 @@
         "wa-new",
         "wa-warn"
       ],
-      "elements": 361,
-      "buttons": 14,
+      "elements": 362,
+      "buttons": 15,
       "title": "Lịch · AutoReup"
     },
     "ai": {
@@ -5437,6 +5445,7 @@
         "ck-login-cancel",
         "ck-login-note",
         "ck-note",
+        "kb-btn",
         "main-card",
         "page-desc",
         "page-title",
@@ -5495,8 +5504,8 @@
         "top-status",
         "top-status-t"
       ],
-      "elements": 298,
-      "buttons": 20,
+      "elements": 299,
+      "buttons": 21,
       "title": "AI dịch · AutoReup"
     }
   },
@@ -7773,6 +7782,23 @@
           },
           "note": "Đã tạo bản sao lưu: 2 kênh, 1 quy trình.",
           "badNote": "Đây không phải file sao lưu của AutoReup."
+        },
+        "errors": []
+      },
+      "shortcuts": {
+        "value": {
+          "nFocus": "url",
+          "helpWhileTyping": false,
+          "help": {
+            "open": true,
+            "rows": 13,
+            "first": "Ctrl + K  hoặc  /",
+            "title": "Phím tắt"
+          },
+          "nInsideDialog": "",
+          "closed": true,
+          "stillHere": "download.html",
+          "btn": true
         },
         "errors": []
       }

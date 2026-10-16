@@ -1531,3 +1531,10 @@ dialog.confirm-dlg::backdrop { background: rgba(0, 0, 0, .6); }
 .lib-clean .dd-list { margin: 4px 0 6px; max-height: 340px; overflow: auto; }
 .lib-clean-row { cursor: pointer; }
 .lib-clean-row input { flex: none; }
+
+/* Phím tắt */
+.kb-btn { font-weight: 700; font-size: 15px; }
+.kb-list { display: grid; grid-template-columns: max-content 1fr; gap: 8px 16px; margin: 12px 0 0; align-items: center; }
+.kb-list dt { margin: 0; }
+.kb-list dd { margin: 0; color: var(--muted); font-size: 14px; }
+.kb-list kbd { font: 600 12.5px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 2px 8px; border: 1px solid var(--border-strong); border-bottom-width: 2px; border-radius: 6px; background: var(--surface-2); color: var(--text); white-space: nowrap; }

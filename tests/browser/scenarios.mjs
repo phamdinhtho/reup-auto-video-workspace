@@ -561,6 +561,18 @@ const settingsDialog = {
         $('bk-file').files = dt.files; $('bk-file').dispatchEvent(new Event('change', { bubbles: true })); await wait(300);
         out.badNote = $('bk-note').textContent;
         return out;`)],
+    // Phím tắt (shared/shortcuts.js): n nhảy tới ô link, ? mở bảng, không làm gì khi đang gõ; chuyển trang (g + phím) không thử vì làm tải lại trang
+    ["shortcuts", setRun(`const out = {}; const press = (key, target) => (target || document.body).dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+        if (dlg().open) dlg().close();
+        document.activeElement.blur(); press('n'); out.nFocus = document.activeElement.id;
+        document.activeElement.blur(); const q = $('top-q'); q.focus(); press('?', q); out.helpWhileTyping = !!document.querySelector('dialog.kb-dlg');
+        q.blur(); press('?'); await wait(50); const kb = document.querySelector('dialog.kb-dlg');
+        out.help = kb ? { open: kb.open, rows: kb.querySelectorAll('dt').length, first: kb.querySelector('dt').textContent, title: kb.querySelector('h3').textContent } : null;
+        press('n'); out.nInsideDialog = document.activeElement.id;
+        kb.querySelector('button').click(); await wait(50); out.closed = !document.querySelector('dialog.kb-dlg');
+        press('g'); press('z'); out.stillHere = location.pathname.split('/').pop();
+        $('kb-btn').click(); await wait(50); out.btn = !!document.querySelector('dialog.kb-dlg'); document.querySelector('dialog.kb-dlg button').click(); await wait(50);
+        return out;`)],
   ],
 };
 

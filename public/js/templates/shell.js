@@ -54,6 +54,7 @@
       </form>
       <div class="top-actions">
         <span id="top-status" class="top-status" data-state="wait" title="Máy chủ AutoReup chạy trên máy này"><span class="top-dot"></span><span id="top-status-t">Máy chủ cục bộ</span></span>
+        <button id="kb-btn" class="theme-btn kb-btn" type="button" aria-label="Phím tắt" title="Phím tắt (?)">?</button>
         <button id="reload-btn" class="theme-btn" type="button" aria-label="Tải lại trang" title="Tải lại trang"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v5h-5"/></svg></button>
         <button id="settings-btn" class="theme-btn" type="button" aria-label="Cài đặt" title="Cài đặt"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-gear"/></svg></button>
         <button id="theme-btn" class="theme-btn" type="button" aria-label="Đổi giao diện sáng/tối" title="Đổi giao diện sáng/tối">
@@ -221,7 +222,8 @@
 
   // Khung "Tác vụ nền" nổi ở góc phải dưới (js/shared/activity.js)
   document.addEventListener("DOMContentLoaded", () => {
-    for (const src of ["js/shared/activity.js", "js/shared/backup.js"]) {     // backup.js: nút sao lưu/khôi phục trong Cài đặt
+    // backup.js: nút sao lưu/khôi phục trong Cài đặt; shortcuts.js: phím tắt toàn trang
+    for (const src of ["js/shared/activity.js", "js/shared/backup.js", "js/shared/shortcuts.js"]) {
       const s = document.createElement("script");
       s.src = src;
       document.body.appendChild(s);

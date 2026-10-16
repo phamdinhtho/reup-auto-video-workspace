@@ -366,3 +366,7 @@ Việc chạy nền trên máy chủ (lưu cả kênh vào Kho, lưu video, quy 
 ## Sao lưu và khôi phục cấu hình (Cài đặt)
 
 Hộp Cài đặt có mục **Sao lưu cấu hình**. "Tải bản sao lưu" lưu vào một file JSON: kênh đã lưu, quy trình theo lịch, lịch lấy video (giờ chạy và kênh nào bật), cấu hình Studio và cài đặt của trình duyệt này (giọng, mẫu cấu hình). **Không gồm** cookie, khoá API, hồ sơ đăng nhập trình duyệt, video, lịch sử chạy. "Khôi phục từ file" hỏi xác nhận rồi THAY các phần có trong file: mỗi mục được kiểm tra lại bằng đúng quy tắc lúc tạo (link kênh phải thuộc nền tảng hỗ trợ, quy trình phải hợp lệ, địa chỉ Studio chỉ nhận máy này), mục sai bị bỏ qua và báo lại; bản cũ của từng file cấu hình được giữ cạnh với đuôi `.bak`. Không khôi phục khi đang có quy trình chạy. Dùng để chuyển sang máy khác hoặc cứu cấu hình khi mất thư mục `data/`.
+
+## Phím tắt
+
+Bấm `?` (hoặc nút `?` ở thanh trên) để xem bảng phím tắt. `Ctrl + K` hoặc `/` tìm video trong Kho; `n` nhảy tới ô dán link của trang đang mở (ở trang không có ô link thì mở Tải video); `g` rồi một phím chuyển trang: `o` Tổng quan, `t` Tải video, `d` Khám phá, `s` Kênh đã lưu, `q` Quy trình, `e` Chỉnh sửa, `k` Kho, `l` Lịch, `a` AI dịch. Phím tắt không chạy khi đang gõ trong ô nhập hoặc đang mở hộp thoại (`shared/shortcuts.js`).
