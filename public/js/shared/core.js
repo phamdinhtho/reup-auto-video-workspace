@@ -69,6 +69,50 @@ function toast(msg) {
   }, 2000);
 }
 
+// Hộp thoại xác nhận của app (thay confirm() của trình duyệt: cùng giao diện, không chặn luồng). Trả Promise<boolean>.
+// message: chữ thường (xuống dòng bằng \n); danger: nút đồng ý tô đỏ và con trỏ nằm sẵn ở nút huỷ để lỡ bấm Enter không xoá nhầm.
+function confirmDialog(message, { title = "Xác nhận", ok = "Đồng ý", cancel = "Huỷ", danger = false } = {}) {
+  return new Promise((resolve) => {
+    const dlg = document.createElement("dialog");
+    dlg.className = "confirm-dlg";
+    dlg.setAttribute("aria-labelledby", "confirm-dlg-t");
+    const inner = document.createElement("div");
+    inner.className = "dlg-inner cf-inner";
+    if (danger) inner.dataset.danger = "1";
+    const h = document.createElement("h3");
+    h.id = "confirm-dlg-t";
+    h.textContent = title;
+    inner.appendChild(h);
+    for (const line of String(message).split("\n").filter(Boolean)) {
+      const p = document.createElement("p");
+      p.className = "cf-text";
+      p.textContent = line;
+      inner.appendChild(p);
+    }
+    const acts = document.createElement("div");
+    acts.className = "set-actions cf-actions";
+    const no = document.createElement("button");
+    no.type = "button";
+    no.className = "btn secondary";
+    no.textContent = cancel;
+    const yes = document.createElement("button");
+    yes.type = "button";
+    yes.className = "btn" + (danger ? " cf-danger" : "");
+    yes.textContent = ok;
+    acts.append(no, yes);
+    inner.appendChild(acts);
+    dlg.appendChild(inner);
+    let result = false;
+    yes.addEventListener("click", () => { result = true; dlg.close(); });
+    no.addEventListener("click", () => dlg.close());
+    dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg.close(); });      // bấm ra ngoài hộp = huỷ
+    dlg.addEventListener("close", () => { dlg.remove(); resolve(result); });           // Esc cũng về đây với result = false
+    document.body.appendChild(dlg);
+    dlg.showModal();
+    (danger ? no : yes).focus();
+  });
+}
+
 // Hình đen mà vẫn có tiếng nghĩa là trình duyệt không giải mã được luồng hình (HEVC/AV1 của Bilibili...). Lúc đó chuyển
 // sang bản H.264 do server dựng khi cần (thêm web=1, xem backend/services/webpreview.py). Chỉ áp cho link /api của server.
 function webSafeVideo(video) {

@@ -188,8 +188,8 @@ async function scHistoryDelete(id) {
     toast(e.message);
   }
 }
-$("sc-history-clear").addEventListener("click", () => {
-  if (confirm("Xoá toàn bộ lịch sử lấy video? Video đã lưu trong Kho không bị ảnh hưởng.")) scHistoryDelete(null);
+$("sc-history-clear").addEventListener("click", async () => {
+  if (await confirmDialog("Xoá toàn bộ lịch sử lấy video? Video đã lưu trong Kho không bị ảnh hưởng.", { title: "Xoá lịch sử?", ok: "Xoá lịch sử", danger: true })) scHistoryDelete(null);
 });
 
 function renderSchedule() {

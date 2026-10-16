@@ -119,7 +119,7 @@ async function loadCookies() {
 }
 
 async function deleteCookies(platform) {
-  if (!confirm(`Xoá cookie ${platform} đã nhập?`)) return;
+  if (!(await confirmDialog(`Xoá cookie ${platform} đã nhập?\nVideo cần đăng nhập của nền tảng này sẽ không tải được cho tới khi nhập lại.`, { title: "Xoá cookie?", ok: "Xoá cookie", danger: true }))) return;
   try {
     const res = await fetch(`/api/cookies/${encodeURIComponent(platform)}`, { method: "DELETE" });
     const d = await res.json().catch(() => ({}));

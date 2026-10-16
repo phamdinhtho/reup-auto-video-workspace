@@ -139,7 +139,7 @@ async function deleteDataEntry(e, btn) {
       expected: e.label || e.id, okLabel: "Xoá mô hình",
     });
     if (!yes) return;
-  } else if (!confirm(`Xoá "${e.label || e.id}"? Không khôi phục được.`)) return;
+  } else if (!(await confirmDialog(`Xoá "${e.label || e.id}"? Không khôi phục được.`, { title: "Xoá dữ liệu?", ok: "Xoá", danger: true }))) return;
   btn.disabled = true;
   try {
     const res = await fetch(`/api/data/items/${e.group}/${encodeURIComponent(e.id)}`, { method: "DELETE" });
@@ -165,7 +165,7 @@ async function clearData(everything) {
       expected: names.length === 1 ? names[0] : "XOÁ TẤT CẢ", okLabel: "Xoá tất cả",
     });
     if (!yes) return;
-  } else if (!confirm(`Xoá ${what}? Không khôi phục được.`)) return;
+  } else if (!(await confirmDialog(`Xoá ${what}? Không khôi phục được.`, { title: "Xoá dữ liệu?", ok: "Xoá", danger: true }))) return;
   try {
     const res = await fetch("/api/data/generated" + (everything ? "?everything=true" : ""), { method: "DELETE" });
     const d = await jsonOrEmpty(res);

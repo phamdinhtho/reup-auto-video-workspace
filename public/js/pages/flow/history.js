@@ -46,7 +46,7 @@ async function wfLoadHistory() {
 }
 
 async function wfPurge(id) {
-  if (!confirm("Xoá toàn bộ file đã tạo của quy trình này (mp3, phụ đề, video lồng tiếng)? Không khôi phục được.")) return;
+  if (!(await confirmDialog("Xoá toàn bộ file đã tạo của quy trình này (mp3, phụ đề, video lồng tiếng)? Không khôi phục được.", { title: "Xoá file của quy trình?", ok: "Xoá file", danger: true }))) return;
   try {
     const res = await fetch(`/api/dub/jobs/${id}`, { method: "DELETE" });
     if (!res.ok && res.status !== 404) throw new Error();

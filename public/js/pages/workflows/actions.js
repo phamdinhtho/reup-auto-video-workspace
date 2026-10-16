@@ -34,7 +34,7 @@ async function waRun(w) {
 async function waDelete(w) {
   wa.open.delete(w.id);
   wa.editing.delete(w.id);
-  if (!confirm(`Xoá quy trình "${w.name}"? Video đã xử lý và kết quả đã tạo vẫn được giữ.`)) return;
+  if (!(await confirmDialog(`Xoá quy trình "${w.name}"? Video đã xử lý và kết quả đã tạo vẫn được giữ.`, { title: "Xoá quy trình?", ok: "Xoá quy trình", danger: true }))) return;
   try {
     const res = await fetch(`/api/workflows/${encodeURIComponent(w.id)}`, { method: "DELETE" });
     if (!res.ok) throw new Error((await jsonOrEmpty(res)).detail || "Không xoá được");

@@ -134,6 +134,15 @@ const flow = {
         Object.assign(settings, cleanSettings(orig)); storeSettings(); applySettings(); wfSyncRunLabel(); await wait(400);
         out.restored = { langs: langs(), gender: settings.gender };
         return out;`)],
+    // Hộp thoại xác nhận của app (confirmDialog trong shared/core.js): đồng ý, huỷ, bấm ra ngoài; nút nguy hiểm không được focus sẵn
+    ["confirm-dialog", run(`const out = {}; const dlg = () => document.querySelector('dialog.confirm-dlg');
+        let p = confirmDialog('Dòng 1\\nDòng 2', { title: 'Tiêu đề', ok: 'Xoá nó', danger: true });
+        const d = dlg(); out.open = d.open; out.title = d.querySelector('h3').textContent; out.lines = d.querySelectorAll('.cf-text').length;
+        out.focus = document.activeElement.textContent; out.danger = d.querySelector('.cf-danger').textContent;
+        d.querySelector('.cf-danger').click(); out.yes = await p; out.removed = !dlg();
+        p = confirmDialog('x', { ok: 'Có' }); out.focusSafe = document.activeElement.textContent; dlg().querySelector('.btn.secondary').click(); out.cancel = await p;
+        p = confirmDialog('x'); dlg().dispatchEvent(new MouseEvent('click', { bubbles: true })); out.outside = await p; out.left = document.querySelectorAll('dialog.confirm-dlg').length;
+        return out;`)],
     ["search", run(`const q = $('wfq-q'); q.value = 'phở'; q.dispatchEvent(new Event('input', { bubbles: true })); await wait(30);
         const a = document.querySelectorAll('#wfq-list .wfq-row').length; q.value = 'zzzz-khong-co'; q.dispatchEvent(new Event('input', { bubbles: true })); await wait(30);
         const b = document.querySelectorAll('#wfq-list .wfq-row').length; const hint = !!document.querySelector('#wfq-list .hint');

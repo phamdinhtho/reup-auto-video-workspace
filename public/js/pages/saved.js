@@ -296,7 +296,7 @@ $("p-more").addEventListener("click", async () => {
 });
 
 async function deleteProfile(p) {
-  if (!confirm(`Xoá kênh "${p.name}" khỏi danh sách?`)) return;
+  if (!(await confirmDialog(`Xoá kênh "${p.name}" khỏi danh sách?\nVideo của kênh đã lưu trong Kho không bị ảnh hưởng.`, { title: "Xoá kênh?", ok: "Xoá kênh", danger: true }))) return;
   try {
     const res = await fetch(`/api/profiles/${encodeURIComponent(p.id)}`, { method: "DELETE" });
     if (!res.ok) throw new Error("Không xoá được kênh");
@@ -546,7 +546,7 @@ async function startCrawl(offset) {
   if (!savedProfile) return;
   const n = Number($("p-crawl-n").value);
   const what = offset ? `${n} video cũ hơn (từ video ${offset + 1})` : `${n} video mới nhất`;
-  if (!confirm(`Lưu ${what} của "${savedProfile.name}" vào kho?\nVideo đã có trong kho sẽ được bỏ qua. Việc này chạy nền, có thể mất vài phút.`)) return;
+  if (!(await confirmDialog(`Lưu ${what} của "${savedProfile.name}" vào kho?\nVideo đã có trong kho sẽ được bỏ qua. Việc này chạy nền, có thể mất vài phút.`, { title: "Lưu vào Kho?", ok: "Lưu vào Kho" }))) return;
   $("p-crawl").disabled = $("p-crawl-more").disabled = true;
   try {
     const res = await fetch("/api/library/crawl", {

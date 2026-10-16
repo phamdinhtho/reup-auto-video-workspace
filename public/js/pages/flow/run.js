@@ -50,7 +50,8 @@ async function wfRunOne(src) {
     const d = dups[0];
     const state = d.status === "done" ? "đã xong" : d.status === "paused" ? "đang tạm dừng, chạy tiếp được" : d.error === "Đã huỷ" ? "đã huỷ" : "bị lỗi";
     const more = dups.length > 1 ? `, còn ${dups.length - 1} bản khác nữa` : "";
-    if (!confirm(`Link này đã có quy trình lúc ${fmtTime(d.created)} (${state}, ${d.langs} ngôn ngữ${more}).\n\nOK: chạy lại và xoá bản cũ để đỡ tốn dung lượng.\nHuỷ: không chạy (mở bản cũ trong Lịch sử, có thể chạy tiếp nếu đang tạm dừng).`)) return;
+    if (!(await confirmDialog(`Link này đã có quy trình lúc ${fmtTime(d.created)} (${state}, ${d.langs} ngôn ngữ${more}).\nChạy lại sẽ xoá bản cũ để đỡ tốn dung lượng. Chọn "Không chạy" để mở bản cũ trong Lịch sử (chạy tiếp được nếu đang tạm dừng).`,
+      { title: "Link này đã có quy trình", ok: "Chạy lại và xoá bản cũ", cancel: "Không chạy" }))) return;
   }
   setWfError("");
   $("wf-result").textContent = "";

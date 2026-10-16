@@ -192,7 +192,7 @@ async function edOpenLibraryById(id) {
 $("ed-edited-reset").addEventListener("click", async () => {
   const item = ed.libItem;
   if (!item) return;
-  if (!confirm("Bỏ dấu đã chỉnh sửa và thông số của lần xuất trước? (bản đã lưu vào Kho nếu có vẫn giữ nguyên)")) return;
+  if (!(await confirmDialog("Bỏ dấu đã chỉnh sửa và thông số của lần xuất trước? Bản đã lưu vào Kho (nếu có) vẫn giữ nguyên.", { title: "Bỏ dấu đã chỉnh sửa?", ok: "Bỏ dấu" }))) return;
   try { await fetch(`/api/library/${encodeURIComponent(item.id)}/edit`, { method: "DELETE" }); } catch {}
   ed.logo = null;
   ed.logoOff = false;

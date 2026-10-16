@@ -56,7 +56,7 @@ async function loadStages(i) {
 }
 
 async function rerunStage(i, s) {
-  if (!confirm(`Chạy lại từ bước "${s.label}"?\nKết quả đã lưu của bước này và các bước phía sau sẽ bị xoá; video được xử lý lại ở lần chạy tới của quy trình.`)) return;
+  if (!(await confirmDialog(`Kết quả đã lưu của bước "${s.label}" và các bước phía sau sẽ bị xoá; video được xử lý lại ở lần chạy tới của quy trình.`, { title: "Chạy lại từ bước này?", ok: "Chạy lại", danger: true }))) return;
   try {
     const res = await fetch(`/api/library/${encodeURIComponent(i.id)}/stages/${encodeURIComponent(s.key)}/rerun`, { method: "POST" });
     const d = await jsonOrEmpty(res);

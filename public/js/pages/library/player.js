@@ -13,7 +13,8 @@ function downloadItem(i, audio) {
 }
 
 async function deleteItem(i) {
-  if (!confirm(`Xoá "${i.title || "video"}" khỏi kho? File trong thư mục kho sẽ bị xoá, không khôi phục được.`)) return;
+  const what = i.size ? `File (${fmtBytes(i.size)}${i.split ? ", gồm cả file hình và file tiếng" : ""})` : "File";
+  if (!(await confirmDialog(`Xoá "${i.title || "video"}" khỏi Kho?\n${what} trong thư mục Kho sẽ bị xoá, không khôi phục được.`, { title: "Xoá video khỏi Kho?", ok: "Xoá video", danger: true }))) return;
   try {
     const res = await fetch(`/api/library/${i.id}`, { method: "DELETE" });
     if (!res.ok) throw new Error();

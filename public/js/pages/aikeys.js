@@ -109,8 +109,8 @@ function aikRow(k) {
   test.addEventListener("click", () =>
     aikCheck({ provider: k.provider, base: k.base, model: sel.value || k.model, key_id: k.id }, note, test));
   const del = aikBtn("Xoá");
-  del.addEventListener("click", () => {
-    if (!confirm(`Xoá key "${k.label}" khỏi máy này?`)) return;
+  del.addEventListener("click", async () => {
+    if (!(await confirmDialog(`Xoá key "${k.label}" khỏi máy này?`, { title: "Xoá key AI?", ok: "Xoá key", danger: true }))) return;
     aikModels.delete(k.id);
     aikAct("DELETE", `/api/translate/keys/${encodeURIComponent(k.id)}`, note, "");
   });
