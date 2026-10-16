@@ -19,6 +19,16 @@ async def api_profiles_list():
     return {"profiles": _load_profiles()}
 
 
+@router.get("/api/profiles/stats")
+async def api_profiles_stats():
+    """Thống kê từng kênh (video trong Kho, chưa xử lý/lỗi, đã quét tới đâu, lần lấy cuối, có trong Lịch không).
+    Chỉ đọc dữ liệu cục bộ, không gọi nền tảng."""
+    from backend.services import library as lib, profile_stats
+    if not lib.LIBRARY_ENABLED:
+        return {"stats": {}}
+    return {"stats": await run_in_threadpool(profile_stats.snapshot)}
+
+
 @router.post("/api/profiles")
 async def api_profiles_create(req: ProfileCreate):
     platform, url = normalize_profile_url(req.url.strip())

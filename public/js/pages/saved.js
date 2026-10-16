@@ -24,9 +24,68 @@ async function loadProfiles() {
     profiles = data.profiles || [];
     renderProfiles();
     fillMissingAvatars();
+    loadProfileStats();
   } catch (e) {
     setSavedError(e.message);
   }
+}
+
+// Thống kê từng kênh (GET /api/profiles/stats, chỉ đọc dữ liệu cục bộ): dòng mô tả dưới tên kênh và nút "Lấy mới".
+// Có kênh đang lưu video thì hỏi lại sau vài giây để số liệu chạy theo.
+let profileStats = {};
+let profileStatsTimer = null;
+const PROFILE_QUICK_LIMIT = 20;    // số video mới nhất mỗi lần bấm "Lấy mới" ở danh sách
+
+async function loadProfileStats() {
+  clearTimeout(profileStatsTimer);
+  try {
+    const res = await fetch("/api/profiles/stats");
+    const d = await jsonOrEmpty(res);
+    if (res.ok) {
+      profileStats = d.stats || {};
+      renderProfiles();
+      if (Object.values(profileStats).some((s) => s.crawling)) profileStatsTimer = setTimeout(loadProfileStats, 4000);
+    }
+  } catch {}      // thiếu thống kê thì danh sách vẫn dùng được như cũ
+}
+
+const statsTime = (sec) => new Date(sec * 1000).toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" });
+
+// Một dòng tóm tắt kênh: "12 video trong Kho (3 chưa xử lý) · đã quét 30 video · lấy lần cuối 10:20 14/10/26 · có trong Lịch"
+function profileMeta(s) {
+  if (!s) return "";
+  const bits = [];
+  if (s.in_library) {
+    const extra = [s.unprocessed ? `${s.unprocessed} chưa xử lý` : "", s.errors ? `${s.errors} lỗi` : ""].filter(Boolean).join(", ");
+    bits.push(`${s.in_library} video trong Kho${extra ? ` (${extra})` : ""}`);
+  } else {
+    bits.push("Chưa có video nào trong Kho");
+  }
+  if (s.crawled_to) bits.push(`đã quét ${s.crawled_to} video${s.crawl_complete ? " (hết kênh)" : ""}`);
+  if (s.crawled_at) bits.push(`lấy lần cuối ${statsTime(s.crawled_at)}`);
+  if (s.listable) bits.push(s.scheduled ? "có trong Lịch" : "không có trong Lịch");
+  else bits.push("chưa lấy được danh sách video của nền tảng này");
+  return bits.join(" · ");
+}
+
+async function quickCrawl(p, btn) {
+  const ok = await confirmDialog(`Lưu ${PROFILE_QUICK_LIMIT} video mới nhất của "${p.name}" vào Kho?\nVideo đã có trong Kho sẽ được bỏ qua. Việc này chạy nền, có thể mất vài phút; theo dõi ở khung "Tác vụ nền" góc phải dưới.`,
+    { title: "Lấy video mới?", ok: "Lấy video mới" });
+  if (!ok) return;
+  btn.disabled = true;
+  try {
+    const res = await fetch("/api/library/crawl", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ profile_id: p.id, limit: PROFILE_QUICK_LIMIT, offset: 0 }),
+    });
+    const c = await jsonOrEmpty(res);
+    if (!res.ok) throw new Error(typeof c.detail === "string" ? c.detail : "Không bắt đầu được");
+    toast(`Đang lấy video mới của ${p.name}`);
+  } catch (e) {
+    toast(e.message);
+  }
+  loadProfileStats();
 }
 
 // Kênh lưu từ trước hoặc lưu khi nền tảng chưa cho lấy ảnh thì chưa có avatar: nhờ server bổ sung, lần lượt từng kênh
@@ -153,6 +212,14 @@ function buildProfileRow(p, showBadge) {
     setBadge(badge, p.platform);
     info.appendChild(badge);
   }
+  const stats = profileStats[p.id];
+  const metaText = profileMeta(stats);
+  if (metaText) {
+    const meta = document.createElement("div");
+    meta.className = "pmeta hint";
+    meta.textContent = metaText;
+    info.appendChild(meta);
+  }
 
   const btns = document.createElement("div");
   btns.className = "pbtns";
@@ -161,6 +228,14 @@ function buildProfileRow(p, showBadge) {
   view.className = "btn small";
   view.textContent = "Xem video";
   view.addEventListener("click", () => openProfile(p));
+  const fresh = document.createElement("button");
+  fresh.type = "button";
+  fresh.className = "btn secondary small";
+  fresh.textContent = stats && stats.crawling ? "Đang lấy..." : "Lấy mới";
+  fresh.disabled = !stats || !stats.listable || stats.crawling;
+  fresh.title = !stats ? "" : !stats.listable ? "Nền tảng này chưa lấy được danh sách video của kênh" : stats.crawling ? "Đang lưu video của kênh này vào Kho"
+    : `Lưu ${PROFILE_QUICK_LIMIT} video mới nhất của kênh vào Kho`;
+  fresh.addEventListener("click", () => quickCrawl(p, fresh));
   const open = document.createElement("a");
   open.className = "btn secondary small";
   open.textContent = "Mở kênh";
@@ -172,7 +247,7 @@ function buildProfileRow(p, showBadge) {
   del.className = "btn secondary small";
   del.textContent = "Xoá";
   del.addEventListener("click", () => deleteProfile(p));
-  btns.append(view, open, del);
+  btns.append(view, fresh, open, del);
 
   row.append(av, info, btns);
   return row;
@@ -456,6 +531,7 @@ async function refreshSavedProfile() {
     if (fresh) Object.assign(savedProfile, fresh);
   } catch {}
   updateCrawlMore();
+  loadProfileStats();                                // số video trong Kho và lần lấy cuối của danh sách kênh
 }
 
 // Dòng thời gian kết quả từng video của lần lưu kênh (mới nhất ở trên): ✓ đã lưu, ⏭ đã có trong Kho, ✗ lỗi kèm lý do

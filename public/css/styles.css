@@ -1521,3 +1521,6 @@ dialog.confirm-dlg::backdrop { background: rgba(0, 0, 0, .6); }
 #wf-langs-sum { margin: 2px 0 0; }
 #wf-langs-box { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
 #wf-langs-box[hidden] { display: none; }
+
+/* Kênh đã lưu: dòng thống kê dưới tên kênh */
+.pmeta { margin: 2px 0 0; font-size: 12.5px; line-height: 1.45; }

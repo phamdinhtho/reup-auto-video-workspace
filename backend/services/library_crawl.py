@@ -155,6 +155,7 @@ def _remember_crawl_progress(profile_id: str, offset: int, reached: int, exhaust
             prev = int(p.get("crawled_to") or 0)
             contiguous = offset <= prev
             p["crawled_to"] = max(prev, reached)
+            p["crawled_at"] = time.time()                 # lần lấy video gần nhất, hiện ở danh sách Kênh đã lưu
             if exhausted and contiguous:
                 p["crawl_complete"] = True
             elif not exhausted and reached > prev:
