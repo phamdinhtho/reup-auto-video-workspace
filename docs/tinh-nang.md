@@ -95,7 +95,7 @@ Trang đầu tiên khi mở AutoReup, gom những việc hay làm vào một ch�
 - 4 số liệu: số video và dung lượng kho, kênh đang bật trong lịch, lần tự chạy tiếp theo, số kênh đã lưu.
 - Việc đang chạy (từng kênh của lần chạy, tác vụ lưu video lẻ), 5 lần chạy gần đây, video mới lưu (bấm để xem ngay trong Kho) và lối tắt tới mọi công cụ.
 
-Giao diện mặc định **tối**; bấm nút mặt trăng/mặt trời ở thanh bên để đổi sang sáng (nhớ lựa chọn). Thanh bên có Tổng quan, nhóm Xử lý (Quy trình, Chỉnh sửa) và nhóm Lưu trữ (Kho, Lịch). Tải video, Khám phá và Kênh đã lưu gộp vào **Tổng quan** (trung tâm Thu thập): bốn trang này có chung một thanh mục con ở đầu trang và cùng sáng mục Tổng quan ở thanh bên.
+Giao diện mặc định **tối**; bấm nút mặt trăng/mặt trời ở thanh bên để đổi sang sáng (nhớ lựa chọn). Thanh bên có Tổng quan, nhóm Thu thập (Tải video, Khám phá, Kênh đã lưu), nhóm Xử lý (Quy trình, Chỉnh sửa), nhóm Lưu trữ (Kho, Lịch) và Cấu hình (AI dịch); mỗi trang sáng đúng mục của nó.
 
 ## Kho (lưu file video trên máy)
 

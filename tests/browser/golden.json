@@ -1425,7 +1425,7 @@
         "wfr-title",
         "wfr-undo"
       ],
-      "elements": 1202,
+      "elements": 1215,
       "buttons": 74,
       "title": "Quy trình · AutoReup"
     },
@@ -3770,7 +3770,7 @@
         "top-status",
         "top-status-t"
       ],
-      "elements": 523,
+      "elements": 536,
       "buttons": 36,
       "title": "Chỉnh sửa video · AutoReup"
     },
@@ -4366,7 +4366,7 @@
         "top-status-t",
         "typed-confirm"
       ],
-      "elements": 572,
+      "elements": 585,
       "buttons": 52,
       "title": "Kho · AutoReup"
     },
@@ -4905,7 +4905,7 @@
         "wa-new",
         "wa-warn"
       ],
-      "elements": 340,
+      "elements": 353,
       "buttons": 13,
       "title": "Lịch · AutoReup"
     },
@@ -5430,7 +5430,7 @@
         "top-status",
         "top-status-t"
       ],
-      "elements": 277,
+      "elements": 290,
       "buttons": 19,
       "title": "AI dịch · AutoReup"
     }
