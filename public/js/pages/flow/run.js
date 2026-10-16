@@ -188,7 +188,9 @@ async function wfRunOne(src) {
     if (step >= WF_STEP.TRANSLATE && jid) {
       wfEndNote(jid, e.message, await wfShowPartial(jid));
     } else {
-      wfStep(step, "error", "");
+      const lis = [...$("wf-steps").children];
+      lis.forEach((li, i) => { if (i !== step && li.dataset.state === "run") wfStep(i, "pending", ""); });   // không để bước khác quay mãi
+      wfStep(step, "error", e.message);   // lý do hiện ngay dưới tên bước lỗi
       setWfError(e.message);
     }
     return { ok: false, error: e.message, jobId: jid };
@@ -208,7 +210,7 @@ async function wfRunOne(src) {
 function wfEndNote(id, msg, js) {
   const paused = msg === "Đã tạm dừng", cancelled = msg === "Đã huỷ";
   const at = wf.dubStep || WF_STEP.TRANSLATE;          // bước con của lồng tiếng đang dở
-  if (paused || cancelled) wfStep(at, "pending", msg); else wfStep(at, "error", "");
+  if (paused || cancelled) wfStep(at, "pending", msg); else wfStep(at, "error", msg);
   setWfError(paused || cancelled ? "" : msg);
   const hasLangs = !!(wf.result && wf.result.result && wf.result.result.langs.length);
   const canResume = !!(js && js.can_resume);
