@@ -1538,3 +1538,10 @@ dialog.confirm-dlg::backdrop { background: rgba(0, 0, 0, .6); }
 .kb-list dt { margin: 0; }
 .kb-list dd { margin: 0; color: var(--muted); font-size: 14px; }
 .kb-list kbd { font: 600 12.5px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 2px 8px; border: 1px solid var(--border-strong); border-bottom-width: 2px; border-radius: 6px; background: var(--surface-2); color: var(--text); white-space: nowrap; }
+
+/* Hộp xem video của Kho: so sánh với video gốc, Trước/Sau */
+.lp-compare { margin-top: 12px; }
+.lp-compare-h { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 6px; font-size: 14px; }
+.lp-compare-h .check { margin: 0; font-size: 13px; }
+.lp-nav { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; }
+.lp-nav .hint { margin: 0; }

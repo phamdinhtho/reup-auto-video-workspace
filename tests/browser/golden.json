@@ -3952,6 +3952,7 @@
         "KeyboardLayoutMap",
         "LANG_FLAGS",
         "LANG_NAMES",
+        "LP_DRIFT",
         "LanguageDetector",
         "LanguageModel",
         "LinearAccelerationSensor",
@@ -4195,6 +4196,10 @@
         "loginWaiting",
         "logoEl",
         "lp",
+        "lpComparing",
+        "lpPlayable",
+        "lpSourceOf",
+        "lpSrcVideo",
         "lpVideo",
         "lt",
         "ltDelete",
@@ -4241,6 +4246,7 @@
         "sendToStudio",
         "setBadge",
         "setBtnText",
+        "setCompare",
         "setLibSelected",
         "setTab",
         "setTheme",
@@ -4255,6 +4261,7 @@
         "sortItems",
         "startLogin",
         "stateBadge",
+        "stepPlayer",
         "stopSample",
         "storeSettings",
         "sttReady",
@@ -4272,6 +4279,7 @@
         "translateStyle",
         "translateTexts",
         "typedConfirm",
+        "updateNav",
         "updateSelectBar",
         "updateVoicesFold",
         "visibleItems",
@@ -4345,11 +4353,18 @@
         "lib-view",
         "library-panel",
         "lp-close",
+        "lp-compare",
+        "lp-compare-btn",
         "lp-delete",
         "lp-download",
         "lp-meta",
+        "lp-next",
         "lp-open",
         "lp-platform",
+        "lp-pos",
+        "lp-prev",
+        "lp-src-sound",
+        "lp-src-video",
         "lp-stages",
         "lp-stages-list",
         "lp-stages-note",
@@ -4430,8 +4445,8 @@
         "top-status-t",
         "typed-confirm"
       ],
-      "elements": 606,
-      "buttons": 56,
+      "elements": 617,
+      "buttons": 59,
       "title": "Kho · AutoReup"
     },
     "schedule": {
@@ -7354,6 +7369,42 @@
           "addLinks": true,
           "loadStages": true,
           "rerunStage": true
+        },
+        "errors": []
+      },
+      "player-compare": {
+        "value": {
+          "hasProduct": true,
+          "start": {
+            "btn": true,
+            "compareHidden": true,
+            "pressed": "false"
+          },
+          "on": {
+            "shown": true,
+            "src": "/api/library/it02/file",
+            "muted": true,
+            "label": "Ẩn video gốc"
+          },
+          "sound": {
+            "srcMuted": false,
+            "mainMuted": true
+          },
+          "off": {
+            "hidden": true,
+            "src": null,
+            "mainMuted": false
+          },
+          "nav": {
+            "pos": "1/1",
+            "prev": true,
+            "next": true
+          },
+          "afterNext": "same",
+          "plain": {
+            "btnHidden": true,
+            "nav": "1/5"
+          }
         },
         "errors": []
       },

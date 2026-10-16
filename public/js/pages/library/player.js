@@ -46,20 +46,94 @@ function openPlayer(i) {
   else open.removeAttribute("href");
   if (i.platform) player.dataset.platform = i.platform.toLowerCase();
   else delete player.dataset.platform;
+  setCompare(false);
+  const src = lpSourceOf(i);
+  $("lp-compare-btn").hidden = !src;
   lpVideo.src = `/api/library/${i.id}/file`;
-  player.showModal();
+  if (!player.open) player.showModal();            // đang mở (chuyển video bằng Trước/Sau) thì chỉ đổi nguồn
   lpVideo.play().catch(() => {});
   loadStages(i);
+  updateNav();
 }
 
 function closePlayer() {
   lpVideo.pause();
   lpVideo.removeAttribute("src");
   lpVideo.load();
+  setCompare(false);
   lp.item = null;
   if (player.open) player.close();
 }
 $("lp-close").addEventListener("click", closePlayer);
-player.addEventListener("close", () => { lpVideo.pause(); lpVideo.removeAttribute("src"); lp.item = null; });
+player.addEventListener("close", () => { lpVideo.pause(); lpVideo.removeAttribute("src"); setCompare(false); lp.item = null; });
+
+/* ----- So sánh thành phẩm với video gốc: hai video cùng phát/tạm dừng/tua; mặc định tắt tiếng bản gốc ----- */
+const lpSrcVideo = $("lp-src-video");
+webSafeVideo(lpSrcVideo);
+const LP_DRIFT = 0.5;                              // giây lệch tối đa giữa hai video trước khi kéo về cùng chỗ
+
+// Video gốc của một thành phẩm nếu còn file trong Kho (thành phẩm của quy trình có source_id)
+function lpSourceOf(i) {
+  if (!i || !i.source_id) return null;
+  const s = lib.items.find((x) => x.id === i.source_id);
+  return s && !s.missing ? s : null;
+}
+
+function setCompare(on) {
+  const box = $("lp-compare");
+  box.hidden = !on;
+  $("lp-compare-btn").setAttribute("aria-pressed", String(on));
+  $("lp-compare-btn").textContent = on ? "Ẩn video gốc" : "So sánh với video gốc";
+  $("lp-src-sound").checked = false;
+  lpVideo.muted = false;
+  lpSrcVideo.muted = true;
+  if (on && lp.item) {
+    const s = lpSourceOf(lp.item);
+    if (!s) return setCompare(false);
+    lpSrcVideo.src = `/api/library/${s.id}/file`;
+    lpSrcVideo.currentTime = lpVideo.currentTime || 0;
+    if (!lpVideo.paused) lpSrcVideo.play().catch(() => {});
+  } else {
+    lpSrcVideo.pause();
+    lpSrcVideo.removeAttribute("src");
+    lpSrcVideo.load();
+  }
+}
+$("lp-compare-btn").addEventListener("click", () => setCompare($("lp-compare").hidden));
+$("lp-src-sound").addEventListener("change", () => {
+  const src = $("lp-src-sound").checked;
+  lpSrcVideo.muted = !src;
+  lpVideo.muted = src;
+});
+const lpComparing = () => !$("lp-compare").hidden;
+lpVideo.addEventListener("play", () => { if (lpComparing()) { lpSrcVideo.currentTime = lpVideo.currentTime; lpSrcVideo.play().catch(() => {}); } });
+lpVideo.addEventListener("pause", () => { if (lpComparing()) lpSrcVideo.pause(); });
+lpVideo.addEventListener("seeked", () => { if (lpComparing()) lpSrcVideo.currentTime = lpVideo.currentTime; });
+lpVideo.addEventListener("ratechange", () => { if (lpComparing()) lpSrcVideo.playbackRate = lpVideo.playbackRate; });
+lpVideo.addEventListener("timeupdate", () => {
+  if (lpComparing() && !lpVideo.paused && Math.abs(lpSrcVideo.currentTime - lpVideo.currentTime) > LP_DRIFT) lpSrcVideo.currentTime = lpVideo.currentTime;
+});
+
+/* ----- Duyệt nhanh: Trước / Sau theo danh sách đang hiện (phím [ và ]) ----- */
+function lpPlayable() { return visibleItems().filter((x) => !x.missing && !x.archived); }
+function updateNav() {
+  const list = lpPlayable();
+  const at = lp.item ? list.findIndex((x) => x.id === lp.item.id) : -1;
+  $("lp-prev").disabled = at <= 0;
+  $("lp-next").disabled = at < 0 || at >= list.length - 1;
+  $("lp-pos").textContent = at >= 0 ? `${at + 1}/${list.length}` : "";
+}
+function stepPlayer(d) {
+  const list = lpPlayable();
+  const at = lp.item ? list.findIndex((x) => x.id === lp.item.id) : -1;
+  const next = list[at + d];
+  if (at >= 0 && next) openPlayer(next);
+}
+$("lp-prev").addEventListener("click", () => stepPlayer(-1));
+$("lp-next").addEventListener("click", () => stepPlayer(1));
+player.addEventListener("keydown", (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+  if (e.key === "[") { e.preventDefault(); stepPlayer(-1); } else if (e.key === "]") { e.preventDefault(); stepPlayer(1); }
+});
 $("lp-delete").addEventListener("click", () => { if (lp.item) deleteItem(lp.item); });
 

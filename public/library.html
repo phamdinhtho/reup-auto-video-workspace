@@ -148,6 +148,12 @@
     <div class="dlg-inner">
       <button id="lp-close" class="dlg-close" type="button" aria-label="Đóng">&times;</button>
       <video id="lp-video" class="lp-video" controls playsinline preload="metadata"></video>
+      <div id="lp-compare" class="lp-compare" hidden>
+        <div class="lp-compare-h"><b>Video gốc</b>
+          <label class="check"><input id="lp-src-sound" type="checkbox" autocomplete="off"> Nghe tiếng gốc (tắt tiếng thành phẩm)</label>
+        </div>
+        <video id="lp-src-video" class="lp-video" controls playsinline preload="metadata" muted></video>
+      </div>
       <h3 id="lp-title"></h3>
       <div class="meta">
         <span id="lp-platform" class="badge"></span>
@@ -156,7 +162,13 @@
       <div class="result-actions">
         <a id="lp-download" class="dl">Tải về máy</a>
         <a id="lp-open" class="btn secondary" target="_blank" rel="noopener noreferrer">Mở link gốc</a>
+        <button id="lp-compare-btn" class="btn secondary" type="button" aria-pressed="false" hidden>So sánh với video gốc</button>
         <button id="lp-delete" class="btn secondary" type="button">Xoá khỏi kho</button>
+      </div>
+      <div class="lp-nav">
+        <button id="lp-prev" class="btn secondary small" type="button" title="Video trước trong danh sách (phím [)">‹ Trước</button>
+        <span id="lp-pos" class="hint"></span>
+        <button id="lp-next" class="btn secondary small" type="button" title="Video sau trong danh sách (phím ])">Sau ›</button>
       </div>
       <section id="lp-stages" class="lp-stages" hidden>
         <h4>Các bước xử lý</h4>

@@ -776,6 +776,7 @@ def public_item(item: dict) -> dict:
         "has_srt": bool(_srt_path(item)),
         "profile_id": item.get("profile_id"),
         "product": (item.get("product") or {}).get("workflow") or None,   # thành phẩm của một quy trình theo lịch (tên quy trình)
+        "source_id": (item.get("product") or {}).get("source_id") or None,   # mã video gốc của thành phẩm (để xem so sánh)
     }
 
 

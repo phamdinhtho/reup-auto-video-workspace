@@ -477,6 +477,21 @@ const library = {
         'renderLibrary','buildCard','studioBadge','sendToStudio','loadStudioPick','itemDownloadHref','downloadItem','deleteItem','openPlayer','closePlayer',
         'updateSelectBar','setLibSelected','mediaToolPost','clearLibSelection','parseLinks','addResultRow','addLinks','loadStages','rerunStage'];
         const out = {}; for (const n of names) out[n] = exists(n); return out;`)],
+    // Hộp xem video: so sánh thành phẩm với video gốc, Trước/Sau (pages/library/player.js)
+    ["player-compare", libRun(`const out = {}; setTab('product'); await wait(100);
+        const prod = lib.items.find((i) => i.source_id && !i.missing); out.hasProduct = !!prod; if (!prod) return out;
+        openPlayer(prod); await wait(300);
+        out.start = { btn: !$('lp-compare-btn').hidden, compareHidden: $('lp-compare').hidden, pressed: $('lp-compare-btn').getAttribute('aria-pressed') };
+        $('lp-compare-btn').click(); await wait(100);
+        out.on = { shown: !$('lp-compare').hidden, src: lpSrcVideo.getAttribute('src'), muted: lpSrcVideo.muted, label: $('lp-compare-btn').textContent };
+        $('lp-src-sound').click(); out.sound = { srcMuted: lpSrcVideo.muted, mainMuted: lpVideo.muted };
+        $('lp-compare-btn').click(); out.off = { hidden: $('lp-compare').hidden, src: lpSrcVideo.getAttribute('src'), mainMuted: lpVideo.muted };
+        out.nav = { pos: $('lp-pos').textContent, prev: $('lp-prev').disabled, next: $('lp-next').disabled };
+        stepPlayer(1); await wait(100); out.afterNext = lp.item && lp.item.id === prod.id ? 'same' : 'moved';
+        closePlayer(); setTab('source'); await wait(100);
+        const plain = lib.items.find((i) => !i.source_id && !i.missing); openPlayer(plain); await wait(200);
+        out.plain = { btnHidden: $('lp-compare-btn').hidden, nav: $('lp-pos').textContent }; closePlayer();
+        return out;`)],
     // Gợi ý dọn video gốc (pages/library/cleanup.js). Để cuối vì bước dọn thật đổi dữ liệu Kho mẫu.
     ["cleanup", libRun(`const out = {}; const rows = () => all('#lib-clean-list .lib-clean-row').map((r) => r.textContent.split(/ +/).join(' ').trim());
         tabBtn('files').click(); await wait(400);
