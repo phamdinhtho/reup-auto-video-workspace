@@ -98,6 +98,11 @@
                 <div class="pbar-track"><div class="pbar-fill"></div></div>
                 <div class="pbar-label hint" aria-live="polite"></div>
               </div>
+              <ol id="wf-preflight" class="wf-steps wf-preflight" aria-label="Kiểm tra kết nối công cụ AI" hidden>
+                <li data-tool="deepseek"><span class="wf-dot"></span><div><b>DeepSeek</b><small></small></div></li>
+                <li data-tool="gemini"><span class="wf-dot"></span><div><b>Gemini</b><small></small></div></li>
+                <li data-tool="meta"><span class="wf-dot"></span><div><b>Meta AI</b><small></small></div></li>
+              </ol>
               <ol id="wf-steps" class="wf-steps" hidden>
                 <li><span class="wf-dot"></span><div><b>Lưu video vào Kho</b><small></small></div></li>
                 <li><span class="wf-dot"></span><div><b>Lấy lời gốc</b><small></small></div></li>
@@ -389,6 +394,7 @@
   <script src="js/pages/flow/estimate.js"></script>
   <script src="js/pages/flow/queue.js"></script>
   <script src="js/pages/flow/queue-popup.js"></script>
+  <script src="js/pages/flow/preflight.js"></script>
   <script src="js/pages/flow/auto.js"></script>
   <script src="js/pages/flow/main.js"></script>
   <script src="js/pages/swap.js"></script>

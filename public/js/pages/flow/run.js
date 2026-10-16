@@ -111,6 +111,7 @@ async function wfRunOne(src) {
   const prog = wfProgress.start("Đang chạy quy trình...");
   let step = 0;
   try {
+    await wfPreflight(() => wf.cancelled);     // bắt buộc: DeepSeek, Gemini, Meta AI đều kết nối được rồi mới chạy
     // 1. Nguồn: mục trong Kho (link thì lưu vào Kho trước, rồi xử lý như mọi mục Kho)
     wfStep(0, "run", src.lib ? "Đang đọc video trong Kho..." : "Đang lưu video vào Kho...");
     const item = src.lib || await librarySaveLink(url, { prog, isCancelled: () => wf.cancelled, onJob: (id) => { wf.saveJobId = id; } });
@@ -188,9 +189,11 @@ async function wfRunOne(src) {
     if (step >= WF_STEP.TRANSLATE && jid) {
       wfEndNote(jid, e.message, await wfShowPartial(jid));
     } else {
-      const lis = [...$("wf-steps").children];
-      lis.forEach((li, i) => { if (i !== step && li.dataset.state === "run") wfStep(i, "pending", ""); });   // không để bước khác quay mãi
-      wfStep(step, "error", e.message);   // lý do hiện ngay dưới tên bước lỗi
+      if (!e.preflight) {     // lỗi kiểm tra kết nối đã hiện ở từng công cụ, không tính là lỗi của bước nào
+        const lis = [...$("wf-steps").children];
+        lis.forEach((li, i) => { if (i !== step && li.dataset.state === "run") wfStep(i, "pending", ""); });   // không để bước khác quay mãi
+        wfStep(step, "error", e.message);   // lý do hiện ngay dưới tên bước lỗi
+      }
       setWfError(e.message);
     }
     return { ok: false, error: e.message, jobId: jid };

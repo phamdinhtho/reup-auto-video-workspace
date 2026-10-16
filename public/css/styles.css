@@ -8491,3 +8491,8 @@ body[data-page="flow"] .wf-center { align-self: start; position: sticky; top: 16
 .wf-pv-facts dt { color: var(--muted); font-size: 11.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
 .wf-pv-facts dd { margin: 1px 0 0; font-size: 13.5px; font-weight: 600; overflow-wrap: anywhere; }
 @media (max-width: 560px) { .wf-pv-card { grid-template-columns: minmax(0, 1fr); } .wf-pv-thumb { width: 100%; } }
+
+/* Quy trình: kiểm tra kết nối bắt buộc DeepSeek, Gemini, Meta AI (pages/flow/preflight.js) */
+.wf-preflight:not([hidden]) { margin: 0; padding: 16px 18px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); }
+.wf-preflight:not([hidden])::before { content: "Kiểm tra kết nối công cụ AI"; display: block; margin-bottom: 12px; font-size: 12px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+.wf-preflight li[data-state="pending"] small { color: var(--muted); }

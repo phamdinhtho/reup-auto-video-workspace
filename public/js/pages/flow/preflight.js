@@ -1,0 +1,69 @@
+// Tab Quy trình: bước kiểm tra kết nối BẮT BUỘC trước khi chạy. Cả ba công cụ AI (DeepSeek, Gemini, Meta AI) phải đăng nhập và
+// kiểm tra thành công (tích xanh) thì quy trình mới bắt đầu; thiếu một cái thì dừng và nói rõ cái nào, vì sao.
+// Kiểm tra từng cái một (mỗi cái mở một cửa sổ trình duyệt riêng, máy yếu không nên mở cùng lúc).
+const WF_PF_TOOLS = [
+  { id: "deepseek", name: "DeepSeek", use: "dịch tên, mô tả và lời thoại", status: "/api/translate/web", test: "/api/translate/web/test" },
+  { id: "gemini", name: "Gemini", use: "tạo ảnh bìa tiếng Việt", status: "/api/thumbnail/gemini", test: "/api/thumbnail/gemini/test" },
+  { id: "meta", name: "Meta AI", use: "lấy lời gốc từ video", status: "/api/meta", test: "/api/meta/test" },
+];
+const WF_PF_FRESH_MS = 10 * 60 * 1000;     // vừa kiểm tra xong thì chạy hàng đợi các video kế tiếp không kiểm tra lại
+
+function wfPfRow(tool) {
+  return $("wf-preflight").querySelector(`[data-tool="${tool.id}"]`);
+}
+
+function wfPfSet(tool, state, text) {
+  const li = wfPfRow(tool);
+  li.dataset.state = state;
+  const sm = li.querySelector("small");
+  sm.textContent = text || "";
+  sm.title = text || "";
+}
+
+async function wfPfCheck(tool) {
+  wfPfSet(tool, "run", "Đang kiểm tra kết nối...");
+  let st;
+  try {
+    const res = await fetch(tool.status);
+    st = await res.json();
+    if (!res.ok) throw new Error();
+  } catch {
+    throw new Error("Không đọc được trạng thái");
+  }
+  if (!st.browser) throw new Error("Không tìm thấy Edge hoặc Chrome trên máy");
+  if (!st.logged_in_at) throw new Error("Chưa đăng nhập, vào trang AI dịch để đăng nhập");
+  // Phiên trình duyệt cũ có thể đã đứt (server tự đóng nó khi lỗi), nên lần đầu hỏng thì thử lại một lần trước khi báo lỗi
+  let last = "Kiểm tra kết nối thất bại";
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const res = await fetch(tool.test, { method: "POST" });
+    const d = await jsonOrEmpty(res);
+    if (res.ok && d.ok !== false) return d;
+    last = typeof d.detail === "string" ? d.detail : last;
+    if (attempt === 0) wfPfSet(tool, "run", "Thử lại lần 2...");
+  }
+  throw new Error(last);
+}
+
+// Trả về khi cả ba đều xanh; ném Error (có cờ preflight) nếu có cái lỗi hoặc người dùng huỷ
+async function wfPreflight(isCancelled) {
+  const box = $("wf-preflight");
+  if (wf.pfAt && Date.now() - wf.pfAt < WF_PF_FRESH_MS) return;
+  box.hidden = false;
+  for (const t of WF_PF_TOOLS) wfPfSet(t, "pending", t.use);
+  const failed = [];
+  for (const t of WF_PF_TOOLS) {
+    if (isCancelled()) throw Object.assign(new Error("Đã huỷ"), { preflight: true });
+    try {
+      const d = await wfPfCheck(t);
+      wfPfSet(t, "done", `Kết nối tốt${d.ms ? ` · ${d.ms} ms` : ""} · ${t.use}`);
+    } catch (e) {
+      wfPfSet(t, "error", e.message);
+      failed.push(`${t.name} (${e.message})`);
+    }
+  }
+  if (failed.length) {
+    wf.pfAt = 0;
+    throw Object.assign(new Error(`Chưa kết nối đủ công cụ AI: ${failed.join("; ")}. Sửa ở trang AI dịch rồi chạy lại.`), { preflight: true });
+  }
+  wf.pfAt = Date.now();
+}
