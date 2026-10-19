@@ -12,6 +12,25 @@ function syncSettingsForm() {
   buildSettingsVoices();
   syncSubStyleForm();
   syncGenreSelects();
+  syncSettingsSummary();
+}
+
+// Dòng tóm tắt ở đầu mỗi mục thu gọn của hộp Cài đặt: nhìn một dòng là biết đã chọn gì mà không phải mở ra.
+// Gọi lại sau mỗi lần lưu cài đặt (saveSettings ở core.js).
+function syncSettingsSummary() {
+  if (!$("set-acc-voice-s")) return;
+  const rate = `${settings.rate > 0 ? "+" : ""}${settings.rate}%`;
+  const who = settings.autoGender ? "Tự nhận dạng" : settings.gender === "Female" ? "Giọng nữ" : "Giọng nam";
+  $("set-acc-voice-s").textContent = `${who} · ${rate}`;
+  const out = [`${settings.langs.length} ngôn ngữ`, settings.render ? "video có tiếng lồng" : "chỉ mp3"];
+  if (settings.srt) out.push(".srt");
+  if (settings.burn) out.push("phụ đề cứng");
+  $("set-acc-out-s").textContent = out.join(" · ");
+  const opt = [...$("set-genre").options].find((o) => o.value === settings.genre);
+  const genreText = settings.genre && opt ? opt.textContent : "Dịch chung";
+  $("set-acc-tr-s").textContent = settings.styleNote ? `${genreText} + ghi chú` : genreText;
+  const st = settings.subStyle;
+  $("set-acc-sub-s").textContent = `${st.font} ${st.size}% · ${{ top: "trên", middle: "giữa", bottom: "dưới" }[st.position] || st.position}`;
 }
 
 async function openSettings() {

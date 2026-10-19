@@ -8513,3 +8513,24 @@ body[data-page="flow"] .wf-center { align-self: start; position: sticky; top: 16
 .wf-preflight:not([hidden]) { margin: 0; padding: 16px 18px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); }
 .wf-preflight:not([hidden])::before { content: "Kiểm tra kết nối công cụ AI"; display: block; margin-bottom: 12px; font-size: 12px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
 .wf-preflight li[data-state="pending"] small { color: var(--muted); }
+
+/* Hộp Cài đặt: các mục thu gọn (dùng lại kiểu .wf-acc), mỗi lúc mở một mục, dòng tóm tắt hiện giá trị đang chọn */
+.set-head + .set-acc {
+  margin-top: 14px;
+}
+
+.set-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-bottom: 14px;
+}
+
+.set-sub {
+  padding-top: 12px;
+  border-top: 1px dashed var(--border);
+}
+
+.set-acc .ai-more {
+  margin: 0;
+}

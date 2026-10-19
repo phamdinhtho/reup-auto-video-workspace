@@ -66,6 +66,7 @@ function storeSettings() {
 function saveSettings() {
   storeSettings();
   applySettings();
+  if (typeof syncSettingsSummary === "function") syncSettingsSummary();    // form.js nạp sau core.js
 }
 // Giọng gửi lên server cho một giới tính ({mã ngôn ngữ: tên giọng}); null khi để server tự chọn giọng mặc định
 function settingsVoices(gender) {
