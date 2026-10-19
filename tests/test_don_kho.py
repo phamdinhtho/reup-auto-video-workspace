@@ -1,4 +1,4 @@
-"""Gợi ý dọn Kho (services/don_kho.py) và dọn file gốc giữ hồ sơ."""
+"""Gợi ý dọn Kho (services/kho_video/don_kho.py) và dọn file gốc giữ hồ sơ."""
 
 import asyncio
 from pathlib import Path
@@ -6,10 +6,10 @@ import tempfile
 import unittest
 from unittest import mock
 
-from backend.routes import library as cac_tuyen_kho
-from backend.schemas import LibraryCleanup
-from backend.services import don_kho
-from backend.services import library as kho
+from backend.routes.kho_video import kho as cac_tuyen_kho
+from backend.mo_hinh import LibraryCleanup
+from backend.services.kho_video import don_kho
+from backend.services.kho_video import kho
 
 DA_XONG = {"status": "done", "job_id": None, "langs": [], "error": None, "at": "2026-10-10T10:00:00", "by": "A", "attempts": 1}
 

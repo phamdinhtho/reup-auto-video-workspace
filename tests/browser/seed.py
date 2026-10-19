@@ -67,14 +67,14 @@ profiles = [
 (DATA / "profiles.json").write_text(json.dumps(profiles, ensure_ascii=False, indent=2), encoding="utf-8")
 
 # Quy trình theo lịch: tạo qua service để đúng hình dạng dữ liệu, rồi cố định mã và thời gian tạo
-from backend.schemas import WorkflowOptions  # noqa: E402
-from backend.services import workflows  # noqa: E402
+from backend.mo_hinh import WorkflowOptions  # noqa: E402
+from backend.services.tu_dong_hoa import quy_trinh
 
-workflows.create(
+quy_trinh.create(
     "Quy trình A", WorkflowOptions(mode="dub", langs=["vi", "en"], gender="Female"), ["YouTube"], 5,
     {"enabled": False, "mode": "interval", "every_hours": 6}, {"profiles": ["pr1"], "limit": 10},
 )
-wfs = json.loads(workflows.WORKFLOWS_FILE.read_text(encoding="utf-8"))
+wfs = json.loads(quy_trinh.WORKFLOWS_FILE.read_text(encoding="utf-8"))
 wfs[0].update(id="wf-test", created_at="2026-10-01T08:00:00")
-workflows.WORKFLOWS_FILE.write_text(json.dumps(wfs, ensure_ascii=False, indent=2), encoding="utf-8")
+quy_trinh.WORKFLOWS_FILE.write_text(json.dumps(wfs, ensure_ascii=False, indent=2), encoding="utf-8")
 print(f"đã tạo dữ liệu mẫu ở {DATA}")

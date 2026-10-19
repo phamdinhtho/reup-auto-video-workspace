@@ -1,5 +1,5 @@
 /* Dải công đoạn của quy trình chuẩn, dùng chung (Tổng quan, Quy trình): tên ngắn, nhãn trạng thái và hàm dựng dải
-   từ danh sách công đoạn server trả về (GET /api/library/{id}/stages). Khoá khớp STAGES ở backend/services/pipeline.py;
+   từ danh sách công đoạn server trả về (GET /api/library/{id}/stages). Khoá khớp STAGES ở backend/services/dung_video/quy_trinh_chuan.py;
    khoá lạ dùng nhãn của server. */
 
 const PIPE_SHORT = {

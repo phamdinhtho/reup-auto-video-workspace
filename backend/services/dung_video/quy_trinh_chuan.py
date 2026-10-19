@@ -1,0 +1,232 @@
+"""Quy trình chuẩn của ClipNest: MỘT danh sách công đoạn có phụ thuộc.
+
+Mọi nơi cần biết "video đi qua những bước nào, bước nào phụ thuộc bước nào, bước nào phải làm lại khi đổi cấu hình"
+đều hỏi ở đây. Thêm một công đoạn = thêm một dòng vào STAGES (khai báo `needs`, `options`, `when`); phần ghi nhận
+trạng thái, tính "cần làm lại" và xoá kết quả dây chuyền không phải sửa ở chỗ khác.
+
+Chữ ký (`sig`) của một công đoạn = băm của (các tuỳ chọn làm đổi kết quả của nó + chữ ký các công đoạn nó cần). Đổi một
+tuỳ chọn thì chữ ký của công đoạn đó và mọi công đoạn phía sau đổi theo, nên "cần làm lại" là so chữ ký đã lưu với
+chữ ký hiện tính, không cần danh sách thủ công. Trạng thái từng công đoạn lưu ở chỉ mục Kho (`item["stages"]`).
+
+Công đoạn không áp dụng với cấu hình hiện tại (`when` trả False, ví dụ không bật chỉnh sửa tự động) có trạng thái
+"off" và được bỏ qua khi tính phụ thuộc: công đoạn phía sau nối thẳng sang công đoạn phía trước của nó.
+"""
+
+from dataclasses import dataclass
+import hashlib
+import json
+import time
+from typing import Callable
+
+from backend.services.kho_video import kho as lib
+
+
+# Trạng thái công đoạn của một video theo cấu hình hiện tại
+DONE, STALE, PENDING, RUNNING, FAILED, OFF = "done", "stale", "pending", "running", "failed", "off"
+# Trạng thái ghi vào chỉ mục (sự kiện đã xảy ra); "stale" luôn được tính lúc đọc chứ không lưu
+RECORDED = ("success", "running", "failed")
+
+
+def _dub(o: dict) -> bool:
+    return o.get("mode", "dub") == "dub"
+
+
+def _original(o: dict) -> bool:
+    return o.get("mode") == "original"
+
+
+def _renders(o: dict) -> bool:
+    return _dub(o) and bool(o.get("render", True))
+
+
+def _makes_video(o: dict) -> bool:
+    return _renders(o) or _original(o)
+
+
+def _edits(o: dict) -> bool:
+    return bool(o.get("auto_edit")) and _makes_video(o)
+
+
+def _saves(o: dict) -> bool:
+    return bool(o.get("save_product", True)) and _makes_video(o)
+
+
+@dataclass(frozen=True)
+class Stage:
+    key: str                                   # mã ổn định, lưu trong chỉ mục: không đổi tên sau khi đã dùng
+    label: str                                 # tên hiển thị
+    needs: tuple = ()                          # công đoạn phải xong trước
+    options: tuple = ()                        # khoá tuỳ chọn quy trình làm đổi kết quả của công đoạn này
+    when: Callable[[dict], bool] = lambda o: True   # công đoạn có áp dụng với tuỳ chọn này không
+    optional: bool = False                     # bật riêng theo quy trình: video xong mà chưa từng ghi nhận thì coi là không dùng
+
+
+# Thứ tự trong danh sách cũng là thứ tự chạy (mỗi công đoạn chỉ cần công đoạn đứng trước nó).
+STAGES = (
+    Stage("download", "Tải về Kho"),
+    Stage("transcript", "Lời gốc (phụ đề / nhận dạng giọng)", ("download",), ("src_lang",), _dub),
+    Stage("translate", "Dịch", ("transcript",), ("langs", "genre", "style_note"), _dub),
+    Stage("voice", "Lồng tiếng và trộn âm", ("translate",),
+          ("langs", "gender", "voices", "rate", "orig_volume", "duck", "vi_keep", "vi_default"), _dub),   # kết quả: .voice/
+    Stage("render", "Dựng video", ("voice",), ("burn_subs", "sub_style", "hard_subs", "hard_sub_lang", "cover"), _renders),
+    Stage("edit", "Chỉnh sửa tự động", ("render", "download"), ("auto_edit",), _edits, optional=True),
+    Stage("qc", "Kiểm tra thành phẩm", ("render", "edit"), (), _renders),
+    Stage("cover", "Ảnh bìa tiếng Việt", ("download",), ("thumb_vi",),
+          lambda o: bool(o.get("thumb_vi")) and _saves(o), optional=True),
+    Stage("publish", "Gửi sang Studio", ("qc", "edit", "cover"), ("studio",),
+          lambda o: bool(o.get("studio")) and _saves(o), optional=True),
+)
+
+BY_KEY = {s.key: s for s in STAGES}
+
+
+def _check_graph() -> None:
+    """Danh sách phải sắp theo thứ tự phụ thuộc và không trùng mã (lỗi khai báo thì báo ngay lúc import)."""
+    seen: set = set()
+    for s in STAGES:
+        if s.key in seen:
+            raise ValueError(f"Trùng mã công đoạn: {s.key}")
+        missing = [n for n in s.needs if n not in seen]
+        if missing:
+            raise ValueError(f"Công đoạn {s.key} cần {missing} nhưng chúng chưa đứng trước nó")
+        seen.add(s.key)
+
+
+_check_graph()
+
+
+# ---------------------------------------------------------------- đồ thị
+def enabled(options: dict) -> list:
+    """Các công đoạn áp dụng với cấu hình này, theo thứ tự chạy."""
+    return [s for s in STAGES if s.when(options)]
+
+
+def ancestors(key: str) -> set:
+    """Mọi công đoạn mà `key` phụ thuộc (trực tiếp hay gián tiếp), tính trên đồ thị đầy đủ."""
+    out: set = set()
+    for n in BY_KEY[key].needs:
+        out.add(n)
+        out |= ancestors(n)
+    return out
+
+
+def deps(key: str, options: dict) -> list:
+    """Công đoạn đứng ngay trước `key` theo cấu hình: công đoạn bị tắt được bỏ qua và thay bằng phụ thuộc của nó;
+    công đoạn đã nằm sau một công đoạn khác trong danh sách thì bỏ (chỉ giữ phụ thuộc trực tiếp, không thừa)."""
+    out: list = []
+
+    def walk(k: str) -> None:
+        for n in BY_KEY[k].needs:
+            if BY_KEY[n].when(options):
+                if n not in out:
+                    out.append(n)
+            else:
+                walk(n)
+    walk(key)
+    return [d for d in out if not any(d in ancestors(o) for o in out if o != d)]
+
+
+def descendants(key: str) -> list:
+    """`key` và mọi công đoạn phụ thuộc vào nó (trực tiếp hay gián tiếp), theo thứ tự chạy; tính trên đồ thị đầy đủ."""
+    hit = {key}
+    for s in STAGES:
+        if any(n in hit for n in s.needs):
+            hit.add(s.key)
+    return [s.key for s in STAGES if s.key in hit]
+
+
+# ---------------------------------------------------------------- chữ ký
+def signatures(item: dict, options: dict) -> dict:
+    """{mã công đoạn: chữ ký} của các công đoạn áp dụng. Công đoạn tải về ký theo chính mục Kho (mã và dung lượng)."""
+    sigs: dict = {}
+    for s in enabled(options):
+        if s.key == "download":
+            own = {"id": item.get("id"), "size": item.get("size")}
+        else:
+            own = {k: options.get(k) for k in s.options}
+        payload = {"k": s.key, "o": own, "up": [sigs[d] for d in deps(s.key, options) if d in sigs]}
+        raw = json.dumps(payload, sort_keys=True, ensure_ascii=False, default=str)
+        sigs[s.key] = hashlib.sha1(raw.encode("utf-8")).hexdigest()[:12]
+    return sigs
+
+
+# ---------------------------------------------------------------- trạng thái
+def now_iso() -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime())
+
+
+def make_record(status: str, sig: str | None = None, error: str | None = None, job_id: str | None = None) -> dict:
+    return {"status": status, "sig": sig, "at": now_iso(), "error": (error or "")[:300] or None, "job_id": job_id}
+
+
+def record(item_id: str, entries: dict) -> bool:
+    """Ghi trạng thái nhiều công đoạn của một mục trong một lần (một lần ghi chỉ mục). entries: {mã: make_record(...)};
+    giá trị None xoá bản ghi của công đoạn đó."""
+    bad = [k for k in entries if k not in BY_KEY]
+    if bad:
+        raise KeyError(f"Công đoạn không có trong quy trình chuẩn: {bad}")
+
+    def apply(stages: dict) -> None:
+        for k, rec in entries.items():
+            if rec is None:
+                stages.pop(k, None)
+            else:
+                stages[k] = rec
+    return lib.update_stages(item_id, apply)
+
+
+def describe(item: dict, options: dict | None = None) -> list:
+    """Danh sách công đoạn kèm trạng thái cho giao diện. Không truyền `options` thì chỉ báo điều đã ghi nhận
+    (không biết "cần làm lại"); có `options` thì tính đủ done / stale / pending / off."""
+    recorded = item.get("stages") if isinstance(item.get("stages"), dict) else {}
+    sigs = signatures(item, options) if options is not None else {}
+    # Không biết cấu hình (chạy tay): video đã xong mà công đoạn tuỳ chọn chưa từng được ghi nhận thì là không dùng,
+    # nếu không thanh tiến độ kẹt ở 6/9 dù video đã "Hoàn thành".
+    finished = options is None and (item.get("flow") or {}).get("status") == "done"
+    state: dict = {}
+    out = []
+    for s in STAGES:
+        rec = recorded.get(s.key) or {}
+        if options is not None and not s.when(options):
+            st = OFF
+        elif s.key == "download":                          # mục đã nằm trong Kho thì chắc chắn đã tải về
+            st = DONE
+        elif rec.get("status") == "running":
+            st = RUNNING
+        elif rec.get("status") == "failed":
+            st = FAILED
+        elif rec.get("status") == "success":
+            if options is None:
+                st = DONE
+            else:
+                upstream_ok = all(state.get(d) == DONE for d in deps(s.key, options))
+                st = DONE if rec.get("sig") == sigs.get(s.key) and upstream_ok else STALE
+        elif finished and s.optional:
+            st = OFF
+        else:
+            st = PENDING
+        state[s.key] = st
+        out.append({"key": s.key, "label": s.label, "state": st, "needs": list(s.needs),
+                    "at": rec.get("at"), "error": rec.get("error"), "job_id": rec.get("job_id")})
+    return out
+
+
+def next_runs(item: dict, options: dict) -> list:
+    """Mã các công đoạn cần chạy (chưa xong, lỗi hoặc cần làm lại) theo cấu hình, theo thứ tự chạy."""
+    return [d["key"] for d in describe(item, options) if d["state"] in (PENDING, STALE, FAILED)]
+
+
+def invalidate(item_id: str, key: str) -> list:
+    """Bắt công đoạn `key` và mọi công đoạn phía sau phải làm lại: xoá bản ghi và các kết quả đã lưu của chúng
+    (lời gốc, bản dịch). Trả danh sách mã đã xoá. Việc chạy lại do quy trình (chạy tay hay theo lịch) tự nhặt."""
+    if key not in BY_KEY:
+        raise KeyError(f"Công đoạn không có trong quy trình chuẩn: {key}")
+    dropped = descendants(key)
+    if "transcript" in dropped:
+        lib.clear_cues(item_id)
+    if "translate" in dropped:
+        lib.clear_translations(item_id)
+    if "voice" in dropped:
+        lib.clear_voice(item_id)
+    record(item_id, {k: None for k in dropped})
+    return dropped

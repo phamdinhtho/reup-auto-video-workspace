@@ -1,6 +1,6 @@
 // Trang Kho: gửi thành phẩm sang Studio (nhãn trạng thái, nút gửi tay, chọn page, đồng bộ).
 // Huy hiệu "đã gửi sang Studio": chờ duyệt (vàng), đăng một phần, đã đăng đủ, lỗi
-const STUDIO_AUTO_MAX = 3;   // khớp AUTO_MAX_RETRIES ở backend/services/studio.py
+const STUDIO_AUTO_MAX = 3;   // khớp AUTO_MAX_RETRIES ở backend/services/tu_dong_hoa/gui_studio.py
 
 // Ghi chú về việc tự gửi lại một mục lỗi (backend tự thử lại, tối đa STUDIO_AUTO_MAX lần, giãn dần)
 function studioRetryNote(p) {

@@ -4,33 +4,33 @@ import threading
 
 from fastapi import FastAPI
 
-from backend.routes.tac_vu_nen import bo_dinh_tuyen as tac_vu_nen_bo_dinh_tuyen
-from backend.routes.phan_tich import bo_dinh_tuyen as phan_tich_bo_dinh_tuyen
-from backend.routes.chu_y import bo_dinh_tuyen as chu_y_bo_dinh_tuyen
-from backend.routes.sao_luu import bo_dinh_tuyen as sao_luu_bo_dinh_tuyen
-from backend.routes.quan_ly_cookie import bo_dinh_tuyen as quan_ly_cookie_bo_dinh_tuyen
-from backend.routes.kham_pha import bo_dinh_tuyen as kham_pha_bo_dinh_tuyen
-from backend.routes.tai_qua_may_chu import bo_dinh_tuyen as tai_qua_may_chu_bo_dinh_tuyen
-from backend.routes.long_tieng import bo_dinh_tuyen as long_tieng_bo_dinh_tuyen
-from backend.routes.edit import router as edit_router
-from backend.routes.nhat_ky_loi import bo_dinh_tuyen as nhat_ky_loi_bo_dinh_tuyen
-from backend.routes.quan_ly_tac_vu import bo_dinh_tuyen as quan_ly_tac_vu_bo_dinh_tuyen
-from backend.routes.library import router as library_router
-from backend.routes.profiles import router as profiles_router
-from backend.routes.lich import bo_dinh_tuyen as lich_bo_dinh_tuyen
-from backend.routes.tich_hop_snapwc import bo_dinh_tuyen as tich_hop_snapwc_bo_dinh_tuyen
-from backend.routes.tich_hop_studio import bo_dinh_tuyen as tich_hop_studio_bo_dinh_tuyen
-from backend.routes.nhan_dang_giong_noi import bo_dinh_tuyen as nhan_dang_giong_noi_bo_dinh_tuyen
-from backend.routes.lay_phu_de import bo_dinh_tuyen as phu_de_bo_dinh_tuyen
-from backend.routes.quan_ly_ai import bo_dinh_tuyen as quan_ly_ai_bo_dinh_tuyen
-from backend.routes.quy_trinh_theo_lich import bo_dinh_tuyen as quy_trinh_theo_lich_bo_dinh_tuyen
-from backend.services.dub import reconcile_library_flow
-from backend.services.library import backfill_sizes
-from backend.services.di_chuyen_du_lieu import doi_ten_nhom_thanh_pham
-from backend.services.platform_login import start_auto_refresh as start_login_refresh
-from backend.services.schedule import start_scheduler
-from backend.services.studio import start_auto_sync as start_studio_sync
-from backend.services.workflows import start_scheduler as start_workflows
+from backend.routes.he_thong.tac_vu_nen import bo_dinh_tuyen as tac_vu_nen_bo_dinh_tuyen
+from backend.routes.tai_ve.phan_tich import bo_dinh_tuyen as phan_tich_bo_dinh_tuyen
+from backend.routes.he_thong.chu_y import bo_dinh_tuyen as chu_y_bo_dinh_tuyen
+from backend.routes.he_thong.sao_luu import bo_dinh_tuyen as sao_luu_bo_dinh_tuyen
+from backend.routes.tai_ve.quan_ly_cookie import bo_dinh_tuyen as quan_ly_cookie_bo_dinh_tuyen
+from backend.routes.tai_ve.kham_pha import bo_dinh_tuyen as kham_pha_bo_dinh_tuyen
+from backend.routes.tai_ve.tai_qua_may_chu import bo_dinh_tuyen as tai_qua_may_chu_bo_dinh_tuyen
+from backend.routes.giong_noi.long_tieng import bo_dinh_tuyen as long_tieng_bo_dinh_tuyen
+from backend.routes.dung_video.chinh_sua import router as edit_router
+from backend.routes.he_thong.nhat_ky_loi import bo_dinh_tuyen as nhat_ky_loi_bo_dinh_tuyen
+from backend.routes.he_thong.quan_ly_tac_vu import bo_dinh_tuyen as quan_ly_tac_vu_bo_dinh_tuyen
+from backend.routes.kho_video.kho import router as library_router
+from backend.routes.kho_video.kenh import router as profiles_router
+from backend.routes.tu_dong_hoa.lich import bo_dinh_tuyen as lich_bo_dinh_tuyen
+from backend.routes.tai_ve.tich_hop_snapwc import bo_dinh_tuyen as tich_hop_snapwc_bo_dinh_tuyen
+from backend.routes.tu_dong_hoa.tich_hop_studio import bo_dinh_tuyen as tich_hop_studio_bo_dinh_tuyen
+from backend.routes.giong_noi.nhan_dang_giong_noi import bo_dinh_tuyen as nhan_dang_giong_noi_bo_dinh_tuyen
+from backend.routes.phu_de.lay_phu_de import bo_dinh_tuyen as phu_de_bo_dinh_tuyen
+from backend.routes.ai.quan_ly_ai import bo_dinh_tuyen as quan_ly_ai_bo_dinh_tuyen
+from backend.routes.tu_dong_hoa.quy_trinh_theo_lich import bo_dinh_tuyen as quy_trinh_theo_lich_bo_dinh_tuyen
+from backend.services.giong_noi.long_tieng import reconcile_library_flow
+from backend.services.kho_video.kho import backfill_sizes
+from backend.services.he_thong.di_chuyen_du_lieu import doi_ten_nhom_thanh_pham
+from backend.services.tai_ve.dang_nhap_nen_tang import start_auto_refresh as start_login_refresh
+from backend.services.tu_dong_hoa.lich import start_scheduler
+from backend.services.tu_dong_hoa.gui_studio import start_auto_sync as start_studio_sync
+from backend.services.tu_dong_hoa.quy_trinh import start_scheduler as start_workflows
 
 
 @asynccontextmanager

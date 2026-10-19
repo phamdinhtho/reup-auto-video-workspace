@@ -46,7 +46,7 @@ Có máy mạnh hơn (hoặc đồng ý dùng dịch vụ đám mây có tính p
 
 ### Ý tưởng mới (16/10/2026, người dùng đề xuất): đưa khung hình cho AI web chat đọc chữ
 
-Thay vì chạy OCR tại máy (nặng với phần cứng cũ), lấy các khung hình có chữ rồi gửi vào MỘT phiên chat trên web (DeepSeek, hoặc Gemini web đã có sẵn cơ chế dán ảnh ở `services/geminiweb.py`) để AI đọc chữ và trả về, giống cách đang dịch bằng `services/webchat.py`. Việc cần kiểm chứng trước khi làm:
+Thay vì chạy OCR tại máy (nặng với phần cứng cũ), lấy các khung hình có chữ rồi gửi vào MỘT phiên chat trên web (DeepSeek, hoặc Gemini web đã có sẵn cơ chế dán ảnh ở `services/ai/gemini_web.py`) để AI đọc chữ và trả về, giống cách đang dịch bằng `services/ai/chat_web.py`. Việc cần kiểm chứng trước khi làm:
 
 - DeepSeek web có nhận ảnh và đọc đúng chữ Trung in trên hình không (`webchat.py` hiện chỉ gửi chữ; cần thêm cách đính ảnh, dựa theo `geminiweb.py` dán ảnh bằng sự kiện `paste`). Gemini web nhận ảnh chắc chắn nhưng đã tốn hạn mức tạo ảnh của tài khoản.
 - Số khung hình: không gửi từng khung. Lấy mẫu khoảng 1 khung/giây ở dải phụ đề (`POST /api/edit/detect-regions` đã dò vùng chữ), bỏ khung trùng chữ, ghép nhiều khung đã cắt vùng chữ thành một ảnh lưới có đánh số rồi hỏi một lần. Mốc thời gian lấy từ chỉ số khung (AI chỉ trả chữ theo số), không nhờ AI đoán giờ.

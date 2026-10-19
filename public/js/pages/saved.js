@@ -669,7 +669,7 @@ savedView.selectable = true;      // ô chọn nhiều video rồi "Lưu đã ch
 
 /* ----- Chọn nhiều video của kênh rồi lưu vào kho (POST /api/library/batch) ----- */
 let selectBusy = false;
-const SELECT_CHUNK = 50;   // khớp BATCH_MAX ở backend/services/library.py
+const SELECT_CHUNK = 50;   // khớp BATCH_MAX ở backend/services/kho_video/kho.py
 
 function selectedRows() { return savedView.rows.filter((r) => r.check && r.check.checked); }
 

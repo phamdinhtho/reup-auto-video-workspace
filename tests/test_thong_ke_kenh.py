@@ -1,8 +1,8 @@
-"""Thống kê kênh đã lưu (services/thong_ke_kenh.py): đếm video trong Kho, mốc quét và trạng thái Lịch."""
+"""Thống kê kênh đã lưu (services/kho_video/thong_ke_kenh.py): đếm video trong Kho, mốc quét và trạng thái Lịch."""
 
 import unittest
 
-from backend.services import thong_ke_kenh
+from backend.services.kho_video import thong_ke_kenh
 
 KENH_BILIBILI = {"id": "p1", "name": "东方", "platform": "Bilibili", "url": "https://space.bilibili.com/1", "crawled_to": 30, "crawl_complete": False,
                  "crawled_at": 1700000000.0}

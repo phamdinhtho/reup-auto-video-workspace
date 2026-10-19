@@ -1,0 +1,177 @@
+"""Thứ tự ưu tiên các trình dịch và công tắc bật/tắt dịch bằng API key (services/ai/dich.py: translator_chain)."""
+
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from fastapi import HTTPException
+
+from backend.services.ai import dich as tr
+from backend.services.ai import chat_web
+
+SECRET = "AIzaSyFAKE-SECRET-VALUE-1234567890"
+
+
+class ChainTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.patches = [
+            mock.patch.object(tr, "AI_FILE", root / "translate.json"),
+            mock.patch.object(chat_web, "CONFIG_FILE", root / "webchat.json"),
+            mock.patch.dict(os.environ, {}, clear=False),
+        ]
+        for p in self.patches:
+            p.start()
+        for name in ("TRANSLATE_API_KEY", "TRANSLATE_MODEL", "TRANSLATE_API_BASE"):
+            os.environ.pop(name, None)
+        tr._ai_error = None
+        tr._translate_cache.clear()
+
+    def tearDown(self):
+        for p in self.patches:
+            p.stop()
+        self.tmp.cleanup()
+        tr._ai_error = None
+
+    def states(self):
+        c = tr.translator_chain()
+        return c["current"], {i["id"]: i for i in c["chain"]}
+
+    def test_order_is_webchat_api_google(self):
+        c = tr.translator_chain()
+        self.assertEqual([i["id"] for i in c["chain"]], ["webchat", "api", "google"])
+
+    def test_nothing_configured_uses_google(self):
+        current, by = self.states()
+        self.assertEqual(current, "google")
+        self.assertEqual(by["google"]["state"], "active")
+        self.assertEqual(by["api"]["state"], "off")
+        self.assertIn("Chưa có key", by["api"]["note"])
+        self.assertEqual(by["webchat"]["state"], "off")
+        self.assertIn("Chưa đăng nhập", by["webchat"]["note"])
+
+    def test_gemini_key_is_the_active_translator(self):
+        tr.add_ai_key("gemini", SECRET, "gemini-2.5-flash", None, None)
+        current, by = self.states()
+        self.assertEqual(current, "api")
+        self.assertEqual(by["api"]["state"], "active")
+        self.assertIn("Google AI Studio (Gemini)", by["api"]["label"])
+        self.assertIn("gemini-2.5-flash", by["api"]["label"])
+        self.assertEqual(by["api"]["switch"], {"on": True, "can": True})
+        self.assertEqual(by["google"]["state"], "ready")
+
+    def test_switch_off_keeps_key_but_stops_using_it(self):
+        tr.add_ai_key("gemini", SECRET, "gemini-2.5-flash", None, None)
+        status = tr.set_api_enabled(False)
+        self.assertFalse(status["enabled"])
+        self.assertEqual(len(status["keys"]), 1)           # key vẫn còn
+        self.assertIsNone(tr._ai_config())
+        current, by = self.states()
+        self.assertEqual(current, "google")
+        self.assertEqual(by["api"]["state"], "off")
+        self.assertIn("Đã tắt", by["api"]["note"])
+        self.assertEqual(by["api"]["switch"], {"on": False, "can": True})
+
+        # dịch thật: không gọi API, rơi xuống Google
+        with mock.patch.object(tr, "_translate_ai") as ai, \
+                mock.patch.object(tr, "_translate_one", return_value={"text": "Google", "src": "en"}):
+            out = tr.translate_texts(["Hello"], "vi")
+        ai.assert_not_called()
+        self.assertEqual(out[0]["text"], "Google")
+
+    def test_switch_back_on(self):
+        tr.add_ai_key("gemini", SECRET, "m", None, None)
+        tr.set_api_enabled(False)
+        tr.set_api_enabled(True)
+        self.assertEqual(tr.translator_chain()["current"], "api")
+        with mock.patch.object(tr, "_translate_ai", return_value=[{"text": "Từ Gemini", "src": "en"}]) as ai:
+            out = tr.translate_texts(["Hello"], "vi")
+        ai.assert_called_once()
+        self.assertEqual(out[0]["text"], "Từ Gemini")
+
+    def test_report_names_the_translator_actually_used(self):
+        tr.add_ai_key("gemini", SECRET, "gemini-2.5-flash", None, None)
+        tr._translate_cache.clear()
+        self.assertIn("gemini-2.5-flash", tr.translate_status()["current_name"])
+        rep: dict = {}
+        with mock.patch.object(tr, "_translate_ai", return_value=[{"text": "Từ Gemini", "src": "en"}]):
+            tr.translate_texts(["Hello report"], "vi", report=rep)
+        self.assertEqual(rep["engine"], "api")
+        self.assertNotIn("fallback", rep)
+        again: dict = {}
+        tr.translate_texts(["Hello report"], "vi", report=again)         # đã nhớ trong bộ nhớ: không gọi trình dịch nào
+        self.assertEqual(again["engine"], "cache")
+
+    def test_report_marks_fallback_to_google_when_ai_fails(self):
+        tr.add_ai_key("gemini", SECRET, "gemini-2.5-flash", None, None)
+        tr._translate_cache.clear()
+        rep: dict = {}
+        with mock.patch.object(tr, "_translate_ai", side_effect=RuntimeError("boom")), \
+                mock.patch.object(tr, "_translate_one", return_value={"text": "Google", "src": "en"}):
+            out = tr.translate_texts(["Hello fallback"], "vi", report=rep)
+        self.assertEqual(out[0]["text"], "Google")
+        self.assertEqual(rep["engine"], "api")                           # trình dịch đã THỬ
+        self.assertTrue(rep["fallback"])
+        self.assertTrue(rep["error"])
+
+    def test_switch_survives_adding_and_activating_keys(self):
+        a = tr.add_ai_key("gemini", SECRET, "m", None, None)["keys"][0]["id"]
+        tr.set_api_enabled(False)
+        s = tr.add_ai_key("openai", "sk-x", "gpt-4o-mini", None, None)
+        self.assertFalse(s["enabled"])
+        self.assertFalse(tr.activate_ai_key(a)["enabled"])
+        self.assertFalse(json.loads(tr.AI_FILE.read_text(encoding="utf-8"))["enabled"])
+
+    def test_old_file_without_flag_is_enabled(self):
+        tr.AI_FILE.write_text(json.dumps({"provider": "gemini", "api_key": SECRET, "model": "m", "base": ""}))
+        self.assertTrue(tr.ai_keys_status()["enabled"])
+        self.assertEqual(tr.translator_chain()["current"], "api")
+
+    def test_cannot_switch_without_any_key(self):
+        with self.assertRaises(HTTPException) as cm:
+            tr.set_api_enabled(False)
+        self.assertEqual(cm.exception.status_code, 409)
+
+    def test_switch_applies_to_env_key_too(self):
+        os.environ["TRANSLATE_API_KEY"] = "sk-env"
+        os.environ["TRANSLATE_MODEL"] = "gpt-4o-mini"
+        self.assertEqual(tr.translator_chain()["current"], "api")
+        tr.set_api_enabled(False)
+        self.assertEqual(tr.translator_chain()["current"], "google")
+
+    def test_deepseek_web_outranks_api_key(self):
+        tr.add_ai_key("gemini", SECRET, "m", None, None)
+        with mock.patch.object(chat_web, "enabled", return_value=True):
+            current, by = self.states()
+        self.assertEqual(current, "webchat")
+        self.assertEqual(by["webchat"]["state"], "active")
+        self.assertEqual(by["api"]["state"], "ready")     # sẵn sàng nhưng đang nhường
+
+    def test_claude_cli_is_gone_from_the_chain(self):
+        self.assertNotIn("claude-cli", [i["id"] for i in tr.translator_chain()["chain"]])
+        self.assertFalse(hasattr(tr, "_claude_cli"))
+        self.assertFalse(hasattr(tr, "_translate_claude"))
+        tr.add_ai_key("gemini", SECRET, "m", None, None)
+        self.assertEqual(tr.translator_chain()["current"], "api")
+
+    def test_last_error_is_attached_to_the_active_translator_only(self):
+        tr.add_ai_key("gemini", SECRET, "m", None, None)
+        tr._ai_error = "Đã hết hạn mức hoặc gọi quá nhanh, thử lại sau."
+        _, by = self.states()
+        self.assertIn("hạn mức", by["api"]["error"])
+        self.assertNotIn("error", by["google"])
+
+    def test_status_endpoint_payload_has_chain_and_no_secret(self):
+        tr.add_ai_key("gemini", SECRET, "m", None, None)
+        text = json.dumps(tr.translate_status(), ensure_ascii=False)
+        self.assertIn('"current": "api"', text)
+        self.assertNotIn(SECRET, text)
+
+
+if __name__ == "__main__":
+    unittest.main()

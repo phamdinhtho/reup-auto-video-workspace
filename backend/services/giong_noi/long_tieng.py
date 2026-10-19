@@ -1,0 +1,1060 @@
+"""Lồng tiếng đa ngôn ngữ: dịch, giọng đọc edge-tts, khớp thời lượng và ghép luồng tiếng."""
+
+import array
+import asyncio
+from concurrent.futures import ThreadPoolExecutor, as_completed
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import threading
+import time
+import wave
+import zipfile
+
+from backend.mo_hinh import DubJob, EditJob, EditLogo, EditRegion, EditSource, SubStyle
+from backend.services.phu_de import dot_phu_de
+from backend.services.dung_video.bien_tap import FRAME_SIZES, _build_ffmpeg, _region_filter
+from backend.services.kho_video import kho
+from backend.services.giong_noi import giong_vieneu
+from fastapi import HTTPException
+
+from backend.services.he_thong.co_so_tac_vu import EDIT_DIR, FFMPEG, _check_cancel, _edit_jobs, _edit_lock, _edit_uploads, _new_job, _purge_job, _require_editor, _resolve_source, _save_job, _ffmpeg_filters, _ffmpeg_in, _probe, _run_proc, _srt_time
+from backend.services.he_thong.luu_tru import tao_ma_moi
+from backend.services.giong_noi.nhan_dang_giong import WHISPER_BIN, _stt_api_configured, _transcribe, _whisper_model_path
+from backend.services.ai import chat_web
+from backend.services.ai.dich import current_engine, engine_name, shorten_texts, translate_texts
+
+
+DUB_MAX_CUES = 6000          # ~3 giờ thoại dày; vượt thì báo lỗi rõ ràng (không cắt im lặng phần sau)
+
+SAMPLE_RATE = 24000
+
+# mã ngôn ngữ -> (mã cho bộ dịch, vùng giọng đọc ưu tiên, mã ISO-639-2 cho mp4, tên hiển thị)
+DUB_LANGS = {
+    "vi": ("vi", "vi-VN", "vie", "Tiếng Việt"), "en": ("en", "en-US", "eng", "Tiếng Anh"),
+    "es": ("es", "es-ES", "spa", "Tiếng Tây Ban Nha"), "pt": ("pt", "pt-BR", "por", "Tiếng Bồ Đào Nha"),
+    "id": ("id", "id-ID", "ind", "Tiếng Indonesia"), "de": ("de", "de-DE", "deu", "Tiếng Đức"),
+    "fr": ("fr", "fr-FR", "fra", "Tiếng Pháp"), "it": ("it", "it-IT", "ita", "Tiếng Ý"),
+    "tr": ("tr", "tr-TR", "tur", "Tiếng Thổ Nhĩ Kỳ"), "ru": ("ru", "ru-RU", "rus", "Tiếng Nga"),
+    "ar": ("ar", "ar-SA", "ara", "Tiếng Ả Rập"), "hi": ("hi", "hi-IN", "hin", "Tiếng Hindi (Ấn Độ)"),
+    "th": ("th", "th-TH", "tha", "Tiếng Thái"), "ko": ("ko", "ko-KR", "kor", "Tiếng Hàn"),
+    "zh": ("zh-CN", "zh-CN", "zho", "Tiếng Trung (giản thể)"), "ja": ("ja", "ja-JP", "jpn", "Tiếng Nhật"),
+}
+
+DUB_MAX_LANGS = len(DUB_LANGS)
+
+
+def srt_locale(code: str, facebook: bool) -> str:
+    """Mã ngôn ngữ đặt trong tên file .srt. Mặc định giữ nguyên (vi, en); kiểu Facebook là ngôn ngữ_QUỐC GIA (vi_VN, en_US).
+    Ngôn ngữ ngoài bảng DUB_LANGS không biết mã quốc gia nên giữ nguyên."""
+    if not facebook:
+        return code
+    entry = DUB_LANGS.get(re.split(r"[-_]", code)[0].lower())
+    return entry[1].replace("-", "_") if entry else code
+
+# Câu mẫu để nghe thử giọng đọc (mỗi ngôn ngữ một câu)
+DUB_SAMPLES = {
+    "vi": "Xin chào, đây là giọng đọc mẫu của AutoReup.",
+    "en": "Hello, this is a sample voice from AutoReup.",
+    "es": "Hola, esta es una voz de ejemplo de AutoReup.",
+    "pt": "Olá, esta é uma voz de exemplo do AutoReup.",
+    "id": "Halo, ini adalah suara contoh dari AutoReup.",
+    "de": "Hallo, dies ist eine Beispielstimme von AutoReup.",
+    "fr": "Bonjour, ceci est un exemple de voix de AutoReup.",
+    "it": "Ciao, questa è una voce di esempio di AutoReup.",
+    "tr": "Merhaba, bu AutoReup'ten bir örnek sestir.",
+    "ru": "Здравствуйте, это пример голоса AutoReup.",
+    "ar": "مرحبًا، هذا صوت تجريبي من AutoReup.",
+    "hi": "नमस्ते, यह AutoReup की नमूना आवाज़ है।",
+    "th": "สวัสดี นี่คือเสียงตัวอย่างจาก AutoReup",
+    "ko": "안녕하세요, AutoReup의 샘플 음성입니다.",
+    "zh": "你好，这是 AutoReup 的示范语音。",
+    "ja": "こんにちは、これは AutoReup のサンプル音声です。",
+}
+
+# Số ngôn ngữ xử lý song song và số dòng đọc giọng cùng lúc cho mỗi ngôn ngữ (đặt DUB_PARALLEL=1 nếu bị giới hạn tốc độ)
+DUB_PARALLEL = max(1, min(6, int(os.environ.get("DUB_PARALLEL", "3") or 3)))
+DUB_TTS_CONCURRENCY = max(1, min(10, int(os.environ.get("DUB_TTS_CONCURRENCY", "5") or 5)))
+
+DUB_RATE_LIMIT = 50                     # tốc độ đọc chỉnh trong khoảng ±50%
+
+# Quá tỷ lệ này số dòng không đọc được (sau khi đã thử lại) thì tác vụ lỗi, để video thiếu giọng không bị báo "xong"
+TTS_MAX_FAIL = 0.1
+
+
+def _loudness_target() -> float:
+    """Độ to đích (LUFS) của mỗi bản tiếng lồng; DUB_LOUDNESS=0 tắt chuẩn hoá. Giá trị sai thì dùng -16."""
+    try:
+        v = float(os.environ.get("DUB_LOUDNESS", "-16") or 0)
+    except ValueError:
+        return -16.0
+    return max(-40.0, min(-8.0, v)) if v else 0.0
+
+
+LOUDNESS_TARGET = _loudness_target()
+
+_voices_cache: list | None = None
+
+
+def _tts_installed() -> bool:
+    try:
+        import edge_tts  # noqa: F401
+        return True
+    except Exception:
+        return False
+
+
+# ----- Lồng tiếng -----
+async def _list_voices() -> list:
+    global _voices_cache
+    if _voices_cache is None:
+        import edge_tts
+        _voices_cache = await edge_tts.list_voices()
+    return _voices_cache
+
+
+def _voice_ok(voices: list, lang: str, name: str) -> bool:
+    """Giọng phải có trong danh sách edge-tts (hoặc VieNeu, chỉ cho tiếng Việt) và thuộc đúng ngôn ngữ (tránh nhận tên giọng tuỳ ý)."""
+    if name.startswith(giong_vieneu.TIEN_TO):
+        return lang == "vi" and giong_vieneu.giong_hop_le(name)
+    prefix = DUB_LANGS[lang][1].split("-")[0]
+    return any(v["ShortName"] == name and v["Locale"].split("-")[0] == prefix for v in voices)
+
+
+def _voice_label(voice: str) -> str:
+    """Tên ngắn của giọng để hiện trong tiến độ và lỗi (HoaiMy, Trúc Ly...)."""
+    return giong_vieneu.nhan_giong(voice) if voice.startswith(giong_vieneu.TIEN_TO) else voice.split("-")[-1].replace("Neural", "")
+
+
+def _tempo_filter(tempo: float) -> str:
+    """Bộ lọc ffmpeg đổi tốc độ giọng đọc mà giữ cao độ. Dùng rubberband (nghe tự nhiên hơn atempo khi tăng tốc nhiều, đo trên
+    máy này: thêm ~75 ms mỗi dòng) nếu ffmpeg có; không có hoặc đặt DUB_STRETCH=atempo thì dùng atempo."""
+    if os.environ.get("DUB_STRETCH", "auto").lower() != "atempo" and "rubberband" in _ffmpeg_filters():
+        return f"rubberband=tempo={tempo:.3f}:formant=preserved"
+    return f"atempo={tempo:.3f}"
+
+
+def _set_tempo(wav: Path, rate: int) -> None:
+    """Chỉnh tốc độ đọc của giọng VieNeu (mô hình không có tham số tốc độ như edge-tts), giữ cao độ."""
+    if not rate:
+        return
+    tmp = wav.with_name(wav.stem + ".t.wav")
+    subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", str(wav),
+                    "-filter:a", _tempo_filter(1 + rate / 100), str(tmp)], check=True, capture_output=True)
+    os.replace(tmp, wav)
+
+
+def _vieneu_line(text: str, voice: str, wav: Path, rate: int) -> bool:
+    """Đọc một dòng bằng VieNeu, thử lại một lần khi dòng lỗi. Không dùng được VieNeu thì ném giong_vieneu.KhongSanSang."""
+    for _ in range(2):
+        try:
+            if giong_vieneu.tong_hop_giong(text, voice, wav):
+                _set_tempo(wav, rate)
+                return True
+        except (subprocess.CalledProcessError, OSError):
+            pass
+    return False
+
+
+async def _synthesize_sample(text: str, voice: str, rate: int) -> bytes:
+    if voice.startswith(giong_vieneu.TIEN_TO):                 # WAV (edge-tts trả mp3)
+        import tempfile
+        with tempfile.TemporaryDirectory() as td:
+            wav = Path(td) / "sample.wav"
+            if not await asyncio.to_thread(_vieneu_line, text, voice, wav, rate):
+                return b""
+            return wav.read_bytes()
+    import edge_tts
+    out = bytearray()
+    async for chunk in edge_tts.Communicate(text, voice, rate=f"{rate:+d}%").stream():
+        if chunk["type"] == "audio":
+            out += chunk["data"]
+    return bytes(out)
+
+
+def _pick_voice(voices: list, locale: str, gender: str) -> str | None:
+    prefix = locale.split("-")[0]
+    if prefix == "vi" and giong_vieneu.san_sang():            # tiếng Việt: ưu tiên giọng VieNeu (Trúc Ly nữ, Adam bựa nam)
+        return giong_vieneu.giong_mac_dinh(gender)
+    pool = [v for v in voices if v["Locale"] == locale] or [v for v in voices if v["Locale"].split("-")[0] == prefix]
+    same = [v for v in pool if v["Gender"] == gender]
+    pick = (same or pool or [None])[0]
+    return pick["ShortName"] if pick else None
+
+
+async def _tts_all(items: list, voice: str, job: dict, on_progress, rate: int = 0) -> list:
+    """Đọc từng dòng thành file mp3 (song song theo DUB_TTS_CONCURRENCY); dòng lỗi trả None.
+    Giọng VieNeu (tiền tố `vieneu:`) chạy tuần tự qua một tiến trình riêng và ghi file wav cạnh đường dẫn mp3 đã định."""
+    if voice.startswith(giong_vieneu.TIEN_TO):
+        return await _tts_all_vieneu(items, voice, job, on_progress, rate)
+    import edge_tts
+    sem = asyncio.Semaphore(DUB_TTS_CONCURRENCY)
+    done = 0
+
+    async def one(idx: int, text: str, path: Path):
+        nonlocal done
+        async with sem:
+            if job.get("cancel"):
+                return None
+            for attempt in range(3):
+                try:
+                    await edge_tts.Communicate(text, voice, rate=f"{rate:+d}%").save(str(path))
+                    ok = path.exists() and path.stat().st_size > 0
+                    break
+                except Exception:
+                    ok = False
+                    await asyncio.sleep(0.8 * (attempt + 1))
+            done += 1
+            on_progress(done / len(items))
+            return str(path) if ok else None
+
+    return await asyncio.gather(*(one(i, t, p) for i, (t, p) in enumerate(items)))
+
+
+async def _tts_all_vieneu(items: list, voice: str, job: dict, on_progress, rate: int) -> list:
+    out: list = []
+    for i, (text, path) in enumerate(items):
+        wav = Path(path).with_suffix(".wav")
+        ok = False
+        if not job.get("cancel") and _speakable(text):          # dòng chỉ có ♪, … thì không có gì để đọc
+            try:
+                ok = await asyncio.to_thread(_vieneu_line, text, voice, wav, rate)
+            except giong_vieneu.KhongSanSang as e:
+                raise RuntimeError(f"{e} Chọn giọng HoaiMy/NamMinh trong Cài đặt hoặc kiểm tra cấu hình VieNeu.") from e
+        out.append(str(wav) if ok else None)
+        on_progress((i + 1) / len(items))
+    return out
+
+
+def _speakable(text: str) -> bool:
+    """Dòng có chữ hoặc số để đọc (dòng chỉ có ♪, … không có gì để đọc nên không tính là lỗi)."""
+    return bool(re.search(r"\w", text or ""))
+
+
+def _tts_failures(texts: list, paths: list) -> tuple:
+    """(số dòng đọc lỗi, số dòng đáng lẽ phải có tiếng)."""
+    idx = [i for i, t in enumerate(texts) if _speakable(t)]
+    return len([i for i in idx if not paths[i]]), len(idx)
+
+
+def _decode_pcm(path: str, tempo: float | None = None) -> "array.array":
+    filt = ["-filter:a", _tempo_filter(tempo)] if tempo and abs(tempo - 1) > 0.01 else []
+    out = subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-i", path, *filt,
+                          "-f", "s16le", "-ac", "1", "-ar", str(SAMPLE_RATE), "-"], capture_output=True).stdout
+    pcm = array.array("h")
+    pcm.frombytes(out[: len(out) // 2 * 2])
+    return pcm
+
+
+DECODE_WORKERS = 4                      # số ffmpeg giải mã các dòng đọc chạy cùng lúc
+
+
+def _slot_limit(cues: list, i: int, total_sec: float) -> float:
+    """Thời gian tối đa (giây) cho dòng đọc thứ i: khoảng của dòng, được tràn sang khoảng lặng phía sau."""
+    start, slot = cues[i][0], max(cues[i][1], 0.3)
+    nxt = cues[i + 1][0] if i + 1 < len(cues) else total_sec
+    return max(slot, min(nxt - start, slot * 1.6))
+
+
+# Dịch theo ngân sách thời lượng: giọng đọc dài hơn khoảng của dòng thì phải tăng tốc (nghe gấp). Dòng cần tăng tốc quá FIT_ABOVE
+# lần được nhờ AI rút gọn cho vừa (còn cần tăng tối đa ~FIT_TARGET lần) rồi đọc lại riêng các dòng đó. CHỈ qua DeepSeek (quy ước
+# dự án: AI ngoài ảnh bìa là DeepSeek); chưa bật DeepSeek thì bỏ qua bước này. Tắt hẳn bằng DUB_FIT=0.
+FIT_ENABLED = os.environ.get("DUB_FIT", "1") != "0"
+
+
+def _fit_available() -> bool:
+    return FIT_ENABLED and chat_web.enabled()
+FIT_ABOVE = 1.3
+FIT_TARGET = 1.15
+FIT_MAX_LINES = 60          # tối đa số dòng rút gọn cho mỗi ngôn ngữ (chặn tốn lượt AI với video dày thoại)
+FIT_BATCH = 30
+
+
+def _durations(paths: list) -> list:
+    """Độ dài (giây) của từng đoạn đọc (None nếu dòng không có tiếng), giải mã song song."""
+    def one(p):
+        if not p:
+            return None
+        n = len(_decode_pcm(p))
+        return n / SAMPLE_RATE if n else None
+    with ThreadPoolExecutor(DECODE_WORKERS) as ex:
+        return list(ex.map(one, paths))
+
+
+def _fit_candidates(cues: list, texts: list, durs: list, total_sec: float) -> list:
+    """[(chỉ số dòng, số ký tự tối đa)] của các dòng đọc quá dài so với khoảng cho phép, dòng quá nhất trước, tối đa FIT_MAX_LINES."""
+    out = []
+    for i, (text, d) in enumerate(zip(texts, durs)):
+        if not d or not text:
+            continue
+        limit = _slot_limit(cues, i, total_sec)
+        if d > limit * FIT_ABOVE:
+            budget = max(6, int(len(text) * limit * FIT_TARGET / d))
+            if budget < len(text):
+                out.append((d / limit, i, budget))
+    out.sort(reverse=True)
+    return [(i, b) for _, i, b in out[:FIT_MAX_LINES]]
+
+
+def _fit_to_slots(cues: list, texts: list, paths: list, total_sec: float, shorten, redo_tts) -> int:
+    """Rút gọn các dòng quá dài và đọc lại; sửa `texts` và `paths` tại chỗ, trả số dòng đã được rút gọn.
+    shorten(items) -> danh sách chữ mới (như translate.shorten_texts); redo_tts([(chữ, đường dẫn)]) -> đường dẫn mới hoặc None.
+    Lỗi ở bất kỳ bước nào thì giữ nguyên bản cũ (video vẫn ra, chỉ phải tăng tốc như trước)."""
+    durs = _durations(paths)
+    cand = _fit_candidates(cues, texts, durs, total_sec)
+    if not cand:
+        return 0
+    new = []
+    for k in range(0, len(cand), FIT_BATCH):
+        chunk = cand[k:k + FIT_BATCH]
+        new += shorten([{"text": texts[i], "max_chars": m} for i, m in chunk])
+    changed = [(i, t) for (i, _), t in zip(cand, new) if t and t != texts[i]]
+    if not changed:
+        return 0
+    fresh = redo_tts([(t, i) for i, t in changed])
+    new_durs = _durations(fresh)
+    n = 0
+    for (i, t), p, nd in zip(changed, fresh, new_durs):
+        if p and nd and nd < durs[i]:                      # chỉ nhận bản đọc lại nếu thật sự ngắn hơn
+            texts[i], paths[i] = t, p
+            n += 1
+    return n
+
+
+def _compose_track(cues: list, paths: list, total_sec: float):
+    """Đặt các đoạn đọc vào đúng mốc; đoạn dài hơn khoảng cho phép thì tăng tốc (tối đa 1,8 lần).
+    Có numpy thì giải mã song song và cộng các lớp bằng vector (nhanh hơn nhiều với hàng trăm dòng)."""
+    try:
+        import numpy as np
+    except ImportError:
+        return _compose_track_py(cues, paths, total_sec)
+    n = int(total_sec * SAMPLE_RATE) + SAMPLE_RATE
+    buf = np.zeros(n, dtype=np.int32)                           # int32 để cộng các lớp chồng nhau không bị tràn
+    with ThreadPoolExecutor(DECODE_WORKERS) as ex:
+        pcms = list(ex.map(lambda p: _decode_pcm(p) if p else None, paths))
+        redo = {}
+        for i, pcm in enumerate(pcms):
+            if pcm is None or not len(pcm):
+                continue
+            limit = _slot_limit(cues, i, total_sec)
+            dur = len(pcm) / SAMPLE_RATE
+            if dur > limit * 1.02:
+                redo[i] = ex.submit(_decode_pcm, paths[i], min(dur / limit, 1.8))
+        for i, fut in redo.items():
+            fast = fut.result()
+            if len(fast):
+                pcms[i] = fast
+    for cue, pcm in zip(cues, pcms):
+        off = int(cue[0] * SAMPLE_RATE)
+        if pcm is None or not len(pcm) or off >= n:
+            continue
+        arr = np.frombuffer(pcm, dtype=np.int16)
+        end = min(off + len(arr), n)
+        buf[off:end] += arr[: end - off]
+    np.clip(buf, -32768, 32767, out=buf)
+    return buf.astype(np.int16)
+
+
+def _compose_track_py(cues: list, paths: list, total_sec: float) -> "array.array":
+    """Bản không cần numpy của _compose_track (chậm hơn)."""
+    buf = array.array("h", bytes((int(total_sec * SAMPLE_RATE) + SAMPLE_RATE) * 2))
+    filled = 0
+    for i, (cue, path) in enumerate(zip(cues, paths)):
+        if not path:
+            continue
+        pcm = _decode_pcm(path)
+        if not len(pcm):
+            continue
+        start, slot = cue[0], max(cue[1], 0.3)
+        nxt = cues[i + 1][0] if i + 1 < len(cues) else total_sec
+        limit = max(slot, min(nxt - start, slot * 1.6))            # được tràn sang khoảng lặng phía sau
+        dur = len(pcm) / SAMPLE_RATE
+        if dur > limit * 1.02:
+            pcm = _decode_pcm(path, min(dur / limit, 1.8)) or pcm
+        off = int(start * SAMPLE_RATE)
+        end = min(off + len(pcm), len(buf))
+        if off >= len(buf):
+            continue
+        if off >= filled:
+            buf[off:end] = pcm[: end - off]
+        else:                                                      # chồng lên đoạn trước: cộng tín hiệu
+            for j in range(off, end):
+                s = buf[j] + pcm[j - off]
+                buf[j] = 32767 if s > 32767 else -32768 if s < -32768 else s
+        filled = max(filled, end)
+    return buf
+
+
+def _mix_bed(wav: Path, out: Path, total: float, orig_src, music_src, orig_vol: float, music_vol: float, duck: bool) -> None:
+    """Trộn giọng đọc với tiếng gốc nhỏ phía sau (tự hạ khi có giọng, nếu duck) và nhạc nền (lặp, mờ dần ở cuối).
+    Ghi `out` (wav stereo 44,1 kHz). Giọng đọc luôn là lớp to nhất; bộ giới hạn chống vỡ tiếng khi cộng các lớp."""
+    use_orig = bool(orig_src) and orig_vol > 0.01
+    use_music = bool(music_src) and music_vol > 0.01
+    if not (use_orig or use_music):
+        shutil.copyfile(wav, out)
+        return
+    fmt = "aformat=sample_rates=44100:channel_layouts=stereo"
+    cmd = [FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", str(wav)]
+    chains, parts, n = [], ["[vm]"], 1
+    if use_orig and duck:
+        chains.append(f"[0:a]{fmt},asplit=2[vm][vs]")
+    else:
+        chains.append(f"[0:a]{fmt}[vm]")
+    if use_orig:
+        cmd += [*_ffmpeg_in(str(orig_src)), "-i", str(orig_src)]
+        o = f"[{n}:a:0]{fmt},volume={orig_vol:.3f},atrim=0:{total:.2f},asetpts=PTS-STARTPTS"
+        if duck:    # giọng đọc là tín hiệu điều khiển: có giọng thì tiếng gốc bị nén xuống
+            chains += [f"{o}[ob]", "[ob][vs]sidechaincompress=threshold=0.02:ratio=10:attack=15:release=350[od]"]
+        else:
+            chains.append(f"{o}[od]")
+        parts.append("[od]")
+        n += 1
+    if use_music:
+        cmd += ["-stream_loop", "-1", "-i", str(music_src)]
+        chains.append(f"[{n}:a:0]{fmt},volume={music_vol:.3f},atrim=0:{total:.2f},asetpts=PTS-STARTPTS,"
+                      f"afade=t=out:st={max(total - 2, 0):.2f}:d=2[mu]")
+        parts.append("[mu]")
+    k = len(parts)
+    # amix chia mỗi lớp cho k nên nhân lại k để giọng đọc giữ nguyên mức
+    chains.append("".join(parts) + f"amix=inputs={k}:duration=first:dropout_transition=0,volume={k},alimiter=limit=0.95[mix]")
+    cmd += ["-filter_complex", ";".join(chains), "-map", "[mix]", "-ar", "44100", "-ac", "2", str(out)]
+    proc = subprocess.run(cmd, capture_output=True, text=True)
+    if proc.returncode != 0:
+        raise RuntimeError("Không trộn được nhạc nền/tiếng gốc: " + (proc.stderr or "")[-200:])
+
+
+def _normalize_loudness(wav: Path) -> None:
+    """Đưa độ to về LOUDNESS_TARGET LUFS (EBU R128, một lượt) để các video cùng mức, không to nhỏ lệch nhau.
+    Lỗi thì giữ nguyên file: chuẩn hoá chỉ là bước làm đẹp, không được làm hỏng tác vụ."""
+    if not LOUDNESS_TARGET:
+        return
+    out = wav.with_name(wav.stem + ".norm.wav")
+    try:
+        r = subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", str(wav),
+                            "-af", f"loudnorm=I={LOUDNESS_TARGET:g}:TP=-1.5:LRA=11", "-ar", "44100", str(out)],
+                           capture_output=True)
+        if r.returncode == 0 and out.is_file() and out.stat().st_size > 0:
+            os.replace(out, wav)
+    except OSError:
+        pass
+    out.unlink(missing_ok=True)
+
+
+def _voice_key(texts: list, voice: str, rate: int, total: float, orig_volume: float, duck: bool, orig_src) -> str:
+    """Khoá của một bản tiếng đã đọc và mix: băm của lời dịch, giọng, tốc độ, độ dài nền, trộn tiếng gốc (kèm nhận dạng
+    file tiếng gốc) và mức chuẩn hoá. Đổi bất kỳ thứ nào thì khoá đổi nên bản đã lưu tự không khớp."""
+    ident = None
+    if orig_src:
+        try:
+            st = Path(orig_src).stat()
+            ident = [Path(orig_src).name, st.st_size, int(st.st_mtime)]
+        except OSError:
+            ident = [str(orig_src)]
+    raw = json.dumps([texts, voice, rate, round(float(total), 2), round(float(orig_volume), 3), bool(duck), ident,
+                      LOUDNESS_TARGET, SAMPLE_RATE], ensure_ascii=False)
+    return hashlib.sha1(raw.encode("utf-8")).hexdigest()
+
+
+def _translation_key(texts: list, gcode: str, genre, note) -> str:
+    """Khoá của một bản dịch đã lưu: băm của lời gốc, ngôn ngữ đích, thể loại và ghi chú dịch."""
+    raw = json.dumps([gcode, genre or "", (note or "").strip(), texts], ensure_ascii=False)
+    return hashlib.sha1(raw.encode("utf-8")).hexdigest()
+
+
+QC_SILENT_DB = -50.0                    # tiếng lớn nhất thấp hơn mức này coi như video câm
+
+
+def _max_volume(path: Path) -> float | None:
+    """Mức lớn nhất (dB) của luồng tiếng đầu tiên, bằng bộ lọc volumedetect; None nếu không đo được."""
+    try:
+        r = subprocess.run([FFMPEG, "-hide_banner", "-nostdin", "-i", str(path), "-map", "0:a:0", "-vn", "-af", "volumedetect",
+                            "-f", "null", "-"], capture_output=True, text=True, timeout=600)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    m = re.search(r"max_volume:\s*(-?[0-9.]+|-inf)\s*dB", r.stderr or "")
+    if not m:
+        return None
+    return -100.0 if m.group(1) == "-inf" else float(m.group(1))
+
+
+def _qc_video(path: Path, expect_sec: float | None, strict_audio: bool = True) -> tuple:
+    """Kiểm tra thành phẩm: (lỗi, cảnh báo, số đo). Lỗi = video không dùng được (thiếu hình/tiếng, lệch thời lượng nhiều,
+    câm); cảnh báo = lệch nhẹ. strict_audio=False (chỉ có tiếng gốc) thì câm chỉ là cảnh báo."""
+    errors, warns = [], []
+    try:
+        info = _probe(str(path))
+    except Exception as e:
+        return [f"không đọc được file ({str(e)[:80]})"], [], None
+    dur = info.get("duration") or 0.0
+    if not info.get("has_video"):
+        errors.append("không có hình")
+    if not info.get("has_audio"):
+        errors.append("không có tiếng")
+    if expect_sec and dur:
+        diff = abs(dur - expect_sec)
+        if diff > max(5.0, expect_sec * 0.15):
+            errors.append(f"thời lượng {dur:.0f}s lệch nhiều so với dự kiến {expect_sec:.0f}s")
+        elif diff > max(1.5, expect_sec * 0.03):
+            warns.append(f"Thời lượng thành phẩm {dur:.0f}s, dự kiến {expect_sec:.0f}s.")
+    vol = _max_volume(path) if info.get("has_audio") else None
+    if vol is not None and vol < QC_SILENT_DB:
+        (errors if strict_audio else warns).append("tiếng gần như im lặng" if strict_audio else "Tiếng của thành phẩm gần như im lặng.")
+    return errors, warns, {"duration": round(dur, 1), "expected": round(expect_sec, 1) if expect_sec else None,
+                           "max_volume": vol}
+
+
+def _write_wav(path: Path, pcm: "array.array") -> None:
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(SAMPLE_RATE)
+        w.writeframes(pcm.tobytes())
+
+
+def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None) -> None:
+    job = _edit_jobs[jid]
+    job_dir: Path = job["dir"]
+    job.pop("_phase_locked", None)
+    try:
+        job["status"] = "running"
+        files: dict = {}
+        results: dict = {}                          # mã ngôn ngữ -> (iso3, tên, m4a)
+        if resumed:                                 # chạy tiếp: giữ các ngôn ngữ đã xong, làm lại phần ghép cuối (zip, video)
+            files = {k: v_ for k, v_ in (job.get("files") or {}).items() if k not in ("zip", "video")}
+            for d in job.get("done_langs") or []:
+                m4a = job_dir / f"{d['code']}.m4a"
+                if (job_dir / f"{d['code']}.mp3").exists() and (not d.get("m4a") or m4a.exists()):
+                    results[d["code"]] = (d["iso3"], d["label"], m4a if d.get("m4a") else None)
+        base = re.sub(r"[^A-Za-z0-9._-]+", "_", req.name).strip("._")[:100] or "video"
+        # 1. Lời gốc
+        cues, src_lang = req.cues, (req.src_lang or "").split("-")[0] or None
+        if not cues:
+            job["phase"] = "transcript"
+            audio_src = (a or v)[0]
+            src_lang, cues = _transcribe(job, str(audio_src), 0, 25)   # tự nhận ngôn ngữ: src_lang của yêu cầu có thể chỉ là ước đoán
+            item_id = _library_item_of(req)
+            if item_id:                             # lưu cạnh video: chạy lại hay dựng lại không phải nhận dạng lại
+                kho.save_cues(item_id, src_lang, cues)
+        if len(cues) > DUB_MAX_CUES:
+            raise RuntimeError(
+                f"Lời thoại có {len(cues)} dòng, vượt giới hạn {DUB_MAX_CUES} dòng của một lần lồng tiếng. "
+                "Hãy chia video thành các phần ngắn hơn (tab Kho, nút Chia thành) rồi chạy từng phần.")
+        cues = sorted(([float(c[0]), max(float(c[1]), 0.2), str(c[2])[:300]] for c in cues), key=lambda c: c[0])
+        job.setdefault("resume", {}).update(cues=cues, src_lang=src_lang)       # lưu lời gốc để chạy tiếp được
+        _save_job(job)
+        total = req.duration or max(c[0] + c[1] for c in cues) + 1
+        if req.duration is None or req.render or req.mux_video:     # không dựng video và đã biết thời lượng thì khỏi mở nguồn để đo lại
+            try:
+                total = _probe(str((v or a)[0])).get("duration") or total
+            except Exception:
+                pass
+        # 2-4. Từng ngôn ngữ: dịch, đọc, ghép
+        langs = [l for l in dict.fromkeys(req.langs) if l in DUB_LANGS and l != src_lang]
+        # Chọn đúng ngôn ngữ gốc của video thì không lồng tiếng, chỉ xuất luôn mp3 và phụ đề của tiếng gốc
+        src_export = bool(src_lang in req.langs and src_lang in DUB_LANGS)
+        if not langs and not src_export:
+            raise RuntimeError("Không có ngôn ngữ đích nào khác với ngôn ngữ gốc của video.")
+        if req.default_lang in langs:               # ngôn ngữ mặc định làm trước để đứng đầu danh sách
+            langs.remove(req.default_lang)
+            langs.insert(0, req.default_lang)
+        voices = asyncio.run(_list_voices()) if langs else []
+        lib_item = _library_item_of(req)            # mục Kho là nguồn (None khi nguồn là link/file tải lên): chỉ mục Kho mới lưu bản dịch
+        lo0 = 25.0 if not req.cues else 0.0
+        lock = threading.Lock()
+        warnings: list = []                         # cảnh báo không làm hỏng tác vụ (dòng đọc lỗi bị bỏ trống...)
+        translators: dict = {}                      # {mã ngôn ngữ: {name, by, fallback}}: trình dịch THẬT SỰ đã dùng, để giao diện hiện
+        progress ={l: (1.0 if l in results else 0.0) for l in langs}          # 0..1 cho từng ngôn ngữ
+        stages: dict = {}
+
+        def step(lang: str, text: str | None, frac: float) -> None:
+            with lock:
+                progress[lang] = frac
+                if text:
+                    stages[lang] = text
+                else:
+                    stages.pop(lang, None)
+                job["percent"] = lo0 + (92.0 - lo0) * sum(progress.values()) / max(1, len(langs))
+                job["stage"] = "; ".join(stages[l] for l in langs if l in stages) or job.get("stage")
+
+        def work(lang: str) -> None:
+            """Một ngôn ngữ (chạy song song với các ngôn ngữ khác). Lỗi thì ghi công đoạn đang làm của CHÍNH ngôn ngữ này
+            vào job["phase"], để workflows biết bước nào hỏng (không bị ngôn ngữ khác ghi đè)."""
+            ph = {"p": "voice"}
+            try:
+                _work(lang, ph)
+            except BaseException:
+                if not job.get("_phase_locked"):     # lỗi đầu tiên mới đáng kể; các ngôn ngữ khác bị huỷ theo sau không được ghi đè
+                    job["phase"], job["_phase_locked"] = ph["p"], True
+                raise
+
+        def _work(lang: str, ph: dict) -> None:
+            _check_cancel(job)
+            gcode, locale, iso3, label = DUB_LANGS[lang]
+            chosen = (req.voices or {}).get(lang)
+            voice = chosen if chosen and _voice_ok(voices, lang, chosen) else _pick_voice(voices, locale, req.gender)
+            if not voice:
+                raise RuntimeError(f"Không có giọng đọc cho {label}.")
+            ph["p"] = "translate"
+            tr_key = _translation_key([c[2] for c in cues], gcode, req.genre, req.style_note)
+            texts = kho.get_translation(lib_item, lang, tr_key, len(cues)) if lib_item else None
+            tr_trusted = texts is not None
+            if texts is None:
+                eng = current_engine()
+                step(lang, f"{label}: đang dịch bằng {engine_name(eng)}", 0.0)
+                batches = [[c[2] for c in cues[i:i + 30]] for i in range(0, len(cues), 30)]
+                fell_back: list = []                # dòng dịch lỗi phải giữ nguyên văn (không được lưu bản dịch này)
+                reports: list = []                  # mỗi lô một báo cáo: trình dịch thật sự dùng, có rơi về Google không
+
+                def translate_batch(batch: list) -> list:
+                    _check_cancel(job)
+                    rep: dict = {}
+                    tr = translate_texts(batch, gcode, req.genre, req.style_note, rep)
+                    reports.append(rep)
+                    out = []
+                    for t, b in zip(tr, batch):
+                        if t and not t.get("error") and t.get("text"):
+                            out.append(t["text"])
+                        else:
+                            fell_back.append(b)
+                            out.append(b)
+                    return out
+
+                with ThreadPoolExecutor(3) as ex:
+                    texts = [t for part in ex.map(translate_batch, batches) for t in part]
+                tr_trusted = not fell_back          # bản dịch đủ tin cậy để lưu (không có dòng rơi về nguyên văn)
+                if lib_item and tr_trusted:         # lưu cạnh video: đổi giọng/dựng lại không phải dịch lại
+                    kho.save_translation(lib_item, lang, tr_key, texts)
+                fb = next((r for r in reports if r.get("fallback")), None)
+                if fb:                               # AI lỗi giữa chừng nên cả lô rơi về Google: nói rõ để người dùng biết
+                    used = f"{engine_name(eng)} lỗi, đã dùng Google Translate"
+                    with lock:
+                        warnings.append(f"{label}: {engine_name(eng)} lỗi ({fb.get('error') or 'không rõ'}), "
+                                        "phần đó đã dịch bằng Google Translate (sát chữ).")
+                else:
+                    seen = [r["engine"] for r in reports if r.get("engine")]
+                    used = engine_name(max(set(seen), key=seen.count)) if seen else engine_name(eng)
+                with lock:
+                    translators[lang] = {"code": lang, "name": label, "by": used, "fallback": bool(fb)}
+            else:
+                with lock:
+                    translators[lang] = {"code": lang, "name": label, "by": engine_name("cache"), "fallback": False}
+            ph["p"] = "voice"
+            voice_name = _voice_label(voice)
+            need_m4a = bool(req.mux_video or req.render)            # mp4 chứa luồng AAC nên cần thêm bản m4a để ghép
+            # Bản tiếng đã đọc và mix ở lần chạy trước (cùng lời dịch, giọng, tốc độ, tiếng gốc...) thì dùng lại, khỏi đọc lại.
+            # Có nhạc nền (file tải lên hết hạn) thì không lưu/dùng.
+            vkey = None
+            orig_src = (a or v)[0] if req.orig_volume > 0.01 else None
+            if lib_item and music is None:
+                vkey = _voice_key(texts, voice, req.rate, total, req.orig_volume, req.duck, orig_src)
+            cached = kho.get_voice(lib_item, lang, vkey, need_m4a) if vkey else None
+            mp3 = job_dir / f"{lang}.mp3"
+            m4a = job_dir / f"{lang}.m4a" if need_m4a else None
+            if cached:
+                step(lang, f"{label}: dùng bản tiếng đã lưu", 0.9)
+                subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", str(cached["mp3"]), "-c", "copy",
+                                "-metadata", f"language={iso3}", "-metadata", f"title={base} ({label})", str(mp3)],
+                               check=True, capture_output=True)       # chép luồng, chỉ ghi lại thẻ tên theo tiêu đề hiện tại
+                if m4a is not None:
+                    shutil.copyfile(cached["m4a"], m4a)
+            else:
+                tdir = job_dir / f"tts_{lang}"
+                tdir.mkdir(exist_ok=True)
+                step(lang, f"{label}: đang đọc bằng giọng {voice_name}", 0.15)
+                items = [(t, tdir / f"{i:04d}.mp3") for i, t in enumerate(texts)]
+                paths = asyncio.run(_tts_all(items, voice, job,
+                                             lambda f: step(lang, f"{label}: đang đọc bằng giọng {voice_name}", 0.15 + 0.65 * f), req.rate))
+                _check_cancel(job)
+                retry = [i for i, p in enumerate(paths) if not p and _speakable(texts[i])]
+                if retry:                           # edge-tts hay rớt lẻ tẻ: đọc lại một lượt những dòng lỗi trước khi tính là lỗi
+                    again = asyncio.run(_tts_all([items[i] for i in retry], voice, job, lambda f: None, req.rate))
+                    for i, p in zip(retry, again):
+                        paths[i] = p
+                    _check_cancel(job)
+                failed, speakable = _tts_failures(texts, paths)
+                if failed > speakable * TTS_MAX_FAIL:
+                    raise RuntimeError(f"{label}: {failed}/{speakable} dòng không đọc được bằng giọng {voice_name}, "
+                                       "video sẽ bị thiếu tiếng. Hãy chạy lại sau (dịch vụ đọc có thể đang tạm lỗi).")
+                if failed:
+                    with lock:
+                        warnings.append(f"{label}: {failed}/{speakable} dòng không đọc được nên bị bỏ trống.")
+                if _fit_available() and not failed:
+                    step(lang, f"{label}: đang rút gọn các dòng đọc quá dài", 0.78)
+
+                    def redo(pairs: list) -> list:
+                        extra = [(t, tdir / f"{i:04d}.fit.mp3") for t, i in pairs]
+                        return asyncio.run(_tts_all(extra, voice, job, lambda f: None, req.rate))
+                    try:
+                        fitted = _fit_to_slots(cues, texts, paths, total, lambda items: shorten_texts(items, gcode), redo)
+                    except Exception as e:             # AI lỗi hay hết lượt: giữ bản cũ, chỉ phải tăng tốc như trước
+                        _check_cancel(job)
+                        fitted = 0
+                        with lock:
+                            warnings.append(f"{label}: không rút gọn được các dòng đọc quá dài ({str(e)[:100]}), giọng sẽ được tăng tốc.")
+                    _check_cancel(job)
+                    if fitted:
+                        with lock:
+                            warnings.append(f"{label}: đã rút gọn {fitted} dòng dịch dài hơn khoảng thời gian của dòng để giọng khỏi bị tăng tốc quá gấp.")
+                        if lib_item and tr_trusted:    # lưu bản đã rút gọn: lần chạy sau dùng lại, khoá bản tiếng đổi theo lời mới
+                            kho.save_translation(lib_item, lang, tr_key, texts)
+                        if vkey:
+                            vkey = _voice_key(texts, voice, req.rate, total, req.orig_volume, req.duck, orig_src)
+                step(lang, f"{label}: đang ghép vào mốc thời gian", 0.8)
+                pcm = _compose_track(cues, paths, total)
+                wav = job_dir / f"{lang}.wav"
+                _write_wav(wav, pcm)
+                if music is not None or req.orig_volume > 0.01:
+                    step(lang, f"{label}: đang trộn nhạc nền và tiếng gốc", 0.85)
+                    mixed = job_dir / f"{lang}.mix.wav"
+                    src = (a or v)[0] if req.orig_volume > 0.01 else None
+                    _mix_bed(wav, mixed, total, src, music[0] if music else None, req.orig_volume, req.music_volume, req.duck)
+                    os.replace(mixed, wav)
+                if LOUDNESS_TARGET:
+                    step(lang, f"{label}: đang chuẩn hoá âm lượng", 0.9)
+                    _normalize_loudness(wav)
+                subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", str(wav), "-c:a", "libmp3lame",
+                                "-q:a", "3", "-metadata", f"language={iso3}", "-metadata", f"title={base} ({label})", str(mp3)],
+                               check=True, capture_output=True)
+                if m4a is not None:
+                    subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", str(wav), "-c:a", "aac",
+                                    "-b:a", "128k", str(m4a)], check=True, capture_output=True)
+                wav.unlink(missing_ok=True)
+                shutil.rmtree(tdir, ignore_errors=True)
+                if vkey and not failed:             # đọc đủ mọi dòng mới lưu (bản thiếu dòng sẽ được thử lại ở lần sau)
+                    kho.save_voice(lib_item, lang, vkey, mp3, m4a)
+            srt = job_dir / f"{lang}.srt"
+            srt.write_text("\n".join(f"{i + 1}\n{_srt_time(c[0])} --> {_srt_time(c[0] + c[1])}\n{t}\n"
+                                     for i, (c, t) in enumerate(zip(cues, texts))), encoding="utf-8")
+            with lock:
+                files[f"audio-{lang}"] = (mp3, f"{base}.{lang}.mp3")
+                if req.export_srt:
+                    files[f"srt-{lang}"] = (srt, f"{base}.{srt_locale(lang, req.srt_facebook)}.srt")
+                results[lang] = (iso3, label, m4a)
+                # Công bố ngay ngôn ngữ vừa xong để tải trước, kể cả khi các ngôn ngữ sau bị lỗi hoặc mất kết nối
+                job["files"] = dict(files)
+                job["files_public"] = [{"key": k, "name": nm} for k, (_, nm) in files.items()]
+                job["result"] = {"src_lang": src_lang, "langs": [{"code": l, "name": results[l][1]} for l in langs if l in results],
+                                 "lines": len(cues), "has_video": False, "partial": True}
+                job["done_langs"] = [{"code": l, "iso3": r[0], "label": r[1], "m4a": bool(r[2])} for l, r in results.items()]
+                _save_job(job)
+            step(lang, None, 1.0)
+
+        # Nhiều ngôn ngữ chạy song song (phần lớn thời gian là chờ mạng); lỗi ở một ngôn ngữ thì dừng cả tác vụ
+        todo = [l for l in langs if l not in results]
+        ex = ThreadPoolExecutor(max(1, min(DUB_PARALLEL, len(todo))))
+        try:
+            futs = [ex.submit(work, l) for l in todo]
+            for f in as_completed(futs):
+                f.result()
+        except BaseException:
+            job["cancel"] = True
+            ex.shutdown(wait=True, cancel_futures=True)
+            raise
+        ex.shutdown(wait=True)
+        done_tracks = [(l, results[l][0], results[l][1], results[l][2]) for l in langs]
+        # 4b. Tiếng gốc của video (khi người dùng chọn chính ngôn ngữ đó): tách mp3 và ghi phụ đề từ lời gốc
+        src_item: list = []
+        if src_export:
+            _check_cancel(job)
+            job["stage"] = "Đang xuất tiếng gốc..."
+            _, _, s_iso3, s_label = DUB_LANGS[src_lang]
+            s_src = str((a or v)[0])
+            s_mp3 = job_dir / f"{src_lang}.mp3"
+            proc = _run_proc(job, [FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", *_ffmpeg_in(s_src), "-i", s_src,
+                                   "-vn", "-c:a", "libmp3lame", "-q:a", "3", "-metadata", f"language={s_iso3}",
+                                   "-metadata", f"title={base} ({s_label}, gốc)", str(s_mp3)],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+            err = proc.communicate()[1]
+            job.pop("proc", None)
+            _check_cancel(job)
+            if proc.returncode != 0:
+                raise RuntimeError("Không tách được tiếng gốc: " + (err or "")[-200:])
+            files[f"audio-{src_lang}"] = (s_mp3, f"{base}.{src_lang}.mp3")
+            if req.export_srt or (req.render and req.burn_subs):     # cần cả khi chỉ để in phụ đề gốc lên video
+                s_srt = job_dir / f"{src_lang}.srt"
+                s_srt.write_text("\n".join(f"{i + 1}\n{_srt_time(c[0])} --> {_srt_time(c[0] + c[1])}\n{c[2]}\n"
+                                           for i, c in enumerate(cues)), encoding="utf-8")
+                if req.export_srt:
+                    files[f"srt-{src_lang}"] = (s_srt, f"{base}.{srt_locale(src_lang, req.srt_facebook)}.srt")
+            src_item = [{"code": src_lang, "name": f"{s_label} (gốc)"}]
+        # 5. Tuỳ chọn: gói tất cả mp3 và phụ đề vào một file zip
+        if req.make_zip:
+            job["stage"] = "Đang đóng gói..."
+            zpath = job_dir / "all.zip"
+            with zipfile.ZipFile(zpath, "w", zipfile.ZIP_STORED) as z:
+                for k, (p, nm) in files.items():
+                    z.write(p, nm)
+            files["zip"] = (zpath, f"{base}.mp3_da_ngon_ngu.zip")
+        # 6. Tuỳ chọn: ghép hình + (tiếng gốc) + các luồng lồng tiếng vào một mp4
+        # Chỉ có tiếng gốc (video tiếng Việt chọn "vi"): vẫn dựng video khi bật render để che/in phụ đề và chỉnh sửa tiếp
+        want_video = bool(v is not None and (done_tracks or (src_export and req.render)) and (req.mux_video or req.render))
+        qc = None
+        if want_video:
+            _check_cancel(job)
+            job["phase"] = "render"
+            job["stage"] = "Đang xuất video (lồng tiếng + phụ đề)..." if req.render else "Đang ghép các bản tiếng vào video..."
+            cmd = [FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", *_ffmpeg_in(str(v[0])), "-i", str(v[0])]
+            n = 1
+            orig_idx = None
+            if req.keep_original or not done_tracks:           # không có bản lồng thì phải giữ tiếng gốc, video không được câm
+                if a is not None and a[0] != v[0]:
+                    cmd += [*_ffmpeg_in(str(a[0])), "-i", str(a[0])]
+                    orig_idx, n = 1, 2
+                else:
+                    orig_idx = 0
+            for _, _, _, m4a in done_tracks:
+                cmd += ["-i", str(m4a)]
+            # Render: tiếng lồng đứng trước (mặc định), tiếng gốc xếp sau (trừ video gốc tiếng Việt); bình thường thì ngược lại
+            burn_srt = done_tracks[0][0] if done_tracks else src_lang      # phụ đề in lên hình: bản của ngôn ngữ lồng đầu tiên
+            burn = req.render and req.burn_subs and bool(burn_srt)
+            ov_idx = None
+            if burn and dot_phu_de.available():           # tự vẽ phụ đề bằng Pillow: không cần libass, có tuỳ chỉnh kiểu chữ
+                vinfo = v[2] or _probe(str(v[0]))
+                if not vinfo.get("width") or not vinfo.get("height"):
+                    raise RuntimeError("Không đọc được kích thước hình để đốt phụ đề.")
+                job["stage"] = "Đang vẽ phụ đề..."
+                lst, count = dot_phu_de.render_overlay(dot_phu_de.parse_srt(job_dir / f"{burn_srt}.srt"),
+                                                    req.sub_style or SubStyle(), vinfo["width"], vinfo["height"], job_dir / "ov")
+                _check_cancel(job)
+                if count:
+                    cmd += ["-f", "concat", "-safe", "0", "-i", str(lst)]
+                    ov_idx = n + len(done_tracks)      # sau các đầu vào tiếng lồng
+                else:
+                    burn = False                       # không có dòng phụ đề nào để đốt
+            elif burn and "subtitles" not in _ffmpeg_filters():
+                raise RuntimeError("Máy chưa đốt được phụ đề cứng (thiếu Pillow và libass của ffmpeg).")
+            # Chuỗi lọc hình: che dải phụ đề cứng gốc (nếu có) rồi mới in phụ đề mới lên trên
+            cover = req.cover_subs if req.render else None
+            steps, cur = [], "[0:v:0]"
+            if cover:
+                cinfo = v[2] or _probe(str(v[0]))
+                if not cinfo.get("width") or not cinfo.get("height"):
+                    raise RuntimeError("Không đọc được kích thước hình để che phụ đề gốc.")
+                y = {"top": 0.01, "middle": (1 - cover.height) / 2, "bottom": 1 - cover.height - 0.01}[cover.position]
+                region = EditRegion(x=0, y=max(0.0, y), w=1, h=cover.height, mode=cover.mode)
+                steps.append(_region_filter(region, 0, cur, cinfo["width"], cinfo["height"], 0.0, None))
+                cur = "[r0]"
+            if burn and ov_idx is not None:
+                steps.append(f"{cur}[{ov_idx}:v]overlay=0:0:eof_action=pass[vout]")
+                cur = "[vout]"
+            elif burn:
+                style = "FontSize=18,Outline=2,Shadow=0,MarginV=24"
+                steps.append(f"{cur}subtitles={burn_srt}.srt:force_style='{style}'[vout]")
+                cur = "[vout]"
+            if steps:
+                cmd += ["-filter_complex", ";".join(steps), "-map", cur]
+            else:
+                cmd += ["-map", "0:v:0"]
+            orig = None
+            if orig_idx is not None:
+                orig = (f"{orig_idx}:a:0?", DUB_LANGS.get(src_lang or "", ("", "", "und", ""))[2], "Tiếng gốc")
+            dubs = [(f"{n + k}:a:0", iso3, f"{label} (lồng tiếng)") for k, (_, iso3, label, _) in enumerate(done_tracks)]
+            # Video đã là tiếng Việt thì tiếng gốc vẫn là luồng mặc định, trừ khi người dùng chọn một ngôn ngữ lồng làm mặc định (default_lang)
+            dubs_first = req.render and (src_lang != "vi" or bool(req.default_lang))
+            order = (dubs + ([orig] if orig else [])) if dubs_first else (([orig] if orig else []) + dubs)
+            for k, (spec, iso3, title) in enumerate(order):
+                cmd += ["-map", spec, f"-metadata:s:a:{k}", f"language={iso3}", f"-metadata:s:a:{k}", f"title={title}"]
+            vok = (not burn) and (not cover) and (((v[2] or {}).get("vcodec") in ("h264", "hevc", "av1", "mpeg4")) if v[2] else v[1] == "mp4")
+            # Bỏ metadata toàn cục và chương của file nguồn (tiêu đề, comment, mã video của nền tảng gốc)
+            cmd += ["-map_metadata", "-1", "-map_chapters", "-1"]
+            cmd += ["-c:v", "copy" if vok else "libx264", "-c:a", "aac", "-b:a", "160k"]
+            if not vok:
+                cmd += ["-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p"]
+            # Chỉ luồng đầu là mặc định; các luồng khác phải bỏ cờ default (ffmpeg chép cờ từ file m4a đầu vào,
+            # nếu để nguyên thì trình phát bật nhiều tiếng cùng lúc)
+            for k in range(len(order)):
+                cmd += [f"-disposition:a:{k}", "default" if k == 0 else "0"]
+            cmd += ["-shortest", "-movflags", "+faststart", str(job_dir / "dub.mp4")]
+            proc = _run_proc(job, cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, cwd=job_dir)
+            err = proc.communicate()[1]
+            job.pop("proc", None)
+            _check_cancel(job)
+            if proc.returncode != 0:
+                raise RuntimeError("ffmpeg lỗi khi ghép: " + (err or "")[-200:])
+            files["video"] = (job_dir / "dub.mp4", f"{base}.long_tieng.mp4")
+            if req.render and req.auto_edit:
+                job["phase"] = "edit"
+                note = _auto_edit(job, job_dir, req.auto_edit, job_dir / "dub.mp4", base, files)
+                if note:
+                    job["edit_error"] = note
+            # Kiểm tra thành phẩm trước khi báo xong: video câm, cụt hay lệch thời lượng thì lỗi, không đưa sang Studio
+            job["phase"] = "qc"
+            job["stage"] = "Đang kiểm tra thành phẩm..."
+            final = files.get("video-edited") or files["video"]
+            expect = total
+            if "video-edited" in files and req.auto_edit and total:
+                expect = max(0.0, total - float(req.auto_edit.trim_start or 0) - float(req.auto_edit.trim_end or 0))
+            qc_errors, qc_warns, qc = _qc_video(Path(final[0]), expect, strict_audio=bool(done_tracks))
+            warnings.extend(qc_warns)
+            if qc_errors:
+                raise RuntimeError("Thành phẩm không đạt kiểm tra: " + "; ".join(qc_errors))
+        job["files"] = files
+        job["files_public"] = [{"key": k, "name": nm} for k, (_, nm) in files.items()]
+        job["result"] = {"src_lang": src_lang, "langs": src_item + [{"code": l, "name": lab} for l, _, lab, _ in done_tracks],
+                         "lines": len(cues), "has_video": want_video, "has_edited": "video-edited" in files,
+                         "edit_error": job.get("edit_error"), "warnings": list(warnings), "qc": qc,
+                         "translate": [translators[l] for l in langs if l in translators]}
+        job.update(status="done", percent=100.0, stage="Hoàn tất")
+        _save_job(job)
+    except Exception as e:
+        if job.get("pause") and (job.get("resume") or {}).get("cues"):
+            job.update(status="paused", error=None, stage="Đã tạm dừng, có thể chạy tiếp")
+        else:
+            job.update(status="error", error=str(e)[:300] or "Lỗi không rõ")
+        _save_job(job)
+    finally:
+        if job.get("purge"):                    # người dùng đã yêu cầu xoá khi tác vụ còn chạy
+            _purge_job(job)
+
+
+# ---------------------------------------------------------------- chỉnh sửa tự động sau khi dựng video
+def _saved_logo_upload() -> str | None:
+    """Đăng ký logo mặc định (data/logo/default.*, lưu ở tab Chỉnh sửa) như một file tải lên; None nếu chưa có logo."""
+    logo = next((p for p in sorted((EDIT_DIR.parent / "logo").glob("default.*")) if p.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp")), None)
+    if logo is None:
+        return None
+    uid = tao_ma_moi()
+    dst = EDIT_DIR / "uploads" / f"{uid}{logo.suffix.lower()}"
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(logo, dst)
+    with _edit_lock:
+        _edit_uploads[uid] = {"path": str(dst), "created": time.time()}
+    return uid
+
+
+def _auto_edit(job: dict, job_dir: Path, cfg, video: Path, base: str, files: dict) -> str | None:
+    """Chỉnh sửa tự động bản video vừa dựng (cắt đầu/cuối, logo, watermark, che vùng cố định) bằng đúng bộ dựng lệnh của tab
+    Chỉnh sửa. Lỗi ở bước này không làm hỏng tác vụ: giữ bản vừa dựng và trả thông báo lỗi để hiện ở kết quả."""
+    try:
+        _check_cancel(job)
+        job["stage"] = "Đang chỉnh sửa tự động (logo, che vùng, cắt)..."
+        info = _probe(str(video))
+        total = info.get("duration") or 0
+        start = float(cfg.trim_start or 0)
+        end = (total - float(cfg.trim_end)) if cfg.trim_end and total else None
+        if total and (start >= total or (end is not None and end <= start + 0.5)):
+            return "Cắt bỏ đầu/cuối quá dài so với video, đã giữ bản gốc."
+        length = (end - start) if end is not None else ((total - start) if start and total else None)
+        logo = None
+        if cfg.logo:
+            uid = _saved_logo_upload()
+            if uid is None:
+                return "Chưa lưu logo mặc định ở tab Chỉnh sửa nên chưa chèn được logo."
+            logo = EditLogo(source=EditSource(kind="upload", ref=uid), position=cfg.logo.position, size=cfg.logo.size, opacity=cfg.logo.opacity)
+        # Đổi khung hình (9:16 cho Reels/Shorts...): bỏ qua khi video đã đúng khung, khỏi mã hoá lại vô ích
+        fmt = cfg.format
+        if fmt != "original" and (info.get("width"), info.get("height")) == FRAME_SIZES[fmt]:
+            fmt = "original"
+        req = EditJob(start=start, end=end, logo=logo, watermark=cfg.watermark, regions=list(cfg.regions), name=base,
+                      format=fmt, fit=cfg.fit)
+        if not (start or end or logo or cfg.watermark or cfg.regions or fmt != "original"):
+            return None
+        cmd = _build_ffmpeg(job_dir, req, (str(video), "mp4", info), None, length, info.get("width"), info.get("height"))
+        proc = _run_proc(job, cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, cwd=job_dir)
+        err = proc.communicate()[1]
+        job.pop("proc", None)
+        _check_cancel(job)
+        out = job_dir / "out.mp4"
+        if proc.returncode != 0 or not out.exists():
+            return "Chỉnh sửa tự động lỗi: " + (err or "")[-160:]
+        files["video-edited"] = (out, f"{base}.chinh_sua.mp4")
+        return None
+    except HTTPException as e:
+        return f"Chỉnh sửa tự động lỗi: {e.detail}"
+    except RuntimeError:
+        raise                                                    # huỷ: để _run_dub_job xử lý như mọi bước khác
+    except Exception as e:
+        return f"Chỉnh sửa tự động lỗi: {str(e)[:160]}"
+
+
+# ---------------------------------------------------------------- dấu quy trình của mục Kho
+def _library_item_of(req: DubJob) -> str | None:
+    """Mã mục Kho là nguồn của tác vụ (None khi nguồn là link hoặc file tải lên): chỉ mục Kho mới có dấu."""
+    for s in (req.video, req.audio):
+        if s is not None and s.kind == "library":
+            return s.ref
+    return None
+
+
+def _sync_library_flow(item_id: str, jid: str, langs: list) -> None:
+    """Ghi trạng thái của tác vụ vào dấu quy trình của mục Kho. Huỷ, hoặc tác vụ bị xoá khi đang chạy: coi như chưa xử lý."""
+    job = _edit_jobs.get(jid)
+    status, error = None, None
+    if job is not None and job["status"] in ("done", "paused"):
+        status = job["status"]
+    elif job is not None and job["status"] == "error" and job.get("error") != "Đã huỷ":
+        status, error = "error", job.get("error")
+    kho.set_flow(item_id, status, job_id=jid, langs=langs, error=error, only_job=jid)
+
+
+def create_dub_job(req: DubJob, by: str | None = None) -> str:
+    """Kiểm tra yêu cầu, tạo tác vụ lồng tiếng và chạy ở luồng nền; trả mã tác vụ, lỗi là HTTPException.
+    Dùng chung cho POST /api/dub/jobs và quy trình theo lịch (by = tên quy trình, ghi vào dấu của mục Kho)."""
+    _require_editor()
+    if not _tts_installed():
+        raise HTTPException(503, "Chưa cài edge-tts. Chạy: pip install -r requirements-local.txt")
+    if not req.langs or len(req.langs) > DUB_MAX_LANGS:
+        raise HTTPException(400, f"Chọn từ 1 đến {DUB_MAX_LANGS} ngôn ngữ")
+    if any(l not in DUB_LANGS for l in req.langs):
+        raise HTTPException(400, "Ngôn ngữ không được hỗ trợ")
+    if any(k not in DUB_LANGS for k in (req.voices or {})):
+        raise HTTPException(400, "Ngôn ngữ của giọng đọc không được hỗ trợ")
+    v = _resolve_source(req.video)
+    a = _resolve_source(req.audio)
+    if not v and not a:
+        raise HTTPException(400, "Chưa chọn nguồn")
+    music = _resolve_source(req.music)           # nhạc nền (file tải lên); mã hết hạn thì báo lỗi rõ ràng
+    if not req.cues and not (_stt_api_configured() or (WHISPER_BIN and _whisper_model_path().exists())):
+        raise HTTPException(400, "Video chưa có lời gốc và máy chưa có bộ nhận dạng giọng nói (xem docs/tinh-nang.md, mục Lồng tiếng).")
+    if req.meta is not None and len(json.dumps(req.meta, ensure_ascii=False)) > 30000:
+        raise HTTPException(400, "Dữ liệu đính kèm quá lớn")
+    job = _new_job("dub", req.name)
+    job["meta"] = req.meta
+    job["resume"] = {"req": req.model_dump(exclude={"video", "audio", "cues", "meta"})}      # để chạy tiếp được sau khi tạm dừng
+    _save_job(job)
+    start_dub_thread(job["id"], req, v, a, False, music, by)
+    return job["id"]
+
+
+def start_dub_thread(jid: str, req: DubJob, v, a, resumed: bool = False, music=None, by: str | None = None) -> None:
+    """Chạy tác vụ lồng tiếng ở luồng nền; nguồn là mục Kho thì đánh dấu 'đang chạy' ngay và ghi kết quả khi xong."""
+    item_id = _library_item_of(req)
+    langs = list(req.langs)
+    if item_id:
+        try:
+            kho.set_flow(item_id, "running", job_id=jid, langs=langs, by=by)
+        except Exception:
+            pass                                       # dấu chỉ là gợi ý cho giao diện, không được làm hỏng tác vụ
+
+    def run() -> None:
+        try:
+            _run_dub_job(jid, req, v, a, resumed, music)
+        finally:
+            if item_id:
+                try:
+                    _sync_library_flow(item_id, jid, langs)
+                except Exception:
+                    pass
+
+    threading.Thread(target=run, daemon=True, name=f"clipnest-dub-{jid}").start()
+
+
+def reconcile_library_flow() -> None:
+    """Lúc server khởi động: mục còn dấu 'đang chạy' mà tác vụ không còn chạy (server tắt giữa chừng) thì đồng bộ theo tác vụ đã nạp."""
+    try:
+        for item in kho.list_items():
+            f = item.get("flow") or {}
+            if f.get("status") != "running":
+                continue
+            if not f.get("job_id"):                  # quy trình theo lịch đang chuẩn bị (chưa tạo tác vụ) thì server đã tắt
+                kho.set_flow(item["id"], None)
+                continue
+            job = _edit_jobs.get(f["job_id"])
+            if job is None or job["status"] not in ("queued", "running"):
+                _sync_library_flow(item["id"], f["job_id"], f.get("langs") or [])
+    except Exception:
+        pass

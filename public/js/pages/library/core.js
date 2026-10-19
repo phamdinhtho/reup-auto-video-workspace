@@ -1,4 +1,4 @@
-/* Trang Kho: file video thật đã lưu trong thư mục trên máy chạy ClipNest (xem backend/services/library.py). */
+/* Trang Kho: file video thật đã lưu trong thư mục trên máy chạy ClipNest (xem backend/services/kho_video/kho.py). */
 
 const lib = { items: [], jobs: [], crawls: [], dir: "", pollTimer: null, sig: "", selected: new Set(), tab: "source" };
 try { lib.tab = localStorage.getItem("clipnest-lib-tab") || "source"; } catch {}

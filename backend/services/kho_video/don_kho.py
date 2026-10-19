@@ -1,0 +1,68 @@
+"""Gợi ý dọn Kho: video gốc đã xử lý xong và đã có thành phẩm thì file gốc (thường là phần nặng nhất) không còn cần nữa.
+
+Dọn = `library.archive_item`: xoá file video/tiếng gốc nhưng giữ hồ sơ để các lần quét kênh sau không tải lại và xử lý
+trùng. Máy chủ luôn tính lại danh sách ứng viên lúc dọn, không tin danh sách mã do trình duyệt gửi."""
+
+from backend.services.kho_video import kho
+
+# "Đã đăng xong": mọi thành phẩm của video đều có dấu published (Studio báo đã lên Facebook/YouTube)
+LY_DO_DA_DANG_XONG = "Đã đăng xong"
+LY_DO_CHUA_DANG = "Có thành phẩm, chưa đăng"
+
+
+def _la_video_goc(muc: dict) -> bool:
+    return not muc.get("product") and muc.get("platform") not in (kho.PRODUCT_PLATFORM, "ClipNest")
+
+
+def _dung_luong_file(muc: dict) -> int:
+    """Dung lượng thật trên đĩa của file video và file tiếng riêng (nếu có); khớp số sẽ được giải phóng."""
+    tong = 0
+    for duong_dan in (kho._file_path(muc), kho._audio_path(muc)):
+        if duong_dan is not None and duong_dan.is_file():
+            try:
+                tong += duong_dan.stat().st_size
+            except OSError:
+                pass
+    return tong
+
+
+def ung_vien_de_don(cac_muc: list, gom_ca_chua_dang: bool = False) -> dict:
+    """Video gốc nên dọn: còn file, quy trình đã xong, có ít nhất một thành phẩm còn file; mặc định chỉ khi mọi thành phẩm đã
+    đăng. `gom_ca_chua_dang` thêm video có thành phẩm nhưng chưa đăng (người dùng tự chịu)."""
+    thanh_pham_theo_nguon: dict = {}
+    for muc in cac_muc:
+        ma_nguon = (muc.get("product") or {}).get("source_id")
+        if ma_nguon and kho._file_path(muc).is_file():
+            thanh_pham_theo_nguon.setdefault(ma_nguon, []).append(muc)
+    cac_ung_vien = []
+    for muc in cac_muc:
+        if not _la_video_goc(muc) or muc.get("archived") or not kho._file_path(muc).is_file():
+            continue
+        if (kho._public_flow(muc) or {}).get("status") != "done":
+            continue
+        cac_thanh_pham = thanh_pham_theo_nguon.get(muc["id"])
+        if not cac_thanh_pham:
+            continue
+        da_dang = all((kho._public_publish(thanh_pham) or {}).get("status") == "published" for thanh_pham in cac_thanh_pham)
+        if not da_dang and not gom_ca_chua_dang:
+            continue
+        cac_ung_vien.append({"id": muc["id"], "title": muc.get("title") or "", "platform": muc.get("platform") or "", "channel": muc.get("channel") or "",
+                             "size": _dung_luong_file(muc), "added_at": muc.get("added_at"), "reason": LY_DO_DA_DANG_XONG if da_dang else LY_DO_CHUA_DANG,
+                             "posted": da_dang, "products": len(cac_thanh_pham)})
+    cac_ung_vien.sort(key=lambda ung_vien: (-ung_vien["size"], ung_vien["title"]))
+    return {"items": cac_ung_vien, "count": len(cac_ung_vien), "bytes": sum(ung_vien["size"] for ung_vien in cac_ung_vien)}
+
+
+def don_file_goc(ma_cac_muc: list, gom_ca_chua_dang: bool = False) -> dict:
+    """Dọn các mã được chọn, nhưng chỉ những mã hiện vẫn là ứng viên (kiểm lại ở máy chủ)."""
+    duoc_phep = {ung_vien["id"]: ung_vien for ung_vien in ung_vien_de_don(kho.list_items(), gom_ca_chua_dang)["items"]}
+    da_don, bo_qua, da_giai_phong = 0, [], 0
+    for ma_muc in dict.fromkeys(ma_cac_muc):              # bỏ mã trùng, giữ thứ tự
+        ung_vien = duoc_phep.get(ma_muc)
+        dung_luong = kho.archive_item(ma_muc, ung_vien["reason"]) if ung_vien else None
+        if dung_luong is None:
+            bo_qua.append(ma_muc)
+            continue
+        da_don += 1
+        da_giai_phong += dung_luong
+    return {"archived": da_don, "freed": da_giai_phong, "skipped": bo_qua}

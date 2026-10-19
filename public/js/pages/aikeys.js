@@ -1,5 +1,5 @@
 /* Trang AI dịch: nhiều API key, chọn key đang dùng, model lấy tự động từ nhà cung cấp
-   (server giữ key, không bao giờ trả lại giá trị: xem backend/services/translate.py). */
+   (server giữ key, không bao giờ trả lại giá trị: xem backend/services/ai/dich.py). */
 
 let aikData = null;
 const aikModels = new Map();   // id key -> { models, error }: danh sách model đã tải trong phiên này

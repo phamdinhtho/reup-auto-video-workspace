@@ -1,0 +1,388 @@
+"""Meta AI (meta.ai) qua một cửa sổ Edge/Chrome THẬT, cùng cách làm với `webchat.py` (DeepSeek) và `geminiweb.py`.
+
+Mục đích: thử dùng Meta AI để phân tích video (gửi mp4, lấy lại chữ gốc), xem có nhanh hơn đọc chữ trên hình (`ocr.py`) hay
+nhận dạng giọng nói tại máy không. Hiện module CHỈ có phần nền: hồ sơ trình duyệt riêng `data/login/meta-web/` (không đụng hồ
+sơ Edge/Chrome của người dùng, không commit), đăng nhập một lần bằng cửa sổ thường không có cổng gỡ lỗi (nên dùng TÀI KHOẢN
+PHỤ), và kiểm tra phiên. Chưa nối vào quy trình nào cho tới khi đo xong tốc độ và độ chính xác.
+
+Token/cookie nằm trong hồ sơ trình duyệt, không bao giờ ra khỏi nó: ta chỉ hỏi trang "đã đăng nhập chưa" (đúng/sai). Không
+giả User-Agent hay che dấu hiệu tự động hoá. Giao diện trang đổi thì chỉnh bằng biến môi trường META_INPUT_SELECTOR (ô nhập);
+WEBCHAT_SHOW=1 để hiện cửa sổ khi gỡ lỗi.
+Đã đo (16/10/2026, chưa đăng nhập): meta.ai bắt buộc đăng nhập mới hỏi được ("Đăng nhập để bắt đầu"); có nút "Thêm file đính kèm".
+"""
+
+import atexit
+import json
+import os
+import re
+import threading
+import time
+
+from fastapi import HTTPException
+
+from backend.cau_hinh import DATA_DIR
+from backend.services.tai_ve import trinh_duyet_bilibili
+from backend.services.ai import chat_web
+from backend.services.he_thong.luu_tru import doc_json, ghi_json
+
+LABEL = "Meta AI"
+URL = "https://www.meta.ai/"
+CONFIG_FILE = DATA_DIR / "metaweb.json"
+PROFILE = chat_web.PROFILE_ROOT / "meta-web"
+INPUT_SELECTOR = os.environ.get("META_INPUT_SELECTOR") or 'textarea, [contenteditable="true"], [role="textbox"]'
+
+PAGE_TIMEOUT = 30
+READY_TIMEOUT = 45
+QUEUE_TIMEOUT = 900
+IDLE_CLOSE = 180
+LOGIN_TIMEOUT = 600
+LOGIN_POLL = 2.0
+
+_browser_lock = threading.Lock()
+_login_lock = threading.Lock()
+_login_cancel = threading.Event()
+_login = {"state": "idle", "message": "", "started_at": 0.0}
+_last = {"ok": None, "message": "", "at": 0.0}
+_session: dict | None = None
+_reaper_started = False
+
+
+class MetaWebError(RuntimeError):
+    """Lỗi dùng Meta AI web; thông báo là tiếng Việt, không chứa dữ liệu đăng nhập."""
+
+
+# ---------------------------------------------------------------- cấu hình
+
+def _read_config() -> dict:
+    try:
+        d = doc_json(CONFIG_FILE, "cấu hình Meta AI web")
+    except HTTPException:
+        return {}
+    return d if isinstance(d, dict) else {}
+
+
+def _update_config(**changes) -> None:
+    cfg = _read_config()
+    cfg.update(changes)
+    ghi_json(CONFIG_FILE, cfg, "cấu hình Meta AI web")
+
+
+def status() -> dict:
+    cfg = _read_config()
+    with _login_lock:
+        login = {"state": _login["state"], "message": _login["message"]}
+    return {
+        "label": LABEL,
+        "logged_in_at": str(cfg.get("logged_in_at") or ""),
+        "browser": trinh_duyet_bilibili.tim_trinh_duyet() is not None,
+        "login": login,
+        "last": dict(_last),
+    }
+
+
+def _set_last(ok: bool, message: str = "") -> None:
+    _last.update(ok=ok, message=message, at=time.time())
+
+
+# ---------------------------------------------------------------- điều khiển trang
+
+# Trạng thái trang: có ô nhập không, trang còn đòi đăng nhập không (nút "Đăng nhập"/"Log in" và câu mời đăng nhập), các ô chọn
+# file và nút đính kèm. Không đọc cookie/localStorage.
+_STATE_SCRIPT = """(() => {
+  const text = (document.body && document.body.innerText) || '';
+  const btn = [...document.querySelectorAll('button, [role=button], a')].map((b) => (b.getAttribute('aria-label') || b.innerText || '').trim());
+  const editors = [...document.querySelectorAll(__INPUT__)].filter((e) => e.offsetParent !== null);
+  return JSON.stringify({
+    host: location.hostname, path: location.pathname,
+    input: editors.length > 0,
+    login_cta: btn.some((t) => /^(đăng nhập|log in|login|sign in)$/i.test(t)) || /đăng nhập (hoặc đăng ký )?để|log in (or sign up )?to/i.test(text),
+    files: [...document.querySelectorAll('input[type=file]')].map((i) => ({accept: i.accept, multiple: i.multiple})),
+    attach: btn.some((t) => /đính kèm|attach|upload|tải lên/i.test(t))
+  });
+})()"""
+
+
+def _js(template: str) -> str:
+    return template.replace("__INPUT__", json.dumps(INPUT_SELECTOR))
+
+
+def _state(cdp, sid) -> dict:
+    try:
+        d = json.loads(chat_web._eval(cdp, sid, _js(_STATE_SCRIPT)))
+    except Exception:
+        return {}
+    return d if isinstance(d, dict) else {}
+
+
+def signed_in(st: dict) -> bool:
+    """Đã đăng nhập: có ô nhập và trang không còn mời đăng nhập."""
+    return bool(st.get("input")) and not st.get("login_cta")
+
+
+def _close_session() -> None:
+    """Đóng cửa sổ đang giữ (nếu có). Gọi khi đang giữ _browser_lock, hoặc lúc thoát tiến trình."""
+    global _session
+    s, _session = _session, None
+    if s:
+        chat_web._shutdown(s["proc"], s["cdp"])
+
+
+def _page():
+    """(DevTools, sessionId) của tab làm việc; mở cửa sổ ngoài màn hình nếu chưa có. Gọi khi đang giữ _browser_lock."""
+    global _session, _reaper_started
+    if _session is not None and (_session["proc"].poll() is not None or not chat_web._alive(_session)):
+        _close_session()        # cửa sổ đã đóng, hoặc còn cửa sổ mà kết nối DevTools đã đứt: mở lại thay vì chờ lệnh hết hạn
+    if _session is None:
+        proc, cdp = chat_web._launch(size="1280,900", offscreen=True, profile=PROFILE)
+        try:
+            target = cdp.call("Target.createTarget", {"url": "about:blank"})["targetId"]
+            sid = cdp.call("Target.attachToTarget", {"targetId": target, "flatten": True})["sessionId"]
+            cdp.call("Page.enable", session=sid)
+        except Exception:
+            chat_web._shutdown(proc, cdp)
+            raise
+        _session = {"proc": proc, "cdp": cdp, "sid": sid, "used": time.time()}
+        if not _reaper_started:
+            _reaper_started = True
+            atexit.register(_close_session)
+            threading.Thread(target=_reap_idle, daemon=True).start()
+    return _session["cdp"], _session["sid"]
+
+
+def _reap_idle() -> None:
+    while True:
+        time.sleep(10)
+        s = _session
+        if s is not None and time.time() - s["used"] > IDLE_CLOSE and _browser_lock.acquire(blocking=False):
+            try:
+                _close_session()
+            finally:
+                _browser_lock.release()
+
+
+def _open_chat(cdp, sid) -> dict:
+    """Mở trang chủ Meta AI, chờ ô nhập; ném lỗi nếu chưa đăng nhập hoặc không thấy ô nhập."""
+    cdp.call("Page.navigate", {"url": URL}, session=sid, timeout=PAGE_TIMEOUT)
+    deadline, st = time.time() + READY_TIMEOUT, {}
+    while time.time() < deadline:
+        st = _state(cdp, sid)
+        if st.get("login_cta") or signed_in(st):
+            break
+        time.sleep(0.5)
+    else:
+        raise MetaWebError(
+            f"Không thấy ô nhập của {LABEL}: giao diện trang có thể đã đổi (chỉnh META_INPUT_SELECTOR) hoặc trang đang "
+            "đòi xác minh (đặt WEBCHAT_SHOW=1 rồi khởi động lại để hiện cửa sổ và xem)."
+        )
+    if not signed_in(st):
+        raise MetaWebError(f"Chưa đăng nhập {LABEL} hoặc phiên đã hết hạn: hãy bấm Đăng nhập lại.")
+    return st
+
+
+def check() -> dict:
+    """Kiểm tra không gửi gì: mở trang, xác nhận đã đăng nhập và thấy ô nhập. Trả {ok, ms, files, attach}: danh sách ô chọn file
+    (kiểu file nhận được) giúp biết Meta AI có nhận mp4 không."""
+    if not _browser_lock.acquire(timeout=QUEUE_TIMEOUT):
+        raise MetaWebError(f"{LABEL} đang bận với lượt khác, hãy thử lại sau.")
+    t0 = time.time()
+    try:
+        cdp, sid = _page()
+        st = _open_chat(cdp, sid)
+        if _session is not None:
+            _session["used"] = time.time()
+    except MetaWebError as e:
+        _set_last(False, str(e))
+        raise
+    except Exception as e:
+        try:
+            _close_session()
+        except Exception:
+            pass
+        err = MetaWebError(f"Không điều khiển được trình duyệt ({type(e).__name__}: {str(e)[:80]}).")
+        _set_last(False, str(err))
+        raise err from None
+    finally:
+        _browser_lock.release()
+    _set_last(True)
+    return {"ok": True, "ms": int((time.time() - t0) * 1000), "files": st.get("files") or [], "attach": bool(st.get("attach"))}
+
+
+# ---------------------------------------------------------------- đăng nhập
+
+def _set_login(state: str, message: str = "") -> None:
+    with _login_lock:
+        _login.update(state=state, message=message)
+
+
+def _login_run() -> None:
+    """Chạy ở luồng nền, giữ _browser_lock (do login_start lấy) tới khi xong."""
+    proc = None
+    try:
+        _close_session()
+        proc = chat_web._launch_plain(URL, profile=PROFILE)
+        _set_login("waiting", f"Hãy đăng nhập {LABEL} trong cửa sổ vừa mở (nên dùng tài khoản phụ), "
+                              "xong thì ĐÓNG cửa sổ đó để hoàn tất.")
+        deadline = time.time() + LOGIN_TIMEOUT
+        while proc.poll() is None and time.time() < deadline and not _login_cancel.is_set():
+            time.sleep(LOGIN_POLL)
+        if proc.poll() is None:
+            chat_web._shutdown(proc, None)
+            _set_login("failed", "Đã huỷ." if _login_cancel.is_set() else
+                       "Hết thời gian chờ (10 phút) mà cửa sổ chưa đóng. Bấm nút để thử lại.")
+            return
+        _set_login("waiting", "Đang kiểm tra phiên đăng nhập...")
+        cdp, sid = _page()
+        try:
+            _open_chat(cdp, sid)
+            ok, why = True, ""
+        except MetaWebError as e:
+            ok, why = False, str(e)
+        _close_session()
+        if not ok:
+            _set_login("failed", f"Chưa thấy phiên đăng nhập {LABEL}: có thể bạn đóng cửa sổ trước khi đăng nhập xong. "
+                                 f"Bấm nút để thử lại. ({why})")
+            return
+        _update_config(logged_in_at=time.strftime("%Y-%m-%dT%H:%M:%S"))
+        _set_login("done", f"Đã đăng nhập {LABEL}. Bấm Kiểm tra để xem trang có nhận file video không.")
+    except MetaWebError as e:
+        _set_login("failed", str(e))
+    except chat_web.WebChatError as e:
+        _set_login("failed", str(e))
+    except Exception as e:
+        _set_login("failed", f"Không mở được cửa sổ đăng nhập ({type(e).__name__}).")
+    finally:
+        if proc is not None and proc.poll() is None:
+            try:
+                chat_web._shutdown(proc, None)
+            except Exception:
+                pass
+        _browser_lock.release()
+
+
+def login_start() -> dict:
+    if not trinh_duyet_bilibili.tim_trinh_duyet():
+        raise HTTPException(503, "Không tìm thấy Edge hoặc Chrome trên máy (đặt CHROME_PATH nếu cài ở chỗ khác).")
+    with _login_lock:
+        waiting = _login["state"] == "waiting"
+    if waiting:                         # status() cũng lấy _login_lock: gọi trong khối trên là tự khoá chết
+        return status()
+    if not _browser_lock.acquire(blocking=False):
+        raise HTTPException(409, f"Đang dùng {LABEL}, hãy thử lại sau ít giây.")
+    _login_cancel.clear()
+    with _login_lock:
+        _login.update(state="waiting", message="Đang mở cửa sổ đăng nhập...", started_at=time.time())
+    threading.Thread(target=_login_run, daemon=True).start()
+    return status()
+
+
+def login_cancel() -> dict:
+    _login_cancel.set()
+    return status()
+
+
+# ---------------------------------------------------------------- nghe video (lời gốc)
+# Đã đo (16/10/2026): gửi mp4 (tới 28 MB, 207 giây đã thử) rồi hỏi, Meta AI nghe tiếng và trả từng câu kèm mốc giây (lệch trung
+# bình ~0,4 giây trên video thử có giờ thật), khoảng 0,35 lần thời lượng video. Trang có bước "đang nghe lại nội dung" nên có lúc
+# chữ đứng yên vài giây khi chưa trả lời xong: chỉ coi là xong khi đã có dòng đúng định dạng và nút Gửi hiện lại.
+UPLOAD_TIMEOUT = 300
+ANSWER_TIMEOUT = 900
+SETTLE = 3.0              # giây chữ đứng yên (cộng nút Gửi hiện lại) mới coi là xong
+QUIET_FALLBACK = 20.0     # không thấy nút Gửi nhưng chữ đã có dòng và đứng yên chừng này giây thì cũng coi là xong
+LINE_RE = re.compile(r"^\s*\[?(\d+(?:\.\d+)?)\s*s?\]?\s*\|\s*(.*?)\s*\|\s*(.*?)\s*$")
+_SEND_STATE = """(() => { const b = [...document.querySelectorAll('button')].find((x) => (x.getAttribute('aria-label') || '').trim() === 'Gửi');
+  return b ? JSON.stringify({disabled: b.disabled || b.getAttribute('aria-disabled') === 'true'}) : null; })()"""
+_SEND_CLICK = ("(() => { const b = [...document.querySelectorAll('button')].find((x) => (x.getAttribute('aria-label') || '').trim() === 'Gửi'); "
+               "if (!b) return false; b.click(); return true; })()")
+
+
+def prompt_for(lang: str | None) -> str:
+    where = {"zh": "simplified Chinese", "en": "English", "ja": "Japanese", "ko": "Korean"}.get((lang or "").split("-")[0], "the original language")
+    return (f"Transcribe everything that is spoken in this video in {where} and translate each sentence to Vietnamese. Output ONLY lines in "
+            "this exact format, one per spoken sentence, no other text: start_seconds | original sentence | Vietnamese translation")
+
+
+def parse_lines(text: str) -> list:
+    """[(giây bắt đầu, câu gốc, bản dịch)] từ câu trả lời, bỏ dòng không đúng định dạng, sắp theo giờ."""
+    out = []
+    for ln in (text or "").splitlines():
+        m = LINE_RE.match(ln)
+        if m and m.group(2):
+            out.append((float(m.group(1)), m.group(2), m.group(3)))
+    return sorted(out, key=lambda x: x[0])
+
+
+def to_cues(lines: list, total: float | None = None, max_dur: float = 8.0) -> list:
+    """[bắt đầu, độ dài, chữ gốc]: độ dài = tới câu sau (tối đa max_dur giây), câu cuối tới hết video hoặc 4 giây."""
+    cues = []
+    for i, (start, zh, _vi) in enumerate(lines):
+        nxt = lines[i + 1][0] if i + 1 < len(lines) else (total if total and total > start else start + 4.0)
+        cues.append([round(start, 3), round(max(0.6, min(max_dur, nxt - start)), 3), zh])
+    return cues
+
+
+def ask_video(path: str, prompt: str, job: dict) -> str:
+    """Gửi một file mp4 và câu lệnh cho Meta AI, trả chữ của phần trả lời. Lỗi là MetaWebError. Huỷ qua job['cancel']."""
+    from backend.services.he_thong.co_so_tac_vu import _check_cancel
+    if not _browser_lock.acquire(timeout=QUEUE_TIMEOUT):
+        raise MetaWebError(f"{LABEL} đang bận với lượt khác, hãy thử lại sau.")
+    try:
+        cdp, sid = _page()
+        _open_chat(cdp, sid)
+        job["stage"] = "Đang gửi video cho Meta AI..."
+        cdp.call("DOM.enable", session=sid)
+        doc = cdp.call("DOM.getDocument", {"depth": 1}, session=sid)
+        node = cdp.call("DOM.querySelector", {"nodeId": doc["root"]["nodeId"], "selector": "input[type=file]"}, session=sid).get("nodeId")
+        if not node:
+            raise MetaWebError("Không thấy ô chọn file của Meta AI: giao diện trang có thể đã đổi.")
+        cdp.call("DOM.setFileInputFiles", {"files": [path], "nodeId": node}, session=sid)
+        t0 = time.time()
+        while time.time() - t0 < UPLOAD_TIMEOUT:                       # nút Gửi chỉ bật khi video đã tải xong
+            _check_cancel(job)
+            s = chat_web._eval(cdp, sid, _SEND_STATE)
+            if s and not json.loads(s).get("disabled"):
+                break
+            time.sleep(0.25)
+        else:
+            raise MetaWebError("Meta AI chưa nhận xong file video (quá lớn hoặc bị từ chối).")
+        chat_web._eval(cdp, sid, "document.querySelector('textarea').focus()")
+        cdp.call("Input.insertText", {"text": prompt}, session=sid, timeout=30)
+        time.sleep(0.5)
+        if chat_web._eval(cdp, sid, _SEND_CLICK) is not True:
+            raise MetaWebError("Không bấm được nút Gửi của Meta AI.")
+        job["stage"] = "Meta AI đang nghe video..."
+        time.sleep(1.5)
+        echo = chat_web._eval(cdp, sid, "document.body.innerText") or ""
+        t_send, last, changed = time.time(), echo, time.time()
+        while time.time() - t_send < ANSWER_TIMEOUT:
+            _check_cancel(job)
+            time.sleep(0.5)
+            cur = chat_web._eval(cdp, sid, "document.body.innerText") or ""
+            now = time.time()
+            if cur != last:
+                last, changed = cur, now
+                job["percent"] = min(90.0, 10.0 + (now - t_send) / 3)
+                continue
+            if not parse_lines(cur):
+                continue                                              # chưa có dòng nào đúng định dạng: còn đang nghe
+            send_back = chat_web._eval(cdp, sid, _SEND_STATE) is not None
+            if (send_back and now - changed >= SETTLE) or now - changed >= QUIET_FALLBACK:
+                _set_last(True)
+                if _session is not None:
+                    _session["used"] = time.time()
+                return cur
+        raise MetaWebError("Meta AI không trả lời xong sau 15 phút.")
+    except MetaWebError as e:
+        _set_last(False, str(e))
+        raise
+    except RuntimeError:
+        raise                                                         # huỷ ("Đã huỷ") đi thẳng lên tác vụ
+    except Exception as e:
+        try:
+            _close_session()
+        except Exception:
+            pass
+        err = MetaWebError(f"Không điều khiển được trình duyệt ({type(e).__name__}: {str(e)[:80]}).")
+        _set_last(False, str(err))
+        raise err from None
+    finally:
+        _browser_lock.release()

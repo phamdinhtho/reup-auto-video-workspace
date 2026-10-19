@@ -1,5 +1,5 @@
 /* Trang AI dịch: dịch bằng trang web chat DeepSeek qua một cửa sổ trình duyệt đăng nhập sẵn, không cần API key
-   (server giữ phiên đăng nhập trong hồ sơ trình duyệt riêng, xem backend/services/webchat.py). */
+   (server giữ phiên đăng nhập trong hồ sơ trình duyệt riêng, xem backend/services/ai/chat_web.py). */
 
 let aiwData = null;
 let aiwTimer = null;

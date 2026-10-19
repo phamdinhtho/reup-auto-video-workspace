@@ -1,4 +1,4 @@
-/* Trang Lịch: một nút "Chạy ngay" lấy video mới của các kênh đã bật về Kho, và tự chạy theo giờ (backend/services/schedule.py). */
+/* Trang Lịch: một nút "Chạy ngay" lấy video mới của các kênh đã bật về Kho, và tự chạy theo giờ (backend/services/tu_dong_hoa/lich.py). */
 
 const sc = { state: null, timer: null };
 

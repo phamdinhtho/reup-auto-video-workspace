@@ -1,6 +1,6 @@
 // Trang Kho: các bước của quy trình chuẩn của một video (GET /api/library/{id}/stages), hiện trong hộp xem video, kèm
 // nút "Chạy lại từ bước này" (POST /api/library/{id}/stages/{key}/rerun). Công đoạn nào cũng do backend định nghĩa
-// (services/pipeline.py): thêm công đoạn mới ở đó là tự hiện ở đây, không phải sửa file này.
+// (services/dung_video/quy_trinh_chuan.py): thêm công đoạn mới ở đó là tự hiện ở đây, không phải sửa file này.
 const STAGE_BADGE = {
   done: ["done", "Đã xong"], stale: ["paused", "Cần làm lại"], pending: ["none", "Chưa chạy"],
   running: ["running", "Đang chạy"], failed: ["error", "Lỗi"],

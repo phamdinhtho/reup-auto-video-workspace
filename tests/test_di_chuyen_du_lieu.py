@@ -1,4 +1,4 @@
-"""Chuyển nhóm Kho "ClipNest" sang "AutoReup" qua services/di_chuyen_du_lieu.py."""
+"""Chuyển nhóm Kho "ClipNest" sang "AutoReup" qua services/he_thong/di_chuyen_du_lieu.py."""
 
 import json
 from pathlib import Path
@@ -6,8 +6,9 @@ import tempfile
 import unittest
 from unittest import mock
 
-from backend.services import library as lib
-from backend.services import di_chuyen_du_lieu as chuyen_du_lieu, workflows
+from backend.services.kho_video import kho as lib
+from backend.services.he_thong import di_chuyen_du_lieu as chuyen_du_lieu
+from backend.services.tu_dong_hoa import quy_trinh
 
 
 class ChuyenNhomKhoTest(unittest.TestCase):
@@ -21,7 +22,7 @@ class ChuyenNhomKhoTest(unittest.TestCase):
                          mock.patch.object(lib, "INDEX_FILE", self.root / "index.json"),
                          mock.patch.object(lib, "LIBRARY_ENABLED", True),
                          mock.patch.object(lib, "_index_cache", None),
-                         mock.patch.object(workflows, "WORKFLOWS_FILE", self.file_quy_trinh)]
+                         mock.patch.object(quy_trinh, "WORKFLOWS_FILE", self.file_quy_trinh)]
         for ban_va in self._ban_va:
             ban_va.start()
 

@@ -4,7 +4,7 @@
 """
 from fastapi.staticfiles import StaticFiles
 
-from backend.config import ROOT
+from backend.cau_hinh import ROOT
 from backend.main import app
 
 PUBLIC_DIR = ROOT / "public"

@@ -3,7 +3,7 @@
 import unittest
 from unittest import mock
 
-from backend.services import trinh_duyet_bilibili, discover
+from backend.services.tai_ve import trinh_duyet_bilibili, kham_pha
 
 
 class TienIchTrinhDuyetTest(unittest.TestCase):
@@ -28,32 +28,32 @@ class TienIchTrinhDuyetTest(unittest.TestCase):
 
 class DuPhongQuaTrinhDuyetTest(unittest.TestCase):
     def setUp(self):
-        discover._bili_state.update({"browser_at": 0.0})
+        kham_pha._bili_state.update({"browser_at": 0.0})
 
     def tearDown(self):
-        discover._bili_state.update({"browser_at": 0.0})
+        kham_pha._bili_state.update({"browser_at": 0.0})
 
     def test_thanh_cong_tra_du_lieu_va_ton_trong_thoi_gian_cho(self):
         ok = {"code": 0, "data": {"archives": [1, 2]}}
         with mock.patch.object(trinh_duyet_bilibili, "co_trinh_duyet", return_value=True), \
                 mock.patch.object(trinh_duyet_bilibili, "goi_api_trong_trinh_duyet", return_value=ok) as fetch:
-            self.assertEqual(discover._bilibili_via_browser("https://api.bilibili.com/a"), {"archives": [1, 2]})
-            self.assertIsNone(discover._bilibili_via_browser("https://api.bilibili.com/a"))   # đang nghỉ giữa hai lần thử
+            self.assertEqual(kham_pha._bilibili_via_browser("https://api.bilibili.com/a"), {"archives": [1, 2]})
+            self.assertIsNone(kham_pha._bilibili_via_browser("https://api.bilibili.com/a"))   # đang nghỉ giữa hai lần thử
             self.assertEqual(fetch.call_count, 1)
 
     def test_that_bai_hoac_ma_loi_thi_khong_co_du_lieu(self):
         with mock.patch.object(trinh_duyet_bilibili, "co_trinh_duyet", return_value=True), \
                 mock.patch.object(trinh_duyet_bilibili, "goi_api_trong_trinh_duyet", side_effect=RuntimeError("hỏng")):
-            self.assertIsNone(discover._bilibili_via_browser("https://api.bilibili.com/a"))
-        discover._bili_state["browser_at"] = 0.0
+            self.assertIsNone(kham_pha._bilibili_via_browser("https://api.bilibili.com/a"))
+        kham_pha._bili_state["browser_at"] = 0.0
         with mock.patch.object(trinh_duyet_bilibili, "co_trinh_duyet", return_value=True), \
             mock.patch.object(trinh_duyet_bilibili, "goi_api_trong_trinh_duyet", return_value={"code": -412}):
-            self.assertIsNone(discover._bilibili_via_browser("https://api.bilibili.com/a"))
+            self.assertIsNone(kham_pha._bilibili_via_browser("https://api.bilibili.com/a"))
 
     def test_khong_co_trinh_duyet_thi_bo_qua(self):
         with mock.patch.object(trinh_duyet_bilibili, "co_trinh_duyet", return_value=False), \
                 mock.patch.object(trinh_duyet_bilibili, "goi_api_trong_trinh_duyet") as fetch:
-            self.assertIsNone(discover._bilibili_via_browser("https://api.bilibili.com/a"))
+            self.assertIsNone(kham_pha._bilibili_via_browser("https://api.bilibili.com/a"))
         fetch.assert_not_called()
 
 

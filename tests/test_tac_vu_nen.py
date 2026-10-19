@@ -5,10 +5,10 @@ import time
 import unittest
 from unittest import mock
 
-from backend.routes import tac_vu_nen
-from backend.services import library as kho
-from backend.services import library_crawl as luu_kenh
-from backend.services import workflows as quy_trinh
+from backend.routes.he_thong import tac_vu_nen
+from backend.services.kho_video import kho
+from backend.services.kho_video import crawl_kenh as luu_kenh
+from backend.services.tu_dong_hoa import quy_trinh
 
 
 def _tao_luot_luu_kenh(ma, trang_thai="running", nhat_ky=None, **tuy_chon):

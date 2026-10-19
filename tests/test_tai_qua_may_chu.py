@@ -11,8 +11,8 @@ from unittest import mock
 
 from fastapi import HTTPException
 
-from backend.routes import tai_qua_may_chu as tuyen_tai_ve
-from backend.services import downloads
+from backend.routes.tai_ve import tai_qua_may_chu as tuyen_tai_ve
+from backend.services.tai_ve import ma_tai
 
 DATA = os.urandom(3 * 1024 * 1024 + 777)
 
@@ -79,23 +79,23 @@ class OpenBestTest(unittest.TestCase):
 
     def test_cut_primary_is_skipped_for_a_healthy_alternate(self):
         self.srv, self.state = _server({"/bad": {"cut_at": 200_000, "cuts": None}, "/good": {}})
-        up, ydl, head, used, extra = downloads.open_best([(self._url("/bad"), {}), (self._url("/good"), {})])
+        up, ydl, head, used, extra = ma_tai.mo_luong_tot_nhat([(self._url("/bad"), {}), (self._url("/good"), {})])
         self.assertEqual(used, self._url("/good"))
         self.assertEqual(head, b"")                           # luồng cuối không đọc trước
-        out = _drain(downloads.resumable_chunks(up, ydl, head, used, extra, 0, ""))
+        out = _drain(ma_tai.phat_theo_doi(up, ydl, head, used, extra, 0, ""))
         self.assertEqual(out, DATA)                           # đủ file từ luồng khỏe, không phải 200 KB của luồng bị cắt
 
     def test_healthy_primary_is_kept_and_its_probe_is_not_lost(self):
         self.srv, self.state = _server({"/good": {}, "/other": {}})
-        up, ydl, head, used, extra = downloads.open_best([(self._url("/good"), {}), (self._url("/other"), {})])
+        up, ydl, head, used, extra = ma_tai.mo_luong_tot_nhat([(self._url("/good"), {}), (self._url("/other"), {})])
         self.assertEqual(used, self._url("/good"))
-        self.assertEqual(len(head), downloads.PROBE_BYTES)    # đã đọc trước 1 MiB để chắc luồng không bị cắt
-        out = _drain(downloads.resumable_chunks(up, ydl, head, used, extra, 0, ""))
+        self.assertEqual(len(head), ma_tai.SO_BYTE_DOC_THU)    # đã đọc trước 1 MiB để chắc luồng không bị cắt
+        out = _drain(ma_tai.phat_theo_doi(up, ydl, head, used, extra, 0, ""))
         self.assertEqual(out, DATA)                           # phần đọc trước được gửi đủ, không mất không lặp
 
     def test_single_candidate_is_returned_without_reading_ahead(self):
         self.srv, self.state = _server({"/only": {}})
-        up, ydl, head, used, _ = downloads.open_best([(self._url("/only"), {})])
+        up, ydl, head, used, _ = ma_tai.mo_luong_tot_nhat([(self._url("/only"), {})])
         try:
             self.assertEqual(head, b"")                       # không đọc trước khi không có luồng thay thế
         finally:
@@ -105,16 +105,16 @@ class OpenBestTest(unittest.TestCase):
     def test_last_candidate_failing_raises(self):
         self.srv, self.state = _server({"/bad": {"cut_at": 100_000, "cuts": None}})
         # luồng duy nhất không đọc trước nên mở được; hai luồng cùng hỏng thì luồng cuối không bị đọc trước, trả về như cũ
-        up, ydl, head, used, _ = downloads.open_best([(self._url("/bad"), {}), (self._url("/bad"), {})])
+        up, ydl, head, used, _ = ma_tai.mo_luong_tot_nhat([(self._url("/bad"), {}), (self._url("/bad"), {})])
         up.close()
         ydl.close()
         self.assertEqual(used, self._url("/bad"))
 
     def test_parse_range_start(self):
-        self.assertEqual(downloads.parse_range_start(""), 0)
-        self.assertEqual(downloads.parse_range_start("bytes=1000-"), 1000)
-        self.assertEqual(downloads.parse_range_start("bytes=5-9"), 5)
-        self.assertIsNone(downloads.parse_range_start("bytes=-500"))
+        self.assertEqual(ma_tai.doc_pham_vi_bat_dau(""), 0)
+        self.assertEqual(ma_tai.doc_pham_vi_bat_dau("bytes=1000-"), 1000)
+        self.assertEqual(ma_tai.doc_pham_vi_bat_dau("bytes=5-9"), 5)
+        self.assertIsNone(ma_tai.doc_pham_vi_bat_dau("bytes=-500"))
 
 
 class ResumeTest(unittest.TestCase):
@@ -125,69 +125,69 @@ class ResumeTest(unittest.TestCase):
     def _open(self, path_cfg, rng=""):
         self.srv, self.state = _server(path_cfg)
         url = f"http://127.0.0.1:{self.srv.server_address[1]}/v"
-        up, ydl, head, used, extra = downloads.open_best([(url, {})], rng)
+        up, ydl, head, used, extra = ma_tai.mo_luong_tot_nhat([(url, {})], rng)
         return up, ydl, head, used, extra
 
     def test_mid_stream_cuts_are_resumed_byte_exact(self):
         up, ydl, head, used, extra = self._open({"/v": {"cut_at": 700_000, "cuts": 3}})
-        out = _drain(downloads.resumable_chunks(up, ydl, head, used, extra, 0, "", sleep=lambda s: None))
+        out = _drain(ma_tai.phat_theo_doi(up, ydl, head, used, extra, 0, "", ngu=lambda s: None))
         self.assertEqual(out, DATA)
         self.assertTrue(any(r and r != "bytes=0-" for _, r in self.state["requests"]))
 
     def test_resume_keeps_the_original_end_of_a_range_request(self):
         up, ydl, head, used, extra = self._open({"/v": {"cut_at": 300_000, "cuts": 2}}, "bytes=1000-2000999")
-        out = _drain(downloads.resumable_chunks(up, ydl, head, used, extra, 1000, "2000999", sleep=lambda s: None))
+        out = _drain(ma_tai.phat_theo_doi(up, ydl, head, used, extra, 1000, "2000999", ngu=lambda s: None))
         self.assertEqual(out, DATA[1000:2001000])
 
     def test_gives_up_after_repeated_zero_progress(self):
         up, ydl, head, used, extra = self._open({"/v": {"cut_at": 0, "cuts": None}})
         with self.assertRaises(Exception):
-            _drain(downloads.resumable_chunks(up, ydl, head, used, extra, 0, "", sleep=lambda s: None))
-        self.assertLessEqual(len(self.state["requests"]), downloads.RESUME_RETRIES + 2)
+            _drain(ma_tai.phat_theo_doi(up, ydl, head, used, extra, 0, "", ngu=lambda s: None))
+        self.assertLessEqual(len(self.state["requests"]), ma_tai.SO_LAN_NOI_TIEP + 2)
 
     def test_unknown_start_does_not_try_to_resume(self):
         up, ydl, head, used, extra = self._open({"/v": {"cut_at": 200_000, "cuts": 1}}, "bytes=-500000")
         with self.assertRaises(Exception):
-            _drain(downloads.resumable_chunks(up, ydl, head, used, extra, None, "", sleep=lambda s: None))
+            _drain(ma_tai.phat_theo_doi(up, ydl, head, used, extra, None, "", ngu=lambda s: None))
 
 
 class WorkingUrlTest(unittest.TestCase):
     def setUp(self):
         self.srv, self.state = _server({"/bad": {"cut_at": 200_000, "cuts": None}, "/good": {}})
         self.base = f"http://127.0.0.1:{self.srv.server_address[1]}"
-        downloads._download_tokens.clear()
-        downloads._download_alternates.clear()
-        downloads._download_chosen.clear()
+        ma_tai._cac_ma_tai.clear()
+        ma_tai._cac_luong_thay_the.clear()
+        ma_tai._url_da_chon.clear()
 
     def tearDown(self):
         self.srv.shutdown()
         self.srv.server_close()
-        downloads._download_tokens.clear()
-        downloads._download_alternates.clear()
-        downloads._download_chosen.clear()
+        ma_tai._cac_ma_tai.clear()
+        ma_tai._cac_luong_thay_the.clear()
+        ma_tai._url_da_chon.clear()
 
     def _register(self, primary, alts):
-        return downloads._register_download(self.base + primary, "mp4", {"Referer": "https://r/"}, alts).split("t=")[1]
+        return ma_tai.dang_ky_ma_tai(self.base + primary, "mp4", {"Referer": "https://r/"}, alts).split("t=")[1]
 
     def test_ffmpeg_gets_the_alternate_when_primary_is_cut_and_choice_is_remembered(self):
-        from backend.schemas import EditSource
-        from backend.services import jobs
+        from backend.mo_hinh import EditSource
+        from backend.services.he_thong import co_so_tac_vu
 
         token = self._register("/bad", [(self.base + "/good", {"Referer": "https://alt/"})])
-        path, ext, _ = jobs._resolve_source(EditSource(kind="token", ref=f"/api/download?t={token}"))
+        path, ext, _ = co_so_tac_vu._resolve_source(EditSource(kind="token", ref=f"/api/download?t={token}"))
         self.assertEqual((path, ext), (self.base + "/good", "mp4"))
         n = len(self.state["requests"])
-        jobs._resolve_source(EditSource(kind="token", ref=token))
+        co_so_tac_vu._resolve_source(EditSource(kind="token", ref=token))
         self.assertEqual(len(self.state["requests"]), n)             # lần sau dùng kết quả đã nhớ, không đọc thử lại
-        self.assertEqual(downloads.headers_for_url(self.base + "/good"), {"Referer": "https://alt/"})   # header của luồng thay thế
+        self.assertEqual(ma_tai.header_cho_url(self.base + "/good"), {"Referer": "https://alt/"})   # header của luồng thay thế
 
     def test_healthy_primary_is_kept(self):
         token = self._register("/good", [(self.base + "/bad", {})])
-        self.assertEqual(downloads.working_url(token, self.base + "/good", {}), self.base + "/good")
+        self.assertEqual(ma_tai.url_dang_hoat_dong(token, self.base + "/good", {}), self.base + "/good")
 
     def test_without_alternates_no_probe_is_made(self):
         token = self._register("/bad", [])
-        self.assertEqual(downloads.working_url(token, self.base + "/bad", {}), self.base + "/bad")
+        self.assertEqual(ma_tai.url_dang_hoat_dong(token, self.base + "/bad", {}), self.base + "/bad")
         self.assertEqual(self.state["requests"], [])
 
 
@@ -195,14 +195,14 @@ class RouteTest(unittest.TestCase):
     def setUp(self):
         self.srv, self.state = _server({"/bad": {"cut_at": 200_000, "cuts": None}, "/good": {}})
         self.base = f"http://127.0.0.1:{self.srv.server_address[1]}"
-        downloads._download_tokens.clear()
-        downloads._download_alternates.clear()
+        ma_tai._cac_ma_tai.clear()
+        ma_tai._cac_luong_thay_the.clear()
 
     def tearDown(self):
         self.srv.shutdown()
         self.srv.server_close()
-        downloads._download_tokens.clear()
-        downloads._download_alternates.clear()
+        ma_tai._cac_ma_tai.clear()
+        ma_tai._cac_luong_thay_the.clear()
 
     def _call(self, token, rng=None):
         req = mock.Mock(headers={"range": rng} if rng else {})
@@ -215,18 +215,18 @@ class RouteTest(unittest.TestCase):
         return asyncio.run(run())
 
     def test_download_uses_alternate_when_primary_is_cut(self):
-        token = downloads._register_download(self.base + "/bad", "mp4", {}, [(self.base + "/good", {})]).split("t=")[1]
+        token = ma_tai.dang_ky_ma_tai(self.base + "/bad", "mp4", {}, [(self.base + "/good", {})]).split("t=")[1]
         resp, body = self._call(token)
         self.assertEqual(body, DATA)                                  # đủ file từ luồng thay thế, không phải 200 KB
         self.assertEqual(resp.headers["content-length"], str(len(DATA)))
 
     def test_register_ignores_non_http_alternates_and_evicts_with_token(self):
-        t1 = downloads._register_download(self.base + "/good", "mp4", {}, [("file:///etc/passwd", {}), (self.base + "/bad", {})])
+        t1 = ma_tai.dang_ky_ma_tai(self.base + "/good", "mp4", {}, [("file:///etc/passwd", {}), (self.base + "/bad", {})])
         tok = t1.split("t=")[1]
-        self.assertEqual([u for u, _ in downloads.alternates_for(tok)], [self.base + "/bad"])
-        with mock.patch.object(downloads, "DOWNLOAD_MAX_TOKENS", 1):
-            downloads._register_download(self.base + "/good", "mp4", {})
-        self.assertEqual(downloads.alternates_for(tok), [])           # token bị đẩy ra thì luồng thay thế cũng bị bỏ
+        self.assertEqual([u for u, _ in ma_tai.luong_thay_the_cho(tok)], [self.base + "/bad"])
+        with mock.patch.object(ma_tai, "SO_MA_TOI_DA", 1):
+            ma_tai.dang_ky_ma_tai(self.base + "/good", "mp4", {})
+        self.assertEqual(ma_tai.luong_thay_the_cho(tok), [])           # token bị đẩy ra thì luồng thay thế cũng bị bỏ
 
     def test_expired_token_is_404(self):
         with self.assertRaises(HTTPException) as cm:

@@ -1,0 +1,65 @@
+"""Ảnh bìa tiếng Việt của một mục trong Kho: dùng chung cho nút ở trang Kho, quy trình theo lịch và gửi sang Studio.
+
+Phần xử lý ảnh nằm ở chu_anh_bia.py; ở đây nối với Kho (ảnh gốc, chỉ mục) và bộ dịch.
+"""
+
+from backend.services.ai import gemini_web
+from backend.services.kho_video import kho
+from backend.services.ai import chu_anh_bia
+from backend.services.ai.dich import translate_texts
+
+GIOI_HAN_ANH_BIA_STUDIO = 2 * 1048576   # giới hạn ảnh bìa YouTube (Studio cũng chặn quá mức này)
+
+
+class LoiAnhBiaViet(Exception):
+    """Lỗi có mã HTTP gợi ý (404 không có ảnh, 422 không có chữ để thay, 502 dịch lỗi, 503 chưa cài OCR)."""
+
+    def __init__(self, ma_trang: int, thong_bao: str):
+        super().__init__(thong_bao)
+        self.status = ma_trang
+
+
+def viet_hoa_muc(ma_muc: str) -> dict:
+    """Thay chữ Trung lớn trên ảnh bìa của mục bằng tiếng Việt; ảnh mới `.vi.jpg` nằm cạnh ảnh gốc, không ghi đè.
+    Công tắc Gemini (services/ai/gemini_web.py) bật thì Gemini web tự tạo ảnh, lỗi thì báo lỗi chứ KHÔNG tự đổi sang OCR
+    (người dùng chọn như vậy); tắt thì OCR tại máy + Pillow. Trả {phrases, skipped, has_thumb_vi, engine}."""
+    muc = kho.get_item(ma_muc)
+    anh_nguon = kho._thumb_path(muc) if muc else None
+    if anh_nguon is None:
+        raise LoiAnhBiaViet(404, "Mục này không có ảnh bìa")
+    anh_dich = anh_nguon.with_name(anh_nguon.stem + ".vi.jpg")
+    if gemini_web.enabled():
+        try:
+            gemini_web.generate_cover(anh_nguon, anh_dich)
+        except gemini_web.GeminiWebError as loi:
+            raise LoiAnhBiaViet(502, str(loi))
+        kho.set_thumb_vi(ma_muc, anh_dich.relative_to(kho.LIBRARY_DIR).as_posix())
+        return {"phrases": [], "skipped": 0, "has_thumb_vi": True, "engine": "gemini"}
+    co_san, ly_do = chu_anh_bia.san_sang()
+    if not co_san:
+        raise LoiAnhBiaViet(503, ly_do)
+    try:
+        ket_qua = chu_anh_bia.viet_hoa(anh_nguon, anh_dich, lambda van_ban: translate_texts(van_ban, "vi"))
+    except ValueError as loi:      # ảnh không có chữ để thay / không đọc được ảnh
+        raise LoiAnhBiaViet(422, str(loi))
+    except RuntimeError as loi:    # dịch lỗi
+        raise LoiAnhBiaViet(502, str(loi))
+    kho.set_thumb_vi(ma_muc, anh_dich.relative_to(kho.LIBRARY_DIR).as_posix())
+    return {**ket_qua, "has_thumb_vi": True, "engine": "ocr"}
+
+
+def anh_bia_cho_studio(muc: dict, muc_goc: dict | None = None):
+    """Ảnh bìa tiếng Việt để gửi kèm sang Studio: của chính mục (thành phẩm) trước, rồi của video nguồn.
+    None nếu chưa có hoặc vượt giới hạn dung lượng."""
+    for ung_cu in (muc, muc_goc):
+        duong_dan = kho._thumb_vi_path(ung_cu) if ung_cu else None
+        if duong_dan is not None and duong_dan.stat().st_size <= GIOI_HAN_ANH_BIA_STUDIO:
+            return duong_dan
+    return None
+
+
+# Tên tương thích chuyển tiếp (giữ để không phá code cũ)
+STUDIO_COVER_MAX = GIOI_HAN_ANH_BIA_STUDIO
+ThumbViError = LoiAnhBiaViet
+localize_item = viet_hoa_muc
+cover_for_studio = anh_bia_cho_studio

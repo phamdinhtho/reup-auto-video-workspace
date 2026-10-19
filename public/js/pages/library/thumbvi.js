@@ -1,4 +1,4 @@
-// Trang Kho: ảnh bìa tiếng Việt. Thay chữ Trung lớn trên ảnh bìa bằng tiếng Việt (backend/services/thumbtext.py);
+// Trang Kho: ảnh bìa tiếng Việt. Thay chữ Trung lớn trên ảnh bìa bằng tiếng Việt (backend/services/ai/chu_anh_bia.py);
 // bản mới lưu cạnh ảnh gốc, không ghi đè. Cụm chữ cách điệu trên nền phức tạp được giữ nguyên và báo số lượng.
 const lt = { item: null, busy: false };
 const ltDlg = $("lib-thumb");
