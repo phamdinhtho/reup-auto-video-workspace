@@ -25,6 +25,7 @@ async function loadProfiles() {
     renderProfiles();
     fillMissingAvatars();
     loadProfileStats();
+    autoOpenNewest();
   } catch (e) {
     setSavedError(e.message);
   }
@@ -294,7 +295,25 @@ function renderSaved() {
 }
 $("p-sort").addEventListener("change", renderSaved);
 
+// Vào trang là tự mở video mới nhất, không cần bấm: kênh mở lần trước (nhớ trong trình duyệt) hoặc kênh đầu danh sách,
+// rồi khung chi tiết của video đầu tiên (server trả mới nhất trước). Chỉ một lần mỗi lần tải trang.
+const LAST_PROFILE_KEY = "autoreup-saved-last-profile";
+let autoOpened = false;
+
+async function autoOpenNewest() {
+  if (autoOpened || !profiles.length) return;
+  autoOpened = true;
+  let lastId = null;
+  try { lastId = localStorage.getItem(LAST_PROFILE_KEY); } catch {}
+  const p = profiles.find((x) => x.id === lastId) || sortProfiles(profiles)[0];
+  await openProfile(p);
+  if (savedProfile !== p || !savedItems.length) return;     // đã mở kênh khác trong lúc chờ, hoặc kênh chưa có video
+  const row = savedView.rows.find((r) => r.item === savedItems[0]);
+  if (row) openDetail(row.item, row.platformKey, row.view);
+}
+
 async function openProfile(p) {
+  try { localStorage.setItem(LAST_PROFILE_KEY, p.id); } catch {}
   setSavedError("");
   currentProfilePlatform = p.platform;
   setTheme(p.platform);
