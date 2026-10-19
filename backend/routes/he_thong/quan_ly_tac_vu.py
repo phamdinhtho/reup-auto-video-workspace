@@ -15,15 +15,15 @@ bo_dinh_tuyen = APIRouter()
 
 @bo_dinh_tuyen.get("/api/edit/jobs/{ma_tac_vu}")
 async def lay_tac_vu(ma_tac_vu: str):
-    tac_vu = dich_vu_tac_vu._edit_jobs.get(ma_tac_vu)
+    tac_vu = dich_vu_tac_vu._cac_tac_vu.get(ma_tac_vu)
     if not tac_vu:
         raise HTTPException(404, "Không tìm thấy tác vụ")
-    return dich_vu_tac_vu._public_job(tac_vu)
+    return dich_vu_tac_vu._thong_tin_tac_vu_cong_khai(tac_vu)
 
 
 @bo_dinh_tuyen.delete("/api/edit/jobs/{ma_tac_vu}")
 async def huy_tac_vu(ma_tac_vu: str):
-    tac_vu = dich_vu_tac_vu._edit_jobs.get(ma_tac_vu)
+    tac_vu = dich_vu_tac_vu._cac_tac_vu.get(ma_tac_vu)
     if not tac_vu:
         raise HTTPException(404, "Không tìm thấy tác vụ")
     tac_vu["cancel"] = True
@@ -39,9 +39,9 @@ def _dung_luong_thu_muc(duong_dan: Path) -> int:
 
 TEN_LOAI_TAC_VU = {"dub": "Lồng tiếng", "stt": "Nhận dạng giọng nói", "model": "Tải mô hình", "edit": "Chỉnh sửa"}
 
-THU_MUC_TEP_TAI_LEN = dich_vu_tac_vu.EDIT_DIR / "uploads"
+THU_MUC_TEP_TAI_LEN = dich_vu_tac_vu.THU_MUC_BIEN_TAP / "uploads"
 
-THU_MUC_LOGO = dich_vu_tac_vu.EDIT_DIR.parent / "logo"
+THU_MUC_LOGO = dich_vu_tac_vu.THU_MUC_BIEN_TAP.parent / "logo"
 
 MA_TEP_TAI_LEN_HOP_LE = re.compile(r"^[0-9a-f]{12}$")
 
@@ -59,7 +59,7 @@ def _cac_logo():
 def _danh_sach_muc_du_lieu() -> list:
     """Từng mục dữ liệu trên máy: nhóm, mã, nhãn và dung lượng."""
     cac_muc = []
-    for tac_vu in list(dich_vu_tac_vu._edit_jobs.values()):
+    for tac_vu in list(dich_vu_tac_vu._cac_tac_vu.values()):
         thu_muc = tac_vu.get("dir")
         cac_muc.append({
             "group": "job", "id": tac_vu["id"], "label": tac_vu.get("name") or "",
@@ -72,7 +72,7 @@ def _danh_sach_muc_du_lieu() -> list:
             if tep.is_file() and MA_TEP_TAI_LEN_HOP_LE.match(tep.stem):
                 thong_tin = tep.stat()
                 cac_muc.append({"group": "upload", "id": tep.stem, "label": tep.name, "created": thong_tin.st_mtime, "size": thong_tin.st_size})
-    dung_luong_tam = _dung_luong_thu_muc(dich_vu_tac_vu.EDIT_DIR / "tmp")
+    dung_luong_tam = _dung_luong_thu_muc(dich_vu_tac_vu.THU_MUC_BIEN_TAP / "tmp")
     if dung_luong_tam:
         cac_muc.append({"group": "tmp", "id": "all", "label": "File tạm", "size": dung_luong_tam})
     for mo_hinh in _cac_mo_hinh():
@@ -87,15 +87,15 @@ def _danh_sach_muc_du_lieu() -> list:
 async def lay_tinh_hinh_dung_luong():
     """Dung lượng file do ứng dụng tạo ra (tác vụ, file tải lên) và mô hình nhận dạng giọng nói, kèm danh sách
     từng mục (`entries`) để giao diện cho xoá riêng từng cái."""
-    dich_vu_tac_vu._require_editor()
+    dich_vu_tac_vu._yeu_cau_bien_tap()
     return {
-        "jobs": _dung_luong_thu_muc(dich_vu_tac_vu.EDIT_DIR / "jobs"),
+        "jobs": _dung_luong_thu_muc(dich_vu_tac_vu.THU_MUC_BIEN_TAP / "jobs"),
         "uploads": _dung_luong_thu_muc(THU_MUC_TEP_TAI_LEN),
-        "tmp": _dung_luong_thu_muc(dich_vu_tac_vu.EDIT_DIR / "tmp"),
+        "tmp": _dung_luong_thu_muc(dich_vu_tac_vu.THU_MUC_BIEN_TAP / "tmp"),
         "models": _dung_luong_thu_muc(THU_MUC_MO_HINH),
         "logo": sum(tep.stat().st_size for tep in _cac_logo()),
-        "job_count": len(dich_vu_tac_vu._edit_jobs),
-        "running": sum(1 for tac_vu in dich_vu_tac_vu._edit_jobs.values() if tac_vu["status"] in ("queued", "running")),
+        "job_count": len(dich_vu_tac_vu._cac_tac_vu),
+        "running": sum(1 for tac_vu in dich_vu_tac_vu._cac_tac_vu.values() if tac_vu["status"] in ("queued", "running")),
         "entries": _danh_sach_muc_du_lieu(),
     }
 
@@ -103,9 +103,9 @@ async def lay_tinh_hinh_dung_luong():
 @bo_dinh_tuyen.delete("/api/data/items/{nhom}/{ma_muc}")
 async def xoa_muc_du_lieu(nhom: str, ma_muc: str):
     """Xoá một mục dữ liệu. Chỉ nhận mã/tên có trong danh sách của /api/data/usage, không nhận đường dẫn tuỳ ý."""
-    dich_vu_tac_vu._require_editor()
+    dich_vu_tac_vu._yeu_cau_bien_tap()
     if nhom == "job":
-        tac_vu = dich_vu_tac_vu._edit_jobs.get(ma_muc)
+        tac_vu = dich_vu_tac_vu._cac_tac_vu.get(ma_muc)
         if not tac_vu:
             raise HTTPException(404, "Không tìm thấy tác vụ")
         if tac_vu["status"] in ("queued", "running"):
@@ -115,16 +115,16 @@ async def xoa_muc_du_lieu(nhom: str, ma_muc: str):
             if tien_trinh and tien_trinh.poll() is None:
                 tien_trinh.terminate()
             return {"ok": True, "stopped": True}
-        dich_vu_tac_vu._purge_job(tac_vu)
+        dich_vu_tac_vu._xoa_tac_vu(tac_vu)
     elif nhom == "upload":
         if not MA_TEP_TAI_LEN_HOP_LE.match(ma_muc):
             raise HTTPException(400, "Mã file không hợp lệ")
         for tep in THU_MUC_TEP_TAI_LEN.glob(ma_muc + ".*"):
             tep.unlink(missing_ok=True)
-        with dich_vu_tac_vu._edit_lock:
-            dich_vu_tac_vu._edit_uploads.pop(ma_muc, None)
+        with dich_vu_tac_vu._khoa_bien_tap:
+            dich_vu_tac_vu._cac_tep_tai_len.pop(ma_muc, None)
     elif nhom == "tmp":
-        shutil.rmtree(dich_vu_tac_vu.EDIT_DIR / "tmp", ignore_errors=True)
+        shutil.rmtree(dich_vu_tac_vu.THU_MUC_BIEN_TAP / "tmp", ignore_errors=True)
     elif nhom == "model":
         if not TEN_MO_HINH_HOP_LE.match(ma_muc):
             raise HTTPException(400, "Tên mô hình không hợp lệ")
@@ -141,24 +141,24 @@ async def xoa_muc_du_lieu(nhom: str, ma_muc: str):
 async def xoa_du_lieu_da_tao(xoa_tat_ca: bool = Query(False, alias="everything")):
     """Xoá file đã tạo (tác vụ, file tải lên, file tạm); bỏ qua tác vụ đang chạy. Giữ nguyên kênh đã lưu và cài đặt.
     Mặc định giữ cả mô hình, logo; `everything=true` xoá luôn hai thứ đó."""
-    dich_vu_tac_vu._require_editor()
+    dich_vu_tac_vu._yeu_cau_bien_tap()
     so_bo_qua = 0
-    for tac_vu in list(dich_vu_tac_vu._edit_jobs.values()):
+    for tac_vu in list(dich_vu_tac_vu._cac_tac_vu.values()):
         if tac_vu["status"] in ("queued", "running"):
             so_bo_qua += 1
         else:
-            dich_vu_tac_vu._purge_job(tac_vu)
-    cac_thu_muc_duoc_giu = {Path(tac_vu["dir"]).name for tac_vu in dich_vu_tac_vu._edit_jobs.values()}
-    thu_muc_tac_vu = dich_vu_tac_vu.EDIT_DIR / "jobs"
+            dich_vu_tac_vu._xoa_tac_vu(tac_vu)
+    cac_thu_muc_duoc_giu = {Path(tac_vu["dir"]).name for tac_vu in dich_vu_tac_vu._cac_tac_vu.values()}
+    thu_muc_tac_vu = dich_vu_tac_vu.THU_MUC_BIEN_TAP / "jobs"
     if thu_muc_tac_vu.is_dir():
         for thu_muc in thu_muc_tac_vu.iterdir():
             if thu_muc.name not in cac_thu_muc_duoc_giu:
                 shutil.rmtree(thu_muc, ignore_errors=True)
     if not so_bo_qua:
-        with dich_vu_tac_vu._edit_lock:
-            dich_vu_tac_vu._edit_uploads.clear()
-        shutil.rmtree(dich_vu_tac_vu.EDIT_DIR / "uploads", ignore_errors=True)
-    shutil.rmtree(dich_vu_tac_vu.EDIT_DIR / "tmp", ignore_errors=True)
+        with dich_vu_tac_vu._khoa_bien_tap:
+            dich_vu_tac_vu._cac_tep_tai_len.clear()
+        shutil.rmtree(dich_vu_tac_vu.THU_MUC_BIEN_TAP / "uploads", ignore_errors=True)
+    shutil.rmtree(dich_vu_tac_vu.THU_MUC_BIEN_TAP / "tmp", ignore_errors=True)
     if xoa_tat_ca:
         for tep in _cac_mo_hinh() + _cac_logo():
             tep.unlink(missing_ok=True)

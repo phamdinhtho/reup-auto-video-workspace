@@ -19,7 +19,7 @@ from fastapi import HTTPException
 
 from backend.services.kho_video import kho as lib
 from backend.services.ai import chat_web
-from backend.services.he_thong.co_so_tac_vu import EDIT_DIR, FFMPEG, _check_cancel, _new_job, _probe, _require_editor, _run_proc
+from backend.services.he_thong.co_so_tac_vu import THU_MUC_BIEN_TAP, FFMPEG, _kiem_tra_huy, _tac_vu_moi, _do_file, _yeu_cau_bien_tap, _chay_tien_trinh
 from backend.services.he_thong.luu_tru import tao_ma_moi
 
 OCR_STEP = 1.0                 # giây giữa hai khung hình lấy mẫu (video dài thì tự giãn ra, xem MAX_FRAMES)
@@ -46,10 +46,10 @@ def extract_strips(video: str, out_dir, position: str, step: float, job: dict) -
     """Các dải hình (file JPEG) theo thứ tự thời gian; khung k ứng với giây k*step."""
     cmd = [FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", video, "-an", "-vf", band_filter(position, step),
            "-q:v", "4", str(out_dir / "f%05d.jpg")]
-    proc = _run_proc(job, cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    proc = _chay_tien_trinh(job, cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
     err = proc.communicate()[1]
     job.pop("proc", None)
-    _check_cancel(job)
+    _kiem_tra_huy(job)
     if proc.returncode != 0:
         raise RuntimeError("Không lấy được khung hình từ video: " + (err or "")[-200:])
     return sorted(out_dir.glob("f*.jpg"))
@@ -137,7 +137,7 @@ def _read_batches(strips: list, lang: str | None, job: dict, lo: float, hi: floa
     n = chat_web.IMAGES_MAX
     total = max(1, -(-len(stacks) // n))
     for b in range(0, len(stacks), n):
-        _check_cancel(job)
+        _kiem_tra_huy(job)
         group = stacks[b:b + n]
         k = b // n + 1
         job["stage"] = f"Đang đọc chữ trên hình bằng DeepSeek (lần {k}/{total})..."
@@ -161,10 +161,10 @@ def run_ocr(job: dict, item: dict, position: str, lang: str | None) -> dict:
         job["stage"], job["percent"] = "Dùng chữ trên hình đã đọc", 100.0
         return {"lang": saved[0] or lang, "cues": saved[1], "by": "saved", "frames": 0, "requests": 0}
     video, _ = lib.source_path(item["id"])                          # file hình (mục lưu tách hình/tiếng thì là file hình)
-    info = _probe(video)
+    info = _do_file(video)
     duration = float(info.get("duration") or item.get("duration") or 0)
     step = max(OCR_STEP, duration / MAX_FRAMES) if duration else OCR_STEP
-    work = EDIT_DIR / "tmp" / tao_ma_moi()
+    work = THU_MUC_BIEN_TAP / "tmp" / tao_ma_moi()
     work.mkdir(parents=True, exist_ok=True)
     try:
         job["stage"], job["percent"] = "Đang lấy khung hình có phụ đề...", 3.0
@@ -205,7 +205,7 @@ def _run_job(job: dict, item: dict, position: str, lang: str | None) -> None:
 def start_ocr_job(item_id: str, position: str = "bottom", lang: str | None = None) -> dict:
     """Tác vụ đọc chữ in trên hình của một mục Kho (tiến độ và huỷ qua /api/edit/jobs/{id}); kết quả {lang, cues, by}."""
     lib.require_library()
-    _require_editor()
+    _yeu_cau_bien_tap()
     if not chat_web.enabled():
         raise HTTPException(409, "Đọc chữ trên hình dùng DeepSeek: hãy đăng nhập và bật DeepSeek ở trang AI dịch trước.")
     item = lib.get_item(item_id)
@@ -214,6 +214,6 @@ def start_ocr_job(item_id: str, position: str = "bottom", lang: str | None = Non
     lib.source_path(item_id)                                         # 404 sớm nếu file đã mất
     if position not in POSITIONS:
         position = "bottom"
-    job = _new_job("stt", item.get("title") or "")
+    job = _tac_vu_moi("stt", item.get("title") or "")
     threading.Thread(target=_run_job, args=(job, item, position, lang), daemon=True, name=f"clipnest-ocr-{job['id']}").start()
     return {"id": job["id"]}

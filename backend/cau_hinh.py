@@ -44,15 +44,3 @@ NEN_TANG = {
     "Bilibili": ("bilibili.com", "b23.tv"),
     "Kuaishou": ("kuaishou.com", "chenzhongtech.com", "gifshow.com"),
 }
-
-# Tên tương thích chuyển tiếp
-ROOT = THU_MUC_GOC
-DATA_DIR = THU_MUC_DU_LIEU
-MAX_HEIGHT_LIMIT = GIOI_HAN_CHIEU_CAO_TOI_DA
-_env_int = _so_nguyen_moi_truong
-MAX_FPS = FPS_TOI_DA
-LIBRARY_MAX_FPS = KHO_FPS_TOI_DA
-LIBRARY_CONNECTIONS = KHO_SO_KET_NOI
-LIBRARY_DIRECT_WAIT = KHO_CHO_TRUC_TIEP
-BILIBILI_UA = CHUOI_DAI_DIEN_BILIBILI
-PLATFORMS = NEN_TANG

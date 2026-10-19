@@ -25,16 +25,16 @@ import threading
 import time
 from urllib.parse import parse_qs, urlparse
 
-from backend.cau_hinh import DATA_DIR
+from backend.cau_hinh import THU_MUC_DU_LIEU
 from backend.services.tai_ve import trinh_duyet_bilibili
 from backend.services.he_thong.luu_tru import doc_json, ghi_json, tao_ma_moi
 
 PAGE_URL = "https://snapwc.com/vi/bilibili"
 ENV_ENABLED = os.environ.get("SNAPWC", "1") != "0"
 SHOW = os.environ.get("SNAPWC_SHOW", "0") == "1"
-PROFILE_DIR = Path(os.environ.get("SNAPWC_DIR") or DATA_DIR / "snapwc-browser")
-DL_ROOT = Path(os.environ.get("SNAPWC_DL_DIR") or DATA_DIR / "snapwc-dl")
-CONFIG_FILE = DATA_DIR / "snapwc.json"
+PROFILE_DIR = Path(os.environ.get("SNAPWC_DIR") or THU_MUC_DU_LIEU / "snapwc-browser")
+DL_ROOT = Path(os.environ.get("SNAPWC_DL_DIR") or THU_MUC_DU_LIEU / "snapwc-dl")
+CONFIG_FILE = THU_MUC_DU_LIEU / "snapwc.json"
 
 PAGE_TIMEOUT = 45        # giây chờ trang dựng xong ô nhập
 RESULT_TIMEOUT = 90      # giây chờ dịch vụ trả nút "Tải xuống" sau khi gửi link

@@ -13,8 +13,8 @@ from urllib.parse import quote, urlencode
 import yt_dlp
 from yt_dlp.networking import Request
 
-from backend.cau_hinh import BILIBILI_UA, DATA_DIR
-from backend.services.tai_ve.nen_tang import ytdlp_opts
+from backend.cau_hinh import CHUOI_DAI_DIEN_BILIBILI, THU_MUC_DU_LIEU
+from backend.services.tai_ve.nen_tang import tuy_chon_ytdlp
 from backend.services.he_thong.luu_tru import ghi_json
 
 
@@ -80,7 +80,7 @@ def discover_youtube(query: str, sort: str, period: str, limit: int, region: str
         "playlist_items": f"{offset + 1}-{offset + limit}",   # đánh số từ 1
         "cachedir": False,
         "geo_bypass_country": REGION_GEO[region],
-        **ytdlp_opts("youtube"),
+        **tuy_chon_ytdlp("youtube"),
     }
     with yt_dlp.YoutubeDL(opts) as ydl:
         info = ydl.extract_info(youtube_search_url(query, sort, period), download=False)
@@ -122,7 +122,7 @@ BILIBILI_BLOCK_PAUSE = 600   # giây nghỉ sau lần 412 đầu tiên (nhân đ
 BILIBILI_BLOCK_MAX = 7200    # giây: trần thời gian nghỉ
 BILIBILI_MIN_GAP = 1.2       # giây tối thiểu giữa hai yêu cầu tới Bilibili
 BILIBILI_BROWSER_COOLDOWN = 600   # giây giữa hai lần thử qua trình duyệt thật
-BILIBILI_STATE_FILE = Path(os.environ.get("BILIBILI_STATE_FILE") or DATA_DIR / "bilibili.json")
+BILIBILI_STATE_FILE = Path(os.environ.get("BILIBILI_STATE_FILE") or THU_MUC_DU_LIEU / "bilibili.json")
 BILIBILI_PERSIST = os.environ.get("BILIBILI_PERSIST", "1") != "0"
 
 _bili_lock = threading.Lock()
@@ -234,7 +234,7 @@ def _bilibili_json(ydl, url: str, cookie: str = "") -> dict:
         raise _bilibili_blocked_error(wait)   # đang nghỉ sau 412: không gọi để khỏi bị chặn lâu hơn
     _bili_space_out()
     # Chỉ UA + Referer (đã chạy ổn lâu nay); thêm Origin/Accept/Accept-Language hay giả vân tay Chrome đều bị 412
-    headers = {"User-Agent": BILIBILI_UA, "Referer": "https://www.bilibili.com/"}
+    headers = {"User-Agent": CHUOI_DAI_DIEN_BILIBILI, "Referer": "https://www.bilibili.com/"}
     if cookie:
         headers["Cookie"] = cookie
     err = None
@@ -334,7 +334,7 @@ def _bilibili_avatar(upic) -> str | None:
 
 
 def discover_bilibili(query: str, sort: str, period: str, limit: int, offset: int = 0) -> list:
-    opts = {"quiet": True, "cachedir": False, **ytdlp_opts("bilibili")}
+    opts = {"quiet": True, "cachedir": False, **tuy_chon_ytdlp("bilibili")}
     with yt_dlp.YoutubeDL(opts) as ydl:
         params = {
             "search_type": "video",

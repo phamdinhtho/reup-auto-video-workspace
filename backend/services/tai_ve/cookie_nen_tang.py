@@ -166,16 +166,3 @@ def xoa_cookie_nen_tang(nen_tang: str) -> dict:
     except OSError:
         raise HTTPException(503, "Không xoá được file cookie")
     return trang_thai()
-
-
-# Tên tương thích chuyển tiếp
-COOKIE_TEXT_MAX = KICH_THUOC_TOI_DA
-COOKIE_PLATFORMS = NEN_TANG_HO_TRO_COOKIE
-COOKIE_EXTRA_DOMAINS = MIEN_BO_SUNG
-LOGIN_COOKIES = COOKIE_DANG_NHAP
-EXPIRY_SOON_DAYS = SO_NGAY_SAP_HET
-login_expiry = han_dung_dang_nhap
-platform_status = trang_thai_nen_tang
-status = trang_thai
-import_cookies = nhap_cookie
-delete_platform = xoa_cookie_nen_tang

@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse, Response
 
 from backend.mo_hinh import DubJob, DubResume
 from backend.services.giong_noi.long_tieng import DUB_LANGS, DUB_RATE_LIMIT, DUB_SAMPLES, _list_voices, _pick_voice, _synthesize_sample, _tts_installed, _voice_ok, create_dub_job, start_dub_thread
-from backend.services.he_thong.co_so_tac_vu import EDITOR_ENABLED, _edit_jobs, _can_resume, _purge_job, _require_editor, _save_job, _resolve_source, _upload_from_file
+from backend.services.he_thong.co_so_tac_vu import CO_BIEN_TAP, _cac_tac_vu, _co_the_tiep_tuc, _xoa_tac_vu, _yeu_cau_bien_tap, _luu_tac_vu, _giai_nguon, _dang_ky_tep_ket_qua
 from backend.services.giong_noi import giong_vieneu
 from backend.services.kho_video import ban_xem_h264 as ban_xem
 from backend.services.giong_noi.nhan_dang_giong import WHISPER_BIN, _stt_api_configured, _whisper_model_path
@@ -22,7 +22,7 @@ bo_dinh_tuyen = APIRouter()
 async def lay_trang_thai_long_tieng():
     mo_hinh = _whisper_model_path()
     return {
-        "enabled": EDITOR_ENABLED,
+        "enabled": CO_BIEN_TAP,
         "tts": _tts_installed(),
         "whisper": bool(WHISPER_BIN),
         "model": mo_hinh.exists(),
@@ -61,7 +61,7 @@ async def tao_mau_giong(ngon_ngu: str = Query(..., alias="lang"), ten_giong: str
                         gioi_tinh: str = Query("Female", alias="gender", pattern="^(Female|Male)$"),
                         toc_do: int = Query(0, alias="rate", ge=-DUB_RATE_LIMIT, le=DUB_RATE_LIMIT)):
     """Đọc một câu mẫu để nghe thử giọng (không cần video)."""
-    _require_editor()
+    _yeu_cau_bien_tap()
     if not _tts_installed():
         raise HTTPException(503, "Chưa cài edge-tts. Chạy: pip install -r requirements-local.txt")
     if ngon_ngu not in DUB_LANGS:
@@ -95,13 +95,13 @@ async def tao_tac_vu_long_tieng(yeu_cau: DubJob):
 @bo_dinh_tuyen.post("/api/dub/jobs/{ma_tac_vu}/files/{khoa_tep}/as-source")
 async def dang_ky_tep_lam_nguon(ma_tac_vu: str, khoa_tep: str):
     """Đăng ký file kết quả (mp4) làm nguồn của tab Chỉnh sửa, trả thông tin như khi tải file lên."""
-    _require_editor()
-    tac_vu = _edit_jobs.get(ma_tac_vu)
+    _yeu_cau_bien_tap()
+    tac_vu = _cac_tac_vu.get(ma_tac_vu)
     muc_tep = (tac_vu or {}).get("files", {}).get(khoa_tep) if tac_vu else None
     if not tac_vu or tac_vu["status"] != "done" or not muc_tep or Path(muc_tep[0]).suffix != ".mp4" or not Path(muc_tep[0]).exists():
         raise HTTPException(404, "File chưa sẵn sàng hoặc đã hết hạn")
     try:
-        return await run_in_threadpool(_upload_from_file, muc_tep[0], muc_tep[1])
+        return await run_in_threadpool(_dang_ky_tep_ket_qua, muc_tep[0], muc_tep[1])
     except Exception as loi:
         raise HTTPException(422, str(loi)[:200])
 
@@ -109,7 +109,7 @@ async def dang_ky_tep_lam_nguon(ma_tac_vu: str, khoa_tep: str):
 @bo_dinh_tuyen.get("/api/dub/jobs/{ma_tac_vu}/files/{khoa_tep}")
 async def tai_tep_ket_qua(ma_tac_vu: str, khoa_tep: str, xem_tren_web: int = Query(0, alias="web", ge=0, le=1)):
     """web=1: bản H.264 để xem trong trình duyệt khi hình gốc là HEVC/AV1 (xem services/kho_video/ban_xem_h264.py)."""
-    tac_vu = _edit_jobs.get(ma_tac_vu)
+    tac_vu = _cac_tac_vu.get(ma_tac_vu)
     muc_tep = (tac_vu or {}).get("files", {}).get(khoa_tep) if tac_vu else None
     if not tac_vu or not muc_tep or not Path(muc_tep[0]).exists():
         raise HTTPException(404, "File chưa sẵn sàng hoặc đã hết hạn")
@@ -121,8 +121,8 @@ async def tai_tep_ket_qua(ma_tac_vu: str, khoa_tep: str, xem_tren_web: int = Que
 @bo_dinh_tuyen.delete("/api/dub/jobs/{ma_tac_vu}")
 async def xoa_tac_vu_long_tieng(ma_tac_vu: str):
     """Dừng (nếu đang chạy) và xoá tác vụ cùng toàn bộ file đã tạo."""
-    _require_editor()
-    tac_vu = _edit_jobs.get(ma_tac_vu)
+    _yeu_cau_bien_tap()
+    tac_vu = _cac_tac_vu.get(ma_tac_vu)
     if not tac_vu or tac_vu.get("kind") != "dub":
         raise HTTPException(404, "Không tìm thấy tác vụ")
     if tac_vu["status"] in ("queued", "running"):
@@ -132,22 +132,22 @@ async def xoa_tac_vu_long_tieng(ma_tac_vu: str):
         if tien_trinh and tien_trinh.poll() is None:
             tien_trinh.terminate()
     else:
-        _purge_job(tac_vu)
+        _xoa_tac_vu(tac_vu)
     return {"ok": True}
 
 
 @bo_dinh_tuyen.get("/api/dub/jobs")
 async def liet_ke_tac_vu_long_tieng():
     """Lịch sử quy trình lồng tiếng (mới nhất trước): lấy từ các tác vụ còn lưu ở data/edit/jobs."""
-    _require_editor()
+    _yeu_cau_bien_tap()
     cac_tac_vu = []
-    for tac_vu in _edit_jobs.values():
+    for tac_vu in _cac_tac_vu.values():
         if tac_vu.get("kind") != "dub":
             continue
         thong_tin = tac_vu.get("meta") or {}
         ket_qua = tac_vu.get("result") or {}
         cac_tac_vu.append({
-            "id": tac_vu["id"], "can_resume": _can_resume(tac_vu), "status": tac_vu["status"], "error": tac_vu.get("error"), "created": tac_vu["created"], "name": tac_vu.get("name"),
+            "id": tac_vu["id"], "can_resume": _co_the_tiep_tuc(tac_vu), "status": tac_vu["status"], "error": tac_vu.get("error"), "created": tac_vu["created"], "name": tac_vu.get("name"),
             "url": thong_tin.get("url"), "platform": thong_tin.get("platform"), "title": thong_tin.get("titleVi") or thong_tin.get("title"),
             "langs": len(ket_qua.get("langs") or []), "has_video": bool(ket_qua.get("has_video")),
         })
@@ -158,8 +158,8 @@ async def liet_ke_tac_vu_long_tieng():
 @bo_dinh_tuyen.post("/api/dub/jobs/{ma_tac_vu}/pause")
 async def tam_dung_tac_vu_long_tieng(ma_tac_vu: str):
     """Tạm dừng: dừng xử lý ngay, giữ các ngôn ngữ đã xong và lời gốc để chạy tiếp (kể cả hôm khác)."""
-    _require_editor()
-    tac_vu = _edit_jobs.get(ma_tac_vu)
+    _yeu_cau_bien_tap()
+    tac_vu = _cac_tac_vu.get(ma_tac_vu)
     if not tac_vu or tac_vu.get("kind") != "dub":
         raise HTTPException(404, "Không tìm thấy tác vụ")
     if tac_vu["status"] not in ("queued", "running"):
@@ -175,24 +175,24 @@ async def tam_dung_tac_vu_long_tieng(ma_tac_vu: str):
 @bo_dinh_tuyen.post("/api/dub/jobs/{ma_tac_vu}/resume")
 async def chay_tiep_tac_vu_long_tieng(ma_tac_vu: str, yeu_cau: DubResume):
     """Chạy tiếp tác vụ đã dừng: bỏ qua nhận dạng giọng nói và các ngôn ngữ đã xong."""
-    _require_editor()
+    _yeu_cau_bien_tap()
     if not _tts_installed():
         raise HTTPException(503, "Chưa cài edge-tts. Chạy: pip install -r requirements-local.txt")
-    tac_vu = _edit_jobs.get(ma_tac_vu)
+    tac_vu = _cac_tac_vu.get(ma_tac_vu)
     if not tac_vu or tac_vu.get("kind") != "dub":
         raise HTTPException(404, "Không tìm thấy tác vụ")
-    if not _can_resume(tac_vu):
+    if not _co_the_tiep_tuc(tac_vu):
         raise HTTPException(400, "Tác vụ này không chạy tiếp được (chưa có lời gốc hoặc đã xong)")
-    nguon_video = _resolve_source(yeu_cau.video)
-    nguon_am_thanh = _resolve_source(yeu_cau.audio)
+    nguon_video = _giai_nguon(yeu_cau.video)
+    nguon_am_thanh = _giai_nguon(yeu_cau.audio)
     if not nguon_video and not nguon_am_thanh:
         raise HTTPException(400, "Chưa chọn nguồn")
     du_lieu_da_luu = tac_vu["resume"]
     yeu_cau_long_tieng = DubJob(**{**du_lieu_da_luu["req"], "cues": du_lieu_da_luu["cues"], "src_lang": du_lieu_da_luu.get("src_lang"),
                                   "video": yeu_cau.video, "audio": yeu_cau.audio, "meta": tac_vu.get("meta")})
-    nguon_nhac = _resolve_source(yeu_cau_long_tieng.music)
+    nguon_nhac = _giai_nguon(yeu_cau_long_tieng.music)
     tac_vu.update(status="queued", error=None, cancel=False, pause=False, purge=False, stage="Đang chờ đến lượt...")
     tac_vu.pop("proc", None)
-    _save_job(tac_vu)
+    _luu_tac_vu(tac_vu)
     start_dub_thread(ma_tac_vu, yeu_cau_long_tieng, nguon_video, nguon_am_thanh, True, nguon_nhac)
     return {"id": ma_tac_vu}

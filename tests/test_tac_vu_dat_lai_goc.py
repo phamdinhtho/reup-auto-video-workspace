@@ -14,7 +14,7 @@ class JobRebaseTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             f = Path(t) / "x.mp3"
             f.write_bytes(b"x")
-            self.assertEqual(co_so_tac_vu._rebase_job_file(str(f), Path(t)), f)
+            self.assertEqual(co_so_tac_vu._doi_goc_duong_dan(str(f), Path(t)), f)
 
     def test_missing_path_is_rebased_into_current_job_dir(self):
         with tempfile.TemporaryDirectory() as t:
@@ -22,7 +22,7 @@ class JobRebaseTest(unittest.TestCase):
             (job_dir / "out").mkdir(parents=True)
             (job_dir / "out" / "vi.mp3").write_bytes(b"x")
             old = r"D:\workspace\clipnest\data\edit\jobs\abc123\out\vi.mp3"
-            self.assertEqual(co_so_tac_vu._rebase_job_file(old, job_dir), job_dir / "out" / "vi.mp3")
+            self.assertEqual(co_so_tac_vu._doi_goc_duong_dan(old, job_dir), job_dir / "out" / "vi.mp3")
 
     def test_load_jobs_uses_rebased_files(self):
         with tempfile.TemporaryDirectory() as t:
@@ -34,9 +34,9 @@ class JobRebaseTest(unittest.TestCase):
                 "id": "abc123", "kind": "dub", "status": "done", "percent": 100,
                 "files": {"mp3_vi": [r"D:\cu\clipnest\data\edit\jobs\abc123\vi.mp3", "vi.mp3"]},
             }), encoding="utf-8")
-            with mock.patch.object(co_so_tac_vu, "EDIT_DIR", edit_dir), mock.patch.dict(co_so_tac_vu._edit_jobs, {}, clear=True):
-                co_so_tac_vu._load_jobs()
-                path, name = co_so_tac_vu._edit_jobs["abc123"]["files"]["mp3_vi"]
+            with mock.patch.object(co_so_tac_vu, "THU_MUC_BIEN_TAP", edit_dir), mock.patch.dict(co_so_tac_vu._cac_tac_vu, {}, clear=True):
+                co_so_tac_vu._nap_cac_tac_vu()
+                path, name = co_so_tac_vu._cac_tac_vu["abc123"]["files"]["mp3_vi"]
                 self.assertEqual(path, job_dir / "vi.mp3")
                 self.assertTrue(path.exists())
                 self.assertEqual(name, "vi.mp3")

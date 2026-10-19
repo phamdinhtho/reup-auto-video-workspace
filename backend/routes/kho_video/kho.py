@@ -7,7 +7,7 @@ from fastapi import APIRouter, HTTPException, Query
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 
-from backend.cau_hinh import ROOT
+from backend.cau_hinh import THU_MUC_GOC
 from backend.mo_hinh import (
     LibraryBatch, LibraryCheck, LibraryCleanup, LibraryCrawl, LibraryEstimate, LibraryJoin, LibraryMeta, LibraryOcr, LibraryProcess, LibraryParams, LibrarySave,
     LibrarySplit, LibrarySrcLang, LibraryTranscript,
@@ -24,7 +24,7 @@ from backend.services.dung_video import quy_trinh_chuan
 from backend.services.ai import anh_bia_viet
 from backend.services.tu_dong_hoa import quy_trinh
 from backend.services.kho_video import ban_xem_h264 as ban_xem
-from backend.services.tai_ve.nen_tang import detect_platform
+from backend.services.tai_ve.nen_tang import nhan_dien_nen_tang
 from backend.services.kho_video.kenh import PROFILE_LIST_UNSUPPORTED, _load_profiles
 
 
@@ -33,7 +33,7 @@ router = APIRouter()
 
 def _dir_label() -> str:
     try:
-        return str(lib.LIBRARY_DIR.relative_to(ROOT))
+        return str(lib.LIBRARY_DIR.relative_to(THU_MUC_GOC))
     except ValueError:
         return str(lib.LIBRARY_DIR)
 
@@ -120,7 +120,7 @@ async def api_library_crawl(req: LibraryCrawl):
         raise HTTPException(404, "Không tìm thấy kênh đã lưu")
     if profile.get("platform") in PROFILE_LIST_UNSUPPORTED:
         raise HTTPException(501, PROFILE_LIST_UNSUPPORTED[profile["platform"]])
-    if detect_platform(profile.get("url", "")) != profile.get("platform"):   # file bị sửa tay
+    if nhan_dien_nen_tang(profile.get("url", "")) != profile.get("platform"):   # file bị sửa tay
         raise HTTPException(400, "Profile không hợp lệ")
     return crawl.start_crawl(profile, req.limit, req.offset)
 

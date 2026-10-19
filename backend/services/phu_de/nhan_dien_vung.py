@@ -8,7 +8,7 @@ import subprocess
 
 from fastapi import HTTPException
 
-from backend.services.he_thong.co_so_tac_vu import FFMPEG, _ffmpeg_in
+from backend.services.he_thong.co_so_tac_vu import FFMPEG, _tuy_chon_dau_vao_ffmpeg
 
 
 SO_MAU = 16
@@ -18,7 +18,7 @@ O_LUOI = 8                      # ô lưới dùng để gom vùng logo (pixel c
 
 def _lay_khung(nguon: str, thoi_diem: float, rong: int, cao: int):
     ket_qua = subprocess.run(
-        [FFMPEG, "-v", "error", "-nostdin", *_ffmpeg_in(nguon), "-ss", f"{thoi_diem:.2f}", "-i", nguon,
+        [FFMPEG, "-v", "error", "-nostdin", *_tuy_chon_dau_vao_ffmpeg(nguon), "-ss", f"{thoi_diem:.2f}", "-i", nguon,
          "-frames:v", "1", "-vf", f"scale={rong}:{cao},format=gray", "-f", "rawvideo", "-"],
         capture_output=True, timeout=30,
     )
@@ -129,10 +129,3 @@ def tim_vung_logo_phu_de(nguon: str, thoi_luong: float, rong: int, cao: int) -> 
                 dau_ra.insert(0, {"x": x, "y": y, "w": x2 - x, "h": y2 - y, "mode": "blur", "label": "phụ đề"})
 
     return [{**r, **{k: round(float(r[k]), 4) for k in ("x", "y", "w", "h")}} for r in dau_ra]
-
-
-# Tên tương thích chuyển tiếp
-SAMPLES = SO_MAU
-FRAME_W = RONG_KHUNG
-CELL = O_LUOI
-detect_regions = tim_vung_logo_phu_de

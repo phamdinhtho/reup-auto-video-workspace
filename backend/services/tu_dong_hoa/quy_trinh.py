@@ -23,7 +23,7 @@ import time
 
 from fastapi import HTTPException
 
-from backend.cau_hinh import DATA_DIR
+from backend.cau_hinh import THU_MUC_DU_LIEU
 from backend.mo_hinh import DubJob, EditSource, WorkflowOptions
 from backend.services.kho_video import kho as lib
 from backend.services.kho_video import crawl_kenh
@@ -33,7 +33,7 @@ from backend.services.dung_video import quy_trinh_chuan
 from backend.services.tu_dong_hoa import gui_studio
 from backend.services.ai import anh_bia_viet
 from backend.services.giong_noi.long_tieng import DUB_LANGS, _tts_installed, create_dub_job
-from backend.services.he_thong.co_so_tac_vu import EDIT_DIR, EDITOR_ENABLED, FFMPEG, _edit_jobs, _new_job, _require_editor
+from backend.services.he_thong.co_so_tac_vu import THU_MUC_BIEN_TAP, CO_BIEN_TAP, FFMPEG, _cac_tac_vu, _tac_vu_moi, _yeu_cau_bien_tap
 from backend.services.kho_video.kenh import PROFILE_LIST_UNSUPPORTED, _load_profiles
 from backend.services.tu_dong_hoa.lich import _next_run
 from backend.services.giong_noi.nhan_dang_giong import WHISPER_BIN, _detect_language, _stt_api_configured, _transcribe, _whisper_model_path
@@ -44,7 +44,7 @@ from backend.services.ai import meta_web, chat_web
 from backend.services.ai.dich import META_TITLE_MAX, clip_text, compose_meta, guess_language, translate_texts
 
 
-WORKFLOWS_FILE = Path(os.environ.get("WORKFLOWS_FILE") or DATA_DIR / "workflows.json")
+WORKFLOWS_FILE = Path(os.environ.get("WORKFLOWS_FILE") or THU_MUC_DU_LIEU / "workflows.json")
 
 MAX_WORKFLOWS = 20
 MAX_ATTEMPTS = 3                      # video lỗi được quy trình theo lịch thử lại tới số lần này rồi để người dùng xem
@@ -294,7 +294,7 @@ def _transcribe_item(item_id: str, audio_path: str, lang: str | None, run: dict 
     dạng của giao diện thì truyền `job` (tiến độ và nút huỷ của chính tác vụ đó)."""
     own = job is None
     if own:
-        work = EDIT_DIR / "tmp" / tao_ma_moi()
+        work = THU_MUC_BIEN_TAP / "tmp" / tao_ma_moi()
         work.mkdir(parents=True, exist_ok=True)
         job = {"dir": work, "cancel": bool(run and run["cancel"]), "stage": None, "percent": 0.0}
         if run is not None:
@@ -323,7 +323,7 @@ def _transcribe_meta(item: dict, lang: str | None, run: dict | None, job: dict |
     các dòng, nguồn). Quy trình theo lịch: đăng ký tác vụ tạm vào run["pre_job"] để nút Huỷ dừng được bước này."""
     own = job is None
     if own:
-        work = EDIT_DIR / "tmp" / tao_ma_moi()
+        work = THU_MUC_BIEN_TAP / "tmp" / tao_ma_moi()
         work.mkdir(parents=True, exist_ok=True)
         job = {"dir": work, "cancel": bool(run and run["cancel"]), "stage": None, "percent": 0.0}
         if run is not None:
@@ -484,9 +484,9 @@ def _process_original(fresh: dict, opts: WorkflowOptions, name: str, st: dict, r
         final = Path(path)
         title = fresh.get("title") or "video"
         if fresh.get("audio_rel") or opts.auto_edit:
-            work = EDIT_DIR / "tmp" / tao_ma_moi()
+            work = THU_MUC_BIEN_TAP / "tmp" / tao_ma_moi()
             work.mkdir(parents=True, exist_ok=True)
-            _require_editor()
+            _yeu_cau_bien_tap()
         if fresh.get("audio_rel"):
             apath, _ = lib.source_path(fresh["id"], "audio")
             merged = work / "merged.mp4"
@@ -600,7 +600,7 @@ def _process_item(item: dict, opts: WorkflowOptions, name: str, st: dict, run: d
     st.update(status="running", job_id=jid)
     stopped = False
     while True:
-        job = _edit_jobs.get(jid)
+        job = _cac_tac_vu.get(jid)
         if job is None:
             st.update(status="error", error="Tác vụ đã bị xoá")
             return
@@ -814,11 +814,11 @@ def run_now(wf_id: str, trigger: str = "manual") -> dict:
         wf = _find(wfs, wf_id)
     wf_opts = wf.get("options") or {}
     if wf_opts.get("mode") != "original":                        # giữ video gốc thì không cần ffmpeg/giọng đọc (trừ khi chỉnh sửa tự động)
-        _require_editor()
+        _yeu_cau_bien_tap()
         if not _tts_installed():
             raise HTTPException(503, "Chưa cài edge-tts. Chạy: pip install -r requirements-local.txt")
     elif wf_opts.get("auto_edit"):
-        _require_editor()
+        _yeu_cau_bien_tap()
     with _lock:
         wfs = _load()
         wf = _find(wfs, wf_id)
@@ -854,12 +854,12 @@ def start_transcript_job(item_id: str, lang_hint: str | None, force_asr: bool = 
     """Tác vụ lấy lời gốc của một mục Kho (bản đã lưu → phụ đề YouTube → nhận dạng giọng nói) có tiến độ và huỷ được qua
     /api/edit/jobs/{id}; kết quả {lang, cues, by}. Cùng hàm `gather_cues` với quy trình theo lịch."""
     lib.require_library()
-    _require_editor()
+    _yeu_cau_bien_tap()
     item = lib.get_item(item_id)
     if not item:
         raise HTTPException(404, "Không tìm thấy video trong kho, hãy chọn lại.")
     _audio_path_of(item)                                         # 404 sớm nếu file đã mất
-    job = _new_job("stt", item.get("title") or "")
+    job = _tac_vu_moi("stt", item.get("title") or "")
     threading.Thread(target=_run_transcript_job, args=(job, item, lang_hint, force_asr), daemon=True).start()
     return {"id": job["id"]}
 
@@ -868,7 +868,7 @@ def _watch_job(item_id: str, opts: WorkflowOptions, jid: str) -> None:
     """Ghi trạng thái công đoạn khi tác vụ lồng tiếng chạy từ giao diện kết thúc (không có quy trình theo lịch theo dõi nó)."""
     job = None
     while True:
-        job = _edit_jobs.get(jid)
+        job = _cac_tac_vu.get(jid)
         if job is None or job["status"] in ("done", "error", "paused"):
             break
         time.sleep(2)
@@ -882,7 +882,7 @@ def process_now(item_id: str, opts: WorkflowOptions, cues: list | None = None, c
     """Chạy ngay một mục Kho với bộ tuỳ chọn `opts` (nút chạy tay): dựng yêu cầu bằng `_build_request` (cùng quy tắc với quy
     trình theo lịch) rồi tạo tác vụ lồng tiếng. Trả {"id": mã tác vụ, "info": ngữ cảnh để hiện kết quả}."""
     lib.require_library()
-    _require_editor()
+    _yeu_cau_bien_tap()
     item = lib.get_item(item_id)
     if not item:
         raise HTTPException(404, "Không tìm thấy video trong kho, hãy chọn lại.")
@@ -1009,7 +1009,7 @@ def get_overview() -> dict:
     return {
         "workflows": [_public(w, snap) for w in wfs],
         "active": active, "now": time.time(),
-        "ready": {"editor": EDITOR_ENABLED, "tts": _tts_installed(), "stt": _stt_ready()},
+        "ready": {"editor": CO_BIEN_TAP, "tts": _tts_installed(), "stt": _stt_ready()},
     }
 
 

@@ -263,3 +263,10 @@ Người dùng muốn thử Meta AI (gửi mp4, lấy chữ gốc rồi dịch b
 Người dùng yêu cầu đổi toàn bộ tên biến, tên hàm, tên class và tên file từ tiếng Anh sang tiếng Việt không dấu (`snake_case`, `PascalCase`), cập nhật đồng thời tài liệu docs và tests, đổi lần lượt từ file nhỏ ít phụ thuộc trước.
 - **Bước 1:** `backend/services/store.py` -> `backend/services/luu_tru.py` (`doc_json`, `ghi_json`, `ghi_rieng_tu`, `tao_ma_moi`). Đã cập nhật tất cả service/route import, thêm `tests/test_luu_tru.py` và cập nhật `backend/CLAUDE.md`.
 
+
+## Backend chia nhóm module, đã gỡ alias tiếng Anh (19/10/2026)
+
+`backend/routes/` và `backend/services/` chia thành 8 nhóm cùng tên: `he_thong`, `tai_ve`, `kho_video`, `giong_noi`, `phu_de`, `ai`, `dung_video`, `tu_dong_hoa` (bảng đầy đủ ở `backend/CLAUDE.md`). Import theo đường đầy đủ, vd. `from backend.services.kho_video import kho`. Đã gỡ toàn bộ alias/shim tiếng Anh cuối module (`tai_xuong`, `new_id`, `EDIT_DIR`...); file test đổi sang tiếng Việt, `schemas.py` thành `mo_hinh.py`.
+- **Why:** người dùng muốn dễ quan sát cấu trúc (các service đặt ngang hàng khó nhìn) và muốn xoá shim sau khi đổi tên.
+- **How to apply:** file mới đặt vào đúng nhóm (nhóm mới cần `__init__.py` rỗng). Test patch hằng/hàm phải dùng tên tiếng Việt thật của module, patch tên cũ không còn tác dụng. Kiểm tra sau khi đổi tên: `pyflakes`, rồi chạy `python -m unittest discover -s tests -t .` (711 test, 1 skip).
+- **Còn lại:** tên hàm/biến bên trong các module lớn chưa đổi hết sang tiếng Việt (`long_tieng`, `kho`, `luu_vao_kho`, `quy_trinh`, `dich`, `chat_web`, `gemini_web`, `meta_web`, `snap_wc`, `kenh`, `crawl_kenh`, `bien_tap`, `kham_pha`, `gui_studio`, `lich`...).

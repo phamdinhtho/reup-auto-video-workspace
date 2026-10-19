@@ -280,10 +280,3 @@ def phan_tich_hoac_bao_loi(url: str, fps_toi_da: int | None = None) -> tuple:
         )
     du_lieu["platform"] = nen_tang
     return nen_tang, du_lieu
-
-
-# Tên tương thích chuyển tiếp
-DESCRIPTION_MAX = MO_TA_TOI_DA
-SPLIT_ALTERNATES = SO_LUONG_THAY_THE
-analyze_video = phan_tich_video
-analyze_or_raise = phan_tich_hoac_bao_loi

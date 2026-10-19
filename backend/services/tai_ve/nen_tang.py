@@ -61,12 +61,3 @@ def nhan_dien_nen_tang(url: str):
         if any(may_chu == d or may_chu.endswith("." + d) for d in mien):
             return ten
     return None
-
-
-# Tên tương thích chuyển tiếp (giữ để không phá code cũ)
-COOKIES_DIR = THU_MUC_COOKIE
-COOKIES_TMP_DIR = THU_MUC_COOKIE_TAM
-cookie_opts = tuy_chon_cookie
-js_runtime_opts = tuy_chon_js_runtime
-ytdlp_opts = tuy_chon_ytdlp
-detect_platform = nhan_dien_nen_tang

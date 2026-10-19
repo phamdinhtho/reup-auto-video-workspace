@@ -7,12 +7,12 @@ import zipfile
 
 from fastapi import HTTPException
 
-from backend.cau_hinh import BILIBILI_UA
+from backend.cau_hinh import CHUOI_DAI_DIEN_BILIBILI
 import math
 
 from backend.mo_hinh import ComposeJob, EditJob, SubStyle
 from backend.services.phu_de import dot_phu_de
-from backend.services.he_thong.co_so_tac_vu import FFMPEG, _edit_jobs, _edit_slots, _ffmpeg_filters, _ffmpeg_in, _probe, _resolve_source, _write_srt
+from backend.services.he_thong.co_so_tac_vu import FFMPEG, _cac_tac_vu, _khe_bien_tap, _lay_bo_loc_ffmpeg, _tuy_chon_dau_vao_ffmpeg, _do_file, _giai_nguon, _ghi_srt
 
 
 EDIT_UPLOAD_MAX = 2 * 1024 ** 3
@@ -61,11 +61,11 @@ def _build_compose(job_dir: Path, req: ComposeJob, clips: list, audio, music=Non
         raise HTTPException(400, f"Chọn từ 1 đến {COMPOSE_MAX_CLIPS} clip")
     infos = []
     for path, _, probe in clips:
-        info = probe or _probe(str(path))
+        info = probe or _do_file(str(path))
         if not info.get("has_video") or not info.get("duration"):
             raise HTTPException(400, "Có clip không có hình hoặc không đọc được thời lượng")
         infos.append(info)
-    ainfo = audio[2] or _probe(str(audio[0]))
+    ainfo = audio[2] or _do_file(str(audio[0]))
     if not ainfo.get("has_audio") or not ainfo.get("duration"):
         raise HTTPException(400, "Nguồn âm thanh không có tiếng")
     adur = ainfo["duration"]
@@ -86,14 +86,14 @@ def _build_compose(job_dir: Path, req: ComposeJob, clips: list, audio, music=Non
 
     use_music = music is not None and req.music_volume > 0.01
     if use_music:
-        minfo = music[2] or _probe(str(music[0]))
+        minfo = music[2] or _do_file(str(music[0]))
         if not minfo.get("has_audio"):
             raise HTTPException(400, "File nhạc nền không có âm thanh")
 
     cmd = [FFMPEG, "-hide_banner", "-nostdin", "-y", "-progress", "pipe:1", "-nostats"]
     for path, _, _ in seq:
-        cmd += [*_ffmpeg_in(str(path)), "-i", str(path)]
-    cmd += [*_ffmpeg_in(str(audio[0])), "-i", str(audio[0])]
+        cmd += [*_tuy_chon_dau_vao_ffmpeg(str(path)), "-i", str(path)]
+    cmd += [*_tuy_chon_dau_vao_ffmpeg(str(audio[0])), "-i", str(audio[0])]
     if use_music:
         cmd += ["-stream_loop", "-1", "-i", str(music[0])]    # nhạc ngắn hơn video thì lặp lại
     steps = [f"[{i}:v:0]scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p[v{i}]"
@@ -190,13 +190,13 @@ def _build_ffmpeg(job_dir: Path, req: EditJob, v, a, length: float | None, width
         if length:
             cmd += ["-t", f"{length:.3f}"]
         if str(path).startswith("http"):
-            cmd += ["-user_agent", BILIBILI_UA, "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5"]
+            cmd += ["-user_agent", CHUOI_DAI_DIEN_BILIBILI, "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5"]
         cmd += ["-i", str(path)]
 
     n = len(inputs)
     audio_idx = 1 if n > 1 else 0                  # đầu vào chứa tiếng
     sidecar = bool(req.subtitles and req.subtitles.mode == "file")
-    if sidecar and _write_srt(job_dir / "subs.srt", req.subtitles.cues, req.start, length) == 0:
+    if sidecar and _ghi_srt(job_dir / "subs.srt", req.subtitles.cues, req.start, length) == 0:
         raise HTTPException(400, "Không có dòng phụ đề nào nằm trong đoạn đã chọn")
     out = job_dir / f"out.{req.output}"
 
@@ -223,7 +223,7 @@ def _build_ffmpeg(job_dir: Path, req: EditJob, v, a, length: float | None, width
     burn = bool(req.subtitles and req.subtitles.mode == "burn")
     soft = bool(req.subtitles and req.subtitles.mode == "soft")
     overlay = burn and dot_phu_de.available()      # ưu tiên tự vẽ bằng Pillow: không cần libass, có tuỳ chỉnh kiểu chữ
-    if burn and not overlay and "subtitles" not in _ffmpeg_filters():
+    if burn and not overlay and "subtitles" not in _lay_bo_loc_ffmpeg():
         raise HTTPException(400, "Máy chưa đốt được phụ đề cứng (thiếu Pillow và libass của ffmpeg). Hãy chọn phụ đề mềm hoặc xuất file .srt riêng.")
 
     # Khung hình xuất theo nền tảng: che chữ gốc ở toạ độ nguồn, rồi đổi khung, rồi phụ đề/logo vẽ trên khung đích
@@ -235,7 +235,7 @@ def _build_ffmpeg(job_dir: Path, req: EditJob, v, a, length: float | None, width
     # Đầu vào phụ: logo rồi phụ đề mềm
     logo_idx = sub_idx = wm_idx = None
     if req.logo:
-        lp = _resolve_source(req.logo.source)
+        lp = _giai_nguon(req.logo.source)
         cmd += ["-loop", "1", "-i", lp[0]]
         logo_idx, n = n, n + 1
     if req.watermark:
@@ -250,7 +250,7 @@ def _build_ffmpeg(job_dir: Path, req: EditJob, v, a, length: float | None, width
         wm_idx, n = n, n + 1
     if req.subtitles and not sidecar:
         srt = job_dir / "subs.srt"
-        if _write_srt(srt, req.subtitles.cues, req.start, length) == 0:
+        if _ghi_srt(srt, req.subtitles.cues, req.start, length) == 0:
             raise HTTPException(400, "Không có dòng phụ đề nào nằm trong đoạn đã chọn")
         if soft:
             cmd += ["-i", str(srt)]
@@ -360,7 +360,7 @@ def _finalize_parts(job: dict, job_dir: Path) -> None:
     info, t = [], 0.0
     for n, p in enumerate(parts, 1):
         try:
-            dur = float(_probe(str(p)).get("duration") or 0)
+            dur = float(_do_file(str(p)).get("duration") or 0)
         except Exception:
             dur = 0.0
         info.append({"n": n, "name": f"{base}-p{n}.mp4", "file": p.name, "size": p.stat().st_size,
@@ -401,8 +401,8 @@ def _mark_library_edit(job: dict, out: Path) -> None:
 
 
 def _run_edit_job(jid: str, cmd: list, job_dir: Path, length: float | None) -> None:
-    job = _edit_jobs[jid]
-    with _edit_slots:
+    job = _cac_tac_vu[jid]
+    with _khe_bien_tap:
         if job.get("cancel"):
             job["status"] = "error"; job["error"] = "Đã huỷ"
             return

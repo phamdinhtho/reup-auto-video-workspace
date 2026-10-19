@@ -316,36 +316,3 @@ def _chay_tien_trinh(tac_vu: dict, lenh: list, **kw):
 
 if CO_BIEN_TAP:
     _nap_cac_tac_vu()
-
-
-# Tên tương thích chuyển tiếp
-EDITOR_ENABLED = CO_BIEN_TAP
-EDIT_DIR = THU_MUC_BIEN_TAP
-EDIT_JOB_TTL = THOI_HAN_TAC_VU
-EDIT_UPLOAD_TTL = THOI_HAN_TAI_LEN
-DUB_JOB_TTL = THOI_HAN_TAC_VU_LONG_TIENG
-EDIT_MAX_CUES = SO_DONG_BIEN_TAP_TOI_DA
-_edit_jobs = _cac_tac_vu
-_edit_uploads = _cac_tep_tai_len
-_edit_lock = _khoa_bien_tap
-_edit_slots = _khe_bien_tap
-_require_editor = _yeu_cau_bien_tap
-_ffmpeg_filters = _lay_bo_loc_ffmpeg
-_can_burn = _co_the_dot_phu_de
-_probe = _do_file
-_edit_cleanup = _don_dep_tac_vu
-_recover_upload = _khoi_phuc_tep_tai_len
-_upload_from_file = _dang_ky_tep_ket_qua
-_resolve_source = _giai_nguon
-_srt_time = _thoi_gian_srt
-_write_srt = _ghi_srt
-_public_job = _thong_tin_tac_vu_cong_khai
-_can_resume = _co_the_tiep_tuc
-_new_job = _tac_vu_moi
-_save_job = _luu_tac_vu
-_rebase_job_file = _doi_goc_duong_dan
-_load_jobs = _nap_cac_tac_vu
-_purge_job = _xoa_tac_vu
-_check_cancel = _kiem_tra_huy
-_ffmpeg_in = _tuy_chon_dau_vao_ffmpeg
-_run_proc = _chay_tien_trinh

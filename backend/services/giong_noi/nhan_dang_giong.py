@@ -12,8 +12,8 @@ import uuid
 import yt_dlp
 from yt_dlp.networking import Request
 
-from backend.cau_hinh import BILIBILI_UA
-from backend.services.he_thong.co_so_tac_vu import EDIT_DIR, FFMPEG, _check_cancel, _ffmpeg_in, _run_proc
+from backend.cau_hinh import CHUOI_DAI_DIEN_BILIBILI
+from backend.services.he_thong.co_so_tac_vu import THU_MUC_BIEN_TAP, FFMPEG, _kiem_tra_huy, _tuy_chon_dau_vao_ffmpeg, _chay_tien_trinh
 
 
 # ---------------------------------------------------------------------------
@@ -36,7 +36,7 @@ WHISPER_ENABLED = os.environ.get("WHISPER_ENABLED", "0") == "1"
 if not WHISPER_ENABLED:
     WHISPER_BIN = None
 
-MODELS_DIR = EDIT_DIR.parent / "models"
+MODELS_DIR = THU_MUC_BIEN_TAP.parent / "models"
 
 
 def _whisper_model_path() -> Path:
@@ -82,12 +82,12 @@ def _whisper_cmd(wav: Path, base: Path, lang: str | None = None) -> list:
 # ----- Nhận dạng giọng nói -----
 def _extract_wav(job: dict, src: str, out: Path) -> None:
     job["stage"] = "Đang lấy âm thanh từ video..."
-    proc = _run_proc(job, [FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", *_ffmpeg_in(src), "-i", src,
+    proc = _chay_tien_trinh(job, [FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", *_tuy_chon_dau_vao_ffmpeg(src), "-i", src,
                            "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(out)],
                      stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
     err = proc.communicate()[1]
     job.pop("proc", None)
-    _check_cancel(job)
+    _kiem_tra_huy(job)
     if proc.returncode != 0 or not out.exists():
         raise RuntimeError("Không lấy được âm thanh từ video: " + (err or "")[-200:])
 
@@ -96,7 +96,7 @@ def _transcribe_whisper(job: dict, wav: Path, lo: float, hi: float, lang: str | 
     base = wav.with_suffix("")
     cmd = _whisper_cmd(wav, base, lang)
     job["stage"] = "Đang nhận dạng giọng nói (whisper.cpp)..."
-    proc = _run_proc(job, cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    proc = _chay_tien_trinh(job, cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
     for line in proc.stderr:
         m = re.search(r"progress\s*=\s*(\d+)%", line)
         if m:
@@ -105,7 +105,7 @@ def _transcribe_whisper(job: dict, wav: Path, lo: float, hi: float, lang: str | 
             proc.terminate()
     proc.wait()
     job.pop("proc", None)
-    _check_cancel(job)
+    _kiem_tra_huy(job)
     out = Path(str(base) + ".json")
     if proc.returncode != 0 or not out.exists():
         raise RuntimeError("whisper.cpp không chạy được. Kiểm tra mô hình và thử lại.")
@@ -138,7 +138,7 @@ def _transcribe_api(job: dict, wav: Path, lo: float, hi: float, hint: str | None
     chunk_dir = wav.parent / "chunks"
     chunk_dir.mkdir(exist_ok=True)
     job["stage"] = "Đang chia nhỏ âm thanh..."
-    proc = _run_proc(job, [FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", str(wav), "-ac", "1",
+    proc = _chay_tien_trinh(job, [FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", str(wav), "-ac", "1",
                            "-b:a", "32k", "-f", "segment", "-segment_time", "600", "-reset_timestamps", "1",
                            str(chunk_dir / "c%03d.mp3")], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
     proc.communicate()
@@ -149,7 +149,7 @@ def _transcribe_api(job: dict, wav: Path, lo: float, hi: float, hint: str | None
     lang, cues = None, []
     with yt_dlp.YoutubeDL({"quiet": True, "cachedir": False, "socket_timeout": 120}) as ydl:
         for i, ch in enumerate(chunks):
-            _check_cancel(job)
+            _kiem_tra_huy(job)
             job["stage"] = f"Đang nhận dạng giọng nói qua API ({i + 1}/{len(chunks)})..."
             fields = {"model": model, "response_format": "verbose_json"}
             if hint and hint.split("-")[0].lower() in WHISPER_LANGS:
@@ -196,12 +196,12 @@ def _detect_language(src: str) -> dict:
     """Nghe 30 giây đầu của nguồn để đoán ngôn ngữ nói; trả {"lang": mã, "p": độ tin cậy hoặc None}."""
     if not _stt_api_configured() and not (WHISPER_BIN and _whisper_model_path().exists()):
         raise RuntimeError("Chưa có bộ nhận dạng giọng nói: cài whisper.cpp và tải mô hình, hoặc cấu hình TRANSCRIBE_API_KEY.")
-    tmp = EDIT_DIR / "tmp"
+    tmp = THU_MUC_BIEN_TAP / "tmp"
     tmp.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(dir=tmp))
     try:
         wav = work / "a.wav"
-        out = subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", *_ffmpeg_in(src), "-t", "30",
+        out = subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", *_tuy_chon_dau_vao_ffmpeg(src), "-t", "30",
                               "-i", src, "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(wav)],
                              capture_output=True, text=True, timeout=120)
         if out.returncode != 0 or not wav.exists():
@@ -244,12 +244,12 @@ def _run_model_job(job: dict, name: str) -> None:
         tmp = dest.with_suffix(".part")
         url = f"https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-{name}.bin"
         with yt_dlp.YoutubeDL({"quiet": True, "cachedir": False, "socket_timeout": 60}) as ydl:
-            resp = ydl.urlopen(Request(url, headers={"User-Agent": BILIBILI_UA}))
+            resp = ydl.urlopen(Request(url, headers={"User-Agent": CHUOI_DAI_DIEN_BILIBILI}))
             total = int(resp.headers.get("Content-Length") or 0)
             got = 0
             with open(tmp, "wb") as f:
                 while chunk := resp.read(1024 * 1024):
-                    _check_cancel(job)
+                    _kiem_tra_huy(job)
                     f.write(chunk)
                     got += len(chunk)
                     if total:
@@ -270,7 +270,7 @@ def _fetch_vad_model() -> None:
     try:
         dest.parent.mkdir(parents=True, exist_ok=True)
         with yt_dlp.YoutubeDL({"quiet": True, "cachedir": False, "socket_timeout": 60}) as ydl:
-            data = ydl.urlopen(Request(VAD_MODEL_URL, headers={"User-Agent": BILIBILI_UA})).read()
+            data = ydl.urlopen(Request(VAD_MODEL_URL, headers={"User-Agent": CHUOI_DAI_DIEN_BILIBILI})).read()
         if len(data) > 100_000:                                     # chặn trang lỗi HTML thay cho file mô hình
             tmp.write_bytes(data)
             os.replace(tmp, dest)

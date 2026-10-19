@@ -97,7 +97,7 @@ class ShortSideTest(unittest.TestCase):
                 "formats": [comb(576, 1024, "https://cdn/576", 900), comb(1080, 1920, "https://cdn/1080", 3000)]}
         FakeYDL.info = info
         with mock.patch.object(phan_tich_video.yt_dlp, "YoutubeDL", FakeYDL):
-            d = phan_tich_video.analyze_video("https://www.tiktok.com/@u/video/1", "TikTok", 0)
+            d = phan_tich_video.phan_tich_video("https://www.tiktok.com/@u/video/1", "TikTok", 0)
         self.assertEqual((d["direct_url"], d["download_height"], d["max_height"], d["capped"]), ("https://cdn/1080", 1080, 1080, False))
         self.assertEqual([a["url"] for a in d["direct_alternates"]], ["https://cdn/576"])
 
@@ -154,7 +154,7 @@ class AlternatesTest(unittest.TestCase):
                 return real_extract(self, url, download)
 
             with mock.patch.object(FakeYDL, "extract_info", extract):
-                d = phan_tich_video.analyze_video("https://www.bilibili.com/video/BV1xx", "Bilibili", 0)
+                d = phan_tich_video.phan_tich_video("https://www.bilibili.com/video/BV1xx", "Bilibili", 0)
         self.assertIn("https://cdn/hevc", d["_dl"])
 
 
@@ -162,7 +162,7 @@ class AnalyzeVideoTest(unittest.TestCase):
     def _run(self, info, max_fps):
         FakeYDL.info = info
         with mock.patch.object(phan_tich_video.yt_dlp, "YoutubeDL", FakeYDL):
-            return phan_tich_video.analyze_video("https://www.tiktok.com/@u/video/1", "TikTok", max_fps)
+            return phan_tich_video.phan_tich_video("https://www.tiktok.com/@u/video/1", "TikTok", max_fps)
 
     def _combined(self, **kw):
         return {"title": "t", "url": "https://cdn/v.mp4", "ext": "mp4", "protocol": "https", "height": 720, "fps": 30,
@@ -191,11 +191,11 @@ class AnalyzeVideoTest(unittest.TestCase):
 class ConfigTest(unittest.TestCase):
     def test_env_int_parses_and_ignores_garbage(self):
         with mock.patch.dict("os.environ", {"X_FPS": "30"}):
-            self.assertEqual(cau_hinh._env_int("X_FPS"), 30)
+            self.assertEqual(cau_hinh._so_nguyen_moi_truong("X_FPS"), 30)
         for bad in ("", "abc", "-5", "0"):
             with mock.patch.dict("os.environ", {"X_FPS": bad}):
-                self.assertEqual(cau_hinh._env_int("X_FPS"), 0)
-        self.assertEqual(cau_hinh._env_int("KHONG_CO_BIEN_NAY"), 0)
+                self.assertEqual(cau_hinh._so_nguyen_moi_truong("X_FPS"), 0)
+        self.assertEqual(cau_hinh._so_nguyen_moi_truong("KHONG_CO_BIEN_NAY"), 0)
 
 
 if __name__ == "__main__":

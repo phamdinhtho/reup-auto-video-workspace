@@ -29,14 +29,14 @@ from pathlib import Path
 
 from fastapi import HTTPException
 
-from backend.cau_hinh import DATA_DIR
+from backend.cau_hinh import THU_MUC_DU_LIEU
 from backend.services.tai_ve import trinh_duyet_bilibili
 from backend.services.ai import chat_web
 from backend.services.he_thong.luu_tru import doc_json, ghi_json
 
 LABEL = "Gemini"
 URL = "https://gemini.google.com/app"
-CONFIG_FILE = DATA_DIR / "geminiweb.json"
+CONFIG_FILE = THU_MUC_DU_LIEU / "geminiweb.json"
 PROFILE = chat_web.PROFILE_ROOT / "gemini-web"
 SHOW = chat_web.SHOW
 INPUT_SELECTOR = os.environ.get("GEMINI_INPUT_SELECTOR") or "rich-textarea .ql-editor"

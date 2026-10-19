@@ -20,7 +20,7 @@ import time
 
 from fastapi import HTTPException
 
-from backend.cau_hinh import DATA_DIR
+from backend.cau_hinh import THU_MUC_DU_LIEU
 from backend.services.tai_ve import trinh_duyet_bilibili
 from backend.services.tai_ve import cookie_nen_tang as ck
 
@@ -30,7 +30,7 @@ LOGINS = {
     "Douyin": {"url": "https://www.douyin.com/", "cookie": "sessionid"},
     "TikTok": {"url": "https://www.tiktok.com/login", "cookie": "sessionid"},
 }
-LOGIN_ROOT = Path(os.environ.get("PLATFORM_LOGIN_DIR") or DATA_DIR / "login")
+LOGIN_ROOT = Path(os.environ.get("PLATFORM_LOGIN_DIR") or THU_MUC_DU_LIEU / "login")
 LOGIN_TIMEOUT = 600        # giây chờ người dùng đăng nhập xong
 POLL_SECONDS = 2.0
 REFRESH_PAGES = {"Bilibili": "https://www.bilibili.com/", "Douyin": "https://www.douyin.com/", "TikTok": "https://www.tiktok.com/"}
@@ -185,7 +185,7 @@ def _run(platform: str) -> None:
                 cookies = fresh                     # đọc lại sau khi trang ổn định: đủ cookie hơn
         except Exception:
             pass
-        result = ck.import_cookies(to_netscape(cookies, platform))
+        result = ck.nhap_cookie(to_netscape(cookies, platform))
         n = (result.get("imported") or {}).get(platform, 0)
         note = "" if has_token else (" Chưa thấy refresh_token nên Bilibili có thể bắt đăng nhập lại sau khoảng 1 ngày."
                                      if platform == "Bilibili" else "")
@@ -266,7 +266,7 @@ def refresh(platform: str) -> dict:
     if not has_login(cookies, name):
         return {"refreshed": False,
                 "message": f"Phiên đăng nhập {name} đã hết hạn. Hãy bấm Đăng nhập lại (nên dùng tài khoản phụ)."}
-    result = ck.import_cookies(to_netscape(cookies, name))
+    result = ck.nhap_cookie(to_netscape(cookies, name))
     n = (result.get("imported") or {}).get(name, 0)
     if missing_token:
         return {"refreshed": True, "message": f"Đã đọc lại {n} cookie {name}, nhưng phiên thiếu refresh_token nên "
@@ -278,9 +278,9 @@ def needs_refresh(platform: str, now: float | None = None) -> bool:
     """Có file cookie, có hồ sơ đăng nhập riêng, và cookie đăng nhập hết hạn / sắp hết hạn / không ghi hạn."""
     if not (LOGIN_ROOT / platform.lower()).is_dir() or not ck._duong_dan_file(platform).is_file():
         return False
-    exp = ck.login_expiry(platform)
+    exp = ck.han_dung_dang_nhap(platform)
     now = time.time() if now is None else now
-    return exp is None or exp - now < ck.EXPIRY_SOON_DAYS * 86400
+    return exp is None or exp - now < ck.SO_NGAY_SAP_HET * 86400
 
 
 def auto_refresh_once() -> dict:

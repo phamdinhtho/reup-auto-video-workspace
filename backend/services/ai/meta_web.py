@@ -20,14 +20,14 @@ import time
 
 from fastapi import HTTPException
 
-from backend.cau_hinh import DATA_DIR
+from backend.cau_hinh import THU_MUC_DU_LIEU
 from backend.services.tai_ve import trinh_duyet_bilibili
 from backend.services.ai import chat_web
 from backend.services.he_thong.luu_tru import doc_json, ghi_json
 
 LABEL = "Meta AI"
 URL = "https://www.meta.ai/"
-CONFIG_FILE = DATA_DIR / "metaweb.json"
+CONFIG_FILE = THU_MUC_DU_LIEU / "metaweb.json"
 PROFILE = chat_web.PROFILE_ROOT / "meta-web"
 INPUT_SELECTOR = os.environ.get("META_INPUT_SELECTOR") or 'textarea, [contenteditable="true"], [role="textbox"]'
 
@@ -322,7 +322,7 @@ def to_cues(lines: list, total: float | None = None, max_dur: float = 8.0) -> li
 
 def ask_video(path: str, prompt: str, job: dict) -> str:
     """Gửi một file mp4 và câu lệnh cho Meta AI, trả chữ của phần trả lời. Lỗi là MetaWebError. Huỷ qua job['cancel']."""
-    from backend.services.he_thong.co_so_tac_vu import _check_cancel
+    from backend.services.he_thong.co_so_tac_vu import _kiem_tra_huy
     if not _browser_lock.acquire(timeout=QUEUE_TIMEOUT):
         raise MetaWebError(f"{LABEL} đang bận với lượt khác, hãy thử lại sau.")
     try:
@@ -337,7 +337,7 @@ def ask_video(path: str, prompt: str, job: dict) -> str:
         cdp.call("DOM.setFileInputFiles", {"files": [path], "nodeId": node}, session=sid)
         t0 = time.time()
         while time.time() - t0 < UPLOAD_TIMEOUT:                       # nút Gửi chỉ bật khi video đã tải xong
-            _check_cancel(job)
+            _kiem_tra_huy(job)
             s = chat_web._eval(cdp, sid, _SEND_STATE)
             if s and not json.loads(s).get("disabled"):
                 break
@@ -354,7 +354,7 @@ def ask_video(path: str, prompt: str, job: dict) -> str:
         echo = chat_web._eval(cdp, sid, "document.body.innerText") or ""
         t_send, last, changed = time.time(), echo, time.time()
         while time.time() - t_send < ANSWER_TIMEOUT:
-            _check_cancel(job)
+            _kiem_tra_huy(job)
             time.sleep(0.5)
             cur = chat_web._eval(cdp, sid, "document.body.innerText") or ""
             now = time.time()

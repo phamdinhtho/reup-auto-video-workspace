@@ -123,7 +123,7 @@ class SplitExportTest(unittest.TestCase):
             for n in (1, 2, 3):
                 (job_dir / f"part_{n:03d}.mp4").write_bytes(b"x" * n)
             job = {"name": "bản.mp4"}
-            with mock.patch.object(bien_tap, "_probe", return_value={"duration": 60.0}):
+            with mock.patch.object(bien_tap, "_do_file", return_value={"duration": 60.0}):
                 bien_tap._finalize_parts(job, job_dir)
             self.assertEqual(job["name"], "bản.zip")
             self.assertEqual([x["name"] for x in job["parts_info"]], ["bản-p1.mp4", "bản-p2.mp4", "bản-p3.mp4"])

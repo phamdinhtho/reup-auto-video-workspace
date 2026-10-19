@@ -19,10 +19,10 @@ import threading
 import time
 from urllib.parse import urlparse
 
-from backend.cau_hinh import DATA_DIR
+from backend.cau_hinh import THU_MUC_DU_LIEU
 
 BAT_TRINH_DUYET_BILIBILI = os.environ.get("BILIBILI_BROWSER", "1") != "0"
-THU_MUC_HO_SO_BILIBILI = Path(os.environ.get("BILIBILI_BROWSER_DIR") or DATA_DIR / "bilibili-browser")
+THU_MUC_HO_SO_BILIBILI = Path(os.environ.get("BILIBILI_BROWSER_DIR") or THU_MUC_DU_LIEU / "bilibili-browser")
 CHO_MO_CONG_DIEU_KHIEN = 20
 CHO_TAI_TRANG = 25
 CHO_ON_DINH_COOKIE = 2.0

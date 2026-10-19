@@ -64,7 +64,7 @@ class ReuseTest(Base):
         lib.save_cues("a1", "zh", CUES, by="ocr:bottom")
         out = doc_chu.run_ocr({}, lib.get_item("a1"), "bottom", "zh")
         self.assertEqual((out["by"], out["cues"]), ("saved", CUES))
-        with mock.patch.object(doc_chu, "_probe", side_effect=RuntimeError("đã đọc lại")):
+        with mock.patch.object(doc_chu, "_do_file", side_effect=RuntimeError("đã đọc lại")):
             with self.assertRaises(RuntimeError):
                 doc_chu.run_ocr({}, lib.get_item("a1"), "top", "zh")      # đổi vị trí chữ: phải đọc lại
 

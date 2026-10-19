@@ -13,15 +13,15 @@ import time
 
 from fastapi import HTTPException
 
-from backend.cau_hinh import DATA_DIR
+from backend.cau_hinh import THU_MUC_DU_LIEU
 from backend.services.kho_video import kho as lib
 from backend.services.kho_video import crawl_kenh
-from backend.services.tai_ve.nen_tang import detect_platform
+from backend.services.tai_ve.nen_tang import nhan_dien_nen_tang
 from backend.services.kho_video.kenh import PROFILE_LIST_UNSUPPORTED, _load_profiles
 from backend.services.he_thong.luu_tru import doc_json, ghi_json, tao_ma_moi
 
 
-SCHEDULE_FILE = Path(os.environ.get("SCHEDULE_FILE") or DATA_DIR / "schedule.json")
+SCHEDULE_FILE = Path(os.environ.get("SCHEDULE_FILE") or THU_MUC_DU_LIEU / "schedule.json")
 
 DEFAULT_LIMIT = 20
 HISTORY_MAX = 30
@@ -57,7 +57,7 @@ def _save_state(state: dict) -> None:
 # ---------------------------------------------------------------- kênh trong lịch
 def _supported(profile: dict) -> bool:
     return (profile.get("platform") not in PROFILE_LIST_UNSUPPORTED
-            and detect_platform(profile.get("url", "")) == profile.get("platform"))
+            and nhan_dien_nen_tang(profile.get("url", "")) == profile.get("platform"))
 
 
 def _channel_cfg(state: dict, profile: dict) -> dict:

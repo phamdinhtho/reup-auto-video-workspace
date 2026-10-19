@@ -174,10 +174,10 @@ class WorkingUrlTest(unittest.TestCase):
         from backend.services.he_thong import co_so_tac_vu
 
         token = self._register("/bad", [(self.base + "/good", {"Referer": "https://alt/"})])
-        path, ext, _ = co_so_tac_vu._resolve_source(EditSource(kind="token", ref=f"/api/download?t={token}"))
+        path, ext, _ = co_so_tac_vu._giai_nguon(EditSource(kind="token", ref=f"/api/download?t={token}"))
         self.assertEqual((path, ext), (self.base + "/good", "mp4"))
         n = len(self.state["requests"])
-        co_so_tac_vu._resolve_source(EditSource(kind="token", ref=token))
+        co_so_tac_vu._giai_nguon(EditSource(kind="token", ref=token))
         self.assertEqual(len(self.state["requests"]), n)             # lần sau dùng kết quả đã nhớ, không đọc thử lại
         self.assertEqual(ma_tai.header_cho_url(self.base + "/good"), {"Referer": "https://alt/"})   # header của luồng thay thế
 

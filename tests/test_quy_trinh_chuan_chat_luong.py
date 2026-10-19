@@ -93,9 +93,9 @@ class AutoEditFrameTest(unittest.TestCase):
             proc = mock.Mock(returncode=0)
             proc.communicate.return_value = (None, "")
             files: dict = {}
-            with mock.patch.object(long_tieng, "_probe", return_value={"duration": 20, "width": width, "height": height}), \
+            with mock.patch.object(long_tieng, "_do_file", return_value={"duration": 20, "width": width, "height": height}), \
                  mock.patch.object(long_tieng, "_build_ffmpeg", side_effect=fake_build), \
-                 mock.patch.object(long_tieng, "_run_proc", return_value=proc):
+                 mock.patch.object(long_tieng, "_chay_tien_trinh", return_value=proc):
                 note = long_tieng._auto_edit({"cancel": False}, job_dir, cfg, job_dir / "dub.mp4", "base", files)
             return seen.get("req"), files, note
 

@@ -56,10 +56,3 @@ def anh_bia_cho_studio(muc: dict, muc_goc: dict | None = None):
         if duong_dan is not None and duong_dan.stat().st_size <= GIOI_HAN_ANH_BIA_STUDIO:
             return duong_dan
     return None
-
-
-# Tên tương thích chuyển tiếp (giữ để không phá code cũ)
-STUDIO_COVER_MAX = GIOI_HAN_ANH_BIA_STUDIO
-ThumbViError = LoiAnhBiaViet
-localize_item = viet_hoa_muc
-cover_for_studio = anh_bia_cho_studio

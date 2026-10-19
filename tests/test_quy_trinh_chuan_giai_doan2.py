@@ -152,7 +152,7 @@ class ComposeTrackTest(unittest.TestCase):
 
 class QcVideoTest(unittest.TestCase):
     def _qc(self, info, vol, expect=60.0, strict=True):
-        with mock.patch.object(long_tieng, "_probe", return_value=info), mock.patch.object(long_tieng, "_max_volume", return_value=vol):
+        with mock.patch.object(long_tieng, "_do_file", return_value=info), mock.patch.object(long_tieng, "_max_volume", return_value=vol):
             return long_tieng._qc_video(Path("x.mp4"), expect, strict_audio=strict)
 
     def test_good_video_passes(self):
@@ -180,7 +180,7 @@ class QcVideoTest(unittest.TestCase):
         self.assertEqual((errors, len(warns)), ([], 1))
 
     def test_unreadable_file_is_error(self):
-        with mock.patch.object(long_tieng, "_probe", side_effect=ValueError("hỏng")):
+        with mock.patch.object(long_tieng, "_do_file", side_effect=ValueError("hỏng")):
             errors, warns, qc = long_tieng._qc_video(Path("x.mp4"), 60.0)
         self.assertEqual(len(errors), 1)
         self.assertIsNone(qc)

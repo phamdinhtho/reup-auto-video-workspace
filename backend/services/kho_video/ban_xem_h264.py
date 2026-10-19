@@ -12,11 +12,11 @@ import subprocess
 import threading
 from pathlib import Path
 
-from backend.services.he_thong.co_so_tac_vu import EDIT_DIR, FFMPEG
+from backend.services.he_thong.co_so_tac_vu import THU_MUC_BIEN_TAP, FFMPEG
 
 MA_CODEC_CAN_CHUYEN_MA = {"hevc", "h265", "av1"}   # H.264 và VP9 trình duyệt đều phát được
 SO_BAN_XEM_TOI_DA = 12
-THU_MUC_BAN_XEM = EDIT_DIR / "web"
+THU_MUC_BAN_XEM = THU_MUC_BIEN_TAP / "web"
 
 _guard = threading.Lock()
 _locks: dict = {}

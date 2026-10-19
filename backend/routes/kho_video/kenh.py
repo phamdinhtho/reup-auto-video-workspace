@@ -6,7 +6,7 @@ from fastapi import APIRouter, HTTPException, Query
 from fastapi.concurrency import run_in_threadpool
 
 from backend.mo_hinh import ProfileCreate
-from backend.services.tai_ve.nen_tang import detect_platform
+from backend.services.tai_ve.nen_tang import nhan_dien_nen_tang
 from backend.services.kho_video.kenh import PROFILES_MAX, PROFILE_LIST_UNSUPPORTED, PROFILE_OFFSET_MAX, PROFILE_VIDEOS_MAX, _load_profiles, _profiles_lock, _save_profiles, fetch_profile_info, list_profile_videos, normalize_profile_url, resolve_video_channel
 from backend.services.he_thong.luu_tru import tao_ma_moi
 
@@ -72,7 +72,7 @@ async def api_profiles_resolve(req: ProfileCreate):
     """Tìm kênh từ một link bất kỳ: link kênh thì trả lại luôn (kind=channel, không gọi mạng); link video thì lấy người
     đăng qua yt-dlp (kind=video). `saved` là profile đã lưu cùng link kênh, nếu có. Chưa lưu gì."""
     url = req.url.strip()
-    platform = detect_platform(url)
+    platform = nhan_dien_nen_tang(url)
     if not platform:
         raise HTTPException(400, "Link không thuộc nền tảng được hỗ trợ")
     kind, name, video = "channel", None, None
@@ -97,7 +97,7 @@ async def api_profiles_refresh(pid: str):
         raise HTTPException(404, "Không tìm thấy profile")
     if profile.get("avatar"):
         return profile
-    if detect_platform(profile.get("url", "")) != profile.get("platform"):   # file bị sửa tay
+    if nhan_dien_nen_tang(profile.get("url", "")) != profile.get("platform"):   # file bị sửa tay
         raise HTTPException(400, "Profile không hợp lệ")
     info = await run_in_threadpool(fetch_profile_info, profile["platform"], profile["url"])
     avatar = (info.get("avatar") or "").strip()
@@ -139,7 +139,7 @@ async def api_profile_videos(
         raise HTTPException(404, "Không tìm thấy profile")
     if profile.get("platform") in PROFILE_LIST_UNSUPPORTED:
         raise HTTPException(501, PROFILE_LIST_UNSUPPORTED[profile["platform"]])
-    if detect_platform(profile.get("url", "")) != profile.get("platform"):   # file bị sửa tay
+    if nhan_dien_nen_tang(profile.get("url", "")) != profile.get("platform"):   # file bị sửa tay
         raise HTTPException(400, "Profile không hợp lệ")
     try:
         items = await run_in_threadpool(list_profile_videos, profile, limit, offset)

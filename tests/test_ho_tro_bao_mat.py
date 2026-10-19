@@ -6,7 +6,7 @@ import unittest
 from unittest import mock
 
 from backend.services.kho_video import kho
-from backend.services.tai_ve.nen_tang import detect_platform
+from backend.services.tai_ve.nen_tang import nhan_dien_nen_tang
 
 
 class DetectPlatformTest(unittest.TestCase):
@@ -22,7 +22,7 @@ class DetectPlatformTest(unittest.TestCase):
             "HTTPS://WWW.YOUTUBE.COM/": "YouTube",            # scheme/host không phân biệt hoa thường
         }
         for url, platform in cases.items():
-            self.assertEqual(detect_platform(url), platform, url)
+            self.assertEqual(nhan_dien_nen_tang(url), platform, url)
 
     def test_lookalike_and_internal_hosts_rejected(self):
         for url in (
@@ -34,11 +34,11 @@ class DetectPlatformTest(unittest.TestCase):
             "http://localhost:8000/api/library",
             "http://169.254.169.254/latest/meta-data/",
         ):
-            self.assertIsNone(detect_platform(url), url)
+            self.assertIsNone(nhan_dien_nen_tang(url), url)
 
     def test_non_http_schemes_and_junk_rejected(self):
         for url in ("ftp://youtube.com/", "file:///etc/passwd", "javascript:alert(1)", "youtube.com/watch?v=abc", ""):
-            self.assertIsNone(detect_platform(url), url)
+            self.assertIsNone(nhan_dien_nen_tang(url), url)
 
 
 class VideoKeyTest(unittest.TestCase):

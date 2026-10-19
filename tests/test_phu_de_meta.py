@@ -89,7 +89,7 @@ class FakeAskTest(unittest.TestCase):
 class StartJobTest(DubEnvCase):
     def setUp(self):
         super().setUp()
-        self._p = [mock.patch.object(mw, "CONFIG_FILE", self.base / "metaweb.json"), mock.patch.object(mt, "EDIT_DIR", self.base / "edit")]
+        self._p = [mock.patch.object(mw, "CONFIG_FILE", self.base / "metaweb.json"), mock.patch.object(mt, "THU_MUC_BIEN_TAP", self.base / "edit")]
         for p in self._p:
             p.start()
 

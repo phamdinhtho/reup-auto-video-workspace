@@ -10,8 +10,8 @@ from urllib.parse import urlencode, urlparse
 from fastapi import HTTPException
 import yt_dlp
 
-from backend.cau_hinh import DATA_DIR
-from backend.services.tai_ve.nen_tang import ytdlp_opts, detect_platform
+from backend.cau_hinh import THU_MUC_DU_LIEU
+from backend.services.tai_ve.nen_tang import tuy_chon_ytdlp, nhan_dien_nen_tang
 from backend.services.he_thong.luu_tru import doc_json, ghi_json
 
 
@@ -21,7 +21,7 @@ from backend.services.he_thong.luu_tru import doc_json, ghi_json
 # ---------------------------------------------------------------------------
 PROFILES_FILE = Path(
     os.environ.get("PROFILES_FILE")
-    or DATA_DIR / "profiles.json"
+    or THU_MUC_DU_LIEU / "profiles.json"
 )
 
 PROFILES_MAX = 200
@@ -56,7 +56,7 @@ def _save_profiles(profiles: list) -> None:
 
 def normalize_profile_url(url: str) -> tuple:
     """Kiểm tra link là kênh/trang cá nhân của nền tảng hỗ trợ; trả (nền tảng, link chuẩn hoá)."""
-    platform = detect_platform(url)
+    platform = nhan_dien_nen_tang(url)
     if not platform:
         raise HTTPException(400, "Link không thuộc nền tảng được hỗ trợ")
     path = urlparse(url).path.rstrip("/")
@@ -95,7 +95,7 @@ def resolve_video_channel(platform: str, url: str) -> dict:
         "noplaylist": True,
         "cachedir": False,
         "ignore_no_formats_error": True,        # chỉ cần siêu dữ liệu, không cần file tải được
-        **ytdlp_opts(platform),
+        **tuy_chon_ytdlp(platform),
     }
     try:
         with yt_dlp.YoutubeDL(opts) as ydl:
@@ -138,7 +138,7 @@ def _bilibili_profile_info(url: str) -> dict:
         return {}
 
     def fetch() -> dict:
-        opts = {"quiet": True, "cachedir": False, **ytdlp_opts("bilibili")}
+        opts = {"quiet": True, "cachedir": False, **tuy_chon_ytdlp("bilibili")}
         with yt_dlp.YoutubeDL(opts) as ydl:
             return _bilibili_json(
                 ydl, "https://api.bilibili.com/x/web-interface/card?" + urlencode({"mid": mid, "photo": "false"}),
@@ -167,7 +167,7 @@ def fetch_profile_info(platform: str, url: str) -> dict:
         "extract_flat": True,
         "playlistend": 1,
         "cachedir": False,
-        **ytdlp_opts(platform),
+        **tuy_chon_ytdlp(platform),
     }
     try:
         with yt_dlp.YoutubeDL(opts) as ydl:
@@ -200,7 +200,7 @@ def _list_bilibili_videos(profile: dict, limit: int, offset: int) -> list:
         raise RuntimeError("Link kênh Bilibili không hợp lệ")
 
     def fetch() -> dict:
-        opts = {"quiet": True, "cachedir": False, **ytdlp_opts("bilibili")}
+        opts = {"quiet": True, "cachedir": False, **tuy_chon_ytdlp("bilibili")}
         query = urlencode({"mid": mid, "keywords": "", "ps": BILIBILI_PS})
         with yt_dlp.YoutubeDL(opts) as ydl:
             return _bilibili_json(
@@ -241,7 +241,7 @@ def list_profile_videos(profile: dict, limit: int, offset: int = 0) -> list:
         "extract_flat": True,
         "playlist_items": f"{offset + 1}-{offset + limit}",   # đánh số từ 1
         "cachedir": False,
-        **ytdlp_opts(platform),
+        **tuy_chon_ytdlp(platform),
     }
     target = url + "/videos" if platform == "YouTube" else url
     sec_uid = _tiktok_sec_uids.get(url) if platform == "TikTok" else None

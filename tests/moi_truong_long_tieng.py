@@ -58,8 +58,8 @@ class DubEnvCase(unittest.TestCase):
 
         self._patches = [
             mock.patch.object(lib, "LIBRARY_DIR", self.root), mock.patch.object(lib, "INDEX_FILE", self.root / "index.json"),
-            mock.patch.object(lib, "_index_cache", None), mock.patch.object(co_so_tac_vu, "EDIT_DIR", base / "edit"),
-            mock.patch.object(long_tieng, "EDIT_DIR", base / "edit"), mock.patch.object(long_tieng, "_list_voices", fake_voices),
+            mock.patch.object(lib, "_index_cache", None), mock.patch.object(co_so_tac_vu, "THU_MUC_BIEN_TAP", base / "edit"),
+            mock.patch.object(long_tieng, "THU_MUC_BIEN_TAP", base / "edit"), mock.patch.object(long_tieng, "_list_voices", fake_voices),
             mock.patch.object(long_tieng, "_tts_all", fake_tts), mock.patch.object(long_tieng, "translate_texts", fake_translate),
             mock.patch.object(quy_trinh, "translate_texts", fake_translate),     # tên/mô tả dịch bằng bản giả, không gọi mạng
             mock.patch.object(quy_trinh.chat_web, "enabled", return_value=False),  # không chạm DeepSeek thật của máy đang chạy test
@@ -82,7 +82,7 @@ class DubEnvCase(unittest.TestCase):
     def wait_job(self, jid: str, timeout: float = 180) -> dict:
         deadline = time.time() + timeout
         while time.time() < deadline:
-            job = co_so_tac_vu._edit_jobs[jid]
+            job = co_so_tac_vu._cac_tac_vu[jid]
             if job["status"] in ("done", "error"):
                 return job
             time.sleep(0.2)

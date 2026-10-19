@@ -13,7 +13,7 @@ import time
 from fastapi import HTTPException
 
 from backend.services.kho_video import kho as lib
-from backend.services.he_thong.co_so_tac_vu import FFMPEG, _edit_slots, _probe, _require_editor
+from backend.services.he_thong.co_so_tac_vu import FFMPEG, _khe_bien_tap, _do_file, _yeu_cau_bien_tap
 from backend.services.he_thong.luu_tru import tao_ma_moi
 
 
@@ -36,7 +36,7 @@ def _clip(item_id: str) -> dict:
     video, _ = lib.source_path(item_id, "video")
     audio = lib.source_path(item_id, "audio")[0] if item.get("audio_rel") else None
     try:
-        info = _probe(video)
+        info = _do_file(video)
     except Exception:
         raise HTTPException(422, f"Không đọc được video \"{(item.get('title') or '')[:60]}\"")
     if not info.get("has_video") or not info.get("duration"):
@@ -105,7 +105,7 @@ def _register(job_id: str, job: dict, final: Path, rel: str, title: str, duratio
                                capture_output=True).returncode == 0 and thumb.is_file()
     info = {}
     try:
-        info = _probe(str(final))
+        info = _do_file(str(final))
     except Exception:
         pass
     item = {
@@ -127,7 +127,7 @@ def _split_worker(job_id: str, clip: dict, parts: int) -> None:
     job = lib._jobs[job_id]
     tmp = lib.LIBRARY_DIR / OUT_PLATFORM / f".tmp-{job_id}"
     try:
-        with _edit_slots:
+        with _khe_bien_tap:
             if job["cancel"]:
                 raise _Cancelled()
             job["status"] = "processing"
@@ -172,7 +172,7 @@ def _split_worker(job_id: str, clip: dict, parts: int) -> None:
 
 def start_split(item_id: str, parts: int) -> dict:
     lib.require_library()
-    _require_editor()
+    _yeu_cau_bien_tap()
     if not 2 <= parts <= SPLIT_MAX_PARTS:
         raise HTTPException(400, f"Chia từ 2 đến {SPLIT_MAX_PARTS} phần")
     clip = _clip(item_id)
@@ -210,7 +210,7 @@ def _join_worker(job_id: str, clips: list, name: str) -> None:
     job = lib._jobs[job_id]
     part = None
     try:
-        with _edit_slots:
+        with _khe_bien_tap:
             if job["cancel"]:
                 raise _Cancelled()
             job["status"] = "processing"
@@ -240,7 +240,7 @@ def _join_worker(job_id: str, clips: list, name: str) -> None:
 
 def start_join(item_ids: list, name: str = "") -> dict:
     lib.require_library()
-    _require_editor()
+    _yeu_cau_bien_tap()
     ids = list(dict.fromkeys(item_ids))                # bỏ mã trùng, giữ thứ tự chọn
     if not 2 <= len(ids) <= JOIN_MAX_CLIPS:
         raise HTTPException(400, f"Nối từ 2 đến {JOIN_MAX_CLIPS} video")

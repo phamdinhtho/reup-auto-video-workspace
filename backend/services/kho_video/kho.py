@@ -24,13 +24,13 @@ from urllib.parse import parse_qs, urlparse
 
 from fastapi import HTTPException
 
-from backend.cau_hinh import DATA_DIR
-from backend.services.tai_ve.phan_tich_video import DESCRIPTION_MAX
+from backend.cau_hinh import THU_MUC_DU_LIEU
+from backend.services.tai_ve.phan_tich_video import MO_TA_TOI_DA
 from backend.services.he_thong.luu_tru import doc_json, ghi_json, tao_ma_moi
 
 
 LIBRARY_ENABLED = os.environ.get("LIBRARY", "1") != "0"
-LIBRARY_DIR = Path(os.environ.get("LIBRARY_DIR") or DATA_DIR / "library")
+LIBRARY_DIR = Path(os.environ.get("LIBRARY_DIR") or THU_MUC_DU_LIEU / "library")
 LEGACY_FILES_DIR = LIBRARY_DIR / "files"   # bản cũ: files/<mã>.<đuôi>, tự chuyển sang cấu trúc mới
 INDEX_FILE = LIBRARY_DIR / "index.json"
 
@@ -785,7 +785,7 @@ def add_product(src: Path, title: str, workflow: str, source_id: str, duration: 
     width, height = probe_size(dest)
     item = {
         "id": item_id, "key": f"local:{item_id}", "url": "", "platform": PRODUCT_PLATFORM, "title": (title or "video")[:300],
-        "channel": f"{PRODUCT_GROUP}: {workflow}"[:120], "channel_url": None, "description": (description or "")[:DESCRIPTION_MAX], "duration": duration,
+        "channel": f"{PRODUCT_GROUP}: {workflow}"[:120], "channel_url": None, "description": (description or "")[:MO_TA_TOI_DA], "duration": duration,
         "width": width, "height": height,
         "ext": "mp4", "audio_rel": None, "audio_ext": None, "rel": rel,
         "thumb_rel": thumb.relative_to(LIBRARY_DIR).as_posix() if has_thumb else None, "srt_rel": srt_rel,

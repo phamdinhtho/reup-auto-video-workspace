@@ -32,7 +32,7 @@ import time
 
 from fastapi import HTTPException
 
-from backend.cau_hinh import DATA_DIR
+from backend.cau_hinh import THU_MUC_DU_LIEU
 from backend.services.tai_ve import trinh_duyet_bilibili
 from backend.services.he_thong.luu_tru import doc_json, ghi_json
 
@@ -40,8 +40,8 @@ PROVIDERS = {
     "deepseek": {"label": "DeepSeek", "url": "https://chat.deepseek.com/"},
 }
 DEFAULT_PROVIDER = "deepseek"
-CONFIG_FILE = DATA_DIR / "webchat.json"
-PROFILE_ROOT = Path(os.environ.get("WEBCHAT_DIR") or DATA_DIR / "login")
+CONFIG_FILE = THU_MUC_DU_LIEU / "webchat.json"
+PROFILE_ROOT = Path(os.environ.get("WEBCHAT_DIR") or THU_MUC_DU_LIEU / "login")
 SHOW = os.environ.get("WEBCHAT_SHOW", "0") == "1"       # đặt cửa sổ dịch trên màn hình (gỡ lỗi)
 INPUT_SELECTOR = os.environ.get("WEBCHAT_INPUT_SELECTOR") or "textarea"
 MESSAGE_SELECTOR = os.environ.get("WEBCHAT_MESSAGE_SELECTOR") or ".ds-markdown"

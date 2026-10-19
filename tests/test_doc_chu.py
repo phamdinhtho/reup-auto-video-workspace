@@ -144,7 +144,7 @@ class OcrEndToEndTest(DubEnvCase):
             return i
         self.seen = seen
         self._p = [mock.patch.object(chat_web, "ocr_images", fake_ocr), mock.patch.object(chat_web, "enabled", lambda: True),
-                   mock.patch.object(doc_chu, "EDIT_DIR", self.base / "edit"), mock.patch.object(doc_chu, "SAME_DIFF", 0.0)]   # SAME_DIFF 0: mọi khung khác nhau
+                   mock.patch.object(doc_chu, "THU_MUC_BIEN_TAP", self.base / "edit"), mock.patch.object(doc_chu, "SAME_DIFF", 0.0)]   # SAME_DIFF 0: mọi khung khác nhau
         for p in self._p:
             p.start()
 

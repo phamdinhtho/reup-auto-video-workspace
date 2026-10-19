@@ -4,10 +4,10 @@
 """
 from fastapi.staticfiles import StaticFiles
 
-from backend.cau_hinh import ROOT
+from backend.cau_hinh import THU_MUC_GOC
 from backend.main import app
 
-PUBLIC_DIR = ROOT / "public"
+PUBLIC_DIR = THU_MUC_GOC / "public"
 COOKIE_NAME = "ar_static"
 
 

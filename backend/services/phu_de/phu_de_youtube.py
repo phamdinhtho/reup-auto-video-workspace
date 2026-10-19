@@ -7,7 +7,7 @@ import xml.etree.ElementTree as ET
 import yt_dlp
 from yt_dlp.networking import Request
 
-from backend.services.tai_ve.nen_tang import ytdlp_opts
+from backend.services.tai_ve.nen_tang import tuy_chon_ytdlp
 
 
 # ---------------------------------------------------------------------------
@@ -64,7 +64,7 @@ def lay_phu_de_youtube(lien_ket: str) -> dict:
         "noplaylist": True,
         "cachedir": False,
         "socket_timeout": 25,
-        **ytdlp_opts("YouTube"),
+        **tuy_chon_ytdlp("YouTube"),
     }
     with yt_dlp.YoutubeDL(tuy_chon) as phien_tai:
         thong_tin = phien_tai.extract_info(lien_ket, download=False)

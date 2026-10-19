@@ -227,14 +227,3 @@ def viet_hoa(nguon: Path, dich: Path, dich_van_ban) -> dict:
     dich.parent.mkdir(parents=True, exist_ok=True)
     pil.save(dich, "JPEG", quality=92)
     return {"phrases": bao_cao, "skipped": bo_qua}
-
-
-# Tên tương thích chuyển tiếp
-MIN_SCORE = DIEM_TOI_THIEU
-MIN_HEIGHT = CHIEU_CAO_TOI_THIEU
-MAX_PHRASES = SO_CUM_TOI_DA
-MIN_INK = TI_LE_CHU_TOI_THIEU
-FLAT_STD = DO_LECH_NEN_PHANG
-available = san_sang
-group_lines = nhom_dong
-localize = viet_hoa

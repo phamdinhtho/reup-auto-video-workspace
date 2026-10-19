@@ -22,7 +22,7 @@ from backend.services.kho_video import kho
 from backend.services.giong_noi import giong_vieneu
 from fastapi import HTTPException
 
-from backend.services.he_thong.co_so_tac_vu import EDIT_DIR, FFMPEG, _check_cancel, _edit_jobs, _edit_lock, _edit_uploads, _new_job, _purge_job, _require_editor, _resolve_source, _save_job, _ffmpeg_filters, _ffmpeg_in, _probe, _run_proc, _srt_time
+from backend.services.he_thong.co_so_tac_vu import THU_MUC_BIEN_TAP, FFMPEG, _kiem_tra_huy, _cac_tac_vu, _khoa_bien_tap, _cac_tep_tai_len, _tac_vu_moi, _xoa_tac_vu, _yeu_cau_bien_tap, _giai_nguon, _luu_tac_vu, _lay_bo_loc_ffmpeg, _tuy_chon_dau_vao_ffmpeg, _do_file, _chay_tien_trinh, _thoi_gian_srt
 from backend.services.he_thong.luu_tru import tao_ma_moi
 from backend.services.giong_noi.nhan_dang_giong import WHISPER_BIN, _stt_api_configured, _transcribe, _whisper_model_path
 from backend.services.ai import chat_web
@@ -133,7 +133,7 @@ def _voice_label(voice: str) -> str:
 def _tempo_filter(tempo: float) -> str:
     """Bộ lọc ffmpeg đổi tốc độ giọng đọc mà giữ cao độ. Dùng rubberband (nghe tự nhiên hơn atempo khi tăng tốc nhiều, đo trên
     máy này: thêm ~75 ms mỗi dòng) nếu ffmpeg có; không có hoặc đặt DUB_STRETCH=atempo thì dùng atempo."""
-    if os.environ.get("DUB_STRETCH", "auto").lower() != "atempo" and "rubberband" in _ffmpeg_filters():
+    if os.environ.get("DUB_STRETCH", "auto").lower() != "atempo" and "rubberband" in _lay_bo_loc_ffmpeg():
         return f"rubberband=tempo={tempo:.3f}:formant=preserved"
     return f"atempo={tempo:.3f}"
 
@@ -405,7 +405,7 @@ def _mix_bed(wav: Path, out: Path, total: float, orig_src, music_src, orig_vol: 
     else:
         chains.append(f"[0:a]{fmt}[vm]")
     if use_orig:
-        cmd += [*_ffmpeg_in(str(orig_src)), "-i", str(orig_src)]
+        cmd += [*_tuy_chon_dau_vao_ffmpeg(str(orig_src)), "-i", str(orig_src)]
         o = f"[{n}:a:0]{fmt},volume={orig_vol:.3f},atrim=0:{total:.2f},asetpts=PTS-STARTPTS"
         if duck:    # giọng đọc là tín hiệu điều khiển: có giọng thì tiếng gốc bị nén xuống
             chains += [f"{o}[ob]", "[ob][vs]sidechaincompress=threshold=0.02:ratio=10:attack=15:release=350[od]"]
@@ -486,7 +486,7 @@ def _qc_video(path: Path, expect_sec: float | None, strict_audio: bool = True) -
     câm); cảnh báo = lệch nhẹ. strict_audio=False (chỉ có tiếng gốc) thì câm chỉ là cảnh báo."""
     errors, warns = [], []
     try:
-        info = _probe(str(path))
+        info = _do_file(str(path))
     except Exception as e:
         return [f"không đọc được file ({str(e)[:80]})"], [], None
     dur = info.get("duration") or 0.0
@@ -516,7 +516,7 @@ def _write_wav(path: Path, pcm: "array.array") -> None:
 
 
 def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None) -> None:
-    job = _edit_jobs[jid]
+    job = _cac_tac_vu[jid]
     job_dir: Path = job["dir"]
     job.pop("_phase_locked", None)
     try:
@@ -545,11 +545,11 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                 "Hãy chia video thành các phần ngắn hơn (tab Kho, nút Chia thành) rồi chạy từng phần.")
         cues = sorted(([float(c[0]), max(float(c[1]), 0.2), str(c[2])[:300]] for c in cues), key=lambda c: c[0])
         job.setdefault("resume", {}).update(cues=cues, src_lang=src_lang)       # lưu lời gốc để chạy tiếp được
-        _save_job(job)
+        _luu_tac_vu(job)
         total = req.duration or max(c[0] + c[1] for c in cues) + 1
         if req.duration is None or req.render or req.mux_video:     # không dựng video và đã biết thời lượng thì khỏi mở nguồn để đo lại
             try:
-                total = _probe(str((v or a)[0])).get("duration") or total
+                total = _do_file(str((v or a)[0])).get("duration") or total
             except Exception:
                 pass
         # 2-4. Từng ngôn ngữ: dịch, đọc, ghép
@@ -592,7 +592,7 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                 raise
 
         def _work(lang: str, ph: dict) -> None:
-            _check_cancel(job)
+            _kiem_tra_huy(job)
             gcode, locale, iso3, label = DUB_LANGS[lang]
             chosen = (req.voices or {}).get(lang)
             voice = chosen if chosen and _voice_ok(voices, lang, chosen) else _pick_voice(voices, locale, req.gender)
@@ -610,7 +610,7 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                 reports: list = []                  # mỗi lô một báo cáo: trình dịch thật sự dùng, có rơi về Google không
 
                 def translate_batch(batch: list) -> list:
-                    _check_cancel(job)
+                    _kiem_tra_huy(job)
                     rep: dict = {}
                     tr = translate_texts(batch, gcode, req.genre, req.style_note, rep)
                     reports.append(rep)
@@ -668,13 +668,13 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                 items = [(t, tdir / f"{i:04d}.mp3") for i, t in enumerate(texts)]
                 paths = asyncio.run(_tts_all(items, voice, job,
                                              lambda f: step(lang, f"{label}: đang đọc bằng giọng {voice_name}", 0.15 + 0.65 * f), req.rate))
-                _check_cancel(job)
+                _kiem_tra_huy(job)
                 retry = [i for i, p in enumerate(paths) if not p and _speakable(texts[i])]
                 if retry:                           # edge-tts hay rớt lẻ tẻ: đọc lại một lượt những dòng lỗi trước khi tính là lỗi
                     again = asyncio.run(_tts_all([items[i] for i in retry], voice, job, lambda f: None, req.rate))
                     for i, p in zip(retry, again):
                         paths[i] = p
-                    _check_cancel(job)
+                    _kiem_tra_huy(job)
                 failed, speakable = _tts_failures(texts, paths)
                 if failed > speakable * TTS_MAX_FAIL:
                     raise RuntimeError(f"{label}: {failed}/{speakable} dòng không đọc được bằng giọng {voice_name}, "
@@ -691,11 +691,11 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                     try:
                         fitted = _fit_to_slots(cues, texts, paths, total, lambda items: shorten_texts(items, gcode), redo)
                     except Exception as e:             # AI lỗi hay hết lượt: giữ bản cũ, chỉ phải tăng tốc như trước
-                        _check_cancel(job)
+                        _kiem_tra_huy(job)
                         fitted = 0
                         with lock:
                             warnings.append(f"{label}: không rút gọn được các dòng đọc quá dài ({str(e)[:100]}), giọng sẽ được tăng tốc.")
-                    _check_cancel(job)
+                    _kiem_tra_huy(job)
                     if fitted:
                         with lock:
                             warnings.append(f"{label}: đã rút gọn {fitted} dòng dịch dài hơn khoảng thời gian của dòng để giọng khỏi bị tăng tốc quá gấp.")
@@ -727,7 +727,7 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                 if vkey and not failed:             # đọc đủ mọi dòng mới lưu (bản thiếu dòng sẽ được thử lại ở lần sau)
                     kho.save_voice(lib_item, lang, vkey, mp3, m4a)
             srt = job_dir / f"{lang}.srt"
-            srt.write_text("\n".join(f"{i + 1}\n{_srt_time(c[0])} --> {_srt_time(c[0] + c[1])}\n{t}\n"
+            srt.write_text("\n".join(f"{i + 1}\n{_thoi_gian_srt(c[0])} --> {_thoi_gian_srt(c[0] + c[1])}\n{t}\n"
                                      for i, (c, t) in enumerate(zip(cues, texts))), encoding="utf-8")
             with lock:
                 files[f"audio-{lang}"] = (mp3, f"{base}.{lang}.mp3")
@@ -740,7 +740,7 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                 job["result"] = {"src_lang": src_lang, "langs": [{"code": l, "name": results[l][1]} for l in langs if l in results],
                                  "lines": len(cues), "has_video": False, "partial": True}
                 job["done_langs"] = [{"code": l, "iso3": r[0], "label": r[1], "m4a": bool(r[2])} for l, r in results.items()]
-                _save_job(job)
+                _luu_tac_vu(job)
             step(lang, None, 1.0)
 
         # Nhiều ngôn ngữ chạy song song (phần lớn thời gian là chờ mạng); lỗi ở một ngôn ngữ thì dừng cả tác vụ
@@ -759,24 +759,24 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
         # 4b. Tiếng gốc của video (khi người dùng chọn chính ngôn ngữ đó): tách mp3 và ghi phụ đề từ lời gốc
         src_item: list = []
         if src_export:
-            _check_cancel(job)
+            _kiem_tra_huy(job)
             job["stage"] = "Đang xuất tiếng gốc..."
             _, _, s_iso3, s_label = DUB_LANGS[src_lang]
             s_src = str((a or v)[0])
             s_mp3 = job_dir / f"{src_lang}.mp3"
-            proc = _run_proc(job, [FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", *_ffmpeg_in(s_src), "-i", s_src,
+            proc = _chay_tien_trinh(job, [FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", *_tuy_chon_dau_vao_ffmpeg(s_src), "-i", s_src,
                                    "-vn", "-c:a", "libmp3lame", "-q:a", "3", "-metadata", f"language={s_iso3}",
                                    "-metadata", f"title={base} ({s_label}, gốc)", str(s_mp3)],
                              stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
             err = proc.communicate()[1]
             job.pop("proc", None)
-            _check_cancel(job)
+            _kiem_tra_huy(job)
             if proc.returncode != 0:
                 raise RuntimeError("Không tách được tiếng gốc: " + (err or "")[-200:])
             files[f"audio-{src_lang}"] = (s_mp3, f"{base}.{src_lang}.mp3")
             if req.export_srt or (req.render and req.burn_subs):     # cần cả khi chỉ để in phụ đề gốc lên video
                 s_srt = job_dir / f"{src_lang}.srt"
-                s_srt.write_text("\n".join(f"{i + 1}\n{_srt_time(c[0])} --> {_srt_time(c[0] + c[1])}\n{c[2]}\n"
+                s_srt.write_text("\n".join(f"{i + 1}\n{_thoi_gian_srt(c[0])} --> {_thoi_gian_srt(c[0] + c[1])}\n{c[2]}\n"
                                            for i, c in enumerate(cues)), encoding="utf-8")
                 if req.export_srt:
                     files[f"srt-{src_lang}"] = (s_srt, f"{base}.{srt_locale(src_lang, req.srt_facebook)}.srt")
@@ -794,15 +794,15 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
         want_video = bool(v is not None and (done_tracks or (src_export and req.render)) and (req.mux_video or req.render))
         qc = None
         if want_video:
-            _check_cancel(job)
+            _kiem_tra_huy(job)
             job["phase"] = "render"
             job["stage"] = "Đang xuất video (lồng tiếng + phụ đề)..." if req.render else "Đang ghép các bản tiếng vào video..."
-            cmd = [FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", *_ffmpeg_in(str(v[0])), "-i", str(v[0])]
+            cmd = [FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", *_tuy_chon_dau_vao_ffmpeg(str(v[0])), "-i", str(v[0])]
             n = 1
             orig_idx = None
             if req.keep_original or not done_tracks:           # không có bản lồng thì phải giữ tiếng gốc, video không được câm
                 if a is not None and a[0] != v[0]:
-                    cmd += [*_ffmpeg_in(str(a[0])), "-i", str(a[0])]
+                    cmd += [*_tuy_chon_dau_vao_ffmpeg(str(a[0])), "-i", str(a[0])]
                     orig_idx, n = 1, 2
                 else:
                     orig_idx = 0
@@ -813,25 +813,25 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
             burn = req.render and req.burn_subs and bool(burn_srt)
             ov_idx = None
             if burn and dot_phu_de.available():           # tự vẽ phụ đề bằng Pillow: không cần libass, có tuỳ chỉnh kiểu chữ
-                vinfo = v[2] or _probe(str(v[0]))
+                vinfo = v[2] or _do_file(str(v[0]))
                 if not vinfo.get("width") or not vinfo.get("height"):
                     raise RuntimeError("Không đọc được kích thước hình để đốt phụ đề.")
                 job["stage"] = "Đang vẽ phụ đề..."
                 lst, count = dot_phu_de.render_overlay(dot_phu_de.parse_srt(job_dir / f"{burn_srt}.srt"),
                                                     req.sub_style or SubStyle(), vinfo["width"], vinfo["height"], job_dir / "ov")
-                _check_cancel(job)
+                _kiem_tra_huy(job)
                 if count:
                     cmd += ["-f", "concat", "-safe", "0", "-i", str(lst)]
                     ov_idx = n + len(done_tracks)      # sau các đầu vào tiếng lồng
                 else:
                     burn = False                       # không có dòng phụ đề nào để đốt
-            elif burn and "subtitles" not in _ffmpeg_filters():
+            elif burn and "subtitles" not in _lay_bo_loc_ffmpeg():
                 raise RuntimeError("Máy chưa đốt được phụ đề cứng (thiếu Pillow và libass của ffmpeg).")
             # Chuỗi lọc hình: che dải phụ đề cứng gốc (nếu có) rồi mới in phụ đề mới lên trên
             cover = req.cover_subs if req.render else None
             steps, cur = [], "[0:v:0]"
             if cover:
-                cinfo = v[2] or _probe(str(v[0]))
+                cinfo = v[2] or _do_file(str(v[0]))
                 if not cinfo.get("width") or not cinfo.get("height"):
                     raise RuntimeError("Không đọc được kích thước hình để che phụ đề gốc.")
                 y = {"top": 0.01, "middle": (1 - cover.height) / 2, "bottom": 1 - cover.height - 0.01}[cover.position]
@@ -869,10 +869,10 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
             for k in range(len(order)):
                 cmd += [f"-disposition:a:{k}", "default" if k == 0 else "0"]
             cmd += ["-shortest", "-movflags", "+faststart", str(job_dir / "dub.mp4")]
-            proc = _run_proc(job, cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, cwd=job_dir)
+            proc = _chay_tien_trinh(job, cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, cwd=job_dir)
             err = proc.communicate()[1]
             job.pop("proc", None)
-            _check_cancel(job)
+            _kiem_tra_huy(job)
             if proc.returncode != 0:
                 raise RuntimeError("ffmpeg lỗi khi ghép: " + (err or "")[-200:])
             files["video"] = (job_dir / "dub.mp4", f"{base}.long_tieng.mp4")
@@ -899,30 +899,30 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                          "edit_error": job.get("edit_error"), "warnings": list(warnings), "qc": qc,
                          "translate": [translators[l] for l in langs if l in translators]}
         job.update(status="done", percent=100.0, stage="Hoàn tất")
-        _save_job(job)
+        _luu_tac_vu(job)
     except Exception as e:
         if job.get("pause") and (job.get("resume") or {}).get("cues"):
             job.update(status="paused", error=None, stage="Đã tạm dừng, có thể chạy tiếp")
         else:
             job.update(status="error", error=str(e)[:300] or "Lỗi không rõ")
-        _save_job(job)
+        _luu_tac_vu(job)
     finally:
         if job.get("purge"):                    # người dùng đã yêu cầu xoá khi tác vụ còn chạy
-            _purge_job(job)
+            _xoa_tac_vu(job)
 
 
 # ---------------------------------------------------------------- chỉnh sửa tự động sau khi dựng video
 def _saved_logo_upload() -> str | None:
     """Đăng ký logo mặc định (data/logo/default.*, lưu ở tab Chỉnh sửa) như một file tải lên; None nếu chưa có logo."""
-    logo = next((p for p in sorted((EDIT_DIR.parent / "logo").glob("default.*")) if p.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp")), None)
+    logo = next((p for p in sorted((THU_MUC_BIEN_TAP.parent / "logo").glob("default.*")) if p.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp")), None)
     if logo is None:
         return None
     uid = tao_ma_moi()
-    dst = EDIT_DIR / "uploads" / f"{uid}{logo.suffix.lower()}"
+    dst = THU_MUC_BIEN_TAP / "uploads" / f"{uid}{logo.suffix.lower()}"
     dst.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(logo, dst)
-    with _edit_lock:
-        _edit_uploads[uid] = {"path": str(dst), "created": time.time()}
+    with _khoa_bien_tap:
+        _cac_tep_tai_len[uid] = {"path": str(dst), "created": time.time()}
     return uid
 
 
@@ -930,9 +930,9 @@ def _auto_edit(job: dict, job_dir: Path, cfg, video: Path, base: str, files: dic
     """Chỉnh sửa tự động bản video vừa dựng (cắt đầu/cuối, logo, watermark, che vùng cố định) bằng đúng bộ dựng lệnh của tab
     Chỉnh sửa. Lỗi ở bước này không làm hỏng tác vụ: giữ bản vừa dựng và trả thông báo lỗi để hiện ở kết quả."""
     try:
-        _check_cancel(job)
+        _kiem_tra_huy(job)
         job["stage"] = "Đang chỉnh sửa tự động (logo, che vùng, cắt)..."
-        info = _probe(str(video))
+        info = _do_file(str(video))
         total = info.get("duration") or 0
         start = float(cfg.trim_start or 0)
         end = (total - float(cfg.trim_end)) if cfg.trim_end and total else None
@@ -954,10 +954,10 @@ def _auto_edit(job: dict, job_dir: Path, cfg, video: Path, base: str, files: dic
         if not (start or end or logo or cfg.watermark or cfg.regions or fmt != "original"):
             return None
         cmd = _build_ffmpeg(job_dir, req, (str(video), "mp4", info), None, length, info.get("width"), info.get("height"))
-        proc = _run_proc(job, cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, cwd=job_dir)
+        proc = _chay_tien_trinh(job, cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, cwd=job_dir)
         err = proc.communicate()[1]
         job.pop("proc", None)
-        _check_cancel(job)
+        _kiem_tra_huy(job)
         out = job_dir / "out.mp4"
         if proc.returncode != 0 or not out.exists():
             return "Chỉnh sửa tự động lỗi: " + (err or "")[-160:]
@@ -982,7 +982,7 @@ def _library_item_of(req: DubJob) -> str | None:
 
 def _sync_library_flow(item_id: str, jid: str, langs: list) -> None:
     """Ghi trạng thái của tác vụ vào dấu quy trình của mục Kho. Huỷ, hoặc tác vụ bị xoá khi đang chạy: coi như chưa xử lý."""
-    job = _edit_jobs.get(jid)
+    job = _cac_tac_vu.get(jid)
     status, error = None, None
     if job is not None and job["status"] in ("done", "paused"):
         status = job["status"]
@@ -994,7 +994,7 @@ def _sync_library_flow(item_id: str, jid: str, langs: list) -> None:
 def create_dub_job(req: DubJob, by: str | None = None) -> str:
     """Kiểm tra yêu cầu, tạo tác vụ lồng tiếng và chạy ở luồng nền; trả mã tác vụ, lỗi là HTTPException.
     Dùng chung cho POST /api/dub/jobs và quy trình theo lịch (by = tên quy trình, ghi vào dấu của mục Kho)."""
-    _require_editor()
+    _yeu_cau_bien_tap()
     if not _tts_installed():
         raise HTTPException(503, "Chưa cài edge-tts. Chạy: pip install -r requirements-local.txt")
     if not req.langs or len(req.langs) > DUB_MAX_LANGS:
@@ -1003,19 +1003,19 @@ def create_dub_job(req: DubJob, by: str | None = None) -> str:
         raise HTTPException(400, "Ngôn ngữ không được hỗ trợ")
     if any(k not in DUB_LANGS for k in (req.voices or {})):
         raise HTTPException(400, "Ngôn ngữ của giọng đọc không được hỗ trợ")
-    v = _resolve_source(req.video)
-    a = _resolve_source(req.audio)
+    v = _giai_nguon(req.video)
+    a = _giai_nguon(req.audio)
     if not v and not a:
         raise HTTPException(400, "Chưa chọn nguồn")
-    music = _resolve_source(req.music)           # nhạc nền (file tải lên); mã hết hạn thì báo lỗi rõ ràng
+    music = _giai_nguon(req.music)           # nhạc nền (file tải lên); mã hết hạn thì báo lỗi rõ ràng
     if not req.cues and not (_stt_api_configured() or (WHISPER_BIN and _whisper_model_path().exists())):
         raise HTTPException(400, "Video chưa có lời gốc và máy chưa có bộ nhận dạng giọng nói (xem docs/tinh-nang.md, mục Lồng tiếng).")
     if req.meta is not None and len(json.dumps(req.meta, ensure_ascii=False)) > 30000:
         raise HTTPException(400, "Dữ liệu đính kèm quá lớn")
-    job = _new_job("dub", req.name)
+    job = _tac_vu_moi("dub", req.name)
     job["meta"] = req.meta
     job["resume"] = {"req": req.model_dump(exclude={"video", "audio", "cues", "meta"})}      # để chạy tiếp được sau khi tạm dừng
-    _save_job(job)
+    _luu_tac_vu(job)
     start_dub_thread(job["id"], req, v, a, False, music, by)
     return job["id"]
 
@@ -1053,7 +1053,7 @@ def reconcile_library_flow() -> None:
             if not f.get("job_id"):                  # quy trình theo lịch đang chuẩn bị (chưa tạo tác vụ) thì server đã tắt
                 kho.set_flow(item["id"], None)
                 continue
-            job = _edit_jobs.get(f["job_id"])
+            job = _cac_tac_vu.get(f["job_id"])
             if job is None or job["status"] not in ("queued", "running"):
                 _sync_library_flow(item["id"], f["job_id"], f.get("langs") or [])
     except Exception:

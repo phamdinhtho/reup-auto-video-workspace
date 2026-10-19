@@ -99,7 +99,7 @@ class SaveWithLinkTest(unittest.TestCase):
             return Path(dest).stat().st_size
 
         with mock.patch.object(save, "_download_stream", side_effect=fake), \
-                mock.patch.object(save, "analyze_or_raise", side_effect=AssertionError("không được phân tích video")):
+                mock.patch.object(save, "phan_tich_hoac_bao_loi", side_effect=AssertionError("không được phân tích video")):
             save._run_job(job_id, PAGE, "YouTube", save.video_key(PAGE))
         return lib._jobs[job_id], calls
 

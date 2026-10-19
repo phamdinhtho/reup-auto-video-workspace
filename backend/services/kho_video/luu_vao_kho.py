@@ -21,15 +21,15 @@ import yt_dlp
 from yt_dlp.networking import Request
 from yt_dlp.networking.exceptions import TransportError
 
-from backend.cau_hinh import BILIBILI_UA, LIBRARY_CONNECTIONS, LIBRARY_DIRECT_WAIT, LIBRARY_MAX_FPS
+from backend.cau_hinh import CHUOI_DAI_DIEN_BILIBILI, KHO_SO_KET_NOI, KHO_CHO_TRUC_TIEP, KHO_FPS_TOI_DA
 from backend.services.kho_video import kho as lib
-from backend.services.tai_ve.phan_tich_video import DESCRIPTION_MAX, analyze_or_raise
+from backend.services.tai_ve.phan_tich_video import MO_TA_TOI_DA, phan_tich_hoac_bao_loi
 from backend.services.kho_video.kho import (
     ACTIVE_STATUSES, _index_lock, _jobs, _jobs_lock, _load_index, _prune_empty_dirs, _rel_for, _safe_name,
     _save_index, find_by_key, public_item, require_library, video_key,
 )
 from backend.services.tai_ve import snap_wc
-from backend.services.tai_ve.nen_tang import detect_platform
+from backend.services.tai_ve.nen_tang import nhan_dien_nen_tang
 from backend.services.he_thong.luu_tru import tao_ma_moi
 
 
@@ -48,7 +48,7 @@ class _TooSlow(RuntimeError):
 
 
 def _open(ydl, url: str, headers: dict | None = None):
-    return ydl.urlopen(Request(url, headers={"User-Agent": BILIBILI_UA, **(headers or {})}))
+    return ydl.urlopen(Request(url, headers={"User-Agent": CHUOI_DAI_DIEN_BILIBILI, **(headers or {})}))
 
 
 def _fetch_thumb(url: str, dest: Path) -> bool:
@@ -75,7 +75,7 @@ PARALLEL_MIN_BYTES = 8 * 1024 * 1024  # phần còn lại nhỏ hơn mức này 
 PARALLEL_NEVER = {"Bilibili"}         # nền tảng đã ghi nhận phạt nặng khi mở nhiều kết nối: luôn một kết nối
 BUDGET_CHECK_AFTER = 8               # giây: sau từng này mới đo tốc độ để so với ngân sách thời gian
 SWITCH_TRIES = 3                     # khi còn đường khác (snapwc), chỉ thử tối đa từng này luồng trực tiếp trước khi chuyển
-DIRECT_DEADLINE = LIBRARY_DIRECT_WAIT  # giây: hạn chót tổng cho lượt thử luồng trực tiếp khi còn đường khác (snapwc)
+DIRECT_DEADLINE = KHO_CHO_TRUC_TIEP  # giây: hạn chót tổng cho lượt thử luồng trực tiếp khi còn đường khác (snapwc)
 DIRECT_BUDGET_MIN = 120              # giây: ngân sách tối thiểu cho một lần tải trực tiếp khi còn đường khác để thử
 DIRECT_BUDGET_FACTOR = 0.35          # ... hoặc từng này nhân thời lượng video, lấy số lớn hơn
 STREAM_SWITCH_STALLS = 2             # luồng đứng yên từng này lần liền (~10 giây) mà còn luồng thay thế thì đổi luồng
@@ -297,7 +297,7 @@ class Prefetch:
 
     def _run(self) -> None:
         try:
-            self._result = analyze_or_raise(self.url, LIBRARY_MAX_FPS)
+            self._result = phan_tich_hoac_bao_loi(self.url, KHO_FPS_TOI_DA)
         except BaseException as e:           # trả lại đúng lỗi ở luồng dùng nó (HTTPException có thông báo tiếng Việt)
             self._error = e
 
@@ -440,7 +440,7 @@ def _run_link_job(job_id: str, url: str, platform: str, key: str, profile_id: st
             item = {
                 "id": item_id, "key": key, "url": url, "platform": platform, "title": title,
                 "channel": channel, "channel_url": _clean_text(meta.get("channel_url"), 300) or None,
-                "description": str(meta.get("description") or "")[:DESCRIPTION_MAX],
+                "description": str(meta.get("description") or "")[:MO_TA_TOI_DA],
                 "duration": real_duration or meta.get("duration"), "width": width, "height": height, "fps": None,
                 "ext": "mp4", "audio_rel": None, "audio_ext": None, "rel": rel,
                 "thumb_rel": thumb_path.relative_to(lib.LIBRARY_DIR).as_posix() if has_thumb else None, "size": size,
@@ -551,7 +551,7 @@ def _run_job(job_id: str, url: str, platform: str, key: str, profile_id: str | N
             use_snap = platform == "Bilibili" and snap_wc.available()
             analysis_error = None
             try:
-                _, data = prefetch.get() if prefetch else analyze_or_raise(url, LIBRARY_MAX_FPS)
+                _, data = prefetch.get() if prefetch else phan_tich_hoac_bao_loi(url, KHO_FPS_TOI_DA)
             except Exception as e:
                 if not use_snap:
                     raise
@@ -566,7 +566,7 @@ def _run_job(job_id: str, url: str, platform: str, key: str, profile_id: str | N
             job["title"] = data.get("title")
             dl = data.get("_dl") or {}
             item_id = tao_ma_moi()
-            conns = 1 if platform in PARALLEL_NEVER else LIBRARY_CONNECTIONS
+            conns = 1 if platform in PARALLEL_NEVER else KHO_SO_KET_NOI
             kw = {"connections": conns} if conns > 1 else {}
             channel = data.get("channel") or ""
 
@@ -682,7 +682,7 @@ def _run_job(job_id: str, url: str, platform: str, key: str, profile_id: str | N
                 "id": item_id, "key": key, "url": url, "platform": platform,
                 "title": (data.get("title") or "")[:300], "channel": (data.get("channel") or "")[:120],
                 "channel_url": (data.get("channel_url") or "")[:300] or None,
-                "description": (data.get("description") or "")[:DESCRIPTION_MAX],
+                "description": (data.get("description") or "")[:MO_TA_TOI_DA],
                 "duration": data.get("duration"), "width": width, "height": height or data.get("download_height"),
                 "fps": got["fps"],
                 "ext": ext, "audio_rel": audio_rel, "audio_ext": audio_ext, "rel": rel, "thumb_rel": thumb_path.relative_to(lib.LIBRARY_DIR).as_posix() if has_thumb else None,
@@ -769,7 +769,7 @@ def _check_link(url: str) -> tuple:
     """(nền tảng, khoá video) của một link trang video (hoặc link tải trực tiếp của CDN Bilibili); lỗi nếu không hỗ trợ."""
     if lib.cdn_video_id(url):
         return _check_cdn_link(url)
-    platform = detect_platform(url)
+    platform = nhan_dien_nen_tang(url)
     if not platform:
         raise HTTPException(400, "Link không thuộc YouTube, TikTok, Facebook, Douyin hoặc Bilibili")
     if platform == "Kuaishou":

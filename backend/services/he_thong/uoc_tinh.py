@@ -11,11 +11,11 @@ import statistics
 import threading
 import time
 
-from backend.cau_hinh import DATA_DIR
+from backend.cau_hinh import THU_MUC_DU_LIEU
 from backend.services.kho_video import kho
 from backend.services.he_thong.luu_tru import doc_json, ghi_json
 
-FILE_THOI_GIAN = Path(os.environ.get("TIMINGS_FILE") or DATA_DIR / "timings.json")
+FILE_THOI_GIAN = Path(os.environ.get("TIMINGS_FILE") or THU_MUC_DU_LIEU / "timings.json")
 
 LOAI_TAC_VU = ("asr", "job")           # asr: nhận dạng giọng nói; job: dịch + đọc + dựng video
 SO_MAU_TOI_DA = 40                     # mẫu giữ lại cho mỗi loại (cũ bị bỏ dần)

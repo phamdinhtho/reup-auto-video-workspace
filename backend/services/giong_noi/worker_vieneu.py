@@ -61,12 +61,5 @@ def chay_chinh() -> None:
             gui({"id": ma_yeu_cau, "ok": True})
         except Exception as loi:
             gui({"id": ma_yeu_cau, "ok": False, "error": f"{type(loi).__name__}: {str(loi)[:200]}"})
-
-
-# Tên tương thích chuyển tiếp
-send = gui
-load = nap_mo_hinh
-main = chay_chinh
-
 if __name__ == "__main__":
     chay_chinh()

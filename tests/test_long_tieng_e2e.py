@@ -27,7 +27,7 @@ class DubEndToEndTest(DubEnvCase):
         self.assertIsNotNone(res["qc"])
         self.assertGreater(res["qc"]["max_volume"], -50)
         edited = Path(job["files"]["video-edited"][0])
-        info = co_so_tac_vu._probe(str(edited))
+        info = co_so_tac_vu._do_file(str(edited))
         self.assertEqual((info["width"], info["height"]), (1080, 1920))     # đổi khung 9:16 thật
         self.assertEqual(self.tts_calls, [2])
         self.assertEqual(self.translate_calls, [2])
@@ -44,7 +44,7 @@ class DubEndToEndTest(DubEnvCase):
         self.assertEqual(self.tts_calls, [2], "không được đọc giọng lại")
         self.assertEqual(self.translate_calls, [2], "không được dịch lại")
         self.assertEqual([t["by"] for t in again["result"]["translate"]], ["bản dịch đã nhớ"])
-        info2 = co_so_tac_vu._probe(str(Path(again["files"]["video-edited"][0])))
+        info2 = co_so_tac_vu._do_file(str(Path(again["files"]["video-edited"][0])))
         self.assertEqual((info2["width"], info2["height"]), (1080, 1080))
 
     def test_changing_the_voice_rate_rereads_but_does_not_retranslate(self):

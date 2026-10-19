@@ -4,7 +4,7 @@ from fastapi import APIRouter
 from fastapi.concurrency import run_in_threadpool
 
 from backend.mo_hinh import AnalyzeRequest
-from backend.services.tai_ve.phan_tich_video import analyze_or_raise as phan_tich_hoac_bao_loi
+from backend.services.tai_ve.phan_tich_video import phan_tich_hoac_bao_loi as phan_tich_hoac_bao_loi
 from backend.services.tai_ve.ma_tai import dang_ky_ma_tai
 
 

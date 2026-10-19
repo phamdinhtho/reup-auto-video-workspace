@@ -14,7 +14,7 @@ from fastapi import HTTPException
 import yt_dlp
 from yt_dlp.networking import Request
 
-from backend.cau_hinh import BILIBILI_UA, DATA_DIR
+from backend.cau_hinh import CHUOI_DAI_DIEN_BILIBILI, THU_MUC_DU_LIEU
 from backend.services.ai import chat_web
 from backend.services.he_thong.luu_tru import ghi_rieng_tu
 
@@ -41,7 +41,7 @@ CJK_RE = re.compile(r"[\u3400-\u9fff]")
 
 def _google_json(ydl, url: str) -> list:
     """Gọi endpoint Google Translate bằng _http_json (urllib trước: yt-dlp bị Google trả 429, đo 10/2026)."""
-    return _http_json(ydl, url, {"User-Agent": BILIBILI_UA})
+    return _http_json(ydl, url, {"User-Agent": CHUOI_DAI_DIEN_BILIBILI})
 
 
 def _translate_one(ydl, text: str, target: str, style: str = "") -> dict:
@@ -132,7 +132,7 @@ _ai_error: str | None = None
 
 # Key AI nhập qua giao diện: chỉ ghi phía server (quyền 600), không bao giờ trả về trình duyệt, không ghi log,
 # không đưa vào thông báo lỗi. Thứ tự dùng: biến môi trường TRANSLATE_* rồi file này.
-AI_FILE = DATA_DIR / "translate.json"
+AI_FILE = THU_MUC_DU_LIEU / "translate.json"
 AI_KEYS_MAX = 10
 # id -> (nhãn, địa chỉ API kiểu OpenAI, model gợi ý khi chưa chọn)
 AI_PROVIDERS = {
@@ -363,7 +363,7 @@ def _http_json(ydl, url: str, headers: dict | None = None, data: bytes | None = 
 
 def _fetch_models(ydl, provider: str, key: str, base: str) -> list:
     """Hỏi nhà cung cấp danh sách model (GET {base}/models, kiểu OpenAI) rồi giữ lại model dùng để dịch."""
-    body = _http_json(ydl, base.rstrip("/") + "/models", {"Authorization": "Bearer " + key, "User-Agent": BILIBILI_UA})
+    body = _http_json(ydl, base.rstrip("/") + "/models", {"Authorization": "Bearer " + key, "User-Agent": CHUOI_DAI_DIEN_BILIBILI})
     rows = body.get("data") or body.get("models") if isinstance(body, dict) else body
     keep = _MODEL_KEEP.get(provider)
     ids = set()
@@ -589,7 +589,7 @@ def _translate_ai(ydl, cfg: dict, texts: list, target: str, genre=None, note=Non
     }
     body = _http_json(
         ydl, cfg["base"] + "/chat/completions",
-        {"Content-Type": "application/json", "Authorization": "Bearer " + cfg["key"], "User-Agent": BILIBILI_UA},
+        {"Content-Type": "application/json", "Authorization": "Bearer " + cfg["key"], "User-Agent": CHUOI_DAI_DIEN_BILIBILI},
         json.dumps(payload).encode(),
     )
     return _parse_ai(body["choices"][0]["message"]["content"], texts)

@@ -5,12 +5,12 @@ import unittest
 
 from backend import dev
 from backend.dev import NoCacheStaticFiles, app
-from backend.cau_hinh import ROOT
+from backend.cau_hinh import THU_MUC_GOC
 
 
 class StaticCacheTest(unittest.TestCase):
     def _get(self, path):
-        static = NoCacheStaticFiles(directory=ROOT / "public", html=True)
+        static = NoCacheStaticFiles(directory=THU_MUC_GOC / "public", html=True)
         scope = {"type": "http", "method": "GET", "path": "/" + path, "headers": [], "query_string": b"", "root_path": ""}
         return asyncio.run(static.get_response(path, scope))
 

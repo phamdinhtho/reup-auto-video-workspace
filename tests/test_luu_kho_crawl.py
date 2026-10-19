@@ -62,7 +62,7 @@ class RunJobTest(_LibraryCase):
 
     def test_direct_download_saves_file_and_index_entry(self):
         job_id, url, platform, key = self._start()
-        with mock.patch.object(save, "analyze_or_raise", return_value=("YouTube", _data())), \
+        with mock.patch.object(save, "phan_tich_hoac_bao_loi", return_value=("YouTube", _data())), \
                 mock.patch.object(save, "_download_stream", side_effect=_fake_download), \
                 mock.patch.object(save, "_fetch_thumb", return_value=False):
             save._run_job(job_id, url, platform, key, profile_id="p1")
@@ -76,7 +76,7 @@ class RunJobTest(_LibraryCase):
 
     def test_real_file_size_is_stored_and_beats_analysis_height(self):
         job_id, url, platform, key = self._start()
-        with mock.patch.object(save, "analyze_or_raise", return_value=("YouTube", _data(download_height=720))), \
+        with mock.patch.object(save, "phan_tich_hoac_bao_loi", return_value=("YouTube", _data(download_height=720))), \
                 mock.patch.object(save, "_download_stream", side_effect=_fake_download), \
                 mock.patch.object(save, "_fetch_thumb", return_value=False), \
                 mock.patch.object(lib, "probe_size", return_value=(854, 480)):
@@ -87,8 +87,8 @@ class RunJobTest(_LibraryCase):
 
     def test_library_uses_its_own_fps_limit_and_stores_fps(self):
         job_id, url, platform, key = self._start()
-        with mock.patch.object(save, "analyze_or_raise", return_value=("YouTube", _data(download_fps=30))) as analyze, \
-                mock.patch.object(save, "LIBRARY_MAX_FPS", 30), \
+        with mock.patch.object(save, "phan_tich_hoac_bao_loi", return_value=("YouTube", _data(download_fps=30))) as analyze, \
+                mock.patch.object(save, "KHO_FPS_TOI_DA", 30), \
                 mock.patch.object(save, "_download_stream", side_effect=_fake_download), \
                 mock.patch.object(save, "_fetch_thumb", return_value=False):
             save._run_job(job_id, url, platform, key)
@@ -134,7 +134,7 @@ class RunJobTest(_LibraryCase):
                 raise RuntimeError("bị cắt ở 208 KiB")
             return _fake_download(url, headers, dest, job, lo, hi)
 
-        with mock.patch.object(save, "analyze_or_raise", return_value=("Bilibili", _data(direct_url=None, split=split, download_fps=30))), \
+        with mock.patch.object(save, "phan_tich_hoac_bao_loi", return_value=("Bilibili", _data(direct_url=None, split=split, download_fps=30))), \
                 mock.patch.object(save, "_download_stream", side_effect=fake), \
                 mock.patch.object(save, "_fetch_thumb", return_value=False):
             save._run_job(job_id, url, platform, key)
@@ -153,7 +153,7 @@ class RunJobTest(_LibraryCase):
                 raise RuntimeError("bị cắt")
             return _fake_download(url, headers, dest, job, lo, hi)
 
-        with mock.patch.object(save, "analyze_or_raise", return_value=("TikTok", _data(direct_alternates=alts, download_fps=30))), \
+        with mock.patch.object(save, "phan_tich_hoac_bao_loi", return_value=("TikTok", _data(direct_alternates=alts, download_fps=30))), \
                 mock.patch.object(save, "_download_stream", side_effect=fake), \
                 mock.patch.object(save, "_fetch_thumb", return_value=False):
             save._run_job(job_id, url, platform, key)
@@ -172,7 +172,7 @@ class RunJobTest(_LibraryCase):
         snap = self._fake_snap_file()
         with mock.patch.object(snap_wc, "available", return_value=True), \
                 mock.patch.object(snap_wc, "fetch", return_value=snap) as fetch, \
-                mock.patch.object(save, "analyze_or_raise", return_value=("Bilibili", _data(direct_url=None, split={
+                mock.patch.object(save, "phan_tich_hoac_bao_loi", return_value=("Bilibili", _data(direct_url=None, split={
                     "video": {"url": "https://cdn/v", "ext": "mp4", "height": 852, "fps": 30},
                     "audio": {"url": "https://cdn/a", "ext": "m4a"}}, duration=476))), \
                 mock.patch.object(save, "_download_stream", side_effect=AssertionError("không được tải trực tiếp")), \
@@ -197,7 +197,7 @@ class RunJobTest(_LibraryCase):
 
         with mock.patch.object(snap_wc, "available", return_value=True), \
                 mock.patch.object(snap_wc, "fetch", side_effect=snap_wc.SnapError("captcha", "captcha")), \
-                mock.patch.object(save, "analyze_or_raise", return_value=("Bilibili", _data(direct_url=None, split={
+                mock.patch.object(save, "phan_tich_hoac_bao_loi", return_value=("Bilibili", _data(direct_url=None, split={
                     "video": {"url": "https://cdn/v", "ext": "mp4", "height": 852, "fps": 30},
                     "audio": {"url": "https://cdn/a", "ext": "m4a"}}))), \
                 mock.patch.object(save, "_download_stream", side_effect=fake), \
@@ -228,7 +228,7 @@ class RunJobTest(_LibraryCase):
                 raise snap_result
             return snap_result
 
-        with mock.patch.object(snap_wc, "available", return_value=True), mock.patch.object(snap_wc, "fetch", side_effect=fetch),                 mock.patch.object(save, "analyze_or_raise", return_value=("Bilibili", _data(direct_url=None, split=self._split(short)))),                 mock.patch.object(save, "_download_stream", side_effect=fake),                 mock.patch.object(save, "_fetch_thumb", return_value=False), mock.patch.object(save, "_frame_thumb", return_value=False):
+        with mock.patch.object(snap_wc, "available", return_value=True), mock.patch.object(snap_wc, "fetch", side_effect=fetch),                 mock.patch.object(save, "phan_tich_hoac_bao_loi", return_value=("Bilibili", _data(direct_url=None, split=self._split(short)))),                 mock.patch.object(save, "_download_stream", side_effect=fake),                 mock.patch.object(save, "_fetch_thumb", return_value=False), mock.patch.object(save, "_frame_thumb", return_value=False):
             save._run_job(job_id, url, platform, key)
         return lib._jobs[job_id], calls
 
@@ -260,7 +260,7 @@ class RunJobTest(_LibraryCase):
         snap = self._fake_snap_file("Tên từ file - Original.mp4")
         with mock.patch.object(snap_wc, "available", return_value=True), \
                 mock.patch.object(snap_wc, "fetch", return_value=snap), \
-                mock.patch.object(save, "analyze_or_raise", side_effect=HTTPException(422, "Bilibili chặn 412")), \
+                mock.patch.object(save, "phan_tich_hoac_bao_loi", side_effect=HTTPException(422, "Bilibili chặn 412")), \
                 mock.patch.object(save, "_fetch_thumb", return_value=False), \
                 mock.patch.object(save, "_frame_thumb", return_value=False):
             save._run_job(job_id, url, platform, key)
@@ -271,7 +271,7 @@ class RunJobTest(_LibraryCase):
         job_id, url, platform, key = self._start("https://www.bilibili.com/video/BV1tmwRzdExn")
         with mock.patch.object(snap_wc, "available", return_value=True), \
                 mock.patch.object(snap_wc, "fetch", side_effect=snap_wc.SnapError("hết thời gian", "timeout")), \
-                mock.patch.object(save, "analyze_or_raise", side_effect=HTTPException(422, "Bilibili chặn 412")):
+                mock.patch.object(save, "phan_tich_hoac_bao_loi", side_effect=HTTPException(422, "Bilibili chặn 412")):
             save._run_job(job_id, url, platform, key)
         self.assertEqual((lib._jobs[job_id]["status"], lib._jobs[job_id]["error"]), ("error", "Bilibili chặn 412"))
 
@@ -279,7 +279,7 @@ class RunJobTest(_LibraryCase):
         job_id, url, platform, key = self._start("https://www.bilibili.com/video/BV1tmwRzdExn")
         with mock.patch.object(snap_wc, "available", return_value=True), \
                 mock.patch.object(snap_wc, "fetch", side_effect=snap_wc.SnapError("Đã huỷ", "cancelled")), \
-                mock.patch.object(save, "analyze_or_raise", return_value=("Bilibili", _data())):
+                mock.patch.object(save, "phan_tich_hoac_bao_loi", return_value=("Bilibili", _data())):
             save._run_job(job_id, url, platform, key)
         self.assertEqual(lib._jobs[job_id]["status"], "cancelled")
 
@@ -294,13 +294,13 @@ class RunJobTest(_LibraryCase):
                                      ("Bilibili", "https://www.bilibili.com/video/BV1xx", {})):
             calls.clear()
             job_id, url, plat, key = self._start(link)
-            with mock.patch.object(save, "analyze_or_raise", return_value=(platform, _data())),                     mock.patch.object(save, "LIBRARY_CONNECTIONS", 4),                     mock.patch.object(save, "_download_stream", side_effect=fake),                     mock.patch.object(save, "_fetch_thumb", return_value=False):
+            with mock.patch.object(save, "phan_tich_hoac_bao_loi", return_value=(platform, _data())),                     mock.patch.object(save, "KHO_SO_KET_NOI", 4),                     mock.patch.object(save, "_download_stream", side_effect=fake),                     mock.patch.object(save, "_fetch_thumb", return_value=False):
                 save._run_job(job_id, url, plat, key)
             self.assertEqual(calls, [want], platform)
 
     def test_unreadable_file_falls_back_to_analysis_height(self):
         job_id, url, platform, key = self._start()
-        with mock.patch.object(save, "analyze_or_raise", return_value=("YouTube", _data(download_height=720))), \
+        with mock.patch.object(save, "phan_tich_hoac_bao_loi", return_value=("YouTube", _data(download_height=720))), \
                 mock.patch.object(save, "_download_stream", side_effect=_fake_download), \
                 mock.patch.object(save, "_fetch_thumb", return_value=False), \
                 mock.patch.object(lib, "probe_size", return_value=(None, None)):
@@ -311,7 +311,7 @@ class RunJobTest(_LibraryCase):
     def test_split_streams_are_saved_as_two_files(self):
         job_id, url, platform, key = self._start("https://www.bilibili.com/video/BV1xx")
         split = {"video": {"url": "https://cdn/v", "ext": "mp4"}, "audio": {"url": "https://cdn/a", "ext": "m4a"}}
-        with mock.patch.object(save, "analyze_or_raise", return_value=("Bilibili", _data(direct_url=None, split=split))), \
+        with mock.patch.object(save, "phan_tich_hoac_bao_loi", return_value=("Bilibili", _data(direct_url=None, split=split))), \
                 mock.patch.object(save, "_download_stream", side_effect=_fake_download), \
                 mock.patch.object(save, "_fetch_thumb", return_value=False):
             save._run_job(job_id, url, platform, key)
@@ -322,7 +322,7 @@ class RunJobTest(_LibraryCase):
     def test_cancelled_job_writes_nothing(self):
         job_id, url, platform, key = self._start()
         lib._jobs[job_id]["cancel"] = True
-        with mock.patch.object(save, "analyze_or_raise") as analyze:
+        with mock.patch.object(save, "phan_tich_hoac_bao_loi") as analyze:
             save._run_job(job_id, url, platform, key)
         analyze.assert_not_called()
         self.assertEqual(lib._jobs[job_id]["status"], "cancelled")
@@ -330,7 +330,7 @@ class RunJobTest(_LibraryCase):
 
     def test_analyze_error_is_reported_on_job(self):
         job_id, url, platform, key = self._start()
-        with mock.patch.object(save, "analyze_or_raise", side_effect=HTTPException(422, "Không phân tích được")):
+        with mock.patch.object(save, "phan_tich_hoac_bao_loi", side_effect=HTTPException(422, "Không phân tích được")):
             save._run_job(job_id, url, platform, key)
         self.assertEqual((lib._jobs[job_id]["status"], lib._jobs[job_id]["error"]), ("error", "Không phân tích được"))
 
@@ -341,7 +341,7 @@ class RunJobTest(_LibraryCase):
             Path(dest).write_bytes(b"do dang")
             raise RuntimeError("đứt mạng")
 
-        with mock.patch.object(save, "analyze_or_raise", return_value=("YouTube", _data())), \
+        with mock.patch.object(save, "phan_tich_hoac_bao_loi", return_value=("YouTube", _data())), \
                 mock.patch.object(save, "_download_stream", side_effect=boom):
             save._run_job(job_id, url, platform, key)
         self.assertEqual(lib._jobs[job_id]["status"], "error")
@@ -383,7 +383,7 @@ class StartSaveTest(_LibraryCase):
 class LookaheadTest(unittest.TestCase):
     def test_take_returns_only_the_prefetch_of_the_same_link(self):
         ahead = save.Lookahead()
-        with mock.patch.object(save, "analyze_or_raise", return_value=("YouTube", {"title": "A"})) as analyze:
+        with mock.patch.object(save, "phan_tich_hoac_bao_loi", return_value=("YouTube", {"title": "A"})) as analyze:
             ahead.start("https://youtu.be/a")
             ahead.start("https://youtu.be/b")                      # đã có một bản chờ: không phân tích thêm
             self.assertIsNone(ahead.take("https://youtu.be/khac"))
@@ -394,7 +394,7 @@ class LookaheadTest(unittest.TestCase):
         self.assertEqual(analyze.call_count, 2)
 
     def test_prefetch_reraises_the_original_error_in_the_consumer(self):
-        with mock.patch.object(save, "analyze_or_raise", side_effect=HTTPException(422, "Không phân tích được")):
+        with mock.patch.object(save, "phan_tich_hoac_bao_loi", side_effect=HTTPException(422, "Không phân tích được")):
             pre = save.Prefetch("https://youtu.be/a")
             with self.assertRaises(HTTPException) as cm:
                 pre.get()
@@ -409,7 +409,7 @@ class LookaheadTest(unittest.TestCase):
                 job_id, _ = save._new_job("https://youtu.be/abc", platform, key)
                 pre = mock.Mock(get=mock.Mock(return_value=("YouTube", _data())))
                 hook = mock.Mock()
-                with mock.patch.object(save, "analyze_or_raise") as analyze,                         mock.patch.object(save, "_download_stream", side_effect=_fake_download),                         mock.patch.object(save, "_fetch_thumb", return_value=False):
+                with mock.patch.object(save, "phan_tich_hoac_bao_loi") as analyze,                         mock.patch.object(save, "_download_stream", side_effect=_fake_download),                         mock.patch.object(save, "_fetch_thumb", return_value=False):
                     save._run_job(job_id, "https://youtu.be/abc", platform, key, prefetch=pre, on_analyzed=hook)
                 analyze.assert_not_called()                        # dùng bản phân tích có sẵn, không gọi yt-dlp lại
                 hook.assert_called_once()

@@ -13,12 +13,12 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, Response
 
 from backend.mo_hinh import ComposeJob, DetectRegions, EditJob, WatermarkText
-from backend.services.phu_de.nhan_dien_vung import detect_regions
+from backend.services.phu_de.nhan_dien_vung import tim_vung_logo_phu_de
 from backend.services.giong_noi.long_tieng import srt_locale
 from backend.services.dung_video.bien_tap import EDIT_IMAGE_EXTS, EDIT_UPLOAD_EXTS, EDIT_UPLOAD_MAX, _build_compose, _build_ffmpeg, _run_edit_job, edit_params
 from backend.services.phu_de import dot_phu_de
 from backend.services.kho_video import ban_xem_h264 as ban_xem
-from backend.services.he_thong.co_so_tac_vu import EDITOR_ENABLED, EDIT_DIR, _edit_cleanup, _edit_jobs, _edit_lock, _edit_uploads, _can_burn, _ffmpeg_filters, _probe, _require_editor, _resolve_source, _upload_from_file, _write_srt
+from backend.services.he_thong.co_so_tac_vu import CO_BIEN_TAP, THU_MUC_BIEN_TAP, _don_dep_tac_vu, _cac_tac_vu, _khoa_bien_tap, _cac_tep_tai_len, _co_the_dot_phu_de, _lay_bo_loc_ffmpeg, _do_file, _yeu_cau_bien_tap, _giai_nguon, _dang_ky_tep_ket_qua, _ghi_srt
 from backend.services.he_thong.luu_tru import tao_ma_moi
 
 
@@ -28,22 +28,22 @@ router = APIRouter()
 @router.get("/api/edit/status")
 async def api_edit_status():
     return {
-        "enabled": EDITOR_ENABLED,
-        "burn": EDITOR_ENABLED and _can_burn(),   # đốt phụ đề: tự vẽ bằng Pillow hoặc libass của ffmpeg
-        "burn_engine": ("overlay" if dot_phu_de.available() else "libass" if "subtitles" in _ffmpeg_filters() else None) if EDITOR_ENABLED else None,
-        "burn_fonts": dot_phu_de.available_fonts() if EDITOR_ENABLED else [],
+        "enabled": CO_BIEN_TAP,
+        "burn": CO_BIEN_TAP and _co_the_dot_phu_de(),   # đốt phụ đề: tự vẽ bằng Pillow hoặc libass của ffmpeg
+        "burn_engine": ("overlay" if dot_phu_de.available() else "libass" if "subtitles" in _lay_bo_loc_ffmpeg() else None) if CO_BIEN_TAP else None,
+        "burn_fonts": dot_phu_de.available_fonts() if CO_BIEN_TAP else [],
     }
 
 
 @router.post("/api/edit/upload")
 async def api_edit_upload(request: HTTPRequest, name: str = Query("video", max_length=200)):
-    _require_editor()
+    _yeu_cau_bien_tap()
     ext = Path(name).suffix.lower()
     if ext not in EDIT_UPLOAD_EXTS | EDIT_IMAGE_EXTS:
         raise HTTPException(400, "Định dạng file chưa được hỗ trợ")
-    _edit_cleanup()
+    _don_dep_tac_vu()
     uid = tao_ma_moi()
-    path = EDIT_DIR / "uploads" / f"{uid}{ext}"
+    path = THU_MUC_BIEN_TAP / "uploads" / f"{uid}{ext}"
     path.parent.mkdir(parents=True, exist_ok=True)
     size = 0
     try:
@@ -55,20 +55,20 @@ async def api_edit_upload(request: HTTPRequest, name: str = Query("video", max_l
                 f.write(chunk)
         if size == 0:
             raise HTTPException(400, "File rỗng")
-        info = await run_in_threadpool(_probe, str(path))
+        info = await run_in_threadpool(_do_file, str(path))
     except HTTPException:
         path.unlink(missing_ok=True)
         raise
     except Exception as e:
         path.unlink(missing_ok=True)
         raise HTTPException(422, str(e)[:200])
-    with _edit_lock:
-        _edit_uploads[uid] = {"path": str(path), "created": time.time(), **info}
+    with _khoa_bien_tap:
+        _cac_tep_tai_len[uid] = {"path": str(path), "created": time.time(), **info}
     return {"id": uid, "name": Path(name).name[:200], "size": size, **info}
 
 
 # ----- Logo mặc định: tải lên một lần, lần sau dùng lại không hỏi -----
-LOGO_DIR = EDIT_DIR.parent / "logo"
+LOGO_DIR = THU_MUC_BIEN_TAP.parent / "logo"
 
 LOGO_MAX = 10 * 1024 * 1024
 
@@ -79,12 +79,12 @@ def _saved_logo() -> Path | None:
 
 @router.get("/api/edit/logo")
 async def api_logo_status():
-    return {"exists": bool(EDITOR_ENABLED and _saved_logo())}
+    return {"exists": bool(CO_BIEN_TAP and _saved_logo())}
 
 
 @router.post("/api/edit/logo")
 async def api_logo_save(request: HTTPRequest, name: str = Query("logo.png", max_length=200)):
-    _require_editor()
+    _yeu_cau_bien_tap()
     ext = Path(name).suffix.lower()
     if ext not in EDIT_IMAGE_EXTS:
         raise HTTPException(400, "Logo phải là ảnh png, jpg hoặc webp")
@@ -100,7 +100,7 @@ async def api_logo_save(request: HTTPRequest, name: str = Query("logo.png", max_
                 f.write(chunk)
         if size == 0:
             raise HTTPException(400, "File rỗng")
-        info = await run_in_threadpool(_probe, str(tmp))
+        info = await run_in_threadpool(_do_file, str(tmp))
         if not info.get("has_video") or not info.get("width") or not info.get("height"):
             raise HTTPException(400, "File không phải ảnh hợp lệ")
     except HTTPException:
@@ -125,7 +125,7 @@ async def api_logo_delete():
 @router.get("/api/edit/logo/file")
 async def api_logo_file():
     path = _saved_logo()
-    if not EDITOR_ENABLED or not path:
+    if not CO_BIEN_TAP or not path:
         raise HTTPException(404, "Chưa lưu logo")
     return FileResponse(path)
 
@@ -133,23 +133,23 @@ async def api_logo_file():
 @router.post("/api/edit/logo/use")
 async def api_logo_use():
     """Đăng ký logo đã lưu làm nguồn (như file tải lên) để dùng trong tác vụ chỉnh sửa."""
-    _require_editor()
+    _yeu_cau_bien_tap()
     path = _saved_logo()
     if not path:
         raise HTTPException(404, "Chưa lưu logo")
-    _edit_cleanup()
+    _don_dep_tac_vu()
     uid = tao_ma_moi()
-    dst = EDIT_DIR / "uploads" / f"{uid}{path.suffix.lower()}"
+    dst = THU_MUC_BIEN_TAP / "uploads" / f"{uid}{path.suffix.lower()}"
     dst.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(path, dst)
-    with _edit_lock:
-        _edit_uploads[uid] = {"path": str(dst), "created": time.time()}
+    with _khoa_bien_tap:
+        _cac_tep_tai_len[uid] = {"path": str(dst), "created": time.time()}
     return {"id": uid}
 
 
 @router.post("/api/edit/jobs")
 async def api_edit_create(req: EditJob):
-    _require_editor()
+    _yeu_cau_bien_tap()
     if req.start < 0 or (req.end is not None and req.end <= req.start):
         raise HTTPException(400, "Khoảng cắt không hợp lệ")
     base = re.sub(r"[^A-Za-z0-9._-]+", "_", req.name).strip("._")[:150] or "video"
@@ -157,22 +157,22 @@ async def api_edit_create(req: EditJob):
         # Chỉ xuất file phụ đề (có thể cắt theo khoảng thời gian), không dùng ffmpeg và không cần nguồn video
         if not req.subtitles:
             raise HTTPException(400, "Chưa có phụ đề để xuất")
-        _edit_cleanup()
+        _don_dep_tac_vu()
         jid = tao_ma_moi()
-        job_dir = EDIT_DIR / "jobs" / jid
+        job_dir = THU_MUC_BIEN_TAP / "jobs" / jid
         job_dir.mkdir(parents=True, exist_ok=True)
         span = (req.end - req.start) if req.end is not None else None
-        if _write_srt(job_dir / "subs.srt", req.subtitles.cues, req.start, span) == 0:
+        if _ghi_srt(job_dir / "subs.srt", req.subtitles.cues, req.start, span) == 0:
             shutil.rmtree(job_dir, ignore_errors=True)
             raise HTTPException(400, "Không có dòng phụ đề nào nằm trong đoạn đã chọn")
         lang = srt_locale(re.sub(r"[^A-Za-z-]", "", req.subtitles.lang)[:8] or "vi", req.subtitles.facebook_name)
-        with _edit_lock:
-            _edit_jobs[jid] = {"id": jid, "status": "done", "percent": 100.0, "error": None, "created": time.time(),
+        with _khoa_bien_tap:
+            _cac_tac_vu[jid] = {"id": jid, "status": "done", "percent": 100.0, "error": None, "created": time.time(),
                                "name": f"{base}.{lang}.srt", "size": (job_dir / "subs.srt").stat().st_size,
                                "filename": "subs.srt", "srt_name": None}
         return {"id": jid}
-    v = _resolve_source(req.video)
-    a = _resolve_source(req.audio)
+    v = _giai_nguon(req.video)
+    a = _giai_nguon(req.audio)
     length = (req.end - req.start) if req.end is not None else (
         (req.duration - req.start) if req.duration and req.duration > req.start else None
     )
@@ -184,13 +184,13 @@ async def api_edit_create(req: EditJob):
         vinfo = v[2]
         if vinfo is None:                                   # nguồn là link: hỏi ffprobe để biết chiều rộng hình
             try:
-                vinfo = await run_in_threadpool(_probe, v[0])
+                vinfo = await run_in_threadpool(_do_file, v[0])
             except Exception:
                 vinfo = {}
         width, height = vinfo.get("width"), vinfo.get("height")
-    _edit_cleanup()
+    _don_dep_tac_vu()
     jid = tao_ma_moi()
-    job_dir = EDIT_DIR / "jobs" / jid
+    job_dir = THU_MUC_BIEN_TAP / "jobs" / jid
     job_dir.mkdir(parents=True, exist_ok=True)
     try:
         cmd = await run_in_threadpool(_build_ffmpeg, job_dir, req, v, a, length, width, height)   # vẽ phụ đề có thể mất vài giây
@@ -207,8 +207,8 @@ async def api_edit_create(req: EditJob):
         # Nguồn từ Kho: khi xuất xong thì đánh dấu mục "đã chỉnh sửa" và lưu thông số để mở lại thấy lại (editor.py)
         job["lib_edit"] = {"item_id": req.video.ref, "params": edit_params(req), "save": req.save_to_library,
                            "duration": length or req.duration}
-    with _edit_lock:
-        _edit_jobs[jid] = job
+    with _khoa_bien_tap:
+        _cac_tac_vu[jid] = job
     threading.Thread(target=_run_edit_job, args=(jid, cmd, job_dir, length), daemon=True).start()
     return {"id": jid}
 
@@ -216,7 +216,7 @@ async def api_edit_create(req: EditJob):
 @router.post("/api/edit/watermark/preview")
 async def api_edit_watermark_preview(req: WatermarkText):
     """Ảnh PNG của chữ watermark (cùng bản vẽ dùng khi xuất) để hiện xem trước trong trình chỉnh sửa."""
-    _require_editor()
+    _yeu_cau_bien_tap()
     if not dot_phu_de.available():
         raise HTTPException(400, "Watermark chữ cần Pillow (pip install -r requirements-local.txt).")
     with tempfile.TemporaryDirectory() as d:
@@ -232,18 +232,18 @@ async def api_edit_watermark_preview(req: WatermarkText):
 @router.post("/api/edit/detect-regions")
 async def api_edit_detect_regions(req: DetectRegions):
     """Đoán vị trí logo / phụ đề cứng từ vài khung hình mẫu; chỉ là gợi ý để người dùng chỉnh lại."""
-    _require_editor()
-    src = _resolve_source(req.video)
+    _yeu_cau_bien_tap()
+    src = _giai_nguon(req.video)
     info = src[2]
     if info is None:                                        # nguồn là link: hỏi ffprobe
         try:
-            info = await run_in_threadpool(_probe, src[0])
+            info = await run_in_threadpool(_do_file, src[0])
         except Exception:
             raise HTTPException(422, "Không đọc được video nguồn")
     if not info.get("has_video"):
         raise HTTPException(400, "Nguồn không có hình")
     try:
-        found = await run_in_threadpool(detect_regions, src[0], info.get("duration") or 0, info.get("width") or 0, info.get("height") or 0)
+        found = await run_in_threadpool(tim_vung_logo_phu_de, src[0], info.get("duration") or 0, info.get("width") or 0, info.get("height") or 0)
     except ImportError:
         raise HTTPException(503, "Thiếu thư viện numpy, hãy chạy: pip install -r requirements-local.txt")
     return {"regions": found}
@@ -252,14 +252,14 @@ async def api_edit_detect_regions(req: DetectRegions):
 @router.post("/api/edit/compose")
 async def api_edit_compose(req: ComposeJob):
     """Ghép nhiều clip hình (tắt tiếng) và đặt âm thanh từ nguồn khác (ví dụ bản dịch tiếng Việt)."""
-    _require_editor()
-    clips = [_resolve_source(c) for c in req.clips]
-    audio = _resolve_source(req.audio)
-    music = _resolve_source(req.music) if req.music else None     # nhạc nền (file tải lên); mã hết hạn thì báo lỗi rõ ràng
+    _yeu_cau_bien_tap()
+    clips = [_giai_nguon(c) for c in req.clips]
+    audio = _giai_nguon(req.audio)
+    music = _giai_nguon(req.music) if req.music else None     # nhạc nền (file tải lên); mã hết hạn thì báo lỗi rõ ràng
     base = re.sub(r"[^A-Za-z0-9._-]+", "_", req.name).strip("._")[:150] or "video"
-    _edit_cleanup()
+    _don_dep_tac_vu()
     jid = tao_ma_moi()
-    job_dir = EDIT_DIR / "jobs" / jid
+    job_dir = THU_MUC_BIEN_TAP / "jobs" / jid
     job_dir.mkdir(parents=True, exist_ok=True)
     try:
         cmd, length, report = await run_in_threadpool(_build_compose, job_dir, req, clips, audio, music)
@@ -271,8 +271,8 @@ async def api_edit_compose(req: ComposeJob):
         raise HTTPException(422, str(e)[:200])
     job = {"id": jid, "status": "queued", "percent": 0.0, "error": None, "created": time.time(),
            "name": f"{base}.mp4", "size": None, "filename": None, "srt_name": None}
-    with _edit_lock:
-        _edit_jobs[jid] = job
+    with _khoa_bien_tap:
+        _cac_tac_vu[jid] = job
     threading.Thread(target=_run_edit_job, args=(jid, cmd, job_dir, length), daemon=True).start()
     return {"id": jid, **report}
 
@@ -280,13 +280,13 @@ async def api_edit_compose(req: ComposeJob):
 @router.post("/api/edit/jobs/{jid}/as-source")
 async def api_edit_job_as_source(jid: str):
     """Dùng kết quả mp4 của một tác vụ chỉnh sửa/ghép làm nguồn cho lần chỉnh sửa tiếp."""
-    _require_editor()
-    job = _edit_jobs.get(jid)
-    path = EDIT_DIR / "jobs" / jid / (job or {}).get("filename", "x") if job else None
+    _yeu_cau_bien_tap()
+    job = _cac_tac_vu.get(jid)
+    path = THU_MUC_BIEN_TAP / "jobs" / jid / (job or {}).get("filename", "x") if job else None
     if not job or job["status"] != "done" or not path or path.suffix != ".mp4" or not path.exists():
         raise HTTPException(404, "File chưa sẵn sàng hoặc đã hết hạn")
     try:
-        return await run_in_threadpool(_upload_from_file, str(path), job["name"])
+        return await run_in_threadpool(_dang_ky_tep_ket_qua, str(path), job["name"])
     except Exception as e:
         raise HTTPException(422, str(e)[:200])
 
@@ -294,10 +294,10 @@ async def api_edit_job_as_source(jid: str):
 @router.get("/api/edit/jobs/{jid}/file")
 async def api_edit_file(jid: str, web: int = Query(0, ge=0, le=1)):
     """web=1: bản H.264 để xem trong trình duyệt khi hình gốc là HEVC/AV1 (xem services/kho_video/ban_xem_h264.py)."""
-    job = _edit_jobs.get(jid)
+    job = _cac_tac_vu.get(jid)
     if not job or job["status"] != "done":
         raise HTTPException(404, "File chưa sẵn sàng hoặc đã hết hạn")
-    path = EDIT_DIR / "jobs" / jid / job["filename"]
+    path = THU_MUC_BIEN_TAP / "jobs" / jid / job["filename"]
     if not path.exists():
         raise HTTPException(404, "File đã bị xoá")
     if web:
@@ -308,12 +308,12 @@ async def api_edit_file(jid: str, web: int = Query(0, ge=0, le=1)):
 @router.get("/api/edit/jobs/{jid}/part/{n}")
 async def api_edit_part(jid: str, n: int):
     """Một phần của lần xuất chia phần (n tính từ 1)."""
-    job = _edit_jobs.get(jid)
+    job = _cac_tac_vu.get(jid)
     parts = (job or {}).get("parts_info") or []
     if not job or job["status"] != "done" or not 1 <= n <= len(parts):
         raise HTTPException(404, "Không có phần này hoặc đã hết hạn")
     x = parts[n - 1]
-    path = EDIT_DIR / "jobs" / jid / x["file"]
+    path = THU_MUC_BIEN_TAP / "jobs" / jid / x["file"]
     if not path.is_file():
         raise HTTPException(404, "File đã bị xoá")
     return FileResponse(path, filename=x["name"])
@@ -321,8 +321,8 @@ async def api_edit_part(jid: str, n: int):
 
 @router.get("/api/edit/jobs/{jid}/subtitles")
 async def api_edit_subtitles(jid: str):
-    job = _edit_jobs.get(jid)
-    path = EDIT_DIR / "jobs" / jid / "subs.srt"
+    job = _cac_tac_vu.get(jid)
+    path = THU_MUC_BIEN_TAP / "jobs" / jid / "subs.srt"
     if not job or not job.get("srt_name") or not path.exists():
         raise HTTPException(404, "Không có file phụ đề")
     return FileResponse(path, filename=job["srt_name"], media_type="application/x-subrip")

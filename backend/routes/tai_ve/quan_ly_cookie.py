@@ -13,12 +13,12 @@ bo_dinh_tuyen = APIRouter()
 
 @bo_dinh_tuyen.get("/api/cookies")
 async def lay_trang_thai_cookie():
-    return dich_vu_cookie.status()
+    return dich_vu_cookie.trang_thai()
 
 
 @bo_dinh_tuyen.post("/api/cookies")
 async def nhap_cookie(yeu_cau: CookieImport):
-    return dich_vu_cookie.import_cookies(yeu_cau.text)
+    return dich_vu_cookie.nhap_cookie(yeu_cau.text)
 
 
 @bo_dinh_tuyen.get("/api/cookies/login")
@@ -47,4 +47,4 @@ async def huy_dang_nhap():
 
 @bo_dinh_tuyen.delete("/api/cookies/{ten_nen_tang}")
 async def xoa_cookie(ten_nen_tang: str):
-    return dich_vu_cookie.delete_platform(ten_nen_tang)
+    return dich_vu_cookie.xoa_cookie_nen_tang(ten_nen_tang)

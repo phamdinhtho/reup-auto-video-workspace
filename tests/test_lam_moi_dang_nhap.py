@@ -43,25 +43,25 @@ class ExpiryTest(Env):
     def test_latest_login_cookie_expiry_is_used(self):
         t = int(time.time())
         self.write_cookies("Bilibili", [_line("buvid3", "B", t + 999 * DAY), _line("SESSDATA", "S", t + 30 * DAY, httponly=True)])
-        self.assertEqual(ck.login_expiry("Bilibili"), float(t + 30 * DAY))   # chỉ tính cookie đăng nhập, không tính buvid3
+        self.assertEqual(ck.han_dung_dang_nhap("Bilibili"), float(t + 30 * DAY))   # chỉ tính cookie đăng nhập, không tính buvid3
 
     def test_session_cookie_or_missing_file_has_no_expiry(self):
-        self.assertIsNone(ck.login_expiry("Bilibili"))
+        self.assertIsNone(ck.han_dung_dang_nhap("Bilibili"))
         self.write_cookies("Bilibili", [_line("SESSDATA", "S", 0)])
-        self.assertIsNone(ck.login_expiry("Bilibili"))
+        self.assertIsNone(ck.han_dung_dang_nhap("Bilibili"))
 
     def test_status_flags(self):
         t = int(time.time())
         self.write_cookies("Bilibili", [_line("SESSDATA", "S", t - DAY)])
-        st = ck.platform_status("Bilibili")
+        st = ck.trang_thai_nen_tang("Bilibili")
         self.assertTrue(st["expired"])
         self.assertFalse(st["expiring_soon"])
         self.write_cookies("Bilibili", [_line("SESSDATA", "S", t + 3 * DAY)])
-        st = ck.platform_status("Bilibili")
+        st = ck.trang_thai_nen_tang("Bilibili")
         self.assertFalse(st["expired"])
         self.assertTrue(st["expiring_soon"])
         self.write_cookies("Bilibili", [_line("SESSDATA", "S", t + 90 * DAY)])
-        st = ck.platform_status("Bilibili")
+        st = ck.trang_thai_nen_tang("Bilibili")
         self.assertEqual((st["expired"], st["expiring_soon"]), (False, False))
         self.assertIsNotNone(st["expires_at"])
 
@@ -122,7 +122,7 @@ class RefreshTest(Env):
         out, cdp = self._refresh(raw)
         self.assertTrue(out["refreshed"])
         self.assertTrue(cdp.closed)
-        self.assertEqual(ck.login_expiry("Bilibili"), float(t + 170 * DAY))
+        self.assertEqual(ck.han_dung_dang_nhap("Bilibili"), float(t + 170 * DAY))
         self.assertNotIn("NEW", out["message"])                                   # không lộ giá trị cookie
 
     def test_expired_session_is_reported_and_files_untouched(self):

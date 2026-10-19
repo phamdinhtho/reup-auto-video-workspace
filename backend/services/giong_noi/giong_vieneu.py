@@ -198,21 +198,3 @@ def tong_hop_giong(van_ban: str, giong: str, dich: Path) -> bool:
                 break
         _lan_cuoi_dung = time.time()
     return bool(tin.get("ok")) and dich.exists() and dich.stat().st_size > 0
-
-
-# Tên tương thích chuyển tiếp
-PREFIX = TIEN_TO
-VOICES = DANH_SACH_GIONG
-DEFAULT_BY_GENDER = GIONG_MAC_DINH_THEO_GIOI_TINH
-START_TIMEOUT = THOI_GIAN_CHO_KHOI_DONG
-LINE_TIMEOUT = THOI_GIAN_CHO_DONG
-IDLE_CLOSE = THOI_GIAN_NGHI
-WORKER = TEP_WORKER
-Unavailable = KhongSanSang
-available = san_sang
-voice_id = ma_giong
-voice_ok = giong_hop_le
-default_voice = giong_mac_dinh
-label = nhan_giong
-catalog = danh_sach_catalog
-synthesize = tong_hop_giong

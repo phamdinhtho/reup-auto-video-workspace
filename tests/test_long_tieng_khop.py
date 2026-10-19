@@ -13,14 +13,14 @@ from tests.moi_truong_long_tieng import HAVE_FFMPEG, DubEnvCase, ff
 
 class TempoFilterTest(unittest.TestCase):
     def test_rubberband_when_available_else_atempo(self):
-        with mock.patch.object(long_tieng, "_ffmpeg_filters", return_value={"rubberband", "atempo"}), mock.patch.dict(os.environ, {}, clear=False):
+        with mock.patch.object(long_tieng, "_lay_bo_loc_ffmpeg", return_value={"rubberband", "atempo"}), mock.patch.dict(os.environ, {}, clear=False):
             os.environ.pop("DUB_STRETCH", None)
             self.assertEqual(long_tieng._tempo_filter(1.5), "rubberband=tempo=1.500:formant=preserved")
-        with mock.patch.object(long_tieng, "_ffmpeg_filters", return_value={"atempo"}):
+        with mock.patch.object(long_tieng, "_lay_bo_loc_ffmpeg", return_value={"atempo"}):
             self.assertEqual(long_tieng._tempo_filter(1.5), "atempo=1.500")
 
     def test_env_switch_forces_atempo(self):
-        with mock.patch.object(long_tieng, "_ffmpeg_filters", return_value={"rubberband", "atempo"}), mock.patch.dict(os.environ, {"DUB_STRETCH": "atempo"}):
+        with mock.patch.object(long_tieng, "_lay_bo_loc_ffmpeg", return_value={"rubberband", "atempo"}), mock.patch.dict(os.environ, {"DUB_STRETCH": "atempo"}):
             self.assertEqual(long_tieng._tempo_filter(1.25), "atempo=1.250")
 
 

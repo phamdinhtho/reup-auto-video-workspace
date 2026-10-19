@@ -43,7 +43,3 @@ def ghi_json(duong_dan: Path, du_lieu, noi_dung: str, vi_tri: str = "thư mục 
 
 
 # Tên bí danh để tương thích chuyển tiếp
-new_id = tao_ma_moi
-read_json = doc_json
-write_json = ghi_json
-write_private = ghi_rieng_tu

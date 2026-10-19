@@ -113,5 +113,5 @@ def _dung_luong_con_lai() -> int | None:
 
 def chup_trang_thai() -> dict:
     cac_muc = [kho.public_item(muc) for muc in kho.list_items()]
-    cac_muc_chu_y = gom_chu_y(cac_muc, cookie.status(), quy_trinh.public_runs(), _dung_luong_con_lai())
+    cac_muc_chu_y = gom_chu_y(cac_muc, cookie.trang_thai(), quy_trinh.public_runs(), _dung_luong_con_lai())
     return {"entries": cac_muc_chu_y, "errors": sum(1 for muc in cac_muc_chu_y if muc["level"] == LOI), "now": time.time()}

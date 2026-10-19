@@ -81,7 +81,7 @@ class ChupTrangThaiTest(unittest.TestCase):
     def test_chup_trang_thai_dem_so_loi(self):
         with mock.patch.object(kho, "list_items", return_value=[]), \
                 mock.patch.object(kho, "public_item", side_effect=lambda muc: muc), \
-                mock.patch.object(chu_y.cookie, "status", return_value={"platforms": [{"platform": "Bilibili", "expired": True}]}), \
+                mock.patch.object(chu_y.cookie, "trang_thai", return_value={"platforms": [{"platform": "Bilibili", "expired": True}]}), \
                 mock.patch.object(chu_y.quy_trinh, "public_runs", return_value=[]), \
                 mock.patch.object(chu_y, "_dung_luong_con_lai", return_value=100 * GIB):
             du_lieu = chu_y.chup_trang_thai()
