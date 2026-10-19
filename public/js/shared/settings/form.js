@@ -1,6 +1,6 @@
 // Cài đặt: đồng bộ form với đối tượng settings và mở hộp thoại (openSettings).
 function syncSettingsForm() {
-  for (const r of document.querySelectorAll('input[name="set-gender"]')) r.checked = r.value === settings.gender;
+  for (const r of document.querySelectorAll('input[name="set-gender"]')) r.checked = r.value === (settings.autoGender ? "Auto" : settings.gender);
   $("set-rate").value = settings.rate;
   $("set-rate-l").textContent = `${settings.rate > 0 ? "+" : ""}${settings.rate}%`;
   $("set-render").checked = settings.render;

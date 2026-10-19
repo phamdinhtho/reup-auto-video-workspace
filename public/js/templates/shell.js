@@ -87,7 +87,9 @@
         <div id="set-gender" class="seg" role="radiogroup" aria-labelledby="set-gender-l">
           <label><input type="radio" name="set-gender" value="Female"><span>Giọng nữ</span></label>
           <label><input type="radio" name="set-gender" value="Male"><span>Giọng nam</span></label>
+          <label><input type="radio" name="set-gender" value="Auto"><span>Tự nhận dạng</span></label>
         </div>
+        <div class="hint">Tự nhận dạng: nghe giọng người nói trong video gốc để chọn giọng nữ hay nam. Không đoán chắc được thì dùng lựa chọn nữ/nam gần nhất của bạn.</div>
       </div>
       <label class="e-field">Tốc độ đọc <b id="set-rate-l">0%</b>
         <input id="set-rate" type="range" min="-30" max="30" step="5" value="0" autocomplete="off">

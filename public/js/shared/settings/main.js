@@ -4,7 +4,11 @@ $("reload-btn").addEventListener("click", () => location.reload());
 $("set-close").addEventListener("click", () => $("settings").close());
 $("settings").addEventListener("close", stopSample);
 for (const r of document.querySelectorAll('input[name="set-gender"]')) {
-  r.addEventListener("change", () => { settings.gender = r.value; saveSettings(); });
+  r.addEventListener("change", () => {
+    settings.autoGender = r.value === "Auto";          // tự nhận dạng giữ nguyên nữ/nam gần nhất làm giọng dự phòng
+    if (!settings.autoGender) settings.gender = r.value;
+    saveSettings();
+  });
 }
 $("set-rate").addEventListener("input", () => {
   settings.rate = Number($("set-rate").value);
