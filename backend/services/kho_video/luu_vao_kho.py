@@ -14,14 +14,14 @@ import socket
 import subprocess
 import threading
 import time
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urlparse, urlunparse
 
 from fastapi import HTTPException
 import yt_dlp
 from yt_dlp.networking import Request
 from yt_dlp.networking.exceptions import TransportError
 
-from backend.cau_hinh import CHUOI_DAI_DIEN_BILIBILI, KHO_SO_KET_NOI, KHO_CHO_TRUC_TIEP, KHO_FPS_TOI_DA, KHO_UU_TIEN_1080
+from backend.cau_hinh import CHUOI_DAI_DIEN_BILIBILI, KHO_SO_KET_NOI, KHO_CHO_TRUC_TIEP, KHO_FPS_TOI_DA, KHO_UU_TIEN_1080, KHO_BILIBILI_MAY_CHU
 from backend.services.kho_video import kho as lib
 from backend.services.tai_ve.phan_tich_video import MO_TA_TOI_DA, phan_tich_hoac_bao_loi
 from backend.services.kho_video.kho import (
@@ -76,6 +76,23 @@ def _do_toc_do(job: dict, da_tai: int, tong: int) -> None:
     job["da_tai"], job["tong_byte"] = da_tai, tong
 
 
+def _ung_vien_may_chu(luong: dict, nen_tang: str, dl: dict) -> list:
+    """Danh sách cùng MỘT luồng ở các máy chủ CDN khác nhau (máy chủ ưu tiên trước, link gốc cuối). Chỉ cho Bilibili; các
+    ứng viên đều mang `kiem_toc_do` để _download_with_fallback bỏ máy chủ chậm. Header tải của link gốc dùng cho mọi biến thể."""
+    goc = urlparse(luong["url"])
+    if (nen_tang != "Bilibili" or not KHO_BILIBILI_MAY_CHU or not goc.path.startswith("/upgcxcode/")
+            or not (goc.hostname or "").endswith(("bilivideo.com", "akamaized.net"))):
+        return [luong]
+    ra = []
+    for may_chu in KHO_BILIBILI_MAY_CHU:
+        if may_chu != goc.hostname:
+            moi = urlunparse(goc._replace(netloc=may_chu))
+            dl.setdefault(moi, dl.get(luong["url"]))
+            ra.append({**luong, "url": moi, "kiem_toc_do": True})
+    ra.append({**luong, "kiem_toc_do": True})
+    return ra
+
+
 def _ten_luong(cand: dict) -> str:
     cao = cand.get("short") or cand.get("height")
     return f"hình {cao}p" if cao else "tiếng"
@@ -107,6 +124,8 @@ def _fetch_thumb(url: str, dest: Path) -> bool:
 STREAM_CHUNK = 4 * 1024 * 1024        # mỗi yêu cầu Range xin tối đa từng này byte: CDN hay cắt kết nối dài (Bilibili ~0,5 MB)
 PARALLEL_MIN_BYTES = 8 * 1024 * 1024  # phần còn lại nhỏ hơn mức này thì một kết nối là đủ
 PARALLEL_NEVER = {"Bilibili"}         # nền tảng đã ghi nhận phạt nặng khi mở nhiều kết nối: luôn một kết nối
+TOC_DO_TOI_THIEU = 500_000          # B/s: luồng có `kiem_toc_do` chạy dưới mức này (sau TOC_DO_DO_SAU giây) thì bỏ, thử máy chủ kế
+TOC_DO_DO_SAU = 6                    # giây kể từ byte đầu tiên mới kiểm tốc độ (bỏ qua phần bùng nổ ở đầu)
 BUDGET_CHECK_AFTER = 8               # giây: sau từng này mới đo tốc độ để so với ngân sách thời gian
 SWITCH_TRIES = 3                     # khi còn đường khác (snapwc), chỉ thử tối đa từng này luồng trực tiếp trước khi chuyển
 DIRECT_DEADLINE = KHO_CHO_TRUC_TIEP  # giây: hạn chót tổng cho lượt thử luồng trực tiếp khi còn đường khác (snapwc)
@@ -209,7 +228,7 @@ def _download_parallel(url: str, headers: dict | None, dest: Path, job: dict, lo
 
 def _download_stream(url: str, headers: dict | None, dest: Path, job: dict, lo: int, hi: int, connections: int = 1,
                      max_stalls: int | None = None, time_budget: float | None = None, deadline: float | None = None,
-                     lam_moi=None) -> int:
+                     lam_moi=None, toc_do_toi_thieu: float | None = None) -> int:
     """Tải một URL CDN về `dest` (file .part), cập nhật job[\"percent\"] trong khoảng lo..hi; trả số byte đã tải.
 
     Tải theo từng đoạn Range (STREAM_CHUNK) và nối tiếp từ chỗ đã tải khi kết nối bị cắt giữa chừng (IncompleteRead,
@@ -222,6 +241,9 @@ def _download_stream(url: str, headers: dict | None, dest: Path, job: dict, lo: 
     trỏ tới file khác dung lượng thì bỏ phần cũ, tải lại từ đầu bằng link mới."""
     done = 0
     job.pop("_moc_toc_do", None)
+    for khoa in ("toc_do", "toc_do_luc"):          # tốc độ của luồng trước không tính cho luồng này
+        job.pop(khoa, None)
+    t_byte_dau = None
     so_lan_lam_moi = 0
     tong_truoc_khi_lam_moi = 0
     # Lượt thử trước (vd. luồng trực tiếp nhanh bị bỏ vì quá hạn) để lại phần dở của CHÍNH luồng này (cùng đường dẫn, cùng
@@ -287,6 +309,12 @@ def _download_stream(url: str, headers: dict | None, dest: Path, job: dict, lo: 
                         done += len(chunk)
                         got += len(chunk)
                         _do_toc_do(job, done, total)
+                        if toc_do_toi_thieu:      # máy chủ chậm kéo dài (không đứng yên hẳn): bỏ để thử máy chủ khác
+                            now = time.time()
+                            t_byte_dau = t_byte_dau or now
+                            if (now - t_byte_dau >= TOC_DO_DO_SAU and job.get("toc_do_luc", 0) > t_byte_dau
+                                    and (job.get("toc_do") or 0) < toc_do_toi_thieu):
+                                raise _TooSlow(f"Máy chủ chỉ đạt {(job.get('toc_do') or 0) / 1e6:.2f} MB/s")
                         if total:
                             job["percent"] = min(hi - 1, lo + round(done * (hi - lo) / total))
                             if time_budget:       # còn đường khác: nếu cả file sẽ mất quá ngân sách thì bỏ luồng này
@@ -423,6 +451,8 @@ def _download_with_fallback(primary: dict, alternates: list, dl: dict, dest: Pat
             extra["time_budget"] = budget
         if deadline and not (last and last_patient):
             extra["deadline"] = deadline
+        if cand.get("kiem_toc_do") and not (last and last_patient):
+            extra["toc_do_toi_thieu"] = TOC_DO_TOI_THIEU
         if lam_moi is not None:
             extra["lam_moi"] = lambda cand=cand: lam_moi(cand)
         try:
@@ -669,6 +699,11 @@ def _run_job(job_id: str, url: str, platform: str, key: str, profile_id: str | N
                     return luong_thay_the
                 return [a for a in luong_thay_the if (a.get("short") or 0) >= HIGH_QUALITY]
 
+            def dau_vao(luong: dict, thay_the: list) -> tuple:
+                """(luồng thử đầu, các luồng thử sau): cùng luồng ở các máy chủ CDN ưu tiên trước, rồi tới luồng thay thế."""
+                ung_vien = _ung_vien_may_chu(luong, platform, dl)
+                return ung_vien[0], [*ung_vien[1:], *thay_the]
+
             def attempt_direct(patient: bool) -> dict:
                 """Tải luồng trực tiếp (hai file hình + tiếng, hoặc một file gộp sẵn). Ném lỗi nếu không tải được."""
                 title = data.get("title") or "video"
@@ -695,19 +730,19 @@ def _run_job(job_id: str, url: str, platform: str, key: str, profile_id: str | N
                 deadline = None if patient else time.time() + DIRECT_DEADLINE
                 if split:
                     alt = split.get("alternates") or {}
-                    size, used = _download_with_fallback(split["video"], chi_gan_1080(alt.get("video") or []), dl, part, job, 0, 90, kw, patient, budget, deadline,
+                    size, used = _download_with_fallback(*dau_vao(split["video"], chi_gan_1080(alt.get("video") or [])), dl, part, job, 0, 90, kw, patient, budget, deadline,
                                                          lam_moi=lambda c: luong_moi(c, "video"))
                     fps = used.get("fps") or fps
                     audio_final = lib.LIBRARY_DIR / audio_rel
                     audio_part = audio_final.with_name(audio_final.name + ".part")
                     parts.append(audio_part)
                     a_deadline = None if patient else time.time() + 30       # tiếng nhỏ và nhanh: cho riêng một hạn chót ngắn
-                    size += _download_with_fallback(split["audio"], alt.get("audio") or [], dl, audio_part, job, 90, 100, kw, patient, budget, a_deadline,
+                    size += _download_with_fallback(*dau_vao(split["audio"], alt.get("audio") or []), dl, audio_part, job, 90, 100, kw, patient, budget, a_deadline,
                                                     lam_moi=lambda c: luong_moi(c, "audio"))[0]
                     os.replace(audio_part, audio_final)
                 else:
                     main = {"url": direct, "height": data.get("download_height"), "fps": fps}
-                    size, used = _download_with_fallback(main, chi_gan_1080(data.get("direct_alternates") or []), dl, part, job, 0, 100, kw, patient, budget, deadline,
+                    size, used = _download_with_fallback(*dau_vao(main, chi_gan_1080(data.get("direct_alternates") or [])), dl, part, job, 0, 100, kw, patient, budget, deadline,
                                                      lam_moi=lambda c: luong_moi(c, "main"))
                     fps = used.get("fps") or fps
                 os.replace(part, final)
@@ -761,7 +796,12 @@ def _run_job(job_id: str, url: str, platform: str, key: str, profile_id: str | N
                     return None
                 for m in ung_vien:
                     if m.get("url") and all(m.get(k) == cand.get(k) for k in khoa):
-                        return m["url"], dl.get(m["url"])
+                        url_moi = m["url"]
+                        may_chu_cu = urlparse(cand["url"]).hostname
+                        if may_chu_cu in KHO_BILIBILI_MAY_CHU and urlparse(url_moi).hostname != may_chu_cu:
+                            url_moi = urlunparse(urlparse(url_moi)._replace(netloc=may_chu_cu))     # giữ máy chủ nhanh đã chọn
+                            dl.setdefault(url_moi, dl.get(m["url"]))
+                        return url_moi, dl.get(m["url"])
                 return None
 
             # Thứ tự thử. Luồng trực tiếp đạt 1080 (cạnh ngắn) cao hơn bản snapwc ẩn danh (720p) nên thử trước, kèm các luồng thay

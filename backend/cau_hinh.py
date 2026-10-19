@@ -35,6 +35,14 @@ KHO_UU_TIEN_1080 = os.environ.get("LIBRARY_PREFER_1080", "1") != "0"
 # Giây tối đa dành cho lượt thử luồng trực tiếp chất lượng cao (1080)
 KHO_CHO_TRUC_TIEP = max(20, _so_nguyen_moi_truong("LIBRARY_DIRECT_WAIT") or 75)
 
+# Máy chủ CDN thử trước khi tải luồng Bilibili (cùng luồng, chỉ đổi tên máy chủ trong link; BBDown cũng làm vậy). Đã đo
+# 19/10/2026 từ Việt Nam: mirrorali/estgcos/mirrorcos 4-6 MB/s bền; akamai bị cắt sau vài MB; mirror hải ngoại (*ov) 0,2-0,4 MB/s.
+# Đặt BILIBILI_UPOS_HOSTS="a.bilivideo.com,b.bilivideo.com" để đổi danh sách, "0" để tắt (dùng nguyên link phân tích trả về).
+_MAY_CHU_BILIBILI_MAC_DINH = "upos-sz-mirrorali.bilivideo.com,upos-sz-estgcos.bilivideo.com,upos-sz-mirrorcos.bilivideo.com"
+_may_chu_env = os.environ.get("BILIBILI_UPOS_HOSTS")
+KHO_BILIBILI_MAY_CHU = [] if _may_chu_env == "0" else [
+    h.strip().lower() for h in (_may_chu_env or _MAY_CHU_BILIBILI_MAC_DINH).split(",") if h.strip().lower().endswith(".bilivideo.com")]
+
 CHUOI_DAI_DIEN_BILIBILI = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/124.0 Safari/537.36"

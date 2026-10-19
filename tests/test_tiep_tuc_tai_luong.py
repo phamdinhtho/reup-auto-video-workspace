@@ -483,3 +483,61 @@ class TaiTiepPhanDoTest(unittest.TestCase):
         self.assertEqual(size, len(DATA))
         self.assertEqual(self.dest.read_bytes(), DATA)                       # không lẫn byte 0 của luồng khác
         self.assertTrue(state["ranges"][0].startswith("bytes=0-"))
+
+
+class DoiMayChuTest(unittest.TestCase):
+    """Bilibili: cùng một luồng ở nhiều máy chủ CDN; máy chủ chậm thì bỏ, máy chủ kế tải tiếp từ byte đã có (cùng đường dẫn)."""
+
+    setUp = StreamResumeTest.setUp
+    tearDown = StreamResumeTest.tearDown
+
+    def test_slow_server_is_dropped_and_next_server_resumes_the_same_stream(self):
+        cham, st_cham = _make_server("slow")
+        nhanh, st_nhanh = _make_server("clean")
+        try:
+            a = {"url": f"http://127.0.0.1:{cham.server_address[1]}/upgcxcode/v.mp4", "kiem_toc_do": True}
+            b = {"url": f"http://127.0.0.1:{nhanh.server_address[1]}/upgcxcode/v.mp4", "kiem_toc_do": True}
+            with mock.patch.object(luu_vao_kho, "STREAM_CHUNK", 1024 * 1024), mock.patch.object(luu_vao_kho, "STREAM_CHUNK_MAX", 1024 * 1024), \
+                    mock.patch.object(luu_vao_kho, "TOC_DO_DO_SAU", 1), mock.patch.object(luu_vao_kho, "TOC_DO_TOI_THIEU", 50_000_000):   # ngưỡng cao: server nhỏ giọt bị coi là chậm
+                # server nhanh trả file khác tên host nhưng cùng đường dẫn (/upgcxcode/...) nên phần đã tải được dùng lại
+                size, used = luu_vao_kho._download_with_fallback(a, [b], {}, self.dest, self.job, 0, 100, {}, True)
+        finally:
+            cham.shutdown(), nhanh.shutdown()
+            cham.server_close(), nhanh.server_close()
+        self.assertEqual(used["url"], b["url"])
+        self.assertEqual((size, self.dest.read_bytes()), (len(DATA), DATA))
+        self.assertTrue(st_nhanh["ranges"][0].startswith("bytes=") and not st_nhanh["ranges"][0].startswith("bytes=0-"))   # tiếp từ phần đã tải
+        self.assertTrue(any("quá chậm" in r["text"] for r in self.job["log"]))
+
+    def test_last_candidate_is_never_dropped_for_being_slow(self):
+        cham, _ = _make_server("slow")
+        try:
+            a = {"url": f"http://127.0.0.1:{cham.server_address[1]}/upgcxcode/v.mp4", "kiem_toc_do": True}
+            with mock.patch.object(luu_vao_kho, "TOC_DO_DO_SAU", 1), mock.patch.object(luu_vao_kho, "TOC_DO_TOI_THIEU", 50_000_000), \
+                    mock.patch.object(luu_vao_kho, "STREAM_CHUNK", 1024 * 1024), mock.patch.object(luu_vao_kho, "STREAM_CHUNK_MAX", 1024 * 1024):
+                size, _ = luu_vao_kho._download_with_fallback(a, [], {}, self.dest, self.job, 0, 100, {}, True)
+        finally:
+            cham.shutdown()
+            cham.server_close()
+        self.assertEqual(size, len(DATA))                    # luồng cuối kiên nhẫn: chậm vẫn tải cho xong
+
+
+class UngVienMayChuTest(unittest.TestCase):
+    URL = "https://upos-hz-mirrorakam.akamaized.net/upgcxcode/82/07/38646580782/x-1-30080.m4s?e=abc&uipk=5&os=akam"
+
+    def test_bilibili_stream_gets_preferred_hosts_first_and_original_last_with_same_headers(self):
+        dl = {self.URL: {"Referer": "https://www.bilibili.com"}}
+        with mock.patch.object(luu_vao_kho, "KHO_BILIBILI_MAY_CHU", ["upos-sz-mirrorali.bilivideo.com", "upos-sz-mirrorcos.bilivideo.com"]):
+            ra = luu_vao_kho._ung_vien_may_chu({"url": self.URL, "short": 1080}, "Bilibili", dl)
+        self.assertEqual([r["url"].split("/")[2] for r in ra],
+                         ["upos-sz-mirrorali.bilivideo.com", "upos-sz-mirrorcos.bilivideo.com", "upos-hz-mirrorakam.akamaized.net"])
+        self.assertTrue(all(r["url"].endswith("?e=abc&uipk=5&os=akam") and r["short"] == 1080 and r["kiem_toc_do"] for r in ra))   # chữ ký giữ nguyên
+        self.assertTrue(all(dl[r["url"]] == {"Referer": "https://www.bilibili.com"} for r in ra))
+
+    def test_other_platforms_hosts_and_switch_off_are_left_alone(self):
+        luong = {"url": self.URL}
+        with mock.patch.object(luu_vao_kho, "KHO_BILIBILI_MAY_CHU", ["upos-sz-mirrorali.bilivideo.com"]):
+            self.assertEqual(luu_vao_kho._ung_vien_may_chu(luong, "YouTube", {}), [luong])
+            self.assertEqual(luu_vao_kho._ung_vien_may_chu({"url": "https://cdn.example/v.mp4"}, "Bilibili", {}), [{"url": "https://cdn.example/v.mp4"}])
+        with mock.patch.object(luu_vao_kho, "KHO_BILIBILI_MAY_CHU", []):
+            self.assertEqual(luu_vao_kho._ung_vien_may_chu(luong, "Bilibili", {}), [luong])
