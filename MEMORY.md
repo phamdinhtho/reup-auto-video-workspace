@@ -270,3 +270,9 @@ Người dùng yêu cầu đổi toàn bộ tên biến, tên hàm, tên class v
 - **Why:** người dùng muốn dễ quan sát cấu trúc (các service đặt ngang hàng khó nhìn) và muốn xoá shim sau khi đổi tên.
 - **How to apply:** file mới đặt vào đúng nhóm (nhóm mới cần `__init__.py` rỗng). Test patch hằng/hàm phải dùng tên tiếng Việt thật của module, patch tên cũ không còn tác dụng. Kiểm tra sau khi đổi tên: `pyflakes`, rồi chạy `python -m unittest discover -s tests -t .` (711 test, 1 skip).
 - **Còn lại:** tên hàm/biến bên trong các module lớn chưa đổi hết sang tiếng Việt (`long_tieng`, `kho`, `luu_vao_kho`, `quy_trinh`, `dich`, `chat_web`, `gemini_web`, `meta_web`, `snap_wc`, `kenh`, `crawl_kenh`, `bien_tap`, `kham_pha`, `gui_studio`, `lich`...).
+
+## Lưu Bilibili: ưu tiên 1080p trực tiếp, snapwc (720p) chỉ là phương án cuối (19/10/2026)
+
+Người dùng muốn video Bilibili lưu ở **1080p** bằng đường tải trực tiếp, không muốn tự hạ xuống 720p của snapwc dù đường trực tiếp chậm. Mặc định `LIBRARY_PREFER_1080` bật (`cau_hinh.KHO_UU_TIEN_1080`): video có luồng đạt 1080 (cạnh ngắn) thì kiên nhẫn tải trực tiếp, chỉ đổi sang luồng thay thế cũng đạt 1080, snapwc chỉ chạy khi tải trực tiếp hỏng hẳn. Đặt `LIBRARY_PREFER_1080=0` để quay lại kiểu ưu tiên tốc độ (thử trực tiếp `LIBRARY_DIRECT_WAIT` giây rồi snapwc).
+- **Why:** chất lượng quan trọng hơn tốc độ với người dùng; thứ tự cũ (trực tiếp 75 giây rồi snapwc) làm mất cả phần đã tải và hạ chất lượng.
+- **How to apply:** đừng thêm đường tự hạ chất lượng. Tải trực tiếp giữ file `.part` giữa các lượt thử và tải tiếp từ byte đã có nếu cùng luồng (cùng đường dẫn, cùng dung lượng); link CDN hết hạn thì lấy link mới của đúng luồng đó rồi tải tiếp. Khung tác vụ nền hiện tốc độ, dung lượng và nhật ký từ `GET /api/activity` (trường `speed`, `downloaded`, `total_bytes`, `note`, `log`).

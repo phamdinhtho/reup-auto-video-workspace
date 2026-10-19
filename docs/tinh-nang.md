@@ -251,7 +251,7 @@ Link tải của CDN nằm ở domain khác nên trình duyệt bỏ qua thuộc
 ## Bilibili qua snapwc.com (ưu tiên)
 
 - Với Bilibili, AutoReup ưu tiên lấy video qua dịch vụ ngoài **snapwc.com**: app mở một cửa sổ Edge/Chrome riêng (ngoài màn hình), dán link rồi nhận một file mp4 H.264 + AAC gộp sẵn. Đã đo: video 8 phút, 64 MB trong ~60 giây, 720×1280, đủ độ dài; trong khi tải trực tiếp bị CDN cắt/ghìm.
-- Nếu luồng trực tiếp có chất lượng 1080 (cạnh ngắn, ví dụ 1080×1920) thì thử nó trước tối đa `LIBRARY_DIRECT_WAIT` giây (mặc định 75; tăng nếu bạn muốn ưu tiên 1080 hơn tốc độ), không kịp thì chuyển sang snapwc, cuối cùng mới tải trực tiếp kiên nhẫn.
+- Nếu luồng trực tiếp có chất lượng 1080 (cạnh ngắn, ví dụ 1080×1920) thì **ưu tiên 1080**: kiên nhẫn tải đúng luồng đó (CDN cắt thì tải tiếp, link hết hạn thì lấy link mới), snapwc (720p) chỉ là phương án cuối khi tải trực tiếp hỏng hẳn. Muốn ưu tiên tốc độ như trước (thử trực tiếp tối đa `LIBRARY_DIRECT_WAIT` giây, mặc định 75, rồi chuyển snapwc) thì đặt `LIBRARY_PREFER_1080=0`.
 - snapwc chỉ đưa "Original MP4" (với khách chưa đăng nhập là 720p); app chọn dòng có 1080 nếu dịch vụ có. Link video bạn lưu được gửi cho dịch vụ này; dịch vụ có thể bật captcha hoặc đổi giao diện, khi đó app tự quay về tải trực tiếp.
 - Công tắc ở **Cài đặt → Tải Bilibili qua snapwc.com**; tắt hẳn bằng `SNAPWC=0`; hiện cửa sổ để xem bằng `SNAPWC_SHOW=1`; chọn trình duyệt bằng `CHROME_PATH`.
 

@@ -28,6 +28,10 @@ KHO_FPS_TOI_DA = _so_nguyen_moi_truong("LIBRARY_MAX_FPS")
 # Số kết nối song song cho MỘT video khi lưu vào Kho
 KHO_SO_KET_NOI = max(1, min(8, _so_nguyen_moi_truong("LIBRARY_CONNECTIONS")))
 
+# Video có luồng trực tiếp 1080: kiên nhẫn tải đúng luồng đó (có tải tiếp khi CDN cắt), snapwc (720p) chỉ là phương án cuối.
+# Đặt LIBRARY_PREFER_1080=0 để quay về kiểu ưu tiên tốc độ: thử luồng trực tiếp KHO_CHO_TRUC_TIEP giây rồi chuyển sang snapwc.
+KHO_UU_TIEN_1080 = os.environ.get("LIBRARY_PREFER_1080", "1") != "0"
+
 # Giây tối đa dành cho lượt thử luồng trực tiếp chất lượng cao (1080)
 KHO_CHO_TRUC_TIEP = max(20, _so_nguyen_moi_truong("LIBRARY_DIRECT_WAIT") or 75)
 

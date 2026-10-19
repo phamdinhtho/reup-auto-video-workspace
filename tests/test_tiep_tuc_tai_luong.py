@@ -139,6 +139,7 @@ class StreamResumeTest(unittest.TestCase):
         self.assertEqual(widths[:3], [256 * 1024, 512 * 1024, 1024 * 1024])    # gấp đôi dần tới trần
         self.assertLess(state["requests"], 12)                 # ít hơn 3 MB / 256 KB nếu giữ nguyên cỡ đoạn
 
+        self.job.pop("_phan_do", None)                         # lần tải mới: không tính là tiếp tục file đã tải đủ ở trên
         with mock.patch.object(luu_vao_kho, "STREAM_CHUNK", 256 * 1024), \
                 mock.patch.object(luu_vao_kho, "STREAM_CHUNK_MAX", 1024 * 1024):
             size, state = self._run("flaky", cut=100_000, cuts_left=3)
@@ -402,3 +403,83 @@ class TienDoHienThiTest(unittest.TestCase):
         luu_vao_kho._ghi_nhat_ky(job, f"dòng {luu_vao_kho.NHAT_KY_TAC_VU_TOI_DA + 9}")      # lặp lại dòng cuối: không thêm
         self.assertEqual(len(job["log"]), luu_vao_kho.NHAT_KY_TAC_VU_TOI_DA)
         self.assertEqual(job["note"], f"dòng {luu_vao_kho.NHAT_KY_TAC_VU_TOI_DA + 9}")
+
+
+class TaiTiepPhanDoTest(unittest.TestCase):
+    """Luồng trực tiếp thử nhanh bị bỏ (quá hạn) rồi lượt kiên nhẫn tải tiếp từ phần đã có, không tải lại từ đầu."""
+
+    setUp = StreamResumeTest.setUp
+    tearDown = StreamResumeTest.tearDown
+
+    def test_second_attempt_resumes_the_same_stream_after_a_deadline_abort(self):
+        srv, state = _make_server("slow")
+        try:
+            url = f"http://127.0.0.1:{srv.server_address[1]}/v.mp4"
+            with mock.patch.object(luu_vao_kho, "STREAM_CHUNK", 1024 * 1024), mock.patch.object(luu_vao_kho, "STREAM_CHUNK_MAX", 1024 * 1024):
+                with self.assertRaises(luu_vao_kho._TooSlow):
+                    luu_vao_kho._download_stream(url, None, self.dest, self.job, 0, 100, deadline=time.time() + 0.8)
+                da_co = self.dest.stat().st_size
+                self.assertTrue(0 < da_co < len(DATA))                       # lượt đầu bỏ dở, còn phần đã tải
+                state["ranges"].clear()
+                size = luu_vao_kho._download_stream(url, None, self.dest, self.job, 0, 100)
+        finally:
+            srv.shutdown()
+            srv.server_close()
+        self.assertEqual(size, len(DATA))
+        self.assertEqual(self.dest.read_bytes(), DATA)                       # đủ và đúng từng byte
+        self.assertTrue(state["ranges"][0].startswith(f"bytes={da_co}-"))   # tiếp từ chỗ đã tải, không phải từ 0
+        self.assertTrue(any("Tải tiếp" in r["text"] for r in self.job["log"]))
+
+    def test_different_stream_does_not_reuse_the_partial_file(self):
+        srv, state = _make_server("clean")
+        try:
+            goc = f"http://127.0.0.1:{srv.server_address[1]}"
+            self.dest.write_bytes(b"\x00" * 1000)
+            self.job["_phan_do"] = {"dest": str(self.dest), "path": "/luong-khac.mp4", "total": len(DATA)}   # phần dở của luồng khác
+            size = luu_vao_kho._download_stream(goc + "/v.mp4", None, self.dest, self.job, 0, 100)
+        finally:
+            srv.shutdown()
+            srv.server_close()
+        self.assertEqual(size, len(DATA))
+        self.assertEqual(self.dest.read_bytes(), DATA)                       # không lẫn byte 0 của luồng khác
+        self.assertTrue(state["ranges"][0].startswith("bytes=0-"))
+
+
+class TaiTiepPhanDoTest(unittest.TestCase):
+    """Lượt thử trực tiếp bị bỏ giữa chừng (quá hạn...) thì lượt sau tải tiếp từ phần đã có, không tải lại từ đầu."""
+
+    setUp = StreamResumeTest.setUp
+    tearDown = StreamResumeTest.tearDown
+
+    def test_second_attempt_resumes_the_same_stream_after_a_deadline_abort(self):
+        srv, state = _make_server("slow")
+        try:
+            url = f"http://127.0.0.1:{srv.server_address[1]}/v.mp4"
+            with mock.patch.object(luu_vao_kho, "STREAM_CHUNK", 1024 * 1024), mock.patch.object(luu_vao_kho, "STREAM_CHUNK_MAX", 1024 * 1024):
+                with self.assertRaises(luu_vao_kho._TooSlow):
+                    luu_vao_kho._download_stream(url, None, self.dest, self.job, 0, 100, deadline=time.time() + 0.8)
+                da_co = self.dest.stat().st_size
+                self.assertTrue(0 < da_co < len(DATA))                       # lượt đầu bỏ dở, còn phần đã tải
+                state["ranges"].clear()
+                size = luu_vao_kho._download_stream(url, None, self.dest, self.job, 0, 100)
+        finally:
+            srv.shutdown()
+            srv.server_close()
+        self.assertEqual(size, len(DATA))
+        self.assertEqual(self.dest.read_bytes(), DATA)                       # đủ và đúng từng byte
+        self.assertTrue(state["ranges"][0].startswith(f"bytes={da_co}-"))   # tiếp từ chỗ đã tải, không phải từ 0
+        self.assertTrue(any("Tải tiếp" in r["text"] for r in self.job["log"]))
+
+    def test_different_stream_does_not_reuse_the_partial_file(self):
+        srv, state = _make_server("clean")
+        try:
+            goc = f"http://127.0.0.1:{srv.server_address[1]}"
+            self.dest.write_bytes(b"\x00" * 1000)
+            self.job["_phan_do"] = {"dest": str(self.dest), "path": "/luong-khac.mp4", "total": len(DATA)}   # phần dở của luồng khác
+            size = luu_vao_kho._download_stream(goc + "/v.mp4", None, self.dest, self.job, 0, 100)
+        finally:
+            srv.shutdown()
+            srv.server_close()
+        self.assertEqual(size, len(DATA))
+        self.assertEqual(self.dest.read_bytes(), DATA)                       # không lẫn byte 0 của luồng khác
+        self.assertTrue(state["ranges"][0].startswith("bytes=0-"))

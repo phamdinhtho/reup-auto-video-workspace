@@ -287,7 +287,7 @@ class RunJobTest(_LibraryCase):
                 "audio": {"url": "https://cdn/a", "ext": "m4a"},
                 "alternates": {"video": [{"url": "https://cdn/v2", "ext": "mp4", "height": 1280, "short": 720, "fps": 30}], "audio": []}}
 
-    def _order_run(self, short, direct_fails, snap_result):
+    def _order_run(self, short, direct_fails, snap_result, uu_tien_1080=False):
         job_id, url, platform, key = self._start("https://www.bilibili.com/video/BV1tmwRzdExn")
         calls = []
 
@@ -303,7 +303,7 @@ class RunJobTest(_LibraryCase):
                 raise snap_result
             return snap_result
 
-        with mock.patch.object(snap_wc, "available", return_value=True), mock.patch.object(snap_wc, "fetch", side_effect=fetch),                 mock.patch.object(save, "phan_tich_hoac_bao_loi", return_value=("Bilibili", _data(direct_url=None, split=self._split(short)))),                 mock.patch.object(save, "_download_stream", side_effect=fake),                 mock.patch.object(save, "_fetch_thumb", return_value=False), mock.patch.object(save, "_frame_thumb", return_value=False):
+        with mock.patch.object(save, "KHO_UU_TIEN_1080", uu_tien_1080), mock.patch.object(snap_wc, "available", return_value=True), mock.patch.object(snap_wc, "fetch", side_effect=fetch),                 mock.patch.object(save, "phan_tich_hoac_bao_loi", return_value=("Bilibili", _data(direct_url=None, split=self._split(short)))),                 mock.patch.object(save, "_download_stream", side_effect=fake),                 mock.patch.object(save, "_fetch_thumb", return_value=False), mock.patch.object(save, "_frame_thumb", return_value=False):
             save._run_job(job_id, url, platform, key)
         return lib._jobs[job_id], calls
 
@@ -325,6 +325,24 @@ class RunJobTest(_LibraryCase):
         self.assertEqual(job["status"], "error")
         self.assertIn("đứng yên", job["error"])
         self.assertEqual(sum(1 for c in calls if c[0] == "direct" and c[2] == "patient"), 1)   # đúng một lần kiên nhẫn đầy đủ
+
+    def test_prefer_1080_waits_patiently_on_direct_and_never_touches_snapwc_when_it_works(self):
+        job, calls = self._order_run(1080, False, self._fake_snap_file(), uu_tien_1080=True)
+        self.assertEqual(job["status"], "done")
+        self.assertNotIn(("snap",), calls)
+        self.assertTrue(all(c[2] == "patient" for c in calls if c[0] == "direct"))      # không có lượt thử nhanh bị bỏ sau 75 giây
+
+    def test_prefer_1080_uses_snapwc_only_after_direct_fails_completely(self):
+        job, calls = self._order_run(1080, True, self._fake_snap_file(), uu_tien_1080=True)
+        self.assertEqual(job["status"], "done")
+        kinds = [c[0] for c in calls]
+        self.assertEqual(kinds[-1], "snap")
+        self.assertTrue(kinds.index("snap") > 0 and all(c[2] == "patient" for c in calls if c[0] == "direct"))
+
+    def test_prefer_1080_reports_the_direct_error_when_snapwc_fails_too(self):
+        job, calls = self._order_run(1080, True, snap_wc.SnapError("captcha", "captcha"), uu_tien_1080=True)
+        self.assertEqual(job["status"], "error")
+        self.assertIn("đứng yên", job["error"])
 
     def test_below_1080_goes_to_snapwc_first_and_skips_direct_when_it_works(self):
         job, calls = self._order_run(480, False, self._fake_snap_file())

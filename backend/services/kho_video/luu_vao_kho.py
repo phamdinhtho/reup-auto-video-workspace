@@ -21,7 +21,7 @@ import yt_dlp
 from yt_dlp.networking import Request
 from yt_dlp.networking.exceptions import TransportError
 
-from backend.cau_hinh import CHUOI_DAI_DIEN_BILIBILI, KHO_SO_KET_NOI, KHO_CHO_TRUC_TIEP, KHO_FPS_TOI_DA
+from backend.cau_hinh import CHUOI_DAI_DIEN_BILIBILI, KHO_SO_KET_NOI, KHO_CHO_TRUC_TIEP, KHO_FPS_TOI_DA, KHO_UU_TIEN_1080
 from backend.services.kho_video import kho as lib
 from backend.services.tai_ve.phan_tich_video import MO_TA_TOI_DA, phan_tich_hoac_bao_loi
 from backend.services.kho_video.kho import (
@@ -224,6 +224,14 @@ def _download_stream(url: str, headers: dict | None, dest: Path, job: dict, lo: 
     job.pop("_moc_toc_do", None)
     so_lan_lam_moi = 0
     tong_truoc_khi_lam_moi = 0
+    # Lượt thử trước (vd. luồng trực tiếp nhanh bị bỏ vì quá hạn) để lại phần dở của CHÍNH luồng này (cùng đường dẫn, cùng
+    # dung lượng): tải tiếp từ đó thay vì xoá và tải lại từ đầu. Dung lượng được kiểm lại ở phản hồi đầu tiên.
+    phan_cu = job.get("_phan_do") or {}
+    if (dest.exists() and phan_cu.get("dest") == str(dest) and phan_cu.get("path") == urlparse(url).path
+            and phan_cu.get("total") and 0 < dest.stat().st_size <= phan_cu["total"]):
+        done = dest.stat().st_size
+        tong_truoc_khi_lam_moi = phan_cu["total"]
+        _ghi_nhat_ky(job, f"Tải tiếp luồng này từ {done // 1048576} MB (đã tải ở lượt trước)")
     parallel_from = None
     max_stalls = STREAM_STALL_RETRIES if max_stalls is None else max_stalls
     t_first, d_first = None, 0
@@ -232,7 +240,8 @@ def _download_stream(url: str, headers: dict | None, dest: Path, job: dict, lo: 
     span = STREAM_CHUNK             # cỡ đoạn Range đang xin
     ydl = None                      # MỘT phiên cho cả file: giữ kết nối, không bắt tay TLS lại mỗi đoạn (đã đo: 3 lần nhanh hơn)
     fresh = True                    # phiên chưa phục vụ đoạn nào (lỗi ở phiên đã dùng có thể chỉ là kết nối cũ bị CDN đóng)
-    with open(dest, "wb") as f:
+    with open(dest, "r+b" if done else "wb") as f:
+        f.seek(done)
         while True:
             hdrs = dict(headers or {})
             hdrs["Range"] = f"bytes={done}-{done + span - 1}"
@@ -254,6 +263,8 @@ def _download_stream(url: str, headers: dict | None, dest: Path, job: dict, lo: 
                         total = int(m.group(3))
                 else:
                     total = int(up.headers.get("Content-Length") or 0)
+                if total:
+                    job["_phan_do"] = {"dest": str(dest), "path": urlparse(url).path, "total": total}
                 if tong_truoc_khi_lam_moi:
                     if total and total != tong_truoc_khi_lam_moi:   # link mới trỏ tới file khác: phần đã tải không dùng được
                         up.close()
@@ -651,61 +662,61 @@ def _run_job(job_id: str, url: str, platform: str, key: str, profile_id: str | N
             kw = {"connections": conns} if conns > 1 else {}
             channel = data.get("channel") or ""
 
+            def chi_gan_1080(luong_thay_the: list) -> list:
+                """Chế độ ưu tiên 1080: chỉ đổi sang luồng thay thế cũng đạt 1080 (cùng chất lượng, khác codec/máy chủ), không tự
+                hạ xuống 720p; hết luồng như vậy thì luồng cuối còn lại được kiên nhẫn đầy đủ."""
+                if not (KHO_UU_TIEN_1080 and high):
+                    return luong_thay_the
+                return [a for a in luong_thay_the if (a.get("short") or 0) >= HIGH_QUALITY]
+
             def attempt_direct(patient: bool) -> dict:
                 """Tải luồng trực tiếp (hai file hình + tiếng, hoặc một file gộp sẵn). Ném lỗi nếu không tải được."""
                 title = data.get("title") or "video"
-                part_files = []
-                try:
-                    if split:   # hình và tiếng riêng: lưu thành hai file, không ghép
-                        ext = re.sub(r"[^a-z0-9]", "", (split["video"].get("ext") or "mp4").lower())[:5] or "mp4"
-                        audio_ext = re.sub(r"[^a-z0-9]", "", (split["audio"].get("ext") or "m4a").lower())[:5] or "m4a"
-                        short = _safe_name(title, "video", 66)   # chừa chỗ cho hậu tố, để không bị cắt mất khi tiêu đề dài
-                        rel = _rel_for(platform, channel, f"{short} (hình)", ext, item_id)
-                        audio_rel = _rel_for(platform, channel, f"{short} (tiếng)", audio_ext, item_id)
-                    else:
-                        ext = re.sub(r"[^a-z0-9]", "", (data.get("ext") or "mp4").lower())[:5] or "mp4"
-                        audio_ext = audio_rel = None
-                        rel = _rel_for(platform, channel, title, ext, item_id)
-                    final = lib.LIBRARY_DIR / rel
-                    final.parent.mkdir(parents=True, exist_ok=True)
-                    part = final.with_name(final.name + ".part")
-                    part_files.append(part)
-                    parts.append(part)
-                    job["status"] = "downloading"
-                    job["percent"] = 0
-                    _ghi_nhat_ky(job, "Tải trực tiếp" + (" (kiên nhẫn, chờ CDN)" if patient else " (thử nhanh)"))
-                    fps = data.get("download_fps")
-                    budget = None if patient else max(DIRECT_BUDGET_MIN, DIRECT_BUDGET_FACTOR * float(data.get("duration") or 0))
-                    deadline = None if patient else time.time() + DIRECT_DEADLINE
-                    if split:
-                        alt = split.get("alternates") or {}
-                        size, used = _download_with_fallback(split["video"], alt.get("video") or [], dl, part, job, 0, 90, kw, patient, budget, deadline,
-                                                             lam_moi=lambda c: luong_moi(c, "video"))
-                        fps = used.get("fps") or fps
-                        audio_final = lib.LIBRARY_DIR / audio_rel
-                        audio_part = audio_final.with_name(audio_final.name + ".part")
-                        parts.append(audio_part)
-                        a_deadline = None if patient else time.time() + 30       # tiếng nhỏ và nhanh: cho riêng một hạn chót ngắn
-                        size += _download_with_fallback(split["audio"], alt.get("audio") or [], dl, audio_part, job, 90, 100, kw, patient, budget, a_deadline,
-                                                        lam_moi=lambda c: luong_moi(c, "audio"))[0]
-                        os.replace(audio_part, audio_final)
-                    else:
-                        main = {"url": direct, "height": data.get("download_height"), "fps": fps}
-                        size, used = _download_with_fallback(main, data.get("direct_alternates") or [], dl, part, job, 0, 100, kw, patient, budget, deadline,
-                                                         lam_moi=lambda c: luong_moi(c, "main"))
-                        fps = used.get("fps") or fps
-                    os.replace(part, final)
-                    return {"rel": rel, "ext": ext, "audio_rel": audio_rel, "audio_ext": audio_ext, "size": size, "final": final, "fps": fps}
-                except BaseException:
-                    for pf in part_files:
-                        try:
-                            pf.unlink()
-                        except OSError:
-                            pass
-                    raise
+                # file .part được giữ khi lỗi: lượt thử sau tải tiếp được; `finally` ngoài cùng dọn khi cả tác vụ hỏng/huỷ
+                if split:   # hình và tiếng riêng: lưu thành hai file, không ghép
+                    ext = re.sub(r"[^a-z0-9]", "", (split["video"].get("ext") or "mp4").lower())[:5] or "mp4"
+                    audio_ext = re.sub(r"[^a-z0-9]", "", (split["audio"].get("ext") or "m4a").lower())[:5] or "m4a"
+                    short = _safe_name(title, "video", 66)   # chừa chỗ cho hậu tố, để không bị cắt mất khi tiêu đề dài
+                    rel = _rel_for(platform, channel, f"{short} (hình)", ext, item_id)
+                    audio_rel = _rel_for(platform, channel, f"{short} (tiếng)", audio_ext, item_id)
+                else:
+                    ext = re.sub(r"[^a-z0-9]", "", (data.get("ext") or "mp4").lower())[:5] or "mp4"
+                    audio_ext = audio_rel = None
+                    rel = _rel_for(platform, channel, title, ext, item_id)
+                final = lib.LIBRARY_DIR / rel
+                final.parent.mkdir(parents=True, exist_ok=True)
+                part = final.with_name(final.name + ".part")
+                parts.append(part)
+                job["status"] = "downloading"
+                job["percent"] = 0
+                _ghi_nhat_ky(job, "Tải trực tiếp" + (" (kiên nhẫn, chờ CDN)" if patient else " (thử nhanh)"))
+                fps = data.get("download_fps")
+                budget = None if patient else max(DIRECT_BUDGET_MIN, DIRECT_BUDGET_FACTOR * float(data.get("duration") or 0))
+                deadline = None if patient else time.time() + DIRECT_DEADLINE
+                if split:
+                    alt = split.get("alternates") or {}
+                    size, used = _download_with_fallback(split["video"], chi_gan_1080(alt.get("video") or []), dl, part, job, 0, 90, kw, patient, budget, deadline,
+                                                         lam_moi=lambda c: luong_moi(c, "video"))
+                    fps = used.get("fps") or fps
+                    audio_final = lib.LIBRARY_DIR / audio_rel
+                    audio_part = audio_final.with_name(audio_final.name + ".part")
+                    parts.append(audio_part)
+                    a_deadline = None if patient else time.time() + 30       # tiếng nhỏ và nhanh: cho riêng một hạn chót ngắn
+                    size += _download_with_fallback(split["audio"], alt.get("audio") or [], dl, audio_part, job, 90, 100, kw, patient, budget, a_deadline,
+                                                    lam_moi=lambda c: luong_moi(c, "audio"))[0]
+                    os.replace(audio_part, audio_final)
+                else:
+                    main = {"url": direct, "height": data.get("download_height"), "fps": fps}
+                    size, used = _download_with_fallback(main, chi_gan_1080(data.get("direct_alternates") or []), dl, part, job, 0, 100, kw, patient, budget, deadline,
+                                                     lam_moi=lambda c: luong_moi(c, "main"))
+                    fps = used.get("fps") or fps
+                os.replace(part, final)
+                return {"rel": rel, "ext": ext, "audio_rel": audio_rel, "audio_ext": audio_ext, "size": size, "final": final, "fps": fps}
 
             def attempt_snap() -> dict | None:
                 _ghi_nhat_ky(job, "Thử tải qua snapwc")
+                for khoa in ("da_tai", "tong_byte", "toc_do", "stream"):      # số liệu của luồng trực tiếp trước đó không còn đúng
+                    job.pop(khoa, None)
                 f = _via_snapwc(url, data, job)
                 if f is None:
                     return None
@@ -758,7 +769,9 @@ def _run_job(job_id: str, url: str, platform: str, key: str, profile_id: str | N
             best = (split or {}).get("video") if split else {"short": data.get("download_height")}
             high = has_direct and _video_short(best) >= HIGH_QUALITY
             order = []
-            if has_direct and use_snap and high:
+            if has_direct and use_snap and high and KHO_UU_TIEN_1080:
+                order = [("direct", True), ("snap", None)]        # 1080 là ưu tiên của người dùng: snapwc (720p) chỉ khi tải trực tiếp hỏng hẳn
+            elif has_direct and use_snap and high:
                 order = [("direct", False), ("snap", None), ("direct", True)]
             elif has_direct and use_snap:
                 order = [("snap", None), ("direct", True)]
@@ -797,7 +810,13 @@ def _run_job(job_id: str, url: str, platform: str, key: str, profile_id: str | N
                 if isinstance(last_error, HTTPException):
                     raise last_error
                 raise last_error or RuntimeError("Không tải được video bằng cách nào.")
+            for pf in parts:          # phần dở của lượt trực tiếp đã bỏ (snapwc xong trước) không còn dùng
+                try:
+                    pf.unlink()
+                except OSError:
+                    pass
             parts.clear()
+            job.pop("_phan_do", None)
 
             final, rel, ext = got["final"], got["rel"], got["ext"]
             audio_rel, audio_ext, size = got["audio_rel"], got["audio_ext"], got["size"]
