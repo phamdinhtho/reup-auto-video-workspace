@@ -21,7 +21,7 @@ def _data(**kw):
     return base
 
 
-def _fake_download(url, headers, dest, job, lo, hi):
+def _fake_download(url, headers, dest, job, lo, hi, **kw):
     Path(dest).write_bytes(b"x" * 100)
     job["percent"] = hi
     return 100
@@ -118,6 +118,32 @@ class RunJobTest(_LibraryCase):
         self.assertEqual(analyze.call_count, 2)
         self.assertEqual(goi, ["https://cdn.example/cu.mp4", "https://cdn.example/moi.mp4"])
         self.assertEqual([p.name for p in self.root.rglob("*.part")], [])
+
+    def test_refresh_callback_returns_new_link_of_the_same_stream(self):
+        job_id, url, platform, key = self._start("https://www.bilibili.com/video/BV1xx")
+
+        def split(video, audio, alternates=None):
+            return _data(direct_url=None, split={"video": {"url": video, "width": 1080, "height": 1920, "short": 1080, "fps": 30, "ext": "mp4"},
+                                                 "audio": {"url": audio, "ext": "m4a"}, "alternates": alternates or {}},
+                         _dl={video: {"Referer": "r"}})
+
+        cu = split("https://cdn/v-cu", "https://cdn/a-cu")
+        moi = split("https://cdn/v-moi", "https://cdn/a-moi")
+        nhan = {}
+
+        def tai(u, headers, dest, job, lo, hi, **kw):
+            if u in ("https://cdn/v-cu", "https://cdn/a-moi") and "lam_moi" in kw:
+                nhan[u] = kw["lam_moi"]()                 # giả lập: link hết hạn giữa chừng, cơ chế tải xin link mới
+            return _fake_download(u, headers, dest, job, lo, hi)
+
+        with mock.patch.object(save, "phan_tich_hoac_bao_loi", side_effect=[("Bilibili", cu), ("Bilibili", moi), ("Bilibili", moi), ("Bilibili", moi)]), \
+                mock.patch.object(save, "_download_stream", side_effect=tai), \
+                mock.patch.object(save, "_fetch_thumb", return_value=False):
+            save._run_job(job_id, url, platform, key)
+        self.assertEqual(lib._jobs[job_id]["status"], "done")
+        self.assertEqual(nhan["https://cdn/v-cu"], ("https://cdn/v-moi", {"Referer": "r"}))     # đúng luồng hình giống (cùng 1080/30fps/mp4)
+        # sau lần làm mới của luồng hình, luồng tiếng đã dùng link mới; làm mới lần nữa vẫn khớp theo đuôi file
+        self.assertEqual(nhan["https://cdn/a-moi"], ("https://cdn/a-moi", None))
 
     def test_expired_link_is_reanalyzed_only_once(self):
         job_id, url, platform, key = self._start()
@@ -335,7 +361,7 @@ class RunJobTest(_LibraryCase):
         calls = []
 
         def fake(url, headers, dest, job, lo, hi, **kw):
-            calls.append(kw)
+            calls.append({k: v for k, v in kw.items() if k != "lam_moi"})      # lam_moi là hàm: chỉ so các tuỳ chọn còn lại
             return _fake_download(url, headers, dest, job, lo, hi)
 
         for platform, link, want in (("YouTube", "https://youtu.be/abc", {"connections": 4}),
@@ -385,7 +411,7 @@ class RunJobTest(_LibraryCase):
     def test_failed_download_cleans_part_files(self):
         job_id, url, platform, key = self._start()
 
-        def boom(url, headers, dest, job, lo, hi):
+        def boom(url, headers, dest, job, lo, hi, **kw):
             Path(dest).write_bytes(b"do dang")
             raise RuntimeError("đứt mạng")
 

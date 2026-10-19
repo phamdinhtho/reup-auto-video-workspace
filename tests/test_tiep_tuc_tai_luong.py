@@ -277,3 +277,100 @@ class StreamResumeTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def _make_expiring_server(files: dict, ok_requests: int = 1):
+    """Server giả có nhiều đường dẫn; đường dẫn "/cu" chỉ phục vụ `ok_requests` yêu cầu đầu rồi trả 403 (link CDN hết hạn)."""
+    state = {"count": {}, "ranges": []}
+    lock = threading.Lock()
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            with lock:
+                state["count"][self.path] = state["count"].get(self.path, 0) + 1
+                n = state["count"][self.path]
+            state["ranges"].append((self.path, self.headers.get("Range")))
+            if self.path == "/cu" and n > ok_requests:
+                self.send_response(403)
+                self.end_headers()
+                return
+            data = files[self.path]
+            m = re.match(r"bytes=(\d+)-(\d*)", self.headers.get("Range") or "")
+            a = int(m.group(1)) if m else 0
+            b = min(int(m.group(2)) if m and m.group(2) else len(data) - 1, len(data) - 1)
+            if a >= len(data):
+                self.send_response(416)
+                self.end_headers()
+                return
+            body = data[a:b + 1]
+            self.send_response(206)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Content-Range", f"bytes {a}-{b}/{len(data)}")
+            self.end_headers()
+            self.wfile.write(body)
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv, state
+
+
+class ExpiredLinkResumeTest(unittest.TestCase):
+    """Video dài: link CDN hết hạn giữa chừng thì lấy link mới và tải tiếp từ byte đã có (không tải lại từ đầu)."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.dest = Path(self._tmp.name) / "v.part"
+        self.job = {"cancel": False, "percent": 0}
+        self._patches = [mock.patch.object(luu_vao_kho, "_sleep_cancellable"),
+                         mock.patch.object(luu_vao_kho, "STREAM_CHUNK", 1024 * 1024),
+                         mock.patch.object(luu_vao_kho, "STREAM_CHUNK_MAX", 1024 * 1024)]
+        for p in self._patches:
+            p.start()
+
+    def tearDown(self):
+        for p in self._patches:
+            p.stop()
+        self._tmp.cleanup()
+
+    def _run(self, files, lam_moi):
+        srv, state = _make_expiring_server(files)
+        try:
+            goc = f"http://127.0.0.1:{srv.server_address[1]}"
+            size = luu_vao_kho._download_stream(goc + "/cu", None, self.dest, self.job, 0, 100,
+                                                lam_moi=(lambda: (goc + "/moi", None)) if lam_moi == "moi" else lam_moi)
+        finally:
+            srv.shutdown()
+            srv.server_close()
+        return size, state
+
+    def test_resumes_from_downloaded_bytes_with_the_new_link(self):
+        size, state = self._run({"/cu": DATA, "/moi": DATA}, "moi")
+        self.assertEqual(size, len(DATA))
+        self.assertEqual(self.dest.read_bytes(), DATA)
+        moi = [r for p, r in state["ranges"] if p == "/moi"]
+        self.assertTrue(moi[0].startswith(f"bytes={1024 * 1024}-"))      # tiếp từ byte 1 MiB đã tải, không phải từ 0
+
+    def test_new_link_with_different_size_restarts_from_zero(self):
+        khac = os.urandom(len(DATA) // 2)
+        size, state = self._run({"/cu": DATA, "/moi": khac}, "moi")
+        self.assertEqual(size, len(khac))
+        self.assertEqual(self.dest.read_bytes(), khac)                    # file mới đầy đủ, không lẫn dữ liệu của link cũ
+
+    def test_without_a_new_link_the_expiry_is_still_an_error(self):
+        with self.assertRaises(Exception) as ctx:
+            self._run({"/cu": DATA}, lambda: None)
+        self.assertEqual(getattr(ctx.exception, "status", None), 403)
+
+    def test_refresh_is_capped(self):
+        goi = []
+
+        def moi():
+            goi.append(1)
+            return None
+
+        with self.assertRaises(Exception):
+            self._run({"/cu": DATA}, moi)
+        self.assertEqual(len(goi), 1)                                      # lấy được None thì không thử đi thử lại vô ích

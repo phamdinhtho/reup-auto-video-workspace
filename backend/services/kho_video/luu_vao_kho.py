@@ -38,6 +38,7 @@ THUMB_MAX_BYTES = 3 * 1024 * 1024
 CRAWL_PAUSE = 1.5             # nghỉ giữa hai video (lô, crawl) để nền tảng không chặn
 PREFETCH_TTL = 300            # giây: bản phân tích làm trước cũ hơn mức này thì bỏ, phân tích lại (link CDN trong đó có thể đã hết hạn)
 LINK_HET_HAN = (401, 403, 410)   # mã HTTP cho biết link CDN đã hết hạn/không còn quyền: phân tích lại để lấy link mới
+LAM_MOI_LINK_TOI_DA = 3          # số lần làm mới link giữa chừng cho MỘT luồng (tải tiếp từ chỗ đã tải)
 _slots = threading.Semaphore(LIBRARY_PARALLEL)
 
 
@@ -176,14 +177,21 @@ def _download_parallel(url: str, headers: dict | None, dest: Path, job: dict, lo
 
 
 def _download_stream(url: str, headers: dict | None, dest: Path, job: dict, lo: int, hi: int, connections: int = 1,
-                     max_stalls: int | None = None, time_budget: float | None = None, deadline: float | None = None) -> int:
+                     max_stalls: int | None = None, time_budget: float | None = None, deadline: float | None = None,
+                     lam_moi=None) -> int:
     """Tải một URL CDN về `dest` (file .part), cập nhật job[\"percent\"] trong khoảng lo..hi; trả số byte đã tải.
 
     Tải theo từng đoạn Range (STREAM_CHUNK) và nối tiếp từ chỗ đã tải khi kết nối bị cắt giữa chừng (IncompleteRead,
     ngắt kết nối...), nên một CDN hay ngắt không làm hỏng cả video. Nguồn không hỗ trợ Range (trả 200) thì đọc trọn
     một lượt; bị cắt giữa chừng thì thử lại và bắt đầu lại từ đầu. `connections` > 1: sau đoạn đầu (đã biết tổng dung
-    lượng và nguồn có Range) phần còn lại đủ lớn được chia cho nhiều kết nối song song (_download_parallel)."""
+    lượng và nguồn có Range) phần còn lại đủ lớn được chia cho nhiều kết nối song song (_download_parallel).
+
+    `lam_moi`: hàm không tham số trả (link mới, header mới) của CHÍNH luồng này, hoặc None. Link CDN hết hạn giữa chừng
+    (401/403/410, hay gặp ở video dài) thì gọi nó rồi tải tiếp bằng Range từ byte đã tải, không bỏ phần đã có; link mới
+    trỏ tới file khác dung lượng thì bỏ phần cũ, tải lại từ đầu bằng link mới."""
     done = 0
+    so_lan_lam_moi = 0
+    tong_truoc_khi_lam_moi = 0
     parallel_from = None
     max_stalls = STREAM_STALL_RETRIES if max_stalls is None else max_stalls
     t_first, d_first = None, 0
@@ -214,6 +222,15 @@ def _download_stream(url: str, headers: dict | None, dest: Path, job: dict, lo: 
                         total = int(m.group(3))
                 else:
                     total = int(up.headers.get("Content-Length") or 0)
+                if tong_truoc_khi_lam_moi:
+                    if total and total != tong_truoc_khi_lam_moi:   # link mới trỏ tới file khác: phần đã tải không dùng được
+                        up.close()
+                        f.seek(0)
+                        f.truncate()
+                        done = 0
+                        tong_truoc_khi_lam_moi = 0
+                        continue
+                    tong_truoc_khi_lam_moi = 0
                 if total and total - done > shutil.disk_usage(dest.parent).free - STREAM_FREE_MARGIN:
                     up.close()
                     raise RuntimeError(f"Ổ đĩa không đủ chỗ trống để lưu video này (cần khoảng {total // 1048576} MB).")
@@ -249,6 +266,14 @@ def _download_stream(url: str, headers: dict | None, dest: Path, job: dict, lo: 
                 span = STREAM_CHUNK
                 if code == 416 and done:       # đã xin vượt quá cuối file: coi như đã đủ
                     break
+                if code in LINK_HET_HAN and lam_moi is not None and so_lan_lam_moi < LAM_MOI_LINK_TOI_DA:
+                    so_lan_lam_moi += 1          # link hết hạn giữa chừng: lấy link mới của đúng luồng này rồi tải tiếp từ byte đã có
+                    moi = lam_moi()
+                    if moi:
+                        url, headers = moi
+                        tong_truoc_khi_lam_moi = total
+                        print(f"Link CDN hết hạn ở {done} byte, đã lấy link mới, tải tiếp (lần {so_lan_lam_moi})")
+                        continue
                 if code in (400, 401, 403, 404, 410):   # lỗi hẳn (link hết hạn/không có quyền): thử lại vô ích
                     raise
                 if reused_stale:               # mở phiên mới và thử ngay một lần, không tính vào số lần đứng yên
@@ -332,10 +357,12 @@ class Lookahead:
 
 
 def _download_with_fallback(primary: dict, alternates: list, dl: dict, dest: Path, job: dict, lo: int, hi: int, kw: dict,
-                            last_patient: bool = True, budget: float | None = None, deadline: float | None = None) -> tuple:
+                            last_patient: bool = True, budget: float | None = None, deadline: float | None = None,
+                            lam_moi=None) -> tuple:
     """Tải luồng `primary`; đứng yên quá STREAM_SWITCH_STALLS lần thì thử lần lượt các luồng thay thế (CDN có lúc cắt hẳn
     một luồng nhưng luồng khác của cùng video vẫn nhanh). Luồng cuối cùng được kiên nhẫn đầy đủ như trước, trừ khi
-    `last_patient` là False (còn đường khác để thử, ví dụ snapwc). Trả (số byte, luồng đã dùng)."""
+    `last_patient` là False (còn đường khác để thử, ví dụ snapwc). Trả (số byte, luồng đã dùng).
+    `lam_moi(cand)`: trả (link mới, header mới) của đúng luồng `cand` khi link hết hạn giữa chừng, để tải tiếp thay vì bỏ."""
     options = [primary, *alternates]
     if not last_patient:
         options = options[:SWITCH_TRIES]            # còn đường khác (snapwc): đừng mất cả phút thử hết các luồng
@@ -348,6 +375,8 @@ def _download_with_fallback(primary: dict, alternates: list, dl: dict, dest: Pat
             extra["time_budget"] = budget
         if deadline and not (last and last_patient):
             extra["deadline"] = deadline
+        if lam_moi is not None:
+            extra["lam_moi"] = lambda cand=cand: lam_moi(cand)
         try:
             return _download_stream(cand["url"], dl.get(cand["url"]), dest, job, lo, hi, **extra), cand
         except _Cancelled:
@@ -604,17 +633,20 @@ def _run_job(job_id: str, url: str, platform: str, key: str, profile_id: str | N
                     deadline = None if patient else time.time() + DIRECT_DEADLINE
                     if split:
                         alt = split.get("alternates") or {}
-                        size, used = _download_with_fallback(split["video"], alt.get("video") or [], dl, part, job, 0, 90, kw, patient, budget, deadline)
+                        size, used = _download_with_fallback(split["video"], alt.get("video") or [], dl, part, job, 0, 90, kw, patient, budget, deadline,
+                                                             lam_moi=lambda c: luong_moi(c, "video"))
                         fps = used.get("fps") or fps
                         audio_final = lib.LIBRARY_DIR / audio_rel
                         audio_part = audio_final.with_name(audio_final.name + ".part")
                         parts.append(audio_part)
                         a_deadline = None if patient else time.time() + 30       # tiếng nhỏ và nhanh: cho riêng một hạn chót ngắn
-                        size += _download_with_fallback(split["audio"], alt.get("audio") or [], dl, audio_part, job, 90, 100, kw, patient, budget, a_deadline)[0]
+                        size += _download_with_fallback(split["audio"], alt.get("audio") or [], dl, audio_part, job, 90, 100, kw, patient, budget, a_deadline,
+                                                        lam_moi=lambda c: luong_moi(c, "audio"))[0]
                         os.replace(audio_part, audio_final)
                     else:
                         main = {"url": direct, "height": data.get("download_height"), "fps": fps}
-                        size, used = _download_with_fallback(main, data.get("direct_alternates") or [], dl, part, job, 0, 100, kw, patient, budget, deadline)
+                        size, used = _download_with_fallback(main, data.get("direct_alternates") or [], dl, part, job, 0, 100, kw, patient, budget, deadline,
+                                                         lam_moi=lambda c: luong_moi(c, "main"))
                         fps = used.get("fps") or fps
                     os.replace(part, final)
                     return {"rel": rel, "ext": ext, "audio_rel": audio_rel, "audio_ext": audio_ext, "size": size, "final": final, "fps": fps}
@@ -655,6 +687,24 @@ def _run_job(job_id: str, url: str, platform: str, key: str, profile_id: str | N
                 direct = data.get("direct_url")
                 split = None if direct else data.get("split")
                 return True
+
+            def luong_moi(cand: dict, vai_tro: str):
+                """(link mới, header mới) của đúng luồng `cand` sau khi phân tích lại (video dài: link cũ hết hạn giữa chừng),
+                hoặc None khi không tìm được luồng giống (cùng độ phân giải/đuôi file)."""
+                if not lam_moi_phan_tich():
+                    return None
+                if vai_tro == "main":
+                    ung_vien, khoa = [{"url": direct, "height": data.get("download_height")}, *(data.get("direct_alternates") or [])], ("height",)
+                elif split:
+                    alt_moi = split.get("alternates") or {}
+                    ung_vien = [split[vai_tro], *(alt_moi.get(vai_tro) or [])]
+                    khoa = ("short", "height", "fps", "ext") if vai_tro == "video" else ("ext",)
+                else:
+                    return None
+                for m in ung_vien:
+                    if m.get("url") and all(m.get(k) == cand.get(k) for k in khoa):
+                        return m["url"], dl.get(m["url"])
+                return None
 
             # Thứ tự thử. Luồng trực tiếp đạt 1080 (cạnh ngắn) cao hơn bản snapwc ẩn danh (720p) nên thử trước, kèm các luồng thay
             # thế; hỏng thì snapwc; cuối cùng mới tới luồng trực tiếp với đầy đủ kiên nhẫn. Không đạt 1080 thì snapwc trước.
