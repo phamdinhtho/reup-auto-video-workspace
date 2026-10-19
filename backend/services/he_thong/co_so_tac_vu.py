@@ -77,7 +77,7 @@ def _do_file(nguon: str) -> dict:
     """Đọc thông tin file bằng ffprobe: thời lượng, có hình/tiếng, tên codec."""
     ket_qua = subprocess.run(
         [FFPROBE, "-v", "error", "-print_format", "json", "-show_format", "-show_streams", nguon],
-        capture_output=True, text=True, timeout=60,
+        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
     )
     if ket_qua.returncode != 0:
         raise ValueError("Không đọc được file (không phải video/âm thanh hợp lệ?)")
