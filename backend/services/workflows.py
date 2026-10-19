@@ -28,7 +28,7 @@ from backend.schemas import DubJob, EditSource, WorkflowOptions
 from backend.services import library as lib
 from backend.services import library_crawl
 from backend.services import dub
-from backend.services import estimate
+from backend.services import uoc_tinh
 from backend.services import pipeline
 from backend.services import studio
 from backend.services import thumbvi
@@ -37,8 +37,8 @@ from backend.services.jobs import EDIT_DIR, EDITOR_ENABLED, FFMPEG, _edit_jobs, 
 from backend.services.profiles import PROFILE_LIST_UNSUPPORTED, _load_profiles
 from backend.services.schedule import _next_run
 from backend.services.stt import WHISPER_BIN, _detect_language, _stt_api_configured, _transcribe, _whisper_model_path
-from backend.services.store import new_id, read_json, write_json
-from backend.services.subtitles import get_subtitles
+from backend.services.luu_tru import doc_json, ghi_json, tao_ma_moi
+from backend.services.phu_de_youtube import lay_phu_de_youtube
 from backend.services import metatranscript, metaweb, webchat
 from backend.services.translate import META_TITLE_MAX, clip_text, compose_meta, guess_language, translate_texts
 
@@ -61,12 +61,12 @@ _started = False
 
 # ---------------------------------------------------------------- lưu cấu hình
 def _load() -> list:
-    data = read_json(WORKFLOWS_FILE, "file quy trình theo lịch")
+    data = doc_json(WORKFLOWS_FILE, "file quy trình theo lịch")
     return [w for w in data if isinstance(w, dict) and w.get("id")] if isinstance(data, list) else []
 
 
 def _save(wfs: list) -> None:
-    write_json(WORKFLOWS_FILE, wfs, "file quy trình theo lịch")
+    ghi_json(WORKFLOWS_FILE, wfs, "file quy trình theo lịch")
 
 
 def _clean_sources(sources) -> list:
@@ -301,7 +301,7 @@ def _transcribe_item(item_id: str, audio_path: str, lang: str | None, run: dict 
     t0 = time.time()
     try:
         found, cues = _transcribe(job, audio_path, 0.0, 100.0, lang)
-        estimate.record("asr", (lib.get_item(item_id) or {}).get("duration"), time.time() - t0)
+        uoc_tinh.ghi_lan_chay("asr", (lib.get_item(item_id) or {}).get("duration"), time.time() - t0)
     finally:
         if own:
             if run is not None:
@@ -350,7 +350,7 @@ def gather_cues(item: dict, lang_hint: str | None, run: dict | None = None, job:
     platform, url = item.get("platform") or "", item.get("url") or ""
     if platform == "YouTube" and url and not force_asr:          # phụ đề có sẵn chính xác hơn và nhanh hơn nhận dạng giọng nói
         try:
-            src = (get_subtitles(url) or {}).get("source") or {}
+            src = (lay_phu_de_youtube(url) or {}).get("source") or {}
             if src.get("cues"):
                 return src["cues"], src.get("lang"), "subtitles"
         except Exception:
@@ -545,8 +545,8 @@ def _mark_job_result(item_id: str, opts: WorkflowOptions, job: dict) -> None:
     jid = job.get("id")
     if job["status"] == "done":
         # Thời gian thật của tác vụ (dịch + đọc + dựng) để lần sau ước tính đúng
-        estimate.record("job", (lib.get_item(item_id) or {}).get("duration"), time.time() - (job.get("created") or time.time()),
-                        len(opts.langs or []) or 1)
+        uoc_tinh.ghi_lan_chay("job", (lib.get_item(item_id) or {}).get("duration"), time.time() - (job.get("created") or time.time()),
+                      len(opts.langs or []) or 1)
         _mark(item_id, opts, "success", ("translate", "voice", "render", "qc"), job_id=jid)
         edit_error = (job.get("result") or {}).get("edit_error")
         if edit_error:                                           # chỉnh sửa tự động lỗi: thành phẩm giữ bản chưa chỉnh sửa
@@ -826,7 +826,7 @@ def run_now(wf_id: str, trigger: str = "manual") -> dict:
                 return _public_run(_runs[wf_id])
             other = next((w.get("name") for w in wfs if w.get("id") == _active), "khác")
             raise HTTPException(409, f"Đang chạy quy trình «{other}», hãy chờ xong hoặc huỷ trước.")
-        run = {"id": new_id(), "status": "running", "trigger": trigger, "started_at": time.time(),
+        run = {"id": tao_ma_moi(), "status": "running", "trigger": trigger, "started_at": time.time(),
                "finished_at": None, "cancel": False, "items": [], "ok": 0, "failed": 0, "skipped": 0, "error": None,
                "stage": None, "crawl": None}
         _runs[wf_id] = run
@@ -1019,7 +1019,7 @@ def create(name: str, options: WorkflowOptions, sources: list, limit: int, sched
         wfs = _load()
         if len(wfs) >= MAX_WORKFLOWS:
             raise HTTPException(400, f"Tối đa {MAX_WORKFLOWS} quy trình theo lịch")
-        wf = {"id": new_id(), "name": name.strip()[:60], "options": opts, "sources": _clean_sources(sources),
+        wf = {"id": tao_ma_moi(), "name": name.strip()[:60], "options": opts, "sources": _clean_sources(sources),
               "limit": limit, "schedule": _apply_schedule({}, schedule), "crawl": _clean_crawl(crawl),
               "created_at": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime()), "history": []}
         wfs.append(wf)

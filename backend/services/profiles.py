@@ -12,7 +12,7 @@ import yt_dlp
 
 from backend.config import DATA_DIR
 from backend.services.platforms import ytdlp_opts, detect_platform
-from backend.services.store import read_json, write_json
+from backend.services.luu_tru import doc_json, ghi_json
 
 
 # ---------------------------------------------------------------------------
@@ -46,12 +46,12 @@ _LIST_ATTEMPTS = 3   # số lần thử cho TikTok khi trang hồ sơ không l�
 
 
 def _load_profiles() -> list:
-    data = read_json(PROFILES_FILE, "file lưu trữ profile")
+    data = doc_json(PROFILES_FILE, "file lưu trữ profile")
     return data if isinstance(data, list) else []
 
 
 def _save_profiles(profiles: list) -> None:
-    write_json(PROFILES_FILE, profiles, "file lưu trữ profile")
+    ghi_json(PROFILES_FILE, profiles, "file lưu trữ profile")
 
 
 def normalize_profile_url(url: str) -> tuple:

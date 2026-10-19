@@ -26,7 +26,7 @@ from fastapi import HTTPException
 
 from backend.config import DATA_DIR
 from backend.services.analyze import DESCRIPTION_MAX
-from backend.services.store import new_id, read_json, write_json
+from backend.services.luu_tru import doc_json, ghi_json, tao_ma_moi
 
 
 LIBRARY_ENABLED = os.environ.get("LIBRARY", "1") != "0"
@@ -102,7 +102,7 @@ def _slug(text: str, max_len: int = 100, default: str = "video") -> str:
 
 # ---------------------------------------------------------------- chỉ mục
 def _load_index() -> list:
-    data = read_json(INDEX_FILE, "chỉ mục kho")
+    data = doc_json(INDEX_FILE, "chỉ mục kho")
     items = data if isinstance(data, list) else []
     if any(i.get("filename") and not i.get("rel") for i in items):
         _migrate_legacy(items)
@@ -193,7 +193,7 @@ def _migrate_legacy(items: list) -> None:
 def _save_index(items: list) -> None:
     global _index_cache
     _index_cache = None                                   # bỏ bản chụp cũ, kể cả khi ghi dở
-    write_json(INDEX_FILE, items, "chỉ mục kho", "thư mục kho")
+    ghi_json(INDEX_FILE, items, "chỉ mục kho", "thư mục kho")
 
 
 def probe_size(path: Path) -> tuple:
@@ -752,7 +752,7 @@ def tag_profile(item_id: str, profile_id: str) -> None:
         pass                                              # chỉ là gợi ý lọc, không làm hỏng crawl
 
 
-PRODUCT_PLATFORM = "AutoReup"   # đổi từ "ClipNest" (13/10/2026); services/migrate.py chuyển dữ liệu cũ khi khởi động
+PRODUCT_PLATFORM = "AutoReup"   # đổi từ "ClipNest" (13/10/2026); services/di_chuyen_du_lieu.py chuyển dữ liệu cũ khi khởi động
 PRODUCT_GROUP = "Thành phẩm"
 
 
@@ -761,7 +761,7 @@ def add_product(src: Path, title: str, workflow: str, source_id: str, duration: 
     """Lưu video thành phẩm của một quy trình vào Kho (ClipNest / Thành phẩm: <tên quy trình>). Mục mang dấu `flow` đã xong
     và `product` nên không bao giờ bị quy trình nào lấy xử lý lại."""
     require_library()
-    item_id = new_id()
+    item_id = tao_ma_moi()
     rel = _rel_for(PRODUCT_PLATFORM, f"{PRODUCT_GROUP}: {workflow}", title or "video", "mp4", item_id)
     dest = LIBRARY_DIR / rel
     dest.parent.mkdir(parents=True, exist_ok=True)

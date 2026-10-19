@@ -96,22 +96,22 @@ class ApiRoundTripTest(unittest.TestCase):
     def test_window_is_saved_and_survives_a_toggle(self):
         import asyncio
         from pydantic import ValidationError
-        from backend.routes import workflows as routes
-        from backend.schemas import WorkflowCreate, WorkflowUpdate
-        made = asyncio.run(routes.api_workflows_create(WorkflowCreate(
+        from backend.routes import quy_trinh_theo_lich as routes
+        from backend.schemas import TaoQuyTrinh, CapNhatQuyTrinh
+        made = asyncio.run(routes.tao_quy_trinh(TaoQuyTrinh(
             name="Đêm", options={"langs": ["vi"]}, limit=3,
             schedule={"enabled": True, "mode": "daily", "at": "10:00", "window_on": True, "window_from": "22:00", "window_to": "06:00"})))
         w = made["workflows"][0]
         self.assertEqual((w["schedule"]["window_on"], w["schedule"]["window_from"], w["schedule"]["window_to"]), (True, "22:00", "06:00"))
         self.assertIn("in_window", w["schedule"])
         # Bật/tắt lịch từ danh sách chỉ gửi mode/every_hours/at/enabled: khung giờ phải còn nguyên
-        toggled = asyncio.run(routes.api_workflows_update(w["id"], WorkflowUpdate(
+        toggled = asyncio.run(routes.cap_nhat_quy_trinh(w["id"], CapNhatQuyTrinh(
             schedule={"enabled": False, "mode": "daily", "every_hours": 6, "at": "10:00"})))
         self.assertTrue(toggled["workflows"][0]["schedule"]["window_on"])
-        off = asyncio.run(routes.api_workflows_update(w["id"], WorkflowUpdate(schedule={"window_on": False})))
+        off = asyncio.run(routes.cap_nhat_quy_trinh(w["id"], CapNhatQuyTrinh(schedule={"window_on": False})))
         self.assertFalse(off["workflows"][0]["schedule"]["window_on"])
         with self.assertRaises(ValidationError):
-            WorkflowUpdate(schedule={"window_from": "99:99"})
+            CapNhatQuyTrinh(schedule={"window_from": "99:99"})
 
 
 class TickTest(unittest.TestCase):

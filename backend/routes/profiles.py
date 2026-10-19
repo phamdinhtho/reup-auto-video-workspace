@@ -8,7 +8,7 @@ from fastapi.concurrency import run_in_threadpool
 from backend.schemas import ProfileCreate
 from backend.services.platforms import detect_platform
 from backend.services.profiles import PROFILES_MAX, PROFILE_LIST_UNSUPPORTED, PROFILE_OFFSET_MAX, PROFILE_VIDEOS_MAX, _load_profiles, _profiles_lock, _save_profiles, fetch_profile_info, list_profile_videos, normalize_profile_url, resolve_video_channel
-from backend.services.store import new_id
+from backend.services.luu_tru import tao_ma_moi
 
 
 router = APIRouter()
@@ -20,13 +20,13 @@ async def api_profiles_list():
 
 
 @router.get("/api/profiles/stats")
-async def api_profiles_stats():
+async def lay_thong_ke_kenh():
     """Thống kê từng kênh (video trong Kho, chưa xử lý/lỗi, đã quét tới đâu, lần lấy cuối, có trong Lịch không).
     Chỉ đọc dữ liệu cục bộ, không gọi nền tảng."""
-    from backend.services import library as lib, profile_stats
-    if not lib.LIBRARY_ENABLED:
+    from backend.services import library as kho, thong_ke_kenh
+    if not kho.LIBRARY_ENABLED:
         return {"stats": {}}
-    return {"stats": await run_in_threadpool(profile_stats.snapshot)}
+    return {"stats": await run_in_threadpool(thong_ke_kenh.chup_thong_ke)}
 
 
 @router.post("/api/profiles")
@@ -46,7 +46,7 @@ async def api_profiles_create(req: ProfileCreate):
     if not name:
         name = url.rstrip("/").rsplit("/", 1)[-1]           # tạm lấy phần cuối của link
     profile = {
-        "id": new_id(),
+        "id": tao_ma_moi(),
         "platform": platform,
         "name": name,
         "url": url,

@@ -12,8 +12,8 @@ from backend.schemas import (
     LibraryBatch, LibraryCheck, LibraryCleanup, LibraryCrawl, LibraryEstimate, LibraryJoin, LibraryMeta, LibraryOcr, LibraryProcess, LibraryParams, LibrarySave,
     LibrarySplit, LibrarySrcLang, LibraryTranscript,
 )
-from backend.services import cleanup
-from backend.services import estimate
+from backend.services import don_kho
+from backend.services import uoc_tinh
 from backend.services import library as lib
 from backend.services import library_crawl as crawl
 from backend.services import library_save as save
@@ -23,7 +23,7 @@ from backend.services import ocr
 from backend.services import pipeline
 from backend.services import thumbvi
 from backend.services import workflows
-from backend.services import webpreview
+from backend.services import ban_xem_h264 as ban_xem
 from backend.services.platforms import detect_platform
 from backend.services.profiles import PROFILE_LIST_UNSUPPORTED, _load_profiles
 
@@ -84,24 +84,24 @@ async def api_library_join(req: LibraryJoin):
 
 
 @router.get("/api/library/cleanup")
-async def api_library_cleanup_list(unposted: bool = Query(False)):
+async def liet_ke_ung_vien_don_kho(unposted: bool = Query(False)):
     """Gợi ý dọn: video gốc đã xử lý xong, có thành phẩm (mặc định chỉ khi đã đăng) và dung lượng sẽ lấy lại được."""
     lib.require_library()
-    return await run_in_threadpool(lambda: cleanup.candidates(lib.list_items(), unposted))
+    return await run_in_threadpool(lambda: don_kho.ung_vien_de_don(lib.list_items(), unposted))
 
 
 @router.post("/api/library/cleanup")
-async def api_library_cleanup(req: LibraryCleanup):
+async def don_cac_muc_kho(req: LibraryCleanup):
     """Dọn file gốc của các mục đã chọn (giữ hồ sơ để không tải lại). Máy chủ kiểm lại từng mã còn là ứng viên."""
     lib.require_library()
-    return await run_in_threadpool(cleanup.archive, req.item_ids, req.unposted)
+    return await run_in_threadpool(don_kho.don_file_goc, req.item_ids, req.unposted)
 
 
 @router.post("/api/library/estimate")
-async def api_library_estimate(req: LibraryEstimate):
+async def uoc_tinh_thoi_gian_muc_kho(req: LibraryEstimate):
     """Ước tính thời gian xử lý các mục Kho đã chọn với `langs` ngôn ngữ (học từ các lần chạy thật trên máy này)."""
     lib.require_library()
-    return await run_in_threadpool(estimate.predict, req.item_ids, req.langs)
+    return await run_in_threadpool(uoc_tinh.uoc_tinh, req.item_ids, req.langs)
 
 
 @router.post("/api/library/check")
@@ -171,8 +171,8 @@ async def api_library_file(
     path = (lib._audio_path(item) if audio else lib._file_path(item)) if item else None
     if not item or path is None or not path.is_file():
         raise HTTPException(404, "Không tìm thấy file trong kho")
-    if web and not audio and not download:   # bản H.264 để xem khi hình gốc là HEVC/AV1 (services/webpreview.py)
-        return FileResponse(await run_in_threadpool(webpreview.ensure, path), media_type="video/mp4")
+    if web and not audio and not download:   # bản H.264 để xem khi hình gốc là HEVC/AV1 (services/ban_xem_h264.py)
+        return FileResponse(await run_in_threadpool(ban_xem.tao_ban_xem_h264, path), media_type="video/mp4")
     filename = lib.display_name(item, name, audio)
     disposition = "attachment" if download else "inline"
     ext = item.get("audio_ext") if audio else item.get("ext")

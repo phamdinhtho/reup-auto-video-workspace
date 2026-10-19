@@ -11,7 +11,7 @@ from fastapi import HTTPException
 from backend.services import library as lib
 from backend.services import metaweb
 from backend.services.jobs import EDIT_DIR, FFMPEG, _check_cancel, _new_job, _probe, _require_editor
-from backend.services.store import new_id
+from backend.services.luu_tru import tao_ma_moi
 
 MAX_MB = 400            # trên mức này không gửi (chưa thử lớn hơn 28 MB; trang có thể từ chối sớm hơn)
 MAX_SECONDS = 3600
@@ -36,7 +36,7 @@ def run(job: dict, item: dict, lang: str | None) -> dict:
     if saved and lib.cues_by(item["id"]) == "meta":        # Meta AI đã nghe video này rồi (lần chạy trước hỏng giữa chừng): dùng lại
         job["stage"], job["percent"] = "Dùng lời gốc Meta AI đã lưu", 100.0
         return {"lang": saved[0], "cues": saved[1], "by": "saved"}
-    work = EDIT_DIR / "tmp" / new_id()
+    work = EDIT_DIR / "tmp" / tao_ma_moi()
     work.mkdir(parents=True, exist_ok=True)
     try:
         job["stage"], job["percent"] = "Đang chuẩn bị video...", 2.0

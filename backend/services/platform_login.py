@@ -21,7 +21,7 @@ import time
 from fastapi import HTTPException
 
 from backend.config import DATA_DIR
-from backend.services import bilibili_browser as bb
+from backend.services import trinh_duyet_bilibili
 from backend.services import cookies as ck
 
 # nền tảng -> (trang đăng nhập, cookie chứng tỏ đã đăng nhập)
@@ -152,7 +152,7 @@ def settle(cdp, platform: str, sleep=time.sleep, seconds: int = SETTLE_SECONDS) 
 
 
 def _run(platform: str) -> None:
-    exe = bb.find_browser()
+    exe = trinh_duyet_bilibili.tim_trinh_duyet()
     profile = LOGIN_ROOT / platform.lower()
     proc = cdp = None
     try:
@@ -164,8 +164,8 @@ def _run(platform: str) -> None:
         flags = ["--no-first-run", "--no-default-browser-check", "--lang=vi", "--window-size=520,760",
                  "--remote-debugging-port=0", f"--user-data-dir={profile}", LOGINS[platform]["url"]]
         proc = subprocess.Popen([exe, *flags], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        port, path = bb._read_port(profile, proc)
-        cdp = bb._CDP(f"ws://127.0.0.1:{port}{path}")
+        port, path = trinh_duyet_bilibili._doc_cong_dieu_khien(profile, proc)
+        cdp = trinh_duyet_bilibili._KhachDevTools(f"ws://127.0.0.1:{port}{path}")
         _set("waiting", f"Hãy đăng nhập {platform} trong cửa sổ vừa mở (quét mã QR bằng ứng dụng trên điện thoại cũng được).")
         cookies = poll_until_logged_in(
             lambda: cdp.call("Storage.getCookies", timeout=10).get("cookies") or [],
@@ -220,7 +220,7 @@ def refresh(platform: str) -> dict:
     name = _pick(platform)
     if not name:
         raise HTTPException(404, "Nền tảng này chưa hỗ trợ làm mới tự động.")
-    exe = bb.find_browser()
+    exe = trinh_duyet_bilibili.tim_trinh_duyet()
     if not exe:
         raise HTTPException(503, "Không tìm thấy Edge hoặc Chrome trên máy.")
     profile = LOGIN_ROOT / name.lower()
@@ -240,8 +240,8 @@ def refresh(platform: str) -> dict:
         flags = ["--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--mute-audio",
                  "--remote-debugging-port=0", f"--user-data-dir={profile}", REFRESH_PAGES[name]]
         proc = subprocess.Popen([exe, *flags], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        port, path = bb._read_port(profile, proc)
-        cdp = bb._CDP(f"ws://127.0.0.1:{port}{path}")
+        port, path = trinh_duyet_bilibili._doc_cong_dieu_khien(profile, proc)
+        cdp = trinh_duyet_bilibili._KhachDevTools(f"ws://127.0.0.1:{port}{path}")
         time.sleep(REFRESH_SETTLE)
         cookies = cdp.call("Storage.getCookies", timeout=10).get("cookies") or []
         sid = _attach_page(cdp)
@@ -321,7 +321,7 @@ def start(platform: str) -> dict:
     name = _pick(platform)
     if not name:
         raise HTTPException(404, "Nền tảng này chưa hỗ trợ đăng nhập bằng cửa sổ riêng (hãy nhập file cookies.txt).")
-    if not bb.find_browser():
+    if not trinh_duyet_bilibili.tim_trinh_duyet():
         raise HTTPException(503, "Không tìm thấy Edge hoặc Chrome trên máy (đặt CHROME_PATH nếu cài ở chỗ khác).")
     with _lock:
         if _state["state"] == "waiting":

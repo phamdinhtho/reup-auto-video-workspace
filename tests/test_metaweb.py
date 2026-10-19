@@ -9,7 +9,7 @@ from unittest import mock
 
 from fastapi import HTTPException
 
-from backend.routes import translate as routes
+from backend.routes import quan_ly_ai as routes
 from backend.services import metaweb as mw
 from backend.services import webchat
 
@@ -126,10 +126,10 @@ class LoginTest(MetaCase):
 
 class RouteTest(MetaCase):
     def test_status_and_test_routes(self):
-        self.assertEqual(asyncio.run(routes.api_meta_status())["label"], "Meta AI")
+        self.assertEqual(asyncio.run(routes.lay_trang_thai_meta())["label"], "Meta AI")
         with mock.patch.object(mw, "check", side_effect=mw.MetaWebError("Chưa đăng nhập Meta AI")):
             with self.assertRaises(HTTPException) as cm:
-                asyncio.run(routes.api_meta_test())
+                asyncio.run(routes.kiem_tra_meta())
         self.assertEqual(cm.exception.status_code, 502)
 
     def test_profile_is_separate_from_deepseek_and_gemini(self):

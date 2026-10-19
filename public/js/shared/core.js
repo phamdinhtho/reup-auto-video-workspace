@@ -3,11 +3,11 @@
 const $ = (id) => document.getElementById(id);
 
 // Khoá lưu tạm giữa các trang
-const WF_JOB_KEY = "clipnest-wf-job";            // tác vụ quy trình đang theo dõi (flow.js, settings.js)
+const WF_JOB_KEY = "clipnest-wf-job"; // tác vụ quy trình đang theo dõi (flow.js, settings.js)
 const FLOW_QUEUE_KEY = "clipnest-flow-queue"; // mã các mục trong Kho chuyển sang trang Quy trình để xử lý hàng loạt (sessionStorage)
 const EDIT_HANDOFF_KEY = "clipnest-edit-source"; // kết quả lấy thông tin chuyển từ trang Tải video sang Chỉnh sửa (sessionStorage)
 
-let lastAnalysis = null;   // kết quả lấy thông tin gần nhất (trang Tải video), nạp lại ở trang Chỉnh sửa
+let lastAnalysis = null; // kết quả lấy thông tin gần nhất (trang Tải video), nạp lại ở trang Chỉnh sửa
 
 const PLATFORMS = {
   YouTube: ["youtube.com", "youtu.be"],
@@ -20,7 +20,11 @@ const PLATFORMS = {
 
 function detectPlatform(value) {
   let u;
-  try { u = new URL(value); } catch { return null; }
+  try {
+    u = new URL(value);
+  } catch {
+    return null;
+  }
   if (!["http:", "https:"].includes(u.protocol)) return null;
   const host = u.hostname.toLowerCase();
   for (const [name, domains] of Object.entries(PLATFORMS)) {
@@ -41,7 +45,9 @@ function formatDuration(sec) {
 
 // "1080p · 60 fps"; bỏ phần nào không rõ (cả hai không rõ thì rỗng)
 function qualityLabel(height, fps) {
-  return [height ? height + "p" : "", fps ? fps + " fps" : ""].filter(Boolean).join(" · ");
+  return [height ? height + "p" : "", fps ? fps + " fps" : ""]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 // Dòng mô tả kết quả /api/analyze hoặc /api/quality: bản cao nhất của video, bản sẽ tải và ghi chú khi vượt mức fps đã đặt
@@ -51,7 +57,10 @@ function qualityText(d) {
   const bits = [];
   if (top) bits.push(`Cao nhất ${top}`);
   if (got) bits.push(`sẽ tải ${got}`);
-  if (d.fps_over) bits.push(`vượt mức tối đa ${d.fps_limit} fps đã đặt (không có bản thấp hơn)`);
+  if (d.fps_over)
+    bits.push(
+      `vượt mức tối đa ${d.fps_limit} fps đã đặt (không có bản thấp hơn)`,
+    );
   return bits.join(" · ") || "Không rõ độ phân giải";
 }
 
@@ -60,18 +69,27 @@ function toast(msg) {
   const t = $("toast");
   t.textContent = msg;
   // Popover nằm ở lớp trên cùng nên vẫn thấy khi đang mở hộp thoại (showModal)
-  try { if (!t.matches(":popover-open")) t.showPopover(); } catch {}
+  try {
+    if (!t.matches(":popover-open")) t.showPopover();
+  } catch {}
   t.classList.add("show");
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => {
     t.classList.remove("show");
-    setTimeout(() => { try { if (!t.classList.contains("show")) t.hidePopover(); } catch {} }, 300);
+    setTimeout(() => {
+      try {
+        if (!t.classList.contains("show")) t.hidePopover();
+      } catch {}
+    }, 300);
   }, 2000);
 }
 
 // Hộp thoại xác nhận của app (thay confirm() của trình duyệt: cùng giao diện, không chặn luồng). Trả Promise<boolean>.
 // message: chữ thường (xuống dòng bằng \n); danger: nút đồng ý tô đỏ và con trỏ nằm sẵn ở nút huỷ để lỡ bấm Enter không xoá nhầm.
-function confirmDialog(message, { title = "Xác nhận", ok = "Đồng ý", cancel = "Huỷ", danger = false } = {}) {
+function confirmDialog(
+  message,
+  { title = "Xác nhận", ok = "Đồng ý", cancel = "Huỷ", danger = false } = {},
+) {
   return new Promise((resolve) => {
     const dlg = document.createElement("dialog");
     dlg.className = "confirm-dlg";
@@ -103,10 +121,18 @@ function confirmDialog(message, { title = "Xác nhận", ok = "Đồng ý", canc
     inner.appendChild(acts);
     dlg.appendChild(inner);
     let result = false;
-    yes.addEventListener("click", () => { result = true; dlg.close(); });
+    yes.addEventListener("click", () => {
+      result = true;
+      dlg.close();
+    });
     no.addEventListener("click", () => dlg.close());
-    dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg.close(); });      // bấm ra ngoài hộp = huỷ
-    dlg.addEventListener("close", () => { dlg.remove(); resolve(result); });           // Esc cũng về đây với result = false
+    dlg.addEventListener("click", (e) => {
+      if (e.target === dlg) dlg.close();
+    }); // bấm ra ngoài hộp = huỷ
+    dlg.addEventListener("close", () => {
+      dlg.remove();
+      resolve(result);
+    }); // Esc cũng về đây với result = false
     document.body.appendChild(dlg);
     dlg.showModal();
     (danger ? no : yes).focus();
@@ -114,30 +140,55 @@ function confirmDialog(message, { title = "Xác nhận", ok = "Đồng ý", canc
 }
 
 // Hình đen mà vẫn có tiếng nghĩa là trình duyệt không giải mã được luồng hình (HEVC/AV1 của Bilibili...). Lúc đó chuyển
-// sang bản H.264 do server dựng khi cần (thêm web=1, xem backend/services/webpreview.py). Chỉ áp cho link /api của server.
+// sang bản H.264 do server dựng khi cần (thêm web=1, xem backend/services/ban_xem_h264.py). Chỉ áp cho link /api của server.
 function webSafeVideo(video) {
   video.addEventListener("loadedmetadata", () => {
     const src = video.currentSrc || "";
-    if (video.videoWidth > 0 || !src || src.startsWith("blob:") || /[?&]web=1(&|$)/.test(src)) return;
+    if (
+      video.videoWidth > 0 ||
+      !src ||
+      src.startsWith("blob:") ||
+      /[?&]web=1(&|$)/.test(src)
+    )
+      return;
     let u;
-    try { u = new URL(src, location.href); } catch { return; }
+    try {
+      u = new URL(src, location.href);
+    } catch {
+      return;
+    }
     if (u.origin !== location.origin || !u.pathname.startsWith("/api/")) return;
     u.searchParams.set("web", "1");
-    toast("Trình duyệt chưa phát được định dạng hình của video này, đang tạo bản xem thử tương thích (có thể mất vài chục giây)...");
+    toast(
+      "Trình duyệt chưa phát được định dạng hình của video này, đang tạo bản xem thử tương thích (có thể mất vài chục giây)...",
+    );
     const t = video.currentTime;
     const playing = !video.paused;
     video.src = u.pathname + u.search;
-    video.addEventListener("loadedmetadata", () => {
-      try { video.currentTime = t; } catch {}
-      if (playing) video.play().catch(() => {});
-    }, { once: true });
+    video.addEventListener(
+      "loadedmetadata",
+      () => {
+        try {
+          video.currentTime = t;
+        } catch {}
+        if (playing) video.play().catch(() => {});
+      },
+      { once: true },
+    );
     video.load();
   });
 }
 
 // Nhóm thành phẩm của Kho: tên mới "AutoReup"; "ClipNest" là tên cũ (server tự chuyển khi khởi động, vẫn nhận để an toàn)
 const PRODUCT_PLATFORMS = ["AutoReup", "ClipNest"];
-const PLATFORM_KEYS = ["youtube", "tiktok", "facebook", "douyin", "bilibili", "kuaishou"];
+const PLATFORM_KEYS = [
+  "youtube",
+  "tiktok",
+  "facebook",
+  "douyin",
+  "bilibili",
+  "kuaishou",
+];
 
 // Biểu tượng nền tảng lấy từ icons.svg; tên lạ thì không có biểu tượng
 function logoEl(platform) {
@@ -169,23 +220,50 @@ function setTheme(platform) {
   else delete $("main-card").dataset.platform;
 }
 
-const PLATFORM_LABELS = { youtube: "YouTube", tiktok: "TikTok", facebook: "Facebook", douyin: "Douyin", bilibili: "Bilibili", kuaishou: "Kuaishou" };
+const PLATFORM_LABELS = {
+  youtube: "YouTube",
+  tiktok: "TikTok",
+  facebook: "Facebook",
+  douyin: "Douyin",
+  bilibili: "Bilibili",
+  kuaishou: "Kuaishou",
+};
 
 // Phụ đề dùng chung giữa khung chi tiết video và trình chỉnh sửa
-const subsCache = new Map();   // id video → dữ liệu phụ đề (kèm bản dịch máy nếu đã dịch)
+const subsCache = new Map(); // id video → dữ liệu phụ đề (kèm bản dịch máy nếu đã dịch)
 const SUB_TRANSLATE_MAX = 300; // số dòng dịch tối đa mỗi video
-const LANG_NAMES = { en: "tiếng Anh", vi: "tiếng Việt", zh: "tiếng Trung", ja: "tiếng Nhật", ko: "tiếng Hàn", fr: "tiếng Pháp", de: "tiếng Đức", es: "tiếng Tây Ban Nha", ru: "tiếng Nga", th: "tiếng Thái", id: "tiếng Indonesia", it: "tiếng Ý", tr: "tiếng Thổ Nhĩ Kỳ", ar: "tiếng Ả Rập", hi: "tiếng Hindi" };
-const langName = (code) => LANG_NAMES[(code || "").split("-")[0]] || code || "không rõ";
+const LANG_NAMES = {
+  en: "tiếng Anh",
+  vi: "tiếng Việt",
+  zh: "tiếng Trung",
+  ja: "tiếng Nhật",
+  ko: "tiếng Hàn",
+  fr: "tiếng Pháp",
+  de: "tiếng Đức",
+  es: "tiếng Tây Ban Nha",
+  ru: "tiếng Nga",
+  th: "tiếng Thái",
+  id: "tiếng Indonesia",
+  it: "tiếng Ý",
+  tr: "tiếng Thổ Nhĩ Kỳ",
+  ar: "tiếng Ả Rập",
+  hi: "tiếng Hindi",
+};
+const langName = (code) =>
+  LANG_NAMES[(code || "").split("-")[0]] || code || "không rõ";
 
 // "[TRUYỆN AUDIO FULL] TÔI BỊ SA THẢI" → "truyen_audio_full_toi_bi_sa_thai" (bỏ dấu, chữ thường, gạch dưới)
 function slugify(text, max = 120) {
   return (text || "")
-    .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
-    .replace(/đ/g, "d").replace(/Đ/g, "D")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d")
+    .replace(/Đ/g, "D")
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "_")
     .replace(/^_+|_+$/g, "")
-    .slice(0, max).replace(/_+$/g, "");
+    .slice(0, max)
+    .replace(/_+$/g, "");
 }
 
 // Tên file từ tiêu đề; tiêu đề không phải tiếng Việt thì dịch sang tiếng Việt trước
@@ -193,14 +271,18 @@ async function makeFileName(title) {
   let vi = title || "";
   try {
     const [t] = await translateTexts([vi]);
-    if (t && !t.error && t.text && (t.src || "").slice(0, 2) !== "vi") vi = t.text;
+    if (t && !t.error && t.text && (t.src || "").slice(0, 2) !== "vi")
+      vi = t.text;
   } catch {}
   return slugify(vi) || "video";
 }
 
 // Thanh tiến trình: có phần trăm thì chạy theo phần trăm, chưa biết thì chạy liên tục kèm số giây đã chờ.
 // Chỉ lần start() mới nhất được điều khiển thanh; các lần cũ bị bỏ qua.
-const fmtSecs = (s) => (s < 60 ? `${s}s` : `${Math.floor(s / 60)}p${String(s % 60).padStart(2, "0")}s`);
+const fmtSecs = (s) =>
+  s < 60
+    ? `${s}s`
+    : `${Math.floor(s / 60)}p${String(s % 60).padStart(2, "0")}s`;
 function createProgress(bar) {
   const fill = bar.querySelector(".pbar-fill");
   const label = bar.querySelector(".pbar-label");
@@ -208,12 +290,20 @@ function createProgress(bar) {
   let timer = null;
   return {
     start(text) {
-      const h = { id: ++current, label: text, t0: Date.now(), pct: null, tp: 0, p0: 0 };
+      const h = {
+        id: ++current,
+        label: text,
+        t0: Date.now(),
+        pct: null,
+        tp: 0,
+        p0: 0,
+      };
       const paint = () => {
         const s = Math.floor((Date.now() - h.t0) / 1000);
         let extra = s >= 2 ? `${fmtSecs(s)}` : "";
-        const sp = (Date.now() - h.tp) / 1000;               // thời gian kể từ khi bắt đầu có phần trăm
-        if (h.tp && h.pct - h.p0 >= 3 && h.pct < 100 && sp >= 4) extra += `, còn khoảng ${fmtSecs(Math.max(1, Math.round(sp * (100 - h.pct) / (h.pct - h.p0))))}`;
+        const sp = (Date.now() - h.tp) / 1000; // thời gian kể từ khi bắt đầu có phần trăm
+        if (h.tp && h.pct - h.p0 >= 3 && h.pct < 100 && sp >= 4)
+          extra += `, còn khoảng ${fmtSecs(Math.max(1, Math.round((sp * (100 - h.pct)) / (h.pct - h.p0))))}`;
         label.textContent = h.label + (extra ? ` (${extra})` : "");
       };
       clearInterval(timer);
@@ -229,7 +319,10 @@ function createProgress(bar) {
           if (!live()) return;
           h.label = t;
           if (pct == null) h.tp = 0;
-          else if (!h.tp || pct < h.pct) { h.tp = Date.now(); h.p0 = pct; }      // bắt đầu (hoặc làm lại) đo tốc độ
+          else if (!h.tp || pct < h.pct) {
+            h.tp = Date.now();
+            h.p0 = pct;
+          } // bắt đầu (hoặc làm lại) đo tốc độ
           h.pct = pct;
           if (pct == null) {
             fill.classList.add("indeterminate");
@@ -248,9 +341,12 @@ function createProgress(bar) {
           fill.style.width = "100%";
           const total = Math.round((Date.now() - h.t0) / 1000);
           label.textContent = total >= 2 ? `${text} (${fmtSecs(total)})` : text;
-          setTimeout(() => { if (live()) bar.hidden = true; }, 700);
+          setTimeout(() => {
+            if (live()) bar.hidden = true;
+          }, 700);
         },
-        fail() {                      // lỗi: ẩn ngay, thông báo lỗi do nơi gọi hiển thị
+        fail() {
+          // lỗi: ẩn ngay, thông báo lỗi do nơi gọi hiển thị
           if (!live()) return;
           clearInterval(timer);
           bar.hidden = true;
@@ -264,9 +360,13 @@ const mainProgress = createProgress($("pbar"));
 // Nút đổi giao diện sáng/tối ở thanh bên
 $("theme-btn").addEventListener("click", () => {
   const root = document.documentElement;
-  const dark = root.dataset.theme ? root.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+  const dark = root.dataset.theme
+    ? root.dataset.theme === "dark"
+    : matchMedia("(prefers-color-scheme: dark)").matches;
   root.dataset.theme = dark ? "light" : "dark";
-  try { localStorage.setItem("clipnest-theme", root.dataset.theme); } catch {}
+  try {
+    localStorage.setItem("clipnest-theme", root.dataset.theme);
+  } catch {}
 });
 
 // Nút có biểu tượng (symbol ui-* trong img/icons.svg) và chữ nằm trong <span> để đổi nhãn
@@ -314,14 +414,30 @@ function iconEl(icon, cls) {
 }
 
 // Huy hiệu trạng thái có biểu tượng: state là none | running | paused | done | error (khớp .flow-badge[data-state])
-const STATE_ICONS = { none: "ui-clock", running: "ui-refresh", paused: "ui-pause-circle", done: "ui-check", error: "ui-alert" };
+const STATE_ICONS = {
+  none: "ui-clock",
+  running: "ui-refresh",
+  paused: "ui-pause-circle",
+  done: "ui-check",
+  error: "ui-alert",
+};
 function stateBadge(state, text, cls) {
   const b = document.createElement("span");
   b.className = "flow-badge" + (cls ? " " + cls : "");
   b.dataset.state = state;
-  b.append(iconEl(STATE_ICONS[state] || "ui-clock", "badge-ico"), document.createTextNode(text));
+  b.append(
+    iconEl(STATE_ICONS[state] || "ui-clock", "badge-ico"),
+    document.createTextNode(text),
+  );
   return b;
 }
 
 // Dung lượng dễ đọc (KB/MB/GB)
-const fmtBytes = (n) => n <= 0 ? "0 KB" : n >= 1e9 ? (n / 1e9).toFixed(1) + " GB" : n >= 1e6 ? Math.round(n / 1e6) + " MB" : Math.max(1, Math.round(n / 1e3)) + " KB";
+const fmtBytes = (n) =>
+  n <= 0
+    ? "0 KB"
+    : n >= 1e9
+      ? (n / 1e9).toFixed(1) + " GB"
+      : n >= 1e6
+        ? Math.round(n / 1e6) + " MB"
+        : Math.max(1, Math.round(n / 1e3)) + " KB";

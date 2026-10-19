@@ -18,7 +18,7 @@ from backend.services import library as lib
 from backend.services import library_crawl
 from backend.services.platforms import detect_platform
 from backend.services.profiles import PROFILE_LIST_UNSUPPORTED, _load_profiles
-from backend.services.store import new_id, read_json, write_json
+from backend.services.luu_tru import doc_json, ghi_json, tao_ma_moi
 
 
 SCHEDULE_FILE = Path(os.environ.get("SCHEDULE_FILE") or DATA_DIR / "schedule.json")
@@ -39,7 +39,7 @@ def _default_state() -> dict:
 
 
 def _load_state() -> dict:
-    data = read_json(SCHEDULE_FILE, "file lịch")
+    data = doc_json(SCHEDULE_FILE, "file lịch")
     base = _default_state()
     if isinstance(data, dict):
         base["auto"].update({k: v for k, v in (data.get("auto") or {}).items() if k in base["auto"]})
@@ -51,7 +51,7 @@ def _load_state() -> dict:
 
 
 def _save_state(state: dict) -> None:
-    write_json(SCHEDULE_FILE, state, "file lịch")
+    ghi_json(SCHEDULE_FILE, state, "file lịch")
 
 
 # ---------------------------------------------------------------- kênh trong lịch
@@ -192,7 +192,7 @@ def run_now(trigger: str = "manual") -> dict:
         if not picked:
             raise HTTPException(422, "Chưa có kênh nào được bật trong lịch. Hãy lưu kênh ở tab Kênh đã lưu rồi bật ở đây.")
         _current = routine = {
-            "id": new_id(), "status": "running", "trigger": trigger, "started_at": time.time(),
+            "id": tao_ma_moi(), "status": "running", "trigger": trigger, "started_at": time.time(),
             "finished_at": None, "cancel": False, "saved": 0, "skipped": 0, "failed": 0, "error": None,
             "items": [{"profile_id": p["id"], "name": p.get("name") or "", "platform": p["platform"], "limit": limit,
                        "status": "queued", "total": 0, "done": 0, "saved": 0, "skipped": 0, "failed": 0,

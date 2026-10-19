@@ -17,9 +17,9 @@ from backend.services.detect import detect_regions
 from backend.services.dub import srt_locale
 from backend.services.editor import EDIT_IMAGE_EXTS, EDIT_UPLOAD_EXTS, EDIT_UPLOAD_MAX, _build_compose, _build_ffmpeg, _run_edit_job, edit_params
 from backend.services import burnsub
-from backend.services import webpreview
+from backend.services import ban_xem_h264 as ban_xem
 from backend.services.jobs import EDITOR_ENABLED, EDIT_DIR, _edit_cleanup, _edit_jobs, _edit_lock, _edit_uploads, _can_burn, _ffmpeg_filters, _probe, _require_editor, _resolve_source, _upload_from_file, _write_srt
-from backend.services.store import new_id
+from backend.services.luu_tru import tao_ma_moi
 
 
 router = APIRouter()
@@ -293,7 +293,7 @@ async def api_edit_job_as_source(jid: str):
 
 @router.get("/api/edit/jobs/{jid}/file")
 async def api_edit_file(jid: str, web: int = Query(0, ge=0, le=1)):
-    """web=1: bản H.264 để xem trong trình duyệt khi hình gốc là HEVC/AV1 (xem services/webpreview.py)."""
+    """web=1: bản H.264 để xem trong trình duyệt khi hình gốc là HEVC/AV1 (xem services/ban_xem_h264.py)."""
     job = _edit_jobs.get(jid)
     if not job or job["status"] != "done":
         raise HTTPException(404, "File chưa sẵn sàng hoặc đã hết hạn")
@@ -301,7 +301,7 @@ async def api_edit_file(jid: str, web: int = Query(0, ge=0, le=1)):
     if not path.exists():
         raise HTTPException(404, "File đã bị xoá")
     if web:
-        return FileResponse(await run_in_threadpool(webpreview.ensure, path))
+        return FileResponse(await run_in_threadpool(ban_xem.tao_ban_xem_h264, path))
     return FileResponse(path, filename=job["name"])
 
 

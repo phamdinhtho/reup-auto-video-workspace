@@ -14,7 +14,7 @@ from fastapi import HTTPException
 
 from backend.services import library as lib
 from backend.services.jobs import FFMPEG, _edit_slots, _probe, _require_editor
-from backend.services.store import new_id
+from backend.services.luu_tru import tao_ma_moi
 
 
 SPLIT_MAX_PARTS = 20
@@ -47,7 +47,7 @@ def _clip(item_id: str) -> dict:
 
 
 def _new_media_job(title: str, key: str) -> tuple:
-    job_id = new_id()
+    job_id = tao_ma_moi()
     job = {"status": "queued", "percent": 0, "url": "", "key": key, "platform": OUT_PLATFORM, "title": title,
            "item": None, "error": None, "cancel": False, "created": time.time()}
     with lib._jobs_lock:

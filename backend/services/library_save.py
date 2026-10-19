@@ -30,7 +30,7 @@ from backend.services.library import (
 )
 from backend.services import snapwc
 from backend.services.platforms import detect_platform
-from backend.services.store import new_id
+from backend.services.luu_tru import tao_ma_moi
 
 
 LIBRARY_PARALLEL = 2          # số video lưu cùng lúc
@@ -415,7 +415,7 @@ def _run_link_job(job_id: str, url: str, platform: str, key: str, profile_id: st
             channel = _clean_text(meta.get("channel"), 120)
             job["title"] = title
             job["status"] = "downloading"
-            item_id = new_id()
+            item_id = tao_ma_moi()
             rel = _rel_for(platform, channel, title, "mp4", item_id)
             final = lib.LIBRARY_DIR / rel
             final.parent.mkdir(parents=True, exist_ok=True)
@@ -483,7 +483,7 @@ def _run_cdn_job(job_id: str, url: str, key: str, profile_id: str | None = None)
             title = job.get("title_hint") or f"Bilibili {vid}"
             job["title"] = title
             job["status"] = "downloading"
-            item_id = new_id()
+            item_id = tao_ma_moi()
             rel = _rel_for("Bilibili", CDN_CHANNEL, title, "mp4", item_id)
             final = lib.LIBRARY_DIR / rel
             final.parent.mkdir(parents=True, exist_ok=True)
@@ -565,7 +565,7 @@ def _run_job(job_id: str, url: str, platform: str, key: str, profile_id: str | N
                 raise HTTPException(422, "Video này không có luồng tải trực tiếp nên chưa lưu vào kho được.")
             job["title"] = data.get("title")
             dl = data.get("_dl") or {}
-            item_id = new_id()
+            item_id = tao_ma_moi()
             conns = 1 if platform in PARALLEL_NEVER else LIBRARY_CONNECTIONS
             kw = {"connections": conns} if conns > 1 else {}
             channel = data.get("channel") or ""
@@ -784,7 +784,7 @@ def _new_job(url: str, platform: str, key: str, title: str = "", extra: dict | N
         for jid, j in _jobs.items():
             if j["key"] == key and j["status"] in ACTIVE_STATUSES:
                 return jid, True
-        job_id = new_id()
+        job_id = tao_ma_moi()
         _jobs[job_id] = {
             "status": "queued", "percent": 0, "url": url, "key": key, "platform": platform,
             "title": None, "item": None, "error": None, "cancel": False, "created": time.time(),

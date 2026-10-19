@@ -26,8 +26,8 @@ import time
 from urllib.parse import parse_qs, urlparse
 
 from backend.config import DATA_DIR
-from backend.services import bilibili_browser as bb
-from backend.services.store import new_id, read_json, write_json
+from backend.services import trinh_duyet_bilibili
+from backend.services.luu_tru import doc_json, ghi_json, tao_ma_moi
 
 PAGE_URL = "https://snapwc.com/vi/bilibili"
 ENV_ENABLED = os.environ.get("SNAPWC", "1") != "0"
@@ -66,7 +66,7 @@ class SnapError(RuntimeError):
 # ---------------------------------------------------------------- cấu hình
 def _config() -> dict:
     try:
-        data = read_json(CONFIG_FILE, "cấu hình snapwc")
+        data = doc_json(CONFIG_FILE, "cấu hình snapwc")
     except Exception:
         data = None
     return data if isinstance(data, dict) else {}
@@ -78,13 +78,13 @@ def enabled() -> bool:
 
 def available() -> bool:
     """Bật, có trình duyệt, và không đang nghỉ vì hỏng liên tiếp."""
-    return enabled() and bb.find_browser() is not None and time.time() >= _state["cooldown_until"]
+    return enabled() and trinh_duyet_bilibili.tim_trinh_duyet() is not None and time.time() >= _state["cooldown_until"]
 
 
 def set_enabled(on: bool) -> dict:
     cfg = _config()
     cfg["enabled"] = bool(on)
-    write_json(CONFIG_FILE, cfg, "cấu hình snapwc", "thư mục dữ liệu")
+    ghi_json(CONFIG_FILE, cfg, "cấu hình snapwc", "thư mục dữ liệu")
     if not on:
         _state["fails"], _state["cooldown_until"] = 0, 0.0
     return status()
@@ -93,7 +93,7 @@ def set_enabled(on: bool) -> dict:
 def status() -> dict:
     left = max(0, int(_state["cooldown_until"] - time.time()))
     return {
-        "enabled": enabled(), "env_enabled": ENV_ENABLED, "browser": bb.find_browser() is not None,
+        "enabled": enabled(), "env_enabled": ENV_ENABLED, "browser": trinh_duyet_bilibili.tim_trinh_duyet() is not None,
         "cooldown_seconds": left, "last_error": _state["last_error"] or None,
         "last_ok_at": _state["last_ok_at"] or None,
     }
@@ -225,7 +225,7 @@ def _reap_idle() -> None:
 
 
 def _launch():
-    exe = bb.find_browser()
+    exe = trinh_duyet_bilibili.tim_trinh_duyet()
     if not exe:
         raise SnapError("Không tìm thấy Edge hoặc Chrome trên máy (đặt CHROME_PATH).", "browser")
     PROFILE_DIR.mkdir(parents=True, exist_ok=True)
@@ -242,8 +242,8 @@ def _launch():
                   "--disable-background-timer-throttling"]
     proc = subprocess.Popen([exe, *flags, "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
-        port, path = bb._read_port(PROFILE_DIR, proc)
-        return proc, bb._CDP(f"ws://127.0.0.1:{port}{path}")
+        port, path = trinh_duyet_bilibili._doc_cong_dieu_khien(PROFILE_DIR, proc)
+        return proc, trinh_duyet_bilibili._KhachDevTools(f"ws://127.0.0.1:{port}{path}")
     except Exception as e:
         try:
             proc.kill()
@@ -407,7 +407,7 @@ def fetch(url: str, job: dict | None = None, expected_duration: float | None = N
     link = canonical_url(url)
     if not enabled():
         raise SnapError("snapwc đang tắt", "invalid")
-    out_dir = DL_ROOT / new_id()
+    out_dir = DL_ROOT / tao_ma_moi()
     out_dir.mkdir(parents=True, exist_ok=True)
     try:
         with _lock:

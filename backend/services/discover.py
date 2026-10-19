@@ -15,7 +15,7 @@ from yt_dlp.networking import Request
 
 from backend.config import BILIBILI_UA, DATA_DIR
 from backend.services.platforms import ytdlp_opts
-from backend.services.store import write_json
+from backend.services.luu_tru import ghi_json
 
 
 # Khám phá video: mã bộ lọc của YouTube (tham số sp trong URL kết quả tìm kiếm)
@@ -110,7 +110,7 @@ def discover_youtube(query: str, sort: str, period: str, limit: int, region: str
 #   2. dùng lại mã thiết bị ẩn danh (buvid), cũng nhớ qua lần khởi động lại;
 #   3. ngừng gọi một lúc sau khi bị chặn, nghỉ lâu dần nếu bị chặn liên tiếp (10 phút, 20, 40... tối đa 2 giờ);
 #   4. giãn cách các yêu cầu (BILIBILI_MIN_GAP);
-#   5. bị 412 khi gọi trực tiếp thì thử một lần qua trình duyệt thật (bilibili_browser.py), có nghỉ giữa các lần thử.
+#   5. bị 412 khi gọi trực tiếp thì thử một lần qua trình duyệt thật (trinh_duyet_bilibili.py), có nghỉ giữa các lần thử.
 # Đã đo (13/10/2026): giả lập vân tay TLS Chrome bằng curl_cffi bị 412 ở đúng endpoint danh sách kênh trong khi
 # yêu cầu urllib thường lại qua, nên không dùng cách đó; trình duyệt thật mới là đường dự phòng đáng tin.
 BILIBILI_CACHE_TTL = 300     # giây: kết quả tìm kiếm (Khám phá)
@@ -206,9 +206,9 @@ def _bili_space_out() -> None:
 
 def _bilibili_via_browser(url: str):
     """Thử một lần qua trình duyệt thật khi gọi trực tiếp bị 412. Trả `data` nếu được, không thì None."""
-    from backend.services import bilibili_browser
+    from backend.services import trinh_duyet_bilibili
 
-    if not bilibili_browser.available():
+    if not trinh_duyet_bilibili.co_trinh_duyet():
         return None
     now = time.time()
     if now - _bili_state["browser_at"] < BILIBILI_BROWSER_COOLDOWN:
@@ -216,7 +216,7 @@ def _bilibili_via_browser(url: str):
     _bili_state["browser_at"] = now
     print("Bilibili trả 412: thử một lần qua trình duyệt thật...")
     try:
-        data = bilibili_browser.fetch_json(url)
+        data = trinh_duyet_bilibili.goi_api_trong_trinh_duyet(url)
     except Exception as e:
         print(f"Bilibili: trình duyệt thật không qua được ({e})")
         return None

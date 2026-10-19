@@ -23,7 +23,7 @@ from backend.services import vieneu
 from fastapi import HTTPException
 
 from backend.services.jobs import EDIT_DIR, FFMPEG, _check_cancel, _edit_jobs, _edit_lock, _edit_uploads, _new_job, _purge_job, _require_editor, _resolve_source, _save_job, _ffmpeg_filters, _ffmpeg_in, _probe, _run_proc, _srt_time
-from backend.services.store import new_id
+from backend.services.luu_tru import tao_ma_moi
 from backend.services.stt import WHISPER_BIN, _stt_api_configured, _transcribe, _whisper_model_path
 from backend.services import webchat
 from backend.services.translate import current_engine, engine_name, shorten_texts, translate_texts

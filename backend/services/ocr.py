@@ -20,7 +20,7 @@ from fastapi import HTTPException
 from backend.services import library as lib
 from backend.services import webchat
 from backend.services.jobs import EDIT_DIR, FFMPEG, _check_cancel, _new_job, _probe, _require_editor, _run_proc
-from backend.services.store import new_id
+from backend.services.luu_tru import tao_ma_moi
 
 OCR_STEP = 1.0                 # giây giữa hai khung hình lấy mẫu (video dài thì tự giãn ra, xem MAX_FRAMES)
 MAX_FRAMES = 1200              # ~20 phút ở 1 khung/giây
@@ -164,7 +164,7 @@ def run_ocr(job: dict, item: dict, position: str, lang: str | None) -> dict:
     info = _probe(video)
     duration = float(info.get("duration") or item.get("duration") or 0)
     step = max(OCR_STEP, duration / MAX_FRAMES) if duration else OCR_STEP
-    work = EDIT_DIR / "tmp" / new_id()
+    work = EDIT_DIR / "tmp" / tao_ma_moi()
     work.mkdir(parents=True, exist_ok=True)
     try:
         job["stage"], job["percent"] = "Đang lấy khung hình có phụ đề...", 3.0

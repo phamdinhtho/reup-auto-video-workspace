@@ -16,7 +16,7 @@ from yt_dlp.networking import Request
 
 from backend.config import BILIBILI_UA, DATA_DIR
 from backend.services import webchat
-from backend.services.store import write_private
+from backend.services.luu_tru import ghi_rieng_tu
 
 
 # Dịch. Mặc định dùng endpoint công khai (không chính thức) của Google Translate, không cần key.
@@ -186,7 +186,7 @@ def _save_store(store: dict) -> None:
     try:
         AI_FILE.parent.mkdir(parents=True, exist_ok=True)
         tmp = AI_FILE.with_name(AI_FILE.name + ".tmp")
-        write_private(tmp, json.dumps({
+        ghi_rieng_tu(tmp, json.dumps({
             "version": 2, "active": store["active"], "keys": store["keys"], "enabled": store.get("enabled", True),
         }))
         os.replace(tmp, AI_FILE)

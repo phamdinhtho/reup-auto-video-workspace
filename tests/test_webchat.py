@@ -202,8 +202,8 @@ class LaunchPlainTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, \
                 mock.patch.object(webchat, "PROFILE_ROOT", Path(tmp)), \
                 mock.patch.object(webchat.bb, "find_browser", return_value="msedge.exe"), \
-                mock.patch.object(webchat.bb, "_read_port", return_value=(1, "/x")), \
-                mock.patch.object(webchat.bb, "_CDP"), \
+                mock.patch.object(webchat.trinh_duyet_bilibili, "_doc_cong_dieu_khien", return_value=(1, "/x")), \
+                mock.patch.object(webchat.trinh_duyet_bilibili, "_KhachDevTools"), \
                 mock.patch.object(webchat, "SHOW", False), \
                 mock.patch.object(webchat.subprocess, "Popen") as popen:
             webchat._launch(offscreen=True)

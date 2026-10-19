@@ -62,8 +62,8 @@ class LibraryCheck(BaseModel):
     urls: list[str] = Field(max_length=100)
 
 
-class BackupRestore(BaseModel):
-    bundle: dict                           # nội dung file sao lưu; services/backup.py kiểm tra từng phần
+class YeuCauKhoiPhucSaoLuu(BaseModel):
+    bundle: dict                           # nội dung file sao lưu; service sao lưu kiểm tra từng phần
 
 
 class LibraryCleanup(BaseModel):
@@ -76,7 +76,7 @@ class LibraryEstimate(BaseModel):
     langs: int = Field(1, ge=1, le=16)
 
 
-class TranslateRequest(BaseModel):
+class YeuCauDichVanBan(BaseModel):
     texts: list[str]
     target: str = Field("vi", pattern=r"^[A-Za-z]{2,3}(-[A-Za-z]{2,4})?$")
     genre: str | None = Field(None, pattern=r"^[a-z_]{0,20}$")     # thể loại nội dung (mã trong services/translate.GENRES)
@@ -84,7 +84,7 @@ class TranslateRequest(BaseModel):
 
 
 # Key AI dịch: độ dài/ký tự của api_key kiểm ở service (lỗi validate của pydantic lặp lại nội dung key)
-class AiKeyCreate(BaseModel):
+class TaoKhoaAI(BaseModel):
     provider: str
     api_key: str | None = None
     model: str | None = None      # rỗng = model gợi ý của nhà cung cấp
@@ -92,14 +92,14 @@ class AiKeyCreate(BaseModel):
     label: str | None = None
 
 
-class AiKeyUpdate(BaseModel):
+class CapNhatKhoaAI(BaseModel):
     label: str | None = None
     model: str | None = None
     api_key: str | None = None    # rỗng = giữ key đã lưu
     base: str | None = None
 
 
-class AiConnectionTest(BaseModel):
+class YeuCauKiemTraKetNoiAI(BaseModel):
     provider: str
     model: str | None = None
     api_key: str | None = None    # rỗng + key_id = dùng key đã lưu (hộp Sửa)
@@ -107,15 +107,15 @@ class AiConnectionTest(BaseModel):
     key_id: str | None = Field(None, pattern=r"^[A-Za-z0-9]{1,16}$")
 
 
-class WebChatSet(BaseModel):
+class CapNhatWebChat(BaseModel):
     enabled: bool                 # bật/tắt dịch qua trang web chat (services/webchat.py)
 
 
-class AiEnabledSet(BaseModel):
+class BatTatDichBangKhoa(BaseModel):
     enabled: bool                 # bật/tắt dịch bằng API key đang dùng (key vẫn được giữ)
 
 
-class AiModelsPreview(BaseModel):
+class YeuCauXemTruocModelAI(BaseModel):
     provider: str
     api_key: str | None = None    # rỗng + key_id = dùng key đã lưu (hộp Sửa)
     base: str | None = None
@@ -132,7 +132,7 @@ class ProfileCreate(BaseModel):
     avatar: str | None = None
 
 
-class SnapwcUpdate(BaseModel):
+class CapNhatCauHinhSnapwc(BaseModel):
     enabled: bool
 
 
@@ -320,13 +320,13 @@ class StudioSend(BaseModel):
     targets: list[Literal["facebook", "youtube"]] = Field(min_length=1, max_length=2)
 
 
-class StudioConfigUpdate(BaseModel):
+class CapNhatCauHinhStudio(BaseModel):
     url: str | None = Field(None, max_length=200)      # địa chỉ Studio; chỉ nhận máy này (127.0.0.1 / localhost)
     page: str | None = Field(None, pattern=r"^([a-z0-9-]{2,40})?$")
     targets: list[Literal["facebook", "youtube"]] | None = Field(None, max_length=2)
 
 
-class StudioSendRequest(BaseModel):
+class YeuCauGuiStudio(BaseModel):
     page: str | None = Field(None, pattern=r"^[a-z0-9-]{2,40}$")
     targets: list[Literal["facebook", "youtube"]] | None = Field(None, min_length=1, max_length=2)
     force: bool = False                                 # gửi lại dù đã có dấu đã gửi
@@ -420,7 +420,7 @@ class WorkflowCrawl(BaseModel):
     limit: int = Field(20, ge=1, le=50)                                  # số video mới nhất của mỗi kênh
 
 
-class WorkflowCreate(BaseModel):
+class TaoQuyTrinh(BaseModel):
     name: str = Field(min_length=1, max_length=60)
     options: WorkflowOptions
     sources: list[str] = Field(default_factory=list, max_length=100)   # "Nền tảng" hoặc "Nền tảng/Kênh"; rỗng = cả Kho
@@ -429,7 +429,7 @@ class WorkflowCreate(BaseModel):
     crawl: WorkflowCrawl | None = None
 
 
-class WorkflowUpdate(BaseModel):
+class CapNhatQuyTrinh(BaseModel):
     name: str | None = Field(None, min_length=1, max_length=60)
     options: WorkflowOptions | None = None
     sources: list[str] | None = Field(None, max_length=100)

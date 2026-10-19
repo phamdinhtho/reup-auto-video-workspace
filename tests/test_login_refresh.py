@@ -109,8 +109,8 @@ class RefreshTest(Env):
         cdp = _CDP(cookies)
         with mock.patch.object(pl.bb, "find_browser", return_value="edge.exe"), \
                 mock.patch.object(pl.subprocess, "Popen", return_value=_Proc()), \
-                mock.patch.object(pl.bb, "_read_port", return_value=(9222, "/devtools/browser/x")), \
-                mock.patch.object(pl.bb, "_CDP", return_value=cdp), \
+                mock.patch.object(pl.trinh_duyet_bilibili, "_doc_cong_dieu_khien", return_value=(9222, "/devtools/browser/x")), \
+                mock.patch.object(pl.trinh_duyet_bilibili, "_KhachDevTools", return_value=cdp), \
                 mock.patch.object(pl.time, "sleep"):
             out = pl.refresh(platform)
         return out, cdp
@@ -212,8 +212,8 @@ class RefreshMissingTokenTest(Env):
         cdp.close = lambda: None
         with mock.patch.object(pl.bb, "find_browser", return_value="edge.exe"), \
                 mock.patch.object(pl.subprocess, "Popen", return_value=_Proc()), \
-                mock.patch.object(pl.bb, "_read_port", return_value=(9222, "/x")), \
-                mock.patch.object(pl.bb, "_CDP", return_value=cdp), \
+                mock.patch.object(pl.trinh_duyet_bilibili, "_doc_cong_dieu_khien", return_value=(9222, "/x")), \
+                mock.patch.object(pl.trinh_duyet_bilibili, "_KhachDevTools", return_value=cdp), \
                 mock.patch.object(pl.time, "sleep"):
             out = pl.refresh("Bilibili")
         self.assertTrue(out["refreshed"])

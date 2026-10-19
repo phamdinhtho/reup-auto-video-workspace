@@ -11,7 +11,7 @@ from fastapi import HTTPException
 
 from backend.services.library import ACTIVE_STATUSES, _jobs, cancel_job, find_by_key, require_library, tag_profile
 from backend.services.library_save import CRAWL_PAUSE, Lookahead, _check_link, _new_job, _run_job
-from backend.services.store import new_id
+from backend.services.luu_tru import tao_ma_moi
 
 
 CRAWL_MAX = 200               # tối đa video mỗi lần crawl
@@ -174,7 +174,7 @@ def start_crawl(profile: dict, limit: int, offset: int = 0) -> dict:
         for c in _crawls.values():
             if c["profile_id"] == profile["id"] and c["status"] in _CRAWL_ACTIVE:
                 return _crawl_public(c)
-        crawl_id = new_id()
+        crawl_id = tao_ma_moi()
         _crawls[crawl_id] = c = {
             "id": crawl_id, "profile_id": profile["id"], "name": profile.get("name") or "", "platform": profile["platform"],
             "limit": limit, "offset": offset, "status": "listing", "total": 0, "done": 0, "saved": 0, "skipped": 0, "failed": 0,

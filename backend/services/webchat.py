@@ -3,7 +3,7 @@
 Vì sao điều khiển trình duyệt thật chứ không gọi HTTP bằng cookie: chat.deepseek.com không chỉ cần cookie mà còn cần
 Bearer token trong localStorage, thử thách proof-of-work cho mỗi tin nhắn và có thể có xác minh Cloudflare; các điểm đó
 đổi thường xuyên. Trang chat thật tự lo hết (token, PoW, vân tay), ta chỉ gõ prompt rồi đọc câu trả lời, giống cách
-`bilibili_browser`/`platform_login` đã làm.
+`trinh_duyet_bilibili`/`platform_login` đã làm.
 
 **Không dùng được chế độ headless** (đã đo 14/10/2026): với UA `HeadlessChrome` CloudFront của DeepSeek trả 403
 "Request blocked", còn cửa sổ thường thì vào được. Vì vậy phiên dịch mở một cửa sổ thật đặt ngoài màn hình
@@ -33,8 +33,8 @@ import time
 from fastapi import HTTPException
 
 from backend.config import DATA_DIR
-from backend.services import bilibili_browser as bb
-from backend.services.store import read_json, write_json
+from backend.services import trinh_duyet_bilibili
+from backend.services.luu_tru import doc_json, ghi_json
 
 PROVIDERS = {
     "deepseek": {"label": "DeepSeek", "url": "https://chat.deepseek.com/"},
@@ -77,7 +77,7 @@ class WebChatError(RuntimeError):
 
 def _read_config() -> dict:
     try:
-        d = read_json(CONFIG_FILE, "cấu hình dịch bằng web chat")
+        d = doc_json(CONFIG_FILE, "cấu hình dịch bằng web chat")
     except HTTPException:
         return {}
     return d if isinstance(d, dict) else {}
@@ -87,7 +87,7 @@ def _update_config(**changes) -> None:
     cfg = _read_config()
     cfg.update(changes)
     cfg["provider"] = provider()
-    write_json(CONFIG_FILE, cfg, "cấu hình dịch bằng web chat")
+    ghi_json(CONFIG_FILE, cfg, "cấu hình dịch bằng web chat")
 
 
 def provider() -> str:
@@ -119,7 +119,7 @@ def status() -> dict:
         "label": PROVIDERS[provider()]["label"],
         "enabled": cfg.get("enabled") is True,
         "logged_in_at": str(cfg.get("logged_in_at") or ""),
-        "browser": bb.find_browser() is not None,
+        "browser": trinh_duyet_bilibili.tim_trinh_duyet() is not None,
         "login": login,
         "last": dict(_last),
     }
@@ -206,7 +206,7 @@ def _attach_page(cdp):
 def _launch(url: str = "about:blank", size: str = "900,760", offscreen: bool = False, profile: Path | None = None):
     """Mở trình duyệt (cửa sổ thường, KHÔNG headless: headless bị DeepSeek chặn) với hồ sơ riêng; trả (tiến trình, DevTools).
     `profile`: hồ sơ khác hồ sơ dịch (dùng cho Gemini, services/geminiweb.py)."""
-    exe = bb.find_browser()
+    exe = trinh_duyet_bilibili.tim_trinh_duyet()
     if not exe:
         raise WebChatError("Không tìm thấy Edge hoặc Chrome trên máy (đặt CHROME_PATH nếu cài ở chỗ khác).")
     profile = profile or _profile_dir()
@@ -224,8 +224,8 @@ def _launch(url: str = "about:blank", size: str = "900,760", offscreen: bool = F
                   "--disable-background-timer-throttling"]
     proc = subprocess.Popen([exe, *flags, url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
-        port, path = bb._read_port(profile, proc)
-        return proc, bb._CDP(f"ws://127.0.0.1:{port}{path}")
+        port, path = trinh_duyet_bilibili._doc_cong_dieu_khien(profile, proc)
+        return proc, trinh_duyet_bilibili._KhachDevTools(f"ws://127.0.0.1:{port}{path}")
     except Exception:
         _shutdown(proc, None)
         raise
@@ -236,7 +236,7 @@ def _launch_plain(url: str, size: str = "920,720", profile: Path | None = None):
     `navigator.webdriver` bằng true (đã đo 14/10/2026) và Google/Apple báo "trình duyệt không an toàn", không cho đăng nhập.
     Vị trí cửa sổ luôn được ép trên màn hình: hồ sơ này cũng dùng cho cửa sổ dịch ngoài màn hình nên Edge nhớ vị trí
     âm của lần trước và mở cửa sổ đăng nhập ở ngoài tầm nhìn (đã gặp: x = -870)."""
-    exe = bb.find_browser()
+    exe = trinh_duyet_bilibili.tim_trinh_duyet()
     if not exe:
         raise WebChatError("Không tìm thấy Edge hoặc Chrome trên máy (đặt CHROME_PATH nếu cài ở chỗ khác).")
     profile = profile or _profile_dir()
@@ -597,7 +597,7 @@ def _login_run() -> None:
 
 def login_start() -> dict:
     """Mở cửa sổ đăng nhập (hồ sơ riêng) và theo dõi ở luồng nền. Đang có cửa sổ thì trả trạng thái hiện có."""
-    if not bb.find_browser():
+    if not trinh_duyet_bilibili.tim_trinh_duyet():
         raise HTTPException(503, "Không tìm thấy Edge hoặc Chrome trên máy (đặt CHROME_PATH nếu cài ở chỗ khác).")
     with _login_lock:
         waiting = _login["state"] == "waiting"

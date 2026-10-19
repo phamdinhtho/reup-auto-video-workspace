@@ -101,7 +101,7 @@ Giao diện mặc định **tối**; bấm nút mặt trăng/mặt trời ở th
 
 ## Kho (lưu file video trên máy)
 
-**Gợi ý dọn video gốc** (tab "Dọn dẹp và file tạo ra"): liệt kê video gốc đã xử lý xong và có thành phẩm còn file (mặc định chỉ khi mọi thành phẩm đã đăng xong; tick ô "Gồm cả video đã có thành phẩm nhưng chưa đăng" để xem thêm), kèm dung lượng lấy lại được. "Dọn" xoá file video/tiếng gốc và bản tiếng đã đọc nhưng **giữ hồ sơ** trong chỉ mục (đánh dấu `archived`, dung lượng về 0) nên lần quét kênh hay lưu link sau vẫn thấy video "đã có" và không tải lại rồi xử lý trùng; thành phẩm không bị đụng tới. Mục đã dọn hiện "Đã dọn file gốc" và không chọn xử lý được nữa; muốn xử lý lại thì xoá mục rồi lưu lại từ link. Máy chủ kiểm lại từng mã còn là ứng viên lúc dọn (`GET/POST /api/library/cleanup`, `services/cleanup.py`).
+**Gợi ý dọn video gốc** (tab "Dọn dẹp và file tạo ra"): liệt kê video gốc đã xử lý xong và có thành phẩm còn file (mặc định chỉ khi mọi thành phẩm đã đăng xong; tick ô "Gồm cả video đã có thành phẩm nhưng chưa đăng" để xem thêm), kèm dung lượng lấy lại được. "Dọn" xoá file video/tiếng gốc và bản tiếng đã đọc nhưng **giữ hồ sơ** trong chỉ mục (đánh dấu `archived`, dung lượng về 0) nên lần quét kênh hay lưu link sau vẫn thấy video "đã có" và không tải lại rồi xử lý trùng; thành phẩm không bị đụng tới. Mục đã dọn hiện "Đã dọn file gốc" và không chọn xử lý được nữa; muốn xử lý lại thì xoá mục rồi lưu lại từ link. Máy chủ kiểm lại từng mã còn là ứng viên lúc dọn (`GET/POST /api/library/cleanup`, `services/don_kho.py`).
 
 **Duyệt nhanh thành phẩm**: ở hộp xem video của Kho, thành phẩm của quy trình có nút **So sánh với video gốc** hiện thêm video gốc bên dưới, hai video cùng phát/tạm dừng/tua (mặc định tắt tiếng bản gốc; tick "Nghe tiếng gốc" để nghe bản gốc thay cho tiếng thành phẩm). Nút **Trước / Sau** (hoặc phím `[` và `]`) chuyển qua các video đang hiện trong danh sách mà không phải đóng mở hộp, ghi "3/12". Video gốc đã được dọn file thì không so sánh được.
 
@@ -375,7 +375,7 @@ Bấm `?` (hoặc nút `?` ở thanh trên) để xem bảng phím tắt. `Ctrl 
 
 ## Nhật ký lỗi
 
-Trang **Nhật ký lỗi** (thanh bên, nhóm Cấu hình; phím `g` rồi `j`) gom lỗi đã xảy ra từ mọi nơi vào một danh sách mới nhất trước: video xử lý lỗi (kèm tên quy trình), gửi Studio lỗi, lỗi của quy trình theo lịch, lấy video theo lịch và lưu kênh. Lọc theo loại, tìm trong tiêu đề hoặc lý do; bấm tên video để mở nó trong Kho. Cùng video và cùng lý do chỉ hiện một lần. Nút **Sao chép chẩn đoán** chép một khối chữ gồm phiên bản Python, yt-dlp, tình trạng ffmpeg/giọng đọc/nhận dạng giọng nói và 10 lỗi gần nhất (không có đường dẫn, cookie hay khoá) để dán khi cần hỏi nhờ. Dữ liệu lấy từ lịch sử đã lưu nên chỉ có lỗi còn trong lịch sử (`GET /api/errors`, `services/errorlog.py`).
+Trang **Nhật ký lỗi** (thanh bên, nhóm Cấu hình; phím `g` rồi `j`) gom lỗi đã xảy ra từ mọi nơi vào một danh sách mới nhất trước: video xử lý lỗi (kèm tên quy trình), gửi Studio lỗi, lỗi của quy trình theo lịch, lấy video theo lịch và lưu kênh. Lọc theo loại, tìm trong tiêu đề hoặc lý do; bấm tên video để mở nó trong Kho. Cùng video và cùng lý do chỉ hiện một lần. Nút **Sao chép chẩn đoán** chép một khối chữ gồm phiên bản Python, yt-dlp, tình trạng ffmpeg/giọng đọc/nhận dạng giọng nói và 10 lỗi gần nhất (không có đường dẫn, cookie hay khoá) để dán khi cần hỏi nhờ. Dữ liệu lấy từ lịch sử đã lưu nên chỉ có lỗi còn trong lịch sử (`GET /api/errors`, `services/nhat_ky_loi.py`).
 
 ## Giọng lồng khớp thời lượng (rút gọn dòng dịch, co giãn bằng rubberband)
 

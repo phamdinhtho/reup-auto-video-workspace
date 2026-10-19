@@ -21,9 +21,9 @@ import time
 from fastapi import HTTPException
 
 from backend.config import DATA_DIR
-from backend.services import bilibili_browser as bb
+from backend.services import trinh_duyet_bilibili
 from backend.services import webchat
-from backend.services.store import read_json, write_json
+from backend.services.luu_tru import doc_json, ghi_json
 
 LABEL = "Meta AI"
 URL = "https://www.meta.ai/"
@@ -55,7 +55,7 @@ class MetaWebError(RuntimeError):
 
 def _read_config() -> dict:
     try:
-        d = read_json(CONFIG_FILE, "cấu hình Meta AI web")
+        d = doc_json(CONFIG_FILE, "cấu hình Meta AI web")
     except HTTPException:
         return {}
     return d if isinstance(d, dict) else {}
@@ -64,7 +64,7 @@ def _read_config() -> dict:
 def _update_config(**changes) -> None:
     cfg = _read_config()
     cfg.update(changes)
-    write_json(CONFIG_FILE, cfg, "cấu hình Meta AI web")
+    ghi_json(CONFIG_FILE, cfg, "cấu hình Meta AI web")
 
 
 def status() -> dict:
@@ -74,7 +74,7 @@ def status() -> dict:
     return {
         "label": LABEL,
         "logged_in_at": str(cfg.get("logged_in_at") or ""),
-        "browser": bb.find_browser() is not None,
+        "browser": trinh_duyet_bilibili.tim_trinh_duyet() is not None,
         "login": login,
         "last": dict(_last),
     }
@@ -260,7 +260,7 @@ def _login_run() -> None:
 
 
 def login_start() -> dict:
-    if not bb.find_browser():
+    if not trinh_duyet_bilibili.tim_trinh_duyet():
         raise HTTPException(503, "Không tìm thấy Edge hoặc Chrome trên máy (đặt CHROME_PATH nếu cài ở chỗ khác).")
     with _login_lock:
         waiting = _login["state"] == "waiting"
