@@ -95,6 +95,54 @@ class RunJobTest(_LibraryCase):
         analyze.assert_called_once_with(url, 30)       # mức riêng của Kho, không dùng MAX_FPS của tab Tải video
         self.assertEqual(lib.public_item(lib.find_by_key("youtube:abc"))["fps"], 30)
 
+    def test_expired_link_during_long_download_reanalyzes_once_and_retries(self):
+        job_id, url, platform, key = self._start()
+
+        class LinkHetHan(Exception):
+            status = 403
+
+        goi = []
+
+        def tai(u, headers, dest, job, lo, hi, **kw):
+            goi.append(u)
+            if u == "https://cdn.example/cu.mp4":
+                raise LinkHetHan()
+            return _fake_download(u, headers, dest, job, lo, hi)
+
+        lan_phan_tich = [_data(direct_url="https://cdn.example/cu.mp4"), _data(direct_url="https://cdn.example/moi.mp4")]
+        with mock.patch.object(save, "phan_tich_hoac_bao_loi", side_effect=[("YouTube", d) for d in lan_phan_tich]) as analyze, \
+                mock.patch.object(save, "_download_stream", side_effect=tai), \
+                mock.patch.object(save, "_fetch_thumb", return_value=False):
+            save._run_job(job_id, url, platform, key)
+        self.assertEqual(lib._jobs[job_id]["status"], "done")
+        self.assertEqual(analyze.call_count, 2)
+        self.assertEqual(goi, ["https://cdn.example/cu.mp4", "https://cdn.example/moi.mp4"])
+        self.assertEqual([p.name for p in self.root.rglob("*.part")], [])
+
+    def test_expired_link_is_reanalyzed_only_once(self):
+        job_id, url, platform, key = self._start()
+
+        class LinkHetHan(Exception):
+            status = 410
+
+        with mock.patch.object(save, "phan_tich_hoac_bao_loi", return_value=("YouTube", _data())) as analyze, \
+                mock.patch.object(save, "_download_stream", side_effect=LinkHetHan()), \
+                mock.patch.object(save, "_fetch_thumb", return_value=False):
+            save._run_job(job_id, url, platform, key)
+        self.assertEqual(lib._jobs[job_id]["status"], "error")
+        self.assertEqual(analyze.call_count, 2)           # lần đầu + một lần làm mới, không lặp vô hạn
+
+    def test_stale_prefetch_is_dropped_so_next_video_gets_fresh_links(self):
+        with mock.patch.object(save, "phan_tich_hoac_bao_loi", return_value=("YouTube", _data())):
+            truoc = save.Lookahead()
+            truoc.start("https://youtu.be/a")
+            self.assertIsNotNone(truoc.take("https://youtu.be/a"))          # còn mới: dùng lại
+            cu = save.Lookahead()
+            cu.start("https://youtu.be/a")
+            cu._pre.get()
+            cu._pre.at -= save.PREFETCH_TTL + 1                              # video trước tải quá lâu
+            self.assertIsNone(cu.take("https://youtu.be/a"))
+
     def test_stalled_stream_switches_to_alternate_and_last_one_keeps_full_patience(self):
         primary = {"url": "https://cdn/p", "height": 852, "fps": 30}
         alts = [{"url": "https://cdn/a1", "height": 852, "fps": 25}, {"url": "https://cdn/a2", "height": 640, "fps": 30}]

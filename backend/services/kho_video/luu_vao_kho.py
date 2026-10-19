@@ -36,6 +36,8 @@ from backend.services.he_thong.luu_tru import tao_ma_moi
 LIBRARY_PARALLEL = 2          # số video lưu cùng lúc
 THUMB_MAX_BYTES = 3 * 1024 * 1024
 CRAWL_PAUSE = 1.5             # nghỉ giữa hai video (lô, crawl) để nền tảng không chặn
+PREFETCH_TTL = 300            # giây: bản phân tích làm trước cũ hơn mức này thì bỏ, phân tích lại (link CDN trong đó có thể đã hết hạn)
+LINK_HET_HAN = (401, 403, 410)   # mã HTTP cho biết link CDN đã hết hạn/không còn quyền: phân tích lại để lấy link mới
 _slots = threading.Semaphore(LIBRARY_PARALLEL)
 
 
@@ -290,6 +292,7 @@ class Prefetch:
 
     def __init__(self, url: str):
         self.url = url
+        self.at = time.time()
         self._result = None
         self._error: BaseException | None = None
         self._thread = threading.Thread(target=self._run, daemon=True)
@@ -321,7 +324,11 @@ class Lookahead:
 
     def take(self, url: str) -> "Prefetch | None":
         pre, self._pre = self._pre, None
-        return pre if pre is not None and pre.url == url else None
+        if pre is None or pre.url != url:
+            return None
+        if time.time() - pre.at > PREFETCH_TTL:      # video trước tải lâu: link CDN của bản phân tích này có thể đã hết hạn
+            return None
+        return pre
 
 
 def _download_with_fallback(primary: dict, alternates: list, dl: dict, dest: Path, job: dict, lo: int, hi: int, kw: dict,
@@ -635,6 +642,20 @@ def _run_job(job_id: str, url: str, platform: str, key: str, profile_id: str | N
                 return {"rel": rel, "ext": "mp4", "audio_rel": None, "audio_ext": None, "size": final.stat().st_size, "final": final,
                         "fps": data.get("download_fps")}
 
+            def lam_moi_phan_tich() -> bool:
+                """Phân tích lại link trang video để lấy link CDN mới (link cũ hết hạn giữa lúc tải). False nếu không lấy được."""
+                nonlocal data, direct, split, dl
+                try:
+                    _, moi = phan_tich_hoac_bao_loi(url, KHO_FPS_TOI_DA)
+                except Exception:
+                    return False
+                if not (moi.get("direct_url") or moi.get("split")):
+                    return False
+                data, dl = moi, moi.get("_dl") or {}
+                direct = data.get("direct_url")
+                split = None if direct else data.get("split")
+                return True
+
             # Thứ tự thử. Luồng trực tiếp đạt 1080 (cạnh ngắn) cao hơn bản snapwc ẩn danh (720p) nên thử trước, kèm các luồng thay
             # thế; hỏng thì snapwc; cuối cùng mới tới luồng trực tiếp với đầy đủ kiên nhẫn. Không đạt 1080 thì snapwc trước.
             best = (split or {}).get("video") if split else {"short": data.get("download_height")}
@@ -659,12 +680,19 @@ def _run_job(job_id: str, url: str, platform: str, key: str, profile_id: str | N
                     continue
                 if patient and tried_direct_patient:
                     break
-                try:
-                    got = attempt_direct(patient)
-                except _Cancelled:
-                    raise
-                except Exception as e:
-                    last_error = e
+                for lan_thu in (1, 2):
+                    try:
+                        got = attempt_direct(patient)
+                        break
+                    except _Cancelled:
+                        raise
+                    except Exception as e:
+                        last_error = e
+                        # video dài: tải lâu hơn hạn của link CDN thì bị 403/410; phân tích lại để lấy link mới rồi tải lại một lần
+                        if lan_thu == 1 and getattr(e, "status", None) in LINK_HET_HAN and lam_moi_phan_tich():
+                            job["percent"] = 0
+                            continue
+                        break
                 if patient:
                     tried_direct_patient = True
             if not got:
