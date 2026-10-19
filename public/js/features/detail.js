@@ -19,6 +19,7 @@ function embedUrl(key, v, start = 0) {
   return null;
 }
 
+const qualityCache = new Map();   // link video -> dòng độ phân giải/fps đã kiểm tra thành công
 let detailCtx = null;   // { v, key, embed } của video đang mở trong khung chi tiết
 
 // Phát (hoặc phát lại từ giây start) bằng trình phát nhúng của video đang mở
@@ -89,25 +90,34 @@ function openDetail(v, platformKey, view, opts = {}) {
   $("dt-play").onclick = () => startPlayer(0);
   resetSubs(v, key);
 
-  // Danh sách chỉ có tiêu đề/thời lượng, không có độ phân giải: hỏi server khi người dùng bấm (một lần phân tích cho một video)
+  // Danh sách chỉ có tiêu đề/thời lượng, không có độ phân giải: tự hỏi server khi mở khung (một lần phân tích cho một video).
+  // Kết quả thành công được nhớ theo link nên mở lại cùng video không phân tích lại (Bilibili hay chặn khi gọi dồn dập);
+  // nút bên cạnh để kiểm tra lại.
   const qBtn = $("dt-quality"), qOut = $("dt-q");
   qOut.textContent = "";
-  qBtn.disabled = !/^https?:\/\//.test(v.url || "");
-  qBtn.onclick = async () => {
+  const hasUrl = /^https?:\/\//.test(v.url || "");
+  qBtn.disabled = !hasUrl;
+  qBtn.title = "Kiểm tra lại độ phân giải và fps";
+  const runQuality = async (force) => {
+    if (!hasUrl) return;
+    if (!force && qualityCache.has(v.url)) { qOut.textContent = qualityCache.get(v.url); return; }
     qBtn.disabled = true;
     qOut.textContent = "Đang kiểm tra...";
-    let text;
+    let text, ok = false;
     try {
       const res = await fetch("/api/quality", {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url: v.url }),
       });
       const d = await res.json().catch(() => ({}));
+      ok = res.ok;
       text = res.ok ? qualityText(d) : d.detail || "Không kiểm tra được.";
     } catch {
       text = "Không kiểm tra được (mất kết nối tới máy chủ).";
     }
+    if (ok) qualityCache.set(v.url, text);
     if (detailCtx && detailCtx.v === v) { qOut.textContent = text; qBtn.disabled = false; }   // khung đã mở video khác thì bỏ kết quả cũ
   };
+  qBtn.onclick = () => runQuality(true);
 
   $("dt-analyze").onclick = () => {
     detail.close();
@@ -131,5 +141,6 @@ function openDetail(v, platformKey, view, opts = {}) {
   if (libRow) setupSavePanel(v, key, libRow);
 
   detail.showModal();
+  runQuality(false);
   if (opts.focusLink && libRow && !libRow.libId) $("dt-link").focus();
 }
