@@ -34,6 +34,7 @@ class _LibraryCase(unittest.TestCase):
         self.root = Path(self._tmp.name) / "kho"
         self.root.mkdir()
         patches = [mock.patch.object(snap_wc, "available", return_value=False),     # không bao giờ mở trình duyệt thật khi chạy test
+                   mock.patch.object(save, "TAT_SNAPWC_TAM", False),                 # các test snapwc kiểm tra đường đó như khi bật
                    mock.patch.object(lib, "LIBRARY_DIR", self.root),
                    mock.patch.object(lib, "INDEX_FILE", self.root / "index.json"),
                    mock.patch.object(lib, "_index_cache", None),
