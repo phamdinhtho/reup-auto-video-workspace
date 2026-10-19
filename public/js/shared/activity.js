@@ -20,6 +20,7 @@
   let data = { crawls: [], jobs: [], runs: [], now: 0 };
   let collapsed = false;
   let timer = null;
+  let lastSig = "";            // chữ ký dữ liệu lần dựng gần nhất (xem refresh)
   const dismissed = new Set();
   const wasActive = new Set();   // mã việc đã thấy đang chạy: khi xong thì báo một lần
 
@@ -103,6 +104,8 @@
     svg.appendChild(use);
     return svg;
   };
+  const mbText = (n) => (n >= 1e9 ? (n / 1e9).toFixed(2) + " GB" : n >= 1e5 ? (n / 1e6).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1e3)) + " KB");
+  const etaText = (sec) => (sec >= 3600 ? `${Math.floor(sec / 3600)} giờ ${Math.round((sec % 3600) / 60)} phút` : sec >= 90 ? `${Math.round(sec / 60)} phút` : `${Math.max(1, Math.round(sec))} giây`);
   const clock = (sec) => (sec ? new Date(sec * 1000).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "");
   const saveDismissed = () => { try { sessionStorage.setItem(DISMISS_KEY, JSON.stringify([...dismissed].slice(-100))); } catch {} };
 
@@ -235,6 +238,30 @@
     const label = { queued: "Đang chờ", analyzing: "Đang lấy thông tin", downloading: "Đang tải", processing: "Đang xử lý" }[j.status] || j.status;
     card.appendChild(head(`Lưu video: ${j.title || j.url || ""}`, j.status === "downloading" ? `${j.percent || 0}%` : label, "running"));
     card.appendChild(bar(j.percent || 0, "running"));
+    // Số liệu của luồng đang tải: đã tải / tổng, tốc độ, thời gian còn lại (video có thể gồm luồng hình rồi luồng tiếng)
+    if (j.status === "downloading" && j.total_bytes) {
+      const left = j.speed > 0 ? (j.total_bytes - (j.downloaded || 0)) / j.speed : 0;
+      const parts = [`${mbText(j.downloaded || 0)} / ${mbText(j.total_bytes)}`, j.speed > 0 ? `${mbText(j.speed)}/s` : "đang chờ dữ liệu"];
+      if (left > 0) parts.push(`còn ~${etaText(left)}`);
+      if (j.stream) parts.unshift(`Luồng ${j.stream}`);
+      card.appendChild(el("div", "act-speed", parts.join(" · ")));
+    }
+    if (j.note) card.appendChild(el("div", "act-cur", j.note));
+    const log = (j.log || []).slice(-LOG_SHOWN).reverse();
+    if (log.length) {
+      const ol = el("ol", "act-log act-job-log");
+      for (const r of log) {
+        const li = el("li");
+        li.dataset.state = /không|ngắt|hết hạn|chậm|đứng yên/i.test(r.text) ? "failed" : "running";
+        li.appendChild(icon(li.dataset.state === "failed" ? "ui-alert" : "ui-refresh"));
+        const txt = el("span", "act-log-t", r.text);
+        txt.title = r.text;
+        li.appendChild(txt);
+        li.appendChild(el("time", "", clock(r.at)));
+        ol.appendChild(li);
+      }
+      card.appendChild(ol);
+    }
     return card;
   }
 
@@ -354,7 +381,10 @@
       const res = await fetch("/api/activity", { cache: "no-store" });
       if (res.ok) {
         data = await res.json();
-        render();
+        // Chỉ dựng lại khung khi dữ liệu đổi (bỏ `now`, thêm mốc 30 giây để thẻ đã xong vẫn tự biến mất): nhiều dòng log tới
+        // trong một lượt thăm dò chỉ gây MỘT lần dựng, và lúc rảnh không dựng lại gì.
+        const sig = JSON.stringify({ ...data, now: Math.floor((data.now || 0) / 30) });
+        if (sig !== lastSig) { lastSig = sig; render(); }
         if (!document.hidden && tasks().some((t) => t.active)) delay = POLL_ACTIVE;
       }
     } catch {}

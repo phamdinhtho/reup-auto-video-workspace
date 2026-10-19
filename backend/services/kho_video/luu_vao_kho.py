@@ -39,6 +39,7 @@ CRAWL_PAUSE = 1.5             # nghỉ giữa hai video (lô, crawl) để nền
 PREFETCH_TTL = 300            # giây: bản phân tích làm trước cũ hơn mức này thì bỏ, phân tích lại (link CDN trong đó có thể đã hết hạn)
 LINK_HET_HAN = (401, 403, 410)   # mã HTTP cho biết link CDN đã hết hạn/không còn quyền: phân tích lại để lấy link mới
 LAM_MOI_LINK_TOI_DA = 3          # số lần làm mới link giữa chừng cho MỘT luồng (tải tiếp từ chỗ đã tải)
+NHAT_KY_TAC_VU_TOI_DA = 40       # số dòng nhật ký giữ cho mỗi tác vụ lưu (hiện ở khung tác vụ nền)
 _slots = threading.Semaphore(LIBRARY_PARALLEL)
 
 
@@ -48,6 +49,36 @@ class _Cancelled(Exception):
 
 class _TooSlow(RuntimeError):
     """Tốc độ đo được cho thấy cả file sẽ vượt ngân sách thời gian (còn đường khác nhanh hơn để thử)."""
+
+
+def _ghi_nhat_ky(job: dict, noi_dung: str) -> None:
+    """Ghi một dòng vào nhật ký của tác vụ (khung tác vụ nền hiện ra) và đặt làm trạng thái hiện tại."""
+    job["note"] = noi_dung
+    nhat_ky = job.setdefault("log", [])
+    if nhat_ky and nhat_ky[-1]["text"] == noi_dung:
+        return
+    nhat_ky.append({"at": time.time(), "text": noi_dung})
+    del nhat_ky[:-NHAT_KY_TAC_VU_TOI_DA]
+
+
+def _do_toc_do(job: dict, da_tai: int, tong: int) -> None:
+    """Cập nhật số byte đã tải của luồng đang tải và tốc độ (B/s, trung bình trượt) để giao diện hiện ra."""
+    bay_gio = time.time()
+    moc = job.get("_moc_toc_do")
+    if moc is None or da_tai < moc[1]:
+        job["_moc_toc_do"] = (bay_gio, da_tai)
+    elif bay_gio - moc[0] >= 1.0:
+        tuc_thoi = (da_tai - moc[1]) / (bay_gio - moc[0])
+        cu = job.get("toc_do")
+        job["toc_do"] = tuc_thoi if not cu else 0.6 * cu + 0.4 * tuc_thoi
+        job["toc_do_luc"] = bay_gio
+        job["_moc_toc_do"] = (bay_gio, da_tai)
+    job["da_tai"], job["tong_byte"] = da_tai, tong
+
+
+def _ten_luong(cand: dict) -> str:
+    cao = cand.get("short") or cand.get("height")
+    return f"hình {cao}p" if cao else "tiếng"
 
 
 def _open(ydl, url: str, headers: dict | None = None):
@@ -190,6 +221,7 @@ def _download_stream(url: str, headers: dict | None, dest: Path, job: dict, lo: 
     (401/403/410, hay gặp ở video dài) thì gọi nó rồi tải tiếp bằng Range từ byte đã tải, không bỏ phần đã có; link mới
     trỏ tới file khác dung lượng thì bỏ phần cũ, tải lại từ đầu bằng link mới."""
     done = 0
+    job.pop("_moc_toc_do", None)
     so_lan_lam_moi = 0
     tong_truoc_khi_lam_moi = 0
     parallel_from = None
@@ -243,6 +275,7 @@ def _download_stream(url: str, headers: dict | None, dest: Path, job: dict, lo: 
                         f.write(chunk)
                         done += len(chunk)
                         got += len(chunk)
+                        _do_toc_do(job, done, total)
                         if total:
                             job["percent"] = min(hi - 1, lo + round(done * (hi - lo) / total))
                             if time_budget:       # còn đường khác: nếu cả file sẽ mất quá ngân sách thì bỏ luồng này
@@ -273,6 +306,7 @@ def _download_stream(url: str, headers: dict | None, dest: Path, job: dict, lo: 
                         url, headers = moi
                         tong_truoc_khi_lam_moi = total
                         print(f"Link CDN hết hạn ở {done} byte, đã lấy link mới, tải tiếp (lần {so_lan_lam_moi})")
+                        _ghi_nhat_ky(job, f"Link hết hạn ở {done // 1048576} MB, đã lấy link mới, tải tiếp (lần {so_lan_lam_moi})")
                         continue
                 if code in (400, 401, 403, 404, 410):   # lỗi hẳn (link hết hạn/không có quyền): thử lại vô ích
                     raise
@@ -286,6 +320,7 @@ def _download_stream(url: str, headers: dict | None, dest: Path, job: dict, lo: 
                 if deadline and time.time() + wait > deadline:
                     raise _TooSlow("Hết thời gian dành cho luồng trực tiếp")
                 print(f"Tải luồng bị ngắt ({type(e).__name__}) ở {done} byte, thử lại sau {wait}s (lần {stalls})")
+                _ghi_nhat_ky(job, f"CDN ngắt kết nối ở {done // 1048576} MB ({type(e).__name__}), thử lại sau {wait:g}s (lần {stalls}/{max_stalls})")
                 _sleep_cancellable(job, wait)
                 continue
             fresh = False
@@ -370,6 +405,8 @@ def _download_with_fallback(primary: dict, alternates: list, dl: dict, dest: Pat
         last = i == len(options) - 1
         if deadline and time.time() >= deadline:
             raise _TooSlow("Hết thời gian dành cho luồng trực tiếp")
+        job["stream"] = _ten_luong(cand)
+        _ghi_nhat_ky(job, f"Đang tải luồng {_ten_luong(cand)}" + (f" (luồng thay thế {i}/{len(options) - 1})" if i else ""))
         extra = dict(kw) if (last and last_patient) else {**kw, "max_stalls": STREAM_SWITCH_STALLS}
         if budget and not (last and last_patient):
             extra["time_budget"] = budget
@@ -385,6 +422,7 @@ def _download_with_fallback(primary: dict, alternates: list, dl: dict, dest: Pat
             if last:
                 raise
             print(f"Luồng {cand.get('short') or cand.get('height') or 'tiếng'} bị đứng yên ({type(e).__name__}), đổi sang luồng khác ({i + 1}/{len(options) - 1})")
+            _ghi_nhat_ky(job, f"Luồng {_ten_luong(cand)} {'quá chậm' if isinstance(e, _TooSlow) else 'bị đứng yên'}, đổi sang luồng khác ({i + 1}/{len(options) - 1})")
             job["percent"] = lo
     raise RuntimeError("Không có luồng nào để tải.")
 
@@ -403,6 +441,7 @@ def _via_snapwc(url: str, data: dict, job: dict) -> Path | None:
         if e.kind == "cancelled":
             raise _Cancelled() from e
         print(f"snapwc không dùng được ({e.kind}): {str(e)[:160]}, quay về tải trực tiếp")
+        _ghi_nhat_ky(job, f"snapwc không dùng được ({e.kind}): {str(e)[:100]}")
         job["percent"] = 0
         return None
 
@@ -490,6 +529,7 @@ def _run_link_job(job_id: str, url: str, platform: str, key: str, profile_id: st
                 _save_index(items)
             job["item"] = public_item(item)
             job["percent"] = 100
+            _ghi_nhat_ky(job, "Đã lưu xong")
             job["status"] = "done"
     except _Cancelled:
         job["status"] = "cancelled"
@@ -555,6 +595,7 @@ def _run_cdn_job(job_id: str, url: str, key: str, profile_id: str | None = None)
                 _save_index(items)
             job["item"] = public_item(item)
             job["percent"] = 100
+            _ghi_nhat_ky(job, "Đã lưu xong")
             job["status"] = "done"
     except _Cancelled:
         job["status"] = "cancelled"
@@ -584,6 +625,7 @@ def _run_job(job_id: str, url: str, platform: str, key: str, profile_id: str | N
             if job["cancel"]:
                 raise _Cancelled()
             job["status"] = "analyzing"
+            _ghi_nhat_ky(job, "Đang phân tích link video")
             use_snap = platform == "Bilibili" and snap_wc.available()
             analysis_error = None
             try:
@@ -600,6 +642,9 @@ def _run_job(job_id: str, url: str, platform: str, key: str, profile_id: str | N
             if not has_direct and not use_snap:
                 raise HTTPException(422, "Video này không có luồng tải trực tiếp nên chưa lưu vào kho được.")
             job["title"] = data.get("title")
+            phut = round(float(data.get("duration") or 0) / 60)
+            _ghi_nhat_ky(job, "Đã phân tích: " + ("hình và tiếng tải riêng" if split else "một file gộp sẵn" if direct else "chỉ tải được qua snapwc")
+                         + (f", {phut} phút" if phut else ""))
             dl = data.get("_dl") or {}
             item_id = tao_ma_moi()
             conns = 1 if platform in PARALLEL_NEVER else KHO_SO_KET_NOI
@@ -628,6 +673,7 @@ def _run_job(job_id: str, url: str, platform: str, key: str, profile_id: str | N
                     parts.append(part)
                     job["status"] = "downloading"
                     job["percent"] = 0
+                    _ghi_nhat_ky(job, "Tải trực tiếp" + (" (kiên nhẫn, chờ CDN)" if patient else " (thử nhanh)"))
                     fps = data.get("download_fps")
                     budget = None if patient else max(DIRECT_BUDGET_MIN, DIRECT_BUDGET_FACTOR * float(data.get("duration") or 0))
                     deadline = None if patient else time.time() + DIRECT_DEADLINE
@@ -659,6 +705,7 @@ def _run_job(job_id: str, url: str, platform: str, key: str, profile_id: str | N
                     raise
 
             def attempt_snap() -> dict | None:
+                _ghi_nhat_ky(job, "Thử tải qua snapwc")
                 f = _via_snapwc(url, data, job)
                 if f is None:
                     return None
@@ -738,6 +785,7 @@ def _run_job(job_id: str, url: str, platform: str, key: str, profile_id: str | N
                         raise
                     except Exception as e:
                         last_error = e
+                        _ghi_nhat_ky(job, f"Tải trực tiếp không xong: {str(e)[:100]}")
                         # video dài: tải lâu hơn hạn của link CDN thì bị 403/410; phân tích lại để lấy link mới rồi tải lại một lần
                         if lan_thu == 1 and getattr(e, "status", None) in LINK_HET_HAN and lam_moi_phan_tich():
                             job["percent"] = 0
@@ -775,6 +823,7 @@ def _run_job(job_id: str, url: str, platform: str, key: str, profile_id: str | N
                 _save_index(items)
             job["item"] = public_item(item)
             job["percent"] = 100
+            _ghi_nhat_ky(job, "Đã lưu xong")
             job["status"] = "done"
     except _Cancelled:
         job["status"] = "cancelled"

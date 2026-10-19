@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -568,3 +569,30 @@ class CrawlTest(_LibraryCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SoLieuTaiTest(_LibraryCase):
+    """GET /api/activity (kho.active_jobs) và job_state trả số liệu tải cho khung tác vụ nền."""
+
+    def _job(self, **kw):
+        job_id, _ = save._new_job("https://youtu.be/abc", "YouTube", "youtube:abc")
+        lib._jobs[job_id].update(status="downloading", percent=20, **kw)
+        return job_id
+
+    def test_active_job_carries_speed_progress_note_and_log(self):
+        job_id = self._job(da_tai=5_000_000, tong_byte=25_000_000, toc_do=1_500_000.4, toc_do_luc=time.time(), stream="hình 1080p")
+        save._ghi_nhat_ky(lib._jobs[job_id], "CDN ngắt kết nối ở 4 MB")
+        job = next(j for j in lib.active_jobs() if j["id"] == job_id)
+        self.assertEqual((job["downloaded"], job["total_bytes"], job["speed"], job["stream"]), (5_000_000, 25_000_000, 1_500_000, "hình 1080p"))
+        self.assertEqual(job["note"], "CDN ngắt kết nối ở 4 MB")
+        self.assertEqual(job["log"][-1]["text"], "CDN ngắt kết nối ở 4 MB")
+        self.assertEqual(lib.job_state(job_id)["speed"], 1_500_000)
+
+    def test_stalled_download_reports_zero_speed(self):
+        job_id = self._job(da_tai=5, tong_byte=10, toc_do=900_000, toc_do_luc=time.time() - 30)     # không nhận byte nào 30 giây
+        self.assertEqual(lib.job_state(job_id)["speed"], 0)
+
+    def test_job_without_download_numbers_still_serializes(self):
+        job_id = self._job()
+        st = lib.job_state(job_id)
+        self.assertEqual((st["speed"], st["downloaded"], st["log"]), (0, None, []))

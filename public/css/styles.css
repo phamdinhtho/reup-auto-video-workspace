@@ -7601,6 +7601,23 @@ body[data-page="schedule"] .page-head {
   font-variant-numeric: tabular-nums;
 }
 
+.act-speed {
+  font-size: 12.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.act-job-log .act-log-t {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.act-job-log li {
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  align-items: start;
+}
+
 .act-cur {
   font-size: 12.5px;
   color: var(--text);

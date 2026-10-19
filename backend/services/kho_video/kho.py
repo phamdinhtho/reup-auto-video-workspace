@@ -1038,11 +1038,21 @@ def usage() -> dict:
     return {"count": len(items), "bytes": sum(i.get("size") or 0 for i in items)}
 
 
+def _so_lieu_tai(j: dict) -> dict:
+    """Số liệu để giao diện hiện: byte đã tải/tổng của luồng đang tải, tốc độ (B/s, 0 khi đứng yên), ghi chú và nhật ký gần nhất."""
+    dang_nhan = time.time() - (j.get("toc_do_luc") or 0) < 4
+    return {
+        "downloaded": j.get("da_tai"), "total_bytes": j.get("tong_byte"), "stream": j.get("stream"),
+        "speed": round(j.get("toc_do") or 0) if dang_nhan else 0,
+        "note": j.get("note"), "log": (j.get("log") or [])[-12:],
+    }
+
+
 def job_state(job_id: str) -> dict | None:
     j = _jobs.get(job_id)
     if not j:
         return None
-    return {k: j[k] for k in ("status", "percent", "url", "platform", "title", "item", "error")}
+    return {**{k: j[k] for k in ("status", "percent", "url", "platform", "title", "item", "error")}, **_so_lieu_tai(j)}
 
 
 def cancel_job(job_id: str) -> bool:
@@ -1055,7 +1065,7 @@ def cancel_job(job_id: str) -> bool:
 
 def active_jobs() -> list:
     return [
-        {"id": jid, **{k: j[k] for k in ("status", "percent", "url", "platform", "title")}}
+        {"id": jid, **{k: j[k] for k in ("status", "percent", "url", "platform", "title")}, **_so_lieu_tai(j)}
         for jid, j in _jobs.items() if j["status"] in ACTIVE_STATUSES
     ]
 

@@ -374,3 +374,31 @@ class ExpiredLinkResumeTest(unittest.TestCase):
         with self.assertRaises(Exception):
             self._run({"/cu": DATA}, moi)
         self.assertEqual(len(goi), 1)                                      # lấy được None thì không thử đi thử lại vô ích
+
+
+class TienDoHienThiTest(unittest.TestCase):
+    """Số liệu tải (đã tải/tổng, tốc độ) và nhật ký để khung tác vụ nền hiện ra."""
+
+    setUp = StreamResumeTest.setUp
+    tearDown = StreamResumeTest.tearDown
+    _run = StreamResumeTest._run
+
+    def test_job_reports_downloaded_total_and_speed(self):
+        with mock.patch.object(luu_vao_kho, "STREAM_CHUNK", 1024 * 1024), mock.patch.object(luu_vao_kho, "STREAM_CHUNK_MAX", 1024 * 1024):
+            size, _ = self._run("slow")
+        self.assertEqual((self.job["da_tai"], self.job["tong_byte"]), (len(DATA), len(DATA)))
+        self.assertGreater(self.job.get("toc_do", 0), 0)               # server nhỏ giọt vẫn đo được tốc độ
+
+    def test_cut_connection_is_written_to_the_log(self):
+        with mock.patch.object(luu_vao_kho, "STREAM_CHUNK", 1024 * 1024), mock.patch.object(luu_vao_kho, "STREAM_CHUNK_MAX", 1024 * 1024):
+            self._run("cut", cut=300_000, cuts_left=2)
+        chu = [r["text"] for r in self.job["log"]]
+        self.assertTrue(any("ngắt kết nối" in c and "thử lại" in c for c in chu), chu)
+
+    def test_log_is_capped_and_repeats_are_merged(self):
+        job = {}
+        for i in range(luu_vao_kho.NHAT_KY_TAC_VU_TOI_DA + 10):
+            luu_vao_kho._ghi_nhat_ky(job, f"dòng {i}")
+        luu_vao_kho._ghi_nhat_ky(job, f"dòng {luu_vao_kho.NHAT_KY_TAC_VU_TOI_DA + 9}")      # lặp lại dòng cuối: không thêm
+        self.assertEqual(len(job["log"]), luu_vao_kho.NHAT_KY_TAC_VU_TOI_DA)
+        self.assertEqual(job["note"], f"dòng {luu_vao_kho.NHAT_KY_TAC_VU_TOI_DA + 9}")
