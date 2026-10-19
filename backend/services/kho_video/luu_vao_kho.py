@@ -39,6 +39,9 @@ CRAWL_PAUSE = 1.5             # nghỉ giữa hai video (lô, crawl) để nền
 PREFETCH_TTL = 300            # giây: bản phân tích làm trước cũ hơn mức này thì bỏ, phân tích lại (link CDN trong đó có thể đã hết hạn)
 LINK_HET_HAN = (401, 403, 410)   # mã HTTP cho biết link CDN đã hết hạn/không còn quyền: phân tích lại để lấy link mới
 LAM_MOI_LINK_TOI_DA = 3          # số lần làm mới link giữa chừng cho MỘT luồng (tải tiếp từ chỗ đã tải)
+# TẠM TẮT đường tự động tải qua snapwc (720p): tải trực tiếp qua mirror CDN đã nhanh (19/10/2026). Đặt False để bật lại; công tắc
+# ở Cài đặt và /api/snapwc vẫn còn nhưng chỉ có tác dụng khi cờ này False.
+TAT_SNAPWC_TAM = True
 NHAT_KY_TAC_VU_TOI_DA = 40       # số dòng nhật ký giữ cho mỗi tác vụ lưu (hiện ở khung tác vụ nền)
 _slots = threading.Semaphore(LIBRARY_PARALLEL)
 
@@ -705,7 +708,7 @@ def _run_job(job_id: str, url: str, platform: str, key: str, profile_id: str | N
                 raise _Cancelled()
             job["status"] = "analyzing"
             _ghi_nhat_ky(job, "Đang phân tích link video")
-            use_snap = platform == "Bilibili" and snap_wc.available()
+            use_snap = platform == "Bilibili" and not TAT_SNAPWC_TAM and snap_wc.available()
             analysis_error = None
             try:
                 _, data = prefetch.get() if prefetch else phan_tich_hoac_bao_loi(url, KHO_FPS_TOI_DA)
