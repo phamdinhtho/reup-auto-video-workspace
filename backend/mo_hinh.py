@@ -338,7 +338,9 @@ class WorkflowOptions(BaseModel):
     mode: Literal["dub", "original"] = "dub"    # dub: dịch, lồng tiếng, dựng lại video; original: giữ video gốc (không render lại), chỉ lưu thành phẩm
     langs: list[str] = Field(min_length=1, max_length=20)
     gender: Literal["Female", "Male"] = "Female"
+    auto_gender: bool = False               # nghe giọng người nói trong video gốc để chọn giọng đọc nam/nữ; `gender` chỉ dùng khi không đoán được
     voices: dict[str, str] | None = None
+    voices_by: dict[Literal["Female", "Male"], dict[str, str]] | None = None   # giọng riêng theo giới tính, dùng khi auto_gender (voices chỉ hợp với `gender`)
     rate: int = Field(0, ge=-50, le=50)
     render: bool = True
     export_srt: bool = True

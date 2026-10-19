@@ -13,12 +13,14 @@ function wfRenderVoices() {
   const checked = document.querySelector('input[name="wf-gender"]:checked');
   const gender = checked ? checked.value : settings.gender;
   const picked = new Set([...$("wf-langs").querySelectorAll("input:checked")].map((i) => i.value));
-  buildVoiceRows(box, dub.status.languages.filter((l) => picked.has(l.code)), [gender], "flow");
+  // Tự nhận dạng giới tính thì chưa biết dùng giọng nào: hiện cả hai ô Nữ và Nam cho mỗi ngôn ngữ
+  buildVoiceRows(box, dub.status.languages.filter((l) => picked.has(l.code)), $("wf-auto-gender").checked ? ["Female", "Male"] : [gender], "flow");
   box.hidden = false;
   foldVoiceRows(box, more, wfVoicesOpen);
 }
 
 for (const r of document.querySelectorAll('input[name="wf-gender"]')) r.addEventListener("change", wfRenderVoices);
+$("wf-auto-gender").addEventListener("change", () => { settings.autoGender = $("wf-auto-gender").checked; storeSettings(); wfRenderVoices(); wfAccSync(); });
 $("wf-langs").addEventListener("change", wfRenderVoices);
 $("wf-all").addEventListener("click", wfRenderVoices);
 $("wf-none").addEventListener("click", wfRenderVoices);

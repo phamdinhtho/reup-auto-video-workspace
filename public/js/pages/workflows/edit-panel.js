@@ -27,7 +27,7 @@ function waEditPanel(w) {
   const { isOrig, inputs: modeInputs, hint: modeHint } = procMode;
   const { name, chosenLangs, langsField } = general;
   const { on: crawlOn, picks: crawlPicks, limit: crawlLimit } = crawl;
-  const { genderInputs, rate, voices, useVoices, sec: secVoice } = voice;
+  const { genderInputs, autoGender, rate, voices, useVoices, sec: secVoice } = voice;
   const { render, burn, fontSel, cText, cOutline, cBox, size, outline, boxOp, margin, bold, hasBox, posSel, sec: secVideo } = video;
   const { srcLangSel, hasHard, hardLangSel, cover, coverMode, coverPos, coverH, sec: secSrcVideo } = origVideo;
   const { autoOn, fmtSel, fitSel, trimOn, trimStart, trimEnd, logoOn, logoPos, logoSize, logoOp, wmOn, wmText, wmFont, wmColor, wmPos, wmSize, wmOp, regOn, regs, syncEdit } = autoEdit;
@@ -81,6 +81,7 @@ function waEditPanel(w) {
       ...o,
       langs: chosen,
       gender: genderInputs.Male.checked ? "Male" : "Female",
+      auto_gender: autoGender.input.checked,
       rate: Number(rate.input.value),
       voices: Object.keys(voiceOut).length ? voiceOut : null,
       mode: isOrig() ? "original" : "dub",

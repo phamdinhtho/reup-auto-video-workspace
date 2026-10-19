@@ -19,7 +19,8 @@ function wfAccSync() {
   const gender = document.querySelector('input[name="wf-gender"]:checked');
   const genre = $("wf-genre");
   const genreText = genre.value && genre.selectedOptions[0] ? ` · ${genre.selectedOptions[0].textContent}` : "";
-  $("wf-acc-voice-s").textContent = `${names.length} ngôn ngữ · giọng ${gender && gender.value === "Female" ? "nữ" : "nam"}${genreText}`;
+  const voiceText = $("wf-auto-gender").checked ? "giọng theo người nói" : `giọng ${gender && gender.value === "Female" ? "nữ" : "nam"}`;
+  $("wf-acc-voice-s").textContent = `${names.length} ngôn ngữ · ${voiceText}${genreText}`;
 
   const src = $("wf-src-lang");
   const srcText = src.value && src.selectedOptions[0] ? src.selectedOptions[0].textContent.replace(/^Tiếng /, "") : "theo nền tảng";

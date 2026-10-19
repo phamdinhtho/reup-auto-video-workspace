@@ -48,7 +48,8 @@ async function waDelete(w) {
 function waDefaultOptions() {
   const langs = [...new Set(["vi", ...(settings.langs || [])])];
   return {
-    langs, gender: settings.gender, voices: settingsVoices(settings.gender), rate: settings.rate,
+    langs, gender: settings.gender, auto_gender: settings.autoGender, voices: settings.autoGender ? null : settingsVoices(settings.gender),
+    voices_by: settings.autoGender ? { Female: settingsVoices("Female"), Male: settingsVoices("Male") } : null, rate: settings.rate,
     render: settings.render, export_srt: settings.srt, burn_subs: settings.render && settings.burn, srt_facebook: settings.fbSrt,
     sub_style: subStyleBody(), genre: settings.genre || null, style_note: settings.styleNote || null,
     orig_volume: settings.origVol, duck: settings.duck, vi_keep: true, save_product: true, mode: "dub",

@@ -4,10 +4,13 @@
 function wfAutoOptions() {
   const render = $("wf-render").checked;
   const gender = document.querySelector('input[name="wf-gender"]:checked').value;
+  const auto = $("wf-auto-gender").checked;
   return {
     langs: [...$("wf-langs").querySelectorAll("input:checked")].map((i) => i.value),
     gender,
+    auto_gender: auto,
     voices: settingsVoices(gender),
+    voices_by: auto ? { Female: settingsVoices("Female"), Male: settingsVoices("Male") } : null,   // server chọn theo giới tính nghe được
     rate: settings.rate,
     render,
     export_srt: $("wf-srt").checked,

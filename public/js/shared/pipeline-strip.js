@@ -4,7 +4,7 @@
 
 const PIPE_SHORT = {
   download: ["Tải về", "ui-download"], transcript: ["Lời gốc", "ui-captions"], translate: ["Dịch", "ui-globe"],
-  voice: ["Lồng tiếng", "ui-mic"], render: ["Dựng video", "ui-film"], edit: ["Chỉnh sửa", "ui-scissors"],
+  gender: ["Giọng nam/nữ", "ui-volume"], voice: ["Lồng tiếng", "ui-mic"], render: ["Dựng video", "ui-film"], edit: ["Chỉnh sửa", "ui-scissors"],
   qc: ["Kiểm tra", "ui-eye"], cover: ["Ảnh bìa", "ui-image"], publish: ["Gửi Studio", "ui-upload"],
 };
 const PIPE_STATE_TEXT = { done: "Hoàn thành", running: "Đang xử lý", pending: "Chờ xử lý", failed: "Lỗi", stale: "Cần làm lại", off: "Không dùng" };
@@ -12,7 +12,8 @@ const PIPE_STATE_TEXT = { done: "Hoàn thành", running: "Đang xử lý", pendi
 // Dựng dải vào <ol class="pipe">; không có `stages` thì hiện đủ các bước ở trạng thái chờ
 function renderPipelineStrip(box, stages) {
   box.textContent = "";
-  const list = stages || Object.keys(PIPE_SHORT).map((key) => ({ key, label: PIPE_SHORT[key][0], state: "pending" }));
+  // "gender" chỉ có khi bật tự nhận dạng giọng nam/nữ nên không nằm trong dải mặc định
+  const list = stages || Object.keys(PIPE_SHORT).filter((key) => key !== "gender").map((key) => ({ key, label: PIPE_SHORT[key][0], state: "pending" }));
   list.forEach((s, n) => {
     const [name, icon] = PIPE_SHORT[s.key] || [s.label, "ui-flow"];
     const li = document.createElement("li");

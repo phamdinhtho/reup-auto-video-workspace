@@ -228,6 +228,16 @@ function renderWfResult() {
   box.appendChild(chip);
   const note = wf.info.isVi ? (wf.info.defLang ? `Video đã là tiếng Việt: dùng tiếng lồng ${langLabel(wf.info.defLang)} làm tiếng mặc định, tiếng gốc xếp sau.` : "Video đã là tiếng Việt: giữ nguyên tiếng gốc làm tiếng mặc định.") : wf.info.dropOrig ? "Video tiếng Trung: đã bỏ tiếng gốc, chỉ còn tiếng Việt." : "";
   if (note) { const n = document.createElement("div"); n.className = "hint"; n.textContent = note; box.appendChild(n); }
+  const gd = wf.info.gender;                              // giọng người nói do server nghe được (chỉ có khi bật tự nhận dạng)
+  if (gd) {
+    const who = { Female: "nữ", Male: "nam" };
+    const n = document.createElement("div");
+    n.className = gd.detected ? "hint" : "wfa-warnline";
+    n.textContent = gd.detected
+      ? `Giọng người nói trong video gốc: ${who[gd.detected]} (cao độ ~${Math.round(gd.f0)} Hz) → đọc bằng giọng ${who[gd.used]}.`
+      : `Không đoán chắc được giọng nam/nữ của video gốc${gd.f0 ? ` (cao độ ~${Math.round(gd.f0)} Hz, sát ngưỡng)` : ""}: dùng giọng ${who[gd.used]} bạn đã chọn.`;
+    box.appendChild(n);
+  }
   // Trình dịch THẬT SỰ đã dùng cho từng ngôn ngữ (server ghi vào result.translate; khác với "đang chọn" nếu AI lỗi rồi rơi về Google)
   const trs = (st.result && st.result.translate) || [];
   if (trs.length) {

@@ -100,7 +100,7 @@ function waBody(w) {
   ] : [
     ["Lấy video", cr.length ? `${cr.map((p) => p.name).join(", ")} · ${w.crawl.limit} video mới nhất mỗi kênh` : "Dùng video có sẵn trong Kho"],
     ["Chọn video", `${w.sources.length || cr.length ? "Theo nguồn đã chọn" : "Cả Kho"} · chưa xử lý thành công · tối đa ${w.limit} video mỗi lần`],
-    ["Dịch và lồng tiếng", `${langs.length} ngôn ngữ (${langs.slice(0, 4).map((l) => l.toUpperCase()).join(", ")}${langs.length > 4 ? `, +${langs.length - 4}` : ""}) · ${o.gender === "Male" ? "giọng nam" : "giọng nữ"}${o.rate ? ` · tốc độ ${o.rate > 0 ? "+" : ""}${o.rate}%` : ""}${o.src_lang ? ` · video gốc: ${label(o.src_lang)}` : ""}`],
+    ["Dịch và lồng tiếng", `${langs.length} ngôn ngữ (${langs.slice(0, 4).map((l) => l.toUpperCase()).join(", ")}${langs.length > 4 ? `, +${langs.length - 4}` : ""}) · ${o.auto_gender ? "giọng theo người nói" : o.gender === "Male" ? "giọng nam" : "giọng nữ"}${o.rate ? ` · tốc độ ${o.rate > 0 ? "+" : ""}${o.rate}%` : ""}${o.src_lang ? ` · video gốc: ${label(o.src_lang)}` : ""}`],
     ["Dựng video", o.render ? [o.hard_subs ? (o.cover ? "che phụ đề gốc" : "giữ phụ đề gốc") : "", o.burn_subs ? "in phụ đề mới" : "", "xuất mp4"].filter(Boolean).join(" · ") : "Không dựng video (chỉ mp3 + phụ đề)"],
     ["Chỉnh sửa tự động", o.render && o.auto_edit ? (editParts.join(", ") || "bật") : "Không"],
     ["Lưu thành phẩm", o.render && o.save_product !== false ? `Vào Kho (AutoReup / Thành phẩm)${o.thumb_vi ? " · ảnh bìa tiếng Việt" : ""}` : "Không lưu vào Kho"],

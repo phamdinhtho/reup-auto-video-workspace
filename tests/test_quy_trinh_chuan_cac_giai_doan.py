@@ -37,8 +37,9 @@ class GraphTest(unittest.TestCase):
     def test_enabled_follows_options(self):
         keys = lambda o: [s.key for s in quy_trinh_chuan.enabled(o)]   # noqa: E731
         self.assertEqual(keys(_opts()), ["download", "transcript", "translate", "voice", "render", "qc"])
-        full = _opts(auto_edit=AutoEdit(trim_start=3), thumb_vi=True, studio=StudioSend(page="reup", targets=["facebook"]))
+        full = _opts(auto_edit=AutoEdit(trim_start=3), thumb_vi=True, auto_gender=True, studio=StudioSend(page="reup", targets=["facebook"]))
         self.assertEqual(keys(full), [s.key for s in quy_trinh_chuan.STAGES])
+        self.assertEqual(keys(_opts(auto_gender=True)), ["download", "transcript", "gender", "translate", "voice", "render", "qc"])
         self.assertEqual(keys(_opts(render=False)), ["download", "transcript", "translate", "voice"])
         self.assertEqual(keys(_opts(mode="original", auto_edit=AutoEdit(trim_start=3))), ["download", "edit"])
 
@@ -52,7 +53,7 @@ class GraphTest(unittest.TestCase):
     def test_descendants_use_the_full_graph(self):
         self.assertEqual(quy_trinh_chuan.descendants("render"), ["render", "edit", "qc", "publish"])
         self.assertEqual(quy_trinh_chuan.descendants("cover"), ["cover", "publish"])
-        self.assertEqual(quy_trinh_chuan.descendants("transcript")[:3], ["transcript", "translate", "voice"])
+        self.assertEqual(quy_trinh_chuan.descendants("transcript")[:4], ["transcript", "gender", "translate", "voice"])
         self.assertNotIn("cover", quy_trinh_chuan.descendants("transcript"))
 
 

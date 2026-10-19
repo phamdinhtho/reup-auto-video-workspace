@@ -27,7 +27,7 @@ from backend.cau_hinh import THU_MUC_DU_LIEU
 from backend.mo_hinh import DubJob, EditSource, WorkflowOptions
 from backend.services.kho_video import kho as lib
 from backend.services.kho_video import crawl_kenh
-from backend.services.giong_noi import long_tieng
+from backend.services.giong_noi import long_tieng, nhan_dien_gioi_tinh
 from backend.services.he_thong import uoc_tinh
 from backend.services.dung_video import quy_trinh_chuan
 from backend.services.tu_dong_hoa import gui_studio
@@ -82,7 +82,7 @@ def _clean_sources(sources) -> list:
 def _options_dict(o: WorkflowOptions) -> dict:
     if any(l not in DUB_LANGS for l in o.langs):
         raise HTTPException(400, "Ngôn ngữ không được hỗ trợ")
-    if any(k not in DUB_LANGS for k in (o.voices or {})):
+    if any(k not in DUB_LANGS for k in (o.voices or {})) or any(k not in DUB_LANGS for v in (o.voices_by or {}).values() for k in v):
         raise HTTPException(400, "Ngôn ngữ của giọng đọc không được hỗ trợ")
     if o.studio and not o.save_product:
         raise HTTPException(400, "Gửi sang Studio cần bật lưu video thành phẩm vào Kho.")
@@ -365,6 +365,25 @@ def gather_cues(item: dict, lang_hint: str | None, run: dict | None = None, job:
     return None, None, None
 
 
+def _speaker_gender(item: dict, audio_path: str, cues: list, opts: WorkflowOptions) -> tuple:
+    """(giới tính chọn giọng đọc, giọng riêng theo ngôn ngữ, thông tin cho giao diện). Không bật auto_gender thì giữ lựa chọn của
+    người dùng. Bật thì nghe giọng người nói trong video gốc (`nhan_dien_gioi_tinh`, kết quả lưu cạnh mục Kho theo băm của lời gốc);
+    không đoán được (nhạc, F0 sát ngưỡng) thì rơi về `opts.gender` và nói rõ lý do."""
+    if not opts.auto_gender:
+        return opts.gender, opts.voices, None
+    key = hashlib.sha1(json.dumps([item.get("size"), [[c[0], c[1]] for c in cues]]).encode("utf-8")).hexdigest()
+    found = lib.get_gender(item["id"], key)
+    cached = found is not None
+    if found is None:
+        found = nhan_dien_gioi_tinh.nhan_dien(audio_path, cues, item.get("duration"))
+        lib.save_gender(item["id"], key, found)
+    used = found["gender"] or opts.gender
+    # `voices` được chọn cho giới tính `opts.gender`; đổi giới tính thì dùng giọng riêng của giới tính mới (không có thì để server chọn mặc định)
+    voices = opts.voices if used == opts.gender and not opts.voices_by else (opts.voices_by or {}).get(used)
+    info = {"detected": found["gender"], "used": used, "f0": found["f0"], "sure": bool(found["sure"]), "cached": cached}
+    return used, voices, info
+
+
 def _build_request(item: dict, opts: WorkflowOptions, run: dict | None = None, cues: list | None = None,
                    cues_lang: str | None = None, cues_by: str | None = None) -> tuple:
     """Dựng yêu cầu tác vụ lồng tiếng cho một mục Kho. Là NƠI DUY NHẤT quyết định ngôn ngữ nguồn, bỏ tiếng gốc, danh sách
@@ -454,14 +473,15 @@ def _build_request(item: dict, opts: WorkflowOptions, run: dict | None = None, c
         if def_lang and def_lang not in targets:
             targets.insert(0, def_lang)
 
+    gender, voices, gender_info = _speaker_gender(item, audio_path, cues, opts)
     info = {"det": det, "dropOrig": drop_orig, "isVi": is_vi, "platform": platform, "title": title, "titleVi": title_vi,
             "descOrig": desc, "descVi": desc_vi, "base": base, "url": url, "libId": item["id"], "libSplit": split,
             "defLang": def_lang, "hardSubs": hard_subs, "hardSubLang": hard_sub_lang,
-            "coverSubs": bool(cover), "metaCached": meta_cached}
+            "coverSubs": bool(cover), "metaCached": meta_cached, "gender": gender_info}
     v = EditSource(kind="library", ref=item["id"])
     req = DubJob(
         video=v, audio=EditSource(kind="library", ref=item["id"], track="audio") if split else None,
-        cues=cues, src_lang=src_lang or known, langs=targets, gender=opts.gender, voices=opts.voices, rate=opts.rate,
+        cues=cues, src_lang=src_lang or known, langs=targets, gender=gender, voices=voices, rate=opts.rate,
         keep_original=not drop_orig, make_zip=True, srt_facebook=opts.srt_facebook, render=opts.render,
         default_lang=def_lang, export_srt=opts.export_srt, burn_subs=opts.render and opts.burn_subs, cover_subs=cover,
         auto_edit=opts.auto_edit if opts.render else None,
@@ -580,7 +600,7 @@ def _process_item(item: dict, opts: WorkflowOptions, name: str, st: dict, run: d
     st.update(status="preparing", stage="Đang nhận dạng giọng nói và dịch tên...")
     try:
         req, _ = _build_request(fresh, opts, run)
-        _mark(item["id"], opts, "success", ("transcript",))
+        _mark(item["id"], opts, "success", ("transcript", "gender"))
         if run["cancel"]:
             lib.set_flow(item["id"], None)
             st["status"] = "cancelled"
@@ -895,7 +915,7 @@ def process_now(item_id: str, opts: WorkflowOptions, cues: list | None = None, c
     if music is not None:
         req.music, req.music_volume = music, music_volume
     req.make_zip, req.mux_video = make_zip, mux_video
-    _mark(item_id, opts, "success", ("transcript",))
+    _mark(item_id, opts, "success", ("transcript", "gender"))
     jid = create_dub_job(req)
     threading.Thread(target=_watch_job, args=(item_id, opts, jid), daemon=True, name=f"clipnest-watch-{jid}").start()
     return {"id": jid, "info": info}

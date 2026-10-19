@@ -21,6 +21,7 @@ function wfPresetSnapshot() {
   const s = JSON.parse(JSON.stringify(settings));
   s.langs = [...$("wf-langs").querySelectorAll("input:checked")].map((i) => i.value);
   s.gender = document.querySelector('input[name="wf-gender"]:checked').value;
+  s.autoGender = $("wf-auto-gender").checked;
   s.render = $("wf-render").checked;
   s.srt = $("wf-srt").checked;
   s.burn = !$("wf-burn").disabled && $("wf-burn").checked;

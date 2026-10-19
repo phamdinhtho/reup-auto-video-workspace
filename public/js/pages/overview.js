@@ -212,7 +212,7 @@ function renderTools() {
   }
 }
 
-// ---------- Quy trình chuẩn: dải 9 công đoạn + video đang theo dõi + hàng đợi ----------
+// ---------- Quy trình chuẩn: dải công đoạn + video đang theo dõi + hàng đợi ----------
 const OV_FLOW_TEXT = { none: "Chưa xử lý", running: "Đang xử lý", paused: "Tạm dừng", done: "Hoàn thành", error: "Lỗi" };
 const ovFlow = (i) => (i.flow && i.flow.status) || "none";
 

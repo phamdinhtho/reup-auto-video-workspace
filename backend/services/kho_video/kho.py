@@ -460,6 +460,42 @@ def save_meta_vi(item_id: str, key: str, title: str, desc: str) -> bool:
         return True
 
 
+def get_gender(item_id: str, key: str) -> dict | None:
+    """Kết quả nhận dạng giọng nam/nữ của người nói trong video gốc nếu đúng `key` (băm của lời gốc), không thì None.
+    Dùng lại khi chạy lại video, khỏi đọc âm thanh lần nữa."""
+    g = (get_item(item_id) or {}).get("gender_detect")
+    if isinstance(g, dict) and g.get("key") == key:
+        return {k: g.get(k) for k in ("gender", "f0", "frames", "sure")}
+    return None
+
+
+def save_gender(item_id: str, key: str, result: dict) -> bool:
+    if not LIBRARY_ENABLED:
+        return False
+    with _index_lock:
+        items = _load_index()
+        item = next((i for i in items if i.get("id") == item_id), None)
+        if not item:
+            return False
+        item["gender_detect"] = {"key": key, **{k: result.get(k) for k in ("gender", "f0", "frames", "sure")}}
+        _save_index(items)
+        return True
+
+
+def clear_gender(item_id: str) -> bool:
+    """Xoá kết quả nhận dạng giọng nam/nữ đã lưu của một mục (lần sau đo lại)."""
+    if not LIBRARY_ENABLED:
+        return False
+    with _index_lock:
+        items = _load_index()
+        item = next((i for i in items if i.get("id") == item_id), None)
+        if not item or "gender_detect" not in item:
+            return False
+        item.pop("gender_detect")
+        _save_index(items)
+        return True
+
+
 def clear_cues(item_id: str) -> bool:
     """Xoá lời gốc đã lưu của một mục (để lần sau nhận dạng lại từ đầu)."""
     if not LIBRARY_ENABLED:
