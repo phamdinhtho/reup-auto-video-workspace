@@ -541,3 +541,40 @@ class UngVienMayChuTest(unittest.TestCase):
             self.assertEqual(luu_vao_kho._ung_vien_may_chu({"url": "https://cdn.example/v.mp4"}, "Bilibili", {}), [{"url": "https://cdn.example/v.mp4"}])
         with mock.patch.object(luu_vao_kho, "KHO_BILIBILI_MAY_CHU", []):
             self.assertEqual(luu_vao_kho._ung_vien_may_chu(luong, "Bilibili", {}), [luong])
+
+
+class MayChuTreoTest(unittest.TestCase):
+    """Máy chủ ưu tiên nhận kết nối nhưng không trả lời (IP treo): bỏ sau hạn cứng, không chờ cả trăm giây."""
+
+    setUp = StreamResumeTest.setUp
+    tearDown = StreamResumeTest.tearDown
+
+    def _treo(self):
+        import socket
+        sock = socket.socket()
+        sock.bind(("127.0.0.1", 0))
+        sock.listen(5)                       # nhận kết nối vào hàng đợi nhưng không bao giờ trả lời
+        self.addCleanup(sock.close)
+        return sock.getsockname()[1]
+
+    def test_hanging_preferred_host_is_dropped_within_the_hard_limit(self):
+        port = self._treo()
+        t0 = time.time()
+        with mock.patch.object(luu_vao_kho, "HAN_KET_NOI_MAY_CHU", 1):
+            with self.assertRaises(luu_vao_kho._TooSlow):
+                luu_vao_kho._download_stream(f"http://127.0.0.1:{port}/upgcxcode/v.mp4", None, self.dest, self.job, 0, 100, toc_do_toi_thieu=1)
+        self.assertLess(time.time() - t0, 6)
+
+    def test_next_host_takes_over_when_the_first_one_hangs(self):
+        port = self._treo()
+        srv, state = _make_server("clean")
+        try:
+            a = {"url": f"http://127.0.0.1:{port}/upgcxcode/v.mp4", "kiem_toc_do": True}
+            b = {"url": f"http://127.0.0.1:{srv.server_address[1]}/upgcxcode/v.mp4", "kiem_toc_do": True}
+            with mock.patch.object(luu_vao_kho, "HAN_KET_NOI_MAY_CHU", 1), mock.patch.object(luu_vao_kho, "STREAM_CHUNK", 1024 * 1024):
+                size, used = luu_vao_kho._download_with_fallback(a, [b], {}, self.dest, self.job, 0, 100, {}, True)
+        finally:
+            srv.shutdown()
+            srv.server_close()
+        self.assertEqual((used["url"], size), (b["url"], len(DATA)))
+        self.assertTrue(any("không phản hồi" in r["text"] for r in self.job["log"]))

@@ -422,7 +422,7 @@ def _mix_bed(wav: Path, out: Path, total: float, orig_src, music_src, orig_vol: 
     # amix chia mỗi lớp cho k nên nhân lại k để giọng đọc giữ nguyên mức
     chains.append("".join(parts) + f"amix=inputs={k}:duration=first:dropout_transition=0,volume={k},alimiter=limit=0.95[mix]")
     cmd += ["-filter_complex", ";".join(chains), "-map", "[mix]", "-ar", "44100", "-ac", "2", str(out)]
-    proc = subprocess.run(cmd, capture_output=True, text=True)
+    proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if proc.returncode != 0:
         raise RuntimeError("Không trộn được nhạc nền/tiếng gốc: " + (proc.stderr or "")[-200:])
 
@@ -472,7 +472,7 @@ def _max_volume(path: Path) -> float | None:
     """Mức lớn nhất (dB) của luồng tiếng đầu tiên, bằng bộ lọc volumedetect; None nếu không đo được."""
     try:
         r = subprocess.run([FFMPEG, "-hide_banner", "-nostdin", "-i", str(path), "-map", "0:a:0", "-vn", "-af", "volumedetect",
-                            "-f", "null", "-"], capture_output=True, text=True, timeout=600)
+                            "-f", "null", "-"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600)
     except (OSError, subprocess.SubprocessError):
         return None
     m = re.search(r"max_volume:\s*(-?[0-9.]+|-inf)\s*dB", r.stderr or "")
@@ -767,7 +767,7 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
             proc = _chay_tien_trinh(job, [FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", *_tuy_chon_dau_vao_ffmpeg(s_src), "-i", s_src,
                                    "-vn", "-c:a", "libmp3lame", "-q:a", "3", "-metadata", f"language={s_iso3}",
                                    "-metadata", f"title={base} ({s_label}, gốc)", str(s_mp3)],
-                             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+                             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
             err = proc.communicate()[1]
             job.pop("proc", None)
             _kiem_tra_huy(job)
@@ -869,7 +869,7 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
             for k in range(len(order)):
                 cmd += [f"-disposition:a:{k}", "default" if k == 0 else "0"]
             cmd += ["-shortest", "-movflags", "+faststart", str(job_dir / "dub.mp4")]
-            proc = _chay_tien_trinh(job, cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, cwd=job_dir)
+            proc = _chay_tien_trinh(job, cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", cwd=job_dir)
             err = proc.communicate()[1]
             job.pop("proc", None)
             _kiem_tra_huy(job)
@@ -954,7 +954,7 @@ def _auto_edit(job: dict, job_dir: Path, cfg, video: Path, base: str, files: dic
         if not (start or end or logo or cfg.watermark or cfg.regions or fmt != "original"):
             return None
         cmd = _build_ffmpeg(job_dir, req, (str(video), "mp4", info), None, length, info.get("width"), info.get("height"))
-        proc = _chay_tien_trinh(job, cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, cwd=job_dir)
+        proc = _chay_tien_trinh(job, cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", cwd=job_dir)
         err = proc.communicate()[1]
         job.pop("proc", None)
         _kiem_tra_huy(job)

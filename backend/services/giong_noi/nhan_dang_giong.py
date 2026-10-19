@@ -84,7 +84,7 @@ def _extract_wav(job: dict, src: str, out: Path) -> None:
     job["stage"] = "Đang lấy âm thanh từ video..."
     proc = _chay_tien_trinh(job, [FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", *_tuy_chon_dau_vao_ffmpeg(src), "-i", src,
                            "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(out)],
-                     stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+                     stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
     err = proc.communicate()[1]
     job.pop("proc", None)
     _kiem_tra_huy(job)
@@ -96,7 +96,7 @@ def _transcribe_whisper(job: dict, wav: Path, lo: float, hi: float, lang: str | 
     base = wav.with_suffix("")
     cmd = _whisper_cmd(wav, base, lang)
     job["stage"] = "Đang nhận dạng giọng nói (whisper.cpp)..."
-    proc = _chay_tien_trinh(job, cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    proc = _chay_tien_trinh(job, cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
     for line in proc.stderr:
         m = re.search(r"progress\s*=\s*(\d+)%", line)
         if m:
@@ -140,7 +140,7 @@ def _transcribe_api(job: dict, wav: Path, lo: float, hi: float, hint: str | None
     job["stage"] = "Đang chia nhỏ âm thanh..."
     proc = _chay_tien_trinh(job, [FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", str(wav), "-ac", "1",
                            "-b:a", "32k", "-f", "segment", "-segment_time", "600", "-reset_timestamps", "1",
-                           str(chunk_dir / "c%03d.mp3")], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+                           str(chunk_dir / "c%03d.mp3")], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
     proc.communicate()
     job.pop("proc", None)
     chunks = sorted(chunk_dir.glob("c*.mp3"))
@@ -203,7 +203,7 @@ def _detect_language(src: str) -> dict:
         wav = work / "a.wav"
         out = subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", *_tuy_chon_dau_vao_ffmpeg(src), "-t", "30",
                               "-i", src, "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(wav)],
-                             capture_output=True, text=True, timeout=120)
+                             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
         if out.returncode != 0 or not wav.exists():
             raise RuntimeError("Không lấy được âm thanh từ video: " + (out.stderr or "")[-200:])
         if _stt_api_configured():
@@ -216,7 +216,7 @@ def _detect_language(src: str) -> dict:
                 name = str(json.loads(ydl.urlopen(req).read().decode()).get("language") or "").lower()
             return {"lang": API_LANG_NAMES.get(name) or (name if len(name) == 2 else None), "p": None}
         res = subprocess.run([WHISPER_BIN, "-m", str(_whisper_model_path()), "-f", str(wav), "-dl",
-                              "-t", str(max(2, (os.cpu_count() or 4) - 1))], capture_output=True, text=True, timeout=180)
+                              "-t", str(max(2, (os.cpu_count() or 4) - 1))], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180)
         m = re.search(r"auto-detected language:\s*(\w+)\s*\(p\s*=\s*([0-9.]+)\)", (res.stderr or "") + (res.stdout or ""))
         if not m:
             raise RuntimeError("Không phát hiện được ngôn ngữ (có thể chỉ có nhạc hoặc tiếng ồn).")

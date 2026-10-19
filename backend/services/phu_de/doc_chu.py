@@ -46,7 +46,7 @@ def extract_strips(video: str, out_dir, position: str, step: float, job: dict) -
     """Các dải hình (file JPEG) theo thứ tự thời gian; khung k ứng với giây k*step."""
     cmd = [FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", video, "-an", "-vf", band_filter(position, step),
            "-q:v", "4", str(out_dir / "f%05d.jpg")]
-    proc = _chay_tien_trinh(job, cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    proc = _chay_tien_trinh(job, cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
     err = proc.communicate()[1]
     job.pop("proc", None)
     _kiem_tra_huy(job)

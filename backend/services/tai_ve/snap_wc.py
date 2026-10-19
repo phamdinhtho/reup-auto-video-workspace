@@ -365,7 +365,7 @@ def probe(path: Path) -> dict:
         return {}
     try:
         out = subprocess.run([ffprobe, "-v", "error", "-print_format", "json", "-show_format", "-show_streams", str(path)],
-                             capture_output=True, text=True, timeout=60, check=True)
+                             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, check=True)
         info = json.loads(out.stdout)
     except Exception as e:
         raise SnapError(f"File nhận về không đọc được bằng ffprobe: {e}", "bad_file") from e

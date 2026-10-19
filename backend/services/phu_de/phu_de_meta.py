@@ -25,7 +25,7 @@ def _prepare(item: dict, work) -> str:
     audio, _ = lib.source_path(item["id"], "audio")
     out = work / "meta.mp4"
     r = subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", video, "-i", audio, "-c", "copy",
-                        "-movflags", "+faststart", str(out)], capture_output=True, text=True)
+                        "-movflags", "+faststart", str(out)], capture_output=True, text=True, encoding="utf-8", errors="replace")
     if r.returncode != 0:
         raise RuntimeError("Không ghép được hình và tiếng để gửi: " + (r.stderr or "")[-150:])
     return str(out)

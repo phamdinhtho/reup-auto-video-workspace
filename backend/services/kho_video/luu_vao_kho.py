@@ -51,6 +51,37 @@ class _TooSlow(RuntimeError):
     """Tốc độ đo được cho thấy cả file sẽ vượt ngân sách thời gian (còn đường khác nhanh hơn để thử)."""
 
 
+def _open_co_han(ydl, url: str, headers: dict | None, han: float):
+    """Như _open nhưng bỏ sau `han` giây nếu chưa có phản hồi. `socket_timeout` của yt-dlp tính cho TỪNG địa chỉ IP của tên máy
+    chủ nên một IP treo cộng dồn thành hàng trăm giây; ở đây có hạn cứng. Luồng mở dở bị bỏ lại và tự đóng khi xong."""
+    ket_qua: dict = {}
+    bo = threading.Event()
+
+    def chay() -> None:
+        try:
+            up = _open(ydl, url, headers)
+        except BaseException as e:
+            ket_qua["loi"] = e
+            return
+        if bo.is_set():
+            try:
+                up.close()
+            except Exception:
+                pass
+        else:
+            ket_qua["up"] = up
+
+    luong = threading.Thread(target=chay, daemon=True, name="clipnest-open")
+    luong.start()
+    luong.join(han)
+    if "up" in ket_qua:
+        return ket_qua["up"]
+    if "loi" in ket_qua:
+        raise ket_qua["loi"]
+    bo.set()
+    raise _TooSlow(f"Máy chủ không phản hồi sau {han:g} giây")
+
+
 def _ghi_nhat_ky(job: dict, noi_dung: str) -> None:
     """Ghi một dòng vào nhật ký của tác vụ (khung tác vụ nền hiện ra) và đặt làm trạng thái hiện tại."""
     job["note"] = noi_dung
@@ -93,6 +124,11 @@ def _ung_vien_may_chu(luong: dict, nen_tang: str, dl: dict) -> list:
     return ra
 
 
+def _ten_may_chu(cand: dict) -> str:
+    """Tên luồng kèm máy chủ CDN để nhật ký biết máy chủ nào chậm/treo."""
+    return f"Luồng {_ten_luong(cand)} ({urlparse(cand['url']).hostname})"
+
+
 def _ten_luong(cand: dict) -> str:
     cao = cand.get("short") or cand.get("height")
     return f"hình {cao}p" if cao else "tiếng"
@@ -125,6 +161,7 @@ STREAM_CHUNK = 4 * 1024 * 1024        # mỗi yêu cầu Range xin tối đa t�
 PARALLEL_MIN_BYTES = 8 * 1024 * 1024  # phần còn lại nhỏ hơn mức này thì một kết nối là đủ
 PARALLEL_NEVER = {"Bilibili"}         # nền tảng đã ghi nhận phạt nặng khi mở nhiều kết nối: luôn một kết nối
 TOC_DO_TOI_THIEU = 500_000          # B/s: luồng có `kiem_toc_do` chạy dưới mức này (sau TOC_DO_DO_SAU giây) thì bỏ, thử máy chủ kế
+HAN_KET_NOI_MAY_CHU = 10             # giây: máy chủ ưu tiên chưa trả header sau từng này thì bỏ (một IP treo có thể chờ cả 160 giây)
 TOC_DO_DO_SAU = 6                    # giây kể từ byte đầu tiên mới kiểm tốc độ (bỏ qua phần bùng nổ ở đầu)
 BUDGET_CHECK_AFTER = 8               # giây: sau từng này mới đo tốc độ để so với ngân sách thời gian
 SWITCH_TRIES = 3                     # khi còn đường khác (snapwc), chỉ thử tối đa từng này luồng trực tiếp trước khi chuyển
@@ -273,7 +310,8 @@ def _download_stream(url: str, headers: dict | None, dest: Path, job: dict, lo: 
             got = 0
             status = 200
             try:
-                up = _open(ydl, url, hdrs)   # TikTok cần cookie của phiên phân tích
+                up = (_open_co_han(ydl, url, hdrs, HAN_KET_NOI_MAY_CHU) if toc_do_toi_thieu    # máy chủ ưu tiên: không chờ lâu
+                      else _open(ydl, url, hdrs))   # TikTok cần cookie của phiên phân tích
                 status = int(getattr(up, "status", None) or 200)
                 if status == 200 and done:    # nguồn bỏ qua Range: ghi đè từ đầu, không nối vào dữ liệu cũ
                     f.seek(0)
@@ -463,7 +501,7 @@ def _download_with_fallback(primary: dict, alternates: list, dl: dict, dest: Pat
             if last:
                 raise
             print(f"Luồng {cand.get('short') or cand.get('height') or 'tiếng'} bị đứng yên ({type(e).__name__}), đổi sang luồng khác ({i + 1}/{len(options) - 1})")
-            _ghi_nhat_ky(job, f"Luồng {_ten_luong(cand)} {'quá chậm' if isinstance(e, _TooSlow) else 'bị đứng yên'}, đổi sang luồng khác ({i + 1}/{len(options) - 1})")
+            _ghi_nhat_ky(job, f"{_ten_may_chu(cand)} {('quá chậm: ' + str(e)) if isinstance(e, _TooSlow) else 'bị đứng yên'}, đổi sang luồng khác ({i + 1}/{len(options) - 1})")
             job["percent"] = lo
     raise RuntimeError("Không có luồng nào để tải.")
 

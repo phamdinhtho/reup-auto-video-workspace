@@ -60,7 +60,7 @@ def _lay_bo_loc_ffmpeg() -> set:
     global _bo_nho_bo_loc
     if _bo_nho_bo_loc is None:
         try:
-            ket_qua = subprocess.run([FFMPEG, "-hide_banner", "-filters"], capture_output=True, text=True, timeout=20).stdout
+            ket_qua = subprocess.run([FFMPEG, "-hide_banner", "-filters"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20).stdout
             _bo_nho_bo_loc = {dong.split()[1] for dong in ket_qua.splitlines() if len(dong.split()) > 2}
         except Exception:
             _bo_nho_bo_loc = set()

@@ -203,7 +203,7 @@ def probe_size(path: Path) -> tuple:
         return None, None
     try:
         out = subprocess.run([ffprobe, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height",
-                              "-of", "csv=p=0", str(path)], capture_output=True, text=True, timeout=30, check=True)
+                              "-of", "csv=p=0", str(path)], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, check=True)
         w, h = out.stdout.strip().split(",")[:2]
         return int(w), int(h)
     except Exception:

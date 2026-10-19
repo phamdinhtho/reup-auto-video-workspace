@@ -58,7 +58,7 @@ def _new_media_job(title: str, key: str) -> tuple:
 def _run_ffmpeg(job: dict, cmd: list, total: float, lo: float, hi: float, log: Path) -> None:
     """Chạy ffmpeg, đọc tiến độ từ -progress, kiểm tra huỷ giữa chừng."""
     with open(log, "w") as errf:
-        proc = subprocess.Popen(cmd + ["-progress", "pipe:1", "-nostats"], stdout=subprocess.PIPE, stderr=errf, text=True)
+        proc = subprocess.Popen(cmd + ["-progress", "pipe:1", "-nostats"], stdout=subprocess.PIPE, stderr=errf, text=True, encoding="utf-8", errors="replace")
         try:
             for line in proc.stdout:
                 if job["cancel"]:

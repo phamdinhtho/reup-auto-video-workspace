@@ -409,7 +409,7 @@ def _run_edit_job(jid: str, cmd: list, job_dir: Path, length: float | None) -> N
         job["status"] = "running"
         log = open(job_dir / "ffmpeg.log", "w")
         try:
-            proc = subprocess.Popen(cmd, cwd=job_dir, stdout=subprocess.PIPE, stderr=log, text=True)
+            proc = subprocess.Popen(cmd, cwd=job_dir, stdout=subprocess.PIPE, stderr=log, text=True, encoding="utf-8", errors="replace")
             job["proc"] = proc
             for line in proc.stdout:
                 if line.startswith("out_time_us=") or line.startswith("out_time_ms="):
