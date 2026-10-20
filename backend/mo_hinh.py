@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class AnalyzeRequest(BaseModel):
@@ -340,7 +340,8 @@ class WorkflowOptions(BaseModel):
     gender: Literal["Female", "Male"] = "Female"
     auto_gender: bool = False               # nghe giọng người nói trong video gốc để chọn giọng đọc nam/nữ; `gender` chỉ dùng khi không đoán được
     voices: dict[str, str] | None = None
-    voices_by: dict[Literal["Female", "Male"], dict[str, str]] | None = None   # giọng riêng theo giới tính, dùng khi auto_gender (voices chỉ hợp với `gender`)
+    # giọng riêng theo giới tính, dùng khi auto_gender (voices chỉ hợp với `gender`); giới tính chưa chọn giọng nào thì form gửi null
+    voices_by: dict[Literal["Female", "Male"], dict[str, str] | None] | None = None
     rate: int = Field(0, ge=-50, le=50)
     render: bool = True
     export_srt: bool = True
@@ -361,6 +362,14 @@ class WorkflowOptions(BaseModel):
     save_product: bool = True               # lưu video thành phẩm cuối (bản đã chỉnh sửa nếu có) vào Kho: ClipNest / Thành phẩm
     studio: StudioSend | None = None        # gửi thành phẩm vừa lưu sang Studio để duyệt và đăng (cần save_product)
     thumb_vi: bool = False                  # tạo ảnh bìa tiếng Việt từ ảnh bìa video gốc (thay chữ Trung), gửi kèm sang Studio (cần save_product)
+
+    @field_validator("voices_by")
+    @classmethod
+    def _bo_gioi_tinh_chua_chon_giong(cls, v):
+        """Bỏ giới tính không có giọng (null/rỗng) để chỗ dùng phía sau chỉ gặp dict hợp lệ; không còn giới tính nào thì là None."""
+        if v is None:
+            return None
+        return {g: d for g, d in v.items() if d} or None
 
 
 class LibraryMeta(BaseModel):
@@ -398,7 +407,7 @@ class LibraryProcess(BaseModel):
     options: WorkflowOptions
     cues: list[list] | None = None            # lời gốc đã có (ví dụ đã duyệt); không có thì server tự lấy
     cues_lang: str | None = Field(None, pattern=r"^[A-Za-z]{2,3}(-[A-Za-z]{2,4})?$")
-    cues_by: Literal["saved", "subtitles", "asr"] | None = None     # nguồn của `cues` (trả về từ bước lấy lời gốc)
+    cues_by: Literal["saved", "subtitles", "asr", "ocr", "meta"] | None = None     # nguồn của `cues` (trả về từ bước lấy lời gốc)
     music: EditSource | None = None           # nhạc nền (file tải lên): lặp cho đủ độ dài, trộn nhỏ phía sau giọng
     music_volume: float = Field(0.25, ge=0, le=1)
     make_zip: bool = True                     # gói mp3 và phụ đề vào một file .zip

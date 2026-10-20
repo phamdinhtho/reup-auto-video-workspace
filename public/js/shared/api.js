@@ -94,7 +94,13 @@ async function jsonOrEmpty(res) {
    Giao diện chỉ điều phối và hiện tiến độ; mọi quyết định (lời gốc từ đâu, ngôn ngữ nói, bỏ tiếng gốc, ngôn ngữ đích, dịch
    tên/mô tả) do server làm bằng backend/services/tu_dong_hoa/quy_trinh.py. hooks: { prog: {set}, isCancelled(), onJob(id | null) }. */
 const apiPost = (url, body) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-const apiErr = (d, fallback) => (d && typeof d.detail === "string" ? d.detail : fallback);
+// Lỗi kiểm tra dữ liệu (422) có `detail` là danh sách: nêu field bị từ chối thay vì chỉ câu chung chung, để biết sửa ở đâu
+function apiErr(d, fallback) {
+  if (d && typeof d.detail === "string") return d.detail;
+  const first = d && Array.isArray(d.detail) ? d.detail[0] : null;
+  if (first && Array.isArray(first.loc)) return `${fallback} (dữ liệu "${first.loc.filter((p) => p !== "body").join(".")}" không hợp lệ)`;
+  return fallback;
+}
 
 // Chi tiết một mục Kho (kèm mô tả); null nếu mục đã mất
 async function libraryDetail(id) {
