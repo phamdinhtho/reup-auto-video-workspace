@@ -129,7 +129,9 @@ function buildVoiceRows(box, langs, genders, origin) {
       if (genders.length > 1) {
         const tag = document.createElement("span");
         tag.className = "vpick-g";
-        tag.textContent = g === "Female" ? "Nữ" : "Nam";
+        tag.appendChild(iconEl(g === "Female" ? "ui-female" : "ui-male"));
+        tag.title = g === "Female" ? "Giọng nữ" : "Giọng nam";
+        tag.setAttribute("aria-label", tag.title);
         p.prepend(tag);
         p.classList.add("tagged");
       }

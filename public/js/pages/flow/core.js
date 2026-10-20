@@ -64,6 +64,40 @@ function wfHidePreview() {
   v.load();
   $("wf-preview").hidden = true;
 }
+// Nút chỉ có biểu tượng: đổi biểu tượng và tên (tooltip + aria-label) cùng lúc
+function wfSetBtnIcon(btn, icon, label) {
+  btn.textContent = "";
+  btn.appendChild(iconEl(icon));
+  btn.title = label;
+  btn.setAttribute("aria-label", label);
+}
+
+// Giải thích dài của các tuỳ chọn (.hint[data-tip]) thu thành biểu tượng (i) cạnh nhãn: rê chuột để xem nhanh, bấm để mở/đóng đoạn giải thích
+// ngay dưới tuỳ chọn. Không có JS thì giải thích vẫn hiện đủ.
+function wfTipify(root) {
+  for (const hint of (root || document).querySelectorAll(".hint[data-tip]")) {
+    if (hint.dataset.tipDone) continue;
+    hint.dataset.tipDone = "1";
+    const host = hint.previousElementSibling;
+    if (!host) continue;
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "tip";
+    b.title = hint.textContent.trim();
+    b.setAttribute("aria-label", "Giải thích");
+    b.setAttribute("aria-expanded", "false");
+    b.appendChild(iconEl("ui-info"));
+    b.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      hint.hidden = !hint.hidden;
+      b.setAttribute("aria-expanded", String(!hint.hidden));
+    });
+    (host.querySelector(".flabel") || host).appendChild(b);
+    hint.hidden = true;
+  }
+}
+
 function setWfError(msg) {
   $("wf-error").textContent = msg;
   $("wf-error").style.display = msg ? "block" : "none";

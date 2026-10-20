@@ -138,27 +138,27 @@
               <form id="wf-form" autocomplete="off">
                 <div class="panel wf-opts">
                   <div class="wf-presets">
-                    <div class="wf-head"><label class="flabel" for="wf-preset"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-save"/></svg>Mẫu cấu hình</label>
+                    <div class="wf-head"><label class="flabel" for="wf-preset" title="Mẫu cấu hình"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-save"/></svg><span class="vh">Mẫu cấu hình</span></label>
                       <span class="wf-quick">
                         <select id="wf-preset" autocomplete="off" aria-label="Chọn mẫu cấu hình"><option value="">Không dùng mẫu</option></select>
-                        <button id="wf-preset-save" class="btn secondary small" type="button">Lưu mẫu</button>
-                        <button id="wf-preset-del" class="btn secondary small" type="button" hidden>Xoá</button>
+                        <button id="wf-preset-save" class="btn secondary small icon-btn" type="button" title="Lưu cấu hình hiện tại thành mẫu" aria-label="Lưu mẫu"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-save"/></svg></button>
+                        <button id="wf-preset-del" class="btn secondary small icon-btn" type="button" title="Xoá mẫu đang chọn" aria-label="Xoá mẫu" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-trash"/></svg></button>
                       </span>
                     </div>
                     <div id="wf-preset-new" class="wf-preset-new" hidden>
                       <input id="wf-preset-name" class="text-input" type="text" maxlength="40" placeholder="Tên mẫu, ví dụ: Reels Việt giọng nữ" aria-label="Tên mẫu" autocomplete="off">
-                      <button id="wf-preset-ok" class="btn small" type="button">Lưu</button>
-                      <button id="wf-preset-cancel" class="btn secondary small" type="button">Bỏ</button>
+                      <button id="wf-preset-ok" class="btn small icon-btn" type="button" title="Lưu mẫu" aria-label="Lưu"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-check"/></svg></button>
+                      <button id="wf-preset-cancel" class="btn secondary small icon-btn" type="button" title="Bỏ" aria-label="Bỏ"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-x"/></svg></button>
                     </div>
                     <div id="wf-preset-note" class="hint" aria-live="polite"></div>
                   </div>
-                  <details id="wf-acc-voice" class="wf-acc" name="wf-acc" open>
+                  <details id="wf-acc-voice" class="wf-acc" open>
                     <summary><span class="wf-acc-t">Ngôn ngữ và giọng đọc</span><span id="wf-acc-voice-s" class="wf-acc-s"></span></summary>
                   <div class="fgroup">
-                    <div class="wf-head"><span class="flabel" id="wf-langs-l"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-globe"/></svg>2 · Ngôn ngữ lồng tiếng</span>
-                      <button id="wf-langs-edit" class="linkbtn" type="button" aria-expanded="false" aria-controls="wf-langs-box">Chọn ngôn ngữ</button>
+                    <div class="wf-head"><span class="flabel" id="wf-langs-l" title="Ngôn ngữ lồng tiếng"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-globe"/></svg><span class="vh">Ngôn ngữ lồng tiếng</span></span>
+                      <span id="wf-langs-sum" class="wf-langs-sum" aria-live="polite"></span>
+                      <button id="wf-langs-edit" class="btn secondary small icon-btn" type="button" aria-expanded="false" aria-controls="wf-langs-box" title="Chọn ngôn ngữ" aria-label="Chọn ngôn ngữ"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-edit"/></svg></button>
                     </div>
-                    <div id="wf-langs-sum" class="hint" aria-live="polite"></div>
                     <div id="wf-langs-box" hidden>
                       <span class="wf-quick">
                         <button id="wf-all" class="linkbtn" type="button">Chọn tất cả</button>
@@ -167,26 +167,26 @@
                       <div id="wf-langs" class="seg" role="group" aria-labelledby="wf-langs-l"></div>
                     </div>
                   </div>
-                  <div class="wf-head"><label class="flabel" for="wf-genre"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-wand"/></svg>Thể loại dịch</label>
-                    <select id="wf-genre" autocomplete="off"><option value="">Chung (không chọn thể loại)</option></select>
+                  <div class="wf-head"><label class="flabel" for="wf-genre" title="Thể loại dịch"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-wand"/></svg><span class="vh">Thể loại dịch</span></label>
+                    <span class="wf-quick">
+                      <select id="wf-genre" autocomplete="off"><option value="">Chung (không chọn thể loại)</option></select>
+                      <a id="wf-translator" class="btn secondary small icon-btn wf-translator" href="ai.html" aria-live="polite" title="Đổi AI dịch" aria-label="Đổi AI dịch" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-gear"/></svg></a>
+                    </span>
                   </div>
-                  <div id="wf-translator" class="hint wf-translator" aria-live="polite" hidden>
-                    <span id="wf-translator-t"></span> <a href="ai.html" class="linkbtn">Đổi AI dịch</a>
-                  </div>
-                  <div class="wf-head"><span class="flabel" id="wf-gender-l"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-mic"/></svg>Giọng đọc</span>
+                  <div class="wf-head"><span class="flabel" id="wf-gender-l" title="Giọng đọc"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-mic"/></svg><span class="vh">Giọng đọc</span></span>
                     <div id="wf-gender" class="seg" role="radiogroup" aria-labelledby="wf-gender-l">
-                      <label><input type="radio" name="wf-gender" value="Female" checked><span>Nữ</span></label>
-                      <label><input type="radio" name="wf-gender" value="Male"><span>Nam</span></label>
+                      <label title="Giọng nữ"><input type="radio" name="wf-gender" value="Female" checked><span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-female"/></svg><span class="vh">Nữ</span></span></label>
+                      <label title="Giọng nam"><input type="radio" name="wf-gender" value="Male"><span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-male"/></svg><span class="vh">Nam</span></span></label>
                     </div>
                   </div>
-                  <label class="check"><input id="wf-auto-gender" type="checkbox" autocomplete="off" checked> Tự nhận dạng giọng nam/nữ của người nói trong video gốc</label>
-                  <div id="wf-auto-gender-hint" class="hint">Nghe cao độ giọng nói gốc để chọn giọng đọc cùng giới. Nút Nữ/Nam ở trên chỉ dùng khi video không có lời hoặc không đoán chắc được.</div>
-                  <label class="check"><input id="wf-multi-voice" type="checkbox" autocomplete="off" checked> Mỗi người nói một giọng (nam/nữ theo từng dòng)</label>
-                  <div id="wf-multi-voice-hint" class="hint">Video có cả giọng nam và nữ: nghe cao độ giọng ở từng dòng lời thoại rồi đọc dòng đó bằng giọng đúng giới, cùng giới thì cùng một giọng. Chỉ nam hoặc chỉ nữ thì dùng một giọng cho cả video. Không phân biệt được già hay trẻ.</div>
+                  <label class="check"><input id="wf-auto-gender" type="checkbox" autocomplete="off" checked> Tự nhận dạng giọng nam/nữ</label>
+                  <div id="wf-auto-gender-hint" class="hint" data-tip>Nghe cao độ giọng nói gốc để chọn giọng đọc cùng giới. Nút Nữ/Nam ở trên chỉ dùng khi video không có lời hoặc không đoán chắc được.</div>
+                  <label class="check"><input id="wf-multi-voice" type="checkbox" autocomplete="off" checked> Mỗi người nói một giọng</label>
+                  <div id="wf-multi-voice-hint" class="hint" data-tip>Video có cả giọng nam và nữ: nghe cao độ giọng ở từng dòng lời thoại rồi đọc dòng đó bằng giọng đúng giới, cùng giới thì cùng một giọng. Chỉ nam hoặc chỉ nữ thì dùng một giọng cho cả video. Không phân biệt được già hay trẻ.</div>
                   <div id="wf-voices" class="set-voices wf-voices" hidden></div>
                   <button id="wf-voices-more" class="btn secondary small" type="button" aria-expanded="false" hidden></button>
                   </details>
-                  <details id="wf-acc-src" class="wf-acc" name="wf-acc">
+                  <details id="wf-acc-src" class="wf-acc">
                     <summary><span class="wf-acc-t">Video gốc</span><span id="wf-acc-src-s" class="wf-acc-s"></span></summary>
                   <div class="wf-srcbox">
                     <div class="wf-head"><label class="flabel" for="wf-src-lang"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-volume"/></svg>Ngôn ngữ nói của video gốc</label>
@@ -203,12 +203,12 @@
                         <div class="wf-head"><label class="flabel" for="wf-ocr-pos">Chữ nằm ở</label>
                           <select id="wf-ocr-pos" autocomplete="off"><option value="auto" selected>Tự dò vị trí (khuyên dùng)</option><option value="bottom">Phía dưới</option><option value="middle">Giữa</option><option value="top">Phía trên</option></select>
                         </div>
-                        <div class="hint">Lời gốc được đọc từ chữ in trên hình bằng DeepSeek thay vì nghe giọng. Cần đăng nhập và bật DeepSeek ở trang <a href="ai.html" class="linkbtn">AI dịch</a>. Video dài (1 đến 2 giờ) mất khá lâu. Tự chạy thẳng, không chờ bạn duyệt: chữ lặp ở hầu hết khung hình (tên kênh, logo) bị bỏ tự động, và nếu đọc được quá ít chữ thì chuyển sang nghe giọng. Muốn tự kiểm tra thì tick "Dừng để duyệt".</div>
+                        <div class="hint" data-tip>Lời gốc được đọc từ chữ in trên hình bằng DeepSeek thay vì nghe giọng. Cần đăng nhập và bật DeepSeek ở trang <a href="ai.html" class="linkbtn">AI dịch</a>. Video dài (1 đến 2 giờ) mất khá lâu. Tự chạy thẳng, không chờ bạn duyệt: chữ lặp ở hầu hết khung hình (tên kênh, logo) bị bỏ tự động, và nếu đọc được quá ít chữ thì chuyển sang nghe giọng. Muốn tự kiểm tra thì tick "Dừng để duyệt".</div>
                       </div>
                       <label class="check"><input id="wf-cover" type="checkbox" autocomplete="off"> Che phụ đề gốc trước khi dựng video</label>
                       <div id="wf-cover-sub" class="wf-sub" hidden>
                         <label class="check"><input id="wf-cover-auto" type="checkbox" checked autocomplete="off"> Tự dò vị trí phụ đề từng lúc (khuyên dùng)</label>
-                        <div class="hint">Phụ đề gốc hay nhảy lên xuống: máy tự tìm chỗ chữ nằm ở từng khung hình rồi che đúng chỗ đó, đúng lúc đó. Không dò được chữ (kiểu chữ lạ) thì che dải cố định ở mục bên dưới; bỏ tick để tự canh dải cố định.</div>
+                        <div class="hint" data-tip>Phụ đề gốc hay nhảy lên xuống: máy tự tìm chỗ chữ nằm ở từng khung hình rồi che đúng chỗ đó, đúng lúc đó. Không dò được chữ (kiểu chữ lạ) thì che dải cố định ở mục bên dưới; bỏ tick để tự canh dải cố định.</div>
                         <div class="wf-head"><label class="flabel" for="wf-cover-mode">Cách che</label>
                           <select id="wf-cover-mode" autocomplete="off"><option value="box">Hộp đen</option><option value="blur" selected>Làm mờ</option></select>
                         </div>
@@ -222,7 +222,7 @@
                         <label class="e-field">Canh vị trí dải che (từ mép trên) <b id="wf-cover-y-l"></b>
                           <input id="wf-cover-y" type="range" min="0" max="92" step="1" value="67" autocomplete="off">
                         </label>
-                        <div class="hint">Dải đỏ trên video xem trước (bên trái) là phần sẽ bị che. Tua video tới đoạn có phụ đề rồi kéo hai thanh trên cho dải phủ kín chữ. Chọn lại "Vị trí phụ đề gốc" thì thanh canh về vị trí mẫu.</div>
+                        <div class="hint" data-tip>Dải đỏ trên video xem trước (bên trái) là phần sẽ bị che. Tua video tới đoạn có phụ đề rồi kéo hai thanh trên cho dải phủ kín chữ. Chọn lại "Vị trí phụ đề gốc" thì thanh canh về vị trí mẫu.</div>
                         </div>
                       </div>
                       <label class="check"><input id="wf-hs-burn" type="checkbox" autocomplete="off"> In phụ đề tiếng Việt mới lên (ghi đè chỗ đã che)</label>
@@ -230,7 +230,7 @@
                     </div>
                   </div>
                   </details>
-                  <details id="wf-acc-out" class="wf-acc" name="wf-acc">
+                  <details id="wf-acc-out" class="wf-acc">
                     <summary><span class="wf-acc-t">Đầu ra</span><span id="wf-acc-out-s" class="wf-acc-s"></span></summary>
                   <div class="wf-out">
                     <label class="check"><input id="wf-render" type="checkbox" checked> Xuất video có tiếng lồng</label>
@@ -239,7 +239,7 @@
                     <div id="wf-render-note" class="hint" hidden>Đã tắt render: chỉ xuất file âm thanh (mp3) và phụ đề, không dựng lại video. Dùng khi video gốc đã chuẩn.</div>
                   </div>
                   </details>
-                  <details class="wf-more wf-acc" name="wf-acc">
+                  <details class="wf-more wf-acc">
                     <summary>Tuỳ chọn khác</summary>
                     <label class="check"><input id="wf-srt" type="checkbox" checked> Xuất file phụ đề .srt</label>
                     <label class="check"><input id="wf-burn" type="checkbox"> Phụ đề cứng, in lên hình (cần xuất video)</label>
@@ -259,7 +259,7 @@
                         <input id="wf-orig-vol" type="range" min="0" max="60" step="5" autocomplete="off">
                       </label>
                       <label class="check"><input id="wf-duck" type="checkbox" autocomplete="off"> Tự hạ tiếng gốc khi có giọng đọc</label>
-                      <div class="hint">Nhạc và tiếng gốc được trộn vào từng bản tiếng lồng (mp3 và video). Tiếng gốc có cả lời nói của video nên chỉ nên để nhỏ.</div>
+                      <div class="hint" data-tip>Nhạc và tiếng gốc được trộn vào từng bản tiếng lồng (mp3 và video). Tiếng gốc có cả lời nói của video nên chỉ nên để nhỏ.</div>
                     </div>
                     <div class="wf-vi">
                       <label class="check"><input id="wf-vi-keep" type="checkbox" checked> Video gốc tiếng Việt: giữ tiếng gốc làm mặc định</label>

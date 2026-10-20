@@ -66,7 +66,7 @@ function wfPresetNote(text) { $("wf-preset-note").textContent = text; }
 
 function wfPresetResetDel() {
   clearTimeout(wfPresetDelTimer);
-  $("wf-preset-del").textContent = "Xoá";
+  wfSetBtnIcon($("wf-preset-del"), "ui-trash", "Xoá mẫu đang chọn");
   $("wf-preset-del").dataset.armed = "";
 }
 
@@ -106,14 +106,15 @@ $("wf-preset-ok").addEventListener("click", () => {
 });
 $("wf-preset-name").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); $("wf-preset-ok").click(); } });
 
-// Xoá cần bấm hai lần (lần đầu đổi nút thành "Bấm lại để xoá", tự về nếu không bấm tiếp)
+// Xoá cần bấm hai lần (lần đầu đổi biểu tượng nút thành cảnh báo "Bấm lại để xoá", tự về nếu không bấm tiếp)
 $("wf-preset-del").addEventListener("click", () => {
   const btn = $("wf-preset-del");
   const name = $("wf-preset").value;
   if (!name) return;
   if (!btn.dataset.armed) {
     btn.dataset.armed = "1";
-    btn.textContent = "Bấm lại để xoá";
+    wfSetBtnIcon(btn, "ui-alert", "Bấm lại để xoá");
+    wfPresetNote("Bấm lại nút để xoá mẫu này.");
     wfPresetDelTimer = setTimeout(wfPresetResetDel, 4000);
     return;
   }

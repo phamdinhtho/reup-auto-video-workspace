@@ -67,8 +67,10 @@ async function wfRenderTranslator() {
     const res = await fetch("/api/translate/status");
     if (!res.ok) throw new Error();
     const d = await res.json();
-    $("wf-translator-t").textContent = `Dịch bằng: ${d.current_name || "Google Translate"}`
-      + (d.warning ? ` · AI vừa lỗi, đang dùng Google Translate` : "");
+    const label = `Dịch bằng: ${d.current_name || "Google Translate"}` + (d.warning ? " · AI vừa lỗi, đang dùng Google Translate" : "") + " · Bấm để đổi AI dịch";
+    box.title = label;
+    box.setAttribute("aria-label", label);
+    box.classList.toggle("warn", !!d.warning);
     box.hidden = false;
   } catch { box.hidden = true; }
 }

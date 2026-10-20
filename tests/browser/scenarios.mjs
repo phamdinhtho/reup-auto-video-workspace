@@ -193,6 +193,16 @@ const flow = {
         out.cleared = J(settings.voiceBy); out.sentAfter = wfAutoOptions().voices;
         document.querySelector('input[name=wf-gender]:not(:checked)').click(); await wait(30);
         out.otherAria = sel().getAttribute('aria-label'); return out;`)],
+    // Giao diện tối giản: nhãn/nút chỉ có biểu tượng (tên ở tooltip và aria-label), giải thích dài thu thành (i) bấm để mở
+    ["icon-ui", run(`const q = (id) => $(id);
+        const hint = q('wf-auto-gender-hint'), box = q('wf-auto-gender');
+        const tip = box.closest('label').querySelector('.tip');
+        const was = box.checked; const before = hint.hidden; tip.click(); const opened = !hint.hidden; const stillChecked = box.checked === was; tip.click();
+        return { tips: document.querySelectorAll('#wf-form .tip').length, before, opened, closed: hint.hidden, stillChecked,
+          gender: [...document.querySelectorAll('input[name=wf-gender]')].map((i) => i.closest('label').title + ':' + !!i.parentElement.querySelector('svg')),
+          langsEdit: q('wf-langs-edit').getAttribute('aria-label'), presetSave: q('wf-preset-save').getAttribute('aria-label'),
+          genreLabelText: q('wf-genre').closest('.wf-head').querySelector('.flabel .vh').textContent, translatorIsLink: q('wf-translator').tagName,
+          langsSum: q('wf-langs-sum').textContent };`)],
     ["functions", run(`const names = ['wfRunOne','wfRunQueue','wfRun','renderWfResult','wfMountEditor','wfUnmountEditor','wfOnEdited','wfrRender','wfrAsk',
         'wfSyncBed','wfRenderVoices','wfAutoOptions','wfAutoLoad','resetWorkflowView','wfLoadHistory','wfOpenJob','wfFollow','initFlowTab','wfqLoad','wfqRender','fmtTime','stepBar'];
         const out = {}; for (const n of names) out[n] = exists(n); return out;`)],

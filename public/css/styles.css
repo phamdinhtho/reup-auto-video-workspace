@@ -8030,7 +8030,7 @@ dialog.confirm-dlg::backdrop {
   color: var(--error-bg);
 }
 
-/* Cột tuỳ chọn của tab Quy trình: các mục thu gọn, mỗi lúc mở một mục (name="wf-acc") */
+/* Cột tuỳ chọn của tab Quy trình: các mục thu gọn, mở được nhiều mục cùng lúc (không dùng name chung) */
 .wf-acc {
   border: 0;
   border-top: 1px solid var(--border);
@@ -8685,4 +8685,78 @@ body[data-page="flow"] .wf-center { align-self: start; position: sticky; top: 16
   body[data-page="flow"] .wf-center:has(> #wf-steps:not([hidden])) > #wf-result {
     grid-column: 2;
   }
+}
+
+/* Giao diện tối giản ở biểu mẫu Quy trình: nhãn và nút chỉ có biểu tượng (tên nằm ở tooltip và aria-label), giải thích dài thu thành (i) */
+.btn.small.icon-btn {
+  width: 32px;
+  padding: 0;
+}
+
+.wf-langs-sum {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 650;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  margin-left: 6px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  vertical-align: middle;
+  cursor: pointer;
+}
+
+.tip:hover,
+.tip:focus-visible,
+.tip[aria-expanded="true"] {
+  background: var(--surface-2);
+  color: var(--primary-text);
+}
+
+.tip .ico {
+  width: 16px;
+  height: 16px;
+}
+
+.seg label .ico,
+.vpick-g .ico {
+  width: 17px;
+  height: 17px;
+}
+
+.vpick-g {
+  display: inline-flex;
+  align-items: center;
+}
+
+.wf-translator.warn {
+  color: var(--warn-text);
+  border-color: color-mix(in srgb, var(--warn-text) 60%, transparent);
+}
+
+#wf-preset-del[data-armed] {
+  color: var(--error-text);
+  border-color: color-mix(in srgb, var(--error-text) 60%, transparent);
+}
+
+.wf-presets .wf-head {
+  flex-wrap: nowrap;
+}
+
+.wf-presets .wf-quick {
+  gap: 8px;
+  align-items: center;
 }
