@@ -8760,3 +8760,66 @@ body[data-page="flow"] .wf-center { align-self: start; position: sticky; top: 16
   gap: 8px;
   align-items: center;
 }
+
+/* Quy trình: cân đối diện tích.
+   - Dải 10 công đoạn trải đều một hàng (lưới 9 cột cũ đẩy bước thứ 10 xuống hàng riêng).
+   - Cột trái giữ thêm khung "lưu thành quy trình theo lịch" để hai cột cấu hình cao gần bằng nhau.
+   - Kết quả chia hai cột (xem trước | tải xuống, chỉnh sửa, ảnh bìa, tên và mô tả), video và ảnh không còn kéo giãn hết chiều ngang. */
+@media (min-width: 1281px) {
+  #wf-pipeline {
+    grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  }
+}
+
+.wf-left > #wf-auto {
+  margin-top: 14px;
+}
+
+.wf-pv2 video {
+  width: auto;
+  max-width: 100%;
+  align-self: center;
+}
+
+.wf-thumbs {
+  grid-template-columns: repeat(auto-fit, minmax(180px, 320px));
+}
+
+.wf-thumbs img {
+  max-height: 360px;
+  object-fit: contain;
+}
+
+@media (min-width: 1100px) {
+  body[data-page="flow"] #wf-result:where(:has(> .wf-sec > .wf-pv2)) {
+    display: grid;
+    grid-template-columns: minmax(260px, 360px) minmax(0, 1fr);
+    column-gap: 24px;
+    align-items: start;
+  }
+
+  body[data-page="flow"] #wf-result:where(:has(> .wf-sec > .wf-pv2)) > * {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+
+  body[data-page="flow"] #wf-result:where(:has(> .wf-sec > .wf-pv2)) > .wf-sec {
+    grid-column: 2;
+  }
+
+  body[data-page="flow"] #wf-result > .wf-sec:has(> .wf-pv2) {
+    grid-column: 1;
+    grid-row: span 8;
+    position: sticky;
+    top: 16px;
+    margin-top: 16px;
+    padding-top: 0;
+    border-top: 0;
+  }
+
+  body[data-page="flow"] #wf-result > .wf-sec:has(> .wf-pv2) + .wf-sec {
+    margin-top: 16px;
+    padding-top: 0;
+    border-top: 0;
+  }
+}
