@@ -555,8 +555,9 @@ def ocr_images(images: list, languages: str = "Chinese", counts: list | None = N
         raise WebChatError("Số dải của từng ảnh không khớp số ảnh.")
     prompt = (f"The {len(images)} attached images hold {n} video strips in total: " + ", ".join(str(c) for c in counts) + " strips per "
               "image in attachment order, stacked top to bottom and separated by thin red lines. Each strip has a black column on its "
-              "left with a white number; the strips are numbered 1 to " + str(n) + " across all images in that order. Read ALL the "
-              f"visible text ({languages} subtitles/captions/overlay text) in every strip and ignore the number column. Do NOT "
+              "left with a white number; the strips are numbered 1 to " + str(n) + " across all images in that order. Read the "
+              f"{languages} SUBTITLES (the caption lines that transcribe what people say) in every strip. Ignore the number column "
+              "and ignore watermarks, channel or account names, logos, app buttons, timestamps, product labels and shop signs. Do NOT "
               "translate, summarize or describe. Reply with ONLY a JSON array of objects {\"n\": <strip number>, \"text\": <the text>} "
               "that lists ONLY the strips which have text, in ascending order of n; if a strip has several lines of text join them "
               "with ' / '; skip strips without text; reply [] if no strip has any text." + WEB_FORMAT_NOTE)

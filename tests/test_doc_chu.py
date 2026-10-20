@@ -81,6 +81,32 @@ def jpeg(n: int) -> bytes:
     return buf.getvalue()
 
 
+class StripRepeatedTest(unittest.TestCase):
+    def test_watermark_on_most_frames_is_dropped_and_speech_kept(self):
+        speech = [f"第{i}句话" for i in range(10)]
+        texts = [f"{s} / @小贝饿了" for s in speech] + ["", "@小贝饿了"]
+        out = doc_chu.strip_repeated(texts)
+        self.assertEqual(out[:10], speech)                           # chỉ còn lời thoại
+        self.assertEqual(out[10:], ["", ""])                         # khung chỉ có watermark thành rỗng
+
+    def test_watermark_is_matched_ignoring_case_spaces_and_punctuation(self):
+        texts = [f"句{i} / Bilibili @ User" if i % 2 else f"句{i} / bilibili@user!" for i in range(8)]
+        self.assertEqual(doc_chu.strip_repeated(texts), [f"句{i}" for i in range(8)])
+
+    def test_a_line_that_repeats_only_sometimes_is_real_speech(self):
+        texts = [f"句{i}" for i in range(20)]
+        for i in (0, 5, 11):
+            texts[i] = "好的 / " + texts[i]                           # 3/20 khung: dưới REPEAT_MIN và dưới tỉ lệ
+        self.assertEqual(doc_chu.strip_repeated(texts), texts)
+
+    def test_too_few_frames_means_no_evidence(self):
+        texts = ["@台标"] * (doc_chu.REPEAT_MIN - 1)
+        self.assertEqual(doc_chu.strip_repeated(texts), texts)
+
+    def test_empty_and_noise_frames_are_ignored_in_the_share(self):
+        self.assertEqual(doc_chu.strip_repeated(["", "", ""]), ["", "", ""])
+
+
 class StackTest(unittest.TestCase):
     def test_strips_are_stacked_top_to_bottom_with_red_separators_and_a_number_column(self):
         import io

@@ -254,7 +254,8 @@ async def api_library_edit_reset(item_id: str):
 async def api_library_transcript(item_id: str, body: LibraryTranscript):
     """Bắt đầu tác vụ lấy lời gốc của một mục Kho: bản đã lưu, rồi phụ đề YouTube, rồi nhận dạng giọng nói. Tiến độ và huỷ
     qua /api/edit/jobs/{id}; kết quả `{lang, cues, by}` (by: saved | subtitles | asr)."""
-    return await run_in_threadpool(quy_trinh.start_transcript_job, item_id, body.src_lang, body.source == "asr")
+    form_hard = {"on": body.hard_subs, "pos": body.hard_pos, "lang": body.hard_lang} if body.hard_subs else None
+    return await run_in_threadpool(quy_trinh.start_transcript_job, item_id, body.src_lang, body.source == "asr", form_hard)
 
 
 @router.post("/api/library/{item_id}/meta-transcript")

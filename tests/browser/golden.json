@@ -1075,7 +1075,6 @@
         "wfMetaLang",
         "wfMountEditor",
         "wfNormUrl",
-        "wfOcrLang",
         "wfOnEdited",
         "wfOpenEditor",
         "wfOpenJob",
@@ -7134,54 +7133,6 @@
             "source": "auto"
           },
           "optionSrcLang": "ja"
-        },
-        "errors": []
-      },
-      "ocr-source-forces-review": {
-        "value": {
-          "r": {
-            "ok": true,
-            "jobId": "dj1"
-          },
-          "subShown": true,
-          "sequence": [
-            "POST /api/library/ITEM/ocr",
-            "POST /api/library/ITEM/process"
-          ],
-          "ocrBody": {
-            "position": "middle",
-            "lang": null
-          },
-          "noTranscript": true,
-          "asked": {
-            "lang": "zh",
-            "cues": 2
-          },
-          "sent": {
-            "by": "ocr",
-            "lang": "zh",
-            "cues": [
-              [
-                1,
-                2,
-                "大家好!"
-              ],
-              [
-                3,
-                3,
-                "今天教你做红烧肉!"
-              ]
-            ]
-          },
-          "steps": [
-            "done:YouTube · Video thử số 1: nấu phở bò kiểu Hà Nội",
-            "done:🇨🇳 Tiếng Trung (giản thể) · theo âm thanh",
-            "done:tv-base",
-            "done:1 ngôn ngữ, 2 dòng",
-            "done:Đã lồng tiếng xong, tải về hoặc làm ảnh bìa ở bước kế tiếp",
-            "pending:"
-          ],
-          "accSummary": "Nói: theo nền tảng · lấy lời từ chữ trên hình"
         },
         "errors": []
       },

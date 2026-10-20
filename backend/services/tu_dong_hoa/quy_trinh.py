@@ -33,13 +33,13 @@ from backend.services.dung_video import quy_trinh_chuan
 from backend.services.tu_dong_hoa import gui_studio
 from backend.services.ai import anh_bia_viet
 from backend.services.giong_noi.long_tieng import DUB_LANGS, _tts_installed, create_dub_job
-from backend.services.he_thong.co_so_tac_vu import THU_MUC_BIEN_TAP, CO_BIEN_TAP, FFMPEG, _cac_tac_vu, _tac_vu_moi, _yeu_cau_bien_tap
+from backend.services.he_thong.co_so_tac_vu import THU_MUC_BIEN_TAP, CO_BIEN_TAP, FFMPEG, _cac_tac_vu, _kiem_tra_huy, _tac_vu_moi, _yeu_cau_bien_tap
 from backend.services.kho_video.kenh import PROFILE_LIST_UNSUPPORTED, _load_profiles
 from backend.services.tu_dong_hoa.lich import _next_run
 from backend.services.giong_noi.nhan_dang_giong import WHISPER_BIN, _detect_language, _stt_api_configured, _transcribe, _whisper_model_path
 from backend.services.he_thong.luu_tru import doc_json, ghi_json, tao_ma_moi
 from backend.services.phu_de.phu_de_youtube import lay_phu_de_youtube
-from backend.services.phu_de import doc_chu, phu_de_meta
+from backend.services.phu_de import doc_chu, hieu_dinh, phu_de_meta
 from backend.services.ai import meta_web, chat_web
 from backend.services.ai.dich import META_TITLE_MAX, clip_text, compose_meta, guess_language, translate_texts
 
@@ -348,10 +348,37 @@ def _read_hard_subs(item: dict, hard: dict, run: dict | None, job: dict | None =
             run["pre_job"] = job
     try:
         res = doc_chu.run_ocr(job, item, hard["pos"], hard["lang"])
+        lang, cues = res.get("lang") or hard["lang"], res["cues"]
+        if res.get("by") != "saved" and cues:                    # bản đã lưu thì đã hiệu đính từ lần trước
+            def stage(text: str, fraction: float) -> None:
+                job["stage"], job["percent"] = text[:1].upper() + text[1:] + "...", 95.0 + 5.0 * fraction
+            cues, _ = hieu_dinh.proofread(cues, lang, lambda: _kiem_tra_huy(job), stage)
+            if not res.get("failed"):                            # lưu bản đã sửa thay bản OCR thô (đọc thiếu thì run_ocr cũng không lưu)
+                lib.save_cues(item["id"], lang, cues, by=f"ocr:{hard['pos']}")
     finally:
         if own and run is not None:
             run.pop("pre_job", None)
-    return res.get("lang") or hard["lang"], res["cues"]
+    return lang, cues
+
+
+OCR_MIN_COVERAGE = 0.05         # chữ đọc được phủ ít hơn tỉ lệ này thời lượng thì coi là không đáng tin (sai vị trí, không có phụ đề cứng)
+OCR_COVERAGE_FROM = 60          # video ngắn hơn (giây) thì không kiểm độ phủ
+
+
+def hard_plan(item: dict, form_on: bool = False, form_pos: str | None = None, form_lang: str | None = None,
+              lang_hint: str | None = None) -> dict | None:
+    """Có đọc chữ in trên hình để lấy lời gốc không: {"pos", "lang"} nếu form tick "có phụ đề in trên hình" hoặc video có thông số
+    đó trong Kho (nơi DUY NHẤT quyết định, nút chạy tay và quy trình theo lịch cùng dùng); None nếu không. Vị trí: thông số riêng
+    của video, rồi form, rồi dưới. Ngôn ngữ chữ: form, rồi thông số của video, rồi gợi ý (ngôn ngữ nói)."""
+    if not (form_on or item.get("hard_subs")):
+        return None
+    lang = (form_lang or item.get("hard_sub_lang") or lang_hint or "").split("-")[0]
+    return {"pos": item.get("hard_sub_pos") or form_pos or "bottom", "lang": lang or None}
+
+
+def _ocr_covers_too_little(cues: list, item: dict) -> bool:
+    dur = float(item.get("duration") or 0)
+    return dur >= OCR_COVERAGE_FROM and sum(c[1] for c in cues) < dur * OCR_MIN_COVERAGE
 
 
 def gather_cues(item: dict, lang_hint: str | None, run: dict | None = None, job: dict | None = None,
@@ -382,7 +409,9 @@ def gather_cues(item: dict, lang_hint: str | None, run: dict | None = None, job:
     if hard and chat_web.enabled():
         try:
             lang, cues = _read_hard_subs(item, hard, run, job)
-            return cues, lang, "ocr"
+            can_listen = _stt_ready() or bool(meta_web.status()["logged_in_at"])
+            if not (can_listen and _ocr_covers_too_little(cues, item)):   # phủ quá ít: nhiều khả năng sai vị trí hoặc không có phụ đề cứng
+                return cues, lang, "ocr"
         except Exception as e:
             if (run and run["cancel"]) or (job and job.get("cancel")):
                 raise                                            # người dùng huỷ: không rơi sang nguồn khác
@@ -463,10 +492,7 @@ def _build_request(item: dict, opts: WorkflowOptions, run: dict | None = None, c
     plat_lang = item_lang if item_by == "platform" else None     # mặc định theo nền tảng (chỉ khi không có bằng chứng nào khác)
     pref = opts.src_lang or item_lang                            # gợi ý cho bước nhận dạng giọng nói
 
-    hard = None                                                  # video có phụ đề in trên hình: lời gốc lấy từ chữ đó (DeepSeek)
-    if opts.hard_subs:
-        ocr_lang = (opts.hard_sub_lang or pref or "").split("-")[0]
-        hard = {"pos": item.get("hard_sub_pos") or "bottom", "lang": ocr_lang or None}
+    hard = hard_plan(item, bool(opts.hard_subs), None, opts.hard_sub_lang, pref)   # có phụ đề in trên hình: lời gốc lấy từ chữ đó (DeepSeek)
     if cues:
         src_lang, by = cues_lang, cues_by
     else:
@@ -927,21 +953,27 @@ def run_now(wf_id: str, trigger: str = "manual") -> dict:
 
 
 # ---------------------------------------------------------------- nút chạy tay ở tab Quy trình dùng chung các hàm trên
-def _run_transcript_job(job: dict, item: dict, lang_hint: str | None, force_asr: bool = False) -> None:
+def _run_transcript_job(job: dict, item: dict, lang_hint: str | None, force_asr: bool = False, form_hard: dict | None = None) -> None:
     try:
         job["status"] = "running"
         lang_hint = lang_hint or lib.src_lang_of(item)[0]
-        cues, lang, by = gather_cues(item, lang_hint, job=job, force_asr=force_asr)
+        form = form_hard or {}
+        hard = hard_plan(item, bool(form.get("on")), form.get("pos"), form.get("lang"), lang_hint)
+        cues, lang, by = gather_cues(item, lang_hint, job=job, force_asr=force_asr, hard=hard)
         if not cues:
             raise RuntimeError(NO_CUES_MESSAGE)
-        job.update(status="done", percent=100.0, stage="Hoàn tất", result={"lang": lang, "cues": cues, "by": by})
+        result = {"lang": lang, "cues": cues, "by": by}
+        if by == "ocr" and job.get("read_failed"):
+            result["failed"] = int(job["read_failed"])               # số lần hỏi DeepSeek hỏng hẳn nên một đoạn chữ bị thiếu
+        job.update(status="done", percent=100.0, stage="Hoàn tất", result=result)
     except Exception as e:
         job.update(status="error", error=_error_text(e)[:300] or "Lỗi không rõ")
 
 
-def start_transcript_job(item_id: str, lang_hint: str | None, force_asr: bool = False) -> dict:
-    """Tác vụ lấy lời gốc của một mục Kho (bản đã lưu → phụ đề YouTube → nhận dạng giọng nói) có tiến độ và huỷ được qua
-    /api/edit/jobs/{id}; kết quả {lang, cues, by}. Cùng hàm `gather_cues` với quy trình theo lịch."""
+def start_transcript_job(item_id: str, lang_hint: str | None, force_asr: bool = False, form_hard: dict | None = None) -> dict:
+    """Tác vụ lấy lời gốc của một mục Kho (bản đã lưu → phụ đề YouTube → chữ in trên hình nếu video có phụ đề cứng → nhận dạng
+    giọng nói / Meta AI) có tiến độ và huỷ được qua /api/edit/jobs/{id}; kết quả {lang, cues, by, failed}. Cùng hàm `gather_cues`
+    với quy trình theo lịch. `form_hard` = {"on", "pos", "lang"}: ô "có phụ đề in trên hình" ở form (thông số của video đè lên)."""
     lib.require_library()
     _yeu_cau_bien_tap()
     item = lib.get_item(item_id)
@@ -949,7 +981,7 @@ def start_transcript_job(item_id: str, lang_hint: str | None, force_asr: bool = 
         raise HTTPException(404, "Không tìm thấy video trong kho, hãy chọn lại.")
     _audio_path_of(item)                                         # 404 sớm nếu file đã mất
     job = _tac_vu_moi("stt", item.get("title") or "")
-    threading.Thread(target=_run_transcript_job, args=(job, item, lang_hint, force_asr), daemon=True).start()
+    threading.Thread(target=_run_transcript_job, args=(job, item, lang_hint, force_asr, form_hard), daemon=True).start()
     return {"id": job["id"]}
 
 

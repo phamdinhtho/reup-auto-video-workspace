@@ -140,9 +140,13 @@ async function librarySaveLink(url, hooks = {}) {
 }
 
 // Lấy lời gốc của một mục: bản đã lưu → phụ đề YouTube → nhận dạng giọng nói. Trả { lang, cues, by }.
-// opts: { srcLang (ngôn ngữ nói nếu đã biết), asr (luôn nhận dạng giọng nói) }
+// opts: { srcLang (ngôn ngữ nói nếu đã biết), asr (luôn nhận dạng giọng nói), hardSubs (form tick "có phụ đề in trên hình": server
+// đọc chữ trên hình bằng DeepSeek; video có thông số đó trong Kho cũng tính), hardPos (chữ nằm ở bottom/middle/top), hardLang }
 async function libraryTranscript(itemId, opts = {}, hooks = {}) {
-  const res = await apiPost(`/api/library/${encodeURIComponent(itemId)}/transcript`, { src_lang: opts.srcLang || null, source: opts.asr ? "asr" : "auto" });
+  const res = await apiPost(`/api/library/${encodeURIComponent(itemId)}/transcript`, {
+    src_lang: opts.srcLang || null, source: opts.asr ? "asr" : "auto",
+    hard_subs: !!opts.hardSubs, hard_pos: opts.hardSubs ? opts.hardPos || null : null, hard_lang: opts.hardSubs ? opts.hardLang || null : null,
+  });
   const d = await jsonOrEmpty(res);
   if (!res.ok) throw new Error(apiErr(d, "Không bắt đầu được việc lấy lời gốc"));
   if (hooks.onJob) hooks.onJob(d.id);

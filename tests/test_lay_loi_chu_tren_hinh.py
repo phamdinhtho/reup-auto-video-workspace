@@ -95,6 +95,73 @@ class GatherHardSubsTest(unittest.TestCase):
         self.assertEqual(self.ocr_calls, [])
 
 
+class CoverageFallbackTest(GatherHardSubsTest):
+    """Tự kiểm tra thay người duyệt: chữ đọc được phủ quá ít thời lượng thì chuyển sang nghe."""
+
+    def long_item(self, duration=600):
+        return {**ITEM, "duration": duration}
+
+    def test_too_little_text_on_a_long_video_falls_back_to_listening_when_possible(self):
+        self.ocr_result, self.stt = ("zh", [[0.0, 2.0, "你好"]]), True            # 2 giây chữ / 600 giây
+        self.assertEqual(quy_trinh.gather_cues(self.long_item(), "zh", hard=HARD)[2], "asr")
+        self.assertEqual(self.ocr_calls, [HARD])
+
+    def test_too_little_text_is_kept_when_there_is_no_way_to_listen(self):
+        self.ocr_result = ("zh", [[0.0, 2.0, "你好"]])
+        self.assertEqual(quy_trinh.gather_cues(self.long_item(), "zh", hard=HARD)[2], "ocr")
+
+    def test_enough_text_is_trusted_without_review(self):
+        self.ocr_result, self.stt = ("zh", [[0.0, 120.0, "好"]]), True            # phủ 20%
+        self.assertEqual(quy_trinh.gather_cues(self.long_item(), "zh", hard=HARD)[2], "ocr")
+
+    def test_short_videos_are_not_checked(self):
+        self.ocr_result, self.stt = ("zh", [[0.0, 1.0, "好"]]), True
+        self.assertEqual(quy_trinh.gather_cues(self.long_item(30), "zh", hard=HARD)[2], "ocr")
+
+
+class HardPlanTest(unittest.TestCase):
+    def test_none_without_form_tick_or_video_param(self):
+        self.assertIsNone(quy_trinh.hard_plan({"id": "a"}))
+
+    def test_form_tick_alone(self):
+        self.assertEqual(quy_trinh.hard_plan({"id": "a"}, True, "top", "ja", "zh"), {"pos": "top", "lang": "ja"})
+        self.assertEqual(quy_trinh.hard_plan({"id": "a"}, True, None, None, "zh-CN"), {"pos": "bottom", "lang": "zh"})
+        self.assertEqual(quy_trinh.hard_plan({"id": "a"}, True), {"pos": "bottom", "lang": None})
+
+    def test_video_param_overrides_the_form_position_and_fills_the_language(self):
+        item = {"id": "a", "hard_subs": True, "hard_sub_pos": "middle", "hard_sub_lang": "yue"}
+        self.assertEqual(quy_trinh.hard_plan(item, False, "top", None, "zh"), {"pos": "middle", "lang": "yue"})
+        self.assertEqual(quy_trinh.hard_plan(item, True, "top", "ja", "zh"), {"pos": "middle", "lang": "ja"})   # form chọn ngôn ngữ thì form thắng
+
+
+class TranscriptJobTest(unittest.TestCase):
+    def test_manual_button_passes_form_and_video_settings_and_reports_failed_reads(self):
+        seen = {}
+
+        def fake_gather(item, hint, run=None, job=None, force_asr=False, hard=None):
+            seen.update(hint=hint, hard=hard)
+            job["read_failed"] = 2
+            return [[0.0, 1.0, "好"]], "zh", "ocr"
+        job = {}
+        with mock.patch.object(quy_trinh, "gather_cues", fake_gather):
+            quy_trinh._run_transcript_job(job, {**ITEM, "hard_sub_pos": "top"}, None, False, {"on": True, "pos": "middle", "lang": "zh"})
+        self.assertEqual(job["status"], "done", job.get("error"))
+        self.assertEqual(seen["hard"], {"pos": "top", "lang": "zh"})              # thông số riêng của video đè vị trí của form
+        self.assertEqual(job["result"]["failed"], 2)
+
+    def test_without_hard_subs_nothing_extra_is_requested(self):
+        seen = {}
+
+        def fake_gather(item, hint, run=None, job=None, force_asr=False, hard=None):
+            seen["hard"] = hard
+            return [[0.0, 1.0, "好"]], "zh", "asr"
+        job = {}
+        with mock.patch.object(quy_trinh, "gather_cues", fake_gather):
+            quy_trinh._run_transcript_job(job, ITEM, None, False, None)
+        self.assertIsNone(seen["hard"])
+        self.assertNotIn("failed", job["result"])                                  # dạng kết quả cũ giữ nguyên khi không có lần đọc lỗi
+
+
 class BuildRequestHardTest(unittest.TestCase):
     def _hard_passed(self, item, **opts):
         seen = {}

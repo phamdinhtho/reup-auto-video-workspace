@@ -1,8 +1,8 @@
 // Tab Quy trình 1: kiểm tra trùng và chạy từng video (wfRun, wfRunOne), tạm dừng và tiếp tục.
 // Giao diện chỉ điều phối và hiện tiến độ. Mọi quyết định (lời gốc từ đâu, ngôn ngữ nói, bỏ tiếng gốc hay không, danh sách
 // ngôn ngữ đích, dịch tên/mô tả) do server làm bằng đúng các hàm của quy trình theo lịch (backend/services/tu_dong_hoa/quy_trinh.py):
-//   POST /api/library/{id}/transcript → tác vụ lấy lời gốc (bản đã lưu, phụ đề YouTube, nhận dạng giọng nói); video có phụ đề
-//                                       in trên hình thì đi POST /api/library/{id}/ocr (DeepSeek đọc chữ trên hình) thay thế
+//   POST /api/library/{id}/transcript → tác vụ lấy lời gốc (bản đã lưu, phụ đề YouTube, chữ in trên hình qua DeepSeek nếu video có
+//                                       phụ đề cứng, nhận dạng giọng nói / Meta AI); server tự chọn và tự dự phòng, không chờ người duyệt
 //   POST /api/library/{id}/process    → quyết định + tạo tác vụ lồng tiếng
 // Mỗi link chỉ giữ một quy trình: so khớp link đã bỏ phần #, www., tham số theo dõi và dấu / cuối
 function wfNormUrl(u) {
@@ -52,9 +52,12 @@ async function wfTranscribeWatched(item, hooks) {
     fetch(`/api/edit/jobs/${wf.sttJobId}`, { method: "DELETE" }).catch(() => {});   // dừng tác vụ đang treo
   }, 5000);
   try {
-    return await libraryTranscript(item.id, { srcLang: $("wf-src-lang").value || null }, watched);
+    return await libraryTranscript(item.id, {
+      srcLang: $("wf-src-lang").value || null,
+      hardSubs: $("wf-hardsub").checked, hardPos: $("wf-ocr-pos").value, hardLang: $("wf-hardsub-lang").value || null,
+    }, watched);
   } catch (e) {
-    if (stalled && !wf.cancelled) throw new Error(`Meta AI không phản hồi sau ${WF_META_STALL_MS / 60000} phút. Bấm chạy lại để thử tiếp (phần đã xong được giữ).`);
+    if (stalled && !wf.cancelled) throw new Error(`Bước lấy lời gốc không phản hồi sau ${WF_META_STALL_MS / 60000} phút. Bấm chạy lại để thử tiếp (phần đã xong được giữ).`);
     throw e;
   } finally {
     clearInterval(dog);
@@ -69,13 +72,6 @@ const wfUseOcr = (item) => $("wf-hardsub").checked || !!(item && item.hard_subs)
 // Ngôn ngữ nói gửi cho Meta AI: ngôn ngữ nói đã chọn, hoặc tiếng Trung với nền tảng Trung Quốc, còn lại để Meta tự nhận
 function wfMetaLang(platform) {
   const picked = $("wf-src-lang").value;
-  if (picked) return picked.split("-")[0];
-  return ["Douyin", "Bilibili", "Kuaishou"].includes(platform) ? "zh" : null;
-}
-// Ngôn ngữ chữ trên hình: người dùng chọn ở form, hoặc đặt riêng cho video, hoặc ngôn ngữ nói đã chọn, hoặc tiếng Trung với các
-// nền tảng Trung Quốc; còn lại để AI tự nhận
-function wfOcrLang(platform, item) {
-  const picked = $("wf-hardsub-lang").value || (item && item.hard_sub_lang) || $("wf-src-lang").value;
   if (picked) return picked.split("-")[0];
   return ["Douyin", "Bilibili", "Kuaishou"].includes(platform) ? "zh" : null;
 }
@@ -126,20 +122,19 @@ async function wfRunOne(src) {
     // 2. Lời gốc và ngôn ngữ nói: server lấy (bản đã lưu → phụ đề YouTube → nhận dạng giọng nói), tiến độ qua tác vụ
     step = 1;
     const useOcr = wfUseOcr(item);
-    $("wf-steps").children[WF_STEP.REVIEW].hidden = !($("wf-review").checked || useOcr);   // bước duyệt chỉ hiện khi bật
+    $("wf-steps").children[WF_STEP.REVIEW].hidden = !$("wf-review").checked;   // bước duyệt chỉ hiện khi bạn tự bật; mặc định chạy thẳng, không chờ người
     wfStep(1, "run", useOcr ? "Đang đọc chữ in trên hình..." : "Đang lấy lời gốc (phụ đề có sẵn hoặc Meta AI nghe video)...");
     prog.set(useOcr ? "Đang đọc chữ in trên hình bằng DeepSeek..." : "Đang lấy lời gốc của video...");
     const hooks = {
       set: (t, p) => { prog.set(t, p); wfStep(1, "run", stripPct(t), p); },
       isCancelled: () => wf.cancelled, onJob: (id) => { wf.sttJobId = id; },
     };
-    const td = useOcr
-      ? await libraryOcr(item.id, { position: (item.hard_subs && item.hard_sub_pos) || $("wf-ocr-pos").value, lang: wfOcrLang(a.platform, item) }, hooks)
-      : await wfTranscribeWatched(item, hooks);
+    // Server quyết định nguồn (kể cả đọc chữ trên hình khi có phụ đề cứng, tự chuyển sang nghe nếu chữ đọc được quá ít)
+    const td = await wfTranscribeWatched(item, hooks);
     let cues = td.cues;
     const cuesLang = (td.lang || "").split("-")[0] || null;
-    wfStep(1, "done", `${cuesLang ? langLabel(cuesLang) : "Chưa rõ ngôn ngữ"} · lời gốc từ ${WF_CUES_BY[td.by] || td.by}${td.failed ? ` · ${td.failed} lần đọc lỗi nên một đoạn bị thiếu, hãy kiểm tra ở bước duyệt` : ""}`);
-    if ($("wf-review").checked || useOcr) {      // chữ đọc từ hình có thể sai: luôn dừng cho người dùng duyệt
+    wfStep(1, "done", `${cuesLang ? langLabel(cuesLang) : "Chưa rõ ngôn ngữ"} · lời gốc từ ${WF_CUES_BY[td.by] || td.by}${td.failed ? ` · ${td.failed} lần đọc lỗi nên một đoạn bị thiếu` : ""}`);
+    if ($("wf-review").checked) {                // chỉ dừng khi bạn tick "Dừng để duyệt"
       // Duyệt phụ đề gốc: chờ người dùng sửa xong mới dịch và lồng tiếng
       step = WF_STEP.REVIEW;
       wfStep(WF_STEP.REVIEW, "run", "Chờ bạn duyệt phụ đề gốc...");

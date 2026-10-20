@@ -387,6 +387,9 @@ class LibraryTranscript(BaseModel):
     """Lấy lời gốc của một mục Kho (bản đã lưu, phụ đề YouTube, hoặc nhận dạng giọng nói)."""
     src_lang: str | None = Field(None, pattern=r"^[A-Za-z]{2,3}(-[A-Za-z]{2,4})?$")   # ngôn ngữ nói nếu người dùng đã chỉ rõ
     source: Literal["auto", "asr"] = "auto"   # asr: luôn nhận dạng giọng nói, bỏ qua bản đã lưu và phụ đề có sẵn
+    hard_subs: bool = False                   # ô "video gốc có phụ đề in trên hình" ở form (video có thông số này trong Kho cũng tính)
+    hard_pos: Literal["bottom", "middle", "top"] | None = None     # chữ nằm ở đâu nếu form đã chọn (thông số riêng của video đè lên)
+    hard_lang: str | None = Field(None, pattern=r"^[A-Za-z]{2,3}(-[A-Za-z]{2,4})?$")   # ngôn ngữ chữ trên hình nếu form đã chọn
 
 
 class LibrarySrcLang(BaseModel):

@@ -126,6 +126,30 @@ def _number_font():
         return ImageFont.load_default()
 
 
+REPEAT_MIN = 6                 # một dòng chữ có mặt ở ít nhất bằng này số khung...
+REPEAT_SHARE = 0.4             # ...và ở ít nhất tỉ lệ này các khung có chữ thì là watermark/tên kênh/logo, không phải lời thoại
+
+
+def strip_repeated(texts: list) -> list:
+    """Bỏ khỏi chữ của từng khung các dòng lặp ở phần lớn khung (watermark, tên kênh, logo, tên người đăng): lời thoại đổi theo
+    từng câu, còn chữ dán cố định thì khung nào cũng có. Dòng là các đoạn nối bằng " / " trong kết quả của DeepSeek. Ít khung
+    có chữ thì không đủ căn cứ, giữ nguyên."""
+    def norm(s: str) -> str:
+        return re.sub(r"\W+", "", s).lower()
+    lines = [[ln for ln in (t or "").split(" / ") if norm(ln)] for t in texts]
+    framed = sum(1 for ls in lines if ls)
+    if framed < REPEAT_MIN:
+        return texts
+    seen: dict = {}
+    for ls in lines:
+        for k in {norm(ln) for ln in ls}:
+            seen[k] = seen.get(k, 0) + 1
+    drop = {k for k, c in seen.items() if c >= REPEAT_MIN and c >= REPEAT_SHARE * framed}
+    if not drop:
+        return texts
+    return [" / ".join(ln for ln in ls if norm(ln) not in drop) for ls in lines]
+
+
 def stack_strips(strips: list, first: int = 1) -> bytes:
     """Xếp dọc nhiều dải (byte JPEG) thành một ảnh, cách nhau bằng đường kẻ đỏ để AI tách được từng dải. Mỗi dải có cột đen bên
     trái ghi số thứ tự (từ `first`): AI báo chữ theo SỐ DẢI nên không phải đếm vị trí, không thể lệch."""
@@ -218,7 +242,7 @@ def run_ocr(job: dict, item: dict, position: str, lang: str | None) -> dict:
             raise RuntimeError(f"Video có quá nhiều khung chữ khác nhau ({len(unique)}); hãy chia video thành các phần ngắn hơn.")
         job["percent"] = 10.0
         images = [paths[i].read_bytes() for i in unique]
-        texts_unique = _read_batches(images, lang, job, 10.0, 95.0)
+        texts_unique = strip_repeated(_read_batches(images, lang, job, 10.0, 95.0))
         by_idx = dict(zip(unique, texts_unique))
         per_frame = [by_idx.get(r, "") if r is not None else "" for r in rep]
         cues = build_cues(per_frame, step)

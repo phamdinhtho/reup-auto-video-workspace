@@ -64,8 +64,13 @@ def _pairs(srcs: list, outs: list, hi: int, count: int, key: str) -> list:
 
 # ---------------------------------------------------------------- bước 1: dịch nháp
 
+OCR_NOTE = ("The source lines were read automatically (text recognition on the picture or speech recognition) and may contain "
+            "wrong or missing characters: use the surrounding lines to infer the intended wording instead of translating an obvious "
+            "mistake literally. ")
+
+
 def _draft_system(target, genre, note, context: list) -> str:
-    s = _ai_instruction(target, genre, note)
+    s = _ai_instruction(target, genre, note) + " " + OCR_NOTE
     if context:
         s += ("\n\nThis batch continues a long video. The lines just before it are already translated (source and translation). "
               "They are CONTEXT ONLY, do not output them: keep names, terms, pronouns and tone consistent with them.\n"
@@ -142,7 +147,8 @@ def _polish_system(target, genre, note, glossary: dict, context: list) -> str:
         "whole video reads as one consistent, natural text: use the glossary terms exactly, keep names, terms, pronouns and forms of "
         "address identical everywhere, remove word-for-word phrasing and calques from the source language, and fix awkward wording. "
         "Keep each line's meaning, tone and numbers, never add information, never merge or split lines, and keep every line no longer "
-        "than its draft because it is read aloud in a fixed time slot. If a draft is already good, return it unchanged. " + _style(genre, note)
+        "than its draft because it is read aloud in a fixed time slot. If a draft is already good, return it unchanged. " + OCR_NOTE
+        + _style(genre, note)
     )
     if glossary:
         s += "Glossary (source term and the translation to use): " + json.dumps(glossary, ensure_ascii=False) + ". "
