@@ -26,7 +26,7 @@ from backend.services.he_thong.co_so_tac_vu import THU_MUC_BIEN_TAP, FFMPEG, _ki
 from backend.services.he_thong.luu_tru import tao_ma_moi
 from backend.services.giong_noi.nhan_dang_giong import WHISPER_BIN, _stt_api_configured, _transcribe, _whisper_model_path
 from backend.services.ai import chat_web
-from backend.services.ai.dich import TRANSLATE_MAX_ITEMS, current_engine, engine_name, shorten_texts, translate_texts
+from backend.services.ai.dich import TRANSLATE_MAX_ITEMS, current_engine, engine_name, shorten_texts, translate_texts, video_context
 from backend.services.ai.dich_dai import translate_series
 
 
@@ -597,6 +597,9 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
             langs.remove(req.default_lang)
             langs.insert(0, req.default_lang)
         voices = asyncio.run(_list_voices()) if langs else []
+        meta_req = req.meta or {}
+        video_ctx = video_context(meta_req.get("title"), meta_req.get("descOrig"))     # tên và mô tả gốc: gửi kèm mọi lượt dịch lời thoại
+        video_kw = {"video": video_ctx} if video_ctx else {}
         lib_item = _library_item_of(req)            # mục Kho là nguồn (None khi nguồn là link/file tải lên): chỉ mục Kho mới lưu bản dịch
         lo0 = 25.0 if not req.cues else 0.0
         lock = threading.Lock()
@@ -654,7 +657,7 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                 if eng == "webchat" and len(cues) > TRANSLATE_MAX_ITEMS:
                     # lời thoại dài: dịch nháp có ngữ cảnh rồi rà lại toàn bộ cho nhất quán (services/ai/dich_dai.py)
                     res = translate_series([c[2] for c in cues], gcode, req.genre, req.style_note, lambda: _kiem_tra_huy(job),
-                                           lambda text, f: step(lang, f"{label}: {text}", 0.14 * f))
+                                           lambda text, f: step(lang, f"{label}: {text}", 0.14 * f), **video_kw)
                     texts, pol = res["texts"], res["polish"]
                     tr_trusted = not res["failed"]
                     if lib_item and tr_trusted:
@@ -678,7 +681,7 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                     def translate_batch(batch: list) -> list:
                         _kiem_tra_huy(job)
                         rep: dict = {}
-                        tr = translate_texts(batch, gcode, req.genre, req.style_note, rep)
+                        tr = translate_texts(batch, gcode, req.genre, req.style_note, rep, **video_kw)
                         reports.append(rep)
                         out = []
                         for t, b in zip(tr, batch):

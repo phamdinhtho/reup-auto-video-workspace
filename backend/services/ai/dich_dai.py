@@ -1,7 +1,7 @@
 """Dịch lời thoại DÀI (video 1 đến 2 giờ, hàng nghìn dòng) bằng DeepSeek web chat, hai bước:
 
 1. **Dịch nháp** theo lô, tuần tự. Mỗi lô là một cuộc trò chuyện mới nhưng được gửi kèm vài dòng vừa dịch xong của lô trước
-   (nguồn + bản dịch) để giữ tên riêng, xưng hô và giọng văn. Lô lỗi thì đóng cửa sổ dịch, mở cửa sổ mới rồi gửi lại kèm
+   (nguồn + bản dịch) và phần giới thiệu video (tên, mô tả) để hiểu chủ đề, giữ tên riêng, xưng hô và giọng văn. Lô lỗi thì đóng cửa sổ dịch, mở cửa sổ mới rồi gửi lại kèm
    đúng phần ngữ cảnh đó; lỗi liên tiếp thì phần còn lại rơi sang trình dịch khác (API key, Google) thay vì chờ từng lô hết hạn.
 2. **Rà lại cho nhất quán**: gom bảng thuật ngữ (tên riêng, thuật ngữ, cụm cố định) rồi viết lại từng đoạn ~60 dòng theo
    bảng đó, bỏ lối dịch từng chữ. Chỉ qua DeepSeek (quy ước dự án: AI ngoài ảnh bìa đều là DeepSeek), lỗi thì giữ bản nháp.
@@ -69,8 +69,8 @@ OCR_NOTE = ("The source lines were read automatically (text recognition on the p
             "mistake literally. ")
 
 
-def _draft_system(target, genre, note, context: list) -> str:
-    s = _ai_instruction(target, genre, note) + " " + OCR_NOTE
+def _draft_system(target, genre, note, context: list, video: str | None = None) -> str:
+    s = _ai_instruction(target, genre, note, video) + " " + OCR_NOTE
     if context:
         s += ("\n\nThis batch continues a long video. The lines just before it are already translated (source and translation). "
               "They are CONTEXT ONLY, do not output them: keep names, terms, pronouns and tone consistent with them.\n"
@@ -78,7 +78,7 @@ def _draft_system(target, genre, note, context: list) -> str:
     return s
 
 
-def _draft(texts: list, target, genre, note, check, progress) -> tuple:
+def _draft(texts: list, target, genre, note, check, progress, video: str | None = None) -> tuple:
     """Dịch nháp cả danh sách. Trả (bản dịch, chỉ số dòng không dịch được bằng trình nào, số dòng do trình dịch khác làm,
     lỗi DeepSeek gần nhất hoặc None, DeepSeek có bị bỏ giữa chừng không)."""
     n = len(texts)
@@ -90,7 +90,7 @@ def _draft(texts: list, target, genre, note, check, progress) -> tuple:
         batch = [t.strip()[:TRANSLATE_MAX_CHARS] for t in texts[lo:lo + BATCH]]
         res = None
         if not web_down:
-            system = _draft_system(target, genre, note, _pairs(texts, out, lo, CONTEXT_LINES, "translation"))
+            system = _draft_system(target, genre, note, _pairs(texts, out, lo, CONTEXT_LINES, "translation"), video)
             try:
                 res = [o["text"] for o in _retrying(lambda: _translate_web(batch, target, genre, note, system=system), check)]
                 strikes = 0
@@ -139,7 +139,7 @@ def _ask_terms(srcs: list, drafts: list, glossary: dict, target: str, check) -> 
     return _retrying(ask, check)
 
 
-def _polish_system(target, genre, note, glossary: dict, context: list) -> str:
+def _polish_system(target, genre, note, glossary: dict, context: list, video: str | None = None) -> str:
     lang = TARGET_NAMES.get(target, "the language with ISO code " + target)
     s = (
         f"You are the final editor of the {lang} subtitles of ONE long video that was translated in separate pieces. Each item of the "
@@ -150,6 +150,8 @@ def _polish_system(target, genre, note, glossary: dict, context: list) -> str:
         "than its draft because it is read aloud in a fixed time slot. If a draft is already good, return it unchanged. " + OCR_NOTE
         + _style(genre, note)
     )
+    if video:
+        s += "Background of the video (context only, do not output it): " + video + ". "
     if glossary:
         s += "Glossary (source term and the translation to use): " + json.dumps(glossary, ensure_ascii=False) + ". "
     if context:
@@ -168,7 +170,7 @@ def _accept(draft: str, new) -> str:
     return new
 
 
-def _polish(srcs: list, drafts: list, target, genre, note, check, progress) -> tuple:
+def _polish(srcs: list, drafts: list, target, genre, note, check, progress, video: str | None = None) -> tuple:
     """Gom thuật ngữ rồi rà lại từng đoạn. Trả (bản dịch, thống kê). Lỗi thì giữ bản nháp của phần đó."""
     n = len(srcs)
     out = list(drafts)
@@ -203,7 +205,7 @@ def _polish(srcs: list, drafts: list, target, genre, note, check, progress) -> t
         check()
         stats["chunks"] += 1
         items = [{"src": s, "draft": d} for s, d in zip(srcs[lo:lo + POLISH_CHUNK], drafts[lo:lo + POLISH_CHUNK])]
-        system = _polish_system(target, genre, note, glossary, _pairs(srcs, out, lo, POLISH_CONTEXT, "final"))
+        system = _polish_system(target, genre, note, glossary, _pairs(srcs, out, lo, POLISH_CONTEXT, "final"), video)
         try:
             res = _retrying(lambda: _translate_web(items, target, genre, note, system=system), check)
             strikes = 0
@@ -226,15 +228,15 @@ def _polish(srcs: list, drafts: list, target, genre, note, check, progress) -> t
 
 # ---------------------------------------------------------------- vào chung
 
-def translate_series(texts: list, target: str, genre=None, note=None, check=_nothing, progress=lambda text, fraction: None) -> dict:
+def translate_series(texts: list, target: str, genre=None, note=None, check=_nothing, progress=lambda text, fraction: None, video: str | None = None) -> dict:
     """Dịch cả lời thoại dài, giữ nhất quán. `check()` ném lỗi khi người dùng huỷ; `progress(chữ, 0..1)` báo tiến độ.
     Trả {"texts", "failed" (chỉ số dòng giữ nguyên văn vì không trình dịch nào dịch được), "degraded" (số dòng do trình dịch
     khác DeepSeek làm), "error" (lỗi DeepSeek gần nhất hoặc None), "polish" (thống kê bước rà lại hoặc None nếu không chạy)}."""
     draft_share = 0.7 if POLISH_ENABLED else 1.0
     out, failed, degraded, error, web_down = _draft(
-        texts, target, genre, note, check, lambda text, f: progress(text, f * draft_share))
+        texts, target, genre, note, check, lambda text, f: progress(text, f * draft_share), video)
     polish = None
     # DeepSeek đã bỏ giữa chừng thì không thử rà lại (mỗi lần lỗi có thể chờ nhiều phút); chạy lại sau khi trang chat ổn
     if POLISH_ENABLED and chat_web.enabled() and not web_down and len(texts) > BATCH:
-        out, polish = _polish(texts, out, target, genre, note, check, lambda text, f: progress(text, draft_share + f * (1 - draft_share)))
+        out, polish = _polish(texts, out, target, genre, note, check, lambda text, f: progress(text, draft_share + f * (1 - draft_share)), video)
     return {"texts": out, "failed": failed, "degraded": degraded, "error": error, "polish": polish}

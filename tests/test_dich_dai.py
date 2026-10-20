@@ -176,3 +176,39 @@ class PolishTest(SeriesCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class VideoContextTest(SeriesCase):
+    """Phần giới thiệu video (tên, mô tả gốc) đi kèm MỌI lượt dịch, vì mỗi lượt là một cuộc trò chuyện mới của DeepSeek."""
+
+    def run_with_video(self, texts, chat, video, polish=True):
+        # giống run_series nhưng truyền `video`
+        self.run_series([], chat, polish=polish)          # dựng các patch
+        return dich_dai.translate_series(texts, "vi", video=video)
+
+    def test_every_draft_and_polish_request_carries_the_video_background(self):
+        from backend.services.ai.dich import video_context
+        chat = FakeChat()
+        video = video_context("兰州马拉松", "1500米海拔，雨中完赛")
+        res = self.run_with_video(lines(70), chat, video)
+        self.assertIsNone(res["error"])
+        self.assertGreaterEqual(len(chat.calls), 3)                                 # hai lô nháp + ít nhất một đoạn rà lại
+        for system, _items in chat.calls:
+            self.assertIn("兰州马拉松", system)
+
+    def test_without_video_nothing_is_added(self):
+        chat = FakeChat()
+        self.run_series(lines(40), chat, polish=False)
+        self.assertTrue(all("Background of the video" not in s for s, _ in chat.calls))
+
+    def test_video_context_is_trimmed_and_empty_gives_none(self):
+        from backend.services.ai.dich import VIDEO_CONTEXT_MAX, video_context
+        self.assertIsNone(video_context("", None))
+        long = video_context("T", "x" * 5000)
+        self.assertLessEqual(len(long), VIDEO_CONTEXT_MAX + 40)
+        self.assertIn("title: T.", long)
+
+    def test_instruction_includes_background_for_the_short_path_too(self):
+        from backend.services.ai import dich
+        self.assertIn("Background of the video", dich._ai_instruction("vi", None, None, "title: abc"))
+        self.assertNotIn("Background of the video", dich._ai_instruction("vi", None, None))
