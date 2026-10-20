@@ -84,7 +84,7 @@ $("wf-render").addEventListener("change", wfSyncRender);
 
 // Vị trí mẫu của dải che (% từ mép trên), cùng công thức với backend (`_mep_tren_dai_che`): cách mép 1%
 const wfCoverPresetY = (pos, h) => ({ top: 1, middle: (100 - h) / 2, bottom: 100 - h - 1 })[pos];
-const wfCover = { h: 16, pos: "bottom" };           // chiều cao và vị trí mẫu lần trước, để biết thanh canh đang ở vị trí mẫu hay đã canh tay
+const wfCover = { h: 8, pos: "bottom" };           // chiều cao và vị trí mẫu lần trước, để biết thanh canh đang ở vị trí mẫu hay đã canh tay
 
 // Đổi vị trí mẫu thì thanh canh về vị trí mẫu; đổi chiều cao thì dải đang ở vị trí mẫu giữ nguyên kiểu (dưới vẫn sát đáy),
 // còn dải đã canh tay giữ nguyên chỗ (chỉ bị kẹp lại cho nằm trong khung hình)

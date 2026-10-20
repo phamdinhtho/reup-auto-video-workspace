@@ -91,7 +91,8 @@ function waEditOrigVideo(ctx) {
   const srcLangSel = waOptSelect(langOptions, o.src_lang || "");
   const hasHard = waToggle("Video gốc đã có phụ đề in trên hình", o.hard_subs);
   const hardLangSel = waOptSelect([{ code: "", name: "Giống tiếng nói" }, ...langOptions.slice(1)], o.hard_sub_lang || "");
-  const cv = { mode: "box", position: "bottom", height: 0.16, ...(o.cover || {}) };
+  // Quy trình mới dùng dải che mặc định (làm mờ, cao 8%, mép trên ở 67%); quy trình đã lưu giữ đúng giá trị của nó (không có `top` thì theo vị trí mẫu)
+  const cv = o.cover ? { mode: "box", position: "bottom", height: 0.16, top: null, ...o.cover } : { mode: "blur", position: "bottom", height: 0.08, top: 0.67 };
   const cover = waToggle("Che phụ đề gốc trước khi dựng video", !!o.cover);
   const coverMode = waOptSelect([{ code: "box", name: "Hộp đen" }, { code: "blur", name: "Làm mờ" }], cv.mode);
   coverMode.value = cv.mode;
@@ -137,7 +138,7 @@ function waEditOrigVideo(ctx) {
      hasHard.input.checked ? (cover.input.checked && render.input.checked ? "có phụ đề cứng, sẽ che" : "có phụ đề cứng, giữ nguyên") : "không có phụ đề cứng"].join(" · ")));
   secSrcVideo.body.append(waField("Ngôn ngữ nói của video gốc", srcLangSel), hasHard.el, hardSub);
   box.insertBefore(secSrcVideo.el, secVideo.el);
-  return { srcLangSel, hasHard, hardLangSel, cover, coverMode, coverPos, coverH, sec: secSrcVideo };
+  return { srcLangSel, hasHard, hardLangSel, cover, coverMode, coverPos, coverH, coverTop: cv.top, coverTopPos: cv.position, sec: secSrcVideo };
 }
 
 // Mục 3c. Chỉnh sửa tự động sau khi dựng video: cắt, logo, watermark, che vùng cố định

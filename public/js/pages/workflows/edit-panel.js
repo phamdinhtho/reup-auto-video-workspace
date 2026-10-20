@@ -29,7 +29,7 @@ function waEditPanel(w) {
   const { on: crawlOn, picks: crawlPicks, limit: crawlLimit } = crawl;
   const { genderInputs, autoGender, rate, voices, useVoices, sec: secVoice } = voice;
   const { render, burn, fontSel, cText, cOutline, cBox, size, outline, boxOp, margin, bold, hasBox, posSel, sec: secVideo } = video;
-  const { srcLangSel, hasHard, hardLangSel, cover, coverMode, coverPos, coverH, sec: secSrcVideo } = origVideo;
+  const { srcLangSel, hasHard, hardLangSel, cover, coverMode, coverPos, coverH, coverTop, coverTopPos, sec: secSrcVideo } = origVideo;
   const { autoOn, fmtSel, fitSel, trimOn, trimStart, trimEnd, logoOn, logoPos, logoSize, logoOp, wmOn, wmText, wmFont, wmColor, wmPos, wmSize, wmOp, regOn, regs, syncEdit } = autoEdit;
   const { wm } = autoEdit;
   const { saveProd, thumbVi, syncProd } = product;
@@ -124,8 +124,8 @@ function waEditPanel(w) {
       cover: hasHard.input.checked && cover.input.checked && render.input.checked
         ? {
           mode: coverMode.value, position: coverPos.value, height: Number(coverH.input.value) / 100,
-          // vị trí đã canh tay ở tab Quy trình (`top`) được giữ khi bạn không đổi vị trí mẫu; chỗ này không có video để canh lại
-          top: o.cover && o.cover.top != null && o.cover.position === coverPos.value ? o.cover.top : null,
+          // vị trí đã canh tay (`top`, kể cả mặc định của quy trình mới) được giữ khi bạn không đổi vị trí mẫu; chỗ này không có video để canh lại
+          top: coverTop != null && coverTopPos === coverPos.value ? coverTop : null,
         } : null,
     };
     const ok = await waSave(w.id, {
