@@ -730,8 +730,25 @@ def get_voice(item_id: str, lang: str, key: str, need_m4a: bool = False) -> dict
     return {"mp3": mp3, "m4a": m4a if m4a.is_file() else None}
 
 
-def save_voice(item_id: str, lang: str, key: str, mp3: Path, m4a: Path | None) -> bool:
-    """Lưu bản tiếng của một ngôn ngữ cạnh video (chép file, vì thư mục tác vụ sẽ bị dọn). Lỗi ghi file chỉ trả False."""
+def get_voice_parts(item_id: str, lang: str) -> dict | None:
+    """Các yếu tố (lời dịch, giọng, tốc độ, nhạc nền...) của bản tiếng đã lưu, bất kể khoá còn khớp hay không: để báo ĐÚNG yếu tố
+    nào đã đổi khi phải đọc lại. None khi chưa có bản lưu hoặc bản cũ không ghi yếu tố."""
+    if not _LANG_RE.match(lang or ""):
+        return None
+    item = get_item(item_id)
+    d = _voice_dir(item) if item else None
+    if d is None:
+        return None
+    try:
+        parts = json.loads((d / f"{lang}.json").read_text(encoding="utf-8")).get("parts")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return parts if isinstance(parts, dict) else None
+
+
+def save_voice(item_id: str, lang: str, key: str, mp3: Path, m4a: Path | None, parts: dict | None = None) -> bool:
+    """Lưu bản tiếng của một ngôn ngữ cạnh video (chép file, vì thư mục tác vụ sẽ bị dọn). Lỗi ghi file chỉ trả False.
+    `parts`: các yếu tố làm ra khoá (xem long_tieng._voice_parts), chỉ để chẩn đoán."""
     if not LIBRARY_ENABLED or not _LANG_RE.match(lang or ""):
         return False
     try:
@@ -754,7 +771,7 @@ def save_voice(item_id: str, lang: str, key: str, mp3: Path, m4a: Path | None) -
                 os.replace(tmp, dst)
             meta = d / f"{lang}.json"
             tmp = d / f"{lang}.json.tmp"
-            tmp.write_text(json.dumps({"key": key, "saved_at": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime())}), encoding="utf-8")
+            tmp.write_text(json.dumps({"key": key, "saved_at": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime()), "parts": parts}), encoding="utf-8")
             os.replace(tmp, meta)
             item["voice_rel"] = d.relative_to(LIBRARY_DIR).as_posix()
             _save_index(items)

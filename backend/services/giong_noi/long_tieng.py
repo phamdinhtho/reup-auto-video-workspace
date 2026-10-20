@@ -464,19 +464,37 @@ def _normalize_loudness(wav: Path) -> None:
     out.unlink(missing_ok=True)
 
 
-def _voice_key(texts: list, voice: str, rate: int, total: float, orig_volume: float, duck: bool, orig_src) -> str:
+def _nhan_dang_tep(src) -> list | None:
+    """Tên, dung lượng và giờ sửa của một file nguồn: đổi file (hay thay file khác cùng tên) thì giá trị đổi."""
+    if not src:
+        return None
+    try:
+        st = Path(src).stat()
+        return [Path(src).name, st.st_size, int(st.st_mtime)]
+    except OSError:
+        return [str(src)]
+
+
+def _voice_key(texts: list, voice: str, rate: int, total: float, orig_volume: float, duck: bool, orig_src,
+               music_src=None, music_volume: float = 0.0) -> str:
     """Khoá của một bản tiếng đã đọc và mix: băm của lời dịch, giọng, tốc độ, độ dài nền, trộn tiếng gốc (kèm nhận dạng
-    file tiếng gốc) và mức chuẩn hoá. Đổi bất kỳ thứ nào thì khoá đổi nên bản đã lưu tự không khớp."""
-    ident = None
-    if orig_src:
-        try:
-            st = Path(orig_src).stat()
-            ident = [Path(orig_src).name, st.st_size, int(st.st_mtime)]
-        except OSError:
-            ident = [str(orig_src)]
-    raw = json.dumps([texts, voice, rate, round(float(total), 2), round(float(orig_volume), 3), bool(duck), ident,
-                      LOUDNESS_TARGET, SAMPLE_RATE], ensure_ascii=False)
-    return hashlib.sha1(raw.encode("utf-8")).hexdigest()
+    file tiếng gốc), nhạc nền (kèm nhận dạng file và âm lượng) và mức chuẩn hoá. Đổi bất kỳ thứ nào thì khoá đổi nên bản đã
+    lưu tự không khớp. Không có nhạc nền thì khoá giữ nguyên như trước khi có tham số nhạc."""
+    parts = [texts, voice, rate, round(float(total), 2), round(float(orig_volume), 3), bool(duck), _nhan_dang_tep(orig_src),
+             LOUDNESS_TARGET, SAMPLE_RATE]
+    if music_src:
+        parts.append([_nhan_dang_tep(music_src), round(float(music_volume), 3)])
+    return hashlib.sha1(json.dumps(parts, ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def _voice_parts(texts: list, voice: str, rate: int, total: float, orig_volume: float, duck: bool, orig_src,
+                 music_src=None, music_volume: float = 0.0) -> dict:
+    """Từng yếu tố làm đổi tiếng, mỗi thứ một giá trị ngắn, lưu cạnh bản tiếng để lần sau biết CỤ THỂ cái gì đổi khi phải đọc lại."""
+    return {"lời dịch": hashlib.sha1(json.dumps(texts, ensure_ascii=False).encode("utf-8")).hexdigest()[:10], "giọng": voice,
+            "tốc độ đọc": rate, "độ dài video": round(float(total), 2),
+            "tiếng gốc": [round(float(orig_volume), 3), bool(duck), _nhan_dang_tep(orig_src)],
+            "nhạc nền": [_nhan_dang_tep(music_src), round(float(music_volume), 3)] if music_src else None,
+            "chuẩn hoá âm lượng": [LOUDNESS_TARGET, SAMPLE_RATE]}
 
 
 def _translation_key(texts: list, gcode: str, genre, note) -> str:
@@ -715,12 +733,23 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
             voice_name = _voice_label(voice) + (" và giọng theo từng người nói" if len(set(giong_dong)) > 1 else "")
             need_m4a = bool(req.mux_video or req.render)            # mp4 chứa luồng AAC nên cần thêm bản m4a để ghép
             # Bản tiếng đã đọc và mix ở lần chạy trước (cùng lời dịch, giọng, tốc độ, tiếng gốc...) thì dùng lại, khỏi đọc lại.
-            # Có nhạc nền (file tải lên hết hạn) thì không lưu/dùng.
-            vkey = None
+            # Nhạc nền nằm trong khoá (file và âm lượng), nên chạy lại với CÙNG file nhạc vẫn dùng được; đổi nhạc thì khoá đổi.
+            vkey = vparts = None
             orig_src = (a or v)[0] if req.orig_volume > 0.01 else None
-            if lib_item and music is None:
-                vkey = _voice_key(texts, giong_chu_ky, req.rate, total, req.orig_volume, req.duck, orig_src)
+            music_src = music[0] if music is not None and req.music_volume > 0.01 else None
+
+            def khoa_tieng() -> tuple:
+                return (_voice_key(texts, giong_chu_ky, req.rate, total, req.orig_volume, req.duck, orig_src, music_src, req.music_volume),
+                        _voice_parts(texts, giong_chu_ky, req.rate, total, req.orig_volume, req.duck, orig_src, music_src, req.music_volume))
+            if lib_item:
+                vkey, vparts = khoa_tieng()
             cached = kho.get_voice(lib_item, lang, vkey, need_m4a) if vkey else None
+            if vkey and not cached:             # từng có bản lưu mà không khớp: nói rõ cái gì đổi, khỏi phải đoán vì sao đọc lại
+                truoc = kho.get_voice_parts(lib_item, lang)
+                doi = [k for k in vparts if truoc and vparts[k] != truoc.get(k)]
+                if doi:
+                    with lock:
+                        warnings.append(f"{label}: đọc giọng lại vì {', '.join(doi)} khác với bản đã lưu.")
             mp3 = job_dir / f"{lang}.mp3"
             m4a = job_dir / f"{lang}.m4a" if need_m4a else None
             if cached:
@@ -771,7 +800,7 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                         if lib_item and tr_trusted:    # lưu bản đã rút gọn: lần chạy sau dùng lại, khoá bản tiếng đổi theo lời mới
                             kho.save_translation(lib_item, lang, tr_key, texts)
                         if vkey:
-                            vkey = _voice_key(texts, giong_chu_ky, req.rate, total, req.orig_volume, req.duck, orig_src)
+                            vkey, vparts = khoa_tieng()
                 step(lang, f"{label}: đang ghép vào mốc thời gian", 0.8)
                 pcm = _compose_track(cues, paths, total)
                 wav = job_dir / f"{lang}.wav"
@@ -794,7 +823,7 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                 wav.unlink(missing_ok=True)
                 shutil.rmtree(tdir, ignore_errors=True)
                 if vkey and not failed:             # đọc đủ mọi dòng mới lưu (bản thiếu dòng sẽ được thử lại ở lần sau)
-                    kho.save_voice(lib_item, lang, vkey, mp3, m4a)
+                    kho.save_voice(lib_item, lang, vkey, mp3, m4a, vparts)
             srt = job_dir / f"{lang}.srt"
             srt.write_text("\n".join(f"{i + 1}\n{_thoi_gian_srt(c[0])} --> {_thoi_gian_srt(c[0] + c[1])}\n{t}\n"
                                      for i, (c, t) in enumerate(zip(cues, texts))), encoding="utf-8")

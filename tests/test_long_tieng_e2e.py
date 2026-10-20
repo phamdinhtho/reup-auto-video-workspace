@@ -57,6 +57,46 @@ class DubEndToEndTest(DubEnvCase):
         self.assertEqual(self.translate_calls, [2])
 
 
+    def _run_with_music(self, music_file: Path, **kw) -> dict:
+        """Chạy với nhạc nền là một file bất kỳ (mã tải lên giả, trỏ thẳng tới `music_file`)."""
+        real = long_tieng._giai_nguon
+
+        def giai_nguon(src):
+            if src is not None and src.kind == "upload" and src.ref == "nhac":
+                return str(music_file), ".mp3", None
+            return real(src)
+        with mock.patch.object(long_tieng, "_giai_nguon", giai_nguon):
+            return self._run(music=EditSource(kind="upload", ref="nhac"), music_volume=0.3, **kw)
+
+    def _make_music(self, name: str, freq: int) -> Path:
+        from tests.moi_truong_long_tieng import ff
+        path = self.base / name
+        ff("-f", "lavfi", "-i", f"sine=frequency={freq}:duration=3", "-c:a", "libmp3lame", str(path))
+        return path
+
+    def test_voice_is_reused_even_with_background_music(self):
+        nhac = self._make_music("nhac.mp3", 330)
+        first = self._run_with_music(nhac)
+        self.assertEqual(first["status"], "done", first.get("error"))
+        self.assertEqual(self.tts_calls, [2])
+        again = self._run_with_music(nhac, burn_subs=False)         # chỉ đổi tuỳ chọn dựng
+        self.assertEqual(again["status"], "done", again.get("error"))
+        self.assertEqual(self.tts_calls, [2], "có nhạc nền nhưng không được đọc giọng lại")
+        self.assertFalse([w for w in again["result"].get("warnings", []) if "đọc giọng lại" in w])
+
+    def test_other_music_file_rereads_and_says_why(self):
+        self.assertEqual(self._run_with_music(self._make_music("a.mp3", 330))["status"], "done")
+        job = self._run_with_music(self._make_music("b.mp3", 550))
+        self.assertEqual(job["status"], "done", job.get("error"))
+        self.assertEqual(self.tts_calls, [2, 2])
+        self.assertTrue(any("đọc giọng lại vì nhạc nền" in w for w in job["result"]["warnings"]), job["result"]["warnings"])
+
+    def test_rate_change_says_which_input_changed(self):
+        self._run()
+        job = self._run(rate=10)
+        self.assertEqual(self.tts_calls, [2, 2])
+        self.assertTrue(any("đọc giọng lại vì tốc độ đọc" in w for w in job["result"]["warnings"]), job["result"]["warnings"])
+
     def _run_long_with_series(self, series_result: dict) -> tuple:
         """40 dòng (hơn một lô) với DeepSeek web 'đang dùng': bộ dịch dài được thay bằng bản giả trả `series_result`."""
         seen: dict = {}
