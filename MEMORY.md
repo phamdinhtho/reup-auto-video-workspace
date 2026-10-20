@@ -331,3 +331,5 @@ Người dùng hỏi làm sao canh đúng chỗ cần che. Trước đây chỉ 
 
 - **Why:** dải che cố định toàn bộ video; phụ đề cứng mỗi nguồn nằm một chỗ khác nhau nên cần nhìn trực tiếp trên khung hình.
 - **How to apply:** chỉ che một dải ngang toàn chiều rộng, một vị trí cho cả video; phụ đề đổi chỗ giữa chừng hoặc nằm lệch một bên thì chưa che được. Chưa đo trên video thật (kiểm cú pháp và test backend, chưa mở giao diện). `detect_regions` ở tab Chỉnh sửa có đoán vùng phụ đề nhưng chỉ thử trên video mô phỏng.
+
+- **Video xem trước thả nổi (20/10/2026, người dùng yêu cầu):** cuộn khung xem trước (`#wf-preview`) lên khỏi màn hình thì `.wf-pv-frame` thành `position: fixed` ở góc phải dưới (`is-float`, IntersectionObserver ở `pages/flow/form.js`), khung giữ `min-height` để không giật. Dùng thả nổi chứ không dùng `sticky` vì bố cục hiện tại xếp form (`.wf-right`) dưới `.wf-left` nên preview không có chỗ để dính suốt chiều cao form. Chưa xem bằng mắt (trình duyệt điều khiển không kết nối); nếu che mất tiến trình ở cột phải thì đổi `right`/`bottom` trong CSS `.wf-pv-frame.is-float`.

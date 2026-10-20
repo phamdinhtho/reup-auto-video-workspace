@@ -111,6 +111,21 @@ function wfPlaceCoverPv() {
   const h = Number($("wf-cover-h").value) / 100, y = Number($("wf-cover-y").value) / 100;
   Object.assign(pv.style, { left: `${v.offsetLeft + (cw - pw) / 2}px`, width: `${pw}px`, top: `${v.offsetTop + (ch - ph) / 2 + y * ph}px`, height: `${h * ph}px` });
 }
+// Video xem trước thả nổi: cuộn khung xem trước lên khỏi màn hình thì video thu nhỏ ra góc phải dưới để vẫn nhìn được khi chỉnh form
+// (nhất là lúc canh dải che). Khung giữ nguyên chiều cao nên không bị giật khi video bay ra; cuộn lại thì trả về chỗ cũ.
+(function () {
+  const box = $("wf-preview"), frame = box.querySelector(".wf-pv-frame");
+  if (typeof IntersectionObserver !== "function") return;
+  let floating = false;
+  const set = (on) => {
+    if (on === floating) return;
+    floating = on;
+    box.style.minHeight = on ? `${box.offsetHeight}px` : "";
+    frame.classList.toggle("is-float", on);
+    wfPlaceCoverPv();
+  };
+  new IntersectionObserver(([e]) => set(!box.hidden && !e.isIntersecting && e.boundingClientRect.top < 0), { threshold: 0 }).observe(box);
+})();
 $("wf-pv-video").addEventListener("loadedmetadata", wfPlaceCoverPv);
 window.addEventListener("resize", wfPlaceCoverPv);
 if (typeof ResizeObserver === "function") new ResizeObserver(wfPlaceCoverPv).observe($("wf-pv-video"));
