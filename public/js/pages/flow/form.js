@@ -82,10 +82,44 @@ function wfSyncRender() {
 }
 $("wf-render").addEventListener("change", wfSyncRender);
 
-// Dải che phụ đề gốc gửi lên server (null khi không che hoặc không dựng lại video)
+// Vị trí mẫu của dải che (% từ mép trên), cùng công thức với backend (`_mep_tren_dai_che`): cách mép 1%
+const wfCoverPresetY = (pos, h) => ({ top: 1, middle: (100 - h) / 2, bottom: 100 - h - 1 })[pos];
+const wfCover = { h: 16, pos: "bottom" };           // chiều cao và vị trí mẫu lần trước, để biết thanh canh đang ở vị trí mẫu hay đã canh tay
+
+// Đổi vị trí mẫu thì thanh canh về vị trí mẫu; đổi chiều cao thì dải đang ở vị trí mẫu giữ nguyên kiểu (dưới vẫn sát đáy),
+// còn dải đã canh tay giữ nguyên chỗ (chỉ bị kẹp lại cho nằm trong khung hình)
+function wfSyncCoverY(trigger) {
+  const y = $("wf-cover-y");
+  const h = Number($("wf-cover-h").value), pos = $("wf-cover-pos").value;
+  const wasPreset = Number(y.value) === wfCoverPresetY(wfCover.pos, wfCover.h);
+  y.max = String(100 - h);
+  if (trigger === "pos" || (trigger === "h" && wasPreset)) y.value = String(Math.round(wfCoverPresetY(pos, h)));
+  wfCover.h = h;
+  wfCover.pos = pos;
+}
+$("wf-cover-pos").addEventListener("change", () => { wfSyncCoverY("pos"); wfSyncHardSub(); });
+$("wf-cover-h").addEventListener("input", () => wfSyncCoverY("h"));
+
+// Dải che phủ lên video xem trước đúng chỗ sẽ che (hình có thể nhỏ hơn khung video vì chừa viền đen hai bên hoặc trên dưới)
+function wfPlaceCoverPv() {
+  const pv = $("wf-cover-pv"), v = $("wf-pv-video");
+  const on = !$("wf-cover-sub").hidden && !$("wf-preview").hidden && v.videoWidth > 0;
+  pv.hidden = !on;
+  if (!on) return;
+  const cw = v.clientWidth, ch = v.clientHeight, k = Math.min(cw / v.videoWidth, ch / v.videoHeight);
+  const pw = v.videoWidth * k, ph = v.videoHeight * k;
+  const h = Number($("wf-cover-h").value) / 100, y = Number($("wf-cover-y").value) / 100;
+  Object.assign(pv.style, { left: `${v.offsetLeft + (cw - pw) / 2}px`, width: `${pw}px`, top: `${v.offsetTop + (ch - ph) / 2 + y * ph}px`, height: `${h * ph}px` });
+}
+$("wf-pv-video").addEventListener("loadedmetadata", wfPlaceCoverPv);
+window.addEventListener("resize", wfPlaceCoverPv);
+if (typeof ResizeObserver === "function") new ResizeObserver(wfPlaceCoverPv).observe($("wf-pv-video"));
+
+// Dải che phủ lên server (null khi không che hoặc không dựng lại video). `top` chỉ gửi khi đã canh tay khác vị trí mẫu
 function wfCoverBody() {
   if (!($("wf-hardsub").checked && $("wf-cover").checked && $("wf-render").checked)) return null;
-  return { mode: $("wf-cover-mode").value, position: $("wf-cover-pos").value, height: Number($("wf-cover-h").value) / 100 };
+  const h = Number($("wf-cover-h").value), pos = $("wf-cover-pos").value, y = Number($("wf-cover-y").value);
+  return { mode: $("wf-cover-mode").value, position: pos, height: h / 100, top: y === Math.round(wfCoverPresetY(pos, h)) ? null : y / 100 };
 }
 
 // Video gốc có phụ đề in trên hình: hỏi tiếp có che không, có in phụ đề tiếng Việt mới lên không
@@ -97,6 +131,8 @@ function wfSyncHardSub() {
   const cover = has && render && $("wf-cover").checked;
   $("wf-cover-sub").hidden = !cover;
   $("wf-cover-h-l").textContent = `${$("wf-cover-h").value}%`;
+  $("wf-cover-y-l").textContent = `${$("wf-cover-y").value}%`;
+  wfPlaceCoverPv();
   const hsBurn = $("wf-hs-burn");
   hsBurn.checked = $("wf-burn").checked;
   hsBurn.disabled = $("wf-burn").disabled;
@@ -108,7 +144,7 @@ function wfSyncHardSub() {
     : !cover && hsBurn.checked ? "Phụ đề mới sẽ in đè lên phụ đề cũ, nhìn dễ rối. Nên bật che phụ đề gốc."
     : "";
 }
-for (const id of ["wf-hardsub", "wf-cover", "wf-cover-h"]) $(id).addEventListener("input", wfSyncHardSub);
+for (const id of ["wf-hardsub", "wf-cover", "wf-cover-h", "wf-cover-y"]) $(id).addEventListener("input", wfSyncHardSub);
 $("wf-hs-burn").addEventListener("change", () => { $("wf-burn").checked = $("wf-hs-burn").checked; wfSyncHardSub(); });
 $("wf-burn").addEventListener("change", wfSyncHardSub);
 $("wf-render").addEventListener("change", wfSyncHardSub);

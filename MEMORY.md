@@ -324,3 +324,10 @@ Người dùng muốn chạy lại video từ một bước bất kỳ, bước 
 
 - **Why:** nút "Chạy lại từ bước này" chỉ có ở hộp xem video của Kho và chỉ đặt lại dấu, chờ quy trình theo lịch nhặt; người dùng muốn chạy ngay từ tab Quy trình.
 - **How to apply:** chỉ bước mà `process_now` tự làm (`WF_RERUN_KEYS`) bấm được: ảnh bìa và gửi Studio không chạy ở luồng tay nên không gắn icon. `render`/`edit` chưa lưu kết quả trung gian nên chạy lại từ đó vẫn dựng video lại (tiếng đã đọc được dùng lại). Kịch bản kiểm tra `flowRerun` ở `tests/browser/scenarios.mjs`; `golden.json` đã lệch từ trước (autoGender, flowRun lỗi `reading 'body'`, 422 ở trang saved) nên đừng `--update-golden` bừa, dùng `--against HEAD` để so đúng thay đổi của mình.
+
+## Che phụ đề gốc: canh vị trí bằng dải đỏ xem trước (20/10/2026)
+
+Người dùng hỏi làm sao canh đúng chỗ cần che. Trước đây chỉ có 3 vị trí mẫu (trên/giữa/dưới) và thanh chiều cao, không thấy dải sẽ rơi đâu. Đã làm: `CoverSubs.top` (mép trên, tỉ lệ chiều cao, thay cho `position` khi có; `long_tieng._mep_tren_dai_che` kẹp cho nằm trong khung), thanh "Canh vị trí dải che" `#wf-cover-y` và dải đỏ `#wf-cover-pv` phủ lên video xem trước ở tab Quy trình (`wfPlaceCoverPv` tính theo vùng hình thật, không theo khung video, nên video dọc có viền đen vẫn đúng). Chỉ gửi `top` khi khác vị trí mẫu. Trang Lịch giữ `top` đã lưu nếu không đổi vị trí mẫu (không có video để canh lại ở đó). Test: `tests/test_che_phu_de_gan_chinh.py`.
+
+- **Why:** dải che cố định toàn bộ video; phụ đề cứng mỗi nguồn nằm một chỗ khác nhau nên cần nhìn trực tiếp trên khung hình.
+- **How to apply:** chỉ che một dải ngang toàn chiều rộng, một vị trí cho cả video; phụ đề đổi chỗ giữa chừng hoặc nằm lệch một bên thì chưa che được. Chưa đo trên video thật (kiểm cú pháp và test backend, chưa mở giao diện). `detect_regions` ở tab Chỉnh sửa có đoán vùng phụ đề nhưng chỉ thử trên video mô phỏng.

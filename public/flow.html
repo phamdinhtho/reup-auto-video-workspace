@@ -82,7 +82,10 @@
                 <div id="wfq-note" class="hint" aria-live="polite"></div>
               </section>
               <div id="wf-preview" class="wf-preview" hidden>
-                <video id="wf-pv-video" controls playsinline preload="metadata"></video>
+                <div class="wf-pv-frame">
+                  <video id="wf-pv-video" controls playsinline preload="metadata"></video>
+                  <div id="wf-cover-pv" class="wf-cover-pv" hidden aria-hidden="true"></div>
+                </div>
                 <div class="wf-pv-card">
                   <img id="wf-pv-thumb" class="wf-pv-thumb" alt="" referrerpolicy="no-referrer" hidden>
                   <div class="wf-pv-main">
@@ -222,6 +225,10 @@
                         <label class="e-field">Chiều cao dải che <b id="wf-cover-h-l"></b>
                           <input id="wf-cover-h" type="range" min="8" max="40" step="1" value="16" autocomplete="off">
                         </label>
+                        <label class="e-field">Canh vị trí dải che (từ mép trên) <b id="wf-cover-y-l"></b>
+                          <input id="wf-cover-y" type="range" min="0" max="84" step="1" value="83" autocomplete="off">
+                        </label>
+                        <div class="hint">Dải đỏ trên video xem trước (bên trái) là phần sẽ bị che. Tua video tới đoạn có phụ đề rồi kéo hai thanh trên cho dải phủ kín chữ. Chọn lại "Vị trí phụ đề gốc" thì thanh canh về vị trí mẫu.</div>
                       </div>
                       <label class="check"><input id="wf-hs-burn" type="checkbox" autocomplete="off"> In phụ đề tiếng Việt mới lên (ghi đè chỗ đã che)</label>
                       <div id="wf-hs-note" class="hint" hidden></div>

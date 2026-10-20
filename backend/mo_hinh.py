@@ -256,6 +256,7 @@ class CoverSubs(BaseModel):
     mode: Literal["box", "blur"] = "box"                # hộp đen đặc / làm mờ
     position: Literal["bottom", "middle", "top"] = "bottom"
     height: float = Field(0.16, ge=0.05, le=0.5)        # chiều cao dải che, tỉ lệ chiều cao khung hình
+    top: float | None = Field(None, ge=0.0, le=0.95)    # mép trên của dải che (tỉ lệ chiều cao khung hình); có giá trị thì thay cho `position`
 
 
 class AutoEditLogo(BaseModel):

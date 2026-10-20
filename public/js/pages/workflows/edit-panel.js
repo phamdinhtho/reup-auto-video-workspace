@@ -122,7 +122,11 @@ function waEditPanel(w) {
         return any ? out : null;
       })(),
       cover: hasHard.input.checked && cover.input.checked && render.input.checked
-        ? { mode: coverMode.value, position: coverPos.value, height: Number(coverH.input.value) / 100 } : null,
+        ? {
+          mode: coverMode.value, position: coverPos.value, height: Number(coverH.input.value) / 100,
+          // vị trí đã canh tay ở tab Quy trình (`top`) được giữ khi bạn không đổi vị trí mẫu; chỗ này không có video để canh lại
+          top: o.cover && o.cover.top != null && o.cover.position === coverPos.value ? o.cover.top : null,
+        } : null,
     };
     const ok = await waSave(w.id, {
       name: nm, options, sources: [...picks], limit: Number(limit.value),

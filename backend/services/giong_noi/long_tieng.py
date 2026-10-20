@@ -516,6 +516,16 @@ def _write_wav(path: Path, pcm: "array.array") -> None:
         w.writeframes(pcm.tobytes())
 
 
+def _mep_tren_dai_che(cover) -> float:
+    """Mép trên của dải che phụ đề gốc (tỉ lệ chiều cao khung hình): `top` do người dùng canh tay nếu có, không thì theo
+    `position` (cách mép 1%). Luôn giữ cả dải nằm trong khung hình."""
+    if cover.top is not None:
+        y = cover.top
+    else:
+        y = {"top": 0.01, "middle": (1 - cover.height) / 2, "bottom": 1 - cover.height - 0.01}[cover.position]
+    return min(max(0.0, y), 1 - cover.height)
+
+
 def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None) -> None:
     job = _cac_tac_vu[jid]
     job_dir: Path = job["dir"]
@@ -855,8 +865,7 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                 cinfo = v[2] or _do_file(str(v[0]))
                 if not cinfo.get("width") or not cinfo.get("height"):
                     raise RuntimeError("Không đọc được kích thước hình để che phụ đề gốc.")
-                y = {"top": 0.01, "middle": (1 - cover.height) / 2, "bottom": 1 - cover.height - 0.01}[cover.position]
-                region = EditRegion(x=0, y=max(0.0, y), w=1, h=cover.height, mode=cover.mode)
+                region = EditRegion(x=0, y=_mep_tren_dai_che(cover), w=1, h=cover.height, mode=cover.mode)
                 steps.append(_region_filter(region, 0, cur, cinfo["width"], cinfo["height"], 0.0, None))
                 cur = "[r0]"
             if burn and ov_idx is not None:

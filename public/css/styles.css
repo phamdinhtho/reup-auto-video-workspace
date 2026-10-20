@@ -8610,3 +8610,23 @@ body[data-page="flow"] .wf-center { align-self: start; position: sticky; top: 16
   width: 14px;
   height: 14px;
 }
+
+/* Khung xem trước ở tab Quy trình: dải đỏ phủ lên video cho biết phần phụ đề gốc sẽ bị che (vị trí đặt bằng JS) */
+.wf-pv-frame {
+  position: relative;
+  width: 100%;
+  display: flex;
+  justify-content: center;
+}
+
+.wf-cover-pv {
+  position: absolute;
+  box-sizing: border-box;
+  pointer-events: none;
+  border: 2px solid var(--error-text);
+  background: color-mix(in srgb, var(--error-text) 35%, transparent);
+}
+
+.wf-cover-pv[hidden] {
+  display: none;
+}
