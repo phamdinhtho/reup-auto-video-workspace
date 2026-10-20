@@ -272,6 +272,19 @@ def _close_session() -> None:
         _shutdown(s["proc"], s["cdp"])
 
 
+def reset_session() -> None:
+    """Đóng cửa sổ dịch để lần hỏi kế tiếp mở cửa sổ mới (sau lỗi: trang kẹt, phiên chat hỏng). Giữa hai lần hỏi lúc khoá rảnh
+    thì đóng ngay; lượt khác đang giữ cửa sổ thì chờ tối đa CHECK_QUEUE_TIMEOUT giây rồi bỏ qua (không đóng ngang lượt đó)."""
+    if not _browser_lock.acquire(timeout=CHECK_QUEUE_TIMEOUT):
+        return
+    try:
+        _close_session()
+    except Exception:
+        pass
+    finally:
+        _browser_lock.release()
+
+
 def _alive(session: dict) -> bool:
     """Kết nối DevTools của phiên còn sống không? Tiến trình trình duyệt còn chưa đủ: websocket có thể đã đứt (log báo
     "keepalive ping timeout"), khi đó mọi lệnh sau đều treo tới hết hạn và giữ _browser_lock suốt thời gian đó."""

@@ -3,6 +3,7 @@ và bộ nhớ đệm (lời dịch, bản tiếng) hoạt động cùng nhau, v
 
 from pathlib import Path
 import unittest
+from unittest import mock
 
 from backend.mo_hinh import AutoEdit, DubJob, EditSource
 from backend.services.giong_noi import long_tieng
@@ -55,6 +56,41 @@ class DubEndToEndTest(DubEnvCase):
         self.assertEqual(self.tts_calls, [2, 2])
         self.assertEqual(self.translate_calls, [2])
 
+
+    def _run_long_with_series(self, series_result: dict) -> tuple:
+        """40 dòng (hơn một lô) với DeepSeek web 'đang dùng': bộ dịch dài được thay bằng bản giả trả `series_result`."""
+        seen: dict = {}
+
+        def fake_series(texts, target, genre=None, note=None, check=None, progress=None):
+            seen.update(n=len(texts), target=target)
+            check()
+            progress("đang dịch nháp", 0.5)
+            return {"texts": ["VI " + t for t in texts], "failed": [], "degraded": 0, "error": None, "polish": None, **series_result}
+        cues = [[i * 0.1, 0.1, f"句{i}"] for i in range(40)]
+        req = DubJob(video=EditSource(kind="library", ref="a1"), cues=cues, src_lang="zh", langs=["vi"], keep_original=False,
+                     name="thu", duration=6)
+        with mock.patch.object(long_tieng, "current_engine", return_value="webchat"), \
+                mock.patch.object(long_tieng, "translate_series", fake_series):
+            job = self.wait_job(long_tieng.create_dub_job(req))
+        return job, seen
+
+    def test_long_dialogue_with_deepseek_goes_through_the_series_translator(self):
+        job, seen = self._run_long_with_series({"polish": {"chunks": 1, "failed": 0, "changed": 3, "terms": 2, "stopped": False}})
+        self.assertEqual(job["status"], "done", job.get("error"))
+        self.assertEqual((seen["n"], seen["target"]), (40, "vi"))
+        self.assertEqual(self.translate_calls, [])                              # không đi đường dịch từng lô cũ
+        self.assertEqual(self.tts_calls, [40])
+        by = job["result"]["translate"][0]
+        self.assertTrue(by["by"].startswith("DeepSeek") and "rà lại" in by["by"], by)
+        self.assertFalse(by["fallback"])
+        self.assertTrue((self.root / "Bilibili/K/v.tr.json").is_file())          # đủ tin cậy nên lưu cạnh video
+
+    def test_series_with_untranslatable_lines_warns_and_does_not_save_the_translation(self):
+        job, _ = self._run_long_with_series({"failed": [0, 1], "degraded": 5, "error": "lỗi giả"})
+        self.assertEqual(job["status"], "done", job.get("error"))
+        self.assertTrue(job["result"]["translate"][0]["fallback"])
+        self.assertTrue(any("lỗi giả" in w and "7 dòng" in w for w in job["result"].get("warnings", [])), job["result"].get("warnings"))
+        self.assertFalse((self.root / "Bilibili/K/v.tr.json").exists())
 
     def test_too_many_cues_is_an_explicit_error_not_a_silent_cut(self):
         cues = [[float(i), 0.5, "你好"] for i in range(long_tieng.DUB_MAX_CUES + 1)]

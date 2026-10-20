@@ -26,7 +26,8 @@ from backend.services.he_thong.co_so_tac_vu import THU_MUC_BIEN_TAP, FFMPEG, _ki
 from backend.services.he_thong.luu_tru import tao_ma_moi
 from backend.services.giong_noi.nhan_dang_giong import WHISPER_BIN, _stt_api_configured, _transcribe, _whisper_model_path
 from backend.services.ai import chat_web
-from backend.services.ai.dich import current_engine, engine_name, shorten_texts, translate_texts
+from backend.services.ai.dich import TRANSLATE_MAX_ITEMS, current_engine, engine_name, shorten_texts, translate_texts
+from backend.services.ai.dich_dai import translate_series
 
 
 DUB_MAX_CUES = 6000          # ~3 giờ thoại dày; vượt thì báo lỗi rõ ràng (không cắt im lặng phần sau)
@@ -605,40 +606,60 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
             if texts is None:
                 eng = current_engine()
                 step(lang, f"{label}: đang dịch bằng {engine_name(eng)}", 0.0)
-                batches = [[c[2] for c in cues[i:i + 30]] for i in range(0, len(cues), 30)]
-                fell_back: list = []                # dòng dịch lỗi phải giữ nguyên văn (không được lưu bản dịch này)
-                reports: list = []                  # mỗi lô một báo cáo: trình dịch thật sự dùng, có rơi về Google không
-
-                def translate_batch(batch: list) -> list:
-                    _kiem_tra_huy(job)
-                    rep: dict = {}
-                    tr = translate_texts(batch, gcode, req.genre, req.style_note, rep)
-                    reports.append(rep)
-                    out = []
-                    for t, b in zip(tr, batch):
-                        if t and not t.get("error") and t.get("text"):
-                            out.append(t["text"])
-                        else:
-                            fell_back.append(b)
-                            out.append(b)
-                    return out
-
-                with ThreadPoolExecutor(3) as ex:
-                    texts = [t for part in ex.map(translate_batch, batches) for t in part]
-                tr_trusted = not fell_back          # bản dịch đủ tin cậy để lưu (không có dòng rơi về nguyên văn)
-                if lib_item and tr_trusted:         # lưu cạnh video: đổi giọng/dựng lại không phải dịch lại
-                    kho.save_translation(lib_item, lang, tr_key, texts)
-                fb = next((r for r in reports if r.get("fallback")), None)
-                if fb:                               # AI lỗi giữa chừng nên cả lô rơi về Google: nói rõ để người dùng biết
-                    used = f"{engine_name(eng)} lỗi, đã dùng Google Translate"
+                if eng == "webchat" and len(cues) > TRANSLATE_MAX_ITEMS:
+                    # lời thoại dài: dịch nháp có ngữ cảnh rồi rà lại toàn bộ cho nhất quán (services/ai/dich_dai.py)
+                    res = translate_series([c[2] for c in cues], gcode, req.genre, req.style_note, lambda: _kiem_tra_huy(job),
+                                           lambda text, f: step(lang, f"{label}: {text}", 0.14 * f))
+                    texts, pol = res["texts"], res["polish"]
+                    tr_trusted = not res["failed"]
+                    if lib_item and tr_trusted:
+                        kho.save_translation(lib_item, lang, tr_key, texts)
+                    fb = res["error"] and (res["degraded"] or res["failed"])
+                    used = engine_name(eng) + (" (đã rà lại cho nhất quán)" if pol and pol["changed"] else "")
+                    if fb:
+                        used = f"{engine_name(eng)} lỗi, một phần dùng trình dịch khác"
                     with lock:
-                        warnings.append(f"{label}: {engine_name(eng)} lỗi ({fb.get('error') or 'không rõ'}), "
-                                        "phần đó đã dịch bằng Google Translate (sát chữ).")
+                        if fb:
+                            warnings.append(f"{label}: {engine_name(eng)} lỗi ({res['error']}), {res['degraded'] + len(res['failed'])} dòng "
+                                            "đã dịch bằng trình dịch khác (sát chữ) và chưa được rà lại; chạy lại công đoạn dịch khi trang chat ổn.")
+                        if pol and (pol["failed"] or pol["stopped"]):
+                            warnings.append(f"{label}: bước rà lại cho nhất quán chưa xong ({pol['failed']} đoạn lỗi), phần đó giữ bản dịch nháp.")
+                        translators[lang] = {"code": lang, "name": label, "by": used, "fallback": bool(fb)}
                 else:
-                    seen = [r["engine"] for r in reports if r.get("engine")]
-                    used = engine_name(max(set(seen), key=seen.count)) if seen else engine_name(eng)
-                with lock:
-                    translators[lang] = {"code": lang, "name": label, "by": used, "fallback": bool(fb)}
+                    batches = [[c[2] for c in cues[i:i + 30]] for i in range(0, len(cues), 30)]
+                    fell_back: list = []                # dòng dịch lỗi phải giữ nguyên văn (không được lưu bản dịch này)
+                    reports: list = []                  # mỗi lô một báo cáo: trình dịch thật sự dùng, có rơi về Google không
+
+                    def translate_batch(batch: list) -> list:
+                        _kiem_tra_huy(job)
+                        rep: dict = {}
+                        tr = translate_texts(batch, gcode, req.genre, req.style_note, rep)
+                        reports.append(rep)
+                        out = []
+                        for t, b in zip(tr, batch):
+                            if t and not t.get("error") and t.get("text"):
+                                out.append(t["text"])
+                            else:
+                                fell_back.append(b)
+                                out.append(b)
+                        return out
+
+                    with ThreadPoolExecutor(3) as ex:
+                        texts = [t for part in ex.map(translate_batch, batches) for t in part]
+                    tr_trusted = not fell_back          # bản dịch đủ tin cậy để lưu (không có dòng rơi về nguyên văn)
+                    if lib_item and tr_trusted:         # lưu cạnh video: đổi giọng/dựng lại không phải dịch lại
+                        kho.save_translation(lib_item, lang, tr_key, texts)
+                    fb = next((r for r in reports if r.get("fallback")), None)
+                    if fb:                               # AI lỗi giữa chừng nên cả lô rơi về Google: nói rõ để người dùng biết
+                        used = f"{engine_name(eng)} lỗi, đã dùng Google Translate"
+                        with lock:
+                            warnings.append(f"{label}: {engine_name(eng)} lỗi ({fb.get('error') or 'không rõ'}), "
+                                            "phần đó đã dịch bằng Google Translate (sát chữ).")
+                    else:
+                        seen = [r["engine"] for r in reports if r.get("engine")]
+                        used = engine_name(max(set(seen), key=seen.count)) if seen else engine_name(eng)
+                    with lock:
+                        translators[lang] = {"code": lang, "name": label, "by": used, "fallback": bool(fb)}
             else:
                 with lock:
                     translators[lang] = {"code": lang, "name": label, "by": engine_name("cache"), "fallback": False}

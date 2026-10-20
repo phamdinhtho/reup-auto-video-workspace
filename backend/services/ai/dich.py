@@ -690,10 +690,11 @@ def guess_language(texts: list) -> str | None:
     return m.group(1) if m else None
 
 
-def translate_texts(texts: list, target: str, genre=None, note=None, report: dict | None = None) -> list:
+def translate_texts(texts: list, target: str, genre=None, note=None, report: dict | None = None, use_web: bool = True) -> list:
     """Dịch theo lô. genre (mã trong GENRES) và note (ghi chú riêng) chỉ ảnh hưởng khi dịch bằng AI.
     `report` (tuỳ chọn) được điền để người gọi biết trình dịch THẬT SỰ dùng: `engine` (webchat, api, google,
-    hoặc cache khi mọi dòng đã có sẵn), `fallback` và `error` khi AI lỗi nên phải rơi về Google Translate."""
+    hoặc cache khi mọi dòng đã có sẵn), `fallback` và `error` khi AI lỗi nên phải rơi về Google Translate.
+    `use_web=False` bỏ qua DeepSeek web (người gọi vừa thấy nó lỗi, khỏi chờ thêm một lần nữa)."""
     texts = [t.strip()[:TRANSLATE_MAX_CHARS] for t in texts]
     style = _style_key(genre, note)
     results: list = [None] * len(texts)
@@ -706,7 +707,7 @@ def translate_texts(texts: list, target: str, genre=None, note=None, report: dic
 
         todo = [i for i, r in enumerate(results) if r is None]
         global _ai_error
-        web = chat_web.enabled()
+        web = use_web and chat_web.enabled()
         cfg = _ai_config()
         if report is not None:
             report["engine"] = ("webchat" if web else "api" if cfg else "google") if todo else "cache"

@@ -25,7 +25,7 @@ Các nhóm module (dùng chung cho `routes/<nhóm>/` và `services/<nhóm>/`):
 | `kho_video` | `kho` (lõi Kho), `luu_vao_kho`, `crawl_kenh`, `don_kho`, `thong_ke_kenh`, `kenh`, `ban_xem_h264` | `kho`, `kenh` |
 | `giong_noi` | `long_tieng`, `giong_vieneu`, `worker_vieneu`, `nhan_dang_giong`, `nhan_dien_gioi_tinh` | `long_tieng`, `nhan_dang_giong_noi` |
 | `phu_de` | `dot_phu_de`, `nhan_dien_vung`, `doc_chu`, `phu_de_meta`, `phu_de_youtube` | `lay_phu_de` |
-| `ai` | `dich`, `chat_web`, `gemini_web`, `meta_web`, `anh_bia_viet`, `chu_anh_bia` | `quan_ly_ai` |
+| `ai` | `dich`, `dich_dai`, `chat_web`, `gemini_web`, `meta_web`, `anh_bia_viet`, `chu_anh_bia` | `quan_ly_ai` |
 | `dung_video` | `bien_tap`, `cong_cu_media`, `quy_trinh_chuan` | `chinh_sua` |
 | `tu_dong_hoa` | `quy_trinh`, `lich`, `gui_studio` | `lich`, `quy_trinh_theo_lich`, `tich_hop_studio` |
 
