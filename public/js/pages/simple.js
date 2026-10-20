@@ -31,8 +31,6 @@
   }
 
   if (page === "flow") {
-    const work = document.querySelector(".wf-work");
-    if (work) work.before(howTo("Cách dùng: ① Dán link hoặc chọn video ở bên trái → ② Chọn ngôn ngữ và giọng đọc ở bên phải → ③ Bấm \"Chạy quy trình\" ở dưới."));
     const opts = document.querySelector(".wf-opts");
     if (opts) advButton(opts);
   } else if (page === "edit") {

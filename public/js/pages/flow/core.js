@@ -3,24 +3,8 @@
 const wfProgress = createProgress($("wf-pbar"));          // thanh ngay trên danh sách bước của quy trình 1
 
 /* ----- Quy trình tự động: phân tích → dịch tên/mô tả → lời gốc, dịch, lồng tiếng → (chỉnh sửa) → tải ----- */
-// urlFromJob: ô link đang giữ link do "mở lại quy trình cũ" điền sẵn, không phải link người dùng muốn chạy mới
-const wf = { sttJobId: null, saveJobId: null, music: null, built: false, busy: false, cancelled: false, jobId: null, result: null, edited: null, sourceId: null, info: null, urlFromJob: false };
+const wf = { sttJobId: null, music: null, built: false, busy: false, cancelled: false, jobId: null, result: null, edited: null, sourceId: null, info: null };
 
-// Phân tích link và hiện video xem trước ngay (khi dán link hoặc bấm chạy) để chắc chắn lấy được dữ liệu; nhớ kết quả theo link
-let wfAnalysis = null;   // { url, promise }
-function wfAnalyze(url) {
-  if (wfAnalysis && wfAnalysis.url === url) return wfAnalysis.promise;
-  const promise = (async () => {
-    const res = await fetch("/api/analyze", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url }) });
-    const a = await jsonOrEmpty(res);
-    if (!res.ok) throw new Error(a.detail || "Không lấy được thông tin link");
-    return a;
-  })();
-  const entry = { url, promise };
-  wfAnalysis = entry;
-  promise.catch(() => { if (wfAnalysis === entry) wfAnalysis = null; });
-  return promise;
-}
 // Khung hình theo tỉ lệ rộng:cao ("9:16 · dọc")
 function wfAspectText(w, h) {
   if (!w || !h) return "";
@@ -80,36 +64,6 @@ function wfHidePreview() {
   v.load();
   $("wf-preview").hidden = true;
 }
-async function wfPreviewUrl() {
-  const url = $("wf-url").value.trim();
-  if (wf.busy) return;
-  wfHidePreview();
-  setWfError("");
-  if (!url || !detectPlatform(url)) return;
-  $("wf-pv-title").textContent = "";
-  try {
-    const a = await wfAnalyze(url);
-    if ($("wf-url").value.trim() === url && !wf.busy) wfShowPreview(a);
-  } catch (e) {
-    if ($("wf-url").value.trim() === url && !wf.busy) setWfError(e.message);
-  }
-}
-$("wf-url").addEventListener("paste", () => setTimeout(wfPreviewUrl, 0));
-$("wf-url").addEventListener("change", wfPreviewUrl);
-$("wf-url").addEventListener("input", () => { wf.urlFromJob = false; });   // người dùng tự gõ/dán thì là link muốn chạy
-$("wf-paste").addEventListener("click", async () => {
-  try {
-    const text = await navigator.clipboard.readText();
-    if (!text) return toast("Clipboard trống");
-    $("wf-url").value = text.trim();
-    wf.urlFromJob = false;
-    wfPreviewUrl();
-  } catch {
-    toast("Không đọc được clipboard, hãy dán thủ công");
-    $("wf-url").focus();
-  }
-});
-
 function setWfError(msg) {
   $("wf-error").textContent = msg;
   $("wf-error").style.display = msg ? "block" : "none";

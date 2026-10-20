@@ -4,7 +4,7 @@
 const SETTINGS_KEY = "clipnest-settings";
 // voiceBy = giọng đã chọn theo giới tính rồi ngôn ngữ ({Female: {vi: "vieneu:Trúc Ly"}, Male: {...}}); bỏ trống thì dùng giọng mặc định của server.
 // voices là kiểu cũ (một giọng cho cả nữ lẫn nam), tự chuyển sang voiceBy khi danh sách giọng được tải (migrateLegacyVoices).
-const SETTINGS_DEFAULT = { gender: "Male", autoGender: true, rate: 15, voices: {}, voiceBy: { Female: {}, Male: {} }, langs: ["vi", "en", "es", "pt", "id", "fr", "ar", "hi", "th"], render: true, burn: false, srt: true, fbSrt: false, genre: "", styleNote: "", musicVol: 0.25, origVol: 0.2, duck: true, review: false,
+const SETTINGS_DEFAULT = { gender: "Male", autoGender: true, multiVoice: true, cutOutro: true, rate: 15, voices: {}, voiceBy: { Female: {}, Male: {} }, langs: ["vi", "en", "es", "pt", "id", "fr", "ar", "hi", "th"], render: true, burn: false, srt: true, fbSrt: false, genre: "", styleNote: "", musicVol: 0.25, origVol: 0.2, duck: true, review: false,
   subStyle: { font: "Arial", size: 5.5, color: "#FFFFFF", outlineColor: "#000000", outline: 2, box: false, boxColor: "#000000", boxOpacity: 0.6, bold: true, position: "bottom", margin: 6 } };
 const SUB_FONTS = ["Arial", "Arial Black", "Verdana", "Tahoma", "Georgia", "Times New Roman", "Trebuchet MS"];   // khớp FONT_FILES ở backend/services/phu_de/dot_phu_de.py
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
@@ -33,6 +33,8 @@ function cleanSettings(o) {
   const s = { ...SETTINGS_DEFAULT, voices: {}, voiceBy: cleanVoiceBy(null), langs: [...SETTINGS_DEFAULT.langs], subStyle: { ...SETTINGS_DEFAULT.subStyle } };
   if (o.gender === "Female" || o.gender === "Male") s.gender = o.gender;
   if (typeof o.autoGender === "boolean") s.autoGender = o.autoGender;
+  if (typeof o.multiVoice === "boolean") s.multiVoice = o.multiVoice;
+  if (typeof o.cutOutro === "boolean") s.cutOutro = o.cutOutro;
   if (Number.isFinite(o.rate)) s.rate = Math.max(-30, Math.min(30, Math.round(o.rate)));
   if (o.voices && typeof o.voices === "object") for (const [k, v] of Object.entries(o.voices)) if (typeof v === "string") s.voices[k] = v;
   s.voiceBy = cleanVoiceBy(o.voiceBy);
@@ -84,6 +86,9 @@ function applySettings() {
   if ($("wf-render")) {
     for (const r of document.querySelectorAll('input[name="wf-gender"]')) r.checked = r.value === settings.gender;
     $("wf-auto-gender").checked = settings.autoGender;
+    $("wf-multi-voice").checked = settings.multiVoice;
+    $("wf-cut-outro").checked = settings.cutOutro;
+    $("wf-multi-voice").disabled = !settings.autoGender;
     $("wf-render").checked = settings.render;
     $("wf-review").checked = settings.review;
     $("wf-srt").checked = settings.srt;

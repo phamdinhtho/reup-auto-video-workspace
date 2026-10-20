@@ -27,9 +27,9 @@ function waEditPanel(w) {
   const { isOrig, inputs: modeInputs, hint: modeHint } = procMode;
   const { name, chosenLangs, langsField } = general;
   const { on: crawlOn, picks: crawlPicks, limit: crawlLimit } = crawl;
-  const { genderInputs, autoGender, rate, voices, useVoices, sec: secVoice } = voice;
-  const { render, burn, fontSel, cText, cOutline, cBox, size, outline, boxOp, margin, bold, hasBox, posSel, sec: secVideo } = video;
-  const { srcLangSel, hasHard, hardLangSel, cover, coverMode, coverPos, coverH, coverTop, coverTopPos, sec: secSrcVideo } = origVideo;
+  const { genderInputs, autoGender, multiVoice, rate, voices, useVoices, sec: secVoice } = voice;
+  const { render, burn, cutOutro, fontSel, cText, cOutline, cBox, size, outline, boxOp, margin, bold, hasBox, posSel, sec: secVideo } = video;
+  const { srcLangSel, hasHard, hardLangSel, cover, coverAuto, coverMode, coverPos, coverH, coverTop, coverTopPos, sec: secSrcVideo } = origVideo;
   const { autoOn, fmtSel, fitSel, trimOn, trimStart, trimEnd, logoOn, logoPos, logoSize, logoOp, wmOn, wmText, wmFont, wmColor, wmPos, wmSize, wmOp, regOn, regs, syncEdit } = autoEdit;
   const { wm } = autoEdit;
   const { saveProd, thumbVi, syncProd } = product;
@@ -82,10 +82,12 @@ function waEditPanel(w) {
       langs: chosen,
       gender: genderInputs.Male.checked ? "Male" : "Female",
       auto_gender: autoGender.input.checked,
+      multi_voice: autoGender.input.checked && multiVoice.input.checked,
       rate: Number(rate.input.value),
       voices: Object.keys(voiceOut).length ? voiceOut : null,
       mode: isOrig() ? "original" : "dub",
       render: render.input.checked,
+      cut_outro: render.input.checked && cutOutro.input.checked,
       burn_subs: render.input.checked && burn.input.checked,
       sub_style: {
         font: fontSel.value, size: Number(size.input.value), color: cText.value.toUpperCase(), outline_color: cOutline.value.toUpperCase(),
@@ -123,7 +125,7 @@ function waEditPanel(w) {
       })(),
       cover: hasHard.input.checked && cover.input.checked && render.input.checked
         ? {
-          mode: coverMode.value, position: coverPos.value, height: Number(coverH.input.value) / 100,
+          mode: coverMode.value, position: coverPos.value, height: Number(coverH.input.value) / 100, auto: coverAuto.input.checked,
           // vị trí đã canh tay (`top`, kể cả mặc định của quy trình mới) được giữ khi bạn không đổi vị trí mẫu; chỗ này không có video để canh lại
           top: coverTop != null && coverTopPos === coverPos.value ? coverTop : null,
         } : null,

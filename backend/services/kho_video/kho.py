@@ -482,6 +482,42 @@ def save_gender(item_id: str, key: str, result: dict) -> bool:
         return True
 
 
+def get_speakers(item_id: str, key: str) -> dict | None:
+    """Giới tính của người nói ở từng dòng lời gốc (`nhan_dien_gioi_tinh.gan_nguoi_noi`: {"genders", "split", "counts"}) nếu đúng `key`
+    (băm của kích thước file và mốc các dòng), không thì None. Dùng lại khi chạy lại video, khỏi đọc âm thanh lần nữa."""
+    g = (get_item(item_id) or {}).get("speaker_detect")
+    if isinstance(g, dict) and g.get("key") == key and isinstance(g.get("genders"), list):
+        return {k: g.get(k) for k in ("genders", "split", "counts")}
+    return None
+
+
+def save_speakers(item_id: str, key: str, result: dict) -> bool:
+    if not LIBRARY_ENABLED:
+        return False
+    with _index_lock:
+        items = _load_index()
+        item = next((i for i in items if i.get("id") == item_id), None)
+        if not item:
+            return False
+        item["speaker_detect"] = {"key": key, **{k: result.get(k) for k in ("genders", "split", "counts")}}
+        _save_index(items)
+        return True
+
+
+def clear_speakers(item_id: str) -> bool:
+    """Xoá giới tính từng dòng đã lưu của một mục (lần sau đo lại)."""
+    if not LIBRARY_ENABLED:
+        return False
+    with _index_lock:
+        items = _load_index()
+        item = next((i for i in items if i.get("id") == item_id), None)
+        if not item or "speaker_detect" not in item:
+            return False
+        item.pop("speaker_detect")
+        _save_index(items)
+        return True
+
+
 def clear_gender(item_id: str) -> bool:
     """Xoá kết quả nhận dạng giọng nam/nữ đã lưu của một mục (lần sau đo lại)."""
     if not LIBRARY_ENABLED:
@@ -514,6 +550,54 @@ def clear_cues(item_id: str) -> bool:
         item.pop("cues_rel", None)
         _save_index(items)
     return True
+
+
+def _scan_path(item: dict) -> Path | None:
+    """File kết quả dò vị trí phụ đề cứng lưu cạnh video: <tiêu đề>.chu.json."""
+    rel = item.get("scan_rel")
+    if not rel:
+        return None
+    p = LIBRARY_DIR / rel
+    return p if _inside(p) and p.is_file() else None
+
+
+def get_scan(item_id: str, key: str) -> dict | None:
+    """Kết quả dò vị trí chữ trên hình (`phu_de/vi_tri_chu.quet`: {"buoc", "khung"}) đã lưu của một mục, nếu còn đúng `key`
+    (kích thước file + bước lấy mẫu). Dùng lại cho bước che phụ đề và lần đọc chữ sau, khỏi quét lại cả video."""
+    item = get_item(item_id)
+    path = _scan_path(item) if item else None
+    if path is None:
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict) or data.get("key") != key or not isinstance(data.get("khung"), list):
+        return None
+    return data
+
+
+def save_scan(item_id: str, key: str, buoc: float, khung: list) -> bool:
+    """Lưu kết quả dò vị trí chữ trên hình cạnh video (ghi đè). Lỗi ghi file chỉ trả False."""
+    if not LIBRARY_ENABLED or not khung:
+        return False
+    try:
+        with _index_lock:
+            items = _load_index()
+            item = next((i for i in items if i.get("id") == item_id), None)
+            if not item or not item.get("rel"):
+                return False
+            path = _file_path(item).with_suffix(".chu.json")
+            if not _inside(path):
+                return False
+            tmp = path.with_name(path.name + ".tmp")
+            tmp.write_text(json.dumps({"key": key, "buoc": buoc, "khung": khung}), encoding="utf-8")
+            os.replace(tmp, path)
+            item["scan_rel"] = path.relative_to(LIBRARY_DIR).as_posix()
+            _save_index(items)
+        return True
+    except (OSError, ValueError, TypeError):
+        return False
 
 
 def update_stages(item_id: str, fn) -> bool:
@@ -914,7 +998,7 @@ def public_item(item: dict) -> dict:
         "archived": bool(item.get("archived")),          # đã dọn file gốc để lấy lại dung lượng, còn hồ sơ (cũng là missing)
         "src_lang": src_lang, "src_lang_by": src_lang_by,      # ngôn ngữ nói của video (đặt riêng hoặc theo nền tảng)
         "hard_subs": bool(item.get("hard_subs")), "hard_sub_lang": item.get("hard_sub_lang"),   # phụ đề in trên hình của video gốc
-        "hard_sub_pos": item.get("hard_sub_pos") or "bottom",
+        "hard_sub_pos": item.get("hard_sub_pos") or "auto",
         "gender": item.get("gender") or None, "genre": item.get("genre") or None,   # param xử lý riêng (None = theo form)
         "flow": _public_flow(item),
         "publish": _public_publish(item),
@@ -1004,7 +1088,7 @@ def delete_item(item_id: str) -> bool:
         item = next((i for i in items if i.get("id") == item_id), None)
         if not item:
             return False
-        for p in (_file_path(item), _audio_path(item), _thumb_path(item), _thumb_vi_path(item), _srt_path(item), _cues_path(item), _tr_path(item)):
+        for p in (_file_path(item), _audio_path(item), _thumb_path(item), _thumb_vi_path(item), _srt_path(item), _cues_path(item), _tr_path(item), _scan_path(item)):
             if p is not None:
                 try:
                     p.unlink()

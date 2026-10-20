@@ -13,7 +13,7 @@ from backend.services.tu_dong_hoa import quy_trinh
 
 NEN_TANG_CU = "ClipNest"
 # Các trường của một mục Kho giữ đường dẫn tương đối so với thư mục kho (file hoặc thư mục)
-TRUONG_DUONG_DAN = ("rel", "audio_rel", "thumb_rel", "thumb_vi_rel", "srt_rel", "cues_rel", "tr_rel", "voice_rel")
+TRUONG_DUONG_DAN = ("rel", "audio_rel", "thumb_rel", "thumb_vi_rel", "srt_rel", "cues_rel", "tr_rel", "voice_rel", "scan_rel")
 
 
 def _chuyen_thu_muc(thu_muc_cu, thu_muc_moi) -> None:

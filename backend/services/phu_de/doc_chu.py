@@ -19,6 +19,7 @@ from fastapi import HTTPException
 
 from backend.services.kho_video import kho as lib
 from backend.services.ai import chat_web
+from backend.services.phu_de import vi_tri_chu
 from backend.services.he_thong.co_so_tac_vu import THU_MUC_BIEN_TAP, FFMPEG, _kiem_tra_huy, _tac_vu_moi, _do_file, _yeu_cau_bien_tap, _chay_tien_trinh
 from backend.services.he_thong.luu_tru import tao_ma_moi
 
@@ -32,7 +33,7 @@ SAME_DIFF = 2.5                # chênh lệch trung bình (0..255) dưới mứ
 EMPTY_STD = 9.0                # độ lệch chuẩn độ sáng dưới mức này thì dải không có nét chữ
 SIMILAR = 0.75                 # giống nhau từ mức này thì hai lần đọc là cùng một dòng phụ đề
 MIN_CUE = 0.6                  # độ dài tối thiểu của một dòng phụ đề (giây)
-POSITIONS = ("bottom", "middle", "top")
+POSITIONS = ("auto", "bottom", "middle", "top")      # auto: tự dò vị trí chữ từng khung (vi_tri_chu), không được thì dải dưới
 LANG_NAMES = {"zh": "Chinese", "en": "English", "ja": "Japanese", "ko": "Korean", "vi": "Vietnamese", "th": "Thai", "ru": "Russian"}
 
 
@@ -61,6 +62,10 @@ def plan_frames(paths: list) -> tuple:
     from PIL import Image, ImageChops, ImageStat
     rep, unique, prev_small, prev_idx = [], [], None, None
     for i, p in enumerate(paths):
+        if p is None:                                           # khung không có dải chữ (đã dò trước)
+            rep.append(None)
+            prev_small = prev_idx = None
+            continue
         with Image.open(p) as im:
             small = im.convert("L").resize((64, 16))
         if ImageStat.Stat(small).stddev[0] < EMPTY_STD:
@@ -229,6 +234,27 @@ def _read_batches(strips: list, lang: str | None, job: dict, lo: float, hi: floa
     return out
 
 
+def _strips_tu_dong(video: str, info: dict, item: dict, step: float, work, job: dict) -> list | None:
+    """Ảnh cắt sát dòng chữ của từng khung (danh sách đường dẫn theo khung, None = khung không có phụ đề) nhờ bộ dò vị trí chữ
+    tại máy; lưu kết quả dò cạnh video để bước che phụ đề dùng lại. Trả None khi bộ dò gần như không thấy chữ nào (kiểu chữ lạ):
+    người gọi quay về dải cố định."""
+    job["stage"], job["percent"] = "Đang dò vị trí phụ đề trên hình...", 3.0
+    duration = float(info.get("duration") or item.get("duration") or 0)
+    total = int(duration / step) + 1 if duration else 0
+
+    def progress(fraction: float) -> None:
+        job["percent"] = 3.0 + 7.0 * fraction
+    scan = vi_tri_chu.quet(video, int(info.get("width") or 0) or 720, int(info.get("height") or 0) or 1280, step, job, work, total, progress)
+    frames = scan["khung"]
+    zones = vi_tri_chu.vung_phu_de(frames)
+    pick = vi_tri_chu.chon_dai(frames, zones)
+    lib.save_scan(item["id"], vi_tri_chu.khoa_quet(item.get("size"), step), step, frames)
+    if vi_tri_chu.do_phu(frames, pick) < vi_tri_chu.DO_PHU_TOI_THIEU:
+        return None
+    job["vi_tri"] = {"vung": [[round(a, 3), round(b, 3)] for a, b in zones], "khung_co_chu": sum(c is not None for c in pick), "khung": len(frames)}
+    return [scan["anh"].get((i, k)) if k is not None else None for i, k in enumerate(pick)]
+
+
 def run_ocr(job: dict, item: dict, position: str, lang: str | None) -> dict:
     """Chạy trọn quy trình OCR cho một mục Kho; trả {lang, cues, by, frames, requests}."""
     saved = lib.get_cues(item["id"])
@@ -242,8 +268,12 @@ def run_ocr(job: dict, item: dict, position: str, lang: str | None) -> dict:
     work = THU_MUC_BIEN_TAP / "tmp" / tao_ma_moi()
     work.mkdir(parents=True, exist_ok=True)
     try:
-        job["stage"], job["percent"] = "Đang lấy khung hình có phụ đề...", 3.0
-        paths = extract_strips(video, work, position, step, job)
+        paths = None
+        if position == "auto":
+            paths = _strips_tu_dong(video, info, item, step, work, job)
+        if paths is None:                                           # vị trí do bạn chọn, hoặc bộ dò không nhận ra chữ: dải cố định (mặc định phía dưới)
+            job["stage"], job["percent"] = "Đang lấy khung hình có phụ đề...", 3.0
+            paths = extract_strips(video, work, "bottom" if position == "auto" else position, step, job)
         if not paths:
             raise RuntimeError("Video không có khung hình để đọc chữ.")
         rep, unique = plan_frames(paths)

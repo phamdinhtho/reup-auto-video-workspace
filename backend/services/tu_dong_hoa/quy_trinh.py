@@ -39,7 +39,8 @@ from backend.services.tu_dong_hoa.lich import _next_run
 from backend.services.giong_noi.nhan_dang_giong import WHISPER_BIN, _detect_language, _stt_api_configured, _transcribe, _whisper_model_path
 from backend.services.he_thong.luu_tru import doc_json, ghi_json, tao_ma_moi
 from backend.services.phu_de.phu_de_youtube import lay_phu_de_youtube
-from backend.services.phu_de import doc_chu, hieu_dinh, phu_de_meta
+from backend.services.dung_video import doan_ket
+from backend.services.phu_de import che_phu_de, doc_chu, hieu_dinh, phu_de_meta
 from backend.services.ai import meta_web, chat_web
 from backend.services.ai.dich import META_TITLE_MAX, clip_text, compose_meta, guess_language, translate_texts
 
@@ -361,6 +362,8 @@ def _read_hard_subs(item: dict, hard: dict, run: dict | None, job: dict | None =
     return lang, cues
 
 
+OUTRO_CUE_LE = 0.6              # dòng lời bắt đầu trong chừng này giây trước điểm cắt đoạn kết là chữ của thẻ kênh (OCR lệch tới nửa giây): bỏ
+
 OCR_MIN_COVERAGE = 0.05         # chữ đọc được phủ ít hơn tỉ lệ này thời lượng thì coi là không đáng tin (sai vị trí, không có phụ đề cứng)
 OCR_COVERAGE_FROM = 60          # video ngắn hơn (giây) thì không kiểm độ phủ
 
@@ -373,7 +376,7 @@ def hard_plan(item: dict, form_on: bool = False, form_pos: str | None = None, fo
     if not (form_on or item.get("hard_subs")):
         return None
     lang = (form_lang or item.get("hard_sub_lang") or lang_hint or "").split("-")[0]
-    return {"pos": item.get("hard_sub_pos") or form_pos or "bottom", "lang": lang or None}
+    return {"pos": item.get("hard_sub_pos") or form_pos or "auto", "lang": lang or None}
 
 
 def _ocr_covers_too_little(cues: list, item: dict) -> bool:
@@ -444,6 +447,26 @@ def _speaker_gender(item: dict, audio_path: str, cues: list, opts: WorkflowOptio
     voices = opts.voices if used == opts.gender and not opts.voices_by else (opts.voices_by or {}).get(used)
     info = {"detected": found["gender"], "used": used, "f0": found["f0"], "sure": bool(found["sure"]), "cached": cached}
     return used, voices, info
+
+
+def _cue_genders(item: dict, audio_path: str, cues: list, opts: WorkflowOptions) -> tuple:
+    """(giới tính từng dòng lời gốc hoặc None, thông tin cho giao diện): mỗi dòng đọc bằng giọng đúng giới của người nói dòng đó
+    (đo cao độ giọng từng dòng, `nhan_dien_gioi_tinh.gan_nguoi_noi`). Chỉ tách khi cả nam lẫn nữ đều có đủ dòng đo chắc; không thì
+    (None, ...) và cả video dùng một giọng như trước. Kết quả lưu cạnh mục Kho theo băm của lời gốc. Không bật auto_gender hay
+    multi_voice thì trả (None, None)."""
+    if not (opts.auto_gender and opts.multi_voice):
+        return None, None
+    key = hashlib.sha1(json.dumps([item.get("size"), [[c[0], c[1]] for c in cues]]).encode("utf-8")).hexdigest()
+    found = lib.get_speakers(item["id"], key)
+    cached = found is not None
+    if found is None:
+        try:
+            found = nhan_dien_gioi_tinh.gan_nguoi_noi(nhan_dien_gioi_tinh.f0_tung_dong(audio_path, cues), cues)
+        except Exception:
+            found = {"genders": [None] * len(cues), "split": False, "counts": {"Female": 0, "Male": 0}}
+        lib.save_speakers(item["id"], key, found)
+    genders = found["genders"] if found["split"] and len(found["genders"]) == len(cues) else None
+    return genders, {"split": bool(genders), "counts": found["counts"], "cached": cached}
 
 
 def effective_options(item: dict, opts: WorkflowOptions) -> WorkflowOptions:
@@ -527,9 +550,33 @@ def _build_request(item: dict, opts: WorkflowOptions, run: dict | None = None, c
                 pass
     if not det and src_lang:
         det = {"lang": src_lang.split("-")[0], "by": "phụ đề"}
+    cut_end = None
+    if opts.cut_outro and platform == "Bilibili" and opts.render and cues:   # thẻ kênh cuối video Bilibili: cắt luôn video, tiếng và lời của nó
+        try:
+            cut_end = doan_ket.tim_diem_cat(lib.source_path(item["id"])[0], float(item.get("duration") or 0))
+        except Exception:
+            cut_end = None
+        if cut_end:
+            cues = [[c[0], min(float(c[1]), cut_end - float(c[0])), *c[2:]] for c in cues if float(c[0]) < cut_end - OUTRO_CUE_LE]
     hard_subs = bool(opts.hard_subs or item.get("hard_subs"))        # tuỳ chọn ở form hoặc thông số của video trong Kho
     hard_sub_lang = opts.hard_sub_lang or item.get("hard_sub_lang")
     cover = opts.cover if (hard_subs and opts.render) else None
+    cover_auto = False
+    if cover is not None and cover.auto:                         # dò vị trí phụ đề từng lúc (đã lưu từ lần đọc chữ, hoặc quét video ngay)
+        job = {"cancel": bool(run and run["cancel"])}
+        if run is not None:
+            run["pre_job"] = job
+        try:
+            windows = che_phu_de.cua_so_cho_muc(item, job)
+        except Exception as e:
+            if (run and run["cancel"]) or job.get("cancel"):
+                raise
+            windows = None                                       # không dò được: che bằng dải cố định như trước
+        finally:
+            if run is not None:
+                run.pop("pre_job", None)
+        cover = cover.model_copy(update={"windows": windows})
+        cover_auto = bool(windows)
     if not det:
         g = _guess_lang(f"{title} {desc}")
         if g:
@@ -569,14 +616,16 @@ def _build_request(item: dict, opts: WorkflowOptions, run: dict | None = None, c
             targets.insert(0, def_lang)
 
     gender, voices, gender_info = _speaker_gender(item, audio_path, cues, opts)
+    cue_genders, speakers_info = _cue_genders(item, audio_path, cues, opts)
     info = {"det": det, "dropOrig": drop_orig, "isVi": is_vi, "platform": platform, "title": title, "titleVi": title_vi,
             "descOrig": desc, "descVi": desc_vi, "base": base, "url": url, "libId": item["id"], "libSplit": split,
             "defLang": def_lang, "hardSubs": hard_subs, "hardSubLang": hard_sub_lang,
-            "coverSubs": bool(cover), "metaCached": meta_cached, "gender": gender_info}
+            "coverSubs": bool(cover), "coverAuto": cover_auto, "cutOutro": round(float(item.get("duration") or 0) - cut_end, 2) if cut_end else None, "metaCached": meta_cached, "gender": gender_info, "speakers": speakers_info}
     v = EditSource(kind="library", ref=item["id"])
     req = DubJob(
         video=v, audio=EditSource(kind="library", ref=item["id"], track="audio") if split else None,
         cues=cues, src_lang=src_lang or known, langs=targets, gender=gender, voices=voices, rate=opts.rate,
+        cue_genders=cue_genders, voices_by=opts.voices_by if cue_genders else None, cut_end=cut_end,
         keep_original=not drop_orig, make_zip=True, srt_facebook=opts.srt_facebook, render=opts.render,
         default_lang=def_lang, export_srt=opts.export_srt, burn_subs=opts.render and opts.burn_subs, cover_subs=cover,
         auto_edit=opts.auto_edit if opts.render else None,

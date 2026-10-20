@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Dán link YouTube, TikTok, Facebook, Douyin hoặc Bilibili để xem thông tin và tải video tối đa 1080p.">
+  <meta name="description" content="Chọn video trong Kho để dịch, lồng tiếng và dựng lại thành video mới.">
   <title>Quy trình · AutoReup</title>
   <link rel="icon" type="image/png" href="img/logo.png?v=1">
   <link rel="stylesheet" href="css/styles.css">
@@ -56,17 +56,6 @@
               </section>
               <div id="wf-work" class="wf-work">
                 <div class="wf-left">
-                  <div class="wf-link">
-                    <label class="flabel" for="wf-url"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-link"/></svg>1 · Dán link video, hoặc chọn video trong Kho bên dưới</label>
-                    <div class="input-wrap">
-                      <input id="wf-url" class="text-input" type="url" inputmode="url" placeholder="Dán link YouTube, TikTok, Douyin, Bilibili..." aria-label="Link video" form="wf-form" required>
-                      <div class="input-actions">
-                        <button id="wf-paste" class="paste-btn" type="button" title="Dán từ clipboard" aria-label="Dán từ clipboard">
-                          <svg class="logo" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/></svg>Dán
-                        </button>
-                      </div>
-                    </div>
-                  </div>
               <section id="wf-queue" class="panel" hidden>
                 <div class="wf-head"><span class="flabel"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-archive"/></svg>Video trong Kho (<span id="wfq-count">0</span>)</span>
                   <span class="wf-quick">
@@ -192,6 +181,8 @@
                   </div>
                   <label class="check"><input id="wf-auto-gender" type="checkbox" autocomplete="off" checked> Tự nhận dạng giọng nam/nữ của người nói trong video gốc</label>
                   <div id="wf-auto-gender-hint" class="hint">Nghe cao độ giọng nói gốc để chọn giọng đọc cùng giới. Nút Nữ/Nam ở trên chỉ dùng khi video không có lời hoặc không đoán chắc được.</div>
+                  <label class="check"><input id="wf-multi-voice" type="checkbox" autocomplete="off" checked> Mỗi người nói một giọng (nam/nữ theo từng dòng)</label>
+                  <div id="wf-multi-voice-hint" class="hint">Video có cả giọng nam và nữ: nghe cao độ giọng ở từng dòng lời thoại rồi đọc dòng đó bằng giọng đúng giới, cùng giới thì cùng một giọng. Chỉ nam hoặc chỉ nữ thì dùng một giọng cho cả video. Không phân biệt được già hay trẻ.</div>
                   <div id="wf-voices" class="set-voices wf-voices" hidden></div>
                   <button id="wf-voices-more" class="btn secondary small" type="button" aria-expanded="false" hidden></button>
                   </details>
@@ -210,15 +201,18 @@
                       </div>
                       <div id="wf-ocr-sub" class="wf-sub" hidden>
                         <div class="wf-head"><label class="flabel" for="wf-ocr-pos">Chữ nằm ở</label>
-                          <select id="wf-ocr-pos" autocomplete="off"><option value="bottom">Phía dưới</option><option value="middle">Giữa</option><option value="top">Phía trên</option></select>
+                          <select id="wf-ocr-pos" autocomplete="off"><option value="auto" selected>Tự dò vị trí (khuyên dùng)</option><option value="bottom">Phía dưới</option><option value="middle">Giữa</option><option value="top">Phía trên</option></select>
                         </div>
                         <div class="hint">Lời gốc được đọc từ chữ in trên hình bằng DeepSeek thay vì nghe giọng. Cần đăng nhập và bật DeepSeek ở trang <a href="ai.html" class="linkbtn">AI dịch</a>. Video dài (1 đến 2 giờ) mất khá lâu. Tự chạy thẳng, không chờ bạn duyệt: chữ lặp ở hầu hết khung hình (tên kênh, logo) bị bỏ tự động, và nếu đọc được quá ít chữ thì chuyển sang nghe giọng. Muốn tự kiểm tra thì tick "Dừng để duyệt".</div>
                       </div>
                       <label class="check"><input id="wf-cover" type="checkbox" autocomplete="off"> Che phụ đề gốc trước khi dựng video</label>
                       <div id="wf-cover-sub" class="wf-sub" hidden>
+                        <label class="check"><input id="wf-cover-auto" type="checkbox" checked autocomplete="off"> Tự dò vị trí phụ đề từng lúc (khuyên dùng)</label>
+                        <div class="hint">Phụ đề gốc hay nhảy lên xuống: máy tự tìm chỗ chữ nằm ở từng khung hình rồi che đúng chỗ đó, đúng lúc đó. Không dò được chữ (kiểu chữ lạ) thì che dải cố định ở mục bên dưới; bỏ tick để tự canh dải cố định.</div>
                         <div class="wf-head"><label class="flabel" for="wf-cover-mode">Cách che</label>
                           <select id="wf-cover-mode" autocomplete="off"><option value="box">Hộp đen</option><option value="blur" selected>Làm mờ</option></select>
                         </div>
+                        <div id="wf-cover-fixed" class="wf-sub" hidden>
                         <div class="wf-head"><label class="flabel" for="wf-cover-pos">Vị trí phụ đề gốc</label>
                           <select id="wf-cover-pos" autocomplete="off"><option value="bottom">Phía dưới</option><option value="middle">Giữa</option><option value="top">Phía trên</option></select>
                         </div>
@@ -229,6 +223,7 @@
                           <input id="wf-cover-y" type="range" min="0" max="92" step="1" value="67" autocomplete="off">
                         </label>
                         <div class="hint">Dải đỏ trên video xem trước (bên trái) là phần sẽ bị che. Tua video tới đoạn có phụ đề rồi kéo hai thanh trên cho dải phủ kín chữ. Chọn lại "Vị trí phụ đề gốc" thì thanh canh về vị trí mẫu.</div>
+                        </div>
                       </div>
                       <label class="check"><input id="wf-hs-burn" type="checkbox" autocomplete="off"> In phụ đề tiếng Việt mới lên (ghi đè chỗ đã che)</label>
                       <div id="wf-hs-note" class="hint" hidden></div>
@@ -239,6 +234,7 @@
                     <summary><span class="wf-acc-t">Đầu ra</span><span id="wf-acc-out-s" class="wf-acc-s"></span></summary>
                   <div class="wf-out">
                     <label class="check"><input id="wf-render" type="checkbox" checked> Xuất video có tiếng lồng</label>
+                    <label class="check"><input id="wf-cut-outro" type="checkbox" checked> Cắt đoạn kết của Bilibili (thẻ kênh nền đen ở cuối video)</label>
                     <label class="check"><input id="wf-review" type="checkbox"> Dừng để duyệt và sửa phụ đề gốc trước khi dịch</label>
                     <div id="wf-render-note" class="hint" hidden>Đã tắt render: chỉ xuất file âm thanh (mp3) và phụ đề, không dựng lại video. Dùng khi video gốc đã chuẩn.</div>
                   </div>

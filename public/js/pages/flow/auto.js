@@ -9,6 +9,8 @@ function wfAutoOptions() {
     langs: [...$("wf-langs").querySelectorAll("input:checked")].map((i) => i.value),
     gender,
     auto_gender: auto,
+    multi_voice: auto && $("wf-multi-voice").checked,
+    cut_outro: render && $("wf-cut-outro").checked,
     voices: settingsVoices(gender),
     voices_by: auto ? { Female: settingsVoices("Female"), Male: settingsVoices("Male") } : null,   // server chọn theo giới tính nghe được
     rate: settings.rate,

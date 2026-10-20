@@ -8653,3 +8653,36 @@ body[data-page="flow"] .wf-center { align-self: start; position: sticky; top: 16
     width: 140px;
   }
 }
+
+/* Quy trình: cấu hình ở trên (hai cột: chọn video | tuỳ chọn), thanh chạy, rồi tiến trình và kết quả TRẢI RỘNG toàn chiều ngang bên dưới
+   (không còn nằm lọt trong một cột hẹp bên phải). Tiến trình đứng cạnh kết quả khi cả hai đang hiện. */
+@media (min-width: 981px) {
+  body[data-page="flow"] .wf-work {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) !important;
+    grid-template-rows: auto !important;
+    grid-template-areas: "left right" "run run" "center center" !important;
+  }
+
+  body[data-page="flow"] .wf-center {
+    position: static;
+    align-self: stretch;
+    display: grid;
+    grid-template-columns: minmax(280px, 360px) minmax(0, 1fr);
+    gap: 14px 20px;
+    align-items: start;
+  }
+
+  body[data-page="flow"] .wf-center > * {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+
+  body[data-page="flow"] .wf-center > #wf-steps {
+    grid-column: 1;
+    margin-top: 0;
+  }
+
+  body[data-page="flow"] .wf-center:has(> #wf-steps:not([hidden])) > #wf-result {
+    grid-column: 2;
+  }
+}

@@ -125,8 +125,8 @@ class HardPlanTest(unittest.TestCase):
 
     def test_form_tick_alone(self):
         self.assertEqual(quy_trinh.hard_plan({"id": "a"}, True, "top", "ja", "zh"), {"pos": "top", "lang": "ja"})
-        self.assertEqual(quy_trinh.hard_plan({"id": "a"}, True, None, None, "zh-CN"), {"pos": "bottom", "lang": "zh"})
-        self.assertEqual(quy_trinh.hard_plan({"id": "a"}, True), {"pos": "bottom", "lang": None})
+        self.assertEqual(quy_trinh.hard_plan({"id": "a"}, True, None, None, "zh-CN"), {"pos": "auto", "lang": "zh"})
+        self.assertEqual(quy_trinh.hard_plan({"id": "a"}, True), {"pos": "auto", "lang": None})
 
     def test_video_param_overrides_the_form_position_and_fills_the_language(self):
         item = {"id": "a", "hard_subs": True, "hard_sub_pos": "middle", "hard_sub_lang": "yue"}
@@ -180,7 +180,7 @@ class BuildRequestHardTest(unittest.TestCase):
 
     def test_video_param_alone_is_enough_and_language_defaults_to_the_platform(self):
         seen = self._hard_passed({**ITEM, "hard_subs": True})
-        self.assertEqual(seen["hard"], {"pos": "bottom", "lang": "zh"})          # Bilibili: mặc định nói tiếng Trung
+        self.assertEqual(seen["hard"], {"pos": "auto", "lang": "zh"})          # Bilibili: mặc định nói tiếng Trung
 
     def test_no_hard_subs_means_no_ocr_request(self):
         self.assertIsNone(self._hard_passed(ITEM)["hard"])

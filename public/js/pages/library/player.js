@@ -78,7 +78,7 @@ function lpFillSrcLang(i) {
   lpFillLangSelect(lang, "Phụ đề giống tiếng nói");
   box.checked = !!i.hard_subs;
   lang.value = i.hard_sub_lang || "";
-  pos.value = i.hard_sub_pos || "bottom";
+  pos.value = i.hard_sub_pos || "auto";
   $("lp-hs-sub").hidden = !box.checked;
   box.onchange = () => { $("lp-hs-sub").hidden = !box.checked; lpSaveParams(i, { hard_subs: box.checked }, [box, lang, pos]); };
   lang.onchange = () => lpSaveParams(i, { hard_sub_lang: lang.value || null }, [lang]);

@@ -65,11 +65,11 @@ class Stage:
 STAGES = (
     Stage("download", "Tải về Kho"),
     Stage("transcript", "Lời gốc (phụ đề / chữ trên hình / nhận dạng giọng)", ("download",), ("src_lang", "hard_subs", "hard_sub_lang"), _dub),
-    Stage("gender", "Nhận dạng giọng nam/nữ", ("transcript",), ("auto_gender",),
+    Stage("gender", "Nhận dạng giọng nam/nữ", ("transcript",), ("auto_gender", "multi_voice"),
           lambda o: _dub(o) and bool(o.get("auto_gender")), optional=True),
-    Stage("translate", "Dịch", ("transcript",), ("langs", "genre", "style_note"), _dub),
+    Stage("translate", "Dịch", ("transcript",), ("langs", "genre", "style_note", "cut_outro"), _dub),
     Stage("voice", "Lồng tiếng và trộn âm", ("translate", "gender"),
-          ("langs", "gender", "auto_gender", "voices", "voices_by", "rate", "orig_volume", "duck", "vi_keep", "vi_default"), _dub),   # kết quả: .voice/
+          ("langs", "gender", "auto_gender", "multi_voice", "voices", "voices_by", "rate", "orig_volume", "duck", "vi_keep", "vi_default"), _dub),   # kết quả: .voice/
     Stage("render", "Dựng video", ("voice",), ("burn_subs", "sub_style", "hard_subs", "hard_sub_lang", "cover"), _renders),
     Stage("edit", "Chỉnh sửa tự động", ("render", "download"), ("auto_edit",), _edits, optional=True),
     Stage("qc", "Kiểm tra thành phẩm", ("render", "edit"), (), _renders),
@@ -228,6 +228,7 @@ def invalidate(item_id: str, key: str) -> list:
         lib.clear_cues(item_id)
     if "gender" in dropped:
         lib.clear_gender(item_id)
+        lib.clear_speakers(item_id)
     if "translate" in dropped:
         lib.clear_translations(item_id)
     if "voice" in dropped:

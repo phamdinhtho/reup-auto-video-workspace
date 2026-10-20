@@ -164,19 +164,14 @@ const flow = {
         row().querySelector('input[type=checkbox]').click(); await wait(30);
         out.barAfterUntick = !!document.querySelector('#wfq-list .wfq-params');
         return out;`)],
-    ["url-label", run(`const u = $('wf-url'); u.value = 'https://youtu.be/abc'; u.dispatchEvent(new Event('input', { bubbles: true })); await wait(20);
-        const t = $('wf-bar-note').textContent; u.value = ''; u.dispatchEvent(new Event('input', { bubbles: true })); return t;`)],
-    // Link do "mở lại quy trình cũ" điền sẵn không được đè hàng đợi: chọn video trong Kho thì ô link cũ bị bỏ, chạy hàng đợi
-    ["stale-job-url", run(`const u = $('wf-url'); const label = () => $('wf-run').querySelector('span').textContent;
-        u.value = 'https://www.bilibili.com/video/BVcu'; wf.urlFromJob = true; wfSyncRunLabel();
+    // Nguồn duy nhất là video trong Kho (không còn ô dán link): chưa chọn thì nút và ghi chú nhắc chọn trong Kho, chọn rồi thì chạy hàng đợi
+    ["run-label-without-link-box", run(`const label = () => $('wf-run').querySelector('span').textContent;
+        wfq.selected.clear(); wfSyncRunLabel(); const none = { label: label(), note: $('wf-bar-note').textContent, hasUrlBox: !!$('wf-url') };
         const tick = [...document.querySelectorAll('#wfq-list .wfq-row input[type=checkbox]')].find((c) => !c.disabled);
-        const before = { url: !!u.value, label: label() };
         tick.click(); await wait(30);
-        const after = { url: u.value, fromJob: wf.urlFromJob, selected: wfq.selected.size, label: label() };
-        u.value = 'https://youtu.be/abc'; wf.urlFromJob = true; wfSyncRunLabel();   // còn link cũ + còn video chọn: vẫn chạy hàng đợi
-        const kept = label();
-        u.value = ''; u.dispatchEvent(new Event('input', { bubbles: true })); $('wfq-clear').click(); await wait(30);
-        return { before, after, kept, selected: wfq.selected.size };`)],
+        const one = { label: label(), note: $('wf-bar-note').textContent.slice(0, 40) };
+        $('wfq-clear').click(); await wait(30);
+        return { none, one, selected: wfq.selected.size };`)],
     ["form-before", run(`const f = $('wf-form'); return { state: formState(f), visible: vis(f) };`)],
     ["toggle-checkboxes", run(`const f = $('wf-form'); let n = 0;
         for (const c of [...f.querySelectorAll('input[type=checkbox]')]) { if (c.disabled || c.id === 'wf-review') continue; c.click(); n++; await wait(20); }
@@ -198,7 +193,7 @@ const flow = {
         out.cleared = J(settings.voiceBy); out.sentAfter = wfAutoOptions().voices;
         document.querySelector('input[name=wf-gender]:not(:checked)').click(); await wait(30);
         out.otherAria = sel().getAttribute('aria-label'); return out;`)],
-    ["functions", run(`const names = ['wfAnalyze','wfRunOne','wfRunQueue','wfRun','renderWfResult','wfMountEditor','wfUnmountEditor','wfOnEdited','wfrRender','wfrAsk',
+    ["functions", run(`const names = ['wfRunOne','wfRunQueue','wfRun','renderWfResult','wfMountEditor','wfUnmountEditor','wfOnEdited','wfrRender','wfrAsk',
         'wfSyncBed','wfRenderVoices','wfAutoOptions','wfAutoLoad','resetWorkflowView','wfLoadHistory','wfOpenJob','wfFollow','initFlowTab','wfqLoad','wfqRender','fmtTime','stepBar'];
         const out = {}; for (const n of names) out[n] = exists(n); return out;`)],
     ["editor-hooks", run(`return { onEdited: typeof ed.onEdited, isCovered: typeof ed.isCovered, inFlow: ed.inFlow, panel: !!document.getElementById('edit-panel') };`)],
@@ -372,8 +367,6 @@ const flowRun = {
         return { r, sequence: slim(cs), transcript: tr, process: { cues: proc.cues, cues_lang: proc.cues_lang, cues_by: proc.cues_by, music: proc.music,
           optionKeys: Object.keys(proc.options).sort(), langs: proc.options.langs, render: proc.options.render },
           steps: stepStates(), info: wf.info && wf.info.base, busy: wf.busy, error: $('wf-error').textContent };`)],
-    ["link-goes-through-the-library", runRun(`const r = await wfRunOne({ url: 'https://youtu.be/k1' }); const cs = calls();
-        return { r, sequence: slim(cs), saveBody: cs[0].body, steps: stepStates(), error: $('wf-error').textContent };`)],
     ["review-edits-are-sent", runRun(`$('wf-review').checked = true;
         const r = await wfRunOne({ lib: await item('it01'), quiet: true }); const cs = calls(); $('wf-review').checked = false;
         return { r, asked: window.__review, sent: cs.find((c) => c.u.endsWith('/process')).body.cues, steps: stepStates() };`)],

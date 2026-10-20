@@ -98,11 +98,6 @@ async function wfOpenJob(id, opts = {}) {
   for (let i = 0; i < $("wf-steps").children.length; i++) wfStep(i, "pending", "");   // làm lại từ đầu cho lần xem này
   $("wf-steps").children[WF_STEP.REVIEW].hidden = true;
   wf.dubStep = WF_STEP.TRANSLATE;
-  if (wf.info.url) {                                       // hiện lại link của quy trình đang xem (không tính là link muốn chạy)
-    $("wf-url").value = wf.info.url;
-    wf.urlFromJob = true;
-    wfSyncRunLabel();
-  }
   $("wf-steps").hidden = false;
   const det = wf.info.det;
   wfStep(WF_STEP.SAVE, "done", `${wf.info.platform} · ${wf.info.title || "(không có tiêu đề)"}`);
@@ -159,7 +154,6 @@ $("wf-cancel").addEventListener("click", () => {
   wf.cancelled = true;
   wfrCancel();
   if (wf.sttJobId) fetch(`/api/edit/jobs/${wf.sttJobId}`, { method: "DELETE" }).catch(() => {});
-  if (wf.saveJobId) fetch(`/api/library/jobs/${wf.saveJobId}`, { method: "DELETE" }).catch(() => {});
   if (wf.jobId) fetch(`/api/edit/jobs/${wf.jobId}`, { method: "DELETE" }).catch(() => {});
 });
 

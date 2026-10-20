@@ -103,7 +103,7 @@ $("wf-cover-h").addEventListener("input", () => wfSyncCoverY("h"));
 // Dải che phủ lên video xem trước đúng chỗ sẽ che (hình có thể nhỏ hơn khung video vì chừa viền đen hai bên hoặc trên dưới)
 function wfPlaceCoverPv() {
   const pv = $("wf-cover-pv"), v = $("wf-pv-video");
-  const on = !$("wf-cover-sub").hidden && !$("wf-preview").hidden && v.videoWidth > 0;
+  const on = !$("wf-cover-sub").hidden && !$("wf-cover-fixed").hidden && !$("wf-preview").hidden && v.videoWidth > 0;
   pv.hidden = !on;
   if (!on) return;
   const cw = v.clientWidth, ch = v.clientHeight, k = Math.min(cw / v.videoWidth, ch / v.videoHeight);
@@ -134,7 +134,7 @@ if (typeof ResizeObserver === "function") new ResizeObserver(wfPlaceCoverPv).obs
 function wfCoverBody() {
   if (!($("wf-hardsub").checked && $("wf-cover").checked && $("wf-render").checked)) return null;
   const h = Number($("wf-cover-h").value), pos = $("wf-cover-pos").value, y = Number($("wf-cover-y").value);
-  return { mode: $("wf-cover-mode").value, position: pos, height: h / 100, top: y === Math.round(wfCoverPresetY(pos, h)) ? null : y / 100 };
+  return { mode: $("wf-cover-mode").value, position: pos, height: h / 100, top: y === Math.round(wfCoverPresetY(pos, h)) ? null : y / 100, auto: $("wf-cover-auto").checked };
 }
 
 // Video gốc có phụ đề in trên hình: hỏi tiếp có che không, có in phụ đề tiếng Việt mới lên không
@@ -145,6 +145,7 @@ function wfSyncHardSub() {
   $("wf-cover").disabled = !render;
   const cover = has && render && $("wf-cover").checked;
   $("wf-cover-sub").hidden = !cover;
+  $("wf-cover-fixed").hidden = $("wf-cover-auto").checked;           // dải cố định chỉ canh tay khi tắt tự dò
   $("wf-cover-h-l").textContent = `${$("wf-cover-h").value}%`;
   $("wf-cover-y-l").textContent = `${$("wf-cover-y").value}%`;
   wfPlaceCoverPv();
@@ -159,7 +160,7 @@ function wfSyncHardSub() {
     : !cover && hsBurn.checked ? "Phụ đề mới sẽ in đè lên phụ đề cũ, nhìn dễ rối. Nên bật che phụ đề gốc."
     : "";
 }
-for (const id of ["wf-hardsub", "wf-cover", "wf-cover-h", "wf-cover-y"]) $(id).addEventListener("input", wfSyncHardSub);
+for (const id of ["wf-hardsub", "wf-cover", "wf-cover-h", "wf-cover-y", "wf-cover-auto"]) $(id).addEventListener("input", wfSyncHardSub);
 // Bật "Video gốc đã có phụ đề in trên hình" thì che phụ đề gốc và in phụ đề tiếng Việt mới bật theo (tắt từng cái vẫn được);
 // bỏ tick lại thì trả về như cũ những cái do việc bật tự đặt mà bạn chưa đụng tới
 const wfHardAuto = { cover: false, burn: false };

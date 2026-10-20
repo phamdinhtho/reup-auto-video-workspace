@@ -20,7 +20,15 @@ function wfRenderVoices() {
 }
 
 for (const r of document.querySelectorAll('input[name="wf-gender"]')) r.addEventListener("change", wfRenderVoices);
-$("wf-auto-gender").addEventListener("change", () => { settings.autoGender = $("wf-auto-gender").checked; storeSettings(); wfRenderVoices(); wfAccSync(); });
+$("wf-auto-gender").addEventListener("change", () => {
+  settings.autoGender = $("wf-auto-gender").checked;
+  $("wf-multi-voice").disabled = !settings.autoGender;       // tách giọng theo từng người nói cần tự nhận dạng giọng
+  storeSettings();
+  wfRenderVoices();
+  wfAccSync();
+});
+$("wf-multi-voice").addEventListener("change", () => { settings.multiVoice = $("wf-multi-voice").checked; storeSettings(); });
+$("wf-cut-outro").addEventListener("change", () => { settings.cutOutro = $("wf-cut-outro").checked; storeSettings(); });
 $("wf-langs").addEventListener("change", wfRenderVoices);
 $("wf-all").addEventListener("click", wfRenderVoices);
 $("wf-none").addEventListener("click", wfRenderVoices);

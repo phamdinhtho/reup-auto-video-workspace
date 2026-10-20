@@ -1,36 +1,20 @@
-// Tab Quy trình 1: kiểm tra trùng và chạy từng video (wfRun, wfRunOne), tạm dừng và tiếp tục.
+// Tab Quy trình 1: chạy từng video đã chọn trong Kho (wfRun, wfRunOne), tạm dừng và tiếp tục. Nguồn duy nhất là video trong Kho: muốn thêm video
+// mới thì thêm vào Kho (tab Kho), tab này không nhận link.
 // Giao diện chỉ điều phối và hiện tiến độ. Mọi quyết định (lời gốc từ đâu, ngôn ngữ nói, bỏ tiếng gốc hay không, danh sách
 // ngôn ngữ đích, dịch tên/mô tả) do server làm bằng đúng các hàm của quy trình theo lịch (backend/services/tu_dong_hoa/quy_trinh.py):
 //   POST /api/library/{id}/transcript → tác vụ lấy lời gốc (bản đã lưu, phụ đề YouTube, chữ in trên hình qua DeepSeek nếu video có
 //                                       phụ đề cứng, nhận dạng giọng nói / Meta AI); server tự chọn và tự dự phòng, không chờ người duyệt
 //   POST /api/library/{id}/process    → quyết định + tạo tác vụ lồng tiếng
-// Mỗi link chỉ giữ một quy trình: so khớp link đã bỏ phần #, www., tham số theo dõi và dấu / cuối
-function wfNormUrl(u) {
-  try {
-    const x = new URL(u);
-    for (const k of [...x.searchParams.keys()]) if (/^(utm_|fbclid$|igshid$|si$|mibextid$)/i.test(k)) x.searchParams.delete(k);
-    const path = x.pathname.replace(/\/+$/, "");
-    return `${x.hostname.replace(/^www\./i, "").toLowerCase()}${path}${x.search}`;
-  } catch { return u; }
-}
-async function wfFindDuplicates(url) {
-  try {
-    const res = await fetch("/api/dub/jobs");
-    if (!res.ok) return [];
-    const key = wfNormUrl(url);
-    return (await res.json()).items.filter((it) => it.url && wfNormUrl(it.url) === key);
-  } catch { return []; }
-}
-
-// Bấm "Chạy": ô link có nội dung thì chạy link đó; để trống mà có hàng đợi từ Kho thì chạy cả hàng đợi
+// Bấm "Chạy": chạy lần lượt các video đã chọn trong Kho
 async function wfRun(ev) {
   ev.preventDefault();
   if (wf.busy) return;
-  if (!wfTypedUrl() && wfqPending().length) return wfRunQueue();
-  return wfRunOne({ url: $("wf-url").value.trim() });
+  if (!wfqPending().length) return setWfError("Hãy chọn video trong Kho để chạy.");
+  setWfError("");
+  return wfRunQueue();
 }
 
-// Giống một lần phân tích link nhưng nguồn là mục trong Kho: không gọi nền tảng, đọc file trong thư mục kho
+// Thông tin xem trước của một mục trong Kho: không gọi nền tảng, đọc file trong thư mục kho
 function wfLibraryAnalysis(q) {
   return { libItem: q, platform: q.platform || "", title: q.title || "", description: q.description || "",
            duration: q.duration || null, thumbnail: q.has_thumb ? `/api/library/${encodeURIComponent(q.id)}/thumb` : "", proxy_url: "", split: null };
@@ -76,28 +60,16 @@ function wfMetaLang(platform) {
   return ["Douyin", "Bilibili", "Kuaishou"].includes(platform) ? "zh" : null;
 }
 
-// src: { url } (chạy theo link) hoặc { lib: mục trong hàng đợi, quiet: true } (không tự mở trình chỉnh sửa).
+// src: { lib: mục trong Kho, quiet: true } (quiet: không tự mở trình chỉnh sửa).
 // Trả { ok, jobId, error }; các lỗi kiểm tra đầu vào chỉ hiện ở ô lỗi và trả undefined.
 async function wfRunOne(src) {
   if (wf.busy) return { ok: false, error: "Đang có quy trình chạy" };
-  const url = src.lib ? src.lib.url || "" : src.url;
+  if (!src.lib) return { ok: false, error: "Chưa chọn video trong Kho" };
   const langs = [...$("wf-langs").querySelectorAll("input:checked")].map((i) => i.value);
-  // Link đã có quy trình: hỏi thay thế (bản cũ chỉ bị xoá sau khi bản mới bắt đầu chạy được)
-  const dups = !src.lib && url && detectPlatform(url) && langs.length ? await wfFindDuplicates(url) : [];
-  if (dups.some((d) => d.status === "running" || d.status === "queued")) return toast("Link này đang có quy trình chạy, hãy chờ hoặc huỷ trước");
-  if (dups.length) {
-    const d = dups[0];
-    const state = d.status === "done" ? "đã xong" : d.status === "paused" ? "đang tạm dừng, chạy tiếp được" : d.error === "Đã huỷ" ? "đã huỷ" : "bị lỗi";
-    const more = dups.length > 1 ? `, còn ${dups.length - 1} bản khác nữa` : "";
-    if (!(await confirmDialog(`Link này đã có quy trình lúc ${fmtTime(d.created)} (${state}, ${d.langs} ngôn ngữ${more}).\nChạy lại sẽ xoá bản cũ để đỡ tốn dung lượng. Chọn "Không chạy" để mở bản cũ trong Lịch sử (chạy tiếp được nếu đang tạm dừng).`,
-      { title: "Link này đã có quy trình", ok: "Chạy lại và xoá bản cũ", cancel: "Không chạy" }))) return;
-  }
   setWfError("");
   $("wf-result").textContent = "";
   wf.result = wf.edited = wf.sourceId = wf.info = null;
   if (ed.inFlow) { wfUnmountEditor(); edPanelEl.style.display = "none"; document.body.classList.remove("editor-mode"); }
-  if (!src.lib && !url) return;
-  if (!src.lib && !detectPlatform(url)) return setWfError("Link không thuộc YouTube, TikTok, Facebook, Douyin hoặc Bilibili");
   if (!langs.length) return setWfError("Hãy chọn ít nhất một ngôn ngữ.");
   wf.busy = true;
   wf.cancelled = false;
@@ -111,9 +83,9 @@ async function wfRunOne(src) {
   let step = 0;
   try {
     await wfPreflight(() => wf.cancelled);     // bắt buộc: DeepSeek, Gemini, Meta AI đều kết nối được rồi mới chạy
-    // 1. Nguồn: mục trong Kho (link thì lưu vào Kho trước, rồi xử lý như mọi mục Kho)
-    wfStep(0, "run", src.lib ? "Đang đọc video trong Kho..." : "Đang lưu video vào Kho...");
-    const item = src.lib || await librarySaveLink(url, { prog, isCancelled: () => wf.cancelled, onJob: (id) => { wf.saveJobId = id; } });
+    // 1. Nguồn: mục trong Kho
+    wfStep(0, "run", "Đang đọc video trong Kho...");
+    const item = src.lib;
     wfq.focus = item.id;                 // dải công đoạn theo dõi video này cả khi đã xong
     wfqLoad();                           // đọc Kho ngay và đọc lại mỗi 4 giây trong lúc chạy để dải công đoạn chạy theo
     const a = wfLibraryAnalysis(item);
@@ -165,7 +137,6 @@ async function wfRunOne(src) {
     try { localStorage.setItem(WF_JOB_KEY, JSON.stringify({ id: pj.id })); } catch {}
     if (wf.info.dropOrig) wfStep(WF_STEP.TRANSLATE, "run", "Video tiếng Trung: sẽ bỏ tiếng gốc, thay bằng tiếng Việt...");
     else wfStep(WF_STEP.TRANSLATE, "run", "Đang bắt đầu...");
-    await Promise.all(dups.map((d) => fetch(`/api/dub/jobs/${d.id}`, { method: "DELETE" }).catch(() => {})));
     wfLoadHistory();
     $("wf-pause").hidden = false;
     const st = await pollJob(pj.id, { set: (t, p) => { prog.set(t, p); wfDubProgress(t, p); } }, () => wf.cancelled);
@@ -194,7 +165,7 @@ async function wfRunOne(src) {
     return { ok: false, error: e.message, jobId: jid };
   } finally {
     wf.busy = false;
-    wf.jobId = wf.sttJobId = wf.saveJobId = null;
+    wf.jobId = wf.sttJobId = null;
     wfrClose();
     wfLoadHistory();
     wfqLoad();      // dấu quy trình của video trong Kho vừa đổi ở server
@@ -250,25 +221,16 @@ $("wf-pause").addEventListener("click", () => {
   $("wf-pause").querySelector("span").textContent = "Đang dừng...";
   fetch(`/api/dub/jobs/${wf.jobId}/pause`, { method: "POST" }).catch(() => {});
 });
-// Chạy tiếp tác vụ đã dừng: phân tích lại link để lấy nguồn video mới (link tải cũ đã hết hạn)
+// Chạy tiếp tác vụ đã dừng: nguồn là file trong Kho (không hết hạn như link tải)
 async function wfResume(id, btn) {
   if (wf.busy) return;
-  const url = (wf.info && wf.info.url) || $("wf-url").value.trim();
   const libId = wf.info && wf.info.libId;
-  if (!url && !libId) return toast("Quy trình cũ không lưu link, hãy dán lại link rồi chạy lại");
+  if (!libId) return toast("Quy trình cũ này không gắn với video trong Kho, hãy chọn lại video trong Kho rồi chạy lại");
   btn.disabled = true;
   setWfError("");
-  wfStep(wf.dubStep || WF_STEP.TRANSLATE, "run", libId ? "Đang đọc lại video trong Kho..." : "Đang lấy thông tin lại link...");
+  wfStep(wf.dubStep || WF_STEP.TRANSLATE, "run", "Đang đọc lại video trong Kho...");
   try {
-    let sources;
-    if (libId) {
-      sources = librarySources({ id: libId, split: !!wf.info.libSplit });   // file trong Kho không hết hạn như link tải
-    } else {
-      wfAnalysis = null;
-      const a = await wfAnalyze(url);
-      if (!(a.proxy_url || (a.split && a.split.video.proxy_url))) throw new Error("Chỉ chạy được khi dùng trên máy cá nhân (cần tải qua server).");
-      sources = analysisSources(a);
-    }
+    const sources = librarySources({ id: libId, split: !!wf.info.libSplit });
     const res = await fetch(`/api/dub/jobs/${id}/resume`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(sources) });
     const d = await jsonOrEmpty(res);
     if (!res.ok) throw new Error(typeof d.detail === "string" ? d.detail : "Không chạy tiếp được");

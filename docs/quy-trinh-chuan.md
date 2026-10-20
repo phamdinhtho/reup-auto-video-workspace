@@ -28,9 +28,9 @@ flowchart LR
 |---|---|---|---|
 | `download` | Video nằm trong Kho | (theo file: mã và dung lượng) | file trong Kho |
 | `transcript` | Phụ đề YouTube hoặc nhận dạng giọng nói | `src_lang` | `<tiêu đề>.cues.json` |
-| `gender` | Nghe cao độ giọng người nói trong video gốc để chọn giọng đọc nam hay nữ (chỉ khi bật `auto_gender`; không chắc thì dùng `gender` của form) | `auto_gender` | kết quả `gender_detect` trong chỉ mục Kho (khoá theo lời gốc) |
-| `translate` | Dịch lời gốc sang từng ngôn ngữ | `langs`, `genre`, `style_note` | `<tiêu đề>.tr.json` |
-| `voice` | Đọc giọng, ghép theo mốc, trộn tiếng gốc/nhạc, chuẩn hoá âm lượng | `langs`, `gender`, `auto_gender`, `voices`, `voices_by`, `rate`, `orig_volume`, `duck`, `vi_keep`, `vi_default` | `<tiêu đề>.voice/<ngôn ngữ>.mp3` và `.m4a` |
+| `gender` | Nghe cao độ giọng người nói trong video gốc để chọn giọng đọc nam hay nữ, và (bật `multi_voice`) giới tính từng dòng để mỗi người nói một giọng; không chắc thì dùng `gender` của form | `auto_gender`, `multi_voice` | kết quả `gender_detect` trong chỉ mục Kho (khoá theo lời gốc) |
+| `translate` | Dịch lời gốc sang từng ngôn ngữ (đã bỏ lời của thẻ kênh cuối video Bilibili khi `cut_outro`) | `langs`, `genre`, `style_note`, `cut_outro` | `<tiêu đề>.tr.json` |
+| `voice` | Đọc giọng, ghép theo mốc, trộn tiếng gốc/nhạc, chuẩn hoá âm lượng | `langs`, `gender`, `auto_gender`, `multi_voice`, `voices`, `voices_by`, `rate`, `orig_volume`, `duck`, `vi_keep`, `vi_default` | `<tiêu đề>.voice/<ngôn ngữ>.mp3` và `.m4a` |
 | `render` | Che phụ đề cứng, in phụ đề mới, gắn các luồng tiếng | `burn_subs`, `sub_style`, `hard_subs`, `hard_sub_lang`, `cover` | (chưa có) |
 | `edit` | Khung hình 9:16, cắt, logo, watermark, che vùng | `auto_edit` | (chưa có) |
 | `qc` | Kiểm tra thành phẩm | (không có) | số đo trong kết quả tác vụ |

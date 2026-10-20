@@ -47,7 +47,7 @@
   // Video vừa tick (cuối danh sách) hiện ở khung xem trước bên trái kèm thông tin, chưa cần bấm chạy
   let shownId = null;
   function showPick() {
-    if (wf.busy || $("wf-url").value.trim()) return;
+    if (wf.busy) return;
     const ids = [...wfq.selected];
     const item = ids.length ? wfqById(ids[ids.length - 1]) : null;
     if (item && item.id !== shownId) {

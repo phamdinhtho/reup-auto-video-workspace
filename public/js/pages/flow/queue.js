@@ -93,31 +93,16 @@ function wfqSave() {   // nhớ phần đã tick để tải lại trang không 
   } catch {}
 }
 
-// Link người dùng chủ động nhập/dán; link do mở lại quy trình cũ điền sẵn thì không tính (không được đè hàng đợi)
-const wfTypedUrl = () => (wf.urlFromJob ? "" : $("wf-url").value.trim());
-// Chọn video trong Kho thì bỏ link cũ điền sẵn để ô link không còn dính video đã chạy trước đó
-function wfDropJobUrl() {
-  if (!wf.urlFromJob) return;
-  wf.urlFromJob = false;
-  $("wf-url").value = "";
-  wfHidePreview();
-}
-
-// Nhãn nút chạy: ô link để trống và có video đã tick thì nút chạy cả hàng đợi, ô link có nội dung thì chạy link
+// Nhãn nút chạy: có video đã tick thì nút chạy cả hàng đợi (nguồn duy nhất là video trong Kho; muốn thêm video thì thêm vào Kho)
 function wfSyncRunLabel() {
   const n = wfqPending().length;
-  const hasUrl = !!wfTypedUrl();
-  const queueMode = n > 0 && !hasUrl;
-  $("wf-url").required = n === 0;
-  $("wf-run").querySelector("span").textContent = queueMode ? `Chạy hàng đợi (${n})` : "Chạy quy trình";
-  const own = queueMode ? wfqPending().filter(wfqHasParams).length : 0;
-  $("wf-bar-note").textContent = queueMode ? `Sẽ chạy ${n} video đã chọn trong Kho, lần lượt từng video với các tuỳ chọn ở bên phải${own ? `; ${own} video có param riêng nên dùng param của nó thay cho form` : ""}.`
-    : hasUrl ? `Sẽ chạy link đã dán${n ? ` (${n} video đã chọn trong Kho không chạy; xoá link để chạy hàng đợi)` : ""}.`
-    : "Chọn video trong Kho hoặc dán một link để bắt đầu.";
-  wfEstimate(queueMode ? wfqPending().map((i) => i.id) : []);
+  $("wf-run").querySelector("span").textContent = n > 0 ? `Chạy hàng đợi (${n})` : "Chạy quy trình";
+  const own = n > 0 ? wfqPending().filter(wfqHasParams).length : 0;
+  $("wf-bar-note").textContent = n > 0 ? `Sẽ chạy ${n} video đã chọn trong Kho, lần lượt từng video với các tuỳ chọn ở bên dưới${own ? `; ${own} video có param riêng nên dùng param của nó thay cho form` : ""}.`
+    : "Chọn video trong Kho để bắt đầu. Muốn thêm video mới thì thêm vào Kho (tab Kho).";
+  wfEstimate(n > 0 ? wfqPending().map((i) => i.id) : []);
   wfAccSync();     // tóm tắt các mục tuỳ chọn (mẫu cấu hình đổi form bằng mã nên không có sự kiện change)
 }
-$("wf-url").addEventListener("input", wfSyncRunLabel);
 
 function wfqVisible() {
   const group = WFQ_FILTERS.find((f) => f[0] === wfq.filter);
@@ -164,7 +149,7 @@ function wfqRow(i) {
     else if (!want && bar) bar.remove();
   };
   tick.addEventListener("change", () => {
-    if (tick.checked) { wfq.selected.add(i.id); wfDropJobUrl(); } else wfq.selected.delete(i.id);
+    if (tick.checked) wfq.selected.add(i.id); else wfq.selected.delete(i.id);
     syncBar();
     wfqSave();
     wfSyncRunLabel();
@@ -403,7 +388,6 @@ async function wfRunQueue() {
 $("wfq-pick").addEventListener("click", () => {
   if (wf.busy) return;
   for (const i of wfqVisible()) if (wfqState(i) !== "running") wfq.selected.add(i.id);
-  wfDropJobUrl();
   wfqSave();
   wfqRender();
 });

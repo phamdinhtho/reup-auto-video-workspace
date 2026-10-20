@@ -23,6 +23,7 @@ function waEditVoice(ctx) {
   }
   const rate = waRange(-30, 30, 5, o.rate || 0, (v) => `${v > 0 ? "+" : ""}${v}%`);
   const autoGender = waToggle("Tự nhận dạng giọng nam/nữ của người nói trong video gốc", !!o.auto_gender);
+  const multiVoice = waToggle("Mỗi người nói một giọng (nam/nữ theo từng dòng)", o.multi_voice !== false);
   const autoHint = document.createElement("div");
   autoHint.className = "hint";
   autoHint.textContent = "Nghe cao độ giọng nói gốc để chọn giọng đọc cùng giới; giọng mặc định ở trên chỉ dùng khi không đoán chắc được. Giọng riêng từng ngôn ngữ bị tắt (lấy giọng mặc định của giới tính nghe được).";
@@ -79,13 +80,14 @@ function waEditVoice(ctx) {
   const syncAuto = () => {
     if (autoGender.input.checked) { useVoices.input.checked = false; useVoices.input.dispatchEvent(new Event("change")); }
     useVoices.input.disabled = autoGender.input.checked;
+    multiVoice.input.disabled = !autoGender.input.checked;       // tách giọng theo người nói cần tự nhận dạng giọng
   };
   autoGender.input.addEventListener("change", syncAuto);
   syncAuto();
   const secVoice = add(waSection("Giọng đọc", false, () =>
     [autoGender.input.checked ? "Theo người nói" : genderInputs.Male.checked ? "Nam" : "Nữ", `${Number(rate.input.value) > 0 ? "+" : ""}${rate.input.value}%`, useVoices.input.checked ? "giọng riêng từng ngôn ngữ" : ""].filter(Boolean).join(" · ")));
-  secVoice.body.append(autoGender.el, autoHint, waField("Giọng mặc định", genderBox), waField("Tốc độ đọc", rate.el), useVoices.el, voicesSub);
-  return { genderInputs, autoGender, rate, voices, useVoices, renderVoices, sec: secVoice };
+  secVoice.body.append(autoGender.el, autoHint, multiVoice.el, waField("Giọng mặc định", genderBox), waField("Tốc độ đọc", rate.el), useVoices.el, voicesSub);
+  return { genderInputs, autoGender, multiVoice, rate, voices, useVoices, renderVoices, sec: secVoice };
 }
 
 // Mục 4. Phụ đề .srt

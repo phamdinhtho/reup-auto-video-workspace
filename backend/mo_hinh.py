@@ -257,6 +257,8 @@ class CoverSubs(BaseModel):
     position: Literal["bottom", "middle", "top"] = "bottom"
     height: float = Field(0.16, ge=0.05, le=0.5)        # chiều cao dải che, tỉ lệ chiều cao khung hình
     top: float | None = Field(None, ge=0.0, le=0.95)    # mép trên của dải che (tỉ lệ chiều cao khung hình); có giá trị thì thay cho `position`
+    auto: bool = True                                   # tự dò vị trí phụ đề từng lúc rồi che đúng chỗ (phu_de/vi_tri_chu); không dò được thì dùng dải cố định ở trên
+    windows: list[list[float]] | None = Field(None, max_length=20000)   # máy chủ điền khi `auto`: các đoạn che [bắt đầu, kết thúc, trên, dưới] (giây, tỉ lệ chiều cao)
 
 
 class AutoEditLogo(BaseModel):
@@ -286,6 +288,9 @@ class DubJob(BaseModel):
     langs: list[str]
     gender: Literal["Female", "Male"] = "Female"
     voices: dict[str, str] | None = None    # giọng đọc riêng cho từng ngôn ngữ {mã ngôn ngữ: tên giọng edge-tts}
+    cue_genders: list[Literal["Female", "Male"] | None] | None = Field(None, max_length=20000)   # giới tính người nói ở từng dòng lời gốc (cùng thứ tự `cues`); None = dùng `gender` cho cả video
+    voices_by: dict[str, dict[str, str] | None] | None = None    # giọng riêng theo giới tính rồi ngôn ngữ {Female: {vi: ...}, Male: {...}}, dùng khi có `cue_genders`
+    cut_end: float | None = Field(None, ge=0)    # cắt bỏ phần video từ giây này trở đi (đoạn kết thẻ kênh của Bilibili): video, tiếng và lời gốc đều dừng ở đây
     rate: int = Field(0, ge=-50, le=50)     # tốc độ đọc, % so với mặc định
     keep_original: bool = True              # khi ghép vào mp4: giữ tiếng gốc làm luồng đầu tiên
     make_zip: bool = False                  # tuỳ chọn: gói tất cả mp3 và phụ đề vào một file .zip
@@ -340,6 +345,8 @@ class WorkflowOptions(BaseModel):
     langs: list[str] = Field(min_length=1, max_length=20)
     gender: Literal["Female", "Male"] = "Female"
     auto_gender: bool = False               # nghe giọng người nói trong video gốc để chọn giọng đọc nam/nữ; `gender` chỉ dùng khi không đoán được
+    cut_outro: bool = True                  # cắt đoạn kết gắn thêm cuối video (thẻ kênh nền đen của Bilibili), tự dò điểm cắt
+    multi_voice: bool = True                # (cần auto_gender) mỗi dòng đọc bằng giọng đúng giới của người nói dòng đó, không chỉ một giọng cho cả video
     voices: dict[str, str] | None = None
     # giọng riêng theo giới tính, dùng khi auto_gender (voices chỉ hợp với `gender`); giới tính chưa chọn giọng nào thì form gửi null
     voices_by: dict[Literal["Female", "Male"], dict[str, str] | None] | None = None
@@ -389,7 +396,7 @@ class LibraryTranscript(BaseModel):
     src_lang: str | None = Field(None, pattern=r"^[A-Za-z]{2,3}(-[A-Za-z]{2,4})?$")   # ngôn ngữ nói nếu người dùng đã chỉ rõ
     source: Literal["auto", "asr"] = "auto"   # asr: luôn nhận dạng giọng nói, bỏ qua bản đã lưu và phụ đề có sẵn
     hard_subs: bool = False                   # ô "video gốc có phụ đề in trên hình" ở form (video có thông số này trong Kho cũng tính)
-    hard_pos: Literal["bottom", "middle", "top"] | None = None     # chữ nằm ở đâu nếu form đã chọn (thông số riêng của video đè lên)
+    hard_pos: Literal["auto", "bottom", "middle", "top"] | None = None     # chữ nằm ở đâu nếu form đã chọn: auto = tự dò (thông số riêng của video đè lên)
     hard_lang: str | None = Field(None, pattern=r"^[A-Za-z]{2,3}(-[A-Za-z]{2,4})?$")   # ngôn ngữ chữ trên hình nếu form đã chọn
 
 
@@ -403,7 +410,7 @@ class LibraryParams(BaseModel):
     src_lang: str | None = Field(None, pattern=r"^[A-Za-z]{2,3}(-[A-Za-z]{2,4})?$")
     hard_subs: bool | None = None
     hard_sub_lang: str | None = Field(None, pattern=r"^[A-Za-z]{2,3}(-[A-Za-z]{2,4})?$")
-    hard_sub_pos: Literal["bottom", "middle", "top"] | None = None
+    hard_sub_pos: Literal["auto", "bottom", "middle", "top"] | None = None
     # Param xử lý riêng của video: ghi đè tuỳ chọn ở form khi chạy video này (không đặt = theo form)
     gender: Literal["Female", "Male", "auto"] | None = None      # giọng đọc: nữ / nam / nghe giọng người nói để chọn
     genre: str | None = Field(None, pattern=r"^[a-z_]{0,20}$")   # thể loại dịch

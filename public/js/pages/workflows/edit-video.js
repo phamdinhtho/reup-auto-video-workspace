@@ -22,6 +22,7 @@ function waEditVideo(ctx) {
   const { o, add } = ctx;
   const render = waToggle("Dựng lại video có tiếng lồng (xuất mp4)", o.render !== false);
   const burn = waToggle("In phụ đề lên hình (phụ đề cứng)", o.burn_subs);
+  const cutOutro = waToggle("Cắt đoạn kết của Bilibili (thẻ kênh nền đen ở cuối video)", o.cut_outro !== false);
   const ss = { font: "Arial", size: 5.5, color: "#FFFFFF", outline_color: "#000000", outline: 2, box: false, box_color: "#000000", box_opacity: 0.6, bold: true, position: "bottom", margin: 6, ...(o.sub_style || {}) };
   const fontSel = document.createElement("select");
   fontSel.autocomplete = "off";
@@ -69,7 +70,7 @@ function waEditVideo(ctx) {
   styleBox.append(waField("Font", fontSel), waField("Màu chữ và viền", colors), waField("Cỡ chữ", size.el), waField("Độ dày viền", outline.el),
                   bold.el, hasBox.el, boxSub, waField("Vị trí", posSel), waField("Cách mép", margin.el));
   const burnSub = waGate(burn, styleBox);
-  const renderSub = waGate(render, burn.el, burnSub);
+  const renderSub = waGate(render, burn.el, burnSub, cutOutro.el);
   const secVideo = add(waSection("Video xuất ra", false, () =>
     !render.input.checked ? "Chỉ mp3 + phụ đề" : burn.input.checked ? "Xuất video + phụ đề cứng" : "Xuất video"));
   secVideo.body.append(render.el, renderSub);
@@ -79,7 +80,7 @@ function waEditVideo(ctx) {
   burnLine.hidden = render.input.checked;
   render.input.addEventListener("change", () => { burnLine.hidden = render.input.checked; });
   secVideo.body.appendChild(burnLine);
-  return { render, burn, fontSel, cText, cOutline, cBox, size, outline, boxOp, margin, bold, hasBox, posSel, sec: secVideo };
+  return { render, burn, cutOutro, fontSel, cText, cOutline, cBox, size, outline, boxOp, margin, bold, hasBox, posSel, sec: secVideo };
 }
 
 // Mục 3b. Video gốc: ngôn ngữ nói, phụ đề in sẵn trên hình, có che và in phụ đề mới không
@@ -92,14 +93,22 @@ function waEditOrigVideo(ctx) {
   const hasHard = waToggle("Video gốc đã có phụ đề in trên hình", o.hard_subs);
   const hardLangSel = waOptSelect([{ code: "", name: "Giống tiếng nói" }, ...langOptions.slice(1)], o.hard_sub_lang || "");
   // Quy trình mới dùng dải che mặc định (làm mờ, cao 8%, mép trên ở 67%); quy trình đã lưu giữ đúng giá trị của nó (không có `top` thì theo vị trí mẫu)
-  const cv = o.cover ? { mode: "box", position: "bottom", height: 0.16, top: null, ...o.cover } : { mode: "blur", position: "bottom", height: 0.08, top: 0.67 };
+  const cv = o.cover ? { mode: "box", position: "bottom", height: 0.16, top: null, auto: true, ...o.cover } : { mode: "blur", position: "bottom", height: 0.08, top: 0.67, auto: true };
   const cover = waToggle("Che phụ đề gốc trước khi dựng video", !!o.cover);
   const coverMode = waOptSelect([{ code: "box", name: "Hộp đen" }, { code: "blur", name: "Làm mờ" }], cv.mode);
   coverMode.value = cv.mode;
   const coverPos = waOptSelect([{ code: "bottom", name: "Phía dưới" }, { code: "middle", name: "Giữa" }, { code: "top", name: "Phía trên" }], cv.position);
   coverPos.value = cv.position;
   const coverH = waRange(8, 40, 1, Math.round(cv.height * 100), (v) => `${v}%`);
-  const coverSub = waGate(cover, waField("Cách che", coverMode), waField("Vị trí phụ đề gốc", coverPos), waField("Chiều cao dải che", coverH.el));
+  // Tự dò vị trí phụ đề từng lúc (khuyên dùng); dải cố định chỉ hiện khi tắt tự dò (cũng là dải dùng khi không dò được chữ)
+  const coverAuto = waToggle("Tự dò vị trí phụ đề từng lúc (khuyên dùng)", cv.auto !== false);
+  const coverFixed = document.createElement("div");
+  coverFixed.className = "wfa-sub";
+  coverFixed.append(waField("Vị trí phụ đề gốc", coverPos), waField("Chiều cao dải che", coverH.el));
+  const syncFixed = () => { coverFixed.hidden = coverAuto.input.checked; };
+  coverAuto.input.addEventListener("change", syncFixed);
+  syncFixed();
+  const coverSub = waGate(cover, coverAuto.el, waField("Cách che", coverMode), coverFixed);
   const burn2 = waToggle("In phụ đề tiếng Việt mới lên (ghi đè chỗ đã che)", burn.input.checked);
   burn2.input.addEventListener("change", () => { burn.input.checked = burn2.input.checked; burn.input.dispatchEvent(new Event("change")); });
   burn.input.addEventListener("change", () => { burn2.input.checked = burn.input.checked; syncHard(); });
@@ -138,7 +147,7 @@ function waEditOrigVideo(ctx) {
      hasHard.input.checked ? (cover.input.checked && render.input.checked ? "có phụ đề cứng, sẽ che" : "có phụ đề cứng, giữ nguyên") : "không có phụ đề cứng"].join(" · ")));
   secSrcVideo.body.append(waField("Ngôn ngữ nói của video gốc", srcLangSel), hasHard.el, hardSub);
   box.insertBefore(secSrcVideo.el, secVideo.el);
-  return { srcLangSel, hasHard, hardLangSel, cover, coverMode, coverPos, coverH, coverTop: cv.top, coverTopPos: cv.position, sec: secSrcVideo };
+  return { srcLangSel, hasHard, hardLangSel, cover, coverAuto, coverMode, coverPos, coverH, coverTop: cv.top, coverTopPos: cv.position, sec: secSrcVideo };
 }
 
 // Mục 3c. Chỉnh sửa tự động sau khi dựng video: cắt, logo, watermark, che vùng cố định
