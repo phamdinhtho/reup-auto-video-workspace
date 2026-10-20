@@ -236,17 +236,87 @@ async def _tts_theo_giong(items: list, giong_tung_dong: list, job: dict, on_prog
 
 
 async def _tts_all_vieneu(items: list, voice: str, job: dict, on_progress, rate: int) -> list:
-    out: list = []
-    for i, (text, path) in enumerate(items):
+    """Các dòng lấy lần lượt từ một hàng đợi chung: mỗi tiến trình VieNeu rảnh nhận dòng kế tiếp (`giong_vieneu.so_tien_trinh()`
+    tiến trình chạy song song). Kết quả vẫn xếp đúng thứ tự `items`."""
+    out: list = [None] * len(items)
+    sem = asyncio.Semaphore(giong_vieneu.so_tien_trinh())
+    done = 0
+
+    async def one(i: int, text: str, path: Path) -> None:
+        nonlocal done
         wav = Path(path).with_suffix(".wav")
         ok = False
-        if not job.get("cancel") and _speakable(text):          # dòng chỉ có ♪, … thì không có gì để đọc
-            try:
-                ok = await asyncio.to_thread(_vieneu_line, text, voice, wav, rate)
-            except giong_vieneu.KhongSanSang as e:
-                raise RuntimeError(f"{e} Chọn giọng HoaiMy/NamMinh trong Cài đặt hoặc kiểm tra cấu hình VieNeu.") from e
-        out.append(str(wav) if ok else None)
-        on_progress((i + 1) / len(items))
+        async with sem:
+            if not job.get("cancel") and _speakable(text):      # dòng chỉ có ♪, … thì không có gì để đọc
+                try:
+                    ok = await asyncio.to_thread(_vieneu_line, text, voice, wav, rate)
+                except giong_vieneu.KhongSanSang as e:
+                    raise RuntimeError(f"{e} Chọn giọng HoaiMy/NamMinh trong Cài đặt hoặc kiểm tra cấu hình VieNeu.") from e
+        out[i] = str(wav) if ok else None
+        done += 1
+        on_progress(done / len(items))
+
+    await asyncio.gather(*(one(i, t, p) for i, (t, p) in enumerate(items)))
+    return out
+
+
+def _khoa_dong(giong: str, rate: int, text: str) -> str:
+    """Khoá của MỘT dòng đã đọc: cùng giọng, tốc độ và chữ thì cùng tiếng (không phụ thuộc nhạc nền, âm lượng, độ dài video...)."""
+    return hashlib.sha1(json.dumps([1, giong, rate, text], ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def _luu_cac_dong(lib_item: str, cac_dong: list) -> None:
+    """Lưu các dòng vừa đọc (danh sách (khoá, đường dẫn)) cạnh video. File wav của VieNeu nén sang flac (nhỏ hơn nhiều, ffmpeg
+    giải mã như cũ); lỗi lưu bỏ qua vì chỉ là bộ nhớ đệm."""
+    def luu(khoa: str, nguon: str) -> None:
+        src = Path(nguon)
+        tam = None
+        try:
+            if src.suffix.lower() == ".wav":
+                tam = src.with_name(src.stem + ".luu.flac")
+                subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", str(src), "-c:a", "flac", str(tam)],
+                               check=True, capture_output=True)
+                src = tam
+            kho.save_line(lib_item, khoa, src)
+        except (OSError, subprocess.SubprocessError):
+            pass
+        finally:
+            if tam is not None:
+                tam.unlink(missing_ok=True)
+    with ThreadPoolExecutor(DECODE_WORKERS) as ex:
+        list(ex.map(lambda kp: luu(*kp), cac_dong))
+
+
+async def _tts_co_nho(lib_item: str | None, items: list, giong_tung_dong: list, job: dict, on_progress, rate: int = 0) -> list:
+    """Như `_tts_theo_giong` nhưng có bộ nhớ đệm từng dòng cạnh video (mục Kho `lib_item`): dòng đã đọc ở lần trước với đúng giọng,
+    tốc độ và chữ thì lấy lại, chỉ phần còn thiếu mới đưa đi đọc rồi lưu. Không có mục Kho thì đọc hết như thường."""
+    if not lib_item or not items:
+        return await _tts_theo_giong(items, giong_tung_dong, job, on_progress, rate)
+    n = len(items)
+    khoa = [_khoa_dong(g, rate, t) for (t, _), g in zip(items, giong_tung_dong)]
+    out: list = [None] * n
+    thieu = []
+    for i, (_, path) in enumerate(items):
+        co = kho.get_line(lib_item, khoa[i])
+        if co is not None:
+            dich = Path(path).with_suffix(co.suffix)
+            shutil.copyfile(co, dich)
+            out[i] = str(dich)
+        else:
+            thieu.append(i)
+    if not thieu:
+        on_progress(1.0)
+        return out
+    co_san = n - len(thieu)
+    phan = await _tts_theo_giong([items[i] for i in thieu], [giong_tung_dong[i] for i in thieu], job,
+                                 lambda f: on_progress((co_san + f * len(thieu)) / n), rate)
+    moi = []
+    for i, p in zip(thieu, phan):
+        out[i] = p
+        if p:
+            moi.append((khoa[i], p))
+    if moi:
+        await asyncio.to_thread(_luu_cac_dong, lib_item, moi)
     return out
 
 
@@ -749,7 +819,7 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                 doi = [k for k in vparts if truoc and vparts[k] != truoc.get(k)]
                 if doi:
                     with lock:
-                        warnings.append(f"{label}: đọc giọng lại vì {', '.join(doi)} khác với bản đã lưu.")
+                        warnings.append(f"{label}: làm lại bản tiếng vì {', '.join(doi)} khác với bản đã lưu (dòng nào đã đọc rồi thì dùng lại).")
             mp3 = job_dir / f"{lang}.mp3"
             m4a = job_dir / f"{lang}.m4a" if need_m4a else None
             if cached:
@@ -764,12 +834,12 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                 tdir.mkdir(exist_ok=True)
                 step(lang, f"{label}: đang đọc bằng giọng {voice_name}", 0.15)
                 items = [(t, tdir / f"{i:04d}.mp3") for i, t in enumerate(texts)]
-                paths = asyncio.run(_tts_theo_giong(items, giong_dong, job,
+                paths = asyncio.run(_tts_co_nho(lib_item, items, giong_dong, job,
                                                     lambda f: step(lang, f"{label}: đang đọc bằng giọng {voice_name}", 0.15 + 0.65 * f), req.rate))
                 _kiem_tra_huy(job)
                 retry = [i for i, p in enumerate(paths) if not p and _speakable(texts[i])]
                 if retry:                           # edge-tts hay rớt lẻ tẻ: đọc lại một lượt những dòng lỗi trước khi tính là lỗi
-                    again = asyncio.run(_tts_theo_giong([items[i] for i in retry], [giong_dong[i] for i in retry], job, lambda f: None, req.rate))
+                    again = asyncio.run(_tts_co_nho(lib_item, [items[i] for i in retry], [giong_dong[i] for i in retry], job, lambda f: None, req.rate))
                     for i, p in zip(retry, again):
                         paths[i] = p
                     _kiem_tra_huy(job)
@@ -785,7 +855,7 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
 
                     def redo(pairs: list) -> list:
                         extra = [(t, tdir / f"{i:04d}.fit.mp3") for t, i in pairs]
-                        return asyncio.run(_tts_theo_giong(extra, [giong_dong[i] for _, i in pairs], job, lambda f: None, req.rate))
+                        return asyncio.run(_tts_co_nho(lib_item, extra, [giong_dong[i] for _, i in pairs], job, lambda f: None, req.rate))
                     try:
                         fitted = _fit_to_slots(cues, texts, paths, total, lambda items: shorten_texts(items, gcode), redo)
                     except Exception as e:             # AI lỗi hay hết lượt: giữ bản cũ, chỉ phải tăng tốc như trước

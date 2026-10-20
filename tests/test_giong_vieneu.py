@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -17,10 +18,15 @@ from backend.services.giong_noi import long_tieng, giong_vieneu
 # Worker giả nói đúng giao thức của worker_vieneu.py: ghi file wav 0,5 giây; văn bản chứa "LOI" thì báo lỗi dòng,
 # "CHET" thì tự thoát (để thử khởi động lại)
 STUB = r'''
-import json, sys, wave
+import json, os, sys, time, wave
 print(json.dumps({"ready": True, "voices": ["Trúc Ly"]}), flush=True)
 for line in sys.stdin:
     r = json.loads(line)
+    if os.environ.get("STUB_PIDS"):
+        with open(os.environ["STUB_PIDS"], "a") as f:
+            f.write(str(os.getpid()) + "\n")
+    if "CHAM" in r["text"]:
+        time.sleep(0.5)
     if "CHET" in r["text"]:
         sys.exit(1)
     if "LOI" in r["text"]:
@@ -46,11 +52,18 @@ class VieneuEnv(unittest.TestCase):
         self.env = mock.patch.dict(os.environ, {"VIENEU_PYTHON": sys.executable, "VIENEU_MODEL_DIR": str(model)})
         self.env.start()
         os.environ.pop("VIENEU", None)
+        self._dat_lai_nhom()                    # nhóm tiến trình là trạng thái chung của module: mỗi test dựng lại theo VIENEU_WORKERS
         self.worker = mock.patch.object(giong_vieneu, "TEP_WORKER", self.stub)
         self.worker.start()
 
-    def tearDown(self):
+    def _dat_lai_nhom(self):
         giong_vieneu._tat_tien_trinh()
+        giong_vieneu._nhom.clear()
+        while not giong_vieneu._ranh.empty():
+            giong_vieneu._ranh.get_nowait()
+
+    def tearDown(self):
+        self._dat_lai_nhom()
         self.worker.stop()
         self.env.stop()
         self.tmp.cleanup()
@@ -145,6 +158,44 @@ class WorkerTest(VieneuEnv):
         with mock.patch.dict(os.environ, {"VIENEU": "0"}):
             with self.assertRaises(giong_vieneu.KhongSanSang):
                 giong_vieneu.tong_hop_giong("x", "vieneu:Trúc Ly", self.root / "g.wav")
+
+
+class PoolTest(VieneuEnv):
+    def _doc(self, texts: list, workers: int) -> tuple:
+        """(đường dẫn kết quả, số tiến trình thật sự đã đọc, giây đọc) khi đọc `texts` bằng `_tts_all` với `workers` tiến trình."""
+        log = self.root / f"pids{workers}.txt"
+        items = [(t, self.root / f"p{workers}_{i}.mp3") for i, t in enumerate(texts)]
+        with mock.patch.dict(os.environ, {"VIENEU_WORKERS": str(workers), "STUB_PIDS": str(log)}):
+            t0 = time.time()
+            paths = asyncio.run(long_tieng._tts_all(items, "vieneu:Trúc Ly", {}, lambda f: None, 0))
+            giay = time.time() - t0
+        pids = set(log.read_text().split()) if log.exists() else set()
+        return paths, len(pids), giay
+
+    def test_so_tien_trinh_theo_bien_moi_truong(self):
+        with mock.patch.dict(os.environ, {"VIENEU_WORKERS": ""}):
+            self.assertEqual(giong_vieneu.so_tien_trinh(), 2)
+        for gia_tri, mong_doi in (("1", 1), ("3", 3), ("99", 4), ("0", 1), ("abc", 2)):
+            with mock.patch.dict(os.environ, {"VIENEU_WORKERS": gia_tri}):
+                self.assertEqual(giong_vieneu.so_tien_trinh(), mong_doi, gia_tri)
+
+    def test_hai_tien_trinh_chia_nhau_cac_dong_va_giu_thu_tu(self):
+        texts = [f"CHAM dòng {i}" for i in range(4)]
+        paths, so_pid, giay = self._doc(texts, 2)
+        self.assertEqual(so_pid, 2)
+        self.assertEqual([Path(p).stem for p in paths], [f"p2_{i}" for i in range(4)])
+        self.assertTrue(all(Path(p).exists() for p in paths))
+        self.assertLess(giay, 4 * 0.5 * 0.85, "hai tiến trình phải nhanh hơn đọc tuần tự")
+
+    def test_mot_tien_trinh_thi_tuan_tu(self):
+        _, so_pid, _ = self._doc([f"CHAM {i}" for i in range(3)], 1)
+        self.assertEqual(so_pid, 1)
+
+    def test_doc_tung_dong_mot_thi_khong_goi_tien_trinh_thu_hai(self):
+        with mock.patch.dict(os.environ, {"VIENEU_WORKERS": "2", "STUB_PIDS": str(self.root / "lan.txt")}):
+            for i in range(3):
+                self.assertTrue(giong_vieneu.tong_hop_giong(f"dòng {i}", "vieneu:Trúc Ly", self.root / f"l{i}.wav"))
+        self.assertEqual(len(set((self.root / "lan.txt").read_text().split())), 1)
 
 
 class DubTest(VieneuEnv):

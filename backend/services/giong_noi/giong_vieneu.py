@@ -6,10 +6,12 @@ cho các dòng sau. Cấu hình bằng biến môi trường (`run-windows.bat` 
   VIENEU_PYTHON     python.exe của môi trường đã `pip install vieneu`
   VIENEU_MODEL_DIR  thư mục có `main/` (VieNeu-TTS-v3-Turbo) và `codec/` (MOSS-Audio-Tokenizer-Nano-ONNX), file thường
   VIENEU=0          tắt hẳn (quay về giọng edge-tts)
+  VIENEU_WORKERS    số tiến trình đọc song song (mặc định 2, tối đa 4; mỗi cái giữ ~1 GB RAM)
 Tên giọng trong dự án có tiền tố `vieneu:` (vd. `vieneu:Trúc Ly`) để không lẫn với tên giọng edge-tts.
 """
 
 import atexit
+import itertools
 import json
 import os
 from pathlib import Path
@@ -84,13 +86,26 @@ def danh_sach_catalog() -> list:
     return [{"name": ma_giong(n), "label": f"{n} (VieNeu)", "locale": "vi-VN", "gender": g} for n, g in DANH_SACH_GIONG]
 
 
-# ----- Tiến trình con -----
-_khoa = threading.Lock()                # một yêu cầu tại một thời điểm (mô hình chạy tuần tự trên CPU)
-_tien_trinh: subprocess.Popen | None = None
-_hang_doi: "queue.Queue[str | None]" = queue.Queue()
-_lan_cuoi_dung = 0.0
-_ma_tiep_theo = 0
+# ----- Nhóm tiến trình con -----
+# Mô hình ONNX trên CPU chỉ tận dụng một phần các nhân, nên vài tiến trình chạy song song nhanh hơn một tiến trình (đã đo 21/10/2026
+# trên i3-10100, 12 câu: 1 tiến trình 28,1s, 2 tiến trình 23,8s, 4 tiến trình 20,0s); mỗi tiến trình giữ ~1 GB RAM.
+SO_TIEN_TRINH_MAC_DINH = 2
+SO_TIEN_TRINH_TOI_DA = 4
+
+_khoa_nhom = threading.Lock()           # bảo vệ việc dựng nhóm và luồng dọn
+_nhom: list = []                        # các _TienTrinh (khởi động lười, tiến trình nào cần mới nạp mô hình)
+_ranh: "queue.LifoQueue" = queue.LifoQueue()   # tiến trình đang rảnh; LIFO để dùng lại tiến trình vừa dùng, cái thứ hai chỉ chạy khi cái đầu bận
+_ma_tiep_theo = itertools.count(1)
 _thu_gom = None
+
+
+def so_tien_trinh() -> int:
+    """Số tiến trình VieNeu chạy song song (biến môi trường VIENEU_WORKERS, mặc định 2, tối đa 4)."""
+    try:
+        n = int((os.environ.get("VIENEU_WORKERS") or "").strip() or SO_TIEN_TRINH_MAC_DINH)
+    except ValueError:
+        n = SO_TIEN_TRINH_MAC_DINH
+    return max(1, min(SO_TIEN_TRINH_TOI_DA, n))
 
 
 def _doc_stdout(proc: subprocess.Popen, hang: "queue.Queue[str | None]") -> None:
@@ -102,99 +117,131 @@ def _doc_stdout(proc: subprocess.Popen, hang: "queue.Queue[str | None]") -> None
     hang.put(None)                       # hết dòng: tiến trình đã thoát
 
 
-def _tat_tien_trinh() -> None:
-    global _tien_trinh
-    proc, _tien_trinh = _tien_trinh, None
-    if proc is not None:
-        try:
-            proc.kill()
-            proc.wait(timeout=5)
-        except Exception:
-            pass
-        for ong in (proc.stdin, proc.stdout):    # đóng ống để không rò file và để luồng đọc kết thúc
+class _TienTrinh:
+    """Một tiến trình VieNeu giữ mô hình trong bộ nhớ. Mỗi lúc chỉ nhận một yêu cầu: người gọi phải lấy nó từ `_ranh`."""
+
+    def __init__(self) -> None:
+        self.proc: subprocess.Popen | None = None
+        self.hang: "queue.Queue[str | None]" = queue.Queue()
+        self.lan_cuoi_dung = 0.0
+
+    def tat(self) -> None:
+        proc, self.proc = self.proc, None
+        if proc is not None:
             try:
-                ong.close()
+                proc.kill()
+                proc.wait(timeout=5)
             except Exception:
                 pass
+            for ong in (proc.stdin, proc.stdout):    # đóng ống để không rò file và để luồng đọc kết thúc
+                try:
+                    ong.close()
+                except Exception:
+                    pass
+
+    def nhan(self, thoi_gian_cho: float) -> dict:
+        """Đọc một dòng JSON từ tiến trình con; quá hạn hoặc tiến trình đã chết thì ném KhongSanSang."""
+        try:
+            dong = self.hang.get(timeout=thoi_gian_cho)
+        except queue.Empty:
+            self.tat()
+            raise KhongSanSang("Giọng VieNeu không phản hồi (quá thời gian chờ).")
+        if dong is None:
+            self.tat()
+            raise KhongSanSang("Tiến trình giọng VieNeu đã dừng bất ngờ.")
+        try:
+            return json.loads(dong)
+        except ValueError:
+            return {}                    # dòng rác của thư viện: bỏ qua, vòng gọi đọc tiếp
+
+    def khoi_dong(self) -> None:
+        if not san_sang():
+            raise KhongSanSang("Chưa cấu hình giọng VieNeu (VIENEU_PYTHON, VIENEU_MODEL_DIR) hoặc thiếu file mô hình.")
+        co_hieu = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        try:
+            proc = subprocess.Popen([str(_lay_python()), "-I", str(TEP_WORKER), str(_lay_thu_muc_mo_hinh())],
+                                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                    text=True, encoding="utf-8", bufsize=1, creationflags=co_hieu)
+        except OSError as loi:
+            raise KhongSanSang(f"Không chạy được Python của VieNeu: {loi.strerror or loi}.")
+        self.proc, self.hang = proc, queue.Queue()
+        threading.Thread(target=_doc_stdout, args=(proc, self.hang), daemon=True, name="clipnest-vieneu-read").start()
+        han_chot = time.time() + THOI_GIAN_CHO_KHOI_DONG
+        while True:
+            tin = self.nhan(max(han_chot - time.time(), 0.1))
+            if "ready" in tin:
+                break
+        if not tin.get("ready"):
+            self.tat()
+            raise KhongSanSang(f"Không nạp được mô hình VieNeu: {tin.get('error', 'lỗi không rõ')}")
+
+    def doc(self, ten: str, van_ban: str, dich: Path) -> bool:
+        if self.proc is None or self.proc.poll() is not None:
+            self.tat()
+            self.khoi_dong()
+        ma = next(_ma_tiep_theo)
+        try:
+            self.proc.stdin.write(json.dumps({"id": ma, "text": van_ban, "voice": ten, "out": str(dich)}, ensure_ascii=True) + "\n")
+            self.proc.stdin.flush()
+        except OSError:
+            self.tat()
+            raise KhongSanSang("Tiến trình giọng VieNeu đã dừng bất ngờ.")
+        han_chot = time.time() + THOI_GIAN_CHO_DONG
+        while True:
+            tin = self.nhan(max(han_chot - time.time(), 0.1))
+            if tin.get("id") == ma:
+                break
+        self.lan_cuoi_dung = time.time()
+        return bool(tin.get("ok"))
 
 
-def _nhan(thoi_gian_cho: float) -> dict:
-    """Đọc một dòng JSON từ tiến trình con; quá hạn hoặc tiến trình đã chết thì ném KhongSanSang."""
-    try:
-        dong = _hang_doi.get(timeout=thoi_gian_cho)
-    except queue.Empty:
-        _tat_tien_trinh()
-        raise KhongSanSang("Giọng VieNeu không phản hồi (quá thời gian chờ).")
-    if dong is None:
-        _tat_tien_trinh()
-        raise KhongSanSang("Tiến trình giọng VieNeu đã dừng bất ngờ.")
-    try:
-        return json.loads(dong)
-    except ValueError:
-        return {}                        # dòng rác của thư viện: bỏ qua, vòng gọi đọc tiếp
-
-
-def _khoi_dong() -> None:
-    global _tien_trinh, _hang_doi, _thu_gom
-    if not san_sang():
-        raise KhongSanSang("Chưa cấu hình giọng VieNeu (VIENEU_PYTHON, VIENEU_MODEL_DIR) hoặc thiếu file mô hình.")
-    co_hieu = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    try:
-        proc = subprocess.Popen([str(_lay_python()), "-I", str(TEP_WORKER), str(_lay_thu_muc_mo_hinh())],
-                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                text=True, encoding="utf-8", bufsize=1, creationflags=co_hieu)
-    except OSError as loi:
-        raise KhongSanSang(f"Không chạy được Python của VieNeu: {loi.strerror or loi}.")
-    _tien_trinh, _hang_doi = proc, queue.Queue()
-    threading.Thread(target=_doc_stdout, args=(proc, _hang_doi), daemon=True, name="clipnest-vieneu-read").start()
-    han_chot = time.time() + THOI_GIAN_CHO_KHOI_DONG
-    while True:
-        tin = _nhan(max(han_chot - time.time(), 0.1))
-        if "ready" in tin:
-            break
-    if not tin.get("ready"):
-        _tat_tien_trinh()
-        raise KhongSanSang(f"Không nạp được mô hình VieNeu: {tin.get('error', 'lỗi không rõ')}")
-    if _thu_gom is None:
-        _thu_gom = threading.Thread(target=_don_nhan_ro, daemon=True, name="clipnest-vieneu-idle")
-        _thu_gom.start()
-        atexit.register(_tat_tien_trinh)
+def _lay_nhom() -> None:
+    """Dựng nhóm tiến trình ở lần dùng đầu (chưa nạp mô hình; mỗi tiến trình nạp khi có yêu cầu đầu tiên) và bật luồng dọn."""
+    global _thu_gom
+    with _khoa_nhom:
+        if not _nhom:
+            _nhom.extend(_TienTrinh() for _ in range(so_tien_trinh()))
+            for tt in reversed(_nhom):   # LIFO: đẩy cái cuối trước để cái đầu được lấy trước
+                _ranh.put(tt)
+        if _thu_gom is None:
+            _thu_gom = threading.Thread(target=_don_nhan_ro, daemon=True, name="clipnest-vieneu-idle")
+            _thu_gom.start()
+            atexit.register(_tat_tien_trinh)
 
 
 def _don_nhan_ro() -> None:
     while True:
         time.sleep(30)
-        if _tien_trinh is not None and time.time() - _lan_cuoi_dung > THOI_GIAN_NGHI and _khoa.acquire(blocking=False):
-            try:
-                if time.time() - _lan_cuoi_dung > THOI_GIAN_NGHI:
-                    _tat_tien_trinh()
-            finally:
-                _khoa.release()
+        for tt in list(_nhom):
+            if tt.proc is not None and time.time() - tt.lan_cuoi_dung > THOI_GIAN_NGHI:
+                try:
+                    chiem = _ranh.get_nowait()       # chỉ tắt tiến trình đang rảnh; lấy từ hàng rảnh để không ai dùng giữa chừng
+                except queue.Empty:
+                    break
+                try:
+                    if chiem.proc is not None and time.time() - chiem.lan_cuoi_dung > THOI_GIAN_NGHI:
+                        chiem.tat()
+                finally:
+                    _ranh.put(chiem)
+
+
+def _tat_tien_trinh() -> None:
+    """Tắt mọi tiến trình VieNeu (lần dùng sau tự khởi động lại)."""
+    for tt in list(_nhom):
+        tt.tat()
 
 
 def tong_hop_giong(van_ban: str, giong: str, dich: Path) -> bool:
     """Đọc `van_ban` bằng `giong` (đủ tiền tố) vào file wav `dich`. True khi có âm thanh.
+    Gọi được từ nhiều luồng cùng lúc: mỗi lời gọi lấy một tiến trình rảnh trong nhóm (hết rảnh thì chờ).
     Lỗi riêng của dòng này trả False; không dùng được VieNeu (chưa cài, tiến trình chết) thì ném KhongSanSang."""
-    global _ma_tiep_theo, _lan_cuoi_dung
     ten = giong[len(TIEN_TO):] if giong.startswith(TIEN_TO) else ""
     if ten not in {n for n, _ in DANH_SACH_GIONG}:
         raise KhongSanSang("Giọng VieNeu không hợp lệ.")
-    with _khoa:
-        if _tien_trinh is None or _tien_trinh.poll() is not None:
-            _tat_tien_trinh()
-            _khoi_dong()
-        _ma_tiep_theo += 1
-        ma = _ma_tiep_theo
-        try:
-            _tien_trinh.stdin.write(json.dumps({"id": ma, "text": van_ban, "voice": ten, "out": str(dich)}, ensure_ascii=True) + "\n")
-            _tien_trinh.stdin.flush()
-        except OSError:
-            _tat_tien_trinh()
-            raise KhongSanSang("Tiến trình giọng VieNeu đã dừng bất ngờ.")
-        han_chot = time.time() + THOI_GIAN_CHO_DONG
-        while True:
-            tin = _nhan(max(han_chot - time.time(), 0.1))
-            if tin.get("id") == ma:
-                break
-        _lan_cuoi_dung = time.time()
-    return bool(tin.get("ok")) and dich.exists() and dich.stat().st_size > 0
+    _lay_nhom()
+    tt = _ranh.get()
+    try:
+        ok = tt.doc(ten, van_ban, dich)
+    finally:
+        _ranh.put(tt)
+    return ok and dich.exists() and dich.stat().st_size > 0

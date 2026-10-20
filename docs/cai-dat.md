@@ -28,7 +28,7 @@ uv pip install --python D:\Tools\vieneu-spike\venv\Scripts\python.exe vieneu
 D:\Tools\vieneu-spike\venv\Scripts\python.exe -c "from huggingface_hub import snapshot_download as d; b=r'D:\Tools\vieneu-spike\model'; d('pnnbao-ump/VieNeu-TTS-v3-Turbo', local_dir=b+r'\main', allow_patterns=['*.json','denoiser.onnx','speaker_encoder.onnx','onnx_update/*']); d('OpenMOSS-Team/MOSS-Audio-Tokenizer-Nano-ONNX', local_dir=b+r'\codec')"
 ```
 
-Mô hình tải vào thư mục thường (`local_dir`, ~570 MB), **không** dùng cache Hugging Face vì onnxruntime không nhận symlink của cache. `run-windows.bat` tự đặt `VIENEU_PYTHON` và `VIENEU_MODEL_DIR` nếu thấy `\Tools\vieneu-spike` cùng ổ với dự án; nơi khác thì tự đặt hai biến đó (đường dẫn `python.exe` và thư mục có `main\`, `codec\`). `VIENEU=0` tắt hẳn (tiếng Việt quay về edge-tts). Trạng thái hiện ở Tổng quan, mục "Thông tin hệ thống".
+Mô hình tải vào thư mục thường (`local_dir`, ~570 MB), **không** dùng cache Hugging Face vì onnxruntime không nhận symlink của cache. `run-windows.bat` tự đặt `VIENEU_PYTHON` và `VIENEU_MODEL_DIR` nếu thấy `\Tools\vieneu-spike` cùng ổ với dự án; nơi khác thì tự đặt hai biến đó (đường dẫn `python.exe` và thư mục có `main\`, `codec\`). `VIENEU=0` tắt hẳn (tiếng Việt quay về edge-tts). `VIENEU_WORKERS` (mặc định 2, tối đa 4) là số tiến trình đọc song song, mỗi tiến trình giữ khoảng 1 GB RAM; trên i3-10100 hai tiến trình nhanh hơn một khoảng 1,2 lần, bốn tiến trình khoảng 1,4 lần. Trạng thái hiện ở Tổng quan, mục "Thông tin hệ thống".
 
 ## Chạy trên macOS
 

@@ -283,6 +283,27 @@ class VoiceCacheTest(LibraryCase):
         self.assertTrue(lib.delete_item("a1"))
         self.assertFalse((self.root / "Bilibili/K/v.voice").exists())
 
+    def test_line_cache_roundtrip_and_removed_with_the_voice(self):
+        key = "a" * 40
+        f = Path(self._tmp.name) / "d.flac"
+        f.write_bytes(b"flac")
+        self.assertIsNone(lib.get_line("a1", key))
+        self.assertTrue(lib.save_line("a1", key, f))
+        got = lib.get_line("a1", key)
+        self.assertEqual((got.name, got.read_bytes()), (key + ".flac", b"flac"))
+        self.assertTrue(lib.clear_voice("a1"))
+        self.assertIsNone(lib.get_line("a1", key))
+
+    def test_line_cache_rejects_bad_key_extension_and_unknown_item(self):
+        f = Path(self._tmp.name) / "d.flac"
+        f.write_bytes(b"flac")
+        w = Path(self._tmp.name) / "d.wav"
+        w.write_bytes(b"wav")
+        self.assertFalse(lib.save_line("a1", "../x", f))
+        self.assertFalse(lib.save_line("a1", "b" * 40, w))
+        self.assertFalse(lib.save_line("khong-co", "b" * 40, f))
+        self.assertIsNone(lib.get_line("a1", "../x"))
+
     def test_invalidating_render_keeps_the_voice(self):
         mp3, m4a = self._files()
         lib.save_voice("a1", "vi", "k", mp3, m4a)

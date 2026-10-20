@@ -84,18 +84,33 @@ class DubEndToEndTest(DubEnvCase):
         self.assertEqual(self.tts_calls, [2], "có nhạc nền nhưng không được đọc giọng lại")
         self.assertFalse([w for w in again["result"].get("warnings", []) if "đọc giọng lại" in w])
 
-    def test_other_music_file_rereads_and_says_why(self):
+    def test_other_music_remixes_but_does_not_reread_the_lines(self):
         self.assertEqual(self._run_with_music(self._make_music("a.mp3", 330))["status"], "done")
         job = self._run_with_music(self._make_music("b.mp3", 550))
         self.assertEqual(job["status"], "done", job.get("error"))
-        self.assertEqual(self.tts_calls, [2, 2])
-        self.assertTrue(any("đọc giọng lại vì nhạc nền" in w for w in job["result"]["warnings"]), job["result"]["warnings"])
+        self.assertEqual(self.tts_calls, [2], "đổi nhạc chỉ phải trộn lại, các dòng đã đọc được dùng lại")
+        self.assertTrue(any("làm lại bản tiếng vì nhạc nền" in w for w in job["result"]["warnings"]), job["result"]["warnings"])
 
     def test_rate_change_says_which_input_changed(self):
         self._run()
         job = self._run(rate=10)
-        self.assertEqual(self.tts_calls, [2, 2])
-        self.assertTrue(any("đọc giọng lại vì tốc độ đọc" in w for w in job["result"]["warnings"]), job["result"]["warnings"])
+        self.assertEqual(self.tts_calls, [2, 2])            # tốc độ đổi thì tiếng từng dòng đổi: đọc lại
+        self.assertTrue(any("làm lại bản tiếng vì tốc độ đọc" in w for w in job["result"]["warnings"]), job["result"]["warnings"])
+
+    def test_changing_mix_volume_reuses_every_read_line(self):
+        self.assertEqual(self._run(orig_volume=0.0)["status"], "done")
+        job = self._run(orig_volume=0.3)
+        self.assertEqual(job["status"], "done", job.get("error"))
+        self.assertEqual(self.tts_calls, [2])
+        self.assertTrue((self.root / "Bilibili/K/v.voice/lines").is_dir())
+
+    def test_only_the_changed_line_is_read_again(self):
+        self.assertEqual(self._run()["status"], "done")
+        req = DubJob(video=EditSource(kind="library", ref="a1"), cues=[[0.0, 2.0, "你好"], [2.5, 2.0, "谢谢"]], src_lang="zh",
+                     langs=["vi"], keep_original=False, render=True, name="thu", duration=6)
+        job = self.wait_job(long_tieng.create_dub_job(req))
+        self.assertEqual(job["status"], "done", job.get("error"))
+        self.assertEqual(self.tts_calls, [2, 1], "dòng đầu giữ nguyên nên dùng lại, chỉ dòng mới được đọc")
 
     def _run_long_with_series(self, series_result: dict) -> tuple:
         """40 dòng (hơn một lô) với DeepSeek web 'đang dùng': bộ dịch dài được thay bằng bản giả trả `series_result`."""

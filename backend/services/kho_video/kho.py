@@ -730,6 +730,60 @@ def get_voice(item_id: str, lang: str, key: str, need_m4a: bool = False) -> dict
     return {"mp3": mp3, "m4a": m4a if m4a.is_file() else None}
 
 
+LINE_KEY_RE = re.compile(r"^[0-9a-f]{40}$")
+LINE_EXTS = (".mp3", ".flac")
+
+
+def get_line(item_id: str, key: str) -> Path | None:
+    """File tiếng của MỘT dòng đã đọc (khoá = băm của giọng, tốc độ, chữ; xem long_tieng._khoa_dong) hoặc None. Nằm trong
+    `<tiêu đề>.voice/lines/` nên xoá cùng bản tiếng (`clear_voice`, `delete_item`, `archive_item`)."""
+    if not LINE_KEY_RE.match(key or ""):
+        return None
+    item = get_item(item_id)
+    d = _voice_dir(item) if item else None
+    if d is None:
+        return None
+    for ext in LINE_EXTS:
+        p = d / "lines" / f"{key}{ext}"
+        try:
+            if p.is_file() and p.stat().st_size > 0:
+                return p
+        except OSError:
+            return None
+    return None
+
+
+def save_line(item_id: str, key: str, src: Path) -> bool:
+    """Lưu tiếng của một dòng đã đọc (chép file, vì thư mục tác vụ sẽ bị dọn). Chỉ nhận .mp3/.flac. Lỗi ghi file chỉ trả False.
+    Không ghi chỉ mục mỗi dòng: chỉ lần đầu của mục (chưa có thư mục `.voice`) mới ghi `voice_rel`."""
+    if not LIBRARY_ENABLED or not LINE_KEY_RE.match(key or "") or Path(src).suffix.lower() not in LINE_EXTS:
+        return False
+    try:
+        item = get_item(item_id)
+        d = _voice_dir(item) if item else None
+        if d is None:
+            with _index_lock:
+                items = _load_index()
+                item = next((i for i in items if i.get("id") == item_id), None)
+                if not item or not item.get("rel"):
+                    return False
+                d = _file_path(item).with_suffix(".voice")
+                if not _inside(d):
+                    return False
+                d.mkdir(parents=True, exist_ok=True)
+                if item.get("voice_rel") != d.relative_to(LIBRARY_DIR).as_posix():
+                    item["voice_rel"] = d.relative_to(LIBRARY_DIR).as_posix()
+                    _save_index(items)
+        (d / "lines").mkdir(exist_ok=True)
+        dst = d / "lines" / f"{key}{Path(src).suffix.lower()}"
+        tmp = dst.with_name(dst.name + f".{threading.get_ident()}.tmp")      # nhiều ngôn ngữ cùng ghi: tên tạm riêng từng luồng
+        shutil.copyfile(src, tmp)
+        os.replace(tmp, dst)
+        return True
+    except (OSError, ValueError):
+        return False
+
+
 def get_voice_parts(item_id: str, lang: str) -> dict | None:
     """Các yếu tố (lời dịch, giọng, tốc độ, nhạc nền...) của bản tiếng đã lưu, bất kể khoá còn khớp hay không: để báo ĐÚNG yếu tố
     nào đã đổi khi phải đọc lại. None khi chưa có bản lưu hoặc bản cũ không ghi yếu tố."""
