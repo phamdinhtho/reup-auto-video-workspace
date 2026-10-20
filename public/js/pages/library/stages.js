@@ -36,7 +36,7 @@ async function loadStages(i) {
     name.textContent = s.label;
     const [state, text] = STAGE_BADGE[s.state] || STAGE_BADGE.pending;
     li.append(name, stateBadge(state, text));
-    if (s.key !== "download" && !running) {
+    if (s.key !== "download" && !s.manual && !running) {            // dấu làm tay (đã gửi Studio) không có gì để "chạy lại"
       const b = document.createElement("button");
       b.type = "button";
       b.className = "btn secondary small";

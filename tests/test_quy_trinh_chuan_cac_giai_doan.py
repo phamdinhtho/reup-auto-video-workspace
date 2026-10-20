@@ -322,6 +322,38 @@ class VoiceCacheTest(LibraryCase):
             self.assertNotEqual(base, other)
 
 
+class ManualStageTest(LibraryCase):
+    """Công đoạn làm bằng tay (nút "Gửi sang Studio" ở Kho) hiện xanh dù quy trình không có công đoạn đó."""
+
+    def _publish(self, options) -> dict:
+        return next(d for d in quy_trinh_chuan.describe(self.item(), options) if d["key"] == "publish")
+
+    def test_without_the_mark_publish_is_off_when_the_workflow_does_not_send(self):
+        self.assertEqual(self._publish(_opts())["state"], "off")
+
+    def test_manual_mark_is_green_with_its_own_label_even_if_the_workflow_has_no_studio(self):
+        self.assertTrue(quy_trinh_chuan.record_manual("a1", "publish", "Đã gửi Studio (thủ công)"))
+        for options in (_opts(), None):
+            d = self._publish(options)
+            self.assertEqual((d["state"], d["label"], d["manual"]), ("done", "Đã gửi Studio (thủ công)", True))
+
+    def test_manual_mark_stays_done_when_the_steps_before_it_were_never_recorded(self):
+        quy_trinh_chuan.record_manual("a1", "publish", "Đã gửi Studio (thủ công)")
+        o = _opts(save_product=True, studio=StudioSend(page="pagethu", targets=["facebook"]))
+        self.assertEqual(self._publish(o)["state"], "done")          # video cũ: qc/edit/cover chưa có bản ghi vẫn không thành "cần làm lại"
+
+    def test_automatic_success_keeps_the_normal_label_and_is_not_manual(self):
+        o = _opts(save_product=True, studio=StudioSend(page="pagethu", targets=["facebook"]))
+        sigs = quy_trinh_chuan.signatures(self.item(), o)
+        quy_trinh_chuan.record("a1", {"publish": quy_trinh_chuan.make_record("success", sigs["publish"])})
+        d = self._publish(o)
+        self.assertEqual((d["label"], d["manual"]), ("Gửi sang Studio", False))
+
+    def test_failed_manual_record_is_not_treated_as_manual(self):
+        quy_trinh_chuan.record("a1", {"publish": {**quy_trinh_chuan.make_record("failed", error="x"), "manual": True}})
+        self.assertEqual(self._publish(_opts())["state"], "off")
+
+
 class MarkJobResultTest(LibraryCase):
     def _result(self, job: dict, **opt) -> dict:
         opts = WorkflowOptions(langs=["vi"], **opt)

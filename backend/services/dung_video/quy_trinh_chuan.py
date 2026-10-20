@@ -189,7 +189,10 @@ def describe(item: dict, options: dict | None = None) -> list:
     out = []
     for s in STAGES:
         rec = recorded.get(s.key) or {}
-        if options is not None and not s.when(options):
+        # Dấu làm bằng tay (nút "Gửi sang Studio" ở Kho): không thuộc cấu hình quy trình nào nên vẫn hiện (xanh) khi quy trình không
+        # bật công đoạn này, và không so chữ ký hay bước phía trước (gửi rồi là việc đã xảy ra, kể cả video cũ chưa có bản ghi bước)
+        manual = bool(rec.get("manual")) and rec.get("status") == "success"
+        if options is not None and not s.when(options) and not manual:
             st = OFF
         elif s.key == "download":                          # mục đã nằm trong Kho thì chắc chắn đã tải về
             st = DONE
@@ -198,7 +201,7 @@ def describe(item: dict, options: dict | None = None) -> list:
         elif rec.get("status") == "failed":
             st = FAILED
         elif rec.get("status") == "success":
-            if options is None:
+            if options is None or manual:
                 st = DONE
             else:
                 upstream_ok = all(state.get(d) == DONE for d in deps(s.key, options))
@@ -208,9 +211,15 @@ def describe(item: dict, options: dict | None = None) -> list:
         else:
             st = PENDING
         state[s.key] = st
-        out.append({"key": s.key, "label": s.label, "state": st, "needs": list(s.needs),
-                    "at": rec.get("at"), "error": rec.get("error"), "job_id": rec.get("job_id")})
+        out.append({"key": s.key, "label": rec.get("label") if manual and rec.get("label") else s.label, "state": st, "needs": list(s.needs),
+                    "at": rec.get("at"), "error": rec.get("error"), "job_id": rec.get("job_id"), "manual": manual})
     return out
+
+
+def record_manual(item_id: str, key: str, label: str) -> bool:
+    """Ghi một công đoạn là đã làm xong bằng tay (không do quy trình chạy), kèm nhãn riêng để giao diện nói rõ. Hiện xanh dù
+    cấu hình quy trình không có công đoạn này."""
+    return record(item_id, {key: {**make_record("success"), "manual": True, "label": label}})
 
 
 def next_runs(item: dict, options: dict) -> list:

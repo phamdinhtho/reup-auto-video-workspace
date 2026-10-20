@@ -22,6 +22,7 @@ from fastapi import HTTPException
 from backend.cau_hinh import THU_MUC_DU_LIEU
 from backend.services.kho_video import kho as lib
 from backend.services.ai import anh_bia_viet
+from backend.services.dung_video import quy_trinh_chuan
 from backend.services.he_thong.luu_tru import doc_json, ghi_json
 
 
@@ -162,7 +163,21 @@ def _workflow_default(item: dict) -> dict | None:
     return None
 
 
-def send_item(item_id: str, page: str | None = None, targets: list | None = None, force: bool = False) -> dict:
+def _danh_dau_thu_cong(item: dict) -> None:
+    """Gửi tay xong thì ghi vào video GỐC của thành phẩm: công đoạn "Gửi sang Studio" đã xong (xanh) dù quy trình của nó không bật
+    Studio. Chỉ là dấu hiển thị, lỗi ghi dấu không được làm hỏng việc đã gửi."""
+    source_id = (item.get("product") or {}).get("source_id")
+    if not source_id:
+        return
+    try:
+        quy_trinh_chuan.record_manual(source_id, "publish", "Đã gửi Studio (thủ công)")
+    except Exception:
+        pass
+
+
+def send_item(item_id: str, page: str | None = None, targets: list | None = None, force: bool = False, thu_cong: bool = False) -> dict:
+    """Gửi một thành phẩm sang Studio. `thu_cong`: do người dùng bấm nút (không phải bước của quy trình), thành công thì đánh dấu
+    công đoạn "Gửi sang Studio" của video gốc là đã xong."""
     lib.require_library()
     item = lib.get_item(item_id)
     if not item:
@@ -181,6 +196,8 @@ def send_item(item_id: str, page: str | None = None, targets: list | None = None
         raise HTTPException(400, "Chưa chọn nơi đăng (Facebook hoặc YouTube).")
     cur = lib.public_item(item)["publish"]
     if cur and cur["status"] != "error" and not force:
+        if thu_cong:                                          # đã gửi từ trước (kể cả trước khi có dấu này): bấm tay thì cũng ghi dấu
+            _danh_dau_thu_cong(item)
         return cur
     if item.get("audio_rel"):
         raise HTTPException(400, "Mục này lưu hình và tiếng riêng, chưa ghép. Chạy quy trình để có video hoàn chỉnh rồi gửi.")
@@ -238,6 +255,8 @@ def send_item(item_id: str, page: str | None = None, targets: list | None = None
             note = ((note + " · ") if note else "") + f"Chưa gửi được ảnh bìa: {getattr(e, 'detail', e)}"
     lib.set_publish(item_id, {"status": _status_of(res), "page": page, "targets": targets,
                               "studio_status": res.get("trang_thai"), "dang": res.get("dang"), "error": note})
+    if thu_cong:
+        _danh_dau_thu_cong(item)
     return lib.public_item(lib.get_item(item_id))["publish"]
 
 

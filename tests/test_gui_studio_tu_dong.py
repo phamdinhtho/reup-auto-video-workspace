@@ -7,6 +7,7 @@ from unittest import mock
 
 from fastapi import HTTPException
 
+from backend.services.dung_video import quy_trinh_chuan
 from backend.services.kho_video import kho as lib
 from backend.services.tu_dong_hoa import gui_studio
 
@@ -57,6 +58,51 @@ class StudioAutoTest(unittest.TestCase):
         """Giống send_item thật khi Studio nhận lỗi: ghi dấu lỗi (về 0 lượt) rồi ném."""
         lib.set_publish(item_id, {"status": "error", "page": page, "targets": targets, "error": "Studio trả mã 500"})
         raise HTTPException(502, "Studio trả mã 500")
+
+    # ------------------------------------------------------------ gửi tay đánh dấu video gốc
+    def _add_product(self, root):
+        (root / "kho" / "A").mkdir(exist_ok=True)
+        (root / "kho" / "A" / "tp.mp4").write_bytes(b"video")
+        items = lib._load_index()
+        items.append({"id": "src", "key": "k:src", "url": "https://youtu.be/x", "rel": "A/src.mp4", "ext": "mp4", "added_at": "2026-10-01T00:00:00"})
+        items.append({"id": "tp", "key": "k:tp", "url": "", "rel": "A/tp.mp4", "ext": "mp4", "title": "TP", "added_at": "2026-10-01T00:00:00",
+                      "product": {"workflow": "", "source_id": "src"}})
+        lib._save_index(items)
+
+    def _publish_stage(self):
+        return next(d for d in quy_trinh_chuan.describe(lib.get_item("src"), None) if d["key"] == "publish")
+
+    def test_manual_send_marks_the_source_video_stage_green(self):
+        root = Path(self._tmp.name)
+        self._add_product(root)
+        with mock.patch.object(gui_studio, "_call", _ok_studio()):
+            gui_studio.send_item("tp", "pagethu", ["facebook"], thu_cong=True)
+        d = self._publish_stage()
+        self.assertEqual((d["state"], d["label"], d["manual"]), ("done", "Đã gửi Studio (thủ công)", True))
+
+    def test_automatic_send_does_not_mark_manual(self):
+        root = Path(self._tmp.name)
+        self._add_product(root)
+        with mock.patch.object(gui_studio, "_call", _ok_studio()):
+            gui_studio.send_item("tp", "pagethu", ["facebook"])
+        self.assertEqual(self._publish_stage()["state"], "pending")
+
+    def test_pressing_the_button_on_an_already_sent_product_still_marks(self):
+        root = Path(self._tmp.name)
+        self._add_product(root)
+        with mock.patch.object(gui_studio, "_call", _ok_studio()):
+            gui_studio.send_item("tp", "pagethu", ["facebook"])                    # đã gửi từ trước, chưa có dấu
+            self.assertEqual(self._publish_stage()["state"], "pending")
+            gui_studio.send_item("tp", "pagethu", ["facebook"], thu_cong=True)     # bấm tay lần nữa: trả trạng thái cũ nhưng ghi dấu
+        self.assertEqual(self._publish_stage()["state"], "done")
+
+    def test_failed_manual_send_leaves_the_stage_alone(self):
+        root = Path(self._tmp.name)
+        self._add_product(root)
+        with mock.patch.object(gui_studio, "_call", _down_studio()):
+            with self.assertRaises(HTTPException):
+                gui_studio.send_item("tp", "pagethu", ["facebook"], thu_cong=True)
+        self.assertEqual(self._publish_stage()["state"], "pending")
 
     # ------------------------------------------------------------ không có việc
     def test_nothing_to_do_does_not_call_studio(self):

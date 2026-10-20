@@ -364,3 +364,10 @@ Người dùng thấy bước Đọc giọng quá lâu và chạy lại Dựng v
 
 - **Why:** mô hình ONNX trên CPU đã dùng nhiều nhân cho một tiến trình nên thêm tiến trình chỉ được 1,2 đến 1,4 lần và tốn ~1 GB RAM mỗi cái; phần tiết kiệm lớn hơn là đừng đọc lại thứ đã đọc. Job nhỏ (6 dòng) gần như không nhanh hơn vì mỗi tiến trình mất ~5 giây nạp mô hình.
 - **How to apply:** đổi giọng, tốc độ hay chữ của dòng mới làm dòng đó đọc lại; `invalidate(..., "voice")` xoá cả thư mục `.voice` (kể cả `lines/`). Dung lượng `lines/` tăng theo số biến thể lời dịch đã chạy; chưa có giới hạn, `archive_item`/`delete_item` dọn cùng thư mục. Ý chưa làm: vừa dịch vừa đọc (lô dịch xong đọc ngay), dùng giọng edge-tts cho video rất dài. Không đề xuất tăng quá 2 tiến trình trừ khi RAM rộng; 4 tiến trình chỉ nhanh hơn 2 khoảng 1,2 lần.
+
+## Gửi Studio bằng tay cũng hiện xanh ở "Các bước xử lý" (21/10/2026)
+
+Người dùng muốn thêm dòng "Đã gửi Studio (thủ công)" đánh dấu xanh. Trước đó công đoạn `publish` chỉ ghi khi quy trình TỰ gửi, và dấu gửi tay nằm ở mục thành phẩm (trang không hiện bước cho thành phẩm). Đã làm: bấm tay (`send_item(thu_cong=True)`) ghi `quy_trinh_chuan.record_manual` lên video gốc (`product.source_id`); `describe` cho bản ghi `manual` luôn `done`, giữ nhãn riêng và trả `manual: true`; `stages.js` ẩn nút "Chạy lại từ bước này" cho dòng này.
+
+- **Why:** gửi tay là việc đã xảy ra, không thuộc cấu hình quy trình nào, nên không được thành `off` (quy trình không bật Studio) hay "cần làm lại" (video cũ chưa có bản ghi bước trước).
+- **How to apply:** việc làm tay khác muốn hiện ở danh sách bước thì dùng `record_manual(item_id, key, nhãn)`. Gửi lỗi không ghi dấu; quy trình tự gửi ghi đè dấu tay bằng bản ghi thường.

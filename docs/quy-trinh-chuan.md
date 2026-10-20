@@ -40,6 +40,12 @@ flowchart LR
 Công đoạn **không áp dụng** với cấu hình hiện tại (ví dụ không bật chỉnh sửa tự động, hay chế độ giữ video gốc) có
 trạng thái `off` và được bỏ qua: công đoạn phía sau nối thẳng sang công đoạn đứng trước nó.
 
+**Công đoạn làm bằng tay**: nút "Gửi sang Studio" ở Kho (`POST /api/library/{id}/studio`, `send_item(..., thu_cong=True)`) ghi
+vào video GỐC của thành phẩm bản ghi `publish` kèm `manual: true` và nhãn "Đã gửi Studio (thủ công)"
+(`quy_trinh_chuan.record_manual`). Dòng này luôn `done` (xanh), kể cả khi quy trình không bật Studio hay video cũ chưa có bản ghi các
+bước trước, không so chữ ký, và giao diện không có nút "Chạy lại từ bước này" cho nó. Quy trình tự gửi thì ghi như mọi công đoạn khác
+(không `manual`) và ghi đè dấu tay.
+
 ## Chữ ký và "cần làm lại"
 
 Mỗi công đoạn có một **chữ ký** = băm của (các tuỳ chọn làm đổi kết quả của nó + chữ ký các công đoạn nó cần). Khi một
