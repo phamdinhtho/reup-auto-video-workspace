@@ -753,6 +753,11 @@ const flowRerun = {
         wfq.focus = 'it01'; wfSyncStepRerun();
         $('wf-steps').children[WF_STEP.VOICE].querySelector('.wf-rerun').click(); await wait(300);
         return { idle, busy, noVideo, title: $('wf-steps').children[WF_STEP.VOICE].querySelector('.wf-rerun').title, log: log() };`)],
+    ["pick-another-video-resets-view", rerunRun(`wfq.items = [{ id: 'it01', title: 'A', flow: null }, { id: 'it02', title: 'B', flow: null }]; wfq.selected.clear();
+        wfq.focus = 'it01'; wf.info = { libId: 'it01' }; wf.result = { id: 'j' }; $('wf-steps').hidden = false; $('wf-result').textContent = 'ket qua cu';
+        wfq.selected.add('it01'); wfqSave(); const same = { steps: $('wf-steps').hidden, result: $('wf-result').textContent, info: !!wf.info };
+        wfq.selected.add('it02'); wfqSave();
+        return { same, other: { steps: $('wf-steps').hidden, result: $('wf-result').textContent, info: wf.info, res: wf.result, focus: wfq.focus } };`)],
     ["rerun-refused-for-running-item", rerunRun(`wfPipe.stages = STAGES;
         await wfRerunFrom({ id: 'it01', title: 'Video A', flow: { status: 'running' } }, STAGES[3]); return log();`)],
   ],

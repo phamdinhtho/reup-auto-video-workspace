@@ -297,7 +297,8 @@ async function wfRerunFrom(item, stage) {
   const later = pipeAfter(wfPipe.stages, stage.key).filter((s) => s.state !== "off");
   const manual = later.filter((s) => !WF_RERUN_KEYS.includes(s.key));
   const redo = later.filter((s) => WF_RERUN_KEYS.includes(s.key));
-  let msg = `Chạy lại video "${item.title || "(Không có tiêu đề)"}" từ bước "${pipeName(stage)}". Kết quả của bước này${redo.length ? ` và các bước sau (${redo.map(pipeName).join(", ")})` : ""} sẽ bị xoá và làm lại, các bước trước được giữ và dùng lại. Chạy ngay với tuỳ chọn đang chọn ở form.`;
+  const from = stage.key === "download" ? "đầu (chỉ giữ video đã lưu trong Kho)" : `bước "${pipeName(stage)}"`;
+  let msg = `Chạy lại video "${item.title || "(Không có tiêu đề)"}" từ ${from}. Kết quả của bước này${redo.length ? ` và các bước sau (${redo.map(pipeName).join(", ")})` : ""} sẽ bị xoá và làm lại, các bước trước được giữ và dùng lại. Chạy ngay với tuỳ chọn đang chọn ở form.`;
   if (manual.length) msg += ` ${manual.map(pipeName).join(", ")} không tự chạy ở đây, làm lại bằng nút riêng.`;
   if (!(await confirmDialog(msg, { title: "Chạy lại từ bước này?", ok: "Chạy lại", danger: true }))) return;
   try {
@@ -315,9 +316,10 @@ async function wfRerunFrom(item, stage) {
 }
 
 // Icon chạy lại ở từng bước của danh sách Tiến trình (#wf-steps), cùng việc với bấm bước ở dải công đoạn: bước hiện nằm trong
-// công đoạn nào của quy trình chuẩn. Dịch tên/mô tả đi cùng công đoạn dịch; lưu Kho, duyệt, hoàn thành, ảnh bìa không có icon.
+// công đoạn nào của quy trình chuẩn. Dịch tên/mô tả đi cùng công đoạn dịch; "Lưu video vào Kho" là chạy lại từ đầu (giữ file
+// trong Kho); duyệt, hoàn thành, ảnh bìa không có icon.
 const WF_STEP_RERUN = {
-  [WF_STEP.TRANSCRIPT]: "transcript", [WF_STEP.LANG]: "transcript", [WF_STEP.META]: "translate", [WF_STEP.TRANSLATE]: "translate",
+  [WF_STEP.SAVE]: "download", [WF_STEP.TRANSCRIPT]: "transcript", [WF_STEP.LANG]: "transcript", [WF_STEP.META]: "translate", [WF_STEP.TRANSLATE]: "translate",
   [WF_STEP.VOICE]: "voice", [WF_STEP.RENDER]: "render", [WF_STEP.QC]: "qc",
 };
 
@@ -334,7 +336,7 @@ function wfSyncStepRerun() {
       b = document.createElement("button");
       b.type = "button";
       b.className = "wf-rerun";
-      b.title = "Chạy lại từ bước này";
+      b.title = key === "download" ? "Chạy lại từ đầu (giữ video trong Kho)" : "Chạy lại từ bước này";
       b.setAttribute("aria-label", b.title);
       b.appendChild(iconEl("ui-refresh"));
       b.addEventListener("click", () => {

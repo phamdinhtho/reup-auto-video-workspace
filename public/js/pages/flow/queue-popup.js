@@ -50,7 +50,16 @@
     if (wf.busy || $("wf-url").value.trim()) return;
     const ids = [...wfq.selected];
     const item = ids.length ? wfqById(ids[ids.length - 1]) : null;
-    if (item && item.id !== shownId) { shownId = item.id; wfShowPreview(wfLibraryAnalysis(item)); }
+    if (item && item.id !== shownId) {
+      shownId = item.id;
+      wfShowPreview(wfLibraryAnalysis(item));
+      // Tiến trình và kết quả đang hiện là của video khác: bỏ đi, dải công đoạn và icon chạy lại theo video mới chọn
+      const viewOf = (wf.info && wf.info.libId) || wfq.focus;
+      if (viewOf && viewOf !== item.id) wfResetView();
+      wfq.focus = item.id;
+      wfPipelineRefresh();
+      wfSyncStepRerun();
+    }
     else if (!item && shownId) { shownId = null; wfHidePreview(); }
   }
 

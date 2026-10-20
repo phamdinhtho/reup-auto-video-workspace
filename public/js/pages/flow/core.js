@@ -115,6 +115,19 @@ function setWfError(msg) {
   $("wf-error").style.display = msg ? "block" : "none";
 }
 
+// Bỏ tiến trình, kết quả và lỗi của video trước (khi người dùng chọn video khác chưa chạy) để dữ liệu cũ không nằm lại.
+// Chỉ làm khi không có quy trình nào đang chạy.
+function wfResetView() {
+  if (wf.busy) return;
+  if (ed.inFlow) { wfUnmountEditor(); edPanelEl.style.display = "none"; document.body.classList.remove("editor-mode"); }
+  wf.result = wf.edited = wf.sourceId = wf.info = null;
+  $("wf-result").textContent = "";
+  for (let i = 0; i < $("wf-steps").children.length; i++) wfStep(i, "pending", "");
+  $("wf-steps").hidden = true;
+  $("wf-pbar").hidden = true;
+  setWfError("");
+}
+
 // Thanh tiến độ nhỏ trong từng bước (dùng cho bước lâu như lồng tiếng): chỉ hiện khi đang chạy và có phần trăm
 const stripPct = (t) => String(t || "").replace(/\s*\d+%\s*$/, "");
 function stepBar(li, state, pct) {
