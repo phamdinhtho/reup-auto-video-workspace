@@ -50,7 +50,7 @@ class DubEnvCase(unittest.TestCase):
             on_progress(1.0)
             return out
 
-        def fake_translate(batch, target, genre=None, note=None, report=None):
+        def fake_translate(batch, target, genre=None, note=None, report=None, video=None):
             self.translate_calls.append(len(batch))
             if report is not None:
                 report["engine"] = "google"
