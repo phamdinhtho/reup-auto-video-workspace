@@ -44,3 +44,4 @@ $("wf-form").addEventListener("input", wfAccSync);
 new MutationObserver(wfAccSync).observe($("wf-langs"), { childList: true });
 wfAccSync();
 wfTipify($("wf-form"));
+wfTipify($("wf-auto"));
