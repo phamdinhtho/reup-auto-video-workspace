@@ -82,12 +82,21 @@ def jpeg(n: int) -> bytes:
 
 
 class StackTest(unittest.TestCase):
-    def test_strips_are_stacked_top_to_bottom_with_red_separators(self):
+    def test_strips_are_stacked_top_to_bottom_with_red_separators_and_a_number_column(self):
         import io
         out = Image.open(io.BytesIO(doc_chu.stack_strips([jpeg(1), jpeg(2), jpeg(3)]))).convert("RGB")
-        self.assertEqual(out.size, (64, 16 * 3 + 6 * 2))
+        g = doc_chu.GUTTER
+        self.assertEqual(out.size, (64 + g, 16 * 3 + 6 * 2))
         self.assertGreater(out.getpixel((5, 17))[0], 200)               # đường kẻ đỏ giữa dải 1 và 2
-        self.assertLess(out.getpixel((5, 5))[0], 120)                   # dải thật không đỏ chói
+        self.assertLess(out.getpixel((g + 5, 5))[0], 120)               # dải thật không đỏ chói
+        self.assertLess(sum(out.getpixel((2, 2))), 60)                  # cột số bên trái là nền đen
+        # có số thật được vẽ trong cột (không chỉ nền đen)
+        self.assertTrue(any(sum(out.getpixel((x, y))) > 400 for x in range(g) for y in range(16)))
+
+    def test_numbering_starts_at_the_given_strip_number(self):
+        a = doc_chu.stack_strips([jpeg(1), jpeg(2)], 1)
+        b = doc_chu.stack_strips([jpeg(1), jpeg(2)], 5)
+        self.assertNotEqual(a, b)                                       # số khác nhau thì ảnh khác nhau
 
 
 class ReadBatchesTest(unittest.TestCase):
@@ -108,7 +117,8 @@ class ReadBatchesTest(unittest.TestCase):
         self.assertEqual(calls, [[4] * 8, [4, 4], [4, 4]])
         self.assertEqual(job["percent"], 95.0)
 
-    def test_last_stack_may_be_smaller_and_a_single_strip_is_sent_as_is(self):
+    def test_last_stack_may_be_smaller_and_every_strip_is_numbered(self):
+        import io
         seen = {}
 
         def fake(images, names, counts=None):
@@ -117,7 +127,19 @@ class ReadBatchesTest(unittest.TestCase):
         with mock.patch.object(chat_web, "ocr_images", fake):
             doc_chu._read_batches([jpeg(i) for i in range(5)], None, {"stage": "", "percent": 0.0}, 0.0, 100.0)
         self.assertEqual(seen["counts"], [4, 1])
-        self.assertEqual(seen["images"][1], jpeg(4))                      # dải lẻ gửi nguyên, không dựng lại ảnh
+        # dải lẻ cũng được dựng lại kèm cột số (số 5), nên rộng hơn dải gốc
+        self.assertEqual(Image.open(io.BytesIO(seen["images"][1])).width, 64 + doc_chu.GUTTER)
+        self.assertEqual(seen["images"][1], doc_chu.stack_strips([jpeg(4)], 5))
+
+    def test_numbers_continue_across_the_images_of_one_question(self):
+        seen = []
+        real = doc_chu.stack_strips
+        with mock.patch.object(doc_chu, "stack_strips", lambda s, first=1: seen.append((len(s), first)) or real(s, first)), \
+                mock.patch.object(chat_web, "ocr_images", lambda images, names, counts=None: [""] * sum(counts)):
+            doc_chu._read_batches([jpeg(i) for i in range(40)], None, {"stage": "", "percent": 0.0}, 0.0, 100.0)
+        # lần hỏi 1: 8 ảnh x 4 dải đánh số 1, 5, 9...; lần hỏi 2 đánh số lại từ 1
+        self.assertEqual(seen[:3], [(4, 1), (4, 5), (4, 9)])
+        self.assertEqual(seen[8:], [(4, 1), (4, 5)])
 
     def test_second_failure_is_raised_and_cancel_is_respected(self):
         with mock.patch.object(chat_web, "ocr_images", side_effect=chat_web.WebChatError("hết lượt")):
@@ -125,6 +147,66 @@ class ReadBatchesTest(unittest.TestCase):
                 doc_chu._read_batches([jpeg(1)], "zh", {"stage": "", "percent": 0.0}, 0.0, 100.0)
         with self.assertRaises(RuntimeError):
             doc_chu._read_batches([jpeg(1)], "zh", {"cancel": True}, 0.0, 100.0)
+
+    def test_one_bad_question_leaves_a_gap_instead_of_cancelling_the_whole_video(self):
+        asked = []
+
+        def fake(images, names, counts=None):
+            asked.append(sum(counts))
+            if len(asked) in (3, 4, 5):                               # lần hỏi thứ 3 hỏng cả 3 lần thử
+                raise chat_web.WebChatError("sai định dạng")
+            return ["x"] * sum(counts)
+        job = {"stage": "", "percent": 0.0}
+        strips = [jpeg(i) for i in range(160)]                         # 5 lần hỏi x 32 dải
+        with mock.patch.object(chat_web, "ocr_images", fake), mock.patch.object(chat_web, "reset_session") as reset:
+            out = doc_chu._read_batches(strips, "zh", job, 0.0, 100.0)
+        self.assertEqual(len(out), 160)
+        self.assertEqual(out[64:96], [""] * 32)                        # đúng phần của lần hỏi 3 bị bỏ trống
+        self.assertEqual(out[:64] + out[96:], ["x"] * 128)
+        self.assertEqual(job["read_failed"], 1)
+        self.assertEqual(asked, [32] * 7)                              # lần hỏi 3 thử đủ 3 lần rồi đi tiếp
+        reset.assert_called_once()                                     # chỉ lần thử cuối mới mở cửa sổ mới
+
+    def test_a_bad_answer_is_retried_up_to_three_times_before_giving_up(self):
+        for ok_on, expect_gap in ((2, False), (3, False), (4, True)):
+            with self.subTest(ok_on=ok_on):
+                calls = []
+
+                def fake(images, names, counts=None):
+                    calls.append(1)
+                    if len(calls) < ok_on:
+                        raise chat_web.WebChatError("sai định dạng")
+                    return ["x"] * sum(counts)
+                job = {"stage": "", "percent": 0.0}
+                strips = [jpeg(i) for i in range(160)]                 # nhiều lần hỏi: một lần hỏng không vượt ngưỡng
+                with mock.patch.object(chat_web, "ocr_images", fake), mock.patch.object(chat_web, "reset_session"):
+                    out = doc_chu._read_batches(strips, "zh", job, 0.0, 100.0)
+                self.assertEqual(job["read_failed"], 1 if expect_gap else 0)
+                self.assertEqual(out[:32] == [""] * 32, expect_gap)    # lần thử thứ 4 không có: chỉ 3 lần cho mỗi lần hỏi
+
+    def test_two_bad_questions_in_a_row_stop_the_reading(self):
+        def fake(images, names, counts=None):
+            if fake.n >= 2:
+                raise chat_web.WebChatError("hết lượt")
+            fake.n += 1
+            return ["x"] * sum(counts)
+        fake.n = 0
+        with mock.patch.object(chat_web, "ocr_images", fake):
+            with self.assertRaises(chat_web.WebChatError):
+                doc_chu._read_batches([jpeg(i) for i in range(160)], "zh", {"stage": "", "percent": 0.0}, 0.0, 100.0)
+
+    def test_too_many_gaps_make_the_result_unusable(self):
+        def fake(images, names, counts=None):
+            if fake.n >= 1:                                          # lần hỏi 1 tốt, lần hỏi 2 hỏng cả hai lần thử (không liên tiếp 2 lần hỏi)
+                raise chat_web.WebChatError("sai định dạng")
+            fake.n += 1
+            return ["x"] * sum(counts)
+        fake.n = 0
+        # 2 lần hỏi (40 dải): hỏng 1/2 > 1/3 tổng số lần hỏi
+        with mock.patch.object(chat_web, "ocr_images", fake):
+            with self.assertRaises(chat_web.WebChatError) as cm:
+                doc_chu._read_batches([jpeg(i) for i in range(40)], "zh", {"stage": "", "percent": 0.0}, 0.0, 100.0)
+        self.assertIn("1/2", str(cm.exception))
 
 
 @unittest.skipUnless(HAVE_FFMPEG, "cần ffmpeg và ffprobe")
@@ -168,6 +250,21 @@ class OcrEndToEndTest(DubEnvCase):
         self.assertEqual([(c[0], c[2]) for c in res["cues"]], [(float(i), f"第{i}句") for i in range(6)])
         self.assertTrue(all(abs(c[1] - 1.0) < 1e-6 for c in res["cues"]))
         self.assertFalse(list((self.base / "edit" / "tmp").glob("*")), "phải dọn thư mục tạm")
+
+    def test_incomplete_reading_is_reported_and_not_saved_as_complete(self):
+        from backend.services.kho_video import kho as lib
+
+        def partial(strips, lang, job, lo, hi):
+            job["read_failed"] = 1
+            return [f"第{i}句" for i in range(len(strips))]
+        with mock.patch.object(doc_chu, "_read_batches", partial):
+            job = self.wait(doc_chu.start_ocr_job("a1", "bottom", "zh")["id"])
+        self.assertEqual(job["status"], "done", job.get("error"))
+        self.assertEqual(job["result"]["failed"], 1)
+        self.assertIsNone(lib.get_cues("a1"))                          # lần sau không dùng lại bản thiếu đoạn
+        complete = self.wait(doc_chu.start_ocr_job("a1", "bottom", "zh")["id"])
+        self.assertEqual(complete["result"]["failed"], 0)
+        self.assertIsNotNone(lib.get_cues("a1"))                       # đọc đủ thì lưu như cũ
 
     def test_requires_deepseek_enabled(self):
         from fastapi import HTTPException

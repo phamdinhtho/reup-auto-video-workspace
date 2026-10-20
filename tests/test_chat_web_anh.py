@@ -60,20 +60,24 @@ class AttachImagesTest(unittest.TestCase):
 
 
 class OcrImagesTest(unittest.TestCase):
-    def test_returns_one_string_per_image_in_order_and_sends_images(self):
+    ANSWER = '```json\n[{"n": 1, "text": "这是测试 / 第二行"}]\n```'
+
+    def test_returns_one_string_per_strip_in_order_and_sends_images(self):
         captured = {}
 
         def fake_ask(prompt, done, timeout=240, images=None):
-            captured.update(prompt=prompt, images=images, done_ok=done('```json\n["这是测试 / 第二行", ""]\n```'), done_short=done('["a"]'))
-            return '```json\n["这是测试 / 第二行", ""]\n```'
+            captured.update(prompt=prompt, images=images, done_ok=done(self.ANSWER), done_bad=done('[{"n": 9, "text": "a"}]'))
+            return self.ANSWER
         with mock.patch.object(wc, "ask", fake_ask):
             out = wc.ocr_images([PNG, JPG])
-        self.assertEqual(out, ["这是测试 / 第二行", ""])
+        self.assertEqual(out, ["这是测试 / 第二行", ""])                      # dải không được nhắc tới là không có chữ
         self.assertEqual(captured["images"], [PNG, JPG])
-        self.assertIn("exactly 2 strings", captured["prompt"])
+        self.assertIn("numbered 1 to 2", captured["prompt"])
+        self.assertIn('{"n": <strip number>', captured["prompt"])
         self.assertIn("Do NOT translate", captured["prompt"])
+        self.assertIn("```json", captured["prompt"])                              # vẫn ép khối mã để giao diện không biến đổi ký tự
         self.assertTrue(captured["done_ok"])
-        self.assertFalse(captured["done_short"])                                  # sai số phần tử thì chưa xong
+        self.assertFalse(captured["done_bad"])                                    # số dải ngoài 1..n thì chưa xong
 
     def test_no_images_no_call(self):
         with mock.patch.object(wc, "ask") as ask:
@@ -108,20 +112,45 @@ if __name__ == "__main__":
 
 
 class OcrStripsTest(unittest.TestCase):
-    def test_stacked_strips_ask_for_one_string_per_strip(self):
+    def ocr(self, answer, counts=(4, 1)):
+        with mock.patch.object(wc, "ask", lambda *a, **k: answer):
+            return wc.ocr_images([PNG] * len(counts), "Chinese", list(counts))
+
+    def test_stacked_strips_are_numbered_across_all_images(self):
         cap = {}
 
         def fake_ask(prompt, done, timeout=240, images=None):
-            cap.update(prompt=prompt, ok=done('["a","b","c","d","e"]'), short=done('["a","b"]'))
-            return '["a","b","c","d","e"]'
+            cap.update(prompt=prompt)
+            return '[{"n": 1, "text": "a"}, {"n": 5, "text": "e"}]'
         with mock.patch.object(wc, "ask", fake_ask):
             out = wc.ocr_images([PNG, JPG], "Chinese", [4, 1])
-        self.assertEqual(out, ["a", "b", "c", "d", "e"])
-        self.assertIn("exactly 5 strings", cap["prompt"])
+        self.assertEqual(out, ["a", "", "", "", "e"])
         self.assertIn("4, 1 strips", cap["prompt"])
+        self.assertIn("numbered 1 to 5", cap["prompt"])
         self.assertIn("red lines", cap["prompt"])
-        self.assertTrue(cap["ok"])
-        self.assertFalse(cap["short"])
+
+    def test_answer_with_empty_strips_never_needs_the_right_length(self):
+        # lỗi thật (20/10/2026): mảng dài toàn "" bị mô hình đếm lệch, nên dạng chuẩn không còn đòi đúng n phần tử
+        long_empty = '[{"n": 2, "text": "外面的皮焦焦的"}, {"n": 11, "text": "里面糯糯的"}]'
+        out = self.ocr(long_empty, [4, 4, 4])
+        self.assertEqual((out[1], out[10], sum(1 for t in out if t)), ("外面的皮焦焦的", "里面糯糯的", 2))
+
+    def test_nothing_to_read_is_an_empty_list(self):
+        self.assertEqual(self.ocr("```json\n[]\n```"), [""] * 5)
+
+    def test_digit_strings_and_repeated_numbers_are_tolerated(self):
+        self.assertEqual(self.ocr('[{"n": "2", "text": "a"}, {"n": 2, "text": "b"}]'), ["", "a b", "", "", ""])
+
+    def test_old_array_of_strings_is_still_accepted_only_with_the_right_length(self):
+        self.assertEqual(self.ocr('["a","b","c","d","e"]'), ["a", "b", "c", "d", "e"])
+        with self.assertRaises(wc.WebChatError):
+            self.ocr('["a","", "", ""]')                                       # sai độ dài: không đoán dải nào
+
+    def test_bad_shapes_are_rejected(self):
+        for bad in ('[{"n": 0, "text": "a"}]', '[{"n": 6, "text": "a"}]', '[{"n": true, "text": "a"}]', '[{"n": 1}]',
+                    '[{"n": 1, "text": 5}]', '[{"n": 1, "text": "a"}, "b"]', '{"n": 1}'):
+            with self.subTest(bad=bad), self.assertRaises(wc.WebChatError):
+                self.ocr(bad)
 
     def test_counts_must_match_the_images(self):
         with self.assertRaises(wc.WebChatError):

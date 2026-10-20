@@ -78,7 +78,7 @@ class DraftTest(SeriesCase):
         self.assertEqual(res["degraded"], 0)
 
     def test_two_failed_batches_in_a_row_hand_the_rest_to_another_translator(self):
-        chat = FakeChat(fail_calls={2, 3, 4, 5})                   # lô 2 và 3 hỏng cả hai lần thử
+        chat = FakeChat(fail_calls={2, 3, 4, 5, 6, 7})             # lô 2 và 3 hỏng cả ba lần thử
         asked: list = []
 
         def other(batch, target, genre=None, note=None, report=None, use_web=True):
@@ -93,7 +93,7 @@ class DraftTest(SeriesCase):
         self.assertIsNone(res["polish"])                           # DeepSeek đã bỏ: không thử rà lại
 
     def test_lines_no_translator_could_translate_are_reported(self):
-        chat = FakeChat(fail_calls={1, 2, 3, 4})
+        chat = FakeChat(fail_calls={1, 2, 3, 4, 5, 6})
 
         def other(batch, target, genre=None, note=None, report=None, use_web=True):
             return [{"text": b, "src": None, "error": True} if i == 0 else {"text": "g:" + b, "src": "zh"} for i, b in enumerate(batch)]
@@ -153,8 +153,8 @@ class PolishTest(SeriesCase):
         self.assertEqual(dich_dai._accept("có 3 người", "tổng cộng có 3 người"), "có 3 người")
 
     def test_failed_chunks_keep_drafts_and_stop_after_two_in_a_row(self):
-        # 100 dòng: 4 lô nháp (lần gọi 1-4), rồi 2 đoạn rà lại; mỗi đoạn hỏng cả lần gửi lại (5-6, 7-8)
-        chat = FakeChat(fail_calls={5, 6, 7, 8})
+        # 100 dòng: 4 lô nháp (lần gọi 1-4), rồi 2 đoạn rà lại; mỗi đoạn hỏng cả ba lần thử (5-7, 8-10)
+        chat = FakeChat(fail_calls={5, 6, 7, 8, 9, 10})
         res = self.run_series(lines(100), chat)
         self.assertEqual(res["texts"], ["vi:" + t for t in lines(100)])
         self.assertEqual((res["polish"]["failed"], res["polish"]["stopped"]), (2, True))

@@ -138,7 +138,7 @@ async function wfRunOne(src) {
       : await wfTranscribeWatched(item, hooks);
     let cues = td.cues;
     const cuesLang = (td.lang || "").split("-")[0] || null;
-    wfStep(1, "done", `${cuesLang ? langLabel(cuesLang) : "Chưa rõ ngôn ngữ"} · lời gốc từ ${WF_CUES_BY[td.by] || td.by}`);
+    wfStep(1, "done", `${cuesLang ? langLabel(cuesLang) : "Chưa rõ ngôn ngữ"} · lời gốc từ ${WF_CUES_BY[td.by] || td.by}${td.failed ? ` · ${td.failed} lần đọc lỗi nên một đoạn bị thiếu, hãy kiểm tra ở bước duyệt` : ""}`);
     if ($("wf-review").checked || useOcr) {      // chữ đọc từ hình có thể sai: luôn dừng cho người dùng duyệt
       // Duyệt phụ đề gốc: chờ người dùng sửa xong mới dịch và lồng tiếng
       step = WF_STEP.REVIEW;

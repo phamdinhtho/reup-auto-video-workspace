@@ -24,7 +24,7 @@ from backend.services.ai.dich import (
 POLISH_ENABLED = os.environ.get("TRANSLATE_POLISH", "1") != "0"
 BATCH = TRANSLATE_MAX_ITEMS         # dòng mỗi lô dịch nháp
 CONTEXT_LINES = 8                   # dòng vừa dịch xong gửi kèm lô kế tiếp
-DRAFT_RETRIES = 1                   # thử lại một lô bằng cửa sổ mới trước khi tính là lỗi
+DRAFT_RETRIES = 2                   # thử lại tối đa bằng này lần (tổng 3 lần thử, mỗi lần thử lại mở cửa sổ mới) trước khi tính là lỗi
 STRIKES_MAX = 2                     # số lô lỗi liên tiếp thì thôi dùng DeepSeek cho phần còn lại
 RETRY_PAUSE = 5                     # giây nghỉ trước khi thử lại bằng cửa sổ mới
 POLISH_CHUNK = 60                   # dòng mỗi đoạn rà lại

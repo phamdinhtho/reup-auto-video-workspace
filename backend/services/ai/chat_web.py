@@ -521,37 +521,53 @@ def ask(prompt: str, done, timeout: float = ASK_TIMEOUT, images: list | None = N
     return text
 
 
+def _strip_texts(arr, n: int) -> list | None:
+    """Chữ của từng dải 1..n từ câu trả lời của DeepSeek, hoặc None nếu sai định dạng. Dạng chuẩn là danh sách {"n": số dải,
+    "text": chữ} chỉ gồm dải CÓ chữ (không phải đếm đúng một mảng dài toàn chuỗi rỗng: mô hình hay đếm lệch). Vẫn nhận mảng
+    chuỗi đúng n phần tử (dạng cũ). Dải không được nhắc tới là không có chữ."""
+    if not isinstance(arr, list):
+        return None
+    if arr and all(isinstance(x, str) for x in arr):
+        return [x.strip() for x in arr] if len(arr) == n else None
+    out = [""] * n
+    for e in arr:
+        if not isinstance(e, dict) or not isinstance(e.get("text"), str):
+            return None
+        k = e.get("n")
+        k = int(k) if isinstance(k, str) and k.strip().isdigit() else k
+        if not isinstance(k, int) or isinstance(k, bool) or not 1 <= k <= n:
+            return None
+        if e["text"].strip():
+            out[k - 1] = (out[k - 1] + " " + e["text"].strip()).strip()      # cùng một số dải hai lần: nối lại, không mất chữ
+    return out
+
+
 def ocr_images(images: list, languages: str = "Chinese", counts: list | None = None) -> list:
-    """Đọc chữ in trên từng ảnh bằng DeepSeek (dán ảnh vào một cuộc trò chuyện mới). Trả mỗi ảnh một chuỗi (nhiều dòng chữ nối
-    bằng " / ", rỗng nếu không có chữ), đúng thứ tự ảnh. Không dịch, không mô tả. Lỗi là WebChatError.
-    `counts` (tuỳ chọn): mỗi ảnh gồm bấy nhiêu dải xếp dọc cách nhau bằng đường kẻ đỏ (để đọc nhiều khung hình một lần); khi đó
-    kết quả có một chuỗi cho MỖI DẢI, theo thứ tự ảnh rồi từ trên xuống."""
+    """Đọc chữ in trên các dải hình bằng DeepSeek (dán ảnh vào một cuộc trò chuyện mới). Mỗi ảnh gồm `counts[i]` dải xếp dọc
+    cách nhau bằng đường kẻ đỏ, MỖI DẢI CÓ SỐ THỨ TỰ in ở cột đen bên trái (người gọi đánh số 1..n theo thứ tự ảnh rồi từ trên
+    xuống, xem `doc_chu.stack_strips`); không có `counts` thì mỗi ảnh một dải. Trả một chuỗi cho MỖI DẢI theo thứ tự đó (nhiều
+    dòng chữ nối bằng " / ", rỗng nếu không có chữ). Không dịch, không mô tả. Lỗi là WebChatError."""
     if not images:
         return []
     counts = list(counts) if counts else [1] * len(images)
     n = sum(counts)
     if len(counts) != len(images):
         raise WebChatError("Số dải của từng ảnh không khớp số ảnh.")
-    if n == len(images):
-        what = f"each of the {n} attached images, in the order they were attached"
-        unit = "image"
-    else:
-        what = (f"each of the {n} strips in the {len(images)} attached images. Every image is several horizontal strips stacked top to "
-                "bottom and separated by thin red lines; the images hold " + ", ".join(str(c) for c in counts) + " strips in order. "
-                "Read the strips in order: first image top to bottom, then the next image")
-        unit = "strip"
-    prompt = (f"Read ALL the visible text ({languages} subtitles/captions/overlay text) in {what}. Do NOT translate, summarize or "
-              f"describe. Reply with ONLY a JSON array of exactly {n} strings, one per {unit} in that order; if a {unit} has several "
-              f"lines of text join them with ' / '; use an empty string when a {unit} has no text." + WEB_FORMAT_NOTE)
+    prompt = (f"The {len(images)} attached images hold {n} video strips in total: " + ", ".join(str(c) for c in counts) + " strips per "
+              "image in attachment order, stacked top to bottom and separated by thin red lines. Each strip has a black column on its "
+              "left with a white number; the strips are numbered 1 to " + str(n) + " across all images in that order. Read ALL the "
+              f"visible text ({languages} subtitles/captions/overlay text) in every strip and ignore the number column. Do NOT "
+              "translate, summarize or describe. Reply with ONLY a JSON array of objects {\"n\": <strip number>, \"text\": <the text>} "
+              "that lists ONLY the strips which have text, in ascending order of n; if a strip has several lines of text join them "
+              "with ' / '; skip strips without text; reply [] if no strip has any text." + WEB_FORMAT_NOTE)
 
     def done(answer: str) -> bool:
-        arr = extract_json_array(answer)
-        return arr is not None and len(arr) == n and all(isinstance(x, str) for x in arr)
+        return _strip_texts(extract_json_array(answer), n) is not None
     answer = ask(prompt, done, images=images)
-    arr = extract_json_array(answer)
-    if arr is None or len(arr) != n:
+    out = _strip_texts(extract_json_array(answer), n)
+    if out is None:
         raise WebChatError("DeepSeek trả về kết quả đọc chữ sai định dạng.")
-    return [str(x).strip() for x in arr]
+    return out
 
 
 # ---------------------------------------------------------------- đăng nhập

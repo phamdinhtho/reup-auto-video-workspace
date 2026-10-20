@@ -112,16 +112,33 @@ def build_cues(texts: list, step: float) -> list:
     return out
 
 
-def stack_strips(strips: list) -> bytes:
-    """Xếp dọc nhiều dải (byte JPEG) thành một ảnh, cách nhau bằng đường kẻ đỏ để AI tách được từng dải."""
-    from PIL import Image
+GUTTER = 72                    # bề rộng cột đen bên trái mỗi dải, nơi in số thứ tự dải
+READ_ATTEMPTS = 3              # số lần thử cho MỖI lần hỏi (tính cả lần đầu) khi DeepSeek trả sai định dạng; lần cuối mở phiên mới
+READ_FAILS_MAX = 2             # số lần hỏi hỏng (đã thử hết READ_ATTEMPTS) LIÊN TIẾP thì dừng cả việc đọc (hết lượt hoặc đứt phiên)
+READ_FAILS_SHARE = 1 / 3       # tỉ lệ lần hỏi hỏng cả việc vượt mức này thì coi kết quả không dùng được
+
+
+def _number_font():
+    from PIL import ImageFont
+    try:
+        return ImageFont.load_default(size=34)
+    except TypeError:                                                 # Pillow cũ chưa có tham số cỡ chữ
+        return ImageFont.load_default()
+
+
+def stack_strips(strips: list, first: int = 1) -> bytes:
+    """Xếp dọc nhiều dải (byte JPEG) thành một ảnh, cách nhau bằng đường kẻ đỏ để AI tách được từng dải. Mỗi dải có cột đen bên
+    trái ghi số thứ tự (từ `first`): AI báo chữ theo SỐ DẢI nên không phải đếm vị trí, không thể lệch."""
+    from PIL import Image, ImageDraw
     ims = [Image.open(io.BytesIO(b)).convert("RGB") for b in strips]
-    width = max(i.width for i in ims)
+    width = max(i.width for i in ims) + GUTTER
     gap = 6
     out = Image.new("RGB", (width, sum(i.height for i in ims) + gap * (len(ims) - 1)), (255, 0, 0))
-    y = 0
-    for i in ims:
-        out.paste(i, (0, y))
+    draw, font, y = ImageDraw.Draw(out), _number_font(), 0
+    for k, i in enumerate(ims):
+        draw.rectangle([0, y, GUTTER - 1, y + i.height - 1], fill=(0, 0, 0))
+        draw.text((GUTTER // 2, y + i.height // 2), str(first + k), fill=(255, 255, 255), font=font, anchor="mm")
+        out.paste(i, (GUTTER, y))
         y += i.height + gap
     buf = io.BytesIO()
     out.save(buf, "JPEG", quality=85)
@@ -129,28 +146,50 @@ def stack_strips(strips: list) -> bytes:
 
 
 def _read_batches(strips: list, lang: str | None, job: dict, lo: float, hi: float) -> list:
-    """Chữ của từng dải (cùng thứ tự). Mỗi STACK dải xếp dọc thành một ảnh, mỗi lần hỏi DeepSeek đính tối đa IMAGES_MAX ảnh;
-    lô sai định dạng thì thử lại một lần."""
+    """Chữ của từng dải (cùng thứ tự). Mỗi STACK dải xếp dọc thành một ảnh (có đánh số dải), mỗi lần hỏi DeepSeek đính tối đa
+    IMAGES_MAX ảnh; lần hỏi sai định dạng thì thử lại tự động, tối đa READ_ATTEMPTS lần. Vẫn hỏng thì phần đó để trống và đọc tiếp
+    (một câu trả lời lệch không được huỷ cả video dài); số lần hỏi hỏng ghi vào job["read_failed"]. Hỏng liên tiếp READ_FAILS_MAX
+    lần hoặc hỏng quá READ_FAILS_SHARE tổng số lần hỏi thì dừng với lỗi."""
     names = LANG_NAMES.get((lang or "").split("-")[0], "any-language")
     stacks = [strips[i:i + STACK] for i in range(0, len(strips), STACK)]
     out = []
     n = chat_web.IMAGES_MAX
     total = max(1, -(-len(stacks) // n))
+    failed = streak = 0
+    job["read_failed"] = 0
     for b in range(0, len(stacks), n):
         _kiem_tra_huy(job)
         group = stacks[b:b + n]
         k = b // n + 1
         job["stage"] = f"Đang đọc chữ trên hình bằng DeepSeek (lần {k}/{total})..."
-        images = [stack_strips(s) if len(s) > 1 else s[0] for s in group]
         counts = [len(s) for s in group]
-        for attempt in (1, 2):
+        images = [stack_strips(s, 1 + sum(counts[:j])) for j, s in enumerate(group)]
+        part, last_error = None, None
+        for attempt in range(1, READ_ATTEMPTS + 1):
+            _kiem_tra_huy(job)
+            if attempt == READ_ATTEMPTS and attempt > 1:
+                chat_web.reset_session()             # lần cuối: mở cửa sổ mới phòng trang chat bị kẹt (mỗi lần hỏi vốn đã là cuộc trò chuyện mới)
             try:
-                out += chat_web.ocr_images(images, names, counts)
+                part = chat_web.ocr_images(images, names, counts)
                 break
-            except chat_web.WebChatError:
-                if attempt == 2 or job.get("cancel"):
+            except chat_web.WebChatError as e:
+                if job.get("cancel"):
                     raise
+                last_error = e
+                job["stage"] = f"DeepSeek trả sai định dạng, đang thử lại ({attempt}/{READ_ATTEMPTS}) lần hỏi {k}/{total}..."
+        if part is None:
+            failed += 1
+            streak += 1
+            job["read_failed"] = failed
+            if streak >= READ_FAILS_MAX and last_error is not None:
+                raise last_error
+            part = [""] * sum(counts)
+        else:
+            streak = 0
+        out += part
         job["percent"] = lo + (hi - lo) * k / total
+    if failed and failed > total * READ_FAILS_SHARE:
+        raise chat_web.WebChatError(f"DeepSeek đọc chữ lỗi {failed}/{total} lần hỏi, kết quả thiếu quá nhiều. Hãy chạy lại sau.")
     return out
 
 
@@ -185,8 +224,10 @@ def run_ocr(job: dict, item: dict, position: str, lang: str | None) -> dict:
         cues = build_cues(per_frame, step)
         if not cues:
             raise RuntimeError("DeepSeek không đọc được chữ nào trên hình.")
-        lib.save_cues(item["id"], lang, cues, by=f"ocr:{position}")   # lưu ngay: chưa duyệt xong hoặc bước sau hỏng thì khỏi đọc lại
-        return {"lang": lang, "cues": cues, "by": "ocr", "frames": len(unique), "requests": -(-len(unique) // per_ask)}
+        failed = int(job.get("read_failed") or 0)
+        if not failed:      # đọc thiếu thì KHÔNG lưu như bản đầy đủ (lần sau dùng lại sẽ mất đoạn đó); duyệt xong thì bước xử lý mới lưu
+            lib.save_cues(item["id"], lang, cues, by=f"ocr:{position}")   # lưu ngay: chưa duyệt xong hoặc bước sau hỏng thì khỏi đọc lại
+        return {"lang": lang, "cues": cues, "by": "ocr", "frames": len(unique), "requests": -(-len(unique) // per_ask), "failed": failed}
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
