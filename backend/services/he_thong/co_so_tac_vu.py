@@ -96,11 +96,26 @@ def _do_file(nguon: str) -> dict:
     }
 
 
+def _tac_vu_dang_la_thanh_pham() -> set:
+    """Mã tác vụ lồng tiếng đang là kết quả HIỆN TẠI của một mục Kho (dấu `flow` = xong). Giữ nguyên file của chúng để chạy lại cùng yêu cầu
+    thì lấy ra dùng luôn (`long_tieng.reusable_job`) thay vì làm lại; mất khi đặt lại dấu của mục hoặc xoá mục khỏi Kho."""
+    try:
+        from backend.services.kho_video import kho as lib
+        return {(i.get("flow") or {}).get("job_id") for i in lib.list_items() if (i.get("flow") or {}).get("status") == "done"} - {None}
+    except Exception:
+        return set()
+
+
 def _don_dep_tac_vu() -> None:
     bay_gio = time.time()
+    giu = None
     with _khoa_bien_tap:
         for jid, tac_vu in list(_cac_tac_vu.items()):
             if tac_vu["status"] in ("done", "error") and bay_gio - tac_vu["created"] > (THOI_HAN_TAC_VU_LONG_TIENG if tac_vu.get("kind") == "dub" else THOI_HAN_TAC_VU):
+                if tac_vu.get("kind") == "dub" and tac_vu["status"] == "done":
+                    giu = _tac_vu_dang_la_thanh_pham() if giu is None else giu
+                    if jid in giu:
+                        continue
                 shutil.rmtree(THU_MUC_BIEN_TAP / "jobs" / jid, ignore_errors=True)
                 del _cac_tac_vu[jid]
         for uid, tep in list(_cac_tep_tai_len.items()):

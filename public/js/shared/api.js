@@ -193,6 +193,7 @@ async function libraryProcess(itemId, body) {
   const res = await apiPost(`/api/library/${encodeURIComponent(itemId)}/process`, body);
   const d = await jsonOrEmpty(res);
   if (!res.ok) throw new Error(apiErr(d, "Không tạo được tác vụ lồng tiếng"));
+  if (d.reused) toast("Video đã xử lý xong với đúng các tuỳ chọn này: dùng lại thành phẩm đã có, không làm lại.");
   return d;
 }
 

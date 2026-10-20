@@ -1171,6 +1171,41 @@ def _sync_library_flow(item_id: str, jid: str, langs: list) -> None:
     kho.set_flow(item_id, status, job_id=jid, langs=langs, error=error, only_job=jid)
 
 
+def _chuan_hoa(x) -> str:
+    return json.dumps(x, sort_keys=True, ensure_ascii=False, default=str)
+
+
+def _cues_chuan(cues) -> list:
+    """Lời gốc ở dạng `_run_dub_job` lưu vào `resume.cues`: sắp theo mốc, độ dài tối thiểu 0,2 giây, chữ cắt 300 ký tự."""
+    return sorted(([float(c[0]), max(float(c[1]), 0.2), str(c[2])[:300]] for c in cues), key=lambda c: c[0])
+
+
+def reusable_job(item_id: str, req: DubJob) -> str | None:
+    """Mã tác vụ lồng tiếng ĐÃ XONG của mục Kho `item_id` nếu nó đã làm ra đúng thứ `req` yêu cầu (cùng mọi tuỳ chọn và cùng lời gốc),
+    và các file kết quả còn đủ trên đĩa; không thì None. Dùng khi chạy lại một video đã xử lý thành công: lấy thành phẩm cũ ra dùng,
+    không dựng yêu cầu mới (không ghép tiếng, không dựng video, không chỉnh sửa lại). Đặt lại dấu của mục, "Chạy lại từ bước này" hoặc
+    đổi bất kỳ tuỳ chọn/lời gốc nào thì không khớp nên tác vụ chạy như thường."""
+    item = kho.get_item(item_id)
+    flow = (item or {}).get("flow") or {}
+    job = _cac_tac_vu.get(flow.get("job_id")) if flow.get("status") == "done" else None
+    if not job or job.get("kind") != "dub" or job.get("status") != "done":
+        return None
+    files = job.get("files") or {}
+    prev = job.get("resume") or {}
+    if not files or "req" not in prev or not prev.get("cues") or not req.cues:
+        return None
+    try:
+        if not all(Path(f[0]).is_file() for f in files.values()):
+            return None
+        if _chuan_hoa(prev["req"]) != _chuan_hoa(req.model_dump(exclude={"video", "audio", "cues", "meta"})):
+            return None
+        if _chuan_hoa(_cues_chuan(prev["cues"])) != _chuan_hoa(_cues_chuan(req.cues)):
+            return None
+    except (TypeError, ValueError, IndexError, OSError):
+        return None
+    return job["id"]
+
+
 def create_dub_job(req: DubJob, by: str | None = None) -> str:
     """Kiểm tra yêu cầu, tạo tác vụ lồng tiếng và chạy ở luồng nền; trả mã tác vụ, lỗi là HTTPException.
     Dùng chung cho POST /api/dub/jobs và quy trình theo lịch (by = tên quy trình, ghi vào dấu của mục Kho)."""

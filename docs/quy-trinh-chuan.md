@@ -128,3 +128,16 @@ Mã công đoạn đã lưu trong chỉ mục thì **không đổi tên**.
   qua quy trình chuẩn: nó không nhận dạng, không dịch, không đọc giọng, chỉ tách mp3 và ghép bằng `/api/edit/jobs` và
   `/api/edit/compose`, nên không có quyết định nào để dùng chung. Dẫn nguồn qua Kho sẽ chỉ làm Kho đầy clip tạm.
 - `wfResume` còn nhánh phân tích lại link, chỉ để chạy tiếp tác vụ cũ không có mã mục Kho.
+
+## Chạy lại video đã xử lý xong: lấy thành phẩm cũ ra
+
+Nút Chạy tay (`POST /api/library/{id}/process` → `process_now`) kiểm tra trước khi tạo tác vụ mới: `long_tieng.reusable_job(item, req)`
+trả tác vụ lồng tiếng đã xong của mục nếu (1) dấu `flow` của mục là xong và trỏ tới tác vụ đó, (2) mọi file kết quả của tác vụ còn
+trên đĩa, (3) yêu cầu mới (`DubJob` bỏ nguồn/lời/ngữ cảnh) giống hệt yêu cầu đã lưu ở `job.resume.req` và (4) lời gốc giống hệt
+`job.resume.cues`. Khớp thì trả `{id: tác vụ cũ, reused: true}`: không dịch, không đọc, không ghép tiếng, không dựng video, không chỉnh
+sửa lại; giao diện báo "dùng lại thành phẩm đã có". Không khớp (đổi tuỳ chọn, sửa lời, thêm/đổi nhạc nền, tắt zip...) thì chạy như
+thường, vẫn dùng lại bản dịch, từng dòng đã đọc và bản tiếng đã trộn. "Đặt lại" và "Chạy lại từ bước này" xoá dấu `flow` nên luôn làm lại.
+
+Thành phẩm không còn bị xoá sau 7 ngày nếu nó đang là kết quả hiện tại của một mục Kho (`co_so_tac_vu._tac_vu_dang_la_thanh_pham`);
+đặt lại dấu hoặc xoá mục thì file được dọn như tác vụ thường. Tốn dung lượng `data/edit/jobs/` theo số video đã xử lý: dọn bằng
+"Đặt lại" ở tab Quy trình hoặc mục "File AutoReup đã tạo" ở tab Kho.

@@ -373,3 +373,10 @@ Người dùng muốn thêm dòng "Đã gửi Studio (thủ công)" đánh dấu
 - **How to apply:** việc làm tay khác muốn hiện ở danh sách bước thì dùng `record_manual(item_id, key, nhãn)`. Gửi lỗi không ghi dấu; quy trình tự gửi ghi đè dấu tay bằng bản ghi thường.
 - **Cập nhật (21/10/2026):** chỉnh sửa tay ở tab Chỉnh sửa cũng hiện xanh "Đã chỉnh sửa (thủ công)" (công đoạn `edit`, `_mark_library_edit` → `record_manual`; "Bỏ thông số cũ" gọi `clear_manual`).
 - **Tab Quy trình (21/10/2026):** chỉnh sửa ngay trong tab Quy trình (trình chỉnh sửa nhúng, nguồn `upload`) cũng đánh dấu bước 7: `EditJob.mark_item` ← `ed.markItem()` (flow/main.js, chỉ khi đang chỉnh đúng video của quy trình). Dải công đoạn ghi "Đã sửa/Đã gửi (thủ công)" (`PIPE_MANUAL_TEXT`), không bấm chạy lại được; mục Kho trả thêm `marks` và danh sách video của tab Quy trình ghi các dấu này.
+
+## Chạy lại video đã xong thì lấy thành phẩm cũ, không làm lại (21/10/2026)
+
+Người dùng nói khởi động lại quy trình cũ vẫn chạy lại các bước ghép dù trước đó đã xử lý thành công hết; muốn lưu thành phẩm rồi lấy ra. Nguyên nhân: `process_now` luôn tạo tác vụ lồng tiếng mới, các lớp nhớ (bản dịch, từng dòng đọc, bản tiếng đã trộn) chỉ làm rẻ hơn nhưng vẫn chạy lại cả chuỗi. Đã làm: `long_tieng.reusable_job` (so `resume.req` + `resume.cues` + file còn đủ + dấu `flow` xong) nên cùng yêu cầu thì trả luôn tác vụ cũ (`reused: true`, giao diện báo); `_don_dep_tac_vu` không xoá tác vụ lồng tiếng đang là kết quả hiện tại của một mục Kho.
+
+- **Why:** tác vụ lồng tiếng bị xoá sau 7 ngày nên thành phẩm "xong rồi" cũng mất; mỗi lần bấm Chạy dựng lại video dù không đổi gì.
+- **How to apply:** muốn ép làm lại thì "Đặt lại" hoặc "Chạy lại từ bước này" (xoá dấu `flow`). Mục xử lý TRƯỚC bản sửa này mà tác vụ đã bị xoá thì lần chạy kế vẫn làm lại một lần (rồi mới được giữ). Chưa làm: lưu thành phẩm sau khi tác vụ bị xoá tay hoặc dọn "File AutoReup đã tạo" (khi đó vẫn tái dùng được bản tiếng/từng dòng nếu còn). Dung lượng `data/edit/jobs/` tăng theo số video đã xong.

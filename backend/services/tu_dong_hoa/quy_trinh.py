@@ -1065,6 +1065,9 @@ def process_now(item_id: str, opts: WorkflowOptions, cues: list | None = None, c
     if music is not None:
         req.music, req.music_volume = music, music_volume
     req.make_zip, req.mux_video = make_zip, mux_video
+    done_job = long_tieng.reusable_job(item_id, req)
+    if done_job:                                                 # đã xử lý xong đúng yêu cầu này: lấy thành phẩm cũ ra, không làm lại
+        return {"id": done_job, "info": info, "reused": True}
     _mark(item_id, opts, "success", ("transcript", "gender"))
     jid = create_dub_job(req)
     threading.Thread(target=_watch_job, args=(item_id, opts, jid), daemon=True, name=f"clipnest-watch-{jid}").start()

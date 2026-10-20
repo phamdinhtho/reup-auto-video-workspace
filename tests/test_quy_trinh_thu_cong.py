@@ -1,12 +1,14 @@
 """Nút chạy tay ở tab Quy trình dùng chung logic với quy trình theo lịch: lấy lời gốc (/transcript) rồi chạy ngay
 (/process) bằng `_build_request`. Chạy thật tác vụ lồng tiếng với ffmpeg thật, giọng đọc và dịch giả."""
 
+from pathlib import Path
 import unittest
 from unittest import mock
 
 from fastapi import HTTPException
 
 from backend.mo_hinh import WorkflowOptions
+from backend.services.he_thong import co_so_tac_vu
 from backend.services.kho_video import kho as lib
 from backend.services.dung_video import quy_trinh_chuan
 from backend.services.tu_dong_hoa import quy_trinh
@@ -122,6 +124,57 @@ class ProcessNowTest(DubEnvCase):
         again = self.wait_job(self._process(opts={"langs": ["vi"], "render": False})["id"])
         self.assertIn("zip", again["files"])                        # mặc định vẫn đóng gói
         self.assertNotIn("video", again["files"])                   # và không ghép mp4 khi chỉ xuất mp3
+
+    # ------------------------------------------------------------ chạy lại video đã xử lý xong
+    def _finished(self, **kw) -> dict:
+        out = self._process(**kw)
+        job = self.wait_job(out["id"])
+        self.assertEqual(job["status"], "done", job.get("error"))
+        self.assertTrue(self.wait_until(lambda: (lib.get_item("a1").get("flow") or {}).get("status") == "done"), "dấu quy trình phải là xong")
+        return out
+
+    def test_same_request_again_takes_the_finished_job_instead_of_running(self):
+        first = self._finished()
+        calls = (list(self.tts_calls), list(self.translate_calls))
+        again = self._process()
+        self.assertEqual((again["id"], again.get("reused")), (first["id"], True))
+        self.assertEqual((self.tts_calls, self.translate_calls), calls, "không được đọc/dịch lại")
+        self.assertEqual(self.wait_job(again["id"])["status"], "done")
+
+    def test_changed_option_or_cues_run_a_new_job(self):
+        first = self._finished()
+        for kw in ({"opts": {"rate": 10}}, {"cues": [[0.0, 2.0, "你好"], [2.5, 2.0, "đã sửa"]]}, {"make_zip": False}):
+            out = self._process(**kw)
+            self.assertNotEqual(out["id"], first["id"], kw)
+            self.assertFalse(out.get("reused"), kw)
+            self.wait_job(out["id"])
+            self.wait_until(lambda: (lib.get_item("a1").get("flow") or {}).get("status") == "done")
+            first = out                                              # so với tác vụ mới nhất ở vòng sau
+
+    def test_reset_flow_or_missing_files_run_a_new_job(self):
+        first = self._finished()
+        lib.set_flow("a1", None)                                     # "Đặt lại" / "Chạy lại từ bước này"
+        second = self._process()
+        self.assertNotEqual(second["id"], first["id"])
+        self.wait_job(second["id"])
+        self.assertTrue(self.wait_until(lambda: (lib.get_item("a1").get("flow") or {}).get("status") == "done"))
+        for f in co_so_tac_vu._cac_tac_vu[second["id"]]["files"].values():     # file kết quả đã bị xoá tay
+            Path(f[0]).unlink(missing_ok=True)
+        third = self._process()
+        self.assertNotEqual(third["id"], second["id"])
+        self.wait_job(third["id"])
+
+    def test_finished_product_is_kept_after_the_ttl_until_the_item_is_reset(self):
+        out = self._finished()
+        jdir = co_so_tac_vu._cac_tac_vu[out["id"]]["dir"]
+        with mock.patch.object(co_so_tac_vu, "THOI_HAN_TAC_VU_LONG_TIENG", -1):      # coi như mọi tác vụ lồng tiếng đã quá hạn
+            co_so_tac_vu._don_dep_tac_vu()
+            self.assertIn(out["id"], co_so_tac_vu._cac_tac_vu)
+            self.assertTrue(Path(jdir).is_dir())
+            lib.set_flow("a1", None)
+            co_so_tac_vu._don_dep_tac_vu()
+        self.assertNotIn(out["id"], co_so_tac_vu._cac_tac_vu)
+        self.assertFalse(Path(jdir).exists())
 
     def test_running_video_is_refused(self):
         lib.set_flow("a1", "running", job_id="j1")
