@@ -19,6 +19,73 @@ const wfqById = (id) => wfq.items.find((i) => i.id === id);
 // Video chờ chạy: đã tick, còn file và không đang chạy ở tác vụ khác (theo thứ tự tick)
 const wfqPending = () => [...wfq.selected].map(wfqById).filter((i) => i && wfqState(i) !== "running");
 
+/* ----- Param riêng của từng video: giọng đọc, thể loại dịch, phụ đề in trên hình ----- */
+// Lưu ở mục Kho (PUT /api/library/{id}/params) và server gộp vào tuỳ chọn của form khi chạy (quy_trinh.effective_options), nên
+// mỗi video giữ đúng param của nó dù form đang chọn gì; "Theo form" = không đặt, dùng tuỳ chọn ở form bên phải.
+const WFQ_GENDERS = [["", "Theo form"], ["auto", "Tự nhận dạng nam/nữ"], ["Female", "Nữ"], ["Male", "Nam"]];
+const wfqHasParams = (i) => !!(i.gender || i.genre || i.hard_subs);
+const wfqGenreLabel = (code) => ((genreList || []).find((g) => g.code === code) || {}).label || code;
+
+// Dòng tóm tắt param đã đặt cho video (hiện cả khi chưa tick, để biết video nào chạy khác form)
+function wfqParamText(i) {
+  const g = WFQ_GENDERS.find((x) => x[0] === i.gender && x[0]);
+  return [g ? `giọng: ${g[1]}` : "", i.genre ? `thể loại: ${wfqGenreLabel(i.genre)}` : ""].filter(Boolean).join(", ");
+}
+
+async function wfqSetParam(i, patch, controls) {
+  for (const c of controls) c.disabled = true;
+  try {
+    const res = await fetch(`/api/library/${encodeURIComponent(i.id)}/params`, {
+      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch),
+    });
+    const d = await jsonOrEmpty(res);
+    if (!res.ok) throw new Error(typeof d.detail === "string" ? d.detail : "Không lưu được param");
+    Object.assign(i, d);                                   // giữ bản trong bộ nhớ khớp với server
+  } catch (e) {
+    toast(e.message);
+  }
+  wfqRender();
+  wfPipelineRefresh();                                     // chữ ký công đoạn đổi theo param
+}
+
+// Thanh chọn param của một dòng đã tick
+function wfqParamsBar(i) {
+  const bar = document.createElement("div");
+  bar.className = "wfq-params";
+  const mk = (text, ctl) => { const l = document.createElement("label"); l.append(document.createTextNode(text), ctl); return l; };
+
+  const gender = document.createElement("select");
+  gender.setAttribute("aria-label", "Giọng đọc của video này");
+  for (const [v, t] of WFQ_GENDERS) gender.appendChild(new Option(t, v));
+  gender.value = i.gender || "";
+
+  const genre = document.createElement("select");
+  genre.setAttribute("aria-label", "Thể loại dịch của video này");
+  genre.appendChild(new Option("Theo form", ""));
+  for (const g of genreList || []) genre.appendChild(new Option(g.label, g.code));
+  genre.value = i.genre || "";
+  if (!genreList) loadGenres().then((l) => { if (l.length && bar.isConnected) wfqRender(); });
+
+  const hard = document.createElement("input");
+  hard.type = "checkbox";
+  hard.checked = !!i.hard_subs;
+  hard.setAttribute("aria-label", "Video này có phụ đề in trên hình");
+
+  const all = [gender, genre, hard];
+  gender.addEventListener("change", () => wfqSetParam(i, { gender: gender.value || null }, all));
+  genre.addEventListener("change", () => wfqSetParam(i, { genre: genre.value || null }, all));
+  hard.addEventListener("change", () => wfqSetParam(i, { hard_subs: hard.checked }, all));
+
+  const lead = document.createElement("span");
+  lead.className = "wfq-params-t";
+  lead.textContent = "Param riêng";
+  lead.title = "Đè lên tuỳ chọn ở form, chỉ cho video này. Để \"Theo form\" thì video dùng đúng tuỳ chọn ở form bên phải.";
+  const hardLabel = document.createElement("label");
+  hardLabel.append(hard, document.createTextNode("Có phụ đề in trên hình"));
+  bar.append(lead, mk("Giọng đọc", gender), mk("Thể loại dịch", genre), hardLabel);
+  return bar;
+}
+
 function wfqSave() {   // nhớ phần đã tick để tải lại trang không mất (cũng là đường nhận từ tab Kho)
   try {
     if (wfq.selected.size) sessionStorage.setItem(FLOW_QUEUE_KEY, JSON.stringify([...wfq.selected]));
@@ -43,7 +110,8 @@ function wfSyncRunLabel() {
   const queueMode = n > 0 && !hasUrl;
   $("wf-url").required = n === 0;
   $("wf-run").querySelector("span").textContent = queueMode ? `Chạy hàng đợi (${n})` : "Chạy quy trình";
-  $("wf-bar-note").textContent = queueMode ? `Sẽ chạy ${n} video đã chọn trong Kho, lần lượt từng video với các tuỳ chọn ở bên phải.`
+  const own = queueMode ? wfqPending().filter(wfqHasParams).length : 0;
+  $("wf-bar-note").textContent = queueMode ? `Sẽ chạy ${n} video đã chọn trong Kho, lần lượt từng video với các tuỳ chọn ở bên phải${own ? `; ${own} video có param riêng nên dùng param của nó thay cho form` : ""}.`
     : hasUrl ? `Sẽ chạy link đã dán${n ? ` (${n} video đã chọn trong Kho không chạy; xoá link để chạy hàng đợi)` : ""}.`
     : "Chọn video trong Kho hoặc dán một link để bắt đầu.";
   wfEstimate(queueMode ? wfqPending().map((i) => i.id) : []);
@@ -88,8 +156,16 @@ function wfqRow(i) {
   tick.checked = wfq.selected.has(i.id);
   tick.disabled = st === "running" || wf.busy;
   tick.setAttribute("aria-label", "Chọn video này để chạy quy trình");
+  // Thanh param chỉ hiện ở dòng đã tick: chọn video nào thì chọn luôn param của video đó
+  const syncBar = () => {
+    const bar = row.querySelector(".wfq-params");
+    const want = wfq.selected.has(i.id) && st !== "running" && !wf.busy;
+    if (want && !bar) row.appendChild(wfqParamsBar(i));
+    else if (!want && bar) bar.remove();
+  };
   tick.addEventListener("change", () => {
     if (tick.checked) { wfq.selected.add(i.id); wfDropJobUrl(); } else wfq.selected.delete(i.id);
+    syncBar();
     wfqSave();
     wfSyncRunLabel();
   });
@@ -110,7 +186,8 @@ function wfqRow(i) {
   const meta = document.createElement("small");
   const extra = local ? local.note : st === "error" && i.flow.error ? i.flow.error : "";
   const by = i.flow && i.flow.by ? `Quy trình theo lịch: ${i.flow.by}` : "";
-  meta.textContent = [i.platform, i.channel, i.duration ? formatDuration(i.duration) : "", i.split ? "hình + tiếng riêng" : "", srcLangText(i), by, extra].filter(Boolean).join(" · ");
+  const own = wfqParamText(i);
+  meta.textContent = [i.platform, i.channel, i.duration ? formatDuration(i.duration) : "", i.split ? "hình + tiếng riêng" : "", srcLangText(i), own ? `param riêng (${own})` : "", by, extra].filter(Boolean).join(" · ");
   text.append(name, meta);
   row.appendChild(text);
 
@@ -146,6 +223,7 @@ function wfqRow(i) {
     });
     row.appendChild(reset);
   }
+  syncBar();
   return row;
 }
 
@@ -154,9 +232,11 @@ function wfqRender() {
   $("wfq-count").textContent = String(wfq.items.length);
   wfqRenderFilters();
   const list = $("wfq-list");
+  const top = list.scrollTop;                    // dựng lại sau mỗi lần đổi param: giữ chỗ đang xem
   list.textContent = "";
   const items = wfqVisible();
   for (const i of items) list.appendChild(wfqRow(i));
+  list.scrollTop = top;
   if (!items.length && wfq.items.length) {
     const none = document.createElement("div");
     none.className = "hint";

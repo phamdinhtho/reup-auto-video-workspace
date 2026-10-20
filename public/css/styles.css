@@ -3752,6 +3752,36 @@ dialog#typed-confirm {
   accent-color: var(--primary);
 }
 
+/* param riêng của video đã tick: một dải xuống dòng dưới tên, thẳng cột với chữ (sau ô tick và ảnh) */
+.wfq-params {
+  flex: 1 0 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  padding: 2px 0 2px 30px;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.wfq-params label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.wfq-params select {
+  width: auto;
+  min-height: 0;
+  padding: 4px 8px;
+  font-size: inherit;
+}
+
+.wfq-params-t {
+  font-weight: 600;
+  color: var(--text);
+}
+
 .wfq-thumb {
   flex: none;
   width: 44px;

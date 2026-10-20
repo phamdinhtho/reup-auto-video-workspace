@@ -868,7 +868,8 @@ def set_src_lang(item_id: str, lang: str | None) -> bool:
         return True
 
 
-VIDEO_PARAMS = ("src_lang", "hard_subs", "hard_sub_lang", "hard_sub_pos")   # thông số mô tả chính video gốc
+# Thông số mô tả chính video gốc (4 cái đầu) và param xử lý riêng của video (`gender`, `genre`: ghi đè form, xem quy_trinh.effective_options)
+VIDEO_PARAMS = ("src_lang", "hard_subs", "hard_sub_lang", "hard_sub_pos", "gender", "genre")
 
 
 def set_video_params(item_id: str, patch: dict) -> bool:
@@ -914,6 +915,7 @@ def public_item(item: dict) -> dict:
         "src_lang": src_lang, "src_lang_by": src_lang_by,      # ngôn ngữ nói của video (đặt riêng hoặc theo nền tảng)
         "hard_subs": bool(item.get("hard_subs")), "hard_sub_lang": item.get("hard_sub_lang"),   # phụ đề in trên hình của video gốc
         "hard_sub_pos": item.get("hard_sub_pos") or "bottom",
+        "gender": item.get("gender") or None, "genre": item.get("genre") or None,   # param xử lý riêng (None = theo form)
         "flow": _public_flow(item),
         "publish": _public_publish(item),
         "has_srt": bool(_srt_path(item)),

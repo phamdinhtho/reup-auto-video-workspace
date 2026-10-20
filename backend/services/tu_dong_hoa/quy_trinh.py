@@ -384,11 +384,43 @@ def _speaker_gender(item: dict, audio_path: str, cues: list, opts: WorkflowOptio
     return used, voices, info
 
 
+def effective_options(item: dict, opts: WorkflowOptions) -> WorkflowOptions:
+    """Tuỳ chọn thật sự áp dụng cho MỘT video: tuỳ chọn của form / quy trình theo lịch, rồi param riêng của video trong Kho đè lên
+    (giọng đọc `gender`, thể loại `genre`, phụ đề in trên hình). Param riêng không có thì giữ nguyên theo form. Mọi nơi tính chữ ký
+    công đoạn hay dựng yêu cầu đều đi qua đây, nên trạng thái "cần làm lại" luôn khớp với thứ video thật sự được chạy."""
+    patch: dict = {}
+    pick = item.get("gender")
+    if pick == "auto":
+        patch["auto_gender"] = True
+    elif pick in ("Female", "Male"):
+        patch["auto_gender"] = False
+        patch["gender"] = pick
+        # `voices` là giọng của giới tính ở form; đổi giới tính thì lấy giọng riêng của giới tính mới (không có thì server chọn mặc định)
+        patch["voices"] = opts.voices if pick == opts.gender else (opts.voices_by or {}).get(pick)
+    if item.get("genre"):
+        patch["genre"] = item["genre"]
+    if item.get("hard_subs"):
+        patch["hard_subs"] = True
+        patch["hard_sub_lang"] = opts.hard_sub_lang or item.get("hard_sub_lang")
+    return opts.model_copy(update=patch) if patch else opts
+
+
+def signature_options(item: dict, opts: WorkflowOptions) -> dict:
+    """Tuỳ chọn dạng dict để tính chữ ký công đoạn: như `effective_options` và thêm ngôn ngữ nói đã đặt riêng cho video
+    (nó đổi kết quả của bước lời gốc nhưng không đi qua `opts.src_lang`, để giao diện còn phân biệt "bạn chọn" với "thông số của video")."""
+    out = effective_options(item, opts).model_dump()
+    if not out.get("src_lang"):
+        lang, by = lib.src_lang_of(item)
+        out["src_lang"] = lang if by == "set" else None
+    return out
+
+
 def _build_request(item: dict, opts: WorkflowOptions, run: dict | None = None, cues: list | None = None,
                    cues_lang: str | None = None, cues_by: str | None = None) -> tuple:
     """Dựng yêu cầu tác vụ lồng tiếng cho một mục Kho. Là NƠI DUY NHẤT quyết định ngôn ngữ nguồn, bỏ tiếng gốc, danh sách
     ngôn ngữ đích, tên/mô tả tiếng Việt; quy trình theo lịch và nút chạy tay ở tab Quy trình cùng dùng hàm này.
     `cues` (kèm cues_lang, cues_by = nguồn của chúng) là lời gốc người gọi đã có (ví dụ đã duyệt); không có thì tự lấy."""
+    opts = effective_options(item, opts)                         # param riêng của video đè lên form
     audio_path = _audio_path_of(item)
     split = bool(item.get("audio_rel"))
     platform, url = item.get("platform") or "", item.get("url") or ""
@@ -551,7 +583,7 @@ def _mark(item_id: str, opts: WorkflowOptions, status: str, keys, error: str | N
         item = lib.get_item(item_id)
         if not item:
             return
-        sigs = quy_trinh_chuan.signatures(item, opts.model_dump())
+        sigs = quy_trinh_chuan.signatures(item, signature_options(item, opts))
         quy_trinh_chuan.record(item_id, {k: quy_trinh_chuan.make_record(status, sigs[k], error, job_id) for k in keys if k in sigs})
     except Exception:
         pass

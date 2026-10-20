@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse
 from backend.cau_hinh import THU_MUC_GOC
 from backend.mo_hinh import (
     LibraryBatch, LibraryCheck, LibraryCleanup, LibraryCrawl, LibraryEstimate, LibraryJoin, LibraryMeta, LibraryOcr, LibraryProcess, LibraryParams, LibrarySave,
-    LibrarySplit, LibrarySrcLang, LibraryTranscript,
+    LibrarySplit, LibrarySrcLang, LibraryTranscript, WorkflowOptions,
 )
 from backend.services.kho_video import don_kho
 from backend.services.he_thong import uoc_tinh
@@ -295,7 +295,7 @@ async def api_library_stages(item_id: str, workflow: str | None = Query(None, ma
     else:
         by = (item.get("flow") or {}).get("by")
         found = quy_trinh.lookup(name=by) if by else None
-    options = found["options"] if found else None
+    options = quy_trinh.signature_options(item, WorkflowOptions(**found["options"])) if found else None   # kèm param riêng của video
     return {"workflow": found["id"] if found else None, "workflow_name": found["name"] if found else None,
             "stages": quy_trinh_chuan.describe(item, options),
             "next": quy_trinh_chuan.next_runs(item, options) if options is not None else None}
@@ -329,13 +329,19 @@ async def api_library_src_lang(item_id: str, body: LibrarySrcLang):
 
 @router.put("/api/library/{item_id}/params")
 async def api_library_params(item_id: str, body: LibraryParams):
-    """Đặt thông số mô tả video gốc (ngôn ngữ nói, có phụ đề in trên hình, ngôn ngữ và vị trí của nó); quy trình dùng luôn."""
+    """Đặt thông số mô tả video gốc (ngôn ngữ nói, có phụ đề in trên hình, ngôn ngữ và vị trí của nó) và param xử lý riêng
+    (giọng đọc, thể loại dịch); quy trình dùng luôn. Đang chạy thì không đổi được để dấu công đoạn không lệch với kết quả."""
     lib.require_library()
+    item = lib.get_item(item_id)
+    if not item:
+        raise HTTPException(404, "Không tìm thấy mục trong kho")
+    if (item.get("flow") or {}).get("status") == "running":
+        raise HTTPException(409, "Video đang trong quy trình, hãy chờ xong hoặc huỷ trước khi đổi param.")
     patch = {k: getattr(body, k) for k in body.model_fields_set}
     if not lib.set_video_params(item_id, patch):
         raise HTTPException(404, "Không tìm thấy mục trong kho")
     pub = lib.public_item(lib.get_item(item_id))
-    return {"ok": True, **{k: pub[k] for k in ("src_lang", "src_lang_by", "hard_subs", "hard_sub_lang", "hard_sub_pos")}}
+    return {"ok": True, **{k: pub[k] for k in ("src_lang", "src_lang_by", "hard_subs", "hard_sub_lang", "hard_sub_pos", "gender", "genre")}}
 
 
 @router.delete("/api/library/{item_id}/flow")

@@ -400,6 +400,9 @@ class LibraryParams(BaseModel):
     hard_subs: bool | None = None
     hard_sub_lang: str | None = Field(None, pattern=r"^[A-Za-z]{2,3}(-[A-Za-z]{2,4})?$")
     hard_sub_pos: Literal["bottom", "middle", "top"] | None = None
+    # Param xử lý riêng của video: ghi đè tuỳ chọn ở form khi chạy video này (không đặt = theo form)
+    gender: Literal["Female", "Male", "auto"] | None = None      # giọng đọc: nữ / nam / nghe giọng người nói để chọn
+    genre: str | None = Field(None, pattern=r"^[a-z_]{0,20}$")   # thể loại dịch
 
 
 class LibraryProcess(BaseModel):

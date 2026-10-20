@@ -149,6 +149,21 @@ const flow = {
         q.value = ''; q.dispatchEvent(new Event('input', { bubbles: true })); await wait(30);
         return { a, b, hint, back: document.querySelectorAll('#wfq-list .wfq-row').length };`)],
     ["clear", run(`$('wfq-clear').click(); await wait(30); return { selected: wfq.selected.size, label: $('wf-run').querySelector('span').textContent, est: $('wf-bar-est').textContent };`)],
+    // Param riêng của từng video (queue.js: wfqParamsBar): thanh chỉ hiện ở dòng đã tick; đổi giọng thì server lưu vào mục Kho và dòng ghi "param riêng"
+    ["video-params", run(`const row = () => [...document.querySelectorAll('#wfq-list .wfq-row')].find((r) => { const c = r.querySelector('input[type=checkbox]'); return c && !c.disabled; });
+        const id = () => wfq.items.find((i) => i.title === row().querySelector('.dd-name').textContent).id;
+        const out = { barBeforeTick: !!document.querySelector('#wfq-list .wfq-params') };
+        row().querySelector('input[type=checkbox]').click(); await wait(30);
+        const sel = row().querySelector('.wfq-params select'); out.barAfterTick = !!sel; out.genderOptions = [...sel.options].map((o) => o.value);
+        sel.value = 'Male'; sel.dispatchEvent(new Event('change', { bubbles: true })); await wait(400);
+        const mid = id(); out.saved = wfqById(mid).gender; out.meta = row().querySelector('small').textContent.includes('param riêng (giọng: Nam)');
+        out.note = $('wf-bar-note').textContent;
+        out.stillTicked = wfq.selected.has(mid) && row().querySelector('.wfq-params select').value === 'Male';
+        const back = row().querySelector('.wfq-params select'); back.value = ''; back.dispatchEvent(new Event('change', { bubbles: true })); await wait(400);
+        out.cleared = wfqById(mid).gender; out.metaCleared = !row().querySelector('small').textContent.includes('param riêng');
+        row().querySelector('input[type=checkbox]').click(); await wait(30);
+        out.barAfterUntick = !!document.querySelector('#wfq-list .wfq-params');
+        return out;`)],
     ["url-label", run(`const u = $('wf-url'); u.value = 'https://youtu.be/abc'; u.dispatchEvent(new Event('input', { bubbles: true })); await wait(20);
         const t = $('wf-bar-note').textContent; u.value = ''; u.dispatchEvent(new Event('input', { bubbles: true })); return t;`)],
     // Link do "mở lại quy trình cũ" điền sẵn không được đè hàng đợi: chọn video trong Kho thì ô link cũ bị bỏ, chạy hàng đợi
