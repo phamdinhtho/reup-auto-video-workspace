@@ -81,6 +81,14 @@ def jpeg(n: int) -> bytes:
     return buf.getvalue()
 
 
+class DefaultsTest(unittest.TestCase):
+    def test_measured_limits_for_long_videos(self):
+        self.assertEqual(chat_web.IMAGES_MAX, 32)                      # đã đo 20/10/2026: 8..45 ảnh ổn, 48 lỗi; chọn 32 để còn đệm
+        self.assertEqual(doc_chu.MAX_FRAMES, 7200)                     # video 2 giờ vẫn lấy mẫu mỗi giây
+        # 2 giờ ở 1 khung/giây phải đọc được trong trần số lần hỏi
+        self.assertLessEqual(doc_chu.MAX_FRAMES, doc_chu.MAX_BATCHES * chat_web.IMAGES_MAX * doc_chu.STACK)
+
+
 class StripRepeatedTest(unittest.TestCase):
     def test_watermark_on_most_frames_is_dropped_and_speech_kept(self):
         speech = [f"第{i}句话" for i in range(10)]
@@ -126,6 +134,42 @@ class StackTest(unittest.TestCase):
 
 
 class ReadBatchesTest(unittest.TestCase):
+    def setUp(self):
+        # Các test cấu trúc dưới đây giả định 8 ảnh mỗi lượt cho gọn số liệu; mặc định thật là 32 (xem DefaultsTest và test chia đôi).
+        p = mock.patch.object(chat_web, "IMAGES_MAX", 8)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_last_attempt_asks_again_with_half_the_images_and_a_fresh_window(self):
+        sizes, firsts = [], []
+        real = doc_chu.stack_strips
+
+        def fake(images, names, counts=None):
+            sizes.append(len(images))
+            if len(sizes) <= 2:                                      # hai lần thử đầu cả lượt 8 ảnh đều lỗi (ví dụ: ảnh tải lên báo bận)
+                raise chat_web.WebChatError("không gửi được tin kèm ảnh")
+            return ["x"] * sum(counts)
+        job = {"stage": "", "percent": 0.0}
+        with mock.patch.object(chat_web, "ocr_images", fake), mock.patch.object(chat_web, "reset_session") as reset, \
+                mock.patch.object(doc_chu, "stack_strips", lambda s, first=1: firsts.append(first) or real(s, first)):
+            out = doc_chu._read_batches([jpeg(i) for i in range(32)], "zh", job, 0.0, 100.0)    # 32 dải = 8 ảnh = đúng một lượt
+        self.assertEqual(out, ["x"] * 32)
+        self.assertEqual(sizes, [8, 8, 4, 4])                        # lần cuối chia làm hai nửa 4 ảnh
+        self.assertEqual(job["read_failed"], 0)
+        reset.assert_called_once()
+        self.assertEqual(firsts[-8:], [1, 5, 9, 13, 1, 5, 9, 13])    # mỗi nửa đánh số lại từ 1 (mỗi lần hỏi là một cuộc trò chuyện riêng)
+
+    def test_a_single_image_cannot_be_halved(self):
+        sizes = []
+
+        def fake(images, names, counts=None):
+            sizes.append(len(images))
+            raise chat_web.WebChatError("lỗi")
+        with mock.patch.object(chat_web, "ocr_images", fake), mock.patch.object(chat_web, "reset_session"):
+            with self.assertRaises(chat_web.WebChatError):
+                doc_chu._read_batches([jpeg(i) for i in range(4)], "zh", {"stage": "", "percent": 0.0}, 0.0, 100.0)
+        self.assertEqual(sizes, [1, 1, 1])                           # một ảnh: cả ba lần đều hỏi lại đúng ảnh đó
+
     def test_strips_are_stacked_batched_retried_once_and_kept_in_order(self):
         calls, seq = [], iter(range(1000))
 
@@ -190,7 +234,7 @@ class ReadBatchesTest(unittest.TestCase):
         self.assertEqual(out[64:96], [""] * 32)                        # đúng phần của lần hỏi 3 bị bỏ trống
         self.assertEqual(out[:64] + out[96:], ["x"] * 128)
         self.assertEqual(job["read_failed"], 1)
-        self.assertEqual(asked, [32] * 7)                              # lần hỏi 3 thử đủ 3 lần rồi đi tiếp
+        self.assertEqual(asked, [32, 32, 32, 32, 16, 32, 32])          # lần hỏi 3 thử đủ 3 lần (lần cuối chỉ nửa đầu, 16 dải) rồi đi tiếp
         reset.assert_called_once()                                     # chỉ lần thử cuối mới mở cửa sổ mới
 
     def test_a_bad_answer_is_retried_up_to_three_times_before_giving_up(self):

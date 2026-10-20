@@ -90,6 +90,44 @@ class OcrImagesTest(unittest.TestCase):
                 wc.ocr_images([PNG, JPG])
 
 
+class SendStuckTest(unittest.TestCase):
+    """Tin kèm ảnh không đi được (ảnh tải lên lỗi, nút Gửi khoá): báo lỗi sớm chứ không chờ hết ASK_TIMEOUT."""
+
+    def run_ask(self, images, typed, stuck_after=0.0, timeout=0.2):
+        cdp = mock.Mock()
+        cdp.call.return_value = {}
+        state = {"input": True, "path": "/", "n": 1, "typed": typed, "text": ""}           # không có khối trả lời mới (n không tăng)
+        with mock.patch.object(wc, "_page", return_value=(cdp, "sid")), mock.patch.object(wc, "_state", lambda *a, **k: state), \
+                mock.patch.object(wc, "_eval", return_value=True), mock.patch.object(wc, "_press_enter"), \
+                mock.patch.object(wc, "_attach_images", lambda c, s, imgs: None), mock.patch.object(wc.time, "sleep", lambda s: None), \
+                mock.patch.object(wc, "SEND_STUCK_AFTER", stuck_after):
+            return wc._ask_locked(wc.PROVIDERS["deepseek"], "hỏi", lambda t: True, timeout, images)
+
+    def test_text_left_in_the_box_with_images_is_reported_quickly(self):
+        with self.assertRaises(wc.WebChatError) as cm:
+            self.run_ask([PNG], typed=500)
+        self.assertIn("không gửi được tin kèm ảnh", str(cm.exception))
+
+    def test_without_images_the_old_behaviour_is_kept(self):
+        with self.assertRaises(wc.WebChatError) as cm:
+            self.run_ask(None, typed=500)
+        self.assertIn("không phản hồi", str(cm.exception))             # chờ tới hết hạn như trước
+
+    def test_empty_box_means_the_message_was_sent_so_no_early_error(self):
+        with self.assertRaises(wc.WebChatError) as cm:
+            self.run_ask([PNG], typed=0)
+        self.assertIn("không phản hồi", str(cm.exception))
+
+    def test_not_reported_before_the_grace_period(self):
+        with self.assertRaises(wc.WebChatError) as cm:
+            self.run_ask([PNG], typed=500, stuck_after=3600)
+        self.assertIn("không phản hồi", str(cm.exception))
+
+    def test_default_ceiling_and_grace(self):
+        self.assertEqual(wc.IMAGES_MAX, 32)
+        self.assertGreaterEqual(wc.SEND_STUCK_AFTER, 20)               # đủ dài để không ngắt tin đang gửi chậm
+
+
 class AskPassesImagesTest(unittest.TestCase):
     def test_images_reach_the_page_before_the_prompt_is_typed(self):
         order = []

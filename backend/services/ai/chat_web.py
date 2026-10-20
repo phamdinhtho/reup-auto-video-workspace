@@ -334,8 +334,12 @@ def _reap_idle() -> None:
 # Trang chat dựng markdown: ép mảng JSON nằm trong một khối mã để ký tự như * _ # không bị biến đổi
 WEB_FORMAT_NOTE = " Put the JSON array inside a single ```json code block and write nothing outside the code block."
 
-IMAGES_MAX = 8            # số ảnh tối đa mỗi lần hỏi (giữ thấp để trang tải kịp và câu trả lời không quá dài)
-IMAGE_READY_TIMEOUT = 40  # giây chờ mọi ảnh tải lên xong trước khi gửi
+# Số ảnh tối đa mỗi lần hỏi. Đã đo thật trên chat.deepseek.com (20/10/2026, ảnh giả 4 dải/ảnh, chữ trắng viền đen): 8, 16, 24, 32,
+# 40, 45 ảnh đều nhận và đọc đúng 100% (0,39 giây/dải ở 8 ảnh, 0,18 ở 32 ảnh, 0,17 ở 45 ảnh: trên 32 gần như không nhanh thêm);
+# 48 ảnh thì mọi thẻ ảnh báo "Máy chủ bận" và nút Gửi bị khoá. Chọn 32 để còn ~15 ảnh đệm dưới ngưỡng lỗi.
+IMAGES_MAX = 32
+IMAGE_READY_TIMEOUT = 60  # giây chờ mọi ảnh tải lên xong trước khi gửi
+SEND_STUCK_AFTER = 25     # giây sau khi gửi mà ô nhập vẫn còn chữ (tin kèm ảnh không đi được: ảnh tải lỗi/máy chủ bận) thì báo lỗi sớm
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
 
 _PASTE_IMAGE_SCRIPT = """(() => {
@@ -433,6 +437,10 @@ def _ask_locked(prov: dict, prompt: str, done, timeout: float, images: list | No
             if not resent and time.time() - t0 > RESEND_AFTER and int(s.get("typed") or 0) > 0:
                 _press_enter(cdp, sid)       # ô nhập vẫn còn chữ: lần Enter đầu chưa gửi
                 resent = True
+            if images and time.time() - t0 > SEND_STUCK_AFTER and int(s.get("typed") or 0) > 0:
+                # Quá lâu mà tin vẫn nằm trong ô nhập: nút Gửi bị khoá vì ảnh tải lên lỗi ("Máy chủ bận"). Báo ngay để thử lại,
+                # khỏi chờ hết ASK_TIMEOUT (đã gặp khi đính 48 ảnh: chờ trọn 240 giây rồi mới báo "không phản hồi")
+                raise WebChatError(f"{prov['label']} không gửi được tin kèm ảnh (ảnh tải lên lỗi hoặc máy chủ bận).")
             continue
         text = str(s.get("text") or "")
         now = time.time()

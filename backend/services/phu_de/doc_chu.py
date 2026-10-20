@@ -23,11 +23,11 @@ from backend.services.he_thong.co_so_tac_vu import THU_MUC_BIEN_TAP, FFMPEG, _ki
 from backend.services.he_thong.luu_tru import tao_ma_moi
 
 OCR_STEP = 1.0                 # giây giữa hai khung hình lấy mẫu (video dài thì tự giãn ra, xem MAX_FRAMES)
-MAX_FRAMES = 1200              # ~20 phút ở 1 khung/giây
+MAX_FRAMES = 7200              # ~2 giờ ở 1 khung/giây (video dài hơn thì giãn bước lấy mẫu)
 BAND_H = 0.30                  # chiều cao dải cắt, tính theo chiều cao khung hình
 STRIP_WIDTH = 720              # bề rộng dải sau khi thu nhỏ (đủ đọc chữ, ảnh nhẹ)
 STACK = 4                      # số dải xếp dọc trong một ảnh gửi đi (cuộc hỏi đọc IMAGES_MAX x STACK khung)
-MAX_BATCHES = 40               # trần số lần hỏi DeepSeek cho một video (40 x 8 x 4 = 1280 khung)
+MAX_BATCHES = 60               # trần số lần hỏi DeepSeek cho một video (60 x 32 x 4 = 7680 khung)
 SAME_DIFF = 2.5                # chênh lệch trung bình (0..255) dưới mức này thì coi là cùng một khung chữ
 EMPTY_STD = 9.0                # độ lệch chuẩn độ sáng dưới mức này thì dải không có nét chữ
 SIMILAR = 0.75                 # giống nhau từ mức này thì hai lần đọc là cùng một dòng phụ đề
@@ -113,7 +113,7 @@ def build_cues(texts: list, step: float) -> list:
 
 
 GUTTER = 72                    # bề rộng cột đen bên trái mỗi dải, nơi in số thứ tự dải
-READ_ATTEMPTS = 3              # số lần thử cho MỖI lần hỏi (tính cả lần đầu) khi DeepSeek trả sai định dạng; lần cuối mở phiên mới
+READ_ATTEMPTS = 3              # số lần thử cho MỖI lần hỏi (tính cả lần đầu); lần cuối mở phiên mới và chia lần hỏi làm đôi (ít ảnh hơn)
 READ_FAILS_MAX = 2             # số lần hỏi hỏng (đã thử hết READ_ATTEMPTS) LIÊN TIẾP thì dừng cả việc đọc (hết lượt hoặc đứt phiên)
 READ_FAILS_SHARE = 1 / 3       # tỉ lệ lần hỏi hỏng cả việc vượt mức này thì coi kết quả không dùng được
 
@@ -169,11 +169,19 @@ def stack_strips(strips: list, first: int = 1) -> bytes:
     return buf.getvalue()
 
 
+def _ask_stacks(group: list, names: str) -> list:
+    """Hỏi DeepSeek chữ của các dải trong `group` (mỗi phần tử là các dải của một ảnh); số dải đánh liên tục từ 1 trong lần hỏi này."""
+    counts = [len(s) for s in group]
+    images = [stack_strips(s, 1 + sum(counts[:j])) for j, s in enumerate(group)]
+    return chat_web.ocr_images(images, names, counts)
+
+
 def _read_batches(strips: list, lang: str | None, job: dict, lo: float, hi: float) -> list:
     """Chữ của từng dải (cùng thứ tự). Mỗi STACK dải xếp dọc thành một ảnh (có đánh số dải), mỗi lần hỏi DeepSeek đính tối đa
-    IMAGES_MAX ảnh; lần hỏi sai định dạng thì thử lại tự động, tối đa READ_ATTEMPTS lần. Vẫn hỏng thì phần đó để trống và đọc tiếp
-    (một câu trả lời lệch không được huỷ cả video dài); số lần hỏi hỏng ghi vào job["read_failed"]. Hỏng liên tiếp READ_FAILS_MAX
-    lần hoặc hỏng quá READ_FAILS_SHARE tổng số lần hỏi thì dừng với lỗi."""
+    IMAGES_MAX ảnh; lần hỏi lỗi (sai định dạng, ảnh tải lên lỗi) thì thử lại tự động, tối đa READ_ATTEMPTS lần, lần cuối mở cửa sổ
+    mới và chia lần hỏi làm đôi (ít ảnh hơn mỗi lần gửi). Vẫn hỏng thì phần đó để trống và đọc tiếp (một câu trả lời lệch không
+    được huỷ cả video dài); số lần hỏi hỏng ghi vào job["read_failed"]. Hỏng liên tiếp READ_FAILS_MAX lần hoặc hỏng quá
+    READ_FAILS_SHARE tổng số lần hỏi thì dừng với lỗi."""
     names = LANG_NAMES.get((lang or "").split("-")[0], "any-language")
     stacks = [strips[i:i + STACK] for i in range(0, len(strips), STACK)]
     out = []
@@ -186,28 +194,32 @@ def _read_batches(strips: list, lang: str | None, job: dict, lo: float, hi: floa
         group = stacks[b:b + n]
         k = b // n + 1
         job["stage"] = f"Đang đọc chữ trên hình bằng DeepSeek (lần {k}/{total})..."
-        counts = [len(s) for s in group]
-        images = [stack_strips(s, 1 + sum(counts[:j])) for j, s in enumerate(group)]
+        size = sum(len(s) for s in group)
         part, last_error = None, None
         for attempt in range(1, READ_ATTEMPTS + 1):
             _kiem_tra_huy(job)
-            if attempt == READ_ATTEMPTS and attempt > 1:
+            last = attempt == READ_ATTEMPTS and attempt > 1
+            if last:
                 chat_web.reset_session()             # lần cuối: mở cửa sổ mới phòng trang chat bị kẹt (mỗi lần hỏi vốn đã là cuộc trò chuyện mới)
             try:
-                part = chat_web.ocr_images(images, names, counts)
+                if last and len(group) > 1:          # ...và gửi ít ảnh hơn: DeepSeek từng từ chối khi đính quá nhiều ảnh một lượt
+                    half = len(group) // 2
+                    part = _ask_stacks(group[:half], names) + _ask_stacks(group[half:], names)
+                else:
+                    part = _ask_stacks(group, names)
                 break
             except chat_web.WebChatError as e:
                 if job.get("cancel"):
                     raise
                 last_error = e
-                job["stage"] = f"DeepSeek trả sai định dạng, đang thử lại ({attempt}/{READ_ATTEMPTS}) lần hỏi {k}/{total}..."
+                job["stage"] = f"DeepSeek trả lỗi, đang thử lại ({attempt}/{READ_ATTEMPTS}) lần hỏi {k}/{total}..."
         if part is None:
             failed += 1
             streak += 1
             job["read_failed"] = failed
             if streak >= READ_FAILS_MAX and last_error is not None:
                 raise last_error
-            part = [""] * sum(counts)
+            part = [""] * size
         else:
             streak = 0
         out += part
