@@ -1,6 +1,6 @@
 // Tab Quy trình 1: khung kết quả (thẻ xem trước, tải file, renderWfResult) và mở trình chỉnh sửa.
-// Hàng "nhãn + nội dung + nút sao chép"
-function wfCopyBlock(label, text, multiline) {
+// Hàng "nhãn + nội dung + nút sao chép"; `count` là chữ phụ cạnh nhãn (ví dụ số ký tự)
+function wfCopyBlock(label, text, multiline, count) {
   const box = document.createElement("div");
   box.className = "wf-copy";
   const head = document.createElement("div");
@@ -8,6 +8,12 @@ function wfCopyBlock(label, text, multiline) {
   const l = document.createElement("span");
   l.className = "flabel";
   l.textContent = label;
+  if (count) {
+    const c = document.createElement("span");
+    c.className = "wf-copy-count";
+    c.textContent = count;
+    l.appendChild(c);
+  }
   const b = document.createElement("button");
   b.type = "button";
   b.className = "btn secondary small";
@@ -31,22 +37,124 @@ function wfCopyBlock(label, text, multiline) {
   return box;
 }
 
-function wfSection(title) {
+function wfSection(title, icon) {
   const sec = document.createElement("section");
   sec.className = "wf-sec";
   const h = document.createElement("h4");
-  h.textContent = title;
+  if (icon) h.appendChild(iconEl(icon));
+  h.appendChild(document.createTextNode(title));
   sec.appendChild(h);
   return sec;
 }
 
-function wfLink(href, text, name) {
+function wfLink(href, text, name, icon) {
   const a = document.createElement("a");
   a.className = "btn secondary small";
   a.href = href;
-  a.textContent = text;
+  if (icon) a.appendChild(iconEl(icon));
+  a.appendChild(document.createTextNode(text));
   if (name) a.setAttribute("download", name);
   return a;
+}
+
+// Ô thông tin ở đầu khung kết quả: biểu tượng + nhãn + giá trị (+ chú thích nhỏ); tone "warn" khi cần người dùng để ý
+function wfFact(icon, label, value, sub, tone) {
+  const el = document.createElement("div");
+  el.className = "wf-fact";
+  if (tone) el.dataset.tone = tone;
+  const body = document.createElement("div");
+  const k = document.createElement("span");
+  k.className = "wf-fact-k";
+  k.textContent = label;
+  const v = document.createElement("span");
+  v.className = "wf-fact-v";
+  v.textContent = value;
+  body.append(k, v);
+  if (sub) {
+    const s = document.createElement("small");
+    s.textContent = sub;
+    body.appendChild(s);
+  }
+  el.append(iconEl(icon), body);
+  return el;
+}
+
+// Một dòng trong danh sách file tải: biểu tượng + tên (+ chú thích) + các nút bên phải
+function wfFileRow(icon, title, sub, actions) {
+  const row = document.createElement("div");
+  row.className = "wf-file";
+  const ico = document.createElement("span");
+  ico.className = "wf-file-ico";
+  ico.appendChild(iconEl(icon));
+  const main = document.createElement("div");
+  main.className = "wf-file-main";
+  const b = document.createElement("b");
+  b.textContent = title;
+  main.appendChild(b);
+  if (sub) {
+    const s = document.createElement("small");
+    s.textContent = sub;
+    main.appendChild(s);
+  }
+  const acts = document.createElement("div");
+  acts.className = "wf-file-acts";
+  acts.append(...actions);
+  row.append(ico, main, acts);
+  return row;
+}
+
+// Đầu khung kết quả: tiêu đề + huy hiệu "Hoàn tất" và các ô thông tin (ngôn ngữ, tiếng gốc, giọng người nói, trình dịch)
+function wfResultHead() {
+  const det = wf.info.det;
+  const head = document.createElement("header");
+  head.className = "wf-res-head";
+  const top = document.createElement("div");
+  top.className = "wf-res-top";
+  const ico = document.createElement("span");
+  ico.className = "wf-res-ico";
+  ico.appendChild(iconEl("ui-check"));
+  const ttl = document.createElement("div");
+  ttl.className = "wf-res-title";
+  const h = document.createElement("h3");
+  h.textContent = "Kết quả";
+  const sub = document.createElement("p");
+  sub.textContent = wf.info.titleVi || wf.info.title || "";
+  sub.title = sub.textContent;
+  ttl.append(h, sub);
+  top.append(ico, ttl, stateBadge("done", "Hoàn tất"));
+  head.appendChild(top);
+
+  const facts = document.createElement("div");
+  facts.className = "wf-facts";
+  facts.appendChild(det
+    ? wfFact("ui-globe", "Ngôn ngữ video", langLabel(det.lang), `Nhận diện theo ${det.by}`)
+    : wfFact("ui-globe", "Ngôn ngữ video", "Chưa xác định được", "", "warn"));
+  if (wf.info.isVi) {
+    facts.appendChild(wf.info.defLang
+      ? wfFact("ui-volume", "Tiếng mặc định", `Tiếng lồng ${langLabel(wf.info.defLang)}`, "Video đã là tiếng Việt, tiếng gốc xếp sau")
+      : wfFact("ui-volume", "Tiếng mặc định", "Giữ tiếng gốc", "Video đã là tiếng Việt"));
+  } else if (wf.info.dropOrig) {
+    facts.appendChild(wfFact("ui-volume", "Tiếng gốc", "Đã bỏ", "Video tiếng Trung, chỉ còn tiếng Việt"));
+  }
+  const gd = wf.info.gender;                              // giọng người nói do server nghe được (chỉ có khi bật tự nhận dạng)
+  if (gd) {
+    const who = { Female: "nữ", Male: "nam" };
+    const icon = gd.used === "Male" ? "ui-male" : "ui-female";
+    facts.appendChild(gd.detected
+      ? wfFact(icon, "Giọng người nói", `${who[gd.detected][0].toUpperCase()}${who[gd.detected].slice(1)} · ~${Math.round(gd.f0)} Hz`, `Đọc bằng giọng ${who[gd.used]}`)
+      : wfFact(icon, "Giọng người nói", "Chưa đoán chắc được", `${gd.f0 ? `~${Math.round(gd.f0)} Hz, sát ngưỡng. ` : ""}Dùng giọng ${who[gd.used]} bạn đã chọn`, "warn"));
+  }
+  // Trình dịch THẬT SỰ đã dùng cho từng ngôn ngữ (server ghi vào result.translate; khác với "đang chọn" nếu AI lỗi rồi rơi về Google)
+  const trs = (wf.result && wf.result.result && wf.result.result.translate) || [];
+  if (trs.length) {
+    const bys = [...new Set(trs.map((x) => x.by))];
+    const fb = trs.some((x) => x.fallback);
+    facts.appendChild(wfFact("ui-wand", "Dịch bằng", bys.length === 1 ? bys[0] : "Nhiều trình dịch",
+      bys.length === 1 ? (fb ? "AI lỗi, đã dùng trình dịch dự phòng" : "") : trs.map((x) => `${x.name.replace(/^Tiếng /, "")}: ${x.by}`).join(" · "),
+      fb ? "warn" : ""));
+  }
+  head.appendChild(facts);
+  return head;
 }
 
 // ----- Xem trước kết quả: video + chọn bản tiếng + chọn phụ đề, áp dụng ngay trên video -----
@@ -221,32 +329,8 @@ function renderWfResult() {
   box.textContent = "";
   if (!st || !wf.info) return;
   const files = Object.fromEntries((st.files || []).map((f) => [f.key, f.name]));
-  const det = wf.info.det;
-  const chip = document.createElement("div");
-  chip.className = "wf-detect";
-  chip.textContent = det ? `✓ Ngôn ngữ video: ${langLabel(det.lang)} (theo ${det.by})` : "Chưa xác định được ngôn ngữ của video";
-  box.appendChild(chip);
-  const note = wf.info.isVi ? (wf.info.defLang ? `Video đã là tiếng Việt: dùng tiếng lồng ${langLabel(wf.info.defLang)} làm tiếng mặc định, tiếng gốc xếp sau.` : "Video đã là tiếng Việt: giữ nguyên tiếng gốc làm tiếng mặc định.") : wf.info.dropOrig ? "Video tiếng Trung: đã bỏ tiếng gốc, chỉ còn tiếng Việt." : "";
-  if (note) { const n = document.createElement("div"); n.className = "hint"; n.textContent = note; box.appendChild(n); }
-  const gd = wf.info.gender;                              // giọng người nói do server nghe được (chỉ có khi bật tự nhận dạng)
-  if (gd) {
-    const who = { Female: "nữ", Male: "nam" };
-    const n = document.createElement("div");
-    n.className = gd.detected ? "hint" : "wfa-warnline";
-    n.textContent = gd.detected
-      ? `Giọng người nói trong video gốc: ${who[gd.detected]} (cao độ ~${Math.round(gd.f0)} Hz) → đọc bằng giọng ${who[gd.used]}.`
-      : `Không đoán chắc được giọng nam/nữ của video gốc${gd.f0 ? ` (cao độ ~${Math.round(gd.f0)} Hz, sát ngưỡng)` : ""}: dùng giọng ${who[gd.used]} bạn đã chọn.`;
-    box.appendChild(n);
-  }
-  // Trình dịch THẬT SỰ đã dùng cho từng ngôn ngữ (server ghi vào result.translate; khác với "đang chọn" nếu AI lỗi rồi rơi về Google)
-  const trs = (st.result && st.result.translate) || [];
-  if (trs.length) {
-    const bys = [...new Set(trs.map((x) => x.by))];
-    const n = document.createElement("div");
-    n.className = trs.some((x) => x.fallback) ? "wfa-warnline" : "hint";
-    n.textContent = "Dịch bằng: " + (bys.length === 1 ? bys[0] : trs.map((x) => `${x.name.replace(/^Tiếng /, "")}: ${x.by}`).join(" · "));
-    box.appendChild(n);
-  }
+  const head = wfResultHead();
+  box.appendChild(head);
   if (typeof wfRenderTranslator === "function") wfRenderTranslator();
   const url = (key) => `/api/dub/jobs/${st.id}/files/${encodeURIComponent(key)}`;
   // Bản cuối: bản bạn chỉnh tay > bản chỉnh sửa tự động của quy trình theo lịch > bản lồng tiếng
@@ -257,8 +341,14 @@ function renderWfResult() {
     const w = document.createElement("div");
     w.className = "wfa-warnline";
     w.textContent = st.result.edit_error;
-    box.appendChild(w);
+    head.appendChild(w);
   }
+  // Thân khung kết quả: cột trái là xem trước (dính khi cuộn), cột phải là các thẻ Tải xuống, Chỉnh sửa, Ảnh bìa, Tên và mô tả
+  const body = document.createElement("div");
+  body.className = "wf-res-body";
+  const side = document.createElement("div");
+  side.className = "wf-res-col";
+  box.appendChild(body);
   const langs = (st.result.langs || []).map((l) => ({
     code: l.code, name: l.name,
     audioUrl: files[`audio-${l.code}`] ? url(`audio-${l.code}`) : "",
@@ -267,59 +357,66 @@ function renderWfResult() {
 
   // 1. Xem trước (bản video cuối cùng nếu có, không thì chỉ nghe)
   if (st.id && (finalVideo || langs.some((l) => l.audioUrl))) {
-    const sec = wfSection("Xem trước");
+    const sec = wfSection("Xem trước", "ui-eye");
+    sec.classList.add("wf-sec-pv");
     wf.preview = wfPreviewCard({ videoUrl: finalVideo ? finalVideo.href : "", offset: wf.edited ? wf.edited.offset || 0 : 0, langs, nativeLabel: wf.edited ? "Theo video đã chỉnh sửa" : "Theo video" });
     sec.appendChild(wf.preview.el);
-    box.appendChild(sec);
+    body.appendChild(sec);
   }
+  body.appendChild(side);
 
-  // 2. Tải xuống: bản cuối cùng là nút chính
-  const dl = st.id ? wfSection("Tải xuống") : document.createElement("div");
+  // 2. Tải xuống: bản cuối cùng là nút chính, các file lẻ xếp thành danh sách bên dưới
+  const dl = st.id ? wfSection("Tải xuống", "ui-download") : document.createElement("div");
+  const rows = [];
   if (finalVideo || files.zip) {
-    const others = [];
-    if ((wf.edited || files["video-edited"]) && files.video) others.push({ href: url("video"), label: "Video lồng tiếng (chưa chỉnh sửa)", name: files.video });
-    if (files.zip) others.push({ href: url("zip"), label: "Tất cả (zip: mp3 + phụ đề)", name: files.zip, primary: !!finalVideo });
     const main = finalVideo ? { ...finalVideo, label: wf.edited ? "Tải video đã chỉnh sửa" : "Tải video lồng tiếng" } : { href: url("zip"), name: files.zip, label: "Tải tất cả (zip: mp3 + phụ đề)" };
-    dl.appendChild(wfDownloadTop({ main, others: finalVideo ? others : [] }));
+    const top = document.createElement("div");
+    top.className = "result-actions wf-dl-main";
+    const a = wfLink(main.href, main.label, main.name, "ui-download");
+    a.className = "dl";
+    top.appendChild(a);
+    dl.appendChild(top);
+    if (finalVideo && (wf.edited || files["video-edited"]) && files.video) rows.push(wfFileRow("ui-film", "Video lồng tiếng", "Bản chưa chỉnh sửa", [wfLink(url("video"), "Tải", files.video, "ui-download")]));
+    if (finalVideo && files.zip) rows.push(wfFileRow("ui-package", "Tất cả file", "mp3 và phụ đề nén thành một file .zip", [wfLink(url("zip"), "Tải zip", files.zip, "ui-download")]));
   }
-  const list = document.createElement("div");
-  list.className = "wf-langs";
   for (const l of langs) {
-    const row = document.createElement("div");
-    row.className = "wf-lang";
-    const n = document.createElement("span");
-    n.textContent = l.name;
-    const acts = document.createElement("div");
-    acts.className = "wf-lang-acts";
+    const acts = [];
     if (wf.preview && (l.audioUrl || l.srtUrl)) {
       const pv = document.createElement("button");
       pv.type = "button";
       pv.className = "btn secondary small";
-      pv.textContent = finalVideo ? "Xem trước" : "Nghe thử";
+      pv.append(iconEl("ui-play"), document.createTextNode(finalVideo ? "Xem trước" : "Nghe thử"));
       pv.title = finalVideo ? "Xem video với tiếng và phụ đề của ngôn ngữ này" : "Nghe thử bản lồng tiếng này";
       pv.addEventListener("click", () => wf.preview.preview(l.code));
-      acts.appendChild(pv);
+      acts.push(pv);
     }
-    if (l.audioUrl) acts.appendChild(wfLink(l.audioUrl, "mp3", files[`audio-${l.code}`]));
-    if (l.srtUrl) acts.appendChild(wfLink(l.srtUrl, ".srt", files[`srt-${l.code}`]));
-    row.append(n, acts);
-    list.appendChild(row);
+    if (l.audioUrl) acts.push(wfLink(l.audioUrl, "mp3", files[`audio-${l.code}`]));
+    if (l.srtUrl) acts.push(wfLink(l.srtUrl, ".srt", files[`srt-${l.code}`]));
+    rows.push(wfFileRow("ui-globe", l.name, [l.audioUrl && "giọng đọc", l.srtUrl && "phụ đề"].filter(Boolean).join(" và "), acts));
   }
-  dl.appendChild(list);
+  if (rows.length) {
+    const list = document.createElement("div");
+    list.className = "wf-files";
+    list.append(...rows);
+    dl.appendChild(list);
+  }
   if (st.id) {
+    const foot = document.createElement("div");
+    foot.className = "wf-sec-foot";
     const clean = document.createElement("button");
     clean.type = "button";
-    clean.className = "btn secondary small";
-    clean.textContent = "Xoá file đã tạo";
+    clean.className = "btn secondary small wf-danger";
+    clean.append(iconEl("ui-trash"), document.createTextNode("Xoá file đã tạo"));
     clean.title = "Xoá tác vụ và toàn bộ file mp3, phụ đề, video của quy trình này khỏi máy";
     clean.addEventListener("click", () => wfPurge(st.id));
-    dl.appendChild(clean);
-    box.appendChild(dl);
+    foot.appendChild(clean);
+    dl.appendChild(foot);
+    side.appendChild(dl);
   }
 
   // 3. Chỉnh sửa (chèn logo, xoá chữ gốc...)
   if (st.id && files.video) {
-    const sec = wfSection(wf.edited ? "Chỉnh sửa lại" : "Chỉnh sửa");
+    const sec = wfSection(wf.edited ? "Chỉnh sửa lại" : "Chỉnh sửa", "ui-edit");
     const hint = document.createElement("div");
     hint.className = "hint";
     hint.textContent = "Mở trình chỉnh sửa ngay tại đây để xoá chữ/logo gốc, chèn logo, cắt đoạn, sửa phụ đề... rồi xuất.";
@@ -327,27 +424,32 @@ function renderWfResult() {
       hint.textContent = "Chỉnh sửa ngay bên dưới rồi bấm Xuất. Bản đã chỉnh sửa sẽ thành bản chính ở mục Xem trước và Tải xuống.";
       sec.append(hint, wfEditSlot);
     } else {
+      const cta = document.createElement("div");
+      cta.className = "wf-cta";
       const b = document.createElement("button");
       b.type = "button";
       b.className = "btn";
-      b.textContent = wf.edited ? "Chỉnh sửa lại" : "Chỉnh sửa, xoá chữ/logo...";
+      b.append(iconEl("ui-edit"), document.createTextNode(wf.edited ? "Chỉnh sửa lại" : "Chỉnh sửa, xoá chữ/logo..."));
       b.addEventListener("click", wfOpenEditor);
-      sec.append(hint, b);
+      cta.append(hint, b);
+      sec.appendChild(cta);
     }
-    box.appendChild(sec);
+    side.appendChild(sec);
   }
 
   // 4. Ảnh bìa tiếng Việt (bước cuối của quy trình chuẩn, tự làm bằng nút; video nào cũng đi qua Kho nên có libId)
-  if (st.id && wf.info.libId) box.appendChild(wfThumbSection(wf.info.libId));
+  if (st.id && wf.info.libId) side.appendChild(wfThumbSection(wf.info.libId));
 
   // 5. Tên và mô tả tiếng Việt để sao chép
-  const meta = wfSection("Tên và mô tả để đăng");
+  const meta = wfSection("Tên và mô tả để đăng", "ui-clipboard");
   const vt = wf.info.titleVi || wf.info.title || "";
-  meta.appendChild(wfCopyBlock(`Tên tiếng Việt (${vt.length}/100 ký tự)`, vt));
+  const vtBlock = wfCopyBlock("Tên tiếng Việt", vt, false, `${vt.length}/100 ký tự`);
+  if (vt.length > 100) vtBlock.querySelector(".wf-copy-count").classList.add("over");
+  meta.appendChild(vtBlock);
   if (wf.info.titleVi && wf.info.titleVi !== wf.info.title) meta.appendChild(wfCopyBlock("Tên gốc", wf.info.title));
   meta.appendChild(wfCopyBlock("Tên file", wf.info.base));
   if (wf.info.descVi) meta.appendChild(wfCopyBlock("Mô tả tiếng Việt", wf.info.descVi, true));
-  box.appendChild(meta);
+  side.appendChild(meta);
 }
 
 // Đưa video lồng tiếng sang tab Chỉnh sửa

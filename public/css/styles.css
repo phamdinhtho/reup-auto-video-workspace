@@ -2153,7 +2153,6 @@ body[data-page="flow"] .card {
 
 #wf-steps:not([hidden])::before,
 #sw-steps:not([hidden])::before,
-#wf-result:not(:empty)::before,
 #sw-result:not(:empty)::before {
   display: block;
   margin-bottom: 12px;
@@ -2169,7 +2168,6 @@ body[data-page="flow"] .card {
   color: var(--muted);
 }
 
-#wf-result:not(:empty),
 #sw-result:not(:empty) {
   margin-top: 18px;
   padding: 18px;
@@ -2178,20 +2176,9 @@ body[data-page="flow"] .card {
   background: color-mix(in srgb, var(--primary) 5%, var(--surface));
 }
 
-#wf-result:not(:empty)::before,
 #sw-result:not(:empty)::before {
   content: "Kết quả";
   color: var(--primary);
-}
-
-#wf-result>.wf-sec:first-of-type {
-  margin-top: 16px;
-  padding-top: 0;
-  border-top: 0;
-}
-
-#wf-result .wf-sec>.btn.small {
-  margin-top: 12px;
 }
 
 .wf-sec {
@@ -2325,14 +2312,332 @@ body[data-page="flow"] .card {
   margin-left: auto;
 }
 
-.wf-detect {
-  margin-top: 14px;
-  padding: 9px 13px;
-  border-radius: 12px;
-  background: var(--primary-soft);
-  color: var(--primary-text);
-  font-weight: 650;
+/* ---------- Khung kết quả của Quy trình 1 (renderWfResult): đầu trang tóm tắt, rồi các thẻ ---------- */
+#wf-result:not(:empty) {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-top: 0;
+}
+
+.wf-res-head {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px 18px 16px 21px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.wf-res-head::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: var(--success);
+}
+
+.wf-res-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.wf-res-ico {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--success) 16%, transparent);
+  color: var(--success);
+}
+
+.wf-res-ico .ico {
+  width: 18px;
+  height: 18px;
+}
+
+.wf-res-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.wf-res-title h3 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.wf-res-title p {
+  margin: 2px 0 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wf-res-title p:empty {
+  display: none;
+}
+
+.wf-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 10px;
+}
+
+.wf-fact {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+
+.wf-fact > .ico {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  color: var(--muted);
+}
+
+.wf-fact > div {
+  min-width: 0;
+}
+
+.wf-fact-k {
+  display: block;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+
+.wf-fact-v {
+  display: block;
+  margin-top: 2px;
   font-size: 14px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.wf-fact small {
+  display: block;
+  margin-top: 1px;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.wf-fact[data-tone="warn"] {
+  background: var(--warn-bg);
+}
+
+.wf-fact[data-tone="warn"] > .ico,
+.wf-fact[data-tone="warn"] .wf-fact-k,
+.wf-fact[data-tone="warn"] small {
+  color: var(--warn-text);
+}
+
+.wf-res-head > .wfa-warnline {
+  margin: 0;
+}
+
+.wf-res-body,
+.wf-res-col {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+#wf-result .wf-sec {
+  margin: 0;
+  padding: 16px 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+#wf-result .wf-sec > h4 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+#wf-result .wf-sec > h4 .ico {
+  width: 18px;
+  height: 18px;
+  color: var(--primary);
+}
+
+#wf-result .wf-sec > .hint {
+  margin-top: 0;
+}
+
+@media (min-width: 1100px) {
+  .wf-res-body:has(> .wf-sec-pv) {
+    display: grid;
+    grid-template-columns: minmax(300px, 360px) minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .wf-sec-pv {
+    position: sticky;
+    top: calc(var(--topbar-h) + 12px);
+  }
+}
+
+.wf-dl-main {
+  margin-top: 0;
+}
+
+.wf-dl-main a.dl {
+  gap: 8px;
+}
+
+.wf-dl-main a.dl .ico {
+  width: 18px;
+  height: 18px;
+}
+
+.wf-files {
+  display: flex;
+  flex-direction: column;
+  margin-top: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.wf-file {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+  padding: 10px 12px;
+}
+
+.wf-file + .wf-file {
+  border-top: 1px solid var(--border);
+}
+
+.wf-file-ico {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--muted);
+}
+
+.wf-file-ico .ico {
+  width: 16px;
+  height: 16px;
+}
+
+.wf-file-main {
+  flex: 1;
+  min-width: 120px;
+}
+
+.wf-file-main b {
+  display: block;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.wf-file-main small {
+  display: block;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.wf-file-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.wf-sec-foot {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 12px;
+}
+
+.btn.wf-danger:hover,
+.btn.wf-danger:focus-visible {
+  border-color: var(--error-text);
+  color: var(--error-text);
+}
+
+.wf-cta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+}
+
+.wf-cta .hint {
+  flex: 1;
+  min-width: 220px;
+  margin: 0;
+}
+
+.wf-copy-count {
+  margin-left: 8px;
+  color: var(--muted);
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.wf-copy-count.over {
+  color: var(--error-text);
+}
+
+#wf-result .wf-thumbs {
+  margin: 12px 0;
+}
+
+#wf-result .wf-thumbs figure {
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+
+#wf-result .wf-thumbs figcaption {
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+
+#wf-result .wf-thumbs figure[data-kind="vi"] {
+  border-color: color-mix(in srgb, var(--primary) 55%, var(--border));
+}
+
+#wf-result .wf-thumbs figure[data-kind="vi"] figcaption {
+  color: var(--primary-text);
 }
 
 .wf-hist {
@@ -8779,46 +9084,12 @@ body[data-page="flow"] .wf-center { align-self: start; position: sticky; top: 16
 }
 
 .wf-thumbs {
-  grid-template-columns: repeat(auto-fit, minmax(180px, 320px));
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
 }
 
 .wf-thumbs img {
   max-height: 360px;
   object-fit: contain;
-}
-
-@media (min-width: 1100px) {
-  body[data-page="flow"] #wf-result:where(:has(> .wf-sec > .wf-pv2)) {
-    display: grid;
-    grid-template-columns: minmax(260px, 360px) minmax(0, 1fr);
-    column-gap: 24px;
-    align-items: start;
-  }
-
-  body[data-page="flow"] #wf-result:where(:has(> .wf-sec > .wf-pv2)) > * {
-    grid-column: 1 / -1;
-    min-width: 0;
-  }
-
-  body[data-page="flow"] #wf-result:where(:has(> .wf-sec > .wf-pv2)) > .wf-sec {
-    grid-column: 2;
-  }
-
-  body[data-page="flow"] #wf-result > .wf-sec:has(> .wf-pv2) {
-    grid-column: 1;
-    grid-row: span 8;
-    position: sticky;
-    top: 16px;
-    margin-top: 16px;
-    padding-top: 0;
-    border-top: 0;
-  }
-
-  body[data-page="flow"] #wf-result > .wf-sec:has(> .wf-pv2) + .wf-sec {
-    margin-top: 16px;
-    padding-top: 0;
-    border-top: 0;
-  }
 }
 
 /* Tiến trình: cây bước con (core.js: wfSubNote). Bước chính → ngôn ngữ → giai đoạn nhỏ, dùng div để khỏi dính các luật `.wf-steps li` */

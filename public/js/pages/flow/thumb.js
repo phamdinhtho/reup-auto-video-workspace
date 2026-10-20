@@ -9,7 +9,7 @@ function wfThumbRefreshStrip() {
 }
 
 function wfThumbSection(id) {
-  const sec = wfSection("Ảnh bìa tiếng Việt");
+  const sec = wfSection("Ảnh bìa tiếng Việt", "ui-image");
   const hint = document.createElement("div");
   hint.className = "hint";
   hint.textContent = "Bước tiếp theo sau khi lồng tiếng: đọc chữ Trung lớn trên ảnh bìa của video gốc, dịch và vẽ lại bằng tiếng Việt (khoảng 10 đến 20 giây). Ảnh gốc được giữ nguyên.";
@@ -76,8 +76,9 @@ function wfThumbSection(id) {
     }
   }
 
-  const figure = (caption, src, fileName) => {
+  const figure = (caption, src, fileName, kind) => {
     const f = document.createElement("figure");
+    f.dataset.kind = kind;
     const img = document.createElement("img");
     img.alt = caption;
     img.loading = "lazy";
@@ -99,17 +100,18 @@ function wfThumbSection(id) {
     cp.appendChild(iconEl("ui-copy"));
     cp.addEventListener("click", () => copyImage(src, cp));
     bar.append(dl, cp);
-    f.append(img, c, bar);
+    f.append(c, img, bar);
     return f;
   };
   function paint() {
     const hasCover = !!(item && item.has_thumb);
     const has = !!(item && item.has_thumb_vi);
     pics.textContent = "";
-    if (hasCover) pics.appendChild(figure("Ảnh gốc", `/api/library/${enc}/thumb`, `${baseName()}-goc`));
-    if (has) pics.appendChild(figure("Ảnh tiếng Việt", `/api/library/${enc}/thumb?lang=vi&t=${Date.now()}`, `${baseName()}-vi`));
+    if (hasCover) pics.appendChild(figure("Ảnh gốc", `/api/library/${enc}/thumb`, `${baseName()}-goc`, "orig"));
+    if (has) pics.appendChild(figure("Ảnh tiếng Việt", `/api/library/${enc}/thumb?lang=vi&t=${Date.now()}`, `${baseName()}-vi`, "vi"));
     pics.hidden = !pics.childElementCount;
     make.disabled = busy || !hasCover;
+    make.className = has ? "btn secondary" : "btn";           // đã có ảnh thì nút làm lại chỉ là phụ
     setBtnText(make, busy ? "Đang đọc và thay chữ..." : has ? "Làm lại ảnh bìa" : "Tạo ảnh bìa tiếng Việt");
     if (busy) return;
     if (!item) wfStep(WF_THUMB_STEP, "pending", "");
