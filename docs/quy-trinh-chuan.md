@@ -65,6 +65,14 @@ với quy trình đã xử lý video đó), trạng thái từng bước, thông
 (có hỏi xác nhận; không hiện khi video đang chạy). Thành phẩm và video chưa qua quy trình nào thì không hiện mục này.
 Danh sách lấy hết từ backend nên thêm công đoạn mới ở `pipeline.py` là tự hiện, không sửa giao diện.
 
+Tab **Quy trình** chạy lại ngay, không chờ quy trình theo lịch: bấm một bước ở dải công đoạn phía trên, hoặc icon ↻ ở bước
+tương ứng trong danh sách **Tiến trình** (hiện khi không có video nào đang chạy). Giao diện hỏi xác nhận (liệt kê các bước sẽ
+bị làm lại, tính theo `needs` nên chạy lại "Dịch" kéo theo Lồng tiếng, Dựng video... còn "Ảnh bìa" chỉ phụ thuộc "Tải về" thì
+giữ nguyên), gọi `POST …/stages/{key}/rerun` rồi chạy video đó ngay bằng đúng đường của nút Chạy, với tuỳ chọn đang chọn ở
+form; các bước trước được dùng lại (lời gốc, bản dịch, tiếng đã đọc). Chỉ các bước nút Chạy tự làm (`WF_RERUN_KEYS`: lời gốc,
+giọng nam/nữ, dịch, lồng tiếng, dựng video, chỉnh sửa, kiểm tra) bấm được; Ảnh bìa làm bằng nút riêng sau khi xong, Gửi Studio ở
+trang Kho hoặc quy trình theo lịch, Tải về không có gì để chạy lại.
+
 ## Chạy tay và chạy theo lịch là một đường
 
 Nút chạy tay ở tab **Quy trình** và khung **Lồng tiếng** ở trang **Tải video** không còn tự quyết định gì: chúng chỉ

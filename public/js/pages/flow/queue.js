@@ -245,12 +245,13 @@ function wfqRender() {
   }
   $("wfq-pick").disabled = $("wfq-clear").disabled = wf.busy;
   wfSyncRunLabel();
+  wfSyncStepRerun();
   wfPipelineRefresh();
 }
 
 // Dải công đoạn trên đầu trang: theo dõi video đang chạy, không có thì video đã tick đầu tiên, rồi video mới nhất của Kho.
 // Công đoạn lấy từ server (quy trình chuẩn); chỉ hỏi lại khi đổi video/dấu quy trình, hoặc mỗi lần đọc Kho khi đang chạy.
-const wfPipe = { sig: "", seq: 0 };
+const wfPipe = { sig: "", seq: 0, stages: null };
 async function wfPipelineRefresh() {
   const box = $("wf-pipeline");
   const note = $("wf-pipe-focus");
@@ -261,6 +262,7 @@ async function wfPipelineRefresh() {
   const item = running || picked || last || wfq.items[0];
   if (!item) {
     wfPipe.sig = "";
+    wfPipe.stages = null;
     renderPipelineStrip(box, null);
     note.textContent = "Chọn một video trong Kho để xem các công đoạn của nó.";
     return;
@@ -276,7 +278,73 @@ async function wfPipelineRefresh() {
     const d = await jsonOrEmpty(res);
     if (res.ok) stages = d.stages;
   } catch {}
-  if (seq === wfPipe.seq) renderPipelineStrip(box, stages);
+  if (seq !== wfPipe.seq) return;
+  wfPipe.stages = stages;
+  // Video đang chạy thì không bấm được (server từ chối rerun khi video đang trong quy trình)
+  renderPipelineStrip(box, stages, running ? null : { pick: (s) => wfRerunFrom(item, s), canPick: (s) => WF_RERUN_KEYS.includes(s.key) });
+}
+
+// Bước mà nút Chạy của tab này tự làm (xem `process_now` ở backend). Ảnh bìa làm bằng nút riêng sau khi xong, gửi Studio ở trang Kho
+// hoặc quy trình theo lịch; Tải về không có gì để chạy lại.
+const WF_RERUN_KEYS = ["transcript", "gender", "translate", "voice", "render", "edit", "qc"];
+
+// Bấm một bước ở dải công đoạn: chạy lại video từ bước đó. Server xoá kết quả của bước và mọi bước phụ thuộc vào nó (lời gốc,
+// bản dịch, tiếng đã đọc) rồi giữ nguyên các bước trước, nên chạy lại ngay sau đó chỉ làm phần bị xoá, với tuỳ chọn đang chọn ở form.
+async function wfRerunFrom(item, stage) {
+  if (wf.busy) return toast("Đang có quy trình chạy, hãy chờ xong hoặc huỷ trước");
+  if (wfqState(item) === "running") return toast("Video này đang trong quy trình, hãy tạm dừng hoặc huỷ trước");
+  if (![...$("wf-langs").querySelectorAll("input:checked")].length) return setWfError("Hãy chọn ít nhất một ngôn ngữ.");
+  const later = pipeAfter(wfPipe.stages, stage.key).filter((s) => s.state !== "off");
+  const manual = later.filter((s) => !WF_RERUN_KEYS.includes(s.key));
+  const redo = later.filter((s) => WF_RERUN_KEYS.includes(s.key));
+  let msg = `Chạy lại video "${item.title || "(Không có tiêu đề)"}" từ bước "${pipeName(stage)}". Kết quả của bước này${redo.length ? ` và các bước sau (${redo.map(pipeName).join(", ")})` : ""} sẽ bị xoá và làm lại, các bước trước được giữ và dùng lại. Chạy ngay với tuỳ chọn đang chọn ở form.`;
+  if (manual.length) msg += ` ${manual.map(pipeName).join(", ")} không tự chạy ở đây, làm lại bằng nút riêng.`;
+  if (!(await confirmDialog(msg, { title: "Chạy lại từ bước này?", ok: "Chạy lại", danger: true }))) return;
+  try {
+    const res = await fetch(`/api/library/${encodeURIComponent(item.id)}/stages/${encodeURIComponent(stage.key)}/rerun`, { method: "POST" });
+    const d = await jsonOrEmpty(res);
+    if (!res.ok) throw new Error(typeof d.detail === "string" ? d.detail : "Không đặt lại được");
+  } catch (e) {
+    return toast(e.message || "Không đặt lại được");
+  }
+  wfPipe.sig = "";                                  // dải công đoạn đọc lại ngay: các bước bị xoá về "Chờ xử lý"
+  const detail = await libraryDetail(item.id);      // chi tiết có mô tả (danh sách Kho không gửi); null nếu mục đã mất
+  if (!detail) return toast("Video không còn trong Kho");
+  const r = await wfRunOne({ lib: detail, quiet: true });
+  if (r && r.ok && window.autoreupNotify) autoreupNotify("✅ Chạy lại xong", item.title || "", false);
+}
+
+// Icon chạy lại ở từng bước của danh sách Tiến trình (#wf-steps), cùng việc với bấm bước ở dải công đoạn: bước hiện nằm trong
+// công đoạn nào của quy trình chuẩn. Dịch tên/mô tả đi cùng công đoạn dịch; lưu Kho, duyệt, hoàn thành, ảnh bìa không có icon.
+const WF_STEP_RERUN = {
+  [WF_STEP.TRANSCRIPT]: "transcript", [WF_STEP.LANG]: "transcript", [WF_STEP.META]: "translate", [WF_STEP.TRANSLATE]: "translate",
+  [WF_STEP.VOICE]: "voice", [WF_STEP.RENDER]: "render", [WF_STEP.QC]: "qc",
+};
+
+// Tạo icon (một lần) và hiện/ẩn theo trạng thái: chỉ hiện khi không có quy trình nào đang chạy và có video vừa chạy để chạy lại
+function wfSyncStepRerun() {
+  const lis = $("wf-steps").children;
+  const item = wfq.focus ? wfqById(wfq.focus) : null;
+  const usable = !!item && !wf.busy && wfqState(item) !== "running";
+  for (const [idx, key] of Object.entries(WF_STEP_RERUN)) {
+    const li = lis[idx];
+    if (!li) continue;
+    let b = li.querySelector(".wf-rerun");
+    if (!b) {
+      b = document.createElement("button");
+      b.type = "button";
+      b.className = "wf-rerun";
+      b.title = "Chạy lại từ bước này";
+      b.setAttribute("aria-label", b.title);
+      b.appendChild(iconEl("ui-refresh"));
+      b.addEventListener("click", () => {
+        const cur = wfq.focus ? wfqById(wfq.focus) : null;
+        if (cur) wfRerunFrom(cur, { key });
+      });
+      li.appendChild(b);
+    }
+    b.hidden = !usable;
+  }
 }
 
 // Đọc lại Kho (dấu quy trình do server giữ). Còn video đang chạy thì tự đọc lại sau vài giây để dấu luôn mới.

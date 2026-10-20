@@ -9,8 +9,21 @@ const PIPE_SHORT = {
 };
 const PIPE_STATE_TEXT = { done: "Hoàn thành", running: "Đang xử lý", pending: "Chờ xử lý", failed: "Lỗi", stale: "Cần làm lại", off: "Không dùng" };
 
-// Dựng dải vào <ol class="pipe">; không có `stages` thì hiện đủ các bước ở trạng thái chờ
-function renderPipelineStrip(box, stages) {
+const pipeName = (s) => (PIPE_SHORT[s.key] || [s.label])[0];
+
+// Các bước phụ thuộc vào `key` (trực tiếp hay gián tiếp, không gồm chính nó), theo thứ tự chạy; tính theo `needs` server trả về
+function pipeAfter(stages, key) {
+  const hit = new Set([key]);
+  const out = [];
+  for (const s of stages || []) {
+    if (s.key !== key && (s.needs || []).some((n) => hit.has(n))) { hit.add(s.key); out.push(s); }
+  }
+  return out;
+}
+
+// Dựng dải vào <ol class="pipe">; không có `stages` thì hiện đủ các bước ở trạng thái chờ.
+// opts.pick(bước) làm các bước bấm được (opts.canPick(bước) chọn bước nào, mặc định mọi bước đang áp dụng)
+function renderPipelineStrip(box, stages, opts) {
   box.textContent = "";
   // "gender" chỉ có khi bật tự nhận dạng giọng nam/nữ nên không nằm trong dải mặc định
   const list = stages || Object.keys(PIPE_SHORT).filter((key) => key !== "gender").map((key) => ({ key, label: PIPE_SHORT[key][0], state: "pending" }));
@@ -30,6 +43,16 @@ function renderPipelineStrip(box, stages) {
     small.textContent = PIPE_STATE_TEXT[s.state] || s.state;
     t.append(b, small);
     li.title = s.label + (s.error ? ": " + s.error : "");
+    if (opts && opts.pick && s.state !== "off" && (!opts.canPick || opts.canPick(s))) {
+      li.classList.add("pipe-step-act");
+      li.tabIndex = 0;
+      li.setAttribute("role", "button");
+      li.title += " · Bấm để chạy lại từ bước này";
+      li.addEventListener("click", () => opts.pick(s));
+      li.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); opts.pick(s); }
+      });
+    }
     li.append(badge, t);
     box.appendChild(li);
   });

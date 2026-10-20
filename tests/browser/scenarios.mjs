@@ -691,4 +691,70 @@ const logPage = {
         return { copied: copied.split(String.fromCharCode(10))[0], hasErrors: copied.includes('lỗi gần nhất'), noPath: !copied.includes(':' + String.fromCharCode(92)), toast: document.getElementById('toast').textContent };`)],
   ],
 };
-export default { schedule, scheduleSave, flow, flowRun, downloadDub, flowSwap, edit, library, settingsDialog, activity, logPage };
+// ---- Trang Quy trình 1 (pages/flow/queue.js): bấm một bước ở dải công đoạn để chạy lại từ bước đó. Dải bấm được chỉ ở các bước
+// mà nút Chạy tự làm; bấm thì hỏi xác nhận, POST .../stages/{key}/rerun (server xoá bước đó và các bước phụ thuộc) rồi chạy ngay.
+// fetch, confirmDialog, toast, wfRunOne được thay bằng bản giả để ghi lại thứ tự gọi.
+const RERUNH = `
+if (!window.__rerunStub) {
+  window.__rerunStub = true; window.__log = []; window.__rerunStatus = 200;
+  const real = window.fetch.bind(window);
+  window.fetch = async (url, opts = {}) => {
+    const u = String(url), m = (opts.method || 'GET').toUpperCase();
+    if (/\\/stages\\/[a-z]+\\/rerun$/.test(u) && m === 'POST') {
+      window.__log.push(m + ' ' + u);
+      return new Response(JSON.stringify(window.__rerunStatus === 200 ? { ok: true } : { detail: 'Video đang trong quy trình' }), { status: window.__rerunStatus, headers: { 'Content-Type': 'application/json' } });
+    }
+    return real(url, opts);
+  };
+  window.confirmDialog = async (msg) => { window.__log.push('confirm: ' + msg); return window.__confirm !== false; };
+  window.toast = (m) => { window.__log.push('toast: ' + m); };
+  window.wfRunOne = async (src) => { window.__log.push('run ' + src.lib.id + ' quiet=' + src.quiet); return { ok: true }; };
+}
+const STAGES = [
+  { key: 'download', label: 'Tải về Kho', state: 'done', needs: [] },
+  { key: 'transcript', label: 'Lời gốc', state: 'done', needs: ['download'] },
+  { key: 'translate', label: 'Dịch', state: 'done', needs: ['transcript'] },
+  { key: 'voice', label: 'Lồng tiếng', state: 'done', needs: ['translate'] },
+  { key: 'render', label: 'Dựng video', state: 'done', needs: ['voice'] },
+  { key: 'edit', label: 'Chỉnh sửa', state: 'off', needs: ['render', 'download'] },
+  { key: 'cover', label: 'Ảnh bìa', state: 'pending', needs: ['download'] },
+  { key: 'publish', label: 'Gửi Studio', state: 'pending', needs: ['render', 'edit', 'cover'] },
+];
+const log = () => window.__log.splice(0);
+const keys = (list) => list.map((s) => s.key);
+`;
+const rerunRun = (body) => run(`${RERUNH} ${body}`);
+
+const flowRerun = {
+  page: "flow",
+  steps: [
+    ["after-follows-dependencies", rerunRun(`return { fromTranscript: keys(pipeAfter(STAGES, 'transcript')), fromRender: keys(pipeAfter(STAGES, 'render')),
+        fromCover: keys(pipeAfter(STAGES, 'cover')), fromDownload: keys(pipeAfter(STAGES, 'download')), none: pipeAfter(null, 'x').length };`)],
+    ["strip-only-clickable-when-asked", rerunRun(`const plain = document.createElement('ol'); renderPipelineStrip(plain, STAGES);
+        const ol = document.createElement('ol'); const picked = [];
+        renderPipelineStrip(ol, STAGES, { pick: (s) => picked.push(s.key), canPick: (s) => WF_RERUN_KEYS.includes(s.key) });
+        const acts = [...ol.children].map((li) => li.classList.contains('pipe-step-act') ? li.getAttribute('role') + ':' + li.tabIndex : '-');
+        ol.children[2].click(); ol.children[3].dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+        ol.children[0].click();
+        return { plain: plain.querySelectorAll('.pipe-step-act').length, acts, picked, title: ol.children[2].title };`)],
+    ["rerun-confirms-resets-then-runs", rerunRun(`wfPipe.stages = STAGES; const item = { id: 'it01', title: 'Video A' };
+        await wfRerunFrom(item, STAGES[2]); return log();`)],
+    ["rerun-cancelled-at-confirm", rerunRun(`wfPipe.stages = STAGES; window.__confirm = false;
+        await wfRerunFrom({ id: 'it01', title: 'Video A' }, STAGES[3]); window.__confirm = true; return log();`)],
+    ["rerun-refused-by-server", rerunRun(`wfPipe.stages = STAGES; window.__rerunStatus = 409;
+        await wfRerunFrom({ id: 'it01', title: 'Video A' }, STAGES[3]); window.__rerunStatus = 200; return log();`)],
+    ["rerun-refused-while-busy", rerunRun(`wfPipe.stages = STAGES; wf.busy = true;
+        await wfRerunFrom({ id: 'it01', title: 'Video A' }, STAGES[3]); wf.busy = false; return log();`)],
+    ["progress-step-icons", rerunRun(`wfPipe.stages = STAGES; wfq.items = [{ id: 'it01', title: 'Video A', flow: null }]; wfq.focus = 'it01'; $('wf-steps').hidden = false;
+        const shown = () => [...$('wf-steps').children].map((li) => { const b = li.querySelector('.wf-rerun'); return b ? (b.hidden ? 'hidden' : 'shown') : '-'; }).join(',');
+        wfSyncStepRerun(); const idle = shown();
+        wf.busy = true; wfSyncStepRerun(); const busy = shown(); wf.busy = false;
+        wfq.focus = ''; wfSyncStepRerun(); const noVideo = shown();
+        wfq.focus = 'it01'; wfSyncStepRerun();
+        $('wf-steps').children[WF_STEP.VOICE].querySelector('.wf-rerun').click(); await wait(300);
+        return { idle, busy, noVideo, title: $('wf-steps').children[WF_STEP.VOICE].querySelector('.wf-rerun').title, log: log() };`)],
+    ["rerun-refused-for-running-item", rerunRun(`wfPipe.stages = STAGES;
+        await wfRerunFrom({ id: 'it01', title: 'Video A', flow: { status: 'running' } }, STAGES[3]); return log();`)],
+  ],
+};
+export default { schedule, scheduleSave, flow, flowRun, flowRerun, downloadDub, flowSwap, edit, library, settingsDialog, activity, logPage };

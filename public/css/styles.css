@@ -8564,3 +8564,49 @@ body[data-page="flow"] .wf-center { align-self: start; position: sticky; top: 16
 .set-acc .ai-more {
   margin: 0;
 }
+
+/* Dải công đoạn ở tab Quy trình: bước bấm được để chạy lại từ bước đó */
+.pipe-step-act {
+  cursor: pointer;
+}
+
+.pipe-step-act:hover {
+  border-color: var(--primary);
+}
+
+.pipe-step-act:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+/* Icon chạy lại ở từng bước của danh sách Tiến trình */
+.wf-rerun {
+  flex: none;
+  align-self: flex-start;
+  width: 26px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.wf-rerun[hidden] {
+  display: none;
+}
+
+.wf-rerun:hover,
+.wf-rerun:focus-visible {
+  border-color: var(--primary);
+  color: var(--primary-text);
+}
+
+.wf-rerun .ico {
+  width: 14px;
+  height: 14px;
+}
