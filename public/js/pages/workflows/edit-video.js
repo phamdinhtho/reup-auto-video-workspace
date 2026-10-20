@@ -115,6 +115,21 @@ function waEditOrigVideo(ctx) {
   };
   render.input.addEventListener("change", syncHard);
   for (const el of [hasHard.input, cover.input, burn2.input]) el.addEventListener("change", syncHard);
+  // Bật "Video gốc đã có phụ đề in trên hình" thì che phụ đề gốc và in phụ đề mới bật theo (tắt từng cái vẫn được); bỏ tick lại thì
+  // trả về như cũ những cái do việc bật tự đặt mà bạn chưa đụng tới. Cờ chỉ đặt SAU khi phát sự kiện vì chính sự kiện đó xoá cờ.
+  const auto = { cover: false, burn: false };
+  hasHard.input.addEventListener("change", () => {
+    const on = hasHard.input.checked;
+    for (const [key, t] of [["cover", cover.input], ["burn", burn2.input]]) {
+      if ((on && !t.checked && !t.disabled) || (!on && auto[key])) {
+        t.checked = on;
+        t.dispatchEvent(new Event("change"));
+        auto[key] = on;
+      }
+    }
+  });
+  cover.input.addEventListener("change", () => { auto.cover = false; });
+  burn2.input.addEventListener("change", () => { auto.burn = false; });
   syncHard();
   const hardSub = waGate(hasHard, waField("Phụ đề trên hình là tiếng gì", hardLangSel), cover.el, coverSub, burn2.el, hardNote);
   const secSrcVideo = add(waSection("Video gốc", false, () =>

@@ -160,6 +160,18 @@ function wfSyncHardSub() {
     : "";
 }
 for (const id of ["wf-hardsub", "wf-cover", "wf-cover-h", "wf-cover-y"]) $(id).addEventListener("input", wfSyncHardSub);
+// Bật "Video gốc đã có phụ đề in trên hình" thì che phụ đề gốc và in phụ đề tiếng Việt mới bật theo (tắt từng cái vẫn được);
+// bỏ tick lại thì trả về như cũ những cái do việc bật tự đặt mà bạn chưa đụng tới
+const wfHardAuto = { cover: false, burn: false };
+$("wf-hardsub").addEventListener("change", () => {
+  const on = $("wf-hardsub").checked;
+  for (const [key, box] of [["cover", $("wf-cover")], ["burn", $("wf-burn")]]) {
+    if (on && !box.checked && !box.disabled) { box.checked = true; wfHardAuto[key] = true; }
+    else if (!on && wfHardAuto[key]) { box.checked = false; wfHardAuto[key] = false; }
+  }
+  wfSyncHardSub();
+});
+for (const [key, id] of [["cover", "wf-cover"], ["burn", "wf-burn"], ["burn", "wf-hs-burn"]]) $(id).addEventListener("change", () => { wfHardAuto[key] = false; });
 $("wf-hs-burn").addEventListener("change", () => { $("wf-burn").checked = $("wf-hs-burn").checked; wfSyncHardSub(); });
 $("wf-burn").addEventListener("change", wfSyncHardSub);
 $("wf-render").addEventListener("change", wfSyncHardSub);
