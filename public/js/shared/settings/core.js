@@ -4,7 +4,7 @@
 const SETTINGS_KEY = "clipnest-settings";
 // voiceBy = giọng đã chọn theo giới tính rồi ngôn ngữ ({Female: {vi: "vieneu:Trúc Ly"}, Male: {...}}); bỏ trống thì dùng giọng mặc định của server.
 // voices là kiểu cũ (một giọng cho cả nữ lẫn nam), tự chuyển sang voiceBy khi danh sách giọng được tải (migrateLegacyVoices).
-const SETTINGS_DEFAULT = { gender: "Male", autoGender: true, rate: 15, voices: {}, voiceBy: { Female: {}, Male: {} }, langs: ["vi", "en", "es", "pt", "id", "fr", "ar", "hi", "th"], render: true, burn: false, srt: true, fbSrt: false, genre: "", styleNote: "", musicVol: 0.25, origVol: 0, duck: true, review: false,
+const SETTINGS_DEFAULT = { gender: "Male", autoGender: true, rate: 15, voices: {}, voiceBy: { Female: {}, Male: {} }, langs: ["vi", "en", "es", "pt", "id", "fr", "ar", "hi", "th"], render: true, burn: false, srt: true, fbSrt: false, genre: "", styleNote: "", musicVol: 0.25, origVol: 0.2, duck: true, review: false,
   subStyle: { font: "Arial", size: 5.5, color: "#FFFFFF", outlineColor: "#000000", outline: 2, box: false, boxColor: "#000000", boxOpacity: 0.6, bold: true, position: "bottom", margin: 6 } };
 const SUB_FONTS = ["Arial", "Arial Black", "Verdana", "Tahoma", "Georgia", "Times New Roman", "Trebuchet MS"];   // khớp FONT_FILES ở backend/services/phu_de/dot_phu_de.py
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
@@ -20,7 +20,12 @@ function cleanVoiceBy(src) {
 function loadSettings() {
   let o = {};
   try { o = JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {}; } catch {}
-  return cleanSettings(o);
+  // 20/10/2026: tiếng gốc nhỏ phía sau giọng lồng bật mặc định (20%, tự hạ khi có giọng). Cài đặt đã lưu từ trước mang mặc định cũ (0 = tắt)
+  // nên được đưa về mặc định mới đúng một lần (đánh dấu bedV); ai đã chọn mức khác 0 thì giữ nguyên, lần sau chọn tắt thì được giữ.
+  if (o.bedV !== 2 && !(o.origVol > 0)) o.origVol = SETTINGS_DEFAULT.origVol;
+  const s = cleanSettings(o);
+  s.bedV = 2;
+  return s;
 }
 // Đưa một đối tượng bất kỳ (localStorage, mẫu cấu hình đã lưu) về cài đặt hợp lệ: giá trị lạ bị bỏ, thiếu thì lấy mặc định
 function cleanSettings(o) {
