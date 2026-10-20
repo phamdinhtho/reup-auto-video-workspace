@@ -7,12 +7,14 @@
   const trigger = document.createElement("button");
   trigger.id = "wfq-open";
   trigger.type = "button";
-  trigger.className = "btn secondary wfq-open";
+  trigger.className = "btn lg secondary wfq-open";
   trigger.setAttribute("aria-haspopup", "dialog");
   const label = document.createElement("span");
   label.className = "wfq-open-t";
   trigger.append(iconEl("ui-archive"), label);
-  panel.before(trigger);
+  // Đặt ngay cạnh nút Chạy trên thanh chạy dính đáy: chọn video và chạy cùng một chỗ, luôn thấy khi cuộn
+  const runBtns = document.querySelector(".wf-runbar-btns");
+  if (runBtns) runBtns.prepend(trigger); else panel.before(trigger);
 
   const dlg = document.createElement("dialog");
   dlg.id = "wfq-dlg";
@@ -38,7 +40,7 @@
 
   function sync() {
     const n = wfq.selected.size;
-    label.textContent = n ? `Đã chọn ${n} video từ Kho (tổng ${wfq.items.length})` : `Chọn video từ Kho (${wfq.items.length})`;
+    label.textContent = n ? `Đã chọn ${n}/${wfq.items.length} video` : `Chọn video từ Kho (${wfq.items.length})`;
     trigger.hidden = !wfq.items.length;
     trigger.classList.toggle("has-pick", n > 0);
     showPick();
