@@ -8540,9 +8540,6 @@ body[data-page="flow"] .wf-center { align-self: start; position: sticky; top: 16
 @media (max-width: 560px) { .wf-pv-card { grid-template-columns: minmax(0, 1fr); } .wf-pv-thumb { width: 100%; } }
 
 /* Quy trình: kiểm tra kết nối bắt buộc DeepSeek, Gemini, Meta AI (pages/flow/preflight.js) */
-.wf-preflight:not([hidden]) { margin: 0; padding: 16px 18px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); }
-.wf-preflight:not([hidden])::before { content: "Kiểm tra kết nối công cụ AI"; display: block; margin-bottom: 12px; font-size: 12px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
-.wf-preflight li[data-state="pending"] small { color: var(--muted); }
 
 /* Hộp Cài đặt: các mục thu gọn (dùng lại kiểu .wf-acc), mỗi lúc mở một mục, dòng tóm tắt hiện giá trị đang chọn */
 .set-head + .set-acc {
@@ -8822,4 +8819,195 @@ body[data-page="flow"] .wf-center { align-self: start; position: sticky; top: 16
     padding-top: 0;
     border-top: 0;
   }
+}
+
+/* Tiến trình: cây bước con (core.js: wfSubNote). Bước chính → ngôn ngữ → giai đoạn nhỏ, dùng div để khỏi dính các luật `.wf-steps li` */
+.wf-subs {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+  padding-left: 12px;
+  border-left: 2px solid var(--border);
+}
+
+.wf-subs-in {
+  gap: 4px;
+  margin-top: 4px;
+  padding-left: 10px;
+  border-left-width: 1px;
+}
+
+.wf-sub-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.wf-sub-head b {
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.wf-sub-phase {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.wf-sub-t {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.wf-sub-dot {
+  position: relative;
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 2px solid var(--border-strong);
+  background: var(--surface);
+}
+
+.wf-sub-lang[data-state="run"] > .wf-sub-head .wf-sub-dot,
+.wf-sub-phase[data-state="run"] .wf-sub-dot {
+  border-color: var(--primary);
+  border-top-color: transparent;
+  animation: wf-spin .8s linear infinite;
+}
+
+.wf-sub-lang[data-state="done"] > .wf-sub-head .wf-sub-dot,
+.wf-sub-phase[data-state="done"] .wf-sub-dot {
+  border-color: var(--success);
+  background: var(--success);
+}
+
+.wf-sub-lang[data-state="error"] > .wf-sub-head .wf-sub-dot,
+.wf-sub-phase[data-state="error"] .wf-sub-dot {
+  border-color: var(--error-text);
+  background: var(--error-text);
+}
+
+.wf-sub-phase[data-state="run"] {
+  color: var(--text);
+}
+
+.wf-sub-phase[data-state="error"] {
+  color: var(--error-text);
+}
+
+.wf-sub-bar {
+  flex: 1 1 80px;
+  min-width: 60px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.wf-sub-bar > i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--p-accent);
+  transition: width .5s ease;
+}
+
+/* Kiểm tra kết nối công cụ AI đứng cạnh Tiến trình (không trải hết hàng, để Tiến trình khỏi lẻ loi bên trái) */
+@media (min-width: 981px) {
+  body[data-page="flow"] .wf-center {
+    grid-auto-flow: row dense;
+  }
+
+  body[data-page="flow"] .wf-center:has(> #wf-steps:not([hidden])) > #wf-preflight:not([hidden]) {
+    grid-column: 2;
+  }
+
+  body[data-page="flow"] .wf-center > #wf-steps {
+    grid-row: span 3;
+  }
+}
+
+.wf-sub-phase {
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1fr);
+  align-items: start;
+  gap: 3px 8px;
+}
+
+.wf-sub-phase > .wf-sub-dot {
+  margin-top: 4px;
+}
+
+.wf-sub-phase > .wf-sub-bar {
+  grid-column: 2;
+  min-width: 0;
+}
+
+/* Quy trình: kiểm tra kết nối công cụ AI chỉ là một hàng ba biểu tượng (xanh = kết nối tốt, đỏ = lỗi và hộp thoại nói rõ vì sao) */
+.wf-preflight:not([hidden]) {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.wf-preflight li {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.wf-preflight li b {
+  font-weight: 650;
+}
+
+.wf-preflight .ico {
+  width: 15px;
+  height: 15px;
+}
+
+.wf-preflight .pf-st {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--border-strong);
+}
+
+.wf-preflight li[data-state="run"] .pf-st {
+  background: transparent;
+  border: 2px solid var(--primary);
+  border-top-color: transparent;
+  animation: wf-spin .8s linear infinite;
+}
+
+.wf-preflight li[data-state="done"] {
+  border-color: color-mix(in srgb, var(--success) 55%, transparent);
+  color: var(--success);
+}
+
+.wf-preflight li[data-state="done"] .pf-st {
+  background: var(--success);
+}
+
+.wf-preflight li[data-state="error"] {
+  border-color: color-mix(in srgb, var(--error-text) 60%, transparent);
+  color: var(--error-text);
+}
+
+.wf-preflight li[data-state="error"] .pf-st {
+  background: var(--error-text);
 }

@@ -181,6 +181,112 @@ function wfDubIndex(text) {
   return null;
 }
 
+// Bước con: mỗi bước chính hiện thêm cây con dựng từ chữ tiến độ server gửi về (không cần server đổi gì):
+// bước → ngôn ngữ (cấp 2, khi chạy nhiều ngôn ngữ song song) → giai đoạn nhỏ như "đang dịch nháp 120/334 dòng" (cấp 3, có thanh nhỏ khi có n/N).
+// Giai đoạn mới xuất hiện thì giai đoạn trước đánh dấu xong. Chữ chỉ gán bằng textContent.
+const wfSubs = {};   // {chỉ số bước: [{name, state, phases: [{key, text, state, frac}]}]}; name = null khi không có ngôn ngữ
+
+const wfSubKey = (t) => String(t || "").replace(/\d+\s*\/\s*\d+/g, "").replace(/\d+(?:[.,]\d+)?%?/g, "").replace(/\s+/g, " ").trim();
+
+function wfSubNote(i, name, text) {
+  const t = stripPct(text);
+  if (!t) return;
+  const list = wfSubs[i] || (wfSubs[i] = []);
+  let g = list.find((x) => x.name === name);
+  if (!g) { g = { name, state: "run", phases: [] }; list.push(g); }
+  g.state = "run";
+  const key = wfSubKey(t);
+  const last = g.phases[g.phases.length - 1];
+  const m = /(\d+)\s*\/\s*(\d+)/.exec(t);
+  const frac = m && +m[2] > 0 ? Math.min(1, +m[1] / +m[2]) : null;
+  if (last && last.key === key) { last.text = t; last.frac = frac; last.state = "run"; }
+  else {
+    if (last) last.state = "done";
+    g.phases.push({ key, text: t, state: "run", frac });
+  }
+  wfSubsPaint(i);
+}
+
+// Đổi trạng thái mọi nhóm/giai đoạn đang chạy của một bước (xong hoặc lỗi), giữ danh sách để xem lại
+function wfSubsSettle(i, state) {
+  const list = wfSubs[i];
+  if (!list) return;
+  for (const g of list) {
+    if (g.state === "run") g.state = state;
+    for (const p of g.phases) if (p.state === "run") p.state = state;
+  }
+  wfSubsPaint(i);
+}
+
+function wfSubsClear(i) {
+  if (!wfSubs[i]) return;
+  delete wfSubs[i];
+  const li = $("wf-steps").children[i];
+  const ul = li && li.querySelector(".wf-subs");
+  if (ul) ul.remove();
+}
+
+function wfSubsPaint(i) {
+  const li = $("wf-steps").children[i];
+  const list = wfSubs[i];
+  if (!li || !list || !list.length) return;
+  const box = li.querySelector("div");
+  let ul = box.querySelector(".wf-subs");
+  if (!ul) { ul = document.createElement("div"); ul.className = "wf-subs"; }
+  box.appendChild(ul);                       // luôn nằm cuối khối (thanh tiến độ và đồng hồ của bước tạo lười sau)
+  ul.textContent = "";
+  const phaseRows = (parent, phases) => {
+    for (const p of phases) {
+      const row = document.createElement("div");
+      row.dataset.state = p.state;
+      row.className = "wf-sub-phase";
+      const dot = document.createElement("span");
+      dot.className = "wf-sub-dot";
+      const txt = document.createElement("span");
+      txt.className = "wf-sub-t";
+      txt.textContent = p.text;
+      row.append(dot, txt);
+      if (p.state === "run" && p.frac != null) {
+        const bar = document.createElement("span");
+        bar.className = "wf-sub-bar";
+        const fill = document.createElement("i");
+        fill.style.width = Math.round(p.frac * 100) + "%";
+        bar.appendChild(fill);
+        row.appendChild(bar);
+      }
+      parent.appendChild(row);
+    }
+  };
+  for (const g of list) {
+    if (g.name == null) { phaseRows(ul, g.phases); continue; }
+    const row = document.createElement("div");
+    row.dataset.state = g.state;
+    row.className = "wf-sub-lang";
+    const head = document.createElement("div");
+    head.className = "wf-sub-head";
+    const dot = document.createElement("span");
+    dot.className = "wf-sub-dot";
+    const nm = document.createElement("b");
+    nm.textContent = g.name;
+    head.append(dot, nm);
+    row.appendChild(head);
+    const inner = document.createElement("div");
+    inner.className = "wf-subs wf-subs-in";
+    phaseRows(inner, g.phases);
+    row.appendChild(inner);
+    ul.appendChild(row);
+  }
+}
+
+// Chữ tiến độ của tác vụ lồng tiếng là các mục "<Ngôn ngữ>: <việc đang làm>" nối bằng "; " (mỗi ngôn ngữ một mục)
+function wfDubEntries(text) {
+  return String(text || "").split(/;\s+/).map((part) => {
+    const m = /^([^:;]{1,40}):\s+(.+)$/.exec(part.trim());
+    const name = m ? m[1].trim() : null, what = m ? m[2].trim() : part.trim();
+    return { name, what, idx: wfDubIndex(what) };
+  }).filter((e) => e.what);
+}
+
 // Tiến độ của tác vụ lồng tiếng: chỉ đi tới, bước trước đó đánh dấu xong
 function wfDubProgress(text, pct) {
   const idx = wfDubIndex(text);
@@ -189,6 +295,20 @@ function wfDubProgress(text, pct) {
     wf.dubStep = idx;
   }
   wfStep(wf.dubStep, "run", stripPct(text), pct);
+  // Cây con: mỗi ngôn ngữ nằm dưới bước nó đang làm; ngôn ngữ đã sang bước sau thì xong ở bước này
+  const entries = wfDubEntries(text);
+  for (const e of entries) wfSubNote(e.idx !== null ? e.idx : wf.dubStep, e.name, e.what);
+  for (const key of Object.keys(wfSubs)) {
+    const i = +key;
+    if (i < WF_STEP.TRANSLATE || i > WF_STEP.QC) continue;
+    for (const g of wfSubs[i]) {
+      if (g.state === "run" && !entries.some((e) => e.name === g.name && (e.idx !== null ? e.idx : wf.dubStep) === i)) {
+        g.state = "done";
+        for (const p of g.phases) if (p.state === "run") p.state = "done";
+      }
+    }
+    wfSubsPaint(i);
+  }
 }
 
 function wfDubDone(summary) {
@@ -202,5 +322,7 @@ function wfStep(i, state, text, pct = null) {
   sm.textContent = text || "";
   sm.title = text || "";
   stepBar(li, state, pct);
+  if (state === "pending" && !text) wfSubsClear(i);          // làm lại từ đầu: bỏ bước con của lần trước
+  else if (state === "done" || state === "error") wfSubsSettle(i, state);
 }
 

@@ -13,12 +13,12 @@ function wfPfRow(tool) {
   return $("wf-preflight").querySelector(`[data-tool="${tool.id}"]`);
 }
 
+// Trạng thái hiện bằng màu của biểu tượng; chi tiết nằm ở tooltip, lỗi thì hộp thoại (wfPreflight) nói rõ
 function wfPfSet(tool, state, text) {
   const li = wfPfRow(tool);
   li.dataset.state = state;
-  const sm = li.querySelector("small");
-  sm.textContent = text || "";
-  sm.title = text || "";
+  li.title = text ? `${tool.name}: ${text}` : tool.name;
+  li.setAttribute("aria-label", li.title);
 }
 
 async function wfPfCheck(tool) {
@@ -73,6 +73,8 @@ async function wfPreflight(isCancelled) {
   }
   if (failed.length) {
     wf.pfAt = 0;
+    const goAi = await confirmDialog(failed.join("\n"), { title: "Chưa kết nối đủ công cụ AI", ok: "Mở trang AI dịch", cancel: "Đóng", danger: true });
+    if (goAi) window.location.href = "ai.html";
     throw Object.assign(new Error(`Chưa kết nối đủ công cụ AI: ${failed.join("; ")}. Sửa ở trang AI dịch rồi chạy lại.`), { preflight: true });
   }
   wf.pfAt = Date.now();

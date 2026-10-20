@@ -98,7 +98,7 @@ async function wfRunOne(src) {
     wfStep(1, "run", useOcr ? "Đang đọc chữ in trên hình..." : "Đang lấy lời gốc (phụ đề có sẵn hoặc Meta AI nghe video)...");
     prog.set(useOcr ? "Đang đọc chữ in trên hình bằng DeepSeek..." : "Đang lấy lời gốc của video...");
     const hooks = {
-      set: (t, p) => { prog.set(t, p); wfStep(1, "run", stripPct(t), p); },
+      set: (t, p) => { prog.set(t, p); wfStep(1, "run", stripPct(t), p); wfSubNote(1, null, t); },
       isCancelled: () => wf.cancelled, onJob: (id) => { wf.sttJobId = id; },
     };
     // Server quyết định nguồn (kể cả đọc chữ trên hình khi có phụ đề cứng, tự chuyển sang nghe nếu chữ đọc được quá ít)
