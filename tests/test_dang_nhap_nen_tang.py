@@ -85,6 +85,24 @@ class PollTest(unittest.TestCase):
         self.assertIsNone(self._poll([], timeout=5, interval=1))      # không bao giờ đăng nhập
 
 
+class FreshLoginTest(unittest.TestCase):
+    def test_old_session_is_cleared_and_login_page_reloaded(self):
+        cdp = mock.Mock()
+        cdp.call.side_effect = lambda method, params=None, session=None, timeout=30: (
+            {"targetInfos": [{"type": "page", "targetId": "t1"}]} if method == "Target.getTargets"
+            else {"sessionId": "s1"} if method == "Target.attachToTarget" else {})
+        pl._xoa_phien_cu(cdp, "Douyin")
+        methods = [c.args[0] for c in cdp.call.call_args_list]
+        self.assertEqual(methods[0], "Storage.clearCookies")        # xoá trước, để không thấy ngay cookie đăng nhập cũ
+        nav = [c for c in cdp.call.call_args_list if c.args[0] == "Page.navigate"]
+        self.assertEqual(nav[0].args[1]["url"], pl.LOGINS["Douyin"]["url"])
+
+    def test_browser_errors_do_not_break_the_login_flow(self):
+        cdp = mock.Mock()
+        cdp.call.side_effect = RuntimeError("Trình duyệt không trả lời")
+        pl._xoa_phien_cu(cdp, "Douyin")                             # không ném lỗi
+
+
 class StartTest(unittest.TestCase):
     def setUp(self):
         pl._set("idle")

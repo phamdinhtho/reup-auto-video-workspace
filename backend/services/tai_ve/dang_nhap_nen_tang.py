@@ -151,6 +151,20 @@ def settle(cdp, platform: str, sleep=time.sleep, seconds: int = SETTLE_SECONDS) 
     return False
 
 
+def _xoa_phien_cu(cdp, platform: str) -> None:
+    """Bấm Đăng nhập nghĩa là muốn đăng nhập MỚI: hồ sơ riêng còn phiên cũ thì `poll_until_logged_in` thấy cookie ngay,
+    lưu rồi đóng cửa sổ trong vài giây (người dùng tưởng cửa sổ "mở lên rồi tắt"). Xoá cookie của hồ sơ riêng (chỉ
+    chứa các nền tảng đã đăng nhập bằng cửa sổ này) và tải lại trang đăng nhập; file cookies/<nền tảng>.txt cũ giữ
+    nguyên tới khi đăng nhập mới thành công."""
+    try:
+        cdp.call("Storage.clearCookies", timeout=10)
+        sid = _attach_page(cdp)
+        if sid is not None:
+            cdp.call("Page.navigate", {"url": LOGINS[platform]["url"]}, session=sid, timeout=30)
+    except Exception:
+        pass
+
+
 def _run(platform: str) -> None:
     exe = trinh_duyet_bilibili.tim_trinh_duyet()
     profile = LOGIN_ROOT / platform.lower()
@@ -166,6 +180,7 @@ def _run(platform: str) -> None:
         proc = subprocess.Popen([exe, *flags], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         port, path = trinh_duyet_bilibili._doc_cong_dieu_khien(profile, proc)
         cdp = trinh_duyet_bilibili._KhachDevTools(f"ws://127.0.0.1:{port}{path}")
+        _xoa_phien_cu(cdp, platform)
         _set("waiting", f"Hãy đăng nhập {platform} trong cửa sổ vừa mở (quét mã QR bằng ứng dụng trên điện thoại cũng được).")
         cookies = poll_until_logged_in(
             lambda: cdp.call("Storage.getCookies", timeout=10).get("cookies") or [],
