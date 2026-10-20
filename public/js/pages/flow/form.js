@@ -92,7 +92,7 @@ function wfCoverBody() {
 function wfSyncHardSub() {
   const has = $("wf-hardsub").checked, render = $("wf-render").checked;
   $("wf-hardsub-sub").hidden = !has;
-  $("wf-ocr-sub").hidden = !(has && $("wf-ocr").checked);          // vị trí chữ chỉ cần khi lấy lời từ chữ in trên hình
+  $("wf-ocr-sub").hidden = !has;                                   // có phụ đề in trên hình thì lời gốc lấy từ chữ đó: hỏi vị trí chữ
   $("wf-cover").disabled = !render;
   const cover = has && render && $("wf-cover").checked;
   $("wf-cover-sub").hidden = !cover;
@@ -108,7 +108,7 @@ function wfSyncHardSub() {
     : !cover && hsBurn.checked ? "Phụ đề mới sẽ in đè lên phụ đề cũ, nhìn dễ rối. Nên bật che phụ đề gốc."
     : "";
 }
-for (const id of ["wf-hardsub", "wf-cover", "wf-cover-h", "wf-ocr"]) $(id).addEventListener("input", wfSyncHardSub);
+for (const id of ["wf-hardsub", "wf-cover", "wf-cover-h"]) $(id).addEventListener("input", wfSyncHardSub);
 $("wf-hs-burn").addEventListener("change", () => { $("wf-burn").checked = $("wf-hs-burn").checked; wfSyncHardSub(); });
 $("wf-burn").addEventListener("change", wfSyncHardSub);
 $("wf-render").addEventListener("change", wfSyncHardSub);

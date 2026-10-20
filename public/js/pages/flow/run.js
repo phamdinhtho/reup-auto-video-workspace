@@ -1,7 +1,8 @@
 // Tab Quy trình 1: kiểm tra trùng và chạy từng video (wfRun, wfRunOne), tạm dừng và tiếp tục.
 // Giao diện chỉ điều phối và hiện tiến độ. Mọi quyết định (lời gốc từ đâu, ngôn ngữ nói, bỏ tiếng gốc hay không, danh sách
 // ngôn ngữ đích, dịch tên/mô tả) do server làm bằng đúng các hàm của quy trình theo lịch (backend/services/tu_dong_hoa/quy_trinh.py):
-//   POST /api/library/{id}/transcript → tác vụ lấy lời gốc (bản đã lưu, phụ đề YouTube, nhận dạng giọng nói)
+//   POST /api/library/{id}/transcript → tác vụ lấy lời gốc (bản đã lưu, phụ đề YouTube, nhận dạng giọng nói); video có phụ đề
+//                                       in trên hình thì đi POST /api/library/{id}/ocr (DeepSeek đọc chữ trên hình) thay thế
 //   POST /api/library/{id}/process    → quyết định + tạo tác vụ lồng tiếng
 // Mỗi link chỉ giữ một quy trình: so khớp link đã bỏ phần #, www., tham số theo dõi và dấu / cuối
 function wfNormUrl(u) {
@@ -62,17 +63,19 @@ async function wfTranscribeWatched(item, hooks) {
 
 const WF_CUES_BY = { saved: "bản đã lưu", subtitles: "phụ đề có sẵn", asr: "nhận dạng giọng nói", ocr: "chữ in trên hình", meta: "Meta AI nghe video" };
 
-// Đọc chữ trên hình thay cho nghe giọng: chỉ khi đã tick "có phụ đề in trên hình" và "lấy lời từ chữ in trên hình"
-const wfUseOcr = () => $("wf-hardsub").checked && $("wf-ocr").checked;
+// Đọc chữ trên hình thay cho nghe giọng: tick "có phụ đề in trên hình" ở form HOẶC video có thông số đó trong Kho (cùng cách
+// server `effective_options` gộp hai nguồn) thì lời gốc lấy từ chữ đó (qua DeepSeek)
+const wfUseOcr = (item) => $("wf-hardsub").checked || !!(item && item.hard_subs);
 // Ngôn ngữ nói gửi cho Meta AI: ngôn ngữ nói đã chọn, hoặc tiếng Trung với nền tảng Trung Quốc, còn lại để Meta tự nhận
 function wfMetaLang(platform) {
   const picked = $("wf-src-lang").value;
   if (picked) return picked.split("-")[0];
   return ["Douyin", "Bilibili", "Kuaishou"].includes(platform) ? "zh" : null;
 }
-// Ngôn ngữ chữ trên hình: người dùng chọn, hoặc ngôn ngữ nói đã chọn, hoặc tiếng Trung với các nền tảng Trung Quốc; còn lại để AI tự nhận
-function wfOcrLang(platform) {
-  const picked = $("wf-hardsub-lang").value || $("wf-src-lang").value;
+// Ngôn ngữ chữ trên hình: người dùng chọn ở form, hoặc đặt riêng cho video, hoặc ngôn ngữ nói đã chọn, hoặc tiếng Trung với các
+// nền tảng Trung Quốc; còn lại để AI tự nhận
+function wfOcrLang(platform, item) {
+  const picked = $("wf-hardsub-lang").value || (item && item.hard_sub_lang) || $("wf-src-lang").value;
   if (picked) return picked.split("-")[0];
   return ["Douyin", "Bilibili", "Kuaishou"].includes(platform) ? "zh" : null;
 }
@@ -122,7 +125,7 @@ async function wfRunOne(src) {
     wfStep(0, "done", `${a.platform} · ${a.title || "(không có tiêu đề)"}`);
     // 2. Lời gốc và ngôn ngữ nói: server lấy (bản đã lưu → phụ đề YouTube → nhận dạng giọng nói), tiến độ qua tác vụ
     step = 1;
-    const useOcr = wfUseOcr();
+    const useOcr = wfUseOcr(item);
     $("wf-steps").children[WF_STEP.REVIEW].hidden = !($("wf-review").checked || useOcr);   // bước duyệt chỉ hiện khi bật
     wfStep(1, "run", useOcr ? "Đang đọc chữ in trên hình..." : "Đang lấy lời gốc (phụ đề có sẵn hoặc Meta AI nghe video)...");
     prog.set(useOcr ? "Đang đọc chữ in trên hình bằng DeepSeek..." : "Đang lấy lời gốc của video...");
@@ -131,7 +134,7 @@ async function wfRunOne(src) {
       isCancelled: () => wf.cancelled, onJob: (id) => { wf.sttJobId = id; },
     };
     const td = useOcr
-      ? await libraryOcr(item.id, { position: (item.hard_subs && item.hard_sub_pos) || $("wf-ocr-pos").value, lang: wfOcrLang(a.platform) }, hooks)
+      ? await libraryOcr(item.id, { position: (item.hard_subs && item.hard_sub_pos) || $("wf-ocr-pos").value, lang: wfOcrLang(a.platform, item) }, hooks)
       : await wfTranscribeWatched(item, hooks);
     let cues = td.cues;
     const cuesLang = (td.lang || "").split("-")[0] || null;

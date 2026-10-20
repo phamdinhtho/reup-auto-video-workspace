@@ -39,7 +39,7 @@ from backend.services.tu_dong_hoa.lich import _next_run
 from backend.services.giong_noi.nhan_dang_giong import WHISPER_BIN, _detect_language, _stt_api_configured, _transcribe, _whisper_model_path
 from backend.services.he_thong.luu_tru import doc_json, ghi_json, tao_ma_moi
 from backend.services.phu_de.phu_de_youtube import lay_phu_de_youtube
-from backend.services.phu_de import phu_de_meta
+from backend.services.phu_de import doc_chu, phu_de_meta
 from backend.services.ai import meta_web, chat_web
 from backend.services.ai.dich import META_TITLE_MAX, clip_text, compose_meta, guess_language, translate_texts
 
@@ -338,13 +338,35 @@ def _transcribe_meta(item: dict, lang: str | None, run: dict | None, job: dict |
     return res.get("lang") or lang, res["cues"], res.get("by") or "meta"
 
 
+def _read_hard_subs(item: dict, hard: dict, run: dict | None, job: dict | None = None) -> tuple:
+    """Lấy lời gốc từ chữ in trên hình bằng DeepSeek (`doc_chu.run_ocr`, lưu lại khi xong). Trả (mã ngôn ngữ, các dòng).
+    Quy trình theo lịch: đăng ký tác vụ tạm vào run["pre_job"] để nút Huỷ dừng được bước này."""
+    own = job is None
+    if own:
+        job = {"cancel": bool(run and run["cancel"]), "stage": None, "percent": 0.0}
+        if run is not None:
+            run["pre_job"] = job
+    try:
+        res = doc_chu.run_ocr(job, item, hard["pos"], hard["lang"])
+    finally:
+        if own and run is not None:
+            run.pop("pre_job", None)
+    return res.get("lang") or hard["lang"], res["cues"]
+
+
 def gather_cues(item: dict, lang_hint: str | None, run: dict | None = None, job: dict | None = None,
-                force_asr: bool = False) -> tuple:
+                force_asr: bool = False, hard: dict | None = None) -> tuple:
     """Lời gốc của một mục Kho: (các dòng, mã ngôn ngữ, nguồn) hoặc (None, None, None) nếu không có cách nào.
-    Thứ tự: bản đã lưu từ lần trước ("saved") → phụ đề YouTube ("subtitles") → nhận dạng giọng nói tại máy ("asr", chỉ khi
-    bật WHISPER_ENABLED=1) → Meta AI nghe video ("meta", lưu lại). Mặc định whisper tắt nên là AI.
-    force_asr: người dùng muốn luôn nghe lại từ âm thanh, bỏ qua hai nguồn đầu."""
+    Thứ tự: bản đã lưu từ lần trước ("saved") → phụ đề YouTube ("subtitles") → chữ in trên hình ("ocr", chỉ khi video có phụ
+    đề cứng, `hard` = {"pos", "lang"}, qua DeepSeek) → nhận dạng giọng nói tại máy ("asr", chỉ khi bật WHISPER_ENABLED=1) →
+    Meta AI nghe video ("meta", lưu lại). Mặc định whisper tắt nên là AI. Đọc chữ trên hình lỗi thì rơi xuống hai nguồn nghe
+    sau; không nguồn nào có lời thì nêu lỗi đọc chữ chứ không nói chung chung.
+    force_asr: người dùng muốn luôn nghe lại từ âm thanh, bỏ qua hai nguồn đầu (và không đọc chữ trên hình)."""
+    if force_asr:
+        hard = None
     saved = None if force_asr else lib.get_cues(item["id"])      # lời gốc đã nhận dạng ở lần chạy trước: khỏi nhận dạng lại
+    if saved and hard and lib.cues_by(item["id"]) not in ("ocr", f"ocr:{hard['pos']}"):
+        saved = None                                             # lời nghe từ âm thanh: video có phụ đề cứng thì đọc chữ trên hình
     if saved:
         lang, cues = saved
         return cues, lang, "saved"
@@ -356,12 +378,23 @@ def gather_cues(item: dict, lang_hint: str | None, run: dict | None = None, job:
                 return src["cues"], src.get("lang"), "subtitles"
         except Exception:
             pass
+    ocr_error = None
+    if hard and chat_web.enabled():
+        try:
+            lang, cues = _read_hard_subs(item, hard, run, job)
+            return cues, lang, "ocr"
+        except Exception as e:
+            if (run and run["cancel"]) or (job and job.get("cancel")):
+                raise                                            # người dùng huỷ: không rơi sang nguồn khác
+            ocr_error = _error_text(e)
     if _stt_ready():
         lang, cues = _transcribe_item(item["id"], _audio_path_of(item), lang_hint, run, job)
         return cues, lang, "asr"
     if meta_web.status()["logged_in_at"]:                         # không có whisper: Meta AI nghe video thay
         lang, cues, by = _transcribe_meta(item, lang_hint, run, job)
         return cues, lang, by
+    if ocr_error:
+        raise RuntimeError(f"Không đọc được chữ in trên hình ({ocr_error[:200]}) và không có cách nghe giọng thay thế.")
     return None, None, None
 
 
@@ -430,10 +463,14 @@ def _build_request(item: dict, opts: WorkflowOptions, run: dict | None = None, c
     plat_lang = item_lang if item_by == "platform" else None     # mặc định theo nền tảng (chỉ khi không có bằng chứng nào khác)
     pref = opts.src_lang or item_lang                            # gợi ý cho bước nhận dạng giọng nói
 
+    hard = None                                                  # video có phụ đề in trên hình: lời gốc lấy từ chữ đó (DeepSeek)
+    if opts.hard_subs:
+        ocr_lang = (opts.hard_sub_lang or pref or "").split("-")[0]
+        hard = {"pos": item.get("hard_sub_pos") or "bottom", "lang": ocr_lang or None}
     if cues:
         src_lang, by = cues_lang, cues_by
     else:
-        cues, src_lang, by = gather_cues(item, pref, run)
+        cues, src_lang, by = gather_cues(item, pref, run, hard=hard)
     asr_lang = src_lang if by in ("saved", "asr") else None      # ngôn ngữ nghe được từ chính âm thanh
     det = None
     if opts.src_lang:                                            # người dùng đã chỉ rõ ngôn ngữ nói của video gốc

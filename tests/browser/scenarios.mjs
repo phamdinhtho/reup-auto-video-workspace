@@ -380,15 +380,15 @@ const flowRun = {
     ["forced-language-is-the-hint", runRun(`const sel = $('wf-src-lang'); const opt = [...sel.options].find((o) => o.value === 'ja'); if (opt) sel.value = 'ja';
         await wfRunOne({ lib: await item('it01'), quiet: true }); const cs = calls(); sel.value = '';
         return { hint: cs.find((c) => c.u.endsWith('/transcript')).body, optionSrcLang: cs.find((c) => c.u.endsWith('/process')).body.options.src_lang };`)],
-    // Lấy lời từ chữ in trên hình: gọi /ocr thay vì /transcript, luôn dừng cho người dùng duyệt (kể cả khi không tick duyệt), gửi cues_by ocr
-    ["ocr-source-forces-review", runRun(`$('wf-hardsub').checked = true; $('wf-ocr').checked = true; wfSyncHardSub();
+    // Tick "có phụ đề in trên hình" thì lời gốc lấy từ chữ đó: gọi /ocr thay vì /transcript, luôn dừng cho người dùng duyệt (kể cả khi không tick duyệt), gửi cues_by ocr
+    ["ocr-source-forces-review", runRun(`$('wf-hardsub').checked = true; wfSyncHardSub();
         const sub = !$('wf-ocr-sub').hidden; $('wf-ocr-pos').value = 'middle'; window.__review = null;
         const r = await wfRunOne({ lib: await item('it01'), quiet: true }); const cs = calls();
         const ocrCall = cs.find((c) => c.u.endsWith('/ocr')), proc = cs.find((c) => c.u.endsWith('/process')).body;
         const out = { r, subShown: sub, sequence: slim(cs), ocrBody: ocrCall && ocrCall.body, noTranscript: !cs.some((c) => c.u.endsWith('/transcript')),
           asked: window.__review && { lang: window.__review.lang, cues: window.__review.cues.length }, sent: { by: proc.cues_by, lang: proc.cues_lang, cues: proc.cues },
           steps: stepStates(), accSummary: $('wf-acc-src-s').textContent };
-        $('wf-ocr').checked = false; $('wf-hardsub').checked = false; wfSyncHardSub(); $('wf-ocr-pos').value = 'bottom';
+        $('wf-hardsub').checked = false; wfSyncHardSub(); $('wf-ocr-pos').value = 'bottom';
         return out;`)],
     ["server-refusal-is-shown", runRun(`window.__processError = 'Video đang trong quy trình, hãy chờ xong hoặc huỷ trước.';
         const r = await wfRunOne({ lib: await item('it01'), quiet: true }); calls(); window.__processError = null;

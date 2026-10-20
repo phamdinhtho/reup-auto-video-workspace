@@ -64,7 +64,7 @@ class Stage:
 # Thứ tự trong danh sách cũng là thứ tự chạy (mỗi công đoạn chỉ cần công đoạn đứng trước nó).
 STAGES = (
     Stage("download", "Tải về Kho"),
-    Stage("transcript", "Lời gốc (phụ đề / nhận dạng giọng)", ("download",), ("src_lang",), _dub),
+    Stage("transcript", "Lời gốc (phụ đề / chữ trên hình / nhận dạng giọng)", ("download",), ("src_lang", "hard_subs", "hard_sub_lang"), _dub),
     Stage("gender", "Nhận dạng giọng nam/nữ", ("transcript",), ("auto_gender",),
           lambda o: _dub(o) and bool(o.get("auto_gender")), optional=True),
     Stage("translate", "Dịch", ("transcript",), ("langs", "genre", "style_note"), _dub),
