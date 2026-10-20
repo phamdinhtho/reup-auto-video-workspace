@@ -17,7 +17,7 @@ from backend.services.phu_de.nhan_dien_vung import tim_vung_logo_phu_de
 from backend.services.giong_noi.long_tieng import srt_locale
 from backend.services.dung_video.bien_tap import EDIT_IMAGE_EXTS, EDIT_UPLOAD_EXTS, EDIT_UPLOAD_MAX, _build_compose, _build_ffmpeg, _run_edit_job, edit_params
 from backend.services.phu_de import dot_phu_de
-from backend.services.kho_video import ban_xem_h264 as ban_xem
+from backend.services.kho_video import ban_xem_h264 as ban_xem, kho as lib
 from backend.services.he_thong.co_so_tac_vu import CO_BIEN_TAP, THU_MUC_BIEN_TAP, _don_dep_tac_vu, _cac_tac_vu, _khoa_bien_tap, _cac_tep_tai_len, _co_the_dot_phu_de, _lay_bo_loc_ffmpeg, _do_file, _yeu_cau_bien_tap, _giai_nguon, _dang_ky_tep_ket_qua, _ghi_srt
 from backend.services.he_thong.luu_tru import tao_ma_moi
 
@@ -207,6 +207,8 @@ async def api_edit_create(req: EditJob):
         # Nguồn từ Kho: khi xuất xong thì đánh dấu mục "đã chỉnh sửa" và lưu thông số để mở lại thấy lại (editor.py)
         job["lib_edit"] = {"item_id": req.video.ref, "params": edit_params(req), "save": req.save_to_library,
                            "duration": length or req.duration}
+    elif req.mark_item and lib.get_item(req.mark_item):
+        job["mark_item"] = req.mark_item       # nguồn là file tải lên sinh ra từ mục Kho này (tab Quy trình): chỉ đánh dấu bước Chỉnh sửa
     with _khoa_bien_tap:
         _cac_tac_vu[jid] = job
     threading.Thread(target=_run_edit_job, args=(jid, cmd, job_dir, length), daemon=True).start()

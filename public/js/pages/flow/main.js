@@ -2,6 +2,7 @@
 // Bản xuất của trình chỉnh sửa nhúng được gắn lại vào kết quả quy trình
 ed.onEdited = wfOnEdited;
 ed.isCovered = (st) => !!(ed.inFlow && wf.edited && wf.edited.id === st.id);
+ed.markItem = () => (ed.inFlow && wf.sourceId && ed.upload && ed.upload.id === wf.sourceId && wf.info && wf.info.libId) || null;   // chỉ khi đang chỉnh đúng video của quy trình
 
 initFlowTab();
 wfAutoLoad();

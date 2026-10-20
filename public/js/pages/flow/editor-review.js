@@ -27,6 +27,8 @@ function wfUnmountEditor() {
 function wfOnEdited(st) {
   const mine = wf.sourceId && ed.source === "upload" && ed.upload && ed.upload.id === wf.sourceId && /\.mp4$/i.test(st.name || "");
   if (!mine) return;
+  wfPipe.sig = "";                                   // server vừa ghi dấu "Đã chỉnh sửa (thủ công)": đọc lại dải công đoạn
+  wfPipelineRefresh();
   wf.edited = { id: st.id, name: st.name, offset: ed.start || 0 };   // offset: số giây đầu đã cắt bỏ, để khớp tiếng/phụ đề khi xem trước
   if (wf.mount === "swap") renderSwResult(sw.last); else renderWfResult();
 }

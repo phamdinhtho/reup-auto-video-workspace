@@ -365,6 +365,30 @@ class ManualStageTest(LibraryCase):
         self.assertEqual(self.item()["stages"]["edit"]["status"], "success")
 
 
+    def test_edit_exported_inside_the_workflow_tab_marks_the_source_item(self):
+        """Trình chỉnh sửa nhúng ở tab Quy trình chỉnh file lồng tiếng đã tải lên: bản xuất mang `mark_item` (mã mục Kho) để đánh dấu bước."""
+        from backend.services.dung_video import bien_tap
+        job = {"name": "x.mp4", "mark_item": "a1"}
+        bien_tap._mark_library_edit(job, Path(self._tmp.name) / "out.mp4")
+        self.assertTrue(job.get("marked"), job.get("note"))
+        d = next(d for d in quy_trinh_chuan.describe(self.item(), _opts()) if d["key"] == "edit")
+        self.assertEqual((d["state"], d["manual"]), ("done", True))
+        self.assertIsNone(lib.get_edit("a1"))                  # không có thông số nguồn Kho để "Sửa lại", nên không đặt dấu `edited`
+
+    def test_unknown_mark_item_does_not_break_the_export(self):
+        from backend.services.dung_video import bien_tap
+        job = {"name": "x.mp4", "mark_item": "khong-co"}
+        bien_tap._mark_library_edit(job, Path(self._tmp.name) / "out.mp4")
+        self.assertFalse(job.get("marked"))
+        self.assertIn("Chưa đánh dấu", job.get("note", ""))
+
+    def test_public_item_lists_the_manual_marks(self):
+        self.assertEqual(lib.public_item(self.item())["marks"], [])
+        quy_trinh_chuan.record_manual("a1", "edit", "Đã chỉnh sửa (thủ công)")
+        quy_trinh_chuan.record_manual("a1", "publish", "Đã gửi Studio (thủ công)")
+        quy_trinh_chuan.record("a1", {"qc": quy_trinh_chuan.make_record("success", "x")})        # bước tự chạy không phải dấu tay
+        self.assertEqual(lib.public_item(self.item())["marks"], ["Đã chỉnh sửa (thủ công)", "Đã gửi Studio (thủ công)"])
+
     def test_failed_manual_record_is_not_treated_as_manual(self):
         quy_trinh_chuan.record("a1", {"publish": {**quy_trinh_chuan.make_record("failed", error="x"), "manual": True}})
         self.assertEqual(self._publish(_opts())["state"], "off")

@@ -378,6 +378,15 @@ def _mark_library_edit(job: dict, out: Path) -> None:
     chỉnh sửa trước đó (chia phần thì lưu từng phần). Lỗi chỉ ghi chú vào tác vụ, không làm hỏng việc xuất."""
     info = job.get("lib_edit")
     if not info:
+        if job.get("mark_item"):                    # xuất từ video đã lồng tiếng của một mục Kho: chỉ ghi dấu bước, không có thông số để mở lại
+            try:
+                from backend.services.dung_video import quy_trinh_chuan
+                if quy_trinh_chuan.record_manual(job["mark_item"], "edit", "Đã chỉnh sửa (thủ công)"):
+                    job["marked"] = True
+                else:
+                    job["note"] = "Chưa đánh dấu được video trong Kho: không tìm thấy mục."
+            except Exception as e:
+                job["note"] = f"Chưa đánh dấu được video trong Kho: {str(e)[:120]}"
         return
     from backend.services.kho_video import kho as lib
     try:

@@ -172,7 +172,7 @@ function wfqRow(i) {
   const extra = local ? local.note : st === "error" && i.flow.error ? i.flow.error : "";
   const by = i.flow && i.flow.by ? `Quy trình theo lịch: ${i.flow.by}` : "";
   const own = wfqParamText(i);
-  meta.textContent = [i.platform, i.channel, i.duration ? formatDuration(i.duration) : "", i.split ? "hình + tiếng riêng" : "", srcLangText(i), own ? `param riêng (${own})` : "", by, extra].filter(Boolean).join(" · ");
+  meta.textContent = [i.platform, i.channel, i.duration ? formatDuration(i.duration) : "", i.split ? "hình + tiếng riêng" : "", srcLangText(i), own ? `param riêng (${own})` : "", ...(i.marks || []), by, extra].filter(Boolean).join(" · ");
   text.append(name, meta);
   row.appendChild(text);
 
@@ -266,7 +266,7 @@ async function wfPipelineRefresh() {
   if (seq !== wfPipe.seq) return;
   wfPipe.stages = stages;
   // Video đang chạy thì không bấm được (server từ chối rerun khi video đang trong quy trình)
-  renderPipelineStrip(box, stages, running ? null : { pick: (s) => wfRerunFrom(item, s), canPick: (s) => WF_RERUN_KEYS.includes(s.key) });
+  renderPipelineStrip(box, stages, running ? null : { pick: (s) => wfRerunFrom(item, s), canPick: (s) => !s.manual && WF_RERUN_KEYS.includes(s.key) });
 }
 
 // Bước mà nút Chạy của tab này tự làm (xem `process_now` ở backend). Ảnh bìa làm bằng nút riêng sau khi xong, gửi Studio ở trang Kho

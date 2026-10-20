@@ -860,6 +860,13 @@ def _public_publish(item: dict) -> dict | None:
             "attempts": p.get("attempts") or 0, "retry_at": p.get("retry_at")}
 
 
+def _public_marks(item: dict) -> list:
+    """Nhãn các công đoạn người dùng làm bằng tay (quy_trinh_chuan.record_manual) của một mục, theo thứ tự công đoạn lưu."""
+    stages = item.get("stages") if isinstance(item.get("stages"), dict) else {}
+    return [str(r["label"])[:60] for r in stages.values()
+            if isinstance(r, dict) and r.get("manual") and r.get("status") == "success" and r.get("label")]
+
+
 def set_publish(item_id: str, data: dict | None) -> bool:
     """Ghi (hoặc xoá, data None) dấu gửi sang Studio của một mục. Dấu nằm ở chỉ mục nên còn nguyên khi tác vụ hết hạn."""
     if not LIBRARY_ENABLED:
@@ -1072,6 +1079,7 @@ def public_item(item: dict) -> dict:
         "hard_sub_pos": item.get("hard_sub_pos") or "auto",
         "gender": item.get("gender") or None, "genre": item.get("genre") or None,   # param xử lý riêng (None = theo form)
         "flow": _public_flow(item),
+        "marks": _public_marks(item),                    # các dấu làm bằng tay ở Các bước xử lý (đã gửi Studio, đã chỉnh sửa...)
         "publish": _public_publish(item),
         "has_srt": bool(_srt_path(item)),
         "profile_id": item.get("profile_id"),

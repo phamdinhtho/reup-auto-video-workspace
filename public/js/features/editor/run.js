@@ -84,6 +84,8 @@ async function runEdit() {
       }
     } else if (ed.source === "upload") {
       body.video = { kind: "upload", ref: ed.upload.id };
+      const markItem = ed.markItem && ed.markItem();
+      if (markItem) body.mark_item = markItem;
     } else if (ed.source === "library") {
       body.video = { kind: "library", ref: ed.libItem.id };
       if (ed.libItem.split) body.audio = { kind: "library", ref: ed.libItem.id, track: "audio" };   // hình và tiếng lưu riêng

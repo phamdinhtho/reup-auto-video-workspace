@@ -9,6 +9,9 @@ const PIPE_SHORT = {
 };
 const PIPE_STATE_TEXT = { done: "Hoàn thành", running: "Đang xử lý", pending: "Chờ xử lý", failed: "Lỗi", stale: "Cần làm lại", off: "Không dùng" };
 
+// Bước do người dùng làm bằng tay (nút Gửi sang Studio, xuất ở trình chỉnh sửa): xanh như bước đã xong nhưng ghi rõ là làm tay
+const PIPE_MANUAL_TEXT = { publish: "Đã gửi (thủ công)", edit: "Đã sửa (thủ công)" };
+
 const pipeName = (s) => (PIPE_SHORT[s.key] || [s.label])[0];
 
 // Các bước phụ thuộc vào `key` (trực tiếp hay gián tiếp, không gồm chính nó), theo thứ tự chạy; tính theo `needs` server trả về
@@ -40,7 +43,7 @@ function renderPipelineStrip(box, stages, opts) {
     const b = document.createElement("b");
     b.textContent = `${n + 1}. ${name}`;
     const small = document.createElement("small");
-    small.textContent = PIPE_STATE_TEXT[s.state] || s.state;
+    small.textContent = s.manual && s.state === "done" ? (PIPE_MANUAL_TEXT[s.key] || "Làm tay") : (PIPE_STATE_TEXT[s.state] || s.state);
     t.append(b, small);
     li.title = s.label + (s.error ? ": " + s.error : "");
     if (opts && opts.pick && s.state !== "off" && (!opts.canPick || opts.canPick(s))) {

@@ -6,6 +6,7 @@ const exportProgress = createProgress($("e-pbar"));      // thanh ngay dưới n
 const ed = {
   onEdited: null,        // hàm (st): trang Quy trình đăng ký để gắn bản xuất vào kết quả quy trình
   isCovered: null,       // hàm (st): true khi bản xuất đã hiện ở kết quả quy trình (ẩn khung "Hoàn tất")
+  markItem: null,        // hàm () => mã mục Kho mà file đang chỉnh được tạo ra từ đó (trang Quy trình đăng ký), để đánh dấu bước Chỉnh sửa
   source: null,          // "analysis" | "upload" | "subs"
   duration: 0,
   start: 0,
