@@ -251,5 +251,9 @@ def invalidate(item_id: str, key: str) -> list:
         lib.clear_translations(item_id)
     if "voice" in dropped:
         lib.clear_voice(item_id)
+    elif "render" in dropped:
+        lib.clear_render(item_id)
+    elif "edit" in dropped:
+        lib.clear_render(item_id, ("edit",))
     record(item_id, {k: None for k in dropped})
     return dropped

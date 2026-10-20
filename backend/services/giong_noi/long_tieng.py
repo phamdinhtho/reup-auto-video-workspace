@@ -965,102 +965,120 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
             _kiem_tra_huy(job)
             job["phase"] = "render"
             job["stage"] = "Đang xuất video (lồng tiếng + phụ đề)..." if req.render else "Đang ghép các bản tiếng vào video..."
-            cmd = [FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", *_tuy_chon_dau_vao_ffmpeg(str(v[0])), "-i", str(v[0])]
-            n = 1
-            orig_idx = None
-            if req.keep_original or not done_tracks:           # không có bản lồng thì phải giữ tiếng gốc, video không được câm
-                if a is not None and a[0] != v[0]:
-                    cmd += [*_tuy_chon_dau_vao_ffmpeg(str(a[0])), "-i", str(a[0])]
-                    orig_idx, n = 1, 2
-                else:
-                    orig_idx = 0
-            for _, _, _, m4a in done_tracks:
-                cmd += ["-i", str(m4a)]
-            # Render: tiếng lồng đứng trước (mặc định), tiếng gốc xếp sau (trừ video gốc tiếng Việt); bình thường thì ngược lại
-            burn_srt = done_tracks[0][0] if done_tracks else src_lang      # phụ đề in lên hình: bản của ngôn ngữ lồng đầu tiên
-            burn = req.render and req.burn_subs and bool(burn_srt)
-            cover = req.cover_subs if req.render else None
-            ov_idx = None
-            if burn and dot_phu_de.available():           # tự vẽ phụ đề bằng Pillow: không cần libass, có tuỳ chỉnh kiểu chữ
-                vinfo = v[2] or _do_file(str(v[0]))
-                if not vinfo.get("width") or not vinfo.get("height"):
-                    raise RuntimeError("Không đọc được kích thước hình để đốt phụ đề.")
-                job["stage"] = "Đang vẽ phụ đề..."
-                dai = None
-                if cover:                                 # đã che phụ đề gốc thì phụ đề mới nằm đúng dải bị che (từng lúc nếu đã dò)
-                    y_che = _mep_tren_dai_che(cover)
-                    dai = che_phu_de.dai_dat_phu_de(cover.windows, (y_che, y_che + cover.height))
-                lst, count = dot_phu_de.render_overlay(dot_phu_de.parse_srt(job_dir / f"{burn_srt}.srt"),
-                                                    req.sub_style or SubStyle(), vinfo["width"], vinfo["height"], job_dir / "ov", dai=dai)
-                _kiem_tra_huy(job)
-                if count:
-                    cmd += ["-f", "concat", "-safe", "0", "-i", str(lst)]
-                    ov_idx = n + len(done_tracks)      # sau các đầu vào tiếng lồng
-                else:
-                    burn = False                       # không có dòng phụ đề nào để đốt
-            elif burn and "subtitles" not in _lay_bo_loc_ffmpeg():
-                raise RuntimeError("Máy chưa đốt được phụ đề cứng (thiếu Pillow và libass của ffmpeg).")
-            # Chuỗi lọc hình: che dải phụ đề cứng gốc (nếu có) rồi mới in phụ đề mới lên trên
-            steps, cur = [], "[0:v:0]"
-            if cover:
-                cinfo = v[2] or _do_file(str(v[0]))
-                if not cinfo.get("width") or not cinfo.get("height"):
-                    raise RuntimeError("Không đọc được kích thước hình để che phụ đề gốc.")
-                mat_na = che_phu_de.dung_mat_na(cover.windows, cinfo["width"], cinfo["height"], job_dir / "che") if cover.windows else None
-                if mat_na:           # che theo từng đoạn thời gian, đúng vị trí phụ đề lúc đó (đã dò)
-                    lst_che, y0_che, cao_che = mat_na
-                    cmd += ["-f", "concat", "-safe", "0", "-i", str(lst_che)]
-                    steps += che_phu_de.bo_loc(cover.mode, y0_che, cao_che, n + len(done_tracks) + (1 if ov_idx is not None else 0), cur, "[r0]",
-                                               che_phu_de.ban_kinh_lam_mo(cover.windows, cinfo["height"]))
-                else:                # không dò được: một dải cố định cho cả video
-                    region = EditRegion(x=0, y=_mep_tren_dai_che(cover), w=1, h=cover.height, mode=cover.mode)
-                    steps.append(_region_filter(region, 0, cur, cinfo["width"], cinfo["height"], 0.0, None))
-                cur = "[r0]"
-            if burn and ov_idx is not None:
-                steps.append(f"{cur}[{ov_idx}:v]overlay=0:0:eof_action=pass[vout]")
-                cur = "[vout]"
-            elif burn:
-                style = "FontSize=18,Outline=2,Shadow=0,MarginV=24"
-                steps.append(f"{cur}subtitles={burn_srt}.srt:force_style='{style}'[vout]")
-                cur = "[vout]"
-            if steps:
-                cmd += ["-filter_complex", ";".join(steps), "-map", cur]
+            # Đã dựng đúng thứ này ở lần trước (cùng video, tiếng, phụ đề, vùng che): lấy bản đã lưu, khỏi vẽ phụ đề và mã hoá lại
+            rkey = _render_key(req, v, a, src_lang, done_tracks, job_dir) if lib_item else None
+            cached_video = kho.get_render(lib_item, "dub", rkey) if rkey else None
+            if cached_video is not None:
+                job["stage"] = "Dùng video đã dựng trước đó..."
+                _lien_ket_tep(cached_video, job_dir / "dub.mp4")
             else:
-                cmd += ["-map", "0:v:0"]
-            orig = None
-            if orig_idx is not None:
-                orig = (f"{orig_idx}:a:0?", DUB_LANGS.get(src_lang or "", ("", "", "und", ""))[2], "Tiếng gốc")
-            dubs = [(f"{n + k}:a:0", iso3, f"{label} (lồng tiếng)") for k, (_, iso3, label, _) in enumerate(done_tracks)]
-            # Video đã là tiếng Việt thì tiếng gốc vẫn là luồng mặc định, trừ khi người dùng chọn một ngôn ngữ lồng làm mặc định (default_lang)
-            dubs_first = req.render and (src_lang != "vi" or bool(req.default_lang))
-            order = (dubs + ([orig] if orig else [])) if dubs_first else (([orig] if orig else []) + dubs)
-            for k, (spec, iso3, title) in enumerate(order):
-                cmd += ["-map", spec, f"-metadata:s:a:{k}", f"language={iso3}", f"-metadata:s:a:{k}", f"title={title}"]
-            vok = (not burn) and (not cover) and (((v[2] or {}).get("vcodec") in ("h264", "hevc", "av1", "mpeg4")) if v[2] else v[1] == "mp4")
-            # Bỏ metadata toàn cục và chương của file nguồn (tiêu đề, comment, mã video của nền tảng gốc)
-            cmd += ["-map_metadata", "-1", "-map_chapters", "-1"]
-            cmd += ["-c:v", "copy" if vok else "libx264", "-c:a", "aac", "-b:a", "160k"]
-            if not vok:
-                cmd += ["-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p"]
-            # Chỉ luồng đầu là mặc định; các luồng khác phải bỏ cờ default (ffmpeg chép cờ từ file m4a đầu vào,
-            # nếu để nguyên thì trình phát bật nhiều tiếng cùng lúc)
-            for k in range(len(order)):
-                cmd += [f"-disposition:a:{k}", "default" if k == 0 else "0"]
-            if req.cut_end:
-                cmd += ["-t", f"{float(req.cut_end):.3f}"]          # bỏ đoạn kết (các bản tiếng dài hơn điểm cắt ~1 giây nên -shortest không đủ)
-            cmd += ["-shortest", "-movflags", "+faststart", str(job_dir / "dub.mp4")]
-            proc = _chay_tien_trinh(job, cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", cwd=job_dir)
-            err = proc.communicate()[1]
-            job.pop("proc", None)
-            _kiem_tra_huy(job)
-            if proc.returncode != 0:
-                raise RuntimeError("ffmpeg lỗi khi ghép: " + (err or "")[-200:])
+                cmd = [FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", *_tuy_chon_dau_vao_ffmpeg(str(v[0])), "-i", str(v[0])]
+                n = 1
+                orig_idx = None
+                if req.keep_original or not done_tracks:           # không có bản lồng thì phải giữ tiếng gốc, video không được câm
+                    if a is not None and a[0] != v[0]:
+                        cmd += [*_tuy_chon_dau_vao_ffmpeg(str(a[0])), "-i", str(a[0])]
+                        orig_idx, n = 1, 2
+                    else:
+                        orig_idx = 0
+                for _, _, _, m4a in done_tracks:
+                    cmd += ["-i", str(m4a)]
+                # Render: tiếng lồng đứng trước (mặc định), tiếng gốc xếp sau (trừ video gốc tiếng Việt); bình thường thì ngược lại
+                burn_srt = done_tracks[0][0] if done_tracks else src_lang      # phụ đề in lên hình: bản của ngôn ngữ lồng đầu tiên
+                burn = req.render and req.burn_subs and bool(burn_srt)
+                cover = req.cover_subs if req.render else None
+                ov_idx = None
+                if burn and dot_phu_de.available():           # tự vẽ phụ đề bằng Pillow: không cần libass, có tuỳ chỉnh kiểu chữ
+                    vinfo = v[2] or _do_file(str(v[0]))
+                    if not vinfo.get("width") or not vinfo.get("height"):
+                        raise RuntimeError("Không đọc được kích thước hình để đốt phụ đề.")
+                    job["stage"] = "Đang vẽ phụ đề..."
+                    dai = None
+                    if cover:                                 # đã che phụ đề gốc thì phụ đề mới nằm đúng dải bị che (từng lúc nếu đã dò)
+                        y_che = _mep_tren_dai_che(cover)
+                        dai = che_phu_de.dai_dat_phu_de(cover.windows, (y_che, y_che + cover.height))
+                    lst, count = dot_phu_de.render_overlay(dot_phu_de.parse_srt(job_dir / f"{burn_srt}.srt"),
+                                                        req.sub_style or SubStyle(), vinfo["width"], vinfo["height"], job_dir / "ov", dai=dai)
+                    _kiem_tra_huy(job)
+                    if count:
+                        cmd += ["-f", "concat", "-safe", "0", "-i", str(lst)]
+                        ov_idx = n + len(done_tracks)      # sau các đầu vào tiếng lồng
+                    else:
+                        burn = False                       # không có dòng phụ đề nào để đốt
+                elif burn and "subtitles" not in _lay_bo_loc_ffmpeg():
+                    raise RuntimeError("Máy chưa đốt được phụ đề cứng (thiếu Pillow và libass của ffmpeg).")
+                # Chuỗi lọc hình: che dải phụ đề cứng gốc (nếu có) rồi mới in phụ đề mới lên trên
+                steps, cur = [], "[0:v:0]"
+                if cover:
+                    cinfo = v[2] or _do_file(str(v[0]))
+                    if not cinfo.get("width") or not cinfo.get("height"):
+                        raise RuntimeError("Không đọc được kích thước hình để che phụ đề gốc.")
+                    mat_na = che_phu_de.dung_mat_na(cover.windows, cinfo["width"], cinfo["height"], job_dir / "che") if cover.windows else None
+                    if mat_na:           # che theo từng đoạn thời gian, đúng vị trí phụ đề lúc đó (đã dò)
+                        lst_che, y0_che, cao_che = mat_na
+                        cmd += ["-f", "concat", "-safe", "0", "-i", str(lst_che)]
+                        steps += che_phu_de.bo_loc(cover.mode, y0_che, cao_che, n + len(done_tracks) + (1 if ov_idx is not None else 0), cur, "[r0]",
+                                                   che_phu_de.ban_kinh_lam_mo(cover.windows, cinfo["height"]))
+                    else:                # không dò được: một dải cố định cho cả video
+                        region = EditRegion(x=0, y=_mep_tren_dai_che(cover), w=1, h=cover.height, mode=cover.mode)
+                        steps.append(_region_filter(region, 0, cur, cinfo["width"], cinfo["height"], 0.0, None))
+                    cur = "[r0]"
+                if burn and ov_idx is not None:
+                    steps.append(f"{cur}[{ov_idx}:v]overlay=0:0:eof_action=pass[vout]")
+                    cur = "[vout]"
+                elif burn:
+                    style = "FontSize=18,Outline=2,Shadow=0,MarginV=24"
+                    steps.append(f"{cur}subtitles={burn_srt}.srt:force_style='{style}'[vout]")
+                    cur = "[vout]"
+                if steps:
+                    cmd += ["-filter_complex", ";".join(steps), "-map", cur]
+                else:
+                    cmd += ["-map", "0:v:0"]
+                orig = None
+                if orig_idx is not None:
+                    orig = (f"{orig_idx}:a:0?", DUB_LANGS.get(src_lang or "", ("", "", "und", ""))[2], "Tiếng gốc")
+                dubs = [(f"{n + k}:a:0", iso3, f"{label} (lồng tiếng)") for k, (_, iso3, label, _) in enumerate(done_tracks)]
+                # Video đã là tiếng Việt thì tiếng gốc vẫn là luồng mặc định, trừ khi người dùng chọn một ngôn ngữ lồng làm mặc định (default_lang)
+                dubs_first = req.render and (src_lang != "vi" or bool(req.default_lang))
+                order = (dubs + ([orig] if orig else [])) if dubs_first else (([orig] if orig else []) + dubs)
+                for k, (spec, iso3, title) in enumerate(order):
+                    cmd += ["-map", spec, f"-metadata:s:a:{k}", f"language={iso3}", f"-metadata:s:a:{k}", f"title={title}"]
+                vok = (not burn) and (not cover) and (((v[2] or {}).get("vcodec") in ("h264", "hevc", "av1", "mpeg4")) if v[2] else v[1] == "mp4")
+                # Bỏ metadata toàn cục và chương của file nguồn (tiêu đề, comment, mã video của nền tảng gốc)
+                cmd += ["-map_metadata", "-1", "-map_chapters", "-1"]
+                cmd += ["-c:v", "copy" if vok else "libx264", "-c:a", "aac", "-b:a", "160k"]
+                if not vok:
+                    cmd += ["-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p"]
+                # Chỉ luồng đầu là mặc định; các luồng khác phải bỏ cờ default (ffmpeg chép cờ từ file m4a đầu vào,
+                # nếu để nguyên thì trình phát bật nhiều tiếng cùng lúc)
+                for k in range(len(order)):
+                    cmd += [f"-disposition:a:{k}", "default" if k == 0 else "0"]
+                if req.cut_end:
+                    cmd += ["-t", f"{float(req.cut_end):.3f}"]          # bỏ đoạn kết (các bản tiếng dài hơn điểm cắt ~1 giây nên -shortest không đủ)
+                cmd += ["-shortest", "-movflags", "+faststart", str(job_dir / "dub.mp4")]
+                proc = _chay_tien_trinh(job, cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", cwd=job_dir)
+                err = proc.communicate()[1]
+                job.pop("proc", None)
+                _kiem_tra_huy(job)
+                if proc.returncode != 0:
+                    raise RuntimeError("ffmpeg lỗi khi ghép: " + (err or "")[-200:])
+                if rkey:
+                    kho.save_render(lib_item, "dub", rkey, job_dir / "dub.mp4")
             files["video"] = (job_dir / "dub.mp4", f"{base}.long_tieng.mp4")
             if req.render and req.auto_edit:
                 job["phase"] = "edit"
-                note = _auto_edit(job, job_dir, req.auto_edit, job_dir / "dub.mp4", base, files)
-                if note:
-                    job["edit_error"] = note
+                ekey = _edit_key(rkey, req.auto_edit) if rkey else None
+                edit_cached = kho.get_render(lib_item, "edit", ekey) if ekey else None
+                if edit_cached is not None:
+                    job["stage"] = "Dùng bản chỉnh sửa đã lưu..."
+                    _lien_ket_tep(edit_cached, job_dir / "out.mp4")
+                    files["video-edited"] = (job_dir / "out.mp4", f"{base}.chinh_sua.mp4")
+                else:
+                    note = _auto_edit(job, job_dir, req.auto_edit, job_dir / "dub.mp4", base, files)
+                    if note:
+                        job["edit_error"] = note
+                    elif ekey and "video-edited" in files:
+                        kho.save_render(lib_item, "edit", ekey, Path(files["video-edited"][0]))
             # Kiểm tra thành phẩm trước khi báo xong: video câm, cụt hay lệch thời lượng thì lỗi, không đưa sang Studio
             job["phase"] = "qc"
             job["stage"] = "Đang kiểm tra thành phẩm..."
@@ -1092,9 +1110,13 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
 
 
 # ---------------------------------------------------------------- chỉnh sửa tự động sau khi dựng video
+def _saved_logo_path() -> Path | None:
+    return next((p for p in sorted((THU_MUC_BIEN_TAP.parent / "logo").glob("default.*")) if p.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp")), None)
+
+
 def _saved_logo_upload() -> str | None:
     """Đăng ký logo mặc định (data/logo/default.*, lưu ở tab Chỉnh sửa) như một file tải lên; None nếu chưa có logo."""
-    logo = next((p for p in sorted((THU_MUC_BIEN_TAP.parent / "logo").glob("default.*")) if p.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp")), None)
+    logo = _saved_logo_path()
     if logo is None:
         return None
     uid = tao_ma_moi()
@@ -1169,6 +1191,56 @@ def _sync_library_flow(item_id: str, jid: str, langs: list) -> None:
     elif job is not None and job["status"] == "error" and job.get("error") != "Đã huỷ":
         status, error = "error", job.get("error")
     kho.set_flow(item_id, status, job_id=jid, langs=langs, error=error, only_job=jid)
+
+
+RENDER_VERSION = 1          # tăng khi đổi cách dựng video/chỉnh sửa để bản đã lưu theo cách cũ tự không khớp
+
+
+def _hash_tep(path) -> str | None:
+    """Băm nội dung một file (vài MB: bản tiếng m4a) để biết bản tiếng có đổi không, kể cả khi file được chép lại mới."""
+    try:
+        h = hashlib.sha1()
+        with open(path, "rb") as f:
+            for chunk in iter(lambda: f.read(1 << 20), b""):
+                h.update(chunk)
+        return h.hexdigest()[:16]
+    except OSError:
+        return None
+
+
+def _lien_ket_tep(nguon: Path, dich: Path) -> None:
+    """Đưa file đã lưu vào thư mục tác vụ: nối cứng khi cùng ổ đĩa (không tốn dung lượng, không ai sửa tại chỗ), không được thì chép."""
+    dich.unlink(missing_ok=True)
+    try:
+        os.link(nguon, dich)
+    except OSError:
+        shutil.copyfile(nguon, dich)
+
+
+def _render_key(req: DubJob, v, a, src_lang, done_tracks: list, job_dir: Path) -> str:
+    """Khoá của video dựng ở bước Dựng video: băm của mọi đầu vào làm đổi hình ảnh hay âm thanh của nó (video nguồn, nội dung từng bản
+    tiếng, thứ tự luồng, phụ đề in lên hình và kiểu chữ, vùng che phụ đề gốc, điểm cắt). Đổi tuỳ chọn của bước SAU (chỉnh sửa tự động)
+    thì khoá này không đổi nên không phải dựng lại."""
+    burn_srt = done_tracks[0][0] if done_tracks else src_lang
+    burn = bool(req.render and req.burn_subs and burn_srt)
+    srt = None
+    if burn:
+        try:
+            srt = hashlib.sha1((job_dir / f"{burn_srt}.srt").read_bytes()).hexdigest()[:16]
+        except OSError:
+            srt = None
+    parts = [RENDER_VERSION, _nhan_dang_tep(v[0]), _nhan_dang_tep(a[0]) if a else None,
+             [[t[0], _hash_tep(t[3])] for t in done_tracks], bool(req.keep_original), req.default_lang, src_lang,
+             bool(req.render), bool(req.mux_video), burn, srt, (req.sub_style or SubStyle()).model_dump() if burn else None,
+             req.cover_subs.model_dump() if req.render and req.cover_subs else None, req.cut_end, dot_phu_de.available()]
+    return hashlib.sha1(json.dumps(parts, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")).hexdigest()
+
+
+def _edit_key(render_key: str, cfg) -> str:
+    """Khoá của bản chỉnh sửa tự động: video đã dựng + mọi tuỳ chọn chỉnh sửa + logo mặc định đang lưu."""
+    logo = _nhan_dang_tep(_saved_logo_path()) if cfg.logo else None
+    parts = [RENDER_VERSION, render_key, cfg.model_dump(), logo]
+    return hashlib.sha1(json.dumps(parts, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")).hexdigest()
 
 
 def _chuan_hoa(x) -> str:

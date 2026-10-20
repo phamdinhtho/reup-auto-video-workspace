@@ -730,6 +730,28 @@ def get_voice(item_id: str, lang: str, key: str, need_m4a: bool = False) -> dict
     return {"mp3": mp3, "m4a": m4a if m4a.is_file() else None}
 
 
+def _ensure_voice_dir(item_id: str) -> Path | None:
+    """Thư mục `<tiêu đề>.voice/` của mục (tạo và ghi `voice_rel` vào chỉ mục nếu chưa có); None khi mục không có file hợp lệ.
+    Chứa các kết quả trung gian lồng tiếng: từng dòng đã đọc, bản tiếng đã trộn, video đã dựng. Xoá cùng `clear_voice`/`delete_item`."""
+    item = get_item(item_id)
+    d = _voice_dir(item) if item else None
+    if d is not None:
+        return d
+    with _index_lock:
+        items = _load_index()
+        item = next((i for i in items if i.get("id") == item_id), None)
+        if not item or not item.get("rel"):
+            return None
+        d = _file_path(item).with_suffix(".voice")
+        if not _inside(d):
+            return None
+        d.mkdir(parents=True, exist_ok=True)
+        if item.get("voice_rel") != d.relative_to(LIBRARY_DIR).as_posix():
+            item["voice_rel"] = d.relative_to(LIBRARY_DIR).as_posix()
+            _save_index(items)
+    return d
+
+
 LINE_KEY_RE = re.compile(r"^[0-9a-f]{40}$")
 LINE_EXTS = (".mp3", ".flac")
 
@@ -759,21 +781,9 @@ def save_line(item_id: str, key: str, src: Path) -> bool:
     if not LIBRARY_ENABLED or not LINE_KEY_RE.match(key or "") or Path(src).suffix.lower() not in LINE_EXTS:
         return False
     try:
-        item = get_item(item_id)
-        d = _voice_dir(item) if item else None
+        d = _ensure_voice_dir(item_id)
         if d is None:
-            with _index_lock:
-                items = _load_index()
-                item = next((i for i in items if i.get("id") == item_id), None)
-                if not item or not item.get("rel"):
-                    return False
-                d = _file_path(item).with_suffix(".voice")
-                if not _inside(d):
-                    return False
-                d.mkdir(parents=True, exist_ok=True)
-                if item.get("voice_rel") != d.relative_to(LIBRARY_DIR).as_posix():
-                    item["voice_rel"] = d.relative_to(LIBRARY_DIR).as_posix()
-                    _save_index(items)
+            return False
         (d / "lines").mkdir(exist_ok=True)
         dst = d / "lines" / f"{key}{Path(src).suffix.lower()}"
         tmp = dst.with_name(dst.name + f".{threading.get_ident()}.tmp")      # nhiều ngôn ngữ cùng ghi: tên tạm riêng từng luồng
@@ -782,6 +792,109 @@ def save_line(item_id: str, key: str, src: Path) -> bool:
         return True
     except (OSError, ValueError):
         return False
+
+
+RENDER_KINDS = ("dub", "edit")      # dub: video đã ghép tiếng + phụ đề (bước Dựng video); edit: bản đã chỉnh sửa tự động
+
+
+def get_render(item_id: str, kind: str, key: str | None = None) -> Path | None:
+    """Video đã dựng của một bước (`dub` hoặc `edit`) lưu cạnh video. Có `key` thì chỉ trả khi đúng khoá (băm của mọi đầu vào làm đổi
+    hình ảnh, xem long_tieng._render_key); không truyền `key` thì trả bản đang lưu để XEM."""
+    if kind not in RENDER_KINDS:
+        return None
+    item = get_item(item_id)
+    d = _voice_dir(item) if item else None
+    if d is None:
+        return None
+    p = d / "render" / f"{kind}.mp4"
+    try:
+        meta = json.loads((d / "render" / f"{kind}.json").read_text(encoding="utf-8"))
+        if (key is not None and meta.get("key") != key) or not p.is_file() or p.stat().st_size <= 0:
+            return None
+    except (OSError, ValueError, AttributeError):
+        return None
+    return p
+
+
+def save_render(item_id: str, kind: str, key: str, src: Path) -> bool:
+    """Lưu video đã dựng của một bước. Nối cứng với file nguồn khi cùng ổ đĩa (không tốn thêm dung lượng, file vẫn còn khi thư mục
+    tác vụ bị dọn), không được thì chép. Mỗi bước giữ MỘT bản (bản mới thay bản cũ). Lỗi ghi file chỉ trả False."""
+    if not LIBRARY_ENABLED or kind not in RENDER_KINDS or not re.fullmatch(r"[0-9a-f]{40}", key or ""):
+        return False
+    try:
+        d = _ensure_voice_dir(item_id)
+        if d is None:
+            return False
+        (d / "render").mkdir(exist_ok=True)
+        dst = d / "render" / f"{kind}.mp4"
+        tmp = dst.with_name(dst.name + f".{threading.get_ident()}.tmp")
+        tmp.unlink(missing_ok=True)
+        try:
+            os.link(src, tmp)
+        except OSError:
+            shutil.copyfile(src, tmp)
+        os.replace(tmp, dst)
+        meta = d / "render" / f"{kind}.json"
+        mtmp = meta.with_name(meta.name + ".tmp")
+        mtmp.write_text(json.dumps({"key": key, "saved_at": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime())}), encoding="utf-8")
+        os.replace(mtmp, meta)
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def clear_render(item_id: str, kinds: tuple = RENDER_KINDS) -> bool:
+    """Xoá video đã dựng của các bước `kinds` (bắt dựng lại). True nếu có file bị xoá."""
+    item = get_item(item_id)
+    d = _voice_dir(item) if item else None
+    if d is None:
+        return False
+    hit = False
+    for kind in kinds:
+        for name in (f"{kind}.mp4", f"{kind}.json"):
+            p = d / "render" / name
+            if p.exists():
+                hit = True
+                p.unlink(missing_ok=True)
+    return hit
+
+
+def get_voice_file(item_id: str, lang: str) -> Path | None:
+    """File mp3 của bản tiếng đã đọc và trộn của một ngôn ngữ (để nghe lại), bất kể khoá còn khớp hay không."""
+    if not _LANG_RE.match(lang or ""):
+        return None
+    item = get_item(item_id)
+    d = _voice_dir(item) if item else None
+    p = d / f"{lang}.mp3" if d is not None else None
+    return p if p is not None and p.is_file() else None
+
+
+def list_voice_langs(item_id: str) -> list:
+    """Mã các ngôn ngữ đã có bản tiếng lưu cạnh video."""
+    item = get_item(item_id)
+    d = _voice_dir(item) if item else None
+    if d is None:
+        return []
+    return sorted(p.stem for p in d.glob("*.mp3") if _LANG_RE.match(p.stem))
+
+
+def list_translations(item_id: str) -> dict:
+    """{ngôn ngữ: [các dòng đã dịch]} của bản dịch đã lưu (để xem, không kiểm khoá)."""
+    item = get_item(item_id)
+    out = {}
+    for lang, entry in (_read_translations(item) if item else {}).items():
+        texts = entry.get("texts") if isinstance(entry, dict) else None
+        if isinstance(texts, list) and all(isinstance(t, str) for t in texts):
+            out[lang] = texts
+    return out
+
+
+def get_gender_info(item_id: str) -> dict:
+    """Kết quả nhận dạng giọng nam/nữ đã lưu (để xem): {"gender": {...}|None, "speakers": {...}|None}."""
+    item = get_item(item_id) or {}
+    g, sp = item.get("gender_detect"), item.get("speaker_detect")
+    return {"gender": {k: g.get(k) for k in ("gender", "f0", "frames", "sure")} if isinstance(g, dict) else None,
+            "speakers": {k: sp.get(k) for k in ("split", "counts")} if isinstance(sp, dict) else None}
 
 
 def get_voice_parts(item_id: str, lang: str) -> dict | None:

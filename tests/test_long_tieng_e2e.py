@@ -8,6 +8,7 @@ from unittest import mock
 from backend.mo_hinh import AutoEdit, DubJob, EditSource
 from backend.services.giong_noi import long_tieng
 from backend.services.he_thong import co_so_tac_vu
+from backend.services.kho_video import kho as lib
 
 from tests.moi_truong_long_tieng import HAVE_FFMPEG, DubEnvCase
 
@@ -111,6 +112,56 @@ class DubEndToEndTest(DubEnvCase):
         job = self.wait_job(long_tieng.create_dub_job(req))
         self.assertEqual(job["status"], "done", job.get("error"))
         self.assertEqual(self.tts_calls, [2, 1], "dòng đầu giữ nguyên nên dùng lại, chỉ dòng mới được đọc")
+
+    def _spy_encodes(self):
+        """Ghi lại các lệnh ffmpeg dựng `dub.mp4` (bước Dựng video) và `out.mp4` (chỉnh sửa tự động) của các tác vụ trong khối with."""
+        real = long_tieng._chay_tien_trinh
+        seen: list = []
+
+        def spy(job, cmd, *a, **kw):
+            seen.append(Path(str(cmd[-1])).name)
+            return real(job, cmd, *a, **kw)
+        return mock.patch.object(long_tieng, "_chay_tien_trinh", spy), seen
+
+    def test_unchanged_render_is_reused_and_only_the_new_edit_is_made(self):
+        patch, seen = self._spy_encodes()
+        with patch:
+            self.assertEqual(self._run(auto_edit=AutoEdit(format="reels"))["status"], "done")
+            self.assertEqual(seen.count("dub.mp4"), 1)
+            before = len(seen)
+            job = self._run(auto_edit=AutoEdit(format="square"))          # chỉ đổi bước chỉnh sửa tự động
+            self.assertEqual(job["status"], "done", job.get("error"))
+            self.assertEqual(seen[before:].count("dub.mp4"), 0, "video đã dựng phải được dùng lại")
+            self.assertIn("video-edited", job["files"])
+            info = co_so_tac_vu._do_file(str(Path(job["files"]["video-edited"][0])))
+            self.assertEqual((info["width"], info["height"]), (1080, 1080))
+            before = len(seen)
+            job = self._run(auto_edit=AutoEdit(format="square"))          # y hệt lần trước: không mã hoá gì cả
+            self.assertEqual(job["status"], "done", job.get("error"))
+            self.assertEqual([n for n in seen[before:] if n in ("dub.mp4", "out.mp4")], [], "cả video dựng lẫn bản chỉnh sửa đều dùng lại")
+            self.assertTrue(job["result"]["has_edited"])
+            self.assertEqual(co_so_tac_vu._do_file(str(Path(job["files"]["video-edited"][0])))["width"], 1080)
+
+    def test_changing_a_render_option_rebuilds_the_video(self):
+        patch, seen = self._spy_encodes()
+        with patch:
+            self.assertEqual(self._run(burn_subs=False)["status"], "done")
+            self.assertEqual(seen.count("dub.mp4"), 1)
+            job = self._run(burn_subs=True)                               # in phụ đề lên hình: hình khác nên phải dựng lại
+            self.assertEqual(job["status"], "done", job.get("error"))
+            self.assertEqual(seen.count("dub.mp4"), 2)
+            self.assertEqual(self.tts_calls, [2], "giọng vẫn được dùng lại")
+
+    def test_rerunning_from_render_clears_the_saved_video(self):
+        from backend.services.dung_video import quy_trinh_chuan
+        self.assertEqual(self._run(auto_edit=AutoEdit(format="reels"))["status"], "done")
+        self.assertIsNotNone(lib.get_render("a1", "dub"))
+        self.assertIsNotNone(lib.get_render("a1", "edit"))
+        quy_trinh_chuan.invalidate("a1", "edit")                           # chỉ làm lại chỉnh sửa
+        self.assertIsNotNone(lib.get_render("a1", "dub"))
+        self.assertIsNone(lib.get_render("a1", "edit"))
+        quy_trinh_chuan.invalidate("a1", "render")
+        self.assertIsNone(lib.get_render("a1", "dub"))
 
     def _run_long_with_series(self, series_result: dict) -> tuple:
         """40 dòng (hơn một lô) với DeepSeek web 'đang dùng': bộ dịch dài được thay bằng bản giả trả `series_result`."""
