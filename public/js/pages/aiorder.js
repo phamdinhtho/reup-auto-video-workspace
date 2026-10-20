@@ -12,24 +12,43 @@ const AIO_SWITCH_URL = { webchat: "/api/translate/web", api: "/api/translate/api
 
 function aioRow(c, index) {
   const row = document.createElement("div");
-  row.className = "aik-row";
-
-  const head = document.createElement("div");
-  head.className = "aik-head";
-  const name = document.createElement("span");
-  name.className = "aik-name";
-  name.textContent = `${index + 1}. ${c.label}`;
+  row.className = "ai-step";
   const st = AIO_STATE[c.state] || AIO_STATE.off;
+  row.dataset.state = c.state in AIO_STATE ? c.state : "off";
+
+  const num = document.createElement("span");
+  num.className = "ai-step-n";
+  num.textContent = String(index + 1);
+  const body = document.createElement("div");
+  body.className = "ai-step-body";
+  const name = document.createElement("b");
+  name.className = "ai-step-name";
+  name.textContent = c.label;
   const badge = document.createElement("span");
   badge.className = "flow-badge";
   if (st.badge) badge.dataset.state = st.badge;
   badge.textContent = st.text;
-  head.append(name, badge);
-  row.appendChild(head);
+  body.append(name, badge);
+  row.append(num, body);
 
+  const side = document.createElement("div");
+  side.className = "ai-step-side";
+  const note = [c.note, c.error ? "Lỗi gần nhất: " + c.error : ""].filter(Boolean).join(" ");
+  if (note) {
+    const box = document.createElement("div");
+    box.className = "ai-tipbox ai-step-tip";
+    box.hidden = true;
+    const p = document.createElement("p");
+    p.className = "hint";
+    p.textContent = note;
+    box.appendChild(p);
+    side.appendChild(aiTipBtn(box, !!c.error));
+    row.appendChild(box);
+  }
   if (c.switch && AIO_SWITCH_URL[c.id]) {
     const label = document.createElement("label");
-    label.className = "check";
+    label.className = "check ai-sw";
+    label.title = c.switch.on ? "Đang bật, bấm để tắt" : "Đang tắt, bấm để bật";
     const box = document.createElement("input");
     box.type = "checkbox";
     box.autocomplete = "off";
@@ -37,17 +56,10 @@ function aioRow(c, index) {
     box.disabled = !c.switch.can;
     box.setAttribute("aria-label", `Bật/tắt: ${c.label}`);
     box.addEventListener("change", () => aioToggle(c.id, box));
-    label.append(box, c.switch.on ? "Bật" : "Tắt");
-    row.appendChild(label);
+    label.appendChild(box);
+    side.appendChild(label);
   }
-
-  const note = [c.note, c.error ? "Lỗi gần nhất: " + c.error : ""].filter(Boolean).join(" ");
-  if (note) {
-    const hint = document.createElement("div");
-    hint.className = "hint";
-    hint.textContent = note;
-    row.appendChild(hint);
-  }
+  row.insertBefore(side, row.querySelector(".ai-step-tip"));
   return row;
 }
 
@@ -55,7 +67,7 @@ function aioRow(c, index) {
 function aioRender(d) {
   if (!d || !Array.isArray(d.chain)) return;
   const cur = d.chain.find((c) => c.id === d.current);
-  $("aio-current").textContent = cur ? `Đang ưu tiên: ${cur.label}` : "";
+  $("aio-current").textContent = cur ? `Ưu tiên: ${cur.label}` : "";
   const list = $("aio-list");
   list.textContent = "";
   d.chain.forEach((c, i) => list.appendChild(aioRow(c, i)));

@@ -56,11 +56,14 @@ async function aikCheck(body, note, btn) {
   }
 }
 
-function aikBtn(text, cls) {
+// Nút chỉ có biểu tượng: tên nút ở tooltip và aria-label
+function aikBtn(text, cls, icon) {
   const b = document.createElement("button");
   b.type = "button";
-  b.className = "btn small " + (cls || "secondary");
-  b.textContent = text;
+  b.className = "btn small icon-btn " + (cls || "secondary");
+  b.title = text;
+  b.setAttribute("aria-label", text);
+  b.appendChild(iconEl(icon));
   return b;
 }
 
@@ -91,7 +94,7 @@ function aikRow(k) {
   sel.setAttribute("aria-label", `Model của ${k.label}`);
   sel.autocomplete = "off";
   sel.appendChild(aikOption(k.model || "", k.model || "(chưa chọn model)"));
-  const reload = aikBtn("Tải lại");
+  const reload = aikBtn("Tải lại danh sách model", "", "ui-refresh");
   modelBox.append(sel, reload);
 
   const note = document.createElement("div");
@@ -99,22 +102,22 @@ function aikRow(k) {
   note.setAttribute("aria-live", "polite");
 
   const actions = document.createElement("div");
-  actions.className = "aik-actions";
+  actions.className = "ai-acts";
   if (!k.active) {
-    const use = aikBtn("Dùng key này", "");
+    const use = aikBtn("Dùng key này", "", "ui-check");
     use.addEventListener("click", () => aikAct("POST", `/api/translate/keys/${encodeURIComponent(k.id)}/activate`, note, "Đã chọn key này để dịch."));
     actions.appendChild(use);
   }
-  const test = aikBtn("Kiểm tra kết nối");
+  const test = aikBtn("Kiểm tra kết nối", "", "ui-zap");
   test.addEventListener("click", () =>
     aikCheck({ provider: k.provider, base: k.base, model: sel.value || k.model, key_id: k.id }, note, test));
-  const del = aikBtn("Xoá");
+  const del = aikBtn("Xoá key", "", "ui-trash");
   del.addEventListener("click", async () => {
     if (!(await confirmDialog(`Xoá key "${k.label}" khỏi máy này?`, { title: "Xoá key AI?", ok: "Xoá key", danger: true }))) return;
     aikModels.delete(k.id);
     aikAct("DELETE", `/api/translate/keys/${encodeURIComponent(k.id)}`, note, "");
   });
-  const edit = aikBtn("Sửa");
+  const edit = aikBtn("Sửa key", "", "ui-edit");
   let panel = null;
   edit.addEventListener("click", () => {
     if (panel) {
@@ -145,10 +148,11 @@ function aikRow(k) {
   });
   reload.addEventListener("click", () => aikLoadModels(k, sel, note, true));
 
+  head.appendChild(actions);                 // thao tác nằm cùng hàng với tên key
   const label = document.createElement("label");
   label.className = "e-field";
   label.append("Model", modelBox);
-  row.append(head, label, actions, note);
+  row.append(head, label, note);
   aikLoadModels(k, sel, note, false);
   return row;
 }
@@ -181,7 +185,7 @@ function aikEditPanel(k, close) {
   const sel = document.createElement("select");
   sel.autocomplete = "off";
   sel.appendChild(aikOption(k.model || "", k.model || "(chưa chọn model)"));
-  const load = aikBtn("Lấy danh sách model");
+  const load = aikBtn("Lấy danh sách model", "", "ui-refresh");
   const modelBox = document.createElement("span");
   modelBox.className = "aik-keywrap";
   modelBox.append(sel, load);
@@ -191,9 +195,9 @@ function aikEditPanel(k, close) {
   const save = document.createElement("button");
   save.type = "submit";
   save.className = "btn small";
-  save.textContent = "Lưu thay đổi";
-  const check = aikBtn("Kiểm tra kết nối");
-  const cancel = aikBtn("Huỷ");
+  save.append(iconEl("ui-save"), "Lưu thay đổi");
+  const check = aikBtn("Kiểm tra kết nối", "", "ui-zap");
+  const cancel = aikBtn("Đóng khung sửa", "", "ui-x");
   const actions = document.createElement("div");
   actions.className = "aik-actions aik-wide";
   actions.append(save, check, cancel);
@@ -291,7 +295,7 @@ $("aik-provider").addEventListener("change", aikSyncProvider);
 $("aik-eye").addEventListener("click", () => {
   const show = $("aik-key").type === "password";
   $("aik-key").type = show ? "text" : "password";
-  $("aik-eye").textContent = show ? "Ẩn" : "Hiện";
+  aiSetBtn($("aik-eye"), show ? "Ẩn key" : "Hiện key");
   $("aik-eye").setAttribute("aria-pressed", String(show));
 });
 

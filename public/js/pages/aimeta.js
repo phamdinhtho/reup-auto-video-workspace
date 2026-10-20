@@ -20,8 +20,9 @@ function aimRender(d) {
   const waiting = d.login.state === "waiting";
   const loggedIn = !!d.logged_in_at;
   $("aim-status").textContent = aimSummary(d);
+  $("aim-status").dataset.state = !d.browser ? "error" : waiting ? "run" : loggedIn ? "done" : "off";
   $("aim-login").disabled = waiting || !d.browser;
-  $("aim-login").textContent = loggedIn ? `Đăng nhập lại ${d.label}` : `Đăng nhập ${d.label}`;
+  aiSetBtn($("aim-login"), loggedIn ? `Đăng nhập lại ${d.label}` : `Đăng nhập ${d.label}`);
   $("aim-cancel").hidden = !waiting;
   $("aim-test").disabled = waiting || !loggedIn;
   if (d.login.state === "failed" && d.login.message) $("aim-note").textContent = d.login.message;

@@ -21,12 +21,13 @@ function aigRender(d) {
   const waiting = d.login.state === "waiting";
   const loggedIn = !!d.logged_in_at;
   $("aig-status").textContent = aigSummary(d);
+  $("aig-status").dataset.state = !d.browser ? "error" : waiting ? "run" : loggedIn ? "done" : "off";
   $("aig-login").disabled = waiting || !d.browser;
-  $("aig-login").textContent = loggedIn ? `Đăng nhập lại ${d.label}` : `Đăng nhập ${d.label}`;
+  aiSetBtn($("aig-login"), loggedIn ? `Đăng nhập lại ${d.label}` : `Đăng nhập ${d.label}`);
   $("aig-cancel").hidden = !waiting;
   $("aig-test").disabled = waiting || !loggedIn;
   $("aig-toggle").disabled = waiting || !loggedIn;
-  $("aig-toggle").textContent = d.enabled ? "Ngừng dùng Gemini" : "Dùng để tạo ảnh bìa";
+  aiSetBtn($("aig-toggle"), d.enabled ? "Ngừng dùng Gemini" : "Dùng để tạo ảnh bìa", d.enabled ? "ui-pause" : "ui-play");
   $("aig-toggle").classList.toggle("secondary", d.enabled);
   if (d.login.state === "failed" && d.login.message) $("aig-note").textContent = d.login.message;
   else if (d.last.ok === false && d.last.message) $("aig-note").textContent = "Lần gần nhất lỗi: " + d.last.message;
