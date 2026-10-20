@@ -141,3 +141,15 @@ thường, vẫn dùng lại bản dịch, từng dòng đã đọc và bản ti
 Thành phẩm không còn bị xoá sau 7 ngày nếu nó đang là kết quả hiện tại của một mục Kho (`co_so_tac_vu._tac_vu_dang_la_thanh_pham`);
 đặt lại dấu hoặc xoá mục thì file được dọn như tác vụ thường. Tốn dung lượng `data/edit/jobs/` theo số video đã xử lý: dọn bằng
 "Đặt lại" ở tab Quy trình hoặc mục "File AutoReup đã tạo" ở tab Kho.
+
+## Lưu kết quả từng bước và xem lại
+
+- **Video đã dựng** (`long_tieng._render_key`) và **bản chỉnh sửa tự động** (`_edit_key`) được lưu cạnh video ở `<tiêu đề>.voice/render/{dub,edit}.mp4`
+  (nối cứng với file của tác vụ, `kho.save_render/get_render`). Khoá bước Dựng = video nguồn + nội dung từng bản tiếng + phụ đề in lên hình
+  và kiểu chữ + vùng che + điểm cắt; khoá bước Chỉnh sửa = khoá dựng + tuỳ chọn chỉnh sửa + logo mặc định. Đổi tuỳ chọn của bước SAU
+  (vd. khung hình của chỉnh sửa tự động) thì chỉ làm lại bước đó; đổi tuỳ chọn dựng thì dựng lại. Đổi cách dựng trong code thì tăng `RENDER_VERSION`.
+  "Chạy lại từ bước này" ở dựng/chỉnh sửa xoá bản đã lưu của bước đó (`invalidate`).
+- **Xem kết quả đã lưu**: nút "Xem" ở "Các bước xử lý" (trang Kho) gọi `GET /api/library/{id}/stages/{key}/result`
+  (`services/dung_video/xem_ket_qua_buoc.py`): lời gốc, bản dịch theo ngôn ngữ, nghe từng bản tiếng (`/api/library/{id}/voice/{lang}`),
+  xem video đã dựng / chỉnh sửa (`/api/library/{id}/render/{dub|edit}`), số đo kiểm tra, ảnh bìa, trạng thái Studio. Mỗi bước có một
+  hàm trong `VIEWERS`; thêm công đoạn mới thì thêm hàm xem tương ứng (test kiểm tra mọi công đoạn đều có).

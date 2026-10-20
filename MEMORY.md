@@ -380,3 +380,10 @@ Người dùng nói khởi động lại quy trình cũ vẫn chạy lại các 
 
 - **Why:** tác vụ lồng tiếng bị xoá sau 7 ngày nên thành phẩm "xong rồi" cũng mất; mỗi lần bấm Chạy dựng lại video dù không đổi gì.
 - **How to apply:** muốn ép làm lại thì "Đặt lại" hoặc "Chạy lại từ bước này" (xoá dấu `flow`). Mục xử lý TRƯỚC bản sửa này mà tác vụ đã bị xoá thì lần chạy kế vẫn làm lại một lần (rồi mới được giữ). Chưa làm: lưu thành phẩm sau khi tác vụ bị xoá tay hoặc dọn "File AutoReup đã tạo" (khi đó vẫn tái dùng được bản tiếng/từng dòng nếu còn). Dung lượng `data/edit/jobs/` tăng theo số video đã xong.
+
+## Lưu video đã dựng theo khoá và nút Xem từng bước (21/10/2026)
+
+Người dùng hỏi mỗi bước thành công có lưu để dùng ngay không; chốt làm cả hai: (1) video đã dựng và bản chỉnh sửa tự động lưu theo khoá (`<tiêu đề>.voice/render/`), đổi riêng tuỳ chọn chỉnh sửa không dựng lại video; (2) nút "Xem" ở "Các bước xử lý" (trang Kho) xem lời gốc, bản dịch, nghe tiếng, xem video, số đo QC, ảnh bìa, trạng thái Studio.
+
+- **Why:** trước đó chỉ bước đọc giọng có bộ nhớ; dựng video và chỉnh sửa luôn làm lại cả khi chỉ đổi một tuỳ chọn ở bước sau.
+- **How to apply:** đổi cách dựng/chỉnh sửa thì tăng `RENDER_VERSION`. **Chưa kiểm chứng trên Chrome thật:** `python tests/browser/run.py` quá thời gian chờ (240 giây) khi chạy cuối phiên này, chưa rõ do thay đổi này hay do máy; kịch bản `stages` đếm nút ở mỗi dòng nên sẽ lệch vì có thêm nút "Xem" (cập nhật golden sau khi chạy lại được). Nút "Xem" chưa có ở dải công đoạn của tab Quy trình (ở đó bấm bước là chạy lại).

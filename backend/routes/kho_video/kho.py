@@ -20,7 +20,7 @@ from backend.services.kho_video import luu_vao_kho as save
 from backend.services.dung_video import cong_cu_media
 from backend.services.phu_de import phu_de_meta
 from backend.services.phu_de import doc_chu
-from backend.services.dung_video import quy_trinh_chuan
+from backend.services.dung_video import quy_trinh_chuan, xem_ket_qua_buoc
 from backend.services.ai import anh_bia_viet
 from backend.services.tu_dong_hoa import quy_trinh
 from backend.services.kho_video import ban_xem_h264 as ban_xem
@@ -180,6 +180,40 @@ async def api_library_file(
         path, media_type=("audio/mp4" if audio and ext == "m4a" else f"video/{ext}") if ext in ("mp4", "webm", "m4a") else None,
         headers={"Content-Disposition": f"{disposition}; filename=\"{re.sub(r'[^A-Za-z0-9._-]', '_', filename)}\"; filename*=UTF-8\'\'{quote(filename)}"},
     )
+
+
+@router.get("/api/library/{item_id}/voice/{lang}")
+async def api_library_voice(item_id: str, lang: str):
+    """Nghe lại bản tiếng đã đọc và trộn của một ngôn ngữ (lưu cạnh video khi chạy lồng tiếng từ Kho)."""
+    lib.require_library()
+    path = lib.get_voice_file(item_id, lang)
+    if path is None:
+        raise HTTPException(404, "Chưa có bản tiếng này")
+    return FileResponse(path, media_type="audio/mpeg")
+
+
+@router.get("/api/library/{item_id}/render/{kind}")
+async def api_library_render(item_id: str, kind: str, web: int = Query(0, ge=0, le=1)):
+    """Xem video đã dựng (kind = dub) hoặc bản chỉnh sửa tự động (kind = edit) đang lưu cạnh video. web=1: bản H.264 để xem trong trình duyệt."""
+    lib.require_library()
+    path = lib.get_render(item_id, kind)
+    if path is None:
+        raise HTTPException(404, "Chưa có video đã dựng được lưu")
+    if web:
+        return FileResponse(await run_in_threadpool(ban_xem.tao_ban_xem_h264, path), media_type="video/mp4")
+    return FileResponse(path, media_type="video/mp4")
+
+
+@router.get("/api/library/{item_id}/stages/{key}/result")
+async def api_library_stage_result(item_id: str, key: str):
+    """Kết quả đã lưu của một công đoạn (lời gốc, bản dịch, tiếng, video...) để xem mà không phải chạy lại; xem xem_ket_qua_buoc.py."""
+    lib.require_library()
+    if key not in quy_trinh_chuan.BY_KEY:
+        raise HTTPException(404, "Không có công đoạn này trong quy trình chuẩn")
+    out = await run_in_threadpool(xem_ket_qua_buoc.stage_result, item_id, key)
+    if out is None:
+        raise HTTPException(404, "Không tìm thấy mục trong kho")
+    return out
 
 
 @router.get("/api/library/{item_id}/thumb")

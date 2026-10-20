@@ -1,0 +1,96 @@
+"""Xem kết quả đã lưu của từng công đoạn (services/dung_video/xem_ket_qua_buoc.py và các route /api/library/{id}/...)."""
+
+import asyncio
+from pathlib import Path
+import unittest
+
+from fastapi import HTTPException
+
+from backend.routes.kho_video import kho as route
+from backend.services.dung_video import quy_trinh_chuan, xem_ket_qua_buoc
+from backend.services.kho_video import kho as lib
+
+from tests.test_quy_trinh_chuan_cac_giai_doan import LibraryCase
+
+
+class StageResultTest(LibraryCase):
+    def result(self, key: str) -> dict:
+        return xem_ket_qua_buoc.stage_result("a1", key)
+
+    def test_every_stage_has_a_viewer_and_an_unknown_item_is_none(self):
+        for s in quy_trinh_chuan.STAGES:
+            self.assertIn(s.key, xem_ket_qua_buoc.VIEWERS, s.key)
+        self.assertIsNone(xem_ket_qua_buoc.stage_result("khong-co", "transcript"))
+
+    def test_nothing_saved_is_an_explicit_empty_result(self):
+        for key in ("transcript", "gender", "translate", "voice", "render", "edit", "qc", "cover", "publish"):
+            r = self.result(key)
+            self.assertEqual(r["kind"], "empty", key)
+            self.assertTrue(r["message"], key)
+
+    def test_download_shows_the_video_in_the_library(self):
+        self.assertEqual(self.result("download"), {"kind": "video", "title": "Video đã tải về Kho", "url": "/api/library/a1/file"})
+
+    def test_transcript_returns_the_saved_cues_and_where_they_came_from(self):
+        cues = [[0.0, 2.0, "你好"], [2.5, 2.0, "再见"]]
+        lib.save_cues("a1", "zh", cues, by="asr")
+        r = self.result("transcript")
+        self.assertEqual((r["kind"], r["lang"], r["lang_name"], r["by"], r["cues"]), ("cues", "zh", "Tiếng Trung (giản thể)", "nhận dạng giọng nói", cues))
+
+    def test_translation_lists_every_language_next_to_the_source(self):
+        lib.save_cues("a1", "zh", [[0.0, 2.0, "你好"]], by="asr")
+        lib.save_translation("a1", "vi", "k", ["Xin chào"])
+        lib.save_translation("a1", "en", "k", ["Hello"])
+        r = self.result("translate")
+        self.assertEqual(r["kind"], "translation")
+        self.assertEqual(r["source"], [[0.0, 2.0, "你好"]])
+        self.assertEqual({l["code"]: (l["name"], l["texts"]) for l in r["langs"]}, {"vi": ("Tiếng Việt", ["Xin chào"]), "en": ("Tiếng Anh", ["Hello"])})
+
+    def test_voice_lists_tracks_with_a_playable_url(self):
+        mp3 = Path(self._tmp.name) / "x.mp3"
+        mp3.write_bytes(b"mp3")
+        lib.save_voice("a1", "vi", "k", mp3, None)
+        r = self.result("voice")
+        self.assertEqual((r["kind"], [(t["code"], t["url"]) for t in r["tracks"]]), ("audio", [("vi", "/api/library/a1/voice/vi")]))
+        self.assertEqual(lib.get_voice_file("a1", "vi").read_bytes(), b"mp3")
+        self.assertIsNone(lib.get_voice_file("a1", "../x"))
+        self.assertIsNone(lib.get_voice_file("a1", "en"))
+
+    def test_render_and_edit_point_to_the_saved_videos(self):
+        mp4 = Path(self._tmp.name) / "v.mp4"
+        mp4.write_bytes(b"mp4")
+        key = "c" * 40
+        self.assertTrue(lib.save_render("a1", "dub", key, mp4))
+        self.assertTrue(lib.save_render("a1", "edit", key, mp4))
+        self.assertEqual(self.result("render")["url"], "/api/library/a1/render/dub")
+        self.assertEqual(self.result("edit")["url"], "/api/library/a1/render/edit")
+        self.assertEqual(lib.get_render("a1", "dub", key).read_bytes(), b"mp4")
+        self.assertIsNone(lib.get_render("a1", "dub", "d" * 40))             # sai khoá: không dùng
+        self.assertIsNotNone(lib.get_render("a1", "dub"))                    # không truyền khoá: bản đang lưu để xem
+        self.assertFalse(lib.save_render("a1", "dub", "../x", mp4))
+        self.assertFalse(lib.save_render("a1", "xxx", key, mp4))
+
+    def test_gender_summary_is_a_readable_table(self):
+        lib.save_gender("a1", "k", {"gender": "Female", "f0": 212.5, "frames": 400, "sure": True})
+        r = self.result("gender")
+        self.assertEqual(r["kind"], "info")
+        self.assertEqual(r["rows"][0], ["Giọng chủ đạo", "Nữ"])
+
+    def test_route_returns_404_for_unknown_stage_or_item(self):
+        with self.assertRaises(HTTPException) as cm:
+            asyncio.run(route.api_library_stage_result("a1", "khong-co-buoc"))
+        self.assertEqual(cm.exception.status_code, 404)
+        with self.assertRaises(HTTPException) as cm:
+            asyncio.run(route.api_library_stage_result("khong-co", "transcript"))
+        self.assertEqual(cm.exception.status_code, 404)
+        self.assertEqual(asyncio.run(route.api_library_stage_result("a1", "transcript"))["kind"], "empty")
+
+    def test_file_routes_reject_missing_results(self):
+        for call in (lambda: route.api_library_voice("a1", "vi"), lambda: route.api_library_render("a1", "dub", 0)):
+            with self.assertRaises(HTTPException) as cm:
+                asyncio.run(call())
+            self.assertEqual(cm.exception.status_code, 404)
+
+
+if __name__ == "__main__":
+    unittest.main()

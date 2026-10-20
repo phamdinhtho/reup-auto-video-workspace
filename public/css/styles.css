@@ -9402,3 +9402,96 @@ body[data-page="ai"] #aiw-toggle, body[data-page="ai"] #aig-toggle { min-width: 
 @media (min-width: 981px) {
   body[data-page="flow"] .wf-center > #wf-result { grid-column: 1 / -1; }
 }
+
+
+/* Xem kết quả đã lưu của một bước (pages/library/stages.js: showStageResult) */
+dialog.confirm-dlg.stage-view {
+  width: min(780px, calc(100% - 32px));
+}
+
+.stage-view .sv-list,
+.stage-view .sv-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 55vh;
+  overflow: auto;
+  margin-top: 8px;
+}
+
+.stage-view .sv-row {
+  display: flex;
+  gap: 10px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.stage-view .sv-row:nth-child(odd) {
+  background: var(--surface-2, rgba(127, 127, 127, .08));
+}
+
+.stage-view .sv-time {
+  flex: 0 0 44px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.stage-view .sv-text,
+.stage-view .sv-src {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.stage-view .sv-src {
+  color: var(--muted);
+}
+
+.stage-view .sv-key {
+  flex: 0 0 210px;
+}
+
+.stage-view .sv-tracks {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.stage-view .sv-track {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.stage-view .sv-track b {
+  flex: 0 0 120px;
+}
+
+.stage-view .sv-track audio {
+  flex: 1;
+  min-width: 220px;
+}
+
+.stage-view .sv-video,
+.stage-view .sv-image {
+  display: block;
+  width: 100%;
+  max-height: 60vh;
+  border-radius: 10px;
+  background: #000;
+  object-fit: contain;
+}
+
+@media (max-width: 560px) {
+  .stage-view .sv-two {
+    flex-wrap: wrap;
+  }
+
+  .stage-view .sv-key {
+    flex-basis: 100%;
+  }
+}
