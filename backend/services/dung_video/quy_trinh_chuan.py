@@ -216,6 +216,15 @@ def describe(item: dict, options: dict | None = None) -> list:
     return out
 
 
+def clear_manual(item_id: str, key: str) -> bool:
+    """Bỏ dấu làm bằng tay của công đoạn `key` (không đụng bản ghi do quy trình tự chạy ghi). True nếu có dấu để bỏ."""
+    item = lib.get_item(item_id)
+    rec = ((item or {}).get("stages") or {}).get(key)
+    if not (isinstance(rec, dict) and rec.get("manual")):
+        return False
+    return record(item_id, {key: None})
+
+
 def record_manual(item_id: str, key: str, label: str) -> bool:
     """Ghi một công đoạn là đã làm xong bằng tay (không do quy trình chạy), kèm nhãn riêng để giao diện nói rõ. Hiện xanh dù
     cấu hình quy trình không có công đoạn này."""

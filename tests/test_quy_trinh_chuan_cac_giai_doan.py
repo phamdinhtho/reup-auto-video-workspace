@@ -349,6 +349,22 @@ class ManualStageTest(LibraryCase):
         d = self._publish(o)
         self.assertEqual((d["label"], d["manual"]), ("Gửi sang Studio", False))
 
+    def test_manual_edit_is_green_and_clearing_it_removes_only_the_manual_mark(self):
+        from backend.services.dung_video import bien_tap
+        job = {"lib_edit": {"item_id": "a1", "params": {"format": "reels", "fit": "blur", "output": "mp4", "name": "x"}, "save": False}, "name": "x"}
+        bien_tap._mark_library_edit(job, Path(self._tmp.name) / "out.mp4")
+        self.assertTrue(job.get("marked"), job.get("note"))
+        d = next(d for d in quy_trinh_chuan.describe(self.item(), _opts()) if d["key"] == "edit")
+        self.assertEqual((d["state"], d["label"], d["manual"]), ("done", "Đã chỉnh sửa (thủ công)", True))     # dù quy trình không bật chỉnh sửa tự động
+        self.assertTrue(quy_trinh_chuan.clear_manual("a1", "edit"))
+        self.assertEqual(next(d for d in quy_trinh_chuan.describe(self.item(), _opts()) if d["key"] == "edit")["state"], "off")
+
+    def test_clear_manual_leaves_an_automatic_record_alone(self):
+        quy_trinh_chuan.record("a1", {"edit": quy_trinh_chuan.make_record("success", "abc")})
+        self.assertFalse(quy_trinh_chuan.clear_manual("a1", "edit"))
+        self.assertEqual(self.item()["stages"]["edit"]["status"], "success")
+
+
     def test_failed_manual_record_is_not_treated_as_manual(self):
         quy_trinh_chuan.record("a1", {"publish": {**quy_trinh_chuan.make_record("failed", error="x"), "manual": True}})
         self.assertEqual(self._publish(_opts())["state"], "off")

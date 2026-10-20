@@ -371,3 +371,4 @@ Người dùng muốn thêm dòng "Đã gửi Studio (thủ công)" đánh dấu
 
 - **Why:** gửi tay là việc đã xảy ra, không thuộc cấu hình quy trình nào, nên không được thành `off` (quy trình không bật Studio) hay "cần làm lại" (video cũ chưa có bản ghi bước trước).
 - **How to apply:** việc làm tay khác muốn hiện ở danh sách bước thì dùng `record_manual(item_id, key, nhãn)`. Gửi lỗi không ghi dấu; quy trình tự gửi ghi đè dấu tay bằng bản ghi thường.
+- **Cập nhật (21/10/2026):** chỉnh sửa tay ở tab Chỉnh sửa cũng hiện xanh "Đã chỉnh sửa (thủ công)" (công đoạn `edit`, `_mark_library_edit` → `record_manual`; "Bỏ thông số cũ" gọi `clear_manual`).

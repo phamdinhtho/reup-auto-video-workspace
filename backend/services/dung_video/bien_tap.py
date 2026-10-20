@@ -395,6 +395,8 @@ def _mark_library_edit(job: dict, out: Path) -> None:
             "format": p.get("format"), "fit": p.get("fit"), "output": p.get("output"), "name": p.get("name"),
             "product_id": product_ids[0] if product_ids else None, "product_ids": product_ids, "params": p,
         })
+        from backend.services.dung_video import quy_trinh_chuan
+        quy_trinh_chuan.record_manual(info["item_id"], "edit", "Đã chỉnh sửa (thủ công)")   # hiện xanh ở "Các bước xử lý" của video
         job["marked"] = True
     except Exception as e:
         job["note"] = f"Chưa đánh dấu được video trong Kho: {str(e)[:120]}"

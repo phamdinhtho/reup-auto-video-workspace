@@ -42,7 +42,9 @@ trạng thái `off` và được bỏ qua: công đoạn phía sau nối thẳng
 
 **Công đoạn làm bằng tay**: nút "Gửi sang Studio" ở Kho (`POST /api/library/{id}/studio`, `send_item(..., thu_cong=True)`) ghi
 vào video GỐC của thành phẩm bản ghi `publish` kèm `manual: true` và nhãn "Đã gửi Studio (thủ công)"
-(`quy_trinh_chuan.record_manual`). Dòng này luôn `done` (xanh), kể cả khi quy trình không bật Studio hay video cũ chưa có bản ghi các
+(`quy_trinh_chuan.record_manual`). Chỉnh sửa tay ở tab Chỉnh sửa (xuất từ một mục Kho, `bien_tap._mark_library_edit`) ghi cùng kiểu vào
+công đoạn `edit` với nhãn "Đã chỉnh sửa (thủ công)"; nút "Bỏ thông số cũ" (`DELETE /api/library/{id}/edit`) bỏ dòng này (`clear_manual`,
+chỉ bỏ dấu tay, không đụng bản ghi do quy trình ghi). Dòng này luôn `done` (xanh), kể cả khi quy trình không bật Studio hay video cũ chưa có bản ghi các
 bước trước, không so chữ ký, và giao diện không có nút "Chạy lại từ bước này" cho nó. Quy trình tự gửi thì ghi như mọi công đoạn khác
 (không `manual`) và ghi đè dấu tay.
 

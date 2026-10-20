@@ -247,6 +247,7 @@ async def api_library_edit_reset(item_id: str):
     if not lib.get_item(item_id):
         raise HTTPException(404, "Không tìm thấy mục trong kho")
     lib.set_edit(item_id, None)
+    quy_trinh_chuan.clear_manual(item_id, "edit")        # dòng "Đã chỉnh sửa (thủ công)" ở Các bước xử lý cũng bỏ theo
     return {"ok": True}
 
 
