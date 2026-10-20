@@ -2,7 +2,7 @@
 
 const REGION_PLATFORMS = {
   vn: [["youtube", "YouTube", true], ["tiktok", "TikTok (chưa hỗ trợ)", false]],
-  cn: [["bilibili", "Bilibili", true], ["douyin", "Douyin (chưa hỗ trợ)", false]],
+  cn: [["bilibili", "Bilibili", true], ["douyin", "Douyin (qua dấu trang)", true]],
 };
 const TOPICS = {
   vn: ["Âm nhạc", "Game", "Tin tức", "Hài hước", "Ẩm thực", "Du lịch", "Công nghệ", "Thể thao"],
@@ -65,6 +65,7 @@ function fillPlatforms() {
 }
 function syncDiscoverTheme() {
   setTheme($("d-platform").value);
+  if (typeof douyinShowPanel === "function") douyinShowPanel();   // douyin-import.js nạp sau file này
 }
 $("d-region").addEventListener("change", () => { fillPlatforms(); syncDiscoverTheme(); });
 $("d-platform").addEventListener("change", syncDiscoverTheme);
@@ -181,6 +182,12 @@ async function discover() {
   $("d-note").textContent = "";
   showQueryVi(q);
   if (!q) return;
+  if ($("d-platform").value === "douyin") {
+    // Douyin không tìm được từ máy chủ (captcha chống tự động): mở trang tìm kiếm trong trình duyệt của người dùng
+    window.open("https://www.douyin.com/search/" + encodeURIComponent(q) + "?type=video", "_blank", "noopener");
+    $("d-dy-note").textContent = "Đã mở Douyin. Khi kết quả hiện ra, bấm dấu trang \"Lấy từ Douyin\", rồi quay lại đây bấm Dán.";
+    return;
+  }
   const params = {
     q,
     region: $("d-region").value,

@@ -47,8 +47,9 @@ DISCOVER_UNSUPPORTED = {
         "danh sách video TikTok (extractor bị đánh dấu hỏng)."
     ),
     "douyin": (
-        "Douyin chưa hỗ trợ khám phá: yt-dlp không có tìm kiếm/hashtag cho Douyin "
-        "(cookie chỉ giúp phân tích từng link Douyin, không giúp lấy danh sách)."
+        "Douyin không tìm kiếm được từ máy chủ: yt-dlp không có tìm kiếm cho Douyin và trang tìm kiếm đòi captcha với "
+        "trình duyệt do chương trình điều khiển. Ở trang Khám phá hãy dùng dấu trang \"Lấy từ Douyin\" trong trình duyệt "
+        "của bạn rồi bấm Dán danh sách (cookie chỉ giúp phân tích từng link Douyin)."
     ),
 }
 

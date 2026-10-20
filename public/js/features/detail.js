@@ -81,7 +81,7 @@ function openDetail(v, platformKey, view, opts = {}) {
   if (key) setBadge($("dt-platform"), PLATFORM_LABELS[key]);
   else $("dt-platform").textContent = "";
   $("dt-platform").style.display = key ? "" : "none";
-  $("dt-meta").textContent = [v.channel, formatViews(v.view_count)].filter(Boolean).join(" · ");
+  $("dt-meta").textContent = [v.channel, formatViews(v.view_count), v.extra].filter(Boolean).join(" · ");
   $("dt-url").textContent = v.url || "";
 
   const embed = embedUrl(key, v);

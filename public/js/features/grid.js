@@ -162,7 +162,7 @@ function renderGrid(view, items) {
     t.textContent = v.title || "(Không có tiêu đề)";
     const m = document.createElement("div");
     m.className = "vm";
-    m.textContent = [v.channel, formatViews(v.view_count)].filter(Boolean).join(" · ");
+    m.textContent = [v.channel, formatViews(v.view_count), v.extra].filter(Boolean).join(" · ");
     info.append(t, m);
 
     card.append(tb, info);

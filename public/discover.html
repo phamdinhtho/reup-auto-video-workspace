@@ -47,6 +47,22 @@
               <div id="d-groups" class="topics" aria-label="Nhóm gợi ý theo nền tảng"></div>
               <div id="d-suggest" class="topics"></div>
               <div id="d-suggest-note" class="hint"></div>
+              <div id="d-douyin" class="panel" hidden>
+                <p class="hint"><b>Douyin</b> chặn tìm kiếm bằng captcha khi trình duyệt do chương trình điều khiển, nên AutoReup nhờ chính trình duyệt của bạn lấy danh sách (cần đăng nhập Douyin, nên dùng tài khoản phụ).</p>
+                <ol class="hint">
+                  <li>Kéo nút <b>Lấy từ Douyin</b> bên dưới lên thanh dấu trang của trình duyệt (Ctrl+Shift+B để hiện thanh). Chỉ làm một lần.</li>
+                  <li>Gõ từ khoá ở ô tìm kiếm phía trên rồi bấm Tìm: AutoReup mở trang tìm kiếm Douyin (tab Video).</li>
+                  <li>Khi kết quả hiện ra (cuộn xuống để tải thêm), bấm dấu trang <b>Lấy từ Douyin</b>.</li>
+                  <li>Quay lại đây, bấm <b>Dán danh sách</b>.</li>
+                </ol>
+                <div class="input-row">
+                  <a id="d-dy-bm" class="btn secondary" href="#" draggable="true">Lấy từ Douyin</a>
+                  <button id="d-dy-copy" class="btn secondary" type="button">Sao chép mã dấu trang</button>
+                  <button id="d-dy-paste" class="btn" type="button">Dán danh sách</button>
+                </div>
+                <textarea id="d-dy-text" class="text-input" rows="2" placeholder="Hoặc dán (Ctrl+V) vào đây" aria-label="Danh sách video Douyin đã sao chép" autocomplete="off"></textarea>
+                <div id="d-dy-note" class="hint" aria-live="polite"></div>
+              </div>
               <details class="filter-box" open>
                 <summary><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-chevron"/></svg>Bộ lọc</summary>
                 <div class="panel filter-grid">
@@ -120,5 +136,6 @@
   <script src="js/features/detail.js"></script>
   <script src="js/features/subtitles.js"></script>
   <script src="js/pages/discover.js"></script>
+  <script src="js/pages/douyin-import.js"></script>
 </body>
 </html>
