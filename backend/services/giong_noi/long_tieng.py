@@ -880,14 +880,19 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
             # Render: tiếng lồng đứng trước (mặc định), tiếng gốc xếp sau (trừ video gốc tiếng Việt); bình thường thì ngược lại
             burn_srt = done_tracks[0][0] if done_tracks else src_lang      # phụ đề in lên hình: bản của ngôn ngữ lồng đầu tiên
             burn = req.render and req.burn_subs and bool(burn_srt)
+            cover = req.cover_subs if req.render else None
             ov_idx = None
             if burn and dot_phu_de.available():           # tự vẽ phụ đề bằng Pillow: không cần libass, có tuỳ chỉnh kiểu chữ
                 vinfo = v[2] or _do_file(str(v[0]))
                 if not vinfo.get("width") or not vinfo.get("height"):
                     raise RuntimeError("Không đọc được kích thước hình để đốt phụ đề.")
                 job["stage"] = "Đang vẽ phụ đề..."
+                dai = None
+                if cover:                                 # đã che phụ đề gốc thì phụ đề mới nằm đúng dải bị che (từng lúc nếu đã dò)
+                    y_che = _mep_tren_dai_che(cover)
+                    dai = che_phu_de.dai_dat_phu_de(cover.windows, (y_che, y_che + cover.height))
                 lst, count = dot_phu_de.render_overlay(dot_phu_de.parse_srt(job_dir / f"{burn_srt}.srt"),
-                                                    req.sub_style or SubStyle(), vinfo["width"], vinfo["height"], job_dir / "ov")
+                                                    req.sub_style or SubStyle(), vinfo["width"], vinfo["height"], job_dir / "ov", dai=dai)
                 _kiem_tra_huy(job)
                 if count:
                     cmd += ["-f", "concat", "-safe", "0", "-i", str(lst)]
@@ -897,7 +902,6 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
             elif burn and "subtitles" not in _lay_bo_loc_ffmpeg():
                 raise RuntimeError("Máy chưa đốt được phụ đề cứng (thiếu Pillow và libass của ffmpeg).")
             # Chuỗi lọc hình: che dải phụ đề cứng gốc (nếu có) rồi mới in phụ đề mới lên trên
-            cover = req.cover_subs if req.render else None
             steps, cur = [], "[0:v:0]"
             if cover:
                 cinfo = v[2] or _do_file(str(v[0]))

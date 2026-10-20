@@ -143,9 +143,11 @@ def parse_srt(path: Path) -> list:
     return cues
 
 
-def render_overlay(cues: list, style, width: int, height: int, out_dir: Path, start: float = 0.0, length=None):
+def render_overlay(cues: list, style, width: int, height: int, out_dir: Path, start: float = 0.0, length=None, dai=None):
     """Vẽ phụ đề thành ảnh và trả đường dẫn file danh sách concat (ffmpeg: -f concat -safe 0 -i <file>).
     cues: [[bắt đầu, độ dài, chữ], ...] tính theo giây của video nguồn; start/length: đoạn được cắt.
+    dai: hàm (bắt đầu, kết thúc) -> (trên, dưới) tỉ lệ chiều cao; có thì mỗi dòng nằm giữa dải đó (đè `style.position`/`margin`),
+    dùng để phụ đề mới trùng đúng chỗ phụ đề gốc bị che (`che_phu_de.dai_dat_phu_de`).
     Trả (list_path, số dòng) hoặc (None, 0) nếu không có dòng nào nằm trong đoạn."""
     from PIL import Image, ImageDraw, ImageFont
 
@@ -201,7 +203,10 @@ def render_overlay(cues: list, style, width: int, height: int, out_dir: Path, st
         draw = ImageDraw.Draw(img)
         lines = _wrap(probe, text, font, max_w, stroke)
         block_h = line_h * len(lines)
-        if style.position == "top":
+        if dai is not None:
+            tren, duoi = dai(s + start, e + start)
+            y0 = round((tren + duoi) / 2 * height - block_h / 2)
+        elif style.position == "top":
             y0 = margin
         elif style.position == "middle":
             y0 = (height - block_h) // 2

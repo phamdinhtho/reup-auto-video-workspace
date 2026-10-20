@@ -107,6 +107,27 @@ def dung_mat_na(cua_so: list, rong: int, cao: int, thu_muc: Path):
     return lst, y0, hh
 
 
+def dai_dat_phu_de(cua_so: list | None, dai_co_dinh: tuple):
+    """Hàm (bắt đầu, kết thúc) giây -> (trên, dưới) tỉ lệ chiều cao: dải mà phụ đề MỚI nên nằm vào để trùng chỗ phụ đề gốc bị che.
+    Có đoạn che hợp lệ thì lấy đoạn trùng thời gian nhiều nhất với dòng (không trùng đoạn nào, ví dụ gốc ngừng nói, thì lấy đoạn gần
+    nhất theo thời gian để chữ không nhảy khỏi chỗ cũ); không có thì dùng `dai_co_dinh`."""
+    doan = []
+    for c in cua_so or []:
+        try:
+            a, b, tren, duoi = (float(x) for x in c)
+        except (TypeError, ValueError):
+            continue
+        if b > a and 0.0 <= tren < duoi <= 1.0:
+            doan.append((a, b, tren, duoi))
+
+    def tim(bat_dau: float, ket_thuc: float) -> tuple:
+        if not doan:
+            return dai_co_dinh
+        tot = max(doan, key=lambda d: (min(d[1], ket_thuc) - max(d[0], bat_dau), -max(d[0] - ket_thuc, bat_dau - d[1], 0.0)))
+        return tot[2], tot[3]
+    return tim
+
+
 def ban_kinh_lam_mo(cua_so: list, cao: int) -> int:
     """Bán kính làm mờ theo chiều cao dải che điển hình (không theo cả vùng xử lý, nếu không hình bị mờ thành một mảng màu phẳng):
     bằng 1/5 chiều cao một dải, như bộ lọc che chữ ở tab Chỉnh sửa."""
