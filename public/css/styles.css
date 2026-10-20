@@ -9083,3 +9083,51 @@ body[data-page="ai"] .lib-tab .ico { width: 16px; height: 16px; }
 
 body[data-page="ai"] #aiw-login, body[data-page="ai"] #aig-login, body[data-page="ai"] #aim-login,
 body[data-page="ai"] #aiw-toggle, body[data-page="ai"] #aig-toggle { min-width: 34px; }
+
+/* Quy trình: khung Tiến trình trải rộng một thẻ. Đầu thẻ = tên + ba chip kết nối AI; thân thẻ = lưới ô cho từng bước (không còn một cột hẹp bên trái
+   với khoảng trống lớn bên phải). Kết quả nằm bên dưới, cũng trải rộng. */
+.wf-prog { display: none; }
+.wf-prog:has(> #wf-steps:not([hidden])) {
+  display: block;
+  padding: 14px 18px 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+
+.wf-prog-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; min-height: 32px; }
+.wf-prog-t { margin: 0; color: var(--muted); font-size: 12px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; }
+
+.wf-prog > #wf-steps:not([hidden]) {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.wf-prog > #wf-steps:not([hidden])::before { display: none; }
+
+.wf-prog > #wf-steps li,
+.wf-prog > #wf-steps li:last-child {
+  align-items: flex-start;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.wf-prog > #wf-steps li::before,
+.wf-prog > #wf-steps li:not(:last-child)::before { display: none; }
+
+.wf-prog > #wf-steps li[data-state="run"] { border-color: color-mix(in srgb, var(--primary) 60%, var(--border)); }
+.wf-prog > #wf-steps li[data-state="done"] { border-color: color-mix(in srgb, var(--success) 40%, var(--border)); }
+.wf-prog > #wf-steps li[data-state="error"] { border-color: var(--error-text); }
+.wf-prog > #wf-steps li[data-state="pending"] { background: transparent; }
+
+@media (min-width: 981px) {
+  body[data-page="flow"] .wf-center > #wf-result { grid-column: 1 / -1; }
+}
