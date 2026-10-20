@@ -107,9 +107,10 @@ def nhan_dien(nguon: str, cues: list, tong_giay: float | None = None) -> dict:
 
 # ---------------------------------------------------------------- từng dòng lời thoại
 SO_KHUNG_DONG_TOI_THIEU = 25        # dòng có ít hơn (≈0,5 giây có thanh) thì không đủ căn cứ, theo dòng bên cạnh
-SO_DONG_CHAC_TOI_THIEU = 3          # mỗi giới phải có ít nhất bấy nhiêu dòng đo chắc thì mới tách giọng theo từng dòng
-TY_LE_GIOI_IT_TOI_THIEU = 0.08      # và giới ít hơn chiếm ít nhất tỉ lệ này số dòng đo chắc (ít hơn thì coi là nhiễu, dùng một giọng)
-DONG_NGAN = 2.0                     # dòng ngắn hơn (giây) khác cả hai dòng bên cạnh (giống nhau) thì thường là đo sai, theo hai bên
+TY_LE_GIOI_IT = 0.25                # giới chiếm dưới tỉ lệ này số dòng đo chắc là "giới ít" (vlog một host, thỉnh thoảng người khác nói)
+DO_LECH_GIOI_IT = 15.0              # dòng của giới ít phải cách ngưỡng nam/nữ ít nhất chừng này Hz (chắc hơn DO_LECH_CHAC): lẻ tẻ mà sát ngưỡng thì
+SO_KHUNG_GIOI_IT = 30               # ...thường là đo sai; và phải có ít nhất bấy nhiêu khung có thanh (≈0,6 giây)
+DONG_NGAN = 2.0                     # dòng ngắn hơn (giây) khác cả hai dòng bên cạnh (giống nhau) mà đo không mạnh thì thường là đo sai, theo hai bên
 
 
 def doc_toan_bo(nguon: str) -> np.ndarray:
@@ -147,38 +148,51 @@ def f0_tung_dong(nguon: str, cues: list) -> list:
 def gan_nguoi_noi(f0s: list, cues: list) -> dict:
     """Giới tính của người nói ở từng dòng, theo cao độ giọng. Trả {"genders": [Female|Male|None mỗi dòng], "split": bool, "counts"}.
     Dòng đo không chắc (quá ngắn, nhạc, F0 sát ngưỡng) lấy giới của dòng trước (rồi dòng sau): cùng một người nói liên tục thì cùng
-    một giọng. Dòng ngắn đứng lẻ giữa hai dòng cùng giới kia thì theo hai bên. Chỉ tách (`split`) khi cả hai giới đều có đủ dòng đo
-    chắc; không thì mọi dòng là None để người gọi dùng một giọng cho cả video."""
+    một giọng. Vlog một host thỉnh thoảng có người khác nói (đã đo trên 8 video Bilibili: host nữ 210 đến 300 Hz, vài dòng 117 đến
+    131 Hz là giọng nam): giới ít chỉ cần một dòng nhưng dòng đó phải đo rõ (xa ngưỡng, đủ khung); đo yếu thì bỏ. Dòng ngắn đo yếu
+    đứng lẻ giữa hai dòng cùng giới kia thì theo hai bên. Không có dòng nào của giới ít đủ rõ thì `split` = False và mọi dòng là None
+    để người gọi dùng một giọng cho cả video."""
     n = len(f0s)
-    chac = []
+    chac, manh = [], []                                  # giới đo được của từng dòng và dòng đó có đo rõ không
     for d in f0s:
-        g = None
+        g, rõ = None, False
         if d.get("f0") is not None and d.get("frames", 0) >= SO_KHUNG_DONG_TOI_THIEU:
-            g, ok = phan_loai(d["f0"])
-            g = g if ok else None
+            gioi, ok = phan_loai(d["f0"])
+            if ok:
+                g = gioi
+                rõ = abs(d["f0"] - NGUONG_NAM_NU) >= DO_LECH_GIOI_IT and d.get("frames", 0) >= SO_KHUNG_GIOI_IT
         chac.append(g)
+        manh.append(rõ)
     dem = {"Female": chac.count("Female"), "Male": chac.count("Male")}
     tong = dem["Female"] + dem["Male"]
-    if min(dem.values()) < SO_DONG_CHAC_TOI_THIEU or min(dem.values()) < TY_LE_GIOI_IT_TOI_THIEU * tong:
+    if tong == 0 or min(dem.values()) == 0 and max(dem.values()) == 0:
+        return {"genders": [None] * n, "split": False, "counts": dem}
+    nhieu = max(dem, key=dem.get)
+    it = "Male" if nhieu == "Female" else "Female"
+    if dem[it] < TY_LE_GIOI_IT * tong:                   # giới ít: chỉ giữ các dòng đo rõ
+        for i in range(n):
+            if chac[i] == it and not manh[i]:
+                chac[i], manh[i] = None, False
+    if chac.count("Female") == 0 or chac.count("Male") == 0:
         return {"genders": [None] * n, "split": False, "counts": dem}
     gt = list(chac)
     truoc = None
-    for i in range(n):                                  # lấp dòng không chắc bằng dòng trước
+    for i in range(n):                                   # lấp dòng không chắc bằng dòng trước
         if gt[i] is None:
             gt[i] = truoc
         else:
             truoc = gt[i]
     sau = None
-    for i in range(n - 1, -1, -1):                      # đầu danh sách chưa có dòng trước: lấy dòng sau
+    for i in range(n - 1, -1, -1):                       # đầu danh sách chưa có dòng trước: lấy dòng sau
         if gt[i] is None:
             gt[i] = sau
         else:
             sau = gt[i]
-    for i in range(1, n - 1):                           # chống lật lẻ ở dòng ngắn
+    for i in range(1, n - 1):                            # chống lật lẻ ở dòng ngắn đo yếu
         try:
             dai = float(cues[i][1])
         except (TypeError, ValueError, IndexError):
             continue
-        if dai < DONG_NGAN and chac[i] is not None and gt[i - 1] == gt[i + 1] and gt[i] != gt[i - 1]:
+        if dai < DONG_NGAN and chac[i] is not None and not manh[i] and gt[i - 1] == gt[i + 1] and gt[i] != gt[i - 1]:
             gt[i] = gt[i - 1]
     return {"genders": gt, "split": True, "counts": dem}

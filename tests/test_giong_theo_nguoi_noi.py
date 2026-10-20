@@ -30,17 +30,25 @@ class GanNguoiNoi(unittest.TestCase):
     def test_nam_nu_xen_ke_duoc_tach(self):
         d = [f0(220), f0(225), f0(110), f0(105), f0(230), f0(100)]
         self.assertTrue(ngt.gan_nguoi_noi(d, cues(6))["split"])        # mỗi giới đủ SO_DONG_CHAC_TOI_THIEU dòng chắc
-        self.assertFalse(ngt.gan_nguoi_noi(d[:5], cues(5))["split"])   # nam chỉ còn 2 dòng: chưa đủ căn cứ
         d = [f0(220), f0(225), f0(110), f0(105), f0(230), f0(100), f0(228), f0(112)]
         r = ngt.gan_nguoi_noi(d, cues(8))
         self.assertTrue(r["split"])
         self.assertEqual(r["genders"], ["Female", "Female", "Male", "Male", "Female", "Male", "Female", "Male"])
 
-    def test_chi_mot_gioi_hoac_gioi_it_qua_thi_khong_tach(self):
-        r = ngt.gan_nguoi_noi([f0(220)] * 20 + [f0(105)] * 2, cues(22))
+    def test_vlog_mot_host_va_vai_dong_nguoi_khac_noi(self):
+        # host nữ 220 Hz, hai dòng giọng nam rõ (105 Hz): đúng kiểu video đã đo, hai dòng đó phải đọc bằng giọng nam
+        r = ngt.gan_nguoi_noi([f0(220)] * 10 + [f0(105)] + [f0(220)] * 10 + [f0(118)] + [f0(220)] * 5, cues(27))
+        self.assertTrue(r["split"])
+        self.assertEqual([i for i, g in enumerate(r["genders"]) if g == "Male"], [10, 21])
+
+    def test_gioi_it_do_yeu_hoac_khong_co_thi_khong_tach(self):
+        # dòng lẻ sát ngưỡng (150 Hz, chỉ cách 10 Hz) hoặc ít khung có thanh thì coi là đo sai
+        r = ngt.gan_nguoi_noi([f0(220)] * 20 + [f0(150)] * 2, cues(22))
         self.assertFalse(r["split"])
         self.assertEqual(r["genders"], [None] * 22)
-        self.assertFalse(ngt.gan_nguoi_noi([f0(220)] * 10, cues(10))["split"])
+        self.assertFalse(ngt.gan_nguoi_noi([f0(220)] * 20 + [f0(105, frames=28)], cues(21))["split"])
+        self.assertFalse(ngt.gan_nguoi_noi([f0(220)] * 10, cues(10))["split"])        # chỉ một giới
+        self.assertFalse(ngt.gan_nguoi_noi([], [])["split"])
 
     def test_dong_khong_chac_theo_dong_truoc(self):
         d = [f0(220), f0(225), f0(230), f0(110), f0(105), f0(100), f0(None, 0), f0(165), f0(230, 5), f0(228)]
@@ -54,13 +62,19 @@ class GanNguoiNoi(unittest.TestCase):
         self.assertEqual(r["genders"][0], "Female")
 
     def test_chong_lat_le_o_dong_ngan(self):
-        d = [f0(220)] * 5 + [f0(105)] + [f0(220)] * 5 + [f0(105)] * 4
+        d = [f0(220)] * 5 + [f0(150)] + [f0(220)] * 5 + [f0(105)] * 4        # dòng lẻ đo yếu (150 Hz) giữa hai dòng nữ
         cs = cues(len(d))
         cs[5][1] = 1.0                                                  # dòng lẻ ngắn
         r = ngt.gan_nguoi_noi(d, cs)
         self.assertTrue(r["split"])
         self.assertEqual(r["genders"][5], "Female")
         cs[5][1] = 3.0                                                  # dòng lẻ dài: có thể là người khác thật
+        self.assertEqual(ngt.gan_nguoi_noi(d, cs)["genders"][5], "Male")
+
+    def test_dong_ngan_nhung_do_ro_la_nguoi_khac_that(self):
+        d = [f0(220)] * 5 + [f0(105)] + [f0(220)] * 5 + [f0(105)] * 4        # dòng ngắn 1 giây nhưng giọng nam rất rõ: giữ
+        cs = cues(len(d))
+        cs[5][1] = 1.0
         self.assertEqual(ngt.gan_nguoi_noi(d, cs)["genders"][5], "Male")
 
 
