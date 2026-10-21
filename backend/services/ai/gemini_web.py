@@ -9,6 +9,11 @@ Một lượt tạo ảnh: mở cuộc trò chuyện mới → dán ảnh bìa g
 thay chữ Trung bằng tiếng Việt → gửi → chờ ảnh Gemini tạo ra → tải ảnh gốc độ phân giải đầy đủ (đuôi `=s0` của URL ảnh,
 mở URL ảnh trong tab riêng rồi đọc bằng fetch cùng nguồn, vì `fetch`/canvas trong trang Gemini bị chặn) → lưu JPEG.
 
+Gemini có lúc mới trả "Creating your image" rồi treo, hoặc ra ảnh muộn hơn thời gian app chờ. Khi Gemini đã nhận ảnh mà
+lượt lỗi, địa chỉ cuộc trò chuyện (`/app/<mã>`) được nhớ trong `data/geminiweb.json` (`pending`, theo mã mục Kho, giữ
+PENDING_TTL); `check_result` mở lại đúng cuộc trò chuyện đó và lấy ảnh nếu đã có. Lượt đang treo của cùng mục được báo thôi
+chờ (`_stop_for`) để nhường cửa sổ.
+
 Không có đường lui trong module này: lỗi thì ném GeminiWebError (thông báo tiếng Việt, không chứa nội dung trả lời dài);
 nơi gọi (`anh_bia_viet.viet_hoa_muc`) quyết định báo lỗi. Giao diện thay đổi thì chỉnh bằng biến môi trường
 GEMINI_INPUT_SELECTOR (ô nhập) và GEMINI_IMAGE_SELECTOR (ảnh trong câu trả lời); WEBCHAT_SHOW=1 để hiện cửa sổ.
@@ -54,6 +59,11 @@ POLL = 1.0
 SETTLE = 2.0               # giây ảnh đã hiện và đứng yên mới coi là xong
 TEXT_ONLY_AFTER = 25       # giây câu trả lời chỉ có chữ, đứng yên: Gemini từ chối/hỏi lại thay vì tạo ảnh
 RESEND_AFTER = 6           # giây sau khi gõ Enter mà chưa thấy tin gửi đi thì bấm nút Gửi
+CHECK_WAIT = 25            # giây chờ câu trả lời của cuộc trò chuyện cũ hiện đủ khi kiểm tra kết quả
+CHECK_TEXT_SETTLE = 6      # giây câu trả lời chỉ có chữ, đứng yên: coi như Gemini chưa ra ảnh
+CHECK_QUEUE = 60           # giây chờ lượt đang chạy nhường cửa sổ cho lần kiểm tra
+PENDING_TTL = 24 * 3600    # giây nhớ cuộc trò chuyện chưa lấy được ảnh
+PENDING_MAX = 20           # số cuộc trò chuyện nhớ tối đa
 IDLE_CLOSE = 180
 LOGIN_TIMEOUT = 600
 LOGIN_POLL = 2.0
@@ -76,6 +86,7 @@ _login = {"state": "idle", "message": "", "started_at": 0.0}
 _last = {"ok": None, "message": "", "at": 0.0}
 _session: dict | None = None
 _reaper_started = False
+_stop_for = {"key": None}     # mục đang được kiểm tra kết quả: lượt tạo ảnh của mục đó thôi chờ để nhường cửa sổ
 
 
 class GeminiWebError(RuntimeError):
@@ -125,6 +136,65 @@ def status() -> dict:
 
 def _set_last(ok: bool, message: str = "") -> None:
     _last.update(ok=ok, message=message, at=time.time())
+
+
+# ---------------------------------------------------------------- cuộc trò chuyện chưa lấy được ảnh
+
+# Gemini có lúc mới trả "Creating your image" rồi treo hoặc ra ảnh muộn hơn thời gian app chờ. Địa chỉ cuộc trò chuyện
+# được nhớ trong cấu hình (theo mã mục, không có đường dẫn) để nút Kiểm tra kết quả mở lại đúng chỗ đó lấy ảnh.
+_CONV_PATH = re.compile(r"^(/u/\d+)?/app/[0-9A-Za-z_-]{6,}$")
+
+
+def _conv_url(st: dict) -> str:
+    path = str(st.get("path") or "")
+    if st.get("host") == "gemini.google.com" and _CONV_PATH.match(path):
+        return "https://gemini.google.com" + path
+    return ""
+
+
+def _pending_all() -> dict:
+    d = _read_config().get("pending")
+    return d if isinstance(d, dict) else {}
+
+
+def _fresh(v) -> bool:
+    try:
+        return isinstance(v, dict) and bool(v.get("url")) and time.time() - float(v.get("at") or 0) < PENDING_TTL
+    except (TypeError, ValueError):
+        return False
+
+
+def pending_of(key: str | None) -> dict | None:
+    v = _pending_all().get(key) if key else None
+    return v if _fresh(v) else None
+
+
+def has_pending(key: str | None) -> bool:
+    return pending_of(key) is not None
+
+
+def _remember(key: str | None, url: str) -> bool:
+    """Nhớ cuộc trò chuyện của lượt vừa lỗi. Không ghi được thì thôi (không che lỗi gốc)."""
+    if not key or not url:
+        return False
+    try:
+        keep = {k: v for k, v in _pending_all().items() if _fresh(v)}
+        keep[key] = {"url": url, "at": time.time()}
+        for k in sorted(keep, key=lambda k: keep[k]["at"])[:-PENDING_MAX]:
+            keep.pop(k)
+        _update_config(pending=keep)
+        return True
+    except Exception:
+        return False
+
+
+def _forget(key: str | None) -> None:
+    if not key or key not in _pending_all():
+        return
+    try:
+        _update_config(pending={k: v for k, v in _pending_all().items() if k != key and _fresh(v)})
+    except Exception:
+        pass
 
 
 # ---------------------------------------------------------------- điều khiển trang
@@ -248,9 +318,10 @@ def _reap_idle() -> None:
                 _browser_lock.release()
 
 
-def _open_chat(cdp, sid) -> dict:
-    """Mở cuộc trò chuyện mới, chờ ô chat; ném lỗi nếu chưa đăng nhập hoặc không thấy ô chat."""
-    cdp.call("Page.navigate", {"url": URL}, session=sid, timeout=PAGE_TIMEOUT)
+def _open_chat(cdp, sid, url: str = URL) -> dict:
+    """Mở cuộc trò chuyện mới (hoặc cuộc trò chuyện cũ có địa chỉ `url`), chờ ô chat; ném lỗi nếu chưa đăng nhập hoặc
+    không thấy ô chat."""
+    cdp.call("Page.navigate", {"url": url}, session=sid, timeout=PAGE_TIMEOUT)
     deadline, st = time.time() + READY_TIMEOUT, {}
     while time.time() < deadline:
         st = _state(cdp, sid)
@@ -434,7 +505,7 @@ def _save_jpeg(data: bytes, dst: Path) -> None:
 
 # ---------------------------------------------------------------- một lượt tạo ảnh
 
-def _generate_locked(src: Path, dst: Path, prompt: str) -> None:
+def _generate_locked(src: Path, dst: Path, prompt: str, key: str | None = None) -> None:
     cdp, sid = _page()
     _open_chat(cdp, sid)
     users_before = int(_state(cdp, sid).get("users") or 0)
@@ -474,35 +545,46 @@ def _generate_locked(src: Path, dst: Path, prompt: str) -> None:
     chat_web._press_enter(cdp, sid)
 
     t0 = time.time()
-    last_key, changed_at, clicked = None, t0, False
-    while time.time() - t0 < GENERATE_TIMEOUT:
-        time.sleep(POLL)
-        s = _state(cdp, sid)
-        if not s:
-            continue
-        if int(s.get("users") or 0) <= users_before:   # tin chưa được gửi đi
-            if not clicked and time.time() - t0 > RESEND_AFTER:
-                chat_web._eval(cdp, sid, _js(_SEND_SCRIPT))
-                clicked = True
-            continue
-        imgs = s.get("imgs") or []
-        text = str(s.get("text") or "")
-        now = time.time()
-        key = (len(imgs), imgs[-1]["src"] if imgs else "", text)
-        if key != last_key:
-            last_key, changed_at = key, now
-            continue
-        if imgs and now - changed_at >= SETTLE:
-            _save_jpeg(_fetch_result(cdp, sid, imgs[-1]["src"]), dst)
-            return
-        if not imgs and text and now - changed_at >= TEXT_ONLY_AFTER:
-            snippet = " ".join(text.split())[:140]
-            raise GeminiWebError(f"{LABEL} không tạo ảnh mà trả lời bằng chữ: “{snippet}”")
-    raise GeminiWebError(f"{LABEL} không tạo xong ảnh sau {GENERATE_TIMEOUT} giây.")
+    last_key, changed_at, clicked, conv = None, t0, False, ""
+    try:
+        while time.time() - t0 < GENERATE_TIMEOUT:
+            time.sleep(POLL)
+            if key and _stop_for["key"] == key:        # nút Kiểm tra kết quả cần cửa sổ này
+                raise GeminiWebError("Đã dừng chờ để kiểm tra kết quả.")
+            s = _state(cdp, sid)
+            if not s:
+                continue
+            conv = _conv_url(s) or conv
+            if int(s.get("users") or 0) <= users_before:   # tin chưa được gửi đi
+                if not clicked and time.time() - t0 > RESEND_AFTER:
+                    chat_web._eval(cdp, sid, _js(_SEND_SCRIPT))
+                    clicked = True
+                continue
+            imgs = s.get("imgs") or []
+            text = str(s.get("text") or "")
+            now = time.time()
+            state_key = (len(imgs), imgs[-1]["src"] if imgs else "", text)
+            if state_key != last_key:
+                last_key, changed_at = state_key, now
+                continue
+            if imgs and now - changed_at >= SETTLE:
+                _save_jpeg(_fetch_result(cdp, sid, imgs[-1]["src"]), dst)
+                _forget(key)
+                return
+            if not imgs and text and now - changed_at >= TEXT_ONLY_AFTER:
+                snippet = " ".join(text.split())[:140]
+                raise GeminiWebError(f"{LABEL} không tạo ảnh mà trả lời bằng chữ: “{snippet}”")
+        raise GeminiWebError(f"{LABEL} không tạo xong ảnh sau {GENERATE_TIMEOUT} giây.")
+    except GeminiWebError as e:
+        # Gemini nhận ảnh rồi thì ảnh có thể ra sau: nhớ cuộc trò chuyện để nút Kiểm tra kết quả lấy về
+        if _remember(key, conv) and _stop_for["key"] != key:
+            raise GeminiWebError(f"{e} Ảnh có thể ra sau ít phút: bấm Kiểm tra kết quả.") from None
+        raise
 
 
-def generate_cover(src: Path, dst: Path, prompt: str | None = None) -> None:
+def generate_cover(src: Path, dst: Path, prompt: str | None = None, key: str | None = None) -> None:
     """Gửi ảnh bìa `src` cho Gemini (thay chữ Trung bằng tiếng Việt), lưu ảnh nhận được ra `dst` (JPEG).
+    `key` (mã mục Kho) để lần sau còn lấy được ảnh bằng `check_result` khi lượt này lỗi hoặc treo.
     Ném GeminiWebError khi lỗi; không tự đổi sang cách khác."""
     with _login_lock:
         if _login["state"] == "waiting":
@@ -510,7 +592,7 @@ def generate_cover(src: Path, dst: Path, prompt: str | None = None) -> None:
     if not _browser_lock.acquire(timeout=QUEUE_TIMEOUT):
         raise GeminiWebError(f"{LABEL} đang bận với lượt khác, hãy thử lại sau.")
     try:
-        _generate_locked(src, dst, prompt or PROMPT)
+        _generate_locked(src, dst, prompt or PROMPT, key)
         if _session is not None:
             _session["used"] = time.time()
     except GeminiWebError as e:
@@ -529,6 +611,83 @@ def generate_cover(src: Path, dst: Path, prompt: str | None = None) -> None:
     finally:
         _browser_lock.release()
     _set_last(True)
+
+
+def _read_reply(cdp, sid) -> dict:
+    """Chờ câu trả lời cuối của cuộc trò chuyện vừa mở hiện đủ: có ảnh và đứng yên, hoặc chỉ có chữ đứng yên (Gemini chưa
+    ra ảnh), hoặc hết CHECK_WAIT. Trả trạng thái trang lần đọc cuối."""
+    deadline = time.time() + CHECK_WAIT
+    last_key, changed_at, st = None, time.time(), {}
+    while time.time() < deadline:
+        st = _state(cdp, sid)
+        imgs = st.get("imgs") or []
+        state_key = (len(imgs), imgs[-1]["src"] if imgs else "", st.get("text"))
+        now = time.time()
+        if state_key != last_key:
+            last_key, changed_at = state_key, now
+        elif imgs and now - changed_at >= SETTLE:
+            break
+        elif not imgs and int(st.get("replies") or 0) and now - changed_at >= CHECK_TEXT_SETTLE:
+            break
+        time.sleep(POLL)
+    return st
+
+
+def check_result(key: str, dst: Path) -> dict:
+    """Lấy ảnh Gemini đã tạo ở lượt trước mà app chưa lấy được (Gemini mới trả "Creating your image", hết giờ chờ, hoặc
+    lượt đó đang treo): mở lại đúng cuộc trò chuyện đã nhớ, có ảnh thì lưu ra `dst` (JPEG). Lượt tạo ảnh đang chạy của
+    cùng mục `key` được báo thôi chờ để nhường cửa sổ. Trả {found: True} hoặc {found: False, note}; ném GeminiWebError khi
+    lỗi."""
+    with _login_lock:
+        if _login["state"] == "waiting":
+            raise GeminiWebError(f"Đang mở cửa sổ đăng nhập {LABEL}, hãy hoàn tất hoặc huỷ trước.")
+    _stop_for["key"] = key
+    try:
+        got = _browser_lock.acquire(timeout=CHECK_QUEUE)
+    finally:
+        _stop_for["key"] = None
+    if not got:
+        raise GeminiWebError(f"{LABEL} đang bận với lượt khác, hãy thử lại sau.")
+    try:
+        pending = pending_of(key)
+        if not pending:
+            raise GeminiWebError(
+                f"Không có lượt tạo ảnh nào đang chờ kết quả (app chỉ nhớ cuộc trò chuyện {PENDING_TTL // 3600} giờ, và "
+                f"chỉ khi {LABEL} đã nhận ảnh gốc). Hãy bấm tạo ảnh bìa lại.")
+        cdp, sid = _page()
+        _open_chat(cdp, sid, pending["url"])
+        st = _read_reply(cdp, sid)
+        imgs = st.get("imgs") or []
+        if imgs:
+            _save_jpeg(_fetch_result(cdp, sid, imgs[-1]["src"]), dst)
+            _forget(key)
+            result = {"found": True}
+        else:
+            text = " ".join(str(st.get("text") or "").split())[:140]
+            if not int(st.get("replies") or 0):
+                note = f"Chưa đọc được câu trả lời của cuộc trò chuyện cũ trên {LABEL}, hãy thử lại sau ít giây."
+            else:
+                note = f"{LABEL} chưa có ảnh" + (f" (đang hiện: “{text}”)" if text else "") + ". Đợi thêm rồi kiểm tra lại."
+            result = {"found": False, "note": note}
+        if _session is not None:
+            _session["used"] = time.time()
+    except GeminiWebError as e:
+        if _session is not None:
+            _session["used"] = time.time()
+        _set_last(False, str(e))
+        raise
+    except Exception as e:
+        try:
+            _close_session()
+        except Exception:
+            pass
+        err = GeminiWebError(f"Không điều khiển được trình duyệt ({type(e).__name__}: {str(e)[:80]}).")
+        _set_last(False, str(err))
+        raise err from None
+    finally:
+        _browser_lock.release()
+    _set_last(True)
+    return result
 
 
 def check() -> dict:

@@ -24,11 +24,18 @@ function wfThumbSection(id) {
   const make = document.createElement("button");
   make.type = "button";
   make.className = "btn";
-  acts.append(make);
+  // Gemini có lúc treo hoặc ra ảnh muộn hơn thời gian app chờ: nút này mở lại cuộc trò chuyện đó và lấy ảnh nếu đã có
+  const check = document.createElement("button");
+  check.type = "button";
+  check.className = "btn secondary";
+  check.hidden = true;
+  check.title = "Mở lại cuộc trò chuyện Gemini và lấy ảnh nếu đã tạo xong (dùng khi bị treo hoặc báo lỗi)";
+  acts.append(make, check);
   sec.append(hint, pics, note, acts);
 
   const enc = encodeURIComponent(id);
   let item = null, busy = false, count = null;
+  let pending = false, checking = false, hang = false;   // pending: Gemini còn lượt chưa lấy được ảnh; hang: đã chờ lâu
   const baseName = () => slugify((wf.info && wf.info.title) || "") || "anh-bia";
 
   // Tải ảnh về máy: đuôi file lấy theo loại ảnh server trả, không đoán
@@ -110,9 +117,12 @@ function wfThumbSection(id) {
     if (hasCover) pics.appendChild(figure("Ảnh gốc", `/api/library/${enc}/thumb`, `${baseName()}-goc`, "orig"));
     if (has) pics.appendChild(figure("Ảnh tiếng Việt", `/api/library/${enc}/thumb?lang=vi&t=${Date.now()}`, `${baseName()}-vi`, "vi"));
     pics.hidden = !pics.childElementCount;
-    make.disabled = busy || !hasCover;
+    make.disabled = busy || checking || !hasCover;
     make.className = has ? "btn secondary" : "btn";           // đã có ảnh thì nút làm lại chỉ là phụ
     setBtnText(make, busy ? "Đang đọc và thay chữ..." : has ? "Làm lại ảnh bìa" : "Tạo ảnh bìa tiếng Việt");
+    check.hidden = !(pending || (busy && hang));
+    check.disabled = checking;
+    setBtnText(check, checking ? "Đang kiểm tra..." : "Kiểm tra kết quả");
     if (busy) return;
     if (!item) wfStep(WF_THUMB_STEP, "pending", "");
     else if (!hasCover) wfStep(WF_THUMB_STEP, "pending", "Video gốc không có ảnh bìa");
@@ -125,11 +135,15 @@ function wfThumbSection(id) {
     busy = true;
     note.textContent = "Đang tạo ảnh bìa tiếng Việt (đọc chữ tại máy khoảng 10 đến 20 giây, nhờ Gemini khoảng 20 đến 60 giây)...";
     wfStep(WF_THUMB_STEP, "run", "Đang đọc chữ trên ảnh, dịch và vẽ lại...");
+    hang = false;
+    const hangTimer = setTimeout(() => { hang = true; paint(); }, 20000);   // chờ quá 20 giây thì hiện nút Kiểm tra kết quả
     paint();
     try {
       const res = await fetch(`/api/library/${enc}/thumb/localize`, { method: "POST" });
       const d = await jsonOrEmpty(res);
       if (!res.ok) throw new Error(typeof d.detail === "string" ? d.detail : "Không tạo được ảnh bìa tiếng Việt");
+      clearTimeout(hangTimer);
+      hang = pending = false;
       item.has_thumb_vi = true;
       if (d.engine === "gemini") {      // Gemini tự vẽ lại cả ảnh, không có danh sách cụm chữ
         count = null;
@@ -143,16 +157,50 @@ function wfThumbSection(id) {
       paint();
       wfThumbRefreshStrip();
     } catch (e) {
-      busy = false;
+      clearTimeout(hangTimer);
+      busy = hang = false;
+      pending = true;
+      if (checking) return paint();      // lượt này bị dừng chờ để kiểm tra kết quả: nút Kiểm tra sẽ báo kết quả
       note.textContent = e.message;
       paint();
       wfStep(WF_THUMB_STEP, "error", e.message);
     }
   });
 
+  check.addEventListener("click", async () => {
+    if (checking || !item) return;
+    checking = true;
+    note.textContent = "Đang mở lại cuộc trò chuyện Gemini để lấy ảnh (khoảng 10 đến 40 giây)...";
+    if (!busy) wfStep(WF_THUMB_STEP, "run", "Đang kiểm tra kết quả Gemini...");
+    paint();
+    let found = false;
+    try {
+      const res = await fetch(`/api/library/${enc}/thumb/check`, { method: "POST" });
+      const d = await jsonOrEmpty(res);
+      if (!res.ok) throw new Error(typeof d.detail === "string" ? d.detail : "Không kiểm tra được kết quả");
+      found = !!d.found;
+      if (found) {
+        item.has_thumb_vi = true;
+        count = null;
+        pending = false;
+        note.textContent = "Đã lấy được ảnh Gemini tạo. Xem lại rồi tải về.";
+      } else {
+        pending = true;
+        note.textContent = d.note || "Gemini chưa có ảnh, kiểm tra lại sau ít phút.";
+      }
+    } catch (e) {
+      note.textContent = e.message;
+    } finally {
+      checking = false;
+      paint();
+      if (found) wfThumbRefreshStrip();
+    }
+  });
+
   paint();
   libraryDetail(id).then((d) => {
     item = d;
+    pending = !!(d && d.thumb_pending);
     if (!d) note.textContent = "Không đọc được video trong Kho nên chưa làm được ảnh bìa.";
     paint();
   });

@@ -239,6 +239,19 @@ async def api_library_thumb_localize(item_id: str):
     return result
 
 
+@router.post("/api/library/{item_id}/thumb/check")
+async def api_library_thumb_check(item_id: str):
+    """Lấy ảnh bìa mà Gemini đã tạo nhưng lượt trước chưa lấy được (treo, hết giờ chờ). Chưa có ảnh thì `found: false`."""
+    lib.require_library()
+    try:
+        result = await run_in_threadpool(anh_bia_viet.kiem_tra_ket_qua, item_id)
+    except anh_bia_viet.LoiAnhBiaViet as e:
+        raise HTTPException(e.status, str(e))
+    if result["found"]:
+        quy_trinh.mark_cover(item_id)
+    return result
+
+
 @router.delete("/api/library/{item_id}/thumb/vi")
 async def api_library_thumb_vi_delete(item_id: str):
     lib.require_library()
@@ -262,7 +275,7 @@ async def api_library_item(item_id: str):
     item = lib.item_detail(item_id)
     if not item:
         raise HTTPException(404, "Không tìm thấy mục trong kho")
-    return item
+    return {**item, "thumb_pending": anh_bia_viet.dang_cho_ket_qua(item_id)}
 
 
 @router.get("/api/library/{item_id}/edit")

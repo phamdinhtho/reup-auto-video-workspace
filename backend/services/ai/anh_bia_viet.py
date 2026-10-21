@@ -19,18 +19,42 @@ class LoiAnhBiaViet(Exception):
         self.status = ma_trang
 
 
-def viet_hoa_muc(ma_muc: str) -> dict:
-    """Thay chữ Trung lớn trên ảnh bìa của mục bằng tiếng Việt; ảnh mới `.vi.jpg` nằm cạnh ảnh gốc, không ghi đè.
-    Công tắc Gemini (services/ai/gemini_web.py) bật thì Gemini web tự tạo ảnh, lỗi thì báo lỗi chứ KHÔNG tự đổi sang OCR
-    (người dùng chọn như vậy); tắt thì OCR tại máy + Pillow. Trả {phrases, skipped, has_thumb_vi, engine}."""
+def _duong_dan_anh(ma_muc: str):
+    """(ảnh bìa gốc, nơi lưu bản tiếng Việt `.vi.jpg` cạnh nó) của một mục Kho."""
     muc = kho.get_item(ma_muc)
     anh_nguon = kho._thumb_path(muc) if muc else None
     if anh_nguon is None:
         raise LoiAnhBiaViet(404, "Mục này không có ảnh bìa")
-    anh_dich = anh_nguon.with_name(anh_nguon.stem + ".vi.jpg")
+    return anh_nguon, anh_nguon.with_name(anh_nguon.stem + ".vi.jpg")
+
+
+def dang_cho_ket_qua(ma_muc: str) -> bool:
+    """Gemini còn một lượt tạo ảnh của mục này chưa lấy được ảnh (nút Kiểm tra kết quả dùng được)."""
+    return gemini_web.has_pending(ma_muc)
+
+
+def kiem_tra_ket_qua(ma_muc: str) -> dict:
+    """Lấy ảnh Gemini đã tạo mà lượt trước chưa lấy được (treo, hết giờ chờ, mới trả "Creating your image"). Có ảnh thì lưu
+    như `viet_hoa_muc`; chưa có thì trả {found: False, note} để người dùng kiểm tra lại sau."""
+    anh_dich = _duong_dan_anh(ma_muc)[1]
+    try:
+        ket_qua = gemini_web.check_result(ma_muc, anh_dich)
+    except gemini_web.GeminiWebError as loi:
+        raise LoiAnhBiaViet(502, str(loi))
+    if not ket_qua["found"]:
+        return {"found": False, "note": ket_qua["note"], "engine": "gemini"}
+    kho.set_thumb_vi(ma_muc, anh_dich.relative_to(kho.LIBRARY_DIR).as_posix())
+    return {"found": True, "phrases": [], "skipped": 0, "has_thumb_vi": True, "engine": "gemini"}
+
+
+def viet_hoa_muc(ma_muc: str) -> dict:
+    """Thay chữ Trung lớn trên ảnh bìa của mục bằng tiếng Việt; ảnh mới `.vi.jpg` nằm cạnh ảnh gốc, không ghi đè.
+    Công tắc Gemini (services/ai/gemini_web.py) bật thì Gemini web tự tạo ảnh, lỗi thì báo lỗi chứ KHÔNG tự đổi sang OCR
+    (người dùng chọn như vậy); tắt thì OCR tại máy + Pillow. Trả {phrases, skipped, has_thumb_vi, engine}."""
+    anh_nguon, anh_dich = _duong_dan_anh(ma_muc)
     if gemini_web.enabled():
         try:
-            gemini_web.generate_cover(anh_nguon, anh_dich)
+            gemini_web.generate_cover(anh_nguon, anh_dich, key=ma_muc)
         except gemini_web.GeminiWebError as loi:
             raise LoiAnhBiaViet(502, str(loi))
         kho.set_thumb_vi(ma_muc, anh_dich.relative_to(kho.LIBRARY_DIR).as_posix())

@@ -142,6 +142,7 @@ Tab "Kho" là nơi lưu **file video thật** trên máy chạy AutoReup, khác 
 | `GET /api/library/{id}/file` | Phát hoặc tải file (hỗ trợ `Range`; `?download=1&name=` để ép tải) |
 | `GET /api/library/{id}/thumb` | Ảnh xem trước; `?lang=vi` là bản đã thay chữ Trung bằng tiếng Việt |
 | `POST /api/library/{id}/thumb/localize` | Thay chữ Trung lớn trên ảnh bìa bằng tiếng Việt (OCR tại máy rồi dịch), lưu `<ảnh>.vi.jpg` cạnh ảnh gốc, không ghi đè. Trả `{ phrases: [{zh, vi, mode}], skipped, has_thumb_vi }`; `422` khi ảnh không có chữ Trung đủ lớn, `503` khi chưa cài thư viện OCR |
+| `POST /api/library/{id}/thumb/check` | Lấy ảnh bìa mà Gemini đã tạo nhưng lượt trước chưa lấy được (treo, hết giờ chờ, mới trả "Creating your image"): mở lại đúng cuộc trò chuyện đã nhớ, có ảnh thì lưu `<ảnh>.vi.jpg`. Trả `{ found: true, has_thumb_vi }` hoặc `{ found: false, note }`; `502` khi không có lượt nào đang chờ, chưa đăng nhập hoặc không điều khiển được trình duyệt. `GET /api/library/{id}` có thêm `thumb_pending` (còn lượt chờ kết quả) |
 | `DELETE /api/library/{id}/thumb/vi` | Xoá bản ảnh bìa tiếng Việt (ảnh gốc giữ nguyên) |
 | `DELETE /api/library/{id}` | Xoá mục và file |
 

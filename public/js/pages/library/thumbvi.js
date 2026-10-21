@@ -1,10 +1,15 @@
 // Trang Kho: ảnh bìa tiếng Việt. Thay chữ Trung lớn trên ảnh bìa bằng tiếng Việt (backend/services/ai/chu_anh_bia.py);
 // bản mới lưu cạnh ảnh gốc, không ghi đè. Cụm chữ cách điệu trên nền phức tạp được giữ nguyên và báo số lượng.
-const lt = { item: null, busy: false };
+// pending: Gemini còn lượt chưa lấy được ảnh; hang: đang chờ quá lâu (hiện nút Kiểm tra kết quả để dừng chờ và lấy ảnh)
+const lt = { item: null, busy: false, checking: false, pending: false, hang: false };
 const ltDlg = $("lib-thumb");
 
 function ltRender() {
   const i = lt.item;
+  $("lt-check").hidden = !(lt.pending || (lt.busy && lt.hang));
+  $("lt-check").disabled = lt.checking;
+  $("lt-make").disabled = lt.busy || lt.checking;
+  setBtnText($("lt-check"), lt.checking ? "Đang kiểm tra..." : "Kiểm tra kết quả");
   $("lt-orig").src = `/api/library/${i.id}/thumb`;
   const has = !!i.has_thumb_vi;
   const vi = $("lt-vi");
@@ -24,11 +29,19 @@ function ltRender() {
 
 function openThumbVi(i) {
   lt.item = i;
+  lt.pending = lt.hang = false;
   $("lt-note").textContent = "";
   $("lt-list").textContent = "";
   $("lt-title").textContent = i.title || "Ảnh bìa tiếng Việt";
   ltRender();
   ltDlg.showModal();
+  // danh sách Kho không mang cờ này, chỉ chi tiết của mục có
+  libraryDetail(i.id).then((d) => {
+    if (lt.item === i && d) {
+      lt.pending = !!d.thumb_pending;
+      ltRender();
+    }
+  });
 }
 
 async function ltMake() {
@@ -40,10 +53,13 @@ async function ltMake() {
   setBtnText(btn, "Đang đọc và thay chữ...");
   $("lt-note").textContent = "Đang tạo ảnh bìa tiếng Việt (đọc chữ tại máy khoảng 10 đến 20 giây, nhờ Gemini khoảng 20 đến 60 giây)...";
   $("lt-list").textContent = "";
+  lt.hang = false;
+  const hangTimer = setTimeout(() => { lt.hang = true; ltRender(); }, 20000);   // chờ quá 20 giây thì hiện nút Kiểm tra kết quả
   try {
     const res = await fetch(`/api/library/${encodeURIComponent(i.id)}/thumb/localize`, { method: "POST" });
     const d = await jsonOrEmpty(res);
     if (!res.ok) throw new Error(typeof d.detail === "string" ? d.detail : "Không tạo được ảnh bìa tiếng Việt");
+    lt.pending = false;
     i.has_thumb_vi = true;
     for (const p of d.phrases || []) {
       const li = document.createElement("li");
@@ -57,10 +73,39 @@ async function ltMake() {
         ". Xem lại rồi tải về.";
     loadLibrary();
   } catch (e) {
+    lt.pending = true;
+    if (!lt.checking) $("lt-note").textContent = e.message;   // đang kiểm tra kết quả thì lượt này chỉ bị dừng chờ, nút Kiểm tra sẽ báo
+  } finally {
+    clearTimeout(hangTimer);
+    lt.busy = lt.hang = false;
+    btn.disabled = false;
+    ltRender();
+  }
+}
+
+async function ltCheck() {
+  const i = lt.item;
+  if (!i || lt.checking) return;
+  lt.checking = true;
+  $("lt-note").textContent = "Đang mở lại cuộc trò chuyện Gemini để lấy ảnh (khoảng 10 đến 40 giây)...";
+  ltRender();
+  try {
+    const res = await fetch(`/api/library/${encodeURIComponent(i.id)}/thumb/check`, { method: "POST" });
+    const d = await jsonOrEmpty(res);
+    if (!res.ok) throw new Error(typeof d.detail === "string" ? d.detail : "Không kiểm tra được kết quả");
+    if (d.found) {
+      lt.pending = false;
+      i.has_thumb_vi = true;
+      $("lt-note").textContent = "Đã lấy được ảnh Gemini tạo. Xem lại rồi tải về.";
+      loadLibrary();
+    } else {
+      lt.pending = true;
+      $("lt-note").textContent = d.note || "Gemini chưa có ảnh, kiểm tra lại sau ít phút.";
+    }
+  } catch (e) {
     $("lt-note").textContent = e.message;
   } finally {
-    lt.busy = false;
-    btn.disabled = false;
+    lt.checking = false;
     ltRender();
   }
 }
@@ -82,6 +127,7 @@ async function ltDelete() {
 }
 
 $("lt-make").addEventListener("click", ltMake);
+$("lt-check").addEventListener("click", ltCheck);
 $("lt-delete").addEventListener("click", ltDelete);
 $("lt-close").addEventListener("click", () => ltDlg.close());
 ltDlg.addEventListener("close", () => { lt.item = null; });
