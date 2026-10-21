@@ -23,6 +23,7 @@ async function loadProfiles() {
     if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Không tải được danh sách kênh");
     profiles = data.profiles || [];
     renderProfiles();
+    fillProfileAliases();
     fillMissingAvatars();
     loadProfileStats();
     autoOpenProfile();
@@ -48,6 +49,31 @@ async function loadProfileStats() {
       if (Object.values(profileStats).some((s) => s.crawling)) profileStatsTimer = setTimeout(loadProfileStats, 4000);
     }
   } catch {}      // thiếu thống kê thì danh sách vẫn dùng được như cũ
+}
+
+// Tên kênh không phải chữ Latinh (Trung, Nhật, Hàn, Nga...) thì dịch sang tiếng Việt và hiện trong ngoặc cạnh tên gốc.
+// Bản dịch nhớ ở localStorage theo tên kênh ("" = đã thử, không cần alias) nên chỉ dịch một lần cho mỗi tên.
+const ALIAS_KEY = "autoreup-profile-alias";
+const NON_LATIN_RE = /[Ͱ-᷿⺀-￯]/;
+let profileAlias = {};
+try { profileAlias = JSON.parse(localStorage.getItem(ALIAS_KEY)) || {}; } catch {}
+
+const aliasOf = (p) => profileAlias[p.name] || "";
+
+async function fillProfileAliases() {
+  const names = [...new Set(profiles.map((p) => p.name).filter((n) => n && NON_LATIN_RE.test(n) && profileAlias[n] === undefined))];
+  if (!names.length) return;
+  try {
+    const out = await translateTexts(names);
+    names.forEach((n, i) => {
+      const t = out[i];
+      // Đã là tiếng Việt hoặc dịch lỗi: không có alias (lỗi thì thử lại lần mở trang sau)
+      if (!t || t.error) return;
+      profileAlias[n] = (t.src || "").slice(0, 2) !== "vi" && t.text && t.text !== n ? t.text : "";
+    });
+    try { localStorage.setItem(ALIAS_KEY, JSON.stringify(profileAlias)); } catch {}
+    renderProfiles();
+  } catch {}      // không dịch được thì vẫn hiện tên gốc như cũ
 }
 
 const statsTime = (sec) => new Date(sec * 1000).toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" });
@@ -206,6 +232,13 @@ function buildProfileRow(p, showBadge) {
   const name = document.createElement("div");
   name.className = "pname";
   name.textContent = p.name || p.url;
+  const alias = aliasOf(p);
+  if (alias) {
+    const a = document.createElement("span");
+    a.className = "palias";
+    a.textContent = ` (${alias})`;
+    name.appendChild(a);
+  }
   info.appendChild(name);
   if (showBadge) {
     const badge = document.createElement("span");
@@ -314,7 +347,7 @@ async function openProfile(p) {
   currentProfilePlatform = p.platform;
   setTheme(p.platform);
   $("p-videos").style.display = "block";
-  $("p-title").textContent = "Video của " + (p.name || "kênh");
+  $("p-title").textContent = "Video của " + (p.name || "kênh") + (aliasOf(p) ? ` (${aliasOf(p)})` : "");
   savedView.grid.textContent = "";
   savedView.empty.style.display = "none";
   savedView.note.textContent = "";

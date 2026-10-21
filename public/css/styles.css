@@ -1754,6 +1754,12 @@ footer {
   word-break: break-word;
 }
 
+/* Tên tiếng Việt (alias) trong ngoặc cạnh tên kênh gốc */
+.pname .palias {
+  font-weight: 400;
+  color: var(--muted);
+}
+
 .pbtns {
   display: flex;
   gap: 6px;
