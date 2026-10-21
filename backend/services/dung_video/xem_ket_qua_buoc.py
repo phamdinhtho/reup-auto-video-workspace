@@ -98,6 +98,8 @@ def _qc(item: dict) -> dict:
     if not qc:
         return _empty("Không còn số đo kiểm tra (tác vụ đã bị dọn). Chạy lại bước này để đo lại.")
     rows = [["Thời lượng thành phẩm", f"{qc.get('duration')} giây"]]
+    if qc.get("width") and qc.get("height"):
+        rows.append(["Độ phân giải thành phẩm", f"{qc['width']}×{qc['height']} ({min(qc['width'], qc['height'])}p)"])
     if qc.get("expected"):
         rows.append(["Thời lượng dự kiến", f"{qc['expected']} giây"])
     rows.append(["Âm lượng lớn nhất", f"{qc['max_volume']} dB" if qc.get("max_volume") is not None else "—"])

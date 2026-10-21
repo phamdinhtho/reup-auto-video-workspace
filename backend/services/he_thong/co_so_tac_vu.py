@@ -223,6 +223,7 @@ def _thong_tin_tac_vu_cong_khai(tac_vu: dict) -> dict:
             "marked": bool(tac_vu.get("marked")), "note": tac_vu.get("note"),
             "parts": [{k: x[k] for k in ("n", "name", "size", "start", "end", "duration")} for x in tac_vu.get("parts_info") or []] or None,
             "result": tac_vu.get("result"), "files": tac_vu.get("files_public"), "meta": tac_vu.get("meta"),
+            "video": tac_vu.get("video"),
             "can_resume": _co_the_tiep_tuc(tac_vu)}
 
 

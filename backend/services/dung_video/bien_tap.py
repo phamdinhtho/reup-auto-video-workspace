@@ -447,4 +447,10 @@ def _run_edit_job(jid: str, cmd: list, job_dir: Path, length: float | None) -> N
             job["status"], job["error"] = "error", "ffmpeg lỗi: " + " | ".join(tail)[:300]
         else:
             _mark_library_edit(job, out)                    # trước khi báo xong để giao diện hỏi lại là thấy dấu ngay
+            try:                                            # kích thước thật của bản xuất, để giao diện ghi rõ đang ở độ phân giải nào
+                probe = _do_file(str(out)) if out.suffix == ".mp4" else {}
+                if probe.get("width") and probe.get("height"):
+                    job["video"] = {"width": probe["width"], "height": probe["height"]}
+            except Exception:
+                pass
             job.update(status="done", percent=100.0, size=out.stat().st_size, filename=out.name)

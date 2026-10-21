@@ -7,6 +7,14 @@ const ED_FORMAT_NAMES = {
 const ED_FORMAT_SIZES = { youtube: "1920×1080", reels: "1080×1920", square: "1080×1080" };
 const edLibUrl = (id, extra = "") => `/api/library/${encodeURIComponent(id)}/file${extra}`;
 
+// Kích thước THẬT của video nguồn [rộng, cao]. Khung xem trước (`pv`) có thể là bản H.264 540p do server dựng cho
+// video HEVC/AV1 nên chỉ dùng làm phương án cuối.
+function edSourceSize() {
+  const o = ed.source === "library" ? ed.libItem : ed.upload;
+  if (o && o.width && o.height) return [o.width, o.height];
+  return pv.videoWidth && pv.videoHeight ? [pv.videoWidth, pv.videoHeight] : null;
+}
+
 /* ----- Khung hình xuất ----- */
 function edSyncFormatUi() {
   const fmt = $("e-format").value;
@@ -32,9 +40,12 @@ function edSyncFormatUi() {
   $("e-format-note").textContent = notes.join(" ");
   // Độ phân giải sẽ xuất ra (luôn hiện cạnh ô khung hình)
   let res = "";
+  const src = edSourceSize();
   if ($("e-output").value !== "mp4") res = "Chỉ âm thanh, không có hình";
-  else if (fmt !== "original") res = `Xuất ra ${ED_FORMAT_SIZES[fmt]}`;
-  else if (pv.videoWidth && pv.videoHeight) res = `Xuất ra ${pv.videoWidth}×${pv.videoHeight} (giữ nguyên video gốc)`;
+  else if (fmt !== "original") {
+    const [fw, fh] = ED_FORMAT_SIZES[fmt].split("×").map(Number);
+    res = `Xuất ra ${resolutionLabel(fw, fh)}` + resolutionNote([fw, fh], src);
+  } else if (src) res = `Xuất ra ${resolutionLabel(src[0], src[1])} (giữ nguyên video gốc)`;
   else res = "Độ phân giải = video gốc";
   $("e-out-res").textContent = res;
   const lib = ed.source === "library";

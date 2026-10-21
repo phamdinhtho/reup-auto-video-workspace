@@ -177,7 +177,9 @@ function showEditResult(st) {
     srt.textContent = `Tải ${st.srt_name}`;
     srt.setAttribute("download", st.srt_name);
   }
-  const size = st.size ? `Dung lượng ${(st.size / 1048576).toFixed(st.size > 10485760 ? 0 : 1)} MB. File được giữ trong 1 giờ.` : "";
+  const vid = st.video && st.video.width && st.video.height ? [st.video.width, st.video.height] : null;
+  const res = vid ? `Độ phân giải ${resolutionLabel(vid[0], vid[1])}.${resolutionNote(vid, edSourceSize())} ` : "";
+  const size = res + (st.size ? `Dung lượng ${(st.size / 1048576).toFixed(st.size > 10485760 ? 0 : 1)} MB. File được giữ trong 1 giờ.` : "");
   $("e-result-info").textContent = size;
   // Xuất chia phần: file chính là zip, kèm danh sách từng phần để tải riêng (đăng từng tập)
   const parts = $("e-parts");

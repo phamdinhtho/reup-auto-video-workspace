@@ -612,7 +612,7 @@ def _qc_video(path: Path, expect_sec: float | None, strict_audio: bool = True) -
     if vol is not None and vol < QC_SILENT_DB:
         (errors if strict_audio else warns).append("tiếng gần như im lặng" if strict_audio else "Tiếng của thành phẩm gần như im lặng.")
     return errors, warns, {"duration": round(dur, 1), "expected": round(expect_sec, 1) if expect_sec else None,
-                           "max_volume": vol}
+                           "max_volume": vol, "width": info.get("width"), "height": info.get("height")}
 
 
 def _write_wav(path: Path, pcm: "array.array") -> None:
@@ -1092,7 +1092,9 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                 raise RuntimeError("Thành phẩm không đạt kiểm tra: " + "; ".join(qc_errors))
         job["files"] = files
         job["files_public"] = [{"key": k, "name": nm} for k, (_, nm) in files.items()]
+        src_probe = (v[2] if v and v[2] else {})       # kích thước video nguồn, để giao diện so với thành phẩm (`qc.width/height`)
         job["result"] = {"src_lang": src_lang, "langs": src_item + [{"code": l, "name": lab} for l, _, lab, _ in done_tracks],
+                         "source": {"width": src_probe.get("width"), "height": src_probe.get("height")},
                          "lines": len(cues), "has_video": want_video, "has_edited": "video-edited" in files,
                          "edit_error": job.get("edit_error"), "warnings": list(warnings), "qc": qc,
                          "translate": [translators[l] for l in langs if l in translators]}

@@ -376,6 +376,18 @@ function renderWfResult() {
     a.className = "dl";
     top.appendChild(a);
     dl.appendChild(top);
+    // Độ phân giải của đúng video đang được tải (bản chỉnh sửa tay > bản chỉnh sửa tự động > bản lồng tiếng)
+    const made = [(st.result.qc || {}).width, (st.result.qc || {}).height];
+    const src = wf.edited ? made : [(st.result.source || {}).width, (st.result.source || {}).height];
+    const outSize = wf.edited ? wf.edited.size : made;
+    if (finalVideo && outSize && outSize[0] && outSize[1]) {
+      const line = document.createElement("div");
+      line.className = "hint";
+      const b = document.createElement("b");
+      b.textContent = resolutionLabel(outSize[0], outSize[1]);
+      line.append("Độ phân giải: ", b, resolutionNote(outSize, src));
+      dl.appendChild(line);
+    }
     if (finalVideo && (wf.edited || files["video-edited"]) && files.video) rows.push(wfFileRow("ui-film", "Video lồng tiếng", "Bản chưa chỉnh sửa", [wfLink(url("video"), "Tải", files.video, "ui-download")]));
     if (finalVideo && files.zip) rows.push(wfFileRow("ui-package", "Tất cả file", "mp3 và phụ đề nén thành một file .zip", [wfLink(url("zip"), "Tải zip", files.zip, "ui-download")]));
   }

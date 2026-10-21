@@ -29,7 +29,8 @@ function wfOnEdited(st) {
   if (!mine) return;
   wfPipe.sig = "";                                   // server vừa ghi dấu "Đã chỉnh sửa (thủ công)": đọc lại dải công đoạn
   wfPipelineRefresh();
-  wf.edited = { id: st.id, name: st.name, offset: ed.start || 0 };   // offset: số giây đầu đã cắt bỏ, để khớp tiếng/phụ đề khi xem trước
+  // offset: số giây đầu đã cắt bỏ, để khớp tiếng/phụ đề khi xem trước; size: [rộng, cao] của bản xuất
+  wf.edited = { id: st.id, name: st.name, offset: ed.start || 0, size: st.video ? [st.video.width, st.video.height] : null };
   if (wf.mount === "swap") renderSwResult(sw.last); else renderWfResult();
 }
 

@@ -50,6 +50,23 @@ function qualityLabel(height, fps) {
     .join(" · ");
 }
 
+// "1080×1920 · 1080p Full HD" (rộng, cao là kích thước thật của file). "p" tính theo cạnh ngắn nên video dọc 1080×1920 vẫn là 1080p
+function resolutionLabel(w, h) {
+  if (!w || !h) return "";
+  const s = Math.min(w, h);
+  const tier = s >= 2160 ? "4K" : s >= 1440 ? "2K" : s >= 1080 ? "Full HD" : s >= 720 ? "HD" : "";
+  return `${w}×${h} · ${s}p${tier ? " " + tier : ""}`;
+}
+
+// Ghi chú khi thành phẩm khác video gốc về độ phân giải: `out` và `src` là [rộng, cao] (một trong hai không rõ thì rỗng)
+function resolutionNote(out, src) {
+  if (!out || !src || !out[0] || !out[1] || !src[0] || !src[1]) return "";
+  const o = Math.min(out[0], out[1]), s = Math.min(src[0], src[1]);
+  if (o > s * 1.05) return ` Video gốc chỉ ${s}p nên hình được phóng lên, không rõ hơn.`;
+  if (o < s * 0.95) return ` Thấp hơn video gốc (${s}p).`;
+  return "";
+}
+
 // Dòng mô tả kết quả /api/analyze hoặc /api/quality: bản cao nhất của video, bản sẽ tải và ghi chú khi vượt mức fps đã đặt
 function qualityText(d) {
   const top = qualityLabel(d.max_height, d.max_fps);

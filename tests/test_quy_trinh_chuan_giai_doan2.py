@@ -160,6 +160,11 @@ class QcVideoTest(unittest.TestCase):
         self.assertEqual((errors, warns), ([], []))
         self.assertEqual(qc["max_volume"], -3.0)
 
+    def test_output_resolution_is_reported(self):
+        info = {"duration": 60, "has_video": True, "has_audio": True, "width": 1080, "height": 1920}
+        _, _, qc = self._qc(info, -3.0)
+        self.assertEqual((qc["width"], qc["height"]), (1080, 1920))
+
     def test_missing_streams_are_errors(self):
         errors, _, _ = self._qc({"duration": 60, "has_video": True, "has_audio": False}, None)
         self.assertEqual(errors, ["không có tiếng"])
