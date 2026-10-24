@@ -44,6 +44,26 @@ async function sendToStudio(i) {
   loadLibrary();
 }
 
+// Chuyển đổi trạng thái Hoàn thành / Thành phẩm cho một thành phẩm (POST /api/library/{id}/complete hoặc /uncomplete)
+async function toggleCompleted(i, complete) {
+  try {
+    const endpoint = complete ? "complete" : "uncomplete";
+    const res = await fetch(`/api/library/${encodeURIComponent(i.id)}/${endpoint}`, { method: "POST" });
+    const d = await jsonOrEmpty(res);
+    if (!res.ok) throw new Error(d.detail || (complete ? "Không đánh dấu được hoàn thành" : "Không chuyển lại được thành phẩm"));
+    toast(complete ? "✓ Đã đánh dấu hoàn thành, video ẩn khỏi tab Quy trình" : "✓ Đã chuyển lại thành phẩm");
+    // Cập nhật ngay trong bộ nhớ để không cần tải lại toàn bộ
+    const item = lib.items.find((x) => x.id === i.id);
+    if (item) { item.completed = complete; item.completed_at = complete ? new Date().toISOString().slice(0, 19) : null; }
+    lib.sig = "";  // buộc dựng lại danh sách
+    renderFilters();
+    renderLibrary();
+    renderStats();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
 // Page mặc định cho nút "Gửi sang Studio" (quy trình đã đặt page riêng thì ưu tiên theo quy trình đó)
 async function loadStudioPick() {
   try {

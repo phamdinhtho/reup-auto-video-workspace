@@ -102,6 +102,7 @@ function renderLibrary() {
   libEmpty.style.display = items.length || lib.jobs.length || lib.crawls.length ? "none" : "block";
   libEmpty.textContent = scoped().length ? "Không có video nào khớp bộ lọc."
     : lib.tab === "product" ? "Chưa có thành phẩm. Chạy một quy trình ở tab Lịch (hoặc chia/nối video) để có thành phẩm ở đây."
+    : lib.tab === "completed" ? "Chưa có video nào được đánh dấu Hoàn thành. Vào tab Thành phẩm, mở menu ⋯ trên thẻ video và chọn \"Đánh dấu hoàn thành\"."
     : 'Kho còn trống. Bấm "Thêm video bằng link" ở trên, hoặc "Lưu vào kho" ở tab Kênh đã lưu hoặc Tải video.';
   if (!scoped().length && lib.tab === "source" && !lib.jobs.length) {   // kho trống: dẫn thẳng tới việc cần làm
     libEmpty.append(" ");
@@ -197,7 +198,11 @@ function buildCard(i) {
   info.append(t, m);
   const st = flowState(i);
   let tag;
-  if (isProduct(i)) {
+  if (isCompleted(i)) {
+    tag = stateBadge("done", "Hoàn thành", "lib-flow");
+    tag.querySelector("svg use").setAttribute("href", "img/icons.svg?v=4#ui-check");
+    tag.title = i.completed_at ? `Hoàn thành lúc ${new Date(i.completed_at).toLocaleString("vi-VN")}` : "Hoàn thành";
+  } else if (isProduct(i)) {
     tag = stateBadge("done", i.product ? "Thành phẩm" : "Đã chia/nối", "lib-flow");
     if (i.product) tag.querySelector("svg use").setAttribute("href", "img/icons.svg?v=4#ui-package");
   } else {
@@ -207,7 +212,7 @@ function buildCard(i) {
   }
   info.appendChild(tag);
   const pub = studioBadge(i);
-  if (pub) info.appendChild(pub);
+  if (pub && !isCompleted(i)) info.appendChild(pub);  // đã hoàn thành thì không hiện badge Studio
   if (i.edited) {   // đã xuất từ trang Chỉnh sửa: dấu + định dạng; mở lại sẽ hiện thông số lần xuất gần nhất
     const fmt = { original: "giữ khung hình", youtube: "YouTube 16:9", reels: "Reels 9:16", square: "vuông 1:1" }[i.edited.format] || i.edited.format;
     const tag2 = document.createElement("span");
@@ -259,10 +264,22 @@ function buildCard(i) {
     addItem("ui-download", i.split ? "Tải hình" : "Tải về", "", () => downloadItem(i));
     if (i.split) addItem("ui-volume", "Tải tiếng", "", () => downloadItem(i, true));   // lưu tách riêng: thêm file tiếng
   }
-  if (i.product && !i.missing && !i.split && (!i.publish || i.publish.status === "error")) {   // thành phẩm chưa gửi (hoặc gửi lỗi)
+  if (i.product && !i.missing && !i.split && !i.completed && (!i.publish || i.publish.status === "error")) {
     addItem("ui-upload", i.publish ? "Gửi lại Studio" : "Gửi sang Studio",
       "Gửi video này sang Studio để duyệt và đăng Facebook / YouTube. Page lấy theo quy trình đã tạo ra video (mục Gửi sang Studio), không có thì theo ô Page Studio ở trên.",
       () => sendToStudio(i));
+  }
+  // Nút chuyển trạng thái Hoàn thành / Thành phẩm
+  if (isProduct(i) && !i.missing && !i.split) {
+    if (i.completed) {
+      addItem("ui-package", "Chuyển lại thành phẩm",
+        "Bỏ đánh dấu Hoàn thành: video xuất hiện lại ở tab Thành phẩm và Quy trình.",
+        () => toggleCompleted(i, false));
+    } else {
+      addItem("ui-check", "Đánh dấu hoàn thành",
+        "Bỏ qua bước gửi sang Studio và ẩn video khỏi tab Quy trình. Vào mục Hoàn thành để chuyển lại nếu cần.",
+        () => toggleCompleted(i, true));
+    }
   }
   if (i.has_thumb) addItem("ui-wand", i.has_thumb_vi ? "Ảnh bìa Việt ✓" : "Ảnh bìa Việt", "Thay chữ Trung lớn trên ảnh bìa bằng tiếng Việt", () => openThumbVi(i));   // thumbvi.js
   addItem("ui-trash", "Xoá", "Xoá video này khỏi kho", () => deleteItem(i), true);

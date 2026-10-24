@@ -1065,6 +1065,7 @@ def tag_profile(item_id: str, profile_id: str) -> None:
 
 PRODUCT_PLATFORM = "AutoReup"   # đổi từ "ClipNest" (13/10/2026); services/he_thong/di_chuyen_du_lieu.py chuyển dữ liệu cũ khi khởi động
 PRODUCT_GROUP = "Thành phẩm"
+COMPLETED_GROUP = "Hoàn thành"  # bỏ qua quy trình gửi Studio; ẩn ở tab Quy trình
 
 
 def add_product(src: Path, title: str, workflow: str, source_id: str, duration: float | None = None, job_id: str | None = None,
@@ -1109,6 +1110,31 @@ def add_product(src: Path, title: str, workflow: str, source_id: str, duration: 
         items.append(item)
         _save_index(items)
     return public_item(item)
+
+
+def toggle_completed(item_id: str, complete: bool = True) -> bool:
+    """Đánh dấu (complete=True) hoặc bỏ đánh dấu (complete=False) trạng thái "Hoàn thành" cho một thành phẩm.
+    Trạng thái này bỏ qua bước bắt buộc gửi sang Studio và ẩn video ở tab Quy trình.
+    Chỉ áp dụng cho mục thuộc nhóm Thành phẩm hoặc Hoàn thành (platform AutoReup, có trường product)."""
+    if not LIBRARY_ENABLED:
+        return False
+    with _index_lock:
+        items = _load_index()
+        item = next((i for i in items if i.get("id") == item_id), None)
+        if not item:
+            return False
+        # Chỉ áp dụng cho thành phẩm (có product hoặc platform AutoReup)
+        is_product = item.get("product") or item.get("platform") == PRODUCT_PLATFORM
+        if not is_product:
+            return False
+        if complete:
+            item["completed"] = True
+            item["completed_at"] = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime())
+        else:
+            item.pop("completed", None)
+            item.pop("completed_at", None)
+        _save_index(items)
+    return True
 
 
 # Ngôn ngữ nói mặc định theo nền tảng (người dùng chọn 17/10/2026); mỗi video đặt riêng được (item["src_lang"]).
@@ -1198,6 +1224,8 @@ def public_item(item: dict) -> dict:
         "profile_id": item.get("profile_id"),
         "product": (item.get("product") or {}).get("workflow") or None,   # thành phẩm của một quy trình theo lịch (tên quy trình)
         "source_id": (item.get("product") or {}).get("source_id") or None,   # mã video gốc của thành phẩm (để xem so sánh)
+        "completed": bool(item.get("completed")),   # đã đánh dấu hoàn thành: bỏ qua gửi Studio, ẩn ở Quy trình
+        "completed_at": item.get("completed_at") or None,
     }
 
 

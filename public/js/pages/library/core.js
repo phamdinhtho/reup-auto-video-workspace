@@ -2,12 +2,17 @@
 
 const lib = { items: [], jobs: [], crawls: [], dir: "", pollTimer: null, sig: "", selected: new Set(), tab: "source" };
 try { lib.tab = localStorage.getItem("clipnest-lib-tab") || "source"; } catch {}
-if (!["source", "product", "files"].includes(lib.tab)) lib.tab = "source";
+if (!["source", "product", "completed", "files"].includes(lib.tab)) lib.tab = "source";
 
 // Thành phẩm: kết quả cuối của quy trình theo lịch và video đã chia/nối (nhóm AutoReup); còn lại là video gốc tải từ nền tảng
 const isProduct = (i) => !!i.product || PRODUCT_PLATFORMS.includes(i.platform);
+const isCompleted = (i) => isProduct(i) && !!i.completed;  // đã đánh dấu Hoàn thành: ẩn khỏi Quy trình
 const flowState = (i) => (i.flow && i.flow.status) || "none";
-const scoped = () => lib.items.filter((i) => (lib.tab === "product" ? isProduct(i) : !isProduct(i)));
+const scoped = () => {
+  if (lib.tab === "product") return lib.items.filter((i) => isProduct(i) && !isCompleted(i));
+  if (lib.tab === "completed") return lib.items.filter(isCompleted);
+  return lib.items.filter((i) => !isProduct(i));
+};
 const PROCESS_MAX = 50;   // số video tối đa mỗi lần chuyển sang Quy trình
 const libEmpty = $("lib-empty");
 
@@ -30,7 +35,7 @@ async function loadLibrary() {
   const ids = new Set(lib.items.filter((i) => !i.missing).map((i) => i.id));
   for (const id of [...lib.selected]) if (!ids.has(id)) lib.selected.delete(id);   // mục đã xoá/mất file thì bỏ chọn
   // Chỉ dựng lại danh sách khi nội dung đổi (đang lưu thì thăm dò liên tục, tránh nhấp nháy)
-  const sig = lib.items.map((i) => i.id + (i.missing ? "!" : "") + (i.has_thumb_vi ? "v" : "") + (i.edited ? "e" + (i.edited.count || 1) : "") + flowState(i) + (i.src_lang || "") + (i.src_lang_by || "") + (i.hard_subs ? "h" + (i.hard_sub_lang || "") + i.hard_sub_pos : "") + (i.gender || "") + (i.genre || "")).join(",");
+  const sig = lib.items.map((i) => i.id + (i.missing ? "!" : "") + (i.has_thumb_vi ? "v" : "") + (i.edited ? "e" + (i.edited.count || 1) : "") + flowState(i) + (i.src_lang || "") + (i.src_lang_by || "") + (i.hard_subs ? "h" + (i.hard_sub_lang || "") + i.hard_sub_pos : "") + (i.gender || "") + (i.genre || "") + (i.completed ? "C" : "")).join(",");
   renderStats();
   if (sig !== lib.sig) {
     lib.sig = sig;
@@ -89,9 +94,11 @@ const STATUS_CHIPS = [["", "Tất cả"], ["todo", "Chưa xử lý"], ["active",
 function renderStats() {
   const ok = lib.items.filter((i) => !i.missing);
   const src = ok.filter((i) => !isProduct(i));
-  const prod = ok.filter(isProduct);
+  const prod = ok.filter((i) => isProduct(i) && !isCompleted(i));
+  const done = ok.filter(isCompleted);
   $("lib-count-source").textContent = String(src.length);
   $("lib-count-product").textContent = String(prod.length);
+  $("lib-count-completed").textContent = String(done.length);
   const box = $("lib-stats");
   box.hidden = lib.tab !== "source" || !src.length;
   box.textContent = "";
@@ -128,11 +135,13 @@ function setTab(tab) {
   if (files && typeof libCleanLoad === "function") libCleanLoad();      // gợi ý dọn video gốc (pages/library/cleanup.js)
   for (const id of ["lib-toolbar", "lib-more", "lib-summary", "lib-jobs", "lib-empty", "lib-grid", "lib-folder", "lib-tab-note"]) $(id).style.display = files ? "none" : "";
   if (files) $("lib-select-bar").hidden = true;
-  $("lib-studio").hidden = tab !== "product";
+  $("lib-studio").hidden = tab !== "product";  // chỉ hiện panel Studio khi ở tab Thành phẩm
   if (tab !== "source") $("lib-status").value = "";   // trạng thái xử lý chỉ áp cho video gốc
   renderStats();
   $("lib-tab-note").textContent = tab === "product"
     ? "Kết quả cuối của các quy trình (video đã lồng tiếng, chỉnh sửa) và video đã chia/nối. Không bị quy trình nào lấy xử lý lại."
+    : tab === "completed"
+    ? "Video đã đánh dấu Hoàn thành: bỏ qua bước gửi sang Studio và ẩn khỏi tab Quy trình. Bấm nút \"Chuyển lại thành phẩm\" nếu muốn gửi Studio hay xử lý thêm."
     : "Video tải từ nền tảng về, là nguồn để dịch, lồng tiếng hoặc xử lý. Nhãn trên mỗi video cho biết đã qua quy trình chưa.";
   if (!files) {
     lib.sig = "";

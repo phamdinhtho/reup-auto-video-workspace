@@ -343,7 +343,7 @@ async function wfqLoad() {
     d = await jsonOrEmpty(res);
     if (!res.ok) return;
   } catch { return; }
-  wfq.items = (d.items || []).filter((i) => !i.missing && !i.product);   // thành phẩm của quy trình không phải nguồn
+  wfq.items = (d.items || []).filter((i) => !i.missing && !i.product && !i.completed);   // thành phẩm và video đã hoàn thành không phải nguồn quy trình
   const lost = [...wfq.selected].filter((id) => !wfqById(id));
   for (const id of lost) wfq.selected.delete(id);
   wfqSave();
