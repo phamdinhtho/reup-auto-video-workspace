@@ -26,6 +26,7 @@ function aiwRender(d) {
   aiSetBtn($("aiw-login"), loggedIn ? `Đăng nhập lại ${d.label}` : `Đăng nhập ${d.label}`);
   $("aiw-cancel").hidden = !waiting;
   $("aiw-test").disabled = waiting || !loggedIn;
+  $("aiw-clean").disabled = waiting || !loggedIn;
   $("aiw-toggle").disabled = waiting || !loggedIn;
   aiSetBtn($("aiw-toggle"), d.enabled ? "Ngừng dùng để dịch" : "Dùng để dịch", d.enabled ? "ui-pause" : "ui-play");
   $("aiw-toggle").classList.toggle("secondary", d.enabled);
@@ -65,6 +66,23 @@ $("aiw-test").addEventListener("click", async () => {
   try {
     const d = await aiRequest("POST", "/api/translate/web/test");
     note.textContent = `✓ ${d.model} dịch được (${d.ms} ms). "Hello, how are you today?" → "${d.sample}"`;
+  } catch (e) {
+    note.textContent = "✗ " + e.message;
+  } finally {
+    btn.disabled = false;
+    aiwLoad();
+  }
+});
+
+$("aiw-clean").addEventListener("click", async () => {
+  const btn = $("aiw-clean");
+  const note = $("aiw-note");
+  btn.disabled = true;
+  note.textContent = "Đang dọn dẹp các đoạn chat cũ (chừa lại 2 đoạn gần nhất)...";
+  try {
+    const d = await aiRequest("POST", "/api/translate/web/clean");
+    const info = d.results && d.results.deepseek ? d.results.deepseek : d;
+    note.textContent = `✓ Đã dọn dẹp ${aiwData ? aiwData.label : 'DeepSeek'}: xoá ${info.deleted || 0} đoạn chat cũ, chừa lại ${info.kept || 2} đoạn gần nhất.`;
   } catch (e) {
     note.textContent = "✗ " + e.message;
   } finally {

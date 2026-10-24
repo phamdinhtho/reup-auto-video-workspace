@@ -77,7 +77,20 @@ def status() -> dict:
         "browser": trinh_duyet_bilibili.tim_trinh_duyet() is not None,
         "login": login,
         "last": dict(_last),
+        "last_session_url": str(cfg.get("last_session_url") or ""),
     }
+
+
+def get_last_session_url() -> str:
+    return str(_read_config().get("last_session_url") or "")
+
+
+def set_last_session_url(url: str) -> None:
+    _update_config(last_session_url=str(url or ""))
+
+
+def clear_last_session_url() -> None:
+    _update_config(last_session_url="")
 
 
 def _set_last(ok: bool, message: str = "") -> None:
@@ -160,9 +173,34 @@ def _reap_idle() -> None:
                 _browser_lock.release()
 
 
-def _open_chat(cdp, sid) -> dict:
-    """Mở trang chủ Meta AI, chờ ô nhập; ném lỗi nếu chưa đăng nhập hoặc không thấy ô nhập."""
-    cdp.call("Page.navigate", {"url": URL}, session=sid, timeout=PAGE_TIMEOUT)
+_FIND_LATEST_META_SCRIPT = """(() => {
+  const links = [...document.querySelectorAll('a[href*="/c/"], a[href*="/chat/"]')].map(a => a.href);
+  return links.length ? links[0] : '';
+})()"""
+
+
+def _open_chat(cdp, sid, url: str | None = None, force_new: bool = False) -> dict:
+    """Mở cuộc trò chuyện cũ gần nhất của Meta AI (hoặc cuộc trò chuyện mới nếu `force_new`), chờ ô nhập."""
+    if force_new:
+        target_url = URL
+    else:
+        target_url = url or get_last_session_url()
+        if not target_url:
+            cdp.call("Page.navigate", {"url": URL}, session=sid, timeout=PAGE_TIMEOUT)
+            deadline = time.time() + 10
+            first_conv = ""
+            while time.time() < deadline:
+                first_conv = str(chat_web._eval(cdp, sid, _FIND_LATEST_META_SCRIPT) or "")
+                if first_conv:
+                    break
+                time.sleep(0.5)
+            if first_conv:
+                target_url = first_conv
+                set_last_session_url(target_url)
+            else:
+                target_url = URL
+
+    cdp.call("Page.navigate", {"url": target_url}, session=sid, timeout=PAGE_TIMEOUT)
     deadline, st = time.time() + READY_TIMEOUT, {}
     while time.time() < deadline:
         st = _state(cdp, sid)
@@ -320,14 +358,18 @@ def to_cues(lines: list, total: float | None = None, max_dur: float = 8.0) -> li
     return cues
 
 
-def ask_video(path: str, prompt: str, job: dict) -> str:
-    """Gửi một file mp4 và câu lệnh cho Meta AI, trả chữ của phần trả lời. Lỗi là MetaWebError. Huỷ qua job['cancel']."""
+def ask_video(path: str, prompt: str, job: dict, force_new: bool = False) -> str:
+    """Gửi một file mp4 và câu lệnh cho Meta AI, trả chữ của phần trả lời. Mở phiên cũ gần nhất, nếu lỗi thì mở phiên mới."""
     from backend.services.he_thong.co_so_tac_vu import _kiem_tra_huy
     if not _browser_lock.acquire(timeout=QUEUE_TIMEOUT):
         raise MetaWebError(f"{LABEL} đang bận với lượt khác, hãy thử lại sau.")
+
+    target = URL if force_new else (get_last_session_url() or None)
+    is_reusing = bool(not force_new and target and target != URL)
+
     try:
         cdp, sid = _page()
-        _open_chat(cdp, sid)
+        _open_chat(cdp, sid, url=target, force_new=force_new)
         job["stage"] = "Đang gửi video cho Meta AI..."
         cdp.call("DOM.enable", session=sid)
         doc = cdp.call("DOM.getDocument", {"depth": 1}, session=sid)
@@ -369,14 +411,26 @@ def ask_video(path: str, prompt: str, job: dict) -> str:
                 _set_last(True)
                 if _session is not None:
                     _session["used"] = time.time()
+                cur_url = str(chat_web._eval(cdp, sid, "location.href") or "")
+                if "/c/" in cur_url or "/chat/" in cur_url:
+                    set_last_session_url(cur_url)
                 return cur
         raise MetaWebError("Meta AI không trả lời xong sau 15 phút.")
-    except MetaWebError as e:
-        _set_last(False, str(e))
-        raise
     except RuntimeError:
         raise                                                         # huỷ ("Đã huỷ") đi thẳng lên tác vụ
+    except MetaWebError as e:
+        if is_reusing and not force_new:
+            # Phiên cũ lỗi hoặc hết hạn mức -> Mở phiên mới và thử lại
+            clear_last_session_url()
+            _browser_lock.release()
+            return ask_video(path, prompt, job, force_new=True)
+        _set_last(False, str(e))
+        raise
     except Exception as e:
+        if is_reusing and not force_new:
+            clear_last_session_url()
+            _browser_lock.release()
+            return ask_video(path, prompt, job, force_new=True)
         try:
             _close_session()
         except Exception:
@@ -384,5 +438,74 @@ def ask_video(path: str, prompt: str, job: dict) -> str:
         err = MetaWebError(f"Không điều khiển được trình duyệt ({type(e).__name__}: {str(e)[:80]}).")
         _set_last(False, str(err))
         raise err from None
+    finally:
+        try:
+            _browser_lock.release()
+        except RuntimeError:
+            pass
+
+
+_CLEAN_META_SCRIPT = """(async (keep) => {
+  const items = [...document.querySelectorAll('a[href*="/c/"], a[href*="/chat/"]')];
+  const unique = [];
+  const seen = new Set();
+  for (const it of items) {
+    const href = it.getAttribute('href') || '';
+    if (href && !seen.has(href)) { seen.add(href); unique.push(it); }
+  }
+  if (unique.length <= keep) {
+    return JSON.stringify({ ok: true, deleted: 0, total: unique.length, kept: unique.length });
+  }
+  let deleted = 0;
+  for (let i = keep; i < unique.length; i++) {
+    const it = unique[i];
+    try {
+      it.scrollIntoView({ block: 'center' });
+      const parent = it.closest('div[class*="item"]') || it.parentElement;
+      const moreBtn = parent ? parent.querySelector('button, [role="button"]') : null;
+      if (moreBtn) {
+        moreBtn.click();
+        await new Promise(r => setTimeout(r, 300));
+        const delBtn = [...document.querySelectorAll('div[role="menuitem"], button, [role="button"]')].find(b => /delete|xóa/i.test(b.innerText || ''));
+        if (delBtn) {
+          delBtn.click();
+          await new Promise(r => setTimeout(r, 300));
+          const confirmBtn = [...document.querySelectorAll('[role="dialog"] button')].find(b => /delete|xóa/i.test(b.innerText || ''));
+          if (confirmBtn) {
+            confirmBtn.click();
+            deleted++;
+            await new Promise(r => setTimeout(r, 500));
+          }
+        }
+      }
+    } catch {}
+  }
+  return JSON.stringify({ ok: true, deleted: deleted, total: unique.length, kept: keep });
+})"""
+
+
+def clean_old_sessions(keep: int = 2) -> dict:
+    """Xóa các đoạn session chat cũ của Meta AI, chừa lại `keep` đoạn chat gần nhất. Trả {ok, deleted, kept}."""
+    if not _browser_lock.acquire(timeout=QUEUE_TIMEOUT):
+        raise MetaWebError(f"{LABEL} đang bận, hãy thử lại sau.")
+    try:
+        cdp, sid = _page()
+        _open_chat(cdp, sid, url=URL, force_new=True)
+        time.sleep(1.0)
+        script = f"({_CLEAN_META_SCRIPT})({int(keep)})"
+        res_raw = cdp.call("Runtime.evaluate", {"expression": script, "awaitPromise": True, "returnByValue": True}, session=sid, timeout=60)
+        val = (res_raw.get("result") or {}).get("value")
+        res = json.loads(val) if isinstance(val, str) else {}
+        # Cập nhật lại session gần nhất
+        first_conv = str(chat_web._eval(cdp, sid, _FIND_LATEST_META_SCRIPT) or "")
+        set_last_session_url(first_conv)
+        return {
+            "ok": True,
+            "provider": "meta",
+            "label": LABEL,
+            "deleted": int(res.get("deleted") or 0),
+            "kept": int(res.get("kept") or min(int(res.get("total") or 0), keep)),
+            "total": int(res.get("total") or 0),
+        }
     finally:
         _browser_lock.release()

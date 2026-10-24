@@ -131,7 +131,20 @@ def status() -> dict:
         "browser": trinh_duyet_bilibili.tim_trinh_duyet() is not None,
         "login": login,
         "last": dict(_last),
+        "last_session_url": str(cfg.get("last_session_url") or ""),
     }
+
+
+def get_last_session_url() -> str:
+    return str(_read_config().get("last_session_url") or "")
+
+
+def set_last_session_url(url: str) -> None:
+    _update_config(last_session_url=str(url or ""))
+
+
+def clear_last_session_url() -> None:
+    _update_config(last_session_url="")
 
 
 def _set_last(ok: bool, message: str = "") -> None:
@@ -318,17 +331,41 @@ def _reap_idle() -> None:
                 _browser_lock.release()
 
 
-def _open_chat(cdp, sid, url: str = URL) -> dict:
-    """Mở cuộc trò chuyện mới (hoặc cuộc trò chuyện cũ có địa chỉ `url`), chờ ô chat; ném lỗi nếu chưa đăng nhập hoặc
-    không thấy ô chat."""
-    cdp.call("Page.navigate", {"url": url}, session=sid, timeout=PAGE_TIMEOUT)
+_FIND_LATEST_CONV_SCRIPT = """(() => {
+  const links = [...document.querySelectorAll('a[href*="/app/"]')].map(a => a.href).filter(h => /\/app\/[0-9A-Za-z_-]{6,}$/.test(h));
+  return links.length ? links[0] : '';
+})()"""
+
+
+def _open_chat(cdp, sid, url: str | None = None, force_new: bool = False) -> dict:
+    """Mở cuộc trò chuyện cũ gần nhất (hoặc cuộc trò chuyện mới nếu `force_new` hoặc chưa có cuộc trò chuyện cũ),
+    chờ ô chat; ném lỗi nếu chưa đăng nhập hoặc không thấy ô chat."""
+    if force_new:
+        target_url = URL
+    else:
+        target_url = url or get_last_session_url()
+        if not target_url:
+            cdp.call("Page.navigate", {"url": URL}, session=sid, timeout=PAGE_TIMEOUT)
+            deadline = time.time() + 10
+            first_conv = ""
+            while time.time() < deadline:
+                first_conv = str(chat_web._eval(cdp, sid, _FIND_LATEST_CONV_SCRIPT) or "")
+                if first_conv:
+                    break
+                time.sleep(0.5)
+            if first_conv:
+                target_url = first_conv
+                set_last_session_url(target_url)
+            else:
+                target_url = URL
+
+    cdp.call("Page.navigate", {"url": target_url}, session=sid, timeout=PAGE_TIMEOUT)
     deadline, st = time.time() + READY_TIMEOUT, {}
     while time.time() < deadline:
         st = _state(cdp, sid)
         if "accounts.google.com" in str(st.get("host") or ""):
             raise GeminiWebError(f"Chưa đăng nhập {LABEL} hoặc phiên đã hết hạn: hãy bấm Đăng nhập lại.")
         if st.get("input"):
-            # Gemini dựng ô chat trước rồi mới có liên kết tài khoản: chờ thêm một nhịp cho chắc
             if st.get("signed_in") or time.time() > deadline - READY_TIMEOUT + 6:
                 break
         time.sleep(0.5)
@@ -505,48 +542,50 @@ def _save_jpeg(data: bytes, dst: Path) -> None:
 
 # ---------------------------------------------------------------- một lượt tạo ảnh
 
-def _generate_locked(src: Path, dst: Path, prompt: str, key: str | None = None) -> None:
+def _generate_locked(src: Path, dst: Path, prompt: str, key: str | None = None, force_new: bool = False) -> None:
     cdp, sid = _page()
-    _open_chat(cdp, sid)
-    users_before = int(_state(cdp, sid).get("users") or 0)
+    target = URL if force_new else (get_last_session_url() or None)
+    is_reusing = bool(not force_new and target and target != URL)
 
-    # Ô chat hiện trước khi trang gắn xong trình xử lý dán (đã đo: dán ngay lúc ô vừa hiện thì bị bỏ qua, chờ ~5 giây thì
-    # nhận): chờ khởi động rồi dán, chưa thấy ảnh đính kèm thì dán lại tối đa PASTE_TRIES lần.
-    data = _prepare_image(src)
-    time.sleep(WARMUP)
-    st = {}
-    for attempt in range(PASTE_TRIES):
-        if chat_web._eval(cdp, sid, _js(_PASTE_SCRIPT, data=data)) is not True:
-            raise GeminiWebError(f"Không dán được ảnh vào ô chat của {LABEL}.")
-        seen = time.time() + PASTE_WAIT
-        while time.time() < seen:
-            st = _state(cdp, sid)
+    try:
+        _open_chat(cdp, sid, url=target, force_new=force_new)
+        users_before = int(_state(cdp, sid).get("users") or 0)
+
+        # Ô chat hiện trước khi trang gắn xong trình xử lý dán: chờ khởi động rồi dán
+        data = _prepare_image(src)
+        time.sleep(WARMUP)
+        st = {}
+        for attempt in range(PASTE_TRIES):
+            if chat_web._eval(cdp, sid, _js(_PASTE_SCRIPT, data=data)) is not True:
+                raise GeminiWebError(f"Không dán được ảnh vào ô chat của {LABEL}.")
+            seen = time.time() + PASTE_WAIT
+            while time.time() < seen:
+                st = _state(cdp, sid)
+                if int(st.get("attached") or 0) >= 1:
+                    break
+                time.sleep(0.5)
             if int(st.get("attached") or 0) >= 1:
                 break
+        else:
+            raise GeminiWebError(f"{LABEL} không nhận ảnh bìa (có thể giao diện đã đổi hoặc ảnh quá lớn).")
+        deadline = time.time() + UPLOAD_TIMEOUT
+        while time.time() < deadline:
+            st = _state(cdp, sid)
+            if int(st.get("attached") or 0) >= 1 and not st.get("uploading"):
+                break
             time.sleep(0.5)
-        if int(st.get("attached") or 0) >= 1:
-            break
-    else:
-        raise GeminiWebError(f"{LABEL} không nhận ảnh bìa (có thể giao diện đã đổi hoặc ảnh quá lớn).")
-    deadline = time.time() + UPLOAD_TIMEOUT
-    while time.time() < deadline:
-        st = _state(cdp, sid)
-        if int(st.get("attached") or 0) >= 1 and not st.get("uploading"):
-            break
-        time.sleep(0.5)
-    else:
-        raise GeminiWebError(f"{LABEL} không tải xong ảnh bìa lên (quá {UPLOAD_TIMEOUT} giây).")
-    time.sleep(1.0)                          # cho nút Gửi bật sau khi ảnh tải xong
+        else:
+            raise GeminiWebError(f"{LABEL} không tải xong ảnh bìa lên (quá {UPLOAD_TIMEOUT} giây).")
+        time.sleep(1.0)                          # cho nút Gửi bật sau khi ảnh tải xong
 
-    if chat_web._eval(cdp, sid, _js(_FOCUS_SCRIPT)) is not True:
-        raise GeminiWebError(f"Không đặt được con trỏ vào ô chat của {LABEL}.")
-    cdp.call("Input.insertText", {"text": prompt}, session=sid, timeout=30)
-    time.sleep(0.4)
-    chat_web._press_enter(cdp, sid)
+        if chat_web._eval(cdp, sid, _js(_FOCUS_SCRIPT)) is not True:
+            raise GeminiWebError(f"Không đặt được con trỏ vào ô chat của {LABEL}.")
+        cdp.call("Input.insertText", {"text": prompt}, session=sid, timeout=30)
+        time.sleep(0.4)
+        chat_web._press_enter(cdp, sid)
 
-    t0 = time.time()
-    last_key, changed_at, clicked, conv = None, t0, False, ""
-    try:
+        t0 = time.time()
+        last_key, changed_at, clicked, conv = None, t0, False, ""
         while time.time() - t0 < GENERATE_TIMEOUT:
             time.sleep(POLL)
             if key and _stop_for["key"] == key:        # nút Kiểm tra kết quả cần cửa sổ này
@@ -570,16 +609,102 @@ def _generate_locked(src: Path, dst: Path, prompt: str, key: str | None = None) 
             if imgs and now - changed_at >= SETTLE:
                 _save_jpeg(_fetch_result(cdp, sid, imgs[-1]["src"]), dst)
                 _forget(key)
+                if conv:
+                    set_last_session_url(conv)
                 return
             if not imgs and text and now - changed_at >= TEXT_ONLY_AFTER:
                 snippet = " ".join(text.split())[:140]
                 raise GeminiWebError(f"{LABEL} không tạo ảnh mà trả lời bằng chữ: “{snippet}”")
         raise GeminiWebError(f"{LABEL} không tạo xong ảnh sau {GENERATE_TIMEOUT} giây.")
     except GeminiWebError as e:
-        # Gemini nhận ảnh rồi thì ảnh có thể ra sau: nhớ cuộc trò chuyện để nút Kiểm tra kết quả lấy về
+        if is_reusing and not force_new:
+            # Phiên cũ bị lỗi hoặc hết hạn mức -> Mở phiên mới và thử lại
+            clear_last_session_url()
+            _generate_locked(src, dst, prompt, key, force_new=True)
+            return
         if _remember(key, conv) and _stop_for["key"] != key:
             raise GeminiWebError(f"{e} Ảnh có thể ra sau ít phút: bấm Kiểm tra kết quả.") from None
         raise
+    except Exception as e:
+        if is_reusing and not force_new:
+            clear_last_session_url()
+            _generate_locked(src, dst, prompt, key, force_new=True)
+            return
+        raise
+
+
+_CLEAN_GEMINI_SCRIPT = """(async (keep) => {
+  const menuBtn = document.querySelector('button[aria-label*="menu" i], button[aria-label*="Trình đơn" i], button[aria-label*="Main menu" i]');
+  if (menuBtn && !document.querySelector('div[data-test-id="conversation-item"], a[href*="/app/"]')) {
+    menuBtn.click();
+    await new Promise(r => setTimeout(r, 800));
+  }
+  const items = [...document.querySelectorAll('div[data-test-id="conversation-item"], a[href*="/app/"]')].filter(el => {
+    const href = el.getAttribute('href') || (el.querySelector('a') && el.querySelector('a').getAttribute('href')) || '';
+    return /\/app\/[0-9A-Za-z_-]{6,}$/.test(href);
+  });
+  const unique = [];
+  const seen = new Set();
+  for (const it of items) {
+    const href = it.getAttribute('href') || (it.querySelector('a') && it.querySelector('a').getAttribute('href')) || '';
+    if (href && !seen.has(href)) { seen.add(href); unique.push(it); }
+  }
+  if (unique.length <= keep) {
+    return JSON.stringify({ ok: true, deleted: 0, total: unique.length, kept: unique.length });
+  }
+  let deleted = 0;
+  for (let i = keep; i < unique.length; i++) {
+    const it = unique[i];
+    try {
+      it.scrollIntoView({ block: 'center' });
+      const moreBtn = it.querySelector('button[aria-label*="More" i], button[aria-label*="Thao tác" i], button[aria-label*="Tùy chọn" i], mat-icon[data-mat-icon-name="more_vert"]');
+      if (moreBtn) {
+        moreBtn.click();
+        await new Promise(r => setTimeout(r, 300));
+        const menuItems = [...document.querySelectorAll('div[role="menuitem"], button[role="menuitem"], .mat-mdc-menu-item')];
+        const delItem = menuItems.find(m => /xóa|delete/i.test(m.innerText || ''));
+        if (delItem) {
+          delItem.click();
+          await new Promise(r => setTimeout(r, 300));
+          const confirmBtn = [...document.querySelectorAll('mat-dialog-actions button, [role="dialog"] button')].find(b => /xóa|delete/i.test(b.innerText || ''));
+          if (confirmBtn) {
+            confirmBtn.click();
+            deleted++;
+            await new Promise(r => setTimeout(r, 500));
+          }
+        }
+      }
+    } catch {}
+  }
+  return JSON.stringify({ ok: true, deleted: deleted, total: unique.length, kept: keep });
+})"""
+
+
+def clean_old_sessions(keep: int = 2) -> dict:
+    """Xóa các đoạn session chat cũ của Gemini, chừa lại `keep` đoạn chat gần nhất. Trả {ok, deleted, kept}."""
+    if not _browser_lock.acquire(timeout=QUEUE_TIMEOUT):
+        raise GeminiWebError(f"{LABEL} đang bận, hãy thử lại sau.")
+    try:
+        cdp, sid = _page()
+        _open_chat(cdp, sid, url=URL, force_new=True)
+        time.sleep(1.0)
+        script = f"({_CLEAN_GEMINI_SCRIPT})({int(keep)})"
+        res_raw = cdp.call("Runtime.evaluate", {"expression": script, "awaitPromise": True, "returnByValue": True}, session=sid, timeout=60)
+        val = (res_raw.get("result") or {}).get("value")
+        res = json.loads(val) if isinstance(val, str) else {}
+        # Cập nhật lại session gần nhất
+        first_conv = str(chat_web._eval(cdp, sid, _FIND_LATEST_CONV_SCRIPT) or "")
+        set_last_session_url(first_conv)
+        return {
+            "ok": True,
+            "provider": "gemini",
+            "label": LABEL,
+            "deleted": int(res.get("deleted") or 0),
+            "kept": int(res.get("kept") or min(int(res.get("total") or 0), keep)),
+            "total": int(res.get("total") or 0),
+        }
+    finally:
+        _browser_lock.release()
 
 
 def generate_cover(src: Path, dst: Path, prompt: str | None = None, key: str | None = None) -> None:

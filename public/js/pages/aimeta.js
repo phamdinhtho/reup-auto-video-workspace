@@ -25,6 +25,7 @@ function aimRender(d) {
   aiSetBtn($("aim-login"), loggedIn ? `Đăng nhập lại ${d.label}` : `Đăng nhập ${d.label}`);
   $("aim-cancel").hidden = !waiting;
   $("aim-test").disabled = waiting || !loggedIn;
+  $("aim-clean").disabled = waiting || !loggedIn;
   if (d.login.state === "failed" && d.login.message) $("aim-note").textContent = d.login.message;
   else if (d.last.ok === false && d.last.message) $("aim-note").textContent = "Lần gần nhất lỗi: " + d.last.message;
   clearTimeout(aimTimer);
@@ -60,6 +61,23 @@ $("aim-test").addEventListener("click", async () => {
     const d = await aiRequest("POST", "/api/meta/test");
     const accepts = (d.files || []).map((f) => f.accept || "mọi loại").join("; ");
     note.textContent = `✓ Meta AI sẵn sàng (${d.ms} ms). Ô chọn file: ${d.files && d.files.length ? accepts : (d.attach ? "có nút đính kèm, chưa thấy ô chọn file" : "không thấy")}.`;
+  } catch (e) {
+    note.textContent = "✗ " + e.message;
+  } finally {
+    btn.disabled = false;
+    aimLoad();
+  }
+});
+
+$("aim-clean").addEventListener("click", async () => {
+  const btn = $("aim-clean");
+  const note = $("aim-note");
+  btn.disabled = true;
+  note.textContent = "Đang dọn dẹp các đoạn chat cũ (chừa lại 2 đoạn gần nhất)...";
+  try {
+    const d = await aiRequest("POST", "/api/meta/clean");
+    const info = d.results && d.results.meta ? d.results.meta : d;
+    note.textContent = `✓ Đã dọn dẹp Meta AI: xoá ${info.deleted || 0} đoạn chat cũ, chừa lại ${info.kept || 2} đoạn gần nhất.`;
   } catch (e) {
     note.textContent = "✗ " + e.message;
   } finally {

@@ -26,6 +26,7 @@ function aigRender(d) {
   aiSetBtn($("aig-login"), loggedIn ? `Đăng nhập lại ${d.label}` : `Đăng nhập ${d.label}`);
   $("aig-cancel").hidden = !waiting;
   $("aig-test").disabled = waiting || !loggedIn;
+  $("aig-clean").disabled = waiting || !loggedIn;
   $("aig-toggle").disabled = waiting || !loggedIn;
   aiSetBtn($("aig-toggle"), d.enabled ? "Ngừng dùng Gemini" : "Dùng để tạo ảnh bìa", d.enabled ? "ui-pause" : "ui-play");
   $("aig-toggle").classList.toggle("secondary", d.enabled);
@@ -64,6 +65,23 @@ $("aig-test").addEventListener("click", async () => {
   try {
     const d = await aiRequest("POST", "/api/thumbnail/gemini/test");
     note.textContent = `✓ Gemini sẵn sàng: đã đăng nhập và thấy ô chat (${d.ms} ms).`;
+  } catch (e) {
+    note.textContent = "✗ " + e.message;
+  } finally {
+    btn.disabled = false;
+    aigLoad();
+  }
+});
+
+$("aig-clean").addEventListener("click", async () => {
+  const btn = $("aig-clean");
+  const note = $("aig-note");
+  btn.disabled = true;
+  note.textContent = "Đang dọn dẹp các đoạn chat cũ (chừa lại 2 đoạn gần nhất)...";
+  try {
+    const d = await aiRequest("POST", "/api/thumbnail/gemini/clean");
+    const info = d.results && d.results.gemini ? d.results.gemini : d;
+    note.textContent = `✓ Đã dọn dẹp Gemini: xoá ${info.deleted || 0} đoạn chat cũ, chừa lại ${info.kept || 2} đoạn gần nhất.`;
   } catch (e) {
     note.textContent = "✗ " + e.message;
   } finally {

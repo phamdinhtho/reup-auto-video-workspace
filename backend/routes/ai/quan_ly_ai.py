@@ -10,6 +10,7 @@ from backend.services.ai import gemini_web
 from backend.services.ai import meta_web
 from backend.services.ai import dich as tr
 from backend.services.ai import chat_web
+from backend.services.ai import don_dep_phien
 from backend.services.ai.dich import TRANSLATE_MAX_ITEMS, translate_status, translate_texts
 
 
@@ -170,3 +171,30 @@ async def kiem_tra_meta():
         return await run_in_threadpool(meta_web.check)
     except meta_web.MetaWebError as loi:
         raise HTTPException(502, str(loi))
+
+
+# Dọn dẹp session chat cũ cho Meta AI, DeepSeek, Gemini (chừa lại 2 đoạn gần nhất)
+@bo_dinh_tuyen.get("/api/ai/clean/status")
+async def lay_trang_thai_don_dep_ai():
+    return don_dep_phien.get_cleanup_status()
+
+
+@bo_dinh_tuyen.post("/api/ai/clean")
+async def don_dep_cac_phien_ai(provider: str = "all", keep: int = 2):
+    return await run_in_threadpool(don_dep_phien.clean_ai_sessions, provider, keep)
+
+
+@bo_dinh_tuyen.post("/api/translate/web/clean")
+async def don_dep_phien_deepseek(keep: int = 2):
+    return await run_in_threadpool(don_dep_phien.clean_ai_sessions, "deepseek", keep)
+
+
+@bo_dinh_tuyen.post("/api/thumbnail/gemini/clean")
+async def don_dep_phien_gemini(keep: int = 2):
+    return await run_in_threadpool(don_dep_phien.clean_ai_sessions, "gemini", keep)
+
+
+@bo_dinh_tuyen.post("/api/meta/clean")
+async def don_dep_phien_meta(keep: int = 2):
+    return await run_in_threadpool(don_dep_phien.clean_ai_sessions, "meta", keep)
+

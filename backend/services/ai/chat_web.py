@@ -122,7 +122,20 @@ def status() -> dict:
         "browser": trinh_duyet_bilibili.tim_trinh_duyet() is not None,
         "login": login,
         "last": dict(_last),
+        "last_session_url": str(cfg.get("last_session_url") or ""),
     }
+
+
+def get_last_session_url() -> str:
+    return str(_read_config().get("last_session_url") or "")
+
+
+def set_last_session_url(url: str) -> None:
+    _update_config(last_session_url=str(url or ""))
+
+
+def clear_last_session_url() -> None:
+    _update_config(last_session_url="")
 
 
 def _set_last(ok: bool, message: str = "") -> None:
@@ -161,8 +174,10 @@ _STATE_SCRIPT = """(() => {
   const nodes = document.querySelectorAll(__MESSAGE__);
   const last = nodes.length ? nodes[nodes.length - 1] : null;
   const typed = input ? (input.value !== undefined ? input.value : (input.innerText || '')) : '';
+  const bodyText = (document.body && document.body.innerText) || '';
+  const limit = /hạn mức|limit reached|quota exceeded|context length exceeded|cuộc trò chuyện quá dài|start a new chat|bắt đầu cuộc trò chuyện mới|quá tải|server is busy|máy chủ bận/i.test(bodyText);
   return JSON.stringify({input: !!input, path: location.pathname, typed: typed.length,
-                         n: nodes.length, text: last ? (last.innerText || '') : ''});
+                         n: nodes.length, text: last ? (last.innerText || '') : '', limit: limit});
 })()"""
 
 _FOCUS_SCRIPT = """(() => {
@@ -400,9 +415,19 @@ def _press_enter(cdp, sid) -> None:
     cdp.call("Input.dispatchKeyEvent", {"type": "keyUp", **key}, session=sid)
 
 
-def _ask_locked(prov: dict, prompt: str, done, timeout: float, images: list | None = None) -> str:
+_FIRST_SESSION_SCRIPT = """(() => {
+  const links = [...document.querySelectorAll('a[href*="/chat/"], a[href*="/a/chat/s/"]')];
+  for (const a of links) {
+    const href = a.getAttribute('href') || '';
+    if (/\/chat\//.test(href) || /\/a\/chat\/s\//.test(href)) return a.href;
+  }
+  return '';
+})()"""
+
+
+def _ask_one_try(prov: dict, prompt: str, done, timeout: float, images: list | None, target_url: str) -> tuple[str, str]:
     cdp, sid = _page()
-    cdp.call("Page.navigate", {"url": prov["url"]}, session=sid, timeout=PAGE_TIMEOUT)   # trang gốc = cuộc trò chuyện mới
+    cdp.call("Page.navigate", {"url": target_url}, session=sid, timeout=PAGE_TIMEOUT)
 
     deadline, st = time.time() + READY_TIMEOUT, {}
     while time.time() < deadline:
@@ -438,9 +463,10 @@ def _ask_locked(prov: dict, prompt: str, done, timeout: float, images: list | No
                 _press_enter(cdp, sid)       # ô nhập vẫn còn chữ: lần Enter đầu chưa gửi
                 resent = True
             if images and time.time() - t0 > SEND_STUCK_AFTER and int(s.get("typed") or 0) > 0:
-                # Quá lâu mà tin vẫn nằm trong ô nhập: nút Gửi bị khoá vì ảnh tải lên lỗi ("Máy chủ bận"). Báo ngay để thử lại,
-                # khỏi chờ hết ASK_TIMEOUT (đã gặp khi đính 48 ảnh: chờ trọn 240 giây rồi mới báo "không phản hồi")
                 raise WebChatError(f"{prov['label']} không gửi được tin kèm ảnh (ảnh tải lên lỗi hoặc máy chủ bận).")
+            # Kiểm tra xem có thông báo lỗi / hết hạn mức
+            if s.get("limit"):
+                raise WebChatError(f"{prov['label']} báo lỗi hoặc hết hạn mức phiên.")
             continue
         text = str(s.get("text") or "")
         now = time.time()
@@ -448,11 +474,162 @@ def _ask_locked(prov: dict, prompt: str, done, timeout: float, images: list | No
             last_text, changed_at = text, now
             continue
         if text and done(text) and now - changed_at >= SETTLE:
-            return text
+            current_url = str(_eval(cdp, sid, "location.href") or "")
+            return text, current_url
         if text and now - changed_at >= GIVE_UP_STABLE:
             snippet = " ".join(text.split())[:160]
             raise WebChatError(f"{prov['label']} trả về kết quả sai định dạng (nhận được: \"{snippet}\").")
     raise WebChatError(f"{prov['label']} không phản hồi sau {int(timeout)} giây.")
+
+
+def _ask_locked(prov: dict, prompt: str, done, timeout: float, images: list | None = None) -> str:
+    target_url = get_last_session_url()
+    cdp, sid = _page()
+
+    if not target_url:
+        # Vào trang chủ, tìm session cũ gần nhất trong sidebar nếu có
+        cdp.call("Page.navigate", {"url": prov["url"]}, session=sid, timeout=PAGE_TIMEOUT)
+        deadline = time.time() + 10
+        first_conv = ""
+        while time.time() < deadline:
+            first_conv = str(_eval(cdp, sid, _FIRST_SESSION_SCRIPT) or "")
+            if first_conv:
+                break
+            time.sleep(0.5)
+        if first_conv:
+            target_url = first_conv
+            set_last_session_url(target_url)
+        else:
+            target_url = prov["url"]
+
+    is_reusing = bool(target_url and target_url != prov["url"])
+    if is_reusing:
+        try:
+            text, cur_url = _ask_one_try(prov, prompt, done, timeout, images, target_url)
+            if cur_url and ("/chat/" in cur_url or "/a/chat/s/" in cur_url):
+                set_last_session_url(cur_url)
+            return text
+        except (WebChatError, Exception):
+            # Session cũ bị lỗi hoặc hết hạn mức -> Mở session mới và thử lại
+            clear_last_session_url()
+
+    # Mở session chat mới
+    text, cur_url = _ask_one_try(prov, prompt, done, timeout, images, prov["url"])
+    if cur_url and ("/chat/" in cur_url or "/a/chat/s/" in cur_url):
+        set_last_session_url(cur_url)
+    return text
+
+
+_CLEAN_SESSIONS_SCRIPT = """(async (keep) => {
+  try {
+    let token = '';
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (/token/i.test(k)) {
+        try {
+          const val = JSON.parse(localStorage.getItem(k));
+          if (val && (val.value || val.token)) { token = val.value || val.token; break; }
+        } catch {}
+      }
+    }
+    if (token) {
+      const res = await fetch('/api/v0/chat_session/fetch_page?page=1&page_size=100', {
+        headers: { 'Authorization': 'Bearer ' + token }
+      });
+      if (res.ok) {
+        const d = await res.json();
+        const list = (d.data && d.data.biz_data && d.data.biz_data.chat_sessions) || [];
+        if (list.length > keep) {
+          const toDelete = list.slice(keep);
+          let delCount = 0;
+          for (const s of toDelete) {
+            const delRes = await fetch('/api/v0/chat_session/delete', {
+              method: 'POST',
+              headers: { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' },
+              body: JSON.stringify({ chat_session_id: s.id })
+            });
+            if (delRes.ok) delCount++;
+          }
+          return JSON.stringify({ ok: true, deleted: delCount, total: list.length, kept: keep });
+        }
+        return JSON.stringify({ ok: true, deleted: 0, total: list.length, kept: list.length });
+      }
+    }
+  } catch (e) {}
+
+  // Fallback qua DOM
+  const links = [...document.querySelectorAll('a[href*="/chat/"], a[href*="/a/chat/s/"]')];
+  const unique = [];
+  const seen = new Set();
+  for (const a of links) {
+    const href = a.getAttribute('href') || '';
+    if (!seen.has(href)) {
+      seen.add(href);
+      unique.push(a);
+    }
+  }
+  if (unique.length <= keep) {
+    return JSON.stringify({ ok: true, deleted: 0, total: unique.length, kept: unique.length });
+  }
+  let deleted = 0;
+  for (let i = keep; i < unique.length; i++) {
+    const el = unique[i];
+    try {
+      el.scrollIntoView({ block: 'center' });
+      const parent = el.closest('div[class*="item"]') || el.parentElement;
+      const btn = parent ? parent.querySelector('button, [role="button"]') : null;
+      if (btn) {
+        btn.click();
+        await new Promise(r => setTimeout(r, 200));
+        const del = [...document.querySelectorAll('div, button')].find(b => /delete|xóa/i.test(b.innerText || ''));
+        if (del) {
+          del.click();
+          await new Promise(r => setTimeout(r, 200));
+          const conf = [...document.querySelectorAll('button')].find(b => /confirm|xác nhận|delete|xóa/i.test(b.innerText || ''));
+          if (conf) { conf.click(); deleted++; await new Promise(r => setTimeout(r, 300)); }
+        }
+      }
+    } catch {}
+  }
+  return JSON.stringify({ ok: true, deleted: deleted, total: unique.length, kept: keep });
+})"""
+
+
+def clean_old_sessions(keep: int = 2) -> dict:
+    """Xóa các đoạn session chat cũ của DeepSeek, chừa lại `keep` đoạn chat gần nhất. Trả {ok, deleted, kept}."""
+    prov = PROVIDERS[provider()]
+    if not _browser_lock.acquire(timeout=QUEUE_TIMEOUT):
+        raise WebChatError(f"{prov['label']} đang bận, hãy thử lại sau.")
+    try:
+        cdp, sid = _page()
+        cdp.call("Page.navigate", {"url": prov["url"]}, session=sid, timeout=PAGE_TIMEOUT)
+        deadline = time.time() + READY_TIMEOUT
+        while time.time() < deadline:
+            st = _state(cdp, sid, prov)
+            if st.get("input") or _signed_out(st):
+                break
+            time.sleep(0.5)
+        if _signed_out(st):
+            raise WebChatError(f"Chưa đăng nhập {prov['label']} hoặc phiên đã hết hạn.")
+
+        time.sleep(1.0)
+        script = f"({_CLEAN_SESSIONS_SCRIPT})({int(keep)})"
+        res_raw = cdp.call("Runtime.evaluate", {"expression": script, "awaitPromise": True, "returnByValue": True}, session=sid, timeout=60)
+        val = (res_raw.get("result") or {}).get("value")
+        res = json.loads(val) if isinstance(val, str) else {}
+        # Cập nhật session gần nhất: nếu không còn hoặc đã xóa thì tìm lại session đầu tiên
+        first_conv = str(_eval(cdp, sid, _FIRST_SESSION_SCRIPT) or "")
+        set_last_session_url(first_conv)
+        return {
+            "ok": True,
+            "provider": "deepseek",
+            "label": prov["label"],
+            "deleted": int(res.get("deleted") or 0),
+            "kept": int(res.get("kept") or min(int(res.get("total") or 0), keep)),
+            "total": int(res.get("total") or 0),
+        }
+    finally:
+        _browser_lock.release()
 
 
 def check() -> dict:

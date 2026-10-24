@@ -402,3 +402,14 @@ Trang tìm kiếm Douyin (`/search/<từ khoá>?type=video`) đòi captcha kéo 
 
 - **Why:** muốn khám phá Douyin theo từ khoá mà không né captcha; yt-dlp không có tìm kiếm Douyin.
 - **How to apply:** KHÔNG làm kiểu giải/né captcha, vá stealth, tự ký `a_bogus` hay dùng proxy dân cư (người dùng đã đồng ý hướng dấu trang; dự án cấm giả dấu hiệu tự động hoá). Dữ liệu dán vào là không tin cậy: link video tự dựng từ mã số, ảnh chỉ nhận https của douyinpic.com/byteimg.com/douyinstatic.com, chỉ gán bằng `textContent`. Douyin đổi giao diện thì sửa `douyinGrab` (kiểm tra bằng cách chạy hàm đó trong Edge thường trên trang tìm kiếm). Chưa làm: trang người dùng (`/user/<id>`) cho Kênh đã lưu; bộ kiểm tra giao diện `tests/browser/` chưa chạy lại nên `golden.json` có thể lệch (thêm id `d-douyin`, `d-dy-*` và hàm `douyin*`), chạy `python tests/browser/run.py` rồi `--update-golden` nếu lệch đúng các tên này.
+
+## Tái dùng session chat cũ, mở session mới khi lỗi, dọn dẹp lúc 8h sáng (24/10/2026)
+
+Người dùng yêu cầu AI web (Meta AI, DeepSeek, Gemini) không mở session mới mỗi lần mà dùng lại session cũ gần nhất; nếu phiên đó báo lỗi hoặc hết hạn mức phiên thì mới mở session mới. Mỗi ngày lúc 8h sáng tự động xóa các đoạn session chat cũ (chừa lại 2 đoạn gần nhất), và có nút xóa trên giao diện web.
+- **Đã làm:**
+  + `chat_web.py`, `gemini_web.py`, `meta_web.py`: lưu `last_session_url`; khi gửi yêu cầu, mở session cũ gần nhất (hoặc quét session đầu tiên trong sidebar nếu chưa có); nếu phiên cũ báo lỗi/hết hạn mức hoặc ném lỗi thì tự động xóa URL cũ, điều hướng tới trang tạo mới và thử lại một lần; lưu URL mới khi hoàn tất.
+  + Thêm hàm `clean_old_sessions(keep=2)` trong mỗi service AI web để xóa các session cũ từ thứ 3 trở đi, chừa lại 2 đoạn chat gần nhất.
+  + `don_dep_phien.py`: bộ điều phối dọn dẹp và scheduler nền tự động chạy mỗi ngày lúc 08:00 sáng (`start_cleanup_scheduler` khởi động trong `main.py:lifespan`).
+  + API endpoints: `POST /api/ai/clean`, `GET /api/ai/clean/status`, và các endpoint dọn riêng `/api/translate/web/clean`, `/api/thumbnail/gemini/clean`, `/api/meta/clean`.
+  + Giao diện `public/ai.html`, `aiweb.js`, `aigemini.js`, `aimeta.js`: thêm nút `#aiw-clean`, `#aig-clean`, `#aim-clean` (icon thùng rác) cho phép xóa session chat cũ chủ động kèm phản hồi thông báo.
+
