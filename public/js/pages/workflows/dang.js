@@ -43,6 +43,74 @@ function dangLogo(x, size = 28) {
   return box;
 }
 
+const DANG_HINT = {
+  youtube: "Chưa lưu kênh nào. Mở YouTube Studio, sao chép địa chỉ trang của kênh (https://studio.youtube.com/channel/UC...) rồi lưu ở ô bên dưới.",
+  facebook: "Chưa lưu nơi đăng nào. Page: mở Meta Business Suite, chọn page rồi sao chép địa chỉ (có asset_id). Tài khoản cá nhân: không cần link.",
+};
+
+// Dòng đăng nhập của một nền tảng (đầu mỗi nhóm)
+function dangLoginRow(key, p) {
+  const row = document.createElement("div");
+  row.className = "wfa-row dang-login";
+  const name = document.createElement("b");
+  name.textContent = DANG_NAMES[key];
+  const st = document.createElement("span");
+  st.className = "hint";
+  const dn = p.dang_nhap;
+  st.textContent = dn.state === "waiting" || dn.state === "failed" ? dn.message
+    : p.dang_nhap_luc ? `Đã đăng nhập (${p.dang_nhap_luc.replace("T", " ")})` : "Chưa đăng nhập";
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "btn secondary small";
+  btn.textContent = dn.state === "waiting" ? "Huỷ" : p.dang_nhap_luc ? "Đăng nhập lại" : "Đăng nhập";
+  btn.addEventListener("click", async () => {
+    try {
+      await dangCall(`/api/dang/dang-nhap/${key}${dn.state === "waiting" ? "/huy" : ""}`, "POST");
+    } catch (e) { toast(e.message); }
+    dangLoad();
+  });
+  row.append(name, st, btn);
+  return row;
+}
+
+// Dòng một nơi đăng: logo, tên (kèm tên kênh thật nếu khác), loại/link, nút lấy tên và logo, xoá
+function dangDichRow(x) {
+  const row = document.createElement("div");
+  row.className = "wfa-row dang-dich";
+  const label = document.createElement("span");
+  label.className = "dang-label";
+  label.appendChild(dangLogo(x));
+  const nm = document.createElement("b");
+  nm.textContent = x.ten;
+  const sub = document.createElement("span");
+  sub.className = "hint";
+  const loai = x.loai === "ca_nhan" ? "tài khoản cá nhân" : x.loai === "page" ? "page" : "kênh";
+  sub.textContent = `${x.ten_kenh && x.ten_kenh !== x.ten ? " (" + x.ten_kenh + ")" : ""} · ${loai}${x.loai === "ca_nhan" ? "" : " · " + x.url}`;
+  label.append(nm, sub);
+  const info = document.createElement("button");
+  info.type = "button";
+  info.className = "btn secondary small";
+  info.textContent = x.anh_luc ? "Làm mới tên và logo" : "Lấy tên và logo";
+  info.title = "Mở trình duyệt đã đăng nhập, đọc tên kênh/page và chụp logo (vài giây)";
+  info.addEventListener("click", async () => {
+    info.disabled = true;
+    info.textContent = "Đang lấy...";
+    try { await dangCall(`/api/dang/dich/${x.id}/thong-tin`, "POST"); toast("✓ Đã lấy tên và logo"); } catch (e) { toast(e.message); }
+    dangLoad();
+  });
+  const del = document.createElement("button");
+  del.type = "button";
+  del.className = "btn secondary small";
+  del.textContent = "Xoá";
+  del.addEventListener("click", async () => {
+    if (!(await confirmDialog(`Xoá nơi đăng "${x.ten}"? Các quy trình đang chọn nơi này sẽ không đăng được nữa.`, { title: "Xoá nơi đăng", ok: "Xoá", danger: true }))) return;
+    try { await dangCall(`/api/dang/dich/${x.id}`, "DELETE"); } catch (e) { toast(e.message); }
+    dangLoad();
+  });
+  row.append(label, info, del);
+  return row;
+}
+
 function dangRender() {
   const root = $("dang-body");
   if (!root || !dang.data) return;
@@ -54,75 +122,24 @@ function dangRender() {
     warn.textContent = "Không tìm thấy Edge hoặc Chrome trên máy (đặt CHROME_PATH nếu cài ở chỗ khác).";
     root.appendChild(warn);
   }
+  // Gom theo nền tảng: mỗi nhóm có dòng đăng nhập rồi tới các nơi đăng của nền tảng đó (Facebook: tài khoản cá nhân trước, rồi các page)
   for (const key of dang.ready) {
-    const p = d.nen_tang[key];
-    const row = document.createElement("div");
-    row.className = "wfa-row dang-login";
-    const name = document.createElement("b");
-    name.textContent = DANG_NAMES[key];
-    const st = document.createElement("span");
-    st.className = "hint";
-    const dn = p.dang_nhap;
-    st.textContent = dn.state === "waiting" || dn.state === "failed" ? dn.message
-      : p.dang_nhap_luc ? `Đã đăng nhập (${p.dang_nhap_luc.replace("T", " ")})` : "Chưa đăng nhập";
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "btn secondary small";
-    btn.textContent = dn.state === "waiting" ? "Huỷ" : p.dang_nhap_luc ? "Đăng nhập lại" : "Đăng nhập";
-    btn.addEventListener("click", async () => {
-      try {
-        await dangCall(`/api/dang/dang-nhap/${key}${dn.state === "waiting" ? "/huy" : ""}`, "POST");
-      } catch (e) { toast(e.message); }
-      dangLoad();
-    });
-    row.append(name, st, btn);
-    root.appendChild(row);
+    const group = document.createElement("section");
+    group.className = "dang-nt";
+    group.appendChild(dangLoginRow(key, d.nen_tang[key]));
+    const list = document.createElement("div");
+    list.className = "dang-list";
+    const mine = d.dich.filter((x) => x.nen_tang === key).sort((a, b) => (a.loai === "ca_nhan" ? 0 : 1) - (b.loai === "ca_nhan" ? 0 : 1));
+    if (!mine.length) {
+      const none = document.createElement("div");
+      none.className = "hint";
+      none.textContent = DANG_HINT[key];
+      list.appendChild(none);
+    }
+    for (const x of mine) list.appendChild(dangDichRow(x));
+    group.appendChild(list);
+    root.appendChild(group);
   }
-
-  const list = document.createElement("div");
-  list.className = "dang-list";
-  if (!d.dich.length) {
-    const none = document.createElement("div");
-    none.className = "hint";
-    none.textContent = "Chưa lưu nơi đăng nào. YouTube: mở YouTube Studio, sao chép địa chỉ trang của kênh (https://studio.youtube.com/channel/UC...). Facebook page: mở Meta Business Suite, chọn page rồi sao chép địa chỉ (có asset_id). Facebook cá nhân: không cần link.";
-    list.appendChild(none);
-  }
-  for (const x of d.dich) {
-    const row = document.createElement("div");
-    row.className = "wfa-row";
-    const label = document.createElement("span");
-    label.className = "dang-label";
-    label.appendChild(dangLogo(x));
-    const nm = document.createElement("b");
-    nm.textContent = x.ten;
-    const sub = document.createElement("span");
-    sub.className = "hint";
-    sub.textContent = `${x.ten_kenh && x.ten_kenh !== x.ten ? " (" + x.ten_kenh + ")" : ""} · ${DANG_NAMES[x.nen_tang] || x.nen_tang}${x.loai === "ca_nhan" ? " · tài khoản cá nhân" : x.loai === "page" ? " · page" : ""}${x.loai === "ca_nhan" ? "" : " · " + x.url}`;
-    label.append(nm, sub);
-    const info = document.createElement("button");
-    info.type = "button";
-    info.className = "btn secondary small";
-    info.textContent = x.anh_luc ? "Làm mới tên và logo" : "Lấy tên và logo";
-    info.title = "Mở trình duyệt đã đăng nhập, đọc tên kênh/page và chụp logo (vài giây)";
-    info.addEventListener("click", async () => {
-      info.disabled = true;
-      info.textContent = "Đang lấy...";
-      try { await dangCall(`/api/dang/dich/${x.id}/thong-tin`, "POST"); toast("✓ Đã lấy tên và logo"); } catch (e) { toast(e.message); }
-      dangLoad();
-    });
-    const del = document.createElement("button");
-    del.type = "button";
-    del.className = "btn secondary small";
-    del.textContent = "Xoá";
-    del.addEventListener("click", async () => {
-      if (!(await confirmDialog(`Xoá nơi đăng "${x.ten}"? Các quy trình đang chọn nơi này sẽ không đăng được nữa.`, { title: "Xoá nơi đăng", ok: "Xoá", danger: true }))) return;
-      try { await dangCall(`/api/dang/dich/${x.id}`, "DELETE"); } catch (e) { toast(e.message); }
-      dangLoad();
-    });
-    row.append(label, info, del);
-    list.appendChild(row);
-  }
-  root.appendChild(list);
 
   const form = document.createElement("form");
   form.className = "wfa-row dang-form";

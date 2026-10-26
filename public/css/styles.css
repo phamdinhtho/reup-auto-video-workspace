@@ -9735,3 +9735,17 @@ dialog.confirm-dlg.stage-view {
   height: 100%;
   object-fit: cover;
 }
+
+.dang-nt {
+  padding: 10px 0 12px;
+  border-top: 1px solid var(--border);
+}
+
+.dang-nt:first-of-type {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.dang-nt .dang-list {
+  margin: 8px 0 0 12px;
+}
