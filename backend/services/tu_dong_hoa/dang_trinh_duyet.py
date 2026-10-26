@@ -17,6 +17,7 @@ Giao diện YouTube Studio đổi thì chỉnh các bộ chọn ở đầu phầ
 Hiện cửa sổ khi chạy: mặc định thấy được; đặt DANG_AN_CUA_SO=1 để đặt ngoài màn hình.
 """
 
+import base64
 import json
 import os
 from pathlib import Path
@@ -37,6 +38,7 @@ from backend.services.tai_ve import trinh_duyet_bilibili
 
 DICH_FILE = Path(os.environ.get("DANG_DICH_FILE") or THU_MUC_DU_LIEU / "dich_dang.json")
 PROFILE_ROOT = chat_web.PROFILE_ROOT
+ANH_DIR = Path(os.environ.get("DANG_ANH_DIR") or THU_MUC_DU_LIEU / "dich_dang")      # logo của từng nơi đăng: <mã>.png
 AN_CUA_SO = os.environ.get("DANG_AN_CUA_SO", "0") == "1"
 NEN_TANG = {
     "youtube": {"ten": "YouTube", "ho_so": "dang-youtube", "trang_chu": "https://studio.youtube.com/"},
@@ -66,6 +68,7 @@ BUOC_NGHI = 0.5
 DANG_NHAP_TOI_DA = 600
 DANG_NHAP_NHIP = 2.0
 LICH_SU_TOI_DA = 40
+ANH_TOI_THIEU = 1500            # byte: logo thật lớn hơn nhiều, ảnh trắng/chưa tải chỉ vài trăm byte
 
 _dich_lock = threading.Lock()
 _khoa_trinh_duyet = {k: threading.Lock() for k in NEN_TANG}     # một cửa sổ mỗi hồ sơ: đăng hoặc đăng nhập, không cùng lúc
@@ -144,6 +147,14 @@ def chuan_hoa_url(nen_tang: str, url: str, loai: str | None = None) -> str:
     raise HTTPException(400, "Nền tảng không được hỗ trợ.")
 
 
+def duong_dan_anh(dich_id: str) -> Path | None:
+    """File logo đã lấy của một nơi đăng (chỉ nhận mã đúng dạng nên không thoát khỏi thư mục logo); None nếu chưa có."""
+    if not re.fullmatch(r"[0-9a-f]{12}", dich_id or ""):
+        return None
+    p = ANH_DIR / f"{dich_id}.png"
+    return p if p.is_file() else None
+
+
 def _can_san_sang(nen_tang: str) -> None:
     if nen_tang not in SAN_SANG:
         raise HTTPException(400, f"Đăng {NEN_TANG[nen_tang]['ten']} bằng trình duyệt chưa được cài đặt.")
@@ -164,11 +175,15 @@ def them_dich(nen_tang: str, ten: str, url: str, loai: str | None = None) -> dic
             raise HTTPException(409, "Nơi đăng này đã được lưu.")
         if len(d["dich"]) >= MAX_DICH:
             raise HTTPException(400, f"Tối đa {MAX_DICH} nơi đăng, hãy xoá bớt.")
-        muc = {"id": tao_ma_moi(), "nen_tang": nen_tang, "ten": ten or ("Tài khoản cá nhân" if loai == "ca_nhan" else link), "url": link}
+        muc = {"id": tao_ma_moi(), "nen_tang": nen_tang, "ten": ten or ("Tài khoản cá nhân" if loai == "ca_nhan" else link), "url": link,
+               "ten_tu_dat": bool(ten)}                      # người dùng tự đặt tên thì giữ, không thì lấy tên kênh thật (lay_thong_tin)
         if nen_tang == "facebook":
             muc["loai"] = loai
         d["dich"].append(muc)
         _ghi(d)
+        da_dang_nhap = bool(d["dang_nhap"].get(nen_tang))
+    if da_dang_nhap:
+        lay_thong_tin_nen(nen_tang)                       # đã đăng nhập sẵn: tự lấy tên và logo ở luồng nền
     return muc
 
 
@@ -180,6 +195,12 @@ def xoa_dich(dich_id: str) -> None:
             raise HTTPException(404, "Không tìm thấy nơi đăng.")
         d["dich"] = con
         _ghi(d)
+    anh = duong_dan_anh(dich_id)
+    if anh is not None:
+        try:
+            anh.unlink()
+        except OSError:
+            pass
 
 
 def _tim_dich(dich_id: str) -> dict:
@@ -323,6 +344,13 @@ class _CuaSo:
         self.cdp.call("Input.insertText", {"text": chu}, session=self.sid)
         return True
 
+    def chup(self, x: float, y: float, rong: float, cao: float) -> bytes:
+        """Chụp một vùng của trang (toạ độ theo tài liệu, px CSS) thành PNG: lấy logo đúng như đang hiển thị, không phải tải ảnh từ CDN
+        (link ảnh Facebook có chữ ký và hết hạn)."""
+        r = self.cdp.call("Page.captureScreenshot", {"format": "png", "clip": {"x": x, "y": y, "width": rong, "height": cao, "scale": 1}},
+                          session=self.sid, timeout=30)
+        return base64.b64decode(r["data"])
+
     def dat_tep(self, bo_chon: str, duong_dan: Path, mo_ta: str) -> None:
         """Đặt file vào ô chọn tệp (DOM.setFileInputFiles): không cần hộp thoại chọn file của hệ điều hành."""
         r = self.cdp.call("Runtime.evaluate", {"expression": f"document.querySelector({json.dumps(bo_chon)})"}, session=self.sid)
@@ -385,6 +413,7 @@ def _chay_dang_nhap(nen_tang: str) -> None:
             d["dang_nhap"][nen_tang] = time.strftime("%Y-%m-%dT%H:%M:%S")
             _ghi(d)
         _dat_dang_nhap(nen_tang, "done", f"Đã đăng nhập {ten}.")
+        lay_thong_tin_nen(nen_tang)               # luồng khác, chờ khoá hồ sơ này được nhả ở finally rồi mới mở cửa sổ lấy tên và logo
     except (DangLoi, chat_web.WebChatError) as e:
         _dat_dang_nhap(nen_tang, "failed", str(e))
     except Exception as e:
@@ -420,6 +449,108 @@ def dang_nhap_huy(nen_tang: str) -> dict:
         raise HTTPException(404, "Nền tảng không được hỗ trợ.")
     _dang_nhap_huy[nen_tang].set()
     return trang_thai()
+
+
+# ---------------------------------------------------------------- tên và logo của nơi đăng
+# Trả JSON {ten, r: [trái, trên, rộng, cao], sx, sy} khi đã thấy cả tên lẫn ảnh đại diện, rỗng nếu chưa. YouTube Studio: tên ở #entity-name, ảnh
+# đại diện là ảnh yt3.ggpht.com lớn ở thanh bên. Facebook: ảnh đại diện là `svg image` lớn nhất đầu trang, tên là chữ cỡ lớn nhất bên phải nó
+# (trang cá nhân và page cùng bố cục; không có thẻ h1 nên phải dò theo cỡ chữ). Cửa sổ hẹp thì Facebook xếp tên DƯỚI avatar chứ không bên phải
+# (đã gặp khi mở cửa sổ 1280px), nên chỉ đòi tên nằm quanh avatar và không chồng lên nó.
+_JS_THONG_TIN = {
+    "youtube": ("(()=>{const n=document.querySelector('#entity-name');"
+                "const i=[...document.querySelectorAll('img')].find(x=>/yt3\\.(ggpht|googleusercontent)\\.com/.test(x.src)&&x.getBoundingClientRect().width>=60&&x.complete&&x.naturalWidth>=50&&(x.offsetParent||x.getClientRects().length));"
+                "if(!n||!i||!(n.innerText||'').trim())return '';const b=i.getBoundingClientRect();"
+                "return JSON.stringify({ten:n.innerText.trim(),r:[b.left,b.top,b.width,b.height],sx:scrollX,sy:scrollY});})()"),
+    "facebook": ("(()=>{const vis=e=>!!(e.offsetParent||e.getClientRects().length);"
+                 "const av=[...document.querySelectorAll('svg image')].find(i=>{const b=i.getBoundingClientRect();return b.width>=100&&b.width<=260&&b.top<500&&vis(i.closest('svg')||i);});"
+                 "if(!av)return '';const a=av.getBoundingClientRect();"
+                 "const c=[...document.querySelectorAll('span,div,h1,h2')].filter(e=>{const b=e.getBoundingClientRect();"
+                 "return (e.innerText||'').trim()&&e.children.length<=3&&b.top>=a.top-60&&b.top<=a.bottom+140&&!(b.left<a.right&&b.right>a.left&&b.top<a.bottom&&b.bottom>a.top)&&parseFloat(getComputedStyle(e).fontSize)>=24&&vis(e);})"
+                 ".sort((x,y)=>parseFloat(getComputedStyle(y).fontSize)-parseFloat(getComputedStyle(x).fontSize));"
+                 "if(!c.length)return '';return JSON.stringify({ten:c[0].innerText.trim().split('\\n')[0],r:[a.left,a.top,a.width,a.height],sx:scrollX,sy:scrollY});})()"),
+}
+
+
+def _url_thong_tin(dich: dict) -> str:
+    """Trang để đọc tên và logo: link do server dựng lại từ mã đã kiểm tra, như các đường điều hướng khác."""
+    if dich["nen_tang"] == "youtube":
+        m = YT_KENH.match(urlparse(dich["url"]).path)
+        if not m:
+            raise DangLoi("Link kênh YouTube đã lưu không hợp lệ.")
+        return f"https://studio.youtube.com/channel/{m.group(1)}"
+    if (dich.get("loai") or "page") == "ca_nhan":
+        return "https://www.facebook.com/me"
+    m = re.search(r"asset_id=(\d{5,25})$", dich["url"])
+    if not m:
+        raise DangLoi("Link page Facebook đã lưu không hợp lệ.")
+    return f"https://www.facebook.com/profile.php?id={m.group(1)}"
+
+
+def lay_thong_tin(dich_id: str) -> dict:
+    """Mở trình duyệt (đã đăng nhập) tới trang của nơi đăng, đọc TÊN kênh/page và chụp LOGO, lưu vào `data/dich_dang/<mã>.png`. Tên chỉ thay
+    `ten` khi người dùng không tự đặt tên. Mở một cửa sổ trong vài giây. Lỗi thì DangLoi (thông báo tiếng Việt)."""
+    dich = _tim_dich(dich_id)
+    nt = dich["nen_tang"]
+    _can_dang_nhap(nt)
+    with _khoa_trinh_duyet[nt]:
+        with _CuaSo(nt, "1280,900") as cs:
+            cs.di_den(_url_thong_tin(dich))
+            han = time.time() + TRANG_TOI_DA
+            tt = None
+            while time.time() < han:
+                h = cs.js("location.hostname") or ""
+                if "accounts.google" in h or "/login" in (cs.js("location.pathname") or ""):
+                    raise DangLoi(f"Phiên đăng nhập {NEN_TANG[nt]['ten']} đã hết hạn: bấm Đăng nhập lại ở mục Nơi đăng.")
+                try:
+                    tt = json.loads(cs.js(_JS_THONG_TIN[nt]) or "null")
+                except Exception:
+                    tt = None
+                if tt:
+                    break
+                time.sleep(BUOC_NGHI)
+            if not tt:
+                raise DangLoi(f"Không đọc được tên và logo trên trang {NEN_TANG[nt]['ten']} (sai kênh, không có quyền hoặc giao diện đã đổi).")
+            png = b""
+            for _ in range(4):                      # ảnh đại diện tải trễ: chụp ra ảnh trắng/rất nhỏ thì đợi rồi chụp lại
+                time.sleep(1.0)
+                x, y, w, h = tt["r"]
+                png = cs.chup(x + tt.get("sx", 0), y + tt.get("sy", 0), w, h)
+                if len(png) >= ANH_TOI_THIEU:
+                    break
+                try:
+                    tt = json.loads(cs.js(_JS_THONG_TIN[nt]) or "null") or tt
+                except Exception:
+                    pass
+            if len(png) < ANH_TOI_THIEU:
+                raise DangLoi(f"Logo trên trang {NEN_TANG[nt]['ten']} chưa tải xong, hãy thử lại.")
+    ten = re.sub(r"\s+", " ", str(tt.get("ten") or "")).strip()[:MAX_TEN]
+    ANH_DIR.mkdir(parents=True, exist_ok=True)
+    (ANH_DIR / f"{dich['id']}.png").write_bytes(png)
+    with _dich_lock:
+        d = _doc()
+        for x in d["dich"]:
+            if x["id"] == dich["id"]:
+                x["ten_kenh"] = ten
+                x["anh_luc"] = int(time.time())
+                if not x.get("ten_tu_dat") and ten:
+                    x["ten"] = ten
+                dich = x
+        _ghi(d)
+    return dich
+
+
+def lay_thong_tin_nen(nen_tang: str, chi_thieu: bool = True) -> None:
+    """Lấy tên và logo cho các nơi đăng của một nền tảng ở luồng nền (sau khi đăng nhập xong hoặc vừa lưu nơi đăng mới). Lỗi chỉ bỏ qua:
+    đây là thông tin hiển thị, không được làm hỏng việc đăng nhập."""
+    def chay():
+        for x in danh_sach_dich():
+            if x["nen_tang"] != nen_tang or (chi_thieu and x.get("anh_luc")):
+                continue
+            try:
+                lay_thong_tin(x["id"])
+            except Exception:
+                pass
+    threading.Thread(target=chay, daemon=True, name=f"dang-thong-tin-{nen_tang}").start()
 
 
 # ---------------------------------------------------------------- YouTube

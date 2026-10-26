@@ -1,7 +1,8 @@
 """/api/dang: đăng thành phẩm lên YouTube / Facebook bằng trình duyệt thật (xem services/tu_dong_hoa/dang_trinh_duyet.py)"""
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import FileResponse
 
 from backend.mo_hinh import DangNoiDang, YeuCauDaDang, YeuCauDang
 from backend.services.tu_dong_hoa import dang_trinh_duyet as dich_vu_dang
@@ -47,3 +48,21 @@ async def dang_thanh_pham(ma_muc: str, yeu_cau: YeuCauDang):
 async def danh_dau_da_dang(ma_muc: str, yeu_cau: YeuCauDaDang):
     """Sửa dấu khi bộ đăng báo lỗi nhưng video thực ra đã lên: đánh dấu đã đăng (không mở trình duyệt, không đăng gì)."""
     return await run_in_threadpool(dich_vu_dang.danh_dau_da_dang, ma_muc, yeu_cau.nen_tang, yeu_cau.link)
+
+
+@bo_dinh_tuyen.post("/api/dang/dich/{dich_id}/thong-tin")
+async def lay_thong_tin_noi_dang(dich_id: str):
+    """Mở trình duyệt đã đăng nhập, đọc tên kênh/page và chụp logo (mất vài giây)."""
+    try:
+        muc = await run_in_threadpool(dich_vu_dang.lay_thong_tin, dich_id)
+    except dich_vu_dang.DangLoi as e:
+        raise HTTPException(502, str(e))
+    return {"dich": muc}
+
+
+@bo_dinh_tuyen.get("/api/dang/anh/{dich_id}")
+async def anh_noi_dang(dich_id: str):
+    duong_dan = dich_vu_dang.duong_dan_anh(dich_id)
+    if duong_dan is None:
+        raise HTTPException(404, "Chưa có logo.")
+    return FileResponse(duong_dan, media_type="image/png", headers={"Cache-Control": "no-cache"})

@@ -2,6 +2,7 @@
 
 Không mở trình duyệt thật: cửa sổ điều khiển và Kho được giả lập, kiểm tra thứ tự thao tác, dấu đăng và các chốt an toàn."""
 
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -97,6 +98,102 @@ class NoiDangTest(unittest.TestCase):
         self.assertEqual(DangTrinhDuyet(dich=["0123456789ab", "0123456789ab"]).dich, ["0123456789ab"])
         with self.assertRaises(ValueError):
             DangTrinhDuyet(dich=["../../etc"])
+
+
+ANH_GIA = b"PNG-gia" + b"x" * 2000        # đủ lớn để không bị coi là ảnh trắng chưa tải xong
+
+
+class CuaSoThongTin:
+    """Thay `_CuaSo` khi lấy tên và logo: trang đã hiện tên và ảnh đại diện, `chup` ghi lại vùng được chụp."""
+    ten_tren_trang = "Mặt trời mọc ở phía đông"
+    hang_nhat_ky: list = []
+
+    def __init__(self, nen_tang, kich_thuoc="1280,900"):
+        self.nen_tang = nen_tang
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
+
+    def di_den(self, url):
+        CuaSoThongTin.hang_nhat_ky.append(("di_den", url))
+
+    def js(self, bieu_thuc, timeout=20):
+        if bieu_thuc == "location.hostname":
+            return "studio.youtube.com"
+        if bieu_thuc == "location.pathname":
+            return "/channel/x"
+        return json.dumps({"ten": f"  {self.ten_tren_trang}  ", "r": [64, 87, 112, 112], "sx": 0, "sy": 10})
+
+    def chup(self, x, y, rong, cao):
+        CuaSoThongTin.hang_nhat_ky.append(("chup", x, y, rong, cao))
+        return ANH_GIA
+
+
+class ThongTinNoiDangTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        CuaSoThongTin.hang_nhat_ky = []
+        for p in (
+            mock.patch.object(dang, "DICH_FILE", Path(self.tmp.name) / "dich_dang.json"),
+            mock.patch.object(dang, "ANH_DIR", Path(self.tmp.name) / "anh"),
+            mock.patch.object(dang, "_CuaSo", CuaSoThongTin),
+            mock.patch.object(dang, "_can_dang_nhap"),
+            mock.patch.object(dang.time, "sleep"),
+        ):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_anh_trang_chua_tai_xong_thi_chup_lai_roi_bao_loi(self):
+        muc = dang.them_dich("youtube", "K", LINK)
+        with mock.patch.object(CuaSoThongTin, "chup", lambda self, *a: b"x" * 300):
+            with self.assertRaises(dang.DangLoi) as cm:
+                dang.lay_thong_tin(muc["id"])
+        self.assertIn("chưa tải xong", str(cm.exception))
+        self.assertIsNone(dang.duong_dan_anh(muc["id"]))
+
+    def test_lay_ten_va_logo_thay_ten_khi_nguoi_dung_khong_tu_dat(self):
+        muc = dang.them_dich("youtube", "", LINK)                                   # không đặt tên: tên là link
+        self.assertFalse(muc["ten_tu_dat"])
+        out = dang.lay_thong_tin(muc["id"])
+        self.assertEqual((out["ten"], out["ten_kenh"]), ("Mặt trời mọc ở phía đông", "Mặt trời mọc ở phía đông"))     # đã bỏ khoảng trắng thừa
+        self.assertTrue(out["anh_luc"])
+        self.assertEqual(CuaSoThongTin.hang_nhat_ky[0], ("di_den", LINK))
+        self.assertEqual(CuaSoThongTin.hang_nhat_ky[1], ("chup", 64, 97, 112, 112))                                     # toạ độ cộng độ cuộn trang
+        anh = dang.duong_dan_anh(muc["id"])
+        self.assertEqual(anh.read_bytes(), ANH_GIA)
+        self.assertEqual(dang.danh_sach_dich()[0]["ten"], "Mặt trời mọc ở phía đông")
+
+    def test_ten_do_nguoi_dung_dat_duoc_giu_nhung_van_ghi_ten_kenh(self):
+        muc = dang.them_dich("youtube", "Kênh chính", LINK)
+        out = dang.lay_thong_tin(muc["id"])
+        self.assertEqual((out["ten"], out["ten_kenh"]), ("Kênh chính", "Mặt trời mọc ở phía đông"))
+
+    def test_facebook_ca_nhan_vao_trang_ca_nhan_va_page_vao_trang_page(self):
+        cn = dang.them_dich("facebook", "", "", "ca_nhan")
+        pg = dang.them_dich("facebook", "", "https://business.facebook.com/latest/home?asset_id=651462614719549", "page")
+        self.assertEqual(dang._url_thong_tin(cn), "https://www.facebook.com/me")
+        self.assertEqual(dang._url_thong_tin(pg), "https://www.facebook.com/profile.php?id=651462614719549")
+
+    def test_khong_doc_duoc_thi_bao_loi_va_khong_ghi_gi(self):
+        muc = dang.them_dich("youtube", "K", LINK)
+        with mock.patch.object(CuaSoThongTin, "js", lambda self, b, timeout=20: "" if b not in ("location.hostname", "location.pathname") else "x"),                 mock.patch.object(dang, "TRANG_TOI_DA", 0.2), mock.patch.object(dang.time, "sleep"):
+            with self.assertRaises(dang.DangLoi):
+                dang.lay_thong_tin(muc["id"])
+        self.assertIsNone(dang.duong_dan_anh(muc["id"]))
+
+    def test_duong_dan_anh_chi_nhan_ma_dung_dang_va_xoa_noi_dang_xoa_ca_anh(self):
+        for bad in ("../x", "", "ZZZZ", "0123456789abc", None):
+            self.assertIsNone(dang.duong_dan_anh(bad))
+        muc = dang.them_dich("youtube", "K", LINK)
+        dang.lay_thong_tin(muc["id"])
+        anh = dang.duong_dan_anh(muc["id"])
+        self.assertTrue(anh.is_file())
+        dang.xoa_dich(muc["id"])
+        self.assertFalse(anh.exists())
 
 
 class CuaSoGia:

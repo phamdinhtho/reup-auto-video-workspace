@@ -53,6 +53,7 @@ function waEditDang(ctx) {
     const dich = ((d && d.dich) || []).filter((x) => dang.ready.includes(x.nen_tang));
     for (const x of dich) {
       const t = waToggle(`${x.ten} (${DANG_NAMES[x.nen_tang] || x.nen_tang})`, cur.has(x.id));
+      t.el.prepend(dangLogo(x, 22));
       // Mỗi nền tảng chỉ một nơi đăng cho mỗi video: chọn nơi này thì bỏ chọn nơi khác cùng nền tảng
       t.input.addEventListener("change", () => {
         if (t.input.checked) for (const y of dich) if (y.id !== x.id && y.nen_tang === x.nen_tang) picks.get(y.id).checked = false;

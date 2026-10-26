@@ -26,6 +26,23 @@ async function dangCall(url, method, body) {
   return d;
 }
 
+// Logo của nơi đăng (ảnh chụp lúc lấy thông tin); chưa có thì hiện chữ cái đầu của tên
+function dangLogo(x, size = 28) {
+  const box = document.createElement("span");
+  box.className = "dang-logo";
+  box.style.width = box.style.height = `${size}px`;
+  if (x.anh_luc) {
+    const img = document.createElement("img");
+    img.src = `/api/dang/anh/${x.id}?v=${x.anh_luc}`;
+    img.alt = "";
+    img.width = img.height = size;
+    box.appendChild(img);
+  } else {
+    box.textContent = (x.ten || "?").trim().charAt(0).toUpperCase();
+  }
+  return box;
+}
+
 function dangRender() {
   const root = $("dang-body");
   if (!root || !dang.data) return;
@@ -74,12 +91,25 @@ function dangRender() {
     const row = document.createElement("div");
     row.className = "wfa-row";
     const label = document.createElement("span");
+    label.className = "dang-label";
+    label.appendChild(dangLogo(x));
     const nm = document.createElement("b");
     nm.textContent = x.ten;
     const sub = document.createElement("span");
     sub.className = "hint";
-    sub.textContent = ` · ${DANG_NAMES[x.nen_tang] || x.nen_tang}${x.loai === "ca_nhan" ? " · tài khoản cá nhân" : x.loai === "page" ? " · page" : ""}${x.loai === "ca_nhan" ? "" : " · " + x.url}`;
+    sub.textContent = `${x.ten_kenh && x.ten_kenh !== x.ten ? " (" + x.ten_kenh + ")" : ""} · ${DANG_NAMES[x.nen_tang] || x.nen_tang}${x.loai === "ca_nhan" ? " · tài khoản cá nhân" : x.loai === "page" ? " · page" : ""}${x.loai === "ca_nhan" ? "" : " · " + x.url}`;
     label.append(nm, sub);
+    const info = document.createElement("button");
+    info.type = "button";
+    info.className = "btn secondary small";
+    info.textContent = x.anh_luc ? "Làm mới tên và logo" : "Lấy tên và logo";
+    info.title = "Mở trình duyệt đã đăng nhập, đọc tên kênh/page và chụp logo (vài giây)";
+    info.addEventListener("click", async () => {
+      info.disabled = true;
+      info.textContent = "Đang lấy...";
+      try { await dangCall(`/api/dang/dich/${x.id}/thong-tin`, "POST"); toast("✓ Đã lấy tên và logo"); } catch (e) { toast(e.message); }
+      dangLoad();
+    });
     const del = document.createElement("button");
     del.type = "button";
     del.className = "btn secondary small";
@@ -89,7 +119,7 @@ function dangRender() {
       try { await dangCall(`/api/dang/dich/${x.id}`, "DELETE"); } catch (e) { toast(e.message); }
       dangLoad();
     });
-    row.append(label, del);
+    row.append(label, info, del);
     list.appendChild(row);
   }
   root.appendChild(list);
