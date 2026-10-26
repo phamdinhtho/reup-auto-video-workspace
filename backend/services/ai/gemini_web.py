@@ -633,7 +633,7 @@ def _generate_locked(src: Path, dst: Path, prompt: str, key: str | None = None, 
         raise
 
 
-_CLEAN_GEMINI_SCRIPT = """(async (keep) => {
+_CLEAN_GEMINI_SCRIPT = r"""(async (keep) => {
   const menuBtn = document.querySelector('button[aria-label*="menu" i], button[aria-label*="Trình đơn" i], button[aria-label*="Main menu" i]');
   if (menuBtn && !document.querySelector('div[data-test-id="conversation-item"], a[href*="/app/"]')) {
     menuBtn.click();
@@ -652,25 +652,52 @@ _CLEAN_GEMINI_SCRIPT = """(async (keep) => {
   if (unique.length <= keep) {
     return JSON.stringify({ ok: true, deleted: 0, total: unique.length, kept: unique.length });
   }
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  const MORE = '[data-test-id="actions-menu-button"], button[aria-label*="menu" i], button[aria-label*="More" i], button[aria-label*="Thao tác" i], button[aria-label*="Tùy chọn" i], button[aria-label*="Tuỳ chọn" i]';
+  // Nút ⋯ của Gemini nằm cạnh (không phải trong) mục chat và chỉ hiện khi rê chuột: tìm từ mục lên tối đa 4 cấp cha.
+  const findMore = (it) => {
+    for (let el = it, n = 0; el && n < 5; el = el.parentElement, n++) {
+      const b = el.querySelector(MORE);
+      if (b) return b;
+    }
+    return null;
+  };
+  const hover = (el) => ['pointerover', 'mouseover', 'mouseenter', 'pointermove', 'mousemove'].forEach(t => el.dispatchEvent(new MouseEvent(t, {bubbles: true})));
+  // Cấu trúc quanh mục chat (chỉ tên thẻ, class, data-test-id; nhãn nút cắt ngắn) để chỉnh selector khi trang đổi giao diện.
+  const dump = (it) => {
+    const out = [];
+    for (let el = it, n = 0; el && n < 4; el = el.parentElement, n++) {
+      const btns = [...el.querySelectorAll('button')].slice(0, 4).map(b => (b.getAttribute('data-test-id') || '') + '|' + (b.getAttribute('aria-label') || '').slice(0, 30));
+      out.push(el.tagName.toLowerCase() + '.' + String(el.className || '').split(' ').slice(0, 2).join('.') + '[' + btns.join(';') + ']');
+    }
+    return out.join(' < ');
+  };
+  const pick = async (sel, re, tries = 8) => {
+    for (let k = 0; k < tries; k++) {
+      const el = [...document.querySelectorAll(sel)].find(m => re.test((m.innerText || '') + ' ' + (m.getAttribute('data-test-id') || '')));
+      if (el) return el;
+      await wait(150);
+    }
+    return null;
+  };
   let deleted = 0, error = '';
   for (let i = keep; i < unique.length; i++) {
     const it = unique[i];
     try {
       it.scrollIntoView({ block: 'center' });
-      const moreBtn = it.querySelector('button[aria-label*="More" i], button[aria-label*="Thao tác" i], button[aria-label*="Tùy chọn" i], mat-icon[data-mat-icon-name="more_vert"]');
-      if (!moreBtn) { error = 'không thấy nút ⋯ cạnh đoạn chat'; break; }
+      hover(it);
+      await wait(150);
+      const moreBtn = findMore(it);
+      if (!moreBtn) { error = 'không thấy nút ⋯ cạnh đoạn chat. Cấu trúc: ' + dump(it); break; }
       moreBtn.click();
-      await new Promise(r => setTimeout(r, 300));
-      const menuItems = [...document.querySelectorAll('div[role="menuitem"], button[role="menuitem"], .mat-mdc-menu-item')];
-      const delItem = menuItems.find(m => /xóa|delete/i.test(m.innerText || ''));
+      const delItem = await pick('div[role="menuitem"], button[role="menuitem"], .mat-mdc-menu-item, [data-test-id="delete-button"]', /xóa|xoá|delete/i);
       if (!delItem) { error = 'menu của đoạn chat không có mục Xoá'; break; }
       delItem.click();
-      await new Promise(r => setTimeout(r, 300));
-      const confirmBtn = [...document.querySelectorAll('mat-dialog-actions button, [role="dialog"] button')].find(b => /xóa|delete/i.test(b.innerText || ''));
+      const confirmBtn = await pick('mat-dialog-actions button, [role="dialog"] button, [data-test-id="confirm-button"]', /xóa|xoá|delete|confirm/i);
       if (!confirmBtn) { error = 'không thấy nút xác nhận xoá'; break; }
       confirmBtn.click();
       deleted++;
-      await new Promise(r => setTimeout(r, 500));
+      await wait(600);
     } catch (e) { error = 'lỗi khi bấm: ' + (e && e.message || e); break; }
   }
   return JSON.stringify({ ok: !error, error: error, deleted: deleted, total: unique.length, kept: keep });

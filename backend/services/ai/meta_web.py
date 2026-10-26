@@ -446,12 +446,20 @@ def ask_video(path: str, prompt: str, job: dict, force_new: bool = False) -> str
 
 
 _CLEAN_META_SCRIPT = """(async (keep) => {
-  const items = [...document.querySelectorAll('a[href*="/c/"], a[href*="/chat/"]')];
+  const CHAT = 'a[href*="/c/"], a[href*="/chat/"], a[href*="/prompt/"], a[href*="/conversation/"]';
+  // Thanh bên tải chậm: chờ tới ~6 giây cho tới khi có link đoạn chat
+  for (let k = 0; k < 12 && !document.querySelector(CHAT); k++) await new Promise(r => setTimeout(r, 500));
+  const items = [...document.querySelectorAll(CHAT)];
   const unique = [];
   const seen = new Set();
   for (const it of items) {
     const href = it.getAttribute('href') || '';
     if (href && !seen.has(href)) { seen.add(href); unique.push(it); }
+  }
+  if (!unique.length) {
+    // Không có link đoạn chat: trả hình dạng đường dẫn của mọi link trong trang (mã thay bằng *, không có tiêu đề) để chỉnh selector
+    const shapes = [...new Set([...document.querySelectorAll('a[href]')].map(a => (a.getAttribute('href') || '').split('?')[0].replace(/[0-9A-Za-z_-]{8,}/g, '*')))].slice(0, 12);
+    return JSON.stringify({ ok: true, deleted: 0, total: 0, kept: 0, shapes: shapes, path: location.pathname.replace(/[0-9A-Za-z_-]{8,}/g, '*') });
   }
   if (unique.length <= keep) {
     return JSON.stringify({ ok: true, deleted: 0, total: unique.length, kept: unique.length });
@@ -495,7 +503,9 @@ def clean_old_sessions(keep: int = 2) -> dict:
         res = json.loads(val) if isinstance(val, str) else {}
         total = int(res.get("total") or 0)
         if not total:
-            raise MetaWebError(f"Không thấy đoạn chat nào trong thanh bên của {LABEL}: giao diện trang có thể đã đổi hoặc chưa đăng nhập.")
+            shapes = ", ".join(str(s) for s in (res.get("shapes") or [])[:12])
+            raise MetaWebError(f"Không thấy đoạn chat nào trong thanh bên của {LABEL}: giao diện trang có thể đã đổi hoặc chưa đăng nhập. "
+                               f"Trang đang ở {res.get('path') or '?'}; các link trong trang: {shapes or 'không có'}.")
         if not res.get("ok") and not int(res.get("deleted") or 0):
             # Không xoá được đoạn nào: báo lỗi thật, không giả vờ "dọn xong" (trước đây luôn trả ok với deleted = 0)
             raise MetaWebError(f"Không dọn được đoạn chat của {LABEL} ({total} đoạn): {res.get('error') or 'trang không trả kết quả'}. Giao diện trang có thể đã đổi.")
