@@ -26,6 +26,7 @@ import atexit
 import json
 import os
 from pathlib import Path
+import secrets
 import subprocess
 import threading
 import time
@@ -56,6 +57,9 @@ POLL = 1.0
 SETTLE = 1.5             # giây câu trả lời đã đủ và đứng yên mới coi là xong
 GIVE_UP_STABLE = 45      # giây văn bản đứng yên mà vẫn sai định dạng thì bỏ cuộc
 RESEND_AFTER = 5         # giây sau khi gửi mà ô nhập vẫn còn chữ thì ấn Enter thêm một lần
+HISTORY_SETTLE = 2.0     # cuộc trò chuyện cũ: giây số khối trả lời phải đứng yên (lịch sử tải xong) rồi mới gõ
+HISTORY_WAIT = 15        # tối đa giây chờ lịch sử tải
+TYPE_ATTEMPTS = 3        # số lần gõ lại khi chữ bị trang xoá mất
 IDLE_CLOSE = 120         # giây không có lượt dịch nào thì đóng cửa sổ dịch
 LOGIN_TIMEOUT = 600
 LOGIN_POLL = 2.0
@@ -136,7 +140,9 @@ def get_last_session_url() -> str:
 
 
 def set_last_session_url(url: str) -> None:
-    _update_config(last_session_url=str(url or ""))
+    """Lưu URL cuộc trò chuyện dùng lại; giá trị không phải địa chỉ của trang chat (chữ rỗng, `True` do giả lập...) thì xoá."""
+    url = str(url or "")
+    _update_config(last_session_url=url if url.startswith(PROVIDERS[provider()]["url"]) else "")
 
 
 def clear_last_session_url() -> None:
@@ -175,8 +181,18 @@ def extract_json_array(text: str) -> list | None:
 # Chạy trong trang: có ô chat không, đường dẫn (chưa đăng nhập thì trang tự chuyển sang /sign_in), số khối trả lời
 # và chữ của khối cuối. Không đọc localStorage/cookie: `userToken` có cả khi chưa đăng nhập nên không phải dấu hiệu.
 _STATE_SCRIPT = """(() => {
+  const nonce = __NONCE__;
   const input = document.querySelector(__INPUT__);
-  const nodes = document.querySelectorAll(__MESSAGE__);
+  const all = [...document.querySelectorAll(__MESSAGE__)];
+  let nodes = all;
+  if (nonce) {
+    // Cuộc trò chuyện dài chỉ được vẽ vài khối gần nhất (số khối luôn như cũ dù đã có câu trả lời mới, đã đo 26/10/2026), nên không
+    // đếm khối được: chỉ lấy các khối nằm SAU tin có mã này (chưa gửi thì chưa có mã trong trang, n = 0).
+    let mark = null;
+    const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    while (w.nextNode()) { if (w.currentNode.nodeValue.includes(nonce)) { mark = w.currentNode; break; } }
+    nodes = mark ? all.filter(b => mark.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) : [];
+  }
   const last = nodes.length ? nodes[nodes.length - 1] : null;
   const typed = input ? (input.value !== undefined ? input.value : (input.innerText || '')) : '';
   // Thông báo lỗi của trang là chữ ngắn nằm ngoài các khối trả lời. Không quét cả body: cuộc trò chuyện dùng lại chứa lời thoại
@@ -189,7 +205,13 @@ _STATE_SCRIPT = """(() => {
     if (t.length <= 200 && limitRe.test(t)) { limit = true; break; }
   }
   return JSON.stringify({input: !!input, path: location.pathname, typed: typed.length,
-                         n: nodes.length, text: last ? (last.innerText || '') : '', limit: limit});
+                         n: nodes.length, total: all.length, text: last ? (last.innerText || '') : '', limit: limit});
+})()"""
+
+_TYPED_SCRIPT = """(() => {
+  const el = document.querySelector(__INPUT__);
+  if (!el) return 0;
+  return (el.value !== undefined ? el.value : (el.innerText || '')).length;
 })()"""
 
 _FOCUS_SCRIPT = """(() => {
@@ -204,8 +226,9 @@ def _signed_out(st: dict) -> bool:
     return "sign_in" in str(st.get("path") or "")
 
 
-def _script(template: str, prov: dict) -> str:
-    return template.replace("__INPUT__", json.dumps(INPUT_SELECTOR)).replace("__MESSAGE__", json.dumps(MESSAGE_SELECTOR))
+def _script(template: str, prov: dict, nonce: str = "") -> str:
+    return (template.replace("__INPUT__", json.dumps(INPUT_SELECTOR)).replace("__MESSAGE__", json.dumps(MESSAGE_SELECTOR))
+            .replace("__NONCE__", json.dumps(nonce)))
 
 
 def _eval(cdp, sid, expression: str, timeout: float = 20):
@@ -213,9 +236,10 @@ def _eval(cdp, sid, expression: str, timeout: float = 20):
     return (r.get("result") or {}).get("value")
 
 
-def _state(cdp, sid, prov: dict) -> dict:
+def _state(cdp, sid, prov: dict, nonce: str = "") -> dict:
+    """Trạng thái trang. Có `nonce` thì `n`/`text` chỉ tính các khối trả lời nằm sau tin chứa mã đó (xem _STATE_SCRIPT)."""
     try:
-        d = json.loads(_eval(cdp, sid, _script(_STATE_SCRIPT, prov)))
+        d = json.loads(_eval(cdp, sid, _script(_STATE_SCRIPT, prov, nonce)))
     except Exception:
         return {}
     return d if isinstance(d, dict) else {}
@@ -440,10 +464,11 @@ _FIRST_SESSION_SCRIPT = r"""(() => {
 def _ask_one_try(prov: dict, prompt: str, done, timeout: float, images: list | None, target_url: str) -> tuple[str, str]:
     cdp, sid = _page()
     cdp.call("Page.navigate", {"url": target_url}, session=sid, timeout=PAGE_TIMEOUT)
+    nonce = "ref-" + secrets.token_hex(5)            # mã riêng của lượt này, để nhận ra câu trả lời nằm sau đúng tin vừa gửi
 
     deadline, st = time.time() + READY_TIMEOUT, {}
     while time.time() < deadline:
-        st = _state(cdp, sid, prov)
+        st = _state(cdp, sid, prov, nonce)
         if _signed_out(st):
             raise WebChatError(f"Chưa đăng nhập {prov['label']} hoặc phiên đã hết hạn: hãy bấm Đăng nhập lại.")
         if st.get("input"):
@@ -454,20 +479,38 @@ def _ask_one_try(prov: dict, prompt: str, done, timeout: float, images: list | N
             f"Không thấy ô chat của {prov['label']}: giao diện trang có thể đã đổi (chỉnh WEBCHAT_INPUT_SELECTOR) "
             "hoặc trang đang đòi xác minh (đặt WEBCHAT_SHOW=1 rồi khởi động lại để hiện cửa sổ và xem)."
         )
+    if target_url != prov["url"]:
+        # Cuộc trò chuyện cũ: ô chat hiện trước khi lịch sử tải xong và trang còn dựng lại (số khối trả lời nhảy 2 → 1 → 2); gõ
+        # ngay lúc đó thì chữ bị xoá và tin không bao giờ được gửi (đã đo 26/10/2026: "không phản hồi sau 240 giây"). Đợi số
+        # khối đứng yên rồi mới gõ và đếm khối.
+        def blocks(x: dict) -> int:
+            return int(x.get("total", x.get("n")) or 0)
+        seen, stable_at, give_up = blocks(st), time.time(), time.time() + HISTORY_WAIT
+        while time.time() < give_up and time.time() - stable_at < HISTORY_SETTLE:
+            time.sleep(0.5)
+            st = _state(cdp, sid, prov, nonce) or st
+            if blocks(st) != seen:
+                seen, stable_at = blocks(st), time.time()
     before = int(st.get("n") or 0)
     if _eval(cdp, sid, _script(_FOCUS_SCRIPT, prov)) is not True:
         raise WebChatError(f"Không đặt được con trỏ vào ô chat của {prov['label']}.")
     if images:
         _attach_images(cdp, sid, images)
+    for _ in range(TYPE_ATTEMPTS):
         _eval(cdp, sid, _script(_FOCUS_SCRIPT, prov))        # dán ảnh đổi tiêu điểm: đặt lại con trỏ trước khi gõ chữ
-    cdp.call("Input.insertText", {"text": prompt}, session=sid, timeout=30)
+        cdp.call("Input.insertText", {"text": f"({nonce})\n{prompt}"}, session=sid, timeout=30)
+        time.sleep(0.3)
+        if int(_eval(cdp, sid, _script(_TYPED_SCRIPT, prov)) or 0) > 0:
+            break                                            # chữ đã nằm trong ô; trang dựng lại làm mất thì gõ lại
+    else:
+        raise WebChatError(f"Không gõ được vào ô chat của {prov['label']}: trang vẫn đang dựng lại.")
     _press_enter(cdp, sid)
 
     t0 = time.time()
     last_text, changed_at, resent = None, t0, False
     while time.time() - t0 < timeout:
         time.sleep(POLL)
-        s = _state(cdp, sid, prov)
+        s = _state(cdp, sid, prov, nonce)
         if not s:
             continue
         if int(s.get("n") or 0) <= before:   # chưa có khối trả lời mới
@@ -505,8 +548,9 @@ def _ask_locked(prov: dict, prompt: str, done, timeout: float, images: list | No
         first_conv = ""
         while time.time() < deadline:
             first_conv = str(_eval(cdp, sid, _FIRST_SESSION_SCRIPT) or "")
-            if first_conv:
+            if first_conv.startswith(prov["url"]):
                 break
+            first_conv = ""
             time.sleep(0.5)
         if first_conv:
             target_url = first_conv

@@ -53,19 +53,22 @@ def run_ask(states, done, *, timeout=5, focus=True, patch_state_values=None):
     cdp = FakeCdp()
     seq = iter(states)
 
-    def fake_state(_cdp, _sid, _prov):
+    def fake_state(_cdp, _sid, _prov, _nonce=""):
         try:
             return next(seq)
         except StopIteration:
             return states[-1]
 
-    with mock.patch.object(chat_web, "_page", return_value=(cdp, "s1")), \
+    tmp = tempfile.TemporaryDirectory()                 # không đụng data/webchat.json thật (last_session_url của người dùng)
+    with tmp, mock.patch.object(chat_web, "CONFIG_FILE", Path(tmp.name) / "webchat.json"), \
+            mock.patch.object(chat_web, "_page", return_value=(cdp, "s1")), \
             mock.patch.object(chat_web, "_state", fake_state), \
             mock.patch.object(chat_web, "_eval", return_value=focus), \
             mock.patch.object(chat_web.time, "sleep", lambda s: None), \
             mock.patch.object(chat_web, "SETTLE", 0), mock.patch.object(chat_web, "RESEND_AFTER", 0), \
             mock.patch.object(chat_web, "READY_TIMEOUT", 0.2):
         prov = chat_web.PROVIDERS["deepseek"]
+        chat_web.set_last_session_url(prov["url"])          # bắt đầu từ trang gốc: không quét thanh bên, không đợi lịch sử tải
         try:
             return chat_web._ask_locked(prov, "PROMPT", done, timeout), cdp.calls
         except chat_web.WebChatError as e:
@@ -88,7 +91,9 @@ class AskLoopTest(unittest.TestCase):
                   {"input": True, "n": 1, "text": self.ANSWER}]
         out, calls = run_ask(states, self.done)
         self.assertEqual(out, self.ANSWER)
-        self.assertEqual(keys(calls, "Input.insertText"), [{"text": "PROMPT"}])
+        typed = [p["text"] for p in keys(calls, "Input.insertText")]
+        self.assertEqual(len(typed), 1)
+        self.assertRegex(typed[0], r"^\(ref-[0-9a-f]{10}\)\nPROMPT$")      # mã riêng của lượt để nhận ra câu trả lời nằm sau tin này
         downs = [p for p in keys(calls, "Input.dispatchKeyEvent") if p["type"] == "keyDown"]
         self.assertEqual(len(downs), 1)
         self.assertEqual(downs[0]["key"], "Enter")

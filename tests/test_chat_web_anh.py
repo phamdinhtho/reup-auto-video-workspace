@@ -1,13 +1,27 @@
 """Dán ảnh vào DeepSeek web chat và đọc chữ trên ảnh (services/ai/chat_web.py): cdp giả, không mở trình duyệt."""
 
 import json
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from backend.services.ai import chat_web as wc
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 50
 JPG = b"\xff\xd8\xff\xe0" + b"\0" * 50
+
+
+class IsolatedConfigCase(unittest.TestCase):
+    """Cấu hình web chat (last_session_url) nằm ở thư mục tạm, không đụng data/webchat.json thật của người dùng."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        patch = mock.patch.object(wc, "CONFIG_FILE", Path(tmp.name) / "webchat.json")
+        patch.start()
+        self.addCleanup(patch.stop)
+        wc.set_last_session_url(wc.PROVIDERS["deepseek"]["url"])      # bắt đầu từ trang gốc: không quét thanh bên
 
 
 class FakePage:
@@ -90,7 +104,7 @@ class OcrImagesTest(unittest.TestCase):
                 wc.ocr_images([PNG, JPG])
 
 
-class SendStuckTest(unittest.TestCase):
+class SendStuckTest(IsolatedConfigCase):
     """Tin kèm ảnh không đi được (ảnh tải lên lỗi, nút Gửi khoá): báo lỗi sớm chứ không chờ hết ASK_TIMEOUT."""
 
     def run_ask(self, images, typed, stuck_after=0.0, timeout=0.2):
@@ -128,7 +142,7 @@ class SendStuckTest(unittest.TestCase):
         self.assertGreaterEqual(wc.SEND_STUCK_AFTER, 20)               # đủ dài để không ngắt tin đang gửi chậm
 
 
-class AskPassesImagesTest(unittest.TestCase):
+class AskPassesImagesTest(IsolatedConfigCase):
     def test_images_reach_the_page_before_the_prompt_is_typed(self):
         order = []
         cdp = mock.Mock()

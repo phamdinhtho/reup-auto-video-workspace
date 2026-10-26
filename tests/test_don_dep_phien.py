@@ -117,6 +117,55 @@ class SessionReuseTest(unittest.TestCase):
                 self.assertEqual(calls, [old])                         # không thử lại bằng chat mới
                 self.assertEqual(chat_web.get_last_session_url(), old)  # URL vẫn còn
 
+    def _ask_one(self, target_url, states):
+        """Chạy `_ask_one_try` với trạng thái trang giả; trả (danh sách mã gửi cho _state, lệnh CDP, số lần hỏi trạng thái trước khi gõ)."""
+        prov = chat_web.PROVIDERS["deepseek"]
+        cdp, nonces, calls_at_type = FakeCdp(eval_return=True), [], []
+
+        def fake_state(_cdp, _sid, _prov, nonce=""):
+            nonces.append(nonce)
+            return states(len(nonces), bool(calls_at_type))        # (lần hỏi thứ k, tin đã được gõ chưa)
+
+        real_call = cdp.call
+
+        def call(method, params=None, session=None, timeout=30):
+            if method == "Input.insertText":
+                calls_at_type.append(len(nonces))
+            return real_call(method, params, session, timeout)
+        cdp.call = call
+        with mock.patch.object(chat_web, "_page", return_value=(cdp, "s1")), mock.patch.object(chat_web, "_state", fake_state), \
+                mock.patch.object(chat_web.time, "sleep", lambda s: None), mock.patch.object(chat_web, "SETTLE", 0), \
+                mock.patch.object(chat_web, "HISTORY_SETTLE", 0.05):
+            chat_web._ask_one_try(prov, "PROMPT", lambda x: True, 5, None, target_url)
+        return nonces, cdp.calls, calls_at_type
+
+    def test_reply_is_matched_to_this_request_by_a_marker_not_by_counting_blocks(self):
+        """DeepSeek chỉ vẽ vài khối gần nhất của cuộc trò chuyện dài nên số khối không tăng; câu trả lời được nhận ra nhờ mã riêng."""
+        def states(k, sent):
+            return {"input": True, "path": "/", "n": 1 if sent else 0, "total": 2, "typed": 0, "text": "TRẢ LỜI"}
+        nonces, calls, _ = self._ask_one(chat_web.PROVIDERS["deepseek"]["url"], states)
+        marker = nonces[0]
+        self.assertRegex(marker, r"^ref-[0-9a-f]{10}$")
+        self.assertEqual(set(nonces), {marker})                               # mọi lần hỏi trạng thái dùng cùng một mã
+        typed = [p["text"] for m, p in calls if m == "Input.insertText"]
+        self.assertEqual(typed, [f"({marker})\nPROMPT"])
+
+    def test_waits_for_old_conversation_history_before_typing(self):
+        """Mở cuộc trò chuyện cũ: ô chat hiện trước khi lịch sử tải xong (số khối nhảy 2 → 1 → 2); gõ lúc đó thì chữ bị trang xoá."""
+        totals = [2, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2]
+
+        def states(k, sent):
+            return {"input": True, "path": "/a/chat/s/x", "n": 1 if sent else 0, "total": totals[min(k - 1, len(totals) - 1)],
+                    "typed": 0, "text": "TRẢ LỜI"}
+        _, _, calls_at_type = self._ask_one("https://chat.deepseek.com/a/chat/s/x", states)
+        self.assertGreaterEqual(calls_at_type[0], 3)                          # đã thấy số khối đổi rồi đứng yên mới gõ
+
+    def test_non_deepseek_urls_are_never_saved_as_the_session(self):
+        for bad in ("True", "", None, "about:blank", "https://evil.example/a/chat/s/1"):
+            chat_web.set_last_session_url("https://chat.deepseek.com/a/chat/s/ok")
+            chat_web.set_last_session_url(bad)
+            self.assertEqual(chat_web.get_last_session_url(), "", bad)
+
     def test_deepseek_picks_most_recent_session_from_sidebar_when_none_saved(self):
         recent = "https://chat.deepseek.com/a/chat/s/recent"
         prov = chat_web.PROVIDERS["deepseek"]
