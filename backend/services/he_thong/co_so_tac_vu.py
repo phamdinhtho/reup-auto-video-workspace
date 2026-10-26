@@ -74,9 +74,10 @@ def _co_the_dot_phu_de() -> bool:
 
 
 def _do_file(nguon: str) -> dict:
-    """Đọc thông tin file bằng ffprobe: thời lượng, có hình/tiếng, tên codec."""
+    """Đọc thông tin file bằng ffprobe: thời lượng, có hình/tiếng, tên codec. Nguồn là link CDN thì gửi cùng header như ffmpeg
+    (CDN Bilibili/TikTok từ chối ffprobe trần: ghép nhiều clip Bilibili từng báo "Không đọc được file")."""
     ket_qua = subprocess.run(
-        [FFPROBE, "-v", "error", "-print_format", "json", "-show_format", "-show_streams", nguon],
+        [FFPROBE, "-v", "error", "-print_format", "json", "-show_format", "-show_streams", *_tuy_chon_dau_vao_ffmpeg(nguon), nguon],
         capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
     )
     if ket_qua.returncode != 0:

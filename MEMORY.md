@@ -466,3 +466,10 @@ Người dùng muốn video đã Hoàn thành được dọn hết dữ liệu n
 
 - **Why:** cần giải phóng dung lượng mà vẫn không để quét kênh tải lại video đã xong (xoá hẳn mục sẽ mất link).
 - **How to apply:** thao tác KHÔNG hoàn tác. Đã thử bằng Kho giả (`DATA_DIR` tạm, cổng 8001, đã xoá): đĩa chỉ còn ảnh bìa gốc, `POST /api/library/check` báo link là đã có; dữ liệu thật chưa dọn (lúc kiểm tra có đúng 1 video đủ điều kiện, ~130 MB). Thành phẩm không có `source_id` (đã chia/nối) hoặc mà video gốc còn thành phẩm chưa Hoàn thành thì không được dọn. Đừng thêm đường xoá mục Hoàn thành làm mất link. Test: `tests/test_don_hoan_thanh.py` (Kho tạm, kiểm file thật trên đĩa).
+
+## Quy trình 2 ghép clip Bilibili báo "Không đọc được file": ffprobe thiếu header (26/10/2026)
+
+Ghép 2 clip Bilibili (luồng hình tách riêng) với tiếng YouTube lỗi 422 ở `/api/edit/compose` dù bước tách mp3 qua. Nguyên nhân: `_do_file` (ffprobe) đọc URL CDN trần, không User-Agent/Referer/Cookie của phiên phân tích; ffmpeg thì có (`_tuy_chon_dau_vao_ffmpeg`) nên chỉ ffprobe bị CDN từ chối. Đã sửa `_do_file` dùng cùng tuỳ chọn đầu vào (`tests/test_do_file_header_cdn.py`); chạy lại đúng link của người dùng thì ghép chạy được.
+
+- **Why:** mọi nơi probe nguồn là link (ghép, chỉnh sửa, phát hiện vùng chữ, lồng tiếng) đều đi qua `_do_file`; lỗi chỉ lộ ở link cần header (Bilibili/TikTok), và `_build_compose` lỗi thì xoá thư mục tác vụ nên không còn dấu vết trong `data/edit/jobs`.
+- **How to apply:** gọi ffprobe/ffmpeg với URL thì luôn thêm `_tuy_chon_dau_vao_ffmpeg(url)`. Chưa xử lý: `fit=loop` mở mỗi lần lặp một đầu vào `-i` riêng cùng URL CDN nên clip ngắn lặp nhiều lần (tiếng 50 phút, clip 7 phút) tải CDN nhiều lần, chậm khi Bilibili ẩn danh (~150 KB/s); nên tải clip về một lần hoặc dùng `-stream_loop` nếu người dùng than chậm. Ô link clip của Quy trình 2 nay là một `textarea` (link cách nhau bằng dấu cách/xuống dòng, file tải lên xếp sau); hai ô nhập được nhớ ở `localStorage` khoá `clipnest-swap-inputs` khi bấm chạy. `tests/browser/golden.json` chưa cập nhật (bộ chạy trình duyệt quá 240 giây trên máy này, cả bản HEAD cũ): chạy `--update-golden` khi chạy được.
