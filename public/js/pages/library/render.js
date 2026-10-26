@@ -261,6 +261,16 @@ function buildCard(i) {
     editBtn.title = i.edited ? "Mở trang Chỉnh sửa với thông số của lần xuất trước" : "Mở trang Chỉnh sửa với video này";
     editBtn.addEventListener("click", () => { location.href = `edit.html?lib=${encodeURIComponent(i.id)}`; });
     act.appendChild(editBtn);
+    // Kết quả của video này ở tab Quy trình (thành phẩm thì theo video gốc của nó); tác vụ hết hạn thì trang Quy trình báo
+    const origin = i.product && i.source_id ? lib.items.find((x) => x.id === i.source_id) : i;
+    const flow = origin && origin.flow;
+    if (flow && flow.job_id) {
+      const label = flow.status === "running" ? "Theo dõi ở Quy trình" : flow.status === "done" ? "Xem kết quả ở Quy trình" : "Mở ở Quy trình";
+      const viewBtn = iconButton("ui-eye", label, "btn secondary small vact-icon");
+      viewBtn.title = label;
+      viewBtn.addEventListener("click", () => { location.href = `flow.html?job=${encodeURIComponent(flow.job_id)}`; });
+      act.appendChild(viewBtn);
+    }
     addItem("ui-download", i.split ? "Tải hình" : "Tải về", "", () => downloadItem(i));
     if (i.split) addItem("ui-volume", "Tải tiếng", "", () => downloadItem(i, true));   // lưu tách riêng: thêm file tiếng
   }

@@ -431,3 +431,10 @@ Người dùng báo thiếu trạng thái hoàn thành, và chỉ ra Kho đã c�
 
 - **Why:** "Đã xong" chỉ nói video đã dựng xong, không nói thành phẩm đã được duyệt/đưa vào nhóm Hoàn thành ở Kho.
 - **How to apply:** đã kiểm bằng Node (logic nhóm) và hộp thoại thật (chip hiện, hiện 0 vì chưa thành phẩm nào được đánh dấu); chưa bấm đánh dấu thử để khỏi đổi dữ liệu của người dùng, và chưa chạy `tests/browser/run.py` (golden có thể lệch ở chip mới). Nhãn đã gửi/đã đăng Studio của mỗi dòng (`publish`) CHƯA làm ở hộp thoại này, chỉ có ở Kho (`studioBadge`); nếu người dùng muốn thì nối `publish` của thành phẩm về video gốc qua `source_id` như đã làm cho `completed`.
+
+## Nút "Xem kết quả ở Quy trình" ở thẻ video trong Kho (26/10/2026)
+
+Người dùng muốn một nút icon ở video trong Kho mở thẳng kết quả ở tab Quy trình. Đã làm: `library/render.js` thêm nút mắt (`ui-eye`, class `vact-icon`, chỉ biểu tượng) giữa "Chỉnh sửa" và "⋯" khi video (hoặc video gốc của thành phẩm, qua `source_id`) có `flow.job_id`; bấm thì vào `flow.html?job=<mã tác vụ>`. `flow/history.js` `wfRestore` đọc `?job=` (chỉ nhận `[A-Za-z0-9_-]{6,64}`), mở tác vụ đó thay cho tác vụ lần trước (`auto: false` nên mở cả khi hàng đợi đã tick sẵn), cuộn tới kết quả rồi xoá `?job=` khỏi địa chỉ.
+
+- **Why:** muốn xem lại kết quả một video từ Kho mà không phải vào tab Quy trình rồi mở hộp thoại chọn video.
+- **How to apply:** tác vụ lồng tiếng tự hết hạn sau 7 ngày (`DUB_JOB_TTL`) nên video cũ bấm vào sẽ nhận toast "đã bị xoá hoặc hết hạn" dù dấu `flow` ở Kho vẫn còn. Đã bấm thử trên giao diện thật (video đầu tiên mở đúng kết quả); chưa chạy `tests/browser/run.py` nên golden có thể lệch ở nút mới.

@@ -1553,6 +1553,21 @@ footer {
   text-overflow: ellipsis;
 }
 
+/* nút chỉ có biểu tượng cạnh nút chính (Xem kết quả ở Quy trình): vuông, chữ chỉ để trình đọc màn hình */
+.vact .btn.vact-icon {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+}
+
+.vact .btn.vact-icon span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+}
+
 /* nút ☆ lưu kênh nằm đè góc ảnh xem trước để lưới gọn hơn */
 .vwrap {
   position: relative;

@@ -66,12 +66,25 @@ async function wfPurge(id) {
   toast("Đã xoá file của quy trình");
   wfLoadHistory();
 }
+// Kho mở kết quả một video bằng flow.html?job=<mã tác vụ> (nút "Xem kết quả" ở thẻ video): ưu tiên hơn tác vụ lần trước
+function wfJobFromUrl() {
+  try {
+    const id = (new URLSearchParams(location.search).get("job") || "").trim();
+    return /^[A-Za-z0-9_-]{6,64}$/.test(id) ? id : "";
+  } catch { return ""; }
+}
 async function wfRestore() {
   if (wf.busy || wf.restored) return;
   wf.restored = true;
-  let id = null;
-  try { id = (JSON.parse(localStorage.getItem(WF_JOB_KEY)) || {}).id; } catch {}
-  if (id) await wfOpenJob(id, { auto: true });
+  const asked = wfJobFromUrl();
+  let id = asked;
+  if (!id) { try { id = (JSON.parse(localStorage.getItem(WF_JOB_KEY)) || {}).id; } catch {} }
+  if (id) await wfOpenJob(id, { auto: !asked });          // được yêu cầu từ Kho thì mở luôn, kể cả khi đã tick sẵn video trong hàng đợi
+  if (asked) {
+    try { history.replaceState(null, "", location.pathname); } catch { /* bỏ qua */ }     // tải lại trang thì theo tác vụ lần trước như thường
+    const r = $("wf-result");
+    if (r && r.firstChild) r.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
   wfLoadHistory();
 }
 // Mở lại một quy trình đã lưu ở server (khi mở trang hoặc chọn trong Lịch sử).
