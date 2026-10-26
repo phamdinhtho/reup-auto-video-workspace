@@ -652,31 +652,28 @@ _CLEAN_GEMINI_SCRIPT = """(async (keep) => {
   if (unique.length <= keep) {
     return JSON.stringify({ ok: true, deleted: 0, total: unique.length, kept: unique.length });
   }
-  let deleted = 0;
+  let deleted = 0, error = '';
   for (let i = keep; i < unique.length; i++) {
     const it = unique[i];
     try {
       it.scrollIntoView({ block: 'center' });
       const moreBtn = it.querySelector('button[aria-label*="More" i], button[aria-label*="Thao tác" i], button[aria-label*="Tùy chọn" i], mat-icon[data-mat-icon-name="more_vert"]');
-      if (moreBtn) {
-        moreBtn.click();
-        await new Promise(r => setTimeout(r, 300));
-        const menuItems = [...document.querySelectorAll('div[role="menuitem"], button[role="menuitem"], .mat-mdc-menu-item')];
-        const delItem = menuItems.find(m => /xóa|delete/i.test(m.innerText || ''));
-        if (delItem) {
-          delItem.click();
-          await new Promise(r => setTimeout(r, 300));
-          const confirmBtn = [...document.querySelectorAll('mat-dialog-actions button, [role="dialog"] button')].find(b => /xóa|delete/i.test(b.innerText || ''));
-          if (confirmBtn) {
-            confirmBtn.click();
-            deleted++;
-            await new Promise(r => setTimeout(r, 500));
-          }
-        }
-      }
-    } catch {}
+      if (!moreBtn) { error = 'không thấy nút ⋯ cạnh đoạn chat'; break; }
+      moreBtn.click();
+      await new Promise(r => setTimeout(r, 300));
+      const menuItems = [...document.querySelectorAll('div[role="menuitem"], button[role="menuitem"], .mat-mdc-menu-item')];
+      const delItem = menuItems.find(m => /xóa|delete/i.test(m.innerText || ''));
+      if (!delItem) { error = 'menu của đoạn chat không có mục Xoá'; break; }
+      delItem.click();
+      await new Promise(r => setTimeout(r, 300));
+      const confirmBtn = [...document.querySelectorAll('mat-dialog-actions button, [role="dialog"] button')].find(b => /xóa|delete/i.test(b.innerText || ''));
+      if (!confirmBtn) { error = 'không thấy nút xác nhận xoá'; break; }
+      confirmBtn.click();
+      deleted++;
+      await new Promise(r => setTimeout(r, 500));
+    } catch (e) { error = 'lỗi khi bấm: ' + (e && e.message || e); break; }
   }
-  return JSON.stringify({ ok: true, deleted: deleted, total: unique.length, kept: keep });
+  return JSON.stringify({ ok: !error, error: error, deleted: deleted, total: unique.length, kept: keep });
 })"""
 
 
@@ -692,11 +689,18 @@ def clean_old_sessions(keep: int = 2) -> dict:
         res_raw = cdp.call("Runtime.evaluate", {"expression": script, "awaitPromise": True, "returnByValue": True}, session=sid, timeout=60)
         val = (res_raw.get("result") or {}).get("value")
         res = json.loads(val) if isinstance(val, str) else {}
+        total = int(res.get("total") or 0)
+        if not res.get("ok") and not int(res.get("deleted") or 0):
+            # Không xoá được đoạn nào: báo lỗi thật, không giả vờ "dọn xong" (trước đây luôn trả ok với deleted = 0)
+            raise GeminiWebError(f"Không dọn được đoạn chat của {LABEL} ({total} đoạn): {res.get('error') or 'trang không trả kết quả'}. Giao diện trang có thể đã đổi.")
+        if not total:
+            raise GeminiWebError(f"Không thấy đoạn chat nào trong thanh bên của {LABEL}: giao diện trang có thể đã đổi hoặc chưa đăng nhập.")
         # Cập nhật lại session gần nhất
         first_conv = str(chat_web._eval(cdp, sid, _FIND_LATEST_CONV_SCRIPT) or "")
         set_last_session_url(first_conv)
         return {
             "ok": True,
+            "note": res.get("error") or "",
             "provider": "gemini",
             "label": LABEL,
             "deleted": int(res.get("deleted") or 0),

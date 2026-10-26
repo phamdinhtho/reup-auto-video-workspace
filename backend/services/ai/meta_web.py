@@ -456,31 +456,28 @@ _CLEAN_META_SCRIPT = """(async (keep) => {
   if (unique.length <= keep) {
     return JSON.stringify({ ok: true, deleted: 0, total: unique.length, kept: unique.length });
   }
-  let deleted = 0;
+  let deleted = 0, error = '';
   for (let i = keep; i < unique.length; i++) {
     const it = unique[i];
     try {
       it.scrollIntoView({ block: 'center' });
       const parent = it.closest('div[class*="item"]') || it.parentElement;
       const moreBtn = parent ? parent.querySelector('button, [role="button"]') : null;
-      if (moreBtn) {
-        moreBtn.click();
-        await new Promise(r => setTimeout(r, 300));
-        const delBtn = [...document.querySelectorAll('div[role="menuitem"], button, [role="button"]')].find(b => /delete|xóa/i.test(b.innerText || ''));
-        if (delBtn) {
-          delBtn.click();
-          await new Promise(r => setTimeout(r, 300));
-          const confirmBtn = [...document.querySelectorAll('[role="dialog"] button')].find(b => /delete|xóa/i.test(b.innerText || ''));
-          if (confirmBtn) {
-            confirmBtn.click();
-            deleted++;
-            await new Promise(r => setTimeout(r, 500));
-          }
-        }
-      }
-    } catch {}
+      if (!moreBtn) { error = 'không thấy nút ⋯ cạnh đoạn chat'; break; }
+      moreBtn.click();
+      await new Promise(r => setTimeout(r, 300));
+      const delBtn = [...document.querySelectorAll('div[role="menuitem"], button, [role="button"]')].find(b => /delete|xóa/i.test(b.innerText || ''));
+      if (!delBtn) { error = 'menu của đoạn chat không có mục Xoá'; break; }
+      delBtn.click();
+      await new Promise(r => setTimeout(r, 300));
+      const confirmBtn = [...document.querySelectorAll('[role="dialog"] button')].find(b => /delete|xóa/i.test(b.innerText || ''));
+      if (!confirmBtn) { error = 'không thấy nút xác nhận xoá'; break; }
+      confirmBtn.click();
+      deleted++;
+      await new Promise(r => setTimeout(r, 500));
+    } catch (e) { error = 'lỗi khi bấm: ' + (e && e.message || e); break; }
   }
-  return JSON.stringify({ ok: true, deleted: deleted, total: unique.length, kept: keep });
+  return JSON.stringify({ ok: !error, error: error, deleted: deleted, total: unique.length, kept: keep });
 })"""
 
 
@@ -496,11 +493,18 @@ def clean_old_sessions(keep: int = 2) -> dict:
         res_raw = cdp.call("Runtime.evaluate", {"expression": script, "awaitPromise": True, "returnByValue": True}, session=sid, timeout=60)
         val = (res_raw.get("result") or {}).get("value")
         res = json.loads(val) if isinstance(val, str) else {}
+        total = int(res.get("total") or 0)
+        if not total:
+            raise MetaWebError(f"Không thấy đoạn chat nào trong thanh bên của {LABEL}: giao diện trang có thể đã đổi hoặc chưa đăng nhập.")
+        if not res.get("ok") and not int(res.get("deleted") or 0):
+            # Không xoá được đoạn nào: báo lỗi thật, không giả vờ "dọn xong" (trước đây luôn trả ok với deleted = 0)
+            raise MetaWebError(f"Không dọn được đoạn chat của {LABEL} ({total} đoạn): {res.get('error') or 'trang không trả kết quả'}. Giao diện trang có thể đã đổi.")
         # Cập nhật lại session gần nhất
         first_conv = str(chat_web._eval(cdp, sid, _FIND_LATEST_META_SCRIPT) or "")
         set_last_session_url(first_conv)
         return {
             "ok": True,
+            "note": res.get("error") or "",
             "provider": "meta",
             "label": LABEL,
             "deleted": int(res.get("deleted") or 0),

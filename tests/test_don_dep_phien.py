@@ -229,6 +229,52 @@ class CleanDeepseekTest(unittest.TestCase):
                 chat_web.clean_old_sessions()
 
 
+class CleanDomSessionsTest(unittest.TestCase):
+    """Gemini và Meta xoá bằng cách bấm giao diện: không xoá được đoạn nào thì phải báo lỗi, không giả vờ "dọn xong"
+    (trước đây luôn trả ok với deleted = 0, 26/10/2026 Gemini có 28 đoạn mà xoá 0)."""
+
+    CASES = (
+        (gemini_web, gemini_web.GeminiWebError, "_open_chat"),
+        (meta_web, meta_web.MetaWebError, "_open_chat"),
+    )
+
+    def _run(self, mod, script_result: dict):
+        def ev(expr):
+            return json.dumps(script_result) if "keep" in expr else ""
+        with mock.patch.object(mod, "_page", return_value=(FakeCdp(eval_return=ev), "s1")), \
+                mock.patch.object(mod, "_open_chat"), \
+                mock.patch.object(mod, "set_last_session_url"), \
+                mock.patch.object(mod.chat_web, "_eval", return_value=""), \
+                mock.patch.object(mod.time, "sleep"):
+            return mod.clean_old_sessions(keep=2)
+
+    def test_nothing_deleted_is_an_error(self):
+        for mod, err, _ in self.CASES:
+            with self.subTest(mod=mod.__name__):
+                with self.assertRaises(err) as cm:
+                    self._run(mod, {"ok": False, "error": "menu của đoạn chat không có mục Xoá", "deleted": 0, "total": 28, "kept": 2})
+                self.assertIn("không có mục Xoá", str(cm.exception))
+
+    def test_no_sessions_found_is_an_error(self):
+        for mod, err, _ in self.CASES:
+            with self.subTest(mod=mod.__name__):
+                with self.assertRaises(err):
+                    self._run(mod, {"ok": True, "deleted": 0, "total": 0, "kept": 0})
+
+    def test_partial_progress_is_reported_with_a_note(self):
+        for mod, _, _ in self.CASES:
+            with self.subTest(mod=mod.__name__):
+                out = self._run(mod, {"ok": False, "error": "không thấy nút xác nhận xoá", "deleted": 5, "total": 28, "kept": 2})
+                self.assertEqual((out["ok"], out["deleted"], out["total"]), (True, 5, 28))
+                self.assertIn("xác nhận", out["note"])
+
+    def test_success(self):
+        for mod, _, _ in self.CASES:
+            with self.subTest(mod=mod.__name__):
+                out = self._run(mod, {"ok": True, "error": "", "deleted": 26, "total": 28, "kept": 2})
+                self.assertEqual((out["deleted"], out["note"]), (26, ""))
+
+
 class CleanOldSessionsTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
