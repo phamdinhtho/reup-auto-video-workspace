@@ -409,14 +409,13 @@ async def api_library_flow_reset(item_id: str):
 
 @router.post("/api/library/{item_id}/complete")
 async def api_library_complete(item_id: str):
-    """Đánh dấu một thành phẩm là 'Hoàn thành': bỏ qua bước gửi Studio, ẩn ở tab Quy trình.
-    Chỉ áp dụng cho mục thuộc nhóm Thành phẩm (platform AutoReup)."""
+    """Đánh dấu một thành phẩm (hoặc video gốc đã xử lý xong) là 'Hoàn thành': thành phẩm thì bỏ qua bước gửi Studio và ẩn ở tab Quy trình."""
     lib.require_library()
     if not lib.toggle_completed(item_id, complete=True):
         item = lib.get_item(item_id)
         if not item:
             raise HTTPException(404, "Không tìm thấy mục trong kho")
-        raise HTTPException(400, "Chỉ có thể đánh dấu hoàn thành cho thành phẩm (nhóm AutoReup)")
+        raise HTTPException(400, "Chỉ đánh dấu hoàn thành được cho thành phẩm hoặc video đã xử lý xong")
     return {"ok": True, "completed": True}
 
 
@@ -427,7 +426,7 @@ async def api_library_uncomplete(item_id: str):
     if not lib.toggle_completed(item_id, complete=False):
         if not lib.get_item(item_id):
             raise HTTPException(404, "Không tìm thấy mục trong kho")
-        raise HTTPException(400, "Mục này không phải thành phẩm")
+        raise HTTPException(400, "Mục này chưa được đánh dấu hoàn thành")
     return {"ok": True, "completed": False}
 
 

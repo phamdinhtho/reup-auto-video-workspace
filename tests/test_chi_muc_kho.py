@@ -102,6 +102,38 @@ class LibraryIndexTest(unittest.TestCase):
         self.assertIsNone(lib.get_item("d4").get("flow"))
         self.assertEqual(lib.set_flow_titles([]), 0)
 
+    def test_finished_source_can_be_completed_but_unprocessed_one_cannot(self):
+        lib._save_index([_item("a1"), _item("b2"), {**_item("p1"), "platform": "AutoReup", "product": {"workflow": "W", "source_id": "a1"}}])
+        lib.set_flow("a1", "done", job_id="j1")
+        self.assertTrue(lib.toggle_completed("a1", True))
+        self.assertTrue(lib.get_item("a1")["completed"])
+        self.assertFalse(lib.toggle_completed("b2", True))              # chưa xử lý: không có gì để hoàn thành
+        self.assertFalse(lib.toggle_completed("khong-co", True))
+        self.assertTrue(lib.toggle_completed("p1", True))               # thành phẩm vẫn như cũ
+        self.assertTrue(lib.toggle_completed("a1", False))
+        self.assertNotIn("completed", lib.get_item("a1"))
+        self.assertFalse(lib.toggle_completed("b2", False))             # không có dấu để bỏ
+
+    def test_redoing_a_source_clears_its_completed_mark_but_not_a_products(self):
+        lib._save_index([_item("a1"), {**_item("p1"), "platform": "AutoReup", "product": {"workflow": "W", "source_id": "a1"}}])
+        lib.set_flow("a1", "done", job_id="j1")
+        lib.toggle_completed("a1", True)
+        lib.toggle_completed("p1", True)
+        lib.set_flow("a1", "done", job_id="j1")                         # cùng tác vụ đổi trạng thái: giữ dấu
+        self.assertTrue(lib.get_item("a1")["completed"])
+        lib.set_flow("a1", "running", job_id="j2")                      # chạy lại bằng tác vụ mới: dấu cũ hết đúng
+        self.assertNotIn("completed", lib.get_item("a1"))
+        lib.set_flow("a1", None)
+        self.assertTrue(lib.get_item("p1")["completed"])                # thành phẩm giữ nguyên
+
+    def test_resetting_a_completed_source_clears_the_mark(self):
+        lib._save_index([_item("a1")])
+        lib.set_flow("a1", "done", job_id="j1")
+        lib.toggle_completed("a1", True)
+        lib.set_flow("a1", None)                                        # "Đặt lại"
+        self.assertNotIn("completed", lib.get_item("a1"))
+        self.assertNotIn("flow", lib.get_item("a1"))
+
     def test_external_edit_of_index_file_is_picked_up(self):
         lib._save_index([_item("a1")])
         lib.get_item("a1")

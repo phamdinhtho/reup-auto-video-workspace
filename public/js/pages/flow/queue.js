@@ -3,9 +3,9 @@
 // items: mục từ GET /api/library (có `flow`: null = chưa xử lý, hoặc {status: running|paused|done|error, job_id, error});
 // selected: mã mục đã tick, giữ thứ tự tick (cũng là thứ tự chạy); run: mã -> ghi chú tạm trong phiên này (đang chạy / lỗi trước khi tạo tác vụ)
 // focus: mã mục vừa chạy hoặc vừa mở lại (dải công đoạn theo dõi nó khi không có video đang chạy hay đã tick)
-// completed: mã video gốc mà MỌI thành phẩm đều đã được "Đánh dấu hoàn thành" ở Kho (tab Thành phẩm); dấu đó nằm trên thành phẩm nên
-// phải nối ngược về video gốc qua `source_id`.
-const wfq = { items: [], selected: new Set(), filter: "all", sig: "", timer: null, run: new Map(), focus: "", completed: new Set(), channel: "" };
+// completed: mã video gốc đã chuyển sang Hoàn thành: chính video gốc có dấu, hoặc MỌI thành phẩm của nó đã được "Đánh dấu hoàn thành" ở
+// Kho (dấu đó nằm trên thành phẩm nên phải nối ngược về video gốc qua `source_id`). products: mã video gốc -> các thành phẩm của nó.
+const wfq = { items: [], selected: new Set(), filter: "all", sig: "", timer: null, run: new Map(), focus: "", completed: new Set(), products: new Map(), channel: "" };
 
 const WFQ_LABELS = { none: "Chưa xử lý", running: "Đang chạy", paused: "Tạm dừng", done: "Đã xong", completed: "Hoàn thành", error: "Lỗi" };
 // Nhóm lọc: "đang trong quy trình" gồm cả video tạm dừng (chạy tiếp được)
@@ -236,6 +236,23 @@ function wfqPreview(i) {
   show(0, false);
 }
 
+// Chuyển video (và thành phẩm của nó) sang / ra khỏi Hoàn thành, cùng dấu với nút ở Kho (POST /api/library/{id}/complete|uncomplete)
+async function wfqSetCompleted(i, complete, btn) {
+  btn.disabled = true;
+  const products = wfq.products.get(i.id) || [];
+  const targets = [i, ...products].filter((x) => (complete ? !x.completed : x.completed));
+  try {
+    for (const t of targets) {
+      const res = await fetch(`/api/library/${encodeURIComponent(t.id)}/${complete ? "complete" : "uncomplete"}`, { method: "POST" });
+      if (!res.ok) throw new Error((await jsonOrEmpty(res)).detail || "Không đổi được trạng thái");
+    }
+    toast(complete ? "✓ Đã chuyển sang Hoàn thành" : "✓ Đã chuyển lại, video không còn ở Hoàn thành");
+  } catch (e) {
+    toast(e.message);
+  }
+  await wfqLoad();
+}
+
 function wfqRow(i) {
   const st = wfqState(i);
   const local = wfq.run.get(i.id);
@@ -308,6 +325,17 @@ function wfqRow(i) {
     open.append(iconEl(finished ? "ui-eye" : st === "running" ? "ui-refresh" : "ui-play"), document.createTextNode(finished ? "Xem kết quả" : st === "running" ? "Theo dõi" : "Mở"));
     open.addEventListener("click", async () => { await wfOpenJob(jobId); $("wf-result").scrollIntoView({ behavior: "smooth", block: "start" }); });
     row.appendChild(open);
+  }
+  if ((finished) && !wf.busy) {
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "btn secondary small";
+    const done = st === "completed";
+    toggle.append(iconEl(done ? "ui-package" : "ui-check"), document.createTextNode(done ? "Chuyển lại" : "Hoàn thành"));
+    toggle.title = done ? "Bỏ đánh dấu Hoàn thành: video (và thành phẩm của nó) trở lại như đã xử lý xong."
+      : "Chuyển video này và thành phẩm của nó sang Hoàn thành (xem ở tab Hoàn thành của Kho).";
+    toggle.addEventListener("click", () => wfqSetCompleted(i, !done, toggle));
+    row.appendChild(toggle);
   }
   if (st !== "none" && st !== "running" && !wf.busy) {
     const reset = document.createElement("button");
@@ -466,8 +494,11 @@ async function wfqLoad() {
   } catch { return; }
   const products = new Map();                       // mã video gốc -> các thành phẩm của nó
   for (const p of d.items || []) if (p.product && p.source_id) products.set(p.source_id, [...(products.get(p.source_id) || []), p]);
+  wfq.products = products;
   wfq.completed = new Set([...products].filter(([, list]) => list.every((p) => p.completed)).map(([id]) => id));
-  wfq.items = (d.items || []).filter((i) => !i.missing && !i.product && !i.completed);   // thành phẩm và video đã hoàn thành không phải nguồn quy trình
+  for (const i of d.items || []) if (!i.product && i.completed) wfq.completed.add(i.id);
+  // thành phẩm không phải nguồn quy trình; mục đã hoàn thành mà chưa qua quy trình (vd. video đã chia/nối) cũng không phải nguồn
+  wfq.items = (d.items || []).filter((i) => !i.missing && !i.product && (!i.completed || (i.flow && i.flow.status === "done")));
   const lost = [...wfq.selected].filter((id) => !wfqById(id));
   for (const id of lost) wfq.selected.delete(id);
   wfqSave();

@@ -1038,8 +1038,14 @@ def set_flow(item_id: str, status: str | None, job_id: str | None = None, langs:
         cur_job = (item.get("flow") or {}).get("job_id")
         if only_job is not None and cur_job != only_job:
             return False
+        cleared = False
+        if not item.get("product") and (status is None or (job_id and cur_job != job_id)):
+            cleared = item.pop("completed", None) is not None      # video gốc được làm lại: dấu Hoàn thành của lần trước không còn đúng
+            item.pop("completed_at", None)
         if status is None:
             if "flow" not in item:
+                if cleared:
+                    _save_index(items)
                 return True
             del item["flow"]
         else:
@@ -1147,9 +1153,9 @@ def add_product(src: Path, title: str, workflow: str, source_id: str, duration: 
 
 
 def toggle_completed(item_id: str, complete: bool = True) -> bool:
-    """Đánh dấu (complete=True) hoặc bỏ đánh dấu (complete=False) trạng thái "Hoàn thành" cho một thành phẩm.
-    Trạng thái này bỏ qua bước bắt buộc gửi sang Studio và ẩn video ở tab Quy trình.
-    Chỉ áp dụng cho mục thuộc nhóm Thành phẩm hoặc Hoàn thành (platform AutoReup, có trường product)."""
+    """Đánh dấu (complete=True) hoặc bỏ đánh dấu (complete=False) trạng thái "Hoàn thành" cho một thành phẩm, hoặc cho một video gốc
+    đã xử lý xong (flow done; không thì không có gì để "hoàn thành"). Với thành phẩm: bỏ qua bước gửi sang Studio và ẩn ở tab Quy trình.
+    Mục khác chưa xử lý xong thì False; bỏ đánh dấu một mục đang có dấu thì luôn được."""
     if not LIBRARY_ENABLED:
         return False
     with _index_lock:
@@ -1157,9 +1163,9 @@ def toggle_completed(item_id: str, complete: bool = True) -> bool:
         item = next((i for i in items if i.get("id") == item_id), None)
         if not item:
             return False
-        # Chỉ áp dụng cho thành phẩm (có product hoặc platform AutoReup)
         is_product = item.get("product") or item.get("platform") == PRODUCT_PLATFORM
-        if not is_product:
+        finished_source = (item.get("flow") or {}).get("status") == "done"
+        if not (is_product or finished_source or (not complete and item.get("completed"))):
             return False
         if complete:
             item["completed"] = True

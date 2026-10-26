@@ -452,3 +452,10 @@ Người dùng thấy ảnh đại diện (44px) quá nhỏ và muốn video đ�
 
 - **Why:** chữ Trung trên ảnh nhỏ khó đọc; người dùng cần nhận ra video qua tên Việt và xem nhanh mà không rời hộp chọn.
 - **How to apply:** tác vụ lồng tiếng hết hạn sau 7 ngày nên mục xử lý lâu mà chưa kịp lưu `title_vi` sẽ không bù được (vẫn hiện tên gốc). Video gốc lưu hình và tiếng riêng (Bilibili) xem ở tab "Video gốc" KHÔNG có tiếng (có ghi chú trong cửa sổ). Lần đầu xem một video HEVC phải đợi dựng bản H.264. Chưa chạy `tests/browser/run.py`. Test: `tests/test_ten_viet_kho.py`, `tests/test_chi_muc_kho.py`.
+
+## Nút "Hoàn thành" ở hộp thoại chọn video, video gốc cũng đánh dấu được (26/10/2026)
+
+Người dùng muốn ở hộp thoại Quy trình cũng có nút chuyển qua Hoàn thành như ở Kho. Ở Kho dấu `completed` chỉ gắn trên thành phẩm, nhưng máy này chỉ có 12 thành phẩm cho 42 video đã xong, nên đã mở rộng: `kho.toggle_completed` nhận cả video gốc có `flow` xong (video chưa xử lý xong thì từ chối; bỏ dấu một mục đang có dấu thì luôn được). Dấu của video gốc mất khi video được làm lại (`set_flow` đặt lại hoặc chạy tác vụ mới); dấu trên thành phẩm không đụng. Giao diện (`flow/queue.js`): nút "Hoàn thành" ở dòng "Đã xong" đánh dấu video gốc VÀ mọi thành phẩm của nó (`wfq.products`), nút "Chuyển lại" ở dòng "Hoàn thành" bỏ dấu cả hai; thẻ video gốc ở Kho hiện nhãn "Hoàn thành" thay "Đã xử lý". Hộp thoại rộng 920px để hàng nút nằm một dòng.
+
+- **Why:** người dùng chuyển video đã xong sang Hoàn thành ngay tại hộp chọn, không phải sang Kho tìm từng thành phẩm.
+- **How to apply:** tab "Hoàn thành" của Kho (`isCompleted` ở `library/core.js`) vẫn chỉ liệt kê THÀNH PHẨM, nên video gốc đã đánh dấu mà không có thành phẩm chưa hiện ở tab đó (chỉ có nhãn ở thẻ và chip ở hộp thoại Quy trình); nếu làm nút dọn dẹp ở tab Hoàn thành thì cần quyết định cho cả loại này. Đã thử trên giao diện thật (đánh dấu rồi hoàn lại, dữ liệu của người dùng về như cũ). Test: `tests/test_chi_muc_kho.py`.

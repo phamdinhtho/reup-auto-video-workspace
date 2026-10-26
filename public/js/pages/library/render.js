@@ -205,6 +205,10 @@ function buildCard(i) {
   } else if (isProduct(i)) {
     tag = stateBadge("done", i.product ? "Thành phẩm" : "Đã chia/nối", "lib-flow");
     if (i.product) tag.querySelector("svg use").setAttribute("href", "img/icons.svg?v=4#ui-package");
+  } else if (i.completed && st === "done") {                // video gốc đã chuyển sang Hoàn thành ở tab Quy trình
+    tag = stateBadge("done", "Hoàn thành", "lib-flow");
+    tag.querySelector("svg use").setAttribute("href", "img/icons.svg?v=4#ui-check");
+    tag.title = i.completed_at ? `Hoàn thành lúc ${new Date(i.completed_at).toLocaleString("vi-VN")}` : "Hoàn thành";
   } else {
     tag = stateBadge(st, { none: "Chưa xử lý", running: "Đang xử lý", paused: "Tạm dừng", done: "Đã xử lý", error: "Lỗi" }[st], "lib-flow");
     if (i.flow && i.flow.by) tag.title = `Quy trình: ${i.flow.by}`;

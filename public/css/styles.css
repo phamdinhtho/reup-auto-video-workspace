@@ -8833,7 +8833,7 @@ body[data-page="edit"].adv-off .ed-side > details.ed-sec:nth-of-type(6) { displa
 .wfq-open { flex: none; white-space: nowrap; }
 .wfq-open.has-pick { border-color: var(--primary); background: var(--primary-soft); color: var(--primary-text); }
 .wfq-open[hidden] { display: none; }
-dialog.wfq-dlg { width: min(760px, calc(100% - 32px)); max-height: calc(100% - 32px); padding: 0; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--text); box-shadow: 0 24px 70px rgba(0, 0, 0, .4); overflow: auto; }
+dialog.wfq-dlg { width: min(920px, calc(100% - 32px)); max-height: calc(100% - 32px); padding: 0; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--text); box-shadow: 0 24px 70px rgba(0, 0, 0, .4); overflow: auto; }
 dialog.wfq-dlg::backdrop { background: rgba(0, 0, 0, .6); }
 .wfq-dlg .dlg-inner h3 { margin: 0 0 12px; }
 .wfq-dlg .panel { margin: 0; padding: 0; border: 0; background: transparent; }
