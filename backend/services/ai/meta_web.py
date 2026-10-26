@@ -445,7 +445,7 @@ def ask_video(path: str, prompt: str, job: dict, force_new: bool = False) -> str
             pass
 
 
-_CLEAN_META_SCRIPT = """(async (keep) => {
+_CLEAN_META_SCRIPT = r"""(async (keep) => {
   const CHAT = 'a[href*="/c/"], a[href*="/chat/"], a[href*="/prompt/"], a[href*="/conversation/"]';
   // Đã đo 27/10/2026: thanh bên của Meta AI mặc định ĐÓNG (nút "Mở thanh bên"), khi đóng không có link đoạn chat nào trong DOM;
   // mở xong nút đổi nhãn thành "Bật/tắt thanh bên" nên chỉ bấm khi còn nhãn "Mở".
@@ -472,25 +472,73 @@ _CLEAN_META_SCRIPT = """(async (keep) => {
   if (unique.length <= keep) {
     return JSON.stringify({ ok: true, deleted: 0, total: unique.length, kept: unique.length });
   }
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  const plain = s => (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  const MORE = 'button[aria-label*="tùy chọn" i], button[aria-label*="tuỳ chọn" i], button[aria-label*="thêm" i], button[aria-label*="more" i], button[aria-label*="option" i], button[aria-label*="menu" i], button[aria-label*="thao tác" i], [aria-haspopup="menu"], [aria-haspopup="true"]';
+  const hover = (el) => ['pointerover', 'mouseover', 'mouseenter', 'pointermove', 'mousemove'].forEach(t => el.dispatchEvent(new MouseEvent(t, {bubbles: true})));
+  // Nút ⋯ thường chỉ được dựng/hiện khi rê chuột vào mục: rê chuột rồi tìm từ link lên tối đa 5 cấp cha.
+  // Dừng leo khi cấp cha chứa nhiều hơn một link đoạn chat: nút tìm được sẽ là của đoạn chat khác.
+  const findMore = (it) => {
+    for (let el = it, n = 0; el && n < 6; el = el.parentElement, n++) {
+      if (el.querySelectorAll(CHAT).length > 1) return null;
+      const b = el.querySelector(MORE);
+      if (b) return b;
+    }
+    return null;
+  };
+  // Menu kiểu Radix mở khi nhận pointerdown, không mở bằng click() đơn thuần: gửi đủ chuỗi sự kiện chuột như người bấm.
+  const press = (el) => {
+    const o = {bubbles: true, cancelable: true, button: 0, pointerType: 'mouse', isPrimary: true};
+    el.dispatchEvent(new PointerEvent('pointerdown', o)); el.dispatchEvent(new MouseEvent('mousedown', o));
+    el.dispatchEvent(new PointerEvent('pointerup', o)); el.dispatchEvent(new MouseEvent('mouseup', o));
+    el.dispatchEvent(new MouseEvent('click', o));
+  };
+  // Cấu trúc quanh mục chat (chỉ tên thẻ, class, role, nhãn nút cắt ngắn; không có tiêu đề) để chỉnh selector khi trang đổi giao diện.
+  const dump = (it) => {
+    const out = [];
+    for (let el = it, n = 0; el && n < 5; el = el.parentElement, n++) {
+      const kids = [...el.querySelectorAll('button, [role="button"], [aria-haspopup]')].slice(0, 4).map(b => b.tagName.toLowerCase() + '/' + (b.getAttribute('role') || '') + '/' + (b.getAttribute('aria-label') || '').slice(0, 24));
+      out.push(el.tagName.toLowerCase() + '.' + String(el.className || '').split(' ').filter(Boolean).slice(0, 2).join('.') + '[' + kids.join(';') + ']');
+    }
+    return out.join(' < ');
+  };
+  const pick = async (sel, re, tries = 8) => {
+    for (let k = 0; k < tries; k++) {
+      const el = [...document.querySelectorAll(sel)].find(m => re.test(plain(m.innerText)));
+      if (el) return el;
+      await wait(150);
+    }
+    return null;
+  };
+  // Sau mỗi lần xoá danh sách có thể dựng lại: lấy lại mục theo link thay vì giữ tham chiếu cũ
+  const hrefs = unique.slice(keep).map(el => el.getAttribute('href'));
   let deleted = 0, error = '';
-  for (let i = keep; i < unique.length; i++) {
-    const it = unique[i];
+  for (const href of hrefs) {
+    const it = [...document.querySelectorAll('a[href]')].find(a => a.getAttribute('href') === href);
+    if (!it) continue;                                     // đã biến mất
     try {
       it.scrollIntoView({ block: 'center' });
-      const parent = it.closest('div[class*="item"]') || it.parentElement;
-      const moreBtn = parent ? parent.querySelector('button, [role="button"]') : null;
-      if (!moreBtn) { error = 'không thấy nút ⋯ cạnh đoạn chat'; break; }
-      moreBtn.click();
-      await new Promise(r => setTimeout(r, 300));
-      const delBtn = [...document.querySelectorAll('div[role="menuitem"], button, [role="button"]')].find(b => /delete|xóa/i.test(b.innerText || ''));
-      if (!delBtn) { error = 'menu của đoạn chat không có mục Xoá'; break; }
-      delBtn.click();
-      await new Promise(r => setTimeout(r, 300));
-      const confirmBtn = [...document.querySelectorAll('[role="dialog"] button')].find(b => /delete|xóa/i.test(b.innerText || ''));
+      hover(it);
+      if (it.parentElement) hover(it.parentElement);
+      await wait(250);
+      const moreBtn = findMore(it);
+      if (!moreBtn) { error = 'không thấy nút ⋯ cạnh đoạn chat. Cấu trúc: ' + dump(it); break; }
+      press(moreBtn);
+      const delBtn = await pick('div[role="menuitem"], [role="menuitem"], button, [role="button"]', /xoa|delete/);
+      if (!delBtn) {
+        // Liệt kê chữ của các mục menu vừa hiện (nhãn giao diện, không có tiêu đề chat) để chỉnh bộ chọn
+        const shown = [...document.querySelectorAll('[role="menu"] *, [role="menuitem"], [role="dialog"] *, [role="listbox"] *, [data-radix-popper-content-wrapper] *')]
+          .map(e => (e.children.length ? '' : (e.innerText || e.getAttribute('aria-label') || '')).trim()).filter(Boolean);
+        error = 'menu của đoạn chat không có mục Xoá. Nút đã bấm: ' + moreBtn.tagName.toLowerCase() + '/' + (moreBtn.getAttribute('aria-label') || '').slice(0, 24) +
+          '; menu hiện: [' + [...new Set(shown)].slice(0, 10).map(s => s.slice(0, 24)).join(' | ') + ']';
+        break;
+      }
+      press(delBtn);
+      const confirmBtn = await pick('[role="dialog"] button, [role="alertdialog"] button', /xoa|delete/);
       if (!confirmBtn) { error = 'không thấy nút xác nhận xoá'; break; }
-      confirmBtn.click();
+      press(confirmBtn);
       deleted++;
-      await new Promise(r => setTimeout(r, 500));
+      await wait(600);
     } catch (e) { error = 'lỗi khi bấm: ' + (e && e.message || e); break; }
   }
   return JSON.stringify({ ok: !error, error: error, deleted: deleted, total: unique.length, kept: keep });
