@@ -14,6 +14,7 @@ from backend.routes.tai_ve.tai_qua_may_chu import bo_dinh_tuyen as tai_qua_may_c
 from backend.routes.giong_noi.long_tieng import bo_dinh_tuyen as long_tieng_bo_dinh_tuyen
 from backend.routes.dung_video.chinh_sua import router as edit_router
 from backend.routes.he_thong.nhat_ky_loi import bo_dinh_tuyen as nhat_ky_loi_bo_dinh_tuyen
+from backend.routes.he_thong.kiem_tra_tinh_nang import bo_dinh_tuyen as kiem_tra_tinh_nang_bo_dinh_tuyen
 from backend.routes.he_thong.quan_ly_tac_vu import bo_dinh_tuyen as quan_ly_tac_vu_bo_dinh_tuyen
 from backend.routes.kho_video.kho import router as library_router
 from backend.routes.kho_video.kenh import router as profiles_router
@@ -60,6 +61,7 @@ app.include_router(tai_qua_may_chu_bo_dinh_tuyen)
 app.include_router(long_tieng_bo_dinh_tuyen)
 app.include_router(edit_router)
 app.include_router(nhat_ky_loi_bo_dinh_tuyen)
+app.include_router(kiem_tra_tinh_nang_bo_dinh_tuyen)
 app.include_router(quan_ly_tac_vu_bo_dinh_tuyen)
 app.include_router(library_router)
 app.include_router(profiles_router)

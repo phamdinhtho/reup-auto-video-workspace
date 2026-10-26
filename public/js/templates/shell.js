@@ -20,6 +20,7 @@
     ["Cấu hình", [
       ["ai", "ai.html", "AI dịch", "ui-wand"],
       ["log", "log.html", "Nhật ký lỗi", "ui-alert"],
+      ["health", "health.html", "Kiểm tra tính năng", "ui-check"],
     ]],
   ];
   const page = document.body.dataset.page;

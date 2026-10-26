@@ -312,6 +312,15 @@ def bilibili_take_stale() -> float | None:
     return value
 
 
+def bilibili_trang_thai_chan() -> tuple:
+    """(số giây còn phải nghỉ sau lần bị 412, số lần bị chặn liên tiếp). Chỉ đọc, không gọi mạng; trang Kiểm tra tính năng dùng
+    để khỏi gọi thêm Bilibili khi đang bị chặn."""
+    _bili_ensure_loaded()
+    with _bili_lock:
+        con_lai = float(_bili_state.get("blocked_until") or 0) - time.time()
+        return max(0.0, con_lai), int(_bili_state.get("block_count") or 0)
+
+
 def _duration_seconds(text) -> int | None:
     """Đổi "2:26" hoặc "1:02:03" thành giây."""
     try:

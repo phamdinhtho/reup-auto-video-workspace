@@ -9749,3 +9749,227 @@ dialog.confirm-dlg.stage-view {
 .dang-nt .dang-list {
   margin: 8px 0 0 12px;
 }
+
+
+/* Kiểm tra tính năng (health.html) */
+.hc-bar {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.hc-bar-end {
+  margin-left: auto;
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.hc-summary {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 10px 0;
+}
+
+.hc-chip,
+.hc-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 650;
+  white-space: nowrap;
+  background: var(--surface-2);
+  color: var(--muted);
+}
+
+.hc-badge .badge-ico {
+  width: 13px;
+  height: 13px;
+}
+
+.hc-chip[data-status="ok"],
+.hc-badge[data-status="ok"] {
+  background: color-mix(in srgb, var(--success) 16%, transparent);
+  color: var(--success);
+}
+
+.hc-chip[data-status="warn"],
+.hc-badge[data-status="warn"] {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+
+.hc-chip[data-status="fail"],
+.hc-badge[data-status="fail"] {
+  background: var(--error-bg);
+  color: var(--error-text);
+}
+
+.hc-badge[data-status="running"] .badge-ico {
+  animation: hc-spin 1s linear infinite;
+}
+
+@keyframes hc-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hc-badge[data-status="running"] .badge-ico {
+    animation: none;
+  }
+}
+
+.hc-diff {
+  margin: 8px 0;
+  padding: 9px 12px;
+  border-radius: 10px;
+  font-size: 14px;
+  background: var(--surface-2);
+}
+
+.hc-diff[data-tone="bad"] {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+
+.hc-samples {
+  margin: 10px 0;
+}
+
+.hc-sample-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 12px;
+}
+
+.hc-sample {
+  display: grid;
+  grid-template-columns: 84px 1fr;
+  gap: 10px;
+  align-items: center;
+  font-size: 14px;
+}
+
+.hc-sample .text-input {
+  height: 36px;
+  min-width: 0;
+}
+
+.hc-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  margin-top: 8px;
+}
+
+.hc-group-h {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin: 0 0 8px;
+  font-size: 15px;
+}
+
+.hc-group-n {
+  margin-left: auto;
+  font-size: 12.5px;
+}
+
+.hc-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.hc-row {
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.hc-row[data-status="ok"] {
+  border-left-color: var(--success);
+}
+
+.hc-row[data-status="warn"] {
+  border-left-color: var(--warn-text);
+}
+
+.hc-row[data-status="fail"] {
+  border-left-color: var(--error-text);
+}
+
+.hc-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.hc-name {
+  flex: 1 1 200px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.hc-deep-tag {
+  font-weight: 400;
+  font-size: 12px;
+}
+
+.hc-ms {
+  margin-left: auto;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.hc-detail {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 13.5px;
+  overflow-wrap: anywhere;
+}
+
+.hc-detail:empty,
+.hc-hint:empty {
+  display: none;
+}
+
+.hc-hint {
+  margin-top: 3px;
+  font-size: 13px;
+  color: var(--primary-text);
+  overflow-wrap: anywhere;
+}
+
+/* "Chỉ hiện mục chưa ổn": ẩn mục ổn / bỏ qua; mục chưa chạy vẫn hiện */
+.hc-groups.only-bad .hc-row[data-status="ok"],
+.hc-groups.only-bad .hc-row[data-status="skip"] {
+  display: none;
+}
+
+@media (max-width: 560px) {
+  .hc-bar-end {
+    margin-left: 0;
+  }
+
+  .hc-sample {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+}
