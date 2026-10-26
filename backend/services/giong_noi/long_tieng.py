@@ -1013,7 +1013,10 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                     cinfo = v[2] or _do_file(str(v[0]))
                     if not cinfo.get("width") or not cinfo.get("height"):
                         raise RuntimeError("Không đọc được kích thước hình để che phụ đề gốc.")
+                    if cover.windows:
+                        job["stage"] = "Đang dựng mặt nạ che phụ đề gốc..."
                     mat_na = che_phu_de.dung_mat_na(cover.windows, cinfo["width"], cinfo["height"], job_dir / "che") if cover.windows else None
+                    _kiem_tra_huy(job)
                     if mat_na:           # che theo từng đoạn thời gian, đúng vị trí phụ đề lúc đó (đã dò)
                         lst_che, y0_che, cao_che = mat_na
                         cmd += ["-f", "concat", "-safe", "0", "-i", str(lst_che)]
@@ -1056,6 +1059,7 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                 if req.cut_end:
                     cmd += ["-t", f"{float(req.cut_end):.3f}"]          # bỏ đoạn kết (các bản tiếng dài hơn điểm cắt ~1 giây nên -shortest không đủ)
                 cmd += ["-shortest", "-movflags", "+faststart", str(job_dir / "dub.mp4")]
+                job["stage"] = "Đang mã hoá video (ffmpeg)..." if not vok else "Đang ghép hình và tiếng vào video..."
                 proc = _chay_tien_trinh(job, cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", cwd=job_dir)
                 err = proc.communicate()[1]
                 job.pop("proc", None)

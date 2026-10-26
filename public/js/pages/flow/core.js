@@ -175,7 +175,7 @@ const WF_STEP = { SAVE: 0, TRANSCRIPT: 1, LANG: 2, REVIEW: 3, META: 4, TRANSLATE
 function wfDubIndex(text) {
   const t = String(text || "").toLowerCase();
   if (t.includes("kiểm tra thành phẩm")) return WF_STEP.QC;
-  if (/xuất video|ghép các bản|vẽ phụ đề|chỉnh sửa tự động|đóng gói|xuất tiếng gốc/.test(t)) return WF_STEP.RENDER;
+  if (/xuất video|ghép các bản|ghép hình|mặt nạ che|vẽ phụ đề|mã hoá video|chỉnh sửa tự động|đóng gói|xuất tiếng gốc|đã dựng trước|bản chỉnh sửa đã lưu/.test(t)) return WF_STEP.RENDER;
   if (/đọc bằng giọng|rút gọn|ghép vào mốc|trộn nhạc|chuẩn hoá/.test(t)) return WF_STEP.VOICE;
   if (t.includes("dịch")) return WF_STEP.TRANSLATE;
   return null;
