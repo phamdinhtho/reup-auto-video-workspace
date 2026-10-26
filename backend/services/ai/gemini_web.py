@@ -653,7 +653,8 @@ _CLEAN_GEMINI_SCRIPT = r"""(async (keep) => {
     return JSON.stringify({ ok: true, deleted: 0, total: unique.length, kept: unique.length });
   }
   const wait = ms => new Promise(r => setTimeout(r, ms));
-  const MORE = '[data-test-id="actions-menu-button"], button[aria-label*="menu" i], button[aria-label*="More" i], button[aria-label*="Thao tác" i], button[aria-label*="Tùy chọn" i], button[aria-label*="Tuỳ chọn" i]';
+  // Đã đo 27/10/2026: <gem-nav-list-item data-test-id="conversation"> chứa link và <gem-icon-button data-test-id="actions-menu-button"><button aria-label="Lựa chọn khác cho …">
+  const MORE = '[data-test-id="actions-menu-button"] button, button[aria-label*="Lựa chọn khác" i], button[aria-label*="More options" i], button[aria-label*="Thao tác" i], button[aria-label*="Tùy chọn" i], button[aria-label*="Tuỳ chọn" i]';
   // Nút ⋯ của Gemini nằm cạnh (không phải trong) mục chat và chỉ hiện khi rê chuột: tìm từ mục lên tối đa 4 cấp cha.
   const findMore = (it) => {
     for (let el = it, n = 0; el && n < 5; el = el.parentElement, n++) {
@@ -672,17 +673,22 @@ _CLEAN_GEMINI_SCRIPT = r"""(async (keep) => {
     }
     return out.join(' < ');
   };
+  // Bỏ dấu trước khi so để "Xoá" khớp dù trang dùng dấu dựng sẵn hay tổ hợp (đã đo 27/10/2026: menu "Xoá", hộp xác nhận "Huỷ"/"Xoá")
+  const plain = s => (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const pick = async (sel, re, tries = 8) => {
     for (let k = 0; k < tries; k++) {
-      const el = [...document.querySelectorAll(sel)].find(m => re.test((m.innerText || '') + ' ' + (m.getAttribute('data-test-id') || '')));
+      const el = [...document.querySelectorAll(sel)].find(m => re.test(plain(m.innerText) + ' ' + (m.getAttribute('data-test-id') || '')));
       if (el) return el;
       await wait(150);
     }
     return null;
   };
+  // Sau mỗi lần xoá Angular có thể dựng lại danh sách: lấy lại mục theo link thay vì giữ tham chiếu cũ
+  const hrefs = unique.slice(keep).map(el => el.getAttribute('href') || (el.querySelector('a') && el.querySelector('a').getAttribute('href')) || '');
   let deleted = 0, error = '';
-  for (let i = keep; i < unique.length; i++) {
-    const it = unique[i];
+  for (const href of hrefs) {
+    const it = [...document.querySelectorAll('a[href]')].find(a => a.getAttribute('href') === href);
+    if (!it) continue;                                     // đã biến mất (xoá từ trước)
     try {
       it.scrollIntoView({ block: 'center' });
       hover(it);
@@ -690,10 +696,10 @@ _CLEAN_GEMINI_SCRIPT = r"""(async (keep) => {
       const moreBtn = findMore(it);
       if (!moreBtn) { error = 'không thấy nút ⋯ cạnh đoạn chat. Cấu trúc: ' + dump(it); break; }
       moreBtn.click();
-      const delItem = await pick('div[role="menuitem"], button[role="menuitem"], .mat-mdc-menu-item, [data-test-id="delete-button"]', /xóa|xoá|delete/i);
+      const delItem = await pick('div[role="menuitem"], button[role="menuitem"], .mat-mdc-menu-item, [data-test-id="delete-button"]', /xoa|delete/);
       if (!delItem) { error = 'menu của đoạn chat không có mục Xoá'; break; }
       delItem.click();
-      const confirmBtn = await pick('mat-dialog-actions button, [role="dialog"] button, [data-test-id="confirm-button"]', /xóa|xoá|delete|confirm/i);
+      const confirmBtn = await pick('mat-dialog-actions button, [role="dialog"] button, [role="alertdialog"] button, [data-test-id="confirm-button"]', /xoa|delete|confirm/);
       if (!confirmBtn) { error = 'không thấy nút xác nhận xoá'; break; }
       confirmBtn.click();
       deleted++;

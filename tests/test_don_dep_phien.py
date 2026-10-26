@@ -261,6 +261,11 @@ class CleanDomSessionsTest(unittest.TestCase):
                 with self.assertRaises(err):
                     self._run(mod, {"ok": True, "deleted": 0, "total": 0, "kept": 0})
 
+    def test_meta_signed_out_is_reported_as_not_logged_in(self):
+        with self.assertRaises(meta_web.MetaWebError) as cm:
+            self._run(meta_web, {"ok": True, "deleted": 0, "total": 0, "kept": 0, "signed_out": True, "shapes": ["/"]})
+        self.assertIn("Chưa đăng nhập", str(cm.exception))
+
     def test_partial_progress_is_reported_with_a_note(self):
         for mod, _, _ in self.CASES:
             with self.subTest(mod=mod.__name__):

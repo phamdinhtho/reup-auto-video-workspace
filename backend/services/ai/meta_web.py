@@ -447,8 +447,16 @@ def ask_video(path: str, prompt: str, job: dict, force_new: bool = False) -> str
 
 _CLEAN_META_SCRIPT = """(async (keep) => {
   const CHAT = 'a[href*="/c/"], a[href*="/chat/"], a[href*="/prompt/"], a[href*="/conversation/"]';
+  // Đã đo 27/10/2026: thanh bên của Meta AI mặc định ĐÓNG (nút "Mở thanh bên"), khi đóng không có link đoạn chat nào trong DOM;
+  // mở xong nút đổi nhãn thành "Bật/tắt thanh bên" nên chỉ bấm khi còn nhãn "Mở".
+  if (!document.querySelector(CHAT)) {
+    const open = [...document.querySelectorAll('button[aria-label]')].find(b => /^(mở thanh bên|open sidebar)/i.test((b.getAttribute('aria-label') || '').trim()));
+    if (open) open.click();
+  }
   // Thanh bên tải chậm: chờ tới ~6 giây cho tới khi có link đoạn chat
   for (let k = 0; k < 12 && !document.querySelector(CHAT); k++) await new Promise(r => setTimeout(r, 500));
+  // Chưa đăng nhập thì trang có nút "Đăng nhập" và thanh bên không có lịch sử
+  const signedOut = [...document.querySelectorAll('button, a')].some(b => /^(đăng nhập|log in|sign in)$/i.test((b.innerText || '').trim()));
   const items = [...document.querySelectorAll(CHAT)];
   const unique = [];
   const seen = new Set();
@@ -459,7 +467,7 @@ _CLEAN_META_SCRIPT = """(async (keep) => {
   if (!unique.length) {
     // Không có link đoạn chat: trả hình dạng đường dẫn của mọi link trong trang (mã thay bằng *, không có tiêu đề) để chỉnh selector
     const shapes = [...new Set([...document.querySelectorAll('a[href]')].map(a => (a.getAttribute('href') || '').split('?')[0].replace(/[0-9A-Za-z_-]{8,}/g, '*')))].slice(0, 12);
-    return JSON.stringify({ ok: true, deleted: 0, total: 0, kept: 0, shapes: shapes, path: location.pathname.replace(/[0-9A-Za-z_-]{8,}/g, '*') });
+    return JSON.stringify({ ok: true, deleted: 0, total: 0, kept: 0, signed_out: signedOut, shapes: shapes, path: location.pathname.replace(/[0-9A-Za-z_-]{8,}/g, '*') });
   }
   if (unique.length <= keep) {
     return JSON.stringify({ ok: true, deleted: 0, total: unique.length, kept: unique.length });
@@ -502,8 +510,10 @@ def clean_old_sessions(keep: int = 2) -> dict:
         val = (res_raw.get("result") or {}).get("value")
         res = json.loads(val) if isinstance(val, str) else {}
         total = int(res.get("total") or 0)
+        if not total and res.get("signed_out"):
+            raise MetaWebError(f"Chưa đăng nhập {LABEL} (trang đang hiện nút Đăng nhập): hãy bấm Đăng nhập ở thẻ Meta AI trước khi dọn.")
         if not total:
-            shapes = ", ".join(str(s) for s in (res.get("shapes") or [])[:12])
+            shapes =", ".join(str(s) for s in (res.get("shapes") or [])[:12])
             raise MetaWebError(f"Không thấy đoạn chat nào trong thanh bên của {LABEL}: giao diện trang có thể đã đổi hoặc chưa đăng nhập. "
                                f"Trang đang ở {res.get('path') or '?'}; các link trong trang: {shapes or 'không có'}.")
         if not res.get("ok") and not int(res.get("deleted") or 0):
