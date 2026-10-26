@@ -3,18 +3,25 @@
 // items: mục từ GET /api/library (có `flow`: null = chưa xử lý, hoặc {status: running|paused|done|error, job_id, error});
 // selected: mã mục đã tick, giữ thứ tự tick (cũng là thứ tự chạy); run: mã -> ghi chú tạm trong phiên này (đang chạy / lỗi trước khi tạo tác vụ)
 // focus: mã mục vừa chạy hoặc vừa mở lại (dải công đoạn theo dõi nó khi không có video đang chạy hay đã tick)
-const wfq = { items: [], selected: new Set(), filter: "all", sig: "", timer: null, run: new Map(), focus: "" };
+// completed: mã video gốc mà MỌI thành phẩm đều đã được "Đánh dấu hoàn thành" ở Kho (tab Thành phẩm); dấu đó nằm trên thành phẩm nên
+// phải nối ngược về video gốc qua `source_id`.
+const wfq = { items: [], selected: new Set(), filter: "all", sig: "", timer: null, run: new Map(), focus: "", completed: new Set() };
 
-const WFQ_LABELS = { none: "Chưa xử lý", running: "Đang chạy", paused: "Tạm dừng", done: "Đã xong", error: "Lỗi" };
+const WFQ_LABELS = { none: "Chưa xử lý", running: "Đang chạy", paused: "Tạm dừng", done: "Đã xong", completed: "Hoàn thành", error: "Lỗi" };
 // Nhóm lọc: "đang trong quy trình" gồm cả video tạm dừng (chạy tiếp được)
 const WFQ_FILTERS = [
   ["all", "Tất cả", null],
   ["none", "Chưa xử lý", ["none"]],
   ["active", "Đang xử lý", ["running", "paused"]],
   ["done", "Đã xong", ["done"]],
+  ["completed", "Hoàn thành", ["completed"]],
   ["error", "Lỗi", ["error"]],
 ];
-const wfqState = (i) => (i.flow && i.flow.status) || "none";
+// "completed" = đã xong và thành phẩm đã được chuyển sang Hoàn thành ở Kho (tách khỏi "Đã xong" để hai nhóm không trùng số)
+const wfqState = (i) => {
+  const s = (i.flow && i.flow.status) || "none";
+  return s === "done" && wfq.completed.has(i.id) ? "completed" : s;
+};
 const wfqById = (id) => wfq.items.find((i) => i.id === id);
 // Video chờ chạy: đã tick, còn file và không đang chạy ở tác vụ khác (theo thứ tự tick)
 const wfqPending = () => [...wfq.selected].map(wfqById).filter((i) => i && wfqState(i) !== "running");
@@ -177,14 +184,17 @@ function wfqRow(i) {
   row.appendChild(text);
 
   const shown = local && local.state === "run" ? "running" : st;
-  row.appendChild(stateBadge(shown, WFQ_LABELS[shown]));
+  const badge = stateBadge(shown === "completed" ? "done" : shown, WFQ_LABELS[shown]);
+  if (shown === "completed") badge.title = "Thành phẩm của video này đã được đánh dấu Hoàn thành ở Kho";
+  row.appendChild(badge);
+  const finished = st === "done" || st === "completed";
 
   const jobId = i.flow && i.flow.job_id;
   if (jobId && !wf.busy) {
     const open = document.createElement("button");
     open.type = "button";
     open.className = "btn secondary small";
-    open.append(iconEl(st === "done" ? "ui-eye" : st === "running" ? "ui-refresh" : "ui-play"), document.createTextNode(st === "done" ? "Xem kết quả" : st === "running" ? "Theo dõi" : "Mở"));
+    open.append(iconEl(finished ? "ui-eye" : st === "running" ? "ui-refresh" : "ui-play"), document.createTextNode(finished ? "Xem kết quả" : st === "running" ? "Theo dõi" : "Mở"));
     open.addEventListener("click", async () => { await wfOpenJob(jobId); $("wf-result").scrollIntoView({ behavior: "smooth", block: "start" }); });
     row.appendChild(open);
   }
@@ -343,6 +353,9 @@ async function wfqLoad() {
     d = await jsonOrEmpty(res);
     if (!res.ok) return;
   } catch { return; }
+  const products = new Map();                       // mã video gốc -> các thành phẩm của nó
+  for (const p of d.items || []) if (p.product && p.source_id) products.set(p.source_id, [...(products.get(p.source_id) || []), p]);
+  wfq.completed = new Set([...products].filter(([, list]) => list.every((p) => p.completed)).map(([id]) => id));
   wfq.items = (d.items || []).filter((i) => !i.missing && !i.product && !i.completed);   // thành phẩm và video đã hoàn thành không phải nguồn quy trình
   const lost = [...wfq.selected].filter((id) => !wfqById(id));
   for (const id of lost) wfq.selected.delete(id);
