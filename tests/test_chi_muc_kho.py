@@ -78,6 +78,30 @@ class LibraryIndexTest(unittest.TestCase):
         self.assertTrue(lib.set_flow("a1", "done", job_id="j1"))
         self.assertEqual(lib.get_item("a1")["flow"]["status"], "done")
 
+    def test_flow_keeps_vietnamese_title_for_the_same_job_only(self):
+        lib._save_index([_item("a1")])
+        lib.set_flow("a1", "done", job_id="j1", title_vi="  Tên   tiếng Việt ")
+        self.assertEqual(lib.public_item(lib.get_item("a1"))["flow"]["title_vi"], "Tên tiếng Việt")      # gọn khoảng trắng
+        lib.set_flow("a1", "done", job_id="j1")                         # đổi trạng thái của cùng tác vụ: giữ tên
+        self.assertEqual(lib.get_item("a1")["flow"]["title_vi"], "Tên tiếng Việt")
+        lib.set_flow("a1", "done", job_id="j2")                         # tác vụ mới: tên cũ không còn đúng
+        self.assertNotIn("title_vi", lib.get_item("a1")["flow"])
+        self.assertIsNone(lib.public_item(lib.get_item("a1"))["flow"]["title_vi"])
+
+    def test_set_flow_titles_fills_only_missing_names_of_the_matching_job(self):
+        lib._save_index([_item("a1"), _item("b2"), _item("c3"), _item("d4")])
+        lib.set_flow("a1", "done", job_id="j1")
+        lib.set_flow("b2", "done", job_id="j2", title_vi="Đã có")
+        lib.set_flow("c3", "done", job_id="j3")
+        n = lib.set_flow_titles([("a1", "j1", "Tên A"), ("b2", "j2", "Tên khác"), ("c3", "j-khac", "Sai tác vụ"), ("d4", "j4", "Chưa xử lý"),
+                                 ("khong-co", "j9", "Không có mục")])
+        self.assertEqual(n, 1)
+        self.assertEqual(lib.get_item("a1")["flow"]["title_vi"], "Tên A")
+        self.assertEqual(lib.get_item("b2")["flow"]["title_vi"], "Đã có")      # không đè tên đã có
+        self.assertNotIn("title_vi", lib.get_item("c3")["flow"])
+        self.assertIsNone(lib.get_item("d4").get("flow"))
+        self.assertEqual(lib.set_flow_titles([]), 0)
+
     def test_external_edit_of_index_file_is_picked_up(self):
         lib._save_index([_item("a1")])
         lib.get_item("a1")

@@ -1184,6 +1184,13 @@ def _library_item_of(req: DubJob) -> str | None:
     return None
 
 
+def _title_vi(job: dict | None) -> str | None:
+    """Tên tiếng Việt do bước dịch tên tạo ra (ở `meta.titleVi` của tác vụ), để danh sách Kho hiện thay tên gốc."""
+    meta = (job or {}).get("meta")
+    t = meta.get("titleVi") if isinstance(meta, dict) else None
+    return t if isinstance(t, str) and t.strip() else None
+
+
 def _sync_library_flow(item_id: str, jid: str, langs: list) -> None:
     """Ghi trạng thái của tác vụ vào dấu quy trình của mục Kho. Huỷ, hoặc tác vụ bị xoá khi đang chạy: coi như chưa xử lý."""
     job = _cac_tac_vu.get(jid)
@@ -1192,7 +1199,8 @@ def _sync_library_flow(item_id: str, jid: str, langs: list) -> None:
         status = job["status"]
     elif job is not None and job["status"] == "error" and job.get("error") != "Đã huỷ":
         status, error = "error", job.get("error")
-    kho.set_flow(item_id, status, job_id=jid, langs=langs, error=error, only_job=jid)
+    kho.set_flow(item_id, status, job_id=jid, langs=langs, error=error, only_job=jid,
+                 title_vi=_title_vi(job) if status in ("done", "paused") else None)
 
 
 RENDER_VERSION = 1          # tăng khi đổi cách dựng video/chỉnh sửa để bản đã lưu theo cách cũ tự không khớp
@@ -1345,5 +1353,12 @@ def reconcile_library_flow() -> None:
             job = _cac_tac_vu.get(f["job_id"])
             if job is None or job["status"] not in ("queued", "running"):
                 _sync_library_flow(item["id"], f["job_id"], f.get("langs") or [])
+        # Mục đã xử lý từ trước khi có `title_vi`: lấy tên từ tác vụ còn lưu (tác vụ hết hạn thì không bù được)
+        rows = []
+        for i in kho.list_items():
+            f = i.get("flow") or {}
+            if f.get("status") in ("done", "paused") and f.get("job_id") and not f.get("title_vi"):
+                rows.append((i["id"], f["job_id"], _title_vi(_cac_tac_vu.get(f["job_id"]))))
+        kho.set_flow_titles([r for r in rows if r[2]])
     except Exception:
         pass

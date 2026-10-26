@@ -120,7 +120,7 @@ function wfqVisible() {
   const q = $("wfq-q").value.trim().toLowerCase();
   return wfq.items.filter((i) =>
     (!group[2] || group[2].includes(wfqState(i))) && wfqInChannel(i) &&
-    (!q || `${i.title || ""} ${i.channel || ""} ${i.platform || ""}`.toLowerCase().includes(q)));
+    (!q || `${i.title || ""} ${(i.flow && i.flow.title_vi) || ""} ${i.channel || ""} ${i.platform || ""}`.toLowerCase().includes(q)));
 }
 
 // Ô chọn kênh: mỗi kênh kèm số video theo nhóm trạng thái đang chọn; kênh đang chọn luôn còn trong danh sách dù hết video
@@ -167,6 +167,75 @@ function wfqRenderFilters() {
   }
 }
 
+// Xem trước video trong cửa sổ nổi (chồng lên hộp chọn video). Đã xử lý xong thì mặc định xem bản đã dựng (có tiếng lồng), chưa có bản
+// đó thì rơi về video gốc; luôn là bản H.264 (?web=1) để trình duyệt phát được cả khi hình gốc là HEVC.
+let wfqPv = null;
+function wfqPreview(i) {
+  if (!wfqPv) {
+    const dlg = document.createElement("dialog");
+    dlg.id = "wfq-pv";
+    dlg.className = "wfq-dlg wfq-pv";
+    dlg.setAttribute("aria-labelledby", "wfq-pv-h");
+    const inner = document.createElement("div");
+    inner.className = "dlg-inner";
+    const close = document.createElement("button");
+    close.type = "button";
+    close.className = "dlg-close";
+    close.setAttribute("aria-label", "Đóng");
+    close.textContent = "×";
+    const h = document.createElement("h3");
+    h.id = "wfq-pv-h";
+    const sub = document.createElement("div");
+    sub.className = "hint wfq-pv-sub";
+    const video = document.createElement("video");
+    video.controls = true;
+    video.playsInline = true;
+    video.preload = "metadata";
+    const tabs = document.createElement("div");
+    tabs.className = "wfq-pv-tabs";
+    const note = document.createElement("div");
+    note.className = "hint";
+    inner.append(close, h, sub, video, tabs, note);
+    dlg.appendChild(inner);
+    document.body.appendChild(dlg);
+    close.addEventListener("click", () => dlg.close());
+    dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg.close(); });
+    dlg.addEventListener("close", () => { video.onerror = video.onloadedmetadata = null; video.pause(); video.removeAttribute("src"); video.load(); });
+    wfqPv = { dlg, h, sub, video, tabs, note };
+  }
+  const { dlg, h, sub, video, tabs, note } = wfqPv;
+  const id = encodeURIComponent(i.id);
+  const vi = i.flow && i.flow.title_vi;
+  h.textContent = vi || i.title || "(Không có tiêu đề)";
+  sub.textContent = vi && i.title && vi !== i.title ? `Tên gốc: ${i.title}` : [i.platform, i.channel, i.duration ? formatDuration(i.duration) : ""].filter(Boolean).join(" · ");
+  const sources = [];                                       // [nhãn, địa chỉ, ghi chú]
+  if (["done", "completed"].includes(wfqState(i))) sources.push(["Bản đã dựng", `/api/library/${id}/render/dub?web=1`, ""]);
+  sources.push(["Video gốc", `/api/library/${id}/file?web=1`, i.split ? "Video gốc lưu hình và tiếng riêng nên xem không có tiếng." : ""]);
+  tabs.textContent = "";
+  const show = (k, fellBack) => {
+    const hint = (fellBack ? "Chưa có bản đã dựng được lưu nên đang xem video gốc. " : "") + sources[k][2];
+    note.textContent = "Đang chuẩn bị video để xem (lần đầu có thể mất vài giây)...";
+    video.onloadedmetadata = () => { note.textContent = hint; };
+    video.onerror = k === 0 && sources.length > 1 ? () => show(1, true) : () => { note.textContent = "Không phát được video này."; };
+    video.poster = i.has_thumb ? `/api/library/${id}/thumb` : "";
+    video.src = sources[k][1];
+    video.play().catch(() => { /* trình duyệt chặn tự phát: người dùng bấm phát */ });
+    [...tabs.children].forEach((b, j) => b.setAttribute("aria-pressed", String(j === k)));
+  };
+  if (sources.length > 1) {
+    sources.forEach(([label], k) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "btn secondary small";
+      b.textContent = label;
+      b.addEventListener("click", () => show(k, false));
+      tabs.appendChild(b);
+    });
+  }
+  if (!dlg.open) dlg.showModal();
+  show(0, false);
+}
+
 function wfqRow(i) {
   const st = wfqState(i);
   const local = wfq.run.get(i.id);
@@ -191,19 +260,32 @@ function wfqRow(i) {
     wfSyncRunLabel();
   });
   row.appendChild(tick);
+  const thumb = document.createElement("button");           // ảnh đại diện lớn, bấm để xem trước video
+  thumb.type = "button";
+  thumb.className = "wfq-thumb-btn";
+  thumb.title = "Xem trước video";
+  thumb.setAttribute("aria-label", "Xem trước video");
   if (i.has_thumb) {
     const img = document.createElement("img");
     img.className = "wfq-thumb";
     img.alt = "";
     img.loading = "lazy";
     img.src = `/api/library/${encodeURIComponent(i.id)}/thumb`;
-    row.appendChild(img);
+    thumb.appendChild(img);
   }
+  const playIco = document.createElement("span");
+  playIco.className = "wfq-play";
+  playIco.appendChild(iconEl("ui-play"));
+  thumb.appendChild(playIco);
+  thumb.addEventListener("click", () => wfqPreview(i));
+  row.appendChild(thumb);
   const text = document.createElement("div");
   text.className = "dd-text";
   const name = document.createElement("span");
   name.className = "dd-name";
-  name.textContent = i.title || "(Không có tiêu đề)";
+  const titleVi = i.flow && i.flow.title_vi;                // video đã xử lý có tên tiếng Việt thì hiện thay tên gốc
+  name.textContent = titleVi || i.title || "(Không có tiêu đề)";
+  if (titleVi && i.title && titleVi !== i.title) name.title = `Tên gốc: ${i.title}`;
   const meta = document.createElement("small");
   const extra = local ? local.note : st === "error" && i.flow.error ? i.flow.error : "";
   const by = i.flow && i.flow.by ? `Quy trình theo lịch: ${i.flow.by}` : "";

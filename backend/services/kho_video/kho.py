@@ -1012,15 +1012,21 @@ def _public_flow(item: dict) -> dict | None:
     if not isinstance(f, dict) or f.get("status") not in FLOW_STATUSES:
         return None                              # không có dấu = chưa qua quy trình
     return {"status": f["status"], "job_id": f.get("job_id"), "langs": f.get("langs") or [],
-            "error": f.get("error"), "at": f.get("at"), "by": f.get("by"), "attempts": f.get("attempts") or 0}
+            "error": f.get("error"), "at": f.get("at"), "by": f.get("by"), "attempts": f.get("attempts") or 0,
+            "title_vi": f.get("title_vi")}
+
+
+TITLE_VI_MAX = 300
 
 
 def set_flow(item_id: str, status: str | None, job_id: str | None = None, langs: list | None = None,
-             error: str | None = None, only_job: str | None = None, by: str | None = None, attempts: int | None = None) -> bool:
+             error: str | None = None, only_job: str | None = None, by: str | None = None, attempts: int | None = None,
+             title_vi: str | None = None) -> bool:
     """Đánh dấu một mục đang/đã qua quy trình lồng tiếng (status None = xoá dấu, coi như chưa xử lý).
     only_job: chỉ ghi khi dấu hiện tại thuộc đúng tác vụ đó, để tác vụ cũ kết thúc không đè lên tác vụ mới hơn.
     by: tên quy trình theo lịch đã chạy video này (None = chạy tay; giữ nguyên khi chỉ đổi trạng thái của cùng tác vụ).
     attempts: số lần quy trình theo lịch đã thử video này (None = giữ số cũ; xoá dấu thì về 0).
+    title_vi: tên tiếng Việt của video (do bước dịch tên tạo ra) để danh sách hiện thay tên gốc; None = giữ tên cũ của cùng tác vụ.
     Dấu nằm trong chỉ mục nên còn nguyên sau khi tác vụ hết hạn; bước chạy tự động sau này chọn mục chưa có dấu."""
     if not LIBRARY_ENABLED:
         return False
@@ -1041,13 +1047,41 @@ def set_flow(item_id: str, status: str | None, job_id: str | None = None, langs:
                 by = (item.get("flow") or {}).get("by")
             if attempts is None:
                 attempts = (item.get("flow") or {}).get("attempts") or 0
+            if title_vi is None and job_id and cur_job == job_id:
+                title_vi = (item.get("flow") or {}).get("title_vi")
             item["flow"] = {
                 "status": status, "job_id": job_id, "langs": [str(l)[:12] for l in (langs or [])][:20],
                 "error": (error or "")[:300] or None, "at": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime()),
                 "by": (by or "")[:80] or None, "attempts": int(attempts or 0),
             }
+            title = " ".join(str(title_vi or "").split())[:TITLE_VI_MAX]
+            if title:
+                item["flow"]["title_vi"] = title
         _save_index(items)
     return True
+
+
+def set_flow_titles(rows: list) -> int:
+    """Bù tên tiếng Việt cho các mục đã xử lý: rows = [(mã mục, mã tác vụ, tên)]. Chỉ ghi khi dấu của mục thuộc đúng tác vụ đó và
+    chưa có tên; một lần ghi cho cả lô. Trả số mục đã cập nhật."""
+    if not LIBRARY_ENABLED or not rows:
+        return 0
+    try:
+        with _index_lock:
+            items = _load_index()
+            by_id = {i.get("id"): i for i in items}
+            n = 0
+            for item_id, job_id, title in rows:
+                f = (by_id.get(item_id) or {}).get("flow")
+                text = " ".join(str(title or "").split())[:TITLE_VI_MAX]
+                if isinstance(f, dict) and text and f.get("job_id") == job_id and not f.get("title_vi"):
+                    f["title_vi"] = text
+                    n += 1
+            if n:
+                _save_index(items)
+        return n
+    except Exception:
+        return 0                                          # chỉ là tên hiển thị, không được làm hỏng khởi động
 
 
 def tag_profile(item_id: str, profile_id: str) -> None:

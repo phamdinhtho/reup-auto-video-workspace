@@ -445,3 +445,10 @@ Người dùng bảo "đưa thanh này lên trên" (thanh `.wf-runbar`: ghi chú
 
 - **Why:** thanh chạy ở đáy bị tách khỏi dải công đoạn và phải cuộn tới; Kho có nhiều kênh (hiện 2: 31 + 30 video) nên cần lọc ra một kênh để chạy lần lượt.
 - **How to apply:** thêm một vùng lưới mới của `.wf-work` thì sửa cả 5 chỗ khai báo `grid-template-areas` (đặt `run` đầu). Đã xem trên giao diện thật (thanh dính khi cuộn, chọn kênh 小贝饿了 ra 30 video, chip khớp tổng); chưa chạy `tests/browser/run.py`, golden có thể lệch ở id `wfq-channel`.
+
+## Hộp thoại chọn video: tên tiếng Việt, ảnh lớn, xem trước (26/10/2026)
+
+Người dùng thấy ảnh đại diện (44px) quá nhỏ và muốn video đã xử lý hiện tên tiếng Việt thay tên gốc, kèm icon mở cửa sổ xem trước. Đã làm: `flow.title_vi` trong chỉ mục Kho (`kho.set_flow(..., title_vi=)`, `set_flow_titles` bù hàng loạt), lấy từ `meta.titleVi` của tác vụ lồng tiếng (`long_tieng._title_vi`, ghi ở `_sync_library_flow` khi tác vụ xong/tạm dừng; giữ khi chỉ đổi trạng thái cùng tác vụ, mất khi đổi tác vụ hoặc "Đặt lại"); lúc khởi động `reconcile_library_flow` bù tên cho mục cũ còn tác vụ (đã bù đủ 42/42 video đã xong ở máy này). Giao diện (`flow/queue.js`): dòng hiện `title_vi` (tên gốc ở tooltip, tìm kiếm cả hai), ảnh 84px là nút có biểu tượng phát, bấm mở `wfqPreview`: cửa sổ nổi chồng lên hộp chọn, mặc định phát bản đã dựng (`/render/dub?web=1`) với video đã xong, có tab "Video gốc" (`/file?web=1`), bản đã dựng chưa có thì tự rơi về video gốc.
+
+- **Why:** chữ Trung trên ảnh nhỏ khó đọc; người dùng cần nhận ra video qua tên Việt và xem nhanh mà không rời hộp chọn.
+- **How to apply:** tác vụ lồng tiếng hết hạn sau 7 ngày nên mục xử lý lâu mà chưa kịp lưu `title_vi` sẽ không bù được (vẫn hiện tên gốc). Video gốc lưu hình và tiếng riêng (Bilibili) xem ở tab "Video gốc" KHÔNG có tiếng (có ghi chú trong cửa sổ). Lần đầu xem một video HEVC phải đợi dựng bản H.264. Chưa chạy `tests/browser/run.py`. Test: `tests/test_ten_viet_kho.py`, `tests/test_chi_muc_kho.py`.
