@@ -255,18 +255,19 @@ def _split_for_translate(line: str, limit: int = 280) -> list:
 
 
 def _translate_meta(title: str, description: str, genre, note, cues: list | None = None) -> tuple:
-    """Tên (tối đa 100 ký tự) và mô tả tiếng Việt của video. Ưu tiên nhờ DeepSeek VIẾT dựa trên tên, mô tả gốc và lời thoại;
-    DeepSeek chưa bật hoặc lỗi thì dịch từng đoạn bằng bộ dịch thường (giữ xuống dòng, lỗi dịch thì giữ nguyên văn)."""
+    """(Tên tối đa 100 ký tự, mô tả, hashtag) tiếng Việt của video. Ưu tiên nhờ DeepSeek VIẾT dựa trên tên, mô tả gốc và lời thoại (hashtag
+    gợi ý trong cùng lần hỏi); DeepSeek chưa bật hoặc lỗi thì dịch từng đoạn bằng bộ dịch thường (giữ xuống dòng, lỗi dịch thì giữ nguyên
+    văn) và hashtag rỗng (lúc đăng sẽ gợi ý bù nếu thành phẩm chưa có)."""
     if chat_web.enabled():
         try:
             lines = [c[2] for c in (cues or []) if len(c) > 2][:80]
-            t, d = compose_meta(title, description, lines, genre, note)
+            t, d, tags = compose_meta(title, description, lines, genre, note)
             if t:
-                return t, d
+                return t, d, tags
         except Exception:
             pass                                    # rơi về dịch thường bên dưới
     t, d = _translate_meta_plain(title, description, genre, note)
-    return clip_text(t, META_TITLE_MAX), d
+    return clip_text(t, META_TITLE_MAX), d, []
 
 
 def _translate_meta_plain(title: str, description: str, genre, note) -> tuple:
@@ -591,6 +592,7 @@ def _build_request(item: dict, opts: WorkflowOptions, run: dict | None = None, c
     # Video tiếng Trung (hoặc không rõ nhưng đến từ nền tảng Trung Quốc): bỏ tiếng gốc, thay bằng tiếng Việt
     drop_orig = known in ("zh", "yue") if known else platform in CN_PLATFORMS
     meta_cached = False
+    hashtags = None                                          # None = chưa gợi ý (video tiếng Việt không qua bước viết tên): lúc đăng sẽ gợi ý bù
     if is_vi:
         title_vi, desc_vi = title, desc
     else:
@@ -599,10 +601,12 @@ def _build_request(item: dict, opts: WorkflowOptions, run: dict | None = None, c
         cached = lib.get_meta_vi(item["id"], mkey)           # đã dịch tên/mô tả ở lần chạy trước: dùng lại
         if cached:
             (title_vi, desc_vi), meta_cached = cached, True
+            hashtags = lib.get_meta_tags(item["id"], mkey)   # bản lưu từ trước khi có hashtag thì None
         else:
-            title_vi, desc_vi = _translate_meta(title, desc, opts.genre, opts.style_note, cues)
+            title_vi, desc_vi, hashtags = _translate_meta(title, desc, opts.genre, opts.style_note, cues)
             if title and title_vi and title_vi != title:     # dịch được thật (không rơi về nguyên văn do lỗi dịch) thì lưu
-                lib.save_meta_vi(item["id"], mkey, title_vi, desc_vi)
+                lib.save_meta_vi(item["id"], mkey, title_vi, desc_vi, hashtags or None)
+            hashtags = hashtags or None                      # rỗng = AI không trả hashtag: coi như chưa gợi ý để lúc đăng gợi ý bù
     base = lib._slug(title_vi, 120, "") or lib._slug(title, 120, "") or "video"
 
     langs = list(dict.fromkeys(opts.langs))
@@ -620,7 +624,7 @@ def _build_request(item: dict, opts: WorkflowOptions, run: dict | None = None, c
     gender, voices, gender_info = _speaker_gender(item, audio_path, cues, opts)
     cue_genders, speakers_info = _cue_genders(item, audio_path, cues, opts)
     info = {"det": det, "dropOrig": drop_orig, "isVi": is_vi, "platform": platform, "title": title, "titleVi": title_vi,
-            "descOrig": desc, "descVi": desc_vi, "base": base, "url": url, "libId": item["id"], "libSplit": split,
+            "descOrig": desc, "descVi": desc_vi, "hashtags": hashtags, "base": base, "url": url, "libId": item["id"], "libSplit": split,
             "defLang": def_lang, "hardSubs": hard_subs, "hardSubLang": hard_sub_lang,
             "coverSubs": bool(cover), "coverAuto": cover_auto, "cutOutro": round(float(item.get("duration") or 0) - cut_end, 2) if cut_end else None, "metaCached": meta_cached, "gender": gender_info, "speakers": speakers_info}
     v = EditSource(kind="library", ref=item["id"])
@@ -896,7 +900,8 @@ def _save_product(job: dict, item: dict, workflow: str, st: dict, opts: Workflow
             first = next((files[k] for k in [f"srt-{l}" for l in opts.langs] if files.get(k)), None)
             srt = Path(first[0]) if first and Path(first[0]).is_file() else None
         out = lib.add_product(Path(pick[0]), title, workflow, item["id"], item.get("duration"), job["id"], srt=srt,
-                              description=meta.get("descVi") or item.get("description") or "")   # mô tả đã dịch: Studio dùng làm caption
+                              description=meta.get("descVi") or item.get("description") or "",   # mô tả đã dịch: Studio dùng làm caption
+                              hashtags=meta.get("hashtags"))                                     # AI gợi ý ở bước viết tên/mô tả, gắn vào mô tả khi đăng
         st["product_id"] = out["id"]
         if opts:
             _make_thumb_vi(item["id"], opts, st)

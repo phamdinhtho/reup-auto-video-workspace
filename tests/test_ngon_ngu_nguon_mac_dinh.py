@@ -19,7 +19,7 @@ def build(platform, opts=None, cues=None, cues_lang=None, cues_by=None, guess=No
          mock.patch.object(quy_trinh, "_stt_ready", return_value=False), \
          mock.patch.object(quy_trinh.chat_web, "enabled", return_value=guess is not None), \
          mock.patch.object(quy_trinh, "guess_language", return_value=guess) as g, \
-         mock.patch.object(quy_trinh, "_translate_meta", return_value=("Tiêu đề", "Mô tả")):
+         mock.patch.object(quy_trinh, "_translate_meta", return_value=("Tiêu đề", "Mô tả", [])):
         req, info = quy_trinh._build_request(item, opts, cues=cues, cues_lang=cues_lang, cues_by=cues_by)
     return req, info, g
 
@@ -74,7 +74,7 @@ class HardSubParamTest(unittest.TestCase):
         with mock.patch.object(quy_trinh.lib, "source_path", return_value=("/x/a.mp4", "mp4")), \
              mock.patch.object(quy_trinh.lib, "get_cues", return_value=None), \
              mock.patch.object(quy_trinh, "_stt_ready", return_value=False), \
-             mock.patch.object(quy_trinh, "_translate_meta", return_value=("Tiêu đề", "Mô tả")):
+             mock.patch.object(quy_trinh, "_translate_meta", return_value=("Tiêu đề", "Mô tả", [])):
             return quy_trinh._build_request(item, WorkflowOptions(langs=["vi"]), cues=CUES, cues_lang="zh", cues_by="asr")[1]
 
     def test_video_without_param_has_no_hard_subs(self):

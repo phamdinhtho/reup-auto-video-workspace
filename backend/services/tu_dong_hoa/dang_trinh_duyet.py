@@ -30,7 +30,7 @@ from urllib.parse import parse_qs, urlparse
 from fastapi import HTTPException
 
 from backend.cau_hinh import THU_MUC_DU_LIEU
-from backend.services.ai import chat_web
+from backend.services.ai import chat_web, dich
 from backend.services.he_thong.luu_tru import doc_json, ghi_json, tao_ma_moi
 from backend.services.kho_video import kho as lib
 from backend.services.tai_ve import trinh_duyet_bilibili
@@ -613,7 +613,7 @@ def _dang_youtube(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: str, h
     buoc("Đang điền tiêu đề và mô tả...")
     cs.nhap("#title-textarea #textbox", tieu_de[:TIEU_DE_TOI_DA], "tiêu đề")
     if mo_ta:
-        cs.nhap("#description-textarea #textbox", mo_ta[:MO_TA_TOI_DA], "mô tả")
+        cs.nhap("#description-textarea #textbox", _cat(mo_ta, MO_TA_TOI_DA), "mô tả")
     cs.bam("[name='VIDEO_MADE_FOR_KIDS_NOT_MFK']", "lựa chọn \"Không, video này không dành cho trẻ em\"")
     # Bấm Tiếp qua các bước (chi tiết, thành phần, kiểm tra) tới bước Chế độ hiển thị
     chon = f"tp-yt-paper-radio-button[name='{hien_thi}']"
@@ -679,7 +679,7 @@ def _dang_facebook(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: str, 
         cs.dat_tep_khi_bam(them_video, tep, "nút Thêm video")
     else:
         cs.dat_tep("input[type=file]", tep, "ô chọn tệp của Facebook")
-    chu = "\n\n".join(x for x in (tieu_de, mo_ta) if x)[:FB_MO_TA_TOI_DA]
+    chu = _cat("\n\n".join(x for x in (tieu_de, mo_ta) if x), FB_MO_TA_TOI_DA)
     da_dien = not chu
     da_bam_cuoi = False
     han = time.time() + TAI_LEN_TOI_DA
@@ -745,7 +745,7 @@ def _dang_tiktok(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: str, hi
     cs.cho(TT_JS_NUT_DANG_SAN_SANG, TAI_LEN_TOI_DA, "TikTok tải xong video và bật nút Đăng")
     # Điền mô tả SAU khi tải xong và đọc lại: lần đăng thật đầu tiên (27/10/2026) điền sớm thì TikTok ghi đè (tự điền tên file) làm mất dòng tiêu đề
     buoc("Đang điền mô tả...")
-    chu = "\n".join(x for x in (tieu_de, mo_ta) if x)[:TT_MO_TA_TOI_DA]
+    chu = _cat("\n".join(x for x in (tieu_de, mo_ta) if x), TT_MO_TA_TOI_DA)
     for _ in range(3):
         cs.nhap(".public-DraftEditor-content", chu, "ô mô tả")
         time.sleep(1.5)
@@ -776,6 +776,42 @@ _DANG = {"youtube": _dang_youtube, "facebook": _dang_facebook, "tiktok": _dang_t
 
 
 # ---------------------------------------------------------------- nội dung và dấu đăng
+def _cat(chu: str, gioi_han: int) -> str:
+    """Cắt `chu` về `gioi_han` ký tự nhưng GIỮ đoạn hashtag ở cuối (đoạn cuối chỉ gồm các từ bắt đầu bằng #): cắt phần mô tả trước."""
+    if len(chu) <= gioi_han:
+        return chu
+    phan = chu.rsplit("\n\n", 1)
+    if len(phan) == 2 and phan[1].split() and all(w.startswith("#") for w in phan[1].split()):
+        con = gioi_han - len(phan[1]) - 2
+        if con > 0:
+            return phan[0][:con].rstrip() + "\n\n" + phan[1]
+    return chu[:gioi_han]
+
+
+def _voi_hashtag(mo_ta: str, tags: list) -> str:
+    """Mô tả kèm hashtag ở đoạn cuối (`#a #b`); không có hashtag thì giữ nguyên."""
+    dong = " ".join("#" + t for t in tags)
+    return f"{mo_ta}\n\n{dong}".strip() if dong else mo_ta
+
+
+def _hashtag_cua(muc: dict, tieu_de: str, mo_ta: str, buoc=None) -> list:
+    """Hashtag của thành phẩm: lấy bản AI đã gợi ý ở bước viết tên/mô tả; chưa có (video làm trước khi có tính năng, hoặc video tiếng Việt)
+    thì nhờ AI gợi ý ngay và lưu lại. AI chưa bật hoặc lỗi thì không có hashtag (không chặn việc đăng)."""
+    tags = muc.get("hashtags")
+    if isinstance(tags, list):
+        return dich.clean_hashtags(tags)
+    if not chat_web.enabled():
+        return []
+    if buoc:
+        buoc("Đang gợi ý hashtag bằng AI...")
+    try:
+        tags = dich.suggest_hashtags(tieu_de, mo_ta)
+    except Exception:
+        return []
+    lib.set_hashtags(muc["id"], tags)
+    return tags
+
+
 def _noi_dung(muc: dict) -> tuple:
     """(tiêu đề, mô tả) của thành phẩm; mô tả ưu tiên bản đã dịch của thành phẩm, không có thì của video gốc."""
     goc = (muc.get("product") or {}).get("source_id")
@@ -839,6 +875,7 @@ def _chay_viec(job: dict) -> None:
         if not tep.is_file():
             raise DangLoi("Không còn file video trong Kho.")
         tieu_de, mo_ta = _noi_dung(muc)
+        mo_ta = _voi_hashtag(mo_ta, _hashtag_cua(muc, tieu_de, mo_ta, lambda s: v.update(buoc=s)))
         hien_thi = HIEN_THI.get(HIEN_THI_MAC_DINH, "PUBLIC")
         with _khoa_trinh_duyet[nt]:
             _can_dang_nhap(nt)

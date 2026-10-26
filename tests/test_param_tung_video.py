@@ -86,7 +86,7 @@ class BuildRequestTest(unittest.TestCase):
         with mock.patch.object(quy_trinh.lib, "source_path", return_value=("/x/a.mp4", "mp4")), \
              mock.patch.object(quy_trinh.lib, "get_cues", return_value=None), \
              mock.patch.object(quy_trinh, "_stt_ready", return_value=False), \
-             mock.patch.object(quy_trinh, "_translate_meta", return_value=("Tiêu đề", "Mô tả")):
+             mock.patch.object(quy_trinh, "_translate_meta", return_value=("Tiêu đề", "Mô tả", [])):
             return quy_trinh._build_request(item, o, cues=CUES, cues_lang="zh", cues_by="asr")
 
     def test_request_uses_the_video_param_not_the_form(self):

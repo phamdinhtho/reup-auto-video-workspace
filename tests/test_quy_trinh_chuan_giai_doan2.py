@@ -209,7 +209,7 @@ class BuildRequestTranscriptTest(unittest.TestCase):
         with mock.patch.object(quy_trinh.lib, "source_path", return_value=("/x/a.mp4", "mp4")), \
              mock.patch.object(quy_trinh.lib, "get_cues", return_value=saved), \
              mock.patch.object(quy_trinh, "_stt_ready", return_value=True), \
-             mock.patch.object(quy_trinh, "_translate_meta", return_value=("Tiêu đề", "Mô tả")), \
+             mock.patch.object(quy_trinh, "_translate_meta", return_value=("Tiêu đề", "Mô tả", [])), \
              mock.patch.object(quy_trinh, "_transcribe_item", return_value=asr or (None, None)) as tr, \
              mock.patch.object(quy_trinh, "_detect_language", side_effect=AssertionError("không được nhận ngôn ngữ riêng")):
             req, info = quy_trinh._build_request(dict(self.ITEM), opts, run)

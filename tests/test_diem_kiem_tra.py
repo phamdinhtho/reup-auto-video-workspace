@@ -78,27 +78,27 @@ class MetaViTest(Base):
         return info, tm
 
     def test_translated_title_is_saved_and_reused(self):
-        info, tm = self._build(("Tiêu đề", "Mô tả"))
+        info, tm = self._build(("Tiêu đề", "Mô tả", []))
         tm.assert_called_once()
         self.assertFalse(info["metaCached"])
-        info, tm = self._build(("KHÁC", "KHÁC"))                   # lần chạy lại: dùng bản đã lưu, không dịch lại
+        info, tm = self._build(("KHÁC", "KHÁC", []))                   # lần chạy lại: dùng bản đã lưu, không dịch lại
         tm.assert_not_called()
         self.assertTrue(info["metaCached"])
         self.assertEqual(info["titleVi"], "Tiêu đề")
 
     def test_failed_translation_is_not_cached(self):
-        info, tm = self._build(("标题", "说明"))                     # dịch lỗi nên rơi về nguyên văn: không lưu
+        info, tm = self._build(("标题", "说明", []))                     # dịch lỗi nên rơi về nguyên văn: không lưu
         self.assertFalse(info["metaCached"])
-        info, tm = self._build(("Tiêu đề", "Mô tả"))
+        info, tm = self._build(("Tiêu đề", "Mô tả", []))
         tm.assert_called_once()                                    # lần sau vẫn dịch lại
         self.assertEqual(info["titleVi"], "Tiêu đề")
 
     def test_changing_the_style_note_invalidates_the_saved_translation(self):
-        self._build(("Tiêu đề", "Mô tả"))
+        self._build(("Tiêu đề", "Mô tả", []))
         opts = WorkflowOptions(langs=["vi"], style_note="giọng vui")
         with mock.patch.object(quy_trinh.lib, "source_path", return_value=("/x/a.mp4", "mp4")), \
              mock.patch.object(quy_trinh, "_stt_ready", return_value=False), \
-             mock.patch.object(quy_trinh, "_translate_meta", return_value=("Mới", "Mới")) as tm:
+             mock.patch.object(quy_trinh, "_translate_meta", return_value=("Mới", "Mới", [])) as tm:
             _, info = quy_trinh._build_request(lib.get_item("a1"), opts, cues=CUES, cues_lang="zh", cues_by="asr")
         tm.assert_called_once()
         self.assertEqual(info["titleVi"], "Mới")

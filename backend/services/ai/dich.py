@@ -641,6 +641,32 @@ def shorten_texts(items: list, target: str) -> list:
 
 META_TITLE_MAX = 100      # tên video tiếng Việt tối đa (ký tự, tính cả dấu cách)
 META_DESC_MAX = 1500
+HASHTAG_MAX = 8           # số hashtag giữ lại cho mỗi video
+HASHTAG_LEN = 30          # độ dài tối đa một hashtag (không tính dấu #)
+
+
+def clean_hashtags(raw, limit: int = HASHTAG_MAX) -> list:
+    """Hashtag sạch từ câu trả lời của AI (danh sách hoặc chuỗi): bỏ dấu #, khoảng trắng và ký tự lạ (giữ chữ có dấu, số, gạch dưới),
+    bỏ trùng không phân biệt hoa thường, bỏ thẻ chỉ gồm số, mỗi thẻ tối đa HASHTAG_LEN ký tự, tối đa `limit` thẻ. Trả danh sách KHÔNG có dấu #."""
+    if isinstance(raw, str):
+        raw = re.split(r"[\s,;]+", raw)
+    out, seen = [], set()
+    for x in raw if isinstance(raw, (list, tuple)) else []:
+        t = re.sub(r"[^\w]", "", str(x).lstrip("#"))[:HASHTAG_LEN]
+        if not t or t.isdigit() or t.lower() in seen:
+            continue
+        seen.add(t.lower())
+        out.append(t)
+        if len(out) >= limit:
+            break
+    return out
+
+
+_HASHTAG_GUIDE = (
+    "hashtags: 5 to 8 short Vietnamese social-media hashtags for this video, WITHOUT the # sign and WITHOUT spaces (join the words "
+    "of a tag together in lowercase without accents or with them, for example pokemon, charmander, comhop), mostly specific to the "
+    "topic, characters and genre of the video, plus 1 or 2 broad reach tags such as xuhuong. No channel names, no brand spam."
+)
 
 
 def clip_text(text: str, limit: int, keep_lines: bool = False) -> str:
@@ -655,8 +681,9 @@ def clip_text(text: str, limit: int, keep_lines: bool = False) -> str:
 
 
 def compose_meta(title: str, description: str, lines: list, genre=None, note=None) -> tuple:
-    """DeepSeek viết MỘT tên tiếng Việt (tối đa META_TITLE_MAX ký tự) và MỘT mô tả cho video, dựa trên tên gốc, mô tả gốc và
-    lời thoại. Trả (tên, mô tả). Chưa bật DeepSeek thì ném RuntimeError; lỗi trang chat là WebChatError."""
+    """DeepSeek viết MỘT tên tiếng Việt (tối đa META_TITLE_MAX ký tự), MỘT mô tả và các hashtag gợi ý cho video, dựa trên tên gốc, mô
+    tả gốc và lời thoại (một lần hỏi cho cả ba). Trả (tên, mô tả, hashtag không có dấu #; rỗng nếu AI không trả). Chưa bật DeepSeek thì
+    ném RuntimeError; lỗi trang chat là WebChatError."""
     if not chat_web.enabled():
         raise RuntimeError("Chưa bật DeepSeek (trang AI dịch) để viết tên và mô tả.")
     transcript = " ".join(str(x).strip() for x in lines if str(x).strip())[:1800]
@@ -671,20 +698,42 @@ def compose_meta(title: str, description: str, lines: list, genre=None, note=Non
         "TRANSCRIPT in the JSON below, write ONE catchy Vietnamese title of AT MOST 100 characters (count spaces) and ONE Vietnamese "
         "description of 2 to 5 short natural sentences that says what the video is about. Use everyday modern Vietnamese, do not "
         "translate word for word, do not copy channel names, watermarks or hashtags, do not invent facts that are not in the input."
-        + style + " Reply with a JSON array of exactly two strings: [title, description]."
+        + style + " Also suggest " + _HASHTAG_GUIDE
+        + " Reply with a JSON array of exactly three items: [title, description, hashtags] where title and description are strings "
+        "and hashtags is an array of strings."
     )
     payload = json.dumps({"original_title": title or "", "original_description": (description or "")[:1200], "transcript": transcript},
                          ensure_ascii=False)
 
+    def hop_le(arr) -> bool:
+        # hai mục đầu là chuỗi; mục thứ ba (hashtag) là danh sách hoặc chuỗi, có thể thiếu (AI quên) mà tên và mô tả vẫn dùng được
+        return bool(arr) and len(arr) in (2, 3) and isinstance(arr[0], str) and isinstance(arr[1], str) and (len(arr) == 2 or isinstance(arr[2], (list, str)))
+
     def done(answer: str) -> bool:
-        arr = chat_web.extract_json_array(answer)
-        return arr is not None and len(arr) == 2 and all(isinstance(x, str) for x in arr)
+        return hop_le(chat_web.extract_json_array(answer))
 
     answer = chat_web.ask(instruction + WEB_FORMAT_NOTE + "\n\n" + payload, done)
     arr = chat_web.extract_json_array(answer)
-    if not (arr and len(arr) == 2):
+    if not hop_le(arr):
         raise chat_web.WebChatError("Trang chat trả về tên và mô tả sai định dạng.")
-    return clip_text(arr[0], META_TITLE_MAX), clip_text(arr[1], META_DESC_MAX, keep_lines=True)
+    return clip_text(arr[0], META_TITLE_MAX), clip_text(arr[1], META_DESC_MAX, keep_lines=True), clean_hashtags(arr[2] if len(arr) == 3 else [])
+
+
+def suggest_hashtags(title: str, description: str = "") -> list:
+    """Chỉ gợi ý hashtag (không dịch) cho video đã có tên và mô tả tiếng Việt, dùng khi thành phẩm chưa có hashtag (video làm trước khi có
+    tính năng này, hoặc video tiếng Việt không qua bước viết tên). Trả danh sách không có dấu #. Chưa bật DeepSeek thì trả rỗng; lỗi trang chat
+    là WebChatError."""
+    if not chat_web.enabled():
+        return []
+    payload = json.dumps({"title": title or "", "description": (description or "")[:1000]}, ensure_ascii=False)
+    instruction = ("You suggest " + _HASHTAG_GUIDE + " Use the title and description in the JSON below. Reply with a JSON array of strings only.")
+
+    def done(answer: str) -> bool:
+        arr = chat_web.extract_json_array(answer)
+        return arr is not None and bool(arr) and all(isinstance(x, str) for x in arr)
+
+    answer = chat_web.ask(instruction + WEB_FORMAT_NOTE + "\n\n" + payload, done, timeout=120)
+    return clean_hashtags(chat_web.extract_json_array(answer) or [])
 
 
 GUESS_CODES = ("vi", "zh", "en", "ja", "ko", "th", "id", "fr", "de", "es", "pt", "ru", "it", "ar", "hi", "tr", "ms")

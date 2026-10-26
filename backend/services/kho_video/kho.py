@@ -447,7 +447,29 @@ def get_meta_vi(item_id: str, key: str) -> tuple | None:
     return None
 
 
-def save_meta_vi(item_id: str, key: str, title: str, desc: str) -> bool:
+def get_meta_tags(item_id: str, key: str) -> list | None:
+    """Hashtag đã gợi ý cùng lúc với tên/mô tả (cùng `key`); None nếu chưa có (bản lưu từ trước khi có hashtag) để người gọi tự gợi ý khi cần."""
+    mv = (get_item(item_id) or {}).get("meta_vi")
+    if isinstance(mv, dict) and mv.get("key") == key and isinstance(mv.get("tags"), list):
+        return [str(t) for t in mv["tags"]]
+    return None
+
+
+def set_hashtags(item_id: str, tags: list) -> bool:
+    """Ghi hashtag cho một mục (thành phẩm). Danh sách rỗng nghĩa là đã gợi ý mà không có gì (khác None = chưa từng gợi ý)."""
+    if not LIBRARY_ENABLED:
+        return False
+    with _index_lock:
+        items = _load_index()
+        item = next((i for i in items if i.get("id") == item_id), None)
+        if not item:
+            return False
+        item["hashtags"] = [str(t)[:40] for t in tags][:12]
+        _save_index(items)
+        return True
+
+
+def save_meta_vi(item_id: str, key: str, title: str, desc: str, tags: list | None = None) -> bool:
     if not LIBRARY_ENABLED:
         return False
     with _index_lock:
@@ -456,6 +478,8 @@ def save_meta_vi(item_id: str, key: str, title: str, desc: str) -> bool:
         if not item:
             return False
         item["meta_vi"] = {"key": key, "title": title, "desc": desc}
+        if tags is not None:
+            item["meta_vi"]["tags"] = [str(t)[:40] for t in tags][:12]
         _save_index(items)
         return True
 
@@ -1111,7 +1135,7 @@ COMPLETED_GROUP = "Hoàn thành"  # bỏ qua quy trình gửi Studio; ẩn ở t
 
 
 def add_product(src: Path, title: str, workflow: str, source_id: str, duration: float | None = None, job_id: str | None = None,
-                srt: Path | None = None, description: str = "") -> dict:
+                srt: Path | None = None, description: str = "", hashtags: list | None = None) -> dict:
     """Lưu video thành phẩm của một quy trình vào Kho (ClipNest / Thành phẩm: <tên quy trình>). Mục mang dấu `flow` đã xong
     và `product` nên không bao giờ bị quy trình nào lấy xử lý lại."""
     require_library()
@@ -1147,6 +1171,8 @@ def add_product(src: Path, title: str, workflow: str, source_id: str, duration: 
         "flow": {"status": "done", "job_id": job_id, "langs": [], "error": None, "at": now, "by": workflow[:80], "attempts": 1},
         "product": {"workflow": workflow[:80], "source_id": source_id},
     }
+    if hashtags is not None:                              # AI gợi ý cùng bước viết tên/mô tả; chưa có thì để trống, lúc đăng sẽ gợi ý bù
+        item["hashtags"] = [str(t)[:40] for t in hashtags][:12]
     with _index_lock:
         items = _load_index()
         items.append(item)

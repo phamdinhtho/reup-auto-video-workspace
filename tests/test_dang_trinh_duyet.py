@@ -309,6 +309,46 @@ class DangYoutubeTest(unittest.TestCase):
         self.assertIn("Đăng nhập lại", str(cm.exception))
 
 
+class HashtagTest(unittest.TestCase):
+    def test_voi_hashtag_noi_o_doan_cuoi(self):
+        self.assertEqual(dang._voi_hashtag("Mô tả", ["pokemon", "xuhuong"]), "Mô tả\n\n#pokemon #xuhuong")
+        self.assertEqual(dang._voi_hashtag("Mô tả", []), "Mô tả")
+        self.assertEqual(dang._voi_hashtag("", ["a"]), "#a")
+
+    def test_cat_giu_hashtag_khi_mo_ta_qua_dai(self):
+        chu = "m" * 500 + "\n\n#pokemon #xuhuong"
+        out = dang._cat(chu, 100)
+        self.assertEqual(len(out), 100)
+        self.assertTrue(out.endswith("\n\n#pokemon #xuhuong"))                 # cắt phần mô tả, không cắt hashtag
+        self.assertEqual(dang._cat("ngắn\n\n#a", 100), "ngắn\n\n#a")
+        self.assertEqual(dang._cat("x" * 300, 100), "x" * 100)                 # không có hashtag: cắt như cũ
+        self.assertEqual(dang._cat("mô tả dài\n\nhết, không phải hashtag " * 20, 50), (("mô tả dài\n\nhết, không phải hashtag " * 20)[:50]))
+
+    def test_dung_hashtag_ai_da_goi_y_o_buoc_viet_ten(self):
+        with mock.patch.object(dang.dich, "suggest_hashtags", side_effect=AssertionError("không được gọi lại")):
+            self.assertEqual(dang._hashtag_cua({"id": "m1", "hashtags": ["pokemon", "#xuhuong"]}, "T", "D"), ["pokemon", "xuhuong"])
+            self.assertEqual(dang._hashtag_cua({"id": "m1", "hashtags": []}, "T", "D"), [])          # đã gợi ý mà rỗng: không hỏi lại
+
+    def test_chua_co_hashtag_thi_goi_y_bu_va_luu_lai(self):
+        da_luu = {}
+        buoc = []
+        with mock.patch.object(dang.chat_web, "enabled", return_value=True), \
+                mock.patch.object(dang.dich, "suggest_hashtags", return_value=["pokemon", "charmander"]) as sg, \
+                mock.patch.object(dang.lib, "set_hashtags", side_effect=lambda i, t: da_luu.update({i: t})):
+            self.assertEqual(dang._hashtag_cua({"id": "m1"}, "Tên", "Mô tả", buoc.append), ["pokemon", "charmander"])
+        self.assertEqual(da_luu, {"m1": ["pokemon", "charmander"]})
+        self.assertIn("hashtag", buoc[0])
+        self.assertEqual(sg.call_args.args, ("Tên", "Mô tả"))
+
+    def test_ai_tat_hoac_loi_thi_khong_co_hashtag_va_khong_chan_viec_dang(self):
+        with mock.patch.object(dang.chat_web, "enabled", return_value=False):
+            self.assertEqual(dang._hashtag_cua({"id": "m1"}, "T", "D"), [])
+        with mock.patch.object(dang.chat_web, "enabled", return_value=True), \
+                mock.patch.object(dang.dich, "suggest_hashtags", side_effect=RuntimeError("DeepSeek lỗi")), \
+                mock.patch.object(dang.lib, "set_hashtags", side_effect=AssertionError("lỗi thì không lưu")):
+            self.assertEqual(dang._hashtag_cua({"id": "m1"}, "T", "D"), [])
+
+
 class CuaSoTt:
     """Thay `_CuaSo` cho TikTok Studio. `hop_thoai`: sau khi bấm Đăng hiện hộp thoại hỏi "Đăng ngay" (TikTok chưa kiểm tra xong)."""
 
@@ -516,7 +556,8 @@ class HangDoiTest(unittest.TestCase):
 
     def setUp(self):
         self.dau = {}                         # dấu publish cuối cùng ghi vào Kho
-        self.item = {"id": "m1", "title": "Tên <b>Việt</b>", "description": "Mô tả", "publish": None}
+        # hashtags rỗng = AI đã gợi ý mà không có gì: bộ đăng không gợi ý bù, nên test không gọi AI thật (không mở cửa sổ DeepSeek)
+        self.item = {"id": "m1", "title": "Tên <b>Việt</b>", "description": "Mô tả", "publish": None, "hashtags": []}
         self.dich = {"id": "0123456789ab", "nen_tang": "youtube", "ten": "Kênh", "url": LINK}
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)

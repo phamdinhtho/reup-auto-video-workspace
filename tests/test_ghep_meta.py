@@ -33,12 +33,35 @@ class ComposeTest(unittest.TestCase):
         answer = '```json\n[%s, "Mô tả ngắn."]\n```' % ('"' + long_title.strip() + '"')
         with mock.patch.object(dich.chat_web, "enabled", return_value=True), \
              mock.patch.object(dich.chat_web, "ask", return_value=answer) as ask:
-            title, desc = dich.compose_meta("标题", "说明", ["大家好", "今天吃自助"], genre="vlog", note="giọng vui")
+            title, desc, tags = dich.compose_meta("标题", "说明", ["大家好", "今天吃自助"], genre="vlog", note="giọng vui")
         self.assertLessEqual(len(title), dich.META_TITLE_MAX)
         self.assertEqual(desc, "Mô tả ngắn.")
+        self.assertEqual(tags, [])                       # AI không trả hashtag (mảng 2 mục): tên và mô tả vẫn dùng được
         prompt = ask.call_args.args[0]
-        for needle in ("标题", "说明", "大家好", "AT MOST 100 characters", "vlog", "giọng vui"):
+        for needle in ("标题", "说明", "大家好", "AT MOST 100 characters", "vlog", "giọng vui", "hashtags"):
             self.assertIn(needle, prompt)
+
+    def test_hashtags_come_back_in_the_same_answer_and_are_cleaned(self):
+        answer = '["Tên", "Mô tả.", ["#Pokemon", "char mander", "pokemon", "123", "cơm_hộp!", "", "#xuhuong"]]'
+        with mock.patch.object(dich.chat_web, "enabled", return_value=True), \
+             mock.patch.object(dich.chat_web, "ask", return_value=answer):
+            _, _, tags = dich.compose_meta("a", "b", ["c"])
+        self.assertEqual(tags, ["Pokemon", "charmander", "cơm_hộp", "xuhuong"])       # bỏ #, khoảng trắng, ký tự lạ, trùng, thẻ chỉ có số
+
+    def test_hashtags_are_limited_in_count_and_length(self):
+        tags = dich.clean_hashtags([f"tag{i}" for i in range(20)] + ["x" * 80])
+        self.assertEqual(len(tags), dich.HASHTAG_MAX)
+        self.assertTrue(all(len(t) <= dich.HASHTAG_LEN for t in dich.clean_hashtags(["x" * 80])))
+        self.assertEqual(dich.clean_hashtags("a, b;c  #d"), ["a", "b", "c", "d"])
+        self.assertEqual(dich.clean_hashtags(None), [])
+
+    def test_suggest_hashtags_alone(self):
+        with mock.patch.object(dich.chat_web, "enabled", return_value=True), \
+             mock.patch.object(dich.chat_web, "ask", return_value='["pokemon", "#charmander"]') as ask:
+            self.assertEqual(dich.suggest_hashtags("Tên", "Mô tả"), ["pokemon", "charmander"])
+        self.assertIn("Tên", ask.call_args.args[0])
+        with mock.patch.object(dich.chat_web, "enabled", return_value=False):
+            self.assertEqual(dich.suggest_hashtags("Tên"), [])
 
     def test_wrong_shape_is_an_error(self):
         with mock.patch.object(dich.chat_web, "enabled", return_value=True), \
@@ -50,24 +73,24 @@ class ComposeTest(unittest.TestCase):
 class WorkflowMetaTest(unittest.TestCase):
     def test_uses_deepseek_when_enabled(self):
         with mock.patch.object(quy_trinh.chat_web, "enabled", return_value=True), \
-             mock.patch.object(quy_trinh, "compose_meta", return_value=("Tên mới", "Mô tả mới")) as cm, \
+             mock.patch.object(quy_trinh, "compose_meta", return_value=("Tên mới", "Mô tả mới", ["pokemon"])) as cm, \
              mock.patch.object(quy_trinh, "_translate_meta_plain", side_effect=AssertionError("không được dịch thường")):
-            self.assertEqual(quy_trinh._translate_meta("标题", "说明", None, None, CUES), ("Tên mới", "Mô tả mới"))
+            self.assertEqual(quy_trinh._translate_meta("标题", "说明", None, None, CUES), ("Tên mới", "Mô tả mới", ["pokemon"]))
         self.assertEqual(cm.call_args.args[2], ["大家好", "今天吃自助"])          # lời thoại được đưa vào để viết mô tả
 
     def test_falls_back_to_plain_translation_and_still_caps_the_title(self):
         with mock.patch.object(quy_trinh.chat_web, "enabled", return_value=True), \
              mock.patch.object(quy_trinh, "compose_meta", side_effect=RuntimeError("DeepSeek lỗi")), \
              mock.patch.object(quy_trinh, "_translate_meta_plain", return_value=("Tên dịch " * 30, "Mô tả dịch")):
-            t, d = quy_trinh._translate_meta("标题", "说明", None, None, CUES)
+            t, d, tags = quy_trinh._translate_meta("标题", "说明", None, None, CUES)
         self.assertLessEqual(len(t), 100)
-        self.assertEqual(d, "Mô tả dịch")
+        self.assertEqual((d, tags), ("Mô tả dịch", []))      # dịch thường không có hashtag: lúc đăng sẽ gợi ý bù
 
     def test_without_deepseek_goes_straight_to_plain_translation(self):
         with mock.patch.object(quy_trinh.chat_web, "enabled", return_value=False), \
              mock.patch.object(quy_trinh, "compose_meta", side_effect=AssertionError("không được gọi")), \
              mock.patch.object(quy_trinh, "_translate_meta_plain", return_value=("Tên", "Mô tả")):
-            self.assertEqual(quy_trinh._translate_meta("标题", "说明", None, None), ("Tên", "Mô tả"))
+            self.assertEqual(quy_trinh._translate_meta("标题", "说明", None, None), ("Tên", "Mô tả", []))
 
 
 if __name__ == "__main__":
