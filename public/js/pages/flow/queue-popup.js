@@ -12,7 +12,7 @@
   const label = document.createElement("span");
   label.className = "wfq-open-t";
   trigger.append(iconEl("ui-archive"), label);
-  // Đặt ngay cạnh nút Chạy trên thanh chạy dính đáy: chọn video và chạy cùng một chỗ, luôn thấy khi cuộn
+  // Đặt ngay cạnh nút Chạy trên thanh chạy dính ở đầu trang: chọn video và chạy cùng một chỗ, luôn thấy khi cuộn
   const runBtns = document.querySelector(".wf-runbar-btns");
   if (runBtns) runBtns.prepend(trigger); else panel.before(trigger);
 

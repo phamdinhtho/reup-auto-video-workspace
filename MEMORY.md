@@ -438,3 +438,10 @@ Người dùng muốn một nút icon ở video trong Kho mở thẳng kết qu�
 
 - **Why:** muốn xem lại kết quả một video từ Kho mà không phải vào tab Quy trình rồi mở hộp thoại chọn video.
 - **How to apply:** tác vụ lồng tiếng tự hết hạn sau 7 ngày (`DUB_JOB_TTL`) nên video cũ bấm vào sẽ nhận toast "đã bị xoá hoặc hết hạn" dù dấu `flow` ở Kho vẫn còn. Đã bấm thử trên giao diện thật (video đầu tiên mở đúng kết quả); chưa chạy `tests/browser/run.py` nên golden có thể lệch ở nút mới.
+
+## Tab Quy trình: thanh chạy dính ở ĐẦU và lọc theo kênh trong hộp thoại chọn video (26/10/2026)
+
+Người dùng bảo "đưa thanh này lên trên" (thanh `.wf-runbar`: ghi chú, nút "Chọn video từ Kho", "Chạy quy trình") và "phân loại thêm theo kênh nào". Đã làm: `.wf-runbar` dính ở trên (`top: calc(var(--topbar-h) + 10px)`, ngay dưới thanh trên cùng) và vùng lưới `run` đứng đầu mọi `grid-template-areas` của `.wf-work` (cả các luật `!important` ở cuối `styles.css` và luật màn hẹp); màn ≤ 820px vẫn `position: static`. Hộp thoại chọn video có ô `#wfq-channel`: mỗi kênh (khoá = nền tảng + tên kênh) kèm số video theo nhóm trạng thái đang chọn, sắp nhiều video trước, ẩn khi chỉ có một kênh; các chip trạng thái đếm theo kênh đã chọn; "Chọn tất cả đang hiện" cũng theo kênh.
+
+- **Why:** thanh chạy ở đáy bị tách khỏi dải công đoạn và phải cuộn tới; Kho có nhiều kênh (hiện 2: 31 + 30 video) nên cần lọc ra một kênh để chạy lần lượt.
+- **How to apply:** thêm một vùng lưới mới của `.wf-work` thì sửa cả 5 chỗ khai báo `grid-template-areas` (đặt `run` đầu). Đã xem trên giao diện thật (thanh dính khi cuộn, chọn kênh 小贝饿了 ra 30 video, chip khớp tổng); chưa chạy `tests/browser/run.py`, golden có thể lệch ở id `wfq-channel`.

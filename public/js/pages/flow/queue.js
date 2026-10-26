@@ -5,7 +5,7 @@
 // focus: mã mục vừa chạy hoặc vừa mở lại (dải công đoạn theo dõi nó khi không có video đang chạy hay đã tick)
 // completed: mã video gốc mà MỌI thành phẩm đều đã được "Đánh dấu hoàn thành" ở Kho (tab Thành phẩm); dấu đó nằm trên thành phẩm nên
 // phải nối ngược về video gốc qua `source_id`.
-const wfq = { items: [], selected: new Set(), filter: "all", sig: "", timer: null, run: new Map(), focus: "", completed: new Set() };
+const wfq = { items: [], selected: new Set(), filter: "all", sig: "", timer: null, run: new Map(), focus: "", completed: new Set(), channel: "" };
 
 const WFQ_LABELS = { none: "Chưa xử lý", running: "Đang chạy", paused: "Tạm dừng", done: "Đã xong", completed: "Hoàn thành", error: "Lỗi" };
 // Nhóm lọc: "đang trong quy trình" gồm cả video tạm dừng (chạy tiếp được)
@@ -22,6 +22,10 @@ const wfqState = (i) => {
   const s = (i.flow && i.flow.status) || "none";
   return s === "done" && wfq.completed.has(i.id) ? "completed" : s;
 };
+// Phân loại theo kênh: khoá = nền tảng + tên kênh (hai nền tảng có thể trùng tên kênh)
+const wfqChannelOf = (i) => i.channel || "(Không rõ kênh)";
+const wfqChannelKey = (i) => `${i.platform || ""}|${wfqChannelOf(i)}`;
+const wfqInChannel = (i) => !wfq.channel || wfqChannelKey(i) === wfq.channel;
 const wfqById = (id) => wfq.items.find((i) => i.id === id);
 // Video chờ chạy: đã tick, còn file và không đang chạy ở tác vụ khác (theo thứ tự tick)
 const wfqPending = () => [...wfq.selected].map(wfqById).filter((i) => i && wfqState(i) !== "running");
@@ -115,15 +119,40 @@ function wfqVisible() {
   const group = WFQ_FILTERS.find((f) => f[0] === wfq.filter);
   const q = $("wfq-q").value.trim().toLowerCase();
   return wfq.items.filter((i) =>
-    (!group[2] || group[2].includes(wfqState(i))) &&
+    (!group[2] || group[2].includes(wfqState(i))) && wfqInChannel(i) &&
     (!q || `${i.title || ""} ${i.channel || ""} ${i.platform || ""}`.toLowerCase().includes(q)));
 }
 
+// Ô chọn kênh: mỗi kênh kèm số video theo nhóm trạng thái đang chọn; kênh đang chọn luôn còn trong danh sách dù hết video
+function wfqRenderChannels() {
+  const sel = $("wfq-channel");
+  const group = WFQ_FILTERS.find((f) => f[0] === wfq.filter);
+  const rows = new Map();                                   // khoá kênh -> { nhãn, số video }
+  for (const i of wfq.items) {
+    const k = wfqChannelKey(i);
+    const r = rows.get(k) || { label: wfqChannelOf(i) + (i.platform ? ` · ${i.platform}` : ""), n: 0 };
+    if (!group[2] || group[2].includes(wfqState(i))) r.n++;
+    rows.set(k, r);
+  }
+  const opts = [...rows].filter(([k, r]) => r.n || k === wfq.channel).sort((a, b) => b[1].n - a[1].n || a[1].label.localeCompare(b[1].label));
+  const sig = JSON.stringify(opts.map(([k, r]) => [k, r.n]));
+  if (sel.dataset.sig !== sig) {                            // chỉ dựng lại khi đổi, để danh sách đang mở không bị đóng
+    sel.textContent = "";
+    sel.appendChild(new Option(`Tất cả kênh (${opts.reduce((s, [, r]) => s + r.n, 0)})`, ""));
+    for (const [k, r] of opts) sel.appendChild(new Option(`${r.label} (${r.n})`, k));
+    sel.dataset.sig = sig;
+  }
+  sel.value = wfq.channel;
+  sel.hidden = opts.length < 2 && !wfq.channel;             // chỉ có một kênh thì không cần lọc
+}
+
 function wfqRenderFilters() {
+  wfqRenderChannels();
   const box = $("wfq-state");
   box.textContent = "";
+  const inChannel = wfq.items.filter(wfqInChannel);
   for (const [key, label, states] of WFQ_FILTERS) {
-    const n = states ? wfq.items.filter((i) => states.includes(wfqState(i))).length : wfq.items.length;
+    const n = states ? inChannel.filter((i) => states.includes(wfqState(i))).length : inChannel.length;
     const lab = document.createElement("label");
     const inp = document.createElement("input");
     inp.type = "radio";
@@ -412,4 +441,5 @@ $("wfq-clear").addEventListener("click", () => {
   $("wfq-note").textContent = "";
 });
 $("wfq-q").addEventListener("input", wfqRender);
+$("wfq-channel").addEventListener("change", (e) => { wfq.channel = e.target.value; wfqRender(); });
 
