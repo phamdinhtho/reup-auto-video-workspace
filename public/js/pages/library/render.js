@@ -205,10 +205,6 @@ function buildCard(i) {
   } else if (isProduct(i)) {
     tag = stateBadge("done", i.product ? "Thành phẩm" : "Đã chia/nối", "lib-flow");
     if (i.product) tag.querySelector("svg use").setAttribute("href", "img/icons.svg?v=4#ui-package");
-  } else if (i.completed && st === "done") {                // video gốc đã chuyển sang Hoàn thành ở tab Quy trình
-    tag = stateBadge("done", "Hoàn thành", "lib-flow");
-    tag.querySelector("svg use").setAttribute("href", "img/icons.svg?v=4#ui-check");
-    tag.title = i.completed_at ? `Hoàn thành lúc ${new Date(i.completed_at).toLocaleString("vi-VN")}` : "Hoàn thành";
   } else {
     tag = stateBadge(st, { none: "Chưa xử lý", running: "Đang xử lý", paused: "Tạm dừng", done: "Đã xử lý", error: "Lỗi" }[st], "lib-flow");
     if (i.flow && i.flow.by) tag.title = `Quy trình: ${i.flow.by}`;
@@ -283,15 +279,17 @@ function buildCard(i) {
       "Gửi video này sang Studio để duyệt và đăng Facebook / YouTube. Page lấy theo quy trình đã tạo ra video (mục Gửi sang Studio), không có thì theo ô Page Studio ở trên.",
       () => sendToStudio(i));
   }
-  // Nút chuyển trạng thái Hoàn thành / Thành phẩm
-  if (isProduct(i) && !i.missing && !i.split) {
+  // Nút chuyển trạng thái Hoàn thành: thành phẩm (Thành phẩm <-> Hoàn thành) và video gốc đã xử lý xong (Video gốc <-> Hoàn thành)
+  if (isProduct(i) ? !i.missing && !i.split : i.completed || flowState(i) === "done") {
+    const tabName = isProduct(i) ? "Thành phẩm" : "Video gốc";
     if (i.completed) {
-      addItem("ui-package", "Chuyển lại thành phẩm",
-        "Bỏ đánh dấu Hoàn thành: video xuất hiện lại ở tab Thành phẩm và Quy trình.",
+      addItem("ui-package", isProduct(i) ? "Chuyển lại thành phẩm" : "Chuyển lại video gốc",
+        `Bỏ đánh dấu Hoàn thành: video xuất hiện lại ở tab ${tabName}.`,
         () => toggleCompleted(i, false));
     } else {
       addItem("ui-check", "Đánh dấu hoàn thành",
-        "Bỏ qua bước gửi sang Studio và ẩn video khỏi tab Quy trình. Vào mục Hoàn thành để chuyển lại nếu cần.",
+        isProduct(i) ? "Bỏ qua bước gửi sang Studio và ẩn video khỏi tab Quy trình. Vào mục Hoàn thành để chuyển lại nếu cần."
+          : "Chuyển video gốc đã xử lý xong này sang tab Hoàn thành.",
         () => toggleCompleted(i, true));
     }
   }

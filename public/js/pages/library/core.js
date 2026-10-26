@@ -6,12 +6,24 @@ if (!["source", "product", "completed", "files"].includes(lib.tab)) lib.tab = "s
 
 // Thành phẩm: kết quả cuối của quy trình theo lịch và video đã chia/nối (nhóm AutoReup); còn lại là video gốc tải từ nền tảng
 const isProduct = (i) => !!i.product || PRODUCT_PLATFORMS.includes(i.platform);
-const isCompleted = (i) => isProduct(i) && !!i.completed;  // đã đánh dấu Hoàn thành: ẩn khỏi Quy trình
+// Đã chuyển sang Hoàn thành: thành phẩm có dấu; video gốc có dấu riêng, hoặc có thành phẩm và MỌI thành phẩm đều có dấu (giống hộp thoại
+// chọn video ở tab Quy trình). Tập video gốc kiểu sau tính một lần cho mỗi lần đọc Kho (completedReset khi dấu đổi tại chỗ).
+let completedCache = null;
+const completedReset = () => { completedCache = null; };
+function completedSources() {
+  if (!completedCache) {
+    const by = new Map();
+    for (const p of lib.items) if (p.product && p.source_id) by.set(p.source_id, [...(by.get(p.source_id) || []), p]);
+    completedCache = new Set([...by].filter(([, list]) => list.every((p) => p.completed)).map(([id]) => id));
+  }
+  return completedCache;
+}
+const isCompleted = (i) => !!i.completed || (!isProduct(i) && flowState(i) === "done" && completedSources().has(i.id));
 const flowState = (i) => (i.flow && i.flow.status) || "none";
 const scoped = () => {
   if (lib.tab === "product") return lib.items.filter((i) => isProduct(i) && !isCompleted(i));
   if (lib.tab === "completed") return lib.items.filter(isCompleted);
-  return lib.items.filter((i) => !isProduct(i));
+  return lib.items.filter((i) => !isProduct(i) && !isCompleted(i));
 };
 const PROCESS_MAX = 50;   // số video tối đa mỗi lần chuyển sang Quy trình
 const libEmpty = $("lib-empty");
@@ -29,6 +41,7 @@ async function loadLibrary() {
   $("lib-off").style.display = d.enabled ? "none" : "block";
   $("lib-body").style.display = d.enabled ? "" : "none";
   lib.items = d.items || [];
+  completedReset();
   lib.jobs = d.jobs || [];
   lib.crawls = d.crawls || [];
   lib.dir = d.dir || "";
@@ -93,9 +106,9 @@ function visibleItems() {
 const STATUS_CHIPS = [["", "Tất cả"], ["todo", "Chưa xử lý"], ["active", "Đang xử lý"], ["done", "Đã xử lý xong"], ["error", "Lỗi"]];
 function renderStats() {
   const ok = lib.items.filter((i) => !i.missing);
-  const src = ok.filter((i) => !isProduct(i));
+  const src = ok.filter((i) => !isProduct(i) && !isCompleted(i));
   const prod = ok.filter((i) => isProduct(i) && !isCompleted(i));
-  const done = ok.filter(isCompleted);
+  const done = lib.items.filter(isCompleted);                // gồm cả video đã dọn file (còn hồ sơ link)
   $("lib-count-source").textContent = String(src.length);
   $("lib-count-product").textContent = String(prod.length);
   $("lib-count-completed").textContent = String(done.length);
@@ -136,12 +149,14 @@ function setTab(tab) {
   for (const id of ["lib-toolbar", "lib-more", "lib-summary", "lib-jobs", "lib-empty", "lib-grid", "lib-folder", "lib-tab-note"]) $(id).style.display = files ? "none" : "";
   if (files) $("lib-select-bar").hidden = true;
   $("lib-studio").hidden = tab !== "product";  // chỉ hiện panel Studio khi ở tab Thành phẩm
+  $("lib-completed-bar").hidden = tab !== "completed";
+  if (tab === "completed" && typeof libCompletedLoad === "function") libCompletedLoad();      // nút dọn dẹp Hoàn thành (pages/library/cleanup.js)
   if (tab !== "source") $("lib-status").value = "";   // trạng thái xử lý chỉ áp cho video gốc
   renderStats();
   $("lib-tab-note").textContent = tab === "product"
     ? "Kết quả cuối của các quy trình (video đã lồng tiếng, chỉnh sửa) và video đã chia/nối. Không bị quy trình nào lấy xử lý lại."
     : tab === "completed"
-    ? "Video đã đánh dấu Hoàn thành: bỏ qua bước gửi sang Studio và ẩn khỏi tab Quy trình. Bấm nút \"Chuyển lại thành phẩm\" nếu muốn gửi Studio hay xử lý thêm."
+    ? "Video đã chuyển sang Hoàn thành (thành phẩm và video gốc đã xử lý xong). Dọn dẹp xoá thành phẩm và mọi dữ liệu, chỉ giữ link để quét kênh sau không tải lại. Dùng menu ⋯ \"Chuyển lại\" nếu muốn xử lý thêm."
     : "Video tải từ nền tảng về, là nguồn để dịch, lồng tiếng hoặc xử lý. Nhãn trên mỗi video cho biết đã qua quy trình chưa.";
   if (!files) {
     lib.sig = "";

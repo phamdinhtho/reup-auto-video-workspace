@@ -53,6 +53,29 @@ def ung_vien_de_don(cac_muc: list, gom_ca_chua_dang: bool = False) -> dict:
     return {"items": cac_ung_vien, "count": len(cac_ung_vien), "bytes": sum(ung_vien["size"] for ung_vien in cac_ung_vien)}
 
 
+def ung_vien_hoan_thanh(cac_muc: list) -> dict:
+    """Video đã Hoàn thành có thể dọn (xoá thành phẩm và mọi dữ liệu, giữ hồ sơ link): xem `kho.clean_completed`."""
+    cac_ung_vien = []
+    for muc in cac_muc:
+        if not _la_video_goc(muc):
+            continue
+        don_vi = kho.completed_unit(cac_muc, muc["id"])
+        if don_vi is None:
+            continue
+        nguon, cac_thanh_pham = don_vi
+        if nguon.get("archived") and not cac_thanh_pham:
+            continue                                      # đã dọn rồi
+        dung_luong = 0
+        for m in (nguon, *cac_thanh_pham):
+            dung_luong += _dung_luong_file(m) + (kho._tree_size(kho._voice_dir(m)) if kho._voice_dir(m) is not None else 0)
+        cac_ung_vien.append({"id": muc["id"], "title": (muc.get("flow") or {}).get("title_vi") or muc.get("title") or "",
+                             "platform": muc.get("platform") or "", "channel": muc.get("channel") or "",
+                             "size": dung_luong, "products": len(cac_thanh_pham)})
+    cac_ung_vien.sort(key=lambda ung_vien: (-ung_vien["size"], ung_vien["title"]))
+    return {"items": cac_ung_vien, "count": len(cac_ung_vien), "bytes": sum(u["size"] for u in cac_ung_vien),
+            "products": sum(u["products"] for u in cac_ung_vien)}
+
+
 def don_file_goc(ma_cac_muc: list, gom_ca_chua_dang: bool = False) -> dict:
     """Dọn các mã được chọn, nhưng chỉ những mã hiện vẫn là ứng viên (kiểm lại ở máy chủ)."""
     duoc_phep = {ung_vien["id"]: ung_vien for ung_vien in ung_vien_de_don(kho.list_items(), gom_ca_chua_dang)["items"]}

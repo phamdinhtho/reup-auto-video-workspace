@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse
 
 from backend.cau_hinh import THU_MUC_GOC
 from backend.mo_hinh import (
-    LibraryBatch, LibraryCheck, LibraryCleanup, LibraryCrawl, LibraryEstimate, LibraryJoin, LibraryMeta, LibraryOcr, LibraryProcess, LibraryParams, LibrarySave,
+    LibraryBatch, LibraryCheck, LibraryCleanup, LibraryCleanupCompleted, LibraryCrawl, LibraryEstimate, LibraryJoin, LibraryMeta, LibraryOcr, LibraryProcess, LibraryParams, LibrarySave,
     LibrarySplit, LibrarySrcLang, LibraryTranscript, WorkflowOptions,
 )
 from backend.services.kho_video import don_kho
@@ -95,6 +95,20 @@ async def don_cac_muc_kho(req: LibraryCleanup):
     """Dọn file gốc của các mục đã chọn (giữ hồ sơ để không tải lại). Máy chủ kiểm lại từng mã còn là ứng viên."""
     lib.require_library()
     return await run_in_threadpool(don_kho.don_file_goc, req.item_ids, req.unposted)
+
+
+@router.get("/api/library/cleanup-completed")
+async def liet_ke_don_hoan_thanh():
+    """Video đã Hoàn thành có thể dọn: xoá thành phẩm và mọi dữ liệu, giữ hồ sơ link để không tải lại."""
+    lib.require_library()
+    return await run_in_threadpool(lambda: don_kho.ung_vien_hoan_thanh(lib.list_items()))
+
+
+@router.post("/api/library/cleanup-completed")
+async def don_cac_muc_hoan_thanh(req: LibraryCleanupCompleted):
+    """Dọn các video Hoàn thành đã chọn (KHÔNG hoàn tác được). Máy chủ kiểm lại từng mã còn đủ điều kiện."""
+    lib.require_library()
+    return await run_in_threadpool(lib.clean_completed, req.item_ids)
 
 
 @router.post("/api/library/estimate")

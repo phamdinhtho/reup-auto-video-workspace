@@ -1403,6 +1403,95 @@ def archive_item(item_id: str, reason: str = "") -> int | None:
     return freed
 
 
+# Dữ liệu suy ra từ video gốc mà "dọn Hoàn thành" bỏ khỏi chỉ mục (file của chúng bị xoá cùng lúc)
+_DERIVED_KEYS = ("cues_rel", "tr_rel", "scan_rel", "srt_rel", "thumb_vi_rel", "voice_rel", "stages", "edit", "gender_detect", "speaker_detect")
+
+
+def _item_files(item: dict, keep_thumb: bool) -> tuple:
+    """(các file riêng lẻ, thư mục bản tiếng/bản dựng) của một mục. `keep_thumb`: giữ ảnh bìa gốc."""
+    paths = [_file_path(item), _audio_path(item), _srt_path(item), _cues_path(item), _tr_path(item), _scan_path(item), _thumb_vi_path(item)]
+    if not keep_thumb:
+        paths.append(_thumb_path(item))
+    return paths, _voice_dir(item)
+
+
+def _unlink_all(paths: list, voice_dir) -> int:
+    """Xoá các file (bỏ qua None/không có) và thư mục bản tiếng; trả số byte đã giải phóng."""
+    freed = 0
+    for p in paths:
+        if p is not None and p.is_file():
+            try:
+                size = p.stat().st_size
+                p.unlink()
+                freed += size
+            except OSError:
+                pass
+    if voice_dir is not None:
+        freed += _tree_size(voice_dir)
+        shutil.rmtree(voice_dir, ignore_errors=True)
+    return freed
+
+
+def completed_unit(items: list, source_id: str):
+    """(video gốc, các thành phẩm của nó) nếu đủ điều kiện "dọn Hoàn thành", không thì None. Điều kiện: là video gốc đã xử lý xong
+    (flow done), MỌI thành phẩm đều đã Hoàn thành, và có dấu Hoàn thành ở chính video gốc hoặc ít nhất một thành phẩm."""
+    source = next((i for i in items if i.get("id") == source_id), None)
+    if not source or source.get("product") or source.get("platform") == PRODUCT_PLATFORM:
+        return None
+    if (source.get("flow") or {}).get("status") != "done":
+        return None
+    products = [p for p in items if (p.get("product") or {}).get("source_id") == source_id]
+    if any(not p.get("completed") for p in products):
+        return None
+    if not products and not source.get("completed"):
+        return None
+    return source, products
+
+
+def clean_completed(source_ids: list) -> dict:
+    """Dọn các video đã Hoàn thành: XOÁ thành phẩm (file và hồ sơ) cùng mọi dữ liệu của video gốc (video, tiếng, lời gốc, bản dịch,
+    phụ đề, kết quả quét chữ, bản tiếng đã đọc, bản dựng), GIỮ hồ sơ video gốc (link, khoá, tiêu đề, kênh, ảnh bìa gốc, dấu quy trình)
+    đánh dấu `archived` + `completed`. Nhờ `find_by_key` thấy `archived`, quét kênh và lưu link sau này bỏ qua video, không tải
+    và xử lý lại. Máy chủ tự kiểm lại điều kiện từng mã (`completed_unit`), không tin danh sách của trình duyệt.
+    Trả {cleaned, products, freed, skipped}."""
+    if not LIBRARY_ENABLED:
+        return {"cleaned": 0, "products": 0, "freed": 0, "skipped": list(source_ids)}
+    cleaned, n_products, freed, skipped = 0, 0, 0, []
+    with _index_lock:
+        items = _load_index()
+        for sid in dict.fromkeys(source_ids):
+            unit = completed_unit(items, sid)
+            if unit is None:
+                skipped.append(sid)
+                continue
+            source, products = unit
+            if source.get("archived") and not products:
+                skipped.append(sid)                          # đã dọn rồi, không còn gì để dọn
+                continue
+            got = 0
+            for p in products:
+                paths, vdir = _item_files(p, keep_thumb=False)
+                got += _unlink_all(paths, vdir)
+                _prune_empty_dirs(_file_path(p).parent)
+                n_products += 1
+            gone = {id(p) for p in products}
+            items[:] = [i for i in items if id(i) not in gone]
+            paths, vdir = _item_files(source, keep_thumb=True)
+            got += _unlink_all(paths, vdir)
+            for key in _DERIVED_KEYS:
+                source.pop(key, None)
+            now = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime())
+            source["size"] = 0
+            source["completed"] = True
+            source.setdefault("completed_at", now)
+            source["archived"] = {"at": now, "freed": got + int((source.get("archived") or {}).get("freed") or 0), "reason": "Hoàn thành"}
+            freed += got
+            cleaned += 1
+        if cleaned:
+            _save_index(items)
+    return {"cleaned": cleaned, "products": n_products, "freed": freed, "skipped": skipped}
+
+
 def _prune_empty_dirs(folder: Path) -> None:
     """Xoá thư mục kênh/nền tảng khi đã hết file (không bao giờ xoá chính thư mục kho)."""
     lib_root = LIBRARY_DIR.resolve()

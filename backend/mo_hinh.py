@@ -71,6 +71,10 @@ class LibraryCleanup(BaseModel):
     unposted: bool = False                 # gồm cả video đã có thành phẩm nhưng chưa đăng
 
 
+class LibraryCleanupCompleted(BaseModel):
+    item_ids: list[str] = Field(min_length=1, max_length=500)       # mã video GỐC đã Hoàn thành
+
+
 class LibraryEstimate(BaseModel):
     item_ids: list[str] = Field(max_length=500)
     langs: int = Field(1, ge=1, le=16)
