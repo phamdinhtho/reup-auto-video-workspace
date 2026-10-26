@@ -30,7 +30,7 @@ from backend.services.kho_video import crawl_kenh
 from backend.services.giong_noi import long_tieng, nhan_dien_gioi_tinh
 from backend.services.he_thong import uoc_tinh
 from backend.services.dung_video import quy_trinh_chuan
-from backend.services.tu_dong_hoa import gui_studio
+from backend.services.tu_dong_hoa import dang_trinh_duyet, gui_studio
 from backend.services.ai import anh_bia_viet
 from backend.services.giong_noi.long_tieng import DUB_LANGS, _tts_installed, create_dub_job
 from backend.services.he_thong.co_so_tac_vu import THU_MUC_BIEN_TAP, CO_BIEN_TAP, FFMPEG, _cac_tac_vu, _kiem_tra_huy, _tac_vu_moi, _yeu_cau_bien_tap
@@ -87,6 +87,8 @@ def _options_dict(o: WorkflowOptions) -> dict:
         raise HTTPException(400, "Ngôn ngữ của giọng đọc không được hỗ trợ")
     if o.studio and not o.save_product:
         raise HTTPException(400, "Gửi sang Studio cần bật lưu video thành phẩm vào Kho.")
+    if o.dang and not o.save_product:
+        raise HTTPException(400, "Đăng bằng trình duyệt cần bật lưu video thành phẩm vào Kho.")
     if o.thumb_vi and not o.save_product:
         raise HTTPException(400, "Ảnh bìa tiếng Việt cần bật lưu video thành phẩm vào Kho.")
     d = o.model_dump()
@@ -677,6 +679,7 @@ def _process_original(fresh: dict, opts: WorkflowOptions, name: str, st: dict, r
             st["product_id"] = out["id"]
             _make_thumb_vi(fresh["id"], opts, st)
             _send_studio(out["id"], opts, st, fresh["id"])
+            _dang_trinh_duyet(out["id"], opts, st, fresh["id"])
         lib.set_flow(fresh["id"], "done", langs=[], by=name, attempts=st.get("attempt"))
         st["status"] = "done"
     except Exception as e:
@@ -856,6 +859,27 @@ def _send_studio(product_id: str, opts: WorkflowOptions, st: dict, source_id: st
         st["note"] = ((st.get("note") or "") + f" Chưa gửi sang Studio: {_error_text(e)[:120]}").strip()
 
 
+def _dang_trinh_duyet(product_id: str, opts: WorkflowOptions, st: dict, source_id: str | None = None) -> None:
+    """Xếp hàng đăng thành phẩm lên các nơi đăng đã lưu bằng trình duyệt thật. Việc đăng mất vài phút nên chạy ở luồng riêng
+    (dang_trinh_duyet): ở đây chỉ xếp hàng rồi đi tiếp; công đoạn "publish" của video gốc được ghi khi mỗi việc đăng xong.
+    Lỗi (chưa đăng nhập, nơi đăng đã bị xoá...) chỉ ghi chú, thành phẩm vẫn nằm trong Kho, nút "Đăng" ở Kho đăng lại được."""
+    if not opts.dang:
+        return
+
+    def xong(ok: bool, loi: str | None) -> None:
+        if source_id:
+            _mark(source_id, opts, "success" if ok else "failed", ("publish",), error=None if ok else loi)
+
+    try:
+        viec = dang_trinh_duyet.xep_hang(product_id, list(opts.dang.dich), khi_xong=xong)
+        st["dang"] = "queued" if viec else "skipped"
+    except Exception as e:
+        st["dang"] = "error"
+        if source_id:
+            _mark(source_id, opts, "failed", ("publish",), error=_error_text(e))
+        st["note"] = ((st.get("note") or "") + f" Chưa xếp hàng đăng bằng trình duyệt: {_error_text(e)[:120]}").strip()
+
+
 def _save_product(job: dict, item: dict, workflow: str, st: dict, opts: WorkflowOptions | None = None) -> None:
     """Lưu video thành phẩm cuối (bản chỉnh sửa tự động nếu có, không thì bản lồng tiếng) vào Kho."""
     files = job.get("files") or {}
@@ -877,6 +901,7 @@ def _save_product(job: dict, item: dict, workflow: str, st: dict, opts: Workflow
         if opts:
             _make_thumb_vi(item["id"], opts, st)
             _send_studio(out["id"], opts, st, item["id"])
+            _dang_trinh_duyet(out["id"], opts, st, item["id"])
     except Exception as e:
         st["note"] = f"Không lưu được thành phẩm vào Kho: {_error_text(e)[:120]}"
 

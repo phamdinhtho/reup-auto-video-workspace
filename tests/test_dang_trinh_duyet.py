@@ -1,0 +1,466 @@
+"""Đăng thành phẩm lên YouTube bằng trình duyệt (services/tu_dong_hoa/dang_trinh_duyet.py).
+
+Không mở trình duyệt thật: cửa sổ điều khiển và Kho được giả lập, kiểm tra thứ tự thao tác, dấu đăng và các chốt an toàn."""
+
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from fastapi import HTTPException
+
+from backend.mo_hinh import DangTrinhDuyet
+from backend.services.tu_dong_hoa import dang_trinh_duyet as dang
+from backend.services.tu_dong_hoa import gui_studio
+
+KENH = "UCwqt8imb3VnHOijVX1SJ4Nw"
+LINK = f"https://studio.youtube.com/channel/{KENH}"
+
+
+class ChuanHoaUrlTest(unittest.TestCase):
+    def test_link_kenh_youtube_dung_dang(self):
+        self.assertEqual(dang.chuan_hoa_url("youtube", LINK), LINK)
+        self.assertEqual(dang.chuan_hoa_url("youtube", f"{LINK}/videos/upload?d=ud&x=1"), LINK)      # bỏ phần đuôi và tham số
+
+    def test_tu_choi_link_sai(self):
+        for url in (
+            f"http://studio.youtube.com/channel/{KENH}",                  # không phải https
+            f"https://www.youtube.com/channel/{KENH}",                    # sai host
+            f"https://studio.youtube.com.evil.com/channel/{KENH}",        # host giả
+            f"https://user:pw@studio.youtube.com/channel/{KENH}",         # có tài khoản
+            f"https://studio.youtube.com:8443/channel/{KENH}",            # cổng lạ
+            "https://studio.youtube.com/channel/abc",                     # không phải mã kênh UC...
+            "https://studio.youtube.com/",
+            "javascript:alert(1)",
+            "",
+        ):
+            with self.subTest(url=url), self.assertRaises(HTTPException) as cm:
+                dang.chuan_hoa_url("youtube", url)
+            self.assertEqual(cm.exception.status_code, 400)
+
+    def test_facebook_page_can_link_business_suite_co_asset_id(self):
+        self.assertEqual(dang.chuan_hoa_url("facebook", "https://business.facebook.com/latest/home?asset_id=1234567890&x=1", "page"),
+                         "https://business.facebook.com/latest/reels_composer?asset_id=1234567890")      # luôn dựng lại thành link trình soạn Reels
+        for url in (
+            "https://www.facebook.com/trang.cua.toi",                       # thiếu asset_id
+            "https://facebook.com.evil.com/latest/home?asset_id=1234567890",
+            "https://business.facebook.com/latest/home?asset_id=abc",
+            "http://business.facebook.com/latest/home?asset_id=1234567890",
+            "https://u:p@business.facebook.com/latest/home?asset_id=1234567890",
+            "",
+        ):
+            with self.subTest(url=url), self.assertRaises(HTTPException):
+                dang.chuan_hoa_url("facebook", url, "page")
+
+    def test_facebook_ca_nhan_khong_can_link(self):
+        self.assertEqual(dang.chuan_hoa_url("facebook", "", "ca_nhan"), dang.FB_CA_NHAN_URL)
+        self.assertEqual(dang.chuan_hoa_url("facebook", "https://evil.example/x", "ca_nhan"), dang.FB_CA_NHAN_URL)     # link bị bỏ qua, không bao giờ dùng để điều hướng
+
+    def test_facebook_phai_chon_loai(self):
+        with self.assertRaises(HTTPException):
+            dang.chuan_hoa_url("facebook", "https://business.facebook.com/latest/home?asset_id=1234567890")
+
+
+class NoiDangTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        p = mock.patch.object(dang, "DICH_FILE", Path(self.tmp.name) / "dich_dang.json")
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_them_xoa_va_chong_trung(self):
+        muc = dang.them_dich("youtube", "  Kênh  chính ", f"{LINK}/videos")
+        self.assertEqual((muc["ten"], muc["url"]), ("Kênh chính", LINK))
+        self.assertEqual(len(muc["id"]), 12)
+        self.assertEqual(len(dang.danh_sach_dich()), 1)
+        with self.assertRaises(HTTPException) as cm:
+            dang.them_dich("youtube", "Trùng", LINK)
+        self.assertEqual(cm.exception.status_code, 409)
+        dang.xoa_dich(muc["id"])
+        self.assertEqual(dang.danh_sach_dich(), [])
+        with self.assertRaises(HTTPException) as cm:
+            dang.xoa_dich(muc["id"])
+        self.assertEqual(cm.exception.status_code, 404)
+
+    def test_them_facebook_page_va_ca_nhan(self):
+        page = dang.them_dich("facebook", "Fan Club", "https://business.facebook.com/latest/home?asset_id=651462614719549", "page")
+        self.assertEqual((page["loai"], page["url"]), ("page", "https://business.facebook.com/latest/reels_composer?asset_id=651462614719549"))
+        ca_nhan = dang.them_dich("facebook", "", "", "ca_nhan")
+        self.assertEqual((ca_nhan["loai"], ca_nhan["ten"], ca_nhan["url"]), ("ca_nhan", "Tài khoản cá nhân", dang.FB_CA_NHAN_URL))
+        with self.assertRaises(HTTPException) as cm:                       # chỉ một tài khoản cá nhân (một hồ sơ trình duyệt = một tài khoản)
+            dang.them_dich("facebook", "", "", "ca_nhan")
+        self.assertEqual(cm.exception.status_code, 409)
+        self.assertEqual([x["loai"] for x in dang.danh_sach_dich()], ["page", "ca_nhan"])
+
+    def test_ma_noi_dang_trong_quy_trinh_phai_la_hex12(self):
+        self.assertEqual(DangTrinhDuyet(dich=["0123456789ab", "0123456789ab"]).dich, ["0123456789ab"])
+        with self.assertRaises(ValueError):
+            DangTrinhDuyet(dich=["../../etc"])
+
+
+class CuaSoGia:
+    """Thay `_CuaSo`: ghi lại thao tác. `next_truoc_khi_thay` = số lần bấm Tiếp trước khi bước chế độ hiển thị hiện ra."""
+
+    def __init__(self, next_truoc_khi_thay=3, host="studio.youtube.com"):
+        self.nhat_ky, self.next_da_bam, self.next_truoc = [], 0, next_truoc_khi_thay
+        self.host = host
+        self.nen_tang = "youtube"
+        self.xac_nhan = "https://youtu.be/abc123"      # giá trị biểu thức xác nhận: link, hoặc "__dong__" khi hộp thoại tải lên đã đóng
+
+    def di_den(self, url):
+        self.nhat_ky.append(("di_den", url))
+
+    def js(self, bieu_thuc, timeout=20):
+        if bieu_thuc == "location.hostname":
+            return self.host
+        if "Filedata" in bieu_thuc:
+            return True
+        if "offsetParent" in bieu_thuc:
+            return self.next_da_bam >= self.next_truoc
+        return True
+
+    def cho(self, bieu_thuc, timeout, mo_ta):
+        self.nhat_ky.append(("cho", mo_ta))
+        if "xác nhận đã đăng" in mo_ta:
+            return self.xac_nhan
+        return True
+
+    def bam(self, bo_chon, mo_ta):
+        if bo_chon == "#next-button":
+            self.next_da_bam += 1
+        self.nhat_ky.append(("bam", bo_chon))
+
+    def nhap(self, bo_chon, chu, mo_ta):
+        self.nhat_ky.append(("nhap", bo_chon, chu))
+
+    def dat_tep(self, bo_chon, duong_dan, mo_ta):
+        self.nhat_ky.append(("dat_tep", str(duong_dan)))
+
+
+class DangYoutubeTest(unittest.TestCase):
+    dich = {"id": "0123456789ab", "nen_tang": "youtube", "ten": "Kênh", "url": LINK}
+
+    def chay(self, cs, **kw):
+        buoc = []
+        with mock.patch.object(dang.time, "sleep"):
+            link = dang._dang_youtube(cs, self.dich, Path("v.mp4"), kw.get("tieu_de", "Tiêu đề"), kw.get("mo_ta", "Mô tả"), kw.get("hien_thi", "PUBLIC"), buoc.append)
+        return link, buoc
+
+    def test_thu_tu_thao_tac_va_tra_link(self):
+        cs = CuaSoGia(next_truoc_khi_thay=3)
+        link, _ = self.chay(cs)
+        self.assertEqual(link, "https://youtu.be/abc123")
+        ops = [o[:2] for o in cs.nhat_ky if o[0] in ("di_den", "dat_tep", "bam", "nhap")]
+        self.assertEqual(ops[0], ("di_den", f"{LINK}/videos/upload?d=ud"))
+        self.assertEqual(ops[1], ("dat_tep", "v.mp4"))
+        self.assertEqual([o for o in ops if o[0] == "nhap"], [("nhap", "#title-textarea #textbox"), ("nhap", "#description-textarea #textbox")])
+        bam = [o[1] for o in ops if o[0] == "bam"]
+        self.assertEqual(bam[0], "[name='VIDEO_MADE_FOR_KIDS_NOT_MFK']")           # khai báo không dành cho trẻ em trước khi sang bước sau
+        self.assertEqual(bam.count("#next-button"), 3)
+        self.assertEqual(bam[-2:], ["tp-yt-paper-radio-button[name='PUBLIC']", "#done-button"])   # chọn công khai rồi mới bấm Đăng
+
+    def test_hop_thoai_tai_len_dong_ma_khong_co_link_van_la_da_dang(self):       # video Shorts: YouTube không hiện hộp thoại chia sẻ
+        cs = CuaSoGia(next_truoc_khi_thay=0)
+        cs.xac_nhan = "__dong__"
+        link, _ = self.chay(cs)
+        self.assertEqual(link, "")
+
+    def test_chay_thu_dung_truoc_nut_dang(self):
+        cs = CuaSoGia(next_truoc_khi_thay=0)
+        with mock.patch.object(dang.time, "sleep"), self.assertRaises(dang.DangChayThu):
+            dang._dang_youtube(cs, self.dich, Path("v.mp4"), "T", "M", "PUBLIC", lambda s: None, True)
+        self.assertNotIn(("bam", "#done-button"), cs.nhat_ky)
+
+    def test_chi_dang_sau_khi_chon_che_do_hien_thi(self):
+        cs = CuaSoGia(next_truoc_khi_thay=0)
+        self.chay(cs, hien_thi="UNLISTED")
+        bam = [o[1] for o in cs.nhat_ky if o[0] == "bam"]
+        self.assertNotIn("#next-button", bam)
+        self.assertIn("tp-yt-paper-radio-button[name='UNLISTED']", bam)
+
+    def test_tieu_de_va_mo_ta_duoc_cat_dung_gioi_han(self):
+        cs = CuaSoGia(0)
+        self.chay(cs, tieu_de="a" * 300, mo_ta="b" * 9000)
+        nhap = {o[1]: o[2] for o in cs.nhat_ky if o[0] == "nhap"}
+        self.assertEqual(len(nhap["#title-textarea #textbox"]), dang.TIEU_DE_TOI_DA)
+        self.assertEqual(len(nhap["#description-textarea #textbox"]), dang.MO_TA_TOI_DA)
+
+    def test_khong_toi_duoc_buoc_hien_thi_thi_bao_loi(self):
+        with self.assertRaises(dang.DangLoi) as cm:
+            self.chay(CuaSoGia(next_truoc_khi_thay=99))
+        self.assertIn("chế độ hiển thị", str(cm.exception))
+
+    def test_phien_het_han_thi_bao_dang_nhap_lai(self):
+        with self.assertRaises(dang.DangLoi) as cm:
+            self.chay(CuaSoGia(host="accounts.google.com"))
+        self.assertIn("Đăng nhập lại", str(cm.exception))
+
+
+class CuaSoFb:
+    """Thay `_CuaSo` cho Facebook: mô phỏng trình soạn Reels (video tải xong thì bấm Tiếp `tiep_so` lần rồi tới nút đăng cuối)."""
+
+    def __init__(self, tiep_so=2, het_han=False):
+        self.nhat_ky, self.tiep_so, self.tiep_da_bam = [], tiep_so, 0
+        self.da_tai, self.cuoi_da_bam, self.het_han = False, False, het_han
+        self.nen_tang = "facebook"
+
+    def di_den(self, url):
+        self.nhat_ky.append(("di_den", url))
+
+    def js(self, bieu_thuc, timeout=20):
+        if "input[name=" in bieu_thuc:
+            return '{"p":"/login/","f":true}' if self.het_han else '{"p":"/latest/reels_composer","f":false}'
+        if bieu_thuc == dang.FB_TRINH_SOAN_DONG:
+            return self.cuoi_da_bam
+        return True                                  # "có input[type=file]"
+
+    def trang_thai_nut(self, chu, o_duoi=False):
+        if chu == ("thêm video", "add video"):
+            return "enabled"
+        if chu == dang.FB_BUOC_TIEP:
+            return "disabled" if not self.da_tai else ("enabled" if self.tiep_da_bam < self.tiep_so else "none")
+        if chu == dang.FB_BUOC_CUOI:
+            return "enabled" if self.da_tai and self.tiep_da_bam >= self.tiep_so else "none"
+        raise AssertionError(chu)
+
+    def bam_nut(self, chu, mo_ta, o_duoi=False):
+        self.nhat_ky.append(("bam_nut", chu))
+        if chu == dang.FB_BUOC_TIEP:
+            self.tiep_da_bam += 1
+        else:
+            self.cuoi_da_bam = True
+
+    def dat_tep_khi_bam(self, chu, duong_dan, mo_ta):
+        self.nhat_ky.append(("dat_tep_khi_bam", str(duong_dan)))
+        self.da_tai = True
+
+    def dat_tep(self, bo_chon, duong_dan, mo_ta):
+        self.nhat_ky.append(("dat_tep", bo_chon, str(duong_dan)))
+        self.da_tai = True
+
+    def dien_o_trong(self, chu):
+        self.nhat_ky.append(("dien", chu))
+        return True
+
+
+class DangFacebookTest(unittest.TestCase):
+    page = {"id": "0123456789ab", "nen_tang": "facebook", "ten": "Fan Club", "loai": "page",
+            "url": "https://business.facebook.com/latest/reels_composer?asset_id=651462614719549"}
+    ca_nhan = {"id": "ba98765432ab", "nen_tang": "facebook", "ten": "Tôi", "loai": "ca_nhan", "url": dang.FB_CA_NHAN_URL}
+
+    def chay(self, cs, dich, chay_thu=False):
+        with mock.patch.object(dang.time, "sleep"):
+            return dang._dang_facebook(cs, dich, Path("v.mp4"), "Tiêu đề", "Mô tả", "PUBLIC", lambda s: None, chay_thu)
+
+    def test_page_mo_business_suite_tai_file_bam_tiep_roi_dang(self):
+        cs = CuaSoFb(tiep_so=2)
+        self.assertEqual(self.chay(cs, self.page), "")
+        self.assertEqual(cs.nhat_ky[0], ("di_den", "https://business.facebook.com/latest/reels_composer?asset_id=651462614719549"))
+        self.assertEqual(cs.nhat_ky[1], ("dat_tep_khi_bam", "v.mp4"))                 # page: ô tệp sinh ra khi bấm Thêm video
+        self.assertEqual([o for o in cs.nhat_ky if o[0] == "dien"], [("dien", "Tiêu đề\n\nMô tả")])
+        bam = [o[1] for o in cs.nhat_ky if o[0] == "bam_nut"]
+        self.assertEqual(bam, [dang.FB_BUOC_TIEP, dang.FB_BUOC_TIEP, dang.FB_BUOC_CUOI])   # hết Tiếp rồi mới bấm nút cuối, đúng một lần
+
+    def test_ca_nhan_mo_reels_create_va_dat_file_thang_vao_o_tep(self):
+        cs = CuaSoFb(tiep_so=1)
+        self.chay(cs, self.ca_nhan)
+        self.assertEqual(cs.nhat_ky[0], ("di_den", dang.FB_CA_NHAN_URL))
+        self.assertEqual(cs.nhat_ky[1], ("dat_tep", "input[type=file]", "v.mp4"))
+
+    def test_chay_thu_dung_truoc_nut_cuoi(self):
+        cs = CuaSoFb(tiep_so=1)
+        with self.assertRaises(dang.DangChayThu):
+            self.chay(cs, self.page, chay_thu=True)
+        self.assertFalse(cs.cuoi_da_bam)
+        self.assertEqual([o[1] for o in cs.nhat_ky if o[0] == "bam_nut"], [dang.FB_BUOC_TIEP])
+
+    def test_phien_het_han(self):
+        with self.assertRaises(dang.DangLoi) as cm:
+            self.chay(CuaSoFb(het_han=True), self.page)
+        self.assertIn("Đăng nhập lại", str(cm.exception))
+
+    def test_link_page_da_luu_hong_thi_bao_loi(self):
+        with self.assertRaises(dang.DangLoi):
+            self.chay(CuaSoFb(), {**self.page, "url": "https://business.facebook.com/latest/home"})
+
+
+class HangDoiTest(unittest.TestCase):
+    """_chay_viec / xep_hang với Kho và trình duyệt giả."""
+
+    def setUp(self):
+        self.dau = {}                         # dấu publish cuối cùng ghi vào Kho
+        self.item = {"id": "m1", "title": "Tên <b>Việt</b>", "description": "Mô tả", "publish": None}
+        self.dich = {"id": "0123456789ab", "nen_tang": "youtube", "ten": "Kênh", "url": LINK}
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tep = Path(tmp.name) / "m1.mp4"
+        self.tep.write_bytes(b"x")
+        for p in (
+            mock.patch.object(dang.lib, "require_library"),
+            mock.patch.object(dang.lib, "get_item", side_effect=lambda i: self.item if i == "m1" else None),
+            mock.patch.object(dang.lib, "source_path", side_effect=lambda i, t=None: (str(self.tep), "mp4")),
+            mock.patch.object(dang.lib, "set_publish", side_effect=self.ghi_dau),
+            mock.patch.object(dang, "_tim_dich", return_value=self.dich),
+            mock.patch.object(dang, "_can_dang_nhap"),
+            mock.patch.object(dang, "_bat_luong_nen"),
+        ):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def ghi_dau(self, ma, d):
+        self.dau = d
+        self.item["publish"] = {**d} if d else None
+        return True
+
+    def lay_viec(self):
+        return dang._hang.get_nowait()
+
+    def test_dang_thanh_cong_ghi_dau_published_via_browser(self):
+        goi = []
+        viec = dang.xep_hang("m1", [self.dich["id"]], khi_xong=lambda ok, loi: goi.append((ok, loi)))
+        self.assertEqual(len(viec), 1)
+        self.assertEqual(self.dau["status"], "sent")                  # vừa xếp hàng: chưa đăng
+        job = self.lay_viec()
+
+        def gia(cs, dich, tep, tieu_de, mo_ta, hien_thi, buoc, chay_thu):
+            self.assertFalse(chay_thu)
+            self.assertEqual((tieu_de, mo_ta, hien_thi), ("Tên bViệt/b", "Mô tả", "PUBLIC"))     # bỏ < > vì YouTube không cho; mặc định công khai
+            buoc("giữa chừng")
+            return "https://youtu.be/xyz"
+
+        with mock.patch.dict(dang._DANG, {"youtube": gia}), mock.patch.object(dang, "_CuaSo") as cua_so:
+            cua_so.return_value.__enter__.return_value = object()
+            dang._chay_viec(job)
+        self.assertEqual(self.dau["status"], "published")
+        self.assertEqual(self.dau["via"], "browser")
+        self.assertEqual(self.dau["dang"], {"youtube": {"link": "https://youtu.be/xyz"}})
+        self.assertEqual(goi, [(True, None)])
+        self.assertEqual(job["viec"]["trang_thai"], "done")
+
+    def test_loi_dang_ghi_dau_error_va_bao_cho_quy_trinh(self):
+        goi = []
+        dang.xep_hang("m1", [self.dich["id"]], khi_xong=lambda ok, loi: goi.append((ok, loi)))
+        job = self.lay_viec()
+
+        def hong(*a):
+            raise dang.DangLoi("YouTube từ chối")
+
+        with mock.patch.dict(dang._DANG, {"youtube": hong}), mock.patch.object(dang, "_CuaSo"):
+            dang._chay_viec(job)
+        self.assertEqual((self.dau["status"], self.dau["error"], self.dau["via"]), ("error", "YouTube: YouTube từ chối", "browser"))
+        self.assertEqual(goi, [(False, "YouTube từ chối")])
+        self.assertEqual(job["viec"]["trang_thai"], "error")
+
+    def test_chay_thu_khong_ghi_dau_dang_va_khong_bao_quy_trinh(self):
+        goi = []
+        viec = dang.xep_hang("m1", [self.dich["id"]], khi_xong=lambda ok, loi: goi.append(ok), chay_thu=True)
+        self.assertEqual(len(viec), 1)
+        self.assertEqual(self.dau, {})                                  # chưa ghi dấu nào ngay cả lúc xếp hàng
+        job = self.lay_viec()
+        self.assertTrue(job["chay_thu"])
+
+        def gia(*a):
+            self.assertTrue(a[-1])
+            raise dang.DangChayThu("tới nút cuối")
+
+        with mock.patch.dict(dang._DANG, {"youtube": gia}), mock.patch.object(dang, "_CuaSo"):
+            dang._chay_viec(job)
+        self.assertEqual(self.dau, {})
+        self.assertEqual(goi, [])
+        self.assertEqual(job["viec"]["trang_thai"], "done")
+        self.assertIn("CHƯA đăng", job["viec"]["buoc"])
+
+    def test_mot_nen_tang_loi_khong_chan_nen_tang_kia_va_loi_duoc_giu(self):
+        fb = {**self.dich, "id": "ba98765432ab", "nen_tang": "facebook", "ten": "FB", "loai": "ca_nhan"}
+        with mock.patch.object(dang, "_tim_dich", side_effect=lambda i: fb if i == fb["id"] else self.dich):
+            viec = dang.xep_hang("m1", [fb["id"], self.dich["id"]])
+        self.assertEqual([v["nen_tang"] for v in viec], ["facebook", "youtube"])           # lần lượt, đúng thứ tự đã chọn
+        job_fb, job_yt = self.lay_viec(), self.lay_viec()
+
+        def hong(*a):
+            raise dang.DangLoi("Facebook từ chối")
+
+        with mock.patch.dict(dang._DANG, {"facebook": hong, "youtube": lambda *a: "https://youtu.be/ok"}), mock.patch.object(dang, "_CuaSo"):
+            dang._chay_viec(job_fb)
+            self.assertEqual((job_fb["viec"]["trang_thai"], self.dau["status"]), ("error", "error"))
+            dang._chay_viec(job_yt)                                                          # nền tảng 1 lỗi vẫn đăng nền tảng 2
+        self.assertEqual(job_yt["viec"]["trang_thai"], "done")
+        self.assertEqual(self.dau["dang"], {"youtube": {"link": "https://youtu.be/ok"}})
+        self.assertEqual(self.dau["status"], "error")                                       # còn Facebook chưa đăng: vẫn là lỗi, Kho còn nút thử lại
+        self.assertEqual(self.dau["error"], "Facebook: Facebook từ chối")                     # lỗi không bị xoá khi YouTube xong
+        # Thử lại: chỉ đăng nền tảng chưa có link, không đăng trùng YouTube (kể cả khi không dùng force)
+        with mock.patch.object(dang, "_tim_dich", side_effect=lambda i: fb if i == fb["id"] else self.dich):
+            lai = dang.xep_hang("m1", [fb["id"], self.dich["id"]])
+        self.assertEqual([v["nen_tang"] for v in lai], ["facebook"])
+        self.assertIsNone(self.dau["error"])                                                # xếp hàng đăng lại thì bỏ lỗi cũ
+        job = self.lay_viec()
+        with mock.patch.dict(dang._DANG, {"facebook": lambda *a: ""}), mock.patch.object(dang, "_CuaSo"):
+            dang._chay_viec(job)
+        self.assertEqual((self.dau["status"], self.dau["error"]), ("published", None))
+
+    def test_chay_thu_van_chay_du_da_dang_roi(self):
+        self.item["publish"] = {"status": "published", "via": "browser", "targets": ["youtube"], "dang": {"youtube": {"link": "https://youtu.be/cu"}}}
+        self.assertEqual(len(dang.xep_hang("m1", [self.dich["id"]], chay_thu=True)), 1)
+        self.lay_viec()
+
+    def test_danh_dau_da_dang_sua_dau_loi_ma_khong_dang_lai(self):
+        self.item["publish"] = {"status": "error", "via": "browser", "page": "abc", "targets": ["facebook", "youtube"], "error": "x", "dang": {"facebook": {"link": None}}}
+        with mock.patch.object(dang.lib, "public_item", side_effect=lambda i: {"publish": i["publish"]}):
+            dang.danh_dau_da_dang("m1", "youtube", "https://youtube.com/shorts/Bq4U57RPF90")
+        self.assertEqual(self.dau["status"], "published")
+        self.assertEqual(self.dau["dang"], {"facebook": {"link": None}, "youtube": {"link": "https://youtube.com/shorts/Bq4U57RPF90"}})
+        self.assertIsNone(self.dau["error"])
+        self.assertEqual(self.dau["via"], "browser")
+        self.assertTrue(dang._hang.empty())                            # không xếp hàng, không mở trình duyệt
+
+    def test_danh_dau_da_dang_chan_link_la(self):
+        for nt, url in (("youtube", "https://evil.example/x"), ("youtube", "http://youtube.com/x"), ("facebook", "https://youtube.com/x")):
+            with self.subTest(nt=nt, url=url), self.assertRaises(HTTPException):
+                dang.danh_dau_da_dang("m1", nt, url)
+
+    def test_da_dang_roi_thi_khong_dang_trung_tru_khi_force(self):
+        self.item["publish"] = {"status": "published", "via": "browser", "targets": ["youtube"], "dang": {"youtube": {"link": "https://youtu.be/cu"}}}
+        self.assertEqual(dang.xep_hang("m1", [self.dich["id"]]), [])
+        self.assertTrue(dang._hang.empty())
+        self.assertEqual(len(dang.xep_hang("m1", [self.dich["id"]], force=True)), 1)
+        self.lay_viec()
+
+    def test_video_da_gui_studio_thi_khong_ghi_de(self):
+        self.item["publish"] = {"status": "sent", "page": "abc", "targets": ["youtube"]}
+        with self.assertRaises(HTTPException) as cm:
+            dang.xep_hang("m1", [self.dich["id"]])
+        self.assertEqual(cm.exception.status_code, 409)
+
+    def test_mot_nen_tang_chi_mot_noi_dang(self):
+        with mock.patch.object(dang, "_tim_dich", side_effect=[self.dich, {**self.dich, "id": "ba98765432ab"}]):
+            with self.assertRaises(HTTPException) as cm:
+                dang.xep_hang("m1", [self.dich["id"], "ba98765432ab"])
+        self.assertEqual(cm.exception.status_code, 400)
+
+    def test_dinh_dang_khong_ho_tro(self):
+        with mock.patch.object(dang.lib, "source_path", return_value=(str(self.tep), "webm")):
+            with self.assertRaises(HTTPException) as cm:
+                dang.xep_hang("m1", [self.dich["id"]])
+        self.assertEqual(cm.exception.status_code, 400)
+
+    def test_chua_dang_nhap_thi_bao_409(self):
+        with mock.patch.object(dang, "_can_dang_nhap", side_effect=dang.DangLoi("Chưa đăng nhập YouTube")):
+            with self.assertRaises(HTTPException) as cm:
+                dang.xep_hang("m1", [self.dich["id"]])
+        self.assertEqual(cm.exception.status_code, 409)
+
+
+class StudioBoQuaMucTrinhDuyetTest(unittest.TestCase):
+    def test_tu_dong_bo_cua_studio_khong_dong_toi_muc_dang_bang_trinh_duyet(self):
+        items = [
+            {"id": "a", "publish": {"status": "error", "page": "p", "targets": ["youtube"], "via": "browser"}},
+            {"id": "b", "publish": {"status": "error", "page": "p", "targets": ["youtube"]}},
+            {"id": "c", "publish": None},
+        ]
+        with mock.patch.object(gui_studio.lib, "list_items", return_value=items):
+            self.assertEqual([i["id"] for i in gui_studio._muc_cua_studio()], ["b"])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,164 @@
+// Trang Lịch: "Nơi đăng" để đăng thành phẩm bằng trình duyệt thật (backend/services/tu_dong_hoa/dang_trinh_duyet.py).
+// Lưu kênh YouTube (link YouTube Studio), đăng nhập một lần bằng cửa sổ riêng, xem các việc đăng đang chạy.
+// Quy trình chọn nơi đăng ở mục "Đăng bằng trình duyệt" của khung Sửa (waEditDang trong edit-publish.js).
+
+const dang = { data: null, timer: null, ready: ["youtube", "facebook"] };     // `ready`: nền tảng đã có bộ đăng, khớp SAN_SANG ở backend
+const DANG_NAMES = { youtube: "YouTube", facebook: "Facebook" };
+
+async function dangLoad() {
+  try {
+    const res = await fetch("/api/dang");
+    const d = await jsonOrEmpty(res);
+    if (!res.ok) return null;
+    dang.data = d;
+  } catch { return null; }
+  dangRender();
+  clearTimeout(dang.timer);
+  const busy = Object.values(dang.data.nen_tang).some((p) => p.dang_nhap.state === "waiting") || dang.data.viec.some((v) => ["queued", "running"].includes(v.trang_thai));
+  if (busy) dang.timer = setTimeout(dangLoad, 2000);
+  return dang.data;
+}
+
+async function dangCall(url, method, body) {
+  const res = await fetch(url, { method, headers: body ? { "Content-Type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
+  const d = await jsonOrEmpty(res);
+  if (!res.ok) throw new Error(typeof d.detail === "string" ? d.detail : "Không thực hiện được");
+  return d;
+}
+
+function dangRender() {
+  const root = $("dang-body");
+  if (!root || !dang.data) return;
+  const d = dang.data;
+  root.textContent = "";
+  if (!d.trinh_duyet) {
+    const warn = document.createElement("div");
+    warn.className = "error";
+    warn.textContent = "Không tìm thấy Edge hoặc Chrome trên máy (đặt CHROME_PATH nếu cài ở chỗ khác).";
+    root.appendChild(warn);
+  }
+  for (const key of dang.ready) {
+    const p = d.nen_tang[key];
+    const row = document.createElement("div");
+    row.className = "wfa-row dang-login";
+    const name = document.createElement("b");
+    name.textContent = DANG_NAMES[key];
+    const st = document.createElement("span");
+    st.className = "hint";
+    const dn = p.dang_nhap;
+    st.textContent = dn.state === "waiting" || dn.state === "failed" ? dn.message
+      : p.dang_nhap_luc ? `Đã đăng nhập (${p.dang_nhap_luc.replace("T", " ")})` : "Chưa đăng nhập";
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "btn secondary small";
+    btn.textContent = dn.state === "waiting" ? "Huỷ" : p.dang_nhap_luc ? "Đăng nhập lại" : "Đăng nhập";
+    btn.addEventListener("click", async () => {
+      try {
+        await dangCall(`/api/dang/dang-nhap/${key}${dn.state === "waiting" ? "/huy" : ""}`, "POST");
+      } catch (e) { toast(e.message); }
+      dangLoad();
+    });
+    row.append(name, st, btn);
+    root.appendChild(row);
+  }
+
+  const list = document.createElement("div");
+  list.className = "dang-list";
+  if (!d.dich.length) {
+    const none = document.createElement("div");
+    none.className = "hint";
+    none.textContent = "Chưa lưu nơi đăng nào. YouTube: mở YouTube Studio, sao chép địa chỉ trang của kênh (https://studio.youtube.com/channel/UC...). Facebook page: mở Meta Business Suite, chọn page rồi sao chép địa chỉ (có asset_id). Facebook cá nhân: không cần link.";
+    list.appendChild(none);
+  }
+  for (const x of d.dich) {
+    const row = document.createElement("div");
+    row.className = "wfa-row";
+    const label = document.createElement("span");
+    const nm = document.createElement("b");
+    nm.textContent = x.ten;
+    const sub = document.createElement("span");
+    sub.className = "hint";
+    sub.textContent = ` · ${DANG_NAMES[x.nen_tang] || x.nen_tang}${x.loai === "ca_nhan" ? " · tài khoản cá nhân" : x.loai === "page" ? " · page" : ""}${x.loai === "ca_nhan" ? "" : " · " + x.url}`;
+    label.append(nm, sub);
+    const del = document.createElement("button");
+    del.type = "button";
+    del.className = "btn secondary small";
+    del.textContent = "Xoá";
+    del.addEventListener("click", async () => {
+      if (!(await confirmDialog(`Xoá nơi đăng "${x.ten}"? Các quy trình đang chọn nơi này sẽ không đăng được nữa.`, { title: "Xoá nơi đăng", ok: "Xoá", danger: true }))) return;
+      try { await dangCall(`/api/dang/dich/${x.id}`, "DELETE"); } catch (e) { toast(e.message); }
+      dangLoad();
+    });
+    row.append(label, del);
+    list.appendChild(row);
+  }
+  root.appendChild(list);
+
+  const form = document.createElement("form");
+  form.className = "wfa-row dang-form";
+  const kind = document.createElement("select");
+  kind.setAttribute("aria-label", "Loại nơi đăng");
+  for (const [v, t] of [["youtube", "YouTube (kênh)"], ["facebook:page", "Facebook page"], ["facebook:ca_nhan", "Facebook cá nhân"]]) {
+    const op = document.createElement("option");
+    op.value = v;
+    op.textContent = t;
+    kind.appendChild(op);
+  }
+  const url = document.createElement("input");
+  url.className = "text-input";
+  url.type = "url";
+  url.autocomplete = "off";
+  const syncKind = () => {
+    const k = kind.value;
+    url.hidden = k === "facebook:ca_nhan";
+    url.required = !url.hidden;
+    url.placeholder = k === "youtube" ? "https://studio.youtube.com/channel/UC..." : "https://business.facebook.com/latest/...?asset_id=123456789";
+    url.setAttribute("aria-label", k === "youtube" ? "Link kênh YouTube Studio" : "Link page trong Meta Business Suite");
+  };
+  kind.addEventListener("change", syncKind);
+  syncKind();
+  const ten = document.createElement("input");
+  ten.className = "text-input";
+  ten.type = "text";
+  ten.maxLength = 60;
+  ten.placeholder = "Tên gợi nhớ (ví dụ: Kênh chính)";
+  ten.setAttribute("aria-label", "Tên nơi đăng");
+  ten.autocomplete = "off";
+  const add = document.createElement("button");
+  add.type = "submit";
+  add.className = "btn small";
+  add.textContent = "Lưu kênh";
+  form.append(kind, url, ten, add);
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    add.disabled = true;
+    try {
+      const [nenTang, loai] = kind.value.split(":");
+      await dangCall("/api/dang/dich", "POST", { nen_tang: nenTang, loai: loai || null, ten: ten.value.trim(), url: url.hidden ? "" : url.value.trim() });
+      toast("✓ Đã lưu nơi đăng");
+    } catch (err) { toast(err.message); }
+    add.disabled = false;
+    dangLoad();
+  });
+  root.appendChild(form);
+
+  if (d.viec.length) {
+    const h = document.createElement("div");
+    h.className = "flabel";
+    h.textContent = "Việc đăng gần đây";
+    root.appendChild(h);
+    for (const v of d.viec.slice().reverse()) {
+      const row = document.createElement("div");
+      row.className = "hint dang-viec";
+      row.dataset.state = v.trang_thai;
+      row.textContent = `${v.ten} · ${v.ma_muc} · ${v.trang_thai === "error" ? v.loi : v.buoc}${v.link ? " · " + v.link : ""}`;
+      root.appendChild(row);
+    }
+  }
+}
+
+if ($("dang-body")) {
+  $("dang-noi").addEventListener("toggle", () => { if ($("dang-noi").open) dangLoad(); });
+  // Có tên các nơi đăng rồi thì dựng lại bảng quy trình (dòng tóm tắt "Đăng bằng trình duyệt" cần tên)
+  dangLoad().then((d) => { if (d && typeof waRender === "function" && wa.list.length) waRender(); });
+}

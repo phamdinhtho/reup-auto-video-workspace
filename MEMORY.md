@@ -480,3 +480,10 @@ Người dùng muốn một bước kiểm tra link hiển thị rõ ở danh s�
 
 - **Why:** trước đây bước gộp "Lấy thông tin các link" dừng ở link lỗi đầu tiên và không cho biết link nào ổn, lỗi lộ muộn ở bước ghép.
 - **How to apply:** dòng kiểm tra dùng `div`, không dùng `li` vì `.wf-steps li` có kiểu đường nối riêng. Muốn thêm điều kiện kiểm tra thì thêm vào `swCheckSource` (ném `Error` có lý do). Test giao diện: `tests/browser/scenarios.mjs` (`flowSwap`).
+
+## Đăng bằng trình duyệt thật lên YouTube / Facebook (27/10/2026)
+
+Người dùng muốn bước cuối của quy trình không chỉ gửi sang Studio mà AutoReup tự mở trình duyệt, upload và đăng; lưu trước các nơi đăng (kênh YouTube, Facebook page hoặc tài khoản cá nhân). Đã chốt: AutoReup tự làm bằng DevTools (không nhờ Claude in Chrome mỗi lần), đăng **công khai ngay**, giữ Studio làm lựa chọn riêng. Đã làm `services/tu_dong_hoa/dang_trinh_duyet.py`, mục "Nơi đăng" ở trang Lịch, mục "Đăng bằng trình duyệt" trong khung Sửa quy trình, menu "Đăng bằng trình duyệt" / "Chạy thử đăng" ở Kho. Đã đăng thật một video lên YouTube và Facebook cá nhân thành công.
+
+- **Why:** Studio là phần mềm riêng phải chạy kèm; người dùng muốn một luồng duy nhất reup → đăng.
+- **How to apply:** đăng công khai khó thu hồi, nên thử bằng `chay_thu` (dừng trước nút đăng cuối) trước khi đăng thật; không tự đăng thật khi chưa được người dùng cho phép đúng video và nơi đăng. Đăng nhập là việc của người dùng (cửa sổ riêng, tự đóng khi xong); không nhập mật khẩu thay. Facebook page (Business Suite) chưa đăng thử thật. Khi báo lỗi mà nghi video đã lên thì kiểm tra trên nền tảng rồi dùng `POST /api/library/{id}/dang/da-dang` để sửa dấu, đừng `force` đăng lại (sẽ trùng).

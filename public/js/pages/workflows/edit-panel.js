@@ -19,6 +19,7 @@ function waEditPanel(w) {
   const autoEdit = waEditAutoEdit(ctx);
   const product = ctx.product = waEditProduct(ctx);
   const studio = waEditStudio(ctx);
+  const dangSec = waEditDang(ctx);
   const srtSec = waEditSrt(ctx);
   const trans = waEditTranslate(ctx);
   const audio = waEditAudio(ctx);
@@ -34,6 +35,7 @@ function waEditPanel(w) {
   const { wm } = autoEdit;
   const { saveProd, thumbVi, syncProd } = product;
   const { stuOn, stuPage, stuTargets } = studio;
+  const { dangOn, dangPicks } = dangSec;
   const { srt, fb, sec: secSrt } = srtSec;
   const { hasStyle, genre, note, sec: secTr } = trans;
   const { keepOrig, orig, duck, viKeep, viDefault, sec: secOrig } = audio;
@@ -76,6 +78,10 @@ function waEditPanel(w) {
       if (!stuPage.value) return toast("Hãy chọn page đích ở mục Gửi sang Studio");
       if (!stuTargets().length) return toast("Hãy chọn Facebook hoặc YouTube ở mục Gửi sang Studio");
     }
+    if (dangOn.input.checked) {
+      if (!saveProd.input.checked) return toast("Đăng bằng trình duyệt cần bật lưu video thành phẩm vào Kho");
+      if (!dangPicks().length) return toast("Hãy chọn nơi đăng ở mục Đăng bằng trình duyệt");
+    }
     const voiceOut = useVoices.input.checked ? Object.fromEntries(Object.entries(voices).filter(([k]) => chosen.includes(k))) : {};
     const options = {
       ...o,
@@ -97,6 +103,7 @@ function waEditPanel(w) {
       save_product: saveProd.input.checked,
       thumb_vi: saveProd.input.checked && thumbVi.input.checked,
       studio: stuOn.input.checked && saveProd.input.checked ? { page: stuPage.value, targets: stuTargets() } : null,
+      dang: dangPicks().length ? { dich: dangPicks() } : null,
       export_srt: srt.input.checked,
       srt_facebook: srt.input.checked && fb.input.checked,
       genre: hasStyle.input.checked ? genre.value || null : null,

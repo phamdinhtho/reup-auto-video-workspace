@@ -90,6 +90,8 @@ function waBody(w) {
   const orig = o.mode === "original";
   const studioStep = o.studio && o.save_product !== false
     ? [["Gửi sang Studio", `${o.studio.page} · ${o.studio.targets.map((t) => (t === "facebook" ? "Facebook" : "YouTube")).join(" + ")} · chờ bạn duyệt rồi đăng`]] : [];
+  const dangNames = (o.dang && o.dang.dich ? o.dang.dich : []).map((id) => (dang.data ? ((dang.data.dich.find((x) => x.id === id)) || {}).ten || "nơi đăng đã xoá" : "nơi đăng"));
+  const dangStep = dangNames.length && o.save_product !== false ? [["Đăng bằng trình duyệt", `${dangNames.join(", ")} · đăng công khai ngay`]] : [];
   const steps = orig ? [
     ["Lấy video", cr.length ? `${cr.map((p) => p.name).join(", ")} · ${w.crawl.limit} video mới nhất mỗi kênh` : "Dùng video có sẵn trong Kho"],
     ["Chọn video", `${w.sources.length || cr.length ? "Theo nguồn đã chọn" : "Cả Kho"} · chưa xử lý thành công · tối đa ${w.limit} video mỗi lần`],
@@ -97,6 +99,7 @@ function waBody(w) {
     ["Chỉnh sửa tự động", o.auto_edit ? (editParts.join(", ") || "bật") : "Không"],
     ["Lưu thành phẩm", o.save_product !== false ? `Video gốc vào Kho (AutoReup / Thành phẩm)${o.thumb_vi ? " · ảnh bìa tiếng Việt" : ""}` : "Chỉ đánh dấu đã tải, không lưu bản sao"],
     ...studioStep,
+    ...dangStep,
   ] : [
     ["Lấy video", cr.length ? `${cr.map((p) => p.name).join(", ")} · ${w.crawl.limit} video mới nhất mỗi kênh` : "Dùng video có sẵn trong Kho"],
     ["Chọn video", `${w.sources.length || cr.length ? "Theo nguồn đã chọn" : "Cả Kho"} · chưa xử lý thành công · tối đa ${w.limit} video mỗi lần`],
@@ -105,9 +108,10 @@ function waBody(w) {
     ["Chỉnh sửa tự động", o.render && o.auto_edit ? (editParts.join(", ") || "bật") : "Không"],
     ["Lưu thành phẩm", o.render && o.save_product !== false ? `Vào Kho (AutoReup / Thành phẩm)${o.thumb_vi ? " · ảnh bìa tiếng Việt" : ""}` : "Không lưu vào Kho"],
     ...studioStep,
+    ...dangStep,
   ];
   const STEP_ICONS = { "Lấy video": "ui-download", "Chọn video": "ui-filter", "Dịch và lồng tiếng": "ui-globe", "Dựng video": "ui-film",
-                       "Chỉnh sửa tự động": "ui-scissors", "Lưu thành phẩm": "ui-package", "Giữ video gốc": "ui-archive", "Gửi sang Studio": "ui-upload" };
+                       "Chỉnh sửa tự động": "ui-scissors", "Lưu thành phẩm": "ui-package", "Giữ video gốc": "ui-archive", "Gửi sang Studio": "ui-upload", "Đăng bằng trình duyệt": "ui-upload" };
   for (const [t, d] of steps) {
     const li = document.createElement("li");
     const b = document.createElement("b");

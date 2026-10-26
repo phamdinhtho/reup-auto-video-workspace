@@ -1,0 +1,725 @@
+"""Đăng thành phẩm lên YouTube / Facebook bằng một cửa sổ Edge/Chrome THẬT (hồ sơ riêng, đăng nhập một lần).
+
+Khác `gui_studio` (đẩy file sang Social Content Studio để người duyệt rồi đăng), ở đây AutoReup tự mở trình duyệt, vào
+đúng kênh/page đã lưu và thao tác upload + đăng như người dùng, bằng DevTools, giống cách `ai/chat_web` điều khiển DeepSeek.
+
+- **Nơi đăng** (`data/dich_dang.json`): kênh YouTube (`https://studio.youtube.com/channel/UC...`) hoặc page Facebook do người dùng
+  lưu trước. Link được chuẩn hoá chặt ở `chuan_hoa_url` (đúng host, đúng dạng) và địa chỉ dùng để điều hướng luôn do server dựng
+  lại từ mã kênh đã kiểm tra, không bao giờ đi tới URL tuỳ ý.
+- **Đăng nhập**: mỗi nền tảng một hồ sơ riêng `data/login/dang-<nền tảng>/`; cửa sổ đăng nhập mở KHÔNG có cổng gỡ lỗi (có cổng thì
+  Google báo "trình duyệt không an toàn", đã đo ở chat_web), người dùng tự đóng cửa sổ khi xong rồi ta mở lại bằng DevTools để
+  kiểm tra phiên. Cookie/token nằm trong hồ sơ trình duyệt, không đọc, không log.
+- **Hàng đợi nền**: việc đăng mất vài phút mỗi video nên chạy ở một luồng riêng, mỗi lần một video (cùng hồ sơ trình duyệt);
+  quy trình theo lịch chỉ xếp hàng rồi đi tiếp. Kết quả ghi vào dấu `publish` của mục Kho với `via = "browser"` để tự đồng bộ
+  của Studio không đụng tới. Một video không đăng hai lần lên cùng nơi đăng (có link rồi thì bỏ qua, trừ khi `force`).
+
+Giao diện YouTube Studio đổi thì chỉnh các bộ chọn ở đầu phần "YouTube"; mọi bước dừng bằng thông báo tiếng Việt nêu rõ đang kẹt ở đâu.
+Hiện cửa sổ khi chạy: mặc định thấy được; đặt DANG_AN_CUA_SO=1 để đặt ngoài màn hình.
+"""
+
+import json
+import os
+from pathlib import Path
+import queue
+import re
+import threading
+import time
+from urllib.parse import parse_qs, urlparse
+
+from fastapi import HTTPException
+
+from backend.cau_hinh import THU_MUC_DU_LIEU
+from backend.services.ai import chat_web
+from backend.services.he_thong.luu_tru import doc_json, ghi_json, tao_ma_moi
+from backend.services.kho_video import kho as lib
+from backend.services.tai_ve import trinh_duyet_bilibili
+
+
+DICH_FILE = Path(os.environ.get("DANG_DICH_FILE") or THU_MUC_DU_LIEU / "dich_dang.json")
+PROFILE_ROOT = chat_web.PROFILE_ROOT
+AN_CUA_SO = os.environ.get("DANG_AN_CUA_SO", "0") == "1"
+NEN_TANG = {
+    "youtube": {"ten": "YouTube", "ho_so": "dang-youtube", "trang_chu": "https://studio.youtube.com/"},
+    "facebook": {"ten": "Facebook", "ho_so": "dang-facebook", "trang_chu": "https://www.facebook.com/"},
+}
+FB_HOSTS = ("facebook.com", "www.facebook.com", "web.facebook.com", "business.facebook.com")
+SAN_SANG = ("youtube", "facebook")      # nền tảng đã có bộ đăng
+FB_LOAI = ("page", "ca_nhan")           # Facebook: page (Meta Business Suite, cần asset_id) hoặc tài khoản cá nhân đang đăng nhập
+FB_PAGE_URL = "https://business.facebook.com/latest/reels_composer?asset_id={}"
+FB_CA_NHAN_URL = "https://www.facebook.com/reels/create"
+FB_BUOC_TIEP = ("tiếp", "tiếp tục", "next", "continue")                      # nút sang bước kế (chữ đã chuẩn hoá; giao diện tiếng Việt hoặc Anh)
+FB_BUOC_CUOI = ("chia sẻ", "đăng", "share", "post", "publish", "tải lên", "upload")   # nút cuối: bấm là đăng
+YT_KENH = re.compile(r"^/channel/(UC[A-Za-z0-9_-]{22})(?:/|$)")
+MAX_DICH = 20
+MAX_TEN = 60
+TIEU_DE_TOI_DA = 100            # giới hạn của YouTube
+MO_TA_TOI_DA = 4900             # YouTube cho 5000, chừa chỗ
+FB_MO_TA_TOI_DA = 2000          # mô tả Reels (tiêu đề + mô tả)
+DUOI_CHAP_NHAN = ("mp4", "mov", "m4v")
+HIEN_THI = {"cong_khai": "PUBLIC", "khong_cong_khai": "UNLISTED", "rieng_tu": "PRIVATE"}
+HIEN_THI_MAC_DINH = os.environ.get("DANG_HIEN_THI") or "cong_khai"
+
+TAI_LEN_TOI_DA = 3600           # giây chờ upload xong (video lớn, mạng chậm)
+TRANG_TOI_DA = 60               # giây chờ một trang/hộp thoại hiện ra
+BUOC_NGHI = 0.5
+DANG_NHAP_TOI_DA = 600
+DANG_NHAP_NHIP = 2.0
+LICH_SU_TOI_DA = 40
+
+_dich_lock = threading.Lock()
+_khoa_trinh_duyet = {k: threading.Lock() for k in NEN_TANG}     # một cửa sổ mỗi hồ sơ: đăng hoặc đăng nhập, không cùng lúc
+_dang_nhap_lock = threading.Lock()
+_dang_nhap_huy = {k: threading.Event() for k in NEN_TANG}
+_dang_nhap = {k: {"state": "idle", "message": ""} for k in NEN_TANG}
+_hang: "queue.Queue[dict]" = queue.Queue()
+_viec: list = []                                                # lịch sử các việc đăng, mới nhất ở cuối (chỉ thông tin hiển thị)
+_viec_lock = threading.Lock()
+_luong_nen: threading.Thread | None = None
+
+
+class DangLoi(RuntimeError):
+    """Lỗi đăng bằng trình duyệt; thông báo là tiếng Việt, không chứa dữ liệu đăng nhập."""
+
+
+class DangChayThu(Exception):
+    """Chạy thử đã tới bước bấm đăng cuối cùng và dừng lại: CHƯA đăng gì (không phải lỗi)."""
+
+
+# ---------------------------------------------------------------- nơi đăng đã lưu
+def _doc() -> dict:
+    try:
+        d = doc_json(DICH_FILE, "file nơi đăng")
+    except HTTPException:
+        raise
+    d = d if isinstance(d, dict) else {}
+    dich = [x for x in (d.get("dich") or []) if isinstance(x, dict) and x.get("id") and x.get("nen_tang") in NEN_TANG and x.get("url")]
+    return {"dich": dich, "dang_nhap": {k: str(v) for k, v in (d.get("dang_nhap") or {}).items() if k in NEN_TANG}}
+
+
+def _ghi(d: dict) -> None:
+    ghi_json(DICH_FILE, {"version": 1, **d}, "file nơi đăng")
+
+
+def _chuan_hoa_facebook(url: str, loai: str | None) -> str:
+    """Facebook: `page` cần link Meta Business Suite có asset_id (mở Business Suite, chọn page, sao chép địa chỉ); `ca_nhan` là tài khoản
+    đang đăng nhập ở hồ sơ trình duyệt nên không cần link (mọi tài khoản cá nhân dùng chung một đường dẫn)."""
+    if loai not in FB_LOAI:
+        raise HTTPException(400, "Chọn loại nơi đăng Facebook: page hoặc tài khoản cá nhân.")
+    if loai == "ca_nhan":
+        return FB_CA_NHAN_URL
+    u = urlparse((url or "").strip())
+    try:
+        port = u.port
+    except ValueError:
+        port = -1
+    asset = (parse_qs(u.query).get("asset_id") or [""])[0]
+    if u.scheme != "https" or u.username or u.password or port not in (None, 443) or (u.hostname or "").lower() not in FB_HOSTS \
+            or not re.fullmatch(r"\d{5,25}", asset):
+        raise HTTPException(400, "Link page Facebook phải là địa chỉ Meta Business Suite có asset_id "
+                                 "(mở business.facebook.com, chọn page rồi sao chép địa chỉ, dạng .../latest/...?asset_id=123456789).")
+    return FB_PAGE_URL.format(asset)
+
+
+def chuan_hoa_url(nen_tang: str, url: str, loai: str | None = None) -> str:
+    """Link nơi đăng đã kiểm tra và đưa về dạng gọn. Chỉ nhận https, đúng host của nền tảng, đúng dạng link kênh/page.
+    Facebook: `loai` = "page" hoặc "ca_nhan" (xem _chuan_hoa_facebook)."""
+    if nen_tang not in NEN_TANG:
+        raise HTTPException(400, "Nền tảng không được hỗ trợ.")
+    if nen_tang == "facebook":
+        return _chuan_hoa_facebook(url, loai)
+    u = urlparse((url or "").strip())
+    host = (u.hostname or "").lower()
+    try:
+        port = u.port
+    except ValueError:
+        port = -1
+    if u.scheme != "https" or u.username or u.password or port not in (None, 443):
+        raise HTTPException(400, "Link phải dạng https:// và không kèm tài khoản hay cổng lạ.")
+    if nen_tang == "youtube":
+        m = YT_KENH.match(u.path or "")
+        if host != "studio.youtube.com" or not m:
+            raise HTTPException(400, "Link kênh YouTube phải dạng https://studio.youtube.com/channel/UC... (mở YouTube Studio rồi sao chép địa chỉ).")
+        return f"https://studio.youtube.com/channel/{m.group(1)}"
+    raise HTTPException(400, "Nền tảng không được hỗ trợ.")
+
+
+def _can_san_sang(nen_tang: str) -> None:
+    if nen_tang not in SAN_SANG:
+        raise HTTPException(400, f"Đăng {NEN_TANG[nen_tang]['ten']} bằng trình duyệt chưa được cài đặt.")
+
+
+def danh_sach_dich() -> list:
+    return _doc()["dich"]
+
+
+def them_dich(nen_tang: str, ten: str, url: str, loai: str | None = None) -> dict:
+    """Lưu một nơi đăng. `loai` chỉ dùng cho Facebook: "page" hoặc "ca_nhan"."""
+    ten = re.sub(r"\s+", " ", (ten or "")).strip()[:MAX_TEN]
+    _can_san_sang(nen_tang)
+    link = chuan_hoa_url(nen_tang, url, loai)
+    with _dich_lock:
+        d = _doc()
+        if any(x["nen_tang"] == nen_tang and x["url"] == link for x in d["dich"]):
+            raise HTTPException(409, "Nơi đăng này đã được lưu.")
+        if len(d["dich"]) >= MAX_DICH:
+            raise HTTPException(400, f"Tối đa {MAX_DICH} nơi đăng, hãy xoá bớt.")
+        muc = {"id": tao_ma_moi(), "nen_tang": nen_tang, "ten": ten or ("Tài khoản cá nhân" if loai == "ca_nhan" else link), "url": link}
+        if nen_tang == "facebook":
+            muc["loai"] = loai
+        d["dich"].append(muc)
+        _ghi(d)
+    return muc
+
+
+def xoa_dich(dich_id: str) -> None:
+    with _dich_lock:
+        d = _doc()
+        con = [x for x in d["dich"] if x["id"] != dich_id]
+        if len(con) == len(d["dich"]):
+            raise HTTPException(404, "Không tìm thấy nơi đăng.")
+        d["dich"] = con
+        _ghi(d)
+
+
+def _tim_dich(dich_id: str) -> dict:
+    muc = next((x for x in _doc()["dich"] if x["id"] == dich_id), None)
+    if not muc:
+        raise HTTPException(404, "Không tìm thấy nơi đăng (có thể đã bị xoá).")
+    return muc
+
+
+# ---------------------------------------------------------------- trạng thái
+def _thu_muc_ho_so(nen_tang: str) -> Path:
+    return PROFILE_ROOT / NEN_TANG[nen_tang]["ho_so"]
+
+
+def trang_thai() -> dict:
+    d = _doc()
+    with _dang_nhap_lock:
+        dn = {k: dict(v) for k, v in _dang_nhap.items()}
+    with _viec_lock:
+        viec = [dict(v) for v in _viec[-15:]]
+    return {
+        "trinh_duyet": trinh_duyet_bilibili.tim_trinh_duyet() is not None,
+        "dich": d["dich"],
+        "nen_tang": {k: {"ten": v["ten"], "dang_nhap_luc": d["dang_nhap"].get(k, ""), "dang_nhap": dn[k]} for k, v in NEN_TANG.items()},
+        "viec": viec,
+    }
+
+
+def _can_dang_nhap(nen_tang: str) -> None:
+    if not _doc()["dang_nhap"].get(nen_tang):
+        raise DangLoi(f"Chưa đăng nhập {NEN_TANG[nen_tang]['ten']}: bấm Đăng nhập ở mục Nơi đăng rồi thử lại.")
+
+
+# ---------------------------------------------------------------- cửa sổ trình duyệt
+class _CuaSo:
+    """Một cửa sổ trình duyệt (hồ sơ riêng của nền tảng) + một tab điều khiển bằng DevTools. Dùng bằng `with`."""
+
+    def __init__(self, nen_tang: str, kich_thuoc: str = "1280,900"):
+        self.nen_tang, self.kich_thuoc = nen_tang, kich_thuoc
+        self.proc = self.cdp = self.sid = None
+
+    def __enter__(self):
+        try:
+            self.proc, self.cdp = chat_web._launch("about:blank", size=self.kich_thuoc, offscreen=AN_CUA_SO, profile=_thu_muc_ho_so(self.nen_tang))
+            target = self.cdp.call("Target.createTarget", {"url": "about:blank"})["targetId"]
+            self.sid = self.cdp.call("Target.attachToTarget", {"targetId": target, "flatten": True})["sessionId"]
+            self.cdp.call("Page.enable", session=self.sid)
+        except chat_web.WebChatError as e:
+            raise DangLoi(str(e))
+        except Exception:
+            self.__exit__(None, None, None)
+            raise
+        return self
+
+    def __exit__(self, *_):
+        if self.proc is not None:
+            chat_web._shutdown(self.proc, self.cdp)
+            self.proc = self.cdp = None
+        return False
+
+    def di_den(self, url: str) -> None:
+        self.cdp.call("Page.navigate", {"url": url}, session=self.sid, timeout=chat_web.PAGE_TIMEOUT)
+
+    def js(self, bieu_thuc: str, timeout: float = 20):
+        return chat_web._eval(self.cdp, self.sid, bieu_thuc, timeout)
+
+    def cho(self, bieu_thuc: str, timeout: float, mo_ta: str):
+        """Chờ biểu thức JS cho giá trị thật (khác false/null/0/chuỗi rỗng); hết giờ thì DangLoi nêu đang chờ gì."""
+        han = time.time() + timeout
+        while time.time() < han:
+            try:
+                v = self.js(bieu_thuc)
+            except Exception:
+                v = None
+            if v:
+                return v
+            time.sleep(BUOC_NGHI)
+        raise DangLoi(f"Hết thời gian chờ {mo_ta}. Giao diện {NEN_TANG[self.nen_tang]['ten']} có thể đã đổi hoặc mạng chậm.")
+
+    def bam(self, bo_chon: str, mo_ta: str) -> None:
+        ok = self.js(f"(()=>{{const e=document.querySelector({json.dumps(bo_chon)}); if(!e) return false; e.scrollIntoView({{block:'center'}}); e.click(); return true;}})()")
+        if not ok:
+            raise DangLoi(f"Không thấy {mo_ta} trên trang {NEN_TANG[self.nen_tang]['ten']}.")
+
+    def nhap(self, bo_chon: str, chu: str, mo_ta: str) -> None:
+        """Thay toàn bộ nội dung ô (contenteditable hoặc input) bằng `chu`."""
+        ok = self.js(f"(()=>{{const e=document.querySelector({json.dumps(bo_chon)}); if(!e) return false; e.scrollIntoView({{block:'center'}}); e.focus();"
+                     "if(e.select){e.select();}else{document.execCommand('selectAll');} return true;})()")
+        if not ok:
+            raise DangLoi(f"Không thấy ô {mo_ta} trên trang {NEN_TANG[self.nen_tang]['ten']}.")
+        self.cdp.call("Input.insertText", {"text": chu}, session=self.sid)
+
+    # --- nút theo chữ (Facebook không có id ổn định, giao diện đổi chữ theo ngôn ngữ tài khoản nên so khớp theo danh sách chữ)
+    _JS_NUT = ("(()=>{const W=%s;const clean=s=>(s||'').replace(/[\\u200b\\n\\r]/g,' ').replace(/\\s+/g,' ').trim().toLowerCase();"
+               "const vis=e=>!!(e.offsetParent||e.getClientRects().length);"
+               "const c=[...document.querySelectorAll('[role=button],button')].filter(vis).filter(b=>W.includes(clean(b.innerText)||clean(b.getAttribute('aria-label'))))"
+               ".map(b=>({b,top:b.getBoundingClientRect().top,off:b.getAttribute('aria-disabled')==='true'||!!b.disabled})).filter(x=>!%s||x.top>innerHeight*0.55);"
+               # Facebook bọc nút trong hai phần tử cùng chữ (lớp ngoài aria-label + aria-disabled, lớp trong mới bấm được; đã gặp ở nút "Đăng" của
+               # Reels cá nhân): xét nút thấp nhất, trong các nút cùng hàng (lệch dưới 8px) ưu tiên cái đang bật
+               "if(!c.length)return 'none';c.sort((x,y)=>y.top-x.top);const row=c.filter(x=>c[0].top-x.top<8);const t=row.find(x=>!x.off)||row[0];%s})()")
+
+    def trang_thai_nut(self, chu: tuple, o_duoi: bool = False) -> str:
+        """'none' (không thấy), 'disabled' hoặc 'enabled' của nút có chữ thuộc `chu`; có nhiều nút thì lấy nút thấp nhất trên màn hình.
+        `o_duoi`: chỉ xét nút ở nửa dưới màn hình (nút ở chân hộp thoại, không nhầm với tên bước ở đầu trang)."""
+        return self.js(self._JS_NUT % (json.dumps(list(chu)), "true" if o_duoi else "false", "return t.off?'disabled':'enabled';")) or "none"
+
+    def bam_nut(self, chu: tuple, mo_ta: str, o_duoi: bool = False) -> None:
+        r = self.js(self._JS_NUT % (json.dumps(list(chu)), "true" if o_duoi else "false",
+                                    "if(t.off)return 'disabled';t.b.scrollIntoView({block:'center'});t.b.click();return 'clicked';"))
+        if r != "clicked":
+            raise DangLoi(f"Không bấm được {mo_ta} trên trang {NEN_TANG[self.nen_tang]['ten']} ({'nút chưa sẵn sàng' if r == 'disabled' else 'không thấy nút'}).")
+
+    def dat_tep_khi_bam(self, chu: tuple, duong_dan: Path, mo_ta: str) -> None:
+        """Facebook tạo ô chọn tệp RỜI khỏi trang mỗi lần bấm "Thêm video" rồi mở hộp thoại chọn file của hệ điều hành. Ta chặn lần
+        `click()` đó (không có hộp thoại), lấy ô vừa tạo rồi đặt file vào bằng DOM.setFileInputFiles (phát sự kiện change như người chọn)."""
+        self.js("(()=>{window.__arFile=null;if(!window.__arClick){window.__arClick=HTMLInputElement.prototype.click;}"
+                "HTMLInputElement.prototype.click=function(){if(this.type==='file'){window.__arFile=this;return;}return window.__arClick.apply(this,arguments);};return true;})()")
+        try:
+            self.bam_nut(chu, mo_ta)
+            self.cho("!!window.__arFile", TRANG_TOI_DA, f"ô chọn tệp sau khi bấm {mo_ta}")
+            r = self.cdp.call("Runtime.evaluate", {"expression": "window.__arFile"}, session=self.sid)
+            oid = (r.get("result") or {}).get("objectId")
+            if not oid:
+                raise DangLoi(f"Không lấy được ô chọn tệp của {NEN_TANG[self.nen_tang]['ten']}.")
+            self.cdp.call("DOM.setFileInputFiles", {"objectId": oid, "files": [str(duong_dan)]}, session=self.sid)
+        finally:
+            try:
+                self.js("(()=>{if(window.__arClick){HTMLInputElement.prototype.click=window.__arClick;}return true;})()")
+            except Exception:
+                pass
+
+    def dien_o_trong(self, chu: str) -> bool:
+        """Điền `chu` vào ô soạn văn bản còn trống đầu tiên (hộp thoại đang mở nếu có, không thì cả trang chỉ ở Business Suite: tránh điền
+        nhầm vào ô bình luận của bài viết phía sau hộp thoại). Trả False nếu chưa thấy ô nào."""
+        ok = self.js("(()=>{const vis=e=>!!(e.offsetParent||e.getClientRects().length);const S='[contenteditable=true][role=textbox]';"
+                     "const d=document.querySelector('[role=dialog]');let root=(d&&d.querySelector(S))?d:(location.hostname.startsWith('business.')?document:null);"
+                     "if(!root)return false;const e=[...root.querySelectorAll(S)].filter(vis).find(x=>!(x.innerText||'').trim());if(!e)return false;"
+                     "e.scrollIntoView({block:'center'});e.focus();document.execCommand('selectAll');return true;})()")
+        if not ok:
+            return False
+        self.cdp.call("Input.insertText", {"text": chu}, session=self.sid)
+        return True
+
+    def dat_tep(self, bo_chon: str, duong_dan: Path, mo_ta: str) -> None:
+        """Đặt file vào ô chọn tệp (DOM.setFileInputFiles): không cần hộp thoại chọn file của hệ điều hành."""
+        r = self.cdp.call("Runtime.evaluate", {"expression": f"document.querySelector({json.dumps(bo_chon)})"}, session=self.sid)
+        oid = (r.get("result") or {}).get("objectId")
+        if not oid:
+            raise DangLoi(f"Không thấy {mo_ta} trên trang {NEN_TANG[self.nen_tang]['ten']}.")
+        self.cdp.call("DOM.setFileInputFiles", {"objectId": oid, "files": [str(duong_dan)]}, session=self.sid)
+
+
+# ---------------------------------------------------------------- đăng nhập
+def _dat_dang_nhap(nen_tang: str, state: str, message: str = "") -> None:
+    with _dang_nhap_lock:
+        _dang_nhap[nen_tang].update(state=state, message=message)
+
+
+def _da_dang_nhap(cua_so: _CuaSo) -> bool:
+    """Mở trang chủ và xem có bị đẩy về trang đăng nhập không (chỉ hỏi đúng/sai, không đọc cookie hay token)."""
+    nt = cua_so.nen_tang
+    cua_so.di_den(NEN_TANG[nt]["trang_chu"])
+    han = time.time() + chat_web.READY_TIMEOUT
+    while time.time() < han:
+        try:
+            if nt == "youtube":
+                st = json.loads(cua_so.js("JSON.stringify({h:location.hostname,p:location.pathname,r:document.readyState})") or "{}")
+                if "accounts.google" in st.get("h", ""):
+                    return False
+                if st.get("h") == "studio.youtube.com" and st.get("r") == "complete" and st.get("p", "").startswith("/channel/"):
+                    return True
+            else:
+                st = json.loads(cua_so.js("JSON.stringify({p:location.pathname,r:document.readyState,f:!!document.querySelector('input[name=\"pass\"]')})") or "{}")
+                if st.get("r") == "complete":
+                    return not (st.get("f") or "/login" in st.get("p", ""))
+        except Exception:
+            pass
+        time.sleep(BUOC_NGHI)
+    return False
+
+
+def _chay_dang_nhap(nen_tang: str) -> None:
+    ten = NEN_TANG[nen_tang]["ten"]
+    proc = None
+    try:
+        proc = chat_web._launch_plain(NEN_TANG[nen_tang]["trang_chu"], profile=_thu_muc_ho_so(nen_tang))
+        _dat_dang_nhap(nen_tang, "waiting", f"Hãy đăng nhập {ten} trong cửa sổ vừa mở (nên dùng tài khoản phụ), xong thì ĐÓNG cửa sổ đó để hoàn tất.")
+        han = time.time() + DANG_NHAP_TOI_DA
+        while proc.poll() is None and time.time() < han and not _dang_nhap_huy[nen_tang].is_set():
+            time.sleep(DANG_NHAP_NHIP)
+        if proc.poll() is None:
+            chat_web._shutdown(proc, None)
+            _dat_dang_nhap(nen_tang, "failed", "Đã huỷ." if _dang_nhap_huy[nen_tang].is_set() else "Hết thời gian chờ (10 phút) mà cửa sổ chưa đóng. Bấm nút để thử lại.")
+            return
+        _dat_dang_nhap(nen_tang, "waiting", "Đang kiểm tra phiên đăng nhập...")
+        with _CuaSo(nen_tang) as cs:
+            ok = _da_dang_nhap(cs)
+        if not ok:
+            _dat_dang_nhap(nen_tang, "failed", f"Chưa thấy phiên đăng nhập {ten}: có thể bạn đóng cửa sổ trước khi đăng nhập xong. Bấm nút để thử lại.")
+            return
+        with _dich_lock:
+            d = _doc()
+            d["dang_nhap"][nen_tang] = time.strftime("%Y-%m-%dT%H:%M:%S")
+            _ghi(d)
+        _dat_dang_nhap(nen_tang, "done", f"Đã đăng nhập {ten}.")
+    except (DangLoi, chat_web.WebChatError) as e:
+        _dat_dang_nhap(nen_tang, "failed", str(e))
+    except Exception as e:
+        _dat_dang_nhap(nen_tang, "failed", f"Không mở được cửa sổ đăng nhập ({type(e).__name__}).")
+    finally:
+        if proc is not None and proc.poll() is None:
+            try:
+                chat_web._shutdown(proc, None)
+            except Exception:
+                pass
+        _khoa_trinh_duyet[nen_tang].release()
+
+
+def dang_nhap_bat_dau(nen_tang: str) -> dict:
+    if nen_tang not in NEN_TANG:
+        raise HTTPException(404, "Nền tảng không được hỗ trợ.")
+    _can_san_sang(nen_tang)
+    if not trinh_duyet_bilibili.tim_trinh_duyet():
+        raise HTTPException(503, "Không tìm thấy Edge hoặc Chrome trên máy (đặt CHROME_PATH nếu cài ở chỗ khác).")
+    with _dang_nhap_lock:
+        if _dang_nhap[nen_tang]["state"] == "waiting":
+            return trang_thai()
+    if not _khoa_trinh_duyet[nen_tang].acquire(blocking=False):
+        raise HTTPException(409, f"Đang đăng {NEN_TANG[nen_tang]['ten']} bằng trình duyệt, hãy thử lại khi xong.")
+    _dang_nhap_huy[nen_tang].clear()
+    _dat_dang_nhap(nen_tang, "waiting", "Đang mở cửa sổ đăng nhập...")
+    threading.Thread(target=_chay_dang_nhap, args=(nen_tang,), daemon=True, name=f"dang-nhap-{nen_tang}").start()
+    return trang_thai()
+
+
+def dang_nhap_huy(nen_tang: str) -> dict:
+    if nen_tang not in NEN_TANG:
+        raise HTTPException(404, "Nền tảng không được hỗ trợ.")
+    _dang_nhap_huy[nen_tang].set()
+    return trang_thai()
+
+
+# ---------------------------------------------------------------- YouTube
+def _dang_youtube(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: str, hien_thi: str, buoc, chay_thu: bool = False) -> str:
+    """Upload và đăng một video lên kênh YouTube qua YouTube Studio; trả link video (rỗng nếu không đọc được link).
+    `chay_thu`: làm hết các bước tới khi nút Đăng sẵn sàng rồi dừng (DangChayThu), KHÔNG bấm Đăng. YouTube vẫn giữ một bản nháp
+    của video vừa tải lên ở kênh (xoá ở YouTube Studio, mục Nội dung)."""
+    m = YT_KENH.match(urlparse(dich["url"]).path)
+    if not m:
+        raise DangLoi("Link kênh YouTube đã lưu không hợp lệ.")
+    buoc("Đang mở YouTube Studio...")
+    cs.di_den(f"https://studio.youtube.com/channel/{m.group(1)}/videos/upload?d=ud")      # `d=ud` mở thẳng hộp thoại tải lên
+    han = time.time() + TRANG_TOI_DA
+    while time.time() < han:
+        h = cs.js("location.hostname") or ""
+        if "accounts.google" in h:
+            raise DangLoi("Phiên đăng nhập YouTube đã hết hạn: bấm Đăng nhập lại ở mục Nơi đăng.")
+        if cs.js("!!document.querySelector('input[type=file][name=Filedata]')"):
+            break
+        time.sleep(BUOC_NGHI)
+    else:
+        raise DangLoi("Không mở được hộp thoại tải lên của YouTube Studio (sai kênh hoặc tài khoản không có quyền).")
+    buoc("Đang tải video lên YouTube...")
+    cs.dat_tep("input[type=file][name=Filedata]", tep, "ô chọn tệp của YouTube")
+    cs.cho("!!document.querySelector('#title-textarea #textbox')", TRANG_TOI_DA, "trang nhập chi tiết video")
+    buoc("Đang điền tiêu đề và mô tả...")
+    cs.nhap("#title-textarea #textbox", tieu_de[:TIEU_DE_TOI_DA], "tiêu đề")
+    if mo_ta:
+        cs.nhap("#description-textarea #textbox", mo_ta[:MO_TA_TOI_DA], "mô tả")
+    cs.bam("[name='VIDEO_MADE_FOR_KIDS_NOT_MFK']", "lựa chọn \"Không, video này không dành cho trẻ em\"")
+    # Bấm Tiếp qua các bước (chi tiết, thành phần, kiểm tra) tới bước Chế độ hiển thị
+    chon = f"tp-yt-paper-radio-button[name='{hien_thi}']"
+    thay = f"(()=>{{const e=document.querySelector({json.dumps(chon)}); return !!(e && e.offsetParent);}})()"
+    for _ in range(6):
+        if cs.js(thay):
+            break
+        cs.bam("#next-button", "nút Tiếp")
+        time.sleep(1.5)
+    else:
+        raise DangLoi("Không tới được bước chọn chế độ hiển thị của YouTube (có thể video bị chặn bản quyền hoặc YouTube hỏi thêm).")
+    cs.bam(chon, "lựa chọn chế độ hiển thị")
+    buoc("Đang chờ YouTube tải xong video...")
+    cs.cho("(()=>{const b=document.querySelector('#done-button'); return !!(b && b.getAttribute('aria-disabled')!=='true' && !b.disabled);})()",
+           TAI_LEN_TOI_DA, "YouTube tải xong video")
+    if chay_thu:
+        raise DangChayThu("Đã tới nút Đăng của YouTube, chưa bấm.")
+    buoc("Đang bấm Đăng...")
+    cs.bam("#done-button", "nút Đăng")
+    # Xác nhận đã đăng: hộp thoại chia sẻ có link, HOẶC hộp thoại tải lên đã đóng (video dọc ngắn thành Shorts nên YouTube có thể không hiện
+    # hộp thoại chia sẻ; đã gặp 27/10/2026: video đăng được công khai mà không thấy hộp thoại, từng bị báo lỗi nhầm)
+    link = cs.cho("(()=>{const a=document.querySelector('ytcp-video-share-dialog a[href*=\"youtu\"], .video-url-fadeable a, a[href*=\"youtu.be/\"], a[href*=\"/shorts/\"]');"
+                  "if(a)return a.href;const d=document.querySelector('ytcp-uploads-dialog');return (!d||!(d.offsetParent||d.getClientRects().length))?'__dong__':'';})()",
+                  TRANG_TOI_DA, "YouTube xác nhận đã đăng")
+    return "" if link == "__dong__" else str(link)
+
+
+# ---------------------------------------------------------------- Facebook
+FB_TRINH_SOAN_DONG = ("(()=>{const t=(document.body.innerText||'').toLowerCase();"
+                      "return !location.pathname.includes('reels_composer')&&!(t.includes('tạo thước phim')||t.includes('create reel'));})()")
+
+
+def _dang_facebook(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: str, hien_thi: str, buoc, chay_thu: bool = False) -> str:
+    """Upload và đăng một Reels lên Facebook: page qua Meta Business Suite (`reels_composer?asset_id=`) hoặc tài khoản cá nhân đang đăng
+    nhập qua `facebook.com/reels/create`. Facebook không có id ổn định và đổi giao diện thường xuyên nên thao tác theo CHỮ của nút
+    (tiếng Việt hoặc Anh): bấm Tiếp tới khi hết, rồi bấm nút cuối (Chia sẻ/Đăng) khi nó sẵn sàng. Trả "" (Facebook không cho đọc link
+    Reels ngay lúc đăng). `chay_thu`: dừng ở nút cuối, KHÔNG bấm (DangChayThu)."""
+    loai = dich.get("loai") or "page"
+    if loai == "page":
+        m = re.search(r"asset_id=(\d{5,25})$", dich["url"])
+        if not m:
+            raise DangLoi("Link page Facebook đã lưu không hợp lệ.")
+        url, them_video = FB_PAGE_URL.format(m.group(1)), ("thêm video", "add video")
+    else:
+        url, them_video = FB_CA_NHAN_URL, None
+    buoc("Đang mở Facebook...")
+    cs.di_den(url)
+    han = time.time() + TRANG_TOI_DA
+    while time.time() < han:
+        try:
+            st = json.loads(cs.js("JSON.stringify({p:location.pathname,f:!!document.querySelector('input[name=\"pass\"]')})") or "{}")
+        except Exception:
+            st = {}
+        if st.get("f") or "/login" in st.get("p", ""):
+            raise DangLoi("Phiên đăng nhập Facebook đã hết hạn: bấm Đăng nhập lại ở mục Nơi đăng.")
+        if (cs.trang_thai_nut(them_video) != "none") if them_video else cs.js("!!document.querySelector('input[type=file]')"):
+            break
+        time.sleep(BUOC_NGHI)
+    else:
+        raise DangLoi("Không mở được trình soạn thước phim của Facebook (sai page, tài khoản không có quyền hoặc Facebook đã đổi giao diện).")
+    buoc("Đang tải video lên Facebook...")
+    if them_video:
+        cs.dat_tep_khi_bam(them_video, tep, "nút Thêm video")
+    else:
+        cs.dat_tep("input[type=file]", tep, "ô chọn tệp của Facebook")
+    chu = "\n\n".join(x for x in (tieu_de, mo_ta) if x)[:FB_MO_TA_TOI_DA]
+    da_dien = not chu
+    da_bam_cuoi = False
+    han = time.time() + TAI_LEN_TOI_DA
+    while time.time() < han:
+        if not da_dien:
+            da_dien = cs.dien_o_trong(chu)
+        if da_bam_cuoi and cs.js(FB_TRINH_SOAN_DONG):
+            return ""
+        tiep = cs.trang_thai_nut(FB_BUOC_TIEP, o_duoi=True)
+        if tiep == "enabled":
+            buoc("Đang chuyển bước...")
+            cs.bam_nut(FB_BUOC_TIEP, "nút Tiếp", o_duoi=True)
+            time.sleep(1.5)
+            continue
+        if tiep == "none" and not da_bam_cuoi and da_dien and cs.trang_thai_nut(FB_BUOC_CUOI, o_duoi=True) == "enabled":
+            if chay_thu:
+                raise DangChayThu("Đã tới nút đăng cuối của Facebook, chưa bấm.")
+            buoc("Đang bấm đăng...")
+            cs.bam_nut(FB_BUOC_CUOI, "nút đăng", o_duoi=True)
+            da_bam_cuoi = True
+            buoc("Đang chờ Facebook đăng xong...")
+        time.sleep(1)
+    raise DangLoi("Hết thời gian chờ Facebook tải video và đăng. Giao diện có thể đã đổi hoặc mạng chậm.")
+
+
+_DANG = {"youtube": _dang_youtube, "facebook": _dang_facebook}
+
+
+# ---------------------------------------------------------------- nội dung và dấu đăng
+def _noi_dung(muc: dict) -> tuple:
+    """(tiêu đề, mô tả) của thành phẩm; mô tả ưu tiên bản đã dịch của thành phẩm, không có thì của video gốc."""
+    goc = (muc.get("product") or {}).get("source_id")
+    nguon = (lib.get_item(goc) if goc else None) or muc
+    tieu_de = re.sub(r"[<>]", "", (muc.get("title") or nguon.get("title") or "Video")).strip() or "Video"
+    mo_ta = re.sub(r"[<>]", "", (muc.get("description") or nguon.get("description") or "")).strip()
+    return tieu_de, mo_ta
+
+
+def _ghi_dau(ma_muc: str, nen_tang_yc: list, dich_id: str, nen_tang: str, link: str | None = None, loi: str | None = None,
+             giu_loi: bool = True) -> None:
+    """Gộp kết quả một nơi đăng vào dấu `publish` của mục: published khi mọi nền tảng đã yêu cầu có link, partial khi mới một phần.
+    Các nền tảng đăng ĐỘC LẬP: một nền tảng lỗi không ảnh hưởng nền tảng kia. Lỗi của nền tảng chưa đăng được (ghi kèm tên nền tảng) được
+    GIỮ khi nền tảng khác đăng xong sau đó, nên dấu vẫn là `error` (để Kho hiện nút thử lại) cho tới khi mọi nền tảng đã có link.
+    `giu_loi=False` (xếp hàng đăng lại) bỏ lỗi cũ."""
+    muc = lib.get_item(ma_muc)
+    if not muc:
+        return
+    cu = muc.get("publish") if isinstance(muc.get("publish"), dict) and muc["publish"].get("via") == "browser" else {}
+    dang = {k: {"link": (v or {}).get("link")} for k, v in ((cu or {}).get("dang") or {}).items()}
+    if link is not None:
+        dang[nen_tang] = {"link": link or None}
+    targets = list(dict.fromkeys([*((cu or {}).get("targets") or []), *nen_tang_yc]))
+    chua_dang = [t for t in targets if t not in dang]
+    if loi:
+        loi_ghi = f"{NEN_TANG[nen_tang]['ten']}: {loi}"
+    else:
+        loi_ghi = ((cu or {}).get("error") or None) if (giu_loi and chua_dang) else None
+    if loi_ghi:
+        trang = "error"
+    elif not chua_dang:
+        trang = "published"
+    else:
+        trang = "partial" if dang else "sent"
+    lib.set_publish(ma_muc, {"status": trang, "page": dich_id, "targets": targets, "dang": dang, "error": loi_ghi, "via": "browser",
+                             "sent_at": (cu or {}).get("sent_at")})
+
+
+# ---------------------------------------------------------------- hàng đợi
+def _viec_moi(ma_muc: str, dich: dict) -> dict:
+    v = {"id": tao_ma_moi(), "ma_muc": ma_muc, "dich_id": dich["id"], "nen_tang": dich["nen_tang"], "ten": dich["ten"],
+         "trang_thai": "queued", "buoc": "Đang chờ tới lượt", "link": None, "loi": None, "luc": time.time()}
+    with _viec_lock:
+        _viec.append(v)
+        del _viec[:-LICH_SU_TOI_DA]
+    return v
+
+
+def _chay_viec(job: dict) -> None:
+    v, ma_muc, dich = job["viec"], job["ma_muc"], job["dich"]
+    nt = dich["nen_tang"]
+    chay_thu = bool(job.get("chay_thu"))
+    v.update(trang_thai="running", buoc="Đang mở trình duyệt...")
+    link, loi = None, None
+    try:
+        muc = lib.get_item(ma_muc)
+        if not muc:
+            raise DangLoi("Không tìm thấy video trong Kho (có thể đã bị xoá).")
+        duong_dan, duoi = lib.source_path(ma_muc)
+        tep = Path(duong_dan)
+        if not tep.is_file():
+            raise DangLoi("Không còn file video trong Kho.")
+        tieu_de, mo_ta = _noi_dung(muc)
+        hien_thi = HIEN_THI.get(HIEN_THI_MAC_DINH, "PUBLIC")
+        with _khoa_trinh_duyet[nt]:
+            _can_dang_nhap(nt)
+            with _CuaSo(nt) as cs:
+                link = _DANG[nt](cs, dich, tep, tieu_de, mo_ta, hien_thi, lambda s: v.update(buoc=s), chay_thu)
+        v.update(trang_thai="done", buoc="Đã đăng", link=link or None)
+    except DangChayThu as e:
+        v.update(trang_thai="done", buoc=f"Chạy thử xong, CHƯA đăng. {e}")
+        return                                                # chạy thử không ghi dấu đăng và không báo công đoạn của quy trình
+    except (DangLoi, chat_web.WebChatError) as e:
+        loi = str(e)[:300]
+    except Exception as e:
+        loi = f"Lỗi khi đăng ({type(e).__name__}): {str(e)[:200]}"
+    if loi:
+        v.update(trang_thai="error", buoc="Lỗi", loi=loi)
+    if chay_thu:
+        return
+    try:
+        _ghi_dau(ma_muc, job["nen_tang_yc"], dich["id"], nt, link=link if not loi else None, loi=loi)
+    except Exception:
+        pass                                                  # dấu chỉ để hiển thị, không được làm chết luồng đăng
+    cb = job.get("khi_xong")
+    if cb:
+        try:
+            cb(not loi, loi)
+        except Exception:
+            pass
+
+
+def _vong_lap() -> None:
+    while True:
+        job = _hang.get()
+        try:
+            _chay_viec(job)
+        except Exception:
+            pass                                              # luồng nền không được chết vì một lỗi bất ngờ
+
+
+def _bat_luong_nen() -> None:
+    global _luong_nen
+    with _viec_lock:
+        if _luong_nen is not None and _luong_nen.is_alive():
+            return
+        _luong_nen = threading.Thread(target=_vong_lap, daemon=True, name="dang-trinh-duyet")
+        _luong_nen.start()
+
+
+def xep_hang(ma_muc: str, dich_ids: list, force: bool = False, khi_xong=None, chay_thu: bool = False) -> list:
+    """Xếp hàng đăng một thành phẩm lên các nơi đăng đã lưu. Trả danh sách việc đã xếp (bỏ qua nơi đã có link, trừ `force`).
+    `khi_xong(ok, loi)` được gọi sau mỗi việc (quy trình dùng để ghi công đoạn).
+    `chay_thu`: làm mọi bước tới nút đăng cuối rồi dừng, KHÔNG đăng và KHÔNG ghi dấu đăng (để kiểm tra đăng nhập, bộ chọn, mô tả...)."""
+    lib.require_library()
+    muc = lib.get_item(ma_muc)
+    if not muc:
+        raise HTTPException(404, "Không tìm thấy video trong Kho.")
+    if muc.get("audio_rel"):
+        raise HTTPException(400, "Mục này lưu hình và tiếng riêng, chưa ghép. Chạy quy trình để có video hoàn chỉnh rồi đăng.")
+    try:
+        _, duoi = lib.source_path(ma_muc)
+    except Exception:
+        raise HTTPException(404, "Không còn file video trong Kho.")
+    if duoi.lower() not in DUOI_CHAP_NHAN:
+        raise HTTPException(400, f"Chỉ đăng được mp4, mov, m4v (video này là .{duoi}).")
+    dich = [_tim_dich(i) for i in dict.fromkeys(dich_ids or [])]
+    if not dich:
+        raise HTTPException(400, "Chưa chọn nơi đăng.")
+    if len({d["nen_tang"] for d in dich}) != len(dich):
+        raise HTTPException(400, "Mỗi nền tảng chỉ chọn một nơi đăng cho mỗi video.")
+    for d in dich:
+        _can_dang_nhap_http(d["nen_tang"])
+    cu = muc.get("publish") if isinstance(muc.get("publish"), dict) else None
+    if not chay_thu and cu and cu.get("via") != "browser" and cu.get("status") in ("sent", "partial", "published") and not force:
+        raise HTTPException(409, "Video này đã gửi sang Studio. Đăng lại bằng trình duyệt sẽ ghi đè dấu đó (gửi với force nếu vẫn muốn).")
+    da_co = ((cu or {}).get("dang") or {}) if cu and cu.get("via") == "browser" else {}
+    dang_cho = [d for d in dich if chay_thu or force or d["nen_tang"] not in da_co]       # đã đăng lên nền tảng đó rồi thì không đăng trùng
+    if not dang_cho:
+        return []
+    nen_tang_yc = list(dict.fromkeys(d["nen_tang"] for d in dich))
+    if not chay_thu:
+        _ghi_dau(ma_muc, nen_tang_yc, dang_cho[0]["id"], dang_cho[0]["nen_tang"], giu_loi=False)
+    _bat_luong_nen()
+    viec = []
+    for d in dang_cho:
+        v = _viec_moi(ma_muc, d)
+        if chay_thu:
+            v["buoc"] = "Chạy thử: đang chờ tới lượt"
+        _hang.put({"viec": v, "ma_muc": ma_muc, "dich": d, "nen_tang_yc": nen_tang_yc, "khi_xong": khi_xong, "chay_thu": chay_thu})
+        viec.append(dict(v))
+    return viec
+
+
+def danh_dau_da_dang(ma_muc: str, nen_tang: str, link: str = "") -> dict:
+    """Đánh dấu thủ công thành phẩm ĐÃ đăng lên một nền tảng (sửa dấu khi bộ đăng báo lỗi nhưng video thực ra đã lên, để lần sau không đăng
+    trùng). `link` tuỳ chọn, chỉ nhận link đúng host của nền tảng. Không mở trình duyệt, không đăng gì."""
+    lib.require_library()
+    if nen_tang not in NEN_TANG:
+        raise HTTPException(400, "Nền tảng không được hỗ trợ.")
+    if not lib.get_item(ma_muc):
+        raise HTTPException(404, "Không tìm thấy video trong Kho.")
+    link = (link or "").strip()
+    if link:
+        u = urlparse(link)
+        hosts = ("youtube.com", "www.youtube.com", "youtu.be", "studio.youtube.com") if nen_tang == "youtube" else FB_HOSTS
+        if u.scheme != "https" or (u.hostname or "").lower() not in hosts or u.username or u.password:
+            raise HTTPException(400, f"Link không phải của {NEN_TANG[nen_tang]['ten']}.")
+        link = link[:300]
+    cu = (lib.get_item(ma_muc) or {}).get("publish")
+    yc = list(dict.fromkeys([*((cu or {}).get("targets") or []), nen_tang])) if isinstance(cu, dict) and cu.get("via") == "browser" else [nen_tang]
+    _ghi_dau(ma_muc, yc, (cu or {}).get("page") or "", nen_tang, link=link)
+    return lib.public_item(lib.get_item(ma_muc))["publish"]
+
+
+def _can_dang_nhap_http(nen_tang: str) -> None:
+    try:
+        _can_dang_nhap(nen_tang)
+    except DangLoi as e:
+        raise HTTPException(409, str(e))

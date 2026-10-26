@@ -970,7 +970,7 @@ def _public_publish(item: dict) -> dict | None:
         return None
     return {"status": p["status"], "page": p.get("page"), "targets": p.get("targets") or [], "sent_at": p.get("sent_at"),
             "studio_status": p.get("studio_status"), "dang": p.get("dang") or {}, "error": p.get("error"),
-            "attempts": p.get("attempts") or 0, "retry_at": p.get("retry_at")}
+            "attempts": p.get("attempts") or 0, "retry_at": p.get("retry_at"), "via": p.get("via")}
 
 
 def _public_marks(item: dict) -> list:
@@ -1002,6 +1002,8 @@ def set_publish(item_id: str, data: dict | None) -> bool:
                 # Số lần tự gửi lại đã lỗi và mốc (giây epoch) được thử tiếp; không truyền thì về 0 (gửi thành công là hết nợ)
                 "attempts": max(0, min(int(data.get("attempts") or 0), 99)),
                 "retry_at": float(data["retry_at"]) if data.get("retry_at") else None,
+                # "browser" = đăng bằng trình duyệt (services/tu_dong_hoa/dang_trinh_duyet.py): tự đồng bộ của Studio không được đụng tới
+                "via": "browser" if data.get("via") == "browser" else None,
             }
         _save_index(items)
     return True

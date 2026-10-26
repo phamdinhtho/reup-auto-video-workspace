@@ -274,7 +274,14 @@ function buildCard(i) {
     addItem("ui-download", i.split ? "Tải hình" : "Tải về", "", () => downloadItem(i));
     if (i.split) addItem("ui-volume", "Tải tiếng", "", () => downloadItem(i, true));   // lưu tách riêng: thêm file tiếng
   }
+  const dangWeb = !!(i.publish && i.publish.via === "browser");          // đã/đang đăng bằng trình duyệt: nút Studio không áp dụng
   if (i.product && !i.missing && !i.split && !i.completed && (!i.publish || i.publish.status === "error")) {
+    addItem("ui-upload", dangWeb ? "Đăng lại bằng trình duyệt" : "Đăng bằng trình duyệt", "AutoReup tự mở trình duyệt, tải video lên kênh đã lưu và đăng công khai (nơi đăng lưu ở trang Lịch, mục Nơi đăng).", () => dangTrinhDuyet(i));
+  }
+  if (i.product && !i.missing && !i.split && !i.completed) {
+    addItem("ui-eye", "Chạy thử đăng (không đăng)", "Mở trình duyệt, tải video lên và dừng trước nút đăng cuối để kiểm tra đăng nhập và các bước. Không đăng và không ghi dấu.", () => dangTrinhDuyet(i, true));
+  }
+  if (i.product && !i.missing && !i.split && !i.completed && !dangWeb && (!i.publish || i.publish.status === "error")) {
     addItem("ui-upload", i.publish ? "Gửi lại Studio" : "Gửi sang Studio",
       "Gửi video này sang Studio để duyệt và đăng Facebook / YouTube. Page lấy theo quy trình đã tạo ra video (mục Gửi sang Studio), không có thì theo ô Page Studio ở trên.",
       () => sendToStudio(i));

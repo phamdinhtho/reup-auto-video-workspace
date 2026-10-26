@@ -75,8 +75,8 @@ STAGES = (
     Stage("qc", "Kiểm tra thành phẩm", ("render", "edit"), (), _renders),
     Stage("cover", "Ảnh bìa tiếng Việt", ("download",), ("thumb_vi",),
           lambda o: bool(o.get("thumb_vi")) and _saves(o), optional=True),
-    Stage("publish", "Gửi sang Studio", ("qc", "edit", "cover"), ("studio",),
-          lambda o: bool(o.get("studio")) and _saves(o), optional=True),
+    Stage("publish", "Gửi sang Studio", ("qc", "edit", "cover"), ("studio", "dang"),
+          lambda o: bool(o.get("studio") or o.get("dang")) and _saves(o), optional=True),
 )
 
 BY_KEY = {s.key: s for s in STAGES}

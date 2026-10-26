@@ -283,8 +283,15 @@ def sync(retry: bool = True, auto: bool = False, now: float | None = None) -> di
         _sync_lock.release()
 
 
+def _muc_cua_studio() -> list:
+    """Mục có dấu gửi sang Studio. Bỏ mục đăng bằng trình duyệt (`via == "browser"`, services/tu_dong_hoa/dang_trinh_duyet.py):
+    Studio không biết chúng, tự gửi lại mục lỗi sẽ đẩy nhầm sang Studio."""
+    return [i for i in lib.list_items()
+            if (i.get("publish") or {}).get("status") in lib.PUBLISH_STATUSES and (i.get("publish") or {}).get("via") != "browser"]
+
+
 def _sync_locked(retry: bool, auto: bool, now: float) -> dict:
-    items = [i for i in lib.list_items() if (i.get("publish") or {}).get("status") in lib.PUBLISH_STATUSES]
+    items = _muc_cua_studio()
     updated, retried, errors = 0, 0, []
     by_page: dict = {}
     for i in items:
@@ -337,7 +344,7 @@ def auto_sync(now: float | None = None) -> dict | None:
     if not lib.LIBRARY_ENABLED:
         return None
     now = time.time() if now is None else now
-    items = [i for i in lib.list_items() if (i.get("publish") or {}).get("status") in lib.PUBLISH_STATUSES]
+    items = _muc_cua_studio()
     waiting = any(i["publish"]["status"] in ("sent", "partial") and i["publish"].get("page") for i in items)
     due = any(
         i["publish"]["status"] == "error" and i["publish"].get("page") and i["publish"].get("targets")

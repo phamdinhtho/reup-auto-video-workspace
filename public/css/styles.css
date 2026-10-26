@@ -9686,3 +9686,27 @@ dialog.confirm-dlg.stage-view {
     flex-basis: 100%;
   }
 }
+
+/* Nơi đăng bằng trình duyệt (trang Lịch: pages/workflows/dang.js) */
+.dang-login,
+.dang-form {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.dang-form .text-input {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.dang-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 10px 0;
+}
+
+.dang-viec[data-state="error"] {
+  color: var(--error-text);
+}

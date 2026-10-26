@@ -1,0 +1,49 @@
+"""/api/dang: đăng thành phẩm lên YouTube / Facebook bằng trình duyệt thật (xem services/tu_dong_hoa/dang_trinh_duyet.py)"""
+
+from fastapi import APIRouter
+from fastapi.concurrency import run_in_threadpool
+
+from backend.mo_hinh import DangNoiDang, YeuCauDaDang, YeuCauDang
+from backend.services.tu_dong_hoa import dang_trinh_duyet as dich_vu_dang
+
+
+bo_dinh_tuyen = APIRouter()
+
+
+@bo_dinh_tuyen.get("/api/dang")
+async def lay_trang_thai_dang():
+    return await run_in_threadpool(dich_vu_dang.trang_thai)
+
+
+@bo_dinh_tuyen.post("/api/dang/dich")
+async def them_noi_dang(yeu_cau: DangNoiDang):
+    muc = await run_in_threadpool(dich_vu_dang.them_dich, yeu_cau.nen_tang, yeu_cau.ten, yeu_cau.url, yeu_cau.loai)
+    return {"dich": muc}
+
+
+@bo_dinh_tuyen.delete("/api/dang/dich/{dich_id}")
+async def xoa_noi_dang(dich_id: str):
+    await run_in_threadpool(dich_vu_dang.xoa_dich, dich_id)
+    return {"ok": True}
+
+
+@bo_dinh_tuyen.post("/api/dang/dang-nhap/{nen_tang}")
+async def bat_dau_dang_nhap(nen_tang: str):
+    return await run_in_threadpool(dich_vu_dang.dang_nhap_bat_dau, nen_tang)
+
+
+@bo_dinh_tuyen.post("/api/dang/dang-nhap/{nen_tang}/huy")
+async def huy_dang_nhap(nen_tang: str):
+    return await run_in_threadpool(dich_vu_dang.dang_nhap_huy, nen_tang)
+
+
+@bo_dinh_tuyen.post("/api/library/{ma_muc}/dang")
+async def dang_thanh_pham(ma_muc: str, yeu_cau: YeuCauDang):
+    viec = await run_in_threadpool(dich_vu_dang.xep_hang, ma_muc, yeu_cau.dich, yeu_cau.force, None, yeu_cau.chay_thu)    # nút bấm tay: xếp hàng rồi trả ngay
+    return {"viec": viec}
+
+
+@bo_dinh_tuyen.post("/api/library/{ma_muc}/dang/da-dang")
+async def danh_dau_da_dang(ma_muc: str, yeu_cau: YeuCauDaDang):
+    """Sửa dấu khi bộ đăng báo lỗi nhưng video thực ra đã lên: đánh dấu đã đăng (không mở trình duyệt, không đăng gì)."""
+    return await run_in_threadpool(dich_vu_dang.danh_dau_da_dang, ma_muc, yeu_cau.nen_tang, yeu_cau.link)

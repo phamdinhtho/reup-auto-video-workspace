@@ -19,15 +19,16 @@ function studioBadge(i) {
   if (!p) return null;
   const names = { facebook: "Facebook", youtube: "YouTube" };
   const done = Object.keys(p.dang || {}).map((k) => names[k] || k);
+  const web = p.via === "browser";                    // đăng bằng trình duyệt (dang_trinh_duyet.py): không qua Studio
   const [state, text] = {
-    sent: ["paused", "Chờ duyệt ở Studio"],
+    sent: web ? ["running", "Đang đăng bằng trình duyệt"] : ["paused", "Chờ duyệt ở Studio"],
     partial: ["running", `Đã đăng ${done.join(", ")}`],
     published: ["done", `Đã đăng ${done.join(", ")}`],
-    error: ["error", "Gửi Studio lỗi"],
+    error: ["error", web ? "Đăng bằng trình duyệt lỗi" : "Gửi Studio lỗi"],
   }[p.status] || ["none", "Studio"];
   const b = stateBadge(state, text, "lib-flow");
   const info = p.error || [p.page && `Page: ${p.page}`, ...Object.entries(p.dang || {}).map(([k, v]) => `${names[k] || k}: ${(v && v.link) || ""}`)].filter(Boolean).join("\n");
-  const note = studioRetryNote(p);
+  const note = web ? "" : studioRetryNote(p);
   b.title = note ? `${info}\n${note}` : info;
   return b;
 }
@@ -40,6 +41,39 @@ async function sendToStudio(i) {
     toast("✓ Đã gửi sang Studio, chờ bạn duyệt ở đó");
   } catch (e) {
     toast(e.message || "Không gửi được sang Studio");
+  }
+  loadLibrary();
+}
+
+// Đăng thành phẩm bằng trình duyệt (POST /api/library/{id}/dang): hỏi từng nơi đăng đã lưu và đã đăng nhập (mỗi nền tảng một nơi)
+// vì đăng công khai khó thu hồi. Việc đăng chạy nền ở server, trạng thái hiện ở huy hiệu của thẻ.
+async function dangTrinhDuyet(i, chayThu = false) {
+  try {
+    const res = await fetch("/api/dang");
+    const d = await jsonOrEmpty(res);
+    if (!res.ok) throw new Error(d.detail || "Không hỏi được danh sách nơi đăng");
+    const dn = (k) => (d.nen_tang[k] || {}).dang_nhap_luc;
+    const dich = d.dich.filter((x) => ["youtube", "facebook"].includes(x.nen_tang) && dn(x.nen_tang));
+    if (!dich.length) { toast("Chưa có nơi đăng nào đã đăng nhập: vào trang Lịch, mục Nơi đăng (đăng bằng trình duyệt) để lưu kênh và đăng nhập."); return; }
+    const chon = [];
+    for (const x of dich) {
+      if (chon.some((y) => y.nen_tang === x.nen_tang)) continue;
+      const noi = `"${x.ten}" (${x.nen_tang === "youtube" ? "YouTube" : x.loai === "ca_nhan" ? "Facebook cá nhân" : "Facebook page"})`;
+      const ok = await confirmDialog(chayThu
+        ? `Chạy thử: AutoReup sẽ mở trình duyệt, tải video lên ${noi} và dừng trước nút đăng cuối, KHÔNG đăng. (YouTube giữ một bản nháp của video, xoá được ở YouTube Studio.)
+Video: ${i.title || i.id}`
+        : `AutoReup sẽ mở trình duyệt, tải video lên và đăng CÔNG KHAI ngay lên ${noi}.
+Video: ${i.title || i.id}`,
+        { title: chayThu ? "Chạy thử đăng bằng trình duyệt" : "Đăng bằng trình duyệt", ok: chayThu ? "Chạy thử" : "Đăng công khai", danger: !chayThu });
+      if (ok) chon.push(x);
+    }
+    if (!chon.length) return;
+    const r = await fetch(`/api/library/${encodeURIComponent(i.id)}/dang`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ dich: chon.map((x) => x.id), force: false, chay_thu: chayThu }) });
+    const out = await jsonOrEmpty(r);
+    if (!r.ok) throw new Error(typeof out.detail === "string" ? out.detail : "Không xếp hàng được");
+    toast((out.viec || []).length ? (chayThu ? "✓ Đã xếp hàng chạy thử, trình duyệt sẽ tự mở (kết quả ở trang Lịch, mục Nơi đăng)" : "✓ Đã xếp hàng đăng, trình duyệt sẽ tự mở") : "Video này đã đăng lên nơi đó rồi");
+  } catch (e) {
+    toast(e.message || "Không đăng được");
   }
   loadLibrary();
 }

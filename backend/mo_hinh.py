@@ -1,5 +1,6 @@
 """Các mô hình dữ liệu (pydantic) của yêu cầu gửi lên API."""
 
+import re
 from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
@@ -343,6 +344,43 @@ class YeuCauGuiStudio(BaseModel):
     force: bool = False                                 # gửi lại dù đã có dấu đã gửi
 
 
+class DangTrinhDuyet(BaseModel):
+    """Đăng thành phẩm lên các nơi đăng đã lưu (kênh YouTube, page Facebook) bằng cửa sổ trình duyệt thật, sau khi lưu vào Kho."""
+    dich: list[str] = Field(min_length=1, max_length=4, description="mã các nơi đăng đã lưu, mỗi nền tảng một nơi")
+
+    @field_validator("dich")
+    @classmethod
+    def _ma_hop_le(cls, v):
+        if any(not re.fullmatch(r"[0-9a-f]{12}", x) for x in v):
+            raise ValueError("Mã nơi đăng không hợp lệ")
+        return list(dict.fromkeys(v))
+
+
+class DangNoiDang(BaseModel):
+    nen_tang: Literal["youtube", "facebook"]
+    ten: str = Field("", max_length=80)
+    url: str = Field("", max_length=400)             # Facebook cá nhân không cần link
+    loai: Literal["page", "ca_nhan"] | None = None   # chỉ Facebook: page (Meta Business Suite) hoặc tài khoản cá nhân
+
+
+class YeuCauDang(BaseModel):
+    dich: list[str] = Field(min_length=1, max_length=4)
+    force: bool = False                                 # đăng lại dù đã có dấu đã đăng
+    chay_thu: bool = False                              # làm mọi bước tới nút đăng cuối rồi dừng, không đăng
+
+    @field_validator("dich")
+    @classmethod
+    def _ma_hop_le(cls, v):
+        if any(not re.fullmatch(r"[0-9a-f]{12}", x) for x in v):
+            raise ValueError("Mã nơi đăng không hợp lệ")
+        return list(dict.fromkeys(v))
+
+
+class YeuCauDaDang(BaseModel):
+    nen_tang: Literal["youtube", "facebook"]
+    link: str = Field("", max_length=300)
+
+
 class WorkflowOptions(BaseModel):
     """Tuỳ chọn xử lý của một quy trình theo lịch: ảnh chụp các lựa chọn ở form Quy trình 1 lúc lưu
     (không gồm nhạc nền vì file tải lên hết hạn sau 6 giờ, và không gồm bước duyệt phụ đề vì cần người ngồi duyệt)."""
@@ -374,6 +412,7 @@ class WorkflowOptions(BaseModel):
     auto_edit: AutoEdit | None = None       # chỉnh sửa tự động sau khi dựng video (cần render)
     save_product: bool = True               # lưu video thành phẩm cuối (bản đã chỉnh sửa nếu có) vào Kho: ClipNest / Thành phẩm
     studio: StudioSend | None = None        # gửi thành phẩm vừa lưu sang Studio để duyệt và đăng (cần save_product)
+    dang: DangTrinhDuyet | None = None      # đăng thành phẩm vừa lưu lên kênh/page đã lưu bằng trình duyệt thật (cần save_product)
     thumb_vi: bool = False                  # tạo ảnh bìa tiếng Việt từ ảnh bìa video gốc (thay chữ Trung), gửi kèm sang Studio (cần save_product)
 
     @field_validator("voices_by")
