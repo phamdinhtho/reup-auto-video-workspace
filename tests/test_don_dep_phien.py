@@ -81,7 +81,7 @@ class SessionReuseTest(unittest.TestCase):
         def fake_ask_one(p, prompt, done, timeout, images, target_url):
             calls.append(target_url)
             if "old" in target_url:
-                raise chat_web.WebChatError("Hết hạn mức phiên.")
+                raise chat_web.SessionUnusable("Hết hạn mức phiên.")
             return "kết quả mới", "https://chat.deepseek.com/a/chat/s/new"
 
         with mock.patch.object(chat_web, "_page", return_value=(FakeCdp(), "s1")), \
@@ -92,6 +92,92 @@ class SessionReuseTest(unittest.TestCase):
         # Phải thử URL cũ trước, bị lỗi thì mở URL gốc để tạo phiên mới
         self.assertEqual(calls, ["https://chat.deepseek.com/a/chat/s/old", prov["url"]])
         self.assertEqual(chat_web.get_last_session_url(), "https://chat.deepseek.com/a/chat/s/new")
+
+    def test_deepseek_keeps_session_on_errors_that_are_not_the_sessions_fault(self):
+        """Timeout, sai định dạng, chưa đăng nhập hay trình duyệt hỏng không phải lỗi của session: giữ URL, không mở chat mới."""
+        old = "https://chat.deepseek.com/a/chat/s/old"
+        prov = chat_web.PROVIDERS["deepseek"]
+        for err in (chat_web.WebChatError("không phản hồi sau 240 giây"),
+                    chat_web.WebChatError("trả về kết quả sai định dạng"),
+                    chat_web.WebChatError("Chưa đăng nhập DeepSeek"),
+                    ConnectionError("DevTools đã đóng")):
+            with self.subTest(err=str(err)):
+                chat_web.set_last_session_url(old)
+                calls = []
+
+                def fake_ask_one(p, prompt, done, timeout, images, target_url, _err=err):
+                    calls.append(target_url)
+                    raise _err
+
+                with mock.patch.object(chat_web, "_page", return_value=(FakeCdp(), "s1")), \
+                        mock.patch.object(chat_web, "_ask_one_try", side_effect=fake_ask_one):
+                    with self.assertRaises(type(err)):
+                        chat_web._ask_locked(prov, "hello", lambda x: True, 10)
+
+                self.assertEqual(calls, [old])                         # không thử lại bằng chat mới
+                self.assertEqual(chat_web.get_last_session_url(), old)  # URL vẫn còn
+
+    def test_deepseek_picks_most_recent_session_from_sidebar_when_none_saved(self):
+        recent = "https://chat.deepseek.com/a/chat/s/recent"
+        prov = chat_web.PROVIDERS["deepseek"]
+        calls = []
+
+        def fake_ask_one(p, prompt, done, timeout, images, target_url):
+            calls.append(target_url)
+            return "xong", target_url
+
+        fake = FakeCdp(eval_return=lambda expr: recent)
+        with mock.patch.object(chat_web, "_page", return_value=(fake, "s1")), \
+                mock.patch.object(chat_web, "_ask_one_try", side_effect=fake_ask_one):
+            chat_web._ask_locked(prov, "hello", lambda x: True, 10)
+
+        self.assertEqual(calls, [recent])
+        self.assertEqual(chat_web.get_last_session_url(), recent)
+
+
+class CleanDeepseekTest(unittest.TestCase):
+    """`chat_web.clean_old_sessions`: phần Python quanh script xoá (script JS đã kiểm riêng bằng Node với fetch giả)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.p_cfg = mock.patch.object(chat_web, "CONFIG_FILE", Path(self.tmp.name) / "webchat.json")
+        self.p_cfg.start()
+        chat_web.set_last_session_url("https://chat.deepseek.com/a/chat/s/old")
+
+    def tearDown(self):
+        self.p_cfg.stop()
+        self.tmp.cleanup()
+
+    def _run(self, script_result: dict, **kw):
+        def ev(expr):
+            if "chat_session" in expr:
+                return json.dumps(script_result)
+            return "https://chat.deepseek.com/a/chat/s/newest"         # _FIRST_SESSION_SCRIPT
+        with mock.patch.object(chat_web, "_page", return_value=(FakeCdp(eval_return=ev), "s1")), \
+                mock.patch.object(chat_web, "_state", return_value={"input": True, "path": "/"}):
+            return chat_web.clean_old_sessions(**kw)
+
+    def test_success_reports_counts_and_points_to_newest_session(self):
+        out = self._run({"ok": True, "deleted": 17, "would_delete": 0, "total": 19}, keep=2)
+        self.assertEqual((out["deleted"], out["kept"], out["total"]), (17, 2, 19))
+        self.assertEqual(chat_web.get_last_session_url(), "https://chat.deepseek.com/a/chat/s/newest")
+
+    def test_dry_run_changes_nothing(self):
+        out = self._run({"ok": True, "deleted": 0, "would_delete": 17, "total": 19}, keep=2, dry_run=True)
+        self.assertEqual((out["dry_run"], out["would_delete"], out["deleted"]), (True, 17, 0))
+        self.assertEqual(chat_web.get_last_session_url(), "https://chat.deepseek.com/a/chat/s/old")
+
+    def test_failure_is_an_error_not_a_fake_success(self):
+        with self.assertRaises(chat_web.WebChatError) as cm:
+            self._run({"ok": False, "deleted": 0, "error": "Xoá session lỗi (HTTP 403)."}, keep=2)
+        self.assertIn("HTTP 403", str(cm.exception))
+        self.assertEqual(chat_web.get_last_session_url(), "https://chat.deepseek.com/a/chat/s/old")
+
+    def test_signed_out_is_an_error(self):
+        with mock.patch.object(chat_web, "_page", return_value=(FakeCdp(), "s1")), \
+                mock.patch.object(chat_web, "_state", return_value={"input": False, "path": "/sign_in"}):
+            with self.assertRaises(chat_web.WebChatError):
+                chat_web.clean_old_sessions()
 
 
 class CleanOldSessionsTest(unittest.TestCase):

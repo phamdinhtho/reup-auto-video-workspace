@@ -82,6 +82,7 @@ $("aiw-clean").addEventListener("click", async () => {
   try {
     const d = await aiRequest("POST", "/api/translate/web/clean");
     const info = d.results && d.results.deepseek ? d.results.deepseek : d;
+    if (info.ok === false) throw new Error(info.error || "Không dọn được đoạn chat cũ.");
     note.textContent = `✓ Đã dọn dẹp ${aiwData ? aiwData.label : 'DeepSeek'}: xoá ${info.deleted || 0} đoạn chat cũ, chừa lại ${info.kept || 2} đoạn gần nhất.`;
   } catch (e) {
     note.textContent = "✗ " + e.message;

@@ -77,6 +77,7 @@ $("aim-clean").addEventListener("click", async () => {
   try {
     const d = await aiRequest("POST", "/api/meta/clean");
     const info = d.results && d.results.meta ? d.results.meta : d;
+    if (info.ok === false) throw new Error(info.error || "Không dọn được đoạn chat cũ.");
     note.textContent = `✓ Đã dọn dẹp Meta AI: xoá ${info.deleted || 0} đoạn chat cũ, chừa lại ${info.kept || 2} đoạn gần nhất.`;
   } catch (e) {
     note.textContent = "✗ " + e.message;

@@ -81,6 +81,7 @@ $("aig-clean").addEventListener("click", async () => {
   try {
     const d = await aiRequest("POST", "/api/thumbnail/gemini/clean");
     const info = d.results && d.results.gemini ? d.results.gemini : d;
+    if (info.ok === false) throw new Error(info.error || "Không dọn được đoạn chat cũ.");
     note.textContent = `✓ Đã dọn dẹp Gemini: xoá ${info.deleted || 0} đoạn chat cũ, chừa lại ${info.kept || 2} đoạn gần nhất.`;
   } catch (e) {
     note.textContent = "✗ " + e.message;
