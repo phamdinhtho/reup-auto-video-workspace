@@ -48,6 +48,7 @@ FB_LOAI = ("page", "ca_nhan")           # Facebook: page (Meta Business Suite, c
 FB_PAGE_URL = "https://business.facebook.com/latest/reels_composer?asset_id={}"
 FB_CA_NHAN_URL = "https://www.facebook.com/reels/create"
 FB_BUOC_TIEP = ("tiếp", "tiếp tục", "next", "continue")                      # nút sang bước kế (chữ đã chuẩn hoá; giao diện tiếng Việt hoặc Anh)
+FB_XONG = ("xong", "done")                                                         # nút đóng hộp thoại "Đang xử lý thước phim" của Business Suite sau khi đăng
 FB_BUOC_CUOI = ("chia sẻ", "đăng", "share", "post", "publish", "tải lên", "upload")   # nút cuối: bấm là đăng
 YT_KENH = re.compile(r"^/channel/(UC[A-Za-z0-9_-]{22})(?:/|$)")
 MAX_DICH = 20
@@ -520,8 +521,15 @@ def _dang_facebook(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: str, 
     while time.time() < han:
         if not da_dien:
             da_dien = cs.dien_o_trong(chu)
-        if da_bam_cuoi and cs.js(FB_TRINH_SOAN_DONG):
-            return ""
+        if da_bam_cuoi:
+            # Business Suite: sau khi bấm Chia sẻ hiện hộp thoại "Đang xử lý thước phim" (Facebook tự đăng khi xử lý xong); bài đã được gửi đi,
+            # bấm Xong để đóng rồi coi là đã đăng (đã gặp 27/10/2026: không bấm thì trình soạn không bao giờ đóng và việc treo tới hết giờ)
+            if cs.trang_thai_nut(FB_XONG) == "enabled":
+                cs.bam_nut(FB_XONG, "nút Xong")
+                time.sleep(1)
+                return ""
+            if cs.js(FB_TRINH_SOAN_DONG):
+                return ""
         tiep = cs.trang_thai_nut(FB_BUOC_TIEP, o_duoi=True)
         if tiep == "enabled":
             buoc("Đang chuyển bước...")

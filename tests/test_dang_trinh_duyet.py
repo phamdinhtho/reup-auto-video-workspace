@@ -200,9 +200,10 @@ class DangYoutubeTest(unittest.TestCase):
 class CuaSoFb:
     """Thay `_CuaSo` cho Facebook: mô phỏng trình soạn Reels (video tải xong thì bấm Tiếp `tiep_so` lần rồi tới nút đăng cuối)."""
 
-    def __init__(self, tiep_so=2, het_han=False):
+    def __init__(self, tiep_so=2, het_han=False, hop_thoai_xong=False):
         self.nhat_ky, self.tiep_so, self.tiep_da_bam = [], tiep_so, 0
         self.da_tai, self.cuoi_da_bam, self.het_han = False, False, het_han
+        self.hop_thoai_xong = hop_thoai_xong          # Business Suite: sau khi đăng hiện hộp thoại "Đang xử lý thước phim", trình soạn không tự đóng
         self.nen_tang = "facebook"
 
     def di_den(self, url):
@@ -212,7 +213,7 @@ class CuaSoFb:
         if "input[name=" in bieu_thuc:
             return '{"p":"/login/","f":true}' if self.het_han else '{"p":"/latest/reels_composer","f":false}'
         if bieu_thuc == dang.FB_TRINH_SOAN_DONG:
-            return self.cuoi_da_bam
+            return self.cuoi_da_bam and not self.hop_thoai_xong
         return True                                  # "có input[type=file]"
 
     def trang_thai_nut(self, chu, o_duoi=False):
@@ -222,12 +223,16 @@ class CuaSoFb:
             return "disabled" if not self.da_tai else ("enabled" if self.tiep_da_bam < self.tiep_so else "none")
         if chu == dang.FB_BUOC_CUOI:
             return "enabled" if self.da_tai and self.tiep_da_bam >= self.tiep_so else "none"
+        if chu == dang.FB_XONG:
+            return "enabled" if self.cuoi_da_bam and self.hop_thoai_xong else "none"
         raise AssertionError(chu)
 
     def bam_nut(self, chu, mo_ta, o_duoi=False):
         self.nhat_ky.append(("bam_nut", chu))
         if chu == dang.FB_BUOC_TIEP:
             self.tiep_da_bam += 1
+        elif chu == dang.FB_XONG:
+            pass
         else:
             self.cuoi_da_bam = True
 
@@ -261,6 +266,12 @@ class DangFacebookTest(unittest.TestCase):
         self.assertEqual([o for o in cs.nhat_ky if o[0] == "dien"], [("dien", "Tiêu đề\n\nMô tả")])
         bam = [o[1] for o in cs.nhat_ky if o[0] == "bam_nut"]
         self.assertEqual(bam, [dang.FB_BUOC_TIEP, dang.FB_BUOC_TIEP, dang.FB_BUOC_CUOI])   # hết Tiếp rồi mới bấm nút cuối, đúng một lần
+
+    def test_page_hop_thoai_dang_xu_ly_thi_bam_xong_roi_coi_la_da_dang(self):
+        cs = CuaSoFb(tiep_so=2, hop_thoai_xong=True)
+        self.assertEqual(self.chay(cs, self.page), "")                     # không treo chờ trình soạn đóng
+        bam = [o[1] for o in cs.nhat_ky if o[0] == "bam_nut"]
+        self.assertEqual(bam, [dang.FB_BUOC_TIEP, dang.FB_BUOC_TIEP, dang.FB_BUOC_CUOI, dang.FB_XONG])
 
     def test_ca_nhan_mo_reels_create_va_dat_file_thang_vao_o_tep(self):
         cs = CuaSoFb(tiep_so=1)
