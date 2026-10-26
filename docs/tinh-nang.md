@@ -361,6 +361,21 @@ Caption lấy từ AutoReup: dòng đầu là tiêu đề đã dịch, phần sa
 
 Studio chỉ nhận video qua địa chỉ trên chính máy này (mặc định `http://127.0.0.1:8787`, đổi ở `data/studio.json`). Gửi lại cùng một video không tạo bản thứ hai; link gốc, kênh gốc và mô tả được gửi kèm để Studio ghi nguồn và chặn đăng trùng.
 
+## Đăng bằng trình duyệt
+
+AutoReup tự mở Edge/Chrome (hồ sơ riêng `data/login/dang-<nền tảng>/`, không đụng hồ sơ trình duyệt của bạn), vào đúng kênh/tài khoản đã lưu, tải thành phẩm lên và **đăng công khai ngay**: **YouTube** (kênh), **Facebook** (page qua Meta Business Suite hoặc tài khoản cá nhân, đăng Reels) và **TikTok** (tài khoản đang đăng nhập). Khác "Gửi sang Studio": không cần phần mềm nào chạy kèm và không có bước duyệt, nên **đăng công khai khó thu hồi**; hãy thử bằng "Chạy thử" trước.
+
+**Thiết lập (trang Lịch, mục "Nơi đăng"):**
+1. Mỗi nền tảng bấm **Đăng nhập**: cửa sổ trình duyệt mở ra, bạn đăng nhập (nên dùng tài khoản phụ) rồi **đóng cửa sổ**; AutoReup kiểm tra phiên. Làm một lần.
+2. Lưu nơi đăng: YouTube = link kênh trong YouTube Studio (`https://studio.youtube.com/channel/UC...`); Facebook page = địa chỉ page trong Meta Business Suite (có `asset_id`); Facebook cá nhân = không cần link; TikTok = link trang cá nhân (`https://www.tiktok.com/@ten`). TikTok và Facebook cá nhân đăng lên **tài khoản đang đăng nhập** ở hồ sơ, link chỉ để hiện tên và logo.
+3. AutoReup tự lấy **tên kênh/page và logo** (chụp ảnh đại diện, lưu `data/dich_dang/`); bấm "Làm mới tên và logo" khi đổi. Tên bạn tự đặt được giữ.
+
+**Dùng:** khung sửa quy trình, mục **Đăng bằng trình duyệt**: bật và chọn nơi đăng (mỗi nền tảng một nơi, cần lưu thành phẩm vào Kho). Sau khi lưu thành phẩm, việc đăng xếp hàng ở nền sau, **lần lượt từng nơi** và độc lập: một nền tảng lỗi không chặn nền tảng khác; lỗi được giữ trên huy hiệu của video, thử lại chỉ đăng nơi chưa lên. Hoặc ở tab Kho, menu video thành phẩm: **Đăng bằng trình duyệt** hoặc **Chạy thử đăng** (làm mọi bước tới nút đăng cuối rồi dừng, không đăng và không ghi dấu). Trình duyệt hiện trên màn hình trong lúc đăng.
+
+**Hashtag:** ở bước AI viết tên và mô tả tiếng Việt, DeepSeek gợi ý luôn 5 đến 8 hashtag (cùng một lần hỏi); lưu cùng thành phẩm và **nối vào cuối mô tả/caption khi đăng** (cắt mô tả trước, giữ nguyên hashtag). Thành phẩm chưa có hashtag (làm trước khi có tính năng, hoặc video tiếng Việt) thì AI gợi ý bù ngay lúc đăng; AI chưa bật hoặc lỗi thì đăng không có hashtag.
+
+**Lưu ý:** TikTok để bài ở trạng thái "đang xét duyệt" và quyền riêng tư tạm "Chỉ mình tôi" trong danh sách cho tới khi duyệt xong. YouTube xếp video dọc ngắn vào tab Shorts. Facebook/TikTok/YouTube đổi giao diện thì bước đăng có thể báo lỗi rõ chỗ kẹt, cần chỉnh bộ chọn (xem `backend/CLAUDE.md`). Báo lỗi mà video thực ra đã lên thì kiểm tra trên nền tảng rồi dùng `da-dang`, đừng bắt đăng lại (sẽ trùng).
+
 ## Tác vụ nền (khung ở góc phải dưới)
 
 Việc chạy nền trên máy chủ (lưu cả kênh vào Kho, lưu video, quy trình theo lịch) hiện ở một khung nhỏ nổi ở **góc phải dưới của mọi trang**, nên bạn không phải ở lại trang đã bấm. Mỗi việc là một thẻ: thanh tiến độ, số video **đã lưu / đã có trong Kho / lỗi**, video đang xử lý, và dòng kết quả của vài video gần nhất (kèm giờ và lý do lỗi khi rê chuột). Bấm ▼ để thu gọn thành một dòng tóm tắt (lựa chọn được nhớ), **Huỷ** để dừng việc đang chạy, **Ẩn** để bỏ một kết quả đã xong; kết quả tự bỏ sau 15 phút. Khi một việc xong sẽ có thông báo ngắn.
