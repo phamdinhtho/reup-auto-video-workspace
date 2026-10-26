@@ -4545,9 +4545,93 @@ dialog#typed-confirm {
   gap: 8px;
 }
 
-.wfa-regions .wfa-row .text-input {
-  width: 68px;
-  padding: 0 8px;
+/* Khung demo kéo thả vùng che cố định (pages/workflows/edit-video.js: waRegionEditor) */
+.wfa-rg-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.wfa-rg-bar .btn[aria-pressed="true"] {
+  border-color: var(--primary);
+  color: var(--primary-text);
+  background: var(--primary-soft);
+}
+
+.wfa-rg-stage {
+  position: relative;
+  align-self: flex-start;
+  width: min(100%, 340px);
+  max-height: 460px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: repeating-conic-gradient(color-mix(in srgb, var(--text) 8%, transparent) 0 25%, transparent 0 50%) 0 0 / 20px 20px;
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+
+.wfa-rg-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+}
+
+.wfa-rg-ph {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 12px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.wfa-rg {
+  position: absolute;
+  box-sizing: border-box;
+  border: 2px solid var(--error-text);
+  background: color-mix(in srgb, var(--error-text) 30%, transparent);
+  cursor: move;
+}
+
+.wfa-rg.is-sel {
+  border-style: dashed;
+  background: color-mix(in srgb, var(--error-text) 42%, transparent);
+}
+
+.wfa-rg-n {
+  position: absolute;
+  top: 2px;
+  left: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #fff;
+  text-shadow: 0 0 3px #000;
+  pointer-events: none;
+}
+
+.wfa-rg-grip {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 14px;
+  height: 14px;
+  background: var(--error-text);
+  border: 2px solid #fff;
+  border-radius: 3px;
+  cursor: nwse-resize;
+}
+
+.wfa-rg-detail {
+  align-items: center;
 }
 
 .wfa-edit input[type="number"] {

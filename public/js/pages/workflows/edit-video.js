@@ -150,6 +150,178 @@ function waEditOrigVideo(ctx) {
   return { srcLangSel, hasHard, hardLangSel, cover, coverAuto, coverMode, coverPos, coverH, coverTop: cv.top, coverTopPos: cv.position, sec: secSrcVideo };
 }
 
+// Khung demo để vẽ các vùng che cố định bằng kéo thả (thay cho ô nhập % khung hình). `regs` được sửa tại chỗ: mỗi phần tử {x, y, w, h, mode}
+// theo tỉ lệ 0..1 của khung hình gốc. Kéo trên nền để vẽ vùng mới, kéo vùng để dời, kéo núm góc dưới phải để đổi cỡ.
+// Mỗi lần đổi bắn sự kiện `change` nổi lên `box` để dòng tóm tắt của mục cập nhật.
+const WA_REGION_MAX = 6, WA_REGION_MIN = 0.02;
+const WA_REGION_ASPECTS = [["Dọc 9:16", 9 / 16], ["Ngang 16:9", 16 / 9], ["Vuông 1:1", 1]];
+
+function waRegionEditor(regs) {
+  const box = document.createElement("div");
+  box.className = "wfa-regions";
+  const sample = (wa.kho || []).find((i) => i.has_thumb);          // ảnh bìa của một video trong Kho làm nền cho dễ canh
+  let aspect = sample && sample.width && sample.height ? sample.width / sample.height : 9 / 16;
+  let selected = regs.length ? 0 : -1;
+
+  const bar = document.createElement("div");
+  bar.className = "wfa-rg-bar";
+  const aspectBtns = WA_REGION_ASPECTS.map(([label, ratio]) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "btn secondary small";
+    b.textContent = label;
+    b.addEventListener("click", () => { aspect = ratio; paint(); });
+    return [b, ratio];
+  });
+  const barLabel = document.createElement("span");
+  barLabel.className = "hint";
+  barLabel.textContent = "Tỉ lệ khung demo:";
+  bar.append(barLabel, ...aspectBtns.map(([b]) => b));
+
+  const stage = document.createElement("div");
+  stage.className = "wfa-rg-stage";
+  stage.setAttribute("role", "application");
+  stage.setAttribute("aria-label", "Khung demo để kéo thả vùng che");
+  if (sample) {
+    const img = document.createElement("img");
+    img.className = "wfa-rg-img";
+    img.alt = "";
+    img.draggable = false;
+    img.referrerPolicy = "no-referrer";
+    img.src = `/api/library/${sample.id}/thumb`;
+    stage.appendChild(img);
+  } else {
+    const ph = document.createElement("span");
+    ph.className = "wfa-rg-ph";
+    ph.textContent = "Khung demo (chưa có video trong Kho để lấy ảnh mẫu)";
+    stage.appendChild(ph);
+  }
+
+  const detail = document.createElement("div");
+  detail.className = "wfa-row wfa-rg-detail";
+  const hint = document.createElement("div");
+  hint.className = "hint";
+  hint.textContent = `Kéo trên khung để vẽ vùng cần che. Kéo vùng để dời, kéo núm vuông ở góc dưới phải để đổi cỡ. Tối đa ${WA_REGION_MAX} vùng, che suốt video.`;
+  box.append(bar, stage, detail, hint);
+
+  const notify = () => box.dispatchEvent(new Event("change", { bubbles: true }));
+  const clamp01 = (v) => Math.min(1, Math.max(0, v));
+
+  function paintDetail() {
+    detail.textContent = "";
+    const r = regs[selected];
+    if (!r) {
+      const none = document.createElement("span");
+      none.className = "hint";
+      none.textContent = regs.length ? "Bấm vào một vùng để chọn." : "Chưa có vùng nào.";
+      detail.appendChild(none);
+      return;
+    }
+    const name = document.createElement("b");
+    name.textContent = `Vùng ${selected + 1}`;
+    const mode = waOptSelect([{ code: "blur", name: "Làm mờ" }, { code: "box", name: "Hộp đen" }, { code: "delogo", name: "Xoá logo" }], r.mode || "blur");
+    mode.value = r.mode || "blur";
+    mode.setAttribute("aria-label", "Cách che vùng đang chọn");
+    mode.addEventListener("change", () => { r.mode = mode.value; notify(); });
+    const del = document.createElement("button");
+    del.type = "button";
+    del.className = "btn secondary small";
+    del.textContent = "Bỏ vùng này";
+    del.addEventListener("click", () => { regs.splice(selected, 1); selected = Math.min(selected, regs.length - 1); paint(); notify(); });
+    detail.append(name, mode, del);
+  }
+
+  function paintRegions() {
+    for (const el of stage.querySelectorAll(".wfa-rg")) el.remove();
+    regs.forEach((r, idx) => {
+      const el = document.createElement("div");
+      el.className = "wfa-rg" + (idx === selected ? " is-sel" : "");
+      el.dataset.idx = String(idx);
+      el.dataset.mode = r.mode || "blur";
+      el.style.left = `${r.x * 100}%`;
+      el.style.top = `${r.y * 100}%`;
+      el.style.width = `${r.w * 100}%`;
+      el.style.height = `${r.h * 100}%`;
+      const tag = document.createElement("span");
+      tag.className = "wfa-rg-n";
+      tag.textContent = String(idx + 1);
+      const grip = document.createElement("span");
+      grip.className = "wfa-rg-grip";
+      grip.dataset.grip = "1";
+      el.append(tag, grip);
+      stage.appendChild(el);
+    });
+  }
+
+  function paint() {
+    stage.style.aspectRatio = String(aspect);
+    for (const [b, ratio] of aspectBtns) b.setAttribute("aria-pressed", Math.abs(ratio - aspect) < 0.01 ? "true" : "false");
+    paintRegions();
+    paintDetail();
+  }
+
+  // Kéo thả bằng pointer events: một thao tác tại một thời điểm (`drag`), toạ độ quy về tỉ lệ 0..1 của khung
+  let drag = null;
+  const point = (e) => {
+    const b = stage.getBoundingClientRect();
+    return [clamp01((e.clientX - b.left) / b.width), clamp01((e.clientY - b.top) / b.height)];
+  };
+  stage.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    const [px, py] = point(e);
+    const regEl = e.target.closest ? e.target.closest(".wfa-rg") : null;
+    if (regEl) {
+      const idx = Number(regEl.dataset.idx), r = regs[idx];
+      selected = idx;
+      drag = { kind: e.target.dataset && e.target.dataset.grip ? "resize" : "move", r, px, py, x: r.x, y: r.y, w: r.w, h: r.h };
+    } else if (regs.length < WA_REGION_MAX) {
+      const r = { x: px, y: py, w: 0, h: 0, mode: "blur" };
+      regs.push(r);
+      selected = regs.length - 1;
+      drag = { kind: "draw", r, px, py };
+    } else {
+      toast(`Tối đa ${WA_REGION_MAX} vùng. Bỏ bớt một vùng rồi vẽ tiếp.`);
+      return;
+    }
+    try { stage.setPointerCapture(e.pointerId); } catch { /* trình duyệt không hỗ trợ: kéo ra ngoài khung có thể mất sự kiện */ }
+    e.preventDefault();
+    paint();
+  });
+  stage.addEventListener("pointermove", (e) => {
+    if (!drag) return;
+    const [px, py] = point(e), r = drag.r;
+    if (drag.kind === "draw") {
+      r.x = Math.min(drag.px, px);
+      r.y = Math.min(drag.py, py);
+      r.w = Math.abs(px - drag.px);
+      r.h = Math.abs(py - drag.py);
+    } else if (drag.kind === "move") {
+      r.x = Math.min(1 - r.w, Math.max(0, drag.x + px - drag.px));
+      r.y = Math.min(1 - r.h, Math.max(0, drag.y + py - drag.py));
+    } else {
+      r.w = Math.min(1 - r.x, Math.max(WA_REGION_MIN, drag.w + px - drag.px));
+      r.h = Math.min(1 - r.y, Math.max(WA_REGION_MIN, drag.h + py - drag.py));
+    }
+    paintRegions();
+  });
+  const finish = () => {
+    if (!drag) return;
+    const r = drag.r, drew = drag.kind === "draw";
+    drag = null;
+    if (drew && (r.w < WA_REGION_MIN || r.h < WA_REGION_MIN)) {          // chỉ bấm chứ không kéo: bỏ vùng rỗng
+      regs.splice(regs.indexOf(r), 1);
+      selected = Math.min(selected, regs.length - 1);
+    }
+    paint();
+    notify();
+  };
+  stage.addEventListener("pointerup", finish);
+  stage.addEventListener("pointercancel", finish);
+
+  paint();
+  return box;
+}
+
 // Mục 3c. Chỉnh sửa tự động sau khi dựng video: cắt, logo, watermark, che vùng cố định
 function waEditAutoEdit(ctx) {
   const { o, box, add } = ctx;
@@ -218,50 +390,7 @@ function waEditAutoEdit(ctx) {
 
   const regOn = waToggle("Che các vùng cố định (logo hoặc chữ gốc)", (ae.regions || []).length > 0);
   const regs = (ae.regions || []).map((r) => ({ ...r }));
-  const regBox = document.createElement("div");
-  regBox.className = "wfa-regions";
-  const renderRegs = () => {
-    regBox.textContent = "";
-    regs.forEach((r, idx) => {
-      const row = document.createElement("div");
-      row.className = "wfa-row";
-      const mk = (key, label) => {
-        const i = document.createElement("input");
-        i.className = "text-input";
-        i.type = "number";
-        i.min = "0";
-        i.max = "100";
-        i.step = "1";
-        i.value = String(Math.round((r[key] || 0) * 100));
-        i.setAttribute("aria-label", label);
-        i.title = label;
-        i.addEventListener("change", () => { r[key] = Math.min(1, Math.max(0, Number(i.value) / 100)); });
-        return i;
-      };
-      const mode = waOptSelect([{ code: "blur", name: "Làm mờ" }, { code: "box", name: "Hộp đen" }, { code: "delogo", name: "Xoá logo" }], r.mode || "blur");
-      mode.value = r.mode || "blur";
-      mode.addEventListener("change", () => { r.mode = mode.value; });
-      const del = document.createElement("button");
-      del.type = "button";
-      del.className = "btn secondary small";
-      del.textContent = "Bỏ";
-      del.addEventListener("click", () => { regs.splice(idx, 1); renderRegs(); });
-      row.append(mk("x", "Cách trái (%)"), mk("y", "Cách trên (%)"), mk("w", "Rộng (%)"), mk("h", "Cao (%)"), mode, del);
-      regBox.appendChild(row);
-    });
-    const add = document.createElement("button");
-    add.type = "button";
-    add.className = "btn secondary small";
-    add.textContent = "+ Thêm vùng";
-    add.disabled = regs.length >= 6;
-    add.addEventListener("click", () => { regs.push({ x: 0.02, y: 0.02, w: 0.2, h: 0.1, mode: "blur" }); renderRegs(); });
-    const hintR = document.createElement("div");
-    hintR.className = "hint";
-    hintR.textContent = "Mỗi vùng gồm 4 số (% khung hình): cách trái, cách trên, rộng, cao. Tối đa 6 vùng, che suốt video.";
-    regBox.append(hintR, add);
-  };
-  renderRegs();
-  const regSub = waGate(regOn, regBox);
+  const regSub = waGate(regOn, waRegionEditor(regs));
 
   // Khung hình xuất: Reels/Shorts cần dọc 9:16, video Bilibili/YouTube thường ngang 16:9
   const fmtSel = waOptSelect([{ code: "original", name: "Giữ nguyên khung hình gốc" }, { code: "reels", name: "Dọc 9:16 (Facebook Reels, YouTube Shorts)" },
