@@ -2788,6 +2788,60 @@ textarea#sw-clips {
   margin-top: 16px;
 }
 
+/* Bước "Kiểm tra các link video" của Quy trình 2: mỗi nguồn một dòng (dùng div, không dùng li vì .wf-steps li có kiểu riêng) */
+.sw-checks {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+  font-size: 13px;
+}
+
+.sw-check {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  flex-wrap: wrap;
+  color: var(--muted);
+}
+
+.sw-check-mark {
+  flex: none;
+  width: 1.3em;
+  text-align: center;
+  font-weight: 700;
+}
+
+.sw-check-role {
+  flex: none;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.sw-check-src {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.sw-check-msg {
+  flex-basis: 100%;
+  padding-left: calc(1.3em + 8px);
+  overflow-wrap: anywhere;
+}
+
+.sw-check-msg:empty {
+  display: none;
+}
+
+.sw-check[data-state="done"] .sw-check-mark {
+  color: var(--success);
+}
+
+.sw-check[data-state="error"] .sw-check-mark,
+.sw-check[data-state="error"] .sw-check-msg {
+  color: var(--error-text);
+}
+
 /* Lồng tiếng ngay ở kết quả Tải video */
 .dub {
   display: none;

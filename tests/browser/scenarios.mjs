@@ -270,7 +270,11 @@ if (!window.__swStub) {
     const u = String(url), m = (opts.method || 'GET').toUpperCase();
     let body = null;
     try { body = typeof opts.body === 'string' ? JSON.parse(opts.body) : null; } catch {}
-    if (u === '/api/analyze') { window.__calls.push({ m, u, body }); return json({ title: 'Bản Việt', description: '', duration: 5, proxy_url: '/api/download?t=tok' }); }
+    if (u === '/api/analyze') {
+      window.__calls.push({ m, u, body });
+      if (body && String(body.url).includes('loi')) return json({ detail: 'Video không tồn tại' }, 422);
+      return json({ title: 'Bản Việt', description: '', duration: 5, platform: 'YouTube', proxy_url: '/api/download?t=tok' });
+    }
     if (u.startsWith('/api/edit/upload')) {
       window.__calls.push({ m, u: '/api/edit/upload' });
       return json({ id: 'up1', duration: 5, has_audio: !u.includes('pic.mp4'), has_video: u.includes('pic.mp4') });
@@ -317,7 +321,7 @@ const flowSwap = {
         const cs = calls(); return { sequence: cs.map((c) => c.u), compose: compose(cs), error: $('sw-error').textContent };`)],
     ["compose-links-by-space", swRun(`fillSources(); setMusic(false); sw.music = null;
         $('sw-clips').value = '  https://youtu.be/a   https://youtu.be/b\\nhttps://youtu.be/c ';
-        const dt = new DataTransfer(); dt.items.add(new File(['x'], 'clip.mp4', { type: 'video/mp4' })); $('sw-clip-files').files = dt.files;
+        const dt = new DataTransfer(); dt.items.add(new File(['x'], 'pic.mp4', { type: 'video/mp4' })); $('sw-clip-files').files = dt.files;
         $('sw-clip-files').dispatchEvent(new Event('change', { bubbles: true }));
         const count = $('sw-clips-count').textContent, listed = $('sw-clip-list').children.length;
         $('sw-run').click(); await wait(400); await idle();
@@ -325,6 +329,17 @@ const flowSwap = {
     ["reject-unsupported-clip-link", swRun(`fillSources(); sw.clipFiles = []; $('sw-clips').value = 'https://youtu.be/a link-sai'; swSyncClips();
         $('sw-run').click(); await wait(100); await idle();
         const r = { error: $('sw-error').textContent, calls: calls().length }; $('sw-clips').value = ''; swSyncClips(); return r;`)],
+    ["check-step-lists-every-link", swRun(`fillSources(); setMusic(false); sw.music = null;
+        $('sw-clips').value = 'https://youtu.be/a https://youtu.be/b'; swSyncClips();
+        $('sw-run').click(); await wait(400); await idle();
+        const rows = [...document.querySelectorAll('#sw-steps .sw-check')].map((r) => [r.dataset.state, r.querySelector('.sw-check-role').textContent, r.querySelector('.sw-check-msg').textContent]);
+        const cs = calls(); return { rows, step0: $('sw-steps').children[0].dataset.state, summary: $('sw-steps').children[0].querySelector('small').textContent, analyzed: cs.filter((c) => c.u === '/api/analyze').length };`)],
+    ["check-step-reports-bad-link-and-stops", swRun(`fillSources(); setMusic(false); sw.music = null;
+        $('sw-clips').value = 'https://youtu.be/a https://youtu.be/loi https://youtu.be/b'; swSyncClips();
+        $('sw-run').click(); await wait(400); await idle();
+        const rows = [...document.querySelectorAll('#sw-steps .sw-check')].map((r) => [r.dataset.state, r.querySelector('.sw-check-role').textContent, r.querySelector('.sw-check-msg').textContent]);
+        const cs = calls(); return { rows, step0: $('sw-steps').children[0].dataset.state, note: $('sw-steps').children[0].querySelector('small').textContent,
+          error: $('sw-error').textContent, laterCalls: cs.filter((c) => c.u === '/api/edit/jobs' || c.u === '/api/edit/compose').length };`)],
     ["remember-inputs", swRun(`localStorage.removeItem('clipnest-swap-inputs');
         $('sw-audio-url').value = 'https://youtu.be/abc'; $('sw-clips').value = 'https://youtu.be/a https://youtu.be/b'; sw.clipFiles = []; swSyncClips();
         $('sw-run').click(); await wait(300); await idle(); calls();

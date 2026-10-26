@@ -128,8 +128,61 @@ async function swAnalyze(url) {
   const res = await fetch("/api/analyze", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url }) });
   const a = await jsonOrEmpty(res);
   if (!res.ok) throw new Error(a.detail || "Không lấy được thông tin link");
-  if (!(a.proxy_url || (a.split && a.split.video.proxy_url))) throw new Error("Chỉ chạy được khi dùng trên máy cá nhân (cần tải qua server).");
+  if (!(a.proxy_url || (a.split && a.split.video && a.split.video.proxy_url))) throw new Error("Chỉ chạy được khi dùng trên máy cá nhân (cần tải qua server).");
   return a;
+}
+
+/* ----- Bước 1 "Kiểm tra các link video": mỗi nguồn (tiếng, từng clip, file tải lên) một dòng: đang kiểm tra / đạt / lỗi và lý do ----- */
+const swShortLink = (u) => { const s = u.replace(/^https?:\/\/(www\.)?/, ""); return s.length > 56 ? s.slice(0, 55) + "…" : s; };
+function swChecksBox() {
+  const li = $("sw-steps").children[0];
+  let box = li.querySelector(".sw-checks");
+  if (!box) {
+    box = document.createElement("div");
+    box.className = "sw-checks";
+    li.querySelector("div").insertBefore(box, li.querySelector(".wf-bar"));    // thanh tiến độ của bước chưa có thì thêm cuối
+  }
+  return box;
+}
+function swCheckRow(box, role, what) {
+  const row = document.createElement("div");
+  row.className = "sw-check";
+  const mark = document.createElement("span");
+  mark.className = "sw-check-mark";
+  const who = document.createElement("span");
+  who.className = "sw-check-role";
+  who.textContent = role;
+  const src = document.createElement("span");
+  src.className = "sw-check-src";
+  src.textContent = what;
+  const msg = document.createElement("span");
+  msg.className = "sw-check-msg";
+  row.append(mark, who, src, msg);
+  box.appendChild(row);
+  const set = (state, text) => {
+    row.dataset.state = state;
+    mark.textContent = state === "done" ? "✓" : state === "error" ? "✗" : state === "run" ? "…" : "·";
+    msg.textContent = text || "";
+  };
+  set("pending", "chờ kiểm tra");
+  return { set };
+}
+// Kiểm tra một nguồn; trả { source, title, description, duration, detail } hoặc ném lỗi có lý do cho dòng của nó.
+// `found` nhớ kết quả theo link nên link lặp lại chỉ hỏi server một lần.
+async function swCheckSource(src, found) {
+  if (src.file) {
+    const up = await uploadEditFile(src.file);
+    if (src.kind === "audio" && !up.has_audio) throw new Error("File không có âm thanh");
+    if (src.kind === "clip" && !up.has_video) throw new Error("File không có hình");
+    return { source: { kind: "upload", ref: up.id }, title: src.file.name.replace(/\.[^.]+$/, ""), description: "", duration: up.duration || null,
+      detail: ["file tải lên", formatDuration(up.duration)].filter(Boolean).join(" · ") };
+  }
+  let a = found.get(src.url);
+  if (!a) { a = await swAnalyze(src.url); found.set(src.url, a); }
+  const part = a.split ? (src.kind === "audio" ? a.split.audio : a.split.video) : null;
+  if (a.split && !(part && part.proxy_url)) throw new Error(src.kind === "audio" ? "Link không có luồng âm thanh" : "Link không có luồng hình");
+  return { source: { kind: "token", ref: part ? part.proxy_url : a.proxy_url }, title: a.title || "", description: a.description || "", duration: a.duration || null,
+    detail: [a.title, a.platform, formatDuration(a.duration)].filter(Boolean).join(" · ") };
 }
 
 async function swRun(ev) {
@@ -159,37 +212,47 @@ async function swRun(ev) {
   $("sw-cancel").hidden = false;
   $("sw-steps").hidden = false;
   for (let i = 0; i < 3; i++) swStep(i, "pending", "");
+  swChecksBox().textContent = "";                           // bỏ danh sách kiểm tra của lần chạy trước
   const prog = swProgress.start("Đang chạy quy trình 2...");
   let step = 0;
   try {
-    // 1. Phân tích / tải lên các nguồn
-    swStep(0, "run", "Đang chuẩn bị nguồn âm thanh...");
-    let audioSrc, title = "", desc = "", duration = null;
-    if (sw.audioFile) {
-      const up = await uploadEditFile(sw.audioFile);
-      audioSrc = { kind: "upload", ref: up.id };
-      title = sw.audioFile.name.replace(/\.[^.]+$/, "");
-      duration = up.duration || null;
-    } else {
-      const a = await swAnalyze(audioUrl);
-      audioSrc = { kind: "token", ref: a.split ? a.split.audio.proxy_url : a.proxy_url };
-      title = a.title || "";
-      desc = a.description || "";
-      duration = a.duration || null;
-    }
-    const clips = [];
-    for (let i = 0; i < total; i++) {
-      swStep(0, "run", `Đang chuẩn bị clip ${i + 1}/${total}...`);
-      prog.set(`Đang chuẩn bị clip ${i + 1}/${total}...`);
-      if (i < links.length) {
-        const a = await swAnalyze(links[i]);
-        clips.push({ kind: "token", ref: a.split ? a.split.video.proxy_url : a.proxy_url });
-      } else {
-        const up = await uploadEditFile(clipFiles[i - links.length]);
-        clips.push({ kind: "upload", ref: up.id });
+    // 1. Kiểm tra từng link/file một lượt (tiếng rồi các clip theo thứ tự ghép); lỗi thì dừng TRƯỚC khi tách/ghép
+    const sources = [
+      { kind: "audio", role: "Tiếng Việt", file: sw.audioFile, url: audioUrl },
+      ...links.map((url, i) => ({ kind: "clip", role: `Clip ${i + 1}`, url })),
+      ...clipFiles.map((file, i) => ({ kind: "clip", role: `Clip ${links.length + i + 1}`, file })),
+    ];
+    const box = swChecksBox();
+    box.textContent = "";
+    const rows = sources.map((s) => swCheckRow(box, s.role, s.file ? `📎 ${s.file.name}` : swShortLink(s.url)));
+    const found = new Map();
+    const checked = [];
+    let failed = 0;
+    for (let i = 0; i < sources.length; i++) {
+      if (sw.cancelled) throw new Error("Đã huỷ");
+      const label = `Đang kiểm tra ${i + 1}/${sources.length}...`;
+      swStep(0, "run", label);
+      prog.set(label);
+      rows[i].set("run", "đang kiểm tra...");
+      try {
+        checked[i] = await swCheckSource(sources[i], found);
+        rows[i].set("done", checked[i].detail);
+      } catch (e) {
+        failed++;
+        rows[i].set("error", e.message);
       }
     }
-    swStep(0, "done", `1 nguồn âm thanh, ${clips.length} clip hình`);
+    if (failed) {
+      const err = new Error(`${failed}/${sources.length} nguồn không dùng được, xem từng dòng ở bước "Kiểm tra các link video". Sửa hoặc bỏ nguồn lỗi rồi chạy lại.`);
+      err.note = `${failed}/${sources.length} nguồn lỗi`;
+      throw err;
+    }
+    const [voice, ...clipInfos] = checked;
+    const audioSrc = voice.source;
+    const title = voice.title, desc = voice.description, duration = voice.duration;
+    const clips = clipInfos.map((c) => c.source);
+    const clipSecs = clipInfos.every((c) => c.duration) ? clipInfos.reduce((s, c) => s + c.duration, 0) : null;
+    swStep(0, "done", `Tiếng ${formatDuration(duration) || "?"} · ${clips.length} clip hình${clipSecs ? ` (tổng ${formatDuration(clipSecs)})` : ""}`);
     const base = slugify(title) || "video";
     // 2. Tách âm thanh ra mp3
     step = 1;
@@ -214,7 +277,7 @@ async function swRun(ev) {
     await swOpenEditor();                      // tự mở chỉnh sửa
   } catch (e) {
     prog.fail();
-    swStep(step, "error", "");
+    swStep(step, "error", e.note || "");
     setSwError(e.message);
   } finally {
     sw.busy = false;
