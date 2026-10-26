@@ -357,7 +357,7 @@ class DangTrinhDuyet(BaseModel):
 
 
 class DangNoiDang(BaseModel):
-    nen_tang: Literal["youtube", "facebook"]
+    nen_tang: Literal["youtube", "facebook", "tiktok"]
     ten: str = Field("", max_length=80)
     url: str = Field("", max_length=400)             # Facebook cá nhân không cần link
     loai: Literal["page", "ca_nhan"] | None = None   # chỉ Facebook: page (Meta Business Suite) hoặc tài khoản cá nhân
@@ -377,7 +377,7 @@ class YeuCauDang(BaseModel):
 
 
 class YeuCauDaDang(BaseModel):
-    nen_tang: Literal["youtube", "facebook"]
+    nen_tang: Literal["youtube", "facebook", "tiktok"]
     link: str = Field("", max_length=300)
 
 

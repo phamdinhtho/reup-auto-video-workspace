@@ -2,8 +2,8 @@
 // Lưu kênh YouTube (link YouTube Studio), đăng nhập một lần bằng cửa sổ riêng, xem các việc đăng đang chạy.
 // Quy trình chọn nơi đăng ở mục "Đăng bằng trình duyệt" của khung Sửa (waEditDang trong edit-publish.js).
 
-const dang = { data: null, timer: null, ready: ["youtube", "facebook"] };     // `ready`: nền tảng đã có bộ đăng, khớp SAN_SANG ở backend
-const DANG_NAMES = { youtube: "YouTube", facebook: "Facebook" };
+const dang = { data: null, timer: null, ready: ["youtube", "facebook", "tiktok"] };     // `ready`: nền tảng đã có bộ đăng, khớp SAN_SANG ở backend
+const DANG_NAMES = { youtube: "YouTube", facebook: "Facebook", tiktok: "TikTok" };
 
 async function dangLoad() {
   try {
@@ -46,6 +46,7 @@ function dangLogo(x, size = 28) {
 const DANG_HINT = {
   youtube: "Chưa lưu kênh nào. Mở YouTube Studio, sao chép địa chỉ trang của kênh (https://studio.youtube.com/channel/UC...) rồi lưu ở ô bên dưới.",
   facebook: "Chưa lưu nơi đăng nào. Page: mở Meta Business Suite, chọn page rồi sao chép địa chỉ (có asset_id). Tài khoản cá nhân: không cần link.",
+  tiktok: "Chưa lưu tài khoản nào. Dán link trang cá nhân (https://www.tiktok.com/@ten_tai_khoan). Video đăng lên tài khoản TikTok đang đăng nhập ở trên.",
 };
 
 // Dòng đăng nhập của một nền tảng (đầu mỗi nhóm)
@@ -84,7 +85,7 @@ function dangDichRow(x) {
   nm.textContent = x.ten;
   const sub = document.createElement("span");
   sub.className = "hint";
-  const loai = x.loai === "ca_nhan" ? "tài khoản cá nhân" : x.loai === "page" ? "page" : "kênh";
+  const loai = x.loai === "ca_nhan" ? "tài khoản cá nhân" : x.loai === "page" ? "page" : x.nen_tang === "tiktok" ? "tài khoản" : "kênh";
   sub.textContent = `${x.ten_kenh && x.ten_kenh !== x.ten ? " (" + x.ten_kenh + ")" : ""} · ${loai}${x.loai === "ca_nhan" ? "" : " · " + x.url}`;
   label.append(nm, sub);
   const info = document.createElement("button");
@@ -145,7 +146,7 @@ function dangRender() {
   form.className = "wfa-row dang-form";
   const kind = document.createElement("select");
   kind.setAttribute("aria-label", "Loại nơi đăng");
-  for (const [v, t] of [["youtube", "YouTube (kênh)"], ["facebook:page", "Facebook page"], ["facebook:ca_nhan", "Facebook cá nhân"]]) {
+  for (const [v, t] of [["youtube", "YouTube (kênh)"], ["facebook:page", "Facebook page"], ["facebook:ca_nhan", "Facebook cá nhân"], ["tiktok", "TikTok (tài khoản)"]]) {
     const op = document.createElement("option");
     op.value = v;
     op.textContent = t;
@@ -159,8 +160,8 @@ function dangRender() {
     const k = kind.value;
     url.hidden = k === "facebook:ca_nhan";
     url.required = !url.hidden;
-    url.placeholder = k === "youtube" ? "https://studio.youtube.com/channel/UC..." : "https://business.facebook.com/latest/...?asset_id=123456789";
-    url.setAttribute("aria-label", k === "youtube" ? "Link kênh YouTube Studio" : "Link page trong Meta Business Suite");
+    url.placeholder = k === "youtube" ? "https://studio.youtube.com/channel/UC..." : k === "tiktok" ? "https://www.tiktok.com/@ten_tai_khoan" : "https://business.facebook.com/latest/...?asset_id=123456789";
+    url.setAttribute("aria-label", k === "youtube" ? "Link kênh YouTube Studio" : k === "tiktok" ? "Link trang cá nhân TikTok" : "Link page trong Meta Business Suite");
   };
   kind.addEventListener("change", syncKind);
   syncKind();

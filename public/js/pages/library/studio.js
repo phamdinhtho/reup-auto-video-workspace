@@ -53,12 +53,12 @@ async function dangTrinhDuyet(i, chayThu = false) {
     const d = await jsonOrEmpty(res);
     if (!res.ok) throw new Error(d.detail || "Không hỏi được danh sách nơi đăng");
     const dn = (k) => (d.nen_tang[k] || {}).dang_nhap_luc;
-    const dich = d.dich.filter((x) => ["youtube", "facebook"].includes(x.nen_tang) && dn(x.nen_tang));
+    const dich = d.dich.filter((x) => ["youtube", "facebook", "tiktok"].includes(x.nen_tang) && dn(x.nen_tang));
     if (!dich.length) { toast("Chưa có nơi đăng nào đã đăng nhập: vào trang Lịch, mục Nơi đăng (đăng bằng trình duyệt) để lưu kênh và đăng nhập."); return; }
     const chon = [];
     for (const x of dich) {
       if (chon.some((y) => y.nen_tang === x.nen_tang)) continue;
-      const noi = `"${x.ten}" (${x.nen_tang === "youtube" ? "YouTube" : x.loai === "ca_nhan" ? "Facebook cá nhân" : "Facebook page"})`;
+      const noi = `"${x.ten}" (${x.nen_tang === "youtube" ? "YouTube" : x.nen_tang === "tiktok" ? "TikTok" : x.loai === "ca_nhan" ? "Facebook cá nhân" : "Facebook page"})`;
       const ok = await confirmDialog(chayThu
         ? `Chạy thử: AutoReup sẽ mở trình duyệt, tải video lên ${noi} và dừng trước nút đăng cuối, KHÔNG đăng. (YouTube giữ một bản nháp của video, xoá được ở YouTube Studio.)
 Video: ${i.title || i.id}`

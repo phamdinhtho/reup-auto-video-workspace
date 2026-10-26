@@ -43,9 +43,14 @@ AN_CUA_SO = os.environ.get("DANG_AN_CUA_SO", "0") == "1"
 NEN_TANG = {
     "youtube": {"ten": "YouTube", "ho_so": "dang-youtube", "trang_chu": "https://studio.youtube.com/"},
     "facebook": {"ten": "Facebook", "ho_so": "dang-facebook", "trang_chu": "https://www.facebook.com/"},
+    "tiktok": {"ten": "TikTok", "ho_so": "dang-tiktok", "trang_chu": "https://www.tiktok.com/tiktokstudio"},
 }
+TT_HOSTS = ("tiktok.com", "www.tiktok.com")
+TT_HANDLE = re.compile(r"^/@([A-Za-z0-9._]{2,24})/?$")
+TT_UPLOAD_URL = "https://www.tiktok.com/tiktokstudio/upload"
+TT_MO_TA_TOI_DA = 2000
 FB_HOSTS = ("facebook.com", "www.facebook.com", "web.facebook.com", "business.facebook.com")
-SAN_SANG = ("youtube", "facebook")      # nền tảng đã có bộ đăng
+SAN_SANG = ("youtube", "facebook", "tiktok")      # nền tảng đã có bộ đăng
 FB_LOAI = ("page", "ca_nhan")           # Facebook: page (Meta Business Suite, cần asset_id) hoặc tài khoản cá nhân đang đăng nhập
 FB_PAGE_URL = "https://business.facebook.com/latest/reels_composer?asset_id={}"
 FB_CA_NHAN_URL = "https://www.facebook.com/reels/create"
@@ -133,6 +138,15 @@ def chuan_hoa_url(nen_tang: str, url: str, loai: str | None = None) -> str:
         return _chuan_hoa_facebook(url, loai)
     u = urlparse((url or "").strip())
     host = (u.hostname or "").lower()
+    if nen_tang == "tiktok":
+        m = TT_HANDLE.match(u.path or "")
+        try:
+            cong = u.port
+        except ValueError:
+            cong = -1
+        if u.scheme != "https" or host not in TT_HOSTS or u.username or u.password or cong not in (None, 443) or not m:
+            raise HTTPException(400, "Link TikTok phải là trang cá nhân dạng https://www.tiktok.com/@ten_tai_khoan.")
+        return f"https://www.tiktok.com/@{m.group(1)}"
     try:
         port = u.port
     except ValueError:
@@ -379,6 +393,12 @@ def _da_dang_nhap(cua_so: _CuaSo) -> bool:
                     return False
                 if st.get("h") == "studio.youtube.com" and st.get("r") == "complete" and st.get("p", "").startswith("/channel/"):
                     return True
+            elif nt == "tiktok":
+                st = json.loads(cua_so.js("JSON.stringify({p:location.pathname,r:document.readyState})") or "{}")
+                if "/login" in st.get("p", ""):
+                    return False
+                if st.get("r") == "complete" and st.get("p", "").startswith("/tiktokstudio"):
+                    return True
             else:
                 st = json.loads(cua_so.js("JSON.stringify({p:location.pathname,r:document.readyState,f:!!document.querySelector('input[name=\"pass\"]')})") or "{}")
                 if st.get("r") == "complete":
@@ -461,6 +481,15 @@ _JS_THONG_TIN = {
                 "const i=[...document.querySelectorAll('img')].find(x=>/yt3\\.(ggpht|googleusercontent)\\.com/.test(x.src)&&x.getBoundingClientRect().width>=60&&x.complete&&x.naturalWidth>=50&&(x.offsetParent||x.getClientRects().length));"
                 "if(!n||!i||!(n.innerText||'').trim())return '';const b=i.getBoundingClientRect();"
                 "return JSON.stringify({ten:n.innerText.trim(),r:[b.left,b.top,b.width,b.height],sx:scrollX,sy:scrollY});})()"),
+    # TikTok: trang cá nhân @tên: tên hiển thị là một trong [data-e2e=user-title]/[user-subtitle] (hai thẻ đổi vai nhau giữa các bố cục, nên lấy cái KHÁC
+    # @handle trong link), ảnh đại diện trong [data-e2e=user-avatar]
+    "tiktok": ("(()=>{const vis=e=>!!(e.offsetParent||e.getClientRects().length);"
+               "const h=decodeURIComponent(location.pathname.replace('/@','').split('/')[0]).toLowerCase();"
+               "const c=['user-title','user-subtitle'].map(k=>document.querySelector('[data-e2e=\"'+k+'\"]')).filter(e=>e&&(e.innerText||'').trim());"
+               "const n=c.find(e=>e.innerText.trim().toLowerCase()!==h)||c[0];"
+               "const i=document.querySelector('[data-e2e=\"user-avatar\"] img');"
+               "if(!n||!(n.innerText||'').trim()||!i||!i.complete||i.naturalWidth<50||!vis(i))return '';const b=i.getBoundingClientRect();"
+               "return JSON.stringify({ten:n.innerText.trim(),r:[b.left,b.top,b.width,b.height],sx:scrollX,sy:scrollY});})()"),
     "facebook": ("(()=>{const vis=e=>!!(e.offsetParent||e.getClientRects().length);"
                  "const av=[...document.querySelectorAll('svg image')].find(i=>{const b=i.getBoundingClientRect();return b.width>=100&&b.width<=260&&b.top<500&&vis(i.closest('svg')||i);});"
                  "if(!av)return '';const a=av.getBoundingClientRect();"
@@ -473,6 +502,11 @@ _JS_THONG_TIN = {
 
 def _url_thong_tin(dich: dict) -> str:
     """Trang để đọc tên và logo: link do server dựng lại từ mã đã kiểm tra, như các đường điều hướng khác."""
+    if dich["nen_tang"] == "tiktok":
+        m = TT_HANDLE.match(urlparse(dich["url"]).path)
+        if not m:
+            raise DangLoi("Link TikTok đã lưu không hợp lệ.")
+        return f"https://www.tiktok.com/@{m.group(1)}"
     if dich["nen_tang"] == "youtube":
         m = YT_KENH.match(urlparse(dich["url"]).path)
         if not m:
@@ -678,7 +712,67 @@ def _dang_facebook(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: str, 
     raise DangLoi("Hết thời gian chờ Facebook tải video và đăng. Giao diện có thể đã đổi hoặc mạng chậm.")
 
 
-_DANG = {"youtube": _dang_youtube, "facebook": _dang_facebook}
+# ---------------------------------------------------------------- TikTok
+TT_JS_NUT_DANG_SAN_SANG = ("(()=>{const b=document.querySelector('button[data-e2e=\"post_video_button\"]');"
+                           "return !!(b&&b.getAttribute('aria-disabled')!=='true'&&b.getAttribute('data-disabled')!=='true'&&!b.disabled);})()")
+TT_XAC_NHAN = ("đăng ngay", "post now")            # hộp thoại hỏi có đăng ngay khi TikTok chưa kiểm tra xong (bản quyền, nội dung)
+
+
+def _gon(chu: str) -> str:
+    """Chữ đã gộp khoảng trắng và xuống dòng, để so mô tả đã điền với mô tả đọc lại từ ô soạn (Draft.js thêm/bớt dòng trống)."""
+    return " ".join(str(chu).split())
+
+
+def _dang_tiktok(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: str, hien_thi: str, buoc, chay_thu: bool = False) -> str:
+    """Upload và đăng một video lên TikTok qua TikTok Studio (tài khoản đang đăng nhập ở hồ sơ trình duyệt; link nơi đăng chỉ để lấy tên
+    và logo). TikTok điền sẵn tên file vào ô mô tả nên thay toàn bộ. Trả "" (TikTok không cho đọc link video ngay lúc đăng): đăng xong
+    TikTok Studio chuyển sang danh sách bài đăng. `chay_thu`: dừng khi nút Đăng sẵn sàng, KHÔNG bấm (DangChayThu)."""
+    buoc("Đang mở TikTok Studio...")
+    cs.di_den(TT_UPLOAD_URL)
+    han = time.time() + TRANG_TOI_DA
+    while time.time() < han:
+        if "/login" in (cs.js("location.pathname") or ""):
+            raise DangLoi("Phiên đăng nhập TikTok đã hết hạn: bấm Đăng nhập lại ở mục Nơi đăng.")
+        if cs.js("!!document.querySelector('input[type=file]')"):
+            break
+        time.sleep(BUOC_NGHI)
+    else:
+        raise DangLoi("Không mở được trang tải lên của TikTok Studio (tài khoản không có quyền hoặc TikTok yêu cầu xác minh).")
+    buoc("Đang tải video lên TikTok...")
+    cs.dat_tep("input[type=file]", tep, "ô chọn tệp của TikTok")
+    cs.cho("!!document.querySelector('.public-DraftEditor-content')", TRANG_TOI_DA, "ô mô tả video của TikTok")
+    buoc("Đang chờ TikTok tải xong video...")
+    cs.cho(TT_JS_NUT_DANG_SAN_SANG, TAI_LEN_TOI_DA, "TikTok tải xong video và bật nút Đăng")
+    # Điền mô tả SAU khi tải xong và đọc lại: lần đăng thật đầu tiên (27/10/2026) điền sớm thì TikTok ghi đè (tự điền tên file) làm mất dòng tiêu đề
+    buoc("Đang điền mô tả...")
+    chu = "\n".join(x for x in (tieu_de, mo_ta) if x)[:TT_MO_TA_TOI_DA]
+    for _ in range(3):
+        cs.nhap(".public-DraftEditor-content", chu, "ô mô tả")
+        time.sleep(1.5)
+        if _gon(cs.js("document.querySelector('.public-DraftEditor-content').innerText") or "") == _gon(chu):
+            break
+    else:
+        raise DangLoi("TikTok không giữ mô tả đã điền (giao diện có thể đã đổi): không đăng để khỏi đăng sai mô tả.")
+    # Không đăng nếu quyền riêng tư không phải "Mọi người" (tài khoản có thể đang để mặc định riêng tư): việc này là đăng CÔNG KHAI
+    quyen = (cs.js("(document.querySelector('[data-e2e=\"video_visibility_container\"]')||{}).innerText||''") or "").lower()
+    if not any(k in quyen for k in ("mọi người", "everyone")):
+        raise DangLoi("Quyền riêng tư của video trên TikTok không phải 'Mọi người': hãy đặt mặc định công khai ở TikTok Studio rồi thử lại.")
+    if chay_thu:
+        raise DangChayThu("Đã tới nút Đăng của TikTok, chưa bấm.")
+    buoc("Đang bấm Đăng...")
+    cs.bam('button[data-e2e="post_video_button"]', "nút Đăng")
+    buoc("Đang chờ TikTok đăng xong...")
+    han = time.time() + TRANG_TOI_DA * 3
+    while time.time() < han:
+        if "/content" in (cs.js("location.pathname") or ""):            # đăng xong: TikTok Studio chuyển sang danh sách bài đăng
+            return ""
+        if cs.trang_thai_nut(TT_XAC_NHAN) == "enabled":
+            cs.bam_nut(TT_XAC_NHAN, "nút Đăng ngay")
+        time.sleep(1)
+    raise DangLoi("Hết thời gian chờ TikTok đăng xong. Giao diện có thể đã đổi hoặc TikTok yêu cầu xác minh.")
+
+
+_DANG = {"youtube": _dang_youtube, "facebook": _dang_facebook, "tiktok": _dang_tiktok}
 
 
 # ---------------------------------------------------------------- nội dung và dấu đăng

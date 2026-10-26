@@ -53,6 +53,21 @@ class ChuanHoaUrlTest(unittest.TestCase):
             with self.subTest(url=url), self.assertRaises(HTTPException):
                 dang.chuan_hoa_url("facebook", url, "page")
 
+    def test_tiktok_chi_nhan_trang_ca_nhan_dung_dang(self):
+        self.assertEqual(dang.chuan_hoa_url("tiktok", "https://www.tiktok.com/@ten.tai_khoan/?lang=vi"), "https://www.tiktok.com/@ten.tai_khoan")
+        self.assertEqual(dang.chuan_hoa_url("tiktok", "https://tiktok.com/@abc"), "https://www.tiktok.com/@abc")
+        for url in (
+            "http://www.tiktok.com/@abc",
+            "https://www.tiktok.com.evil.com/@abc",
+            "https://www.tiktok.com/video/123",
+            "https://www.tiktok.com/@a",                  # tên quá ngắn
+            "https://u:p@www.tiktok.com/@abc",
+            "https://www.tiktok.com:8443/@abc",
+            "",
+        ):
+            with self.subTest(url=url), self.assertRaises(HTTPException):
+                dang.chuan_hoa_url("tiktok", url)
+
     def test_facebook_ca_nhan_khong_can_link(self):
         self.assertEqual(dang.chuan_hoa_url("facebook", "", "ca_nhan"), dang.FB_CA_NHAN_URL)
         self.assertEqual(dang.chuan_hoa_url("facebook", "https://evil.example/x", "ca_nhan"), dang.FB_CA_NHAN_URL)     # link bị bỏ qua, không bao giờ dùng để điều hướng
@@ -292,6 +307,109 @@ class DangYoutubeTest(unittest.TestCase):
         with self.assertRaises(dang.DangLoi) as cm:
             self.chay(CuaSoGia(host="accounts.google.com"))
         self.assertIn("Đăng nhập lại", str(cm.exception))
+
+
+class CuaSoTt:
+    """Thay `_CuaSo` cho TikTok Studio. `hop_thoai`: sau khi bấm Đăng hiện hộp thoại hỏi "Đăng ngay" (TikTok chưa kiểm tra xong)."""
+
+    def __init__(self, het_han=False, hop_thoai=False, quyen="Người có thể nhìn thấy bài đăng này\nMọi người", o_mo_ta=lambda x: x):
+        self.nhat_ky, self.het_han, self.hop_thoai, self.da_dang = [], het_han, hop_thoai, False
+        self.nen_tang, self.quyen, self.o_mo_ta, self.da_nhap = "tiktok", quyen, o_mo_ta, ""
+
+    def di_den(self, url):
+        self.nhat_ky.append(("di_den", url))
+
+    def js(self, bieu_thuc, timeout=20):
+        if bieu_thuc == "location.pathname":
+            if self.het_han:
+                return "/login"
+            return "/tiktokstudio/content" if self.da_dang and not self.hop_thoai else "/tiktokstudio/upload"
+        if "innerText" in bieu_thuc and "video_visibility_container" in bieu_thuc:
+            return self.quyen
+        if "innerText" in bieu_thuc and "DraftEditor" in bieu_thuc:
+            return self.o_mo_ta(self.da_nhap)                 # nội dung ô mô tả đọc lại
+        return True
+
+    def dat_tep(self, bo_chon, duong_dan, mo_ta):
+        self.nhat_ky.append(("dat_tep", bo_chon, str(duong_dan)))
+
+    def cho(self, bieu_thuc, timeout, mo_ta):
+        self.nhat_ky.append(("cho", mo_ta))
+        return True
+
+    def nhap(self, bo_chon, chu, mo_ta):
+        self.nhat_ky.append(("nhap", bo_chon, chu))
+        self.da_nhap = chu
+
+    def bam(self, bo_chon, mo_ta):
+        self.nhat_ky.append(("bam", bo_chon))
+        self.da_dang = True
+
+    def trang_thai_nut(self, chu, o_duoi=False):
+        return "enabled" if self.hop_thoai and self.da_dang and chu == dang.TT_XAC_NHAN else "none"
+
+    def bam_nut(self, chu, mo_ta, o_duoi=False):
+        self.nhat_ky.append(("bam_nut", chu))
+        self.hop_thoai = False
+
+
+class DangTiktokTest(unittest.TestCase):
+    dich = {"id": "0123456789ab", "nen_tang": "tiktok", "ten": "TT", "url": "https://www.tiktok.com/@ten.tai_khoan"}
+
+    def chay(self, cs, chay_thu=False, tieu_de="Tiêu đề", mo_ta="Mô tả"):
+        with mock.patch.object(dang.time, "sleep"):
+            return dang._dang_tiktok(cs, self.dich, Path("v.mp4"), tieu_de, mo_ta, "PUBLIC", lambda s: None, chay_thu)
+
+    def test_mo_studio_dat_file_thay_mo_ta_roi_bam_dang(self):
+        cs = CuaSoTt()
+        self.assertEqual(self.chay(cs), "")
+        self.assertEqual(cs.nhat_ky[0], ("di_den", dang.TT_UPLOAD_URL))
+        self.assertEqual(cs.nhat_ky[1], ("dat_tep", "input[type=file]", "v.mp4"))
+        self.assertIn(("nhap", ".public-DraftEditor-content", "Tiêu đề\nMô tả"), cs.nhat_ky)
+        self.assertEqual([o for o in cs.nhat_ky if o[0] == "bam"], [("bam", 'button[data-e2e="post_video_button"]')])
+
+    def test_chay_thu_dung_truoc_nut_dang(self):
+        cs = CuaSoTt()
+        with self.assertRaises(dang.DangChayThu):
+            self.chay(cs, chay_thu=True)
+        self.assertFalse(any(o[0] == "bam" for o in cs.nhat_ky))
+
+    def test_hop_thoai_dang_ngay_duoc_bam_roi_moi_xong(self):
+        cs = CuaSoTt(hop_thoai=True)
+        self.assertEqual(self.chay(cs), "")
+        self.assertIn(("bam_nut", dang.TT_XAC_NHAN), cs.nhat_ky)
+
+    def test_mo_ta_dien_sau_khi_tai_xong_va_doc_lai(self):
+        cs = CuaSoTt()
+        self.chay(cs)
+        thu_tu = [o[1] if o[0] == "cho" else o[0] for o in cs.nhat_ky]
+        self.assertLess(thu_tu.index("TikTok tải xong video và bật nút Đăng"), thu_tu.index("nhap"))   # điền sau khi tải xong, tránh bị TikTok ghi đè
+
+    def test_mo_ta_bi_ghi_de_thi_thu_lai_roi_bao_loi_va_khong_dang(self):
+        cs = CuaSoTt(o_mo_ta=lambda x: "chỉ còn mô tả")                  # TikTok luôn ghi đè mất dòng tiêu đề
+        with self.assertRaises(dang.DangLoi) as cm:
+            self.chay(cs)
+        self.assertIn("không đăng", str(cm.exception))
+        self.assertEqual(len([o for o in cs.nhat_ky if o[0] == "nhap"]), 3)
+        self.assertFalse(any(o[0] == "bam" for o in cs.nhat_ky))
+
+    def test_quyen_rieng_tu_khong_phai_moi_nguoi_thi_khong_dang(self):
+        cs = CuaSoTt(quyen="Người có thể nhìn thấy bài đăng này\nChỉ mình tôi")
+        with self.assertRaises(dang.DangLoi) as cm:
+            self.chay(cs)
+        self.assertIn("Mọi người", str(cm.exception))
+        self.assertFalse(any(o[0] == "bam" for o in cs.nhat_ky))
+
+    def test_phien_het_han(self):
+        with self.assertRaises(dang.DangLoi) as cm:
+            self.chay(CuaSoTt(het_han=True))
+        self.assertIn("Đăng nhập lại", str(cm.exception))
+
+    def test_mo_ta_cat_dung_gioi_han(self):
+        cs = CuaSoTt()
+        self.chay(cs, mo_ta="m" * 9000)
+        chu = next(o[2] for o in cs.nhat_ky if o[0] == "nhap")
+        self.assertEqual(len(chu), dang.TT_MO_TA_TOI_DA)
 
 
 class CuaSoFb:
