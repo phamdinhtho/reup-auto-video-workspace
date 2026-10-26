@@ -2766,6 +2766,18 @@ body.editor-in-flow .wf-edit-slot .ed-toolbar .ed-lab {
   gap: 8px;
 }
 
+.sw-row .sw-clip-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+textarea#sw-clips {
+  margin-bottom: 8px;
+}
+
 .sw-file {
   cursor: pointer;
   white-space: nowrap;

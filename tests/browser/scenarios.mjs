@@ -286,7 +286,7 @@ const SWH = `
 ${SWSTUB}
 const calls = () => window.__calls.splice(0);
 const idle = async () => { for (let i = 0; i < 80 && sw.busy; i++) await wait(100); };
-const fillSources = () => { $('sw-audio-url').value = 'https://youtu.be/abc'; $('sw-clips').children[0]._url.value = 'https://youtu.be/clip'; };
+const fillSources = () => { $('sw-audio-url').value = 'https://youtu.be/abc'; $('sw-clips').value = 'https://youtu.be/clip'; sw.clipFiles = []; swSyncClips(); };
 const setMusic = (on, vol) => { const c = $('sw-music-on'); if (c.checked !== on) c.click(); if (vol) { $('sw-music-vol').value = String(vol); $('sw-music-vol').dispatchEvent(new Event('input', { bubbles: true })); } };
 const compose = (cs) => (cs.find((c) => c.u === '/api/edit/compose') || {}).body;
 `;
@@ -296,7 +296,7 @@ const flowSwap = {
   page: "flow",
   steps: [
     ["switch-to-swap", swRun(`document.querySelector('input[name="wf-mode"][value="swap"]').click(); await wait(100);
-        return { reupHidden: $('wf-reup').hidden, swapHidden: $('wf-swap').hidden, clips: $('sw-clips').children.length };`)],
+        return { reupHidden: $('wf-reup').hidden, swapHidden: $('wf-swap').hidden, clips: $('sw-clips').value, count: $('sw-clips-count').textContent };`)],
     ["music-default", swRun(`return { on: $('sw-music-on').checked, optsHidden: $('sw-music-opts').hidden, name: $('sw-music-name').textContent,
         clearHidden: $('sw-music-clear').hidden, vol: $('sw-music-vol').value, label: $('sw-music-vol-l').textContent, music: sw.music };`)],
     ["toggle-and-volume", swRun(`const out = {};
@@ -315,6 +315,28 @@ const flowSwap = {
     ["compose-without-music", swRun(`fillSources(); setMusic(false); sw.music = null;
         $('sw-run').click(); await wait(300); await idle();
         const cs = calls(); return { sequence: cs.map((c) => c.u), compose: compose(cs), error: $('sw-error').textContent };`)],
+    ["compose-links-by-space", swRun(`fillSources(); setMusic(false); sw.music = null;
+        $('sw-clips').value = '  https://youtu.be/a   https://youtu.be/b\\nhttps://youtu.be/c ';
+        const dt = new DataTransfer(); dt.items.add(new File(['x'], 'clip.mp4', { type: 'video/mp4' })); $('sw-clip-files').files = dt.files;
+        $('sw-clip-files').dispatchEvent(new Event('change', { bubbles: true }));
+        const count = $('sw-clips-count').textContent, listed = $('sw-clip-list').children.length;
+        $('sw-run').click(); await wait(400); await idle();
+        const cs = calls(); return { count, listed, analyzed: cs.filter((c) => c.u === '/api/analyze').length, clips: (compose(cs) || {}).clips, error: $('sw-error').textContent };`)],
+    ["reject-unsupported-clip-link", swRun(`fillSources(); sw.clipFiles = []; $('sw-clips').value = 'https://youtu.be/a link-sai'; swSyncClips();
+        $('sw-run').click(); await wait(100); await idle();
+        const r = { error: $('sw-error').textContent, calls: calls().length }; $('sw-clips').value = ''; swSyncClips(); return r;`)],
+    ["remember-inputs", swRun(`localStorage.removeItem('clipnest-swap-inputs');
+        $('sw-audio-url').value = 'https://youtu.be/abc'; $('sw-clips').value = 'https://youtu.be/a https://youtu.be/b'; sw.clipFiles = []; swSyncClips();
+        $('sw-run').click(); await wait(300); await idle(); calls();
+        const saved = JSON.parse(localStorage.getItem('clipnest-swap-inputs'));
+        $('sw-audio-url').value = ''; $('sw-clips').value = ''; swRestoreInputs();
+        const restored = { audio: $('sw-audio-url').value, clips: $('sw-clips').value, count: $('sw-clips-count').textContent };
+        $('sw-audio-url').value = 'https://youtu.be/giu'; $('sw-clips').value = ''; swRestoreInputs();
+        return { saved, restored, keepsTyped: { audio: $('sw-audio-url').value, clips: $('sw-clips').value } };`)],
+    ["invalid-run-does-not-save", swRun(`localStorage.removeItem('clipnest-swap-inputs');
+        $('sw-audio-url').value = 'https://youtu.be/abc'; $('sw-clips').value = ''; sw.clipFiles = []; swSyncClips();
+        $('sw-run').click(); await wait(100); await idle();
+        return { stored: localStorage.getItem('clipnest-swap-inputs'), error: $('sw-error').textContent };`)],
     ["compose-with-music", swRun(`fillSources(); sw.music = { id: 'up_music', name: 'bg.mp3' }; setMusic(true, 60);
         $('sw-run').click(); await wait(300); await idle();
         const cs = calls(); return { sequence: cs.map((c) => c.u), compose: compose(cs), error: $('sw-error').textContent };`)],
@@ -326,7 +348,7 @@ const flowSwap = {
         const dt = new DataTransfer(); dt.items.add(new File(['x'], 'pic.mp4', { type: 'video/mp4' })); $('sw-music-file').files = dt.files;
         $('sw-music-file').dispatchEvent(new Event('change', { bubbles: true })); await wait(300);
         return { music: sw.music, error: $('sw-error').textContent };`)],
-    ["functions", swRun(`const out = {}; for (const n of ['swSyncMusic','swRun','swAddClip','swAnalyze','swStartJob','renderSwResult']) out[n] = exists(n); return out;`)],
+    ["functions", swRun(`const out = {}; for (const n of ['swSyncMusic','swRun','swClipLinks','swSyncClips','swSaveInputs','swRestoreInputs','swAnalyze','swStartJob','renderSwResult']) out[n] = exists(n); return out;`)],
   ],
 };
 

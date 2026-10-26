@@ -310,9 +310,14 @@
                       </div>
                       <div id="sw-audio-name" class="hint"></div>
                     </div>
-                    <div class="fgroup"><span class="flabel">Video hình mới (ghép theo thứ tự, bỏ tiếng gốc)</span>
-                      <div id="sw-clips" class="sw-clips"></div>
-                      <div class="seg"><button id="sw-add" class="btn secondary small" type="button">＋ Thêm clip</button></div>
+                    <div class="fgroup"><span class="flabel" id="sw-clips-l">Video hình mới (ghép theo thứ tự, bỏ tiếng gốc)</span>
+                      <textarea id="sw-clips" class="text-input" rows="3" inputmode="url" spellcheck="false" placeholder="Dán link các clip hình, cách nhau bằng dấu cách" aria-labelledby="sw-clips-l" autocomplete="off"></textarea>
+                      <div class="sw-row">
+                        <label class="btn secondary small sw-file">Hoặc tải file<input id="sw-clip-files" type="file" accept="video/*" multiple hidden></label>
+                        <span id="sw-clips-count" class="hint"></span>
+                      </div>
+                      <div id="sw-clip-list" class="sw-clips"></div>
+                      <div class="hint">Link ghép theo thứ tự trong ô, rồi tới các file tải lên. Có thể xuống dòng thay cho dấu cách.</div>
                     </div>
                     <div class="fgroup"><span class="flabel" id="sw-fit-l">Độ dài kết quả</span>
                       <div id="sw-fit" class="seg" role="radiogroup" aria-labelledby="sw-fit-l">

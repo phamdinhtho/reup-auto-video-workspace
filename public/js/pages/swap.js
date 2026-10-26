@@ -9,11 +9,10 @@ for (const r of document.querySelectorAll('input[name="wf-mode"]')) {
     const swap = document.querySelector('input[name="wf-mode"]:checked').value === "swap";
     $("wf-reup").hidden = swap;
     $("wf-swap").hidden = !swap;
-    if (swap && !$("sw-clips").children.length) swAddClip();
   });
 }
 
-const sw = { busy: false, cancelled: false, jobIds: [], audioFile: null, last: null, music: null };
+const sw = { busy: false, cancelled: false, jobIds: [], audioFile: null, clipFiles: [], last: null, music: null };
 
 function swStep(i, state, text, pct = null) {
   const li = $("sw-steps").children[i];
@@ -33,48 +32,63 @@ function setSwError(msg) {
   $("sw-error").style.display = msg ? "block" : "none";
 }
 
-// Mỗi clip một hàng: ô link hoặc file tải lên, nút xoá
-function swAddClip() {
-  const row = document.createElement("div");
-  row.className = "sw-row";
-  const url = document.createElement("input");
-  url.type = "url";
-  url.className = "text-input";
-  url.inputMode = "url";
-  url.placeholder = "Link clip hình";
-  url.setAttribute("aria-label", "Link clip hình");
-  const fl = document.createElement("label");
-  fl.className = "btn secondary small sw-file";
-  fl.append(document.createTextNode("Hoặc tải file"));
-  const file = document.createElement("input");
-  file.type = "file";
-  file.accept = "video/*";
-  file.hidden = true;
-  file.addEventListener("change", () => {
-    row._file = file.files[0] || null;
-    url.value = row._file ? `📎 ${row._file.name}` : "";
-    url.readOnly = !!row._file;
-  });
-  fl.appendChild(file);
-  const del = document.createElement("button");
-  del.type = "button";
-  del.className = "btn secondary small";
-  del.setAttribute("aria-label", "Xoá clip");
-  del.title = "Xoá clip";
-  const ico = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  ico.setAttribute("class", "ico");
-  ico.setAttribute("viewBox", "0 0 24 24");
-  const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
-  use.setAttribute("href", "img/icons.svg?v=4#ui-x");
-  ico.appendChild(use);
-  del.appendChild(ico);
-  del.addEventListener("click", () => { if ($("sw-clips").children.length > 1) row.remove(); });
-  row.append(url, fl, del);
-  row._url = url;
-  row._file = null;
-  $("sw-clips").appendChild(row);
+// Link clip hình gõ chung một ô, cách nhau bằng dấu cách (hoặc xuống dòng); file tải lên xếp sau các link
+function swClipLinks() {
+  return $("sw-clips").value.split(/\s+/).filter(Boolean);
 }
-$("sw-add").addEventListener("click", swAddClip);
+function swSyncClips() {
+  const list = $("sw-clip-list");
+  list.textContent = "";
+  sw.clipFiles.forEach((f, i) => {
+    const row = document.createElement("div");
+    row.className = "sw-row";
+    const name = document.createElement("span");
+    name.className = "hint sw-clip-name";
+    name.textContent = `📎 ${f.name}`;
+    const del = document.createElement("button");
+    del.type = "button";
+    del.className = "btn secondary small";
+    del.setAttribute("aria-label", `Xoá ${f.name}`);
+    del.title = "Xoá clip";
+    const ico = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    ico.setAttribute("class", "ico");
+    ico.setAttribute("viewBox", "0 0 24 24");
+    const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+    use.setAttribute("href", "img/icons.svg?v=4#ui-x");
+    ico.appendChild(use);
+    del.appendChild(ico);
+    del.addEventListener("click", () => { sw.clipFiles.splice(i, 1); swSyncClips(); });
+    row.append(name, del);
+    list.appendChild(row);
+  });
+  const n = swClipLinks().length + sw.clipFiles.length;
+  $("sw-clips-count").textContent = n ? `${n} clip` : "";
+}
+$("sw-clips").addEventListener("input", swSyncClips);
+$("sw-clip-files").addEventListener("change", () => {
+  const input = $("sw-clip-files");
+  sw.clipFiles.push(...input.files);
+  input.value = "";                                         // chọn lại cùng file vẫn nhận được
+  swSyncClips();
+});
+
+/* ----- Nhớ hai ô link (video tiếng Việt, các clip hình) khi bấm chạy để lần sau khỏi nhập lại ----- */
+const SW_INPUTS_KEY = "clipnest-swap-inputs";
+function swReadSavedInputs() {
+  try { return JSON.parse(localStorage.getItem(SW_INPUTS_KEY) || "null") || {}; } catch { return {}; }
+}
+function swSaveInputs() {
+  const prev = swReadSavedInputs();
+  const audio = sw.audioFile ? prev.audio || "" : $("sw-audio-url").value.trim();   // nguồn tiếng là file tải lên thì giữ link đã nhớ
+  try { localStorage.setItem(SW_INPUTS_KEY, JSON.stringify({ audio, clips: $("sw-clips").value.trim() })); } catch {}
+}
+function swRestoreInputs() {
+  const saved = swReadSavedInputs();
+  if (typeof saved.audio === "string" && !$("sw-audio-url").value) $("sw-audio-url").value = saved.audio;
+  if (typeof saved.clips === "string" && !$("sw-clips").value) $("sw-clips").value = saved.clips;
+  swSyncClips();
+}
+swRestoreInputs();
 /* ----- Nhạc nền (tuỳ chọn, tắt mặc định): công tắc, file tải lên (mã sống 6 giờ) và âm lượng ----- */
 function swSyncMusic() {
   $("sw-music-opts").hidden = !$("sw-music-on").checked;
@@ -125,11 +139,16 @@ async function swRun(ev) {
   setSwNotice();
   $("sw-result").textContent = "";
   const audioUrl = $("sw-audio-url").value.trim();
-  const rows = [...$("sw-clips").children].filter((r) => r._file || r._url.value.trim());
+  const links = swClipLinks();
+  const clipFiles = [...sw.clipFiles];
+  const total = links.length + clipFiles.length;
   if (!sw.audioFile && !audioUrl) return setSwError("Hãy nhập link (hoặc chọn file) video đã có tiếng Việt.");
-  if (!rows.length) return setSwError("Hãy thêm ít nhất một clip hình.");
+  if (!total) return setSwError("Hãy dán link hoặc chọn file ít nhất một clip hình.");
+  const bad = links.find((u) => !detectPlatform(u));
+  if (bad) return setSwError(`Link clip không thuộc nền tảng được hỗ trợ (các link cách nhau bằng dấu cách): ${bad}`);
   const musicOn = $("sw-music-on").checked;
   if (musicOn && !sw.music) return setSwError("Hãy chọn file nhạc nền hoặc tắt nhạc nền.");
+  swSaveInputs();                                           // đã hợp lệ: nhớ lại hai ô nhập dù lần chạy này có lỗi giữa chừng
   sw.busy = true;
   sw.cancelled = false;
   sw.jobIds = [];
@@ -159,15 +178,15 @@ async function swRun(ev) {
       duration = a.duration || null;
     }
     const clips = [];
-    for (let i = 0; i < rows.length; i++) {
-      swStep(0, "run", `Đang chuẩn bị clip ${i + 1}/${rows.length}...`);
-      prog.set(`Đang chuẩn bị clip ${i + 1}/${rows.length}...`);
-      if (rows[i]._file) {
-        const up = await uploadEditFile(rows[i]._file);
-        clips.push({ kind: "upload", ref: up.id });
-      } else {
-        const a = await swAnalyze(rows[i]._url.value.trim());
+    for (let i = 0; i < total; i++) {
+      swStep(0, "run", `Đang chuẩn bị clip ${i + 1}/${total}...`);
+      prog.set(`Đang chuẩn bị clip ${i + 1}/${total}...`);
+      if (i < links.length) {
+        const a = await swAnalyze(links[i]);
         clips.push({ kind: "token", ref: a.split ? a.split.video.proxy_url : a.proxy_url });
+      } else {
+        const up = await uploadEditFile(clipFiles[i - links.length]);
+        clips.push({ kind: "upload", ref: up.id });
       }
     }
     swStep(0, "done", `1 nguồn âm thanh, ${clips.length} clip hình`);
