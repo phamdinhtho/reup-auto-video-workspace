@@ -8196,6 +8196,20 @@ body[data-page="schedule"] .page-head {
   color: var(--muted);
 }
 
+.act-log .act-open {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 6px;
+}
+
+.act-log .act-open .ico {
+  color: var(--primary);
+}
+
+.act-log .act-open:hover {
+  background: var(--surface-2);
+}
+
 .act-log li[data-state="failed"] small {
   color: var(--error-text);
 }

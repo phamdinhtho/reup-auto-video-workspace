@@ -290,6 +290,14 @@
         txt.title = i.title || "";
         li.appendChild(txt);
         li.appendChild(el("small", "", i.stage || { done: "Xong", error: "Lỗi", skipped: "Bỏ qua" }[i.status] || "Đang chạy"));
+        if (i.job_id) {                                        // đã có tác vụ lồng tiếng: mở tiến trình và kết quả của nó ở tab Quy trình (?job=, flow/history.js)
+          const open = el("a", "act-open");
+          open.href = `flow.html?job=${encodeURIComponent(i.job_id)}`;
+          open.title = "Xem chi tiết ở tab Quy trình";
+          open.setAttribute("aria-label", `Xem chi tiết ${i.title || "video"} ở tab Quy trình`);
+          open.appendChild(icon("ui-eye"));
+          li.appendChild(open);
+        }
         ol.appendChild(li);
       }
       card.appendChild(ol);
