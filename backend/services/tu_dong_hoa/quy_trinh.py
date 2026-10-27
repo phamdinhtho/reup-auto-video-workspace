@@ -1283,6 +1283,7 @@ def _crawl_public(w: dict) -> dict:
     by_id = {p.get("id"): p for p in _load_profiles()}
     return {"limit": int(cfg.get("limit") or 20),
             "profiles": [{"id": pid, "name": (by_id.get(pid) or {}).get("name") or "(đã xoá)", "platform": (by_id.get(pid) or {}).get("platform") or "",
+                          "name_vi": (by_id.get(pid) or {}).get("name_vi") or None,       # tên tiếng Việt đã dịch và lưu ở kênh (nếu có)
                           "missing": pid not in by_id} for pid in cfg.get("profiles") or []]}
 
 

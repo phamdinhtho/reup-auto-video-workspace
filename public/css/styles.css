@@ -4859,6 +4859,29 @@ dialog#typed-confirm {
   margin-top: 1px;
 }
 
+/* Kênh nguồn: tên (Việt nếu đã dịch) kèm nút dịch nhỏ khi tên còn chữ Hán/Hàn/Nhật/Nga; tên gốc nằm ở dòng phụ */
+.wa-chan {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.wa-chan .wa-chan-dich {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+}
+
+.wa-chan .wa-chan-dich .ico {
+  width: 14px;
+  height: 14px;
+}
+
+.wa-src .wa-chan-goc {
+  margin-top: 0;
+}
+
 /* Khung giờ chạy: chip nhạt, chuyển vàng khi đang ngoài khung (lần tự chạy sẽ chờ khung mở) */
 .wa-win {
   display: inline-flex;

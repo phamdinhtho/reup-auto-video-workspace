@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException, Query
 from fastapi.concurrency import run_in_threadpool
 
 from backend.mo_hinh import ProfileCreate
+from backend.services.ai.dich import translate_texts
 from backend.services.tai_ve.nen_tang import nhan_dien_nen_tang
 from backend.services.kho_video.kenh import PROFILES_MAX, PROFILE_LIST_UNSUPPORTED, PROFILE_OFFSET_MAX, PROFILE_VIDEOS_MAX, _load_profiles, _profiles_lock, _save_profiles, fetch_profile_info, list_profile_videos, normalize_profile_url, resolve_video_channel
 from backend.services.he_thong.luu_tru import tao_ma_moi
@@ -113,6 +114,34 @@ async def api_profiles_refresh(pid: str):
         name = (info.get("name") or "").strip()[:100]
         if name and (not cur.get("name") or cur.get("name") == tail):
             cur["name"] = name
+        _save_profiles(profiles)
+        return cur
+
+
+@router.post("/api/profiles/{pid}/translate-name")
+async def api_profiles_translate_name(pid: str):
+    """Dịch tên kênh sang tiếng Việt (chuỗi dịch của app: DeepSeek web → API key → Google) rồi lưu ở `name_vi` cạnh tên gốc, để giao diện
+    hiện tên Việt mà vẫn giữ tên gốc. Tên đã là tiếng Việt/giữ nguyên sau khi dịch thì không lưu gì. Trả profile hiện tại."""
+    with _profiles_lock:
+        profile = next((p for p in _load_profiles() if p.get("id") == pid), None)
+    if not profile:
+        raise HTTPException(404, "Không tìm thấy profile")
+    name = (profile.get("name") or "").strip()
+    if not name:
+        raise HTTPException(400, "Kênh chưa có tên để dịch")
+    # note chỉ có tác dụng khi dịch bằng AI: tên riêng thì dịch theo nghĩa, ngắn gọn, không giải thích
+    kq = (await run_in_threadpool(translate_texts, [name], "vi", None, "Đây là TÊN một kênh/tài khoản mạng xã hội: dịch theo nghĩa, tự nhiên, ngắn gọn, giữ nguyên chữ AI và tên riêng, không giải thích."))[0]
+    if kq.get("error"):
+        raise HTTPException(422, "Không dịch được tên kênh lúc này (chưa có trình dịch nào dùng được), thử lại sau")
+    name_vi = " ".join(str(kq.get("text") or "").split())[:100]
+    if not name_vi or name_vi.casefold() == name.casefold():
+        return profile                                           # đã là tiếng Việt hoặc không có gì để đổi
+    with _profiles_lock:
+        profiles = _load_profiles()
+        cur = next((p for p in profiles if p.get("id") == pid), None)
+        if not cur:
+            raise HTTPException(404, "Không tìm thấy profile")
+        cur["name_vi"] = name_vi
         _save_profiles(profiles)
         return cur
 

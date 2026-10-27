@@ -96,7 +96,7 @@ function waBody(w) {
   const dangNames =(o.dang && o.dang.dich ? o.dang.dich : []).map((id) => (dang.data ? ((dang.data.dich.find((x) => x.id === id)) || {}).ten || "nơi đăng đã xoá" : "nơi đăng"));
   const dangStep = dangNames.length && o.save_product !== false ? [["Đăng bằng trình duyệt", `${dangNames.join(", ")} · đăng công khai ngay${o.dang.nhan_ai ? " · gắn nhãn nội dung do AI tạo" : ""}`]] : [];
   const steps = orig ? [
-    ["Lấy video", cr.length ? `${cr.map((p) => p.name).join(", ")} · ${w.crawl.limit} video mới nhất mỗi kênh` : "Dùng video có sẵn trong Kho"],
+    ["Lấy video", cr.length ? `${cr.map((p) => p.name_vi || p.name).join(", ")} · ${w.crawl.limit} video mới nhất mỗi kênh` : "Dùng video có sẵn trong Kho"],
     ["Chọn video", `${w.sources.length || cr.length ? "Theo nguồn đã chọn" : "Cả Kho"} · chưa xử lý thành công · tối đa ${w.limit} video mỗi lần`],
     ["Giữ video gốc", "Không dịch, không lồng tiếng, không render lại"],
     ["Chỉnh sửa tự động", o.auto_edit ? (editParts.join(", ") || "bật") : "Không"],
@@ -105,7 +105,7 @@ function waBody(w) {
     ...studioStep,
     ...dangStep,
   ] : [
-    ["Lấy video", cr.length ? `${cr.map((p) => p.name).join(", ")} · ${w.crawl.limit} video mới nhất mỗi kênh` : "Dùng video có sẵn trong Kho"],
+    ["Lấy video", cr.length ? `${cr.map((p) => p.name_vi || p.name).join(", ")} · ${w.crawl.limit} video mới nhất mỗi kênh` : "Dùng video có sẵn trong Kho"],
     ["Chọn video", `${w.sources.length || cr.length ? "Theo nguồn đã chọn" : "Cả Kho"} · chưa xử lý thành công · tối đa ${w.limit} video mỗi lần`],
     ["Dịch và lồng tiếng", `${langs.length} ngôn ngữ (${langs.slice(0, 4).map((l) => l.toUpperCase()).join(", ")}${langs.length > 4 ? `, +${langs.length - 4}` : ""}) · ${o.auto_gender ? "giọng theo người nói" : o.gender === "Male" ? "giọng nam" : "giọng nữ"}${o.rate ? ` · tốc độ ${o.rate > 0 ? "+" : ""}${o.rate}%` : ""}${o.src_lang ? ` · video gốc: ${label(o.src_lang)}` : ""}`],
     ["Dựng video", o.render ? [o.hard_subs ? (o.cover ? "che phụ đề gốc" : "giữ phụ đề gốc") : "", o.burn_subs ? "in phụ đề mới" : "", "xuất mp4"].filter(Boolean).join(" · ") : "Không dựng video (chỉ mp3 + phụ đề)"],
@@ -231,8 +231,48 @@ function waRow(w) {
     return box;
   };
 
-  const srcBox = twoLine(cr.length ? cr.map((p) => p.name).join(", ") : w.sources.length ? w.sources.map((x) => x.replace("/", " / ")).join(", ") : "Cả Kho",
-    `${cr.length ? "Lấy video từ kênh đã lưu" : "Video có sẵn trong Kho"} · ${w.limit} video mỗi lần`);
+  const srcBox = document.createElement("div");
+  // Kênh nguồn: hiện tên tiếng Việt (`name_vi`, đã dịch và lưu ở kênh) với tên gốc ở dòng phụ; kênh có tên chữ Hán/Hàn/Nhật/Nga mà chưa
+  // dịch thì có nút dịch (chuỗi dịch của app, dịch một lần rồi lưu)
+  const khacLatin = /[぀-ヿ㐀-鿿가-힯Ѐ-ӿ]/;
+  for (const p of cr) {
+    const line = document.createElement("div");
+    line.className = "wa-chan";
+    const nameEl = document.createElement("b");
+    nameEl.textContent = p.name_vi || p.name;
+    if (p.name_vi) nameEl.title = `Tên gốc: ${p.name}`;
+    line.appendChild(nameEl);
+    if (!p.name_vi && !p.missing && khacLatin.test(p.name)) {
+      const tip = "Dịch tên kênh sang tiếng Việt";
+      const dich = waBtn("", "secondary icon-btn wa-chan-dich", async () => {
+        dich.disabled = true;
+        dich.setAttribute("aria-busy", "true");
+        try {
+          const res = await fetch(`/api/profiles/${encodeURIComponent(p.id)}/translate-name`, { method: "POST" });
+          if (!res.ok) throw new Error((await jsonOrEmpty(res)).detail || "Không dịch được tên kênh");
+        } catch (e) { toast(e.message); }
+        waLoad();
+      }, "ui-globe");
+      dich.title = tip;
+      dich.setAttribute("aria-label", tip);
+      line.appendChild(dich);
+    }
+    srcBox.appendChild(line);
+    if (p.name_vi) {
+      const goc = document.createElement("small");
+      goc.className = "wa-chan-goc";
+      goc.textContent = p.name;
+      srcBox.appendChild(goc);
+    }
+  }
+  if (!cr.length) {
+    const b = document.createElement("b");
+    b.textContent = w.sources.length ? w.sources.map((x) => x.replace("/", " / ")).join(", ") : "Cả Kho";
+    srcBox.appendChild(b);
+  }
+  const srcSub = document.createElement("small");
+  srcSub.textContent = `${cr.length ? "Lấy video từ kênh đã lưu" : "Video có sẵn trong Kho"} · ${w.limit} video mỗi lần`;
+  srcBox.appendChild(srcSub);
   waCell(tr, "Nguồn", srcBox, "wa-src");
 
   // Lịch: kiểu chạy ở dòng chính, lần tới ở dòng phụ, khung giờ là một chip (vàng khi đang ngoài khung); câu đầy đủ nằm ở tooltip
