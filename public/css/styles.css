@@ -4131,6 +4131,22 @@ dialog#typed-confirm {
 }
 
 /* màn hẹp: huy hiệu và nút xuống dòng thay vì ép cột tên */
+/* dòng vừa được mở từ khung "Tác vụ nền" (flow.html?lib=): viền nhấn mờ dần sau vài giây */
+.wfq-row.flash {
+  animation: wfq-flash 3s ease-out;
+}
+
+@keyframes wfq-flash {
+  0%, 60% {
+    box-shadow: 0 0 0 2px var(--primary);
+    background: var(--primary-soft);
+  }
+
+  100% {
+    box-shadow: 0 0 0 2px transparent;
+  }
+}
+
 .wfq-row .dd-text {
   flex: 1 1 150px;
 }

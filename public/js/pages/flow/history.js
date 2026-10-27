@@ -77,13 +77,22 @@ async function wfRestore() {
   if (wf.busy || wf.restored) return;
   wf.restored = true;
   const asked = wfJobFromUrl();
+  // flow.html?lib=<mã mục Kho> (khung "Tác vụ nền"): theo dõi đúng video đó, kể cả lúc nó chưa có tác vụ lồng tiếng
+  let lib = "";
+  try { lib = (new URLSearchParams(location.search).get("lib") || "").trim(); } catch { /* bỏ qua */ }
+  if (lib) {
+    wfq.focus = wfq.reveal = lib;
+    wfq.filter = "all";                                   // dòng của video phải nằm trong danh sách đang hiện
+    wfq.channel = "";
+    if (wfq.items.length) wfqRender();                    // Kho đã đọc xong trước trang: dựng lại để cuộn tới dòng; chưa thì lần đọc tới sẽ làm
+  }
   let id = asked;
-  if (!id) { try { id = (JSON.parse(localStorage.getItem(WF_JOB_KEY)) || {}).id; } catch {} }
+  if (!id && !lib) { try { id = (JSON.parse(localStorage.getItem(WF_JOB_KEY)) || {}).id; } catch {} }   // có `lib` thì không mở nhầm kết quả của video lần trước
   if (id) await wfOpenJob(id, { auto: !asked });          // được yêu cầu từ Kho thì mở luôn, kể cả khi đã tick sẵn video trong hàng đợi
-  if (asked) {
+  if (asked || lib) {
     try { history.replaceState(null, "", location.pathname); } catch { /* bỏ qua */ }     // tải lại trang thì theo tác vụ lần trước như thường
     const r = $("wf-result");
-    if (r && r.firstChild) r.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (asked && r && r.firstChild) r.scrollIntoView({ behavior: "smooth", block: "start" });
   }
   wfLoadHistory();
 }

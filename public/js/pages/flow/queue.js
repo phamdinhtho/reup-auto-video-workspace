@@ -5,7 +5,8 @@
 // focus: mã mục vừa chạy hoặc vừa mở lại (dải công đoạn theo dõi nó khi không có video đang chạy hay đã tick)
 // completed: mã video gốc đã chuyển sang Hoàn thành: chính video gốc có dấu, hoặc MỌI thành phẩm của nó đã được "Đánh dấu hoàn thành" ở
 // Kho (dấu đó nằm trên thành phẩm nên phải nối ngược về video gốc qua `source_id`). products: mã video gốc -> các thành phẩm của nó.
-const wfq = { items: [], selected: new Set(), filter: "all", sig: "", timer: null, run: new Map(), focus: "", completed: new Set(), products: new Map(), channel: "" };
+// reveal: mã mục cần cuộn tới và làm nổi ở lần dựng danh sách tới (mở từ khung "Tác vụ nền" bằng flow.html?lib=)
+const wfq = { items: [], selected: new Set(), filter: "all", sig: "", timer: null, run: new Map(), focus: "", completed: new Set(), products: new Map(), channel: "", reveal: "" };
 
 const WFQ_LABELS = { none: "Chưa xử lý", running: "Đang chạy", paused: "Tạm dừng", done: "Đã xong", completed: "Hoàn thành", error: "Lỗi" };
 // Nhóm lọc: "đang trong quy trình" gồm cả video tạm dừng (chạy tiếp được)
@@ -258,6 +259,7 @@ function wfqRow(i) {
   const local = wfq.run.get(i.id);
   const row = document.createElement("div");
   row.className = "dd-row wfq-row";
+  row.dataset.id = i.id;
   const tick = document.createElement("input");
   tick.type = "checkbox";
   tick.checked = wfq.selected.has(i.id);
@@ -371,6 +373,11 @@ function wfqRender() {
   const items = wfqVisible();
   for (const i of items) list.appendChild(wfqRow(i));
   list.scrollTop = top;
+  if (wfq.reveal && wfq.items.length) {            // mở từ khung "Tác vụ nền": đưa đúng video đang chạy vào tầm nhìn
+    const row = [...list.children].find((r) => r.dataset.id === wfq.reveal);
+    if (row) { row.classList.add("flash"); row.scrollIntoView({ block: "center", behavior: "smooth" }); }
+    wfq.reveal = "";                               // không tìm thấy (đã xoá khỏi Kho) cũng thôi, đừng cuộn ở các lần dựng sau
+  }
   if (!items.length && wfq.items.length) {
     const none = document.createElement("div");
     none.className = "hint";
@@ -390,7 +397,8 @@ async function wfPipelineRefresh() {
   const box = $("wf-pipeline");
   const note = $("wf-pipe-focus");
   // Đang chạy ở tab này thì theo dõi đúng video đó ngay từ lúc lưu/nhận dạng (server chưa kịp đánh dấu "đang chạy")
-  const running = (wf.busy && wfqById(wfq.focus)) || wfq.items.find((i) => wfqState(i) === "running");
+  const focused = wfqById(wfq.focus);
+  const running = (wf.busy && focused) || (focused && wfqState(focused) === "running" ? focused : null) || wfq.items.find((i) => wfqState(i) === "running");
   const picked = running ? null : wfqPending()[0];
   const last = running || picked ? null : wfqById(wfq.focus);
   const item = running || picked || last || wfq.items[0];

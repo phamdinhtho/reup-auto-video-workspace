@@ -305,7 +305,15 @@
     if (r.note) card.appendChild(el("div", "act-cur", r.note));
     if (r.error) card.appendChild(el("div", "act-err", r.error));
     if (t.active) {
-      card.appendChild(actions(["Mở trang Lịch", () => { location.href = "schedule.html"; }]));
+      // Mở đúng video đang xử lý ở tab Quy trình: `lib` (mã mục Kho, luôn có) để chọn và cuộn tới dòng của nó, thêm `job` khi đã có
+      // tác vụ lồng tiếng (còn trước đó là lúc nhận dạng giọng/dịch tên, chưa có tác vụ). Không có video nào đang chạy thì mở trang trơn.
+      const now = items.filter((i) => !["queued", "done", "error", "skipped", "cancelled", "paused"].includes(i.status)).pop();
+      const q = now ? new URLSearchParams({ lib: now.id, ...(now.job_id ? { job: now.job_id } : {}) }).toString() : "";
+      const flowHref = q ? `flow.html?${q}` : "flow.html";
+      card.appendChild(actions(
+        ["Xem ở trang Quy trình", () => { location.href = flowHref; }],
+        ["Mở trang Lịch", () => { location.href = "schedule.html"; }],
+      ));
     } else {
       card.appendChild(actions(["Ẩn", () => dismiss(t.key)]));
     }
