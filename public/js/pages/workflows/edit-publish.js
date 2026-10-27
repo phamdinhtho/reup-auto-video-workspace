@@ -35,6 +35,12 @@ function waEditDang(ctx) {
   const { saveProd } = ctx.product;
   const cur = new Set((o.dang && o.dang.dich) || []);
   const on = waToggle("Tự đăng thành phẩm lên kênh đã lưu bằng trình duyệt", cur.size > 0);
+  // Nhãn "nội dung do AI tạo": TikTok (công tắc Nội dung do AI tạo), YouTube (mục Sử dụng AI → Có), Facebook tài khoản cá nhân (Thêm nhãn AI);
+  // Facebook Page qua Business Suite không có công tắc nên đăng không kèm nhãn. Không bật được nhãn thì không đăng (tránh đăng thiếu nhãn).
+  const ai = waToggle("Khai báo video là nội dung do AI tạo (gắn nhãn của nền tảng khi đăng)", !!(o.dang && o.dang.nhan_ai));
+  const aiHint = document.createElement("div");
+  aiHint.className = "hint";
+  aiHint.textContent = "Gắn nhãn cho TikTok (\"Nội dung do AI tạo\"), YouTube (\"Sử dụng AI\" → Có) và Facebook tài khoản cá nhân (\"Thêm nhãn AI\"). Facebook Page đăng qua Meta Business Suite không có công tắc này nên bài đăng lên Page KHÔNG kèm nhãn. Không bật được nhãn thì video không được đăng (báo lỗi) để khỏi đăng thiếu nhãn.";
   const list = document.createElement("div");
   list.className = "wfa-regions";
   const note = document.createElement("div");
@@ -45,7 +51,7 @@ function waEditDang(ctx) {
     if (!on.input.checked) return "Không";
     if (!saveProd.input.checked) return "Cần lưu thành phẩm vào Kho";
     const n = chosen().length;
-    return n ? `Đăng công khai lên ${n} nơi` : "chưa chọn nơi đăng";
+    return n ? `Đăng công khai lên ${n} nơi${ai.input.checked ? " · gắn nhãn AI" : ""}` : "chưa chọn nơi đăng";
   }));
   const fill = (d) => {
     list.textContent = "";
@@ -74,9 +80,10 @@ function waEditDang(ctx) {
   dangLoad().then(fill);
   saveProd.input.addEventListener("change", () => sec.refresh());
   on.input.addEventListener("change", () => sec.refresh());
-  sec.body.append(on.el, waGate(on, list, note));
+  ai.input.addEventListener("change", () => sec.refresh());
+  sec.body.append(on.el, waGate(on, list, note, ai.el, aiHint));
   const out = () => (on.input.checked && saveProd.input.checked ? chosen() : []);
-  return { dangOn: on, dangPicks: out, sec };
+  return { dangOn: on, dangPicks: out, dangAi: ai, sec };
 }
 
 // Mục 3e. Gửi sang Studio

@@ -347,6 +347,7 @@ class YeuCauGuiStudio(BaseModel):
 class DangTrinhDuyet(BaseModel):
     """Đăng thành phẩm lên các nơi đăng đã lưu (kênh YouTube, page Facebook) bằng cửa sổ trình duyệt thật, sau khi lưu vào Kho."""
     dich: list[str] = Field(min_length=1, max_length=4, description="mã các nơi đăng đã lưu, mỗi nền tảng một nơi")
+    nhan_ai: bool = Field(False, description="khai báo video là nội dung do AI tạo/tổng hợp khi đăng (nhãn của nền tảng); không bật được nhãn thì không đăng")
 
     @field_validator("dich")
     @classmethod
@@ -367,6 +368,7 @@ class YeuCauDang(BaseModel):
     dich: list[str] = Field(min_length=1, max_length=4)
     force: bool = False                                 # đăng lại dù đã có dấu đã đăng
     chay_thu: bool = False                              # làm mọi bước tới nút đăng cuối rồi dừng, không đăng
+    nhan_ai: bool = False                               # khai báo nội dung do AI tạo (xem DangTrinhDuyet.nhan_ai)
 
     @field_validator("dich")
     @classmethod

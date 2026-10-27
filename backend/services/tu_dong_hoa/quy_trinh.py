@@ -950,7 +950,7 @@ def _dang_trinh_duyet(product_id: str, opts: WorkflowOptions, st: dict, source_i
     try:
         if source_id:                                            # ghi TRƯỚC khi xếp hàng: việc đăng lỗi ngay thì `xong` chạy trước khi xếp hàng trả về
             _mark(source_id, opts, "running", ("publish",))
-        viec = dang_trinh_duyet.xep_hang(product_id, list(opts.dang.dich), khi_xong=xong)
+        viec = dang_trinh_duyet.xep_hang(product_id, list(opts.dang.dich), khi_xong=xong, nhan_ai=opts.dang.nhan_ai)
         dem["can"] = len(viec)                                   # mọi nơi đã đăng rồi thì can = 0: không có gì chờ, hoàn thành luôn
         st["dang"] = "queued" if viec else "skipped"
         if source_id and not viec:

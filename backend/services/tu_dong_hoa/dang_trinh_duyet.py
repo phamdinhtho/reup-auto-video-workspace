@@ -346,6 +346,13 @@ class _CuaSo:
             except Exception:
                 pass
 
+    def chuot(self, x: float, y: float) -> None:
+        """Bấm chuột thật (di chuột, nhấn, thả) tại toạ độ trang: cho các công tắc mà `click()` của JS không kích hoạt được."""
+        for kieu in ("mouseMoved", "mousePressed", "mouseReleased"):
+            self.cdp.call("Input.dispatchMouseEvent", {"type": kieu, "x": x, "y": y, "button": "left", "clickCount": 1,
+                                                       "buttons": 1 if kieu == "mousePressed" else 0}, session=self.sid)
+            time.sleep(0.15)
+
     def dien_o_trong(self, chu: str) -> bool:
         """Điền `chu` vào ô soạn văn bản còn trống đầu tiên (hộp thoại đang mở nếu có, không thì cả trang chỉ ở Business Suite: tránh điền
         nhầm vào ô bình luận của bài viết phía sau hộp thoại). Trả False nếu chưa thấy ô nào."""
@@ -588,7 +595,23 @@ def lay_thong_tin_nen(nen_tang: str, chi_thieu: bool = True) -> None:
 
 
 # ---------------------------------------------------------------- YouTube
-def _dang_youtube(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: str, hien_thi: str, buoc, chay_thu: bool = False) -> str:
+YT_JS_AI_CO = "document.querySelector(\"tp-yt-paper-radio-button[name='VIDEO_HAS_ALTERED_CONTENT_YES']\")"
+
+
+def _bat_nhan_ai_youtube(cs: _CuaSo, buoc) -> None:
+    """Khai báo "Sử dụng AI" (nội dung bị thay đổi hoặc tổng hợp) của YouTube: chọn "Có". Mục này nằm sau nút "Hiện thêm" (`#toggle-button`) ở
+    trang Chi tiết (đã đo 27/10/2026, radio `VIDEO_HAS_ALTERED_CONTENT_YES/NO`). Không chọn được thì DangLoi: người dùng đã yêu cầu nhãn
+    nên không đăng thiếu nhãn."""
+    buoc("Đang khai báo nội dung do AI tạo (YouTube)...")
+    thay = f"(()=>{{const e={YT_JS_AI_CO}; return !!(e&&(e.offsetParent||e.getClientRects().length));}})()"
+    if not cs.js(thay):
+        cs.bam("#toggle-button", "nút Hiện thêm")
+        cs.cho(thay, TRANG_TOI_DA, "mục 'Sử dụng AI' của YouTube")
+    cs.bam("tp-yt-paper-radio-button[name='VIDEO_HAS_ALTERED_CONTENT_YES']", "lựa chọn \"Có\" ở mục Sử dụng AI")
+    cs.cho(f"(({YT_JS_AI_CO}).getAttribute('aria-checked')==='true')", TRANG_TOI_DA, "YouTube ghi nhận khai báo nội dung do AI tạo")
+
+
+def _dang_youtube(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: str, hien_thi: str, buoc, chay_thu: bool = False, nhan_ai: bool = False) -> str:
     """Upload và đăng một video lên kênh YouTube qua YouTube Studio; trả link video (rỗng nếu không đọc được link).
     `chay_thu`: làm hết các bước tới khi nút Đăng sẵn sàng rồi dừng (DangChayThu), KHÔNG bấm Đăng. YouTube vẫn giữ một bản nháp
     của video vừa tải lên ở kênh (xoá ở YouTube Studio, mục Nội dung)."""
@@ -615,6 +638,8 @@ def _dang_youtube(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: str, h
     if mo_ta:
         cs.nhap("#description-textarea #textbox", _cat(mo_ta, MO_TA_TOI_DA), "mô tả")
     cs.bam("[name='VIDEO_MADE_FOR_KIDS_NOT_MFK']", "lựa chọn \"Không, video này không dành cho trẻ em\"")
+    if nhan_ai:
+        _bat_nhan_ai_youtube(cs, buoc)
     # Bấm Tiếp qua các bước (chi tiết, thành phần, kiểm tra) tới bước Chế độ hiển thị
     chon = f"tp-yt-paper-radio-button[name='{hien_thi}']"
     thay = f"(()=>{{const e=document.querySelector({json.dumps(chon)}); return !!(e && e.offsetParent);}})()"
@@ -644,9 +669,25 @@ def _dang_youtube(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: str, h
 # ---------------------------------------------------------------- Facebook
 FB_TRINH_SOAN_DONG = ("(()=>{const t=(document.body.innerText||'').toLowerCase();"
                       "return !location.pathname.includes('reels_composer')&&!(t.includes('tạo thước phim')||t.includes('create reel'));})()")
+FB_JS_CONG_TAC_AI = "[...document.querySelectorAll('[role=switch]')].find(e=>/(thêm nhãn ai|add ai label)/i.test(e.getAttribute('aria-label')||''))"
+FB_LUU_Y_PAGE_KHONG_NHAN_AI = "Lưu ý: Facebook Page (Meta Business Suite) không có công tắc nhãn AI nên bài này đăng KHÔNG kèm nhãn."
 
 
-def _dang_facebook(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: str, hien_thi: str, buoc, chay_thu: bool = False) -> str:
+def _bat_nhan_ai_facebook(cs: _CuaSo) -> bool:
+    """Bật công tắc "Thêm nhãn AI" ở trang cài đặt thước phim của TÀI KHOẢN CÁ NHÂN (đã đo 27/10/2026: `input[role=switch]` có `aria-label`;
+    `aria-checked` đổi khi bấm chuột thật, không có hộp thoại). Trả True khi công tắc đã bật; False khi chưa thấy công tắc (chưa tới trang đó)
+    hoặc vừa bấm (vòng sau xác nhận lại). Facebook Page qua Business Suite không có công tắc này nên không gọi hàm này."""
+    st = cs.js(f"(()=>{{const l={FB_JS_CONG_TAC_AI}; return l?l.getAttribute('aria-checked'):null;}})()")
+    if st == "true":
+        return True
+    if st is not None:
+        rect = cs.js(f"(()=>{{const l={FB_JS_CONG_TAC_AI}; if(!l) return null; l.scrollIntoView({{block:'center'}}); const r=l.getBoundingClientRect(); return [r.x+r.width/2, r.y+r.height/2];}})()")
+        if rect:
+            cs.chuot(rect[0], rect[1])
+    return False
+
+
+def _dang_facebook(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: str, hien_thi: str, buoc, chay_thu: bool = False, nhan_ai: bool = False) -> str:
     """Upload và đăng một Reels lên Facebook: page qua Meta Business Suite (`reels_composer?asset_id=`) hoặc tài khoản cá nhân đang đăng
     nhập qua `facebook.com/reels/create`. Facebook không có id ổn định và đổi giao diện thường xuyên nên thao tác theo CHỮ của nút
     (tiếng Việt hoặc Anh): bấm Tiếp tới khi hết, rồi bấm nút cuối (Chia sẻ/Đăng) khi nó sẵn sàng. Trả "" (Facebook không cho đọc link
@@ -682,10 +723,16 @@ def _dang_facebook(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: str, 
     chu = _cat("\n\n".join(x for x in (tieu_de, mo_ta) if x), FB_MO_TA_TOI_DA)
     da_dien = not chu
     da_bam_cuoi = False
+    # Nhãn AI: chỉ trang cá nhân có công tắc; Page (Business Suite) không có nên bỏ qua và ghi lưu ý (không chặn việc đăng)
+    if nhan_ai and loai == "page":
+        buoc(FB_LUU_Y_PAGE_KHONG_NHAN_AI)
+    da_ai = not (nhan_ai and loai != "page")
     han = time.time() + TAI_LEN_TOI_DA
     while time.time() < han:
         if not da_dien:
             da_dien = cs.dien_o_trong(chu)
+        if not da_ai:
+            da_ai = _bat_nhan_ai_facebook(cs)
         if da_bam_cuoi:
             # Business Suite: sau khi bấm Chia sẻ hiện hộp thoại "Đang xử lý thước phim" (Facebook tự đăng khi xử lý xong); bài đã được gửi đi,
             # bấm Xong để đóng rồi coi là đã đăng (đã gặp 27/10/2026: không bấm thì trình soạn không bao giờ đóng và việc treo tới hết giờ)
@@ -701,7 +748,7 @@ def _dang_facebook(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: str, 
             cs.bam_nut(FB_BUOC_TIEP, "nút Tiếp", o_duoi=True)
             time.sleep(1.5)
             continue
-        if tiep == "none" and not da_bam_cuoi and da_dien and cs.trang_thai_nut(FB_BUOC_CUOI, o_duoi=True) == "enabled":
+        if tiep == "none" and not da_bam_cuoi and da_dien and da_ai and cs.trang_thai_nut(FB_BUOC_CUOI, o_duoi=True) == "enabled":
             if chay_thu:
                 raise DangChayThu("Đã tới nút đăng cuối của Facebook, chưa bấm.")
             buoc("Đang bấm đăng...")
@@ -709,6 +756,8 @@ def _dang_facebook(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: str, 
             da_bam_cuoi = True
             buoc("Đang chờ Facebook đăng xong...")
         time.sleep(1)
+    if not da_ai:
+        raise DangLoi("Không bật được nhãn 'Thêm nhãn AI' trên Facebook (không thấy công tắc, giao diện có thể đã đổi): không đăng để khỏi đăng thiếu nhãn.")
     raise DangLoi("Hết thời gian chờ Facebook tải video và đăng. Giao diện có thể đã đổi hoặc mạng chậm.")
 
 
@@ -723,10 +772,37 @@ def _gon(chu: str) -> str:
     return " ".join(str(chu).split())
 
 
-def _dang_tiktok(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: str, hien_thi: str, buoc, chay_thu: bool = False) -> str:
+TT_JS_CONG_TAC_AI = "document.querySelector('[data-e2e=\"aigc_container\"] input[role=\"switch\"]')"
+TT_JS_NUT_BAT_AI = ("(()=>{const dl=[...document.querySelectorAll('[role=dialog]')].filter(e=>e.offsetParent||e.getClientRects().length);"
+                    "for(const e of dl){const b=[...e.querySelectorAll('button')].find(x=>/^(bật|turn on)$/i.test((x.innerText||'').trim()));"
+                    "if(b){b.click();return true;}}return false;})()")
+
+
+def _bat_nhan_ai_tiktok(cs: _CuaSo, buoc) -> None:
+    """Bật công tắc "Nội dung do AI tạo" của TikTok Studio. Đã đo (27/10/2026): bấm vỏ công tắc (`.Switch__root`) không đổi gì; phải bấm `input`
+    thì TikTok hiện hộp thoại "Gắn nhãn nội dung do AI tạo" với hai nút "Để sau" và "Bật", bấm "Bật" công tắc mới gạt sang bật (hộp thoại nói
+    TikTok có thể gỡ nội dung AI có cảnh thật mà không khai báo). Không bật được thì DangLoi: người dùng đã yêu cầu nhãn nên không đăng thiếu nhãn."""
+    buoc("Đang bật nhãn 'Nội dung do AI tạo'...")
+    if cs.js(f"!!(({TT_JS_CONG_TAC_AI})||{{}}).checked"):
+        return
+    if not cs.js(f"(()=>{{const i={TT_JS_CONG_TAC_AI}; if(!i) return false; i.scrollIntoView({{block:'center'}}); i.click(); return true;}})()"):
+        raise DangLoi("TikTok không có công tắc 'Nội dung do AI tạo' (giao diện có thể đã đổi): không đăng để khỏi đăng thiếu nhãn.")
+    # Hộp thoại giải thích chỉ hiện lúc đầu (đo lại cùng ngày: các lần sau bấm là công tắc bật luôn), nên mỗi nhịp xét công tắc trước,
+    # chưa bật thì bấm "Bật" nếu đang có hộp thoại
+    han = time.time() + TRANG_TOI_DA
+    while time.time() < han:
+        if cs.js(f"!!(({TT_JS_CONG_TAC_AI})||{{}}).checked"):
+            return
+        cs.js(TT_JS_NUT_BAT_AI)
+        time.sleep(BUOC_NGHI)
+    raise DangLoi("Không bật được nhãn 'Nội dung do AI tạo' trên TikTok (không thấy hộp thoại xác nhận hoặc công tắc không đổi): không đăng để khỏi đăng thiếu nhãn.")
+
+
+def _dang_tiktok(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: str, hien_thi: str, buoc, chay_thu: bool = False, nhan_ai: bool = False) -> str:
     """Upload và đăng một video lên TikTok qua TikTok Studio (tài khoản đang đăng nhập ở hồ sơ trình duyệt; link nơi đăng chỉ để lấy tên
     và logo). TikTok điền sẵn tên file vào ô mô tả nên thay toàn bộ. Trả "" (TikTok không cho đọc link video ngay lúc đăng): đăng xong
-    TikTok Studio chuyển sang danh sách bài đăng. `chay_thu`: dừng khi nút Đăng sẵn sàng, KHÔNG bấm (DangChayThu)."""
+    TikTok Studio chuyển sang danh sách bài đăng. `chay_thu`: dừng khi nút Đăng sẵn sàng, KHÔNG bấm (DangChayThu). `nhan_ai`: bật nhãn
+    "Nội dung do AI tạo" trước khi đăng."""
     buoc("Đang mở TikTok Studio...")
     cs.di_den(TT_UPLOAD_URL)
     han = time.time() + TRANG_TOI_DA
@@ -757,6 +833,8 @@ def _dang_tiktok(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: str, hi
     quyen = (cs.js("(document.querySelector('[data-e2e=\"video_visibility_container\"]')||{}).innerText||''") or "").lower()
     if not any(k in quyen for k in ("mọi người", "everyone")):
         raise DangLoi("Quyền riêng tư của video trên TikTok không phải 'Mọi người': hãy đặt mặc định công khai ở TikTok Studio rồi thử lại.")
+    if nhan_ai:
+        _bat_nhan_ai_tiktok(cs, buoc)
     if chay_thu:
         raise DangChayThu("Đã tới nút Đăng của TikTok, chưa bấm.")
     buoc("Đang bấm Đăng...")
@@ -877,11 +955,16 @@ def _chay_viec(job: dict) -> None:
         tieu_de, mo_ta = _noi_dung(muc)
         mo_ta = _voi_hashtag(mo_ta, _hashtag_cua(muc, tieu_de, mo_ta, lambda s: v.update(buoc=s)))
         hien_thi = HIEN_THI.get(HIEN_THI_MAC_DINH, "PUBLIC")
+        def buoc(s: str) -> None:
+            v.update(buoc=s)
+            if s.startswith("Lưu ý"):                              # điều người dùng cần biết dù việc đăng thành công (vd. nền tảng không có nhãn AI)
+                v["luu_y"] = s
+
         with _khoa_trinh_duyet[nt]:
             _can_dang_nhap(nt)
             with _CuaSo(nt) as cs:
-                link = _DANG[nt](cs, dich, tep, tieu_de, mo_ta, hien_thi, lambda s: v.update(buoc=s), chay_thu)
-        v.update(trang_thai="done", buoc="Đã đăng", link=link or None)
+                link = _DANG[nt](cs, dich, tep, tieu_de, mo_ta, hien_thi, buoc, chay_thu, bool(job.get("nhan_ai")))
+        v.update(trang_thai="done", buoc="Đã đăng" + (f". {v['luu_y']}" if v.get("luu_y") else ""), link=link or None)
     except DangChayThu as e:
         v.update(trang_thai="done", buoc=f"Chạy thử xong, CHƯA đăng. {e}")
         return                                                # chạy thử không ghi dấu đăng và không báo công đoạn của quy trình
@@ -930,9 +1013,10 @@ def dang_cho_muc(ma_muc: str) -> bool:
         return any(v["ma_muc"] == ma_muc and v["trang_thai"] in ("queued", "running") for v in _viec)
 
 
-def xep_hang(ma_muc: str, dich_ids: list, force: bool = False, khi_xong=None, chay_thu: bool = False) -> list:
+def xep_hang(ma_muc: str, dich_ids: list, force: bool = False, khi_xong=None, chay_thu: bool = False, nhan_ai: bool = False) -> list:
     """Xếp hàng đăng một thành phẩm lên các nơi đăng đã lưu. Trả danh sách việc đã xếp (bỏ qua nơi đã có link, trừ `force`).
     `khi_xong(ok, loi)` được gọi sau mỗi việc (quy trình dùng để ghi công đoạn).
+    `nhan_ai`: khai báo video là nội dung do AI tạo bằng nhãn của từng nền tảng; không bật được nhãn thì việc đăng báo lỗi, KHÔNG đăng thiếu nhãn.
     `chay_thu`: làm mọi bước tới nút đăng cuối rồi dừng, KHÔNG đăng và KHÔNG ghi dấu đăng (để kiểm tra đăng nhập, bộ chọn, mô tả...)."""
     lib.require_library()
     muc = lib.get_item(ma_muc)
@@ -969,7 +1053,7 @@ def xep_hang(ma_muc: str, dich_ids: list, force: bool = False, khi_xong=None, ch
         v = _viec_moi(ma_muc, d)
         if chay_thu:
             v["buoc"] = "Chạy thử: đang chờ tới lượt"
-        _hang.put({"viec": v, "ma_muc": ma_muc, "dich": d, "nen_tang_yc": nen_tang_yc, "khi_xong": khi_xong, "chay_thu": chay_thu})
+        _hang.put({"viec": v, "ma_muc": ma_muc, "dich": d, "nen_tang_yc": nen_tang_yc, "khi_xong": khi_xong, "chay_thu": chay_thu, "nhan_ai": nhan_ai})
         viec.append(dict(v))
     return viec
 

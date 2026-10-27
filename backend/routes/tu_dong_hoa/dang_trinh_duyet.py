@@ -40,7 +40,7 @@ async def huy_dang_nhap(nen_tang: str):
 
 @bo_dinh_tuyen.post("/api/library/{ma_muc}/dang")
 async def dang_thanh_pham(ma_muc: str, yeu_cau: YeuCauDang):
-    viec = await run_in_threadpool(dich_vu_dang.xep_hang, ma_muc, yeu_cau.dich, yeu_cau.force, None, yeu_cau.chay_thu)    # nút bấm tay: xếp hàng rồi trả ngay
+    viec = await run_in_threadpool(dich_vu_dang.xep_hang, ma_muc, yeu_cau.dich, yeu_cau.force, None, yeu_cau.chay_thu, yeu_cau.nhan_ai)    # nút bấm tay: xếp hàng rồi trả ngay
     return {"viec": viec}
 
 

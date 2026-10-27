@@ -309,6 +309,39 @@ class DangYoutubeTest(unittest.TestCase):
         self.assertIn("Đăng nhập lại", str(cm.exception))
 
 
+    def test_nhan_ai_mo_hien_them_chon_co_roi_moi_bam_tiep(self):
+        cs = CuaSoGia(next_truoc_khi_thay=3)
+        with mock.patch.object(dang.time, "sleep"):
+            dang._dang_youtube(cs, self.dich, Path("v.mp4"), "T", "M", "PUBLIC", lambda s: None, False, True)
+        bam = [o[1] for o in cs.nhat_ky if o[0] == "bam"]
+        i_kids, i_them, i_co, i_tiep = (bam.index(x) for x in ("[name='VIDEO_MADE_FOR_KIDS_NOT_MFK']", "#toggle-button",
+                                        "tp-yt-paper-radio-button[name='VIDEO_HAS_ALTERED_CONTENT_YES']", "#next-button"))
+        self.assertLess(i_kids, i_them)
+        self.assertLess(i_them, i_co)
+        self.assertLess(i_co, i_tiep)                                        # khai báo xong mới sang bước sau
+
+    def test_mac_dinh_khong_khai_bao_ai(self):
+        cs = CuaSoGia(next_truoc_khi_thay=3)
+        self.chay(cs)
+        bam = [o[1] for o in cs.nhat_ky if o[0] == "bam"]
+        self.assertNotIn("#toggle-button", bam)
+        self.assertFalse(any("ALTERED" in b for b in bam))
+
+    def test_khong_ghi_nhan_duoc_khai_bao_ai_thi_khong_dang(self):
+        cs = CuaSoGia(next_truoc_khi_thay=3)
+        goc = cs.cho
+
+        def cho(bieu_thuc, timeout, mo_ta):
+            if "khai báo nội dung do AI" in mo_ta:
+                raise dang.DangLoi("Hết thời gian chờ YouTube ghi nhận khai báo nội dung do AI tạo.")
+            return goc(bieu_thuc, timeout, mo_ta)
+
+        cs.cho = cho
+        with mock.patch.object(dang.time, "sleep"), self.assertRaises(dang.DangLoi):
+            dang._dang_youtube(cs, self.dich, Path("v.mp4"), "T", "M", "PUBLIC", lambda s: None, False, True)
+        self.assertNotIn(("bam", "#done-button"), cs.nhat_ky)
+
+
 class HashtagTest(unittest.TestCase):
     def test_voi_hashtag_noi_o_doan_cuoi(self):
         self.assertEqual(dang._voi_hashtag("Mô tả", ["pokemon", "xuhuong"]), "Mô tả\n\n#pokemon #xuhuong")
@@ -452,6 +485,81 @@ class DangTiktokTest(unittest.TestCase):
         self.assertEqual(len(chu), dang.TT_MO_TA_TOI_DA)
 
 
+class CuaSoTtAi(CuaSoTt):
+    """CuaSoTt có công tắc "Nội dung do AI tạo". `hop_thoai_ai`: bấm công tắc thì TikTok hiện hộp thoại "Gắn nhãn..." (nút Bật), phải bấm Bật
+    công tắc mới bật; không có thì bấm là bật luôn (đo thật 27/10/2026: hộp thoại chỉ hiện lúc đầu). `co_cong_tac`/`bam_duoc` mô phỏng giao diện đổi."""
+
+    def __init__(self, hop_thoai_ai=False, co_cong_tac=True, bam_duoc=True, **kw):
+        super().__init__(**kw)
+        self.bat, self.hop, self.hop_thoai_ai, self.co_cong_tac, self.bam_duoc = False, False, hop_thoai_ai, co_cong_tac, bam_duoc
+        self.so_lan_bam_cong_tac = 0
+
+    def js(self, bieu_thuc, timeout=20):
+        if bieu_thuc == dang.TT_JS_NUT_BAT_AI:
+            if self.hop:
+                self.bat, self.hop = True, False
+                return True
+            return False
+        if "aigc_container" in bieu_thuc and ".checked" in bieu_thuc:
+            return self.bat
+        if "aigc_container" in bieu_thuc and "i.click()" in bieu_thuc:
+            if not self.co_cong_tac:
+                return False
+            self.so_lan_bam_cong_tac += 1
+            if self.bam_duoc:
+                if self.hop_thoai_ai:
+                    self.hop = True
+                else:
+                    self.bat = True
+            return True
+        return super().js(bieu_thuc, timeout)
+
+
+class NhanAiTiktokTest(unittest.TestCase):
+    dich = DangTiktokTest.dich
+
+    def chay(self, cs, chay_thu=False, nhan_ai=True):
+        with mock.patch.object(dang.time, "sleep"), mock.patch.object(dang, "TRANG_TOI_DA", 0.05):
+            return dang._dang_tiktok(cs, self.dich, Path("v.mp4"), "T", "M", "PUBLIC", lambda s: None, chay_thu, nhan_ai)
+
+    def test_mac_dinh_khong_dung_cong_tac(self):
+        cs = CuaSoTtAi()
+        self.chay(cs, nhan_ai=False)
+        self.assertEqual((cs.so_lan_bam_cong_tac, cs.bat), (0, False))
+
+    def test_bam_la_bat_luon_roi_moi_dang(self):
+        cs = CuaSoTtAi()
+        self.chay(cs)
+        self.assertTrue(cs.bat)
+        self.assertTrue(cs.da_dang)                                         # đã bấm Đăng sau khi bật nhãn
+
+    def test_co_hop_thoai_thi_bam_bat(self):
+        cs = CuaSoTtAi(hop_thoai_ai=True)
+        self.chay(cs)
+        self.assertTrue(cs.bat)
+
+    def test_chay_thu_bat_nhan_roi_dung_truoc_nut_dang(self):
+        cs = CuaSoTtAi()
+        with self.assertRaises(dang.DangChayThu):
+            self.chay(cs, chay_thu=True)
+        self.assertTrue(cs.bat)
+        self.assertFalse(any(o[0] == "bam" for o in cs.nhat_ky))
+
+    def test_khong_co_cong_tac_thi_khong_dang(self):
+        cs = CuaSoTtAi(co_cong_tac=False)
+        with self.assertRaises(dang.DangLoi) as cm:
+            self.chay(cs)
+        self.assertIn("khỏi đăng thiếu nhãn", str(cm.exception))
+        self.assertFalse(cs.da_dang)
+
+    def test_cong_tac_khong_doi_thi_khong_dang(self):
+        cs = CuaSoTtAi(bam_duoc=False)
+        with self.assertRaises(dang.DangLoi) as cm:
+            self.chay(cs)
+        self.assertIn("khỏi đăng thiếu nhãn", str(cm.exception))
+        self.assertFalse(cs.da_dang)
+
+
 class CuaSoFb:
     """Thay `_CuaSo` cho Facebook: mô phỏng trình soạn Reels (video tải xong thì bấm Tiếp `tiep_so` lần rồi tới nút đăng cuối)."""
 
@@ -551,6 +659,91 @@ class DangFacebookTest(unittest.TestCase):
             self.chay(CuaSoFb(), {**self.page, "url": "https://business.facebook.com/latest/home"})
 
 
+class CuaSoFbAi(CuaSoFb):
+    """CuaSoFb có công tắc "Thêm nhãn AI" (chỉ hiện ở trang cài đặt, tức khi đã bấm hết Tiếp). `co_cong_tac`/`bam_duoc` mô phỏng giao diện đổi."""
+
+    def __init__(self, co_cong_tac=True, bam_duoc=True, **kw):
+        super().__init__(**kw)
+        self.bat, self.co_cong_tac, self.bam_duoc, self.so_lan_chuot = False, co_cong_tac, bam_duoc, 0
+
+    def js(self, bieu_thuc, timeout=20):
+        if "getAttribute('aria-checked')" in bieu_thuc:
+            if not self.co_cong_tac or not (self.da_tai and self.tiep_da_bam >= self.tiep_so):
+                return None
+            return "true" if self.bat else "false"
+        if "getBoundingClientRect" in bieu_thuc:
+            return [10.0, 20.0]
+        return super().js(bieu_thuc, timeout)
+
+    def chuot(self, x, y):
+        self.so_lan_chuot += 1
+        self.nhat_ky.append(("chuot", x, y))
+        if self.bam_duoc:
+            self.bat = True
+
+    def bam_nut(self, chu, mo_ta, o_duoi=False):
+        if chu == dang.FB_BUOC_CUOI:
+            self.nhat_ky.append(("bat_luc_bam_cuoi", self.bat))
+        super().bam_nut(chu, mo_ta, o_duoi)
+
+
+class NhanAiFacebookTest(unittest.TestCase):
+    page, ca_nhan = DangFacebookTest.page, DangFacebookTest.ca_nhan
+
+    def chay(self, cs, dich, nhan_ai=True, chay_thu=False, buoc=None, han=None):
+        with mock.patch.object(dang.time, "sleep"), mock.patch.object(dang, "TAI_LEN_TOI_DA", han or 3600):
+            return dang._dang_facebook(cs, dich, Path("v.mp4"), "T", "M", "PUBLIC", (buoc or (lambda s: None)), chay_thu, nhan_ai)
+
+    def test_ca_nhan_bat_nhan_ai_truoc_khi_bam_nut_cuoi(self):
+        cs = CuaSoFbAi(tiep_so=1)
+        self.chay(cs, self.ca_nhan)
+        self.assertEqual(cs.so_lan_chuot, 1)
+        self.assertIn(("bat_luc_bam_cuoi", True), cs.nhat_ky)               # lúc bấm nút đăng cuối nhãn đã bật
+        self.assertNotIn(("bat_luc_bam_cuoi", False), cs.nhat_ky)
+
+    def test_mac_dinh_khong_dung_cong_tac(self):
+        cs = CuaSoFbAi(tiep_so=1)
+        self.chay(cs, self.ca_nhan, nhan_ai=False)
+        self.assertEqual((cs.so_lan_chuot, cs.bat), (0, False))
+
+    def test_chay_thu_ca_nhan_dung_truoc_nut_cuoi_voi_nhan_da_bat(self):
+        cs = CuaSoFbAi(tiep_so=1)
+        with self.assertRaises(dang.DangChayThu):
+            self.chay(cs, self.ca_nhan, chay_thu=True)
+        self.assertTrue(cs.bat)
+        self.assertFalse(cs.cuoi_da_bam)
+
+    def test_page_khong_co_cong_tac_thi_ghi_luu_y_va_van_dang(self):
+        cs = CuaSoFbAi(tiep_so=1)
+        buoc = []
+        self.chay(cs, self.page, buoc=buoc.append)
+        self.assertEqual(cs.so_lan_chuot, 0)                                 # Business Suite không có công tắc: không bấm gì
+        self.assertIn(dang.FB_LUU_Y_PAGE_KHONG_NHAN_AI, buoc)
+        self.assertTrue(cs.cuoi_da_bam)
+
+    def test_ca_nhan_khong_thay_cong_tac_thi_khong_dang(self):
+        cs = CuaSoFbAi(tiep_so=1, co_cong_tac=False)
+        with self.assertRaises(dang.DangLoi) as cm:
+            self.chay(cs, self.ca_nhan, han=0.05)
+        self.assertIn("khỏi đăng thiếu nhãn", str(cm.exception))
+        self.assertFalse(cs.cuoi_da_bam)
+
+    def test_ca_nhan_cong_tac_khong_doi_thi_khong_dang(self):
+        cs = CuaSoFbAi(tiep_so=1, bam_duoc=False)
+        with self.assertRaises(dang.DangLoi):
+            self.chay(cs, self.ca_nhan, han=0.05)
+        self.assertFalse(cs.cuoi_da_bam)
+
+
+class MoHinhNhanAiTest(unittest.TestCase):
+    def test_mac_dinh_tat_va_nhan_gia_tri_tu_cau_hinh_quy_trinh(self):
+        from backend.mo_hinh import DangTrinhDuyet, YeuCauDang
+        self.assertFalse(DangTrinhDuyet(dich=["0123456789ab"]).nhan_ai)       # quy trình cũ không có trường này: giữ hành vi cũ
+        self.assertTrue(DangTrinhDuyet(dich=["0123456789ab"], nhan_ai=True).nhan_ai)
+        self.assertFalse(YeuCauDang(dich=["0123456789ab"]).nhan_ai)
+        self.assertTrue(YeuCauDang(dich=["0123456789ab"], nhan_ai=True).nhan_ai)
+
+
 class HangDoiTest(unittest.TestCase):
     """_chay_viec / xep_hang với Kho và trình duyệt giả."""
 
@@ -590,8 +783,9 @@ class HangDoiTest(unittest.TestCase):
         self.assertEqual(self.dau["status"], "sent")                  # vừa xếp hàng: chưa đăng
         job = self.lay_viec()
 
-        def gia(cs, dich, tep, tieu_de, mo_ta, hien_thi, buoc, chay_thu):
+        def gia(cs, dich, tep, tieu_de, mo_ta, hien_thi, buoc, chay_thu, nhan_ai):
             self.assertFalse(chay_thu)
+            self.assertFalse(nhan_ai)                                  # mặc định không gắn nhãn AI
             self.assertEqual((tieu_de, mo_ta, hien_thi), ("Tên bViệt/b", "Mô tả", "PUBLIC"))     # bỏ < > vì YouTube không cho; mặc định công khai
             buoc("giữa chừng")
             return "https://youtu.be/xyz"
@@ -604,6 +798,27 @@ class HangDoiTest(unittest.TestCase):
         self.assertEqual(self.dau["dang"], {"youtube": {"link": "https://youtu.be/xyz"}})
         self.assertEqual(goi, [(True, None)])
         self.assertEqual(job["viec"]["trang_thai"], "done")
+
+    def test_nhan_ai_di_tu_xep_hang_toi_bo_dang_va_luu_y_hien_kem_ket_qua(self):
+        dang.xep_hang("m1", [self.dich["id"]], nhan_ai=True)
+        job = self.lay_viec()
+        self.assertTrue(job["nhan_ai"])
+        da_nhan = []
+
+        def gia(cs, dich, tep, tieu_de, mo_ta, hien_thi, buoc, chay_thu, nhan_ai):
+            da_nhan.append(nhan_ai)
+            buoc("Lưu ý: nền tảng này không có nhãn AI.")
+            buoc("Đang bấm đăng...")                                     # bước sau không được làm mất lưu ý
+            return "https://youtu.be/xyz"
+
+        with mock.patch.dict(dang._DANG, {"youtube": gia}), mock.patch.object(dang, "_CuaSo"):
+            dang._chay_viec(job)
+        self.assertEqual(da_nhan, [True])
+        self.assertEqual(job["viec"]["buoc"], "Đã đăng. Lưu ý: nền tảng này không có nhãn AI.")
+
+    def test_mac_dinh_xep_hang_khong_nhan_ai(self):
+        dang.xep_hang("m1", [self.dich["id"]])
+        self.assertFalse(self.lay_viec()["nhan_ai"])
 
     def test_loi_dang_ghi_dau_error_va_bao_cho_quy_trinh(self):
         goi = []
@@ -628,7 +843,7 @@ class HangDoiTest(unittest.TestCase):
         self.assertTrue(job["chay_thu"])
 
         def gia(*a):
-            self.assertTrue(a[-1])
+            self.assertTrue(a[7])                                       # chay_thu (tham số thứ 8)
             raise dang.DangChayThu("tới nút cuối")
 
         with mock.patch.dict(dang._DANG, {"youtube": gia}), mock.patch.object(dang, "_CuaSo"):

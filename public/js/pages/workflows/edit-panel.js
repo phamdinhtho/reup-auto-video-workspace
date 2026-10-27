@@ -35,7 +35,7 @@ function waEditPanel(w) {
   const { wm } = autoEdit;
   const { saveProd, thumbVi, syncProd } = product;
   const { stuOn, stuPage, stuTargets } = studio;
-  const { dangOn, dangPicks } = dangSec;
+  const { dangOn, dangPicks, dangAi } = dangSec;
   const { srt, fb, sec: secSrt } = srtSec;
   const { hasStyle, genre, note, sec: secTr } = trans;
   const { keepOrig, orig, duck, viKeep, viDefault, sec: secOrig } = audio;
@@ -103,7 +103,7 @@ function waEditPanel(w) {
       save_product: saveProd.input.checked,
       thumb_vi: saveProd.input.checked && thumbVi.input.checked,
       studio: stuOn.input.checked && saveProd.input.checked ? { page: stuPage.value, targets: stuTargets() } : null,
-      dang: dangPicks().length ? { dich: dangPicks() } : null,
+      dang: dangPicks().length ? { dich: dangPicks(), nhan_ai: dangAi.input.checked } : null,
       export_srt: srt.input.checked,
       srt_facebook: srt.input.checked && fb.input.checked,
       genre: hasStyle.input.checked ? genre.value || null : null,
