@@ -252,6 +252,7 @@ class AfterManualTest(unittest.TestCase):
         order = []
         opts = self._opts(dang=self.DANG)
         with mock.patch.object(quy_trinh, "_mark", side_effect=lambda *a, **k: order.append(("mark", a[2]))), \
+             mock.patch.object(quy_trinh.lib, "toggle_completed"), \
              mock.patch.object(quy_trinh.dang_trinh_duyet, "xep_hang", side_effect=lambda *a, **k: order.append(("xep_hang",)) or [{"id": "v"}]):
             quy_trinh._dang_trinh_duyet("p1", opts, {}, "a1")
         self.assertEqual(order, [("mark", "running"), ("xep_hang",)])
@@ -259,9 +260,37 @@ class AfterManualTest(unittest.TestCase):
     def test_everything_already_posted_counts_as_published(self):
         order = []
         with mock.patch.object(quy_trinh, "_mark", side_effect=lambda *a, **k: order.append(a[2])), \
+             mock.patch.object(quy_trinh.lib, "toggle_completed") as done, \
              mock.patch.object(quy_trinh.dang_trinh_duyet, "xep_hang", return_value=[]):
             quy_trinh._dang_trinh_duyet("p1", self._opts(dang=self.DANG), {}, "a1")
         self.assertEqual(order, ["running", "success"])
+        self.assertEqual([c.args for c in done.call_args_list], [("p1", True), ("a1", True)])
+
+    def _post(self, queued, results):
+        """Xếp hàng `queued` nơi đăng rồi báo kết quả của `results` (True = đăng xong); trả về mã được đánh dấu Hoàn thành."""
+        cb = {}
+
+        def xep_hang(*a, **k):
+            cb["f"] = k["khi_xong"]
+            return [{"id": str(n)} for n in range(queued)]
+
+        with mock.patch.object(quy_trinh, "_mark"), \
+             mock.patch.object(quy_trinh.lib, "toggle_completed") as done, \
+             mock.patch.object(quy_trinh.dang_trinh_duyet, "xep_hang", side_effect=xep_hang):
+            quy_trinh._dang_trinh_duyet("p1", self._opts(dang={"dich": ["0123456789ab", "ba9876543210"]}), {}, "a1")
+            for ok in results:
+                cb["f"](ok, None if ok else "lỗi")
+        return [c.args[0] for c in done.call_args_list]
+
+    def test_completed_after_every_destination_posted(self):
+        self.assertEqual(self._post(2, [True, True]), ["p1", "a1"])
+
+    def test_not_completed_while_a_destination_is_pending(self):
+        self.assertEqual(self._post(2, [True]), [])
+
+    def test_not_completed_when_a_destination_fails(self):
+        self.assertEqual(self._post(2, [True, False]), [])
+        self.assertEqual(self._post(2, [False, True]), [])
 
 
 if __name__ == "__main__":

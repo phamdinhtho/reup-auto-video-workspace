@@ -869,18 +869,36 @@ def _dang_trinh_duyet(product_id: str, opts: WorkflowOptions, st: dict, source_i
     Lỗi (chưa đăng nhập, nơi đăng đã bị xoá...) chỉ ghi chú, thành phẩm vẫn nằm trong Kho, nút "Đăng" ở Kho đăng lại được."""
     if not opts.dang:
         return
+    dem = {"can": None, "ok": 0, "hong": False}                  # số việc đăng đã xếp, số việc xong, có việc lỗi chưa
+
+    def hoan_thanh_neu_du() -> None:
+        # Đăng xong MỌI nơi đã chọn thì chuyển video sang Hoàn thành (một nơi lỗi thì giữ nguyên để còn đăng lại)
+        if dem["can"] is not None and not dem["hong"] and dem["ok"] >= dem["can"]:
+            for ma in (product_id, source_id):
+                try:
+                    if ma:
+                        lib.toggle_completed(ma, True)
+                except Exception:
+                    pass                                         # dấu chỉ để sắp xếp, không được làm hỏng việc đăng
 
     def xong(ok: bool, loi: str | None) -> None:
+        if ok:
+            dem["ok"] += 1
+        else:
+            dem["hong"] = True
         if source_id:
             _mark(source_id, opts, "success" if ok else "failed", ("publish",), error=None if ok else loi)
+        hoan_thanh_neu_du()
 
     try:
         if source_id:                                            # ghi TRƯỚC khi xếp hàng: việc đăng lỗi ngay thì `xong` chạy trước khi xếp hàng trả về
             _mark(source_id, opts, "running", ("publish",))
         viec = dang_trinh_duyet.xep_hang(product_id, list(opts.dang.dich), khi_xong=xong)
+        dem["can"] = len(viec)                                   # mọi nơi đã đăng rồi thì can = 0: không có gì chờ, hoàn thành luôn
         st["dang"] = "queued" if viec else "skipped"
-        if source_id and not viec:                               # mọi nơi đã đăng rồi: không có gì chờ
+        if source_id and not viec:
             _mark(source_id, opts, "success", ("publish",))
+        hoan_thanh_neu_du()
     except Exception as e:
         st["dang"] = "error"
         if source_id:

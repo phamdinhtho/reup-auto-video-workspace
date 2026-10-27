@@ -3,7 +3,8 @@
 // (DubJob.auto_edit), còn lưu thành phẩm và đăng do `quy_trinh._after_manual` làm khi tác vụ xong. Ở đây chỉ hiện tiến độ: bước
 // "Chỉnh sửa tự động" theo chữ tiến độ của tác vụ, bước "Đăng lên nền tảng" theo công đoạn `publish` của video (GET /stages) và các
 // việc đăng đang chạy (GET /api/dang). Mặc định TẮT cả hai và không nhớ lựa chọn đăng qua các lần mở trang: đăng công khai khó thu hồi.
-const wfPost = { dich: [], nenTang: {}, seq: 0 };
+const wfPost = { dich: [], nenTang: {}, seq: 0, edit: false };
+const WF_POST_OFF = "Không bật: tick mục \"Chỉnh sửa và đăng\" ở form trước khi chạy";
 const WF_POST_NAMES = { youtube: "YouTube", facebook: "Facebook", tiktok: "TikTok" };
 const WF_POST_POLL_MS = 3000;
 const WF_POST_MAX_MS = 30 * 60 * 1000;     // đăng chạy nền, mỗi lần một video và vài phút mỗi nơi: quá hạn này thì thôi theo dõi (việc vẫn chạy)
@@ -98,13 +99,13 @@ async function wfPostConfirm(videos) {
   return confirmDialog(msg, { title: "Đăng công khai?", ok: "Chạy và đăng", cancel: "Không đăng lúc này", danger: true });
 }
 
-// Đầu mỗi lần chạy một video: chỉ hiện hai bước nếu được bật, đặt lại về chờ, và bỏ theo dõi video trước
+// Đầu mỗi lần chạy một video: hai bước luôn hiện để quan sát; không bật thì ghi rõ "Không bật" (và dải tiến độ của tác vụ lồng tiếng
+// bỏ qua bước chỉnh sửa, xem wfDubProgress). Đặt lại về chờ và bỏ theo dõi video trước
 function wfPostPrepare(post) {
   wfPost.seq++;
-  const lis = $("wf-steps").children;
-  lis[WF_STEP.EDIT].hidden = !post.auto_edit;
-  lis[WF_STEP.PUBLISH].hidden = !post.dang;
-  if (post.dang) wfStep(WF_STEP.PUBLISH, "pending", `Sẽ đăng lên ${wfPostNames(post.dang.dich).join(", ")} sau khi dựng xong`);
+  wfPost.edit = !!post.auto_edit;
+  wfStep(WF_STEP.EDIT, "pending", post.auto_edit ? "Sẽ chỉnh sửa tự động sau khi dựng xong" : WF_POST_OFF);
+  wfStep(WF_STEP.PUBLISH, "pending", post.dang ? `Sẽ đăng lên ${wfPostNames(post.dang.dich).join(", ")} sau khi dựng xong` : WF_POST_OFF);
 }
 
 // Tác vụ lồng tiếng đã xong. Chỉnh sửa tự động nằm trong tác vụ nên biết kết quả ngay; đăng thì theo dõi tiếp ở nền
@@ -143,7 +144,7 @@ async function wfPostWatch(libId, seq, t0) {
     const products = new Set((wfq.products.get(libId) || []).map((p) => p.id));
     const lines = ((dang && dang.viec) || []).filter((v) => products.has(v.ma_muc)).map((v) =>
       `${v.ten}: ${v.trang_thai === "error" ? `lỗi, ${v.loi || ""}` : v.link ? `đã đăng ${v.link}` : v.buoc}`);
-    if (fresh && pub.state === "done") return wfStep(WF_STEP.PUBLISH, "done", lines.join(" · ") || "Đã đăng");
+    if (fresh && pub.state === "done") return wfStep(WF_STEP.PUBLISH, "done", `${lines.join(" · ") || "Đã đăng"} · Đã chuyển sang Hoàn thành`);   // server đánh dấu khi mọi nơi đã chọn đăng xong
     if (fresh && pub.state === "failed") return wfStep(WF_STEP.PUBLISH, "error", pub.error || lines.join(" · ") || "Đăng lỗi");
     wfStep(WF_STEP.PUBLISH, "run", lines.join(" · ") || (fresh ? "Đang đăng..." : "Đang lưu thành phẩm vào Kho và xếp hàng đăng..."));
   }

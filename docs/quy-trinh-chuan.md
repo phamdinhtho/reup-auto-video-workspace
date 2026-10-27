@@ -89,7 +89,9 @@ quy trình theo lịch. Chỉnh sửa nằm trong tác vụ lồng tiếng. Khi 
 hoặc `dang` và `save_product`): lưu thành phẩm vào Kho (nhóm "Thành phẩm: Chạy tay") rồi gửi Studio / xếp hàng đăng bằng đúng hàm của quy
 trình theo lịch. Công đoạn `publish` ghi `running` ngay khi bắt đầu (trước khi xếp hàng, vì việc đăng lỗi tức thì sẽ ghi `failed` ngay) rồi
 `done`/`failed` khi từng việc đăng xong, nên dải công đoạn và hai bước "Chỉnh sửa tự động", "Đăng lên nền tảng" ở danh sách Tiến trình
-(`pages/flow/post.js`) theo dõi được. Đăng công khai luôn hỏi xác nhận trước khi chạy (cả "Chạy lại từ bước này").
+(`pages/flow/post.js`) theo dõi được; hai bước này luôn hiện, không bật thì ghi "Không bật". Đăng công khai luôn hỏi xác nhận trước khi
+chạy (cả "Chạy lại từ bước này"). Đăng xong **mọi** nơi đã chọn (hoặc mọi nơi đã có link từ trước) thì `_dang_trinh_duyet` gọi
+`kho.toggle_completed` cho thành phẩm và video gốc: chuyển sang Hoàn thành. Một nơi lỗi hoặc còn chờ thì giữ nguyên để đăng lại.
 
 ## Chạy tay và chạy theo lịch là một đường
 

@@ -292,7 +292,7 @@ function wfDubEntries(text) {
 function wfDubProgress(text, pct) {
   const idx = wfDubIndex(text);
   if (idx !== null && idx > wf.dubStep) {
-    for (let i = wf.dubStep; i < idx; i++) wfStep(i, "done", "");
+    for (let i = wf.dubStep; i < idx; i++) if (i !== WF_STEP.EDIT || wfPost.edit) wfStep(i, "done", "");   // chỉnh sửa tự động không bật thì giữ nguyên dòng "Không bật"
     wf.dubStep = idx;
   }
   wfStep(wf.dubStep, "run", stripPct(text), pct);
@@ -313,7 +313,7 @@ function wfDubProgress(text, pct) {
 }
 
 function wfDubDone(summary) {
-  for (let i = WF_STEP.TRANSLATE; i <= WF_STEP.QC; i++) wfStep(i, "done", i === WF_STEP.RENDER ? summary : "");
+  for (let i = WF_STEP.TRANSLATE; i <= WF_STEP.QC; i++) if (i !== WF_STEP.EDIT || wfPost.edit) wfStep(i, "done", i === WF_STEP.RENDER ? summary : "");
 }
 
 function wfStep(i, state, text, pct = null) {
