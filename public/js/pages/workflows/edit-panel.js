@@ -158,5 +158,34 @@ function waEditPanel(w) {
   del.addEventListener("click", () => waDelete(w));
   acts.append(save, cancel, del);
   box.appendChild(acts);
+
+  // Thanh đầu khung: tiêu đề, mở/thu gọn hết các mục và nút Lưu thứ hai (nút Lưu chính nằm cuối khung, sau cả chục mục)
+  const head = document.createElement("div");
+  head.className = "wfa-edit-head";
+  const ttl = document.createElement("div");
+  ttl.className = "wfa-edit-title";
+  const ttlB = document.createElement("b");
+  ttlB.textContent = "Chỉnh sửa quy trình";
+  const ttlS = document.createElement("small");
+  ttlS.textContent = "Bấm tiêu đề mỗi mục để mở; dòng bên phải tóm tắt giá trị đang chọn.";
+  ttl.append(ttlB, ttlS);
+  const tools = document.createElement("div");
+  tools.className = "wfa-edit-tools";
+  const setAll = (open) => { for (const d of box.querySelectorAll("details.wfa-sec")) if (!d.hidden) d.open = open; };
+  const toolBtn = (text, icon, cls, fn) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = `btn small ${cls}`.trim();
+    const t = document.createElement("span");
+    t.className = "btn-t";
+    t.textContent = text;
+    b.append(iconEl(icon), t);
+    b.addEventListener("click", fn);
+    return b;
+  };
+  tools.append(toolBtn("Mở hết", "ui-list", "secondary", () => setAll(true)), toolBtn("Thu gọn", "ui-chevron", "secondary", () => setAll(false)),
+               toolBtn("Lưu", "ui-save", "", () => save.click()));
+  head.append(ttl, tools);
+  box.insertBefore(head, box.firstChild);
   return box;
 }

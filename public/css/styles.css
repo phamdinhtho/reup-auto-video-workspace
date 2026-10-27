@@ -4499,11 +4499,16 @@ dialog#typed-confirm {
 }
 
 .wfa-sec-t {
+  flex: none;
   font-weight: 650;
+  white-space: nowrap;
 }
 
+/* Dòng tóm tắt chiếm hết chỗ trống và căn phải (trước đây hai margin-left:auto với mũi tên chia đôi khoảng trống nên nó nằm giữa hàng) */
 .wfa-sec-sum {
-  margin-left: auto;
+  flex: 1;
+  min-width: 0;
+  margin-left: 12px;
   margin-right: 22px;
   color: var(--muted);
   font-size: 12.5px;
@@ -4516,7 +4521,53 @@ dialog#typed-confirm {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 4px 0 14px;
+  padding: 0 0 14px;
+}
+
+/* Mục đang mở: viền nhấn nhẹ và đường kẻ giữa tiêu đề với nội dung */
+.wfa-sec[open] {
+  border-color: color-mix(in srgb, var(--primary) 38%, var(--border));
+}
+
+.wfa-sec[open] > summary {
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.wfa-sec-body .hint {
+  max-width: 78ch;
+  line-height: 1.5;
+}
+
+/* Thanh đầu khung chỉnh sửa: tiêu đề + mở/thu gọn hết + nút Lưu thứ hai */
+.wfa-edit-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding-bottom: 2px;
+}
+
+.wfa-edit-title {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.wfa-edit-title b {
+  font-size: 15px;
+}
+
+.wfa-edit-title small {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.wfa-edit-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .wfa-sec-body>.check,
