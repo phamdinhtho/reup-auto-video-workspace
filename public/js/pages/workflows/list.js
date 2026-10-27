@@ -217,21 +217,73 @@ function waRow(w) {
   nameBox.append(nm, sum);
   waCell(tr, "Quy trình", nameBox, "wa-name");
 
-  const src = cr.length ? `Lấy từ: ${cr.map((p) => p.name).join(", ")}` : w.sources.length ? w.sources.map((x) => x.replace("/", " / ")).join(", ") : "Cả Kho";
-  waCell(tr, "Nguồn", src, "wa-src");
-  waCell(tr, "Lịch", waScheduleText(w), "wa-sched");
+  // Ô hai tầng: chữ chính đậm, dòng phụ nhạt (cùng kiểu cho Nguồn, Lịch và Trạng thái)
+  const twoLine = (main, sub) => {
+    const box = document.createElement("div");
+    const b = document.createElement("b");
+    b.textContent = main;
+    box.appendChild(b);
+    if (sub) {
+      const s = document.createElement("small");
+      s.textContent = sub;
+      box.appendChild(s);
+    }
+    return box;
+  };
 
-  const counts = document.createElement("div");
-  counts.className = "wa-counts";
-  // "xong" chỉ đếm video đã Hoàn thành; dựng xong mà chưa Hoàn thành nằm ở "đang xử lý"
-  for (const [n, t, tone] of [[st.pending || 0, "chờ", "todo"], [st.active || 0, "đang xử lý", "run"], [st.done || 0, "xong", "ok"], [(st.failed || 0) + 0, "lỗi", "err"]]) {
-    const c = document.createElement("span");
-    c.dataset.tone = n ? tone : "";
-    c.textContent = `${n} ${t}`;
-    counts.appendChild(c);
+  const srcBox = twoLine(cr.length ? cr.map((p) => p.name).join(", ") : w.sources.length ? w.sources.map((x) => x.replace("/", " / ")).join(", ") : "Cả Kho",
+    `${cr.length ? "Lấy video từ kênh đã lưu" : "Video có sẵn trong Kho"} · ${w.limit} video mỗi lần`);
+  waCell(tr, "Nguồn", srcBox, "wa-src");
+
+  // Lịch: kiểu chạy ở dòng chính, lần tới ở dòng phụ, khung giờ là một chip (vàng khi đang ngoài khung); câu đầy đủ nằm ở tooltip
+  const sc = w.schedule || {};
+  const schedBox = twoLine(!sc.enabled ? "Chỉ chạy tay" : sc.mode === "after_crawl" ? "Sau khi lấy video" : sc.mode === "daily" ? `Hằng ngày lúc ${sc.at}` : `Mỗi ${sc.every_hours} giờ`,
+    sc.enabled && sc.next_run ? `Lần tới ${timeLabel(sc.next_run)}` : "");
+  if (sc.enabled && sc.window_on) {
+    const chip = document.createElement("span");
+    chip.className = "wa-win";
+    chip.dataset.in = sc.in_window ? "1" : "0";
+    chip.textContent = `Khung ${sc.window_from}–${sc.window_to}${sc.in_window ? "" : " · đang ngoài"}`;
+    schedBox.appendChild(chip);
   }
-  waCell(tr, "Video", counts, "wa-counts-td");
+  const schedTd = waCell(tr, "Lịch", schedBox, "wa-sched");
+  schedTd.title = waScheduleText(w);
 
+  // Video: thanh nhiều đoạn màu theo tỉ lệ + chú giải từng con số. "Xong" chỉ đếm video đã Hoàn thành; dựng xong mà chưa Hoàn thành
+  // nằm ở "đang xử lý". Bốn nhóm không giao nhau nên cộng lại là tổng số video khớp nguồn.
+  const parts = [["xong", st.done || 0, "ok"], ["đang xử lý", st.active || 0, "run"], ["chờ", st.pending || 0, "todo"], ["lỗi", st.failed || 0, "err"]].filter((p) => p[1] > 0);
+  const total = parts.reduce((s, p) => s + p[1], 0);
+  const vids = document.createElement("div");
+  vids.className = "wa-vid";
+  if (!total) {
+    const none = document.createElement("small");
+    none.textContent = "Chưa có video";
+    vids.appendChild(none);
+  } else {
+    const bar = document.createElement("div");
+    bar.className = "wa-bar";
+    bar.setAttribute("role", "img");
+    bar.setAttribute("aria-label", parts.map((p) => `${p[1]} ${p[0]}`).join(", "));
+    const legend = document.createElement("div");
+    legend.className = "wa-legend";
+    for (const [t, n, tone] of parts) {
+      const seg = document.createElement("i");
+      seg.dataset.tone = tone;
+      seg.style.width = `${(n / total) * 100}%`;
+      bar.appendChild(seg);
+      const item = document.createElement("span");
+      const dot = document.createElement("i");
+      dot.dataset.tone = tone;
+      const num = document.createElement("b");
+      num.textContent = String(n);
+      item.append(dot, num, document.createTextNode(` ${t}`));
+      legend.appendChild(item);
+    }
+    vids.append(bar, legend);
+  }
+  waCell(tr, "Video", vids, "wa-vid-td");
+
+  // Trạng thái: huy hiệu có màu + giờ chạy và số video (không lặp chữ "xong" như trước)
   const state = document.createElement("div");
   state.className = "wa-state";
   const last = !running && w.history && w.history[0];
@@ -240,13 +292,14 @@ function waRow(w) {
     const settled = items.filter((i) => ["done", "error", "paused", "cancelled", "skipped"].includes(i.status)).length;
     state.appendChild(stateBadge("running", w.run.stage ? "Đang lấy video" : `Đang chạy ${settled}/${items.length}`));
   } else if (last) {
+    const bad = last.status === "error" || (last.failed || 0) > 0;
+    state.appendChild(stateBadge(bad ? "error" : last.status === "cancelled" ? "paused" : "done",
+      last.status === "error" ? "Lỗi" : last.status === "cancelled" ? "Đã huỷ" : bad ? "Có lỗi" : "Chạy xong"));
     const t = document.createElement("small");
-    t.textContent = `${timeLabel(last.started_at)}: ${WA_STATUS[last.status] || last.status}, xong ${last.ok}${last.failed ? `, lỗi ${last.failed}` : ""}`;
+    t.textContent = `${timeLabel(last.started_at)} · ${last.ok || 0} xong${last.failed ? ` · ${last.failed} lỗi` : ""}`;
     state.appendChild(t);
   } else {
-    const t = document.createElement("small");
-    t.textContent = "Chưa chạy";
-    state.appendChild(t);
+    state.appendChild(stateBadge("none", "Chưa chạy"));
   }
   waCell(tr, "Trạng thái", state, "wa-status");
 
@@ -273,10 +326,15 @@ function waRow(w) {
   } else {
     acts.appendChild(waBtn("Chạy ngay", "", () => waRun(w), "ui-play"));
   }
-  acts.appendChild(waBtn(wa.editing.has(w.id) ? "Đóng" : "Chỉnh sửa", "secondary", () => {
+  // Nút chỉ có biểu tượng (tên ở tooltip và aria-label), cùng kiểu với các nút phụ khác của trang
+  const editTip = wa.editing.has(w.id) ? "Đóng khung chỉnh sửa" : "Chỉnh sửa quy trình";
+  const edit = waBtn("", "secondary icon-btn", () => {
     if (wa.editing.has(w.id)) wa.editing.delete(w.id); else { wa.editing.add(w.id); wa.open.add(w.id); }
     waRender();
-  }, wa.editing.has(w.id) ? "ui-x" : "ui-edit"));
+  }, wa.editing.has(w.id) ? "ui-x" : "ui-edit");
+  edit.title = editTip;
+  edit.setAttribute("aria-label", editTip);
+  acts.appendChild(edit);
   waCell(tr, "", acts, "wa-actions");
   return tr;
 }
