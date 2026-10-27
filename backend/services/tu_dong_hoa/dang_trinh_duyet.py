@@ -923,6 +923,13 @@ def _bat_luong_nen() -> None:
         _luong_nen.start()
 
 
+def dang_cho_muc(ma_muc: str) -> bool:
+    """Thành phẩm này còn việc đăng đang chờ tới lượt hoặc đang chạy không (`xep_hang` chỉ chống đăng trùng khi nền tảng đã có link,
+    chưa chống việc đang xếp hàng, nên bên gọi lại phải hỏi trước)."""
+    with _viec_lock:
+        return any(v["ma_muc"] == ma_muc and v["trang_thai"] in ("queued", "running") for v in _viec)
+
+
 def xep_hang(ma_muc: str, dich_ids: list, force: bool = False, khi_xong=None, chay_thu: bool = False) -> list:
     """Xếp hàng đăng một thành phẩm lên các nơi đăng đã lưu. Trả danh sách việc đã xếp (bỏ qua nơi đã có link, trừ `force`).
     `khi_xong(ok, loi)` được gọi sau mỗi việc (quy trình dùng để ghi công đoạn).

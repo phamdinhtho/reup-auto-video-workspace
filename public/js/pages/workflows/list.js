@@ -149,7 +149,9 @@ function waBody(w) {
     return t;
   };
   stats.append(stat(st.pending, st.retry ? `chờ xử lý (${st.retry} lỗi thử lại)` : "chờ xử lý", st.pending ? "todo" : ""),
-               stat(st.done, "đã xong", st.done ? "ok" : ""), stat(st.active, "đang xử lý"), stat(st.failed, "lỗi quá số lần", st.failed ? "err" : ""));
+               stat(st.done, "đã hoàn thành", st.done ? "ok" : ""),
+               stat(st.active, st.finishing ? `đang xử lý (${st.finishing} sẽ làm nốt trước)` : "đang xử lý"),
+               stat(st.failed, "lỗi quá số lần", st.failed ? "err" : ""));
   body.appendChild(stats);
 
   body.appendChild(waDetails(
@@ -157,13 +159,13 @@ function waBody(w) {
     (w.next || []).map((n) => ({
       text: n.title || "(Không có tiêu đề)",
       sub: [n.platform, n.channel, n.duration ? formatDuration(n.duration) : "", n.retry && n.error ? n.error : ""].filter(Boolean).join(" · "),
-      badge: n.retry ? `Lỗi · thử lại ${n.attempts}/${w.max_attempts || 3}` : "Chưa xử lý", state: n.retry ? "error" : "none",
+      badge: n.finishing ? "Làm nốt trước" : n.retry ? `Lỗi · thử lại ${n.attempts}/${w.max_attempts || 3}` : "Chưa xử lý", state: n.finishing ? "running" : n.retry ? "error" : "none",
     })),
-    "Không có video nào chờ xử lý khớp nguồn này. Chỉ lấy video đã có file trong Kho và chưa xử lý thành công (chưa chạy, hoặc lỗi thì thử lại tối đa " + (w.max_attempts || 3) + " lần).",
+    "Không có video nào chờ xử lý khớp nguồn này. Chỉ lấy video đã có file trong Kho và chưa xử lý thành công (chưa chạy, hoặc lỗi thì thử lại tối đa " + (w.max_attempts || 3) + " lần). Video đã dựng xong mà chưa Hoàn thành thì được làm nốt (đăng, đánh dấu Hoàn thành) trước, không dựng lại.",
   ));
   body.appendChild(waDetails(
     `Kênh trong Kho khớp nguồn (${(w.channels || []).length})`,
-    (w.channels || []).map((c) => ({ text: `${c.platform} / ${c.channel}`, sub: `${c.total} video · ${c.done} đã xong · ${c.pending} chờ xử lý` })),
+    (w.channels || []).map((c) => ({ text: `${c.platform} / ${c.channel}`, sub: `${c.total} video · ${c.done} đã hoàn thành · ${c.pending} chờ xử lý` })),
     "Chưa có video nào trong Kho khớp nguồn này.",
   ));
   body.appendChild(waDetails(
@@ -221,7 +223,8 @@ function waRow(w) {
 
   const counts = document.createElement("div");
   counts.className = "wa-counts";
-  for (const [n, t, tone] of [[st.pending || 0, "chờ", "todo"], [st.done || 0, "xong", "ok"], [(st.failed || 0) + 0, "lỗi", "err"]]) {
+  // "xong" chỉ đếm video đã Hoàn thành; dựng xong mà chưa Hoàn thành nằm ở "đang xử lý"
+  for (const [n, t, tone] of [[st.pending || 0, "chờ", "todo"], [st.active || 0, "đang xử lý", "run"], [st.done || 0, "xong", "ok"], [(st.failed || 0) + 0, "lỗi", "err"]]) {
     const c = document.createElement("span");
     c.dataset.tone = n ? tone : "";
     c.textContent = `${n} ${t}`;
