@@ -9730,10 +9730,65 @@ dialog.confirm-dlg.stage-view {
   color: var(--error-text);
 }
 
-.dang-label {
-  display: inline-flex;
+.dang-login {
+  gap: 10px;
+}
+
+.dang-login .dang-msg {
+  flex: 1;
+  min-width: 0;
+}
+
+.dang-login .dang-login-btn {
+  margin-left: auto;
+}
+
+.dang-dich {
+  flex-wrap: nowrap;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
+  padding: 6px 8px;
+  border-radius: 10px;
+}
+
+.dang-dich:hover {
+  background: var(--surface-2);
+}
+
+.dang-label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+}
+
+.dang-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.dang-ten,
+.dang-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dang-meta {
+  font-size: 12px;
+}
+
+.dang-act {
+  display: inline-flex;
+  flex: none;
+  gap: 6px;
+}
+
+.dang-act .dang-xoa:hover:not(:disabled) {
+  color: var(--error-text);
+  border-color: var(--error-text);
 }
 
 .dang-logo {
@@ -9766,7 +9821,8 @@ dialog.confirm-dlg.stage-view {
 }
 
 .dang-nt .dang-list {
-  margin: 8px 0 0 12px;
+  margin: 6px 0 0 0;
+  gap: 2px;
 }
 
 

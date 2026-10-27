@@ -49,66 +49,86 @@ const DANG_HINT = {
   tiktok: "Chưa lưu tài khoản nào. Dán link trang cá nhân (https://www.tiktok.com/@ten_tai_khoan). Video đăng lên tài khoản TikTok đang đăng nhập ở trên.",
 };
 
-// Dòng đăng nhập của một nền tảng (đầu mỗi nhóm)
+// Dòng đăng nhập của một nền tảng (đầu mỗi nhóm): tên, huy hiệu trạng thái, nút đăng nhập nằm bên phải
 function dangLoginRow(key, p) {
   const row = document.createElement("div");
   row.className = "wfa-row dang-login";
   const name = document.createElement("b");
   name.textContent = DANG_NAMES[key];
-  const st = document.createElement("span");
-  st.className = "hint";
   const dn = p.dang_nhap;
-  st.textContent = dn.state === "waiting" || dn.state === "failed" ? dn.message
-    : p.dang_nhap_luc ? `Đã đăng nhập (${p.dang_nhap_luc.replace("T", " ")})` : "Chưa đăng nhập";
+  const waiting = dn.state === "waiting";
+  const failed = dn.state === "failed";
+  const badge = stateBadge(waiting ? "running" : failed ? "error" : p.dang_nhap_luc ? "done" : "none",
+    waiting ? "Đang chờ đăng nhập" : failed ? "Đăng nhập lỗi" : p.dang_nhap_luc ? "Đã đăng nhập" : "Chưa đăng nhập");
+  if (p.dang_nhap_luc) badge.title = `Đăng nhập lúc ${p.dang_nhap_luc.replace("T", " ")}`;
+  const when = document.createElement("span");
+  when.className = "hint dang-msg";
+  const m = /^\d{4}-(\d{2})-(\d{2})[T ](\d{2}:\d{2})/.exec(p.dang_nhap_luc || "");
+  when.textContent = waiting || failed ? dn.message : m ? `${m[2]}/${m[1]} ${m[3]}` : "";
   const btn = document.createElement("button");
   btn.type = "button";
-  btn.className = "btn secondary small";
-  btn.textContent = dn.state === "waiting" ? "Huỷ" : p.dang_nhap_luc ? "Đăng nhập lại" : "Đăng nhập";
+  btn.className = "btn secondary small dang-login-btn";
+  const label = document.createElement("span");
+  label.className = "btn-t";
+  label.textContent = waiting ? "Huỷ" : p.dang_nhap_luc ? "Đăng nhập lại" : "Đăng nhập";
+  btn.append(iconEl(waiting ? "ui-x" : p.dang_nhap_luc ? "ui-refresh" : "ui-link"), label);
   btn.addEventListener("click", async () => {
     try {
-      await dangCall(`/api/dang/dang-nhap/${key}${dn.state === "waiting" ? "/huy" : ""}`, "POST");
+      await dangCall(`/api/dang/dang-nhap/${key}${waiting ? "/huy" : ""}`, "POST");
     } catch (e) { toast(e.message); }
     dangLoad();
   });
-  row.append(name, st, btn);
+  row.append(name, badge, when, btn);
   return row;
 }
 
-// Dòng một nơi đăng: logo, tên (kèm tên kênh thật nếu khác), loại/link, nút lấy tên và logo, xoá
+// Dòng một nơi đăng: logo, tên và một dòng phụ (loại · link rút gọn, đầy đủ ở tooltip), hai nút biểu tượng ở bên phải
 function dangDichRow(x) {
   const row = document.createElement("div");
   row.className = "wfa-row dang-dich";
   const label = document.createElement("span");
   label.className = "dang-label";
-  label.appendChild(dangLogo(x));
+  const text = document.createElement("span");
+  text.className = "dang-text";
   const nm = document.createElement("b");
+  nm.className = "dang-ten";
   nm.textContent = x.ten;
+  const loai = x.loai === "ca_nhan" ? "Tài khoản cá nhân" : x.loai === "page" ? "Page" : x.nen_tang === "tiktok" ? "Tài khoản" : "Kênh";
+  const thang = x.loai === "ca_nhan" ? "" : x.url.replace(/^https?:\/\/(www\.)?/, "");
   const sub = document.createElement("span");
-  sub.className = "hint";
-  const loai = x.loai === "ca_nhan" ? "tài khoản cá nhân" : x.loai === "page" ? "page" : x.nen_tang === "tiktok" ? "tài khoản" : "kênh";
-  sub.textContent = `${x.ten_kenh && x.ten_kenh !== x.ten ? " (" + x.ten_kenh + ")" : ""} · ${loai}${x.loai === "ca_nhan" ? "" : " · " + x.url}`;
-  label.append(nm, sub);
-  const info = document.createElement("button");
-  info.type = "button";
-  info.className = "btn secondary small";
-  info.textContent = x.anh_luc ? "Làm mới tên và logo" : "Lấy tên và logo";
-  info.title = "Mở trình duyệt đã đăng nhập, đọc tên kênh/page và chụp logo (vài giây)";
+  sub.className = "hint dang-meta";
+  sub.textContent = [loai, x.ten_kenh && x.ten_kenh !== x.ten ? x.ten_kenh : "", thang].filter(Boolean).join(" · ");
+  sub.title = [x.ten_kenh && x.ten_kenh !== x.ten ? `Tên thật: ${x.ten_kenh}` : "", x.url].filter(Boolean).join("\n");
+  text.append(nm, sub);
+  label.append(dangLogo(x, 32), text);
+
+  // Nút chỉ có biểu tượng (tên ở tooltip và aria-label), cùng kiểu với các nút phụ khác của trang
+  const iconBtn = (icon, tip, extra) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = `btn secondary small icon-btn ${extra || ""}`.trim();
+    b.title = tip;
+    b.setAttribute("aria-label", tip);
+    b.appendChild(iconEl(icon));
+    return b;
+  };
+  const info = iconBtn("ui-refresh", x.anh_luc ? "Làm mới tên và logo (mở trình duyệt đã đăng nhập, mất vài giây)" : "Lấy tên và logo (mở trình duyệt đã đăng nhập, mất vài giây)");
   info.addEventListener("click", async () => {
     info.disabled = true;
-    info.textContent = "Đang lấy...";
+    info.setAttribute("aria-busy", "true");
     try { await dangCall(`/api/dang/dich/${x.id}/thong-tin`, "POST"); toast("✓ Đã lấy tên và logo"); } catch (e) { toast(e.message); }
     dangLoad();
   });
-  const del = document.createElement("button");
-  del.type = "button";
-  del.className = "btn secondary small";
-  del.textContent = "Xoá";
+  const del = iconBtn("ui-trash", `Xoá nơi đăng "${x.ten}"`, "dang-xoa");
   del.addEventListener("click", async () => {
     if (!(await confirmDialog(`Xoá nơi đăng "${x.ten}"? Các quy trình đang chọn nơi này sẽ không đăng được nữa.`, { title: "Xoá nơi đăng", ok: "Xoá", danger: true }))) return;
     try { await dangCall(`/api/dang/dich/${x.id}`, "DELETE"); } catch (e) { toast(e.message); }
     dangLoad();
   });
-  row.append(label, info, del);
+  const act = document.createElement("span");
+  act.className = "dang-act";
+  act.append(info, del);
+  row.append(label, act);
   return row;
 }
 
@@ -175,7 +195,10 @@ function dangRender() {
   const add = document.createElement("button");
   add.type = "submit";
   add.className = "btn small";
-  add.textContent = "Lưu kênh";
+  const addLabel = document.createElement("span");
+  addLabel.className = "btn-t";
+  addLabel.textContent = "Thêm nơi đăng";
+  add.append(iconEl("ui-plus"), addLabel);
   form.append(kind, url, ten, add);
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
