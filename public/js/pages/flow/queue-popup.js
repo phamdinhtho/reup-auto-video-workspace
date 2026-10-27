@@ -51,7 +51,21 @@
   function showPick() {
     if (wf.busy) return;
     const ids = [...wfq.selected];
-    const item = ids.length ? wfqById(ids[ids.length - 1]) : null;
+    // Mở từ khung "Tác vụ nền" (flow.html?lib=): theo video đó thay vì video tick cuối (tick từ phiên trước còn nhớ ở sessionStorage),
+    // cho tới khi người dùng đổi phần đã tick
+    let item = null;
+    if (wfq.watch && wfq.items.length) {
+      const pick = ids.join(",");
+      if (wfq.watchPick === null) wfq.watchPick = pick;
+      if (pick === wfq.watchPick) item = wfqById(wfq.watch) || null;
+      else wfq.watch = "";
+    }
+    if (!item) item = ids.length ? wfqById(ids[ids.length - 1]) : null;
+    if (item && item.id === wfq.watch && !wfq.watchOpened) {     // video đã có tác vụ lồng tiếng thì mở tiến trình của nó, một lần
+      wfq.watchOpened = true;
+      const jid = item.flow && item.flow.job_id;
+      if (jid && !wf.info) wfOpenJob(jid);
+    }
     if (item && item.id !== shownId) {
       shownId = item.id;
       wfShowPreview(wfLibraryAnalysis(item));

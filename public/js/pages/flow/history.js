@@ -81,10 +81,10 @@ async function wfRestore() {
   let lib = "";
   try { lib = (new URLSearchParams(location.search).get("lib") || "").trim(); } catch { /* bỏ qua */ }
   if (lib) {
-    wfq.focus = wfq.reveal = lib;
-    wfq.filter = "all";                                   // dòng của video phải nằm trong danh sách đang hiện
-    wfq.channel = "";
-    if (wfq.items.length) wfqRender();                    // Kho đã đọc xong trước trang: dựng lại để cuộn tới dòng; chưa thì lần đọc tới sẽ làm
+    wfq.focus = wfq.watch = lib;                          // khung xem trước và dải công đoạn theo video này (xem showPick ở queue-popup.js)
+    wfq.watchPick = null;
+    wfq.watchOpened = !!asked;                            // đã có `job` trên link thì tác vụ được mở ngay dưới đây
+    if (wfq.items.length) wfqRender();                    // Kho đã đọc xong trước trang: dựng lại để áp dụng; chưa thì lần đọc tới sẽ làm
   }
   let id = asked;
   if (!id && !lib) { try { id = (JSON.parse(localStorage.getItem(WF_JOB_KEY)) || {}).id; } catch {} }   // có `lib` thì không mở nhầm kết quả của video lần trước

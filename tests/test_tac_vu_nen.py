@@ -54,12 +54,17 @@ class TacVuNenTest(unittest.TestCase):
     def test_tac_vu_va_quy_trinh_duoc_tra_ve(self):
         luot = {"id": "r1", "workflow_id": "w1", "name": "Quy trình A", "status": "running", "stage": "Dịch", "trigger": "manual",
                "started_at": 1.0, "finished_at": None, "ok": 1, "failed": 0, "skipped": 0, "error": None,
-               "items": [{"id": "i1", "title": "V1", "status": "running", "stage": "Dịch", "platform": "Bilibili"}]}
+               "items": [{"id": "i1", "title": "V1", "status": "running", "stage": "Dịch", "platform": "Bilibili", "job_id": "j9"},
+                         {"id": "i2", "title": "V2", "status": "running", "stage": "Nhận dạng giọng nói", "platform": "Bilibili", "job_id": None}]}
         du_lieu = self._lay_du_lieu(cac_luot=[luot])
         self.assertEqual(du_lieu["jobs"][0]["percent"], 40)
         ket_qua = du_lieu["runs"][0]
-        self.assertEqual((ket_qua["name"], ket_qua["total"]), ("Quy trình A", 1))
-        self.assertEqual(ket_qua["items"], [{"title": "V1", "status": "running", "stage": "Dịch"}])
+        self.assertEqual((ket_qua["name"], ket_qua["total"]), ("Quy trình A", 2))
+        # `id` (mã mục Kho) và `job_id` phải có để khung hoạt động mở đúng video ở tab Quy trình; chưa có tác vụ thì job_id là None
+        self.assertEqual(ket_qua["items"], [
+            {"id": "i1", "title": "V1", "status": "running", "stage": "Dịch", "job_id": "j9"},
+            {"id": "i2", "title": "V2", "status": "running", "stage": "Nhận dạng giọng nói", "job_id": None},
+        ])
 
     def test_kho_tat_thi_tra_du_lieu_rong(self):
         with mock.patch.object(kho, "LIBRARY_ENABLED", False):

@@ -29,7 +29,8 @@ def _rut_gon_luot_luu_kenh(luot: dict) -> dict:
 def _rut_gon_luot_quy_trinh(luot: dict) -> dict:
     cac_khoa = ("id", "workflow_id", "name", "status", "stage", "trigger", "started_at", "finished_at", "ok", "failed", "skipped", "error", "note")
     ket_qua = {khoa: luot.get(khoa) for khoa in cac_khoa}
-    ket_qua["items"] = [{khoa: muc.get(khoa) for khoa in ("title", "status", "stage")} for muc in (luot.get("items") or [])[:MUC_QUY_TRINH_TOI_DA]]
+    # `id` (mã mục Kho) và `job_id` (tác vụ lồng tiếng, chưa có lúc đang nhận dạng giọng) để khung hoạt động mở đúng video ở tab Quy trình
+    ket_qua["items"] = [{khoa: muc.get(khoa) for khoa in ("id", "title", "status", "stage", "job_id")} for muc in (luot.get("items") or [])[:MUC_QUY_TRINH_TOI_DA]]
     ket_qua["total"] = len(luot.get("items") or [])
     return ket_qua
 
