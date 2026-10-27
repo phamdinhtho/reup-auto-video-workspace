@@ -4518,9 +4518,6 @@ dialog#typed-confirm {
 }
 
 .wfa-sec-body {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
   padding: 0 0 14px;
 }
 
@@ -4537,6 +4534,43 @@ dialog#typed-confirm {
 .wfa-sec-body .hint {
   max-width: 78ch;
   line-height: 1.5;
+}
+
+/* Nội dung mục và khối con là lưới hai cột: ô nhỏ (waField(..., true) = .is-half) xếp cặp, mọi thứ khác (công tắc, ghi chú, khối lồng nhau, ô
+   nhập dài) chiếm trọn hàng nên bố cục cũ không đổi; màn hẹp về một cột. */
+.wfa-sec-body,
+.wfa-sub,
+.wfa-stylebody {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 28px;
+  align-items: start;
+}
+
+.wfa-sec-body > *,
+.wfa-sub > *,
+.wfa-stylebody > * {
+  grid-column: 1 / -1;
+}
+
+.wfa-sec-body > .is-half,
+.wfa-sub > .is-half,
+.wfa-stylebody > .is-half {
+  grid-column: auto;
+}
+
+@media (max-width: 820px) {
+  .wfa-sec-body,
+  .wfa-sub,
+  .wfa-stylebody {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .wfa-sec-body > .is-half,
+  .wfa-sub > .is-half,
+  .wfa-stylebody > .is-half {
+    grid-column: 1 / -1;
+  }
 }
 
 /* Thanh đầu khung chỉnh sửa: tiêu đề + mở/thu gọn hết + nút Lưu thứ hai */
@@ -4576,9 +4610,6 @@ dialog#typed-confirm {
 }
 
 .wfa-sub {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
   margin-left: 6px;
   padding: 4px 0 2px 14px;
   border-left: 2px solid var(--border-strong);
@@ -4689,11 +4720,14 @@ dialog#typed-confirm {
   max-width: 140px;
 }
 
-.wfa-voices,
-.wfa-stylebody {
+.wfa-voices {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  padding-bottom: 12px;
+}
+
+.wfa-stylebody {
   padding-bottom: 12px;
 }
 
@@ -4741,11 +4775,12 @@ dialog#typed-confirm {
   max-width: 320px;
 }
 
+/* Nguồn video trong Kho: lưới các công tắc (trước đây xếp ngang tự xuống dòng nên rối) */
 .wfa-src {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 16px;
-  max-height: 180px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 8px 20px;
+  max-height: 220px;
   overflow-y: auto;
 }
 

@@ -127,9 +127,10 @@ function waToggle(label, checked) {
   return { el: lab, input };
 }
 
-function waField(label, control) {
+// `half`: ô nhỏ (chọn, số, thanh trượt) chỉ chiếm nửa hàng, hai ô liền nhau xếp thành hai cột; mặc định ô chiếm trọn hàng (xem .wfa-sub trong CSS)
+function waField(label, control, half) {
   const f = document.createElement("div");
-  f.className = "fgroup";
+  f.className = "fgroup" + (half ? " is-half" : "");
   const l = document.createElement("span");
   l.className = "flabel";
   l.textContent = label;

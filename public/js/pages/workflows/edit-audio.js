@@ -86,7 +86,7 @@ function waEditVoice(ctx) {
   syncAuto();
   const secVoice = add(waSection("Giọng đọc", false, () =>
     [autoGender.input.checked ? "Theo người nói" : genderInputs.Male.checked ? "Nam" : "Nữ", `${Number(rate.input.value) > 0 ? "+" : ""}${rate.input.value}%`, useVoices.input.checked ? "giọng riêng từng ngôn ngữ" : ""].filter(Boolean).join(" · ")));
-  secVoice.body.append(autoGender.el, autoHint, multiVoice.el, waField("Giọng mặc định", genderBox), waField("Tốc độ đọc", rate.el), useVoices.el, voicesSub);
+  secVoice.body.append(autoGender.el, autoHint, multiVoice.el, waField("Giọng mặc định", genderBox, true), waField("Tốc độ đọc", rate.el, true), useVoices.el, voicesSub);
   return { genderInputs, autoGender, multiVoice, rate, voices, useVoices, renderVoices, sec: secVoice };
 }
 

@@ -63,12 +63,12 @@ function waEditVideo(ctx) {
     l.append(lab + " ", inp);
     colors.appendChild(l);
   }
-  const boxSub = waGate(hasBox, waField("Màu nền hộp", cBox), waField("Độ đậm nền hộp", boxOp.el));
+  const boxSub = waGate(hasBox, waField("Màu nền hộp", cBox, true), waField("Độ đậm nền hộp", boxOp.el, true));
   colors.removeChild(colors.lastChild);          // màu nền hộp chỉ hỏi khi bật nền hộp
   const styleBox = document.createElement("div");
   styleBox.className = "wfa-stylebody";
-  styleBox.append(waField("Font", fontSel), waField("Màu chữ và viền", colors), waField("Cỡ chữ", size.el), waField("Độ dày viền", outline.el),
-                  bold.el, hasBox.el, boxSub, waField("Vị trí", posSel), waField("Cách mép", margin.el));
+  styleBox.append(waField("Font", fontSel, true), waField("Màu chữ và viền", colors, true), waField("Cỡ chữ", size.el, true), waField("Độ dày viền", outline.el, true),
+                  bold.el, hasBox.el, boxSub, waField("Vị trí", posSel, true), waField("Cách mép", margin.el, true));
   const burnSub = waGate(burn, styleBox);
   const renderSub = waGate(render, burn.el, burnSub, cutOutro.el);
   const secVideo = add(waSection("Video xuất ra", false, () =>
@@ -104,7 +104,7 @@ function waEditOrigVideo(ctx) {
   const coverAuto = waToggle("Tự dò vị trí phụ đề từng lúc (khuyên dùng)", cv.auto !== false);
   const coverFixed = document.createElement("div");
   coverFixed.className = "wfa-sub";
-  coverFixed.append(waField("Vị trí phụ đề gốc", coverPos), waField("Chiều cao dải che", coverH.el));
+  coverFixed.append(waField("Vị trí phụ đề gốc", coverPos, true), waField("Chiều cao dải che", coverH.el, true));
   const syncFixed = () => { coverFixed.hidden = coverAuto.input.checked; };
   coverAuto.input.addEventListener("change", syncFixed);
   syncFixed();
@@ -342,7 +342,7 @@ function waEditAutoEdit(ctx) {
     return i;
   };
   const trimStart = numField(ae.trim_start, "Số giây cắt ở đầu"), trimEnd = numField(ae.trim_end, "Số giây cắt ở cuối");
-  const trimSub = waGate(trimOn, waField("Cắt bỏ ở đầu (giây)", trimStart), waField("Cắt bỏ ở cuối (giây)", trimEnd));
+  const trimSub = waGate(trimOn, waField("Cắt bỏ ở đầu (giây)", trimStart, true), waField("Cắt bỏ ở cuối (giây)", trimEnd, true));
 
   const logoOn = waToggle("Chèn logo mặc định", !!ae.logo);
   const logoPos = waOptSelect([{ code: "tl", name: "Trên trái" }, { code: "tr", name: "Trên phải" }, { code: "bl", name: "Dưới trái" }, { code: "br", name: "Dưới phải" }], (ae.logo || {}).position || "br");
@@ -355,7 +355,7 @@ function waEditAutoEdit(ctx) {
   fetch("/api/edit/logo").then((r) => r.json()).then((d) => {
     logoNote.textContent = d.exists ? "Dùng logo đã lưu ở tab Chỉnh sửa." : "Chưa có logo đã lưu: vào tab Chỉnh sửa, tải logo lên để dùng ở đây.";
   }).catch(() => {});
-  const logoSub = waGate(logoOn, logoNote, waField("Vị trí", logoPos), waField("Kích thước", logoSize.el), waField("Độ đậm", logoOp.el));
+  const logoSub = waGate(logoOn, logoNote, waField("Vị trí", logoPos, true), waField("Kích thước", logoSize.el, true), waField("Độ đậm", logoOp.el, true));
 
   const wmOn = waToggle("Chèn chữ watermark", !!ae.watermark);
   const wm = { text: "", font: "Arial", color: "#FFFFFF", outline_color: "#000000", outline: 2, bold: true, x: 0.04, y: 0.95, size: 25, opacity: 0.8, ...(ae.watermark || {}) };
@@ -385,8 +385,8 @@ function waEditAutoEdit(ctx) {
   wmPos.value = wmNear;
   const wmSize = waRange(5, 60, 1, Math.round(wm.size), (v) => `${v}% chiều rộng`);
   const wmOp = waRange(20, 100, 5, Math.round(wm.opacity * 100), (v) => `${v}%`);
-  const wmSub = waGate(wmOn, waField("Nội dung", wmText), waField("Font", wmFont), waField("Màu chữ", wmColor), waField("Vị trí", wmPos),
-                       waField("Kích thước", wmSize.el), waField("Độ đậm", wmOp.el));
+  const wmSub = waGate(wmOn, waField("Nội dung", wmText), waField("Font", wmFont, true), waField("Màu chữ", wmColor, true), waField("Vị trí", wmPos, true),
+                       waField("Kích thước", wmSize.el, true), waField("Độ đậm", wmOp.el, true));
 
   const regOn = waToggle("Che các vùng cố định (logo hoặc chữ gốc)", (ae.regions || []).length > 0);
   const regs = (ae.regions || []).map((r) => ({ ...r }));
@@ -399,12 +399,12 @@ function waEditAutoEdit(ctx) {
   const fitSel = waOptSelect([{ code: "blur", name: "Giữ đủ hình, nền làm mờ" }, { code: "crop", name: "Cắt giữa, lấp đầy khung" }, { code: "pad", name: "Viền đen" }],
                              ae.fit || "blur");
   fitSel.value = ae.fit || "blur";
-  const fitField = waField("Khi khác tỉ lệ video gốc", fitSel);
+  const fitField = waField("Khi khác tỉ lệ video gốc", fitSel, true);
   const syncFit = () => { fitField.hidden = fmtSel.value === "original"; };
   fmtSel.addEventListener("change", syncFit);
   syncFit();
 
-  const editSub = waGate(autoOn, waField("Khung hình xuất", fmtSel), fitField, trimOn.el, trimSub, logoOn.el, logoSub, wmOn.el, wmSub, regOn.el, regSub);
+  const editSub = waGate(autoOn, waField("Khung hình xuất", fmtSel, true), fitField, trimOn.el, trimSub, logoOn.el, logoSub, wmOn.el, wmSub, regOn.el, regSub);
   const editNote = document.createElement("div");
   editNote.className = "hint";
   const syncEdit = () => {
