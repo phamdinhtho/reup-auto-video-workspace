@@ -11,6 +11,7 @@ async function wfRun(ev) {
   if (wf.busy) return;
   if (!wfqPending().length) return setWfError("Hãy chọn video trong Kho để chạy.");
   setWfError("");
+  if (!(await wfPostConfirm(wfqPending().length))) return;     // bật đăng công khai thì hỏi trước khi chạy
   return wfRunQueue();
 }
 
@@ -78,6 +79,8 @@ async function wfRunOne(src) {
   $("wf-cancel").hidden = false;
   $("wf-steps").hidden = false;
   for (let i = 0; i < $("wf-steps").children.length; i++) wfStep(i, "pending", "");
+  const post = wfPostOptions();           // chỉnh sửa tự động / đăng (mặc định tắt): hiện thêm bước tương ứng để theo dõi
+  wfPostPrepare(post);
   wf.dubStep = WF_STEP.TRANSLATE;
   const prog = wfProgress.start("Đang chạy quy trình...");
   let step = 0;
@@ -122,7 +125,7 @@ async function wfRunOne(src) {
     wfStep(WF_STEP.META, "run", "Đang dịch tên và mô tả...");
     prog.set("Đang dịch tên và mô tả...");
     const pj = await libraryProcess(item.id, {
-      options: wfAutoOptions(), cues, cues_lang: cuesLang, cues_by: td.by,
+      options: { ...wfAutoOptions(), ...post }, cues, cues_lang: cuesLang, cues_by: td.by,
       music: wf.music ? { kind: "upload", ref: wf.music.id } : null, music_volume: settings.musicVol,
     });
     wf.info = pj.info;
@@ -142,6 +145,7 @@ async function wfRunOne(src) {
     const st = await pollJob(pj.id, { set: (t, p) => { prog.set(t, p); wfDubProgress(t, p); } }, () => wf.cancelled);
     wfDubDone(`${st.result.langs.length} ngôn ngữ, ${st.result.lines} dòng`);
     wfStep(WF_STEP.DONE, "done", "Đã lồng tiếng xong, tải về hoặc làm ảnh bìa ở bước kế tiếp");
+    wfPostAfterDub(item.id, post, st);
     wf.result = st;
     renderWfResult();
     prog.end("Quy trình hoàn tất");

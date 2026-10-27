@@ -5,7 +5,7 @@
 const PIPE_SHORT = {
   download: ["Tải về", "ui-download"], transcript: ["Lời gốc", "ui-captions"], translate: ["Dịch", "ui-globe"],
   gender: ["Giọng nam/nữ", "ui-volume"], voice: ["Lồng tiếng", "ui-mic"], render: ["Dựng video", "ui-film"], edit: ["Chỉnh sửa", "ui-scissors"],
-  qc: ["Kiểm tra", "ui-eye"], cover: ["Ảnh bìa", "ui-image"], publish: ["Gửi Studio", "ui-upload"],
+  qc: ["Kiểm tra", "ui-eye"], cover: ["Ảnh bìa", "ui-image"], publish: ["Đăng bài", "ui-upload"],
 };
 const PIPE_STATE_TEXT = { done: "Hoàn thành", running: "Đang xử lý", pending: "Chờ xử lý", failed: "Lỗi", stale: "Cần làm lại", off: "Không dùng" };
 

@@ -1,6 +1,6 @@
 // Tab Quy trình 1: bước cuối "Ảnh bìa tiếng Việt" sau khi lồng tiếng xong. Thay chữ Trung lớn trên ảnh bìa của video gốc
 // bằng tiếng Việt (cùng API với nút "Ảnh bìa Việt" ở trang Kho: POST /api/library/{id}/thumb/localize), xem ảnh gốc cạnh bản mới.
-const WF_THUMB_STEP = 10;     // vị trí trong #wf-steps: 0 Tải về, 1 Lời gốc, 2 Dịch, 3 Lồng tiếng, 4 Hoàn thành, 5 Ảnh bìa
+const WF_THUMB_STEP = WF_STEP.THUMB;     // vị trí trong #wf-steps (xem WF_STEP ở core.js)
 
 // Dải công đoạn trên đầu trang đọc lại trạng thái công đoạn "Ảnh bìa" của video đang theo dõi
 function wfThumbRefreshStrip() {

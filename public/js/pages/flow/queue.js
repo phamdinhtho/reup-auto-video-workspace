@@ -435,6 +435,7 @@ async function wfRerunFrom(item, stage) {
   let msg = `Chạy lại video "${item.title || "(Không có tiêu đề)"}" từ ${from}. Kết quả của bước này${redo.length ? ` và các bước sau (${redo.map(pipeName).join(", ")})` : ""} sẽ bị xoá và làm lại, các bước trước được giữ và dùng lại. Chạy ngay với tuỳ chọn đang chọn ở form.`;
   if (manual.length) msg += ` ${manual.map(pipeName).join(", ")} không tự chạy ở đây, làm lại bằng nút riêng.`;
   if (!(await confirmDialog(msg, { title: "Chạy lại từ bước này?", ok: "Chạy lại", danger: true }))) return;
+  if (!(await wfPostConfirm(1))) return;            // chạy lại cũng dùng tuỳ chọn đăng đang chọn ở form
   try {
     const res = await fetch(`/api/library/${encodeURIComponent(item.id)}/stages/${encodeURIComponent(stage.key)}/rerun`, { method: "POST" });
     const d = await jsonOrEmpty(res);
@@ -454,7 +455,7 @@ async function wfRerunFrom(item, stage) {
 // trong Kho); duyệt, hoàn thành, ảnh bìa không có icon.
 const WF_STEP_RERUN = {
   [WF_STEP.SAVE]: "download", [WF_STEP.TRANSCRIPT]: "transcript", [WF_STEP.LANG]: "transcript", [WF_STEP.META]: "translate", [WF_STEP.TRANSLATE]: "translate",
-  [WF_STEP.VOICE]: "voice", [WF_STEP.RENDER]: "render", [WF_STEP.QC]: "qc",
+  [WF_STEP.VOICE]: "voice", [WF_STEP.RENDER]: "render", [WF_STEP.EDIT]: "edit", [WF_STEP.QC]: "qc",
 };
 
 // Tạo icon (một lần) và hiện/ẩn theo trạng thái: chỉ hiện khi không có quy trình nào đang chạy và có video vừa chạy để chạy lại

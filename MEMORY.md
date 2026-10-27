@@ -504,3 +504,10 @@ Người dùng muốn "lâu lâu chạy một lần, chỉ nhấn một nút" đ
 
 - **Why:** các nền tảng đổi cấu trúc liên tục (yt-dlp, snapwc, giao diện DeepSeek/Facebook) nên tính năng hỏng âm thầm, người dùng chỉ biết khi chạy quy trình dở dang.
 - **How to apply:** kiểm tra chỉ ĐỌC và thử nhẹ, không đăng/tải vào Kho/đổi cấu hình; thêm tính năng mới thì thêm một hàm `@_dang_ky`. Phân tích TikTok/Facebook/Douyin cần video của nền tảng đó trong Kho hoặc link người dùng đặt ở ô "Video mẫu" (Kho hiện chỉ có Bilibili nên 3 nền tảng này đang "Bỏ qua"); YouTube/Bilibili có mẫu sẵn. Bilibili đang bị 412 thì kiểm tra tự bỏ qua để khỏi kéo dài thời gian bị chặn. Kết quả lần đầu trên máy này: 24 ổn, 1 cần chú ý (Studio chưa bật), 5 bỏ qua. `luong_nen` chỉ đúng khi chạy trong server thật (cần `lifespan` khởi động luồng nền), không đo được khi import `backend.main` rời.
+
+## Chạy tay có chỉnh sửa tự động và đăng nền tảng (27/10/2026)
+
+Người dùng muốn thêm hai bước "chỉnh sửa tự động" và "đăng nền tảng" vào quy trình để quan sát luôn. Đã làm cho tab Quy trình (chạy tay): mục "Chỉnh sửa và đăng" ở form (`pages/flow/post.js`), hai bước mới ở danh sách Tiến trình (`WF_STEP.EDIT`, `WF_STEP.PUBLISH`; số thứ tự các bước sau Dựng video đã dời), server lưu thành phẩm và đăng qua `quy_trinh._after_manual`, công đoạn `publish` ghi `running` trước khi xếp hàng đăng. Sửa luôn lỗi `update()` làm mất `dang` khi lưu từ tab Quy trình. Nhãn bước `publish` ở dải công đoạn đổi thành "Đăng bài".
+
+- **Why:** chạy tay trước đó dừng ngay sau khi dựng video, không có chỉnh sửa tự động và không đăng; muốn nhìn cả chuỗi tại một chỗ.
+- **How to apply:** đăng và chỉnh sửa mặc định TẮT, lựa chọn đăng không được nhớ qua lần mở trang; bật đăng thì luôn xác nhận (đăng công khai khó thu hồi). Chưa xem bằng mắt trên trình duyệt thật (27/10/2026): "Browser 1" trong Claude in Chrome báo ERR_CONNECTION_REFUSED tới 127.0.0.1:8000 nên không chạy trên máy này, nghi là máy khác. Tên hiển thị chỉ là "Browser 1/2", muốn kiểm tra giao diện thì hỏi lại người dùng trình duyệt nào là Personal, hoặc nhờ họ tự mở flow.html. `tests/browser/run.py` vẫn quá 240 giây (cả ở HEAD) nên không dùng được.

@@ -875,8 +875,12 @@ def _dang_trinh_duyet(product_id: str, opts: WorkflowOptions, st: dict, source_i
             _mark(source_id, opts, "success" if ok else "failed", ("publish",), error=None if ok else loi)
 
     try:
+        if source_id:                                            # ghi TRƯỚC khi xếp hàng: việc đăng lỗi ngay thì `xong` chạy trước khi xếp hàng trả về
+            _mark(source_id, opts, "running", ("publish",))
         viec = dang_trinh_duyet.xep_hang(product_id, list(opts.dang.dich), khi_xong=xong)
         st["dang"] = "queued" if viec else "skipped"
+        if source_id and not viec:                               # mọi nơi đã đăng rồi: không có gì chờ
+            _mark(source_id, opts, "success", ("publish",))
     except Exception as e:
         st["dang"] = "error"
         if source_id:
@@ -909,6 +913,8 @@ def _save_product(job: dict, item: dict, workflow: str, st: dict, opts: Workflow
             _dang_trinh_duyet(out["id"], opts, st, item["id"])
     except Exception as e:
         st["note"] = f"Không lưu được thành phẩm vào Kho: {_error_text(e)[:120]}"
+        if opts and (opts.studio or opts.dang):
+            _mark(item["id"], opts, "failed", ("publish",), error=st["note"])
 
 
 def _public_run(r: dict) -> dict:
@@ -1074,6 +1080,25 @@ def _watch_job(item_id: str, opts: WorkflowOptions, jid: str) -> None:
         time.sleep(2)
     if job is not None:
         _mark_job_result(item_id, opts, job)
+        if job["status"] == "done" and opts.save_product and (opts.studio or opts.dang):
+            _after_manual(item_id, opts, job)
+
+
+MANUAL_NAME = "Chạy tay"           # tên nhóm thành phẩm của video chạy tay (Kho: AutoReup / Thành phẩm: Chạy tay)
+
+
+def _after_manual(item_id: str, opts: WorkflowOptions, job: dict) -> None:
+    """Chạy tay có bật gửi Studio hoặc đăng bằng trình duyệt: lưu thành phẩm vào Kho rồi gửi/đăng như bước cuối của quy trình
+    theo lịch (`_save_product`). Công đoạn `publish` ghi "running" ngay để dải công đoạn ở tab Quy trình thấy việc đang chờ; lỗi
+    chỉ ghi vào công đoạn (nút "Đăng" ở Kho đăng lại được), không làm hỏng tác vụ lồng tiếng đã xong."""
+    item = lib.get_item(item_id)
+    if not item:
+        return
+    _mark(item_id, opts, "running", ("publish",), job_id=job.get("id"))
+    st: dict = {}
+    _save_product(job, item, MANUAL_NAME, st, opts)
+    if "product_id" not in st:                                   # chưa có thành phẩm trong Kho thì không có gì để gửi hay đăng
+        _mark(item_id, opts, "failed", ("publish",), error=(st.get("note") or "Không lưu được thành phẩm vào Kho").strip()[:300])
 
 
 def process_now(item_id: str, opts: WorkflowOptions, cues: list | None = None, cues_lang: str | None = None,
@@ -1240,7 +1265,7 @@ def update(wf_id: str, patch: dict) -> dict:
             wf["name"] = patch["name"].strip()[:60]
         if patch.get("options") is not None:
             new_opts = _options_dict(patch["options"])
-            for key in ("auto_edit", "save_product", "mode", "studio", "thumb_vi"):           # lưu từ tab Quy trình không có các phần này: giữ bản cũ
+            for key in ("auto_edit", "save_product", "mode", "studio", "dang", "thumb_vi"):   # lưu từ tab Quy trình không có các phần này: giữ bản cũ
                 if key not in patch["options"].model_fields_set and key in (wf.get("options") or {}):
                     new_opts[key] = wf["options"][key]
             wf["options"] = new_opts

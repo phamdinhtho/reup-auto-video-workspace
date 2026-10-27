@@ -119,9 +119,11 @@
                 <li><span class="wf-dot"></span><div><b>Dịch lời thoại</b><small></small></div></li>
                 <li><span class="wf-dot"></span><div><b>Đọc giọng</b><small></small></div></li>
                 <li><span class="wf-dot"></span><div><b>Dựng video</b><small></small></div></li>
+                <li hidden><span class="wf-dot"></span><div><b>Chỉnh sửa tự động</b><small></small></div></li>
                 <li><span class="wf-dot"></span><div><b>Kiểm tra thành phẩm</b><small></small></div></li>
                 <li><span class="wf-dot"></span><div><b>Hoàn thành</b><small></small></div></li>
                 <li><span class="wf-dot"></span><div><b>Ảnh bìa tiếng Việt</b><small></small></div></li>
+                <li hidden><span class="wf-dot"></span><div><b>Đăng lên nền tảng</b><small></small></div></li>
               </ol>
               </section>
               <section id="wfr-panel" class="panel" hidden>
@@ -253,6 +255,38 @@
                     <label class="check"><input id="wf-cut-outro" type="checkbox" checked> Cắt đoạn kết của Bilibili (thẻ kênh nền đen ở cuối video)</label>
                     <label class="check"><input id="wf-review" type="checkbox"> Dừng để duyệt và sửa phụ đề gốc trước khi dịch</label>
                     <div id="wf-render-note" class="hint" hidden>Đã tắt render: chỉ xuất file âm thanh (mp3) và phụ đề, không dựng lại video. Dùng khi video gốc đã chuẩn.</div>
+                  </div>
+                  </details>
+                  <details id="wf-acc-post" class="wf-acc">
+                    <summary><span class="wf-acc-t">Chỉnh sửa và đăng</span><span id="wf-acc-post-s" class="wf-acc-s"></span></summary>
+                  <div class="wf-out">
+                    <label class="check"><input id="wf-edit" type="checkbox" autocomplete="off"> Chỉnh sửa tự động sau khi dựng video</label>
+                    <div id="wf-edit-sub" class="wf-sub" hidden>
+                      <div class="wf-head"><label class="flabel" for="wf-edit-format">Khung hình</label>
+                        <select id="wf-edit-format" autocomplete="off">
+                          <option value="original">Giữ nguyên</option>
+                          <option value="reels" selected>Dọc 9:16 (Reels, Shorts, TikTok)</option>
+                          <option value="youtube">Ngang 16:9 (YouTube)</option>
+                          <option value="square">Vuông 1:1</option>
+                        </select>
+                      </div>
+                      <div class="wf-head"><label class="flabel" for="wf-edit-fit">Phần thừa của khung</label>
+                        <select id="wf-edit-fit" autocomplete="off">
+                          <option value="blur" selected>Nền mờ</option>
+                          <option value="crop">Cắt bớt</option>
+                          <option value="pad">Viền đen</option>
+                        </select>
+                      </div>
+                      <div class="wf-head"><label class="flabel" for="wf-edit-trim-start">Cắt đầu / cuối (giây)</label>
+                        <span class="wf-quick"><input id="wf-edit-trim-start" class="text-input" type="number" min="0" max="600" step="0.5" value="0" aria-label="Cắt bỏ ở đầu (giây)" autocomplete="off"> <input id="wf-edit-trim-end" class="text-input" type="number" min="0" max="600" step="0.5" value="0" aria-label="Cắt bỏ ở cuối (giây)" autocomplete="off"></span>
+                      </div>
+                      <div class="hint" data-tip>Logo, chữ watermark và vùng che cố định cấu hình ở trang Lịch (quy trình theo lịch); ở đây chỉ chỉnh khung hình và điểm cắt.</div>
+                    </div>
+                    <label class="check"><input id="wf-dang" type="checkbox" autocomplete="off"> Đăng thành phẩm lên kênh đã lưu bằng trình duyệt (đăng CÔNG KHAI)</label>
+                    <div id="wf-dang-sub" class="wf-sub" hidden>
+                      <div id="wf-dang-list" class="wfa-regions"></div>
+                      <div id="wf-dang-note" class="hint" aria-live="polite"></div>
+                    </div>
                   </div>
                   </details>
                   <details class="wf-more wf-acc">
@@ -398,6 +432,7 @@
   <script src="js/pages/flow/core.js"></script>
   <script src="js/pages/flow/form.js"></script>
   <script src="js/pages/flow/voices.js"></script>
+  <script src="js/pages/flow/post.js"></script>
   <script src="js/pages/flow/run.js"></script>
   <script src="js/pages/flow/history.js"></script>
   <script src="js/pages/flow/result.js"></script>

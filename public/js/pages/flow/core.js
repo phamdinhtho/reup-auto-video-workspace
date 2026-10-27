@@ -170,12 +170,13 @@ setInterval(() => {
 }, 1000);
 // Vị trí các bước trong #wf-steps (flow.html). Lồng tiếng chạy một tác vụ trên server nhưng hiện thành bốn bước con
 // (dịch lời → đọc giọng → dựng video → kiểm tra) theo chữ tiến độ của tác vụ.
-const WF_STEP = { SAVE: 0, TRANSCRIPT: 1, LANG: 2, REVIEW: 3, META: 4, TRANSLATE: 5, VOICE: 6, RENDER: 7, QC: 8, DONE: 9, THUMB: 10 };
+const WF_STEP = { SAVE: 0, TRANSCRIPT: 1, LANG: 2, REVIEW: 3, META: 4, TRANSLATE: 5, VOICE: 6, RENDER: 7, EDIT: 8, QC: 9, DONE: 10, THUMB: 11, PUBLISH: 12 };
 
 function wfDubIndex(text) {
   const t = String(text || "").toLowerCase();
   if (t.includes("kiểm tra thành phẩm")) return WF_STEP.QC;
-  if (/xuất video|ghép các bản|ghép hình|mặt nạ che|vẽ phụ đề|mã hoá video|chỉnh sửa tự động|đóng gói|xuất tiếng gốc|đã dựng trước|bản chỉnh sửa đã lưu/.test(t)) return WF_STEP.RENDER;
+  if (/chỉnh sửa tự động|bản chỉnh sửa đã lưu/.test(t)) return WF_STEP.EDIT;
+  if (/xuất video|ghép các bản|ghép hình|mặt nạ che|vẽ phụ đề|mã hoá video|đóng gói|xuất tiếng gốc|đã dựng trước/.test(t)) return WF_STEP.RENDER;
   if (/đọc bằng giọng|rút gọn|ghép vào mốc|trộn nhạc|chuẩn hoá/.test(t)) return WF_STEP.VOICE;
   if (t.includes("dịch")) return WF_STEP.TRANSLATE;
   return null;

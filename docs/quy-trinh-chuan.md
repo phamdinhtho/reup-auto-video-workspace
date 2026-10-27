@@ -81,6 +81,16 @@ form; các bước trước được dùng lại (lời gốc, bản dịch, ti�
 giọng nam/nữ, dịch, lồng tiếng, dựng video, chỉnh sửa, kiểm tra) bấm được; Ảnh bìa làm bằng nút riêng sau khi xong, Gửi Studio ở
 trang Kho hoặc quy trình theo lịch, Tải về không có gì để chạy lại.
 
+## Chỉnh sửa tự động và đăng khi chạy tay
+
+Mục "Chỉnh sửa và đăng" ở form tab **Quy trình** (mặc định tắt) gửi thêm `auto_edit` (khung hình, kiểu lấp phần thừa, cắt đầu/cuối) và
+`dang` (nơi đăng đã lưu ở trang Lịch) vào `options` của `POST /api/library/{id}/process`; logo, watermark và vùng che chỉ cấu hình ở
+quy trình theo lịch. Chỉnh sửa nằm trong tác vụ lồng tiếng. Khi tác vụ xong, `workflows._watch_job` gọi `_after_manual` (chỉ khi có `studio`
+hoặc `dang` và `save_product`): lưu thành phẩm vào Kho (nhóm "Thành phẩm: Chạy tay") rồi gửi Studio / xếp hàng đăng bằng đúng hàm của quy
+trình theo lịch. Công đoạn `publish` ghi `running` ngay khi bắt đầu (trước khi xếp hàng, vì việc đăng lỗi tức thì sẽ ghi `failed` ngay) rồi
+`done`/`failed` khi từng việc đăng xong, nên dải công đoạn và hai bước "Chỉnh sửa tự động", "Đăng lên nền tảng" ở danh sách Tiến trình
+(`pages/flow/post.js`) theo dõi được. Đăng công khai luôn hỏi xác nhận trước khi chạy (cả "Chạy lại từ bước này").
+
 ## Chạy tay và chạy theo lịch là một đường
 
 Nút chạy tay ở tab **Quy trình** và khung **Lồng tiếng** ở trang **Tải video** không còn tự quyết định gì: chúng chỉ

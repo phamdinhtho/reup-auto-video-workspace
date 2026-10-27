@@ -109,7 +109,8 @@ async function wfOpenJob(id, opts = {}) {
   if (wf.info.libId) wfq.focus = wf.info.libId;
   wfSyncStepRerun();                                       // icon chạy lại ở Tiến trình theo video vừa mở
   for (let i = 0; i < $("wf-steps").children.length; i++) wfStep(i, "pending", "");   // làm lại từ đầu cho lần xem này
-  $("wf-steps").children[WF_STEP.REVIEW].hidden = true;
+  for (const i of [WF_STEP.REVIEW, WF_STEP.EDIT, WF_STEP.PUBLISH]) $("wf-steps").children[i].hidden = true;   // mở lại tác vụ cũ: không biết bước tuỳ chọn nào đã bật
+  wfPost.seq++;                                            // bỏ theo dõi việc đăng của video khác
   wf.dubStep = WF_STEP.TRANSLATE;
   $("wf-steps").hidden = false;
   const det = wf.info.det;
