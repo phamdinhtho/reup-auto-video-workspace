@@ -90,14 +90,18 @@ function waBody(w) {
   const orig = o.mode === "original";
   const studioStep = o.studio && o.save_product !== false
     ? [["Gửi sang Studio", `${o.studio.page} · ${o.studio.targets.map((t) => (t === "facebook" ? "Facebook" : "YouTube")).join(" + ")} · chờ bạn duyệt rồi đăng`]] : [];
-  const dangNames = (o.dang && o.dang.dich ? o.dang.dich : []).map((id) => (dang.data ? ((dang.data.dich.find((x) => x.id === id)) || {}).ten || "nơi đăng đã xoá" : "nơi đăng"));
+  // Ảnh bìa tiếng Việt chạy ngay sau khi lưu thành phẩm (quy_trinh._make_thumb_vi), nên cần lưu thành phẩm; luôn hiện để biết có hay không
+  const thumbStep = ["Ảnh bìa tiếng Việt", !o.thumb_vi ? "Không (bật ở Chỉnh sửa → Lưu thành phẩm)"
+    : `Đọc chữ Trung trên ảnh bìa video gốc, dịch và vẽ lại bằng tiếng Việt${o.studio ? " · gửi kèm sang Studio" : ""}`];
+  const dangNames =(o.dang && o.dang.dich ? o.dang.dich : []).map((id) => (dang.data ? ((dang.data.dich.find((x) => x.id === id)) || {}).ten || "nơi đăng đã xoá" : "nơi đăng"));
   const dangStep = dangNames.length && o.save_product !== false ? [["Đăng bằng trình duyệt", `${dangNames.join(", ")} · đăng công khai ngay`]] : [];
   const steps = orig ? [
     ["Lấy video", cr.length ? `${cr.map((p) => p.name).join(", ")} · ${w.crawl.limit} video mới nhất mỗi kênh` : "Dùng video có sẵn trong Kho"],
     ["Chọn video", `${w.sources.length || cr.length ? "Theo nguồn đã chọn" : "Cả Kho"} · chưa xử lý thành công · tối đa ${w.limit} video mỗi lần`],
     ["Giữ video gốc", "Không dịch, không lồng tiếng, không render lại"],
     ["Chỉnh sửa tự động", o.auto_edit ? (editParts.join(", ") || "bật") : "Không"],
-    ["Lưu thành phẩm", o.save_product !== false ? `Video gốc vào Kho (AutoReup / Thành phẩm)${o.thumb_vi ? " · ảnh bìa tiếng Việt" : ""}` : "Chỉ đánh dấu đã tải, không lưu bản sao"],
+    ["Lưu thành phẩm", o.save_product !== false ? "Video gốc vào Kho (AutoReup / Thành phẩm)" : "Chỉ đánh dấu đã tải, không lưu bản sao"],
+    thumbStep,
     ...studioStep,
     ...dangStep,
   ] : [
@@ -106,12 +110,13 @@ function waBody(w) {
     ["Dịch và lồng tiếng", `${langs.length} ngôn ngữ (${langs.slice(0, 4).map((l) => l.toUpperCase()).join(", ")}${langs.length > 4 ? `, +${langs.length - 4}` : ""}) · ${o.auto_gender ? "giọng theo người nói" : o.gender === "Male" ? "giọng nam" : "giọng nữ"}${o.rate ? ` · tốc độ ${o.rate > 0 ? "+" : ""}${o.rate}%` : ""}${o.src_lang ? ` · video gốc: ${label(o.src_lang)}` : ""}`],
     ["Dựng video", o.render ? [o.hard_subs ? (o.cover ? "che phụ đề gốc" : "giữ phụ đề gốc") : "", o.burn_subs ? "in phụ đề mới" : "", "xuất mp4"].filter(Boolean).join(" · ") : "Không dựng video (chỉ mp3 + phụ đề)"],
     ["Chỉnh sửa tự động", o.render && o.auto_edit ? (editParts.join(", ") || "bật") : "Không"],
-    ["Lưu thành phẩm", o.render && o.save_product !== false ? `Vào Kho (AutoReup / Thành phẩm)${o.thumb_vi ? " · ảnh bìa tiếng Việt" : ""}` : "Không lưu vào Kho"],
+    ["Lưu thành phẩm", o.render && o.save_product !== false ? "Vào Kho (AutoReup / Thành phẩm)" : "Không lưu vào Kho"],
+    thumbStep,
     ...studioStep,
     ...dangStep,
   ];
   const STEP_ICONS = { "Lấy video": "ui-download", "Chọn video": "ui-filter", "Dịch và lồng tiếng": "ui-globe", "Dựng video": "ui-film",
-                       "Chỉnh sửa tự động": "ui-scissors", "Lưu thành phẩm": "ui-package", "Giữ video gốc": "ui-archive", "Gửi sang Studio": "ui-upload", "Đăng bằng trình duyệt": "ui-upload" };
+                       "Chỉnh sửa tự động": "ui-scissors", "Lưu thành phẩm": "ui-package", "Ảnh bìa tiếng Việt": "ui-image", "Giữ video gốc": "ui-archive", "Gửi sang Studio": "ui-upload", "Đăng bằng trình duyệt": "ui-upload" };
   for (const [t, d] of steps) {
     const li = document.createElement("li");
     const b = document.createElement("b");
