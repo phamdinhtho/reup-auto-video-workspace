@@ -173,11 +173,21 @@ DIRECT_BUDGET_MIN = 120              # giây: ngân sách tối thiểu cho mộ
 DIRECT_BUDGET_FACTOR = 0.35          # ... hoặc từng này nhân thời lượng video, lấy số lớn hơn
 STREAM_SWITCH_STALLS = 2             # luồng đứng yên từng này lần liền (~10 giây) mà còn luồng thay thế thì đổi luồng
 STREAM_CHUNK_MAX = 32 * 1024 * 1024   # đoạn Range lớn dần tới mức này khi CDN không cắt (về STREAM_CHUNK sau mỗi lỗi)
+STREAM_CHUNK_YOUTUBE = 10 * 1024 * 1024   # trần đoạn Range cho YouTube: googlevideo bóp còn ~0,6 MiB/s với đoạn từ 16 MiB trở lên (đã đo 28/10/2026: đoạn
+                                          # ≤ 10 MiB đạt 45 đến 68 MiB/s, đoạn 16/32 MiB chỉ 0,62 MiB/s; bóp theo TỪNG yêu cầu chứ không theo IP). 10 MiB cũng là mức yt-dlp dùng
 STREAM_STALL_RETRIES = 30           # số lần thử lại liên tiếp mà không tải thêm được byte nào thì bỏ cuộc (~25 phút kiên nhẫn)
 STREAM_BACKOFF_MAX = 60               # giây: trần thời gian nghỉ giữa hai lần thử (CDN ẩn danh hay đóng kết nối mới hàng phút)
 STREAM_FREE_MARGIN = 512 * 1024 * 1024   # chừa ngần này trống trên ổ khi tải một luồng lớn
 STREAM_READ = 16 * 1024               # đọc theo khối nhỏ: khi kết nối bị cắt, thư viện mạng bỏ cả khối đang đệm dở, nên khối
                                       # lớn (256 KiB) làm mất hết tiến độ nếu CDN chỉ trả ~70 KB mỗi kết nối (đã gặp ở Bilibili)
+
+
+def _span_toi_da(url: str) -> int:
+    """Cỡ đoạn Range tối đa cho URL này: YouTube (googlevideo.com) chỉ `STREAM_CHUNK_YOUTUBE` để khỏi bị bóp băng thông, nơi khác tới `STREAM_CHUNK_MAX`."""
+    may_chu = (urlparse(url).hostname or "").lower()
+    if may_chu == "googlevideo.com" or may_chu.endswith(".googlevideo.com"):
+        return min(STREAM_CHUNK_YOUTUBE, STREAM_CHUNK_MAX)
+    return STREAM_CHUNK_MAX
 
 
 def _sleep_cancellable(job: dict, seconds: float) -> None:
@@ -211,7 +221,7 @@ def _download_parallel(url: str, headers: dict | None, dest: Path, job: dict, lo
                     if ydl is None:
                         ydl = yt_dlp.YoutubeDL({"quiet": True, "cachedir": False, "socket_timeout": 30})
                     hdrs = dict(headers or {})
-                    hdrs["Range"] = f"bytes={pos}-{min(b, pos + STREAM_CHUNK_MAX - 1)}"
+                    hdrs["Range"] = f"bytes={pos}-{min(b, pos + _span_toi_da(url) - 1)}"
                     got = 0
                     try:
                         up = _open(ydl, url, hdrs)
@@ -405,7 +415,7 @@ def _download_stream(url: str, headers: dict | None, dest: Path, job: dict, lo: 
                 continue
             fresh = False
             if status == 206 and got >= span:       # CDN không cắt: xin đoạn lớn hơn cho đỡ tốn lượt yêu cầu
-                span = min(span * 2, STREAM_CHUNK_MAX)
+                span = min(span * 2, _span_toi_da(url))
             if connections > 1 and status == 206 and total and total - done >= PARALLEL_MIN_BYTES:
                 parallel_from = done                # chuyển sang nhiều kết nối cho phần còn lại
                 break
@@ -440,7 +450,7 @@ class Prefetch:
 
     def _run(self) -> None:
         try:
-            self._result = phan_tich_hoac_bao_loi(self.url, KHO_FPS_TOI_DA)
+            self._result = phan_tich_hoac_bao_loi(self.url, KHO_FPS_TOI_DA, uu_tien_hd=True)
         except BaseException as e:           # trả lại đúng lỗi ở luồng dùng nó (HTTPException có thông báo tiếng Việt)
             self._error = e
 
@@ -711,7 +721,7 @@ def _run_job(job_id: str, url: str, platform: str, key: str, profile_id: str | N
             use_snap = platform == "Bilibili" and not TAT_SNAPWC_TAM and snap_wc.available()
             analysis_error = None
             try:
-                _, data = prefetch.get() if prefetch else phan_tich_hoac_bao_loi(url, KHO_FPS_TOI_DA)
+                _, data = prefetch.get() if prefetch else phan_tich_hoac_bao_loi(url, KHO_FPS_TOI_DA, uu_tien_hd=True)
             except Exception as e:
                 if not use_snap:
                     raise
@@ -812,7 +822,7 @@ def _run_job(job_id: str, url: str, platform: str, key: str, profile_id: str | N
                 """Phân tích lại link trang video để lấy link CDN mới (link cũ hết hạn giữa lúc tải). False nếu không lấy được."""
                 nonlocal data, direct, split, dl
                 try:
-                    _, moi = phan_tich_hoac_bao_loi(url, KHO_FPS_TOI_DA)
+                    _, moi = phan_tich_hoac_bao_loi(url, KHO_FPS_TOI_DA, uu_tien_hd=True)
                 except Exception:
                     return False
                 if not (moi.get("direct_url") or moi.get("split")):

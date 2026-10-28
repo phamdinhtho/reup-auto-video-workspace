@@ -13,6 +13,7 @@ from backend.services.kho_video import crawl_kenh as crawl
 from backend.services.kho_video import luu_vao_kho as save
 from backend.services.kho_video import kenh
 from backend.services.tai_ve import snap_wc
+from backend.services.tai_ve.phan_tich_video import LOI_CHI_THANH_VIEN
 
 
 def _data(**kw):
@@ -94,7 +95,7 @@ class RunJobTest(_LibraryCase):
                 mock.patch.object(save, "_download_stream", side_effect=_fake_download), \
                 mock.patch.object(save, "_fetch_thumb", return_value=False):
             save._run_job(job_id, url, platform, key)
-        analyze.assert_called_once_with(url, 30)       # mức riêng của Kho, không dùng MAX_FPS của tab Tải video
+        analyze.assert_called_once_with(url, 30, uu_tien_hd=True)       # mức riêng của Kho, không dùng MAX_FPS của tab Tải video
         self.assertEqual(lib.public_item(lib.find_by_key("youtube:abc"))["fps"], 30)
 
     def test_expired_link_during_long_download_reanalyzes_once_and_retries(self):
@@ -562,6 +563,40 @@ class CrawlTest(_LibraryCase):
         self.assertEqual(c["failed"], crawl.CRAWL_STOP_AFTER)
         self.assertIn("bị chặn", c["error"])
         self.assertFalse(remember.call_args.kwargs["exhausted"])
+
+    def test_members_only_videos_are_skipped_without_analysis(self):
+        videos = self._videos(4)
+        videos[0]["members_only"] = True
+        videos[2]["members_only"] = True
+        goi = []
+
+        def run_job(job_id, url, platform, key, profile_id=None, **_ahead):
+            goi.append(url)
+            lib._jobs[job_id].update(status="done", error=None)
+
+        c, _ = self._run(videos, run_job)
+        self.assertEqual((c["status"], c["saved"], c["skipped"], c["failed"], c["done"]), ("done", 2, 2, 0, 4))
+        self.assertEqual(goi, ["https://youtu.be/v1", "https://youtu.be/v3"])    # video hội viên không bị đem đi phân tích hay tải
+        bi_bo = [r for r in c["log"] if r["status"] == "skipped"]
+        self.assertEqual([r["title"] for r in bi_bo], ["Video 0", "Video 2"])
+        self.assertTrue(all(r["error"].startswith(LOI_CHI_THANH_VIEN) for r in bi_bo))
+
+    def test_members_only_error_found_at_analysis_is_skipped_and_never_stops_the_crawl(self):
+        loi = LOI_CHI_THANH_VIEN + " nên không tải được."
+        c, _ = self._run(self._videos(8), self._finish("error", loi))             # nhiều hơn CRAWL_STOP_AFTER video liên tiếp
+        self.assertEqual((c["status"], c["skipped"], c["failed"], c["done"]), ("done", 8, 0, 8))
+        self.assertIsNone(c["error"])
+
+    def test_members_only_does_not_reset_or_extend_the_failure_streak(self):
+        trinh_tu = iter([("error", "bị chặn")] * (crawl.CRAWL_STOP_AFTER - 1) + [("error", LOI_CHI_THANH_VIEN)] + [("error", "bị chặn")])
+
+        def run_job(job_id, url, platform, key, profile_id=None, **_ahead):
+            st, err = next(trinh_tu)
+            lib._jobs[job_id].update(status=st, error=err)
+
+        c, _ = self._run(self._videos(crawl.CRAWL_STOP_AFTER + 1), run_job)
+        self.assertEqual(c["status"], "error")                                    # video hội viên ở giữa không xoá chuỗi lỗi thật
+        self.assertEqual((c["failed"], c["skipped"]), (crawl.CRAWL_STOP_AFTER, 1))
 
     def test_unsupported_link_counts_as_failed_not_fatal(self):
         videos = [{"url": "https://evil.example/x", "title": "Lạ"}, *self._videos(1)]

@@ -123,6 +123,7 @@ class AutoEditFrameTest(unittest.TestCase):
 class JsRuntimeOptsTest(unittest.TestCase):
     def _opts(self, platform, have):
         with mock.patch.object(nen_tang.shutil, "which", side_effect=lambda n: f"/bin/{n}" if n in have else None), \
+             mock.patch.object(nen_tang, "tuy_chon_pot", return_value={}), \
              mock.patch.object(nen_tang, "tuy_chon_cookie", return_value={}):
             return nen_tang.tuy_chon_ytdlp(platform)
 
@@ -138,8 +139,49 @@ class JsRuntimeOptsTest(unittest.TestCase):
 
     def test_cookie_opts_still_merged(self):
         with mock.patch.object(nen_tang.shutil, "which", return_value=None), \
+             mock.patch.object(nen_tang, "tuy_chon_pot", return_value={}), \
              mock.patch.object(nen_tang, "tuy_chon_cookie", return_value={"cookiefile": "x"}):
             self.assertEqual(nen_tang.tuy_chon_ytdlp("YouTube"), {"cookiefile": "x"})
+
+
+class PoTokenOptsTest(unittest.TestCase):
+    """Bộ tạo PO token (bgutil) chỉ bật khi script đã build, chỉ cho YouTube (xem nen_tang.tuy_chon_pot)."""
+
+    def _build(self, tmp, co_script=True):
+        server = Path(tmp) / "server"
+        (server / "build").mkdir(parents=True)
+        if co_script:
+            (server / "build" / "generate_once.js").write_text("// giả")
+        return server
+
+    def test_enabled_by_env_when_script_is_built(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            server = self._build(tmp)
+            with mock.patch.dict(os.environ, {"BGUTIL_SERVER_HOME": str(server)}):
+                self.assertEqual(nen_tang.tuy_chon_pot(), {"extractor_args": {"youtubepot-bgutilscript": {"server_home": [str(server)]},
+                                                                               "youtube": {"fetch_pot": ["always"]}}})   # thiếu fetch_pot thì client tv vẫn 403
+
+    def test_off_when_script_not_built(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            server = self._build(tmp, co_script=False)
+            with mock.patch.dict(os.environ, {"BGUTIL_SERVER_HOME": str(server)}):
+                self.assertEqual(nen_tang.tuy_chon_pot(), {})
+
+    def test_default_location_is_tools_folder_on_the_project_drive(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            goc = Path(tmp)
+            server = goc / "Tools" / "bgutil-pot" / "server" / "build"
+            server.mkdir(parents=True)
+            (server / "generate_once.js").write_text("// giả")
+            fake_root = mock.Mock(anchor=str(goc))
+            with mock.patch.dict(os.environ, {"BGUTIL_SERVER_HOME": ""}), mock.patch.object(nen_tang, "THU_MUC_GOC", fake_root):
+                self.assertIn("youtubepot-bgutilscript", nen_tang.tuy_chon_pot()["extractor_args"])
+
+    def test_only_youtube_gets_it(self):
+        with mock.patch.object(nen_tang, "tuy_chon_pot", return_value={"extractor_args": {"x": {}}}), \
+             mock.patch.object(nen_tang, "tuy_chon_js_runtime", return_value={}), mock.patch.object(nen_tang, "tuy_chon_cookie", return_value={}):
+            self.assertIn("extractor_args", nen_tang.tuy_chon_ytdlp("YouTube"))
+            self.assertNotIn("extractor_args", nen_tang.tuy_chon_ytdlp("Bilibili"))
 
 
 if __name__ == "__main__":

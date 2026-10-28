@@ -107,6 +107,51 @@ class ShortSideTest(unittest.TestCase):
         self.assertIsNone(phan_tich_video._chon_truc_tiep(info, 0))
 
 
+class UuTienHdYoutubeTest(unittest.TestCase):
+    """YouTube chỉ có file gộp tới 360p (itag 18), 720p/1080p là luồng tách riêng: Kho (`uu_tien_hd`) lấy cặp tách riêng khi nó cao hơn,
+    tab Tải video (mặc định) giữ file gộp."""
+
+    @staticmethod
+    def _info(*extra):
+        gop = {"url": "https://cdn/18", "protocol": "https", "height": 360, "width": 640, "fps": 30, "ext": "mp4", "vcodec": "avc1",
+               "acodec": "mp4a", "tbr": 500}
+        v1080 = {"url": "https://cdn/137", "protocol": "https", "height": 1080, "width": 1920, "fps": 30, "ext": "mp4", "vcodec": "avc1",
+                 "acodec": "none", "tbr": 2500}
+        return {"title": "t", **gop, "formats": [gop, v1080, {**AUDIO, "url": "https://cdn/140"}, *extra]}
+
+    def _run(self, info, nen_tang="YouTube", **kw):
+        FakeYDL.info = info
+        with mock.patch.object(phan_tich_video.yt_dlp, "YoutubeDL", FakeYDL):
+            return phan_tich_video.phan_tich_video("https://www.youtube.com/watch?v=x", nen_tang, 0, **kw)
+
+    def test_default_keeps_the_combined_360p_file(self):
+        d = self._run(self._info())
+        self.assertEqual((d["direct_url"], d["split"], d["download_height"], d["max_height"]), ("https://cdn/18", None, 360, 1080))
+
+    def test_hd_preferred_takes_the_split_pair_when_it_is_higher(self):
+        d = self._run(self._info(), uu_tien_hd=True)
+        self.assertIsNone(d["direct_url"])
+        self.assertEqual((d["split"]["video"]["url"], d["split"]["audio"]["url"], d["download_height"]), ("https://cdn/137", "https://cdn/140", 1080))
+        self.assertIn("https://cdn/137", d["_dl"])                               # header tải cũng có cho cặp tách riêng
+
+    def test_hd_preferred_but_split_is_not_better_keeps_the_combined_file(self):
+        info = self._info()
+        info["formats"][1].update(height=360, width=640, url="https://cdn/134")  # luồng hình riêng cũng chỉ 360p
+        d = self._run(info, uu_tien_hd=True)
+        self.assertEqual((d["direct_url"], d["split"]), ("https://cdn/18", None))
+
+    def test_hd_preferred_without_an_audio_stream_keeps_the_combined_file(self):
+        info = self._info()
+        info["formats"] = [f for f in info["formats"] if f.get("acodec") != "mp4a" or f.get("vcodec") != "none"]
+        info["formats"] = [f for f in info["formats"] if f["url"] != "https://cdn/140"]
+        d = self._run(info, uu_tien_hd=True)
+        self.assertEqual((d["direct_url"], d["split"]), ("https://cdn/18", None))      # không ghép được nếu thiếu tiếng
+
+    def test_other_platforms_ignore_the_flag(self):
+        d = self._run(self._info(), nen_tang="TikTok", uu_tien_hd=True)
+        self.assertEqual((d["direct_url"], d["split"]), ("https://cdn/18", None))
+
+
 class AlternatesTest(unittest.TestCase):
     def test_alternates_exclude_the_chosen_stream_and_keep_best_first(self):
         info = {"formats": [_fmt(852, 30, url="https://cdn/avc"), _fmt(852, 30, url="https://cdn/hevc", vcodec="hev1"),

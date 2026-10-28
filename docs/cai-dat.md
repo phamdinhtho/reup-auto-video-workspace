@@ -140,6 +140,20 @@ Lưu ý an toàn:
 - **Cookie hết hạn:** Cài đặt hiện hạn đăng nhập của từng nền tảng (xanh: còn lâu; vàng: dưới 7 ngày; đỏ: đã hết hạn). Với nền tảng đã đăng nhập bằng cửa sổ riêng (Bilibili, Douyin, TikTok), AutoReup **tự làm mới êm** (mỗi 6 giờ, và nút **Làm mới** ở từng hàng): mở trình duyệt ẨN bằng phiên đã đăng nhập, để nền tảng gia hạn cookie rồi lưu lại, không cần thao tác. Phiên đã hết hạn hẳn thì báo cần **Đăng nhập lại**. Cookie nhập bằng file cookies.txt thì phải xuất lại tay. Tắt tự làm mới bằng `LOGIN_AUTO_REFRESH=0`.
 - Không bao giờ commit cookie. Cookie không được trả về trình duyệt hay ghi vào log.
 
+## YouTube 1080p (PO token, tuỳ chọn nhưng cần để tải YouTube)
+
+Từ cuối 2026 YouTube đòi **PO token** cho phần lớn luồng tải. Thiếu nó, client mặc định của yt-dlp bị `HTTP 403` ở mọi định dạng (kể cả 360p), chỉ vài client như `android_vr` tải được và chỉ có bản 360p. AutoReup dùng plugin yt-dlp [bgutil-ytdlp-pot-provider](https://github.com/Brainicism/bgutil-ytdlp-pot-provider) ở chế độ chạy bằng script Node để tự sinh token (không cần bật server riêng, không cần Docker).
+
+1. Cài plugin (đã nằm trong `requirements-local.txt`, `run-windows.bat`/`run-mac.sh` cài sẵn): `pip install bgutil-ytdlp-pot-provider==2.0.2`.
+2. Lấy script **đúng cùng phiên bản** và build (cần Node 22+ và git). Trên Windows đặt ở ổ của dự án: `<ổ>:\Tools\bgutil-pot` (ví dụ `D:\Tools\bgutil-pot`); máy khác đặt ở đâu cũng được rồi trỏ biến môi trường `BGUTIL_SERVER_HOME` tới thư mục `server`:
+   ```bash
+   git clone --depth 1 --branch 2.0.2 https://github.com/Brainicism/bgutil-ytdlp-pot-provider.git /d/Tools/bgutil-pot
+   cd /d/Tools/bgutil-pot/server && npm ci && npx tsc     # ra build/generate_once.js
+   ```
+3. Khởi động lại AutoReup. App tự bật PO token cho YouTube khi thấy `server/build/generate_once.js` (`nen_tang.tuy_chon_pot`, kèm `fetch_pot=always`: thiếu tham số này client `tv` vẫn 403 vì yt-dlp không tự đính token cho nó). Mỗi video mất thêm vài giây để sinh token.
+
+Kho và quy trình reup lấy **luồng hình + luồng tiếng tách riêng** (1080p H.264 + m4a) vì YouTube chỉ có file gộp sẵn tới 360p; tab Tải video vẫn dùng file gộp. Nâng yt-dlp hoặc đổi phiên bản plugin thì build lại script cùng phiên bản. Client `web` bị YouTube ép SABR (không có URL tải) nên PO token không giúp được client đó.
+
 ### Gỡ cài đặt các thành phần của lồng tiếng
 
 whisper.cpp là **công cụ dòng lệnh** do Homebrew cài (không phải ứng dụng có giao diện nên không có trong Launchpad hay thư mục Applications); các lệnh nằm ở `/usr/local/bin/whisper-*`. Khi không dùng nữa:

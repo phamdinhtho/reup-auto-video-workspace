@@ -45,9 +45,23 @@ def tuy_chon_js_runtime() -> dict:
     return {"js_runtimes": tim_thay} if tim_thay else {}
 
 
+def tuy_chon_pot() -> dict:
+    """PO token cho YouTube: plugin yt-dlp `bgutil-ytdlp-pot-provider` (pip, chạy bằng script Node) tạo token để YouTube cho tải định dạng HD.
+    Thiếu token thì client mặc định bị 403 ở mọi định dạng, chỉ vài client (android_vr...) tải được bản 360p (đã đo 28/10/2026). Plugin tự tìm
+    script ở `~/bgutil-ytdlp-pot-provider/server`; máy Windows này đặt ở `<ổ của dự án>\\Tools\\bgutil-pot\\server` (ổ D như ffmpeg, whisper) hoặc
+    theo biến môi trường BGUTIL_SERVER_HOME. Script chưa build (`build/generate_once.js`) thì dict rỗng.
+    `fetch_pot=always` là BẮT BUỘC (đã đo): client `tv` mặc định không đòi PO token nên yt-dlp không đính, mà URL của nó vẫn 403 nếu thiếu `pot`;
+    đính vào thì mọi định dạng tới 1080p tải được (HTTP 206). Client `web` thì YouTube ép SABR (không có URL), PO token không giúp được."""
+    goc = os.environ.get("BGUTIL_SERVER_HOME", "").strip()
+    thu_muc = Path(goc) if goc else Path(THU_MUC_GOC.anchor) / "Tools" / "bgutil-pot" / "server"
+    if (thu_muc / "build" / "generate_once.js").is_file():
+        return {"extractor_args": {"youtubepot-bgutilscript": {"server_home": [str(thu_muc)]}, "youtube": {"fetch_pot": ["always"]}}}
+    return {}
+
+
 def tuy_chon_ytdlp(nen_tang: str) -> dict:
-    """Tuỳ chọn yt-dlp dùng chung cho mọi lời gọi tới một nền tảng: cookie và JS runtime cho YouTube."""
-    bo_sung = tuy_chon_js_runtime() if nen_tang.lower() == "youtube" else {}
+    """Tuỳ chọn yt-dlp dùng chung cho mọi lời gọi tới một nền tảng: cookie, và cho YouTube thêm JS runtime và PO token."""
+    bo_sung = {**tuy_chon_js_runtime(), **tuy_chon_pot()} if nen_tang.lower() == "youtube" else {}
     return {**bo_sung, **tuy_chon_cookie(nen_tang)}
 
 

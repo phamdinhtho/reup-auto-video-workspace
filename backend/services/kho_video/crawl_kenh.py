@@ -11,6 +11,7 @@ from fastapi import HTTPException
 
 from backend.services.kho_video.kho import ACTIVE_STATUSES, _jobs, cancel_job, find_by_key, require_library, tag_profile
 from backend.services.kho_video.luu_vao_kho import CRAWL_PAUSE, Lookahead, _check_link, _new_job, _run_job
+from backend.services.tai_ve.phan_tich_video import LOI_CHI_THANH_VIEN
 from backend.services.he_thong.luu_tru import tao_ma_moi
 
 
@@ -45,6 +46,8 @@ def _next_to_save(videos: list, after: int) -> str | None:
     """Link của video kế tiếp thật sự sẽ được lưu (hợp lệ và chưa có trong Kho) để phân tích trước; None nếu hết."""
     for v in videos[after + 1:]:
         url = v.get("url") or ""
+        if v.get("members_only"):                    # sẽ bị bỏ qua nên không phân tích trước
+            continue
         try:
             _, key = _check_link(url)
         except HTTPException:
@@ -77,6 +80,11 @@ def _run_crawl(crawl_id: str, profile: dict) -> None:
                 return
             url, title = v.get("url") or "", v.get("title") or ""
             c["current"] = title or url
+            if v.get("members_only"):                       # chỉ dành cho hội viên trả phí của kênh: bỏ qua, không gọi yt-dlp và không phải lỗi
+                c["skipped"] += 1
+                _log(c, title, "skipped", LOI_CHI_THANH_VIEN)
+                c["done"] += 1
+                continue
             try:
                 platform, key = _check_link(url)
             except HTTPException as e:
@@ -112,18 +120,23 @@ def _run_crawl(crawl_id: str, profile: dict) -> None:
                 c["status"] = "cancelled"
                 return
             else:
-                c["failed"] += 1
-                streak += 1
-                _log(c, title, "failed", st.get("error") or "Không lưu được")
-                if len(c["errors"]) < 20:
-                    c["errors"].append({"title": title, "error": st.get("error") or "Không lưu được"})
-                if streak >= CRAWL_STOP_AFTER:
-                    c["error"] = (
-                        f"Dừng sau {CRAWL_STOP_AFTER} video lỗi liên tiếp. Lỗi gần nhất: "
-                        f"{(st.get('error') or '')[:200]}"
-                    )
-                    c["status"] = "error"
-                    return
+                err = st.get("error")
+                if (err or "").startswith(LOI_CHI_THANH_VIEN):   # danh sách không đánh dấu nhưng phân tích mới biết: cũng bỏ qua, không tính lỗi và không dừng crawl
+                    c["skipped"] += 1
+                    _log(c, title, "skipped", err)
+                else:
+                    c["failed"] += 1
+                    streak += 1
+                    _log(c, title, "failed", err or "Không lưu được")
+                    if len(c["errors"]) < 20:
+                        c["errors"].append({"title": title, "error": err or "Không lưu được"})
+                    if streak >= CRAWL_STOP_AFTER:
+                        c["error"] = (
+                            f"Dừng sau {CRAWL_STOP_AFTER} video lỗi liên tiếp. Lỗi gần nhất: "
+                            f"{(err or '')[:200]}"
+                        )
+                        c["status"] = "error"
+                        return
             time.sleep(CRAWL_PAUSE)
         c["status"] = "done"
     except HTTPException as e:

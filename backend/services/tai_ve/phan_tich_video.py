@@ -164,7 +164,7 @@ def _header_tai(jar, goc: dict, url: str) -> dict:
     return h
 
 
-def phan_tich_video(url: str, nen_tang: str, fps_toi_da: int = 0) -> dict:
+def phan_tich_video(url: str, nen_tang: str, fps_toi_da: int = 0, uu_tien_hd: bool = False) -> dict:
     # Chỉ lấy format đã gộp sẵn video+audio, cao nhất nhưng không quá 1080p (và ưu tiên ≤ fps_toi_da nếu đặt)
     tuy_chon = {
         "quiet": True,
@@ -215,6 +215,14 @@ def phan_tich_video(url: str, nen_tang: str, fps_toi_da: int = 0) -> dict:
         elif url_truc_tiep and (_canh_ngan(thong_tin) or 0) > GIOI_HAN_CHIEU_CAO_TOI_DA:
             url_truc_tiep = None       # bản yt-dlp chọn vượt giới hạn và không có bản nào thấp hơn: coi như không có file gộp sẵn
 
+    # YouTube chỉ có file gộp sẵn tới 360p (itag 18); 720p/1080p luôn là luồng hình và tiếng tách riêng. Nơi cần chất lượng (Kho, quy trình
+    # reup) bật `uu_tien_hd` thì lấy cặp tách riêng khi nó cao hơn hẳn; tab Tải video giữ file gộp để người dùng khỏi phải tự ghép.
+    if uu_tien_hd and nen_tang == "YouTube" and not tach_rieng:
+        tach = _chon_luong_tach(thong_tin, fps_toi_da)
+        if tach and (tach["video"].get("short") or tach["video"]["height"] or 0) > (chieu_cao_tai or 0):
+            tach_rieng, url_truc_tiep = tach, None
+            chieu_cao_tai, fps_tai = tach["video"].get("short") or tach["video"]["height"], tach["video"]["fps"]
+
     cac_luong = _cac_luong_tieng(thong_tin)
     thay_the = (tach_rieng or {}).get("alternates") or {}
     thay_the_truc_tiep = _cac_luong_thay_the(thong_tin, url_truc_tiep, fps_toi_da, duoi_truc_tiep)
@@ -244,16 +252,34 @@ def phan_tich_video(url: str, nen_tang: str, fps_toi_da: int = 0) -> dict:
     }
 
 
-def phan_tich_hoac_bao_loi(url: str, fps_toi_da: int | None = None) -> tuple:
+# Video YouTube chỉ dành cho thành viên trả phí của kênh: yt-dlp báo "Join this channel to get access to members-only content..." (bản mới
+# còn có "available to this channel's members on level ..."). Không phải lỗi tải hay bị chặn: không có tài khoản thành viên thì không xem được.
+LOI_CHI_THANH_VIEN = "Video chỉ dành cho thành viên trả phí của kênh (members-only)"
+_DAU_HIEU_THANH_VIEN = ("members-only", "join this channel", "this channel's members")
+
+
+def la_loi_thanh_vien(loi) -> bool:
+    chu = str(loi).lower()
+    return any(k in chu for k in _DAU_HIEU_THANH_VIEN)
+
+
+def phan_tich_hoac_bao_loi(url: str, fps_toi_da: int | None = None, uu_tien_hd: bool = False) -> tuple:
     """Kiểm tra link (whitelist nền tảng), phân tích và đổi lỗi yt-dlp thành HTTPException dễ hiểu.
-    Trả (nền tảng, dữ liệu phân tích); dùng chung cho /api/analyze và kho. `fps_toi_da` None là dùng FPS_TOI_DA, 0 là không giới hạn."""
+    Trả (nền tảng, dữ liệu phân tích); dùng chung cho /api/analyze và kho. `fps_toi_da` None là dùng FPS_TOI_DA, 0 là không giới hạn.
+    `uu_tien_hd`: xem `phan_tich_video` (Kho bật, /api/analyze không)."""
     url = url.strip()
     nen_tang = nhan_dien_nen_tang(url)
     if not nen_tang:
         raise HTTPException(400, "Link không thuộc YouTube, TikTok, Facebook, Douyin hoặc Bilibili")
     try:
-        du_lieu = phan_tich_video(url, nen_tang, FPS_TOI_DA if fps_toi_da is None else fps_toi_da)
+        du_lieu = phan_tich_video(url, nen_tang, FPS_TOI_DA if fps_toi_da is None else fps_toi_da, uu_tien_hd)
     except Exception as e:
+        if nen_tang == "YouTube" and la_loi_thanh_vien(e):
+            raise HTTPException(
+                422,
+                f"{LOI_CHI_THANH_VIEN} nên không tải được. Nếu tài khoản phụ của bạn đã là thành viên của kênh, "
+                "nhập cookie YouTube của tài khoản đó ở Cài đặt, mục Cookie; không thì bỏ qua video này.",
+            )
         if "Sign in to confirm" in str(e):
             raise HTTPException(
                 422,

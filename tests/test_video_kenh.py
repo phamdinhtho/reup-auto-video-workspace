@@ -286,6 +286,59 @@ class PhoBienYoutubeTest(unittest.TestCase):
         self.assertTrue(dich_den[1].endswith("/videos"))
 
 
+class VideoHoiVienTest(unittest.TestCase):
+    """Video chỉ dành cho hội viên trả phí của kênh YouTube (yt-dlp đánh dấu `availability: subscriber_only`): bị bỏ qua, không hiện."""
+
+    @staticmethod
+    def _kenh_thu(thanh_vien: set):
+        """_list_ytdlp giả: kênh 40 video BV0..BV39, các chỉ số trong `thanh_vien` là video hội viên; trả đoạn [offset, offset + n)."""
+        tho = [_video(i, **({"members_only": True} if i in thanh_vien else {})) for i in range(40)]
+        return mock.patch.object(kenh, "_list_ytdlp", side_effect=lambda profile, n, offset, popular=False: (tho[offset:offset + n], True))
+
+    def test_danh_dau_tu_availability_cua_yt_dlp(self):
+        class Gia:
+            def __init__(self, opts): pass
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+
+            def extract_info(self, url, download=False):
+                return {"entries": [
+                    {"id": "a", "url": "https://www.youtube.com/watch?v=a", "title": "thường", "availability": "public"},
+                    {"id": "b", "url": "https://www.youtube.com/watch?v=b", "title": "hội viên", "availability": "subscriber_only"},
+                    {"id": "c", "url": "https://www.youtube.com/watch?v=c", "title": "không có trường"},
+                ]}
+
+        with mock.patch.object(kenh.yt_dlp, "YoutubeDL", Gia):
+            items, _ = kenh._list_ytdlp(KENH_YOUTUBE, 5, 0)
+        self.assertEqual({i["id"]: i.get("members_only", False) for i in items}, {"a": False, "b": True, "c": False})
+        self.assertNotIn("members_only", items[0])                              # giữ nguyên dạng mục cũ khi không phải video hội viên
+
+    def test_bo_qua_roi_lay_bu_cho_du_lo_va_con_tro_di_qua_chung(self):
+        with self._kenh_thu({1, 2}):
+            kq = kenh.browse_profile_videos(KENH_YOUTUBE, 4, 0, "new", 0)
+        self.assertEqual([i["id"] for i in kq["items"]], ["BV0", "BV3", "BV4", "BV5"])
+        self.assertEqual((kq["skipped_members"], kq["next_offset"], kq["has_more"]), (2, 6, True))
+
+    def test_het_kenh_van_bao_het_khi_cuoi_kenh_toan_video_hoi_vien(self):
+        with self._kenh_thu(set(range(36, 40))):
+            kq = kenh.browse_profile_videos(KENH_YOUTUBE, 8, 32, "new", 0)
+        self.assertEqual([i["id"] for i in kq["items"]], ["BV32", "BV33", "BV34", "BV35"])
+        self.assertEqual((kq["skipped_members"], kq["next_offset"], kq["has_more"]), (4, 40, False))
+
+    def test_ca_chuoi_dai_toan_video_hoi_vien_van_tien_duoc(self):
+        with self._kenh_thu(set(range(40))):
+            kq = kenh.browse_profile_videos(KENH_YOUTUBE, 4, 0, "new", 0)
+        self.assertEqual(kq["items"], [])
+        self.assertEqual(kq["next_offset"], 4 * kenh.MEMBERS_SCAN_ROUNDS)       # hết số lượt lấy bù nhưng con trỏ đã đi tới: lần "Xem thêm" sau không kẹt
+        self.assertTrue(kq["has_more"])
+
+    def test_khong_co_video_hoi_vien_thi_giu_hanh_vi_cu(self):
+        with self._kenh_thu(set()) as lay:
+            kq = kenh.browse_profile_videos(KENH_YOUTUBE, 5, 0, "new", 0)
+        self.assertEqual(lay.call_count, 1)                                     # đủ lô ngay lần đầu, không lấy bù
+        self.assertEqual((len(kq["items"]), kq["skipped_members"], kq["next_offset"]), (5, 0, 5))
+
+
 class NgayDangYtdlpTest(unittest.TestCase):
     def test_timestamp_va_upload_date(self):
         self.assertEqual(kenh._published({"timestamp": 1700000000.9}), 1700000000)

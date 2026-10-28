@@ -3,6 +3,9 @@ edge-tts
 uvicorn
 numpy
 Pillow
+# PO token cho YouTube (plugin yt-dlp, chạy bằng script Node): thiếu nó thì tải YouTube bị 403 hoặc chỉ có 360p. Phiên bản PHẢI khớp thẻ của
+# script (docs/cai-dat.md, mục "YouTube 1080p"); chưa cài script thì plugin không làm gì, không gây lỗi
+bgutil-ytdlp-pot-provider==2.0.2
 # Đọc chữ Trung trên ảnh bìa để thay bằng tiếng Việt (services/thumbtext.py); chạy tại máy, nhập muộn
 rapidocr
 onnxruntime

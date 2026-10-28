@@ -34,6 +34,7 @@ PROFILE_OFFSET_MAX = 5000   # trần con trỏ khi "Xem thêm" (mỗi lô tối 
 PROFILE_SORTS = ("new", "popular", "saved")
 YEAR_SCAN_ROUNDS = 4       # số lần lấy danh sách thô tối đa trong MỘT yêu cầu khi đang lọc theo năm (giao diện gọi tiếp)
 YEAR_SCAN_CHUNK = 30       # số video thô mỗi lần lấy khi lọc theo năm
+MEMBERS_SCAN_ROUNDS = 3    # không lọc năm: số lần lấy tối đa trong MỘT yêu cầu để bù cho video hội viên trả phí bị bỏ qua (chưa đủ lô thì lấy tiếp)
 YEAR_OLDER_STOP = 5        # thứ tự mới → cũ: gặp liền ngần này video cũ hơn năm cần tìm thì coi như đã qua (video ghim có thể lệch ngày)
 
 PROFILE_LIST_UNSUPPORTED = {
@@ -342,6 +343,8 @@ def _list_ytdlp(profile: dict, limit: int, offset: int, popular: bool = False) -
             "channel": profile["name"],
             "channel_url": url,
             "url": link,
+            # yt-dlp tự đánh dấu video chỉ dành cho hội viên trả phí của kênh ngay trong danh sách phẳng; chỉ thêm khoá khi đúng để giữ nguyên dạng mục cũ
+            **({"members_only": True} if e.get("availability") == "subscriber_only" else {}),
         })
     return items, ordered
 
@@ -423,15 +426,19 @@ def browse_profile_videos(profile: dict, limit: int, offset: int = 0, sort: str 
     items, con_tro, het = [], offset, False
     co_ngay = platform == "Bilibili"
     cu_lien = 0                                      # số video liền nhau cũ hơn năm cần tìm (thứ tự mới → cũ)
-    for _ in range(YEAR_SCAN_ROUNDS if year else 1):
-        chunk, het = lay(con_tro, YEAR_SCAN_CHUNK if year else limit)
+    hoi_vien = 0                                     # video chỉ dành cho hội viên trả phí đã bỏ qua trong yêu cầu này
+    for _ in range(YEAR_SCAN_ROUNDS if year else MEMBERS_SCAN_ROUNDS):
+        chunk, het = lay(con_tro, YEAR_SCAN_CHUNK if year else limit - len(items))
         if not chunk:
             het = True
         co_ngay = co_ngay or any(item.get("published") for item, _ in chunk)
         if year and chunk and not co_ngay:
             raise HTTPException(400, "Nền tảng này không cho biết ngày đăng video nên chưa lọc theo năm được")
         for i, (item, sau) in enumerate(chunk):
-            con_tro = sau
+            con_tro = sau                            # con trỏ vẫn đi qua video bị bỏ qua: bỏ hẳn khỏi danh sách thô sẽ làm lệch phân trang
+            if item.get("members_only"):
+                hoi_vien += 1
+                continue
             if year:
                 y = _nam(item.get("published"))
                 cu_lien = cu_lien + 1 if sort == "new" and y and y < year else 0
@@ -455,4 +462,5 @@ def browse_profile_videos(profile: dict, limit: int, offset: int = 0, sort: str 
         "server_sort": ghi["xep_dung"],
         "can_year": co_ngay,
         "stale_at": ghi["stale"],
+        "skipped_members": hoi_vien,
     }

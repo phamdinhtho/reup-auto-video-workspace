@@ -202,7 +202,7 @@
     card.appendChild(head(`Lưu kênh ${c.name || ""}`, chip, state));
     if (c.total) card.appendChild(bar((c.done / c.total) * 100, state));
     const sum = el("div", "act-sum");
-    sum.append(`✓ ${c.saved} đã lưu`, ` · ⏭ ${c.skipped} đã có`, ` · ✗ ${c.failed} lỗi`);
+    sum.append(`✓ ${c.saved} đã lưu`, ` · ⏭ ${c.skipped} bỏ qua`, ` · ✗ ${c.failed} lỗi`);
     card.appendChild(sum);
     if (t.active && c.current) card.appendChild(el("div", "act-cur", "Đang xử lý: " + c.current));
     if (!t.active && c.error) card.appendChild(el("div", "act-err", c.error));
@@ -216,7 +216,7 @@
         const txt = el("span", "act-log-t", r.title || "(không có tiêu đề)");
         txt.title = r.error ? `${r.title || ""}\n${r.error}` : r.title || "";
         li.appendChild(txt);
-        const st = el("small", "", r.status === "failed" ? "Lỗi" : r.status === "skipped" ? "Đã có" : "Xong");
+        const st = el("small", "", r.status === "failed" ? "Lỗi" : r.status === "skipped" ? (r.error ? "Bỏ qua" : "Đã có") : "Xong");
         if (r.error) st.title = r.error;
         li.appendChild(st);
         li.appendChild(el("time", "", clock(r.at)));

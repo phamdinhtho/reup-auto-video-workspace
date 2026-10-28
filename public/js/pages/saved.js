@@ -15,6 +15,7 @@ let savedTotal = null;       // tổng số video của kênh nếu nền tảng
 let savedServerSort = true;  // server đã xếp đúng cách đang chọn; false (TikTok) thì tự xếp các video đã tải
 let savedCanYear = false;    // nền tảng cho biết ngày đăng nên lọc theo năm được
 let savedStaleAt = null;     // Bilibili đang chặn: danh sách là bản nhớ lúc này (epoch giây)
+let savedMembers = 0;        // số video chỉ dành cho hội viên trả phí của kênh mà server đã bỏ qua (không hiện, không lưu được)
 let savedLoading = false;
 let savedSeq = 0;            // số thứ tự lượt lấy danh sách; chỉ lượt mới nhất được ghi kết quả
 const SORT_KEY = "autoreup-saved-sort";
@@ -352,6 +353,7 @@ function updateSavedNote() {
   const bits = [];
   const year = selectedYear();
   if (savedItems.length) bits.push(`Đang hiện ${savedItems.length}${savedTotal && !year ? "/" + savedTotal : ""} video${year ? " năm " + year : ""}`);
+  if (savedMembers) bits.push(`đã bỏ qua ${savedMembers} video chỉ dành cho hội viên trả phí của kênh`);
   if (!savedServerSort && $("p-sort").value === "popular") bits.push("nền tảng này không xếp theo lượt xem cả kênh được, chỉ xếp các video đã tải");
   if (savedStaleAt) {
     bits.push(`Bilibili đang tạm chặn truy cập nên đây là danh sách đã lưu lúc ${new Date(savedStaleAt * 1000).toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" })}. Sẽ tự cập nhật khi Bilibili cho phép lại`);
@@ -450,6 +452,7 @@ async function loadVideos(p, reset, opening = false) {
     savedHasMore = false;
     savedTotal = null;
     savedStaleAt = null;
+    savedMembers = 0;
   }
   savedLoading = true;
   btn.disabled = true;
@@ -465,6 +468,7 @@ async function loadVideos(p, reset, opening = false) {
       const fresh = (data.items || []).filter((v) => !have.has(v.id));
       savedItems = savedItems.concat(fresh);
       added += fresh.length;
+      savedMembers += data.skipped_members || 0;
       savedNext = Number.isInteger(data.next_offset) ? data.next_offset : savedItems.length;
       savedHasMore = !!data.has_more;
       savedTotal = data.total;
@@ -639,7 +643,7 @@ let crawlId = null;
 
 function crawlSummary(c) {
   const bits = [`đã lưu ${c.saved}`];
-  if (c.skipped) bits.push(`bỏ qua ${c.skipped} (đã có trong kho)`);
+  if (c.skipped) bits.push(`bỏ qua ${c.skipped} (đã có trong kho hoặc chỉ dành cho hội viên trả phí)`);
   if (c.failed) bits.push(`lỗi ${c.failed}`);
   return bits.join(", ");
 }
@@ -684,7 +688,8 @@ function renderCrawlLog(c) {
     t.className = "cl-t";
     t.textContent = r.title || "(không có tiêu đề)";
     const s = document.createElement("small");
-    s.textContent = r.status === "failed" && r.error ? `${LABEL.failed}: ${r.error}` : LABEL[r.status] || r.status;
+    // video bỏ qua kèm lý do (chỉ dành cho hội viên trả phí) thì nêu lý do, không ghi nhầm là "đã có trong Kho"
+    s.textContent = r.error && r.status !== "saved" ? `${r.status === "failed" ? LABEL.failed : "Bỏ qua"}: ${r.error}` : LABEL[r.status] || r.status;
     const tm = document.createElement("time");
     tm.textContent = r.at ? new Date(r.at * 1000).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "";
     li.append(t, s, tm);

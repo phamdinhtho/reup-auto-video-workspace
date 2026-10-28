@@ -1,5 +1,6 @@
 """Tải luồng CDN bị cắt giữa chừng vẫn đủ file: nối tiếp bằng Range (server giả hay ngắt kết nối, không dùng mạng thật)."""
 
+import contextlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import os
@@ -83,6 +84,23 @@ def _make_server(mode: str, cut: int = 400_000, cuts_left: int = 6, delay: float
     return srv, state
 
 
+class SpanToiDaTest(unittest.TestCase):
+    """Trần cỡ đoạn Range theo máy chủ: YouTube (googlevideo.com) 10 MiB, nơi khác STREAM_CHUNK_MAX."""
+
+    def test_googlevideo_is_capped_at_10_mib(self):
+        for host in ("rr1---sn-42u-q5q6.googlevideo.com", "redirector.googlevideo.com", "googlevideo.com", "RR2---SN-X.GOOGLEVIDEO.COM"):
+            self.assertEqual(luu_vao_kho._span_toi_da(f"https://{host}/videoplayback?x=1"), 10 * 1024 * 1024, host)
+
+    def test_other_hosts_keep_the_general_max(self):
+        for url in ("https://upos-sz-mirror.bilivideo.com/x.m4s", "https://v16.tiktokcdn.com/v.mp4", "http://127.0.0.1:8000/v.mp4",
+                    "https://evilgooglevideo.com/v", "https://googlevideo.com.evil.example/v", "not a url"):
+            self.assertEqual(luu_vao_kho._span_toi_da(url), luu_vao_kho.STREAM_CHUNK_MAX, url)
+
+    def test_never_above_the_general_max(self):
+        with mock.patch.object(luu_vao_kho, "STREAM_CHUNK_MAX", 2 * 1024 * 1024):          # trần chung nhỏ hơn thì trần YouTube không được vượt
+            self.assertEqual(luu_vao_kho._span_toi_da("https://rr1---sn-a.googlevideo.com/videoplayback"), 2 * 1024 * 1024)
+
+
 class StreamResumeTest(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -104,6 +122,26 @@ class StreamResumeTest(unittest.TestCase):
             srv.shutdown()
             srv.server_close()
         return size, state
+
+    def _range_sizes(self, cap=None):
+        """Cỡ (byte) của từng yêu cầu Range khi tải file thử với đoạn đầu 256 KiB; `cap` giả lập trần theo máy chủ (`_span_toi_da`)."""
+        with contextlib.ExitStack() as st:
+            st.enter_context(mock.patch.object(luu_vao_kho, "STREAM_CHUNK", 256 * 1024))
+            if cap:
+                st.enter_context(mock.patch.object(luu_vao_kho, "_span_toi_da", return_value=cap))
+            size, state = self._run("clean")
+        self.assertEqual(size, len(DATA))
+        out = []
+        for r in state["ranges"]:
+            if r:
+                a, b = map(int, re.match(r"bytes=(\d+)-(\d+)", r).groups())
+                out.append(b - a + 1)
+        return out
+
+    def test_range_span_stops_growing_at_the_per_host_cap(self):
+        # YouTube bóp còn ~0,6 MiB/s khi đoạn Range từ 16 MiB (đã đo): đoạn lớn dần phải dừng ở trần của máy chủ thay vì tới STREAM_CHUNK_MAX
+        self.assertGreater(max(self._range_sizes()), 1024 * 1024)                    # không trần: đoạn tăng gấp đôi vượt 1 MiB
+        self.assertLessEqual(max(self._range_sizes(cap=1024 * 1024)), 1024 * 1024)   # có trần 1 MiB: không yêu cầu nào vượt
 
     def test_clean_download_in_chunks(self):
         with mock.patch.object(luu_vao_kho, "STREAM_CHUNK", 1024 * 1024), \
