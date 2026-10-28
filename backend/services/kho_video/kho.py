@@ -994,7 +994,7 @@ def _public_publish(item: dict) -> dict | None:
         return None
     return {"status": p["status"], "page": p.get("page"), "targets": p.get("targets") or [], "sent_at": p.get("sent_at"),
             "studio_status": p.get("studio_status"), "dang": p.get("dang") or {}, "error": p.get("error"),
-            "attempts": p.get("attempts") or 0, "retry_at": p.get("retry_at"), "via": p.get("via")}
+            "attempts": p.get("attempts") or 0, "retry_at": p.get("retry_at"), "via": p.get("via"), "dang_do": p.get("dang_do") or {}}
 
 
 def _public_marks(item: dict) -> list:
@@ -1028,6 +1028,11 @@ def set_publish(item_id: str, data: dict | None) -> bool:
                 "retry_at": float(data["retry_at"]) if data.get("retry_at") else None,
                 # "browser" = đăng bằng trình duyệt (services/tu_dong_hoa/dang_trinh_duyet.py): tự đồng bộ của Studio không được đụng tới
                 "via": "browser" if data.get("via") == "browser" else None,
+                # Tiến độ đăng bằng trình duyệt của từng nền tảng chưa có bài: `da_bam` = bộ đăng ĐÃ bấm nút Đăng cuối (từ đó bài có thể đã lên
+                # dù báo lỗi, nên không tự đăng lại), `thu` = số lần đã bắt đầu đăng, `dich` = nơi đăng đang dùng. Bền qua khởi động lại.
+                "dang_do": {str(k)[:12]: {"dich": str((v or {}).get("dich") or "")[:40] or None, "da_bam": bool((v or {}).get("da_bam")),
+                                          "thu": max(0, min(int((v or {}).get("thu") or 0), 9))}
+                            for k, v in (data.get("dang_do") or {}).items()},
             }
         _save_index(items)
     return True

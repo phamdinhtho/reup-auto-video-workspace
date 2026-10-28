@@ -235,11 +235,13 @@ def _completed(item: dict, pub: dict, pm: dict) -> bool:
 
 def _dang_duoc(p: dict, opts: WorkflowOptions) -> bool:
     """Thành phẩm còn bước đăng/gửi để làm nốt: có bước đăng được cấu hình, lần đăng trước không lỗi (lỗi thì để người dùng xem ở Kho:
-    bộ đăng có lúc báo lỗi dù video đã lên, tự đăng lại sẽ đăng trùng công khai) và không còn việc đang xếp hàng/đang chạy cho nó."""
+    bộ đăng có lúc báo lỗi dù video đã lên, tự đăng lại sẽ đăng trùng công khai) và không còn việc đang xếp hàng/đang chạy cho nó.
+    Ngoại lệ: lỗi đăng bằng trình duyệt mà CHẮC CHẮN chưa có bài (chưa bấm nút Đăng cuối) và còn lượt thử (`dang_trinh_duyet.loi_an_toan`)
+    thì tự đăng lại, không bắt người dùng bấm tay."""
     if p.get("completed") or not (opts.dang or opts.studio):
         return False
     pub = p.get("publish") or {}
-    if pub.get("error") or pub.get("status") == "error":
+    if (pub.get("error") or pub.get("status") == "error") and not dang_trinh_duyet.loi_an_toan(pub):
         return False
     return not dang_trinh_duyet.dang_cho_muc(p["id"])
 
@@ -901,6 +903,23 @@ def mark_cover(item_id: str, done: bool = True) -> None:
             quy_trinh_chuan.record(item_id, {"cover": quy_trinh_chuan.make_record("success")})
     except Exception:
         pass
+
+
+def _khi_dang_mo_coi(product_id: str, loi: str) -> None:
+    """Việc đăng bằng trình duyệt của một thành phẩm bị mất giữa chừng (xem dang_trinh_duyet.thuc_day, vd. AutoReup khởi động lại): công đoạn
+    "publish" của video gốc đang ghi `running` mà không còn gì chạy nữa thì đổi sang lỗi, để Lịch khỏi hiện "đang đăng" mãi. Chỉ là sổ ghi nhận."""
+    try:
+        muc = lib.get_item(product_id)
+        source_id = ((muc or {}).get("product") or {}).get("source_id")
+        by = ((lib.get_item(source_id) or {}).get("flow") or {}).get("by") if source_id else None
+        found = lookup(name=by) if by else None
+        if found:
+            _mark(source_id, WorkflowOptions(**found["options"]), "failed", ("publish",), error=loi)
+    except Exception:
+        pass
+
+
+dang_trinh_duyet.khi_mo_coi = _khi_dang_mo_coi
 
 
 def _send_studio(product_id: str, opts: WorkflowOptions, st: dict, source_id: str | None = None) -> None:

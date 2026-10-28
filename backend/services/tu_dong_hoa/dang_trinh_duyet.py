@@ -23,6 +23,7 @@ import os
 from pathlib import Path
 import queue
 import re
+import subprocess
 import threading
 import time
 from urllib.parse import parse_qs, urlparse
@@ -67,7 +68,14 @@ DUOI_CHAP_NHAN = ("mp4", "mov", "m4v")
 HIEN_THI = {"cong_khai": "PUBLIC", "khong_cong_khai": "UNLISTED", "rieng_tu": "PRIVATE"}
 HIEN_THI_MAC_DINH = os.environ.get("DANG_HIEN_THI") or "cong_khai"
 
-TAI_LEN_TOI_DA = 3600           # giây chờ upload xong (video lớn, mạng chậm)
+TAI_LEN_TOI_DA = 3600           # giây chờ upload xong tối đa (video rất lớn, mạng chậm)
+TAI_LEN_TOI_THIEU = 900         # video nhỏ (Reels, Shorts) cũng chờ ngần này: kẹt thì không giữ hàng đợi cả giờ
+TAI_LEN_GIAY_MOI_MB = 6         # mỗi MB cộng thêm ngần này giây (tức chịu được khoảng 1,3 Mbps)
+TOI_DA_THEM = 600               # đồng hồ canh việc: quá hạn tải lên + ngần này giây thì đóng trình duyệt (phòng lời gọi nào đó treo hẳn)
+FB_TIEP_TOI_DA = 12             # Facebook chỉ cần vài lần "Tiếp"; bấm hơn ngần này mà chưa tới nút đăng là đang kẹt
+THU_LAI_TOI_DA = 2              # số lần đăng lại TỰ ĐỘNG sau lỗi chắc chắn chưa có bài (ngoài lần đầu)
+THUC_DAY_NHIP = 300             # giây giữa hai lần quét việc đăng bị mất (thuc_day)
+BUOC_DA_BAM = "Đã bấm Đăng"     # bộ đăng gọi buoc() với chữ mở đầu này NGAY SAU khi bấm nút đăng cuối: từ đó bài có thể đã lên dù báo lỗi
 TRANG_TOI_DA = 60               # giây chờ một trang/hộp thoại hiện ra
 BUOC_NGHI = 0.5
 DANG_NHAP_TOI_DA = 600
@@ -84,6 +92,9 @@ _hang: "queue.Queue[dict]" = queue.Queue()
 _viec: list = []                                                # lịch sử các việc đăng, mới nhất ở cuối (chỉ thông tin hiển thị)
 _viec_lock = threading.Lock()
 _luong_nen: threading.Thread | None = None
+_dau_lock = threading.RLock()                                   # sửa dấu `publish` và xếp hàng/quét việc mất phải đi lần lượt (xem xep_hang, thuc_day)
+_cua_so_viec: dict = {}                                         # mã việc đang chạy -> {"cs": cửa sổ trình duyệt}: để nút Dừng và đồng hồ canh đóng được
+khi_mo_coi = None                                               # hàm(ma_muc, lỗi) do quy trình đặt: báo việc đăng bị mất để công đoạn "publish" khỏi treo ở Lịch
 
 
 class DangLoi(RuntimeError):
@@ -243,6 +254,16 @@ def trang_thai() -> dict:
     }
 
 
+def _han_tai_len(tep: Path) -> float:
+    """Giây chờ nền tảng tải xong và xử lý video: theo dung lượng (video nhỏ chờ `TAI_LEN_TOI_THIEU`, mỗi MB thêm `TAI_LEN_GIAY_MOI_MB` giây),
+    không quá `TAI_LEN_TOI_DA`. Trước đây mọi video đều chờ tới `TAI_LEN_TOI_DA` nên một việc kẹt giữ cả hàng đợi một giờ."""
+    try:
+        mb = tep.stat().st_size / 1e6
+    except OSError:
+        return TAI_LEN_TOI_DA
+    return min(TAI_LEN_TOI_DA, max(TAI_LEN_TOI_THIEU, mb * TAI_LEN_GIAY_MOI_MB))
+
+
 def _can_dang_nhap(nen_tang: str) -> None:
     if not _doc()["dang_nhap"].get(nen_tang):
         raise DangLoi(f"Chưa đăng nhập {NEN_TANG[nen_tang]['ten']}: bấm Đăng nhập ở mục Nơi đăng rồi thử lại.")
@@ -274,6 +295,15 @@ class _CuaSo:
             chat_web._shutdown(self.proc, self.cdp)
             self.proc = self.cdp = None
         return False
+
+    def dong_cuong_buc(self) -> None:
+        """Giết tiến trình trình duyệt từ luồng khác (đồng hồ canh, nút Dừng): mọi lời gọi DevTools đang chờ sẽ lỗi ngay thay vì treo."""
+        proc = self.proc
+        if proc is not None:
+            try:
+                proc.kill()
+            except Exception:
+                pass
 
     def di_den(self, url: str) -> None:
         self.cdp.call("Page.navigate", {"url": url}, session=self.sid, timeout=chat_web.PAGE_TIMEOUT)
@@ -742,11 +772,12 @@ def _dang_youtube(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: str, h
     cs.bam(chon, "lựa chọn chế độ hiển thị")
     buoc("Đang chờ YouTube tải xong video...")
     cs.cho("(()=>{const b=document.querySelector('#done-button'); return !!(b && b.getAttribute('aria-disabled')!=='true' && !b.disabled);})()",
-           TAI_LEN_TOI_DA, "YouTube tải xong video")
+           _han_tai_len(tep), "YouTube tải xong video")
     if chay_thu:
         raise DangChayThu("Đã tới nút Đăng của YouTube, chưa bấm.")
     buoc("Đang bấm Đăng...")
     cs.bam("#done-button", "nút Đăng")
+    buoc(f"{BUOC_DA_BAM}, đang chờ YouTube xác nhận...")
     # Xác nhận đã đăng: hộp thoại chia sẻ có link, HOẶC hộp thoại tải lên đã đóng (video dọc ngắn thành Shorts nên YouTube có thể không hiện
     # hộp thoại chia sẻ; đã gặp 27/10/2026: video đăng được công khai mà không thấy hộp thoại, từng bị báo lỗi nhầm)
     link = cs.cho("(()=>{const a=document.querySelector('ytcp-video-share-dialog a[href*=\"youtu\"], .video-url-fadeable a, a[href*=\"youtu.be/\"], a[href*=\"/shorts/\"]');"
@@ -816,7 +847,8 @@ def _dang_facebook(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: str, 
     if nhan_ai and loai == "page":
         buoc(FB_LUU_Y_PAGE_KHONG_NHAN_AI)
     da_ai = not (nhan_ai and loai != "page")
-    han = time.time() + TAI_LEN_TOI_DA
+    han = time.time() + _han_tai_len(tep)
+    so_tiep = 0
     while time.time() < han:
         if not da_dien:
             da_dien = cs.dien_o_trong(chu)
@@ -833,7 +865,10 @@ def _dang_facebook(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: str, 
                 return ""
         tiep = cs.trang_thai_nut(FB_BUOC_TIEP, o_duoi=True)
         if tiep == "enabled":
-            buoc("Đang chuyển bước...")
+            so_tiep += 1
+            if so_tiep > FB_TIEP_TOI_DA:          # đã gặp 28/10/2026: vòng này lặp tới hết hạn tải lên (cả giờ) khi Facebook không cho sang bước cuối
+                raise DangLoi(f"Facebook bắt bấm 'Tiếp' hơn {FB_TIEP_TOI_DA} lần mà vẫn chưa tới nút đăng (có thể đang chờ bạn chọn gì đó hoặc giao diện đã đổi).")
+            buoc(f"Đang chuyển bước ({so_tiep})...")
             cs.bam_nut(FB_BUOC_TIEP, "nút Tiếp", o_duoi=True)
             time.sleep(1.5)
             continue
@@ -843,7 +878,7 @@ def _dang_facebook(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: str, 
             buoc("Đang bấm đăng...")
             cs.bam_nut(FB_BUOC_CUOI, "nút đăng", o_duoi=True)
             da_bam_cuoi = True
-            buoc("Đang chờ Facebook đăng xong...")
+            buoc(f"{BUOC_DA_BAM}, đang chờ Facebook đăng xong...")
         time.sleep(1)
     if not da_ai:
         raise DangLoi("Không bật được nhãn 'Thêm nhãn AI' trên Facebook (không thấy công tắc, giao diện có thể đã đổi): không đăng để khỏi đăng thiếu nhãn.")
@@ -907,7 +942,7 @@ def _dang_tiktok(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: str, hi
     cs.dat_tep("input[type=file]", tep, "ô chọn tệp của TikTok")
     cs.cho("!!document.querySelector('.public-DraftEditor-content')", TRANG_TOI_DA, "ô mô tả video của TikTok")
     buoc("Đang chờ TikTok tải xong video...")
-    cs.cho(TT_JS_NUT_DANG_SAN_SANG, TAI_LEN_TOI_DA, "TikTok tải xong video và bật nút Đăng")
+    cs.cho(TT_JS_NUT_DANG_SAN_SANG, _han_tai_len(tep), "TikTok tải xong video và bật nút Đăng")
     # Điền mô tả SAU khi tải xong và đọc lại: lần đăng thật đầu tiên (27/10/2026) điền sớm thì TikTok ghi đè (tự điền tên file) làm mất dòng tiêu đề
     buoc("Đang điền mô tả...")
     chu = _cat("\n".join(x for x in (tieu_de, mo_ta) if x), TT_MO_TA_TOI_DA)
@@ -928,7 +963,7 @@ def _dang_tiktok(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: str, hi
         raise DangChayThu("Đã tới nút Đăng của TikTok, chưa bấm.")
     buoc("Đang bấm Đăng...")
     cs.bam('button[data-e2e="post_video_button"]', "nút Đăng")
-    buoc("Đang chờ TikTok đăng xong...")
+    buoc(f"{BUOC_DA_BAM}, đang chờ TikTok đăng xong...")
     han = time.time() + TRANG_TOI_DA * 3
     while time.time() < han:
         if "/content" in (cs.js("location.pathname") or ""):            # đăng xong: TikTok Studio chuyển sang danh sách bài đăng
@@ -993,28 +1028,61 @@ def _ghi_dau(ma_muc: str, nen_tang_yc: list, dich_id: str, nen_tang: str, link: 
     """Gộp kết quả một nơi đăng vào dấu `publish` của mục: published khi mọi nền tảng đã yêu cầu có link, partial khi mới một phần.
     Các nền tảng đăng ĐỘC LẬP: một nền tảng lỗi không ảnh hưởng nền tảng kia. Lỗi của nền tảng chưa đăng được (ghi kèm tên nền tảng) được
     GIỮ khi nền tảng khác đăng xong sau đó, nên dấu vẫn là `error` (để Kho hiện nút thử lại) cho tới khi mọi nền tảng đã có link.
-    `giu_loi=False` (xếp hàng đăng lại) bỏ lỗi cũ."""
-    muc = lib.get_item(ma_muc)
-    if not muc:
-        return
-    cu = muc.get("publish") if isinstance(muc.get("publish"), dict) and muc["publish"].get("via") == "browser" else {}
-    dang = {k: {"link": (v or {}).get("link")} for k, v in ((cu or {}).get("dang") or {}).items()}
-    if link is not None:
-        dang[nen_tang] = {"link": link or None}
-    targets = list(dict.fromkeys([*((cu or {}).get("targets") or []), *nen_tang_yc]))
-    chua_dang = [t for t in targets if t not in dang]
-    if loi:
-        loi_ghi = f"{NEN_TANG[nen_tang]['ten']}: {loi}"
-    else:
-        loi_ghi = ((cu or {}).get("error") or None) if (giu_loi and chua_dang) else None
-    if loi_ghi:
-        trang = "error"
-    elif not chua_dang:
-        trang = "published"
-    else:
-        trang = "partial" if dang else "sent"
-    lib.set_publish(ma_muc, {"status": trang, "page": dich_id, "targets": targets, "dang": dang, "error": loi_ghi, "via": "browser",
-                             "sent_at": (cu or {}).get("sent_at")})
+    `giu_loi=False` (xếp hàng đăng lại) bỏ lỗi cũ. `dang_do` (tiến độ từng nền tảng, xem _ghi_dang_do) được giữ; nền tảng đã có link thì bỏ."""
+    with _dau_lock:
+        muc = lib.get_item(ma_muc)
+        if not muc:
+            return
+        cu = muc.get("publish") if isinstance(muc.get("publish"), dict) and muc["publish"].get("via") == "browser" else {}
+        dang = {k: {"link": (v or {}).get("link")} for k, v in ((cu or {}).get("dang") or {}).items()}
+        if link is not None:
+            dang[nen_tang] = {"link": link or None}
+        dang_do = {k: dict(v) for k, v in ((cu or {}).get("dang_do") or {}).items() if k not in dang}     # có bài rồi thì hết chuyện "chưa chắc"
+        targets = list(dict.fromkeys([*((cu or {}).get("targets") or []), *nen_tang_yc]))
+        chua_dang = [t for t in targets if t not in dang]
+        if loi:
+            loi_ghi = f"{NEN_TANG[nen_tang]['ten']}: {loi}"
+        else:
+            loi_ghi = ((cu or {}).get("error") or None) if (giu_loi and chua_dang) else None
+        if loi_ghi:
+            trang = "error"
+        elif not chua_dang:
+            trang = "published"
+        else:
+            trang = "partial" if dang else "sent"
+        lib.set_publish(ma_muc, {"status": trang, "page": dich_id, "targets": targets, "dang": dang, "error": loi_ghi, "via": "browser",
+                                 "sent_at": (cu or {}).get("sent_at"), "dang_do": dang_do})
+
+
+def _dang_do_cua(ma_muc: str, nen_tang: str) -> dict:
+    """Tiến độ đã ghi của một nền tảng ({dich, da_bam, thu}); rỗng nếu chưa có."""
+    cu = (lib.get_item(ma_muc) or {}).get("publish")
+    if not isinstance(cu, dict) or cu.get("via") != "browser":
+        return {}
+    return dict((cu.get("dang_do") or {}).get(nen_tang) or {})
+
+
+def _ghi_dang_do(ma_muc: str, nen_tang: str, **cap_nhat) -> None:
+    """Ghi tiến độ đăng của MỘT nền tảng vào dấu `publish` (bền qua khởi động lại): `da_bam` (đã bấm nút Đăng cuối), `thu` (số lần đã bắt đầu
+    đăng), `dich` (nơi đăng đang dùng). Chỉ ghi khi mục đã có dấu đăng bằng trình duyệt (xep_hang ghi dấu trước khi xếp việc)."""
+    with _dau_lock:
+        cu = (lib.get_item(ma_muc) or {}).get("publish")
+        if not isinstance(cu, dict) or cu.get("via") != "browser":
+            return
+        do = {k: dict(v) for k, v in (cu.get("dang_do") or {}).items()}
+        do[nen_tang] = {**do.get(nen_tang, {}), **cap_nhat}
+        lib.set_publish(ma_muc, {**cu, "dang_do": do})
+
+
+def loi_an_toan(pub: dict | None) -> bool:
+    """Dấu đăng bằng trình duyệt đang lỗi nhưng CHẮC CHẮN chưa có bài ở mọi nơi còn thiếu (bộ đăng chưa bấm nút Đăng cuối) và còn lượt thử:
+    đăng lại tự động không thể đăng trùng. Nơi chưa có ghi nhận tiến độ (dấu cũ) hoặc đã bấm Đăng thì KHÔNG an toàn: bộ đăng có lúc báo lỗi
+    dù bài đã lên, người dùng phải kiểm tra (Kho: "Đã lên rồi" hoặc "Đăng lại")."""
+    if not isinstance(pub, dict) or pub.get("via") != "browser":
+        return False
+    thieu = [t for t in (pub.get("targets") or []) if t not in (pub.get("dang") or {})]
+    do = pub.get("dang_do") or {}
+    return bool(thieu) and all(t in do and not do[t].get("da_bam") and (do[t].get("thu") or 0) <= THU_LAI_TOI_DA for t in thieu)
 
 
 # ---------------------------------------------------------------- hàng đợi
@@ -1027,11 +1095,31 @@ def _viec_moi(ma_muc: str, dich: dict) -> dict:
     return v
 
 
+def _dung_cuong_buc(v: dict, giu: dict, ly_do: str) -> None:
+    """Dừng một việc đang chạy từ luồng khác (đồng hồ canh hết hạn, hoặc người dùng bấm Dừng): ghi lý do rồi đóng trình duyệt của việc.
+    Bộ đăng gặp lỗi kết nối và dừng; `_chay_viec` thay lỗi kết nối đó bằng thông báo đúng lý do. `ly_do`: "het_gio" | "thu_cong"."""
+    v["dung"] = ly_do
+    dong = getattr(giu.get("cs"), "dong_cuong_buc", None)
+    if dong is not None:
+        dong()
+
+
+def _loi_khi_dung(v: dict) -> str:
+    buoc = v.get("buoc") or "?"
+    if v.get("dung") == "thu_cong":
+        return f"Bạn đã dừng việc này khi nó đang ở bước: {buoc}."
+    phut = int((time.time() - (v.get("bat_dau") or time.time())) / 60)
+    return f"Quá thời gian chờ (đã chạy {phut} phút), đã đóng trình duyệt. Việc kẹt ở bước: {buoc}."
+
+
 def _chay_viec(job: dict) -> None:
     v, ma_muc, dich = job["viec"], job["ma_muc"], job["dich"]
     nt = dich["nen_tang"]
     chay_thu = bool(job.get("chay_thu"))
-    v.update(trang_thai="running", buoc="Đang mở trình duyệt...")
+    v.update(trang_thai="running", buoc="Đang mở trình duyệt...", bat_dau=time.time(), cap_nhat=time.time())
+    giu: dict = {}                                            # cửa sổ trình duyệt của việc này, để đồng hồ canh và nút Dừng đóng được
+    _cua_so_viec[v["id"]] = giu
+    canh = None
     link, loi = None, None
     try:
         muc = lib.get_item(ma_muc)
@@ -1045,15 +1133,31 @@ def _chay_viec(job: dict) -> None:
         mo_ta = _voi_hashtag(mo_ta, _hashtag_cua(muc, tieu_de, mo_ta, lambda s: v.update(buoc=s)))
         hien_thi = HIEN_THI.get(HIEN_THI_MAC_DINH, "PUBLIC")
         def buoc(s: str) -> None:
-            v.update(buoc=s)
+            v.update(buoc=s, cap_nhat=time.time())
             if s.startswith("Lưu ý"):                              # điều người dùng cần biết dù việc đăng thành công (vd. nền tảng không có nhãn AI)
                 v["luu_y"] = s
+            elif s.startswith(BUOC_DA_BAM) and not chay_thu and not v.get("da_bam"):
+                v["da_bam"] = True                                 # điểm không quay lại: từ đây bài có thể đã lên dù việc báo lỗi, ghi bền để biết cả sau khi khởi động lại
+                try:
+                    _ghi_dang_do(ma_muc, nt, da_bam=True)
+                except Exception:
+                    pass
 
+        if not chay_thu:                                           # đếm lượt thử và nhớ nơi đăng; đặt lại cờ "đã bấm Đăng" của lần trước
+            try:
+                _ghi_dang_do(ma_muc, nt, dich=dich["id"], da_bam=False, thu=(_dang_do_cua(ma_muc, nt).get("thu") or 0) + 1)
+            except Exception:
+                pass
         with _khoa_trinh_duyet[nt]:
             _can_dang_nhap(nt)
             with _CuaSo(nt) as cs:
+                giu["cs"] = cs
+                canh = threading.Timer(_han_tai_len(tep) + TOI_DA_THEM, _dung_cuong_buc, args=(v, giu, "het_gio"))
+                canh.daemon = True
+                canh.start()
+                if v.get("dung"):                                  # đã bấm Dừng trong lúc trình duyệt đang mở
+                    raise DangLoi("Việc đã bị dừng.")
                 link = _DANG[nt](cs, dich, tep, tieu_de, mo_ta, hien_thi, buoc, chay_thu, bool(job.get("nhan_ai")))
-        v.update(trang_thai="done", buoc="Đã đăng" + (f". {v['luu_y']}" if v.get("luu_y") else ""), link=link or None)
     except DangChayThu as e:
         v.update(trang_thai="done", buoc=f"Chạy thử xong, CHƯA đăng. {e}")
         return                                                # chạy thử không ghi dấu đăng và không báo công đoạn của quy trình
@@ -1061,14 +1165,30 @@ def _chay_viec(job: dict) -> None:
         loi = str(e)[:300]
     except Exception as e:
         loi = f"Lỗi khi đăng ({type(e).__name__}): {str(e)[:200]}"
-    if loi:
-        v.update(trang_thai="error", buoc="Lỗi", loi=loi)
+    finally:
+        if canh is not None:
+            canh.cancel()
+        _cua_so_viec.pop(v["id"], None)
+    if v.get("dung") and loi:                                 # bị đóng trình duyệt giữa chừng: lỗi kết nối chỉ là hệ quả, nêu đúng lý do
+        loi = _loi_khi_dung(v)
+    if loi and v.get("da_bam") and not chay_thu:
+        ten = NEN_TANG[nt]["ten"]
+        loi = loi[:170] + f" Lúc đó đã bấm Đăng nên chưa chắc bài đã lên {ten}: kiểm tra trên {ten} trước khi đăng lại."
     if chay_thu:
+        if loi:
+            v.update(trang_thai="error", buoc="Lỗi", loi=loi)
+        else:
+            v.update(trang_thai="done", buoc="Đã đăng", link=link or None)
         return
     try:
         _ghi_dau(ma_muc, job["nen_tang_yc"], dich["id"], nt, link=link if not loi else None, loi=loi)
     except Exception:
         pass                                                  # dấu chỉ để hiển thị, không được làm chết luồng đăng
+    # Trạng thái cuối đặt SAU khi ghi dấu: việc còn "chạy" tới lúc đó nên thuc_day không nhầm dấu chưa kịp ghi là việc bị mất
+    if loi:
+        v.update(trang_thai="error", buoc="Lỗi", loi=loi)
+    else:
+        v.update(trang_thai="done", buoc="Đã đăng" + (f". {v['luu_y']}" if v.get("luu_y") else ""), link=link or None)
     cb = job.get("khi_xong")
     if cb:
         try:
@@ -1080,6 +1200,8 @@ def _chay_viec(job: dict) -> None:
 def _vong_lap() -> None:
     while True:
         job = _hang.get()
+        if job["viec"].get("huy"):                            # đã huỷ khi còn chờ tới lượt (dung_viec)
+            continue
         try:
             _chay_viec(job)
         except Exception:
@@ -1130,21 +1252,25 @@ def xep_hang(ma_muc: str, dich_ids: list, force: bool = False, khi_xong=None, ch
     if not chay_thu and cu and cu.get("via") != "browser" and cu.get("status") in ("sent", "partial", "published") and not force:
         raise HTTPException(409, "Video này đã gửi sang Studio. Đăng lại bằng trình duyệt sẽ ghi đè dấu đó (gửi với force nếu vẫn muốn).")
     da_co = ((cu or {}).get("dang") or {}) if cu and cu.get("via") == "browser" else {}
-    dang_cho = [d for d in dich if chay_thu or force or d["nen_tang"] not in da_co]       # đã đăng lên nền tảng đó rồi thì không đăng trùng
-    if not dang_cho:
-        return []
-    nen_tang_yc = list(dict.fromkeys(d["nen_tang"] for d in dich))
-    if not chay_thu:
-        _ghi_dau(ma_muc, nen_tang_yc, dang_cho[0]["id"], dang_cho[0]["nen_tang"], giu_loi=False)
-    _bat_luong_nen()
-    viec = []
-    for d in dang_cho:
-        v = _viec_moi(ma_muc, d)
-        if chay_thu:
-            v["buoc"] = "Chạy thử: đang chờ tới lượt"
-        _hang.put({"viec": v, "ma_muc": ma_muc, "dich": d, "nen_tang_yc": nen_tang_yc, "khi_xong": khi_xong, "chay_thu": chay_thu, "nhan_ai": nhan_ai})
-        viec.append(dict(v))
-    return viec
+    with _dau_lock:                                           # ghi dấu và xếp việc là một bước, để thuc_day không thấy dấu "đang đăng" mà chưa có việc
+        with _viec_lock:                                      # nền tảng đã có việc thật đang chờ/chạy thì không xếp thêm (sẽ đăng trùng)
+            dang_chay = {v["nen_tang"] for v in _viec if v["ma_muc"] == ma_muc and v["trang_thai"] in ("queued", "running") and not v.get("chay_thu")}
+        dang_cho = [d for d in dich if chay_thu or ((force or d["nen_tang"] not in da_co) and d["nen_tang"] not in dang_chay)]   # đã đăng lên nền tảng đó rồi thì không đăng trùng
+        if not dang_cho:
+            return []
+        nen_tang_yc = list(dict.fromkeys(d["nen_tang"] for d in dich))
+        if not chay_thu:
+            _ghi_dau(ma_muc, nen_tang_yc, dang_cho[0]["id"], dang_cho[0]["nen_tang"], giu_loi=False)
+        _bat_luong_nen()
+        viec = []
+        for d in dang_cho:
+            v = _viec_moi(ma_muc, d)
+            v["chay_thu"] = bool(chay_thu)
+            if chay_thu:
+                v["buoc"] = "Chạy thử: đang chờ tới lượt"
+            _hang.put({"viec": v, "ma_muc": ma_muc, "dich": d, "nen_tang_yc": nen_tang_yc, "khi_xong": khi_xong, "chay_thu": chay_thu, "nhan_ai": nhan_ai})
+            viec.append(dict(v))
+        return viec
 
 
 def danh_dau_da_dang(ma_muc: str, nen_tang: str, link: str = "") -> dict:
@@ -1173,3 +1299,98 @@ def _can_dang_nhap_http(nen_tang: str) -> None:
         _can_dang_nhap(nen_tang)
     except DangLoi as e:
         raise HTTPException(409, str(e))
+
+
+# ---------------------------------------------------------------- xử lý tay và đánh thức khi kẹt
+def dung_viec(viec_id: str) -> dict:
+    """Xử lý tay khi một việc đăng bị kẹt (nút Dừng/Huỷ ở Kho). Việc ĐANG CHẠY: đóng trình duyệt của nó, việc báo lỗi đúng lý do và hàng đợi chạy
+    tiếp (đã bấm Đăng rồi thì dấu ghi "chưa chắc bài đã lên", không tự đăng lại). Việc còn CHỜ tới lượt: gỡ khỏi hàng, đánh dấu lỗi "đã huỷ"."""
+    with _viec_lock:
+        v = next((x for x in _viec if x["id"] == viec_id), None)
+    if v is None:
+        raise HTTPException(404, "Không tìm thấy việc đăng (danh sách chỉ giữ các việc gần đây, hoặc AutoReup đã khởi động lại).")
+    if v["trang_thai"] == "running":
+        _dung_cuong_buc(v, _cua_so_viec.get(viec_id) or {}, "thu_cong")
+    elif v["trang_thai"] == "queued":
+        loi = "Bạn đã huỷ việc này khi còn chờ tới lượt."
+        v.update(huy=True, trang_thai="error", buoc="Đã huỷ", loi=loi)
+        if not v.get("chay_thu"):
+            _ghi_dau(v["ma_muc"], [v["nen_tang"]], v["dich_id"], v["nen_tang"], loi=loi)
+    else:
+        raise HTTPException(409, "Việc này đã kết thúc, không còn gì để dừng.")
+    return dict(v)
+
+
+def thuc_day() -> list:
+    """Quét thành phẩm đăng bằng trình duyệt còn dấu "đang đăng" (sent/partial) mà KHÔNG còn việc nào chạy: việc đã mất khi AutoReup khởi động
+    lại (hàng đợi chỉ nằm trong bộ nhớ). Mỗi nền tảng còn thiếu được ghi lỗi rõ ràng thay vì treo mãi ở "đang đăng":
+    - đã bấm Đăng trước khi mất: "chưa chắc bài đã lên" (người dùng kiểm tra, rồi "Đã lên rồi" hoặc "Đăng lại"; không tự đăng lại);
+    - chưa bấm Đăng: chắc chắn chưa có bài, `loi_an_toan` cho phép quy trình tự đăng lại ở lần làm nốt kế tiếp.
+    `khi_mo_coi` (quy trình đặt) được báo để công đoạn "publish" của video gốc khỏi treo ở `running`. Trả danh sách mã mục đã xử lý."""
+    xong = []
+    with _dau_lock:
+        for muc in lib.list_items():
+            cu = muc.get("publish")
+            if (not isinstance(cu, dict) or cu.get("via") != "browser" or cu.get("status") not in ("sent", "partial")
+                    or muc.get("completed") or dang_cho_muc(muc["id"])):
+                continue
+            targets = cu.get("targets") or []
+            loi_cuoi = None
+            for nt in [t for t in targets if t not in (cu.get("dang") or {}) and t in NEN_TANG]:
+                ten = NEN_TANG[nt]["ten"]
+                if ((cu.get("dang_do") or {}).get(nt) or {}).get("da_bam"):
+                    loi = f"AutoReup bị dừng sau khi đã bấm Đăng nên chưa chắc bài đã lên: kiểm tra trên {ten}, lên rồi thì bấm Đã lên rồi, chưa thì bấm Đăng lại."
+                else:
+                    loi = "Việc đăng bị mất giữa chừng (AutoReup khởi động lại hoặc việc bị dừng) trước khi bấm Đăng, nên chưa có bài."
+                _ghi_dau(muc["id"], targets, cu.get("page") or "", nt, loi=loi)
+                loi_cuoi = f"{ten}: {loi}"
+            if loi_cuoi:
+                xong.append(muc["id"])
+                if khi_mo_coi:
+                    try:
+                        khi_mo_coi(muc["id"], loi_cuoi)
+                    except Exception:
+                        pass
+    return xong
+
+
+def _don_trinh_duyet_mo_coi() -> int:
+    """Windows: đóng các cửa sổ Edge/Chrome do bộ đăng mở (có cổng gỡ lỗi, hồ sơ `login/dang-*`) còn sót sau khi AutoReup bị tắt hoặc khởi động lại
+    giữa việc đăng (server `--reload` làm vậy mỗi lần sửa file Python). Chúng giữ khoá hồ sơ nên lần đăng sau báo "Trình duyệt thoát ngay khi mở".
+    Chỉ gọi lúc khởi động, khi chắc chắn chưa có việc nào chạy. Không đụng cửa sổ đăng nhập (không có cổng gỡ lỗi) hay trình duyệt của người dùng.
+    Trả số tiến trình đã đóng. Hệ khác Windows: bỏ qua (chưa kiểm chứng)."""
+    if os.name != "nt" or os.environ.get("DANG_DON_MO_COI", "1") == "0":
+        return 0
+    ps = ("$g=$env:AR_DANG_HO_SO; $n=0;"
+          "Get-CimInstance Win32_Process | Where-Object { ($_.Name -eq 'msedge.exe' -or $_.Name -eq 'chrome.exe') -and $_.CommandLine"
+          " -and $_.CommandLine.Contains('--remote-debugging-port') -and $_.CommandLine.Contains($g) } |"
+          " ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue; $n++ }; Write-Output $n")
+    goc_ho_so = str(PROFILE_ROOT).rstrip("\\") + "\\dang-"                  # đầu đường dẫn mọi hồ sơ đăng, khớp `--user-data-dir=` lúc mở
+    r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps], capture_output=True, text=True, timeout=30,
+                       env={**os.environ, "AR_DANG_HO_SO": goc_ho_so}, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    try:
+        return int((r.stdout or "0").strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        return 0
+
+
+def start_thuc_day() -> None:
+    """Luồng nền (khởi động trong `lifespan`): lúc khởi động đóng trình duyệt đăng bị sót rồi quét việc đăng bị mất, sau đó quét lại mỗi
+    `THUC_DAY_NHIP` giây. Tắt bằng DANG_THUC_DAY=0."""
+    if os.environ.get("DANG_THUC_DAY", "1") == "0":
+        return
+
+    def vong() -> None:
+        time.sleep(3)                                         # để lifespan khởi động xong; quy trình chưa kịp xếp việc đăng nào
+        try:
+            _don_trinh_duyet_mo_coi()
+        except Exception:
+            pass
+        while True:
+            try:
+                thuc_day()
+            except Exception:
+                pass                                          # luồng nền không được chết vì một lỗi bất ngờ
+            time.sleep(THUC_DAY_NHIP)
+
+    threading.Thread(target=vong, daemon=True, name="dang-thuc-day").start()

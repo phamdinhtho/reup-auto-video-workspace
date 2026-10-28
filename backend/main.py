@@ -32,6 +32,7 @@ from backend.services.he_thong.di_chuyen_du_lieu import doi_ten_nhom_thanh_pham
 from backend.services.tai_ve.dang_nhap_nen_tang import start_auto_refresh as start_login_refresh
 from backend.services.tu_dong_hoa.lich import start_scheduler
 from backend.services.tu_dong_hoa.gui_studio import start_auto_sync as start_studio_sync
+from backend.services.tu_dong_hoa.dang_trinh_duyet import start_thuc_day as start_dang_thuc_day
 from backend.services.tu_dong_hoa.quy_trinh import start_scheduler as start_workflows
 from backend.services.ai.don_dep_phien import start_cleanup_scheduler as start_ai_cleaner
 
@@ -45,6 +46,7 @@ async def lifespan(_app):
     start_workflows()      # bộ định giờ của các quy trình theo lịch
     start_login_refresh()  # cookie đăng nhập sắp hết hạn: làm mới êm bằng hồ sơ trình duyệt riêng (LOGIN_AUTO_REFRESH=0 để tắt)
     start_studio_sync()    # tự hỏi Studio các video đã gửi tới đâu và gửi lại mục lỗi (STUDIO_AUTO=0 để tắt)
+    start_dang_thuc_day()  # đóng trình duyệt đăng bị sót và đánh dấu việc đăng bị mất khi khởi động lại; quét lại mỗi 5 phút (DANG_THUC_DAY=0 để tắt)
     start_ai_cleaner()     # bộ định giờ tự động dọn session chat cũ của AI lúc 8h sáng hàng ngày
     yield
 

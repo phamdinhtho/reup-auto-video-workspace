@@ -53,6 +53,19 @@ class KeHoachTest(unittest.TestCase):
         self.cho.return_value = True
         self.assertIsNone(wfs._ke_hoach_lam_not(item, [_thanh_pham("p", "a")], _opts()))     # đã có việc đăng đang chờ: không xếp trùng
 
+    def test_tu_dang_lai_chi_khi_loi_chac_chan_chua_co_bai_va_con_luot(self):
+        item = _goc("a")[0]
+
+        def loi(**do):
+            return _thanh_pham("p", "a", publish={
+                "via": "browser", "status": "error", "error": "Facebook: x", "targets": ["youtube", "facebook"],
+                "dang": {"youtube": {"link": "u"}}, "dang_do": {"facebook": {"da_bam": False, "thu": 1, **do}}})
+        self.assertEqual(wfs._ke_hoach_lam_not(item, [loi()], _opts()), "dang")               # chưa bấm Đăng: không thể đăng trùng, tự đăng lại
+        self.assertIsNone(wfs._ke_hoach_lam_not(item, [loi(da_bam=True)], _opts()))           # đã bấm Đăng: bài có thể đã lên, để người dùng kiểm tra
+        self.assertIsNone(wfs._ke_hoach_lam_not(item, [loi(thu=3)], _opts()))                 # hết lượt thử tự động
+        self.cho.return_value = True
+        self.assertIsNone(wfs._ke_hoach_lam_not(item, [loi()], _opts()))                      # dù an toàn vẫn không xếp trùng việc đang chờ
+
     def test_khong_co_buoc_dang_thi_khong_lam_not(self):
         item = _goc("a")[0]
         self.assertIsNone(wfs._ke_hoach_lam_not(item, [_thanh_pham("p", "a")], _opts(dang=None, studio=None)))
@@ -65,6 +78,35 @@ class KeHoachTest(unittest.TestCase):
             self.assertIsNone(wfs._ke_hoach_lam_not(item, [], _opts(save_product=False)))
         with mock.patch.object(wfs, "_job_con_video", return_value=None):                      # tác vụ đã hết hạn: không dựng lại
             self.assertIsNone(wfs._ke_hoach_lam_not(item, [], _opts()))
+
+
+class DangMoCoiTest(unittest.TestCase):
+    """Việc đăng bị mất khi AutoReup khởi động lại: công đoạn "publish" của video gốc khỏi treo ở `running` (quy_trinh._khi_dang_mo_coi)."""
+
+    def test_bo_dang_ky_voi_bo_dang(self):
+        self.assertIs(wfs.dang_trinh_duyet.khi_mo_coi, wfs._khi_dang_mo_coi)
+
+    def test_ghi_cong_doan_publish_cua_video_goc_la_loi(self):
+        muc = {"id": "p", "product": {"source_id": "a"}}
+        goc = {"id": "a", "flow": {"by": "Quy trình A"}}
+        with mock.patch.object(wfs.lib, "get_item", side_effect=lambda i: {"p": muc, "a": goc}.get(i)), \
+                mock.patch.object(wfs, "lookup", return_value={"id": "w", "name": "Quy trình A", "options": {"langs": ["vi"]}}) as tra, \
+                mock.patch.object(wfs, "_mark") as ghi:
+            wfs._khi_dang_mo_coi("p", "Facebook: Việc đăng bị mất giữa chừng")
+        tra.assert_called_once_with(name="Quy trình A")
+        args, kw = ghi.call_args
+        self.assertEqual((args[0], args[2], args[3]), ("a", "failed", ("publish",)))
+        self.assertEqual(kw["error"], "Facebook: Việc đăng bị mất giữa chừng")
+
+    def test_khong_tim_thay_quy_trinh_hoac_video_goc_thi_bo_qua_khong_loi(self):
+        with mock.patch.object(wfs.lib, "get_item", return_value=None), mock.patch.object(wfs, "_mark") as ghi:
+            wfs._khi_dang_mo_coi("p", "x")                                                  # không ném lỗi, không ghi gì
+        ghi.assert_not_called()
+        muc = {"id": "p", "product": {"source_id": "a"}}
+        with mock.patch.object(wfs.lib, "get_item", side_effect=lambda i: {"p": muc, "a": {"id": "a", "flow": {}}}.get(i)), \
+                mock.patch.object(wfs, "_mark") as ghi:
+            wfs._khi_dang_mo_coi("p", "x")                                                  # video gốc chưa chạy qua quy trình nào
+        ghi.assert_not_called()
 
 
 class LamNotTest(unittest.TestCase):

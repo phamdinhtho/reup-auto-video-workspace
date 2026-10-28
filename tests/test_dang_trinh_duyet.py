@@ -4,6 +4,7 @@ Không mở trình duyệt thật: cửa sổ điều khiển và Kho được g
 
 import json
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -900,6 +901,8 @@ class HangDoiTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.tep = Path(tmp.name) / "m1.mp4"
         self.tep.write_bytes(b"x")
+        self.addCleanup(self.don_hang_doi)
+        self.don_hang_doi()                   # `_viec` và `_hang` là trạng thái cấp module: việc "đang chờ" của test trước sẽ chặn xếp hàng trùng của test này
         for p in (
             mock.patch.object(dang.lib, "require_library"),
             mock.patch.object(dang.lib, "get_item", side_effect=lambda i: self.item if i == "m1" else None),
@@ -911,6 +914,12 @@ class HangDoiTest(unittest.TestCase):
         ):
             p.start()
             self.addCleanup(p.stop)
+
+    @staticmethod
+    def don_hang_doi():
+        dang._viec.clear()
+        while not dang._hang.empty():
+            dang._hang.get_nowait()
 
     def ghi_dau(self, ma, d):
         self.dau = d
@@ -1075,6 +1084,284 @@ class HangDoiTest(unittest.TestCase):
             with self.assertRaises(HTTPException) as cm:
                 dang.xep_hang("m1", [self.dich["id"]])
         self.assertEqual(cm.exception.status_code, 409)
+
+    # ---- kẹt và xử lý tay: điểm không quay lại, lượt thử, đồng hồ canh, nút Dừng/Huỷ
+    def chay_job(self, gia, **kw):
+        dang.xep_hang("m1", [self.dich["id"]], **kw)
+        job = self.lay_viec()
+        with mock.patch.dict(dang._DANG, {"youtube": gia}), mock.patch.object(dang, "_CuaSo"):
+            dang._chay_viec(job)
+        return job
+
+    def test_khong_xep_trung_nen_tang_dang_co_viec_cho_hoac_chay(self):
+        self.assertEqual(len(dang.xep_hang("m1", [self.dich["id"]])), 1)
+        self.assertEqual(dang.xep_hang("m1", [self.dich["id"]]), [])                       # việc đầu còn chờ: xếp thêm là đăng trùng
+        self.assertEqual(dang.xep_hang("m1", [self.dich["id"]], force=True), [])           # force cũng không vượt được việc đang chờ
+        self.assertEqual(len(dang.xep_hang("m1", [self.dich["id"]], chay_thu=True)), 1)    # chạy thử thì được
+
+    def test_loi_truoc_khi_bam_dang_la_loi_an_toan_va_dem_luot(self):
+        def hong(*a):
+            raise dang.DangLoi("Không thấy nút Tiếp")
+        job = self.chay_job(hong)
+        self.assertEqual(self.dau["dang_do"]["youtube"], {"dich": self.dich["id"], "da_bam": False, "thu": 1})
+        self.assertTrue(dang.loi_an_toan(self.item["publish"]))                            # chưa bấm Đăng: chắc chắn chưa có bài, tự đăng lại được
+        self.assertNotIn("chưa chắc", job["viec"]["loi"])
+
+    def test_loi_sau_khi_bam_dang_khong_an_toan_va_noi_ro(self):
+        def gia(cs, dich, tep, tieu_de, mo_ta, hien_thi, buoc, chay_thu, nhan_ai):
+            buoc(f"{dang.BUOC_DA_BAM}, đang chờ YouTube xác nhận...")
+            raise dang.DangLoi("Hết thời gian chờ YouTube xác nhận đã đăng.")
+        job = self.chay_job(gia)
+        self.assertTrue(self.dau["dang_do"]["youtube"]["da_bam"])
+        self.assertFalse(dang.loi_an_toan(self.item["publish"]))                           # bài có thể đã lên: không tự đăng lại
+        self.assertIn("chưa chắc bài đã lên YouTube", job["viec"]["loi"])
+        self.assertIn("chưa chắc bài đã lên YouTube", self.dau["error"])
+
+    def test_het_luot_thu_lai_tu_dong_thi_khong_con_an_toan(self):
+        def hong(*a):
+            raise dang.DangLoi("x")
+        for _ in range(dang.THU_LAI_TOI_DA + 1):
+            self.chay_job(hong)
+        self.assertEqual(self.dau["dang_do"]["youtube"]["thu"], dang.THU_LAI_TOI_DA + 1)
+        self.assertFalse(dang.loi_an_toan(self.item["publish"]))
+
+    def test_dang_xong_thi_bo_tien_do_cua_nen_tang(self):
+        self.chay_job(lambda *a: "https://youtu.be/x")
+        self.assertEqual(self.dau["dang_do"], {})
+        self.assertEqual(self.dau["status"], "published")
+
+    def test_chay_thu_khong_ghi_tien_do(self):
+        def gia(cs, dich, tep, tieu_de, mo_ta, hien_thi, buoc, chay_thu, nhan_ai):
+            buoc(f"{dang.BUOC_DA_BAM}, thử")
+            raise dang.DangChayThu("dừng")
+        self.chay_job(gia, chay_thu=True)
+        self.assertEqual(self.dau, {})                                                     # chạy thử không ghi dấu nào
+
+    def test_nguoi_dung_dung_viec_dang_chay_thi_bao_ly_do_thay_vi_loi_ket_noi(self):
+        dang.xep_hang("m1", [self.dich["id"]])
+        job = self.lay_viec()
+        cua_so = mock.MagicMock()
+
+        def gia(cs, dich, tep, tieu_de, mo_ta, hien_thi, buoc, chay_thu, nhan_ai):
+            buoc("Đang chuyển bước (3)...")
+            dang.dung_viec(job["viec"]["id"])                                             # như bấm Dừng từ luồng khác
+            raise RuntimeError("no close frame received or sent")                         # trình duyệt bị đóng: lỗi kết nối chỉ là hệ quả
+
+        with mock.patch.dict(dang._DANG, {"youtube": gia}), mock.patch.object(dang, "_CuaSo") as cs_cls:
+            cs_cls.return_value.__enter__.return_value = cua_so
+            dang._chay_viec(job)
+        cua_so.dong_cuong_buc.assert_called_once()
+        self.assertEqual(job["viec"]["trang_thai"], "error")
+        self.assertEqual(job["viec"]["loi"], "Bạn đã dừng việc này khi nó đang ở bước: Đang chuyển bước (3)....")
+        self.assertNotIn("close frame", self.dau["error"])
+
+    def test_dung_viec_da_xong_hoac_khong_co_thi_bao_loi(self):
+        self.chay_job(lambda *a: "https://youtu.be/x")
+        with dang._viec_lock:
+            xong = dang._viec[-1]["id"]
+        with self.assertRaises(HTTPException) as cm:
+            dang.dung_viec(xong)
+        self.assertEqual(cm.exception.status_code, 409)
+        with self.assertRaises(HTTPException) as cm:
+            dang.dung_viec("khongco")
+        self.assertEqual(cm.exception.status_code, 404)
+
+    def test_huy_viec_cho_toi_luot_thi_gan_loi_da_huy_va_luong_nen_bo_qua(self):
+        viec = dang.xep_hang("m1", [self.dich["id"]])
+        kq = dang.dung_viec(viec[0]["id"])
+        self.assertEqual((kq["trang_thai"], kq["buoc"]), ("error", "Đã huỷ"))
+        self.assertEqual(self.dau["status"], "error")
+        self.assertIn("huỷ", self.dau["error"])
+        self.assertFalse(dang.dang_cho_muc("m1"))                                          # không còn tính là đang chờ: đăng lại được ngay
+        self.assertTrue(self.lay_viec()["viec"]["huy"])                                    # luồng nền gặp việc này sẽ bỏ qua
+
+    def test_het_gio_thi_dong_trinh_duyet_va_noi_ro_buoc_ket(self):
+        v = {"buoc": "Đang chuyển bước (3)...", "bat_dau": time.time() - 25 * 60}
+        cs = mock.MagicMock()
+        dang._dung_cuong_buc(v, {"cs": cs}, "het_gio")
+        cs.dong_cuong_buc.assert_called_once()
+        self.assertIn("25 phút", dang._loi_khi_dung(v))
+        self.assertIn("Đang chuyển bước (3)...", dang._loi_khi_dung(v))
+
+    def test_dong_ho_canh_theo_dung_luong_va_huy_khi_xong(self):
+        with mock.patch.object(dang.threading, "Timer") as timer:
+            self.chay_job(lambda *a: "https://youtu.be/x")
+        self.assertEqual(timer.call_args.args[0], dang.TAI_LEN_TOI_THIEU + dang.TOI_DA_THEM)   # tệp 1 byte: hạn tối thiểu
+        timer.return_value.cancel.assert_called_once()
+
+
+class HanTaiLenTest(unittest.TestCase):
+    @staticmethod
+    def tep_co(mb):
+        """Đường dẫn giả chỉ biết dung lượng (không tạo tệp thật: tệp GB tốn nhiều giây trên Windows)."""
+        return mock.Mock(stat=lambda: mock.Mock(st_size=int(mb * 1_000_000)))
+
+    def test_nho_cho_toi_thieu_lon_cho_theo_dung_luong_co_tran(self):
+        self.assertEqual(dang._han_tai_len(self.tep_co(0.001)), dang.TAI_LEN_TOI_THIEU)
+        self.assertEqual(dang._han_tai_len(self.tep_co(300)), 300 * dang.TAI_LEN_GIAY_MOI_MB)
+        self.assertEqual(dang._han_tai_len(self.tep_co(5000)), dang.TAI_LEN_TOI_DA)               # có trần
+        self.assertEqual(dang._han_tai_len(Path("khong-co.mp4")), dang.TAI_LEN_TOI_DA)           # không đọc được dung lượng: chờ tối đa như cũ
+
+
+class CuaSoFbKet(CuaSoFb):
+    """Facebook để nút Tiếp bật mãi: bấm không sang bước mới (ca đã gặp 28/10/2026, từng treo cả giờ)."""
+
+    def trang_thai_nut(self, chu, o_duoi=False):
+        if chu == dang.FB_BUOC_TIEP and self.da_tai:
+            return "enabled"
+        return super().trang_thai_nut(chu, o_duoi)
+
+
+class FacebookKetTiepTest(unittest.TestCase):
+    def test_bam_tiep_qua_so_lan_ma_chua_toi_nut_dang_thi_bao_loi_ngay(self):
+        cs = CuaSoFbKet()
+        buoc = []
+        with mock.patch.object(dang.time, "sleep"), self.assertRaises(dang.DangLoi) as cm:
+            dang._dang_facebook(cs, DangFacebookTest.page, Path("v.mp4"), "T", "M", "PUBLIC", buoc.append)
+        self.assertIn("'Tiếp'", str(cm.exception))
+        self.assertEqual(cs.tiep_da_bam, dang.FB_TIEP_TOI_DA)
+        self.assertFalse(cs.cuoi_da_bam)                                                  # không bao giờ bấm nút đăng
+        self.assertFalse(any(b.startswith(dang.BUOC_DA_BAM) for b in buoc))
+
+
+class BuocDaBamTest(unittest.TestCase):
+    """Cả ba bộ đăng báo `BUOC_DA_BAM` ngay SAU khi bấm nút đăng cuối (và không báo sớm hơn): đó là điểm không quay lại."""
+
+    def test_facebook_bao_sau_khi_bam_nut_cuoi(self):
+        cs, buoc = CuaSoFb(tiep_so=1), []
+        with mock.patch.object(dang.time, "sleep"):
+            dang._dang_facebook(cs, DangFacebookTest.ca_nhan, Path("v.mp4"), "T", "M", "PUBLIC", lambda s: buoc.append((s, cs.cuoi_da_bam)))
+        self.assertEqual([da for s, da in buoc if s.startswith(dang.BUOC_DA_BAM)], [True])      # lúc báo "đã bấm", nút cuối đã được bấm
+        self.assertEqual([da for s, da in buoc if s == "Đang bấm đăng..."], [False])            # còn lúc báo "đang bấm" thì chưa
+
+    def test_youtube_bao_sau_khi_bam_nut_dang(self):
+        cs, buoc = CuaSoGia(), []
+        with mock.patch.object(dang.time, "sleep"):
+            dang._dang_youtube(cs, DangYoutubeTest.dich, Path("v.mp4"), "T", "M", "PUBLIC", buoc.append)
+        i = next(n for n, s in enumerate(buoc) if s.startswith(dang.BUOC_DA_BAM))
+        self.assertEqual(buoc[i - 1], "Đang bấm Đăng...")                                 # ngay sau bước bấm, trước bước chờ xác nhận
+
+    def test_tiktok_bao_sau_khi_bam_nut_dang(self):
+        cs, buoc = CuaSoTt(), []
+        with mock.patch.object(dang.time, "sleep"):
+            dang._dang_tiktok(cs, DangTiktokTest.dich, Path("v.mp4"), "T", "M", "PUBLIC", buoc.append)
+        i = next(n for n, s in enumerate(buoc) if s.startswith(dang.BUOC_DA_BAM))
+        self.assertEqual(buoc[i - 1], "Đang bấm Đăng...")
+
+
+class LoiAnToanTest(unittest.TestCase):
+    def pub(self, **kw):
+        return {"via": "browser", "status": "error", "targets": ["youtube", "facebook"], "dang": {"youtube": {"link": "u"}},
+                "dang_do": {"facebook": {"da_bam": False, "thu": 1}}, **kw}
+
+    def test_chi_an_toan_khi_moi_noi_thieu_chua_bam_dang_va_con_luot(self):
+        self.assertTrue(dang.loi_an_toan(self.pub()))
+        self.assertFalse(dang.loi_an_toan(self.pub(dang_do={"facebook": {"da_bam": True, "thu": 1}})))
+        self.assertFalse(dang.loi_an_toan(self.pub(dang_do={"facebook": {"da_bam": False, "thu": dang.THU_LAI_TOI_DA + 1}})))
+        self.assertTrue(dang.loi_an_toan(self.pub(dang_do={"facebook": {"da_bam": False, "thu": dang.THU_LAI_TOI_DA}})))
+
+    def test_dau_cu_khong_co_tien_do_thi_khong_an_toan(self):
+        self.assertFalse(dang.loi_an_toan(self.pub(dang_do={})))                           # dấu từ trước khi có `dang_do`: giữ cách cũ (để người dùng xem)
+        self.assertFalse(dang.loi_an_toan(None))
+        self.assertFalse(dang.loi_an_toan(self.pub(via=None)))                             # dấu của Studio không áp dụng
+        self.assertFalse(dang.loi_an_toan(self.pub(dang={"youtube": {}, "facebook": {}})))  # không còn nơi nào thiếu
+
+    def test_moi_nen_tang_thieu_deu_phai_an_toan(self):
+        p = self.pub(targets=["youtube", "facebook", "tiktok"], dang_do={"facebook": {"da_bam": False, "thu": 1}, "tiktok": {"da_bam": True, "thu": 1}})
+        self.assertFalse(dang.loi_an_toan(p))
+
+
+class ThucDayTest(unittest.TestCase):
+    """Việc đăng bị mất khi AutoReup khởi động lại: dấu còn "đang đăng" mà không còn việc nào chạy."""
+
+    def setUp(self):
+        self.items = {}
+
+        def ghi(ma, d):
+            self.items[ma]["publish"] = {**d} if d else None
+            return True
+
+        for p in (
+            mock.patch.object(dang.lib, "list_items", side_effect=lambda: list(self.items.values())),
+            mock.patch.object(dang.lib, "get_item", side_effect=lambda i: self.items.get(i)),
+            mock.patch.object(dang.lib, "set_publish", side_effect=ghi),
+        ):
+            p.start()
+            self.addCleanup(p.stop)
+        self.addCleanup(HangDoiTest.don_hang_doi)
+        HangDoiTest.don_hang_doi()
+
+    def them(self, ma="m1", **publish):
+        self.items[ma] = {"id": ma, "publish": {
+            "via": "browser", "status": "partial", "targets": ["youtube", "facebook"], "dang": {"youtube": {"link": "https://youtu.be/a"}},
+            "error": None, "page": "p1", "sent_at": "2026-10-28T03:00:00", "dang_do": {"facebook": {"da_bam": False, "thu": 1}}, **publish}}
+
+    def test_viec_mat_truoc_khi_bam_dang_ghi_loi_an_toan_va_bao_quy_trinh(self):
+        self.them()
+        with mock.patch.object(dang, "khi_mo_coi") as bao:
+            self.assertEqual(dang.thuc_day(), ["m1"])
+        pub = self.items["m1"]["publish"]
+        self.assertEqual(pub["status"], "error")
+        self.assertTrue(pub["error"].startswith("Facebook: Việc đăng bị mất giữa chừng"))
+        self.assertEqual(pub["dang"], {"youtube": {"link": "https://youtu.be/a"}})         # nơi đã đăng giữ nguyên
+        self.assertTrue(dang.loi_an_toan(pub))                                             # quy trình được phép tự đăng lại
+        bao.assert_called_once_with("m1", pub["error"])
+
+    def test_viec_mat_sau_khi_bam_dang_noi_chua_chac_va_khong_tu_dang_lai(self):
+        self.them(dang_do={"facebook": {"da_bam": True, "thu": 1}})
+        dang.thuc_day()
+        pub = self.items["m1"]["publish"]
+        self.assertIn("chưa chắc bài đã lên", pub["error"])
+        self.assertFalse(dang.loi_an_toan(pub))
+
+    def test_con_viec_dang_cho_hoac_chay_thi_khong_dung_vao(self):
+        self.them()
+        before = dict(self.items["m1"]["publish"])
+        dang._viec_moi("m1", {"id": "0123456789ab", "nen_tang": "facebook", "ten": "Kênh"})   # trạng thái queued
+        self.assertEqual(dang.thuc_day(), [])
+        self.assertEqual(self.items["m1"]["publish"], before)
+
+    def test_bo_qua_dau_da_xong_da_loi_da_hoan_thanh_hoac_cua_studio(self):
+        self.them("a", status="published")
+        self.them("b", status="error", error="Facebook: x")
+        self.them("c")
+        self.items["c"]["completed"] = True
+        self.them("d", via=None)
+        self.assertEqual(dang.thuc_day(), [])
+
+    def test_dau_cu_khong_co_tien_do_van_xu_ly_nhung_khong_cho_tu_dang_lai(self):
+        self.them(dang_do={})
+        dang.thuc_day()
+        pub = self.items["m1"]["publish"]
+        self.assertEqual(pub["status"], "error")
+        self.assertFalse(dang.loi_an_toan(pub))
+
+
+class DonTrinhDuyetMoCoiTest(unittest.TestCase):
+    def test_khong_phai_windows_hoac_tat_thi_bo_qua(self):
+        with mock.patch.object(dang.os, "name", "posix"), mock.patch.object(dang.subprocess, "run") as run:
+            self.assertEqual(dang._don_trinh_duyet_mo_coi(), 0)
+        run.assert_not_called()
+        with mock.patch.object(dang.os, "name", "nt"), mock.patch.dict(dang.os.environ, {"DANG_DON_MO_COI": "0"}), \
+                mock.patch.object(dang.subprocess, "run") as run:
+            self.assertEqual(dang._don_trinh_duyet_mo_coi(), 0)
+        run.assert_not_called()
+
+    def test_chi_dong_trinh_duyet_co_cong_go_loi_cua_ho_so_dang(self):
+        kq = mock.Mock(stdout="2\r\n")
+        with mock.patch.object(dang.os, "name", "nt"), mock.patch.dict(dang.os.environ, {"DANG_DON_MO_COI": "1"}), \
+                mock.patch.object(dang.subprocess, "run", return_value=kq) as run:
+            self.assertEqual(dang._don_trinh_duyet_mo_coi(), 2)
+        lenh = run.call_args.args[0]
+        self.assertEqual(lenh[0], "powershell")
+        self.assertIn("--remote-debugging-port", lenh[-1])                                 # cửa sổ đăng nhập (không có cổng gỡ lỗi) không bị đụng
+        goc = run.call_args.kwargs["env"]["AR_DANG_HO_SO"]
+        self.assertTrue(goc.startswith(str(dang.PROFILE_ROOT)) and goc.endswith("dang-"))  # chỉ hồ sơ `login/dang-*`, không phải trình duyệt của người dùng
+
+    def test_dau_ra_la_khong_hoac_hong_thi_tra_khong(self):
+        with mock.patch.object(dang.os, "name", "nt"), mock.patch.dict(dang.os.environ, {"DANG_DON_MO_COI": "1"}), \
+                mock.patch.object(dang.subprocess, "run", return_value=mock.Mock(stdout="")):
+            self.assertEqual(dang._don_trinh_duyet_mo_coi(), 0)
 
 
 class StudioBoQuaMucTrinhDuyetTest(unittest.TestCase):

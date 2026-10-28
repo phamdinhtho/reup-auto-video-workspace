@@ -38,6 +38,12 @@ async def huy_dang_nhap(nen_tang: str):
     return await run_in_threadpool(dich_vu_dang.dang_nhap_huy, nen_tang)
 
 
+@bo_dinh_tuyen.post("/api/dang/viec/{viec_id}/dung")
+async def dung_viec_dang(viec_id: str):
+    """Xử lý tay khi việc đăng bị kẹt: đang chạy thì đóng trình duyệt của nó (hàng đợi chạy tiếp), còn chờ tới lượt thì gỡ khỏi hàng."""
+    return {"viec": await run_in_threadpool(dich_vu_dang.dung_viec, viec_id)}
+
+
 @bo_dinh_tuyen.post("/api/library/{ma_muc}/dang")
 async def dang_thanh_pham(ma_muc: str, yeu_cau: YeuCauDang):
     viec = await run_in_threadpool(dich_vu_dang.xep_hang, ma_muc, yeu_cau.dich, yeu_cau.force, None, yeu_cau.chay_thu, yeu_cau.nhan_ai)    # nút bấm tay: xếp hàng rồi trả ngay
