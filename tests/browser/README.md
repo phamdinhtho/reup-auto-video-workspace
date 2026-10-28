@@ -13,6 +13,10 @@ python tests/browser/run.py --update-golden      # ghi lại golden.json sau tha
 BROWSER_TESTS=1 python -m unittest tests.test_trinh_duyet   # cùng việc với dòng đầu, trong unittest
 ```
 
+Biến môi trường (đặt trước lệnh, dùng khi gỡ lỗi): `BROWSER_TEST_TIMEOUT=<giây>` (mặc định 240; máy chậm cần hơn),
+`BROWSER_TEST_VERBOSE=1` (in tiến độ từng trang/bước để biết bộ kiểm tra kẹt ở đâu), `BROWSER_TEST_ONLY=library,flow`
+(chỉ chạy các nhóm kịch bản đó; kết quả thiếu nên bị cấm dùng cùng `--update-golden`).
+
 Cần Node 22+ (có `WebSocket` sẵn, không cài thêm gói nào) và Chrome hoặc Edge. Tìm theo chỗ cài thông thường;
 đặt `CHROME_PATH` nếu ở chỗ khác. Thiếu một trong hai thì **bỏ qua** (mã thoát 3), không báo lỗi.
 

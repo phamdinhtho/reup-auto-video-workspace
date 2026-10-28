@@ -275,8 +275,11 @@ function buildCard(i) {
     if (i.split) addItem("ui-volume", "Tải tiếng", "", () => downloadItem(i, true));   // lưu tách riêng: thêm file tiếng
   }
   const dangWeb = !!(i.publish && i.publish.via === "browser");          // đã/đang đăng bằng trình duyệt: nút Studio không áp dụng
-  if (i.product && !i.missing && !i.split && !i.completed && (!i.publish || i.publish.status === "error")) {
-    addItem("ui-upload", dangWeb ? "Đăng lại bằng trình duyệt" : "Đăng bằng trình duyệt", "AutoReup tự mở trình duyệt, tải video lên kênh đã lưu và đăng công khai (nơi đăng lưu ở trang Lịch, mục Nơi đăng).", () => dangTrinhDuyet(i));
+  const dangThieu = dangWeb ? kdStates(i).filter(kdCanXuLy).map((s) => s.ten) : [];   // nơi lỗi, chưa đăng hoặc cần kiểm tra (dấu partial/sent cũng có)
+  if (i.product && !i.missing && !i.split && !i.completed && (!i.publish || i.publish.status === "error" || dangThieu.length)) {
+    addItem("ui-upload", dangWeb ? "Đăng lại bằng trình duyệt" : "Đăng bằng trình duyệt",
+      dangThieu.length ? `Đăng lại lên: ${dangThieu.join(", ")}. Nơi đã đăng không bị đăng lại.` : "AutoReup tự mở trình duyệt, tải video lên kênh đã lưu và đăng công khai (nơi đăng lưu ở trang Lịch, mục Nơi đăng).",
+      () => dangTrinhDuyet(i));
   }
   if (i.product && !i.missing && !i.split && !i.completed) {
     addItem("ui-eye", "Chạy thử đăng (không đăng)", "Mở trình duyệt, tải video lên và dừng trước nút đăng cuối để kiểm tra đăng nhập và các bước. Không đăng và không ghi dấu.", () => dangTrinhDuyet(i, true));

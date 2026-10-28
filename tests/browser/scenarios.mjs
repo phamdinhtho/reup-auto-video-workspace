@@ -530,6 +530,30 @@ const library = {
         const badge = studioBadge({ publish: { ...base, attempts: 3 } });
         return { fresh: note({}), retrying: note({ attempts: 1, retry_at: at }).replace(/\\d{2}:\\d{2}/, 'HH:MM'), spent: note({ attempts: 3 }),
           notError: studioRetryNote({ status: 'sent' }), badgeTitle: badge.title, badgeText: badge.textContent.trim() };`)],
+    // Đăng bằng trình duyệt: trạng thái từng nơi cần đăng, huy hiệu trên thẻ, menu ⋯ và bảng trong hộp xem video (pages/library/dang-bai.js)
+    ["dang-bai", libRun(`const out = {}; const base = lib.items.find((i) => !i.missing && i.platform === 'YouTube'); const nowS = Date.now() / 1000;
+        const mk = (publish) => ({ ...base, id: 'dbx01', product: { source_id: null }, completed: false, split: false,
+          publish: { via: 'browser', status: 'partial', page: 'p1', targets: ['youtube', 'facebook'], dang: { youtube: { link: 'https://youtu.be/abc' } }, error: null, sent_at: '2026-10-28T03:00:00', attempts: 0, ...publish } });
+        const fb = (o) => ({ id: 'v1', ma_muc: 'dbx01', nen_tang: 'facebook', trang_thai: 'running', buoc: 'Đang chuyển bước...', luc: nowS - 45 * 60, ...o });
+        const read = (item, viec) => { kd.viec = viec; return kdStates(item).map((s) => s.nt + ':' + s.state + ':' + s.chip); };
+        out.stuck = read(mk({}), [fb({})]);
+        out.running = read(mk({}), [fb({ luc: nowS - 120 })]);
+        out.orphan = read(mk({}), []);
+        out.error = read(mk({ status: 'error', error: 'Facebook: Hết thời gian chờ' }), []);
+        out.check = read(mk({ status: 'error', error: 'Facebook: Đã bấm Đăng', dang_do: { facebook: { da_bam: true, thu: 1 } } }), []);
+        out.done = read(mk({ status: 'published', dang: { youtube: { link: '' }, facebook: { link: '' } } }), []);
+        const cardOf = (item) => { const c = buildCard(item); return { chips: [...c.querySelectorAll('.pub-chips .flow-badge')].map((b) => b.textContent.trim()),
+          menu: [...c.querySelectorAll('.vmenu-item')].map((b) => b.textContent.trim()).filter((t) => /Đăng/.test(t)) }; };
+        kd.viec = []; out.card = cardOf(mk({})); out.cardDone = cardOf(mk({ status: 'published', dang: { youtube: { link: '' }, facebook: { link: '' } } }));
+        kdRenderPanel(mk({ status: 'error', error: 'Facebook: Hết thời gian chờ' }));
+        out.panel = { hidden: $('lp-dang').hidden, sum: $('lp-dang-sum').textContent, note: $('lp-dang-note').textContent.slice(0, 30),
+          rows: all('#lp-dang-list li').map((li) => li.dataset.state + ':' + li.querySelector('.ld-detail').textContent.slice(0, 30) + ':' + [...li.querySelectorAll('button')].map((b) => b.textContent).join('/')) };
+        const rowsOf = () => all('#lp-dang-list li').map((li) => li.dataset.state + ':' + [...li.querySelectorAll('button')].map((b) => b.textContent).join('/'));
+        kd.viec = [fb({})]; kdRenderPanel(mk({})); out.panelStuck = { rows: rowsOf(), note: $('lp-dang-note').textContent.slice(0, 30) };
+        kd.viec = [fb({ luc: nowS - 60, trang_thai: 'queued' })]; kdRenderPanel(mk({})); out.panelQueued = rowsOf();
+        kd.viec = []; kdRenderPanel(mk({ status: 'error', error: 'Facebook: Đã bấm Đăng', dang_do: { facebook: { da_bam: true, thu: 1 } } })); out.panelCheck = { rows: rowsOf(), note: $('lp-dang-note').textContent.slice(0, 30) };
+        kdRenderPanel({ ...base, publish: null }); out.panelNone = $('lp-dang').hidden;
+        kd.viec = []; return out;`)],
     ["download-links", libRun(`const split = lib.items.find((i) => i.split); const one = lib.items[0];
         return { video: itemDownloadHref(one), audio: itemDownloadHref(split, true), splitMeta: itemMeta(split), meta: itemMeta(one) };`)],
     ["add-links", libRun(`const out = {};

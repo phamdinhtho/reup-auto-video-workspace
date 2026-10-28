@@ -10325,3 +10325,69 @@ dialog.confirm-dlg.stage-view {
     gap: 4px;
   }
 }
+
+/* Kho: đăng bằng trình duyệt đủ nền tảng chưa (pages/library/dang-bai.js) */
+.pub-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.lib-list .vcard .pub-chips {
+  margin-top: 0;
+}
+
+.lp-dang {
+  margin-top: 16px;
+}
+
+.lp-dang h4 {
+  margin: 0 0 4px;
+  font-size: 14.5px;
+}
+
+.lp-dang h4 .hint {
+  margin: 0 0 0 8px;
+  font-weight: 400;
+}
+
+.lp-dang>.hint {
+  margin: 0 0 8px;
+}
+
+.lp-dang ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.lp-dang li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font-size: 14px;
+}
+
+.lp-dang .ld-detail {
+  flex: 1 1 200px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.lp-dang li[data-state="error"] .ld-detail {
+  color: var(--error-text);
+}
+
+.lp-dang>.hint:empty {
+  display: none;
+}

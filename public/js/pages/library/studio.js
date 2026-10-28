@@ -17,7 +17,11 @@ function studioRetryNote(p) {
 function studioBadge(i) {
   const p = i.publish;
   if (!p) return null;
-  const names = { facebook: "Facebook", youtube: "YouTube" };
+  if (p.via === "browser") {                          // đăng bằng trình duyệt: mỗi nơi cần đăng một huy hiệu (đã đăng / lỗi / đang đăng / chưa đăng), xem dang-bai.js
+    const chips = kdChips(i);
+    if (chips.childElementCount) return chips;
+  }
+  const names = { facebook: "Facebook", youtube: "YouTube", tiktok: "TikTok" };
   const done = Object.keys(p.dang || {}).map((k) => names[k] || k);
   const web = p.via === "browser";                    // đăng bằng trình duyệt (dang_trinh_duyet.py): không qua Studio
   const [state, text] = {
@@ -47,24 +51,39 @@ async function sendToStudio(i) {
 
 // Đăng thành phẩm bằng trình duyệt (POST /api/library/{id}/dang): hỏi từng nơi đăng đã lưu và đã đăng nhập (mỗi nền tảng một nơi)
 // vì đăng công khai khó thu hồi. Việc đăng chạy nền ở server, trạng thái hiện ở huy hiệu của thẻ.
-async function dangTrinhDuyet(i, chayThu = false) {
+// `chiNenTang`: chỉ đăng (lại) lên nền tảng này. Không đưa vào hộp hỏi nơi đã có bài (server cũng bỏ qua) và nơi đang có việc đăng chạy
+// (server chưa chống việc đang xếp hàng, xếp thêm là đăng trùng).
+async function dangTrinhDuyet(i, chayThu = false, chiNenTang = null) {
   try {
     const res = await fetch("/api/dang");
     const d = await jsonOrEmpty(res);
     if (!res.ok) throw new Error(d.detail || "Không hỏi được danh sách nơi đăng");
     const dn = (k) => (d.nen_tang[k] || {}).dang_nhap_luc;
-    const dich = d.dich.filter((x) => ["youtube", "facebook", "tiktok"].includes(x.nen_tang) && dn(x.nen_tang));
-    if (!dich.length) { toast("Chưa có nơi đăng nào đã đăng nhập: vào trang Lịch, mục Nơi đăng (đăng bằng trình duyệt) để lưu kênh và đăng nhập."); return; }
+    const web = kdQuaTrinhDuyet(i);
+    const daDang = !chayThu && web ? Object.keys(i.publish.dang || {}) : [];
+    const dangChay = chayThu ? [] : (d.viec || []).filter((v) => v.ma_muc === i.id && kdDangChay(v)).map((v) => v.nen_tang);
+    const dich = d.dich.filter((x) => ["youtube", "facebook", "tiktok"].includes(x.nen_tang) && dn(x.nen_tang) && (!chiNenTang || x.nen_tang === chiNenTang)
+      && !daDang.includes(x.nen_tang) && !dangChay.includes(x.nen_tang));
+    if (!dich.length) {
+      const ten = KD_TEN[chiNenTang] || "nơi đó";
+      toast(dangChay.length && (!chiNenTang || dangChay.includes(chiNenTang)) ? `${chiNenTang ? ten : "Video này"} đang được đăng, chờ việc đó xong hoặc hết hạn rồi hãy đăng lại.`
+        : chiNenTang ? `Chưa có nơi đăng ${ten} nào đã đăng nhập: vào trang Lịch, mục Nơi đăng để lưu kênh và đăng nhập.`
+        : daDang.length ? "Video này đã đăng lên mọi nơi đã đăng nhập."
+        : "Chưa có nơi đăng nào đã đăng nhập: vào trang Lịch, mục Nơi đăng (đăng bằng trình duyệt) để lưu kênh và đăng nhập.");
+      return;
+    }
     const chon = [];
     for (const x of dich) {
       if (chon.some((y) => y.nen_tang === x.nen_tang)) continue;
       const noi = `"${x.ten}" (${x.nen_tang === "youtube" ? "YouTube" : x.nen_tang === "tiktok" ? "TikTok" : x.loai === "ca_nhan" ? "Facebook cá nhân" : "Facebook page"})`;
+      const lai = !chayThu && web && !!(chiNenTang || i.publish.error);          // đăng lại sau một lần lỗi: nhắc kiểm tra trước, video có thể đã lên
       const ok = await confirmDialog(chayThu
         ? `Chạy thử: AutoReup sẽ mở trình duyệt, tải video lên ${noi} và dừng trước nút đăng cuối, KHÔNG đăng. (YouTube giữ một bản nháp của video, xoá được ở YouTube Studio.)
 Video: ${i.title || i.id}`
         : `AutoReup sẽ mở trình duyệt, tải video lên và đăng CÔNG KHAI ngay lên ${noi}.
-Video: ${i.title || i.id}`,
-        { title: chayThu ? "Chạy thử đăng bằng trình duyệt" : "Đăng bằng trình duyệt", ok: chayThu ? "Chạy thử" : "Đăng công khai", danger: !chayThu });
+Video: ${i.title || i.id}${lai ? `
+Nếu lần trước báo lỗi sau khi đã bấm Đăng thì video có thể đã lên ${KD_TEN[x.nen_tang] || ""}: hãy kiểm tra trên nền tảng trước. Lên rồi thì bấm Huỷ, mở video (bấm vào thẻ) và bấm "Đã lên rồi" thay vì đăng lại.` : ""}`,
+        { title: chayThu ? "Chạy thử đăng bằng trình duyệt" : lai ? "Đăng lại bằng trình duyệt" : "Đăng bằng trình duyệt", ok: chayThu ? "Chạy thử" : "Đăng công khai", danger: !chayThu });
       if (ok) chon.push(x);
     }
     if (!chon.length) return;

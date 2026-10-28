@@ -108,6 +108,7 @@ function openPlayer(i) {
   if (!player.open) player.showModal();            // đang mở (chuyển video bằng Trước/Sau) thì chỉ đổi nguồn
   lpVideo.play().catch(() => {});
   loadStages(i);
+  kdRenderPanel(i);
   updateNav();
 }
 

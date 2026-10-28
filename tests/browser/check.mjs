@@ -19,6 +19,8 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PAGES = ["index", "flow", "download", "discover", "saved", "edit", "library", "schedule", "ai", "log"];
 const SETTLE_MS = 2500;                         // chờ các fetch /api/* và render xong sau khi nạp trang
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const t0 = Date.now();
+const log = (...a) => { if (process.env.BROWSER_TEST_VERBOSE) console.error(`[${Math.round((Date.now() - t0) / 1000)}s]`, ...a); };   // BROWSER_TEST_VERBOSE=1: in tiến độ để biết kẹt ở đâu
 
 function argValue(name) {
   const i = process.argv.indexOf(name);
@@ -133,7 +135,8 @@ async function shutdown(code) {
   process.exit(code);
 }
 for (const ev of ["uncaughtException", "unhandledRejection"]) process.on(ev, (e) => { console.error(e); shutdown(1); });
-const watchdog = setTimeout(() => { console.error("Quá thời gian chờ (240 giây)"); shutdown(1); }, 240000);
+const TIMEOUT_S = Number(process.env.BROWSER_TEST_TIMEOUT) || 240;     // máy chậm (i3 đời cũ) cần hơn 240 giây: đặt BROWSER_TEST_TIMEOUT=900
+const watchdog = setTimeout(() => { console.error(`Quá thời gian chờ (${TIMEOUT_S} giây)`); shutdown(1); }, TIMEOUT_S * 1000);
 
 async function devtoolsPort() {
   const file = path.join(userDir, "DevToolsActivePort");
@@ -223,6 +226,7 @@ const result = { version: 1, pages: {}, scenarios: {} };
 
 for (const name of PAGES) {
   cur = fresh();
+  log("trang", name);
   await navigate(`${base}/${name}.html`);
   await sleep(SETTLE_MS);
   const lex = await send("Runtime.globalLexicalScopeNames");
@@ -239,13 +243,18 @@ for (const name of PAGES) {
   };
 }
 
+// BROWSER_TEST_ONLY=library,flow: chỉ chạy các nhóm kịch bản này (gỡ lỗi một nhóm khi nhóm khác kẹt); kết quả thiếu nên không dùng để cập nhật golden
+const only = (process.env.BROWSER_TEST_ONLY || "").split(",").map((s) => s.trim()).filter(Boolean);
+if (only.length && has("--update-golden")) { console.error("Không dùng --update-golden cùng BROWSER_TEST_ONLY (golden sẽ thiếu kịch bản)."); shutdown(2); await sleep(60000); }
 for (const [name, sc] of Object.entries(scenarios)) {
+  if (only.length && !only.includes(name)) continue;
   cur = fresh();
   await navigate(`${base}/${sc.page}.html`);
   await sleep(SETTLE_MS);
   const steps = {};
   for (const [step, js] of sc.steps) {
     cur = fresh();
+    log("kịch bản", name, step);
     const value = await evalJs(js);
     await sleep(300);
     steps[step] = { value, errors: [...cur.exceptions, ...cur.console, ...cur.log, ...cur.http] };
