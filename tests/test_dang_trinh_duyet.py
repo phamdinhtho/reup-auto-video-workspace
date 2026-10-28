@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
+from urllib.parse import urlparse
 
 from fastapi import HTTPException
 
@@ -340,6 +341,149 @@ class DangYoutubeTest(unittest.TestCase):
         with mock.patch.object(dang.time, "sleep"), self.assertRaises(dang.DangLoi):
             dang._dang_youtube(cs, self.dich, Path("v.mp4"), "T", "M", "PUBLIC", lambda s: None, False, True)
         self.assertNotIn(("bam", "#done-button"), cs.nhat_ky)
+
+
+MA_KENH = ["UC" + c * 22 for c in "abc"]
+TEN_KENH = ["AI Short Film", "Mặt trời mọc ở phía đông", "CHILL MUSIC"]
+JS_TAI_LEN = "!!document.querySelector('input[type=file][name=Filedata]')"
+
+
+class CuaSoDoiKenh:
+    """Thay `_CuaSo` cho một tài khoản YouTube có nhiều kênh (đã đo 28/10/2026): Studio của kênh KHÁC kênh đang hoạt động hiện trang "không có
+    quyền" có liên kết channel_switcher; channel_switcher đưa sang danh sách "Tất cả các kênh", bấm một dòng thì kênh đó thành kênh hoạt động và
+    YouTube về Studio của kênh đích. `co_quyen` = chỉ số các kênh mà tài khoản quản lý (cũng là các dòng của danh sách)."""
+    ban_cuoi = None
+
+    def __init__(self, nen_tang="youtube", kich_thuoc="1280,900", hoat_dong=1, co_quyen=(0, 1, 2)):
+        self.nen_tang, self.hoat_dong, self.co_quyen = nen_tang, hoat_dong, co_quyen
+        self.url, self.next_url, self.nhat_ky, self.da_bam = "about:blank", "", [], []
+        CuaSoDoiKenh.ban_cuoi = self
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
+
+    def di_den(self, url):
+        self.nhat_ky.append(url)
+        if "channel_switcher" in url:
+            self.next_url = url.split("next=", 1)[1]
+            url = "https://www.youtube.com/account"
+        self.url = url
+
+    def _studio_mo_duoc(self):
+        kenh = next((i for i, ma in enumerate(MA_KENH) if f"/channel/{ma}" in self.url), None)
+        return kenh is not None and kenh == self.hoat_dong and kenh in self.co_quyen
+
+    def js(self, bieu_thuc, timeout=20):
+        host = urlparse(self.url).hostname
+        if bieu_thuc == "location.hostname":
+            return host
+        if bieu_thuc == "location.pathname":
+            return urlparse(self.url).path
+        if host == "studio.youtube.com":
+            mo = self._studio_mo_duoc()
+            if bieu_thuc == dang.YT_JS_SAI_KENH:
+                return not mo
+            if bieu_thuc in (dang.YT_JS_STUDIO_KENH, JS_TAI_LEN):
+                return mo
+            if bieu_thuc == dang._JS_THONG_TIN["youtube"]:
+                return json.dumps({"ten": TEN_KENH[self.hoat_dong], "r": [64, 87, 112, 112], "sx": 0, "sy": 0}) if mo else ""
+        if host == "www.youtube.com":
+            if bieu_thuc == dang.YT_JS_DS_KENH:
+                return json.dumps([TEN_KENH[c] for c in self.co_quyen])
+            for dong in range(len(self.co_quyen)):
+                if bieu_thuc == dang.YT_JS_TOA_DO_KENH % dong:
+                    return json.dumps({"x": 100 * dong, "y": 10})
+        return ""
+
+    def cho(self, bieu_thuc, timeout, mo_ta):
+        v = self.js(bieu_thuc)
+        if not v:
+            raise dang.DangLoi(f"Hết thời gian chờ {mo_ta}.")
+        return v
+
+    def chuot(self, x, y):
+        kenh = self.co_quyen[round(x / 100)]
+        self.da_bam.append(kenh)
+        self.hoat_dong, self.url = kenh, self.next_url
+
+    def chup(self, x, y, rong, cao):
+        return ANH_GIA
+
+
+class DoiKenhYoutubeTest(unittest.TestCase):
+    """Cùng một tài khoản có nhiều kênh: phiên chỉ dùng được kênh đang hoạt động, nên bộ đăng phải tự chuyển sang kênh đã lưu."""
+
+    @staticmethod
+    def dich(i, ten_kenh=""):
+        return {"id": "0123456789ab", "nen_tang": "youtube", "ten": "K", "url": f"https://studio.youtube.com/channel/{MA_KENH[i]}", "ten_kenh": ten_kenh}
+
+    def mo(self, cs, dich, url=None, ok_js=dang.YT_JS_STUDIO_KENH):
+        with mock.patch.object(dang.time, "sleep"):
+            dang._yt_mo_kenh(cs, dich, url or dich["url"], ok_js, "hết giờ")
+
+    def test_kenh_dang_hoat_dong_thi_khong_chuyen(self):
+        cs = CuaSoDoiKenh(hoat_dong=1)
+        self.mo(cs, self.dich(1))
+        self.assertEqual(cs.da_bam, [])
+        self.assertFalse(any("channel_switcher" in u for u in cs.nhat_ky))
+
+    def test_kenh_khac_thi_chuyen_roi_mo_lai_dung_trang(self):
+        cs = CuaSoDoiKenh(hoat_dong=1)
+        d = self.dich(0, "AI Short Film")
+        url = d["url"] + "/videos/upload?d=ud"
+        self.mo(cs, d, url, JS_TAI_LEN)
+        self.assertEqual((cs.da_bam, cs.hoat_dong), ([0], 0))
+        self.assertEqual(cs.nhat_ky[-1], url)                                    # chuyển xong thì mở lại đúng trang cần (hộp thoại tải lên)
+
+    def test_biet_ten_kenh_thi_chi_bam_dung_dong(self):
+        cs = CuaSoDoiKenh(hoat_dong=0)
+        self.mo(cs, self.dich(2, "chill   music"))                                # không phân biệt hoa thường và khoảng trắng
+        self.assertEqual(cs.da_bam, [2])
+
+    def test_khong_biet_ten_hoac_ten_da_doi_thi_thu_lan_luot(self):
+        for ten in ("", "Tên cũ của kênh"):
+            with self.subTest(ten=ten):
+                cs = CuaSoDoiKenh(hoat_dong=0)
+                self.mo(cs, self.dich(2, ten))
+                self.assertEqual((cs.da_bam, cs.hoat_dong), ([0, 1, 2], 2))
+
+    def test_tai_khoan_khong_quan_ly_kenh_thi_bao_loi_ro(self):
+        cs = CuaSoDoiKenh(hoat_dong=0, co_quyen=(0, 1))                           # kênh 2 không nằm trong danh sách của tài khoản
+        with self.assertRaises(dang.DangLoi) as cm:
+            self.mo(cs, self.dich(2))
+        self.assertIn("không có quyền", str(cm.exception))
+        self.assertEqual(cs.da_bam, [0, 1])                                       # thử hết các dòng rồi dừng, không lặp mãi
+
+    def test_phien_het_han_khi_chuyen_kenh_thi_bao_dang_nhap_lai(self):
+        cs = CuaSoDoiKenh(hoat_dong=1)
+        cs.js = lambda b, timeout=20: "accounts.google.com" if b == "location.hostname" else ""
+        with self.assertRaises(dang.DangLoi) as cm:
+            self.mo(cs, self.dich(0))
+        self.assertIn("Đăng nhập lại", str(cm.exception))
+
+    def test_het_gio_thi_bao_loi_cua_nguoi_goi(self):
+        cs = CuaSoDoiKenh(hoat_dong=1)
+        cs.js = lambda b, timeout=20: "studio.youtube.com" if b == "location.hostname" else ""
+        with mock.patch.object(dang, "TRANG_TOI_DA", 0.2), self.assertRaises(dang.DangLoi) as cm:
+            self.mo(cs, self.dich(1))
+        self.assertEqual(str(cm.exception), "hết giờ")
+
+
+class ThongTinKenhKhacTest(unittest.TestCase):
+    """Nút làm mới tên và logo của kênh không phải kênh đang hoạt động: trước đây báo "sai kênh, không có quyền" dù cùng tài khoản."""
+
+    def test_lay_ten_va_logo_cua_kenh_khac_thi_tu_chuyen_kenh(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(dang, "DICH_FILE", Path(tmp) / "dich_dang.json"), \
+                mock.patch.object(dang, "ANH_DIR", Path(tmp) / "anh"), mock.patch.object(dang, "_can_dang_nhap"), \
+                mock.patch.object(dang.time, "sleep"), \
+                mock.patch.object(dang, "_CuaSo", lambda nt, kt="1280,900": CuaSoDoiKenh(nt, kt, hoat_dong=1)):
+            muc = dang.them_dich("youtube", "", f"https://studio.youtube.com/channel/{MA_KENH[0]}")
+            out = dang.lay_thong_tin(muc["id"])
+        self.assertEqual(out["ten_kenh"], "AI Short Film")
+        self.assertEqual(CuaSoDoiKenh.ban_cuoi.da_bam, [0])
 
 
 class HashtagTest(unittest.TestCase):

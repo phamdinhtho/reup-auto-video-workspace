@@ -535,7 +535,11 @@ def lay_thong_tin(dich_id: str) -> dict:
     _can_dang_nhap(nt)
     with _khoa_trinh_duyet[nt]:
         with _CuaSo(nt, "1280,900") as cs:
-            cs.di_den(_url_thong_tin(dich))
+            if nt == "youtube":                     # kênh khác kênh đang hoạt động của phiên: tự chuyển kênh trước khi đọc tên và logo
+                _yt_mo_kenh(cs, dich, _url_thong_tin(dich), YT_JS_STUDIO_KENH,
+                            "Không đọc được tên và logo trên trang YouTube (mạng chậm hoặc giao diện đã đổi).")
+            else:
+                cs.di_den(_url_thong_tin(dich))
             han = time.time() + TRANG_TOI_DA
             tt = None
             while time.time() < han:
@@ -595,7 +599,100 @@ def lay_thong_tin_nen(nen_tang: str, chi_thieu: bool = True) -> None:
 
 
 # ---------------------------------------------------------------- YouTube
-YT_JS_AI_CO = "document.querySelector(\"tp-yt-paper-radio-button[name='VIDEO_HAS_ALTERED_CONTENT_YES']\")"
+# Phiên YouTube chỉ có MỘT kênh đang hoạt động. Mở Studio của kênh KHÁC cùng tài khoản thì YouTube không tự chuyển mà hiện trang "Rất tiếc, bạn
+# không có quyền xem trang này" kèm liên kết `channel_switcher` (đã đo 28/10/2026), nên bộ đăng tự chuyển: mở `channel_switcher` (YouTube đưa
+# sang youtube.com/account, mục "Tất cả các kênh") rồi bấm đúng dòng kênh, YouTube tự về Studio của kênh đó. Nhận ra trang không có quyền bằng
+# chính liên kết này, không dựa vào chữ (chữ đổi theo ngôn ngữ tài khoản).
+YT_JS_SAI_KENH = ("(()=>{const vis=e=>!!(e.offsetParent||e.getClientRects().length);"
+                  "const f=r=>{for(const a of r.querySelectorAll('a[href*=\"channel_switcher\"]'))if(vis(a))return true;"
+                  "for(const e of r.querySelectorAll('*'))if(e.shadowRoot&&f(e.shadowRoot))return true;return false;};return f(document);})()")
+YT_JS_STUDIO_KENH = "!!document.querySelector('#entity-name')"                  # Studio của kênh đã mở: tên kênh ở đầu thanh bên
+YT_JS_DS_KENH = ("(()=>{const n=[...document.querySelectorAll('ytd-account-item-renderer #channel-title')].map(e=>(e.innerText||'').trim());"
+                 "return n.length?JSON.stringify(n):'';})()")                       # tên các kênh của tài khoản, theo thứ tự trên trang
+YT_JS_TOA_DO_KENH = ("(()=>{const e=document.querySelectorAll('ytd-account-item-renderer')[%d];if(!e)return '';e.scrollIntoView({block:'center'});"
+                     "const b=e.getBoundingClientRect();return JSON.stringify({x:b.left+b.width/2,y:b.top+b.height/2});})()")
+YT_CHUYEN_TOI_DA = 30           # giây chờ YouTube về Studio sau khi bấm một dòng kênh
+
+
+def _thu(cs: _CuaSo, bieu_thuc: str):
+    """Chạy JS; trang đang chuyển (lỗi) thì coi như chưa có kết quả."""
+    try:
+        return cs.js(bieu_thuc)
+    except Exception:
+        return None
+
+
+def _yt_cho_studio(cs: _CuaSo, goc: str) -> bool:
+    """Sau khi bấm một dòng kênh: chờ Studio của kênh đích mở được (True) hoặc vẫn báo không có quyền (False). YouTube thường tự về `next`;
+    quá 12 giây vẫn ở youtube.com thì tự mở Studio."""
+    bat_dau, da_mo = time.time(), False
+    while time.time() < bat_dau + YT_CHUYEN_TOI_DA:
+        if "studio.youtube.com" in (_thu(cs, "location.hostname") or ""):
+            if _thu(cs, YT_JS_STUDIO_KENH):
+                return True
+            if _thu(cs, YT_JS_SAI_KENH):
+                return False
+        elif not da_mo and time.time() > bat_dau + 12:
+            cs.di_den(goc)
+            da_mo = True
+        time.sleep(BUOC_NGHI)
+    return False
+
+
+def _yt_chuyen_kenh(cs: _CuaSo, ma_kenh: str, ten_kenh: str, buoc) -> None:
+    """Chuyển kênh đang hoạt động của phiên YouTube sang kênh `ma_kenh`. Biết tên kênh (`ten_kenh`) thì bấm đúng dòng trùng tên; không biết
+    hoặc không khớp (kênh vừa đổi tên) thì thử lần lượt từng kênh, mỗi lần kiểm tra Studio của kênh đích đã mở được chưa. Bấm bằng chuột thật."""
+    buoc("Đang chuyển sang kênh YouTube đã chọn...")
+    goc = f"https://studio.youtube.com/channel/{ma_kenh}"
+
+    def mo_danh_sach() -> list:
+        cs.di_den(f"https://www.youtube.com/channel_switcher?next={goc}")
+        return json.loads(cs.cho(YT_JS_DS_KENH, TRANG_TOI_DA, "danh sách các kênh của tài khoản YouTube"))
+
+    def chuan(s: str) -> str:
+        return re.sub(r"\s+", " ", s or "").strip().casefold()
+
+    ds = mo_danh_sach()
+    khop = [i for i, t in enumerate(ds) if ten_kenh and chuan(t) == chuan(ten_kenh)]
+    for lan, i in enumerate(khop or range(len(ds))):
+        if lan:
+            mo_danh_sach()                                  # lần trước bấm nhầm kênh: quay lại danh sách rồi thử kênh kế
+        vi_tri = json.loads(_thu(cs, YT_JS_TOA_DO_KENH % i) or "null")
+        if not vi_tri:
+            continue
+        cs.chuot(vi_tri["x"], vi_tri["y"])
+        if _yt_cho_studio(cs, goc):
+            return
+    raise DangLoi("Đã thử chuyển kênh nhưng YouTube vẫn không cho mở kênh này: tài khoản đang đăng nhập không có quyền với kênh đó "
+                  "(đăng nhập lại bằng tài khoản quản lý kênh) hoặc giao diện chuyển kênh của YouTube đã đổi.")
+
+
+def _yt_mo_kenh(cs: _CuaSo, dich: dict, url: str, ok_js: str, loi_het_gio: str, buoc=None) -> None:
+    """Mở `url` (trang Studio của kênh `dich`) và chờ tới khi `ok_js` đúng. YouTube báo không có quyền xem vì phiên đang ở kênh KHÁC của cùng
+    tài khoản thì chuyển kênh (`_yt_chuyen_kenh`) một lần rồi mở lại. Phiên hết hạn hoặc quá giờ thì DangLoi."""
+    buoc = buoc or (lambda _m: None)
+    m = YT_KENH.match(urlparse(dich["url"]).path)
+    if not m:
+        raise DangLoi("Link kênh YouTube đã lưu không hợp lệ.")
+    cs.di_den(url)
+    da_chuyen = False
+    han = time.time() + TRANG_TOI_DA
+    while time.time() < han:
+        if "accounts.google" in (_thu(cs, "location.hostname") or ""):
+            raise DangLoi("Phiên đăng nhập YouTube đã hết hạn: bấm Đăng nhập lại ở mục Nơi đăng.")
+        if _thu(cs, ok_js):
+            return
+        if not da_chuyen and _thu(cs, YT_JS_SAI_KENH):
+            _yt_chuyen_kenh(cs, m.group(1), str(dich.get("ten_kenh") or ""), buoc)
+            da_chuyen = True
+            cs.di_den(url)
+            han = time.time() + TRANG_TOI_DA
+            continue
+        time.sleep(BUOC_NGHI)
+    raise DangLoi(loi_het_gio)
+
+
+YT_JS_AI_CO ="document.querySelector(\"tp-yt-paper-radio-button[name='VIDEO_HAS_ALTERED_CONTENT_YES']\")"
 
 
 def _bat_nhan_ai_youtube(cs: _CuaSo, buoc) -> None:
@@ -619,17 +716,9 @@ def _dang_youtube(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: str, h
     if not m:
         raise DangLoi("Link kênh YouTube đã lưu không hợp lệ.")
     buoc("Đang mở YouTube Studio...")
-    cs.di_den(f"https://studio.youtube.com/channel/{m.group(1)}/videos/upload?d=ud")      # `d=ud` mở thẳng hộp thoại tải lên
-    han = time.time() + TRANG_TOI_DA
-    while time.time() < han:
-        h = cs.js("location.hostname") or ""
-        if "accounts.google" in h:
-            raise DangLoi("Phiên đăng nhập YouTube đã hết hạn: bấm Đăng nhập lại ở mục Nơi đăng.")
-        if cs.js("!!document.querySelector('input[type=file][name=Filedata]')"):
-            break
-        time.sleep(BUOC_NGHI)
-    else:
-        raise DangLoi("Không mở được hộp thoại tải lên của YouTube Studio (sai kênh hoặc tài khoản không có quyền).")
+    _yt_mo_kenh(cs, dich, f"https://studio.youtube.com/channel/{m.group(1)}/videos/upload?d=ud",      # `d=ud` mở thẳng hộp thoại tải lên
+                "!!document.querySelector('input[type=file][name=Filedata]')",
+                "Không mở được hộp thoại tải lên của YouTube Studio (mạng chậm, giao diện đã đổi hoặc tài khoản không có quyền với kênh).", buoc)
     buoc("Đang tải video lên YouTube...")
     cs.dat_tep("input[type=file][name=Filedata]", tep, "ô chọn tệp của YouTube")
     cs.cho("!!document.querySelector('#title-textarea #textbox')", TRANG_TOI_DA, "trang nhập chi tiết video")
