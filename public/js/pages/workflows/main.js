@@ -1,12 +1,12 @@
 // Quy trình theo lịch: nút "Quy trình mới" và khởi tạo trang. Phải nạp SAU các file khác trong thư mục này.
 $("wa-new").addEventListener("click", async () => {
-  const name = (prompt("Tên quy trình mới:", "Quy trình " + (wa.list.length + 1)) || "").trim();
-  if (!name) return;
+  const pick = await waPickKind();                  // bước 1: chọn loại quy trình, bước 2: đặt tên
+  if (!pick) return;
   try {
     const res = await fetch("/api/workflows", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, options: waDefaultOptions(), sources: [], limit: 5, schedule: { mode: "daily", at: "08:00", every_hours: 6 } }),
+      body: JSON.stringify({ name: pick.name, options: waKindOptions(pick.kind), sources: [], limit: 5, schedule: { mode: "daily", at: "08:00", every_hours: 6 } }),
     });
     const d = await jsonOrEmpty(res);
     if (!res.ok) throw new Error(typeof d.detail === "string" ? d.detail : "Không tạo được quy trình");

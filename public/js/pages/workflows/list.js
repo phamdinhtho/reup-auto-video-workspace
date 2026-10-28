@@ -99,8 +99,11 @@ function waBody(w) {
     ["Lấy video", cr.length ? `${cr.map((p) => p.name_vi || p.name).join(", ")} · ${w.crawl.limit} video mới nhất mỗi kênh` : "Dùng video có sẵn trong Kho"],
     ["Chọn video", `${w.sources.length || cr.length ? "Theo nguồn đã chọn" : "Cả Kho"} · chưa xử lý thành công · tối đa ${w.limit} video mỗi lần`],
     ["Giữ video gốc", "Không dịch, không lồng tiếng, không render lại"],
+    ["Viết lại tên và mô tả", o.rewrite_meta && o.save_product !== false ? "AI viết lại tên, mô tả và gợi ý hashtag trước khi đăng" : "Không: giữ tên và mô tả gốc"],
     ["Chỉnh sửa tự động", o.auto_edit ? (editParts.join(", ") || "bật") : "Không"],
     ["Lưu thành phẩm", o.save_product !== false ? "Video gốc vào Kho (AutoReup / Thành phẩm)" : "Chỉ đánh dấu đã tải, không lưu bản sao"],
+    ["Tạo ảnh bìa mới", o.new_cover && o.save_product !== false
+      ? `Khung hình khác ảnh gốc + tên in lên${o.cover_ai ? " · Gemini làm sạch khung hình" : ""}${o.dang && o.dang.anh_bia ? " · đặt làm ảnh bìa YouTube khi đăng" : ""}` : "Không: dùng ảnh bìa gốc"],
     thumbStep,
     ...studioStep,
     ...dangStep,
@@ -116,7 +119,7 @@ function waBody(w) {
     ...dangStep,
   ];
   const STEP_ICONS = { "Lấy video": "ui-download", "Chọn video": "ui-filter", "Dịch và lồng tiếng": "ui-globe", "Dựng video": "ui-film",
-                       "Chỉnh sửa tự động": "ui-scissors", "Lưu thành phẩm": "ui-package", "Ảnh bìa tiếng Việt": "ui-image", "Giữ video gốc": "ui-archive", "Gửi sang Studio": "ui-upload", "Đăng bằng trình duyệt": "ui-upload" };
+                       "Chỉnh sửa tự động": "ui-scissors", "Lưu thành phẩm": "ui-package", "Ảnh bìa tiếng Việt": "ui-image", "Giữ video gốc": "ui-archive", "Viết lại tên và mô tả": "ui-wand", "Tạo ảnh bìa mới": "ui-image", "Gửi sang Studio": "ui-upload", "Đăng bằng trình duyệt": "ui-upload" };
   for (const [t, d] of steps) {
     const li = document.createElement("li");
     const b = document.createElement("b");

@@ -738,10 +738,52 @@ def _bat_nhan_ai_youtube(cs: _CuaSo, buoc) -> None:
     cs.cho(f"(({YT_JS_AI_CO}).getAttribute('aria-checked')==='true')", TRANG_TOI_DA, "YouTube ghi nhận khai báo nội dung do AI tạo")
 
 
-def _dang_youtube(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: str, hien_thi: str, buoc, chay_thu: bool = False, nhan_ai: bool = False) -> str:
+# Ảnh bìa riêng ở trang Chi tiết của hộp thoại tải lên (đã dò thật 28/10/2026 trên kênh AI Short Film, video ngang 16:9 dài 10 giây): mục "Hình thu nhỏ" có ô chọn
+# tệp ẩn `input#file-loader` (`accept="image/jpeg,image/png"`) trong `ytcp-thumbnail-uploader` > `ytcp-video-custom-still-editor`. Lúc chưa có ảnh vùng đó hiện
+# nút "Tải tệp lên" và một `img` rộng 0; đặt tệp xong thì nút mất và `img` thành ảnh thật (data:image/jpeg, 320x180) trong vòng vài giây: đó là dấu hiệu YouTube
+# đã nhận ảnh. Video ngắn/Shorts hoặc kênh chưa xác minh số điện thoại có thể không có ô này (chưa thử).
+YT_O_ANH_BIA = "ytcp-thumbnail-uploader input[type=file], #file-loader"
+YT_JS_ANH_BIA_DA_NHAN = ("(()=>{const f=document.querySelector('#file-loader');const s=f&&f.closest('ytcp-video-custom-still-editor');"
+                         "return !!(s&&[...s.querySelectorAll('img')].some(i=>i.naturalWidth>0));})()")
+YT_ANH_BIA_CHO = 10            # giây chờ ô chọn ảnh bìa hiện ra sau trang Chi tiết
+YT_ANH_BIA_CHO_NHAN = 15       # giây chờ YouTube nhận ảnh (hiện ảnh trong ô) sau khi đặt tệp
+LUU_Y_KHONG_DAT_DUOC_ANH_BIA = ("Lưu ý: không đặt được ảnh bìa riêng lên YouTube (không thấy ô chọn ảnh bìa: video ngắn/Shorts hoặc kênh chưa xác minh số điện thoại "
+                                "thì YouTube không cho) nên bài dùng ảnh bìa YouTube tự chọn.")
+LUU_Y_CHUA_THAY_ANH_BIA = "Lưu ý: đã đặt ảnh bìa nhưng chưa thấy YouTube hiện ảnh trong ô (có thể chưa nhận), hãy kiểm tra ảnh bìa của bài trên YouTube Studio."
+LUU_Y_KHONG_CO_ANH_BIA = "Lưu ý: video này chưa có ảnh bìa mới nên bài dùng ảnh bìa mặc định của nền tảng."
+LUU_Y_CHUA_DAT_ANH_BIA = "Lưu ý: ảnh bìa mới chưa tự đặt được lên {ten} (hiện chỉ YouTube) nên bài dùng ảnh bìa mặc định của nền tảng."
+
+
+def _dat_anh_bia_youtube(cs: _CuaSo, anh: Path, buoc) -> bool:
+    """Đặt ảnh bìa riêng cho video đang tải lên (trang Chi tiết). Trả True nếu đã đặt tệp vào ô chọn ảnh bìa; không thấy ô thì ghi "Lưu ý" và trả False.
+    KHÔNG BAO GIỜ làm hỏng việc đăng: ảnh bìa là phần phụ, bài vẫn đăng với ảnh bìa YouTube tự chọn."""
+    buoc("Đang đặt ảnh bìa mới (YouTube)...")
+    thay = f"!!document.querySelector({json.dumps(YT_O_ANH_BIA)})"
+    han = time.time() + YT_ANH_BIA_CHO
+    while time.time() < han and not cs.js(thay):
+        time.sleep(BUOC_NGHI)
+    if not cs.js(thay):
+        buoc(LUU_Y_KHONG_DAT_DUOC_ANH_BIA)
+        return False
+    try:
+        cs.dat_tep(YT_O_ANH_BIA, anh, "ô chọn ảnh bìa")
+    except DangLoi:
+        buoc(LUU_Y_KHONG_DAT_DUOC_ANH_BIA)
+        return False
+    han = time.time() + YT_ANH_BIA_CHO_NHAN
+    while time.time() < han:                                   # chờ YouTube hiện ảnh trong ô: đó là dấu hiệu đã nhận (không chỉ chờ cho qua)
+        if cs.js(YT_JS_ANH_BIA_DA_NHAN):
+            return True
+        time.sleep(BUOC_NGHI)
+    buoc(LUU_Y_CHUA_THAY_ANH_BIA)
+    return False
+
+
+def _dang_youtube(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: str, hien_thi: str, buoc, chay_thu: bool = False, nhan_ai: bool = False,
+                  anh_bia: Path | None = None) -> str:
     """Upload và đăng một video lên kênh YouTube qua YouTube Studio; trả link video (rỗng nếu không đọc được link).
     `chay_thu`: làm hết các bước tới khi nút Đăng sẵn sàng rồi dừng (DangChayThu), KHÔNG bấm Đăng. YouTube vẫn giữ một bản nháp
-    của video vừa tải lên ở kênh (xoá ở YouTube Studio, mục Nội dung)."""
+    của video vừa tải lên ở kênh (xoá ở YouTube Studio, mục Nội dung). `anh_bia`: ảnh JPEG làm ảnh bìa riêng (`_dat_anh_bia_youtube`)."""
     m = YT_KENH.match(urlparse(dich["url"]).path)
     if not m:
         raise DangLoi("Link kênh YouTube đã lưu không hợp lệ.")
@@ -759,6 +801,8 @@ def _dang_youtube(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: str, h
     cs.bam("[name='VIDEO_MADE_FOR_KIDS_NOT_MFK']", "lựa chọn \"Không, video này không dành cho trẻ em\"")
     if nhan_ai:
         _bat_nhan_ai_youtube(cs, buoc)
+    if anh_bia:
+        _dat_anh_bia_youtube(cs, anh_bia, buoc)
     # Bấm Tiếp qua các bước (chi tiết, thành phần, kiểm tra) tới bước Chế độ hiển thị
     chon = f"tp-yt-paper-radio-button[name='{hien_thi}']"
     thay = f"(()=>{{const e=document.querySelector({json.dumps(chon)}); return !!(e && e.offsetParent);}})()"
@@ -807,7 +851,8 @@ def _bat_nhan_ai_facebook(cs: _CuaSo) -> bool:
     return False
 
 
-def _dang_facebook(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: str, hien_thi: str, buoc, chay_thu: bool = False, nhan_ai: bool = False) -> str:
+def _dang_facebook(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: str, hien_thi: str, buoc, chay_thu: bool = False, nhan_ai: bool = False,
+                   anh_bia: Path | None = None) -> str:
     """Upload và đăng một Reels lên Facebook: page qua Meta Business Suite (`reels_composer?asset_id=`) hoặc tài khoản cá nhân đang đăng
     nhập qua `facebook.com/reels/create`. Facebook không có id ổn định và đổi giao diện thường xuyên nên thao tác theo CHỮ của nút
     (tiếng Việt hoặc Anh): bấm Tiếp tới khi hết, rồi bấm nút cuối (Chia sẻ/Đăng) khi nó sẵn sàng. Trả "" (Facebook không cho đọc link
@@ -820,6 +865,8 @@ def _dang_facebook(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: str, 
         url, them_video = FB_PAGE_URL.format(m.group(1)), ("thêm video", "add video")
     else:
         url, them_video = FB_CA_NHAN_URL, None
+    if anh_bia:                          # chưa có bước đặt ảnh bìa cho Facebook: nói rõ để người dùng biết, không chặn việc đăng
+        buoc(LUU_Y_CHUA_DAT_ANH_BIA.format(ten="Facebook"))
     buoc("Đang mở Facebook...")
     cs.di_den(url)
     han = time.time() + TRANG_TOI_DA
@@ -922,11 +969,14 @@ def _bat_nhan_ai_tiktok(cs: _CuaSo, buoc) -> None:
     raise DangLoi("Không bật được nhãn 'Nội dung do AI tạo' trên TikTok (không thấy hộp thoại xác nhận hoặc công tắc không đổi): không đăng để khỏi đăng thiếu nhãn.")
 
 
-def _dang_tiktok(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: str, hien_thi: str, buoc, chay_thu: bool = False, nhan_ai: bool = False) -> str:
+def _dang_tiktok(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: str, hien_thi: str, buoc, chay_thu: bool = False, nhan_ai: bool = False,
+                 anh_bia: Path | None = None) -> str:
     """Upload và đăng một video lên TikTok qua TikTok Studio (tài khoản đang đăng nhập ở hồ sơ trình duyệt; link nơi đăng chỉ để lấy tên
     và logo). TikTok điền sẵn tên file vào ô mô tả nên thay toàn bộ. Trả "" (TikTok không cho đọc link video ngay lúc đăng): đăng xong
     TikTok Studio chuyển sang danh sách bài đăng. `chay_thu`: dừng khi nút Đăng sẵn sàng, KHÔNG bấm (DangChayThu). `nhan_ai`: bật nhãn
     "Nội dung do AI tạo" trước khi đăng."""
+    if anh_bia:                          # chưa có bước đặt ảnh bìa cho TikTok: nói rõ để người dùng biết, không chặn việc đăng
+        buoc(LUU_Y_CHUA_DAT_ANH_BIA.format(ten="TikTok"))
     buoc("Đang mở TikTok Studio...")
     cs.di_den(TT_UPLOAD_URL)
     han = time.time() + TRANG_TOI_DA
@@ -1143,6 +1193,10 @@ def _chay_viec(job: dict) -> None:
                 except Exception:
                     pass
 
+        bia = lib._thumb_vi_path(muc) if job.get("anh_bia") else None   # ảnh bìa riêng của thành phẩm (chỉ khi quy trình bật và ảnh còn file)
+        if job.get("anh_bia") and not bia:
+            buoc(LUU_Y_KHONG_CO_ANH_BIA)
+
         if not chay_thu:                                           # đếm lượt thử và nhớ nơi đăng; đặt lại cờ "đã bấm Đăng" của lần trước
             try:
                 _ghi_dang_do(ma_muc, nt, dich=dich["id"], da_bam=False, thu=(_dang_do_cua(ma_muc, nt).get("thu") or 0) + 1)
@@ -1157,7 +1211,8 @@ def _chay_viec(job: dict) -> None:
                 canh.start()
                 if v.get("dung"):                                  # đã bấm Dừng trong lúc trình duyệt đang mở
                     raise DangLoi("Việc đã bị dừng.")
-                link = _DANG[nt](cs, dich, tep, tieu_de, mo_ta, hien_thi, buoc, chay_thu, bool(job.get("nhan_ai")))
+                # `anh_bia` chỉ truyền khi có ảnh: hàm đăng cũ (và hàm giả trong test) không cần biết tham số này
+                link = _DANG[nt](cs, dich, tep, tieu_de, mo_ta, hien_thi, buoc, chay_thu, bool(job.get("nhan_ai")), **({"anh_bia": bia} if bia else {}))
     except DangChayThu as e:
         v.update(trang_thai="done", buoc=f"Chạy thử xong, CHƯA đăng. {e}")
         return                                                # chạy thử không ghi dấu đăng và không báo công đoạn của quy trình
@@ -1224,10 +1279,11 @@ def dang_cho_muc(ma_muc: str) -> bool:
         return any(v["ma_muc"] == ma_muc and v["trang_thai"] in ("queued", "running") for v in _viec)
 
 
-def xep_hang(ma_muc: str, dich_ids: list, force: bool = False, khi_xong=None, chay_thu: bool = False, nhan_ai: bool = False) -> list:
+def xep_hang(ma_muc: str, dich_ids: list, force: bool = False, khi_xong=None, chay_thu: bool = False, nhan_ai: bool = False, anh_bia: bool = False) -> list:
     """Xếp hàng đăng một thành phẩm lên các nơi đăng đã lưu. Trả danh sách việc đã xếp (bỏ qua nơi đã có link, trừ `force`).
     `khi_xong(ok, loi)` được gọi sau mỗi việc (quy trình dùng để ghi công đoạn).
     `nhan_ai`: khai báo video là nội dung do AI tạo bằng nhãn của từng nền tảng; không bật được nhãn thì việc đăng báo lỗi, KHÔNG đăng thiếu nhãn.
+    `anh_bia`: đặt ảnh bìa riêng của thành phẩm (`thumb_vi_rel`) khi đăng; hiện chỉ YouTube đặt được, không đặt được thì ghi "Lưu ý" và VẪN đăng.
     `chay_thu`: làm mọi bước tới nút đăng cuối rồi dừng, KHÔNG đăng và KHÔNG ghi dấu đăng (để kiểm tra đăng nhập, bộ chọn, mô tả...)."""
     lib.require_library()
     muc = lib.get_item(ma_muc)
@@ -1268,7 +1324,7 @@ def xep_hang(ma_muc: str, dich_ids: list, force: bool = False, khi_xong=None, ch
             v["chay_thu"] = bool(chay_thu)
             if chay_thu:
                 v["buoc"] = "Chạy thử: đang chờ tới lượt"
-            _hang.put({"viec": v, "ma_muc": ma_muc, "dich": d, "nen_tang_yc": nen_tang_yc, "khi_xong": khi_xong, "chay_thu": chay_thu, "nhan_ai": nhan_ai})
+            _hang.put({"viec": v, "ma_muc": ma_muc, "dich": d, "nen_tang_yc": nen_tang_yc, "khi_xong": khi_xong, "chay_thu": chay_thu, "nhan_ai": nhan_ai, "anh_bia": anh_bia})
             viec.append(dict(v))
         return viec
 

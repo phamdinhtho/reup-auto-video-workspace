@@ -40,13 +40,13 @@
                   <div class="sc-top">
                     <div>
                       <h2 id="sc-h2"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-flow"/></svg> Quy trình</h2>
-                      <p class="hint">Mỗi quy trình là một chuỗi trọn vẹn chạy theo lịch riêng: <b>lấy video mới từ kênh</b> → dịch, lồng tiếng và dựng video → <b>chỉnh sửa tự động</b> → <b>lưu thành phẩm vào Kho</b>. Bấm một dòng để xem các bước và chỉnh sửa. Mỗi lúc chỉ một quy trình chạy.</p>
+                      <p class="hint">Mỗi quy trình là một chuỗi trọn vẹn chạy theo lịch riêng: <b>lấy video mới từ kênh</b> → dịch, lồng tiếng và dựng video (hoặc giữ video gốc để reup nguyên bản) → <b>chỉnh sửa tự động</b> → <b>lưu thành phẩm vào Kho</b>. Bấm <b>Tạo quy trình</b> để chọn loại quy trình trước; bấm một dòng để xem các bước và chỉnh sửa. Mỗi lúc chỉ một quy trình chạy.</p>
                     </div>
                     <button id="wa-new" class="btn" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-plus"/></svg>Tạo quy trình</button>
                   </div>
                   <div id="wa-warn" class="notice-warn" role="alert"></div>
                   <div id="wa-list"></div>
-                  <div id="wa-empty">Chưa có quy trình nào. Bấm "Tạo quy trình" (hoặc lưu tuỳ chọn từ tab <a href="flow.html">Quy trình</a>), rồi chọn kênh nguồn, tuỳ chọn xử lý và lịch.</div>
+                  <div id="wa-empty">Chưa có quy trình nào. Bấm "Tạo quy trình" để chọn loại quy trình (Dịch &amp; lồng tiếng hoặc Reup nguyên bản; hoặc lưu tuỳ chọn từ tab <a href="flow.html">Quy trình</a>), rồi chọn kênh nguồn, tuỳ chọn xử lý và lịch.</div>
                 </section>
 
                 <details class="sc-legacy">
@@ -131,6 +131,7 @@
   <script src="js/pages/workflows/edit-panel.js"></script>
   <script src="js/pages/workflows/list.js"></script>
   <script src="js/pages/workflows/actions.js"></script>
+  <script src="js/pages/workflows/new.js"></script>
   <script src="js/pages/workflows/main.js"></script>
 </body>
 </html>

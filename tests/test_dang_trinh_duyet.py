@@ -286,6 +286,74 @@ class DangYoutubeTest(unittest.TestCase):
             dang._dang_youtube(cs, self.dich, Path("v.mp4"), "T", "M", "PUBLIC", lambda s: None, True)
         self.assertNotIn(("bam", "#done-button"), cs.nhat_ky)
 
+    def chay_anh_bia(self, cs, anh=Path("bia.jpg")):
+        buoc = []
+        with mock.patch.object(dang.time, "sleep"), mock.patch.object(dang, "YT_ANH_BIA_CHO", 0):
+            link = dang._dang_youtube(cs, self.dich, Path("v.mp4"), "T", "M", "PUBLIC", buoc.append, False, False, anh)
+        return link, buoc
+
+    def test_anh_bia_duoc_dat_ngay_sau_video_va_truoc_khi_bam_tiep(self):
+        cs = CuaSoGia(next_truoc_khi_thay=3)
+        link, buoc = self.chay_anh_bia(cs)
+        self.assertEqual(link, "https://youtu.be/abc123")
+        tep = [o for o in cs.nhat_ky if o[0] == "dat_tep"]
+        self.assertEqual([t[1] for t in tep], ["v.mp4", "bia.jpg"])                          # video trước, ảnh bìa sau
+        self.assertLess(cs.nhat_ky.index(tep[1]), cs.nhat_ky.index(("bam", "#next-button")))   # đặt xong mới sang bước kế
+        self.assertIn("Đang đặt ảnh bìa mới (YouTube)...", buoc)
+        self.assertFalse([b for b in buoc if b.startswith("Lưu ý")])
+
+    def test_khong_truyen_anh_bia_thi_khong_dung_den_o_anh_bia(self):
+        cs = CuaSoGia(next_truoc_khi_thay=3)
+        self.chay(cs)
+        self.assertEqual([o[1] for o in cs.nhat_ky if o[0] == "dat_tep"], ["v.mp4"])
+
+    def test_khong_thay_o_anh_bia_thi_ghi_luu_y_va_van_dang(self):
+        class KhongCoO(CuaSoGia):
+            def js(self, bieu_thuc, timeout=20):
+                return False if "ytcp-thumbnail-uploader" in bieu_thuc else super().js(bieu_thuc, timeout)       # biểu thức tìm ô chọn ảnh bìa
+
+        cs = KhongCoO(next_truoc_khi_thay=3)
+        link, buoc = self.chay_anh_bia(cs)
+        self.assertEqual(link, "https://youtu.be/abc123")                                   # ảnh bìa là phần phụ: bài vẫn lên
+        self.assertIn(dang.LUU_Y_KHONG_DAT_DUOC_ANH_BIA, buoc)
+        self.assertEqual([o[1] for o in cs.nhat_ky if o[0] == "dat_tep"], ["v.mp4"])
+
+    def test_dat_tep_anh_bia_loi_thi_van_dang(self):
+        class DatTepHong(CuaSoGia):
+            def dat_tep(self, bo_chon, duong_dan, mo_ta):
+                if str(duong_dan) == "bia.jpg":
+                    raise dang.DangLoi("không đặt được")
+                super().dat_tep(bo_chon, duong_dan, mo_ta)
+
+        link, buoc = self.chay_anh_bia(DatTepHong(next_truoc_khi_thay=3))
+        self.assertEqual(link, "https://youtu.be/abc123")
+        self.assertIn(dang.LUU_Y_KHONG_DAT_DUOC_ANH_BIA, buoc)
+
+    def test_chua_thay_youtube_hien_anh_thi_ghi_luu_y_nhung_van_dang(self):
+        class KhongNhan(CuaSoGia):
+            def js(self, bieu_thuc, timeout=20):
+                return False if "custom-still-editor" in bieu_thuc else super().js(bieu_thuc, timeout)
+
+        cs = KhongNhan(next_truoc_khi_thay=3)
+        buoc = []
+        with mock.patch.object(dang.time, "sleep"), mock.patch.object(dang, "YT_ANH_BIA_CHO_NHAN", 0):
+            link = dang._dang_youtube(cs, self.dich, Path("v.mp4"), "T", "M", "PUBLIC", buoc.append, False, False, Path("bia.jpg"))
+        self.assertEqual(link, "https://youtu.be/abc123")                                   # chưa chắc đã nhận ảnh nhưng bài vẫn đăng
+        self.assertIn(dang.LUU_Y_CHUA_THAY_ANH_BIA, buoc)
+        self.assertIn(("dat_tep", "bia.jpg"), cs.nhat_ky)
+
+    def test_bo_chon_va_dau_hieu_khop_cau_truc_da_do_tren_youtube_that(self):
+        self.assertIn("#file-loader", dang.YT_O_ANH_BIA)
+        self.assertIn("ytcp-thumbnail-uploader", dang.YT_O_ANH_BIA)                         # tên thẻ thật (không phải ytcp-thumbnails-compact-editor-uploader)
+        self.assertIn("ytcp-video-custom-still-editor", dang.YT_JS_ANH_BIA_DA_NHAN)
+
+    def test_chay_thu_van_dat_anh_bia_roi_dung_truoc_nut_dang(self):
+        cs = CuaSoGia(next_truoc_khi_thay=0)
+        with mock.patch.object(dang.time, "sleep"), mock.patch.object(dang, "YT_ANH_BIA_CHO", 0), self.assertRaises(dang.DangChayThu):
+            dang._dang_youtube(cs, self.dich, Path("v.mp4"), "T", "M", "PUBLIC", lambda s: None, True, False, Path("bia.jpg"))
+        self.assertIn(("dat_tep", "bia.jpg"), cs.nhat_ky)                                    # chạy thử kiểm được cả bước ảnh bìa
+        self.assertNotIn(("bam", "#done-button"), cs.nhat_ky)
+
     def test_chi_dang_sau_khi_chon_che_do_hien_thi(self):
         cs = CuaSoGia(next_truoc_khi_thay=0)
         self.chay(cs, hien_thi="UNLISTED")
@@ -630,6 +698,17 @@ class DangTiktokTest(unittest.TestCase):
         self.assertEqual(len(chu), dang.TT_MO_TA_TOI_DA)
 
 
+class AnhBiaTiktokTest(unittest.TestCase):
+    """Chưa có bước đặt ảnh bìa cho TikTok: có ảnh thì chỉ ghi "Lưu ý", không chặn việc đăng."""
+
+    def test_ghi_luu_y_va_van_dang(self):
+        buoc = []
+        with mock.patch.object(dang.time, "sleep"):
+            dang._dang_tiktok(CuaSoTt(), DangTiktokTest.dich, Path("v.mp4"), "T", "M", "PUBLIC", buoc.append, False, False, Path("bia.jpg"))
+        self.assertIn(dang.LUU_Y_CHUA_DAT_ANH_BIA.format(ten="TikTok"), buoc)
+        self.assertTrue(all("bia.jpg" not in str(o) for o in CuaSoTt().nhat_ky))
+
+
 class CuaSoTtAi(CuaSoTt):
     """CuaSoTt có công tắc "Nội dung do AI tạo". `hop_thoai_ai`: bấm công tắc thì TikTok hiện hộp thoại "Gắn nhãn..." (nút Bật), phải bấm Bật
     công tắc mới bật; không có thì bấm là bật luôn (đo thật 27/10/2026: hộp thoại chỉ hiện lúc đầu). `co_cong_tac`/`bam_duoc` mô phỏng giao diện đổi."""
@@ -972,6 +1051,37 @@ class HangDoiTest(unittest.TestCase):
     def test_mac_dinh_xep_hang_khong_nhan_ai(self):
         dang.xep_hang("m1", [self.dich["id"]])
         self.assertFalse(self.lay_viec()["nhan_ai"])
+
+    def chay_voi_anh_bia(self, bat: bool, anh):
+        """Xếp hàng với `anh_bia=bat`, cho Kho trả `anh` làm ảnh bìa riêng của thành phẩm; trả (các lần gọi hàm đăng, việc)."""
+        dang.xep_hang("m1", [self.dich["id"]], anh_bia=bat)
+        job = self.lay_viec()
+        self.assertEqual(job["anh_bia"], bat)
+        goi = []
+
+        def gia(cs, dich, tep, tieu_de, mo_ta, hien_thi, buoc, chay_thu, nhan_ai, **kw):
+            goi.append(kw)
+            return "https://youtu.be/xyz"
+
+        with mock.patch.dict(dang._DANG, {"youtube": gia}), mock.patch.object(dang, "_CuaSo"), \
+                mock.patch.object(dang.lib, "_thumb_vi_path", return_value=anh):
+            dang._chay_viec(job)
+        return goi, job["viec"]
+
+    def test_anh_bia_di_tu_xep_hang_toi_ham_dang_khi_co_anh(self):
+        goi, viec = self.chay_voi_anh_bia(True, Path("m1.vi.jpg"))
+        self.assertEqual(goi, [{"anh_bia": Path("m1.vi.jpg")}])
+        self.assertEqual(viec["trang_thai"], "done")
+
+    def test_bat_anh_bia_ma_thanh_pham_chua_co_anh_thi_luu_y_va_van_dang(self):
+        goi, viec = self.chay_voi_anh_bia(True, None)
+        self.assertEqual(goi, [{}])                                                     # không truyền gì: hàm đăng dùng ảnh bìa mặc định
+        self.assertEqual(viec["trang_thai"], "done")
+        self.assertIn(dang.LUU_Y_KHONG_CO_ANH_BIA, viec["buoc"])
+
+    def test_khong_bat_anh_bia_thi_khong_truyen_du_co_anh(self):
+        goi, _ = self.chay_voi_anh_bia(False, Path("m1.vi.jpg"))
+        self.assertEqual(goi, [{}])                                                     # quy trình cũ (không bật) không đổi hành vi
 
     def test_loi_dang_ghi_dau_error_va_bao_cho_quy_trinh(self):
         goi = []

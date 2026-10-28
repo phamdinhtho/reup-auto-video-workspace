@@ -1,6 +1,19 @@
 // Quy trình theo lịch, khung chỉnh sửa: các mục cơ bản (cách xử lý, thông tin chung, lấy video từ kênh, nguồn và lịch).
 // Mỗi hàm dựng một mục, nhận ctx { w, o, box, add } và trả về các ô mà mục khác hoặc nút Lưu cần đọc.
 
+// Ô chọn số video: các mức gợi ý cộng với giá trị đang lưu nếu nó không nằm trong đó. Quy trình tạo từ tab Quy trình 3 lưu số bất kỳ từ 1 đến 50 (mặc định 3);
+// trước đây giá trị lạ bị hiện thành mức mặc định rồi bị GHI ĐÈ khi bấm Lưu. `fallback` dùng khi chưa có giá trị hợp lệ.
+function waSoVideoOptions(select, levels, current, fallback, text) {
+  const hopLe = Number.isInteger(current) && current >= 1 && current <= 50;
+  for (const n of [...new Set([...levels, ...(hopLe ? [current] : [])])].sort((a, b) => a - b)) {
+    const op = document.createElement("option");
+    op.value = String(n);
+    op.textContent = text(n);
+    select.appendChild(op);
+  }
+  select.value = String(hopLe ? current : fallback);
+}
+
 // Mục 0. Cách xử lý: dịch/lồng tiếng/dựng lại video, hay giữ video gốc
 function waEditMode(ctx) {
   const { w, o, add } = ctx;
@@ -93,13 +106,7 @@ function waEditCrawl(ctx) {
   }
   const crawlLimit = document.createElement("select");
   crawlLimit.autocomplete = "off";
-  for (const n of [10, 20, 30, 50]) {
-    const op = document.createElement("option");
-    op.value = String(n);
-    op.textContent = `${n} video mới nhất mỗi kênh`;
-    crawlLimit.appendChild(op);
-  }
-  crawlLimit.value = String([10, 20, 30, 50].includes(crawlCfg.limit) ? crawlCfg.limit : 20);
+  waSoVideoOptions(crawlLimit, [1, 3, 5, 10, 20, 30, 50], crawlCfg.limit, 20, (n) => `${n} video mới nhất mỗi kênh`);
   const crawlHint = document.createElement("div");
   crawlHint.className = "hint";
   crawlHint.textContent = "Mỗi lần chạy: lấy video mới của các kênh này về Kho (bỏ qua video đã có), rồi xử lý các video của những kênh này chưa xử lý thành công. Chỉ video của các kênh đã chọn mới được xử lý (cùng với nguồn tick ở mục Nguồn).";
@@ -138,13 +145,7 @@ function waEditSchedule(ctx) {
   const limit = document.createElement("select");
   limit.autocomplete = "off";
   limit.setAttribute("aria-label", "Số video mỗi lần");
-  for (const n of [1, 3, 5, 10, 20, 50]) {
-    const op = document.createElement("option");
-    op.value = String(n);
-    op.textContent = `${n} video mỗi lần`;
-    limit.appendChild(op);
-  }
-  limit.value = String([1, 3, 5, 10, 20, 50].includes(w.limit) ? w.limit : 5);
+  waSoVideoOptions(limit, [1, 3, 5, 10, 20, 50], w.limit, 5, (n) => `${n} video mỗi lần`);
   const mode = document.createElement("select");
   mode.autocomplete = "off";
   mode.setAttribute("aria-label", "Kiểu lịch");

@@ -31,7 +31,7 @@ from backend.services.giong_noi import long_tieng, nhan_dien_gioi_tinh
 from backend.services.he_thong import uoc_tinh
 from backend.services.dung_video import quy_trinh_chuan
 from backend.services.tu_dong_hoa import dang_trinh_duyet, gui_studio
-from backend.services.ai import anh_bia_viet
+from backend.services.ai import anh_bia_viet, gemini_web
 from backend.services.giong_noi.long_tieng import DUB_LANGS, _tts_installed, create_dub_job
 from backend.services.he_thong.co_so_tac_vu import THU_MUC_BIEN_TAP, CO_BIEN_TAP, FFMPEG, _cac_tac_vu, _kiem_tra_huy, _tac_vu_moi, _yeu_cau_bien_tap
 from backend.services.kho_video.kenh import PROFILE_LIST_UNSUPPORTED, _load_profiles
@@ -39,7 +39,7 @@ from backend.services.tu_dong_hoa.lich import _next_run
 from backend.services.giong_noi.nhan_dang_giong import WHISPER_BIN, _detect_language, _stt_api_configured, _transcribe, _whisper_model_path
 from backend.services.he_thong.luu_tru import doc_json, ghi_json, tao_ma_moi
 from backend.services.phu_de.phu_de_youtube import lay_phu_de_youtube
-from backend.services.dung_video import doan_ket
+from backend.services.dung_video import anh_bia_moi, doan_ket
 from backend.services.phu_de import che_phu_de, doc_chu, hieu_dinh, phu_de_meta
 from backend.services.ai import meta_web, chat_web
 from backend.services.ai.dich import META_TITLE_MAX, clip_text, compose_meta, guess_language, translate_texts
@@ -91,6 +91,12 @@ def _options_dict(o: WorkflowOptions) -> dict:
         raise HTTPException(400, "Đăng bằng trình duyệt cần bật lưu video thành phẩm vào Kho.")
     if o.thumb_vi and not o.save_product:
         raise HTTPException(400, "Ảnh bìa tiếng Việt cần bật lưu video thành phẩm vào Kho.")
+    if o.rewrite_meta and not o.save_product:
+        raise HTTPException(400, "Viết lại tên và mô tả cần bật lưu video thành phẩm vào Kho.")
+    if o.new_cover and not o.save_product:
+        raise HTTPException(400, "Ảnh bìa mới cần bật lưu video thành phẩm vào Kho.")
+    if o.cover_ai and not o.new_cover:
+        raise HTTPException(400, "Dùng AI cho ảnh bìa cần bật tạo ảnh bìa mới.")
     d = o.model_dump()
     d["langs"] = list(dict.fromkeys(d["langs"]))
     return d
@@ -704,14 +710,75 @@ def _error_text(e: Exception) -> str:
     return str(e.detail) if isinstance(e, HTTPException) else str(e)
 
 
+def _rewrite_meta(item: dict, opts: WorkflowOptions, st: dict) -> tuple:
+    """Bước "Viết lại tên và mô tả để đăng" của chế độ giữ video gốc: cùng hàm (`_translate_meta`) và cùng bộ nhớ đệm (`meta_vi`) với bước dịch
+    tên/mô tả của quy trình lồng tiếng, nhưng không có lời thoại làm đầu vào. Trả (tên, mô tả, hashtag hoặc None). Ghi `st["meta"]`: done (đã
+    viết lại), same (không đổi: DeepSeek chưa bật và văn bản đã là tiếng Việt) hoặc error (giữ tên và mô tả gốc, lý do ở `st["meta_error"]`).
+    Lỗi không làm hỏng việc lưu video."""
+    title, desc = item.get("title") or "video", item.get("description") or ""
+    st.update(meta="running", stage="Đang viết lại tên và mô tả...")
+    try:
+        mkey = hashlib.sha1(json.dumps(["v2", title, desc, opts.genre, opts.style_note, []], ensure_ascii=False).encode("utf-8")).hexdigest()
+        cached = lib.get_meta_vi(item["id"], mkey)           # đã viết lại ở lần chạy trước: dùng lại, không tốn lượt DeepSeek
+        if cached:
+            (new_title, new_desc), tags = cached, lib.get_meta_tags(item["id"], mkey)
+        else:
+            new_title, new_desc, tags = _translate_meta(title, desc, opts.genre, opts.style_note)
+            if title and new_title and new_title != title:   # viết lại được thật (không rơi về nguyên văn do lỗi) thì lưu
+                lib.save_meta_vi(item["id"], mkey, new_title, new_desc, tags or None)
+    except Exception as e:
+        st.update(meta="error", meta_error=_error_text(e)[:200] or "Không viết lại được")
+        return title, desc, None
+    new_title, new_desc = new_title or title, new_desc or desc
+    st.update(meta="done" if (new_title, new_desc) != (title, desc) else "same", meta_title=new_title)
+    return new_title, new_desc, tags or None
+
+
+def _make_new_cover(product_id: str, source_id: str, title: str, opts: WorkflowOptions, st: dict) -> None:
+    """Ảnh bìa MỚI của thành phẩm (chế độ giữ video gốc): một khung hình khác ảnh bìa gốc của video nguồn, in tên thành phẩm lên
+    (`anh_bia_moi.tao`, làm tại máy). Công tắc `cover_ai`: Gemini làm sạch khung hình (bỏ logo, chữ, tên kênh gốc) TRƯỚC khi máy in tên; Gemini chưa bật
+    hoặc lỗi thì dùng khung gốc, ảnh mới vẫn có và `st["cover_note"]` nói lý do. Lưu cạnh thành phẩm thành `<tên>.vi.jpg` (ô `thumb_vi_rel` của THÀNH PHẨM,
+    nên Kho và Studio dùng chung và bộ đăng lấy từ đó). Ghi `st["cover"]`: done | error (lý do ở `cover_error`, `cover_info` nói khung hình lấy ở giây nào).
+    Lỗi chỉ ghi chú: thành phẩm vẫn được đăng với ảnh bìa mặc định của nền tảng."""
+    if not opts.new_cover:
+        return
+    ai, ghi_chu = None, None
+    if opts.cover_ai:                                            # công tắc "dùng AI": Gemini làm sạch khung hình (cần đã đăng nhập và bật ở trang AI dịch)
+        if gemini_web.enabled():
+            def ai(src: Path, dst: Path) -> None:
+                gemini_web.generate_cover(src, dst, prompt=anh_bia_moi.PROMPT_AI, key=product_id)
+        else:
+            ghi_chu = "AI chưa bật (Gemini ở trang AI dịch) nên ảnh làm tại máy"
+    st.update(cover="running", stage="Đang tạo ảnh bìa mới" + (" bằng AI (khoảng 1 phút)..." if ai else "..."))
+    try:
+        prod, src = lib.get_item(product_id), lib.get_item(source_id)
+        video = Path(lib.source_path(product_id)[0])
+        goc = lib._thumb_path(src) if src else None
+        dich = video.with_name(video.stem + ".vi.jpg")
+        info = anh_bia_moi.tao(video, (prod or {}).get("duration"), title, goc, dich, ai=ai)
+        lib.set_thumb_vi(product_id, dich.relative_to(lib.LIBRARY_DIR).as_posix())
+        if info.get("ai_loi"):
+            ghi_chu = f"AI lỗi ({info['ai_loi']}) nên ảnh làm tại máy"
+        st.update(cover="done", cover_info=f"khung hình ở giây {round(info['giay'])}" + (f", khác ảnh gốc {round(info['khac'] * 100)}%" if info.get("khac") is not None else "")
+                  + (", AI làm sạch khung hình" if info.get("ai") else ""))
+        if ghi_chu:
+            st["cover_note"] = ghi_chu
+    except Exception as e:
+        st.update(cover="error", cover_error=_error_text(e)[:200] or "Không tạo được ảnh bìa mới")
+
+
 def _process_original(fresh: dict, opts: WorkflowOptions, name: str, st: dict, run: dict) -> None:
     """Chế độ giữ video gốc: không dịch, không lồng tiếng, không render lại. Video gốc (mục lưu tách riêng hình/tiếng thì
-    ghép lại bằng -c copy) được chỉnh sửa tự động nếu có cấu hình rồi lưu thành phẩm vào Kho, coi như chỉ tải video gốc về."""
+    ghép lại bằng -c copy) được chỉnh sửa tự động nếu có cấu hình rồi lưu thành phẩm vào Kho, coi như chỉ tải video gốc về.
+    `rewrite_meta` bật thì tên và mô tả được viết lại trước khi lưu (chỉ chữ, file video vẫn là bản gốc)."""
     work = None
     try:
         path, _ = lib.source_path(fresh["id"])
         final = Path(path)
-        title = fresh.get("title") or "video"
+        title, desc, tags = fresh.get("title") or "video", fresh.get("description") or "", None
+        if opts.rewrite_meta:
+            title, desc, tags = _rewrite_meta(fresh, opts, st)
+            st["stage"] = "Đang lưu video gốc làm thành phẩm..."
         if fresh.get("audio_rel") or opts.auto_edit:
             work = THU_MUC_BIEN_TAP / "tmp" / tao_ma_moi()
             work.mkdir(parents=True, exist_ok=True)
@@ -738,8 +805,9 @@ def _process_original(fresh: dict, opts: WorkflowOptions, name: str, st: dict, r
             else:
                 _mark(fresh["id"], opts, "failed", ("edit",), error=note)
         if opts.save_product:
-            out = lib.add_product(final, title, name, fresh["id"], fresh.get("duration"), None, description=fresh.get("description") or "")
+            out = lib.add_product(final, title, name, fresh["id"], fresh.get("duration"), None, description=desc, hashtags=tags)
             st["product_id"] = out["id"]
+            _make_new_cover(out["id"], fresh["id"], title, opts, st)
             _make_thumb_vi(fresh["id"], opts, st)
             _send_studio(out["id"], opts, st, fresh["id"])
             _dang_trinh_duyet(out["id"], opts, st, fresh["id"])
@@ -969,7 +1037,7 @@ def _dang_trinh_duyet(product_id: str, opts: WorkflowOptions, st: dict, source_i
     try:
         if source_id:                                            # ghi TRƯỚC khi xếp hàng: việc đăng lỗi ngay thì `xong` chạy trước khi xếp hàng trả về
             _mark(source_id, opts, "running", ("publish",))
-        viec = dang_trinh_duyet.xep_hang(product_id, list(opts.dang.dich), khi_xong=xong, nhan_ai=opts.dang.nhan_ai)
+        viec = dang_trinh_duyet.xep_hang(product_id, list(opts.dang.dich), khi_xong=xong, nhan_ai=opts.dang.nhan_ai, anh_bia=opts.dang.anh_bia)
         dem["can"] = len(viec)                                   # mọi nơi đã đăng rồi thì can = 0: không có gì chờ, hoàn thành luôn
         st["dang"] = "queued" if viec else "skipped"
         if source_id and not viec:
@@ -1413,7 +1481,7 @@ def update(wf_id: str, patch: dict) -> dict:
             wf["name"] = patch["name"].strip()[:60]
         if patch.get("options") is not None:
             new_opts = _options_dict(patch["options"])
-            for key in ("auto_edit", "save_product", "mode", "studio", "dang", "thumb_vi"):   # lưu từ tab Quy trình không có các phần này: giữ bản cũ
+            for key in ("auto_edit", "save_product", "mode", "studio", "dang", "thumb_vi", "rewrite_meta", "new_cover", "cover_ai"):   # lưu từ tab Quy trình không có các phần này: giữ bản cũ
                 if key not in patch["options"].model_fields_set and key in (wf.get("options") or {}):
                     new_opts[key] = wf["options"][key]
             wf["options"] = new_opts

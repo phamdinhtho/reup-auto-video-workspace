@@ -8,12 +8,29 @@ function waEditProduct(ctx) {
   const saveProd = waToggle("Lưu video thành phẩm vào Kho (AutoReup / Thành phẩm)", o.save_product !== false);
   const prodHint = document.createElement("div");
   prodHint.className = "hint";
+  // Viết lại tên và mô tả (chỉ chế độ giữ video gốc; chế độ dịch luôn tự viết lại): quy_trinh._rewrite_meta, cùng bộ viết và bộ nhớ đệm với bước dịch tên/mô tả
+  const rewriteMeta = waToggle("Viết lại tên và mô tả bằng AI trước khi lưu thành phẩm để đăng", !!o.rewrite_meta);
+  const rewriteHint = document.createElement("div");
+  rewriteHint.className = "hint";
+  rewriteHint.textContent = "Dùng DeepSeek nếu đã bật ở trang AI dịch (không thì dịch thường sang tiếng Việt) và gợi ý kèm hashtag. Viết lỗi thì giữ tên và mô tả gốc. Chỉ đổi chữ, video vẫn là bản gốc.";
+  // Ảnh bìa MỚI (chỉ chế độ giữ video gốc): khung hình khác ảnh gốc + tên in lên, làm tại máy; công tắc AI nhờ Gemini làm sạch khung hình trước.
+  // Bộ đăng đặt ảnh này làm ảnh bìa YouTube (options.dang.anh_bia = new_cover); Facebook và TikTok chưa tự đặt được
+  const newCover = waToggle("Tạo ảnh bìa mới (khung hình khác ảnh gốc + tên) và đặt làm ảnh bìa YouTube khi đăng", !!o.new_cover);
+  const coverAi = waToggle("Dùng AI (Gemini) làm sạch khung hình: bỏ logo, chữ và tên kênh gốc", !!o.cover_ai);
+  const coverHint = document.createElement("div");
+  coverHint.className = "hint";
+  coverHint.textContent = "Mặc định làm tại máy (nhanh, không cần AI). Bật AI thì Gemini làm sạch khung hình trước (khoảng 1 phút mỗi video, cần đăng nhập và bật Gemini ở trang AI dịch), tên vẫn do máy in để đúng dấu tiếng Việt; Gemini chưa bật hoặc lỗi thì dùng ảnh làm tại máy. Facebook và TikTok chưa tự đặt được ảnh bìa. Không tạo hay không đặt được ảnh thì bài vẫn đăng.";
+  const rewriteBox = document.createElement("div");
+  rewriteBox.className = "wfa-sub";
+  rewriteBox.append(rewriteMeta.el, rewriteHint, newCover.el, waGate(newCover, coverAi.el), coverHint);
   const syncProd = () => {
     prodHint.textContent = (isOrig() || render.input.checked)
       ? "Lưu bản cuối cùng (đã chỉnh sửa tự động nếu bật) thành mục mới trong Kho, nhóm AutoReup, kèm ảnh xem trước. Thành phẩm không bị quy trình nào lấy xử lý lại."
       : "Cần bật \"Dựng lại video có tiếng lồng\" ở mục Video xuất ra thì mới có video để lưu.";
+    rewriteBox.hidden = !(isOrig() && saveProd.input.checked);
   };
   render.input.addEventListener("change", syncProd);
+  saveProd.input.addEventListener("change", syncProd);
   syncProd();
   // Ảnh bìa tiếng Việt: OCR chữ Trung trên ảnh bìa video gốc, dịch, vẽ lại; gửi kèm sang Studio (YouTube đặt làm ảnh bìa)
   const thumbVi = waToggle("Tạo ảnh bìa tiếng Việt từ ảnh bìa video gốc", !!o.thumb_vi);
@@ -22,11 +39,13 @@ function waEditProduct(ctx) {
   thumbHint.textContent = "Đọc chữ Trung lớn trên ảnh bìa (OCR tại máy) rồi dịch và vẽ lại bằng tiếng Việt; chữ cách điệu trên nền phức tạp giữ nguyên. Gửi kèm sang Studio nếu bật Gửi sang Studio. Thêm khoảng 15 giây mỗi video.";
   const secProd = add(waSection("Thành phẩm", false, () => {
     if (!saveProd.input.checked) return "Không lưu vào Kho";
-    return thumbVi.input.checked ? "Lưu vào Kho · ảnh bìa tiếng Việt" : "Lưu vào Kho";
+    return ["Lưu vào Kho", isOrig() && rewriteMeta.input.checked ? "viết lại tên/mô tả" : "",
+            isOrig() && newCover.input.checked ? (coverAi.input.checked ? "ảnh bìa mới (AI)" : "ảnh bìa mới") : "",
+            thumbVi.input.checked ? "ảnh bìa tiếng Việt" : ""].filter(Boolean).join(" · ");
   }));
-  secProd.body.append(saveProd.el, prodHint, waGate(saveProd, thumbVi.el, thumbHint));
+  secProd.body.append(saveProd.el, prodHint, rewriteBox, waGate(saveProd, thumbVi.el, thumbHint));
   thumbVi.input.addEventListener("change", () => secProd.refresh());
-  return { saveProd, thumbVi, syncProd, sec: secProd };
+  return { saveProd, thumbVi, rewriteMeta, newCover, coverAi, syncProd, sec: secProd };
 }
 
 // Mục 3f. Đăng bằng trình duyệt: AutoReup tự mở trình duyệt, vào kênh đã lưu (trang Lịch, mục "Nơi đăng"), upload và đăng công khai
@@ -127,7 +146,7 @@ function waEditDang(ctx) {
   saveProd.input.addEventListener("change", () => sec.refresh());
   on.input.addEventListener("change", () => sec.refresh());
   ai.input.addEventListener("change", () => sec.refresh());
-  sec.body.append(on.el, waGate(on, list, aiBox, note));
+  sec.body.append(on.el, waGate(on, aiBox, list, note));      // công tắc nhãn AI đứng TRÊN danh sách nơi đăng (danh sách dài làm nó bị sót khi nằm dưới)
   const out = () => (on.input.checked && saveProd.input.checked ? chosen() : []);
   return { dangOn: on, dangPicks: out, dangAi: ai, sec };
 }

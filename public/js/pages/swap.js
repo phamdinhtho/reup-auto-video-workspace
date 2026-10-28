@@ -6,9 +6,10 @@ const swProgress = createProgress($("sw-pbar"));          // thanh ngay trên da
 for (const r of document.querySelectorAll('input[name="wf-mode"]')) {
   r.addEventListener("change", () => {
     if (ed.inFlow) { wfUnmountEditor(); edPanelEl.style.display = "none"; document.body.classList.remove("editor-mode"); }
-    const swap = document.querySelector('input[name="wf-mode"]:checked').value === "swap";
-    $("wf-reup").hidden = swap;
-    $("wf-swap").hidden = !swap;
+    const mode = document.querySelector('input[name="wf-mode"]:checked').value;
+    $("wf-reup").hidden = mode !== "reup";
+    $("wf-swap").hidden = mode !== "swap";
+    $("wf-direct").hidden = mode !== "direct";
   });
 }
 
