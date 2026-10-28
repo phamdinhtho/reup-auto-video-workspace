@@ -228,7 +228,9 @@ def _bilibili_via_browser(url: str):
     return None
 
 
-def _bilibili_json(ydl, url: str, cookie: str = "") -> dict:
+def _bilibili_json(ydl, url: str, cookie: str = "", chap_nhan: tuple = (0,)) -> dict:
+    """Gọi một API Bilibili, trả `data`. `chap_nhan`: các mã `code` coi là thành công (endpoint `nav` trả -101 khi chưa
+    đăng nhập nhưng vẫn kèm khoá ký wbi)."""
     _bili_ensure_loaded()
     wait = _bili_state["blocked_until"] - time.time()
     if wait > 0:
@@ -252,7 +254,7 @@ def _bilibili_json(ydl, url: str, cookie: str = "") -> dict:
             _bili_state["block_count"] = 0
             return viaed
         raise _bilibili_block() from err
-    if data.get("code") != 0:
+    if data.get("code") not in chap_nhan:
         raise RuntimeError(data.get("message") or "Bilibili trả lỗi")
     if _bili_state["block_count"]:
         _bili_state["block_count"] = 0            # gọi được trở lại: lần chặn sau tính từ đầu

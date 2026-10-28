@@ -59,6 +59,6 @@ Thay vì chạy OCR tại máy (nặng với phần cứng cũ), lấy các khun
 
 - **Danh sách video của kênh Douyin:** yt-dlp không có extractor trang cá nhân Douyin, có thể phải tự xử lý chữ ký yêu cầu của Douyin; rủi ro cao, cần thử nghiệm trước.
 - **Nhạc nền và trộn tiếng gốc** cho Quy trình 2 (ghép tiếng vào video khác) và khung lồng tiếng ở trang Tải video (hiện chỉ có ở Quy trình 1; backend `dub._mix_bed` dùng lại được).
-- **Kênh Bilibili:** chỉ lấy được 30 video mới nhất (Bilibili từ chối phân trang), gọi dồn sẽ bị chặn tạm vài chục phút.
+- **Crawl và Lịch cho kênh Bilibili:** vẫn chỉ lấy 30 video mới nhất (`recArchivesByKeywords`). Danh sách ở trang Kênh đã lưu đã đi hết kênh nhờ API có ký wbi (`video_kenh_bilibili.trang_video`, đã đo 28/10/2026); nối crawl vào cùng hàm đó (và cho crawl theo thứ tự lượt xem/năm) là bước tiếp theo nếu cần, nhớ giữ giãn cách vì gọi dồn vẫn có thể bị chặn tạm vài chục phút.
 - **Kuaishou:** đã whitelist nhưng yt-dlp không có extractor nên chưa phân tích được.
 - **Watermark chữ** chỉ áp ở xuất mp4 từ trình chỉnh sửa, quy trình lồng tiếng tự động chưa tự gắn.

@@ -1,5 +1,6 @@
 """Lưu kênh/tác giả vào file JSON cục bộ và lấy danh sách video của kênh."""
 
+from datetime import datetime, timezone
 import os
 from pathlib import Path
 import re
@@ -27,7 +28,13 @@ PROFILES_FILE = Path(
 PROFILES_MAX = 200
 
 PROFILE_VIDEOS_MAX = 24
-PROFILE_OFFSET_MAX = 480   # trần vị trí bắt đầu khi "Xem thêm" (mỗi lô tối đa PROFILE_VIDEOS_MAX)
+PROFILE_OFFSET_MAX = 5000   # trần con trỏ khi "Xem thêm" (mỗi lô tối đa PROFILE_VIDEOS_MAX); chỉ để chặn giá trị vô lý
+
+# Cách sắp xếp danh sách video của kênh: mới nhất, nhiều lượt xem, nhiều lượt lưu (chỉ Bilibili)
+PROFILE_SORTS = ("new", "popular", "saved")
+YEAR_SCAN_ROUNDS = 4       # số lần lấy danh sách thô tối đa trong MỘT yêu cầu khi đang lọc theo năm (giao diện gọi tiếp)
+YEAR_SCAN_CHUNK = 30       # số video thô mỗi lần lấy khi lọc theo năm
+YEAR_OLDER_STOP = 5        # thứ tự mới → cũ: gặp liền ngần này video cũ hơn năm cần tìm thì coi như đã qua (video ghim có thể lệch ngày)
 
 PROFILE_LIST_UNSUPPORTED = {
     "Douyin": "Douyin chưa hỗ trợ xem video của kênh: yt-dlp không có extractor trang cá nhân Douyin.",
@@ -43,6 +50,11 @@ _profiles_lock = threading.Lock()
 _tiktok_sec_uids: dict = {}
 _SEC_UID_RE = re.compile(r"^[\w.-]{20,200}$")
 _LIST_ATTEMPTS = 3   # số lần thử cho TikTok khi trang hồ sơ không lấy được
+
+# YouTube không có tham số sắp xếp theo lượt xem cho yt-dlp, nhưng mỗi kênh có sẵn playlist "Phổ biến" `UULP` + mã kênh
+# bỏ hai chữ `UC` (đã đo 28/10/2026: xếp lượt xem giảm dần). Nhớ mã kênh theo link để khỏi hỏi lại.
+_youtube_channel_ids: dict = {}
+_CHANNEL_ID_RE = re.compile(r"^UC[\w-]{22}$")
 
 
 def _load_profiles() -> list:
@@ -222,6 +234,7 @@ def _list_bilibili_videos(profile: dict, limit: int, offset: int) -> list:
             "thumbnail": ("https://" + pic[len("http://"):]) if pic.startswith("http://") else (pic or None),
             "duration": a.get("duration") if isinstance(a.get("duration"), int) else None,
             "view_count": (a.get("stat") or {}).get("view"),
+            "published": a.get("pubdate") if isinstance(a.get("pubdate"), int) else None,
             "channel": profile["name"],
             "channel_url": profile["url"],
             "url": f"https://www.bilibili.com/video/{bvid}",
@@ -230,11 +243,41 @@ def _list_bilibili_videos(profile: dict, limit: int, offset: int) -> list:
     return items
 
 
-def list_profile_videos(profile: dict, limit: int, offset: int = 0) -> list:
+def _published(e: dict) -> int | None:
+    """Thời điểm đăng (epoch) của một mục yt-dlp nếu nền tảng cho biết; YouTube không cho ở danh sách phẳng."""
+    ts = e.get("timestamp")
+    if isinstance(ts, (int, float)) and not isinstance(ts, bool):
+        return int(ts)
+    day = str(e.get("upload_date") or "")
+    if re.fullmatch(r"\d{8}", day):
+        try:
+            return int(datetime.strptime(day, "%Y%m%d").replace(tzinfo=timezone.utc).timestamp())
+        except ValueError:
+            return None
+    return None
+
+
+def _youtube_popular_target(url: str, opts: dict) -> str:
+    """Link playlist "Phổ biến" của kênh YouTube. Link `/channel/UC...` có sẵn mã; link `@tên` thì hỏi yt-dlp một lần."""
+    cid = _youtube_channel_ids.get(url)
+    if not cid:
+        found = re.search(r"/channel/(UC[\w-]{22})(?:/|$)", url)
+        cid = found.group(1) if found else ""
+    if not cid:
+        with yt_dlp.YoutubeDL({**opts, "playlist_items": "1"}) as ydl:
+            cid = str((ydl.extract_info(url + "/videos", download=False) or {}).get("channel_id") or "")
+    if not _CHANNEL_ID_RE.match(cid):
+        raise RuntimeError("Không xác định được mã kênh YouTube")
+    _youtube_channel_ids[url] = cid
+    return "https://www.youtube.com/playlist?list=UULP" + cid[2:]
+
+
+def _list_ytdlp(profile: dict, limit: int, offset: int, popular: bool = False) -> tuple:
+    """Video của kênh YouTube/TikTok bằng yt-dlp. Trả `(items, đúng_cách_xếp)`: mặc định mới nhất trước; `popular` thì
+    dùng playlist "Phổ biến" của YouTube. `đúng_cách_xếp` là False khi xin `popular` mà không làm được (TikTok không
+    có thứ tự theo lượt xem; kênh YouTube không có playlist Phổ biến): khi đó danh sách vẫn là mới nhất trước."""
     platform = profile["platform"]
     url = profile["url"]
-    if platform == "Bilibili":
-        return _list_bilibili_videos(profile, limit, offset)
     opts = {
         "quiet": True,
         "skip_download": True,
@@ -247,13 +290,23 @@ def list_profile_videos(profile: dict, limit: int, offset: int = 0) -> list:
     sec_uid = _tiktok_sec_uids.get(url) if platform == "TikTok" else None
     if sec_uid:
         target = "tiktokuser:" + sec_uid
-    attempts = _LIST_ATTEMPTS if platform == "TikTok" else 1
+    popular_target = None
+    if popular and platform == "YouTube":
+        try:
+            popular_target = target = _youtube_popular_target(url, opts)
+        except Exception:
+            pass                       # không dựng được thì rơi về mới nhất
+    ordered = not popular or popular_target is not None
+    attempts = _LIST_ATTEMPTS if platform == "TikTok" else (2 if popular_target else 1)
     for n in range(attempts):
         try:
             with yt_dlp.YoutubeDL(opts) as ydl:
                 info = ydl.extract_info(target, download=False)
             break
         except yt_dlp.utils.DownloadError:
+            if popular_target:         # playlist Phổ biến không dùng được (kênh nhỏ...): rơi về mới nhất
+                popular_target, target, ordered = None, url + "/videos", False
+                continue
             if sec_uid:   # ID đã nhớ không dùng được nữa: bỏ đi, thử lại bằng link kênh
                 _tiktok_sec_uids.pop(url, None)
                 sec_uid, target = None, url
@@ -285,8 +338,121 @@ def list_profile_videos(profile: dict, limit: int, offset: int = 0) -> list:
             "thumbnail": thumb,
             "duration": e.get("duration"),
             "view_count": e.get("view_count"),
+            "published": _published(e),
             "channel": profile["name"],
             "channel_url": url,
             "url": link,
         })
-    return items
+    return items, ordered
+
+
+def list_profile_videos(profile: dict, limit: int, offset: int = 0) -> list:
+    """Video MỚI NHẤT của kênh (crawl và Lịch dùng). Giao diện Kênh đã lưu dùng `browse_profile_videos`."""
+    if profile["platform"] == "Bilibili":
+        return _list_bilibili_videos(profile, limit, offset)
+    return _list_ytdlp(profile, limit, offset)[0]
+
+
+def _lay_bilibili(profile: dict, sort: str, ghi: dict):
+    """Hàm lấy video thô cho Bilibili: `lay(con_tro, n)` trả `([(video, con_tro_sau_no)], het)`. Con trỏ là
+    `trang * PAGE_SIZE + vị trí trong trang` (không phải số video đã có, vì API có thể bỏ bớt mục không phải video)."""
+    from backend.services.tai_ve.video_kenh_bilibili import PAGE_SIZE, trang_video   # nhập muộn như `_list_bilibili_videos`
+
+    mid = urlparse(profile["url"]).path.strip("/").split("/")[0]
+    if not mid.isdigit():
+        raise RuntimeError("Link kênh Bilibili không hợp lệ")
+
+    def lay(con_tro: int, n: int) -> tuple:
+        out = []
+        while len(out) < n:
+            so_trang, le = divmod(con_tro, PAGE_SIZE)
+            trang, cu = trang_video(mid, sort, so_trang + 1)
+            if cu:
+                ghi["stale"] = min(ghi["stale"] or cu, cu)
+            ghi["total"] = trang["total"]
+            muc = trang["items"]
+            # Không có tổng số thì chỉ biết hết khi gặp trang thiếu
+            het_trang = (so_trang + 1) * PAGE_SIZE >= trang["total"] if trang["total"] else len(muc) < PAGE_SIZE
+            if le >= len(muc):                       # trang này đã đọc hết (hoặc rỗng): sang trang kế
+                if het_trang or not muc:
+                    return out, True
+                con_tro = (so_trang + 1) * PAGE_SIZE
+                continue
+            for i in range(le, min(len(muc), le + n - len(out))):
+                con_tro = (so_trang + 1) * PAGE_SIZE if i == len(muc) - 1 else so_trang * PAGE_SIZE + i + 1
+                out.append(({**muc[i], "channel": profile["name"], "channel_url": profile["url"]}, con_tro))
+            if con_tro >= (so_trang + 1) * PAGE_SIZE and het_trang:
+                return out, True
+        return out, False
+
+    return lay
+
+
+def _lay_ytdlp(profile: dict, sort: str, ghi: dict):
+    """Hàm lấy video thô cho YouTube/TikTok: cùng dạng với `_lay_bilibili`, con trỏ là số video đã đi qua."""
+    def lay(con_tro: int, n: int) -> tuple:
+        items, ordered = _list_ytdlp(profile, n, con_tro, popular=sort == "popular")
+        ghi["xep_dung"] = ordered
+        return [(item, con_tro + i + 1) for i, item in enumerate(items)], len(items) < n
+
+    return lay
+
+
+def _nam(ts) -> int:
+    """Năm (giờ máy) của một thời điểm epoch; 0 nếu không có."""
+    try:
+        return datetime.fromtimestamp(ts).year
+    except (TypeError, ValueError, OverflowError, OSError):
+        return 0
+
+
+def browse_profile_videos(profile: dict, limit: int, offset: int = 0, sort: str = "new", year: int = 0) -> dict:
+    """Một lô video của kênh theo cách sắp xếp (`PROFILE_SORTS`) và năm đăng (0 = mọi năm). `offset` là CON TRỎ do lần
+    trước trả về (`next_offset`), không phải số video. Lọc theo năm thì quét tới `YEAR_SCAN_ROUNDS` lần lấy thô trong
+    một yêu cầu; chưa đủ `limit` mà còn video thì trả những gì có kèm `has_more` để giao diện gọi tiếp.
+
+    Trả `{items, next_offset, has_more, total, server_sort, can_year, stale_at}`: `server_sort` False khi nền tảng không
+    sắp xếp theo cách đó được (giao diện tự xếp các video đã tải); `can_year` False khi nền tảng không cho biết ngày đăng."""
+    platform = profile["platform"]
+    sort = sort if sort in PROFILE_SORTS else "new"
+    if sort == "saved" and platform != "Bilibili":
+        raise HTTPException(400, "Sắp xếp theo lượt lưu chỉ có ở Bilibili")
+    ghi = {"stale": None, "total": None, "xep_dung": True}
+    lay = _lay_bilibili(profile, sort, ghi) if platform == "Bilibili" else _lay_ytdlp(profile, sort, ghi)
+
+    items, con_tro, het = [], offset, False
+    co_ngay = platform == "Bilibili"
+    cu_lien = 0                                      # số video liền nhau cũ hơn năm cần tìm (thứ tự mới → cũ)
+    for _ in range(YEAR_SCAN_ROUNDS if year else 1):
+        chunk, het = lay(con_tro, YEAR_SCAN_CHUNK if year else limit)
+        if not chunk:
+            het = True
+        co_ngay = co_ngay or any(item.get("published") for item, _ in chunk)
+        if year and chunk and not co_ngay:
+            raise HTTPException(400, "Nền tảng này không cho biết ngày đăng video nên chưa lọc theo năm được")
+        for i, (item, sau) in enumerate(chunk):
+            con_tro = sau
+            if year:
+                y = _nam(item.get("published"))
+                cu_lien = cu_lien + 1 if sort == "new" and y and y < year else 0
+                if cu_lien >= YEAR_OLDER_STOP:
+                    het = True
+                    break
+                if y != year:
+                    continue
+            items.append(item)
+            if len(items) >= limit:
+                if i < len(chunk) - 1:
+                    het = False                      # còn video trong lô này chưa duyệt tới
+                break
+        if het or len(items) >= limit:
+            break
+    return {
+        "items": items,
+        "next_offset": con_tro,
+        "has_more": not het,
+        "total": ghi["total"],
+        "server_sort": ghi["xep_dung"],
+        "can_year": co_ngay,
+        "stale_at": ghi["stale"],
+    }

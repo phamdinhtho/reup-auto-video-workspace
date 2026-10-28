@@ -8,6 +8,19 @@ let savedHasMore = false;    // server báo còn video để "Xem thêm"
 const SAVED_PAGE = 18;       // số video mỗi lần tải (backend tối đa PROFILE_VIDEOS_MAX)
 let currentProfilePlatform = "";   // nền tảng của kênh đang mở trong tab "Kênh đã lưu"
 
+// "Xem thêm" không giới hạn: server trả `next_offset` là CON TRỎ vào danh sách của kênh (không phải số video đã có), gửi lại
+// nguyên giá trị đó. Sắp xếp và lọc năm do server làm trên cả kênh, nên đổi một trong hai là lấy lại từ đầu.
+let savedNext = 0;           // con trỏ cho lần "Xem thêm" kế tiếp
+let savedTotal = null;       // tổng số video của kênh nếu nền tảng cho biết (Bilibili)
+let savedServerSort = true;  // server đã xếp đúng cách đang chọn; false (TikTok) thì tự xếp các video đã tải
+let savedCanYear = false;    // nền tảng cho biết ngày đăng nên lọc theo năm được
+let savedStaleAt = null;     // Bilibili đang chặn: danh sách là bản nhớ lúc này (epoch giây)
+let savedLoading = false;
+let savedSeq = 0;            // số thứ tự lượt lấy danh sách; chỉ lượt mới nhất được ghi kết quả
+const SORT_KEY = "autoreup-saved-sort";
+const YEAR_ROUNDS = 6;       // lọc năm: số yêu cầu liên tiếp tối đa cho MỘT lần lấy (mỗi yêu cầu server quét ~120 video)
+const YEAR_FROM = 2009;      // năm xa nhất trong ô chọn năm
+
 function setSavedError(msg) {
   const el = $("p-error");
   el.textContent = msg;
@@ -319,14 +332,66 @@ function renderProfiles() {
   }
 }
 
+const selectedYear = () => Number($("p-year").value) || 0;
+
 function renderSaved() {
-  const items = $("p-sort").value === "popular"
+  // Server đã xếp trên cả kênh thì giữ nguyên thứ tự; chỉ khi nền tảng không xếp được mới tự xếp các video đã tải
+  const items = !savedServerSort && $("p-sort").value === "popular"
     ? [...savedItems].sort((a, b) => (b.view_count || 0) - (a.view_count || 0))
     : savedItems;
   renderGrid(savedView, items);   // Kênh đã lưu (YouTube, TikTok) giữ nguyên tiêu đề gốc, không dịch
+  const year = selectedYear();
+  savedView.empty.textContent = year ? `Chưa thấy video năm ${year}${savedHasMore ? " trong phần đã quét. Bấm Xem thêm để quét tiếp." : "."}` : "Kênh chưa có video nào.";
+  if (savedLoading) savedView.empty.style.display = "none";   // đang lấy: chưa nên báo "không có"
   $("p-more-wrap").style.display = savedHasMore ? "block" : "none";
+  updateSavedNote();
 }
-$("p-sort").addEventListener("change", renderSaved);
+
+// Dòng ghi chú dưới tiêu đề: đang hiện bao nhiêu video, cách xếp không làm được, bản nhớ cũ của Bilibili
+function updateSavedNote() {
+  const bits = [];
+  const year = selectedYear();
+  if (savedItems.length) bits.push(`Đang hiện ${savedItems.length}${savedTotal && !year ? "/" + savedTotal : ""} video${year ? " năm " + year : ""}`);
+  if (!savedServerSort && $("p-sort").value === "popular") bits.push("nền tảng này không xếp theo lượt xem cả kênh được, chỉ xếp các video đã tải");
+  if (savedStaleAt) {
+    bits.push(`Bilibili đang tạm chặn truy cập nên đây là danh sách đã lưu lúc ${new Date(savedStaleAt * 1000).toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" })}. Sẽ tự cập nhật khi Bilibili cho phép lại`);
+  }
+  const text = bits.join(" · ");
+  savedView.note.textContent = text ? text.charAt(0).toUpperCase() + text.slice(1) + "." : "";
+}
+
+// Ô sắp xếp và ô chọn năm theo nền tảng của kênh: "Nhiều lượt lưu" chỉ có ở Bilibili; lọc năm cần nền tảng cho biết ngày đăng
+function syncSavedControls(p) {
+  const bili = p.platform === "Bilibili";
+  const opt = $("p-sort").querySelector('option[value="saved"]');
+  opt.hidden = opt.disabled = !bili;
+  if ($("p-sort").value === "saved" && !bili) $("p-sort").value = "new";
+  const year = $("p-year");
+  year.disabled = !savedCanYear;
+  year.title = savedCanYear ? "" : `${p.platform} không cho biết ngày đăng của video ở danh sách kênh nên chưa lọc theo năm được`;
+}
+
+function fillYearOptions() {
+  const sel = $("p-year");
+  for (let y = new Date().getFullYear(); y >= YEAR_FROM; y--) {
+    const o = document.createElement("option");
+    o.value = String(y);
+    o.textContent = `Năm ${y}`;
+    sel.appendChild(o);
+  }
+}
+
+try {
+  const saved = localStorage.getItem(SORT_KEY);
+  if (["new", "popular", "saved"].includes(saved)) $("p-sort").value = saved;
+} catch {}
+fillYearOptions();
+
+$("p-sort").addEventListener("change", () => {
+  try { localStorage.setItem(SORT_KEY, $("p-sort").value); } catch {}
+  if (savedProfile) loadVideos(savedProfile, true);
+});
+$("p-year").addEventListener("change", () => { if (savedProfile) loadVideos(savedProfile, true); });
 
 // Vào trang là tự lấy danh sách video của một kênh, không cần bấm: kênh mở lần trước (nhớ trong trình duyệt) hoặc kênh đầu
 // danh sách. Không tự mở khung chi tiết. Chỉ một lần mỗi lần tải trang.
@@ -356,67 +421,88 @@ async function openProfile(p) {
   savedView.selectedUrls.clear();
   $("p-select-note").textContent = "";
   resumeCrawl(p);
-  savedHasMore = false;
-  $("p-more-wrap").style.display = "none";
-  const prog = mainProgress.start("Đang tải video của kênh...");
-  try {
-    const data = await fetchProfileVideos(p, 0);
-    if (savedProfile !== p) return prog.end();   // đã mở kênh khác trong lúc chờ
-    savedItems = data.items || [];
-    savedHasMore = !!data.has_more;
-    renderSaved();
-    showStaleNote(data.stale_at);
-    prog.end();
-  } catch (e) {
-    if (savedProfile !== p) return prog.end();
-    prog.fail();
-    savedView.note.textContent = "";
-    $("p-videos").style.display = "none";
-    currentProfilePlatform = "";
-    setTheme("");
-    setSavedError(e.message);
-  }
+  $("p-year").value = "0";           // năm chỉ có nghĩa trong một kênh; cách xếp thì giữ giữa các kênh
+  savedCanYear = false;              // chờ lô đầu cho biết nền tảng có ngày đăng không
+  syncSavedControls(p);
+  await loadVideos(p, true, true);
 }
 
-// Bilibili đang tạm chặn: danh sách là bản đã nhớ (server dùng lại thay vì báo lỗi), nói rõ để người dùng không tưởng là mới nhất
-function showStaleNote(staleAt) {
-  savedView.note.textContent = staleAt
-    ? `Bilibili đang tạm chặn truy cập nên đây là danh sách đã lưu lúc ${new Date(staleAt * 1000).toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" })}. Sẽ tự cập nhật khi Bilibili cho phép lại.`
-    : "";
-}
-
-async function fetchProfileVideos(p, offset) {
-  const res = await fetch(`/api/profiles/${encodeURIComponent(p.id)}/videos?limit=${SAVED_PAGE}&offset=${offset}`);
+async function fetchProfileVideos(p, cursor) {
+  const q = new URLSearchParams({ limit: SAVED_PAGE, offset: cursor, sort: $("p-sort").value });
+  if (selectedYear()) q.set("year", selectedYear());
+  const res = await fetch(`/api/profiles/${encodeURIComponent(p.id)}/videos?${q}`);
   let data = {};
   try { data = await res.json(); } catch {}
   if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Có lỗi xảy ra, vui lòng thử lại");
   return data;
 }
 
-// Nút "Xem thêm": lấy lô tiếp theo của kênh đang mở, nối vào lưới (bỏ video trùng id)
-$("p-more").addEventListener("click", async () => {
-  const p = savedProfile;
-  if (!p) return;
+// Lấy một lô video của kênh. reset = bắt đầu lại từ đầu (mở kênh, đổi cách xếp hoặc năm), không thì lấy tiếp từ `savedNext`
+// ("Xem thêm", nối vào lưới, bỏ video trùng id). Đang lọc năm mà chưa đủ một lô thì gọi tiếp (mỗi yêu cầu server chỉ quét một
+// đoạn của kênh) tới khi đủ, hết video hoặc hết YEAR_ROUNDS lượt; lô nào có thì hiện ngay.
+async function loadVideos(p, reset, opening = false) {
+  const seq = ++savedSeq;
+  const stale = () => savedProfile !== p || seq !== savedSeq;   // đã mở kênh khác hoặc đổi cách xếp/năm trong lúc chờ
   const btn = $("p-more");
+  if (reset) {
+    savedItems = [];
+    savedNext = 0;
+    savedHasMore = false;
+    savedTotal = null;
+    savedStaleAt = null;
+  }
+  savedLoading = true;
   btn.disabled = true;
   setBtnText(btn, "Đang tải...");
+  const prog = reset ? mainProgress.start(selectedYear() ? `Đang tìm video năm ${selectedYear()}...` : "Đang tải video của kênh...") : null;
+  if (reset) renderSaved();
+  let added = 0;
   try {
-    const data = await fetchProfileVideos(p, savedItems.length);
-    if (savedProfile !== p) return;
-    const have = new Set(savedItems.map((v) => v.id));
-    const fresh = (data.items || []).filter((v) => !have.has(v.id));
-    savedItems = savedItems.concat(fresh);
-    savedHasMore = !!data.has_more && fresh.length > 0;
+    for (let round = 0; round < (selectedYear() ? YEAR_ROUNDS : 1); round++) {
+      const data = await fetchProfileVideos(p, savedNext);
+      if (stale()) return prog && prog.end();
+      const have = new Set(savedItems.map((v) => v.id));
+      const fresh = (data.items || []).filter((v) => !have.has(v.id));
+      savedItems = savedItems.concat(fresh);
+      added += fresh.length;
+      savedNext = Number.isInteger(data.next_offset) ? data.next_offset : savedItems.length;
+      savedHasMore = !!data.has_more;
+      savedTotal = data.total;
+      savedServerSort = data.server_sort !== false;
+      savedStaleAt = data.stale_at;
+      savedCanYear = !!data.can_year;
+      syncSavedControls(p);
+      if (prog && selectedYear()) prog.set(`Đang tìm video năm ${selectedYear()}... đã thấy ${savedItems.length}`);
+      if (!selectedYear() || !savedHasMore || added >= SAVED_PAGE) break;
+      renderSaved();                 // chưa đủ một lô: hiện phần đã có rồi quét tiếp
+    }
+    savedLoading = false;
     renderSaved();
-    showStaleNote(data.stale_at);
-    if (!fresh.length) toast("Không còn video nào nữa");
+    if (prog) prog.end();
+    if (!reset && !added && !savedHasMore) toast("Không còn video nào nữa");
   } catch (e) {
-    toast(e.message);
+    if (stale()) return prog && prog.end();
+    if (prog) prog.fail();
+    if (opening) {                   // mở kênh mà không lấy được danh sách: giấu khung video, báo lỗi như trước
+      savedView.note.textContent = "";
+      $("p-videos").style.display = "none";
+      currentProfilePlatform = "";
+      setTheme("");
+      setSavedError(e.message);
+    } else {
+      toast(e.message);
+    }
   } finally {
-    btn.disabled = false;
-    setBtnText(btn, "Xem thêm");
+    if (!stale()) {
+      savedLoading = false;
+      btn.disabled = false;
+      setBtnText(btn, "Xem thêm");
+    }
   }
-});
+}
+
+// Nút "Xem thêm": lô kế tiếp của kênh đang mở, không giới hạn (tới khi hết video)
+$("p-more").addEventListener("click", () => { if (savedProfile) loadVideos(savedProfile, false); });
 
 async function deleteProfile(p) {
   if (!(await confirmDialog(`Xoá kênh "${p.name}" khỏi danh sách?\nVideo của kênh đã lưu trong Kho không bị ảnh hưởng.`, { title: "Xoá kênh?", ok: "Xoá kênh", danger: true }))) return;
@@ -714,6 +800,7 @@ const savedView = createView("p-grid", null, "p-note", "p-empty", false, () => c
 savedView.quickDownload = true;   // nút "Tải nhanh" (về trình duyệt) trên từng video
 savedView.library = true;         // nút "Lưu vào kho" (file thật trên máy chạy ClipNest)
 savedView.selectable = true;      // ô chọn nhiều video rồi "Lưu đã chọn vào kho"
+savedView.hideChannel = true;     // cả lưới là một kênh: thẻ không lặp tên kênh, nhường chỗ cho lượt xem và ngày đăng
 
 /* ----- Chọn nhiều video của kênh rồi lưu vào kho (POST /api/library/batch) ----- */
 let selectBusy = false;

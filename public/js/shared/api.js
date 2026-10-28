@@ -226,19 +226,22 @@ function srcLangText(item) {
 }
 
 /* ----- Kho: file video thật lưu trong thư mục trên máy chạy ClipNest ----- */
-// {link: mã mục trong kho} cho các link đã có file trong kho (lỗi hoặc kho tắt thì coi như chưa có)
+// {link: mã mục trong kho} cho các link đã có file trong kho (lỗi hoặc kho tắt thì coi như chưa có).
+// Server nhận tối đa 100 link mỗi lần (LibraryCheck.urls), nên danh sách dài ("Xem thêm" ở Kênh đã lưu không giới hạn) được chia lô.
+const LIBRARY_CHECK_CHUNK = 100;
 async function libraryCheck(urls) {
-  try {
-    const res = await fetch("/api/library/check", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ urls }),
-    });
-    if (!res.ok) return {};
-    return (await res.json()).found || {};
-  } catch {
-    return {};
+  const found = {};
+  for (let i = 0; i < urls.length; i += LIBRARY_CHECK_CHUNK) {
+    try {
+      const res = await fetch("/api/library/check", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ urls: urls.slice(i, i + LIBRARY_CHECK_CHUNK) }),
+      });
+      if (res.ok) Object.assign(found, (await res.json()).found || {});
+    } catch {}      // lô lỗi thì các link của lô đó coi như chưa có trong kho
   }
+  return found;
 }
 
 // Trang snapwc.com để lấy link tải xuống theo nền tảng (khoá viết thường: bilibili, youtube, facebook, tiktok)

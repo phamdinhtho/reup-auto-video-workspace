@@ -8,7 +8,7 @@ from fastapi.concurrency import run_in_threadpool
 from backend.mo_hinh import ProfileCreate
 from backend.services.ai.dich import translate_texts
 from backend.services.tai_ve.nen_tang import nhan_dien_nen_tang
-from backend.services.kho_video.kenh import PROFILES_MAX, PROFILE_LIST_UNSUPPORTED, PROFILE_OFFSET_MAX, PROFILE_VIDEOS_MAX, _load_profiles, _profiles_lock, _save_profiles, fetch_profile_info, list_profile_videos, normalize_profile_url, resolve_video_channel
+from backend.services.kho_video.kenh import PROFILES_MAX, PROFILE_LIST_UNSUPPORTED, PROFILE_OFFSET_MAX, PROFILE_VIDEOS_MAX, _load_profiles, _profiles_lock, _save_profiles, browse_profile_videos, fetch_profile_info, normalize_profile_url, resolve_video_channel
 from backend.services.he_thong.luu_tru import tao_ma_moi
 
 
@@ -161,7 +161,9 @@ async def api_profiles_delete(pid: str):
 async def api_profile_videos(
     pid: str,
     limit: int = Query(12, ge=1, le=PROFILE_VIDEOS_MAX),
-    offset: int = Query(0, ge=0, le=PROFILE_OFFSET_MAX),
+    offset: int = Query(0, ge=0, le=PROFILE_OFFSET_MAX),   # con trỏ: 0 hoặc `next_offset` của lần trước
+    sort: str = Query("new", pattern="^(new|popular|saved)$"),
+    year: int = Query(0, ge=0, le=2100),                   # 0 = mọi năm
 ):
     profile = next((p for p in _load_profiles() if p.get("id") == pid), None)
     if not profile:
@@ -171,10 +173,10 @@ async def api_profile_videos(
     if nhan_dien_nen_tang(profile.get("url", "")) != profile.get("platform"):   # file bị sửa tay
         raise HTTPException(400, "Profile không hợp lệ")
     try:
-        items = await run_in_threadpool(list_profile_videos, profile, limit, offset)
+        result = await run_in_threadpool(browse_profile_videos, profile, limit, offset, sort, year)
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(422, f"Không lấy được video của kênh: {e}")
-    # Đủ một lô nghĩa là có thể còn video; chưa tới trần thì giao diện hiện nút "Xem thêm"
-    stale_at = next((i["stale_at"] for i in items if i.get("stale_at")), None)   # Bilibili đang chặn: danh sách là bản nhớ cũ
-    return {"profile": profile, "items": items, "stale_at": stale_at,
-            "has_more": len(items) >= limit and offset + limit <= PROFILE_OFFSET_MAX}
+    # `has_more`, `next_offset` do service tính (con trỏ vào danh sách thô); `stale_at`: Bilibili đang chặn, danh sách là bản nhớ cũ
+    return {"profile": profile, **result}

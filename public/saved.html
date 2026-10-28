@@ -57,10 +57,16 @@
               <div id="p-videos">
                 <div class="history-head">
                   <h2 id="p-title"></h2>
-                  <select id="p-sort" aria-label="Sắp xếp video">
-                    <option value="new">Mới nhất</option>
-                    <option value="popular">Nhiều lượt xem</option>
-                  </select>
+                  <div class="pfilters">
+                    <select id="p-sort" aria-label="Sắp xếp video" autocomplete="off">
+                      <option value="new">Mới nhất</option>
+                      <option value="popular">Nhiều lượt xem</option>
+                      <option value="saved">Nhiều lượt lưu (Bilibili)</option>
+                    </select>
+                    <select id="p-year" aria-label="Lọc theo năm đăng" autocomplete="off" disabled>
+                      <option value="0">Mọi năm</option>
+                    </select>
+                  </div>
                 </div>
                 <div id="p-crawl-box">
                   <select id="p-crawl-n" aria-label="Số video cần lưu" autocomplete="off">

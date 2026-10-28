@@ -8,6 +8,11 @@ function formatViews(n) {
   return n + " lượt xem";
 }
 
+// Ngày đăng (epoch giây) dạng 07/09/2021; không có thì để trống (YouTube không cho ngày ở danh sách kênh)
+function formatPublished(ts) {
+  return ts ? new Date(ts * 1000).toLocaleDateString("vi-VN") : "";
+}
+
 
 // Mỗi lưới video (Khám phá, Kênh đã lưu) là một "view": phần tử + các dòng đang hiển thị
 function createView(gridId, checkId, noteId, emptyId, saveButtons, platform) {
@@ -162,7 +167,9 @@ function renderGrid(view, items) {
     t.textContent = v.title || "(Không có tiêu đề)";
     const m = document.createElement("div");
     m.className = "vm";
-    m.textContent = [v.channel, formatViews(v.view_count), v.extra].filter(Boolean).join(" · ");
+    // Lưới của MỘT kênh (hideChannel) không lặp tên kênh ở từng thẻ, nhường chỗ cho lượt xem và ngày đăng
+    m.textContent = [view.hideChannel ? "" : v.channel, formatViews(v.view_count), formatPublished(v.published), v.extra].filter(Boolean).join(" · ");
+    m.title = m.textContent;
     info.append(t, m);
 
     card.append(tb, info);

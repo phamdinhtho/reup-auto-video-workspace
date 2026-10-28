@@ -1793,6 +1793,13 @@ footer {
   word-break: break-word;
 }
 
+.pfilters {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 #p-more-wrap {
   display: none;
   margin-top: 20px;
