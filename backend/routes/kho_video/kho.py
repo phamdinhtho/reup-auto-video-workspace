@@ -9,8 +9,8 @@ from fastapi.responses import FileResponse
 
 from backend.cau_hinh import THU_MUC_GOC
 from backend.mo_hinh import (
-    LibraryBatch, LibraryCheck, LibraryCleanup, LibraryCleanupCompleted, LibraryCrawl, LibraryEstimate, LibraryJoin, LibraryMeta, LibraryOcr, LibraryProcess, LibraryParams, LibrarySave,
-    LibrarySplit, LibrarySrcLang, LibraryTranscript, WorkflowOptions,
+    LibraryBatch, LibraryCheck, LibraryCleanup, LibraryCleanupCompleted, LibraryCrawl, LibraryEstimate, LibraryJoin, LibraryMeta, LibraryNewCover, LibraryOcr, LibraryProcess,
+    LibraryParams, LibrarySave, LibrarySplit, LibrarySrcLang, LibraryTranscript, WorkflowOptions,
 )
 from backend.services.kho_video import don_kho
 from backend.services.he_thong import uoc_tinh
@@ -20,7 +20,7 @@ from backend.services.kho_video import luu_vao_kho as save
 from backend.services.dung_video import cong_cu_media
 from backend.services.phu_de import phu_de_meta
 from backend.services.phu_de import doc_chu
-from backend.services.dung_video import quy_trinh_chuan, xem_ket_qua_buoc
+from backend.services.dung_video import anh_bia_moi, quy_trinh_chuan, xem_ket_qua_buoc
 from backend.services.ai import anh_bia_viet
 from backend.services.tu_dong_hoa import quy_trinh
 from backend.services.kho_video import ban_xem_h264 as ban_xem
@@ -251,6 +251,22 @@ async def api_library_thumb_localize(item_id: str):
         raise HTTPException(e.status, str(e))
     quy_trinh.mark_cover(item_id)                # công đoạn "Ảnh bìa" hiện là xong ở dải công đoạn
     return result
+
+
+@router.post("/api/library/{item_id}/thumb/new")
+async def api_library_thumb_new(item_id: str, body: LibraryNewCover):
+    """Tạo ảnh bìa MỚI bằng tay (cùng bước với quy trình giữ video gốc): một khung hình khác ảnh bìa gốc của video + tên của mục in lên,
+    làm tại máy; `ai` thì Gemini làm sạch khung hình trước. Lưu cạnh video thành `.vi.jpg` (thay ảnh bìa tiếng Việt đang có); bộ đăng dùng ảnh này làm
+    thumbnail khi đăng (YouTube, Facebook Page)."""
+    lib.require_library()
+    if not lib.get_item(item_id):
+        raise HTTPException(404, "Không tìm thấy mục trong kho")
+    try:
+        info = await run_in_threadpool(quy_trinh.tao_anh_bia_moi, item_id, body.ai)
+    except anh_bia_moi.LoiAnhBia as e:
+        raise HTTPException(422, str(e))
+    quy_trinh.mark_cover(item_id)
+    return {"ok": True, "giay": round(info["giay"]), "khac": info.get("khac"), "ai": bool(info.get("ai")), "note": info.get("ghi_chu") or ""}
 
 
 @router.post("/api/library/{item_id}/thumb/check")

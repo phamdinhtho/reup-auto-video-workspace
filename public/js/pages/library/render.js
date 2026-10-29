@@ -303,7 +303,7 @@ function buildCard(i) {
         () => toggleCompleted(i, true));
     }
   }
-  if (i.has_thumb) addItem("ui-wand", i.has_thumb_vi ? "Ảnh bìa Việt ✓" : "Ảnh bìa Việt", "Thay chữ Trung lớn trên ảnh bìa bằng tiếng Việt", () => openThumbVi(i));   // thumbvi.js
+  if (i.has_thumb) addItem("ui-wand", i.has_thumb_vi ? "Ảnh bìa Việt ✓" : "Ảnh bìa Việt", "Xem, tạo ảnh bìa mới (khung hình khác + tên) hoặc thay chữ Trung trên ảnh bìa bằng tiếng Việt", () => openThumbVi(i));   // thumbvi.js
   addItem("ui-trash", "Xoá", "Xoá video này khỏi kho", () => deleteItem(i), true);
   menu.append(mSum, mList);
   act.appendChild(menu);

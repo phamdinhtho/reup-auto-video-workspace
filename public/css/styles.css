@@ -6826,6 +6826,10 @@ dialog {
   text-align: center;
 }
 
+.lt-ai {
+  margin: 4px 0 10px;
+}
+
 @media (max-width: 560px) {
   .lt-pair {
     grid-template-columns: 1fr;

@@ -9,6 +9,7 @@ function ltRender() {
   $("lt-check").hidden = !(lt.pending || (lt.busy && lt.hang));
   $("lt-check").disabled = lt.checking;
   $("lt-make").disabled = lt.busy || lt.checking;
+  $("lt-new").disabled = lt.busy || lt.checking;
   setBtnText($("lt-check"), lt.checking ? "Đang kiểm tra..." : "Kiểm tra kết quả");
   $("lt-orig").src = `/api/library/${i.id}/thumb`;
   const has = !!i.has_thumb_vi;
@@ -24,7 +25,7 @@ function ltRender() {
     dl.setAttribute("download", `${slugify(i.title || "") || "anh-bia"}-vi.jpg`);
   }
   $("lt-delete").hidden = !has;
-  setBtnText($("lt-make"), has ? "Làm lại" : "Tạo ảnh bìa tiếng Việt");
+  setBtnText($("lt-make"), has ? "Làm lại bản tiếng Việt" : "Tạo ảnh bìa tiếng Việt");
 }
 
 function openThumbVi(i) {
@@ -83,6 +84,37 @@ async function ltMake() {
   }
 }
 
+// Ảnh bìa MỚI: khung hình khác ảnh gốc + tên in lên (làm tại máy, tuỳ chọn nhờ Gemini làm sạch khung hình). Cùng bước với quy trình giữ video gốc.
+async function ltNew() {
+  const i = lt.item;
+  if (!i || lt.busy) return;
+  const ai = $("lt-new-ai").checked;
+  const btn = $("lt-new");
+  lt.busy = true;
+  ltRender();
+  setBtnText(btn, "Đang tạo ảnh bìa mới...");
+  $("lt-list").textContent = "";
+  $("lt-note").textContent = ai ? "Đang chọn khung hình rồi nhờ Gemini làm sạch (khoảng 20 đến 60 giây)..." : "Đang chọn khung hình và in tên (vài giây)...";
+  try {
+    const res = await fetch(`/api/library/${encodeURIComponent(i.id)}/thumb/new`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ai }),
+    });
+    const d = await jsonOrEmpty(res);
+    if (!res.ok) throw new Error(typeof d.detail === "string" ? d.detail : "Không tạo được ảnh bìa mới");
+    i.has_thumb_vi = true;
+    $("lt-note").textContent = `Đã tạo ảnh bìa mới: khung hình ở giây ${d.giay}` +
+      (typeof d.khac === "number" ? `, khác ảnh gốc ${Math.round(d.khac * 100)}%` : "") +
+      (d.ai ? ", Gemini đã làm sạch khung hình" : "") + "." + (d.note ? ` Lưu ý: ${d.note}.` : "") + " Xem lại rồi tải về.";
+    loadLibrary();
+  } catch (e) {
+    $("lt-note").textContent = e.message;
+  } finally {
+    lt.busy = false;
+    setBtnText(btn, "Tạo ảnh bìa mới (khung hình khác + tên)");
+    ltRender();
+  }
+}
+
 async function ltCheck() {
   const i = lt.item;
   if (!i || lt.checking) return;
@@ -126,6 +158,7 @@ async function ltDelete() {
   }
 }
 
+$("lt-new").addEventListener("click", ltNew);
 $("lt-make").addEventListener("click", ltMake);
 $("lt-check").addEventListener("click", ltCheck);
 $("lt-delete").addEventListener("click", ltDelete);

@@ -734,6 +734,35 @@ def _rewrite_meta(item: dict, opts: WorkflowOptions, st: dict) -> tuple:
     return new_title, new_desc, tags or None
 
 
+def tao_anh_bia_moi(muc_id: str, ai: bool = False, tieu_de: str | None = None, nguon_id: str | None = None) -> dict:
+    """Tạo ảnh bìa MỚI (khung hình khác ảnh gốc + tên in lên, `anh_bia_moi.tao`) cho mục Kho `muc_id` rồi lưu cạnh file thành `<tên>.vi.jpg`
+    (ô `thumb_vi_rel`, thay ảnh bìa tiếng Việt đang có). Dùng chung cho quy trình (`_make_new_cover`) và nút "Tạo ảnh bìa mới" ở Kho.
+    `nguon_id`: mục để lấy ảnh bìa GỐC làm mốc "khác ảnh cũ" (mặc định: video nguồn của thành phẩm, mục thường thì chính nó). `tieu_de` mặc định là tên mục.
+    `ai`: Gemini làm sạch khung hình (bỏ logo, chữ, tên kênh gốc) TRƯỚC khi máy in tên; Gemini chưa bật hoặc lỗi thì làm tại máy và `ghi_chu` nói lý do.
+    Trả {giay, khac, net, dung_luong, ai, ai_loi, ghi_chu}; ném `anh_bia_moi.LoiAnhBia` (hoặc HTTPException của Kho) khi không làm được."""
+    prod = lib.get_item(muc_id)
+    if not prod:
+        raise anh_bia_moi.LoiAnhBia("Không tìm thấy mục trong Kho.")
+    if nguon_id is None and isinstance(prod.get("product"), dict):
+        nguon_id = prod["product"].get("source_id")
+    src = lib.get_item(nguon_id) if nguon_id else prod
+    ai_fn, ghi_chu = None, None
+    if ai:                                                       # công tắc "dùng AI": cần Gemini đã đăng nhập và bật ở trang AI dịch
+        if gemini_web.enabled():
+            def ai_fn(khung: Path, dst: Path) -> None:
+                gemini_web.generate_cover(khung, dst, prompt=anh_bia_moi.PROMPT_AI, key=muc_id)
+        else:
+            ghi_chu = "AI chưa bật (Gemini ở trang AI dịch) nên ảnh làm tại máy"
+    video = Path(lib.source_path(muc_id)[0])
+    goc = lib._thumb_path(src) if src else None
+    dich = video.with_name(video.stem + ".vi.jpg")
+    info = anh_bia_moi.tao(video, prod.get("duration"), tieu_de if tieu_de is not None else (prod.get("title") or ""), goc, dich, ai=ai_fn)
+    lib.set_thumb_vi(muc_id, dich.relative_to(lib.LIBRARY_DIR).as_posix())
+    if info.get("ai_loi"):
+        ghi_chu = f"AI lỗi ({info['ai_loi']}) nên ảnh làm tại máy"
+    return {**info, "ghi_chu": ghi_chu}
+
+
 def _make_new_cover(product_id: str, source_id: str, title: str, opts: WorkflowOptions, st: dict) -> None:
     """Ảnh bìa MỚI của thành phẩm (chế độ giữ video gốc): một khung hình khác ảnh bìa gốc của video nguồn, in tên thành phẩm lên
     (`anh_bia_moi.tao`, làm tại máy). Công tắc `cover_ai`: Gemini làm sạch khung hình (bỏ logo, chữ, tên kênh gốc) TRƯỚC khi máy in tên; Gemini chưa bật
@@ -742,27 +771,13 @@ def _make_new_cover(product_id: str, source_id: str, title: str, opts: WorkflowO
     Lỗi chỉ ghi chú: thành phẩm vẫn được đăng với ảnh bìa mặc định của nền tảng."""
     if not opts.new_cover:
         return
-    ai, ghi_chu = None, None
-    if opts.cover_ai:                                            # công tắc "dùng AI": Gemini làm sạch khung hình (cần đã đăng nhập và bật ở trang AI dịch)
-        if gemini_web.enabled():
-            def ai(src: Path, dst: Path) -> None:
-                gemini_web.generate_cover(src, dst, prompt=anh_bia_moi.PROMPT_AI, key=product_id)
-        else:
-            ghi_chu = "AI chưa bật (Gemini ở trang AI dịch) nên ảnh làm tại máy"
-    st.update(cover="running", stage="Đang tạo ảnh bìa mới" + (" bằng AI (khoảng 1 phút)..." if ai else "..."))
+    st.update(cover="running", stage="Đang tạo ảnh bìa mới" + (" bằng AI (khoảng 1 phút)..." if opts.cover_ai and gemini_web.enabled() else "..."))
     try:
-        prod, src = lib.get_item(product_id), lib.get_item(source_id)
-        video = Path(lib.source_path(product_id)[0])
-        goc = lib._thumb_path(src) if src else None
-        dich = video.with_name(video.stem + ".vi.jpg")
-        info = anh_bia_moi.tao(video, (prod or {}).get("duration"), title, goc, dich, ai=ai)
-        lib.set_thumb_vi(product_id, dich.relative_to(lib.LIBRARY_DIR).as_posix())
-        if info.get("ai_loi"):
-            ghi_chu = f"AI lỗi ({info['ai_loi']}) nên ảnh làm tại máy"
+        info = tao_anh_bia_moi(product_id, ai=opts.cover_ai, tieu_de=title, nguon_id=source_id)
         st.update(cover="done", cover_info=f"khung hình ở giây {round(info['giay'])}" + (f", khác ảnh gốc {round(info['khac'] * 100)}%" if info.get("khac") is not None else "")
                   + (", AI làm sạch khung hình" if info.get("ai") else ""))
-        if ghi_chu:
-            st["cover_note"] = ghi_chu
+        if info.get("ghi_chu"):
+            st["cover_note"] = info["ghi_chu"]
     except Exception as e:
         st.update(cover="error", cover_error=_error_text(e)[:200] or "Không tạo được ảnh bìa mới")
 

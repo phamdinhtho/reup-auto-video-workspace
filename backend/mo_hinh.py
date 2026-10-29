@@ -450,6 +450,11 @@ class LibraryTranscript(BaseModel):
     hard_lang: str | None = Field(None, pattern=r"^[A-Za-z]{2,3}(-[A-Za-z]{2,4})?$")   # ngôn ngữ chữ trên hình nếu form đã chọn
 
 
+class LibraryNewCover(BaseModel):
+    """Nút "Tạo ảnh bìa mới" ở Kho (khung hình khác ảnh gốc + tên in lên). `ai`: nhờ Gemini làm sạch khung hình trước (chưa bật thì làm tại máy)."""
+    ai: bool = False
+
+
 class LibrarySrcLang(BaseModel):
     """Đặt ngôn ngữ nói của video trong Kho (rỗng = quay về mặc định theo nền tảng)."""
     src_lang: str | None = Field(None, pattern=r"^[A-Za-z]{2,3}(-[A-Za-z]{2,4})?$")
