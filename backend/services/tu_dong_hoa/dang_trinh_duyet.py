@@ -390,12 +390,30 @@ class _CuaSo:
             time.sleep(0.15)
 
     def dien_o_trong(self, chu: str) -> bool:
-        """Điền `chu` vào ô soạn văn bản còn trống đầu tiên (hộp thoại đang mở nếu có, không thì cả trang chỉ ở Business Suite: tránh điền
-        nhầm vào ô bình luận của bài viết phía sau hộp thoại). Trả False nếu chưa thấy ô nào."""
-        ok = self.js("(()=>{const vis=e=>!!(e.offsetParent||e.getClientRects().length);const S='[contenteditable=true][role=textbox]';"
-                     "const d=document.querySelector('[role=dialog]');let root=(d&&d.querySelector(S))?d:(location.hostname.startsWith('business.')?document:null);"
-                     "if(!root)return false;const e=[...root.querySelectorAll(S)].filter(vis).find(x=>!(x.innerText||'').trim());if(!e)return false;"
-                     "e.scrollIntoView({block:'center'});e.focus();document.execCommand('selectAll');return true;})()")
+        """Điền `chu` vào ô soạn văn bản còn trống đầu tiên (hộp thoại đang mở nếu có, không thì cả trang chỉ ở Business Suite hoặc trang Reels).
+        Tránh điền nhầm vào ô bình luận của bài viết phía sau hộp thoại. Trả False nếu chưa thấy ô nào."""
+        ok = self.js("""(() => {
+            const vis = e => !!(e.offsetParent || e.getClientRects().length);
+            const clean = s => (s || '').replace(/[\s\u200b\ufeff]/g, '');
+            const S = '[contenteditable=true], [role=textbox], textarea';
+            const d = document.querySelector('[role=dialog]');
+            let root = (d && d.querySelector(S)) ? d : ((location.hostname.startsWith('business.') || location.pathname.includes('reel')) ? document : null);
+            if (!root) return false;
+            const all = [...root.querySelectorAll(S)].filter(vis);
+            // Ưu tiên 1: ô có aria-label hoặc placeholder chứa từ khoá mô tả / caption
+            const re = /(mô tả|chú thích|describe|caption|nhập|viết)/i;
+            let target = all.find(e => re.test(e.getAttribute('aria-label') || e.getAttribute('placeholder') || e.getAttribute('data-placeholder') || ''));
+            // Ưu tiên 2: ô trống đầu tiên (hoặc chỉ có khoảng trắng / ký tự ẩn)
+            if (!target) {
+                target = all.find(e => !clean(e.innerText || e.value));
+            }
+            if (!target) return false;
+            target.scrollIntoView({block: 'center'});
+            target.focus();
+            if (target.click) target.click();
+            if (target.select) { target.select(); } else { document.execCommand('selectAll'); }
+            return true;
+        })()""")
         if not ok:
             return False
         self.cdp.call("Input.insertText", {"text": chu}, session=self.sid)
@@ -1257,7 +1275,12 @@ def _chay_viec(job: dict) -> None:
     except (DangLoi, chat_web.WebChatError) as e:
         loi = str(e)[:300]
     except Exception as e:
-        loi = f"Lỗi khi đăng ({type(e).__name__}): {str(e)[:200]}"
+        ten_loi = type(e).__name__
+        if "ConnectionClosed" in ten_loi:
+            buoc_hien_tai = v.get("buoc") or "chưa rõ"
+            loi = f"Trình duyệt bị đóng giữa chừng (mất kết nối ở bước: {buoc_hien_tai}). Hãy bấm 'Đăng lại' và giữ cửa sổ trình duyệt."
+        else:
+            loi = f"Lỗi khi đăng ({ten_loi}): {str(e)[:200]}"
     finally:
         if canh is not None:
             canh.cancel()
