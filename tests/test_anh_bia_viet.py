@@ -76,14 +76,27 @@ class WorkflowThumbViTest(unittest.TestCase):
 
     def test_failure_is_only_a_note(self):
         st = {}
-        err = anh_bia_viet.LoiAnhBiaViet(422, "Không thấy chữ Trung đủ lớn")
+        err = anh_bia_viet.LoiAnhBiaViet(502, "Dịch chữ trên ảnh bị lỗi")
         with mock.patch.object(quy_trinh.lib, "get_item", return_value={"thumb_rel": "x.jpg"}), \
                 mock.patch.object(quy_trinh.lib, "_thumb_vi_path", return_value=None), \
                 mock.patch.object(quy_trinh.anh_bia_viet, "viet_hoa_muc", side_effect=err):
             quy_trinh._make_thumb_vi("a", _opts(), st)   # không được ném lỗi ra ngoài
         self.assertEqual(st["thumb_vi"], "error")
         self.assertIn("Ảnh bìa tiếng Việt", st["note"])
-        self.assertIn("Không thấy chữ Trung", st["note"])
+        self.assertIn("Dịch chữ trên ảnh bị lỗi", st["note"])
+
+    def test_nothing_to_replace_is_a_skip_not_a_failure(self):
+        """Ảnh bìa không có chữ Trung đủ lớn (video tiếng Việt...) là chuyện bình thường: không ghi công đoạn lỗi."""
+        st = {}
+        err = anh_bia_viet.LoiAnhBiaViet(422, "Không thấy chữ Trung đủ lớn")
+        with mock.patch.object(quy_trinh.lib, "get_item", return_value={"thumb_rel": "x.jpg"}), \
+                mock.patch.object(quy_trinh.lib, "_thumb_vi_path", return_value=None), \
+                mock.patch.object(quy_trinh.anh_bia_viet, "viet_hoa_muc", side_effect=err), \
+                mock.patch.object(quy_trinh, "_mark") as mark:
+            quy_trinh._make_thumb_vi("a", _opts(), st)
+        self.assertEqual(st["thumb_vi"], "skip")
+        self.assertIn("giữ ảnh bìa gốc", st["note"])
+        self.assertEqual(mark.call_args.args[2:4], ("success", ("cover",)))
 
     def test_source_without_cover_is_noted(self):
         st = {}

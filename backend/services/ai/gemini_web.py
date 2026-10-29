@@ -57,7 +57,8 @@ GENERATE_TIMEOUT = 240     # giây chờ Gemini tạo ảnh
 QUEUE_TIMEOUT = 900        # giây chờ tới lượt (mỗi lúc một cửa sổ)
 POLL = 1.0
 SETTLE = 2.0               # giây ảnh đã hiện và đứng yên mới coi là xong
-TEXT_ONLY_AFTER = 25       # giây câu trả lời chỉ có chữ, đứng yên: Gemini từ chối/hỏi lại thay vì tạo ảnh
+TEXT_ONLY_AFTER = 25       # giây câu trả lời chỉ có chữ, đứng yên: Gemini từ chối/hỏi lại thay vì tạo ảnh (không tính chữ chờ, xem CHO_TAO_ANH)
+CHO_TAO_ANH = ("creating your image", "đang tạo hình ảnh", "đang tạo ảnh")   # chữ Gemini hiện TRƯỚC khi ảnh ra, không phải từ chối: cứ chờ tới GENERATE_TIMEOUT
 RESEND_AFTER = 6           # giây sau khi gõ Enter mà chưa thấy tin gửi đi thì bấm nút Gửi
 CHECK_WAIT = 25            # giây chờ câu trả lời của cuộc trò chuyện cũ hiện đủ khi kiểm tra kết quả
 CHECK_TEXT_SETTLE = 6      # giây câu trả lời chỉ có chữ, đứng yên: coi như Gemini chưa ra ảnh
@@ -542,6 +543,14 @@ def _save_jpeg(data: bytes, dst: Path) -> None:
 
 # ---------------------------------------------------------------- một lượt tạo ảnh
 
+def _dang_tao_anh(text: str) -> bool:
+    """Câu trả lời chỉ là chữ chờ của Gemini (“Creating your image”) chứ không phải lời từ chối hay câu hỏi lại: ảnh còn đang được tạo.
+    Đã gặp khi chạy thật (29/10/2026): coi chữ này là từ chối thì bỏ cuộc sau 25 giây trong khi ảnh ra ngay sau đó (lấy lại được bằng `check_result`).
+    Chỉ nhận câu ngắn: lời từ chối dài có nhắc cụm này vẫn là từ chối."""
+    gon = " ".join(text.lower().split())
+    return 0 < len(gon) <= 80 and any(mau in gon for mau in CHO_TAO_ANH)
+
+
 def _generate_locked(src: Path, dst: Path, prompt: str, key: str | None = None, force_new: bool = False) -> None:
     cdp, sid = _page()
     target = URL if force_new else (get_last_session_url() or None)
@@ -549,7 +558,8 @@ def _generate_locked(src: Path, dst: Path, prompt: str, key: str | None = None, 
 
     try:
         _open_chat(cdp, sid, url=target, force_new=force_new)
-        users_before = int(_state(cdp, sid).get("users") or 0)
+        before = _state(cdp, sid)
+        users_before, replies_before = int(before.get("users") or 0), int(before.get("replies") or 0)
 
         # Ô chat hiện trước khi trang gắn xong trình xử lý dán: chờ khởi động rồi dán
         data = _prepare_image(src)
@@ -599,6 +609,8 @@ def _generate_locked(src: Path, dst: Path, prompt: str, key: str | None = None, 
                     chat_web._eval(cdp, sid, _js(_SEND_SCRIPT))
                     clicked = True
                 continue
+            if int(s.get("replies") or 0) <= replies_before:   # câu trả lời của tin MỚI chưa hiện: ảnh thấy được là của lượt trước trong cuộc trò chuyện cũ
+                continue                                       # (đã đo 29/10/2026: không chờ thì lưu nhầm ảnh cũ làm kết quả sau 15 giây)
             imgs = s.get("imgs") or []
             text = str(s.get("text") or "")
             now = time.time()
@@ -612,7 +624,7 @@ def _generate_locked(src: Path, dst: Path, prompt: str, key: str | None = None, 
                 if conv:
                     set_last_session_url(conv)
                 return
-            if not imgs and text and now - changed_at >= TEXT_ONLY_AFTER:
+            if not imgs and text and now - changed_at >= TEXT_ONLY_AFTER and not _dang_tao_anh(text):
                 snippet = " ".join(text.split())[:140]
                 raise GeminiWebError(f"{LABEL} không tạo ảnh mà trả lời bằng chữ: “{snippet}”")
         raise GeminiWebError(f"{LABEL} không tạo xong ảnh sau {GENERATE_TIMEOUT} giây.")

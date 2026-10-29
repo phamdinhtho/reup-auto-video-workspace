@@ -92,7 +92,7 @@ function waBody(w) {
     ? [["Gửi sang Studio", `${o.studio.page} · ${o.studio.targets.map((t) => (t === "facebook" ? "Facebook" : "YouTube")).join(" + ")} · chờ bạn duyệt rồi đăng`]] : [];
   // Ảnh bìa tiếng Việt chạy ngay sau khi lưu thành phẩm (quy_trinh._make_thumb_vi), nên cần lưu thành phẩm; luôn hiện để biết có hay không
   const thumbStep = ["Ảnh bìa tiếng Việt", !o.thumb_vi ? "Không (bật ở Chỉnh sửa → Lưu thành phẩm)"
-    : `Đọc chữ Trung trên ảnh bìa video gốc, dịch và vẽ lại bằng tiếng Việt${o.studio ? " · gửi kèm sang Studio" : ""}`];
+    : `Thay chữ Trung trên ảnh bìa video gốc bằng tiếng Việt (OCR, hoặc Gemini nếu đã bật ở trang AI dịch)${o.studio ? " · gửi kèm sang Studio" : ""}${o.dang && o.dang.dich && o.dang.dich.length ? " · đặt làm ảnh bìa khi đăng" : ""}`];
   const dangNames =(o.dang && o.dang.dich ? o.dang.dich : []).map((id) => (dang.data ? ((dang.data.dich.find((x) => x.id === id)) || {}).ten || "nơi đăng đã xoá" : "nơi đăng"));
   const dangStep = dangNames.length && o.save_product !== false ? [["Đăng bằng trình duyệt", `${dangNames.join(", ")} · đăng công khai ngay${o.dang.nhan_ai ? " · gắn nhãn nội dung do AI tạo" : ""}`]] : [];
   const steps = orig ? [

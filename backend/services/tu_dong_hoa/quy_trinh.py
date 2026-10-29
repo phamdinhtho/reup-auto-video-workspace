@@ -929,27 +929,70 @@ def _process_item(item: dict, opts: WorkflowOptions, name: str, st: dict, run: d
         st.update(status="error", error=job.get("error"))
 
 
+def _chep_anh_bia_sang_thanh_pham(source_id: str, product_id: str | None) -> None:
+    """Chép ảnh bìa tiếng Việt của video nguồn sang cạnh thành phẩm (`<tên>.vi.jpg`, ô `thumb_vi_rel` của THÀNH PHẨM). Bộ đăng chỉ đọc ảnh của thành
+    phẩm, và `delete_item` xoá file ảnh của mục nên hai mục không được dùng chung một file. Thành phẩm đã có ảnh (ảnh bìa mới) thì giữ nguyên.
+    Ảnh quá giới hạn 2 MB của YouTube được nén lại ở bản của thành phẩm; ảnh của nguồn không đổi."""
+    if not product_id:
+        return
+    prod, src = lib.get_item(product_id), lib.get_item(source_id)
+    goc = lib._thumb_vi_path(src) if src else None
+    if not prod or goc is None or lib._thumb_vi_path(prod) is not None:
+        return
+    video = Path(lib.source_path(product_id)[0])
+    dich = video.with_name(video.stem + ".vi.jpg")
+    if goc.stat().st_size <= anh_bia_moi.DUNG_LUONG_TOI_DA:
+        shutil.copyfile(goc, dich)
+    else:
+        from PIL import Image
+        with Image.open(goc) as a:
+            img = a.convert("RGB")
+        for canh_toi_da in (None, 1920, 1280):                   # giảm chất lượng trước, vẫn quá thì thu nhỏ rồi giảm tiếp
+            if canh_toi_da:
+                img.thumbnail((canh_toi_da, canh_toi_da))
+            for chat_luong in (90, 84, 78, 70, 60):
+                img.save(dich, "JPEG", quality=chat_luong, optimize=True)
+                if dich.stat().st_size <= anh_bia_moi.DUNG_LUONG_TOI_DA:
+                    break
+            else:
+                continue
+            break
+        else:
+            dich.unlink(missing_ok=True)
+            raise RuntimeError("Ảnh bìa vẫn lớn hơn 2 MB dù đã giảm chất lượng.")
+    lib.set_thumb_vi(product_id, dich.relative_to(lib.LIBRARY_DIR).as_posix())
+
+
 def _make_thumb_vi(source_id: str, opts: WorkflowOptions, st: dict) -> None:
-    """Tạo ảnh bìa tiếng Việt cho video nguồn (đã có rồi thì dùng lại). Lỗi (ảnh không có chữ Trung, chưa cài OCR, dịch
-    lỗi) chỉ ghi chú: không làm hỏng việc xử lý video, và Studio vẫn nhận video với ảnh bìa mặc định."""
+    """Tạo ảnh bìa tiếng Việt cho video nguồn (đã có rồi thì dùng lại), rồi chép sang cạnh thành phẩm `st["product_id"]` để bộ đăng và Kho thấy ở cả hai
+    (`_chep_anh_bia_sang_thanh_pham`). Lỗi (chưa cài OCR, dịch lỗi, Gemini lỗi) chỉ ghi chú: không làm hỏng việc xử lý video, và Studio vẫn nhận video
+    với ảnh bìa mặc định. Ảnh bìa KHÔNG có chữ Trung để thay (422) không phải lỗi: công đoạn ghi "success" (ghi lỗi thì công đoạn đăng phía sau bị coi
+    là cần làm lại) và bài dùng ảnh bìa gốc."""
     if not opts.thumb_vi:
         return
     src = lib.get_item(source_id)
     if not src or not src.get("thumb_rel"):
         st["note"] = ((st.get("note") or "") + " Ảnh bìa tiếng Việt: video gốc không có ảnh bìa.").strip()
         return
-    if lib._thumb_vi_path(src) is not None:
-        st["thumb_vi"] = "ok"
-        _mark(source_id, opts, "success", ("cover",))
-        return
     try:
-        anh_bia_viet.viet_hoa_muc(source_id)
-        st["thumb_vi"] = "ok"
-        _mark(source_id, opts, "success", ("cover",))
+        if lib._thumb_vi_path(src) is None:
+            anh_bia_viet.viet_hoa_muc(source_id)
     except Exception as e:
+        if isinstance(e, anh_bia_viet.LoiAnhBiaViet) and e.status == 422:
+            st["thumb_vi"] = "skip"
+            _mark(source_id, opts, "success", ("cover",))
+            st["note"] = ((st.get("note") or "") + f" Ảnh bìa tiếng Việt: {_error_text(e)[:100]} (giữ ảnh bìa gốc).").strip()
+            return
         st["thumb_vi"] = "error"
         _mark(source_id, opts, "failed", ("cover",), error=_error_text(e))
         st["note"] = ((st.get("note") or "") + f" Ảnh bìa tiếng Việt: {_error_text(e)[:120]}").strip()
+        return
+    st["thumb_vi"] = "ok"
+    _mark(source_id, opts, "success", ("cover",))
+    try:
+        _chep_anh_bia_sang_thanh_pham(source_id, st.get("product_id"))
+    except Exception as e:                                       # ảnh đã tạo xong; chỉ là thành phẩm chưa có bản riêng nên bộ đăng dùng ảnh mặc định
+        st["note"] = ((st.get("note") or "") + f" Ảnh bìa tiếng Việt đã tạo nhưng chưa chép sang thành phẩm: {_error_text(e)[:100]}").strip()
 
 
 def mark_cover(item_id: str, done: bool = True) -> None:
@@ -1034,10 +1077,16 @@ def _dang_trinh_duyet(product_id: str, opts: WorkflowOptions, st: dict, source_i
             _mark(source_id, opts, "success" if ok else "failed", ("publish",), error=None if ok else loi)
         hoan_thanh_neu_du()
 
+    muon_anh_bia = bool(opts.dang.anh_bia or opts.thumb_vi)       # ảnh bìa tiếng Việt sinh ra là để dùng: quy trình có `thumb_vi` thì bộ đăng đặt nó, khỏi bật thêm
     try:
         if source_id:                                            # ghi TRƯỚC khi xếp hàng: việc đăng lỗi ngay thì `xong` chạy trước khi xếp hàng trả về
             _mark(source_id, opts, "running", ("publish",))
-        viec = dang_trinh_duyet.xep_hang(product_id, list(opts.dang.dich), khi_xong=xong, nhan_ai=opts.dang.nhan_ai, anh_bia=opts.dang.anh_bia)
+        if opts.thumb_vi and source_id:                          # thành phẩm làm từ trước khi có bước chép ảnh (làm nốt) vẫn lấy được ảnh của video nguồn
+            try:
+                _chep_anh_bia_sang_thanh_pham(source_id, product_id)
+            except Exception:
+                pass                                             # ảnh bìa là phần phụ: không đặt được thì bài vẫn đăng với ảnh mặc định
+        viec = dang_trinh_duyet.xep_hang(product_id, list(opts.dang.dich), khi_xong=xong, nhan_ai=opts.dang.nhan_ai, anh_bia=muon_anh_bia)
         dem["can"] = len(viec)                                   # mọi nơi đã đăng rồi thì can = 0: không có gì chờ, hoàn thành luôn
         st["dang"] = "queued" if viec else "skipped"
         if source_id and not viec:
