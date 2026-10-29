@@ -357,12 +357,18 @@ class _CuaSo:
         if r != "clicked":
             raise DangLoi(f"Không bấm được {mo_ta} trên trang {NEN_TANG[self.nen_tang]['ten']} ({'nút chưa sẵn sàng' if r == 'disabled' else 'không thấy nút'}).")
 
-    def dat_tep_khi_bam(self, chu: tuple, duong_dan: Path, mo_ta: str) -> None:
+    def dat_tep_khi_bam(self, chu: tuple, duong_dan: Path, mo_ta: str, bam_truoc: tuple | None = None) -> None:
         """Facebook tạo ô chọn tệp RỜI khỏi trang mỗi lần bấm "Thêm video" rồi mở hộp thoại chọn file của hệ điều hành. Ta chặn lần
-        `click()` đó (không có hộp thoại), lấy ô vừa tạo rồi đặt file vào bằng DOM.setFileInputFiles (phát sự kiện change như người chọn)."""
+        `click()` đó (không có hộp thoại), lấy ô vừa tạo rồi đặt file vào bằng DOM.setFileInputFiles (phát sự kiện change như người chọn).
+        `bam_truoc`: nút cần bấm TRƯỚC để nút thật hiện ra (mục Hình thu nhỏ: "Tải hình ảnh lên" là thẻ chọn, bấm xong mới hiện dòng có nút "Tải hình ảnh
+        lên" thứ hai, nằm thấp hơn). Bấm sau khi đã cài chặn nên lỡ thẻ đã chọn sẵn thì lần bấm này cũng không mở hộp thoại của hệ điều hành."""
         self.js("(()=>{window.__arFile=null;if(!window.__arClick){window.__arClick=HTMLInputElement.prototype.click;}"
                 "HTMLInputElement.prototype.click=function(){if(this.type==='file'){window.__arFile=this;return;}return window.__arClick.apply(this,arguments);};return true;})()")
         try:
+            if bam_truoc:
+                self.bam_nut(bam_truoc, f"thẻ {mo_ta}")
+                time.sleep(1.5)
+                self.js("window.__arFile=null;true")             # lần bấm thẻ có thể đã bắt được ô tệp (thẻ chọn sẵn): bỏ, bấm nút thật bên dưới
             self.bam_nut(chu, mo_ta)
             self.cho("!!window.__arFile", TRANG_TOI_DA, f"ô chọn tệp sau khi bấm {mo_ta}")
             r = self.cdp.call("Runtime.evaluate", {"expression": "window.__arFile"}, session=self.sid)
@@ -751,7 +757,14 @@ LUU_Y_KHONG_DAT_DUOC_ANH_BIA = ("Lưu ý: không đặt được ảnh bìa riê
                                 "thì YouTube không cho) nên bài dùng ảnh bìa YouTube tự chọn.")
 LUU_Y_CHUA_THAY_ANH_BIA = "Lưu ý: đã đặt ảnh bìa nhưng chưa thấy YouTube hiện ảnh trong ô (có thể chưa nhận), hãy kiểm tra ảnh bìa của bài trên YouTube Studio."
 LUU_Y_KHONG_CO_ANH_BIA = "Lưu ý: video này chưa có ảnh bìa mới nên bài dùng ảnh bìa mặc định của nền tảng."
-LUU_Y_CHUA_DAT_ANH_BIA = "Lưu ý: ảnh bìa mới chưa tự đặt được lên {ten} (hiện chỉ YouTube) nên bài dùng ảnh bìa mặc định của nền tảng."
+LUU_Y_CHUA_DAT_ANH_BIA = "Lưu ý: ảnh bìa mới chưa tự đặt được lên {ten} (hiện chỉ YouTube và Facebook Page) nên bài dùng ảnh bìa mặc định của nền tảng."
+# Facebook Page (Meta Business Suite): bước "Tạo" của trình soạn Reels có mục "Hình thu nhỏ" (Chọn hình thu nhỏ gợi ý | Chọn khung | Tải hình ảnh lên); đã dò 29/10/2026:
+# mục này hiện sau khi Facebook nhận video, nút "Tải hình ảnh lên" tạo ô chọn tệp rời như nút "Thêm video" (không có ô input sẵn trong trang)
+FB_TAI_ANH_BIA = ("tải hình ảnh lên", "tải ảnh lên", "upload image", "upload photo")
+FB_ANH_BIA_CHO = 90            # giây chờ mục Hình thu nhỏ hiện ra (tính từ lúc bắt đầu tải video) trước khi bỏ qua ảnh bìa
+FB_ANH_BIA_NGHI = 3            # giây chờ Facebook nhận ảnh trước khi bấm Tiếp
+LUU_Y_KHONG_DAT_DUOC_ANH_BIA_FB = ("Lưu ý: không đặt được ảnh bìa riêng lên Facebook (không thấy nút 'Tải hình ảnh lên' ở mục Hình thu nhỏ) "
+                                   "nên bài dùng ảnh bìa Facebook tự chọn.")
 
 
 def _dat_anh_bia_youtube(cs: _CuaSo, anh: Path, buoc) -> bool:
@@ -851,6 +864,24 @@ def _bat_nhan_ai_facebook(cs: _CuaSo) -> bool:
     return False
 
 
+def _dat_anh_bia_facebook(cs: _CuaSo, anh: Path, buoc, han_bia: float) -> bool:
+    """Đặt ảnh bìa riêng ở mục "Hình thu nhỏ" của bước Tạo (Facebook Page). Trả True khi đã xong (đặt được, hoặc không đặt được và đã ghi "Lưu ý":
+    không bao giờ chặn việc đăng), False khi mục chưa hiện và còn thời gian chờ (gọi lại ở vòng sau)."""
+    if cs.trang_thai_nut(FB_TAI_ANH_BIA) == "enabled":
+        buoc("Đang đặt ảnh bìa mới (Facebook)...")
+        try:
+            cs.dat_tep_khi_bam(FB_TAI_ANH_BIA, anh, "nút Tải hình ảnh lên", bam_truoc=FB_TAI_ANH_BIA)
+        except DangLoi:
+            buoc(LUU_Y_KHONG_DAT_DUOC_ANH_BIA_FB)
+            return True
+        time.sleep(FB_ANH_BIA_NGHI)
+        return True
+    if time.time() > han_bia:
+        buoc(LUU_Y_KHONG_DAT_DUOC_ANH_BIA_FB)
+        return True
+    return False
+
+
 def _dang_facebook(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: str, hien_thi: str, buoc, chay_thu: bool = False, nhan_ai: bool = False,
                    anh_bia: Path | None = None) -> str:
     """Upload và đăng một Reels lên Facebook: page qua Meta Business Suite (`reels_composer?asset_id=`) hoặc tài khoản cá nhân đang đăng
@@ -865,8 +896,8 @@ def _dang_facebook(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: str, 
         url, them_video = FB_PAGE_URL.format(m.group(1)), ("thêm video", "add video")
     else:
         url, them_video = FB_CA_NHAN_URL, None
-    if anh_bia:                          # chưa có bước đặt ảnh bìa cho Facebook: nói rõ để người dùng biết, không chặn việc đăng
-        buoc(LUU_Y_CHUA_DAT_ANH_BIA.format(ten="Facebook"))
+    if anh_bia and loai != "page":       # tài khoản cá nhân (facebook.com/reels/create) chưa dò được mục ảnh bìa: nói rõ để người dùng biết, không chặn việc đăng
+        buoc(LUU_Y_CHUA_DAT_ANH_BIA.format(ten="Facebook cá nhân"))
     buoc("Đang mở Facebook...")
     cs.di_den(url)
     han = time.time() + TRANG_TOI_DA
@@ -894,6 +925,8 @@ def _dang_facebook(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: str, 
     if nhan_ai and loai == "page":
         buoc(FB_LUU_Y_PAGE_KHONG_NHAN_AI)
     da_ai = not (nhan_ai and loai != "page")
+    da_bia = not (anh_bia and loai == "page")        # chỉ Page có mục ảnh bìa đã dò; mục này chỉ ở bước Tạo nên phải đặt TRƯỚC khi bấm Tiếp
+    han_bia = time.time() + FB_ANH_BIA_CHO
     han = time.time() + _han_tai_len(tep)
     so_tiep = 0
     while time.time() < han:
@@ -901,6 +934,8 @@ def _dang_facebook(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: str, 
             da_dien = cs.dien_o_trong(chu)
         if not da_ai:
             da_ai = _bat_nhan_ai_facebook(cs)
+        if not da_bia:
+            da_bia = _dat_anh_bia_facebook(cs, anh_bia, buoc, han_bia)
         if da_bam_cuoi:
             # Business Suite: sau khi bấm Chia sẻ hiện hộp thoại "Đang xử lý thước phim" (Facebook tự đăng khi xử lý xong); bài đã được gửi đi,
             # bấm Xong để đóng rồi coi là đã đăng (đã gặp 27/10/2026: không bấm thì trình soạn không bao giờ đóng và việc treo tới hết giờ)
@@ -911,6 +946,9 @@ def _dang_facebook(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: str, 
             if cs.js(FB_TRINH_SOAN_DONG):
                 return ""
         tiep = cs.trang_thai_nut(FB_BUOC_TIEP, o_duoi=True)
+        if tiep == "enabled" and not da_bia:           # chưa đặt xong ảnh bìa: chưa sang bước sau (mục Hình thu nhỏ sẽ biến mất)
+            time.sleep(1)
+            continue
         if tiep == "enabled":
             so_tiep += 1
             if so_tiep > FB_TIEP_TOI_DA:          # đã gặp 28/10/2026: vòng này lặp tới hết hạn tải lên (cả giờ) khi Facebook không cho sang bước cuối
@@ -1279,11 +1317,17 @@ def dang_cho_muc(ma_muc: str) -> bool:
         return any(v["ma_muc"] == ma_muc and v["trang_thai"] in ("queued", "running") for v in _viec)
 
 
+def co_anh_bia(ma_muc: str) -> bool:
+    """Thành phẩm có ảnh bìa riêng còn file (ô `thumb_vi`)? Nút đăng tay dùng để quyết định có đặt ảnh bìa không, khỏi ghi "Lưu ý" thừa với video chưa có ảnh."""
+    muc = lib.get_item(ma_muc)
+    return bool(muc and lib._thumb_vi_path(muc))
+
+
 def xep_hang(ma_muc: str, dich_ids: list, force: bool = False, khi_xong=None, chay_thu: bool = False, nhan_ai: bool = False, anh_bia: bool = False) -> list:
     """Xếp hàng đăng một thành phẩm lên các nơi đăng đã lưu. Trả danh sách việc đã xếp (bỏ qua nơi đã có link, trừ `force`).
     `khi_xong(ok, loi)` được gọi sau mỗi việc (quy trình dùng để ghi công đoạn).
     `nhan_ai`: khai báo video là nội dung do AI tạo bằng nhãn của từng nền tảng; không bật được nhãn thì việc đăng báo lỗi, KHÔNG đăng thiếu nhãn.
-    `anh_bia`: đặt ảnh bìa riêng của thành phẩm (`thumb_vi_rel`) khi đăng; hiện chỉ YouTube đặt được, không đặt được thì ghi "Lưu ý" và VẪN đăng.
+    `anh_bia`: đặt ảnh bìa riêng của thành phẩm (`thumb_vi_rel`) khi đăng; hiện YouTube và Facebook Page đặt được (TikTok và Facebook cá nhân chưa), không đặt được thì ghi "Lưu ý" và VẪN đăng.
     `chay_thu`: làm mọi bước tới nút đăng cuối rồi dừng, KHÔNG đăng và KHÔNG ghi dấu đăng (để kiểm tra đăng nhập, bộ chọn, mô tả...)."""
     lib.require_library()
     muc = lib.get_item(ma_muc)

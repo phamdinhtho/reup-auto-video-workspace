@@ -46,7 +46,9 @@ async def dung_viec_dang(viec_id: str):
 
 @bo_dinh_tuyen.post("/api/library/{ma_muc}/dang")
 async def dang_thanh_pham(ma_muc: str, yeu_cau: YeuCauDang):
-    viec = await run_in_threadpool(dich_vu_dang.xep_hang, ma_muc, yeu_cau.dich, yeu_cau.force, None, yeu_cau.chay_thu, yeu_cau.nhan_ai)    # nút bấm tay: xếp hàng rồi trả ngay
+    # nút bấm tay: xếp hàng rồi trả ngay. Đặt ảnh bìa riêng của thành phẩm khi nó có (đăng lại bằng tay cũng phải có thumbnail như đăng theo quy trình)
+    viec = await run_in_threadpool(dich_vu_dang.xep_hang, ma_muc, yeu_cau.dich, yeu_cau.force, None, yeu_cau.chay_thu, yeu_cau.nhan_ai,
+                                   yeu_cau.anh_bia and dich_vu_dang.co_anh_bia(ma_muc))
     return {"viec": viec}
 
 

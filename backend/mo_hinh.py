@@ -370,6 +370,7 @@ class YeuCauDang(BaseModel):
     force: bool = False                                 # đăng lại dù đã có dấu đã đăng
     chay_thu: bool = False                              # làm mọi bước tới nút đăng cuối rồi dừng, không đăng
     nhan_ai: bool = False                               # khai báo nội dung do AI tạo (xem DangTrinhDuyet.nhan_ai)
+    anh_bia: bool = True                                # đặt ảnh bìa riêng của thành phẩm nếu có (YouTube, Facebook Page); không có ảnh thì bỏ qua
 
     @field_validator("dich")
     @classmethod

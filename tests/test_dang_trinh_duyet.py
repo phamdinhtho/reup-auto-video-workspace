@@ -787,10 +787,11 @@ class NhanAiTiktokTest(unittest.TestCase):
 class CuaSoFb:
     """Thay `_CuaSo` cho Facebook: mô phỏng trình soạn Reels (video tải xong thì bấm Tiếp `tiep_so` lần rồi tới nút đăng cuối)."""
 
-    def __init__(self, tiep_so=2, het_han=False, hop_thoai_xong=False):
+    def __init__(self, tiep_so=2, het_han=False, hop_thoai_xong=False, nut_bia_sau=0, bia_loi=False):
         self.nhat_ky, self.tiep_so, self.tiep_da_bam = [], tiep_so, 0
         self.da_tai, self.cuoi_da_bam, self.het_han = False, False, het_han
         self.hop_thoai_xong = hop_thoai_xong          # Business Suite: sau khi đăng hiện hộp thoại "Đang xử lý thước phim", trình soạn không tự đóng
+        self.nut_bia_sau, self.bia_loi, self.hoi_nut_bia = nut_bia_sau, bia_loi, 0   # mục "Hình thu nhỏ": hiện sau `nut_bia_sau` lần hỏi (None = không bao giờ hiện)
         self.nen_tang = "facebook"
 
     def di_den(self, url):
@@ -812,6 +813,10 @@ class CuaSoFb:
             return "enabled" if self.da_tai and self.tiep_da_bam >= self.tiep_so else "none"
         if chu == dang.FB_XONG:
             return "enabled" if self.cuoi_da_bam and self.hop_thoai_xong else "none"
+        if chu == dang.FB_TAI_ANH_BIA:
+            self.hoi_nut_bia += 1
+            hien = self.nut_bia_sau is not None and self.da_tai and self.tiep_da_bam == 0 and self.hoi_nut_bia > self.nut_bia_sau
+            return "enabled" if hien else "none"
         raise AssertionError(chu)
 
     def bam_nut(self, chu, mo_ta, o_duoi=False):
@@ -823,7 +828,12 @@ class CuaSoFb:
         else:
             self.cuoi_da_bam = True
 
-    def dat_tep_khi_bam(self, chu, duong_dan, mo_ta):
+    def dat_tep_khi_bam(self, chu, duong_dan, mo_ta, bam_truoc=None):
+        if chu == dang.FB_TAI_ANH_BIA:
+            if self.bia_loi:
+                raise dang.DangLoi("Không bấm được nút Tải hình ảnh lên")
+            self.nhat_ky.append(("anh_bia", str(duong_dan), bam_truoc))      # bam_truoc: thẻ phải bấm trước để hiện nút thật
+            return
         self.nhat_ky.append(("dat_tep_khi_bam", str(duong_dan)))
         self.da_tai = True
 
@@ -881,6 +891,67 @@ class DangFacebookTest(unittest.TestCase):
     def test_link_page_da_luu_hong_thi_bao_loi(self):
         with self.assertRaises(dang.DangLoi):
             self.chay(CuaSoFb(), {**self.page, "url": "https://business.facebook.com/latest/home"})
+
+
+class AnhBiaFacebookTest(unittest.TestCase):
+    """Facebook Page: đặt ảnh bìa riêng ở mục "Hình thu nhỏ" của bước Tạo, TRƯỚC khi bấm Tiếp (qua bước sau thì mục biến mất); không đặt được thì ghi "Lưu ý" và vẫn đăng."""
+    page = DangFacebookTest.page
+    ca_nhan = DangFacebookTest.ca_nhan
+
+    def chay(self, cs, dich=None, anh=Path("bia.jpg"), chay_thu=False):
+        buoc = []
+        with mock.patch.object(dang.time, "sleep"):
+            link = dang._dang_facebook(cs, dich or self.page, Path("v.mp4"), "Tiêu đề", "Mô tả", "PUBLIC", buoc.append, chay_thu, False, anh)
+        return link, buoc
+
+    def test_anh_bia_duoc_dat_sau_video_va_truoc_nut_tiep_dau_tien(self):
+        cs = CuaSoFb(tiep_so=2)
+        self.chay(cs)
+        ten = [o[0] for o in cs.nhat_ky]
+        self.assertIn(("anh_bia", "bia.jpg", dang.FB_TAI_ANH_BIA), cs.nhat_ky)
+        self.assertLess(ten.index("dat_tep_khi_bam"), ten.index("anh_bia"))
+        self.assertLess(ten.index("anh_bia"), ten.index("bam_nut"))
+
+    def test_muc_hinh_thu_nho_hien_cham_thi_cho_roi_moi_bam_tiep(self):
+        cs = CuaSoFb(tiep_so=2, nut_bia_sau=5)          # mục chỉ hiện sau 5 lần hỏi: không được bấm Tiếp trong lúc chờ
+        self.chay(cs)
+        ten = [o[0] for o in cs.nhat_ky]
+        self.assertLess(ten.index("anh_bia"), ten.index("bam_nut"))
+        self.assertEqual([o[1] for o in cs.nhat_ky if o[0] == "bam_nut"], [dang.FB_BUOC_TIEP, dang.FB_BUOC_TIEP, dang.FB_BUOC_CUOI])
+
+    def test_khong_truyen_anh_bia_thi_khong_dung_den_muc_hinh_thu_nho(self):
+        cs = CuaSoFb(tiep_so=1)
+        self.chay(cs, anh=None)
+        self.assertEqual(cs.hoi_nut_bia, 0)
+        self.assertNotIn("anh_bia", [o[0] for o in cs.nhat_ky])
+
+    def test_khong_thay_muc_thi_ghi_luu_y_va_van_dang(self):
+        cs = CuaSoFb(tiep_so=1, nut_bia_sau=None)
+        with mock.patch.object(dang, "FB_ANH_BIA_CHO", 0):       # hết giờ chờ ngay vòng đầu
+            link, buoc = self.chay(cs)
+        self.assertIn(dang.LUU_Y_KHONG_DAT_DUOC_ANH_BIA_FB, buoc)
+        self.assertNotIn("anh_bia", [o[0] for o in cs.nhat_ky])
+        self.assertTrue(cs.cuoi_da_bam)                          # vẫn bấm nút đăng cuối
+
+    def test_dat_tep_loi_thi_ghi_luu_y_va_van_dang(self):
+        cs = CuaSoFb(tiep_so=1, bia_loi=True)
+        link, buoc = self.chay(cs)
+        self.assertIn(dang.LUU_Y_KHONG_DAT_DUOC_ANH_BIA_FB, buoc)
+        self.assertTrue(cs.cuoi_da_bam)
+
+    def test_chay_thu_van_dat_anh_bia_roi_dung_truoc_nut_cuoi(self):
+        cs = CuaSoFb(tiep_so=1)
+        with self.assertRaises(dang.DangChayThu):
+            self.chay(cs, chay_thu=True)
+        self.assertIn(("anh_bia", "bia.jpg", dang.FB_TAI_ANH_BIA), cs.nhat_ky)
+        self.assertFalse(cs.cuoi_da_bam)
+
+    def test_tai_khoan_ca_nhan_chua_dat_duoc_nen_ghi_luu_y(self):
+        cs = CuaSoFb(tiep_so=1)
+        link, buoc = self.chay(cs, self.ca_nhan)
+        self.assertIn(dang.LUU_Y_CHUA_DAT_ANH_BIA.format(ten="Facebook cá nhân"), buoc)
+        self.assertEqual(cs.hoi_nut_bia, 0)
+        self.assertTrue(cs.cuoi_da_bam)
 
 
 class CuaSoFbAi(CuaSoFb):
@@ -966,6 +1037,36 @@ class MoHinhNhanAiTest(unittest.TestCase):
         self.assertTrue(DangTrinhDuyet(dich=["0123456789ab"], nhan_ai=True).nhan_ai)
         self.assertFalse(YeuCauDang(dich=["0123456789ab"]).nhan_ai)
         self.assertTrue(YeuCauDang(dich=["0123456789ab"], nhan_ai=True).nhan_ai)
+
+
+class NutDangTayAnhBiaTest(unittest.TestCase):
+    """Nút Đăng/Đăng lại ở Kho (POST /api/library/{id}/dang) phải đặt ảnh bìa riêng của thành phẩm nếu có: trước đây route không truyền
+    `anh_bia` nên đăng lại bằng tay không có thumbnail dù ảnh đã tạo."""
+
+    def goi(self, co_bia, **body):
+        import asyncio
+        from backend.mo_hinh import YeuCauDang
+        from backend.routes.tu_dong_hoa import dang_trinh_duyet as route
+        with mock.patch.object(dang, "xep_hang", return_value=[]) as xh, mock.patch.object(dang, "co_anh_bia", return_value=co_bia):
+            asyncio.run(route.dang_thanh_pham("m1", YeuCauDang(dich=["0123456789ab"], **body)))
+        return xh.call_args.args[-1]                      # tham số cuối của xep_hang là anh_bia
+
+    def test_co_anh_thi_dat_anh_bia(self):
+        self.assertIs(self.goi(True), True)
+
+    def test_chua_co_anh_thi_khong_dat_va_khong_ghi_luu_y_thua(self):
+        self.assertIs(self.goi(False), False)
+
+    def test_tat_ro_rang_thi_khong_dat_du_co_anh(self):
+        self.assertIs(self.goi(True, anh_bia=False), False)
+
+    def test_co_anh_bia_theo_file_trong_kho(self):
+        with mock.patch.object(dang.lib, "get_item", return_value={"id": "m1"}), mock.patch.object(dang.lib, "_thumb_vi_path", return_value=Path("m1.vi.jpg")):
+            self.assertTrue(dang.co_anh_bia("m1"))
+        with mock.patch.object(dang.lib, "get_item", return_value={"id": "m1"}), mock.patch.object(dang.lib, "_thumb_vi_path", return_value=None):
+            self.assertFalse(dang.co_anh_bia("m1"))
+        with mock.patch.object(dang.lib, "get_item", return_value=None):
+            self.assertFalse(dang.co_anh_bia("m1"))
 
 
 class HangDoiTest(unittest.TestCase):
