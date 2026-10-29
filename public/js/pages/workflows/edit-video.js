@@ -29,7 +29,7 @@ function waEditVideo(ctx) {
   for (const f of (edStatus && edStatus.burn_fonts && edStatus.burn_fonts.length ? edStatus.burn_fonts : SUB_FONTS)) {
     const op = document.createElement("option");
     op.value = f;
-    op.textContent = f;
+    op.textContent = subFontText(f);
     fontSel.appendChild(op);
   }
   fontSel.value = ss.font;
@@ -372,7 +372,7 @@ function waEditAutoEdit(ctx) {
   for (const f of (edStatus && edStatus.burn_fonts && edStatus.burn_fonts.length ? edStatus.burn_fonts : SUB_FONTS)) {
     const op = document.createElement("option");
     op.value = f;
-    op.textContent = f;
+    op.textContent = subFontText(f);
     wmFont.appendChild(op);
   }
   wmFont.value = wm.font;

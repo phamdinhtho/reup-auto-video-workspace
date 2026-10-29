@@ -32,6 +32,7 @@ async def api_edit_status():
         "burn": CO_BIEN_TAP and _co_the_dot_phu_de(),   # đốt phụ đề: tự vẽ bằng Pillow hoặc libass của ffmpeg
         "burn_engine": ("overlay" if dot_phu_de.available() else "libass" if "subtitles" in _lay_bo_loc_ffmpeg() else None) if CO_BIEN_TAP else None,
         "burn_fonts": dot_phu_de.available_fonts() if CO_BIEN_TAP else [],
+        "burn_fonts_thieu_dau": dot_phu_de.font_thieu_dau() if CO_BIEN_TAP and dot_phu_de.available() else [],   # chữ có dấu tiếng Việt sẽ vẽ bằng font khác
     }
 
 

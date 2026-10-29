@@ -36,7 +36,7 @@ function syncSubStyleForm() {
   for (const f of fonts) {
     const o = document.createElement("option");
     o.value = f;
-    o.textContent = f;
+    o.textContent = subFontText(f);
     sel.appendChild(o);
   }
   sel.value = fonts.includes(s.font) ? s.font : fonts[0];

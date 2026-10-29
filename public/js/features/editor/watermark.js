@@ -60,7 +60,7 @@ function wmInit() {
   for (const f of ((edStatus && edStatus.burn_fonts && edStatus.burn_fonts.length) ? edStatus.burn_fonts : SUB_FONTS)) {
     const o = document.createElement("option");
     o.value = f;
-    o.textContent = f;
+    o.textContent = subFontText(f);
     sel.appendChild(o);
   }
   let p = {};

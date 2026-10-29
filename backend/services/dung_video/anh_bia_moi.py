@@ -22,9 +22,9 @@ DUNG_LUONG_TOI_DA = 1_900_000                              # byte; YouTube chặ
 KHAC_TOI_THIEU = 0.10                                      # độ khác (0..1) so với ảnh bìa gốc để coi là "khác ảnh cũ"
 TOI_THIEU, SANG_THIEU = 22, 232                            # độ sáng trung bình (0..255) cho phép: dưới là khung đen, trên là khung cháy
 SO_DONG_TOI_DA = 3
-# Font thử lần lượt (đậm, sans trước): lấy font đầu tiên có ĐỦ mọi ký tự của tên. Không dùng Arial Black, Trebuchet MS, Georgia: đã đo trên máy Windows
-# này chúng thiếu ơ, ạ, ầ, ắ, ể, ị, ử, ỵ... nên chữ tiếng Việt thành ô vuông (dù `dot_phu_de.FONT_FILES` liệt kê chúng là "đủ dấu")
-PHONG_UU_TIEN = ("Arial", "Tahoma", "Verdana", "Times New Roman")
+# Font đậm bắt đầu từ Arial; thiếu ký tự của tên thì `dot_phu_de.font_path_cho_chu` thử tiếp FONT_DU_PHONG (Tahoma, Verdana, Times New Roman).
+# Không dùng Arial Black, Trebuchet MS, Georgia: chúng thiếu ơ, ạ, ầ, ắ, ể, ị, ử, ỵ... nên chữ tiếng Việt thành ô vuông
+PHONG_UU_TIEN = ("Arial",)
 
 
 class LoiAnhBia(Exception):
@@ -102,30 +102,15 @@ def chon_khung(video: Path, thoi_luong: float | None, anh_goc: Path | None, tmp:
     return pick["img"], pick["giay"], pick["khac"], pick["net"]
 
 
-def glyph_thieu(duong_dan: str, chu: str) -> list:
-    """Các ký tự của `chu` mà font không có: Pillow vẽ ô vuông (.notdef) thay thế, nên so hình ký tự với hình của U+FFFF (chắc chắn không có trong font)."""
-    from PIL import ImageFont
-
-    font = ImageFont.truetype(duong_dan, 48)
-    ngoai = bytes(font.getmask("￿"))
-    return sorted({c for c in chu if not c.isspace() and bytes(font.getmask(c)) == ngoai})
+glyph_thieu = dot_phu_de.glyph_thieu
 
 
 def chon_font(chu: str) -> tuple:
     """(đường dẫn font, cần đậm giả) đầu tiên trong PHONG_UU_TIEN có đủ mọi ký tự của `chu`; không font nào đủ thì lấy font thiếu ít nhất."""
-    tot = None
-    for ten in PHONG_UU_TIEN:
-        duong_dan, gia_dam = dot_phu_de.font_path(ten, True)
-        if not duong_dan:
-            continue
-        thieu = glyph_thieu(duong_dan, chu)
-        if not thieu:
-            return duong_dan, gia_dam
-        if tot is None or len(thieu) < tot[0]:
-            tot = (len(thieu), duong_dan, gia_dam)
-    if tot is None:
+    duong_dan, gia_dam = dot_phu_de.font_path_cho_chu(PHONG_UU_TIEN[0], True, chu)
+    if not duong_dan:
         raise LoiAnhBia("Không tìm thấy font để vẽ tên lên ảnh bìa.")
-    return tot[1], tot[2]
+    return duong_dan, gia_dam
 
 
 def ve_tieu_de(img, tieu_de: str):

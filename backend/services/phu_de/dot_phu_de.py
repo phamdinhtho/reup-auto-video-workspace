@@ -10,7 +10,8 @@ import importlib.util
 import os
 from pathlib import Path
 
-# tên hiển thị -> (file thường, file đậm); chỉ chọn các font có đủ dấu tiếng Việt
+# tên hiển thị -> (file thường, file đậm). Arial Black, Georgia, Trebuchet MS KHÔNG đủ dấu tiếng Việt (đã đo 28/10/2026: thiếu 92/146 chữ, như Ơ ơ Ư ư
+# và mọi chữ dấu hỏi, ngã, nặng, mũ+dấu...) nên giữ tên để cấu hình cũ còn hợp lệ nhưng `font_path_cho_chu` tự thay font đủ chữ khi vẽ
 FONT_FILES = {
     "Arial": ("Arial.ttf", "Arial Bold.ttf"),
     "Arial Black": ("Arial Black.ttf", None),
@@ -20,6 +21,11 @@ FONT_FILES = {
     "Times New Roman": ("Times New Roman.ttf", "Times New Roman Bold.ttf"),
     "Trebuchet MS": ("Trebuchet MS.ttf", "Trebuchet MS Bold.ttf"),
 }
+# font thay thế khi font đã chọn thiếu ký tự (đậm sans trước); cả bốn đã đo là đủ 146/146 chữ tiếng Việt
+FONT_DU_PHONG = ("Arial", "Tahoma", "Verdana", "Times New Roman")
+# mọi chữ cái tiếng Việt có dấu (hoa và thường) để đo font có đủ không
+CHU_VIET = ("ĂÂÊÔƠƯĐăâêôơưđ" "ẠẢẤẦẨẪẬẮẰẲẴẶẸẺẼẾỀỂỄỆỈỊỌỎỐỒỔỖỘỚỜỞỠỢỤỦỨỪỬỮỰỲỴỶỸ" "ạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ"
+            "ÁÀẢÃÉÈẺẼÍÌĨÓÒÕÚÙŨÝáàãéèíìĩóòõúùũý")
 FONT_DIRS = (
     "/System/Library/Fonts/Supplemental", "/Library/Fonts", "/System/Library/Fonts",
     "/usr/share/fonts/truetype/msttcorefonts", "/usr/share/fonts/truetype/dejavu", "/usr/share/fonts/dejavu",
@@ -56,8 +62,45 @@ def font_path(name: str, bold: bool):
     return _find(FALLBACK_FONTS[0]), bool(bold)
 
 
+def glyph_thieu(duong_dan: str, chu: str) -> list:
+    """Các ký tự của `chu` mà font không có: Pillow vẽ ô vuông (.notdef) thay thế, nên so hình ký tự với hình của U+FFFF (chắc chắn không có trong font)."""
+    from PIL import ImageFont
+
+    font = ImageFont.truetype(duong_dan, 48)
+    ngoai = bytes(font.getmask("￿"))
+    return sorted({c for c in chu if not c.isspace() and bytes(font.getmask(c)) == ngoai})
+
+
+def font_path_cho_chu(name: str, bold: bool, chu: str):
+    """Như `font_path` nhưng bảo đảm không ra ô vuông: font đã chọn thiếu ký tự của `chu` (Arial Black, Georgia, Trebuchet MS thiếu dấu tiếng Việt)
+    thì lấy font đầu tiên trong FONT_DU_PHONG có đủ; không font nào đủ (ví dụ chữ Hán) thì giữ font thiếu ít ký tự nhất, hoà thì giữ font đã chọn."""
+    chon = font_path(name, bold)
+    if not chon[0] or not chu.strip():
+        return chon
+    tot = None
+    for p, gia_dam in [chon] + [font_path(ten, bold) for ten in FONT_DU_PHONG]:
+        if not p:
+            continue
+        thieu = len(glyph_thieu(p, chu))
+        if not thieu:
+            return p, gia_dam
+        if tot is None or thieu < tot[0]:
+            tot = (thieu, p, gia_dam)
+    return tot[1], tot[2]
+
+
 def available_fonts() -> list:
     return [n for n, (reg, _) in FONT_FILES.items() if _find(reg)]
+
+
+def font_thieu_dau() -> list:
+    """Tên các font trong danh sách chọn mà không đủ dấu tiếng Việt (giao diện ghi chú để người dùng biết chữ có dấu sẽ dùng font khác)."""
+    out = []
+    for ten, (reg, _) in FONT_FILES.items():
+        p = _find(reg)
+        if p and glyph_thieu(p, CHU_VIET):
+            out.append(ten)
+    return out
 
 
 def available() -> bool:
@@ -103,7 +146,7 @@ def render_text_image(text: str, font_name: str, color: str, outline_color: str,
     text = " ".join(str(text).split())[:80]
     if not text:
         raise RuntimeError("Chưa có chữ để vẽ watermark.")
-    path, fake_bold = font_path(font_name, bold)
+    path, fake_bold = font_path_cho_chu(font_name, bold, text)
     if not path:
         raise RuntimeError("Không tìm thấy font để vẽ watermark.")
     px = 110                                            # vẽ lớn rồi thu nhỏ để nét mịn
@@ -153,17 +196,6 @@ def render_overlay(cues: list, style, width: int, height: int, out_dir: Path, st
 
     width, height = max(int(width), 16), max(int(height), 16)
     px = max(10, round(min(width, height) * style.size / 100))
-    stroke = round(px * style.outline * 0.04)
-    path, fake_bold = font_path(style.font, style.bold)
-    if not path:
-        raise RuntimeError("Không tìm thấy font để vẽ phụ đề.")
-    font = ImageFont.truetype(path, px)
-    if fake_bold:
-        stroke = max(stroke, 1)
-    fill, edge = _rgb(style.color), _rgb(style.outline_color)
-    box_rgba = (*_rgb(style.box_color), round(min(max(style.box_opacity, 0), 1) * 255))
-    pad = round(px * 0.35)
-    max_w = int(width * 0.9) - (2 * pad if style.box else 0)
 
     items = []
     for cue in cues[:MAX_CUES]:
@@ -186,6 +218,19 @@ def render_overlay(cues: list, style, width: int, height: int, out_dir: Path, st
     items = [c for c in items if c[1] - c[0] > 0.02]
     if not items:
         return None, 0
+
+    # chọn font theo chữ của CẢ video (không theo từng dòng) để mọi dòng cùng một kiểu chữ
+    path, fake_bold = font_path_cho_chu(style.font, style.bold, "".join(c[2] for c in items))
+    if not path:
+        raise RuntimeError("Không tìm thấy font để vẽ phụ đề.")
+    font = ImageFont.truetype(path, px)
+    stroke = round(px * style.outline * 0.04)
+    if fake_bold:
+        stroke = max(stroke, 1)
+    fill, edge = _rgb(style.color), _rgb(style.outline_color)
+    box_rgba = (*_rgb(style.box_color), round(min(max(style.box_opacity, 0), 1) * 255))
+    pad = round(px * 0.35)
+    max_w = int(width * 0.9) - (2 * pad if style.box else 0)
 
     out_dir.mkdir(parents=True, exist_ok=True)
     gap = out_dir / "gap.png"
