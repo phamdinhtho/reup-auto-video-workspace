@@ -844,9 +844,11 @@ def _yt_cho_studio(cs: _CuaSo, goc: str) -> bool:
                 return True
             if _thu(cs, YT_JS_SAI_KENH):
                 return False
-        elif not da_mo and time.time() > bat_dau + 12:
-            cs.di_den(goc)
-            da_mo = True
+        else:
+            _yt_tat_thong_bao(cs)                           # thông báo "Hoạt động cá nhân..." có thể hiện sau khi bấm kênh, chặn YouTube chuyển tiếp về Studio
+            if not da_mo and time.time() > bat_dau + 12:
+                cs.di_den(goc)
+                da_mo = True
         time.sleep(BUOC_NGHI)
     return False
 
@@ -861,7 +863,9 @@ def _yt_chuyen_kenh(cs: _CuaSo, ma_kenh: str, ten_kenh: str, buoc, ly_do: str = 
 
     def mo_danh_sach() -> list:
         cs.di_den(f"https://www.youtube.com/channel_switcher?next={goc}")
-        return json.loads(cs.cho(YT_JS_DS_KENH, TRANG_TOI_DA, "danh sách các kênh của tài khoản YouTube"))
+        ds = json.loads(cs.cho(YT_JS_DS_KENH, TRANG_TOI_DA, "danh sách các kênh của tài khoản YouTube"))
+        _yt_tat_thong_bao(cs, YT_CHO_THONG_BAO)             # kênh được chia sẻ quyền: YouTube hiện "Hoạt động cá nhân của bạn..." đè lên danh sách, phải bấm "Tôi hiểu" trước
+        return ds
 
     def chuan(s: str) -> str:
         return re.sub(r"\s+", " ", s or "").strip().casefold()
@@ -1046,26 +1050,58 @@ YT_LAM_MOI_TOI_DA = 2           # số lần làm mới trang và chọn lại t
 # và chặn trang nhập chi tiết, nên bộ đăng đứng chờ rồi báo "Hết thời gian chờ trang nhập chi tiết video". Nhận ra bằng CHỮ của hộp thoại (không dựa vào
 # cấu trúc DOM vì chưa đo được), kể cả khi nằm trong shadow root; trả JSON {chu, nut: {x, y} | null} hoặc chuỗi rỗng. `nut` chỉ lấy nút có nhãn vô hại
 # ("Đã hiểu", "Got it", "OK", "Đóng", "Close"), không bao giờ bấm nút điều khoản/chấp nhận.
-YT_JS_HOP_THOAI_LAM_MOI = (
+_JS_HOP_THOAI = (
     "(()=>{const vis=e=>!!(e.offsetParent||e.getClientRects().length);const norm=s=>(s||'').replace(/\\s+/g,' ').trim();"
-    "const KHOP=/đã có quyền sử dụng tính năng này|hãy thử làm mới trang|already have access to this feature|try refreshing/i;"
-    "const NUT=['đã hiểu','got it','ok','đóng','close'];const tat=[];const walk=r=>{for(const e of r.querySelectorAll('*')){tat.push(e);if(e.shadowRoot)walk(e.shadowRoot);}};walk(document);"
+    "const KHOP=/__KHOP__/i;"
+    "const NUT=['đã hiểu','tôi hiểu','got it','i understand','ok','đóng','close'];const tat=[];const walk=r=>{for(const e of r.querySelectorAll('*')){tat.push(e);if(e.shadowRoot)walk(e.shadowRoot);}};walk(document);"
     "const LA_NUT=e=>/^(ytcp-button|button|tp-yt-paper-button)$/i.test(e.tagName);"
-    "for(const d of tat){if(!(/^(tp-yt-paper-dialog|ytcp-dialog|ytcp-confirmation-dialog|ytcp-popup)$/i.test(d.tagName)||/dialog/.test((d.getAttribute&&d.getAttribute('role'))||'')))continue;"
+    "for(const d of tat){if(!(/^(tp-yt-paper-dialog|ytcp-dialog|ytcp-confirmation-dialog|ytcp-popup|yt-confirm-dialog-renderer)$/i.test(d.tagName)||/dialog/.test((d.getAttribute&&d.getAttribute('role'))||'')))continue;"
     "if(!vis(d))continue;const t=norm(d.innerText||d.textContent);if(!KHOP.test(t)||t.length>700)continue;let nut=null;"
     "for(const b of tat){if(!LA_NUT(b)||!vis(b)||!(d.contains(b)||(b.getRootNode().host&&d.contains(b.getRootNode().host))))continue;"
     "if(NUT.includes(norm(b.innerText||b.textContent).toLowerCase())){b.scrollIntoView({block:'center'});const r=b.getBoundingClientRect();nut={x:r.left+r.width/2,y:r.top+r.height/2};break;}}"
     "return JSON.stringify({chu:t.slice(0,160),nut});}return '';})()")
+YT_JS_HOP_THOAI_LAM_MOI = _JS_HOP_THOAI.replace("__KHOP__", "đã có quyền sử dụng tính năng này|hãy thử làm mới trang|already have access to this feature|try refreshing")
+# Thông báo thứ hai (ảnh chụp 02/11/2026) hiện trên trang "Tất cả các kênh" lúc chuyển sang kênh mà tài khoản chỉ được CHIA SẺ QUYỀN (người quản lý): "Hoạt động cá nhân
+# của bạn, chẳng hạn như tìm kiếm và xem video, sẽ được ghi nhận vào tài khoản cá nhân của bạn (email)." nút "Tôi hiểu". Nó đè lên danh sách kênh nên cú bấm chọn kênh rơi
+# vào hộp thoại và việc chuyển kênh đơ. Chỉ cần bấm "Tôi hiểu" là tiếp tục, không cần làm mới trang.
+YT_JS_THONG_BAO_CA_NHAN = _JS_HOP_THOAI.replace("__KHOP__", "hoạt động cá nhân của bạn|your personal activity|personal activity, such as")
+YT_CHO_THONG_BAO = 2.0          # giây chờ thông báo trên đây hiện ra sau khi mở danh sách kênh (hiện trễ một chút; không hiện thì chỉ mất ngần này giây)
 
 
-def _yt_hop_thoai_lam_moi(cs) -> dict | None:
-    """Hộp thoại "hãy thử làm mới trang" đang hiện (xem YT_JS_HOP_THOAI_LAM_MOI) -> {chu, nut}; None nếu không có hoặc không đọc được."""
-    v = _thu(cs, YT_JS_HOP_THOAI_LAM_MOI)
+def _yt_doc_hop_thoai(cs, js: str) -> dict | None:
+    """Chạy một chuỗi JS nhận hộp thoại (xem _JS_HOP_THOAI) -> {chu, nut}; None nếu không có hoặc không đọc được."""
+    v = _thu(cs, js)
     try:
         d = json.loads(v) if isinstance(v, str) and v else None
     except ValueError:
         return None
     return d if isinstance(d, dict) else None
+
+
+def _yt_hop_thoai_lam_moi(cs) -> dict | None:
+    """Hộp thoại "hãy thử làm mới trang" đang hiện (xem YT_JS_HOP_THOAI_LAM_MOI) -> {chu, nut}; None nếu không có hoặc không đọc được."""
+    return _yt_doc_hop_thoai(cs, YT_JS_HOP_THOAI_LAM_MOI)
+
+
+def _yt_tat_thong_bao(cs, cho: float = 0.0) -> bool:
+    """Bấm "Tôi hiểu" nếu YouTube đang hiện thông báo "hoạt động cá nhân của bạn sẽ được ghi nhận vào tài khoản cá nhân" (kênh được chia sẻ quyền). Chờ tối đa
+    `cho` giây cho nó hiện. True khi đã bấm. Chỉ bấm nút có nhãn vô hại (Tôi hiểu, Đã hiểu, OK...), không có nút như vậy thì không bấm gì."""
+    han = time.time() + cho
+    while True:
+        d = _yt_doc_hop_thoai(cs, YT_JS_THONG_BAO_CA_NHAN)
+        if d:
+            nut = d.get("nut")
+            if isinstance(nut, dict) and "x" in nut and "y" in nut:
+                try:
+                    cs.chuot(nut["x"], nut["y"])
+                    time.sleep(0.5)
+                    return True
+                except Exception:
+                    return False
+            return False
+        if time.time() >= han:
+            return False
+        time.sleep(BUOC_NGHI)
 
 
 def _yt_chon_tep_cho_chi_tiet(cs, dich: dict, url_tai_len: str, tep: Path, buoc) -> None:

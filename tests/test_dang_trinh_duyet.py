@@ -21,6 +21,17 @@ KENH = "UCwqt8imb3VnHOijVX1SJ4Nw"
 LINK = f"https://studio.youtube.com/channel/{KENH}"
 
 
+_CHO_THONG_BAO_GOC = dang.YT_CHO_THONG_BAO
+
+
+def setUpModule():
+    dang.YT_CHO_THONG_BAO = 0         # bộ đăng chờ tối đa vài giây cho thông báo của YouTube hiện ra; test không chờ thật
+
+
+def tearDownModule():
+    dang.YT_CHO_THONG_BAO = _CHO_THONG_BAO_GOC
+
+
 class ChuanHoaUrlTest(unittest.TestCase):
     def test_link_kenh_youtube_dung_dang(self):
         self.assertEqual(dang.chuan_hoa_url("youtube", LINK), LINK)
@@ -810,6 +821,67 @@ class ChanDoanHopThoaiYoutubeTest(unittest.TestCase):
 
     def test_loi_dai_khong_bi_cat_o_300_ky_tu(self):
         self.assertGreaterEqual(dang.LOI_TOI_DA, 700)                           # đoạn "[Chẩn đoán: ...]" của chuyển kênh dài ~600 ký tự
+
+
+class CuaSoThongBaoCaNhan(CuaSoDoiKenh):
+    """Trang "Tất cả các kênh" hiện thông báo "Hoạt động cá nhân của bạn... sẽ được ghi nhận vào tài khoản cá nhân" (kênh được chia sẻ quyền, ảnh chụp 02/11/2026) đè lên
+    danh sách: cú bấm vào dòng kênh bị hộp thoại nuốt cho tới khi bấm "Tôi hiểu"."""
+    NUT = (500, 440)
+
+    def __init__(self, co_nut=True, **kw):
+        super().__init__(**kw)
+        self.co_thong_bao, self.da_bam_tb, self.bi_chan, self.co_nut = False, 0, 0, co_nut
+
+    def di_den(self, url):
+        super().di_den(url)
+        self.co_thong_bao = "channel_switcher" in url                              # mỗi lần mở danh sách kênh lại hiện thông báo
+
+    def chuot(self, x, y):
+        if self.co_thong_bao and (x, y) == self.NUT:
+            self.co_thong_bao, self.da_bam_tb = False, self.da_bam_tb + 1
+        elif self.co_thong_bao:
+            self.bi_chan += 1                                                      # cú bấm rơi vào hộp thoại, danh sách không nhận được
+        else:
+            super().chuot(x, y)
+
+    def js(self, bieu_thuc, timeout=20):
+        if bieu_thuc == dang.YT_JS_THONG_BAO_CA_NHAN:
+            if not self.co_thong_bao:
+                return ""
+            return json.dumps({"chu": "Hoạt động cá nhân của bạn, chẳng hạn như tìm kiếm và xem video...", "nut": {"x": self.NUT[0], "y": self.NUT[1]} if self.co_nut else None})
+        return super().js(bieu_thuc, timeout)
+
+
+class ThongBaoCaNhanYoutubeTest(unittest.TestCase):
+    """Chuyển kênh khi YouTube hiện thông báo "Hoạt động cá nhân của bạn..." (người dùng báo "chỉ cần nhấn Tôi hiểu là tiếp tục được nhưng hệ thống bị đơ")."""
+
+    def mo(self, cs):
+        d = {"id": "0123456789ab", "nen_tang": "youtube", "ten": "K", "url": f"https://studio.youtube.com/channel/{MA_KENH[0]}", "ten_kenh": TEN_KENH[0]}
+        with mock.patch.object(dang.time, "sleep"):
+            dang._yt_mo_kenh(cs, d, d["url"] + "/videos/upload?d=ud", JS_TAI_LEN, "hết giờ")
+
+    def test_bam_toi_hieu_truoc_khi_chon_kenh_thi_chuyen_duoc(self):
+        cs = CuaSoThongBaoCaNhan(hoat_dong=1)
+        self.mo(cs)
+        self.assertEqual(cs.da_bam_tb, 1)                                          # đã bấm "Tôi hiểu"
+        self.assertEqual(cs.bi_chan, 0)                                            # và không cú bấm nào bị hộp thoại nuốt
+        self.assertEqual((cs.da_bam, cs.hoat_dong), ([0], 0))                      # chuyển kênh được
+
+    def test_khong_co_thong_bao_thi_khong_bam_them_gi(self):
+        cs = CuaSoDoiKenh(hoat_dong=1)
+        self.mo(cs)
+        self.assertEqual(cs.da_bam, [0])
+
+    def test_co_thong_bao_ma_khong_co_nut_an_toan_thi_khong_bam_bua(self):
+        cs = CuaSoThongBaoCaNhan(hoat_dong=1, co_nut=False)
+        self.assertFalse(dang._yt_tat_thong_bao(cs))                               # không thấy nhãn "Tôi hiểu"... thì không bấm
+        self.assertEqual((cs.da_bam_tb, cs.bi_chan), (0, 0))
+
+    def test_tat_thong_bao_tra_true_khi_da_bam_va_false_khi_khong_co(self):
+        cs = CuaSoThongBaoCaNhan(hoat_dong=1)
+        cs.co_thong_bao = True
+        self.assertTrue(dang._yt_tat_thong_bao(cs))
+        self.assertFalse(dang._yt_tat_thong_bao(cs))
 
 
 class ThongTinKenhKhacTest(unittest.TestCase):
