@@ -35,6 +35,7 @@ from fastapi import HTTPException
 
 from backend.cau_hinh import THU_MUC_DU_LIEU
 from backend.services.tai_ve import trinh_duyet_bilibili
+from backend.services.he_thong import trinh_duyet_chung
 from backend.services.he_thong.luu_tru import doc_json, ghi_json
 
 PROVIDERS = {
@@ -256,7 +257,13 @@ def _attach_page(cdp):
 
 def _launch(url: str = "about:blank", size: str = "900,760", offscreen: bool = False, profile: Path | None = None):
     """Mở trình duyệt (cửa sổ thường, KHÔNG headless: headless bị DeepSeek chặn) với hồ sơ riêng; trả (tiến trình, DevTools).
-    `profile`: hồ sơ khác hồ sơ dịch (dùng cho Gemini, services/ai/gemini_web.py)."""
+    `profile`: hồ sơ khác hồ sơ dịch (dùng cho Gemini, services/ai/gemini_web.py).
+    Khi bật trình duyệt chung (`trinh_duyet_chung.bat()`) thì KHÔNG mở trình duyệt mới: mở một cửa sổ của trình duyệt chung, `profile` bị bỏ qua."""
+    if trinh_duyet_chung.bat():
+        try:
+            return trinh_duyet_chung.mo_cua_so(url, size, offscreen and not SHOW)
+        except trinh_duyet_chung.LoiTrinhDuyet as loi:
+            raise WebChatError(str(loi)) from None
     exe = trinh_duyet_bilibili.tim_trinh_duyet()
     if not exe:
         raise WebChatError("Không tìm thấy Edge hoặc Chrome trên máy (đặt CHROME_PATH nếu cài ở chỗ khác).")
@@ -286,7 +293,13 @@ def _launch_plain(url: str, size: str = "920,720", profile: Path | None = None):
     """Mở trình duyệt như người dùng thường, KHÔNG có cổng gỡ lỗi (dùng để đăng nhập). Có cổng gỡ lỗi thì
     `navigator.webdriver` bằng true (đã đo 14/10/2026) và Google/Apple báo "trình duyệt không an toàn", không cho đăng nhập.
     Vị trí cửa sổ luôn được ép trên màn hình: hồ sơ này cũng dùng cho cửa sổ dịch ngoài màn hình nên Edge nhớ vị trí
-    âm của lần trước và mở cửa sổ đăng nhập ở ngoài tầm nhìn (đã gặp: x = -870)."""
+    âm của lần trước và mở cửa sổ đăng nhập ở ngoài tầm nhìn (đã gặp: x = -870).
+    Bật trình duyệt chung thì đóng nó trước (hai tiến trình không dùng chung một hồ sơ) rồi mở cửa sổ thường trên hồ sơ chung."""
+    if trinh_duyet_chung.bat():
+        try:
+            return trinh_duyet_chung.mo_dang_nhap_thuong(url, size)
+        except trinh_duyet_chung.LoiTrinhDuyet as loi:
+            raise WebChatError(str(loi)) from None
     exe = trinh_duyet_bilibili.tim_trinh_duyet()
     if not exe:
         raise WebChatError("Không tìm thấy Edge hoặc Chrome trên máy (đặt CHROME_PATH nếu cài ở chỗ khác).")

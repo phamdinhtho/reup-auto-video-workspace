@@ -12,7 +12,7 @@ from backend.routes.tai_ve.phan_tich import bo_dinh_tuyen as phan_tich_bo_dinh_t
 from backend.routes.he_thong.chu_y import bo_dinh_tuyen as chu_y_bo_dinh_tuyen
 from backend.routes.he_thong.sao_luu import bo_dinh_tuyen as sao_luu_bo_dinh_tuyen
 from backend.routes.he_thong.dong_bo_firebase import bo_dinh_tuyen as dong_bo_firebase_bo_dinh_tuyen
-from backend.services.he_thong import dong_bo_firebase
+from backend.services.he_thong import dong_bo_firebase, trinh_duyet_chung
 from backend.routes.tai_ve.quan_ly_cookie import bo_dinh_tuyen as quan_ly_cookie_bo_dinh_tuyen
 from backend.routes.tai_ve.kham_pha import bo_dinh_tuyen as kham_pha_bo_dinh_tuyen
 from backend.routes.tai_ve.tai_qua_may_chu import bo_dinh_tuyen as tai_qua_may_chu_bo_dinh_tuyen
@@ -73,8 +73,10 @@ async def lifespan(_app):
     start_studio_sync()    # tự hỏi Studio các video đã gửi tới đâu và gửi lại mục lỗi (STUDIO_AUTO=0 để tắt)
     start_dang_thuc_day()  # đóng trình duyệt đăng bị sót và đánh dấu việc đăng bị mất khi khởi động lại; quét lại mỗi 5 phút (DANG_THUC_DAY=0 để tắt)
     start_ai_cleaner()     # bộ định giờ tự động dọn session chat cũ của AI lúc 8h sáng hàng ngày
+    threading.Thread(target=trinh_duyet_chung.khoi_dong, name="trinh-duyet-chung", daemon=True).start()   # mở sẵn (hoặc nối lại) MỘT trình duyệt dùng chung khi đã bật; xem trinh_duyet_chung.py
     dong_bo_firebase.start_sao_luu_hang_ngay()   # chế độ Firebase CHÍNH: mỗi ngày một bản sao lưu về data/backup/ (FIREBASE_BACKUP=0 để tắt)
     yield
+    await run_in_threadpool(trinh_duyet_chung.dong_het)   # tắt server bình thường thì đóng luôn trình duyệt chung (bị giết đột ngột thì lần sau tự nối lại)
     await run_in_threadpool(dong_bo_firebase.xa_het)   # tắt server: đẩy nốt các thay đổi còn chờ (ở chế độ CHÍNH chúng chỉ còn trong RAM)
 
 

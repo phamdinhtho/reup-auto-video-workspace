@@ -20,7 +20,7 @@ Các nhóm module (dùng chung cho `routes/<nhóm>/` và `services/<nhóm>/`):
 
 | Nhóm | services | routes |
 |---|---|---|
-| `he_thong` | `luu_tru` (JSON cục bộ, mã ngắn), `co_so_tac_vu` (hạ tầng job ffmpeg), `sao_luu_cau_hinh`, `di_chuyen_du_lieu`, `nhat_ky_loi`, `chu_y`, `uoc_tinh`, `kiem_tra_tinh_nang`, `dong_bo_firebase` (bản sao dữ liệu nhẹ lên Firebase, xem AGENTS.md) | `chu_y`, `nhat_ky_loi`, `kiem_tra_tinh_nang`, `quan_ly_tac_vu`, `sao_luu`, `tac_vu_nen`, `dong_bo_firebase` |
+| `he_thong` | `luu_tru` (JSON cục bộ, mã ngắn), `co_so_tac_vu` (hạ tầng job ffmpeg), `sao_luu_cau_hinh`, `di_chuyen_du_lieu`, `nhat_ky_loi`, `chu_y`, `uoc_tinh`, `kiem_tra_tinh_nang`, `dong_bo_firebase` (Firebase làm nguồn chính cho dữ liệu nhẹ, xem AGENTS.md), `trinh_duyet_chung` (một trình duyệt một hồ sơ cho mọi tính năng cần đăng nhập, xem AGENTS.md) | `chu_y`, `nhat_ky_loi`, `kiem_tra_tinh_nang`, `quan_ly_tac_vu`, `sao_luu`, `tac_vu_nen`, `dong_bo_firebase` |
 | `tai_ve` | `nen_tang`, `cookie_nen_tang`, `dang_nhap_nen_tang`, `phan_tich_video`, `ma_tai`, `trinh_duyet_bilibili`, `snap_wc`, `kham_pha` | `kham_pha`, `phan_tich`, `quan_ly_cookie`, `tai_qua_may_chu`, `tich_hop_snapwc` |
 | `kho_video` | `kho` (lõi Kho), `luu_vao_kho`, `crawl_kenh`, `don_kho`, `thong_ke_kenh`, `kenh`, `ban_xem_h264` | `kho`, `kenh` |
 | `giong_noi` | `long_tieng`, `giong_vieneu`, `worker_vieneu`, `nhan_dang_giong`, `nhan_dien_gioi_tinh` | `long_tieng`, `nhan_dang_giong_noi` |

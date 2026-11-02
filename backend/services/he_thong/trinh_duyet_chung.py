@@ -1,0 +1,363 @@
+"""MỘT trình duyệt (một hồ sơ) dùng chung cho mọi tính năng cần đăng nhập: DeepSeek, đăng YouTube / Facebook / TikTok.
+
+Trước đây mỗi tính năng có hồ sơ riêng, nên mỗi cái một trình duyệt, mở khi cần rồi đóng. Edge/Chrome chỉ cho MỘT tiến trình
+trên mỗi hồ sơ, vì vậy muốn dùng chung thì phải dùng chung cả hồ sơ: mỗi tính năng chỉ còn là một CỬA SỔ (target) của trình duyệt
+chung, cookie chia theo trang web nên các trang không đụng nhau (mỗi trang một tài khoản).
+
+Cách nối vào code cũ để ít phải sửa chỗ gọi: `chat_web._launch` / `_launch_plain` (các tính năng đều đi qua hai hàm này, rồi
+`_shutdown`) gọi `mo_cua_so` / `mo_dang_nhap_thuong` ở đây khi `bat()`. `mo_cua_so` trả cặp (đối tượng giống tiến trình, đối tượng
+giống DevTools) nhưng mọi lệnh đều bị giới hạn trong các cửa sổ của chính tính năng đó: `Browser.close` chỉ đóng cửa sổ của nó,
+`Target.getTargets` chỉ thấy cửa sổ của nó, `Target.createTarget` luôn mở CỬA SỔ MỚI. Mỗi cửa sổ có kết nối DevTools riêng nên nhiều
+tính năng chạy song song được (`_KhachDevTools` không an toàn khi dùng chung giữa các luồng).
+
+Đăng nhập kiểu thường (Google/Apple/Facebook chặn trình duyệt có cổng gỡ lỗi): phải ĐÓNG trình duyệt chung rồi mở cửa sổ thường
+không có cổng gỡ lỗi trên cùng hồ sơ (hai tiến trình không dùng chung một hồ sơ); trong lúc đó các tính năng khác báo lỗi
+"đang đăng nhập", đóng cửa sổ đăng nhập xong thì tự mở lại trình duyệt chung ở lần dùng kế tiếp.
+
+Trình duyệt chung sống sót khi server khởi động lại (là tiến trình độc lập): lần sau tìm `DevToolsActivePort` trong hồ sơ và kết nối
+lại thay vì mở cái mới. Tắt server bình thường thì đóng nó. Mặc định TẮT; bật bằng `data/trinh_duyet.json` ({"chung": true})
+hoặc `TRINH_DUYET_CHUNG=1`. Hồ sơ chung: `data/login/chung/` (`TRINH_DUYET_CHUNG_DIR`)."""
+
+import atexit
+import json
+import logging
+import os
+from pathlib import Path
+import subprocess
+import threading
+import time
+
+from backend.cau_hinh import THU_MUC_DU_LIEU
+from backend.services.tai_ve import trinh_duyet_bilibili as tdb
+
+nhat_ky = logging.getLogger("autoreup.trinh_duyet")
+
+TEN_FILE_CAU_HINH = "trinh_duyet.json"
+AN_CUA_SO_NEO = (-32000, -32000)          # cửa sổ neo (about:blank) giữ trình duyệt sống khi mọi cửa sổ tính năng đã đóng
+CHO_THOAT = 10                            # giây chờ trình duyệt thoát hẳn (nhả khoá hồ sơ) trước khi mở cửa sổ đăng nhập thường
+SO_LAN_MO = 3
+# Lệnh DevTools xoá dữ liệu CẢ HỒ SƠ: ở hồ sơ chung sẽ xoá luôn phiên đăng nhập YouTube/Facebook/... của mọi tính năng khác.
+LENH_BI_CHAN = frozenset({"Storage.clearCookies", "Network.clearBrowserCookies"})
+
+
+class LoiTrinhDuyet(RuntimeError):
+    """Không mở/dùng được trình duyệt chung (thông báo tiếng Việt, hiện thẳng cho người dùng)."""
+
+
+def bat() -> bool:
+    v = os.environ.get("TRINH_DUYET_CHUNG")
+    if v in ("0", "1"):
+        return v == "1"
+    try:
+        d = json.loads((THU_MUC_DU_LIEU / TEN_FILE_CAU_HINH).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(d, dict) and d.get("chung") is True
+
+
+def ho_so() -> Path:
+    return Path(os.environ.get("TRINH_DUYET_CHUNG_DIR") or THU_MUC_DU_LIEU / "login" / "chung")
+
+
+def _kich_thuoc(size: str) -> tuple:
+    try:
+        r, c = (int(x) for x in str(size).split(","))
+        return max(200, r), max(200, c)
+    except (ValueError, TypeError):
+        return 1280, 900
+
+
+class _CdpPhamVi:
+    """Giống `_KhachDevTools` nhưng chỉ thao tác trong các cửa sổ do chính nó mở (xem docstring module)."""
+
+    def __init__(self, chung, ket_noi, an: bool):
+        self._chung, self._c, self._an = chung, ket_noi, an
+        self._cua_so: list = []
+        self._dong = False
+        self._khoa = threading.Lock()
+
+    def call(self, method: str, params: dict | None = None, session: str | None = None, timeout: float = 30) -> dict:
+        if self._dong:
+            raise RuntimeError("Cửa sổ trình duyệt đã đóng")
+        if method in LENH_BI_CHAN:
+            raise RuntimeError(f"{method} bị chặn ở trình duyệt chung: sẽ xoá phiên đăng nhập của mọi tính năng khác")
+        if method == "Browser.close":
+            self.dong_cac_cua_so()
+            return {}
+        if method == "Target.createTarget":
+            p = dict(params or {})
+            p.setdefault("newWindow", True)   # tab mới chen vào cửa sổ của tính năng khác là sai: mỗi tính năng một cửa sổ riêng
+            kq = self._c.call(method, p, session, timeout)
+            with self._khoa:
+                self._cua_so.append(kq.get("targetId"))
+            return kq
+        if method == "Target.getTargets":
+            kq = self._c.call(method, params, session, timeout)
+            with self._khoa:
+                cua_so = set(self._cua_so)
+            kq["targetInfos"] = [t for t in kq.get("targetInfos") or [] if t.get("targetId") in cua_so]
+            return kq
+        return self._c.call(method, params, session, timeout)
+
+    def mo_cua_so_dau(self, url: str, size: str) -> str:
+        r, c = _kich_thuoc(size)
+        params = {"url": url or "about:blank", "width": r, "height": c}
+        if self._an:
+            params.update(left=AN_CUA_SO_NEO[0], top=AN_CUA_SO_NEO[1])
+        return self.call("Target.createTarget", params)["targetId"]
+
+    def con_song(self) -> bool:
+        """Còn ít nhất một cửa sổ của tính năng này (người dùng có thể đã đóng tay, hoặc trình duyệt đã chết)?"""
+        if self._dong:
+            return False
+        with self._khoa:
+            cua_so = list(self._cua_so)
+        if not cua_so:
+            return False
+        try:
+            con = {t.get("targetId") for t in self._c.call("Target.getTargets", timeout=3).get("targetInfos") or []}
+        except Exception:
+            return False
+        return any(t in con for t in cua_so)
+
+    def dong_cac_cua_so(self) -> None:
+        """Đóng cửa sổ của tính năng này, KHÔNG đóng trình duyệt. Dùng kết nối MỚI vì kết nối của cửa sổ có thể đang bận chờ
+        lệnh ở luồng khác (đồng hồ canh, nút Dừng) và `_KhachDevTools` không an toàn khi hai luồng cùng đọc."""
+        with self._khoa:
+            cua_so, self._cua_so = list(self._cua_so), []
+        if not cua_so:
+            return
+        url = self._chung._url_dieu_khien()
+        if not url:
+            return
+        try:
+            tam = tdb._KhachDevTools(url)
+        except Exception:
+            return
+        try:
+            for t in cua_so:
+                try:
+                    tam.call("Target.closeTarget", {"targetId": t}, timeout=5)
+                except Exception:
+                    pass
+        finally:
+            tam.close()
+
+    def close(self) -> None:
+        if self._dong:
+            return
+        self.dong_cac_cua_so()
+        self._dong = True
+        self._c.close()   # luồng khác đang chờ lệnh trên kết nối này sẽ nhận lỗi ngay thay vì treo
+        self._chung._bo(self)
+
+
+class _TienTrinhCuaSo:
+    """Giả `subprocess.Popen` đủ dùng cho `chat_web._shutdown` và các vòng `proc.poll()`: một cửa sổ của trình duyệt chung."""
+
+    pid = None
+    returncode = None
+
+    def __init__(self, cdp: _CdpPhamVi):
+        self._cdp = cdp
+
+    def poll(self):
+        return None if self._cdp.con_song() else 0
+
+    def wait(self, timeout=None):
+        han = None if timeout is None else time.time() + timeout
+        while self.poll() is None:
+            if han is not None and time.time() >= han:
+                raise subprocess.TimeoutExpired("cua-so-trinh-duyet-chung", timeout)
+            time.sleep(0.1)
+        return 0
+
+    def terminate(self) -> None:
+        self._cdp.close()
+
+    kill = terminate
+
+
+class TrinhDuyetChung:
+    def __init__(self):
+        self._khoa = threading.RLock()
+        self._tien_trinh = None
+        self._thuong = None
+        self._cac_cua_so: set = set()
+
+    # ---- hồ sơ / cổng điều khiển
+    def _url_dieu_khien(self) -> str | None:
+        try:
+            dong = (ho_so() / "DevToolsActivePort").read_text(encoding="utf-8").splitlines()
+        except OSError:
+            return None
+        return f"ws://127.0.0.1:{dong[0]}{dong[1]}" if len(dong) >= 2 and dong[0].isdigit() else None
+
+    def _xoa_tep_cong(self) -> None:
+        try:
+            (ho_so() / "DevToolsActivePort").unlink()
+        except OSError:
+            pass
+
+    def _bo(self, cdp) -> None:
+        self._cac_cua_so.discard(cdp)
+
+    # ---- mở / nối lại trình duyệt
+    def _co_dang_nhap_thuong(self) -> None:
+        t = self._thuong
+        if t is not None:
+            if t.poll() is None:
+                raise LoiTrinhDuyet("Đang có cửa sổ đăng nhập mở: hãy đăng nhập xong rồi ĐÓNG cửa sổ đó, sau đó thử lại.")
+            self._thuong = None
+
+    def _mo(self) -> None:
+        exe = tdb.tim_trinh_duyet()
+        if not exe:
+            raise LoiTrinhDuyet("Không tìm thấy Edge hoặc Chrome trên máy (đặt CHROME_PATH nếu cài ở chỗ khác).")
+        thu_muc = ho_so()
+        thu_muc.mkdir(parents=True, exist_ok=True)
+        hien = os.environ.get("WEBCHAT_SHOW", "0") == "1"
+        co = ["--no-first-run", "--no-default-browser-check", "--lang=vi", "--window-size=800,600", "--remote-debugging-port=0",
+              f"--user-data-dir={thu_muc}", "--mute-audio",
+              # cửa sổ ngoài màn hình / bị che không được giảm tốc (nếu không trang không dựng chữ, hẹn giờ chậm)
+              "--disable-features=CalculateNativeWinOcclusion", "--disable-backgrounding-occluded-windows",
+              "--disable-renderer-backgrounding", "--disable-background-timer-throttling"]
+        if not hien:
+            co.append(f"--window-position={AN_CUA_SO_NEO[0]},{AN_CUA_SO_NEO[1]}")
+        loi_cuoi = None
+        for lan in range(SO_LAN_MO):
+            self._xoa_tep_cong()
+            tien_trinh = subprocess.Popen([exe, *co, "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            try:
+                tdb._doc_cong_dieu_khien(thu_muc, tien_trinh)
+                self._tien_trinh = tien_trinh
+                return
+            except Exception as loi:   # noqa: BLE001
+                # Thoát ngay thường là hồ sơ còn bị tiến trình cũ giữ khoá (vừa đóng cửa sổ đăng nhập): chờ chút rồi thử lại
+                loi_cuoi = loi
+                try:
+                    tien_trinh.kill()
+                except Exception:
+                    pass
+                time.sleep(1.5)
+        raise LoiTrinhDuyet(f"Không mở được trình duyệt chung ({loi_cuoi}).")
+
+    def _ket_noi(self):
+        """Kết nối DevTools MỚI tới trình duyệt chung; mở (hoặc nối lại cái đang chạy) nếu cần. Gọi khi đang giữ `_khoa`."""
+        url = self._url_dieu_khien()
+        if url:
+            try:
+                return tdb._KhachDevTools(url)
+            except Exception:
+                self._xoa_tep_cong()   # tệp cổng cũ của lần chạy trước, trình duyệt đã chết
+        self._mo()
+        url = self._url_dieu_khien()
+        if not url:
+            raise LoiTrinhDuyet("Trình duyệt chung không mở được cổng điều khiển.")
+        try:
+            return tdb._KhachDevTools(url)
+        except Exception as loi:   # noqa: BLE001
+            raise LoiTrinhDuyet(f"Không kết nối được trình duyệt chung ({type(loi).__name__}).") from None
+
+    def mo_cua_so(self, url: str = "about:blank", size: str = "900,760", an: bool = False):
+        """Mở MỘT cửa sổ mới trong trình duyệt chung. Trả (giả-tiến-trình, giả-DevTools) như `chat_web._launch`."""
+        with self._khoa:
+            self._co_dang_nhap_thuong()
+            ket_noi = self._ket_noi()
+        cdp = _CdpPhamVi(self, ket_noi, an)
+        try:
+            cdp.mo_cua_so_dau(url, size)
+        except Exception:
+            cdp.close()
+            raise
+        self._cac_cua_so.add(cdp)
+        return _TienTrinhCuaSo(cdp), cdp
+
+    def mo_dang_nhap_thuong(self, url: str, size: str = "920,720"):
+        """Cửa sổ đăng nhập KHÔNG có cổng gỡ lỗi (Google/Apple/Facebook chặn nếu có): đóng trình duyệt chung rồi mở một
+        trình duyệt thường trên cùng hồ sơ. Trả `Popen`; người gọi chờ `poll()` tới khi người dùng đóng cửa sổ."""
+        exe = tdb.tim_trinh_duyet()
+        if not exe:
+            raise LoiTrinhDuyet("Không tìm thấy Edge hoặc Chrome trên máy (đặt CHROME_PATH nếu cài ở chỗ khác).")
+        with self._khoa:
+            self._co_dang_nhap_thuong()
+            self._dong_het_khong_khoa()
+            thu_muc = ho_so()
+            thu_muc.mkdir(parents=True, exist_ok=True)
+            co = ["--no-first-run", "--no-default-browser-check", "--lang=vi", f"--window-size={size}", "--window-position=60,40", f"--user-data-dir={thu_muc}"]
+            self._thuong = subprocess.Popen([exe, *co, url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return self._thuong
+
+    # ---- đóng
+    def _dong_het_khong_khoa(self) -> None:
+        url = self._url_dieu_khien()
+        if url:
+            try:
+                tam = tdb._KhachDevTools(url)
+                try:
+                    tam.call("Browser.close", timeout=3)
+                except Exception:
+                    pass
+                tam.close()
+            except Exception:
+                pass
+        tien_trinh, self._tien_trinh = self._tien_trinh, None
+        if tien_trinh is not None:
+            try:
+                tien_trinh.wait(timeout=CHO_THOAT)
+            except Exception:
+                try:
+                    tien_trinh.kill()
+                except Exception:
+                    pass
+        # Trình duyệt do lần chạy trước mở (không có Popen): chờ cổng điều khiển biến mất rồi mới coi là đã đóng
+        han = time.time() + CHO_THOAT
+        while self._url_dieu_khien() and time.time() < han:
+            try:
+                tdb._KhachDevTools(self._url_dieu_khien()).close()
+            except Exception:
+                break
+            time.sleep(0.3)
+        self._xoa_tep_cong()
+        for cdp in list(self._cac_cua_so):
+            cdp._dong = True
+            try:
+                cdp._c.close()
+            except Exception:
+                pass
+        self._cac_cua_so.clear()
+
+    def dong_het(self) -> None:
+        """Đóng trình duyệt chung và mọi cửa sổ (tắt server, hoặc trước khi mở cửa sổ đăng nhập thường)."""
+        with self._khoa:
+            self._dong_het_khong_khoa()
+            t, self._thuong = self._thuong, None
+            if t is not None and t.poll() is None:
+                try:
+                    t.terminate()
+                except Exception:
+                    pass
+
+    def khoi_dong(self) -> None:
+        """Mở sẵn (hoặc nối lại) trình duyệt chung lúc server khởi động để lần dùng đầu không phải chờ. Lỗi chỉ ghi log."""
+        if not bat():
+            return
+        try:
+            with self._khoa:
+                self._co_dang_nhap_thuong()
+                self._ket_noi().close()
+        except Exception as loi:   # noqa: BLE001
+            nhat_ky.warning("Chưa mở sẵn được trình duyệt chung: %s", loi)
+
+    def trang_thai(self) -> dict:
+        return {"enabled": bat(), "profile": ho_so().name, "running": self._url_dieu_khien() is not None,
+                "windows": len(self._cac_cua_so), "login_window": self._thuong is not None and self._thuong.poll() is None}
+
+
+chung = TrinhDuyetChung()
+mo_cua_so = chung.mo_cua_so
+mo_dang_nhap_thuong = chung.mo_dang_nhap_thuong
+dong_het = chung.dong_het
+khoi_dong = chung.khoi_dong
+trang_thai = chung.trang_thai
+atexit.register(lambda: chung.dong_het() if bat() else None)
