@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+import subprocess
 import unittest
 from unittest import mock
 
@@ -142,6 +143,130 @@ class StartJobTest(DubEnvCase):
         with mock.patch.object(mw, "ask_video", side_effect=mw.MetaWebError("Meta AI chưa nhận xong file video")):
             job = self.wait_job(mt.start_job("a1")["id"])
         self.assertIn("chưa nhận xong", job["error"])
+
+
+def _ff(*a):
+    """Chạy ffmpeg tạo tệp mẫu."""
+    subprocess.run([mt.FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", *a], check=True, capture_output=True)
+
+
+def _probe(path) -> dict:
+    r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration:stream=codec_type,codec_name,height", "-of", "json", str(path)],
+                       capture_output=True, text=True, check=True)
+    d = json.loads(r.stdout)
+    return {"dur": float(d["format"]["duration"]), "streams": {s["codec_type"]: s for s in d["streams"]}}
+
+
+@unittest.skipUnless(HAVE_FFMPEG, "cần ffmpeg và ffprobe")
+class BanNheTest(DubEnvCase):
+    """Video lớn (đã gặp: marathon 1080x1920 dài 21 phút, 737 MB) không được làm cả quy trình lỗi: gửi Meta AI bản nhẹ, chỉ cần giọng nói."""
+
+    def setUp(self):
+        super().setUp()
+        self.work = self.base / "work"
+        self.work.mkdir()
+        self._p = [mock.patch.object(mt, "THU_MUC_BIEN_TAP", self.base / "edit")]
+        for p in self._p:
+            p.start()
+
+    def tearDown(self):
+        for p in reversed(self._p):
+            p.stop()
+        super().tearDown()
+
+    def them_muc_tach_hinh_tieng(self):
+        """Mục kiểu Bilibili: hình và tiếng là HAI file (giống video marathon), tiếng dài 5 giây."""
+        _ff("-f", "lavfi", "-i", "testsrc=size=640x360:rate=25:duration=5", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(self.root / "Bilibili/K/h.mp4"))
+        _ff("-f", "lavfi", "-i", "sine=frequency=330:duration=5", "-c:a", "aac", str(self.root / "Bilibili/K/t.m4a"))
+        muc = mt.lib._load_index()
+        muc.append({"id": "b1", "key": "k:b1", "url": "", "title": "T", "rel": "Bilibili/K/h.mp4", "ext": "mp4", "audio_rel": "Bilibili/K/t.m4a", "audio_ext": "m4a",
+                    "duration": 5, "size": 1, "added_at": "2026-10-01T10:00:00", "platform": "Bilibili"})
+        mt.lib._save_index(muc)
+
+    def test_file_nho_van_gui_nguyen_file_nhu_cu(self):
+        item = mt.lib.get_item("a1")
+        self.assertEqual(Path(mt._prepare(item, self.work)), Path(mt.lib.source_path("a1")[0]))
+
+    def test_muc_tach_hinh_tieng_nho_van_ghep_chep_luong_nhu_cu(self):
+        self.them_muc_tach_hinh_tieng()
+        out = mt._prepare(mt.lib.get_item("b1"), self.work)
+        self.assertEqual(Path(out).name, "meta.mp4")
+        info = _probe(out)
+        self.assertEqual(info["streams"]["video"]["height"], 360)      # chép luồng: giữ nguyên hình gốc
+        self.assertAlmostEqual(info["dur"], 5, delta=0.6)
+
+    def test_file_lon_thi_tao_ban_nhe_giu_nguyen_thoi_luong_va_tieng(self):
+        item = mt.lib.get_item("a1")
+        job = {}
+        with mock.patch.object(mt, "NGUONG_BAN_NHE_MB", 0):
+            out = mt._prepare(item, self.work, job)
+        self.assertEqual(Path(out).name, "meta-nhe.mp4")
+        info = _probe(out)
+        self.assertEqual(info["streams"]["video"]["codec_name"], "h264")
+        self.assertEqual(info["streams"]["video"]["height"], 240)      # thu nhỏ 240p (hình thật hoặc hình đen dự phòng)
+        self.assertEqual(info["streams"]["audio"]["codec_name"], "aac")
+        self.assertAlmostEqual(info["dur"], 6, delta=0.8)               # mốc thời gian giữ nguyên để lời có mốc giờ vẫn khớp
+        self.assertIn("bản nhẹ", job["stage"])
+
+    def test_muc_tach_hinh_tieng_lon_lay_tieng_tu_file_tieng_rieng(self):
+        self.them_muc_tach_hinh_tieng()
+        with mock.patch.object(mt, "NGUONG_BAN_NHE_MB", 0):
+            out = mt._prepare(mt.lib.get_item("b1"), self.work)
+        info = _probe(out)
+        self.assertEqual(info["streams"]["audio"]["codec_name"], "aac")
+        self.assertAlmostEqual(info["dur"], 5, delta=0.8)
+
+    def lenh_ffmpeg(self, goi):
+        return [c.args[0] for c in goi.call_args_list if c.args and str(c.args[0][0]) == str(mt.FFMPEG)]
+
+    def test_video_nhieu_khung_then_chot_dung_cach_nhanh_giu_hinh_that(self):
+        _ff("-f", "lavfi", "-i", "testsrc=size=640x360:rate=25:duration=6", "-f", "lavfi", "-i", "sine=frequency=220:duration=6", "-c:v", "libx264",
+            "-g", "25", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(self.root / "Bilibili/K/v.mp4"))      # khung then chốt mỗi giây
+        with mock.patch.object(mt, "NGUONG_BAN_NHE_MB", 0), mock.patch.object(mt.subprocess, "run", wraps=subprocess.run) as goi:
+            out = mt._prepare(mt.lib.get_item("a1"), self.work)
+        lenh = self.lenh_ffmpeg(goi)
+        self.assertEqual(len(lenh), 1, "đủ khung then chốt thì không cần cách dự phòng")
+        self.assertIn("nokey", lenh[0])
+        self.assertTrue(_probe(out)["streams"]["video"])
+
+    def test_video_it_khung_then_chot_ra_khong_co_hinh_thi_dung_cach_du_phong_hinh_den(self):
+        """Video mẫu mặc định chỉ có MỘT khung then chốt (giây 0): cách nhanh ra không có luồng hình => phải tự chuyển sang hình đen + tiếng gốc."""
+        with mock.patch.object(mt, "NGUONG_BAN_NHE_MB", 0), mock.patch.object(mt.subprocess, "run", wraps=subprocess.run) as goi:
+            out = mt._prepare(mt.lib.get_item("a1"), self.work)
+        lenh = self.lenh_ffmpeg(goi)
+        self.assertEqual(len(lenh), 2)
+        self.assertNotIn("nokey", lenh[1])
+        self.assertTrue(any("color=c=black" in str(x) for x in lenh[1]))
+        info = _probe(out)
+        self.assertEqual(info["streams"]["video"]["height"], 240)
+        self.assertEqual(info["streams"]["audio"]["codec_name"], "aac")
+        self.assertAlmostEqual(info["dur"], 6, delta=0.8)
+
+    def test_ffmpeg_hong_thi_bao_loi_ro_khong_nem_loi_la(self):
+        item = mt.lib.get_item("a1")
+        with mock.patch.object(mt, "NGUONG_BAN_NHE_MB", 0), mock.patch.object(mt.subprocess, "run", return_value=mock.Mock(returncode=1, stderr="boom")):
+            with self.assertRaises(RuntimeError) as cm:
+                mt._prepare(item, self.work)
+        self.assertIn("bản nhẹ", str(cm.exception))
+
+    def test_ca_quy_trinh_voi_file_vuot_gioi_han_van_chay_nho_ban_nhe(self):
+        gui = {}
+        goc = Path(mt.lib.source_path("a1")[0]).stat().st_size / 1048576
+
+        def hoi(path, prompt, job):
+            gui["path"], gui["size"] = path, Path(path).stat().st_size / 1048576
+            return ANSWER
+        item = mt.lib.get_item("a1")
+        with mock.patch.object(mt, "NGUONG_BAN_NHE_MB", 0), mock.patch.object(mt, "MAX_MB", goc * 0.9), mock.patch.object(mw, "ask_video", hoi):
+            res = mt.run({}, item, "zh")           # file gốc vượt MAX_MB, bản nhẹ thì không
+        self.assertEqual(res["by"], "meta")
+        self.assertEqual(Path(gui["path"]).name, "meta-nhe.mp4")
+        self.assertLess(gui["size"], goc)
+        with mock.patch.object(mt, "MAX_MB", goc * 0.9), mock.patch.object(mt, "NGUONG_BAN_NHE_MB", 10 ** 6):
+            mt.lib.clear_cues("a1")                    # không dùng lời Meta đã lưu ở lần chạy trên
+            with self.assertRaises(RuntimeError) as cm:
+                mt.run({}, item, "zh")             # nếu KHÔNG tạo bản nhẹ thì vẫn bị từ chối như trước (giới hạn còn nguyên)
+        self.assertIn("lớn hơn", str(cm.exception))
 
 
 if __name__ == "__main__":
