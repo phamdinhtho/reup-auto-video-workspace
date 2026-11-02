@@ -190,32 +190,45 @@ class CuaSoGiuTest(unittest.TestCase):
 
     def test_bat_trinh_duyet_chung_thi_giu_cua_so_va_dung_lai_cho_viec_sau(self):
         with mock.patch.object(dang.trinh_duyet_chung, "bat", return_value=True):
-            self.dung()
+            self.dung("facebook")
             self.assertEqual(len(CuaSoGia.ds), 1)
             self.assertFalse(CuaSoGia.ds[0].da_dong)               # KHÔNG đóng
-            self.assertIs(dang._cua_so_giu["youtube"], CuaSoGia.ds[0])
-            self.dung()
+            self.assertIs(dang._cua_so_giu["facebook"], CuaSoGia.ds[0])
+            self.dung("facebook")
             self.assertEqual(len(CuaSoGia.ds), 1, "việc thứ hai phải dùng lại đúng cửa sổ, không mở thêm")
             self.assertEqual(CuaSoGia.ds[0].so_dat_lai, 1)         # được đưa về trạng thái sạch trước khi dùng lại
             self.assertFalse(CuaSoGia.ds[0].da_dong)
+
+    def test_youtube_giu_cua_so_sau_viec_nhung_viec_sau_mo_cua_so_moi(self):
+        """Cửa sổ YouTube đã dùng chuyển kênh hỏng (đo ngoài đời): vẫn GIỮ sau việc để người dùng xem, nhưng việc kế tiếp phải mở cửa sổ MỚI."""
+        with mock.patch.object(dang.trinh_duyet_chung, "bat", return_value=True):
+            self.dung("youtube")
+            self.assertFalse(CuaSoGia.ds[0].da_dong)               # vẫn ở lại sau khi xong việc
+            self.assertIs(dang._cua_so_giu["youtube"], CuaSoGia.ds[0])
+            self.dung("youtube")
+        self.assertEqual(len(CuaSoGia.ds), 2, "việc thứ hai phải mở cửa sổ mới")
+        self.assertEqual(CuaSoGia.ds[0].so_dat_lai, 0)             # cửa sổ cũ KHÔNG được đưa về trang trống để dùng lại
+        self.assertTrue(CuaSoGia.ds[0].da_dong)                    # mà bị đóng
+        self.assertFalse(CuaSoGia.ds[1].da_dong)
+        self.assertIs(dang._cua_so_giu["youtube"], CuaSoGia.ds[1])  # cửa sổ mới lại được giữ cho người dùng xem
 
     def test_moi_nen_tang_mot_cua_so_rieng(self):
         with mock.patch.object(dang.trinh_duyet_chung, "bat", return_value=True):
             self.dung("youtube")
             self.dung("facebook")
             self.dung("tiktok")
-            self.dung("youtube")
+            self.dung("facebook")                                  # Facebook dùng lại cửa sổ của nó
         self.assertEqual(sorted(dang._cua_so_giu), ["facebook", "tiktok", "youtube"])
         self.assertEqual(len(CuaSoGia.ds), 3)
 
     def test_loi_nghiep_vu_van_giu_cua_so_vi_van_dung_duoc(self):
         with mock.patch.object(dang.trinh_duyet_chung, "bat", return_value=True):
             with self.assertRaises(dang.DangLoi):
-                self.dung(loi=dang.DangLoi("Không thấy nút"))
+                self.dung("facebook", loi=dang.DangLoi("Không thấy nút"))
             with self.assertRaises(dang.DangChayThu):
-                self.dung(loi=dang.DangChayThu("Đã tới nút Đăng"))
+                self.dung("facebook", loi=dang.DangChayThu("Đã tới nút Đăng"))
         self.assertFalse(CuaSoGia.ds[0].da_dong)
-        self.assertIs(dang._cua_so_giu["youtube"], CuaSoGia.ds[0])
+        self.assertIs(dang._cua_so_giu["facebook"], CuaSoGia.ds[0])
 
     def test_loi_ket_noi_hay_loi_la_thi_dong_cua_so_va_lan_sau_mo_lai(self):
         with mock.patch.object(dang.trinh_duyet_chung, "bat", return_value=True):
@@ -237,9 +250,9 @@ class CuaSoGiuTest(unittest.TestCase):
 
     def test_dat_lai_loi_thi_bo_cua_so_cu_va_mo_moi(self):
         with mock.patch.object(dang.trinh_duyet_chung, "bat", return_value=True):
-            self.dung()
+            self.dung("facebook")
             CuaSoGia.ds[0].dat_lai = mock.Mock(side_effect=RuntimeError("treo"))
-            self.dung()
+            self.dung("facebook")
         self.assertEqual(len(CuaSoGia.ds), 2)
         self.assertTrue(CuaSoGia.ds[0].da_dong)
 

@@ -264,6 +264,11 @@ def trang_thai() -> dict:
 
 _cua_so_giu: dict = {}                                  # nền tảng -> _CuaSo giữ lại giữa các việc (chỉ khi bật trình duyệt chung)
 _khoa_cua_so_giu = threading.Lock()
+# Nền tảng mà cửa sổ đã giữ lại CHỈ để người dùng xem kết quả, KHÔNG dùng lại cho việc kế tiếp: việc mới đóng nó rồi mở cửa sổ MỚI. YouTube: đo ngoài
+# đời 02/11/2026, trong cửa sổ đã dùng rồi, chuyển kênh (dấu ✓ ở "Tất cả các kênh" đổi thật) mà Studio vẫn hiện "không có quyền xem trang này",
+# 0/6 lần chuyển sang AI Short Film hoặc Ẩm thực thành công; dùng cửa sổ mới mỗi lần thì 7/7 lần thành công (nhờ vậy chốt chặn đăng nhầm kênh không biến
+# thành "không đăng được kênh nào"). Chưa biết vì sao cửa sổ cũ hỏng (đã thử tải lại, xoá sessionStorage, chờ trang ổn định: đều không sửa được).
+NEN_TANG_KHONG_DUNG_LAI_CUA_SO = ("youtube",)
 
 
 def _dong_an_toan(cs) -> None:
@@ -287,14 +292,15 @@ class _CuaSoGiu:
             with _khoa_cua_so_giu:
                 cu = _cua_so_giu.pop(self.nen_tang, None)
             if cu is not None:
-                try:
-                    if cu.con_song():
-                        cu.dat_lai()
-                        self.cs = cu
-                        return cu
-                except Exception:
-                    pass
-                _dong_an_toan(cu)
+                if self.nen_tang not in NEN_TANG_KHONG_DUNG_LAI_CUA_SO:
+                    try:
+                        if cu.con_song():
+                            cu.dat_lai()
+                            self.cs = cu
+                            return cu
+                    except Exception:
+                        pass
+                _dong_an_toan(cu)                  # hỏng, hoặc nền tảng này luôn dùng cửa sổ mới (xem NEN_TANG_KHONG_DUNG_LAI_CUA_SO)
         self.cs = _CuaSo(self.nen_tang, self.kich_thuoc)
         return self.cs.__enter__()
 
@@ -842,9 +848,11 @@ def _yt_cho_studio(cs: _CuaSo, goc: str) -> bool:
     return False
 
 
-def _yt_chuyen_kenh(cs: _CuaSo, ma_kenh: str, ten_kenh: str, buoc) -> None:
+def _yt_chuyen_kenh(cs: _CuaSo, ma_kenh: str, ten_kenh: str, buoc, ly_do: str = "") -> None:
     """Chuyển kênh đang hoạt động của phiên YouTube sang kênh `ma_kenh`. Biết tên kênh (`ten_kenh`) thì bấm đúng dòng trùng tên; không biết
-    hoặc không khớp (kênh vừa đổi tên) thì thử lần lượt từng kênh, mỗi lần kiểm tra Studio của kênh đích đã mở được chưa. Bấm bằng chuột thật."""
+    hoặc không khớp (kênh vừa đổi tên) thì thử lần lượt từng kênh, mỗi lần kiểm tra Studio của kênh đích đã mở được chưa. Bấm bằng chuột thật.
+    Không chuyển được thì DangLoi kèm đoạn chẩn đoán (`ly_do` phải chuyển, các kênh YouTube thấy được, dòng đã bấm, trang cuối) vì lỗi này
+    chỉ xảy ra ngoài đời và không có chẩn đoán thì không biết YouTube đã đổi giao diện hay tài khoản thiếu quyền."""
     buoc("Đang chuyển sang kênh YouTube đã chọn...")
     goc = f"https://studio.youtube.com/channel/{ma_kenh}"
 
@@ -857,17 +865,23 @@ def _yt_chuyen_kenh(cs: _CuaSo, ma_kenh: str, ten_kenh: str, buoc) -> None:
 
     ds = mo_danh_sach()
     khop = [i for i, t in enumerate(ds) if ten_kenh and chuan(t) == chuan(ten_kenh)]
+    da_bam = []
     for lan, i in enumerate(khop or range(len(ds))):
         if lan:
             mo_danh_sach()                                  # lần trước bấm nhầm kênh: quay lại danh sách rồi thử kênh kế
         vi_tri = json.loads(_thu(cs, YT_JS_TOA_DO_KENH % i) or "null")
         if not vi_tri:
             continue
+        da_bam.append(i)
         cs.chuot(vi_tri["x"], vi_tri["y"])
         if _yt_cho_studio(cs, goc):
             return
+    trang_cuoi = f"{_thu(cs, 'location.hostname') or '?'}{_thu(cs, 'location.pathname') or ''}"
     raise DangLoi("Đã thử chuyển kênh nhưng YouTube vẫn không cho mở kênh này: tài khoản đang đăng nhập không có quyền với kênh đó "
-                  "(đăng nhập lại bằng tài khoản quản lý kênh) hoặc giao diện chuyển kênh của YouTube đã đổi.")
+                  "(đăng nhập lại bằng tài khoản quản lý kênh) hoặc giao diện chuyển kênh của YouTube đã đổi. "
+                  f"[Chẩn đoán: lý do chuyển = {ly_do or 'không rõ'}; kênh thấy được = {' | '.join(map(str, ds)) or 'không có'}; "
+                  f"tên kênh đã lưu = {ten_kenh or 'chưa có'}; khớp tên ở dòng {khop or 'không'}; đã bấm dòng {da_bam or 'không dòng nào'}; "
+                  f"trang cuối = {trang_cuoi}]")
 
 
 def _yt_kenh_dang_mo(cs: _CuaSo) -> str | None:
@@ -880,16 +894,18 @@ def _yt_kenh_dang_mo(cs: _CuaSo) -> str | None:
     return m.group(1) if m else None
 
 
-def _yt_phai_dung_kenh(cs: _CuaSo, dich: dict, ma_kenh: str) -> None:
+def _yt_phai_dung_kenh(cs: _CuaSo, dich: dict, ma_kenh: str) -> bool:
     """Chốt chặn chống đăng nhầm kênh: Studio đang mở mà mang mã kênh KHÁC kênh đã chọn thì DangLoi (chưa bấm Đăng nên chưa có bài công khai).
     Chỉ chặn khi thấy mã kênh khác rõ ràng; không đọc được thì cho qua (xem `_yt_kenh_dang_mo`). Gọi lúc mở Studio (`_yt_mo_kenh`) và ngay
-    trước nút Đăng cuối (`_dang_youtube`), vì YouTube có thể đổi kênh giữa chừng (kênh đang hoạt động của phiên là kênh khác)."""
+    trước nút Đăng cuối (`_dang_youtube`), vì YouTube có thể đổi kênh giữa chừng (kênh đang hoạt động của phiên là kênh khác).
+    Trả True khi ĐÃ xác nhận Studio đang ở đúng kênh, False khi không đọc được mã kênh (cho qua nhưng chưa xác nhận)."""
     dang_mo = _yt_kenh_dang_mo(cs)
     if dang_mo and dang_mo != ma_kenh:
         ten = str(dich.get("ten_kenh") or dich.get("ten") or "đã chọn")
         raise DangLoi(f"Đã dừng để không đăng nhầm kênh: YouTube đang mở Studio của một kênh khác (mã {dang_mo}) trong khi video này phải đăng lên "
                       f"\"{ten}\" (mã {ma_kenh}). Chưa bấm Đăng nên chưa có bài công khai nào; nếu video đã tải lên thì chỉ là bản nháp ở kênh kia, "
                       "xoá ở YouTube Studio. Bấm Đăng lại để thử lại (bộ đăng sẽ chuyển kênh).")
+    return dang_mo == ma_kenh
 
 
 def _yt_mo_kenh(cs: _CuaSo, dich: dict, url: str, ok_js: str, loi_het_gio: str, buoc=None) -> None:
@@ -908,17 +924,19 @@ def _yt_mo_kenh(cs: _CuaSo, dich: dict, url: str, ok_js: str, loi_het_gio: str, 
         if "accounts.google" in (_thu(cs, "location.hostname") or ""):
             raise DangLoi("Phiên đăng nhập YouTube đã hết hạn: bấm Đăng nhập lại ở mục Nơi đăng.")
         if _thu(cs, ok_js):
-            if _yt_kenh_dang_mo(cs) in (None, m.group(1)):
+            khac = _yt_kenh_dang_mo(cs)
+            if khac in (None, m.group(1)):
                 return                                       # đúng kênh đã chọn (hoặc không có bằng chứng sai kênh)
             if da_chuyen:
                 _yt_phai_dung_kenh(cs, dich, m.group(1))     # đã chuyển kênh rồi mà Studio vẫn ở kênh khác: dừng, tuyệt đối không đăng
-            _yt_chuyen_kenh(cs, m.group(1), str(dich.get("ten_kenh") or ""), buoc)
+            buoc("Lưu ý: YouTube đã mở Studio của kênh khác kênh đã chọn, bộ đăng tự chuyển kênh.")
+            _yt_chuyen_kenh(cs, m.group(1), str(dich.get("ten_kenh") or ""), buoc, f"Studio tự mở ra kênh khác (mã {khac})")
             da_chuyen = True
             cs.di_den(url)
             han = time.time() + TRANG_TOI_DA
             continue
         if not da_chuyen and _thu(cs, YT_JS_SAI_KENH):
-            _yt_chuyen_kenh(cs, m.group(1), str(dich.get("ten_kenh") or ""), buoc)
+            _yt_chuyen_kenh(cs, m.group(1), str(dich.get("ten_kenh") or ""), buoc, "YouTube hiện trang không có quyền xem (kênh đang hoạt động là kênh khác)")
             da_chuyen = True
             cs.di_den(url)
             han = time.time() + TRANG_TOI_DA
@@ -1029,9 +1047,12 @@ def _dang_youtube(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: str, h
     buoc("Đang chờ YouTube tải xong video...")
     cs.cho("(()=>{const b=document.querySelector('#done-button'); return !!(b && b.getAttribute('aria-disabled')!=='true' && !b.disabled);})()",
            _han_tai_len(tep), "YouTube tải xong video", tien_do=True)
-    _yt_phai_dung_kenh(cs, dich, m.group(1))     # chốt chặn cuối trước khi đăng CÔNG KHAI (cả chạy thử): Studio vẫn phải là kênh đã chọn
+    # Chốt chặn cuối trước khi đăng CÔNG KHAI (cả chạy thử): Studio vẫn phải là kênh đã chọn. Không đọc được mã kênh thì cho qua nhưng nói rõ.
+    xac_nhan = _yt_phai_dung_kenh(cs, dich, m.group(1))
+    if not xac_nhan:
+        buoc("Lưu ý: không đọc được mã kênh ở địa chỉ Studio nên chưa xác nhận được video lên đúng kênh đã chọn.")
     if chay_thu:
-        raise DangChayThu("Đã tới nút Đăng của YouTube, chưa bấm.")
+        raise DangChayThu("Đã tới nút Đăng của YouTube, chưa bấm." + (f" Đã xác nhận Studio đang ở đúng kênh {m.group(1)}." if xac_nhan else ""))
     buoc("Đang bấm Đăng...")
     cs.bam("#done-button", "nút Đăng")
     buoc(f"{BUOC_DA_BAM}, đang chờ YouTube xác nhận...")
@@ -1655,7 +1676,7 @@ def _chay_viec(job: dict) -> None:
                 # `anh_bia` chỉ truyền khi có ảnh: hàm đăng cũ (và hàm giả trong test) không cần biết tham số này
                 link = _DANG[nt](cs, dich, tep, tieu_de, mo_ta, hien_thi, buoc, chay_thu, bool(job.get("nhan_ai")), **({"anh_bia": bia} if bia else {}))
     except DangChayThu as e:
-        v.update(trang_thai="done", buoc=f"Chạy thử xong, CHƯA đăng. {e}")
+        v.update(trang_thai="done", buoc=f"Chạy thử xong, CHƯA đăng. {e}" + (f" {v['luu_y']}" if v.get("luu_y") else ""))
         return                                                # chạy thử không ghi dấu đăng và không báo công đoạn của quy trình
     except (DangLoi, chat_web.WebChatError) as e:
         loi = str(e)[:300]

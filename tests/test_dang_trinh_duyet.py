@@ -229,6 +229,8 @@ class CuaSoGia:
     def js(self, bieu_thuc, timeout=20):
         if bieu_thuc == "location.hostname":
             return self.host
+        if bieu_thuc == "location.pathname":
+            return f"/channel/{KENH}/videos/upload"      # Studio của kênh đã chọn (`LINK`), như YouTube thật mở hộp thoại tải lên
         if "Filedata" in bieu_thuc:
             return True
         if "offsetParent" in bieu_thuc:
@@ -526,6 +528,11 @@ class DoiKenhYoutubeTest(unittest.TestCase):
             self.mo(cs, self.dich(2))
         self.assertIn("không có quyền", str(cm.exception))
         self.assertEqual(cs.da_bam, [0, 1])                                       # thử hết các dòng rồi dừng, không lặp mãi
+        loi = str(cm.exception)                                                   # lỗi tự chẩn đoán: ngoài đời mới biết YouTube đổi gì, nên phải nói rõ
+        self.assertIn("[Chẩn đoán: lý do chuyển = YouTube hiện trang không có quyền xem", loi)
+        self.assertIn("kênh thấy được = AI Short Film | Mặt trời mọc ở phía đông", loi)
+        self.assertIn("đã bấm dòng [0, 1]", loi)
+        self.assertIn(f"trang cuối = studio.youtube.com/channel/{MA_KENH[2]}", loi)
 
     def test_phien_het_han_khi_chuyen_kenh_thi_bao_dang_nhap_lai(self):
         cs = CuaSoDoiKenh(hoat_dong=1)
@@ -587,15 +594,16 @@ class ChanDangNhamKenhYoutubeTest(unittest.TestCase):
     def dich(i):
         return {"id": "0123456789ab", "nen_tang": "youtube", "ten": "K", "url": f"https://studio.youtube.com/channel/{MA_KENH[i]}", "ten_kenh": TEN_KENH[i]}
 
-    def mo(self, cs, dich):
+    def mo(self, cs, dich, buoc=None):
         with mock.patch.object(dang.time, "sleep"):
-            dang._yt_mo_kenh(cs, dich, dich["url"] + "/videos/upload?d=ud", JS_TAI_LEN, "hết giờ")
+            dang._yt_mo_kenh(cs, dich, dich["url"] + "/videos/upload?d=ud", JS_TAI_LEN, "hết giờ", buoc)
 
     def test_studio_tu_mo_kenh_khac_thi_chuyen_kenh_roi_moi_di_tiep(self):
-        cs = CuaSoTuDoiKenh(hoat_dong=1)
-        self.mo(cs, self.dich(0))
+        cs, buoc = CuaSoTuDoiKenh(hoat_dong=1), []
+        self.mo(cs, self.dich(0), buoc.append)
         self.assertEqual((cs.da_bam, cs.hoat_dong), ([0], 0))
         self.assertIn(MA_KENH[0], cs.url)                                          # kết thúc ở trang tải lên của ĐÚNG kênh đã chọn
+        self.assertEqual([b for b in buoc if b.startswith("Lưu ý")], ["Lưu ý: YouTube đã mở Studio của kênh khác kênh đã chọn, bộ đăng tự chuyển kênh."])
 
     def test_chuyen_roi_van_sai_kenh_thi_dung_va_chi_chuyen_mot_lan(self):
         cs = CuaSoKetKenh(hoat_dong=1)
@@ -634,6 +642,23 @@ class ChanDangNhamKenhYoutubeTest(unittest.TestCase):
             link = dang._dang_youtube(cs, DangYoutubeTest.dich, Path("v.mp4"), "T", "M", "PUBLIC", lambda s: None)
         self.assertEqual(link, "https://youtu.be/abc123")
         self.assertIn(("bam", "#done-button"), cs.nhat_ky)
+
+    def test_chay_thu_xac_nhan_duoc_kenh_thi_noi_ro(self):
+        cs = CuaSoDoiTrangGiua(KENH, KENH, next_truoc_khi_thay=2)
+        with mock.patch.object(dang.time, "sleep"), self.assertRaises(dang.DangChayThu) as cm:
+            dang._dang_youtube(cs, DangYoutubeTest.dich, Path("v.mp4"), "T", "M", "PUBLIC", lambda s: None, True)
+        self.assertIn(f"Đã xác nhận Studio đang ở đúng kênh {KENH}", str(cm.exception))
+
+    def test_khong_doc_duoc_ma_kenh_luc_dang_thi_van_dang_nhung_ghi_luu_y(self):
+        class KhongCoMa(CuaSoGia):
+            def js(self, bieu_thuc, timeout=20):
+                return "/video/abc123/edit" if bieu_thuc == "location.pathname" else super().js(bieu_thuc, timeout)     # địa chỉ không mang mã kênh
+
+        cs, buoc = KhongCoMa(next_truoc_khi_thay=2), []
+        with mock.patch.object(dang.time, "sleep"):
+            link = dang._dang_youtube(cs, DangYoutubeTest.dich, Path("v.mp4"), "T", "M", "PUBLIC", buoc.append)
+        self.assertEqual(link, "https://youtu.be/abc123")                          # không có bằng chứng sai kênh thì không chặn
+        self.assertTrue([b for b in buoc if b.startswith("Lưu ý: không đọc được mã kênh")])
 
     def test_khong_co_bang_chung_sai_kenh_thi_khong_chan(self):
         class Gia:
@@ -1327,6 +1352,18 @@ class HangDoiTest(unittest.TestCase):
         self.assertEqual(self.dau, {})
         self.assertEqual(goi, [])
         self.assertEqual(job["viec"]["trang_thai"], "done")
+
+    def test_chay_thu_xong_van_hien_luu_y(self):                         # dò ngoài đời cần thấy "Lưu ý" (vd. đã tự chuyển kênh) ngay ở kết quả chạy thử
+        dang.xep_hang("m1", [self.dich["id"]], chay_thu=True)
+        job = self.lay_viec()
+
+        def gia(cs, dich, tep, tieu_de, mo_ta, hien_thi, buoc, chay_thu, nhan_ai):
+            buoc("Lưu ý: đã tự chuyển kênh.")
+            raise dang.DangChayThu("tới nút cuối")
+
+        with mock.patch.dict(dang._DANG, {"youtube": gia}), mock.patch.object(dang, "_CuaSo"):
+            dang._chay_viec(job)
+        self.assertEqual(job["viec"]["buoc"], "Chạy thử xong, CHƯA đăng. tới nút cuối Lưu ý: đã tự chuyển kênh.")
         self.assertIn("CHƯA đăng", job["viec"]["buoc"])
 
     def test_mot_nen_tang_loi_khong_chan_nen_tang_kia_va_loi_duoc_giu(self):
