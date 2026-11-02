@@ -15,6 +15,17 @@ const kdCanXuLy = (s) => s.state === "error" || s.state === "missing" || s.state
 const kdPhut = (v, now) => Math.max(0, Math.floor((now - (v.bat_dau || v.luc || now)) / 60));
 const kdTreo = (v, now) => v.trang_thai === "running" && kdPhut(v, now) >= KD_TREO_PHUT;
 
+// Mã nơi đăng ĐÃ ĐỊNH của video ở một nền tảng (null = chưa biết). Thứ tự tin cậy: `muc_tieu` (server ghi lúc xếp hàng, theo quy trình hoặc lần đăng tay),
+// `dang_do[nt].dich` (nơi lần đăng gần nhất đã dùng; video đăng từ trước khi có `muc_tieu` chỉ có cái này), `page` (chỉ khi nó đúng là nơi của nền tảng
+// này, vì server chỉ ghi nơi của MỘT nền tảng ở đó). KHÔNG bao giờ đoán theo thứ tự danh sách Nơi đăng: "Đăng lại" từng chọn nơi YouTube đầu danh sách
+// và đăng nhầm lên kênh khác với kênh quy trình đã đặt. `dsDich` = danh sách nơi đăng đã lưu (`GET /api/dang`.dich).
+function kdNoiDinh(i, nt, dsDich = []) {
+  if (!kdQuaTrinhDuyet(i)) return null;
+  const p = i.publish;
+  const theoPage = (dsDich.find((x) => x.id === p.page) || {}).nen_tang === nt ? p.page : null;
+  return (p.muc_tieu || {})[nt] || ((p.dang_do || {})[nt] || {}).dich || theoPage || null;
+}
+
 // Trạng thái từng nơi cần đăng của một thành phẩm: [{ nt, ten, state, chip, detail, link, live, viecId, viecTT }].
 // state: done (đã có bài) | running (đang xếp hàng/đăng) | stuck (đang chạy quá lâu) | check (đã bấm Đăng rồi mới lỗi/mất: chưa chắc bài đã lên)
 //        | error (lỗi, chắc chắn chưa có bài) | missing (chưa đăng, không có việc nào chạy). `viecId`/`viecTT`: việc đang chờ/chạy, cho nút Dừng.

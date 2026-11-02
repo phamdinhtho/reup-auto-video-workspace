@@ -64,6 +64,11 @@ async function dangTrinhDuyet(i, chayThu = false, chiNenTang = null) {
     const dangChay = chayThu ? [] : (d.viec || []).filter((v) => v.ma_muc === i.id && kdDangChay(v)).map((v) => v.nen_tang);
     const dich = d.dich.filter((x) => ["youtube", "facebook", "tiktok"].includes(x.nen_tang) && dn(x.nen_tang) && (!chiNenTang || x.nen_tang === chiNenTang)
       && !daDang.includes(x.nen_tang) && !dangChay.includes(x.nen_tang));
+    // Nơi đã định cho video này (quy trình đặt hoặc lần đăng trước đã dùng) đứng đầu từng nền tảng, nên được hỏi trước; nơi khác vẫn hỏi được
+    // (bấm Huỷ để sang nơi kế) nhưng hộp xác nhận cảnh báo rõ. Không còn mặc định "nơi đầu danh sách" (đã đăng nhầm kênh YouTube vì vậy).
+    const dinh = {};
+    for (const nt of ["youtube", "facebook", "tiktok"]) dinh[nt] = kdNoiDinh(i, nt, d.dich);
+    dich.sort((a, b) => (dinh[b.nen_tang] === b.id) - (dinh[a.nen_tang] === a.id));
     if (!dich.length) {
       const ten = KD_TEN[chiNenTang] || "nơi đó";
       toast(dangChay.length && (!chiNenTang || dangChay.includes(chiNenTang)) ? `${chiNenTang ? ten : "Video này"} đang được đăng, chờ việc đó xong hoặc hết hạn rồi hãy đăng lại.`
@@ -77,11 +82,15 @@ async function dangTrinhDuyet(i, chayThu = false, chiNenTang = null) {
       if (chon.some((y) => y.nen_tang === x.nen_tang)) continue;
       const noi = `"${x.ten}" (${x.nen_tang === "youtube" ? "YouTube" : x.nen_tang === "tiktok" ? "TikTok" : x.loai === "ca_nhan" ? "Facebook cá nhân" : "Facebook page"})`;
       const lai = !chayThu && web && !!(chiNenTang || i.publish.error);          // đăng lại sau một lần lỗi: nhắc kiểm tra trước, video có thể đã lên
+      const dinhId = dinh[x.nen_tang];
+      const tenDinh = dinhId ? (d.dich.find((y) => y.id === dinhId) || {}).ten : null;
+      const noiDinh = !dinhId ? "" : dinhId === x.id ? "\nĐúng nơi đã định cho video này."
+        : `\n⚠ KHÔNG phải nơi đã định cho video này (${tenDinh ? `"${tenDinh}"` : "nơi đã định không còn trong mục Nơi đăng"}): đăng nhầm kênh thì bài công khai khó thu hồi. Bấm Huỷ nếu không chắc.`;
       const ok = await confirmDialog(chayThu
         ? `Chạy thử: AutoReup sẽ mở trình duyệt, tải video lên ${noi} và dừng trước nút đăng cuối, KHÔNG đăng. (YouTube giữ một bản nháp của video, xoá được ở YouTube Studio.)
-Video: ${i.title || i.id}`
+Video: ${i.title || i.id}${noiDinh}`
         : `AutoReup sẽ mở trình duyệt, tải video lên và đăng CÔNG KHAI ngay lên ${noi}.
-Video: ${i.title || i.id}${lai ? `
+Video: ${i.title || i.id}${noiDinh}${lai ? `
 Nếu lần trước báo lỗi sau khi đã bấm Đăng thì video có thể đã lên ${KD_TEN[x.nen_tang] || ""}: hãy kiểm tra trên nền tảng trước. Lên rồi thì bấm Huỷ, mở video (bấm vào thẻ) và bấm "Đã lên rồi" thay vì đăng lại.` : ""}`,
         { title: chayThu ? "Chạy thử đăng bằng trình duyệt" : lai ? "Đăng lại bằng trình duyệt" : "Đăng bằng trình duyệt", ok: chayThu ? "Chạy thử" : "Đăng công khai", danger: !chayThu });
       if (ok) chon.push(x);

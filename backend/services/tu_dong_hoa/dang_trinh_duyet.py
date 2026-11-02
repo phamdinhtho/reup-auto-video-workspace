@@ -1461,11 +1461,13 @@ def _noi_dung(muc: dict) -> tuple:
 
 
 def _ghi_dau(ma_muc: str, nen_tang_yc: list, dich_id: str, nen_tang: str, link: str | None = None, loi: str | None = None,
-             giu_loi: bool = True) -> None:
+             giu_loi: bool = True, muc_tieu: dict | None = None) -> None:
     """Gộp kết quả một nơi đăng vào dấu `publish` của mục: published khi mọi nền tảng đã yêu cầu có link, partial khi mới một phần.
     Các nền tảng đăng ĐỘC LẬP: một nền tảng lỗi không ảnh hưởng nền tảng kia. Lỗi của nền tảng chưa đăng được (ghi kèm tên nền tảng) được
     GIỮ khi nền tảng khác đăng xong sau đó, nên dấu vẫn là `error` (để Kho hiện nút thử lại) cho tới khi mọi nền tảng đã có link.
-    `giu_loi=False` (xếp hàng đăng lại) bỏ lỗi cũ. `dang_do` (tiến độ từng nền tảng, xem _ghi_dang_do) được giữ; nền tảng đã có link thì bỏ."""
+    `giu_loi=False` (xếp hàng đăng lại) bỏ lỗi cũ. `dang_do` (tiến độ từng nền tảng, xem _ghi_dang_do) được giữ; nền tảng đã có link thì bỏ.
+    `muc_tieu` ({nền tảng: mã nơi đăng}) là nơi đăng ĐÃ ĐỊNH của video: truyền thì ghi đè từng nền tảng được nêu, không truyền thì giữ nguyên
+    bản cũ (mọi lần ghi dấu sau đó, kể cả khi lỗi, không được làm mất nó vì nút "Đăng lại" dựa vào đây để về đúng kênh)."""
     with _dau_lock:
         muc = lib.get_item(ma_muc)
         if not muc:
@@ -1488,7 +1490,8 @@ def _ghi_dau(ma_muc: str, nen_tang_yc: list, dich_id: str, nen_tang: str, link: 
         else:
             trang = "partial" if dang else "sent"
         lib.set_publish(ma_muc, {"status": trang, "page": dich_id, "targets": targets, "dang": dang, "error": loi_ghi, "via": "browser",
-                                 "sent_at": (cu or {}).get("sent_at"), "dang_do": dang_do})
+                                 "sent_at": (cu or {}).get("sent_at"), "dang_do": dang_do,
+                                 "muc_tieu": {**((cu or {}).get("muc_tieu") or {}), **(muc_tieu or {})}})
 
 
 def _dang_do_cua(ma_muc: str, nen_tang: str) -> dict:
@@ -1731,8 +1734,9 @@ def xep_hang(ma_muc: str, dich_ids: list, force: bool = False, khi_xong=None, ch
         if not dang_cho:
             return []
         nen_tang_yc = list(dict.fromkeys(d["nen_tang"] for d in dich))
-        if not chay_thu:
-            _ghi_dau(ma_muc, nen_tang_yc, dang_cho[0]["id"], dang_cho[0]["nen_tang"], giu_loi=False)
+        if not chay_thu:                                      # ghi nơi đăng ĐÃ ĐỊNH của từng nền tảng ngay từ lúc xếp hàng (cả nơi đã có bài: không hại gì)
+            _ghi_dau(ma_muc, nen_tang_yc, dang_cho[0]["id"], dang_cho[0]["nen_tang"], giu_loi=False,
+                     muc_tieu={d["nen_tang"]: d["id"] for d in dich})
         _bat_luong_nen()
         viec = []
         for d in dang_cho:

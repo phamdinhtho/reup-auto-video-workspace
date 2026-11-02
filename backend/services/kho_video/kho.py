@@ -990,7 +990,8 @@ def _public_publish(item: dict) -> dict | None:
         return None
     return {"status": p["status"], "page": p.get("page"), "targets": p.get("targets") or [], "sent_at": p.get("sent_at"),
             "studio_status": p.get("studio_status"), "dang": p.get("dang") or {}, "error": p.get("error"),
-            "attempts": p.get("attempts") or 0, "retry_at": p.get("retry_at"), "via": p.get("via"), "dang_do": p.get("dang_do") or {}}
+            "attempts": p.get("attempts") or 0, "retry_at": p.get("retry_at"), "via": p.get("via"), "dang_do": p.get("dang_do") or {},
+            "muc_tieu": p.get("muc_tieu") or {}}
 
 
 def _public_marks(item: dict) -> list:
@@ -1029,6 +1030,9 @@ def set_publish(item_id: str, data: dict | None) -> bool:
                 "dang_do": {str(k)[:12]: {"dich": str((v or {}).get("dich") or "")[:40] or None, "da_bam": bool((v or {}).get("da_bam")),
                                           "thu": max(0, min(int((v or {}).get("thu") or 0), 9))}
                             for k, v in (data.get("dang_do") or {}).items()},
+                # Nơi đăng ĐÃ ĐỊNH của video, theo nền tảng ({"youtube": <mã nơi đăng>}): ghi ngay lúc xếp hàng đăng (quy trình hoặc đăng tay) để
+                # "Đăng lại" luôn về đúng kênh đó, không đoán theo thứ tự danh sách Nơi đăng (đã gặp: đăng lại lên nhầm kênh YouTube khác).
+                "muc_tieu": {str(k)[:12]: str(v)[:40] for k, v in list((data.get("muc_tieu") or {}).items())[:4] if k and v},
             }
         _save_index(items)
     return True
