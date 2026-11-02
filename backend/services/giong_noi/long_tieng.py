@@ -568,8 +568,9 @@ def _voice_parts(texts: list, voice: str, rate: int, total: float, orig_volume: 
 
 
 def _translation_key(texts: list, gcode: str, genre, note) -> str:
-    """Khoá của một bản dịch đã lưu: băm của lời gốc, ngôn ngữ đích, thể loại và ghi chú dịch."""
-    raw = json.dumps([gcode, genre or "", (note or "").strip(), texts], ensure_ascii=False)
+    """Khoá của một bản dịch đã lưu: băm của lời gốc, ngôn ngữ đích, thể loại và ghi chú dịch. Bản tiếng Việt thêm dấu `vnd`: từ
+    02/11/2026 lời dặn dịch đổi tệ sang đồng (`dich.quy_tac_tien_te`), bản đã lưu trước đó còn chữ "tệ" thì tự không khớp để dịch lại."""
+    raw = json.dumps([gcode, genre or "", (note or "").strip(), texts] + (["vnd"] if gcode == "vi" else []), ensure_ascii=False)
     return hashlib.sha1(raw.encode("utf-8")).hexdigest()
 
 

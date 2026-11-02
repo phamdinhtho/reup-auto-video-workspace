@@ -105,6 +105,29 @@ def video_context(title: str | None, description: str | None) -> str | None:
     return (("title: " + t + ". ") if t else "") + (("description: " + d) if d else "")[:VIDEO_CONTEXT_MAX]
 
 
+# Tiền tệ (người dùng yêu cầu 02/11/2026): video Trung Quốc hay nói giá bằng tệ (元/块) mà người xem Việt không hình dung được "55 tệ",
+# nên bản tiếng Việt PHẢI đổi sang đồng ("ăn sạch với 200k"), cả lời thoại lẫn tên và mô tả bên ngoài. Tỷ giá chỉ cần gần đúng
+# (lời dặn bắt AI làm tròn); các ví dụ trong lời dặn tính theo 3.600, đổi số này thì sửa cả ví dụ.
+TY_GIA_TE_VND = 3600
+
+
+def quy_tac_tien_te(target: str) -> str:
+    """Lời dặn đổi tệ sang đồng, gắn vào MỌI prompt dịch/viết lại sang tiếng Việt (lời thoại, dịch thường, rà lại, tên và mô tả).
+    Rỗng với ngôn ngữ đích khác. Kết thúc bằng một dấu cách để nối thẳng vào đoạn `style`."""
+    if target != "vi":
+        return ""
+    return (
+        "Money: the Vietnamese audience does not think in Chinese yuan. Whenever the source states an amount in Chinese currency "
+        "(元, 块, 块钱, 人民币, RMB, CNY, ¥, ￥; 毛 or 角 = 0.1 yuan; 万 = 10,000), NEVER write 'tệ', 'nhân dân tệ', 'yuan', 'RMB', 'CNY' "
+        f"or '¥' in the Vietnamese. Convert the amount to Vietnamese đồng at 1 yuan = {TY_GIA_TE_VND:,} VND and say it the way Vietnamese "
+        "people say prices: a clean rounded figure, 'k' for thousands and 'triệu' for millions, without 'VND', 'đ' or any currency symbol. "
+        "Examples: '花55块就吃光了' becomes 'ăn sạch với 200k' (55 yuan is about 198,000 VND), 8 yuan becomes '30k', 1000 yuan becomes "
+        "'3 triệu 6', 20万 becomes '720 triệu'. Convert only real amounts of Chinese money: leave other currencies (USD, VND, JPY...) "
+        "and numbers that are not money (quantities, ages, years, phone numbers) unchanged. Apply this in every string, titles and "
+        "descriptions included. "
+    )
+
+
 def _ai_instruction(target: str, genre=None, note=None, video: str | None = None) -> str:
     lang = TARGET_NAMES.get(target, "the language with ISO code " + target)
     style = (
@@ -118,6 +141,7 @@ def _ai_instruction(target: str, genre=None, note=None, video: str | None = None
             "Use everyday modern Vietnamese as used on social media; avoid stiff Sino-Vietnamese "
             "or word-order calques from Chinese/English, and fix awkward phrasing. "
         )
+        style += quy_tac_tien_te(target)
     if genre in GENRES:
         style += GENRES[genre][1] + " "
     note = re.sub(r"\s+", " ", (note or "")).strip()[:STYLE_NOTE_MAX]
@@ -697,7 +721,8 @@ def compose_meta(title: str, description: str, lines: list, genre=None, note=Non
         "You write the metadata of a re-uploaded video for a Vietnamese audience. Using the ORIGINAL title, ORIGINAL description and "
         "TRANSCRIPT in the JSON below, write ONE catchy Vietnamese title of AT MOST 100 characters (count spaces) and ONE Vietnamese "
         "description of 2 to 5 short natural sentences that says what the video is about. Use everyday modern Vietnamese, do not "
-        "translate word for word, do not copy channel names, watermarks or hashtags, do not invent facts that are not in the input."
+        "translate word for word, do not copy channel names, watermarks or hashtags, do not invent facts that are not in the input. "
+        + quy_tac_tien_te("vi").rstrip()
         + style + " Also suggest " + _HASHTAG_GUIDE
         + " Reply with a JSON array of exactly three items: [title, description, hashtags] where title and description are strings "
         "and hashtags is an array of strings."

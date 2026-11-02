@@ -18,7 +18,7 @@ import time
 from backend.services.ai import chat_web
 from backend.services.ai.dich import (
     GENRES, STYLE_NOTE_MAX, TARGET_NAMES, TRANSLATE_MAX_CHARS, TRANSLATE_MAX_ITEMS,
-    _ai_instruction, _translate_web, translate_texts,
+    _ai_instruction, _translate_web, quy_tac_tien_te, translate_texts,
 )
 
 POLISH_ENABLED = os.environ.get("TRANSLATE_POLISH", "1") != "0"
@@ -148,7 +148,7 @@ def _polish_system(target, genre, note, glossary: dict, context: list, video: st
         "address identical everywhere, remove word-for-word phrasing and calques from the source language, and fix awkward wording. "
         "Keep each line's meaning, tone and numbers, never add information, never merge or split lines, and keep every line no longer "
         "than its draft because it is read aloud in a fixed time slot. If a draft is already good, return it unchanged. " + OCR_NOTE
-        + _style(genre, note)
+        + _style(genre, note) + quy_tac_tien_te(target)
     )
     if video:
         s += "Background of the video (context only, do not output it): " + video + ". "

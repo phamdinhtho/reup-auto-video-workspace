@@ -662,7 +662,7 @@ def _build_request(item: dict, opts: WorkflowOptions, run: dict | None = None, c
         title_vi, desc_vi = title, desc
     else:
         said = [c[2] for c in cues if len(c) > 2][:80]       # lời thoại cũng là đầu vào của tên/mô tả nên nằm trong khoá lưu
-        mkey = hashlib.sha1(json.dumps(["v2", title, desc, opts.genre, opts.style_note, said], ensure_ascii=False).encode("utf-8")).hexdigest()
+        mkey = hashlib.sha1(json.dumps(["v3", title, desc, opts.genre, opts.style_note, said], ensure_ascii=False).encode("utf-8")).hexdigest()
         cached = lib.get_meta_vi(item["id"], mkey)           # đã dịch tên/mô tả ở lần chạy trước: dùng lại
         if cached:
             (title_vi, desc_vi), meta_cached = cached, True
@@ -718,7 +718,7 @@ def _rewrite_meta(item: dict, opts: WorkflowOptions, st: dict) -> tuple:
     title, desc = item.get("title") or "video", item.get("description") or ""
     st.update(meta="running", stage="Đang viết lại tên và mô tả...")
     try:
-        mkey = hashlib.sha1(json.dumps(["v2", title, desc, opts.genre, opts.style_note, []], ensure_ascii=False).encode("utf-8")).hexdigest()
+        mkey = hashlib.sha1(json.dumps(["v3", title, desc, opts.genre, opts.style_note, []], ensure_ascii=False).encode("utf-8")).hexdigest()
         cached = lib.get_meta_vi(item["id"], mkey)           # đã viết lại ở lần chạy trước: dùng lại, không tốn lượt DeepSeek
         if cached:
             (new_title, new_desc), tags = cached, lib.get_meta_tags(item["id"], mkey)
