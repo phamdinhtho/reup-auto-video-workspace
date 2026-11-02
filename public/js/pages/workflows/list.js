@@ -157,6 +157,8 @@ function waBody(w) {
                stat(st.failed, "lỗi quá số lần", st.failed ? "err" : ""));
   body.appendChild(stats);
 
+  if (wa.dangOpen.has(w.id) && typeof wlPanel === "function") body.appendChild(wlPanel(w));      // nút "Kênh đăng" (dang-loi.js): kênh nào lỗi hoặc cần đăng lại
+
   body.appendChild(waDetails(
     `Video sẽ xử lý ở lần chạy tới (${(w.next || []).length}${st.pending > (w.next || []).length ? ` trên ${st.pending}` : ""})`,
     (w.next || []).map((n) => ({
@@ -203,9 +205,10 @@ function waRow(w) {
   const open = wa.open.has(w.id) || wa.editing.has(w.id);
   const tr = document.createElement("tr");
   tr.className = "wa-row" + (open ? " is-open" : "");
+  tr.dataset.id = w.id;                                              // để cuộn tới đúng quy trình khi mở từ trang Kho (wlMoTheoUrl)
   tr.tabIndex = 0;
   tr.setAttribute("aria-expanded", String(open));
-  const toggle = () => { if (wa.open.has(w.id)) { wa.open.delete(w.id); wa.editing.delete(w.id); } else wa.open.add(w.id); waRender(); };
+  const toggle = () => { if (wa.open.has(w.id)) { wa.open.delete(w.id); wa.editing.delete(w.id); wa.dangOpen.delete(w.id); } else wa.open.add(w.id); waRender(); };
   tr.addEventListener("click", toggle);
   tr.addEventListener("keydown", (e) => { if (e.target === tr && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); toggle(); } });
 
@@ -369,6 +372,8 @@ function waRow(w) {
   } else {
     acts.appendChild(waBtn("Chạy ngay", "", () => waRun(w), "ui-play"));
   }
+  const kenhDang = typeof wlNut === "function" ? wlNut(w) : null;     // "Kênh đăng": kênh nào lỗi hoặc cần đăng lại (dang-loi.js)
+  if (kenhDang) acts.appendChild(kenhDang);
   // Nút chỉ có biểu tượng (tên ở tooltip và aria-label), cùng kiểu với các nút phụ khác của trang
   const editTip = wa.editing.has(w.id) ? "Đóng khung chỉnh sửa" : "Chỉnh sửa quy trình";
   const edit = waBtn("", "secondary icon-btn", () => {

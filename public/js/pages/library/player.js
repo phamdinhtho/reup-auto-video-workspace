@@ -104,6 +104,15 @@ function openPlayer(i) {
   setCompare(false);
   const src = lpSourceOf(i);
   $("lp-compare-btn").hidden = !src;
+  // "Mở quy trình": sang trang Lịch, mở đúng quy trình đã làm ra video này (thành phẩm: `product`; video gốc đã xử lý: `flow.by`) kèm bảng "Kênh đăng"
+  // cho biết kênh nào lỗi hoặc cần đăng lại (pages/workflows/dang-loi.js, wlMoTheoUrl)
+  const tenQuyTrinh = (typeof i.product === "string" && i.product.trim()) || (i.flow && i.flow.by) || "";
+  const wf = $("lp-workflow");
+  wf.hidden = !tenQuyTrinh;
+  if (tenQuyTrinh) {
+    wf.href = `schedule.html?wf=${encodeURIComponent(tenQuyTrinh)}`;
+    wf.title = `Mở quy trình "${tenQuyTrinh}" ở trang Lịch: xem kênh nào lỗi hoặc cần đăng lại`;
+  }
   lpVideo.src = `/api/library/${i.id}/file`;
   if (!player.open) player.showModal();            // đang mở (chuyển video bằng Trước/Sau) thì chỉ đổi nguồn
   lpVideo.play().catch(() => {});

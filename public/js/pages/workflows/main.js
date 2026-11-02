@@ -24,5 +24,6 @@ $("wa-new").addEventListener("click", async () => {
 (async () => {
   await Promise.all([waLoadKho(), waLoadProfiles(), typeof loadDubStatus === "function" ? loadDubStatus() : null, typeof loadGenres === "function" ? loadGenres() : null,
     typeof loadEditStatus === "function" ? loadEditStatus() : null]);
-  waLoad();
+  await waLoad();
+  if (typeof wlMoTheoUrl === "function") await wlMoTheoUrl();        // từ hộp xem video ở trang Kho: schedule.html?wf=<tên quy trình>
 })();
