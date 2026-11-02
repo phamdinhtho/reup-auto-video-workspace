@@ -678,6 +678,92 @@ class ChanDangNhamKenhYoutubeTest(unittest.TestCase):
             dang._yt_phai_dung_kenh(Gia("studio.youtube.com", f"/channel/{MA_KENH[1]}/videos/upload"), self.dich(0), ma)
 
 
+class CuaSoHopThoai(CuaSoGia):
+    """Sau khi chọn tệp, YouTube hiện hộp thoại "Bạn đã hoàn tất... hãy thử làm mới trang" đè lên bước Chọn tệp và chặn trang nhập chi tiết cho tới khi trang
+    được làm mới (ảnh chụp 02/11/2026). `so_lan_hien`: hiện sau bao nhiêu lần chọn tệp đầu (sau đó trang chạy bình thường)."""
+    CHU = "Bạn đã hoàn tất Bạn đã có quyền sử dụng tính năng này rồi. Hãy thử làm mới trang. Đã hiểu"
+
+    def __init__(self, so_lan_hien=1, co_nut=True, **kw):
+        super().__init__(**kw)
+        self.so_lan_hien, self.co_nut, self.da_chon, self.dang_chan = so_lan_hien, co_nut, 0, False
+
+    def dat_tep(self, bo_chon, duong_dan, mo_ta):
+        super().dat_tep(bo_chon, duong_dan, mo_ta)
+        self.da_chon += 1
+        self.dang_chan = self.da_chon <= self.so_lan_hien
+
+    def di_den(self, url):
+        super().di_den(url)
+        self.dang_chan = False                                                    # làm mới trang thì hộp thoại biến mất
+
+    def chuot(self, x, y):
+        self.nhat_ky.append(("chuot", x, y))
+
+    def js(self, bieu_thuc, timeout=20):
+        if bieu_thuc == dang.YT_JS_CHI_TIET:
+            return not self.dang_chan
+        if bieu_thuc == dang.YT_JS_HOP_THOAI_LAM_MOI:
+            return json.dumps({"chu": self.CHU, "nut": {"x": 640, "y": 427} if self.co_nut else None}) if self.dang_chan else ""
+        return super().js(bieu_thuc, timeout)
+
+
+class HopThoaiLamMoiYoutubeTest(unittest.TestCase):
+    """Hộp thoại "Bạn đã hoàn tất" chặn bộ đăng (người dùng báo "nhấn đăng lại nó hiện hộp thoại nên hệ thống không tiếp tục thao tác được")."""
+    UPLOAD = f"{LINK}/videos/upload?d=ud"
+
+    def chay(self, cs, chay_thu=False):
+        buoc = []
+        with mock.patch.object(dang.time, "sleep"), mock.patch.object(dang, "TRANG_TOI_DA", 0.2):
+            link = dang._dang_youtube(cs, DangYoutubeTest.dich, Path("v.mp4"), "T", "M", "PUBLIC", buoc.append, chay_thu)
+        return link, buoc
+
+    def test_hien_mot_lan_thi_bam_da_hieu_lam_moi_va_chon_lai_tep(self):
+        cs = CuaSoHopThoai(so_lan_hien=1, next_truoc_khi_thay=0)
+        link, buoc = self.chay(cs)
+        self.assertEqual(link, "https://youtu.be/abc123")                          # sau khi làm mới thì đăng bình thường
+        ops = [o for o in cs.nhat_ky if o[0] in ("di_den", "dat_tep", "chuot")]
+        self.assertEqual([o[0] for o in ops], ["di_den", "dat_tep", "chuot", "di_den", "dat_tep"])    # chọn tệp, bấm Đã hiểu, mở lại trang tải lên, chọn lại tệp
+        self.assertEqual(ops[2], ("chuot", 640, 427))                              # bấm bằng chuột thật vào nút "Đã hiểu"
+        self.assertEqual((ops[0][1], ops[3][1]), (self.UPLOAD, self.UPLOAD))       # mở lại ĐÚNG trang tải lên của kênh đã chọn
+        self.assertTrue([b for b in buoc if b.startswith("Lưu ý: YouTube hiện hộp thoại «Bạn đã hoàn tất")])
+
+    def test_khong_thay_nut_bam_duoc_thi_van_lam_moi_trang(self):
+        cs = CuaSoHopThoai(so_lan_hien=1, co_nut=False, next_truoc_khi_thay=0)
+        link, _ = self.chay(cs)
+        self.assertEqual(link, "https://youtu.be/abc123")
+        self.assertFalse([o for o in cs.nhat_ky if o[0] == "chuot"])               # không có nút "Đã hiểu" nhận ra được thì không bấm bừa
+        self.assertEqual(len([o for o in cs.nhat_ky if o[0] == "dat_tep"]), 2)
+
+    def test_hien_mai_thi_dung_sau_hai_lan_lam_moi_va_khong_bam_dang(self):
+        cs = CuaSoHopThoai(so_lan_hien=99, next_truoc_khi_thay=0)
+        with mock.patch.object(dang.time, "sleep"), mock.patch.object(dang, "TRANG_TOI_DA", 0.2), self.assertRaises(dang.DangLoi) as cm:
+            dang._dang_youtube(cs, DangYoutubeTest.dich, Path("v.mp4"), "T", "M", "PUBLIC", lambda s: None)
+        loi = str(cm.exception)
+        self.assertIn("YouTube cứ hiện hộp thoại «Bạn đã hoàn tất", loi)
+        self.assertIn(f"làm mới trang {dang.YT_LAM_MOI_TOI_DA} lần", loi)
+        self.assertEqual(len([o for o in cs.nhat_ky if o[0] == "dat_tep"]), dang.YT_LAM_MOI_TOI_DA + 1)    # chọn tệp 3 lần rồi bỏ cuộc, không lặp mãi
+        self.assertNotIn(("bam", "#done-button"), cs.nhat_ky)
+
+    def test_chay_thu_cung_xu_ly_hop_thoai(self):
+        cs = CuaSoHopThoai(so_lan_hien=1, next_truoc_khi_thay=0)
+        with mock.patch.object(dang.time, "sleep"), mock.patch.object(dang, "TRANG_TOI_DA", 0.2), self.assertRaises(dang.DangChayThu):
+            dang._dang_youtube(cs, DangYoutubeTest.dich, Path("v.mp4"), "T", "M", "PUBLIC", lambda s: None, True)
+        self.assertEqual(len([o for o in cs.nhat_ky if o[0] == "dat_tep"]), 2)
+
+    def test_hop_thoai_nhan_ra_theo_chu_khong_nham_trang_binh_thuong(self):
+        class Gia:
+            def __init__(self, v):
+                self.v = v
+
+            def js(self, bieu_thuc, timeout=20):
+                return self.v
+
+        d = dang._yt_hop_thoai_lam_moi(Gia(json.dumps({"chu": "x", "nut": None})))
+        self.assertEqual(d, {"chu": "x", "nut": None})
+        for v in ("", None, True, "không phải JSON", "[1]"):
+            self.assertIsNone(dang._yt_hop_thoai_lam_moi(Gia(v)), v)
+
+
 class ChanDoanHopThoaiYoutubeTest(unittest.TestCase):
     """Lỗi của bộ đăng YouTube tự nói trang và hộp thoại đang hiện lúc đó (người dùng báo "YouTube hay hiển thị hộp thoại" mà chưa biết hộp thoại gì)."""
 
@@ -688,16 +774,13 @@ class ChanDoanHopThoaiYoutubeTest(unittest.TestCase):
             super().__init__(**kw)
             self.chan_doan = chan_doan
 
-        def cho(self, bieu_thuc, timeout, mo_ta, tien_do=False):
-            if mo_ta == "trang nhập chi tiết video":
-                raise dang.DangLoi("Hết thời gian chờ trang nhập chi tiết video.")
-            return super().cho(bieu_thuc, timeout, mo_ta, tien_do)
-
         def js(self, bieu_thuc, timeout=20):
+            if bieu_thuc == dang.YT_JS_CHI_TIET:
+                return False
             return self.chan_doan if bieu_thuc == dang.YT_JS_CHAN_DOAN else super().js(bieu_thuc, timeout)
 
     def chay(self, cs):
-        with mock.patch.object(dang.time, "sleep"), self.assertRaises(dang.DangLoi) as cm:
+        with mock.patch.object(dang.time, "sleep"), mock.patch.object(dang, "TRANG_TOI_DA", 0.2), self.assertRaises(dang.DangLoi) as cm:
             dang._dang_youtube(cs, DangYoutubeTest.dich, Path("v.mp4"), "T", "M", "PUBLIC", lambda s: None)
         return str(cm.exception)
 

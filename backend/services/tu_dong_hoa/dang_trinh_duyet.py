@@ -1036,6 +1036,66 @@ def _yt_chan_doan(cs) -> str:
     return " [Trang lúc lỗi: " + "; ".join(phan) + "]"
 
 
+YT_JS_O_TEP = "!!document.querySelector('input[type=file][name=Filedata]')"          # ô chọn tệp của hộp thoại tải lên
+YT_JS_CHI_TIET = "!!document.querySelector('#title-textarea #textbox')"             # trang nhập chi tiết video (sau khi YouTube nhận tệp)
+YT_LAM_MOI_TOI_DA = 2           # số lần làm mới trang và chọn lại tệp khi YouTube hiện hộp thoại "Bạn đã hoàn tất... hãy thử làm mới trang"
+# Hộp thoại thông báo của YouTube Studio mà người dùng gặp (ảnh chụp 02/11/2026): "Bạn đã hoàn tất — Bạn đã có quyền sử dụng tính năng này rồi. Hãy thử làm mới
+# trang." nút "Đã hiểu", nằm đè lên bước "Chọn tệp". Nó hiện sau khi chọn tệp (video dài, YouTube kiểm tra quyền "tính năng nâng cao" bằng trạng thái cũ của trang)
+# và chặn trang nhập chi tiết, nên bộ đăng đứng chờ rồi báo "Hết thời gian chờ trang nhập chi tiết video". Nhận ra bằng CHỮ của hộp thoại (không dựa vào
+# cấu trúc DOM vì chưa đo được), kể cả khi nằm trong shadow root; trả JSON {chu, nut: {x, y} | null} hoặc chuỗi rỗng. `nut` chỉ lấy nút có nhãn vô hại
+# ("Đã hiểu", "Got it", "OK", "Đóng", "Close"), không bao giờ bấm nút điều khoản/chấp nhận.
+YT_JS_HOP_THOAI_LAM_MOI = (
+    "(()=>{const vis=e=>!!(e.offsetParent||e.getClientRects().length);const norm=s=>(s||'').replace(/\\s+/g,' ').trim();"
+    "const KHOP=/đã có quyền sử dụng tính năng này|hãy thử làm mới trang|already have access to this feature|try refreshing/i;"
+    "const NUT=['đã hiểu','got it','ok','đóng','close'];const tat=[];const walk=r=>{for(const e of r.querySelectorAll('*')){tat.push(e);if(e.shadowRoot)walk(e.shadowRoot);}};walk(document);"
+    "const LA_NUT=e=>/^(ytcp-button|button|tp-yt-paper-button)$/i.test(e.tagName);"
+    "for(const d of tat){if(!(/^(tp-yt-paper-dialog|ytcp-dialog|ytcp-confirmation-dialog|ytcp-popup)$/i.test(d.tagName)||/dialog/.test((d.getAttribute&&d.getAttribute('role'))||'')))continue;"
+    "if(!vis(d))continue;const t=norm(d.innerText||d.textContent);if(!KHOP.test(t)||t.length>700)continue;let nut=null;"
+    "for(const b of tat){if(!LA_NUT(b)||!vis(b)||!(d.contains(b)||(b.getRootNode().host&&d.contains(b.getRootNode().host))))continue;"
+    "if(NUT.includes(norm(b.innerText||b.textContent).toLowerCase())){b.scrollIntoView({block:'center'});const r=b.getBoundingClientRect();nut={x:r.left+r.width/2,y:r.top+r.height/2};break;}}"
+    "return JSON.stringify({chu:t.slice(0,160),nut});}return '';})()")
+
+
+def _yt_hop_thoai_lam_moi(cs) -> dict | None:
+    """Hộp thoại "hãy thử làm mới trang" đang hiện (xem YT_JS_HOP_THOAI_LAM_MOI) -> {chu, nut}; None nếu không có hoặc không đọc được."""
+    v = _thu(cs, YT_JS_HOP_THOAI_LAM_MOI)
+    try:
+        d = json.loads(v) if isinstance(v, str) and v else None
+    except ValueError:
+        return None
+    return d if isinstance(d, dict) else None
+
+
+def _yt_chon_tep_cho_chi_tiet(cs, dich: dict, url_tai_len: str, tep: Path, buoc) -> None:
+    """Chọn tệp video rồi chờ trang nhập chi tiết. YouTube hiện hộp thoại "Bạn đã hoàn tất... hãy thử làm mới trang" thì bấm "Đã hiểu" (nếu thấy nút),
+    mở lại trang tải lên của ĐÚNG kênh (`_yt_mo_kenh`, nên vẫn có chốt chặn sai kênh) và chọn lại tệp, tối đa `YT_LAM_MOI_TOI_DA` lần. Hết giờ mà không
+    có hộp thoại nào thì lỗi như cũ ("Hết thời gian chờ trang nhập chi tiết video")."""
+    for lan in range(YT_LAM_MOI_TOI_DA + 1):
+        cs.dat_tep("input[type=file][name=Filedata]", tep, "ô chọn tệp của YouTube")
+        han, hop = time.time() + TRANG_TOI_DA, None
+        while time.time() < han:
+            if _thu(cs, YT_JS_CHI_TIET):
+                return
+            hop = _yt_hop_thoai_lam_moi(cs)
+            if hop:
+                break
+            time.sleep(BUOC_NGHI)
+        if not hop:
+            raise DangLoi("Hết thời gian chờ trang nhập chi tiết video.")
+        if lan >= YT_LAM_MOI_TOI_DA:
+            raise DangLoi(f"YouTube cứ hiện hộp thoại «{hop.get('chu') or '?'}» dù đã bấm Đã hiểu và làm mới trang {YT_LAM_MOI_TOI_DA} lần, nên không "
+                          "tiếp tục được. Thử mở YouTube Studio bằng tay để xem kênh có cần xác minh (video dài hơn 15 phút) rồi bấm Đăng lại.")
+        buoc(f"Lưu ý: YouTube hiện hộp thoại «{(hop.get('chu') or '')[:60]}»: đã bấm Đã hiểu, làm mới trang và chọn lại tệp (lần {lan + 1}).")
+        nut = hop.get("nut")
+        if isinstance(nut, dict) and "x" in nut and "y" in nut:
+            try:
+                cs.chuot(nut["x"], nut["y"])
+                time.sleep(0.5)
+            except Exception:
+                pass                                          # không bấm được thì làm mới trang cũng đủ để hộp thoại biến mất
+        _yt_mo_kenh(cs, dich, url_tai_len, YT_JS_O_TEP, "Không mở lại được hộp thoại tải lên của YouTube Studio sau khi làm mới trang.", buoc)
+
+
 def _dang_youtube(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: str, hien_thi: str, buoc, chay_thu: bool = False, nhan_ai: bool = False,
                   anh_bia: Path | None = None) -> str:
     """Như `_dang_youtube_chay`; lỗi (DangLoi) được nối thêm trang và hộp thoại đang hiện lúc đó (`_yt_chan_doan`), trừ lỗi đã tự mang chẩn đoán
@@ -1058,12 +1118,11 @@ def _dang_youtube_chay(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: s
     if not m:
         raise DangLoi("Link kênh YouTube đã lưu không hợp lệ.")
     buoc("Đang mở YouTube Studio...")
-    _yt_mo_kenh(cs, dich, f"https://studio.youtube.com/channel/{m.group(1)}/videos/upload?d=ud",      # `d=ud` mở thẳng hộp thoại tải lên
-                "!!document.querySelector('input[type=file][name=Filedata]')",
+    url_tai_len = f"https://studio.youtube.com/channel/{m.group(1)}/videos/upload?d=ud"       # `d=ud` mở thẳng hộp thoại tải lên
+    _yt_mo_kenh(cs, dich, url_tai_len, YT_JS_O_TEP,
                 "Không mở được hộp thoại tải lên của YouTube Studio (mạng chậm, giao diện đã đổi hoặc tài khoản không có quyền với kênh).", buoc)
     buoc("Đang tải video lên YouTube...")
-    cs.dat_tep("input[type=file][name=Filedata]", tep, "ô chọn tệp của YouTube")
-    cs.cho("!!document.querySelector('#title-textarea #textbox')", TRANG_TOI_DA, "trang nhập chi tiết video")
+    _yt_chon_tep_cho_chi_tiet(cs, dich, url_tai_len, tep, buoc)
     buoc("Đang điền tiêu đề và mô tả...")
     cs.nhap("#title-textarea #textbox", tieu_de[:TIEU_DE_TOI_DA], "tiêu đề")
     if mo_ta:
