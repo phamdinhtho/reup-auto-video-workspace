@@ -7,6 +7,8 @@ import uuid
 
 from fastapi import HTTPException
 
+from backend.services.he_thong import dong_bo_firebase
+
 
 def tao_ma_moi() -> str:
     """Mã ngắn (12 ký tự hex) cho mục, tác vụ, lần chạy..."""
@@ -40,6 +42,7 @@ def ghi_json(duong_dan: Path, du_lieu, noi_dung: str, vi_tri: str = "thư mục 
         os.replace(file_tam, duong_dan)
     except OSError:
         raise HTTPException(503, f"Không ghi được {noi_dung} (kiểm tra quyền ghi {vi_tri}).")
+    dong_bo_firebase.sau_khi_ghi(duong_dan)   # bản sao lên Firebase (mặc định tắt, chỉ file trong danh sách trắng, không bao giờ ném lỗi)
 
 
 # Tên bí danh để tương thích chuyển tiếp

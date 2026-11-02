@@ -56,6 +56,7 @@
       </form>
       <div class="top-actions">
         <span id="top-status" class="top-status" data-state="wait" title="Máy chủ AutoReup chạy trên máy này"><span class="top-dot"></span><span id="top-status-t">Máy chủ cục bộ</span></span>
+        <span id="top-fb" class="top-status" data-state="wait" hidden title="Đồng bộ Firebase"><span class="top-dot"></span><span id="top-fb-t">Firebase</span></span>
         <button id="kb-btn" class="theme-btn kb-btn" type="button" aria-label="Phím tắt" title="Phím tắt (?)">?</button>
         <button id="reload-btn" class="theme-btn" type="button" aria-label="Tải lại trang" title="Tải lại trang"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v5h-5"/></svg></button>
         <button id="settings-btn" class="theme-btn" type="button" aria-label="Cài đặt" title="Cài đặt"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-gear"/></svg></button>
@@ -241,6 +242,24 @@
       const s = document.createElement("script");
       s.src = src;
       document.body.appendChild(s);
+    }
+  });
+
+  // Firebase: chỉ khi server đã bật đồng bộ (data/firebase.json) mới hiện chip và nạp module lắng nghe thời gian thực
+  document.addEventListener("DOMContentLoaded", async () => {
+    try {
+      const res = await fetch("/api/firebase");
+      if (!res.ok) return;
+      const d = await res.json();
+      if (!d.enabled) return;
+      window.arFirebase = { root: d.root, may: d.may };
+      document.getElementById("top-fb").hidden = false;
+      const s = document.createElement("script");
+      s.type = "module";
+      s.src = "js/shared/firebase-live.js";
+      document.body.appendChild(s);
+    } catch {
+      /* không có /api/firebase (bản cũ) hoặc ngoại tuyến: bỏ qua */
     }
   });
 

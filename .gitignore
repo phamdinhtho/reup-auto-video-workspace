@@ -8,3 +8,6 @@ cookies.txt
 
 server.err.log
 server.out.log
+
+# Cấu hình Firebase (giá trị thật); mẫu là config.example.js
+public/js/shared/config.js

@@ -3,11 +3,14 @@ from contextlib import asynccontextmanager
 import threading
 
 from fastapi import FastAPI
+from fastapi.concurrency import run_in_threadpool
 
 from backend.routes.he_thong.tac_vu_nen import bo_dinh_tuyen as tac_vu_nen_bo_dinh_tuyen
 from backend.routes.tai_ve.phan_tich import bo_dinh_tuyen as phan_tich_bo_dinh_tuyen
 from backend.routes.he_thong.chu_y import bo_dinh_tuyen as chu_y_bo_dinh_tuyen
 from backend.routes.he_thong.sao_luu import bo_dinh_tuyen as sao_luu_bo_dinh_tuyen
+from backend.routes.he_thong.dong_bo_firebase import bo_dinh_tuyen as dong_bo_firebase_bo_dinh_tuyen
+from backend.services.he_thong import dong_bo_firebase
 from backend.routes.tai_ve.quan_ly_cookie import bo_dinh_tuyen as quan_ly_cookie_bo_dinh_tuyen
 from backend.routes.tai_ve.kham_pha import bo_dinh_tuyen as kham_pha_bo_dinh_tuyen
 from backend.routes.tai_ve.tai_qua_may_chu import bo_dinh_tuyen as tai_qua_may_chu_bo_dinh_tuyen
@@ -39,6 +42,7 @@ from backend.services.ai.don_dep_phien import start_cleanup_scheduler as start_a
 
 @asynccontextmanager
 async def lifespan(_app):
+    await run_in_threadpool(dong_bo_firebase.keo_ve_khi_khoi_dong)   # Firebase có bản mới hơn thì chép về TRƯỚC khi các bộ định giờ đọc file (tắt/mất mạng thì bỏ qua)
     doi_ten_nhom_thanh_pham()   # nhóm Kho "ClipNest" đã đổi tên thành "AutoReup": chuyển dữ liệu cũ, chạy lặp an toàn
     reconcile_library_flow()   # dấu quy trình của Kho khớp lại với các tác vụ vừa nạp
     threading.Thread(target=backfill_sizes, daemon=True).start()   # mục Kho cũ chưa có độ phân giải thật: đọc bằng ffprobe một lần
@@ -57,6 +61,7 @@ app.include_router(tac_vu_nen_bo_dinh_tuyen)
 app.include_router(phan_tich_bo_dinh_tuyen)
 app.include_router(chu_y_bo_dinh_tuyen)
 app.include_router(sao_luu_bo_dinh_tuyen)
+app.include_router(dong_bo_firebase_bo_dinh_tuyen)
 app.include_router(quan_ly_cookie_bo_dinh_tuyen)
 app.include_router(kham_pha_bo_dinh_tuyen)
 app.include_router(tai_qua_may_chu_bo_dinh_tuyen)
