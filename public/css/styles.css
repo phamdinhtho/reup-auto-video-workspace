@@ -940,10 +940,10 @@ dialog[data-platform] .btn:not(.secondary):hover:not(:disabled) {
   opacity: .8;
 }
 
-/* Thẻ chọn chế độ (quy trình 1 / 2 / 3) */
+/* Thẻ chọn chế độ (quy trình 1 / 2 / 3 / 4): tự chia cột theo bề rộng, ba thẻ vẫn một hàng, thẻ thứ tư xuống hàng khi hẹp */
 .mode-cards {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   gap: 12px;
   margin-bottom: 20px;
 }
@@ -9776,7 +9776,7 @@ body[data-page="ai"] #aiw-toggle, body[data-page="ai"] #aig-toggle { min-width: 
 /* Quy trình: khung Tiến trình trải rộng một thẻ. Đầu thẻ = tên + ba chip kết nối AI; thân thẻ = lưới ô cho từng bước (không còn một cột hẹp bên trái
    với khoảng trống lớn bên phải). Kết quả nằm bên dưới, cũng trải rộng. */
 .wf-prog { display: none; }
-.wf-prog:has(> :is(#wf-steps, #wd-steps):not([hidden])) {
+.wf-prog:has(> :is(#wf-steps, #wd-steps, #wp-steps):not([hidden])) {
   display: block;
   padding: 14px 18px 18px;
   border: 1px solid var(--border);
@@ -9787,7 +9787,7 @@ body[data-page="ai"] #aiw-toggle, body[data-page="ai"] #aig-toggle { min-width: 
 .wf-prog-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; min-height: 32px; }
 .wf-prog-t { margin: 0; color: var(--muted); font-size: 12px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; }
 
-.wf-prog > :is(#wf-steps, #wd-steps):not([hidden]) {
+.wf-prog > :is(#wf-steps, #wd-steps, #wp-steps):not([hidden]) {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
   gap: 10px;
@@ -9797,10 +9797,10 @@ body[data-page="ai"] #aiw-toggle, body[data-page="ai"] #aig-toggle { min-width: 
   background: none;
 }
 
-.wf-prog > :is(#wf-steps, #wd-steps):not([hidden])::before { display: none; }
+.wf-prog > :is(#wf-steps, #wd-steps, #wp-steps):not([hidden])::before { display: none; }
 
-.wf-prog > :is(#wf-steps, #wd-steps) li,
-.wf-prog > :is(#wf-steps, #wd-steps) li:last-child {
+.wf-prog > :is(#wf-steps, #wd-steps, #wp-steps) li,
+.wf-prog > :is(#wf-steps, #wd-steps, #wp-steps) li:last-child {
   align-items: flex-start;
   min-width: 0;
   padding: 12px 14px;
@@ -9809,13 +9809,13 @@ body[data-page="ai"] #aiw-toggle, body[data-page="ai"] #aig-toggle { min-width: 
   background: var(--surface);
 }
 
-.wf-prog > :is(#wf-steps, #wd-steps) li::before,
-.wf-prog > :is(#wf-steps, #wd-steps) li:not(:last-child)::before { display: none; }
+.wf-prog > :is(#wf-steps, #wd-steps, #wp-steps) li::before,
+.wf-prog > :is(#wf-steps, #wd-steps, #wp-steps) li:not(:last-child)::before { display: none; }
 
-.wf-prog > :is(#wf-steps, #wd-steps) li[data-state="run"] { border-color: color-mix(in srgb, var(--primary) 60%, var(--border)); }
-.wf-prog > :is(#wf-steps, #wd-steps) li[data-state="done"] { border-color: color-mix(in srgb, var(--success) 40%, var(--border)); }
-.wf-prog > :is(#wf-steps, #wd-steps) li[data-state="error"] { border-color: var(--error-text); }
-.wf-prog > :is(#wf-steps, #wd-steps) li[data-state="pending"] { background: transparent; }
+.wf-prog > :is(#wf-steps, #wd-steps, #wp-steps) li[data-state="run"] { border-color: color-mix(in srgb, var(--primary) 60%, var(--border)); }
+.wf-prog > :is(#wf-steps, #wd-steps, #wp-steps) li[data-state="done"] { border-color: color-mix(in srgb, var(--success) 40%, var(--border)); }
+.wf-prog > :is(#wf-steps, #wd-steps, #wp-steps) li[data-state="error"] { border-color: var(--error-text); }
+.wf-prog > :is(#wf-steps, #wd-steps, #wp-steps) li[data-state="pending"] { background: transparent; }
 
 /* Hộp thoại "Tạo quy trình" ở trang Lịch (pages/workflows/new.js): bước 1 chọn loại quy trình, bước 2 đặt tên */
 dialog.wa-new-dlg { width: min(560px, calc(100% - 32px)); }
@@ -9840,6 +9840,11 @@ dialog.wa-new-dlg { width: min(560px, calc(100% - 32px)); }
 #wd-steps .wd-pics figure { flex: 1 1 0; min-width: 0; margin: 0; }
 #wd-steps .wd-pics img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); }
 #wd-steps .wd-pics figcaption { margin-top: 3px; color: var(--muted); font-size: 11.5px; }
+
+/* Quy trình 4 (pages/flow/posts.js): mỗi bài một dòng trong ô của bước; bài "cần kiểm tra" có hai nút xác nhận ngay trong dòng */
+#wp-steps .sw-checks { margin-top: 6px; }
+#wp-steps .sw-check-src { flex: 1 1 0; }
+#wp-steps .sw-check > .btn.small { flex: none; margin-left: calc(1.3em + 8px); }
 
 @media (min-width: 981px) {
   body[data-page="flow"] .wf-center > #wf-result { grid-column: 1 / -1; }

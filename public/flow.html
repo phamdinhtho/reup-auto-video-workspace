@@ -48,6 +48,7 @@
                 <label><input type="radio" name="wf-mode" value="reup" checked><span><b>1 · Dịch &amp; lồng tiếng</b><small>Dán một link, nhận bản dịch, tiếng lồng và phụ đề cho nhiều ngôn ngữ.</small></span></label>
                 <label><input type="radio" name="wf-mode" value="swap"><span><b>2 · Ghép tiếng vào video khác</b><small>Lấy tiếng Việt từ một video có sẵn, ghép vào hình của video mới.</small></span></label>
                 <label><input type="radio" name="wf-mode" value="direct"><span><b>3 · Reup nguyên bản</b><small>Lấy video mới của một kênh YouTube, tải về rồi đăng thẳng lên nền tảng khác, không xử lý.</small></span></label>
+                <label><input type="radio" name="wf-mode" value="posts"><span><b>4 · Reup bài đăng</b><small>Lấy bài đăng (ảnh và chữ) của một kênh YouTube rồi đăng lại lên Facebook.</small></span></label>
               </div>
               <div id="wf-reup">
               <section class="ov-pipe" aria-labelledby="wf-pipe-h">
@@ -455,6 +456,72 @@
                 <div id="wd-error" class="error" role="alert"></div>
                 <div id="wd-note" class="hint" aria-live="polite"></div>
               </div>
+
+              <div id="wf-posts" hidden>
+                <form id="wp-form" autocomplete="off">
+                  <div class="hint">Lấy bài đăng cộng đồng (tab Bài đăng) của một kênh YouTube rồi đăng lại lên Facebook. Chỉ đăng bài có ảnh, kèm chữ đã bỏ link và nguồn: bài chỉ có chữ, bài gắn video và bài thăm dò ý kiến bị bỏ qua.</div>
+                  <div class="panel">
+                    <div class="fgroup"><label class="flabel" for="wp-source">Nguồn</label>
+                      <select id="wp-source" autocomplete="off">
+                        <option value="youtube" selected>YouTube · bài đăng cộng đồng của kênh</option>
+                        <option value="tiktok" disabled>TikTok (sắp có)</option>
+                        <option value="bilibili" disabled>Bilibili (sắp có)</option>
+                      </select>
+                    </div>
+                    <div class="fgroup"><label class="flabel" for="wp-channel">Kênh YouTube nguồn</label>
+                      <select id="wp-channel" autocomplete="off"><option value="">Chọn kênh YouTube đã lưu</option></select>
+                    </div>
+                    <div class="fgroup"><label class="flabel" for="wp-url">Hoặc dán link kênh YouTube</label>
+                      <input id="wp-url" class="text-input" type="url" inputmode="url" placeholder="https://www.youtube.com/@tenkenh" autocomplete="off">
+                      <div class="hint">Dán link kênh (dạng youtube.com/@tênkênh, dán thẳng link tab Bài đăng cũng được). Kênh được lưu vào tab Kênh đã lưu rồi dùng luôn.</div>
+                    </div>
+                    <div class="fgroup"><label class="flabel" for="wp-limit">Số bài mới nhất mỗi lần chạy</label>
+                      <input id="wp-limit" class="text-input" type="number" min="1" max="30" step="1" value="5" autocomplete="off">
+                      <div class="hint">Quét ngần này bài mới nhất của kênh (kể cả bài sẽ bị bỏ qua). Bài đã đăng lên đúng nơi đăng này rồi thì không đăng lại, nên chạy lại không bị trùng. Các bài được đăng theo thứ tự cũ trước, mới sau.</div>
+                    </div>
+                    <div class="fgroup"><span class="flabel">Nội dung bài</span>
+                      <label class="check"><input id="wp-dich" type="checkbox" checked autocomplete="off"> Dịch chữ sang tiếng Việt trước khi đăng</label>
+                      <label class="check"><input id="wp-ai" type="checkbox" checked autocomplete="off"> Nhờ AI chỉnh sửa bài: viết lại gọn, bỏ tên nguồn và lời kêu gọi xem video</label>
+                      <div class="hint">Bài chỉ đăng CHỮ: mọi link và dòng «Nguồn:» luôn bị bỏ bằng mã, kể cả khi tắt AI hoặc AI lỗi. AI dùng DeepSeek (bật ở trang AI dịch); chưa bật hoặc lỗi thì đăng chữ đã lọc link và nguồn. Bài đã là tiếng Việt hoặc không có chữ thì khỏi dịch, không tốn lượt dịch. Ảnh được đăng đúng như bản gốc.</div>
+                    </div>
+                    <div class="fgroup"><span class="flabel" id="wp-dang-l">Đăng lên Facebook (công khai)</span>
+                      <div id="wp-dang-list" class="wfa-regions" role="radiogroup" aria-labelledby="wp-dang-l"></div>
+                      <div id="wp-dang-note" class="hint" aria-live="polite"></div>
+                    </div>
+                    <div class="fgroup"><span class="flabel">Chạy thử</span>
+                      <label class="check"><input id="wp-thu" type="checkbox" autocomplete="off"> Chạy thử: mở Facebook, đặt ảnh, điền chữ rồi dừng ngay trước nút Đăng (không đăng gì)</label>
+                    </div>
+                  </div>
+                </form>
+                <div class="wf-runbar">
+                  <div class="wf-runbar-text">
+                    <div id="wp-bar-note" class="hint" aria-live="polite"></div>
+                  </div>
+                  <div class="wf-runbar-btns">
+                    <button id="wp-cancel" class="btn lg secondary icon-btn" type="button" aria-label="Huỷ" title="Huỷ" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-x"/></svg></button>
+                    <button id="wp-run" class="btn lg" type="submit" form="wp-form"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-play"/></svg><span>Chạy quy trình</span></button>
+                  </div>
+                </div>
+                <div id="wp-pbar" class="pbar" role="progressbar" aria-label="Tiến trình quy trình 4" aria-busy="true" hidden>
+                  <div class="pbar-track"><div class="pbar-fill"></div></div>
+                  <div class="pbar-label hint" aria-live="polite"></div>
+                </div>
+                <section id="wp-prog" class="wf-prog" aria-labelledby="wp-prog-h">
+                  <div class="wf-prog-head">
+                    <h3 id="wp-prog-h" class="wf-prog-t">Tiến trình</h3>
+                  </div>
+                  <ol id="wp-steps" class="wf-steps" hidden>
+                    <li><span class="wf-dot"></span><div><b>Lấy bài đăng mới từ kênh</b><small></small></div></li>
+                    <li><span class="wf-dot"></span><div><b>Chọn bài chưa đăng</b><small></small></div></li>
+                    <li><span class="wf-dot"></span><div><b>Dịch chữ sang tiếng Việt</b><small></small></div></li>
+                    <li><span class="wf-dot"></span><div><b>Chỉnh sửa bằng AI, bỏ link và nguồn</b><small></small></div></li>
+                    <li><span class="wf-dot"></span><div><b>Tải ảnh về máy</b><small></small></div></li>
+                    <li><span class="wf-dot"></span><div><b>Đăng lên Facebook</b><small></small></div></li>
+                  </ol>
+                </section>
+                <div id="wp-error" class="error" role="alert"></div>
+                <div id="wp-note" class="hint" aria-live="polite"></div>
+              </div>
             </div>
 
             <div id="edit-panel-slot"></div>
@@ -510,6 +577,7 @@
   <script src="js/pages/flow/preflight.js"></script>
   <script src="js/pages/flow/auto.js"></script>
   <script src="js/pages/flow/direct.js"></script>
+  <script src="js/pages/flow/posts.js"></script>
   <script src="js/pages/flow/main.js"></script>
   <script src="js/pages/swap.js"></script>
   <script src="js/pages/simple.js"></script>

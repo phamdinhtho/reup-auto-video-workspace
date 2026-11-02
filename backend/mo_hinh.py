@@ -352,6 +352,21 @@ class YeuCauGuiStudio(BaseModel):
     force: bool = False                                 # gửi lại dù đã có dấu đã gửi
 
 
+class YeuCauChayBaiDang(BaseModel):
+    """Quy trình 4 (reup bài đăng ảnh + chữ của kênh YouTube lên Facebook). Kênh và nơi đăng chỉ nhận MÃ đã lưu, không nhận URL."""
+    kenh_id: str = Field(..., pattern=r"^[A-Za-z0-9_-]{4,40}$")
+    dich_id: str = Field(..., pattern=r"^[A-Za-z0-9_-]{4,40}$")
+    gioi_han: int = Field(5, ge=1, le=30)               # số bài mới nhất của kênh được QUÉT mỗi lần chạy
+    dich_sang_vi: bool = True                           # dịch chữ sang tiếng Việt (bài đã là tiếng Việt thì giữ)
+    ai_chinh_sua: bool = True                           # nhờ AI (DeepSeek) viết lại chữ, bỏ tên nguồn và lời kêu gọi; link và dòng "Nguồn:" luôn bị bỏ bằng mã, tắt AI cũng vậy
+    chay_thu: bool = False                              # đi tới nút Đăng rồi dừng, KHÔNG đăng
+
+
+class YeuCauDatLaiBaiDang(BaseModel):
+    dich_id: str = Field(..., pattern=r"^[A-Za-z0-9_-]{4,40}$")
+    trang_thai: Literal["da_dang", "chua"]              # da_dang: đã kiểm tra, bài đã lên Facebook; chua: chưa lên, cho đăng lại
+
+
 class DangTrinhDuyet(BaseModel):
     """Đăng thành phẩm lên các nơi đăng đã lưu (kênh YouTube, page Facebook) bằng cửa sổ trình duyệt thật, sau khi lưu vào Kho."""
     dich: list[str] = Field(min_length=1, max_length=4, description="mã các nơi đăng đã lưu, mỗi nền tảng một nơi")

@@ -10,6 +10,7 @@ for (const r of document.querySelectorAll('input[name="wf-mode"]')) {
     $("wf-reup").hidden = mode !== "reup";
     $("wf-swap").hidden = mode !== "swap";
     $("wf-direct").hidden = mode !== "direct";
+    $("wf-posts").hidden = mode !== "posts";
   });
 }
 

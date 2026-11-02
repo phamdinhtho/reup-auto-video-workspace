@@ -64,6 +64,21 @@ Dùng khi đã có một video **đã được dịch tiếng Việt** và muố
 5. **Chỉnh sửa:** ghép xong, trình chỉnh sửa tự mở ngay trong tab (như quy trình 1) với video đã ghép để chèn logo, cắt đoạn... Bản đã chỉnh sửa hiện ở mục Tải xuống.
 6. **Kết quả:** tải video đã thay tiếng (mp4) và âm thanh đã tách (mp3), kèm tên và mô tả của video tiếng Việt để sao chép. Chỉ chạy trên máy cá nhân (cần ffmpeg).
 
+### Quy trình 4: reup bài đăng (ảnh và chữ) lên Facebook
+
+Khác ba quy trình trên (đều xử lý **video**), quy trình này reup **bài đăng cộng đồng** (tab "Bài đăng" của kênh YouTube: một hoặc nhiều ảnh kèm chữ) lên Facebook. Hiện chỉ có nguồn **một kênh YouTube** (ô Nguồn có TikTok và Bilibili ở dạng "sắp có") và đích là **một nơi đăng Facebook** đã lưu ở trang Lịch (Page hoặc tài khoản cá nhân, đã đăng nhập).
+
+1. **Lấy bài đăng:** chọn kênh YouTube đã lưu (hoặc dán link kênh, kể cả link tab Bài đăng) và số bài mới nhất cần quét (1 đến 30, mặc định 5). yt-dlp chỉ lấy được video trong bài đăng nên AutoReup tự đọc trang `/posts` của kênh, không cần đăng nhập. Link trong chữ được lấy lại thành địa chỉ đầy đủ (YouTube chỉ hiện bản rút gọn).
+2. **Chọn bài:** chỉ bài **có ảnh**. Bài chỉ có chữ, bài gắn video, bài thăm dò ý kiến và bài đã đăng lên đúng nơi đăng này bị bỏ qua, kèm lý do ở từng dòng.
+3. **Dịch chữ** (tuỳ chọn, mặc định bật): cùng bộ dịch của các quy trình khác (DeepSeek, API key, Google Dịch). Bài đã là tiếng Việt hoặc không có chữ thì giữ nguyên, không tốn lượt dịch; dịch lỗi thì đăng bằng chữ gốc.
+4. **Chỉnh sửa bằng AI** (tuỳ chọn, mặc định bật): DeepSeek (bật ở trang AI dịch) viết lại chữ gọn gàng bằng tiếng Việt tự nhiên, bỏ tên kênh nguồn và các lời kêu gọi sang nơi khác ("xem video", "đăng ký kênh", "bấm link"). Bước này hiện luôn đoạn chữ cuối cùng sẽ đăng để bạn xem. **Bài chỉ đăng chữ, không link, không nguồn:** mọi địa chỉ web và dòng «Nguồn:» luôn bị bỏ bằng mã, kể cả khi tắt AI hoặc AI lỗi; AutoReup không tự thêm dòng nguồn nào. Chưa bật DeepSeek hoặc AI lỗi thì bài vẫn đăng bằng chữ đã lọc link và nguồn, bước này báo lỗi để bạn biết AI không chạy.
+5. **Tải ảnh:** bản lớn nhất, ảnh WebP của YouTube được đổi sang JPEG (Facebook có thể không nhận WebP). Lưu ở `data/bai_dang/`.
+6. **Đăng:** mở trình soạn bài của Facebook trong cửa sổ trình duyệt của AutoReup, đặt ảnh, điền chữ rồi bấm Đăng CÔNG KHAI, mỗi lần một bài, bài cũ lên trước. Bài đã đăng được ghi nhớ theo từng nơi đăng nên chạy lại không đăng trùng.
+
+- **Chạy thử:** tick "Chạy thử" thì mở Facebook, đặt ảnh, điền chữ rồi dừng ngay trước nút Đăng; ảnh chụp trình soạn lúc dừng xem ở `GET /api/bai-dang/chay-thu.png`. Đăng thật luôn hỏi xác nhận.
+- **Bài "cần kiểm tra":** nếu lỗi xảy ra sau khi đã bấm Đăng thì bài có thể đã lên; AutoReup **không tự đăng lại**. Bấm "Bài đã lên Facebook" hoặc "Chưa lên, cho đăng lại" ngay trong dòng đó sau khi xem Facebook. Lỗi trước khi bấm Đăng thì lần chạy sau tự thử lại.
+- Giới hạn hiện tại: chưa có lịch tự chạy (chỉ chạy tay), chưa đăng được bài chỉ có chữ, bài đăng nhiều ảnh và nơi đăng là tài khoản cá nhân chưa chạy thử trên Facebook thật, và bước AI chưa kiểm với DeepSeek thật (chỉ kiểm bằng trang chat giả).
+
 ## Xem chi tiết và phát video
 
 Bấm một video trong tab Khám phá hoặc Kênh đã lưu sẽ mở khung chi tiết (ảnh, tiêu đề, kênh, lượt xem, link) thay vì chuyển sang phân tích ngay. Nút "Phân tích & tải" trong khung đó mới chuyển sang tab "Dán link" và phân tích. Nút ▶ phát video ngay trong khung bằng trình phát nhúng chính thức của YouTube, Bilibili và TikTok; video phát trực tiếp từ nền tảng, không đi qua server của bạn. Facebook và Douyin chưa có trình phát nhúng.

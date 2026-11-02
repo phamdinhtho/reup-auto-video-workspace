@@ -380,6 +380,11 @@ class _GiaHan:
 
 
 # ---------------------------------------------------------------- cửa sổ trình duyệt
+def _ds_tep(duong_dan) -> list:
+    """Danh sách đường dẫn cho DOM.setFileInputFiles: nhận một file (video) hoặc nhiều file (bài đăng nhiều ảnh)."""
+    return [str(p) for p in (duong_dan if isinstance(duong_dan, (list, tuple)) else [duong_dan])]
+
+
 class _CuaSo:
     """Một cửa sổ trình duyệt (hồ sơ riêng của nền tảng) + một tab điều khiển bằng DevTools. Dùng bằng `with`."""
 
@@ -514,7 +519,7 @@ class _CuaSo:
             oid = (r.get("result") or {}).get("objectId")
             if not oid:
                 raise DangLoi(f"Không lấy được ô chọn tệp của {NEN_TANG[self.nen_tang]['ten']}.")
-            self.cdp.call("DOM.setFileInputFiles", {"objectId": oid, "files": [str(duong_dan)]}, session=self.sid)
+            self.cdp.call("DOM.setFileInputFiles", {"objectId": oid, "files": _ds_tep(duong_dan)}, session=self.sid)
         finally:
             try:
                 self.js("(()=>{if(window.__arClick){HTMLInputElement.prototype.click=window.__arClick;}return true;})()")
@@ -565,13 +570,18 @@ class _CuaSo:
                           session=self.sid, timeout=30)
         return base64.b64decode(r["data"])
 
+    def chup_man_hinh(self) -> bytes:
+        """Ảnh PNG của phần trang đang hiện (chạy thử: để thấy trình soạn bài lúc dừng trông thế nào)."""
+        r = self.cdp.call("Page.captureScreenshot", {"format": "png"}, session=self.sid, timeout=30)
+        return base64.b64decode(r["data"])
+
     def dat_tep(self, bo_chon: str, duong_dan: Path, mo_ta: str) -> None:
         """Đặt file vào ô chọn tệp (DOM.setFileInputFiles): không cần hộp thoại chọn file của hệ điều hành."""
         r = self.cdp.call("Runtime.evaluate", {"expression": f"document.querySelector({json.dumps(bo_chon)})"}, session=self.sid)
         oid = (r.get("result") or {}).get("objectId")
         if not oid:
             raise DangLoi(f"Không thấy {mo_ta} trên trang {NEN_TANG[self.nen_tang]['ten']}.")
-        self.cdp.call("DOM.setFileInputFiles", {"objectId": oid, "files": [str(duong_dan)]}, session=self.sid)
+        self.cdp.call("DOM.setFileInputFiles", {"objectId": oid, "files": _ds_tep(duong_dan)}, session=self.sid)
 
 
 # ---------------------------------------------------------------- đăng nhập
@@ -1220,6 +1230,188 @@ def _dang_tiktok(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: str, hi
 
 
 _DANG = {"youtube": _dang_youtube, "facebook": _dang_facebook, "tiktok": _dang_tiktok}
+
+
+# ---------------------------------------------------------------- Facebook: bài đăng ẢNH + chữ (quy trình reup bài đăng, services/tu_dong_hoa/bai_dang.py)
+# Khác `_dang_facebook` (Reels): không có video, không qua Kho và hàng đợi video; `dang_bai_anh` được gọi thẳng từ luồng của quy trình bài đăng, vẫn dùng
+# CHUNG khoá trình duyệt `_khoa_trinh_duyet["facebook"]` và cửa sổ giữ lại với việc đăng video nên hai bên không dẫm lên nhau.
+FB_BAI_PAGE_URL = "https://business.facebook.com/latest/composer?asset_id={}"     # Meta Business Suite: trình soạn bài viết của page
+FB_BAI_CA_NHAN_URL = "https://www.facebook.com/"                                   # trang chủ: hộp "Bạn đang nghĩ gì?" mở trình soạn bài
+FB_BAI_TOI_DA = 5000                      # ký tự chữ của một bài
+BAI_HAN_TOI_DA = 300                      # giây cho một bài ảnh (ảnh nhỏ, vài bước); quá hạn + TOI_DA_THEM thì đóng cửa sổ
+FB_O_ANH = 'input[type="file"][accept*="image"]'
+FB_MO_TRINH_SOAN = ("đang nghĩ gì", "on your mind")
+FB_THEM_ANH = ("ảnh/video", "thêm ảnh/video", "thêm ảnh", "photo/video", "add photo/video", "add photos/videos", "add photo")
+# KHÔNG gồm "chia sẻ"/"share": trên trang chủ đó là nút chia sẻ bài của NGƯỜI KHÁC, bấm nhầm sẽ đăng công khai một bài không phải của mình
+FB_NUT_DANG_BAI = ("đăng", "post", "publish")
+FB_BAI_XONG = r"/(đã đăng|đã xuất bản|published|your post is (now )?(live|shared)|posted)/"
+FB_JS_PHAM_VI = (r"const vis=e=>!!(e.offsetParent||e.getClientRects().length);"
+                 r"const dl=[...document.querySelectorAll('[role=dialog]')].filter(vis);"
+                 # hộp thoại trên cùng nếu có; Business Suite soạn bài ngay trên trang nên không cần hộp thoại; trang chủ không có hộp thoại thì không có gì để thao tác
+                 r"const root=dl.length?dl[dl.length-1]:(location.hostname.startsWith('business.')?document:null);")
+FB_JS_NUT_DANG = ("(()=>{" + FB_JS_PHAM_VI + r"if(!root)return 'none';const W=%s;"
+                  r"const clean=s=>(s||'').replace(/[​\n\r]/g,' ').replace(/\s+/g,' ').trim().toLowerCase();"
+                  r"const c=[...root.querySelectorAll('[role=button],button')].filter(vis).filter(b=>W.includes(clean(b.innerText)||clean(b.getAttribute('aria-label'))))"
+                  r".map(b=>({b,top:b.getBoundingClientRect().top,off:b.getAttribute('aria-disabled')==='true'||!!b.disabled}));"
+                  r"if(!c.length)return 'none';c.sort((x,y)=>y.top-x.top);const row=c.filter(x=>c[0].top-x.top<8);const t=row.find(x=>!x.off)||row[0];%s})()")
+FB_JS_MO_TRINH_SOAN = ("(()=>{" + FB_JS_PHAM_VI + r"if(dl.length)return 'da_mo';const W=%s;"
+                       r"const clean=s=>(s||'').replace(/\s+/g,' ').trim().toLowerCase();"
+                       r"const b=[...document.querySelectorAll('[role=button]')].filter(vis).find(e=>W.some(w=>clean(e.innerText).includes(w)));"
+                       r"if(!b)return 'none';b.scrollIntoView({block:'center'});b.click();return 'clicked';})()")
+FB_JS_CO_O_CHU = "(()=>{" + FB_JS_PHAM_VI + r"return !!root&&[...root.querySelectorAll('[contenteditable=true],[role=textbox],textarea')].filter(vis).length>0;})()"
+FB_JS_CHU_DA_DIEN = ("(()=>{" + FB_JS_PHAM_VI + r"if(!root)return false;const n=s=>(s||'').replace(/\s+/g,' ').trim();"
+                     r"const t=[...root.querySelectorAll('[contenteditable=true],[role=textbox],textarea')].map(e=>n(e.innerText||e.value)).join(' ');"
+                     r"return t.includes(%s);})()")
+FB_JS_DA_DANG = ("(()=>{" + FB_JS_PHAM_VI + r"if(location.hostname.startsWith('business.'))"
+                 r"return !location.pathname.includes('composer')||" + FB_BAI_XONG + r".test((document.body.innerText||'').toLowerCase());return dl.length===0;})()")
+# Số ảnh LỚN (>= 60px, loại ảnh đại diện) đang hiện trong trình soạn: bằng chứng ảnh đã được gắn vào bài
+FB_JS_SO_ANH = ("(()=>{" + FB_JS_PHAM_VI + r"const r=root||document;return [...r.querySelectorAll('img')].filter(vis)"
+                r".filter(i=>{const b=i.getBoundingClientRect();return b.width>=60&&b.height>=60;}).length;})()")
+FB_JS_CHUP_TRANG = ("(()=>{" + FB_JS_PHAM_VI + r"const t=e=>(e.innerText||e.getAttribute('aria-label')||'').replace(/\s+/g,' ').trim().slice(0,40);"
+                    r"const r=root||document;return JSON.stringify({p:location.pathname.slice(0,60),hop_thoai:dl.length,"
+                    r"nut:[...r.querySelectorAll('[role=button],button')].filter(vis).map(t).filter(Boolean).slice(0,25),"
+                    r"o_chu:[...r.querySelectorAll('[contenteditable=true],[role=textbox],textarea')].filter(vis).map(e=>(e.getAttribute('aria-label')||e.getAttribute('placeholder')||'(không nhãn)').slice(0,30)).slice(0,6),"
+                    r"o_tep:[...document.querySelectorAll('input[type=file]')].map(i=>(i.accept||'').slice(0,30)+(i.multiple?'+nhiều':'')).slice(0,6)});})()")
+
+
+def _chup_trang(cs: _CuaSo) -> str:
+    """Tóm tắt ngắn những gì Facebook đang hiện (đường dẫn, số hộp thoại, nút, ô chữ, ô chọn tệp) để đính vào thông báo lỗi: biết ngay giao diện đã đổi ở đâu."""
+    try:
+        d = json.loads(cs.js(FB_JS_CHUP_TRANG, 10) or "{}")
+    except Exception:
+        return ""
+    if not isinstance(d, dict):
+        return ""
+    return (f" Trang đang hiện: {d.get('p')}, {d.get('hop_thoai')} hộp thoại, nút {d.get('nut')}, ô chữ {d.get('o_chu')}, ô chọn tệp {d.get('o_tep')}.")[:900]
+
+
+def _trang_thai_nut_dang(cs: _CuaSo) -> str:
+    return cs.js(FB_JS_NUT_DANG % (json.dumps(list(FB_NUT_DANG_BAI)), "return t.off?'disabled':'enabled';")) or "none"
+
+
+def _bam_nut_dang(cs: _CuaSo) -> None:
+    r = cs.js(FB_JS_NUT_DANG % (json.dumps(list(FB_NUT_DANG_BAI)), "if(t.off)return 'disabled';t.b.scrollIntoView({block:'center'});t.b.click();return 'clicked';"))
+    if r != "clicked":
+        raise DangLoi("Không bấm được nút Đăng của Facebook (" + ("nút chưa sẵn sàng" if r == "disabled" else "không thấy nút") + ")." + _chup_trang(cs))
+
+
+def _dang_bai_facebook(cs: _CuaSo, dich: dict, anh: list, chu: str, buoc, chay_thu: bool = False, chup_thu: Path | None = None) -> str:
+    """Đăng một bài ẢNH + chữ lên Facebook: page qua Meta Business Suite (`latest/composer?asset_id=`) hoặc tài khoản cá nhân (hộp "Bạn đang nghĩ gì?"
+    ở trang chủ). Thao tác theo CHỮ của nút (giao diện đổi chữ theo ngôn ngữ tài khoản). Trả "" (Facebook không cho đọc link bài ngay lúc đăng).
+    `chay_thu`: dừng ngay trước nút Đăng, KHÔNG bấm (DangChayThu). Gọi `buoc(BUOC_DA_BAM...)` ngay sau khi bấm Đăng: từ đó bài có thể đã lên."""
+    loai = dich.get("loai") or "page"
+    if loai == "page":
+        m = re.search(r"asset_id=(\d{5,25})$", dich["url"])
+        if not m:
+            raise DangLoi("Link page Facebook đã lưu không hợp lệ.")
+        url = FB_BAI_PAGE_URL.format(m.group(1))
+    else:
+        url = FB_BAI_CA_NHAN_URL
+    chu = _cat(chu, FB_BAI_TOI_DA)
+    buoc("Đang mở Facebook...")
+    cs.di_den(url)
+    han = time.time() + TRANG_TOI_DA
+    while time.time() < han:                              # chờ trình soạn bài (trang cá nhân: tự bấm hộp "Bạn đang nghĩ gì?" để mở)
+        try:
+            st = json.loads(cs.js("JSON.stringify({p:location.pathname,f:!!document.querySelector('input[name=\"pass\"]')})") or "{}")
+        except Exception:
+            st = {}
+        if st.get("f") or "/login" in st.get("p", ""):
+            raise DangLoi("Phiên đăng nhập Facebook đã hết hạn: bấm Đăng nhập lại ở mục Nơi đăng.")
+        if loai != "page":
+            cs.js(FB_JS_MO_TRINH_SOAN % json.dumps(list(FB_MO_TRINH_SOAN)))
+        if cs.js(FB_JS_CO_O_CHU):
+            break
+        time.sleep(BUOC_NGHI)
+    else:
+        raise DangLoi("Không mở được trình soạn bài của Facebook (sai page, tài khoản không có quyền hoặc Facebook đã đổi giao diện)." + _chup_trang(cs))
+    buoc(f"Đang tải {len(anh)} ảnh lên Facebook...")
+    if cs.js(f"!!document.querySelector({json.dumps(FB_O_ANH)})"):
+        cs.dat_tep(FB_O_ANH, anh, "ô chọn ảnh của Facebook")
+    else:
+        try:
+            cs.dat_tep_khi_bam(FB_THEM_ANH, anh, "nút Thêm ảnh/video")
+        except DangLoi as e:
+            raise DangLoi(str(e) + _chup_trang(cs)) from None
+    time.sleep(2)
+    if chu:
+        buoc("Đang điền chữ của bài...")
+        han = time.time() + 30
+        while not cs.dien_o_trong(chu):
+            if time.time() > han:
+                raise DangLoi("Không thấy ô soạn chữ của Facebook." + _chup_trang(cs))
+            time.sleep(BUOC_NGHI)
+    buoc("Đang chờ Facebook nhận ảnh...")
+    dau_chu = " ".join(chu.split())[:20]
+    han = time.time() + BAI_HAN_TOI_DA
+    san_sang = 0
+    while time.time() < han:
+        # Nút Đăng chỉ bật khi ảnh đã nhận xong; phải thấy nó bật ổn định vài nhịp liên tiếp, và chữ của bài phải đã nằm trong ô soạn (không đăng ảnh trơ trọi)
+        if _trang_thai_nut_dang(cs) == "enabled" and (not dau_chu or cs.js(FB_JS_CHU_DA_DIEN % json.dumps(dau_chu))):
+            san_sang += 1
+        else:
+            san_sang = 0
+        if san_sang >= 3:
+            break
+        time.sleep(1)
+    else:
+        raise DangLoi("Hết thời gian chờ Facebook nhận ảnh và bật nút Đăng. Giao diện có thể đã đổi hoặc mạng chậm." + _chup_trang(cs))
+    if chay_thu:
+        if chup_thu is not None:                          # ảnh chụp trình soạn lúc dừng: người dùng xem được bài sẽ trông thế nào mà không cần tìm cửa sổ
+            try:
+                chup_thu.parent.mkdir(parents=True, exist_ok=True)
+                chup_thu.write_bytes(cs.chup_man_hinh())
+            except Exception:
+                pass
+        raise DangChayThu(f"Đã tới nút Đăng của Facebook, chưa bấm (trình soạn đang hiện {cs.js(FB_JS_SO_ANH)} ảnh lớn).")
+    buoc("Đang bấm đăng...")
+    _bam_nut_dang(cs)
+    buoc(f"{BUOC_DA_BAM}, đang chờ Facebook đăng xong...")
+    han = time.time() + 120
+    while time.time() < han:
+        if cs.js(FB_JS_DA_DANG):
+            time.sleep(1)
+            return ""
+        time.sleep(1)
+    raise DangLoi("Đã bấm Đăng nhưng chưa thấy Facebook xác nhận bài đã lên." + _chup_trang(cs))
+
+
+def dang_bai_anh(dich_id: str, anh: list, noi_dung: str, chay_thu: bool = False, buoc=None, giu: dict | None = None, chup_thu: Path | None = None) -> str:
+    """Đăng một bài ảnh + chữ lên một nơi đăng Facebook đã lưu (page hoặc cá nhân). Chạy ĐỒNG BỘ trong luồng gọi, chờ tới lượt dùng trình duyệt Facebook.
+    `anh`: đường dẫn các file ảnh trên máy; `buoc(chữ)`: báo tiến độ (có `BUOC_DA_BAM` ngay sau khi bấm Đăng); `giu`: dict được điền {"cs": cửa sổ} để người
+    gọi đóng cưỡng bức khi huỷ; `chup_thu`: (chỉ khi chạy thử) file PNG ghi ảnh chụp trình soạn lúc dừng. Ném DangLoi / DangChayThu như các bộ đăng khác."""
+    d = _tim_dich(dich_id)
+    if d["nen_tang"] != "facebook":
+        raise DangLoi("Đăng bài ảnh hiện chỉ hỗ trợ Facebook.")
+    tep = [Path(p) for p in anh]
+    if not tep or not all(p.is_file() for p in tep):
+        raise DangLoi("Không còn file ảnh của bài trên máy (có thể đã bị xoá).")
+    buoc = buoc or (lambda _s: None)
+    giu = giu if giu is not None else {}
+    canh = None
+    try:
+        with _khoa_trinh_duyet["facebook"]:
+            _can_dang_nhap("facebook")
+            with _CuaSoGiu("facebook") as cs:
+                giu["cs"] = cs
+
+                def het_gio() -> None:
+                    giu["het_gio"] = True
+                    cs.dong_cuong_buc()
+
+                canh = threading.Timer(BAI_HAN_TOI_DA + TOI_DA_THEM, het_gio)       # phòng một lời gọi nào đó treo hẳn
+                canh.daemon = True
+                canh.start()
+                return _dang_bai_facebook(cs, d, tep, noi_dung, buoc, chay_thu, chup_thu)
+    except (DangLoi, DangChayThu):
+        raise
+    except Exception as e:
+        if giu.get("het_gio"):
+            raise DangLoi(f"Quá thời gian chờ ({(BAI_HAN_TOI_DA + TOI_DA_THEM) // 60} phút), đã đóng cửa sổ trình duyệt.") from e
+        raise
+    finally:
+        if canh is not None:
+            canh.cancel()
 
 
 # ---------------------------------------------------------------- nội dung và dấu đăng

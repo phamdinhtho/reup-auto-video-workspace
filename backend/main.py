@@ -28,6 +28,7 @@ from backend.routes.tu_dong_hoa.lich import bo_dinh_tuyen as lich_bo_dinh_tuyen
 from backend.routes.tai_ve.tich_hop_snapwc import bo_dinh_tuyen as tich_hop_snapwc_bo_dinh_tuyen
 from backend.routes.tu_dong_hoa.tich_hop_studio import bo_dinh_tuyen as tich_hop_studio_bo_dinh_tuyen
 from backend.routes.tu_dong_hoa.dang_trinh_duyet import bo_dinh_tuyen as dang_trinh_duyet_bo_dinh_tuyen
+from backend.routes.tu_dong_hoa.bai_dang import bo_dinh_tuyen as bai_dang_bo_dinh_tuyen
 from backend.routes.giong_noi.nhan_dang_giong_noi import bo_dinh_tuyen as nhan_dang_giong_noi_bo_dinh_tuyen
 from backend.routes.phu_de.lay_phu_de import bo_dinh_tuyen as phu_de_bo_dinh_tuyen
 from backend.routes.ai.quan_ly_ai import bo_dinh_tuyen as quan_ly_ai_bo_dinh_tuyen
@@ -103,6 +104,7 @@ app.include_router(lich_bo_dinh_tuyen)
 app.include_router(tich_hop_snapwc_bo_dinh_tuyen)
 app.include_router(tich_hop_studio_bo_dinh_tuyen)
 app.include_router(dang_trinh_duyet_bo_dinh_tuyen)
+app.include_router(bai_dang_bo_dinh_tuyen)
 app.include_router(nhan_dang_giong_noi_bo_dinh_tuyen)
 app.include_router(phu_de_bo_dinh_tuyen)
 app.include_router(quan_ly_ai_bo_dinh_tuyen)

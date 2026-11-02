@@ -21,13 +21,13 @@ Các nhóm module (dùng chung cho `routes/<nhóm>/` và `services/<nhóm>/`):
 | Nhóm | services | routes |
 |---|---|---|
 | `he_thong` | `luu_tru` (JSON cục bộ, mã ngắn), `co_so_tac_vu` (hạ tầng job ffmpeg), `sao_luu_cau_hinh`, `di_chuyen_du_lieu`, `nhat_ky_loi`, `chu_y`, `uoc_tinh`, `kiem_tra_tinh_nang`, `dong_bo_firebase` (Firebase làm nguồn chính cho dữ liệu nhẹ, xem AGENTS.md), `trinh_duyet_chung` (một trình duyệt một hồ sơ cho mọi tính năng cần đăng nhập, xem AGENTS.md) | `chu_y`, `nhat_ky_loi`, `kiem_tra_tinh_nang`, `quan_ly_tac_vu`, `sao_luu`, `tac_vu_nen`, `dong_bo_firebase` |
-| `tai_ve` | `nen_tang`, `cookie_nen_tang`, `dang_nhap_nen_tang`, `phan_tich_video`, `ma_tai`, `trinh_duyet_bilibili`, `snap_wc`, `kham_pha` | `kham_pha`, `phan_tich`, `quan_ly_cookie`, `tai_qua_may_chu`, `tich_hop_snapwc` |
+| `tai_ve` | `nen_tang`, `cookie_nen_tang`, `dang_nhap_nen_tang`, `phan_tich_video`, `ma_tai`, `trinh_duyet_bilibili`, `snap_wc`, `kham_pha`, `bai_dang_youtube` (đọc bài đăng cộng đồng ảnh + chữ của một kênh YouTube, xem AGENTS.md "Reup bài đăng") | `kham_pha`, `phan_tich`, `quan_ly_cookie`, `tai_qua_may_chu`, `tich_hop_snapwc` |
 | `kho_video` | `kho` (lõi Kho), `luu_vao_kho`, `crawl_kenh`, `don_kho`, `thong_ke_kenh`, `kenh`, `ban_xem_h264` | `kho`, `kenh` |
 | `giong_noi` | `long_tieng`, `giong_vieneu`, `worker_vieneu`, `nhan_dang_giong`, `nhan_dien_gioi_tinh` | `long_tieng`, `nhan_dang_giong_noi` |
 | `phu_de` | `dot_phu_de`, `nhan_dien_vung`, `vi_tri_chu`, `che_phu_de`, `doc_chu`, `hieu_dinh`, `phu_de_meta`, `phu_de_youtube` | `lay_phu_de` |
-| `ai` | `dich`, `dich_dai`, `chat_web`, `gemini_web`, `meta_web`, `anh_bia_viet`, `chu_anh_bia` | `quan_ly_ai` |
+| `ai` | `dich`, `dich_dai`, `chat_web`, `gemini_web`, `meta_web`, `anh_bia_viet`, `chu_anh_bia`, `chinh_sua_bai_dang` (lọc link/nguồn bằng mã + AI viết lại chữ bài đăng, Quy trình 4) | `quan_ly_ai` |
 | `dung_video` | `bien_tap`, `cong_cu_media`, `doan_ket`, `quy_trinh_chuan`, `anh_bia_moi` | `chinh_sua` |
-| `tu_dong_hoa` | `quy_trinh`, `lich`, `gui_studio` | `lich`, `quy_trinh_theo_lich`, `tich_hop_studio` |
+| `tu_dong_hoa` | `quy_trinh`, `lich`, `gui_studio`, `dang_trinh_duyet`, `bai_dang` (Quy trình 4: reup bài đăng ảnh + chữ lên Facebook, kho bài `data/bai_dang.json`) | `lich`, `quy_trinh_theo_lich`, `tich_hop_studio`, `dang_trinh_duyet`, `bai_dang` |
 
 Import theo đường đầy đủ: `from backend.services.kho_video import kho`. Thêm file mới thì đặt vào đúng nhóm; nhóm mới cần `__init__.py` rỗng.
 
