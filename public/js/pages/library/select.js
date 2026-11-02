@@ -9,6 +9,7 @@ function updateSelectBar() {
   $("lib-process").disabled = !n;
   $("lib-join").disabled = n < 2;
   $("lib-split").disabled = !n;
+  $("lib-exclude").disabled = !lib.items.some((i) => lib.selected.has(i.id) && canExclude(i));
 }
 
 function setLibSelected(on) {

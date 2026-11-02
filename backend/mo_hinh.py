@@ -76,6 +76,10 @@ class LibraryCleanup(BaseModel):
     unposted: bool = False                 # gồm cả video đã có thành phẩm nhưng chưa đăng
 
 
+class LibraryExclude(BaseModel):
+    item_ids: list[str] = Field(min_length=1, max_length=500)       # mã video GỐC cần loại bỏ (hoặc khôi phục)
+
+
 class LibraryCleanupCompleted(BaseModel):
     item_ids: list[str] = Field(min_length=1, max_length=500)       # mã video GỐC đã Hoàn thành
 

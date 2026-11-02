@@ -1295,6 +1295,8 @@ def public_item(item: dict) -> dict:
         "source_id": (item.get("product") or {}).get("source_id") or None,   # mã video gốc của thành phẩm (để xem so sánh)
         "completed": bool(item.get("completed")),   # đã đánh dấu hoàn thành: bỏ qua gửi Studio, ẩn ở Quy trình
         "completed_at": item.get("completed_at") or None,
+        "excluded": bool(item.get("excluded")),     # người dùng đã LOẠI BỎ: không xử lý, lịch/quét kênh không lưu lại (cũng là archived + missing)
+        "excluded_at": (item.get("excluded") or {}).get("at") if isinstance(item.get("excluded"), dict) else None,
     }
 
 
@@ -1519,6 +1521,65 @@ def clean_completed(source_ids: list) -> dict:
         if cleaned:
             _save_index(items)
     return {"cleaned": cleaned, "products": n_products, "freed": freed, "skipped": skipped}
+
+
+def exclude_items(item_ids: list) -> dict:
+    """LOẠI BỎ các video gốc người dùng không muốn xử lý: XOÁ file video/tiếng và mọi dữ liệu suy ra (lời gốc, bản dịch, bản tiếng, phụ đề...),
+    GIỮ hồ sơ (link, khoá, tiêu đề, kênh, ảnh bìa gốc) đánh dấu `excluded` + `archived`. Nhờ `find_by_key` thấy `archived`, quét kênh / quy trình
+    theo lịch / lưu link sau này bỏ qua video, không tải lại và không xử lý. Máy chủ tự kiểm từng mã, không tin trình duyệt: chỉ video GỐC,
+    không đang xử lý, chưa có thành phẩm (đã có thì dùng "Hoàn thành"). Trả {excluded, freed, skipped: [{id, reason}]}."""
+    if not LIBRARY_ENABLED:
+        return {"excluded": 0, "freed": 0, "skipped": [{"id": i, "reason": "Kho đang tắt."} for i in item_ids]}
+    n, freed, skipped = 0, 0, []
+    with _index_lock:
+        items = _load_index()
+        for iid in dict.fromkeys(item_ids):
+            item = next((i for i in items if i.get("id") == iid), None)
+            ly_do = None
+            if item is None:
+                ly_do = "Không thấy video trong Kho."
+            elif item.get("product") or item.get("platform") == PRODUCT_PLATFORM:
+                ly_do = "Thành phẩm không loại bỏ được."
+            elif item.get("excluded"):
+                ly_do = "Đã loại bỏ rồi."
+            elif (item.get("flow") or {}).get("status") == "running":
+                ly_do = "Video đang được xử lý."
+            elif any((p.get("product") or {}).get("source_id") == iid for p in items):
+                ly_do = "Video đã có thành phẩm: hãy chuyển sang Hoàn thành rồi dọn dẹp."
+            if ly_do:
+                skipped.append({"id": iid, "reason": ly_do})
+                continue
+            paths, vdir = _item_files(item, keep_thumb=True)
+            got = _unlink_all(paths, vdir)
+            for key in _DERIVED_KEYS:
+                item.pop(key, None)
+            for key in ("flow", "marks", "publish", "completed", "completed_at"):
+                item.pop(key, None)                             # chưa/đang không còn xử lý: không để dấu cũ gây hiểu nhầm
+            now = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime())
+            item["size"] = 0
+            item["excluded"] = {"at": now}
+            item["archived"] = {"at": now, "freed": got + int((item.get("archived") or {}).get("freed") or 0), "reason": "Loại bỏ"}
+            _prune_empty_dirs(_file_path(item).parent)
+            freed += got
+            n += 1
+        if n:
+            _save_index(items)
+    return {"excluded": n, "freed": freed, "skipped": skipped}
+
+
+def restore_excluded(item_ids: list) -> dict:
+    """KHÔI PHỤC video đã loại bỏ: xoá hồ sơ giữ chỗ để lịch / quét kênh / lưu link có thể lưu lại video này (lần quét hoặc lần lưu kế tiếp).
+    File video đã xoá lúc loại bỏ nên không có gì để phục hồi tại chỗ. Chỉ nhận mục đang `excluded`. Trả {restored, skipped: [{id, reason}]}."""
+    n, skipped = 0, []
+    for iid in dict.fromkeys(item_ids):
+        item = get_item(iid)
+        if item is None:
+            skipped.append({"id": iid, "reason": "Không thấy video trong Kho."})
+        elif not item.get("excluded"):
+            skipped.append({"id": iid, "reason": "Video này không nằm trong mục Loại bỏ."})
+        elif delete_item(iid):
+            n += 1
+    return {"restored": n, "skipped": skipped}
 
 
 def _prune_empty_dirs(folder: Path) -> None:

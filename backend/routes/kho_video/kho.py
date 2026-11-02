@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse
 
 from backend.cau_hinh import THU_MUC_GOC
 from backend.mo_hinh import (
-    LibraryBatch, LibraryCheck, LibraryCleanup, LibraryCleanupCompleted, LibraryCrawl, LibraryEstimate, LibraryJoin, LibraryMeta, LibraryNewCover, LibraryOcr, LibraryProcess,
+    LibraryBatch, LibraryCheck, LibraryCleanup, LibraryCleanupCompleted, LibraryExclude, LibraryCrawl, LibraryEstimate, LibraryJoin, LibraryMeta, LibraryNewCover, LibraryOcr, LibraryProcess,
     LibraryParams, LibrarySave, LibrarySplit, LibrarySrcLang, LibraryTranscript, WorkflowOptions,
 )
 from backend.services.kho_video import don_kho
@@ -102,6 +102,20 @@ async def liet_ke_don_hoan_thanh():
     """Video đã Hoàn thành có thể dọn: xoá thành phẩm và mọi dữ liệu, giữ hồ sơ link để không tải lại."""
     lib.require_library()
     return await run_in_threadpool(lambda: don_kho.ung_vien_hoan_thanh(lib.list_items()))
+
+
+@router.post("/api/library/exclude")
+async def loai_bo_cac_muc(req: LibraryExclude):
+    """LOẠI BỎ video gốc không muốn xử lý (KHÔNG hoàn tác tại chỗ): xoá file và dữ liệu suy ra, giữ hồ sơ link để lịch / quét kênh không lưu lại."""
+    lib.require_library()
+    return await run_in_threadpool(lib.exclude_items, req.item_ids)
+
+
+@router.post("/api/library/restore-excluded")
+async def khoi_phuc_cac_muc_loai_bo(req: LibraryExclude):
+    """Khôi phục video đã loại bỏ: xoá hồ sơ giữ chỗ để lịch / lưu link có thể lưu lại video (lần quét hoặc lần lưu kế tiếp)."""
+    lib.require_library()
+    return await run_in_threadpool(lib.restore_excluded, req.item_ids)
 
 
 @router.post("/api/library/cleanup-completed")

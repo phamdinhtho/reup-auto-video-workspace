@@ -98,7 +98,7 @@ def _run_crawl(crawl_id: str, profile: dict) -> None:
                 if not existing.get("profile_id"):
                     tag_profile(existing["id"], profile["id"])   # video đã có từ trước: gắn thêm kênh để quy trình theo lịch lọc theo kênh
                 c["skipped"] += 1
-                _log(c, title, "skipped")
+                _log(c, title, "skipped", "Đã loại bỏ, không lưu lại" if existing.get("excluded") else None)   # video người dùng loại bỏ: lịch không bao giờ lưu lại
                 c["done"] += 1
                 continue
             job_id, reused = _new_job(url, platform, key)

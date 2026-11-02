@@ -102,6 +102,7 @@ function renderLibrary() {
   libEmpty.style.display = items.length || lib.jobs.length || lib.crawls.length ? "none" : "block";
   libEmpty.textContent = scoped().length ? "Không có video nào khớp bộ lọc."
     : lib.tab === "product" ? "Chưa có thành phẩm. Chạy một quy trình ở tab Lịch (hoặc chia/nối video) để có thành phẩm ở đây."
+    : lib.tab === "excluded" ? "Chưa loại bỏ video nào. Ở tab Video gốc, mở menu ⋯ trên thẻ video và chọn \"Loại bỏ\" (hoặc chọn nhiều video rồi bấm Loại bỏ) cho video bạn không muốn xử lý."
     : lib.tab === "completed" ? "Chưa có video nào được đánh dấu Hoàn thành. Vào tab Thành phẩm, mở menu ⋯ trên thẻ video và chọn \"Đánh dấu hoàn thành\"."
     : 'Kho còn trống. Bấm "Thêm video bằng link" ở trên, hoặc "Lưu vào kho" ở tab Kênh đã lưu hoặc Tải video.';
   if (!scoped().length && lib.tab === "source" && !lib.jobs.length) {   // kho trống: dẫn thẳng tới việc cần làm
@@ -192,13 +193,17 @@ function buildCard(i) {
   t.textContent = i.title || "(Không có tiêu đề)";
   const m = document.createElement("div");
   m.className = "vm";
-  m.textContent = i.archived ? "Đã dọn file gốc để lấy lại dung lượng (còn hồ sơ, quét kênh sau không tải lại)"
+  m.textContent = i.excluded ? "Đã loại bỏ: file đã xoá, lịch và quét kênh sẽ không lưu lại video này"
+    : i.archived ? "Đã dọn file gốc để lấy lại dung lượng (còn hồ sơ, quét kênh sau không tải lại)"
     : i.missing ? "File không còn trong thư mục kho" : itemMeta(i);
   if (i.missing) m.classList.add("lib-missing");
   info.append(t, m);
   const st = flowState(i);
   let tag;
-  if (isCompleted(i)) {
+  if (i.excluded) {
+    tag = stateBadge("none", "Đã loại bỏ", "lib-flow");
+    tag.title = i.excluded_at ? `Loại bỏ lúc ${new Date(i.excluded_at).toLocaleString("vi-VN")}` : "Đã loại bỏ";
+  } else if (isCompleted(i)) {
     tag = stateBadge("done", "Hoàn thành", "lib-flow");
     tag.querySelector("svg use").setAttribute("href", "img/icons.svg?v=4#ui-check");
     tag.title = i.completed_at ? `Hoàn thành lúc ${new Date(i.completed_at).toLocaleString("vi-VN")}` : "Hoàn thành";
@@ -223,7 +228,10 @@ function buildCard(i) {
     info.appendChild(tag2);
   }
   card.append(tb, info);
-  card.addEventListener("click", () => openPlayer(i));
+  card.addEventListener("click", () => {
+    if (!i.excluded) return openPlayer(i);
+    if (i.url) window.open(i.url, "_blank", "noopener");       // video đã loại bỏ không còn file để phát: mở link gốc để nhận ra video
+  });
   wrap.appendChild(card);
   if (!i.missing) {   // ô chọn để xử lý hàng loạt ở tab Quy trình
     const c = document.createElement("input");
@@ -256,6 +264,15 @@ function buildCard(i) {
     b.addEventListener("click", () => { menu.open = false; fn(); });
     mList.appendChild(b);
   };
+  if (i.excluded) {   // video đã loại bỏ chỉ có hai việc: khôi phục (cho phép lưu lại) và mở link gốc
+    addItem("ui-refresh", "Khôi phục", "Bỏ khỏi mục Loại bỏ: lịch / quét kênh / lưu link có thể lưu lại video này ở lần kế tiếp (file đã xoá nên không có gì để phục hồi tại chỗ)",
+      () => restoreExcluded([i.id]));
+    if (i.url) addItem("ui-link", "Mở link gốc", "", () => window.open(i.url, "_blank", "noopener"));
+    menu.append(mSum, mList);
+    act.appendChild(menu);
+    wrap.appendChild(act);
+    return wrap;
+  }
   if (!i.missing) {   // mở trang Chỉnh sửa với video này (cắt, đổi khung YouTube/Reels, xoá chữ, phụ đề...)
     const editBtn = iconButton("ui-scissors", i.edited ? "Sửa lại" : "Chỉnh sửa", "btn secondary small");
     editBtn.title = i.edited ? "Mở trang Chỉnh sửa với thông số của lần xuất trước" : "Mở trang Chỉnh sửa với video này";
@@ -304,6 +321,9 @@ function buildCard(i) {
     }
   }
   if (i.has_thumb) addItem("ui-wand", i.has_thumb_vi ? "Ảnh bìa Việt ✓" : "Ảnh bìa Việt", "Xem, tạo ảnh bìa mới (khung hình khác + tên) hoặc thay chữ Trung trên ảnh bìa bằng tiếng Việt", () => openThumbVi(i));   // thumbvi.js
+  if (canExclude(i)) {
+    addItem("ui-archive", "Loại bỏ", "Không xử lý video này: xoá file nặng, giữ link để lịch và quét kênh không lưu lại. Khôi phục được ở tab Loại bỏ.", () => excludeItems([i.id]), true);
+  }
   addItem("ui-trash", "Xoá", "Xoá video này khỏi kho", () => deleteItem(i), true);
   menu.append(mSum, mList);
   act.appendChild(menu);

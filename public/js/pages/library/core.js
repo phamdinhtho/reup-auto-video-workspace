@@ -2,7 +2,7 @@
 
 const lib = { items: [], jobs: [], crawls: [], dir: "", pollTimer: null, sig: "", selected: new Set(), tab: "source" };
 try { lib.tab = localStorage.getItem("clipnest-lib-tab") || "source"; } catch {}
-if (!["source", "product", "completed", "files"].includes(lib.tab)) lib.tab = "source";
+if (!["source", "product", "completed", "excluded", "files"].includes(lib.tab)) lib.tab = "source";
 
 // Thành phẩm: kết quả cuối của quy trình theo lịch và video đã chia/nối (nhóm AutoReup); còn lại là video gốc tải từ nền tảng
 const isProduct = (i) => !!i.product || PRODUCT_PLATFORMS.includes(i.platform);
@@ -20,10 +20,12 @@ function completedSources() {
 }
 const isCompleted = (i) => !!i.completed || (!isProduct(i) && flowState(i) === "done" && completedSources().has(i.id));
 const flowState = (i) => (i.flow && i.flow.status) || "none";
+// Video đã LOẠI BỎ (xem exclude.js) nằm riêng ở tab Loại bỏ, không lẫn vào các tab khác dù cũng là mục đã dọn file.
 const scoped = () => {
-  if (lib.tab === "product") return lib.items.filter((i) => isProduct(i) && !isCompleted(i));
-  if (lib.tab === "completed") return lib.items.filter(isCompleted);
-  return lib.items.filter((i) => !isProduct(i) && !isCompleted(i));
+  if (lib.tab === "excluded") return lib.items.filter((i) => i.excluded);
+  if (lib.tab === "product") return lib.items.filter((i) => isProduct(i) && !isCompleted(i) && !i.excluded);
+  if (lib.tab === "completed") return lib.items.filter((i) => isCompleted(i) && !i.excluded);
+  return lib.items.filter((i) => !isProduct(i) && !isCompleted(i) && !i.excluded);
 };
 const PROCESS_MAX = 50;   // số video tối đa mỗi lần chuyển sang Quy trình
 const libEmpty = $("lib-empty");
@@ -111,7 +113,8 @@ function renderStats() {
   const ok = lib.items.filter((i) => !i.missing);
   const src = ok.filter((i) => !isProduct(i) && !isCompleted(i));
   const prod = ok.filter((i) => isProduct(i) && !isCompleted(i));
-  const done = lib.items.filter(isCompleted);                // gồm cả video đã dọn file (còn hồ sơ link)
+  const done = lib.items.filter((i) => isCompleted(i) && !i.excluded);   // gồm cả video đã dọn file (còn hồ sơ link)
+  $("lib-count-excluded").textContent = String(lib.items.filter((i) => i.excluded).length);
   $("lib-count-source").textContent = String(src.length);
   $("lib-count-product").textContent = String(prod.length);
   $("lib-count-completed").textContent = String(done.length);
@@ -160,6 +163,8 @@ function setTab(tab) {
     ? "Kết quả cuối của các quy trình (video đã lồng tiếng, chỉnh sửa) và video đã chia/nối. Không bị quy trình nào lấy xử lý lại."
     : tab === "completed"
     ? "Video đã chuyển sang Hoàn thành (thành phẩm và video gốc đã xử lý xong). Dọn dẹp xoá thành phẩm và mọi dữ liệu, chỉ giữ link để quét kênh sau không tải lại. Dùng menu ⋯ \"Chuyển lại\" nếu muốn xử lý thêm."
+    : tab === "excluded"
+    ? "Video bạn đã loại bỏ: không xử lý, file nặng đã xoá, chỉ giữ link nên quy trình theo lịch và quét kênh KHÔNG lưu lại. Muốn lưu lại thì bấm Khôi phục (video sẽ được lưu ở lần quét hoặc lần lưu link kế tiếp)."
     : "Video tải từ nền tảng về, là nguồn để dịch, lồng tiếng hoặc xử lý. Nhãn trên mỗi video cho biết đã qua quy trình chưa.";
   if (!files) {
     lib.sig = "";

@@ -32,7 +32,7 @@ function addResultRow(r) {
     s.textContent = r.error || "Lỗi";
     s.classList.add("lib-missing");
   } else {
-    s.textContent = r.status === "exists" ? "Đã có trong kho" : "Đã đưa vào hàng đợi";
+    s.textContent = r.status === "exists" ? (r.excluded ? "Đã bị loại bỏ (không lưu lại; Khôi phục ở tab Loại bỏ nếu muốn)" : "Đã có trong kho") : "Đã đưa vào hàng đợi";
   }
   row.append(t, s);
   return row;
