@@ -234,7 +234,7 @@ class CuaSoGia:
             return self.next_da_bam >= self.next_truoc
         return True
 
-    def cho(self, bieu_thuc, timeout, mo_ta):
+    def cho(self, bieu_thuc, timeout, mo_ta, tien_do=False):
         self.nhat_ky.append(("cho", mo_ta))
         if "xác nhận đã đăng" in mo_ta:
             return self.xac_nhan
@@ -401,7 +401,7 @@ class DangYoutubeTest(unittest.TestCase):
         cs = CuaSoGia(next_truoc_khi_thay=3)
         goc = cs.cho
 
-        def cho(bieu_thuc, timeout, mo_ta):
+        def cho(bieu_thuc, timeout, mo_ta, tien_do=False):
             if "khai báo nội dung do AI" in mo_ta:
                 raise dang.DangLoi("Hết thời gian chờ YouTube ghi nhận khai báo nội dung do AI tạo.")
             return goc(bieu_thuc, timeout, mo_ta)
@@ -467,7 +467,7 @@ class CuaSoDoiKenh:
                     return json.dumps({"x": 100 * dong, "y": 10})
         return ""
 
-    def cho(self, bieu_thuc, timeout, mo_ta):
+    def cho(self, bieu_thuc, timeout, mo_ta, tien_do=False):
         v = self.js(bieu_thuc)
         if not v:
             raise dang.DangLoi(f"Hết thời gian chờ {mo_ta}.")
@@ -619,7 +619,7 @@ class CuaSoTt:
     def dat_tep(self, bo_chon, duong_dan, mo_ta):
         self.nhat_ky.append(("dat_tep", bo_chon, str(duong_dan)))
 
-    def cho(self, bieu_thuc, timeout, mo_ta):
+    def cho(self, bieu_thuc, timeout, mo_ta, tien_do=False):
         self.nhat_ky.append(("cho", mo_ta))
         return True
 

@@ -32,6 +32,7 @@ from fastapi import HTTPException
 
 from backend.cau_hinh import THU_MUC_DU_LIEU
 from backend.services.ai import chat_web, dich
+from backend.services.he_thong import trinh_duyet_chung
 from backend.services.he_thong.luu_tru import doc_json, ghi_json, tao_ma_moi
 from backend.services.kho_video import kho as lib
 from backend.services.tai_ve import trinh_duyet_bilibili
@@ -71,6 +72,13 @@ HIEN_THI_MAC_DINH = os.environ.get("DANG_HIEN_THI") or "cong_khai"
 TAI_LEN_TOI_DA = 3600           # giây chờ upload xong tối đa (video rất lớn, mạng chậm)
 TAI_LEN_TOI_THIEU = 900         # video nhỏ (Reels, Shorts) cũng chờ ngần này: kẹt thì không giữ hàng đợi cả giờ
 TAI_LEN_GIAY_MOI_MB = 6         # mỗi MB cộng thêm ngần này giây (tức chịu được khoảng 1,3 Mbps)
+TAI_LEN_DUNG_YEN = 600          # quá hạn danh nghĩa mà trang vẫn còn dấu hiệu tải lên đang tiến triển (phần trăm, thanh tiến độ, dung lượng đổi) trong ngần này giây thì CHƯA coi là kẹt
+TAI_LEN_TUYET_DOI = 24 * 3600   # trần tuyệt đối cho một lần tải lên kể cả khi còn tiến triển
+# Chữ ký tiến độ của trang: mọi phần trăm / thanh tiến độ / dung lượng đang hiện. Đổi giữa hai lần hỏi tức là còn đang tải; không đổi (hoặc trang không hiện gì) thì là đứng yên.
+JS_TIEN_DO = ("(()=>{const t=(document.body&&document.body.innerText)||'';"
+              "const pc=(t.match(/\\d{1,3}(?:[.,]\\d+)?\\s*%/g)||[]).slice(0,8).join('|');"
+              "const pb=Array.from(document.querySelectorAll('[role=\"progressbar\"],progress')).map(e=>(e.getAttribute('aria-valuenow')||e.value||'')+'').join(',');"
+              "const sz=(t.match(/\\d+(?:[.,]\\d+)?\\s*(?:KB|MB|GB)/gi)||[]).slice(0,4).join('|');return pc+'#'+pb+'#'+sz;})()")
 TOI_DA_THEM = 600               # đồng hồ canh việc: quá hạn tải lên + ngần này giây thì đóng trình duyệt (phòng lời gọi nào đó treo hẳn)
 FB_TIEP_TOI_DA = 12             # Facebook chỉ cần vài lần "Tiếp"; bấm hơn ngần này mà chưa tới nút đăng là đang kẹt
 THU_LAI_TOI_DA = 2              # số lần đăng lại TỰ ĐỘNG sau lỗi chắc chắn chưa có bài (ngoài lần đầu)
@@ -254,6 +262,66 @@ def trang_thai() -> dict:
     }
 
 
+_cua_so_giu: dict = {}                                  # nền tảng -> _CuaSo giữ lại giữa các việc (chỉ khi bật trình duyệt chung)
+_khoa_cua_so_giu = threading.Lock()
+
+
+def _dong_an_toan(cs) -> None:
+    try:
+        cs.__exit__(None, None, None)
+    except Exception:
+        pass
+
+
+class _CuaSoGiu:
+    """Như `_CuaSo`, nhưng khi bật trình duyệt chung thì cửa sổ KHÔNG đóng khi việc xong: nó ở lại (người dùng xem tiến độ, kết quả) và được dùng
+    lại cho việc kế tiếp của cùng nền tảng, mỗi nền tảng một cửa sổ. Việc gặp lỗi kết nối / cửa sổ chết thì đóng và lần sau mở lại. Không bật trình
+    duyệt chung thì giống hệt `_CuaSo` (mở rồi đóng). Gọi trong `_khoa_trinh_duyet[nền tảng]` nên mỗi nền tảng chỉ một việc dùng cửa sổ này."""
+
+    def __init__(self, nen_tang: str, kich_thuoc: str = "1280,900"):
+        self.nen_tang, self.kich_thuoc, self.cs, self.giu = nen_tang, kich_thuoc, None, False
+
+    def __enter__(self):
+        self.giu = trinh_duyet_chung.bat()
+        if self.giu:
+            with _khoa_cua_so_giu:
+                cu = _cua_so_giu.pop(self.nen_tang, None)
+            if cu is not None:
+                try:
+                    if cu.con_song():
+                        cu.dat_lai()
+                        self.cs = cu
+                        return cu
+                except Exception:
+                    pass
+                _dong_an_toan(cu)
+        self.cs = _CuaSo(self.nen_tang, self.kich_thuoc)
+        return self.cs.__enter__()
+
+    def __exit__(self, kieu, loi, vet):
+        cs, self.cs = self.cs, None
+        if cs is None:
+            return False
+        if not self.giu:
+            return cs.__exit__(kieu, loi, vet)
+        cs.khi_co_tien_do = None
+        # Lỗi do giao diện / nghiệp vụ (DangLoi, DangChayThu) thì cửa sổ vẫn dùng được; lỗi kết nối hay lỗi lạ thì cửa sổ có thể đã hỏng
+        hong = loi is not None and not isinstance(loi, (DangLoi, DangChayThu))
+        try:
+            song = (not hong) and cs.con_song()
+        except Exception:
+            song = False
+        if not song:
+            _dong_an_toan(cs)
+            return False
+        with _khoa_cua_so_giu:
+            truoc = _cua_so_giu.get(self.nen_tang)
+            _cua_so_giu[self.nen_tang] = cs
+        if truoc is not None and truoc is not cs:
+            _dong_an_toan(truoc)
+        return False
+
+
 def _han_tai_len(tep: Path) -> float:
     """Giây chờ nền tảng tải xong và xử lý video: theo dung lượng (video nhỏ chờ `TAI_LEN_TOI_THIEU`, mỗi MB thêm `TAI_LEN_GIAY_MOI_MB` giây),
     không quá `TAI_LEN_TOI_DA`. Trước đây mọi video đều chờ tới `TAI_LEN_TOI_DA` nên một việc kẹt giữ cả hàng đợi một giờ."""
@@ -269,6 +337,48 @@ def _can_dang_nhap(nen_tang: str) -> None:
         raise DangLoi(f"Chưa đăng nhập {NEN_TANG[nen_tang]['ten']}: bấm Đăng nhập ở mục Nơi đăng rồi thử lại.")
 
 
+class _GiaHan:
+    """Hạn chờ tải lên CÓ GIA HẠN: tới hạn danh nghĩa (theo dung lượng) mà trang vẫn còn dấu hiệu tiến triển thì chờ tiếp, chỉ coi là
+    kẹt khi dấu hiệu đứng yên quá `TAI_LEN_DUNG_YEN` giây (hoặc quá `TAI_LEN_TUYET_DOI`). Video dài vài GB upload nhiều giờ không bị cắt giữa chừng,
+    còn việc kẹt thật vẫn nhả hàng đợi."""
+
+    NHIP = 5.0   # giây giữa hai lần hỏi chữ ký tiến độ
+
+    def __init__(self, cs, han_danh_nghia: float):
+        self.cs = cs
+        self.bat_dau = time.time()
+        self.han = self.bat_dau + han_danh_nghia
+        self.cuoi_doi = None                  # lần cuối THẤY trang đổi (None = chưa thấy lần nào: trang không hiện tiến độ thì không gia hạn)
+        self.dau = None
+        self._hoi_luc = 0.0
+
+    def _hoi(self, bay_gio: float) -> None:
+        if bay_gio - self._hoi_luc < self.NHIP:
+            return
+        self._hoi_luc = bay_gio
+        try:
+            dau = self.cs.js(JS_TIEN_DO, 10)
+        except Exception:
+            return
+        if not dau:
+            return
+        if self.dau is not None and dau != self.dau:
+            self.cuoi_doi = bay_gio
+            khi = getattr(self.cs, "khi_co_tien_do", None)
+            if callable(khi):
+                khi()                          # đồng hồ canh của việc cũng được gia hạn theo
+        self.dau = dau
+
+    def het_gio(self) -> bool:
+        bay_gio = time.time()
+        self._hoi(bay_gio)
+        if bay_gio < self.han:
+            return False
+        if self.cuoi_doi is None:
+            return True                       # tới hạn danh nghĩa mà chưa từng thấy tiến triển: kẹt như cũ
+        return not (bay_gio - self.cuoi_doi <= TAI_LEN_DUNG_YEN and bay_gio - self.bat_dau <= TAI_LEN_TUYET_DOI)
+
+
 # ---------------------------------------------------------------- cửa sổ trình duyệt
 class _CuaSo:
     """Một cửa sổ trình duyệt (hồ sơ riêng của nền tảng) + một tab điều khiển bằng DevTools. Dùng bằng `with`."""
@@ -276,6 +386,7 @@ class _CuaSo:
     def __init__(self, nen_tang: str, kich_thuoc: str = "1280,900"):
         self.nen_tang, self.kich_thuoc = nen_tang, kich_thuoc
         self.proc = self.cdp = self.sid = None
+        self.khi_co_tien_do = None             # việc đang chạy đặt vào đây để đồng hồ canh được gia hạn khi còn tiến triển
 
     def __enter__(self):
         try:
@@ -306,15 +417,43 @@ class _CuaSo:
                 pass
 
     def di_den(self, url: str) -> None:
-        self.cdp.call("Page.navigate", {"url": url}, session=self.sid, timeout=chat_web.PAGE_TIMEOUT)
+        """Mở địa chỉ. Trang đang dở (hộp thoại tải lên của YouTube...) có thể hỏi "Rời khỏi trang?" làm lệnh điều hướng treo: nếu quá hạn thì
+        đồng ý hộp thoại đó rồi điều hướng lại."""
+        for lan in range(3):
+            try:
+                self.cdp.call("Page.navigate", {"url": url}, session=self.sid, timeout=chat_web.PAGE_TIMEOUT if lan == 2 else 5)
+                return
+            except Exception:
+                if lan == 2:
+                    raise
+                try:
+                    self.cdp.call("Page.handleJavaScriptDialog", {"accept": True}, session=self.sid, timeout=3)
+                except Exception:
+                    pass
+
+    def con_song(self) -> bool:
+        """Cửa sổ còn đó và trang còn trả lời lệnh?"""
+        if self.proc is None or self.proc.poll() is not None:
+            return False
+        try:
+            return self.js("1", 5) == 1
+        except Exception:
+            return False
+
+    def dat_lai(self) -> None:
+        """Đưa cửa sổ GIỮ LẠI từ việc trước về trang trống để việc sau bắt đầu sạch (trang dở có thể đang treo hộp thoại "Rời khỏi trang?")."""
+        self.khi_co_tien_do = None
+        self.di_den("about:blank")
 
     def js(self, bieu_thuc: str, timeout: float = 20):
         return chat_web._eval(self.cdp, self.sid, bieu_thuc, timeout)
 
-    def cho(self, bieu_thuc: str, timeout: float, mo_ta: str):
-        """Chờ biểu thức JS cho giá trị thật (khác false/null/0/chuỗi rỗng); hết giờ thì DangLoi nêu đang chờ gì."""
+    def cho(self, bieu_thuc: str, timeout: float, mo_ta: str, tien_do: bool = False):
+        """Chờ biểu thức JS cho giá trị thật (khác false/null/0/chuỗi rỗng); hết giờ thì DangLoi nêu đang chờ gì.
+        `tien_do`: đang chờ một lần TẢI LÊN, gia hạn khi trang còn dấu hiệu tiến triển (xem `_GiaHan`)."""
+        gia_han = _GiaHan(self, timeout) if tien_do else None
         han = time.time() + timeout
-        while time.time() < han:
+        while (not gia_han.het_gio()) if gia_han else time.time() < han:
             try:
                 v = self.js(bieu_thuc)
             except Exception:
@@ -484,7 +623,7 @@ def _chay_dang_nhap(nen_tang: str) -> None:
             _dat_dang_nhap(nen_tang, "failed", "Đã huỷ." if _dang_nhap_huy[nen_tang].is_set() else "Hết thời gian chờ (10 phút) mà cửa sổ chưa đóng. Bấm nút để thử lại.")
             return
         _dat_dang_nhap(nen_tang, "waiting", "Đang kiểm tra phiên đăng nhập...")
-        with _CuaSo(nen_tang) as cs:
+        with _CuaSoGiu(nen_tang) as cs:
             ok = _da_dang_nhap(cs)
         if not ok:
             _dat_dang_nhap(nen_tang, "failed", f"Chưa thấy phiên đăng nhập {ten}: có thể bạn đóng cửa sổ trước khi đăng nhập xong. Bấm nút để thử lại.")
@@ -588,7 +727,7 @@ def lay_thong_tin(dich_id: str) -> dict:
     nt = dich["nen_tang"]
     _can_dang_nhap(nt)
     with _khoa_trinh_duyet[nt]:
-        with _CuaSo(nt, "1280,900") as cs:
+        with _CuaSoGiu(nt, "1280,900") as cs:
             if nt == "youtube":                     # kênh khác kênh đang hoạt động của phiên: tự chuyển kênh trước khi đọc tên và logo
                 _yt_mo_kenh(cs, dich, _url_thong_tin(dich), YT_JS_STUDIO_KENH,
                             "Không đọc được tên và logo trên trang YouTube (mạng chậm hoặc giao diện đã đổi).")
@@ -847,7 +986,7 @@ def _dang_youtube(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: str, h
     cs.bam(chon, "lựa chọn chế độ hiển thị")
     buoc("Đang chờ YouTube tải xong video...")
     cs.cho("(()=>{const b=document.querySelector('#done-button'); return !!(b && b.getAttribute('aria-disabled')!=='true' && !b.disabled);})()",
-           _han_tai_len(tep), "YouTube tải xong video")
+           _han_tai_len(tep), "YouTube tải xong video", tien_do=True)
     if chay_thu:
         raise DangChayThu("Đã tới nút Đăng của YouTube, chưa bấm.")
     buoc("Đang bấm Đăng...")
@@ -945,9 +1084,9 @@ def _dang_facebook(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: str, 
     da_ai = not (nhan_ai and loai != "page")
     da_bia = not (anh_bia and loai == "page")        # chỉ Page có mục ảnh bìa đã dò; mục này chỉ ở bước Tạo nên phải đặt TRƯỚC khi bấm Tiếp
     han_bia = time.time() + FB_ANH_BIA_CHO
-    han = time.time() + _han_tai_len(tep)
+    gia_han = _GiaHan(cs, _han_tai_len(tep))
     so_tiep = 0
-    while time.time() < han:
+    while not gia_han.het_gio():
         if not da_dien:
             da_dien = cs.dien_o_trong(chu)
         if not da_ai:
@@ -1048,7 +1187,7 @@ def _dang_tiktok(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: str, hi
     cs.dat_tep("input[type=file]", tep, "ô chọn tệp của TikTok")
     cs.cho("!!document.querySelector('.public-DraftEditor-content')", TRANG_TOI_DA, "ô mô tả video của TikTok")
     buoc("Đang chờ TikTok tải xong video...")
-    cs.cho(TT_JS_NUT_DANG_SAN_SANG, _han_tai_len(tep), "TikTok tải xong video và bật nút Đăng")
+    cs.cho(TT_JS_NUT_DANG_SAN_SANG, _han_tai_len(tep), "TikTok tải xong video và bật nút Đăng", tien_do=True)
     # Điền mô tả SAU khi tải xong và đọc lại: lần đăng thật đầu tiên (27/10/2026) điền sớm thì TikTok ghi đè (tự điền tên file) làm mất dòng tiêu đề
     buoc("Đang điền mô tả...")
     chu = _cat("\n".join(x for x in (tieu_de, mo_ta) if x), TT_MO_TA_TOI_DA)
@@ -1210,6 +1349,18 @@ def _dung_cuong_buc(v: dict, giu: dict, ly_do: str) -> None:
         dong()
 
 
+def _canh_het_gio(v: dict, giu: dict) -> None:
+    """Đồng hồ canh hết hạn danh nghĩa: nếu trang còn tiến triển (`han_canh_den` được đẩy lên) thì canh tiếp tới mốc mới, nếu không mới đóng trình duyệt."""
+    con = (v.get("han_canh_den") or 0) - time.time()
+    if con > 0 and not v.get("dung"):
+        t = threading.Timer(con, _canh_het_gio, args=(v, giu))
+        t.daemon = True
+        giu["canh"] = t
+        t.start()
+        return
+    _dung_cuong_buc(v, giu, "het_gio")
+
+
 def _loi_khi_dung(v: dict) -> str:
     buoc = v.get("buoc") or "?"
     if v.get("dung") == "thu_cong":
@@ -1260,11 +1411,17 @@ def _chay_viec(job: dict) -> None:
                 pass
         with _khoa_trinh_duyet[nt]:
             _can_dang_nhap(nt)
-            with _CuaSo(nt) as cs:
+            with _CuaSoGiu(nt) as cs:
                 giu["cs"] = cs
-                canh = threading.Timer(_han_tai_len(tep) + TOI_DA_THEM, _dung_cuong_buc, args=(v, giu, "het_gio"))
+                # Còn tiến triển (upload video dài) thì đồng hồ canh được gia hạn, xem _canh_het_gio / _GiaHan
+                try:                                               # chi tiết phụ: không để nó làm hỏng việc đăng (cửa sổ giả trong test không gán được)
+                    cs.khi_co_tien_do = lambda: v.__setitem__("han_canh_den", time.time() + TAI_LEN_DUNG_YEN + TOI_DA_THEM)
+                except AttributeError:
+                    pass
+                canh = threading.Timer(_han_tai_len(tep) + TOI_DA_THEM, _canh_het_gio, args=(v, giu))
                 canh.daemon = True
                 canh.start()
+                giu["canh"] = canh
                 if v.get("dung"):                                  # đã bấm Dừng trong lúc trình duyệt đang mở
                     raise DangLoi("Việc đã bị dừng.")
                 # `anh_bia` chỉ truyền khi có ảnh: hàm đăng cũ (và hàm giả trong test) không cần biết tham số này
@@ -1283,7 +1440,7 @@ def _chay_viec(job: dict) -> None:
             loi = f"Lỗi khi đăng ({ten_loi}): {str(e)[:200]}"
     finally:
         if canh is not None:
-            canh.cancel()
+            (giu.get("canh") or canh).cancel()
         _cua_so_viec.pop(v["id"], None)
     if v.get("dung") and loi:                                 # bị đóng trình duyệt giữa chừng: lỗi kết nối chỉ là hệ quả, nêu đúng lý do
         loi = _loi_khi_dung(v)
