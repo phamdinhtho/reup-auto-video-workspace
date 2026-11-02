@@ -68,6 +68,45 @@ class MucTieuDangTest(unittest.TestCase):
         dang.xep_hang("m1", [YT_AM_THUC["id"]], force=True)                    # người dùng chủ động chọn kênh YouTube khác
         self.assertEqual(self.pub()["muc_tieu"], {"youtube": YT_AM_THUC["id"], "facebook": FB_PAGE["id"]})
 
+    def da_dang_youtube(self):
+        yt = YT_CAU_VANG["id"]
+        lib.set_publish("m1", {"status": "published", "page": yt, "targets": ["youtube"], "via": "browser",
+                               "dang": {"youtube": {"link": "https://youtu.be/CU"}}, "muc_tieu": {"youtube": yt}})
+        return yt
+
+    def test_dang_lai_noi_da_co_bai_can_force_giu_bai_cu_roi_thay_link_khi_xong(self):
+        yt = self.da_dang_youtube()
+        self.assertEqual(dang.xep_hang("m1", [yt]), [])                            # không force: đã có bài thì không đăng trùng
+        viec = dang.xep_hang("m1", [yt], force=True)                               # nút "Đăng lại" ở nơi đã đăng
+        self.assertEqual(len(viec), 1)
+        pub = self.pub()
+        self.assertEqual(pub["dang"]["youtube"]["link"], "https://youtu.be/CU")    # bài cũ vẫn được ghi nhận trong lúc việc mới còn chờ
+        self.assertEqual(pub["status"], "published")
+        dang._ghi_dau("m1", ["youtube"], yt, "youtube", link="https://youtu.be/MOI")     # việc đăng lại xong
+        self.assertEqual(self.pub()["dang"]["youtube"]["link"], "https://youtu.be/MOI")
+        self.assertEqual(self.pub()["muc_tieu"], {"youtube": yt})
+
+    def test_dang_lai_that_bai_van_giu_bai_cu_va_ghi_loi(self):
+        yt = self.da_dang_youtube()
+        dang.xep_hang("m1", [yt], force=True)
+        dang._ghi_dau("m1", ["youtube"], yt, "youtube", loi="Hết thời gian chờ trang nhập chi tiết video.")
+        pub = self.pub()
+        self.assertEqual(pub["dang"]["youtube"]["link"], "https://youtu.be/CU")    # bài cũ không bị mất vì lần đăng lại lỗi
+        self.assertEqual(pub["status"], "error")
+        self.assertTrue(pub["error"].startswith("YouTube: "))                      # giao diện lấy dòng này hiện "Lần đăng lại gần nhất lỗi"
+
+    def test_dang_lai_khong_xep_chong_khi_da_co_viec_chay(self):
+        yt = self.da_dang_youtube()
+        self.assertEqual(len(dang.xep_hang("m1", [yt], force=True)), 1)
+        self.assertEqual(dang.xep_hang("m1", [yt], force=True), [])                # bấm hai lần liên tiếp chỉ xếp một việc, không đăng trùng
+
+    def test_loi_dai_cua_bo_dang_duoc_luu_nguyen_ven(self):
+        loi = "YouTube: " + "Đã thử chuyển kênh nhưng YouTube vẫn không cho mở kênh này. [Chẩn đoán: " + "x" * 560 + "]"     # dài ~650: trước đây bị cắt ở 300
+        lib.set_publish("m1", {"status": "error", "targets": ["youtube"], "via": "browser", "error": loi})
+        self.assertEqual(self.pub()["error"], loi)
+        lib.set_publish("m1", {"status": "error", "targets": ["youtube"], "via": "browser", "error": "y" * 2000})
+        self.assertEqual(len(self.pub()["error"]), 700)                         # vẫn có trần để chỉ mục không phình
+
     def test_chay_thu_khong_ghi_dau_nen_khong_ghi_noi_da_dinh(self):
         dang.xep_hang("m1", [YT_AM_THUC["id"]], chay_thu=True)
         self.assertIsNone(self.pub())

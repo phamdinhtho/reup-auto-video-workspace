@@ -678,6 +678,57 @@ class ChanDangNhamKenhYoutubeTest(unittest.TestCase):
             dang._yt_phai_dung_kenh(Gia("studio.youtube.com", f"/channel/{MA_KENH[1]}/videos/upload"), self.dich(0), ma)
 
 
+class ChanDoanHopThoaiYoutubeTest(unittest.TestCase):
+    """Lỗi của bộ đăng YouTube tự nói trang và hộp thoại đang hiện lúc đó (người dùng báo "YouTube hay hiển thị hộp thoại" mà chưa biết hộp thoại gì)."""
+
+    class CuaSoKetChiTiet(CuaSoGia):
+        """Sau khi chọn tệp, trang nhập chi tiết không bao giờ hiện (có hộp thoại chặn)."""
+
+        def __init__(self, chan_doan, **kw):
+            super().__init__(**kw)
+            self.chan_doan = chan_doan
+
+        def cho(self, bieu_thuc, timeout, mo_ta, tien_do=False):
+            if mo_ta == "trang nhập chi tiết video":
+                raise dang.DangLoi("Hết thời gian chờ trang nhập chi tiết video.")
+            return super().cho(bieu_thuc, timeout, mo_ta, tien_do)
+
+        def js(self, bieu_thuc, timeout=20):
+            return self.chan_doan if bieu_thuc == dang.YT_JS_CHAN_DOAN else super().js(bieu_thuc, timeout)
+
+    def chay(self, cs):
+        with mock.patch.object(dang.time, "sleep"), self.assertRaises(dang.DangLoi) as cm:
+            dang._dang_youtube(cs, DangYoutubeTest.dich, Path("v.mp4"), "T", "M", "PUBLIC", lambda s: None)
+        return str(cm.exception)
+
+    def test_loi_kem_trang_va_hop_thoai_dang_hien(self):
+        d = json.dumps({"h": "studio.youtube.com", "p": f"/channel/{KENH}/videos/upload", "u": "Tải lên bị gián đoạn",
+                        "d": ["Xác minh để tải lên video dài hơn 15 phút", "Rời khỏi trang web này?"]})
+        loi = self.chay(self.CuaSoKetChiTiet(d))
+        self.assertTrue(loi.startswith("Hết thời gian chờ trang nhập chi tiết video."))                      # lỗi gốc vẫn ở đầu
+        self.assertIn(f"[Trang lúc lỗi: trang = studio.youtube.com/channel/{KENH}/videos/upload;", loi)
+        self.assertIn("hộp thoại đang hiện = «Xác minh để tải lên video dài hơn 15 phút» | «Rời khỏi trang web này?»", loi)
+        self.assertIn("hộp thoại tải lên = «Tải lên bị gián đoạn»", loi)
+
+    def test_khong_doc_duoc_chan_doan_thi_giu_nguyen_loi_goc(self):
+        for v in (True, None, "", "không phải JSON", "[1, 2]"):
+            with self.subTest(v=v):
+                loi = self.chay(self.CuaSoKetChiTiet(v))
+                self.assertEqual(loi, "Hết thời gian chờ trang nhập chi tiết video.")
+
+    def test_loi_chay_thu_va_loi_sai_kenh_khong_bi_noi_them(self):
+        cs = CuaSoKetKenh(hoat_dong=1)                                          # lỗi "không đăng nhầm kênh" đã tự đủ thông tin
+        with mock.patch.object(dang.time, "sleep"), self.assertRaises(dang.DangLoi) as cm:
+            dang._dang_youtube(cs, ChanDangNhamKenhYoutubeTest.dich(0), Path("v.mp4"), "T", "M", "PUBLIC", lambda s: None)
+        self.assertNotIn("[Trang lúc lỗi:", str(cm.exception))
+        cs2 = CuaSoGia(next_truoc_khi_thay=0)                                   # DangChayThu đi qua nguyên vẹn
+        with mock.patch.object(dang.time, "sleep"), self.assertRaises(dang.DangChayThu):
+            dang._dang_youtube(cs2, DangYoutubeTest.dich, Path("v.mp4"), "T", "M", "PUBLIC", lambda s: None, True)
+
+    def test_loi_dai_khong_bi_cat_o_300_ky_tu(self):
+        self.assertGreaterEqual(dang.LOI_TOI_DA, 700)                           # đoạn "[Chẩn đoán: ...]" của chuyển kênh dài ~600 ký tự
+
+
 class ThongTinKenhKhacTest(unittest.TestCase):
     """Nút làm mới tên và logo của kênh không phải kênh đang hoạt động: trước đây báo "sai kênh, không có quyền" dù cùng tài khoản."""
 

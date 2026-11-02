@@ -53,14 +53,16 @@ async function sendToStudio(i) {
 // vì đăng công khai khó thu hồi. Việc đăng chạy nền ở server, trạng thái hiện ở huy hiệu của thẻ.
 // `chiNenTang`: chỉ đăng (lại) lên nền tảng này. Không đưa vào hộp hỏi nơi đã có bài (server cũng bỏ qua) và nơi đang có việc đăng chạy
 // (server chưa chống việc đang xếp hàng, xếp thêm là đăng trùng).
-async function dangTrinhDuyet(i, chayThu = false, chiNenTang = null) {
+// `dangLai` (nút "Đăng lại" ở nơi ĐÃ có bài): cho đăng THÊM một bài lên nền tảng đó dù đã có bài (gửi `force`), vì bài cũ có thể đăng nhầm kênh hoặc
+// đã bị xoá. Hộp xác nhận nói rõ bài cũ KHÔNG bị xoá; người dùng tự xoá bài cũ trên nền tảng.
+async function dangTrinhDuyet(i, chayThu = false, chiNenTang = null, dangLai = false) {
   try {
     const res = await fetch("/api/dang");
     const d = await jsonOrEmpty(res);
     if (!res.ok) throw new Error(d.detail || "Không hỏi được danh sách nơi đăng");
     const dn = (k) => (d.nen_tang[k] || {}).dang_nhap_luc;
     const web = kdQuaTrinhDuyet(i);
-    const daDang = !chayThu && web ? Object.keys(i.publish.dang || {}) : [];
+    const daDang = !chayThu && web && !dangLai ? Object.keys(i.publish.dang || {}) : [];
     const dangChay = chayThu ? [] : (d.viec || []).filter((v) => v.ma_muc === i.id && kdDangChay(v)).map((v) => v.nen_tang);
     const dich = d.dich.filter((x) => ["youtube", "facebook", "tiktok"].includes(x.nen_tang) && dn(x.nen_tang) && (!chiNenTang || x.nen_tang === chiNenTang)
       && !daDang.includes(x.nen_tang) && !dangChay.includes(x.nen_tang));
@@ -81,25 +83,31 @@ async function dangTrinhDuyet(i, chayThu = false, chiNenTang = null) {
     for (const x of dich) {
       if (chon.some((y) => y.nen_tang === x.nen_tang)) continue;
       const noi = `"${x.ten}" (${x.nen_tang === "youtube" ? "YouTube" : x.nen_tang === "tiktok" ? "TikTok" : x.loai === "ca_nhan" ? "Facebook cá nhân" : "Facebook page"})`;
-      const lai = !chayThu && web && !!(chiNenTang || i.publish.error);          // đăng lại sau một lần lỗi: nhắc kiểm tra trước, video có thể đã lên
+      const lai = !chayThu && web && !dangLai && !!(chiNenTang || i.publish.error);   // đăng lại sau một lần lỗi: nhắc kiểm tra trước, video có thể đã lên
+      const linkCu = dangLai ? (((i.publish.dang || {})[x.nen_tang] || {}).link || "") : "";
+      const noiLai = !dangLai ? "" : `\n⚠ Video này ĐÃ đăng lên ${KD_TEN[x.nen_tang] || ""} rồi${linkCu ? ` (${linkCu})` : ""}. Đăng lại sẽ tạo THÊM một bài công khai nữa; bài cũ KHÔNG bị xoá (nếu đăng nhầm kênh, bạn tự xoá bài cũ trên ${KD_TEN[x.nen_tang] || "nền tảng"}).`;
+      const conLai = dich.slice(dich.indexOf(x) + 1).filter((y) => y.nen_tang === x.nen_tang).length;
+      const goiY = conLai ? `\n(Còn ${conLai} nơi ${KD_TEN[x.nen_tang] || ""} khác: bấm Huỷ để xem nơi kế tiếp.)` : "";
       const dinhId = dinh[x.nen_tang];
       const tenDinh = dinhId ? (d.dich.find((y) => y.id === dinhId) || {}).ten : null;
       const noiDinh = !dinhId ? "" : dinhId === x.id ? "\nĐúng nơi đã định cho video này."
         : `\n⚠ KHÔNG phải nơi đã định cho video này (${tenDinh ? `"${tenDinh}"` : "nơi đã định không còn trong mục Nơi đăng"}): đăng nhầm kênh thì bài công khai khó thu hồi. Bấm Huỷ nếu không chắc.`;
       const ok = await confirmDialog(chayThu
         ? `Chạy thử: AutoReup sẽ mở trình duyệt, tải video lên ${noi} và dừng trước nút đăng cuối, KHÔNG đăng. (YouTube giữ một bản nháp của video, xoá được ở YouTube Studio.)
-Video: ${i.title || i.id}${noiDinh}`
+Video: ${i.title || i.id}${noiDinh}${goiY}`
         : `AutoReup sẽ mở trình duyệt, tải video lên và đăng CÔNG KHAI ngay lên ${noi}.
-Video: ${i.title || i.id}${noiDinh}${lai ? `
-Nếu lần trước báo lỗi sau khi đã bấm Đăng thì video có thể đã lên ${KD_TEN[x.nen_tang] || ""}: hãy kiểm tra trên nền tảng trước. Lên rồi thì bấm Huỷ, mở video (bấm vào thẻ) và bấm "Đã lên rồi" thay vì đăng lại.` : ""}`,
-        { title: chayThu ? "Chạy thử đăng bằng trình duyệt" : lai ? "Đăng lại bằng trình duyệt" : "Đăng bằng trình duyệt", ok: chayThu ? "Chạy thử" : "Đăng công khai", danger: !chayThu });
+Video: ${i.title || i.id}${noiDinh}${noiLai}${lai ? `
+Nếu lần trước báo lỗi sau khi đã bấm Đăng thì video có thể đã lên ${KD_TEN[x.nen_tang] || ""}: hãy kiểm tra trên nền tảng trước. Lên rồi thì bấm Huỷ, mở video (bấm vào thẻ) và bấm "Đã lên rồi" thay vì đăng lại.` : ""}${goiY}`,
+        { title: chayThu ? "Chạy thử đăng bằng trình duyệt" : dangLai ? "Đăng lại (video đã đăng rồi)" : lai ? "Đăng lại bằng trình duyệt" : "Đăng bằng trình duyệt",
+          ok: chayThu ? "Chạy thử" : dangLai ? "Đăng thêm một bài" : "Đăng công khai", danger: !chayThu });
       if (ok) chon.push(x);
     }
     if (!chon.length) return;
-    const r = await fetch(`/api/library/${encodeURIComponent(i.id)}/dang`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ dich: chon.map((x) => x.id), force: false, chay_thu: chayThu }) });
+    const r = await fetch(`/api/library/${encodeURIComponent(i.id)}/dang`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ dich: chon.map((x) => x.id), force: !!dangLai && !chayThu, chay_thu: chayThu }) });
     const out = await jsonOrEmpty(r);
     if (!r.ok) throw new Error(typeof out.detail === "string" ? out.detail : "Không xếp hàng được");
-    toast((out.viec || []).length ? (chayThu ? "✓ Đã xếp hàng chạy thử, trình duyệt sẽ tự mở (kết quả ở trang Lịch, mục Nơi đăng)" : "✓ Đã xếp hàng đăng, trình duyệt sẽ tự mở") : "Video này đã đăng lên nơi đó rồi");
+    if (dangLai && (out.viec || []).length) kd.theoDoi.add(i.id);                // video đã đăng đủ thì Kho không tự hỏi việc đăng: nhớ để còn thấy tiến độ
+    toast((out.viec || []).length ? (chayThu ? "✓ Đã xếp hàng chạy thử, trình duyệt sẽ tự mở (kết quả ở trang Lịch, mục Nơi đăng)" : dangLai ? "✓ Đã xếp hàng đăng lại, trình duyệt sẽ tự mở" : "✓ Đã xếp hàng đăng, trình duyệt sẽ tự mở") : "Video này đã đăng lên nơi đó rồi");
   } catch (e) {
     toast(e.message || "Không đăng được");
   }

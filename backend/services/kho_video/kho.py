@@ -1019,7 +1019,7 @@ def set_publish(item_id: str, data: dict | None) -> bool:
                 "sent_at": data.get("sent_at") or time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime()),
                 "studio_status": (data.get("studio_status") or "")[:20] or None,
                 "dang": {str(k)[:12]: {"link": (v or {}).get("link")} for k, v in (data.get("dang") or {}).items()},
-                "error": (data.get("error") or "")[:300] or None,
+                "error": (data.get("error") or "")[:700] or None,        # đủ chỗ cho đoạn "[Chẩn đoán: ...]" của bộ đăng (xem dang_trinh_duyet.LOI_TOI_DA)
                 # Số lần tự gửi lại đã lỗi và mốc (giây epoch) được thử tiếp; không truyền thì về 0 (gửi thành công là hết nợ)
                 "attempts": max(0, min(int(data.get("attempts") or 0), 99)),
                 "retry_at": float(data["retry_at"]) if data.get("retry_at") else None,

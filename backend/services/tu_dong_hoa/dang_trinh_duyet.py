@@ -86,6 +86,7 @@ THUC_DAY_NHIP = 300             # giây giữa hai lần quét việc đăng b�
 BUOC_DA_BAM = "Đã bấm Đăng"     # bộ đăng gọi buoc() với chữ mở đầu này NGAY SAU khi bấm nút đăng cuối: từ đó bài có thể đã lên dù báo lỗi
 TRANG_TOI_DA = 60               # giây chờ một trang/hộp thoại hiện ra
 BUOC_NGHI = 0.5
+LOI_TOI_DA = 700                # ký tự của lỗi một việc đăng được giữ (đủ chỗ cho đoạn "[Chẩn đoán: ...]"); trước đây cắt ở 300 làm mất đoạn đó
 DANG_NHAP_TOI_DA = 600
 DANG_NHAP_NHIP = 2.0
 LICH_SU_TOI_DA = 40
@@ -1009,8 +1010,47 @@ def _dat_anh_bia_youtube(cs: _CuaSo, anh: Path, buoc) -> bool:
     return False
 
 
+# Hộp thoại đang hiện trên trang YouTube (lỗi, xác minh, "Rời khỏi trang?", chào mừng...), để lỗi của bộ đăng tự nói YouTube đang chặn bằng gì. Chỉ
+# lấy các hộp thoại chung; hộp thoại tải lên `ytcp-uploads-dialog` là trang làm việc nên chỉ lấy khúc đầu chữ của nó (thông báo lỗi tải lên nằm ở đó).
+YT_JS_CHAN_DOAN = ("(()=>{const vis=e=>!!(e.offsetParent||e.getClientRects().length);const t=e=>(e.innerText||'').replace(/\\s+/g,' ').trim().slice(0,160);"
+                   "const d=[];for(const e of document.querySelectorAll('[role=dialog],[role=alertdialog],tp-yt-paper-dialog,ytcp-dialog'))"
+                   "if(vis(e)&&!e.closest('ytcp-uploads-dialog')&&t(e)&&!d.includes(t(e)))d.push(t(e));"
+                   "const u=document.querySelector('ytcp-uploads-dialog');"
+                   "return JSON.stringify({h:location.hostname,p:location.pathname.slice(0,80),d:d.slice(0,3),u:u&&vis(u)?t(u):''});})()")
+
+
+def _yt_chan_doan(cs) -> str:
+    """Đoạn " [Trang lúc lỗi: ...; hộp thoại đang hiện: ...]" nối vào lỗi của bộ đăng YouTube; rỗng khi không đọc được (trình duyệt đã đóng...)."""
+    try:
+        v = cs.js(YT_JS_CHAN_DOAN, 8)
+        d = json.loads(v) if isinstance(v, str) and v else None
+    except Exception:
+        return ""
+    if not isinstance(d, dict):
+        return ""
+    phan = [f"trang = {d.get('h') or '?'}{d.get('p') or ''}"]
+    if d.get("d"):
+        phan.append("hộp thoại đang hiện = " + " | ".join(f"«{x}»" for x in d["d"]))
+    if d.get("u"):
+        phan.append(f"hộp thoại tải lên = «{d['u']}»")
+    return " [Trang lúc lỗi: " + "; ".join(phan) + "]"
+
+
 def _dang_youtube(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: str, hien_thi: str, buoc, chay_thu: bool = False, nhan_ai: bool = False,
                   anh_bia: Path | None = None) -> str:
+    """Như `_dang_youtube_chay`; lỗi (DangLoi) được nối thêm trang và hộp thoại đang hiện lúc đó (`_yt_chan_doan`), trừ lỗi đã tự mang chẩn đoán
+    (đăng nhầm kênh, chuyển kênh). `DangChayThu` đi qua nguyên vẹn."""
+    try:
+        return _dang_youtube_chay(cs, dich, tep, tieu_de, mo_ta, hien_thi, buoc, chay_thu, nhan_ai, anh_bia)
+    except DangLoi as e:
+        goc = str(e)
+        if "[Chẩn đoán:" in goc or "không đăng nhầm kênh" in goc:
+            raise
+        raise DangLoi(goc + _yt_chan_doan(cs)) from e
+
+
+def _dang_youtube_chay(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: str, hien_thi: str, buoc, chay_thu: bool = False, nhan_ai: bool = False,
+                       anh_bia: Path | None = None) -> str:
     """Upload và đăng một video lên kênh YouTube qua YouTube Studio; trả link video (rỗng nếu không đọc được link).
     `chay_thu`: làm hết các bước tới khi nút Đăng sẵn sàng rồi dừng (DangChayThu), KHÔNG bấm Đăng. YouTube vẫn giữ một bản nháp
     của video vừa tải lên ở kênh (xoá ở YouTube Studio, mục Nội dung). `anh_bia`: ảnh JPEG làm ảnh bìa riêng (`_dat_anh_bia_youtube`)."""
@@ -1679,7 +1719,7 @@ def _chay_viec(job: dict) -> None:
         v.update(trang_thai="done", buoc=f"Chạy thử xong, CHƯA đăng. {e}" + (f" {v['luu_y']}" if v.get("luu_y") else ""))
         return                                                # chạy thử không ghi dấu đăng và không báo công đoạn của quy trình
     except (DangLoi, chat_web.WebChatError) as e:
-        loi = str(e)[:300]
+        loi = str(e)[:LOI_TOI_DA]
     except Exception as e:
         ten_loi = type(e).__name__
         if "ConnectionClosed" in ten_loi:

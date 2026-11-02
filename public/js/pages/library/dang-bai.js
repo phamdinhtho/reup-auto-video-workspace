@@ -6,7 +6,9 @@ const KD_TEN = { youtube: "YouTube", facebook: "Facebook", tiktok: "TikTok" };
 const KD_TREO_PHUT = 20;    // việc đang chạy quá ngần này phút thì báo "có thể đang treo" (bộ đăng tự bỏ cuộc sau tối đa 60 phút)
 const KD_MOI_GIAY = 20;     // vừa xếp hàng mà việc chưa kịp hiện trong danh sách thì chưa coi là "không có việc nào chạy"
 const KD_BADGE = { done: "done", running: "running", stuck: "paused", error: "error", missing: "paused", check: "paused" };   // khớp .flow-badge[data-state]
-const kd = { viec: [], live: false };    // việc đăng của server (lần hỏi gần nhất) và còn việc đang xếp hàng/chạy không
+// việc đăng của server (lần hỏi gần nhất), còn việc đang xếp hàng/chạy không, và mã các video vừa bấm "Đăng lại" ở nơi ĐÃ đăng (video đã đăng đủ
+// thì `kdSync` không tự hỏi server, nên phải nhớ để còn thấy tiến độ việc đăng lại)
+const kd = { viec: [], live: false, theoDoi: new Set() };
 
 const kdQuaTrinhDuyet = (i) => !!(i && i.publish && i.publish.via === "browser");
 const kdDangChay = (v) => v.trang_thai === "queued" || v.trang_thai === "running";
@@ -37,23 +39,26 @@ function kdStates(i, viec = kd.viec, now = Date.now() / 1000) {
   const moi = p.status === "sent" && now - Date.parse(p.sent_at) / 1000 < KD_MOI_GIAY;
   return targets.map((nt) => {
     const ten = KD_TEN[nt] || nt;
-    const out = (state, chip, detail, more) => ({ nt, ten, state, chip: chip ? `${ten} · ${chip}` : ten, detail, link: "", live: false, viecId: "", viecTT: "", ...more });
-    if (nt in da) {
-      const link = (da[nt] && da[nt].link) || "";
-      return out("done", "", link || `Đã đăng lên ${ten} (không đọc được link bài).`, { link });
-    }
+    const out = (state, chip, detail, more) => ({ nt, ten, state, chip: chip ? `${ten} · ${chip}` : ten, detail, link: "", live: false, viecId: "", viecTT: "", loiLai: "", ...more });
     const mine = viec.filter((v) => v.ma_muc === i.id && v.nen_tang === nt);
     const v = mine[mine.length - 1];
-    if (v && kdDangChay(v)) {
-      const live = { live: true, viecId: v.id, viecTT: v.trang_thai };
+    const dangChay = !!(v && kdDangChay(v));
+    const tienTo = `${ten}: `;
+    if (nt in da && !dangChay) {
+      const link = (da[nt] && da[nt].link) || "";
+      // Nơi đã có bài: lần "Đăng lại" gần nhất (nút ở nơi đã đăng) lỗi thì hiện kèm, bài cũ vẫn còn nguyên
+      const loiLai = p.error && p.error.startsWith(tienTo) ? p.error.slice(tienTo.length) : (v && v.trang_thai === "error" ? v.loi || "" : "");
+      return out("done", "", link || `Đã đăng lên ${ten} (không đọc được link bài).`, { link, loiLai });
+    }
+    if (dangChay) {
+      const live = { live: true, viecId: v.id, viecTT: v.trang_thai, link: (da[nt] && da[nt].link) || "" };   // link: bài cũ của lần đăng lại (nếu có)
       if (kdTreo(v, now)) {
         return out("stuck", "có thể treo", `Đã chạy ${kdPhut(v, now)} phút, đang ở bước "${v.buoc || "?"}". Có thể đang treo: bấm Dừng việc này để đóng trình duyệt bị kẹt (bộ đăng cũng tự dừng sau tối đa vài chục phút).`, live);
       }
-      return out("running", v.trang_thai === "queued" ? "chờ tới lượt" : "đang đăng", v.buoc || "", live);
+      return out("running", v.trang_thai === "queued" ? "chờ tới lượt" : (nt in da ? "đang đăng lại" : "đang đăng"), v.buoc || "", live);
     }
     const bam = !!(((p.dang_do || {})[nt]) || {}).da_bam;       // bộ đăng đã bấm nút Đăng cuối: từ đó bài có thể đã lên dù báo lỗi
-    const tienTo = `${ten}: `;
-    const loi = p.error && p.error.startsWith(tienTo) ? p.error.slice(tienTo.length) : (v && v.trang_thai === "error" ? v.loi : "");
+    const loi =p.error && p.error.startsWith(tienTo) ? p.error.slice(tienTo.length) : (v && v.trang_thai === "error" ? v.loi : "");
     if (loi) return bam ? out("check", "cần kiểm tra", loi) : out("error", "lỗi", loi);
     if (moi) return out("running", "chờ tới lượt", "Vừa xếp hàng đăng.", { live: true });
     const bo = p.status === "sent" || p.status === "partial";    // dấu còn "đang đăng" mà không có việc nào chạy: việc đã mất (vd. AutoReup khởi động lại)
@@ -64,13 +69,15 @@ function kdStates(i, viec = kd.viec, now = Date.now() / 1000) {
 
 // Hỏi danh sách việc đăng của server khi Kho có thành phẩm đăng bằng trình duyệt chưa đủ; trả true nếu còn việc đang chạy (để thăm dò tiếp)
 async function kdSync() {
-  const can = lib.items.some((i) => kdQuaTrinhDuyet(i) && !isCompleted(i) && i.publish.status !== "published");
+  const can = lib.items.some((i) => kdQuaTrinhDuyet(i) && ((!isCompleted(i) && i.publish.status !== "published") || kd.theoDoi.has(i.id)));
   if (!can) { kd.viec = []; kd.live = false; return false; }
+  let hoi = false;
   try {
     const res = await fetch("/api/dang");
     const d = await jsonOrEmpty(res);
-    if (res.ok) kd.viec = d.viec || [];
+    if (res.ok) { kd.viec = d.viec || []; hoi = true; }
   } catch { /* server bận: giữ danh sách lần trước */ }
+  if (hoi) for (const id of [...kd.theoDoi]) if (!kd.viec.some((v) => v.ma_muc === id && kdDangChay(v))) kd.theoDoi.delete(id);   // việc đăng lại đã xong: thôi theo dõi
   kd.live = lib.items.some((i) => kdStates(i).some((s) => s.live));
   return kd.live;
 }
@@ -120,6 +127,13 @@ function kdRenderPanel(i) {
       detail.textContent = s.detail || "";
     }
     li.append(stateBadge(KD_BADGE[s.state], s.chip), detail);
+    if (s.state === "done" && s.loiLai) {                       // lần "Đăng lại" gần nhất lỗi: bài cũ vẫn còn, nói rõ để người dùng không tưởng đã đăng lại được
+      const loi = document.createElement("span");
+      loi.className = "ld-loi";
+      loi.textContent = `Lần đăng lại gần nhất lỗi: ${s.loiLai}`;
+      detail.appendChild(document.createElement("br"));
+      detail.appendChild(loi);
+    }
     if (s.live && s.viecId) {                                   // việc đang chờ/chạy (kể cả bị kẹt): xử lý tay bằng cách dừng hoặc huỷ
       const stop = document.createElement("button");
       stop.type = "button";
@@ -143,6 +157,15 @@ function kdRenderPanel(i) {
       had.title = `Video đã có trên ${s.ten}: ghi nhận để AutoReup không đăng lại`;
       had.addEventListener("click", () => kdDaLen(i, s));
       li.append(again, had);
+    }
+    if (s.state === "done") {                                   // đã có bài vẫn đăng lại được (đăng nhầm kênh, bài bị xoá...): tạo THÊM một bài, không đè bài cũ
+      const lai = document.createElement("button");
+      lai.type = "button";
+      lai.className = "btn secondary small";
+      lai.textContent = "Đăng lại";
+      lai.title = `Đăng THÊM một bài nữa lên ${s.ten} (chọn nơi đăng). Bài đã đăng KHÔNG bị xoá: nếu đăng nhầm kênh, bạn tự xoá bài cũ trên ${s.ten}.`;
+      lai.addEventListener("click", () => dangTrinhDuyet(i, false, s.nt, true));
+      li.appendChild(lai);
     }
     list.appendChild(li);
   }

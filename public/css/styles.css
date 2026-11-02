@@ -10428,6 +10428,11 @@ dialog.confirm-dlg.stage-view {
   color: var(--error-text);
 }
 
+/* Lần "Đăng lại" gần nhất lỗi ở nơi đã có bài: bài cũ vẫn còn nguyên, dòng lỗi nằm dưới "Mở bài đã đăng" */
+.lp-dang .ld-loi {
+  color: var(--error-text);
+}
+
 .lp-dang>.hint:empty {
   display: none;
 }
