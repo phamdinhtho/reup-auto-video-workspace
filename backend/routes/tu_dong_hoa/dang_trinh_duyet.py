@@ -68,6 +68,12 @@ async def lay_thong_tin_noi_dang(dich_id: str):
     return {"dich": muc}
 
 
+@bo_dinh_tuyen.get("/api/dang/kenh-bai")
+async def kenh_cua_bai(link: str = ""):
+    """Kênh thật của một bài YouTube đã đăng (hỏi oEmbed của YouTube), cho bài đăng trước khi AutoReup ghi nơi đăng."""
+    return await run_in_threadpool(dich_vu_dang.kenh_cua_bai_youtube, link[:300])
+
+
 @bo_dinh_tuyen.get("/api/dang/anh/{dich_id}")
 async def anh_noi_dang(dich_id: str):
     duong_dan = dich_vu_dang.duong_dan_anh(dich_id)

@@ -23,7 +23,7 @@ function wlTinhKenh(w, items, dsDich, viec, now = Date.now() / 1000) {
   }
   for (const i of items) {
     if (i.product !== w.name || i.completed || !kdQuaTrinhDuyet(i)) continue;
-    for (const s of kdStates(i, viec, now)) {
+    for (const s of kdStates(i, viec, now, dsDich)) {
       const k = lay(kdNoiDinh(i, s.nt, dsDich) || theoNen[s.nt] || `?${s.nt}`, s.nt);
       k.tong++;
       if (s.live) k.live++;

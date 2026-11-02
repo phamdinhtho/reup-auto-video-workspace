@@ -2,6 +2,55 @@
 // backend/services/tu_dong_hoa/dang_trinh_duyet.py). Phần TÍNH trạng thái (kdStates, kdNoiDinh...) nằm ở shared/dang-trang-thai.js để trang Lịch
 // dùng chung; ở đây chỉ còn phần hỏi server và vẽ giao diện của trang Kho.
 
+// Danh sách nơi đăng đã lưu (tên kênh/page) cho hộp xem video: hỏi GET /api/dang, tối đa 30 giây một lần
+let kdDichLuc = 0;
+async function kdTaiNoiDang() {
+  if (kd.dich.length && Date.now() - kdDichLuc < 30000) return;
+  try {
+    const res = await fetch("/api/dang");
+    const d = await jsonOrEmpty(res);
+    if (res.ok) { kd.dich = d.dich || []; kdDichLuc = Date.now(); }
+  } catch { /* server bận: giữ danh sách lần trước */ }
+}
+
+// Tên kênh THẬT của bài YouTube cũ (đăng trước khi AutoReup ghi nơi đăng, nên chỉ có link): hỏi server, server hỏi YouTube (oEmbed). Kết quả nhớ ở
+// `kd.kenhBai[link]`: chuỗi = tên kênh, "" = không biết (bài riêng tư, đã xoá, mất mạng), null = đang hỏi.
+async function kdKenhBai(link) {
+  if (link in kd.kenhBai) return kd.kenhBai[link];
+  kd.kenhBai[link] = null;
+  try {
+    const res = await fetch(`/api/dang/kenh-bai?link=${encodeURIComponent(link)}`);
+    const d = await jsonOrEmpty(res);
+    kd.kenhBai[link] = res.ok ? String(d.ten || "") : "";
+  } catch { kd.kenhBai[link] = ""; }
+  return kd.kenhBai[link];
+}
+
+// Link bài YouTube có mã video 11 ký tự đọc được (cùng quy tắc `ma_video_youtube` của server): link khác thì khỏi hỏi (server sẽ trả 400)
+const kdLinkBaiYoutube = (link) => /^https:\/\/(?:youtu\.be\/|(?:www\.|m\.)?youtube\.com\/(?:watch\?(?:[^#]*&)?v=|shorts\/|live\/|embed\/)|studio\.youtube\.com\/video\/)[A-Za-z0-9_-]{11}(?![A-Za-z0-9_-])/.test(link || "");
+
+// Tên kênh/page mà một nơi đăng đã/sẽ lên, hiện cạnh huy hiệu nền tảng ("YouTube  Cậu Vàng Review"). `lamLai`: vẽ lại bảng khi hỏi YouTube xong.
+function kdTenKenh(s, lamLai) {
+  const el = document.createElement("span");
+  el.className = "ld-kenh";
+  const mo = (chu, tip) => { el.textContent = chu; el.title = tip || ""; el.classList.add("is-mo"); return el; };
+  if (s.kenh) {
+    el.textContent = s.kenh;
+    el.title = `Kênh/page của ${s.ten} mà video này đã định đăng lên`;
+    return el;
+  }
+  if (s.kenhId) return kd.dich.length ? mo("nơi đăng đã bị xoá khỏi danh sách", "Mục Nơi đăng ở trang Lịch không còn kênh này") : mo("…");
+  if (s.nt === "youtube" && s.state === "done" && kdLinkBaiYoutube(s.link)) {              // bài cũ chưa ghi kênh: hỏi YouTube từ link bài
+    const ten = kd.kenhBai[s.link];
+    if (typeof ten === "string" && ten) { el.textContent = ten; el.title = "Kênh thật của bài này, do YouTube trả lời"; return el; }
+    if (ten === undefined || ten === null) {
+      if (ten === undefined) kdKenhBai(s.link).then(lamLai);
+      return mo("đang hỏi YouTube xem bài này ở kênh nào...");
+    }
+  }
+  return mo("chưa ghi kênh", "Bài đăng trước khi AutoReup ghi lại kênh nên không biết đã lên kênh nào" + (s.link ? ": bấm Mở bài đã đăng để xem" : ""));
+}
+
 // Hỏi danh sách việc đăng của server khi Kho có thành phẩm đăng bằng trình duyệt chưa đủ; trả true nếu còn việc đang chạy (để thăm dò tiếp)
 async function kdSync() {
   const can = lib.items.some((i) => kdQuaTrinhDuyet(i) && ((!isCompleted(i) && i.publish.status !== "published") || kd.theoDoi.has(i.id)));
@@ -10,7 +59,7 @@ async function kdSync() {
   try {
     const res = await fetch("/api/dang");
     const d = await jsonOrEmpty(res);
-    if (res.ok) { kd.viec = d.viec || []; hoi = true; }
+    if (res.ok) { kd.viec = d.viec || []; kd.dich = d.dich || kd.dich; kdDichLuc = Date.now(); hoi = true; }
   } catch { /* server bận: giữ danh sách lần trước */ }
   if (hoi) for (const id of [...kd.theoDoi]) if (!kd.viec.some((v) => v.ma_muc === id && kdDangChay(v))) kd.theoDoi.delete(id);   // việc đăng lại đã xong: thôi theo dõi
   kd.live = lib.items.some((i) => kdStates(i).some((s) => s.live));
@@ -30,7 +79,7 @@ function kdChips(i) {
   box.className = "pub-chips";
   for (const s of kdStates(i)) {
     const c = stateBadge(KD_BADGE[s.state], s.chip);
-    c.title = s.detail;
+    c.title = s.kenh ? `${s.kenh}: ${s.detail}` : s.detail;          // tooltip nói rõ kênh/page nào
     box.appendChild(c);
   }
   return box;
@@ -61,7 +110,8 @@ function kdRenderPanel(i) {
     } else {
       detail.textContent = s.detail || "";
     }
-    li.append(stateBadge(KD_BADGE[s.state], s.chip), detail);
+    const lamLai = () => { if (lp.item && lp.item.id === i.id) kdRenderPanel(lib.items.find((x) => x.id === i.id) || i); };
+    li.append(stateBadge(KD_BADGE[s.state], s.chip), kdTenKenh(s, lamLai), detail);       // nền tảng nào và KÊNH nào, rồi tới link/lý do
     if (s.state === "done" && s.loiLai) {                       // lần "Đăng lại" gần nhất lỗi: bài cũ vẫn còn, nói rõ để người dùng không tưởng đã đăng lại được
       const loi = document.createElement("span");
       loi.className = "ld-loi";

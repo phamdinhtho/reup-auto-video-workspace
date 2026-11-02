@@ -9,7 +9,8 @@ const KD_MOI_GIAY = 20;     // vừa xếp hàng mà việc chưa kịp hiện t
 const KD_BADGE = { done: "done", running: "running", stuck: "paused", error: "error", missing: "paused", check: "paused" };   // khớp .flow-badge[data-state]
 // việc đăng của server (lần hỏi gần nhất), còn việc đang xếp hàng/chạy không, và mã các video vừa bấm "Đăng lại" ở nơi ĐÃ đăng (video đã đăng đủ
 // thì `kdSync` không tự hỏi server, nên phải nhớ để còn thấy tiến độ việc đăng lại)
-const kd = { viec: [], live: false, theoDoi: new Set() };
+// `dich`: danh sách nơi đăng đã lưu (GET /api/dang) để biết TÊN kênh của mỗi bài; `kenhBai[link]`: tên kênh thật của bài YouTube cũ do YouTube trả (xem kdKenhBai).
+const kd = { viec: [], dich: [], live: false, theoDoi: new Set(), kenhBai: {} };
 
 const kdQuaTrinhDuyet = (i) => !!(i && i.publish && i.publish.via === "browser");
 const kdDangChay = (v) => v.trang_thai === "queued" || v.trang_thai === "running";
@@ -32,13 +33,14 @@ function kdNoiDinh(i, nt, dsDich = []) {
 // Trạng thái từng nơi cần đăng của một thành phẩm: [{ nt, ten, state, chip, detail, link, live, viecId, viecTT }].
 // state: done (đã có bài) | running (đang xếp hàng/đăng) | stuck (đang chạy quá lâu) | check (đã bấm Đăng rồi mới lỗi/mất: chưa chắc bài đã lên)
 //        | error (lỗi, chắc chắn chưa có bài) | missing (chưa đăng, không có việc nào chạy). `viecId`/`viecTT`: việc đang chờ/chạy, cho nút Dừng.
-function kdStates(i, viec = kd.viec, now = Date.now() / 1000) {
+// Mỗi nơi còn có `kenhId` (mã nơi đăng đã định, "" nếu chưa ghi: bài đăng trước 02/11/2026) và `kenh` (TÊN kênh/page trong `dsDich`, "" nếu không biết).
+function kdStates(i, viec = kd.viec, now = Date.now() / 1000, dsDich = kd.dich) {
   if (!kdQuaTrinhDuyet(i)) return [];
   const p = i.publish;
   const da = p.dang || {};
   const targets = [...new Set([...(p.targets || []), ...Object.keys(da)])];
   const moi = p.status === "sent" && now - Date.parse(p.sent_at) / 1000 < KD_MOI_GIAY;
-  return targets.map((nt) => {
+  const tinh = (nt) => {
     const ten = KD_TEN[nt] || nt;
     const out = (state, chip, detail, more) => ({ nt, ten, state, chip: chip ? `${ten} · ${chip}` : ten, detail, link: "", live: false, viecId: "", viecTT: "", loiLai: "", ...more });
     const mine = viec.filter((v) => v.ma_muc === i.id && v.nen_tang === nt);
@@ -65,5 +67,10 @@ function kdStates(i, viec = kd.viec, now = Date.now() / 1000) {
     const bo = p.status === "sent" || p.status === "partial";    // dấu còn "đang đăng" mà không có việc nào chạy: việc đã mất (vd. AutoReup khởi động lại)
     if (bam) return out("check", "cần kiểm tra", `AutoReup đã bấm Đăng lên ${ten} nhưng chưa xác nhận được bài đã lên (việc bị dừng giữa chừng).`);
     return out("missing", "chưa đăng", bo ? `Chưa đăng lên ${ten} và không thấy việc nào đang chạy (AutoReup có thể đã khởi động lại giữa chừng).` : `Chưa đăng lên ${ten}.`);
+  };
+  return targets.map((nt) => {
+    const kenhId = kdNoiDinh(i, nt, dsDich) || "";
+    const d = dsDich.find((x) => x.id === kenhId);
+    return { ...tinh(nt), kenhId, kenh: d ? d.ten : "" };
   });
 }

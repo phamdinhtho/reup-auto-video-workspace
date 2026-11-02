@@ -118,6 +118,7 @@ function openPlayer(i) {
   lpVideo.play().catch(() => {});
   loadStages(i);
   kdRenderPanel(i);
+  kdTaiNoiDang().then(() => { if (lp.item && lp.item.id === i.id) kdRenderPanel(lib.items.find((x) => x.id === i.id) || i); });    // có tên kênh/page thì vẽ lại bảng
   updateNav();
 }
 

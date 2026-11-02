@@ -26,7 +26,9 @@ import re
 import subprocess
 import threading
 import time
-from urllib.parse import parse_qs, urlparse
+import urllib.error
+import urllib.request
+from urllib.parse import parse_qs, quote, urlparse
 
 from fastapi import HTTPException
 
@@ -1921,6 +1923,56 @@ def danh_dau_da_dang(ma_muc: str, nen_tang: str, link: str = "") -> dict:
     yc = list(dict.fromkeys([*((cu or {}).get("targets") or []), nen_tang])) if isinstance(cu, dict) and cu.get("via") == "browser" else [nen_tang]
     _ghi_dau(ma_muc, yc, (cu or {}).get("page") or "", nen_tang, link=link)
     return lib.public_item(lib.get_item(ma_muc))["publish"]
+
+
+# Kênh THẬT của một bài YouTube đã đăng, hỏi chính YouTube (oEmbed công khai, chỉ đọc, không cần đăng nhập). Dùng cho bài đăng TRƯỚC khi AutoReup ghi nơi đăng
+# (`publish.muc_tieu`): chỉ có link bài, không biết đã lên kênh nào, mà người dùng cần xem để biết có đăng nhầm kênh không. Mã video lấy từ link bằng mẫu chặt rồi
+# địa chỉ hỏi luôn dựng lại với host cố định, nên link do người dùng/dữ liệu đưa vào không bao giờ làm server gọi tới nơi khác.
+_YT_MA_VIDEO = re.compile(r"^[A-Za-z0-9_-]{11}$")
+_kenh_bai_nho: dict = {}                    # mã video -> (giây lưu, kết quả); bài đã đăng thì kênh không đổi nên nhớ lâu
+KENH_BAI_NHO_GIAY = 24 * 3600
+
+
+def ma_video_youtube(link: str) -> str | None:
+    """Mã video 11 ký tự trong link bài YouTube (youtu.be/ID, /shorts/ID, watch?v=ID, studio.youtube.com/video/ID/...); None nếu không phải."""
+    try:
+        u = urlparse((link or "").strip())
+    except ValueError:
+        return None
+    host = (u.hostname or "").lower()
+    if u.scheme != "https" or host not in ("youtu.be", "youtube.com", "www.youtube.com", "m.youtube.com", "studio.youtube.com"):
+        return None
+    if host == "youtu.be":
+        ma = u.path.strip("/").split("/")[0]
+    else:
+        m = re.match(r"^/(?:shorts|video|embed|live)/([^/?#]+)", u.path)
+        ma = m.group(1) if m else (parse_qs(u.query).get("v") or [""])[0]
+    return ma if _YT_MA_VIDEO.match(ma or "") else None
+
+
+def kenh_cua_bai_youtube(link: str) -> dict:
+    """{ten, url} của kênh đã đăng bài `link`. 400 nếu không phải link bài YouTube, 404 nếu YouTube không cho xem (bài riêng tư, đã xoá, chưa xử lý xong),
+    502 nếu không hỏi được (mạng)."""
+    ma = ma_video_youtube(link)
+    if not ma:
+        raise HTTPException(400, "Không đọc được mã video từ link bài YouTube này.")
+    cu = _kenh_bai_nho.get(ma)
+    if cu and time.time() - cu[0] < KENH_BAI_NHO_GIAY:
+        return dict(cu[1])
+    url = "https://www.youtube.com/oembed?format=json&url=" + quote(f"https://www.youtube.com/watch?v={ma}", safe="")
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 AutoReup"}), timeout=8) as r:
+            d = json.loads(r.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        raise HTTPException(404 if e.code in (400, 401, 403, 404) else 502, "YouTube không cho xem thông tin bài này (bài riêng tư, đã xoá hoặc chưa xử lý xong).")
+    except Exception:
+        raise HTTPException(502, "Không hỏi được YouTube (kiểm tra mạng).")
+    ten = str((d or {}).get("author_name") or "").strip()[:120]
+    kenh = str((d or {}).get("author_url") or "")
+    ket_qua = {"ten": ten, "url": kenh[:200] if kenh.startswith("https://www.youtube.com/") else ""}
+    if ten:
+        _kenh_bai_nho[ma] = (time.time(), ket_qua)
+    return dict(ket_qua)
 
 
 def _can_dang_nhap_http(nen_tang: str) -> None:
