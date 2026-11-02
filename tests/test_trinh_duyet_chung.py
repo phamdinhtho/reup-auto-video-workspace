@@ -53,7 +53,7 @@ class TrinhDuyetChungTest(unittest.TestCase):
         KhachGia.targets_chung = {}
         KhachGia.ds = []
         self.mocks = [
-            mock.patch.dict(os.environ, {"TRINH_DUYET_CHUNG": "1", "TRINH_DUYET_CHUNG_DIR": str(self.ho_so)}),
+            mock.patch.dict(os.environ, {"TRINH_DUYET_CHUNG": "1", "TRINH_DUYET_HIEN": "0", "TRINH_DUYET_CHUNG_DIR": str(self.ho_so)}),
             mock.patch.object(tc.tdb, "_KhachDevTools", KhachGia),
         ]
         for m in self.mocks:
@@ -75,6 +75,32 @@ class TrinhDuyetChungTest(unittest.TestCase):
                 self.assertFalse(tc.bat())
         with mock.patch.dict(os.environ, {"TRINH_DUYET_CHUNG": "0"}):
             self.assertFalse(tc.bat())
+
+    def test_hien_cau_hinh_bang_env_hoac_file(self):
+        with mock.patch.dict(os.environ, {"TRINH_DUYET_HIEN": "", "WEBCHAT_SHOW": "0"}), mock.patch.object(tc, "THU_MUC_DU_LIEU", self.ho_so):
+            self.assertFalse(tc.hien())
+            (self.ho_so / "trinh_duyet.json").write_text(json.dumps({"chung": True, "hien": True}), encoding="utf-8")
+            self.assertTrue(tc.hien())
+            with mock.patch.dict(os.environ, {"TRINH_DUYET_HIEN": "0"}):
+                self.assertFalse(tc.hien())      # biến môi trường thắng file
+        with mock.patch.dict(os.environ, {"TRINH_DUYET_HIEN": "1"}):
+            self.assertTrue(tc.hien())
+
+    def test_che_do_hien_cua_so_van_an_thi_hien_ra_nhung_o_nen_khong_gianh_focus(self):
+        with mock.patch.dict(os.environ, {"TRINH_DUYET_HIEN": "1"}):
+            self.chung.mo_cua_so("about:blank", "900,700", an=True)     # kiểu DeepSeek: vốn ẩn ngoài màn hình
+            self.chung.mo_cua_so("about:blank", "900,700", an=False)    # kiểu đăng bài: vốn hiện
+        tao = [p for m, p in KhachGia.ds if m == "Target.createTarget"]
+        self.assertNotIn("left", tao[0])
+        self.assertTrue(tao[0]["background"])
+        self.assertNotIn("left", tao[1])
+        self.assertNotIn("background", tao[1])      # cửa sổ vốn hiện giữ nguyên cách cũ (ra trước mặt)
+
+    def test_che_do_an_mac_dinh_khong_doi(self):
+        self.chung.mo_cua_so("about:blank", "900,700", an=True)
+        tao = [p for m, p in KhachGia.ds if m == "Target.createTarget"][0]
+        self.assertEqual((tao["left"], tao["top"]), tc.AN_CUA_SO_NEO)
+        self.assertNotIn("background", tao)
 
     def test_doc_cong_dieu_khien_tu_tep_hoi_so(self):
         self.assertEqual(self.chung._url_dieu_khien(), "ws://127.0.0.1:12345/devtools/browser/abc")

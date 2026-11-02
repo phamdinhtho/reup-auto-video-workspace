@@ -16,7 +16,9 @@ không có cổng gỡ lỗi trên cùng hồ sơ (hai tiến trình không dùn
 
 Trình duyệt chung sống sót khi server khởi động lại (là tiến trình độc lập): lần sau tìm `DevToolsActivePort` trong hồ sơ và kết nối
 lại thay vì mở cái mới. Tắt server bình thường thì đóng nó. Mặc định TẮT; bật bằng `data/trinh_duyet.json` ({"chung": true})
-hoặc `TRINH_DUYET_CHUNG=1`. Hồ sơ chung: `data/login/chung/` (`TRINH_DUYET_CHUNG_DIR`)."""
+hoặc `TRINH_DUYET_CHUNG=1`. Thêm `"hien": true` (hoặc `TRINH_DUYET_HIEN=1`) để người dùng THAO TÁC được: cửa sổ chính của trình duyệt hiện
+bình thường trên màn hình (trang bắt đầu của Edge), các cửa sổ tính năng vốn ẩn (DeepSeek...) cũng hiện nhưng mở ở NỀN (`background`) để
+không giành focus lúc người dùng đang gõ; cửa sổ tính năng vốn hiện (đăng bài) giữ nguyên. Hồ sơ chung: `data/login/chung/` (`TRINH_DUYET_CHUNG_DIR`)."""
 
 import atexit
 import json
@@ -55,6 +57,20 @@ def bat() -> bool:
     return isinstance(d, dict) and d.get("chung") is True
 
 
+def hien() -> bool:
+    """Trình duyệt chung hiện trên màn hình để người dùng thao tác được (mặc định ẩn ngoài màn hình)."""
+    v = os.environ.get("TRINH_DUYET_HIEN")
+    if v in ("0", "1"):
+        return v == "1"
+    if os.environ.get("WEBCHAT_SHOW", "0") == "1":
+        return True
+    try:
+        d = json.loads((THU_MUC_DU_LIEU / TEN_FILE_CAU_HINH).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(d, dict) and d.get("hien") is True
+
+
 def ho_so() -> Path:
     return Path(os.environ.get("TRINH_DUYET_CHUNG_DIR") or THU_MUC_DU_LIEU / "login" / "chung")
 
@@ -70,8 +86,8 @@ def _kich_thuoc(size: str) -> tuple:
 class _CdpPhamVi:
     """Giống `_KhachDevTools` nhưng chỉ thao tác trong các cửa sổ do chính nó mở (xem docstring module)."""
 
-    def __init__(self, chung, ket_noi, an: bool):
-        self._chung, self._c, self._an = chung, ket_noi, an
+    def __init__(self, chung, ket_noi, an: bool, nen: bool = False):
+        self._chung, self._c, self._an, self._nen = chung, ket_noi, an, nen
         self._cua_so: list = []
         self._dong = False
         self._khoa = threading.Lock()
@@ -104,6 +120,8 @@ class _CdpPhamVi:
         params = {"url": url or "about:blank", "width": r, "height": c}
         if self._an:
             params.update(left=AN_CUA_SO_NEO[0], top=AN_CUA_SO_NEO[1])
+        if self._nen:
+            params["background"] = True   # cửa sổ hiện nhưng không giành focus (người dùng có thể đang gõ ở cửa sổ khác)
         return self.call("Target.createTarget", params)["targetId"]
 
     def con_song(self) -> bool:
@@ -216,18 +234,19 @@ class TrinhDuyetChung:
             raise LoiTrinhDuyet("Không tìm thấy Edge hoặc Chrome trên máy (đặt CHROME_PATH nếu cài ở chỗ khác).")
         thu_muc = ho_so()
         thu_muc.mkdir(parents=True, exist_ok=True)
-        hien = os.environ.get("WEBCHAT_SHOW", "0") == "1"
-        co = ["--no-first-run", "--no-default-browser-check", "--lang=vi", "--window-size=800,600", "--remote-debugging-port=0",
+        hien_cua_so = hien()
+        co = ["--no-first-run", "--no-default-browser-check", "--lang=vi", f"--window-size={'1280,860' if hien_cua_so else '800,600'}", "--remote-debugging-port=0",
               f"--user-data-dir={thu_muc}", "--mute-audio",
               # cửa sổ ngoài màn hình / bị che không được giảm tốc (nếu không trang không dựng chữ, hẹn giờ chậm)
               "--disable-features=CalculateNativeWinOcclusion", "--disable-backgrounding-occluded-windows",
               "--disable-renderer-backgrounding", "--disable-background-timer-throttling"]
-        if not hien:
+        if not hien_cua_so:
             co.append(f"--window-position={AN_CUA_SO_NEO[0]},{AN_CUA_SO_NEO[1]}")
         loi_cuoi = None
         for lan in range(SO_LAN_MO):
             self._xoa_tep_cong()
-            tien_trinh = subprocess.Popen([exe, *co, "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            # Hiện cho người dùng: không truyền URL để Edge mở trang bắt đầu; ẩn: about:blank ngoài màn hình
+            tien_trinh = subprocess.Popen([exe, *co] + ([] if hien_cua_so else ["about:blank"]), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             try:
                 tdb._doc_cong_dieu_khien(thu_muc, tien_trinh)
                 self._tien_trinh = tien_trinh
@@ -264,7 +283,8 @@ class TrinhDuyetChung:
         with self._khoa:
             self._co_dang_nhap_thuong()
             ket_noi = self._ket_noi()
-        cdp = _CdpPhamVi(self, ket_noi, an)
+        hien_ra = hien()
+        cdp = _CdpPhamVi(self, ket_noi, an and not hien_ra, nen=an and hien_ra)
         try:
             cdp.mo_cua_so_dau(url, size)
         except Exception:
@@ -350,7 +370,7 @@ class TrinhDuyetChung:
             nhat_ky.warning("Chưa mở sẵn được trình duyệt chung: %s", loi)
 
     def trang_thai(self) -> dict:
-        return {"enabled": bat(), "profile": ho_so().name, "running": self._url_dieu_khien() is not None,
+        return {"enabled": bat(), "visible": hien(), "profile": ho_so().name, "running": self._url_dieu_khien() is not None,
                 "windows": len(self._cac_cua_so), "login_window": self._thuong is not None and self._thuong.poll() is None}
 
 
