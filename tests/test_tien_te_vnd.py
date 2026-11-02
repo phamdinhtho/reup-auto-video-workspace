@@ -15,6 +15,23 @@ class QuyTacTest(unittest.TestCase):
         self.assertIn("3,600 VND", s)
         self.assertIn("ăn sạch với 200k", s)                  # ví dụ của người dùng
 
+    def test_amounts_are_rounded_to_whole_numbers_never_decimals(self):
+        s = dich._ai_instruction("vi")
+        self.assertIn("NEVER show a decimal or fraction", s)
+        for sai in ("'1,2 triệu'", "'3.6 triệu'", "'3 triệu 6'", "'55,5k'"):      # các dạng số lẻ bị nêu rõ là SAI
+            self.assertIn(sai, s)
+        # ví dụ trong lời dặn đúng với tỷ giá và đều là số nguyên
+        for tinh, ra in ((55, "200k"), (1, "4k"), (8, "30k"), (200, "720k"), (1000, "4 triệu")):
+            self.assertIn(f"{ra}'", s)
+            vnd = tinh * dich.TY_GIA_TE_VND
+            if ra.endswith("k"):
+                bc = 1000 if vnd < 20000 else 5000
+                self.assertEqual(round(vnd / bc) * bc, int(ra[:-1]) * 1000, f"{tinh} tệ")
+            else:
+                self.assertEqual(round(vnd / 1_000_000), int(ra.split()[0]), f"{tinh} tệ")
+        self.assertEqual(20 * 10_000 * dich.TY_GIA_TE_VND, 720_000_000)         # 20万 = 720 triệu
+        self.assertIn("20万 becomes '720 triệu'", s)
+
     def test_other_languages_are_untouched(self):
         for lang in ("en", "ja", "ko", "zh-CN"):
             self.assertNotIn("Money:", dich._ai_instruction(lang))
