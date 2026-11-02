@@ -39,6 +39,7 @@ class KhoTrenFirebaseMixin:
             fb._cho.clear()
         with fb._khoa_bo_nho:
             fb._bo_nho.clear()
+        fb._da_gui.clear()
 
     def don_kho_firebase(self):
         with fb._dieu_kien:
@@ -50,6 +51,7 @@ class KhoTrenFirebaseMixin:
             p.stop()
         with fb._khoa_bo_nho:
             fb._bo_nho.clear()
+        fb._da_gui.clear()
         self.may_chu.shutdown()
         self.may_chu.server_close()
         self._tmp.cleanup()
@@ -58,11 +60,9 @@ class KhoTrenFirebaseMixin:
         """Chỉ mục như đang nằm trên Firebase (đợi hàng đợi nền gửi xong)."""
         han = time.time() + giay
         while time.time() < han:
-            node = self.may_chu.cay.get("kiem_tra", {}).get("kho_chi_muc")
-            if node:
-                items = json.loads(node["json"])
-                if doi(items):
-                    return items
+            items = self.may_chu.doc_nut("kiem_tra", "kho_chi_muc")
+            if items is not None and doi(items):
+                return items
             time.sleep(0.03)
         return None
 
@@ -105,6 +105,7 @@ class DonHoanThanhTrenFirebaseTest(KhoTrenFirebaseMixin, CleanCompletedTest):
         self.assertIsNotNone(self.chi_muc_tren_mang(lambda it: len(it) == 1))
         with fb._khoa_bo_nho:
             fb._bo_nho.clear()                     # như tiến trình mới: bộ nhớ trống, nạp lại từ Firebase
+        fb._da_gui.clear()
         lib._index_cache = None
         muc = lib.get_item("s1")
         self.assertTrue(muc["archived"] and muc["completed"])

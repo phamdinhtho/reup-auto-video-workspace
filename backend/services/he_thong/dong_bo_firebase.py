@@ -14,11 +14,19 @@ trong RAM). Chưa nạp được từ Firebase (mất mạng) thì đọc/ghi b�
 được chuyển sang `data/backup/truoc-firebase/` lần nạp đầu (cục bộ mới hơn thì đẩy lên trước). Mỗi ngày tự sao lưu toàn bộ về `data/backup/`
 (giữ `SO_BAN_SAO_LUU` bản) và có thể khôi phục (`khoi_phuc`); tắt server thì `xa_het` đẩy nốt hàng đợi. Chỉ giả định MỘT máy ghi (ghi sau thắng).
 
+CẤU TRÚC v2 (chế độ CHÍNH, 3 danh sách có `id`: `profiles`, `workflows`, chỉ mục Kho): MỖI BẢN GHI MỘT NÚT ở `<gốc>/v2/<nút>/items/<id>`
+= {j: chuỗi JSON nguyên văn của bản ghi, q: số thứ tự, vài trường để lọc như s/p/t/x}, kèm `<gốc>/v2/<nút>/info` = {n, ver, updated_at, may}. Vì sao:
+một khối JSON phải gửi lại CẢ danh sách mỗi lần đổi một bản ghi (chỉ mục Kho 269 KB => 666 ms; một bản ghi 1,9 KB => 227 ms, đã đo) và một nút chỉ chứa
+được ~10 MB (khoảng 4.600 video). Ghi chỉ gửi các bản ghi đổi (so với `_da_gui`, bản đã gửi/đã nạp), xoá thì gửi null. Giữ `j` là chuỗi vì Firebase làm rơi
+mảng rỗng và null. `info` ghi SAU CÙNG (lần đầu: sau khi đọc lại và so khớp từng bản ghi), nên ghi dở thì lần nạp sau không thấy `info` và đọc lại nút khối cũ.
+Nút khối cũ `<gốc>/<nút>` GIỮ NGUYÊN làm bản dự phòng (đã cũ dần); chuyển từ khối sang v2 tự làm ở lần nạp đầu. `schedule`, `dich_dang`, `studio` nhỏ nên vẫn là khối.
+
 KHÔNG bao giờ đồng bộ: cookie, khoá API (`translate.json`), phiên AI web, hồ sơ đăng nhập, video, trạng thái chống chặn.
 Mặc định TẮT; bật bằng `data/firebase.json` ({"url": "https://<dự án>-default-rtdb.<vùng>.firebasedatabase.app", "root": "autoreup"})
 hoặc biến `FIREBASE_DB_URL`; `FIREBASE_SYNC=0` tắt hẳn. Chỉ nhận địa chỉ https của Firebase (hoặc http cổng cục bộ cho test)."""
 
 import atexit
+import hashlib
 import json
 import logging
 import os
@@ -67,6 +75,12 @@ MAY = re.sub(r"[^A-Za-z0-9_.-]", "-", socket.gethostname())[:40] or "may"
 _dieu_kien = threading.Condition()
 _cho: dict = {}                    # nút -> {"path": Path, "den": thời điểm gửi, "lan": số lần đã thử lỗi}
 _luong: threading.Thread | None = None
+NUT_DANH_SACH = ("profiles", "workflows", NUT_CHI_MUC)   # danh sách bản ghi có "id": mỗi bản ghi một nút ở chế độ CHÍNH (cấu trúc v2)
+GOC_V2 = "v2"
+TOI_DA_MOI_LAN = 400                                     # số bản ghi tối đa mỗi lệnh PATCH (giữ mỗi lần gửi nhỏ hơn giới hạn của Firebase)
+KHOA_HOP_LE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")       # Firebase cấm . $ # [ ] / trong khoá
+_khoa_gui = threading.Lock()
+_da_gui: dict = {}                                       # nút -> {khoá: (chuỗi JSON, q)}: bản đã gửi / đã nạp, để chỉ gửi phần đổi
 _khoa_bo_nho = threading.RLock()
 _bo_nho: dict = {}                 # CHẾ ĐỘ CHÍNH: nút -> {"van_ban": chuỗi JSON hoặc None (chưa có dữ liệu), "phien_ban": số lần đổi}
 _dang_gui = 0                      # số lần gửi đang chạy dở (luồng nền đã lấy việc ra khỏi hàng nhưng chưa xong)
@@ -171,6 +185,134 @@ def _goi(cau_hinh, phuong_thuc: str, duong: str, du_lieu=None, han: float = None
         raise LoiFirebase("Firebase trả dữ liệu không phải JSON") from None
 
 
+def _json_gon(x) -> str:
+    return json.dumps(x, ensure_ascii=False, separators=(",", ":"))
+
+
+def _truong_chi_muc(nut: str, b) -> dict:
+    """Vài trường scalar tách riêng để lọc trên Firebase (orderByChild + `.indexOn`); dữ liệu thật nằm trong `j`."""
+    if not isinstance(b, dict):
+        return {}
+    if nut == NUT_CHI_MUC:
+        flow = b.get("flow") if isinstance(b.get("flow"), dict) else {}
+        return {"s": str(flow.get("status") or "none")[:12], "p": str(b.get("platform") or "")[:40], "t": str(b.get("added_at") or "")[:25],
+                "x": 1 if (b.get("excluded") or b.get("archived")) else 0, "c": 1 if b.get("completed") else 0, "r": 1 if b.get("product") else 0}
+    if nut == "profiles":
+        return {"p": str(b.get("platform") or "")[:40], "t": str(b.get("added_at") or "")[:25]}
+    return {"t": str(b.get("created_at") or "")[:25]}
+
+
+def _xep_khoa(ds: list) -> list:
+    """[(khoá, bản ghi, chuỗi JSON)] theo thứ tự danh sách. Khoá = `id` nếu hợp lệ và chưa dùng; trùng / thiếu / lạ thì khoá ổn định theo nội dung
+    (`_<sha1>`), nên một bản ghi lỗi `id` không bao giờ làm hỏng danh sách (nội dung vẫn nguyên trong `j`)."""
+    da_dung, ra = set(), []
+    for b in ds:
+        j = _json_gon(b)
+        ma = b.get("id") if isinstance(b, dict) else None
+        khoa = ma if isinstance(ma, str) and KHOA_HOP_LE.fullmatch(ma) and ma not in da_dung else None
+        if khoa is None:
+            goc = "_" + hashlib.sha1(j.encode("utf-8")).hexdigest()[:16]
+            khoa, n = goc, 1
+            while khoa in da_dung:
+                n += 1
+                khoa = f"{goc}-{n}"
+        da_dung.add(khoa)
+        ra.append((khoa, b, j))
+    return ra
+
+
+def _gan_q(khoas: list, snap: dict) -> list:
+    """Số thứ tự `q` cho từng bản ghi, GIỮ NGUYÊN q cũ khi thứ tự không đổi để chỉ bản ghi mới / bị chuyển chỗ phải ghi lại: bản ghi mới thêm cuối
+    nhận q lớn hơn, chèn giữa nhận trung điểm. Hết chỗ (số quá sát nhau) thì đánh số lại toàn bộ."""
+    q_cu = {k: snap[k][1] for k in khoas if k in snap}
+    ra, truoc = [], 0.0
+    for pos, k in enumerate(khoas):
+        q = q_cu.get(k)
+        if q is None or q <= truoc:
+            tiep = next((q_cu[k2] for k2 in khoas[pos + 1:] if k2 in q_cu and q_cu[k2] > truoc), None)
+            q = truoc + 1000.0 if tiep is None else (truoc + tiep) / 2.0
+        ra.append(q)
+        truoc = q
+    if any(b <= a for a, b in zip(ra, ra[1:])):
+        return [(i + 1) * 1000.0 for i in range(len(khoas))]
+    return ra
+
+
+def _doc_v2(cau_hinh, nut: str):
+    """(chuỗi JSON cả danh sách, bản chụp {khoá: (j, q)}, mốc updated_at) từ cấu trúc v2, hoặc None nếu chưa có `info` (chưa chuyển / chuyển dở).
+    Bản ghi hỏng thì ném LoiFirebase, KHÔNG âm thầm bỏ qua (mất dữ liệu)."""
+    d = _goi(cau_hinh, "GET", f"{cau_hinh['root']}/{GOC_V2}/{nut}", han=HAN_CHO_NAP * 3)
+    if not isinstance(d, dict) or not isinstance(d.get("info"), dict):
+        return None
+    cac_muc = d.get("items")
+    if isinstance(cac_muc, list):                      # Firebase trả mảng khi khoá là số liên tiếp
+        cac_muc = {str(i): v for i, v in enumerate(cac_muc) if v is not None}
+    cac_muc = cac_muc if isinstance(cac_muc, dict) else {}
+    cap = []
+    for k, v in cac_muc.items():
+        if not (isinstance(v, dict) and isinstance(v.get("j"), str) and isinstance(v.get("q"), (int, float))):
+            raise LoiFirebase(f"Bản ghi {k} của '{nut}' trên Firebase bị hỏng")
+        try:
+            json.loads(v["j"])
+        except ValueError:
+            raise LoiFirebase(f"Bản ghi {k} của '{nut}' trên Firebase không phải JSON") from None
+        cap.append((float(v["q"]), k, v["j"]))
+    cap.sort(key=lambda t: (t[0], t[1]))
+    if d["info"].get("n") not in (None, len(cap)):
+        nhat_ky.warning("Nút %s: info.n=%s nhưng có %d bản ghi (lần ghi dở?), dùng các bản ghi đang có", nut, d["info"].get("n"), len(cap))
+    return "[" + ",".join(j for _, _, j in cap) + "]", {k: (j, q) for q, k, j in cap}, d["info"].get("updated_at")
+
+
+def _day_len_v2(cau_hinh, nut: str, van_ban: str) -> None:
+    """Gửi danh sách ở cấu trúc v2: chỉ các bản ghi thay đổi (và null cho bản ghi đã xoá). Lần đầu (chưa có bản chụp) gửi hết các bản ghi, đọc lại
+    so khớp RỒI mới ghi `info`; bản chụp chỉ cập nhật khi gửi thành công nên lần thử lại luôn tính lại phần đổi từ bộ nhớ."""
+    ds = json.loads(van_ban)
+    if not isinstance(ds, list):
+        raise LoiFirebase(f"Nút {nut} không phải danh sách")
+    ban = _xep_khoa(ds)
+    with _khoa_gui:
+        snap = _da_gui.get(nut)
+    lan_dau = snap is None
+    snap = snap or {}
+    qs = _gan_q([k for k, _, _ in ban], snap)
+    goc_v2 = f"{GOC_V2}/{nut}"
+    moi, delta = {}, {}
+    for (k, b, j), q in zip(ban, qs):
+        moi[k] = (j, q)
+        cu = snap.get(k)
+        if cu is None or cu[0] != j or cu[1] != q:
+            delta[f"{goc_v2}/items/{k}"] = {"j": j, "q": q, **_truong_chi_muc(nut, b)}
+    for k in snap.keys() - moi.keys():
+        delta[f"{goc_v2}/items/{k}"] = None
+    if not delta and not lan_dau:
+        return                                           # nội dung y hệt bản đã gửi
+    bay_gio = int(time.time() * 1000)
+    kich_thuoc = len(van_ban.encode("utf-8"))
+    info = {"n": len(ban), "ver": 2, "updated_at": bay_gio, "may": MAY}
+    meta = {f"_meta/{nut}": {"updated_at": bay_gio, "may": MAY, "bytes": kich_thuoc}}
+    muc_gui = list(delta.items())
+    cac_lan = [dict(muc_gui[i:i + TOI_DA_MOI_LAN]) for i in range(0, len(muc_gui), TOI_DA_MOI_LAN)]
+    if not lan_dau:
+        # Bản đã có `info`: dồn info + _meta vào lần gửi cuối cho cùng một lệnh nguyên tử
+        if cac_lan:
+            cac_lan[-1].update({f"{goc_v2}/info": info, **meta})
+        else:
+            cac_lan = [{f"{goc_v2}/info": info, **meta}]
+    for phan in cac_lan:
+        _goi(cau_hinh, "PATCH", cau_hinh["root"], phan)
+    if lan_dau:
+        tren_mang = _goi(cau_hinh, "GET", f"{cau_hinh['root']}/{goc_v2}/items", han=HAN_CHO * 3) or {}
+        if isinstance(tren_mang, list):
+            tren_mang = {str(i): v for i, v in enumerate(tren_mang) if v is not None}
+        khong_khop = [k for k, (j, q) in moi.items() if not (isinstance(tren_mang.get(k), dict) and tren_mang[k].get("j") == j and tren_mang[k].get("q") == q)]
+        if khong_khop or set(tren_mang) - set(moi):
+            raise LoiFirebase(f"Đọc lại '{nut}' sau khi chuyển sang cấu trúc v2 không khớp ({len(khong_khop)} bản ghi lệch), chưa ghi info")
+        _goi(cau_hinh, "PATCH", cau_hinh["root"], {f"{goc_v2}/info": info, **meta})
+    with _khoa_gui:
+        _da_gui[nut] = moi
+    _trang_thai.update(lan_cuoi=bay_gio, so_lan_gui=_trang_thai["so_lan_gui"] + 1, loi=None, loi_luc=None)
+
+
 def _day_len(cau_hinh, nut: str, duong_dan) -> None:
     """Gửi một nút. `duong_dan` là None (chế độ CHÍNH) thì lấy bản mới nhất trong bộ nhớ thay vì đọc file."""
     if duong_dan is None:
@@ -179,6 +321,8 @@ def _day_len(cau_hinh, nut: str, duong_dan) -> None:
             van_ban = muc["van_ban"] if muc else None
         if van_ban is None:
             return
+        if nut in NUT_DANH_SACH:
+            return _day_len_v2(cau_hinh, nut, van_ban)
     else:
         try:
             van_ban = duong_dan.read_text(encoding="utf-8")
@@ -344,7 +488,7 @@ def trang_thai() -> dict:
         dang_cho = sorted(_cho)
     return {
         "enabled": True, "primary": cau_hinh["chinh"], "backups": liet_ke_sao_luu() if cau_hinh["chinh"] else [],
-        "host": urlparse(cau_hinh["url"]).hostname, "root": cau_hinh["root"], "may": MAY,
+        "structure_v2": sorted(_da_gui), "host": urlparse(cau_hinh["url"]).hostname, "root": cau_hinh["root"], "may": MAY,
         "pending": dang_cho, "last_push_at": _trang_thai["lan_cuoi"], "pushes": _trang_thai["so_lan_gui"],
         "error": _trang_thai["loi"], "error_at": _trang_thai["loi_luc"], "startup": _trang_thai["keo_ve"],
     }
@@ -375,13 +519,19 @@ def _nap_nut(nut: str, cau_hinh=None) -> None:
         cau_hinh = cau_hinh or _cau_hinh()
         if cau_hinh is None:
             raise HTTPException(503, "Đồng bộ Firebase đang tắt.")
+        snap_v2, van_ban, moc_mang, can_day = None, None, 0, False
         try:
-            tren_mang = _goi(cau_hinh, "GET", f"{cau_hinh['root']}/{nut}", han=HAN_CHO_NAP)
+            v2 = _doc_v2(cau_hinh, nut) if nut in NUT_DANH_SACH else None
+            if v2 is not None:
+                van_ban, snap_v2, moc = v2
+                moc_mang = moc if isinstance(moc, (int, float)) else 0
+            else:
+                tren_mang = _goi(cau_hinh, "GET", f"{cau_hinh['root']}/{nut}", han=HAN_CHO_NAP)
+                van_ban = tren_mang.get("json") if isinstance(tren_mang, dict) and isinstance(tren_mang.get("json"), str) else None
+                moc_mang = tren_mang.get("updated_at") if isinstance(tren_mang, dict) and isinstance(tren_mang.get("updated_at"), (int, float)) else 0
+                can_day = van_ban is not None and nut in NUT_DANH_SACH       # còn ở dạng khối: ghi sang v2 ngay sau khi nạp (khối cũ giữ nguyên)
         except LoiFirebase as loi:
             raise HTTPException(503, f"Chưa nạp được dữ liệu '{nut}' từ Firebase ({loi}). Kiểm tra mạng rồi thử lại.") from None
-        van_ban = tren_mang.get("json") if isinstance(tren_mang, dict) and isinstance(tren_mang.get("json"), str) else None
-        moc_mang = tren_mang.get("updated_at") if isinstance(tren_mang, dict) and isinstance(tren_mang.get("updated_at"), (int, float)) else 0
-        can_day = False
         duong_dan = _duong_dan_cua_nut(nut)
         if duong_dan.is_file():
             van_ban_may, hop_le = None, False
@@ -402,6 +552,11 @@ def _nap_nut(nut: str, cau_hinh=None) -> None:
             except OSError as loi:
                 raise HTTPException(503, f"Không chuyển được file cục bộ cũ {duong_dan.name} vào thư mục sao lưu: {loi}") from None
         _bo_nho[nut] = {"van_ban": van_ban, "phien_ban": 1}
+        with _khoa_gui:
+            if snap_v2 is not None:
+                _da_gui[nut] = snap_v2
+            else:
+                _da_gui.pop(nut, None)
     if can_day:
         _xep_hang(nut, None, tre=0)
 
@@ -497,18 +652,12 @@ def sao_luu(ten_tep: str = None) -> dict:
     cau_hinh = _cau_hinh()
     if cau_hinh is None:
         raise HTTPException(409, "Chưa bật đồng bộ Firebase.")
-    tren_mang = {}
-    try:
-        tren_mang = _goi(cau_hinh, "GET", cau_hinh["root"], han=30) or {}
-    except LoiFirebase as loi:
-        nhat_ky.warning("Sao lưu: không đọc được Firebase (%s), chỉ dùng phần đã nạp trong bộ nhớ", loi)
     nut_du_lieu = {}
     for nut in TAT_CA_NUT:
-        with _khoa_bo_nho:
-            muc = _bo_nho.get(nut)
-            van_ban = muc["van_ban"] if muc else None
-        if van_ban is None and isinstance(tren_mang, dict) and isinstance(tren_mang.get(nut), dict):
-            van_ban = tren_mang[nut].get("json")
+        try:
+            van_ban = doc_chinh(nut)   # đã nạp: bản trong bộ nhớ (mới hơn Firebase khi còn lần ghi chưa gửi); chưa nạp: nạp từ Firebase (hiểu cả cấu trúc v2)
+        except HTTPException:
+            van_ban = None
         if isinstance(van_ban, str):
             try:
                 nut_du_lieu[nut] = json.loads(van_ban)

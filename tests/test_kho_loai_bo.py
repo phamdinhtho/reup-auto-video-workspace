@@ -210,6 +210,7 @@ class fb_bo_nho:
         from backend.services.he_thong import dong_bo_firebase as fb
         with fb._khoa_bo_nho:
             fb._bo_nho.clear()
+        fb._da_gui.clear()
 
     def __exit__(self, *a):
         return False

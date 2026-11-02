@@ -32,6 +32,7 @@ class FirebaseChinhTest(unittest.TestCase):
             fb._cho.clear()
         with fb._khoa_bo_nho:
             fb._bo_nho.clear()
+        fb._da_gui.clear()
 
     def tearDown(self):
         with fb._dieu_kien:
@@ -43,6 +44,7 @@ class FirebaseChinhTest(unittest.TestCase):
         self.may_chu.server_close()
         with fb._khoa_bo_nho:
             fb._bo_nho.clear()
+        fb._da_gui.clear()
 
     def cho(self, dieu_kien, giay=5):
         han = time.time() + giay
@@ -53,8 +55,7 @@ class FirebaseChinhTest(unittest.TestCase):
         return False
 
     def tren_mang(self, nut):
-        node = self.may_chu.cay.get("kiem_tra", {}).get(nut)
-        return json.loads(node["json"]) if node else None
+        return self.may_chu.doc_nut("kiem_tra", nut)
 
     # ------------------------------------------------------------ đọc / ghi
     def test_firebase_trong_thi_doc_ra_none_va_khong_tao_file(self):
@@ -223,13 +224,13 @@ class FirebaseChinhTest(unittest.TestCase):
 
     # ------------------------------------------------------------ sao lưu / khôi phục
     def test_sao_luu_gom_cac_nut_va_uu_tien_ban_trong_bo_nho(self):
-        luu_tru.ghi_json(self.thu_muc / "profiles.json", [{"id": "a"}], "kênh")
+        luu_tru.ghi_json(self.thu_muc / "schedule.json", {"auto": True}, "lịch")
         self._dat_tren_mang("workflows", '[{"id":"w"}]')
-        self.assertTrue(self.cho(lambda: self.tren_mang("profiles") == [{"id": "a"}]))   # đợi lần gửi nền xong rồi mới làm lệch
-        self.may_chu.cay["kiem_tra"]["profiles"]["json"] = '[{"id":"cu"}]'   # Firebase đang lệch so với bộ nhớ
+        self.assertTrue(self.cho(lambda: self.tren_mang("schedule") == {"auto": True}))   # đợi lần gửi nền xong rồi mới làm lệch
+        self.may_chu.cay["kiem_tra"]["schedule"]["json"] = '{"auto": false}'   # Firebase đang lệch so với bộ nhớ
         kq = fb.sao_luu()
         noi_dung = json.loads((self.thu_muc / "backup" / kq["file"]).read_text(encoding="utf-8"))
-        self.assertEqual(noi_dung["nut"]["profiles"], [{"id": "a"}])        # bộ nhớ thắng
+        self.assertEqual(noi_dung["nut"]["schedule"], {"auto": True})       # bộ nhớ thắng
         self.assertEqual(noi_dung["nut"]["workflows"], [{"id": "w"}])       # nút chưa nạp thì lấy từ Firebase
         self.assertEqual(fb.trang_thai()["backups"][0], kq["file"])
 

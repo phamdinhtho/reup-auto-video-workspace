@@ -20,6 +20,7 @@ class FirebaseGia(http.server.ThreadingHTTPServer):
     def __init__(self):
         self.cay: dict = {}
         self.yeu_cau: list = []
+        self.than: list = []               # (phương thức, đường dẫn, nội dung) của mọi lệnh ghi
         self.loi = None   # đặt mã HTTP để mọi lời gọi trả lỗi đó
         super().__init__(("127.0.0.1", 0), self._xu_ly())
 
@@ -53,6 +54,19 @@ class FirebaseGia(http.server.ThreadingHTTPServer):
                 self._tra(200, nut)
 
             def _dat(self, duong, gia_tri):
+                if gia_tri is None:            # như Realtime Database thật: null = xoá nút, nút cha rỗng thì biến mất
+                    cha, nut = [may_chu.cay], may_chu.cay
+                    for p in duong[:-1]:
+                        nut = nut.get(p) if isinstance(nut, dict) else None
+                        if nut is None:
+                            return
+                        cha.append(nut)
+                    if isinstance(nut, dict):
+                        nut.pop(duong[-1], None)
+                    for i in range(len(duong) - 1, 0, -1):
+                        if isinstance(cha[i], dict) and not cha[i]:
+                            cha[i - 1].pop(duong[i - 1], None)
+                    return
                 nut = may_chu.cay
                 for p in duong[:-1]:
                     nut = nut.setdefault(p, {})
@@ -63,6 +77,7 @@ class FirebaseGia(http.server.ThreadingHTTPServer):
                 than = self._than()   # luôn đọc hết body trước khi trả lời, nếu không client bị treo tới hết giờ
                 if may_chu.loi:
                     return self._tra(may_chu.loi, {"error": "gia"})
+                may_chu.than.append(("PUT", self.path, than))
                 self._dat(self._duong(), than)
                 self._tra(200, None)
 
@@ -71,11 +86,22 @@ class FirebaseGia(http.server.ThreadingHTTPServer):
                 than = self._than()
                 if may_chu.loi:
                     return self._tra(may_chu.loi, {"error": "gia"})
+                may_chu.than.append(("PATCH", self.path, than))
                 for khoa, gia_tri in than.items():
                     self._dat(self._duong() + khoa.split("/"), gia_tri)
                 self._tra(200, None)
 
         return XuLy
+
+    def doc_nut(self, goc: str, nut: str):
+        """Nội dung một nút như AutoReup nạp lại: cấu trúc v2 (mỗi bản ghi một nút, sắp theo q) nếu đã có `info`, không thì nút khối cũ."""
+        cay = self.cay.get(goc, {})
+        v2 = (cay.get("v2") or {}).get(nut)
+        if isinstance(v2, dict) and isinstance(v2.get("info"), dict):
+            cac_muc = sorted((v2.get("items") or {}).items(), key=lambda kv: (kv[1]["q"], kv[0]))
+            return [json.loads(v["j"]) for _, v in cac_muc]
+        node = cay.get(nut)
+        return json.loads(node["json"]) if isinstance(node, dict) and "json" in node else None
 
     @property
     def url(self):
