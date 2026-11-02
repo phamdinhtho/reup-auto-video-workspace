@@ -29,7 +29,7 @@ class KhachGia:
         KhachGia.ds.append((method, dict(params or {})))
         if method == "Target.createTarget":
             ma = f"T{len(KhachGia.targets_chung) + 1}"
-            KhachGia.targets_chung[ma] = {"targetId": ma, "type": "page"}
+            KhachGia.targets_chung[ma] = {"targetId": ma, "type": "page", "url": (params or {}).get("url", "about:blank")}
             return {"targetId": ma}
         if method == "Target.getTargets":
             return {"targetInfos": list(KhachGia.targets_chung.values())}
@@ -64,6 +64,11 @@ class TrinhDuyetChungTest(unittest.TestCase):
         for m in self.mocks:
             m.stop()
 
+    def mo(self, url="about:blank", size="900,760", an=False):
+        """Như `chat_web._page` / `_CuaSo`: `_launch` rồi tính năng TỰ gọi createTarget để có tab làm việc. Trả (tiến trình, cdp, targetId)."""
+        p, c = self.chung.mo_cua_so(url, size, an)
+        return p, c, c.call("Target.createTarget", {"url": "about:blank"})["targetId"]
+
     # ---- cấu hình
     def test_tat_mac_dinh_va_bat_bang_env_hoac_file(self):
         with mock.patch.dict(os.environ, {"TRINH_DUYET_CHUNG": ""}):
@@ -88,8 +93,8 @@ class TrinhDuyetChungTest(unittest.TestCase):
 
     def test_che_do_hien_cua_so_van_an_thi_hien_ra_nhung_o_nen_khong_gianh_focus(self):
         with mock.patch.dict(os.environ, {"TRINH_DUYET_HIEN": "1"}):
-            self.chung.mo_cua_so("about:blank", "900,700", an=True)     # kiểu DeepSeek: vốn ẩn ngoài màn hình
-            self.chung.mo_cua_so("about:blank", "900,700", an=False)    # kiểu đăng bài: vốn hiện
+            self.mo("about:blank", "900,700", an=True)     # kiểu DeepSeek: vốn ẩn ngoài màn hình
+            self.mo("about:blank", "900,700", an=False)    # kiểu đăng bài: vốn hiện
         tao = [p for m, p in KhachGia.ds if m == "Target.createTarget"]
         self.assertNotIn("left", tao[0])
         self.assertTrue(tao[0]["background"])
@@ -97,7 +102,7 @@ class TrinhDuyetChungTest(unittest.TestCase):
         self.assertNotIn("background", tao[1])      # cửa sổ vốn hiện giữ nguyên cách cũ (ra trước mặt)
 
     def test_che_do_an_mac_dinh_khong_doi(self):
-        self.chung.mo_cua_so("about:blank", "900,700", an=True)
+        self.mo("about:blank", "900,700", an=True)
         tao = [p for m, p in KhachGia.ds if m == "Target.createTarget"][0]
         self.assertEqual((tao["left"], tao["top"]), tc.AN_CUA_SO_NEO)
         self.assertNotIn("background", tao)
@@ -122,17 +127,33 @@ class TrinhDuyetChungTest(unittest.TestCase):
         self.assertEqual([t["targetId"] for t in c1.call("Target.getTargets")["targetInfos"]], ["T1"])
         self.assertEqual([t["targetId"] for t in c2.call("Target.getTargets")["targetInfos"]], ["T2"])
 
-    def test_tinh_nang_tu_tao_them_tab_cung_thanh_cua_so_moi_cua_no(self):
-        p, c = self.chung.mo_cua_so("about:blank")
+    def test_khong_de_lai_cua_so_trong_about_blank_cua_so_dau_la_chinh_cua_so_tinh_nang_tu_tao(self):
+        p, c = self.chung.mo_cua_so("about:blank", "900,760", an=False)
+        self.assertEqual([m for m, _ in KhachGia.ds if m == "Target.createTarget"], [])      # mở trình duyệt chưa tạo cửa sổ nào
+        self.assertIsNone(p.poll())                                                          # nhưng cũng chưa coi là đã đóng
         ma = c.call("Target.createTarget", {"url": "about:blank"})["targetId"]
-        self.assertEqual({t["targetId"] for t in c.call("Target.getTargets")["targetInfos"]}, {"T1", ma})
+        self.assertEqual(len([m for m, _ in KhachGia.ds if m == "Target.createTarget"]), 1)   # đúng MỘT cửa sổ
+        self.assertEqual(set(KhachGia.targets_chung), {ma})
+        self.assertEqual((KhachGia.ds[-1][1]["width"], KhachGia.ds[-1][1]["height"]), (900, 760))   # cửa sổ đó nhận cỡ đã xin lúc mở
+
+    def test_xem_cua_so_truoc_khi_tu_tao_thi_tao_cua_so_dau_giup(self):
+        p, c = self.chung.mo_cua_so("about:blank")
+        ds = c.call("Target.getTargets")["targetInfos"]       # kiểu _attach_page: lấy tab đầu tiên
+        self.assertEqual(len(ds), 1)
+        self.assertEqual(len(KhachGia.targets_chung), 1)
+
+    def test_tinh_nang_tu_tao_them_tab_cung_thanh_cua_so_moi_cua_no(self):
+        p, c, dau = self.mo()
+        ma = c.call("Target.createTarget", {"url": "about:blank"})["targetId"]
+        self.assertEqual({t["targetId"] for t in c.call("Target.getTargets")["targetInfos"]}, {dau, ma})
+        self.assertNotIn("width", [pr for m, pr in KhachGia.ds if m == "Target.createTarget"][-1])   # cỡ/vị trí chỉ áp cho cửa sổ đầu
         self.assertTrue([pr for m, pr in KhachGia.ds if m == "Target.createTarget"][-1]["newWindow"])
 
     def test_browser_close_chi_dong_cua_so_cua_minh_khong_dong_trinh_duyet(self):
-        p1, c1 = self.chung.mo_cua_so("about:blank")
-        p2, c2 = self.chung.mo_cua_so("about:blank")
+        p1, c1, t1 = self.mo()
+        p2, c2, t2 = self.mo()
         c1.call("Browser.close")     # KhachGia ném AssertionError nếu lệnh này tới trình duyệt thật
-        self.assertEqual(set(KhachGia.targets_chung), {"T2"})
+        self.assertEqual(set(KhachGia.targets_chung), {t2})
         self.assertEqual(p1.poll(), 0)
         self.assertIsNone(p2.poll())
         c1.close()
@@ -148,13 +169,13 @@ class TrinhDuyetChungTest(unittest.TestCase):
         self.assertNotIn("Storage.clearCookies", [m for m, _ in KhachGia.ds])   # lệnh không bao giờ tới trình duyệt
 
     def test_shutdown_cua_chat_web_chay_dung_voi_cua_so_chung(self):
-        p, c = self.chung.mo_cua_so("about:blank")
+        p, c, _ = self.mo()
         chat_web._shutdown(p, c)     # đúng đường mà DeepSeek / đăng bài dùng để dọn
         self.assertEqual(KhachGia.targets_chung, {})
         self.assertEqual(p.poll(), 0)
 
     def test_kill_giong_popen_dong_cua_so_va_wait_tra_ve(self):
-        p, c = self.chung.mo_cua_so("about:blank")
+        p, c, _ = self.mo()
         self.assertIsNone(p.poll())
         with self.assertRaises(subprocess.TimeoutExpired):
             p.wait(timeout=0.2)
@@ -163,12 +184,12 @@ class TrinhDuyetChungTest(unittest.TestCase):
         self.assertEqual(KhachGia.targets_chung, {})
 
     def test_nguoi_dung_dong_tay_cua_so_thi_poll_bao_da_dong(self):
-        p, c = self.chung.mo_cua_so("about:blank")
+        p, c, _ = self.mo()
         KhachGia.targets_chung.clear()   # cửa sổ biến mất khỏi trình duyệt
         self.assertEqual(p.poll(), 0)
 
     def test_dong_tu_luong_khac_dung_ket_noi_moi_khong_dung_ket_noi_dang_cho(self):
-        p, c = self.chung.mo_cua_so("about:blank")
+        p, c, _ = self.mo()
         so_ket_noi_truoc = len([1 for m, _ in KhachGia.ds])
         ket_noi_da_tao = []
         goc = KhachGia.__init__
@@ -215,10 +236,25 @@ class TrinhDuyetChungTest(unittest.TestCase):
 
     def test_trang_thai(self):
         self.assertEqual(self.chung.trang_thai()["enabled"], True)
-        p, c = self.chung.mo_cua_so("about:blank")
-        self.assertEqual(self.chung.trang_thai()["windows"], 1)
+        p, c, _ = self.mo()
+        self.assertEqual(len(self.chung.trang_thai()["windows"]), 1)
         p.kill()
-        self.assertEqual(self.chung.trang_thai()["windows"], 0)
+        self.assertEqual(self.chung.trang_thai()["windows"], [])
+
+    def test_liet_ke_cua_so_chi_tra_ten_mien_va_phan_biet_cua_so_cua_tinh_nang_voi_cua_so_khac(self):
+        KhachGia.targets_chung["NEO"] = {"targetId": "NEO", "type": "page", "url": "edge://newtab/"}                       # cửa sổ chính
+        KhachGia.targets_chung["NGUOI"] = {"targetId": "NGUOI", "type": "page", "url": "https://tu-mo.example/bi-mat?x=1"}  # tab người dùng tự mở
+        KhachGia.targets_chung["SW"] = {"targetId": "SW", "type": "service_worker", "url": "https://sw.example/"}
+        self.chung.mo_cua_so("https://chat.deepseek.com/a/chat/s/ma-cuoc-tro-chuyen-rieng-tu", "900,700", an=True)
+        ds = self.chung.liet_ke_cua_so()
+        self.assertEqual(sorted((c["owner"], c["host"]) for c in ds),
+                         [("autoreup", "chat.deepseek.com"), ("other", "edge://newtab"), ("other", "tu-mo.example")])
+        self.assertNotIn("ma-cuoc-tro-chuyen", repr(ds))     # không lộ đường dẫn
+        self.assertEqual(self.chung.trang_thai()["windows"], ds)
+
+    def test_liet_ke_khi_trinh_duyet_chua_chay_la_rong(self):
+        (self.ho_so / "DevToolsActivePort").unlink()
+        self.assertEqual(self.chung.liet_ke_cua_so(), [])
 
 
 if __name__ == "__main__":

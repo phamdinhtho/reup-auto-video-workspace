@@ -28,6 +28,7 @@ from pathlib import Path
 import subprocess
 import threading
 import time
+from urllib.parse import urlparse
 
 from backend.cau_hinh import THU_MUC_DU_LIEU
 from backend.services.tai_ve import trinh_duyet_bilibili as tdb
@@ -86,8 +87,12 @@ def _kich_thuoc(size: str) -> tuple:
 class _CdpPhamVi:
     """Giống `_KhachDevTools` nhưng chỉ thao tác trong các cửa sổ do chính nó mở (xem docstring module)."""
 
-    def __init__(self, chung, ket_noi, an: bool, nen: bool = False):
+    def __init__(self, chung, ket_noi, an: bool, nen: bool = False, size: str = "900,760"):
         self._chung, self._c, self._an, self._nen = chung, ket_noi, an, nen
+        self._size = _kich_thuoc(size)
+        # Cửa sổ ĐẦU TIÊN do chính lệnh `Target.createTarget` đầu tiên của tính năng tạo (code cũ mở trình duyệt rồi tự tạo tab làm việc;
+        # nếu ta mở sẵn một cửa sổ nữa thì mỗi lần dùng để lại một cửa sổ about:blank trống, nhìn thấy được ở chế độ hiện).
+        self._cho_dau = True
         self._cua_so: list = []
         self._dong = False
         self._khoa = threading.Lock()
@@ -103,11 +108,22 @@ class _CdpPhamVi:
         if method == "Target.createTarget":
             p = dict(params or {})
             p.setdefault("newWindow", True)   # tab mới chen vào cửa sổ của tính năng khác là sai: mỗi tính năng một cửa sổ riêng
+            if self._cho_dau:                 # cửa sổ đầu: áp cỡ / vị trí ẩn / mở ở nền theo cách mở trình duyệt
+                p.setdefault("width", self._size[0])
+                p.setdefault("height", self._size[1])
+                if self._an:
+                    p.setdefault("left", AN_CUA_SO_NEO[0])
+                    p.setdefault("top", AN_CUA_SO_NEO[1])
+                if self._nen:
+                    p.setdefault("background", True)   # cửa sổ hiện nhưng không giành focus (người dùng có thể đang gõ ở cửa sổ khác)
             kq = self._c.call(method, p, session, timeout)
             with self._khoa:
                 self._cua_so.append(kq.get("targetId"))
+                self._cho_dau = False
             return kq
         if method == "Target.getTargets":
+            if self._cho_dau:                 # người gọi đòi xem cửa sổ trước khi tự tạo: tạo cửa sổ đầu cho họ
+                self.mo_cua_so_dau("about:blank")
             kq = self._c.call(method, params, session, timeout)
             with self._khoa:
                 cua_so = set(self._cua_so)
@@ -115,14 +131,8 @@ class _CdpPhamVi:
             return kq
         return self._c.call(method, params, session, timeout)
 
-    def mo_cua_so_dau(self, url: str, size: str) -> str:
-        r, c = _kich_thuoc(size)
-        params = {"url": url or "about:blank", "width": r, "height": c}
-        if self._an:
-            params.update(left=AN_CUA_SO_NEO[0], top=AN_CUA_SO_NEO[1])
-        if self._nen:
-            params["background"] = True   # cửa sổ hiện nhưng không giành focus (người dùng có thể đang gõ ở cửa sổ khác)
-        return self.call("Target.createTarget", params)["targetId"]
+    def mo_cua_so_dau(self, url: str) -> str:
+        return self.call("Target.createTarget", {"url": url or "about:blank"})["targetId"]
 
     def con_song(self) -> bool:
         """Còn ít nhất một cửa sổ của tính năng này (người dùng có thể đã đóng tay, hoặc trình duyệt đã chết)?"""
@@ -130,8 +140,9 @@ class _CdpPhamVi:
             return False
         with self._khoa:
             cua_so = list(self._cua_so)
+            cho_dau = self._cho_dau
         if not cua_so:
-            return False
+            return cho_dau      # chưa tạo cửa sổ nào vì tính năng chưa kịp gọi createTarget: coi là còn sống
         try:
             con = {t.get("targetId") for t in self._c.call("Target.getTargets", timeout=3).get("targetInfos") or []}
         except Exception:
@@ -284,9 +295,10 @@ class TrinhDuyetChung:
             self._co_dang_nhap_thuong()
             ket_noi = self._ket_noi()
         hien_ra = hien()
-        cdp = _CdpPhamVi(self, ket_noi, an and not hien_ra, nen=an and hien_ra)
+        cdp = _CdpPhamVi(self, ket_noi, an and not hien_ra, nen=an and hien_ra, size=size)
         try:
-            cdp.mo_cua_so_dau(url, size)
+            if url and url != "about:blank":   # có địa chỉ thật thì mở ngay; about:blank thì chờ lệnh tạo cửa sổ của chính tính năng
+                cdp.mo_cua_so_dau(url)
         except Exception:
             cdp.close()
             raise
@@ -369,9 +381,41 @@ class TrinhDuyetChung:
         except Exception as loi:   # noqa: BLE001
             nhat_ky.warning("Chưa mở sẵn được trình duyệt chung: %s", loi)
 
+    def liet_ke_cua_so(self) -> list:
+        """Mọi cửa sổ/tab đang mở trong trình duyệt chung: {"owner": "autoreup" (cửa sổ của một tính năng) | "other" (cửa sổ chính, tab người dùng
+        tự mở), "host"}. CHỈ tên miền: không trả URL (đường dẫn chứa mã cuộc trò chuyện...) hay tiêu đề (có thể là tên cuộc trò chuyện)."""
+        url = self._url_dieu_khien()
+        if not url:
+            return []
+        try:
+            tam = tdb._KhachDevTools(url)
+        except Exception:
+            return []
+        try:
+            targets = tam.call("Target.getTargets", timeout=5).get("targetInfos") or []
+        except Exception:
+            return []
+        finally:
+            tam.close()
+        cua_ta = {t for cdp in list(self._cac_cua_so) for t in list(cdp._cua_so)}
+        ra = []
+        for t in targets:
+            if t.get("type") != "page":
+                continue
+            dia_chi = t.get("url") or ""
+            phan = urlparse(dia_chi)
+            if phan.scheme in ("http", "https") and phan.hostname:
+                ten_mien = phan.hostname
+            elif phan.scheme and phan.hostname:
+                ten_mien = f"{phan.scheme}://{phan.hostname}"      # trang nội bộ: edge://newtab
+            else:
+                ten_mien = dia_chi[:30] or "(trống)"                # about:blank...
+            ra.append({"owner": "autoreup" if t.get("targetId") in cua_ta else "other", "host": ten_mien})
+        return ra
+
     def trang_thai(self) -> dict:
         return {"enabled": bat(), "visible": hien(), "profile": ho_so().name, "running": self._url_dieu_khien() is not None,
-                "windows": len(self._cac_cua_so), "login_window": self._thuong is not None and self._thuong.poll() is None}
+                "windows": self.liet_ke_cua_so(), "login_window": self._thuong is not None and self._thuong.poll() is None}
 
 
 chung = TrinhDuyetChung()

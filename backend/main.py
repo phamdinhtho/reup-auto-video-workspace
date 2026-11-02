@@ -12,6 +12,7 @@ from backend.routes.tai_ve.phan_tich import bo_dinh_tuyen as phan_tich_bo_dinh_t
 from backend.routes.he_thong.chu_y import bo_dinh_tuyen as chu_y_bo_dinh_tuyen
 from backend.routes.he_thong.sao_luu import bo_dinh_tuyen as sao_luu_bo_dinh_tuyen
 from backend.routes.he_thong.dong_bo_firebase import bo_dinh_tuyen as dong_bo_firebase_bo_dinh_tuyen
+from backend.routes.he_thong.trinh_duyet import bo_dinh_tuyen as trinh_duyet_bo_dinh_tuyen
 from backend.services.he_thong import dong_bo_firebase, trinh_duyet_chung
 from backend.routes.tai_ve.quan_ly_cookie import bo_dinh_tuyen as quan_ly_cookie_bo_dinh_tuyen
 from backend.routes.tai_ve.kham_pha import bo_dinh_tuyen as kham_pha_bo_dinh_tuyen
@@ -87,6 +88,7 @@ app.include_router(phan_tich_bo_dinh_tuyen)
 app.include_router(chu_y_bo_dinh_tuyen)
 app.include_router(sao_luu_bo_dinh_tuyen)
 app.include_router(dong_bo_firebase_bo_dinh_tuyen)
+app.include_router(trinh_duyet_bo_dinh_tuyen)
 app.include_router(quan_ly_cookie_bo_dinh_tuyen)
 app.include_router(kham_pha_bo_dinh_tuyen)
 app.include_router(tai_qua_may_chu_bo_dinh_tuyen)
