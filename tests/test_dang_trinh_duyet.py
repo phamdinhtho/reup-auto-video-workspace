@@ -3,6 +3,7 @@
 Không mở trình duyệt thật: cửa sổ điều khiển và Kho được giả lập, kiểm tra thứ tự thao tác, dấu đăng và các chốt an toàn."""
 
 import json
+import re
 import tempfile
 import time
 import unittest
@@ -539,6 +540,117 @@ class DoiKenhYoutubeTest(unittest.TestCase):
         with mock.patch.object(dang, "TRANG_TOI_DA", 0.2), self.assertRaises(dang.DangLoi) as cm:
             self.mo(cs, self.dich(1))
         self.assertEqual(str(cm.exception), "hết giờ")
+
+
+class CuaSoTuDoiKenh(CuaSoDoiKenh):
+    """YouTube KHÔNG hiện trang "không có quyền" mà tự mở Studio của kênh ĐANG HOẠT ĐỘNG dù địa chỉ yêu cầu kênh khác (giả thuyết xấu nhất, chưa
+    đo ngoài đời; ngược với ghi chú 28/10/2026): địa chỉ hiện ra mang mã kênh hoạt động và trang tải lên vẫn mở được như bình thường."""
+
+    def di_den(self, url):
+        if url.startswith("https://studio.youtube.com/channel/"):
+            url = re.sub(r"/channel/UC[A-Za-z0-9_-]{22}", f"/channel/{MA_KENH[self.hoat_dong]}", url, count=1)
+        super().di_den(url)
+
+    def _studio_mo_duoc(self):
+        return True
+
+
+class CuaSoKetKenh(CuaSoTuDoiKenh):
+    """Như trên, và bấm chuyển kênh KHÔNG có tác dụng: phiên vẫn ở kênh cũ nên mọi lần mở Studio đều ra kênh sai."""
+
+    def chuot(self, x, y):
+        self.da_bam.append(self.co_quyen[round(x / 100)])
+        self.url = self.next_url
+
+
+class CuaSoDoiTrangGiua(CuaSoGia):
+    """Địa chỉ Studio đúng lúc mở, rồi YouTube đổi sang kênh khác SAU khi tệp video được chọn (đổi kênh giữa chừng)."""
+
+    def __init__(self, ma_luc_mo, ma_sau_khi_chon_tep, **kw):
+        super().__init__(**kw)
+        self.ma_luc_mo, self.ma_sau, self.da_chon_tep = ma_luc_mo, ma_sau_khi_chon_tep, False
+
+    def dat_tep(self, bo_chon, duong_dan, mo_ta):
+        super().dat_tep(bo_chon, duong_dan, mo_ta)
+        self.da_chon_tep = True
+
+    def js(self, bieu_thuc, timeout=20):
+        if bieu_thuc == "location.pathname":
+            return f"/channel/{self.ma_sau if self.da_chon_tep else self.ma_luc_mo}/videos/upload"
+        return super().js(bieu_thuc, timeout)
+
+
+class ChanDangNhamKenhYoutubeTest(unittest.TestCase):
+    """Chốt chặn chống đăng nhầm kênh: Studio mang mã kênh KHÁC kênh đã chọn thì chuyển kênh một lần, vẫn sai thì dừng, không đăng công khai."""
+
+    @staticmethod
+    def dich(i):
+        return {"id": "0123456789ab", "nen_tang": "youtube", "ten": "K", "url": f"https://studio.youtube.com/channel/{MA_KENH[i]}", "ten_kenh": TEN_KENH[i]}
+
+    def mo(self, cs, dich):
+        with mock.patch.object(dang.time, "sleep"):
+            dang._yt_mo_kenh(cs, dich, dich["url"] + "/videos/upload?d=ud", JS_TAI_LEN, "hết giờ")
+
+    def test_studio_tu_mo_kenh_khac_thi_chuyen_kenh_roi_moi_di_tiep(self):
+        cs = CuaSoTuDoiKenh(hoat_dong=1)
+        self.mo(cs, self.dich(0))
+        self.assertEqual((cs.da_bam, cs.hoat_dong), ([0], 0))
+        self.assertIn(MA_KENH[0], cs.url)                                          # kết thúc ở trang tải lên của ĐÚNG kênh đã chọn
+
+    def test_chuyen_roi_van_sai_kenh_thi_dung_va_chi_chuyen_mot_lan(self):
+        cs = CuaSoKetKenh(hoat_dong=1)
+        with self.assertRaises(dang.DangLoi) as cm:
+            self.mo(cs, self.dich(0))
+        loi = str(cm.exception)
+        self.assertIn("không đăng nhầm kênh", loi)
+        self.assertIn(MA_KENH[1], loi)                                            # kênh đang mở
+        self.assertIn(MA_KENH[0], loi)                                            # kênh phải đăng
+        self.assertIn("AI Short Film", loi)
+        self.assertEqual(cs.da_bam, [0])                                          # chuyển đúng MỘT lần, không lặp mãi
+
+    def test_dang_youtube_khong_tai_len_khi_van_sai_kenh(self):
+        cs = CuaSoKetKenh(hoat_dong=1)                                            # không có dat_tep/bam/nhap: cố tải lên sẽ nổ AttributeError
+        with mock.patch.object(dang.time, "sleep"), self.assertRaises(dang.DangLoi) as cm:
+            dang._dang_youtube(cs, self.dich(0), Path("v.mp4"), "T", "M", "PUBLIC", lambda s: None)
+        self.assertIn("không đăng nhầm kênh", str(cm.exception))
+
+    def test_doi_kenh_giua_chung_thi_khong_bam_nut_dang(self):
+        cs = CuaSoDoiTrangGiua(KENH, MA_KENH[1], next_truoc_khi_thay=2)
+        with mock.patch.object(dang.time, "sleep"), self.assertRaises(dang.DangLoi) as cm:
+            dang._dang_youtube(cs, DangYoutubeTest.dich, Path("v.mp4"), "T", "M", "PUBLIC", lambda s: None)
+        self.assertIn("không đăng nhầm kênh", str(cm.exception))
+        self.assertIn(("dat_tep", "v.mp4"), cs.nhat_ky)                           # đã tải lên (chỉ là bản nháp)...
+        self.assertNotIn(("bam", "#done-button"), cs.nhat_ky)                     # ...nhưng KHÔNG bấm Đăng công khai
+
+    def test_chay_thu_cung_bi_chan_khi_sai_kenh(self):
+        cs = CuaSoDoiTrangGiua(KENH, MA_KENH[1], next_truoc_khi_thay=2)
+        with mock.patch.object(dang.time, "sleep"), self.assertRaises(dang.DangLoi) as cm:
+            dang._dang_youtube(cs, DangYoutubeTest.dich, Path("v.mp4"), "T", "M", "PUBLIC", lambda s: None, True)
+        self.assertNotIsInstance(cm.exception, dang.DangChayThu)                  # chạy thử báo sai kênh chứ không báo "đã tới nút Đăng"
+
+    def test_dung_kenh_thi_dang_binh_thuong(self):
+        cs = CuaSoDoiTrangGiua(KENH, KENH, next_truoc_khi_thay=2)                 # địa chỉ luôn là kênh đã chọn
+        with mock.patch.object(dang.time, "sleep"):
+            link = dang._dang_youtube(cs, DangYoutubeTest.dich, Path("v.mp4"), "T", "M", "PUBLIC", lambda s: None)
+        self.assertEqual(link, "https://youtu.be/abc123")
+        self.assertIn(("bam", "#done-button"), cs.nhat_ky)
+
+    def test_khong_co_bang_chung_sai_kenh_thi_khong_chan(self):
+        class Gia:
+            def __init__(self, host, duong):
+                self.host, self.duong = host, duong
+
+            def js(self, bieu_thuc, timeout=20):
+                return {"location.hostname": self.host, "location.pathname": self.duong}.get(bieu_thuc)
+
+        ma = MA_KENH[0]
+        for host, duong in (("studio.youtube.com", "/videos/upload"), ("studio.youtube.com", "/video/abc123/edit"), ("studio.youtube.com", None),
+                            ("studio.youtube.com", True), ("www.youtube.com", f"/channel/{MA_KENH[1]}"), ("accounts.google.com", "/")):
+            with self.subTest(host=host, duong=duong):
+                dang._yt_phai_dung_kenh(Gia(host, duong), self.dich(0), ma)       # không đọc được mã kênh Studio thì cho qua
+        dang._yt_phai_dung_kenh(Gia("studio.youtube.com", f"/channel/{ma}/videos/upload"), self.dich(0), ma)    # đúng kênh
+        with self.assertRaises(dang.DangLoi):
+            dang._yt_phai_dung_kenh(Gia("studio.youtube.com", f"/channel/{MA_KENH[1]}/videos/upload"), self.dich(0), ma)
 
 
 class ThongTinKenhKhacTest(unittest.TestCase):
