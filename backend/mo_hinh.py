@@ -67,6 +67,10 @@ class YeuCauKhoiPhucSaoLuu(BaseModel):
     bundle: dict                           # nội dung file sao lưu; service sao lưu kiểm tra từng phần
 
 
+class YeuCauKhoiPhucFirebase(BaseModel):
+    file: str = Field(pattern=r"^firebase-\d{8}(-\d{6})?\.json$")   # tên bản sao lưu trong data/backup/ (service kiểm lại và không nhận đường dẫn)
+
+
 class LibraryCleanup(BaseModel):
     item_ids: list[str] = Field(min_length=1, max_length=500)
     unposted: bool = False                 # gồm cả video đã có thành phẩm nhưng chưa đăng

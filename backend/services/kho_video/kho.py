@@ -26,7 +26,7 @@ from fastapi import HTTPException
 
 from backend.cau_hinh import THU_MUC_DU_LIEU
 from backend.services.tai_ve.phan_tich_video import MO_TA_TOI_DA
-from backend.services.he_thong.luu_tru import doc_json, ghi_json, tao_ma_moi
+from backend.services.he_thong.luu_tru import chu_ky_file, doc_json, ghi_json, tao_ma_moi
 
 
 LIBRARY_ENABLED = os.environ.get("LIBRARY", "1") != "0"
@@ -111,11 +111,7 @@ def _load_index() -> list:
 
 
 def _index_sig() -> tuple | None:
-    try:
-        st = INDEX_FILE.stat()
-        return st.st_mtime_ns, st.st_size
-    except OSError:
-        return None
+    return chu_ky_file(INDEX_FILE)   # (mtime, size) của file, hoặc (phiên bản, độ dài) khi chỉ mục do Firebase giữ
 
 
 def _snapshot() -> tuple:

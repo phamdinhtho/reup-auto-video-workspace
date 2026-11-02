@@ -1,8 +1,10 @@
 """Ứng dụng FastAPI: gom các router. Chạy local qua backend.dev (thêm phục vụ public/)."""
 from contextlib import asynccontextmanager
+import logging
 import threading
+import time
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.concurrency import run_in_threadpool
 
 from backend.routes.he_thong.tac_vu_nen import bo_dinh_tuyen as tac_vu_nen_bo_dinh_tuyen
@@ -40,19 +42,40 @@ from backend.services.tu_dong_hoa.quy_trinh import start_scheduler as start_work
 from backend.services.ai.don_dep_phien import start_cleanup_scheduler as start_ai_cleaner
 
 
+def _buoc_khoi_dong_kho() -> bool:
+    """Các bước khởi động một lần đụng tới chỉ mục Kho (đều chạy lặp an toàn). False nếu chưa đọc được dữ liệu (503 khi Firebase là nguồn chính
+    mà đang mất mạng): lúc đó app vẫn phải mở được, các bước này thử lại ở luồng nền."""
+    try:
+        doi_ten_nhom_thanh_pham()   # nhóm Kho "ClipNest" đã đổi tên thành "AutoReup": chuyển dữ liệu cũ
+        reconcile_library_flow()    # dấu quy trình của Kho khớp lại với các tác vụ vừa nạp
+    except HTTPException as loi:
+        logging.getLogger("autoreup").warning("Chưa chạy được bước khởi động của Kho (%s), sẽ thử lại sau", loi.detail)
+        return False
+    threading.Thread(target=backfill_sizes, daemon=True).start()   # mục Kho cũ chưa có độ phân giải thật: đọc bằng ffprobe một lần
+    return True
+
+
+def _thu_lai_buoc_khoi_dong_kho() -> None:
+    while True:
+        time.sleep(30)
+        if _buoc_khoi_dong_kho():
+            return
+
+
 @asynccontextmanager
 async def lifespan(_app):
-    await run_in_threadpool(dong_bo_firebase.keo_ve_khi_khoi_dong)   # Firebase có bản mới hơn thì chép về TRƯỚC khi các bộ định giờ đọc file (tắt/mất mạng thì bỏ qua)
-    doi_ten_nhom_thanh_pham()   # nhóm Kho "ClipNest" đã đổi tên thành "AutoReup": chuyển dữ liệu cũ, chạy lặp an toàn
-    reconcile_library_flow()   # dấu quy trình của Kho khớp lại với các tác vụ vừa nạp
-    threading.Thread(target=backfill_sizes, daemon=True).start()   # mục Kho cũ chưa có độ phân giải thật: đọc bằng ffprobe một lần
+    await run_in_threadpool(dong_bo_firebase.khoi_dong)   # nạp dữ liệu nhẹ từ Firebase TRƯỚC khi các bộ định giờ đọc (tắt thì bỏ qua; mất mạng thì đọc/ghi báo 503 chứ không coi là trống)
+    if not _buoc_khoi_dong_kho():   # Firebase (nguồn chính) chưa với tới được: vẫn mở app, thử lại nền thay vì sập
+        threading.Thread(target=_thu_lai_buoc_khoi_dong_kho, name="khoi-dong-kho", daemon=True).start()
     start_scheduler()      # bộ định giờ của tab Lịch: luồng nền chạy cùng server
     start_workflows()      # bộ định giờ của các quy trình theo lịch
     start_login_refresh()  # cookie đăng nhập sắp hết hạn: làm mới êm bằng hồ sơ trình duyệt riêng (LOGIN_AUTO_REFRESH=0 để tắt)
     start_studio_sync()    # tự hỏi Studio các video đã gửi tới đâu và gửi lại mục lỗi (STUDIO_AUTO=0 để tắt)
     start_dang_thuc_day()  # đóng trình duyệt đăng bị sót và đánh dấu việc đăng bị mất khi khởi động lại; quét lại mỗi 5 phút (DANG_THUC_DAY=0 để tắt)
     start_ai_cleaner()     # bộ định giờ tự động dọn session chat cũ của AI lúc 8h sáng hàng ngày
+    dong_bo_firebase.start_sao_luu_hang_ngay()   # chế độ Firebase CHÍNH: mỗi ngày một bản sao lưu về data/backup/ (FIREBASE_BACKUP=0 để tắt)
     yield
+    await run_in_threadpool(dong_bo_firebase.xa_het)   # tắt server: đẩy nốt các thay đổi còn chờ (ở chế độ CHÍNH chúng chỉ còn trong RAM)
 
 
 app = FastAPI(lifespan=lifespan)

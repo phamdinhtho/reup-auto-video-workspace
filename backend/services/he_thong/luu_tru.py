@@ -16,7 +16,15 @@ def tao_ma_moi() -> str:
 
 
 def doc_json(duong_dan: Path, noi_dung: str):
-    """Đọc file JSON; chưa có file thì trả None. File hỏng thì lỗi 500, không ghi đè để người dùng tự kiểm tra."""
+    """Đọc file JSON; chưa có file thì trả None. File hỏng thì lỗi 500, không ghi đè để người dùng tự kiểm tra.
+    File do Firebase giữ (chế độ CHÍNH, xem dong_bo_firebase) thì đọc bản trong bộ nhớ; chưa nạp được thì lỗi 503, không bao giờ trả None."""
+    nut = dong_bo_firebase.nut_chinh(duong_dan)
+    if nut:
+        van_ban = dong_bo_firebase.doc_chinh(nut)
+        try:
+            return None if van_ban is None else json.loads(van_ban)   # mỗi lần một bản mới, như đọc file: người gọi được tự do sửa
+        except ValueError:
+            raise HTTPException(500, f"Không đọc được {noi_dung} (dữ liệu trên Firebase hỏng)") from None
     try:
         return json.loads(duong_dan.read_text(encoding="utf-8"))
     except FileNotFoundError:
@@ -34,7 +42,12 @@ def ghi_rieng_tu(duong_dan: Path, van_ban: str) -> str:
 
 
 def ghi_json(duong_dan: Path, du_lieu, noi_dung: str, vi_tri: str = "thư mục data/") -> None:
-    """Ghi JSON nguyên tử (ghi file tạm rồi đổi tên) để mất điện giữa chừng không làm hỏng file cũ."""
+    """Ghi JSON nguyên tử (ghi file tạm rồi đổi tên) để mất điện giữa chừng không làm hỏng file cũ.
+    File do Firebase giữ (chế độ CHÍNH) thì không ghi file: đổi bản trong bộ nhớ rồi xếp hàng gửi lên Firebase."""
+    nut = dong_bo_firebase.nut_chinh(duong_dan)
+    if nut:
+        dong_bo_firebase.ghi_chinh(nut, json.dumps(du_lieu, ensure_ascii=False, separators=(",", ":")))
+        return
     file_tam = duong_dan.with_name(duong_dan.name + ".tmp")
     try:
         duong_dan.parent.mkdir(parents=True, exist_ok=True)
@@ -43,6 +56,19 @@ def ghi_json(duong_dan: Path, du_lieu, noi_dung: str, vi_tri: str = "thư mục 
     except OSError:
         raise HTTPException(503, f"Không ghi được {noi_dung} (kiểm tra quyền ghi {vi_tri}).")
     dong_bo_firebase.sau_khi_ghi(duong_dan)   # bản sao lên Firebase (mặc định tắt, chỉ file trong danh sách trắng, không bao giờ ném lỗi)
+
+
+def chu_ky_file(duong_dan: Path):
+    """Chữ ký đổi mỗi khi dữ liệu đổi, để làm bộ nhớ đệm: (mtime, size) của file; file do Firebase giữ thì (phiên bản, độ dài) trong bộ nhớ.
+    None nếu chưa có file / chưa nạp."""
+    nut = dong_bo_firebase.nut_chinh(duong_dan)
+    if nut:
+        return dong_bo_firebase.chu_ky_chinh(nut)
+    try:
+        st = duong_dan.stat()
+        return st.st_mtime_ns, st.st_size
+    except OSError:
+        return None
 
 
 # Tên bí danh để tương thích chuyển tiếp
