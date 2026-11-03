@@ -159,13 +159,13 @@ function waEditSchedule(ctx) {
   const hours = document.createElement("select");
   hours.autocomplete = "off";
   hours.setAttribute("aria-label", "Số giờ");
-  for (const n of [1, 2, 3, 6, 12, 24, 48]) {
+  for (const n of [1, 2, 3, 4, 6, 12, 24, 48]) {
     const op = document.createElement("option");
     op.value = String(n);
     op.textContent = `mỗi ${n} giờ`;
     hours.appendChild(op);
   }
-  hours.value = String([1, 2, 3, 6, 12, 24, 48].includes(w.schedule.every_hours) ? w.schedule.every_hours : 6);
+  hours.value = String([1, 2, 3, 4, 6, 12, 24, 48].includes(w.schedule.every_hours) ? w.schedule.every_hours : 6);
   const at = document.createElement("input");
   at.className = "text-input";
   at.type = "time";
