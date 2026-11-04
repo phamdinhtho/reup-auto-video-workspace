@@ -31,7 +31,7 @@ from backend.services.giong_noi import long_tieng, nhan_dien_gioi_tinh
 from backend.services.he_thong import uoc_tinh
 from backend.services.dung_video import quy_trinh_chuan
 from backend.services.tu_dong_hoa import dang_trinh_duyet, gui_studio
-from backend.services.ai import anh_bia_viet, gemini_web
+from backend.services.ai import anh_bia_viet, gemini_web, lam_moi_thumbnail
 from backend.services.giong_noi.long_tieng import DUB_LANGS, _tts_installed, create_dub_job
 from backend.services.he_thong.co_so_tac_vu import THU_MUC_BIEN_TAP, CO_BIEN_TAP, FFMPEG, _cac_tac_vu, _kiem_tra_huy, _tac_vu_moi, _yeu_cau_bien_tap
 from backend.services.kho_video.kenh import PROFILE_LIST_UNSUPPORTED, _load_profiles
@@ -734,48 +734,76 @@ def _rewrite_meta(item: dict, opts: WorkflowOptions, st: dict) -> tuple:
     return new_title, new_desc, tags or None
 
 
-def tao_anh_bia_moi(muc_id: str, ai: bool = False, tieu_de: str | None = None, nguon_id: str | None = None) -> dict:
-    """Tạo ảnh bìa MỚI (khung hình khác ảnh gốc + tên in lên, `anh_bia_moi.tao`) cho mục Kho `muc_id` rồi lưu cạnh file thành `<tên>.vi.jpg`
-    (ô `thumb_vi_rel`, thay ảnh bìa tiếng Việt đang có). Dùng chung cho quy trình (`_make_new_cover`) và nút "Tạo ảnh bìa mới" ở Kho.
+def lay_anh_bia_goc_cua_muc(muc_id: str, nguon_id: str | None = None) -> tuple:
+    """Bước "lấy ảnh bìa gốc của video gốc" cho thành phẩm/mục `muc_id`: (đường dẫn ảnh hoặc None, lý do không dùng được). `nguon_id`: mục video gốc (mặc định:
+    video nguồn của thành phẩm, mục thường thì chính nó). Ảnh khác hướng với video (ảnh ngang của video dọc) thì không dùng làm nền cho AI."""
+    prod = lib.get_item(muc_id)
+    if not prod:
+        return None, "không tìm thấy mục trong Kho"
+    if nguon_id is None and isinstance(prod.get("product"), dict):
+        nguon_id = prod["product"].get("source_id")
+    src = lib.get_item(nguon_id) if nguon_id else prod
+    return lam_moi_thumbnail.lay_anh_bia_goc(src, prod.get("width"), prod.get("height"))
+
+
+def tao_anh_bia_moi(muc_id: str, ai: bool = False, tieu_de: str | None = None, nguon_id: str | None = None, anh_goc: tuple | None = None) -> dict:
+    """Tạo ảnh bìa MỚI cho mục Kho `muc_id` rồi lưu cạnh file thành `<tên>.vi.jpg` (ô `thumb_vi_rel`, thay ảnh bìa tiếng Việt đang có), in tên lên bằng máy
+    (`anh_bia_moi.tao`). Dùng chung cho quy trình (`_make_new_cover`) và nút "Tạo ảnh bìa mới" ở Kho.
     `nguon_id`: mục để lấy ảnh bìa GỐC làm mốc "khác ảnh cũ" (mặc định: video nguồn của thành phẩm, mục thường thì chính nó). `tieu_de` mặc định là tên mục.
-    `ai`: Gemini làm sạch khung hình (bỏ logo, chữ, tên kênh gốc) TRƯỚC khi máy in tên; Gemini chưa bật hoặc lỗi thì làm tại máy và `ghi_chu` nói lý do.
-    Trả {giay, khac, net, dung_luong, ai, ai_loi, ghi_chu}; ném `anh_bia_moi.LoiAnhBia` (hoặc HTTPException của Kho) khi không làm được."""
+    `anh_goc`: kết quả `lay_anh_bia_goc_cua_muc` nếu người gọi đã làm bước đó (để báo tiến độ riêng); không truyền thì tự làm.
+    Mặc định làm tại máy: một khung hình KHÁC ảnh bìa gốc. `ai`: bước LÀM MỚI THUMBNAIL (`lam_moi_thumbnail`): Gemini làm mới ẢNH BÌA GỐC cho khác ảnh gốc và bỏ logo,
+    chữ, tên kênh gốc (không có ảnh bìa gốc dùng được thì làm mới từ khung hình đã chọn); Gemini chưa bật hoặc lỗi thì làm tại máy và `ghi_chu` nói lý do.
+    Trả {giay, khac, net, dung_luong, ai, ai_loi, ghi_chu, ai_nen, ai_khac}; `ai_nen` = "anh_goc" | "khung_hinh" (ảnh AI làm mới từ đâu), `ai_khac` = độ khác ảnh gốc
+    của ảnh AI (trước khi in tên); ném `anh_bia_moi.LoiAnhBia` (hoặc HTTPException của Kho) khi không làm được."""
     prod = lib.get_item(muc_id)
     if not prod:
         raise anh_bia_moi.LoiAnhBia("Không tìm thấy mục trong Kho.")
     if nguon_id is None and isinstance(prod.get("product"), dict):
         nguon_id = prod["product"].get("source_id")
     src = lib.get_item(nguon_id) if nguon_id else prod
-    ai_fn, ghi_chu = None, None
+    goc_ai, _ = anh_goc if anh_goc is not None else lay_anh_bia_goc_cua_muc(muc_id, nguon_id)
+    ai_fn, ghi_chu, kq_ai = None, None, {}
     if ai:                                                       # công tắc "dùng AI": cần Gemini đã đăng nhập và bật ở trang AI dịch
         if gemini_web.enabled():
             def ai_fn(khung: Path, dst: Path) -> None:
-                gemini_web.generate_cover(khung, dst, prompt=anh_bia_moi.PROMPT_AI, key=muc_id)
+                nen = goc_ai or khung                           # ưu tiên làm mới từ ảnh bìa gốc; không dùng được thì từ khung hình đã chọn
+                kq_ai.update(lam_moi_thumbnail.lam_moi(nen, dst, lam_moi_thumbnail.CHE_DO_XOA_CHU, key=muc_id, anh_goc=goc_ai), nen="anh_goc" if goc_ai else "khung_hinh")
         else:
             ghi_chu = "AI chưa bật (Gemini ở trang AI dịch) nên ảnh làm tại máy"
     video = Path(lib.source_path(muc_id)[0])
-    goc = lib._thumb_path(src) if src else None
+    goc = lib._thumb_path(src) if src else None                  # mốc "khác ảnh cũ" khi chọn khung hình (không phụ thuộc hướng ảnh)
     dich = video.with_name(video.stem + ".vi.jpg")
     info = anh_bia_moi.tao(video, prod.get("duration"), tieu_de if tieu_de is not None else (prod.get("title") or ""), goc, dich, ai=ai_fn)
     lib.set_thumb_vi(muc_id, dich.relative_to(lib.LIBRARY_DIR).as_posix())
     if info.get("ai_loi"):
         ghi_chu = f"AI lỗi ({info['ai_loi']}) nên ảnh làm tại máy"
-    return {**info, "ghi_chu": ghi_chu}
+    elif info.get("ai") and kq_ai.get("con_giong"):
+        ghi_chu = f"AI làm mới nhưng ảnh còn giống ảnh gốc (khác {round((kq_ai.get('khac') or 0) * 100)}%)"
+    return {**info, "ghi_chu": ghi_chu, "ai_nen": kq_ai.get("nen"), "ai_khac": kq_ai.get("khac")}
 
 
 def _make_new_cover(product_id: str, source_id: str, title: str, opts: WorkflowOptions, st: dict) -> None:
-    """Ảnh bìa MỚI của thành phẩm (chế độ giữ video gốc): một khung hình khác ảnh bìa gốc của video nguồn, in tên thành phẩm lên
-    (`anh_bia_moi.tao`, làm tại máy). Công tắc `cover_ai`: Gemini làm sạch khung hình (bỏ logo, chữ, tên kênh gốc) TRƯỚC khi máy in tên; Gemini chưa bật
-    hoặc lỗi thì dùng khung gốc, ảnh mới vẫn có và `st["cover_note"]` nói lý do. Lưu cạnh thành phẩm thành `<tên>.vi.jpg` (ô `thumb_vi_rel` của THÀNH PHẨM,
-    nên Kho và Studio dùng chung và bộ đăng lấy từ đó). Ghi `st["cover"]`: done | error (lý do ở `cover_error`, `cover_info` nói khung hình lấy ở giây nào).
+    """Ảnh bìa MỚI của thành phẩm (chế độ giữ video gốc), hai bước ghi riêng vào `st` để giao diện hiện từng bước:
+    1. LẤY ẢNH BÌA GỐC của video nguồn (`st["cover_goc"]`: done | skip, lý do không dùng được ở `cover_goc_note`).
+    2. Làm ảnh bìa mới (`st["cover"]`: running | done | error): mặc định một khung hình khác ảnh bìa gốc + tên thành phẩm máy in lên; công tắc `cover_ai` thì
+       bước LÀM MỚI THUMBNAIL (`lam_moi_thumbnail`): Gemini làm mới ảnh bìa gốc cho KHÁC ảnh gốc và bỏ logo, chữ, tên kênh gốc, rồi máy in tên. Gemini chưa bật hoặc
+       lỗi thì dùng khung hình làm tại máy, ảnh mới vẫn có và `st["cover_note"]` nói lý do. Lưu cạnh thành phẩm thành `<tên>.vi.jpg` (ô `thumb_vi_rel` của THÀNH PHẨM,
+       nên Kho và Studio dùng chung và bộ đăng lấy từ đó); `cover_info` nói ảnh lấy từ đâu và khác ảnh gốc bao nhiêu.
     Lỗi chỉ ghi chú: thành phẩm vẫn được đăng với ảnh bìa mặc định của nền tảng."""
     if not opts.new_cover:
         return
+    goc, ly_do = lay_anh_bia_goc_cua_muc(product_id, source_id)
+    st.update(cover_goc="done" if goc else "skip", cover_goc_note=ly_do)
     st.update(cover="running", stage="Đang tạo ảnh bìa mới" + (" bằng AI (khoảng 1 phút)..." if opts.cover_ai and gemini_web.enabled() else "..."))
     try:
-        info = tao_anh_bia_moi(product_id, ai=opts.cover_ai, tieu_de=title, nguon_id=source_id)
-        st.update(cover="done", cover_info=f"khung hình ở giây {round(info['giay'])}" + (f", khác ảnh gốc {round(info['khac'] * 100)}%" if info.get("khac") is not None else "")
-                  + (", AI làm sạch khung hình" if info.get("ai") else ""))
+        info = tao_anh_bia_moi(product_id, ai=opts.cover_ai, tieu_de=title, nguon_id=source_id, anh_goc=(goc, ly_do))
+        if info.get("ai"):
+            khac = info.get("ai_khac")
+            tu = "ảnh bìa gốc" if info.get("ai_nen") == "anh_goc" else "khung hình của video"
+            mo_ta = f"AI làm mới từ {tu}" + (f", khác ảnh gốc {round(khac * 100)}%" if khac is not None else "")
+        else:
+            mo_ta = f"khung hình ở giây {round(info['giay'])}" + (f", khác ảnh gốc {round(info['khac'] * 100)}%" if info.get("khac") is not None else "")
+        st.update(cover="done", cover_info=mo_ta)
         if info.get("ghi_chu"):
             st["cover_note"] = info["ghi_chu"]
     except Exception as e:

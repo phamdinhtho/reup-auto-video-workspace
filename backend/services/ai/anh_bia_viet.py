@@ -3,7 +3,7 @@
 Phần xử lý ảnh nằm ở chu_anh_bia.py; ở đây nối với Kho (ảnh gốc, chỉ mục) và bộ dịch.
 """
 
-from backend.services.ai import gemini_web
+from backend.services.ai import gemini_web, lam_moi_thumbnail
 from backend.services.kho_video import kho
 from backend.services.ai import chu_anh_bia
 from backend.services.ai.dich import translate_texts
@@ -50,11 +50,12 @@ def kiem_tra_ket_qua(ma_muc: str) -> dict:
 def viet_hoa_muc(ma_muc: str) -> dict:
     """Thay chữ Trung lớn trên ảnh bìa của mục bằng tiếng Việt; ảnh mới `.vi.jpg` nằm cạnh ảnh gốc, không ghi đè.
     Công tắc Gemini (services/ai/gemini_web.py) bật thì Gemini web tự tạo ảnh, lỗi thì báo lỗi chứ KHÔNG tự đổi sang OCR
-    (người dùng chọn như vậy); tắt thì OCR tại máy + Pillow. Trả {phrases, skipped, has_thumb_vi, engine}."""
+    (người dùng chọn như vậy); tắt thì OCR tại máy + Pillow. Lời nhờ Gemini là bước LÀM MỚI THUMBNAIL dùng chung (`lam_moi_thumbnail`, chế độ Việt hoá):
+    chữ Trung thành chữ Việt VÀ ảnh làm mới cho khác ảnh gốc, bỏ logo, tên kênh. Trả {phrases, skipped, has_thumb_vi, engine}."""
     anh_nguon, anh_dich = _duong_dan_anh(ma_muc)
     if gemini_web.enabled():
         try:
-            gemini_web.generate_cover(anh_nguon, anh_dich, key=ma_muc)
+            gemini_web.generate_cover(anh_nguon, anh_dich, prompt=lam_moi_thumbnail.soan_prompt(lam_moi_thumbnail.CHE_DO_VIET_HOA), key=ma_muc)
         except gemini_web.GeminiWebError as loi:
             raise LoiAnhBiaViet(502, str(loi))
         kho.set_thumb_vi(ma_muc, anh_dich.relative_to(kho.LIBRARY_DIR).as_posix())

@@ -13,13 +13,13 @@ function waEditProduct(ctx) {
   const rewriteHint = document.createElement("div");
   rewriteHint.className = "hint";
   rewriteHint.textContent = "Dùng DeepSeek nếu đã bật ở trang AI dịch (không thì dịch thường sang tiếng Việt) và gợi ý kèm hashtag. Viết lỗi thì giữ tên và mô tả gốc. Chỉ đổi chữ, video vẫn là bản gốc.";
-  // Ảnh bìa MỚI (chỉ chế độ giữ video gốc): khung hình khác ảnh gốc + tên in lên, làm tại máy; công tắc AI nhờ Gemini làm sạch khung hình trước.
+  // Ảnh bìa MỚI (chỉ chế độ giữ video gốc): khung hình khác ảnh gốc + tên in lên, làm tại máy; công tắc AI: bước LÀM MỚI THUMBNAIL (Gemini làm mới ảnh bìa gốc cho khác ảnh gốc, bỏ logo, chữ, tên kênh gốc).
   // Bộ đăng đặt ảnh này làm ảnh bìa (options.dang.anh_bia = new_cover): YouTube, TikTok, Facebook Page; Facebook cá nhân chưa tự đặt được
-  const newCover = waToggle("Tạo ảnh bìa mới (khung hình khác ảnh gốc + tên) và đặt làm ảnh bìa khi đăng (YouTube, TikTok, Facebook Page)", !!o.new_cover);
-  const coverAi = waToggle("Dùng AI (Gemini) làm sạch khung hình: bỏ logo, chữ và tên kênh gốc", !!o.cover_ai);
+  const newCover = waToggle("Làm ảnh bìa mới (lấy ảnh bìa gốc, làm mới cho khác ảnh gốc, in tên) và đặt làm ảnh bìa khi đăng (YouTube, TikTok, Facebook Page)", !!o.new_cover);
+  const coverAi = waToggle("Dùng AI (Gemini) làm mới thumbnail: khác ảnh bìa gốc, bỏ logo, chữ và tên kênh gốc", !!o.cover_ai);
   const coverHint = document.createElement("div");
   coverHint.className = "hint";
-  coverHint.textContent = "Mặc định làm tại máy (nhanh, không cần AI). Bật AI thì Gemini làm sạch khung hình trước (khoảng 1 phút mỗi video, cần đăng nhập và bật Gemini ở trang AI dịch), tên vẫn do máy in để đúng dấu tiếng Việt; Gemini chưa bật hoặc lỗi thì dùng ảnh làm tại máy. Facebook cá nhân chưa tự đặt được ảnh bìa (YouTube, TikTok, Facebook Page thì được). Không tạo hay không đặt được ảnh thì bài vẫn đăng.";
+  coverHint.textContent = "Mặc định làm tại máy (nhanh, không cần AI): lấy một khung hình khác ảnh bìa gốc rồi in tên. Bật AI thì Gemini làm mới chính ảnh bìa gốc (đổi khung cắt, góc nhìn, màu sắc, hậu cảnh) để thumbnail khác ảnh gốc nhưng cùng chủ đề, bỏ logo, chữ và tên kênh gốc (khoảng 1 phút mỗi video, cần đăng nhập và bật Gemini ở trang AI dịch), tên vẫn do máy in để đúng dấu tiếng Việt; Gemini chưa bật hoặc lỗi thì dùng ảnh làm tại máy. Facebook cá nhân chưa tự đặt được ảnh bìa (YouTube, TikTok, Facebook Page thì được). Không tạo hay không đặt được ảnh thì bài vẫn đăng.";
   const rewriteBox = document.createElement("div");
   rewriteBox.className = "wfa-sub";
   rewriteBox.append(rewriteMeta.el, rewriteHint, newCover.el, waGate(newCover, coverAi.el), coverHint);

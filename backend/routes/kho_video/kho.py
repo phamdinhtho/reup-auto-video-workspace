@@ -270,7 +270,8 @@ async def api_library_thumb_localize(item_id: str):
 @router.post("/api/library/{item_id}/thumb/new")
 async def api_library_thumb_new(item_id: str, body: LibraryNewCover):
     """Tạo ảnh bìa MỚI bằng tay (cùng bước với quy trình giữ video gốc): một khung hình khác ảnh bìa gốc của video + tên của mục in lên,
-    làm tại máy; `ai` thì Gemini làm sạch khung hình trước. Lưu cạnh video thành `.vi.jpg` (thay ảnh bìa tiếng Việt đang có); bộ đăng dùng ảnh này làm
+    làm tại máy; `ai` thì bước LÀM MỚI THUMBNAIL: Gemini làm mới ảnh bìa gốc cho khác ảnh gốc, bỏ logo, chữ, tên kênh gốc (`nen`: "anh_goc" | "khung_hinh"
+    = ảnh AI làm mới từ đâu). Lưu cạnh video thành `.vi.jpg` (thay ảnh bìa tiếng Việt đang có); bộ đăng dùng ảnh này làm
     thumbnail khi đăng (YouTube, TikTok, Facebook Page)."""
     lib.require_library()
     if not lib.get_item(item_id):
@@ -280,7 +281,9 @@ async def api_library_thumb_new(item_id: str, body: LibraryNewCover):
     except anh_bia_moi.LoiAnhBia as e:
         raise HTTPException(422, str(e))
     quy_trinh.mark_cover(item_id)
-    return {"ok": True, "giay": round(info["giay"]), "khac": info.get("khac"), "ai": bool(info.get("ai")), "note": info.get("ghi_chu") or ""}
+    ai = bool(info.get("ai"))
+    khac = info.get("ai_khac") if ai and info.get("ai_khac") is not None else info.get("khac")        # AI làm mới thì độ khác là của ảnh AI so với ảnh gốc
+    return {"ok": True, "giay": round(info["giay"]), "khac": khac, "ai": ai, "nen": info.get("ai_nen"), "note": info.get("ghi_chu") or ""}
 
 
 @router.post("/api/library/{item_id}/thumb/check")

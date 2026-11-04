@@ -154,15 +154,8 @@ def ve_tieu_de(img, tieu_de: str):
     return img
 
 
-# Lời nhờ Gemini khi bật "dùng AI": chỉ làm sạch và làm nét khung hình, KHÔNG thêm chữ (tên do máy in sau để dấu tiếng Việt luôn đúng; mô hình ảnh hay viết sai dấu)
-PROMPT_AI = (
-    "Edit this image into a clean, eye-catching YouTube thumbnail background. Keep the same people, scene, composition and the exact aspect ratio, "
-    "and slightly boost contrast, color and sharpness. REMOVE every piece of text, subtitle, logo, watermark, channel name, username, platform "
-    "name or icon, filling those areas naturally with the surrounding background so no trace is left. Do not add any new text, logo or watermark. "
-    "Keep the lower fifth of the image uncluttered. Reply with only the edited image."
-)
-
-
+# Lời nhờ Gemini (làm mới thumbnail, không thêm chữ: tên do máy in sau để dấu tiếng Việt luôn đúng) nằm ở `ai/lam_moi_thumbnail.py`, dùng chung cho mọi quy trình;
+# module này không biết gì về AI, chỉ nhận một hàm `ai` từ người gọi.
 def tao(video: Path, thoi_luong: float | None, tieu_de: str, anh_goc: Path | None, dich: Path, ai=None) -> dict:
     """Tạo ảnh bìa mới của `video` vào `dich` (JPEG). `anh_goc` là ảnh bìa cũ để chọn khung KHÁC nó (None thì chỉ chọn khung nét nhất).
     `ai(khung: Path, dst: Path)`: tuỳ chọn, nhờ AI làm sạch khung đã chọn (ghi ảnh ra `dst`) rồi MỚI in tên lên; lỗi thì dùng khung gốc và ghi `ai_loi`

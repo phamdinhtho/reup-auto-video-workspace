@@ -9,7 +9,7 @@ const WD_PREFIX = "Reup trực tiếp · ";                 // tên quy trình =
 const WD_INPUTS_KEY = "clipnest-direct-inputs";
 const WD_POLL_MS = 2000;
 const WD_DANG_MAX_MS = 2 * 60 * 60 * 1000;             // việc đăng chạy nền, mỗi lần một video và vài phút mỗi nơi: quá hạn này thì thôi theo dõi (việc vẫn chạy)
-const WD_STEPS = 6;                                    // lấy video, chọn video, viết lại tên/mô tả, lưu thành phẩm, tạo ảnh bìa mới, đăng
+const WD_STEPS = 7;                                    // lấy video, chọn video, viết lại tên/mô tả, lưu thành phẩm, lấy ảnh bìa gốc, làm mới ảnh bìa, đăng
 const WD_FINAL = ["error", "cancelled", "skipped"];    // trạng thái cuối của video mà không đi tiếp được tới bước sau
 const wdProgress = createProgress($("wd-pbar"));
 
@@ -173,7 +173,7 @@ function wdSyncBar() {
   const k = wdChosen().length;
   const limit = Number($("wd-limit").value) || 0;
   $("wd-bar-note").textContent = !k ? "Chọn ít nhất một nơi đăng để chạy."
-    : `Lấy tối đa ${limit} video mới nhất rồi đăng nguyên bản lên ${k} nơi${$("wd-meta").checked ? ", tên và mô tả được viết lại" : ""}${$("wd-cover").checked ? `, ảnh bìa mới${$("wd-cover-ai").checked ? " (AI)" : ""}` : ""}.`;
+    : `Lấy tối đa ${limit} video mới nhất rồi đăng nguyên bản lên ${k} nơi${$("wd-meta").checked ? ", tên và mô tả được viết lại" : ""}${$("wd-cover").checked ? `, ảnh bìa mới${$("wd-cover-ai").checked ? " (AI làm mới)" : ""}` : ""}.`;
 }
 
 function wdRenderDang(d) {
@@ -220,7 +220,7 @@ const wdRefresh = () => Promise.all([wdLoadChannels(), wdLoadDang(), wdLoadGemin
 // động, Studio, ảnh bìa) một cách tường minh: cập nhật quy trình cũ mà thiếu các khoá này thì server giữ bản cũ (nếu người dùng đã thêm ở tab Lịch).
 async function wdEnsureWorkflow(profile, limit, dich, nhanAi, rewrite, cover, coverAi) {
   const name = (WD_PREFIX + (profile.name || "YouTube")).slice(0, 60);
-  // `new_cover` tạo ảnh bìa mới cạnh thành phẩm (`cover_ai`: Gemini làm sạch khung hình trước); `dang.anh_bia` bảo bộ đăng đặt ảnh đó làm ảnh bìa (YouTube, TikTok, Facebook Page tự đặt được)
+  // `new_cover` tạo ảnh bìa mới cạnh thành phẩm (`cover_ai`: Gemini làm mới ảnh bìa gốc cho khác ảnh gốc); `dang.anh_bia` bảo bộ đăng đặt ảnh đó làm ảnh bìa (YouTube, TikTok, Facebook Page tự đặt được)
   const options = { mode: "original", langs: ["vi"], save_product: true, auto_edit: null, studio: null, thumb_vi: false, rewrite_meta: rewrite, new_cover: cover,
                     cover_ai: cover && coverAi, dang: { dich, nhan_ai: nhanAi, anh_bia: cover } };
   const body = { options, sources: [], limit, crawl: { profiles: [profile.id], limit } };
@@ -249,7 +249,16 @@ function wdSaveRow(st, i) {
   return { ...base, state: "pending", msg: "Chờ tới lượt" };
 }
 
-// Bước 4 (tạo ảnh bìa mới): server ghi `cover` (running | done | error), `cover_info`, `cover_error`. Xong thì hiện ảnh bìa cũ cạnh ảnh mới để thấy rõ khác nhau
+// Bước 4 (lấy ảnh bìa gốc của video gốc): server ghi `cover_goc` (done | skip) và `cover_goc_note` (lý do không dùng được) khi bật ảnh bìa mới. Ảnh bìa gốc là nền để
+// AI làm mới; không dùng được (video chưa có ảnh bìa, ảnh ngang của video dọc) thì AI làm từ khung hình của video
+function wdCoverGocRow(st, i) {
+  const base = { who: wdWho(i), src: wdTitle(st) };
+  if (st.cover_goc === "done") return { ...base, state: "done", msg: "Đã lấy ảnh bìa gốc của video gốc", imgs: [{ src: `/api/library/${encodeURIComponent(st.id)}/thumb`, label: "Ảnh bìa gốc" }] };
+  if (st.cover_goc === "skip") return { ...base, state: "done", msg: `Không dùng được ảnh bìa gốc (${st.cover_goc_note || "không rõ lý do"}): làm từ khung hình của video` };
+  return { ...base, state: "pending", msg: WD_FINAL.includes(st.status) ? "Bỏ qua" : "Chờ lưu xong thành phẩm" };
+}
+
+// Bước 5 (làm mới ảnh bìa): server ghi `cover` (running | done | error), `cover_info`, `cover_error`. Xong thì hiện ảnh bìa cũ cạnh ảnh mới để thấy rõ khác nhau
 function wdCoverRow(st, i) {
   const base = { who: wdWho(i), src: wdTitle(st) };
   if (st.cover === "done") {
@@ -327,16 +336,25 @@ function wdPaint(run, viec) {
   else if (saved + lostSave < n) wdStep(3, "run", `Đã lưu ${saved}/${n}${saving ? ` · ${saving.stage}` : ""}`, pct(saved + lostSave, n));
   else wdStep(3, lostSave ? "error" : "done", lostSave ? `${lostSave}/${n} video không lưu được, xem từng dòng bên dưới` : `Đã lưu ${saved} video`);
   wdRows(3, items.map(wdSaveRow));
-  // 4. Tạo ảnh bìa mới
+  // 4. Lấy ảnh bìa gốc của video gốc
+  const gocDone = items.filter((s) => s.cover_goc === "done").length;
+  const gocSkip = items.filter((s) => s.cover_goc === "skip").length;
+  const gocOpen = items.filter((s) => !s.cover_goc && !WD_FINAL.includes(s.status)).length;
+  if (!wd.cover) wdStep(4, past ? "done" : "pending", past ? "Không bật: dùng ảnh bìa gốc của video" : "");
+  else if (idle) wdStep(4, past ? "done" : "pending", past ? "Không có gì để lấy" : "");
+  else if (gocOpen) wdStep(4, "run", `Đã lấy ${gocDone + gocSkip}/${n}`, pct(gocDone + gocSkip, n));
+  else wdStep(4, "done", `Đã lấy ${gocDone}/${n}${gocSkip ? ` · ${gocSkip} video không có ảnh bìa gốc dùng được (AI làm từ khung hình)` : ""}`);
+  wdRows(4, wd.cover ? items.map(wdCoverGocRow) : []);
+  // 5. Làm mới ảnh bìa (khác ảnh gốc, in tên)
   const coverDone = items.filter((s) => s.cover === "done").length;
   const coverBad = items.filter((s) => s.cover === "error").length;
   const coverOpen = items.filter((s) => s.cover === "running" || (!s.cover && !WD_FINAL.includes(s.status))).length;
-  if (!wd.cover) wdStep(4, past ? "done" : "pending", past ? "Không bật: dùng ảnh bìa gốc của video" : "");
-  else if (idle) wdStep(4, past ? "done" : "pending", past ? "Không có gì để tạo" : "");
-  else if (coverOpen) wdStep(4, "run", `Đã tạo ${coverDone}/${n}`, pct(coverDone + coverBad, n));
-  else wdStep(4, coverBad ? "error" : "done", `Đã tạo ${coverDone}/${n}${coverBad ? ` · lỗi ${coverBad} (dùng ảnh bìa mặc định)` : ""}`);
-  wdRows(4, wd.cover ? items.map(wdCoverRow) : []);
-  // 5. Đăng lên nền tảng
+  if (!wd.cover) wdStep(5, past ? "done" : "pending", past ? "Không bật: dùng ảnh bìa gốc của video" : "");
+  else if (idle) wdStep(5, past ? "done" : "pending", past ? "Không có gì để tạo" : "");
+  else if (coverOpen) wdStep(5, "run", `Đã tạo ${coverDone}/${n}`, pct(coverDone + coverBad, n));
+  else wdStep(5, coverBad ? "error" : "done", `Đã tạo ${coverDone}/${n}${coverBad ? ` · lỗi ${coverBad} (dùng ảnh bìa mặc định)` : ""}`);
+  wdRows(5, wd.cover ? items.map(wdCoverRow) : []);
+  // 6. Đăng lên nền tảng
   const perItem = items.map((st, i) => wdPostRows(st, i, viec));
   const post = perItem.flat();
   const badVideos = items.filter((st, i) => st.status === "error" || st.status === "cancelled" || perItem[i].some((r) => r.state === "error")).length;
@@ -344,10 +362,10 @@ function wdPaint(run, viec) {
   const postDone = post.filter((r) => r.dest && r.state === "done").length;
   const postBad = post.filter((r) => r.state === "error").length;
   const postOpen = post.some((r) => r.open);
-  if (idle) wdStep(5, past ? "done" : "pending", past ? "Không có gì để đăng" : "");
-  else if (postOpen) wdStep(5, "run", `Đã đăng ${postDone}/${total}${postBad ? ` · lỗi ${postBad}` : ""}`, pct(postDone + postBad, total));
-  else wdStep(5, postBad ? "error" : "done", postBad ? `${postDone}/${total} đã đăng, ${postBad} lỗi: xem từng dòng bên dưới` : `Đã đăng ${postDone}/${total}`);
-  wdRows(5, post);
+  if (idle) wdStep(6, past ? "done" : "pending", past ? "Không có gì để đăng" : "");
+  else if (postOpen) wdStep(6, "run", `Đã đăng ${postDone}/${total}${postBad ? ` · lỗi ${postBad}` : ""}`, pct(postDone + postBad, total));
+  else wdStep(6, postBad ? "error" : "done", postBad ? `${postDone}/${total} đã đăng, ${postBad} lỗi: xem từng dòng bên dưới` : `Đã đăng ${postDone}/${total}`);
+  wdRows(6, post);
   const label = !past ? (run.stage || "Đang lấy video mới...") : metaOpen && wd.rewrite ? "Đang viết lại tên và mô tả..." : saved + lostSave < n ? "Đang lưu video gốc..."
     : coverOpen && wd.cover ? "Đang tạo ảnh bìa mới..." : postOpen ? "Đang đăng..." : "Hoàn tất";
   return { finished: !running && !postOpen, bad: badVideos, label };
@@ -415,7 +433,7 @@ async function wdRun(ev) {
   const cover = $("wd-cover").checked;
   const coverAi = cover && $("wd-cover-ai").checked;
   const chosen = dich.map((id) => wd.dich.find((d) => d.id === id)).filter(Boolean);
-  const doi = [rewrite && "tên và mô tả được AI viết lại", cover && `ảnh bìa được thay bằng ảnh mới${coverAi ? " (Gemini làm sạch khung hình)" : ""}`].filter(Boolean);   // phần duy nhất khác bản gốc
+  const doi = [rewrite && "tên và mô tả được AI viết lại", cover && `ảnh bìa được thay bằng ảnh mới${coverAi ? " (Gemini làm mới ảnh bìa gốc)" : ""}`].filter(Boolean);   // phần duy nhất khác bản gốc
   const msg = `Tối đa ${limit} video mới nhất của kênh YouTube «${label}» sẽ được tải về và đăng CÔNG KHAI lên: ${chosen.map(wdLabel).join(", ")}. ${doi.length ? `Video giữ nguyên bản, chỉ khác: ${doi.join("; ")}.` : "Video giữ nguyên bản."} Video đã có trong Kho, đã đăng rồi hoặc chỉ dành cho hội viên trả phí của kênh thì bỏ qua.\nĐăng công khai khó thu hồi, hãy chắc rằng đúng kênh nguồn và đúng nơi đăng.`;
   if (!(await confirmDialog(msg, { title: "Đăng công khai?", ok: "Lấy video và đăng", cancel: "Không đăng lúc này", danger: true }))) return;
   wd.busy = true;

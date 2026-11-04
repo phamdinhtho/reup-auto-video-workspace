@@ -84,7 +84,7 @@ async function ltMake() {
   }
 }
 
-// Ảnh bìa MỚI: khung hình khác ảnh gốc + tên in lên (làm tại máy, tuỳ chọn nhờ Gemini làm sạch khung hình). Cùng bước với quy trình giữ video gốc.
+// Ảnh bìa MỚI: khung hình khác ảnh gốc + tên in lên (làm tại máy, tuỳ chọn nhờ Gemini làm mới ảnh bìa gốc cho khác ảnh gốc). Cùng bước với quy trình giữ video gốc.
 async function ltNew() {
   const i = lt.item;
   if (!i || lt.busy) return;
@@ -94,7 +94,7 @@ async function ltNew() {
   ltRender();
   setBtnText(btn, "Đang tạo ảnh bìa mới...");
   $("lt-list").textContent = "";
-  $("lt-note").textContent = ai ? "Đang chọn khung hình rồi nhờ Gemini làm sạch (khoảng 20 đến 60 giây)..." : "Đang chọn khung hình và in tên (vài giây)...";
+  $("lt-note").textContent = ai ? "Đang nhờ Gemini làm mới ảnh bìa gốc (khoảng 20 đến 60 giây)..." : "Đang chọn khung hình và in tên (vài giây)...";
   try {
     const res = await fetch(`/api/library/${encodeURIComponent(i.id)}/thumb/new`, {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ai }),
@@ -102,9 +102,8 @@ async function ltNew() {
     const d = await jsonOrEmpty(res);
     if (!res.ok) throw new Error(typeof d.detail === "string" ? d.detail : "Không tạo được ảnh bìa mới");
     i.has_thumb_vi = true;
-    $("lt-note").textContent = `Đã tạo ảnh bìa mới: khung hình ở giây ${d.giay}` +
-      (typeof d.khac === "number" ? `, khác ảnh gốc ${Math.round(d.khac * 100)}%` : "") +
-      (d.ai ? ", Gemini đã làm sạch khung hình" : "") + "." + (d.note ? ` Lưu ý: ${d.note}.` : "") + " Xem lại rồi tải về.";
+    $("lt-note").textContent = `Đã tạo ảnh bìa mới: ${d.ai ? `Gemini đã làm mới từ ${d.nen === "anh_goc" ? "ảnh bìa gốc" : "khung hình của video"}` : `khung hình ở giây ${d.giay}`}` +
+      (typeof d.khac === "number" ? `, khác ảnh gốc ${Math.round(d.khac * 100)}%` : "") + "." + (d.note ? ` Lưu ý: ${d.note}.` : "") + " Xem lại rồi tải về.";
     loadLibrary();
   } catch (e) {
     $("lt-note").textContent = e.message;

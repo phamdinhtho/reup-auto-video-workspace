@@ -82,34 +82,69 @@ class TaoAnhBiaMoiTest(unittest.TestCase):
             quy_trinh._make_new_cover("p1", "s1", "Tên", _opts(), st)
         self.assertEqual(st["cover_info"], "khung hình ở giây 5")
 
-    def _chay_ai(self, bat_gemini: bool, ket_qua: dict):
+    def _chay_ai(self, bat_gemini: bool, ket_qua: dict, goi_ai: bool = False):
+        """Chạy `_make_new_cover` với `cover_ai`. `goi_ai`: hàm `anh_bia_moi.tao` giả gọi luôn hàm AI được truyền vào (như `tao` thật khi đã chọn xong khung hình)."""
         st = {}
-        with mock.patch.object(quy_trinh.gemini_web, "enabled", return_value=bat_gemini), \
-                mock.patch.object(quy_trinh.anh_bia_moi, "tao", return_value=ket_qua) as tao:
-            quy_trinh._make_new_cover("p1", "s1", "Tên mới", _opts(cover_ai=True), st)
-        return st, tao
 
-    def test_ai_on_and_gemini_ready_passes_a_callable_that_calls_gemini(self):
-        st, tao = self._chay_ai(True, {"giay": 12.0, "khac": 0.3, "ai": True, "ai_loi": None})
-        ai = tao.call_args.kwargs["ai"]
-        self.assertTrue(callable(ai))
-        with mock.patch.object(quy_trinh.gemini_web, "generate_cover") as gen:
-            ai(Path("khung.jpg"), Path("ra.jpg"))
-        gen.assert_called_once_with(Path("khung.jpg"), Path("ra.jpg"), prompt=quy_trinh.anh_bia_moi.PROMPT_AI, key="p1")   # key = mã thành phẩm: lấy lại được ảnh khi Gemini treo
-        self.assertIn("AI làm sạch khung hình", st["cover_info"])
+        def tao_gia(*a, **kw):
+            if goi_ai and kw.get("ai"):
+                kw["ai"](Path("khung.jpg"), Path("ra.jpg"))
+            return ket_qua
+        with mock.patch.object(quy_trinh.gemini_web, "enabled", return_value=bat_gemini), \
+                mock.patch.object(quy_trinh.gemini_web, "generate_cover") as gen, \
+                mock.patch.object(quy_trinh.anh_bia_moi, "tao", side_effect=tao_gia) as tao:
+            quy_trinh._make_new_cover("p1", "s1", "Tên mới", _opts(cover_ai=True), st)
+        return st, tao, gen
+
+    def test_ai_on_and_gemini_ready_refreshes_the_ORIGINAL_cover_with_the_shared_prompt(self):
+        st, tao, gen = self._chay_ai(True, {"giay": 12.0, "khac": 0.3, "ai": True, "ai_loi": None}, goi_ai=True)
+        self.assertTrue(callable(tao.call_args.kwargs["ai"]))
+        # nền của AI là ảnh bìa GỐC của video gốc (không phải khung hình), lời nhờ là lời làm mới dùng chung, key = mã thành phẩm (lấy lại được ảnh khi Gemini treo)
+        gen.assert_called_once_with(self.goc, Path("ra.jpg"), prompt=quy_trinh.lam_moi_thumbnail.soan_prompt(quy_trinh.lam_moi_thumbnail.CHE_DO_XOA_CHU), key="p1")
+        self.assertEqual(st["cover_goc"], "done")
+        self.assertIn("AI làm mới từ ảnh bìa gốc", st["cover_info"])
         self.assertNotIn("cover_note", st)
 
+    def test_ai_falls_back_to_the_chosen_frame_when_there_is_no_original_cover(self):
+        with mock.patch.object(quy_trinh.lib, "_thumb_path", return_value=None):
+            st, _, gen = self._chay_ai(True, {"giay": 12.0, "khac": None, "ai": True, "ai_loi": None}, goi_ai=True)
+        self.assertEqual(gen.call_args.args[0], Path("khung.jpg"))                           # khung hình đã chọn
+        self.assertEqual(st["cover_goc"], "skip")
+        self.assertIn("chưa có ảnh bìa", st["cover_goc_note"])
+        self.assertIn("AI làm mới từ khung hình của video", st["cover_info"])
+
     def test_ai_on_but_gemini_not_enabled_falls_back_with_a_note(self):
-        st, tao = self._chay_ai(False, {"giay": 12.0, "khac": 0.3, "ai": False, "ai_loi": None})
+        st, tao, gen = self._chay_ai(False, {"giay": 12.0, "khac": 0.3, "ai": False, "ai_loi": None})
         self.assertIsNone(tao.call_args.kwargs["ai"])                                       # không gọi Gemini khi chưa bật/đăng nhập
+        gen.assert_not_called()
         self.assertEqual(st["cover"], "done")
         self.assertIn("AI chưa bật", st["cover_note"])
 
     def test_ai_error_is_reported_but_the_cover_still_exists(self):
-        st, _ = self._chay_ai(True, {"giay": 12.0, "khac": 0.3, "ai": False, "ai_loi": "treo ở Creating your image"})
+        st, _, _ = self._chay_ai(True, {"giay": 12.0, "khac": 0.3, "ai": False, "ai_loi": "treo ở Creating your image"})
         self.assertEqual(st["cover"], "done")
         self.assertIn("treo ở Creating your image", st["cover_note"])
-        self.assertNotIn("AI làm sạch", st["cover_info"])
+        self.assertNotIn("AI làm mới", st["cover_info"])
+
+    def test_ai_result_still_too_similar_to_the_original_is_flagged(self):
+        with mock.patch.object(quy_trinh.lam_moi_thumbnail, "do_khac_anh", return_value=0.02):
+            st, _, _ = self._chay_ai(True, {"giay": 12.0, "khac": 0.3, "ai": True, "ai_loi": None}, goi_ai=True)
+        self.assertEqual(st["cover"], "done")
+        self.assertIn("còn giống ảnh gốc", st["cover_note"])
+        self.assertIn("khác ảnh gốc 2%", st["cover_info"])
+
+    def test_cover_goc_step_is_recorded_even_without_ai(self):
+        st = {}
+        with mock.patch.object(quy_trinh.anh_bia_moi, "tao", return_value={"giay": 5.0, "khac": 0.2}):
+            quy_trinh._make_new_cover("p1", "s1", "Tên", _opts(), st)
+        self.assertEqual((st["cover_goc"], st["cover_goc_note"]), ("done", ""))
+
+    def test_no_original_cover_is_a_skip_not_an_error(self):
+        st = {}
+        with mock.patch.object(quy_trinh.lib, "_thumb_path", return_value=None), \
+                mock.patch.object(quy_trinh.anh_bia_moi, "tao", return_value={"giay": 5.0, "khac": None}):
+            quy_trinh._make_new_cover("p1", "s1", "Tên", _opts(), st)
+        self.assertEqual((st["cover_goc"], st["cover"]), ("skip", "done"))
 
     def test_ai_off_never_touches_gemini(self):
         st = {}
@@ -196,7 +231,31 @@ class AnhBiaMoiThuCongTest(unittest.TestCase):
             _, tao = self._tao("m1", ai=True)
         with mock.patch.object(quy_trinh.gemini_web, "generate_cover") as gen:
             tao.call_args.kwargs["ai"](Path("khung.jpg"), Path("ra.jpg"))
-        gen.assert_called_once_with(Path("khung.jpg"), Path("ra.jpg"), prompt=quy_trinh.anh_bia_moi.PROMPT_AI, key="m1")
+        # nền là ảnh bìa gốc của chính mục (m1.jpg), không phải khung hình; lời nhờ là lời làm mới dùng chung
+        gen.assert_called_once_with(self.root / "m1.jpg", Path("ra.jpg"), prompt=quy_trinh.lam_moi_thumbnail.soan_prompt(), key="m1")
+
+    def test_ai_on_a_product_refreshes_the_source_videos_cover(self):
+        with mock.patch.object(quy_trinh.gemini_web, "enabled", return_value=True):
+            _, tao = self._tao("p1", ai=True)
+        with mock.patch.object(quy_trinh.gemini_web, "generate_cover") as gen:
+            tao.call_args.kwargs["ai"](Path("khung.jpg"), Path("ra.jpg"))
+        self.assertEqual(gen.call_args.args[0], self.root / "s1.jpg")                       # ảnh bìa gốc của video NGUỒN, không phải của thành phẩm
+
+    def test_no_original_cover_means_ai_starts_from_the_frame(self):
+        self.thumb_path.side_effect = lambda item: None
+        with mock.patch.object(quy_trinh.gemini_web, "enabled", return_value=True):
+            _, tao = self._tao("m1", ai=True)
+        with mock.patch.object(quy_trinh.gemini_web, "generate_cover") as gen:
+            tao.call_args.kwargs["ai"](Path("khung.jpg"), Path("ra.jpg"))
+        self.assertEqual(gen.call_args.args[0], Path("khung.jpg"))
+
+    def test_precomputed_original_cover_is_not_looked_up_again(self):
+        self.thumb_path.reset_mock()
+        with mock.patch.object(quy_trinh.gemini_web, "enabled", return_value=True):
+            _, tao = self._tao("m1", ai=True, anh_goc=(Path("da-co.jpg"), ""))
+        with mock.patch.object(quy_trinh.gemini_web, "generate_cover") as gen:
+            tao.call_args.kwargs["ai"](Path("khung.jpg"), Path("ra.jpg"))
+        self.assertEqual(gen.call_args.args[0], Path("da-co.jpg"))
 
     def _goi_route(self, ten_muc="m1", ai=False):
         import asyncio
@@ -211,7 +270,14 @@ class AnhBiaMoiThuCongTest(unittest.TestCase):
             out = self._goi_route(ai=True)
         tao.assert_called_once_with("m1", True)
         mark.assert_called_once_with("m1")
-        self.assertEqual(out, {"ok": True, "giay": 31, "khac": 0.42, "ai": True, "note": ""})
+        self.assertEqual(out, {"ok": True, "giay": 31, "khac": 0.42, "ai": True, "nen": None, "note": ""})
+
+    def test_route_reports_the_ai_refresh_source_and_its_difference_from_the_original(self):
+        info = {"giay": 31.4, "khac": 0.42, "ai": True, "ai_loi": None, "ghi_chu": None, "ai_nen": "anh_goc", "ai_khac": 0.31}
+        with mock.patch.object(quy_trinh.lib, "require_library"), mock.patch.object(quy_trinh, "tao_anh_bia_moi", return_value=info), \
+                mock.patch.object(quy_trinh, "mark_cover"):
+            out = self._goi_route(ai=True)
+        self.assertEqual((out["nen"], out["khac"]), ("anh_goc", 0.31))                       # độ khác của ảnh AI so với ảnh gốc, không phải của khung hình
 
     def test_route_maps_cover_error_to_422_and_unknown_item_to_404(self):
         with mock.patch.object(quy_trinh.lib, "require_library"), mock.patch.object(quy_trinh, "mark_cover") as mark:
