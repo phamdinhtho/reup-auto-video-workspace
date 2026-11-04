@@ -41,6 +41,51 @@ class ComposeTest(unittest.TestCase):
         for needle in ("标题", "说明", "大家好", "AT MOST 100 characters", "vlog", "giọng vui", "hashtags"):
             self.assertIn(needle, prompt)
 
+    def test_title_prompt_asks_for_the_audio_story_style_with_guard_rails(self):
+        """Người dùng chốt 04/11/2026: văn phong tiêu đề truyện audio áp dụng cho MỌI video (không phụ thuộc thể loại đã chọn)."""
+        with mock.patch.object(dich.chat_web, "enabled", return_value=True), \
+             mock.patch.object(dich.chat_web, "ask", return_value='["Tên mới", "Mô tả."]') as ask:
+            dich.compose_meta("标题", "说明", ["c"])                    # không truyền genre/note
+        p = ask.call_args.args[0]
+        for needle in ("Chinese audio-story channels", "tiên hiệp", "xuyên không", "trọng sinh", "nghịch tập", "sảng văn", "thăng cấp", "vả mặt",
+                       "do NOT copy the original title", "ONLY when that content is really in the input", "never invent plot",
+                       "40 to 70 characters", "printed on the thumbnail", "no emoji"):
+            self.assertIn(needle, p)
+
+    def test_a_title_still_equal_to_the_original_is_asked_again_once(self):
+        goc = "Bữa tối nhà tôi"
+        with mock.patch.object(dich.chat_web, "enabled", return_value=True), \
+             mock.patch.object(dich.chat_web, "ask", side_effect=['["Bữa tối nhà tôi!", "Mô tả."]', '["Cả nhà sum vầy bên mâm cơm", "Mô tả 2."]']) as ask:
+            title, desc, _ = dich.compose_meta(goc, "", ["c"])
+        self.assertEqual(ask.call_count, 2)
+        self.assertIn("too close to the original title", ask.call_args_list[1].args[0])
+        self.assertEqual((title, desc), ("Cả nhà sum vầy bên mâm cơm", "Mô tả 2."))
+
+    def test_asking_again_happens_only_once_and_failure_keeps_the_first_answer(self):
+        goc = "Bữa tối nhà tôi"
+        with mock.patch.object(dich.chat_web, "enabled", return_value=True), \
+             mock.patch.object(dich.chat_web, "ask", side_effect=['["Bữa tối nhà tôi", "Mô tả."]', '["Bữa tối nhà tôi", "Mô tả 2."]']) as ask:
+            title, desc, _ = dich.compose_meta(goc, "", ["c"])
+        self.assertEqual(ask.call_count, 2)                      # không lặp vô hạn
+        self.assertEqual((title, desc), ("Bữa tối nhà tôi", "Mô tả."))        # vẫn giống: giữ bản đầu
+        with mock.patch.object(dich.chat_web, "enabled", return_value=True), \
+             mock.patch.object(dich.chat_web, "ask", side_effect=['["Bữa tối nhà tôi", "Mô tả."]', dich.chat_web.WebChatError("lỗi")]):
+            self.assertEqual(dich.compose_meta(goc, "", ["c"])[0], "Bữa tối nhà tôi")      # hỏi lại lỗi: không làm hỏng kết quả đã có
+
+    def test_a_different_title_is_not_asked_again(self):
+        with mock.patch.object(dich.chat_web, "enabled", return_value=True), \
+             mock.patch.object(dich.chat_web, "ask", return_value='["Xuyên không thành chủ quán", "Mô tả."]') as ask:
+            dich.compose_meta("标题", "", ["c"])
+            dich.compose_meta("Bữa tối nhà tôi", "", ["c"])
+        self.assertEqual(ask.call_count, 2)                      # mỗi lần gọi đúng một lượt
+
+    def test_similarity_helper(self):
+        self.assertTrue(dich.giong_ten_goc("Bữa tối nhà tôi!", "bữa tối nhà tôi"))
+        self.assertFalse(dich.giong_ten_goc("Trọng sinh về năm 1990", "Bữa tối nhà tôi"))
+        self.assertFalse(dich.giong_ten_goc("Tên mới", ""))                  # không có tên gốc thì không có gì để so
+        self.assertFalse(dich.giong_ten_goc("", "Tên gốc"))
+        self.assertFalse(dich.giong_ten_goc("Tên Việt", "标题"))               # gốc tiếng Trung luôn khác
+
     def test_hashtags_come_back_in_the_same_answer_and_are_cleaned(self):
         answer = '["Tên", "Mô tả.", ["#Pokemon", "char mander", "pokemon", "123", "cơm_hộp!", "", "#xuhuong"]]'
         with mock.patch.object(dich.chat_web, "enabled", return_value=True), \

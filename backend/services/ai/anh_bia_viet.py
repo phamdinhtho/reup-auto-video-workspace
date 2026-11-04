@@ -47,17 +47,17 @@ def kiem_tra_ket_qua(ma_muc: str) -> dict:
     return {"found": True, "phrases": [], "skipped": 0, "has_thumb_vi": True, "engine": "gemini"}
 
 
-def viet_hoa_muc(ma_muc: str) -> dict:
+def viet_hoa_muc(ma_muc: str, tieu_de: str | None = None) -> dict:
     """Thay chữ Trung lớn trên ảnh bìa của mục bằng tiếng Việt; ảnh mới `.vi.jpg` nằm cạnh ảnh gốc, không ghi đè.
     Công tắc Gemini (services/ai/gemini_web.py) bật thì Gemini web tự tạo ảnh, lỗi thì báo lỗi chứ KHÔNG tự đổi sang OCR
     (người dùng chọn như vậy); tắt thì OCR tại máy + Pillow. Lời nhờ Gemini là bước LÀM MỚI THUMBNAIL dùng chung (`lam_moi_thumbnail`, chế độ Việt hoá):
     chữ Trung thành chữ Việt VÀ ảnh làm mới cho khác ảnh gốc, bỏ logo, tên kênh. Quy tắc này luôn áp dụng (người dùng chốt 04/11/2026: không cần công tắc), cùng đường
     `lam_moi_thumbnail.lam_moi` với Quy trình 3. Trả {phrases, skipped, has_thumb_vi, engine} và, khi Gemini làm: `khac` (độ khác ảnh gốc, hoặc None nếu không đo được),
-    `con_giong` (ảnh mới còn giống ảnh gốc)."""
+    `con_giong` (ảnh mới còn giống ảnh gốc). `tieu_de` (tên tiếng Việt MỚI của video, chỉ khi đã được viết lại) thì chữ duy nhất trên ảnh là tiêu đề đó; chỉ áp dụng cho đường AI, đường OCR dự phòng không dùng."""
     anh_nguon, anh_dich = _duong_dan_anh(ma_muc)
     if lam_moi_thumbnail.san_sang():                         # Gemini (chính) hoặc Meta AI (phụ): có AI thì LUÔN do AI làm; chỉ khi không có AI nào mới còn OCR tại máy
         try:
-            kq = lam_moi_thumbnail.lam_moi(anh_nguon, anh_dich, key=ma_muc)
+            kq = lam_moi_thumbnail.lam_moi(anh_nguon, anh_dich, key=ma_muc, **({"tieu_de": tieu_de} if tieu_de else {}))
         except gemini_web.GeminiWebError as loi:
             raise LoiAnhBiaViet(502, str(loi))
         kho.set_thumb_vi(ma_muc, anh_dich.relative_to(kho.LIBRARY_DIR).as_posix())

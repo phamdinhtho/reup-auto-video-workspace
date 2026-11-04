@@ -722,10 +722,17 @@ def compose_meta(title: str, description: str, lines: list, genre=None, note=Non
     if n:
         style += " Extra notes from the user: " + n
     instruction = (
-        "You write the metadata of a re-uploaded video for a Vietnamese audience. Using the ORIGINAL title, ORIGINAL description and "
-        "TRANSCRIPT in the JSON below, write ONE catchy Vietnamese title of AT MOST 100 characters (count spaces) and ONE Vietnamese "
-        "description of 2 to 5 short natural sentences that says what the video is about. Use everyday modern Vietnamese, do not "
-        "translate word for word, do not copy channel names, watermarks or hashtags, do not invent facts that are not in the input. "
+        "You write the metadata of a re-uploaded video for a Vietnamese audience, in the gripping style of Chinese audio-story channels "
+        "(truyện audio: tiên hiệp, huyền huyễn, đô thị, lịch sử...; adapt it to the real genre of this video). Using the ORIGINAL title, "
+        "ORIGINAL description and TRANSCRIPT in the JSON below, write ONE Vietnamese title of AT MOST 100 characters (count spaces) and ONE "
+        "Vietnamese description of 2 to 5 short natural sentences that says what the video is about. "
+        "TITLE RULES: keep the core content, the main events and the spirit of the video; do NOT copy the original title, use clearly different "
+        "wording and structure; make it dramatic, powerful and curiosity-provoking so viewers want to click, with strong hooks typical of the "
+        "genre (such as xuyên không, trọng sinh, nghịch tập, sảng văn, thăng cấp, vả mặt, the growth journey of the main character) but ONLY "
+        "when that content is really in the input, never invent plot, characters, powers or facts; natural, coherent, easy to understand and "
+        "not long-winded, ideally 40 to 70 characters; suitable for YouTube and Facebook; the title will also be printed on the thumbnail, so use "
+        "only Vietnamese words with correct diacritics, no emoji and no special symbols. "
+        "Use everyday modern Vietnamese in the description, do not translate word for word, do not copy channel names, watermarks or hashtags. "
         + quy_tac_tien_te("vi").rstrip()
         + style + " Also suggest " + _HASHTAG_GUIDE
         + " Reply with a JSON array of exactly three items: [title, description, hashtags] where title and description are strings "
@@ -741,11 +748,38 @@ def compose_meta(title: str, description: str, lines: list, genre=None, note=Non
     def done(answer: str) -> bool:
         return hop_le(chat_web.extract_json_array(answer))
 
-    answer = chat_web.ask(instruction + WEB_FORMAT_NOTE + "\n\n" + payload, done)
-    arr = chat_web.extract_json_array(answer)
-    if not hop_le(arr):
-        raise chat_web.WebChatError("Trang chat trả về tên và mô tả sai định dạng.")
+    def hoi(them: str = "") -> list:
+        arr = chat_web.extract_json_array(chat_web.ask(instruction + them + WEB_FORMAT_NOTE + "\n\n" + payload, done))
+        if not hop_le(arr):
+            raise chat_web.WebChatError("Trang chat trả về tên và mô tả sai định dạng.")
+        return arr
+
+    arr = hoi()
+    if giong_ten_goc(arr[0], title):
+        # Người dùng cần tên MỚI khác hẳn tên gốc: AI viết gần như y nguyên thì hỏi lại đúng một lần; hỏi lại lỗi hoặc vẫn giống thì giữ bản đầu (tên vẫn dùng được)
+        try:
+            lai = hoi(" IMPORTANT: your previous title was too close to the original title. Write a clearly different title with fresh wording and a different sentence structure, "
+                      "keeping the same core content.")
+            if not giong_ten_goc(lai[0], title):
+                arr = lai
+        except Exception:
+            pass
     return clip_text(arr[0], META_TITLE_MAX), clip_text(arr[1], META_DESC_MAX, keep_lines=True), clean_hashtags(arr[2] if len(arr) == 3 else [])
+
+
+GIONG_TEN_NGUONG = 0.8     # tỉ lệ giống (0..1, difflib) từ mức này trở lên thì coi tên mới là "còn y nguyên tên gốc"
+
+
+def giong_ten_goc(moi: str, goc: str) -> bool:
+    """Tên mới có còn (gần như) y nguyên tên gốc không (không phân biệt hoa thường, dấu câu và khoảng trắng). Tên gốc rỗng thì không có gì để so. Tên gốc tiếng Trung và tên mới
+    tiếng Việt luôn khác nhau nên chỉ có tác dụng với video đã là tiếng Việt."""
+    import difflib
+
+    def sach(s: str) -> str:
+        return " ".join(re.sub(r"[^\w\s]", " ", str(s or "").lower()).split())
+
+    a, b = sach(moi), sach(goc)
+    return bool(a and b) and difflib.SequenceMatcher(None, a, b).ratio() >= GIONG_TEN_NGUONG
 
 
 def suggest_hashtags(title: str, description: str = "") -> list:

@@ -83,6 +83,21 @@ class TaoAnhBiaMoiTest(unittest.TestCase):
                 mock.patch.object(quy_trinh.anh_bia_moi, "tao", side_effect=lambda *a, **kw: (kw["ai"](Path("khung.jpg"), Path("ra.jpg")), {"giay": 5.0, "khac": None})[1]):
             quy_trinh._make_new_cover("p1", "s1", "Tên", _opts(), st)
         self.assertEqual(st["cover_info"], "AI làm mới từ khung hình của video")                       # không có ảnh bìa gốc dùng được: nền là khung hình, vẫn do AI làm
+
+    def test_new_title_goes_onto_the_image_only_when_it_was_really_rewritten(self):
+        """Chữ trên ảnh mới không bao giờ là tên GỐC: chưa viết lại (same/error/không bật) thì AI tự viết lại chữ sẵn có như trước."""
+        for st, mong_doi in (({"meta": "done"}, "Tên mới"), ({"meta": "same"}, None), ({"meta": "error"}, None), ({}, None)):
+            with mock.patch.object(quy_trinh.gemini_web, "generate_cover") as gen, \
+                    mock.patch.object(quy_trinh.anh_bia_moi, "tao", side_effect=lambda *a, **kw: (kw["ai"](Path("khung.jpg"), Path("ra.jpg")), {"giay": 1.0, "khac": 0.3})[1]):
+                quy_trinh._make_new_cover("p1", "s1", "Tên mới", _opts(), dict(st))
+            self.assertEqual(gen.call_args.kwargs["prompt"], quy_trinh.lam_moi_thumbnail.soan_prompt(mong_doi), st)
+
+    def test_tao_anh_bia_moi_passes_the_title_to_the_shared_prompt(self):
+        with mock.patch.object(quy_trinh.gemini_web, "generate_cover") as gen, \
+                mock.patch.object(quy_trinh.anh_bia_moi, "tao", side_effect=lambda *a, **kw: (kw["ai"](Path("khung.jpg"), Path("ra.jpg")), {"giay": 1.0, "khac": 0.3})[1]):
+            quy_trinh.tao_anh_bia_moi("p1", tieu_de="Trọng Sinh Về Năm 1990")
+        self.assertIn('"Trọng Sinh Về Năm 1990"', gen.call_args.kwargs["prompt"])
+
     def _chay_ai(self, bat_gemini: bool, ket_qua: dict, goi_ai: bool = False):
         """Chạy `_make_new_cover` với `cover_ai`. `goi_ai`: hàm `anh_bia_moi.tao` giả gọi luôn hàm AI được truyền vào (như `tao` thật khi đã chọn xong khung hình)."""
         st = {}

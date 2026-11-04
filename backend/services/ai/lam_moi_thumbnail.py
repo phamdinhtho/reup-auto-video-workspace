@@ -3,8 +3,9 @@
 Hai phần, luôn đi cùng nhau:
 1. `lay_anh_bia_goc`: lấy ảnh bìa GỐC của video gốc (ảnh Kho đã tải kèm lúc lưu video) làm nền để làm mới.
 2. `soan_prompt` + `lam_moi`: MỘT prompt chuẩn duy nhất cho MỌI thumbnail (người dùng chốt 04/11/2026: "chỉ cần tạo 1 prompt chuẩn sử dụng cho toàn bộ thumbnail"):
-   làm ảnh trông KHÁC ảnh gốc (đổi khung cắt, góc nhìn, màu sắc, ánh sáng, hậu cảnh) nhưng giữ nguyên chủ đề, VIẾT LẠI chữ trên ảnh thành tiếng Việt với câu chữ khác bản gốc
-   (chữ Trung thì dịch, chữ Việt thì diễn đạt lại), và bỏ logo, tên kênh, watermark. Ảnh không có chữ thì không thêm chữ. Không còn bước máy in tên lên ảnh: mọi thứ do AI làm.
+   làm ảnh trông KHÁC ảnh gốc (đổi nhân vật, trang phục, tư thế, bối cảnh, khung cắt, góc nhìn, màu sắc, ánh sáng, kiểu poster phim) nhưng giữ nguyên chủ đề, thể loại và tinh thần câu chuyện,
+   xử lý chữ trên ảnh (có tiêu đề mới thì chữ duy nhất là tiêu đề đó, vẽ lớn, đậm, viền đen, 3D; không thì viết lại chữ có sẵn thành tiếng Việt với câu chữ khác bản gốc,
+   ảnh không có chữ thì không thêm chữ), và bỏ logo, tên kênh, watermark. Không còn bước máy in tên lên ảnh: mọi thứ do AI làm.
 
 AI chính là Gemini; hết hạn mức, chưa bật hoặc lỗi thì chuyển sang Meta AI (phụ) nếu đã đăng nhập. Chỉ có LỜI NHỜ, việc chọn ảnh nền và việc chọn AI nằm ở đây; tạo ảnh vẫn do
 `gemini_web.generate_cover` / `meta_web.generate_cover` (cửa sổ trình duyệt, khoá).
@@ -36,14 +37,27 @@ _CHU = (
     "in a similar place and size as the original text. Never leave a sign, board or caption empty and never just delete text. If the picture has no text at all, add no text. "
     "Do not add any other new text, logo or watermark. "
 )
+# Chế độ CÓ TIÊU ĐỀ MỚI (người dùng chốt 04/11/2026 sau khi so với prompt của họ: tiêu đề mới đi thẳng vào thumbnail, chữ tiêu đề lớn, đậm, viền đen, 3D, đổ bóng, tự chia dòng,
+# nhấn từ khoá). Mọi chữ cũ trên ảnh bị bỏ hết, không dùng lại câu chữ cũ. Chữ vẫn do AI vẽ (máy không in), nên tiêu đề phải ngắn (`dich.compose_meta` nhắm 40 đến 70 ký tự).
+TIEU_DE_TOI_DA = 120               # ký tự; dài hơn thì cắt ở ranh giới từ (AI vẽ chữ dài rất dễ sai dấu)
+_CHU_TIEU_DE = (
+    "JOB 1, THE TEXT: the thumbnail must show exactly this Vietnamese title and NOTHING else. Copy it character by character, keeping every diacritic exactly as written, "
+    "with no spelling change and no missing or extra word: \"{tieu_de}\". Delete ALL the original text, captions and signs from the picture and never reuse any wording of them. "
+    "Split the title into 2 to 4 well-balanced lines by yourself and make the strongest keywords bigger or in a contrasting color. Draw it as HUGE, bold lettering with a thick black outline, "
+    "a 3D extruded look, a drop shadow and eye-catching colors, placed so that it forms a harmonious composition with the characters and is the first thing the eye sees, and so that it is "
+    "clearly readable on a phone screen. Do not add any other text, logo or watermark. "
+)
 _TIEP = "JOB 2, THE PICTURE: "
+# Người dùng chốt 04/11/2026: "đổi nhân vật, trang phục, bối cảnh nên làm vậy cho khác ảnh gốc". Nên AI được vẽ lại cả nhân vật, trang phục, tư thế, biểu cảm, bối cảnh, góc máy; chỉ giữ
+# chủ đề, thể loại, bối cảnh chung và tinh thần câu chuyện để ảnh vẫn nói về cùng một nội dung. (Hệ quả đã biết: AI vẽ lại cả mặt người thật nên cần xem ảnh trước khi đăng công khai.)
 _LAM_MOI = (
-    "Re-shoot THIS SAME picture as if it were a different photo of the same scene: keep the same main subject, characters, objects "
-    "and scene, so it is obviously the same topic, but make it look clearly different from the original so the two are not mistaken for the same file. "
-    "Do this by changing at least three of: the framing (zoom in or out noticeably and move the subject to another position in the frame), the camera angle (higher, lower or from the side), "
-    "the color grading and lighting (for example another time of day, warmer or cooler light), the way the background looks (restyle, blur or extend it), the overall atmosphere. "
-    "A result that keeps the same framing, the same camera angle and the same colors as the original is WRONG: the change must be obvious at a glance. "
-    "Do NOT replace the picture with a different scene and do NOT invent new main subjects. Keep the exact aspect ratio. Slightly boost contrast, color and sharpness. "
+    "Redesign THIS picture into a brand-new, professional cinematic movie-poster style thumbnail of the same story: keep the same topic, genre, general setting and spirit, so it is obviously "
+    "about the same content, but make it look clearly different from the original so the two are not mistaken for the same file. "
+    "Do this by changing at least three of: the design of the characters (their look, hairstyle, outfit and accessories), their pose and facial expression, the background and the location details, "
+    "the framing (zoom in or out noticeably and move the subjects to other positions in the frame), the camera angle (higher, lower or from the side), the color grading and lighting. "
+    "A result that keeps the same character design, the same pose, the same framing and the same colors as the original is WRONG: the change must be obvious at a glance. "
+    "Make the characters sharp, expressive and full of presence, with dramatic cinematic lighting, vivid colors and depth of field. "
+    "Do NOT replace the picture with an unrelated scene or another story. Keep the exact aspect ratio. "
 )
 # Bỏ dấu vết nguồn: logo, tên kênh...
 _LAM_SACH = (
@@ -53,10 +67,24 @@ _LAM_SACH = (
 _CUOI = "Reply with only the edited image."
 
 
-def soan_prompt() -> str:
-    """MỘT lời nhờ chuẩn cho mọi thumbnail. Kèm quy tắc đổi tệ sang đồng của dự án (`dich.quy_tac_tien_te`, cùng quy tắc với lời thoại, tên và mô tả: biển giá "3元" thành "11k",
-    không "3 tệ"); quy tắc chỉ có tác dụng khi trên ảnh có giá bằng tệ."""
-    return _MO_DAU + _CHU + quy_tac_tien_te("vi") + _TIEP + _LAM_MOI + _LAM_SACH + _CUOI
+def chuan_hoa_tieu_de(tieu_de: str | None) -> str:
+    """Tiêu đề sạch để đưa vào lời nhờ: một dòng, bỏ dấu nháy kép (khỏi vỡ chuỗi trích trong lời nhờ), cắt ở ranh giới từ nếu quá `TIEU_DE_TOI_DA`. Rỗng nếu không có chữ."""
+    t = " ".join(str(tieu_de or "").replace('"', "'").split())
+    if len(t) > TIEU_DE_TOI_DA:
+        cat = t[:TIEU_DE_TOI_DA]
+        dau_cach = cat.rfind(" ")
+        t = (cat[:dau_cach] if dau_cach >= TIEU_DE_TOI_DA * 0.6 else cat).rstrip(" ,;:-")
+    return t
+
+
+def soan_prompt(tieu_de: str | None = None) -> str:
+    """MỘT lời nhờ chuẩn cho mọi thumbnail, hai việc ngang nhau: chữ trên ảnh và ảnh khác ảnh gốc (cho đổi cả nhân vật, trang phục, bối cảnh).
+    Không có `tieu_de`: AI viết lại mọi chữ trên ảnh thành tiếng Việt với câu chữ khác bản gốc (ảnh không chữ thì không thêm chữ), kèm quy tắc đổi tệ sang đồng của dự án
+    (`dich.quy_tac_tien_te`: biển giá "3元" thành "11k", không "3 tệ"). Có `tieu_de` (tên tiếng Việt MỚI của video): bỏ hết chữ cũ, chữ duy nhất trên ảnh là tiêu đề đó,
+    vẽ lớn, đậm, viền đen, 3D, đổ bóng, AI tự chia dòng và nhấn từ khoá."""
+    t = chuan_hoa_tieu_de(tieu_de)
+    chu = _CHU_TIEU_DE.format(tieu_de=t) if t else _CHU + quy_tac_tien_te("vi")
+    return _MO_DAU + chu + _TIEP + _LAM_MOI + _LAM_SACH + _CUOI
 
 
 def meta_san_sang() -> bool:
@@ -113,12 +141,12 @@ def do_khac_anh(a: Path, b: Path) -> float | None:
         return None
 
 
-def lam_moi(anh_nen: Path, dst: Path, key: str | None = None, anh_goc: Path | None = None) -> dict:
-    """Nhờ AI làm mới `anh_nen` rồi lưu ra `dst` (JPEG) bằng CÙNG MỘT lời nhờ (`soan_prompt`). Thử Gemini trước; Gemini chưa bật, hết hạn mức hoặc lỗi thì chuyển sang
+def lam_moi(anh_nen: Path, dst: Path, key: str | None = None, anh_goc: Path | None = None, tieu_de: str | None = None) -> dict:
+    """Nhờ AI làm mới `anh_nen` rồi lưu ra `dst` (JPEG) bằng CÙNG MỘT lời nhờ (`soan_prompt`; `tieu_de` = tên tiếng Việt mới của video thì chữ duy nhất trên ảnh là tiêu đề đó). Thử Gemini trước; Gemini chưa bật, hết hạn mức hoặc lỗi thì chuyển sang
     Meta AI (phụ) nếu đã đăng nhập. `anh_goc`: ảnh bìa gốc để đo độ khác (mặc định chính `anh_nen`). `key` (mã mục Kho): lần sau còn lấy được ảnh Gemini bằng
     `gemini_web.check_result` khi lượt treo (Meta AI không có). Trả {"khac", "con_giong", "nguon": "gemini" | "meta", "ly_do_doi": vì sao không dùng Gemini
     (khi `nguon` = "meta" mà Gemini đã thử và lỗi), hoặc None}. Ném `gemini_web.GeminiWebError` khi không AI nào tạo được ảnh (người gọi quyết định; KHÔNG có đường làm tại máy)."""
-    prompt = soan_prompt()
+    prompt = soan_prompt(tieu_de)
     nguon, loi_gemini = None, None
     if gemini_web.enabled():
         try:

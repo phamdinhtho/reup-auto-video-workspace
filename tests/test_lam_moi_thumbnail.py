@@ -25,16 +25,17 @@ class LoiNhoTest(unittest.TestCase):
 
     def test_mot_prompt_duy_nhat_khong_con_che_do(self):
         import inspect
-        self.assertEqual(list(inspect.signature(lm.soan_prompt).parameters), [])
+        self.assertEqual(list(inspect.signature(lm.soan_prompt).parameters), ["tieu_de"])        # chỉ có MỘT tham số tuỳ chọn: tiêu đề mới; không còn chế độ xoá chữ/Việt hoá
         self.assertFalse(hasattr(lm, "CHE_DO_XOA_CHU") or hasattr(lm, "CHE_DO_VIET_HOA"))
         self.assertEqual(lm.soan_prompt(), lm.soan_prompt())
+        self.assertEqual(lm.soan_prompt(None), lm.soan_prompt(""))
 
     def test_anh_phai_khac_anh_goc_nhung_cung_chu_de(self):
         p = lm.soan_prompt()
         self.assertIn("Edit the attached image", p)                          # phải là CHỈNH SỬA ảnh đính kèm (như các lời nhờ cũ), không phải tạo thumbnail mới
         self.assertIn("clearly different from the original", p)              # mục đích: không phải bản sao của ảnh gốc
         self.assertIn("is WRONG", p)                                          # lần chạy thật: khung/góc/màu y nguyên là SAI (ảnh chỉ khác 2% khi chữ được coi là việc quan trọng nhất)
-        self.assertIn("Do NOT replace the picture with a different scene", p)  # nhưng vẫn là cùng chủ đề
+        self.assertIn("Do NOT replace the picture with an unrelated scene or another story", p)  # vẫn là cùng chủ đề, cùng câu chuyện
         self.assertIn("exact aspect ratio", p)                                # giữ khổ ảnh để bộ đăng không phải cắt lại
         self.assertIn("REMOVE every logo, watermark, channel name", p)
         self.assertTrue(p.endswith("Reply with only the edited image."))
@@ -53,11 +54,70 @@ class LoiNhoTest(unittest.TestCase):
         self.assertIn("TWO jobs of EQUAL importance", p)                      # đặt chữ là "quan trọng nhất" thì Meta chỉ sửa chữ, ảnh gần như y nguyên
         self.assertNotIn("MOST IMPORTANT", p)
         self.assertLess(p.index("JOB 1, THE TEXT"), p.index("JOB 2, THE PICTURE"))
-        self.assertLess(p.index("never just delete text"), p.index("Re-shoot THIS SAME picture"))   # chữ đứng TRƯỚC (lời nhờ làm mới đứng trước thì Gemini xoá trắng biển chữ)
+        self.assertLess(p.index("never just delete text"), p.index("Redesign THIS picture"))   # chữ đứng TRƯỚC (lời nhờ làm mới đứng trước thì Gemini xoá trắng biển chữ)
 
     def test_quy_tac_doi_te_sang_dong_luon_co(self):
         p = lm.soan_prompt()
         self.assertIn("NEVER write 'tệ'", p)                                  # biển giá 3元 thành 11k: cùng quy tắc tiền tệ với lời thoại, tên và mô tả
+
+    def test_duoc_phep_doi_nhan_vat_trang_phuc_boi_canh_nhung_giu_chu_de(self):
+        """Người dùng chốt 04/11/2026: "đổi nhân vật, trang phục, bối cảnh nên làm vậy cho khác ảnh gốc"."""
+        p = lm.soan_prompt()
+        self.assertIn("the design of the characters (their look, hairstyle, outfit and accessories)", p)
+        self.assertIn("their pose and facial expression", p)
+        self.assertIn("the background and the location details", p)
+        self.assertIn("at least three of", p)
+        self.assertIn("same topic, genre, general setting and spirit", p)       # đổi hình thức, KHÔNG đổi chủ đề/câu chuyện
+        self.assertIn("cinematic", p)
+        self.assertNotIn("keep the same main subject, characters", p)           # câu cũ cấm đổi nhân vật đã bỏ
+
+
+class TieuDeMoiTest(unittest.TestCase):
+    """Có tiêu đề tiếng Việt MỚI thì chữ duy nhất trên ảnh là tiêu đề đó (chữ lớn, đậm, viền đen, 3D, đổ bóng, tự chia dòng)."""
+    TIEU_DE = "Trọng Sinh Về Năm 1990, Ta Một Quyền Vả Mặt Cả Làng"
+
+    def test_tieu_de_duoc_dua_vao_nguyen_van(self):
+        p = lm.soan_prompt(self.TIEU_DE)
+        self.assertIn(f'"{self.TIEU_DE}"', p)                                   # nguyên văn, đủ dấu
+        self.assertIn("character by character", p)
+        self.assertIn("NOTHING else", p)
+
+    def test_bo_het_chu_cu_va_khong_them_chu_khac(self):
+        p = lm.soan_prompt(self.TIEU_DE)
+        self.assertIn("Delete ALL the original text", p)
+        self.assertIn("never reuse any wording of them", p)
+        self.assertIn("Do not add any other text, logo or watermark", p)
+        self.assertNotIn("rewrite every piece of text", p)                      # không còn lời "viết lại chữ cũ"
+        self.assertNotIn("NEVER write 'tệ'", p)                                 # chữ cũ đã bỏ nên quy tắc đổi tệ vô nghĩa
+
+    def test_kieu_chu_poster(self):
+        p = lm.soan_prompt(self.TIEU_DE)
+        for can in ("2 to 4 well-balanced lines", "strongest keywords", "HUGE, bold lettering", "thick black outline", "3D extruded", "drop shadow", "phone screen"):
+            self.assertIn(can, p)
+
+    def test_van_la_mot_prompt_hai_viec_chu_truoc_anh(self):
+        p = lm.soan_prompt(self.TIEU_DE)
+        self.assertIn("TWO jobs of EQUAL importance", p)
+        self.assertLess(p.index("JOB 1, THE TEXT"), p.index("JOB 2, THE PICTURE"))
+        self.assertIn("REMOVE every logo, watermark, channel name", p)
+        self.assertTrue(p.endswith("Reply with only the edited image."))
+
+    def test_dau_nhay_kep_khong_vo_chuoi_va_tieu_de_qua_dai_bi_cat(self):
+        self.assertEqual(lm.chuan_hoa_tieu_de('  Ta "vô địch"\n  thiên hạ '), "Ta 'vô địch' thiên hạ")
+        dai = lm.chuan_hoa_tieu_de("từ " * 100)
+        self.assertLessEqual(len(dai), lm.TIEU_DE_TOI_DA)
+        self.assertFalse(dai.endswith(" "))
+        self.assertEqual(lm.chuan_hoa_tieu_de(None), "")
+        self.assertEqual(lm.soan_prompt("   "), lm.soan_prompt())                 # tiêu đề toàn khoảng trắng = không có tiêu đề
+
+    @mock.patch.object(lm.gemini_web, "enabled", return_value=True)
+    def test_lam_moi_truyen_tieu_de_vao_prompt_gui_gemini(self, _):
+        with tempfile.TemporaryDirectory() as tmp:
+            goc = _ve(Path(tmp) / "goc.jpg", (320, 180))
+            dst = Path(tmp) / "ra.jpg"
+            with mock.patch.object(lm.gemini_web, "generate_cover", side_effect=lambda s, d, **kw: _ve(d, (320, 180), (10, 90, 200), vach=True)) as gen:
+                lm.lam_moi(goc, dst, key="p1", tieu_de=self.TIEU_DE)
+        self.assertEqual(gen.call_args.kwargs["prompt"], lm.soan_prompt(self.TIEU_DE))
 
 
 class LayAnhBiaGocTest(unittest.TestCase):

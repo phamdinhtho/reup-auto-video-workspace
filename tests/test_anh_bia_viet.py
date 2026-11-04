@@ -74,6 +74,15 @@ class WorkflowThumbViTest(unittest.TestCase):
         m2.assert_not_called()
         self.assertEqual(st2["thumb_vi"], "ok")
 
+    def test_new_title_is_passed_on_only_when_given(self):
+        """Quy trình lồng tiếng: tên đã được viết lại thì chữ trên ảnh là tên mới; không có thì gọi y như trước."""
+        st = {}
+        with mock.patch.object(quy_trinh.lib, "get_item", return_value={"thumb_rel": "x.jpg"}), \
+                mock.patch.object(quy_trinh.lib, "_thumb_vi_path", return_value=None), \
+                mock.patch.object(quy_trinh.anh_bia_viet, "viet_hoa_muc", return_value={}) as m:
+            quy_trinh._make_thumb_vi("a", _opts(), st, tieu_de="Trọng Sinh Về Năm 1990")
+        m.assert_called_once_with("a", tieu_de="Trọng Sinh Về Năm 1990")
+
     def test_ai_result_still_close_to_the_original_is_noted_but_kept(self):
         """Quy tắc làm mới thumbnail luôn áp dụng ở quy trình lồng tiếng (không có công tắc): ảnh còn giống ảnh gốc thì vẫn dùng và ghi chú cho người dùng."""
         st = {}

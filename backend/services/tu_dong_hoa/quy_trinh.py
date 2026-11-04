@@ -663,7 +663,7 @@ def _build_request(item: dict, opts: WorkflowOptions, run: dict | None = None, c
         title_vi, desc_vi = title, desc
     else:
         said = [c[2] for c in cues if len(c) > 2][:80]       # lời thoại cũng là đầu vào của tên/mô tả nên nằm trong khoá lưu
-        mkey = hashlib.sha1(json.dumps(["v3", title, desc, opts.genre, opts.style_note, said], ensure_ascii=False).encode("utf-8")).hexdigest()
+        mkey = hashlib.sha1(json.dumps(["v4", title, desc, opts.genre, opts.style_note, said], ensure_ascii=False).encode("utf-8")).hexdigest()   # v4: văn phong truyện audio (04/11/2026)
         cached = lib.get_meta_vi(item["id"], mkey)           # đã dịch tên/mô tả ở lần chạy trước: dùng lại
         if cached:
             (title_vi, desc_vi), meta_cached = cached, True
@@ -719,7 +719,7 @@ def _rewrite_meta(item: dict, opts: WorkflowOptions, st: dict) -> tuple:
     title, desc = item.get("title") or "video", item.get("description") or ""
     st.update(meta="running", stage="Đang viết lại tên và mô tả...")
     try:
-        mkey = hashlib.sha1(json.dumps(["v3", title, desc, opts.genre, opts.style_note, []], ensure_ascii=False).encode("utf-8")).hexdigest()
+        mkey = hashlib.sha1(json.dumps(["v4", title, desc, opts.genre, opts.style_note, []], ensure_ascii=False).encode("utf-8")).hexdigest()   # v4: văn phong truyện audio (04/11/2026)
         cached = lib.get_meta_vi(item["id"], mkey)           # đã viết lại ở lần chạy trước: dùng lại, không tốn lượt DeepSeek
         if cached:
             (new_title, new_desc), tags = cached, lib.get_meta_tags(item["id"], mkey)
@@ -753,7 +753,8 @@ LY_DO_CHUA_BAT_GEMINI = lam_moi_thumbnail.LY_DO_KHONG_CO_AI       # tên cũ gi�
 def tao_anh_bia_moi(muc_id: str, ai: bool = True, tieu_de: str | None = None, nguon_id: str | None = None, anh_goc: tuple | None = None) -> dict:
     """Tạo ảnh bìa MỚI cho mục Kho `muc_id` rồi lưu cạnh file thành `<tên>.vi.jpg` (ô `thumb_vi_rel`, thay ảnh bìa tiếng Việt đang có); chữ trên ảnh do AI viết lại,
     máy không in gì (`anh_bia_moi.tao`). Dùng chung cho quy trình (`_make_new_cover`) và nút "Tạo ảnh bìa mới" ở Kho.
-    `nguon_id`: mục để lấy ảnh bìa GỐC làm mốc "khác ảnh cũ" (mặc định: video nguồn của thành phẩm, mục thường thì chính nó). `tieu_de` KHÔNG còn dùng (chỉ giữ chữ ký cũ): từ 04/11/2026 chữ trên ảnh do AI viết lại, máy không in tên nữa.
+    `nguon_id`: mục để lấy ảnh bìa GỐC làm mốc "khác ảnh cũ" (mặc định: video nguồn của thành phẩm, mục thường thì chính nó). `tieu_de`: tên tiếng Việt MỚI của video (người gọi chỉ truyền khi tên đã được viết lại, không bao giờ truyền
+    tên gốc): có thì chữ duy nhất trên ảnh là tiêu đề đó (AI vẽ lớn, đậm, viền đen, 3D, tự chia dòng); không có thì AI tự viết lại chữ sẵn có trên ảnh. Máy không in tên (từ 04/11/2026).
     `anh_goc`: kết quả `lay_anh_bia_goc_cua_muc` nếu người gọi đã làm bước đó (để báo tiến độ riêng); không truyền thì tự làm.
     MỌI thumbnail mới đều do AI tạo (người dùng chốt 04/11/2026: "không tự xử lý"): bước LÀM MỚI THUMBNAIL (`lam_moi_thumbnail`): Gemini làm mới ẢNH BÌA GỐC cho khác
     ảnh gốc và bỏ logo, chữ, tên kênh gốc (không có ảnh bìa gốc dùng được thì làm mới từ khung hình đã chọn) và VIẾT LẠI chữ trên ảnh, bằng MỘT prompt chuẩn (`soan_prompt`). Gemini chưa bật hoặc lỗi (hết hạn mức tạo ảnh,
@@ -773,7 +774,8 @@ def tao_anh_bia_moi(muc_id: str, ai: bool = True, tieu_de: str | None = None, ng
 
     def ai_fn(khung: Path, dst: Path) -> None:
         nen = goc_ai or khung                                   # ưu tiên làm mới từ ảnh bìa gốc; không dùng được thì từ khung hình đã chọn
-        kq_ai.update(lam_moi_thumbnail.lam_moi(nen, dst, key=muc_id, anh_goc=goc_ai), nen="anh_goc" if goc_ai else "khung_hinh")
+        them = {"tieu_de": tieu_de} if tieu_de else {}
+        kq_ai.update(lam_moi_thumbnail.lam_moi(nen, dst, key=muc_id, anh_goc=goc_ai, **them), nen="anh_goc" if goc_ai else "khung_hinh")
     video = Path(lib.source_path(muc_id)[0])
     goc = lib._thumb_path(src) if src else None                  # mốc "khác ảnh cũ" khi chọn khung hình (không phụ thuộc hướng ảnh)
     dich = video.with_name(video.stem + ".vi.jpg")
@@ -800,7 +802,8 @@ def _make_new_cover(product_id: str, source_id: str, title: str, opts: WorkflowO
     st.update(cover_goc="done" if goc else "skip", cover_goc_note=ly_do)
     st.update(cover="running", stage="Đang tạo ảnh bìa mới bằng AI (khoảng 1 phút)...")
     try:
-        info = tao_anh_bia_moi(product_id, tieu_de=title, nguon_id=source_id, anh_goc=(goc, ly_do))
+        # chỉ đưa tiêu đề lên ảnh khi nó thật sự là tên MỚI (`st["meta"] == "done"`); chưa viết lại thì title còn là tên gốc, không được in lên ảnh mới
+        info = tao_anh_bia_moi(product_id, tieu_de=title if st.get("meta") == "done" else None, nguon_id=source_id, anh_goc=(goc, ly_do))
         khac = info.get("ai_khac")
         tu = "ảnh bìa gốc" if info.get("ai_nen") == "anh_goc" else "khung hình của video"
         mo_ta = (f"AI làm mới từ {tu}" + (f", khác ảnh gốc {round(khac * 100)}%" if khac is not None else "")
@@ -853,7 +856,7 @@ def _process_original(fresh: dict, opts: WorkflowOptions, name: str, st: dict, r
             out = lib.add_product(final, title, name, fresh["id"], fresh.get("duration"), None, description=desc, hashtags=tags)
             st["product_id"] = out["id"]
             _make_new_cover(out["id"], fresh["id"], title, opts, st)
-            _make_thumb_vi(fresh["id"], opts, st)
+            _make_thumb_vi(fresh["id"], opts, st, tieu_de=title if st.get("meta") == "done" else None)
             _dang_trinh_duyet(out["id"], opts, st, fresh["id"])
         lib.set_flow(fresh["id"], "done", langs=[], by=name, attempts=st.get("attempt"))
         st["status"] = "done"
@@ -1007,8 +1010,9 @@ def _chep_anh_bia_sang_thanh_pham(source_id: str, product_id: str | None) -> Non
     lib.set_thumb_vi(product_id, dich.relative_to(lib.LIBRARY_DIR).as_posix())
 
 
-def _make_thumb_vi(source_id: str, opts: WorkflowOptions, st: dict) -> None:
+def _make_thumb_vi(source_id: str, opts: WorkflowOptions, st: dict, tieu_de: str | None = None) -> None:
     """Tạo ảnh bìa tiếng Việt cho video nguồn (đã có rồi thì dùng lại), rồi chép sang cạnh thành phẩm `st["product_id"]` để bộ đăng và Kho thấy ở cả hai
+    (`tieu_de` = tên tiếng Việt MỚI của video, chỉ truyền khi đã được viết lại: chữ duy nhất trên ảnh là tiêu đề đó)
     (`_chep_anh_bia_sang_thanh_pham`). Lỗi (chưa cài OCR, dịch lỗi, Gemini lỗi) chỉ ghi chú: không làm hỏng việc xử lý video, và Studio vẫn nhận video
     với ảnh bìa mặc định. Ảnh bìa KHÔNG có chữ Trung để thay (422) không phải lỗi: công đoạn ghi "success" (ghi lỗi thì công đoạn đăng phía sau bị coi
     là cần làm lại) và bài dùng ảnh bìa gốc."""
@@ -1020,7 +1024,7 @@ def _make_thumb_vi(source_id: str, opts: WorkflowOptions, st: dict) -> None:
         return
     try:
         if lib._thumb_vi_path(src) is None:
-            kq = anh_bia_viet.viet_hoa_muc(source_id)
+            kq = anh_bia_viet.viet_hoa_muc(source_id, tieu_de=tieu_de) if tieu_de else anh_bia_viet.viet_hoa_muc(source_id)
             if isinstance(kq, dict) and kq.get("con_giong") is True:       # Gemini trả ảnh còn giống ảnh gốc: vẫn dùng, nhưng nói cho người dùng biết
                 st["note"] = ((st.get("note") or "") + f" Ảnh bìa tiếng Việt: AI làm mới nhưng ảnh còn giống ảnh gốc (khác {round((kq.get('khac') or 0) * 100)}%).").strip()
     except Exception as e:
@@ -1143,7 +1147,8 @@ def _save_product(job: dict, item: dict, workflow: str, st: dict, opts: Workflow
                               hashtags=meta.get("hashtags"))                                     # AI gợi ý ở bước viết tên/mô tả, gắn vào mô tả khi đăng
         st["product_id"] = out["id"]
         if opts:
-            _make_thumb_vi(item["id"], opts, st)
+            moi = meta.get("titleVi") if (not meta.get("isVi") and meta.get("titleVi") and meta.get("titleVi") != meta.get("title")) else None   # chỉ khi tên đã được viết lại thật
+            _make_thumb_vi(item["id"], opts, st, tieu_de=moi)
             _dang_trinh_duyet(out["id"], opts, st, item["id"])
     except Exception as e:
         st["note"] = f"Không lưu được thành phẩm vào Kho: {_error_text(e)[:120]}"
