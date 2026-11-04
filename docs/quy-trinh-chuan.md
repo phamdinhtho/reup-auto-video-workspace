@@ -35,7 +35,7 @@ flowchart LR
 | `edit` | Khung hình 9:16, cắt, logo, watermark, che vùng | `auto_edit` | (chưa có) |
 | `qc` | Kiểm tra thành phẩm | (không có) | số đo trong kết quả tác vụ |
 | `cover` | Ảnh bìa tiếng Việt | `thumb_vi` | ảnh cạnh ảnh bìa gốc |
-| `publish` | Gửi sang Studio | `studio` | dấu `publish` của mục thành phẩm |
+| `publish` | Gửi sang Studio | `dang` (khoá `studio` còn trong danh sách để giữ chữ ký cũ; tuỳ chọn `studio` đã gỡ khỏi quy trình 04/11/2026) | dấu `publish` của mục thành phẩm |
 
 Công đoạn **không áp dụng** với cấu hình hiện tại (ví dụ không bật chỉnh sửa tự động, hay chế độ giữ video gốc) có
 trạng thái `off` và được bỏ qua: công đoạn phía sau nối thẳng sang công đoạn đứng trước nó.
@@ -85,8 +85,8 @@ trang Kho hoặc quy trình theo lịch, Tải về không có gì để chạy 
 
 Mục "Chỉnh sửa và đăng" ở form tab **Quy trình** (mặc định tắt) gửi thêm `auto_edit` (khung hình, kiểu lấp phần thừa, cắt đầu/cuối) và
 `dang` (nơi đăng đã lưu ở trang Lịch) vào `options` của `POST /api/library/{id}/process`; logo, watermark và vùng che chỉ cấu hình ở
-quy trình theo lịch. Chỉnh sửa nằm trong tác vụ lồng tiếng. Khi tác vụ xong, `workflows._watch_job` gọi `_after_manual` (chỉ khi có `studio`
-hoặc `dang` và `save_product`): lưu thành phẩm vào Kho (nhóm "Thành phẩm: Chạy tay") rồi gửi Studio / xếp hàng đăng bằng đúng hàm của quy
+quy trình theo lịch. Chỉnh sửa nằm trong tác vụ lồng tiếng. Khi tác vụ xong, `workflows._watch_job` gọi `_after_manual` (chỉ khi có `dang`
+và `save_product`): lưu thành phẩm vào Kho (nhóm "Thành phẩm: Chạy tay") rồi xếp hàng đăng bằng đúng hàm của quy
 trình theo lịch. Công đoạn `publish` ghi `running` ngay khi bắt đầu (trước khi xếp hàng, vì việc đăng lỗi tức thì sẽ ghi `failed` ngay) rồi
 `done`/`failed` khi từng việc đăng xong, nên dải công đoạn và hai bước "Chỉnh sửa tự động", "Đăng lên nền tảng" ở danh sách Tiến trình
 (`pages/flow/post.js`) theo dõi được; hai bước này luôn hiện, không bật thì ghi "Không bật". Đăng công khai luôn hỏi xác nhận trước khi

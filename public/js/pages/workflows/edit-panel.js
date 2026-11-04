@@ -18,7 +18,6 @@ function waEditPanel(w) {
   const origVideo = waEditOrigVideo(ctx);
   const autoEdit = waEditAutoEdit(ctx);
   const product = ctx.product = waEditProduct(ctx);
-  const studio = waEditStudio(ctx);
   const dangSec = waEditDang(ctx);
   const srtSec = waEditSrt(ctx);
   const trans = waEditTranslate(ctx);
@@ -34,7 +33,6 @@ function waEditPanel(w) {
   const { autoOn, fmtSel, fitSel, trimOn, trimStart, trimEnd, logoOn, logoPos, logoSize, logoOp, wmOn, wmText, wmFont, wmColor, wmPos, wmSize, wmOp, regOn, regs, syncEdit } = autoEdit;
   const { wm } = autoEdit;
   const { saveProd, thumbVi, rewriteMeta, newCover, syncProd } = product;
-  const { stuOn, stuPage, stuTargets } = studio;
   const { dangOn, dangPicks, dangAi } = dangSec;
   const { srt, fb, sec: secSrt } = srtSec;
   const { hasStyle, genre, note, sec: secTr } = trans;
@@ -73,11 +71,6 @@ function waEditPanel(w) {
     let chosen = chosenLangs();
     if (isOrig() && !chosen.length) chosen = (o.langs && o.langs.length ? o.langs : ["vi"]);   // giữ video gốc: không dùng ngôn ngữ
     if (!chosen.length) return toast("Hãy chọn ít nhất một ngôn ngữ");
-    if (stuOn.input.checked) {
-      if (!saveProd.input.checked) return toast("Gửi sang Studio cần bật lưu video thành phẩm vào Kho");
-      if (!stuPage.value) return toast("Hãy chọn page đích ở mục Gửi sang Studio");
-      if (!stuTargets().length) return toast("Hãy chọn Facebook hoặc YouTube ở mục Gửi sang Studio");
-    }
     if (dangOn.input.checked) {
       if (!saveProd.input.checked) return toast("Đăng bằng trình duyệt cần bật lưu video thành phẩm vào Kho");
       if (!dangPicks().length) return toast("Hãy chọn nơi đăng ở mục Đăng bằng trình duyệt");
@@ -105,7 +98,6 @@ function waEditPanel(w) {
       rewrite_meta: isOrig() && saveProd.input.checked && rewriteMeta.input.checked,
       new_cover: isOrig() && saveProd.input.checked && newCover.input.checked,
       cover_ai: false,                                        // không còn công tắc: ảnh bìa mới luôn do AI tạo (server bỏ qua trường này)
-      studio: stuOn.input.checked && saveProd.input.checked ? { page: stuPage.value, targets: stuTargets() } : null,
       dang: dangPicks().length ? { dich: dangPicks(), nhan_ai: dangAi.input.checked, anh_bia: isOrig() && saveProd.input.checked && newCover.input.checked } : null,   // bộ đăng đặt ảnh bìa mới làm ảnh bìa (YouTube, TikTok, Facebook Page)
       export_srt: srt.input.checked,
       srt_facebook: srt.input.checked && fb.input.checked,

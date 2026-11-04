@@ -30,7 +30,7 @@ from backend.services.kho_video import crawl_kenh
 from backend.services.giong_noi import long_tieng, nhan_dien_gioi_tinh
 from backend.services.he_thong import uoc_tinh
 from backend.services.dung_video import quy_trinh_chuan
-from backend.services.tu_dong_hoa import dang_trinh_duyet, gui_studio
+from backend.services.tu_dong_hoa import dang_trinh_duyet
 from backend.services.ai import anh_bia_viet, gemini_web, lam_moi_thumbnail
 from backend.services.giong_noi.long_tieng import DUB_LANGS, _tts_installed, create_dub_job
 from backend.services.he_thong.co_so_tac_vu import THU_MUC_BIEN_TAP, CO_BIEN_TAP, FFMPEG, _cac_tac_vu, _kiem_tra_huy, _tac_vu_moi, _yeu_cau_bien_tap
@@ -85,8 +85,6 @@ def _options_dict(o: WorkflowOptions) -> dict:
         raise HTTPException(400, "Ngôn ngữ không được hỗ trợ")
     if any(k not in DUB_LANGS for k in (o.voices or {})) or any(k not in DUB_LANGS for v in (o.voices_by or {}).values() for k in v):
         raise HTTPException(400, "Ngôn ngữ của giọng đọc không được hỗ trợ")
-    if o.studio and not o.save_product:
-        raise HTTPException(400, "Gửi sang Studio cần bật lưu video thành phẩm vào Kho.")
     if o.dang and not o.save_product:
         raise HTTPException(400, "Đăng bằng trình duyệt cần bật lưu video thành phẩm vào Kho.")
     if o.thumb_vi and not o.save_product:
@@ -247,7 +245,7 @@ def _dang_duoc(p: dict, opts: WorkflowOptions) -> bool:
     bộ đăng có lúc báo lỗi dù video đã lên, tự đăng lại sẽ đăng trùng công khai) và không còn việc đang xếp hàng/đang chạy cho nó.
     Ngoại lệ: lỗi đăng bằng trình duyệt mà CHẮC CHẮN chưa có bài (chưa bấm nút Đăng cuối) và còn lượt thử (`dang_trinh_duyet.loi_an_toan`)
     thì tự đăng lại, không bắt người dùng bấm tay."""
-    if p.get("completed") or not (opts.dang or opts.studio):
+    if p.get("completed") or not opts.dang:
         return False
     pub = p.get("publish") or {}
     if (pub.get("error") or pub.get("status") == "error") and not dang_trinh_duyet.loi_an_toan(pub):
@@ -856,7 +854,6 @@ def _process_original(fresh: dict, opts: WorkflowOptions, name: str, st: dict, r
             st["product_id"] = out["id"]
             _make_new_cover(out["id"], fresh["id"], title, opts, st)
             _make_thumb_vi(fresh["id"], opts, st)
-            _send_studio(out["id"], opts, st, fresh["id"])
             _dang_trinh_duyet(out["id"], opts, st, fresh["id"])
         lib.set_flow(fresh["id"], "done", langs=[], by=name, attempts=st.get("attempt"))
         st["status"] = "done"
@@ -1082,23 +1079,6 @@ def _khi_dang_mo_coi(product_id: str, loi: str) -> None:
 dang_trinh_duyet.khi_mo_coi = _khi_dang_mo_coi
 
 
-def _send_studio(product_id: str, opts: WorkflowOptions, st: dict, source_id: str | None = None) -> None:
-    """Gửi thành phẩm vừa lưu sang Studio. Lỗi (Studio chưa chạy, page chưa bật reup...) chỉ ghi chú: thành phẩm đã nằm
-    trong Kho với dấu lỗi, nút Đồng bộ hoặc "Gửi sang Studio" gửi lại được; không làm hỏng việc xử lý video."""
-    if not opts.studio:
-        return
-    try:
-        gui_studio.send_item(product_id, opts.studio.page, list(opts.studio.targets))
-        st["studio"] = "sent"
-        if source_id:
-            _mark(source_id, opts, "success", ("publish",))
-    except Exception as e:
-        st["studio"] = "error"
-        if source_id:
-            _mark(source_id, opts, "failed", ("publish",), error=_error_text(e))
-        st["note"] = ((st.get("note") or "") + f" Chưa gửi sang Studio: {_error_text(e)[:120]}").strip()
-
-
 def _dang_trinh_duyet(product_id: str, opts: WorkflowOptions, st: dict, source_id: str | None = None) -> None:
     """Xếp hàng đăng thành phẩm lên các nơi đăng đã lưu bằng trình duyệt thật. Việc đăng mất vài phút nên chạy ở luồng riêng
     (dang_trinh_duyet): ở đây chỉ xếp hàng rồi đi tiếp; công đoạn "publish" của video gốc được ghi khi mỗi việc đăng xong.
@@ -1158,22 +1138,16 @@ def _save_product(job: dict, item: dict, workflow: str, st: dict, opts: Workflow
     try:
         meta = job.get("meta") or {}
         title = meta.get("titleVi") or meta.get("title") or item.get("title") or "video"
-        srt = None                                           # phụ đề của ngôn ngữ đầu tiên (đi cùng tiếng lồng mặc định)
-        if opts and opts.studio:
-            files = job.get("files") or {}
-            first = next((files[k] for k in [f"srt-{l}" for l in opts.langs] if files.get(k)), None)
-            srt = Path(first[0]) if first and Path(first[0]).is_file() else None
-        out = lib.add_product(Path(pick[0]), title, workflow, item["id"], item.get("duration"), job["id"], srt=srt,
-                              description=meta.get("descVi") or item.get("description") or "",   # mô tả đã dịch: Studio dùng làm caption
+        out = lib.add_product(Path(pick[0]), title, workflow, item["id"], item.get("duration"), job["id"],
+                              description=meta.get("descVi") or item.get("description") or "",   # mô tả đã dịch, dùng làm mô tả khi đăng
                               hashtags=meta.get("hashtags"))                                     # AI gợi ý ở bước viết tên/mô tả, gắn vào mô tả khi đăng
         st["product_id"] = out["id"]
         if opts:
             _make_thumb_vi(item["id"], opts, st)
-            _send_studio(out["id"], opts, st, item["id"])
             _dang_trinh_duyet(out["id"], opts, st, item["id"])
     except Exception as e:
         st["note"] = f"Không lưu được thành phẩm vào Kho: {_error_text(e)[:120]}"
-        if opts and (opts.studio or opts.dang):
+        if opts and opts.dang:
             _mark(item["id"], opts, "failed", ("publish",), error=st["note"])
 
 
@@ -1199,8 +1173,6 @@ def _lam_not(item: dict, opts: WorkflowOptions, name: str, st: dict) -> None:
         for p in products:
             if not _dang_duoc(p, opts):
                 continue
-            if opts.studio and not (p.get("publish") or {}).get("status"):
-                _send_studio(p["id"], opts, st, item["id"])
             _dang_trinh_duyet(p["id"], opts, st, item["id"])
         if st.get("dang") == "error":
             st.update(status="error", error=(st.get("note") or "Không xếp hàng đăng được").strip())
@@ -1382,7 +1354,7 @@ def _watch_job(item_id: str, opts: WorkflowOptions, jid: str) -> None:
         time.sleep(2)
     if job is not None:
         _mark_job_result(item_id, opts, job)
-        if job["status"] == "done" and opts.save_product and (opts.studio or opts.dang):
+        if job["status"] == "done" and opts.save_product and opts.dang:
             _after_manual(item_id, opts, job)
 
 
@@ -1390,7 +1362,7 @@ MANUAL_NAME = "Chạy tay"           # tên nhóm thành phẩm của video ch�
 
 
 def _after_manual(item_id: str, opts: WorkflowOptions, job: dict) -> None:
-    """Chạy tay có bật gửi Studio hoặc đăng bằng trình duyệt: lưu thành phẩm vào Kho rồi gửi/đăng như bước cuối của quy trình
+    """Chạy tay có bật đăng bằng trình duyệt: lưu thành phẩm vào Kho rồi đăng như bước cuối của quy trình
     theo lịch (`_save_product`). Công đoạn `publish` ghi "running" ngay để dải công đoạn ở tab Quy trình thấy việc đang chờ; lỗi
     chỉ ghi vào công đoạn (nút "Đăng" ở Kho đăng lại được), không làm hỏng tác vụ lồng tiếng đã xong."""
     item = lib.get_item(item_id)
@@ -1579,7 +1551,7 @@ def update(wf_id: str, patch: dict) -> dict:
             wf["name"] = patch["name"].strip()[:60]
         if patch.get("options") is not None:
             new_opts = _options_dict(patch["options"])
-            for key in ("auto_edit", "save_product", "mode", "studio", "dang", "thumb_vi", "rewrite_meta", "new_cover", "cover_ai"):   # lưu từ tab Quy trình không có các phần này: giữ bản cũ
+            for key in ("auto_edit", "save_product", "mode", "dang", "thumb_vi", "rewrite_meta", "new_cover", "cover_ai"):   # lưu từ tab Quy trình không có các phần này: giữ bản cũ
                 if key not in patch["options"].model_fields_set and key in (wf.get("options") or {}):
                     new_opts[key] = wf["options"][key]
             wf["options"] = new_opts

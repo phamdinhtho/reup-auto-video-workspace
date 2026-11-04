@@ -21,7 +21,7 @@ def _thanh_pham(ma, nguon, hoan_thanh=False, publish=None):
 
 
 def _opts(**kw):
-    return SimpleNamespace(**{"dang": object(), "studio": None, "mode": "dub", "save_product": True, **kw})
+    return SimpleNamespace(**{"dang": object(), "mode": "dub", "save_product": True, **kw})
 
 
 class HoanThanhTest(unittest.TestCase):
@@ -68,7 +68,7 @@ class KeHoachTest(unittest.TestCase):
 
     def test_khong_co_buoc_dang_thi_khong_lam_not(self):
         item = _goc("a")[0]
-        self.assertIsNone(wfs._ke_hoach_lam_not(item, [_thanh_pham("p", "a")], _opts(dang=None, studio=None)))
+        self.assertIsNone(wfs._ke_hoach_lam_not(item, [_thanh_pham("p", "a")], _opts(dang=None)))
 
     def test_chua_co_thanh_pham_thi_luu_tu_tac_vu_con_file(self):
         item = _goc("a")[0]

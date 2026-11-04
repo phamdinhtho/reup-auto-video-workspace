@@ -166,7 +166,7 @@ function waSection(title, open, summaryFn) {
   t.className = "wfa-sec-t";
   const SEC_ICONS = { "Cách xử lý": "ui-sliders", "Thông tin chung": "ui-gear", "Lấy video từ kênh": "ui-download", "Giọng đọc": "ui-mic",
                       "Video gốc": "ui-film", "Video xuất ra": "ui-play", "Chỉnh sửa tự động": "ui-scissors", "Thành phẩm": "ui-package",
-                      "Phụ đề .srt": "ui-captions", "Gửi sang Studio": "ui-upload", "Đăng bằng trình duyệt": "ui-zap", "Dịch": "ui-globe", "Tiếng gốc": "ui-volume", "Nguồn video và lịch": "ui-calendar" };
+                      "Phụ đề .srt": "ui-captions", "Đăng bằng trình duyệt": "ui-zap", "Dịch": "ui-globe", "Tiếng gốc": "ui-volume", "Nguồn video và lịch": "ui-calendar" };
   if (SEC_ICONS[title]) t.appendChild(iconEl(SEC_ICONS[title], "sec-ico"));
   t.appendChild(document.createTextNode(title));
   const st = document.createElement("span");

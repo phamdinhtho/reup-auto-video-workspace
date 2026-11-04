@@ -334,12 +334,6 @@ class DubResume(BaseModel):
     audio: EditSource | None = None
 
 
-class StudioSend(BaseModel):
-    """Gửi thành phẩm sang Social Content Studio (xưởng đăng Facebook/YouTube) ngay sau khi lưu vào Kho."""
-    page: str = Field(pattern=r"^[a-z0-9-]{2,40}$")     # slug không gian page (chế độ reup) trong Studio
-    targets: list[Literal["facebook", "youtube"]] = Field(min_length=1, max_length=2)
-
-
 class CapNhatCauHinhStudio(BaseModel):
     url: str | None = Field(None, max_length=200)      # địa chỉ Studio; chỉ nhận máy này (127.0.0.1 / localhost)
     page: str | None = Field(None, pattern=r"^([a-z0-9-]{2,40})?$")
@@ -438,9 +432,8 @@ class WorkflowOptions(BaseModel):
     cover: CoverSubs | None = None          # che phụ đề cứng gốc (cần hard_subs và render)
     auto_edit: AutoEdit | None = None       # chỉnh sửa tự động sau khi dựng video (cần render)
     save_product: bool = True               # lưu video thành phẩm cuối (bản đã chỉnh sửa nếu có) vào Kho: ClipNest / Thành phẩm
-    studio: StudioSend | None = None        # gửi thành phẩm vừa lưu sang Studio để duyệt và đăng (cần save_product)
     dang: DangTrinhDuyet | None = None      # đăng thành phẩm vừa lưu lên kênh/page đã lưu bằng trình duyệt thật (cần save_product)
-    thumb_vi: bool = False                  # tạo ảnh bìa tiếng Việt từ ảnh bìa video gốc (thay chữ Trung), gửi kèm sang Studio (cần save_product)
+    thumb_vi: bool = False                  # tạo ảnh bìa tiếng Việt từ ảnh bìa video gốc (thay chữ Trung), đặt làm ảnh bìa khi đăng (cần save_product)
     rewrite_meta: bool = False              # chế độ giữ video gốc: viết lại tên và mô tả (AI) trước khi lưu thành phẩm để đăng (cần save_product); chế độ dịch luôn tự viết lại
     new_cover: bool = False                 # chế độ giữ video gốc: tạo ảnh bìa MỚI (khung hình khác ảnh bìa gốc + tên thành phẩm in lên) cạnh thành phẩm (cần save_product)
     cover_ai: bool = False                  # KHÔNG CÒN DÙNG (04/11/2026: mọi thumbnail mới đều do AI tạo, không tự xử lý): giữ để đọc cấu hình cũ, bị bỏ qua

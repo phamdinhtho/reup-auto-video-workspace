@@ -40,15 +40,6 @@ async function waLoadProfiles() {
   return wa.profiles;
 }
 
-// Studio (xưởng đăng Facebook/YouTube) có đang chạy không và có những page reup nào; không chạy thì chỉ giữ lựa chọn đã lưu
-async function waLoadStudio() {
-  try {
-    const res = await fetch("/api/studio");
-    const d = await jsonOrEmpty(res);
-    return res.ok ? d : { reachable: false, pages: [], error: d.detail || "Không hỏi được Studio" };
-  } catch { return { reachable: false, pages: [], error: "Không hỏi được Studio" }; }
-}
-
 // Danh sách giọng đọc theo ngôn ngữ (edge-tts, cần mạng); lỗi thì chỉ cho giữ giọng đang đặt hoặc để tự chọn
 async function waLoadVoices() {
   if (wa.voices) return wa.voices;

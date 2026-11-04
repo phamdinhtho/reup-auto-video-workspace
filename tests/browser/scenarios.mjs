@@ -76,8 +76,8 @@ const scheduleSave = {
     ["empty-name", saveRun(`set(nameInput(), ''); const r = await doSave(); set(nameInput(), 'Quy trình A'); return r;`)],
     ["no-language", saveRun(`const on = langBoxes().filter((i) => i.checked); for (const i of on) await flip(i);
         const r = await doSave(); for (const i of on) await flip(i); return { r, back: langBoxes().filter((i) => i.checked).map((i) => i.value) };`)],
-    ["toggle-everything", saveRun(`const lang = new Set(langBoxes()), studio = tgl('Gửi thành phẩm sang Studio');   // Studio để nguyên: bật lên sẽ chặn lưu
-        for (const c of [...P().querySelectorAll('input[type=checkbox]')]) { if (!lang.has(c) && c !== studio && !c.disabled) await flip(c); }
+    ["toggle-everything", saveRun(`const lang = new Set(langBoxes());
+        for (const c of [...P().querySelectorAll('input[type=checkbox]')]) { if (!lang.has(c) && !c.disabled) await flip(c); }
         return await doSave();`)],
     ["selects-and-text", saveRun(`for (const s of [...P().querySelectorAll('select')]) { if (s.options.length > 1) set(s, s.options[s.options.length - 1].value); }
         set(nameInput(), 'Tên quy trình mới');
@@ -94,12 +94,7 @@ const scheduleSave = {
         const first = P().querySelectorAll('.wfa-regions .wfa-row')[0].querySelectorAll('input[type=number]');
         set(first[0], '10'); set(first[2], '30');
         return { rows: P().querySelectorAll('.wfa-regions .wfa-row').length, ...(await doSave()) };`)],
-    ["studio-without-page", saveRun(`await ensure('Lưu video thành phẩm vào Kho', true); await ensure('Gửi thành phẩm sang Studio', true); return await doSave();`)],
-    ["studio-with-page", saveRun(`const sel = [...P().querySelectorAll('.fgroup')].find((g) => g.textContent.includes('Page đích')).querySelector('select');
-        const op = document.createElement('option'); op.value = 'pagethu'; op.textContent = 'pagethu'; sel.appendChild(op); set(sel, 'pagethu');
-        await ensure('Facebook Reels', true); await ensure('YouTube', false);
-        return await doSave();`)],
-    ["studio-without-product", saveRun(`await ensure('Lưu video thành phẩm vào Kho', false); return await doSave();`)],
+    ["without-product", saveRun(`await ensure('Lưu video thành phẩm vào Kho', false); return await doSave();`)],
   ],
 };
 

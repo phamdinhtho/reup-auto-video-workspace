@@ -214,11 +214,11 @@ const wdRefresh = () => Promise.all([wdLoadChannels(), wdLoadDang(), wdLoadGemin
 
 /* ----- Lưu thành quy trình giữ video gốc rồi chạy ----- */
 // Quy trình cùng tên thì cập nhật (nơi đăng, số video, viết lại tên/mô tả), chưa có thì tạo; trả mã quy trình. Tắt hết phần xử lý video (chỉnh sửa tự
-// động, Studio, ảnh bìa) một cách tường minh: cập nhật quy trình cũ mà thiếu các khoá này thì server giữ bản cũ (nếu người dùng đã thêm ở tab Lịch).
+// động, ảnh bìa) một cách tường minh: cập nhật quy trình cũ mà thiếu các khoá này thì server giữ bản cũ (nếu người dùng đã thêm ở tab Lịch).
 async function wdEnsureWorkflow(profile, limit, dich, nhanAi, rewrite, cover) {
   const name = (WD_PREFIX + (profile.name || "YouTube")).slice(0, 60);
   // `new_cover` tạo ảnh bìa mới cạnh thành phẩm (luôn do Gemini làm mới ảnh bìa gốc cho khác ảnh gốc, không có đường làm tại máy); `dang.anh_bia` bảo bộ đăng đặt ảnh đó làm ảnh bìa (YouTube, TikTok, Facebook Page tự đặt được)
-  const options = { mode: "original", langs: ["vi"], save_product: true, auto_edit: null, studio: null, thumb_vi: false, rewrite_meta: rewrite, new_cover: cover,
+  const options = { mode: "original", langs: ["vi"], save_product: true, auto_edit: null, thumb_vi: false, rewrite_meta: rewrite, new_cover: cover,
                     cover_ai: false, dang: { dich, nhan_ai: nhanAi, anh_bia: cover } };
   const body = { options, sources: [], limit, crawl: { profiles: [profile.id], limit } };
   const cur = (await wdFetch("/api/workflows")).workflows.find((w) => w.name === name);

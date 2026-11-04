@@ -1,4 +1,4 @@
-// Quy trình theo lịch, khung chỉnh sửa: các mục sau khi dựng xong (lưu thành phẩm vào Kho, gửi sang Studio).
+// Quy trình theo lịch, khung chỉnh sửa: các mục sau khi dựng xong (lưu thành phẩm vào Kho, đăng bằng trình duyệt).
 
 // Mục 3d. Thành phẩm
 function waEditProduct(ctx) {
@@ -31,13 +31,13 @@ function waEditProduct(ctx) {
   render.input.addEventListener("change", syncProd);
   saveProd.input.addEventListener("change", syncProd);
   syncProd();
-  // Ảnh bìa tiếng Việt: OCR chữ Trung trên ảnh bìa video gốc, dịch, vẽ lại; gửi kèm sang Studio (YouTube đặt làm ảnh bìa)
+  // Ảnh bìa tiếng Việt: OCR chữ Trung trên ảnh bìa video gốc, dịch, vẽ lại; bộ đăng đặt làm ảnh bìa (YouTube, TikTok, Facebook Page)
   const thumbVi = waToggle("Tạo ảnh bìa tiếng Việt từ ảnh bìa video gốc", !!o.thumb_vi);
   const thumbHint = document.createElement("div");
   thumbHint.className = "hint";
   thumbHint.textContent = "Mặc định đọc chữ Trung lớn trên ảnh bìa (OCR tại máy, khoảng 15 giây mỗi video) rồi dịch và vẽ lại bằng tiếng Việt; chữ cách điệu trên nền phức tạp giữ nguyên. "
     + "Nếu Gemini đang bật ở trang AI dịch thì Gemini tạo ảnh thay OCR (khoảng 1 phút mỗi video, tốn hạn mức tạo ảnh của tài khoản, lỗi thì báo lỗi chứ không quay về OCR). "
-    + "Ảnh được gửi kèm sang Studio nếu bật Gửi sang Studio, và đặt làm ảnh bìa khi đăng bằng trình duyệt (YouTube, TikTok, Facebook Page). Ảnh bìa không có chữ để thay thì giữ ảnh gốc.";
+    + "Ảnh được đặt làm ảnh bìa khi đăng bằng trình duyệt (YouTube, TikTok, Facebook Page). Ảnh bìa không có chữ để thay thì giữ ảnh gốc.";
   const secProd = add(waSection("Thành phẩm", false, () => {
     if (!saveProd.input.checked) return "Không lưu vào Kho";
     return ["Lưu vào Kho", isOrig() && rewriteMeta.input.checked ? "viết lại tên/mô tả" : "",
@@ -150,67 +150,5 @@ function waEditDang(ctx) {
   sec.body.append(on.el, waGate(on, aiBox, list, note));      // công tắc nhãn AI đứng TRÊN danh sách nơi đăng (danh sách dài làm nó bị sót khi nằm dưới)
   const out = () => (on.input.checked && saveProd.input.checked ? chosen() : []);
   return { dangOn: on, dangPicks: out, dangAi: ai, sec };
-}
-
-// Mục 3e. Gửi sang Studio
-function waEditStudio(ctx) {
-  const { o, add } = ctx;
-  const { saveProd } = ctx.product;
-  const stu = o.studio || null;
-  const stuOn = waToggle("Gửi thành phẩm sang Studio để duyệt và đăng", !!stu);
-  const stuPage = document.createElement("select");
-  stuPage.className = "text-input";
-  const stuFb = waToggle("Facebook Reels", stu ? stu.targets.includes("facebook") : true);
-  const stuYt = waToggle("YouTube", stu ? stu.targets.includes("youtube") : true);
-  const stuHint = document.createElement("div");
-  stuHint.className = "hint";
-  const stuConn = document.createElement("div");   // nền tảng nào của nơi đăng đã kết nối
-  stuConn.className = "hint";
-  let stuPages = [];
-  const veKetNoi = () => {
-    const p = stuPages.find((x) => x.slug === stuPage.value);
-    const thieu = p ? [p.facebook ? "" : "Facebook", p.youtube ? "" : "YouTube"].filter(Boolean) : [];
-    stuConn.textContent = !p ? "" : thieu.length
-      ? `Nơi đăng này chưa kết nối ${thieu.join(" và ")}: kết nối ở Studio (trang Kết nối) trước khi gửi, nếu không video sẽ chờ ở đó.`
-      : "Nơi đăng này đã kết nối cả Facebook và YouTube.";
-  };
-  const fillStudio = (d) => {
-    stuPages = d.pages || [];
-    const keep = stuPage.value || (stu && stu.page) || d.page || "";
-    stuPage.textContent = "";
-    const slugs = (d.pages || []).map((p) => p.slug);
-    if (keep && !slugs.includes(keep)) {   // đã lưu từ trước mà Studio hiện không liệt kê: giữ nguyên để không mất lựa chọn
-      const op = document.createElement("option");
-      op.value = keep;
-      op.textContent = `${keep} (Studio không liệt kê)`;
-      stuPage.appendChild(op);
-    }
-    for (const p of d.pages || []) {
-      const op = document.createElement("option");
-      op.value = p.slug;
-      op.textContent = p.name || p.slug;
-      stuPage.appendChild(op);
-    }
-    if (keep) stuPage.value = keep;
-    veKetNoi();
-    stuHint.textContent = d.reachable
-      ? ((d.pages || []).length ? "Video vào hộp thư của page này ở Studio; bạn duyệt và đăng ở đó. Chỉ page bật chế độ reup (page.json: che_do) mới hiện ở đây."
-                                : "Studio chưa có page nào bật chế độ reup. Tạo không gian mới với che_do = reup rồi mở lại.")
-      : `Không kết nối được Studio${d.error ? ": " + d.error : ""}. Mở Studio (bash core/dashboard/start.sh) rồi tải lại trang; thành phẩm vẫn được lưu, gửi sau bằng nút ở tab Kho.`;
-  };
-  fillStudio({ reachable: true, pages: [] });
-  stuHint.textContent = "Đang hỏi Studio...";
-  waLoadStudio().then(fillStudio);
-  stuPage.addEventListener("change", veKetNoi);
-  const stuSub = waGate(stuOn, waField("Page đích", stuPage), stuFb.el, stuYt.el, stuConn, stuHint);
-  const stuTargets = () => [stuFb.input.checked ? "facebook" : "", stuYt.input.checked ? "youtube" : ""].filter(Boolean);
-  const secStu = add(waSection("Gửi sang Studio", false, () => {
-    if (!stuOn.input.checked) return "Không";
-    if (!saveProd.input.checked) return "Cần lưu thành phẩm vào Kho";
-    return `${stuPage.value || "chưa chọn page"} · ${stuTargets().map((t) => (t === "facebook" ? "Facebook" : "YouTube")).join(" + ") || "chưa chọn nơi đăng"}`;
-  }));
-  secStu.body.append(stuOn.el, stuSub);
-  saveProd.input.addEventListener("change", () => secStu.refresh());
-  return { stuOn, stuPage, stuTargets, sec: secStu };
 }
 

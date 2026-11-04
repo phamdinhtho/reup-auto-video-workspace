@@ -96,8 +96,7 @@ class ChayThuTrongQuyTrinhTest(KhoTamTest):
 
     def _chay_original(self, **kw):
         st, hang = {}, []
-        with mock.patch.object(quy_trinh, "_send_studio"), \
-                mock.patch.object(quy_trinh.dang_trinh_duyet, "xep_hang", side_effect=lambda *a, **k: hang.append(k) or []):
+        with mock.patch.object(quy_trinh.dang_trinh_duyet, "xep_hang", side_effect=lambda *a, **k: hang.append(k) or []):
             quy_trinh._process_original(self._nguon(), _opts(**kw), "Quy trình thử", st, {"cancel": False})
         return st, hang
 
@@ -115,8 +114,7 @@ class ChayThuTrongQuyTrinhTest(KhoTamTest):
         self._nguon()
         video = self.root / "YouTube" / "Kenh" / "goc.mp4"
         job, st, hang = {"id": "j1", "files": {"video": [str(video)]}, "meta": {}}, {}, []
-        with mock.patch.object(quy_trinh, "_send_studio"), \
-                mock.patch.object(quy_trinh.dang_trinh_duyet, "xep_hang", side_effect=lambda *a, **k: hang.append(k) or []):
+        with mock.patch.object(quy_trinh.dang_trinh_duyet, "xep_hang", side_effect=lambda *a, **k: hang.append(k) or []):
             quy_trinh._save_product(job, lib.get_item("s1"), "Quy trình thử", st, _opts(mode="dub"))
         self.assertIsNotNone(self._co_anh(st["product_id"]))
         self.assertEqual(hang[0]["anh_bia"], True)

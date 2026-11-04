@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from backend.mo_hinh import AutoEdit, StudioSend, WorkflowOptions
+from backend.mo_hinh import AutoEdit, DangTrinhDuyet, WorkflowOptions
 from backend.services.giong_noi import long_tieng
 from backend.services.dung_video import quy_trinh_chuan
 from backend.services.tu_dong_hoa import quy_trinh
@@ -37,7 +37,7 @@ class GraphTest(unittest.TestCase):
     def test_enabled_follows_options(self):
         keys = lambda o: [s.key for s in quy_trinh_chuan.enabled(o)]   # noqa: E731
         self.assertEqual(keys(_opts()), ["download", "transcript", "translate", "voice", "render", "qc"])
-        full = _opts(auto_edit=AutoEdit(trim_start=3), thumb_vi=True, auto_gender=True, studio=StudioSend(page="reup", targets=["facebook"]))
+        full = _opts(auto_edit=AutoEdit(trim_start=3), thumb_vi=True, auto_gender=True, dang=_dang())
         self.assertEqual(keys(full), [s.key for s in quy_trinh_chuan.STAGES])
         self.assertEqual(keys(_opts(auto_gender=True)), ["download", "transcript", "gender", "translate", "voice", "render", "qc"])
         self.assertEqual(keys(_opts(render=False)), ["download", "transcript", "translate", "voice"])
@@ -46,9 +46,9 @@ class GraphTest(unittest.TestCase):
     def test_disabled_stage_is_skipped_when_resolving_dependencies(self):
         self.assertEqual(quy_trinh_chuan.deps("qc", _opts()), ["render"])                        # edit tắt: qc nối thẳng render
         self.assertEqual(quy_trinh_chuan.deps("qc", _opts(auto_edit=AutoEdit(trim_start=3))), ["edit"])   # edit đã sau render
-        studio = StudioSend(page="reup", targets=["facebook"])
-        self.assertEqual(quy_trinh_chuan.deps("publish", _opts(studio=studio)), ["qc"])
-        self.assertEqual(quy_trinh_chuan.deps("publish", _opts(studio=studio, mode="original")), ["download"])
+        dang = _dang()
+        self.assertEqual(quy_trinh_chuan.deps("publish", _opts(dang=dang)), ["qc"])
+        self.assertEqual(quy_trinh_chuan.deps("publish", _opts(dang=dang, mode="original")), ["download"])
 
     def test_descendants_use_the_full_graph(self):
         self.assertEqual(quy_trinh_chuan.descendants("render"), ["render", "edit", "qc", "publish"])
@@ -89,8 +89,12 @@ class SignatureTest(unittest.TestCase):
         self.assertNotEqual(a, b)
 
 
+def _dang() -> DangTrinhDuyet:
+    return DangTrinhDuyet(dich=["0123456789ab"])
+
+
 def _full() -> dict:
-    return _opts(auto_edit=AutoEdit(trim_start=3), thumb_vi=True, studio=StudioSend(page="reup", targets=["facebook"]))
+    return _opts(auto_edit=AutoEdit(trim_start=3), thumb_vi=True, dang=_dang())
 
 
 class LibraryCase(unittest.TestCase):
@@ -339,11 +343,11 @@ class ManualStageTest(LibraryCase):
 
     def test_manual_mark_stays_done_when_the_steps_before_it_were_never_recorded(self):
         quy_trinh_chuan.record_manual("a1", "publish", "Đã gửi Studio (thủ công)")
-        o = _opts(save_product=True, studio=StudioSend(page="pagethu", targets=["facebook"]))
+        o = _opts(save_product=True, dang=_dang())
         self.assertEqual(self._publish(o)["state"], "done")          # video cũ: qc/edit/cover chưa có bản ghi vẫn không thành "cần làm lại"
 
     def test_automatic_success_keeps_the_normal_label_and_is_not_manual(self):
-        o = _opts(save_product=True, studio=StudioSend(page="pagethu", targets=["facebook"]))
+        o = _opts(save_product=True, dang=_dang())
         sigs = quy_trinh_chuan.signatures(self.item(), o)
         quy_trinh_chuan.record("a1", {"publish": quy_trinh_chuan.make_record("success", sigs["publish"])})
         d = self._publish(o)
