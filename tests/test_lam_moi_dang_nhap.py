@@ -141,7 +141,7 @@ class RefreshTest(Env):
 
     def test_unsupported_platform_is_404(self):
         with self.assertRaises(HTTPException) as cm:
-            pl.refresh("YouTube")
+            pl.refresh("Facebook")
         self.assertEqual(cm.exception.status_code, 404)
 
     def test_auto_refresh_only_touches_platforms_that_need_it(self):

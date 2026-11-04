@@ -1,6 +1,7 @@
 """Đăng nhập bằng cửa sổ riêng (Bilibili, Douyin, TikTok): đổi cookie DevTools sang Netscape, phát hiện đã đăng nhập,
 vòng hỏi cookie, kiểm tra yêu cầu (không mở trình duyệt thật)."""
 
+import itertools
 import unittest
 from unittest import mock
 
@@ -52,6 +53,62 @@ class LoginDetectionTest(unittest.TestCase):
         self.assertFalse(pl.has_login([_c("sessionid", "x", domain=".tiktok.com")], "Douyin"))
         self.assertTrue(pl.has_login([_c("sessionid", "x", domain=".tiktok.com")], "TikTok"))
         self.assertFalse(pl.has_login([_c("SESSDATA", "x")], "Douyin"))
+
+
+class YouTubeLoginTest(unittest.TestCase):
+    """YouTube: đăng nhập ở cửa sổ THƯỜNG (không cổng gỡ lỗi, vì Google chặn) rồi đọc cookie bằng trình duyệt ẩn."""
+
+    def setUp(self):
+        pl._set("idle")
+        pl._cancel.clear()
+
+    def tearDown(self):
+        pl._set("idle")
+        pl._cancel.clear()
+
+    def test_login_is_the_google_session_cookie_on_google_or_youtube_domain(self):
+        self.assertTrue(pl.has_login([_c("__Secure-3PSID", "x", domain=".google.com")], "YouTube"))
+        self.assertTrue(pl.has_login([_c("__Secure-3PSID", "x", domain=".youtube.com")], "YouTube"))
+        self.assertFalse(pl.has_login([_c("NID", "x", domain=".google.com")], "YouTube"))
+        self.assertFalse(pl.has_login([_c("__Secure-3PSID", "", domain=".google.com")], "YouTube"))
+
+    def test_google_cookies_are_kept_for_youtube(self):
+        text = pl.to_netscape([_c("__Secure-3PSID", "x", domain=".google.com"), _c("VISITOR", "v", domain=".youtube.com"),
+                               _c("sessionid", "d", domain=".douyin.com")], "YouTube")
+        self.assertEqual(len([l for l in text.splitlines() if not l.startswith("# ")]), 2)
+
+    def _chay(self, poll_values, doc_lai):
+        proc = mock.Mock()
+        proc.poll.side_effect = itertools.chain(poll_values, itertools.repeat(poll_values[-1]))   # giá trị cuối lặp mãi (khối finally cũng hỏi)
+        with mock.patch.object(pl.trinh_duyet_bilibili, "tim_trinh_duyet", return_value="edge.exe"), \
+                mock.patch.object(pl.subprocess, "Popen", return_value=proc) as popen, \
+                mock.patch.object(pl.time, "sleep"), \
+                mock.patch.object(pl, "_doc_lai", return_value=doc_lai) as doc, \
+                mock.patch.object(pl, "LOGIN_ROOT", pl.Path(__import__("tempfile").mkdtemp())):
+            pl._run_thuong("YouTube")
+        return popen, doc, proc
+
+    def test_window_has_no_debugging_port_and_cookies_are_read_after_it_is_closed(self):
+        popen, doc, _ = self._chay([None, None, 0, 0], {"refreshed": True, "count": 31, "message": "ok"})
+        flags = popen.call_args.args[0]
+        self.assertFalse(any("remote-debugging" in f for f in flags), "Google chặn đăng nhập khi có cổng gỡ lỗi")
+        self.assertFalse(any("headless" in f for f in flags))
+        doc.assert_called_once()
+        s = pl.status()
+        self.assertEqual((s["state"], s["count"]), ("done", 31))
+
+    def test_closing_before_logging_in_is_reported_and_nothing_is_saved(self):
+        self._chay([0, 0], {"refreshed": False, "message": "Phiên đăng nhập YouTube đã hết hạn."})
+        s = pl.status()
+        self.assertEqual(s["state"], "failed")
+        self.assertIn("YouTube", s["message"])
+
+    def test_cancel_closes_the_window_and_does_not_read_cookies(self):
+        pl._cancel.set()
+        popen, doc, proc = self._chay([None, None, None], {"refreshed": True, "count": 1, "message": ""})
+        doc.assert_not_called()
+        proc.terminate.assert_called()
+        self.assertEqual(pl.status()["state"], "failed")
 
 
 class PollTest(unittest.TestCase):
@@ -113,8 +170,17 @@ class StartTest(unittest.TestCase):
 
     def test_unsupported_platform_is_404(self):
         with self.assertRaises(HTTPException) as cm:
-            pl.start("YouTube")
+            pl.start("Facebook")
         self.assertEqual(cm.exception.status_code, 404)
+
+    def test_youtube_uses_the_two_phase_runner_and_the_others_keep_devtools_login(self):
+        with mock.patch.object(pl.trinh_duyet_bilibili, "tim_trinh_duyet", return_value="edge.exe"), \
+                mock.patch.object(pl.threading, "Thread") as th:
+            pl.start("youtube")
+            self.assertIs(th.call_args.kwargs["target"], pl._run_thuong)
+            pl._set("idle")
+            pl.start("Douyin")
+            self.assertIs(th.call_args.kwargs["target"], pl._run)
 
     def test_no_browser_is_503(self):
         with mock.patch.object(pl.trinh_duyet_bilibili, "tim_trinh_duyet", return_value=None):

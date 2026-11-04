@@ -9,7 +9,10 @@ Giá trị cookie không bao giờ ra khỏi server, không vào log hay thông 
 Nên dùng TÀI KHOẢN PHỤ (quy ước của dự án). Mỗi lúc chỉ một cửa sổ đăng nhập.
 
 Nền tảng hỗ trợ: Bilibili (đã thử tới bước lấy cookie ẩn danh), Douyin và TikTok (cùng cơ chế, cookie đăng nhập
-`sessionid`). YouTube/Facebook chưa đưa vào vì Google/Meta hay chặn đăng nhập trên trình duyệt bật cổng gỡ lỗi.
+`sessionid`). YouTube (04/11/2026, người dùng gặp "Sign in to confirm you're not a bot") đi đường HAI GIAI ĐOẠN
+(`"thuong": True`) vì Google chặn đăng nhập trên trình duyệt bật cổng gỡ lỗi: (1) cửa sổ THƯỜNG, không có cổng gỡ lỗi, để
+người dùng đăng nhập rồi ĐÓNG cửa sổ; (2) mở lại ẩn cùng hồ sơ với cổng gỡ lỗi chỉ để đọc cookie (`_doc_lai`, cùng đường với
+`refresh`). Facebook chưa đưa vào (Meta cũng hay chặn).
 """
 
 import os
@@ -29,11 +32,15 @@ LOGINS = {
     "Bilibili": {"url": "https://passport.bilibili.com/login", "cookie": "SESSDATA"},
     "Douyin": {"url": "https://www.douyin.com/", "cookie": "sessionid"},
     "TikTok": {"url": "https://www.tiktok.com/login", "cookie": "sessionid"},
+    # `thuong`: Google không cho đăng nhập khi trình duyệt có cổng gỡ lỗi nên đăng nhập ở cửa sổ thường rồi mới đọc cookie
+    "YouTube": {"url": "https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fwww.youtube.com%2F",
+                "cookie": "__Secure-3PSID", "thuong": True},
 }
 LOGIN_ROOT = Path(os.environ.get("PLATFORM_LOGIN_DIR") or THU_MUC_DU_LIEU / "login")
 LOGIN_TIMEOUT = 600        # giây chờ người dùng đăng nhập xong
 POLL_SECONDS = 2.0
-REFRESH_PAGES = {"Bilibili": "https://www.bilibili.com/", "Douyin": "https://www.douyin.com/", "TikTok": "https://www.tiktok.com/"}
+REFRESH_PAGES = {"Bilibili": "https://www.bilibili.com/", "Douyin": "https://www.douyin.com/", "TikTok": "https://www.tiktok.com/",
+                 "YouTube": "https://www.youtube.com/"}
 REFRESH_SETTLE = 6.0        # giây để trang chạy script và gia hạn cookie trước khi đọc
 SETTLE_SECONDS = 10         # giây chờ trang ghi nốt trạng thái đăng nhập (refresh_token) trước khi đóng cửa sổ
 TOKEN_KEY = "ac_time_value"  # khoá localStorage chứa refresh_token của Bilibili (cần để Bilibili gia hạn cookie)
@@ -224,6 +231,50 @@ def _run(platform: str) -> None:
                 proc.kill()
 
 
+def _run_thuong(platform: str) -> None:
+    """Đăng nhập kiểu thường (YouTube): giai đoạn 1 là cửa sổ KHÔNG có cổng gỡ lỗi để người dùng đăng nhập và đóng lại,
+    giai đoạn 2 là `_doc_lai` (trình duyệt ẩn cùng hồ sơ, đọc cookie). Không xoá phiên cũ: hồ sơ đã đăng nhập sẵn thì chỉ cần
+    đóng cửa sổ. Giá trị cookie không đi qua đây."""
+    exe = trinh_duyet_bilibili.tim_trinh_duyet()
+    profile = LOGIN_ROOT / platform.lower()
+    proc = None
+    try:
+        profile.mkdir(parents=True, exist_ok=True)
+        try:
+            (profile / "DevToolsActivePort").unlink()
+        except OSError:
+            pass
+        flags = ["--no-first-run", "--no-default-browser-check", "--lang=vi", "--window-size=520,760",
+                 "--window-position=60,40", f"--user-data-dir={profile}", LOGINS[platform]["url"]]
+        proc = subprocess.Popen([exe, *flags], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        _set("waiting", f"Hãy đăng nhập {platform} trong cửa sổ vừa mở (chỉ dùng tài khoản phụ). Đăng nhập xong thì ĐÓNG cửa sổ đó "
+                        "để AutoReup lưu cookie; nếu đã đăng nhập sẵn thì chỉ cần đóng.")
+        deadline = time.time() + LOGIN_TIMEOUT
+        while proc.poll() is None and time.time() < deadline and not _cancel.is_set():
+            time.sleep(POLL_SECONDS)
+        if proc.poll() is None:                     # hết giờ hoặc huỷ: đóng giúp
+            _set("failed", "Đã huỷ." if _cancel.is_set() else
+                 "Hết thời gian chờ (10 phút) mà cửa sổ chưa đóng. Bấm nút để thử lại.")
+            return
+        _set("waiting", f"Đang đọc cookie {platform} (vài giây)...")
+        kq = _doc_lai(platform, exe, profile)
+        if kq.get("refreshed"):
+            _set("done", f"Đã lưu {kq.get('count', 0)} cookie {platform}.", int(kq.get("count") or 0))
+        else:
+            _set("failed", kq.get("message") or f"Chưa thấy phiên đăng nhập {platform}: có thể bạn đóng cửa sổ trước khi đăng nhập xong.")
+    except HTTPException as e:
+        _set("failed", str(e.detail))
+    except Exception as e:
+        _set("failed", f"Không mở được cửa sổ đăng nhập ({type(e).__name__}).")
+    finally:
+        if proc is not None and proc.poll() is None:
+            try:
+                proc.terminate()
+                proc.wait(timeout=8)
+            except Exception:
+                proc.kill()
+
+
 def _pick(platform: str):
     return next((p for p in LOGINS if p.lower() == (platform or "").lower()), None)
 
@@ -244,6 +295,12 @@ def refresh(platform: str) -> dict:
     with _lock:
         if _state["state"] == "waiting":
             raise HTTPException(409, "Đang có một cửa sổ đăng nhập mở, hãy hoàn tất hoặc huỷ trước.")
+    return _doc_lai(name, exe, profile)
+
+
+def _doc_lai(name: str, exe: str, profile: Path) -> dict:
+    """Mở trình duyệt ẨN trên hồ sơ đã đăng nhập, vào trang chủ, đọc cookie rồi ghi đè cookies/<nền tảng>.txt.
+    Dùng chung cho `refresh` và giai đoạn 2 của đăng nhập kiểu thường (YouTube). Trả thêm `count` = số cookie đã lưu."""
     if not _refresh_lock.acquire(blocking=False):
         return {"refreshed": False, "message": "Đang có một lượt làm mới khác, hãy thử lại sau ít giây."}
     proc = cdp = None
@@ -284,9 +341,9 @@ def refresh(platform: str) -> dict:
     result = ck.nhap_cookie(to_netscape(cookies, name))
     n = (result.get("imported") or {}).get(name, 0)
     if missing_token:
-        return {"refreshed": True, "message": f"Đã đọc lại {n} cookie {name}, nhưng phiên thiếu refresh_token nên "
-                                              "Bilibili không gia hạn được: hãy Đăng nhập lại một lần (đợi tới khi cửa sổ tự đóng)."}
-    return {"refreshed": True, "message": f"Đã làm mới {n} cookie {name}."}
+        return {"refreshed": True, "count": n, "message": f"Đã đọc lại {n} cookie {name}, nhưng phiên thiếu refresh_token nên "
+                                                          "Bilibili không gia hạn được: hãy Đăng nhập lại một lần (đợi tới khi cửa sổ tự đóng)."}
+    return {"refreshed": True, "count": n, "message": f"Đã làm mới {n} cookie {name}."}
 
 
 def needs_refresh(platform: str, now: float | None = None) -> bool:
@@ -344,7 +401,7 @@ def start(platform: str) -> dict:
         _cancel.clear()
         _state.update(platform=name, state="waiting", message=f"Đang mở cửa sổ đăng nhập {name}...", count=0,
                       started_at=time.time())
-    threading.Thread(target=_run, args=(name,), daemon=True).start()
+    threading.Thread(target=_run_thuong if LOGINS[name].get("thuong") else _run, args=(name,), daemon=True).start()
     return status()
 
 
