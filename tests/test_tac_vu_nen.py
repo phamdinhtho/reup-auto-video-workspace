@@ -66,6 +66,26 @@ class TacVuNenTest(unittest.TestCase):
             {"id": "i2", "title": "V2", "status": "running", "stage": "Nhận dạng giọng nói", "job_id": None},
         ])
 
+    def test_trang_quy_trinh_3_nhan_du_truong_de_ve_bang_tien_trinh(self):
+        """Lỗi thật (phát hiện khi chạy thử Quy trình 3 ngày 04/11/2026): route cắt mỗi video còn năm trường nên bảng tiến trình của trang Quy trình 3 không thấy thành phẩm,
+        bước viết lại tên, lấy ảnh bìa gốc, làm mới ảnh bìa, và cả `crawl` của lần chạy."""
+        muc = {"id": "i1", "title": "V1", "status": "running", "stage": "Đang tạo ảnh bìa mới", "job_id": None, "platform": "YouTube", "percent": None,
+               "product_id": "p1", "meta": "same", "meta_title": "V1", "cover_goc": "done", "cover_goc_note": "", "cover": "running", "dang": "ok",
+               "error": None, "ban_nhap_noi_bo": "không được lộ"}
+        luot = {"id": "r1", "workflow_id": "w1", "name": "Q3", "status": "running", "items": [muc], "crawl": [{"id": "k1", "name": "Kênh", "status": "done", "saved": 1}]}
+        ket_qua = self._lay_du_lieu(cac_luot=[luot])["runs"][0]
+        it = ket_qua["items"][0]
+        for khoa in ("product_id", "meta", "meta_title", "cover_goc", "cover_goc_note", "cover", "dang", "error"):
+            self.assertEqual(it[khoa], muc[khoa], khoa)
+        self.assertNotIn("ban_nhap_noi_bo", it)                     # vẫn là danh sách trắng: trường lạ không lọt ra
+        self.assertNotIn("platform", it)
+        self.assertEqual(ket_qua["crawl"][0]["name"], "Kênh")
+
+    def test_muc_chua_co_truong_quy_trinh_3_van_chi_co_nam_truong(self):
+        luot = {"id": "r1", "workflow_id": "w1", "name": "Q1", "status": "running", "items": [{"id": "i1", "title": "V", "status": "queued"}]}
+        it = self._lay_du_lieu(cac_luot=[luot])["runs"][0]["items"][0]
+        self.assertEqual(sorted(it), ["id", "job_id", "stage", "status", "title"])
+
     def test_kho_tat_thi_tra_du_lieu_rong(self):
         with mock.patch.object(kho, "LIBRARY_ENABLED", False):
             du_lieu = asyncio.run(tac_vu_nen.lay_tac_vu_nen())

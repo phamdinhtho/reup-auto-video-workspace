@@ -134,6 +134,26 @@ class AnhBiaMoiTest(unittest.TestCase):
         self.assertEqual(info["ai"], False)
         self.assertIn("Gemini đang bận", info["ai_loi"])
 
+    def test_required_ai_failure_raises_and_writes_no_cover(self):
+        """Người dùng chốt 04/11/2026: mọi thumbnail mới đều do AI tạo, không tự xử lý. Với `ai_bat_buoc` (cách dùng của quy trình và nút ở Kho) AI lỗi thì KHÔNG có ảnh."""
+        video = _video_mau(self.dir)
+
+        def ai(khung, dst):
+            raise RuntimeError("I can create more images as soon as your limit resets")
+
+        dich = self.dir / "bat-buoc.vi.jpg"
+        with self.assertRaises(anh_bia_moi.LoiAnhBia) as cm:
+            anh_bia_moi.tao(video, 8.0, "Tên", None, dich, ai=ai, ai_bat_buoc=True)
+        self.assertIn("limit resets", str(cm.exception))
+        self.assertFalse(dich.exists())                                                     # không có ảnh làm tại máy thay thế
+
+    def test_required_ai_success_is_unchanged(self):
+        from PIL import Image
+        video = _video_mau(self.dir)
+        dich = self.dir / "bat-buoc-ok.vi.jpg"
+        info = anh_bia_moi.tao(video, 8.0, "Tên", None, dich, ai=lambda khung, dst: Image.new("RGB", (960, 540), (0, 60, 200)).save(dst, "JPEG"), ai_bat_buoc=True)
+        self.assertEqual((info["ai"], info["ai_loi"], dich.is_file()), (True, None, True))
+
     def test_without_ai_nothing_changes(self):
         info = anh_bia_moi.tao(_video_mau(self.dir), 8.0, "Tên", None, self.dir / "x.vi.jpg")
         self.assertEqual((info["ai"], info["ai_loi"]), (False, None))

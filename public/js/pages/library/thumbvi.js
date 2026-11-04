@@ -88,16 +88,15 @@ async function ltMake() {
 async function ltNew() {
   const i = lt.item;
   if (!i || lt.busy) return;
-  const ai = $("lt-new-ai").checked;
   const btn = $("lt-new");
   lt.busy = true;
   ltRender();
   setBtnText(btn, "Đang tạo ảnh bìa mới...");
   $("lt-list").textContent = "";
-  $("lt-note").textContent = ai ? "Đang nhờ Gemini làm mới ảnh bìa gốc (khoảng 20 đến 60 giây)..." : "Đang chọn khung hình và in tên (vài giây)...";
+  $("lt-note").textContent = "Đang nhờ Gemini làm mới ảnh bìa gốc (khoảng 20 đến 60 giây)...";
   try {
     const res = await fetch(`/api/library/${encodeURIComponent(i.id)}/thumb/new`, {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ai }),
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({}),
     });
     const d = await jsonOrEmpty(res);
     if (!res.ok) throw new Error(typeof d.detail === "string" ? d.detail : "Không tạo được ảnh bìa mới");

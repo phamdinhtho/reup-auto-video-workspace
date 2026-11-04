@@ -4,7 +4,7 @@
 // phẩm, xếp hàng đăng). Ở đây chỉ hiện tiến độ, cùng kiểu khung "Tiến trình" của quy trình 1: mỗi bước là một ô, chi tiết từng video hoặc từng nơi
 // đăng nằm trong ô. Dữ liệu lấy từ GET /api/activity (lần chạy) và GET /api/dang (việc đăng). Nơi đăng KHÔNG được nhớ qua các lần mở trang và luôn
 // hỏi xác nhận trước khi chạy: đăng công khai khó thu hồi.
-const wd = { busy: false, wfId: null, profiles: [], dich: [], nenTang: {}, chosen: [], rewrite: true, cover: true, coverAi: false, limit: 0 };
+const wd = { busy: false, wfId: null, profiles: [], dich: [], nenTang: {}, chosen: [], rewrite: true, cover: true, limit: 0 };
 const WD_PREFIX = "Reup trực tiếp · ";                 // tên quy trình = tiền tố + tên kênh: mỗi kênh một quy trình, chạy lại thì cập nhật chứ không tạo thêm
 const WD_INPUTS_KEY = "clipnest-direct-inputs";
 const WD_POLL_MS = 2000;
@@ -90,7 +90,7 @@ function wdSetError(msg) {
 
 /* ----- Nhớ kênh, số video và các lựa chọn viết lại tên/mô tả, ảnh bìa lần trước (nơi đăng thì không nhớ) ----- */
 function wdSaveInputs() {
-  try { localStorage.setItem(WD_INPUTS_KEY, JSON.stringify({ channel: $("wd-channel").value, limit: $("wd-limit").value, meta: $("wd-meta").checked, cover: $("wd-cover").checked, coverAi: $("wd-cover-ai").checked })); } catch { /* không có localStorage thì thôi */ }
+  try { localStorage.setItem(WD_INPUTS_KEY, JSON.stringify({ channel: $("wd-channel").value, limit: $("wd-limit").value, meta: $("wd-meta").checked, cover: $("wd-cover").checked })); } catch { /* không có localStorage thì thôi */ }
 }
 function wdReadInputs() {
   try { return JSON.parse(localStorage.getItem(WD_INPUTS_KEY) || "null") || {}; } catch { return {}; }
@@ -101,20 +101,17 @@ function wdReadInputs() {
   if (Number.isInteger(limit) && limit >= 1 && limit <= 50) $("wd-limit").value = String(limit);
   if (typeof saved.meta === "boolean") $("wd-meta").checked = saved.meta;
   if (typeof saved.cover === "boolean") $("wd-cover").checked = saved.cover;
-  if (typeof saved.coverAi === "boolean") $("wd-cover-ai").checked = saved.coverAi;
 }
 
-// Công tắc AI chỉ có nghĩa khi tạo ảnh bìa mới; dòng dưới nó cho biết Gemini (trang AI dịch) đã sẵn sàng chưa. Gemini chưa sẵn sàng vẫn bật được:
-// server dùng ảnh làm tại máy và ghi chú ở ô "Tạo ảnh bìa mới", nên ảnh bìa mới luôn có
+// Ảnh bìa mới LUÔN do AI (Gemini) tạo, không có đường làm tại máy; dòng ghi chú dưới ô cho biết Gemini (trang AI dịch) đã sẵn sàng chưa. Gemini chưa sẵn sàng vẫn chạy được:
+// ảnh bìa mới báo lỗi ở ô "Làm mới ảnh bìa" và bài dùng ảnh bìa mặc định của nền tảng
 const wdGemini = { enabled: false, loggedIn: false, known: false };
 function wdSyncCover() {
-  const ai = $("wd-cover-ai");
-  ai.disabled = !$("wd-cover").checked;
-  $("wd-cover-ai-note").textContent = !ai.checked || ai.disabled ? ""
+  $("wd-cover-ai-note").textContent = !$("wd-cover").checked ? ""
     : !wdGemini.known ? "Không hỏi được trạng thái Gemini."
     : wdGemini.enabled ? "Gemini đã sẵn sàng."
-    : wdGemini.loggedIn ? "Gemini chưa bật: bật ở trang AI dịch, không thì ảnh sẽ làm tại máy."
-    : "Chưa đăng nhập Gemini: đăng nhập và bật ở trang AI dịch, không thì ảnh sẽ làm tại máy.";
+    : wdGemini.loggedIn ? "Gemini chưa bật: bật ở trang AI dịch, không thì ảnh bìa mới không tạo được (bài dùng ảnh bìa mặc định của nền tảng)."
+    : "Chưa đăng nhập Gemini: đăng nhập và bật ở trang AI dịch, không thì ảnh bìa mới không tạo được (bài dùng ảnh bìa mặc định của nền tảng).";
 }
 async function wdLoadGemini() {
   try {
@@ -173,7 +170,7 @@ function wdSyncBar() {
   const k = wdChosen().length;
   const limit = Number($("wd-limit").value) || 0;
   $("wd-bar-note").textContent = !k ? "Chọn ít nhất một nơi đăng để chạy."
-    : `Lấy tối đa ${limit} video mới nhất rồi đăng nguyên bản lên ${k} nơi${$("wd-meta").checked ? ", tên và mô tả được viết lại" : ""}${$("wd-cover").checked ? `, ảnh bìa mới${$("wd-cover-ai").checked ? " (AI làm mới)" : ""}` : ""}.`;
+    : `Lấy tối đa ${limit} video mới nhất rồi đăng nguyên bản lên ${k} nơi${$("wd-meta").checked ? ", tên và mô tả được viết lại" : ""}${$("wd-cover").checked ? `, ảnh bìa mới (AI làm mới)` : ""}.`;
 }
 
 function wdRenderDang(d) {
@@ -218,11 +215,11 @@ const wdRefresh = () => Promise.all([wdLoadChannels(), wdLoadDang(), wdLoadGemin
 /* ----- Lưu thành quy trình giữ video gốc rồi chạy ----- */
 // Quy trình cùng tên thì cập nhật (nơi đăng, số video, viết lại tên/mô tả), chưa có thì tạo; trả mã quy trình. Tắt hết phần xử lý video (chỉnh sửa tự
 // động, Studio, ảnh bìa) một cách tường minh: cập nhật quy trình cũ mà thiếu các khoá này thì server giữ bản cũ (nếu người dùng đã thêm ở tab Lịch).
-async function wdEnsureWorkflow(profile, limit, dich, nhanAi, rewrite, cover, coverAi) {
+async function wdEnsureWorkflow(profile, limit, dich, nhanAi, rewrite, cover) {
   const name = (WD_PREFIX + (profile.name || "YouTube")).slice(0, 60);
-  // `new_cover` tạo ảnh bìa mới cạnh thành phẩm (`cover_ai`: Gemini làm mới ảnh bìa gốc cho khác ảnh gốc); `dang.anh_bia` bảo bộ đăng đặt ảnh đó làm ảnh bìa (YouTube, TikTok, Facebook Page tự đặt được)
+  // `new_cover` tạo ảnh bìa mới cạnh thành phẩm (luôn do Gemini làm mới ảnh bìa gốc cho khác ảnh gốc, không có đường làm tại máy); `dang.anh_bia` bảo bộ đăng đặt ảnh đó làm ảnh bìa (YouTube, TikTok, Facebook Page tự đặt được)
   const options = { mode: "original", langs: ["vi"], save_product: true, auto_edit: null, studio: null, thumb_vi: false, rewrite_meta: rewrite, new_cover: cover,
-                    cover_ai: cover && coverAi, dang: { dich, nhan_ai: nhanAi, anh_bia: cover } };
+                    cover_ai: false, dang: { dich, nhan_ai: nhanAi, anh_bia: cover } };
   const body = { options, sources: [], limit, crawl: { profiles: [profile.id], limit } };
   const cur = (await wdFetch("/api/workflows")).workflows.find((w) => w.name === name);
   if (cur) {
@@ -431,14 +428,13 @@ async function wdRun(ev) {
   const label = link || $("wd-channel").selectedOptions[0].textContent;
   const rewrite = $("wd-meta").checked;
   const cover = $("wd-cover").checked;
-  const coverAi = cover && $("wd-cover-ai").checked;
   const chosen = dich.map((id) => wd.dich.find((d) => d.id === id)).filter(Boolean);
-  const doi = [rewrite && "tên và mô tả được AI viết lại", cover && `ảnh bìa được thay bằng ảnh mới${coverAi ? " (Gemini làm mới ảnh bìa gốc)" : ""}`].filter(Boolean);   // phần duy nhất khác bản gốc
+  const doi = [rewrite && "tên và mô tả được AI viết lại", cover && "ảnh bìa được thay bằng ảnh mới do AI (Gemini) làm mới từ ảnh bìa gốc"].filter(Boolean);   // phần duy nhất khác bản gốc
   const msg = `Tối đa ${limit} video mới nhất của kênh YouTube «${label}» sẽ được tải về và đăng CÔNG KHAI lên: ${chosen.map(wdLabel).join(", ")}. ${doi.length ? `Video giữ nguyên bản, chỉ khác: ${doi.join("; ")}.` : "Video giữ nguyên bản."} Video đã có trong Kho, đã đăng rồi hoặc chỉ dành cho hội viên trả phí của kênh thì bỏ qua.\nĐăng công khai khó thu hồi, hãy chắc rằng đúng kênh nguồn và đúng nơi đăng.`;
   if (!(await confirmDialog(msg, { title: "Đăng công khai?", ok: "Lấy video và đăng", cancel: "Không đăng lúc này", danger: true }))) return;
   wd.busy = true;
   wd.wfId = null;
-  Object.assign(wd, { chosen, rewrite, cover, coverAi, limit });
+  Object.assign(wd, { chosen, rewrite, cover, limit });
   $("wd-run").disabled = true;
   $("wd-steps").hidden = false;
   for (let i = 0; i < WD_STEPS; i++) { wdStep(i, "pending", ""); wdRows(i, []); }
@@ -448,7 +444,7 @@ async function wdRun(ev) {
     wdStep(0, "run", "Đang kiểm tra kênh...");
     const profile = await wdChannel();
     wdSaveInputs();                                            // kênh và số video hợp lệ: nhớ lại dù lần chạy này có lỗi giữa chừng
-    flow = await wdEnsureWorkflow(profile, limit, dich, $("wd-ai").checked, rewrite, cover, coverAi);
+    flow = await wdEnsureWorkflow(profile, limit, dich, $("wd-ai").checked, rewrite, cover);
     wd.wfId = flow.id;
     const run = await wdFetch(`/api/workflows/${encodeURIComponent(flow.id)}/run`, "POST");
     $("wd-cancel").hidden = false;

@@ -33,7 +33,7 @@ function waEditPanel(w) {
   const { srcLangSel, hasHard, hardLangSel, cover, coverAuto, coverMode, coverPos, coverH, coverTop, coverTopPos, sec: secSrcVideo } = origVideo;
   const { autoOn, fmtSel, fitSel, trimOn, trimStart, trimEnd, logoOn, logoPos, logoSize, logoOp, wmOn, wmText, wmFont, wmColor, wmPos, wmSize, wmOp, regOn, regs, syncEdit } = autoEdit;
   const { wm } = autoEdit;
-  const { saveProd, thumbVi, rewriteMeta, newCover, coverAi, syncProd } = product;
+  const { saveProd, thumbVi, rewriteMeta, newCover, syncProd } = product;
   const { stuOn, stuPage, stuTargets } = studio;
   const { dangOn, dangPicks, dangAi } = dangSec;
   const { srt, fb, sec: secSrt } = srtSec;
@@ -104,7 +104,7 @@ function waEditPanel(w) {
       thumb_vi: saveProd.input.checked && thumbVi.input.checked,
       rewrite_meta: isOrig() && saveProd.input.checked && rewriteMeta.input.checked,
       new_cover: isOrig() && saveProd.input.checked && newCover.input.checked,
-      cover_ai: isOrig() && saveProd.input.checked && newCover.input.checked && coverAi.input.checked,
+      cover_ai: false,                                        // không còn công tắc: ảnh bìa mới luôn do AI tạo (server bỏ qua trường này)
       studio: stuOn.input.checked && saveProd.input.checked ? { page: stuPage.value, targets: stuTargets() } : null,
       dang: dangPicks().length ? { dich: dangPicks(), nhan_ai: dangAi.input.checked, anh_bia: isOrig() && saveProd.input.checked && newCover.input.checked } : null,   // bộ đăng đặt ảnh bìa mới làm ảnh bìa (YouTube, TikTok, Facebook Page)
       export_srt: srt.input.checked,

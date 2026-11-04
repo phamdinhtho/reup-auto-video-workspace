@@ -13,16 +13,15 @@ function waEditProduct(ctx) {
   const rewriteHint = document.createElement("div");
   rewriteHint.className = "hint";
   rewriteHint.textContent = "Dùng DeepSeek nếu đã bật ở trang AI dịch (không thì dịch thường sang tiếng Việt) và gợi ý kèm hashtag. Viết lỗi thì giữ tên và mô tả gốc. Chỉ đổi chữ, video vẫn là bản gốc.";
-  // Ảnh bìa MỚI (chỉ chế độ giữ video gốc): khung hình khác ảnh gốc + tên in lên, làm tại máy; công tắc AI: bước LÀM MỚI THUMBNAIL (Gemini làm mới ảnh bìa gốc cho khác ảnh gốc, bỏ logo, chữ, tên kênh gốc).
+  // Ảnh bìa MỚI (chỉ chế độ giữ video gốc): khung hình khác ảnh gốc + tên in lên, làm tại máy; luôn do AI: bước LÀM MỚI THUMBNAIL (Gemini làm mới ảnh bìa gốc cho khác ảnh gốc, bỏ logo, chữ, tên kênh gốc), không có đường làm tại máy.
   // Bộ đăng đặt ảnh này làm ảnh bìa (options.dang.anh_bia = new_cover): YouTube, TikTok, Facebook Page; Facebook cá nhân chưa tự đặt được
-  const newCover = waToggle("Làm ảnh bìa mới (lấy ảnh bìa gốc, làm mới cho khác ảnh gốc, in tên) và đặt làm ảnh bìa khi đăng (YouTube, TikTok, Facebook Page)", !!o.new_cover);
-  const coverAi = waToggle("Dùng AI (Gemini) làm mới thumbnail: khác ảnh bìa gốc, bỏ logo, chữ và tên kênh gốc", !!o.cover_ai);
+  const newCover = waToggle("Làm ảnh bìa mới bằng AI Gemini (lấy ảnh bìa gốc, làm mới cho khác ảnh gốc, in tên) và đặt làm ảnh bìa khi đăng (YouTube, TikTok, Facebook Page)", !!o.new_cover);
   const coverHint = document.createElement("div");
   coverHint.className = "hint";
-  coverHint.textContent = "Mặc định làm tại máy (nhanh, không cần AI): lấy một khung hình khác ảnh bìa gốc rồi in tên. Bật AI thì Gemini làm mới chính ảnh bìa gốc (đổi khung cắt, góc nhìn, màu sắc, hậu cảnh) để thumbnail khác ảnh gốc nhưng cùng chủ đề, bỏ logo, chữ và tên kênh gốc (khoảng 1 phút mỗi video, cần đăng nhập và bật Gemini ở trang AI dịch), tên vẫn do máy in để đúng dấu tiếng Việt; Gemini chưa bật hoặc lỗi thì dùng ảnh làm tại máy. Facebook cá nhân chưa tự đặt được ảnh bìa (YouTube, TikTok, Facebook Page thì được). Không tạo hay không đặt được ảnh thì bài vẫn đăng.";
+  coverHint.textContent = "Hai bước: lấy ảnh bìa gốc của video gốc, rồi nhờ AI (Gemini) làm mới chính ảnh bìa gốc (đổi khung cắt, góc nhìn, màu sắc, hậu cảnh) để thumbnail khác ảnh gốc nhưng cùng chủ đề, đồng thời bỏ logo, chữ và tên kênh gốc (khoảng 1 phút mỗi video); tên (đã viết lại) do máy in lên sau để dấu tiếng Việt luôn đúng. Mọi ảnh bìa mới đều do AI tạo, không có đường làm tại máy: Gemini chưa bật, hết hạn mức tạo ảnh hoặc lỗi thì ảnh bìa mới không tạo được và bài dùng ảnh bìa mặc định của nền tảng. Tự đặt làm ảnh bìa khi đăng lên YouTube, TikTok và Facebook Page; Facebook cá nhân chưa tự đặt được nên bài dùng ảnh bìa mặc định của nền tảng. Không tạo hay không đặt được ảnh thì bài vẫn được đăng.";
   const rewriteBox = document.createElement("div");
   rewriteBox.className = "wfa-sub";
-  rewriteBox.append(rewriteMeta.el, rewriteHint, newCover.el, waGate(newCover, coverAi.el), coverHint);
+  rewriteBox.append(rewriteMeta.el, rewriteHint, newCover.el, coverHint);
   const syncProd = () => {
     prodHint.textContent = (isOrig() || render.input.checked)
       ? "Lưu bản cuối cùng (đã chỉnh sửa tự động nếu bật) thành mục mới trong Kho, nhóm AutoReup, kèm ảnh xem trước. Thành phẩm không bị quy trình nào lấy xử lý lại."
@@ -42,12 +41,12 @@ function waEditProduct(ctx) {
   const secProd = add(waSection("Thành phẩm", false, () => {
     if (!saveProd.input.checked) return "Không lưu vào Kho";
     return ["Lưu vào Kho", isOrig() && rewriteMeta.input.checked ? "viết lại tên/mô tả" : "",
-            isOrig() && newCover.input.checked ? (coverAi.input.checked ? "ảnh bìa mới (AI)" : "ảnh bìa mới") : "",
+            isOrig() && newCover.input.checked ? "ảnh bìa mới (AI)" : "",
             thumbVi.input.checked ? "ảnh bìa tiếng Việt" : ""].filter(Boolean).join(" · ");
   }));
   secProd.body.append(saveProd.el, prodHint, rewriteBox, waGate(saveProd, thumbVi.el, thumbHint));
   thumbVi.input.addEventListener("change", () => secProd.refresh());
-  return { saveProd, thumbVi, rewriteMeta, newCover, coverAi, syncProd, sec: secProd };
+  return { saveProd, thumbVi, rewriteMeta, newCover, syncProd, sec: secProd };
 }
 
 // Mục 3f. Đăng bằng trình duyệt: AutoReup tự mở trình duyệt, vào kênh đã lưu (trang Lịch, mục "Nơi đăng"), upload và đăng công khai

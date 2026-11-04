@@ -156,10 +156,11 @@ def ve_tieu_de(img, tieu_de: str):
 
 # Lời nhờ Gemini (làm mới thumbnail, không thêm chữ: tên do máy in sau để dấu tiếng Việt luôn đúng) nằm ở `ai/lam_moi_thumbnail.py`, dùng chung cho mọi quy trình;
 # module này không biết gì về AI, chỉ nhận một hàm `ai` từ người gọi.
-def tao(video: Path, thoi_luong: float | None, tieu_de: str, anh_goc: Path | None, dich: Path, ai=None) -> dict:
+def tao(video: Path, thoi_luong: float | None, tieu_de: str, anh_goc: Path | None, dich: Path, ai=None, ai_bat_buoc: bool = False) -> dict:
     """Tạo ảnh bìa mới của `video` vào `dich` (JPEG). `anh_goc` là ảnh bìa cũ để chọn khung KHÁC nó (None thì chỉ chọn khung nét nhất).
-    `ai(khung: Path, dst: Path)`: tuỳ chọn, nhờ AI làm sạch khung đã chọn (ghi ảnh ra `dst`) rồi MỚI in tên lên; lỗi thì dùng khung gốc và ghi `ai_loi`
-    (ảnh bìa mới luôn có). Trả {giay, khac, net, dung_luong, ai, ai_loi}; ném LoiAnhBia khi không làm được."""
+    `ai(khung: Path, dst: Path)`: nhờ AI tạo ảnh (ghi ra `dst`) rồi MỚI in tên lên. `ai_bat_buoc` (cách dùng của quy trình và nút ở Kho từ 04/11/2026: MỌI thumbnail mới
+    đều do AI tạo, không tự xử lý tại máy): AI lỗi thì ném LoiAnhBia, KHÔNG dùng khung hình thay thế. Không bắt buộc (kiểu cũ, chỉ còn cho test): AI lỗi thì dùng
+    khung đã chọn và ghi `ai_loi`. Trả {giay, khac, net, dung_luong, ai, ai_loi}; ném LoiAnhBia khi không làm được."""
     ok, ly_do = san_sang()
     if not ok:
         raise LoiAnhBia(ly_do)
@@ -179,8 +180,10 @@ def tao(video: Path, thoi_luong: float | None, tieu_de: str, anh_goc: Path | Non
                 with Image.open(ket_qua) as a:
                     img = a.convert("RGB")                   # đọc hẳn vào bộ nhớ trước khi xoá thư mục tạm
                 dung_ai = True
-            except Exception as e:                           # AI lỗi/treo/chưa đăng nhập: không bỏ ảnh bìa, dùng khung gốc
-                ai_loi = (str(e) or type(e).__name__)[:200]
+            except Exception as e:                           # AI lỗi/treo/hết hạn mức/chưa đăng nhập
+                ai_loi = (str(e) or type(e).__name__)[:300]
+                if ai_bat_buoc:
+                    raise LoiAnhBia(f"AI không tạo được ảnh bìa mới: {ai_loi}") from e
         out = ve_tieu_de(img, tieu_de)
         dich = Path(dich)
         dich.parent.mkdir(parents=True, exist_ok=True)
