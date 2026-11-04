@@ -140,6 +140,7 @@ class GenerateKeepsConversationTest(unittest.TestCase):
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
+        self.enviado = False                      # trang giả đổi theo việc đã bấm Enter gửi tin chưa (không theo số lần gọi _state)
         self.stack = [
             mock.patch.object(gemini_web, "CONFIG_FILE", Path(self.tmp.name) / "geminiweb.json"),
             mock.patch.object(gemini_web, "_page", return_value=(mock.Mock(), "s")),
@@ -147,7 +148,7 @@ class GenerateKeepsConversationTest(unittest.TestCase):
             mock.patch.object(gemini_web, "_prepare_image", return_value="eA=="),
             mock.patch.object(gemini_web, "TEXT_ONLY_AFTER", 0),
             mock.patch.object(gemini_web.chat_web, "_eval", return_value=True),
-            mock.patch.object(gemini_web.chat_web, "_press_enter"),
+            mock.patch.object(gemini_web.chat_web, "_press_enter", side_effect=lambda *a, **k: setattr(self, "enviado", True)),
             mock.patch.object(gemini_web.time, "sleep"),
         ]
         for p in self.stack:
@@ -167,7 +168,8 @@ class GenerateKeepsConversationTest(unittest.TestCase):
             calls["n"] += 1
             if on_call:
                 on_call(calls["n"])
-            return {"users": 0 if calls["n"] == 1 else 1, "replies": 0 if calls["n"] == 1 else 1, "attached": 1, "uploading": False,
+            users = 1 if self.enviado else 0
+            return {"users": users, "replies": users, "attached": 1, "uploading": False,
                     "host": "gemini.google.com", "path": "/app/abc123xyz", "imgs": [], "text": text}
         return mock.patch.object(gemini_web, "_state", side_effect=fake)
 
@@ -187,9 +189,13 @@ class GenerateKeepsConversationTest(unittest.TestCase):
         self.assertEqual(gemini_web._pending_all(), {})
 
     def test_check_button_stops_the_wait_but_keeps_the_conversation(self):
-        def stop_later(n):
-            if n == 4:
-                gemini_web._stop_for["key"] = "a"
+        sau_gui = {"n": 0}
+
+        def stop_later(_):
+            if self.enviado:                      # sau khi gửi: lần đọc thứ 2 của vòng chờ thì nút Kiểm tra kết quả đòi dừng
+                sau_gui["n"] += 1
+                if sau_gui["n"] == 2:
+                    gemini_web._stop_for["key"] = "a"
         with mock.patch.object(gemini_web, "TEXT_ONLY_AFTER", 10 ** 6), self._state(stop_later):
             with self.assertRaises(gemini_web.GeminiWebError) as cm:
                 gemini_web._generate_locked(Path("a.jpg"), Path(self.tmp.name) / "a.vi.jpg", "p", "a")
@@ -197,14 +203,9 @@ class GenerateKeepsConversationTest(unittest.TestCase):
         self.assertNotIn("bấm Kiểm tra kết quả", str(cm.exception))
         self.assertTrue(gemini_web.has_pending("a"))
 
-    def _chuoi(self, cac_buoc):
-        """`_state` trả lần lượt các bước (bước đầu là trước khi gửi), bước cuối lặp mãi."""
-        it, last = iter(cac_buoc), {}
-
-        def fake(cdp, sid):
-            last.update(next(it, last))
-            return dict(last)
-        return mock.patch.object(gemini_web, "_state", side_effect=fake)
+    def _chuoi(self, truoc, sau):
+        """`_state` trả lần lượt các bước `truoc` khi CHƯA bấm gửi, rồi `sau` khi đã gửi; bước cuối của mỗi giai đoạn lặp mãi."""
+        return _trang_gia(self, truoc, sau)
 
     def _b(self, users, replies, text="", img=None):
         return {"users": users, "replies": replies, "attached": 1, "uploading": False, "host": "gemini.google.com", "path": "/app/abc123xyz",
@@ -217,13 +218,13 @@ class GenerateKeepsConversationTest(unittest.TestCase):
         with mock.patch.object(gemini_web, "SETTLE", 0), \
                 mock.patch.object(gemini_web, "_fetch_result", side_effect=lambda cdp, sid, src: src.encode()), \
                 mock.patch.object(gemini_web, "_save_jpeg", side_effect=lambda data, dst: saved.append(data)), \
-                self._chuoi([self._b(0, 0)] + [cho] * 12 + [self._b(1, 1, "", "anh-moi")]):
+                self._chuoi([self._b(0, 0)], [cho] * 12 + [self._b(1, 1, "", "anh-moi")]):
             gemini_web._generate_locked(Path("a.jpg"), Path(self.tmp.name) / "a.vi.jpg", "p", "a")   # TEXT_ONLY_AFTER = 0 ở setUp: bản cũ bỏ cuộc ngay
         self.assertEqual(saved, [b"anh-moi"])
         self.assertFalse(gemini_web.has_pending("a"))
 
     def test_waiting_text_that_never_ends_stops_at_the_generate_timeout(self):
-        with mock.patch.object(gemini_web, "GENERATE_TIMEOUT", 0.3), self._chuoi([self._b(0, 0), self._b(1, 1, "Creating your image")]):
+        with mock.patch.object(gemini_web, "GENERATE_TIMEOUT", 0.3), self._chuoi([self._b(0, 0)], [self._b(1, 1, "Creating your image")]):
             with self.assertRaises(gemini_web.GeminiWebError) as cm:
                 gemini_web._generate_locked(Path("a.jpg"), Path(self.tmp.name) / "a.vi.jpg", "p", "a")
         self.assertIn("không tạo xong ảnh", str(cm.exception))
@@ -243,11 +244,14 @@ class DangTaoAnhTest(unittest.TestCase):
 
 class StaleReplyTest(unittest.TestCase):
     """Lỗi đã gặp khi chạy Gemini thật (29/10/2026): mở lại cuộc trò chuyện cũ rồi gửi tin mới thì câu trả lời cuối trang vẫn là của lượt TRƯỚC,
-    ảnh cũ đứng yên 2 giây nên bị lưu nhầm làm ảnh bìa mới (ảnh marathon thay cho khung hình đã gửi). Phải chờ câu trả lời của tin mới."""
+    ảnh cũ đứng yên 2 giây nên bị lưu nhầm làm ảnh bìa mới (ảnh marathon thay cho khung hình đã gửi). Phải chờ câu trả lời của tin mới.
+    Lần 2 (04/11/2026, nhật ký chạy thật): mốc số lượt bị chụp lúc LỊCH SỬ CHƯA TẢI (0 tin, 0 trả lời) nên điều kiện trên đúng ngay và ảnh của lượt trước vẫn bị lưu
+    sau 3 giây (có lần là ảnh cảnh Venice, có lần là ông lão trên núi: ảnh của các lượt thử cũ), trong khi Gemini trả ảnh ĐÚNG ở lượt mới. Mốc phải chụp sau khi lịch sử ổn định."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.saved = []
+        self.enviado = False
         self.stack = [
             mock.patch.object(gemini_web, "CONFIG_FILE", Path(self.tmp.name) / "geminiweb.json"),
             mock.patch.object(gemini_web, "_page", return_value=(mock.Mock(), "s")),
@@ -257,7 +261,7 @@ class StaleReplyTest(unittest.TestCase):
             mock.patch.object(gemini_web, "_fetch_result", side_effect=lambda cdp, sid, src: src.encode()),
             mock.patch.object(gemini_web, "_save_jpeg", side_effect=lambda data, dst: self.saved.append(data)),
             mock.patch.object(gemini_web.chat_web, "_eval", return_value=True),
-            mock.patch.object(gemini_web.chat_web, "_press_enter"),
+            mock.patch.object(gemini_web.chat_web, "_press_enter", side_effect=lambda *a, **k: setattr(self, "enviado", True)),
             mock.patch.object(gemini_web.time, "sleep"),
         ]
         for p in self.stack:
@@ -269,14 +273,9 @@ class StaleReplyTest(unittest.TestCase):
             p.stop()
         self.tmp.cleanup()
 
-    def _run(self, states):
-        it = iter(states)
-        last = {}
-
-        def fake(cdp, sid):
-            last.update(next(it, last))
-            return dict(last)
-        with mock.patch.object(gemini_web, "_state", side_effect=fake):
+    def _run(self, truoc, sau):
+        """`truoc`: các lần đọc trang khi CHƯA bấm gửi (lịch sử đang tải); `sau`: các lần đọc sau khi đã gửi. Bước cuối của mỗi giai đoạn lặp mãi."""
+        with _trang_gia(self, truoc, sau):
             gemini_web._generate_locked(Path("a.jpg"), Path(self.tmp.name) / "a.vi.jpg", "p")
 
     def _s(self, users, replies, img):
@@ -284,15 +283,53 @@ class StaleReplyTest(unittest.TestCase):
                 "imgs": [{"src": img}] if img else [], "text": ""}
 
     def test_the_previous_turns_image_is_not_taken_as_the_result(self):
-        # vòng chờ dán/tải ảnh lên cũng gọi _state (2 lần) nên cần thừa vài lần "chưa có câu trả lời mới" để vòng chính còn thấy ảnh cũ đứng yên
-        self._run([self._s(2, 2, "old")]                     # trước khi gửi: cuộc trò chuyện cũ đã có 2 lượt, ảnh cuối là "old"
-                  + [self._s(3, 2, "old")] * 8               # đã gửi nhưng chưa có câu trả lời mới: ảnh "old" vẫn là của lượt trước
-                  + [self._s(3, 3, "new")])                  # câu trả lời của tin mới có ảnh
+        self._run([self._s(2, 2, "old")],                       # trước khi gửi: cuộc trò chuyện cũ đã có 2 lượt, ảnh cuối là "old"
+                  [self._s(3, 2, "old")] * 8                    # đã gửi nhưng chưa có câu trả lời mới: ảnh "old" vẫn là của lượt trước
+                  + [self._s(3, 3, "new")])                     # câu trả lời của tin mới có ảnh
+        self.assertEqual(self.saved, [b"new"])
+
+    def test_history_that_loads_late_does_not_fool_the_counters(self):
+        """Đúng lỗi chạy thật 04/11/2026: lúc mới mở trang thấy 0 tin/0 trả lời, rồi lịch sử tải xong (2 tin/2 trả lời, ảnh cuối "old"). Mốc phải là số SAU khi tải xong."""
+        self._run([self._s(0, 0, None), self._s(0, 0, None), self._s(2, 2, "old")],      # lịch sử hiện dần rồi đứng yên
+                  [self._s(3, 2, "old")] * 8 + [self._s(3, 3, "new")])
+        self.assertEqual(self.saved, [b"new"])                  # mốc cũ (0, 0) làm điều kiện đúng ngay và lưu nhầm b"old"
+
+    def test_an_image_identical_to_the_previous_turns_is_ignored_even_if_counters_moved(self):
+        """Lớp chốt thứ hai: số lượt đổi (lịch sử còn đang tải thêm) nhưng ảnh cuối vẫn là ảnh của lượt trước thì chưa phải kết quả."""
+        self._run([self._s(1, 1, "old")], [self._s(2, 2, "old")] * 6 + [self._s(2, 2, "new")])
         self.assertEqual(self.saved, [b"new"])
 
     def test_a_fresh_conversation_still_returns_its_first_image(self):
-        self._run([self._s(0, 0, None), self._s(1, 1, "first")])
+        self._run([self._s(0, 0, None)], [self._s(1, 1, "first")])
         self.assertEqual(self.saved, [b"first"])
+
+    def test_history_counters_are_taken_right_before_sending(self):
+        """`_chot_so_luot` chờ tới khi các lần đọc giống nhau liên tiếp rồi mới trả mốc; lịch sử còn thay đổi thì chưa chốt."""
+        doc = iter([self._s(0, 0, None), self._s(1, 1, "a"), self._s(2, 2, "b"), self._s(2, 2, "b"), self._s(2, 2, "b"), self._s(2, 2, "b"), self._s(9, 9, "z")])
+        with mock.patch.object(gemini_web, "_state", side_effect=lambda cdp, sid: next(doc)):
+            self.assertEqual(gemini_web._chot_so_luot(mock.Mock(), "s"), (2, 2, "b"))
+
+    def test_history_that_never_settles_stops_after_the_limit_instead_of_hanging(self):
+        n = {"i": 0}
+
+        def troi(cdp, sid):
+            n["i"] += 1
+            return self._s(n["i"], n["i"], f"x{n['i']}")
+        with mock.patch.object(gemini_web, "_state", side_effect=troi), mock.patch.object(gemini_web, "HISTORY_MAX_READS", 5):
+            users, replies, _ = gemini_web._chot_so_luot(mock.Mock(), "s")
+        self.assertEqual((n["i"], users, replies), (5, 5, 5))
+
+
+def _trang_gia(test, truoc, sau):
+    """Thay `gemini_web._state` bằng trang giả đổi theo `test.enviado` (đã bấm Enter gửi tin chưa): trả lần lượt `truoc` rồi `sau`; bước cuối của mỗi giai đoạn lặp mãi."""
+    cac = {False: iter(truoc), True: iter(sau)}
+    cuoi = {False: {}, True: {}}
+
+    def doc(cdp, sid):
+        k = test.enviado
+        cuoi[k] = next(cac[k], cuoi[k])
+        return dict(cuoi[k])
+    return mock.patch.object(gemini_web, "_state", side_effect=doc)
 
 
 class CheckResultTest(unittest.TestCase):

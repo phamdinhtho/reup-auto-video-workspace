@@ -57,6 +57,8 @@ GENERATE_TIMEOUT = 240     # giây chờ Gemini tạo ảnh
 QUEUE_TIMEOUT = 900        # giây chờ tới lượt (mỗi lúc một cửa sổ)
 POLL = 1.0
 SETTLE = 2.0               # giây ảnh đã hiện và đứng yên mới coi là xong
+HISTORY_STABLE_READS = 4   # số lần đọc liên tiếp giống nhau (cách 0,5 giây) mới coi lịch sử cuộc trò chuyện đã tải xong, trước khi chốt mốc số lượt
+HISTORY_MAX_READS = 24     # tối đa số lần đọc để chờ lịch sử ổn định (≈ 12 giây); hết thì dùng lần đọc cuối
 TEXT_ONLY_AFTER = 25       # giây câu trả lời chỉ có chữ, đứng yên: Gemini từ chối/hỏi lại thay vì tạo ảnh (không tính chữ chờ, xem CHO_TAO_ANH)
 CHO_TAO_ANH = ("creating your image", "đang tạo hình ảnh", "đang tạo ảnh")   # chữ Gemini hiện TRƯỚC khi ảnh ra, không phải từ chối: cứ chờ tới GENERATE_TIMEOUT
 RESEND_AFTER = 6           # giây sau khi gõ Enter mà chưa thấy tin gửi đi thì bấm nút Gửi
@@ -551,6 +553,24 @@ def _dang_tao_anh(text: str) -> bool:
     return 0 < len(gon) <= 80 and any(mau in gon for mau in CHO_TAO_ANH)
 
 
+def _chot_so_luot(cdp, sid) -> tuple:
+    """(số tin của người dùng, số câu trả lời, src ảnh cuối) của cuộc trò chuyện SAU KHI lịch sử đã tải xong: đọc lặp tới khi `HISTORY_STABLE_READS` lần liên tiếp giống nhau
+    (tối đa `HISTORY_MAX_READS` lần). Phải gọi NGAY TRƯỚC khi gửi tin: lỗi đã gặp khi chạy thật (04/11/2026, nhật ký cho thấy `users_before = replies_before = 0` ở MỌI lần
+    chạy) là chụp số này ngay sau khi mở cuộc trò chuyện cũ, lúc lịch sử chưa tải, nên hai điều kiện "tin đã gửi" và "có câu trả lời mới" đúng ngay lập tức và ảnh của
+    lượt TRƯỚC (trả lời cuối trang, chưa có câu trả lời mới) bị lưu làm kết quả sau 3 giây; ảnh nhận về là ảnh của một lượt cũ, không liên quan tới ảnh đã gửi."""
+    cuoi, giong = (0, 0, ""), 0
+    for _ in range(HISTORY_MAX_READS):
+        st = _state(cdp, sid) or {}
+        imgs = st.get("imgs") or []
+        hien_tai = (int(st.get("users") or 0), int(st.get("replies") or 0), imgs[-1]["src"] if imgs else "")
+        giong = giong + 1 if hien_tai == cuoi else 1
+        cuoi = hien_tai
+        if giong >= HISTORY_STABLE_READS:
+            break
+        time.sleep(0.5)
+    return cuoi
+
+
 def _generate_locked(src: Path, dst: Path, prompt: str, key: str | None = None, force_new: bool = False) -> None:
     cdp, sid = _page()
     target = URL if force_new else (get_last_session_url() or None)
@@ -558,8 +578,6 @@ def _generate_locked(src: Path, dst: Path, prompt: str, key: str | None = None, 
 
     try:
         _open_chat(cdp, sid, url=target, force_new=force_new)
-        before = _state(cdp, sid)
-        users_before, replies_before = int(before.get("users") or 0), int(before.get("replies") or 0)
 
         # Ô chat hiện trước khi trang gắn xong trình xử lý dán: chờ khởi động rồi dán
         data = _prepare_image(src)
@@ -587,6 +605,7 @@ def _generate_locked(src: Path, dst: Path, prompt: str, key: str | None = None, 
         else:
             raise GeminiWebError(f"{LABEL} không tải xong ảnh bìa lên (quá {UPLOAD_TIMEOUT} giây).")
         time.sleep(1.0)                          # cho nút Gửi bật sau khi ảnh tải xong
+        users_before, replies_before, prev_src = _chot_so_luot(cdp, sid)     # lúc này lịch sử đã tải xong: mốc để nhận ra câu trả lời của tin MỚI
 
         if chat_web._eval(cdp, sid, _js(_FOCUS_SCRIPT)) is not True:
             raise GeminiWebError(f"Không đặt được con trỏ vào ô chat của {LABEL}.")
@@ -612,6 +631,8 @@ def _generate_locked(src: Path, dst: Path, prompt: str, key: str | None = None, 
             if int(s.get("replies") or 0) <= replies_before:   # câu trả lời của tin MỚI chưa hiện: ảnh thấy được là của lượt trước trong cuộc trò chuyện cũ
                 continue                                       # (đã đo 29/10/2026: không chờ thì lưu nhầm ảnh cũ làm kết quả sau 15 giây)
             imgs = s.get("imgs") or []
+            if prev_src and imgs and imgs[-1]["src"] == prev_src:   # lớp chốt thứ hai: ảnh cuối vẫn là ảnh của lượt trước thì chưa phải kết quả
+                imgs = []
             text = str(s.get("text") or "")
             now = time.time()
             state_key = (len(imgs), imgs[-1]["src"] if imgs else "", text)
