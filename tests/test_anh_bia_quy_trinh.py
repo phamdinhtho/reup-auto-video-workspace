@@ -54,6 +54,7 @@ class TaoAnhBiaMoiTest(unittest.TestCase):
             self.addCleanup(p.stop)
         self.set_thumb = mock.patch.object(quy_trinh.lib, "set_thumb_vi").start()
         mock.patch.object(quy_trinh.gemini_web, "enabled", return_value=True).start()          # mặc định Gemini bật; test Gemini tắt tự ghi đè
+        mock.patch.object(quy_trinh.lam_moi_thumbnail, "META_DU_PHONG", False).start()          # máy thật đã đăng nhập Meta: không để test gọi Meta thật
         self.addCleanup(mock.patch.stopall)
 
     def test_off_does_nothing(self):
@@ -70,7 +71,7 @@ class TaoAnhBiaMoiTest(unittest.TestCase):
                 mock.patch.object(quy_trinh.anh_bia_moi, "tao", side_effect=lambda *a, **kw: (kw["ai"](Path("khung.jpg"), Path("ra.jpg")), {"giay": 31.4, "khac": 0.42})[1]) as tao:
             quy_trinh._make_new_cover("p1", "s1", "Tên mới", _opts(), st)
         video, duration, title, goc, dich = tao.call_args.args
-        self.assertEqual((video, duration, title, goc), (self.video, 7578, "Tên mới", self.goc))   # so với ảnh bìa gốc của video NGUỒN
+        self.assertEqual((video, duration, title, goc), (self.video, 7578, "", self.goc))   # so với ảnh bìa gốc của video NGUỒN; tên "" = máy KHÔNG in tên (chữ do AI viết lại)
         self.assertEqual(dich, self.video.with_name("video.vi.jpg"))                                # cạnh thành phẩm
         self.assertIs(tao.call_args.kwargs["ai_bat_buoc"], True)                                    # AI lỗi thì lỗi, KHÔNG dùng khung hình làm tại máy thay thế
         self.set_thumb.assert_called_once_with("p1", "AutoReup/Thanh pham/video.vi.jpg")             # ô thumb_vi_rel của THÀNH PHẨM
@@ -100,7 +101,7 @@ class TaoAnhBiaMoiTest(unittest.TestCase):
         st, tao, gen = self._chay_ai(True, {"giay": 12.0, "khac": 0.3, "ai": True, "ai_loi": None}, goi_ai=True)
         self.assertTrue(callable(tao.call_args.kwargs["ai"]))
         # nền của AI là ảnh bìa GỐC của video gốc (không phải khung hình), lời nhờ là lời làm mới dùng chung, key = mã thành phẩm (lấy lại được ảnh khi Gemini treo)
-        gen.assert_called_once_with(self.goc, Path("ra.jpg"), prompt=quy_trinh.lam_moi_thumbnail.soan_prompt(quy_trinh.lam_moi_thumbnail.CHE_DO_XOA_CHU), key="p1")
+        gen.assert_called_once_with(self.goc, Path("ra.jpg"), prompt=quy_trinh.lam_moi_thumbnail.soan_prompt(), key="p1")
         self.assertEqual(st["cover_goc"], "done")
         self.assertIn("AI làm mới từ ảnh bìa gốc", st["cover_info"])
         self.assertNotIn("cover_note", st)
@@ -193,6 +194,7 @@ class AnhBiaMoiThuCongTest(unittest.TestCase):
             self.addCleanup(p.stop)
         self.set_thumb = mock.patch.object(quy_trinh.lib, "set_thumb_vi").start()
         mock.patch.object(quy_trinh.gemini_web, "enabled", return_value=True).start()
+        mock.patch.object(quy_trinh.lam_moi_thumbnail, "META_DU_PHONG", False).start()
         self.addCleanup(mock.patch.stopall)
 
     def _tao(self, muc, **kw):
@@ -203,7 +205,7 @@ class AnhBiaMoiThuCongTest(unittest.TestCase):
     def test_plain_item_uses_its_own_title_and_own_thumbnail_as_the_original(self):
         info, tao = self._tao("m1")
         video, duration, title, goc, dich = tao.call_args.args
-        self.assertEqual((video, duration, title, goc), (self.video, 60, "Tên mục", self.root / "m1.jpg"))
+        self.assertEqual((video, duration, title, goc), (self.video, 60, "", self.root / "m1.jpg"))
         self.assertEqual(dich, self.video.with_name("video.vi.jpg"))
         self.set_thumb.assert_called_once_with("m1", "YouTube/Kenh/video.vi.jpg")
         self.assertIsNone(info["ghi_chu"])
@@ -211,12 +213,13 @@ class AnhBiaMoiThuCongTest(unittest.TestCase):
     def test_product_compares_against_the_source_thumbnail(self):
         _, tao = self._tao("p1")
         self.assertEqual(tao.call_args.args[3], self.root / "s1.jpg")
-        self.assertEqual(tao.call_args.args[2], "Tên thành phẩm")
 
-    def test_title_can_be_overridden(self):
+    def test_the_machine_no_longer_prints_a_title_on_the_cover(self):
+        """Từ 04/11/2026 chữ trên ảnh do AI viết lại, máy không in tên nữa: `anh_bia_moi.tao` luôn nhận tên rỗng, kể cả khi người gọi truyền `tieu_de`."""
         _, tao = self._tao("m1", tieu_de="Tên khác")
-        self.assertEqual(tao.call_args.args[2], "Tên khác")
-
+        self.assertEqual(tao.call_args.args[2], "")
+        _, tao = self._tao("p1")
+        self.assertEqual(tao.call_args.args[2], "")
     def test_missing_item_raises_cover_error(self):
         with self.assertRaises(LoiAnhBia):
             quy_trinh.tao_anh_bia_moi("khong-co")
@@ -289,7 +292,7 @@ class AnhBiaMoiThuCongTest(unittest.TestCase):
             out = self._goi_route(ai=False)                          # body.ai bị bỏ qua: luôn bằng AI
         tao.assert_called_once_with("m1")
         mark.assert_called_once_with("m1")
-        self.assertEqual(out, {"ok": True, "giay": 31, "khac": 0.42, "ai": True, "nen": None, "note": ""})
+        self.assertEqual(out, {"ok": True, "giay": 31, "khac": 0.42, "ai": True, "nen": None, "nguon": None, "note": ""})
     def test_route_reports_the_ai_refresh_source_and_its_difference_from_the_original(self):
         info = {"giay": 31.4, "khac": 0.42, "ai": True, "ai_loi": None, "ghi_chu": None, "ai_nen": "anh_goc", "ai_khac": 0.31}
         with mock.patch.object(quy_trinh.lib, "require_library"), mock.patch.object(quy_trinh, "tao_anh_bia_moi", return_value=info), \

@@ -13,12 +13,12 @@ function waEditProduct(ctx) {
   const rewriteHint = document.createElement("div");
   rewriteHint.className = "hint";
   rewriteHint.textContent = "Dùng DeepSeek nếu đã bật ở trang AI dịch (không thì dịch thường sang tiếng Việt) và gợi ý kèm hashtag. Viết lỗi thì giữ tên và mô tả gốc. Chỉ đổi chữ, video vẫn là bản gốc.";
-  // Ảnh bìa MỚI (chỉ chế độ giữ video gốc): khung hình khác ảnh gốc + tên in lên, làm tại máy; luôn do AI: bước LÀM MỚI THUMBNAIL (Gemini làm mới ảnh bìa gốc cho khác ảnh gốc, bỏ logo, chữ, tên kênh gốc), không có đường làm tại máy.
+  // Ảnh bìa MỚI (chỉ chế độ giữ video gốc): luôn do AI (một prompt chuẩn): bước LÀM MỚI THUMBNAIL (Gemini, dự phòng Meta AI, làm mới ảnh bìa gốc cho khác ảnh gốc, viết lại chữ trên ảnh, bỏ logo, tên kênh), không có đường làm tại máy.
   // Bộ đăng đặt ảnh này làm ảnh bìa (options.dang.anh_bia = new_cover): YouTube, TikTok, Facebook Page; Facebook cá nhân chưa tự đặt được
-  const newCover = waToggle("Làm ảnh bìa mới bằng AI Gemini (lấy ảnh bìa gốc, làm mới cho khác ảnh gốc, in tên) và đặt làm ảnh bìa khi đăng (YouTube, TikTok, Facebook Page)", !!o.new_cover);
+  const newCover = waToggle("Làm ảnh bìa mới bằng AI Gemini, dự phòng Meta AI (lấy ảnh bìa gốc, làm mới cho khác ảnh gốc, viết lại chữ) và đặt làm ảnh bìa khi đăng (YouTube, TikTok, Facebook Page)", !!o.new_cover);
   const coverHint = document.createElement("div");
   coverHint.className = "hint";
-  coverHint.textContent = "Hai bước: lấy ảnh bìa gốc của video gốc, rồi nhờ AI (Gemini) làm mới chính ảnh bìa gốc (đổi khung cắt, góc nhìn, màu sắc, hậu cảnh) để thumbnail khác ảnh gốc nhưng cùng chủ đề, đồng thời bỏ logo, chữ và tên kênh gốc (khoảng 1 phút mỗi video); tên (đã viết lại) do máy in lên sau để dấu tiếng Việt luôn đúng. Mọi ảnh bìa mới đều do AI tạo, không có đường làm tại máy: Gemini chưa bật, hết hạn mức tạo ảnh hoặc lỗi thì ảnh bìa mới không tạo được và bài dùng ảnh bìa mặc định của nền tảng. Tự đặt làm ảnh bìa khi đăng lên YouTube, TikTok và Facebook Page; Facebook cá nhân chưa tự đặt được nên bài dùng ảnh bìa mặc định của nền tảng. Không tạo hay không đặt được ảnh thì bài vẫn được đăng.";
+  coverHint.textContent = "Hai bước: lấy ảnh bìa gốc của video gốc, rồi nhờ AI làm mới chính ảnh bìa gốc bằng MỘT prompt chuẩn: đổi khung cắt, góc nhìn, màu sắc, hậu cảnh để thumbnail khác ảnh gốc nhưng cùng chủ đề, viết lại mọi chữ trên ảnh bằng tiếng Việt với câu chữ khác bản gốc (ảnh không có chữ thì không thêm chữ), và bỏ logo, tên kênh (khoảng 1 phút mỗi video). AI chính là Gemini; Gemini hết hạn mức hoặc lỗi thì tự chuyển sang Meta AI (nếu đã đăng nhập). Không có đường làm ảnh tại máy: không AI nào dùng được thì ảnh bìa mới không tạo được và bài dùng ảnh bìa mặc định của nền tảng. Tự đặt làm ảnh bìa khi đăng lên YouTube, TikTok và Facebook Page; Facebook cá nhân chưa tự đặt được nên bài dùng ảnh bìa mặc định của nền tảng. Không tạo hay không đặt được ảnh thì bài vẫn được đăng.";
   const rewriteBox = document.createElement("div");
   rewriteBox.className = "wfa-sub";
   rewriteBox.append(rewriteMeta.el, rewriteHint, newCover.el, coverHint);

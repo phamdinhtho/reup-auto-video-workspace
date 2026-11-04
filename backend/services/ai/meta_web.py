@@ -12,9 +12,14 @@ WEBCHAT_SHOW=1 để hiện cửa sổ khi gỡ lỗi.
 """
 
 import atexit
+import base64
 import json
 import os
+from pathlib import Path
 import re
+import secrets
+import shutil
+import tempfile
 import threading
 import time
 
@@ -22,7 +27,7 @@ from fastapi import HTTPException
 
 from backend.cau_hinh import THU_MUC_DU_LIEU
 from backend.services.tai_ve import trinh_duyet_bilibili
-from backend.services.ai import chat_web
+from backend.services.ai import chat_web, gemini_web
 from backend.services.he_thong.luu_tru import doc_json, ghi_json
 
 LABEL = "Meta AI"
@@ -79,6 +84,12 @@ def status() -> dict:
         "last": dict(_last),
         "last_session_url": str(cfg.get("last_session_url") or ""),
     }
+
+
+def da_dang_nhap() -> bool:
+    """Đã từng đăng nhập Meta AI ở máy này (chỉ đọc cấu hình, không mở trình duyệt). Dùng để quyết định có thể chuyển sang Meta AI khi Gemini không tạo được ảnh;
+    phiên có thể đã hết hạn thật, khi đó `generate_cover` báo lỗi rõ ràng."""
+    return bool(_read_config().get("logged_in_at"))
 
 
 def get_last_session_url() -> str:
@@ -443,6 +454,173 @@ def ask_video(path: str, prompt: str, job: dict, force_new: bool = False) -> str
             _browser_lock.release()
         except RuntimeError:
             pass
+
+
+# ---------------------------------------------------------------- tạo / sửa ảnh bìa (dự phòng khi Gemini hết hạn mức)
+# Đã dò thật 04/11/2026 (tài khoản đã đăng nhập, giao diện tiếng Việt): đính kèm ảnh bằng `input[type=file]` rồi gửi lời nhờ "Edit the attached image..." thì Meta AI tự hiểu
+# là sửa ảnh ("Chỉnh sửa ảnh theo yêu cầu"), mất khoảng 35 giây và trả MỘT ảnh `<img alt="gallery/image_YYYYMMDD_HHMMSS.webp">` 2096x1184 (khổ 16:9 như ảnh gửi), host
+# `scontent*.xx.fbcdn.net` (URL có chữ ký, không canvas được vì khác nguồn: tải bằng một tab riêng như Gemini). Trong lúc chạy có nút Dừng; có ảnh "Hình ảnh nội dòng" tạm
+# thời (bản nháp) và bản sao ảnh gốc của người dùng (alt = tên tệp đã gửi, kể cả một thẻ so sánh "Giữ để so sánh") phải bỏ ra. MỖI LẦN MỞ CUỘC TRÒ CHUYỆN MỚI: ảnh trong
+# cuộc trò chuyện cũ là cách Gemini từng bị lưu nhầm ảnh lượt trước (xem `gemini_web._chot_so_luot`).
+GENERATE_TIMEOUT = 240
+O_CHON_FILE_CHO = 20       # giây chờ ô chọn file hiện ra sau khi mở cuộc trò chuyện mới
+MO_CHAT_SAU = 8.0          # giây sau khi gửi mà trang vẫn ở "/": Meta AI đôi khi KHÔNG tự chuyển sang đoạn chat mới (thanh bên hiện "Đoạn chat mới" đang quay, ảnh vẫn được tạo trong đó), nên tự mở nó
+RE_CHAT = re.compile(r"^/prompt/[0-9a-fA-F-]{20,40}$")      # chỉ mở liên kết đúng dạng đoạn chat của Meta AI, host do code dựng (không điều hướng tới URL tuỳ ý)
+GEN_SETTLE = 3.0           # giây ảnh kết quả đứng yên (và hết nút Dừng) mới coi là xong
+GEN_KHONG_ANH_SAU = 25.0   # giây sau khi gửi mà hết nút Dừng, vẫn không có ảnh, chữ đứng yên: Meta AI từ chối/hỏi lại thay vì tạo ảnh
+_IMG_SCRIPT = """(() => {
+  const subido = __TEN__;
+  const tatca = [...document.querySelectorAll('img')];
+  const bangoc = tatca.filter((i) => (i.alt || '') === subido).map((i) => i.src);
+  const imgs = tatca.filter((i) => i.complete && i.naturalWidth > 400 && (i.alt || '') !== subido && !bangoc.includes(i.src)
+      && !/orbit-logo|meta-ai-/i.test(i.src) && !/nội dòng|inline/i.test(i.alt || ''))
+    .map((i) => ({src: i.src, w: i.naturalWidth, h: i.naturalHeight, alt: i.alt || ''}));
+  return JSON.stringify({imgs: imgs, stop: !!document.querySelector('button[aria-label*="Dừng"], button[aria-label*="Stop"]'), path: location.pathname,
+    hrefs: [...document.querySelectorAll('a[href*="/prompt/"]')].map((a) => a.getAttribute('href')),
+    text: ((document.body && document.body.innerText) || '').slice(-700)});
+})()"""
+
+
+def chon_anh_ket_qua(imgs: list) -> dict | None:
+    """Chọn ảnh kết quả trong các ảnh không phải ảnh người dùng/logo: ưu tiên ảnh có alt `gallery/...` (ảnh Meta AI vừa tạo), không thì ảnh lớn nhất."""
+    if not imgs:
+        return None
+    for i in reversed(imgs):
+        if str(i.get("alt") or "").startswith("gallery/"):
+            return i
+    return max(imgs, key=lambda i: int(i.get("w") or 0) * int(i.get("h") or 0))
+
+
+def _chup_anh(cdp, sid, src: str) -> bytes | None:
+    """Phương án cuối khi không tải được URL ảnh: cuộn ảnh vào giữa khung nhìn rồi chụp đúng khung ảnh (độ phân giải theo khung hiển thị)."""
+    try:
+        raw = chat_web._eval(cdp, sid, "(() => { const i = [...document.querySelectorAll('img')].find((x) => x.src === " + json.dumps(src) + "); if (!i) return null; "
+                                       "i.scrollIntoView({block: 'center', inline: 'center'}); const r = i.getBoundingClientRect(); "
+                                       "return JSON.stringify({x: r.x, y: r.y, width: r.width, height: r.height}); })()")
+        time.sleep(0.8)
+        r = json.loads(raw) if raw else None
+        if not r or r["width"] < 100 or r["height"] < 60:
+            return None
+        raw = chat_web._eval(cdp, sid, "(() => { const i = [...document.querySelectorAll('img')].find((x) => x.src === " + json.dumps(src) + "); const r = i.getBoundingClientRect(); "
+                                       "return JSON.stringify({x: r.x, y: r.y, width: r.width, height: r.height}); })()")
+        r = json.loads(raw)
+        shot = cdp.call("Page.captureScreenshot", {"format": "png", "captureBeyondViewport": False,
+                                                    "clip": {"x": r["x"], "y": r["y"], "width": r["width"], "height": r["height"], "scale": 1}}, session=sid, timeout=30)
+        return base64.b64decode(shot.get("data") or "")
+    except Exception:
+        return None
+
+
+def _chan_doan(st: dict) -> str:
+    """Mô tả ngắn trạng thái trang lúc hết giờ (đường dẫn, còn nút Dừng không, các ảnh lớn đang thấy, đuôi chữ): chỉ dữ liệu giao diện, không có URL ảnh hay mã đăng nhập."""
+    if not st:
+        return "không đọc được trang"
+    anh = [f"{i.get('w')}x{i.get('h')} alt={str(i.get('alt') or '')[:24]!r}" for i in (st.get("imgs") or [])[:4]]
+    return f"đường dẫn {str(st.get('path') or '')[:12]}, {len(st.get('hrefs') or [])} đoạn chat ở thanh bên, nút Dừng {'còn' if st.get('stop') else 'hết'}, ảnh: {anh or 'không'}, đuôi chữ: {' '.join(str(st.get('text') or '').split())[-110:]!r}"
+
+
+def generate_cover(src: Path, dst: Path, prompt: str, key: str | None = None) -> None:
+    """Gửi ảnh `src` và lời nhờ `prompt` cho Meta AI (cuộc trò chuyện MỚI), lưu ảnh nhận được ra `dst` (JPEG). Cùng chữ ký với `gemini_web.generate_cover` để nối
+    làm dự phòng; `key` không dùng (không có cách lấy lại ảnh của lượt treo). Ném MetaWebError khi lỗi (chưa đăng nhập, không nhận ảnh, từ chối, hết giờ)."""
+    with _login_lock:
+        if _login["state"] == "waiting":
+            raise MetaWebError(f"Đang mở cửa sổ đăng nhập {LABEL}, hãy hoàn tất hoặc huỷ trước.")
+    if not _browser_lock.acquire(timeout=QUEUE_TIMEOUT):
+        raise MetaWebError(f"{LABEL} đang bận với lượt khác, hãy thử lại sau.")
+    thu_muc = Path(tempfile.mkdtemp(prefix="meta-anh-"))
+    try:
+        ten_tep = f"ar-{secrets.token_hex(4)}.jpg"
+        tep = thu_muc / ten_tep                       # tên riêng để nhận ra ảnh người dùng trong trang (alt = tên tệp) và bỏ ra khỏi ảnh kết quả
+        try:
+            tep.write_bytes(base64.b64decode(gemini_web._prepare_image(Path(src))))
+        except gemini_web.GeminiWebError as e:
+            raise MetaWebError(str(e)) from None
+        cdp, sid = _page()
+        _open_chat(cdp, sid, force_new=True)
+        cdp.call("DOM.enable", session=sid)
+        node, han_o = None, time.time() + O_CHON_FILE_CHO
+        while time.time() < han_o:                    # ô nhập hiện trước ô đính kèm: trang vừa mở thì chờ ô chọn file xuất hiện (lần chạy thật 04/11/2026: bỏ cuộc ngay làm hỏng cả lượt)
+            doc = cdp.call("DOM.getDocument", {"depth": 1}, session=sid)
+            node = cdp.call("DOM.querySelector", {"nodeId": doc["root"]["nodeId"], "selector": "input[type=file]"}, session=sid).get("nodeId")
+            if node:
+                break
+            time.sleep(0.5)
+        if not node:
+            raise MetaWebError(f"Không thấy ô chọn file của {LABEL} sau {O_CHON_FILE_CHO} giây: giao diện trang có thể đã đổi.")
+        cdp.call("DOM.setFileInputFiles", {"files": [str(tep)], "nodeId": node}, session=sid)
+        t0 = time.time()
+        while time.time() - t0 < UPLOAD_TIMEOUT:      # nút Gửi chỉ bật khi ảnh đã tải xong
+            s = chat_web._eval(cdp, sid, _SEND_STATE)
+            if s and not json.loads(s).get("disabled"):
+                break
+            time.sleep(0.25)
+        else:
+            raise MetaWebError(f"{LABEL} chưa nhận xong ảnh (quá lớn hoặc bị từ chối).")
+        kich_ban = _IMG_SCRIPT.replace("__TEN__", json.dumps(ten_tep))
+        try:                                           # các đoạn chat đã có TRƯỚC khi gửi: đoạn mới xuất hiện sau đó là của lượt này
+            truoc = set(json.loads(chat_web._eval(cdp, sid, kich_ban) or "{}").get("hrefs") or [])
+        except Exception:
+            truoc = set()
+        chat_web._eval(cdp, sid, "document.querySelector('textarea').focus()")
+        cdp.call("Input.insertText", {"text": prompt}, session=sid, timeout=30)
+        time.sleep(0.5)
+        if chat_web._eval(cdp, sid, _SEND_CLICK) is not True:
+            raise MetaWebError(f"Không bấm được nút Gửi của {LABEL}.")
+        t_gui = time.time()
+        last_src, doi_tu, text_cu, text_doi, st_cuoi, da_mo = "", t_gui, "", t_gui, {}, False
+        while time.time() - t_gui < GENERATE_TIMEOUT:
+            time.sleep(1.0)
+            try:
+                st = json.loads(chat_web._eval(cdp, sid, kich_ban) or "{}")
+            except Exception:
+                continue
+            now = time.time()
+            st_cuoi = st
+            if not da_mo and not str(st.get("path") or "").startswith("/prompt") and now - t_gui >= MO_CHAT_SAU:
+                moi = [h for h in (st.get("hrefs") or []) if RE_CHAT.match(str(h)) and h not in truoc]
+                if moi:                                # trang không tự chuyển: mở đoạn chat mới nhất (đầu danh sách), ảnh được tạo ở đó
+                    da_mo = True
+                    cdp.call("Page.navigate", {"url": URL.rstrip("/") + moi[0]}, session=sid, timeout=PAGE_TIMEOUT)
+                    last_src, doi_tu, text_cu, text_doi = "", time.time(), "", time.time()
+                    continue
+            anh = chon_anh_ket_qua(st.get("imgs") or [])
+            if st.get("text") != text_cu:
+                text_cu, text_doi = st.get("text"), now
+            if anh:
+                if anh["src"] != last_src:
+                    last_src, doi_tu = anh["src"], now
+                    continue
+                if not st.get("stop") and now - doi_tu >= GEN_SETTLE:
+                    data = gemini_web.load_resource(cdp, sid, anh["src"]) or _chup_anh(cdp, sid, anh["src"])
+                    if not data or len(data) < 5000:
+                        raise MetaWebError(f"{LABEL} đã tạo ảnh nhưng app không tải được ảnh về. Hãy thử lại.")
+                    try:
+                        gemini_web._save_jpeg(data, Path(dst))
+                    except gemini_web.GeminiWebError as e:
+                        raise MetaWebError(str(e)) from None
+                    _set_last(True)
+                    if _session is not None:
+                        _session["used"] = time.time()
+                    return
+                continue
+            if not st.get("stop") and now - t_gui >= GEN_KHONG_ANH_SAU and now - text_doi >= GEN_SETTLE and str(st.get("path") or "").startswith("/prompt"):
+                gon = " ".join(str(st.get("text") or "").split())[-220:]
+                raise MetaWebError(f"{LABEL} không tạo ảnh mà trả lời bằng chữ: “{gon}”")
+        raise MetaWebError(f"{LABEL} không tạo xong ảnh sau {GENERATE_TIMEOUT} giây. [Chẩn đoán: {_chan_doan(st_cuoi)}]")
+    except MetaWebError as e:
+        _set_last(False, str(e))
+        raise
+    except Exception as e:
+        try:
+            _close_session()                          # kết nối DevTools có thể đã hỏng: lần sau mở lại cửa sổ
+        except Exception:
+            pass
+        err = MetaWebError(f"Không điều khiển được trình duyệt ({type(e).__name__}: {str(e)[:80]}).")
+        _set_last(False, str(err))
+        raise err from None
+    finally:
+        shutil.rmtree(thu_muc, ignore_errors=True)
+        _browser_lock.release()
 
 
 _CLEAN_META_SCRIPT = r"""(async (keep) => {

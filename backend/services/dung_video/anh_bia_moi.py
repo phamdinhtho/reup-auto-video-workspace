@@ -154,7 +154,7 @@ def ve_tieu_de(img, tieu_de: str):
     return img
 
 
-# Lời nhờ Gemini (làm mới thumbnail, không thêm chữ: tên do máy in sau để dấu tiếng Việt luôn đúng) nằm ở `ai/lam_moi_thumbnail.py`, dùng chung cho mọi quy trình;
+# Lời nhờ AI (một prompt chuẩn: làm ảnh khác ảnh gốc, viết lại chữ trên ảnh, bỏ logo) nằm ở `ai/lam_moi_thumbnail.py`, dùng chung cho mọi quy trình;
 # module này không biết gì về AI, chỉ nhận một hàm `ai` từ người gọi.
 def tao(video: Path, thoi_luong: float | None, tieu_de: str, anh_goc: Path | None, dich: Path, ai=None, ai_bat_buoc: bool = False) -> dict:
     """Tạo ảnh bìa mới của `video` vào `dich` (JPEG). `anh_goc` là ảnh bìa cũ để chọn khung KHÁC nó (None thì chỉ chọn khung nét nhất).
@@ -181,7 +181,7 @@ def tao(video: Path, thoi_luong: float | None, tieu_de: str, anh_goc: Path | Non
                     img = a.convert("RGB")                   # đọc hẳn vào bộ nhớ trước khi xoá thư mục tạm
                 dung_ai = True
             except Exception as e:                           # AI lỗi/treo/hết hạn mức/chưa đăng nhập
-                ai_loi = (str(e) or type(e).__name__)[:300]
+                ai_loi = (str(e) or type(e).__name__)[:800]       # đủ dài để còn thấy [Chẩn đoán] của Meta AI sau lỗi Gemini
                 if ai_bat_buoc:
                     raise LoiAnhBia(f"AI không tạo được ảnh bìa mới: {ai_loi}") from e
         out = ve_tieu_de(img, tieu_de)

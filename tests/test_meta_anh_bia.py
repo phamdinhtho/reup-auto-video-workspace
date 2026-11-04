@@ -1,0 +1,231 @@
+"""Meta AI tạo/sửa ảnh bìa (services/ai/meta_web.py: `generate_cover`, `chon_anh_ket_qua`), dùng làm AI phụ khi Gemini hết hạn mức. Trang giả, không mở trình duyệt thật."""
+
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest import mock
+
+from PIL import Image
+
+from backend.services.ai import meta_web
+
+
+def _anh(thu_muc: Path) -> Path:
+    p = thu_muc / "goc.jpg"
+    Image.new("RGB", (320, 180), (200, 80, 40)).save(p, "JPEG")
+    return p
+
+
+class ChonAnhKetQuaTest(unittest.TestCase):
+    def test_uu_tien_anh_gallery(self):
+        imgs = [{"alt": "Hình ảnh khác", "w": 3000, "h": 2000, "src": "a"}, {"alt": "gallery/image_1.webp", "w": 2096, "h": 1184, "src": "b"}]
+        self.assertEqual(meta_web.chon_anh_ket_qua(imgs)["src"], "b")
+
+    def test_khong_co_gallery_thi_lay_anh_lon_nhat(self):
+        imgs = [{"alt": "", "w": 500, "h": 500, "src": "a"}, {"alt": "", "w": 2096, "h": 1184, "src": "b"}]
+        self.assertEqual(meta_web.chon_anh_ket_qua(imgs)["src"], "b")
+
+    def test_khong_co_anh(self):
+        self.assertIsNone(meta_web.chon_anh_ket_qua([]))
+
+    def test_nhieu_gallery_thi_lay_cai_moi_nhat(self):
+        imgs = [{"alt": "gallery/image_1.webp", "w": 1, "h": 1, "src": "cu"}, {"alt": "gallery/image_2.webp", "w": 1, "h": 1, "src": "moi"}]
+        self.assertEqual(meta_web.chon_anh_ket_qua(imgs)["src"], "moi")
+
+
+class ChanDoanTest(unittest.TestCase):
+    def test_khong_doc_duoc_trang(self):
+        self.assertIn("không đọc được", meta_web._chan_doan({}))
+
+    def test_khong_lo_url_anh(self):
+        st = {"path": "/prompt/abc", "stop": True, "imgs": [{"w": 2096, "h": 1184, "alt": "gallery/image_1.webp", "src": "https://scontent.xx.fbcdn.net/v/t39/BI_MAT?oh=token"}],
+              "text": "  Đang tạo   ảnh  "}
+        gon = meta_web._chan_doan(st)
+        self.assertNotIn("fbcdn", gon)
+        self.assertNotIn("token", gon)
+        self.assertIn("còn", gon)                       # còn nút Dừng
+        self.assertIn("2096x1184", gon)
+
+
+class GenerateCoverTest(unittest.TestCase):
+    """Trang Meta AI giả: `chat_web._eval` trả theo nội dung kịch bản JS."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.src, self.dst = _anh(self.root), self.root / "ra.jpg"
+        self.cdp = mock.Mock()
+        self.file_goi = []
+
+        def cdp_call(ten, tham_so=None, session=None, timeout=None):
+            if ten == "DOM.getDocument":
+                return {"root": {"nodeId": 1}}
+            if ten == "DOM.querySelector":
+                return {"nodeId": 7 if self.co_o_file else 0}
+            if ten == "DOM.setFileInputFiles":
+                self.file_goi.append(Path(tham_so["files"][0]))
+                return {}
+            if ten == "Page.navigate":
+                self.dieu_huong.append(tham_so["url"])
+                if self.khi_dieu_huong:
+                    self.khi_dieu_huong(tham_so["url"])
+                return {}
+            return {}
+        self.cdp.call.side_effect = cdp_call
+        self.co_o_file = True
+        self.dieu_huong, self.khi_dieu_huong = [], None
+        self.hrefs_truoc, self.hrefs_sau = [], []        # các liên kết /prompt/... ở thanh bên: trước và sau khi gửi
+        self.trang = {"imgs": [], "stop": False, "path": "/prompt/x", "text": ""}      # trạng thái trang mà kịch bản đọc ảnh nhìn thấy
+        self.da_gui = []
+
+        def gia_eval(cdp, sid, js, timeout=20):
+            if js == meta_web._SEND_STATE:
+                return json.dumps({"disabled": False})
+            if js == meta_web._SEND_CLICK:
+                self.da_gui.append(True)
+                return True
+            if "subido" in js or "const subido" in js:
+                return json.dumps({**self.trang, "hrefs": self.hrefs_sau if self.da_gui else self.hrefs_truoc})
+            return True                                   # focus textarea...
+        mock.patch.object(meta_web, "_page", return_value=(self.cdp, "sid")).start()
+        mock.patch.object(meta_web, "_open_chat").start()
+        mock.patch.object(meta_web.chat_web, "_eval", side_effect=gia_eval).start()
+        mock.patch.object(meta_web.time, "sleep").start()
+        mock.patch.object(meta_web, "GEN_SETTLE", 0).start()
+        mock.patch.object(meta_web, "GEN_KHONG_ANH_SAU", 0).start()
+        mock.patch.object(meta_web, "MO_CHAT_SAU", 0).start()
+        self.tai = mock.patch.object(meta_web.gemini_web, "load_resource", return_value=b"x" * 6000).start()
+        self.luu = mock.patch.object(meta_web.gemini_web, "_save_jpeg").start()
+        self.addCleanup(mock.patch.stopall)
+
+    def _anh_ket_qua(self, src="https://scontent.xx.fbcdn.net/v/t39/anh-moi"):
+        return {"w": 2096, "h": 1184, "alt": "gallery/image_20261104.webp", "src": src}
+
+    def test_thanh_cong_tai_anh_ve_va_luu_thanh_jpeg(self):
+        self.trang["imgs"] = [self._anh_ket_qua()]
+        meta_web.generate_cover(self.src, self.dst, "prompt chuan", key="p1")
+        self.assertEqual(self.da_gui, [True])
+        self.tai.assert_called_once()
+        self.assertEqual(self.tai.call_args.args[2], "https://scontent.xx.fbcdn.net/v/t39/anh-moi")
+        self.luu.assert_called_once_with(b"x" * 6000, self.dst)
+        self.assertTrue(meta_web._last["ok"])
+
+    def test_gui_ban_sao_ten_rieng_roi_xoa_thu_muc_tam(self):
+        self.trang["imgs"] = [self._anh_ket_qua()]
+        meta_web.generate_cover(self.src, self.dst, "p")
+        tep = self.file_goi[0]
+        self.assertTrue(tep.name.startswith("ar-") and tep.suffix == ".jpg")        # tên riêng: để nhận ra ảnh của người dùng trong trang và bỏ ra khỏi kết quả
+        self.assertFalse(tep.parent.exists())                                         # thư mục tạm đã dọn
+        self.assertFalse(meta_web._browser_lock.locked())
+
+    def test_kich_ban_doc_anh_nhan_dung_ten_tep_da_gui(self):
+        self.trang["imgs"] = [self._anh_ket_qua()]
+        meta_web.generate_cover(self.src, self.dst, "p")
+        ten = self.file_goi[0].name
+        kich_ban = [c.args[2] for c in meta_web.chat_web._eval.call_args_list if "const subido" in str(c.args[2])]
+        self.assertTrue(kich_ban and json.dumps(ten) in kich_ban[0])
+
+    def test_chua_xong_khi_con_nut_dung(self):
+        self.trang.update(imgs=[self._anh_ket_qua()], stop=True)
+        with mock.patch.object(meta_web, "GENERATE_TIMEOUT", 0.05):
+            with self.assertRaises(meta_web.MetaWebError) as cm:
+                meta_web.generate_cover(self.src, self.dst, "p")
+        self.luu.assert_not_called()                                                   # còn đang tạo thì chưa lấy ảnh
+        self.assertIn("không tạo xong ảnh", str(cm.exception))
+        self.assertIn("Chẩn đoán", str(cm.exception))                                  # lỗi hết giờ nêu trạng thái trang để biết vì sao
+
+    def test_tra_loi_bang_chu_thay_vi_anh_la_loi_ro_rang(self):
+        self.trang["text"] = "Mình không thể tạo ảnh này vì đã hết lượt tạo ảnh hôm nay."
+        with self.assertRaises(meta_web.MetaWebError) as cm:
+            meta_web.generate_cover(self.src, self.dst, "p")
+        self.assertIn("trả lời bằng chữ", str(cm.exception))
+        self.assertIn("hết lượt tạo ảnh", str(cm.exception))
+        self.luu.assert_not_called()
+        self.assertFalse(meta_web._browser_lock.locked())
+
+    def test_khong_thay_o_chon_file_thi_chi_cho_toi_da_roi_bao_loi(self):
+        self.co_o_file = False
+        with mock.patch.object(meta_web, "O_CHON_FILE_CHO", 0.05):
+            with self.assertRaises(meta_web.MetaWebError) as cm:
+                meta_web.generate_cover(self.src, self.dst, "p")
+        self.assertIn("ô chọn file", str(cm.exception))
+        self.assertEqual(self.file_goi, [])
+
+    def test_chua_dang_nhap_la_loi_cua_open_chat_va_nha_khoa(self):
+        meta_web._open_chat.side_effect = meta_web.MetaWebError("Chưa đăng nhập Meta AI")
+        with self.assertRaises(meta_web.MetaWebError):
+            meta_web.generate_cover(self.src, self.dst, "p")
+        self.assertFalse(meta_web._browser_lock.locked())
+
+    def test_anh_tai_ve_qua_nho_la_loi(self):
+        self.trang["imgs"] = [self._anh_ket_qua()]
+        self.tai.return_value = b"x"
+        with mock.patch.object(meta_web, "_chup_anh", return_value=None):
+            with self.assertRaises(meta_web.MetaWebError) as cm:
+                meta_web.generate_cover(self.src, self.dst, "p")
+        self.assertIn("không tải được ảnh về", str(cm.exception))
+
+    CHAT_CU = "/prompt/aaaaaaaa-1111-2222-3333-444444444444"
+    CHAT_MOI = "/prompt/bbbbbbbb-1111-2222-3333-444444444444"
+
+    def test_trang_khong_tu_chuyen_thi_mo_doan_chat_moi_nhat(self):
+        """Người dùng chụp ảnh 04/11/2026: sau khi gửi Meta AI đứng ở "/" (thanh bên hiện đoạn chat mới) nên ảnh tạo trong đó không bao giờ được thấy."""
+        self.hrefs_truoc = [self.CHAT_CU]
+        self.hrefs_sau = [self.CHAT_MOI, self.CHAT_CU]                 # đoạn mới nằm đầu danh sách
+        self.trang.update(path="/", imgs=[])
+        self.khi_dieu_huong = lambda url: self.trang.update(path=self.CHAT_MOI, imgs=[self._anh_ket_qua()])
+        meta_web.generate_cover(self.src, self.dst, "p")
+        self.assertEqual(self.dieu_huong, ["https://www.meta.ai" + self.CHAT_MOI])
+        self.luu.assert_called_once()
+
+    def test_chi_mo_mot_lan_va_chi_khi_trang_chua_chuyen(self):
+        self.hrefs_sau = [self.CHAT_MOI]
+        self.trang.update(path="/", imgs=[])
+        self.khi_dieu_huong = lambda url: self.trang.update(path="/")      # điều hướng xong vẫn ở "/": không được mở lặp
+        with mock.patch.object(meta_web, "GENERATE_TIMEOUT", 0.05):
+            with self.assertRaises(meta_web.MetaWebError):
+                meta_web.generate_cover(self.src, self.dst, "p")
+        self.assertEqual(len(self.dieu_huong), 1)
+
+    def test_khong_mo_doan_chat_da_co_truoc_khi_gui(self):
+        self.hrefs_truoc = self.hrefs_sau = [self.CHAT_CU]
+        self.trang.update(path="/", imgs=[])
+        with mock.patch.object(meta_web, "GENERATE_TIMEOUT", 0.05):
+            with self.assertRaises(meta_web.MetaWebError) as cm:
+                meta_web.generate_cover(self.src, self.dst, "p")
+        self.assertEqual(self.dieu_huong, [])
+        self.assertIn("1 đoạn chat ở thanh bên", str(cm.exception))        # chẩn đoán nói trang đứng ở "/" và có mấy đoạn chat
+
+    def test_bo_qua_lien_ket_sai_dang(self):
+        self.hrefs_sau = ["https://evil.example/prompt/bbbbbbbb-1111-2222-3333-444444444444", "/settings", "/prompt/xx", "/prompt/../../etc"]
+        self.trang.update(path="/", imgs=[])
+        with mock.patch.object(meta_web, "GENERATE_TIMEOUT", 0.05):
+            with self.assertRaises(meta_web.MetaWebError):
+                meta_web.generate_cover(self.src, self.dst, "p")
+        self.assertEqual(self.dieu_huong, [])                               # không điều hướng tới URL tuỳ ý
+
+    def test_trang_da_tu_chuyen_thi_khong_can_dieu_huong(self):
+        self.hrefs_sau = [self.CHAT_MOI]
+        self.trang.update(path=self.CHAT_MOI, imgs=[self._anh_ket_qua()])
+        meta_web.generate_cover(self.src, self.dst, "p")
+        self.assertEqual(self.dieu_huong, [])
+
+    def test_dang_dang_nhap_thi_khong_mo_trinh_duyet(self):
+        with mock.patch.dict(meta_web._login, {"state": "waiting"}):
+            with self.assertRaises(meta_web.MetaWebError):
+                meta_web.generate_cover(self.src, self.dst, "p")
+        meta_web._open_chat.assert_not_called()
+
+
+class DaDangNhapTest(unittest.TestCase):
+    def test_doc_tu_cau_hinh_khong_mo_trinh_duyet(self):
+        with mock.patch.object(meta_web, "_read_config", return_value={"logged_in_at": "2026-10-16T15:57:19"}):
+            self.assertTrue(meta_web.da_dang_nhap())
+        with mock.patch.object(meta_web, "_read_config", return_value={}):
+            self.assertFalse(meta_web.da_dang_nhap())
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,62 +1,77 @@
-"""Bước LÀM MỚI THUMBNAIL bằng Gemini, dùng chung cho mọi quy trình có ảnh bìa (reup nguyên bản, lồng tiếng Việt hoá, nút ở Kho).
+"""Bước LÀM MỚI THUMBNAIL bằng AI, dùng chung cho mọi quy trình có ảnh bìa (reup nguyên bản, lồng tiếng Việt hoá, nút ở Kho).
 
 Hai phần, luôn đi cùng nhau:
 1. `lay_anh_bia_goc`: lấy ảnh bìa GỐC của video gốc (ảnh Kho đã tải kèm lúc lưu video) làm nền để làm mới.
-2. `soan_prompt` + `lam_moi`: MỘT lời nhờ Gemini làm mới ảnh đó cho KHÁC ảnh gốc (đổi khung cắt, góc nhìn, màu sắc, ánh sáng, hậu cảnh) nhưng giữ
-   nguyên chủ đề, đồng thời bỏ logo, chữ, tên kênh gốc. Mục đích là mỗi video đăng lại có thumbnail riêng, không phải bản sao của ảnh gốc.
+2. `soan_prompt` + `lam_moi`: MỘT prompt chuẩn duy nhất cho MỌI thumbnail (người dùng chốt 04/11/2026: "chỉ cần tạo 1 prompt chuẩn sử dụng cho toàn bộ thumbnail"):
+   làm ảnh trông KHÁC ảnh gốc (đổi khung cắt, góc nhìn, màu sắc, ánh sáng, hậu cảnh) nhưng giữ nguyên chủ đề, VIẾT LẠI chữ trên ảnh thành tiếng Việt với câu chữ khác bản gốc
+   (chữ Trung thì dịch, chữ Việt thì diễn đạt lại), và bỏ logo, tên kênh, watermark. Ảnh không có chữ thì không thêm chữ. Không còn bước máy in tên lên ảnh: mọi thứ do AI làm.
 
-Chỉ có LỜI NHỜ và việc chọn ảnh nền nằm ở đây; tạo ảnh vẫn do `gemini_web.generate_cover` (cửa sổ trình duyệt, khoá, treo/lấy lại kết quả). Tên video
-KHÔNG đi qua Gemini: mô hình ảnh hay viết sai dấu tiếng Việt nên tên do máy in sau (xem `dung_video/anh_bia_moi.ve_tieu_de`), trừ chế độ Việt hoá
-(`CHE_DO_VIET_HOA`) vốn để Gemini thay chữ Trung bằng chữ Việt ngay trên ảnh.
+AI chính là Gemini; hết hạn mức, chưa bật hoặc lỗi thì chuyển sang Meta AI (phụ) nếu đã đăng nhập. Chỉ có LỜI NHỜ, việc chọn ảnh nền và việc chọn AI nằm ở đây; tạo ảnh vẫn do
+`gemini_web.generate_cover` / `meta_web.generate_cover` (cửa sổ trình duyệt, khoá).
 """
 
+import os
 from pathlib import Path
 
-from backend.services.ai import gemini_web
+from backend.services.ai import gemini_web, meta_web
 from backend.services.ai.dich import quy_tac_tien_te
 from backend.services.kho_video import kho
 
-CHE_DO_XOA_CHU = "xoa_chu"        # ảnh ra KHÔNG có chữ (tên do máy in sau): quy trình reup nguyên bản và nút "Tạo ảnh bìa mới" ở Kho
-CHE_DO_VIET_HOA = "viet_hoa"      # chữ Trung trên ảnh được thay bằng chữ Việt ngay trên ảnh: quy trình lồng tiếng và nút "Việt hoá ảnh bìa" ở Kho
+# Meta AI là AI PHỤ (người dùng chốt 04/11/2026: "nếu hết hạn mức Gemini thì chuyển qua Meta AI"): chỉ dùng khi Gemini chưa bật, hết hạn mức hoặc lỗi, và chỉ khi đã đăng nhập Meta AI.
+# Tắt hẳn bằng biến môi trường THUMBNAIL_META=0.
+META_DU_PHONG = os.environ.get("THUMBNAIL_META", "1") != "0"
+TEN_AI = {"gemini": "Gemini", "meta": "Meta AI"}
+LY_DO_KHONG_CO_AI = ("Gemini chưa bật và Meta AI chưa đăng nhập (trang AI dịch): ảnh bìa mới luôn do AI tạo nên chưa tạo được ảnh. "
+                     "Bật Gemini hoặc đăng nhập Meta AI làm dự phòng rồi chạy lại; không có đường làm ảnh tại máy.")
 KHAC_TOI_THIEU = 0.08             # độ khác (0..1, cùng thang `anh_bia_moi.do_khac`) dưới mức này thì coi là "còn giống ảnh gốc" và báo cho người dùng
 
-# Phần chung của mọi chế độ: làm mới cho khác ảnh gốc. Đây là nội dung "làm mới" duy nhất: sửa ở đây thì mọi quy trình đổi theo.
-# Lời nhờ mở đầu bằng "Edit the attached image" như các lời nhờ cũ của dự án và cấm tạo cảnh khác. LƯU Ý khi chạy thật (04/11/2026): vài lần ra ảnh KHÔNG LIÊN QUAN (cảnh Venice, ông lão
-# trên núi) lúc đầu tưởng do lời nhờ, nhưng nguyên nhân thật là `gemini_web` lưu nhầm ảnh của một lượt CŨ trong cuộc trò chuyện (đã sửa ở `_chot_so_luot`), Gemini vẫn trả ảnh đúng.
-# Số đo "khác ảnh gốc" vẫn báo ~25% cho ảnh sai đó nên KHÔNG dùng số đo để phát hiện lỗi này.
-_MO_DAU = "Edit the attached image. It is the thumbnail of a video. "
+# THỨ TỰ CÂU RẤT QUAN TRỌNG (đã đo khi chạy thật 04/11/2026): việc xử lý CHỮ phải đứng TRƯỚC phần làm mới ảnh và nói rõ "không được xoá trống". Với lời nhờ "làm mới" đứng trước,
+# Gemini xoá trắng biển chữ Trung thay vì dịch. Lời nhờ mở đầu bằng "Edit the attached image" và cấm tạo cảnh khác như các lời nhờ cũ của dự án. Số đo "khác ảnh gốc" vẫn báo
+# ~25% cho ảnh SAI (cảnh không liên quan) nên không dùng số đo để phát hiện ảnh sai (lỗi ảnh sai đã gặp thật là do `gemini_web` lưu nhầm ảnh lượt cũ, đã sửa ở `_chot_so_luot`).
+_MO_DAU = "Edit the attached image. It is the thumbnail of a video. Do TWO jobs of EQUAL importance in ONE edited image: job 1 is the TEXT, job 2 is the PICTURE. "
+_CHU = (
+    "JOB 1, THE TEXT: rewrite every piece of text and caption that appears on the picture into natural, catchy VIETNAMESE (keep numbers and product "
+    "brand names). Keep the same meaning but do NOT copy the original wording: say it in a fresh, short, easy-to-read way, so the text also looks different from the original "
+    "(foreign text is translated; text that is already Vietnamese is rephrased in different words). Draw the new text as bold, clearly readable lettering with an outline, "
+    "in a similar place and size as the original text. Never leave a sign, board or caption empty and never just delete text. If the picture has no text at all, add no text. "
+    "Do not add any other new text, logo or watermark. "
+)
+_TIEP = "JOB 2, THE PICTURE: "
 _LAM_MOI = (
-    "Create a refreshed version of THIS SAME picture: keep the same main subject, characters, objects "
-    "and scene, so it is obviously the same topic, but make it look noticeably different from the original so the two are not mistaken for the same file. "
-    "Do this by changing at least three of: the framing (tighter or wider crop, zoom, position of the subject), the camera angle, the color grading and lighting, "
-    "the way the background looks (restyle, blur or extend it), the overall atmosphere. "
+    "Re-shoot THIS SAME picture as if it were a different photo of the same scene: keep the same main subject, characters, objects "
+    "and scene, so it is obviously the same topic, but make it look clearly different from the original so the two are not mistaken for the same file. "
+    "Do this by changing at least three of: the framing (zoom in or out noticeably and move the subject to another position in the frame), the camera angle (higher, lower or from the side), "
+    "the color grading and lighting (for example another time of day, warmer or cooler light), the way the background looks (restyle, blur or extend it), the overall atmosphere. "
+    "A result that keeps the same framing, the same camera angle and the same colors as the original is WRONG: the change must be obvious at a glance. "
     "Do NOT replace the picture with a different scene and do NOT invent new main subjects. Keep the exact aspect ratio. Slightly boost contrast, color and sharpness. "
 )
-# Bỏ dấu vết nguồn: logo, chữ, tên kênh...
+# Bỏ dấu vết nguồn: logo, tên kênh...
 _LAM_SACH = (
     "REMOVE every logo, watermark, channel name, username, platform name or icon (for example a video-site logo, play button, duration badge or "
     "mascot), filling those areas naturally with the surrounding background so no trace is left. "
 )
-_XOA_CHU = (
-    "Also REMOVE every piece of text and subtitle. Do not add any new text, logo or watermark. Keep the lower fifth of the image uncluttered. "
-)
-# Chế độ Việt hoá: việc DỊCH chữ Trung đứng ĐẦU và nói rõ không được xoá trống. Lần thử thật 04/11/2026 với lời nhờ "làm mới" đứng trước, Gemini xoá trắng biển chữ Trung
-# (không dịch), làm hỏng mục đích của quy trình Việt hoá.
-_VIET_HOA = (
-    "Your MOST IMPORTANT task: translate every piece of Chinese text in the image into a natural, catchy Vietnamese version (keep numbers and product brand names) and "
-    "draw that Vietnamese text in the same place, as bold, clearly readable lettering with an outline. Never leave a sign, board or caption empty and never just delete "
-    "the Chinese text: it must be replaced by Vietnamese text. Do not add any other new text, logo or watermark. "
-)
-_VIET_HOA_TIEP = "Besides the text: "
 _CUOI = "Reply with only the edited image."
 
 
-def soan_prompt(che_do: str = CHE_DO_XOA_CHU) -> str:
-    """Lời nhờ Gemini làm mới thumbnail. `che_do` = CHE_DO_XOA_CHU | CHE_DO_VIET_HOA; không nhận ra thì lấy XOA_CHU (an toàn hơn: không thêm chữ).
-    Chế độ Việt hoá kèm quy tắc đổi tệ sang đồng của dự án (`dich.quy_tac_tien_te`, cùng quy tắc với lời thoại, tên và mô tả: biển giá "3元" thành "11k", không "3 tệ")."""
-    if che_do == CHE_DO_VIET_HOA:
-        return _MO_DAU + _VIET_HOA + quy_tac_tien_te("vi") + _VIET_HOA_TIEP + _LAM_MOI + _LAM_SACH + _CUOI
-    return _MO_DAU + _LAM_MOI + _LAM_SACH + _XOA_CHU + _CUOI
+def soan_prompt() -> str:
+    """MỘT lời nhờ chuẩn cho mọi thumbnail. Kèm quy tắc đổi tệ sang đồng của dự án (`dich.quy_tac_tien_te`, cùng quy tắc với lời thoại, tên và mô tả: biển giá "3元" thành "11k",
+    không "3 tệ"); quy tắc chỉ có tác dụng khi trên ảnh có giá bằng tệ."""
+    return _MO_DAU + _CHU + quy_tac_tien_te("vi") + _TIEP + _LAM_MOI + _LAM_SACH + _CUOI
+
+
+def meta_san_sang() -> bool:
+    """Có thể dùng Meta AI làm dự phòng: chưa tắt bằng THUMBNAIL_META=0 và đã đăng nhập Meta AI ở máy này (chỉ đọc cấu hình)."""
+    return META_DU_PHONG and meta_web.da_dang_nhap()
+
+
+def nguon_kha_dung() -> list:
+    """Các AI có thể thử để làm mới thumbnail, theo thứ tự thử: Gemini (chính) rồi Meta AI (phụ)."""
+    return [t for t, ok in ((("gemini", gemini_web.enabled()), ("meta", meta_san_sang()))) if ok]
+
+
+def san_sang() -> bool:
+    """Có ít nhất một AI dùng được để làm mới thumbnail."""
+    return bool(nguon_kha_dung())
 
 
 def _huong(rong: int, cao: int) -> str:
@@ -98,10 +113,28 @@ def do_khac_anh(a: Path, b: Path) -> float | None:
         return None
 
 
-def lam_moi(anh_nen: Path, dst: Path, che_do: str = CHE_DO_XOA_CHU, key: str | None = None, anh_goc: Path | None = None) -> dict:
-    """Nhờ Gemini làm mới `anh_nen` rồi lưu ra `dst` (JPEG). `anh_goc`: ảnh bìa gốc để đo độ khác (mặc định chính `anh_nen`). `key` (mã mục Kho): lần sau
-    còn lấy được ảnh bằng `gemini_web.check_result` khi lượt này treo. Trả {"khac": độ khác hoặc None, "con_giong": ảnh mới còn giống gốc?, "che_do"}; ném
-    `gemini_web.GeminiWebError` khi Gemini lỗi (người gọi quyết định dùng cách khác, không tự đổi ở đây)."""
-    gemini_web.generate_cover(Path(anh_nen), Path(dst), prompt=soan_prompt(che_do), key=key)
+def lam_moi(anh_nen: Path, dst: Path, key: str | None = None, anh_goc: Path | None = None) -> dict:
+    """Nhờ AI làm mới `anh_nen` rồi lưu ra `dst` (JPEG) bằng CÙNG MỘT lời nhờ (`soan_prompt`). Thử Gemini trước; Gemini chưa bật, hết hạn mức hoặc lỗi thì chuyển sang
+    Meta AI (phụ) nếu đã đăng nhập. `anh_goc`: ảnh bìa gốc để đo độ khác (mặc định chính `anh_nen`). `key` (mã mục Kho): lần sau còn lấy được ảnh Gemini bằng
+    `gemini_web.check_result` khi lượt treo (Meta AI không có). Trả {"khac", "con_giong", "nguon": "gemini" | "meta", "ly_do_doi": vì sao không dùng Gemini
+    (khi `nguon` = "meta" mà Gemini đã thử và lỗi), hoặc None}. Ném `gemini_web.GeminiWebError` khi không AI nào tạo được ảnh (người gọi quyết định; KHÔNG có đường làm tại máy)."""
+    prompt = soan_prompt()
+    nguon, loi_gemini = None, None
+    if gemini_web.enabled():
+        try:
+            gemini_web.generate_cover(Path(anh_nen), Path(dst), prompt=prompt, key=key)
+            nguon = "gemini"
+        except gemini_web.GeminiWebError as e:
+            if not meta_san_sang():
+                raise
+            loi_gemini = str(e)
+    if nguon is None:
+        if not meta_san_sang():
+            raise gemini_web.GeminiWebError(LY_DO_KHONG_CO_AI)
+        try:
+            meta_web.generate_cover(Path(anh_nen), Path(dst), prompt, key)
+            nguon = "meta"
+        except meta_web.MetaWebError as e:
+            raise gemini_web.GeminiWebError((f"Gemini: {loi_gemini}. " if loi_gemini else "") + f"Meta AI: {e}") from None
     khac = do_khac_anh(Path(anh_goc or anh_nen), Path(dst))
-    return {"khac": khac, "con_giong": khac is not None and khac < KHAC_TOI_THIEU, "che_do": che_do}
+    return {"khac": khac, "con_giong": khac is not None and khac < KHAC_TOI_THIEU, "nguon": nguon, "ly_do_doi": loi_gemini if nguon == "meta" else None}

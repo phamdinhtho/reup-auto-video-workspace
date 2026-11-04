@@ -437,6 +437,7 @@ class LocalizeEngineTest(unittest.TestCase):
             mock.patch.object(anh_bia_viet.kho, "_thumb_path", return_value=self.src),
             mock.patch.object(anh_bia_viet.kho, "LIBRARY_DIR", self.lib_dir),
             mock.patch.object(anh_bia_viet.kho, "set_thumb_vi"),
+            mock.patch.object(anh_bia_viet.lam_moi_thumbnail, "META_DU_PHONG", False),    # máy thật đã đăng nhập Meta: không để test gọi Meta thật
         ]
         self.set_vi = None
         for p in self.stack:

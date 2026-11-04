@@ -415,9 +415,9 @@
                       <div class="hint">Dùng cùng bộ viết với quy trình 1 (DeepSeek nếu đã bật ở trang AI dịch, không thì dịch thường sang tiếng Việt) và gợi ý kèm hashtag. Viết lỗi thì giữ tên và mô tả gốc. Bỏ tick để đăng đúng tên và mô tả gốc.</div>
                     </div>
                     <div class="fgroup"><span class="flabel">Ảnh bìa</span>
-                      <label class="check"><input id="wd-cover" type="checkbox" checked autocomplete="off"> Làm ảnh bìa mới bằng AI (Gemini) và đặt làm ảnh bìa khi đăng (YouTube, TikTok, Facebook Page)</label>
+                      <label class="check"><input id="wd-cover" type="checkbox" checked autocomplete="off"> Làm ảnh bìa mới bằng AI (Gemini, dự phòng Meta AI) và đặt làm ảnh bìa khi đăng (YouTube, TikTok, Facebook Page)</label>
                       <div id="wd-cover-ai-note" class="hint" aria-live="polite"></div>
-                      <div class="hint">Hai bước: lấy ảnh bìa gốc của video gốc, rồi nhờ AI (Gemini) làm mới chính ảnh bìa gốc (đổi khung cắt, góc nhìn, màu sắc, hậu cảnh) để thumbnail khác ảnh gốc nhưng cùng chủ đề, đồng thời bỏ logo, chữ và tên kênh gốc (khoảng 1 phút mỗi video); tên (đã viết lại) do máy in lên sau để dấu tiếng Việt luôn đúng. Mọi ảnh bìa mới đều do AI tạo, không có đường làm tại máy: Gemini chưa bật, hết hạn mức tạo ảnh hoặc lỗi thì ảnh bìa mới không tạo được và bài dùng ảnh bìa mặc định của nền tảng. Tự đặt làm ảnh bìa khi đăng lên YouTube, TikTok và Facebook Page; Facebook cá nhân chưa tự đặt được nên bài dùng ảnh bìa mặc định của nền tảng. Không tạo hay không đặt được ảnh thì bài vẫn được đăng.</div>
+                      <div class="hint">Hai bước: lấy ảnh bìa gốc của video gốc, rồi nhờ AI làm mới chính ảnh bìa gốc bằng MỘT prompt chuẩn: đổi khung cắt, góc nhìn, màu sắc, hậu cảnh để thumbnail khác ảnh gốc nhưng cùng chủ đề, viết lại mọi chữ trên ảnh bằng tiếng Việt với câu chữ khác bản gốc (ảnh không có chữ thì không thêm chữ), và bỏ logo, tên kênh (khoảng 1 phút mỗi video). AI chính là Gemini; Gemini hết hạn mức hoặc lỗi thì tự chuyển sang Meta AI (nếu đã đăng nhập). Không có đường làm ảnh tại máy: không AI nào dùng được thì ảnh bìa mới không tạo được và bài dùng ảnh bìa mặc định của nền tảng. Tự đặt làm ảnh bìa khi đăng lên YouTube, TikTok và Facebook Page; Facebook cá nhân chưa tự đặt được nên bài dùng ảnh bìa mặc định của nền tảng. Không tạo hay không đặt được ảnh thì bài vẫn được đăng.</div>
                     </div>
                     <div class="fgroup"><span class="flabel" id="wd-dang-l">Đăng lên (công khai)</span>
                       <div id="wd-dang-list" class="wfa-regions" role="group" aria-labelledby="wd-dang-l"></div>
@@ -449,7 +449,7 @@
                     <li><span class="wf-dot"></span><div><b>Viết lại tên và mô tả</b><small></small></div></li>
                     <li><span class="wf-dot"></span><div><b>Lưu video gốc làm thành phẩm</b><small></small></div></li>
                     <li><span class="wf-dot"></span><div><b>Lấy ảnh bìa gốc của video gốc</b><small></small></div></li>
-                    <li><span class="wf-dot"></span><div><b>Làm mới ảnh bìa (khác ảnh gốc, in tên)</b><small></small></div></li>
+                    <li><span class="wf-dot"></span><div><b>Làm mới ảnh bìa bằng AI (khác ảnh gốc, viết lại chữ)</b><small></small></div></li>
                     <li><span class="wf-dot"></span><div><b>Đăng lên nền tảng</b><small></small></div></li>
                   </ol>
                 </section>

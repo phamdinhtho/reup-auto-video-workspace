@@ -59,6 +59,9 @@ POLL = 1.0
 SETTLE = 2.0               # giây ảnh đã hiện và đứng yên mới coi là xong
 HISTORY_STABLE_READS = 4   # số lần đọc liên tiếp giống nhau (cách 0,5 giây) mới coi lịch sử cuộc trò chuyện đã tải xong, trước khi chốt mốc số lượt
 HISTORY_MAX_READS = 24     # tối đa số lần đọc để chờ lịch sử ổn định (≈ 12 giây); hết thì dùng lần đọc cuối
+HET_HAN_MUC_NGHI = 1200    # giây Gemini nghỉ (không mở trang, báo lỗi ngay) sau khi báo hết hạn mức tạo ảnh; hạn mức đặt lại lúc nào Gemini không nói
+HET_HAN_MUC_MAU = ("limit resets", "reached your limit", "reached the limit", "daily limit", "hết hạn mức", "đã đạt giới hạn", "đạt đến giới hạn", "giới hạn tạo hình ảnh")
+_nghi = {"den": 0.0}      # đến lúc này (time.time()) Gemini còn nghỉ vì hết hạn mức
 TEXT_ONLY_AFTER = 25       # giây câu trả lời chỉ có chữ, đứng yên: Gemini từ chối/hỏi lại thay vì tạo ảnh (không tính chữ chờ, xem CHO_TAO_ANH)
 CHO_TAO_ANH = ("creating your image", "đang tạo hình ảnh", "đang tạo ảnh")   # chữ Gemini hiện TRƯỚC khi ảnh ra, không phải từ chối: cứ chờ tới GENERATE_TIMEOUT
 RESEND_AFTER = 6           # giây sau khi gõ Enter mà chưa thấy tin gửi đi thì bấm nút Gửi
@@ -94,6 +97,11 @@ _stop_for = {"key": None}     # mục đang được kiểm tra kết quả: lư
 
 class GeminiWebError(RuntimeError):
     """Lỗi tạo ảnh bằng Gemini web; thông báo là tiếng Việt, không chứa dữ liệu đăng nhập."""
+
+
+class GeminiHetHanMuc(GeminiWebError):
+    """Gemini báo hết hạn mức tạo ảnh của tài khoản (đã gặp 04/11/2026: "I can create more images as soon as your limit resets"). Khác lỗi thường ở chỗ chắc chắn các lượt
+    kế tiếp cũng hỏng cho tới khi hạn mức đặt lại, nên bên gọi chuyển ngay sang cách khác (Meta AI) và Gemini nghỉ `HET_HAN_MUC_NGHI` giây."""
 
 
 # ---------------------------------------------------------------- cấu hình
@@ -545,6 +553,17 @@ def _save_jpeg(data: bytes, dst: Path) -> None:
 
 # ---------------------------------------------------------------- một lượt tạo ảnh
 
+def _het_han_muc(text: str) -> bool:
+    """Câu trả lời chỉ có chữ là lời báo hết hạn mức tạo ảnh (không phải từ chối nội dung hay chữ chờ)."""
+    gon = " ".join(str(text or "").lower().split())
+    return bool(gon) and any(mau in gon for mau in HET_HAN_MUC_MAU)
+
+
+def con_nghi() -> float:
+    """Số giây Gemini còn nghỉ vì hết hạn mức (0 nếu đã hết nghỉ)."""
+    return max(0.0, _nghi["den"] - time.time())
+
+
 def _dang_tao_anh(text: str) -> bool:
     """Câu trả lời chỉ là chữ chờ của Gemini (“Creating your image”) chứ không phải lời từ chối hay câu hỏi lại: ảnh còn đang được tạo.
     Đã gặp khi chạy thật (29/10/2026): coi chữ này là từ chối thì bỏ cuộc sau 25 giây trong khi ảnh ra ngay sau đó (lấy lại được bằng `check_result`).
@@ -645,6 +664,10 @@ def _generate_locked(src: Path, dst: Path, prompt: str, key: str | None = None, 
                 if conv:
                     set_last_session_url(conv)
                 return
+            if not imgs and text and _het_han_muc(text):                      # hạn mức hết thì chắc chắn không ra ảnh: báo ngay, không chờ chữ đứng yên
+                _nghi["den"] = time.time() + HET_HAN_MUC_NGHI
+                snippet = " ".join(text.split())[:140]
+                raise GeminiHetHanMuc(f"{LABEL} hết hạn mức tạo ảnh: “{snippet}”")
             if not imgs and text and now - changed_at >= TEXT_ONLY_AFTER and not _dang_tao_anh(text):
                 snippet = " ".join(text.split())[:140]
                 raise GeminiWebError(f"{LABEL} không tạo ảnh mà trả lời bằng chữ: “{snippet}”")
@@ -780,7 +803,9 @@ def clean_old_sessions(keep: int = 2) -> dict:
 def generate_cover(src: Path, dst: Path, prompt: str | None = None, key: str | None = None) -> None:
     """Gửi ảnh bìa `src` cho Gemini (thay chữ Trung bằng tiếng Việt), lưu ảnh nhận được ra `dst` (JPEG).
     `key` (mã mục Kho) để lần sau còn lấy được ảnh bằng `check_result` khi lượt này lỗi hoặc treo.
-    Ném GeminiWebError khi lỗi; không tự đổi sang cách khác."""
+    Ném GeminiWebError khi lỗi (GeminiHetHanMuc khi hết hạn mức tạo ảnh, kể cả khi còn đang nghỉ sau lần báo trước); không tự đổi sang cách khác."""
+    if con_nghi() > 0:
+        raise GeminiHetHanMuc(f"{LABEL} đang nghỉ vì hết hạn mức tạo ảnh (còn khoảng {round(con_nghi() / 60)} phút rồi thử lại).")
     with _login_lock:
         if _login["state"] == "waiting":
             raise GeminiWebError(f"Đang mở cửa sổ đăng nhập {LABEL}, hãy hoàn tất hoặc huỷ trước.")

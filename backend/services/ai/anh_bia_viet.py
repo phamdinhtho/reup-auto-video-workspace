@@ -55,13 +55,13 @@ def viet_hoa_muc(ma_muc: str) -> dict:
     `lam_moi_thumbnail.lam_moi` với Quy trình 3. Trả {phrases, skipped, has_thumb_vi, engine} và, khi Gemini làm: `khac` (độ khác ảnh gốc, hoặc None nếu không đo được),
     `con_giong` (ảnh mới còn giống ảnh gốc)."""
     anh_nguon, anh_dich = _duong_dan_anh(ma_muc)
-    if gemini_web.enabled():
+    if lam_moi_thumbnail.san_sang():                         # Gemini (chính) hoặc Meta AI (phụ): có AI thì LUÔN do AI làm; chỉ khi không có AI nào mới còn OCR tại máy
         try:
-            kq = lam_moi_thumbnail.lam_moi(anh_nguon, anh_dich, lam_moi_thumbnail.CHE_DO_VIET_HOA, key=ma_muc)
+            kq = lam_moi_thumbnail.lam_moi(anh_nguon, anh_dich, key=ma_muc)
         except gemini_web.GeminiWebError as loi:
             raise LoiAnhBiaViet(502, str(loi))
         kho.set_thumb_vi(ma_muc, anh_dich.relative_to(kho.LIBRARY_DIR).as_posix())
-        return {"phrases": [], "skipped": 0, "has_thumb_vi": True, "engine": "gemini", "khac": kq["khac"], "con_giong": kq["con_giong"]}
+        return {"phrases": [], "skipped": 0, "has_thumb_vi": True, "engine": kq["nguon"], "khac": kq["khac"], "con_giong": kq["con_giong"], "ly_do_doi": kq["ly_do_doi"]}
     co_san, ly_do = chu_anh_bia.san_sang()
     if not co_san:
         raise LoiAnhBiaViet(503, ly_do)

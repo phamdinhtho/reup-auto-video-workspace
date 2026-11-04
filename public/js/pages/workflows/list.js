@@ -103,7 +103,7 @@ function waBody(w) {
     ["Chỉnh sửa tự động", o.auto_edit ? (editParts.join(", ") || "bật") : "Không"],
     ["Lưu thành phẩm", o.save_product !== false ? "Video gốc vào Kho (AutoReup / Thành phẩm)" : "Chỉ đánh dấu đã tải, không lưu bản sao"],
     ["Tạo ảnh bìa mới", o.new_cover && o.save_product !== false
-      ? `AI (Gemini) làm mới ảnh bìa gốc (khác ảnh gốc, bỏ logo, chữ, tên kênh) + tên in lên${o.dang && o.dang.anh_bia ? " · đặt làm ảnh bìa khi đăng (YouTube, TikTok, Facebook Page)" : ""}` : "Không: dùng ảnh bìa gốc"],
+      ? `AI (Gemini, dự phòng Meta AI) làm mới ảnh bìa gốc (khác ảnh gốc, viết lại chữ, bỏ logo, tên kênh)${o.dang && o.dang.anh_bia ? " · đặt làm ảnh bìa khi đăng (YouTube, TikTok, Facebook Page)" : ""}` : "Không: dùng ảnh bìa gốc"],
     thumbStep,
     ...studioStep,
     ...dangStep,

@@ -7,7 +7,7 @@ from unittest import mock
 
 from PIL import Image, ImageDraw
 
-from backend.services.ai import anh_bia_viet, gemini_web, lam_moi_thumbnail as lm
+from backend.services.ai import anh_bia_viet, gemini_web, lam_moi_thumbnail as lm, meta_web
 
 
 def _ve(duong_dan: Path, kich_thuoc: tuple, mau=(200, 80, 40), vach=False) -> Path:
@@ -21,34 +21,43 @@ def _ve(duong_dan: Path, kich_thuoc: tuple, mau=(200, 80, 40), vach=False) -> Pa
 
 
 class LoiNhoTest(unittest.TestCase):
-    def test_dieu_chinh_chung_la_lam_moi_cho_khac_anh_goc(self):
-        for che_do in (lm.CHE_DO_XOA_CHU, lm.CHE_DO_VIET_HOA):
-            p = lm.soan_prompt(che_do)
-            with self.subTest(che_do=che_do):
-                self.assertIn("noticeably different from the original", p)   # mục đích: không phải bản sao của ảnh gốc
-                self.assertIn("Edit the attached image", p)                       # phải là CHỈNH SỬA ảnh đính kèm (như các lời nhờ cũ), không phải tạo thumbnail mới
-                self.assertIn("Do NOT replace the picture with a different scene", p)   # và vẫn là cùng chủ đề
-                self.assertIn("exact aspect ratio", p)                     # giữ khổ ảnh để bộ đăng không phải cắt lại
-                self.assertIn("REMOVE every logo, watermark, channel name", p)
-                self.assertTrue(p.endswith("Reply with only the edited image."))
+    """MỘT prompt chuẩn cho mọi thumbnail (người dùng chốt 04/11/2026): ảnh khác ảnh gốc VÀ chữ trên ảnh cũng được viết lại khác."""
 
-    def test_che_do_xoa_chu_khong_de_chu_tren_anh(self):
-        p = lm.soan_prompt(lm.CHE_DO_XOA_CHU)
-        self.assertIn("REMOVE every piece of text", p)
-        self.assertIn("Do not add any new text", p)
-        self.assertNotIn("Vietnamese", p)                                  # tên do máy in sau, không nhờ Gemini viết dấu tiếng Việt
+    def test_mot_prompt_duy_nhat_khong_con_che_do(self):
+        import inspect
+        self.assertEqual(list(inspect.signature(lm.soan_prompt).parameters), [])
+        self.assertFalse(hasattr(lm, "CHE_DO_XOA_CHU") or hasattr(lm, "CHE_DO_VIET_HOA"))
+        self.assertEqual(lm.soan_prompt(), lm.soan_prompt())
 
-    def test_che_do_viet_hoa_thay_chu_trung_bang_chu_viet(self):
-        p = lm.soan_prompt(lm.CHE_DO_VIET_HOA)
-        self.assertIn("translate every piece of Chinese text", p)
-        self.assertIn("never just delete", p)                               # bài học 04/11: Gemini từng xoá trắng biển chữ Trung thay vì dịch
-        self.assertNotIn("REMOVE every piece of text", p)
-        self.assertIn("NEVER write 'tệ'", p)                              # biển giá 3元 thành 11k: cùng quy tắc tiền tệ với lời thoại, tên và mô tả
-        self.assertLess(p.index("translate every piece of Chinese text"), p.index("Create a refreshed version"))   # dịch chữ đứng TRƯỚC làm mới
+    def test_anh_phai_khac_anh_goc_nhung_cung_chu_de(self):
+        p = lm.soan_prompt()
+        self.assertIn("Edit the attached image", p)                          # phải là CHỈNH SỬA ảnh đính kèm (như các lời nhờ cũ), không phải tạo thumbnail mới
+        self.assertIn("clearly different from the original", p)              # mục đích: không phải bản sao của ảnh gốc
+        self.assertIn("is WRONG", p)                                          # lần chạy thật: khung/góc/màu y nguyên là SAI (ảnh chỉ khác 2% khi chữ được coi là việc quan trọng nhất)
+        self.assertIn("Do NOT replace the picture with a different scene", p)  # nhưng vẫn là cùng chủ đề
+        self.assertIn("exact aspect ratio", p)                                # giữ khổ ảnh để bộ đăng không phải cắt lại
+        self.assertIn("REMOVE every logo, watermark, channel name", p)
+        self.assertTrue(p.endswith("Reply with only the edited image."))
 
-    def test_che_do_la_thi_lay_che_do_khong_them_chu(self):
-        self.assertEqual(lm.soan_prompt("la-hoac"), lm.soan_prompt(lm.CHE_DO_XOA_CHU))
-        self.assertEqual(lm.soan_prompt(), lm.soan_prompt(lm.CHE_DO_XOA_CHU))
+    def test_chu_tren_anh_duoc_viet_lai_bang_tieng_viet_khac_cau_chu_goc(self):
+        p = lm.soan_prompt()
+        self.assertIn("rewrite every piece of text and caption", p)
+        self.assertIn("VIETNAMESE", p)
+        self.assertIn("do NOT copy the original wording", p)                  # chữ cũng phải khác bản gốc
+        self.assertIn("already Vietnamese is rephrased", p)
+        self.assertIn("never just delete text", p)                            # Gemini từng xoá trắng biển chữ thay vì viết lại
+        self.assertIn("If the picture has no text at all, add no text", p)    # ảnh không chữ thì không thêm chữ (không còn máy in tên)
+
+    def test_hai_viec_ngang_nhau_va_chu_dung_truoc_lam_moi_anh(self):
+        p = lm.soan_prompt()
+        self.assertIn("TWO jobs of EQUAL importance", p)                      # đặt chữ là "quan trọng nhất" thì Meta chỉ sửa chữ, ảnh gần như y nguyên
+        self.assertNotIn("MOST IMPORTANT", p)
+        self.assertLess(p.index("JOB 1, THE TEXT"), p.index("JOB 2, THE PICTURE"))
+        self.assertLess(p.index("never just delete text"), p.index("Re-shoot THIS SAME picture"))   # chữ đứng TRƯỚC (lời nhờ làm mới đứng trước thì Gemini xoá trắng biển chữ)
+
+    def test_quy_tac_doi_te_sang_dong_luon_co(self):
+        p = lm.soan_prompt()
+        self.assertIn("NEVER write 'tệ'", p)                                  # biển giá 3元 thành 11k: cùng quy tắc tiền tệ với lời thoại, tên và mô tả
 
 
 class LayAnhBiaGocTest(unittest.TestCase):
@@ -103,6 +112,8 @@ class LamMoiTest(unittest.TestCase):
         self.root = Path(tmp.name)
         self.goc = _ve(self.root / "goc.jpg", (320, 180))
         self.dst = self.root / "moi.jpg"
+        mock.patch.object(lm, "META_DU_PHONG", False).start()               # máy thật đã đăng nhập Meta: không để test gọi Meta thật
+        self.addCleanup(mock.patch.stopall)
 
     def _lam(self, ket_qua: Path | None, **kw):
         def gia(src, dst, prompt=None, key=None):
@@ -114,7 +125,7 @@ class LamMoiTest(unittest.TestCase):
 
     def test_goi_gemini_voi_nen_prompt_chung_va_key(self):
         _, gen = self._lam(_ve(self.root / "kq.jpg", (320, 180), vach=True))
-        gen.assert_called_once_with(self.goc, self.dst, prompt=lm.soan_prompt(lm.CHE_DO_XOA_CHU), key="p1")
+        gen.assert_called_once_with(self.goc, self.dst, prompt=lm.soan_prompt(), key="p1")
 
     def test_ket_qua_khac_anh_goc_thi_bao_do_khac(self):
         out, _ = self._lam(_ve(self.root / "kq.jpg", (320, 180), vach=True))
@@ -144,13 +155,19 @@ class LamMoiTest(unittest.TestCase):
             with self.assertRaises(gemini_web.GeminiWebError):
                 lm.lam_moi(self.goc, self.dst, key="p1")
 
-    def test_che_do_viet_hoa_dung_loi_nho_viet_hoa(self):
-        _, gen = self._lam(_ve(self.root / "kq.jpg", (320, 180), vach=True), che_do=lm.CHE_DO_VIET_HOA)
-        self.assertEqual(gen.call_args.kwargs["prompt"], lm.soan_prompt(lm.CHE_DO_VIET_HOA))
+    def test_nguon_la_gemini_va_khong_goi_meta_khi_gemini_duoc(self):
+        with mock.patch.object(lm.meta_web, "generate_cover") as meta:
+            out, _ = self._lam(_ve(self.root / "kq.jpg", (320, 180), vach=True))
+        meta.assert_not_called()
+        self.assertEqual((out["nguon"], out["ly_do_doi"]), ("gemini", None))
 
 
 class ChungVoiVietHoaTest(unittest.TestCase):
     """`anh_bia_viet.viet_hoa_muc` (quy trình lồng tiếng, nút Việt hoá ở Kho) cũng đi qua lời nhờ làm mới dùng chung khi Gemini bật."""
+
+    def setUp(self):
+        mock.patch.object(lm, "META_DU_PHONG", False).start()
+        self.addCleanup(mock.patch.stopall)
 
     def test_viet_hoa_bang_gemini_dung_loi_nho_viet_hoa_dung_chung(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -161,7 +178,7 @@ class ChungVoiVietHoaTest(unittest.TestCase):
                     mock.patch.object(anh_bia_viet.kho, "set_thumb_vi"), \
                     mock.patch.object(anh_bia_viet.kho, "LIBRARY_DIR", Path(tmp)):
                 r = anh_bia_viet.viet_hoa_muc("a")
-        gen.assert_called_once_with(nguon, Path(tmp) / "goc.vi.jpg", prompt=lm.soan_prompt(lm.CHE_DO_VIET_HOA), key="a")
+        gen.assert_called_once_with(nguon, Path(tmp) / "goc.vi.jpg", prompt=lm.soan_prompt(), key="a")
         self.assertEqual(r["engine"], "gemini")
         self.assertIn("khac", r)                                           # cùng đường với Quy trình 3 nên cũng báo độ khác ảnh gốc
         self.assertIn("con_giong", r)
@@ -190,6 +207,87 @@ class ChungVoiVietHoaTest(unittest.TestCase):
                     anh_bia_viet.viet_hoa_muc("a")
         self.assertEqual(cm.exception.status, 502)
         ocr.assert_not_called()
+
+
+
+class DuPhongMetaTest(unittest.TestCase):
+    """Gemini hết hạn mức / chưa bật / lỗi thì chuyển sang Meta AI (phụ, người dùng chốt 04/11/2026). Cả hai lỗi thì báo lỗi, KHÔNG có đường làm tại máy."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.goc = _ve(self.root / "goc.jpg", (320, 180))
+        self.dst = self.root / "moi.jpg"
+        self.moi = _ve(self.root / "kq.jpg", (320, 180), vach=True)
+        self.meta = mock.patch.object(lm.meta_web, "generate_cover", side_effect=lambda s, d, p, k=None: Path(d).write_bytes(self.moi.read_bytes())).start()
+        mock.patch.object(lm, "META_DU_PHONG", True).start()
+        mock.patch.object(lm.meta_web, "da_dang_nhap", return_value=True).start()
+        self.addCleanup(mock.patch.stopall)
+
+    def _gemini(self, bat=True, loi=None):
+        mock.patch.object(lm.gemini_web, "enabled", return_value=bat).start()
+        return mock.patch.object(lm.gemini_web, "generate_cover", side_effect=loi or (lambda s, d, prompt=None, key=None: Path(d).write_bytes(self.moi.read_bytes()))).start()
+
+    def test_gemini_het_han_muc_thi_dung_meta_voi_cung_mot_prompt(self):
+        gem = self._gemini(loi=gemini_web.GeminiHetHanMuc("hết hạn mức tạo ảnh"))
+        out = lm.lam_moi(self.goc, self.dst, key="p1")
+        gem.assert_called_once()
+        self.meta.assert_called_once_with(self.goc, self.dst, lm.soan_prompt(), "p1")        # cùng MỘT prompt chuẩn
+        self.assertEqual(out["nguon"], "meta")
+        self.assertIn("hết hạn mức", out["ly_do_doi"])
+        self.assertTrue(self.dst.is_file())
+
+    def test_gemini_loi_thuong_cung_chuyen_sang_meta(self):
+        self._gemini(loi=gemini_web.GeminiWebError("không tạo xong ảnh sau 240 giây"))
+        self.assertEqual(lm.lam_moi(self.goc, self.dst)["nguon"], "meta")
+
+    def test_gemini_chua_bat_thi_dung_thang_meta_khong_ghi_ly_do(self):
+        gem = self._gemini(bat=False)
+        out = lm.lam_moi(self.goc, self.dst)
+        gem.assert_not_called()
+        self.assertEqual((out["nguon"], out["ly_do_doi"]), ("meta", None))
+
+    def test_gemini_duoc_thi_khong_dung_meta(self):
+        self._gemini()
+        self.assertEqual(lm.lam_moi(self.goc, self.dst)["nguon"], "gemini")
+        self.meta.assert_not_called()
+
+    def test_ca_hai_loi_thi_bao_ca_hai_ly_do_va_khong_ghi_anh(self):
+        self._gemini(loi=gemini_web.GeminiHetHanMuc("hết hạn mức"))
+        self.meta.side_effect = meta_web.MetaWebError("không tạo xong ảnh")
+        with self.assertRaises(gemini_web.GeminiWebError) as cm:
+            lm.lam_moi(self.goc, self.dst)
+        self.assertIn("Gemini: hết hạn mức", str(cm.exception))
+        self.assertIn("Meta AI: không tạo xong ảnh", str(cm.exception))
+        self.assertFalse(self.dst.exists())
+
+    def test_meta_chua_dang_nhap_thi_gemini_loi_la_loi_cuoi(self):
+        self._gemini(loi=gemini_web.GeminiHetHanMuc("hết hạn mức"))
+        lm.meta_web.da_dang_nhap.return_value = False
+        with self.assertRaises(gemini_web.GeminiHetHanMuc):
+            lm.lam_moi(self.goc, self.dst)
+        self.meta.assert_not_called()
+
+    def test_khong_ai_nao_dung_duoc_thi_bao_ly_do_ro_rang(self):
+        self._gemini(bat=False)
+        lm.meta_web.da_dang_nhap.return_value = False
+        self.assertFalse(lm.san_sang())
+        with self.assertRaises(gemini_web.GeminiWebError) as cm:
+            lm.lam_moi(self.goc, self.dst)
+        self.assertIn("Gemini chưa bật và Meta AI chưa đăng nhập", str(cm.exception))
+
+    def test_tat_du_phong_bang_bien_moi_truong(self):
+        self._gemini(loi=gemini_web.GeminiHetHanMuc("hết hạn mức"))
+        with mock.patch.object(lm, "META_DU_PHONG", False):
+            self.assertEqual(lm.nguon_kha_dung(), ["gemini"])
+            with self.assertRaises(gemini_web.GeminiHetHanMuc):
+                lm.lam_moi(self.goc, self.dst)
+        self.meta.assert_not_called()
+
+    def test_nguon_kha_dung_theo_thu_tu_gemini_roi_meta(self):
+        self._gemini()
+        self.assertEqual(lm.nguon_kha_dung(), ["gemini", "meta"])
 
 
 if __name__ == "__main__":

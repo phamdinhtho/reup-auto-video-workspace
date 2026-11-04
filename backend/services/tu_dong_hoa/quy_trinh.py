@@ -749,20 +749,19 @@ def lay_anh_bia_goc_cua_muc(muc_id: str, nguon_id: str | None = None) -> tuple:
     return lam_moi_thumbnail.lay_anh_bia_goc(src, prod.get("width"), prod.get("height"))
 
 
-LY_DO_CHUA_BAT_GEMINI = ("Gemini chưa bật hoặc chưa đăng nhập (trang AI dịch): ảnh bìa mới luôn do AI tạo nên chưa tạo được ảnh. "
-                         "Bật Gemini rồi chạy lại; không có đường làm ảnh tại máy.")
+LY_DO_CHUA_BAT_GEMINI = lam_moi_thumbnail.LY_DO_KHONG_CO_AI       # tên cũ giữ lại; nay là "chưa có AI nào" (Gemini chính, Meta AI phụ)
 
 
 def tao_anh_bia_moi(muc_id: str, ai: bool = True, tieu_de: str | None = None, nguon_id: str | None = None, anh_goc: tuple | None = None) -> dict:
-    """Tạo ảnh bìa MỚI cho mục Kho `muc_id` rồi lưu cạnh file thành `<tên>.vi.jpg` (ô `thumb_vi_rel`, thay ảnh bìa tiếng Việt đang có), in tên lên bằng máy
-    (`anh_bia_moi.tao`). Dùng chung cho quy trình (`_make_new_cover`) và nút "Tạo ảnh bìa mới" ở Kho.
-    `nguon_id`: mục để lấy ảnh bìa GỐC làm mốc "khác ảnh cũ" (mặc định: video nguồn của thành phẩm, mục thường thì chính nó). `tieu_de` mặc định là tên mục.
+    """Tạo ảnh bìa MỚI cho mục Kho `muc_id` rồi lưu cạnh file thành `<tên>.vi.jpg` (ô `thumb_vi_rel`, thay ảnh bìa tiếng Việt đang có); chữ trên ảnh do AI viết lại,
+    máy không in gì (`anh_bia_moi.tao`). Dùng chung cho quy trình (`_make_new_cover`) và nút "Tạo ảnh bìa mới" ở Kho.
+    `nguon_id`: mục để lấy ảnh bìa GỐC làm mốc "khác ảnh cũ" (mặc định: video nguồn của thành phẩm, mục thường thì chính nó). `tieu_de` KHÔNG còn dùng (chỉ giữ chữ ký cũ): từ 04/11/2026 chữ trên ảnh do AI viết lại, máy không in tên nữa.
     `anh_goc`: kết quả `lay_anh_bia_goc_cua_muc` nếu người gọi đã làm bước đó (để báo tiến độ riêng); không truyền thì tự làm.
     MỌI thumbnail mới đều do AI tạo (người dùng chốt 04/11/2026: "không tự xử lý"): bước LÀM MỚI THUMBNAIL (`lam_moi_thumbnail`): Gemini làm mới ẢNH BÌA GỐC cho khác
-    ảnh gốc và bỏ logo, chữ, tên kênh gốc (không có ảnh bìa gốc dùng được thì làm mới từ khung hình đã chọn), rồi máy in tên. Gemini chưa bật hoặc lỗi (hết hạn mức tạo ảnh,
-    treo...) thì ném `LoiAnhBia` và KHÔNG ghi ảnh nào: không có đường dự phòng làm tại máy. Tham số `ai` chỉ còn để giữ chữ ký cũ, luôn coi là True.
-    Trả {giay, khac, net, dung_luong, ai, ghi_chu, ai_nen, ai_khac}; `ai_nen` = "anh_goc" | "khung_hinh" (ảnh AI làm mới từ đâu), `ai_khac` = độ khác ảnh gốc
-    của ảnh AI (trước khi in tên); ném `anh_bia_moi.LoiAnhBia` (hoặc HTTPException của Kho) khi không làm được."""
+    ảnh gốc và bỏ logo, chữ, tên kênh gốc (không có ảnh bìa gốc dùng được thì làm mới từ khung hình đã chọn) và VIẾT LẠI chữ trên ảnh, bằng MỘT prompt chuẩn (`soan_prompt`). Gemini chưa bật hoặc lỗi (hết hạn mức tạo ảnh,
+    treo...) thì chuyển sang Meta AI (phụ, nếu đã đăng nhập); cả hai không được thì ném `LoiAnhBia` và KHÔNG ghi ảnh nào: không có đường dự phòng làm tại máy. Tham số `ai` chỉ còn để giữ chữ ký cũ, luôn coi là True.
+    Trả {giay, khac, net, dung_luong, ai, ghi_chu, ai_nen, ai_khac, ai_nguon}; `ai_nguon` = "gemini" | "meta" (AI nào tạo ảnh; Meta AI khi Gemini hết hạn mức/lỗi); `ai_nen` = "anh_goc" | "khung_hinh" (ảnh AI làm mới từ đâu), `ai_khac` = độ khác ảnh gốc
+    của ảnh AI so với ảnh gốc; ném `anh_bia_moi.LoiAnhBia` (hoặc HTTPException của Kho) khi không làm được."""
     prod = lib.get_item(muc_id)
     if not prod:
         raise anh_bia_moi.LoiAnhBia("Không tìm thấy mục trong Kho.")
@@ -770,28 +769,30 @@ def tao_anh_bia_moi(muc_id: str, ai: bool = True, tieu_de: str | None = None, ng
         nguon_id = prod["product"].get("source_id")
     src = lib.get_item(nguon_id) if nguon_id else prod
     goc_ai, _ = anh_goc if anh_goc is not None else lay_anh_bia_goc_cua_muc(muc_id, nguon_id)
-    if not gemini_web.enabled():                                 # cần Gemini đã đăng nhập và bật ở trang AI dịch; không có thì không tạo, không làm tại máy
+    if not lam_moi_thumbnail.san_sang():                         # cần Gemini đã bật ở trang AI dịch hoặc Meta AI đã đăng nhập (phụ); không có thì không tạo, không làm tại máy
         raise anh_bia_moi.LoiAnhBia(LY_DO_CHUA_BAT_GEMINI)
     ghi_chu, kq_ai = None, {}
 
     def ai_fn(khung: Path, dst: Path) -> None:
         nen = goc_ai or khung                                   # ưu tiên làm mới từ ảnh bìa gốc; không dùng được thì từ khung hình đã chọn
-        kq_ai.update(lam_moi_thumbnail.lam_moi(nen, dst, lam_moi_thumbnail.CHE_DO_XOA_CHU, key=muc_id, anh_goc=goc_ai), nen="anh_goc" if goc_ai else "khung_hinh")
+        kq_ai.update(lam_moi_thumbnail.lam_moi(nen, dst, key=muc_id, anh_goc=goc_ai), nen="anh_goc" if goc_ai else "khung_hinh")
     video = Path(lib.source_path(muc_id)[0])
     goc = lib._thumb_path(src) if src else None                  # mốc "khác ảnh cũ" khi chọn khung hình (không phụ thuộc hướng ảnh)
     dich = video.with_name(video.stem + ".vi.jpg")
-    info = anh_bia_moi.tao(video, prod.get("duration"), tieu_de if tieu_de is not None else (prod.get("title") or ""), goc, dich, ai=ai_fn, ai_bat_buoc=True)
+    info = anh_bia_moi.tao(video, prod.get("duration"), "", goc, dich, ai=ai_fn, ai_bat_buoc=True)          # tên "" = KHÔNG in tên bằng máy: chữ trên ảnh do AI viết lại (04/11/2026)
     lib.set_thumb_vi(muc_id, dich.relative_to(lib.LIBRARY_DIR).as_posix())
-    if kq_ai.get("con_giong"):
+    if kq_ai.get("ly_do_doi"):
+        ghi_chu = f"Gemini không tạo được ({kq_ai['ly_do_doi'][:140]}) nên dùng Meta AI"
+    elif kq_ai.get("con_giong"):
         ghi_chu = f"AI làm mới nhưng ảnh còn giống ảnh gốc (khác {round((kq_ai.get('khac') or 0) * 100)}%)"
-    return {**info, "ghi_chu": ghi_chu, "ai_nen": kq_ai.get("nen"), "ai_khac": kq_ai.get("khac")}
+    return {**info, "ghi_chu": ghi_chu, "ai_nen": kq_ai.get("nen"), "ai_khac": kq_ai.get("khac"), "ai_nguon": kq_ai.get("nguon")}
 
 
 def _make_new_cover(product_id: str, source_id: str, title: str, opts: WorkflowOptions, st: dict) -> None:
     """Ảnh bìa MỚI của thành phẩm (chế độ giữ video gốc), hai bước ghi riêng vào `st` để giao diện hiện từng bước:
     1. LẤY ẢNH BÌA GỐC của video nguồn (`st["cover_goc"]`: done | skip, lý do không dùng được ở `cover_goc_note`).
     2. Làm ảnh bìa mới (`st["cover"]`: running | done | error) LUÔN bằng AI (bước LÀM MỚI THUMBNAIL, `lam_moi_thumbnail`): Gemini làm mới ảnh bìa gốc cho KHÁC ảnh gốc và
-       bỏ logo, chữ, tên kênh gốc, rồi máy in tên. Không còn công tắc `cover_ai` (giữ trường để đọc cấu hình cũ, bị bỏ qua) và không còn đường làm tại máy: Gemini chưa bật hoặc
+       viết lại chữ trên ảnh, bỏ logo, tên kênh gốc (một prompt chuẩn; máy không in tên nữa). Không còn công tắc `cover_ai` (giữ trường để đọc cấu hình cũ, bị bỏ qua) và không còn đường làm tại máy: Gemini (rồi Meta AI phụ) chưa bật hoặc
        lỗi (hết hạn mức tạo ảnh...) thì `cover` = error kèm lý do ở `cover_error`, KHÔNG có ảnh mới. Lưu cạnh thành phẩm thành `<tên>.vi.jpg` (ô `thumb_vi_rel` của THÀNH PHẨM,
        nên Kho và Studio dùng chung và bộ đăng lấy từ đó); `cover_info` nói ảnh lấy từ đâu và khác ảnh gốc bao nhiêu.
     Lỗi chỉ ghi chú: thành phẩm vẫn được đăng với ảnh bìa mặc định của nền tảng."""
@@ -804,7 +805,8 @@ def _make_new_cover(product_id: str, source_id: str, title: str, opts: WorkflowO
         info = tao_anh_bia_moi(product_id, tieu_de=title, nguon_id=source_id, anh_goc=(goc, ly_do))
         khac = info.get("ai_khac")
         tu = "ảnh bìa gốc" if info.get("ai_nen") == "anh_goc" else "khung hình của video"
-        mo_ta = f"AI làm mới từ {tu}" + (f", khác ảnh gốc {round(khac * 100)}%" if khac is not None else "")
+        mo_ta = (f"AI làm mới từ {tu}" + (f", khác ảnh gốc {round(khac * 100)}%" if khac is not None else "")
+                 + (" (bằng Meta AI)" if info.get("ai_nguon") == "meta" else ""))
         st.update(cover="done", cover_info=mo_ta)
         if info.get("ghi_chu"):
             st["cover_note"] = info["ghi_chu"]

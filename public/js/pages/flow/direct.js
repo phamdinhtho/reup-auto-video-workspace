@@ -110,8 +110,8 @@ function wdSyncCover() {
   $("wd-cover-ai-note").textContent = !$("wd-cover").checked ? ""
     : !wdGemini.known ? "Không hỏi được trạng thái Gemini."
     : wdGemini.enabled ? "Gemini đã sẵn sàng."
-    : wdGemini.loggedIn ? "Gemini chưa bật: bật ở trang AI dịch, không thì ảnh bìa mới không tạo được (bài dùng ảnh bìa mặc định của nền tảng)."
-    : "Chưa đăng nhập Gemini: đăng nhập và bật ở trang AI dịch, không thì ảnh bìa mới không tạo được (bài dùng ảnh bìa mặc định của nền tảng).";
+    : wdGemini.loggedIn ? "Gemini chưa bật: bật ở trang AI dịch (hoặc đăng nhập Meta AI làm dự phòng), không thì ảnh bìa mới không tạo được (bài dùng ảnh bìa mặc định của nền tảng)."
+    : "Chưa đăng nhập Gemini: đăng nhập và bật ở trang AI dịch (hoặc đăng nhập Meta AI làm dự phòng), không thì ảnh bìa mới không tạo được (bài dùng ảnh bìa mặc định của nền tảng).";
 }
 async function wdLoadGemini() {
   try {
@@ -342,7 +342,7 @@ function wdPaint(run, viec) {
   else if (gocOpen) wdStep(4, "run", `Đã lấy ${gocDone + gocSkip}/${n}`, pct(gocDone + gocSkip, n));
   else wdStep(4, "done", `Đã lấy ${gocDone}/${n}${gocSkip ? ` · ${gocSkip} video không có ảnh bìa gốc dùng được (AI làm từ khung hình)` : ""}`);
   wdRows(4, wd.cover ? items.map(wdCoverGocRow) : []);
-  // 5. Làm mới ảnh bìa (khác ảnh gốc, in tên)
+  // 5. Làm mới ảnh bìa bằng AI (khác ảnh gốc, viết lại chữ)
   const coverDone = items.filter((s) => s.cover === "done").length;
   const coverBad = items.filter((s) => s.cover === "error").length;
   const coverOpen = items.filter((s) => s.cover === "running" || (!s.cover && !WD_FINAL.includes(s.status))).length;
@@ -429,7 +429,7 @@ async function wdRun(ev) {
   const rewrite = $("wd-meta").checked;
   const cover = $("wd-cover").checked;
   const chosen = dich.map((id) => wd.dich.find((d) => d.id === id)).filter(Boolean);
-  const doi = [rewrite && "tên và mô tả được AI viết lại", cover && "ảnh bìa được thay bằng ảnh mới do AI (Gemini) làm mới từ ảnh bìa gốc"].filter(Boolean);   // phần duy nhất khác bản gốc
+  const doi = [rewrite && "tên và mô tả được AI viết lại", cover && "ảnh bìa được thay bằng ảnh mới do AI (Gemini, dự phòng Meta AI) làm mới từ ảnh bìa gốc, chữ trên ảnh được viết lại"].filter(Boolean);   // phần duy nhất khác bản gốc
   const msg = `Tối đa ${limit} video mới nhất của kênh YouTube «${label}» sẽ được tải về và đăng CÔNG KHAI lên: ${chosen.map(wdLabel).join(", ")}. ${doi.length ? `Video giữ nguyên bản, chỉ khác: ${doi.join("; ")}.` : "Video giữ nguyên bản."} Video đã có trong Kho, đã đăng rồi hoặc chỉ dành cho hội viên trả phí của kênh thì bỏ qua.\nĐăng công khai khó thu hồi, hãy chắc rằng đúng kênh nguồn và đúng nơi đăng.`;
   if (!(await confirmDialog(msg, { title: "Đăng công khai?", ok: "Lấy video và đăng", cancel: "Không đăng lúc này", danger: true }))) return;
   wd.busy = true;
