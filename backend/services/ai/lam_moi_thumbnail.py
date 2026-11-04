@@ -21,9 +21,9 @@ CHE_DO_VIET_HOA = "viet_hoa"      # chữ Trung trên ảnh được thay bằng
 KHAC_TOI_THIEU = 0.08             # độ khác (0..1, cùng thang `anh_bia_moi.do_khac`) dưới mức này thì coi là "còn giống ảnh gốc" và báo cho người dùng
 
 # Phần chung của mọi chế độ: làm mới cho khác ảnh gốc. Đây là nội dung "làm mới" duy nhất: sửa ở đây thì mọi quy trình đổi theo.
-# Lần chạy thật đầu tiên (04/11/2026) bản mở đầu "Refresh this video thumbnail ... CLEARLY DIFFERENT" làm Gemini bỏ qua ảnh đính kèm và vẽ một cảnh KHÁC HẲN
-# (ảnh gốc là chú heo Pokémon ở quầy xiên nướng, ảnh mới là kênh đào Venice) dù ảnh đã được đính kèm; số đo "khác ảnh gốc" vẫn báo 25%, nên KHÔNG thể dựa vào số đo để
-# phát hiện lỗi này. Các lời nhờ cũ của dự án đều mở đầu bằng "Edit this image": lời nhờ phải nói rõ đây là CHỈNH SỬA ảnh đính kèm, cấm tạo cảnh khác.
+# Lời nhờ mở đầu bằng "Edit the attached image" như các lời nhờ cũ của dự án và cấm tạo cảnh khác. LƯU Ý khi chạy thật (04/11/2026): vài lần ra ảnh KHÔNG LIÊN QUAN (cảnh Venice, ông lão
+# trên núi) lúc đầu tưởng do lời nhờ, nhưng nguyên nhân thật là `gemini_web` lưu nhầm ảnh của một lượt CŨ trong cuộc trò chuyện (đã sửa ở `_chot_so_luot`), Gemini vẫn trả ảnh đúng.
+# Số đo "khác ảnh gốc" vẫn báo ~25% cho ảnh sai đó nên KHÔNG dùng số đo để phát hiện lỗi này.
 _MO_DAU = "Edit the attached image. It is the thumbnail of a video. "
 _LAM_MOI = (
     "Create a refreshed version of THIS SAME picture: keep the same main subject, characters, objects "

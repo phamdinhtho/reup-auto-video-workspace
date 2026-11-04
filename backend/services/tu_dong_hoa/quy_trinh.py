@@ -1019,7 +1019,9 @@ def _make_thumb_vi(source_id: str, opts: WorkflowOptions, st: dict) -> None:
         return
     try:
         if lib._thumb_vi_path(src) is None:
-            anh_bia_viet.viet_hoa_muc(source_id)
+            kq = anh_bia_viet.viet_hoa_muc(source_id)
+            if isinstance(kq, dict) and kq.get("con_giong") is True:       # Gemini trả ảnh còn giống ảnh gốc: vẫn dùng, nhưng nói cho người dùng biết
+                st["note"] = ((st.get("note") or "") + f" Ảnh bìa tiếng Việt: AI làm mới nhưng ảnh còn giống ảnh gốc (khác {round((kq.get('khac') or 0) * 100)}%).").strip()
     except Exception as e:
         if isinstance(e, anh_bia_viet.LoiAnhBiaViet) and e.status == 422:
             st["thumb_vi"] = "skip"

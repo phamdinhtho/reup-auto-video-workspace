@@ -74,6 +74,25 @@ class WorkflowThumbViTest(unittest.TestCase):
         m2.assert_not_called()
         self.assertEqual(st2["thumb_vi"], "ok")
 
+    def test_ai_result_still_close_to_the_original_is_noted_but_kept(self):
+        """Quy tắc làm mới thumbnail luôn áp dụng ở quy trình lồng tiếng (không có công tắc): ảnh còn giống ảnh gốc thì vẫn dùng và ghi chú cho người dùng."""
+        st = {}
+        with mock.patch.object(quy_trinh.lib, "get_item", return_value={"thumb_rel": "x.jpg"}), \
+                mock.patch.object(quy_trinh.lib, "_thumb_vi_path", return_value=None), \
+                mock.patch.object(quy_trinh.anh_bia_viet, "viet_hoa_muc", return_value={"engine": "gemini", "khac": 0.03, "con_giong": True}):
+            quy_trinh._make_thumb_vi("a", _opts(), st)
+        self.assertEqual(st["thumb_vi"], "ok")
+        self.assertIn("còn giống ảnh gốc (khác 3%)", st["note"])
+
+    def test_ai_result_clearly_different_adds_no_note(self):
+        st = {}
+        with mock.patch.object(quy_trinh.lib, "get_item", return_value={"thumb_rel": "x.jpg"}), \
+                mock.patch.object(quy_trinh.lib, "_thumb_vi_path", return_value=None), \
+                mock.patch.object(quy_trinh.anh_bia_viet, "viet_hoa_muc", return_value={"engine": "gemini", "khac": 0.25, "con_giong": False}):
+            quy_trinh._make_thumb_vi("a", _opts(), st)
+        self.assertEqual(st["thumb_vi"], "ok")
+        self.assertNotIn("note", st)
+
     def test_failure_is_only_a_note(self):
         st = {}
         err = anh_bia_viet.LoiAnhBiaViet(502, "Dịch chữ trên ảnh bị lỗi")

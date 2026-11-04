@@ -26,7 +26,7 @@ class LoiNhoTest(unittest.TestCase):
             p = lm.soan_prompt(che_do)
             with self.subTest(che_do=che_do):
                 self.assertIn("noticeably different from the original", p)   # mục đích: không phải bản sao của ảnh gốc
-                self.assertIn("Edit the attached image", p)                       # bài học 04/11: phải là CHỈNH SỬA ảnh đính kèm, không phải tạo thumbnail mới
+                self.assertIn("Edit the attached image", p)                       # phải là CHỈNH SỬA ảnh đính kèm (như các lời nhờ cũ), không phải tạo thumbnail mới
                 self.assertIn("Do NOT replace the picture with a different scene", p)   # và vẫn là cùng chủ đề
                 self.assertIn("exact aspect ratio", p)                     # giữ khổ ảnh để bộ đăng không phải cắt lại
                 self.assertIn("REMOVE every logo, watermark, channel name", p)
@@ -163,6 +163,33 @@ class ChungVoiVietHoaTest(unittest.TestCase):
                 r = anh_bia_viet.viet_hoa_muc("a")
         gen.assert_called_once_with(nguon, Path(tmp) / "goc.vi.jpg", prompt=lm.soan_prompt(lm.CHE_DO_VIET_HOA), key="a")
         self.assertEqual(r["engine"], "gemini")
+        self.assertIn("khac", r)                                           # cùng đường với Quy trình 3 nên cũng báo độ khác ảnh gốc
+        self.assertIn("con_giong", r)
+
+    def test_viet_hoa_do_do_khac_va_bao_con_giong(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            nguon = _ve(Path(tmp) / "goc.jpg", (320, 180))
+            dich = Path(tmp) / "goc.vi.jpg"
+            with mock.patch.object(anh_bia_viet, "_duong_dan_anh", return_value=(nguon, dich)), \
+                    mock.patch.object(anh_bia_viet.gemini_web, "enabled", return_value=True), \
+                    mock.patch.object(anh_bia_viet.gemini_web, "generate_cover", side_effect=lambda s, d, prompt=None, key=None: d.write_bytes(s.read_bytes())), \
+                    mock.patch.object(anh_bia_viet.kho, "set_thumb_vi"), \
+                    mock.patch.object(anh_bia_viet.kho, "LIBRARY_DIR", Path(tmp)):
+                r = anh_bia_viet.viet_hoa_muc("a")                           # Gemini trả lại đúng ảnh cũ
+        self.assertTrue(r["con_giong"])
+        self.assertLess(r["khac"], lm.KHAC_TOI_THIEU)
+
+    def test_viet_hoa_gemini_loi_van_la_loi_502_khong_doi_sang_ocr(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            nguon = _ve(Path(tmp) / "goc.jpg", (320, 180))
+            with mock.patch.object(anh_bia_viet, "_duong_dan_anh", return_value=(nguon, Path(tmp) / "goc.vi.jpg")), \
+                    mock.patch.object(anh_bia_viet.gemini_web, "enabled", return_value=True), \
+                    mock.patch.object(anh_bia_viet.gemini_web, "generate_cover", side_effect=gemini_web.GeminiWebError("hết lượt")), \
+                    mock.patch.object(anh_bia_viet.chu_anh_bia, "viet_hoa") as ocr:
+                with self.assertRaises(anh_bia_viet.LoiAnhBiaViet) as cm:
+                    anh_bia_viet.viet_hoa_muc("a")
+        self.assertEqual(cm.exception.status, 502)
+        ocr.assert_not_called()
 
 
 if __name__ == "__main__":
