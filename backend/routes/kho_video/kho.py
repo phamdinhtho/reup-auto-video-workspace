@@ -271,7 +271,7 @@ async def api_library_thumb_localize(item_id: str):
 async def api_library_thumb_new(item_id: str, body: LibraryNewCover):
     """Tạo ảnh bìa MỚI bằng tay (cùng bước với quy trình giữ video gốc): một khung hình khác ảnh bìa gốc của video + tên của mục in lên,
     làm tại máy; `ai` thì Gemini làm sạch khung hình trước. Lưu cạnh video thành `.vi.jpg` (thay ảnh bìa tiếng Việt đang có); bộ đăng dùng ảnh này làm
-    thumbnail khi đăng (YouTube, Facebook Page)."""
+    thumbnail khi đăng (YouTube, TikTok, Facebook Page)."""
     lib.require_library()
     if not lib.get_item(item_id):
         raise HTTPException(404, "Không tìm thấy mục trong kho")

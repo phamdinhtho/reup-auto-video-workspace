@@ -1041,15 +1041,162 @@ class DangTiktokTest(unittest.TestCase):
         self.assertEqual(len(chu), dang.TT_MO_TA_TOI_DA)
 
 
-class AnhBiaTiktokTest(unittest.TestCase):
-    """Chưa có bước đặt ảnh bìa cho TikTok: có ảnh thì chỉ ghi "Lưu ý", không chặn việc đăng."""
+class CuaSoTtBia(CuaSoTt):
+    """CuaSoTt có mục "Ảnh bìa" như TikTok Studio thật (dò 04/11/2026): `div.edit-container` mở hộp thoại, hộp thoại có ô chọn tệp và nút Hủy/Lưu, Lưu thì hộp thoại đóng
+    và `src` của ảnh trong khung ảnh bìa đổi. `co_nut_sua`/`co_o_anh`/`o_anh_loi`/`luu_khong_doi_anh`/`luu_khong_dong` mô phỏng giao diện đổi hoặc TikTok không nhận ảnh."""
 
-    def test_ghi_luu_y_va_van_dang(self):
+    def __init__(self, co_nut_sua=True, co_o_anh=True, o_anh_loi=False, luu_khong_doi_anh=False, luu_khong_dong=False, **kw):
+        super().__init__(**kw)
+        self.co_nut_sua, self.co_o_anh, self.o_anh_loi = co_nut_sua, co_o_anh, o_anh_loi
+        self.luu_khong_doi_anh, self.luu_khong_dong = luu_khong_doi_anh, luu_khong_dong
+        self.src, self.hop_mo, self.da_dat_anh, self.so_lan_luu, self.so_lan_huy = "blob:khung-hinh-goc", False, False, 0, 0
+
+    def js(self, bieu_thuc, timeout=20):
+        if bieu_thuc == dang.TT_JS_ANH_BIA_SRC:
+            return self.src
+        if bieu_thuc == dang.TT_JS_MO_ANH_BIA:
+            if not self.co_nut_sua:
+                return False
+            self.hop_mo = True
+            self.nhat_ky.append(("mo_hop_anh_bia",))
+            return True
+        if bieu_thuc == dang.TT_JS_HOP_ANH_BIA_MO:
+            return self.hop_mo
+        if bieu_thuc == dang.TT_JS_NUT_HOP_ANH_BIA % (json.dumps(list(dang.TT_LUU_ANH_BIA)), "hb.length-1"):
+            if not self.hop_mo or not self.da_dat_anh:                # chưa có ảnh thì nút Lưu chưa bấm được
+                return False
+            self.so_lan_luu += 1
+            self.nhat_ky.append(("luu_anh_bia",))
+            if not self.luu_khong_doi_anh:
+                self.src = "blob:anh-bia-moi"
+            if not self.luu_khong_dong:
+                self.hop_mo = False
+            return True
+        if bieu_thuc == dang.TT_JS_NUT_HOP_ANH_BIA % (json.dumps(list(dang.TT_HUY_ANH_BIA)), "0"):
+            if not self.hop_mo:
+                return False
+            self.so_lan_huy += 1
+            self.hop_mo = False
+            return True
+        return super().js(bieu_thuc, timeout)
+
+    def cho(self, bieu_thuc, timeout, mo_ta, tien_do=False):
+        if bieu_thuc == dang.TT_JS_HOP_ANH_BIA_MO or bieu_thuc.startswith("(()=>{const vis") and "header-right" in bieu_thuc:
+            ket_qua = self.js(bieu_thuc)                              # các biểu thức này có tác dụng phụ (bấm Lưu), phải chạy thật như `_CuaSo.cho`
+            if not ket_qua:
+                raise dang.DangLoi(f"Hết thời gian chờ {mo_ta}.")
+            return ket_qua
+        return super().cho(bieu_thuc, timeout, mo_ta, tien_do)
+
+    def dat_tep(self, bo_chon, duong_dan, mo_ta):
+        if bo_chon == dang.TT_O_ANH_BIA:
+            if not self.co_o_anh or not self.hop_mo:
+                raise dang.DangLoi(f"Không thấy {mo_ta}.")
+            if self.o_anh_loi:
+                raise dang.DangLoi("DevTools từ chối đặt tệp.")
+            self.nhat_ky.append(("anh_bia", str(duong_dan)))
+            self.da_dat_anh = True
+            return
+        super().dat_tep(bo_chon, duong_dan, mo_ta)
+
+
+class AnhBiaTiktokTest(unittest.TestCase):
+    """Ảnh bìa riêng của TikTok: mở hộp thoại "Chỉnh sửa ảnh bìa", đặt tệp, Lưu, xác nhận ảnh đổi. KHÔNG BAO GIỜ chặn việc đăng."""
+
+    def chay(self, cs, anh=Path("bia.jpg"), chay_thu=False):
         buoc = []
-        with mock.patch.object(dang.time, "sleep"):
-            dang._dang_tiktok(CuaSoTt(), DangTiktokTest.dich, Path("v.mp4"), "T", "M", "PUBLIC", buoc.append, False, False, Path("bia.jpg"))
-        self.assertIn(dang.LUU_Y_CHUA_DAT_ANH_BIA.format(ten="TikTok"), buoc)
-        self.assertTrue(all("bia.jpg" not in str(o) for o in CuaSoTt().nhat_ky))
+        with mock.patch.object(dang.time, "sleep"), mock.patch.object(dang, "TT_ANH_BIA_CHO", 0.05), mock.patch.object(dang, "TT_ANH_BIA_CHO_NHAN", 0.05):
+            try:
+                dang._dang_tiktok(cs, DangTiktokTest.dich, Path("v.mp4"), "T", "M", "PUBLIC", buoc.append, chay_thu, False, anh)
+            except dang.DangChayThu:
+                if not chay_thu:
+                    raise
+        return buoc
+
+    def lan_dang(self, cs):
+        return [o for o in cs.nhat_ky if o[0] == "bam"]
+
+    def test_dat_anh_bia_roi_luu_va_xac_nhan_anh_doi_khong_co_luu_y(self):
+        cs = CuaSoTtBia()
+        buoc = self.chay(cs)
+        self.assertIn(("anh_bia", "bia.jpg"), cs.nhat_ky)
+        self.assertEqual((cs.so_lan_luu, cs.so_lan_huy, cs.hop_mo, cs.src), (1, 0, False, "blob:anh-bia-moi"))
+        self.assertFalse(any(b.startswith("Lưu ý") for b in buoc))
+        self.assertEqual(len(self.lan_dang(cs)), 1)                       # vẫn đăng
+
+    def test_anh_bia_dat_sau_khi_tai_xong_va_truoc_khi_dien_mo_ta(self):
+        cs = CuaSoTtBia()
+        self.chay(cs)
+        ten = [o[1] if o[0] == "cho" else o[0] for o in cs.nhat_ky]
+        self.assertLess(ten.index("TikTok tải xong video và bật nút Đăng"), ten.index("mo_hop_anh_bia"))
+        self.assertLess(ten.index("luu_anh_bia"), ten.index("nhap"))      # mô tả điền và đọc lại SAU hộp thoại, bắt mọi xáo trộn do nó gây ra
+        self.assertLess(ten.index("luu_anh_bia"), ten.index("bam"))
+
+    def test_khong_truyen_anh_bia_thi_khong_dung_den_muc_anh_bia(self):
+        cs = CuaSoTtBia()
+        buoc = self.chay(cs, anh=None)
+        self.assertNotIn("mo_hop_anh_bia", [o[0] for o in cs.nhat_ky])
+        self.assertFalse(any("ảnh bìa" in b for b in buoc))
+
+    def test_khong_thay_nut_sua_anh_bia_thi_luu_y_va_van_dang(self):
+        cs = CuaSoTtBia(co_nut_sua=False)
+        buoc = self.chay(cs)
+        self.assertTrue(any(b.startswith(dang.LUU_Y_KHONG_DAT_DUOC_ANH_BIA_TT) for b in buoc), buoc)
+        self.assertEqual(len(self.lan_dang(cs)), 1)
+
+    def test_khong_thay_o_chon_anh_thi_dong_hop_thoai_luu_y_va_van_dang(self):
+        cs = CuaSoTtBia(co_o_anh=False)
+        buoc = self.chay(cs)
+        self.assertTrue(any(b.startswith(dang.LUU_Y_KHONG_DAT_DUOC_ANH_BIA_TT) for b in buoc), buoc)
+        self.assertEqual((cs.so_lan_huy, cs.hop_mo), (1, False))          # không để hộp thoại che ô mô tả và nút Đăng
+        self.assertEqual(len(self.lan_dang(cs)), 1)
+
+    def test_dat_tep_loi_thi_van_dang(self):
+        cs = CuaSoTtBia(o_anh_loi=True)
+        buoc = self.chay(cs)
+        self.assertTrue(any(b.startswith(dang.LUU_Y_KHONG_DAT_DUOC_ANH_BIA_TT) for b in buoc), buoc)
+        self.assertEqual((cs.so_lan_luu, cs.so_lan_huy), (0, 1))
+        self.assertEqual(len(self.lan_dang(cs)), 1)
+
+    def test_luu_xong_ma_anh_khong_doi_thi_ghi_luu_y_khong_bao_la_thanh_cong(self):
+        cs = CuaSoTtBia(luu_khong_doi_anh=True)
+        buoc = self.chay(cs)
+        self.assertIn(dang.LUU_Y_CHUA_THAY_ANH_BIA_TT, buoc)
+        self.assertEqual(len(self.lan_dang(cs)), 1)
+
+    def test_luu_ma_hop_thoai_khong_dong_thi_huy_roi_luu_y(self):
+        cs = CuaSoTtBia(luu_khong_dong=True)
+        buoc = self.chay(cs)
+        self.assertIn(dang.LUU_Y_CHUA_THAY_ANH_BIA_TT, buoc)
+        self.assertEqual((cs.so_lan_huy, cs.hop_mo), (1, False))
+        self.assertEqual(len(self.lan_dang(cs)), 1)
+
+    def test_chay_thu_van_dat_anh_bia_roi_dung_truoc_nut_dang(self):
+        cs = CuaSoTtBia()
+        self.chay(cs, chay_thu=True)
+        self.assertEqual(cs.so_lan_luu, 1)
+        self.assertEqual(self.lan_dang(cs), [])
+
+    def test_ham_dat_anh_bia_tra_true_khi_da_nhan_va_false_khi_khong(self):
+        with mock.patch.object(dang.time, "sleep"), mock.patch.object(dang, "TT_ANH_BIA_CHO", 0.05), mock.patch.object(dang, "TT_ANH_BIA_CHO_NHAN", 0.05):
+            self.assertTrue(dang._dat_anh_bia_tiktok(CuaSoTtBia(), Path("bia.jpg"), lambda s: None))
+            self.assertFalse(dang._dat_anh_bia_tiktok(CuaSoTtBia(co_nut_sua=False), Path("bia.jpg"), lambda s: None))
+
+    def test_nhan_hop_thoai_khong_chi_dua_vao_o_chon_tep(self):
+        """Lỗi thật ở lần chạy thử đầu tiên (04/11/2026): sau khi đặt ảnh, TikTok thay ô tải lên bằng ảnh xem trước nên `input[type=file]` biến mất; hộp thoại chỉ nhận
+        bằng ô chọn tệp thì mất dấu đúng lúc cần bấm Lưu/Hủy. Cả ba biểu thức phải nhận được hộp thoại bằng dấu hiệu còn nguyên sau khi đặt ảnh."""
+        for js in (dang.TT_JS_HOP_ANH_BIA_MO, dang.TT_JS_NUT_HOP_ANH_BIA):
+            self.assertIn(".cover-editor-container", js)
+            self.assertIn(".CoverPicker__root", js)
+        self.assertEqual(dang.TT_CSS_HOP_ANH_BIA, "input[type=file],.cover-editor-container,.CoverPicker__root")
+
+    def test_bam_nut_theo_chu_roi_theo_vi_tri(self):
+        """Mẫu JS phải có cả hai đường: khớp chữ (Lưu/Hủy) và dự phòng theo vị trí trong `.header-right` khi chữ đổi theo ngôn ngữ."""
+        js = dang.TT_JS_NUT_HOP_ANH_BIA % (json.dumps(list(dang.TT_LUU_ANH_BIA)), "hb.length-1")
+        self.assertIn(json.dumps(list(dang.TT_LUU_ANH_BIA)), js)
+        self.assertIn(".header-right", js)
+        self.assertIn("hb[hb.length-1]", js)
+        self.assertIn("hb[0]", dang.TT_JS_NUT_HOP_ANH_BIA % (json.dumps(list(dang.TT_HUY_ANH_BIA)), "0"))
 
 
 class CuaSoTtAi(CuaSoTt):

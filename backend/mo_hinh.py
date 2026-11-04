@@ -371,7 +371,7 @@ class DangTrinhDuyet(BaseModel):
     """Đăng thành phẩm lên các nơi đăng đã lưu (kênh YouTube, page Facebook) bằng cửa sổ trình duyệt thật, sau khi lưu vào Kho."""
     dich: list[str] = Field(min_length=1, max_length=4, description="mã các nơi đăng đã lưu, mỗi nền tảng một nơi")
     nhan_ai: bool = Field(False, description="khai báo video là nội dung do AI tạo/tổng hợp khi đăng (nhãn của nền tảng); không bật được nhãn thì không đăng")
-    anh_bia: bool = Field(False, description="đặt ảnh bìa riêng của thành phẩm (ảnh .vi.jpg trong Kho) khi đăng; hiện chỉ YouTube tự đặt được, nền tảng khác ghi lưu ý. Không đặt được thì vẫn đăng")
+    anh_bia: bool = Field(False, description="đặt ảnh bìa riêng của thành phẩm (ảnh .vi.jpg trong Kho) khi đăng; hiện YouTube, TikTok và Facebook Page tự đặt được, nơi khác ghi lưu ý. Không đặt được thì vẫn đăng")
 
     @field_validator("dich")
     @classmethod
@@ -393,7 +393,7 @@ class YeuCauDang(BaseModel):
     force: bool = False                                 # đăng lại dù đã có dấu đã đăng
     chay_thu: bool = False                              # làm mọi bước tới nút đăng cuối rồi dừng, không đăng
     nhan_ai: bool = False                               # khai báo nội dung do AI tạo (xem DangTrinhDuyet.nhan_ai)
-    anh_bia: bool = True                                # đặt ảnh bìa riêng của thành phẩm nếu có (YouTube, Facebook Page); không có ảnh thì bỏ qua
+    anh_bia: bool = True                                # đặt ảnh bìa riêng của thành phẩm nếu có (YouTube, TikTok, Facebook Page); không có ảnh thì bỏ qua
 
     @field_validator("dich")
     @classmethod

@@ -220,7 +220,7 @@ const wdRefresh = () => Promise.all([wdLoadChannels(), wdLoadDang(), wdLoadGemin
 // động, Studio, ảnh bìa) một cách tường minh: cập nhật quy trình cũ mà thiếu các khoá này thì server giữ bản cũ (nếu người dùng đã thêm ở tab Lịch).
 async function wdEnsureWorkflow(profile, limit, dich, nhanAi, rewrite, cover, coverAi) {
   const name = (WD_PREFIX + (profile.name || "YouTube")).slice(0, 60);
-  // `new_cover` tạo ảnh bìa mới cạnh thành phẩm (`cover_ai`: Gemini làm sạch khung hình trước); `dang.anh_bia` bảo bộ đăng đặt ảnh đó làm ảnh bìa (hiện chỉ YouTube tự đặt được)
+  // `new_cover` tạo ảnh bìa mới cạnh thành phẩm (`cover_ai`: Gemini làm sạch khung hình trước); `dang.anh_bia` bảo bộ đăng đặt ảnh đó làm ảnh bìa (YouTube, TikTok, Facebook Page tự đặt được)
   const options = { mode: "original", langs: ["vi"], save_product: true, auto_edit: null, studio: null, thumb_vi: false, rewrite_meta: rewrite, new_cover: cover,
                     cover_ai: cover && coverAi, dang: { dich, nhan_ai: nhanAi, anh_bia: cover } };
   const body = { options, sources: [], limit, crawl: { profiles: [profile.id], limit } };

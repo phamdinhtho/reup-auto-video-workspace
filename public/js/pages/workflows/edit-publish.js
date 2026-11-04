@@ -14,12 +14,12 @@ function waEditProduct(ctx) {
   rewriteHint.className = "hint";
   rewriteHint.textContent = "Dùng DeepSeek nếu đã bật ở trang AI dịch (không thì dịch thường sang tiếng Việt) và gợi ý kèm hashtag. Viết lỗi thì giữ tên và mô tả gốc. Chỉ đổi chữ, video vẫn là bản gốc.";
   // Ảnh bìa MỚI (chỉ chế độ giữ video gốc): khung hình khác ảnh gốc + tên in lên, làm tại máy; công tắc AI nhờ Gemini làm sạch khung hình trước.
-  // Bộ đăng đặt ảnh này làm ảnh bìa YouTube (options.dang.anh_bia = new_cover); Facebook và TikTok chưa tự đặt được
-  const newCover = waToggle("Tạo ảnh bìa mới (khung hình khác ảnh gốc + tên) và đặt làm ảnh bìa YouTube khi đăng", !!o.new_cover);
+  // Bộ đăng đặt ảnh này làm ảnh bìa (options.dang.anh_bia = new_cover): YouTube, TikTok, Facebook Page; Facebook cá nhân chưa tự đặt được
+  const newCover = waToggle("Tạo ảnh bìa mới (khung hình khác ảnh gốc + tên) và đặt làm ảnh bìa khi đăng (YouTube, TikTok, Facebook Page)", !!o.new_cover);
   const coverAi = waToggle("Dùng AI (Gemini) làm sạch khung hình: bỏ logo, chữ và tên kênh gốc", !!o.cover_ai);
   const coverHint = document.createElement("div");
   coverHint.className = "hint";
-  coverHint.textContent = "Mặc định làm tại máy (nhanh, không cần AI). Bật AI thì Gemini làm sạch khung hình trước (khoảng 1 phút mỗi video, cần đăng nhập và bật Gemini ở trang AI dịch), tên vẫn do máy in để đúng dấu tiếng Việt; Gemini chưa bật hoặc lỗi thì dùng ảnh làm tại máy. Facebook và TikTok chưa tự đặt được ảnh bìa. Không tạo hay không đặt được ảnh thì bài vẫn đăng.";
+  coverHint.textContent = "Mặc định làm tại máy (nhanh, không cần AI). Bật AI thì Gemini làm sạch khung hình trước (khoảng 1 phút mỗi video, cần đăng nhập và bật Gemini ở trang AI dịch), tên vẫn do máy in để đúng dấu tiếng Việt; Gemini chưa bật hoặc lỗi thì dùng ảnh làm tại máy. Facebook cá nhân chưa tự đặt được ảnh bìa (YouTube, TikTok, Facebook Page thì được). Không tạo hay không đặt được ảnh thì bài vẫn đăng.";
   const rewriteBox = document.createElement("div");
   rewriteBox.className = "wfa-sub";
   rewriteBox.append(rewriteMeta.el, rewriteHint, newCover.el, waGate(newCover, coverAi.el), coverHint);
@@ -38,7 +38,7 @@ function waEditProduct(ctx) {
   thumbHint.className = "hint";
   thumbHint.textContent = "Mặc định đọc chữ Trung lớn trên ảnh bìa (OCR tại máy, khoảng 15 giây mỗi video) rồi dịch và vẽ lại bằng tiếng Việt; chữ cách điệu trên nền phức tạp giữ nguyên. "
     + "Nếu Gemini đang bật ở trang AI dịch thì Gemini tạo ảnh thay OCR (khoảng 1 phút mỗi video, tốn hạn mức tạo ảnh của tài khoản, lỗi thì báo lỗi chứ không quay về OCR). "
-    + "Ảnh được gửi kèm sang Studio nếu bật Gửi sang Studio, và đặt làm ảnh bìa khi đăng bằng trình duyệt (YouTube, Facebook Page). Ảnh bìa không có chữ để thay thì giữ ảnh gốc.";
+    + "Ảnh được gửi kèm sang Studio nếu bật Gửi sang Studio, và đặt làm ảnh bìa khi đăng bằng trình duyệt (YouTube, TikTok, Facebook Page). Ảnh bìa không có chữ để thay thì giữ ảnh gốc.";
   const secProd = add(waSection("Thành phẩm", false, () => {
     if (!saveProd.input.checked) return "Không lưu vào Kho";
     return ["Lưu vào Kho", isOrig() && rewriteMeta.input.checked ? "viết lại tên/mô tả" : "",

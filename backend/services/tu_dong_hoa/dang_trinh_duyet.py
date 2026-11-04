@@ -981,7 +981,7 @@ LUU_Y_KHONG_DAT_DUOC_ANH_BIA = ("Lưu ý: không đặt được ảnh bìa riê
                                 "thì YouTube không cho) nên bài dùng ảnh bìa YouTube tự chọn.")
 LUU_Y_CHUA_THAY_ANH_BIA = "Lưu ý: đã đặt ảnh bìa nhưng chưa thấy YouTube hiện ảnh trong ô (có thể chưa nhận), hãy kiểm tra ảnh bìa của bài trên YouTube Studio."
 LUU_Y_KHONG_CO_ANH_BIA = "Lưu ý: video này chưa có ảnh bìa mới nên bài dùng ảnh bìa mặc định của nền tảng."
-LUU_Y_CHUA_DAT_ANH_BIA = "Lưu ý: ảnh bìa mới chưa tự đặt được lên {ten} (hiện chỉ YouTube và Facebook Page) nên bài dùng ảnh bìa mặc định của nền tảng."
+LUU_Y_CHUA_DAT_ANH_BIA = "Lưu ý: ảnh bìa mới chưa tự đặt được lên {ten} (hiện YouTube, TikTok và Facebook Page đặt được) nên bài dùng ảnh bìa mặc định của nền tảng."
 # Facebook Page (Meta Business Suite): bước "Tạo" của trình soạn Reels có mục "Hình thu nhỏ" (Chọn hình thu nhỏ gợi ý | Chọn khung | Tải hình ảnh lên); đã dò 29/10/2026:
 # mục này hiện sau khi Facebook nhận video, nút "Tải hình ảnh lên" tạo ô chọn tệp rời như nút "Thêm video" (không có ô input sẵn trong trang)
 FB_TAI_ANH_BIA = ("tải hình ảnh lên", "tải ảnh lên", "upload image", "upload photo")
@@ -1365,14 +1365,87 @@ def _bat_nhan_ai_tiktok(cs: _CuaSo, buoc) -> None:
     raise DangLoi("Không bật được nhãn 'Nội dung do AI tạo' trên TikTok (không thấy hộp thoại xác nhận hoặc công tắc không đổi): không đăng để khỏi đăng thiếu nhãn.")
 
 
+# Ảnh bìa riêng (đã dò thật 04/11/2026 trên TikTok Studio, tài khoản giao diện tiếng Việt, video 1080x1920 dài 10 giây): sau khi video tải xong, mục "Ảnh bìa" là
+# `[data-e2e="cover_container"]` có `img` (blob) và một `div.edit-container` chữ "Sửa ảnh bìa" (KHÔNG phải `button`; `click()` của JS mở được). Nó mở hộp thoại
+# `[role="dialog"]` "Chỉnh sửa ảnh bìa" (nhãn dán, văn bản, dải khung hình của video) có sẵn `input[type=file]` (`accept="image/jpeg, image/png, image/jpg"`, trong
+# `.ImageUpload__uploadArea`, nút "Tải ảnh bìa lên") và hai nút ở `.header-right`: "Hủy" rồi "Lưu". Đặt tệp bằng DevTools thì ảnh hiện ở khung xem trước, bấm "Lưu" thì hộp
+# thoại đóng và `src` của `img` trong khung ảnh bìa đổi sang một blob mới (486x648): đó là dấu hiệu TikTok đã nhận ảnh. Nhận bằng cấu trúc (data-e2e, role, vị trí nút
+# trong `.header-right`) chứ không chỉ chữ vì chữ đổi theo ngôn ngữ tài khoản. TikTok cắt ảnh về 3:4 ở lưới hồ sơ, chữ sát mép trên/dưới của ảnh dọc có thể bị cắt.
+TT_JS_ANH_BIA_SRC = "(()=>{const i=document.querySelector('[data-e2e=\"cover_container\"] img');return i?i.src:'';})()"
+TT_JS_MO_ANH_BIA = ("(()=>{const e=document.querySelector('[data-e2e=\"cover_container\"] .edit-container');"
+                    "if(!e)return false;e.scrollIntoView({block:'center'});e.click();return true;})()")
+# Nhận hộp thoại ảnh bìa bằng `.cover-editor-container` / `.CoverPicker__root` HOẶC ô chọn tệp: sau khi đặt ảnh TikTok thay ô tải lên bằng ảnh xem trước nên `input[type=file]`
+# BIẾN MẤT (đã gặp ở lần chạy thử thật đầu tiên 04/11/2026: chỉ nhận bằng ô chọn tệp thì mất dấu hộp thoại đúng lúc cần bấm Lưu/Hủy)
+TT_CSS_HOP_ANH_BIA = "input[type=file],.cover-editor-container,.CoverPicker__root"
+TT_JS_HOP_ANH_BIA_MO = ("(()=>{const vis=e=>!!(e.offsetParent||e.getClientRects().length);"
+                        "return [...document.querySelectorAll('[role=\"dialog\"]')].some(e=>vis(e)&&!!e.querySelector('" + TT_CSS_HOP_ANH_BIA + "'));})()")
+TT_O_ANH_BIA = "[role=\"dialog\"] input[type=file]"
+TT_LUU_ANH_BIA = ("lưu", "save")
+TT_HUY_ANH_BIA = ("hủy", "huỷ", "cancel")
+# nút của hộp thoại ảnh bìa: theo chữ, không thấy thì theo vị trí trong `.header-right` (Hủy trước, Lưu sau); nút đang khoá thì trả false để vòng chờ thử lại
+TT_JS_NUT_HOP_ANH_BIA = ("(()=>{const vis=e=>!!(e.offsetParent||e.getClientRects().length);"
+                         "const d=[...document.querySelectorAll('[role=\"dialog\"]')].filter(vis).filter(e=>e.querySelector('" + TT_CSS_HOP_ANH_BIA + "')).pop();"
+                         "if(!d)return false;const W=%s;const bs=[...d.querySelectorAll('button')].filter(vis);"
+                         "let b=bs.find(x=>W.includes((x.innerText||'').trim().toLowerCase()));"
+                         "if(!b){const h=d.querySelector('.header-right');const hb=h?[...h.querySelectorAll('button')].filter(vis):[];b=hb[%s];}"
+                         "if(!b||b.disabled||b.getAttribute('aria-disabled')==='true')return false;b.click();return true;})()")
+TT_ANH_BIA_CHO = 15            # giây chờ hộp thoại / ô chọn ảnh bìa hiện ra và nút Lưu bật
+TT_ANH_BIA_NGHI = 2            # giây chờ TikTok đọc xong ảnh vừa đặt trước khi bấm Lưu
+TT_ANH_BIA_CHO_NHAN = 15       # giây chờ hộp thoại đóng và ảnh trong khung ảnh bìa đổi sau khi bấm Lưu
+LUU_Y_KHONG_DAT_DUOC_ANH_BIA_TT = ("Lưu ý: không đặt được ảnh bìa riêng lên TikTok (không mở được hộp thoại 'Chỉnh sửa ảnh bìa' hoặc không thấy ô chọn ảnh, "
+                                   "giao diện có thể đã đổi) nên bài dùng ảnh bìa TikTok tự chọn.")
+LUU_Y_CHUA_THAY_ANH_BIA_TT = ("Lưu ý: đã đặt ảnh bìa nhưng chưa thấy TikTok đổi ảnh bìa của bài (có thể chưa nhận), "
+                              "hãy kiểm tra ảnh bìa của bài trên TikTok Studio.")
+
+
+def _bam_nut_anh_bia_tiktok(cs: _CuaSo, chu: tuple, vi_tri: str) -> bool:
+    """Bấm nút "Lưu"/"Hủy" của hộp thoại ảnh bìa; False nếu chưa thấy hộp thoại hoặc nút đang khoá. `vi_tri`: chỉ số trong `.header-right` khi không khớp chữ."""
+    return bool(cs.js(TT_JS_NUT_HOP_ANH_BIA % (json.dumps(list(chu)), vi_tri)))
+
+
+def _dong_hop_anh_bia_tiktok(cs: _CuaSo) -> None:
+    """Đóng hộp thoại ảnh bìa bằng "Hủy" nếu còn mở (không để nó che ô mô tả và nút Đăng). Không bao giờ ném lỗi: chỉ là dọn dẹp."""
+    try:
+        if cs.js(TT_JS_HOP_ANH_BIA_MO):
+            _bam_nut_anh_bia_tiktok(cs, TT_HUY_ANH_BIA, "0")
+            time.sleep(1)
+    except Exception:
+        pass
+
+
+def _dat_anh_bia_tiktok(cs: _CuaSo, anh: Path, buoc) -> bool:
+    """Đặt ảnh bìa riêng cho video đang đăng (mục "Ảnh bìa" của TikTok Studio, gọi SAU khi video tải xong). Trả True khi TikTok đã nhận (hộp thoại đóng và ảnh
+    trong khung ảnh bìa đổi). KHÔNG BAO GIỜ làm hỏng việc đăng: không đặt được thì đóng hộp thoại, ghi "Lưu ý" và trả False, bài vẫn đăng với ảnh bìa TikTok tự chọn."""
+    buoc("Đang đặt ảnh bìa mới (TikTok)...")
+    truoc = cs.js(TT_JS_ANH_BIA_SRC) or ""
+    try:
+        if not cs.js(TT_JS_MO_ANH_BIA):
+            raise DangLoi("không thấy nút sửa ảnh bìa")
+        cs.cho(TT_JS_HOP_ANH_BIA_MO, TT_ANH_BIA_CHO, "hộp thoại Chỉnh sửa ảnh bìa của TikTok")
+        cs.dat_tep(TT_O_ANH_BIA, anh, "ô chọn ảnh bìa của TikTok")
+        time.sleep(TT_ANH_BIA_NGHI)
+        cs.cho(TT_JS_NUT_HOP_ANH_BIA % (json.dumps(list(TT_LUU_ANH_BIA)), "hb.length-1"), TT_ANH_BIA_CHO, "nút Lưu của hộp thoại ảnh bìa")
+    except DangLoi as loi:
+        _dong_hop_anh_bia_tiktok(cs)
+        buoc(f"{LUU_Y_KHONG_DAT_DUOC_ANH_BIA_TT} [Chi tiết: {loi}]")       # nêu bước nào hỏng để biết TikTok đổi giao diện ở đâu
+        return False
+    han = time.time() + TT_ANH_BIA_CHO_NHAN
+    while time.time() < han:                         # chờ hộp thoại đóng VÀ ảnh đổi: đó là dấu hiệu TikTok đã nhận (không chỉ chờ cho qua)
+        moi = cs.js(TT_JS_ANH_BIA_SRC) or ""
+        if not cs.js(TT_JS_HOP_ANH_BIA_MO) and moi and moi != truoc:
+            return True
+        time.sleep(BUOC_NGHI)
+    _dong_hop_anh_bia_tiktok(cs)
+    buoc(LUU_Y_CHUA_THAY_ANH_BIA_TT)
+    return False
+
+
 def _dang_tiktok(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: str, hien_thi: str, buoc, chay_thu: bool = False, nhan_ai: bool = False,
                  anh_bia: Path | None = None) -> str:
     """Upload và đăng một video lên TikTok qua TikTok Studio (tài khoản đang đăng nhập ở hồ sơ trình duyệt; link nơi đăng chỉ để lấy tên
     và logo). TikTok điền sẵn tên file vào ô mô tả nên thay toàn bộ. Trả "" (TikTok không cho đọc link video ngay lúc đăng): đăng xong
     TikTok Studio chuyển sang danh sách bài đăng. `chay_thu`: dừng khi nút Đăng sẵn sàng, KHÔNG bấm (DangChayThu). `nhan_ai`: bật nhãn
-    "Nội dung do AI tạo" trước khi đăng."""
-    if anh_bia:                          # chưa có bước đặt ảnh bìa cho TikTok: nói rõ để người dùng biết, không chặn việc đăng
-        buoc(LUU_Y_CHUA_DAT_ANH_BIA.format(ten="TikTok"))
+    "Nội dung do AI tạo" trước khi đăng. `anh_bia`: ảnh JPEG làm ảnh bìa riêng (`_dat_anh_bia_tiktok`, không đặt được thì chỉ ghi "Lưu ý")."""
     buoc("Đang mở TikTok Studio...")
     cs.di_den(TT_UPLOAD_URL)
     han = time.time() + TRANG_TOI_DA
@@ -1389,6 +1462,8 @@ def _dang_tiktok(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: str, hi
     cs.cho("!!document.querySelector('.public-DraftEditor-content')", TRANG_TOI_DA, "ô mô tả video của TikTok")
     buoc("Đang chờ TikTok tải xong video...")
     cs.cho(TT_JS_NUT_DANG_SAN_SANG, _han_tai_len(tep), "TikTok tải xong video và bật nút Đăng", tien_do=True)
+    if anh_bia:                          # trước khi điền mô tả: bước đọc lại mô tả bên dưới bắt được mọi xáo trộn do hộp thoại ảnh bìa gây ra
+        _dat_anh_bia_tiktok(cs, anh_bia, buoc)
     # Điền mô tả SAU khi tải xong và đọc lại: lần đăng thật đầu tiên (27/10/2026) điền sớm thì TikTok ghi đè (tự điền tên file) làm mất dòng tiêu đề
     buoc("Đang điền mô tả...")
     chu = _cat("\n".join(x for x in (tieu_de, mo_ta) if x), TT_MO_TA_TOI_DA)
@@ -1893,7 +1968,7 @@ def xep_hang(ma_muc: str, dich_ids: list, force: bool = False, khi_xong=None, ch
     """Xếp hàng đăng một thành phẩm lên các nơi đăng đã lưu. Trả danh sách việc đã xếp (bỏ qua nơi đã có link, trừ `force`).
     `khi_xong(ok, loi)` được gọi sau mỗi việc (quy trình dùng để ghi công đoạn).
     `nhan_ai`: khai báo video là nội dung do AI tạo bằng nhãn của từng nền tảng; không bật được nhãn thì việc đăng báo lỗi, KHÔNG đăng thiếu nhãn.
-    `anh_bia`: đặt ảnh bìa riêng của thành phẩm (`thumb_vi_rel`) khi đăng; hiện YouTube và Facebook Page đặt được (TikTok và Facebook cá nhân chưa), không đặt được thì ghi "Lưu ý" và VẪN đăng.
+    `anh_bia`: đặt ảnh bìa riêng của thành phẩm (`thumb_vi_rel`) khi đăng; hiện YouTube, TikTok và Facebook Page đặt được (Facebook cá nhân chưa), không đặt được thì ghi "Lưu ý" và VẪN đăng.
     `chay_thu`: làm mọi bước tới nút đăng cuối rồi dừng, KHÔNG đăng và KHÔNG ghi dấu đăng (để kiểm tra đăng nhập, bộ chọn, mô tả...)."""
     lib.require_library()
     muc = lib.get_item(ma_muc)

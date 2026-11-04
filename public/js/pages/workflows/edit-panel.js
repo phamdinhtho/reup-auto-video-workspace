@@ -106,7 +106,7 @@ function waEditPanel(w) {
       new_cover: isOrig() && saveProd.input.checked && newCover.input.checked,
       cover_ai: isOrig() && saveProd.input.checked && newCover.input.checked && coverAi.input.checked,
       studio: stuOn.input.checked && saveProd.input.checked ? { page: stuPage.value, targets: stuTargets() } : null,
-      dang: dangPicks().length ? { dich: dangPicks(), nhan_ai: dangAi.input.checked, anh_bia: isOrig() && saveProd.input.checked && newCover.input.checked } : null,   // bộ đăng đặt ảnh bìa mới làm ảnh bìa YouTube
+      dang: dangPicks().length ? { dich: dangPicks(), nhan_ai: dangAi.input.checked, anh_bia: isOrig() && saveProd.input.checked && newCover.input.checked } : null,   // bộ đăng đặt ảnh bìa mới làm ảnh bìa (YouTube, TikTok, Facebook Page)
       export_srt: srt.input.checked,
       srt_facebook: srt.input.checked && fb.input.checked,
       genre: hasStyle.input.checked ? genre.value || null : null,
