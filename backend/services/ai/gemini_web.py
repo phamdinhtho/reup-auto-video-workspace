@@ -590,7 +590,7 @@ def _chot_so_luot(cdp, sid) -> tuple:
     return cuoi
 
 
-def _generate_locked(src: Path, dst: Path, prompt: str, key: str | None = None, force_new: bool = False) -> None:
+def _generate_locked(src: Path | None, dst: Path, prompt: str, key: str | None = None, force_new: bool = False) -> None:
     cdp, sid = _page()
     target = URL if force_new else (get_last_session_url() or None)
     is_reusing = bool(not force_new and target and target != URL)
@@ -598,31 +598,34 @@ def _generate_locked(src: Path, dst: Path, prompt: str, key: str | None = None, 
     try:
         _open_chat(cdp, sid, url=target, force_new=force_new)
 
-        # Ô chat hiện trước khi trang gắn xong trình xử lý dán: chờ khởi động rồi dán
-        data = _prepare_image(src)
-        time.sleep(WARMUP)
-        st = {}
-        for attempt in range(PASTE_TRIES):
-            if chat_web._eval(cdp, sid, _js(_PASTE_SCRIPT, data=data)) is not True:
-                raise GeminiWebError(f"Không dán được ảnh vào ô chat của {LABEL}.")
-            seen = time.time() + PASTE_WAIT
-            while time.time() < seen:
-                st = _state(cdp, sid)
+        if src is not None:
+            # Ô chat hiện trước khi trang gắn xong trình xử lý dán: chờ khởi động rồi dán
+            data = _prepare_image(src)
+            time.sleep(WARMUP)
+            st = {}
+            for attempt in range(PASTE_TRIES):
+                if chat_web._eval(cdp, sid, _js(_PASTE_SCRIPT, data=data)) is not True:
+                    raise GeminiWebError(f"Không dán được ảnh vào ô chat của {LABEL}.")
+                seen = time.time() + PASTE_WAIT
+                while time.time() < seen:
+                    st = _state(cdp, sid)
+                    if int(st.get("attached") or 0) >= 1:
+                        break
+                    time.sleep(0.5)
                 if int(st.get("attached") or 0) >= 1:
                     break
+            else:
+                raise GeminiWebError(f"{LABEL} không nhận ảnh bìa (có thể giao diện đã đổi hoặc ảnh quá lớn).")
+            deadline = time.time() + UPLOAD_TIMEOUT
+            while time.time() < deadline:
+                st = _state(cdp, sid)
+                if int(st.get("attached") or 0) >= 1 and not st.get("uploading"):
+                    break
                 time.sleep(0.5)
-            if int(st.get("attached") or 0) >= 1:
-                break
+            else:
+                raise GeminiWebError(f"{LABEL} không tải xong ảnh bìa lên (quá {UPLOAD_TIMEOUT} giây).")
         else:
-            raise GeminiWebError(f"{LABEL} không nhận ảnh bìa (có thể giao diện đã đổi hoặc ảnh quá lớn).")
-        deadline = time.time() + UPLOAD_TIMEOUT
-        while time.time() < deadline:
-            st = _state(cdp, sid)
-            if int(st.get("attached") or 0) >= 1 and not st.get("uploading"):
-                break
-            time.sleep(0.5)
-        else:
-            raise GeminiWebError(f"{LABEL} không tải xong ảnh bìa lên (quá {UPLOAD_TIMEOUT} giây).")
+            time.sleep(WARMUP)                   # tạo ảnh từ chữ: không có ảnh để dán, chỉ chờ trang gắn xong trình xử lý
         time.sleep(1.0)                          # cho nút Gửi bật sau khi ảnh tải xong
         users_before, replies_before, prev_src = _chot_so_luot(cdp, sid)     # lúc này lịch sử đã tải xong: mốc để nhận ra câu trả lời của tin MỚI
 
@@ -800,8 +803,9 @@ def clean_old_sessions(keep: int = 2) -> dict:
         _browser_lock.release()
 
 
-def generate_cover(src: Path, dst: Path, prompt: str | None = None, key: str | None = None) -> None:
-    """Gửi ảnh bìa `src` cho Gemini (thay chữ Trung bằng tiếng Việt), lưu ảnh nhận được ra `dst` (JPEG).
+def generate_cover(src: Path | None, dst: Path, prompt: str | None = None, key: str | None = None, force_new: bool = False) -> None:
+    """`src` = None: tạo ảnh từ lời nhờ `prompt` (bắt buộc), không đính ảnh gốc; `force_new=True` luôn mở cuộc trò chuyện mới (tab Nội dung).
+    Gửi ảnh bìa `src` cho Gemini (thay chữ Trung bằng tiếng Việt), lưu ảnh nhận được ra `dst` (JPEG).
     `key` (mã mục Kho) để lần sau còn lấy được ảnh bằng `check_result` khi lượt này lỗi hoặc treo.
     Ném GeminiWebError khi lỗi (GeminiHetHanMuc khi hết hạn mức tạo ảnh, kể cả khi còn đang nghỉ sau lần báo trước); không tự đổi sang cách khác."""
     if con_nghi() > 0:
@@ -812,7 +816,7 @@ def generate_cover(src: Path, dst: Path, prompt: str | None = None, key: str | N
     if not _browser_lock.acquire(timeout=QUEUE_TIMEOUT):
         raise GeminiWebError(f"{LABEL} đang bận với lượt khác, hãy thử lại sau.")
     try:
-        _generate_locked(src, dst, prompt or PROMPT, key)
+        _generate_locked(src, dst, prompt or PROMPT, key, force_new=force_new)
         if _session is not None:
             _session["used"] = time.time()
     except GeminiWebError as e:

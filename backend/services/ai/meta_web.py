@@ -519,7 +519,8 @@ def _chan_doan(st: dict) -> str:
     return f"đường dẫn {str(st.get('path') or '')[:12]}, {len(st.get('hrefs') or [])} đoạn chat ở thanh bên, nút Dừng {'còn' if st.get('stop') else 'hết'}, ảnh: {anh or 'không'}, đuôi chữ: {' '.join(str(st.get('text') or '').split())[-110:]!r}"
 
 
-def generate_cover(src: Path, dst: Path, prompt: str, key: str | None = None) -> None:
+def generate_cover(src: Path | None, dst: Path, prompt: str, key: str | None = None) -> None:
+    # `src` = None: tạo ảnh từ chữ, không đính ảnh gốc (tab Nội dung)
     """Gửi ảnh `src` và lời nhờ `prompt` cho Meta AI (cuộc trò chuyện MỚI), lưu ảnh nhận được ra `dst` (JPEG). Cùng chữ ký với `gemini_web.generate_cover` để nối
     làm dự phòng; `key` không dùng (không có cách lấy lại ảnh của lượt treo). Ném MetaWebError khi lỗi (chưa đăng nhập, không nhận ảnh, từ chối, hết giờ)."""
     with _login_lock:
@@ -530,32 +531,34 @@ def generate_cover(src: Path, dst: Path, prompt: str, key: str | None = None) ->
     thu_muc = Path(tempfile.mkdtemp(prefix="meta-anh-"))
     try:
         ten_tep = f"ar-{secrets.token_hex(4)}.jpg"
-        tep = thu_muc / ten_tep                       # tên riêng để nhận ra ảnh người dùng trong trang (alt = tên tệp) và bỏ ra khỏi ảnh kết quả
-        try:
-            tep.write_bytes(base64.b64decode(gemini_web._prepare_image(Path(src))))
-        except gemini_web.GeminiWebError as e:
-            raise MetaWebError(str(e)) from None
+        if src is not None:
+            tep = thu_muc / ten_tep                       # tên riêng để nhận ra ảnh người dùng trong trang (alt = tên tệp) và bỏ ra khỏi ảnh kết quả
+            try:
+                tep.write_bytes(base64.b64decode(gemini_web._prepare_image(Path(src))))
+            except gemini_web.GeminiWebError as e:
+                raise MetaWebError(str(e)) from None
         cdp, sid = _page()
         _open_chat(cdp, sid, force_new=True)
-        cdp.call("DOM.enable", session=sid)
-        node, han_o = None, time.time() + O_CHON_FILE_CHO
-        while time.time() < han_o:                    # ô nhập hiện trước ô đính kèm: trang vừa mở thì chờ ô chọn file xuất hiện (lần chạy thật 04/11/2026: bỏ cuộc ngay làm hỏng cả lượt)
-            doc = cdp.call("DOM.getDocument", {"depth": 1}, session=sid)
-            node = cdp.call("DOM.querySelector", {"nodeId": doc["root"]["nodeId"], "selector": "input[type=file]"}, session=sid).get("nodeId")
-            if node:
-                break
-            time.sleep(0.5)
-        if not node:
-            raise MetaWebError(f"Không thấy ô chọn file của {LABEL} sau {O_CHON_FILE_CHO} giây: giao diện trang có thể đã đổi.")
-        cdp.call("DOM.setFileInputFiles", {"files": [str(tep)], "nodeId": node}, session=sid)
-        t0 = time.time()
-        while time.time() - t0 < UPLOAD_TIMEOUT:      # nút Gửi chỉ bật khi ảnh đã tải xong
-            s = chat_web._eval(cdp, sid, _SEND_STATE)
-            if s and not json.loads(s).get("disabled"):
-                break
-            time.sleep(0.25)
-        else:
-            raise MetaWebError(f"{LABEL} chưa nhận xong ảnh (quá lớn hoặc bị từ chối).")
+        if src is not None:
+            cdp.call("DOM.enable", session=sid)
+            node, han_o = None, time.time() + O_CHON_FILE_CHO
+            while time.time() < han_o:                    # ô nhập hiện trước ô đính kèm: trang vừa mở thì chờ ô chọn file xuất hiện (lần chạy thật 04/11/2026: bỏ cuộc ngay làm hỏng cả lượt)
+                doc = cdp.call("DOM.getDocument", {"depth": 1}, session=sid)
+                node = cdp.call("DOM.querySelector", {"nodeId": doc["root"]["nodeId"], "selector": "input[type=file]"}, session=sid).get("nodeId")
+                if node:
+                    break
+                time.sleep(0.5)
+            if not node:
+                raise MetaWebError(f"Không thấy ô chọn file của {LABEL} sau {O_CHON_FILE_CHO} giây: giao diện trang có thể đã đổi.")
+            cdp.call("DOM.setFileInputFiles", {"files": [str(tep)], "nodeId": node}, session=sid)
+            t0 = time.time()
+            while time.time() - t0 < UPLOAD_TIMEOUT:      # nút Gửi chỉ bật khi ảnh đã tải xong
+                s = chat_web._eval(cdp, sid, _SEND_STATE)
+                if s and not json.loads(s).get("disabled"):
+                    break
+                time.sleep(0.25)
+            else:
+                raise MetaWebError(f"{LABEL} chưa nhận xong ảnh (quá lớn hoặc bị từ chối).")
         kich_ban = _IMG_SCRIPT.replace("__TEN__", json.dumps(ten_tep))
         try:                                           # các đoạn chat đã có TRƯỚC khi gửi: đoạn mới xuất hiện sau đó là của lượt này
             truoc = set(json.loads(chat_web._eval(cdp, sid, kich_ban) or "{}").get("hrefs") or [])
