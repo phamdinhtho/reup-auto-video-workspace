@@ -380,12 +380,19 @@ def _go_chu(cdp, sid, noi_dung: str) -> None:
     raise ClaudeWebError("Không gõ được vào ô chat của Claude: trang vẫn đang dựng lại hoặc ô nhập đã đổi.")
 
 
-def _hoi_mot_lan(prompt: str, done, timeout: float) -> tuple[str, str]:
+def _hoi_mot_lan(prompt: str, done, timeout: float, url: str = "") -> tuple[str, str]:
     """Mở cuộc trò chuyện mới, gửi `prompt`, chờ `done(chữ)` đúng và chữ đứng yên. Trả (chữ, link cuộc trò chuyện)."""
     cdp, sid = _page()
-    cdp.call("Page.navigate", {"url": URL_CUOC_MOI}, session=sid, timeout=PAGE_TIMEOUT)
+    dich = url if url.startswith(TIEN_TO_CUOC) else URL_CUOC_MOI          # có link thì tiếp tục cuộc trò chuyện đó (giữ ngữ cảnh, đỡ tạo cuộc mới)
+    cdp.call("Page.navigate", {"url": dich}, session=sid, timeout=PAGE_TIMEOUT)
     nonce = "ref-" + secrets.token_hex(5)       # mã riêng của lượt này: chỉ lấy các khối trả lời nằm sau tin chứa mã
-    _cho_o_chat(cdp, sid, nonce, READY_TIMEOUT)
+    try:
+        _cho_o_chat(cdp, sid, nonce, READY_TIMEOUT)
+    except ClaudeWebError as e:
+        if dich == URL_CUOC_MOI or not str(e).startswith("Không thấy ô chat"):
+            raise                                                        # chỉ khi cuộc trò chuyện cũ không còn (bị xoá) mới mở cuộc mới; đăng nhập / xác minh là lỗi thật
+        cdp.call("Page.navigate", {"url": URL_CUOC_MOI}, session=sid, timeout=PAGE_TIMEOUT)
+        _cho_o_chat(cdp, sid, nonce, READY_TIMEOUT)
     time.sleep(0.8)                              # ô chat hiện trước khi trang dựng xong; gõ ngay dễ bị trang xoá mất
     _go_chu(cdp, sid, f"({nonce})\n{prompt}\n({nonce}-end)")
     chat_web._press_enter(cdp, sid)
@@ -427,8 +434,8 @@ def _hoi_mot_lan(prompt: str, done, timeout: float) -> tuple[str, str]:
 
 # ---------------------------------------------------------------- API cho phần còn lại của app
 
-def ask(prompt: str, done, timeout: float = ASK_TIMEOUT) -> tuple[str, str]:
-    """Hỏi Claude trong một cuộc trò chuyện MỚI. Trả (chữ trả lời, link cuộc trò chuyện hoặc ""). Lỗi là ClaudeWebError
+def ask(prompt: str, done, timeout: float = ASK_TIMEOUT, url: str = "") -> tuple[str, str]:
+    """Hỏi Claude trong một cuộc trò chuyện MỚI (hoặc tiếp tục cuộc ở `url` nếu có: giữ ngữ cảnh, không tạo cuộc mới; cuộc đó không còn thì mở cuộc mới). Trả (chữ trả lời, link cuộc trò chuyện hoặc ""). Lỗi là ClaudeWebError
     (`ClaudeHetHanMuc` khi hết lượt: đặt nghỉ HET_HAN_MUC_NGHI giây)."""
     global _het_han_muc_den
     with _login_lock:
@@ -437,7 +444,7 @@ def ask(prompt: str, done, timeout: float = ASK_TIMEOUT) -> tuple[str, str]:
     if not _browser_lock.acquire(timeout=QUEUE_TIMEOUT):
         raise ClaudeWebError("Claude đang bận với lượt khác, hãy thử lại sau.")
     try:
-        text, link = _hoi_mot_lan(prompt, done, timeout)
+        text, link = _hoi_mot_lan(prompt, done, timeout, url)
         if _session is not None:
             _session["used"] = time.time()
     except ClaudeHetHanMuc as e:

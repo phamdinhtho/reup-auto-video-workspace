@@ -3,7 +3,7 @@
 import csv
 import io
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, PlainTextResponse
 
@@ -244,6 +244,12 @@ async def tao_anh(ma: str):
     return await run_in_threadpool(sx.xep_anh, ma, "tay")
 
 
+@bo_dinh_tuyen.post("/bai/{ma}/phu-de")
+async def ve_lai_phu_de(ma: str):
+    """Vẽ lại phụ đề (đã sửa) lên bản gốc không chữ của ảnh đang chọn (chỉ ảnh do AutoReup vẽ phụ đề). Nhanh, không dùng AI."""
+    return await run_in_threadpool(sx.ve_lai_phu_de, ma)
+
+
 @bo_dinh_tuyen.get("/anh/{anh_id}")
 async def lay_anh(anh_id: int):
     duong_dan = await run_in_threadpool(dl.duong_dan_anh, anh_id)
@@ -280,18 +286,64 @@ async def huy_lan_chay(ma: str):
 # ---------------------------------------------------------------- mẫu prompt
 
 @bo_dinh_tuyen.get("/prompt/{loai}")
-async def lay_mau(loai: str):
-    return await run_in_threadpool(dl.lay_mau, loai)
+async def lay_mau(loai: str, trang: str = Query("", max_length=40)):
+    """Mẫu prompt. `?trang=<mã Page>`: bản riêng của Page (rơi về mẫu chung khi chưa có)."""
+    return await run_in_threadpool(dl.lay_mau, loai, trang)
 
 
 @bo_dinh_tuyen.put("/prompt/{loai}")
-async def luu_mau(loai: str, yeu_cau: NdMauPrompt):
-    return await run_in_threadpool(dl.luu_mau, loai, yeu_cau.noi_dung)
+async def luu_mau(loai: str, yeu_cau: NdMauPrompt, trang: str = Query("", max_length=40)):
+    return await run_in_threadpool(dl.luu_mau, loai, yeu_cau.noi_dung, trang)
 
 
 @bo_dinh_tuyen.delete("/prompt/{loai}")
-async def dat_lai_mau(loai: str):
-    return await run_in_threadpool(dl.dat_lai_mau, loai)
+async def dat_lai_mau(loai: str, trang: str = Query("", max_length=40)):
+    """Mẫu chung: về mặc định. `?trang=`: bỏ bản riêng của Page, quay về dùng mẫu chung."""
+    return await run_in_threadpool(dl.dat_lai_mau, loai, trang)
+
+
+@bo_dinh_tuyen.get("/trang/{ma}/prompt-rieng")
+async def ds_mau_rieng(ma: str):
+    return {"loai": await run_in_threadpool(dl.ds_mau_rieng, ma)}
+
+
+# ---------------------------------------------------------------- nhóm cuộc trò chuyện riêng của Page
+
+@bo_dinh_tuyen.get("/trang/{ma}/phien-chat")
+async def ds_phien_chat(ma: str):
+    return {"phien": await run_in_threadpool(dl.ds_phien_chat, ma)}
+
+
+@bo_dinh_tuyen.delete("/trang/{ma}/phien-chat")
+async def xoa_phien_chat(ma: str, ai: str = Query("", max_length=20)):
+    """Bỏ cuộc trò chuyện riêng đã nhớ để lượt sau mở cuộc mới (không xoá cuộc trên trang của AI). `?ai=claude|chatgpt|gemini`, bỏ trống là bỏ hết."""
+    return {"phien": await run_in_threadpool(dl.xoa_phien_chat, ma, ai)}
+
+
+# ---------------------------------------------------------------- ảnh mẫu nhân vật của Page
+
+@bo_dinh_tuyen.post("/trang/{ma}/anh-mau")
+async def dat_anh_mau(ma: str, request: Request):
+    """Nhận ảnh nguyên bản trong thân yêu cầu (không multipart). Đủ lớn thì dừng sớm, không đọc hết."""
+    du_lieu = bytearray()
+    async for manh in request.stream():
+        du_lieu += manh
+        if len(du_lieu) > dl.ANH_MAU_TOI_DA_BYTE:
+            raise HTTPException(413, "Ảnh quá lớn (tối đa 8 MB).")
+    return await run_in_threadpool(dl.luu_anh_mau, ma, bytes(du_lieu))
+
+
+@bo_dinh_tuyen.get("/trang/{ma}/anh-mau")
+async def lay_anh_mau(ma: str):
+    duong_dan = await run_in_threadpool(dl.duong_dan_anh_mau, ma)
+    if duong_dan is None:
+        raise HTTPException(404, "Page chưa có ảnh mẫu nhân vật.")
+    return FileResponse(duong_dan, media_type="image/jpeg", headers={"Cache-Control": "no-cache"})
+
+
+@bo_dinh_tuyen.delete("/trang/{ma}/anh-mau")
+async def xoa_anh_mau(ma: str):
+    return await run_in_threadpool(dl.xoa_anh_mau, ma)
 
 
 # ---------------------------------------------------------------- lịch

@@ -6,12 +6,13 @@ import os
 from pathlib import Path
 import re
 import shutil
+import sqlite3
 
 from fastapi import HTTPException
 
 from backend.cau_hinh import THU_MUC_DU_LIEU
 from backend.services.he_thong.luu_tru import tao_ma_moi
-from backend.services.noi_dung import csdl, prompt as pr
+from backend.services.noi_dung import anh_phu_de, csdl, prompt as pr
 
 ANH_DIR = Path(os.environ.get("NOI_DUNG_ANH") or THU_MUC_DU_LIEU / "noi_dung" / "anh")
 MAU_GIO = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
@@ -19,8 +20,8 @@ GIO_MAC_DINH = ["07:00", "09:30", "12:00", "15:00", "19:00", "21:00"]
 
 _TRUONG_TRANG = ("ten", "chu_de", "doi_tuong", "giong_van", "nen_tang", "ngon_ngu", "so_ngay", "so_bai_ngay", "khung_gio",
                  "tu_dong_ke_hoach", "gio_lap_ke_hoach", "tu_dong_viet", "viet_truoc_phut", "tao_anh", "ghi_chu", "luu_tru",
-                 "tu_dang", "tu_dang_khong_duyet")
-_TRUONG_BAI_SUA = ("chu_de", "tieu_de_du_kien", "goc_trien_khai", "dang_bai", "muc_tieu", "gio_du_kien", "ghi_chu", "tieu_de", "hashtags")
+                 "tu_dang", "tu_dang_khong_duyet", "kieu_bai", "nhan_vat", "phu_de_do", "phong_cach", "phien_rieng")
+_TRUONG_BAI_SUA = ("chu_de", "tieu_de_du_kien", "goc_trien_khai", "dang_bai", "muc_tieu", "gio_du_kien", "ghi_chu", "tieu_de", "hashtags", "phu_de", "canh_anh")
 
 
 def khong_thay(ten: str):
@@ -67,7 +68,15 @@ def _kiem_tra_trang(d: dict) -> dict:
             d[k] = " ".join(str(d[k]).split())
             if not d[k]:
                 raise HTTPException(400, "Tên Page và chủ đề không được để trống.")
-    for k in ("tu_dong_ke_hoach", "tu_dong_viet", "tao_anh", "luu_tru", "tu_dang", "tu_dang_khong_duyet"):
+    if "kieu_bai" in d and d["kieu_bai"] not in csdl.KIEU_BAI:
+        raise HTTPException(400, "Kiểu bài không hợp lệ.")
+    if "phu_de_do" in d and d["phu_de_do"] not in csdl.PHU_DE_DO:
+        raise HTTPException(400, "Chế độ vẽ phụ đề không hợp lệ.")
+    if "nhan_vat" in d:
+        d["nhan_vat"] = " ".join(str(d["nhan_vat"]).split())[:600]
+    if "phong_cach" in d:
+        d["phong_cach"] = " ".join(str(d["phong_cach"]).split())[:400]
+    for k in ("tu_dong_ke_hoach", "tu_dong_viet", "tao_anh", "luu_tru", "tu_dang", "tu_dang_khong_duyet", "phien_rieng"):
         if k in d:
             d[k] = 1 if d[k] else 0
     return d
@@ -131,9 +140,13 @@ def ds_trang(ca_luu_tru: bool = False) -> list[dict]:
             d["theo_trang_thai"][r["trang_thai"]] = r["n"]
         cuoi = {r["trang_id"]: r["d"] for r in db.execute(
             "SELECT b.trang_id, MAX(substr(b.gio_du_kien, 1, 10)) d FROM bai b JOIN ke_hoach k ON k.id = b.ke_hoach_id WHERE k.trang_thai = 'xong' GROUP BY b.trang_id")}
+        phien = {}
+        for r in db.execute("SELECT trang_id, ai, url, so_luot, dung_luc FROM phien_chat ORDER BY ai"):
+            phien.setdefault(r["trang_id"], []).append({k: r[k] for k in ("ai", "url", "so_luot", "dung_luc")})
     for t in trang:
         t.update(dem.get(t["id"], {"tong": 0, "anh": 0, "theo_trang_thai": {}}))
         t["ngay_cuoi_ke_hoach"] = cuoi.get(t["id"], "")
+        t["phien_chat"] = phien.get(t["id"], [])
     return trang
 
 
@@ -211,6 +224,110 @@ def xoa_trang(ma: str) -> None:
         db.execute("DELETE FROM lan_chay WHERE trang_id = ?", (ma,))
     for b in bai:
         shutil.rmtree(_thu_muc_anh_bai(b), ignore_errors=True)
+    _tep_anh_mau(ma).unlink(missing_ok=True)
+
+
+# ---------------------------------------------------------------- nhóm cuộc trò chuyện riêng của Page
+
+# Mỗi Page có MỘT cuộc trò chuyện riêng cho mỗi AI (claude, chatgpt, gemini), dùng lại qua nhiều lượt: AI nhớ ngữ cảnh của Page và AutoReup không tạo cuộc mới mỗi lần gọi
+# (tạo cuộc dồn dập dễ bị nhà cung cấp coi là spam). Cuộc quá dài làm AI lẫn và chậm nên tới giới hạn lượt thì tự mở cuộc mới thay thế.
+AI_PHIEN = ("claude", "chatgpt", "gemini")
+LUOT_TOI_DA = {"claude": 40, "chatgpt": 40, "gemini": 20}      # ảnh tốn nặng hơn chữ nên cuộc ảnh ngắn hơn
+
+
+def phien_chat_dang_dung(trang_id: str, ai: str) -> str:
+    """Link cuộc trò chuyện riêng của Page với `ai` để tiếp tục, hoặc "" (Page tắt chế độ này, chưa có, hoặc đã đủ lượt: lần gọi tới mở cuộc mới)."""
+    with csdl.ket_noi() as db:
+        r = db.execute("SELECT p.url, p.so_luot FROM phien_chat p JOIN trang t ON t.id = p.trang_id WHERE p.trang_id = ? AND p.ai = ? AND t.phien_rieng = 1", (trang_id, ai)).fetchone()
+    return r["url"] if r and r["so_luot"] < LUOT_TOI_DA.get(ai, 30) else ""
+
+
+def ghi_phien_chat(trang_id: str, ai: str, url: str) -> None:
+    """Sau một lượt thành công: cùng link thì cộng lượt, link khác (cuộc mới) thì thay và đếm lại từ 1. Page tắt chế độ này hoặc không có link thì không ghi."""
+    if not url or ai not in AI_PHIEN:
+        return
+    luc = csdl.bay_gio()
+    try:
+        with csdl.ket_noi() as db:
+            if not db.execute("SELECT 1 FROM trang WHERE id = ? AND phien_rieng = 1", (trang_id,)).fetchone():
+                return
+            db.execute("INSERT INTO phien_chat (trang_id, ai, url, so_luot, tao_luc, dung_luc) VALUES (?, ?, ?, 1, ?, ?) ON CONFLICT(trang_id, ai) DO UPDATE SET "
+                       "so_luot = CASE WHEN url = excluded.url THEN so_luot + 1 ELSE 1 END, tao_luc = CASE WHEN url = excluded.url THEN tao_luc ELSE excluded.tao_luc END, "
+                       "url = excluded.url, dung_luc = excluded.dung_luc", (trang_id, ai, url, luc, luc))
+    except sqlite3.IntegrityError:
+        pass                                                    # Page vừa bị xoá giữa chừng
+
+
+def ds_phien_chat(trang_id: str) -> list[dict]:
+    lay_trang(trang_id)
+    with csdl.ket_noi() as db:
+        return csdl.cac_dong(db.execute("SELECT ai, url, so_luot, tao_luc, dung_luc FROM phien_chat WHERE trang_id = ? ORDER BY ai", (trang_id,)))
+
+
+def xoa_phien_chat(trang_id: str, ai: str = "") -> list[dict]:
+    """Bỏ cuộc trò chuyện riêng đã nhớ (lượt sau mở cuộc mới). `ai` rỗng: bỏ hết. Không xoá cuộc trên claude.ai / chatgpt.com / gemini."""
+    lay_trang(trang_id)
+    if ai and ai not in AI_PHIEN:
+        raise HTTPException(400, "AI không hợp lệ.")
+    with csdl.ket_noi() as db:
+        if ai:
+            db.execute("DELETE FROM phien_chat WHERE trang_id = ? AND ai = ?", (trang_id, ai))
+        else:
+            db.execute("DELETE FROM phien_chat WHERE trang_id = ?", (trang_id,))
+    return ds_phien_chat(trang_id)
+
+
+# ---------------------------------------------------------------- ảnh mẫu nhân vật (riêng từng Page)
+
+ANH_MAU_TOI_DA_BYTE = 8 * 1024 * 1024
+ANH_MAU_CANH_TOI_DA = 1280
+
+
+def _tep_anh_mau(ma: str) -> Path:
+    return ANH_DIR.parent / "anh_mau" / (re.sub(r"[^0-9a-zA-Z_-]", "", ma) + ".jpg")
+
+
+def duong_dan_anh_mau(ma: str) -> Path | None:
+    """Tệp ảnh mẫu nhân vật của Page, hoặc None khi chưa đặt."""
+    t = lay_trang(ma)
+    f = _tep_anh_mau(ma)
+    return f if t["anh_mau"] and f.is_file() else None
+
+
+def luu_anh_mau(ma: str, du_lieu: bytes) -> dict:
+    """Đặt ảnh mẫu nhân vật của Page: kiểm là ảnh thật, đổi sang JPEG, thu nhỏ cạnh dài còn 1280 px (đính kèm cho AI tạo ảnh nên không cần lớn)."""
+    lay_trang(ma)
+    if not du_lieu:
+        raise HTTPException(400, "Tệp rỗng.")
+    if len(du_lieu) > ANH_MAU_TOI_DA_BYTE:
+        raise HTTPException(413, "Ảnh quá lớn (tối đa 8 MB).")
+    from io import BytesIO
+    from PIL import Image
+    try:
+        with Image.open(BytesIO(du_lieu)) as im:
+            im.load()
+            im = im.convert("RGBA")
+            nen = Image.new("RGB", im.size, (255, 255, 255))      # ảnh PNG trong suốt: đặt lên nền trắng
+            nen.paste(im, mask=im.getchannel("A"))
+            nen.thumbnail((ANH_MAU_CANH_TOI_DA, ANH_MAU_CANH_TOI_DA))
+            f = _tep_anh_mau(ma)
+            f.parent.mkdir(parents=True, exist_ok=True)
+            nen.save(f, "JPEG", quality=90)
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(400, "Tệp không phải ảnh hợp lệ (dùng JPG, PNG hoặc WEBP).") from None
+    with csdl.ket_noi() as db:
+        db.execute("UPDATE trang SET anh_mau = ?, sua_luc = ? WHERE id = ?", (csdl.bay_gio(), csdl.bay_gio(), ma))
+    return lay_trang(ma)
+
+
+def xoa_anh_mau(ma: str) -> dict:
+    lay_trang(ma)
+    _tep_anh_mau(ma).unlink(missing_ok=True)
+    with csdl.ket_noi() as db:
+        db.execute("UPDATE trang SET anh_mau = '', sua_luc = ? WHERE id = ?", (csdl.bay_gio(), ma))
+    return lay_trang(ma)
 
 
 # ---------------------------------------------------------------- kế hoạch
@@ -244,8 +361,8 @@ def tao_ke_hoach(trang_id: str, bat_dau: str, nguon: str = "tay") -> dict:
     with csdl.ket_noi() as db:
         if db.execute("SELECT 1 FROM ke_hoach WHERE trang_id = ? AND trang_thai = 'dang_lap'", (trang_id,)).fetchone():
             raise HTTPException(409, "Page này đang lập một kế hoạch, hãy chờ xong.")
-        db.execute("INSERT INTO ke_hoach (id, trang_id, bat_dau, so_ngay, so_bai_ngay, nguon, tao_luc) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                   (ma, trang_id, bat_dau, t["so_ngay"], t["so_bai_ngay"], nguon, csdl.bay_gio()))
+        db.execute("INSERT INTO ke_hoach (id, trang_id, bat_dau, so_ngay, so_bai_ngay, nguon, kieu_bai, tao_luc) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                   (ma, trang_id, bat_dau, t["so_ngay"], t["so_bai_ngay"], nguon, t["kieu_bai"], csdl.bay_gio()))
     return lay_ke_hoach(ma, voi_bai=False)
 
 
@@ -311,7 +428,7 @@ def xoa_ke_hoach(ma: str) -> None:
 # ---------------------------------------------------------------- bài
 
 _SELECT_BAI = ("SELECT b.*, t.ten AS ten_trang, t.nen_tang, k.bat_dau AS ke_hoach_bat_dau, "
-               "(SELECT id FROM anh_bai a WHERE a.bai_id = b.id AND a.chon = 1) AS anh_id, t.dich_dang_id, t.tu_dang AS trang_tu_dang "
+               "(SELECT id FROM anh_bai a WHERE a.bai_id = b.id AND a.chon = 1) AS anh_id, t.dich_dang_id, t.tu_dang AS trang_tu_dang, k.kieu_bai AS kieu_bai, t.phu_de_do AS trang_phu_de_do "
                "FROM bai b JOIN trang t ON t.id = b.trang_id JOIN ke_hoach k ON k.id = b.ke_hoach_id")
 
 
@@ -345,7 +462,9 @@ def lay_bai(ma: str, day_du: bool = True) -> dict:
             raise khong_thay("bài viết")
         if day_du:
             b["phien_ban"] = csdl.cac_dong(db.execute("SELECT id, so, tieu_de, noi_dung, hashtags, nguon, tao_luc FROM phien_ban WHERE bai_id = ? ORDER BY so DESC", (ma,)))
-            b["anh"] = csdl.cac_dong(db.execute("SELECT id, so, nguon, chon, tao_luc FROM anh_bai WHERE bai_id = ? ORDER BY so DESC", (ma,)))
+            b["anh"] = csdl.cac_dong(db.execute("SELECT id, so, nguon, chon, tao_luc, tep FROM anh_bai WHERE bai_id = ? ORDER BY so DESC", (ma,)))
+            for a in b["anh"]:                                # `co_goc`: còn bản gốc chưa có phụ đề (ảnh do AutoReup vẽ phụ đề) nên vẽ lại phụ đề được; không lộ đường dẫn
+                a["co_goc"] = (ANH_DIR / anh_phu_de.ten_anh_goc(a.pop("tep"))).is_file()
     return b
 
 
@@ -359,7 +478,7 @@ def _them_phien_ban(db, bai_id: str, tieu_de: str, noi_dung: str, hashtags: str,
 def sua_bai(ma: str, d: dict) -> dict:
     """Sửa tay các trường của bài. Sửa `noi_dung` thì tạo một phiên bản 'tay' (và đưa bài chưa viết lên 'đã viết')."""
     cu = lay_bai(ma, day_du=False)
-    ch = {k: (" ".join(str(v).split()) if k in ("chu_de", "tieu_de", "tieu_de_du_kien", "dang_bai", "muc_tieu") else str(v).strip())
+    ch = {k: (" ".join(str(v).split()) if k in ("chu_de", "tieu_de", "tieu_de_du_kien", "dang_bai", "muc_tieu", "phu_de", "canh_anh") else str(v).strip())
           for k, v in d.items() if k in _TRUONG_BAI_SUA and v is not None}
     if "gio_du_kien" in ch:
         try:
@@ -368,6 +487,8 @@ def sua_bai(ma: str, d: dict) -> dict:
             raise HTTPException(400, "Giờ đăng dự kiến sai định dạng (cần YYYY-MM-DDTHH:MM).") from None
     if "chu_de" in ch and not ch["chu_de"]:
         raise HTTPException(400, "Chủ đề không được để trống.")
+    if len(ch.get("phu_de", "")) > anh_phu_de.CHU_TOI_DA:
+        raise HTTPException(400, f"Phụ đề quá dài (tối đa {anh_phu_de.CHU_TOI_DA} ký tự): hãy rút gọn thành một câu chốt.")
     noi_dung = d.get("noi_dung")
     with csdl.ket_noi() as db:
         if cu["trang_thai"] == "dang_viet":
@@ -426,9 +547,9 @@ def luu_bai_viet(ma: str, kq: dict, chat_url: str, ai: str = "") -> None:
     luc = csdl.bay_gio()
     with csdl.ket_noi() as db:
         _them_phien_ban(db, ma, kq["tieu_de"], kq["noi_dung"], kq["hashtags"], "ai")
-        db.execute("UPDATE bai SET trang_thai = 'da_viet', tieu_de = ?, noi_dung = ?, hashtags = ?, so_lan_viet = so_lan_viet + 1, so_lan_loi = 0, "
+        db.execute("UPDATE bai SET trang_thai = 'da_viet', tieu_de = ?, noi_dung = ?, hashtags = ?, phu_de = ?, canh_anh = ?, so_lan_viet = so_lan_viet + 1, so_lan_loi = 0, "
                    "loi = '', thu_lai_luc = '', chat_url = ?, ai_viet = ?, viet_luc = ?, sua_luc = ?, duyet_luc = '', dang_luc = '' WHERE id = ?",
-                   (kq["tieu_de"], kq["noi_dung"], kq["hashtags"], chat_url, ai, luc, luc, ma))
+                   (kq["tieu_de"], kq["noi_dung"], kq["hashtags"], kq.get("phu_de", ""), kq.get("canh", ""), chat_url, ai, luc, luc, ma))
 
 
 def loi_viet_bai(ma: str, thong_bao: str, tu_dong: bool, toi_da: int, nghi_phut: int = 0, dem: bool = True) -> None:
@@ -496,6 +617,16 @@ def duong_dan_anh_moi(bai_id: str) -> tuple[Path, str, int]:
     return ANH_DIR / tuong_doi, tuong_doi, so
 
 
+def duong_dan_anh_goc(anh_id: int) -> Path | None:
+    """Bản gốc KHÔNG phụ đề của một ảnh do AutoReup vẽ phụ đề (xem `anh_phu_de`); None nếu ảnh không có bản gốc (AI vẽ luôn phụ đề, hoặc kiểu bài dài)."""
+    with csdl.ket_noi() as db:
+        r = db.execute("SELECT tep FROM anh_bai WHERE id = ?", (anh_id,)).fetchone()
+    if r is None:
+        return None
+    p = (ANH_DIR / anh_phu_de.ten_anh_goc(r["tep"])).resolve()
+    return p if ANH_DIR.resolve() in p.parents and p.is_file() else None
+
+
 def dat_dang_tao_anh(bai_id: str) -> None:
     with csdl.ket_noi() as db:
         b = csdl.dong(db.execute("SELECT trang_thai, anh_trang_thai, noi_dung FROM bai WHERE id = ?", (bai_id,)).fetchone())
@@ -556,10 +687,11 @@ def xoa_anh(bai_id: str, anh_id: int) -> dict:
             db.execute("UPDATE anh_bai SET chon = 1 WHERE id = ?", (con["id"],))
         if not con:
             db.execute("UPDATE bai SET anh_trang_thai = 'chua', anh_loi = '' WHERE id = ?", (bai_id,))
-    try:
-        (ANH_DIR / a["tep"]).unlink()
-    except OSError:
-        pass
+    for tep in (a["tep"], anh_phu_de.ten_anh_goc(a["tep"])):          # file ảnh và bản gốc không phụ đề (nếu có)
+        try:
+            (ANH_DIR / tep).unlink()
+        except OSError:
+            pass
     return lay_bai(bai_id)
 
 
@@ -673,26 +805,47 @@ def huy_dang(bai_id: str) -> None:
 
 # ---------------------------------------------------------------- mẫu prompt
 
-def lay_mau(loai: str) -> dict:
+# Mọi loại prompt đều có mẫu chung; trừ "đề xuất Page" (chưa có Page để gắn), các loại còn lại cho phép Page ghi đè bản riêng.
+LOAI_RIENG_TRANG = tuple(x for x in pr.LOAI if x != "de_xuat_trang")
+
+
+def _kiem_tra_pham_vi(loai: str, trang_id: str) -> None:
     if loai not in pr.LOAI:
         raise khong_thay("loại prompt")
+    if trang_id:
+        if loai not in LOAI_RIENG_TRANG:
+            raise HTTPException(400, "Prompt đề xuất Page là mẫu chung, không có bản riêng theo Page.")
+        lay_trang(trang_id)                                 # 404 khi Page không có
+
+
+def lay_mau(loai: str, trang_id: str = "") -> dict:
+    """Mẫu prompt. `trang_id` rỗng: mẫu CHUNG (bản đã sửa hoặc mặc định). Có `trang_id`: bản RIÊNG của Page nếu có, không thì rơi về mẫu chung;
+    `tuy_chinh` luôn nói về phạm vi đang xem (Page có bản riêng chưa / mẫu chung đã sửa chưa), `chung_tuy_chinh` nói về mẫu chung."""
+    _kiem_tra_pham_vi(loai, trang_id)
     with csdl.ket_noi() as db:
-        r = csdl.dong(db.execute("SELECT noi_dung, phien_ban, sua_luc FROM mau_prompt WHERE loai = ?", (loai,)).fetchone())
-    return {"loai": loai, "noi_dung": r["noi_dung"] if r else pr.MAC_DINH[loai], "mac_dinh": pr.MAC_DINH[loai],
-            "tuy_chinh": r is not None, "phien_ban": r["phien_ban"] if r else 0, "sua_luc": r["sua_luc"] if r else "",
+        chung = csdl.dong(db.execute("SELECT noi_dung, phien_ban, sua_luc FROM mau_prompt WHERE loai = ?", (loai,)).fetchone())
+        rieng = csdl.dong(db.execute("SELECT noi_dung, phien_ban, sua_luc FROM mau_prompt_trang WHERE trang_id = ? AND loai = ?", (trang_id, loai)).fetchone()) if trang_id else None
+    hien = rieng or chung
+    return {"loai": loai, "trang_id": trang_id, "pham_vi": "trang" if trang_id else "chung",
+            "noi_dung": hien["noi_dung"] if hien else pr.MAC_DINH[loai], "mac_dinh": pr.MAC_DINH[loai],
+            "tuy_chinh": (rieng is not None) if trang_id else (chung is not None), "chung_tuy_chinh": chung is not None,
+            "phien_ban": hien["phien_ban"] if hien else 0, "sua_luc": hien["sua_luc"] if hien else "",
             "bien": pr.BIEN[loai], "dinh_dang": pr.DINH_DANG[loai].strip()}
 
 
-def mau_dang_dung(loai: str) -> str | None:
-    """Nội dung mẫu người dùng đã sửa (None = dùng mặc định)."""
+def mau_dang_dung(loai: str, trang_id: str = "") -> str | None:
+    """Nội dung mẫu sẽ dùng: bản riêng của Page, không có thì mẫu chung người dùng đã sửa, không có nữa thì None (dùng mặc định)."""
     with csdl.ket_noi() as db:
+        if trang_id:
+            r = db.execute("SELECT noi_dung FROM mau_prompt_trang WHERE trang_id = ? AND loai = ?", (trang_id, loai)).fetchone()
+            if r:
+                return r["noi_dung"]
         r = db.execute("SELECT noi_dung FROM mau_prompt WHERE loai = ?", (loai,)).fetchone()
     return r["noi_dung"] if r else None
 
 
-def luu_mau(loai: str, noi_dung: str) -> dict:
-    if loai not in pr.LOAI:
-        raise khong_thay("loại prompt")
+def luu_mau(loai: str, noi_dung: str, trang_id: str = "") -> dict:
+    _kiem_tra_pham_vi(loai, trang_id)
     nd = noi_dung.strip()
     if len(nd) < 40:
         raise HTTPException(400, "Prompt quá ngắn.")
@@ -700,17 +853,31 @@ def luu_mau(loai: str, noi_dung: str) -> dict:
     if la:
         raise HTTPException(400, "Biến không có trong mẫu này: " + ", ".join("{{" + x + "}}" for x in la) + ".")
     with csdl.ket_noi() as db:
-        db.execute("INSERT INTO mau_prompt (loai, noi_dung, phien_ban, sua_luc) VALUES (?, ?, 1, ?) ON CONFLICT(loai) DO UPDATE SET "
-                   "noi_dung = excluded.noi_dung, phien_ban = phien_ban + 1, sua_luc = excluded.sua_luc", (loai, nd, csdl.bay_gio()))
-    return lay_mau(loai)
+        if trang_id:
+            db.execute("INSERT INTO mau_prompt_trang (trang_id, loai, noi_dung, phien_ban, sua_luc) VALUES (?, ?, ?, 1, ?) ON CONFLICT(trang_id, loai) DO UPDATE SET "
+                       "noi_dung = excluded.noi_dung, phien_ban = phien_ban + 1, sua_luc = excluded.sua_luc", (trang_id, loai, nd, csdl.bay_gio()))
+        else:
+            db.execute("INSERT INTO mau_prompt (loai, noi_dung, phien_ban, sua_luc) VALUES (?, ?, 1, ?) ON CONFLICT(loai) DO UPDATE SET "
+                       "noi_dung = excluded.noi_dung, phien_ban = phien_ban + 1, sua_luc = excluded.sua_luc", (loai, nd, csdl.bay_gio()))
+    return lay_mau(loai, trang_id)
 
 
-def dat_lai_mau(loai: str) -> dict:
-    if loai not in pr.LOAI:
-        raise khong_thay("loại prompt")
+def dat_lai_mau(loai: str, trang_id: str = "") -> dict:
+    """Mẫu chung: về mặc định. Có `trang_id`: bỏ bản riêng của Page (quay về dùng mẫu chung)."""
+    _kiem_tra_pham_vi(loai, trang_id)
     with csdl.ket_noi() as db:
-        db.execute("DELETE FROM mau_prompt WHERE loai = ?", (loai,))
-    return lay_mau(loai)
+        if trang_id:
+            db.execute("DELETE FROM mau_prompt_trang WHERE trang_id = ? AND loai = ?", (trang_id, loai))
+        else:
+            db.execute("DELETE FROM mau_prompt WHERE loai = ?", (loai,))
+    return lay_mau(loai, trang_id)
+
+
+def ds_mau_rieng(trang_id: str) -> list[str]:
+    """Các loại prompt mà Page này đã có bản riêng."""
+    lay_trang(trang_id)
+    with csdl.ket_noi() as db:
+        return [r["loai"] for r in db.execute("SELECT loai FROM mau_prompt_trang WHERE trang_id = ? ORDER BY loai", (trang_id,))]
 
 
 # ---------------------------------------------------------------- lần chạy

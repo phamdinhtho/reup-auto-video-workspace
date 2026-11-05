@@ -133,9 +133,16 @@ Route ở `routes/noi_dung/noi_dung.py`, logic ở `services/noi_dung/`. Mã (`m
 | `POST /bai/{ma}/dang` `{chay_thu}` | Đăng bài lên Page Facebook đã liên kết (202). `chay_thu` BẮT BUỘC: `true` = chạy thử (dừng trước nút Đăng, chụp khung soạn, không cần duyệt), `false` = ĐĂNG CÔNG KHAI THẬT (chỉ bài đã duyệt, có ảnh, Facebook đang đăng nhập). 409 kèm lý do khi chưa được; bài đang ở dấu "đã bấm Đăng" thì không đăng lại |
 | `POST /bai/{ma}/dang/xac-nhan` `{da_len}` | Sau khi kiểm tra Facebook: bài đã lên (`true`, đánh dấu đã đăng) hay chưa (`false`, cho đăng lại). Chỉ khi bài đang ở dấu `da_bam` |
 | `GET /bai/{ma}/chay-thu.png` | Ảnh chụp khung soạn bài lần chạy thử gần nhất (404 nếu chưa có) |
+| `GET/PUT/DELETE /prompt/{loai}?trang=<mã Page>` | Bản prompt RIÊNG của Page (rơi về mẫu chung khi chưa có; DELETE bỏ bản riêng). Không có `trang` là mẫu chung. `de_xuat_trang` chỉ có mẫu chung (400 nếu kèm `trang`). Kết quả thêm `pham_vi`, `trang_id`, `chung_tuy_chinh` |
+| `GET /trang/{ma}/phien-chat`, `DELETE /trang/{ma}/phien-chat[?ai=claude\|chatgpt\|gemini]` | Nhóm cuộc trò chuyện riêng của Page: `{phien: [{ai, url, so_luot, tao_luc, dung_luc}]}`; DELETE bỏ cuộc đã nhớ (một AI hoặc tất cả) để lượt sau mở cuộc mới, không xoá cuộc trên trang AI. `PUT /trang/{ma}` nhận `phien_rieng` (bật / tắt); `GET /trang` trả thêm `phien_chat` |
+| `GET /trang/{ma}/prompt-rieng` | `{loai: [...]}` các loại prompt Page đã có bản riêng |
+| `POST /trang/{ma}/anh-mau` | Đặt ảnh mẫu nhân vật: thân yêu cầu là ảnh nguyên bản (JPG/PNG/WEBP, ≤ 8 MB, không multipart); trả Page (`anh_mau` = thời điểm đặt) |
+| `GET /trang/{ma}/anh-mau`, `DELETE /trang/{ma}/anh-mau` | Xem (JPEG, 404 khi chưa có) / xoá ảnh mẫu |
+| `POST /bai/{ma}/phu-de` | Vẽ lại phụ đề (`phu_de` của bài, đã sửa) lên bản gốc không chữ của ảnh đang chọn, tạo ảnh mới (chỉ ảnh do AutoReup vẽ phụ đề; 409 kèm hướng dẫn nếu ảnh do AI vẽ luôn phụ đề) |
 | `GET /anh/{anh_id}`, `PUT /bai/{ma}/anh-chinh` `{anh_id}`, `DELETE /bai/{ma}/anh/{anh_id}`, `PUT /bai/{ma}/bo-qua-anh` `{bo}` | Phục vụ file ảnh (JPEG), chọn ảnh chính, xoá ảnh, bỏ/dùng lại ảnh cho bài |
 | `GET /lan-chay`, `POST /lan-chay/{ma}/huy` | Nhật ký chạy; chỉ huỷ được việc đang `cho` |
 | `GET/PUT/DELETE /prompt/{loai}` | Mẫu prompt (`ke_hoach`, `viet_bai`, `anh_bai`); `PUT` từ chối biến `{{...}}` lạ; `DELETE` đặt lại mặc định |
+| `POST/PUT /trang` `{kieu_bai, nhan_vat, phu_de_do, phong_cach}` | Kiểu bài (`dai` mặc định | `ngan_hai`), mô tả nhân vật cố định, ai vẽ phụ đề (`ai` mặc định | `autoreup`). `PUT /bai/{ma}` nhận thêm `phu_de` (≤ 140 ký tự) và `canh_anh`; `GET /prompt/{loai}` nhận thêm `ke_hoach_hai`, `viet_bai_hai`, `anh_bai_hai` |
 | `PUT /trang/{ma}` `{tu_dang?, tu_dang_khong_duyet?}` | Công tắc tự đăng của Page: `tu_dang` cần Page đã liên kết Facebook và đã chạy thử (409 nếu chưa); `tu_dang_khong_duyet` chỉ khi `tu_dang` bật |
 | `PUT /cai-dat` `{tam_dung?, tu_nhap_facebook?}`, `POST /lich/quet` | Tạm dừng/tiếp tục lịch tự động; bật/tắt tự nhập Page Facebook mới; quét ngay một lần |
 | `GET/PUT /chatgpt`, `POST /chatgpt/login`, `POST /chatgpt/login/cancel`, `POST /chatgpt/check` | Giống `/claude*` nhưng cho ChatGPT (AI dự phòng khi Claude hết lượt); `GET /tong-quan` có thêm `chatgpt` |

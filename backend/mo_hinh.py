@@ -560,6 +560,11 @@ class NdTrang(BaseModel):
     viet_truoc_phut: int = Field(90, ge=0, le=1440)
     tao_anh: bool = True
     ghi_chu: str = Field("", max_length=1000)
+    kieu_bai: Literal["dai", "ngan_hai"] = "dai"        # dài (bài đầy đủ) hoặc ngắn hài hước (chữ vài dòng, ảnh có nhân vật + phụ đề)
+    nhan_vat: str = Field("", max_length=600)           # mô tả nhân vật cố định (kiểu ngắn hài hước) để các ảnh đồng nhất
+    phu_de_do: Literal["ai", "autoreup"] = "ai"         # ai: AI vẽ luôn phụ đề lên ảnh (mặc định); autoreup: AI vẽ ảnh không chữ, AutoReup vẽ phụ đề đủ dấu
+    phong_cach: str = Field("", max_length=400)         # phong cách hài / giọng văn riêng của Page (kiểu ngắn hài hước), nối vào prompt chữ
+    phien_rieng: bool = True                            # dùng một cuộc trò chuyện riêng của Page với mỗi AI (giữ ngữ cảnh, không tạo cuộc mới mỗi lần)
 
 
 class NdSuaTrang(BaseModel):
@@ -579,6 +584,11 @@ class NdSuaTrang(BaseModel):
     tao_anh: bool | None = None
     ghi_chu: str | None = Field(None, max_length=1000)
     luu_tru: bool | None = None
+    kieu_bai: Literal["dai", "ngan_hai"] | None = None
+    nhan_vat: str | None = Field(None, max_length=600)
+    phu_de_do: Literal["ai", "autoreup"] | None = None
+    phong_cach: str | None = Field(None, max_length=400)
+    phien_rieng: bool | None = None
     tu_dang: bool | None = None                  # tự đăng bài ĐÃ DUYỆT tới giờ (cần Page liên kết Facebook và đã chạy thử); mặc định tắt
     tu_dang_khong_duyet: bool | None = None      # cả bài CHƯA duyệt (chỉ khi tu_dang bật); mặc định tắt
 
@@ -598,6 +608,8 @@ class NdSuaBai(BaseModel):
     tieu_de: str | None = Field(None, max_length=300)
     noi_dung: str | None = Field(None, max_length=20000)
     hashtags: str | None = Field(None, max_length=300)
+    phu_de: str | None = Field(None, max_length=200)        # câu phụ đề trên ảnh (kiểu ngắn hài hước)
+    canh_anh: str | None = Field(None, max_length=800)      # mô tả cảnh để vẽ ảnh (kiểu ngắn hài hước)
 
 
 class NdTrangThaiBai(BaseModel):

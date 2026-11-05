@@ -590,9 +590,11 @@ def _chot_so_luot(cdp, sid) -> tuple:
     return cuoi
 
 
-def _generate_locked(src: Path | None, dst: Path, prompt: str, key: str | None = None, force_new: bool = False) -> None:
+def _generate_locked(src: Path | None, dst: Path, prompt: str, key: str | None = None, force_new: bool = False, url: str | None = None, rieng: bool = False) -> str:
+    """`url`: tiếp tục đúng cuộc trò chuyện này (nhóm chat riêng của Page). `rieng`: lượt của tab Nội dung, KHÔNG đọc và KHÔNG ghi cuộc trò chuyện gần nhất dùng chung
+    của phần Kho. Trả link cuộc trò chuyện của lượt vừa tạo ("" nếu không đọc được)."""
     cdp, sid = _page()
-    target = URL if force_new else (get_last_session_url() or None)
+    target = url if (url and not force_new) else (URL if force_new else (get_last_session_url() or None))
     is_reusing = bool(not force_new and target and target != URL)
 
     try:
@@ -664,9 +666,9 @@ def _generate_locked(src: Path | None, dst: Path, prompt: str, key: str | None =
             if imgs and now - changed_at >= SETTLE:
                 _save_jpeg(_fetch_result(cdp, sid, imgs[-1]["src"]), dst)
                 _forget(key)
-                if conv:
+                if conv and not rieng:
                     set_last_session_url(conv)
-                return
+                return conv
             if not imgs and text and _het_han_muc(text):                      # hạn mức hết thì chắc chắn không ra ảnh: báo ngay, không chờ chữ đứng yên
                 _nghi["den"] = time.time() + HET_HAN_MUC_NGHI
                 snippet = " ".join(text.split())[:140]
@@ -676,19 +678,19 @@ def _generate_locked(src: Path | None, dst: Path, prompt: str, key: str | None =
                 raise GeminiWebError(f"{LABEL} không tạo ảnh mà trả lời bằng chữ: “{snippet}”")
         raise GeminiWebError(f"{LABEL} không tạo xong ảnh sau {GENERATE_TIMEOUT} giây.")
     except GeminiWebError as e:
-        if is_reusing and not force_new:
+        if is_reusing and not force_new and not (rieng and isinstance(e, GeminiHetHanMuc)):      # hết hạn mức thì cuộc mới cũng không ra ảnh: báo luôn, không tạo thêm cuộc
             # Phiên cũ bị lỗi hoặc hết hạn mức -> Mở phiên mới và thử lại
-            clear_last_session_url()
-            _generate_locked(src, dst, prompt, key, force_new=True)
-            return
+            if not rieng:
+                clear_last_session_url()
+            return _generate_locked(src, dst, prompt, key, force_new=True, rieng=rieng)
         if _remember(key, conv) and _stop_for["key"] != key:
             raise GeminiWebError(f"{e} Ảnh có thể ra sau ít phút: bấm Kiểm tra kết quả.") from None
         raise
     except Exception as e:
         if is_reusing and not force_new:
-            clear_last_session_url()
-            _generate_locked(src, dst, prompt, key, force_new=True)
-            return
+            if not rieng:
+                clear_last_session_url()
+            return _generate_locked(src, dst, prompt, key, force_new=True, rieng=rieng)
         raise
 
 
@@ -803,8 +805,8 @@ def clean_old_sessions(keep: int = 2) -> dict:
         _browser_lock.release()
 
 
-def generate_cover(src: Path | None, dst: Path, prompt: str | None = None, key: str | None = None, force_new: bool = False) -> None:
-    """`src` = None: tạo ảnh từ lời nhờ `prompt` (bắt buộc), không đính ảnh gốc; `force_new=True` luôn mở cuộc trò chuyện mới (tab Nội dung).
+def generate_cover(src: Path | None, dst: Path, prompt: str | None = None, key: str | None = None, force_new: bool = False, url: str | None = None, rieng: bool = False) -> str:
+    """`src` = None: tạo ảnh từ lời nhờ `prompt` (bắt buộc), không đính ảnh gốc; `force_new=True` luôn mở cuộc trò chuyện mới (tab Nội dung); `url` + `rieng=True`: tiếp tục cuộc trò chuyện riêng của một Page (tab Nội dung), trả link cuộc đã dùng.
     Gửi ảnh bìa `src` cho Gemini (thay chữ Trung bằng tiếng Việt), lưu ảnh nhận được ra `dst` (JPEG).
     `key` (mã mục Kho) để lần sau còn lấy được ảnh bằng `check_result` khi lượt này lỗi hoặc treo.
     Ném GeminiWebError khi lỗi (GeminiHetHanMuc khi hết hạn mức tạo ảnh, kể cả khi còn đang nghỉ sau lần báo trước); không tự đổi sang cách khác."""
@@ -816,7 +818,7 @@ def generate_cover(src: Path | None, dst: Path, prompt: str | None = None, key: 
     if not _browser_lock.acquire(timeout=QUEUE_TIMEOUT):
         raise GeminiWebError(f"{LABEL} đang bận với lượt khác, hãy thử lại sau.")
     try:
-        _generate_locked(src, dst, prompt or PROMPT, key, force_new=force_new)
+        conv = _generate_locked(src, dst, prompt or PROMPT, key, force_new=force_new, url=url, rieng=rieng)
         if _session is not None:
             _session["used"] = time.time()
     except GeminiWebError as e:
@@ -835,6 +837,7 @@ def generate_cover(src: Path | None, dst: Path, prompt: str | None = None, key: 
     finally:
         _browser_lock.release()
     _set_last(True)
+    return conv or ""
 
 
 def _read_reply(cdp, sid) -> dict:

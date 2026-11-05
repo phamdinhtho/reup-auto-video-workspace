@@ -28,6 +28,7 @@ function ndRenderPages() {
       h("div", { class: "nd-pc-head" },
         h("h3", {}, p.ten),
         h("span", { class: "flow-badge", dataset: { state: "none" } }, ND_PLATFORM[p.nen_tang] || p.nen_tang),
+        p.kieu_bai === "ngan_hai" ? h("span", { class: "flow-badge", dataset: { state: "running" }, title: "Bài ngắn, ảnh có nhân vật và phụ đề" }, "Ngắn hài hước") : null,
         p.dich_dang_id ? h("span", { class: "flow-badge", dataset: { state: "none" }, title: "Page này lấy từ mục Nơi đăng của Lịch" }, "Từ Nơi đăng") : null,
         p.luu_tru ? h("span", { class: "flow-badge", dataset: { state: "paused" } }, "Đã lưu trữ") : null),
       ndProposalLine(p),
@@ -40,6 +41,7 @@ function ndRenderPages() {
         p.ngay_cuoi_ke_hoach ? h("span", {}, "Kế hoạch tới ", h("b", {}, p.ngay_cuoi_ke_hoach)) : null),
       h("div", { class: "nd-pc-toggles" },
         toggle("tu_dong_ke_hoach", "Tự lập kế hoạch"), toggle("tu_dong_viet", "Tự viết bài"), toggle("tao_anh", "Tự tạo ảnh")),
+      ndChatLine(p),
       p.dich_dang_id ? h("div", { class: "nd-pc-post" },
         h("div", { class: "nd-pc-post-h" }, "Đăng lên Facebook", h("span", { class: "hint" }, p.chay_thu_luc ? ` · đã chạy thử lúc ${ndFmtTime(p.chay_thu_luc)}` : " · chưa chạy thử")),
         h("div", { class: "nd-pc-toggles" },
@@ -49,7 +51,11 @@ function ndRenderPages() {
           toggle("tu_dang_khong_duyet", "Cả bài CHƯA duyệt", {
             nguyHiem: true,
             khoa: p.tu_dang ? "" : "Chỉ bật được khi Tự đăng đang bật.",
-            xacNhan: `Bật đăng cả bài CHƯA DUYỆT cho Page "${p.ten}"?\nAI viết có thể sai số liệu hoặc giọng văn; bài sẽ lên công khai đúng giờ MÀ KHÔNG AI ĐỌC LẠI.\nChỉ nên bật khi bạn tin tưởng chất lượng bài của Page này.` }))) : null,
+            xacNhan: `Bật đăng cả bài CHƯA DUYỆT cho Page "${p.ten}"?\nAI viết có thể sai số liệu hoặc giọng văn; bài sẽ lên công khai đúng giờ MÀ KHÔNG AI ĐỌC LẠI.\nChỉ nên bật khi bạn tin tưởng chất lượng bài của Page này.` })),
+        // Lý do khoá hiện thẳng trên thẻ (công tắc bị khoá không nhận chuột nên tooltip khó thấy)
+        !p.chay_thu_luc && !p.tu_dang ? h("p", { class: "hint nd-pc-lock" }, ndIcon("ui-info"),
+          "Hai công tắc đang khoá vì Page này chưa chạy thử đăng. Cách mở: bấm Mở bài viết, mở một bài ĐÃ VIẾT và có ảnh, bấm Chạy thử đăng (chỉ điền bài rồi dừng trước nút Đăng, không đăng gì), rồi quay lại đây.")
+          : !p.tu_dang ? h("p", { class: "hint nd-pc-lock" }, ndIcon("ui-info"), "\"Cả bài CHƯA duyệt\" chỉ bật được khi \"Tự đăng bài đã duyệt\" đang bật.") : null) : null,
       h("div", { class: "nd-pc-act" },
         h("button", { class: "btn small", type: "button", onclick: () => { ND.pageId = p.id; ND.planId = ""; $("nd-page").value = p.id; ndSwitchTab("bai"); ndLoadPlans().then(ndLoadPosts); } }, "Mở bài viết"),
         ndProposalButtons(p),
@@ -58,6 +64,27 @@ function ndRenderPages() {
           onclick: (e) => ndBusy(e.currentTarget, async () => { await ndApi("PUT", "/trang/" + p.id, { luu_tru: !p.luu_tru }); await ndReloadAll(); }) }, p.luu_tru ? "Bỏ lưu trữ" : "Lưu trữ"),
         h("button", { class: "btn small secondary", type: "button", onclick: () => ndDeletePage(p) }, ndIcon("ui-trash"), "Xoá"))));
   }
+}
+
+const ND_TEN_AI_CHAT = { claude: "Claude", chatgpt: "ChatGPT", gemini: "Gemini" };
+
+/** Nhóm cuộc trò chuyện RIÊNG của Page với từng AI: link mở lại, số lượt đã dùng, nút bỏ để lượt sau mở cuộc mới. */
+function ndChatLine(p) {
+  if (!p.phien_rieng) return h("div", { class: "nd-pc-chat hint" }, ndIcon("ui-info"), "Đang tắt cuộc trò chuyện riêng: mỗi lần gọi AI sẽ mở một cuộc mới.");
+  const ds = p.phien_chat || [];
+  if (!ds.length) return h("div", { class: "nd-pc-chat hint" }, ndIcon("ui-info"), "Cuộc trò chuyện riêng: chưa có, sẽ tạo ở lần gọi AI đầu tiên rồi dùng lại cho các lần sau.");
+  return h("div", { class: "nd-pc-chat" }, ndIcon("ui-info"), h("span", { class: "hint" }, "Cuộc trò chuyện riêng:"),
+    ...ds.map((x) => (x.url.startsWith("https://")
+      ? h("a", { class: "nd-chat-link", href: x.url, target: "_blank", rel: "noopener", title: `Mở cuộc trò chuyện ${ND_TEN_AI_CHAT[x.ai] || x.ai} (dùng lần cuối ${ndFmtTime(x.dung_luc)})` }, `${ND_TEN_AI_CHAT[x.ai] || x.ai} · ${x.so_luot} lượt`)
+      : h("span", {}, `${ND_TEN_AI_CHAT[x.ai] || x.ai} · ${x.so_luot} lượt`))),
+    h("button", { class: "btn small secondary", type: "button", title: "Lần gọi AI sau sẽ mở cuộc trò chuyện mới. Cuộc cũ vẫn còn trên trang của AI.",
+      onclick: (e) => ndBusy(e.currentTarget, async () => {
+        if (!(await confirmDialog(`Bỏ các cuộc trò chuyện riêng của Page "${p.ten}"?\nLần gọi AI sau sẽ mở cuộc mới và AI không còn nhớ ngữ cảnh cũ. Cuộc cũ vẫn còn trên trang của AI.`, { title: "Mở cuộc trò chuyện mới", ok: "Bỏ và mở cuộc mới" }))) return;
+        await ndApi("DELETE", `/trang/${p.id}/phien-chat`);
+        await ndLoadPages();
+        ndRenderPages();
+        ndToast("Lần gọi AI sau sẽ mở cuộc trò chuyện mới");
+      }) }, "Mở cuộc mới"));
 }
 
 /** Dòng trạng thái đề xuất của AI trên thẻ Page: đang chạy, lỗi, cần xem lại, hoặc chưa có chủ đề. */
@@ -100,6 +127,7 @@ async function ndDeletePage(p) {
 }
 
 let ndEditingId = null;
+let ndEditingPage = null;
 function ndEditPage(p) {
   ndEditingId = p ? p.id : null;
   $("ndg-title").textContent = p ? `Sửa Page: ${p.ten}` : "Thêm Page";
@@ -116,11 +144,57 @@ function ndEditPage(p) {
   $("ndg-tu-dong-viet").checked = !!(p && p.tu_dong_viet);
   $("ndg-viet-truoc").value = p ? p.viet_truoc_phut : 90;
   $("ndg-tao-anh").checked = p ? !!p.tao_anh : true;
+  $("ndg-phien-rieng").checked = p ? !!p.phien_rieng : true;
   $("ndg-ghi-chu").value = p ? p.ghi_chu : "";
+  $("ndg-kieu-bai").value = p ? p.kieu_bai : "dai";
+  $("ndg-nhan-vat").value = p ? p.nhan_vat : "";
+  $("ndg-phu-de-do").value = p ? p.phu_de_do : "ai";
+  $("ndg-phong-cach").value = p ? p.phong_cach : "";
+  ndEditingPage = p;
+  ndAnhMauHienThi();
+  ndNganHienThi();
   ndShowError($("ndg-error"), "");
   $("nd-trang").showModal();
 }
 
+/** Ảnh mẫu nhân vật của Page đang sửa: xem trước, nút chọn / xoá. Page mới chưa có mã nên chưa tải ảnh lên được. */
+function ndAnhMauHienThi() {
+  const p = ndEditingPage;
+  const prev = $("ndg-am-prev");
+  prev.replaceChildren();
+  $("ndg-am-chon").disabled = !p;
+  $("ndg-am-xoa").hidden = !(p && p.anh_mau);
+  $("ndg-am-note").textContent = p ? "JPG, PNG hoặc WEBP, tối đa 8 MB. Tải lên là lưu ngay." : "Hãy lưu Page trước, rồi bấm Sửa để thêm ảnh mẫu.";
+  if (p && p.anh_mau) prev.append(h("img", { alt: "Ảnh mẫu nhân vật", src: `/api/noi-dung/trang/${p.id}/anh-mau?v=${encodeURIComponent(p.anh_mau)}` }));
+  else prev.append(h("span", { class: "hint" }, "Chưa có ảnh"));
+}
+$("ndg-am-chon").addEventListener("click", () => $("ndg-am-file").click());
+$("ndg-am-file").addEventListener("change", (e) => {
+  const f = e.target.files[0];
+  e.target.value = "";
+  if (!f || !ndEditingPage) return;
+  ndBusy($("ndg-am-chon"), async () => {
+    ndShowError($("ndg-error"), "");
+    const res = await fetch(`/api/noi-dung/trang/${ndEditingPage.id}/anh-mau`, { method: "POST", body: f });
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok) { ndShowError($("ndg-error"), typeof d.detail === "string" ? d.detail : "Không tải được ảnh mẫu."); return; }
+    ndEditingPage = d;
+    ndAnhMauHienThi();
+    ndToast("Đã lưu ảnh mẫu");
+    ndLoadPages().then(ndRenderPages);
+  });
+});
+$("ndg-am-xoa").addEventListener("click", (e) => ndBusy(e.currentTarget, async () => {
+  if (!ndEditingPage) return;
+  ndEditingPage = await ndApi("DELETE", `/trang/${ndEditingPage.id}/anh-mau`);
+  ndAnhMauHienThi();
+  ndToast("Đã xoá ảnh mẫu");
+  ndLoadPages().then(ndRenderPages);
+}));
+
+/** Ô nhân vật, phong cách, ảnh mẫu và chế độ vẽ phụ đề chỉ hiện khi chọn kiểu Ngắn hài hước. */
+function ndNganHienThi() { $("ndg-ngan").hidden = $("ndg-kieu-bai").value !== "ngan_hai"; }
+$("ndg-kieu-bai").addEventListener("change", ndNganHienThi);
 $("nd-add-page").addEventListener("click", () => ndEditPage(null));
 $("ndg-close").addEventListener("click", () => $("nd-trang").close());
 $("ndg-cancel").addEventListener("click", () => $("nd-trang").close());
@@ -132,7 +206,8 @@ $("ndg-form").addEventListener("submit", (e) => {
       ten: $("ndg-ten").value, chu_de: $("ndg-chu-de").value, doi_tuong: $("ndg-doi-tuong").value, giong_van: $("ndg-giong-van").value,
       nen_tang: $("ndg-nen-tang").value, so_ngay: Number($("ndg-so-ngay").value) || 3, so_bai_ngay: Number($("ndg-so-bai").value) || 6,
       khung_gio: $("ndg-khung-gio").value.trim() || null, tu_dong_ke_hoach: $("ndg-tu-dong-kh").checked, gio_lap_ke_hoach: $("ndg-gio-lap").value || "05:00",
-      tu_dong_viet: $("ndg-tu-dong-viet").checked, viet_truoc_phut: Number($("ndg-viet-truoc").value) || 0, tao_anh: $("ndg-tao-anh").checked, ghi_chu: $("ndg-ghi-chu").value,
+      tu_dong_viet: $("ndg-tu-dong-viet").checked, viet_truoc_phut: Number($("ndg-viet-truoc").value) || 0, tao_anh: $("ndg-tao-anh").checked, phien_rieng: $("ndg-phien-rieng").checked, ghi_chu: $("ndg-ghi-chu").value,
+      kieu_bai: $("ndg-kieu-bai").value, nhan_vat: $("ndg-nhan-vat").value, phu_de_do: $("ndg-phu-de-do").value, phong_cach: $("ndg-phong-cach").value,
     };
     if (body.khung_gio === null) delete body.khung_gio;
     try {
@@ -228,18 +303,55 @@ $("ndf-run").addEventListener("click", (e) => ndBusy(e.currentTarget, async () =
 let ndPromptKind = "ke_hoach";
 let ndPromptData = null;
 
+/** Mã Page đang chọn để sửa bản riêng ("" = mẫu chung). Prompt đề xuất Page luôn là mẫu chung. */
+const ndPromptTrang = () => (ndPromptKind === "de_xuat_trang" ? "" : $("nd-prompt-trang").value);
+const ndPromptQuery = () => (ndPromptTrang() ? "?trang=" + encodeURIComponent(ndPromptTrang()) : "");
+
+/** Danh sách Page trong ô chọn, giữ nguyên lựa chọn hiện tại (Page bị xoá thì quay về mẫu chung). */
+function ndPromptPages() {
+  const sel = $("nd-prompt-trang");
+  const cur = sel.value;
+  sel.replaceChildren(h("option", { value: "" }, "Mọi Page (mẫu chung)"),
+    ...ND.pages.map((p) => h("option", { value: p.id }, p.ten + (p.kieu_bai === "ngan_hai" ? " (ngắn hài hước)" : ""))));
+  sel.value = ND.pages.some((p) => p.id === cur) ? cur : "";
+}
+
+/** Đánh dấu • ở loại prompt mà Page đang chọn đã có bản riêng. */
+async function ndPromptDanhDau() {
+  let co = [];
+  if ($("nd-prompt-trang").value) {
+    try { co = (await ndApi("GET", `/trang/${$("nd-prompt-trang").value}/prompt-rieng`)).loai; } catch { co = []; }
+  }
+  for (const r of document.querySelectorAll('input[name="nd-pl"]')) r.closest("label").classList.toggle("has-own", co.includes(r.value));
+}
+
 async function ndLoadPrompt() {
+  ndPromptPages();
   await ndBusy(null, async () => {
-    ndPromptData = await ndApi("GET", "/prompt/" + ndPromptKind);
-    $("nd-prompt-text").value = ndPromptData.noi_dung;
-    $("nd-prompt-fmt").textContent = ndPromptData.dinh_dang;
+    const rieng = !!ndPromptTrang();
+    $("nd-prompt-trang").disabled = ndPromptKind === "de_xuat_trang";
+    ndPromptData = await ndApi("GET", "/prompt/" + ndPromptKind + ndPromptQuery());
+    const d = ndPromptData;
+    $("nd-prompt-text").value = d.noi_dung;
+    $("nd-prompt-fmt").textContent = d.dinh_dang;
     const m = $("nd-prompt-meta");
-    m.dataset.state = ndPromptData.tuy_chinh ? "run" : "done";
-    m.textContent = ndPromptData.tuy_chinh ? `Đang dùng bản bạn đã sửa (lần ${ndPromptData.phien_ban}, ${ndFmtTime(ndPromptData.sua_luc)}).` : "Đang dùng prompt mặc định.";
-    $("nd-vars").replaceChildren(...Object.entries(ndPromptData.bien).map(([k, mo]) =>
+    if (rieng) {
+      m.dataset.state = d.tuy_chinh ? "run" : "done";
+      m.textContent = d.tuy_chinh ? `Page này đang dùng bản RIÊNG của nó (lần ${d.phien_ban}, ${ndFmtTime(d.sua_luc)}).`
+        : `Page này chưa có bản riêng: đang dùng ${d.chung_tuy_chinh ? "mẫu chung bạn đã sửa" : "prompt mặc định"}. Bấm Lưu để tạo bản riêng cho Page.`;
+    } else {
+      m.dataset.state = d.tuy_chinh ? "run" : "done";
+      m.textContent = d.tuy_chinh ? `Đang dùng bản bạn đã sửa (lần ${d.phien_ban}, ${ndFmtTime(d.sua_luc)}).` : "Đang dùng prompt mặc định.";
+      if (ndPromptKind === "de_xuat_trang" && $("nd-prompt-trang").value) m.textContent += " Prompt đề xuất Page luôn là mẫu chung.";
+    }
+    $("nd-prompt-save").lastChild.textContent = rieng ? "Lưu bản riêng cho Page" : "Lưu prompt";
+    $("nd-prompt-reset").textContent = rieng ? "Bỏ bản riêng (dùng mẫu chung)" : "Đặt lại mặc định";
+    $("nd-prompt-reset").disabled = !d.tuy_chinh;
+    $("nd-vars").replaceChildren(...Object.entries(d.bien).map(([k, mo]) =>
       h("button", { type: "button", class: "nd-var", title: mo, onclick: () => ndInsertVar(k) }, "{{" + k + "}}")));
     $("nd-prompt-note").textContent = "";
   });
+  ndPromptDanhDau();
 }
 
 function ndInsertVar(name) {
@@ -252,19 +364,23 @@ function ndInsertVar(name) {
 for (const r of document.querySelectorAll('input[name="nd-pl"]')) {
   r.addEventListener("change", () => { ndPromptKind = r.value; ndLoadPrompt(); });
 }
+$("nd-prompt-trang").addEventListener("change", ndLoadPrompt);
 $("nd-prompt-save").addEventListener("click", (e) => ndBusy(e.currentTarget, async () => {
   try {
-    ndPromptData = await ndApi("PUT", "/prompt/" + ndPromptKind, { noi_dung: $("nd-prompt-text").value });
-    ndToast("Đã lưu prompt");
+    ndPromptData = await ndApi("PUT", "/prompt/" + ndPromptKind + ndPromptQuery(), { noi_dung: $("nd-prompt-text").value });
+    ndToast(ndPromptTrang() ? "Đã lưu bản riêng cho Page" : "Đã lưu prompt");
     ndLoadPrompt();
   } catch (err) {
     $("nd-prompt-note").textContent = err.message;
   }
 }));
 $("nd-prompt-reset").addEventListener("click", (e) => ndBusy(e.currentTarget, async () => {
-  if (!(await confirmDialog("Đặt lại prompt này về bản mặc định?\nBản bạn đã sửa sẽ mất.", { title: "Đặt lại prompt", ok: "Đặt lại" }))) return;
-  await ndApi("DELETE", "/prompt/" + ndPromptKind);
-  ndToast("Đã đặt lại");
+  const rieng = !!ndPromptTrang();
+  const ok = await confirmDialog(rieng ? "Bỏ bản riêng của Page này?\nPage sẽ quay về dùng mẫu chung. Bản riêng sẽ mất."
+    : "Đặt lại prompt này về bản mặc định?\nBản bạn đã sửa sẽ mất.", { title: rieng ? "Bỏ bản riêng" : "Đặt lại prompt", ok: rieng ? "Bỏ bản riêng" : "Đặt lại" });
+  if (!ok) return;
+  await ndApi("DELETE", "/prompt/" + ndPromptKind + ndPromptQuery());
+  ndToast(rieng ? "Đã bỏ bản riêng" : "Đã đặt lại");
   ndLoadPrompt();
 }));
 

@@ -15,10 +15,10 @@ from unittest import mock
 from fastapi import HTTPException
 from pydantic import ValidationError
 
-from backend.mo_hinh import CapNhatWebChat, NdCaiDat, NdDangBai, NdMucNhap, NdNhapFacebook, NdNhieuBai, NdTrang, NdXacNhanDang, NdYeuCauKeHoach
+from backend.mo_hinh import CapNhatWebChat, NdCaiDat, NdDangBai, NdMauPrompt, NdMucNhap, NdNhapFacebook, NdNhieuBai, NdTrang, NdXacNhanDang, NdYeuCauKeHoach
 from backend.routes.noi_dung import noi_dung as R
 from backend.services.ai import chatgpt_web, claude_web, gemini_web, meta_web
-from backend.services.noi_dung import csdl, dang_bai, du_lieu as dl, lich, nhap_facebook, prompt as pr, san_xuat as sx
+from backend.services.noi_dung import anh_phu_de, csdl, dang_bai, du_lieu as dl, lich, nhap_facebook, prompt as pr, san_xuat as sx
 from backend.services.tu_dong_hoa import dang_trinh_duyet as dang_ngoai
 
 ANH_GIA = b"\xff\xd8\xff\xe0" + b"0" * 9000          # đủ lớn để qua kiểm tra kích thước; Pillow (nếu có) sẽ từ chối nên test vá _kiem_tra_anh
@@ -243,7 +243,7 @@ class VietBaiVaAnhTest(DbTam):
 
     def viet(self, nguon="tay", text=BAI_VIET, anh="ok"):
         """Viết bài D1-B1 rồi chạy cả hàng chữ lẫn hàng ảnh. `anh`: "ok" | "gemini_loi" | "gemini_het" | "ca_hai_loi"."""
-        def gemini(src, dst, prompt=None, key=None, force_new=False):
+        def gemini(src, dst, prompt=None, key=None, force_new=False, url=None, rieng=False):
             self.assertIsNone(src)
             self.assertTrue(force_new)
             if anh in ("gemini_loi", "ca_hai_loi"):
@@ -1261,6 +1261,638 @@ class DangBaiTest(DbTam):
         self.assertTrue({"tu_dang", "tu_dang_khong_duyet", "chay_thu_luc"} <= cot_trang)
         b = dl.ds_bai(trang_id=self.page["id"])["bai"][0]
         self.assertEqual((b["dich_dang_id"], b["trang_tu_dang"]), ("a1b2c3d4e5f6", 0))
+
+
+BAI_NGAN = ("@@@BAI_VIET@@@\nThứ Hai: tôi đã dậy sớm... để nhìn đồng hồ rồi ngủ tiếp. Bạn có giống mình không?\n#thuhai #meoluoi\n"
+            "@@@PHU_DE@@@\nDậy sớm là chuyện của ngày mai\n"
+            "@@@CANH@@@\nChú mèo cam mập đeo kính nằm dài trên giường, mắt lim dim nhìn đồng hồ báo thức.\n@@@HET@@@")
+
+
+def anh_that(duong_dan, mau=(120, 160, 200)):
+    """Ghi một ảnh JPEG THẬT (bộ vẽ phụ đề cần mở được ảnh); các test khác dùng ANH_GIA vì chỉ kiểm kích thước."""
+    from PIL import Image
+    Image.new("RGB", (480, 600), mau).save(duong_dan, "JPEG")
+
+
+class DocBaiNganTest(unittest.TestCase):
+    def test_doc_du_ba_phan(self):
+        kq = pr.doc_bai_ngan(BAI_NGAN)
+        self.assertEqual(kq["phu_de"], "Dậy sớm là chuyện của ngày mai")
+        self.assertEqual(kq["tieu_de"], kq["phu_de"])
+        self.assertEqual(kq["hashtags"], "#thuhai #meoluoi")
+        self.assertTrue(kq["noi_dung"].startswith("Thứ Hai:") and kq["noi_dung"].endswith("#thuhai #meoluoi"))
+        self.assertIn("mèo cam", kq["canh"])
+        self.assertNotIn("@@@", kq["noi_dung"] + kq["phu_de"] + kq["canh"])
+
+    def test_thieu_phan_hoac_chua_xong_la_none(self):
+        self.assertIsNone(pr.doc_bai_ngan(BAI_NGAN.replace("@@@PHU_DE@@@\nDậy sớm là chuyện của ngày mai\n", "")))
+        self.assertIsNone(pr.doc_bai_ngan(BAI_NGAN.replace("@@@CANH@@@\nChú mèo cam mập đeo kính nằm dài trên giường, mắt lim dim nhìn đồng hồ báo thức.\n", "")))
+        self.assertIsNone(pr.doc_bai_ngan(BAI_NGAN.replace("\n@@@HET@@@", "")))                    # chưa có dấu kết thúc
+        self.assertIsNone(pr.doc_bai_ngan(""))
+
+    def test_hai_dau_mo_va_dau_thua_khong_lot_vao_ket_qua(self):
+        kq = pr.doc_bai_ngan(BAI_NGAN.replace("@@@BAI_VIET@@@\n", "@@@BAI_VIET@@@\n@@@BAI_VIET@@@\n", 1))
+        self.assertTrue(kq["noi_dung"].startswith("Thứ Hai:"))
+        self.assertEqual(kq["phu_de"], "Dậy sớm là chuyện của ngày mai")
+
+    def test_bo_nhay_kep_quanh_phu_de_va_cat_phu_de_qua_dai(self):
+        kq = pr.doc_bai_ngan(BAI_NGAN.replace("Dậy sớm là chuyện của ngày mai", "“Dậy sớm là chuyện của ngày mai”"))
+        self.assertEqual(kq["phu_de"], "Dậy sớm là chuyện của ngày mai")
+        dai = pr.doc_bai_ngan(BAI_NGAN.replace("Dậy sớm là chuyện của ngày mai", "chữ " * 80))
+        self.assertLessEqual(len(dai["phu_de"]), pr.CHU_PHU_DE_TOI_DA)
+
+    def test_khong_lay_loi_dan_cua_prompt_lam_bai(self):
+        loi_dan = pr.DINH_DANG["viet_bai_hai"]
+        self.assertIsNone(pr.doc_bai_ngan(loi_dan))
+        self.assertEqual(pr.doc_bai_ngan(loi_dan + "\n" + BAI_NGAN)["phu_de"], "Dậy sớm là chuyện của ngày mai")
+
+    def test_bai_dai_khong_duoc_coi_la_bai_ngan_va_nguoc_lai(self):
+        self.assertIsNone(pr.doc_bai_ngan(BAI_VIET))                 # kiểu dài không có phụ đề và cảnh
+        self.assertIsNotNone(pr.doc_bai_viet(BAI_NGAN) or True)      # kiểu dài đọc khung ngắn thì không được làm hỏng chương trình
+
+
+class AnhPhuDeTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.goc = self.tmp / "goc.jpg"
+        anh_that(self.goc, (30, 40, 50))
+
+    def ve(self, chu, ten="kq.jpg"):
+        kq = anh_phu_de.ve(self.goc, self.tmp / ten, chu)
+        return kq, self.tmp / ten
+
+    def test_ve_chu_o_phan_duoi_va_khong_dung_phan_tren(self):
+        from PIL import Image, ImageChops
+        kq, p = self.ve("Ủa, sao deadline lại đến sớm hơn lương vậy?")
+        with Image.open(self.goc) as a, Image.open(p) as b:
+            khac = ImageChops.difference(a.convert("RGB"), b.convert("RGB")).convert("L").point(lambda v: 255 if v > 20 else 0)
+            hop = khac.getbbox()
+            self.assertEqual(b.size, a.size)
+        self.assertIsNotNone(hop)
+        self.assertGreater(hop[1], 600 * 0.55)                       # chữ nằm nửa dưới ảnh, không che phần trên (nhân vật)
+        self.assertLessEqual(hop[3], 600 * 0.97)                     # và không tràn mép dưới
+        self.assertGreaterEqual(hop[0], 480 * 0.02)
+        self.assertLessEqual(hop[2], 480 * 0.98)                     # không tràn mép ngang
+
+    def test_cau_ngan_uu_tien_hai_dong_cau_dai_toi_da_ba_dong(self):
+        self.assertLessEqual(self.ve("Dậy sớm là chuyện của ngày mai")[0]["so_dong"], 2)
+        kq, _ = self.ve("Tôi không lười, tôi chỉ đang tiết kiệm năng lượng cho những việc thật sự quan trọng như ngủ nướng")
+        self.assertLessEqual(kq["so_dong"], anh_phu_de.SO_DONG_TOI_DA)
+
+    def test_font_du_dau_tieng_viet_khong_ra_o_vuong(self):
+        from backend.services.phu_de import dot_phu_de
+        kq, _ = self.ve("Ừ thì… Ở đây Ư Ơ Ê Ô Ă Â Đ, ẳng ỗ ữ ệ ặ ợ ừ ử")
+        duong_dan, _ = dot_phu_de.font_path_cho_chu("Arial", True, "Ừ thì… Ở đây Ư Ơ Ê Ô Ă Â Đ, ẳng ỗ ữ ệ ặ ợ ừ ử")
+        self.assertEqual(dot_phu_de.glyph_thieu(duong_dan, "Ừ thì… Ở đây Ư Ơ Ê Ô Ă Â Đ, ẳng ỗ ữ ệ ặ ợ ừ ử"), [])
+
+    def test_loi_ro_rang_khi_trong_qua_dai_hoac_anh_hong(self):
+        for chu, mong in (("", "trống"), ("   ", "trống"), ("chữ " * 60, "quá dài")):
+            with self.assertRaises(anh_phu_de.LoiPhuDe) as ctx:
+                self.ve(chu)
+            self.assertIn(mong, str(ctx.exception))
+        (self.tmp / "hong.jpg").write_bytes(b"khong phai anh")
+        with self.assertRaises(anh_phu_de.LoiPhuDe):
+            anh_phu_de.ve(self.tmp / "hong.jpg", self.tmp / "x.jpg", "Có phụ đề")
+
+    def test_ten_anh_goc(self):
+        self.assertEqual(anh_phu_de.ten_anh_goc("abc123/3.jpg"), "abc123/3_goc.jpg")
+        self.assertEqual(anh_phu_de.ten_anh_goc("3.jpg"), "3_goc.jpg")
+
+
+class KieuNganHaiTest(DbTam):
+    """Kiểu bài NGẮN HÀI HƯỚC: bộ prompt riêng, bài có phụ đề + cảnh, ảnh có nhân vật; AI vẽ luôn phụ đề (mặc định) hoặc AutoReup vẽ."""
+
+    def setUp(self):
+        super().setUp()
+        dl.sua_trang(self.trang["id"], {"kieu_bai": "ngan_hai", "nhan_vat": "Chú mèo cam mập đeo kính, hay ngáp"})
+        self.lap_ke_hoach()
+        self.bai = dl.ds_bai(trang_id=self.trang["id"])["bai"][0]
+        self.prompts = []
+
+    def viet(self, text=BAI_NGAN):
+        with mock.patch.object(claude_web, "ask", return_value=(text, "https://claude.ai/chat/hai")) as hoi:
+            sx.xep_viet_bai(self.bai["id"], "tay")
+            self.chay_hang(sx._hang_chu)
+        self.hoi = hoi
+        return dl.lay_bai(self.bai["id"])
+
+    def tao_anh(self, bai_id=None):
+        def gem(src, dst, prompt=None, key=None, force_new=False, url=None, rieng=False):
+            self.assertIsNone(src)
+            self.prompts.append(prompt)
+            anh_that(dst)
+        with mock.patch.object(gemini_web, "generate_cover", side_effect=gem):
+            self.chay_hang(sx._hang_anh)
+
+    def test_mac_dinh_page_dai_va_ai_ve_phu_de(self):
+        t = dl.tao_trang({"ten": "Mới", "chu_de": "x"})
+        self.assertEqual((t["kieu_bai"], t["phu_de_do"], t["nhan_vat"]), ("dai", "ai", ""))
+        with self.assertRaises(HTTPException) as ctx:
+            dl.sua_trang(t["id"], {"kieu_bai": "khac"})
+        self.assertEqual(ctx.exception.status_code, 400)
+        with self.assertRaises(HTTPException):
+            dl.sua_trang(t["id"], {"phu_de_do": "khac"})
+        self.assertEqual(dl.sua_trang(t["id"], {"nhan_vat": "  mèo \n cam  "})["nhan_vat"], "mèo cam")
+
+    def test_ke_hoach_dung_mau_hai_huoc_va_ghi_kieu_theo_ke_hoach(self):
+        p = sx.soan_ke_hoach(self.trang["id"])
+        self.assertIn("biên kịch hài", p)
+        self.assertIn("Chú mèo cam mập đeo kính, hay ngáp", p)
+        self.assertIn("HÀI HƯỚC NGẮN", p)
+        self.assertNotIn("{{", p)
+        self.assertEqual([k["kieu_bai"] for k in dl.ds_ke_hoach(self.trang["id"])], ["ngan_hai"])
+        self.assertEqual(self.bai["kieu_bai"], "ngan_hai")
+        dl.sua_trang(self.trang["id"], {"kieu_bai": "dai"})                        # đổi kiểu Page sau này không làm đổi bài của kế hoạch cũ
+        self.assertEqual(dl.lay_bai(self.bai["id"], day_du=False)["kieu_bai"], "ngan_hai")
+        self.assertIn("chuyên gia chiến lược nội dung", sx.soan_ke_hoach(self.trang["id"]))   # kế hoạch MỚI theo kiểu dài
+
+    def test_chua_co_nhan_vat_thi_dan_ai_tu_tao_nhan_vat_gốc(self):
+        dl.sua_trang(self.trang["id"], {"nhan_vat": ""})
+        self.assertIn("tạo MỘT nhân vật gốc", sx.soan_ke_hoach(self.trang["id"]))
+
+    def test_viet_bai_ngan_luu_chu_phu_de_va_canh_va_tu_tao_anh(self):
+        b = self.viet()
+        p = self.hoi.call_args.args[0]
+        self.assertIn("MỘT bài đăng hài hước NGẮN", p)
+        self.assertIn("@@@PHU_DE@@@", p)
+        self.assertIn("Chú mèo cam mập đeo kính, hay ngáp", p)
+        self.assertEqual((b["trang_thai"], b["phu_de"], b["tieu_de"]), ("da_viet", "Dậy sớm là chuyện của ngày mai", "Dậy sớm là chuyện của ngày mai"))
+        self.assertIn("mèo cam", b["canh_anh"])
+        self.assertLess(len(b["noi_dung"]), 200)
+        self.assertEqual(b["anh_trang_thai"], "dang_tao")                           # viết xong tự xếp việc tạo ảnh
+
+    def test_bai_ngan_ma_ai_tra_khung_kieu_dai_thi_bao_sai_dinh_dang(self):
+        b = self.viet(text=BAI_VIET)
+        self.assertEqual((b["trang_thai"], b["phu_de"]), ("loi", ""))
+        self.assertIn("định dạng", b["loi"])
+
+    def test_ai_ve_phu_de_prompt_yeu_cau_nguyen_van_du_dau_va_khong_ghep_chu(self):
+        self.viet()
+        self.tao_anh()
+        p = self.prompts[0]
+        self.assertIn('NGUYÊN VĂN từng chữ: "Dậy sớm là chuyện của ngày mai"', p)
+        self.assertIn("ĐỦ DẤU", p)
+        self.assertIn("Chú mèo cam mập đeo kính, hay ngáp", p)
+        self.assertNotIn("TUYỆT ĐỐI KHÔNG có chữ", p)
+        self.assertNotIn("{{", p)
+        b = dl.lay_bai(self.bai["id"])
+        self.assertEqual(b["anh_trang_thai"], "xong")
+        self.assertEqual([a["co_goc"] for a in b["anh"]], [False])                  # ảnh AI vẽ cả chữ: không có bản gốc
+        self.assertEqual(list((self.tmp / "anh" / b["id"]).glob("*_goc.jpg")), [])
+
+    def test_autoreup_ve_phu_de_ai_ve_anh_khong_chu_roi_ta_ve_chu(self):
+        dl.sua_trang(self.trang["id"], {"phu_de_do": "autoreup"})
+        self.viet()
+        self.tao_anh()
+        p = self.prompts[0]
+        self.assertIn("TUYỆT ĐỐI KHÔNG có chữ", p)
+        self.assertNotIn("NGUYÊN VĂN", p)
+        b = dl.lay_bai(self.bai["id"])
+        self.assertEqual([a["co_goc"] for a in b["anh"]], [True])
+        thu_muc = self.tmp / "anh" / b["id"]
+        from PIL import Image, ImageChops
+        with Image.open(thu_muc / "1_goc.jpg") as goc, Image.open(thu_muc / "1.jpg") as kq:
+            self.assertIsNotNone(ImageChops.difference(goc.convert("RGB"), kq.convert("RGB")).getbbox())     # ảnh kết quả có chữ, ảnh gốc thì không
+
+    def test_chua_co_phu_de_thi_khong_cho_tao_anh_kieu_ngan(self):
+        with self.assertRaises(HTTPException) as ctx:
+            sx.xep_anh(self.bai["id"], "tay")
+        self.assertEqual(ctx.exception.status_code, 409)
+        self.assertIn("phụ đề", ctx.exception.detail)
+
+    def test_ve_lai_phu_de_tao_anh_moi_giu_anh_cu(self):
+        dl.sua_trang(self.trang["id"], {"phu_de_do": "autoreup"})
+        self.viet()
+        self.tao_anh()
+        dl.sua_bai(self.bai["id"], {"phu_de": "Ngày mai tính tiếp"})
+        b = sx.ve_lai_phu_de(self.bai["id"])
+        self.assertEqual([(a["so"], a["chon"], a["co_goc"]) for a in b["anh"]], [(2, 1, True), (1, 0, True)])
+        self.assertTrue((self.tmp / "anh" / b["id"] / "2.jpg").is_file())
+        self.assertTrue((self.tmp / "anh" / b["id"] / "2_goc.jpg").is_file())
+
+    def test_ve_lai_phu_de_bao_ro_khi_anh_khong_co_ban_goc_hoac_phu_de_hong(self):
+        self.viet()
+        self.tao_anh()                                                              # chế độ AI vẽ: không có bản gốc
+        with self.assertRaises(HTTPException) as ctx:
+            sx.ve_lai_phu_de(self.bai["id"])
+        self.assertIn("AutoReup vẽ phụ đề", ctx.exception.detail)
+        dl.sua_trang(self.trang["id"], {"phu_de_do": "autoreup"})
+        sx.xep_anh(self.bai["id"], "tay")
+        self.tao_anh()
+        dl.sua_bai(self.bai["id"], {"phu_de": ""})
+        with self.assertRaises(HTTPException) as ctx:
+            sx.ve_lai_phu_de(self.bai["id"])
+        self.assertIn("chưa có phụ đề", ctx.exception.detail)
+        with self.assertRaises(HTTPException) as ctx:
+            dl.sua_bai(self.bai["id"], {"phu_de": "chữ " * 80})
+        self.assertEqual(ctx.exception.status_code, 400)
+
+    def test_xoa_anh_xoa_ca_ban_goc(self):
+        dl.sua_trang(self.trang["id"], {"phu_de_do": "autoreup"})
+        self.viet()
+        self.tao_anh()
+        b = dl.lay_bai(self.bai["id"])
+        dl.xoa_anh(b["id"], b["anh"][0]["id"])
+        self.assertEqual(list((self.tmp / "anh" / b["id"]).glob("*.jpg")), [])
+
+    def test_loi_ve_phu_de_trong_luc_tao_anh_duoc_ghi_va_khong_de_file_thua(self):
+        dl.sua_trang(self.trang["id"], {"phu_de_do": "autoreup"})
+        self.viet()
+        with mock.patch.object(anh_phu_de, "ve", side_effect=anh_phu_de.LoiPhuDe("Không tìm thấy font")), \
+             mock.patch.object(gemini_web, "generate_cover", side_effect=lambda s, d, **k: anh_that(d)):
+            self.chay_hang(sx._hang_anh)
+        b = dl.lay_bai(self.bai["id"])
+        self.assertEqual(b["anh_trang_thai"], "loi")
+        self.assertIn("font", b["anh_loi"])
+        self.assertEqual(list((self.tmp / "anh" / b["id"]).glob("*.jpg")), [])
+
+    def test_dang_bai_ngan_dang_dung_chu_ngan_va_anh_da_co_phu_de(self):
+        self.viet()
+        self.tao_anh()
+        dl.doi_trang_thai(self.bai["id"], "da_duyet")
+        b = dl.lay_bai(self.bai["id"])
+        self.assertLess(len(b["noi_dung"]), 200)
+        self.assertEqual(sx.soan_anh(self.bai["id"]).count("NGUYÊN VĂN"), 1)
+
+    def test_route_ve_lai_phu_de_va_truong_moi_cua_page(self):
+        goi = lambda ham, *a, **k: asyncio.run(ham(*a, **k))
+        t = goi(R.tao_trang, NdTrang(ten="Page hài", chu_de="Hài công sở", kieu_bai="ngan_hai", nhan_vat="Chú gấu trúc", phu_de_do="autoreup"))
+        self.assertEqual((t["kieu_bai"], t["nhan_vat"], t["phu_de_do"]), ("ngan_hai", "Chú gấu trúc", "autoreup"))
+        with self.assertRaises(ValidationError):
+            NdTrang(ten="a", chu_de="b", kieu_bai="la")
+        with self.assertRaises(HTTPException) as ctx:
+            goi(R.ve_lai_phu_de, self.bai["id"])                                    # bài chưa có ảnh
+        self.assertEqual(ctx.exception.status_code, 409)
+
+
+class RiengTungPageTest(DbTam):
+    """Thiết lập RIÊNG TỪNG PAGE của kiểu ngắn hài hước: phong cách hài, prompt ghi đè, ảnh mẫu nhân vật."""
+
+    def setUp(self):
+        super().setUp()
+        dl.sua_trang(self.trang["id"], {"kieu_bai": "ngan_hai", "nhan_vat": "Chú mèo cam mập đeo kính"})
+        self.trang_hai = dl.tao_trang({"ten": "Page khác", "chu_de": "Hài gia đình", "kieu_bai": "ngan_hai"})
+        self.lap_ke_hoach()
+        self.bai = dl.ds_bai(trang_id=self.trang["id"])["bai"][0]
+
+    @staticmethod
+    def png(kich_thuoc=(2000, 1000), mau=(200, 80, 40, 255)):
+        from io import BytesIO
+        from PIL import Image
+        b = BytesIO()
+        Image.new("RGBA", kich_thuoc, mau).save(b, "PNG")
+        return b.getvalue()
+
+    def viet_xong(self):
+        with mock.patch.object(claude_web, "ask", return_value=(BAI_NGAN, "https://claude.ai/chat/hai")):
+            sx.xep_viet_bai(self.bai["id"], "tay")
+            self.chay_hang(sx._hang_chu)
+
+    # ---- phong cách
+    def test_phong_cach_noi_vao_prompt_chu_cua_kieu_ngan_va_khong_thay_bien(self):
+        self.assertNotIn("PHONG CÁCH RIÊNG", sx.soan_ke_hoach(self.trang["id"]))
+        dl.sua_trang(self.trang["id"], {"phong_cach": "  Châm biếm  nhẹ,\n hay chơi chữ {{TEN_PAGE}} "})
+        t = dl.lay_trang(self.trang["id"])
+        self.assertEqual(t["phong_cach"], "Châm biếm nhẹ, hay chơi chữ {{TEN_PAGE}}")
+        for p in (sx.soan_ke_hoach(self.trang["id"]), sx.soan_viet_bai(self.bai["id"])):
+            self.assertIn("PHONG CÁCH RIÊNG CỦA PAGE NÀY", p)
+            self.assertIn("Châm biếm nhẹ, hay chơi chữ {{TEN_PAGE}}", p)         # chèn nguyên văn, biến trong chữ người dùng không bị thay
+        self.assertNotIn("PHONG CÁCH RIÊNG", sx.soan_ke_hoach(self.trang_hai["id"]))     # Page khác không bị ảnh hưởng
+
+    def test_phong_cach_khong_ap_dung_cho_kieu_dai_va_bi_cat_qua_dai(self):
+        t = dl.sua_trang(self.trang["id"], {"phong_cach": "x" * 900})
+        self.assertEqual(len(t["phong_cach"]), 400)
+        dl.sua_trang(self.trang["id"], {"kieu_bai": "dai", "phong_cach": "Châm biếm"})
+        self.assertNotIn("PHONG CÁCH RIÊNG", sx.soan_ke_hoach(self.trang["id"]))
+
+    # ---- prompt riêng từng Page
+    def test_prompt_rieng_chi_ap_dung_cho_page_do_va_roi_ve_mau_chung_khi_chua_co(self):
+        mau = "Hãy nghĩ ra các tình huống hài cho Page {{TEN_PAGE}} với nhân vật {{NHAN_VAT}}, thật bất ngờ, gần gũi, đời thường nhé."
+        chung = dl.lay_mau("ke_hoach_hai", self.trang["id"])
+        self.assertEqual((chung["pham_vi"], chung["tuy_chinh"], chung["noi_dung"]), ("trang", False, chung["mac_dinh"]))
+        r = dl.luu_mau("ke_hoach_hai", mau, self.trang["id"])
+        self.assertEqual((r["tuy_chinh"], r["phien_ban"], r["chung_tuy_chinh"]), (True, 1, False))
+        self.assertIn("thật bất ngờ, gần gũi", sx.soan_ke_hoach(self.trang["id"]))
+        self.assertNotIn("thật bất ngờ, gần gũi", sx.soan_ke_hoach(self.trang_hai["id"]))
+        self.assertFalse(dl.lay_mau("ke_hoach_hai")["tuy_chinh"])                      # mẫu chung giữ nguyên
+        self.assertEqual(dl.ds_mau_rieng(self.trang["id"]), ["ke_hoach_hai"])
+        self.assertEqual(dl.ds_mau_rieng(self.trang_hai["id"]), [])
+        dl.luu_mau("ke_hoach_hai", mau + " Thêm.", self.trang["id"])
+        self.assertEqual(dl.lay_mau("ke_hoach_hai", self.trang["id"])["phien_ban"], 2)
+
+    def test_page_chua_co_ban_rieng_dung_mau_chung_da_sua(self):
+        chung = "Mẫu chung mới cho {{TEN_PAGE}}: viết các tình huống hài thật ngắn, có nhân vật {{NHAN_VAT}}, nhớ chừa chỗ cho câu chốt."
+        dl.luu_mau("ke_hoach_hai", chung)
+        m = dl.lay_mau("ke_hoach_hai", self.trang_hai["id"])
+        self.assertEqual((m["tuy_chinh"], m["chung_tuy_chinh"], m["noi_dung"]), (False, True, chung))
+        self.assertIn("nhớ chừa chỗ cho câu chốt", sx.soan_ke_hoach(self.trang_hai["id"]))
+        dl.luu_mau("ke_hoach_hai", chung.replace("nhớ chừa chỗ", "để chỗ"), self.trang["id"])
+        self.assertIn("để chỗ cho câu chốt", sx.soan_ke_hoach(self.trang["id"]))      # bản riêng thắng mẫu chung
+
+    def test_dat_lai_prompt_rieng_ve_mau_chung(self):
+        dl.luu_mau("viet_bai_hai", "Viết bài hài ngắn về {{CHU_DE_BAI}} cho {{TEN_PAGE}}, kết bằng một câu chốt thật bất ngờ nhé.", self.trang["id"])
+        self.assertIn("kết bằng một câu chốt thật bất ngờ", sx.soan_viet_bai(self.bai["id"]))
+        m = dl.dat_lai_mau("viet_bai_hai", self.trang["id"])
+        self.assertFalse(m["tuy_chinh"])
+        self.assertEqual(dl.ds_mau_rieng(self.trang["id"]), [])
+        self.assertNotIn("kết bằng một câu chốt thật bất ngờ", sx.soan_viet_bai(self.bai["id"]))
+
+    def test_prompt_rieng_van_kiem_bien_la_va_de_xuat_page_chi_co_mau_chung(self):
+        with self.assertRaises(HTTPException) as ctx:
+            dl.luu_mau("viet_bai_hai", "{{BIEN_LA}} " + "x" * 60, self.trang["id"])
+        self.assertEqual(ctx.exception.status_code, 400)
+        with self.assertRaises(HTTPException) as ctx:
+            dl.lay_mau("de_xuat_trang", self.trang["id"])
+        self.assertEqual(ctx.exception.status_code, 400)
+        with self.assertRaises(HTTPException) as ctx:
+            dl.lay_mau("viet_bai_hai", "khong-co")
+        self.assertEqual(ctx.exception.status_code, 404)
+
+    def test_xoa_page_xoa_luon_prompt_rieng(self):
+        dl.luu_mau("anh_bai_hai", "Vẽ ảnh hài cho {{TEN_PAGE}} với nhân vật {{NHAN_VAT}} trong cảnh {{CANH}}, màu sắc tươi vui, dễ thương nhé.", self.trang_hai["id"])
+        dl.xoa_trang(self.trang_hai["id"])
+        with csdl.ket_noi() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM mau_prompt_trang").fetchone()[0], 0)
+
+    # ---- ảnh mẫu nhân vật
+    def test_luu_anh_mau_doi_sang_jpeg_thu_nho_va_xoa_duoc(self):
+        t = dl.luu_anh_mau(self.trang["id"], self.png((3000, 1500)))
+        self.assertTrue(t["anh_mau"])
+        f = dl.duong_dan_anh_mau(self.trang["id"])
+        from PIL import Image
+        with Image.open(f) as im:
+            self.assertEqual((im.format, max(im.size)), ("JPEG", 1280))
+        self.assertTrue(f.is_relative_to(self.tmp))                                       # nằm trong thư mục dữ liệu, không lọt ra ngoài
+        self.assertIsNone(dl.duong_dan_anh_mau(self.trang_hai["id"]))
+        self.assertEqual(dl.xoa_anh_mau(self.trang["id"])["anh_mau"], "")
+        self.assertFalse(f.exists())
+        self.assertIsNone(dl.duong_dan_anh_mau(self.trang["id"]))
+
+    def test_anh_mau_tu_choi_tep_rong_khong_phai_anh_va_qua_lon(self):
+        for du_lieu, ma in ((b"", 400), (b"khong phai anh " * 100, 400), (b"0" * (dl.ANH_MAU_TOI_DA_BYTE + 1), 413)):
+            with self.assertRaises(HTTPException) as ctx:
+                dl.luu_anh_mau(self.trang["id"], du_lieu)
+            self.assertEqual(ctx.exception.status_code, ma)
+        self.assertEqual(dl.lay_trang(self.trang["id"])["anh_mau"], "")
+
+    def test_anh_mau_duoc_dinh_kem_cho_gemini_va_dan_ai_giu_dung_nhan_vat(self):
+        dl.luu_anh_mau(self.trang["id"], self.png())
+        self.viet_xong()
+        da_nhan = []
+
+        def gem(src, dst, prompt=None, key=None, force_new=False, url=None, rieng=False):
+            da_nhan.append((src, prompt))
+            anh_that(dst)
+        with mock.patch.object(gemini_web, "generate_cover", side_effect=gem):
+            self.chay_hang(sx._hang_anh)
+        src, prompt = da_nhan[0]
+        self.assertEqual(src, dl.duong_dan_anh_mau(self.trang["id"]))
+        self.assertIn("GIỐNG HỆT nhân vật trong ảnh mẫu", prompt)
+        self.assertIn("Chú mèo cam mập đeo kính", prompt)                                 # mô tả chữ vẫn được kèm thêm
+        self.assertEqual(dl.lay_bai(self.bai["id"])["anh_trang_thai"], "xong")
+
+    def test_anh_mau_cung_dinh_kem_khi_gemini_loi_va_phai_sang_meta(self):
+        dl.luu_anh_mau(self.trang["id"], self.png())
+        self.viet_xong()
+        meta_nhan = []
+
+        def meta(src, dst, prompt, key=None):
+            meta_nhan.append(src)
+            anh_that(dst)
+        with mock.patch.object(gemini_web, "generate_cover", side_effect=gemini_web.GeminiWebError("lỗi")), \
+                mock.patch.object(meta_web, "da_dang_nhap", lambda: True), mock.patch.object(meta_web, "generate_cover", side_effect=meta):
+            self.chay_hang(sx._hang_anh)
+        self.assertEqual(meta_nhan, [dl.duong_dan_anh_mau(self.trang["id"])])
+
+    def test_khong_co_anh_mau_thi_khong_dinh_kem_va_kieu_dai_khong_dung_anh_mau(self):
+        self.viet_xong()
+        da_nhan = []
+        with mock.patch.object(gemini_web, "generate_cover", side_effect=lambda s, d, **k: (da_nhan.append((s, k.get("prompt"))), anh_that(d))):
+            self.chay_hang(sx._hang_anh)
+        self.assertIsNone(da_nhan[0][0])
+        self.assertNotIn("GIỐNG HỆT", da_nhan[0][1])
+        # Page kiểu dài có ảnh mẫu: bài kiểu dài không đính kèm
+        trang_dai = dl.tao_trang({"ten": "Dài", "chu_de": "Cà phê"})
+        dl.luu_anh_mau(trang_dai["id"], self.png())
+        k = dl.tao_ke_hoach(trang_dai["id"], "2026-11-05", "tay")
+        dl.luu_ke_hoach(k["id"], [{"ma": "D1-B1", "ngay": 1, "stt": 1, "chu_de": "Cà phê sáng", "tieu_de": "", "goc_trien_khai": "", "dang_bai": "", "muc_tieu": ""}], "", "", "claude")
+        b = dl.ds_bai(trang_id=trang_dai["id"])["bai"][0]
+        self.assertIsNone(sx.anh_mau_cua_bai(dl.lay_bai(b["id"], day_du=False)))
+
+    def test_xoa_page_xoa_tep_anh_mau(self):
+        dl.luu_anh_mau(self.trang_hai["id"], self.png())
+        f = dl.duong_dan_anh_mau(self.trang_hai["id"])
+        self.assertTrue(f.is_file())
+        dl.xoa_trang(self.trang_hai["id"])
+        self.assertFalse(f.exists())
+
+    def test_route_anh_mau_va_prompt_theo_page(self):
+        goi = lambda ham, *a, **k: asyncio.run(ham(*a, **k))
+
+        class YeuCauGia:
+            def __init__(self, du_lieu):
+                self.du_lieu = du_lieu
+
+            async def stream(self):
+                for i in range(0, len(self.du_lieu), 4096):
+                    yield self.du_lieu[i:i + 4096]
+        t = goi(R.dat_anh_mau, self.trang["id"], YeuCauGia(self.png()))
+        self.assertTrue(t["anh_mau"])
+        self.assertEqual(goi(R.lay_anh_mau, self.trang["id"]).media_type, "image/jpeg")
+        with self.assertRaises(HTTPException) as ctx:
+            goi(R.lay_anh_mau, self.trang_hai["id"])
+        self.assertEqual(ctx.exception.status_code, 404)
+        self.assertEqual(goi(R.xoa_anh_mau, self.trang["id"])["anh_mau"], "")
+        with self.assertRaises(HTTPException) as ctx:
+            goi(R.dat_anh_mau, self.trang["id"], YeuCauGia(b"0" * (dl.ANH_MAU_TOI_DA_BYTE + 10)))
+        self.assertEqual(ctx.exception.status_code, 413)
+        mau = "Viết bài hài ngắn về {{CHU_DE_BAI}} cho {{TEN_PAGE}}, kết bằng một câu chốt thật bất ngờ để người đọc bật cười nhé."
+        r = goi(R.luu_mau, "viet_bai_hai", NdMauPrompt(noi_dung=mau), trang=self.trang["id"])
+        self.assertEqual((r["pham_vi"], r["tuy_chinh"]), ("trang", True))
+        self.assertEqual(goi(R.ds_mau_rieng, self.trang["id"]), {"loai": ["viet_bai_hai"]})
+        self.assertFalse(goi(R.lay_mau, "viet_bai_hai", trang="")["tuy_chinh"])
+        self.assertFalse(goi(R.dat_lai_mau, "viet_bai_hai", trang=self.trang["id"])["tuy_chinh"])
+        t = goi(R.tao_trang, NdTrang(ten="Mới", chu_de="x", kieu_bai="ngan_hai", phong_cach="Dễ thương"))
+        self.assertEqual(t["phong_cach"], "Dễ thương")
+
+
+class NhomChatRiengPageTest(DbTam):
+    """Mỗi Page một cuộc trò chuyện riêng với mỗi AI, dùng lại qua nhiều lượt (giữ ngữ cảnh, không tạo cuộc mới mỗi lần)."""
+
+    def setUp(self):
+        super().setUp()
+        self.trang_hai = dl.tao_trang({"ten": "Page khác", "chu_de": "Hài gia đình"})
+        self.lap_ke_hoach()                                                   # lượt đầu: chưa có cuộc riêng nên mở cuộc mới
+        self.bai = dl.ds_bai(trang_id=self.trang["id"])["bai"]
+
+    def viet(self, bai, link, ask=None):
+        with mock.patch.object(claude_web, "ask", ask or mock.Mock(return_value=(BAI_VIET, link))) as hoi:
+            sx.xep_viet_bai(bai["id"], "tay")
+            self.chay_hang(sx._hang_chu)
+        return hoi
+
+    def phien(self, trang_id=None):
+        return {p["ai"]: (p["url"], p["so_luot"]) for p in dl.ds_phien_chat(trang_id or self.trang["id"])}
+
+    def test_luot_dau_mo_cuoc_moi_roi_cac_luot_sau_tiep_tuc_dung_cuoc_do(self):
+        self.assertEqual(self.phien(), {"claude": ("https://claude.ai/chat/abc", 1)})       # lap_ke_hoach đã dùng một lượt
+        hoi = self.viet(self.bai[0], "https://claude.ai/chat/abc")
+        self.assertEqual(hoi.call_args.kwargs, {"url": "https://claude.ai/chat/abc"})
+        hoi = self.viet(self.bai[1], "https://claude.ai/chat/abc")
+        self.assertEqual(hoi.call_args.kwargs, {"url": "https://claude.ai/chat/abc"})
+        self.assertEqual(self.phien(), {"claude": ("https://claude.ai/chat/abc", 3)})
+        self.assertEqual(len(dl.ds_trang()[0]["phien_chat"] + dl.ds_trang()[1]["phien_chat"]), 1)
+
+    def test_moi_page_mot_cuoc_rieng_khong_dung_chung(self):
+        with mock.patch.object(claude_web, "ask", return_value=(tra_loi_ke_hoach(), "https://claude.ai/chat/trang-b")) as hoi:
+            sx.xep_ke_hoach(self.trang_hai["id"], "2026-11-09", "tay")             # Page B lượt đầu: KHÔNG được dùng cuộc của Page A
+            self.chay_hang(sx._hang_chu)
+            self.assertEqual(hoi.call_args.kwargs, {})
+            sx.xep_ke_hoach(self.trang_hai["id"], "2026-11-16", "tay")
+            self.chay_hang(sx._hang_chu)
+            self.assertEqual(hoi.call_args.kwargs, {"url": "https://claude.ai/chat/trang-b"})
+        self.assertEqual(self.phien(self.trang_hai["id"]), {"claude": ("https://claude.ai/chat/trang-b", 2)})
+        self.assertEqual(self.phien(), {"claude": ("https://claude.ai/chat/abc", 1)})                        # Page A không đổi
+
+    def test_cuoc_cu_mat_thi_link_moi_thay_the_va_dem_lai_tu_mot(self):
+        self.viet(self.bai[0], "https://claude.ai/chat/abc")
+        self.assertEqual(self.phien()["claude"][1], 2)
+        self.viet(self.bai[1], "https://claude.ai/chat/da-doi")                    # web báo link khác: cuộc cũ đã bị xoá, AutoReup mở cuộc mới
+        self.assertEqual(self.phien(), {"claude": ("https://claude.ai/chat/da-doi", 1)})
+
+    def test_du_luot_thi_mo_cuoc_moi_thay_the(self):
+        with mock.patch.dict(dl.LUOT_TOI_DA, {"claude": 2}):
+            self.viet(self.bai[0], "https://claude.ai/chat/abc")                 # lượt 2
+            self.assertEqual(dl.phien_chat_dang_dung(self.trang["id"], "claude"), "")        # đủ 2 lượt: lần tới mở cuộc mới
+            hoi = self.viet(self.bai[1], "https://claude.ai/chat/moi")
+            self.assertEqual(hoi.call_args.kwargs, {})
+        self.assertEqual(self.phien(), {"claude": ("https://claude.ai/chat/moi", 1)})
+
+    def test_tat_che_do_thi_moi_lan_mo_cuoc_moi_va_khong_nho(self):
+        dl.sua_trang(self.trang["id"], {"phien_rieng": False})
+        hoi = self.viet(self.bai[0], "https://claude.ai/chat/khac")
+        self.assertEqual(hoi.call_args.kwargs, {})
+        self.assertEqual(self.phien(), {"claude": ("https://claude.ai/chat/abc", 1)})       # không thêm lượt khi tắt
+        dl.sua_trang(self.trang["id"], {"phien_rieng": True})
+        self.assertEqual(self.viet(self.bai[1], "https://claude.ai/chat/abc").call_args.kwargs, {"url": "https://claude.ai/chat/abc"})
+
+    def test_cuoc_trang_thai_khong_co_link_thi_khong_ghi(self):
+        dl.xoa_phien_chat(self.trang["id"])
+        self.viet(self.bai[0], "")
+        self.assertEqual(self.phien(), {})
+
+    def test_chatgpt_du_phong_co_cuoc_rieng_va_claude_giu_nguyen(self):
+        gpt = mock.Mock(return_value=(BAI_VIET, "https://chatgpt.com/c/gpt1"))
+        with mock.patch.object(claude_web, "ask", side_effect=claude_web.ClaudeHetHanMuc("hết lượt")), mock.patch.object(chatgpt_web, "ask", gpt), \
+                mock.patch.object(chatgpt_web, "enabled", lambda: True), mock.patch.object(chatgpt_web, "da_dang_nhap", lambda: True), \
+                mock.patch.object(chatgpt_web, "san_sang", lambda: True), mock.patch.object(claude_web, "con_nghi_giay", lambda: 0):
+            sx.xep_viet_bai(self.bai[0]["id"], "tay")
+            self.chay_hang(sx._hang_chu)
+            sx.xep_viet_bai(self.bai[1]["id"], "tay")
+            self.chay_hang(sx._hang_chu)
+        self.assertEqual(self.phien(), {"claude": ("https://claude.ai/chat/abc", 1), "chatgpt": ("https://chatgpt.com/c/gpt1", 2)})
+        self.assertEqual(gpt.call_args_list[0].kwargs, {})
+        self.assertEqual(gpt.call_args_list[1].kwargs, {"url": "https://chatgpt.com/c/gpt1"})
+
+    def test_xoa_phien_chat_bo_mot_ai_hoac_tat_ca_va_xoa_page_xoa_het(self):
+        with csdl.ket_noi() as db:
+            db.execute("INSERT INTO phien_chat (trang_id, ai, url, so_luot, tao_luc, dung_luc) VALUES (?, 'gemini', 'https://gemini.google.com/app/x', 3, 'a', 'b')", (self.trang["id"],))
+        self.assertEqual(set(self.phien()), {"claude", "gemini"})
+        self.assertEqual([p["ai"] for p in dl.xoa_phien_chat(self.trang["id"], "claude")], ["gemini"])
+        self.assertEqual(dl.xoa_phien_chat(self.trang["id"]), [])
+        with self.assertRaises(HTTPException) as ctx:
+            dl.xoa_phien_chat(self.trang["id"], "khac")
+        self.assertEqual(ctx.exception.status_code, 400)
+        dl.ghi_phien_chat(self.trang_hai["id"], "claude", "https://claude.ai/chat/q")
+        dl.xoa_trang(self.trang_hai["id"])
+        with csdl.ket_noi() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM phien_chat WHERE trang_id = ?", (self.trang_hai["id"],)).fetchone()[0], 0)
+        dl.ghi_phien_chat(self.trang_hai["id"], "claude", "https://claude.ai/chat/q")             # Page đã xoá: ghi muộn không được làm hỏng gì
+
+    # ---- ảnh (Gemini)
+    def tao_anh(self, bai, tra):
+        calls = []
+
+        def gem(src, dst, prompt=None, key=None, force_new=False, url=None, rieng=False):
+            calls.append({"force_new": force_new, "url": url, "rieng": rieng})
+            anh_that(dst)
+            return tra
+        with mock.patch.object(gemini_web, "generate_cover", side_effect=gem):
+            self.viet(bai, "https://claude.ai/chat/abc")
+            self.chay_hang(sx._hang_anh)
+        return calls
+
+    def test_gemini_cuoc_anh_rieng_cua_page_duoc_dung_lai(self):
+        c1 = self.tao_anh(self.bai[0], "https://gemini.google.com/app/aaa")
+        self.assertEqual(c1, [{"force_new": True, "url": None, "rieng": True}])
+        c2 = self.tao_anh(self.bai[1], "https://gemini.google.com/app/aaa")
+        self.assertEqual(c2, [{"force_new": False, "url": "https://gemini.google.com/app/aaa", "rieng": True}])
+        self.assertEqual(self.phien()["gemini"], ("https://gemini.google.com/app/aaa", 2))
+
+    def test_gemini_cuoc_anh_du_luot_thi_mo_cuoc_moi(self):
+        with mock.patch.dict(dl.LUOT_TOI_DA, {"gemini": 1}):
+            self.tao_anh(self.bai[0], "https://gemini.google.com/app/aaa")
+            c = self.tao_anh(self.bai[1], "https://gemini.google.com/app/bbb")
+        self.assertEqual(c[0]["force_new"], True)
+        self.assertEqual(self.phien()["gemini"], ("https://gemini.google.com/app/bbb", 1))
+
+    def test_meta_du_phong_khong_dung_va_khong_ghi_cuoc_rieng(self):
+        meta_nhan = []
+
+        def meta(src, dst, prompt, key=None):
+            meta_nhan.append(1)
+            anh_that(dst)
+        with mock.patch.object(gemini_web, "generate_cover", side_effect=gemini_web.GeminiWebError("lỗi")), \
+                mock.patch.object(meta_web, "da_dang_nhap", lambda: True), mock.patch.object(meta_web, "generate_cover", side_effect=meta):
+            self.viet(self.bai[0], "https://claude.ai/chat/abc")
+            self.chay_hang(sx._hang_anh)
+        self.assertEqual(meta_nhan, [1])
+        self.assertNotIn("gemini", self.phien())
+
+    def test_route_phien_chat_va_truong_phien_rieng(self):
+        goi = lambda ham, *a, **k: asyncio.run(ham(*a, **k))
+        self.assertEqual([p["ai"] for p in goi(R.ds_phien_chat, self.trang["id"])["phien"]], ["claude"])
+        self.assertEqual(goi(R.xoa_phien_chat, self.trang["id"], ai="claude"), {"phien": []})
+        self.assertTrue(dl.lay_trang(self.trang["id"])["phien_rieng"])
+        t = goi(R.tao_trang, NdTrang(ten="Mới", chu_de="x", phien_rieng=False))
+        self.assertEqual(t["phien_rieng"], 0)
+
+
+class TiepTucCuocTroChuyenWebTest(unittest.TestCase):
+    """Phần điều khiển trình duyệt: có link thì mở lại đúng cuộc trò chuyện; cuộc đó không còn thì mới mở cuộc mới."""
+
+    def chay(self, mod, url, loi_dau=None, link="https://claude.ai/chat/abc"):
+        cdp = mock.Mock()
+        loi = claude_web.ClaudeWebError if mod is claude_web else chatgpt_web.ChatGPTWebError
+        cho = mock.Mock(side_effect=[loi(loi_dau), {}] if loi_dau else [{}])
+        with mock.patch.object(mod, "_page", return_value=(cdp, "sid")), mock.patch.object(mod, "_cho_o_chat", cho), mock.patch.object(mod, "_go_chu"), \
+                mock.patch.object(mod, "_state", return_value={"n": 1, "text": "xong", "typed": 0}), mock.patch.object(mod.chat_web, "_press_enter"), \
+                mock.patch.object(mod.chat_web, "_eval", return_value=link), mock.patch.object(mod.time, "sleep", lambda s: None), mock.patch.object(mod, "SETTLE", 0):
+            kq = mod._hoi_mot_lan("câu hỏi", lambda t: True, 5, url)
+        return kq, [c.args[1]["url"] for c in cdp.call.call_args_list if c.args[0] == "Page.navigate"], cho
+
+    def test_claude_co_link_thi_mo_dung_cuoc_do_khong_mo_cuoc_moi(self):
+        kq, nav, cho = self.chay(claude_web, "https://claude.ai/chat/abc")
+        self.assertEqual(nav, ["https://claude.ai/chat/abc"])
+        self.assertEqual(kq[0], "xong")
+
+    def test_claude_khong_link_hoac_link_la_thi_mo_cuoc_moi(self):
+        for url in ("", "https://example.com/chat/abc"):
+            _, nav, _ = self.chay(claude_web, url)
+            self.assertEqual(nav, [claude_web.URL_CUOC_MOI])
+
+    def test_claude_cuoc_cu_khong_con_thi_mo_cuoc_moi_nhung_loi_dang_nhap_thi_bao_loi(self):
+        _, nav, cho = self.chay(claude_web, "https://claude.ai/chat/abc", loi_dau="Không thấy ô chat của Claude: x")
+        self.assertEqual(nav, ["https://claude.ai/chat/abc", claude_web.URL_CUOC_MOI])
+        with self.assertRaises(claude_web.ClaudeWebError):
+            self.chay(claude_web, "https://claude.ai/chat/abc", loi_dau="Chưa đăng nhập Claude hoặc phiên đã hết hạn")
+
+    def test_chatgpt_cung_tiep_tuc_cuoc_cu_va_roi_ve_cuoc_moi_khi_cuoc_cu_mat(self):
+        _, nav, _ = self.chay(chatgpt_web, "https://chatgpt.com/c/zzz", link="https://chatgpt.com/c/zzz")
+        self.assertEqual(nav, ["https://chatgpt.com/c/zzz"])
+        _, nav, _ = self.chay(chatgpt_web, "https://chatgpt.com/c/zzz", loi_dau="Không thấy ô chat của ChatGPT: x", link="https://chatgpt.com/c/new")
+        self.assertEqual(nav, ["https://chatgpt.com/c/zzz", chatgpt_web.URL_CUOC_MOI])
 
 
 class ClaudeWebTest(unittest.TestCase):

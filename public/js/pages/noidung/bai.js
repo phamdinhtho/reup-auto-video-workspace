@@ -270,7 +270,7 @@ $("ndx-copy").addEventListener("click", async () => {
 
 const ndb = { dirty: false, data: null, versionShown: 0 };
 
-const NDB_FIELDS = ["ndb-chu-de", "ndb-goc", "ndb-dang", "ndb-gio", "ndb-muc-tieu", "ndb-tieu-de", "ndb-noi-dung", "ndb-hashtags", "ndb-ghi-chu"];
+const NDB_FIELDS = ["ndb-phu-de", "ndb-canh", "ndb-chu-de", "ndb-goc", "ndb-dang", "ndb-gio", "ndb-muc-tieu", "ndb-tieu-de", "ndb-noi-dung", "ndb-hashtags", "ndb-ghi-chu"];
 for (const id of NDB_FIELDS) $(id).addEventListener("input", () => { ndb.dirty = true; ndbCount(); });
 
 function ndbCount() {
@@ -309,6 +309,8 @@ function ndbFill(b, keepEdits) {
     $("ndb-tieu-de").value = b.tieu_de;
     $("ndb-noi-dung").value = b.noi_dung;
     $("ndb-hashtags").value = b.hashtags;
+    $("ndb-phu-de").value = b.phu_de || "";
+    $("ndb-canh").value = b.canh_anh || "";
     $("ndb-ghi-chu").value = b.ghi_chu;
     ndb.dirty = false;
   }
@@ -343,7 +345,23 @@ function ndbFill(b, keepEdits) {
   if (!chat.hidden) { chat.href = b.chat_url; chat.textContent = `Mở cuộc trò chuyện ${b.ai_viet === "chatgpt" ? "ChatGPT" : "Claude"}`; }
 
   ndbImage(b, imaging);
+  ndbNgan(b, imaging);
   ndbDang(b);
+}
+
+/** Phần riêng của kiểu NGẮN HÀI HƯỚC: ô phụ đề + cảnh vẽ ảnh, nút Vẽ lại phụ đề (chỉ khi ảnh đang chọn còn bản gốc không chữ). */
+function ndbNgan(b, imaging) {
+  const ngan = b.kieu_bai === "ngan_hai";
+  $("ndb-ngan").hidden = !ngan;
+  if (!ngan) return;
+  const cur = (b.anh || []).find((a) => a.chon);
+  const tuVe = !!(cur && cur.co_goc);
+  $("ndb-ve-pd").hidden = !tuVe;
+  $("ndb-ve-pd").disabled = imaging;
+  $("ndb-ngan-note").textContent = tuVe
+    ? "Phụ đề do AutoReup vẽ: sửa câu phụ đề rồi bấm Vẽ lại phụ đề (nhanh, không dùng AI)."
+    : cur ? "Phụ đề do AI vẽ trên ảnh: sửa câu phụ đề không đổi ảnh đã tạo, hãy bấm Tạo ảnh khác. Nếu AI hay vẽ sai dấu, đổi Page sang \"AutoReup vẽ phụ đề\"."
+      : "Phụ đề sẽ nằm trên ảnh. Nhân vật lấy theo mô tả cố định của Page.";
 }
 
 /** Khối "Đăng lên Facebook" của hộp thoại: trạng thái, lý do chưa đăng được, các nút. Đăng thật chỉ bật khi bài ĐÃ DUYỆT. */
@@ -416,6 +434,7 @@ function ndbPayload() {
     chu_de: $("ndb-chu-de").value, goc_trien_khai: $("ndb-goc").value, dang_bai: $("ndb-dang").value, muc_tieu: $("ndb-muc-tieu").value,
     gio_du_kien: $("ndb-gio").value || undefined, ghi_chu: $("ndb-ghi-chu").value, tieu_de: $("ndb-tieu-de").value,
     noi_dung: $("ndb-noi-dung").value, hashtags: $("ndb-hashtags").value,
+    phu_de: $("ndb-phu-de").value, canh_anh: $("ndb-canh").value,
   };
 }
 
@@ -489,6 +508,12 @@ for (const [id, daLen] of [["ndb-dang-ok", true], ["ndb-dang-chua", false]]) {
     ndLoadPosts();
   }));
 }
+$("ndb-ve-pd").addEventListener("click", (e) => ndBusy(e.currentTarget, async () => {
+  if (ndb.dirty) await ndbSave(true);
+  ndbFill(await ndApi("POST", `/bai/${ND.openId}/phu-de`), ndb.dirty);
+  ndToast("Đã vẽ lại phụ đề");
+  ndLoadPosts();
+}));
 $("ndb-prompt").addEventListener("click", (e) => ndBusy(e.currentTarget, async () => {
   const parts = [(await ndApi("GET", `/bai/${ND.openId}/prompt-xem-truoc?loai=viet_bai`)).prompt];
   if (ndb.data.noi_dung) parts.push((await ndApi("GET", `/bai/${ND.openId}/prompt-xem-truoc?loai=anh_bai`)).prompt);

@@ -30,6 +30,10 @@ TRANG_THAI_ANH = ("chua", "dang_tao", "xong", "loi", "bo_qua")
 TRANG_THAI_DANG = ("", "cho", "dang", "da_bam", "da_dang", "loi", "chay_thu")
 # Người dùng được tự đặt các trạng thái này (dang_viet và loi do hệ thống đặt)
 TRANG_THAI_TU_DAT = ("chua_viet", "da_viet", "da_duyet", "da_dang", "bo_qua")
+# Kiểu bài của Page: dài (bài viết đầy đủ, ảnh minh hoạ) hoặc ngắn hài hước (chữ vài dòng, ảnh có nhân vật + phụ đề). `phu_de_do`: ai (AI vẽ luôn phụ đề lên ảnh, mặc định) hoặc
+# autoreup (AI chỉ vẽ nhân vật và cảnh không có chữ, AutoReup vẽ phụ đề bằng font đủ dấu).
+KIEU_BAI = ("dai", "ngan_hai")
+PHU_DE_DO = ("ai", "autoreup")
 NEN_TANG = ("facebook", "youtube", "tiktok", "instagram", "threads", "khac")
 
 _khoi_tao_lock = threading.Lock()
@@ -178,6 +182,41 @@ MIGRATIONS = [
     ALTER TABLE bai ADD COLUMN dang_nguon TEXT NOT NULL DEFAULT '';
     ALTER TABLE bai ADD COLUMN dang_chay_thu INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE bai ADD COLUMN chay_thu_luc TEXT NOT NULL DEFAULT '';
+    """,
+    # --- phiên bản 5: kiểu bài NGẮN HÀI HƯỚC (ảnh có nhân vật + phụ đề). `kieu_bai` ghi theo từng kế hoạch lúc lập nên đổi kiểu của Page không làm hỏng bài cũ
+    """
+    ALTER TABLE trang ADD COLUMN kieu_bai TEXT NOT NULL DEFAULT 'dai';
+    ALTER TABLE trang ADD COLUMN nhan_vat TEXT NOT NULL DEFAULT '';
+    ALTER TABLE trang ADD COLUMN phu_de_do TEXT NOT NULL DEFAULT 'ai';
+    ALTER TABLE ke_hoach ADD COLUMN kieu_bai TEXT NOT NULL DEFAULT 'dai';
+    ALTER TABLE bai ADD COLUMN phu_de TEXT NOT NULL DEFAULT '';
+    ALTER TABLE bai ADD COLUMN canh_anh TEXT NOT NULL DEFAULT '';
+    """,
+    # --- phiên bản 6: thiết lập RIÊNG TỪNG PAGE: phong cách hài / giọng văn, ảnh mẫu nhân vật (thời điểm đặt; tệp nằm ở thư mục anh_mau), mẫu prompt ghi đè theo Page
+    """
+    ALTER TABLE trang ADD COLUMN phong_cach TEXT NOT NULL DEFAULT '';
+    ALTER TABLE trang ADD COLUMN anh_mau TEXT NOT NULL DEFAULT '';
+    CREATE TABLE mau_prompt_trang (
+        trang_id TEXT NOT NULL REFERENCES trang(id) ON DELETE CASCADE,
+        loai TEXT NOT NULL,
+        noi_dung TEXT NOT NULL,
+        phien_ban INTEGER NOT NULL DEFAULT 1,
+        sua_luc TEXT NOT NULL,
+        PRIMARY KEY (trang_id, loai)
+    );
+    """,
+    # --- phiên bản 7: nhóm cuộc trò chuyện RIÊNG của từng Page (mỗi Page, mỗi AI một cuộc, dùng lại nhiều lượt để giữ ngữ cảnh và đỡ tạo cuộc mới liên tục)
+    """
+    ALTER TABLE trang ADD COLUMN phien_rieng INTEGER NOT NULL DEFAULT 1;
+    CREATE TABLE phien_chat (
+        trang_id TEXT NOT NULL REFERENCES trang(id) ON DELETE CASCADE,
+        ai TEXT NOT NULL,
+        url TEXT NOT NULL,
+        so_luot INTEGER NOT NULL DEFAULT 1,
+        tao_luc TEXT NOT NULL,
+        dung_luc TEXT NOT NULL,
+        PRIMARY KEY (trang_id, ai)
+    );
     """,
 ]
 
