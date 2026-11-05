@@ -123,7 +123,8 @@ function ndRow(b) {
     h("div", { class: "nd-main" },
       h("div", { class: "nd-title" }, title),
       h("div", { class: "nd-sub" }, b.tieu_de ? b.chu_de : (b.goc_trien_khai || b.dang_bai || ""))),
-    h("div", { class: "nd-badges" }, ndBadge(ND_STATUS[b.trang_thai] || [b.trang_thai, "none"]), ndBadge(ND_IMG[b.anh_trang_thai] || [b.anh_trang_thai, "none"])),
+    h("div", { class: "nd-badges" }, ndBadge(ND_STATUS[b.trang_thai] || [b.trang_thai, "none"]), ndBadge(ND_IMG[b.anh_trang_thai] || [b.anh_trang_thai, "none"]),
+      ["cho", "dang", "da_bam", "loi"].includes(b.dang_trang_thai) ? ndBadge(ND_POST[b.dang_trang_thai]) : null),
     h("div", { class: "nd-row-act" }, ndRowAction(b)),
     b.loi && ["loi", "chua_viet"].includes(b.trang_thai) ? h("div", { class: "nd-row-err", title: b.loi }, b.loi) : null);
 }
@@ -342,6 +343,35 @@ function ndbFill(b, keepEdits) {
   if (!chat.hidden) { chat.href = b.chat_url; chat.textContent = `Mở cuộc trò chuyện ${b.ai_viet === "chatgpt" ? "ChatGPT" : "Claude"}`; }
 
   ndbImage(b, imaging);
+  ndbDang(b);
+}
+
+/** Khối "Đăng lên Facebook" của hộp thoại: trạng thái, lý do chưa đăng được, các nút. Đăng thật chỉ bật khi bài ĐÃ DUYỆT. */
+function ndbDang(b) {
+  const dst = b.dang_trang_thai || "";
+  const linked = !!b.dich_dang_id;
+  const busy = dst === "cho" || dst === "dang";
+  const khoa = dst === "da_bam" || dst === "da_dang";
+  const coAnh = !!b.anh_id && b.anh_trang_thai === "xong";
+  $("ndb-dang-badge").replaceChildren(dst && ND_POST[dst] ? ndBadge(ND_POST[dst]) : "");
+  let note = "";
+  if (!linked) note = "Page này chưa liên kết với Nơi đăng Facebook: nhập Page Facebook ở tab Page để đăng.";
+  else if (dst === "da_bam") note = (b.dang_loi || "Đã bấm Đăng nhưng chưa rõ bài đã lên chưa.") + " Hãy mở Facebook kiểm tra rồi xác nhận bên dưới. AutoReup sẽ KHÔNG tự đăng lại.";
+  else if (dst === "loi") note = "Lần đăng gần nhất lỗi (chắc chắn chưa có bài): " + b.dang_loi;
+  else if (busy || dst === "chay_thu") note = b.dang_buoc || "";
+  else if (dst === "da_dang") note = b.dang_buoc && b.dang_buoc !== "Đã đăng" ? b.dang_buoc : `Đã đăng lúc ${ndFmtTime(b.dang_luc)}.`;
+  else if (!coAnh) note = "Bài cần có ảnh để đăng (bộ đăng cần ít nhất một ảnh).";
+  else if (b.trang_thai !== "da_duyet") note = "Chỉ đăng bài ĐÃ DUYỆT: hãy đọc lại rồi bấm Duyệt. Chạy thử thì không cần duyệt.";
+  else note = "Sẵn sàng. Nên Chạy thử trước để xem trình soạn bài của Facebook trông thế nào.";
+  $("ndb-dang-note").textContent = note;
+  const duoc = linked && !busy && !khoa && !!b.noi_dung && coAnh;
+  $("ndb-dry").disabled = !(duoc && ["da_viet", "da_duyet"].includes(b.trang_thai));
+  $("ndb-post").disabled = !(duoc && b.trang_thai === "da_duyet");
+  $("ndb-dang-ok").hidden = $("ndb-dang-chua").hidden = dst !== "da_bam";
+  $("ndb-dry").hidden = $("ndb-post").hidden = dst === "da_bam" || dst === "da_dang";
+  const img = $("ndb-dry-img");
+  img.hidden = !b.chay_thu_luc;
+  if (b.chay_thu_luc) img.href = `/api/noi-dung/bai/${b.id}/chay-thu.png?t=${encodeURIComponent(b.chay_thu_luc)}`;
 }
 
 function ndbImage(b, imaging) {
@@ -437,6 +467,28 @@ $("ndb-del-img").addEventListener("click", (e) => ndBusy(e.currentTarget, async 
   ndbFill(await ndApi("DELETE", `/bai/${ND.openId}/anh/${cur.id}`), ndb.dirty);
   ndLoadPosts();
 }));
+$("ndb-dry").addEventListener("click", (e) => ndBusy(e.currentTarget, async () => {
+  if (ndb.dirty) await ndbSave(true);
+  await ndApi("POST", `/bai/${ND.openId}/dang`, { chay_thu: true });
+  ndToast("Đã xếp hàng chạy thử đăng (chỉ dừng trước nút Đăng, không đăng gì)");
+  await ndAfterAction();
+}));
+$("ndb-post").addEventListener("click", (e) => ndBusy(e.currentTarget, async () => {
+  const b = ndb.data;
+  if (!(await confirmDialog(`Đăng CÔNG KHAI bài ${b.ma} lên Page "${b.ten_trang}"?\nBài hiện ngay với mọi người. AutoReup không thu hồi được: muốn gỡ bạn phải tự xoá trên Facebook.\nChỉ đăng khi bạn đã đọc kỹ chữ và ảnh.`,
+    { title: "Đăng lên Facebook", ok: "Đăng công khai", danger: true }))) return;
+  if (ndb.dirty) await ndbSave(true);
+  await ndApi("POST", `/bai/${ND.openId}/dang`, { chay_thu: false });
+  ndToast("Đã xếp hàng đăng bài");
+  await ndAfterAction();
+}));
+for (const [id, daLen] of [["ndb-dang-ok", true], ["ndb-dang-chua", false]]) {
+  $(id).addEventListener("click", (e) => ndBusy(e.currentTarget, async () => {
+    if (!daLen && !(await confirmDialog("Xác nhận bài CHƯA lên Facebook và cho phép đăng lại?\nNếu bài thực ra đã lên, đăng lại sẽ tạo bài trùng.", { title: "Chưa lên", ok: "Cho đăng lại", danger: true }))) return;
+    ndbFill(await ndApi("POST", `/bai/${ND.openId}/dang/xac-nhan`, { da_len: daLen }), ndb.dirty);
+    ndLoadPosts();
+  }));
+}
 $("ndb-prompt").addEventListener("click", (e) => ndBusy(e.currentTarget, async () => {
   const parts = [(await ndApi("GET", `/bai/${ND.openId}/prompt-xem-truoc?loai=viet_bai`)).prompt];
   if (ndb.data.noi_dung) parts.push((await ndApi("GET", `/bai/${ND.openId}/prompt-xem-truoc?loai=anh_bai`)).prompt);

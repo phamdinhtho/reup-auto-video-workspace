@@ -18,7 +18,8 @@ MAU_GIO = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 GIO_MAC_DINH = ["07:00", "09:30", "12:00", "15:00", "19:00", "21:00"]
 
 _TRUONG_TRANG = ("ten", "chu_de", "doi_tuong", "giong_van", "nen_tang", "ngon_ngu", "so_ngay", "so_bai_ngay", "khung_gio",
-                 "tu_dong_ke_hoach", "gio_lap_ke_hoach", "tu_dong_viet", "viet_truoc_phut", "tao_anh", "ghi_chu", "luu_tru")
+                 "tu_dong_ke_hoach", "gio_lap_ke_hoach", "tu_dong_viet", "viet_truoc_phut", "tao_anh", "ghi_chu", "luu_tru",
+                 "tu_dang", "tu_dang_khong_duyet")
 _TRUONG_BAI_SUA = ("chu_de", "tieu_de_du_kien", "goc_trien_khai", "dang_bai", "muc_tieu", "gio_du_kien", "ghi_chu", "tieu_de", "hashtags")
 
 
@@ -66,7 +67,7 @@ def _kiem_tra_trang(d: dict) -> dict:
             d[k] = " ".join(str(d[k]).split())
             if not d[k]:
                 raise HTTPException(400, "Tên Page và chủ đề không được để trống.")
-    for k in ("tu_dong_ke_hoach", "tu_dong_viet", "tao_anh", "luu_tru"):
+    for k in ("tu_dong_ke_hoach", "tu_dong_viet", "tao_anh", "luu_tru", "tu_dang", "tu_dang_khong_duyet"):
         if k in d:
             d[k] = 1 if d[k] else 0
     return d
@@ -90,6 +91,18 @@ def sua_trang(ma: str, d: dict) -> dict:
     cu = lay_trang(ma)
     if "so_bai_ngay" in d or "khung_gio" in d:
         d["khung_gio"] = chuan_khung_gio(d.get("khung_gio", cu["khung_gio"]), d.get("so_bai_ngay", cu["so_bai_ngay"]))
+    if "tu_dang" in d or "tu_dang_khong_duyet" in d:
+        # TỰ ĐĂNG là đăng công khai không có người nhìn: chỉ bật được khi Page đã liên kết Facebook và đã chạy thử ít nhất một bài; "cả bài chưa duyệt" chỉ khi Tự đăng đang bật
+        tu_dang = d.get("tu_dang", cu["tu_dang"])
+        if tu_dang and not cu["tu_dang"]:
+            if not cu["dich_dang_id"]:
+                raise HTTPException(409, "Page chưa liên kết với Nơi đăng Facebook: hãy nhập Page Facebook từ Nơi đăng trước (tab Page → Nhập Page Facebook).")
+            if not cu["chay_thu_luc"]:
+                raise HTTPException(409, "Hãy chạy thử đăng ít nhất một bài của Page này (nút Chạy thử đăng ở khung bài) trước khi bật tự đăng.")
+        if not tu_dang:
+            if d.get("tu_dang_khong_duyet"):
+                raise HTTPException(409, "Chỉ bật được \"cả bài chưa duyệt\" khi \"Tự đăng\" đang bật.")
+            d["tu_dang_khong_duyet"] = 0
     if any(k in d for k in ("chu_de", "doi_tuong", "giong_van")):
         d["de_xuat_ai"] = 0                                  # người dùng đã xem và lưu lại: không còn là đề xuất chưa kiểm
     if d:
@@ -298,7 +311,7 @@ def xoa_ke_hoach(ma: str) -> None:
 # ---------------------------------------------------------------- bài
 
 _SELECT_BAI = ("SELECT b.*, t.ten AS ten_trang, t.nen_tang, k.bat_dau AS ke_hoach_bat_dau, "
-               "(SELECT id FROM anh_bai a WHERE a.bai_id = b.id AND a.chon = 1) AS anh_id "
+               "(SELECT id FROM anh_bai a WHERE a.bai_id = b.id AND a.chon = 1) AS anh_id, t.dich_dang_id, t.tu_dang AS trang_tu_dang "
                "FROM bai b JOIN trang t ON t.id = b.trang_id JOIN ke_hoach k ON k.id = b.ke_hoach_id")
 
 
@@ -562,6 +575,102 @@ def bo_qua_anh(bai_id: str, bo: bool) -> dict:
     return lay_bai(bai_id)
 
 
+# ---------------------------------------------------------------- đăng bài lên Facebook
+
+def duong_dan_chay_thu(bai_id: str) -> Path | None:
+    """Ảnh chụp khung soạn bài của Facebook lúc chạy thử dừng trước nút Đăng; None nếu chưa có."""
+    p = _thu_muc_anh_bai(bai_id) / "chay_thu.png"
+    return p if p.is_file() else None
+
+
+def duong_dan_chay_thu_moi(bai_id: str) -> Path:
+    """Nơi ghi ảnh chụp lần chạy thử (tạo thư mục nếu cần; ghi đè lần trước)."""
+    p = _thu_muc_anh_bai(bai_id) / "chay_thu.png"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    return p
+
+
+def dat_cho_dang(bai_id: str, chay_thu: bool, cho_chua_duyet: bool = False, nguon: str = "tay") -> dict:
+    """Kiểm điều kiện rồi đánh dấu bài đang chờ đăng (một giao dịch, nên hai lệnh cùng lúc không đăng hai lần). 409 kèm lý do khi chưa được.
+    Đăng THẬT: bài phải ĐÃ DUYỆT (`cho_chua_duyet` chỉ do công tắc "cả bài chưa duyệt" của Page đặt, thì bài đã viết cũng được). Chạy thử: bài đã viết là đủ.
+    Bài có dấu `da_bam` thì KHÔNG đăng lại (có thể đã lên): người dùng phải xác nhận bằng `xac_nhan_dang`. Trả thông tin bài, Page và ảnh."""
+    with csdl.ket_noi() as db:
+        r = csdl.dong(db.execute(
+            "SELECT b.id, b.trang_id, b.trang_thai, b.noi_dung, b.dang_trang_thai, t.dich_dang_id, t.ten AS ten_trang, "
+            "(SELECT id FROM anh_bai a WHERE a.bai_id = b.id AND a.chon = 1) AS anh_id FROM bai b JOIN trang t ON t.id = b.trang_id WHERE b.id = ?", (bai_id,)).fetchone())
+        if r is None:
+            raise khong_thay("bài viết")
+        st = r["dang_trang_thai"]
+        if st in ("cho", "dang"):
+            raise HTTPException(409, "Bài này đang được đăng.")
+        if st == "da_bam":
+            raise HTTPException(409, "Lần trước đã bấm Đăng nhưng chưa rõ bài đã lên chưa: hãy kiểm tra Facebook rồi xác nhận \"Đã lên rồi\" hoặc \"Chưa lên\".")
+        if st == "da_dang" or r["trang_thai"] == "da_dang":
+            raise HTTPException(409, "Bài này đã được đăng.")
+        if not r["dich_dang_id"]:
+            raise HTTPException(409, "Page chưa liên kết với Nơi đăng Facebook: nhập Page Facebook từ Nơi đăng trước.")
+        if not r["noi_dung"].strip():
+            raise HTTPException(409, "Bài chưa có nội dung.")
+        if "@@@" in r["noi_dung"]:
+            raise HTTPException(409, "Chữ của bài còn dấu nội bộ \"@@@...@@@\" (AutoReup dùng nó để tách bài khỏi câu trả lời của AI): hãy xoá các dòng đó trong khung bài rồi đăng.")
+        if not r["anh_id"]:
+            raise HTTPException(409, "Bài chưa có ảnh: bộ đăng cần ít nhất một ảnh (tạo ảnh hoặc chọn ảnh trước).")
+        if chay_thu:
+            if r["trang_thai"] not in ("da_viet", "da_duyet"):
+                raise HTTPException(409, "Chỉ chạy thử đăng được bài đã viết.")
+        elif not (r["trang_thai"] == "da_duyet" or (cho_chua_duyet and r["trang_thai"] == "da_viet")):
+            raise HTTPException(409, "Chỉ đăng bài ĐÃ DUYỆT: hãy đọc lại bài rồi bấm Duyệt.")
+        db.execute("UPDATE bai SET dang_trang_thai = 'cho', dang_loi = '', dang_buoc = 'Đang chờ tới lượt...', dang_nguon = ?, dang_chay_thu = ?, sua_luc = ? WHERE id = ?",
+                   (nguon, 1 if chay_thu else 0, csdl.bay_gio(), bai_id))
+    return r
+
+
+def dat_buoc_dang(bai_id: str, buoc: str, da_bam: bool = False) -> None:
+    """Ghi tiến độ đăng. `da_bam` (vừa bấm nút Đăng cuối) được ghi bền NGAY và không bao giờ bị ghi đè về 'dang'."""
+    with csdl.ket_noi() as db:
+        db.execute("UPDATE bai SET dang_trang_thai = CASE WHEN ? = 1 OR dang_trang_thai = 'da_bam' THEN 'da_bam' ELSE 'dang' END, dang_buoc = ?, sua_luc = ? WHERE id = ?",
+                   (1 if da_bam else 0, buoc[:300], csdl.bay_gio(), bai_id))
+
+
+def ket_qua_dang(bai_id: str, kieu: str, thong_bao: str = "") -> None:
+    """`kieu`: "da_dang" (bài lên rồi), "chay_thu" (dừng trước nút Đăng; ghi dấu đã chạy thử cho cả Page để mở khoá Tự đăng), "loi" (lỗi: đã bấm Đăng thì giữ 'da_bam')."""
+    luc = csdl.bay_gio()
+    with csdl.ket_noi() as db:
+        b = csdl.dong(db.execute("SELECT dang_trang_thai, trang_id FROM bai WHERE id = ?", (bai_id,)).fetchone())
+        if b is None:
+            return
+        if kieu == "da_dang":
+            db.execute("UPDATE bai SET trang_thai = 'da_dang', dang_trang_thai = 'da_dang', dang_loi = '', dang_buoc = 'Đã đăng', dang_luc = ?, sua_luc = ? WHERE id = ?", (luc, luc, bai_id))
+        elif kieu == "chay_thu":
+            db.execute("UPDATE bai SET dang_trang_thai = 'chay_thu', dang_loi = '', dang_buoc = ?, chay_thu_luc = ?, sua_luc = ? WHERE id = ?", (thong_bao[:300], luc, luc, bai_id))
+            db.execute("UPDATE trang SET chay_thu_luc = ? WHERE id = ?", (luc, b["trang_id"]))
+        else:
+            tt = "da_bam" if b["dang_trang_thai"] == "da_bam" else "loi"
+            db.execute("UPDATE bai SET dang_trang_thai = ?, dang_loi = ?, sua_luc = ? WHERE id = ?", (tt, thong_bao[:1500], luc, bai_id))
+
+
+def xac_nhan_dang(bai_id: str, da_len: bool) -> dict:
+    """Người dùng đã xem Facebook: bài lên rồi (`da_len`) thì đánh dấu đã đăng; chưa lên thì mở khoá cho đăng lại. Chỉ dùng khi bài đang ở dấu `da_bam`."""
+    luc = csdl.bay_gio()
+    with csdl.ket_noi() as db:
+        b = csdl.dong(db.execute("SELECT dang_trang_thai FROM bai WHERE id = ?", (bai_id,)).fetchone())
+        if b is None:
+            raise khong_thay("bài viết")
+        if b["dang_trang_thai"] != "da_bam":
+            raise HTTPException(409, "Chỉ xác nhận được bài đang ở trạng thái \"cần kiểm tra Facebook\".")
+        if da_len:
+            db.execute("UPDATE bai SET trang_thai = 'da_dang', dang_trang_thai = 'da_dang', dang_loi = '', dang_buoc = 'Bạn đã xác nhận bài đã lên', dang_luc = ?, sua_luc = ? WHERE id = ?", (luc, luc, bai_id))
+        else:
+            db.execute("UPDATE bai SET dang_trang_thai = '', dang_loi = '', dang_buoc = '', sua_luc = ? WHERE id = ?", (luc, bai_id))
+    return lay_bai(bai_id)
+
+
+def huy_dang(bai_id: str) -> None:
+    """Huỷ khi bài còn chờ tới lượt đăng (chưa mở trình duyệt)."""
+    with csdl.ket_noi() as db:
+        db.execute("UPDATE bai SET dang_trang_thai = '', dang_buoc = '', dang_loi = '', sua_luc = ? WHERE id = ? AND dang_trang_thai = 'cho'", (csdl.bay_gio(), bai_id))
+
+
 # ---------------------------------------------------------------- mẫu prompt
 
 def lay_mau(loai: str) -> dict:
@@ -648,6 +757,11 @@ def don_dep_khoi_dong() -> None:
         db.execute("UPDATE lan_chay SET trang_thai = 'loi', thong_bao = 'Bị gián đoạn do khởi động lại AutoReup.', ket_thuc = ? WHERE trang_thai IN ('cho', 'chay')", (luc,))
         db.execute("UPDATE ke_hoach SET trang_thai = 'loi', loi = 'Bị gián đoạn do khởi động lại AutoReup.', xong_luc = ? WHERE trang_thai = 'dang_lap'", (luc,))
         db.execute("UPDATE trang SET de_xuat_trang_thai = 'loi', de_xuat_loi = 'Bị gián đoạn do khởi động lại AutoReup.' WHERE de_xuat_trang_thai IN ('cho', 'dang')")
+        # Đăng: bài đang đăng THẬT mà server tắt giữa chừng thì không biết đã bấm Đăng chưa: coi là 'da_bam' (người dùng kiểm tra Facebook), KHÔNG BAO GIỜ tự đăng lại.
+        # Chạy thử dở và bài chỉ mới chờ thì về trống.
+        db.execute("UPDATE bai SET dang_trang_thai = 'da_bam', dang_loi = 'Bị gián đoạn khi đang đăng (khởi động lại AutoReup): hãy kiểm tra Facebook xem bài đã lên chưa rồi xác nhận.' "
+                   "WHERE dang_trang_thai = 'dang' AND dang_chay_thu = 0")
+        db.execute("UPDATE bai SET dang_trang_thai = '', dang_buoc = '' WHERE (dang_trang_thai = 'dang' AND dang_chay_thu = 1) OR dang_trang_thai = 'cho'")
         db.execute("UPDATE bai SET trang_thai = CASE WHEN noi_dung <> '' THEN 'da_viet' ELSE 'chua_viet' END, loi = 'Bị gián đoạn do khởi động lại AutoReup.' WHERE trang_thai = 'dang_viet'")
         db.execute("UPDATE bai SET anh_trang_thai = CASE WHEN EXISTS (SELECT 1 FROM anh_bai a WHERE a.bai_id = bai.id) THEN 'xong' ELSE 'chua' END, "
                    "anh_loi = 'Bị gián đoạn do khởi động lại AutoReup.' WHERE anh_trang_thai = 'dang_tao'")

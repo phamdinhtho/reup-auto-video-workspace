@@ -9,10 +9,10 @@ from fastapi.responses import FileResponse, PlainTextResponse
 
 from backend.mo_hinh import (
     CapNhatWebChat, NdBoQuaAnh, NdCaiDat, NdChonAnh, NdMauPrompt, NdNhieuBai, NdSuaBai, NdSuaTrang, NdTrang, NdTrangThaiBai,
-    NdNhapFacebook, NdYeuCauKeHoach,
+    NdDangBai, NdNhapFacebook, NdXacNhanDang, NdYeuCauKeHoach,
 )
 from backend.services.ai import chatgpt_web, claude_web, gemini_web, meta_web
-from backend.services.noi_dung import du_lieu as dl, lich, nhap_facebook, san_xuat as sx
+from backend.services.noi_dung import dang_bai, du_lieu as dl, lich, nhap_facebook, san_xuat as sx
 
 bo_dinh_tuyen = APIRouter(prefix="/api/noi-dung")
 
@@ -212,6 +212,29 @@ async def xem_truoc_bai(ma: str, loai: str = "viet_bai"):
 @bo_dinh_tuyen.post("/bai/{ma}/khoi-phuc/{so}")
 async def khoi_phuc(ma: str, so: int):
     return await run_in_threadpool(dl.khoi_phuc_phien_ban, ma, so)
+
+
+# ---------------------------------------------------------------- đăng lên Facebook
+
+@bo_dinh_tuyen.post("/bai/{ma}/dang", status_code=202)
+async def dang_bai_len_facebook(ma: str, yeu_cau: NdDangBai):
+    """Đăng bài lên Page Facebook đã liên kết. `chay_thu` bắt buộc: true = chạy thử (dừng trước nút Đăng, chụp khung soạn), false = ĐĂNG CÔNG KHAI THẬT
+    (chỉ bài đã duyệt; Facebook phải đang đăng nhập)."""
+    return await run_in_threadpool(dang_bai.xep_dang, ma, yeu_cau.chay_thu, "tay")
+
+
+@bo_dinh_tuyen.post("/bai/{ma}/dang/xac-nhan")
+async def xac_nhan_dang(ma: str, yeu_cau: NdXacNhanDang):
+    """Sau khi bộ đăng đã bấm Đăng mà không rõ kết quả: người dùng xem Facebook rồi báo bài đã lên (da_len) hay chưa."""
+    return await run_in_threadpool(dl.xac_nhan_dang, ma, yeu_cau.da_len)
+
+
+@bo_dinh_tuyen.get("/bai/{ma}/chay-thu.png")
+async def anh_chay_thu(ma: str):
+    duong_dan = await run_in_threadpool(dl.duong_dan_chay_thu, ma)
+    if duong_dan is None:
+        raise HTTPException(404, "Chưa có ảnh chụp lần chạy thử.")
+    return FileResponse(duong_dan, media_type="image/png", headers={"Cache-Control": "no-cache"})
 
 
 # ---------------------------------------------------------------- ảnh

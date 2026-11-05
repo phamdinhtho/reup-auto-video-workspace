@@ -579,6 +579,8 @@ class NdSuaTrang(BaseModel):
     tao_anh: bool | None = None
     ghi_chu: str | None = Field(None, max_length=1000)
     luu_tru: bool | None = None
+    tu_dang: bool | None = None                  # tự đăng bài ĐÃ DUYỆT tới giờ (cần Page liên kết Facebook và đã chạy thử); mặc định tắt
+    tu_dang_khong_duyet: bool | None = None      # cả bài CHƯA duyệt (chỉ khi tu_dang bật); mặc định tắt
 
 
 class NdYeuCauKeHoach(BaseModel):
@@ -631,3 +633,11 @@ class NdMucNhap(BaseModel):
 class NdNhapFacebook(BaseModel):
     muc: list[NdMucNhap] = Field(min_length=1, max_length=20)
     de_xuat_ai: bool = True
+
+
+class NdDangBai(BaseModel):
+    chay_thu: bool        # BẮT BUỘC, không có mặc định: True = chỉ chạy thử (dừng trước nút Đăng), False = ĐĂNG CÔNG KHAI THẬT
+
+
+class NdXacNhanDang(BaseModel):
+    da_len: bool          # bài đã lên Facebook (True) hay chưa lên, cho phép đăng lại (False)

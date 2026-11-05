@@ -285,21 +285,32 @@ def canh_bao_trung(bai: list[dict], nguong: float = 0.82) -> str:
     return ("Chủ đề giống nhau: " + ", ".join(cap[:8]) + ("..." if len(cap) > 8 else "")) if cap else ""
 
 
-_BAI_VIET = re.compile(r"@@@BAI_VIET@@@(.*?)@@@HET@@@", re.DOTALL)
+DAU_MO, DAU_DONG = "@@@BAI_VIET@@@", "@@@HET@@@"
+_DONG_DAU = re.compile(r"^\s*@@@[A-Z_]+@@@\s*$")        # một dòng chỉ gồm một dấu đánh dấu (kể cả dấu lạ): không bao giờ thuộc về bài
 _HASHTAG = re.compile(r"#[^\W_][\w]*", re.UNICODE)
 DO_DAI_BAI_TOI_THIEU = 80
+_LOI_DAN = "dòng đầu tiên là tiêu đề"                      # chữ của CHÍNH phần hướng dẫn định dạng trong prompt: thấy nó nghĩa là đang đọc nhầm lời dặn, không phải bài
 
 
 def doc_bai_viet(text: str) -> dict | None:
     """{tieu_de, noi_dung, hashtags} từ câu trả lời, hoặc None khi chưa đủ hai dấu đánh dấu hoặc bài quá ngắn.
+    Lấy đoạn giữa dấu mở CUỐI CÙNG đứng trước một dấu kết thúc và dấu kết thúc đầu tiên sau nó (không phải dấu mở đầu tiên): câu trả lời từng có HAI dấu mở liên tiếp
+    (05/11/2026, bài lên Facebook kèm dòng "@@@BAI_VIET@@@"), và nếu lẫn cả lời dặn của prompt thì ví dụ của lời dặn nằm trước bài thật. Mọi dòng chỉ gồm một dấu bị gỡ.
     `noi_dung` giữ cả tiêu đề ở dòng đầu (đúng chỗ người dùng dán lên nền tảng); `tieu_de` là dòng đầu đã bỏ ký hiệu."""
-    m = _BAI_VIET.search((text or "").replace("\xa0", " "))
-    if not m:
+    t = (text or "").replace("\xa0", " ")
+    cuoi = [m.start() for m in re.finditer(re.escape(DAU_DONG), t)]
+    doan = None
+    for mo in reversed(list(re.finditer(re.escape(DAU_MO), t))):
+        ket = next((k for k in cuoi if k >= mo.end()), None)
+        if ket is not None:
+            doan = t[mo.end():ket]
+            break
+    if doan is None:
         return None
-    thang = [l.rstrip() for l in m.group(1).strip().splitlines()]
-    thang = [l for l in thang if not l.strip().startswith("```")]
+    thang = [l.rstrip() for l in doan.strip().splitlines()]
+    thang = [l for l in thang if not l.strip().startswith("```") and not _DONG_DAU.match(l)]
     noi_dung = re.sub(r"\n{3,}", "\n\n", "\n".join(thang)).strip()
-    if len(noi_dung) < DO_DAI_BAI_TOI_THIEU:
+    if len(noi_dung) < DO_DAI_BAI_TOI_THIEU or _LOI_DAN in noi_dung:
         return None
     dong = [l for l in noi_dung.splitlines() if l.strip()]
     tieu_de = re.sub(r"^(tiêu đề|title)\s*[:：]\s*", "", dong[0].strip().strip("#*_ ").strip(), flags=re.IGNORECASE)[:300]

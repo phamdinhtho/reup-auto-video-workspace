@@ -20,6 +20,10 @@ const ND_STATUS = {
 const ND_IMG = {
   chua: ["Chưa có ảnh", "none"], dang_tao: ["Đang tạo ảnh", "running"], xong: ["Có ảnh", "done"], loi: ["Ảnh lỗi", "error"], bo_qua: ["Không dùng ảnh", "none"],
 };
+const ND_POST = {
+  cho: ["Chờ đăng", "paused"], dang: ["Đang đăng", "running"], da_bam: ["Kiểm tra Facebook", "error"], loi: ["Đăng lỗi", "error"],
+  da_dang: ["Đã đăng lên Facebook", "done"], chay_thu: ["Đã chạy thử", "none"],
+};
 const ND_PLATFORM = { facebook: "Facebook", youtube: "YouTube", tiktok: "TikTok", instagram: "Instagram", threads: "Threads", khac: "Khác" };
 
 async function ndApi(method, url, body) {
@@ -146,7 +150,7 @@ function ndRenderStrip() {
   const l = o.lich;
   const nTd = l.trang_tu_dong_ke_hoach + l.trang_tu_dong_viet;
   box.append(ndChip(l.tam_dung ? "warn" : nTd ? "ok" : "off", "Lịch",
-    l.tam_dung ? "Đang tạm dừng" : nTd ? `${l.trang_tu_dong_viet} Page tự viết, ${l.trang_tu_dong_ke_hoach} tự lập kế hoạch` : "Chưa bật cho Page nào", () => ndSwitchTab("ketnoi")));
+    l.tam_dung ? "Đang tạm dừng" : nTd ? `${l.trang_tu_dong_viet} Page tự viết, ${l.trang_tu_dong_ke_hoach} tự lập kế hoạch` + (l.trang_tu_dang ? `, ${l.trang_tu_dang} tự ĐĂNG` : "") : "Chưa bật cho Page nào", () => ndSwitchTab("ketnoi")));
 
   const fb = o.facebook;
   if (fb && fb.chua_nhap > 0) box.append(ndChip(fb.dang_nhap ? "warn" : "off", "Page Facebook mới", fb.dang_nhap ? `${fb.chua_nhap} chưa nhập` : "chưa đăng nhập Facebook", () => ndOpenFbDialog()));

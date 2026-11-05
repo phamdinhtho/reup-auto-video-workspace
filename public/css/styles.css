@@ -10658,6 +10658,13 @@ dialog#nd-fb::backdrop { background: rgba(0, 0, 0, .6); }
   .nd-fb-row { grid-template-columns: auto 40px minmax(0, 1fr); }
   .nd-fb-hint { grid-column: 1 / -1; }
 }
+.nd-dang { margin-top: 16px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); }
+.nd-dang-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 4px; }
+.nd-dang .set-actions { margin-top: 10px; }
+.nd-pc-post { padding-top: 8px; border-top: 1px dashed var(--border); display: grid; gap: 6px; }
+.nd-pc-post-h { font-size: 13px; font-weight: 650; }
+.nd-tg-danger { color: var(--error-text); }
+.nd-tg[title]:not([title=""]) input:disabled { cursor: not-allowed; }
 @media (max-width: 820px) {
   .ndb-grid { grid-template-columns: 1fr; }
   .nd-img-frame { max-width: 260px; }

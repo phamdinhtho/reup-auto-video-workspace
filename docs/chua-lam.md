@@ -67,7 +67,7 @@ Thay vì chạy OCR tại máy (nặng với phần cứng cũ), lấy các khun
 
 **Trạng thái:** tab Nội dung (kế hoạch, viết bằng Claude, ảnh bằng Gemini/Meta) đã có, nhưng còn các việc sau chưa làm.
 
-- **Đăng bài** lên Facebook/YouTube hoặc gửi sang Studio: hiện chỉ chuẩn bị chữ và ảnh; người dùng tự sao chép và tải ảnh. Làm lại khi người dùng yêu cầu và chọn nơi đăng.
+- **Đăng bài lên YouTube/TikTok hoặc gửi sang Studio:** chưa có (chỉ có đăng lên Page Facebook, 05/11/2026). Làm lại khi người dùng yêu cầu. **Đăng từ tab Nội dung chưa chạy thật** (bộ đăng đã chạy thật ở Quy trình 4 ngày 02/11; từ tab Nội dung mới có test giả lập và thử giao diện): cần một lần Chạy thử đăng có người xem ảnh chụp, rồi mới nên bật Tự đăng. Nhãn "nội dung do AI tạo" cho Page Facebook cũng chưa có.
 - **Kiểm trên trang thật:** bộ chọn của claude.ai đã chạy thật một lần (đề xuất chủ đề Page, 05/11/2026) nhưng kế hoạch 18 bài và viết bài chưa; đường tạo ảnh TỪ CHỮ của Gemini/Meta chưa chạy với tài khoản thật (chỉ có test giả lập); cần một lần chạy có đăng nhập, xem ảnh chụp, rồi chỉnh bộ chọn nếu trang đổi.
 - **Dọn cuộc trò chuyện cũ của Claude** (mỗi lượt để lại một cuộc), và đưa `data/noi_dung.db` vào sao lưu cấu hình.
 - **Đề xuất Page chính xác hơn:** hiện Claude chỉ biết TÊN Page (và gợi ý người dùng gõ). Đọc mô tả, danh mục, vài bài gần đây của Page Facebook THẬT bằng trình duyệt đã đăng nhập (như `lay_thong_tin` đang đọc tên và logo) rồi đưa vào prompt đề xuất sẽ chính xác hơn, nhưng cần bộ chọn đã kiểm trên giao diện Facebook (chưa có). Tự lập kế hoạch ngay sau khi đề xuất cũng chưa làm.

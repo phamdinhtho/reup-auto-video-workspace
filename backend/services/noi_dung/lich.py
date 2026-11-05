@@ -1,11 +1,12 @@
 """Bộ hẹn giờ của tab Nội dung: tự lập kế hoạch 3 ngày, tự viết bài tới hạn, tự tạo ảnh còn thiếu. Chỉ chạy khi server đang mở.
 
 Mỗi Page có công tắc riêng (`tu_dong_ke_hoach`, `tu_dong_viet`) và tất cả đều TẮT mặc định. Công tắc chung `tam_dung` (bảng `cai_dat`)
-dừng mọi việc tự động mà vẫn cho bấm tay. Lịch KHÔNG đăng bài lên nền tảng nào, chỉ chuẩn bị chữ và ảnh.
+dừng mọi việc tự động mà vẫn cho bấm tay. Lịch chỉ ĐĂNG bài lên Facebook khi Page bật `tu_dang` (mặc định tắt, xem `dang_bai.py`: chỉ bài đã duyệt tới giờ, mỗi lần một bài, không tự đăng lại).
 
 - Kế hoạch: sau giờ `gio_lap_ke_hoach` mỗi ngày, nếu ngày mai chưa có bài thì lập kế hoạch mới, bắt đầu ngay sau kế hoạch cuối.
   Hai kế hoạch tự động liên tiếp đều lỗi trong 6 giờ qua thì nghỉ (không dồn dập gọi Claude khi đang hỏng).
 - Viết bài: bài `chua_viet` có giờ đăng dự kiến trong vòng `viet_truoc_phut` phút tới (hoặc đã qua) thì xếp hàng, theo thứ tự giờ đăng.
+- Đăng: Page bật `tu_dang` thì đăng bài ĐÃ DUYỆT tới `gio_du_kien` (trễ không quá 6 giờ) lên Page Facebook đã liên kết; công tắc `tu_dang_khong_duyet` (nguy hiểm) cho cả bài chưa duyệt.
 - Ảnh: bài đã có nội dung mà chưa có ảnh (Page bật `tao_anh`) thì xếp việc tạo ảnh; lỗi thì nghỉ rồi thử lại, tối đa `LOI_TOI_DA` lần.
 """
 
@@ -14,7 +15,7 @@ import logging
 import threading
 import time
 
-from backend.services.noi_dung import csdl, du_lieu as dl, nhap_facebook, san_xuat as sx
+from backend.services.noi_dung import csdl, dang_bai, du_lieu as dl, nhap_facebook, san_xuat as sx
 
 log = logging.getLogger("autoreup")
 
@@ -62,9 +63,13 @@ def _kho_ke_hoach(db, trang_id: str, bay_gio: datetime) -> bool:
 def quet(bay_gio: datetime | None = None) -> dict:
     """Một lần quét: xếp các việc tới hạn. Trả {ke_hoach, viet_bai, anh} là số việc đã xếp (để test và để giao diện hiện)."""
     bg = bay_gio or datetime.now()
-    ra = {"ke_hoach": 0, "viet_bai": 0, "anh": 0, "trang_moi": 0}
+    ra = {"ke_hoach": 0, "viet_bai": 0, "anh": 0, "trang_moi": 0, "dang": 0}
     if tam_dung():
         return ra
+    try:
+        ra["dang"] = dang_bai.quet_tu_dong(bg)          # đăng bài ĐÃ DUYỆT tới giờ của Page bật Tự đăng (không cần AI nên chạy trước phần AI)
+    except Exception:
+        log.exception("Lịch Nội dung: lỗi khi quét việc đăng bài")
     chu_ok = sx.ai_chu_san_sang()
     anh_ok = bool(sx.nguon_anh())
     ra["trang_moi"] = nhap_facebook.quet_tu_dong() if chu_ok else 0      # Page Facebook mới trong Nơi đăng (công tắc riêng, mặc định tắt)
@@ -148,7 +153,8 @@ def tong_quan_lich(bay_gio: datetime | None = None) -> dict:
             "AND b.trang_thai = 'chua_viet' ORDER BY b.gio_du_kien LIMIT 1").fetchone()
         n_ke_hoach = db.execute("SELECT COUNT(*) n FROM trang WHERE luu_tru = 0 AND tu_dong_ke_hoach = 1").fetchone()["n"]
         n_viet = db.execute("SELECT COUNT(*) n FROM trang WHERE luu_tru = 0 AND tu_dong_viet = 1").fetchone()["n"]
-    return {"tam_dung": tam_dung(), "tu_nhap_facebook": tu_nhap_facebook(), "trang_tu_dong_ke_hoach": n_ke_hoach, "trang_tu_dong_viet": n_viet,
+        n_dang = db.execute("SELECT COUNT(*) n FROM trang WHERE luu_tru = 0 AND tu_dang = 1").fetchone()["n"]
+    return {"tam_dung": tam_dung(), "tu_nhap_facebook": tu_nhap_facebook(), "trang_tu_dang": n_dang, "trang_tu_dong_ke_hoach": n_ke_hoach, "trang_tu_dong_viet": n_viet,
             "bai_tiep_theo": csdl.dong(tiep), "bay_gio": bg.strftime("%Y-%m-%dT%H:%M:%S")}
 
 

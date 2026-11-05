@@ -29,6 +29,7 @@ META_DU_PHONG = os.environ.get("NOI_DUNG_ANH_META", "1") != "0"
 
 _hang_chu: queue.Queue = queue.Queue()
 _hang_anh: queue.Queue = queue.Queue()
+_hang_dang: queue.Queue = queue.Queue()      # đăng bài lên Facebook (dang_bai.py): MỘT việc tại một thời điểm, tách khỏi viết chữ và tạo ảnh
 _khoi_dong_lock = threading.Lock()
 _da_khoi_dong = False
 _huy: set[str] = set()               # mã lần chạy người dùng huỷ khi còn đang chờ
@@ -115,6 +116,7 @@ def _khoi_dong() -> None:
         _da_khoi_dong = True
         threading.Thread(target=_vong_lap, args=(_hang_chu,), name="noi-dung-chu", daemon=True).start()
         threading.Thread(target=_vong_lap, args=(_hang_anh,), name="noi-dung-anh", daemon=True).start()
+        threading.Thread(target=_vong_lap, args=(_hang_dang,), name="noi-dung-dang", daemon=True).start()
 
 
 def _xep(hang: queue.Queue, lan_chay: dict, ham, *args) -> dict:
@@ -157,6 +159,8 @@ def huy_lan_chay(ma: str) -> dict:
         dl.huy_anh(lc["bai_id"])
     if lc["loai"] == "ke_hoach" and lc["ke_hoach_id"]:
         dl.loi_ke_hoach(lc["ke_hoach_id"], "Đã huỷ.")
+    if lc["loai"] == "dang_bai" and lc["bai_id"]:
+        dl.huy_dang(lc["bai_id"])
     if lc["loai"] == "de_xuat_trang" and lc["trang_id"]:
         dl.dat_de_xuat(lc["trang_id"], "")
     dl.cap_nhat_lan_chay(ma, "huy", "Đã huỷ khi còn chờ.")

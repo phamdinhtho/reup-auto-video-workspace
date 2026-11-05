@@ -25,6 +25,9 @@ DB_FILE = Path(os.environ.get("NOI_DUNG_DB") or THU_MUC_DU_LIEU / "noi_dung.db")
 TRANG_THAI_BAI = ("chua_viet", "dang_viet", "da_viet", "da_duyet", "da_dang", "bo_qua", "loi")
 # Trạng thái ảnh của bài (tách khỏi chữ): ảnh lỗi không làm hỏng bài. `bo_qua` = người dùng không muốn ảnh cho bài này.
 TRANG_THAI_ANH = ("chua", "dang_tao", "xong", "loi", "bo_qua")
+# Trạng thái ĐĂNG lên Facebook của bài (tách khỏi `trang_thai`): '' (chưa đăng) | cho | dang | da_bam (đã bấm Đăng: bài CÓ THỂ đã lên, tuyệt đối không tự đăng lại) |
+# da_dang | loi (lỗi TRƯỚC khi bấm Đăng nên chắc chắn chưa có bài) | chay_thu (đã chạy thử tới nút Đăng, chưa đăng).
+TRANG_THAI_DANG = ("", "cho", "dang", "da_bam", "da_dang", "loi", "chay_thu")
 # Người dùng được tự đặt các trạng thái này (dang_viet và loi do hệ thống đặt)
 TRANG_THAI_TU_DAT = ("chua_viet", "da_viet", "da_duyet", "da_dang", "bo_qua")
 NEN_TANG = ("facebook", "youtube", "tiktok", "instagram", "threads", "khac")
@@ -163,6 +166,18 @@ MIGRATIONS = [
     """
     ALTER TABLE bai ADD COLUMN ai_viet TEXT NOT NULL DEFAULT '';
     ALTER TABLE ke_hoach ADD COLUMN ai TEXT NOT NULL DEFAULT '';
+    """,
+    # --- phiên bản 4: đăng bài lên Facebook (bộ đăng có sẵn của AutoReup) và công tắc tự đăng theo Page
+    """
+    ALTER TABLE trang ADD COLUMN tu_dang INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE trang ADD COLUMN tu_dang_khong_duyet INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE trang ADD COLUMN chay_thu_luc TEXT NOT NULL DEFAULT '';
+    ALTER TABLE bai ADD COLUMN dang_trang_thai TEXT NOT NULL DEFAULT '';
+    ALTER TABLE bai ADD COLUMN dang_loi TEXT NOT NULL DEFAULT '';
+    ALTER TABLE bai ADD COLUMN dang_buoc TEXT NOT NULL DEFAULT '';
+    ALTER TABLE bai ADD COLUMN dang_nguon TEXT NOT NULL DEFAULT '';
+    ALTER TABLE bai ADD COLUMN dang_chay_thu INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE bai ADD COLUMN chay_thu_luc TEXT NOT NULL DEFAULT '';
     """,
 ]
 

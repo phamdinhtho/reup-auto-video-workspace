@@ -11,9 +11,19 @@ function ndRenderPages() {
   }
   for (const p of ND.pages) {
     const st = p.theo_trang_thai || {};
-    const toggle = (field, label) => h("label", { class: "check nd-tg" },
-      h("input", { type: "checkbox", checked: p[field] ? "" : null, autocomplete: "off",
-        onchange: (e) => ndBusy(e.target, async () => { await ndApi("PUT", "/trang/" + p.id, { [field]: e.target.checked }); await ndLoadPages(); await ndLoadOverview(); }) }), label);
+    // opts.xacNhan: hỏi trước khi BẬT (việc nguy hiểm); opts.khoa: lý do đang khoá công tắc (hiện ở tooltip)
+    const toggle = (field, label, opts = {}) => h("label", { class: "check nd-tg" + (opts.nguyHiem ? " nd-tg-danger" : ""), title: opts.khoa || "" },
+      h("input", { type: "checkbox", checked: p[field] ? "" : null, disabled: opts.khoa ? "" : null, autocomplete: "off",
+        onchange: (e) => ndBusy(e.target, async () => {
+          const bat = e.target.checked;
+          try {
+            if (bat && opts.xacNhan && !(await confirmDialog(opts.xacNhan, { title: label, ok: "Bật", danger: !!opts.nguyHiem }))) return;
+            await ndApi("PUT", "/trang/" + p.id, { [field]: bat });
+          } finally {
+            await ndLoadPages();                                  // lỗi hoặc bỏ qua thì trả công tắc về đúng trạng thái trên máy chủ
+            await ndLoadOverview();
+          }
+        }) }), label);
     box.append(h("article", { class: "nd-page-card", dataset: { archived: p.luu_tru ? "1" : "0" } },
       h("div", { class: "nd-pc-head" },
         h("h3", {}, p.ten),
@@ -30,6 +40,16 @@ function ndRenderPages() {
         p.ngay_cuoi_ke_hoach ? h("span", {}, "Kế hoạch tới ", h("b", {}, p.ngay_cuoi_ke_hoach)) : null),
       h("div", { class: "nd-pc-toggles" },
         toggle("tu_dong_ke_hoach", "Tự lập kế hoạch"), toggle("tu_dong_viet", "Tự viết bài"), toggle("tao_anh", "Tự tạo ảnh")),
+      p.dich_dang_id ? h("div", { class: "nd-pc-post" },
+        h("div", { class: "nd-pc-post-h" }, "Đăng lên Facebook", h("span", { class: "hint" }, p.chay_thu_luc ? ` · đã chạy thử lúc ${ndFmtTime(p.chay_thu_luc)}` : " · chưa chạy thử")),
+        h("div", { class: "nd-pc-toggles" },
+          toggle("tu_dang", "Tự đăng bài đã duyệt đúng giờ", {
+            khoa: p.chay_thu_luc || p.tu_dang ? "" : "Cần chạy thử đăng ít nhất một bài của Page này trước (nút Chạy thử đăng ở khung bài).",
+            xacNhan: `Bật TỰ ĐĂNG cho Page "${p.ten}"?\nĐúng giờ dự kiến, AutoReup sẽ ĐĂNG CÔNG KHAI các bài ĐÃ DUYỆT lên Page này (trễ không quá 6 giờ, mỗi lần một bài). Không thu hồi được.\nBài chưa duyệt sẽ không được đăng.` }),
+          toggle("tu_dang_khong_duyet", "Cả bài CHƯA duyệt", {
+            nguyHiem: true,
+            khoa: p.tu_dang ? "" : "Chỉ bật được khi Tự đăng đang bật.",
+            xacNhan: `Bật đăng cả bài CHƯA DUYỆT cho Page "${p.ten}"?\nAI viết có thể sai số liệu hoặc giọng văn; bài sẽ lên công khai đúng giờ MÀ KHÔNG AI ĐỌC LẠI.\nChỉ nên bật khi bạn tin tưởng chất lượng bài của Page này.` }))) : null,
       h("div", { class: "nd-pc-act" },
         h("button", { class: "btn small", type: "button", onclick: () => { ND.pageId = p.id; ND.planId = ""; $("nd-page").value = p.id; ndSwitchTab("bai"); ndLoadPlans().then(ndLoadPosts); } }, "Mở bài viết"),
         ndProposalButtons(p),
@@ -392,7 +412,7 @@ $("nd-sched-scan").addEventListener("click", (e) => ndBusy(e.currentTarget, asyn
 
 // ---------------------------------------------------------------- Nhật ký
 
-const ND_RUN_TYPE = { de_xuat_trang: "Đề xuất Page", ke_hoach: "Lập kế hoạch", viet_bai: "Viết bài", anh_bai: "Tạo ảnh" };
+const ND_RUN_TYPE = { dang_bai: "Đăng bài", de_xuat_trang: "Đề xuất Page", ke_hoach: "Lập kế hoạch", viet_bai: "Viết bài", anh_bai: "Tạo ảnh" };
 const ND_RUN_STATE = { cho: ["Đang chờ", "paused"], chay: ["Đang chạy", "running"], xong: ["Xong", "done"], loi: ["Lỗi", "error"], huy: ["Đã huỷ", "none"] };
 
 function ndRenderLog() {

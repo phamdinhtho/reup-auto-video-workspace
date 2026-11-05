@@ -130,9 +130,13 @@ Route ở `routes/noi_dung/noi_dung.py`, logic ở `services/noi_dung/`. Mã (`m
 | `POST /bai/{ma}/anh`, `POST /bai/anh-nhieu` `{ids}` | Tạo ảnh minh hoạ (202) |
 | `GET /bai/{ma}/prompt-xem-truoc?loai=viet_bai\|anh_bai` | Prompt đã điền thông tin của bài |
 | `POST /bai/{ma}/khoi-phuc/{so}` | Khôi phục một phiên bản (tạo phiên bản mới) |
+| `POST /bai/{ma}/dang` `{chay_thu}` | Đăng bài lên Page Facebook đã liên kết (202). `chay_thu` BẮT BUỘC: `true` = chạy thử (dừng trước nút Đăng, chụp khung soạn, không cần duyệt), `false` = ĐĂNG CÔNG KHAI THẬT (chỉ bài đã duyệt, có ảnh, Facebook đang đăng nhập). 409 kèm lý do khi chưa được; bài đang ở dấu "đã bấm Đăng" thì không đăng lại |
+| `POST /bai/{ma}/dang/xac-nhan` `{da_len}` | Sau khi kiểm tra Facebook: bài đã lên (`true`, đánh dấu đã đăng) hay chưa (`false`, cho đăng lại). Chỉ khi bài đang ở dấu `da_bam` |
+| `GET /bai/{ma}/chay-thu.png` | Ảnh chụp khung soạn bài lần chạy thử gần nhất (404 nếu chưa có) |
 | `GET /anh/{anh_id}`, `PUT /bai/{ma}/anh-chinh` `{anh_id}`, `DELETE /bai/{ma}/anh/{anh_id}`, `PUT /bai/{ma}/bo-qua-anh` `{bo}` | Phục vụ file ảnh (JPEG), chọn ảnh chính, xoá ảnh, bỏ/dùng lại ảnh cho bài |
 | `GET /lan-chay`, `POST /lan-chay/{ma}/huy` | Nhật ký chạy; chỉ huỷ được việc đang `cho` |
 | `GET/PUT/DELETE /prompt/{loai}` | Mẫu prompt (`ke_hoach`, `viet_bai`, `anh_bai`); `PUT` từ chối biến `{{...}}` lạ; `DELETE` đặt lại mặc định |
+| `PUT /trang/{ma}` `{tu_dang?, tu_dang_khong_duyet?}` | Công tắc tự đăng của Page: `tu_dang` cần Page đã liên kết Facebook và đã chạy thử (409 nếu chưa); `tu_dang_khong_duyet` chỉ khi `tu_dang` bật |
 | `PUT /cai-dat` `{tam_dung?, tu_nhap_facebook?}`, `POST /lich/quet` | Tạm dừng/tiếp tục lịch tự động; bật/tắt tự nhập Page Facebook mới; quét ngay một lần |
 | `GET/PUT /chatgpt`, `POST /chatgpt/login`, `POST /chatgpt/login/cancel`, `POST /chatgpt/check` | Giống `/claude*` nhưng cho ChatGPT (AI dự phòng khi Claude hết lượt); `GET /tong-quan` có thêm `chatgpt` |
 | `GET/PUT /claude`, `POST /claude/login`, `POST /claude/login/cancel`, `POST /claude/check` | Claude web: trạng thái, bật/tắt, đăng nhập một lần bằng cửa sổ riêng, kiểm tra nhanh (không gửi gì). Không có endpoint nào trả cookie hay token |

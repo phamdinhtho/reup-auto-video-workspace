@@ -435,7 +435,7 @@ Trang **AI dịch** có thẻ "Meta AI (thử nghiệm, tài khoản web)": đă
 
 ## Nội dung (tab "Nội dung")
 
-Quy trình sản xuất bài đăng chữ + ảnh cho từng **Page** (Facebook, YouTube, TikTok...): nhập chủ đề của Page, Claude lên kế hoạch, viết từng bài, rồi Gemini tạo ảnh minh hoạ. AutoReup **không đăng bài lên nền tảng nào**: bạn xem, sửa, duyệt, sao chép chữ, tải ảnh rồi tự đăng.
+Quy trình sản xuất bài đăng chữ + ảnh cho từng **Page** (Facebook, YouTube, TikTok...): nhập chủ đề của Page, Claude lên kế hoạch, viết từng bài, rồi Gemini tạo ảnh minh hoạ. Bạn xem, sửa, duyệt rồi **đăng lên Page Facebook** ngay trong AutoReup (bằng tay, hoặc tự đăng đúng giờ nếu bật cho từng Page); với YouTube/TikTok thì sao chép chữ, tải ảnh rồi tự đăng.
 
 Ba prompt chạy lần lượt (xem và sửa ở tab Prompt; prompt "0. Đề xuất Page" chỉ dùng khi nhập Page Facebook):
 
@@ -452,6 +452,16 @@ Ba prompt chạy lần lượt (xem và sửa ở tab Prompt; prompt "0. Đề x
 - **Nhật ký**: các lần chạy (lập kế hoạch, viết bài, tạo ảnh), nguồn (lịch hay bấm tay), kết quả, thời gian; huỷ được việc đang chờ.
 
 **Nhập Page Facebook từ Nơi đăng**: ở tab **Page**, bấm **Nhập Page Facebook** để chọn các Page Facebook bạn đã lưu và đăng nhập ở mục Nơi đăng của Lịch (Chỉnh sửa → Đăng bằng trình duyệt). Chỉ hiện Page (không phải tài khoản cá nhân) và chỉ nhập được khi Facebook đã đăng nhập. Mỗi Page chỉ nhập một lần; ô gợi ý (tuỳ chọn) giúp AI hiểu đúng Page, ví dụ "quán cà phê trứng ở phố cổ". Nếu để bật "Nhờ Claude đề xuất", Claude đề xuất **chủ đề, đối tượng, giọng văn và 4 đến 6 trụ cột nội dung** rồi lưu vào Page (mỗi Page khoảng 1 phút). Claude **không xem được trang Facebook thật**, chỉ suy ra từ tên Page và gợi ý của bạn, nên thẻ Page hiện nhãn "AI đề xuất từ tên Page, chưa xem trang thật" cho tới khi bạn bấm **Xác nhận** hoặc sửa và lưu. Bấm **Đề xuất lại** để AI làm lại (ghi đè các ô đó). Page chưa có chủ đề thì chưa lập được kế hoạch. Ở tab **Kết nối & lịch** có công tắc **tự thêm Page Facebook mới** từ Nơi đăng (mặc định tắt, cần Claude đang bật); Page bạn đã xoá sẽ không bị tự tạo lại.
+
+**Đăng lên Page Facebook** (cần Page đã liên kết Facebook từ Nơi đăng và Facebook đang đăng nhập): trong khung bài có khối **Đăng lên Facebook**. Đăng công khai không thu hồi được nên có nhiều lớp chặn:
+
+- **Chạy thử đăng:** mở trình soạn bài của Facebook, điền chữ và ảnh rồi **dừng trước nút Đăng** (không đăng gì), kèm ảnh chụp để xem. Không cần duyệt bài.
+- **Đăng lên Facebook:** chỉ bài **đã duyệt**, có ảnh. Luôn hỏi xác nhận ("Đăng công khai").
+- **Tự đăng** (công tắc trên thẻ Page, mặc định tắt): chỉ bật được khi Page đã chạy thử thành công ít nhất một bài. Bật rồi, đúng giờ đăng dự kiến AutoReup tự đăng các bài **đã duyệt** (trễ không quá 6 giờ, mỗi lần một bài). Bài chưa duyệt không bao giờ tự lên.
+- **Cả bài CHƯA duyệt** (công tắc nguy hiểm, chỉ bật khi Tự đăng đang bật): cho phép tự đăng cả bài đã viết mà chưa ai đọc lại. AI có thể sai số liệu hoặc giọng văn; chỉ bật khi bạn tin chất lượng bài.
+- **Không bao giờ tự đăng lại:** nếu lỗi xảy ra sau khi đã bấm Đăng thì bài có thể đã lên, bài hiện "Kiểm tra Facebook" và chờ bạn xác nhận "Đã lên rồi" hoặc "Chưa lên, cho đăng lại". Lỗi trước khi bấm Đăng thì chờ bạn bấm lại (lịch không tự thử lại).
+
+Chưa có: nhãn "nội dung do AI tạo" cho Page Facebook, đăng lên YouTube/TikTok.
 
 **Trạng thái bài**: Chưa viết → Đang viết → Đã viết → Đã duyệt → Đã đăng (cộng Bỏ qua, Lỗi). Trạng thái ảnh tách riêng (Chưa có ảnh, Đang tạo, Có ảnh, Ảnh lỗi, Không dùng ảnh), nên ảnh lỗi không làm hỏng bài.
 

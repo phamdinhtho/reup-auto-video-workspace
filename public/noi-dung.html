@@ -21,7 +21,7 @@
         <header class="page-head">
           <div class="page-head-text">
             <h1 id="page-title">Nội dung</h1>
-            <p id="page-desc">Nhập chủ đề của Page: Claude lên kế hoạch 18 bài trong 3 ngày, viết từng bài, rồi Gemini tạo ảnh minh hoạ. Bạn xem, sửa, duyệt và sao chép đi đăng.</p>
+            <p id="page-desc">Nhập chủ đề của Page: Claude lên kế hoạch 18 bài trong 3 ngày, viết từng bài, rồi Gemini tạo ảnh minh hoạ. Bạn xem, sửa, duyệt, rồi đăng lên Page Facebook (bằng tay, hoặc tự đăng đúng giờ nếu bạn bật cho từng Page).</p>
           </div>
         </header>
 
@@ -174,7 +174,7 @@
                   <button id="nd-sched-pause" class="btn small" type="button">Tạm dừng lịch</button>
                 </div>
               </div>
-              <p class="hint">Lịch tự lập kế hoạch mới khi ngày mai chưa có bài, tự viết bài khi tới giờ chuẩn bị, rồi tự tạo ảnh. <b>Lịch không đăng bài lên Facebook hay nền tảng nào</b>, chỉ chuẩn bị chữ và ảnh. Bật từng việc ở thẻ Page. Chỉ chạy khi AutoReup đang mở.</p>
+              <p class="hint">Lịch tự lập kế hoạch mới khi ngày mai chưa có bài, tự viết bài khi tới giờ chuẩn bị, rồi tự tạo ảnh. Lịch chỉ <b>đăng bài lên Facebook</b> khi bạn bật <b>Tự đăng</b> cho Page đó (mặc định tắt; chỉ bài <b>đã duyệt</b> tới giờ đăng dự kiến, trễ không quá 6 giờ, mỗi lần một bài, và không bao giờ tự đăng lại sau khi đã bấm Đăng). Bật từng việc ở thẻ Page. Chỉ chạy khi AutoReup đang mở.</p>
               <div id="nd-sched-status" class="ai-status" aria-live="polite"></div>
               <div id="nd-sched-note" class="hint" aria-live="polite"></div>
             </section>
@@ -241,6 +241,17 @@
           </div>
         </aside>
       </div>
+      <section id="ndb-dang" class="nd-dang" aria-labelledby="ndb-dang-h">
+        <div class="nd-dang-head"><b id="ndb-dang-h">Đăng lên Facebook</b><span id="ndb-dang-badge"></span></div>
+        <div id="ndb-dang-note" class="hint" aria-live="polite"></div>
+        <div class="set-actions">
+          <button id="ndb-dry" class="btn secondary" type="button" title="Mở trình soạn bài của Facebook, điền chữ và ảnh rồi DỪNG trước nút Đăng. Không đăng gì."><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-eye"/></svg>Chạy thử đăng</button>
+          <button id="ndb-post" class="btn" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-upload"/></svg>Đăng lên Facebook</button>
+          <button id="ndb-dang-ok" class="btn secondary" type="button" hidden>Đã lên rồi</button>
+          <button id="ndb-dang-chua" class="btn secondary" type="button" hidden>Chưa lên, cho đăng lại</button>
+          <a id="ndb-dry-img" class="btn secondary" href="#" target="_blank" rel="noopener noreferrer" hidden>Xem ảnh chụp lần chạy thử</a>
+        </div>
+      </section>
       <div class="set-actions ndb-actions">
         <button id="ndb-write" class="btn" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-play"/></svg><span>Viết bài</span></button>
         <button id="ndb-save" class="btn secondary" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-save"/></svg>Lưu chỉnh sửa</button>
