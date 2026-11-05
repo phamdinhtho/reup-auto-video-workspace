@@ -107,3 +107,32 @@ Logo mặc định (chỉ chạy local, lưu ở `data/logo/`): `GET /api/edit/l
 Response 200: `{ region, platform, query, search_query, items: [{ id, title, thumbnail, duration, view_count, channel, url }], has_more }`. `has_more` là `true` khi lô đầy (`items` đủ `limit`) và `offset + limit` chưa chạm 96; giao diện lấy 12 video mỗi lần và nút "Xem thêm" gọi tiếp với `offset` bằng số video server đã trả (Bilibili tính trang theo `offset // limit`, nên `offset` nên là bội của `limit`). Bấm một video trong danh sách sẽ điền `url` vào tab "Dán link" và gọi `/api/analyze`.
 
 Hiện **YouTube** (khu vực `vn`) và **Bilibili** (khu vực `cn`) hoạt động. YouTube dùng tìm kiếm qua yt-dlp. Bilibili dùng API tìm kiếm công khai với mã `buvid` ẩn danh (không cần đăng nhập hay API key), hỗ trợ đủ `sort`, `period`. Các video Bilibili trong danh sách chỉ xem/mở được trên Bilibili: video chỉ có luồng hình và tiếng tách riêng, và API chi tiết video bị chặn (412), nên `/api/analyze` trả lỗi giải thích. `tiktok` và `douyin` trả `501` kèm lý do: yt-dlp không lấy được danh sách TikTok (extractor bị đánh dấu hỏng), và Douyin không có tìm kiếm/hashtag (cookie không giúp phần này). Tổ hợp khu vực/nền tảng không hợp lệ trả `400`. Khu vực chỉ giả lập mã quốc gia khi gọi YouTube nên kết quả theo vùng mang tính tương đối.
+
+## Nội dung (`/api/noi-dung`)
+
+Route ở `routes/noi_dung/noi_dung.py`, logic ở `services/noi_dung/`. Mã (`ma`) là chuỗi 12 ký tự hex do server sinh. Việc AI (lập kế hoạch, viết bài, tạo ảnh) trả **202** kèm một dòng `lan_chay` (`trang_thai: "cho"`); tiến độ xem ở `GET /lan-chay` hoặc đọc lại bài/kế hoạch. Chưa bật Claude (hoặc chưa có AI tạo ảnh) thì **409** kèm hướng dẫn. `GET /prompt/{loai}` nhận thêm `de_xuat_trang`; `GET /tong-quan` có thêm `facebook: {dang_nhap, tong, chua_nhap}`.
+
+| Endpoint | Việc làm |
+|---|---|
+| `GET /tong-quan` | Trạng thái Claude, AI tạo ảnh đang dùng, lịch, số việc đang mở, 20 lần chạy gần nhất |
+| `GET/POST /trang`, `GET/PUT/DELETE /trang/{ma}` | Page (`GET /trang?ca_luu_tru=true` kèm Page đã lưu trữ; `GET /trang/{ma}` thêm `goi_y_bat_dau`; xoá Page xoá cả kế hoạch, bài, ảnh) |
+| `GET /nguon-facebook` | Page Facebook (loại page) của Nơi đăng kèm `trang_id` Page Nội dung đã liên kết; `dang_nhap: false` thì chưa nhập được (kèm `chu_thich`). Không trả link page |
+| `POST /nhap-facebook` `{muc: [{id, goi_y}], de_xuat_ai}` | Nhập các nơi đăng đã chọn thành Page Nội dung (201): `{da_tao[], bo_qua[], de_xuat, de_xuat_ghi_chu}`; 409 nếu Facebook chưa đăng nhập |
+| `POST /trang/{ma}/de-xuat`, `GET /trang/{ma}/de-xuat-xem-truoc`, `POST /trang/{ma}/xac-nhan` | Nhờ AI đề xuất (lại) chủ đề cho Page (202, ghi đè chủ đề/đối tượng/giọng văn); xem prompt; bỏ nhãn "AI đề xuất, cần xem lại" |
+| `POST /trang/{ma}/ke-hoach` `{bat_dau?}` | Lập kế hoạch (202; rỗng thì ngay sau kế hoạch cuối; 409 nếu Page đang lập kế hoạch khác) |
+| `GET /trang/{ma}/prompt-xem-truoc` | Prompt lập kế hoạch đã điền thông tin |
+| `GET /ke-hoach?trang_id=`, `GET/DELETE /ke-hoach/{ma}` | Kế hoạch (kèm số bài, số bài đã viết, có ảnh, đã đăng); chi tiết kèm `bai[]` |
+| `GET /ke-hoach/{ma}/xuat?dinh_dang=csv\|md` | Tải kế hoạch kèm nội dung; CSV chặn công thức Excel |
+| `GET /bai?trang_id&ke_hoach_id&trang_thai&ngay&q&anh&gioi_han&bo_qua` | Danh sách bài đã lọc `{tong, bai[]}` |
+| `GET/PUT /bai/{ma}` | Chi tiết (kèm `phien_ban[]`, `anh[]`) / sửa tay; sửa `noi_dung` tạo phiên bản "tay" |
+| `POST /bai/{ma}/trang-thai` `{trang_thai}` | `chua_viet`, `da_viet`, `da_duyet`, `da_dang`, `bo_qua` (`dang_viet` và `loi` do hệ thống đặt) |
+| `POST /bai/{ma}/viet`, `POST /bai/viet-nhieu` `{ids}` | Viết bài bằng Claude (202); `viet-nhieu` trả `{xep_hang, bo_qua[]}` |
+| `POST /bai/{ma}/anh`, `POST /bai/anh-nhieu` `{ids}` | Tạo ảnh minh hoạ (202) |
+| `GET /bai/{ma}/prompt-xem-truoc?loai=viet_bai\|anh_bai` | Prompt đã điền thông tin của bài |
+| `POST /bai/{ma}/khoi-phuc/{so}` | Khôi phục một phiên bản (tạo phiên bản mới) |
+| `GET /anh/{anh_id}`, `PUT /bai/{ma}/anh-chinh` `{anh_id}`, `DELETE /bai/{ma}/anh/{anh_id}`, `PUT /bai/{ma}/bo-qua-anh` `{bo}` | Phục vụ file ảnh (JPEG), chọn ảnh chính, xoá ảnh, bỏ/dùng lại ảnh cho bài |
+| `GET /lan-chay`, `POST /lan-chay/{ma}/huy` | Nhật ký chạy; chỉ huỷ được việc đang `cho` |
+| `GET/PUT/DELETE /prompt/{loai}` | Mẫu prompt (`ke_hoach`, `viet_bai`, `anh_bai`); `PUT` từ chối biến `{{...}}` lạ; `DELETE` đặt lại mặc định |
+| `PUT /cai-dat` `{tam_dung?, tu_nhap_facebook?}`, `POST /lich/quet` | Tạm dừng/tiếp tục lịch tự động; bật/tắt tự nhập Page Facebook mới; quét ngay một lần |
+| `GET/PUT /chatgpt`, `POST /chatgpt/login`, `POST /chatgpt/login/cancel`, `POST /chatgpt/check` | Giống `/claude*` nhưng cho ChatGPT (AI dự phòng khi Claude hết lượt); `GET /tong-quan` có thêm `chatgpt` |
+| `GET/PUT /claude`, `POST /claude/login`, `POST /claude/login/cancel`, `POST /claude/check` | Claude web: trạng thái, bật/tắt, đăng nhập một lần bằng cửa sổ riêng, kiểm tra nhanh (không gửi gì). Không có endpoint nào trả cookie hay token |

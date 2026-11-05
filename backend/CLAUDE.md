@@ -25,11 +25,12 @@ Các nhóm module (dùng chung cho `routes/<nhóm>/` và `services/<nhóm>/`):
 | `kho_video` | `kho` (lõi Kho), `luu_vao_kho`, `crawl_kenh`, `don_kho`, `thong_ke_kenh`, `kenh`, `ban_xem_h264` | `kho`, `kenh` |
 | `giong_noi` | `long_tieng`, `giong_vieneu`, `worker_vieneu`, `nhan_dang_giong`, `nhan_dien_gioi_tinh` | `long_tieng`, `nhan_dang_giong_noi` |
 | `phu_de` | `dot_phu_de`, `nhan_dien_vung`, `vi_tri_chu`, `che_phu_de`, `doc_chu`, `hieu_dinh`, `phu_de_meta`, `phu_de_youtube` | `lay_phu_de` |
-| `ai` | `dich`, `dich_dai`, `chat_web`, `gemini_web`, `meta_web`, `anh_bia_viet`, `chu_anh_bia`, `lam_moi_thumbnail` (bước làm mới thumbnail bằng Gemini dùng chung cho mọi quy trình: lời nhờ + chọn ảnh bìa gốc + đo độ khác), `chinh_sua_bai_dang` (lọc link/nguồn bằng mã + AI viết lại chữ bài đăng, Quy trình 4) | `quan_ly_ai` |
+| `ai` | `dich`, `dich_dai`, `chat_web`, `claude_web` (viết nội dung bằng claude.ai, phiên riêng, mỗi lượt cuộc trò chuyện mới), `chatgpt_web` (dự phòng khi Claude hết lượt, cùng cách làm), `gemini_web`, `meta_web`, `anh_bia_viet`, `chu_anh_bia`, `lam_moi_thumbnail` (bước làm mới thumbnail bằng Gemini dùng chung cho mọi quy trình: lời nhờ + chọn ảnh bìa gốc + đo độ khác), `chinh_sua_bai_dang` (lọc link/nguồn bằng mã + AI viết lại chữ bài đăng, Quy trình 4) | `quan_ly_ai` |
 | `dung_video` | `bien_tap`, `cong_cu_media`, `doan_ket`, `quy_trinh_chuan`, `anh_bia_moi` | `chinh_sua` |
 | `tu_dong_hoa` | `quy_trinh`, `lich`, `gui_studio`, `dang_trinh_duyet`, `bai_dang` (Quy trình 4: reup bài đăng ảnh + chữ lên Facebook, kho bài `data/bai_dang.json`) | `lich`, `quy_trinh_theo_lich`, `tich_hop_studio`, `dang_trinh_duyet`, `bai_dang` |
+| `noi_dung` | `csdl` (SQLite `data/noi_dung.db`, `MIGRATIONS`), `du_lieu` (SQL: Page, kế hoạch, bài, phiên bản, ảnh, mẫu prompt, lần chạy), `prompt` (3 mẫu + định dạng trả lời cố định + đọc kết quả), `san_xuat` (hai hàng đợi: chữ qua Claude, ảnh qua Gemini rồi Meta), `lich` (bộ hẹn giờ theo Page), `nhap_facebook` (nhập Page Facebook từ Nơi đăng + AI đề xuất chủ đề) | `noi_dung` (`/api/noi-dung`) |
 
-Import theo đường đầy đủ: `from backend.services.kho_video import kho`. Thêm file mới thì đặt vào đúng nhóm; nhóm mới cần `__init__.py` rỗng.
+Import theo đường đầy đủ: `from backend.services.kho_video import kho`. Thêm file mới thì đặt vào đúng nhóm; nhóm mới cần `__init__.py` rỗng. Nhóm `noi_dung` là nhóm duy nhất dùng SQLite thay cho JSON (nhiều bản ghi, cần lọc/tìm/lịch sử phiên bản); xem AGENTS.md mục "Nội dung".
 
 Quy ước: route mỏng, logic nằm ở `services/`; services không import từ `routes/`; `mo_hinh.py` không import service (tránh vòng lặp). Thêm endpoint mới: thêm hàm vào service, mô hình vào `mo_hinh.py` nếu cần, route vào `routes/<tên>.py` rồi `include_router` trong `main.py`. Đường dẫn file dựa vào `config.ROOT`, không dùng `__file__` trực tiếp. Kiểm tra nhanh sau khi sửa: `python -m pyflakes backend` và so sánh `app.openapi()["paths"]`.
 

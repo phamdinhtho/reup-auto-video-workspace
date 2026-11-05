@@ -14,6 +14,7 @@ public/
 ├── edit.html         # Chỉnh sửa
 ├── library.html      # Kho (file video thật + file AutoReup đã tạo)
 ├── schedule.html     # Lịch (một nút lấy video mới, tự chạy theo giờ)
+├── noi-dung.html     # Nội dung (kế hoạch bài đăng 3 ngày, viết bằng Claude, ảnh minh hoạ bằng Gemini; tiền tố JS `nd`)
 ├── ai.html           # AI dịch (quản lý API key, chọn model tải động)
 ├── log.html          # Nhật ký lỗi
 ├── health.html       # Kiểm tra tính năng (một nút chạy thử mọi tính năng, báo cái nào lỗi)
@@ -24,7 +25,7 @@ public/
     ├── templates/    # HTML dựng bằng JS (chèn vào trang): shell.js, editor-panel.js, detail-dialog.js
     ├── shared/       # mọi trang đều nạp: core.js, api.js, settings/ (core, voices, substyle, genres, form, ai, cookies, main)
     ├── features/     # dùng ở nhiều trang: grid.js, detail.js, subtitles.js, editor/ (player, timeline, source, cues, subtitles, logo, watermark, regions, run)
-    └── pages/        # mỗi trang một (vài) file: flow/ (core, form, voices, run, history, result, editor-review, music, queue, auto, main) + swap.js, download.js + dubbox.js, discover.js, saved.js, library/ (core, render, studio, player, select, add, main), edit.js, schedule.js + workflows/ (state, widgets, edit-basic, edit-audio, edit-video, edit-publish, edit-panel, list, actions, main)
+    └── pages/        # mỗi trang một (vài) file: noidung/ (core, bai, cau-hinh, main) + flow/ (core, form, voices, run, history, result, editor-review, music, queue, auto, main) + swap.js, download.js + dubbox.js, discover.js, saved.js, library/ (core, render, studio, player, select, add, main), edit.js, schedule.js + workflows/ (state, widgets, edit-basic, edit-audio, edit-video, edit-publish, edit-panel, list, actions, main)
 ```
 
 - Mỗi tab là **một trang HTML riêng**, chuyển trang bằng link `<a>` (thanh bên do `templates/shell.js` dựng, mục đang mở lấy từ `<body data-page="...">`, đánh dấu bằng `aria-current="page"`). Không build, không framework, không thư viện ngoài.
@@ -34,6 +35,8 @@ public/
 - Mã dùng chung giữa các file đặt ở `shared/`: `core.js` (`$`, `detectPlatform`, `toast`, `createProgress`, `setTheme`, `slugify`, `lastAnalysis`...), `api.js` (`translateTexts`, `saveChannel`, `pollJob`, `loadDubStatus`, `loadEditStatus`/`edStatus`...). Tham chiếu tới thứ chỉ có ở một số trang phải bọc kiểm tra (`$("wf-render")`, `typeof resetWorkflowView === "function"` trong `shared/settings/`).
 
 ## Cấu trúc JS
+
+- Trang Nội dung (`noi-dung.html`, `pages/noidung/`): `core.js` (trạng thái `ND`, `ndApi`, hàm dựng DOM `h()`, dải trạng thái, tab), `bai.js` (danh sách theo ngày, chọn nhiều, lập kế hoạch, hộp thoại một bài `#nd-bai`), `cau-hinh.js` (Page, hộp thoại nhập Page Facebook `#nd-fb`, Prompt, Kết nối và lịch, Nhật ký), `main.js` (khởi động, làm mới 3 giây khi còn việc đang chạy, 20 giây khi rảnh). Chữ do AI hoặc người dùng nhập luôn qua `textContent`/`h()`, không `innerHTML`. Hộp thoại đang sửa dở (`ndb.dirty`) không bị làm mới đè lên chữ người dùng gõ. Trang này PHẢI có `#pbar` (xem `shared/core.js`). Sửa gì trên trang này nên kiểm bằng Edge ẩn với server cách ly như mô tả ở MEMORY.md.
 
 - `detectPlatform`: chỉ để gợi ý UI. Danh sách domain phải khớp `PLATFORMS` trong `../cau_hinh.py`; server mới là nơi quyết định.
 - `analyze()` gọi `POST /api/analyze` (đường dẫn tương đối, cùng domain), `render(data)` đổ dữ liệu ra màn hình.

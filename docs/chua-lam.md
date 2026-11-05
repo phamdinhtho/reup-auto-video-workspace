@@ -62,3 +62,14 @@ Thay vì chạy OCR tại máy (nặng với phần cứng cũ), lấy các khun
 - **Crawl và Lịch cho kênh Bilibili:** vẫn chỉ lấy 30 video mới nhất (`recArchivesByKeywords`). Danh sách ở trang Kênh đã lưu đã đi hết kênh nhờ API có ký wbi (`video_kenh_bilibili.trang_video`, đã đo 28/10/2026); nối crawl vào cùng hàm đó (và cho crawl theo thứ tự lượt xem/năm) là bước tiếp theo nếu cần, nhớ giữ giãn cách vì gọi dồn vẫn có thể bị chặn tạm vài chục phút.
 - **Kuaishou:** đã whitelist nhưng yt-dlp không có extractor nên chưa phân tích được.
 - **Watermark chữ** chỉ áp ở xuất mp4 từ trình chỉnh sửa, quy trình lồng tiếng tự động chưa tự gắn.
+
+## Tab Nội dung: đăng bài và kiểm tra trên trang thật
+
+**Trạng thái:** tab Nội dung (kế hoạch, viết bằng Claude, ảnh bằng Gemini/Meta) đã có, nhưng còn các việc sau chưa làm.
+
+- **Đăng bài** lên Facebook/YouTube hoặc gửi sang Studio: hiện chỉ chuẩn bị chữ và ảnh; người dùng tự sao chép và tải ảnh. Làm lại khi người dùng yêu cầu và chọn nơi đăng.
+- **Kiểm trên trang thật:** bộ chọn của claude.ai đã chạy thật một lần (đề xuất chủ đề Page, 05/11/2026) nhưng kế hoạch 18 bài và viết bài chưa; đường tạo ảnh TỪ CHỮ của Gemini/Meta chưa chạy với tài khoản thật (chỉ có test giả lập); cần một lần chạy có đăng nhập, xem ảnh chụp, rồi chỉnh bộ chọn nếu trang đổi.
+- **Dọn cuộc trò chuyện cũ của Claude** (mỗi lượt để lại một cuộc), và đưa `data/noi_dung.db` vào sao lưu cấu hình.
+- **Đề xuất Page chính xác hơn:** hiện Claude chỉ biết TÊN Page (và gợi ý người dùng gõ). Đọc mô tả, danh mục, vài bài gần đây của Page Facebook THẬT bằng trình duyệt đã đăng nhập (như `lay_thong_tin` đang đọc tên và logo) rồi đưa vào prompt đề xuất sẽ chính xác hơn, nhưng cần bộ chọn đã kiểm trên giao diện Facebook (chưa có). Tự lập kế hoạch ngay sau khi đề xuất cũng chưa làm.
+- **Claude khi claude.ai đòi xác minh Cloudflare:** trình duyệt AutoReup điều khiển bị nhận ra nên có thể lặp xác minh; AutoReup chỉ báo rõ nguyên nhân (không né). Các hướng chính đáng chưa làm: dán kết quả thủ công (người dùng chạy prompt ở trình duyệt của mình rồi dán lại), hoặc gọi API chính thức bằng API key.
+- **ChatGPT dự phòng:** đã chạy thật 05/11/2026 với việc đề xuất Page (18 giây). Chưa chạy thật với kế hoạch 18 bài và viết bài qua ChatGPT, và chưa gặp lúc Claude THẬT báo hết lượt rồi tự chuyển (đã mô phỏng bằng cách tắt Claude). Giao diện chatgpt.com không có nhãn `data-*`, nên việc đọc câu trả lời dựa vào cấu trúc trang và có thể hỏng khi chatgpt.com đổi giao diện (dùng `POST /api/noi-dung/chatgpt/chan-doan` để xem lại cấu trúc).

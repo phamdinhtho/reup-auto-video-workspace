@@ -12,6 +12,7 @@
     ["Xử lý", [
       ["flow", "flow.html", "Quy trình", "ui-flow"],
       ["edit", "edit.html", "Chỉnh sửa", "ui-scissors"],
+      ["noidung", "noi-dung.html", "Nội dung", "ui-edit"],
     ]],
     ["Lưu trữ", [
       ["library", "library.html", "Kho", "ui-archive"],

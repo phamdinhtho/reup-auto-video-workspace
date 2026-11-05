@@ -110,7 +110,7 @@ Script tự tạo `.venv`, cài thư viện và mở **http://127.0.0.1:8000** (
 ├── run-mac.sh         # chạy local trên macOS bằng một lệnh
 ├── run-windows.bat    # chạy local trên Windows bằng một lệnh
 ├── public/            # giao diện: HTML + JS thuần, không build
-│   ├── index.html (Tổng quan), flow.html, download.html, discover.html, saved.html, edit.html, library.html, schedule.html   # mỗi tab một trang
+│   ├── index.html (Tổng quan), flow.html, download.html, discover.html, saved.html, edit.html, library.html, schedule.html, noi-dung.html   # mỗi tab một trang
 │   ├── css/styles.css #   CSS của giao diện
 │   ├── img/icons.svg  #   biểu tượng nền tảng (Simple Icons, CC0)
 │   └── js/            #   shared/ (dùng chung), features/, pages/ (mỗi trang), templates/ (HTML dựng bằng JS)

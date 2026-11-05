@@ -432,3 +432,31 @@ Trang **AI dịch** có thẻ "Meta AI (thử nghiệm, tài khoản web)": đă
 
 Ở mục **Video gốc**, tick "Lấy lời bằng cách gửi video cho Meta AI nghe" (cần đăng nhập Meta AI ở trang AI dịch). Server ghép hình và tiếng (nếu Kho lưu tách), tải mp4 lên Meta AI bằng cửa sổ trình duyệt riêng, hỏi từng câu kèm mốc giây rồi đưa thành các dòng lời gốc `[bắt đầu, độ dài, chữ]`; sau đó dịch các ngôn ngữ đích bằng DeepSeek như thường (bản dịch tiếng Việt Meta kèm sẵn chưa được dùng). Đã đo: video 207 giây mất khoảng 67–73 giây (khoảng 0,33 lần thời lượng), video thử có giờ thật lệch mốc trung bình 0,4 giây. Nhanh hơn nhận dạng giọng nói tại máy nhưng phụ thuộc trang Meta (đổi giao diện hoặc giới hạn tần suất thì lỗi; khi đó bỏ tick để dùng nhận dạng giọng nói). Giới hạn của mình: file tối đa 400 MB, video tối đa 1 giờ (chưa thử lớn hơn 28 MB). Chưa có trong quy trình theo lịch (cần Meta và người duyệt).
 - **Biểu mẫu Quy trình tối giản bằng biểu tượng:** nhãn và nút ở mục "Ngôn ngữ và giọng đọc" chỉ còn biểu tượng (tên nằm ở tooltip khi rê chuột và ở `aria-label`): lưu/xoá mẫu, ngôn ngữ (một dòng tóm tắt kèm nút bút chì), thể loại dịch (kèm nút bánh răng "Đổi AI dịch", chuyển màu cảnh báo khi AI vừa lỗi), giọng nữ/nam (♀/♂, cả ở các ô chọn giọng và Cài đặt). Các đoạn giải thích dài thu thành biểu tượng (i) cạnh tuỳ chọn: rê chuột để xem nhanh, bấm để mở/đóng ngay dưới (thêm `data-tip` vào `.hint` để dùng). Các mục gập mở được nhiều mục cùng lúc.
+
+## Nội dung (tab "Nội dung")
+
+Quy trình sản xuất bài đăng chữ + ảnh cho từng **Page** (Facebook, YouTube, TikTok...): nhập chủ đề của Page, Claude lên kế hoạch, viết từng bài, rồi Gemini tạo ảnh minh hoạ. AutoReup **không đăng bài lên nền tảng nào**: bạn xem, sửa, duyệt, sao chép chữ, tải ảnh rồi tự đăng.
+
+Ba prompt chạy lần lượt (xem và sửa ở tab Prompt; prompt "0. Đề xuất Page" chỉ dùng khi nhập Page Facebook):
+
+1. **Lập kế hoạch**: từ chủ đề Page, Claude lập `số ngày x số bài mỗi ngày` chủ đề (mặc định 3 ngày x 6 bài = 18 bài), mỗi bài có tiêu đề dự kiến, góc triển khai, dạng bài, mục tiêu. Kế hoạch mới tránh các chủ đề đã dùng gần đây; hai chủ đề quá giống nhau thì có cảnh báo.
+2. **Viết bài**: viết đúng một chủ đề thành bài hoàn chỉnh (tiêu đề, nội dung, câu hỏi tương tác, hashtag). Mỗi lần viết và mỗi lần bạn sửa tay là một phiên bản, khôi phục được.
+3. **Tạo ảnh**: từ tiêu đề và nội dung bài, Gemini tạo một ảnh minh hoạ (tỉ lệ mặc định 4:5); Gemini lỗi hoặc hết hạn mức thì Meta AI làm phụ. Tạo lại được nhiều lần, giữ các ảnh cũ để chọn.
+
+**Các tab**
+
+- **Bài viết**: chọn Page và kế hoạch, bài xếp theo ngày với giờ đăng dự kiến, lọc theo trạng thái (chưa viết, đã viết, đã duyệt, đã đăng, lỗi, thiếu ảnh...), tìm theo mã/chủ đề/nội dung, chọn nhiều bài để viết hoặc tạo ảnh hàng loạt, xuất kế hoạch kèm nội dung ra CSV. Bấm một bài để mở khung chi tiết: sửa chủ đề, góc triển khai, tiêu đề, nội dung, hashtag; Viết/Viết lại; Duyệt; Đã đăng; Bỏ qua; xem prompt sẽ gửi; sao chép bài; tải ảnh; mở cuộc trò chuyện Claude đã viết bài đó.
+- **Page**: thẻ cho từng Page (chủ đề, đối tượng, giọng văn, nền tảng, số ngày, số bài mỗi ngày, khung giờ đăng) và ba công tắc: Tự lập kế hoạch, Tự viết bài, Tự tạo ảnh. Lưu trữ để ẩn Page mà giữ dữ liệu; Xoá thì mất hết bài và ảnh.
+- **Prompt**: sửa ba mẫu, chèn biến như `{{TEN_PAGE}}`, `{{CHU_DE_BAI}}`, đặt lại mặc định. Phần định dạng trả lời được AutoReup giữ cố định để đọc được kết quả.
+- **Kết nối & lịch**: đăng nhập Claude một lần (cửa sổ riêng, nên dùng tài khoản phụ), Kiểm tra, bật "Dùng để viết nội dung"; xem AI tạo ảnh đang dùng (cấu hình ở trang AI dịch); Tạm dừng lịch hoặc Quét ngay.
+- **Nhật ký**: các lần chạy (lập kế hoạch, viết bài, tạo ảnh), nguồn (lịch hay bấm tay), kết quả, thời gian; huỷ được việc đang chờ.
+
+**Nhập Page Facebook từ Nơi đăng**: ở tab **Page**, bấm **Nhập Page Facebook** để chọn các Page Facebook bạn đã lưu và đăng nhập ở mục Nơi đăng của Lịch (Chỉnh sửa → Đăng bằng trình duyệt). Chỉ hiện Page (không phải tài khoản cá nhân) và chỉ nhập được khi Facebook đã đăng nhập. Mỗi Page chỉ nhập một lần; ô gợi ý (tuỳ chọn) giúp AI hiểu đúng Page, ví dụ "quán cà phê trứng ở phố cổ". Nếu để bật "Nhờ Claude đề xuất", Claude đề xuất **chủ đề, đối tượng, giọng văn và 4 đến 6 trụ cột nội dung** rồi lưu vào Page (mỗi Page khoảng 1 phút). Claude **không xem được trang Facebook thật**, chỉ suy ra từ tên Page và gợi ý của bạn, nên thẻ Page hiện nhãn "AI đề xuất từ tên Page, chưa xem trang thật" cho tới khi bạn bấm **Xác nhận** hoặc sửa và lưu. Bấm **Đề xuất lại** để AI làm lại (ghi đè các ô đó). Page chưa có chủ đề thì chưa lập được kế hoạch. Ở tab **Kết nối & lịch** có công tắc **tự thêm Page Facebook mới** từ Nơi đăng (mặc định tắt, cần Claude đang bật); Page bạn đã xoá sẽ không bị tự tạo lại.
+
+**Trạng thái bài**: Chưa viết → Đang viết → Đã viết → Đã duyệt → Đã đăng (cộng Bỏ qua, Lỗi). Trạng thái ảnh tách riêng (Chưa có ảnh, Đang tạo, Có ảnh, Ảnh lỗi, Không dùng ảnh), nên ảnh lỗi không làm hỏng bài.
+
+**Lịch tự động** (mặc định tắt, bật theo từng Page; chỉ chạy khi AutoReup đang mở): tự lập kế hoạch mới khi ngày mai chưa có bài (sau giờ đã đặt, mặc định 05:00), tự viết bài trước giờ đăng dự kiến (mặc định 90 phút), tự tạo ảnh cho bài đã viết. Lỗi thì thử lại tối đa 3 lần, giãn 10, 30, 60 phút; Claude hết lượt hoặc Gemini hết hạn mức thì nghỉ rồi thử lại, không tính vào số lần lỗi.
+
+**ChatGPT dự phòng khi Claude hết lượt**: ở tab **Kết nối & lịch**, thẻ ChatGPT: đăng nhập một lần (cửa sổ riêng, nên dùng tài khoản phụ), Kiểm tra, rồi bật **Dùng làm dự phòng**. Từ đó, khi Claude báo hết lượt nhắn (hoặc đang nghỉ vì hết lượt), AutoReup tự chuyển việc viết sang ChatGPT; Claude dùng được lại thì quay về Claude. Chỉ chuyển khi **hết lượt**: lỗi khác của Claude vẫn được báo, không âm thầm đổi AI. Cả hai cùng hết lượt thì chờ rồi thử lại (không tính là lỗi). Bài và kế hoạch do ChatGPT viết có ghi "viết bởi ChatGPT". ChatGPT cho chat ẩn danh nên AutoReup chỉ nhận khi bạn đã đăng nhập.
+
+**Lưu ý**: mỗi lần viết hoặc lập kế hoạch mở một cuộc trò chuyện mới trên claude.ai (hoặc chatgpt.com), nên lịch sử tài khoản Claude sẽ có nhiều cuộc (xoá bớt trên claude.ai). Chữ do Claude viết là nội dung AI: hãy đọc lại, đặc biệt các số liệu, trước khi đăng. Dữ liệu ở `data/noi_dung.db` và `data/noi_dung/anh/` (không đồng bộ Firebase; sao lưu bằng cách chép hai chỗ này).
