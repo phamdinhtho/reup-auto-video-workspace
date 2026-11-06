@@ -1,0 +1,41 @@
+"""Ba tầng của AutoReup, mỗi tầng một nhóm việc lịch riêng (engine ở `he_thong/lich_tang.py`).
+
+    1. luu_tru  (tang_luu_tru): lấy video về Kho, giữ Kho. Vào: link/kênh. Ra: mục Kho có file.
+    2. xu_ly    (tang_xu_ly):   xử lý video chưa xử lý trong Kho. Vào: mục Kho. Ra: thành phẩm trong Kho.
+    3. studio   (tang_studio):  đăng thành phẩm và nội dung. Vào: thành phẩm trong Kho. Ra: bài đã đăng.
+
+Luật phụ thuộc: tầng sau chỉ ĐỌC dữ liệu tầng trước qua Kho (`kho_video.kho`), tầng trước không gọi tầng sau. Xem docs/kien-truc-3-tang.md."""
+
+from backend.services.tang import tang_luu_tru, tang_studio, tang_xu_ly
+
+
+def dang_ky_tat_ca() -> None:
+    for tang in (tang_luu_tru, tang_xu_ly, tang_studio):
+        tang.dang_ky_viec()
+
+
+# Mô tả để giao diện vẽ dải 3 tầng: vào/ra của mỗi tầng và thứ nó trao cho tầng kế (qua Kho)
+MO_TA = {
+    "luu_tru": {"ten": "Lưu trữ", "tom_tat": "Lấy video về Kho và giữ Kho", "vao": "Link, kênh đã lưu", "ra": "Video gốc có file trong Kho"},
+    "xu_ly": {"ten": "Xử lý video", "tom_tat": "Dịch, lồng tiếng, phụ đề, dựng, ảnh bìa", "vao": "Video gốc chưa xử lý", "ra": "Thành phẩm trong Kho"},
+    "studio": {"ten": "Studio", "tom_tat": "Đăng thành phẩm và nội dung bài viết", "vao": "Thành phẩm trong Kho", "ra": "Bài đã đăng"},
+}
+
+
+def thong_ke() -> dict:
+    """Số liệu thật của từng tầng, đọc từ Kho (một lượt). Kho tắt hoặc chưa đọc được (Firebase mất mạng) thì trả {} để giao diện hiện "–"."""
+    try:
+        from backend.services.kho_video import kho
+        muc = kho.list_items()
+        goc = [m for m in muc if not m.get("product")]
+        pub = {id(m): kho.public_item(m) for m in muc}
+    except Exception:
+        return {}
+    co_file = [m for m in goc if not pub[id(m)]["missing"]]
+    flow = [(pub[id(m)]["flow"] or {}).get("status") for m in co_file]
+    thanh_pham = [m for m in muc if m.get("product") and not pub[id(m)]["missing"]]
+    return {
+        "luu_tru": {"video_goc": len(co_file), "chua_xu_ly": sum(1 for s in flow if s in (None, "error"))},
+        "xu_ly": {"dang_xu_ly": flow.count("running") + flow.count("paused"), "da_xong": flow.count("done"), "loi": flow.count("error")},
+        "studio": {"cho_dang": sum(1 for m in thanh_pham if not m.get("completed")), "hoan_thanh": sum(1 for m in thanh_pham if m.get("completed"))},
+    }

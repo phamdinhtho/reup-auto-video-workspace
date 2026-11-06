@@ -10700,3 +10700,290 @@ dialog#nd-fb::backdrop { background: rgba(0, 0, 0, .6); }
   .ndb-row2, .ndb-row3 { grid-template-columns: 1fr; }
   .nd-actions { margin-left: 0; }
 }
+
+/* =====================================================================
+   Ba tầng (06/11/2026): thanh bên theo tầng + trang Điều phối.
+   Không gradient, không phát sáng, không đổ bóng; nhấn bằng màu --btn (cam đất).
+   ===================================================================== */
+
+/* ---------- Thanh bên: mỗi tầng một nhóm có số thứ tự, các mục nằm trên một đường nối ---------- */
+@media (min-width: 821px) {
+  .sidebar { overflow-y: auto; scrollbar-width: thin; }
+  .side-card { flex: none; }
+  .tabs { gap: 0; }
+  .tab { margin-bottom: 1px; }
+
+  .tab-group.tier {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 18px 0 4px;
+    padding: 4px 8px 4px 2px;
+    border-radius: 8px;
+    text-transform: none;
+    letter-spacing: 0;
+    opacity: 1;
+    color: var(--text);
+    text-decoration: none;
+  }
+
+  .tab-group.tier:hover { background: color-mix(in srgb, var(--surface-2) 70%, transparent); }
+  .tab-group.tier:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+
+  .tier-n {
+    flex: none;
+    width: 22px;
+    height: 22px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--border-strong);
+    border-radius: 50%;
+    background: var(--surface);
+    color: var(--muted);
+    font-size: 11.5px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .tier.is-on .tier-n { background: var(--btn); border-color: var(--btn); color: #fff; }
+
+  .tier-t { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+  .tier-t b { font-size: 13px; font-weight: 650; color: var(--text); }
+  .tier-t small { font-size: 11px; font-weight: 500; color: var(--muted); }
+
+  .tier-c {
+    margin-left: auto;
+    padding: 1px 7px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    color: var(--muted);
+    font-size: 10.5px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .tier-c[data-busy="1"] { border-color: var(--btn); color: var(--primary-text); }
+
+  /* Đường nối: tâm vòng số ở x = 13px, các mục của tầng dựa vào đó */
+  .tab[data-tier]:not([aria-current="page"]) {
+    margin-left: 12px;
+    padding-left: 18px;
+    border-radius: 0 8px 8px 0;
+    box-shadow: inset 1px 0 0 var(--border-strong);
+  }
+
+  .tab[data-tier][aria-current="page"] {
+    margin-left: 12px;
+    padding-left: 18px;
+    border-radius: 0 8px 8px 0;
+  }
+
+  .tab[data-tier] .ico { width: 17px; height: 17px; }
+}
+
+/* ---------- Trang Điều phối: dải ba tầng ---------- */
+.tg-flow {
+  list-style: none;
+  margin: 0 0 18px;
+  padding: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: stretch;
+}
+
+.tg-step { display: flex; min-width: 0; }
+
+.tg-tier {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color .12s;
+}
+
+.tg-tier:hover { border-color: var(--border-strong); }
+.tg-tier[aria-pressed="true"] { border-color: var(--btn); outline: 1px solid var(--btn); }
+.tg-tier:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+
+.tg-tier-head { display: flex; align-items: flex-start; gap: 12px; }
+.tg-tier-t { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.tg-tier-t b { font-size: 16px; font-weight: 700; letter-spacing: -.01em; }
+.tg-tier-t span { font-size: 12.5px; color: var(--muted); line-height: 1.4; }
+
+.tg-n {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.tg-n.sm { width: 18px; height: 18px; font-size: 10.5px; }
+.tg-tier[aria-pressed="true"] .tg-n,
+.tg-tab[aria-selected="true"] .tg-n { background: var(--btn); border-color: var(--btn); color: #fff; }
+
+.tg-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border: 1px solid var(--btn);
+  border-radius: 999px;
+  color: var(--primary-text);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.tg-live i { width: 6px; height: 6px; border-radius: 50%; background: var(--btn); }
+
+.tg-io { display: grid; gap: 4px; font-size: 12.5px; color: var(--text); }
+.tg-io div { display: flex; gap: 8px; }
+.tg-io span { flex: none; width: 28px; color: var(--muted); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; padding-top: 1px; }
+
+.tg-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.tg-stat { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 8px; background: var(--surface-2); }
+.tg-stat b { font-size: 22px; font-weight: 650; letter-spacing: -.02em; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.tg-stat span { font-size: 11.5px; color: var(--muted); }
+
+.tg-tier-foot { display: flex; justify-content: space-between; gap: 8px; padding-top: 12px; border-top: 1px solid var(--border); font-size: 12px; color: var(--muted); }
+
+.tg-link {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 64px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.tg-link-ico { width: 18px; height: 18px; }
+
+/* ---------- Trang Điều phối: bảng việc lịch của tầng ---------- */
+.tg-panel { display: flex; flex-direction: column; gap: 16px; }
+.tg-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.tg-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+
+.tg-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 14px 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tg-tab:hover { color: var(--text); border-color: var(--border-strong); }
+.tg-tab[aria-selected="true"] { background: var(--surface-2); color: var(--text); border-color: var(--border-strong); }
+
+.tg-intro h2 { margin: 0 0 2px; font-size: 18px; letter-spacing: -.01em; }
+.tg-intro p { margin: 0; }
+.tg-h3 { margin: 6px 0 0; font-size: 13px; font-weight: 650; color: var(--muted); text-transform: uppercase; letter-spacing: .07em; }
+.tg-muted { color: var(--muted); font-size: 12.5px; }
+
+.tg-jobs { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+.tg-jobs:empty { display: none; }
+
+.tg-row {
+  display: grid;
+  grid-template-columns: minmax(220px, 2.3fr) minmax(110px, 1fr) minmax(80px, .7fr) minmax(150px, 1.4fr) 168px;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--border);
+  font-size: 13.5px;
+}
+
+.tg-row:first-child { border-top: 0; }
+.tg-row-h { padding-block: 9px; background: var(--surface-2); color: var(--muted); font-size: 11px; font-weight: 650; text-transform: uppercase; letter-spacing: .07em; }
+.tg-row[data-on="0"] .tg-job b { color: var(--muted); }
+
+.tg-job { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.tg-job > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.tg-job b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tg-kind { font-size: 12px; color: var(--muted); }
+.tg-cell { display: flex; flex-direction: column; gap: 3px; align-items: flex-start; min-width: 0; }
+.tg-last { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.tg-err { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--error-text); font-size: 12px; }
+.tg-acts { display: flex; gap: 6px; justify-content: flex-end; }
+
+.tg-switch { position: relative; flex: none; width: 36px; height: 20px; cursor: pointer; }
+.tg-switch input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.tg-switch i { position: absolute; inset: 0; border-radius: 999px; background: var(--border-strong); transition: background .12s; pointer-events: none; }
+.tg-switch i::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .12s; }
+.tg-switch input:checked + i { background: var(--btn); }
+.tg-switch input:checked + i::after { transform: translateX(16px); }
+.tg-switch input:focus-visible + i { outline: 2px solid var(--ring); outline-offset: 2px; }
+
+.tg-empty { padding: 28px 16px; border: 1px dashed var(--border-strong); border-radius: 10px; color: var(--muted); text-align: center; font-size: 13.5px; }
+
+.tg-history { display: flex; flex-direction: column; }
+.tg-hrow { display: grid; grid-template-columns: auto minmax(120px, 1.2fr) auto minmax(0, 2fr); align-items: center; gap: 12px; padding: 9px 2px; border-top: 1px solid var(--border); font-size: 13px; }
+.tg-hrow:first-child { border-top: 0; }
+.tg-hrow b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tg-hmsg { color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- Hộp thoại thêm / sửa việc ---------- */
+dialog#tg-dlg {
+  width: min(560px, calc(100% - 32px));
+  max-height: calc(100% - 32px);
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 24px 70px rgba(0, 0, 0, .4);
+  overflow: auto;
+}
+
+dialog#tg-dlg::backdrop { background: rgba(0, 0, 0, .6); }
+#tg-form { display: flex; flex-direction: column; gap: 14px; }
+#tg-form h3 { margin: 16px 0 0; }
+#tg-form .hint { margin: 0; }
+.tg-params { display: flex; flex-direction: column; gap: 12px; }
+.tg-params:empty { display: none; }
+.tg-public.notice-warn { display: block; margin: 0; font-size: 13.5px; }
+.tg-when { display: flex; gap: 12px; }
+.tg-when .e-field { flex: 1; }
+.tg-actions { justify-content: flex-end; }
+
+/* ---------- Màn hình hẹp ---------- */
+@media (max-width: 1000px) {
+  .tg-flow { grid-template-columns: minmax(0, 1fr); }
+  .tg-link { width: auto; flex-direction: row; padding: 8px 0; }
+  .tg-link-ico { transform: rotate(90deg); }
+
+  .tg-row { grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; }
+  .tg-row-h { display: none; }
+  .tg-job { grid-column: 1 / -1; }
+  .tg-cell::before { content: attr(data-l); color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; }
+  .tg-acts { grid-column: 1 / -1; justify-content: flex-start; }
+  .tg-hrow { grid-template-columns: auto minmax(0, 1fr); }
+  .tg-hrow .tg-muted, .tg-hmsg { grid-column: 1 / -1; }
+}

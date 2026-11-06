@@ -13,6 +13,7 @@ public/
 ├── saved.html        # Kênh đã lưu
 ├── edit.html         # Chỉnh sửa
 ├── library.html      # Kho (file video thật + file AutoReup đã tạo)
+├── tang.html         # Điều phối 3 tầng (dải Lưu trữ → Xử lý video → Studio kèm số liệu từ Kho, việc lịch riêng của từng tầng; JS `pages/tang.js`, tiền tố `tg`)
 ├── schedule.html     # Lịch (một nút lấy video mới, tự chạy theo giờ)
 ├── noi-dung.html     # Nội dung (kế hoạch bài đăng 3 ngày, viết bằng Claude, ảnh minh hoạ bằng Gemini; tiền tố JS `nd`)
 ├── ai.html           # AI dịch (quản lý API key, chọn model tải động)
@@ -28,6 +29,7 @@ public/
     └── pages/        # mỗi trang một (vài) file: noidung/ (core, bai, cau-hinh, main) + flow/ (core, form, voices, run, history, result, editor-review, music, queue, auto, main) + swap.js, download.js + dubbox.js, discover.js, saved.js, library/ (core, render, studio, player, select, add, main), edit.js, schedule.js + workflows/ (state, widgets, edit-basic, edit-audio, edit-video, edit-publish, edit-panel, list, actions, main)
 ```
 
+- **Thanh bên theo 3 tầng (06/11/2026)**: `GROUPS` ở `templates/shell.js` xếp mục theo chiều dữ liệu chảy: Tổng quan, Điều phối 3 tầng, rồi ba nhóm có số thứ tự ① Lưu trữ (Tải video, Khám phá, Kênh đã lưu, Kho) → ② Xử lý video (Quy trình, Chỉnh sửa, Lịch quy trình) → ③ Studio (Nội dung), cuối là Hệ thống. Tiêu đề nhóm là link `tang.html#<tầng>`, hiện số việc lịch đang bật (`GET /api/tang`, lỗi thì bỏ qua); mục của tầng nằm trên đường nối (CSS ở cuối `styles.css`, chỉ từ 821px; màn hẹp thì ẩn tiêu đề nhóm như cũ). Trang mới phải có `#pbar` (`core.js` đòi) và `body[data-page]` khớp khoá trong `GROUPS`.
 - Mỗi tab là **một trang HTML riêng**, chuyển trang bằng link `<a>` (thanh bên do `templates/shell.js` dựng, mục đang mở lấy từ `<body data-page="...">`, đánh dấu bằng `aria-current="page"`). Không build, không framework, không thư viện ngoài.
 - JS là script thường (không `type="module"`), nạp bằng `<script src>` theo thứ tự `templates → shared → features → pages`; mọi file cùng một phạm vi toàn cục. Mỗi trang chỉ liệt kê đúng file nó cần; thêm file mới thì thêm thẻ `<script>` vào các trang dùng nó. Đừng khai báo `const`/`let` trùng tên giữa các file (lỗi lúc nạp).
 - Thanh bên, hộp thoại Cài đặt và `#toast` (mọi trang), khung trình chỉnh sửa `#edit-panel` (trang Quy trình và Chỉnh sửa, chèn thay `<div id="edit-panel-slot">`), khung chi tiết `#detail` (Khám phá, Kênh đã lưu) nằm trong `js/templates/` để không lặp HTML giữa các trang.

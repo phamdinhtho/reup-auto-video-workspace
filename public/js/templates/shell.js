@@ -1,34 +1,44 @@
 /* Khung dùng chung của mọi trang: thanh bên, hộp thoại Cài đặt / Dữ liệu trên máy, thông báo nhanh.
    Chèn ngay tại vị trí thẻ <script> này (đầu .app); trang chọn mục đang mở qua <body data-page="..."> */
 (function () {
-  // Nhóm theo việc: Tổng quan → Thu thập (Tải video, Khám phá, Kênh đã lưu) → Xử lý → Lưu trữ → Cấu hình
+  // Ba tầng theo đúng chiều dữ liệu chảy: ① Lưu trữ → ② Xử lý video → ③ Studio. Tầng sau chỉ đọc kết quả tầng trước qua Kho.
+  // Mỗi tầng là một nhóm có số thứ tự; tiêu đề nhóm bấm vào trang Điều phối của tầng đó (việc lịch riêng). Mục có `tier` nằm trên đường nối của nhóm.
   const GROUPS = [
-    [null, [["overview", "index.html", "Tổng quan", "ui-grid"]]],
-    ["Thu thập", [
+    [null, [
+      ["overview", "index.html", "Tổng quan", "ui-grid"],
+      ["tang", "tang.html", "Điều phối 3 tầng", "ui-sliders"],
+    ]],
+    [{ n: 1, id: "luu_tru", t: "Lưu trữ", s: "Video về Kho" }, [
       ["download", "download.html", "Tải video", "ui-download"],
       ["discover", "discover.html", "Khám phá", "ui-compass"],
       ["saved", "saved.html", "Kênh đã lưu", "ui-bookmark"],
+      ["library", "library.html", "Kho", "ui-archive"],
     ]],
-    ["Xử lý", [
+    [{ n: 2, id: "xu_ly", t: "Xử lý video", s: "Dựng thành phẩm" }, [
       ["flow", "flow.html", "Quy trình", "ui-flow"],
       ["edit", "edit.html", "Chỉnh sửa", "ui-scissors"],
+      ["schedule", "schedule.html", "Lịch quy trình", "ui-clock"],
+    ]],
+    [{ n: 3, id: "studio", t: "Studio", s: "Đăng bài" }, [
       ["noidung", "noi-dung.html", "Nội dung", "ui-edit"],
     ]],
-    ["Lưu trữ", [
-      ["library", "library.html", "Kho", "ui-archive"],
-      ["schedule", "schedule.html", "Lịch", "ui-clock"],
-    ]],
-    ["Cấu hình", [
+    ["Hệ thống", [
       ["ai", "ai.html", "AI dịch", "ui-wand"],
       ["log", "log.html", "Nhật ký lỗi", "ui-alert"],
       ["health", "health.html", "Kiểm tra tính năng", "ui-check"],
     ]],
   ];
   const page = document.body.dataset.page;
-  const link = ([key, href, label, icon]) =>
-    `<a class="tab" href="${href}" title="${label}"${key === page ? ' aria-current="page"' : ""}><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#${icon}"/></svg><span class="tab-t">${label}</span></a>`;
-  const tabs = GROUPS.map(([title, items]) =>
-    (title ? `<div class="tab-group">${title}</div>` : "") + items.map(link).join("\n        ")
+  const link = (tier) => ([key, href, label, icon]) =>
+    `<a class="tab" href="${href}" title="${label}"${tier ? ` data-tier="${tier}"` : ""}${key === page ? ' aria-current="page"' : ""}><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#${icon}"/></svg><span class="tab-t">${label}</span></a>`;
+  const heading = (g, items) => {
+    if (!g) return "";
+    if (typeof g === "string") return `<div class="tab-group">${g}</div>`;
+    const on = items.some((i) => i[0] === page);
+    return `<a class="tab-group tier${on ? " is-on" : ""}" href="tang.html#${g.id}" data-tier-id="${g.id}" title="Điều phối tầng ${g.n}: ${g.t}"><span class="tier-n" aria-hidden="true">${g.n}</span><span class="tier-t"><b>${g.t}</b><small>${g.s}</small></span><span class="tier-c" hidden></span></a>`;
+  };
+  const tabs = GROUPS.map(([g, items]) =>
+    heading(g, items) + items.map(link(g && typeof g === "object" ? g.id : "")).join("\n        ")
   ).join("\n        ");
 
   const sidebar = `
@@ -261,6 +271,25 @@
       document.body.appendChild(s);
     } catch {
       /* không có /api/firebase (bản cũ) hoặc ngoại tuyến: bỏ qua */
+    }
+  });
+
+  // Số việc lịch đang bật của mỗi tầng ở tiêu đề nhóm; tầng đang chạy việc thì có chấm. Lỗi thì bỏ qua, thanh bên vẫn dùng được
+  document.addEventListener("DOMContentLoaded", async () => {
+    try {
+      const res = await fetch("/api/tang");
+      if (!res.ok) return;
+      for (const t of await res.json()) {
+        const c = document.querySelector(`.tier[data-tier-id="${t.tang}"] .tier-c`);
+        if (!c) continue;
+        const bat = t.viec.filter((v) => v.bat).length;
+        c.hidden = !bat && !t.dang_chay;
+        c.textContent = t.dang_chay ? "Đang chạy" : `${bat} lịch`;
+        c.dataset.busy = t.dang_chay ? "1" : "0";
+        c.title = `${bat}/${t.viec.length} việc lịch của tầng đang bật`;
+      }
+    } catch {
+      /* bản cũ chưa có /api/tang hoặc ngoại tuyến: bỏ qua */
     }
   });
 

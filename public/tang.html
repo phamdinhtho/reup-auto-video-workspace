@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Ba tầng của AutoReup: Lưu trữ, Xử lý video, Studio. Mỗi tầng có lịch việc riêng.">
+  <title>Điều phối 3 tầng · AutoReup</title>
+  <link rel="icon" type="image/png" href="img/logo.png?v=1">
+  <link rel="stylesheet" href="css/styles.css">
+  <script>
+    // Mặc định giao diện tối; chỉ chuyển sang sáng khi người dùng đã chọn
+    try { document.documentElement.dataset.theme = localStorage.getItem("clipnest-theme") === "light" ? "light" : "dark"; } catch { document.documentElement.dataset.theme = "dark"; }
+  </script>
+</head>
+<body data-page="tang">
+  <div class="app">
+    <script src="js/templates/shell.js"></script>
+
+    <div class="content">
+      <div class="wrap">
+        <header class="page-head">
+          <div class="page-head-text">
+            <h1 id="page-title">Điều phối 3 tầng</h1>
+            <p id="page-desc">Mỗi tầng làm một việc và trao kết quả cho tầng kế qua Kho. Mỗi tầng có lịch việc riêng, chạy độc lập.</p>
+          </div>
+        </header>
+
+        <main>
+          <div id="pbar" class="pbar" role="progressbar" aria-label="Tiến trình xử lý" aria-busy="true" hidden>
+            <div class="pbar-track"><div class="pbar-fill"></div></div>
+            <div class="pbar-label hint" aria-live="polite"></div>
+          </div>
+          <ol id="tg-flow" class="tg-flow" aria-label="Chuỗi ba tầng"></ol>
+
+          <section class="card tg-panel" aria-labelledby="tg-title">
+            <div class="tg-panel-head">
+              <div class="tg-tabs" id="tg-tabs" role="tablist" aria-label="Chọn tầng"></div>
+              <button id="tg-new" class="btn" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-plus"/></svg>Thêm việc</button>
+            </div>
+            <div class="tg-intro">
+              <h2 id="tg-title"></h2>
+              <p id="tg-sub" class="hint"></p>
+            </div>
+            <div id="tg-error" class="error" hidden></div>
+            <div id="tg-jobs" class="tg-jobs"></div>
+            <div id="tg-empty" class="tg-empty" hidden></div>
+
+            <h3 class="tg-h3">Lần chạy gần đây</h3>
+            <div id="tg-history" class="tg-history"></div>
+          </section>
+        </main>
+
+        <footer>
+          Lịch chỉ chạy khi AutoReup đang mở. Việc đăng công khai luôn do bạn tự tạo và tự bật.
+        </footer>
+      </div>
+    </div>
+  </div>
+
+  <dialog id="tg-dlg" aria-labelledby="tg-dlg-title">
+    <form id="tg-form" class="dlg-inner" method="dialog" autocomplete="off">
+      <button id="tg-dlg-close" class="dlg-close" type="button" aria-label="Đóng">&times;</button>
+      <h3 id="tg-dlg-title">Thêm việc</h3>
+      <p id="tg-dlg-sub" class="hint"></p>
+
+      <label class="e-field">Tên việc
+        <input id="tg-f-ten" class="text-input" type="text" maxlength="80" required placeholder="Ví dụ: Lấy video kênh A mỗi 6 giờ">
+      </label>
+      <label class="e-field">Loại việc
+        <select id="tg-f-loai"></select>
+      </label>
+      <p id="tg-f-mota" class="hint"></p>
+
+      <div id="tg-f-tham-so" class="tg-params"></div>
+
+      <div class="fgroup"><span class="flabel" id="tg-f-che-do-l">Lịch chạy</span>
+        <div id="tg-f-che-do" class="seg" role="radiogroup" aria-labelledby="tg-f-che-do-l">
+          <label><input type="radio" name="tg-che-do" value="khoang" checked><span>Cứ sau một khoảng</span></label>
+          <label><input type="radio" name="tg-che-do" value="hang_ngay"><span>Hằng ngày vào giờ</span></label>
+        </div>
+      </div>
+      <div class="tg-when">
+        <label id="tg-f-gio-l" class="e-field">Mỗi (giờ)
+          <input id="tg-f-gio" class="text-input" type="number" min="0.1" max="720" step="0.5" value="6">
+        </label>
+        <label id="tg-f-luc-l" class="e-field" hidden>Lúc
+          <input id="tg-f-luc" class="text-input" type="time" value="08:00">
+        </label>
+      </div>
+      <label class="check"><input id="tg-f-bat" type="checkbox"> Bật lịch ngay sau khi lưu</label>
+
+      <div id="tg-dlg-error" class="error" hidden></div>
+      <div class="set-actions tg-actions">
+        <button id="tg-dlg-cancel" class="btn secondary" type="button">Huỷ</button>
+        <button id="tg-dlg-save" class="btn" type="submit">Lưu</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="js/shared/core.js"></script>
+  <script src="js/shared/api.js"></script>
+  <script src="js/shared/settings/core.js"></script>
+  <script src="js/shared/settings/voices.js"></script>
+  <script src="js/shared/settings/substyle.js"></script>
+  <script src="js/shared/settings/genres.js"></script>
+  <script src="js/shared/settings/form.js"></script>
+  <script src="js/shared/settings/ai.js"></script>
+  <script src="js/shared/settings/cookies.js"></script>
+  <script src="js/shared/settings/main.js"></script>
+  <script src="js/pages/tang.js"></script>
+</body>
+</html>

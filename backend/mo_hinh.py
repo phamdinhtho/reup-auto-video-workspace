@@ -653,3 +653,23 @@ class NdDangBai(BaseModel):
 
 class NdXacNhanDang(BaseModel):
     da_len: bool          # bài đã lên Facebook (True) hay chưa lên, cho phép đăng lại (False)
+
+
+class ViecTangTao(BaseModel):
+    """Tạo một việc lịch trong một tầng (xem services/he_thong/lich_tang.py)."""
+    loai: str = Field(min_length=1, max_length=40)
+    ten: str = Field(min_length=1, max_length=80)
+    bat: bool = False                         # mặc định TẮT: việc mới phải được bật có chủ đích
+    che_do: Literal["khoang", "hang_ngay"] = "khoang"
+    moi_gio: float = Field(6, ge=0.05, le=720)
+    luc: str = Field("08:00", max_length=5)
+    tham_so: dict = Field(default_factory=dict)
+
+
+class ViecTangSua(BaseModel):
+    ten: str | None = Field(None, min_length=1, max_length=80)
+    bat: bool | None = None
+    che_do: Literal["khoang", "hang_ngay"] | None = None
+    moi_gio: float | None = Field(None, ge=0.05, le=720)
+    luc: str | None = Field(None, max_length=5)
+    tham_so: dict | None = None

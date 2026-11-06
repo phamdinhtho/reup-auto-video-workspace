@@ -13,7 +13,9 @@ from backend.routes.he_thong.chu_y import bo_dinh_tuyen as chu_y_bo_dinh_tuyen
 from backend.routes.he_thong.sao_luu import bo_dinh_tuyen as sao_luu_bo_dinh_tuyen
 from backend.routes.he_thong.dong_bo_firebase import bo_dinh_tuyen as dong_bo_firebase_bo_dinh_tuyen
 from backend.routes.he_thong.trinh_duyet import bo_dinh_tuyen as trinh_duyet_bo_dinh_tuyen
-from backend.services.he_thong import dong_bo_firebase, trinh_duyet_chung
+from backend.routes.he_thong.tang import bo_dinh_tuyen as tang_bo_dinh_tuyen
+from backend.services.he_thong import dong_bo_firebase, lich_tang, trinh_duyet_chung
+from backend.services.tang import dang_ky_tat_ca as dang_ky_viec_cac_tang
 from backend.routes.tai_ve.quan_ly_cookie import bo_dinh_tuyen as quan_ly_cookie_bo_dinh_tuyen
 from backend.routes.tai_ve.kham_pha import bo_dinh_tuyen as kham_pha_bo_dinh_tuyen
 from backend.routes.tai_ve.tai_qua_may_chu import bo_dinh_tuyen as tai_qua_may_chu_bo_dinh_tuyen
@@ -77,6 +79,8 @@ async def lifespan(_app):
     start_studio_sync()    # tự hỏi Studio các video đã gửi tới đâu và gửi lại mục lỗi (STUDIO_AUTO=0 để tắt)
     start_dang_thuc_day()  # đóng trình duyệt đăng bị sót và đánh dấu việc đăng bị mất khi khởi động lại; quét lại mỗi 5 phút (DANG_THUC_DAY=0 để tắt)
     start_ai_cleaner()     # bộ định giờ tự động dọn session chat cũ của AI lúc 8h sáng hàng ngày
+    dang_ky_viec_cac_tang()   # loại việc của 3 tầng (Lưu trữ / Xử lý video / Studio)
+    lich_tang.start_scheduler()   # mỗi tầng một luồng hẹn giờ riêng (LICH_TANG=0 để tắt)
     start_noi_dung()       # tab Nội dung: dọn việc dở rồi tự lập kế hoạch / viết bài / tạo ảnh theo lịch từng Page (mặc định tắt từng Page)
     threading.Thread(target=trinh_duyet_chung.khoi_dong, name="trinh-duyet-chung", daemon=True).start()   # mở sẵn (hoặc nối lại) MỘT trình duyệt dùng chung khi đã bật; xem trinh_duyet_chung.py
     dong_bo_firebase.start_sao_luu_hang_ngay()   # chế độ Firebase CHÍNH: mỗi ngày một bản sao lưu về data/backup/ (FIREBASE_BACKUP=0 để tắt)
@@ -93,6 +97,7 @@ app.include_router(chu_y_bo_dinh_tuyen)
 app.include_router(sao_luu_bo_dinh_tuyen)
 app.include_router(dong_bo_firebase_bo_dinh_tuyen)
 app.include_router(trinh_duyet_bo_dinh_tuyen)
+app.include_router(tang_bo_dinh_tuyen)
 app.include_router(quan_ly_cookie_bo_dinh_tuyen)
 app.include_router(kham_pha_bo_dinh_tuyen)
 app.include_router(tai_qua_may_chu_bo_dinh_tuyen)
