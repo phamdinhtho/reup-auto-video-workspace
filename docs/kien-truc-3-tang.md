@@ -14,6 +14,8 @@ Viết 06/11/2026. Mục tiêu: chia AutoReup thành 3 tầng độc lập, mỗ
 
 **Đã làm (lượt này):** thanh bên và trang Điều phối theo 3 tầng; bộ lịch việc riêng cho mỗi tầng (`services/he_thong/lich_tang.py`, loại việc ở `services/tang/`, API `/api/tang`). Chưa di chuyển file; các module cũ giữ nguyên chỗ, tầng chỉ là lớp đăng ký việc lịch lên chúng.
 
+**Giao diện tầng 2 (06/11/2026):** thanh bên chỉ còn MỘT mục "Quy trình" dưới ② Xử lý video; ba trang Quy trình (`schedule.html`), Chạy thủ công (`flow.html`) và Chỉnh sửa video (`edit.html`) là ba tab của nó, chung một tiêu đề và dải **Kho (chưa xử lý) → Đang xử lý → Thành phẩm → Studio (chờ đăng)** (`js/shared/xu-ly-head.js`). Thành phẩm chỉ được lưu khi xong MỌI bước của quy trình (`_save_product` chạy sau khi tác vụ dựng xong). Mục tiêu đã chốt: tầng 2 chỉ lấy video trong Kho và xử lý theo loại quy trình; lấy video từ kênh là việc của tầng 1, đăng là việc của tầng 3. **Phần cưỡng chế ở backend chưa làm** (xem dưới).
+
 **Chưa làm (nợ kiến trúc, theo thứ tự nên làm):**
 1. `quy_trinh.py` (tầng 2) vẫn tự lấy video từ kênh (`_crawl_step`, thuộc tầng 1) và tự xếp hàng đăng/làm nốt (`_dang_trinh_duyet`, `_lam_not`, thuộc tầng 3). Cách dùng sạch ngay từ giờ không cần sửa code: quy trình cho tầng 2 để trống `crawl` và `options.dang`; lấy video là việc `quet_kenh` / `crawl_mot_kenh` của tầng 1; đăng là việc `dang_thanh_pham` của tầng 3. Muốn cưỡng chế thì tách hai hàm đó ra khỏi `quy_trinh.py`.
 2. `kho_video/kho.py` import ngược `tu_dong_hoa` (1 chỗ) và `tai_ve` nhiều chỗ: đúng chiều (tầng 1 dùng tải), nhưng `ai`/`phu_de` cũng gọi `kho_video`, cần gom lối vào Kho thành một mặt phẳng hẹp.

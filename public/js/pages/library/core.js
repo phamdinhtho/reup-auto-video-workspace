@@ -3,6 +3,7 @@
 const lib = { items: [], jobs: [], crawls: [], dir: "", pollTimer: null, sig: "", selected: new Set(), tab: "source" };
 try { lib.tab = localStorage.getItem("clipnest-lib-tab") || "source"; } catch {}
 if (!["source", "product", "completed", "excluded", "files"].includes(lib.tab)) lib.tab = "source";
+if (["source", "product", "completed", "excluded", "files"].includes(location.hash.slice(1))) lib.tab = location.hash.slice(1);   // library.html#product mở thẳng tab Thành phẩm
 
 // Thành phẩm: kết quả cuối của quy trình theo lịch và video đã chia/nối (nhóm AutoReup); còn lại là video gốc tải từ nền tảng
 const isProduct = (i) => !!i.product || PRODUCT_PLATFORMS.includes(i.platform);

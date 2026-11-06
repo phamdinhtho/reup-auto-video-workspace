@@ -14,10 +14,9 @@
       ["saved", "saved.html", "Kênh đã lưu", "ui-bookmark"],
       ["library", "library.html", "Kho", "ui-archive"],
     ]],
+    // Tầng 2 chỉ có MỘT mục: ba trang Quy trình (schedule), Chạy thủ công (flow) và Chỉnh sửa (edit) là ba tab của cùng một mục (js/shared/xu-ly-head.js)
     [{ n: 2, id: "xu_ly", t: "Xử lý video", s: "Dựng thành phẩm" }, [
-      ["flow", "flow.html", "Quy trình", "ui-flow"],
-      ["edit", "edit.html", "Chỉnh sửa", "ui-scissors"],
-      ["schedule", "schedule.html", "Lịch quy trình", "ui-clock"],
+      ["schedule", "schedule.html", "Quy trình", "ui-flow", ["flow", "edit"]],
     ]],
     [{ n: 3, id: "studio", t: "Studio", s: "Đăng bài" }, [
       ["noidung", "noi-dung.html", "Nội dung", "ui-edit"],
@@ -29,14 +28,18 @@
     ]],
   ];
   const page = document.body.dataset.page;
-  const link = (tier) => ([key, href, label, icon]) =>
-    `<a class="tab" href="${href}" title="${label}"${tier ? ` data-tier="${tier}"` : ""}${key === page ? ' aria-current="page"' : ""}><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#${icon}"/></svg><span class="tab-t">${label}</span></a>`;
+  const isOn = ([key, , , , alias]) => key === page || (alias || []).includes(page);
+  const link = (tier) => (item) => {
+    const [, href, label, icon] = item;
+    return `<a class="tab" href="${href}" title="${label}"${tier ? ` data-tier="${tier}"` : ""}${isOn(item) ? ' aria-current="page"' : ""}><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#${icon}"/></svg><span class="tab-t">${label}</span></a>`;
+  };
   const heading = (g, items) => {
     if (!g) return "";
     if (typeof g === "string") return `<div class="tab-group">${g}</div>`;
-    const on = items.some((i) => i[0] === page);
+    const on = items.some(isOn);
     return `<a class="tab-group tier${on ? " is-on" : ""}" href="tang.html#${g.id}" data-tier-id="${g.id}" title="Điều phối tầng ${g.n}: ${g.t}"><span class="tier-n" aria-hidden="true">${g.n}</span><span class="tier-t"><b>${g.t}</b><small>${g.s}</small></span><span class="tier-c" hidden></span></a>`;
   };
+  for (const [g, items] of GROUPS) if (g && typeof g === "object" && items.some(isOn)) document.body.dataset.tier = g.id;
   const tabs = GROUPS.map(([g, items]) =>
     heading(g, items) + items.map(link(g && typeof g === "object" ? g.id : "")).join("\n        ")
   ).join("\n        ");
@@ -249,7 +252,9 @@
   // Khung "Tác vụ nền" nổi ở góc phải dưới (js/shared/activity.js)
   document.addEventListener("DOMContentLoaded", () => {
     // backup.js: nút sao lưu/khôi phục trong Cài đặt; shortcuts.js: phím tắt toàn trang
-    for (const src of ["js/shared/activity.js", "js/shared/backup.js", "js/shared/shortcuts.js"]) {
+    const nap = ["js/shared/activity.js", "js/shared/backup.js", "js/shared/shortcuts.js"];
+    if (document.body.dataset.tier === "xu_ly") nap.push("js/shared/xu-ly-head.js");   // tiêu đề, dải Kho → Đang xử lý → Thành phẩm → Studio và ba tab
+    for (const src of nap) {
       const s = document.createElement("script");
       s.src = src;
       document.body.appendChild(s);
