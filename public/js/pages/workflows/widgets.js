@@ -1,5 +1,10 @@
 // Quy trình theo lịch: các mảnh giao diện nhỏ dùng chung (công tắc, ô nhập, thanh trượt, mục gập) và khối tiến độ chạy.
 
+// Giờ dạng ngắn (ví dụ "06/11/2026 10:30"); trước đây nằm ở schedule.js, file đó nay chỉ còn khung lấy video ở trang Kênh đã lưu
+function timeLabel(sec) {
+  return new Date(sec * 1000).toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" });
+}
+
 // Tên ngắn của khung hình xuất (AutoEdit.format) dùng ở tóm tắt mục và danh sách quy trình
 const WA_FRAME_NAMES = { reels: "dọc 9:16", youtube: "ngang 16:9", square: "vuông 1:1" };
 
