@@ -8,7 +8,7 @@ const OV_TOOLS = [
   ["flow.html", "ui-flow", "Quy trình", "Dịch, lồng tiếng và phụ đề nhiều ngôn ngữ."],
   ["edit.html", "ui-scissors", "Chỉnh sửa", "Cắt đoạn, xoá chữ, thêm phụ đề và logo."],
   ["library.html", "ui-archive", "Kho", "Video gốc, thành phẩm và dọn dẹp."],
-  ["schedule.html", "ui-clock", "Lịch", "Quy trình trọn vẹn tự chạy theo lịch."],
+  ["schedule.html", "ui-flow", "Xử lý video", "Xử lý video trong Kho theo loại quy trình, xong thì thành Thành phẩm."],
 ];
 
 async function ovFetch(url) {

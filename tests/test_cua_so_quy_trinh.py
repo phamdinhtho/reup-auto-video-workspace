@@ -143,7 +143,7 @@ class RunTest(unittest.TestCase):
         run = {"id": "r", "status": "running", "trigger": trigger, "started_at": now, "finished_at": None, "cancel": False,
                "items": [], "ok": 0, "failed": 0, "skipped": 0, "error": None, "stage": None, "crawl": None}
         wf = {"id": "w1", "name": "A", "options": {"langs": ["vi"]}, "sources": [], "limit": 5, "schedule": {**NIGHT, "enabled": True}}
-        with mock.patch.object(wfs.time, "time", return_value=now), mock.patch.object(wfs, "_crawl_step"), \
+        with mock.patch.object(wfs.time, "time", return_value=now), \
                 mock.patch.object(wfs, "_eligible_items", return_value=items), mock.patch.object(wfs, "_crawl_profiles", return_value=[]), \
                 mock.patch.object(wfs, "_process_item", side_effect=lambda i, o, n, st, r: st.update(status="done")) as proc, \
                 mock.patch.object(wfs, "_load", return_value=[]), mock.patch.object(wfs, "_save"):

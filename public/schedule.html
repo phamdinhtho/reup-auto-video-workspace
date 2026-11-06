@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Một nút để lấy video mới của các kênh đã lưu về Kho, hoặc đặt giờ tự chạy.">
-  <title>Lịch · AutoReup</title>
+  <meta name="description" content="Quy trình xử lý video theo loại: lấy video có sẵn trong Kho, xử lý rồi lưu thành phẩm.">
+  <title>Quy trình · Xử lý video · AutoReup</title>
   <link rel="icon" type="image/png" href="img/logo.png?v=1">
   <link rel="stylesheet" href="css/styles.css">
   <script>
@@ -34,71 +34,21 @@
             </div>
 
             <div id="schedule-panel">
-              <div id="sc-off" class="error">Kho đang tắt (LIBRARY=0) nên lịch không dùng được.</div>
+              <div id="sc-off" class="error" hidden>Kho đang tắt (LIBRARY=0) nên quy trình không dùng được.</div>
               <div id="sc-body">
                 <section class="sc-main" aria-labelledby="sc-h2">
                   <div class="sc-top">
                     <div>
-                      <h2 id="sc-h2"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-flow"/></svg> Quy trình</h2>
-                      <p class="hint">Mỗi quy trình là một chuỗi trọn vẹn chạy theo lịch riêng: <b>lấy video mới từ kênh</b> → dịch, lồng tiếng và dựng video (hoặc giữ video gốc để reup nguyên bản) → <b>chỉnh sửa tự động</b> → <b>lưu thành phẩm vào Kho</b>. Bấm <b>Tạo quy trình</b> để chọn loại quy trình trước; bấm một dòng để xem các bước và chỉnh sửa. Mỗi lúc chỉ một quy trình chạy.</p>
+                      <h2 id="sc-h2"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-flow"/></svg> Quy trình xử lý</h2>
+                      <p class="hint">Mỗi quy trình có các bước xử lý riêng theo loại của nó: chỉ lấy video <b>đã có trong Kho</b> (chưa xử lý), dịch, lồng tiếng và dựng video (hoặc giữ video gốc để reup nguyên bản), <b>chỉnh sửa tự động</b>, rồi <b>lưu thành phẩm vào Kho</b> khi xong MỌI bước. Việc lấy video về Kho thuộc tầng Lưu trữ, việc đăng thành phẩm thuộc tầng Studio (trang <a href="tang.html">Điều phối</a>). Bấm <b>Tạo quy trình</b> để chọn loại quy trình; bấm một dòng để xem các bước và chỉnh sửa. Mỗi lúc chỉ một quy trình chạy.</p>
                     </div>
                     <button id="wa-new" class="btn" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-plus"/></svg>Tạo quy trình</button>
                   </div>
                   <div id="wa-warn" class="notice-warn" role="alert"></div>
                   <div id="wa-list"></div>
-                  <div id="wa-empty">Chưa có quy trình nào. Bấm "Tạo quy trình" để chọn loại quy trình (Dịch &amp; lồng tiếng hoặc Reup nguyên bản; hoặc lưu tuỳ chọn từ tab <a href="flow.html">Quy trình</a>), rồi chọn kênh nguồn, tuỳ chọn xử lý và lịch.</div>
+                  <div id="wa-empty">Chưa có quy trình nào. Bấm "Tạo quy trình" để chọn loại quy trình (Dịch &amp; lồng tiếng hoặc Reup nguyên bản; hoặc lưu tuỳ chọn từ tab <a href="flow.html">Chạy thủ công</a>), rồi chọn nguồn video trong Kho, tuỳ chọn xử lý và lịch.</div>
                 </section>
 
-                <details class="sc-legacy">
-                  <summary><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-download"/></svg>Chỉ lấy video về Kho (không xử lý)</summary>
-                  <div class="sc-legacy-body">
-                    <p class="hint">Dành cho khi bạn chỉ muốn tải video của các kênh về <a href="library.html">Kho</a>, chưa lồng tiếng. Quy trình ở trên đã tự lấy video từ kênh nó chọn, không cần dùng mục này.</p>
-                    <div class="sc-run">
-                      <button id="sc-run" class="btn" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-play"/></svg><span>Chạy ngay</span></button>
-                      <button id="sc-cancel" class="btn secondary" type="button" hidden>Huỷ</button>
-                    </div>
-                    <div id="sc-status" aria-live="polite"></div>
-
-                    <h3 class="sc-sub-h">Kênh trong lịch</h3>
-                    <div id="sc-channels"></div>
-                    <div id="sc-empty">Chưa có kênh nào. Hãy lưu kênh ở tab <a href="saved.html">Kênh đã lưu</a> (YouTube, TikTok hoặc Bilibili) rồi quay lại đây.</div>
-
-                    <h3 class="sc-sub-h">Tự chạy</h3>
-                    <label class="check"><input id="sc-auto" type="checkbox" autocomplete="off"> Tự lấy video theo lịch</label>
-                    <div id="sc-auto-opts">
-                      <select id="sc-mode" aria-label="Kiểu lịch" autocomplete="off">
-                        <option value="interval">Cứ sau một khoảng</option>
-                        <option value="daily">Hằng ngày vào giờ</option>
-                      </select>
-                      <label id="sc-hours-l">Mỗi
-                        <select id="sc-hours" aria-label="Số giờ" autocomplete="off">
-                          <option value="1">1 giờ</option>
-                          <option value="2">2 giờ</option>
-                          <option value="3">3 giờ</option>
-                          <option value="4">4 giờ</option>
-                          <option value="6">6 giờ</option>
-                          <option value="12">12 giờ</option>
-                          <option value="24">24 giờ</option>
-                          <option value="48">48 giờ</option>
-                        </select>
-                      </label>
-                      <label id="sc-at-l">Lúc <input id="sc-at" class="text-input" type="time" value="08:00" aria-label="Giờ chạy" autocomplete="off"></label>
-                    </div>
-                    <div id="sc-next" class="hint"></div>
-                    <div class="hint">Lịch chỉ chạy khi AutoReup đang mở (server đang chạy). Mở lại sau khi tắt máy thì lịch tính tiếp từ lúc đó.</div>
-
-                    <div class="wf-head sc-hhead"><h3 class="sc-sub-h">Lịch sử lấy video</h3><button id="sc-history-clear" class="linkbtn" type="button" hidden>Xoá tất cả</button></div>
-                    <div id="sc-history"></div>
-                  </div>
-                </details>
-
-                <details id="dang-noi" class="sc-legacy">
-                  <summary><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-upload"/></svg>Nơi đăng (đăng bằng trình duyệt)</summary>
-                  <div class="sc-legacy-body">
-                    <p class="hint">AutoReup tự mở Edge/Chrome với hồ sơ riêng, vào đúng kênh đã lưu, tải video thành phẩm lên và <b>đăng công khai ngay</b>. Đăng nhập một lần (nên dùng tài khoản phụ), sau đó chọn nơi đăng ở mục "Đăng bằng trình duyệt" của từng quy trình. Hỗ trợ YouTube (kênh), Facebook Reels (page hoặc tài khoản cá nhân) và TikTok.</p>
-                    <div id="dang-body"></div>
-                  </div>
-                </details>
               </div>
             </div>
           </section>
@@ -121,15 +71,11 @@
   <script src="js/shared/settings/ai.js"></script>
   <script src="js/shared/settings/cookies.js"></script>
   <script src="js/shared/settings/main.js"></script>
-  <script src="js/pages/schedule.js"></script>
   <script src="js/pages/workflows/state.js"></script>
   <script src="js/pages/workflows/widgets.js"></script>
   <script src="js/pages/workflows/edit-basic.js"></script>
   <script src="js/pages/workflows/edit-audio.js"></script>
   <script src="js/pages/workflows/edit-video.js"></script>
-  <script src="js/shared/dang-trang-thai.js"></script>
-  <script src="js/pages/workflows/dang.js"></script>
-  <script src="js/pages/workflows/dang-loi.js"></script>
   <script src="js/pages/workflows/edit-publish.js"></script>
   <script src="js/pages/workflows/edit-panel.js"></script>
   <script src="js/pages/workflows/list.js"></script>

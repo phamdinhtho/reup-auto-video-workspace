@@ -76,11 +76,11 @@ function waEditGeneral(ctx) {
   return { name, langs, langInputs, chosenLangs, langsField, sec: secGeneral };
 }
 
-// Mục 1b. Lấy video mới từ kênh đã lưu (crawl) trước khi xử lý
+// Mục 1b. Nguồn theo kênh đã lưu: quy trình chỉ xử lý video ĐÃ CÓ trong Kho lấy về từ những kênh này. LẤY video mới về Kho là việc của tầng Lưu trữ
+// (trang Điều phối, việc "Lấy video một kênh"), quy trình không tải gì.
 function waEditCrawl(ctx) {
   const { w, add } = ctx;
   const crawlCfg = w.crawl || { profiles: [], limit: 20 };
-  const crawlOn = waToggle("Tự lấy video mới từ kênh đã lưu trước mỗi lần chạy", (crawlCfg.profiles || []).length > 0);
   const crawlPicks = new Set((crawlCfg.profiles || []).map((p) => p.id));
   const crawlBox = document.createElement("div");
   crawlBox.className = "wfa-src";
@@ -92,7 +92,7 @@ function waEditCrawl(ctx) {
     cb.type = "checkbox";
     cb.checked = crawlPicks.has(p.id);
     cb.autocomplete = "off";
-    cb.addEventListener("change", () => { if (cb.checked) crawlPicks.add(p.id); else crawlPicks.delete(p.id); });
+    cb.addEventListener("change", () => { if (cb.checked) crawlPicks.add(p.id); else crawlPicks.delete(p.id); secCrawl.refresh(); });
     const t = document.createElement("span");
     t.textContent = `${p.platform} · ${p.name}`;
     lab.append(cb, t);
@@ -104,16 +104,12 @@ function waEditCrawl(ctx) {
     e.textContent = "Chưa có kênh nào: lưu kênh ở tab Kênh đã lưu (YouTube, TikTok hoặc Bilibili).";
     crawlBox.appendChild(e);
   }
-  const crawlLimit = document.createElement("select");
-  crawlLimit.autocomplete = "off";
-  waSoVideoOptions(crawlLimit, [1, 3, 5, 10, 20, 30, 50], crawlCfg.limit, 20, (n) => `${n} video mới nhất mỗi kênh`);
   const crawlHint = document.createElement("div");
   crawlHint.className = "hint";
-  crawlHint.textContent = "Mỗi lần chạy: lấy video mới của các kênh này về Kho (bỏ qua video đã có), rồi xử lý các video của những kênh này chưa xử lý thành công. Chỉ video của các kênh đã chọn mới được xử lý (cùng với nguồn tick ở mục Nguồn).";
-  const crawlSub = waGate(crawlOn, waField("Kênh đã lưu", crawlBox), waField("Số video kiểm tra mỗi kênh", crawlLimit), crawlHint);
-  const secCrawl = add(waSection("Lấy video từ kênh", false, () => (crawlOn.input.checked ? `${crawlPicks.size} kênh · ${crawlLimit.value} video mới nhất` : "Không (dùng video có sẵn trong Kho)")));
-  secCrawl.body.append(crawlOn.el, crawlSub);
-  return { on: crawlOn, picks: crawlPicks, limit: crawlLimit, sec: secCrawl };
+  crawlHint.textContent = "Chỉ xử lý video của các kênh này mà ĐÃ có trong Kho (chưa xử lý thành công). Để lấy video mới của kênh về Kho, tạo việc \"Lấy video một kênh\" ở trang Điều phối (tầng Lưu trữ). Không chọn kênh nào thì xét theo mục Nguồn video bên dưới.";
+  const secCrawl = add(waSection("Nguồn: kênh đã lưu", false, () => (crawlPicks.size ? `${crawlPicks.size} kênh` : "Không giới hạn theo kênh đã lưu")));
+  secCrawl.body.append(waField("Kênh đã lưu", crawlBox), crawlHint);
+  return { picks: crawlPicks, sec: secCrawl };
 }
 
 // Mục 7. Nguồn video và lịch

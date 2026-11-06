@@ -39,7 +39,7 @@ function kdTenKenh(s, lamLai) {
     el.title = `Kênh/page của ${s.ten} mà video này đã định đăng lên`;
     return el;
   }
-  if (s.kenhId) return kd.dich.length ? mo("nơi đăng đã bị xoá khỏi danh sách", "Mục Nơi đăng ở trang Lịch không còn kênh này") : mo("…");
+  if (s.kenhId) return kd.dich.length ? mo("nơi đăng đã bị xoá khỏi danh sách", "Trang Nơi đăng không còn kênh này") : mo("…");
   if (s.nt === "youtube" && s.state === "done" && kdLinkBaiYoutube(s.link)) {              // bài cũ chưa ghi kênh: hỏi YouTube từ link bài
     const ten = kd.kenhBai[s.link];
     if (typeof ten === "string" && ten) { el.textContent = ten; el.title = "Kênh thật của bài này, do YouTube trả lời"; return el; }

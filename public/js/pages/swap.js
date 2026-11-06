@@ -9,7 +9,6 @@ for (const r of document.querySelectorAll('input[name="wf-mode"]')) {
     const mode = document.querySelector('input[name="wf-mode"]:checked').value;
     $("wf-reup").hidden = mode !== "reup";
     $("wf-swap").hidden = mode !== "swap";
-    $("wf-direct").hidden = mode !== "direct";
     $("wf-posts").hidden = mode !== "posts";
   });
 }

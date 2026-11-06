@@ -173,8 +173,8 @@ function wpRenderDang(d) {
     box.appendChild(label);
   }
   $("wp-dang-note").textContent = !d ? "Không hỏi được danh sách nơi đăng."
-    : !wp.dich.length ? "Chưa lưu nơi đăng Facebook nào: vào trang Lịch, mục \"Nơi đăng\" để lưu page hoặc tài khoản cá nhân và đăng nhập."
-    : !logged ? "Chưa đăng nhập Facebook: đăng nhập ở trang Lịch, mục \"Nơi đăng\"."
+    : !wp.dich.length ? "Chưa lưu nơi đăng Facebook nào: vào trang Nơi đăng để lưu page hoặc tài khoản cá nhân và đăng nhập."
+    : !logged ? "Chưa đăng nhập Facebook: đăng nhập ở trang Nơi đăng."
     : "Bài được đăng CÔNG KHAI, mỗi lần một bài, bằng cửa sổ trình duyệt của AutoReup. Sẽ hỏi xác nhận trước khi chạy thật.";
   wpSyncBar();
 }

@@ -1,4 +1,4 @@
-/* Trang Lịch: một nút "Chạy ngay" lấy video mới của các kênh đã bật về Kho, và tự chạy theo giờ (backend/services/tu_dong_hoa/lich.py). */
+/* Khung "Lấy video theo lịch" ở trang Kênh đã lưu (tầng Lưu trữ): một nút "Chạy ngay" lấy video mới của các kênh đã bật về Kho, và tự chạy theo giờ (backend/services/tu_dong_hoa/lich.py). */
 
 const sc = { state: null, timer: null };
 
@@ -24,7 +24,7 @@ async function scLoad() {
   if (d.current && d.current.status === "running") sc.timer = setTimeout(scLoad, 1500);
 }
 
-function timeLabel(sec) {
+function scTimeLabel(sec) {
   return new Date(sec * 1000).toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" });
 }
 
@@ -69,7 +69,7 @@ function renderStatus() {
   const head = document.createElement("div");
   head.className = "sc-head";
   const t = document.createElement("b");
-  const when = timeLabel(cur.started_at);
+  const when = scTimeLabel(cur.started_at);
   t.textContent = running
     ? `Đang chạy (${cur.trigger === "auto" ? "tự động" : "thủ công"}, bắt đầu ${when})`
     : `Lần chạy gần nhất: ${SC_STATUS[cur.status] || cur.status}, ${when}`;
@@ -141,7 +141,7 @@ function renderAuto() {
   $("sc-hours-l").style.display = a.mode === "interval" ? "" : "none";
   $("sc-at-l").style.display = a.mode === "daily" ? "" : "none";
   $("sc-auto-opts").style.display = "flex";
-  $("sc-next").textContent = a.enabled && a.next_run ? `Lần chạy tự động tiếp theo: ${timeLabel(a.next_run)}.` : "";
+  $("sc-next").textContent = a.enabled && a.next_run ? `Lần chạy tự động tiếp theo: ${scTimeLabel(a.next_run)}.` : "";
 }
 
 function renderHistory() {
@@ -160,7 +160,7 @@ function renderHistory() {
     const row = document.createElement("div");
     row.className = "sc-hist";
     const when = document.createElement("span");
-    when.textContent = timeLabel(r.started_at);
+    when.textContent = scTimeLabel(r.started_at);
     const how = document.createElement("span");
     how.className = "hint";
     how.textContent = r.trigger === "auto" ? "Tự động" : "Thủ công";
@@ -197,7 +197,6 @@ function renderSchedule() {
   renderChannels();
   renderAuto();
   renderHistory();
-  if (typeof waRender === "function" && wa.list.length) waRender();   // cảnh báo ở thẻ quy trình phụ thuộc lịch lấy video
 }
 
 async function scSave(patch) {

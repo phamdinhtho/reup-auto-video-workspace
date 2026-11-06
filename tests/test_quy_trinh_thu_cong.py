@@ -203,94 +203,17 @@ class ProcessNowTest(DubEnvCase):
         self.assertEqual(self.wait_job(out["id"])["status"], "done")
 
 
-class AfterManualTest(unittest.TestCase):
-    """Chạy tay có bật đăng/gửi Studio: sau khi tác vụ lồng tiếng xong thì lưu thành phẩm rồi đăng, và công đoạn publish hiện được."""
-    DANG = {"dich": ["0123456789ab"]}
+class KhongDangTest(unittest.TestCase):
+    """Chạy tay (tầng Xử lý) chỉ xử lý video: không tự lưu thành phẩm để đăng và không đăng. Đăng là việc của tầng Studio (xem tests/test_lich_tang.py)."""
 
-    def _opts(self, **kw):
-        return WorkflowOptions(langs=["vi"], **kw)
-
-    def _watch(self, opts, status="done"):
-        job = {"id": "j1", "status": status}
-        with mock.patch.dict(quy_trinh._cac_tac_vu, {"j1": job}), \
-             mock.patch.object(quy_trinh, "_mark_job_result"), \
-             mock.patch.object(quy_trinh, "_after_manual") as after:
-            quy_trinh._watch_job("a1", opts, "j1")
-        return after
-
-    def test_nothing_to_publish_means_no_product_is_saved(self):
-        self._watch(self._opts()).assert_not_called()                 # chạy tay thuần: không tự thêm thành phẩm vào Kho
-
-    def test_posting_runs_after_a_finished_job(self):
-        self._watch(self._opts(dang=self.DANG)).assert_called_once()
-
-    def test_posting_is_skipped_when_the_job_did_not_finish(self):
-        self._watch(self._opts(dang=self.DANG), status="error").assert_not_called()
-
-    def test_posting_needs_the_product_saved_in_the_library(self):
-        self._watch(self._opts(dang=self.DANG, save_product=False)).assert_not_called()
-
-    def test_publish_is_marked_running_then_failed_when_no_product(self):
-        marks = []
-        with mock.patch.object(quy_trinh.lib, "get_item", return_value={"id": "a1"}), \
-             mock.patch.object(quy_trinh, "_mark", side_effect=lambda *a, **k: marks.append((a[2], a[3], k.get("error")))), \
-             mock.patch.object(quy_trinh, "_save_product", side_effect=lambda job, item, name, st, opts: st.update(note="Không có video")) as save:
-            quy_trinh._after_manual("a1", self._opts(dang=self.DANG), {"id": "j1"})
-        self.assertEqual(save.call_args.args[2], quy_trinh.MANUAL_NAME)
-        self.assertEqual([m[:2] for m in marks], [("running", ("publish",)), ("failed", ("publish",))])
-        self.assertEqual(marks[1][2], "Không có video")
-
-    def test_publish_stays_running_once_the_product_is_saved(self):
-        marks = []
-        with mock.patch.object(quy_trinh.lib, "get_item", return_value={"id": "a1"}), \
-             mock.patch.object(quy_trinh, "_mark", side_effect=lambda *a, **k: marks.append(a[2])), \
-             mock.patch.object(quy_trinh, "_save_product", side_effect=lambda job, item, name, st, opts: st.update(product_id="p1")):
-            quy_trinh._after_manual("a1", self._opts(dang=self.DANG), {"id": "j1"})
-        self.assertEqual(marks, ["running"])                          # đăng xong hay lỗi do `xong` của hàng đợi đăng ghi
-
-    def test_queueing_marks_running_before_the_queue_can_finish(self):
-        order = []
-        opts = self._opts(dang=self.DANG)
-        with mock.patch.object(quy_trinh, "_mark", side_effect=lambda *a, **k: order.append(("mark", a[2]))), \
-             mock.patch.object(quy_trinh.lib, "toggle_completed"), \
-             mock.patch.object(quy_trinh.dang_trinh_duyet, "xep_hang", side_effect=lambda *a, **k: order.append(("xep_hang",)) or [{"id": "v"}]):
-            quy_trinh._dang_trinh_duyet("p1", opts, {}, "a1")
-        self.assertEqual(order, [("mark", "running"), ("xep_hang",)])
-
-    def test_everything_already_posted_counts_as_published(self):
-        order = []
-        with mock.patch.object(quy_trinh, "_mark", side_effect=lambda *a, **k: order.append(a[2])), \
-             mock.patch.object(quy_trinh.lib, "toggle_completed") as done, \
-             mock.patch.object(quy_trinh.dang_trinh_duyet, "xep_hang", return_value=[]):
-            quy_trinh._dang_trinh_duyet("p1", self._opts(dang=self.DANG), {}, "a1")
-        self.assertEqual(order, ["running", "success"])
-        self.assertEqual([c.args for c in done.call_args_list], [("p1", True), ("a1", True)])
-
-    def _post(self, queued, results):
-        """Xếp hàng `queued` nơi đăng rồi báo kết quả của `results` (True = đăng xong); trả về mã được đánh dấu Hoàn thành."""
-        cb = {}
-
-        def xep_hang(*a, **k):
-            cb["f"] = k["khi_xong"]
-            return [{"id": str(n)} for n in range(queued)]
-
-        with mock.patch.object(quy_trinh, "_mark"), \
-             mock.patch.object(quy_trinh.lib, "toggle_completed") as done, \
-             mock.patch.object(quy_trinh.dang_trinh_duyet, "xep_hang", side_effect=xep_hang):
-            quy_trinh._dang_trinh_duyet("p1", self._opts(dang={"dich": ["0123456789ab", "ba9876543210"]}), {}, "a1")
-            for ok in results:
-                cb["f"](ok, None if ok else "lỗi")
-        return [c.args[0] for c in done.call_args_list]
-
-    def test_completed_after_every_destination_posted(self):
-        self.assertEqual(self._post(2, [True, True]), ["p1", "a1"])
-
-    def test_not_completed_while_a_destination_is_pending(self):
-        self.assertEqual(self._post(2, [True]), [])
-
-    def test_not_completed_when_a_destination_fails(self):
-        self.assertEqual(self._post(2, [True, False]), [])
-        self.assertEqual(self._post(2, [False, True]), [])
+    def test_theo_doi_tac_vu_chi_ghi_ket_qua_cong_doan(self):
+        job = {"id": "j1", "status": "done"}
+        with mock.patch.dict(quy_trinh._cac_tac_vu, {"j1": job}), mock.patch.object(quy_trinh, "_mark_job_result") as ghi, \
+                mock.patch.object(quy_trinh, "_save_product") as luu:
+            quy_trinh._watch_job("a1", WorkflowOptions(langs=["vi"], save_product=True), "j1")
+        ghi.assert_called_once()
+        luu.assert_not_called()
+        self.assertFalse(hasattr(quy_trinh, "_after_manual"))
 
 
 if __name__ == "__main__":

@@ -1,5 +1,5 @@
 """Ảnh bìa tiếng Việt (`thumb_vi`) đi từ video nguồn sang thành phẩm rồi tới bộ đăng (services/tu_dong_hoa/quy_trinh.py: `_make_thumb_vi`,
-`_dang_trinh_duyet`, `_process_original`, `_save_product`).
+`_process_original`, `_save_product`). Quy trình không đăng: bộ đăng của tầng Studio lấy ảnh này khi đăng (tests/test_lich_tang.py).
 
 Chạy trên Kho tạm với ffmpeg và OCR thật; chỉ giả bộ dịch và các bước gửi đi (Studio, xếp hàng đăng), không đụng dữ liệu thật."""
 
@@ -23,7 +23,7 @@ DICH = ["0123456789ab"]
 
 
 def _opts(**kw):
-    base = {"mode": "original", "langs": ["vi"], "save_product": True, "thumb_vi": True, "dang": DangTrinhDuyet(dich=DICH)}
+    base = {"mode": "original", "langs": ["vi"], "save_product": True, "thumb_vi": True}
     base.update(kw)
     return WorkflowOptions(**base)
 
@@ -95,32 +95,28 @@ class ChayThuTrongQuyTrinhTest(KhoTamTest):
     """Chạy thật `_process_original` và `_save_product` với ảnh bìa chữ Trung."""
 
     def _chay_original(self, **kw):
-        st, hang = {}, []
-        with mock.patch.object(quy_trinh.dang_trinh_duyet, "xep_hang", side_effect=lambda *a, **k: hang.append(k) or []):
-            quy_trinh._process_original(self._nguon(), _opts(**kw), "Quy trình thử", st, {"cancel": False})
-        return st, hang
+        st = {}
+        quy_trinh._process_original(self._nguon(), _opts(**kw), "Quy trình thử", st, {"cancel": False})
+        return st
 
-    def test_original_mode_gives_the_product_its_own_copy_and_asks_the_poster_to_use_it(self):
-        st, hang = self._chay_original()
+    def test_original_mode_gives_the_product_its_own_copy(self):
+        st = self._chay_original()
         self.assertEqual(st["status"], "done")
         self.assertEqual(st["thumb_vi"], "ok")
         goc, moi = self._co_anh("s1"), self._co_anh(st["product_id"])
         self.assertIsNotNone(goc)
         self.assertIsNotNone(moi, "thành phẩm phải có ảnh bìa tiếng Việt: bộ đăng chỉ đọc ảnh của thành phẩm")
         self.assertNotEqual(goc, moi)                                                       # hai file riêng: xoá thành phẩm không mất ảnh của nguồn
-        self.assertEqual(hang[0]["anh_bia"], True)
 
     def test_dub_mode_does_the_same(self):
         self._nguon()
         video = self.root / "YouTube" / "Kenh" / "goc.mp4"
-        job, st, hang = {"id": "j1", "files": {"video": [str(video)]}, "meta": {}}, {}, []
-        with mock.patch.object(quy_trinh.dang_trinh_duyet, "xep_hang", side_effect=lambda *a, **k: hang.append(k) or []):
-            quy_trinh._save_product(job, lib.get_item("s1"), "Quy trình thử", st, _opts(mode="dub"))
+        job, st = {"id": "j1", "files": {"video": [str(video)]}, "meta": {}}, {}
+        quy_trinh._save_product(job, lib.get_item("s1"), "Quy trình thử", st, _opts(mode="dub"))
         self.assertIsNotNone(self._co_anh(st["product_id"]))
-        self.assertEqual(hang[0]["anh_bia"], True)
 
     def test_deleting_the_product_keeps_the_source_cover(self):
-        st, _ = self._chay_original()
+        st = self._chay_original()
         goc = self._co_anh("s1")
         lib.delete_item(st["product_id"])
         self.assertTrue(goc.is_file())
@@ -133,10 +129,8 @@ class ChayThuTrongQuyTrinhTest(KhoTamTest):
         self.assertEqual(st["thumb_vi"], "skip")
         self.assertIn("giữ ảnh bìa gốc", st["note"])
         self.assertIsNone(self._co_anh(st["product_id"]))
-        quy_trinh._mark("s1", opts, "success", ("publish",))                                # đăng xong rồi
         trang_thai = {d["key"]: d["state"] for d in quy_trinh_chuan.describe(lib.get_item("s1"), quy_trinh.signature_options(lib.get_item("s1"), opts))}
         self.assertEqual(trang_thai["cover"], "done")                                       # không có gì để thay không phải lỗi
-        self.assertEqual(trang_thai["publish"], "done")                                     # và không làm công đoạn đăng bị coi là cần làm lại
 
     def test_translation_error_is_still_an_error(self):
         self._nguon()
@@ -178,26 +172,6 @@ class AnhBiaDenTayBoDangTest(KhoTamTest):
         quy_trinh._make_thumb_vi("s1", _opts(), {"product_id": ma})
         self.assertEqual(self._co_anh(ma), rieng)                                           # ảnh bìa MỚI (khung hình khác + tên) không bị ảnh nguồn đè
         self.assertEqual(rieng.read_bytes(), b"\xff\xd8\xff-anh-bia-moi")
-
-    def test_posting_later_backfills_a_product_made_before_the_fix(self):
-        self._co_san()
-        ma = self._thanh_pham()["id"]                                                       # thành phẩm cũ: chưa có ảnh bìa
-        self.assertIsNone(self._co_anh(ma))
-        hang = []
-        with mock.patch.object(quy_trinh.dang_trinh_duyet, "xep_hang", side_effect=lambda *a, **k: hang.append(k) or []):
-            quy_trinh._dang_trinh_duyet(ma, _opts(), {}, "s1")
-        self.assertIsNotNone(self._co_anh(ma))
-        self.assertEqual(hang[0]["anh_bia"], True)
-
-    def test_poster_is_asked_for_the_cover_only_when_there_is_one_to_use(self):
-        cac_truong_hop = [("thumb_vi bật", {}, True), ("anh_bia bật tay", {"thumb_vi": False, "dang": DangTrinhDuyet(dich=DICH, anh_bia=True)}, True),
-                          ("không có ảnh bìa nào", {"thumb_vi": False}, False)]
-        for ten, kw, mong_doi in cac_truong_hop:
-            with self.subTest(ten), mock.patch.object(quy_trinh.dang_trinh_duyet, "xep_hang", return_value=[]) as xh, \
-                    mock.patch.object(quy_trinh, "_chep_anh_bia_sang_thanh_pham"):
-                quy_trinh._dang_trinh_duyet("p1", _opts(**kw), {}, "s1")
-            self.assertEqual(xh.call_args.kwargs["anh_bia"], mong_doi)
-
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,6 +1,7 @@
 """Bộ lịch việc của 3 tầng (services/he_thong/lich_tang.py): CRUD, kiểm tra tham số, chạy tới hạn riêng từng tầng, ghi lỗi, khoá tầng."""
 
 from datetime import datetime
+import json
 from pathlib import Path
 import tempfile
 import threading
@@ -137,7 +138,7 @@ class CaViecStudio(unittest.TestCase):
         with mock.patch("backend.services.tu_dong_hoa.dang_trinh_duyet._tim_dich", side_effect=lambda i: {"id": i, "nen_tang": i}):
             with self.assertRaises(HTTPException):                                    # quá giới hạn mỗi lần
                 tang_studio._kiem_tra_dang({"dich_ids": ["a"], "limit": 99})
-            self.assertEqual(tang_studio._kiem_tra_dang({"dich_ids": ["a", "b", "a"]}), {"dich_ids": ["a", "b"], "limit": 2, "nhan_ai": False})
+            self.assertEqual(tang_studio._kiem_tra_dang({"dich_ids": ["a", "b", "a"]}), {"dich_ids": ["a", "b"], "limit": 2, "nhan_ai": False, "quy_trinh": ""})
 
     def test_dang_thanh_pham_chi_xep_toi_gioi_han(self):
         muc = [{"id": f"p{i}", "product": {"source_id": "s"}, "added_at": f"2026-01-0{i}"} for i in range(1, 5)]
@@ -145,7 +146,7 @@ class CaViecStudio(unittest.TestCase):
                 mock.patch("backend.services.kho_video.kho.list_items", return_value=muc), \
                 mock.patch("backend.services.kho_video.kho.public_item", return_value={"missing": False}), \
                 mock.patch.object(tang_studio, "_can_dang", return_value=True), \
-                mock.patch("backend.services.tu_dong_hoa.dang_trinh_duyet.xep_hang", side_effect=lambda ma, d, **kw: [{"id": ma}]) as xep:
+                mock.patch.object(tang_studio, "dang_mot_thanh_pham", side_effect=lambda ma, d, ai: [{"id": ma}]) as xep:
             kq = tang_studio._dang_thanh_pham({"dich_ids": ["a"], "limit": 2, "nhan_ai": False})
         self.assertEqual(kq["xep"], 2)
         self.assertEqual([c.args[0] for c in xep.call_args_list], ["p1", "p2"])      # cũ nhất trước
@@ -153,7 +154,7 @@ class CaViecStudio(unittest.TestCase):
     def test_mot_video_loi_khong_chan_video_khac(self):
         muc = [{"id": "p1", "product": {"source_id": "s"}, "added_at": "1"}, {"id": "p2", "product": {"source_id": "s"}, "added_at": "2"}]
 
-        def xep(ma, d, **kw):
+        def xep(ma, d, ai):
             if ma == "p1":
                 raise HTTPException(400, "Chỉ đăng được mp4")
             return [{"id": ma}]
@@ -161,9 +162,137 @@ class CaViecStudio(unittest.TestCase):
                 mock.patch("backend.services.kho_video.kho.list_items", return_value=muc), \
                 mock.patch("backend.services.kho_video.kho.public_item", return_value={"missing": False}), \
                 mock.patch.object(tang_studio, "_can_dang", return_value=True), \
-                mock.patch("backend.services.tu_dong_hoa.dang_trinh_duyet.xep_hang", side_effect=xep):
+                mock.patch.object(tang_studio, "dang_mot_thanh_pham", side_effect=xep):
             kq = tang_studio._dang_thanh_pham({"dich_ids": ["a"], "limit": 2, "nhan_ai": False})
         self.assertEqual((kq["xep"], len(kq["loi"])), (1, 1))
+
+
+class CaDangMotThanhPham(unittest.TestCase):
+    """Tầng Studio tự chuyển thành phẩm (và video gốc) sang Hoàn thành khi đăng ĐỦ mọi nơi: việc trước đây quy trình làm (quy trình không còn đăng)."""
+
+    def _dang(self, xep_hang_tra, ket_qua):
+        """Xếp hàng `xep_hang_tra` việc rồi báo `ket_qua` (True = đăng xong); trả (mã được đánh dấu Hoàn thành, tham số gửi cho bộ đăng)."""
+        cb, tham_so = {}, {}
+
+        def xep_hang(ma, dich, **kw):
+            cb["f"] = kw["khi_xong"]
+            tham_so.update(kw)
+            return [{"id": str(n)} for n in range(xep_hang_tra)]
+
+        with mock.patch("backend.services.kho_video.kho.get_item", return_value={"id": "p1", "product": {"source_id": "a1"}}), \
+                mock.patch("backend.services.kho_video.kho.toggle_completed") as xong, \
+                mock.patch("backend.services.tu_dong_hoa.dang_trinh_duyet.co_anh_bia", return_value=True), \
+                mock.patch("backend.services.tu_dong_hoa.dang_trinh_duyet.xep_hang", side_effect=xep_hang):
+            tang_studio.dang_mot_thanh_pham("p1", ["d1", "d2"], True)
+            for ok in ket_qua:
+                cb["f"](ok, None if ok else "lỗi")
+        return [c.args[0] for c in xong.call_args_list], tham_so
+
+    def test_hoan_thanh_sau_khi_dang_du_moi_noi(self):
+        ma, _ = self._dang(2, [True, True])
+        self.assertEqual(ma, ["p1", "a1"])
+
+    def test_chua_hoan_thanh_khi_con_noi_dang_cho_hoac_loi(self):
+        self.assertEqual(self._dang(2, [True])[0], [])
+        self.assertEqual(self._dang(2, [True, False])[0], [])
+        self.assertEqual(self._dang(2, [False, True])[0], [])
+
+    def test_moi_noi_da_co_bai_thi_hoan_thanh_luon(self):
+        ma, _ = self._dang(0, [])
+        self.assertEqual(ma, ["p1", "a1"])
+
+    def test_chuyen_anh_bia_va_nhan_ai_cho_bo_dang(self):
+        _, tham_so = self._dang(1, [])
+        self.assertEqual((tham_so["anh_bia"], tham_so["nhan_ai"]), (True, True))
+
+    def test_loc_theo_quy_trinh(self):
+        muc = [{"id": "p1", "product": {"workflow": "A", "source_id": "s"}, "added_at": "1"},
+               {"id": "p2", "product": {"workflow": "B", "source_id": "s"}, "added_at": "2"}]
+        with mock.patch("backend.services.kho_video.kho.require_library"), \
+                mock.patch("backend.services.kho_video.kho.list_items", return_value=muc), \
+                mock.patch("backend.services.kho_video.kho.public_item", return_value={"missing": False}), \
+                mock.patch.object(tang_studio, "_can_dang", return_value=True), \
+                mock.patch.object(tang_studio, "dang_mot_thanh_pham", side_effect=lambda ma, d, ai: [{"id": ma}]) as xep:
+            tang_studio._dang_thanh_pham({"dich_ids": ["a"], "limit": 5, "nhan_ai": False, "quy_trinh": "B"})
+        self.assertEqual([c.args[0] for c in xep.call_args_list], ["p2"])
+
+
+class CaChuyenQuyTrinhCu(unittest.TestCase):
+    """Cấu hình lấy video / đăng cũ của quy trình thành việc lịch TẮT ở tầng 1 / tầng 3 (services/tang/chuyen_quy_trinh.py)."""
+
+    def setUp(self):
+        self._tam = tempfile.TemporaryDirectory()
+        self._ban_va = [mock.patch.object(lich_tang, "DB_FILE", Path(self._tam.name) / "lich_tang.db"), mock.patch.object(lich_tang, "_da_khoi_tao", set()),
+                        mock.patch.dict(lich_tang._dang_ky, {}, clear=True)]
+        for b in self._ban_va:
+            b.start()
+        from backend.services.tang import dang_ky_tat_ca
+        dang_ky_tat_ca()
+        self.wfs = [
+            {"id": "w1", "name": "Dịch A", "options": {"langs": ["vi"], "dang": {"dich": ["d1", "d2"], "nhan_ai": True}}, "crawl": {"profiles": ["k1", "k2"], "limit": 7}},
+            {"id": "w2", "name": "Gốc B", "options": {"langs": ["vi"], "dang": None}, "crawl": {"profiles": [], "limit": 20}},
+        ]
+
+    def tearDown(self):
+        for b in reversed(self._ban_va):
+            b.stop()
+        self._tam.cleanup()
+
+    def _chay(self, kenh=("k1", "k2"), dich_hop_le=True):
+        from backend.services.tang import chuyen_quy_trinh
+        from backend.services.tu_dong_hoa import quy_trinh
+        profiles = [{"id": k, "name": f"Kênh {k}", "platform": "Bilibili"} for k in kenh]
+        tim = (lambda d: {"id": d, "nen_tang": d}) if dich_hop_le else mock.Mock(side_effect=HTTPException(404, "Không thấy nơi đăng"))
+        with mock.patch.object(quy_trinh, "_load", side_effect=lambda: json.loads(json.dumps(self.wfs))), \
+                mock.patch.object(quy_trinh, "_save", side_effect=lambda w: setattr(self, "wfs", w)), \
+                mock.patch("backend.services.kho_video.kenh._load_profiles", return_value=profiles), \
+                mock.patch("backend.services.tu_dong_hoa.dang_trinh_duyet._tim_dich", side_effect=tim), \
+                mock.patch.object(chuyen_quy_trinh.csdl_chinh, "nut_cua", return_value=None):
+            return chuyen_quy_trinh.chuyen()
+
+    def test_tao_viec_tat_o_dung_tang_va_go_cau_hinh_dang_cu(self):
+        kq = self._chay()
+        self.assertEqual((kq["kenh"], kq["dang"], kq["ghi_chu"]), (2, 1, []))
+        crawl = lich_tang.danh_sach("luu_tru")
+        self.assertEqual([(v["loai"], v["tham_so"], v["bat"]) for v in crawl],
+                         [("crawl_mot_kenh", {"profile_id": "k1", "limit": 7}, False), ("crawl_mot_kenh", {"profile_id": "k2", "limit": 7}, False)])
+        dang = lich_tang.danh_sach("studio")
+        self.assertEqual([(v["loai"], v["bat"], v["tham_so"]) for v in dang],
+                         [("dang_thanh_pham", False, {"dich_ids": ["d1", "d2"], "limit": 2, "nhan_ai": True, "quy_trinh": "Dịch A"})])   # chỉ thành phẩm của quy trình đó
+        self.assertIsNone(self.wfs[0]["options"]["dang"])                                  # đã gỡ khỏi quy trình
+        self.assertEqual(self.wfs[0]["crawl"]["profiles"], ["k1", "k2"])                    # danh sách kênh ở lại làm NGUỒN
+
+    def test_chi_chay_mot_lan(self):
+        self._chay()
+        so_viec = len(lich_tang.danh_sach("luu_tru")) + len(lich_tang.danh_sach("studio"))
+        self.assertEqual(self._chay(), {})
+        self.assertEqual(len(lich_tang.danh_sach("luu_tru")) + len(lich_tang.danh_sach("studio")), so_viec)
+
+    def test_nguoi_dung_xoa_viec_roi_khong_bi_tao_lai(self):
+        self._chay()
+        for v in lich_tang.danh_sach("luu_tru"):
+            lich_tang.xoa("luu_tru", v["id"])
+        self.wfs[1]["crawl"] = {"profiles": ["k1"], "limit": 20}                           # sửa quy trình sau đó
+        self._chay()
+        self.assertEqual(lich_tang.danh_sach("luu_tru"), [])
+
+    def test_loi_thi_giu_cau_hinh_cu_va_thu_lai_lan_sau(self):
+        kq = self._chay(dich_hop_le=False)
+        self.assertEqual(kq["dang"], 0)
+        self.assertTrue(any("việc đăng" in g for g in kq["ghi_chu"]))
+        self.assertEqual(self.wfs[0]["options"]["dang"]["dich"], ["d1", "d2"])             # chưa gỡ vì chưa có việc mới
+        self.assertIsNone(lich_tang.lay_meta("da_chuyen_cau_hinh_quy_trinh_cu"))
+        self.assertEqual(self._chay()["dang"], 1)                                          # lần sau nơi đăng hợp lệ thì chuyển được
+
+    def test_kenh_da_xoa_thi_bo_qua_va_ghi_chu(self):
+        kq = self._chay(kenh=("k1",))
+        self.assertEqual(kq["kenh"], 1)
+        self.assertTrue(any("k2" in g for g in kq["ghi_chu"]))
+
+    def test_khong_co_gi_de_chuyen_thi_dat_dau_va_thoi(self):
+        self.wfs = [self.wfs[1]]
+        self.assertEqual(self._chay(), {})
+        self.assertIsNotNone(lich_tang.lay_meta("da_chuyen_cau_hinh_quy_trinh_cu"))
 
 
 class CaThongKeTang(unittest.TestCase):

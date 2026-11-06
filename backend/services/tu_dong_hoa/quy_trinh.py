@@ -30,7 +30,6 @@ from backend.services.kho_video import crawl_kenh
 from backend.services.giong_noi import long_tieng, nhan_dien_gioi_tinh
 from backend.services.he_thong import uoc_tinh
 from backend.services.dung_video import quy_trinh_chuan
-from backend.services.tu_dong_hoa import dang_trinh_duyet
 from backend.services.ai import anh_bia_viet, gemini_web, lam_moi_thumbnail
 from backend.services.giong_noi.long_tieng import DUB_LANGS, _tts_installed, create_dub_job
 from backend.services.he_thong.co_so_tac_vu import THU_MUC_BIEN_TAP, CO_BIEN_TAP, FFMPEG, _cac_tac_vu, _kiem_tra_huy, _tac_vu_moi, _yeu_cau_bien_tap
@@ -85,8 +84,6 @@ def _options_dict(o: WorkflowOptions) -> dict:
         raise HTTPException(400, "Ngôn ngữ không được hỗ trợ")
     if any(k not in DUB_LANGS for k in (o.voices or {})) or any(k not in DUB_LANGS for v in (o.voices_by or {}).values() for k in v):
         raise HTTPException(400, "Ngôn ngữ của giọng đọc không được hỗ trợ")
-    if o.dang and not o.save_product:
-        raise HTTPException(400, "Đăng bằng trình duyệt cần bật lưu video thành phẩm vào Kho.")
     if o.thumb_vi and not o.save_product:
         raise HTTPException(400, "Ảnh bìa tiếng Việt cần bật lưu video thành phẩm vào Kho.")
     if o.rewrite_meta and not o.save_product:
@@ -95,6 +92,7 @@ def _options_dict(o: WorkflowOptions) -> dict:
         raise HTTPException(400, "Ảnh bìa mới cần bật lưu video thành phẩm vào Kho.")
     d = o.model_dump()
     d["langs"] = list(dict.fromkeys(d["langs"]))
+    d["dang"] = None            # đăng là việc của tầng Studio (việc lịch `dang_thanh_pham`), quy trình chỉ xử lý video và lưu thành phẩm
     return d
 
 
@@ -230,27 +228,10 @@ def _product_map() -> dict:
     return pm
 
 
-def _completed(item: dict, pub: dict, pm: dict) -> bool:
-    """Video gốc đã HOÀN THÀNH toàn bộ quy trình, cùng định nghĩa với tab Quy trình và `kho.completed_unit`: đã dựng xong (flow done)
-    và mọi thành phẩm đã Hoàn thành, hoặc chưa có thành phẩm nào thì chính video gốc có dấu Hoàn thành. Dựng xong (flow done) mà thành
-    phẩm chưa lưu/đăng xong thì CHƯA xong: số "xong" của quy trình chỉ đếm video đã Hoàn thành."""
-    if (pub["flow"] or {}).get("status") != "done":
-        return False
-    products = pm.get(item["id"]) or []
-    return all(p.get("completed") for p in products) if products else bool(item.get("completed"))
-
-
-def _dang_duoc(p: dict, opts: WorkflowOptions) -> bool:
-    """Thành phẩm còn bước đăng/gửi để làm nốt: có bước đăng được cấu hình, lần đăng trước không lỗi (lỗi thì để người dùng xem ở Kho:
-    bộ đăng có lúc báo lỗi dù video đã lên, tự đăng lại sẽ đăng trùng công khai) và không còn việc đang xếp hàng/đang chạy cho nó.
-    Ngoại lệ: lỗi đăng bằng trình duyệt mà CHẮC CHẮN chưa có bài (chưa bấm nút Đăng cuối) và còn lượt thử (`dang_trinh_duyet.loi_an_toan`)
-    thì tự đăng lại, không bắt người dùng bấm tay."""
-    if p.get("completed") or not opts.dang:
-        return False
-    pub = p.get("publish") or {}
-    if (pub.get("error") or pub.get("status") == "error") and not dang_trinh_duyet.loi_an_toan(pub):
-        return False
-    return not dang_trinh_duyet.dang_cho_muc(p["id"])
+def _xong_xu_ly(pub: dict) -> bool:
+    """Video gốc đã dựng xong (dấu quy trình `done`). Thành phẩm đã lưu vào Kho hay chưa xem `_ke_hoach_lam_not`; ĐĂNG không còn là việc của quy
+    trình (tầng Studio lấy thành phẩm trong Kho để đăng), nên "xong" ở đây không phụ thuộc việc đã đăng hay chưa."""
+    return (pub["flow"] or {}).get("status") == "done"
 
 
 def _job_con_video(item: dict) -> dict | None:
@@ -262,21 +243,20 @@ def _job_con_video(item: dict) -> dict | None:
 
 
 def _ke_hoach_lam_not(item: dict, products: list, opts: WorkflowOptions) -> str | None:
-    """Việc còn lại của video đã dựng xong mà chưa Hoàn thành: "dang" (đăng/gửi thành phẩm đã có), "luu" (chưa có thành phẩm: lưu từ tác
-    vụ lồng tiếng còn file) hoặc None (không có gì để làm tự động, người dùng xử lý ở Kho)."""
+    """Việc còn lại của video đã dựng xong mà CHƯA có thành phẩm trong Kho: "luu" (lưu thành phẩm từ tác vụ lồng tiếng còn file, không dựng lại) hoặc
+    None (không có gì để làm tự động). Đăng thành phẩm không còn ở đây: là việc của tầng Studio."""
     if products:
-        return "dang" if any(_dang_duoc(p, opts) for p in products) else None
+        return None
     if opts.mode != "original" and opts.save_product and _job_con_video(item):
         return "luu"
     return None
 
 
 def _can_lam_not(sources: list, profiles: list, opts: WorkflowOptions) -> list:
-    """Video đã dựng xong mà chưa Hoàn thành và còn việc làm nốt tự động được (xem `_ke_hoach_lam_not`), cũ nhất trước."""
+    """Video đã dựng xong mà chưa có thành phẩm và còn lưu được từ tác vụ cũ (xem `_ke_hoach_lam_not`), cũ nhất trước."""
     pm = _product_map()
     return [i for i, pub in _snapshot()
-            if (pub["flow"] or {}).get("status") == "done" and not _completed(i, pub, pm) and _matches(i, sources, profiles)
-            and _ke_hoach_lam_not(i, pm.get(i["id"]) or [], opts)]
+            if _xong_xu_ly(pub) and _matches(i, sources, profiles) and _ke_hoach_lam_not(i, pm.get(i["id"]) or [], opts)]
 
 
 # ---------------------------------------------------------------- chạy một video
@@ -857,7 +837,6 @@ def _process_original(fresh: dict, opts: WorkflowOptions, name: str, st: dict, r
             st["product_id"] = out["id"]
             _make_new_cover(out["id"], fresh["id"], title, opts, st)
             _make_thumb_vi(fresh["id"], opts, st, tieu_de=title if st.get("meta") == "done" else None)
-            _dang_trinh_duyet(out["id"], opts, st, fresh["id"])
         lib.set_flow(fresh["id"], "done", langs=[], by=name, attempts=st.get("attempt"))
         st["status"] = "done"
     except Exception as e:
@@ -1066,72 +1045,6 @@ def mark_cover(item_id: str, done: bool = True) -> None:
         pass
 
 
-def _khi_dang_mo_coi(product_id: str, loi: str) -> None:
-    """Việc đăng bằng trình duyệt của một thành phẩm bị mất giữa chừng (xem dang_trinh_duyet.thuc_day, vd. AutoReup khởi động lại): công đoạn
-    "publish" của video gốc đang ghi `running` mà không còn gì chạy nữa thì đổi sang lỗi, để Lịch khỏi hiện "đang đăng" mãi. Chỉ là sổ ghi nhận."""
-    try:
-        muc = lib.get_item(product_id)
-        source_id = ((muc or {}).get("product") or {}).get("source_id")
-        by = ((lib.get_item(source_id) or {}).get("flow") or {}).get("by") if source_id else None
-        found = lookup(name=by) if by else None
-        if found:
-            _mark(source_id, WorkflowOptions(**found["options"]), "failed", ("publish",), error=loi)
-    except Exception:
-        pass
-
-
-dang_trinh_duyet.khi_mo_coi = _khi_dang_mo_coi
-
-
-def _dang_trinh_duyet(product_id: str, opts: WorkflowOptions, st: dict, source_id: str | None = None) -> None:
-    """Xếp hàng đăng thành phẩm lên các nơi đăng đã lưu bằng trình duyệt thật. Việc đăng mất vài phút nên chạy ở luồng riêng
-    (dang_trinh_duyet): ở đây chỉ xếp hàng rồi đi tiếp; công đoạn "publish" của video gốc được ghi khi mỗi việc đăng xong.
-    Lỗi (chưa đăng nhập, nơi đăng đã bị xoá...) chỉ ghi chú, thành phẩm vẫn nằm trong Kho, nút "Đăng" ở Kho đăng lại được."""
-    if not opts.dang:
-        return
-    dem = {"can": None, "ok": 0, "hong": False}                  # số việc đăng đã xếp, số việc xong, có việc lỗi chưa
-
-    def hoan_thanh_neu_du() -> None:
-        # Đăng xong MỌI nơi đã chọn thì chuyển video sang Hoàn thành (một nơi lỗi thì giữ nguyên để còn đăng lại)
-        if dem["can"] is not None and not dem["hong"] and dem["ok"] >= dem["can"]:
-            for ma in (product_id, source_id):
-                try:
-                    if ma:
-                        lib.toggle_completed(ma, True)
-                except Exception:
-                    pass                                         # dấu chỉ để sắp xếp, không được làm hỏng việc đăng
-
-    def xong(ok: bool, loi: str | None) -> None:
-        if ok:
-            dem["ok"] += 1
-        else:
-            dem["hong"] = True
-        if source_id:
-            _mark(source_id, opts, "success" if ok else "failed", ("publish",), error=None if ok else loi)
-        hoan_thanh_neu_du()
-
-    muon_anh_bia = bool(opts.dang.anh_bia or opts.thumb_vi)       # ảnh bìa tiếng Việt sinh ra là để dùng: quy trình có `thumb_vi` thì bộ đăng đặt nó, khỏi bật thêm
-    try:
-        if source_id:                                            # ghi TRƯỚC khi xếp hàng: việc đăng lỗi ngay thì `xong` chạy trước khi xếp hàng trả về
-            _mark(source_id, opts, "running", ("publish",))
-        if opts.thumb_vi and source_id:                          # thành phẩm làm từ trước khi có bước chép ảnh (làm nốt) vẫn lấy được ảnh của video nguồn
-            try:
-                _chep_anh_bia_sang_thanh_pham(source_id, product_id)
-            except Exception:
-                pass                                             # ảnh bìa là phần phụ: không đặt được thì bài vẫn đăng với ảnh mặc định
-        viec = dang_trinh_duyet.xep_hang(product_id, list(opts.dang.dich), khi_xong=xong, nhan_ai=opts.dang.nhan_ai, anh_bia=muon_anh_bia)
-        dem["can"] = len(viec)                                   # mọi nơi đã đăng rồi thì can = 0: không có gì chờ, hoàn thành luôn
-        st["dang"] = "queued" if viec else "skipped"
-        if source_id and not viec:
-            _mark(source_id, opts, "success", ("publish",))
-        hoan_thanh_neu_du()
-    except Exception as e:
-        st["dang"] = "error"
-        if source_id:
-            _mark(source_id, opts, "failed", ("publish",), error=_error_text(e))
-        st["note"] = ((st.get("note") or "") + f" Chưa xếp hàng đăng bằng trình duyệt: {_error_text(e)[:120]}").strip()
-
-
 def _save_product(job: dict, item: dict, workflow: str, st: dict, opts: WorkflowOptions | None = None) -> None:
     """Lưu video thành phẩm cuối (bản chỉnh sửa tự động nếu có, không thì bản lồng tiếng) vào Kho."""
     files = job.get("files") or {}
@@ -1149,40 +1062,26 @@ def _save_product(job: dict, item: dict, workflow: str, st: dict, opts: Workflow
         if opts:
             moi = meta.get("titleVi") if (not meta.get("isVi") and meta.get("titleVi") and meta.get("titleVi") != meta.get("title")) else None   # chỉ khi tên đã được viết lại thật
             _make_thumb_vi(item["id"], opts, st, tieu_de=moi)
-            _dang_trinh_duyet(out["id"], opts, st, item["id"])
     except Exception as e:
         st["note"] = f"Không lưu được thành phẩm vào Kho: {_error_text(e)[:120]}"
-        if opts and opts.dang:
-            _mark(item["id"], opts, "failed", ("publish",), error=st["note"])
 
 
 def _lam_not(item: dict, opts: WorkflowOptions, name: str, st: dict) -> None:
-    """Làm nốt bước còn lại của video đã dựng xong mà chưa Hoàn thành, TRƯỚC khi lấy video mới. Không dựng lại video: lưu thành phẩm từ tác
-    vụ còn file, hoặc xếp hàng đăng/gửi thành phẩm đã có (nơi đã đăng rồi thì bỏ qua nên không đăng trùng; đăng xong mọi nơi thì tự
-    chuyển sang Hoàn thành). Việc đăng chạy ở luồng nền nên ở đây chỉ xếp hàng rồi đi tiếp."""
+    """Làm nốt việc còn lại của video đã dựng xong mà chưa có thành phẩm, TRƯỚC khi lấy video mới: lưu thành phẩm từ tác vụ lồng tiếng còn file
+    (không dựng lại). Quy trình chỉ xử lý video và lưu thành phẩm; đăng là việc của tầng Studio."""
     fresh = lib.get_item(item["id"])
     products = [p for p in lib.list_items() if (p.get("product") or {}).get("source_id") == item["id"]]
     plan = _ke_hoach_lam_not(fresh, products, opts) if fresh else None
-    if not plan:                                                 # trong lúc chờ đã có người làm nốt
+    if plan != "luu":                                            # trong lúc chờ đã có người lưu thành phẩm
         st.update(status="skipped", stage="Không còn gì để làm nốt")
         return
-    st.update(status="running", stage="Đang làm nốt bước còn lại...")
+    st.update(status="running", stage="Đang lưu thành phẩm...")
     try:
-        if plan == "luu":
-            _save_product(_job_con_video(fresh), fresh, name, st, opts)
-            if not st.get("product_id"):
-                st.update(status="error", error=(st.get("note") or "Không lưu được thành phẩm").strip())
-                return
-            st.update(status="done", stage="Đã lưu thành phẩm, đang đăng")
+        _save_product(_job_con_video(fresh), fresh, name, st, opts)
+        if not st.get("product_id"):
+            st.update(status="error", error=(st.get("note") or "Không lưu được thành phẩm").strip())
             return
-        for p in products:
-            if not _dang_duoc(p, opts):
-                continue
-            _dang_trinh_duyet(p["id"], opts, st, item["id"])
-        if st.get("dang") == "error":
-            st.update(status="error", error=(st.get("note") or "Không xếp hàng đăng được").strip())
-        else:
-            st.update(status="done", stage={"queued": "Đã xếp hàng đăng", "skipped": "Đã đăng đủ các nơi, chuyển sang Hoàn thành"}.get(st.get("dang"), "Đã gửi"))
+        st.update(status="done", stage="Đã lưu thành phẩm")
     except Exception as e:                                       # một video lỗi không chặn các video còn lại
         st.update(status="error", error=_error_text(e)[:300] or "Không làm nốt được")
 
@@ -1191,57 +1090,13 @@ def _public_run(r: dict) -> dict:
     return {k: r.get(k) for k in ("id", "status", "trigger", "started_at", "finished_at", "items", "ok", "failed", "skipped", "error", "stage", "crawl", "note")}
 
 
-def _crawl_step(wf: dict, run: dict) -> None:
-    """Bước 1 của quy trình: lấy video mới nhất từ các kênh đã lưu về Kho (lần lượt từng kênh, bỏ qua video đã có)."""
-    cfg = wf.get("crawl") or {}
-    ids = list(cfg.get("profiles") or [])
-    if not ids:
-        return
-    limit = int(cfg.get("limit") or 20)
-    by_id = {p.get("id"): p for p in _load_profiles()}
-    run["crawl"] = []
-    for pid in ids:
-        if run["cancel"]:
-            return
-        p = by_id.get(pid)
-        entry = {"id": pid, "name": (p or {}).get("name") or pid, "platform": (p or {}).get("platform") or "", "status": "queued",
-                 "saved": 0, "skipped": 0, "failed": 0, "error": None}
-        run["crawl"].append(entry)
-        if not p:
-            entry.update(status="error", error="Kênh đã bị xoá khỏi tab Kênh đã lưu")
-            continue
-        if p.get("platform") in PROFILE_LIST_UNSUPPORTED:
-            entry.update(status="error", error="Nền tảng này chưa lấy được danh sách video của kênh")
-            continue
-        run["stage"] = f"Đang lấy video mới từ kênh {entry['name']}..."
-        entry["status"] = "running"
-        try:
-            c = crawl_kenh.start_crawl(p, limit, 0)
-        except HTTPException as e:
-            entry.update(status="error", error=str(e.detail))
-            continue
-        while True:
-            stc = crawl_kenh.crawl_state(c["id"]) or c
-            for k in ("saved", "skipped", "failed"):
-                entry[k] = stc[k]
-            if run["cancel"]:
-                crawl_kenh.cancel_crawl(c["id"])
-            if stc["status"] not in ("listing", "running"):
-                break
-            time.sleep(1)
-        entry["status"] = {"done": "done", "cancelled": "cancelled"}.get(stc["status"], "error")
-        entry["error"] = stc.get("error")
-    run["stage"] = None
-
-
 def _run(wf: dict, run: dict) -> None:
     global _active
     try:
         opts = WorkflowOptions(**wf["options"])
-        _crawl_step(wf, run)                                     # 1. lấy video mới từ các kênh đã lưu (nếu có cấu hình)
         sources, profiles = wf.get("sources") or [], _crawl_profiles(wf)
-        # 2. Video đã dựng xong mà chưa Hoàn thành được làm nốt TRƯỚC (không dựng lại), rồi mới tới video mới. Cả hai chung một giới hạn
-        # `limit` video mỗi lần: việc đăng công khai khó thu hồi nên không đổ cả kho video tồn vào hàng đợi đăng trong một lần chạy.
+        # Quy trình CHỈ lấy video có sẵn trong Kho (lấy video từ kênh là việc của tầng Lưu trữ). Video đã dựng xong mà chưa có thành phẩm được lưu
+        # thành phẩm TRƯỚC (không dựng lại), rồi mới tới video mới; cả hai chung một giới hạn `limit` video mỗi lần.
         limit = int(wf.get("limit") or 5)
         finishing = [] if run["cancel"] else _can_lam_not(sources, profiles, opts)[:limit]
         todo = [] if run["cancel"] else _eligible_items(sources, profiles)[: max(0, limit - len(finishing))]
@@ -1359,25 +1214,9 @@ def _watch_job(item_id: str, opts: WorkflowOptions, jid: str) -> None:
         time.sleep(2)
     if job is not None:
         _mark_job_result(item_id, opts, job)
-        if job["status"] == "done" and opts.save_product and opts.dang:
-            _after_manual(item_id, opts, job)
 
 
 MANUAL_NAME = "Chạy tay"           # tên nhóm thành phẩm của video chạy tay (Kho: AutoReup / Thành phẩm: Chạy tay)
-
-
-def _after_manual(item_id: str, opts: WorkflowOptions, job: dict) -> None:
-    """Chạy tay có bật đăng bằng trình duyệt: lưu thành phẩm vào Kho rồi đăng như bước cuối của quy trình
-    theo lịch (`_save_product`). Công đoạn `publish` ghi "running" ngay để dải công đoạn ở tab Quy trình thấy việc đang chờ; lỗi
-    chỉ ghi vào công đoạn (nút "Đăng" ở Kho đăng lại được), không làm hỏng tác vụ lồng tiếng đã xong."""
-    item = lib.get_item(item_id)
-    if not item:
-        return
-    _mark(item_id, opts, "running", ("publish",), job_id=job.get("id"))
-    st: dict = {}
-    _save_product(job, item, MANUAL_NAME, st, opts)
-    if "product_id" not in st:                                   # chưa có thành phẩm trong Kho thì không có gì để gửi hay đăng
-        _mark(item_id, opts, "failed", ("publish",), error=(st.get("note") or "Không lưu được thành phẩm vào Kho").strip()[:300])
 
 
 def process_now(item_id: str, opts: WorkflowOptions, cues: list | None = None, cues_lang: str | None = None,
@@ -1459,22 +1298,22 @@ def _public(w: dict, snap: list) -> dict:
     states = [(pub["flow"] or {}).get("status") for _, pub in matched]
     eligible = [(i, pub) for i, pub in matched if _eligible(pub["flow"])]
     pm = _product_map()
-    completed = [(i, pub) for i, pub in matched if _completed(i, pub, pm)]
-    # Dựng xong (flow done) mà chưa Hoàn thành: chưa tính là xong, gộp vào "đang xử lý"; việc làm nốt tự động được thì chạy trước video mới
-    unfinished = [(i, pub) for i, pub in matched if (pub["flow"] or {}).get("status") == "done" and not _completed(i, pub, pm)]
+    # Dựng xong (flow done) mà chưa lưu được thành phẩm vào Kho: chưa tính là xong, gộp vào "đang xử lý"; lưu thành phẩm chạy trước video mới
     try:
         opts = WorkflowOptions(**(w.get("options") or {}))
-        finishing = [(i, pub) for i, pub in unfinished if _ke_hoach_lam_not(i, pm.get(i["id"]) or [], opts)]
+        finishing = [(i, pub) for i, pub in matched if _xong_xu_ly(pub) and _ke_hoach_lam_not(i, pm.get(i["id"]) or [], opts)]
     except Exception:
         finishing = []
+    chua_xong_ids = {i["id"] for i, _ in finishing}
+    completed = [(i, pub) for i, pub in matched if _xong_xu_ly(pub) and i["id"] not in chua_xong_ids]
     stats = {
         "total": len(matched),
         "pending": len(eligible),
         "fresh": len([1 for _, pub in eligible if not pub["flow"]]),          # chưa chạy bao giờ
         "retry": len([1 for _, pub in eligible if pub["flow"]]),              # lỗi, sẽ thử lại
-        "done": len(completed),                                              # chỉ video đã Hoàn thành
-        "active": states.count("running") + states.count("paused") + len(unfinished),
-        "finishing": len(finishing),                                         # trong số đang xử lý: sẽ được làm nốt ở lần chạy tới
+        "done": len(completed),                                              # video đã xử lý xong (đã có thành phẩm trong Kho)
+        "active": states.count("running") + states.count("paused") + len(finishing),
+        "finishing": len(finishing),                                         # trong số đang xử lý: sẽ được lưu thành phẩm ở lần chạy tới
         "failed": len([1 for _, pub in matched if pub["flow"] and pub["flow"]["status"] == "error" and not _eligible(pub["flow"])]),
     }
     chans: dict = {}
@@ -1484,7 +1323,7 @@ def _public(w: dict, snap: list) -> dict:
                                    "total": 0, "pending": 0, "done": 0})
         c["total"] += 1
         c["pending"] += 1 if _eligible(pub["flow"]) else 0
-        c["done"] += 1 if _completed(i, pub, pm) else 0
+        c["done"] += 1 if _xong_xu_ly(pub) and i["id"] not in chua_xong_ids else 0
     source_info = []
     for s in sources:
         hit = [pub for i, pub in snap if _matches(i, [s])]
@@ -1556,7 +1395,7 @@ def update(wf_id: str, patch: dict) -> dict:
             wf["name"] = patch["name"].strip()[:60]
         if patch.get("options") is not None:
             new_opts = _options_dict(patch["options"])
-            for key in ("auto_edit", "save_product", "mode", "dang", "thumb_vi", "rewrite_meta", "new_cover", "cover_ai"):   # lưu từ tab Quy trình không có các phần này: giữ bản cũ
+            for key in ("auto_edit", "save_product", "mode", "thumb_vi", "rewrite_meta", "new_cover", "cover_ai"):   # lưu từ tab Quy trình không có các phần này: giữ bản cũ
                 if key not in patch["options"].model_fields_set and key in (wf.get("options") or {}):
                     new_opts[key] = wf["options"][key]
             wf["options"] = new_opts

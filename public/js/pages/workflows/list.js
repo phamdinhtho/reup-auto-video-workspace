@@ -90,31 +90,25 @@ function waBody(w) {
   const orig = o.mode === "original";
   // Ảnh bìa tiếng Việt chạy ngay sau khi lưu thành phẩm (quy_trinh._make_thumb_vi), nên cần lưu thành phẩm; luôn hiện để biết có hay không
   const thumbStep = ["Ảnh bìa tiếng Việt", !o.thumb_vi ? "Không (bật ở Chỉnh sửa → Lưu thành phẩm)"
-    : `Thay chữ Trung trên ảnh bìa video gốc bằng tiếng Việt (OCR, hoặc Gemini nếu đã bật ở trang AI dịch)${o.dang && o.dang.dich && o.dang.dich.length ? " · đặt làm ảnh bìa khi đăng" : ""}`];
-  const dangNames =(o.dang && o.dang.dich ? o.dang.dich : []).map((id) => (dang.data ? ((dang.data.dich.find((x) => x.id === id)) || {}).ten || "nơi đăng đã xoá" : "nơi đăng"));
-  const dangStep = dangNames.length && o.save_product !== false ? [["Đăng bằng trình duyệt", `${dangNames.join(", ")} · đăng công khai ngay${o.dang.nhan_ai ? " · gắn nhãn nội dung do AI tạo" : ""}`]] : [];
+    : `Thay chữ Trung trên ảnh bìa video gốc bằng tiếng Việt (OCR, hoặc Gemini nếu đã bật ở trang AI dịch)`];
   const steps = orig ? [
-    ["Lấy video", cr.length ? `${cr.map((p) => p.name_vi || p.name).join(", ")} · ${w.crawl.limit} video mới nhất mỗi kênh` : "Dùng video có sẵn trong Kho"],
-    ["Chọn video", `${w.sources.length || cr.length ? "Theo nguồn đã chọn" : "Cả Kho"} · chưa xử lý thành công · tối đa ${w.limit} video mỗi lần`],
+    ["Chọn video", `Video có sẵn trong Kho · ${cr.length ? `kênh ${cr.map((p) => p.name_vi || p.name).join(", ")}` : w.sources.length ? "theo nguồn đã chọn" : "cả Kho"} · chưa xử lý thành công · tối đa ${w.limit} video mỗi lần`],
     ["Giữ video gốc", "Không dịch, không lồng tiếng, không render lại"],
     ["Viết lại tên và mô tả", o.rewrite_meta && o.save_product !== false ? "AI viết lại tên, mô tả và gợi ý hashtag trước khi đăng" : "Không: giữ tên và mô tả gốc"],
     ["Chỉnh sửa tự động", o.auto_edit ? (editParts.join(", ") || "bật") : "Không"],
     ["Lưu thành phẩm", o.save_product !== false ? "Video gốc vào Kho (AutoReup / Thành phẩm)" : "Chỉ đánh dấu đã tải, không lưu bản sao"],
     ["Tạo ảnh bìa mới", o.new_cover && o.save_product !== false
-      ? `AI (Gemini, dự phòng Meta AI) làm mới ảnh bìa gốc (khác ảnh gốc, viết lại chữ, bỏ logo, tên kênh)${o.dang && o.dang.anh_bia ? " · đặt làm ảnh bìa khi đăng (YouTube, TikTok, Facebook Page)" : ""}` : "Không: dùng ảnh bìa gốc"],
+      ? `AI (Gemini, dự phòng Meta AI) làm mới ảnh bìa gốc (khác ảnh gốc, viết lại chữ, bỏ logo, tên kênh)` : "Không: dùng ảnh bìa gốc"],
     thumbStep,
-    ...dangStep,
   ] : [
-    ["Lấy video", cr.length ? `${cr.map((p) => p.name_vi || p.name).join(", ")} · ${w.crawl.limit} video mới nhất mỗi kênh` : "Dùng video có sẵn trong Kho"],
-    ["Chọn video", `${w.sources.length || cr.length ? "Theo nguồn đã chọn" : "Cả Kho"} · chưa xử lý thành công · tối đa ${w.limit} video mỗi lần`],
+    ["Chọn video", `Video có sẵn trong Kho · ${cr.length ? `kênh ${cr.map((p) => p.name_vi || p.name).join(", ")}` : w.sources.length ? "theo nguồn đã chọn" : "cả Kho"} · chưa xử lý thành công · tối đa ${w.limit} video mỗi lần`],
     ["Dịch và lồng tiếng", `${langs.length} ngôn ngữ (${langs.slice(0, 4).map((l) => l.toUpperCase()).join(", ")}${langs.length > 4 ? `, +${langs.length - 4}` : ""}) · ${o.auto_gender ? "giọng theo người nói" : o.gender === "Male" ? "giọng nam" : "giọng nữ"}${o.rate ? ` · tốc độ ${o.rate > 0 ? "+" : ""}${o.rate}%` : ""}${o.src_lang ? ` · video gốc: ${label(o.src_lang)}` : ""}`],
     ["Dựng video", o.render ? [o.hard_subs ? (o.cover ? "che phụ đề gốc" : "giữ phụ đề gốc") : "", o.burn_subs ? "in phụ đề mới" : "", "xuất mp4"].filter(Boolean).join(" · ") : "Không dựng video (chỉ mp3 + phụ đề)"],
     ["Chỉnh sửa tự động", o.render && o.auto_edit ? (editParts.join(", ") || "bật") : "Không"],
     ["Lưu thành phẩm", o.render && o.save_product !== false ? "Vào Kho (AutoReup / Thành phẩm)" : "Không lưu vào Kho"],
     thumbStep,
-    ...dangStep,
   ];
-  const STEP_ICONS = { "Lấy video": "ui-download", "Chọn video": "ui-filter", "Dịch và lồng tiếng": "ui-globe", "Dựng video": "ui-film",
+  const STEP_ICONS = { "Chọn video": "ui-filter", "Dịch và lồng tiếng": "ui-globe", "Dựng video": "ui-film",
                        "Chỉnh sửa tự động": "ui-scissors", "Lưu thành phẩm": "ui-package", "Ảnh bìa tiếng Việt": "ui-image", "Giữ video gốc": "ui-archive", "Viết lại tên và mô tả": "ui-wand", "Tạo ảnh bìa mới": "ui-image", "Đăng bằng trình duyệt": "ui-upload" };
   for (const [t, d] of steps) {
     const li = document.createElement("li");
@@ -130,7 +124,7 @@ function waBody(w) {
   if (w.schedule.enabled && w.schedule.mode === "after_crawl") {
     const warn = document.createElement("div");
     warn.className = "wfa-warnline";
-    warn.textContent = "Quy trình này chạy sau khi \"Chỉ lấy video về Kho\" (mục cuối trang) lấy xong. Đổi sang lịch riêng ở Chỉnh sửa → Nguồn video và lịch nếu muốn nó tự lấy video.";
+    warn.textContent = "Quy trình này chạy sau khi lịch lấy video ở trang Kênh đã lưu chạy xong. Đổi sang lịch riêng ở Chỉnh sửa → Nguồn video và lịch nếu muốn nó tự chạy theo giờ.";
     body.appendChild(warn);
   }
 
@@ -148,19 +142,17 @@ function waBody(w) {
     return t;
   };
   stats.append(stat(st.pending, st.retry ? `chờ xử lý (${st.retry} lỗi thử lại)` : "chờ xử lý", st.pending ? "todo" : ""),
-               stat(st.done, "đã hoàn thành", st.done ? "ok" : ""),
-               stat(st.active, st.finishing ? `đang xử lý (${st.finishing} sẽ làm nốt trước)` : "đang xử lý"),
+               stat(st.done, "đã xử lý xong", st.done ? "ok" : ""),
+               stat(st.active, st.finishing ? `đang xử lý (${st.finishing} sẽ lưu thành phẩm trước)` : "đang xử lý"),
                stat(st.failed, "lỗi quá số lần", st.failed ? "err" : ""));
   body.appendChild(stats);
-
-  if (wa.dangOpen.has(w.id) && typeof wlPanel === "function") body.appendChild(wlPanel(w));      // nút "Kênh đăng" (dang-loi.js): kênh nào lỗi hoặc cần đăng lại
 
   body.appendChild(waDetails(
     `Video sẽ xử lý ở lần chạy tới (${(w.next || []).length}${st.pending > (w.next || []).length ? ` trên ${st.pending}` : ""})`,
     (w.next || []).map((n) => ({
       text: n.title || "(Không có tiêu đề)",
       sub: [n.platform, n.channel, n.duration ? formatDuration(n.duration) : "", n.retry && n.error ? n.error : ""].filter(Boolean).join(" · "),
-      badge: n.finishing ? "Làm nốt trước" : n.retry ? `Lỗi · thử lại ${n.attempts}/${w.max_attempts || 3}` : "Chưa xử lý", state: n.finishing ? "running" : n.retry ? "error" : "none",
+      badge: n.finishing ? "Lưu thành phẩm trước" : n.retry ? `Lỗi · thử lại ${n.attempts}/${w.max_attempts || 3}` : "Chưa xử lý", state: n.finishing ? "running" : n.retry ? "error" : "none",
     })),
     "Không có video nào chờ xử lý khớp nguồn này. Chỉ lấy video đã có file trong Kho và chưa xử lý thành công (chưa chạy, hoặc lỗi thì thử lại tối đa " + (w.max_attempts || 3) + " lần). Video đã dựng xong mà chưa Hoàn thành thì được làm nốt (đăng, đánh dấu Hoàn thành) trước, không dựng lại.",
   ));
@@ -291,8 +283,8 @@ function waRow(w) {
   const schedTd = waCell(tr, "Lịch", schedBox, "wa-sched");
   schedTd.title = waScheduleText(w);
 
-  // Video: thanh nhiều đoạn màu theo tỉ lệ + chú giải từng con số. "Xong" chỉ đếm video đã Hoàn thành; dựng xong mà chưa Hoàn thành
-  // nằm ở "đang xử lý". Bốn nhóm không giao nhau nên cộng lại là tổng số video khớp nguồn.
+  // Video: thanh nhiều đoạn màu theo tỉ lệ + chú giải từng con số. "Xong" là đã dựng xong VÀ có thành phẩm trong Kho (đăng là việc của Studio); dựng xong mà chưa
+  // lưu được thành phẩm nằm ở "đang xử lý". Bốn nhóm không giao nhau nên cộng lại là tổng số video khớp nguồn.
   const parts = [["xong", st.done || 0, "ok"], ["đang xử lý", st.active || 0, "run"], ["chờ", st.pending || 0, "todo"], ["lỗi", st.failed || 0, "err"]].filter((p) => p[1] > 0);
   const total = parts.reduce((s, p) => s + p[1], 0);
   const vids = document.createElement("div");
@@ -368,8 +360,6 @@ function waRow(w) {
   } else {
     acts.appendChild(waBtn("Chạy ngay", "", () => waRun(w), "ui-play"));
   }
-  const kenhDang = typeof wlNut === "function" ? wlNut(w) : null;     // "Kênh đăng": kênh nào lỗi hoặc cần đăng lại (dang-loi.js)
-  if (kenhDang) acts.appendChild(kenhDang);
   // Nút chỉ có biểu tượng (tên ở tooltip và aria-label), cùng kiểu với các nút phụ khác của trang
   const editTip = wa.editing.has(w.id) ? "Đóng khung chỉnh sửa" : "Chỉnh sửa quy trình";
   const edit = waBtn("", "secondary icon-btn", () => {

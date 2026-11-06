@@ -74,9 +74,9 @@ async function dangTrinhDuyet(i, chayThu = false, chiNenTang = null, dangLai = f
     if (!dich.length) {
       const ten = KD_TEN[chiNenTang] || "nơi đó";
       toast(dangChay.length && (!chiNenTang || dangChay.includes(chiNenTang)) ? `${chiNenTang ? ten : "Video này"} đang được đăng, chờ việc đó xong hoặc hết hạn rồi hãy đăng lại.`
-        : chiNenTang ? `Chưa có nơi đăng ${ten} nào đã đăng nhập: vào trang Lịch, mục Nơi đăng để lưu kênh và đăng nhập.`
+        : chiNenTang ? `Chưa có nơi đăng ${ten} nào đã đăng nhập: vào trang Nơi đăng để lưu kênh và đăng nhập.`
         : daDang.length ? "Video này đã đăng lên mọi nơi đã đăng nhập."
-        : "Chưa có nơi đăng nào đã đăng nhập: vào trang Lịch, mục Nơi đăng (đăng bằng trình duyệt) để lưu kênh và đăng nhập.");
+        : "Chưa có nơi đăng nào đã đăng nhập: vào trang Nơi đăng để lưu kênh và đăng nhập.");
       return;
     }
     const chon = [];
@@ -91,7 +91,7 @@ async function dangTrinhDuyet(i, chayThu = false, chiNenTang = null, dangLai = f
       const dinhId = dinh[x.nen_tang];
       const tenDinh = dinhId ? (d.dich.find((y) => y.id === dinhId) || {}).ten : null;
       const noiDinh = !dinhId ? "" : dinhId === x.id ? "\nĐúng nơi đã định cho video này."
-        : `\n⚠ KHÔNG phải nơi đã định cho video này (${tenDinh ? `"${tenDinh}"` : "nơi đã định không còn trong mục Nơi đăng"}): đăng nhầm kênh thì bài công khai khó thu hồi. Bấm Huỷ nếu không chắc.`;
+        : `\n⚠ KHÔNG phải nơi đã định cho video này (${tenDinh ? `"${tenDinh}"` : "nơi đã định không còn ở trang Nơi đăng"}): đăng nhầm kênh thì bài công khai khó thu hồi. Bấm Huỷ nếu không chắc.`;
       const ok = await confirmDialog(chayThu
         ? `Chạy thử: AutoReup sẽ mở trình duyệt, tải video lên ${noi} và dừng trước nút đăng cuối, KHÔNG đăng. (YouTube giữ một bản nháp của video, xoá được ở YouTube Studio.)
 Video: ${i.title || i.id}${noiDinh}${goiY}`
@@ -107,7 +107,7 @@ Nếu lần trước báo lỗi sau khi đã bấm Đăng thì video có thể �
     const out = await jsonOrEmpty(r);
     if (!r.ok) throw new Error(typeof out.detail === "string" ? out.detail : "Không xếp hàng được");
     if (dangLai && (out.viec || []).length) kd.theoDoi.add(i.id);                // video đã đăng đủ thì Kho không tự hỏi việc đăng: nhớ để còn thấy tiến độ
-    toast((out.viec || []).length ? (chayThu ? "✓ Đã xếp hàng chạy thử, trình duyệt sẽ tự mở (kết quả ở trang Lịch, mục Nơi đăng)" : dangLai ? "✓ Đã xếp hàng đăng lại, trình duyệt sẽ tự mở" : "✓ Đã xếp hàng đăng, trình duyệt sẽ tự mở") : "Video này đã đăng lên nơi đó rồi");
+    toast((out.viec || []).length ? (chayThu ? "✓ Đã xếp hàng chạy thử, trình duyệt sẽ tự mở (kết quả ở trang Nơi đăng)" : dangLai ? "✓ Đã xếp hàng đăng lại, trình duyệt sẽ tự mở" : "✓ Đã xếp hàng đăng, trình duyệt sẽ tự mở") : "Video này đã đăng lên nơi đó rồi");
   } catch (e) {
     toast(e.message || "Không đăng được");
   }

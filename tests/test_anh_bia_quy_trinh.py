@@ -335,44 +335,31 @@ class ProcessOriginalAnhBiaTest(unittest.TestCase):
         with mock.patch.object(quy_trinh.lib, "source_path", return_value=("x.mp4", "mp4")), \
                 mock.patch.object(quy_trinh.lib, "add_product", return_value={"id": "p1"}), \
                 mock.patch.object(quy_trinh.lib, "set_flow"), \
-                mock.patch.object(quy_trinh, "_dang_trinh_duyet", side_effect=lambda *a, **k: goi.append("dang")), \
                 mock.patch.object(quy_trinh, "_make_new_cover", side_effect=lambda *a, **k: goi.append(("cover", a[0], a[1], a[2]))):
             quy_trinh._process_original(dict(self.ITEM), _opts(**kw), "Quy trình thử", st, {"cancel": False})
         return st, goi
 
-    def test_cover_runs_after_the_product_exists_and_before_posting(self):
+    def test_cover_runs_after_the_product_exists(self):
         st, goi = self._run(rewrite_meta=False)
-        self.assertEqual(goi, [("cover", "p1", "a1", "Original title"), "dang"])            # cover trước đăng: bộ đăng cần ảnh đã có
+        self.assertEqual(goi, [("cover", "p1", "a1", "Original title")])                    # quy trình không đăng: ảnh bìa là bước cuối trước khi xong
         self.assertEqual(st["status"], "done")
 
-    def test_cover_failure_does_not_block_saving_or_posting(self):
+    def test_cover_failure_does_not_block_saving_the_product(self):
         goi, st = [], {}
         with mock.patch.object(quy_trinh.lib, "source_path", return_value=("x.mp4", "mp4")), \
                 mock.patch.object(quy_trinh.lib, "add_product", return_value={"id": "p1"}), \
                 mock.patch.object(quy_trinh.lib, "set_flow"), \
                 mock.patch.object(quy_trinh.lib, "get_item", return_value={"id": "p1"}), \
                 mock.patch.object(quy_trinh.lib, "_thumb_path", return_value=None), \
-                mock.patch.object(quy_trinh.anh_bia_moi, "tao", side_effect=LoiAnhBia("hỏng")), \
-                mock.patch.object(quy_trinh, "_dang_trinh_duyet", side_effect=lambda *a, **k: goi.append("dang")):
+                mock.patch.object(quy_trinh.anh_bia_moi, "tao", side_effect=LoiAnhBia("hỏng")):
             quy_trinh._process_original(dict(self.ITEM), _opts(rewrite_meta=False), "Quy trình thử", st, {"cancel": False})
         self.assertEqual((st["status"], st["cover"], st["product_id"]), ("done", "error", "p1"))
-        self.assertEqual(goi, ["dang"])                                                      # vẫn đăng (với ảnh bìa mặc định)
 
     def test_cover_uses_the_rewritten_title(self):
         with mock.patch.object(quy_trinh, "_translate_meta", return_value=("Tên đã viết lại", "mô tả mới", [])), \
                 mock.patch.object(quy_trinh.lib, "get_meta_vi", return_value=None), mock.patch.object(quy_trinh.lib, "save_meta_vi"):
             st, goi = self._run(rewrite_meta=True)
         self.assertEqual(goi[0], ("cover", "p1", "a1", "Tên đã viết lại"))                  # tên in lên ảnh là tên sẽ đăng, không phải tên gốc
-
-
-class DangTruyenAnhBiaTest(unittest.TestCase):
-    def test_flag_goes_to_the_posting_queue(self):
-        for co in (True, False):
-            with self.subTest(anh_bia=co), mock.patch.object(quy_trinh.dang_trinh_duyet, "xep_hang", return_value=[]) as xh, \
-                    mock.patch.object(quy_trinh, "_mark"):
-                opts = _opts(dang={"dich": ["0123456789ab"], "nhan_ai": False, "anh_bia": co})
-                quy_trinh._dang_trinh_duyet("p1", opts, {}, "a1")
-            self.assertEqual(xh.call_args.kwargs["anh_bia"], co)
 
 
 if __name__ == "__main__":

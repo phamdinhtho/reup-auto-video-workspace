@@ -312,7 +312,7 @@
       const flowHref = q ? `flow.html?${q}` : "flow.html";
       card.appendChild(actions(
         ["Xem ở trang Quy trình", () => { location.href = flowHref; }],
-        ["Mở trang Lịch", () => { location.href = "schedule.html"; }],
+        ["Mở Xử lý video", () => { location.href = "schedule.html"; }],
       ));
     } else {
       card.appendChild(actions(["Ẩn", () => dismiss(t.key)]));

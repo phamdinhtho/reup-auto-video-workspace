@@ -47,8 +47,7 @@
               <div id="wf-mode" class="mode-cards" role="radiogroup" aria-label="Chọn quy trình">
                 <label><input type="radio" name="wf-mode" value="reup" checked><span><b>1 · Dịch &amp; lồng tiếng</b><small>Dán một link, nhận bản dịch, tiếng lồng và phụ đề cho nhiều ngôn ngữ.</small></span></label>
                 <label><input type="radio" name="wf-mode" value="swap"><span><b>2 · Ghép tiếng vào video khác</b><small>Lấy tiếng Việt từ một video có sẵn, ghép vào hình của video mới.</small></span></label>
-                <label><input type="radio" name="wf-mode" value="direct"><span><b>3 · Reup nguyên bản</b><small>Lấy video mới của một kênh YouTube, tải về rồi đăng thẳng lên nền tảng khác, không xử lý.</small></span></label>
-                <label><input type="radio" name="wf-mode" value="posts"><span><b>4 · Reup bài đăng</b><small>Lấy bài đăng (ảnh và chữ) của một kênh YouTube rồi đăng lại lên Facebook.</small></span></label>
+                <label><input type="radio" name="wf-mode" value="posts"><span><b>3 · Reup bài đăng</b><small>Lấy bài đăng (ảnh và chữ) của một kênh YouTube rồi đăng lại lên Facebook.</small></span></label>
               </div>
               <div id="wf-reup">
               <section class="ov-pipe" aria-labelledby="wf-pipe-h">
@@ -125,7 +124,7 @@
                 <li><span class="wf-dot"></span><div><b>Kiểm tra thành phẩm</b><small></small></div></li>
                 <li><span class="wf-dot"></span><div><b>Hoàn thành</b><small></small></div></li>
                 <li><span class="wf-dot"></span><div><b>Ảnh bìa tiếng Việt</b><small></small></div></li>
-                <li><span class="wf-dot"></span><div><b>Đăng lên nền tảng</b><small></small></div></li>
+                <li hidden><span class="wf-dot"></span><div><b>Đăng lên nền tảng</b><small></small></div></li>
               </ol>
               </section>
               <section id="wfr-panel" class="panel" hidden>
@@ -260,7 +259,7 @@
                   </div>
                   </details>
                   <details id="wf-acc-post" class="wf-acc">
-                    <summary><span class="wf-acc-t">Chỉnh sửa và đăng</span><span id="wf-acc-post-s" class="wf-acc-s"></span></summary>
+                    <summary><span class="wf-acc-t">Chỉnh sửa tự động</span><span id="wf-acc-post-s" class="wf-acc-s"></span></summary>
                   <div class="wf-out">
                     <label class="check"><input id="wf-edit" type="checkbox" autocomplete="off"> Chỉnh sửa tự động sau khi dựng video</label>
                     <div id="wf-edit-sub" class="wf-sub" hidden>
@@ -282,12 +281,7 @@
                       <div class="wf-head"><label class="flabel" for="wf-edit-trim-start">Cắt đầu / cuối (giây)</label>
                         <span class="wf-quick"><input id="wf-edit-trim-start" class="text-input" type="number" min="0" max="600" step="0.5" value="0" aria-label="Cắt bỏ ở đầu (giây)" autocomplete="off"> <input id="wf-edit-trim-end" class="text-input" type="number" min="0" max="600" step="0.5" value="0" aria-label="Cắt bỏ ở cuối (giây)" autocomplete="off"></span>
                       </div>
-                      <div class="hint" data-tip>Logo, chữ watermark và vùng che cố định cấu hình ở trang Lịch (quy trình theo lịch); ở đây chỉ chỉnh khung hình và điểm cắt.</div>
-                    </div>
-                    <label class="check"><input id="wf-dang" type="checkbox" autocomplete="off"> Đăng thành phẩm lên kênh đã lưu bằng trình duyệt (đăng CÔNG KHAI)</label>
-                    <div id="wf-dang-sub" class="wf-sub" hidden>
-                      <div id="wf-dang-list" class="wfa-regions"></div>
-                      <div id="wf-dang-note" class="hint" aria-live="polite"></div>
+                      <div class="hint" data-tip>Logo, chữ watermark và vùng che cố định cấu hình ở trang Quy trình (quy trình theo lịch); ở đây chỉ chỉnh khung hình và điểm cắt.</div>
                     </div>
                   </div>
                   </details>
@@ -393,68 +387,6 @@
                 <div id="sw-error" class="error" role="alert"></div>
                 <div id="sw-notice" role="status"></div>
                 <div id="sw-result"></div>
-              </div>
-
-              <div id="wf-direct" hidden>
-                <form id="wd-form" autocomplete="off">
-                  <div class="hint">Lấy video mới của một kênh YouTube về Kho rồi đăng nguyên bản lên các nơi đăng đã chọn. Không dịch, không lồng tiếng, không dựng lại video.</div>
-                  <div class="panel">
-                    <div class="fgroup"><label class="flabel" for="wd-channel">Kênh YouTube nguồn</label>
-                      <select id="wd-channel" autocomplete="off"><option value="">Chọn kênh YouTube đã lưu</option></select>
-                    </div>
-                    <div class="fgroup"><label class="flabel" for="wd-url">Hoặc dán link kênh YouTube</label>
-                      <input id="wd-url" class="text-input" type="url" inputmode="url" placeholder="https://www.youtube.com/@tenkenh" autocomplete="off">
-                      <div class="hint">Link kênh (không phải link video) được lưu vào tab Kênh đã lưu rồi dùng luôn.</div>
-                    </div>
-                    <div class="fgroup"><label class="flabel" for="wd-limit">Số video mới nhất mỗi lần chạy</label>
-                      <input id="wd-limit" class="text-input" type="number" min="1" max="50" step="1" value="3" autocomplete="off">
-                      <div class="hint">Video của kênh đã có trong Kho hoặc đã đăng rồi thì bỏ qua, nên chạy lại không đăng trùng. Video chỉ dành cho hội viên trả phí của kênh (members-only) cũng bị bỏ qua.</div>
-                    </div>
-                    <div class="fgroup"><span class="flabel">Tên và mô tả để đăng</span>
-                      <label class="check"><input id="wd-meta" type="checkbox" checked autocomplete="off"> Viết lại tên và mô tả bằng AI trước khi đăng</label>
-                      <div class="hint">Dùng cùng bộ viết với quy trình 1 (DeepSeek nếu đã bật ở trang AI dịch, không thì dịch thường sang tiếng Việt) và gợi ý kèm hashtag. Viết lỗi thì giữ tên và mô tả gốc. Bỏ tick để đăng đúng tên và mô tả gốc.</div>
-                    </div>
-                    <div class="fgroup"><span class="flabel">Ảnh bìa</span>
-                      <label class="check"><input id="wd-cover" type="checkbox" checked autocomplete="off"> Làm ảnh bìa mới bằng AI (Gemini, dự phòng Meta AI) và đặt làm ảnh bìa khi đăng (YouTube, TikTok, Facebook Page)</label>
-                      <div id="wd-cover-ai-note" class="hint" aria-live="polite"></div>
-                      <div class="hint">Hai bước: lấy ảnh bìa gốc của video gốc, rồi nhờ AI làm mới chính ảnh bìa gốc bằng MỘT prompt chuẩn: đổi khung cắt, góc nhìn, màu sắc, hậu cảnh để thumbnail khác ảnh gốc nhưng cùng chủ đề, viết lại mọi chữ trên ảnh bằng tiếng Việt với câu chữ khác bản gốc (ảnh không có chữ thì không thêm chữ), và bỏ logo, tên kênh (khoảng 1 phút mỗi video). AI chính là Gemini; Gemini hết hạn mức hoặc lỗi thì tự chuyển sang Meta AI (nếu đã đăng nhập). Không có đường làm ảnh tại máy: không AI nào dùng được thì ảnh bìa mới không tạo được và bài dùng ảnh bìa mặc định của nền tảng. Tự đặt làm ảnh bìa khi đăng lên YouTube, TikTok và Facebook Page; Facebook cá nhân chưa tự đặt được nên bài dùng ảnh bìa mặc định của nền tảng. Không tạo hay không đặt được ảnh thì bài vẫn được đăng.</div>
-                    </div>
-                    <div class="fgroup"><span class="flabel" id="wd-dang-l">Đăng lên (công khai)</span>
-                      <div id="wd-dang-list" class="wfa-regions" role="group" aria-labelledby="wd-dang-l"></div>
-                      <div id="wd-dang-note" class="hint" aria-live="polite"></div>
-                      <label class="check"><input id="wd-ai" type="checkbox" autocomplete="off"> Khai báo nội dung do AI tạo khi đăng</label>
-                    </div>
-                  </div>
-                </form>
-                <div class="wf-runbar">
-                  <div class="wf-runbar-text">
-                    <div id="wd-bar-note" class="hint" aria-live="polite"></div>
-                  </div>
-                  <div class="wf-runbar-btns">
-                    <button id="wd-cancel" class="btn lg secondary icon-btn" type="button" aria-label="Huỷ" title="Huỷ" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-x"/></svg></button>
-                    <button id="wd-run" class="btn lg" type="submit" form="wd-form"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-play"/></svg><span>Chạy quy trình</span></button>
-                  </div>
-                </div>
-                <div id="wd-pbar" class="pbar" role="progressbar" aria-label="Tiến trình quy trình 3" aria-busy="true" hidden>
-                  <div class="pbar-track"><div class="pbar-fill"></div></div>
-                  <div class="pbar-label hint" aria-live="polite"></div>
-                </div>
-                <section id="wd-prog" class="wf-prog" aria-labelledby="wd-prog-h">
-                  <div class="wf-prog-head">
-                    <h3 id="wd-prog-h" class="wf-prog-t">Tiến trình</h3>
-                  </div>
-                  <ol id="wd-steps" class="wf-steps" hidden>
-                    <li><span class="wf-dot"></span><div><b>Lấy video mới từ kênh</b><small></small></div></li>
-                    <li><span class="wf-dot"></span><div><b>Chọn video chưa đăng</b><small></small></div></li>
-                    <li><span class="wf-dot"></span><div><b>Viết lại tên và mô tả</b><small></small></div></li>
-                    <li><span class="wf-dot"></span><div><b>Lưu video gốc làm thành phẩm</b><small></small></div></li>
-                    <li><span class="wf-dot"></span><div><b>Lấy ảnh bìa gốc của video gốc</b><small></small></div></li>
-                    <li><span class="wf-dot"></span><div><b>Làm mới ảnh bìa bằng AI (khác ảnh gốc, viết lại chữ)</b><small></small></div></li>
-                    <li><span class="wf-dot"></span><div><b>Đăng lên nền tảng</b><small></small></div></li>
-                  </ol>
-                </section>
-                <div id="wd-error" class="error" role="alert"></div>
-                <div id="wd-note" class="hint" aria-live="polite"></div>
               </div>
 
               <div id="wf-posts" hidden>
@@ -576,7 +508,6 @@
   <script src="js/pages/flow/queue-popup.js"></script>
   <script src="js/pages/flow/preflight.js"></script>
   <script src="js/pages/flow/auto.js"></script>
-  <script src="js/pages/flow/direct.js"></script>
   <script src="js/pages/flow/posts.js"></script>
   <script src="js/pages/flow/main.js"></script>
   <script src="js/pages/swap.js"></script>

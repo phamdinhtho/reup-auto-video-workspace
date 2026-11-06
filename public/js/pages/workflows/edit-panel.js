@@ -18,7 +18,6 @@ function waEditPanel(w) {
   const origVideo = waEditOrigVideo(ctx);
   const autoEdit = waEditAutoEdit(ctx);
   const product = ctx.product = waEditProduct(ctx);
-  const dangSec = waEditDang(ctx);
   const srtSec = waEditSrt(ctx);
   const trans = waEditTranslate(ctx);
   const audio = waEditAudio(ctx);
@@ -26,14 +25,13 @@ function waEditPanel(w) {
 
   const { isOrig, inputs: modeInputs, hint: modeHint } = procMode;
   const { name, chosenLangs, langsField } = general;
-  const { on: crawlOn, picks: crawlPicks, limit: crawlLimit } = crawl;
+  const { picks: crawlPicks } = crawl;
   const { genderInputs, autoGender, multiVoice, rate, voices, useVoices, sec: secVoice } = voice;
   const { render, burn, cutOutro, fontSel, cText, cOutline, cBox, size, outline, boxOp, margin, bold, hasBox, posSel, sec: secVideo } = video;
   const { srcLangSel, hasHard, hardLangSel, cover, coverAuto, coverMode, coverPos, coverH, coverTop, coverTopPos, sec: secSrcVideo } = origVideo;
   const { autoOn, fmtSel, fitSel, trimOn, trimStart, trimEnd, logoOn, logoPos, logoSize, logoOp, wmOn, wmText, wmFont, wmColor, wmPos, wmSize, wmOp, regOn, regs, syncEdit } = autoEdit;
   const { wm } = autoEdit;
   const { saveProd, thumbVi, rewriteMeta, newCover, syncProd } = product;
-  const { dangOn, dangPicks, dangAi } = dangSec;
   const { srt, fb, sec: secSrt } = srtSec;
   const { hasStyle, genre, note, sec: secTr } = trans;
   const { keepOrig, orig, duck, viKeep, viDefault, sec: secOrig } = audio;
@@ -71,10 +69,6 @@ function waEditPanel(w) {
     let chosen = chosenLangs();
     if (isOrig() && !chosen.length) chosen = (o.langs && o.langs.length ? o.langs : ["vi"]);   // giữ video gốc: không dùng ngôn ngữ
     if (!chosen.length) return toast("Hãy chọn ít nhất một ngôn ngữ");
-    if (dangOn.input.checked) {
-      if (!saveProd.input.checked) return toast("Đăng bằng trình duyệt cần bật lưu video thành phẩm vào Kho");
-      if (!dangPicks().length) return toast("Hãy chọn nơi đăng ở mục Đăng bằng trình duyệt");
-    }
     const voiceOut = useVoices.input.checked ? Object.fromEntries(Object.entries(voices).filter(([k]) => chosen.includes(k))) : {};
     const options = {
       ...o,
@@ -98,7 +92,7 @@ function waEditPanel(w) {
       rewrite_meta: isOrig() && saveProd.input.checked && rewriteMeta.input.checked,
       new_cover: isOrig() && saveProd.input.checked && newCover.input.checked,
       cover_ai: false,                                        // không còn công tắc: ảnh bìa mới luôn do AI tạo (server bỏ qua trường này)
-      dang: dangPicks().length ? { dich: dangPicks(), nhan_ai: dangAi.input.checked, anh_bia: isOrig() && saveProd.input.checked && newCover.input.checked } : null,   // bộ đăng đặt ảnh bìa mới làm ảnh bìa (YouTube, TikTok, Facebook Page)
+      dang: null,                                             // đăng là việc của tầng Studio (trang Điều phối), không còn là tuỳ chọn của quy trình
       export_srt: srt.input.checked,
       srt_facebook: srt.input.checked && fb.input.checked,
       genre: hasStyle.input.checked ? genre.value || null : null,
@@ -134,7 +128,7 @@ function waEditPanel(w) {
     };
     const ok = await waSave(w.id, {
       name: nm, options, sources: [...picks], limit: Number(limit.value),
-      crawl: { profiles: crawlOn.input.checked ? [...crawlPicks] : [], limit: Number(crawlLimit.value) },
+      crawl: { profiles: [...crawlPicks], limit: (w.crawl && w.crawl.limit) || 20 },      // chỉ còn là NGUỒN (kênh đã lưu); lấy video về Kho là việc của tầng Lưu trữ
       schedule: { mode: mode.value, every_hours: Number(hours.value), at: at.value || "08:00", enabled: w.schedule.enabled,
                   window_on: winOn.input.checked, window_from: winFrom.value || "22:00", window_to: winTo.value || "06:00" },
     });

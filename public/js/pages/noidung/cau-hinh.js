@@ -29,7 +29,7 @@ function ndRenderPages() {
         h("h3", {}, p.ten),
         h("span", { class: "flow-badge", dataset: { state: "none" } }, ND_PLATFORM[p.nen_tang] || p.nen_tang),
         p.kieu_bai === "ngan_hai" ? h("span", { class: "flow-badge", dataset: { state: "running" }, title: "Bài ngắn, ảnh có nhân vật và phụ đề" }, "Ngắn hài hước") : null,
-        p.dich_dang_id ? h("span", { class: "flow-badge", dataset: { state: "none" }, title: "Page này lấy từ mục Nơi đăng của Lịch" }, "Từ Nơi đăng") : null,
+        p.dich_dang_id ? h("span", { class: "flow-badge", dataset: { state: "none" }, title: "Page này lấy từ trang Nơi đăng" }, "Từ Nơi đăng") : null,
         p.luu_tru ? h("span", { class: "flow-badge", dataset: { state: "paused" } }, "Đã lưu trữ") : null),
       ndProposalLine(p),
       h("p", { class: "nd-pc-topic" }, p.chu_de || "(chưa có chủ đề)"),
@@ -245,7 +245,7 @@ function ndRenderFbList() {
   const warn = $("ndf-warn");
   warn.textContent = d.chu_thich || "";
   if (!d.muc.length) {
-    list.append(h("p", { class: "hint" }, "Chưa có Page Facebook nào ở mục Nơi đăng. Thêm Page ở Lịch → Chỉnh sửa → Đăng bằng trình duyệt (loại Page, không phải tài khoản cá nhân)."));
+    list.append(h("p", { class: "hint" }, "Chưa có Page Facebook nào ở trang Nơi đăng. Thêm Page ở trang Nơi đăng (loại Page, không phải tài khoản cá nhân)."));
   }
   for (const m of d.muc) {
     const linked = !!m.trang_id;
@@ -427,7 +427,7 @@ function ndRenderConnect() {
   const auto = $("nd-fb-auto");
   auto.checked = !!o.lich.tu_nhap_facebook;
   fs.dataset.state = !f ? "error" : !f.dang_nhap ? "off" : f.chua_nhap ? "run" : "done";
-  fs.textContent = !f ? "Không đọc được danh sách Nơi đăng." : !f.dang_nhap ? "Facebook chưa đăng nhập ở mục Nơi đăng của Lịch nên chưa nhập được."
+  fs.textContent = !f ? "Không đọc được danh sách Nơi đăng." : !f.dang_nhap ? "Facebook chưa đăng nhập ở trang Nơi đăng nên chưa nhập được."
     : f.tong ? `Facebook đã đăng nhập: ${f.tong} Page ở Nơi đăng, ${f.chua_nhap} chưa nhập vào Nội dung.` : "Facebook đã đăng nhập nhưng chưa lưu Page nào ở Nơi đăng.";
 
   const l = o.lich, ss = $("nd-sched-status");

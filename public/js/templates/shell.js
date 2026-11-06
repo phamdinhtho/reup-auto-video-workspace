@@ -20,6 +20,7 @@
     ]],
     [{ n: 3, id: "studio", t: "Studio", s: "Đăng bài" }, [
       ["noidung", "noi-dung.html", "Nội dung", "ui-edit"],
+      ["noidang", "noi-dang.html", "Nơi đăng", "ui-upload"],
     ]],
     ["Hệ thống", [
       ["ai", "ai.html", "AI dịch", "ui-wand"],

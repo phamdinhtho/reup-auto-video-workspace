@@ -11053,3 +11053,10 @@ body[data-tier="xu_ly"] .page-head { display: none; }
   .xl-arrow { display: none; }
   .xl-strip > li { margin-right: 8px; }
 }
+
+/* ---------- Trang Nơi đăng (tầng Studio) ---------- */
+.nd2-sec { display: flex; flex-direction: column; gap: 10px; margin-bottom: 26px; }
+.nd2-sec:last-child { margin-bottom: 0; }
+.nd2-h { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 17px; letter-spacing: -.01em; }
+.nd2-h .ico { width: 18px; height: 18px; color: var(--muted); }
+.nd2-sec > .hint { margin: 0; }

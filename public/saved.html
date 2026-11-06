@@ -95,6 +95,54 @@
             </div>
           </section>
 
+
+          <section id="schedule-panel" class="card sc-saved" aria-label="Lấy video theo lịch">
+            <div id="sc-off" class="error" hidden>Kho đang tắt (LIBRARY=0) nên lịch không dùng được.</div>
+            <div id="sc-body">
+                <details class="sc-legacy" id="sc-lay-video">
+                <summary><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-download"/></svg>Lấy video theo lịch (tầng Lưu trữ)</summary>
+                <div class="sc-legacy-body">
+                  <p class="hint">Lấy video mới của các kênh bên dưới về <a href="library.html">Kho</a>, một lần hoặc theo giờ. Chỉ TẢI về Kho, không xử lý: quy trình ở mục <a href="schedule.html">Xử lý video</a> sẽ xử lý các video này. Muốn lịch riêng cho từng kênh, tạo việc "Lấy video một kênh" ở trang <a href="tang.html#luu_tru">Điều phối</a>.</p>
+                  <div class="sc-run">
+                    <button id="sc-run" class="btn" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-play"/></svg><span>Chạy ngay</span></button>
+                    <button id="sc-cancel" class="btn secondary" type="button" hidden>Huỷ</button>
+                  </div>
+                  <div id="sc-status" aria-live="polite"></div>
+
+                  <h3 class="sc-sub-h">Kênh trong lịch</h3>
+                  <div id="sc-channels"></div>
+                  <div id="sc-empty">Chưa có kênh nào. Hãy lưu kênh ở tab <a href="saved.html">Kênh đã lưu</a> (YouTube, TikTok hoặc Bilibili) rồi quay lại đây.</div>
+
+                  <h3 class="sc-sub-h">Tự chạy</h3>
+                  <label class="check"><input id="sc-auto" type="checkbox" autocomplete="off"> Tự lấy video theo lịch</label>
+                  <div id="sc-auto-opts">
+                    <select id="sc-mode" aria-label="Kiểu lịch" autocomplete="off">
+                      <option value="interval">Cứ sau một khoảng</option>
+                      <option value="daily">Hằng ngày vào giờ</option>
+                    </select>
+                    <label id="sc-hours-l">Mỗi
+                      <select id="sc-hours" aria-label="Số giờ" autocomplete="off">
+                        <option value="1">1 giờ</option>
+                        <option value="2">2 giờ</option>
+                        <option value="3">3 giờ</option>
+                        <option value="4">4 giờ</option>
+                        <option value="6">6 giờ</option>
+                        <option value="12">12 giờ</option>
+                        <option value="24">24 giờ</option>
+                        <option value="48">48 giờ</option>
+                      </select>
+                    </label>
+                    <label id="sc-at-l">Lúc <input id="sc-at" class="text-input" type="time" value="08:00" aria-label="Giờ chạy" autocomplete="off"></label>
+                  </div>
+                  <div id="sc-next" class="hint"></div>
+                  <div class="hint">Lịch chỉ chạy khi AutoReup đang mở (server đang chạy). Mở lại sau khi tắt máy thì lịch tính tiếp từ lúc đó.</div>
+
+                  <div class="wf-head sc-hhead"><h3 class="sc-sub-h">Lịch sử lấy video</h3><button id="sc-history-clear" class="linkbtn" type="button" hidden>Xoá tất cả</button></div>
+                  <div id="sc-history"></div>
+                </div>
+              </details>
+            </div>
+          </section>
         </main>
 
         <footer>
@@ -119,5 +167,6 @@
   <script src="js/features/detail.js"></script>
   <script src="js/features/subtitles.js"></script>
   <script src="js/pages/saved.js"></script>
+  <script src="js/pages/schedule.js"></script>
 </body>
 </html>

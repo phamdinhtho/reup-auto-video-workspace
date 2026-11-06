@@ -16,7 +16,7 @@ from backend.routes.he_thong.trinh_duyet import bo_dinh_tuyen as trinh_duyet_bo_
 from backend.routes.he_thong.tang import bo_dinh_tuyen as tang_bo_dinh_tuyen
 from backend.routes.he_thong.csdl import bo_dinh_tuyen as csdl_bo_dinh_tuyen
 from backend.services.he_thong import csdl_chinh, dong_bo_firebase, lich_tang, trinh_duyet_chung
-from backend.services.tang import dang_ky_tat_ca as dang_ky_viec_cac_tang
+from backend.services.tang import chuyen_quy_trinh, dang_ky_tat_ca as dang_ky_viec_cac_tang
 from backend.routes.tai_ve.quan_ly_cookie import bo_dinh_tuyen as quan_ly_cookie_bo_dinh_tuyen
 from backend.routes.tai_ve.kham_pha import bo_dinh_tuyen as kham_pha_bo_dinh_tuyen
 from backend.routes.tai_ve.tai_qua_may_chu import bo_dinh_tuyen as tai_qua_may_chu_bo_dinh_tuyen
@@ -55,6 +55,12 @@ def _buoc_khoi_dong_kho() -> bool:
     try:
         doi_ten_nhom_thanh_pham()   # nhóm Kho "ClipNest" đã đổi tên thành "AutoReup": chuyển dữ liệu cũ
         reconcile_library_flow()    # dấu quy trình của Kho khớp lại với các tác vụ vừa nạp
+        try:
+            chuyen_quy_trinh.chuyen()   # một lần: cấu hình lấy video / đăng cũ của quy trình thành việc lịch TẮT ở tầng Lưu trữ / Studio (xem chuyen_quy_trinh.py)
+        except HTTPException:
+            raise
+        except Exception:           # việc phụ: lỗi bất ngờ không được chặn app khởi động (lần sau thử lại vì chưa đặt dấu "đã chuyển")
+            logging.getLogger("autoreup").exception("Không chuyển được cấu hình cũ của quy trình sang tầng Lưu trữ / Studio")
     except HTTPException as loi:
         logging.getLogger("autoreup").warning("Chưa chạy được bước khởi động của Kho (%s), sẽ thử lại sau", loi.detail)
         return False
@@ -71,6 +77,7 @@ def _thu_lai_buoc_khoi_dong_kho() -> None:
 
 @asynccontextmanager
 async def lifespan(_app):
+    dang_ky_viec_cac_tang()   # loại việc của 3 tầng (phải có trước bước khởi động của Kho vì việc chuyển cấu hình cũ tạo việc lịch)
     await run_in_threadpool(csdl_chinh.khoi_dong)   # SQLite là cơ sở dữ liệu chính: nạp (lần đầu: chuyển từ Firebase/file cũ) TRƯỚC khi các bộ định giờ đọc; mất mạng khi đang chuyển thì đọc/ghi báo 503 chứ không coi là trống
     await run_in_threadpool(dong_bo_firebase.khoi_dong)   # chỉ còn tác dụng khi SQLITE_CHINH=0: nạp dữ liệu nhẹ từ Firebase TRƯỚC khi các bộ định giờ đọc (tắt thì bỏ qua; mất mạng thì đọc/ghi báo 503 chứ không coi là trống)
     if not _buoc_khoi_dong_kho():   # Firebase (nguồn chính) chưa với tới được: vẫn mở app, thử lại nền thay vì sập
@@ -81,7 +88,6 @@ async def lifespan(_app):
     start_studio_sync()    # tự hỏi Studio các video đã gửi tới đâu và gửi lại mục lỗi (STUDIO_AUTO=0 để tắt)
     start_dang_thuc_day()  # đóng trình duyệt đăng bị sót và đánh dấu việc đăng bị mất khi khởi động lại; quét lại mỗi 5 phút (DANG_THUC_DAY=0 để tắt)
     start_ai_cleaner()     # bộ định giờ tự động dọn session chat cũ của AI lúc 8h sáng hàng ngày
-    dang_ky_viec_cac_tang()   # loại việc của 3 tầng (Lưu trữ / Xử lý video / Studio)
     lich_tang.start_scheduler()   # mỗi tầng một luồng hẹn giờ riêng (LICH_TANG=0 để tắt)
     start_noi_dung()       # tab Nội dung: dọn việc dở rồi tự lập kế hoạch / viết bài / tạo ảnh theo lịch từng Page (mặc định tắt từng Page)
     threading.Thread(target=trinh_duyet_chung.khoi_dong, name="trinh-duyet-chung", daemon=True).start()   # mở sẵn (hoặc nối lại) MỘT trình duyệt dùng chung khi đã bật; xem trinh_duyet_chung.py

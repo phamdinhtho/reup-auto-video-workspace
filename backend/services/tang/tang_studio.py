@@ -1,5 +1,5 @@
 """TẦNG 3 — STUDIO: đưa thành phẩm đã xử lý ra ngoài (đăng bằng trình duyệt, gửi Studio) và tạo/đăng nội dung bài viết (tab Nội dung).
-Chỉ ĐỌC thành phẩm từ Kho, không tải và không dựng video.
+Chỉ ĐỌC thành phẩm từ Kho, không tải và không dựng video. Quy trình (tầng 2) KHÔNG đăng: mọi việc đăng theo lịch đi qua đây.
 
 Việc lịch của tầng này:
 - `dang_thanh_pham`: xếp hàng đăng các thành phẩm chưa Hoàn thành lên các nơi đăng đã chọn. ĐĂNG CÔNG KHAI nên không có việc mặc định:
@@ -31,7 +31,8 @@ def _kiem_tra_dang(tham_so: dict) -> dict:
         raise HTTPException(422, "Số video phải là số nguyên.") from None
     if not 1 <= gioi_han <= GIOI_HAN_TOI_DA:
         raise HTTPException(422, f"Số video mỗi lần phải từ 1 đến {GIOI_HAN_TOI_DA} (đăng công khai khó thu hồi).")
-    return {"dich_ids": dich, "limit": gioi_han, "nhan_ai": bool(tham_so.get("nhan_ai"))}
+    quy_trinh = str(tham_so.get("quy_trinh") or "").strip()[:80]         # rỗng = thành phẩm của mọi quy trình
+    return {"dich_ids": dich, "limit": gioi_han, "nhan_ai": bool(tham_so.get("nhan_ai")), "quy_trinh": quy_trinh}
 
 
 def _can_dang(muc: dict) -> bool:
@@ -45,18 +46,51 @@ def _can_dang(muc: dict) -> bool:
     return not dang_trinh_duyet.dang_cho_muc(muc["id"])
 
 
-def _dang_thanh_pham(tham_so: dict) -> dict:
+def dang_mot_thanh_pham(ma_muc: str, dich_ids: list, nhan_ai: bool = False) -> list:
+    """Xếp hàng đăng MỘT thành phẩm lên các nơi đã chọn và tự chuyển nó (cùng video gốc) sang Hoàn thành khi đăng ĐỦ mọi nơi (một nơi lỗi thì giữ
+    nguyên để đăng lại). Nơi đã có link thì bỏ qua nên không đăng trùng; mọi nơi đã có bài từ trước thì hoàn thành luôn. Đặt ảnh bìa riêng của
+    thành phẩm khi có. Trả danh sách việc đã xếp (rỗng = không có gì mới để đăng)."""
     from backend.services.kho_video import kho
     from backend.services.tu_dong_hoa import dang_trinh_duyet
+    muc = kho.get_item(ma_muc) or {}
+    nguon = (muc.get("product") or {}).get("source_id")
+    dem = {"can": None, "ok": 0, "hong": False}
+
+    def hoan_thanh_neu_du() -> None:
+        if dem["can"] is not None and not dem["hong"] and dem["ok"] >= dem["can"]:
+            for ma in (ma_muc, nguon):
+                try:
+                    if ma:
+                        kho.toggle_completed(ma, True)
+                except Exception:
+                    pass                                         # dấu chỉ để sắp xếp, không được làm hỏng việc đăng
+
+    def xong(ok: bool, loi: str | None) -> None:
+        if ok:
+            dem["ok"] += 1
+        else:
+            dem["hong"] = True
+        hoan_thanh_neu_du()
+
+    viec = dang_trinh_duyet.xep_hang(ma_muc, list(dich_ids), khi_xong=xong, nhan_ai=nhan_ai, anh_bia=dang_trinh_duyet.co_anh_bia(ma_muc))
+    dem["can"] = len(viec)                                       # mọi nơi đã đăng rồi thì can = 0: không có gì chờ, hoàn thành luôn
+    hoan_thanh_neu_du()
+    return viec
+
+
+def _dang_thanh_pham(tham_so: dict) -> dict:
+    from backend.services.kho_video import kho
     kho.require_library()
     ra = {"xep": 0, "bo_qua": 0, "loi": []}
-    ung_vien = sorted((m for m in kho.list_items() if m.get("product") and not kho.public_item(m)["missing"] and _can_dang(m)),
+    quy_trinh = tham_so.get("quy_trinh") or ""
+    ung_vien = sorted((m for m in kho.list_items() if m.get("product") and (not quy_trinh or (m["product"].get("workflow") or "") == quy_trinh)
+                       and not kho.public_item(m)["missing"] and _can_dang(m)),
                       key=lambda m: m.get("added_at") or "")
     for muc in ung_vien:
         if ra["xep"] >= tham_so["limit"]:
             break
         try:
-            viec = dang_trinh_duyet.xep_hang(muc["id"], tham_so["dich_ids"], nhan_ai=tham_so["nhan_ai"])
+            viec = dang_mot_thanh_pham(muc["id"], tham_so["dich_ids"], tham_so["nhan_ai"])
         except HTTPException as e:                           # một video không đăng được không chặn video khác
             ra["loi"].append(f"{muc['id']}: {e.detail}"[:160])
             continue
@@ -75,5 +109,5 @@ def _quet_noi_dung(_tham_so: dict) -> dict:
 
 def dang_ky_viec() -> None:
     lich_tang.dang_ky(TANG, "dang_thanh_pham", _dang_thanh_pham, "Đăng thành phẩm chưa Hoàn thành lên các nơi đăng đã chọn (công khai!)",
-                      kiem_tra=_kiem_tra_dang, tham_so_mau={"dich_ids": ["<mã nơi đăng>"], "limit": GIOI_HAN_MAC_DINH, "nhan_ai": False})
+                      kiem_tra=_kiem_tra_dang, tham_so_mau={"dich_ids": ["<mã nơi đăng>"], "limit": GIOI_HAN_MAC_DINH, "nhan_ai": False, "quy_trinh": ""})
     lich_tang.dang_ky(TANG, "quet_noi_dung", _quet_noi_dung, "Một lượt quét tab Nội dung (lập kế hoạch, viết bài, tạo ảnh, đăng bài đã duyệt)")

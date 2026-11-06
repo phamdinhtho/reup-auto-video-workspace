@@ -68,6 +68,7 @@ CREATE TABLE IF NOT EXISTS lan_chay (
     loi TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS ix_lan_chay ON lan_chay(viec_id, bat_dau DESC);
+CREATE TABLE IF NOT EXISTS meta (khoa TEXT PRIMARY KEY, gia_tri TEXT NOT NULL);
 """
 
 
@@ -168,6 +169,18 @@ def _tham_so_sach(tang: str, loai: str, tham_so) -> dict:
     if len(json.dumps(tham_so, ensure_ascii=False)) > 20000:
         raise HTTPException(422, "Tham số quá dài.")
     return tham_so
+
+
+# ---------------------------------------------------------------- dấu một lần (vd. đã chuyển cấu hình cũ của quy trình)
+def lay_meta(khoa: str) -> str | None:
+    with ket_noi() as db:
+        r = db.execute("SELECT gia_tri FROM meta WHERE khoa = ?", (khoa,)).fetchone()
+    return r["gia_tri"] if r else None
+
+
+def dat_meta(khoa: str, gia_tri: str) -> None:
+    with ket_noi() as db:
+        db.execute("INSERT INTO meta (khoa, gia_tri) VALUES (?, ?) ON CONFLICT(khoa) DO UPDATE SET gia_tri = excluded.gia_tri", (khoa, gia_tri))
 
 
 # ---------------------------------------------------------------- CRUD

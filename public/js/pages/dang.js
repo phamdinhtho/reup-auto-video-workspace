@@ -1,6 +1,6 @@
-// Trang Lịch: "Nơi đăng" để đăng thành phẩm bằng trình duyệt thật (backend/services/tu_dong_hoa/dang_trinh_duyet.py).
+// Trang Nơi đăng (tầng Studio, noi-dang.html): "Nơi đăng" để đăng thành phẩm bằng trình duyệt thật (backend/services/tu_dong_hoa/dang_trinh_duyet.py).
 // Lưu kênh YouTube (link YouTube Studio), đăng nhập một lần bằng cửa sổ riêng, xem các việc đăng đang chạy.
-// Quy trình chọn nơi đăng ở mục "Đăng bằng trình duyệt" của khung Sửa (waEditDang trong edit-publish.js).
+// Việc đăng theo lịch chọn nơi đăng ở trang Điều phối (việc "Đăng thành phẩm", tang.js); quy trình xử lý video không còn đăng.
 
 const dang = { data: null, timer: null, ready: ["youtube", "facebook", "tiktok"] };     // `ready`: nền tảng đã có bộ đăng, khớp SAN_SANG ở backend
 const DANG_NAMES = { youtube: "YouTube", facebook: "Facebook", tiktok: "TikTok" };

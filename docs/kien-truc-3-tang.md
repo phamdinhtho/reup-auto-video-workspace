@@ -16,10 +16,12 @@ Viết 06/11/2026. Mục tiêu: chia AutoReup thành 3 tầng độc lập, mỗ
 
 **Giao diện tầng 2 (06/11/2026):** thanh bên chỉ còn MỘT mục "Quy trình" dưới ② Xử lý video; ba trang Quy trình (`schedule.html`), Chạy thủ công (`flow.html`) và Chỉnh sửa video (`edit.html`) là ba tab của nó, chung một tiêu đề và dải **Kho (chưa xử lý) → Đang xử lý → Thành phẩm → Studio (chờ đăng)** (`js/shared/xu-ly-head.js`). Thành phẩm chỉ được lưu khi xong MỌI bước của quy trình (`_save_product` chạy sau khi tác vụ dựng xong). Mục tiêu đã chốt: tầng 2 chỉ lấy video trong Kho và xử lý theo loại quy trình; lấy video từ kênh là việc của tầng 1, đăng là việc của tầng 3. **Phần cưỡng chế ở backend chưa làm** (xem dưới).
 
-**Chưa làm (nợ kiến trúc, theo thứ tự nên làm):**
-1. `quy_trinh.py` (tầng 2) vẫn tự lấy video từ kênh (`_crawl_step`, thuộc tầng 1) và tự xếp hàng đăng/làm nốt (`_dang_trinh_duyet`, `_lam_not`, thuộc tầng 3). Cách dùng sạch ngay từ giờ không cần sửa code: quy trình cho tầng 2 để trống `crawl` và `options.dang`; lấy video là việc `quet_kenh` / `crawl_mot_kenh` của tầng 1; đăng là việc `dang_thanh_pham` của tầng 3. Muốn cưỡng chế thì tách hai hàm đó ra khỏi `quy_trinh.py`.
-2. `kho_video/kho.py` import ngược `tu_dong_hoa` (1 chỗ) và `tai_ve` nhiều chỗ: đúng chiều (tầng 1 dùng tải), nhưng `ai`/`phu_de` cũng gọi `kho_video`, cần gom lối vào Kho thành một mặt phẳng hẹp.
-3. Các bộ hẹn giờ cũ (tab Lịch, quy trình theo lịch, tab Nội dung, tự đồng bộ Studio) vẫn chạy luồng riêng của chúng; việc lịch của tầng là cách thứ hai để kích hoạt cùng chức năng, không thay thế chúng. Hai đường cùng chạy thì khoá sẵn có chặn trùng (quy trình trả 409 khi máy bận, bộ đăng bỏ qua nơi đã có bài).
+**Đã tách (06/11/2026):** quy trình (tầng 2) chỉ lấy video có sẵn trong Kho, xử lý theo loại quy trình và lưu thành phẩm khi xong mọi bước. Lấy video từ kênh là việc của tầng Lưu trữ (`crawl_mot_kenh`, `quet_kenh`), đăng là việc của tầng Studio (`dang_thanh_pham`, tự Hoàn thành khi đăng đủ). Cấu hình cũ của quy trình (lấy video từ kênh, nơi đăng) được chuyển một lần thành việc lịch TẮT (`services/tang/chuyen_quy_trinh.py`); `crawl.profiles` ở lại làm nguồn. Khung "Lấy video theo lịch" nằm ở trang Kênh đã lưu, "Nơi đăng" có trang riêng ở tầng Studio. Tab "3 · Reup nguyên bản" (một nút xuyên ba tầng) đã gỡ.
+
+**Còn lại (nợ kiến trúc):**
+1. `kho_video/kho.py` import ngược `tu_dong_hoa` (1 chỗ) và `tai_ve` nhiều chỗ: đúng chiều (tầng 1 dùng tải), nhưng `ai`/`phu_de` cũng gọi `kho_video`, cần gom lối vào Kho thành một mặt phẳng hẹp.
+2. Các bộ hẹn giờ cũ (khung lấy video theo lịch, quy trình theo lịch, tab Nội dung, tự đồng bộ Studio) vẫn chạy luồng riêng; việc lịch của tầng là cách thứ hai để kích hoạt cùng chức năng. Hai đường cùng chạy thì khoá sẵn có chặn trùng (quy trình trả 409 khi máy bận, bộ đăng bỏ qua nơi đã có bài).
+3. Công đoạn `publish` còn trong `quy_trinh_chuan.STAGES` (luôn tắt với quy trình mới) để dấu cũ không bị mất; có thể gỡ khi không cần xem lịch sử cũ.
 
 ## 2. Việc lịch của từng tầng
 

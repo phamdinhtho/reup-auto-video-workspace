@@ -1,5 +1,5 @@
 // Trạng thái ĐĂNG BẰNG TRÌNH DUYỆT của một thành phẩm, dùng chung cho trang Kho (pages/library/dang-bai.js: huy hiệu, hộp xem video, nút Đăng lại)
-// và trang Lịch (pages/workflows/dang-loi.js: nút "Kênh đăng" cho biết kênh nào lỗi hoặc cần đăng lại). Chỉ có hằng số và hàm TÍNH, không đụng DOM,
+// và trang Nơi đăng (pages/noi-dang.js: bảng "Thành phẩm cần xử lý" cho biết kênh nào lỗi hoặc cần đăng lại). Chỉ có hằng số và hàm TÍNH, không đụng DOM,
 // để hai trang luôn hiểu giống nhau và kiểm tra riêng được (backend/services/tu_dong_hoa/dang_trinh_duyet.py).
 // Dữ liệu lấy từ hai nơi: `publish` của mục Kho (targets = nơi cần đăng, dang = nơi đã có, error = lỗi gần nhất kèm tên nền tảng) và GET /api/dang
 // (`viec`: các việc đang xếp hàng/chạy/lỗi, chỉ nằm trong bộ nhớ server).

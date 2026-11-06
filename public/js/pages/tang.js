@@ -206,16 +206,17 @@ function tgParamsUI(loai, tham) {
       tgEl("label", { class: "e-field" }, "Số video mỗi lần", tgEl("input", { id: "tg-p-limit", class: "text-input", type: "number", min: "1", max: "200", value: tham.limit || 20 })));
   } else if (loai === "chay_quy_trinh") {
     box.append(sel("tg-p-qt", "Quy trình", TG.refs.quy_trinh.map((w) => [w.id, w.name]), tham.workflow_id, "Chưa có quy trình"),
-      tgEl("p", { class: "hint" }, "Gợi ý: quy trình dùng cho tầng này nên để trống mục lấy video từ kênh (việc của tầng Lưu trữ) và mục đăng (việc của tầng Studio)."));
+      tgEl("p", { class: "hint" }, "Quy trình chỉ xử lý video đã có trong Kho rồi lưu thành phẩm; lấy video về Kho là việc của tầng Lưu trữ, đăng là việc của tầng Studio."));
   } else if (loai === "dang_thanh_pham") {
     const chon = new Set(tham.dich_ids || []);
     box.append(tgEl("div", { class: "notice-warn tg-public", role: "note" }, "Việc này ĐĂNG CÔNG KHAI. Chỉ đăng lên các nơi bạn chọn dưới đây, mỗi lần tối đa số video bên dưới, và bỏ qua thành phẩm có lần đăng trước bị lỗi."),
+      sel("tg-p-qt-loc", "Chỉ thành phẩm của quy trình", [["", "Mọi quy trình"], ...TG.refs.quy_trinh.map((w) => [w.name, w.name])], tham.quy_trinh || "", "Mọi quy trình"),
       tgEl("div", { class: "fgroup" }, tgEl("span", { class: "flabel" }, "Nơi đăng"),
         TG.refs.noi_dang.length ? TG.refs.noi_dang.map((d) => {
           const cb = tgEl("input", { type: "checkbox", value: d.id, class: "tg-p-dich" });
           cb.checked = chon.has(d.id);
           return tgEl("label", { class: "check" }, cb, ` ${d.ten} · ${TG_PLATFORM[d.nen_tang] || d.nen_tang}`);
-        }) : tgEl("p", { class: "hint" }, "Chưa có nơi đăng. Thêm ở mục Nơi đăng của trang Lịch.")),
+        }) : tgEl("p", { class: "hint" }, tgEl("span", null, "Chưa có nơi đăng. Thêm ở trang "), tgEl("a", { href: "noi-dang.html" }, "Nơi đăng"), ".")),
       tgEl("label", { class: "e-field" }, "Số video tối đa mỗi lần (1–10)", tgEl("input", { id: "tg-p-limit", class: "text-input", type: "number", min: "1", max: "10", value: tham.limit || 2 })),
       tgEl("label", { class: "check" }, tgEl("input", { id: "tg-p-ai", type: "checkbox", checked: !!tham.nhan_ai }), " Gắn nhãn nội dung do AI tạo"));
   }
@@ -226,7 +227,7 @@ function tgCollectParams(loai) {
   if (loai === "crawl_mot_kenh") return { profile_id: v("tg-p-kenh"), limit: Number(v("tg-p-limit")) };
   if (loai === "chay_quy_trinh") return { workflow_id: v("tg-p-qt") };
   if (loai === "dang_thanh_pham") {
-    return { dich_ids: [...document.querySelectorAll(".tg-p-dich:checked")].map((c) => c.value), limit: Number(v("tg-p-limit")), nhan_ai: document.getElementById("tg-p-ai").checked };
+    return { dich_ids: [...document.querySelectorAll(".tg-p-dich:checked")].map((c) => c.value), limit: Number(v("tg-p-limit")), nhan_ai: document.getElementById("tg-p-ai").checked, quy_trinh: v("tg-p-qt-loc") || "" };
   }
   return {};
 }
