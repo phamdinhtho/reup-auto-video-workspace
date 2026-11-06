@@ -1391,6 +1391,7 @@ def update(wf_id: str, patch: dict) -> dict:
     with _lock:
         wfs = _load()
         wf = _find(wfs, wf_id)
+        ten_cu = wf.get("name")
         if patch.get("name") is not None:
             wf["name"] = patch["name"].strip()[:60]
         if patch.get("options") is not None:
@@ -1408,6 +1409,8 @@ def update(wf_id: str, patch: dict) -> dict:
         if patch.get("schedule") is not None:
             wf["schedule"] = _apply_schedule(wf.get("schedule"), patch["schedule"])
         _save(wfs)
+        if ten_cu and wf.get("name") != ten_cu:
+            lib.doi_ten_quy_trinh(ten_cu, wf["name"])               # video và thành phẩm cũ vẫn trỏ đúng quy trình (cần cho trang Kết quả video và cổng Studio)
     return get_overview()
 
 

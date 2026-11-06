@@ -1210,6 +1210,43 @@ def toggle_completed(item_id: str, complete: bool = True) -> bool:
     return True
 
 
+def doi_ten_quy_trinh(ten_cu: str, ten_moi: str) -> int:
+    """Quy trình đổi tên thì đổi luôn tên ghi trên video đã xử lý (`flow.by`) và thành phẩm (`product.workflow`), nếu không video cũ mất liên kết với quy trình
+    (không kiểm được đủ bước, không tìm được tuỳ chọn). Trả số mục đã đổi."""
+    if not LIBRARY_ENABLED or not ten_cu or not ten_moi or ten_cu == ten_moi:
+        return 0
+    n = 0
+    with _index_lock:
+        items = _load_index()
+        for item in items:
+            doi = False
+            if isinstance(item.get("flow"), dict) and item["flow"].get("by") == ten_cu:
+                item["flow"]["by"], doi = ten_moi[:80], True
+            if isinstance(item.get("product"), dict) and item["product"].get("workflow") == ten_cu:
+                item["product"]["workflow"], doi = ten_moi[:80], True
+            n += doi
+        if n:
+            _save_index(items)
+    return n
+
+
+def set_studio_duyet(item_id: str, bat: bool, ghi_chu: str = "") -> bool:
+    """Ghi dấu (bat=True) hoặc bỏ dấu "duyệt thủ công vào hàng chờ Studio" cho một thành phẩm (services/tang/san_sang.py). Chỉ thành phẩm."""
+    if not LIBRARY_ENABLED:
+        return False
+    with _index_lock:
+        items = _load_index()
+        item = next((i for i in items if i.get("id") == item_id), None)
+        if not item or not item.get("product"):
+            return False
+        if bat:
+            item["studio_duyet"] = {"at": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime()), "ghi_chu": (ghi_chu or "").strip()[:200]}
+        else:
+            item.pop("studio_duyet", None)
+        _save_index(items)
+    return True
+
+
 # Ngôn ngữ nói mặc định theo nền tảng (người dùng chọn 17/10/2026); mỗi video đặt riêng được (item["src_lang"]).
 # Nền tảng không có trong bảng (TikTok...) thì chưa biết: quy trình tự nhận diện.
 PLATFORM_SRC_LANG = {"Douyin": "zh", "Bilibili": "zh", "YouTube": "vi", "Facebook": "vi"}

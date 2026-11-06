@@ -4,9 +4,9 @@
    trước khi đăng thật: đăng công khai khó thu hồi. Chữ từ server luôn gán bằng textContent. */
 
 const RL_NT = ["tiktok", "facebook", "youtube"];
-const RL_LOC = [["cho", "Chờ đăng"], ["dang", "Đang đăng"], ["loi", "Cần xử lý"], ["xong", "Đã đăng"]];
+const RL_LOC = [["cho", "Chờ đăng"], ["chua_du", "Chưa đủ điều kiện"], ["dang", "Đang đăng"], ["loi", "Cần xử lý"], ["xong", "Đã đăng"]];
 const RL_TOI_DA = 150;                                       // số dòng hiện tối đa mỗi lần (tab Đã đăng có thể rất dài)
-const rl = { items: [], loc: "cho", chon: new Set(), dest: {}, busy: false, timer: null };
+const rl = { items: [], loc: "cho", chon: new Set(), dest: {}, busy: false, timer: null, cong: new Map() };   // cong: mã thành phẩm -> { san_sang, ma (video gốc) }
 
 const rlEl = (tag, cls, ...kids) => {
   const e = document.createElement(tag);
@@ -14,6 +14,16 @@ const rlEl = (tag, cls, ...kids) => {
   for (const k of kids) if (k != null) e.append(k);
   return e;
 };
+
+// Cổng vào hàng chờ Studio (backend/services/tang/san_sang.py): thành phẩm chỉ chọn đăng được khi video gốc đã xử lý ĐỦ các bước
+async function rlLoadCong() {
+  rl.cong = new Map();
+  try {
+    const res = await fetch("/api/tang/ket-qua");
+    const d = await jsonOrEmpty(res);
+    for (const r of res.ok ? d : []) for (const t of r.thanh_pham || []) rl.cong.set(t.id, { san_sang: t.san_sang, ma: r.ma });
+  } catch { /* không hỏi được cổng: mọi thành phẩm coi là chưa đủ điều kiện, backend vẫn chặn */ }
+}
 
 async function rlLoadItems() {
   try {
@@ -29,7 +39,7 @@ function rlNhom(i) {
   const st = rlTrangThai(i);
   if (st.some((s) => s.live)) return "dang";
   if (st.some((s) => kdCanXuLy(s) || s.state === "stuck")) return "loi";
-  return "cho";
+  return (rl.cong.get(i.id) || {}).san_sang ? "cho" : "chua_du";
 }
 
 const rlTrangThai = (i) => kdStates(i, (dang.data && dang.data.viec) || [], Date.now() / 1000, (dang.data && dang.data.dich) || []);
@@ -73,7 +83,7 @@ function rlRenderDest() {
 function rlRenderFilters() {
   const box = $("rl-filters");
   box.textContent = "";
-  const dem = { cho: 0, dang: 0, loi: 0, xong: 0 };
+  const dem = { cho: 0, chua_du: 0, dang: 0, loi: 0, xong: 0 };
   for (const i of rl.items) dem[rlNhom(i)]++;
   for (const [k, ten] of RL_LOC) {
     const b = rlEl("button", "rl-pill", ten, rlEl("span", null, String(dem[k])));
@@ -90,7 +100,8 @@ function rlHang(i) {
   cb.type = "checkbox";
   cb.autocomplete = "off";
   cb.checked = rl.chon.has(i.id);
-  cb.disabled = i.completed;
+  const chuaDu = rlNhom(i) === "chua_du";
+  cb.disabled = i.completed || chuaDu;
   cb.setAttribute("aria-label", `Chọn «${i.title || "video"}»`);
   cb.addEventListener("change", () => { if (cb.checked) rl.chon.add(i.id); else rl.chon.delete(i.id); rlSync(); });
   const thumb = rlEl("img", "rl-thumb");
@@ -102,6 +113,11 @@ function rlHang(i) {
   const st = rlTrangThai(i);
   for (const s of st) badges.append(stateBadge(KD_BADGE[s.state], s.state === "done" ? `${KD_TEN[s.nt] || s.nt} · đã đăng` : s.chip));
   if (!st.length) badges.append(rlEl("span", "rl-muted", "Chưa đăng"));
+  if (chuaDu) {
+    const kt = rlEl("a", null, "Chưa đủ các bước xử lý: kiểm tra");
+    kt.href = `ket-qua.html?id=${encodeURIComponent((rl.cong.get(i.id) || {}).ma || i.id)}`;
+    badges.append(stateBadge("error", "Chưa đủ điều kiện"), kt);
+  }
   const phut = i.duration ? `${Math.floor(i.duration / 60)}:${String(Math.round(i.duration % 60)).padStart(2, "0")}` : "";
   const mo = rlEl("a", "btn secondary small", "Mở trong Kho");
   mo.href = `library.html?open=${encodeURIComponent(i.id)}`;
@@ -121,7 +137,8 @@ function rlRenderList() {
   const trong = $("rl-empty");
   trong.hidden = ds.length > 0;
   trong.textContent = ds.length ? "" : ({
-    cho: "Chưa có thành phẩm nào chờ đăng. Video xử lý xong ở mục Xử lý video sẽ hiện ở đây.",
+    cho: "Chưa có thành phẩm nào chờ đăng. Chỉ thành phẩm của video đã xử lý ĐỦ các bước mới hiện ở đây.",
+    chua_du: "Không có thành phẩm nào đang thiếu bước xử lý.",
     dang: "Không có video nào đang đăng.", loi: "Không có thành phẩm nào lỗi hoặc cần đăng lại.", xong: "Chưa có video nào đăng xong.",
   })[rl.loc];
   $("rl-all").disabled = rl.loc === "xong" || !ds.length;
@@ -183,7 +200,7 @@ async function rlDang() {
 }
 
 async function rlRefresh() {
-  await Promise.all([rlLoadItems(), dangLoad()]);
+  await Promise.all([rlLoadItems(), rlLoadCong(), dangLoad()]);
   rlRender();
   clearTimeout(rl.timer);
   // còn việc đang đăng thì tự làm mới để thấy kết quả; hết việc thì thôi

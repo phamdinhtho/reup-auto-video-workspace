@@ -1,0 +1,228 @@
+"""Cổng vào hàng chờ Studio và dữ liệu trang Kết quả video (services/tang/san_sang.py): chỉ thành phẩm của video đã xử lý ĐỦ các bước mới vào hàng chờ."""
+
+import asyncio
+from types import SimpleNamespace
+import unittest
+from unittest import mock
+
+from fastapi import HTTPException
+
+from backend.services.dung_video import quy_trinh_chuan as chuan
+from backend.services.tang import san_sang, tang_studio
+
+
+def _buoc(trang_thai_cua: dict):
+    """describe() giả: mọi công đoạn của quy trình chuẩn, trạng thái theo `trang_thai_cua` (mặc định done)."""
+    return [{"key": s.key, "label": s.label, "state": trang_thai_cua.get(s.key, chuan.DONE), "needs": [], "at": "2026-11-06T10:00:00", "error": None, "job_id": None, "manual": False}
+            for s in chuan.STAGES]
+
+
+def _kho(muc: list, mat_file: set = ()):
+    d = {m["id"]: m for m in muc}
+    return [mock.patch.object(san_sang.kho, "get_item", side_effect=lambda i: d.get(i)), mock.patch.object(san_sang.kho, "list_items", return_value=muc),
+            mock.patch.object(san_sang.kho, "public_item", side_effect=lambda m: {"missing": m["id"] in mat_file})]
+
+
+class NenCong(unittest.TestCase):
+    NGUON = {"id": "a", "title": "Video A", "platform": "Bilibili", "channel": "K", "flow": {"status": "done", "by": "QT", "at": "2026-11-06T10:00:00"}}
+    SP = {"id": "p", "title": "Video A (vi)", "product": {"workflow": "QT", "source_id": "a"}, "added_at": "2026-11-06T10:05:00"}
+
+    def _dung(self):
+        for b in getattr(self, "_ban_va", []):
+            b.stop()
+        self._ban_va = []
+
+    def chay(self, trang_thai_cua=None, nguon=None, sp=None, biet_qt=True, mat_file=()):
+        """Dựng lại các patch theo trạng thái mong muốn (gọi được nhiều lần trong một test); luôn dọn khi test xong."""
+        self._dung()
+        if not getattr(self, "_da_dang_ky_don", False):
+            self.addCleanup(self._dung)
+            self._da_dang_ky_don = True
+        nguon, sp = nguon or dict(self.NGUON), sp or dict(self.SP)
+        self._ban_va = _kho([nguon, sp], set(mat_file)) + [
+            mock.patch.object(san_sang, "_tuy_chon", return_value=({"x": 1} if biet_qt else None, "QT" if biet_qt else None)),
+            mock.patch.object(san_sang.chuan, "describe", side_effect=lambda it, o: _buoc(trang_thai_cua or {}))]
+        for b in self._ban_va:
+            b.start()
+        return san_sang
+
+
+class CongTest(NenCong):
+    def test_du_moi_buoc_thi_vao_duoc(self):
+        ok, ly_do = self.chay().kiem_tra("p")
+        self.assertEqual((ok, ly_do), (True, []))
+
+    def test_buoc_loi_thi_chan_va_noi_ro_buoc_nao(self):
+        ok, ly_do = self.chay({"translate": chuan.FAILED}).kiem_tra("p")
+        self.assertFalse(ok)
+        self.assertTrue(any("Dịch" in r and "lỗi" in r for r in ly_do), ly_do)
+
+    def test_buoc_can_lam_lai_chua_lam_hoac_dang_chay_deu_chan(self):
+        for tt in (chuan.STALE, chuan.PENDING, chuan.RUNNING):
+            with self.subTest(tt):
+                self.assertFalse(self.chay({"voice": tt}).kiem_tra("p")[0])
+
+    def test_buoc_khong_dung_khong_tinh_va_buoc_dang_bai_khong_tinh(self):
+        self.assertTrue(self.chay({"gender": chuan.OFF, "publish": chuan.PENDING}).kiem_tra("p")[0])   # đăng là việc của Studio
+
+    def test_video_goc_chua_xong_thi_chan(self):
+        nguon = {**self.NGUON, "flow": {"status": "error", "by": "QT", "error": "hết dung lượng"}}
+        ok, ly_do = self.chay(nguon=nguon).kiem_tra("p")
+        self.assertFalse(ok)
+        self.assertIn("hết dung lượng", " ".join(ly_do))
+
+    def test_khong_biet_quy_trinh_thi_khong_kiem_duoc_nen_chan(self):
+        ok, ly_do = self.chay(biet_qt=False).kiem_tra("p")
+        self.assertFalse(ok)
+        self.assertIn("quy trình", ly_do[-1])
+
+    def test_thanh_pham_mat_file_hoac_bi_loai_thi_chan_ca_khi_du_buoc(self):
+        self.assertFalse(self.chay(mat_file=("p",)).kiem_tra("p")[0])
+        self.assertFalse(self.chay(sp={**self.SP, "excluded": {"at": "x"}}).kiem_tra("p")[0])
+
+    def test_chi_thanh_pham_moi_vao_hang_cho(self):
+        ok, ly_do = self.chay().kiem_tra("a")                                                 # a là video gốc
+        self.assertFalse(ok)
+        self.assertIn("thành phẩm", ly_do[0])
+        self.assertEqual(self.chay().kiem_tra("khong-co")[0], False)
+
+
+class DuyetTayTest(NenCong):
+    SP_DUYET = {**NenCong.SP, "studio_duyet": {"at": "2026-11-06T11:00:00", "ghi_chu": "video cũ"}}
+
+    def test_duyet_tay_bo_qua_ly_do_ve_buoc(self):
+        ok, _ = self.chay({"translate": chuan.FAILED}, sp=self.SP_DUYET).kiem_tra("p")
+        self.assertTrue(ok)
+
+    def test_duyet_tay_khong_bo_qua_mat_file(self):
+        self.assertFalse(self.chay({"translate": chuan.FAILED}, sp=self.SP_DUYET, mat_file=("p",)).kiem_tra("p")[0])
+
+    def test_ghi_dau_cho_thanh_pham(self):
+        with mock.patch.object(san_sang.kho, "get_item", return_value=self.SP), mock.patch.object(san_sang.kho, "set_studio_duyet", return_value=True) as ghi:
+            self.assertEqual(san_sang.duyet_tay("p", True, "ok"), {"ok": True, "duyet": True})
+        ghi.assert_called_once_with("p", True, "ok")
+        with mock.patch.object(san_sang.kho, "get_item", return_value=self.NGUON), self.assertRaises(HTTPException) as c:   # video gốc không duyệt được
+            san_sang.duyet_tay("a", True)
+        self.assertEqual(c.exception.status_code, 404)
+
+
+class YeuCauTest(NenCong):
+    def test_chan_bang_409_va_noi_ly_do(self):
+        s = self.chay({"qc": chuan.FAILED})
+        with self.assertRaises(HTTPException) as c:
+            s.yeu_cau("p")
+        self.assertEqual(c.exception.status_code, 409)
+        self.assertIn("Kiểm tra", c.exception.detail)
+        self.assertIn("Kết quả video", c.exception.detail)
+
+    def test_du_thi_khong_nem_loi(self):
+        self.chay().yeu_cau("p")
+
+
+class DanhGiaVaTomTatTest(NenCong):
+    def test_chi_tiet_theo_ma_video_goc_va_ma_thanh_pham_ra_cung_ket_qua(self):
+        s = self.chay({"cover": chuan.FAILED})
+        a, p = s.danh_gia("a"), s.danh_gia("p")
+        self.assertEqual((a["ma"], p["ma"]), ("a", "a"))
+        self.assertEqual(a["loi"], 1)
+        self.assertEqual(a["xong"], a["tong"] - 1)
+        self.assertFalse(a["thanh_pham"][0]["san_sang"])
+        self.assertIsNone(s.danh_gia("khong-co"))
+
+    def test_tom_tat_phan_nhom(self):
+        s = self.chay()
+        dong = s.tom_tat()
+        self.assertEqual([(r["ma"], r["nhom"], r["so_san_sang"]) for r in dong], [("a", "san_sang", 1)])
+        with mock.patch.object(san_sang.kho, "list_items", return_value=[self.NGUON, {**self.SP, "completed": True}]):
+            self.assertEqual(s.tom_tat()[0]["nhom"], "da_dang")
+        with mock.patch.object(san_sang.chuan, "describe", side_effect=lambda it, o: _buoc({"edit": chuan.FAILED})):
+            self.assertEqual(s.tom_tat()[0]["nhom"], "loi")
+        with mock.patch.object(san_sang.chuan, "describe", side_effect=lambda it, o: _buoc({"edit": chuan.PENDING})):
+            self.assertEqual(s.tom_tat()[0]["nhom"], "thieu")
+        with mock.patch.object(san_sang.kho, "list_items", return_value=[self.NGUON]):                  # đủ bước nhưng không có thành phẩm nào
+            self.assertEqual(s.tom_tat()[0]["nhom"], "chua_co_tp")
+
+
+class TimQuyTrinhTest(unittest.TestCase):
+    """Video cũ ghi tên quy trình cũ: tìm gần đúng CHỈ khi duy nhất (quy trình đã đổi tên từ trước khi tên trên video được cập nhật cùng)."""
+
+    def _tim(self, ten, cac_ten):
+        qt = [{"id": f"w{i}", "name": t} for i, t in enumerate(cac_ten)]
+        from backend.services.tu_dong_hoa import quy_trinh
+        gia = lambda wf_id=None, name=None: ({"id": wf_id, "name": next(w["name"] for w in qt if w["id"] == wf_id), "options": {}} if wf_id else
+                                             ({"id": "tt", "name": name, "options": {}} if any(w["name"] == name for w in qt) else None))
+        with mock.patch.object(quy_trinh, "_load", return_value=qt), mock.patch.object(quy_trinh, "lookup", side_effect=gia):
+            return san_sang._tim_quy_trinh(ten)
+
+    def test_khop_ten_chinh_xac(self):
+        self.assertEqual(self._tim("QT", ["QT", "Khác"])["name"], "QT")
+
+    def test_ten_cu_nam_trong_ten_moi_thi_nhan(self):
+        self.assertEqual(self._tim("Ăn gì hôm nay", ["Xử lý - Ăn gì hôm nay", "Cậu Vàng"])["name"], "Xử lý - Ăn gì hôm nay")
+
+    def test_nhieu_ung_vien_thi_khong_doan(self):
+        self.assertIsNone(self._tim("Review", ["Xử lý - Review A", "Xử lý - Review B"]))
+
+    def test_khong_co_gi_gan_thi_none(self):
+        self.assertIsNone(self._tim("口袋里的妖怪AI daily auto", ["Xử lý - Ăn gì hôm nay"]))
+
+
+class DoiTenQuyTrinhTest(unittest.TestCase):
+    def test_doi_ten_cap_nhat_video_va_thanh_pham(self):
+        from backend.services.kho_video import kho
+        muc = [{"id": "a", "flow": {"status": "done", "by": "Cũ"}}, {"id": "p", "product": {"workflow": "Cũ", "source_id": "a"}},
+               {"id": "b", "flow": {"status": "done", "by": "Khác"}}, {"id": "c"}]
+        luu = []
+        with mock.patch.object(kho, "LIBRARY_ENABLED", True), mock.patch.object(kho, "_load_index", return_value=muc),                 mock.patch.object(kho, "_save_index", side_effect=luu.append):
+            n = kho.doi_ten_quy_trinh("Cũ", "Mới")
+            self.assertEqual(kho.doi_ten_quy_trinh("Mới", "Mới"), 0)
+        self.assertEqual(n, 2)
+        self.assertEqual((muc[0]["flow"]["by"], muc[1]["product"]["workflow"], muc[2]["flow"]["by"]), ("Mới", "Mới", "Khác"))
+        self.assertEqual(len(luu), 1)
+
+
+class CacDuongVaoHangChoTest(NenCong):
+    def test_viec_dang_theo_lich_chi_xep_thanh_pham_du_dieu_kien(self):
+        s = self.chay({"voice": chuan.FAILED})
+        muc = [self.SP, {**self.SP, "id": "p2", "added_at": "2026-11-06T10:06:00"}]
+        with mock.patch.object(tang_studio, "_can_dang", return_value=True), mock.patch.object(tang_studio, "dang_mot_thanh_pham") as xep, \
+                mock.patch("backend.services.kho_video.kho.require_library"), mock.patch("backend.services.kho_video.kho.list_items", return_value=muc), \
+                mock.patch("backend.services.kho_video.kho.public_item", return_value={"missing": False}):
+            kq = tang_studio._dang_thanh_pham({"dich_ids": ["d"], "limit": 5, "nhan_ai": False})
+        xep.assert_not_called()
+        self.assertEqual((kq["xep"], kq["chua_du"], kq["loi"]), (0, 2, []))               # chưa đủ bước: không xếp và không tính là lỗi
+
+    def test_dang_tay_va_dang_mot_bi_chan_khi_chua_du(self):
+        self.chay({"voice": chuan.FAILED})
+        with self.assertRaises(HTTPException) as c:
+            tang_studio.dang_mot_thanh_pham("p", ["d"])
+        self.assertEqual(c.exception.status_code, 409)
+        with mock.patch("backend.services.kho_video.kho.require_library"):
+            kq = tang_studio.dang_tay(["p"], ["d"])
+        self.assertEqual((kq["xep"], len(kq["loi"])), (0, 1))
+        self.assertIn("Chưa đủ điều kiện", kq["loi"][0]["loi"])
+
+    def test_chay_thu_khong_bi_chan(self):
+        self.chay({"voice": chuan.FAILED})
+        with mock.patch("backend.services.tu_dong_hoa.dang_trinh_duyet.xep_hang", return_value=[{"id": "v"}]), \
+                mock.patch("backend.services.tu_dong_hoa.dang_trinh_duyet.co_anh_bia", return_value=False):
+            self.assertEqual(tang_studio.dang_mot_thanh_pham("p", ["d"], chay_thu=True), [{"id": "v"}])
+
+    def test_nut_dang_tay_o_kho_va_gui_studio_lan_dau_bi_chan(self):
+        from backend.mo_hinh import YeuCauDang
+        from backend.routes.tu_dong_hoa import dang_trinh_duyet as route_dang, tich_hop_studio as route_studio
+        self.chay({"voice": chuan.FAILED})
+        with self.assertRaises(HTTPException) as c:
+            asyncio.run(route_dang.dang_thanh_pham("p", YeuCauDang(dich=["0123456789ab"])))
+        self.assertEqual(c.exception.status_code, 409)
+        with mock.patch.object(route_studio.dich_vu_studio, "send_item") as gui, self.assertRaises(HTTPException):
+            asyncio.run(route_studio.gui_thanh_pham_sang_studio("p"))
+        gui.assert_not_called()
+        with mock.patch.object(route_studio.dich_vu_studio, "send_item", return_value={"ok": 1}) as gui:   # mục đã vào hàng chờ từ trước: gửi lại không bị chặn
+            with mock.patch.object(route_studio.kho, "get_item", return_value={"id": "p", "publish": {"status": "error"}}):
+                asyncio.run(route_studio.gui_thanh_pham_sang_studio("p"))
+        gui.assert_called_once()
+
+
+if __name__ == "__main__":
+    unittest.main()

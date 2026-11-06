@@ -16,7 +16,7 @@
     ]],
     // Tầng 2 chỉ có MỘT mục: ba trang Quy trình (schedule), Chạy thủ công (flow) và Chỉnh sửa (edit) là ba tab của cùng một mục (js/shared/xu-ly-head.js)
     [{ n: 2, id: "xu_ly", t: "Xử lý video", s: "Dựng thành phẩm" }, [
-      ["schedule", "schedule.html", "Quy trình", "ui-flow", ["flow", "edit"]],
+      ["schedule", "schedule.html", "Quy trình", "ui-flow", ["flow", "edit", "ketqua"]],
     ]],
     [{ n: 3, id: "studio", t: "Studio", s: "Đăng bài" }, [
       ["noidung", "noi-dung.html", "Nội dung", "ui-edit"],

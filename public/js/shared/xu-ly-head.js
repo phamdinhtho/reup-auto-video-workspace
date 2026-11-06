@@ -6,6 +6,7 @@
     ["schedule", "schedule.html", "Quy trình", "Tạo quy trình theo loại và đặt lịch chạy"],
     ["flow", "flow.html", "Chạy thủ công", "Xử lý ngay một video trong Kho"],
     ["edit", "edit.html", "Chỉnh sửa video", "Cắt, phụ đề, logo, khung hình"],
+    ["ketqua", "ket-qua.html", "Kết quả video", "Kiểm tra một video đã xử lý đủ các bước chưa và có vào được hàng chờ Studio không"],
   ];
   const wrap = document.querySelector(".content .wrap");
   if (!wrap || document.getElementById("xl-head")) return;

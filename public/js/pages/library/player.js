@@ -113,6 +113,9 @@ function openPlayer(i) {
     wf.href = `schedule.html?wf=${encodeURIComponent(tenQuyTrinh)}`;
     wf.title = `Mở quy trình "${tenQuyTrinh}" ở trang Quy trình`;
   }
+  const kqLink = $("lp-ketqua");                        // trang Kết quả video: các bước đã xử lý đủ chưa, có vào được hàng chờ Studio không
+  kqLink.hidden = !(i.product || (i.flow && i.flow.status));
+  kqLink.href = `ket-qua.html?id=${encodeURIComponent(i.id)}`;
   lpVideo.src = `/api/library/${i.id}/file`;
   if (!player.open) player.showModal();            // đang mở (chuyển video bằng Trước/Sau) thì chỉ đổi nguồn
   lpVideo.play().catch(() => {});

@@ -3,9 +3,11 @@
 from fastapi import APIRouter
 from fastapi.concurrency import run_in_threadpool
 
-from backend.mo_hinh import DangThanhPhamTay, ViecTangSua, ViecTangTao
+from fastapi import HTTPException
+
+from backend.mo_hinh import DangThanhPhamTay, DuyetStudioTay, ViecTangSua, ViecTangTao
 from backend.services.he_thong import lich_tang
-from backend.services.tang import MO_TA, tang_studio, thong_ke
+from backend.services.tang import MO_TA, san_sang, tang_studio, thong_ke
 
 bo_dinh_tuyen = APIRouter()
 
@@ -53,3 +55,24 @@ async def lich_su_chay(tang: str, viec_id: str | None = None, gioi_han: int = 30
 async def dang_thanh_pham_da_chon(yeu_cau: DangThanhPhamTay):
     """Trang Reels: đăng các thành phẩm đã chọn lên các nơi đã chọn, tự Hoàn thành khi đăng đủ mọi nơi."""
     return await run_in_threadpool(tang_studio.dang_tay, yeu_cau.ma_muc, yeu_cau.dich_ids, yeu_cau.nhan_ai, yeu_cau.chay_thu)
+
+
+@bo_dinh_tuyen.get("/api/tang/ket-qua")
+async def danh_sach_ket_qua_video():
+    """Trang Kết quả video: mỗi video gốc đã/đang xử lý một dòng (tiến độ bước, lỗi, nhóm để lọc)."""
+    return await run_in_threadpool(san_sang.tom_tat)
+
+
+@bo_dinh_tuyen.get("/api/tang/ket-qua/{ma}")
+async def ket_qua_mot_video(ma: str):
+    """Chi tiết một video (mã video gốc hoặc mã thành phẩm): các bước, trạng thái, lỗi, và thành phẩm nào được vào hàng chờ Studio."""
+    kq = await run_in_threadpool(san_sang.danh_gia, ma)
+    if kq is None:
+        raise HTTPException(404, "Không tìm thấy video trong Kho")
+    return kq
+
+
+@bo_dinh_tuyen.put("/api/tang/ket-qua/{ma}/duyet")
+async def duyet_thanh_pham_tay(ma: str, yeu_cau: DuyetStudioTay):
+    """Duyệt thủ công một thành phẩm vào hàng chờ Studio (ghi dấu), hoặc bỏ dấu."""
+    return await run_in_threadpool(san_sang.duyet_tay, ma, yeu_cau.bat, yeu_cau.ghi_chu)

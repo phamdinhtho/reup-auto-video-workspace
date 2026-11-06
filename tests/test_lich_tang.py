@@ -145,7 +145,7 @@ class CaViecStudio(unittest.TestCase):
         with mock.patch("backend.services.kho_video.kho.require_library"), \
                 mock.patch("backend.services.kho_video.kho.list_items", return_value=muc), \
                 mock.patch("backend.services.kho_video.kho.public_item", return_value={"missing": False}), \
-                mock.patch.object(tang_studio, "_can_dang", return_value=True), \
+                mock.patch.object(tang_studio, "_can_dang", return_value=True), mock.patch.object(tang_studio.san_sang, "kiem_tra", return_value=(True, [])), \
                 mock.patch.object(tang_studio, "dang_mot_thanh_pham", side_effect=lambda ma, d, ai: [{"id": ma}]) as xep:
             kq = tang_studio._dang_thanh_pham({"dich_ids": ["a"], "limit": 2, "nhan_ai": False})
         self.assertEqual(kq["xep"], 2)
@@ -161,7 +161,7 @@ class CaViecStudio(unittest.TestCase):
         with mock.patch("backend.services.kho_video.kho.require_library"), \
                 mock.patch("backend.services.kho_video.kho.list_items", return_value=muc), \
                 mock.patch("backend.services.kho_video.kho.public_item", return_value={"missing": False}), \
-                mock.patch.object(tang_studio, "_can_dang", return_value=True), \
+                mock.patch.object(tang_studio, "_can_dang", return_value=True), mock.patch.object(tang_studio.san_sang, "kiem_tra", return_value=(True, [])), \
                 mock.patch.object(tang_studio, "dang_mot_thanh_pham", side_effect=xep):
             kq = tang_studio._dang_thanh_pham({"dich_ids": ["a"], "limit": 2, "nhan_ai": False})
         self.assertEqual((kq["xep"], len(kq["loi"])), (1, 1))
@@ -180,6 +180,7 @@ class CaDangMotThanhPham(unittest.TestCase):
             return [{"id": str(n)} for n in range(xep_hang_tra)]
 
         with mock.patch("backend.services.kho_video.kho.get_item", return_value={"id": "p1", "product": {"source_id": "a1"}}), \
+                mock.patch.object(tang_studio.san_sang, "yeu_cau"), \
                 mock.patch("backend.services.kho_video.kho.toggle_completed") as xong, \
                 mock.patch("backend.services.tu_dong_hoa.dang_trinh_duyet.co_anh_bia", return_value=True), \
                 mock.patch("backend.services.tu_dong_hoa.dang_trinh_duyet.xep_hang", side_effect=xep_hang):
@@ -211,7 +212,7 @@ class CaDangMotThanhPham(unittest.TestCase):
         with mock.patch("backend.services.kho_video.kho.require_library"), \
                 mock.patch("backend.services.kho_video.kho.list_items", return_value=muc), \
                 mock.patch("backend.services.kho_video.kho.public_item", return_value={"missing": False}), \
-                mock.patch.object(tang_studio, "_can_dang", return_value=True), \
+                mock.patch.object(tang_studio, "_can_dang", return_value=True), mock.patch.object(tang_studio.san_sang, "kiem_tra", return_value=(True, [])), \
                 mock.patch.object(tang_studio, "dang_mot_thanh_pham", side_effect=lambda ma, d, ai: [{"id": ma}]) as xep:
             tang_studio._dang_thanh_pham({"dich_ids": ["a"], "limit": 5, "nhan_ai": False, "quy_trinh": "B"})
         self.assertEqual([c.args[0] for c in xep.call_args_list], ["p2"])

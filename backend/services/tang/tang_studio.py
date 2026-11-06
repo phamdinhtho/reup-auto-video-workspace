@@ -10,6 +10,7 @@ Việc lịch của tầng này:
 from fastapi import HTTPException
 
 from backend.services.he_thong import lich_tang
+from backend.services.tang import san_sang
 
 TANG = "studio"
 GIOI_HAN_MAC_DINH = 2
@@ -52,6 +53,8 @@ def dang_mot_thanh_pham(ma_muc: str, dich_ids: list, nhan_ai: bool = False, chay
     thành phẩm khi có. `chay_thu`: làm mọi bước tới nút đăng cuối rồi dừng, KHÔNG đăng và KHÔNG đánh dấu Hoàn thành. Trả danh sách việc đã xếp (rỗng = không có gì mới để đăng)."""
     from backend.services.kho_video import kho
     from backend.services.tu_dong_hoa import dang_trinh_duyet
+    if not chay_thu:
+        san_sang.yeu_cau(ma_muc)                                 # cổng: chỉ thành phẩm của video đã xử lý ĐỦ các bước mới vào hàng chờ (chạy thử không đăng nên không chặn)
     muc = kho.get_item(ma_muc) or {}
     nguon = (muc.get("product") or {}).get("source_id")
     dem = {"can": None, "ok": 0, "hong": False}
@@ -102,7 +105,7 @@ def dang_tay(ma_muc_ds: list, dich_ids: list, nhan_ai: bool = False, chay_thu: b
 def _dang_thanh_pham(tham_so: dict) -> dict:
     from backend.services.kho_video import kho
     kho.require_library()
-    ra = {"xep": 0, "bo_qua": 0, "loi": []}
+    ra = {"xep": 0, "bo_qua": 0, "chua_du": 0, "loi": []}
     quy_trinh = tham_so.get("quy_trinh") or ""
     ung_vien = sorted((m for m in kho.list_items() if m.get("product") and (not quy_trinh or (m["product"].get("workflow") or "") == quy_trinh)
                        and not kho.public_item(m)["missing"] and _can_dang(m)),
@@ -110,6 +113,9 @@ def _dang_thanh_pham(tham_so: dict) -> dict:
     for muc in ung_vien:
         if ra["xep"] >= tham_so["limit"]:
             break
+        if not san_sang.kiem_tra(muc["id"])[0]:
+            ra["chua_du"] += 1                                   # chưa xử lý đủ các bước: không vào hàng chờ, không tính là lỗi
+            continue
         try:
             viec = dang_mot_thanh_pham(muc["id"], tham_so["dich_ids"], tham_so["nhan_ai"])
         except HTTPException as e:                           # một video không đăng được không chặn video khác

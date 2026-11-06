@@ -5,6 +5,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 
 from backend.mo_hinh import DangNoiDang, YeuCauDaDang, YeuCauDang
+from backend.services.tang import san_sang
 from backend.services.tu_dong_hoa import dang_trinh_duyet as dich_vu_dang
 
 
@@ -46,6 +47,8 @@ async def dung_viec_dang(viec_id: str):
 
 @bo_dinh_tuyen.post("/api/library/{ma_muc}/dang")
 async def dang_thanh_pham(ma_muc: str, yeu_cau: YeuCauDang):
+    if not yeu_cau.chay_thu:
+        await run_in_threadpool(san_sang.yeu_cau, ma_muc)          # cổng vào hàng chờ Studio: chỉ video đã xử lý ĐỦ các bước (chạy thử không đăng nên không chặn)
     # nút bấm tay: xếp hàng rồi trả ngay. Đặt ảnh bìa riêng của thành phẩm khi nó có (đăng lại bằng tay cũng phải có thumbnail như đăng theo quy trình)
     viec = await run_in_threadpool(dich_vu_dang.xep_hang, ma_muc, yeu_cau.dich, yeu_cau.force, None, yeu_cau.chay_thu, yeu_cau.nhan_ai,
                                    yeu_cau.anh_bia and dich_vu_dang.co_anh_bia(ma_muc))

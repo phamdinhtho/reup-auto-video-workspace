@@ -681,3 +681,9 @@ class DangThanhPhamTay(BaseModel):
     dich_ids: list[str] = Field(min_length=1, max_length=4)
     nhan_ai: bool = False
     chay_thu: bool = False                    # chạy tới nút đăng cuối rồi dừng: không đăng, không đánh dấu Hoàn thành
+
+
+class DuyetStudioTay(BaseModel):
+    """Duyệt thủ công một thành phẩm vào hàng chờ Studio (bỏ qua lý do về bước xử lý, ghi dấu và ghi chú)."""
+    bat: bool
+    ghi_chu: str = Field("", max_length=200)

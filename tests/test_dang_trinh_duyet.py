@@ -1537,7 +1537,8 @@ class NutDangTayAnhBiaTest(unittest.TestCase):
         import asyncio
         from backend.mo_hinh import YeuCauDang
         from backend.routes.tu_dong_hoa import dang_trinh_duyet as route
-        with mock.patch.object(dang, "xep_hang", return_value=[]) as xh, mock.patch.object(dang, "co_anh_bia", return_value=co_bia):
+        with mock.patch.object(dang, "xep_hang", return_value=[]) as xh, mock.patch.object(dang, "co_anh_bia", return_value=co_bia), \
+                mock.patch.object(route.san_sang, "yeu_cau"):                    # cổng vào hàng chờ Studio có test riêng (tests/test_san_sang.py)
             asyncio.run(route.dang_thanh_pham("m1", YeuCauDang(dich=["0123456789ab"], **body)))
         return xh.call_args.args[-1]                      # tham số cuối của xep_hang là anh_bia
 
