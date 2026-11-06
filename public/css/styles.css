@@ -11099,3 +11099,11 @@ body[data-tier="xu_ly"] .page-head { display: none; }
   .rl-thumb { width: 48px; height: 48px; }
   .rl-row > a { grid-column: 1 / -1; justify-self: start; }
 }
+
+
+/* ---------- Avatar nơi đăng ở hộp thoại Điều phối và trang Reels ---------- */
+.tg-dich { gap: 10px; }
+.tg-dich .dang-logo { margin-left: -2px; }
+.rl-pick { display: flex; align-items: center; gap: 10px; }
+.rl-pick select { flex: 1; min-width: 0; }
+.rl-logo:empty { display: none; }

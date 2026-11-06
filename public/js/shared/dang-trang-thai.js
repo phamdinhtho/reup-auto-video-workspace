@@ -74,3 +74,20 @@ function kdStates(i, viec = kd.viec, now = Date.now() / 1000, dsDich = kd.dich) 
     return { ...tinh(nt), kenhId, kenh: d ? d.ten : "" };
   });
 }
+
+// Avatar của một nơi đăng (ảnh chụp lúc lấy thông tin, GET /api/dang/anh/{mã}); chưa có thì hiện chữ cái đầu của tên. `x` = một phần tử của GET /api/dang `dich`.
+function dangLogo(x, size = 28) {
+  const box = document.createElement("span");
+  box.className = "dang-logo";
+  box.style.width = box.style.height = `${size}px`;
+  if (x.anh_luc) {
+    const img = document.createElement("img");
+    img.src = `/api/dang/anh/${x.id}?v=${x.anh_luc}`;
+    img.alt = "";
+    img.width = img.height = size;
+    box.appendChild(img);
+  } else {
+    box.textContent = (x.ten || "?").trim().charAt(0).toUpperCase();
+  }
+  return box;
+}

@@ -54,10 +54,17 @@ function rlRenderDest() {
     for (const d of dich) sel.append(new Option(d.ten, d.id));
     sel.value = dich.some((d) => d.id === rl.dest[nt]) ? rl.dest[nt] : "";
     rl.dest[nt] = sel.value;
-    sel.addEventListener("change", () => { rl.dest[nt] = sel.value; rlSync(); });
+    const logo = rlEl("span", "rl-logo");
+    const capNhatLogo = () => {
+      logo.textContent = "";
+      const d = dich.find((x) => x.id === sel.value);
+      if (d) logo.append(dangLogo(d, 32));
+    };
+    capNhatLogo();
+    sel.addEventListener("change", () => { rl.dest[nt] = sel.value; capNhatLogo(); rlSync(); });
     const note = !logged ? "Chưa đăng nhập" : !dich.length ? "Chưa lưu nơi đăng" : "";
     box.append(rlEl("div", "rl-plat", rlEl("div", "rl-plat-h", rlEl("b", null, KD_TEN[nt]),
-      stateBadge(logged ? "done" : "paused", logged ? "Đã đăng nhập" : "Chưa đăng nhập")), sel,
+      stateBadge(logged ? "done" : "paused", logged ? "Đã đăng nhập" : "Chưa đăng nhập")), rlEl("div", "rl-pick", logo, sel),
       note ? (() => { const a = rlEl("a", "hint", note + ": mở trang Nơi đăng"); a.href = "noi-dang.html"; return a; })() : null));
   }
 }

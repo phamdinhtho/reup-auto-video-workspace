@@ -26,23 +26,6 @@ async function dangCall(url, method, body) {
   return d;
 }
 
-// Logo của nơi đăng (ảnh chụp lúc lấy thông tin); chưa có thì hiện chữ cái đầu của tên
-function dangLogo(x, size = 28) {
-  const box = document.createElement("span");
-  box.className = "dang-logo";
-  box.style.width = box.style.height = `${size}px`;
-  if (x.anh_luc) {
-    const img = document.createElement("img");
-    img.src = `/api/dang/anh/${x.id}?v=${x.anh_luc}`;
-    img.alt = "";
-    img.width = img.height = size;
-    box.appendChild(img);
-  } else {
-    box.textContent = (x.ten || "?").trim().charAt(0).toUpperCase();
-  }
-  return box;
-}
-
 const DANG_HINT = {
   youtube: "Chưa lưu kênh nào. Mở YouTube Studio, sao chép địa chỉ trang của kênh (https://studio.youtube.com/channel/UC...) rồi lưu ở ô bên dưới.",
   facebook: "Chưa lưu nơi đăng nào. Page: mở Meta Business Suite, chọn page rồi sao chép địa chỉ (có asset_id). Tài khoản cá nhân: không cần link.",

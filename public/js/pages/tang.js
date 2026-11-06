@@ -215,7 +215,7 @@ function tgParamsUI(loai, tham) {
         TG.refs.noi_dang.length ? TG.refs.noi_dang.map((d) => {
           const cb = tgEl("input", { type: "checkbox", value: d.id, class: "tg-p-dich" });
           cb.checked = chon.has(d.id);
-          return tgEl("label", { class: "check" }, cb, ` ${d.ten} · ${TG_PLATFORM[d.nen_tang] || d.nen_tang}`);
+          return tgEl("label", { class: "check tg-dich" }, cb, dangLogo(d, 26), tgEl("span", null, `${d.ten} · ${TG_PLATFORM[d.nen_tang] || d.nen_tang}`));
         }) : tgEl("p", { class: "hint" }, tgEl("span", null, "Chưa có nơi đăng. Thêm ở trang "), tgEl("a", { href: "noi-dang.html" }, "Nơi đăng"), ".")),
       tgEl("label", { class: "e-field" }, "Số video tối đa mỗi lần (1–10)", tgEl("input", { id: "tg-p-limit", class: "text-input", type: "number", min: "1", max: "10", value: tham.limit || 2 })),
       tgEl("label", { class: "check" }, tgEl("input", { id: "tg-p-ai", type: "checkbox", checked: !!tham.nhan_ai }), " Gắn nhãn nội dung do AI tạo"));
