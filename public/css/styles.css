@@ -11060,3 +11060,42 @@ body[data-tier="xu_ly"] .page-head { display: none; }
 .nd2-h { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 17px; letter-spacing: -.01em; }
 .nd2-h .ico { width: 18px; height: 18px; color: var(--muted); }
 .nd2-sec > .hint { margin: 0; }
+
+
+/* ---------- Trang Reels (tầng Studio) ---------- */
+.rl-h { margin: 0 0 10px; font-size: 16px; letter-spacing: -.01em; }
+.rl-h:not(:first-of-type) { margin-top: 24px; }
+.rl-dest { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.rl-plat { display: flex; flex-direction: column; gap: 8px; padding: 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.rl-plat-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.rl-plat select { width: 100%; }
+.rl-plat .hint { margin: 0; }
+.rl-tools { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.rl-filters { display: flex; gap: 6px; flex-wrap: wrap; }
+.rl-pill { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px; border: 1px solid var(--border); border-radius: 999px; background: transparent; color: var(--muted); font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; }
+.rl-pill span { padding: 0 6px; border-radius: 999px; background: var(--surface-2); font-size: 12px; font-variant-numeric: tabular-nums; }
+.rl-pill:hover { color: var(--text); border-color: var(--border-strong); }
+.rl-pill[aria-selected="true"] { background: var(--surface-2); color: var(--text); border-color: var(--btn); }
+.rl-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+.rl-list:empty { display: none; }
+.rl-row { display: grid; grid-template-columns: auto 64px minmax(0, 1fr) auto; align-items: center; gap: 14px; padding: 10px 14px; border-top: 1px solid var(--border); }
+.rl-row:first-child { border-top: 0; }
+.rl-sel { display: inline-flex; padding: 4px; cursor: pointer; }
+.rl-thumb { width: 64px; height: 64px; object-fit: cover; border-radius: 8px; background: var(--surface-2); }
+.rl-main { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.rl-main b { font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rl-main small { color: var(--muted); font-size: 12px; }
+.rl-badges { display: flex; flex-wrap: wrap; gap: 6px; }
+.rl-muted { color: var(--muted); font-size: 12px; }
+.rl-empty { padding: 28px 16px; border: 1px dashed var(--border-strong); border-radius: 10px; color: var(--muted); text-align: center; font-size: 13.5px; }
+.rl-bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--border); }
+.rl-opts { display: flex; flex-direction: column; gap: 6px; }
+.rl-go { display: flex; align-items: center; gap: 14px; }
+.rl-go .hint { margin: 0; }
+.rl-result { margin-top: 12px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; font-size: 13.5px; display: flex; flex-direction: column; gap: 6px; }
+
+@media (max-width: 700px) {
+  .rl-row { grid-template-columns: auto 48px minmax(0, 1fr); }
+  .rl-thumb { width: 48px; height: 48px; }
+  .rl-row > a { grid-column: 1 / -1; justify-self: start; }
+}

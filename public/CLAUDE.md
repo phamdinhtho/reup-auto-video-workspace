@@ -14,6 +14,7 @@ public/
 ├── edit.html         # Chỉnh sửa
 ├── library.html      # Kho (file video thật + file AutoReup đã tạo)
 ├── js/shared/xu-ly-head.js  # tiêu đề mục Xử lý video + dải Kho → Đang xử lý → Thành phẩm → Studio (số liệu GET /api/tang) + ba tab; shell nạp cho 3 trang tầng 2, CSS ẩn .page-head riêng của chúng
+├── reels.html        # Reels (tầng 3): đăng video Thành phẩm lên TikTok, Facebook, YouTube (chọn nơi đăng, chọn video, lọc Chờ đăng/Đang đăng/Cần xử lý/Đã đăng; `pages/reels.js`, tiền tố `rl`; POST /api/tang/studio/dang)
 ├── noi-dang.html     # Nơi đăng (tầng 3): bảng nơi đăng và đăng nhập (`pages/dang.js`) + "Thành phẩm cần xử lý" theo kênh đăng (`pages/noi-dang.js`, tiền tố `nd2`)
 ├── tang.html         # Điều phối 3 tầng (dải Lưu trữ → Xử lý video → Studio kèm số liệu từ Kho, việc lịch riêng của từng tầng; JS `pages/tang.js`, tiền tố `tg`)
 ├── schedule.html     # Lịch (một nút lấy video mới, tự chạy theo giờ)

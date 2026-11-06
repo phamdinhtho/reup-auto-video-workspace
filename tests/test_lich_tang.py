@@ -217,6 +217,35 @@ class CaDangMotThanhPham(unittest.TestCase):
         self.assertEqual([c.args[0] for c in xep.call_args_list], ["p2"])
 
 
+class CaDangTay(unittest.TestCase):
+    """Trang Reels: đăng tay các thành phẩm đã chọn (tang_studio.dang_tay)."""
+
+    def test_chay_thu_khong_danh_dau_hoan_thanh_va_khong_nhan_khi_xong(self):
+        tham_so = {}
+
+        def xep_hang(ma, dich, **kw):
+            tham_so.update(kw)
+            return [{"id": "v"}]
+        with mock.patch("backend.services.kho_video.kho.get_item", return_value={"id": "p1", "product": {"source_id": "a1"}}), \
+                mock.patch("backend.services.kho_video.kho.toggle_completed") as xong, \
+                mock.patch("backend.services.tu_dong_hoa.dang_trinh_duyet.co_anh_bia", return_value=False), \
+                mock.patch("backend.services.tu_dong_hoa.dang_trinh_duyet.xep_hang", side_effect=xep_hang):
+            tang_studio.dang_mot_thanh_pham("p1", ["d1"], False, chay_thu=True)
+        self.assertTrue(tham_so["chay_thu"])
+        self.assertNotIn("khi_xong", tham_so)                  # chạy thử không báo "xong" nên không thể làm thành phẩm thành Hoàn thành
+        xong.assert_not_called()
+
+    def test_gom_ket_qua_va_mot_video_loi_khong_chan_video_khac(self):
+        def dang(ma, dich, ai, chay_thu):
+            if ma == "p1":
+                raise HTTPException(400, "Chỉ đăng được mp4")
+            return [{"id": ma}] if ma == "p2" else []
+        with mock.patch("backend.services.kho_video.kho.require_library"), mock.patch.object(tang_studio, "dang_mot_thanh_pham", side_effect=dang):
+            kq = tang_studio.dang_tay(["p1", "p2", "p3", "p2"], ["d"], False, False)
+        self.assertEqual((kq["xep"], kq["bo_qua"]), (1, 1))                       # p2 trùng chỉ tính một lần
+        self.assertEqual(kq["loi"], [{"ma": "p1", "loi": "Chỉ đăng được mp4"}])
+
+
 class CaChuyenQuyTrinhCu(unittest.TestCase):
     """Cấu hình lấy video / đăng cũ của quy trình thành việc lịch TẮT ở tầng 1 / tầng 3 (services/tang/chuyen_quy_trinh.py)."""
 

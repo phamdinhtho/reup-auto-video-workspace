@@ -46,10 +46,10 @@ def _can_dang(muc: dict) -> bool:
     return not dang_trinh_duyet.dang_cho_muc(muc["id"])
 
 
-def dang_mot_thanh_pham(ma_muc: str, dich_ids: list, nhan_ai: bool = False) -> list:
+def dang_mot_thanh_pham(ma_muc: str, dich_ids: list, nhan_ai: bool = False, chay_thu: bool = False) -> list:
     """Xếp hàng đăng MỘT thành phẩm lên các nơi đã chọn và tự chuyển nó (cùng video gốc) sang Hoàn thành khi đăng ĐỦ mọi nơi (một nơi lỗi thì giữ
     nguyên để đăng lại). Nơi đã có link thì bỏ qua nên không đăng trùng; mọi nơi đã có bài từ trước thì hoàn thành luôn. Đặt ảnh bìa riêng của
-    thành phẩm khi có. Trả danh sách việc đã xếp (rỗng = không có gì mới để đăng)."""
+    thành phẩm khi có. `chay_thu`: làm mọi bước tới nút đăng cuối rồi dừng, KHÔNG đăng và KHÔNG đánh dấu Hoàn thành. Trả danh sách việc đã xếp (rỗng = không có gì mới để đăng)."""
     from backend.services.kho_video import kho
     from backend.services.tu_dong_hoa import dang_trinh_duyet
     muc = kho.get_item(ma_muc) or {}
@@ -72,10 +72,31 @@ def dang_mot_thanh_pham(ma_muc: str, dich_ids: list, nhan_ai: bool = False) -> l
             dem["hong"] = True
         hoan_thanh_neu_du()
 
+    if chay_thu:
+        return dang_trinh_duyet.xep_hang(ma_muc, list(dich_ids), chay_thu=True, nhan_ai=nhan_ai, anh_bia=dang_trinh_duyet.co_anh_bia(ma_muc))
     viec = dang_trinh_duyet.xep_hang(ma_muc, list(dich_ids), khi_xong=xong, nhan_ai=nhan_ai, anh_bia=dang_trinh_duyet.co_anh_bia(ma_muc))
     dem["can"] = len(viec)                                       # mọi nơi đã đăng rồi thì can = 0: không có gì chờ, hoàn thành luôn
     hoan_thanh_neu_du()
     return viec
+
+
+def dang_tay(ma_muc_ds: list, dich_ids: list, nhan_ai: bool = False, chay_thu: bool = False) -> dict:
+    """Trang Reels: đăng CHÍNH các thành phẩm người dùng đã chọn lên các nơi đã chọn (cùng đường và cùng quy tắc Hoàn thành với việc lịch `dang_thanh_pham`,
+    nhưng không giới hạn số video và không lọc). Một video lỗi không chặn video khác. Trả {xep, bo_qua, loi: [{ma, loi}]}."""
+    from backend.services.kho_video import kho
+    kho.require_library()
+    ra = {"xep": 0, "bo_qua": 0, "loi": []}
+    for ma in dict.fromkeys(ma_muc_ds):
+        try:
+            viec = dang_mot_thanh_pham(ma, dich_ids, nhan_ai, chay_thu)
+        except HTTPException as e:
+            ra["loi"].append({"ma": ma, "loi": str(e.detail)[:200]})
+            continue
+        if viec:
+            ra["xep"] += 1
+        else:
+            ra["bo_qua"] += 1                                    # đã đăng đủ các nơi hoặc đang có việc: không có gì mới
+    return ra
 
 
 def _dang_thanh_pham(tham_so: dict) -> dict:

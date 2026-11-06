@@ -673,3 +673,11 @@ class ViecTangSua(BaseModel):
     moi_gio: float | None = Field(None, ge=0.05, le=720)
     luc: str | None = Field(None, max_length=5)
     tham_so: dict | None = None
+
+
+class DangThanhPhamTay(BaseModel):
+    """Trang Reels: đăng các thành phẩm đã chọn lên các nơi đã chọn (mỗi nền tảng một nơi)."""
+    ma_muc: list[str] = Field(min_length=1, max_length=50)
+    dich_ids: list[str] = Field(min_length=1, max_length=4)
+    nhan_ai: bool = False
+    chay_thu: bool = False                    # chạy tới nút đăng cuối rồi dừng: không đăng, không đánh dấu Hoàn thành

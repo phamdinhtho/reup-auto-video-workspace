@@ -3,9 +3,9 @@
 from fastapi import APIRouter
 from fastapi.concurrency import run_in_threadpool
 
-from backend.mo_hinh import ViecTangSua, ViecTangTao
+from backend.mo_hinh import DangThanhPhamTay, ViecTangSua, ViecTangTao
 from backend.services.he_thong import lich_tang
-from backend.services.tang import MO_TA, thong_ke
+from backend.services.tang import MO_TA, tang_studio, thong_ke
 
 bo_dinh_tuyen = APIRouter()
 
@@ -47,3 +47,9 @@ async def chay_viec_ngay(tang: str, viec_id: str):
 @bo_dinh_tuyen.get("/api/tang/{tang}/lich-su")
 async def lich_su_chay(tang: str, viec_id: str | None = None, gioi_han: int = 30):
     return await run_in_threadpool(lich_tang.lich_su, tang, viec_id, gioi_han)
+
+
+@bo_dinh_tuyen.post("/api/tang/studio/dang")
+async def dang_thanh_pham_da_chon(yeu_cau: DangThanhPhamTay):
+    """Trang Reels: đăng các thành phẩm đã chọn lên các nơi đã chọn, tự Hoàn thành khi đăng đủ mọi nơi."""
+    return await run_in_threadpool(tang_studio.dang_tay, yeu_cau.ma_muc, yeu_cau.dich_ids, yeu_cau.nhan_ai, yeu_cau.chay_thu)
