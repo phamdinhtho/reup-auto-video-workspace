@@ -30,7 +30,7 @@ class KhoTrenFirebaseMixin:
             mock.patch.object(lib, "LIBRARY_DIR", self.root), mock.patch.object(lib, "INDEX_FILE", self.root / "index.json"),
             mock.patch.object(lib, "_index_cache", None),
             mock.patch.multiple(fb, THU_MUC_DU_LIEU=self.base, TRE_GHI_CHINH=0.05, HAN_CHO_NAP=2),
-            mock.patch.dict(os.environ, {"FIREBASE_DB_URL": self.may_chu.url, "FIREBASE_SYNC": "1", "FIREBASE_PRIMARY": "1", "FIREBASE_ROOT": "kiem_tra"}),
+            mock.patch.dict(os.environ, {"FIREBASE_DB_URL": self.may_chu.url, "FIREBASE_SYNC": "1", "SQLITE_CHINH": "0", "FIREBASE_PRIMARY": "1", "FIREBASE_ROOT": "kiem_tra"}),
         ]
         for p in self._patches:
             p.start()

@@ -75,7 +75,7 @@ class FirebaseV2Test(unittest.TestCase):
         (self.thu_muc / "library").mkdir()
         self.mvp = mock.patch.multiple(fb, THU_MUC_DU_LIEU=self.thu_muc, TRE_GHI_CHINH=0.05, HAN_CHO_NAP=2)
         self.mvp.start()
-        self.env = mock.patch.dict(os.environ, {"FIREBASE_DB_URL": self.may_chu.url, "FIREBASE_SYNC": "1", "FIREBASE_PRIMARY": "1", "FIREBASE_ROOT": GOC})
+        self.env = mock.patch.dict(os.environ, {"FIREBASE_DB_URL": self.may_chu.url, "FIREBASE_SYNC": "1", "SQLITE_CHINH": "0", "FIREBASE_PRIMARY": "1", "FIREBASE_ROOT": GOC})
         self.env.start()
         os.environ.pop("LIBRARY_DIR", None)
         self.dat_lai()

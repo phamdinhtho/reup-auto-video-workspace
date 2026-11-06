@@ -11,6 +11,7 @@ from fastapi import HTTPException
 from pydantic import ValidationError
 
 from backend.mo_hinh import WorkflowOptions, WorkflowSchedule
+from backend.services.he_thong import csdl_chinh
 from backend.services.kho_video import kho
 from backend.services.kho_video import kenh as dich_vu_kenh
 from backend.services.tu_dong_hoa import lich as dich_vu_lich
@@ -150,6 +151,11 @@ def khoi_phuc_cau_hinh(ban_sao: dict) -> dict:
     if dich_vu_quy_trinh._active:
         raise HTTPException(409, "Đang có quy trình chạy, hãy chờ xong hoặc huỷ trước khi khôi phục.")
     cac_phan_da_khoi_phuc, cac_phan_bo_qua, ghi_chu = {}, {}, []
+    if csdl_chinh.nut_cua(dich_vu_kenh.PROFILES_FILE):                                          # dữ liệu nằm trong SQLite nên không có file để chép `.bak`: chụp cả DB trước khi ghi đè
+        try:
+            csdl_chinh.sao_luu(time.strftime("autoreup-%Y%m%d-%H%M%S.db"))
+        except Exception:
+            pass                                                  # lỗi chụp không chặn khôi phục (đã có bản sao lưu hằng ngày)
 
     if "profiles" in ban_sao:
         cac_kenh, so_bo_qua = _lam_sach_cac_kenh(ban_sao["profiles"])

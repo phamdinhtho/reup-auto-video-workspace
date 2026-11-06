@@ -94,9 +94,17 @@ class LoiFirebase(Exception):
 _cau_hinh_nho: tuple = (None, None)   # (chữ ký, kết quả): _cau_hinh được gọi ở MỌI lần đọc/ghi JSON nên không đọc lại file cấu hình mỗi lần
 
 
+def sqlite_chinh_bat() -> bool:
+    """SQLite là cơ sở dữ liệu chính (mặc định, từ 06/11/2026; `SQLITE_CHINH=0` để tắt, xem csdl_chinh.py). Khi đó Firebase không còn được ghi:
+    `_cau_hinh()` trả None. Riêng việc chuyển dữ liệu cũ dùng `_doc_cau_hinh()` để chỉ ĐỌC từ Firebase."""
+    return os.environ.get("SQLITE_CHINH") != "0"
+
+
 def _cau_hinh():
-    """Trả {"url", "root", "chinh"} hoặc None khi tắt/chưa cấu hình/địa chỉ không hợp lệ."""
+    """Trả {"url", "root", "chinh"} hoặc None khi tắt/chưa cấu hình/địa chỉ không hợp lệ (hoặc khi SQLite là cơ sở dữ liệu chính)."""
     global _cau_hinh_nho
+    if sqlite_chinh_bat():
+        return None
     tep = THU_MUC_DU_LIEU / TEN_FILE_CAU_HINH
     try:
         st = tep.stat()

@@ -1,4 +1,5 @@
-"""Lưu trữ JSON cục bộ dùng chung (profiles, lịch, quy trình, cấu hình Studio, chỉ mục Kho)."""
+"""Lưu trữ dùng chung (profiles, lịch, quy trình, cấu hình Studio, chỉ mục Kho): giao diện đọc/ghi cả tài liệu JSON. Sáu nơi trong `csdl_chinh` nằm trong SQLite
+(cơ sở dữ liệu chính từ 06/11/2026); file khác vẫn là JSON cục bộ."""
 
 import json
 import os
@@ -7,7 +8,7 @@ import uuid
 
 from fastapi import HTTPException
 
-from backend.services.he_thong import dong_bo_firebase
+from backend.services.he_thong import csdl_chinh, dong_bo_firebase
 
 
 def tao_ma_moi() -> str:
@@ -17,7 +18,15 @@ def tao_ma_moi() -> str:
 
 def doc_json(duong_dan: Path, noi_dung: str):
     """Đọc file JSON; chưa có file thì trả None. File hỏng thì lỗi 500, không ghi đè để người dùng tự kiểm tra.
-    File do Firebase giữ (chế độ CHÍNH, xem dong_bo_firebase) thì đọc bản trong bộ nhớ; chưa nạp được thì lỗi 503, không bao giờ trả None."""
+    Dữ liệu do SQLite giữ (xem csdl_chinh) thì đọc bản trong bộ nhớ; chưa chuyển/đọc được thì lỗi 503, không bao giờ trả None.
+    Dữ liệu do Firebase giữ (chế độ CHÍNH cũ, chỉ còn khi SQLITE_CHINH=0) thì làm như trước."""
+    nut_sql = csdl_chinh.nut_cua(duong_dan)
+    if nut_sql:
+        van_ban = csdl_chinh.doc(nut_sql)
+        try:
+            return None if van_ban is None else json.loads(van_ban)   # mỗi lần một bản mới, như đọc file: người gọi được tự do sửa
+        except ValueError:
+            raise HTTPException(500, f"Không đọc được {noi_dung} (dữ liệu trong cơ sở dữ liệu hỏng)") from None
     nut = dong_bo_firebase.nut_chinh(duong_dan)
     if nut:
         van_ban = dong_bo_firebase.doc_chinh(nut)
@@ -43,7 +52,11 @@ def ghi_rieng_tu(duong_dan: Path, van_ban: str) -> str:
 
 def ghi_json(duong_dan: Path, du_lieu, noi_dung: str, vi_tri: str = "thư mục data/") -> None:
     """Ghi JSON nguyên tử (ghi file tạm rồi đổi tên) để mất điện giữa chừng không làm hỏng file cũ.
-    File do Firebase giữ (chế độ CHÍNH) thì không ghi file: đổi bản trong bộ nhớ rồi xếp hàng gửi lên Firebase."""
+    Dữ liệu do SQLite giữ thì ghi vào cơ sở dữ liệu (xong mới trả); do Firebase giữ (chế độ cũ) thì đổi bản trong bộ nhớ rồi xếp hàng gửi lên Firebase."""
+    nut_sql = csdl_chinh.nut_cua(duong_dan)
+    if nut_sql:
+        csdl_chinh.ghi(nut_sql, json.dumps(du_lieu, ensure_ascii=False, separators=(",", ":")))
+        return
     nut = dong_bo_firebase.nut_chinh(duong_dan)
     if nut:
         dong_bo_firebase.ghi_chinh(nut, json.dumps(du_lieu, ensure_ascii=False, separators=(",", ":")))
@@ -61,6 +74,9 @@ def ghi_json(duong_dan: Path, du_lieu, noi_dung: str, vi_tri: str = "thư mục 
 def chu_ky_file(duong_dan: Path):
     """Chữ ký đổi mỗi khi dữ liệu đổi, để làm bộ nhớ đệm: (mtime, size) của file; file do Firebase giữ thì (phiên bản, độ dài) trong bộ nhớ.
     None nếu chưa có file / chưa nạp."""
+    nut_sql = csdl_chinh.nut_cua(duong_dan)
+    if nut_sql:
+        return csdl_chinh.chu_ky(nut_sql)
     nut = dong_bo_firebase.nut_chinh(duong_dan)
     if nut:
         return dong_bo_firebase.chu_ky_chinh(nut)

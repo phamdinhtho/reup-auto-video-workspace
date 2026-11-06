@@ -33,26 +33,26 @@ Mỗi việc = loại việc + tham số + lịch (mỗi N giờ, hoặc hằng 
 
 API: `GET /api/tang`, `GET|POST /api/tang/{tang}/viec`, `PUT|DELETE /api/tang/{tang}/viec/{id}`, `POST /api/tang/{tang}/viec/{id}/chay`, `GET /api/tang/{tang}/lich-su`. Hàm xử lý chỉ KHỞI ĐỘNG việc nền (quy trình, crawl) thì lần chạy ghi "đã bắt đầu"; kết quả thật xem ở chính chỗ của việc đó (tab Quy trình, tab Lịch, Kho). Thêm loại việc = viết hàm và gọi `lich_tang.dang_ky(...)` trong `services/tang/tang_<tầng>.py`. Tắt hẳn bằng `LICH_TANG=0`. Giao diện: trang `tang.html` (dải 3 tầng kèm số liệu thật từ Kho, bảng việc lịch từng tầng, hộp thoại thêm/sửa theo từng loại việc) và thanh bên xếp mục theo 3 tầng.
 
-## 3. Phân tích cơ sở dữ liệu
+## 3. Cơ sở dữ liệu: SQLite là chính (đã chốt 06/11/2026)
 
-Tiêu chí: **SQL (SQLite)** khi dữ liệu là bản ghi có quan hệ, cần lọc/đếm/sắp theo cột, nhiều luồng cùng ghi cần giao dịch, hoặc có lịch sử. **Firebase** khi dữ liệu nhỏ, ít đổi, dạng cấu hình, và hưởng lợi từ việc trình duyệt nghe thời gian thực hoặc đọc được từ máy khác. Dữ liệu nặng (video) và bí mật (cookie, khoá API, phiên AI web) luôn ở máy.
+Tiêu chí ban đầu: **SQL** khi dữ liệu là bản ghi có quan hệ, cần lọc/đếm/sắp theo cột, nhiều luồng cùng ghi cần giao dịch, hoặc có lịch sử; **Firebase** khi dữ liệu nhỏ, ít đổi, dạng cấu hình và hưởng lợi từ thời gian thực / truy cập từ máy khác. Người dùng chốt: **SQLite làm cơ sở dữ liệu chính**, thay quyết định "Firebase làm DB luôn" của 02/11/2026. Dữ liệu nặng (video) và bí mật (cookie, khoá API, phiên AI web) luôn ở máy.
 
-Hiện tại Firebase đang giữ 6 thứ ở chế độ CHÍNH (từ 02/11/2026): `profiles`, `workflows`, `schedule`, `dich_dang`, `studio`, chỉ mục Kho. Nó dùng Firebase như kho chứa chuỗi JSON (`j`), không dùng truy vấn: mọi lọc làm trong Python sau khi nạp cả danh sách vào RAM. Chi phí đã đo: ghi cả chỉ mục Kho 269 KB mất 666 ms (một bản ghi 227 ms), trần ~10 MB mỗi nút (~4.600 video), và phải chạy cả hàng đợi/nền gửi lại khi mất mạng.
+Vì sao hợp lý (đã đo ở lần dùng Firebase): Firebase chỉ chứa chuỗi JSON, không dùng truy vấn; ghi cả chỉ mục Kho 269 KB mất 666 ms, trần ~10 MB mỗi nút (~4.600 video), mất mạng thì đọc/ghi báo 503, ghi qua hàng đợi nên tắt đột ngột có thể mất thay đổi. SQLite: ghi đồng bộ trong giao dịch, chỉ chạm bản ghi đổi, không cần mạng, không trần dung lượng.
 
-| Dữ liệu | Hiện nay | Nên là | Lý do |
-|---|---|---|---|
-| Chỉ mục Kho (mục video, thành phẩm, dấu `flow`, `stages`, `publish`, `completed`, `archived`) | Firebase v2 | **SQL** | Bản ghi quan hệ (video gốc ↔ thành phẩm theo `source_id`), bị lọc/đếm liên tục (`_snapshot`, `_completed`, tab Hoàn thành, Loại bỏ, dọn kho), nhiều luồng cùng ghi (crawl, lồng tiếng, đăng). SQL cho giao dịch và truy vấn theo cột; không còn trần 10 MB |
-| `profiles` (kênh đã lưu) | Firebase v2 | **SQL** | Có mốc quét, danh sách `seen_ids`, được `kho` và `quy_trinh` tham chiếu theo mã: nên cùng DB với Kho để nhất quán |
-| `workflows` (quy trình + lịch sử chạy) | Firebase v2 | **SQL** | Lịch sử chạy được ghi từ luồng nền mỗi lần chạy; cần giao dịch, không cần thời gian thực |
-| Việc lịch của 3 tầng + lịch sử chạy | (mới) | **SQL** | Đã làm: `data/lich_tang.db` |
-| Nội dung (Page, kế hoạch, bài, phiên bản, lần chạy) | SQL | **SQL** | Đã đúng: `data/noi_dung.db` |
-| `schedule` (cấu hình tab Lịch) | Firebase | **Firebase** | Nhỏ, ít đổi, trình duyệt nghe thời gian thực |
-| `dich_dang` (nơi đăng), `studio` (cấu hình Studio) | Firebase | **Firebase** | Cấu hình nhỏ dùng chung; không có quan hệ |
-| Trạng thái chạy của 3 tầng cho giao diện (đang chạy, lần cuối) | chưa có | **Firebase** (đề xuất) | Đây mới là chỗ Firebase hơn hẳn: đẩy một nút `_meta` nhỏ để trình duyệt/điện thoại xem tiến độ không cần hỏi server |
-| `bai_dang.json`, `timings.json`, `snapwc.json`, `bilibili.json` | JSON máy | JSON máy | Rất nhỏ (bai_dang 2,7 KB), không đáng đổi |
-| Cấu hình AI web, khoá API, cookie, hồ sơ trình duyệt | máy | **máy** | Bí mật, không bao giờ lên Firebase |
-| Tác vụ lồng tiếng/chỉnh sửa, file video | file + RAM | **file** | Dữ liệu nặng, hết hạn 7 ngày |
+| Dữ liệu | Nơi lưu | Ghi chú |
+|---|---|---|
+| Chỉ mục Kho (`kho_chi_muc`), kênh đã lưu (`profiles`), quy trình (`workflows`) | **SQLite `data/autoreup.db`**, bảng `ban_ghi` | Mỗi bản ghi một dòng + cột lọc (nền tảng, trạng thái quy trình, thành phẩm, hoàn thành, đã loại bỏ). Code hiện vẫn nạp cả danh sách qua `doc_json` (giữ nguyên `kho.py`); truy vấn theo cột dùng được cho việc mới |
+| Cấu hình lịch (`schedule`), nơi đăng (`dich_dang`), cấu hình Studio (`studio`) | **SQLite `data/autoreup.db`**, bảng `khoi` | Tài liệu nhỏ nguyên khối |
+| Nội dung (Page, kế hoạch, bài, phiên bản, lần chạy) | SQLite `data/noi_dung.db` | Đã có từ trước |
+| Việc lịch của 3 tầng và lịch sử chạy | SQLite `data/lich_tang.db` | |
+| `bai_dang.json`, `timings.json`, `snapwc.json`, `bilibili.json` | JSON máy | Rất nhỏ, không đáng đổi |
+| Cấu hình AI web, khoá API, cookie, hồ sơ trình duyệt | máy | Bí mật, không bao giờ lên đám mây |
+| Tác vụ lồng tiếng/chỉnh sửa, file video | file | Dữ liệu nặng, hết hạn 7 ngày |
 
-**Đề xuất chưa làm: chuyển 3 danh sách (chỉ mục Kho, `profiles`, `workflows`) từ Firebase sang SQLite.** Đây là dữ liệu thật và đảo ngược quyết định "Firebase làm DB luôn" của 02/11/2026, nên cần người dùng đồng ý trước. Cách làm an toàn nếu đồng ý: (1) giữ nguyên giao diện `doc_json`/`ghi_json` (`luu_tru.py` chuyển hướng sang SQLite cho đúng 3 file, như đã làm với Firebase) nên `kho.py` và `quy_trinh.py` không đổi; (2) lệnh chuyển một lần Firebase → SQLite, so sánh từng bản ghi, giữ nút cũ ở Firebase làm bản dự phòng; (3) sao lưu SQLite mỗi ngày (đã có khung `sao_luu_hang_ngay`), có thể đẩy bản nén lên Firebase để vẫn có bản ngoài máy; (4) cô lập thử trong thư mục tạm trước, không chạy trên `data/` thật.
+**Firebase sau khi chuyển:** không còn được ghi (`dong_bo_firebase._cau_hinh()` trả None khi SQLite chính đang bật), chip Firebase và bộ nghe thời gian thực của trình duyệt tự ẩn. Dữ liệu cũ trên Firebase giữ nguyên như một bản sao cuối tại thời điểm chuyển (không xoá). Muốn dùng lại Firebase làm bản sao đẩy một chiều (để xem từ xa hoặc sao lưu ngoài máy) thì cần làm thêm; chưa làm.
 
-Đổi lại (cần chấp nhận): chỉ mục Kho không còn xem được từ máy khác theo thời gian thực, và nếu ổ cứng hỏng thì phụ thuộc vào bản sao lưu.
+**Chuyển dữ liệu:** tự chạy một lần cho mỗi nơi ở lần nạp đầu. Nguồn là Firebase nếu `data/firebase.json` còn bật chế độ CHÍNH (chỉ ĐỌC), không thì file JSON cũ (được dời sang `data/backup/truoc-sqlite/`, không xoá). Luôn lưu nguyên văn bản cũ vào `data/backup/truoc-sqlite/<nơi>.<ngày giờ>.json` trước khi ghi và đọc lại so khớp; không với tới nguồn thì lỗi 503 chứ không coi là trống. Đã chuyển trên máy này (06/11/2026): 196 mục Kho, 5 kênh, 4 quy trình, lịch, nơi đăng (cấu hình Studio chưa có dữ liệu).
+
+**Sao lưu / quay lại:** `data/backup/autoreup-YYYYMMDD.db` mỗi ngày (7 bản), `POST /api/csdl/sao-luu` để sao lưu ngay, `GET /api/csdl` xem trạng thái. `SQLITE_CHINH=0` quay về cách cũ (JSON/Firebase), nhưng dữ liệu ghi sau lúc chuyển chỉ có trong SQLite.
+
+**Đánh đổi đã chấp nhận:** chỉ mục Kho không còn xem được từ máy khác theo thời gian thực; nếu ổ cứng hỏng thì chỉ còn bản sao lưu cùng máy, nên nên chép `data/backup/` ra ngoài định kỳ.

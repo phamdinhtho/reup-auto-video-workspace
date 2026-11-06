@@ -14,7 +14,8 @@ from backend.routes.he_thong.sao_luu import bo_dinh_tuyen as sao_luu_bo_dinh_tuy
 from backend.routes.he_thong.dong_bo_firebase import bo_dinh_tuyen as dong_bo_firebase_bo_dinh_tuyen
 from backend.routes.he_thong.trinh_duyet import bo_dinh_tuyen as trinh_duyet_bo_dinh_tuyen
 from backend.routes.he_thong.tang import bo_dinh_tuyen as tang_bo_dinh_tuyen
-from backend.services.he_thong import dong_bo_firebase, lich_tang, trinh_duyet_chung
+from backend.routes.he_thong.csdl import bo_dinh_tuyen as csdl_bo_dinh_tuyen
+from backend.services.he_thong import csdl_chinh, dong_bo_firebase, lich_tang, trinh_duyet_chung
 from backend.services.tang import dang_ky_tat_ca as dang_ky_viec_cac_tang
 from backend.routes.tai_ve.quan_ly_cookie import bo_dinh_tuyen as quan_ly_cookie_bo_dinh_tuyen
 from backend.routes.tai_ve.kham_pha import bo_dinh_tuyen as kham_pha_bo_dinh_tuyen
@@ -70,7 +71,8 @@ def _thu_lai_buoc_khoi_dong_kho() -> None:
 
 @asynccontextmanager
 async def lifespan(_app):
-    await run_in_threadpool(dong_bo_firebase.khoi_dong)   # nạp dữ liệu nhẹ từ Firebase TRƯỚC khi các bộ định giờ đọc (tắt thì bỏ qua; mất mạng thì đọc/ghi báo 503 chứ không coi là trống)
+    await run_in_threadpool(csdl_chinh.khoi_dong)   # SQLite là cơ sở dữ liệu chính: nạp (lần đầu: chuyển từ Firebase/file cũ) TRƯỚC khi các bộ định giờ đọc; mất mạng khi đang chuyển thì đọc/ghi báo 503 chứ không coi là trống
+    await run_in_threadpool(dong_bo_firebase.khoi_dong)   # chỉ còn tác dụng khi SQLITE_CHINH=0: nạp dữ liệu nhẹ từ Firebase TRƯỚC khi các bộ định giờ đọc (tắt thì bỏ qua; mất mạng thì đọc/ghi báo 503 chứ không coi là trống)
     if not _buoc_khoi_dong_kho():   # Firebase (nguồn chính) chưa với tới được: vẫn mở app, thử lại nền thay vì sập
         threading.Thread(target=_thu_lai_buoc_khoi_dong_kho, name="khoi-dong-kho", daemon=True).start()
     start_scheduler()      # bộ định giờ của tab Lịch: luồng nền chạy cùng server
@@ -83,6 +85,7 @@ async def lifespan(_app):
     lich_tang.start_scheduler()   # mỗi tầng một luồng hẹn giờ riêng (LICH_TANG=0 để tắt)
     start_noi_dung()       # tab Nội dung: dọn việc dở rồi tự lập kế hoạch / viết bài / tạo ảnh theo lịch từng Page (mặc định tắt từng Page)
     threading.Thread(target=trinh_duyet_chung.khoi_dong, name="trinh-duyet-chung", daemon=True).start()   # mở sẵn (hoặc nối lại) MỘT trình duyệt dùng chung khi đã bật; xem trinh_duyet_chung.py
+    csdl_chinh.start_sao_luu_hang_ngay()   # mỗi ngày một bản sao lưu SQLite về data/backup/ (CSDL_SAO_LUU=0 để tắt)
     dong_bo_firebase.start_sao_luu_hang_ngay()   # chế độ Firebase CHÍNH: mỗi ngày một bản sao lưu về data/backup/ (FIREBASE_BACKUP=0 để tắt)
     yield
     await run_in_threadpool(trinh_duyet_chung.dong_het)   # tắt server bình thường thì đóng luôn trình duyệt chung (bị giết đột ngột thì lần sau tự nối lại)
@@ -98,6 +101,7 @@ app.include_router(sao_luu_bo_dinh_tuyen)
 app.include_router(dong_bo_firebase_bo_dinh_tuyen)
 app.include_router(trinh_duyet_bo_dinh_tuyen)
 app.include_router(tang_bo_dinh_tuyen)
+app.include_router(csdl_bo_dinh_tuyen)
 app.include_router(quan_ly_cookie_bo_dinh_tuyen)
 app.include_router(kham_pha_bo_dinh_tuyen)
 app.include_router(tai_qua_may_chu_bo_dinh_tuyen)
