@@ -125,6 +125,32 @@ def _publish(item: dict) -> dict:
     return {"kind": "info", "rows": rows} if rows else _empty("Chưa có thành phẩm nào của video này được gửi sang Studio.")
 
 
+def _san_pham_cua(item: dict) -> list:
+    return [p for p in lib.list_items() if (p.get("product") or {}).get("source_id") == item["id"]]
+
+
+def _meta(item: dict) -> dict:
+    mv = item.get("meta_vi") if isinstance(item.get("meta_vi"), dict) else None
+    if not mv:
+        return _empty("Chưa có tên và mô tả đã viết lại cho video này.")
+    return {"kind": "info", "rows": [["Tên gốc", item.get("title") or "—"], ["Tên đã viết lại", mv.get("title") or "—"], ["Mô tả đã viết lại", (mv.get("desc") or "—")[:600]]]}
+
+
+def _product(item: dict) -> dict:
+    sp = _san_pham_cua(item)
+    if not sp:
+        return _empty("Chưa có thành phẩm nào của video này trong Kho.")
+    pub = lib.public_item(sp[0])
+    return {"kind": "video", "title": pub.get("title") or "Thành phẩm", "url": f"/api/library/{sp[0]['id']}/file"}
+
+
+def _newcover(item: dict) -> dict:
+    for p in _san_pham_cua(item):
+        if lib.public_item(p).get("has_thumb_vi"):
+            return {"kind": "image", "url": f"/api/library/{p['id']}/thumb?lang=vi"}
+    return _empty("Chưa có ảnh bìa mới của thành phẩm.")
+
+
 def _download(item: dict) -> dict:
     return {"kind": "video", "title": "Video đã tải về Kho", "url": f"/api/library/{item['id']}/file"}
 
@@ -132,7 +158,7 @@ def _download(item: dict) -> dict:
 VIEWERS = {
     "download": _download, "transcript": _transcript, "gender": _gender, "translate": _translate, "voice": _voice,
     "render": lambda i: _video(i, "dub", "video", "Video đã dựng"), "edit": lambda i: _video(i, "edit", "video-edited", "Bản chỉnh sửa"),
-    "qc": _qc, "cover": _cover, "publish": _publish,
+    "qc": _qc, "cover": _cover, "publish": _publish, "meta": _meta, "product": _product, "newcover": _newcover,
 }
 
 

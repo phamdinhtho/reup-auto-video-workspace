@@ -149,13 +149,15 @@ def tom_tat() -> list:
             theo_nguon.setdefault(sid, []).append(p)
     ra = []
     for n in muc:
-        if n.get("product") or not n.get("flow"):
+        if n.get("product") or not n.get("flow") or n.get("excluded"):
             continue
         dg = danh_gia_nguon(n)
         sp = [_thanh_pham(p, dg["ly_do"]) for p in theo_nguon.get(n["id"], [])]
         flow = (n.get("flow") or {}).get("status")
         con_cho = [t for t in sp if t["san_sang"] and not t["da_hoan_thanh"]]
-        if flow == "running" or flow == "paused":
+        if n.get("completed") or (n.get("archived") and not sp):
+            nhom = "da_dang"                                     # đã Hoàn thành hoặc đã dọn thành phẩm có chủ ý: không còn gì để kiểm cho Studio
+        elif flow == "running" or flow == "paused":
             nhom = "dang_xu_ly"
         elif dg["loi"]:
             nhom = "loi"

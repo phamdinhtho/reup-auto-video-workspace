@@ -16,7 +16,7 @@ from backend.routes.he_thong.trinh_duyet import bo_dinh_tuyen as trinh_duyet_bo_
 from backend.routes.he_thong.tang import bo_dinh_tuyen as tang_bo_dinh_tuyen
 from backend.routes.he_thong.csdl import bo_dinh_tuyen as csdl_bo_dinh_tuyen
 from backend.services.he_thong import csdl_chinh, dong_bo_firebase, lich_tang, trinh_duyet_chung
-from backend.services.tang import chuyen_quy_trinh, dang_ky_tat_ca as dang_ky_viec_cac_tang
+from backend.services.tang import bo_sung_cong_doan, chuyen_quy_trinh, dang_ky_tat_ca as dang_ky_viec_cac_tang
 from backend.routes.tai_ve.quan_ly_cookie import bo_dinh_tuyen as quan_ly_cookie_bo_dinh_tuyen
 from backend.routes.tai_ve.kham_pha import bo_dinh_tuyen as kham_pha_bo_dinh_tuyen
 from backend.routes.tai_ve.tai_qua_may_chu import bo_dinh_tuyen as tai_qua_may_chu_bo_dinh_tuyen
@@ -56,6 +56,7 @@ def _buoc_khoi_dong_kho() -> bool:
         doi_ten_nhom_thanh_pham()   # nhóm Kho "ClipNest" đã đổi tên thành "AutoReup": chuyển dữ liệu cũ
         reconcile_library_flow()    # dấu quy trình của Kho khớp lại với các tác vụ vừa nạp
         try:
+            bo_sung_cong_doan.bo_sung()   # một lần: bù bản ghi công đoạn meta/product/newcover cho video đã xử lý trước đó (xem bo_sung_cong_doan.py)
             chuyen_quy_trinh.chuyen()   # một lần: cấu hình lấy video / đăng cũ của quy trình thành việc lịch TẮT ở tầng Lưu trữ / Studio (xem chuyen_quy_trinh.py)
         except HTTPException:
             raise

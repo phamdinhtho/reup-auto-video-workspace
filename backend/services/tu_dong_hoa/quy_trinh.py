@@ -791,8 +791,10 @@ def _make_new_cover(product_id: str, source_id: str, title: str, opts: WorkflowO
         st.update(cover="done", cover_info=mo_ta)
         if info.get("ghi_chu"):
             st["cover_note"] = info["ghi_chu"]
+        _mark(source_id, opts, "success", ("newcover",))
     except Exception as e:
         st.update(cover="error", cover_error=_error_text(e)[:200] or "Không tạo được ảnh bìa mới")
+        _mark(source_id, opts, "failed", ("newcover",), error=st["cover_error"])
 
 
 def _process_original(fresh: dict, opts: WorkflowOptions, name: str, st: dict, run: dict) -> None:
@@ -804,9 +806,19 @@ def _process_original(fresh: dict, opts: WorkflowOptions, name: str, st: dict, r
         path, _ = lib.source_path(fresh["id"])
         final = Path(path)
         title, desc, tags = fresh.get("title") or "video", fresh.get("description") or "", None
-        if opts.rewrite_meta:
+        buoc_dang_lam = "meta"                                   # công đoạn đang làm: lỗi bất ngờ thì ghi vào đúng công đoạn này
+        if opts.rewrite_meta and opts.save_product:
+            _mark(fresh["id"], opts, "running", ("meta",))
+            title, desc, tags = _rewrite_meta(fresh, opts, st)
+            if st.get("meta") == "error":                        # giữ tên gốc: công đoạn lỗi để người dùng biết và chạy lại (cổng Studio chặn)
+                _mark(fresh["id"], opts, "failed", ("meta",), error=st.get("meta_error"))
+            else:
+                _mark(fresh["id"], opts, "success", ("meta",))
+            st["stage"] = "Đang lưu video gốc làm thành phẩm..."
+        elif opts.rewrite_meta:
             title, desc, tags = _rewrite_meta(fresh, opts, st)
             st["stage"] = "Đang lưu video gốc làm thành phẩm..."
+        buoc_dang_lam = "edit"
         if fresh.get("audio_rel") or opts.auto_edit:
             work = THU_MUC_BIEN_TAP / "tmp" / tao_ma_moi()
             work.mkdir(parents=True, exist_ok=True)
@@ -833,14 +845,21 @@ def _process_original(fresh: dict, opts: WorkflowOptions, name: str, st: dict, r
             else:
                 _mark(fresh["id"], opts, "failed", ("edit",), error=note)
         if opts.save_product:
+            buoc_dang_lam = "product"
+            _mark(fresh["id"], opts, "running", ("product",))
             out = lib.add_product(final, title, name, fresh["id"], fresh.get("duration"), None, description=desc, hashtags=tags)
             st["product_id"] = out["id"]
+            _mark(fresh["id"], opts, "success", ("product",))
+            buoc_dang_lam = "newcover"
             _make_new_cover(out["id"], fresh["id"], title, opts, st)
+            buoc_dang_lam = "cover"
             _make_thumb_vi(fresh["id"], opts, st, tieu_de=title if st.get("meta") == "done" else None)
         lib.set_flow(fresh["id"], "done", langs=[], by=name, attempts=st.get("attempt"))
         st["status"] = "done"
     except Exception as e:
         msg = _error_text(e)[:300] or "Không lưu được video gốc"
+        if locals().get("buoc_dang_lam") in ("meta", "edit", "product"):
+            _mark(fresh["id"], opts, "failed", (buoc_dang_lam,), error=msg)
         lib.set_flow(fresh["id"], "error", langs=[], error=msg, by=name, attempts=st.get("attempt"))
         st.update(status="error", error=msg)
     finally:
@@ -1060,10 +1079,14 @@ def _save_product(job: dict, item: dict, workflow: str, st: dict, opts: Workflow
                               hashtags=meta.get("hashtags"))                                     # AI gợi ý ở bước viết tên/mô tả, gắn vào mô tả khi đăng
         st["product_id"] = out["id"]
         if opts:
+            _mark(item["id"], opts, "success", ("product",))
+        if opts:
             moi = meta.get("titleVi") if (not meta.get("isVi") and meta.get("titleVi") and meta.get("titleVi") != meta.get("title")) else None   # chỉ khi tên đã được viết lại thật
             _make_thumb_vi(item["id"], opts, st, tieu_de=moi)
     except Exception as e:
         st["note"] = f"Không lưu được thành phẩm vào Kho: {_error_text(e)[:120]}"
+        if opts:
+            _mark(item["id"], opts, "failed", ("product",), error=st["note"])
 
 
 def _lam_not(item: dict, opts: WorkflowOptions, name: str, st: dict) -> None:

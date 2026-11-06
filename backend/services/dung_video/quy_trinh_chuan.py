@@ -64,6 +64,11 @@ class Stage:
 # Thứ tự trong danh sách cũng là thứ tự chạy (mỗi công đoạn chỉ cần công đoạn đứng trước nó).
 STAGES = (
     Stage("download", "Tải về Kho"),
+    # 07/11/2026: ba công đoạn trước đây không được ghi nhận nên quy trình giữ video gốc chỉ thấy MỘT bước (Tải về) và cổng vào hàng chờ Studio không kiểm được gì.
+    # `meta` chỉ có ở chế độ giữ video gốc (chế độ dịch viết lại tên/mô tả ngay trong công đoạn `translate`). Thêm công đoạn mới KHÔNG đổi chữ ký của công đoạn cũ
+    # (chữ ký chỉ gồm tuỳ chọn riêng và công đoạn đứng trước), nên dấu đã ghi không bị STALE.
+    Stage("meta", "Viết lại tên và mô tả", ("download",), ("rewrite_meta", "genre", "style_note"),
+          lambda o: _original(o) and bool(o.get("rewrite_meta")) and _saves(o), optional=True),
     Stage("transcript", "Lời gốc (phụ đề / chữ trên hình / nhận dạng giọng)", ("download",), ("src_lang", "hard_subs", "hard_sub_lang"), _dub),
     Stage("gender", "Nhận dạng giọng nam/nữ", ("transcript",), ("auto_gender", "multi_voice"),
           lambda o: _dub(o) and bool(o.get("auto_gender")), optional=True),
@@ -73,6 +78,9 @@ STAGES = (
     Stage("render", "Dựng video", ("voice",), ("burn_subs", "sub_style", "hard_subs", "hard_sub_lang", "cover"), _renders),
     Stage("edit", "Chỉnh sửa tự động", ("render", "download"), ("auto_edit",), _edits, optional=True),
     Stage("qc", "Kiểm tra thành phẩm", ("render", "edit"), (), _renders),
+    Stage("product", "Lưu thành phẩm vào Kho", ("edit", "qc", "meta"), ("save_product",), _saves, optional=True),
+    Stage("newcover", "Ảnh bìa mới bằng AI", ("product",), ("new_cover",),
+          lambda o: _original(o) and bool(o.get("new_cover")) and _saves(o), optional=True),
     Stage("cover", "Ảnh bìa tiếng Việt", ("download",), ("thumb_vi",),
           lambda o: bool(o.get("thumb_vi")) and _saves(o), optional=True),
     # "studio" còn trong danh sách khoá dù quy trình không còn tuỳ chọn đó: bỏ khoá thì chữ ký đổi và mọi dấu "publish" đã ghi thành STALE

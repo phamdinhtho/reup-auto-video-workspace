@@ -36,12 +36,15 @@ class GraphTest(unittest.TestCase):
 
     def test_enabled_follows_options(self):
         keys = lambda o: [s.key for s in quy_trinh_chuan.enabled(o)]   # noqa: E731
-        self.assertEqual(keys(_opts()), ["download", "transcript", "translate", "voice", "render", "qc"])
+        self.assertEqual(keys(_opts()), ["download", "transcript", "translate", "voice", "render", "qc", "product"])
         full = _opts(auto_edit=AutoEdit(trim_start=3), thumb_vi=True, auto_gender=True, dang=_dang())
-        self.assertEqual(keys(full), [s.key for s in quy_trinh_chuan.STAGES])
-        self.assertEqual(keys(_opts(auto_gender=True)), ["download", "transcript", "gender", "translate", "voice", "render", "qc"])
+        self.assertEqual(keys(full), [s.key for s in quy_trinh_chuan.STAGES if s.key not in ("meta", "newcover")])   # meta và newcover chỉ có ở chế độ giữ video gốc
+        self.assertEqual(keys(_opts(auto_gender=True)), ["download", "transcript", "gender", "translate", "voice", "render", "qc", "product"])
         self.assertEqual(keys(_opts(render=False)), ["download", "transcript", "translate", "voice"])
-        self.assertEqual(keys(_opts(mode="original", auto_edit=AutoEdit(trim_start=3))), ["download", "edit"])
+        self.assertEqual(keys(_opts(mode="original", auto_edit=AutoEdit(trim_start=3))), ["download", "edit", "product"])
+        # giữ video gốc: viết lại tên/mô tả, lưu thành phẩm và ảnh bìa mới là các công đoạn riêng (trước đây quy trình này chỉ thấy MỘT bước)
+        self.assertEqual(keys(_opts(mode="original", rewrite_meta=True, new_cover=True)), ["download", "meta", "product", "newcover"])
+        self.assertEqual(keys(_opts(mode="original", rewrite_meta=True, new_cover=True, save_product=False)), ["download"])
 
     def test_disabled_stage_is_skipped_when_resolving_dependencies(self):
         self.assertEqual(quy_trinh_chuan.deps("qc", _opts()), ["render"])                        # edit tắt: qc nối thẳng render
@@ -51,7 +54,7 @@ class GraphTest(unittest.TestCase):
         self.assertEqual(quy_trinh_chuan.deps("publish", _opts(dang=dang, mode="original")), ["download"])
 
     def test_descendants_use_the_full_graph(self):
-        self.assertEqual(quy_trinh_chuan.descendants("render"), ["render", "edit", "qc", "publish"])
+        self.assertEqual(quy_trinh_chuan.descendants("render"), ["render", "edit", "qc", "product", "newcover", "publish"])
         self.assertEqual(quy_trinh_chuan.descendants("cover"), ["cover", "publish"])
         self.assertEqual(quy_trinh_chuan.descendants("transcript")[:4], ["transcript", "gender", "translate", "voice"])
         self.assertNotIn("cover", quy_trinh_chuan.descendants("transcript"))
@@ -67,13 +70,13 @@ class SignatureTest(unittest.TestCase):
         self.assertEqual(quy_trinh_chuan.signatures(ITEM, _full()), quy_trinh_chuan.signatures(ITEM, _full()))
 
     def test_changing_voice_option_invalidates_from_voice_onward_only(self):
-        self.assertEqual(self._changed(gender="Male"), {"voice", "render", "edit", "qc", "publish"})
+        self.assertEqual(self._changed(gender="Male"), {"voice", "render", "edit", "qc", "product", "publish"})
 
     def test_changing_translation_style_invalidates_from_translate(self):
-        self.assertEqual(self._changed(genre="movie"), {"translate", "voice", "render", "edit", "qc", "publish"})
+        self.assertEqual(self._changed(genre="movie"), {"translate", "voice", "render", "edit", "qc", "product", "publish"})
 
     def test_changing_source_language_invalidates_everything_after_download(self):
-        self.assertEqual(self._changed(src_lang="zh"), {"transcript", "translate", "voice", "render", "edit", "qc", "publish"})
+        self.assertEqual(self._changed(src_lang="zh"), {"transcript", "translate", "voice", "render", "edit", "qc", "product", "publish"})
 
     def test_changing_cover_option_touches_only_cover_and_publish(self):
         self.assertEqual(self._changed(thumb_vi=False), {"cover", "publish"})
@@ -81,7 +84,7 @@ class SignatureTest(unittest.TestCase):
     def test_changing_edit_keeps_render(self):
         got = self._changed(auto_edit={"trim_start": 5, "trim_end": 0, "logo": None, "watermark": None, "regions": [],
                                        "format": "original", "fit": "blur"})
-        self.assertEqual(got, {"edit", "qc", "publish"})
+        self.assertEqual(got, {"edit", "qc", "product", "publish"})
 
     def test_download_signature_follows_the_file(self):
         a = quy_trinh_chuan.signatures({"id": "a1", "size": 1}, _full())["download"]
@@ -129,7 +132,7 @@ class DescribeTest(LibraryCase):
         self.assertEqual(st["download"], "done")
         self.assertEqual(st["transcript"], "pending")
         self.assertEqual(st["edit"], "off")
-        self.assertEqual(quy_trinh_chuan.next_runs(self.item(), _opts()), ["transcript", "translate", "voice", "render", "qc"])
+        self.assertEqual(quy_trinh_chuan.next_runs(self.item(), _opts()), ["transcript", "translate", "voice", "render", "qc", "product"])
 
     def test_recorded_success_is_done_until_options_change(self):
         o = _opts()
@@ -140,7 +143,7 @@ class DescribeTest(LibraryCase):
         st = self.state(_opts(gender="Male"))
         self.assertEqual((st["transcript"], st["translate"], st["voice"], st["render"], st["qc"]),
                          ("done", "done", "stale", "stale", "stale"))
-        self.assertEqual(quy_trinh_chuan.next_runs(self.item(), _opts(gender="Male")), ["voice", "render", "qc"])
+        self.assertEqual(quy_trinh_chuan.next_runs(self.item(), _opts(gender="Male")), ["voice", "render", "qc", "product"])
 
     def test_failed_and_running_states(self):
         o = _opts()
@@ -192,7 +195,7 @@ class InvalidateTest(LibraryCase):
         lib.save_cues("a1", "zh", [[0.0, 1.0, "你好"]])
         lib.save_translation("a1", "vi", "k", ["Xin chào"])
         dropped = quy_trinh_chuan.invalidate("a1", "voice")
-        self.assertEqual(dropped, ["voice", "render", "edit", "qc", "publish"])
+        self.assertEqual(dropped, ["voice", "render", "edit", "qc", "product", "newcover", "publish"])
         st = self.state(o)
         self.assertEqual((st["transcript"], st["translate"], st["voice"], st["render"]), ("done", "done", "pending", "pending"))
         self.assertIsNotNone(lib.get_cues("a1"))                 # công đoạn trước giữ kết quả

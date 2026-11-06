@@ -362,5 +362,42 @@ class ProcessOriginalAnhBiaTest(unittest.TestCase):
         self.assertEqual(goi[0], ("cover", "p1", "a1", "Tên đã viết lại"))                  # tên in lên ảnh là tên sẽ đăng, không phải tên gốc
 
 
+class ProcessOriginalGhiCongDoanTest(unittest.TestCase):
+    """Chế độ giữ video gốc ghi nhận từng công đoạn thật (viết lại tên/mô tả, lưu thành phẩm, ảnh bìa mới) để trang Kết quả video và cổng Studio kiểm được."""
+    ITEM = {"id": "a1", "title": "Tên gốc", "description": "mô tả", "duration": 30}
+
+    def _chay(self, meta="done", add_loi=None, rewrite=True, new_cover=True):
+        ghi, st = [], {}
+
+        def rewrite_meta(item, opts, s):
+            s.update(meta=meta, meta_error="hỏng" if meta == "error" else None)
+            return "Tên mới", "mô tả mới", None
+        add_product = mock.Mock(side_effect=add_loi) if add_loi else mock.Mock(return_value={"id": "p1"})
+        with mock.patch.object(quy_trinh.lib, "source_path", return_value=("x.mp4", "mp4")), mock.patch.object(quy_trinh.lib, "add_product", add_product),                 mock.patch.object(quy_trinh.lib, "set_flow") as flow, mock.patch.object(quy_trinh, "_rewrite_meta", side_effect=rewrite_meta),                 mock.patch.object(quy_trinh, "_make_thumb_vi"),                 mock.patch.object(quy_trinh, "_make_new_cover", side_effect=lambda *a, **k: quy_trinh._mark("a1", a[3], "success", ("newcover",)) if a[3].new_cover else None),                 mock.patch.object(quy_trinh, "_mark", side_effect=lambda ma, o, tt, keys, error=None, job_id=None: ghi.append((tt, tuple(keys), error))):
+            quy_trinh._process_original(dict(self.ITEM), _opts(rewrite_meta=rewrite, new_cover=new_cover), "QT", st, {"cancel": False})
+        return st, ghi, flow
+
+    def test_thanh_cong_ghi_du_ba_cong_doan_theo_thu_tu(self):
+        st, ghi, _ = self._chay()
+        self.assertEqual([g[:2] for g in ghi], [("running", ("meta",)), ("success", ("meta",)), ("running", ("product",)), ("success", ("product",)), ("success", ("newcover",))])
+        self.assertEqual(st["status"], "done")
+
+    def test_viet_lai_ten_loi_thi_cong_doan_meta_loi_nhung_van_luu_thanh_pham(self):
+        st, ghi, _ = self._chay(meta="error")
+        self.assertIn(("failed", ("meta",), "hỏng"), ghi)
+        self.assertIn(("success", ("product",), None), ghi)                          # thành phẩm vẫn lưu (giữ tên gốc); cổng Studio chặn vì meta lỗi
+        self.assertEqual(st["status"], "done")
+
+    def test_luu_thanh_pham_loi_thi_cong_doan_product_loi_va_video_loi(self):
+        st, ghi, flow = self._chay(add_loi=RuntimeError("hết dung lượng"))
+        self.assertIn(("failed", ("product",), "hết dung lượng"), ghi)
+        self.assertEqual(st["status"], "error")
+        self.assertEqual(flow.call_args.args[1], "error")
+
+    def test_khong_bat_viet_lai_thi_khong_ghi_meta(self):
+        _, ghi, _ = self._chay(rewrite=False, new_cover=False)
+        self.assertEqual([g[:2] for g in ghi], [("running", ("product",)), ("success", ("product",))])
+
+
 if __name__ == "__main__":
     unittest.main()

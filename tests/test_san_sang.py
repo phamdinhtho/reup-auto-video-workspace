@@ -141,6 +141,10 @@ class DanhGiaVaTomTatTest(NenCong):
             self.assertEqual(s.tom_tat()[0]["nhom"], "thieu")
         with mock.patch.object(san_sang.kho, "list_items", return_value=[self.NGUON]):                  # đủ bước nhưng không có thành phẩm nào
             self.assertEqual(s.tom_tat()[0]["nhom"], "chua_co_tp")
+        with mock.patch.object(san_sang.kho, "list_items", return_value=[{**self.NGUON, "archived": {"reason": "Hoàn thành"}}]):   # đã dọn thành phẩm có chủ ý
+            self.assertEqual(s.tom_tat()[0]["nhom"], "da_dang")
+        with mock.patch.object(san_sang.kho, "list_items", return_value=[{**self.NGUON, "excluded": {"at": "x"}}]):               # đã loại bỏ: không hiện
+            self.assertEqual(s.tom_tat(), [])
 
 
 class TimQuyTrinhTest(unittest.TestCase):
@@ -179,6 +183,55 @@ class DoiTenQuyTrinhTest(unittest.TestCase):
         self.assertEqual(n, 2)
         self.assertEqual((muc[0]["flow"]["by"], muc[1]["product"]["workflow"], muc[2]["flow"]["by"]), ("Mới", "Mới", "Khác"))
         self.assertEqual(len(luu), 1)
+
+
+class BoSungCongDoanTest(unittest.TestCase):
+    """Bù bản ghi công đoạn mới cho video cũ (services/tang/bo_sung_cong_doan.py): chỉ ghi khi có bằng chứng."""
+
+    def chay(self, nguon, sp, opts_co=True, da_chay=None):
+        import tempfile
+        from pathlib import Path
+        from backend.services.he_thong import lich_tang
+        from backend.services.tang import bo_sung_cong_doan as bs
+        tam = tempfile.TemporaryDirectory()
+        self.addCleanup(tam.cleanup)
+        ghi = []
+        ban_va = [mock.patch.object(lich_tang, "DB_FILE", Path(tam.name) / "l.db"), mock.patch.object(lich_tang, "_da_khoi_tao", set()),
+                  mock.patch.object(bs.kho, "list_items", return_value=[nguon, *sp]), mock.patch.object(bs.kho, "public_item", side_effect=lambda p: {"has_thumb_vi": bool(p.get("co_bia"))}),
+                  mock.patch.object(bs.san_sang, "_tuy_chon", return_value=({"mode": "original", "rewrite_meta": True, "new_cover": True, "save_product": True} if opts_co else None, "QT")),
+                  mock.patch.object(bs.chuan, "record", side_effect=lambda ma, e: ghi.append((ma, sorted(e)))) ]
+        for b in ban_va:
+            b.start()
+            self.addCleanup(b.stop)
+        return bs.bo_sung(), ghi, bs
+
+    NGUON = {"id": "a", "title": "Gốc", "flow": {"status": "done"}}
+
+    def test_ghi_dung_cac_buoc_co_bang_chung(self):
+        sp = [{"id": "p", "title": "Tên mới", "product": {"source_id": "a"}, "co_bia": True}]
+        kq, ghi, _ = self.chay(self.NGUON, sp)
+        self.assertEqual(ghi, [("a", ["meta", "newcover", "product"])])
+        self.assertEqual(kq["buoc"], {"meta": 1, "product": 1, "newcover": 1})
+
+    def test_khong_co_thanh_pham_thi_khong_ghi(self):
+        _, ghi, _ = self.chay(self.NGUON, [])
+        self.assertEqual(ghi, [])
+
+    def test_ten_khong_doi_va_khong_co_meta_vi_thi_khong_suy_ra_meta(self):
+        sp = [{"id": "p", "title": "Gốc", "product": {"source_id": "a"}}]
+        _, ghi, _ = self.chay(self.NGUON, sp)
+        self.assertEqual(ghi, [("a", ["product"])])                                   # không có bằng chứng viết lại, không có ảnh bìa
+
+    def test_khong_biet_quy_trinh_thi_bo_qua(self):
+        _, ghi, _ = self.chay(self.NGUON, [{"id": "p", "title": "X", "product": {"source_id": "a"}}], opts_co=False)
+        self.assertEqual(ghi, [])
+
+    def test_chi_chay_mot_lan_va_khong_ghi_de_buoc_da_co(self):
+        sp = [{"id": "p", "title": "Tên mới", "product": {"source_id": "a"}}]
+        nguon = {**self.NGUON, "stages": {"product": {"status": "success"}}}
+        kq, ghi, bs = self.chay(nguon, sp)
+        self.assertEqual(ghi, [("a", ["meta"])])                                      # product đã có bản ghi thì giữ nguyên
+        self.assertEqual(bs.bo_sung(), {})                                            # lần hai không làm gì
 
 
 class CacDuongVaoHangChoTest(NenCong):
