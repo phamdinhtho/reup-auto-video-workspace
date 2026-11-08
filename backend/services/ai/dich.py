@@ -669,7 +669,7 @@ def shorten_texts(items: list, target: str) -> list:
 
 META_TITLE_MAX = 100      # tên video tiếng Việt tối đa (ký tự, tính cả dấu cách)
 META_DESC_MAX = 1500
-HASHTAG_MAX = 8           # số hashtag giữ lại cho mỗi video
+HASHTAG_MAX = 4           # số hashtag giữ lại cho mỗi video
 HASHTAG_LEN = 30          # độ dài tối đa một hashtag (không tính dấu #)
 
 
@@ -691,9 +691,9 @@ def clean_hashtags(raw, limit: int = HASHTAG_MAX) -> list:
 
 
 _HASHTAG_GUIDE = (
-    "hashtags: 5 to 8 short Vietnamese social-media hashtags for this video, WITHOUT the # sign and WITHOUT spaces (join the words "
+    "hashtags: up to 4 short Vietnamese social-media hashtags for this video, WITHOUT the # sign and WITHOUT spaces (join the words "
     "of a tag together in lowercase without accents or with them, for example pokemon, charmander, comhop), mostly specific to the "
-    "topic, characters and genre of the video, plus 1 or 2 broad reach tags such as xuhuong. No channel names, no brand spam."
+    "topic, characters and genre of the video. No channel names, no brand spam."
 )
 
 
