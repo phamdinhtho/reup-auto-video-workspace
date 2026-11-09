@@ -176,16 +176,28 @@ def _reframe_steps(src: str, sw: int, sh: int, tw: int, th: int, fit: str, out: 
     ]
 
 
-def _build_ffmpeg(job_dir: Path, req: EditJob, v, a, length: float | None, width: int | None, height: int | None = None) -> list:
+def vung_dong(regions) -> list:
+    """Các vùng không làm được bằng bộ lọc ffmpeg: vùng theo vật thể (`track`) và vùng tái tạo (`inpaint`). Chúng đi bước `che_vung_dong` trước."""
+    return [r for r in regions if r.track or r.mode == "inpaint"]
+
+
+def _build_ffmpeg(job_dir: Path, req: EditJob, v, a, length: float | None, width: int | None, height: int | None = None, pre: Path | None = None) -> list:
+    """`pre`: file trung gian do `che_vung_dong.ap_dung` dựng từ đoạn đã cắt của video nguồn (đã che xong các vùng di động / tái tạo). Có thì nó thay video nguồn
+    (và tiếng, nếu tiếng cùng nguồn với hình), không cắt `-ss` lần nữa vì đã cắt sẵn; `req.regions` truyền vào chỉ còn các vùng làm bằng bộ lọc ffmpeg."""
     if req.mute and req.output in ("mp3", "m4a"):
         raise HTTPException(400, "Không thể xuất âm thanh khi đã tắt tiếng.")
+    if pre is not None and v is not None:
+        cung_nguon = bool(a and a[0] == v[0])
+        v = (str(pre), "mp4", {"has_video": True, "has_audio": True, "vcodec": "h264", "acodec": "aac", "width": width, "height": height})
+        if cung_nguon:
+            a = v
     inputs = [x for x in (v, a if a and not req.mute and (not v or a[0] != v[0]) else None) if x]
     if not inputs:
         raise HTTPException(400, "Chưa chọn nguồn video hoặc âm thanh")
 
     cmd = [FFMPEG, "-hide_banner", "-nostdin", "-y", "-progress", "pipe:1", "-nostats"]
     for path, _, _ in inputs:
-        if req.start > 0:
+        if req.start > 0 and not (pre is not None and str(path) == str(pre)):
             cmd += ["-ss", f"{req.start:.3f}"]
         if length:
             cmd += ["-t", f"{length:.3f}"]
@@ -411,13 +423,35 @@ def _mark_library_edit(job: dict, out: Path) -> None:
         job["note"] = f"Chưa đánh dấu được video trong Kho: {str(e)[:120]}"
 
 
-def _run_edit_job(jid: str, cmd: list, job_dir: Path, length: float | None) -> None:
+PHAN_TRAM_BUOC_CHE = 70.0      # tác vụ có bước che vùng di động: bước đó chiếm 0..70% thanh tiến độ, ffmpeg chính 70..99%
+
+
+def _run_edit_job(jid: str, cmd: list, job_dir: Path, length: float | None, buoc_truoc=None) -> None:
+    """`buoc_truoc(job, tien_do, dang_ky)`: việc làm TRƯỚC ffmpeg chính (che vùng di động / tái tạo, xem che_vung_dong), chạy trong cùng khe xử lý. Ném lỗi thì tác vụ lỗi."""
     job = _cac_tac_vu[jid]
     with _khe_bien_tap:
         if job.get("cancel"):
             job["status"] = "error"; job["error"] = "Đã huỷ"
             return
         job["status"] = "running"
+        goc_tien_do = 0.0
+        if buoc_truoc is not None:
+            job["stage"] = "Đang che vùng theo vật thể..."
+            try:
+                buoc_truoc(job, lambda p: job.__setitem__("percent", max(job.get("percent") or 0.0, min(PHAN_TRAM_BUOC_CHE, p * PHAN_TRAM_BUOC_CHE / 100))),
+                           lambda tt: job.__setitem__("proc", tt))
+            except Exception as e:
+                job["status"] = "error"
+                job["error"] = "Đã huỷ" if job.get("cancel") or str(e) == "Đã huỷ" else (getattr(e, "detail", None) or str(e))[:300]
+                return
+            finally:
+                job.pop("proc", None)
+            if job.get("cancel"):
+                job["status"], job["error"] = "error", "Đã huỷ"
+                return
+            goc_tien_do = PHAN_TRAM_BUOC_CHE
+            job["percent"] = goc_tien_do
+            job["stage"] = "Đang xuất video..."
         log = open(job_dir / "ffmpeg.log", "w")
         try:
             proc = subprocess.Popen(cmd, cwd=job_dir, stdout=subprocess.PIPE, stderr=log, text=True, encoding="utf-8", errors="replace")
@@ -429,7 +463,7 @@ def _run_edit_job(jid: str, cmd: list, job_dir: Path, length: float | None) -> N
                     except ValueError:
                         continue
                     if length:
-                        job["percent"] = max(0.0, min(99.0, t / length * 100))
+                        job["percent"] = max(goc_tien_do, min(99.0, goc_tien_do + t / length * (100.0 - goc_tien_do)))
             proc.wait()
         except Exception as e:
             job["status"], job["error"] = "error", str(e)[:200]

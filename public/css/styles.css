@@ -3109,8 +3109,24 @@ textarea#sw-clips {
   background: #000;
 }
 
-.pv-region.m-delogo {
+.pv-region.m-delogo,
+.pv-region.m-inpaint {
   background: rgba(251, 191, 36, .22);
+}
+
+/* Vùng đã gắn với vật thể (regions.js): khung do bộ theo dõi đặt nên không kéo tay; viền liền thay cho nét đứt để phân biệt với vùng cố định */
+.pv-region.tracked {
+  outline-style: solid;
+  cursor: default;
+}
+
+.e-reg-track {
+  flex-wrap: wrap;
+  gap: 6px 8px;
+}
+
+.e-reg-track > .hint:first-child {
+  flex-basis: 100%;
 }
 
 .pv-region.off {

@@ -12,10 +12,11 @@ from fastapi import APIRouter, HTTPException, Query, Request as HTTPRequest
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, Response
 
-from backend.mo_hinh import ComposeJob, DetectRegions, EditJob, WatermarkText
+from backend.mo_hinh import ComposeJob, DetectRegions, EditJob, TrackObject, WatermarkText
 from backend.services.phu_de.nhan_dien_vung import tim_vung_logo_phu_de
 from backend.services.giong_noi.long_tieng import srt_locale
-from backend.services.dung_video.bien_tap import EDIT_IMAGE_EXTS, EDIT_UPLOAD_EXTS, EDIT_UPLOAD_MAX, _build_compose, _build_ffmpeg, _run_edit_job, edit_params
+from backend.services.dung_video import che_vung_dong, theo_vat_the
+from backend.services.dung_video.bien_tap import EDIT_IMAGE_EXTS, EDIT_UPLOAD_EXTS, EDIT_UPLOAD_MAX, _build_compose, _build_ffmpeg, _run_edit_job, edit_params, vung_dong
 from backend.services.phu_de import dot_phu_de
 from backend.services.kho_video import ban_xem_h264 as ban_xem, kho as lib
 from backend.services.he_thong.co_so_tac_vu import CO_BIEN_TAP, THU_MUC_BIEN_TAP, _don_dep_tac_vu, _cac_tac_vu, _khoa_bien_tap, _cac_tep_tai_len, _co_the_dot_phu_de, _lay_bo_loc_ffmpeg, _do_file, _yeu_cau_bien_tap, _giai_nguon, _dang_ky_tep_ket_qua, _ghi_srt
@@ -33,6 +34,7 @@ async def api_edit_status():
         "burn_engine": ("overlay" if dot_phu_de.available() else "libass" if "subtitles" in _lay_bo_loc_ffmpeg() else None) if CO_BIEN_TAP else None,
         "burn_fonts": dot_phu_de.available_fonts() if CO_BIEN_TAP else [],
         "burn_fonts_thieu_dau": dot_phu_de.font_thieu_dau() if CO_BIEN_TAP and dot_phu_de.available() else [],   # chữ có dấu tiếng Việt sẽ vẽ bằng font khác
+        "track": theo_vat_the.trang_thai() if CO_BIEN_TAP else None,   # bộ theo dõi vật thể: vit (chính xác, cần file mô hình) hay chỉ bản dự phòng
     }
 
 
@@ -189,12 +191,28 @@ async def api_edit_create(req: EditJob):
             except Exception:
                 vinfo = {}
         width, height = vinfo.get("width"), vinfo.get("height")
+    # Vùng che theo vật thể hoặc tái tạo (inpaint) không làm bằng bộ lọc ffmpeg được: một bước riêng dựng file trung gian TRƯỚC, ffmpeg chính lấy nó làm nguồn
+    dong = vung_dong(req.regions) if req.output == "mp4" and v else []
+    if dong and (v[2] is not None and not v[2].get("has_video")):
+        raise HTTPException(400, "Nguồn không có hình để che vùng")
     _don_dep_tac_vu()
     jid = tao_ma_moi()
     job_dir = THU_MUC_BIEN_TAP / "jobs" / jid
     job_dir.mkdir(parents=True, exist_ok=True)
+    pre = buoc_truoc = None
+    req_chinh = req
+    if dong:
+        pre = job_dir / "pre.mp4"
+        req_chinh = req.model_copy(update={"regions": [r for r in req.regions if not any(r is d for d in dong)]})
+        tieng = None
+        if not req.mute and (a is None or a[0] == v[0]):                    # tiếng cùng nguồn với hình thì mang theo vào file trung gian
+            tieng = "copy" if (v[2] or {}).get("acodec") in ("aac", "mp3") else "aac"
+        nguon_v, bat_dau, tong = v[0], req.start, req.duration
+
+        def buoc_truoc(job, tien_do, dang_ky):
+            che_vung_dong.ap_dung(nguon_v, pre, dong, bat_dau, length, tong, tieng, tien_do, lambda: bool(job.get("cancel")), dang_ky, job_dir / "pre.log")
     try:
-        cmd = await run_in_threadpool(_build_ffmpeg, job_dir, req, v, a, length, width, height)   # vẽ phụ đề có thể mất vài giây
+        cmd = await run_in_threadpool(_build_ffmpeg, job_dir, req_chinh, v, a, length, width, height, pre)   # vẽ phụ đề có thể mất vài giây
     except HTTPException:
         shutil.rmtree(job_dir, ignore_errors=True)
         raise
@@ -212,7 +230,42 @@ async def api_edit_create(req: EditJob):
         job["mark_item"] = req.mark_item       # nguồn là file tải lên sinh ra từ mục Kho này (tab Quy trình): chỉ đánh dấu bước Chỉnh sửa
     with _khoa_bien_tap:
         _cac_tac_vu[jid] = job
-    threading.Thread(target=_run_edit_job, args=(jid, cmd, job_dir, length), daemon=True).start()
+    threading.Thread(target=_run_edit_job, args=(jid, cmd, job_dir, length, buoc_truoc), daemon=True).start()
+    return {"id": jid}
+
+
+@router.post("/api/edit/track")
+async def api_edit_track(req: TrackObject):
+    """Theo dõi vật thể người dùng khoanh ở giây `t` cho tới hết video (hoặc tới khi mất vật thể, ra khỏi khung hình, đổi cảnh). Tác vụ nền: tiến độ và huỷ qua
+    `/api/edit/jobs/{id}`, kết quả ở `result` = {keyframes: [[giây, x, y, w, h]], tracker, start, end, stopped, weak, warnings}."""
+    _yeu_cau_bien_tap()
+    try:
+        import cv2, numpy  # noqa: F401
+    except ImportError:
+        raise HTTPException(503, "Theo dõi vật thể cần opencv và numpy, hãy chạy: pip install -r requirements-local.txt")
+    src = _giai_nguon(req.video)
+    if src is None:
+        raise HTTPException(400, "Chưa chọn nguồn video")
+    info = src[2]
+    if info is None:                                        # nguồn là link / mục Kho: hỏi ffprobe
+        try:
+            info = await run_in_threadpool(_do_file, src[0])
+        except Exception:
+            raise HTTPException(422, "Không đọc được video nguồn")
+    if not info.get("has_video"):
+        raise HTTPException(400, "Nguồn không có hình")
+    thoi_luong = info.get("duration")
+    if thoi_luong and req.t >= thoi_luong - 0.3:
+        raise HTTPException(400, "Vị trí đã chọn là cuối video, không còn gì để theo dõi. Hãy tua về trước rồi khoanh vật thể.")
+    if req.until is not None and req.until <= req.t + 0.3:
+        raise HTTPException(400, "Điểm dừng phải sau vị trí đã chọn")
+    _don_dep_tac_vu()
+    jid = tao_ma_moi()
+    tac_vu = {"id": jid, "kind": "track", "status": "queued", "percent": 0.0, "error": None, "created": time.time(), "name": "Theo dõi vật thể",
+              "size": None, "stage": None, "result": None, "dir": str(THU_MUC_BIEN_TAP / "jobs" / jid)}   # `dir` chưa tồn tại: _xoa_tac_vu cần khoá này, rmtree bỏ qua lỗi
+    with _khoa_bien_tap:
+        _cac_tac_vu[jid] = tac_vu
+    threading.Thread(target=theo_vat_the.chay_tac_vu, args=(tac_vu, src[0], (req.x, req.y, req.w, req.h), req.t, req.until, thoi_luong), daemon=True).start()
     return {"id": jid}
 
 

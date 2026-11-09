@@ -225,13 +225,44 @@ class EditRegion(BaseModel):
     y: float = Field(ge=0, le=1)
     w: float = Field(gt=0, le=1)
     h: float = Field(gt=0, le=1)
-    mode: Literal["blur", "box", "delogo"] = "blur"     # làm mờ / hộp đen đặc / xoá logo (nội suy từ viền)
+    mode: Literal["blur", "box", "delogo", "inpaint"] = "blur"   # làm mờ / hộp đen đặc / xoá logo (ffmpeg nội suy từ viền) / tái tạo (OpenCV inpaint)
     start: float = Field(default=0, ge=0)               # đoạn áp dụng, tính bằng giây của video nguồn
     end: float | None = Field(default=None, ge=0)       # None = đến hết
+    # Vùng che DI ĐỘNG theo một vật thể đã theo dõi (`POST /api/edit/track`): các điểm [giây của video nguồn, x, y, w, h], toạ độ 0..1.
+    # Có `track` thì x/y/w/h ở trên chỉ là khung ban đầu; vùng chỉ có tác dụng từ điểm đầu tới điểm cuối của `track` (hết dấu vết thì không che bừa).
+    track: list[list[float]] | None = Field(default=None, max_length=20000)
+
+    @field_validator("track")
+    @classmethod
+    def _kiem_tra_track(cls, v):
+        if v is None:
+            return v
+        truoc = -1.0
+        for p in v:
+            if len(p) != 5:
+                raise ValueError("Mỗi điểm theo dõi phải có 5 số: giây, x, y, w, h")
+            t, x, y, w, h = p
+            if not all(map(lambda n: n == n and abs(n) < 1e9, p)):          # chặn NaN / vô cực
+                raise ValueError("Điểm theo dõi không hợp lệ")
+            if t < truoc or t < 0 or not (0 <= x <= 1 and 0 <= y <= 1 and 0 < w <= 1 and 0 < h <= 1):
+                raise ValueError("Điểm theo dõi phải theo thứ tự thời gian và nằm trong khung hình (0..1)")
+            truoc = t
+        return v or None
 
 
 class DetectRegions(BaseModel):
     video: EditSource
+
+
+class TrackObject(BaseModel):
+    """Theo dõi một vật thể do người dùng khoanh ở khung hình giây `t`, từ đó trở đi (xem services/dung_video/theo_vat_the.py)."""
+    video: EditSource
+    t: float = Field(ge=0)                             # giây của video nguồn, khung hình đã khoanh vật thể
+    x: float = Field(ge=0, le=1)
+    y: float = Field(ge=0, le=1)
+    w: float = Field(gt=0, le=1)
+    h: float = Field(gt=0, le=1)
+    until: float | None = Field(default=None, ge=0)    # dừng theo dõi ở giây này (None = đến hết video hoặc đến khi mất vật thể)
 
 
 class EditJob(BaseModel):

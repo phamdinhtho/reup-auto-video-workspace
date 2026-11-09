@@ -104,7 +104,8 @@ function edApplyParams(p) {
   $("e-fit").value = ["blur", "crop", "pad"].includes(p.fit) ? p.fit : "blur";
   $("e-split").value = [...$("e-split").options].some((o) => o.value === String(p.split_seconds || "")) ? String(p.split_seconds || "") : "";
 
-  ed.regions = (p.regions || []).map((r) => ({ x: r.x, y: r.y, w: r.w, h: r.h, mode: r.mode || "blur", start: r.start || 0, end: r.end ?? null }));
+  ed.regions = (p.regions || []).map((r) => ({ x: r.x, y: r.y, w: r.w, h: r.h, mode: r.mode || "blur", start: r.start || 0, end: r.end ?? null,
+                                               track: Array.isArray(r.track) && r.track.length ? r.track : null }));
   renderRegions();
 
   const s = p.subtitles;

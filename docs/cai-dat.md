@@ -30,6 +30,17 @@ D:\Tools\vieneu-spike\venv\Scripts\python.exe -c "from huggingface_hub import sn
 
 Mô hình tải vào thư mục thường (`local_dir`, ~570 MB), **không** dùng cache Hugging Face vì onnxruntime không nhận symlink của cache. `run-windows.bat` tự đặt `VIENEU_PYTHON` và `VIENEU_MODEL_DIR` nếu thấy `\Tools\vieneu-spike` cùng ổ với dự án; nơi khác thì tự đặt hai biến đó (đường dẫn `python.exe` và thư mục có `main\`, `codec\`). `VIENEU=0` tắt hẳn (tiếng Việt quay về edge-tts). `VIENEU_WORKERS` (mặc định 2, tối đa 4) là số tiến trình đọc song song, mỗi tiến trình giữ khoảng 1 GB RAM; trên i3-10100 hai tiến trình nhanh hơn một khoảng 1,2 lần, bốn tiến trình khoảng 1,4 lần. Trạng thái hiện ở Tổng quan, mục "Thông tin hệ thống".
 
+### Theo dõi vật thể (tab Chỉnh sửa, tuỳ chọn)
+
+Nút "Vật thể (theo dõi)" ở mục "Xoá chữ & logo gốc" cho khoanh một vật thể rồi che theo nó (làm mờ, che đen hoặc tái tạo bằng OpenCV). Cần `opencv-python-headless` và `numpy` (có sẵn trong `requirements-local.txt`) và nên có **mô hình theo dõi ViT** của OpenCV Zoo (~0,7 MB, một file ONNX). Không có file này vẫn chạy được bằng bộ theo dõi dự phòng `TrackerMIL` của OpenCV nhưng kém chính xác hơn, giao diện sẽ ghi rõ. Tải trên Windows (ổ D cùng ổ với dự án như các công cụ khác):
+
+```powershell
+New-Item -ItemType Directory -Force D:\Tools\tracker
+Invoke-WebRequest https://huggingface.co/opencv/object_tracking_vittrack/resolve/main/object_tracking_vittrack_2023sep.onnx -OutFile D:\Tools\tracker\vittrack.onnx
+```
+
+AutoReup tìm `<ổ của dự án>\Tools\tracker\vittrack.onnx`; nơi khác thì đặt `TRACKER_MODEL_DIR` là thư mục chứa file `vittrack.onnx`. Trạng thái nằm ở trường `track` của `GET /api/edit/status`. Đã đo (video thử 640×360, i3-10100): ViT theo dõi ~240 khung/giây, sai số tâm trung bình 1,5 px.
+
 ## Chạy trên macOS
 
 ### 1. Chuẩn bị (làm một lần)

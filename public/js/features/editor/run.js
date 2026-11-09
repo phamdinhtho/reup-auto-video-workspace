@@ -126,7 +126,8 @@ async function runEdit() {
       body.watermark = { ...wmf, x: wm.fx, y: wm.fy, size: Number($("e-wm-size").value), opacity: Number($("e-wm-op").value) / 100 };
     }
     if (ed.regions.length && body.output === "mp4" && !subsOnly) {
-      body.regions = ed.regions.map((r) => ({ x: +r.x.toFixed(4), y: +r.y.toFixed(4), w: +r.w.toFixed(4), h: +r.h.toFixed(4), mode: r.mode, start: r.start || 0, end: r.end }));
+      body.regions = ed.regions.map((r) => ({ x: +r.x.toFixed(4), y: +r.y.toFixed(4), w: +r.w.toFixed(4), h: +r.h.toFixed(4), mode: r.mode, start: r.start || 0, end: r.end,
+                                              ...(r.track && r.track.length ? { track: r.track } : {}) }));
     }
     prog.set("Đang xử lý bằng ffmpeg...");
     const res = await fetch("/api/edit/jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });

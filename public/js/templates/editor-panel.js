@@ -89,6 +89,7 @@
             <button id="e-reg-auto" class="btn small" type="button" title="Xem vài khung hình mẫu để đoán vị trí phụ đề cứng và logo"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-wand"/></svg>Tự nhận diện</button>
             <button id="e-reg-sub" class="btn secondary small" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-plus"/></svg>Vùng phụ đề</button>
             <button id="e-reg-logo" class="btn secondary small" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-plus"/></svg>Vùng logo</button>
+            <button id="e-reg-obj" class="btn secondary small" type="button" title="Khoanh một vật thể bất kỳ rồi để máy bám theo và che theo nó"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-plus"/></svg>Vật thể (theo dõi)</button>
           </div>
           <div id="e-reg-list"></div>
           <div id="e-reg-note" class="hint"></div>

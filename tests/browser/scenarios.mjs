@@ -246,6 +246,24 @@ const edit = {
     ["form-after-toggle", run(`const p = $('edit-panel'); return { state: formState(p), visible: vis(p) };`)],
     ["regions", run(`const before = ed.regions ? ed.regions.length : -1; $('e-reg-sub').click(); await wait(30); $('e-reg-logo').click(); await wait(30);
         return { before, after: ed.regions ? ed.regions.length : -1, boxes: document.querySelectorAll('#e-reg-list > *, #pv-regions > *').length };`)],
+    // Vùng che theo vật thể (features/editor/regions.js): vị trí nội suy theo thời gian (regionBoxAt), hiển thị dòng điều khiển, khoá kéo tay, khung xem trước đi theo vật thể. Không cần video; trả ed.regions về như cũ.
+    ["region-track", run(`const out = {}; const saved = ed.regions; ed.regions = [];
+        const k = [[1, 0.1, 0.2, 0.2, 0.2], [3, 0.5, 0.6, 0.2, 0.2]];
+        const at = (t) => regionBoxAt({ track: k, x: 0, y: 0, w: 0, h: 0 }, t);
+        const mid = at(2);
+        out.mid = { cx: +(mid.x + mid.w / 2).toFixed(4), cy: +(mid.y + mid.h / 2).toFixed(4), w: +mid.w.toFixed(4) };
+        out.before = at(0.5); out.after = at(3.5); out.grace = at(3.05) !== null; out.static = regionBoxAt({ x: 0.1, y: 0.2, w: 0.3, h: 0.4 }, 99);
+        ed.regions = [{ x: 0.1, y: 0.2, w: 0.2, h: 0.2, mode: 'blur', start: 1, end: 3.2, track: k, trackInfo: { tracker: 'vit' } }, { x: 0.3, y: 0.3, w: 0.2, h: 0.2, mode: 'inpaint', start: 0, end: null }];
+        renderRegions();
+        const boxes = [...document.querySelectorAll('#pv-regions .pv-region')];
+        out.render = { tracked: boxes.map((b) => b.classList.contains('tracked')), handles: boxes.map((b) => !!b.querySelector('.pv-handle')), inpaint: boxes.map((b) => b.classList.contains('m-inpaint')),
+                       rows: [...document.querySelectorAll('#e-reg-list .e-reg-track')].map((r) => [...r.querySelectorAll('button')].map((b) => b.textContent)),
+                       modes: [...document.querySelectorAll('#e-reg-list select')].map((s) => [...s.options].map((o) => o.value).join(',')).slice(0, 1) };
+        ed.t = 2; updateOverlay();
+        const el = boxes[0]; out.overlay = { rx: +(+el.style.getPropertyValue('--rx')).toFixed(4), off: el.classList.contains('off') };
+        ed.t = 5; updateOverlay(); out.overlayOut = el.classList.contains('off');
+        ed.regions = saved; renderRegions(); ed.t = 0; updateOverlay();
+        return out;`)],
     ["watermark", run(`const t = $('e-wm-text'); t.value = 'ClipNest'; t.dispatchEvent(new Event('input', { bubbles: true })); await wait(30);
         const s = $('e-wm-size'); s.value = '30'; s.dispatchEvent(new Event('input', { bubbles: true })); await wait(30);
         return { label: $('e-wm-size-l') && $('e-wm-size-l').textContent };`)],

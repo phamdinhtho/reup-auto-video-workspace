@@ -19,7 +19,8 @@ const ed = {
   sel: -1,               // dòng phụ đề đang chọn
   fileCues: null,        // phụ đề đọc từ file của người dùng
   logo: null,            // { id, fx, fy }
-  regions: [],           // vùng che chữ gốc: { x, y, w, h, mode, start, end }, toạ độ 0..1 trên khung hình, thời gian theo video nguồn
+  regions: [],           // vùng che chữ gốc: { x, y, w, h, mode, start, end, track? }, toạ độ 0..1 trên khung hình, thời gian theo video nguồn; track = [[giây, x, y, w, h]] khi bám theo vật thể
+  trackJob: null,        // việc theo dõi vật thể đang chạy: { id, region } (regions.js)
   altAudio: "",          // mã nguồn tiếng lồng đang chọn
   mute: false,           // tắt tiếng: áp dụng cho cả xem trước và file xuất
   busy: false,

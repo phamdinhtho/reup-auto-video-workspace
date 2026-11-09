@@ -4,10 +4,23 @@ function updateOverlay() {
   const cue = ed.cues.find(([s, d]) => ed.t >= s && ed.t < s + d);
   $("pv-sub").textContent = cue ? cue[2] : "";
   if (typeof edSyncSubPreview === "function") edSyncSubPreview();     // phụ đề cứng: kiểu in lên hình / chữ mẫu khi chưa có dòng
-  // Vùng che chỉ hiện đậm khi con trỏ nằm trong đoạn áp dụng của nó
+  // Vùng che chỉ hiện đậm khi con trỏ nằm trong đoạn áp dụng của nó; vùng theo vật thể thì khung đi theo vật thể (regionBoxAt) và tắt khi hết dấu vết
   [...$("pv-regions").children].forEach((el, i) => {
     const r = ed.regions[i];
-    el.classList.toggle("off", !!r && (ed.t < r.start || (r.end != null && ed.t >= r.end)));
+    if (!r) return;
+    let off = ed.t < r.start || (r.end != null && ed.t >= r.end);
+    if (r.track && r.track.length) {
+      const b = off ? null : regionBoxAt(r, ed.t);
+      if (b) {
+        el.style.setProperty("--rx", b.x);
+        el.style.setProperty("--ry", b.y);
+        el.style.setProperty("--rw", b.w);
+        el.style.setProperty("--rh", b.h);
+      } else {
+        off = true;
+      }
+    }
+    el.classList.toggle("off", off);
   });
 }
 
