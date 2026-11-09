@@ -15,7 +15,7 @@ import yt_dlp
 from yt_dlp.networking import Request
 
 from backend.cau_hinh import CHUOI_DAI_DIEN_BILIBILI, THU_MUC_DU_LIEU
-from backend.services.ai import chat_web
+from backend.services.ai import annamax, chat_web
 from backend.services.he_thong.luu_tru import ghi_rieng_tu
 
 
@@ -26,6 +26,8 @@ from backend.services.he_thong.luu_tru import ghi_rieng_tu
 # được ưu tiên hơn file). AI lỗi thì quay về Google. Dịch lỗi hẳn thì trả lại nguyên văn.
 # Công tắc "Dùng để dịch" ở trang AI dịch (services/ai/chat_web.py, data/webchat.json) đưa việc dịch qua trang web chat
 # DeepSeek trong một cửa sổ trình duyệt đã đăng nhập, ưu tiên hơn API key; lỗi thì quay về Google.
+# Công tắc Annamax (services/ai/annamax.py, data/annamax.json) THAY DeepSeek chỉ cho việc DỊCH: bật thì mọi lượt dịch đi qua
+# annamax.ai trước, DeepSeek vẫn lo các việc khác (đọc chữ trên ảnh, viết tên/mô tả, rút gọn dòng). Lỗi thì quay về Google.
 # (Đã bỏ dịch bằng Claude CLI theo yêu cầu người dùng 16/10/2026.)
 # Kết quả chỉ nhớ tạm trong bộ nhớ của instance.
 TRANSLATE_MAX_ITEMS = 30
@@ -520,9 +522,10 @@ def translator_chain() -> dict:
     """Các trình dịch theo thứ tự ưu tiên thật của translate_texts, và cái đang được dùng.
     Mỗi mục: id, label, state (active = đang dùng; ready = sẵn sàng nhưng đang nhường; off = không dùng được),
     note, switch ({on, can} nếu có công tắc). Lỗi dịch chỉ làm lượt đó rơi xuống Google, không đổi thứ tự."""
+    ann = annamax.enabled()
     web = chat_web.enabled()
     cfg = _ai_config()
-    current = "webchat" if web else "api" if cfg else "google"
+    current = "annamax" if ann else "webchat" if web else "api" if cfg else "google"
 
     store = _load_store()
     env = bool(os.environ.get("TRANSLATE_API_KEY") and os.environ.get("TRANSLATE_MODEL"))
@@ -544,6 +547,9 @@ def translator_chain() -> dict:
 
     wc = chat_web.status()
     rows = [
+        {"id": "annamax", "label": "Annamax AI (annamax.ai)", "ready": ann,
+         "note": "" if ann else "Đang tắt. Bật thì Annamax dịch thay DeepSeek (DeepSeek vẫn lo ảnh bìa, đọc chữ trên ảnh, viết tên và mô tả).",
+         "switch": {"on": ann, "can": True}},
         {"id": "webchat", "label": f"{wc['label']} qua trang web chat", "ready": web,
          "note": "" if web else ("Đang tắt." if wc["logged_in_at"] else "Chưa đăng nhập."),
          "switch": {"on": web, "can": bool(wc["logged_in_at"])}},
@@ -563,12 +569,14 @@ def translator_chain() -> dict:
 
 
 def current_engine() -> str:
-    """Trình dịch mà translate_texts sẽ thử đầu tiên: webchat, api hoặc google."""
-    return "webchat" if chat_web.enabled() else "api" if _ai_config() else "google"
+    """Trình dịch mà translate_texts sẽ thử đầu tiên: annamax, webchat, api hoặc google."""
+    return "annamax" if annamax.enabled() else "webchat" if chat_web.enabled() else "api" if _ai_config() else "google"
 
 
 def engine_name(engine: str) -> str:
     """Tên hiển thị của một trình dịch (id lấy từ current_engine / report["engine"] của translate_texts)."""
+    if engine == "annamax":
+        return "Annamax AI"
     if engine == "webchat":
         return f"{chat_web.status()['label']} (web chat)"
     if engine == "api":
@@ -581,8 +589,7 @@ def engine_name(engine: str) -> str:
 
 def translate_status() -> dict:
     """Chế độ dịch đang dùng và cảnh báo (nếu có) để giao diện hiển thị."""
-    web = chat_web.enabled()
-    mode = "webchat" if web else "api" if _ai_config() else "google"
+    mode = current_engine()
     warning = _ai_error
     if warning:
         warning += " Đang dùng Google Translate (dịch sát chữ)."
@@ -608,6 +615,65 @@ def _translate_web(texts: list, target: str, genre=None, note=None, system: str 
         return _parse_ai(json.dumps(chat_web.extract_json_array(answer)), texts)
     except Exception:
         raise chat_web.WebChatError("Trang chat trả về kết quả sai định dạng.") from None
+
+
+def _annamax_instruction(target: str) -> str:
+    """Lời dặn RẤT GỌN cho Annamax: mỗi tin chỉ được `annamax.max_words()` từ (100 ở gói Free), nên bỏ thể loại, ghi chú và bối cảnh video
+    (dài hàng trăm từ) mà chỉ giữ cách dịch tự nhiên và quy tắc đổi tệ sang đồng (người dùng yêu cầu 02/11/2026, xem `quy_tac_tien_te`)."""
+    lang = TARGET_NAMES.get(target, "the language with ISO code " + target)
+    s = f"Translate each string of the JSON array into {lang}, natural everyday style, not word for word. "
+    if target == "vi":
+        s += f"Convert Chinese yuan to whole đồng at {TY_GIA_TE_VND}, rounded (55元 = 200k). "
+    return s + 'Reply ONLY a ```json block: array of {"text","src"(ISO code)}, same order and length.\n'
+
+
+def _annamax_chunks(texts: list, budget: int) -> list:
+    """Chia `texts` thành các mẩu liên tiếp, mỗi mẩu (dạng mảng JSON) không quá `budget` từ; mỗi mẩu có ít nhất một dòng."""
+    chunks, cur, words = [], [], 0
+    for t in texts:
+        w = annamax.count_words(json.dumps(t, ensure_ascii=False)) + 1
+        if cur and words + w > budget:
+            chunks.append(cur)
+            cur, words = [], 0
+        cur.append(t)
+        words += w
+    if cur:
+        chunks.append(cur)
+    return chunks
+
+
+def _translate_annamax(texts: list, target: str, genre=None, note=None, video: str | None = None) -> list:
+    """Dịch qua Annamax: chia `texts` theo số từ cho vừa giới hạn mỗi tin rồi hỏi từng mẩu (một lượt chat mới, không lịch sử, tốn một lượt
+    chat của gói). `genre`, `note`, `video` bị bỏ qua vì không đủ chỗ trong giới hạn từ. Câu trả lời sai định dạng thì hỏi lại tối đa
+    `annamax.ATTEMPTS` lần; lỗi luôn là AnnamaxError với thông báo tiếng Việt và cả lô coi như lỗi (người gọi rơi về Google)."""
+    head = _annamax_instruction(target)
+    budget = annamax.max_words() - annamax.count_words(head) - 1
+    if budget < 10:
+        raise annamax.AnnamaxError("Giới hạn từ mỗi tin của Annamax quá nhỏ để dịch.")
+    out: list = []
+    for chunk in _annamax_chunks(texts, budget):
+        prompt = head + json.dumps(chunk, ensure_ascii=False)
+        for _ in range(annamax.ATTEMPTS):
+            arr = chat_web.extract_json_array(annamax.ask(prompt))
+            if arr is not None and len(arr) == len(chunk):
+                try:
+                    out.extend(_parse_ai(json.dumps(arr), chunk))
+                    break
+                except Exception:
+                    pass
+        else:
+            raise annamax.AnnamaxError("Annamax trả về kết quả sai định dạng.")
+    return out
+
+
+def test_annamax() -> dict:
+    """Kiểm tra Annamax: dịch thử một câu (tốn một lượt chat của gói). Lỗi thì 502 kèm lý do."""
+    t0 = time.perf_counter()
+    try:
+        out = _translate_annamax(["Hello, how are you today?"], "vi")
+    except annamax.AnnamaxError as e:
+        raise HTTPException(502, str(e))
+    return {"ok": True, "sample": out[0]["text"], "model": annamax.LABEL, "ms": int((time.perf_counter() - t0) * 1000)}
 
 
 def test_webchat() -> dict:
@@ -767,7 +833,45 @@ def compose_meta(title: str, description: str, lines: list, genre=None, note=Non
     return clip_text(arr[0], META_TITLE_MAX), clip_text(arr[1], META_DESC_MAX, keep_lines=True), clean_hashtags(arr[2] if len(arr) == 3 else [])
 
 
-GIONG_TEN_NGUONG = 0.8     # tỉ lệ giống (0..1, difflib) từ mức này trở lên thì coi tên mới là "còn y nguyên tên gốc"
+META_ANNAMAX_HEAD = (
+    "Rewrite this video title and description for Vietnamese viewers: catchy, clearly different wording from the original, keep the "
+    "facts, no emoji. Title under 100 characters; description 2-3 short sentences; up to 4 hashtags without #. "
+    f"Convert Chinese yuan to đồng at {TY_GIA_TE_VND}, rounded (55元 = 200k). "
+    'Reply ONLY a ```json block: [title, description, [hashtags]]. Input: '
+)
+
+
+def compose_meta_annamax(title: str, description: str) -> tuple:
+    """Annamax viết tên (≤ META_TITLE_MAX ký tự), mô tả và hashtag tiếng Việt từ tên và mô tả GỐC trong MỘT tin (cùng dạng kết quả như
+    `compose_meta`: (tên, mô tả, hashtag không có dấu #)). Khác DeepSeek: tin chỉ được `annamax.max_words()` từ nên KHÔNG có lời thoại,
+    thể loại hay ghi chú, mô tả gốc bị cắt bớt cho vừa, và không hỏi lại khi tên còn giống tên gốc (mỗi lần hỏi tốn một lượt chat của gói).
+    Lỗi là AnnamaxError."""
+    t = clip_text(title or "", 200)
+    d_words = clip_text(description or "", 800).split()
+    t_words = t.split()
+    limit = annamax.max_words()
+    while True:
+        payload = json.dumps({"title": " ".join(t_words), "description": " ".join(d_words)}, ensure_ascii=False)
+        if annamax.count_words(META_ANNAMAX_HEAD + payload) <= limit:
+            break
+        if d_words:
+            d_words = d_words[:max(0, len(d_words) - 5)]        # bỏ dần phần cuối mô tả trước
+        elif len(t_words) > 1:
+            t_words = t_words[:-1]
+        else:
+            raise annamax.AnnamaxError("Tên video quá dài so với giới hạn từ mỗi tin của Annamax.")
+
+    def hop_le(arr) -> bool:
+        return bool(arr) and len(arr) in (2, 3) and isinstance(arr[0], str) and isinstance(arr[1], str) and (len(arr) == 2 or isinstance(arr[2], (list, str)))
+
+    for _ in range(annamax.ATTEMPTS):
+        arr = chat_web.extract_json_array(annamax.ask(META_ANNAMAX_HEAD + payload))
+        if hop_le(arr) and arr[0].strip():
+            return clip_text(arr[0], META_TITLE_MAX), clip_text(arr[1], META_DESC_MAX, keep_lines=True), clean_hashtags(arr[2] if len(arr) == 3 else [])
+    raise annamax.AnnamaxError("Annamax trả về tên và mô tả sai định dạng.")
+
+
+GIONG_TEN_NGUONG = 0.8    # tỉ lệ giống (0..1, difflib) từ mức này trở lên thì coi tên mới là "còn y nguyên tên gốc"
 
 
 def giong_ten_goc(moi: str, goc: str) -> bool:
@@ -822,7 +926,8 @@ def translate_texts(texts: list, target: str, genre=None, note=None, report: dic
     """Dịch theo lô. genre (mã trong GENRES) và note (ghi chú riêng) chỉ ảnh hưởng khi dịch bằng AI.
     `report` (tuỳ chọn) được điền để người gọi biết trình dịch THẬT SỰ dùng: `engine` (webchat, api, google,
     hoặc cache khi mọi dòng đã có sẵn), `fallback` và `error` khi AI lỗi nên phải rơi về Google Translate.
-    `use_web=False` bỏ qua DeepSeek web (người gọi vừa thấy nó lỗi, khỏi chờ thêm một lần nữa)."""
+    `use_web=False` bỏ qua DeepSeek web và Annamax (người gọi vừa thấy nó lỗi, khỏi chờ thêm một lần nữa).
+    Thứ tự: Annamax (nếu bật, thay DeepSeek) → DeepSeek web → API key → Google."""
     texts = [t.strip()[:TRANSLATE_MAX_CHARS] for t in texts]
     style = _style_key(genre, note) + ("|v:" + str(abs(hash(video))) if video else "")     # cùng câu ở video khác bối cảnh thì dịch lại
     results: list = [None] * len(texts)
@@ -835,14 +940,17 @@ def translate_texts(texts: list, target: str, genre=None, note=None, report: dic
 
         todo = [i for i, r in enumerate(results) if r is None]
         global _ai_error
-        web = use_web and chat_web.enabled()
+        ann = use_web and annamax.enabled()
+        web = use_web and not ann and chat_web.enabled()
         cfg = _ai_config()
         if report is not None:
-            report["engine"] = ("webchat" if web else "api" if cfg else "google") if todo else "cache"
-        if todo and (web or cfg):
+            report["engine"] = ("annamax" if ann else "webchat" if web else "api" if cfg else "google") if todo else "cache"
+        if todo and (ann or web or cfg):
             try:
                 batch = [texts[i] for i in todo]
-                if web:
+                if ann:
+                    ai = _translate_annamax(batch, target, genre, note, video=video)
+                elif web:
                     ai = _translate_web(batch, target, genre, note, video=video)
                 else:
                     ai = _translate_ai(ydl, cfg, batch, target, genre, note)
@@ -854,7 +962,7 @@ def translate_texts(texts: list, target: str, genre=None, note=None, report: dic
                     _translate_cache[(target, style, texts[i])] = r
             except Exception as e:
                 # báo lên giao diện, rồi quay về Google Translate bên dưới
-                _ai_error = str(e) if web else _ai_error_message(e)
+                _ai_error = str(e) if (ann or web) else _ai_error_message(e)
                 if report is not None:
                     report["fallback"] = True
                     report["error"] = _ai_error

@@ -5,7 +5,9 @@ from fastapi.concurrency import run_in_threadpool
 
 from backend.mo_hinh import (
     YeuCauKiemTraKetNoiAI, BatTatDichBangKhoa, TaoKhoaAI, CapNhatKhoaAI, YeuCauXemTruocModelAI, YeuCauDichVanBan, CapNhatWebChat,
+    CapNhatAnnamax,
 )
+from backend.services.ai import annamax
 from backend.services.ai import gemini_web
 from backend.services.ai import meta_web
 from backend.services.ai import dich as tr
@@ -63,6 +65,23 @@ async def kiem_tra_webchat():
 @bo_dinh_tuyen.post("/api/translate/web/test")
 async def thu_dich_webchat():
     return await run_in_threadpool(tr.test_webchat)
+
+
+# Dịch bằng Annamax (annamax.ai, không cần đăng nhập): công tắc thay DeepSeek cho việc dịch + email tài khoản tuỳ chọn
+@bo_dinh_tuyen.get("/api/translate/annamax")
+async def lay_trang_thai_annamax():
+    return annamax.status()
+
+
+@bo_dinh_tuyen.put("/api/translate/annamax")
+async def cap_nhat_annamax(yeu_cau: CapNhatAnnamax):
+    return annamax.update(yeu_cau.enabled, yeu_cau.email, yeu_cau.max_words, yeu_cau.meta)
+
+
+@bo_dinh_tuyen.post("/api/translate/annamax/test")
+async def thu_dich_annamax():
+    """Dịch thử một câu (tốn một lượt chat của gói Annamax). Lỗi thì 502 kèm lý do."""
+    return await run_in_threadpool(tr.test_annamax)
 
 
 # Tạo ảnh bìa tiếng Việt bằng trang web Gemini (cửa sổ trình duyệt đăng nhập sẵn, hồ sơ riêng với DeepSeek)
