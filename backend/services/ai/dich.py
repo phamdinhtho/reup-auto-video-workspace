@@ -15,7 +15,7 @@ import yt_dlp
 from yt_dlp.networking import Request
 
 from backend.cau_hinh import CHUOI_DAI_DIEN_BILIBILI, THU_MUC_DU_LIEU
-from backend.services.ai import annamax, chat_web
+from backend.services.ai import annamax, chat_web, chatgpt_web
 from backend.services.he_thong.luu_tru import ghi_rieng_tu
 
 
@@ -774,12 +774,11 @@ def clip_text(text: str, limit: int, keep_lines: bool = False) -> str:
     return (cut[:sp] if sp >= limit * 0.6 else cut).rstrip(" ,;:-")
 
 
-def compose_meta(title: str, description: str, lines: list, genre=None, note=None) -> tuple:
-    """DeepSeek viết MỘT tên tiếng Việt (tối đa META_TITLE_MAX ký tự), MỘT mô tả và các hashtag gợi ý cho video, dựa trên tên gốc, mô
-    tả gốc và lời thoại (một lần hỏi cho cả ba). Trả (tên, mô tả, hashtag không có dấu #; rỗng nếu AI không trả). Chưa bật DeepSeek thì
-    ném RuntimeError; lỗi trang chat là WebChatError."""
-    if not chat_web.enabled():
-        raise RuntimeError("Chưa bật DeepSeek (trang AI dịch) để viết tên và mô tả.")
+def _compose_meta_via(ask_fn, label: str, title: str, description: str, lines: list, genre=None, note=None) -> tuple:
+    """Lõi dùng chung để viết tên, mô tả và hashtag bằng một AI chat web: cùng lời dặn (văn phong truyện audio, quy tắc đổi tệ, thể
+    loại/ghi chú, hashtag) và cùng cách hỏi lại MỘT lần khi tên còn giống tên gốc. `ask_fn(prompt, done) -> str` gửi một tin MỚI và trả
+    chữ trả lời (người gọi tự chuyển đổi theo quy ước của AI đó, ví dụ `chatgpt_web.ask` trả thêm link cuộc trò chuyện). `label` chỉ dùng
+    cho thông báo lỗi. Trả (tên, mô tả, hashtag không có dấu #); lỗi định dạng là WebChatError."""
     transcript = " ".join(str(x).strip() for x in lines if str(x).strip())[:1800]
     style = ""
     if genre in GENRES:
@@ -815,9 +814,9 @@ def compose_meta(title: str, description: str, lines: list, genre=None, note=Non
         return hop_le(chat_web.extract_json_array(answer))
 
     def hoi(them: str = "") -> list:
-        arr = chat_web.extract_json_array(chat_web.ask(instruction + them + WEB_FORMAT_NOTE + "\n\n" + payload, done))
+        arr = chat_web.extract_json_array(ask_fn(instruction + them + WEB_FORMAT_NOTE + "\n\n" + payload, done))
         if not hop_le(arr):
-            raise chat_web.WebChatError("Trang chat trả về tên và mô tả sai định dạng.")
+            raise chat_web.WebChatError(f"{label} trả về tên và mô tả sai định dạng.")
         return arr
 
     arr = hoi()
@@ -831,6 +830,30 @@ def compose_meta(title: str, description: str, lines: list, genre=None, note=Non
         except Exception:
             pass
     return clip_text(arr[0], META_TITLE_MAX), clip_text(arr[1], META_DESC_MAX, keep_lines=True), clean_hashtags(arr[2] if len(arr) == 3 else [])
+
+
+def compose_meta(title: str, description: str, lines: list, genre=None, note=None) -> tuple:
+    """DeepSeek viết MỘT tên tiếng Việt (tối đa META_TITLE_MAX ký tự), MỘT mô tả và các hashtag gợi ý cho video, dựa trên tên gốc, mô
+    tả gốc và lời thoại (một lần hỏi cho cả ba). Trả (tên, mô tả, hashtag không có dấu #; rỗng nếu AI không trả). Chưa bật DeepSeek thì
+    ném RuntimeError; lỗi trang chat là WebChatError."""
+    if not chat_web.enabled():
+        raise RuntimeError("Chưa bật DeepSeek (trang AI dịch) để viết tên và mô tả.")
+    return _compose_meta_via(chat_web.ask, "Trang chat", title, description, lines, genre, note)
+
+
+def compose_meta_chatgpt(title: str, description: str, lines: list, genre=None, note=None) -> tuple:
+    """ChatGPT (chatgpt_web, cùng phiên đăng nhập với tab Nội dung) viết tên, mô tả và hashtag — dùng khi bật công tắc "Dùng để viết tên
+    và mô tả video" ở trang AI dịch, thay DeepSeek. Cùng lời dặn với `compose_meta` (không bị giới hạn từ như Annamax nên vẫn có đủ thể
+    loại, ghi chú và lời thoại). Mỗi lượt mở một cuộc trò chuyện MỚI (không giữ ngữ cảnh giữa các video). Chưa đăng nhập, chưa bật hoặc
+    đang nghỉ vì hết lượt thì ném RuntimeError; lỗi trang chat là ChatGPTWebError."""
+    if not (chatgpt_web.da_dang_nhap() and chatgpt_web.con_nghi_giay() == 0):
+        raise RuntimeError("Chưa đăng nhập ChatGPT hoặc đang nghỉ vì hết lượt (trang AI dịch hoặc tab Nội dung).")
+
+    def ask_fn(prompt: str, done) -> str:
+        text, _link = chatgpt_web.ask(prompt, done)
+        return text
+
+    return _compose_meta_via(ask_fn, "ChatGPT", title, description, lines, genre, note)
 
 
 META_ANNAMAX_HEAD = (

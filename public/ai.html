@@ -80,6 +80,16 @@
               <div id="aiw-note" class="hint" aria-live="polite"></div>
             </section>
 
+            <section class="card ai-svc" aria-labelledby="aic-h">
+              <div class="ai-head">
+                <h2 id="aic-h" class="aik-h"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-wand"/></svg>ChatGPT (tên và mô tả video)<button class="tip" type="button" data-tip-for="aic-help" aria-expanded="false" aria-controls="aic-help" aria-label="Giải thích" title="Giải thích"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-info"/></svg></button></h2>
+                <div class="ai-acts"><button id="aic-login" class="btn secondary small icon-btn" type="button" title="Đăng nhập ChatGPT" aria-label="Đăng nhập ChatGPT"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-link"/></svg></button><button id="aic-cancel" class="btn secondary small icon-btn" type="button" title="Huỷ đăng nhập" aria-label="Huỷ đăng nhập" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-x"/></svg></button><button id="aic-test" class="btn secondary small icon-btn" type="button" title="Kiểm tra" aria-label="Kiểm tra" disabled><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-zap"/></svg></button><button id="aic-toggle" class="btn small icon-btn" type="button" title="Dùng để viết tên và mô tả video" aria-label="Dùng để viết tên và mô tả video" disabled><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-play"/></svg></button></div>
+              </div>
+              <div id="aic-help" class="ai-tipbox" hidden><p class="hint">Dùng chatgpt.com để viết tên, mô tả và hashtag tiếng Việt cho video, thay DeepSeek (DeepSeek vẫn lo ảnh bìa, đọc chữ trên ảnh, dịch lời thoại, rút gọn dòng). Cùng phiên đăng nhập với ChatGPT ở tab Kết nối &amp; lịch của trang Nội dung (đăng nhập một lần, dùng được cho cả hai nơi); đăng nhập bằng cửa sổ riêng (nên dùng tài khoản phụ), đóng cửa sổ đó rồi bấm Kiểm tra và bật công tắc.</p><p class="hint">Công tắc này độc lập với "Dùng làm dự phòng" của tab Nội dung: bật một cái không tự bật cái kia. Lỗi hoặc hết lượt thì tự rơi về DeepSeek (nếu đang bật), rồi dịch thường.</p></div>
+              <div id="aic-status" class="ai-status" aria-live="polite"></div>
+              <div id="aic-note" class="hint" aria-live="polite"></div>
+            </section>
+
             <section id="main-card" class="card" aria-labelledby="aik-h-list">
               <div id="pbar" class="pbar" role="progressbar" aria-label="Tiến trình xử lý" aria-busy="true" hidden>
                 <div class="pbar-track"><div class="pbar-fill"></div></div>
@@ -179,6 +189,7 @@
   <script src="js/pages/aitabs.js"></script>
   <script src="js/pages/aikeys.js"></script>
   <script src="js/pages/aiannamax.js"></script>
+  <script src="js/pages/aichatgpt.js"></script>
   <script src="js/pages/aiweb.js"></script>
   <script src="js/pages/aigemini.js"></script>
   <script src="js/pages/aimeta.js"></script>

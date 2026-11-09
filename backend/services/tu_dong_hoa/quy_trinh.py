@@ -40,8 +40,10 @@ from backend.services.he_thong.luu_tru import doc_json, ghi_json, tao_ma_moi
 from backend.services.phu_de.phu_de_youtube import lay_phu_de_youtube
 from backend.services.dung_video import anh_bia_moi, doan_ket
 from backend.services.phu_de import che_phu_de, doc_chu, hieu_dinh, phu_de_meta
-from backend.services.ai import annamax, meta_web, chat_web
-from backend.services.ai.dich import META_TITLE_MAX, clip_text, compose_meta, compose_meta_annamax, guess_language, translate_texts
+from backend.services.ai import annamax, chatgpt_web, meta_web, chat_web
+from backend.services.ai.dich import (
+    META_TITLE_MAX, clip_text, compose_meta, compose_meta_annamax, compose_meta_chatgpt, guess_language, translate_texts,
+)
 
 
 WORKFLOWS_FILE = Path(os.environ.get("WORKFLOWS_FILE") or THU_MUC_DU_LIEU / "workflows.json")
@@ -309,18 +311,26 @@ def _translate_meta(title: str, description: str, genre, note, cues: list | None
     """(Tên tối đa 100 ký tự, mô tả, hashtag) tiếng Việt của video. Ưu tiên nhờ DeepSeek VIẾT dựa trên tên, mô tả gốc và lời thoại (hashtag
     gợi ý trong cùng lần hỏi); DeepSeek chưa bật hoặc lỗi thì dịch từng đoạn bằng bộ dịch thường (giữ xuống dòng, lỗi dịch thì giữ nguyên
     văn) và hashtag rỗng (lúc đăng sẽ gợi ý bù nếu thành phẩm chưa có).
-    Công tắc "tên và mô tả" của Annamax bật thì Annamax viết TRƯỚC để bớt việc cho DeepSeek (không có lời thoại, xem `compose_meta_annamax`);
-    Annamax lỗi hoặc hết lượt thì rơi tiếp sang DeepSeek (nếu đang bật) rồi dịch thường."""
+    Hai công tắc "tên và mô tả" thay DeepSeek (Annamax, ChatGPT) thử theo thứ tự TRƯỚC DeepSeek, mỗi cái lỗi/hết lượt thì rơi tiếp:
+    Annamax (không có lời thoại, xem `compose_meta_annamax`) → ChatGPT (có lời thoại như DeepSeek, xem `compose_meta_chatgpt`) → DeepSeek
+    (nếu đang bật) → dịch thường."""
     if annamax.meta_enabled():
         try:
             t, d, tags = compose_meta_annamax(title, description)
             if t:
                 return t, d, tags
         except Exception:
+            pass                                    # rơi tiếp sang ChatGPT / DeepSeek / dịch thường bên dưới
+    lines = [c[2] for c in (cues or []) if len(c) > 2][:80]
+    if chatgpt_web.video_meta_enabled():
+        try:
+            t, d, tags = compose_meta_chatgpt(title, description, lines, genre, note)
+            if t:
+                return t, d, tags
+        except Exception:
             pass                                    # rơi tiếp sang DeepSeek / dịch thường bên dưới
     if chat_web.enabled():
         try:
-            lines = [c[2] for c in (cues or []) if len(c) > 2][:80]
             t, d, tags = compose_meta(title, description, lines, genre, note)
             if t:
                 return t, d, tags

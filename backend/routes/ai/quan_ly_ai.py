@@ -8,6 +8,7 @@ from backend.mo_hinh import (
     CapNhatAnnamax,
 )
 from backend.services.ai import annamax
+from backend.services.ai import chatgpt_web
 from backend.services.ai import gemini_web
 from backend.services.ai import meta_web
 from backend.services.ai import dich as tr
@@ -82,6 +83,37 @@ async def cap_nhat_annamax(yeu_cau: CapNhatAnnamax):
 async def thu_dich_annamax():
     """Dịch thử một câu (tốn một lượt chat của gói Annamax). Lỗi thì 502 kèm lý do."""
     return await run_in_threadpool(tr.test_annamax)
+
+
+# ChatGPT viết tên và mô tả video thay DeepSeek (cùng phiên đăng nhập với tab Nội dung, services/ai/chatgpt_web.py).
+# `enabled` ở các route này nghĩa là `video_meta` (công tắc riêng, KHÔNG phải công tắc "dùng làm dự phòng" của tab Nội dung).
+@bo_dinh_tuyen.get("/api/translate/chatgpt")
+async def lay_trang_thai_chatgpt_meta():
+    return chatgpt_web.status()
+
+
+@bo_dinh_tuyen.put("/api/translate/chatgpt")
+async def cap_nhat_chatgpt_meta(yeu_cau: CapNhatWebChat):
+    return chatgpt_web.set_video_meta(yeu_cau.enabled)
+
+
+@bo_dinh_tuyen.post("/api/translate/chatgpt/login")
+async def bat_dau_dang_nhap_chatgpt():
+    return chatgpt_web.login_start()
+
+
+@bo_dinh_tuyen.post("/api/translate/chatgpt/login/cancel")
+async def huy_dang_nhap_chatgpt():
+    return chatgpt_web.login_cancel()
+
+
+@bo_dinh_tuyen.post("/api/translate/chatgpt/test")
+async def kiem_tra_chatgpt_meta():
+    """Kiểm tra kết nối (không viết thử): mở trang, xác nhận đã đăng nhập và thấy ô chat. Lỗi thì 502 kèm lý do."""
+    try:
+        return await run_in_threadpool(chatgpt_web.check)
+    except chatgpt_web.ChatGPTWebError as loi:
+        raise HTTPException(502, str(loi))
 
 
 # Tạo ảnh bìa tiếng Việt bằng trang web Gemini (cửa sổ trình duyệt đăng nhập sẵn, hồ sơ riêng với DeepSeek)

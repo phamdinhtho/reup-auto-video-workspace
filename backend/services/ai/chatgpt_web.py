@@ -90,7 +90,21 @@ def _update_config(**changes) -> None:
 
 
 def enabled() -> bool:
+    """Công tắc "Dùng làm dự phòng" của tab Nội dung (viết bài khi Claude hết lượt)."""
     return _read_config().get("enabled") is True
+
+
+def video_meta_enabled() -> bool:
+    """Công tắc "Dùng để viết tên và mô tả video" ở trang AI dịch (thay DeepSeek). Độc lập với `enabled()`: dùng chung phiên đăng nhập
+    nhưng người dùng có thể bật cái này mà không bật cái kia (và ngược lại)."""
+    return _read_config().get("video_meta") is True
+
+
+def set_video_meta(on: bool) -> dict:
+    if on and not da_dang_nhap():
+        raise HTTPException(409, "Chưa đăng nhập ChatGPT: hãy bấm Đăng nhập trước.")
+    _update_config(video_meta=bool(on))
+    return status()
 
 
 def da_dang_nhap() -> bool:
@@ -116,7 +130,8 @@ def status() -> dict:
     cfg = _read_config()
     with _login_lock:
         login = {"state": _login["state"], "message": _login["message"]}
-    return {"label": LABEL, "enabled": cfg.get("enabled") is True, "logged_in_at": str(cfg.get("logged_in_at") or ""),
+    return {"label": LABEL, "enabled": cfg.get("enabled") is True, "video_meta": cfg.get("video_meta") is True,
+            "logged_in_at": str(cfg.get("logged_in_at") or ""),
             "browser": trinh_duyet_bilibili.tim_trinh_duyet() is not None, "login": login, "last": dict(_last), "nghi_giay": con_nghi_giay()}
 
 
