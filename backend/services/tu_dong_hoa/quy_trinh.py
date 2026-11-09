@@ -184,9 +184,14 @@ def _ten_kenh(item: dict) -> str:
     return re.sub(r"\s+", " ", str(item.get("channel") or "")).strip() or "Không rõ kênh"
 
 
-def _matches(item: dict, sources: list, profiles: list | tuple = ()) -> bool:
+def _matches(item: dict, sources: list, profiles: list | tuple = (), wf_id: str | None = None) -> bool:
     """Nguồn là "Nền tảng" (cả nền tảng) hoặc "Nền tảng/Kênh", cùng cách gọi tên với bộ lọc ở tab Kho, hoặc video lấy về từ
-    một kênh đã lưu (profiles, do bước crawl của quy trình gắn vào mục Kho); cả hai rỗng = cả Kho."""
+    một kênh đã lưu (profiles, do bước crawl của quy trình gắn vào mục Kho); cả hai rỗng = cả Kho.
+    Video đã được GÁN TAY vào một quy trình (`workflow_id`, nút "Chuyển vào quy trình" ở Kho) chỉ thuộc quy trình đó, bất kể nguồn:
+    `wf_id` trùng thì khớp, khác hoặc không truyền thì không khớp (nên các quy trình khác không lấy nó, kể cả quy trình nguồn "cả Kho")."""
+    gan = item.get("workflow_id")
+    if gan:
+        return bool(wf_id) and gan == wf_id
     if not sources and not profiles:
         return True
     p = item.get("platform") or "Khác"
@@ -214,8 +219,8 @@ def _snapshot() -> list:
     return out
 
 
-def _eligible_items(sources: list, profiles: list = ()) -> list:
-    return [i for i, pub in _snapshot() if _eligible(pub["flow"]) and _matches(i, sources, profiles)]
+def _eligible_items(sources: list, profiles: list = (), wf_id: str | None = None) -> list:
+    return [i for i, pub in _snapshot() if _eligible(pub["flow"]) and _matches(i, sources, profiles, wf_id)]
 
 
 def _product_map() -> dict:
@@ -252,11 +257,11 @@ def _ke_hoach_lam_not(item: dict, products: list, opts: WorkflowOptions) -> str 
     return None
 
 
-def _can_lam_not(sources: list, profiles: list, opts: WorkflowOptions) -> list:
+def _can_lam_not(sources: list, profiles: list, opts: WorkflowOptions, wf_id: str | None = None) -> list:
     """Video đã dựng xong mà chưa có thành phẩm và còn lưu được từ tác vụ cũ (xem `_ke_hoach_lam_not`), cũ nhất trước."""
     pm = _product_map()
     return [i for i, pub in _snapshot()
-            if _xong_xu_ly(pub) and _matches(i, sources, profiles) and _ke_hoach_lam_not(i, pm.get(i["id"]) or [], opts)]
+            if _xong_xu_ly(pub) and _matches(i, sources, profiles, wf_id) and _ke_hoach_lam_not(i, pm.get(i["id"]) or [], opts)]
 
 
 # ---------------------------------------------------------------- chạy một video
@@ -1121,8 +1126,8 @@ def _run(wf: dict, run: dict) -> None:
         # Quy trình CHỈ lấy video có sẵn trong Kho (lấy video từ kênh là việc của tầng Lưu trữ). Video đã dựng xong mà chưa có thành phẩm được lưu
         # thành phẩm TRƯỚC (không dựng lại), rồi mới tới video mới; cả hai chung một giới hạn `limit` video mỗi lần.
         limit = int(wf.get("limit") or 5)
-        finishing = [] if run["cancel"] else _can_lam_not(sources, profiles, opts)[:limit]
-        todo = [] if run["cancel"] else _eligible_items(sources, profiles)[: max(0, limit - len(finishing))]
+        finishing = [] if run["cancel"] else _can_lam_not(sources, profiles, opts, wf["id"])[:limit]
+        todo = [] if run["cancel"] else _eligible_items(sources, profiles, wf["id"])[: max(0, limit - len(finishing))]
         run["items"] = [{"id": i["id"], "title": i.get("title") or "", "platform": i.get("platform") or "", "status": "queued",
                          "job_id": None, "percent": None, "stage": None, "error": None, "finishing": n < len(finishing)}
                         for n, i in enumerate(finishing + todo)]
@@ -1289,6 +1294,97 @@ def get_options(wf_id: str) -> dict | None:
     return found["options"] if found else None
 
 
+# ---------------------------------------------------------------- gán tay video vào quy trình
+_TRANG_THAI_FLOW = {"done": "đã xử lý xong", "error": "xử lý lỗi", "paused": "đang tạm dừng", "running": "đang xử lý"}
+
+
+def quy_trinh_cua_muc(item: dict) -> dict | None:
+    """Quy trình đang "có" video này, theo thứ tự: (1) đã gán tay (`assigned`), (2) đã/đang được một quy trình xử lý, dấu `flow` (`flow`; `id`/`name` là None
+    khi chạy tay ở tab Quy trình), (3) nằm trong nguồn của một quy trình nên nó sẽ tự lấy (`source`). Không thuộc quy trình nào thì None.
+    Mã quy trình gán tay mà quy trình đã bị xoá thì coi như chưa gán (xét tiếp theo nguồn)."""
+    with _lock:
+        wfs = _load()
+    by_id = {w["id"]: w for w in wfs}
+    gan = item.get("workflow_id")
+    if gan and gan in by_id:
+        return {"id": gan, "name": by_id[gan].get("name") or "", "reason": "assigned"}
+    flow = item.get("flow") if isinstance(item.get("flow"), dict) else {}
+    if flow.get("status"):
+        ten = flow.get("by") or None
+        w = next((x for x in wfs if ten and x.get("name") == ten), None)
+        return {"id": w["id"] if w else None, "name": ten, "reason": "flow", "status": flow["status"]}
+    thu = {k: v for k, v in item.items() if k != "workflow_id"}          # quy trình đã gán bị xoá: so nguồn như video chưa gán
+    for w in wfs:
+        if _matches(thu, w.get("sources") or [], _crawl_profiles(w), w["id"]):
+            return {"id": w["id"], "name": w.get("name") or "", "reason": "source"}
+    return None
+
+
+def _canh_bao_da_co_quy_trinh(cur: dict, dich: str) -> str:
+    ten = f"«{cur['name']}»" if cur.get("name") else None
+    if cur["reason"] == "assigned":
+        return f"Video này đã được gán vào quy trình {ten}. Chuyển sang «{dich}» thì {ten} sẽ không lấy video này nữa."
+    if cur["reason"] == "flow":
+        tt = _TRANG_THAI_FLOW.get(cur.get("status"), "đã qua quy trình")
+        nguoi = f"quy trình {ten}" if ten else "tab Quy trình (chạy tay)"
+        return (f"Video này {tt} bằng {nguoi}. Chuyển sang «{dich}» KHÔNG làm cho nó chạy lại: quy trình chỉ lấy video chưa xử lý hoặc xử lý lỗi. "
+                "Muốn xử lý lại thì dùng «Đặt lại» ở tab Quy trình trước.")
+    return f"Video này nằm trong nguồn của quy trình {ten} nên quy trình đó sẽ tự lấy nó. Chuyển sang «{dich}» thì {ten} sẽ không lấy video này nữa."
+
+
+def thong_tin_gan(item_id: str) -> dict:
+    """Cho hộp thoại "Chuyển vào quy trình": quy trình hiện có của video (hoặc None) và danh sách quy trình để chọn."""
+    lib.require_library()
+    item = lib.get_item(item_id)
+    if not item:
+        raise HTTPException(404, "Không tìm thấy video trong Kho")
+    with _lock:
+        wfs = _load()
+    return {"current": quy_trinh_cua_muc(item),
+            "workflows": [{"id": w["id"], "name": w.get("name") or "", "mode": (w.get("options") or {}).get("mode") or "dub",
+                           "sources": w.get("sources") or []} for w in wfs]}
+
+
+def gan_vao_quy_trinh(item_id: str, wf_id: str, force: bool = False) -> dict:
+    """Chuyển video vào quy trình `wf_id` (chỉ quy trình đó lấy nó từ đây, kể cả khi kênh của nó không nằm trong nguồn nào).
+    Video ĐÃ có quy trình (đã gán, đã xử lý hoặc khớp nguồn của quy trình khác) thì KHÔNG đổi mà trả `ok: False` kèm `conflict` và `message`
+    để giao diện cảnh báo; chỉ đổi khi `force`. Video đã thuộc đúng quy trình đích thì không làm gì (`changed: False`)."""
+    lib.require_library()
+    item = lib.get_item(item_id)
+    if not item:
+        raise HTTPException(404, "Không tìm thấy video trong Kho")
+    with _lock:
+        wf = _find(_load(), wf_id)
+    pub = lib.public_item(item)
+    if pub["product"] or item.get("platform") in (lib.PRODUCT_PLATFORM, "ClipNest"):
+        raise HTTPException(400, "Thành phẩm không chuyển vào quy trình được: quy trình chỉ xử lý video gốc.")
+    if pub["excluded"]:
+        raise HTTPException(400, "Video đã loại bỏ: khôi phục và lưu lại video trước khi chuyển vào quy trình.")
+    if pub["missing"]:
+        raise HTTPException(400, "File video không còn trong Kho, quy trình không xử lý được.")
+    if (item.get("flow") or {}).get("status") == "running":
+        raise HTTPException(409, "Video đang được xử lý, hãy chờ xong hoặc huỷ trước khi chuyển quy trình.")
+    ten = wf.get("name") or ""
+    dich = {"id": wf["id"], "name": ten}
+    cur = quy_trinh_cua_muc(item)
+    if cur and cur["id"] == wf["id"]:                                    # đã thuộc quy trình đích: không cần ghi gì
+        return {"ok": True, "changed": False, "workflow": dich, "current": cur,
+                "message": f"Video này đã thuộc quy trình «{ten}» rồi."}
+    if cur and not force:
+        return {"ok": False, "workflow": dich, "conflict": cur, "message": _canh_bao_da_co_quy_trinh(cur, ten)}
+    lib.set_workflow(item_id, wf["id"])
+    return {"ok": True, "changed": True, "workflow": dich, "replaced": cur}
+
+
+def bo_gan_quy_trinh(item_id: str) -> dict:
+    """Gỡ gán tay: video trở lại được chọn theo nguồn của các quy trình như trước."""
+    lib.require_library()
+    if not lib.get_item(item_id):
+        raise HTTPException(404, "Không tìm thấy video trong Kho")
+    lib.set_workflow(item_id, None)
+    return {"ok": True}
+
+
 def cancel_run(wf_id: str) -> bool:
     with _lock:
         if _active == wf_id and wf_id in _runs:
@@ -1317,7 +1413,7 @@ def _public(w: dict, snap: list) -> dict:
     sources = w.get("sources") or []
     limit = int(w.get("limit") or 5)
     profiles = _crawl_profiles(w)
-    matched = [(i, pub) for i, pub in snap if _matches(i, sources, profiles)]
+    matched = [(i, pub) for i, pub in snap if _matches(i, sources, profiles, w["id"])]
     states = [(pub["flow"] or {}).get("status") for _, pub in matched]
     eligible = [(i, pub) for i, pub in matched if _eligible(pub["flow"])]
     pm = _product_map()
@@ -1446,6 +1542,7 @@ def delete(wf_id: str) -> dict:
         _find(wfs, wf_id)
         _save([w for w in wfs if w.get("id") != wf_id])
         _runs.pop(wf_id, None)
+    lib.bo_gan_quy_trinh(wf_id)                 # video đã gán tay vào quy trình này trở lại chọn theo nguồn, không bị bỏ rơi
     return get_overview()
 
 

@@ -5,12 +5,12 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 
 from backend.cau_hinh import THU_MUC_GOC
 from backend.mo_hinh import (
     LibraryBatch, LibraryCheck, LibraryCleanup, LibraryCleanupCompleted, LibraryExclude, LibraryCrawl, LibraryEstimate, LibraryJoin, LibraryMeta, LibraryNewCover, LibraryOcr, LibraryProcess,
-    LibraryParams, LibrarySave, LibrarySplit, LibrarySrcLang, LibraryTranscript, WorkflowOptions,
+    LibraryParams, LibrarySave, LibrarySplit, LibrarySrcLang, LibraryTranscript, LibraryWorkflow, WorkflowOptions,
 )
 from backend.services.kho_video import don_kho
 from backend.services.he_thong import uoc_tinh
@@ -452,6 +452,28 @@ async def api_library_flow_reset(item_id: str):
     lib.set_flow(item_id, None)
     lib.clear_cues(item_id)                      # làm lại từ đầu: nhận dạng giọng nói lại, không dùng lời gốc đã lưu
     return {"ok": True}
+
+
+@router.get("/api/library/{item_id}/workflow")
+async def api_library_workflow_info(item_id: str):
+    """Quy trình hiện có của video (gán tay, đã xử lý hoặc khớp nguồn; None nếu chưa thuộc quy trình nào) và danh sách quy trình để chuyển vào."""
+    return await run_in_threadpool(quy_trinh.thong_tin_gan, item_id)
+
+
+@router.post("/api/library/{item_id}/workflow")
+async def api_library_workflow_assign(item_id: str, req: LibraryWorkflow):
+    """Chuyển video vào một quy trình theo lịch (dùng cho video tải lẻ mà nguồn của quy trình không lấy được). Video đã có quy trình thì trả 409
+    kèm `conflict` và `message` để cảnh báo, chỉ chuyển khi gửi `force: true`."""
+    kq = await run_in_threadpool(quy_trinh.gan_vao_quy_trinh, item_id, req.workflow_id, req.force)
+    if not kq["ok"]:
+        return JSONResponse(status_code=409, content={"detail": kq["message"], "conflict": kq["conflict"], "workflow": kq["workflow"]})
+    return kq
+
+
+@router.delete("/api/library/{item_id}/workflow")
+async def api_library_workflow_unassign(item_id: str):
+    """Gỡ gán tay: video trở lại được chọn theo nguồn của các quy trình."""
+    return await run_in_threadpool(quy_trinh.bo_gan_quy_trinh, item_id)
 
 
 @router.post("/api/library/{item_id}/complete")

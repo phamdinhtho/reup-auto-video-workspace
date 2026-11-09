@@ -1098,6 +1098,47 @@ def set_flow(item_id: str, status: str | None, job_id: str | None = None, langs:
     return True
 
 
+def set_workflow(item_id: str, workflow_id: str | None) -> bool:
+    """Gán tay video vào MỘT quy trình theo lịch (`workflow_id`), hoặc gỡ gán (None). Video đã gán chỉ do đúng quy trình đó chọn,
+    bất kể nguồn của nó (dùng cho video tải lẻ ở kênh không nằm trong nguồn nào) và các quy trình khác không lấy nó nữa.
+    Chỉ ghi mã quy trình (không ghi tên) để đổi tên quy trình không làm lệch. Không tìm thấy mục thì trả False."""
+    if not LIBRARY_ENABLED:
+        return False
+    with _index_lock:
+        items = _load_index()
+        item = next((i for i in items if i.get("id") == item_id), None)
+        if not item:
+            return False
+        if workflow_id:
+            if item.get("workflow_id") == workflow_id:
+                return True
+            item["workflow_id"] = str(workflow_id)[:64]
+            item["workflow_at"] = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime())
+        elif "workflow_id" in item:
+            item.pop("workflow_id", None)
+            item.pop("workflow_at", None)
+        else:
+            return True
+        _save_index(items)
+    return True
+
+
+def bo_gan_quy_trinh(workflow_id: str) -> int:
+    """Gỡ gán của mọi video đang gán vào quy trình `workflow_id` (gọi khi xoá quy trình để video không bị bỏ rơi, không quy trình nào lấy).
+    Một lần ghi cho cả lô; trả số video đã gỡ."""
+    if not LIBRARY_ENABLED or not workflow_id:
+        return 0
+    with _index_lock:
+        items = _load_index()
+        hit = [i for i in items if i.get("workflow_id") == workflow_id]
+        for i in hit:
+            i.pop("workflow_id", None)
+            i.pop("workflow_at", None)
+        if hit:
+            _save_index(items)
+    return len(hit)
+
+
 def set_flow_titles(rows: list) -> int:
     """Bù tên tiếng Việt cho các mục đã xử lý: rows = [(mã mục, mã tác vụ, tên)]. Chỉ ghi khi dấu của mục thuộc đúng tác vụ đó và
     chưa có tên; một lần ghi cho cả lô. Trả số mục đã cập nhật."""
@@ -1332,6 +1373,7 @@ def public_item(item: dict) -> dict:
         "publish": _public_publish(item),
         "has_srt": bool(_srt_path(item)),
         "profile_id": item.get("profile_id"),
+        "workflow_id": item.get("workflow_id") or None,   # đã gán tay vào một quy trình theo lịch (chỉ quy trình đó lấy video này)
         "product": (item.get("product") or {}).get("workflow") or None,   # thành phẩm của một quy trình theo lịch (tên quy trình)
         "source_id": (item.get("product") or {}).get("source_id") or None,   # mã video gốc của thành phẩm (để xem so sánh)
         "completed": bool(item.get("completed")),   # đã đánh dấu hoàn thành: bỏ qua gửi Studio, ẩn ở Quy trình

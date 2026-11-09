@@ -80,6 +80,11 @@ class LibraryExclude(BaseModel):
     item_ids: list[str] = Field(min_length=1, max_length=500)       # mã video GỐC cần loại bỏ (hoặc khôi phục)
 
 
+class LibraryWorkflow(BaseModel):
+    workflow_id: str = Field(min_length=1, max_length=64)           # quy trình theo lịch sẽ nhận video
+    force: bool = False                                             # video đã có quy trình: false thì máy chủ chỉ cảnh báo (409), true mới chuyển
+
+
 class LibraryCleanupCompleted(BaseModel):
     item_ids: list[str] = Field(min_length=1, max_length=500)       # mã video GỐC đã Hoàn thành
 

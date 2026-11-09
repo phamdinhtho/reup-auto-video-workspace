@@ -321,6 +321,9 @@ function buildCard(i) {
     }
   }
   if (i.has_thumb) addItem("ui-wand", i.has_thumb_vi ? "Ảnh bìa Việt ✓" : "Ảnh bìa Việt", "Xem, tạo ảnh bìa mới (khung hình khác + tên) hoặc thay chữ Trung trên ảnh bìa bằng tiếng Việt", () => openThumbVi(i));   // thumbvi.js
+  if (canAssignWorkflow(i)) {   // quy-trinh.js: video tải lẻ mà nguồn của quy trình không lấy được thì chuyển tay vào một quy trình
+    addItem("ui-list", i.workflow_id ? "Đổi quy trình" : "Chuyển vào quy trình", "Chọn quy trình sẽ xử lý video này. Video đã có quy trình thì được cảnh báo trước khi chuyển.", () => assignWorkflow(i));
+  }
   if (canExclude(i)) {
     addItem("ui-archive", "Loại bỏ", "Không xử lý video này: xoá file nặng, giữ link để lịch và quét kênh không lưu lại. Khôi phục được ở tab Loại bỏ.", () => excludeItems([i.id]), true);
   }
