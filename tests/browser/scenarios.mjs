@@ -138,6 +138,29 @@ const flow = {
         p = confirmDialog('x', { ok: 'Có' }); out.focusSafe = document.activeElement.textContent; dlg().querySelector('.btn.secondary').click(); out.cancel = await p;
         p = confirmDialog('x'); dlg().dispatchEvent(new MouseEvent('click', { bubbles: true })); out.outside = await p; out.left = document.querySelectorAll('dialog.confirm-dlg').length;
         return out;`)],
+    // Vùng che cố định của "Chỉnh sửa tự động" (pages/flow/post.js): tick, thêm / chỉnh / bỏ vùng, trần 6, payload của wfPostOptions(); trả form về như cũ
+    ["auto-edit-regions", run(`const out = {}; const q = $; const rows = () => document.querySelectorAll('#wf-edit-reg-list .wf-reg-row').length;
+        const fire = (el) => el.dispatchEvent(new Event('change', { bubbles: true }));
+        out.start = { regTickable: !!q('wf-edit-reg'), editOff: wfPostOptions().auto_edit === undefined, regSubHidden: q('wf-edit-reg-sub').hidden };
+        q('wf-edit').click();
+        out.regOffPayload = wfPostOptions().auto_edit.regions;
+        q('wf-edit-reg').click();
+        out.ticked = { subHidden: q('wf-edit-reg-sub').hidden, rows: rows(), summary: q('wf-acc-post-s').textContent, payload: wfPostOptions().auto_edit.regions };
+        const inp = document.querySelectorAll('#wf-edit-reg-list .wf-reg-row input');
+        inp[0].value = '95'; fire(inp[0]); inp[2].value = '50'; fire(inp[2]);
+        out.clamped = { payload: wfPostOptions().auto_edit.regions[0], shown: [...inp].map((i) => i.value) };
+        const mode = document.querySelector('#wf-edit-reg-list .wf-reg-row select'); mode.value = 'box'; fire(mode);
+        out.mode = wfPostOptions().auto_edit.regions[0].mode;
+        for (let i = 0; i < 8; i++) q('wf-edit-reg-add').click();
+        out.max = { rows: rows(), addDisabled: q('wf-edit-reg-add').disabled, payload: wfPostOptions().auto_edit.regions.length, summary: q('wf-acc-post-s').textContent };
+        while (document.querySelector('#wf-edit-reg-list .wf-reg-row button')) document.querySelector('#wf-edit-reg-list .wf-reg-row button').click();
+        out.empty = { rows: rows(), addDisabled: q('wf-edit-reg-add').disabled, payload: wfPostOptions().auto_edit.regions };
+        q('wf-edit-reg-add').click(); q('wf-edit-reg').click();
+        out.unticked = { subHidden: q('wf-edit-reg-sub').hidden, payload: wfPostOptions().auto_edit.regions, kept: wfRegions.length };
+        q('wf-render').click(); out.noRender = { opts: wfPostOptions(), editDisabled: q('wf-edit').disabled }; q('wf-render').click();
+        wfRegions.splice(0); wfRegionsPaint(); q('wf-edit').click(); await wait(30);
+        out.restored = { edit: q('wf-edit').checked, reg: q('wf-edit-reg').checked, summary: q('wf-acc-post-s').textContent };
+        return out;`)],
     ["search", run(`const q = $('wfq-q'); q.value = 'phở'; q.dispatchEvent(new Event('input', { bubbles: true })); await wait(30);
         const a = document.querySelectorAll('#wfq-list .wfq-row').length; q.value = 'zzzz-khong-co'; q.dispatchEvent(new Event('input', { bubbles: true })); await wait(30);
         const b = document.querySelectorAll('#wfq-list .wfq-row').length; const hint = !!document.querySelector('#wfq-list .hint');

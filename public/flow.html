@@ -281,7 +281,13 @@
                       <div class="wf-head"><label class="flabel" for="wf-edit-trim-start">Cắt đầu / cuối (giây)</label>
                         <span class="wf-quick"><input id="wf-edit-trim-start" class="text-input" type="number" min="0" max="600" step="0.5" value="0" aria-label="Cắt bỏ ở đầu (giây)" autocomplete="off"> <input id="wf-edit-trim-end" class="text-input" type="number" min="0" max="600" step="0.5" value="0" aria-label="Cắt bỏ ở cuối (giây)" autocomplete="off"></span>
                       </div>
-                      <div class="hint" data-tip>Logo, chữ watermark và vùng che cố định cấu hình ở trang Quy trình (quy trình theo lịch); ở đây chỉ chỉnh khung hình và điểm cắt.</div>
+                      <label class="check"><input id="wf-edit-reg" type="checkbox" autocomplete="off"> Che hoặc xoá logo, chữ ở vùng cố định</label>
+                      <div id="wf-edit-reg-sub" class="wf-sub" hidden>
+                        <div id="wf-edit-reg-list" class="wf-reg-list"></div>
+                        <div><button id="wf-edit-reg-add" type="button" class="btn secondary small">＋ Thêm vùng che</button></div>
+                        <div class="hint" data-tip>Mỗi vùng là một khung chữ nhật, tính theo % khung hình của video gốc (trước khi đổi khung hình), che suốt video. Mở video trong Kho để xem logo nằm ở góc nào. "Xoá logo" nội suy pixel từ viền quanh vùng nên hợp với logo nhỏ trên nền đơn giản; "Làm mờ" và "Hộp đen" che kín hơn nhưng để lại vết. Tối đa 6 vùng.</div>
+                      </div>
+                      <div class="hint" data-tip>Logo và chữ watermark cấu hình ở trang Quy trình (quy trình theo lịch); ở đây chỉnh khung hình, điểm cắt và vùng che.</div>
                     </div>
                   </div>
                   </details>

@@ -1972,6 +1972,31 @@ body[data-page="flow"] .card {
   gap: 14px;
 }
 
+/* Vùng che cố định của "Chỉnh sửa tự động" ở tab Quy trình 1 (pages/flow/post.js): mỗi vùng một dòng, xuống dòng khi hẹp */
+.wf-reg-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.wf-reg-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.wf-reg-row .wf-reg-f {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.wf-reg-row .wf-reg-f input {
+  width: 4.5em;
+}
+
 .wf-out .check {
   margin-top: 0;
 }
