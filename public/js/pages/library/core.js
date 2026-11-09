@@ -52,7 +52,7 @@ async function loadLibrary() {
   for (const id of [...lib.selected]) if (!ids.has(id)) lib.selected.delete(id);   // mục đã xoá/mất file thì bỏ chọn
   const dangLive = await kdSync();   // việc đăng bằng trình duyệt (dang-bai.js): chỉ hỏi server khi có thành phẩm đăng chưa đủ
   // Chỉ dựng lại danh sách khi nội dung đổi (đang lưu thì thăm dò liên tục, tránh nhấp nháy)
-  const sig = lib.items.map((i) => i.id + (i.missing ? "!" : "") + (i.has_thumb_vi ? "v" : "") + (i.edited ? "e" + (i.edited.count || 1) : "") + flowState(i) + (i.src_lang || "") + (i.src_lang_by || "") + (i.hard_subs ? "h" + (i.hard_sub_lang || "") + i.hard_sub_pos : "") + (i.gender || "") + (i.genre || "") + (i.completed ? "C" : "") + (i.workflow_id ? "w" + i.workflow_id : "") + kdSig(i)).join(",");
+  const sig = lib.items.map((i) => i.id + (i.missing ? "!" : "") + (i.has_thumb_vi ? "v" : "") + (i.edited ? "e" + (i.edited.count || 1) : "") + flowState(i) + (i.src_lang || "") + (i.src_lang_by || "") + (i.hard_subs ? "h" + (i.hard_sub_lang || "") + i.hard_sub_pos : "") + (i.gender || "") + (i.genre || "") + (i.completed ? "C" : "") + (i.workflow_id ? "w" + i.workflow_id : "") + (i.track_regions ? "t" + i.track_regions : "") + kdSig(i)).join(",");
   renderStats();
   if (sig !== lib.sig) {
     lib.sig = sig;

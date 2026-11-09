@@ -1123,6 +1123,30 @@ def set_workflow(item_id: str, workflow_id: str | None) -> bool:
     return True
 
 
+TRACK_REGIONS_MAX = 6
+
+
+def set_track_regions(item_id: str, regions: list | None) -> bool:
+    """Lưu các vùng che theo vật thể (đã theo dõi ở tab Chỉnh sửa) làm param RIÊNG của video: `regions` là danh sách dict của `EditRegion` có `track`, tối đa
+    `TRACK_REGIONS_MAX`; None hoặc rỗng = xoá. Chỉnh sửa tự động của quy trình (cả chạy tay lẫn theo lịch) ghép chúng vào vùng che của quy trình khi video này được
+    chạy (`quy_trinh.effective_options`), nên đổi chúng thì chữ ký công đoạn "Chỉnh sửa tự động" của video đổi theo. Không tìm thấy mục thì trả False."""
+    if not LIBRARY_ENABLED:
+        return False
+    with _index_lock:
+        items = _load_index()
+        item = next((i for i in items if i.get("id") == item_id), None)
+        if not item:
+            return False
+        if regions:
+            item["track_regions"] = list(regions)[:TRACK_REGIONS_MAX]
+        elif "track_regions" in item:
+            item.pop("track_regions", None)
+        else:
+            return True
+        _save_index(items)
+    return True
+
+
 def bo_gan_quy_trinh(workflow_id: str) -> int:
     """Gỡ gán của mọi video đang gán vào quy trình `workflow_id` (gọi khi xoá quy trình để video không bị bỏ rơi, không quy trình nào lấy).
     Một lần ghi cho cả lô; trả số video đã gỡ."""
@@ -1374,6 +1398,7 @@ def public_item(item: dict) -> dict:
         "has_srt": bool(_srt_path(item)),
         "profile_id": item.get("profile_id"),
         "workflow_id": item.get("workflow_id") or None,   # đã gán tay vào một quy trình theo lịch (chỉ quy trình đó lấy video này)
+        "track_regions": len(item.get("track_regions") or []),   # số vùng che theo vật thể đã lưu cho video (nội dung lấy bằng GET /api/library/{id}/track-regions)
         "product": (item.get("product") or {}).get("workflow") or None,   # thành phẩm của một quy trình theo lịch (tên quy trình)
         "source_id": (item.get("product") or {}).get("source_id") or None,   # mã video gốc của thành phẩm (để xem so sánh)
         "completed": bool(item.get("completed")),   # đã đánh dấu hoàn thành: bỏ qua gửi Studio, ẩn ở Quy trình

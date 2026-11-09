@@ -17,7 +17,7 @@ import zipfile
 
 from backend.mo_hinh import DubJob, EditJob, EditLogo, EditRegion, EditSource, SubStyle
 from backend.services.phu_de import che_phu_de, dot_phu_de
-from backend.services.dung_video.bien_tap import FRAME_SIZES, _build_ffmpeg, _region_filter
+from backend.services.dung_video.bien_tap import FRAME_SIZES, _build_ffmpeg, _region_filter, chuan_bi_vung_dong
 from backend.services.kho_video import kho
 from backend.services.giong_noi import giong_vieneu
 from fastapi import HTTPException
@@ -1162,7 +1162,22 @@ def _auto_edit(job: dict, job_dir: Path, cfg, video: Path, base: str, files: dic
                       format=fmt, fit=cfg.fit)
         if not (start or end or logo or cfg.watermark or cfg.regions or fmt != "original"):
             return None
-        cmd = _build_ffmpeg(job_dir, req, (str(video), "mp4", info), None, length, info.get("width"), info.get("height"))
+        nguon = (str(video), "mp4", info)
+        # Vùng che theo vật thể / tái tạo (kể cả vùng riêng của video ghép vào ở quy_trinh.effective_options) đi bước OpenCV riêng trước ffmpeg chính
+        req, pre, buoc_truoc = chuan_bi_vung_dong(req, nguon, None, job_dir, length)
+        if buoc_truoc is not None:
+            job["stage"] = "Đang che vùng theo vật thể..."
+            try:
+                buoc_truoc(job, lambda p: None, lambda tt: job.__setitem__("proc", tt))
+            except RuntimeError as e:
+                if job.get("cancel"):
+                    raise
+                return f"Chỉnh sửa tự động lỗi: {str(e)[:160]}"           # lỗi thật của bước che: giữ bản vừa dựng, không làm hỏng cả tác vụ
+            finally:
+                job.pop("proc", None)
+            _kiem_tra_huy(job)
+        them = (pre,) if pre is not None else ()                      # đường không có vùng di động giữ nguyên cách gọi cũ
+        cmd = _build_ffmpeg(job_dir, req, nguon, None, length, info.get("width"), info.get("height"), *them)
         proc = _chay_tien_trinh(job, cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", cwd=job_dir)
         err = proc.communicate()[1]
         job.pop("proc", None)

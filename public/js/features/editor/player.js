@@ -21,6 +21,8 @@ const ed = {
   logo: null,            // { id, fx, fy }
   regions: [],           // vùng che chữ gốc: { x, y, w, h, mode, start, end, track? }, toạ độ 0..1 trên khung hình, thời gian theo video nguồn; track = [[giây, x, y, w, h]] khi bám theo vật thể
   trackJob: null,        // việc theo dõi vật thể đang chạy: { id, region } (regions.js)
+  savedTrack: 0,         // số vùng theo vật thể đã lưu cho video Kho đang mở (param riêng của video, regions.js)
+  savingTrack: false,
   altAudio: "",          // mã nguồn tiếng lồng đang chọn
   mute: false,           // tắt tiếng: áp dụng cho cả xem trước và file xuất
   busy: false,
@@ -74,6 +76,11 @@ function resetMedia() {
   }
   if (ed.objUrl) { URL.revokeObjectURL(ed.objUrl); ed.objUrl = null; }
   ed.libItem = null;                       // nguồn từ Kho (library.js); nguồn khác thì không còn dấu "đã chỉnh sửa" của nó
+  ed.savedTrack = 0;
+  if (ed.regions.some((r) => r.track)) {   // vùng theo vật thể chỉ đúng với video đã theo dõi: đổi nguồn thì bỏ, khỏi lỡ lưu hay xuất nhầm sang video khác
+    ed.regions = ed.regions.filter((r) => !r.track);
+    if (typeof renderRegions === "function") renderRegions();
+  }
   $("ed-edited").hidden = true;
   syncMute();
   $("pv-wrap").classList.remove("has-media");

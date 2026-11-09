@@ -404,7 +404,10 @@ function waEditAutoEdit(ctx) {
   fmtSel.addEventListener("change", syncFit);
   syncFit();
 
-  const editSub = waGate(autoOn, waField("Khung hình xuất", fmtSel, true), fitField, trimOn.el, trimSub, logoOn.el, logoSub, wmOn.el, wmSub, regOn.el, regSub);
+  const regNote = document.createElement("div");
+  regNote.className = "hint";
+  regNote.textContent = "Video nào đã lưu vùng che theo vật thể (tab Chỉnh sửa, nút \"Lưu vùng theo vật thể cho video này\") thì các vùng đó được che thêm khi quy trình chạy video ấy, tối đa 6 vùng cả hai loại.";
+  const editSub = waGate(autoOn, waField("Khung hình xuất", fmtSel, true), fitField, trimOn.el, trimSub, logoOn.el, logoSub, wmOn.el, wmSub, regOn.el, regSub, regNote);
   const editNote = document.createElement("div");
   editNote.className = "hint";
   const syncEdit = () => {

@@ -181,6 +181,28 @@ def vung_dong(regions) -> list:
     return [r for r in regions if r.track or r.mode == "inpaint"]
 
 
+def chuan_bi_vung_dong(req: EditJob, v, a, job_dir: Path, length: float | None):
+    """Tách các vùng che theo vật thể / tái tạo (`vung_dong`) khỏi yêu cầu để chúng đi bước `che_vung_dong` riêng trước ffmpeg chính.
+    Trả (yêu cầu chỉ còn vùng làm bằng bộ lọc ffmpeg, đường dẫn file trung gian `pre` hoặc None, `buoc_truoc(job, tien_do, dang_ky)` hoặc None).
+    Không có vùng nào thuộc loại đó (hoặc không xuất mp4) thì trả (req, None, None) và mọi thứ chạy như cũ. Dùng chung cho tab Chỉnh sửa và chỉnh sửa tự động của quy trình."""
+    dong = vung_dong(req.regions) if req.output == "mp4" and v else []
+    if not dong:
+        return req, None, None
+    from backend.services.dung_video import che_vung_dong          # nhập muộn: kéo theo opencv/numpy chỉ khi thật sự có vùng loại này
+
+    pre = job_dir / "pre.mp4"
+    req_chinh = req.model_copy(update={"regions": [r for r in req.regions if not any(r is d for d in dong)]})
+    tieng = None
+    if not req.mute and (a is None or a[0] == v[0]):                    # tiếng cùng nguồn với hình thì mang theo vào file trung gian
+        tieng = "copy" if (v[2] or {}).get("acodec") in ("aac", "mp3") else "aac"
+    nguon_v, bat_dau, tong = v[0], req.start, req.duration
+
+    def buoc_truoc(job, tien_do, dang_ky):
+        che_vung_dong.ap_dung(nguon_v, pre, dong, bat_dau, length, tong, tieng, tien_do, lambda: bool(job.get("cancel")), dang_ky, job_dir / "pre.log")
+
+    return req_chinh, pre, buoc_truoc
+
+
 def _build_ffmpeg(job_dir: Path, req: EditJob, v, a, length: float | None, width: int | None, height: int | None = None, pre: Path | None = None) -> list:
     """`pre`: file trung gian do `che_vung_dong.ap_dung` dựng từ đoạn đã cắt của video nguồn (đã che xong các vùng di động / tái tạo). Có thì nó thay video nguồn
     (và tiếng, nếu tiếng cùng nguồn với hình), không cắt `-ss` lần nữa vì đã cắt sẵn; `req.regions` truyền vào chỉ còn các vùng làm bằng bộ lọc ffmpeg."""

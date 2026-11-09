@@ -264,6 +264,19 @@ const edit = {
         ed.t = 5; updateOverlay(); out.overlayOut = el.classList.contains('off');
         ed.regions = saved; renderRegions(); ed.t = 0; updateOverlay();
         return out;`)],
+    // Lưu vùng theo vật thể cho video Kho (regions.js: edSyncSaveRow, edRegionKey): hàng nút chỉ hiện với nguồn Kho, nút lưu cần ít nhất một vùng đã theo dõi, nút xoá chỉ hiện khi đã có bản lưu. Trả trạng thái về như cũ.
+    ["region-save-row", run(`const out = {}; const keep = { source: ed.source, libItem: ed.libItem, regions: ed.regions, savedTrack: ed.savedTrack };
+        const k = [[1, 0.1, 0.2, 0.2, 0.2], [3, 0.5, 0.6, 0.2, 0.2]];
+        const row = () => ({ hidden: $('e-reg-saverow').hidden, saveDisabled: $('e-reg-save').disabled, unsaveHidden: $('e-reg-unsave').hidden, info: $('e-reg-saved').textContent.length > 0 });
+        ed.source = 'upload'; ed.libItem = null; ed.regions = []; ed.savedTrack = 0; renderRegions(); out.upload = row();
+        ed.source = 'library'; ed.libItem = { id: 'x' }; renderRegions(); out.libraryNoRegion = row();
+        ed.regions = [{ x: 0.1, y: 0.2, w: 0.2, h: 0.2, mode: 'blur', start: 1, end: 3, track: k }, { x: 0.3, y: 0.3, w: 0.2, h: 0.2, mode: 'box', start: 0, end: null }];
+        renderRegions(); out.libraryTracked = row();
+        ed.savedTrack = 2; renderRegions(); out.saved = row();
+        out.key = [edRegionKey(ed.regions[0]) === edRegionKey({ ...ed.regions[0], x: 0.9 }), edRegionKey(ed.regions[0]) === edRegionKey({ ...ed.regions[0], mode: 'box' })];
+        out.tracked = edTracked().length;
+        Object.assign(ed, keep); renderRegions(); out.restored = row();
+        return out;`)],
     ["watermark", run(`const t = $('e-wm-text'); t.value = 'ClipNest'; t.dispatchEvent(new Event('input', { bubbles: true })); await wait(30);
         const s = $('e-wm-size'); s.value = '30'; s.dispatchEvent(new Event('input', { bubbles: true })); await wait(30);
         return { label: $('e-wm-size-l') && $('e-wm-size-l').textContent };`)],

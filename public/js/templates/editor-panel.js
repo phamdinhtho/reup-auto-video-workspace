@@ -92,6 +92,11 @@
             <button id="e-reg-obj" class="btn secondary small" type="button" title="Khoanh một vật thể bất kỳ rồi để máy bám theo và che theo nó"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-plus"/></svg>Vật thể (theo dõi)</button>
           </div>
           <div id="e-reg-list"></div>
+          <div id="e-reg-saverow" class="e-reg-add" hidden>
+            <button id="e-reg-save" class="btn secondary small" type="button" title="Lưu các vùng đã theo dõi vật thể làm thông số riêng của video này trong Kho: chỉnh sửa tự động của quy trình (chạy tay hay theo lịch) sẽ che chúng khi chạy đúng video này">Lưu vùng theo vật thể cho video này</button>
+            <button id="e-reg-unsave" class="btn secondary small" type="button" hidden title="Xoá các vùng theo vật thể đã lưu cho video này">Xoá vùng đã lưu</button>
+          </div>
+          <div id="e-reg-saved" class="hint"></div>
           <div id="e-reg-note" class="hint"></div>
         </details>
 

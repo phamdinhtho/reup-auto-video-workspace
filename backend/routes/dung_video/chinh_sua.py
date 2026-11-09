@@ -15,8 +15,8 @@ from fastapi.responses import FileResponse, Response
 from backend.mo_hinh import ComposeJob, DetectRegions, EditJob, TrackObject, WatermarkText
 from backend.services.phu_de.nhan_dien_vung import tim_vung_logo_phu_de
 from backend.services.giong_noi.long_tieng import srt_locale
-from backend.services.dung_video import che_vung_dong, theo_vat_the
-from backend.services.dung_video.bien_tap import EDIT_IMAGE_EXTS, EDIT_UPLOAD_EXTS, EDIT_UPLOAD_MAX, _build_compose, _build_ffmpeg, _run_edit_job, edit_params, vung_dong
+from backend.services.dung_video import theo_vat_the
+from backend.services.dung_video.bien_tap import EDIT_IMAGE_EXTS, EDIT_UPLOAD_EXTS, EDIT_UPLOAD_MAX, _build_compose, _build_ffmpeg, _run_edit_job, chuan_bi_vung_dong, edit_params, vung_dong
 from backend.services.phu_de import dot_phu_de
 from backend.services.kho_video import ban_xem_h264 as ban_xem, kho as lib
 from backend.services.he_thong.co_so_tac_vu import CO_BIEN_TAP, THU_MUC_BIEN_TAP, _don_dep_tac_vu, _cac_tac_vu, _khoa_bien_tap, _cac_tep_tai_len, _co_the_dot_phu_de, _lay_bo_loc_ffmpeg, _do_file, _yeu_cau_bien_tap, _giai_nguon, _dang_ky_tep_ket_qua, _ghi_srt
@@ -192,25 +192,13 @@ async def api_edit_create(req: EditJob):
                 vinfo = {}
         width, height = vinfo.get("width"), vinfo.get("height")
     # Vùng che theo vật thể hoặc tái tạo (inpaint) không làm bằng bộ lọc ffmpeg được: một bước riêng dựng file trung gian TRƯỚC, ffmpeg chính lấy nó làm nguồn
-    dong = vung_dong(req.regions) if req.output == "mp4" and v else []
-    if dong and (v[2] is not None and not v[2].get("has_video")):
+    if req.output == "mp4" and v and vung_dong(req.regions) and (v[2] is not None and not v[2].get("has_video")):
         raise HTTPException(400, "Nguồn không có hình để che vùng")
     _don_dep_tac_vu()
     jid = tao_ma_moi()
     job_dir = THU_MUC_BIEN_TAP / "jobs" / jid
     job_dir.mkdir(parents=True, exist_ok=True)
-    pre = buoc_truoc = None
-    req_chinh = req
-    if dong:
-        pre = job_dir / "pre.mp4"
-        req_chinh = req.model_copy(update={"regions": [r for r in req.regions if not any(r is d for d in dong)]})
-        tieng = None
-        if not req.mute and (a is None or a[0] == v[0]):                    # tiếng cùng nguồn với hình thì mang theo vào file trung gian
-            tieng = "copy" if (v[2] or {}).get("acodec") in ("aac", "mp3") else "aac"
-        nguon_v, bat_dau, tong = v[0], req.start, req.duration
-
-        def buoc_truoc(job, tien_do, dang_ky):
-            che_vung_dong.ap_dung(nguon_v, pre, dong, bat_dau, length, tong, tieng, tien_do, lambda: bool(job.get("cancel")), dang_ky, job_dir / "pre.log")
+    req_chinh, pre, buoc_truoc = chuan_bi_vung_dong(req, v, a, job_dir, length)     # vùng theo vật thể / inpaint: bước riêng dựng file trung gian TRƯỚC ffmpeg chính
     try:
         cmd = await run_in_threadpool(_build_ffmpeg, job_dir, req_chinh, v, a, length, width, height, pre)   # vẽ phụ đề có thể mất vài giây
     except HTTPException:

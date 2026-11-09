@@ -24,7 +24,7 @@ import time
 from fastapi import HTTPException
 
 from backend.cau_hinh import THU_MUC_DU_LIEU
-from backend.mo_hinh import DubJob, EditSource, WorkflowOptions
+from backend.mo_hinh import DubJob, EditRegion, EditSource, WorkflowOptions
 from backend.services.kho_video import kho as lib
 from backend.services.kho_video import crawl_kenh
 from backend.services.giong_noi import long_tieng, nhan_dien_gioi_tinh
@@ -550,6 +550,15 @@ def effective_options(item: dict, opts: WorkflowOptions) -> WorkflowOptions:
     if item.get("hard_subs"):
         patch["hard_subs"] = True
         patch["hard_sub_lang"] = opts.hard_sub_lang or item.get("hard_sub_lang")
+    if item.get("track_regions") and opts.auto_edit:
+        # Vùng che theo vật thể đã lưu riêng cho video (tab Chỉnh sửa) ghép vào vùng che của chỉnh sửa tự động; chỉ khi quy trình BẬT chỉnh sửa tự động (không tự bật).
+        # Vùng riêng của video đứng trước (quan trọng hơn), tổng tối đa AutoEdit.regions = 6. Vì đi qua đây nên chữ ký công đoạn và khoá bản chỉnh sửa đã lưu đổi theo.
+        try:
+            rieng = [EditRegion(**r) for r in item["track_regions"]]
+        except Exception:                                        # dữ liệu cũ sai dạng: bỏ qua, không làm hỏng việc chạy
+            rieng = []
+        if rieng:
+            patch["auto_edit"] = opts.auto_edit.model_copy(update={"regions": (rieng + list(opts.auto_edit.regions))[:6]})
     return opts.model_copy(update=patch) if patch else opts
 
 
@@ -833,7 +842,8 @@ def _process_original(fresh: dict, opts: WorkflowOptions, name: str, st: dict, r
             title, desc, tags = _rewrite_meta(fresh, opts, st)
             st["stage"] = "Đang lưu video gốc làm thành phẩm..."
         buoc_dang_lam = "edit"
-        if fresh.get("audio_rel") or opts.auto_edit:
+        auto_edit = effective_options(fresh, opts).auto_edit      # kèm vùng che theo vật thể đã lưu riêng cho video này (nếu có)
+        if fresh.get("audio_rel") or auto_edit:
             work = THU_MUC_BIEN_TAP / "tmp" / tao_ma_moi()
             work.mkdir(parents=True, exist_ok=True)
             _yeu_cau_bien_tap()
@@ -846,11 +856,11 @@ def _process_original(fresh: dict, opts: WorkflowOptions, name: str, st: dict, r
             if r.returncode != 0 or not merged.is_file():
                 raise RuntimeError("Không ghép được hình và tiếng của video gốc: " + (r.stderr or "")[-160:])
             final = merged
-        if opts.auto_edit:
+        if auto_edit:
             st["stage"] = "Đang chỉnh sửa tự động..."
             files: dict = {}
             fake = {"cancel": run["cancel"]}
-            note = long_tieng._auto_edit(fake, work, opts.auto_edit, final, lib._slug(title, 80), files)
+            note = long_tieng._auto_edit(fake, work, auto_edit, final, lib._slug(title, 80), files)
             if note:
                 st["note"] = note
             if files.get("video-edited"):

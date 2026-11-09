@@ -216,6 +216,14 @@ function buildCard(i) {
     if (st === "error" && i.flow.error) tag.title = i.flow.error;
   }
   info.appendChild(tag);
+  if (i.track_regions && !i.excluded) {   // đã lưu vùng che theo vật thể (tab Chỉnh sửa): chỉnh sửa tự động của quy trình sẽ che chúng khi chạy video này
+    const tr = document.createElement("span");
+    tr.className = "flow-badge";
+    tr.dataset.state = "none";
+    tr.textContent = `Che ${i.track_regions} vùng theo vật thể`;
+    tr.title = "Vùng che theo vật thể lưu riêng cho video này (tab Chỉnh sửa). Chỉnh sửa tự động của quy trình sẽ che chúng khi chạy video này.";
+    info.appendChild(tr);
+  }
   const pub = studioBadge(i);
   if (pub && !isCompleted(i)) info.appendChild(pub);  // đã hoàn thành thì không hiện badge Studio
   if (i.edited) {   // đã xuất từ trang Chỉnh sửa: dấu + định dạng; mở lại sẽ hiện thông số lần xuất gần nhất

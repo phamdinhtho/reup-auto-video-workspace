@@ -50,6 +50,7 @@ function edSyncFormatUi() {
   $("e-out-res").textContent = res;
   const lib = ed.source === "library";
   $("e-save-lib-wrap").hidden = !lib;
+  if (typeof edSyncSaveRow === "function") edSyncSaveRow();      // regions.js nạp sau file này; đổi nguồn thì ẩn/hiện nút lưu vùng theo vật thể
 }
 $("e-format").addEventListener("change", edSyncFormatUi);
 $("e-fit").addEventListener("change", edSyncFormatUi);
@@ -186,6 +187,7 @@ async function useLibrarySource(item, opts = {}) {
       edShowEdited(edit);
     }
   }
+  await edLoadSavedTrack(item);        // vùng che theo vật thể đã lưu riêng cho video này (regions.js)
   edSyncFormatUi();
 }
 

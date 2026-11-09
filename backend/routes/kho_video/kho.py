@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from backend.cau_hinh import THU_MUC_GOC
 from backend.mo_hinh import (
     LibraryBatch, LibraryCheck, LibraryCleanup, LibraryCleanupCompleted, LibraryExclude, LibraryCrawl, LibraryEstimate, LibraryJoin, LibraryMeta, LibraryNewCover, LibraryOcr, LibraryProcess,
-    LibraryParams, LibrarySave, LibrarySplit, LibrarySrcLang, LibraryTranscript, LibraryWorkflow, WorkflowOptions,
+    LibraryParams, LibrarySave, LibrarySplit, LibrarySrcLang, LibraryTrackRegions, LibraryTranscript, LibraryWorkflow, WorkflowOptions,
 )
 from backend.services.kho_video import don_kho
 from backend.services.he_thong import uoc_tinh
@@ -474,6 +474,32 @@ async def api_library_workflow_assign(item_id: str, req: LibraryWorkflow):
 async def api_library_workflow_unassign(item_id: str):
     """Gỡ gán tay: video trở lại được chọn theo nguồn của các quy trình."""
     return await run_in_threadpool(quy_trinh.bo_gan_quy_trinh, item_id)
+
+
+@router.get("/api/library/{item_id}/track-regions")
+async def api_library_track_regions(item_id: str):
+    """Các vùng che theo vật thể đã lưu cho video (param riêng, xem kho.set_track_regions)."""
+    lib.require_library()
+    item = lib.get_item(item_id)
+    if not item:
+        raise HTTPException(404, "Không tìm thấy mục trong kho")
+    return {"regions": item.get("track_regions") or []}
+
+
+@router.put("/api/library/{item_id}/track-regions")
+async def api_library_track_regions_save(item_id: str, body: LibraryTrackRegions):
+    """Lưu các vùng che theo vật thể làm param riêng của video: chỉnh sửa tự động của quy trình (chạy tay hay theo lịch) dùng chúng cho đúng video này khi được
+    bật. Ghi đè cả danh sách; danh sách rỗng = xoá. Đang chạy thì không đổi được để dấu công đoạn không lệch với kết quả."""
+    lib.require_library()
+    item = lib.get_item(item_id)
+    if not item:
+        raise HTTPException(404, "Không tìm thấy mục trong kho")
+    if (item.get("flow") or {}).get("status") == "running":
+        raise HTTPException(409, "Video đang trong quy trình, hãy chờ xong hoặc huỷ trước khi đổi vùng che.")
+    if any(not r.track for r in body.regions):
+        raise HTTPException(400, "Chỉ lưu được vùng đã theo dõi vật thể (vùng cố định thì đặt trong cấu hình chỉnh sửa của quy trình).")
+    lib.set_track_regions(item_id, [r.model_dump() for r in body.regions])
+    return {"ok": True, "count": len(body.regions)}
 
 
 @router.post("/api/library/{item_id}/complete")

@@ -254,6 +254,10 @@ class DetectRegions(BaseModel):
     video: EditSource
 
 
+class LibraryTrackRegions(BaseModel):
+    regions: list[EditRegion] = Field(default_factory=list, max_length=6)       # chỉ nhận vùng đã theo dõi vật thể (mỗi vùng có `track`)
+
+
 class TrackObject(BaseModel):
     """Theo dõi một vật thể do người dùng khoanh ở khung hình giây `t`, từ đó trở đi (xem services/dung_video/theo_vat_the.py)."""
     video: EditSource

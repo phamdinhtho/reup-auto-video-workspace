@@ -136,7 +136,78 @@ function renderRegions() {
         : "";
   }
   for (const id of ["e-reg-auto", "e-reg-sub", "e-reg-logo", "e-reg-obj"]) $(id).disabled = ed.regions.length >= REGION_MAX;
+  edSyncSaveRow();
   updateOverlay();
+}
+
+/* --- Lưu vùng theo vật thể cho từng video trong Kho (param riêng, dùng cho chỉnh sửa tự động của quy trình) --- */
+const edTracked = () => ed.regions.filter((r) => r.track && r.track.length);
+const edRegionKey = (r) => JSON.stringify([r.track[0], r.track[r.track.length - 1], r.mode]);   // nhận ra cùng một vùng khi nạp lại từ nhiều nguồn (lần xuất trước và bản đã lưu)
+
+function edSyncSaveRow() {
+  const lib = ed.source === "library" && ed.libItem;
+  $("e-reg-saverow").hidden = !lib;
+  $("e-reg-save").disabled = !edTracked().length || !!ed.savingTrack;
+  $("e-reg-unsave").hidden = !(lib && ed.savedTrack > 0);
+  $("e-reg-unsave").disabled = !!ed.savingTrack;
+  $("e-reg-saved").textContent = lib && ed.savedTrack > 0
+    ? `Video này đang lưu ${ed.savedTrack} vùng theo vật thể: chỉnh sửa tự động của quy trình (bật mục "Chỉnh sửa tự động") sẽ che chúng khi chạy video này.`
+    : "";
+}
+
+async function edSaveTrackRegions(regions) {
+  if (ed.source !== "library" || !ed.libItem || ed.savingTrack) return;
+  ed.savingTrack = true;
+  edSyncSaveRow();
+  const item = ed.libItem;
+  try {
+    const res = await fetch(`/api/library/${encodeURIComponent(item.id)}/track-regions`, {
+      method: "PUT", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ regions: regions.map((r) => ({ x: r.x, y: r.y, w: r.w, h: r.h, mode: r.mode, start: r.start || 0, end: r.end, track: r.track })) }),
+    });
+    const d = await jsonOrEmpty(res);
+    if (!res.ok) throw new Error(typeof d.detail === "string" ? d.detail : "Không lưu được vùng che");
+    ed.savedTrack = d.count || 0;
+    item.track_regions = ed.savedTrack;
+    setRegNote(ed.savedTrack ? `Đã lưu ${ed.savedTrack} vùng cho video này.` : "Đã xoá các vùng đã lưu của video này.");
+  } catch (e) {
+    setEditError(e.message);
+  } finally {
+    ed.savingTrack = false;
+    if (ed.libItem === item) renderRegions();
+  }
+}
+
+$("e-reg-save").addEventListener("click", () => {
+  setEditError("");
+  const r = edTracked();
+  if (r.length) edSaveTrackRegions(r);
+});
+$("e-reg-unsave").addEventListener("click", async () => {
+  setEditError("");
+  const ok = await confirmDialog("Xoá các vùng che theo vật thể đã lưu cho video này?\nVùng đang hiện trong trình chỉnh sửa vẫn còn cho tới khi bạn bỏ chúng.", { title: "Xoá vùng đã lưu?", ok: "Xoá" });
+  if (ok) edSaveTrackRegions([]);
+});
+
+// Mở video từ Kho: nạp các vùng đã lưu (bỏ vùng trùng với vùng đã khôi phục từ lần xuất trước)
+async function edLoadSavedTrack(item) {
+  ed.savedTrack = 0;
+  try {
+    const res = await fetch(`/api/library/${encodeURIComponent(item.id)}/track-regions`);
+    const d = await jsonOrEmpty(res);
+    if (!res.ok || ed.libItem !== item) return;
+    const saved = (d.regions || []).filter((r) => Array.isArray(r.track) && r.track.length);
+    ed.savedTrack = saved.length;
+    const co = new Set(edTracked().map(edRegionKey));
+    let them = 0;
+    for (const r of saved) {
+      if (ed.regions.length >= REGION_MAX || co.has(edRegionKey(r))) continue;
+      ed.regions.push({ x: r.x, y: r.y, w: r.w, h: r.h, mode: r.mode || "blur", label: "đã lưu", start: r.start || 0, end: r.end ?? null, track: r.track });
+      them++;
+    }
+    if (them) setRegNote(`Đã nạp ${them} vùng theo vật thể đã lưu cho video này.`);
+  } catch { /* chỉ là tiện ích: không nạp được thì thôi */ }
+  renderRegions();
 }
 
 function setRegNote(text) {

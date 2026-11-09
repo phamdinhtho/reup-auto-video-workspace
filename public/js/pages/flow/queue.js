@@ -36,13 +36,13 @@ const wfqPending = () => [...wfq.selected].map(wfqById).filter((i) => i && wfqSt
 // Lưu ở mục Kho (PUT /api/library/{id}/params) và server gộp vào tuỳ chọn của form khi chạy (quy_trinh.effective_options), nên
 // mỗi video giữ đúng param của nó dù form đang chọn gì; "Theo form" = không đặt, dùng tuỳ chọn ở form bên phải.
 const WFQ_GENDERS = [["", "Theo form"], ["auto", "Tự nhận dạng nam/nữ"], ["Female", "Nữ"], ["Male", "Nam"]];
-const wfqHasParams = (i) => !!(i.gender || i.genre || i.hard_subs);
+const wfqHasParams = (i) => !!(i.gender || i.genre || i.hard_subs || i.track_regions);
 const wfqGenreLabel = (code) => ((genreList || []).find((g) => g.code === code) || {}).label || code;
 
 // Dòng tóm tắt param đã đặt cho video (hiện cả khi chưa tick, để biết video nào chạy khác form)
 function wfqParamText(i) {
   const g = WFQ_GENDERS.find((x) => x[0] === i.gender && x[0]);
-  return [g ? `giọng: ${g[1]}` : "", i.genre ? `thể loại: ${wfqGenreLabel(i.genre)}` : ""].filter(Boolean).join(", ");
+  return [g ? `giọng: ${g[1]}` : "", i.genre ? `thể loại: ${wfqGenreLabel(i.genre)}` : "", i.track_regions ? `che ${i.track_regions} vùng theo vật thể` : ""].filter(Boolean).join(", ");
 }
 
 async function wfqSetParam(i, patch, controls) {
