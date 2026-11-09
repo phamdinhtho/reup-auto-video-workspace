@@ -258,6 +258,12 @@ def ghi_phien_chat(trang_id: str, ai: str, url: str) -> None:
         pass                                                    # Page vừa bị xoá giữa chừng
 
 
+def cac_link_phien_chat(ai: str) -> list[str]:
+    """Mọi link cuộc trò chuyện riêng đã nhớ của mọi Page với `ai` (để bộ dọn chat cũ không xoá chúng)."""
+    with csdl.ket_noi() as db:
+        return [r["url"] for r in db.execute("SELECT url FROM phien_chat WHERE ai = ? AND url != ''", (ai,))]
+
+
 def ds_phien_chat(trang_id: str) -> list[dict]:
     lay_trang(trang_id)
     with csdl.ket_noi() as db:

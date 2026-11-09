@@ -1,4 +1,8 @@
-"""Dịch bằng trang web chat của một dịch vụ AI (hiện: DeepSeek) qua một cửa sổ Edge/Chrome THẬT, không cần API key.
+"""Trang web chat của DeepSeek qua một cửa sổ Edge/Chrome THẬT, không cần API key. CHỈ còn dùng để trích xuất và hiệu đính sub gốc
+(đọc chữ in trên hình, `services/phu_de/doc_chu.py` + `hieu_dinh.py`) — 09/11/2026, theo yêu cầu người dùng: mọi việc văn bản khác
+(dịch, viết tên/mô tả, hashtag, rút gọn dòng, đoán ngôn ngữ, chỉnh bài đăng) đã chuyển sang ChatGPT (`services/ai/chatgpt_web.py`).
+Các hàm hạ tầng chung (`_launch`, `_shutdown`, `_eval`, `extract_json_array`, `WEB_FORMAT_NOTE`...) vẫn được `chatgpt_web.py`, `gemini_web.py`,
+`meta_web.py`, `claude_web.py` và nơi khác dùng lại; đừng xoá dù bản thân DeepSeek không còn gọi tới các việc dịch/viết nữa.
 
 Vì sao điều khiển trình duyệt thật chứ không gọi HTTP bằng cookie: chat.deepseek.com không chỉ cần cookie mà còn cần
 Bearer token trong localStorage, thử thách proof-of-work cho mỗi tin nhắn và có thể có xác minh Cloudflare; các điểm đó
@@ -684,8 +688,8 @@ def clean_old_sessions(keep: int = 2, dry_run: bool = False) -> dict:
 
 
 def check() -> dict:
-    """Kiểm tra kết nối KHÔNG gửi gì: mở trang, xác nhận đã đăng nhập và thấy ô chat. Nhanh (vài giây), có hạn chờ ngắn; khác
-    test_webchat (nhờ AI dịch thử, có thể chờ tới ASK_TIMEOUT). Lỗi là WebChatError. Trả {ok, ms}."""
+    """Kiểm tra kết nối KHÔNG gửi gì: mở trang, xác nhận đã đăng nhập và thấy ô chat. Nhanh (vài giây), có hạn chờ ngắn. Lỗi là
+    WebChatError. Trả {ok, ms}."""
     prov = PROVIDERS[provider()]
     with _login_lock:
         if _login["state"] == "waiting":

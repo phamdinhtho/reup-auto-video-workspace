@@ -33,7 +33,7 @@ from urllib.parse import parse_qs, quote, urlparse
 from fastapi import HTTPException
 
 from backend.cau_hinh import THU_MUC_DU_LIEU
-from backend.services.ai import chat_web, dich
+from backend.services.ai import chat_web, chatgpt_web, dich
 from backend.services.he_thong import trinh_duyet_chung
 from backend.services.he_thong.luu_tru import doc_json, ghi_json, tao_ma_moi
 from backend.services.kho_video import kho as lib
@@ -1701,11 +1701,11 @@ def _voi_hashtag(mo_ta: str, tags: list) -> str:
 
 def _hashtag_cua(muc: dict, tieu_de: str, mo_ta: str, buoc=None) -> list:
     """Hashtag của thành phẩm: lấy bản AI đã gợi ý ở bước viết tên/mô tả; chưa có (video làm trước khi có tính năng, hoặc video tiếng Việt)
-    thì nhờ AI gợi ý ngay và lưu lại. AI chưa bật hoặc lỗi thì không có hashtag (không chặn việc đăng)."""
+    thì nhờ ChatGPT gợi ý ngay và lưu lại. ChatGPT chưa bật hoặc lỗi thì không có hashtag (không chặn việc đăng)."""
     tags = muc.get("hashtags")
     if isinstance(tags, list):
         return dich.clean_hashtags(tags)
-    if not chat_web.enabled():
+    if not chatgpt_web.van_ban_san_sang():
         return []
     if buoc:
         buoc("Đang gợi ý hashtag bằng AI...")

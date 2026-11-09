@@ -921,7 +921,7 @@ class HashtagTest(unittest.TestCase):
     def test_chua_co_hashtag_thi_goi_y_bu_va_luu_lai(self):
         da_luu = {}
         buoc = []
-        with mock.patch.object(dang.chat_web, "enabled", return_value=True), \
+        with mock.patch.object(dang.chatgpt_web, "van_ban_san_sang", return_value=True), \
                 mock.patch.object(dang.dich, "suggest_hashtags", return_value=["pokemon", "charmander"]) as sg, \
                 mock.patch.object(dang.lib, "set_hashtags", side_effect=lambda i, t: da_luu.update({i: t})):
             self.assertEqual(dang._hashtag_cua({"id": "m1"}, "Tên", "Mô tả", buoc.append), ["pokemon", "charmander"])
@@ -930,10 +930,10 @@ class HashtagTest(unittest.TestCase):
         self.assertEqual(sg.call_args.args, ("Tên", "Mô tả"))
 
     def test_ai_tat_hoac_loi_thi_khong_co_hashtag_va_khong_chan_viec_dang(self):
-        with mock.patch.object(dang.chat_web, "enabled", return_value=False):
+        with mock.patch.object(dang.chatgpt_web, "van_ban_san_sang", return_value=False):
             self.assertEqual(dang._hashtag_cua({"id": "m1"}, "T", "D"), [])
-        with mock.patch.object(dang.chat_web, "enabled", return_value=True), \
-                mock.patch.object(dang.dich, "suggest_hashtags", side_effect=RuntimeError("DeepSeek lỗi")), \
+        with mock.patch.object(dang.chatgpt_web, "van_ban_san_sang", return_value=True), \
+                mock.patch.object(dang.dich, "suggest_hashtags", side_effect=RuntimeError("ChatGPT lỗi")), \
                 mock.patch.object(dang.lib, "set_hashtags", side_effect=AssertionError("lỗi thì không lưu")):
             self.assertEqual(dang._hashtag_cua({"id": "m1"}, "T", "D"), [])
 

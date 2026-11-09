@@ -11,7 +11,7 @@ from unittest import mock
 
 from fastapi import HTTPException
 
-from backend.services.ai import annamax, chat_web
+from backend.services.ai import annamax, chat_web, chatgpt_web
 from backend.services.ai import dich as tr
 
 EMAIL = "nguoi.dung@example.com"
@@ -159,39 +159,39 @@ class GoiTrangTest(Base):
 
 
 class DichTest(Base):
-    def test_switch_makes_annamax_first_and_deepseek_yields(self):
+    def test_switch_makes_annamax_first_and_chatgpt_yields(self):
         annamax.update(enabled=True)
-        with mock.patch.object(chat_web, "enabled", return_value=True):
+        with mock.patch.object(chatgpt_web, "van_ban_san_sang", return_value=True):
             c = tr.translator_chain()
         by = {i["id"]: i for i in c["chain"]}
         self.assertEqual(c["current"], "annamax")
         self.assertEqual(by["annamax"]["state"], "active")
-        self.assertEqual(by["webchat"]["state"], "ready")                      # DeepSeek nhường nhưng vẫn sẵn sàng
+        self.assertEqual(by["chatgpt"]["state"], "ready")                      # ChatGPT nhường nhưng vẫn sẵn sàng
         self.assertEqual(by["annamax"]["switch"], {"on": True, "can": True})
         self.assertEqual(tr.current_engine(), "annamax")
         self.assertEqual(tr.translate_status()["mode"], "annamax")
         self.assertEqual(tr.translate_status()["current_name"], "Annamax AI")
 
-    def test_switch_off_returns_to_deepseek(self):
+    def test_switch_off_returns_to_chatgpt(self):
         annamax.update(enabled=True)
         annamax.update(enabled=False)
-        with mock.patch.object(chat_web, "enabled", return_value=True):
-            self.assertEqual(tr.current_engine(), "webchat")
-            self.assertEqual(tr.translator_chain()["current"], "webchat")
+        with mock.patch.object(chatgpt_web, "van_ban_san_sang", return_value=True):
+            self.assertEqual(tr.current_engine(), "chatgpt")
+            self.assertEqual(tr.translator_chain()["current"], "chatgpt")
 
-    def test_translate_texts_uses_annamax_instead_of_deepseek(self):
+    def test_translate_texts_uses_annamax_instead_of_chatgpt(self):
         annamax.update(enabled=True)
         answer = _json_block([{"text": "Xin chào", "src": "en"}, {"text": "Tạm biệt", "src": "en"}])
         rep: dict = {}
-        with mock.patch.object(chat_web, "enabled", return_value=True), \
+        with mock.patch.object(chatgpt_web, "van_ban_san_sang", return_value=True), \
                 mock.patch.object(annamax, "ask", return_value=answer) as ask, \
-                mock.patch.object(tr, "_translate_web") as web, \
+                mock.patch.object(tr, "_translate_chatgpt") as cgpt, \
                 mock.patch.object(tr, "_translate_one") as google:
             out = tr.translate_texts(["Hello", "Goodbye"], "vi", report=rep)
         self.assertEqual([o["text"] for o in out], ["Xin chào", "Tạm biệt"])
         self.assertEqual(rep["engine"], "annamax")
         self.assertNotIn("fallback", rep)
-        web.assert_not_called()
+        cgpt.assert_not_called()
         google.assert_not_called()
         ask.assert_called_once()
         prompt = ask.call_args.args[0]
@@ -353,35 +353,35 @@ class TenMoTaTest(Base):
         from backend.services.tu_dong_hoa import quy_trinh
         return quy_trinh._translate_meta("标题", "说明", None, None, ["你好"])
 
-    def test_workflow_uses_annamax_and_never_calls_deepseek_when_it_works(self):
+    def test_workflow_uses_annamax_and_never_calls_chatgpt_when_it_works(self):
         annamax.update(meta=True)
-        with mock.patch.object(chat_web, "enabled", return_value=True), \
+        with mock.patch.object(chatgpt_web, "van_ban_san_sang", return_value=True), \
                 mock.patch.object(annamax, "ask", return_value=_json_block(["Tên từ Annamax", "Mô tả.", ["tag"]])), \
-                mock.patch("backend.services.tu_dong_hoa.quy_trinh.compose_meta") as deepseek:
+                mock.patch("backend.services.tu_dong_hoa.quy_trinh.compose_meta_chatgpt") as cgpt:
             out = self._meta()
         self.assertEqual(out, ("Tên từ Annamax", "Mô tả.", ["tag"]))
-        deepseek.assert_not_called()
+        cgpt.assert_not_called()
 
-    def test_workflow_falls_back_to_deepseek_when_annamax_is_out_of_quota(self):
+    def test_workflow_falls_back_to_chatgpt_when_annamax_is_out_of_quota(self):
         annamax.update(meta=True)
-        with mock.patch.object(chat_web, "enabled", return_value=True), \
+        with mock.patch.object(chatgpt_web, "van_ban_san_sang", return_value=True), \
                 mock.patch.object(annamax, "ask", side_effect=annamax.AnnamaxError("hết lượt")), \
-                mock.patch("backend.services.tu_dong_hoa.quy_trinh.compose_meta", return_value=("Tên DeepSeek", "Mô tả.", [])) as deepseek:
+                mock.patch("backend.services.tu_dong_hoa.quy_trinh.compose_meta_chatgpt", return_value=("Tên ChatGPT", "Mô tả.", [])) as cgpt:
             out = self._meta()
-        self.assertEqual(out[0], "Tên DeepSeek")
-        deepseek.assert_called_once()
+        self.assertEqual(out[0], "Tên ChatGPT")
+        cgpt.assert_called_once()
 
-    def test_switch_off_keeps_deepseek_as_before(self):
-        with mock.patch.object(chat_web, "enabled", return_value=True), \
+    def test_switch_off_keeps_chatgpt_as_before(self):
+        with mock.patch.object(chatgpt_web, "van_ban_san_sang", return_value=True), \
                 mock.patch.object(annamax, "ask") as ask, \
-                mock.patch("backend.services.tu_dong_hoa.quy_trinh.compose_meta", return_value=("Tên DeepSeek", "Mô tả.", [])):
+                mock.patch("backend.services.tu_dong_hoa.quy_trinh.compose_meta_chatgpt", return_value=("Tên ChatGPT", "Mô tả.", [])):
             out = self._meta()
-        self.assertEqual(out[0], "Tên DeepSeek")
+        self.assertEqual(out[0], "Tên ChatGPT")
         ask.assert_not_called()
 
-    def test_annamax_meta_works_without_deepseek_at_all(self):
+    def test_annamax_meta_works_without_chatgpt_at_all(self):
         annamax.update(meta=True)
-        with mock.patch.object(chat_web, "enabled", return_value=False), \
+        with mock.patch.object(chatgpt_web, "van_ban_san_sang", return_value=False), \
                 mock.patch.object(annamax, "ask", return_value=_json_block(["Chỉ Annamax", "Mô tả.", []])):
             self.assertEqual(self._meta()[0], "Chỉ Annamax")
 

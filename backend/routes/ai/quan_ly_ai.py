@@ -33,7 +33,9 @@ async def lay_trang_thai_dich():
     return translate_status()
 
 
-# Dịch bằng trang web chat (DeepSeek) qua cửa sổ trình duyệt đăng nhập sẵn; không có key nào đi qua các route này
+# DeepSeek: CHỈ còn trích xuất và hiệu đính sub gốc (đọc chữ trên ảnh, services/phu_de/doc_chu.py + hieu_dinh.py), 09/11/2026 theo yêu
+# cầu người dùng. Không dịch, không viết tên/mô tả, không rút gọn dòng nữa (các việc đó qua ChatGPT, bên dưới). Route này chỉ còn quản
+# lý đăng nhập/kiểm tra phiên trình duyệt dùng cho OCR; không có key nào đi qua các route này.
 @bo_dinh_tuyen.get("/api/translate/web")
 async def lay_trang_thai_webchat():
     return chat_web.status()
@@ -56,16 +58,11 @@ async def huy_dang_nhap_webchat():
 
 @bo_dinh_tuyen.post("/api/translate/web/check")
 async def kiem_tra_webchat():
-    """Kiểm tra kết nối nhanh (không nhờ AI dịch): đã đăng nhập và thấy ô chat. Lỗi thì 502 kèm lý do."""
+    """Kiểm tra kết nối nhanh (không đọc ảnh nào): đã đăng nhập và thấy ô chat. Lỗi thì 502 kèm lý do."""
     try:
         return await run_in_threadpool(chat_web.check)
     except chat_web.WebChatError as loi:
         raise HTTPException(502, str(loi))
-
-
-@bo_dinh_tuyen.post("/api/translate/web/test")
-async def thu_dich_webchat():
-    return await run_in_threadpool(tr.test_webchat)
 
 
 # Dịch bằng Annamax (annamax.ai, không cần đăng nhập): công tắc thay DeepSeek cho việc dịch + email tài khoản tuỳ chọn
@@ -85,16 +82,17 @@ async def thu_dich_annamax():
     return await run_in_threadpool(tr.test_annamax)
 
 
-# ChatGPT viết tên và mô tả video thay DeepSeek (cùng phiên đăng nhập với tab Nội dung, services/ai/chatgpt_web.py).
-# `enabled` ở các route này nghĩa là `video_meta` (công tắc riêng, KHÔNG phải công tắc "dùng làm dự phòng" của tab Nội dung).
+# ChatGPT: dịch lời thoại/văn bản VÀ viết tên/mô tả/hashtag/chỉnh bài đăng thay DeepSeek (09/11/2026, cùng phiên đăng nhập với tab
+# Nội dung, services/ai/chatgpt_web.py). `enabled` ở route PUT nghĩa là `van_ban` (công tắc "Dùng để dịch và viết nội dung", riêng với
+# công tắc "dùng làm dự phòng" của tab Nội dung).
 @bo_dinh_tuyen.get("/api/translate/chatgpt")
-async def lay_trang_thai_chatgpt_meta():
+async def lay_trang_thai_chatgpt():
     return chatgpt_web.status()
 
 
 @bo_dinh_tuyen.put("/api/translate/chatgpt")
-async def cap_nhat_chatgpt_meta(yeu_cau: CapNhatWebChat):
-    return chatgpt_web.set_video_meta(yeu_cau.enabled)
+async def cap_nhat_chatgpt(yeu_cau: CapNhatWebChat):
+    return chatgpt_web.set_van_ban(yeu_cau.enabled)
 
 
 @bo_dinh_tuyen.post("/api/translate/chatgpt/login")
@@ -107,13 +105,19 @@ async def huy_dang_nhap_chatgpt():
     return chatgpt_web.login_cancel()
 
 
-@bo_dinh_tuyen.post("/api/translate/chatgpt/test")
-async def kiem_tra_chatgpt_meta():
-    """Kiểm tra kết nối (không viết thử): mở trang, xác nhận đã đăng nhập và thấy ô chat. Lỗi thì 502 kèm lý do."""
+@bo_dinh_tuyen.post("/api/translate/chatgpt/check")
+async def kiem_tra_chatgpt():
+    """Kiểm tra kết nối nhanh (không dịch thử): mở trang, xác nhận đã đăng nhập và thấy ô chat. Lỗi thì 502 kèm lý do."""
     try:
         return await run_in_threadpool(chatgpt_web.check)
     except chatgpt_web.ChatGPTWebError as loi:
         raise HTTPException(502, str(loi))
+
+
+@bo_dinh_tuyen.post("/api/translate/chatgpt/test")
+async def thu_dich_chatgpt():
+    """Dịch thử một câu thật bằng ChatGPT. Lỗi thì 502 kèm lý do."""
+    return await run_in_threadpool(tr.test_chatgpt_translate)
 
 
 # Tạo ảnh bìa tiếng Việt bằng trang web Gemini (cửa sổ trình duyệt đăng nhập sẵn, hồ sơ riêng với DeepSeek)
@@ -224,7 +228,7 @@ async def kiem_tra_meta():
         raise HTTPException(502, str(loi))
 
 
-# Dọn dẹp session chat cũ cho Meta AI, DeepSeek, Gemini (chừa lại 2 đoạn gần nhất)
+# Dọn dẹp session chat cũ cho Meta AI, DeepSeek, Gemini, ChatGPT (chừa lại 2 đoạn gần nhất)
 @bo_dinh_tuyen.get("/api/ai/clean/status")
 async def lay_trang_thai_don_dep_ai():
     return don_dep_phien.get_cleanup_status()
@@ -238,6 +242,11 @@ async def don_dep_cac_phien_ai(provider: str = "all", keep: int = 2):
 @bo_dinh_tuyen.post("/api/translate/web/clean")
 async def don_dep_phien_deepseek(keep: int = 2):
     return await run_in_threadpool(don_dep_phien.clean_ai_sessions, "deepseek", keep)
+
+
+@bo_dinh_tuyen.post("/api/translate/chatgpt/clean")
+async def don_dep_phien_chatgpt(keep: int = 2):
+    return await run_in_threadpool(don_dep_phien.clean_ai_sessions, "chatgpt", keep)
 
 
 @bo_dinh_tuyen.post("/api/thumbnail/gemini/clean")

@@ -53,9 +53,9 @@ class QuyTacTest(unittest.TestCase):
 
 class TenVaMoTaTest(unittest.TestCase):
     def test_title_and_description_prompt_has_the_rule(self):
-        with mock.patch.object(dich.chat_web, "enabled", return_value=True), \
-             mock.patch.object(dich.chat_web, "ask", return_value='["Tên", "Mô tả."]') as ask:
-            dich.compose_meta("花55块吃自助", "人均55元", ["今天花了55块"], genre="vlog", note="giọng vui")
+        with mock.patch.object(dich.chatgpt_web, "van_ban_san_sang", return_value=True), \
+             mock.patch.object(dich.chatgpt_web, "ask", return_value=('["Tên", "Mô tả."]', "")) as ask:
+            dich.compose_meta_chatgpt("花55块吃自助", "人均55元", ["今天花了55块"], genre="vlog", note="giọng vui")
         prompt = ask.call_args.args[0]
         self.assertIn(MARK, prompt)
         self.assertIn("vlog", prompt)                          # phần thể loại vẫn còn nguyên

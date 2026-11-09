@@ -6,7 +6,7 @@ from unittest import mock
 
 from backend.mo_hinh import DubJob, EditSource
 from backend.services.giong_noi import long_tieng
-from backend.services.ai import dich, chat_web
+from backend.services.ai import dich, chatgpt_web
 
 from tests.moi_truong_long_tieng import HAVE_FFMPEG, DubEnvCase, ff
 
@@ -93,23 +93,23 @@ class ShortenTextsTest(unittest.TestCase):
     def test_uses_the_active_ai_with_the_shorten_instruction_and_keeps_longer_answers_out(self):
         seen = {}
 
-        def fake_web(items, target, genre=None, note=None, system=None):
+        def fake_chatgpt(items, target, genre=None, note=None, system=None):
             seen.update(items=items, system=system)
             return [{"text": "gọn"}, {"text": "dài hơn bản gốc rất nhiều"}, {"text": "  "}]
-        with mock.patch.object(chat_web, "enabled", return_value=True), mock.patch.object(dich, "_translate_web", fake_web):
+        with mock.patch.object(chatgpt_web, "van_ban_san_sang", return_value=True), mock.patch.object(dich, "_translate_chatgpt", fake_chatgpt):
             out = dich.shorten_texts([{"text": "một dòng rất dài", "max_chars": 8}, {"text": "ngắn", "max_chars": 3}, {"text": "trống", "max_chars": 3}], "vi")
         self.assertEqual(out, ["gọn", "ngắn", "trống"])                  # dài hơn hoặc rỗng thì giữ bản gốc
         self.assertIn("max_chars", seen["system"])
         self.assertEqual(seen["items"][0], {"text": "một dòng rất dài", "max_chars": 8})
 
-    def test_only_deepseek_is_used_never_the_other_translators(self):
-        # Quy ước dự án: AI ngoài ảnh bìa là DeepSeek. Có API key cũng không rơi sang đó.
-        with mock.patch.object(chat_web, "enabled", return_value=False), \
+    def test_only_chatgpt_is_used_never_the_other_translators(self):
+        # Quy ước dự án (09/11/2026): AI viết/dịch văn bản là ChatGPT. Có API key cũng không rơi sang đó.
+        with mock.patch.object(chatgpt_web, "van_ban_san_sang", return_value=False), \
                 mock.patch.object(dich, "_ai_config", return_value={"model": "m", "base": "b", "key": "k"}), \
                 mock.patch.object(dich, "_translate_ai") as api:
             with self.assertRaises(RuntimeError) as cm:
                 dich.shorten_texts([{"text": "a", "max_chars": 3}], "vi")
-        self.assertIn("DeepSeek", str(cm.exception))
+        self.assertIn("ChatGPT", str(cm.exception))
         api.assert_not_called()
 
 
@@ -129,7 +129,7 @@ class DubFitEndToEndTest(DubEnvCase):
                 out.append(str(path))
             on_progress(1.0)
             return out
-        self._more = [mock.patch.object(long_tieng, "_tts_all", tts), mock.patch.object(chat_web, "enabled", lambda: True)]
+        self._more = [mock.patch.object(long_tieng, "_tts_all", tts), mock.patch.object(chatgpt_web, "van_ban_san_sang", lambda: True)]
         for p in self._more:
             p.start()
 
@@ -172,9 +172,9 @@ class DubFitEndToEndTest(DubEnvCase):
         self.assertTrue(any("không rút gọn được" in w and "hết lượt AI" in w for w in job["result"]["warnings"]))
         self.assertEqual(self.tts_calls, [2])
 
-    def test_without_deepseek_the_fit_step_is_skipped_silently(self):
+    def test_without_chatgpt_the_fit_step_is_skipped_silently(self):
         shorten = mock.Mock()
-        with mock.patch.object(long_tieng, "shorten_texts", shorten), mock.patch.object(chat_web, "enabled", lambda: False):
+        with mock.patch.object(long_tieng, "shorten_texts", shorten), mock.patch.object(chatgpt_web, "van_ban_san_sang", lambda: False):
             job = self._run()
         self.assertEqual(job["status"], "done", job.get("error"))
         shorten.assert_not_called()

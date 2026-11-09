@@ -1,4 +1,7 @@
-"""Dịch bằng trang web chat (services/ai/chat_web.py + nhánh webchat của services/ai/dich.py).
+"""Trang web chat DeepSeek (services/ai/chat_web.py): CHỈ còn dùng để trích xuất/hiệu đính sub gốc, 09/11/2026 (xem
+backend/CLAUDE.md) — không còn dịch/viết nội dung, nên các test ở đây chỉ phủ cơ chế chung (phân tích JSON, điều khiển
+trình duyệt, đăng nhập, cấu hình). Test dịch/viết bằng ChatGPT nằm ở test_dich_dai.py, test_chuoi_dich.py, test_ghep_meta.py;
+test đọc chữ trên ảnh nằm ở test_doc_chu.py.
 
 Không mở trình duyệt thật: kết nối DevTools và trạng thái trang được giả lập."""
 
@@ -10,7 +13,6 @@ from unittest import mock
 
 from fastapi import HTTPException
 
-from backend.services.ai import dich as tr
 from backend.services.ai import chat_web
 
 
@@ -332,61 +334,6 @@ class ConfigAndLoginGuardTest(unittest.TestCase):
     def test_corrupt_config_does_not_break_translation(self):
         (Path(self.tmp.name) / "webchat.json").write_text("{not json", encoding="utf-8")
         self.assertFalse(chat_web.enabled())
-
-
-class TranslateRoutingTest(unittest.TestCase):
-    ANSWER = '```json\n[{"text": "Xin chào", "src": "en"}, {"text": "Tạm biệt", "src": "en"}]\n```'
-
-    def setUp(self):
-        tr._translate_cache.clear()
-        tr._ai_error = None
-
-    def tearDown(self):
-        tr._ai_error = None
-
-    def test_enabled_web_chat_is_the_translation_mode(self):
-        with mock.patch.object(chat_web, "enabled", return_value=True):
-            self.assertEqual(tr.translate_status()["mode"], "webchat")
-
-    def test_translates_through_web_chat(self):
-        with mock.patch.object(chat_web, "enabled", return_value=True), \
-                mock.patch.object(chat_web, "ask", return_value=self.ANSWER) as ask, \
-                mock.patch.object(tr, "_translate_one") as google:
-            out = tr.translate_texts(["Hello", "Bye"], "vi")
-        self.assertEqual([o["text"] for o in out], ["Xin chào", "Tạm biệt"])
-        google.assert_not_called()
-        prompt = ask.call_args.args[0]
-        self.assertIn("```json", prompt)
-        self.assertIn('["Hello", "Bye"]', prompt)
-
-    def test_web_chat_error_falls_back_to_google_with_warning(self):
-        google = mock.Mock(return_value={"text": "từ Google", "src": "en"})
-        err = chat_web.WebChatError("DeepSeek trả về kết quả sai định dạng.")
-        with mock.patch.object(chat_web, "enabled", return_value=True), \
-                mock.patch.object(chat_web, "ask", side_effect=err), \
-                mock.patch.object(tr, "_translate_one", google):
-            out = tr.translate_texts(["Hello", "Bye"], "vi")
-        self.assertEqual([o["text"] for o in out], ["từ Google", "từ Google"])
-        warning = tr.translate_status()["warning"]
-        self.assertIn("sai định dạng", warning)
-        self.assertIn("Google Translate", warning)
-
-    def test_malformed_answer_raises_web_chat_error(self):
-        with mock.patch.object(chat_web, "ask", return_value='[{"x": 1}, {"x": 2}]'):
-            with self.assertRaises(chat_web.WebChatError):
-                tr._translate_web(["a", "b"], "vi")
-
-    def test_connection_test_reports_sample(self):
-        with mock.patch.object(chat_web, "ask", return_value='[{"text": "Xin chào, hôm nay bạn thế nào?", "src": "en"}]'):
-            r = tr.test_webchat()
-        self.assertTrue(r["ok"])
-        self.assertIn("Xin chào", r["sample"])
-
-    def test_connection_test_failure_is_502(self):
-        with mock.patch.object(chat_web, "ask", side_effect=chat_web.WebChatError("Chưa đăng nhập")):
-            with self.assertRaises(HTTPException) as cm:
-                tr.test_webchat()
-        self.assertEqual(cm.exception.status_code, 502)
 
 
 if __name__ == "__main__":

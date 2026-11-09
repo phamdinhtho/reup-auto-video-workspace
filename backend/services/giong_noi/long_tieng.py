@@ -25,7 +25,7 @@ from fastapi import HTTPException
 from backend.services.he_thong.co_so_tac_vu import THU_MUC_BIEN_TAP, FFMPEG, _kiem_tra_huy, _cac_tac_vu, _khoa_bien_tap, _cac_tep_tai_len, _tac_vu_moi, _xoa_tac_vu, _yeu_cau_bien_tap, _giai_nguon, _luu_tac_vu, _lay_bo_loc_ffmpeg, _tuy_chon_dau_vao_ffmpeg, _do_file, _chay_tien_trinh, _thoi_gian_srt
 from backend.services.he_thong.luu_tru import tao_ma_moi
 from backend.services.giong_noi.nhan_dang_giong import WHISPER_BIN, _stt_api_configured, _transcribe, _whisper_model_path
-from backend.services.ai import chat_web
+from backend.services.ai import chatgpt_web
 from backend.services.ai.dich import TRANSLATE_MAX_ITEMS, current_engine, engine_name, shorten_texts, translate_texts, video_context
 from backend.services.ai.dich_dai import translate_series
 
@@ -357,7 +357,7 @@ FIT_ENABLED = os.environ.get("DUB_FIT", "1") != "0"
 
 
 def _fit_available() -> bool:
-    return FIT_ENABLED and chat_web.enabled()
+    return FIT_ENABLED and chatgpt_web.van_ban_san_sang()
 FIT_ABOVE = 1.3
 FIT_TARGET = 1.15
 FIT_MAX_LINES = 60          # tối đa số dòng rút gọn cho mỗi ngôn ngữ (chặn tốn lượt AI với video dày thoại)
@@ -743,7 +743,7 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
             if texts is None:
                 eng = current_engine()
                 step(lang, f"{label}: đang dịch bằng {engine_name(eng)}", 0.0)
-                if eng == "webchat" and len(cues) > TRANSLATE_MAX_ITEMS:
+                if eng == "chatgpt" and len(cues) > TRANSLATE_MAX_ITEMS:
                     # lời thoại dài: dịch nháp có ngữ cảnh rồi rà lại toàn bộ cho nhất quán (services/ai/dich_dai.py)
                     res = translate_series([c[2] for c in cues], gcode, req.genre, req.style_note, lambda: _kiem_tra_huy(job),
                                            lambda text, f: step(lang, f"{label}: {text}", 0.14 * f), **video_kw)

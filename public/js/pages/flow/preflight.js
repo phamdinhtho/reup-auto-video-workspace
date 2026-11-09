@@ -1,10 +1,12 @@
-// Tab Quy trình: bước kiểm tra kết nối BẮT BUỘC trước khi chạy. Cả ba công cụ AI (DeepSeek, Gemini, Meta AI) phải đăng nhập và
-// kiểm tra thành công (tích xanh) thì quy trình mới bắt đầu; thiếu một cái thì dừng và nói rõ cái nào, vì sao.
-// Kiểm tra từng cái một (mỗi cái mở một cửa sổ trình duyệt riêng, máy yếu không nên mở cùng lúc).
+// Tab Quy trình: bước kiểm tra kết nối BẮT BUỘC trước khi chạy. ChatGPT, Gemini, Meta AI phải đăng nhập và kiểm tra thành công (tích
+// xanh) thì quy trình mới bắt đầu; thiếu một cái thì dừng và nói rõ cái nào, vì sao. DeepSeek (09/11/2026: chỉ còn đọc chữ trên ảnh,
+// một tính năng TUỲ VIDEO chứ không phải mọi video đều cần) là TUỲ CHỌN: kiểm tra và hiện trạng thái như các cái khác nhưng lỗi không
+// chặn quy trình chạy (`optional: true`). Kiểm tra từng cái một (mỗi cái mở một cửa sổ trình duyệt riêng, máy yếu không nên mở cùng lúc).
 const WF_PF_TOOLS = [
-  { id: "deepseek", name: "DeepSeek", use: "dịch tên, mô tả và lời thoại", status: "/api/translate/web", test: "/api/translate/web/check" },
+  { id: "chatgpt", name: "ChatGPT", use: "dịch, viết tên/mô tả và nội dung", status: "/api/translate/chatgpt", test: "/api/translate/chatgpt/check" },
   { id: "gemini", name: "Gemini", use: "tạo ảnh bìa tiếng Việt", status: "/api/thumbnail/gemini", test: "/api/thumbnail/gemini/test" },
   { id: "meta", name: "Meta AI", use: "lấy lời gốc từ video", status: "/api/meta", test: "/api/meta/test" },
+  { id: "deepseek", name: "DeepSeek", use: "đọc chữ trên ảnh (phụ đề cứng)", status: "/api/translate/web", test: "/api/translate/web/check", optional: true },
 ];
 const WF_PF_TIMEOUT_MS = 60000;          // hạn chờ cứng cho mỗi lần kiểm tra
 const WF_PF_FRESH_MS = 10 * 60 * 1000;     // vừa kiểm tra xong thì chạy hàng đợi các video kế tiếp không kiểm tra lại
@@ -54,7 +56,8 @@ async function wfPfCheck(tool) {
   throw new Error(last);
 }
 
-// Trả về khi cả ba đều xanh; ném Error (có cờ preflight) nếu có cái lỗi hoặc người dùng huỷ
+// Trả về khi mọi công cụ BẮT BUỘC đều xanh (công cụ `optional` chỉ hiện trạng thái, không chặn); ném Error (có cờ preflight) nếu có
+// cái bắt buộc lỗi hoặc người dùng huỷ
 async function wfPreflight(isCancelled) {
   const box = $("wf-preflight");
   if (wf.pfAt && Date.now() - wf.pfAt < WF_PF_FRESH_MS) return;
@@ -67,8 +70,8 @@ async function wfPreflight(isCancelled) {
       const d = await wfPfCheck(t);
       wfPfSet(t, "done", `Kết nối tốt${d.ms ? ` · ${d.ms} ms` : ""} · ${t.use}`);
     } catch (e) {
-      wfPfSet(t, "error", e.message);
-      failed.push(`${t.name} (${e.message})`);
+      wfPfSet(t, "error", t.optional ? `${e.message} (tuỳ chọn, không chặn chạy)` : e.message);
+      if (!t.optional) failed.push(`${t.name} (${e.message})`);
     }
   }
   if (failed.length) {

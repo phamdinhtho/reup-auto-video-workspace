@@ -895,9 +895,9 @@ class ChatGPTWebTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t, mock.patch.object(chatgpt_web, "CONFIG_FILE", Path(t) / "g.json"):
             st = chatgpt_web.status()
             self.assertFalse(chatgpt_web.san_sang())
-        self.assertEqual(set(st), {"label", "enabled", "video_meta", "logged_in_at", "browser", "login", "last", "nghi_giay"})
+        self.assertEqual(set(st), {"label", "enabled", "van_ban", "logged_in_at", "browser", "login", "last", "nghi_giay"})
         self.assertFalse(st["enabled"])
-        self.assertFalse(st["video_meta"])
+        self.assertFalse(st["van_ban"])
 
     def test_san_sang_can_dang_nhap_bat_va_khong_dang_nghi(self):
         with tempfile.TemporaryDirectory() as t, mock.patch.object(chatgpt_web, "CONFIG_FILE", Path(t) / "g.json"):
@@ -907,23 +907,26 @@ class ChatGPTWebTest(unittest.TestCase):
                 self.assertFalse(chatgpt_web.san_sang())
                 self.assertGreater(chatgpt_web.con_nghi_giay(), 0)
 
-    def test_video_meta_switch_is_independent_of_the_fallback_switch(self):
-        """Công tắc "viết tên và mô tả video" (AI dịch) độc lập với "dùng làm dự phòng" (tab Nội dung)."""
+    def test_van_ban_switch_is_independent_of_the_fallback_switch(self):
+        """Công tắc "dịch và viết nội dung" (AI dịch, 09/11/2026: thay DeepSeek cho mọi việc văn bản) độc lập với "dùng làm dự phòng"
+        (tab Nội dung)."""
         with tempfile.TemporaryDirectory() as t, mock.patch.object(chatgpt_web, "CONFIG_FILE", Path(t) / "g.json"):
-            self.assertFalse(chatgpt_web.video_meta_enabled())
+            self.assertFalse(chatgpt_web.van_ban_enabled())
             with self.assertRaises(HTTPException) as cm:                    # chưa đăng nhập thì không bật được
-                chatgpt_web.set_video_meta(True)
+                chatgpt_web.set_van_ban(True)
             self.assertEqual(cm.exception.status_code, 409)
 
             chatgpt_web._update_config(logged_in_at="2026-11-05T10:00:00")
-            st = chatgpt_web.set_video_meta(True)
-            self.assertTrue(st["video_meta"])
-            self.assertFalse(st["enabled"])                                # bật video_meta không tự bật công tắc dự phòng
+            st = chatgpt_web.set_van_ban(True)
+            self.assertTrue(st["van_ban"])
+            self.assertFalse(st["enabled"])                                # bật van_ban không tự bật công tắc dự phòng
+            self.assertTrue(chatgpt_web.van_ban_san_sang())
 
             chatgpt_web.set_enabled(True)
-            self.assertTrue(chatgpt_web.video_meta_enabled())              # bật công tắc kia không tắt video_meta
-            chatgpt_web.set_video_meta(False)
-            self.assertTrue(chatgpt_web.enabled())                        # tắt video_meta không tắt công tắc dự phòng
+            self.assertTrue(chatgpt_web.van_ban_enabled())                 # bật công tắc kia không tắt van_ban
+            chatgpt_web.set_van_ban(False)
+            self.assertTrue(chatgpt_web.enabled())                        # tắt van_ban không tắt công tắc dự phòng
+            self.assertFalse(chatgpt_web.van_ban_san_sang())
 
     def test_chat_an_danh_khong_tinh_la_da_dang_nhap(self):
         self.assertTrue(chatgpt_web._can_dang_nhap({"input": True, "path": "/", "anonymous": True}))

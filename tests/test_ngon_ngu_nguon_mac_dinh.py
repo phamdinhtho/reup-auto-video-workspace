@@ -1,4 +1,4 @@
-"""Ngôn ngữ nói: mặc định theo nền tảng và đoán ngôn ngữ bằng DeepSeek khi nền tảng không có trong bảng."""
+"""Ngôn ngữ nói: mặc định theo nền tảng và đoán ngôn ngữ bằng ChatGPT khi nền tảng không có trong bảng."""
 import unittest
 from unittest import mock
 
@@ -17,7 +17,7 @@ def build(platform, opts=None, cues=None, cues_lang=None, cues_by=None, guess=No
     with mock.patch.object(quy_trinh.lib, "source_path", return_value=("/x/a.mp4", "mp4")), \
          mock.patch.object(quy_trinh.lib, "get_cues", return_value=None), \
          mock.patch.object(quy_trinh, "_stt_ready", return_value=False), \
-         mock.patch.object(quy_trinh.chat_web, "enabled", return_value=guess is not None), \
+         mock.patch.object(quy_trinh.chatgpt_web, "van_ban_san_sang", return_value=guess is not None), \
          mock.patch.object(quy_trinh, "guess_language", return_value=guess) as g, \
          mock.patch.object(quy_trinh, "_translate_meta", return_value=("Tiêu đề", "Mô tả", [])):
         req, info = quy_trinh._build_request(item, opts, cues=cues, cues_lang=cues_lang, cues_by=cues_by)
@@ -101,18 +101,18 @@ class HardSubParamTest(unittest.TestCase):
 
 
 class GuessLanguageTest(unittest.TestCase):
-    def test_unknown_platform_asks_deepseek(self):
+    def test_unknown_platform_asks_chatgpt(self):
         _, info, g = build("TikTok", cues=CUES, cues_by="subtitles", guess="en")
         g.assert_called_once()
-        self.assertEqual(info["det"], {"lang": "en", "by": "DeepSeek (đọc lời)"})
+        self.assertEqual(info["det"], {"lang": "en", "by": "ChatGPT (đọc lời)"})
 
-    def test_guess_language_off_when_deepseek_disabled(self):
-        with mock.patch.object(dich.chat_web, "enabled", return_value=False):
+    def test_guess_language_off_when_chatgpt_disabled(self):
+        with mock.patch.object(dich.chatgpt_web, "van_ban_san_sang", return_value=False):
             self.assertIsNone(dich.guess_language(["Hello"]))
 
     def test_guess_language_reads_the_code_from_the_answer(self):
-        with mock.patch.object(dich.chat_web, "enabled", return_value=True), \
-             mock.patch.object(dich.chat_web, "ask", return_value="ja") as ask:
+        with mock.patch.object(dich.chatgpt_web, "van_ban_san_sang", return_value=True), \
+             mock.patch.object(dich.chatgpt_web, "ask", return_value=("ja", "")) as ask:
             self.assertEqual(dich.guess_language(["こんにちは", "", "ありがとう"]), "ja")
         self.assertIn("こんにちは", ask.call_args.args[0])
 

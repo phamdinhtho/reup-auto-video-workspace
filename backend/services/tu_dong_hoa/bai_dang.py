@@ -136,7 +136,8 @@ def _chinh_sua_cac_bai(chu_ds: list, ten_kenh: str) -> tuple:
         return loc, ["giu"] * len(loc), "Không có bài nào còn chữ để AI chỉnh sửa (chỉ đăng ảnh).", True
     try:
         moi, tt = chinh_sua_ai.chinh_sua(chu_ds, ten_kenh)
-    except (RuntimeError, chat_web.WebChatError) as e:           # chưa bật DeepSeek (RuntimeError) hoặc trang chat lỗi (WebChatError)
+    except (RuntimeError, chat_web.WebChatError) as e:           # chưa bật ChatGPT (RuntimeError) hoặc trang chat lỗi (WebChatError,
+                                                                   # gồm cả ChatGPTWebError vì nó kế thừa chat_web.WebChatError)
         return loc, ["loi" if t else "giu" for t in loc], f"AI không chạy được ({str(e)[:140]}): đăng chữ đã lọc link và nguồn bằng mã.", False
     except Exception as e:
         return loc, ["loi" if t else "giu" for t in loc], f"AI lỗi ({type(e).__name__}): đăng chữ đã lọc link và nguồn bằng mã.", False
@@ -164,7 +165,7 @@ def _dich_cac_bai(chu_ds: list, ten_kenh: str) -> tuple:
             ra[i], tt[i] = moi, "xong"
         else:
             tt[i] = "loi"
-    bang = {"annamax": "Annamax", "webchat": "DeepSeek", "api": "AI (API key)", "google": "Google Dịch", "cache": "bộ nhớ đệm"}.get(report.get("engine"), "")
+    bang = {"annamax": "Annamax", "chatgpt": "ChatGPT", "api": "AI (API key)", "google": "Google Dịch", "cache": "bộ nhớ đệm"}.get(report.get("engine"), "")
     ghi = f"Đã dịch {tt.count('xong')}/{len(can)} bài" + (f" bằng {bang}" if bang else "")
     if tt.count("loi"):
         ghi += f"; {tt.count('loi')} bài không dịch được, giữ chữ gốc"

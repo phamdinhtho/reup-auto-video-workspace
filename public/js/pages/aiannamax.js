@@ -1,13 +1,13 @@
-/* Trang AI dịch: Annamax (annamax.ai) dịch THAY DeepSeek khi bật công tắc. Không cần đăng nhập hay trình duyệt, chỉ có công tắc
+/* Trang AI dịch: Annamax (annamax.ai) dịch THAY ChatGPT khi bật công tắc. Không cần đăng nhập hay trình duyệt, chỉ có công tắc
    và email tài khoản (tuỳ chọn). Server giữ cấu hình ở data/annamax.json, xem backend/services/ai/annamax.py. */
 
 let aianData = null;
 
 function aianSummary(d) {
   const who = d.email ? `tài khoản ${d.email}` : "ẩn danh";
-  const meta = d.meta ? " Tên và mô tả video cũng do Annamax viết (lỗi thì rơi về DeepSeek)." : "";
-  if (d.enabled) return `Đang dịch bằng Annamax (${who}), thay DeepSeek cho việc dịch.${meta}`;
-  return "Công tắc dịch đang tắt: việc dịch dùng DeepSeek (nếu đã bật) hoặc các trình dịch bên dưới. Bật công tắc để Annamax dịch thay." + meta;
+  const meta = d.meta ? " Tên và mô tả video cũng do Annamax viết (lỗi thì rơi về ChatGPT)." : "";
+  if (d.enabled) return `Đang dịch bằng Annamax (${who}), thay ChatGPT cho việc dịch.${meta}`;
+  return "Công tắc dịch đang tắt: việc dịch dùng ChatGPT (nếu đã bật) hoặc các trình dịch bên dưới. Bật công tắc để Annamax dịch thay." + meta;
 }
 
 function aianRender(d) {
@@ -16,7 +16,7 @@ function aianRender(d) {
   $("aian-status").dataset.state = d.enabled || d.meta ? "done" : "off";
   $("aian-meta").checked = !!d.meta;
   $("aian-toggle").disabled = false;
-  aiSetBtn($("aian-toggle"), d.enabled ? "Ngừng dùng Annamax để dịch" : "Dùng để dịch thay DeepSeek", d.enabled ? "ui-pause" : "ui-play");
+  aiSetBtn($("aian-toggle"), d.enabled ? "Ngừng dùng Annamax để dịch" : "Dùng để dịch thay ChatGPT", d.enabled ? "ui-pause" : "ui-play");
   $("aian-toggle").classList.toggle("secondary", d.enabled);
   if (document.activeElement !== $("aian-email")) $("aian-email").value = d.email || "";
   if (document.activeElement !== $("aian-words")) $("aian-words").value = d.max_words || "";

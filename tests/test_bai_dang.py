@@ -918,9 +918,9 @@ class ChinhSuaAiTest(unittest.TestCase):
             goi.append(prompt)
             cau = tra_loi(prompt) if callable(tra_loi) else tra_loi
             self.assertTrue(done(cau), "câu trả lời giả phải qua được bộ kiểm tra của chinh_sua")
-            return cau
+            return cau, ""
 
-        with mock.patch.object(chinh_sua_ai.chat_web, "enabled", return_value=bat), mock.patch.object(chinh_sua_ai.chat_web, "ask", ask):
+        with mock.patch.object(chinh_sua_ai.chatgpt_web, "van_ban_san_sang", return_value=bat), mock.patch.object(chinh_sua_ai.chatgpt_web, "ask", ask):
             return chinh_sua_ai.chinh_sua(cac_chu, ten_kenh), goi
 
     @staticmethod
@@ -947,26 +947,27 @@ class ChinhSuaAiTest(unittest.TestCase):
         self.assertEqual((ra, tt), (["", ""], ["giu", "xong"]))
         self.assertEqual(json.loads(goi[0].split("JSON array of posts:\n", 1)[1]), [{"n": 1, "text": "Còn chữ"}])   # chỉ bài còn chữ được gửi
 
-    def test_khong_co_bai_nao_con_chu_thi_khong_hoi_ai_va_khong_can_bat_deepseek(self):
-        with mock.patch.object(chinh_sua_ai.chat_web, "enabled", return_value=False), mock.patch.object(chinh_sua_ai.chat_web, "ask") as ask:
+    def test_khong_co_bai_nao_con_chu_thi_khong_hoi_ai_va_khong_can_bat_chatgpt(self):
+        with mock.patch.object(chinh_sua_ai.chatgpt_web, "van_ban_san_sang", return_value=False), mock.patch.object(chinh_sua_ai.chatgpt_web, "ask") as ask:
             self.assertEqual(chinh_sua_ai.chinh_sua(["", "https://a.com"]), (["", ""], ["giu", "giu"]))
         ask.assert_not_called()
 
-    def test_chua_bat_deepseek_thi_bao_loi_ro(self):
-        with mock.patch.object(chinh_sua_ai.chat_web, "enabled", return_value=False), mock.patch.object(chinh_sua_ai.chat_web, "ask") as ask:
-            with self.assertRaisesRegex(RuntimeError, "Chưa bật DeepSeek"):
+    def test_chua_bat_chatgpt_thi_bao_loi_ro(self):
+        with mock.patch.object(chinh_sua_ai.chatgpt_web, "van_ban_san_sang", return_value=False), mock.patch.object(chinh_sua_ai.chatgpt_web, "ask") as ask:
+            with self.assertRaisesRegex(RuntimeError, "Chưa bật ChatGPT"):
                 chinh_sua_ai.chinh_sua(["Còn chữ"])
         ask.assert_not_called()
 
     def test_ai_tra_thieu_bai_hoac_sai_dinh_dang_thi_bao_loi(self):
         def ask_thieu(prompt, done, **kw):
-            return self.json_khoi([{"n": 1, "text": "chỉ có bài một"}])            # thiếu n=2
-        with mock.patch.object(chinh_sua_ai.chat_web, "enabled", return_value=True), mock.patch.object(chinh_sua_ai.chat_web, "ask", ask_thieu):
-            with self.assertRaises(chinh_sua_ai.chat_web.WebChatError):
+            return self.json_khoi([{"n": 1, "text": "chỉ có bài một"}]), ""            # thiếu n=2
+        with mock.patch.object(chinh_sua_ai.chatgpt_web, "van_ban_san_sang", return_value=True), mock.patch.object(chinh_sua_ai.chatgpt_web, "ask", ask_thieu):
+            with self.assertRaises(chinh_sua_ai.chatgpt_web.ChatGPTWebError):
                 chinh_sua_ai.chinh_sua(["một", "hai"])
         for hong in ('```json\n["chuỗi trần"]\n```', '```json\n[{"n": "1", "text": "n là chuỗi"}]\n```', "không có mảng nào cả"):
-            with mock.patch.object(chinh_sua_ai.chat_web, "enabled", return_value=True), mock.patch.object(chinh_sua_ai.chat_web, "ask", lambda p, d, _h=hong, **kw: _h):
-                with self.assertRaises(chinh_sua_ai.chat_web.WebChatError, msg=hong):
+            with mock.patch.object(chinh_sua_ai.chatgpt_web, "van_ban_san_sang", return_value=True), \
+                    mock.patch.object(chinh_sua_ai.chatgpt_web, "ask", lambda p, d, _h=hong, **kw: (_h, "")):
+                with self.assertRaises(chinh_sua_ai.chatgpt_web.ChatGPTWebError, msg=hong):
                     chinh_sua_ai.chinh_sua(["một"])
 
     def test_ban_ai_dai_bat_thuong_thi_giu_ban_da_loc(self):

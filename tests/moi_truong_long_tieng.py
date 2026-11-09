@@ -10,6 +10,7 @@ import time
 import unittest
 from unittest import mock
 
+from backend.services.ai import annamax
 from backend.services.giong_noi import long_tieng
 from backend.services.he_thong import co_so_tac_vu
 from backend.services.tu_dong_hoa import quy_trinh
@@ -63,7 +64,9 @@ class DubEnvCase(unittest.TestCase):
             mock.patch.object(long_tieng, "_tts_all", fake_tts), mock.patch.object(long_tieng, "translate_texts", fake_translate),
             mock.patch.object(quy_trinh, "translate_texts", fake_translate),     # tên/mô tả dịch bằng bản giả, không gọi mạng
             mock.patch.object(quy_trinh.chat_web, "enabled", return_value=False),  # không chạm DeepSeek thật của máy đang chạy test
-        ]
+            mock.patch.object(annamax, "meta_enabled", return_value=False),       # và không chạm Annamax/ChatGPT thật (09/11/2026:
+            mock.patch.object(quy_trinh.chatgpt_web, "van_ban_san_sang", return_value=False),  # DeepSeek chỉ còn OCR, viết tên/mô tả
+        ]                                                                          # qua hai cái này, _translate_meta_plain dùng fake_translate
         for p in self._patches:
             p.start()
         lib._save_index([{"id": "a1", "key": "k:a1", "url": "", "title": "V", "rel": "Bilibili/K/v.mp4", "ext": "mp4",

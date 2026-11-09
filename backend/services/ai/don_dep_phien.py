@@ -1,4 +1,5 @@
-"""Dọn dẹp session chat cũ cho Meta AI, DeepSeek và Gemini (chừa lại 2 đoạn gần nhất).
+"""Dọn dẹp session chat cũ cho Meta AI, DeepSeek, Gemini và ChatGPT (chừa lại 2 đoạn gần nhất; ChatGPT còn luôn giữ cuộc dịch đang dùng
+và cuộc riêng của các Page ở tab Nội dung).
 
 Hỗ trợ:
 1. Nút dọn dẹp chủ động trên giao diện web.
@@ -15,6 +16,7 @@ from fastapi import HTTPException
 
 from backend.cau_hinh import THU_MUC_DU_LIEU
 from backend.services.ai import chat_web
+from backend.services.ai import chatgpt_web
 from backend.services.ai import gemini_web
 from backend.services.ai import meta_web
 from backend.services.he_thong.luu_tru import doc_json, ghi_json
@@ -64,9 +66,18 @@ def get_cleanup_status() -> dict:
         }
 
 
+def _cuoc_chatgpt_can_giu() -> list[str]:
+    """Link cuộc riêng của các Page với ChatGPT (tab Nội dung). Không đọc được thì báo lỗi chứ không dọn mù (sẽ xoá mất ngữ cảnh của Page)."""
+    try:
+        from backend.services.noi_dung import du_lieu as dl       # nhập muộn: services/ai không phụ thuộc tab Nội dung lúc nạp module
+        return dl.cac_link_phien_chat("chatgpt")
+    except Exception as e:
+        raise chatgpt_web.ChatGPTWebError(f"Không đọc được cuộc trò chuyện riêng của các Page nên chưa dọn ({type(e).__name__}).") from None
+
+
 def clean_ai_sessions(provider: str = "all", keep: int = KEEP_DEFAULT) -> dict:
     """Xóa các đoạn session chat cũ của AI, chừa lại `keep` đoạn chat gần nhất.
-    `provider`: 'all' | 'deepseek' | 'gemini' | 'meta'
+    `provider`: 'all' | 'deepseek' | 'gemini' | 'meta' | 'chatgpt' ('all' chỉ dọn ChatGPT khi đã đăng nhập, khỏi mở trình duyệt vô ích)
     """
     res = {}
     errors = []
@@ -91,6 +102,13 @@ def clean_ai_sessions(provider: str = "all", keep: int = KEEP_DEFAULT) -> dict:
         except Exception as e:
             res["meta"] = {"ok": False, "provider": "meta", "label": "Meta AI", "error": str(e)}
             errors.append(f"Meta AI: {e}")
+
+    if provider == "chatgpt" or (provider == "all" and chatgpt_web.da_dang_nhap()):
+        try:
+            res["chatgpt"] = chatgpt_web.clean_old_sessions(keep=keep, giu_lai=_cuoc_chatgpt_can_giu())
+        except Exception as e:
+            res["chatgpt"] = {"ok": False, "provider": "chatgpt", "label": "ChatGPT", "error": str(e)}
+            errors.append(f"ChatGPT: {e}")
 
     with _lock:
         now_str = datetime.now().strftime("%Y-%m-%dT%H:%M:%S")

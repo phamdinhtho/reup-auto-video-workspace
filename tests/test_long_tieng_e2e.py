@@ -164,7 +164,7 @@ class DubEndToEndTest(DubEnvCase):
         self.assertIsNone(lib.get_render("a1", "dub"))
 
     def _run_long_with_series(self, series_result: dict) -> tuple:
-        """40 dòng (hơn một lô) với DeepSeek web 'đang dùng': bộ dịch dài được thay bằng bản giả trả `series_result`."""
+        """40 dòng (hơn một lô) với ChatGPT web 'đang dùng': bộ dịch dài được thay bằng bản giả trả `series_result`."""
         seen: dict = {}
 
         def fake_series(texts, target, genre=None, note=None, check=None, progress=None):
@@ -175,19 +175,19 @@ class DubEndToEndTest(DubEnvCase):
         cues = [[i * 0.1, 0.1, f"句{i}"] for i in range(40)]
         req = DubJob(video=EditSource(kind="library", ref="a1"), cues=cues, src_lang="zh", langs=["vi"], keep_original=False,
                      name="thu", duration=6)
-        with mock.patch.object(long_tieng, "current_engine", return_value="webchat"), \
+        with mock.patch.object(long_tieng, "current_engine", return_value="chatgpt"), \
                 mock.patch.object(long_tieng, "translate_series", fake_series):
             job = self.wait_job(long_tieng.create_dub_job(req))
         return job, seen
 
-    def test_long_dialogue_with_deepseek_goes_through_the_series_translator(self):
+    def test_long_dialogue_with_chatgpt_goes_through_the_series_translator(self):
         job, seen = self._run_long_with_series({"polish": {"chunks": 1, "failed": 0, "changed": 3, "terms": 2, "stopped": False}})
         self.assertEqual(job["status"], "done", job.get("error"))
         self.assertEqual((seen["n"], seen["target"]), (40, "vi"))
         self.assertEqual(self.translate_calls, [])                              # không đi đường dịch từng lô cũ
         self.assertEqual(self.tts_calls, [40])
         by = job["result"]["translate"][0]
-        self.assertTrue(by["by"].startswith("DeepSeek") and "rà lại" in by["by"], by)
+        self.assertTrue(by["by"].startswith("ChatGPT") and "rà lại" in by["by"], by)
         self.assertFalse(by["fallback"])
         self.assertTrue((self.root / "Bilibili/K/v.tr.json").is_file())          # đủ tin cậy nên lưu cạnh video
 

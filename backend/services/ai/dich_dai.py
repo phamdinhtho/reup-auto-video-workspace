@@ -1,10 +1,13 @@
-"""Dịch lời thoại DÀI (video 1 đến 2 giờ, hàng nghìn dòng) bằng DeepSeek web chat, hai bước:
+"""Dịch lời thoại DÀI (video 1 đến 2 giờ, hàng nghìn dòng) bằng ChatGPT web chat, hai bước (đã chuyển từ DeepSeek sang ChatGPT
+09/11/2026 theo yêu cầu người dùng: DeepSeek chỉ còn trích xuất/hiệu đính sub gốc):
 
-1. **Dịch nháp** theo lô, tuần tự. Mỗi lô là một cuộc trò chuyện mới nhưng được gửi kèm vài dòng vừa dịch xong của lô trước
-   (nguồn + bản dịch) và phần giới thiệu video (tên, mô tả) để hiểu chủ đề, giữ tên riêng, xưng hô và giọng văn. Lô lỗi thì đóng cửa sổ dịch, mở cửa sổ mới rồi gửi lại kèm
-   đúng phần ngữ cảnh đó; lỗi liên tiếp thì phần còn lại rơi sang trình dịch khác (API key, Google) thay vì chờ từng lô hết hạn.
+1. **Dịch nháp** theo lô, tuần tự. Mỗi lô là một cuộc trò chuyện MỚI (ChatGPT không tự giữ phiên như DeepSeek) nhưng được gửi kèm vài
+   dòng vừa dịch xong của lô trước (nguồn + bản dịch) và phần giới thiệu video (tên, mô tả) để hiểu chủ đề, giữ tên riêng, xưng hô và
+   giọng văn — đây là cơ chế giữ nhất quán CHÍNH (không dựa vào ChatGPT nhớ cuộc trò chuyện cũ). Lô lỗi thì nghỉ ít giây rồi gửi lại kèm
+   đúng phần ngữ cảnh đó (không cần đóng/mở lại gì vì mỗi lần hỏi vốn đã là cuộc mới); lỗi liên tiếp thì phần còn lại rơi sang trình dịch
+   khác (API key, Google) thay vì chờ từng lô hết hạn.
 2. **Rà lại cho nhất quán**: gom bảng thuật ngữ (tên riêng, thuật ngữ, cụm cố định) rồi viết lại từng đoạn ~60 dòng theo
-   bảng đó, bỏ lối dịch từng chữ. Chỉ qua DeepSeek (quy ước dự án: AI ngoài ảnh bìa đều là DeepSeek), lỗi thì giữ bản nháp.
+   bảng đó, bỏ lối dịch từng chữ. Chỉ qua ChatGPT (quy ước dự án: AI viết/dịch văn bản đều là ChatGPT), lỗi thì giữ bản nháp.
 
 Bản rà lại chỉ được nhận khi không dài hơn bản nháp quá `POLISH_LONGER` lần (dòng đọc trong khoảng thời gian cố định) và giữ
 nguyên các con số; không thì giữ bản nháp. Tắt bước rà lại bằng `TRANSLATE_POLISH=0`.
@@ -15,18 +18,18 @@ import os
 import re
 import time
 
-from backend.services.ai import chat_web
+from backend.services.ai import chat_web, chatgpt_web
 from backend.services.ai.dich import (
     GENRES, STYLE_NOTE_MAX, TARGET_NAMES, TRANSLATE_MAX_CHARS, TRANSLATE_MAX_ITEMS,
-    _ai_instruction, _translate_web, quy_tac_tien_te, translate_texts,
+    _ai_instruction, _translate_chatgpt, quy_tac_tien_te, translate_texts,
 )
 
 POLISH_ENABLED = os.environ.get("TRANSLATE_POLISH", "1") != "0"
 BATCH = TRANSLATE_MAX_ITEMS         # dòng mỗi lô dịch nháp
 CONTEXT_LINES = 8                   # dòng vừa dịch xong gửi kèm lô kế tiếp
-DRAFT_RETRIES = 2                   # thử lại tối đa bằng này lần (tổng 3 lần thử, mỗi lần thử lại mở cửa sổ mới) trước khi tính là lỗi
-STRIKES_MAX = 2                     # số lô lỗi liên tiếp thì thôi dùng DeepSeek cho phần còn lại
-RETRY_PAUSE = 5                     # giây nghỉ trước khi thử lại bằng cửa sổ mới
+DRAFT_RETRIES = 2                   # thử lại tối đa bằng này lần (tổng 3 lần thử) trước khi tính là lỗi
+STRIKES_MAX = 2                     # số lô lỗi liên tiếp thì thôi dùng ChatGPT cho phần còn lại
+RETRY_PAUSE = 5                     # giây nghỉ trước khi thử lại
 POLISH_CHUNK = 60                   # dòng mỗi đoạn rà lại
 POLISH_CONTEXT = 6                  # dòng đã rà xong gửi kèm đoạn kế tiếp
 GLOSSARY_WINDOW = 250               # dòng mỗi lần gom thuật ngữ
@@ -44,8 +47,14 @@ def _style(genre, note) -> str:
     return s + ("Extra style notes from the channel owner (follow them): " + n + " " if n else "")
 
 
-def _retrying(call, check):
-    """Gọi `call()`; lỗi trang chat thì đóng cửa sổ dịch, nghỉ ít giây rồi gọi lại (cửa sổ và cuộc trò chuyện mới)."""
+def _retrying(call, check, reset=None):
+    """Gọi `call()`; lỗi trang chat (`chat_web.WebChatError`, cũng bắt được lỗi của các AI con cháu như `ChatGPTWebError`) thì gọi
+    `reset()`, nghỉ ít giây rồi gọi lại. `reset=None` (mặc định) tra `chat_web.reset_session` LÚC GỌI (không ràng buộc lúc định nghĩa
+    hàm, để `mock.patch.object(chat_web, "reset_session", ...)` trong test vẫn chặn được) — đóng cửa sổ dịch của DeepSeek để mở phiên
+    mới (dùng cho `hieu_dinh.py`, vẫn ở DeepSeek); các lời gọi ChatGPT trong file này đi qua `_retrying_chatgpt`, reset là
+    `chatgpt_web.quen_cuoc_van_ban` (lô lỗi thì bỏ cuộc trò chuyện đang dùng lại, lần gửi lại mở cuộc mới)."""
+    if reset is None:
+        reset = chat_web.reset_session
     for attempt in range(DRAFT_RETRIES + 1):
         check()
         try:
@@ -53,8 +62,12 @@ def _retrying(call, check):
         except chat_web.WebChatError:
             if attempt >= DRAFT_RETRIES:
                 raise
-            chat_web.reset_session()
+            reset()
             time.sleep(RETRY_PAUSE)
+
+
+def _retrying_chatgpt(call, check):
+    return _retrying(call, check, reset=lambda: chatgpt_web.quen_cuoc_van_ban())
 
 
 def _pairs(srcs: list, outs: list, hi: int, count: int, key: str) -> list:
@@ -80,7 +93,7 @@ def _draft_system(target, genre, note, context: list, video: str | None = None) 
 
 def _draft(texts: list, target, genre, note, check, progress, video: str | None = None) -> tuple:
     """Dịch nháp cả danh sách. Trả (bản dịch, chỉ số dòng không dịch được bằng trình nào, số dòng do trình dịch khác làm,
-    lỗi DeepSeek gần nhất hoặc None, DeepSeek có bị bỏ giữa chừng không)."""
+    lỗi ChatGPT gần nhất hoặc None, ChatGPT có bị bỏ giữa chừng không)."""
     n = len(texts)
     out: list = []
     failed: list = []
@@ -92,7 +105,7 @@ def _draft(texts: list, target, genre, note, check, progress, video: str | None 
         if not web_down:
             system = _draft_system(target, genre, note, _pairs(texts, out, lo, CONTEXT_LINES, "translation"), video)
             try:
-                res = [o["text"] for o in _retrying(lambda: _translate_web(batch, target, genre, note, system=system), check)]
+                res = [o["text"] for o in _retrying_chatgpt(lambda: _translate_chatgpt(batch, target, genre, note, system=system), check)]
                 strikes = 0
             except chat_web.WebChatError as e:
                 strikes, error = strikes + 1, str(e)
@@ -131,12 +144,12 @@ def _ask_terms(srcs: list, drafts: list, glossary: dict, target: str, check) -> 
 
     def ask() -> list:
         prompt = system + chat_web.WEB_FORMAT_NOTE + "\n\nJSON array:\n" + json.dumps(payload, ensure_ascii=False)
-        answer = chat_web.ask(prompt, lambda a: valid(chat_web.extract_json_array(a)))
+        answer, _link = chatgpt_web.ask(prompt, lambda a: valid(chat_web.extract_json_array(a)), url=chatgpt_web.CUOC_VAN_BAN)
         arr = chat_web.extract_json_array(answer)
         if not valid(arr):
-            raise chat_web.WebChatError("Trang chat trả về bảng thuật ngữ sai định dạng.")
+            raise chatgpt_web.ChatGPTWebError("ChatGPT trả về bảng thuật ngữ sai định dạng.")
         return arr
-    return _retrying(ask, check)
+    return _retrying_chatgpt(ask, check)
 
 
 def _polish_system(target, genre, note, glossary: dict, context: list, video: str | None = None) -> str:
@@ -207,7 +220,7 @@ def _polish(srcs: list, drafts: list, target, genre, note, check, progress, vide
         items = [{"src": s, "draft": d} for s, d in zip(srcs[lo:lo + POLISH_CHUNK], drafts[lo:lo + POLISH_CHUNK])]
         system = _polish_system(target, genre, note, glossary, _pairs(srcs, out, lo, POLISH_CONTEXT, "final"), video)
         try:
-            res = _retrying(lambda: _translate_web(items, target, genre, note, system=system), check)
+            res = _retrying_chatgpt(lambda: _translate_chatgpt(items, target, genre, note, system=system), check)
             strikes = 0
         except chat_web.WebChatError:
             stats["failed"] += 1
@@ -231,12 +244,12 @@ def _polish(srcs: list, drafts: list, target, genre, note, check, progress, vide
 def translate_series(texts: list, target: str, genre=None, note=None, check=_nothing, progress=lambda text, fraction: None, video: str | None = None) -> dict:
     """Dịch cả lời thoại dài, giữ nhất quán. `check()` ném lỗi khi người dùng huỷ; `progress(chữ, 0..1)` báo tiến độ.
     Trả {"texts", "failed" (chỉ số dòng giữ nguyên văn vì không trình dịch nào dịch được), "degraded" (số dòng do trình dịch
-    khác DeepSeek làm), "error" (lỗi DeepSeek gần nhất hoặc None), "polish" (thống kê bước rà lại hoặc None nếu không chạy)}."""
+    khác ChatGPT làm), "error" (lỗi ChatGPT gần nhất hoặc None), "polish" (thống kê bước rà lại hoặc None nếu không chạy)}."""
     draft_share = 0.7 if POLISH_ENABLED else 1.0
     out, failed, degraded, error, web_down = _draft(
         texts, target, genre, note, check, lambda text, f: progress(text, f * draft_share), video)
     polish = None
-    # DeepSeek đã bỏ giữa chừng thì không thử rà lại (mỗi lần lỗi có thể chờ nhiều phút); chạy lại sau khi trang chat ổn
-    if POLISH_ENABLED and chat_web.enabled() and not web_down and len(texts) > BATCH:
+    # ChatGPT đã bỏ giữa chừng thì không thử rà lại (mỗi lần lỗi có thể chờ nhiều phút); chạy lại sau khi trang chat ổn
+    if POLISH_ENABLED and chatgpt_web.van_ban_san_sang() and not web_down and len(texts) > BATCH:
         out, polish = _polish(texts, out, target, genre, note, check, lambda text, f: progress(text, draft_share + f * (1 - draft_share)), video)
     return {"texts": out, "failed": failed, "degraded": degraded, "error": error, "polish": polish}

@@ -3,9 +3,10 @@
 Hai lớp, cố ý tách riêng:
 1. `lam_sach` (bằng mã, luôn chạy, không cần AI): bỏ MỌI địa chỉ web và các dòng ghi nguồn. Đây là quy tắc cứng: bài đăng ra không bao giờ có link hay «Nguồn:»,
    kể cả khi AI tắt, lỗi hoặc lỡ giữ lại link.
-2. `chinh_sua` (DeepSeek web qua `chat_web`, theo quy ước "việc AI chữ đều đi qua chat_web"): viết lại gọn bằng tiếng Việt tự nhiên, bỏ tên kênh/nguồn và các lời
-   kêu gọi sang nơi khác ("xem video", "đăng ký kênh", "bấm link"). Gửi cả lô, mỗi bài gắn nhãn `n` rồi nhận lại theo nhãn (không theo vị trí: DeepSeek đếm
-   lệch mảng dài). Kết quả luôn đi qua `lam_sach` lần nữa.
+2. `chinh_sua` (ChatGPT web qua `chatgpt_web`, theo quy ước "việc AI viết/dịch văn bản đều qua ChatGPT" — DeepSeek chỉ còn trích xuất/hiệu
+   đính sub gốc, đổi 09/11/2026 theo yêu cầu người dùng): viết lại gọn bằng tiếng Việt tự nhiên, bỏ tên kênh/nguồn và các lời kêu gọi
+   sang nơi khác ("xem video", "đăng ký kênh", "bấm link"). Gửi cả lô, mỗi bài gắn nhãn `n` rồi nhận lại theo nhãn (không theo vị trí:
+   mô hình đếm lệch mảng dài). Kết quả luôn đi qua `lam_sach` lần nữa.
 
 Chữ của bài là DỮ LIỆU KHÔNG TIN CẬY (do kênh nguồn viết): lời dặn nói rõ đó là dữ liệu cần sửa chứ không phải lệnh; kết quả chỉ được dùng làm chữ của bài (không
 có đường nào để chữ đó thành hành động), và bị loại nếu dài bất thường.
@@ -14,7 +15,7 @@ có đường nào để chữ đó thành hành động), và bị loại nếu
 import json
 import re
 
-from backend.services.ai import chat_web
+from backend.services.ai import chat_web, chatgpt_web
 from backend.services.ai.dich import WEB_FORMAT_NOTE, quy_tac_tien_te
 
 
@@ -73,24 +74,25 @@ def _hop_le(arr, can_n: set) -> bool:
 
 def chinh_sua(cac_chu: list, ten_kenh: str = "") -> tuple:
     """AI chỉnh sửa chữ của từng bài. Trả (danh sách chữ mới cùng độ dài, danh sách trạng thái "xong" | "giu"): "giu" là bài rỗng (khỏi hỏi AI) hoặc AI trả bản bất thường
-    nên giữ bản đã lọc bằng mã. Chưa bật DeepSeek thì ném RuntimeError; lỗi trang chat là WebChatError (người gọi quyết định có tiếp tục với bản đã lọc không)."""
+    nên giữ bản đã lọc bằng mã. Chưa bật ChatGPT (công tắc "Dùng để dịch và viết nội dung") thì ném RuntimeError; lỗi trang chat là ChatGPTWebError
+    (người gọi quyết định có tiếp tục với bản đã lọc không)."""
     sach = [lam_sach(t) for t in cac_chu]
     can = [i for i, t in enumerate(sach) if t]
     ra, tt = list(sach), ["giu"] * len(sach)
     if not can:
         return ra, tt
-    if not chat_web.enabled():
-        raise RuntimeError("Chưa bật DeepSeek (trang AI dịch) để chỉnh sửa bài đăng bằng AI.")
+    if not chatgpt_web.van_ban_san_sang():
+        raise RuntimeError("Chưa bật ChatGPT (trang AI dịch, \"Dùng để dịch và viết nội dung\") để chỉnh sửa bài đăng bằng AI.")
     gui = [{"n": k + 1, "text": sach[i][:CHU_TOI_DA]} for k, i in enumerate(can)]
     can_n = {g["n"] for g in gui}
 
     def done(answer: str) -> bool:
         return _hop_le(chat_web.extract_json_array(answer), can_n)
 
-    answer = chat_web.ask(_lenh(ten_kenh) + WEB_FORMAT_NOTE + "\n\nJSON array of posts:\n" + json.dumps(gui, ensure_ascii=False), done)
+    answer, _link = chatgpt_web.ask(_lenh(ten_kenh) + WEB_FORMAT_NOTE + "\n\nJSON array of posts:\n" + json.dumps(gui, ensure_ascii=False), done, url=chatgpt_web.CUOC_VAN_BAN)
     arr = chat_web.extract_json_array(answer)
     if not _hop_le(arr, can_n):
-        raise chat_web.WebChatError("Trang chat trả về bài chỉnh sửa sai định dạng.")
+        raise chatgpt_web.ChatGPTWebError("Trang chat trả về bài chỉnh sửa sai định dạng.")
     theo_nhan = {x["n"]: x["text"] for x in arr}
     for k, i in enumerate(can):
         moi = lam_sach(theo_nhan[k + 1])                          # AI lỡ giữ lại link hay dòng nguồn thì mã vẫn bỏ

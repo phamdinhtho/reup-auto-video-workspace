@@ -27,7 +27,7 @@ from urllib.parse import urlencode
 from fastapi import HTTPException
 
 from backend.cau_hinh import THU_MUC_DU_LIEU
-from backend.services.ai import chat_web, chu_anh_bia, dich, gemini_web, meta_web
+from backend.services.ai import chat_web, chatgpt_web, chu_anh_bia, dich, gemini_web, meta_web
 from backend.services.giong_noi import giong_vieneu, long_tieng, nhan_dang_giong
 from backend.services.he_thong import co_so_tac_vu, nhat_ky_loi
 from backend.services.kho_video import kho
@@ -334,11 +334,13 @@ def _kt_dich_api(_):
     return OK, f"{ket_qua.get('model', '')}: “{ket_qua.get('sample', '')}” ({ket_qua.get('ms', '?')} ms)"
 
 
-def _kiem_tra_chat_web(mo_dun, loi_cls, can_bat: bool, sau: bool):
-    """Dùng chung cho DeepSeek, Gemini, Meta AI: xem cấu hình / đăng nhập; chỉ mở cửa sổ trình duyệt khi `sau`."""
+def _kiem_tra_chat_web(mo_dun, loi_cls, can_bat: bool, sau: bool, truong: str = "enabled"):
+    """Dùng chung cho DeepSeek, ChatGPT, Gemini, Meta AI: xem cấu hình / đăng nhập; chỉ mở cửa sổ trình duyệt khi `sau`.
+    `truong`: tên trường công tắc trong `mo_dun.status()` (chatgpt_web có hai công tắc độc lập, "enabled" là "dùng làm dự phòng" của tab
+    Nội dung còn "van_ban" là "dùng để dịch và viết nội dung" — kiểm tra ở đây dùng `truong="van_ban"`)."""
     s = mo_dun.status()
     ten = s.get("label") or "Trang web chat"
-    if can_bat and not s.get("enabled"):
+    if can_bat and not s.get(truong):
         return BO_QUA, f"{ten} đang tắt."
     if not s.get("logged_in_at"):
         if can_bat:
@@ -358,9 +360,14 @@ def _kiem_tra_chat_web(mo_dun, loi_cls, can_bat: bool, sau: bool):
     return OK, f"{ten}: đã đăng nhập (bật Kiểm tra sâu để thử kết nối thật)."
 
 
-@_dang_ky("deepseek", "dich", "DeepSeek (dịch qua trang web)", sau=True)
+@_dang_ky("deepseek", "dich", "DeepSeek (đọc chữ trên ảnh)", sau=True)
 def _kt_deepseek(boi_canh):
     return _kiem_tra_chat_web(chat_web, chat_web.WebChatError, True, bool(boi_canh.get("sau")))
+
+
+@_dang_ky("chatgpt", "dich", "ChatGPT (dịch và viết nội dung)", sau=True)
+def _kt_chatgpt(boi_canh):
+    return _kiem_tra_chat_web(chatgpt_web, chatgpt_web.ChatGPTWebError, True, bool(boi_canh.get("sau")), truong="van_ban")
 
 
 @_dang_ky("gemini", "dich", "Gemini web (ảnh bìa)", sau=True)

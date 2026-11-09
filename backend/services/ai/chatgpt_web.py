@@ -1,8 +1,9 @@
 """Viết nội dung chữ bằng trang web chatgpt.com qua một cửa sổ Edge/Chrome THẬT: AI DỰ PHÒNG khi Claude hết lượt (tab Nội dung).
 
 Cùng cách làm với `claude_web` (xem docstring ở đó): trình duyệt thật qua DevTools, KHÔNG giả UA hay che dấu hiệu tự động hoá, đăng nhập MỘT lần
-bằng cửa sổ không có cổng gỡ lỗi (nên dùng TÀI KHOẢN PHỤ), mỗi lượt hỏi mở một cuộc trò chuyện MỚI, phiên và cấu hình riêng
-(`data/chatgptweb.json`, hồ sơ `data/login/chatgpt-web/`). Đọc câu trả lời bằng cùng script `claude_web._STATE_SCRIPT` (nhiều bộ chọn rồi tìm theo cấu trúc).
+bằng cửa sổ không có cổng gỡ lỗi (nên dùng TÀI KHOẢN PHỤ), phiên và cấu hình riêng (`data/chatgptweb.json`, hồ sơ `data/login/chatgpt-web/`).
+Cuộc trò chuyện: việc văn bản của AI dịch (`url=CUOC_VAN_BAN`) DÙNG LẠI cuộc gần nhất và chỉ mở cuộc mới khi cuộc đó lỗi (cùng quy ước với DeepSeek
+ở `chat_web`, tránh bị coi là spam); tab Nội dung truyền link cuộc riêng của Page hoặc không truyền gì (cuộc mới). Dọn chat cũ: `clean_old_sessions`. Đọc câu trả lời bằng cùng script `claude_web._STATE_SCRIPT` (nhiều bộ chọn rồi tìm theo cấu trúc).
 
 Điểm riêng: chatgpt.com cho CHAT ẨN DANH (không đăng nhập vẫn có ô chat), nên "đã đăng nhập" không suy ra được từ việc thấy ô chat; ta nhận ra bằng nút
 Đăng nhập/Đăng ký của trang (`ANON_SELECTOR`) và coi là chưa đăng nhập khi còn thấy chúng. Giống claude.ai, chatgpt.com đặt Cloudflare phía trước: gặp xác minh
@@ -31,6 +32,7 @@ LABEL = "ChatGPT"
 URL_TRANG_CHU = "https://chatgpt.com/"
 URL_CUOC_MOI = "https://chatgpt.com/"
 TIEN_TO_CUOC = "https://chatgpt.com/c/"
+CUOC_VAN_BAN = "van-ban"        # giá trị `url` đặc biệt của ask(): tiếp tục cuộc trò chuyện dùng gần nhất của việc văn bản (AI dịch)
 CONFIG_FILE = Path(os.environ.get("CHATGPTWEB_FILE") or THU_MUC_DU_LIEU / "chatgptweb.json")
 PROFILE_DIR = Path(os.environ.get("CHATGPTWEB_DIR") or THU_MUC_DU_LIEU / "login") / "chatgpt-web"
 INPUT_SELECTOR = os.environ.get("CHATGPT_INPUT_SELECTOR") or '#prompt-textarea, div[contenteditable="true"].ProseMirror, textarea'
@@ -89,21 +91,47 @@ def _update_config(**changes) -> None:
     ghi_json(CONFIG_FILE, cfg, "cấu hình ChatGPT web")
 
 
+def cuoc_van_ban() -> str:
+    """Link cuộc trò chuyện việc văn bản (AI dịch) đang dùng lại, "" nếu chưa có hoặc vừa bỏ vì lỗi."""
+    url = str(_read_config().get("cuoc_van_ban") or "")
+    return url if url.startswith(TIEN_TO_CUOC) else ""
+
+
+def quen_cuoc_van_ban() -> None:
+    """Bỏ cuộc trò chuyện việc văn bản đang dùng: lượt sau mở cuộc mới. CHỈ gọi khi cuộc đó lỗi (quy ước: dùng lại cuộc cũ, lỗi mới mở cuộc mới)."""
+    _ghi_cuoc_van_ban("")
+
+
+def _ghi_cuoc_van_ban(url: str) -> None:
+    try:
+        if url != str(_read_config().get("cuoc_van_ban") or ""):
+            _update_config(cuoc_van_ban=url)
+    except Exception:
+        pass                    # không ghi được thì lượt sau mở cuộc mới, không làm hỏng câu trả lời đã có
+
+
 def enabled() -> bool:
     """Công tắc "Dùng làm dự phòng" của tab Nội dung (viết bài khi Claude hết lượt)."""
     return _read_config().get("enabled") is True
 
 
-def video_meta_enabled() -> bool:
-    """Công tắc "Dùng để viết tên và mô tả video" ở trang AI dịch (thay DeepSeek). Độc lập với `enabled()`: dùng chung phiên đăng nhập
-    nhưng người dùng có thể bật cái này mà không bật cái kia (và ngược lại)."""
-    return _read_config().get("video_meta") is True
+def van_ban_enabled() -> bool:
+    """Công tắc "Dùng để dịch và viết nội dung" ở trang AI dịch: ChatGPT làm MỌI việc văn bản thay DeepSeek (dịch lời thoại, viết tên/mô
+    tả video, gợi ý hashtag, rút gọn dòng cho vừa thời lượng, đoán ngôn ngữ, chỉnh bài đăng cộng đồng). DeepSeek (09/11/2026, theo yêu cầu
+    người dùng) chỉ còn giữ vai trò trích xuất và hiệu đính sub gốc (đọc chữ trên ảnh). Độc lập với `enabled()` (công tắc "dùng làm dự
+    phòng" của tab Nội dung): dùng chung phiên đăng nhập nhưng người dùng có thể bật cái này mà không bật cái kia (và ngược lại)."""
+    return _read_config().get("van_ban") is True
 
 
-def set_video_meta(on: bool) -> dict:
+def van_ban_san_sang() -> bool:
+    """`van_ban_enabled()` VÀ đã đăng nhập VÀ không đang nghỉ vì hết lượt — điều kiện thật để gọi `ask()` cho việc văn bản."""
+    return van_ban_enabled() and da_dang_nhap() and time.time() >= _het_han_muc_den
+
+
+def set_van_ban(on: bool) -> dict:
     if on and not da_dang_nhap():
         raise HTTPException(409, "Chưa đăng nhập ChatGPT: hãy bấm Đăng nhập trước.")
-    _update_config(video_meta=bool(on))
+    _update_config(van_ban=bool(on))
     return status()
 
 
@@ -130,7 +158,7 @@ def status() -> dict:
     cfg = _read_config()
     with _login_lock:
         login = {"state": _login["state"], "message": _login["message"]}
-    return {"label": LABEL, "enabled": cfg.get("enabled") is True, "video_meta": cfg.get("video_meta") is True,
+    return {"label": LABEL, "enabled": cfg.get("enabled") is True, "van_ban": cfg.get("van_ban") is True,
             "logged_in_at": str(cfg.get("logged_in_at") or ""),
             "browser": trinh_duyet_bilibili.tim_trinh_duyet() is not None, "login": login, "last": dict(_last), "nghi_giay": con_nghi_giay()}
 
@@ -315,17 +343,26 @@ def _hoi_mot_lan(prompt: str, done, timeout: float, url: str = "") -> tuple[str,
 # ---------------------------------------------------------------- API cho phần còn lại của app
 
 def ask(prompt: str, done, timeout: float = ASK_TIMEOUT, url: str = "") -> tuple[str, str]:
-    """Hỏi ChatGPT trong một cuộc trò chuyện MỚI (hoặc tiếp tục cuộc ở `url` nếu có: giữ ngữ cảnh, không tạo cuộc mới; cuộc đó không còn thì mở cuộc mới). Trả (chữ trả lời, link cuộc trò chuyện hoặc ""). `ChatGPTHetHanMuc` khi hết lượt (nghỉ HET_HAN_MUC_NGHI giây)."""
+    """Hỏi ChatGPT. `url` rỗng: cuộc trò chuyện MỚI (tab Nội dung khi Page chưa có cuộc riêng). `url` là link cuộc: tiếp tục cuộc đó (giữ ngữ cảnh,
+    không tạo cuộc mới; cuộc đó không còn thì mở cuộc mới). `url=CUOC_VAN_BAN` (mọi việc văn bản của AI dịch): tiếp tục cuộc dùng gần nhất và nhớ
+    lại link; cuộc đó lỗi (không trả lời, sai định dạng, không gõ được...) thì quên nó để lần thử lại mở cuộc mới — chưa đăng nhập, bị xác minh, hết
+    lượt hay trình duyệt hỏng không phải lỗi của cuộc nên giữ. Mọi prompt phải tự đủ bối cảnh vì cuộc dùng chung cho nhiều việc. Trả (chữ trả lời,
+    link cuộc trò chuyện hoặc ""). `ChatGPTHetHanMuc` khi hết lượt (nghỉ HET_HAN_MUC_NGHI giây)."""
     global _het_han_muc_den
+    van_ban = url == CUOC_VAN_BAN
     with _login_lock:
         if _login["state"] == "waiting":
             raise ChatGPTWebError("Đang mở cửa sổ đăng nhập ChatGPT, hãy hoàn tất hoặc huỷ trước.")
     if not _browser_lock.acquire(timeout=QUEUE_TIMEOUT):
         raise ChatGPTWebError("ChatGPT đang bận với lượt khác, hãy thử lại sau.")
     try:
+        if van_ban:
+            url = cuoc_van_ban()          # đọc trong khoá: lượt ngay trước vừa ghi link là lượt này thấy
         text, link = _hoi_mot_lan(prompt, done, timeout, url)
         if _session is not None:
             _session["used"] = time.time()
+        if van_ban and link:
+            _ghi_cuoc_van_ban(link)
     except ChatGPTHetHanMuc as e:
         _het_han_muc_den = time.time() + HET_HAN_MUC_NGHI
         _set_last(False, str(e))
@@ -333,6 +370,8 @@ def ask(prompt: str, done, timeout: float = ASK_TIMEOUT, url: str = "") -> tuple
     except chat_web.WebChatError as e:
         if _session is not None:
             _session["used"] = time.time()
+        if van_ban and str(e) not in (MSG_CHUA_DANG_NHAP, MSG_THU_THACH):
+            quen_cuoc_van_ban()           # cuộc này lỗi: lần thử lại mở cuộc mới
         _set_last(False, str(e))
         raise ChatGPTWebError(str(e)) from None
     except Exception as e:
@@ -347,6 +386,98 @@ def ask(prompt: str, done, timeout: float = ASK_TIMEOUT, url: str = "") -> tuple
         _browser_lock.release()
     _set_last(True)
     return text, link
+
+
+# Chạy trong trang chatgpt.com đã đăng nhập, dùng chính API mà giao diện của trang dùng: lấy dấu đăng nhập ở /api/auth/session (KHÔNG trả nó ra
+# ngoài), liệt kê cuộc trò chuyện mới nhất trước (/backend-api/conversations, order=updated), "xoá" một cuộc bằng PATCH {is_visible: false} (đúng
+# việc nút Xoá của trang làm). Cuộc đã ghim/gắn sao không đếm vào `keep` và không bị xoá; cuộc có mã trong `protect` luôn được giữ. Mỗi vòng xoá
+# phần cũ rồi hỏi lại từ đầu (danh sách dồn lên sau khi xoá), giãn cách giữa các lệnh xoá. Trả JSON chỉ có số đếm và thông báo lỗi.
+_CLEAN_SESSIONS_SCRIPT = """(async (keep, dry, protect) => {
+  const out = {ok: false, deleted: 0, would_delete: 0, total: 0, protected: 0};
+  let token = '';
+  try {
+    const r = await fetch('/api/auth/session', {credentials: 'include'});
+    const d = await r.json().catch(() => null);
+    token = (d && d.accessToken) || '';
+  } catch (e) {}
+  if (!token) { out.error = 'Không lấy được dấu đăng nhập của trang (chưa đăng nhập hoặc phiên đã hết hạn).'; return JSON.stringify(out); }
+  const headers = {'Authorization': 'Bearer ' + token};
+  const giu = new Set(protect);
+  const ghim = (c) => !!(c.is_starred || c.pinned || c.is_pinned || c.pinned_time);
+  for (let round = 0; round < 6; round++) {
+    const r = await fetch('/backend-api/conversations?offset=0&limit=100&order=updated', {headers});
+    if (!r.ok) { out.error = 'Lấy danh sách cuộc trò chuyện lỗi (HTTP ' + r.status + ').'; return JSON.stringify(out); }
+    const d = await r.json().catch(() => null);
+    if (!d || !Array.isArray(d.items)) { out.error = 'Danh sách cuộc trò chuyện sai định dạng.'; return JSON.stringify(out); }
+    const thuong = d.items.filter(c => c && c.id && !ghim(c));
+    const cu = thuong.slice(keep);
+    const xoa = cu.filter(c => !giu.has(c.id));
+    if (round === 0) { out.total = typeof d.total === 'number' ? d.total : d.items.length; out.protected = cu.length - xoa.length; }
+    if (dry) { out.ok = true; out.would_delete = xoa.length; return JSON.stringify(out); }
+    let done = 0;
+    for (const c of xoa) {
+      const x = await fetch('/backend-api/conversation/' + encodeURIComponent(c.id), {
+        method: 'PATCH', headers: {...headers, 'Content-Type': 'application/json'}, body: JSON.stringify({is_visible: false})});
+      if (!x.ok) { out.error = 'Xoá cuộc trò chuyện lỗi (HTTP ' + x.status + ').'; return JSON.stringify(out); }
+      done++;
+      await new Promise(res => setTimeout(res, 400));
+    }
+    out.deleted += done;
+    if (!done || d.items.length < 100) break;
+  }
+  out.ok = true;
+  return JSON.stringify(out);
+})"""
+
+
+def _ma_cuoc(url: str) -> str:
+    """Mã cuộc trò chuyện trong link https://chatgpt.com/c/<mã>, "" nếu không phải link cuộc."""
+    if not str(url or "").startswith(TIEN_TO_CUOC):
+        return ""
+    return url[len(TIEN_TO_CUOC):].split("?")[0].split("#")[0].split("/")[0]
+
+
+def clean_old_sessions(keep: int = 2, dry_run: bool = False, giu_lai: list | tuple = ()) -> dict:
+    """Xoá các cuộc trò chuyện cũ trên chatgpt.com, chừa `keep` cuộc gần nhất; LUÔN giữ cuộc việc văn bản đang dùng lại (`cuoc_van_ban`) và mọi link
+    trong `giu_lai` (cuộc riêng của các Page ở tab Nội dung, người gọi truyền vào), không đụng cuộc đã ghim. `dry_run` chỉ đếm. Lỗi (chưa đăng
+    nhập, API từ chối) là ChatGPTWebError, không giả vờ thành công. Trả {ok, provider, label, deleted, would_delete, kept, total, protected}."""
+    with _login_lock:
+        if _login["state"] == "waiting":
+            raise ChatGPTWebError("Đang mở cửa sổ đăng nhập ChatGPT, hãy hoàn tất hoặc huỷ trước.")
+    if not _browser_lock.acquire(timeout=QUEUE_TIMEOUT):
+        raise ChatGPTWebError("ChatGPT đang bận với lượt khác, hãy thử lại sau.")
+    try:
+        bao_ve = sorted({m for m in (_ma_cuoc(u) for u in [cuoc_van_ban(), *giu_lai]) if m})
+        try:
+            cdp, sid = _page()
+            cdp.call("Page.navigate", {"url": URL_TRANG_CHU}, session=sid, timeout=PAGE_TIMEOUT)
+            _cho_o_chat(cdp, sid, "", READY_TIMEOUT)
+            script = f"({_CLEAN_SESSIONS_SCRIPT})({int(keep)}, {'true' if dry_run else 'false'}, {json.dumps(bao_ve)})"
+            raw = cdp.call("Runtime.evaluate", {"expression": script, "awaitPromise": True, "returnByValue": True}, session=sid, timeout=180)
+        except ChatGPTWebError:
+            raise
+        except Exception as e:
+            try:
+                _close_session()
+            except Exception:
+                pass
+            raise ChatGPTWebError(f"Không điều khiển được trình duyệt ({type(e).__name__}: {str(e)[:80]}).") from None
+        if _session is not None:
+            _session["used"] = time.time()
+        val = (raw.get("result") or {}).get("value")
+        try:
+            res = json.loads(val) if isinstance(val, str) else {}
+        except ValueError:
+            res = {}
+        if not res.get("ok"):
+            raise ChatGPTWebError(f"Không dọn được cuộc trò chuyện của {LABEL}: {res.get('error') or 'trang không trả kết quả'} "
+                                  f"(đã xoá {int(res.get('deleted') or 0)} cuộc trước khi lỗi).")
+        total, deleted = int(res.get("total") or 0), int(res.get("deleted") or 0)
+        return {"ok": True, "provider": "chatgpt", "label": LABEL, "dry_run": bool(dry_run), "deleted": deleted,
+                "would_delete": int(res.get("would_delete") or 0), "kept": max(0, total - deleted), "total": total,
+                "protected": int(res.get("protected") or 0)}
+    finally:
+        _browser_lock.release()
 
 
 def check() -> dict:

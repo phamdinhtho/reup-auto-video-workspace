@@ -11,7 +11,7 @@ from unittest import mock
 from fastapi import HTTPException
 
 from backend.services.ai import dich as tr
-from backend.services.ai import annamax, chat_web
+from backend.services.ai import annamax, chatgpt_web
 
 SECRET = "AIzaSyFAKE-SECRET-VALUE-1234567890"
 
@@ -22,7 +22,7 @@ class ChainTest(unittest.TestCase):
         root = Path(self.tmp.name)
         self.patches = [
             mock.patch.object(tr, "AI_FILE", root / "translate.json"),
-            mock.patch.object(chat_web, "CONFIG_FILE", root / "webchat.json"),
+            mock.patch.object(chatgpt_web, "CONFIG_FILE", root / "chatgptweb.json"),
             mock.patch.object(annamax, "CONFIG_FILE", root / "annamax.json"),
             mock.patch.dict(os.environ, {}, clear=False),
         ]
@@ -43,9 +43,9 @@ class ChainTest(unittest.TestCase):
         c = tr.translator_chain()
         return c["current"], {i["id"]: i for i in c["chain"]}
 
-    def test_order_is_annamax_webchat_api_google(self):
+    def test_order_is_annamax_chatgpt_api_google(self):
         c = tr.translator_chain()
-        self.assertEqual([i["id"] for i in c["chain"]], ["annamax", "webchat", "api", "google"])
+        self.assertEqual([i["id"] for i in c["chain"]], ["annamax", "chatgpt", "api", "google"])
 
     def test_nothing_configured_uses_google(self):
         current, by = self.states()
@@ -53,8 +53,8 @@ class ChainTest(unittest.TestCase):
         self.assertEqual(by["google"]["state"], "active")
         self.assertEqual(by["api"]["state"], "off")
         self.assertIn("Chưa có key", by["api"]["note"])
-        self.assertEqual(by["webchat"]["state"], "off")
-        self.assertIn("Chưa đăng nhập", by["webchat"]["note"])
+        self.assertEqual(by["chatgpt"]["state"], "off")
+        self.assertIn("Chưa đăng nhập", by["chatgpt"]["note"])
 
     def test_gemini_key_is_the_active_translator(self):
         tr.add_ai_key("gemini", SECRET, "gemini-2.5-flash", None, None)
@@ -145,12 +145,12 @@ class ChainTest(unittest.TestCase):
         tr.set_api_enabled(False)
         self.assertEqual(tr.translator_chain()["current"], "google")
 
-    def test_deepseek_web_outranks_api_key(self):
+    def test_chatgpt_outranks_api_key(self):
         tr.add_ai_key("gemini", SECRET, "m", None, None)
-        with mock.patch.object(chat_web, "enabled", return_value=True):
+        with mock.patch.object(chatgpt_web, "van_ban_san_sang", return_value=True):
             current, by = self.states()
-        self.assertEqual(current, "webchat")
-        self.assertEqual(by["webchat"]["state"], "active")
+        self.assertEqual(current, "chatgpt")
+        self.assertEqual(by["chatgpt"]["state"], "active")
         self.assertEqual(by["api"]["state"], "ready")     # sẵn sàng nhưng đang nhường
 
     def test_claude_cli_is_gone_from_the_chain(self):
@@ -159,6 +159,10 @@ class ChainTest(unittest.TestCase):
         self.assertFalse(hasattr(tr, "_translate_claude"))
         tr.add_ai_key("gemini", SECRET, "m", None, None)
         self.assertEqual(tr.translator_chain()["current"], "api")
+
+    def test_deepseek_is_gone_from_the_chain(self):
+        """09/11/2026: DeepSeek chỉ còn trích xuất/hiệu đính sub gốc, không dịch nữa."""
+        self.assertNotIn("webchat", [i["id"] for i in tr.translator_chain()["chain"]])
 
     def test_last_error_is_attached_to_the_active_translator_only(self):
         tr.add_ai_key("gemini", SECRET, "m", None, None)

@@ -42,7 +42,7 @@ from backend.services.dung_video import anh_bia_moi, doan_ket
 from backend.services.phu_de import che_phu_de, doc_chu, hieu_dinh, phu_de_meta
 from backend.services.ai import annamax, chatgpt_web, meta_web, chat_web
 from backend.services.ai.dich import (
-    META_TITLE_MAX, clip_text, compose_meta, compose_meta_annamax, compose_meta_chatgpt, guess_language, translate_texts,
+    META_TITLE_MAX, clip_text, compose_meta_annamax, compose_meta_chatgpt, guess_language, translate_texts,
 )
 
 
@@ -308,30 +308,23 @@ def _split_for_translate(line: str, limit: int = 280) -> list:
 
 
 def _translate_meta(title: str, description: str, genre, note, cues: list | None = None) -> tuple:
-    """(Tên tối đa 100 ký tự, mô tả, hashtag) tiếng Việt của video. Ưu tiên nhờ DeepSeek VIẾT dựa trên tên, mô tả gốc và lời thoại (hashtag
-    gợi ý trong cùng lần hỏi); DeepSeek chưa bật hoặc lỗi thì dịch từng đoạn bằng bộ dịch thường (giữ xuống dòng, lỗi dịch thì giữ nguyên
-    văn) và hashtag rỗng (lúc đăng sẽ gợi ý bù nếu thành phẩm chưa có).
-    Hai công tắc "tên và mô tả" thay DeepSeek (Annamax, ChatGPT) thử theo thứ tự TRƯỚC DeepSeek, mỗi cái lỗi/hết lượt thì rơi tiếp:
-    Annamax (không có lời thoại, xem `compose_meta_annamax`) → ChatGPT (có lời thoại như DeepSeek, xem `compose_meta_chatgpt`) → DeepSeek
-    (nếu đang bật) → dịch thường."""
+    """(Tên tối đa 100 ký tự, mô tả, hashtag) tiếng Việt của video. Ưu tiên nhờ AI VIẾT dựa trên tên, mô tả gốc và lời thoại (hashtag
+    gợi ý trong cùng lần hỏi); AI chưa bật hoặc lỗi thì dịch từng đoạn bằng bộ dịch thường (giữ xuống dòng, lỗi dịch thì giữ nguyên văn)
+    và hashtag rỗng (lúc đăng sẽ gợi ý bù nếu thành phẩm chưa có).
+    Thứ tự thử (09/11/2026, theo yêu cầu người dùng: DeepSeek chỉ còn trích xuất/hiệu đính sub gốc, không viết tên/mô tả nữa):
+    Annamax (nếu bật công tắc riêng, không có lời thoại, xem `compose_meta_annamax`) → ChatGPT (nếu bật công tắc "Dùng để dịch và viết
+    nội dung", có lời thoại, xem `compose_meta_chatgpt`) → dịch thường. Mỗi bước lỗi/hết lượt thì rơi tiếp."""
     if annamax.meta_enabled():
         try:
             t, d, tags = compose_meta_annamax(title, description)
             if t:
                 return t, d, tags
         except Exception:
-            pass                                    # rơi tiếp sang ChatGPT / DeepSeek / dịch thường bên dưới
-    lines = [c[2] for c in (cues or []) if len(c) > 2][:80]
-    if chatgpt_web.video_meta_enabled():
+            pass                                    # rơi tiếp sang ChatGPT / dịch thường bên dưới
+    if chatgpt_web.van_ban_san_sang():
         try:
+            lines = [c[2] for c in (cues or []) if len(c) > 2][:80]
             t, d, tags = compose_meta_chatgpt(title, description, lines, genre, note)
-            if t:
-                return t, d, tags
-        except Exception:
-            pass                                    # rơi tiếp sang DeepSeek / dịch thường bên dưới
-    if chat_web.enabled():
-        try:
-            t, d, tags = compose_meta(title, description, lines, genre, note)
             if t:
                 return t, d, tags
         except Exception:
@@ -616,11 +609,11 @@ def _build_request(item: dict, opts: WorkflowOptions, run: dict | None = None, c
         det = {"lang": src_lang.split("-")[0], "by": "chữ trên hình"}
     elif plat_lang:                                              # không có bằng chứng từ lời/âm thanh: theo nền tảng
         det = {"lang": plat_lang, "by": "mặc định theo nền tảng"}
-    elif cues and (_stt_ready() or chat_web.enabled()):           # có lời nhưng chưa biết ngôn ngữ nói
+    elif cues and (_stt_ready() or chatgpt_web.van_ban_san_sang()):   # có lời nhưng chưa biết ngôn ngữ nói
         try:
-            g = guess_language([c[2] for c in cues if len(c) > 2])   # cue = [mốc, thời lượng, chữ]; DeepSeek đọc vài dòng đầu: nhanh
+            g = guess_language([c[2] for c in cues if len(c) > 2])   # cue = [mốc, thời lượng, chữ]; ChatGPT đọc vài dòng đầu: nhanh
             if g:
-                det = {"lang": g, "by": "DeepSeek (đọc lời)"}
+                det = {"lang": g, "by": "ChatGPT (đọc lời)"}
         except Exception:
             pass
         if not det and _stt_ready():                             # DeepSeek không dùng được: nghe 30 giây đầu

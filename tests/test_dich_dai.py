@@ -1,9 +1,10 @@
-"""Dịch lời thoại dài: dịch nháp có ngữ cảnh, mở lại cửa sổ khi lỗi, rơi sang trình dịch khác khi lỗi liên tiếp, rà lại cho nhất quán."""
+"""Dịch lời thoại dài bằng ChatGPT (09/11/2026, thay DeepSeek): dịch nháp có ngữ cảnh, thử lại khi lỗi, rơi sang trình dịch khác khi lỗi
+liên tiếp, rà lại cho nhất quán."""
 
 import unittest
 from unittest import mock
 
-from backend.services.ai import chat_web, dich_dai
+from backend.services.ai import chat_web, chatgpt_web, dich_dai
 
 
 def lines(n: int) -> list:
@@ -11,7 +12,7 @@ def lines(n: int) -> list:
 
 
 class FakeChat:
-    """Thay `_translate_web` và `chat_web.ask`: ghi lại từng lần hỏi, lỗi theo kịch bản."""
+    """Thay `_translate_chatgpt` và `chatgpt_web.ask`: ghi lại từng lần hỏi, lỗi theo kịch bản."""
 
     def __init__(self, fail_calls=(), polish=None, terms=None):
         self.calls: list = []                  # (system, items) của mọi lần dịch/rà lại
@@ -25,23 +26,25 @@ class FakeChat:
         self.n += 1
         self.calls.append((system, items))
         if self.n in self.fail_calls:
-            raise chat_web.WebChatError("lỗi giả")
+            raise chatgpt_web.ChatGPTWebError("lỗi giả")
         if items and isinstance(items[0], dict):                    # bước rà lại
             return [{"text": self.polish(it) or it["draft"], "src": "vi"} for it in items]
         return [{"text": "vi:" + t, "src": "zh"} for t in items]    # bước dịch nháp
 
-    def ask(self, prompt, done, timeout=240, images=None):
+    def ask(self, prompt, done, timeout=240, url=""):
+        """Thay `chatgpt_web.ask` (dùng cho bước gom thuật ngữ): trả (chữ, link), như hàm thật."""
         self.term_prompts.append(prompt)
-        return "```json\n" + __import__("json").dumps(self.terms) + "\n```"
+        return "```json\n" + __import__("json").dumps(self.terms) + "\n```", ""
 
 
 class SeriesCase(unittest.TestCase):
     def run_series(self, texts, chat, polish=True, translate=None, enabled=True):
+        self.quen = mock.Mock()                # bỏ cuộc trò chuyện đang dùng lại (không ghi vào data/ thật)
         patches = [
-            mock.patch.object(dich_dai, "_translate_web", chat.web),
-            mock.patch.object(chat_web, "ask", chat.ask),
-            mock.patch.object(chat_web, "enabled", return_value=enabled),
-            mock.patch.object(chat_web, "reset_session"),
+            mock.patch.object(chatgpt_web, "quen_cuoc_van_ban", self.quen),
+            mock.patch.object(dich_dai, "_translate_chatgpt", chat.web),
+            mock.patch.object(chatgpt_web, "ask", chat.ask),
+            mock.patch.object(chatgpt_web, "van_ban_san_sang", return_value=enabled),
             mock.patch.object(dich_dai, "RETRY_PAUSE", 0),
             mock.patch.object(dich_dai, "POLISH_ENABLED", polish),
         ]
@@ -50,7 +53,6 @@ class SeriesCase(unittest.TestCase):
         for p in patches:
             p.start()
             self.addCleanup(p.stop)
-        self.reset = chat_web.reset_session
         return dich_dai.translate_series(texts, "vi")
 
 
@@ -68,12 +70,13 @@ class DraftTest(SeriesCase):
         self.assertNotIn("nguon21", second)                        # chỉ CONTEXT_LINES = 8 dòng gần nhất
         self.assertEqual((res["failed"], res["degraded"], res["error"], res["polish"]), ([], 0, None, None))
 
-    def test_failed_batch_reopens_the_window_and_resends_with_the_same_context(self):
+    def test_failed_batch_is_retried_with_the_same_context(self):
+        # ChatGPT dùng lại cuộc trò chuyện gần nhất; lô lỗi thì bỏ cuộc đó để lần gửi lại mở cuộc mới (quy ước như DeepSeek)
         chat = FakeChat(fail_calls={2})                            # lô 2 lỗi lần đầu, lần gửi lại thành công
         res = self.run_series(lines(70), chat, polish=False)
         self.assertEqual(res["texts"], ["vi:" + t for t in lines(70)])
-        chat_web.reset_session.assert_called_once()
         self.assertEqual(len(chat.calls), 4)
+        self.quen.assert_called_once()                             # chỉ lô lỗi mới bỏ cuộc, các lô tốt giữ nguyên cuộc
         self.assertEqual(chat.calls[1][0], chat.calls[2][0])       # lần gửi lại mang đúng ngữ cảnh lô trước
         self.assertEqual(res["degraded"], 0)
 
@@ -87,10 +90,10 @@ class DraftTest(SeriesCase):
         res = self.run_series(lines(130), chat, translate=other)
         self.assertEqual(res["texts"][:30], ["vi:" + t for t in lines(30)])
         self.assertEqual(res["texts"][30:], ["g:" + t for t in lines(130)[30:]])
-        self.assertEqual(asked, [(30, False), (30, False), (30, False), (10, False)])      # không đụng DeepSeek thêm lượt nào
+        self.assertEqual(asked, [(30, False), (30, False), (30, False), (10, False)])      # không đụng ChatGPT thêm lượt nào
         self.assertEqual((res["degraded"], res["failed"]), (100, []))
         self.assertIn("lỗi giả", res["error"])
-        self.assertIsNone(res["polish"])                           # DeepSeek đã bỏ: không thử rà lại
+        self.assertIsNone(res["polish"])                           # ChatGPT đã bỏ: không thử rà lại
 
     def test_lines_no_translator_could_translate_are_reported(self):
         chat = FakeChat(fail_calls={1, 2, 3, 4, 5, 6})
@@ -168,18 +171,46 @@ class PolishTest(SeriesCase):
         def check():
             if chat.n >= 1:
                 raise Cancelled()
-        with mock.patch.object(dich_dai, "_translate_web", chat.web), mock.patch.object(chat_web, "reset_session"):
+        with mock.patch.object(dich_dai, "_translate_chatgpt", chat.web):
             with self.assertRaises(Cancelled):
                 dich_dai.translate_series(lines(70), "vi", check=check)
         self.assertEqual(chat.n, 1)
 
 
-if __name__ == "__main__":
-    unittest.main()
+class RetryingTest(unittest.TestCase):
+    """`_retrying` dùng chung với `hieu_dinh.py` (vẫn ở DeepSeek): mặc định `reset` đóng cửa sổ DeepSeek; đường ChatGPT trong file này
+    tự truyền `reset=lambda: None` (không có phiên nào để đóng) qua `_retrying_chatgpt`."""
+
+    def test_default_reset_closes_the_deepseek_window_for_callers_like_hieu_dinh(self):
+        calls = []
+        with mock.patch.object(chat_web, "reset_session", lambda: calls.append(1)), \
+                mock.patch.object(dich_dai, "RETRY_PAUSE", 0):
+            n = {"i": 0}
+
+            def call():
+                n["i"] += 1
+                if n["i"] == 1:
+                    raise chat_web.WebChatError("lỗi")
+                return "ok"
+            self.assertEqual(dich_dai._retrying(call, lambda: None), "ok")
+        self.assertEqual(calls, [1])
+
+    def test_chatgpt_path_never_calls_deepseek_reset(self):
+        with mock.patch.object(chat_web, "reset_session") as reset, \
+                mock.patch.object(dich_dai, "RETRY_PAUSE", 0):
+            n = {"i": 0}
+
+            def call():
+                n["i"] += 1
+                if n["i"] == 1:
+                    raise chatgpt_web.ChatGPTWebError("lỗi")
+                return "ok"
+            self.assertEqual(dich_dai._retrying_chatgpt(call, lambda: None), "ok")
+        reset.assert_not_called()
 
 
 class VideoContextTest(SeriesCase):
-    """Phần giới thiệu video (tên, mô tả gốc) đi kèm MỌI lượt dịch, vì mỗi lượt là một cuộc trò chuyện mới của DeepSeek."""
+    """Phần giới thiệu video (tên, mô tả gốc) đi kèm MỌI lượt dịch, vì mỗi lượt là một cuộc trò chuyện mới của ChatGPT."""
 
     def run_with_video(self, texts, chat, video, polish=True):
         # giống run_series nhưng truyền `video`
@@ -212,3 +243,7 @@ class VideoContextTest(SeriesCase):
         from backend.services.ai import dich
         self.assertIn("Background of the video", dich._ai_instruction("vi", None, None, "title: abc"))
         self.assertNotIn("Background of the video", dich._ai_instruction("vi", None, None))
+
+
+if __name__ == "__main__":
+    unittest.main()
