@@ -3,7 +3,7 @@
 import re
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_serializer, model_validator
 
 
 class AnalyzeRequest(BaseModel):
@@ -250,6 +250,22 @@ class EditRegion(BaseModel):
         return v or None
 
 
+class EditCrop(BaseModel):
+    """Cắt khung hình (crop): chỉ GIỮ LẠI vùng này, phần ngoài (logo góc, viền chữ...) bị bỏ. Toạ độ theo tỉ lệ 0..1 của khung hình nguồn.
+    Chạy sau che vùng (toạ độ nguồn) và trước đổi khung / phụ đề / logo."""
+    x: float = Field(0, ge=0, lt=1)
+    y: float = Field(0, ge=0, lt=1)
+    w: float = Field(1, ge=0.2, le=1)            # giữ tối thiểu 20% mỗi chiều: nhỏ hơn thì hình vỡ khi phóng lại
+    h: float = Field(1, ge=0.2, le=1)
+    scale: bool = True                           # phóng phần còn lại về cỡ khung gốc (giữ độ phân giải, ví dụ vẫn 1080p) khi không đổi khung hình xuất
+
+    @model_validator(mode="after")
+    def _trong_khung(self):
+        if self.x + self.w > 1.0005 or self.y + self.h > 1.0005:
+            raise ValueError("Vùng cắt khung hình phải nằm trong khung hình")
+        return self
+
+
 class DetectRegions(BaseModel):
     video: EditSource
 
@@ -282,6 +298,7 @@ class EditJob(BaseModel):
     logo: EditLogo | None = None
     watermark: EditWatermark | None = None    # chữ in lên hình (vẽ bằng Pillow, chồng như logo)
     regions: list[EditRegion] = Field(default_factory=list, max_length=6)    # che/xoá chữ gốc, chạy trước phụ đề và logo
+    crop: EditCrop | None = None                       # cắt khung hình: chỉ giữ vùng này (sau che vùng, trước đổi khung)
     name: str = "video"
     # Khung hình xuất (chỉ mp4): original giữ nguyên; youtube 16:9 (1920x1080), reels 9:16 (1080x1920, dùng cho Facebook
     # Reels / YouTube Shorts), square 1:1 (1080x1080). Khác tỉ lệ nguồn thì xử lý theo `fit`.
@@ -339,6 +356,16 @@ class AutoEdit(BaseModel):
     # Khung hình xuất, cùng nghĩa với EditJob.format/fit: reels 9:16 (Facebook Reels / YouTube Shorts), youtube 16:9, square 1:1
     format: Literal["original", "youtube", "reels", "square"] = "original"
     fit: Literal["blur", "crop", "pad"] = "blur"
+    crop: EditCrop | None = None                 # cắt khung hình: chỉ giữ vùng này (bỏ logo góc, viền...), cùng nghĩa với EditJob.crop
+
+    @model_serializer(mode="wrap")
+    def _bo_crop_rong(self, handler):
+        # Không có crop thì KHÔNG ghi khoá `crop`: giữ nguyên chữ ký công đoạn "edit" và khoá bản chỉnh sửa đã lưu của mọi quy trình cũ
+        # (thêm khoá `crop: null` vào bản dump sẽ làm mọi video đã chỉnh sửa thành "phải làm lại")
+        d = handler(self)
+        if isinstance(d, dict) and d.get("crop") is None:
+            d.pop("crop", None)
+        return d
 
 
 class DubJob(BaseModel):

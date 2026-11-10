@@ -154,9 +154,14 @@ function waEditOrigVideo(ctx) {
 // theo tỉ lệ 0..1 của khung hình gốc. Kéo trên nền để vẽ vùng mới, kéo vùng để dời, kéo núm góc dưới phải để đổi cỡ.
 // Mỗi lần đổi bắn sự kiện `change` nổi lên `box` để dòng tóm tắt của mục cập nhật.
 const WA_REGION_MAX = 6, WA_REGION_MIN = 0.02;
+// Cắt khung hình: khung giữ lại mặc định (bỏ một viền mỏng quanh hình) và cỡ tối thiểu mỗi chiều (khớp EditCrop ở server)
+const WA_CROP_DEFAULT = { x: 0.04, y: 0.04, w: 0.92, h: 0.92 }, WA_CROP_MIN = 0.2;
 const WA_REGION_ASPECTS = [["Dọc 9:16", 9 / 16], ["Ngang 16:9", 16 / 9], ["Vuông 1:1", 1]];
 
-function waRegionEditor(regs) {
+// `opts.crop`: chế độ cắt khung hình (AutoEdit.crop): đúng MỘT khung là vùng GIỮ LẠI, phần ngoài tô tối; kéo trên nền thì vẽ lại khung đó.
+function waRegionEditor(regs, opts = {}) {
+  const isCrop = !!opts.crop;
+  const max = isCrop ? 1 : WA_REGION_MAX;
   const box = document.createElement("div");
   box.className = "wfa-regions";
   const sample = (wa.kho || []).find((i) => i.has_thumb);          // ảnh bìa của một video trong Kho làm nền cho dễ canh
@@ -181,7 +186,7 @@ function waRegionEditor(regs) {
   const stage = document.createElement("div");
   stage.className = "wfa-rg-stage";
   stage.setAttribute("role", "application");
-  stage.setAttribute("aria-label", "Khung demo để kéo thả vùng che");
+  stage.setAttribute("aria-label", isCrop ? "Khung demo để kéo thả vùng giữ lại khi cắt khung hình" : "Khung demo để kéo thả vùng che");
   if (sample) {
     const img = document.createElement("img");
     img.className = "wfa-rg-img";
@@ -201,7 +206,9 @@ function waRegionEditor(regs) {
   detail.className = "wfa-row wfa-rg-detail";
   const hint = document.createElement("div");
   hint.className = "hint";
-  hint.textContent = `Kéo trên khung để vẽ vùng cần che. Kéo vùng để dời, kéo núm vuông ở góc dưới phải để đổi cỡ. Tối đa ${WA_REGION_MAX} vùng, che suốt video.`;
+  hint.textContent = isCrop
+    ? "Khung sáng là phần GIỮ LẠI, phần tối bên ngoài bị cắt bỏ (logo góc, chữ ở viền...). Kéo trên nền để vẽ lại khung, kéo khung để dời, kéo núm vuông ở góc dưới phải để đổi cỡ."
+    : `Kéo trên khung để vẽ vùng cần che. Kéo vùng để dời, kéo núm vuông ở góc dưới phải để đổi cỡ. Tối đa ${WA_REGION_MAX} vùng, che suốt video.`;
   box.append(bar, stage, detail, hint);
 
   const notify = () => box.dispatchEvent(new Event("change", { bubbles: true }));
@@ -210,6 +217,18 @@ function waRegionEditor(regs) {
   function paintDetail() {
     detail.textContent = "";
     const r = regs[selected];
+    if (isCrop) {
+      const info = document.createElement("span");
+      info.className = "hint";
+      info.textContent = r ? `Giữ lại ${Math.round(r.w * 100)}% chiều rộng × ${Math.round(r.h * 100)}% chiều cao (cách trái ${Math.round(r.x * 100)}%, cách trên ${Math.round(r.y * 100)}%)` : "Chưa có khung giữ lại.";
+      const reset = document.createElement("button");
+      reset.type = "button";
+      reset.className = "btn secondary small";
+      reset.textContent = "Đặt lại";
+      reset.addEventListener("click", () => { regs.splice(0, regs.length, { ...WA_CROP_DEFAULT }); selected = 0; paint(); notify(); });
+      detail.append(info, reset);
+      return;
+    }
     if (!r) {
       const none = document.createElement("span");
       none.className = "hint";
@@ -235,16 +254,16 @@ function waRegionEditor(regs) {
     for (const el of stage.querySelectorAll(".wfa-rg")) el.remove();
     regs.forEach((r, idx) => {
       const el = document.createElement("div");
-      el.className = "wfa-rg" + (idx === selected ? " is-sel" : "");
+      el.className = "wfa-rg" + (isCrop ? " is-crop" : idx === selected ? " is-sel" : "");
       el.dataset.idx = String(idx);
-      el.dataset.mode = r.mode || "blur";
+      el.dataset.mode = isCrop ? "crop" : r.mode || "blur";
       el.style.left = `${r.x * 100}%`;
       el.style.top = `${r.y * 100}%`;
       el.style.width = `${r.w * 100}%`;
       el.style.height = `${r.h * 100}%`;
       const tag = document.createElement("span");
       tag.className = "wfa-rg-n";
-      tag.textContent = String(idx + 1);
+      tag.textContent = isCrop ? "Giữ lại" : String(idx + 1);
       const grip = document.createElement("span");
       grip.className = "wfa-rg-grip";
       grip.dataset.grip = "1";
@@ -274,11 +293,12 @@ function waRegionEditor(regs) {
       const idx = Number(regEl.dataset.idx), r = regs[idx];
       selected = idx;
       drag = { kind: e.target.dataset && e.target.dataset.grip ? "resize" : "move", r, px, py, x: r.x, y: r.y, w: r.w, h: r.h };
-    } else if (regs.length < WA_REGION_MAX) {
+    } else if (regs.length < max || isCrop) {
       const r = { x: px, y: py, w: 0, h: 0, mode: "blur" };
+      const prev = isCrop ? regs.splice(0, regs.length) : [];         // cắt khung: vẽ lại thay khung cũ (bấm nhầm thì trả lại khung cũ)
       regs.push(r);
       selected = regs.length - 1;
-      drag = { kind: "draw", r, px, py };
+      drag = { kind: "draw", r, px, py, prev };
     } else {
       toast(`Tối đa ${WA_REGION_MAX} vùng. Bỏ bớt một vùng rồi vẽ tiếp.`);
       return;
@@ -306,11 +326,18 @@ function waRegionEditor(regs) {
   });
   const finish = () => {
     if (!drag) return;
-    const r = drag.r, drew = drag.kind === "draw";
+    const r = drag.r, drew = drag.kind === "draw", prev = drag.prev || [];
     drag = null;
+    const minSize = isCrop ? WA_CROP_MIN : WA_REGION_MIN;
     if (drew && (r.w < WA_REGION_MIN || r.h < WA_REGION_MIN)) {          // chỉ bấm chứ không kéo: bỏ vùng rỗng
       regs.splice(regs.indexOf(r), 1);
-      selected = Math.min(selected, regs.length - 1);
+      regs.push(...prev);
+      selected = Math.min(Math.max(selected, 0), regs.length - 1);
+    } else if (isCrop) {                                                  // khung giữ lại tối thiểu 20% mỗi chiều (server từ chối nhỏ hơn)
+      r.w = Math.min(1 - r.x, Math.max(minSize, r.w));
+      r.h = Math.min(1 - r.y, Math.max(minSize, r.h));
+      r.x = Math.min(r.x, 1 - r.w);
+      r.y = Math.min(r.y, 1 - r.h);
     }
     paint();
     notify();
@@ -392,6 +419,15 @@ function waEditAutoEdit(ctx) {
   const regs = (ae.regions || []).map((r) => ({ ...r }));
   const regSub = waGate(regOn, waRegionEditor(regs));
 
+  // Cắt khung hình (crop): giữ một vùng, bỏ phần ngoài (logo góc, chữ ở viền); chạy sau che vùng, trước đổi khung hình xuất
+  const cropOn = waToggle("Cắt khung hình (chỉ giữ một vùng, bỏ viền và logo ở góc)", !!ae.crop);
+  const crops = ae.crop ? [{ x: ae.crop.x, y: ae.crop.y, w: ae.crop.w, h: ae.crop.h }] : [{ ...WA_CROP_DEFAULT }];
+  const cropScale = waToggle("Phóng phần giữ lại về cỡ khung gốc (giữ độ phân giải, ví dụ vẫn 1080p)", !ae.crop || ae.crop.scale !== false);
+  const cropScaleNote = document.createElement("div");
+  cropScaleNote.className = "hint";
+  cropScaleNote.textContent = "Cắt khung hình luôn mã hoá lại video. Khi chọn khung hình xuất khác \"Giữ nguyên\", phần giữ lại được đưa vào khung đó nên ô phóng không còn tác dụng.";
+  const cropSub = waGate(cropOn, waRegionEditor(crops, { crop: true }), cropScale.el, cropScaleNote);
+
   // Khung hình xuất: Reels/Shorts cần dọc 9:16, video Bilibili/YouTube thường ngang 16:9
   const fmtSel = waOptSelect([{ code: "original", name: "Giữ nguyên khung hình gốc" }, { code: "reels", name: "Dọc 9:16 (Facebook Reels, YouTube Shorts)" },
                               { code: "youtube", name: "Ngang 16:9 (YouTube)" }, { code: "square", name: "Vuông 1:1" }], ae.format || "original");
@@ -407,7 +443,7 @@ function waEditAutoEdit(ctx) {
   const regNote = document.createElement("div");
   regNote.className = "hint";
   regNote.textContent = "Video nào đã lưu vùng che theo vật thể (tab Chỉnh sửa, nút \"Lưu vùng theo vật thể cho video này\") thì các vùng đó được che thêm khi quy trình chạy video ấy, tối đa 6 vùng cả hai loại.";
-  const editSub = waGate(autoOn, waField("Khung hình xuất", fmtSel, true), fitField, trimOn.el, trimSub, logoOn.el, logoSub, wmOn.el, wmSub, regOn.el, regSub, regNote);
+  const editSub = waGate(autoOn, waField("Khung hình xuất", fmtSel, true), fitField, trimOn.el, trimSub, cropOn.el, cropSub, logoOn.el, logoSub, wmOn.el, wmSub, regOn.el, regSub, regNote);
   const editNote = document.createElement("div");
   editNote.className = "hint";
   const syncEdit = () => {
@@ -419,11 +455,11 @@ function waEditAutoEdit(ctx) {
   const secEdit = add(waSection("Chỉnh sửa tự động", false, () => {
     if (!autoOn.input.checked || !(isOrig() || render.input.checked)) return "Tắt";
     const parts = [fmtSel.value !== "original" ? `khung ${WA_FRAME_NAMES[fmtSel.value]}` : "", trimOn.input.checked ? "cắt đầu/cuối" : "",
-                   logoOn.input.checked ? "logo" : "", wmOn.input.checked ? "watermark" : "", regOn.input.checked ? `che ${regs.length} vùng` : ""].filter(Boolean);
+                   cropOn.input.checked ? "cắt khung hình" : "", logoOn.input.checked ? "logo" : "", wmOn.input.checked ? "watermark" : "", regOn.input.checked ? `che ${regs.length} vùng` : ""].filter(Boolean);
     return parts.length ? parts.join(", ") : "Bật nhưng chưa chọn gì";
   }));
   secEdit.body.append(autoOn.el, editNote, editSub);
   box.insertBefore(secEdit.el, secVideo.el.nextSibling);
-  return { autoOn, fmtSel, fitSel, trimOn, trimStart, trimEnd, logoOn, logoPos, logoSize, logoOp, wmOn, wm, wmText, wmFont, wmColor, wmPos, wmSize, wmOp, regOn, regs, syncEdit, sec: secEdit };
+  return { autoOn, fmtSel, fitSel, trimOn, trimStart, trimEnd, cropOn, crops, cropScale, logoOn, logoPos, logoSize, logoOp, wmOn, wm, wmText, wmFont, wmColor, wmPos, wmSize, wmOp, regOn, regs, syncEdit, sec: secEdit };
 }
 

@@ -310,6 +310,13 @@ Người dùng yêu cầu tiếp: dùng ChatGPT viết tên và mô tả video t
 - **Bẫy đã gặp (tự bắt bằng test, chưa kịp lộ ra ngoài):** viết nhánh ChatGPT trong `_translate_meta` dùng biến `lines` trước khi biến đó được tính (nó nằm trong nhánh DeepSeek phía sau) → `NameError` bị `except Exception: pass` nuốt mất, lặng lẽ rơi xuống dịch thường mà không báo lỗi gì. Bài học: test must-assert giá trị trả về thật (không chỉ "không crash"), và mọi nhánh mới chèn vào TRƯỚC một đoạn code cũ phải kiểm lại biến dùng chung được tính ở đâu.
 - **Chưa kiểm bằng ChatGPT thật** (chưa đăng nhập tài khoản thật trong phiên này); đã xác nhận qua API cô lập: route mới và route cũ của tab Nội dung cùng đọc một trạng thái, bật `video_meta` khi chưa đăng nhập bị chặn 409 đúng như DeepSeek/Gemini.
 
+## Cắt khung hình (crop) trong Chỉnh sửa tự động (10/11/2026)
+
+Người dùng gửi ảnh một khung hình có khung đỏ bao gần hết hình (bỏ viền trái/trên có logo "AI | T16" và góc phải có logo kênh) và nhắn "thêm chức năng trong chỉnh sửa tự động (kiểu là tôi muốn cut video)". **Tôi hiểu "cut" = CẮT KHUNG HÌNH (crop) theo khung đỏ, chưa hỏi lại**, vì cắt đầu/cuối theo thời gian đã có sẵn (`trim_start`/`trim_end`). Nếu họ thật ra muốn cắt bỏ đoạn GIỮA video (bỏ một khoảng thời gian) thì đó là việc khác, chưa làm.
+- **Đã làm:** `AutoEdit.crop` / `EditJob.crop` (chi tiết ở `backend/CLAUDE.md`), khung kéo thả ở trang Quy trình, ô % ở Chạy thủ công. **Tôi tự chọn:** mặc định PHÓNG phần giữ lại về cỡ khung gốc (giữ 1080p) và có ô tắt; cắt chạy SAU che vùng, TRƯỚC đổi khung hình xuất.
+- **Why:** bỏ logo/chữ ở viền gọn hơn che từng vùng; không làm hỏng chữ ký công đoạn của quy trình cũ (`model_serializer` bỏ `crop` rỗng).
+- **Đã kiểm:** 14 test (có ffmpeg thật: logo góc bị cắt, hình giữa còn, cỡ ra đúng), khung kéo thả bằng Edge ẩn trên app cách ly (kéo, chặn mép, bấm nhầm giữ khung cũ, 0 lỗi JS), quy trình có crop lưu và đọc lại đúng qua `/api/workflows`. **Chưa kiểm:** chạy trọn một quy trình thật với video thật; tab Chỉnh sửa chưa có giao diện crop. Bẫy chụp ảnh bằng CDP: `clip` của `Page.captureScreenshot` tính theo TÀI LIỆU, phải cộng `scrollY` (không thì ra ảnh đen). `test_noi_dung.RouteTest.test_vong_doi_qua_route` lỗi theo ngày (ghi cứng "2026-11-09"), không do thay đổi nào.
+
 ## ChatGPT dịch: dùng lại cuộc trò chuyện + dọn chat cũ (09/11/2026)
 
 Người dùng báo: "web chat dịch GPT mỗi lần dịch lại mở đoạn chat mới, không đúng quy ước chỉ dùng đoạn chat cuối cùng (đoạn chat bị lỗi mới mở mới)", rồi yêu cầu thêm "ChatGPT còn thiếu tính năng xoá các đoạn chat cũ".

@@ -99,6 +99,15 @@ function wfPostRegions() {
   return wfRegions.map((r) => wfRegionClamp({ ...r })).map((r) => ({ x: r.x, y: r.y, w: r.w, h: r.h, mode: r.mode }));
 }
 
+// Cắt khung hình (AutoEdit.crop): vùng GIỮ LẠI theo % khung hình gốc; null khi ô không được tick. Đưa về trong khung, tối thiểu 20% mỗi chiều
+function wfPostCrop() {
+  if (!$("wf-edit-crop").checked) return null;
+  const v = (id, lo, hi) => Math.min(hi, Math.max(lo, (Number($(id).value) || 0) / 100));
+  const w = v("wf-edit-crop-w", 0.2, 1), h = v("wf-edit-crop-h", 0.2, 1);
+  const x = v("wf-edit-crop-x", 0, 1 - w), y = v("wf-edit-crop-y", 0, 1 - h);
+  return { x, y, w, h, scale: $("wf-edit-crop-scale").checked };
+}
+
 // Bật/tắt ô con và dòng tóm tắt; bước cần dựng lại video nên khoá khi tắt "Xuất video có tiếng lồng"
 function wfPostSync() {
   const render = $("wf-render").checked;
@@ -107,9 +116,11 @@ function wfPostSync() {
   $("wf-edit-sub").hidden = !edit;
   const reg = $("wf-edit-reg").checked;
   $("wf-edit-reg-sub").hidden = !reg;
+  const crop = $("wf-edit-crop").checked;
+  $("wf-edit-crop-sub").hidden = !crop;
   const nReg = reg ? wfRegions.length : 0;
   $("wf-acc-post-s").textContent = !render ? "cần xuất video"
-    : edit ? `chỉnh sửa ${$("wf-edit-format").selectedOptions[0].textContent.split(" (")[0].toLowerCase()}${nReg ? `, che ${nReg} vùng` : ""}` : "tắt";
+    : edit ? `chỉnh sửa ${$("wf-edit-format").selectedOptions[0].textContent.split(" (")[0].toLowerCase()}${crop ? ", cắt khung hình" : ""}${nReg ? `, che ${nReg} vùng` : ""}` : "tắt";
 }
 
 // Phần `options` thêm vào lần chạy tay. Chỉ có khoá khi bước đó được bật: không bật thì server chạy như trước
@@ -119,6 +130,8 @@ function wfPostOptions() {
   if ($("wf-edit").checked) {
     const num = (id) => Math.min(600, Math.max(0, Number($(id).value) || 0));
     out.auto_edit = { trim_start: num("wf-edit-trim-start"), trim_end: num("wf-edit-trim-end"), format: $("wf-edit-format").value, fit: $("wf-edit-fit").value, regions: wfPostRegions() };
+    const crop = wfPostCrop();
+    if (crop) out.auto_edit.crop = crop;
   }
   return out;
 }
@@ -141,7 +154,7 @@ function wfPostAfterDub(libId, post, st) {
   if (post.auto_edit) {
     const err = st.result && st.result.edit_error;
     const n = (post.auto_edit.regions || []).length;
-    wfStep(WF_STEP.EDIT, err ? "error" : "done", err || `Đã chỉnh sửa tự động (khung hình, điểm cắt${n ? `, che ${n} vùng` : ""})`);
+    wfStep(WF_STEP.EDIT, err ? "error" : "done", err || `Đã chỉnh sửa tự động (khung hình, điểm cắt${post.auto_edit.crop ? ", cắt khung hình" : ""}${n ? `, che ${n} vùng` : ""})`);
   }
 }
 

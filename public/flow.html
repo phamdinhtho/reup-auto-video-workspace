@@ -282,6 +282,18 @@
                       <div class="wf-head"><label class="flabel" for="wf-edit-trim-start">Cắt đầu / cuối (giây)</label>
                         <span class="wf-quick"><input id="wf-edit-trim-start" class="text-input" type="number" min="0" max="600" step="0.5" value="0" aria-label="Cắt bỏ ở đầu (giây)" autocomplete="off"> <input id="wf-edit-trim-end" class="text-input" type="number" min="0" max="600" step="0.5" value="0" aria-label="Cắt bỏ ở cuối (giây)" autocomplete="off"></span>
                       </div>
+                      <label class="check"><input id="wf-edit-crop" type="checkbox" autocomplete="off"> Cắt khung hình (chỉ giữ một vùng, bỏ viền và logo ở góc)</label>
+                      <div id="wf-edit-crop-sub" class="wf-sub" hidden>
+                        <div class="wf-reg-row">
+                          <b>Giữ lại</b>
+                          <label class="wf-reg-f">Trái <input id="wf-edit-crop-x" class="text-input" type="number" min="0" max="80" step="0.5" value="4" aria-label="Cách mép trái của vùng giữ lại (% khung hình)" autocomplete="off"></label>
+                          <label class="wf-reg-f">Trên <input id="wf-edit-crop-y" class="text-input" type="number" min="0" max="80" step="0.5" value="4" aria-label="Cách mép trên của vùng giữ lại (% khung hình)" autocomplete="off"></label>
+                          <label class="wf-reg-f">Rộng <input id="wf-edit-crop-w" class="text-input" type="number" min="20" max="100" step="0.5" value="92" aria-label="Chiều rộng vùng giữ lại (% khung hình)" autocomplete="off"></label>
+                          <label class="wf-reg-f">Cao <input id="wf-edit-crop-h" class="text-input" type="number" min="20" max="100" step="0.5" value="92" aria-label="Chiều cao vùng giữ lại (% khung hình)" autocomplete="off"></label>
+                        </div>
+                        <label class="check"><input id="wf-edit-crop-scale" type="checkbox" checked autocomplete="off"> Phóng phần giữ lại về cỡ khung gốc (giữ độ phân giải)</label>
+                        <div class="hint" data-tip>Tính theo % khung hình của video gốc: phần ngoài vùng giữ lại (logo góc, chữ ở viền) bị cắt bỏ. Ví dụ Trái 8, Trên 6, Rộng 90, Cao 90 bỏ viền trái/trên và một chút mép phải/dưới. Trang Quy trình (quy trình theo lịch) có khung kéo thả trên ảnh của video. Cắt khung hình luôn mã hoá lại video.</div>
+                      </div>
                       <label class="check"><input id="wf-edit-reg" type="checkbox" autocomplete="off"> Che hoặc xoá logo, chữ ở vùng cố định</label>
                       <div id="wf-edit-reg-sub" class="wf-sub" hidden>
                         <div id="wf-edit-reg-list" class="wf-reg-list"></div>

@@ -82,7 +82,7 @@ function waBody(w) {
   flow.className = "wfa-steps";
   const editParts = o.auto_edit
     ? [WA_FRAME_NAMES[o.auto_edit.format] ? `khung ${WA_FRAME_NAMES[o.auto_edit.format]}` : "",
-       o.auto_edit.trim_start || o.auto_edit.trim_end ? "cắt đầu/cuối" : "", o.auto_edit.logo ? "logo" : "", o.auto_edit.watermark ? "watermark" : "",
+       o.auto_edit.trim_start || o.auto_edit.trim_end ? "cắt đầu/cuối" : "", o.auto_edit.crop ? "cắt khung hình" : "", o.auto_edit.logo ? "logo" : "", o.auto_edit.watermark ? "watermark" : "",
        (o.auto_edit.regions || []).length ? `che ${o.auto_edit.regions.length} vùng` : ""].filter(Boolean)
     : [];
   const langs = o.langs || [];

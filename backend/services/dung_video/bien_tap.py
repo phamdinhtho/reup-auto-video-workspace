@@ -153,6 +153,30 @@ def _region_filter(r, i: int, src: str, width: int, height: int, offset: float, 
             f"[s{i}a][s{i}c]overlay={x}:{y}{en}[r{i}]")
 
 
+def _crop_box(crop, width: int | None, height: int | None):
+    """Vùng giữ lại của bước cắt khung hình, tính ra pixel chẵn (yuv420p đòi số chẵn) nằm trọn trong khung: (x, y, rộng, cao).
+    None khi không cắt hoặc vùng phủ gần hết khung (khỏi mã hoá lại vô ích)."""
+    if crop is None:
+        return None
+    if not width or not height:
+        raise HTTPException(400, "Không đọc được kích thước hình để cắt khung hình")
+    x = int(crop.x * width) // 2 * 2
+    y = int(crop.y * height) // 2 * 2
+    w = min(int(round(crop.w * width)), width - x) // 2 * 2
+    h = min(int(round(crop.h * height)), height - y) // 2 * 2
+    if w < 32 or h < 32:
+        raise HTTPException(400, "Vùng cắt khung hình quá nhỏ")
+    if w >= width - 1 and h >= height - 1:
+        return None
+    return x, y, w, h
+
+
+def _vua_khung(w: int, h: int, max_w: int, max_h: int):
+    """Cỡ lớn nhất giữ đúng tỉ lệ `w`x`h` mà vừa trong `max_w`x`max_h` (số chẵn): phóng phần đã cắt về cỡ khung gốc."""
+    r = min(max_w / w, max_h / h)
+    return max(2, int(w * r) // 2 * 2), max(2, int(h * r) // 2 * 2)
+
+
 # Khung hình xuất theo nền tảng (rộng, cao)
 FRAME_SIZES = {"youtube": (1920, 1080), "reels": (1080, 1920), "square": (1080, 1080)}
 
@@ -264,7 +288,16 @@ def _build_ffmpeg(job_dir: Path, req: EditJob, v, a, length: float | None, width
     frame = FRAME_SIZES.get(req.format)
     if frame and (not width or not height):
         raise HTTPException(400, "Không đọc được kích thước hình để đổi khung hình xuất")
-    out_w, out_h = frame if frame else (width, height)
+    # Cắt khung hình (crop): chỉ giữ vùng đã chọn; phần sau (đổi khung, phụ đề, logo) làm trên hình đã cắt
+    crop_box, crop_scale = _crop_box(req.crop, width, height), None
+    src_w, src_h = (crop_box[2], crop_box[3]) if crop_box else (width, height)
+    if crop_box and not frame and req.crop.scale:
+        crop_scale = _vua_khung(src_w, src_h, width, height)
+        if crop_scale == (src_w, src_h):
+            crop_scale = None
+        elif crop_scale:
+            src_w, src_h = crop_scale
+    out_w, out_h = frame if frame else (src_w, src_h)
 
     # Đầu vào phụ: logo rồi phụ đề mềm
     logo_idx = sub_idx = wm_idx = None
@@ -308,8 +341,15 @@ def _build_ffmpeg(job_dir: Path, req: EditJob, v, a, length: float | None, width
         for i, r in enumerate(req.regions):
             steps.append(_region_filter(r, i, src, width, height, req.start, length))
             src = f"[r{i}]"
+    if crop_box:
+        cx, cy, cw, ch = crop_box
+        chain = f"crop={cw}:{ch}:{cx}:{cy}"
+        if crop_scale:
+            chain += f",scale={crop_scale[0]}:{crop_scale[1]}:flags=lanczos"
+        steps.append(f"{src}{chain},setsar=1[cr]")
+        src = "[cr]"
     if frame:
-        steps += _reframe_steps(src, width, height, frame[0], frame[1], req.fit)
+        steps += _reframe_steps(src, src_w, src_h, frame[0], frame[1], req.fit)
         src = "[rf]"
     if overlay and ov_idx is not None:
         steps.append(f"{src}[{ov_idx}:v]overlay=0:0:eof_action=pass[bg]")

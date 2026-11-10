@@ -4737,6 +4737,17 @@ dialog#typed-confirm {
   background: color-mix(in srgb, var(--error-text) 42%, transparent);
 }
 
+/* Cắt khung hình: khung là phần GIỮ LẠI (trong suốt), phần ngoài tô tối để thấy rõ chỗ bị cắt */
+.wfa-rg.is-crop {
+  border-color: var(--primary);
+  background: transparent;
+  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.6);
+}
+
+.wfa-rg.is-crop .wfa-rg-grip {
+  background: var(--primary);
+}
+
 .wfa-rg-n {
   position: absolute;
   top: 2px;

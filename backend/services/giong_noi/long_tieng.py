@@ -1140,7 +1140,7 @@ def _auto_edit(job: dict, job_dir: Path, cfg, video: Path, base: str, files: dic
     Chỉnh sửa. Lỗi ở bước này không làm hỏng tác vụ: giữ bản vừa dựng và trả thông báo lỗi để hiện ở kết quả."""
     try:
         _kiem_tra_huy(job)
-        job["stage"] = "Đang chỉnh sửa tự động (logo, che vùng, cắt)..."
+        job["stage"] = "Đang chỉnh sửa tự động (logo, che vùng, cắt, cắt khung hình)..."
         info = _do_file(str(video))
         total = info.get("duration") or 0
         start = float(cfg.trim_start or 0)
@@ -1155,12 +1155,14 @@ def _auto_edit(job: dict, job_dir: Path, cfg, video: Path, base: str, files: dic
                 return "Chưa lưu logo mặc định ở tab Chỉnh sửa nên chưa chèn được logo."
             logo = EditLogo(source=EditSource(kind="upload", ref=uid), position=cfg.logo.position, size=cfg.logo.size, opacity=cfg.logo.opacity)
         # Đổi khung hình (9:16 cho Reels/Shorts...): bỏ qua khi video đã đúng khung, khỏi mã hoá lại vô ích
+        # (có cắt khung hình thì không bỏ qua: hình sau khi cắt không còn đúng cỡ khung đích)
+        crop = getattr(cfg, "crop", None)
         fmt = cfg.format
-        if fmt != "original" and (info.get("width"), info.get("height")) == FRAME_SIZES[fmt]:
+        if fmt != "original" and not crop and (info.get("width"), info.get("height")) == FRAME_SIZES[fmt]:
             fmt = "original"
         req = EditJob(start=start, end=end, logo=logo, watermark=cfg.watermark, regions=list(cfg.regions), name=base,
-                      format=fmt, fit=cfg.fit)
-        if not (start or end or logo or cfg.watermark or cfg.regions or fmt != "original"):
+                      format=fmt, fit=cfg.fit, crop=crop)
+        if not (start or end or logo or cfg.watermark or cfg.regions or crop or fmt != "original"):
             return None
         nguon = (str(video), "mp4", info)
         # Vùng che theo vật thể / tái tạo (kể cả vùng riêng của video ghép vào ở quy_trinh.effective_options) đi bước OpenCV riêng trước ffmpeg chính
