@@ -22,7 +22,7 @@ from backend.services.phu_de import phu_de_meta
 from backend.services.phu_de import doc_chu
 from backend.services.dung_video import anh_bia_moi, quy_trinh_chuan, xem_ket_qua_buoc
 from backend.services.ai import anh_bia_viet
-from backend.services.tu_dong_hoa import quy_trinh
+from backend.services.tu_dong_hoa import dang_trinh_duyet, quy_trinh
 from backend.services.kho_video import ban_xem_h264 as ban_xem
 from backend.services.tai_ve.nen_tang import nhan_dien_nen_tang
 from backend.services.kho_video.kenh import PROFILE_LIST_UNSUPPORTED, _load_profiles
@@ -529,6 +529,8 @@ async def api_library_uncomplete(item_id: str):
 @router.delete("/api/library/{item_id}")
 async def api_library_delete(item_id: str):
     lib.require_library()
+    if dang_trinh_duyet.dang_cho_muc(item_id):               # xoá file đang được tải lên làm việc đăng hỏng giữa chừng (và để lại bài dở trên nền tảng)
+        raise HTTPException(409, "Thành phẩm này đang chờ hoặc đang được đăng bằng trình duyệt: hãy dừng việc đăng (nút Dừng ở hộp xem video) rồi mới xoá.")
     if not lib.delete_item(item_id):
         raise HTTPException(404, "Không tìm thấy mục trong kho")
     return {"ok": True}

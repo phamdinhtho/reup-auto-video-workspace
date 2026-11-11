@@ -299,6 +299,12 @@ function buildCard(i) {
     addItem("ui-download", i.split ? "Tải hình" : "Tải về", "", () => downloadItem(i));
     if (i.split) addItem("ui-volume", "Tải tiếng", "", () => downloadItem(i, true));   // lưu tách riêng: thêm file tiếng
   }
+  if (isProduct(i)) {   // thành phẩm: nút Xoá hiện sẵn (không phải tìm trong menu ⋯), vì chạy lại hay thử nhiều lần dễ để lại bản không dùng nữa
+    const delBtn = iconButton("ui-trash", "Xoá thành phẩm", "btn secondary small vact-icon vact-danger");
+    delBtn.title = "Xoá thành phẩm này khỏi Kho (xoá file, không khôi phục được; video gốc giữ nguyên)";
+    delBtn.addEventListener("click", () => deleteItem(i));
+    act.appendChild(delBtn);
+  }
   const dangWeb = !!(i.publish && i.publish.via === "browser");          // đã/đang đăng bằng trình duyệt: nút Studio không áp dụng
   const dangThieu = dangWeb ? kdStates(i).filter(kdCanXuLy).map((s) => s.ten) : [];   // nơi lỗi, chưa đăng hoặc cần kiểm tra (dấu partial/sent cũng có)
   if (i.product && !i.missing && !i.split && !i.completed && (!i.publish || i.publish.status === "error" || dangThieu.length)) {

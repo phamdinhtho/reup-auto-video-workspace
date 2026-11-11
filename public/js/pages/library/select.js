@@ -10,6 +10,10 @@ function updateSelectBar() {
   $("lib-join").disabled = n < 2;
   $("lib-split").disabled = !n;
   $("lib-exclude").disabled = !lib.items.some((i) => lib.selected.has(i.id) && canExclude(i));
+  const nTp = lib.items.filter((i) => lib.selected.has(i.id) && isProduct(i)).length;   // xoá hàng loạt chỉ cho thành phẩm
+  $("lib-delete").hidden = !nTp;
+  $("lib-delete").disabled = !nTp;
+  setBtnText($("lib-delete"), nTp > 1 ? `Xoá ${nTp} thành phẩm` : "Xoá thành phẩm");
 }
 
 function setLibSelected(on) {
@@ -76,3 +80,5 @@ $("lib-process").addEventListener("click", () => {
   location.href = "flow.html";
 });
 
+
+$("lib-delete").addEventListener("click", () => deleteProducts([...lib.selected]));

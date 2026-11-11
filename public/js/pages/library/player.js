@@ -12,17 +12,58 @@ function downloadItem(i, audio) {
   a.remove();
 }
 
+// Thành phẩm có lời xác nhận riêng: nói rõ video gốc giữ nguyên và bài đã đăng trên nền tảng KHÔNG bị xoá theo
+const DEL_DA_GUI = "Bài đã gửi hoặc đăng lên nền tảng (nếu có) không bị xoá theo, chỉ mất bản trong Kho.";
+
 async function deleteItem(i) {
+  const sp = isProduct(i);
   const what = i.size ? `File (${fmtBytes(i.size)}${i.split ? ", gồm cả file hình và file tiếng" : ""})` : "File";
-  if (!(await confirmDialog(`Xoá "${i.title || "video"}" khỏi Kho?\n${what} trong thư mục Kho sẽ bị xoá, không khôi phục được.`, { title: "Xoá video khỏi Kho?", ok: "Xoá video", danger: true }))) return;
+  const hoi = sp
+    ? `Xoá thành phẩm "${i.title || "video"}" khỏi Kho?\n${what} và ảnh bìa của thành phẩm sẽ bị xoá, không khôi phục được. Video gốc giữ nguyên.${i.publish ? `\n${DEL_DA_GUI}` : ""}`
+    : `Xoá "${i.title || "video"}" khỏi Kho?\n${what} trong thư mục Kho sẽ bị xoá, không khôi phục được.`;
+  if (!(await confirmDialog(hoi, { title: sp ? "Xoá thành phẩm?" : "Xoá video khỏi Kho?", ok: sp ? "Xoá thành phẩm" : "Xoá video", danger: true }))) return;
   try {
     const res = await fetch(`/api/library/${i.id}`, { method: "DELETE" });
-    if (!res.ok) throw new Error();
-    toast("✓ Đã xoá khỏi kho");
+    if (!res.ok) {
+      const d = await jsonOrEmpty(res);
+      throw new Error(typeof d.detail === "string" ? d.detail : "");
+    }
+    toast(sp ? "✓ Đã xoá thành phẩm" : "✓ Đã xoá khỏi kho");
+    lib.selected.delete(i.id);
     if (lp.item && lp.item.id === i.id) closePlayer();
-  } catch {
-    toast("Không xoá được, thử lại sau");
+  } catch (e) {
+    toast(e.message || "Không xoá được, thử lại sau");
   }
+  updateSelectBar();
+  loadLibrary();
+}
+
+// Xoá nhiều thành phẩm đã chọn (thanh chọn nhiều). Chỉ nhận thành phẩm: video gốc dùng "Loại bỏ" (giữ link để lịch không lưu lại). Xoá lần lượt từng cái; cái nào bị chặn (đang đăng) thì báo riêng.
+async function deleteProducts(ids) {
+  const ds = lib.items.filter((x) => ids.includes(x.id) && isProduct(x));
+  if (!ds.length) return;
+  const tong = ds.reduce((s, x) => s + (x.size || 0), 0);
+  const ten = ds.slice(0, 5).map((x) => `• ${x.title || "video"}`).join("\n") + (ds.length > 5 ? `\n• ...và ${ds.length - 5} thành phẩm khác` : "");
+  const hoi = `Xoá ${ds.length} thành phẩm khỏi Kho?\n${ten}\nFile (${fmtBytes(tong)}) và ảnh bìa của chúng sẽ bị xoá, không khôi phục được. Video gốc giữ nguyên.${ds.some((x) => x.publish) ? `\n${DEL_DA_GUI}` : ""}`;
+  if (!(await confirmDialog(hoi, { title: "Xoá thành phẩm?", ok: `Xoá ${ds.length} thành phẩm`, danger: true }))) return;
+  let xong = 0;
+  const loi = [];
+  for (const x of ds) {
+    try {
+      const res = await fetch(`/api/library/${x.id}`, { method: "DELETE" });
+      if (!res.ok) {
+        const d = await jsonOrEmpty(res);
+        throw new Error(typeof d.detail === "string" ? d.detail : "không xoá được");
+      }
+      xong++;
+      lib.selected.delete(x.id);
+      if (lp.item && lp.item.id === x.id) closePlayer();
+    } catch (e) {
+      loi.push(`${x.title || "video"}: ${e.message}`);
+    }
+  }
+  toast(loi.length ? `Đã xoá ${xong}/${ds.length} thành phẩm. Không xoá được: ${loi[0]}${loi.length > 1 ? ` (và ${loi.length - 1} cái khác)` : ""}` : `✓ Đã xoá ${xong} thành phẩm`);
+  updateSelectBar();
   loadLibrary();
 }
 

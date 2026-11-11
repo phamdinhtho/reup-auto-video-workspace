@@ -1561,6 +1561,8 @@ footer {
   padding: 0;
 }
 
+.vact .btn.vact-danger { color: var(--error-text); }
+
 .vact .btn.vact-icon span {
   position: absolute;
   width: 1px;
