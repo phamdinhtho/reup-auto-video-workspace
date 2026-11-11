@@ -4692,8 +4692,8 @@ dialog#typed-confirm {
 .wfa-rg-stage {
   position: relative;
   align-self: flex-start;
-  width: min(100%, 340px);
-  max-height: 460px;
+  /* cao tối đa 460px mà vẫn đúng tỉ lệ (--ar = rộng / cao do JS đặt): giới hạn chiều RỘNG chứ không giới hạn chiều cao */
+  width: min(100%, 360px, calc(clamp(240px, calc(100vh - 380px), 480px) * var(--ar, 0.5625)));
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -4744,10 +4744,6 @@ dialog#typed-confirm {
   box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.6);
 }
 
-.wfa-rg.is-crop .wfa-rg-grip {
-  background: var(--primary);
-}
-
 .wfa-rg-n {
   position: absolute;
   top: 2px;
@@ -4759,20 +4755,257 @@ dialog#typed-confirm {
   pointer-events: none;
 }
 
-.wfa-rg-grip {
+.wfa-rg-detail {
+  align-items: center;
+}
+
+/* Khung demo dùng chung của Chỉnh sửa tự động (edit-video.js: waAutoEditStage): điều khiển bên trái, khung demo dính bên phải khi cuộn */
+.wfa-ae {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 380px);
+  gap: 12px 28px;
+  align-items: start;
+}
+
+.wfa-ae-ctl {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.wfa-ae-demo-col {
+  grid-column: 2;
+  grid-row: 1;
+  position: sticky;
+  top: calc(var(--topbar-h) + 12px);
+  max-width: 440px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.wfa-ae-demo {
+  gap: 10px;
+}
+
+.wfa-ae-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+}
+
+/* Nhóm nút liền nhau, nút đang chọn có nền nhấn */
+.wfa-seg {
+  display: inline-flex;
+}
+
+.wfa-seg .btn {
+  border-radius: 0;
+  margin-left: -1px;
+  padding-inline: 10px;
+}
+
+.wfa-seg .btn:first-child {
+  margin-left: 0;
+  border-radius: 8px 0 0 8px;
+}
+
+.wfa-seg .btn:last-child {
+  border-radius: 0 8px 8px 0;
+}
+
+.wfa-seg .btn[aria-pressed="true"] {
+  position: relative;
+  border-color: var(--primary);
+  color: var(--primary-text);
+  background: var(--primary-soft);
+}
+
+.wfa-ae-legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 14px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.wfa-ae-legend:not(:has(.wfa-ae-key:not([hidden]))) {
+  display: none;
+}
+
+.wfa-ae-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.wfa-ae-key i {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  border: 2px solid var(--error-text);
+  background: color-mix(in srgb, var(--error-text) 30%, transparent);
+}
+
+.wfa-ae-key[data-key="crop"] i {
+  border-color: var(--primary);
+  background: transparent;
+}
+
+.wfa-ae-key[data-key="logo"] i {
+  border: 1px dashed #fff;
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.wfa-ae-key[data-key="wm"] i {
+  border: 0;
+  background: none;
+  font-style: normal;
+  font-weight: 700;
+  font-size: 11px;
+  line-height: 12px;
+  text-align: center;
+}
+
+.wfa-ae-key[data-key="wm"] i::before {
+  content: "A";
+}
+
+.wfa-ae-demo .wfa-rg-stage {
+  align-self: center;
+}
+
+/* Công cụ đang chọn quyết định phần tử nào nhận chuột; các lớp còn lại chỉ để xem */
+.wfa-ae-demo .wfa-rg {
+  pointer-events: none;
+}
+
+.wfa-ae-demo[data-tool="region"] .wfa-rg:not(.is-crop),
+.wfa-ae-demo[data-tool="crop"] .wfa-rg.is-crop {
+  pointer-events: auto;
+}
+
+/* Núm kéo: bốn góc và bốn cạnh, chỉ hiện trên vùng đang chọn (công cụ che vùng) hoặc khung giữ lại (công cụ khung cắt) */
+.wfa-rg-h {
   position: absolute;
-  right: -2px;
-  bottom: -2px;
-  width: 14px;
-  height: 14px;
+  display: none;
+  width: 12px;
+  height: 12px;
+  box-sizing: border-box;
   background: var(--error-text);
   border: 2px solid #fff;
   border-radius: 3px;
-  cursor: nwse-resize;
+  transform: translate(-50%, -50%);
 }
 
-.wfa-rg-detail {
-  align-items: center;
+.wfa-ae-demo[data-tool="region"] .wfa-rg.is-sel .wfa-rg-h,
+.wfa-ae-demo[data-tool="crop"] .wfa-rg.is-crop .wfa-rg-h {
+  display: block;
+}
+
+.wfa-rg.is-crop .wfa-rg-h {
+  background: var(--primary);
+}
+
+.wfa-rg-h[data-h="nw"] { left: 0; top: 0; cursor: nwse-resize; }
+.wfa-rg-h[data-h="n"] { left: 50%; top: 0; cursor: ns-resize; }
+.wfa-rg-h[data-h="ne"] { left: 100%; top: 0; cursor: nesw-resize; }
+.wfa-rg-h[data-h="e"] { left: 100%; top: 50%; cursor: ew-resize; }
+.wfa-rg-h[data-h="se"] { left: 100%; top: 100%; cursor: nwse-resize; }
+.wfa-rg-h[data-h="s"] { left: 50%; top: 100%; cursor: ns-resize; }
+.wfa-rg-h[data-h="sw"] { left: 0; top: 100%; cursor: nesw-resize; }
+.wfa-rg-h[data-h="w"] { left: 0; top: 50%; cursor: ew-resize; }
+
+.wfa-ae-demo[data-tool="crop"] .wfa-rg:not(.is-crop) {
+  opacity: 0.7;
+}
+
+.wfa-ae-demo[data-tool="region"] .wfa-rg.is-crop {
+  border-style: dashed;
+}
+
+.wfa-rg-stage.is-off .wfa-rg,
+.wfa-rg-stage.is-off .wfa-ae-out {
+  opacity: 0.35;
+}
+
+.wfa-rg-stage.is-off {
+  cursor: not-allowed;
+}
+
+/* Vùng khung cuối (sau cắt và đổi khung xuất): logo và watermark đặt theo vùng này, đơn vị cqw = % chiều rộng của chính nó */
+.wfa-ae-out {
+  position: absolute;
+  box-sizing: border-box;
+  container-type: inline-size;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.wfa-ae-out.is-framed {
+  outline: 2px dashed var(--primary);
+  outline-offset: -2px;
+}
+
+.wfa-ae-tag {
+  top: 2px;
+  right: 4px;
+  left: auto;
+}
+
+.wfa-ae-logo,
+.wfa-ae-wm {
+  position: absolute;
+}
+
+.wfa-ae-logo img,
+img.wfa-ae-wm {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.wfa-ae-logo.is-ph {
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  font-size: 4cqw;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.55);
+  border: 1px dashed rgba(255, 255, 255, 0.8);
+  border-radius: 4px;
+}
+
+.wfa-ae-wm.is-ph {
+  font-size: 5cqw;
+  font-weight: 700;
+  line-height: 1.1;
+  white-space: nowrap;
+  overflow: hidden;
+  color: #fff;
+  text-shadow: 0 0 3px #000, 0 0 3px #000;
+}
+
+@media (max-width: 1180px) {
+  .wfa-ae {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .wfa-ae-ctl,
+  .wfa-ae-demo-col {
+    grid-column: 1;
+    grid-row: auto;
+  }
+
+  .wfa-ae-demo-col {
+    position: static;
+    order: -1;
+  }
 }
 
 .wfa-edit input[type="number"] {
