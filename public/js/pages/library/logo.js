@@ -2,6 +2,16 @@
 
 let _libLogos = [];
 
+function _esc(s) {
+  if (s == null) return "";
+  return String(s)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 async function libLogoCount() {
   try {
     const r = await fetch("/api/edit/logos");
@@ -30,7 +40,7 @@ async function libLogoLoad() {
     if (el) el.textContent = String(_libLogos.length);
     renderLogoGrid(_libLogos);
   } catch (err) {
-    grid.innerHTML = `<div class="error">${escapeHtml(err.message || "Lỗi khi tải logo")}</div>`;
+    grid.innerHTML = `<div class="error">${_esc(err.message || "Lỗi khi tải logo")}</div>`;
   }
 }
 
@@ -74,17 +84,17 @@ function renderLogoGrid(logos) {
 
     card.innerHTML = `
       <div class="lib-logo-thumb-wrap">
-        <img class="lib-logo-img" src="/api/edit/logos/${l.id}/file" alt="${escapeHtml(l.ten)}" loading="lazy">
+        <img class="lib-logo-img" src="/api/edit/logos/${l.id}/file" alt="${_esc(l.ten)}" loading="lazy">
       </div>
       <div class="lib-logo-info">
-        <div class="lib-logo-name" title="${escapeHtml(l.ten)}">${escapeHtml(l.ten)}</div>
+        <div class="lib-logo-name" title="${_esc(l.ten)}">${_esc(l.ten)}</div>
         <div class="lib-logo-meta">
           <span>${l.rong}×${l.cao} px</span>
           ${timeStr ? `<span>• ${timeStr}</span>` : ""}
         </div>
         <div class="lib-logo-badge-wrap">
           ${dangDung
-            ? `<span class="lib-logo-badge is-used" title="Đang được quy trình: ${escapeHtml(dungBoi.join(", "))} sử dụng">Đang dùng: <b>${escapeHtml(dungBoi.join(", "))}</b></span>`
+            ? `<span class="lib-logo-badge is-used" title="Đang được quy trình: ${_esc(dungBoi.join(", "))} sử dụng">Đang dùng: <b>${_esc(dungBoi.join(", "))}</b></span>`
             : '<span class="lib-logo-badge is-idle">Chưa gắn quy trình</span>'
           }
         </div>
