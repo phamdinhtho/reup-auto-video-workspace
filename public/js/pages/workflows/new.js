@@ -14,6 +14,120 @@ function waKindOptions(kind) {
   return kind === "original" ? { ...o, mode: "original", langs: ["vi"], save_product: true, rewrite_meta: true, new_cover: true, cover_ai: false } : o;
 }
 
+// Hộp thoại chọn 1 video từ Kho để chạy ngay với quy trình w.
+// Trả mã mục Kho (string) hoặc null khi huỷ.
+function waPickFromKho(w) {
+  return new Promise((resolve) => {
+    const dlg = document.createElement("dialog");
+    dlg.className = "confirm-dlg wa-pick-dlg";
+    dlg.setAttribute("aria-labelledby", "wa-pick-t");
+    const inner = document.createElement("div");
+    inner.className = "dlg-inner cf-inner";
+
+    const h = document.createElement("h3");
+    h.id = "wa-pick-t";
+    h.textContent = "Chọn video từ Kho";
+    inner.appendChild(h);
+
+    const hint = document.createElement("div");
+    hint.className = "cf-text";
+    hint.textContent = "Chọn 1 video chưa xử lý để chạy ngay với quy trình này (bỏ qua giới hạn số video mỗi lần). Video phải khớp nguồn của quy trình.";
+    inner.appendChild(hint);
+
+    // Ô lọc
+    const search = document.createElement("input");
+    search.type = "search";
+    search.className = "text-input wa-pick-search";
+    search.placeholder = "Lọc theo tên, kênh, nền tảng…";
+    search.autocomplete = "off";
+    inner.appendChild(search);
+
+    // Kho đầy đủ: lọc video chưa xử lý thành công, còn file (không missing), không phải thành phẩm
+    const allItems = (wa.kho || []).filter((i) => {
+      if (i.missing) return false;
+      if ((i.product || {}).source_id) return false;        // thành phẩm
+      const fl = (i.flow || {}).status;
+      if (fl === "done" || fl === "running" || fl === "paused") return false;
+      // Lỗi đã quá số lần thử (mặc định 3): hiển thị vẫn được; backend sẽ kiểm lại
+      return true;
+    });
+
+    const list = document.createElement("div");
+    list.className = "wa-pick-list";
+    inner.appendChild(list);
+
+    let selectedId = null;
+    const renderList = (q) => {
+      list.textContent = "";
+      const lq = (q || "").toLowerCase();
+      const items = allItems.filter((i) => {
+        if (!lq) return true;
+        return (i.title || "").toLowerCase().includes(lq)
+          || (i.channel || "").toLowerCase().includes(lq)
+          || (i.platform || "").toLowerCase().includes(lq);
+      });
+      if (!items.length) {
+        const none = document.createElement("div");
+        none.className = "hint wa-pick-none";
+        none.textContent = lq ? "Không tìm thấy video khớp." : "Không có video nào chờ xử lý trong Kho.";
+        list.appendChild(none);
+        return;
+      }
+      for (const i of items) {
+        const row = document.createElement("button");
+        row.type = "button";
+        row.className = "wa-pick-row" + (i.id === selectedId ? " is-selected" : "");
+        row.dataset.id = i.id;
+        const info = document.createElement("span");
+        info.className = "wa-pick-info";
+        const title = document.createElement("b");
+        title.textContent = i.title || "(Không có tiêu đề)";
+        const sub = document.createElement("small");
+        sub.textContent = [i.platform, i.channel, i.duration ? formatDuration(i.duration) : ""].filter(Boolean).join(" · ");
+        info.append(title, sub);
+        const badge = (i.flow || {}).status === "error"
+          ? (() => { const s = document.createElement("span"); s.className = "flow-badge"; s.dataset.state = "error"; s.textContent = "Lỗi"; return s; })()
+          : null;
+        row.append(info);
+        if (badge) row.appendChild(badge);
+        row.addEventListener("click", () => {
+          selectedId = i.id;
+          for (const r of list.querySelectorAll(".wa-pick-row")) r.classList.remove("is-selected");
+          row.classList.add("is-selected");
+          ok.disabled = false;
+        });
+        list.appendChild(row);
+      }
+    };
+    renderList("");
+    search.addEventListener("input", () => { selectedId = null; ok.disabled = true; renderList(search.value); });
+
+    const acts = document.createElement("div");
+    acts.className = "set-actions cf-actions";
+    const cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.className = "btn secondary";
+    cancel.textContent = "Huỷ";
+    const ok = document.createElement("button");
+    ok.type = "button";
+    ok.className = "btn";
+    ok.textContent = "Chạy video này";
+    ok.disabled = true;
+    acts.append(cancel, ok);
+    inner.appendChild(acts);
+    dlg.appendChild(inner);
+
+    let result = null;
+    ok.addEventListener("click", () => { if (selectedId) { result = selectedId; dlg.close(); } });
+    cancel.addEventListener("click", () => dlg.close());
+    dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg.close(); });
+    dlg.addEventListener("close", () => { dlg.remove(); resolve(result); });
+    document.body.appendChild(dlg);
+    dlg.showModal();
+    search.focus();
+  });
+}
+
 // Trả { kind, name } hoặc null khi huỷ
 function waPickKind() {
   return new Promise((resolve) => {

@@ -19,12 +19,16 @@ async function waSave(id, patch) {
   }
 }
 
-async function waRun(w) {
+// itemIds (tuỳ chọn): chỉ chạy đúng các video Kho đã chọn; không truyền = quy trình tự chọn theo nguồn và giới hạn như cũ
+async function waRun(w, itemIds) {
   try {
-    const res = await fetch(`/api/workflows/${encodeURIComponent(w.id)}/run`, { method: "POST" });
+    const chon = Array.isArray(itemIds) && itemIds.length;
+    const res = await fetch(`/api/workflows/${encodeURIComponent(w.id)}/run`, chon
+      ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ item_ids: itemIds }) }
+      : { method: "POST" });
     const d = await jsonOrEmpty(res);
     if (!res.ok) throw new Error(typeof d.detail === "string" ? d.detail : "Không chạy được");
-    toast("Đã bắt đầu chạy quy trình");
+    toast(chon ? `Đã bắt đầu chạy ${itemIds.length} video đã chọn` : "Đã bắt đầu chạy quy trình");
   } catch (e) {
     toast(e.message);
   }

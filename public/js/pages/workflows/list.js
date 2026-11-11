@@ -43,6 +43,7 @@ function waDetails(title, rows, emptyText) {
       bd.textContent = r.badge;
       row.appendChild(bd);
     }
+    if (r.action) row.appendChild(r.action);                         // nút riêng của dòng (ví dụ "Chạy video này")
     list.appendChild(row);
   }
   d.appendChild(list);
@@ -156,6 +157,35 @@ function waBody(w) {
     })),
     "Không có video nào chờ xử lý khớp nguồn này. Chỉ lấy video đã có file trong Kho và chưa xử lý thành công (chưa chạy, hoặc lỗi thì thử lại tối đa " + (w.max_attempts || 3) + " lần). Video đã dựng xong mà chưa Hoàn thành thì được làm nốt (đăng, đánh dấu Hoàn thành) trước, không dựng lại.",
   ));
+  // Chọn đúng một video để chạy ngay (bỏ qua giới hạn "video mỗi lần"); video khác của quy trình không bị đụng tới
+  const busy = !!w.run && w.run.status === "running";
+  const pick = waDetails(
+    `Chọn video để chạy ngay (${(w.pick || []).length}${st.pending > (w.pick || []).length ? ` trên ${st.pending}` : ""})`,
+    (w.pick || []).map((n) => {
+      const btn = waBtn("Chạy video này", "secondary", () => waRun(w, [n.id]), "ui-play");
+      btn.disabled = busy;
+      btn.title = busy ? "Quy trình đang chạy, hãy chờ xong hoặc huỷ trước" : "Chỉ xử lý video này, không theo giới hạn video mỗi lần";
+      return {
+        text: n.title || "(Không có tiêu đề)",
+        sub: [n.platform, n.channel, n.duration ? formatDuration(n.duration) : "", n.retry && n.error ? n.error : ""].filter(Boolean).join(" · "),
+        badge: n.retry ? `Lỗi · thử lại ${n.attempts}/${w.max_attempts || 3}` : "Chưa xử lý", state: n.retry ? "error" : "none",
+        action: btn,
+      };
+    }),
+    "Không có video nào chờ xử lý khớp nguồn này để chọn.",
+  );
+  pick.classList.add("wfa-pick");
+  // Nút chọn 1 video tuỳ ý từ Kho (mở hộp thoại), không giới hạn danh sách w.pick
+  const pickFromKhoBtn = waBtn("Chọn từ Kho…", "secondary", async () => {
+    const id = await waPickFromKho(w);
+    if (!id) return;
+    await waRun(w, [id]);
+  }, "ui-filter");
+  pickFromKhoBtn.disabled = busy;
+  pickFromKhoBtn.title = busy ? "Quy trình đang chạy, hãy chờ xong hoặc huỷ trước" : "Mở Kho để chọn 1 video chạy ngay (không theo giới hạn số video mỗi lần)";
+  pickFromKhoBtn.className += " wfa-pick-kho-btn";
+  pick.appendChild(pickFromKhoBtn);
+  body.appendChild(pick);
   body.appendChild(waDetails(
     `Kênh trong Kho khớp nguồn (${(w.channels || []).length})`,
     (w.channels || []).map((c) => ({ text: `${c.platform} / ${c.channel}`, sub: `${c.total} video · ${c.done} đã hoàn thành · ${c.pending} chờ xử lý` })),
