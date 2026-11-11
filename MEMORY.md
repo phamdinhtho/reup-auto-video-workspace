@@ -389,3 +389,12 @@ Người dùng gửi ảnh trang Kết quả video (danh sách "Các bước x�
 - **Video xử lý trước ngày này không có chi tiết** (không dựng lại được từ dữ liệu cũ); chạy lại bước đó mới có. `translate`, `download`, `cover`, `publish` chưa có bước con.
 - **Bẫy:** test nào giả lập `quy_trinh._mark` bằng lambda chữ ký cứng sẽ vỡ khi `_mark` thêm tham số (đã gặp ở `test_anh_bia_quy_trinh.py`); và `describe` coi công đoạn là STALE khi bước đứng trước chưa ghi, nên test chỉ ghi vài công đoạn sẽ thấy `stale` chứ không phải `done`.
 - **Đã kiểm:** 214 test liên quan đạt; app cách ly + Edge ẩn chụp ảnh (khối gập, bước lỗi tự mở). **Chưa chạy** một quy trình thật từ đầu tới cuối để xem chi tiết do `_auto_edit` và `job["steps"]` ghi ra trên video thật.
+
+## Chạy lại thì thành phẩm mới ĐÈ LÊN bản cũ (11/11/2026)
+
+Người dùng gửi ảnh Kho có hai thành phẩm cùng tên của một video (2.5 GB và 1.7 GB, cùng quy trình «Xử lý - Cậu Vàng Review») và nhắn: "chạy 2 lần ra 2 thành phẩm không đúng, cần đè lại thành phẩm cũ". Nguyên nhân: `kho.add_product` luôn tạo mục mới (mã mới) và chỉ `append`.
+- Nay `add_product(..., thay_ban_cu=True)` xoá các thành phẩm cũ của CÙNG video gốc (`product.source_id`) và CÙNG quy trình (`product.workflow`) SAU khi bản mới đã vào chỉ mục (lỗi giữa chừng không mất bản cũ). Dấu `publish` của bản cũ được sao sang bản mới để bộ đăng không đăng trùng lên nơi đã có bài; muốn đăng thêm thì "Đăng lại" có chủ ý (`force`).
+- **Không đụng:** thành phẩm đã Hoàn thành (`completed`), đã dọn (`archived`), đã loại bỏ (`excluded`); thành phẩm của quy trình KHÁC hoặc của video khác. **Chia phần của Chỉnh sửa PHẢI truyền `thay_ban_cu=False`** (nhiều phần cùng video, cùng tên "Chỉnh sửa", nếu không phần sau xoá phần trước); `save_edit_products` tự thay trọn bộ phần của lần trước.
+- **Hai thành phẩm đã trùng từ trước KHÔNG tự bị xoá** (không dọn ngầm vài GB): chúng gộp thành một ở lần chạy kế tiếp của video đó bằng cùng quy trình, hoặc người dùng tự xoá một bản ở Kho.
+- Bản mới giữ đuôi `[mã]` trong tên file nếu tên trùng bản cũ lúc ghi (vô hại). Chưa có chặn riêng cho việc đang đăng bản cũ đúng lúc nó bị thay (hiếm; file bị khoá thì `delete_item` bỏ sót file, mục vẫn mất khỏi chỉ mục).
+- **Đã kiểm:** `tests/test_thanh_pham_de_len.py` (7 test, Kho tạm) và 567 test liên quan. Hai lỗi `PoTokenOptsTest` là lỗi encoding sẵn có của file test khi chạy không có `PYTHONUTF8=1`; `test_zip_and_mux_flags_reach_the_job` chạy đua thời gian khi chạy chung (đạt 18/18 chạy riêng 3 lần). **Chưa chạy** quy trình thật hai lần liên tiếp.

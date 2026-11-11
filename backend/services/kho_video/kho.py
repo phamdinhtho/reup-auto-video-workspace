@@ -11,6 +11,7 @@ hai file `<tiêu đề> (hình).mp4` + `<tiêu đề> (tiếng).m4a`, không gh�
 Đặt LIBRARY=0 để tắt, LIBRARY_DIR để đổi thư mục.
 """
 
+import copy
 import json
 import os
 from pathlib import Path
@@ -337,7 +338,7 @@ def save_edit_products(item_id: str, files: list) -> list:
     chỉnh sửa trước của cùng mục. Trả danh sách mã mục mới theo thứ tự."""
     e = (get_item(item_id) or {}).get("edit") or {}
     old = list(e.get("product_ids") or ([e["product_id"]] if e.get("product_id") else []))
-    ids = [add_product(src, title, "Chỉnh sửa", item_id, duration, None)["id"] for src, title, duration in files]
+    ids = [add_product(src, title, "Chỉnh sửa", item_id, duration, None, thay_ban_cu=False)["id"] for src, title, duration in files]   # nhiều phần cùng lúc: tự thay bản cũ ở dưới
     for oid in old:
         if oid not in ids:
             delete_item(oid)
@@ -1204,10 +1205,24 @@ PRODUCT_GROUP = "Thành phẩm"
 COMPLETED_GROUP = "Hoàn thành"  # bỏ qua quy trình gửi Studio; ẩn ở tab Quy trình
 
 
+def thanh_pham_cu(items: list, workflow: str, source_id: str | None) -> list:
+    """Thành phẩm ĐÃ CÓ của cùng video gốc và cùng quy trình: chạy lại thì bản mới thay các bản này (không để một video có hai thành phẩm
+    giống nhau, mỗi lần chạy một bản). Bỏ qua thành phẩm đã Hoàn thành, đã dọn (`archived`) hoặc đã loại bỏ: đó là việc người dùng đã chốt,
+    không bị một lần chạy lại xoá mất."""
+    if not source_id:
+        return []
+    ten = workflow[:80]
+    return [i for i in items if isinstance(i.get("product"), dict) and i["product"].get("workflow") == ten and i["product"].get("source_id") == source_id
+            and not (i.get("completed") or i.get("archived") or i.get("excluded"))]
+
+
 def add_product(src: Path, title: str, workflow: str, source_id: str, duration: float | None = None, job_id: str | None = None,
-                srt: Path | None = None, description: str = "", hashtags: list | None = None) -> dict:
+                srt: Path | None = None, description: str = "", hashtags: list | None = None, thay_ban_cu: bool = True) -> dict:
     """Lưu video thành phẩm của một quy trình vào Kho (ClipNest / Thành phẩm: <tên quy trình>). Mục mang dấu `flow` đã xong
-    và `product` nên không bao giờ bị quy trình nào lấy xử lý lại."""
+    và `product` nên không bao giờ bị quy trình nào lấy xử lý lại.
+    `thay_ban_cu` (mặc định bật): chạy lại cùng video bằng cùng quy trình thì thành phẩm mới ĐÈ LÊN các bản cũ (`thanh_pham_cu`): bản mới được ghi
+    xong rồi mới xoá bản cũ (file và dữ liệu đi kèm), nên lỗi giữa chừng không làm mất thành phẩm cũ. Dấu đăng (`publish`) của bản cũ được giữ lại
+    ở bản mới để không tự đăng trùng lên nơi đã có bài. Nơi lưu NHIỀU phần cùng lúc (chia phần của Chỉnh sửa) phải tắt cờ này và tự thay bản cũ."""
     require_library()
     item_id = tao_ma_moi()
     rel = _rel_for(PRODUCT_PLATFORM, f"{PRODUCT_GROUP}: {workflow}", title or "video", "mp4", item_id)
@@ -1245,8 +1260,14 @@ def add_product(src: Path, title: str, workflow: str, source_id: str, duration: 
         item["hashtags"] = [str(t)[:40] for t in hashtags][:12]
     with _index_lock:
         items = _load_index()
+        cu = thanh_pham_cu(items, workflow, source_id) if thay_ban_cu else []
+        da_dang = next((c["publish"] for c in sorted(cu, key=lambda c: c.get("added_at") or "", reverse=True) if isinstance(c.get("publish"), dict) and c["publish"]), None)
+        if da_dang:                                       # bản cũ đã gửi/đăng: giữ dấu để bộ đăng không đăng trùng lên nơi đã có bài (muốn đăng thêm thì "Đăng lại" có chủ ý)
+            item["publish"] = copy.deepcopy(da_dang)
         items.append(item)
         _save_index(items)
+    for c in cu:                                          # sau khi khoá nhả (`delete_item` tự lấy khoá) và sau khi bản mới đã nằm trong chỉ mục
+        delete_item(c["id"])
     return public_item(item)
 
 
