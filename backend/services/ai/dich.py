@@ -779,7 +779,23 @@ def clip_text(text: str, limit: int, keep_lines: bool = False) -> str:
     return (cut[:sp] if sp >= limit * 0.6 else cut).rstrip(" ,;:-")
 
 
-def _compose_meta_via(ask_fn, label: str, title: str, description: str, lines: list, genre=None, note=None) -> tuple:
+def _loi_nhac_chuoi(chuoi) -> str:
+    """Đoạn lời nhắc thêm khi tên gốc có số phần ("Phần 1", "Part 2"...). `chuoi` = {"so_phan": N, "ten_series": tên series tiếng Việt đã có hoặc None}.
+    Số phần KHÔNG do AI viết: máy ghép "<tên series> - Phần N" sau khi nhận kết quả (xem services/kho_video/chuoi_phan.py), nên AI chỉ viết phần tên chung."""
+    if not chuoi or not chuoi.get("so_phan"):
+        return ""
+    n = int(chuoi["so_phan"])
+    if chuoi.get("ten_series"):
+        return (f" SERIES: this video is PART {n} of a multi-part series whose Vietnamese series title is already fixed: \"{chuoi['ten_series']}\". "
+                f"Return exactly that series title as the title (the app appends ' - Phần {n}' itself; never write a part or episode number). "
+                f"Write the description so it continues the story from the previous part and does not introduce the whole story again.")
+    return (f" SERIES: the original title marks this video as PART {n} of a multi-part series. Write the Vietnamese title WITHOUT any part, "
+            f"episode or order number (no 'Phần', 'Tập', 'P1', 'Part', digits marking order): the app appends ' - Phần {n}' itself. "
+            "Because every part of the series will share this title, make it name the WHOLE story or series (its main character or premise), "
+            "not one single event of this part.")
+
+
+def _compose_meta_via(ask_fn, label: str, title: str, description: str, lines: list, genre=None, note=None, chuoi=None) -> tuple:
     """Lõi dùng chung để viết tên, mô tả và hashtag bằng một AI chat web: cùng lời dặn (văn phong truyện audio, quy tắc đổi tệ, thể
     loại/ghi chú, hashtag) và cùng cách hỏi lại MỘT lần khi tên còn giống tên gốc. `ask_fn(prompt, done) -> str` gửi một tin MỚI và trả
     chữ trả lời (người gọi tự chuyển đổi theo quy ước của AI đó, ví dụ `chatgpt_web.ask` trả thêm link cuộc trò chuyện). `label` chỉ dùng
@@ -804,7 +820,7 @@ def _compose_meta_via(ask_fn, label: str, title: str, description: str, lines: l
         "only Vietnamese words with correct diacritics, no emoji and no special symbols. "
         "Use everyday modern Vietnamese in the description, do not translate word for word, do not copy channel names, watermarks or hashtags. "
         + quy_tac_tien_te("vi").rstrip()
-        + style + " Also suggest " + _HASHTAG_GUIDE
+        + style + _loi_nhac_chuoi(chuoi) + " Also suggest " + _HASHTAG_GUIDE
         + " Reply with a JSON array of exactly three items: [title, description, hashtags] where title and description are strings "
         "and hashtags is an array of strings."
     )
@@ -825,7 +841,7 @@ def _compose_meta_via(ask_fn, label: str, title: str, description: str, lines: l
         return arr
 
     arr = hoi()
-    if giong_ten_goc(arr[0], title):
+    if not (chuoi or {}).get("ten_series") and giong_ten_goc(arr[0], title):         # phần nối tiếp có tên series cố định: không hỏi lại
         # Người dùng cần tên MỚI khác hẳn tên gốc: AI viết gần như y nguyên thì hỏi lại đúng một lần; hỏi lại lỗi hoặc vẫn giống thì giữ bản đầu (tên vẫn dùng được)
         try:
             lai = hoi(" IMPORTANT: your previous title was too close to the original title. Write a clearly different title with fresh wording and a different sentence structure, "
@@ -837,7 +853,7 @@ def _compose_meta_via(ask_fn, label: str, title: str, description: str, lines: l
     return clip_text(arr[0], META_TITLE_MAX), clip_text(arr[1], META_DESC_MAX, keep_lines=True), clean_hashtags(arr[2] if len(arr) == 3 else [])
 
 
-def compose_meta_chatgpt(title: str, description: str, lines: list, genre=None, note=None) -> tuple:
+def compose_meta_chatgpt(title: str, description: str, lines: list, genre=None, note=None, chuoi=None) -> tuple:
     """ChatGPT viết MỘT tên tiếng Việt (tối đa META_TITLE_MAX ký tự), MỘT mô tả và các hashtag gợi ý cho video, dựa trên tên gốc, mô tả
     gốc và lời thoại (một lần hỏi cho cả ba) — thay DeepSeek, theo yêu cầu người dùng 09/11/2026 (DeepSeek chỉ còn trích xuất/hiệu đính
     sub gốc). Không bị giới hạn từ như Annamax nên vẫn có đủ thể loại, ghi chú và lời thoại. Mỗi lượt mở một cuộc trò chuyện MỚI (không
@@ -850,7 +866,7 @@ def compose_meta_chatgpt(title: str, description: str, lines: list, genre=None, 
         text, _link = chatgpt_web.ask(prompt, done, url=chatgpt_web.CUOC_VAN_BAN)
         return text
 
-    return _compose_meta_via(ask_fn, "ChatGPT", title, description, lines, genre, note)
+    return _compose_meta_via(ask_fn, "ChatGPT", title, description, lines, genre, note, chuoi)
 
 
 META_ANNAMAX_HEAD = (

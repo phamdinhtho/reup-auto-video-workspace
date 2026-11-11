@@ -73,6 +73,29 @@ CREATE TABLE IF NOT EXISTS ban_ghi (
 );
 CREATE INDEX IF NOT EXISTS ix_ban_ghi_thu_tu ON ban_ghi(nut, q);
 CREATE INDEX IF NOT EXISTS ix_ban_ghi_loc ON ban_ghi(nut, nen_tang, quy_trinh, thanh_pham, hoan_thanh);
+-- Series nhiều phần ("Phần 1", "Phần 2"...) của một KÊNH NGUỒN: một series = một danh sách phát (xem services/kho_video/chuoi_phan.py)
+CREATE TABLE IF NOT EXISTS chuoi_phan (
+    id TEXT PRIMARY KEY,
+    kenh TEXT NOT NULL,                 -- khoá kênh nguồn: "<nền tảng>|<tên kênh>" đã chuẩn hoá
+    nen_tang TEXT NOT NULL DEFAULT '',
+    ten_kenh TEXT NOT NULL DEFAULT '',  -- tên kênh để hiển thị
+    profile_id TEXT,
+    ten_goc TEXT NOT NULL,              -- tên gốc đã bỏ "Phần N"
+    ten_goc_chuan TEXT NOT NULL,        -- dạng chuẩn hoá của ten_goc, dùng để so khả năng giống
+    ten_moi TEXT NOT NULL,              -- tên series mới (đã bỏ "Phần N"); các phần sau nối tiếp tên này
+    tao_luc TEXT NOT NULL DEFAULT '',
+    sua_luc TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS ix_chuoi_phan_kenh ON chuoi_phan(kenh);
+CREATE TABLE IF NOT EXISTS chuoi_phan_muc (
+    chuoi_id TEXT NOT NULL REFERENCES chuoi_phan(id) ON DELETE CASCADE,
+    so_phan INTEGER NOT NULL,
+    muc_id TEXT NOT NULL UNIQUE,        -- mã mục Kho của video gốc (một video chỉ thuộc một series)
+    ten_goc_day_du TEXT NOT NULL DEFAULT '',   -- tên gốc nguyên văn, còn "Phần N"
+    ten_moi_day_du TEXT NOT NULL DEFAULT '',   -- tên mới đầy đủ đã ghép "Phần N"
+    tao_luc TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (chuoi_id, so_phan)
+);
 """
 
 # Cột thuộc tính / trạng thái của video, tách ra từ JSON `j` để lọc, sắp xếp, đếm bằng SQL (chỉ điền cho chỉ mục Kho; `j` vẫn là nguồn thật).

@@ -1,0 +1,229 @@
+"""Series nhiều phần ("Phần 1", "Phần 2"...) của một KÊNH NGUỒN, lưu ở hai bảng `chuoi_phan` và `chuoi_phan_muc` trong `data/autoreup.db`.
+
+Quy tắc (người dùng chốt 11/11/2026):
+- Tên gốc có số phần (Phần 1, Part 2, Tập 3, P4, 第5集...): GIỮ số phần, tên mới viết như bình thường nhưng KHÔNG mang số phần; số phần do máy
+  ghép lại (`ghep_ten`, dạng "<tên series> - Phần N") để mọi phần cùng một cách viết.
+- Phần đầu tiên của một series gặp được thì tạo series mới (tên series = tên mới đã bỏ số phần) và lưu phần đó.
+- Các phần sau của CÙNG kênh nguồn: so tên gốc (đã bỏ số phần) với các series đã có, đủ giống (`NGUONG_GIONG`) thì dùng lại TÊN SERIES và chỉ đổi
+  số phần; không giống thì mở series mới. Mỗi series là một danh sách phát của kênh đó (`danh_sach_phat`).
+- Một số phần chỉ có MỘT video trong một series: nếu số phần đó đã có video khác còn trong Kho thì coi là series khác (cùng tên nhưng trùng số).
+Chỉ ghi nhận cho video của AutoReup đã được viết lại tên; không động tới Kho. Lỗi DB không được làm hỏng bước viết tên (người gọi bọc `try`)."""
+
+import difflib
+import re
+import threading
+import time
+import unicodedata
+
+from backend.services.he_thong import csdl_chinh
+from backend.services.he_thong.luu_tru import tao_ma_moi
+
+NGUONG_GIONG = 0.75        # tỉ lệ giống (0..1, difflib) của hai tên gốc đã bỏ số phần mới coi là cùng một series
+TEN_TOI_DA = 100           # tên video tối đa (khớp dich.META_TITLE_MAX)
+SO_PHAN_TOI_DA = 999
+_khoa = threading.Lock()
+
+_CHU_SO = {"零": 0, "〇": 0, "一": 1, "二": 2, "两": 2, "兩": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9}
+
+
+def _so_trung(s: str) -> int | None:
+    """Số Trung Quốc đến 999 ("十二" = 12, "二十" = 20, "一百零五" = 105) hoặc chữ số thường; không hiểu thì None."""
+    s = s.strip()
+    if s.isdigit():
+        return int(s)
+    tong, hien = 0, 0
+    for c in s:
+        if c in _CHU_SO:
+            hien = _CHU_SO[c]
+        elif c == "十":
+            tong += (hien or 1) * 10
+            hien = 0
+        elif c == "百":
+            tong += (hien or 1) * 100
+            hien = 0
+        else:
+            return None
+    return tong + hien or None
+
+
+_TU_PHAN = r"(?:ph[ầa]n|part|pt|t[ậa]p|episode|ep|vol|season)"
+# Thứ tự thử: dạng có chữ ("Phần 2", "Part 2", "EP02", "第2集") trước, rồi số trần ở CUỐI tên ("(2)", "#2", "P2")
+_MAU = (
+    re.compile(r"第\s*([0-9零〇一二两兩三四五六七八九十百]{1,4})\s*[集部期话話章篇季回]"),
+    re.compile(r"(?<![\w])(?:" + _TU_PHAN + r")\s*[#.:\-]?\s*(\d{1,3})(?:\s*/\s*\d{1,3})?(?!\d)", re.I),
+    re.compile(r"(?<![A-Za-z0-9])P\s?(\d{1,3})(?![A-Za-z0-9])"),
+    re.compile(r"[(\[【（]\s*(\d{1,3})\s*[)\]】）]\s*$"),
+    re.compile(r"#\s*(\d{1,3})\s*$"),
+)
+
+
+def tach_phan(tieu_de) -> tuple:
+    """(tên đã bỏ số phần, số phần hoặc None). Không nhận ra số phần (hoặc số ngoài 1..999) thì trả (tên nguyên văn, None).
+    Chỉ cắt đúng đoạn số phần và dọn dấu nối thừa quanh nó ("A - Phần 2 | B" -> "A B")."""
+    goc = unicodedata.normalize("NFC", str(tieu_de or "")).strip()
+    for mau in _MAU:
+        m = mau.search(goc)
+        if not m:
+            continue
+        n = _so_trung(m.group(1))
+        if n is None or not 1 <= n <= SO_PHAN_TOI_DA:
+            continue
+        truoc, sau = goc[:m.start()], goc[m.end():]
+        truoc = re.sub(r"[\s\-–—:|·,，、.（(\[【]+$", "", truoc)
+        sau = re.sub(r"^[\s\-–—:|·,，、.）)\]】]+", "", sau)
+        ten = (truoc + " " + sau).strip() if truoc and sau else (truoc or sau)
+        return (ten if ten else goc), n
+    return goc, None
+
+
+def ghep_ten(ten_series: str, so_phan: int) -> str:
+    """"<tên series> - Phần N", cắt phần tên series cho vừa `TEN_TOI_DA` ký tự (số phần luôn giữ nguyên)."""
+    duoi = f" - Phần {int(so_phan)}"
+    ten = " ".join(str(ten_series or "").split()).rstrip(" -–—:|,;")
+    if len(ten) + len(duoi) > TEN_TOI_DA:
+        ten = ten[:max(1, TEN_TOI_DA - len(duoi))].rstrip(" -–—:|,;")
+    return ten + duoi
+
+
+def _chuan(s) -> str:
+    s = unicodedata.normalize("NFKC", str(s or "")).lower()
+    return " ".join(re.sub(r"[^\w\s]", " ", s).split())
+
+
+def do_giong(a, b) -> float:
+    """Tỉ lệ giống 0..1 của hai tên (đã bỏ số phần). Một tên nằm trọn trong tên kia (từ 6 ký tự) tính từ 0,9."""
+    a, b = _chuan(a), _chuan(b)
+    if not a or not b:
+        return 0.0
+    if a == b:
+        return 1.0
+    r = difflib.SequenceMatcher(None, a, b).ratio()
+    if min(len(a), len(b)) >= 6 and (a in b or b in a):
+        r = max(r, 0.9)
+    return r
+
+
+def khoa_kenh(item: dict) -> str:
+    """Khoá kênh nguồn của một mục Kho: nền tảng + tên kênh đã chuẩn hoá (cùng một kênh luôn ra cùng khoá, kể cả khác hoa thường)."""
+    return f"{_chuan(item.get('platform'))}|{_chuan(item.get('channel'))}"
+
+
+def _muc_con(muc_id: str) -> bool:
+    from backend.services.kho_video import kho            # nhập muộn: tránh vòng nhập khi kho nạp sớm
+    return bool(kho.get_item(muc_id))
+
+
+def _bay_gio() -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%S")
+
+
+def _tim(db, item: dict, ten_goc: str, so_phan: int):
+    """Series của cùng kênh nguồn giống nhất mà còn trống chỗ cho `so_phan` (hoặc đã chính là chỗ của mục này); None nếu không có."""
+    ung_vien = []
+    for r in db.execute("SELECT * FROM chuoi_phan WHERE kenh = ?", (khoa_kenh(item),)):
+        diem = do_giong(ten_goc, r["ten_goc"])
+        if diem >= NGUONG_GIONG:
+            ung_vien.append((diem, r))
+    for _, r in sorted(ung_vien, key=lambda x: x[0], reverse=True):
+        cho = db.execute("SELECT muc_id FROM chuoi_phan_muc WHERE chuoi_id = ? AND so_phan = ?", (r["id"], so_phan)).fetchone()
+        if cho is None or cho["muc_id"] == item.get("id") or not _muc_con(cho["muc_id"]):
+            return dict(r)
+    return None
+
+
+def tim_chuoi(item: dict, ten_goc: str, so_phan: int) -> dict | None:
+    """Series đã có mà video này (phần `so_phan`, tên gốc đã bỏ số phần `ten_goc`) nối tiếp được, hoặc None. Chỉ đọc."""
+    db = csdl_chinh.ket_noi()
+    try:
+        cu = db.execute("SELECT c.* FROM chuoi_phan c JOIN chuoi_phan_muc m ON m.chuoi_id = c.id WHERE m.muc_id = ?", (item.get("id"),)).fetchone()
+        if cu is not None:                                  # video này đã được ghi: giữ nguyên series cũ (chạy lại cho cùng kết quả)
+            return dict(cu)
+        return _tim(db, item, ten_goc, so_phan)
+    finally:
+        db.close()
+
+
+def ghi_phan(item: dict, ten_goc_day_du: str, so_phan: int, ten_series: str, ten_moi_day_du: str = "") -> dict:
+    """Ghi video vào series của nó (tìm series giống, không có thì tạo mới với `ten_series`) rồi trả series. Gọi lại cho cùng video thì cập nhật chứ
+    không nhân đôi. Trả {id, ten_moi, ...} của series."""
+    ten_goc, _ = tach_phan(ten_goc_day_du)
+    with _khoa:
+        db = csdl_chinh.ket_noi()
+        try:
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                bay_gio = _bay_gio()
+                cu = db.execute("SELECT c.* FROM chuoi_phan c JOIN chuoi_phan_muc m ON m.chuoi_id = c.id WHERE m.muc_id = ?", (item["id"],)).fetchone()
+                chuoi = dict(cu) if cu is not None else _tim(db, item, ten_goc, so_phan)
+                if chuoi is None:
+                    chuoi = {"id": tao_ma_moi(), "kenh": khoa_kenh(item), "nen_tang": str(item.get("platform") or "")[:40],
+                             "ten_kenh": str(item.get("channel") or "")[:120], "profile_id": item.get("profile_id") or None,
+                             "ten_goc": ten_goc, "ten_goc_chuan": _chuan(ten_goc), "ten_moi": " ".join(str(ten_series or "").split())[:TEN_TOI_DA],
+                             "tao_luc": bay_gio, "sua_luc": bay_gio}
+                    db.execute("INSERT INTO chuoi_phan (id, kenh, nen_tang, ten_kenh, profile_id, ten_goc, ten_goc_chuan, ten_moi, tao_luc, sua_luc) "
+                               "VALUES (:id,:kenh,:nen_tang,:ten_kenh,:profile_id,:ten_goc,:ten_goc_chuan,:ten_moi,:tao_luc,:sua_luc)", chuoi)
+                else:
+                    db.execute("UPDATE chuoi_phan SET sua_luc = ? WHERE id = ?", (bay_gio, chuoi["id"]))
+                db.execute("DELETE FROM chuoi_phan_muc WHERE muc_id = ? OR (chuoi_id = ? AND so_phan = ?)", (item["id"], chuoi["id"], so_phan))
+                db.execute("INSERT INTO chuoi_phan_muc (chuoi_id, so_phan, muc_id, ten_goc_day_du, ten_moi_day_du, tao_luc) VALUES (?,?,?,?,?,?)",
+                           (chuoi["id"], int(so_phan), item["id"], str(ten_goc_day_du or "")[:300], str(ten_moi_day_du or "")[:300], bay_gio))
+                db.execute("COMMIT")
+                return chuoi
+            except BaseException:
+                db.execute("ROLLBACK")
+                raise
+        finally:
+            db.close()
+
+
+def dang_ky_tu_ban_luu(item: dict, ten_goc_day_du: str, ten_moi_da_luu: str) -> None:
+    """Video đã viết tên từ lần chạy trước (dùng lại bản nhớ): bảo đảm nó có trong series để các phần sau nối tiếp được. Không tìm được số phần
+    trong tên gốc thì không làm gì. Nếu tên đã lưu chưa có "Phần N" (viết trước khi có tính năng này) thì lấy nguyên tên đó làm tên series."""
+    ten_goc, so_phan = tach_phan(ten_goc_day_du)
+    if so_phan is None:
+        return
+    ten_series, so_da_luu = tach_phan(ten_moi_da_luu)
+    ghi_phan(item, ten_goc_day_du, so_phan, ten_series if so_da_luu == so_phan else ten_moi_da_luu, ten_moi_da_luu)
+
+
+# ---------------------------------------------------------------- xem và sửa (API)
+def danh_sach_phat(kenh: str | None = None) -> list:
+    """Các kênh nguồn có series, mỗi kênh một danh sách phát: [{kenh, nen_tang, ten_kenh, series: [{id, ten, ten_goc, phan: [...]}]}], phần xếp theo số phần.
+    `kenh` (khoá từ `khoa_kenh`) chỉ lấy một kênh. `con_trong_kho` cho biết video gốc của phần đó còn trong Kho không."""
+    db = csdl_chinh.ket_noi()
+    try:
+        sql = "SELECT * FROM chuoi_phan" + (" WHERE kenh = ?" if kenh else "") + " ORDER BY ten_kenh, tao_luc"
+        cac_chuoi = db.execute(sql, (kenh,) if kenh else ()).fetchall()
+        theo_kenh: dict = {}
+        for c in cac_chuoi:
+            phan = [{"so_phan": m["so_phan"], "muc_id": m["muc_id"], "ten_goc": m["ten_goc_day_du"], "ten_moi": m["ten_moi_day_du"], "con_trong_kho": _muc_con(m["muc_id"])}
+                    for m in db.execute("SELECT * FROM chuoi_phan_muc WHERE chuoi_id = ? ORDER BY so_phan", (c["id"],))]
+            k = theo_kenh.setdefault(c["kenh"], {"kenh": c["kenh"], "nen_tang": c["nen_tang"], "ten_kenh": c["ten_kenh"], "series": []})
+            k["series"].append({"id": c["id"], "ten": c["ten_moi"], "ten_goc": c["ten_goc"], "tao_luc": c["tao_luc"], "phan": phan})
+        return list(theo_kenh.values())
+    finally:
+        db.close()
+
+
+def doi_ten(chuoi_id: str, ten_moi: str) -> bool:
+    """Đổi tên series (chỉ ảnh hưởng các phần viết SAU; tên đã ghép của các phần cũ giữ nguyên). False nếu không có series."""
+    ten = " ".join(str(ten_moi or "").split())[:TEN_TOI_DA]
+    if not ten:
+        raise ValueError("Tên series không được để trống.")
+    with _khoa:
+        db = csdl_chinh.ket_noi()
+        try:
+            cur = db.execute("UPDATE chuoi_phan SET ten_moi = ?, sua_luc = ? WHERE id = ?", (ten, _bay_gio(), chuoi_id))
+            return cur.rowcount > 0
+        finally:
+            db.close()
+
+
+def xoa(chuoi_id: str) -> bool:
+    """Xoá series và danh sách phần của nó (không đụng video trong Kho). False nếu không có series."""
+    with _khoa:
+        db = csdl_chinh.ket_noi()
+        try:
+            return db.execute("DELETE FROM chuoi_phan WHERE id = ?", (chuoi_id,)).rowcount > 0
+        finally:
+            db.close()

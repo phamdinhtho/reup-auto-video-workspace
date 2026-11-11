@@ -157,6 +157,10 @@ class ProfileCreate(BaseModel):
     avatar: str | None = None
 
 
+class ChuoiPhanDoiTen(BaseModel):
+    ten: str = Field(min_length=1, max_length=100)
+
+
 class CapNhatCauHinhSnapwc(BaseModel):
     enabled: bool
 

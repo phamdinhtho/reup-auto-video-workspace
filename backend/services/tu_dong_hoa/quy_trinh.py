@@ -27,6 +27,7 @@ from backend.cau_hinh import THU_MUC_DU_LIEU
 from backend.mo_hinh import DubJob, EditRegion, EditSource, WorkflowOptions
 from backend.services.kho_video import kho as lib
 from backend.services.kho_video import crawl_kenh
+from backend.services.kho_video import chuoi_phan
 from backend.services.giong_noi import long_tieng, nhan_dien_gioi_tinh
 from backend.services.he_thong import uoc_tinh
 from backend.services.dung_video import quy_trinh_chuan
@@ -307,7 +308,41 @@ def _split_for_translate(line: str, limit: int = 280) -> list:
     return out
 
 
-def _translate_meta(title: str, description: str, genre, note, cues: list | None = None) -> tuple:
+def _ten_theo_chuoi(item: dict, title: str, description: str, genre, note, cues: list | None = None) -> tuple:
+    """`_translate_meta` có nhận diện series nhiều phần. Tên gốc không có số phần (Phần 1, Part 2, Tập 3, 第4集...) thì y như `_translate_meta`.
+    Có số phần: tìm series đã có của CÙNG kênh nguồn mà tên gốc (bỏ số phần) đủ giống; có thì AI nhận tên series đó và máy ghép "<tên series> - Phần N";
+    chưa có thì AI viết tên chung không mang số phần, máy ghép số phần của chính video này rồi tạo series mới. Ghi video vào bảng `chuoi_phan`.
+    Lỗi cơ sở dữ liệu của series không bao giờ làm hỏng việc viết tên (rơi về cách cũ, tên vẫn giữ số phần). Trả (tên, mô tả, hashtag)."""
+    ten_goc, so_phan = chuoi_phan.tach_phan(title)
+    if so_phan is None:
+        return _translate_meta(title, description, genre, note, cues)
+    try:
+        chuoi = chuoi_phan.tim_chuoi(item, ten_goc, so_phan)
+    except Exception:                      # noqa: BLE001 - chỉ là gợi ý nối series
+        chuoi = None
+    ten_series = (chuoi or {}).get("ten_moi") or None
+    t, d, tags = _translate_meta(title, description, genre, note, cues, chuoi={"so_phan": so_phan, "ten_series": ten_series})
+    ten_moi, _ = chuoi_phan.tach_phan(t)
+    if not ten_series and chuoi_phan.do_giong(ten_moi, ten_goc) >= 1.0:
+        return t, d, tags                  # không viết lại được (rơi về nguyên văn do lỗi): giữ nguyên để người gọi không lưu bản chưa dịch
+    ten_series = ten_series or ten_moi or t
+    tieu_de = chuoi_phan.ghep_ten(ten_series, so_phan)
+    try:
+        chuoi_phan.ghi_phan(item, title, so_phan, ten_series, tieu_de)
+    except Exception:                      # noqa: BLE001
+        pass
+    return tieu_de, d, tags
+
+
+def _nho_chuoi(item: dict, title: str, title_vi: str) -> None:
+    """Tên đã viết từ lần chạy trước (dùng lại bản nhớ): bảo đảm video có trong bảng series để các phần sau nối tiếp được. Lỗi thì bỏ qua."""
+    try:
+        chuoi_phan.dang_ky_tu_ban_luu(item, title, title_vi)
+    except Exception:                      # noqa: BLE001
+        pass
+
+
+def _translate_meta(title: str, description: str, genre, note, cues: list | None = None, chuoi: dict | None = None) -> tuple:
     """(Tên tối đa 100 ký tự, mô tả, hashtag) tiếng Việt của video. Ưu tiên nhờ AI VIẾT dựa trên tên, mô tả gốc và lời thoại (hashtag
     gợi ý trong cùng lần hỏi); AI chưa bật hoặc lỗi thì dịch từng đoạn bằng bộ dịch thường (giữ xuống dòng, lỗi dịch thì giữ nguyên văn)
     và hashtag rỗng (lúc đăng sẽ gợi ý bù nếu thành phẩm chưa có).
@@ -324,7 +359,7 @@ def _translate_meta(title: str, description: str, genre, note, cues: list | None
     if chatgpt_web.van_ban_san_sang():
         try:
             lines = [c[2] for c in (cues or []) if len(c) > 2][:80]
-            t, d, tags = compose_meta_chatgpt(title, description, lines, genre, note)
+            t, d, tags = compose_meta_chatgpt(title, description, lines, genre, note, chuoi)
             if t:
                 return t, d, tags
         except Exception:
@@ -673,9 +708,10 @@ def _build_request(item: dict, opts: WorkflowOptions, run: dict | None = None, c
         cached = lib.get_meta_vi(item["id"], mkey)           # đã dịch tên/mô tả ở lần chạy trước: dùng lại
         if cached:
             (title_vi, desc_vi), meta_cached = cached, True
+            _nho_chuoi(item, title, title_vi)
             hashtags = lib.get_meta_tags(item["id"], mkey)   # bản lưu từ trước khi có hashtag thì None
         else:
-            title_vi, desc_vi, hashtags = _translate_meta(title, desc, opts.genre, opts.style_note, cues)
+            title_vi, desc_vi, hashtags = _ten_theo_chuoi(item, title, desc, opts.genre, opts.style_note, cues)
             if title and title_vi and title_vi != title:     # dịch được thật (không rơi về nguyên văn do lỗi dịch) thì lưu
                 lib.save_meta_vi(item["id"], mkey, title_vi, desc_vi, hashtags or None)
             hashtags = hashtags or None                      # rỗng = AI không trả hashtag: coi như chưa gợi ý để lúc đăng gợi ý bù
@@ -729,8 +765,9 @@ def _rewrite_meta(item: dict, opts: WorkflowOptions, st: dict) -> tuple:
         cached = lib.get_meta_vi(item["id"], mkey)           # đã viết lại ở lần chạy trước: dùng lại, không tốn lượt DeepSeek
         if cached:
             (new_title, new_desc), tags = cached, lib.get_meta_tags(item["id"], mkey)
+            _nho_chuoi(item, title, new_title)
         else:
-            new_title, new_desc, tags = _translate_meta(title, desc, opts.genre, opts.style_note)
+            new_title, new_desc, tags = _ten_theo_chuoi(item, title, desc, opts.genre, opts.style_note)
             if title and new_title and new_title != title:   # viết lại được thật (không rơi về nguyên văn do lỗi) thì lưu
                 lib.save_meta_vi(item["id"], mkey, new_title, new_desc, tags or None)
     except Exception as e:

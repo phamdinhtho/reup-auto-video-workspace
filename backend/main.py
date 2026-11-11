@@ -27,6 +27,7 @@ from backend.routes.he_thong.kiem_tra_tinh_nang import bo_dinh_tuyen as kiem_tra
 from backend.routes.he_thong.quan_ly_tac_vu import bo_dinh_tuyen as quan_ly_tac_vu_bo_dinh_tuyen
 from backend.routes.kho_video.kho import router as library_router
 from backend.routes.kho_video.kenh import router as profiles_router
+from backend.routes.kho_video.chuoi_phan import router as chuoi_phan_router
 from backend.routes.tu_dong_hoa.lich import bo_dinh_tuyen as lich_bo_dinh_tuyen
 from backend.routes.tai_ve.tich_hop_snapwc import bo_dinh_tuyen as tich_hop_snapwc_bo_dinh_tuyen
 from backend.routes.tu_dong_hoa.tich_hop_studio import bo_dinh_tuyen as tich_hop_studio_bo_dinh_tuyen
@@ -119,6 +120,7 @@ app.include_router(kiem_tra_tinh_nang_bo_dinh_tuyen)
 app.include_router(quan_ly_tac_vu_bo_dinh_tuyen)
 app.include_router(library_router)
 app.include_router(profiles_router)
+app.include_router(chuoi_phan_router)
 app.include_router(lich_bo_dinh_tuyen)
 app.include_router(tich_hop_snapwc_bo_dinh_tuyen)
 app.include_router(tich_hop_studio_bo_dinh_tuyen)

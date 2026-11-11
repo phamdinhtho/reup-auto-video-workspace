@@ -1,0 +1,242 @@
+"""Series nhiều phần (services/kho_video/chuoi_phan.py): nhận diện "Phần N", so khớp series theo kênh nguồn, bảng mới, lời nhắc AI và nối vào bước viết tên.
+Mọi thứ trong thư mục tạm; AI được giả (không gọi chat web)."""
+
+import os
+from pathlib import Path
+import sqlite3
+import tempfile
+import unittest
+from unittest import mock
+
+from backend.services.ai import dich
+from backend.services.he_thong import csdl_chinh
+from backend.services.kho_video import chuoi_phan
+from backend.services.tu_dong_hoa import quy_trinh
+
+
+class TachPhanTest(unittest.TestCase):
+    def test_nhan_ra_cac_dang_so_phan(self):
+        ca = [
+            ("Tên truyện - Phần 1", ("Tên truyện", 1)),
+            ("[Phần 2] Tên truyện", ("Tên truyện", 2)),
+            ("Tên truyện phan 3 hay lắm", ("Tên truyện hay lắm", 3)),
+            ("Truyện Part 3/10", ("Truyện", 3)),
+            ("Truyện EP04", ("Truyện", 4)),
+            ("Truyện Tập 5: cao trào", ("Truyện cao trào", 5)),
+            ("斗罗大陆 第2集", ("斗罗大陆", 2)),
+            ("第十二集 重生之路", ("重生之路", 12)),
+            ("第二十集 反击", ("反击", 20)),
+            ("重生之路 P7", ("重生之路", 7)),
+            ("Tên truyện (2)", ("Tên truyện", 2)),
+            ("Tên truyện #6", ("Tên truyện", 6)),
+        ]
+        for tieu_de, mong_doi in ca:
+            with self.subTest(tieu_de):
+                self.assertEqual(chuoi_phan.tach_phan(tieu_de), mong_doi)
+
+    def test_khong_nham_voi_so_khong_phai_so_phan(self):
+        for tieu_de in ["Chuyện năm 2024", "Step 2 của tôi", "Upgrade P2P nhanh", "Phần 0", "Phần 1000", "Không có số", "", None, "Mã (2024)"]:
+            with self.subTest(tieu_de):
+                self.assertIsNone(chuoi_phan.tach_phan(tieu_de)[1])
+
+    def test_ten_chi_co_so_phan_thi_giu_nguyen_ten(self):
+        self.assertEqual(chuoi_phan.tach_phan("Tập 5"), ("Tập 5", 5))
+
+    def test_ghep_ten_gioi_han_do_dai_va_giu_so_phan(self):
+        self.assertEqual(chuoi_phan.ghep_ten("Đại chiến", 2), "Đại chiến - Phần 2")
+        dai = chuoi_phan.ghep_ten("x" * 300, 12)
+        self.assertEqual(len(dai), chuoi_phan.TEN_TOI_DA)
+        self.assertTrue(dai.endswith(" - Phần 12"))
+
+    def test_do_giong(self):
+        self.assertGreaterEqual(chuoi_phan.do_giong("Tên Truyện, Hay!", "tên truyện hay"), 0.99)
+        self.assertGreaterEqual(chuoi_phan.do_giong("Đấu La Đại Lục", "Đấu La Đại Lục: Bản đặc biệt"), chuoi_phan.NGUONG_GIONG)
+        self.assertLess(chuoi_phan.do_giong("Đấu La Đại Lục", "Hoàng đế trọng sinh"), chuoi_phan.NGUONG_GIONG)
+        self.assertEqual(chuoi_phan.do_giong("", "abc"), 0.0)
+
+
+class NenSeries(unittest.TestCase):
+    def setUp(self):
+        self.thu_muc = Path(tempfile.mkdtemp(prefix="series-"))
+        self.ban_va = [mock.patch.object(csdl_chinh, "DB_FILE", self.thu_muc / "autoreup.db"), mock.patch.object(csdl_chinh, "THU_MUC_DU_LIEU", self.thu_muc),
+                       mock.patch.object(csdl_chinh, "_da_khoi_tao", set()),
+                       mock.patch.object(chuoi_phan, "_muc_con", lambda muc_id: muc_id not in self.da_mat)]
+        self.da_mat: set = set()
+        for b in self.ban_va:
+            b.start()
+
+    def tearDown(self):
+        for b in reversed(self.ban_va):
+            b.stop()
+
+    @staticmethod
+    def muc(ma, kenh="Kênh A", nen_tang="Bilibili"):
+        return {"id": ma, "platform": nen_tang, "channel": kenh}
+
+    def sql(self, cau, *tham):
+        csdl_chinh.ket_noi().close()                          # bảo đảm DB tạm và các bảng đã được tạo, kể cả khi nhánh test chưa chạm tới DB
+        db = sqlite3.connect(str(self.thu_muc / "autoreup.db"))
+        try:
+            return db.execute(cau, tham).fetchall()
+        finally:
+            db.close()
+
+
+class BangSeriesTest(NenSeries):
+    def phan1(self):
+        return chuoi_phan.ghi_phan(self.muc("v1"), "Truyện X - Phần 1", 1, "Hành trình X", "Hành trình X - Phần 1")
+
+    def test_phan_dau_tao_series_moi(self):
+        c = self.phan1()
+        self.assertEqual(c["ten_moi"], "Hành trình X")
+        self.assertEqual(self.sql("SELECT ten_goc, ten_moi, nen_tang, ten_kenh FROM chuoi_phan"), [("Truyện X", "Hành trình X", "Bilibili", "Kênh A")])
+        self.assertEqual(self.sql("SELECT so_phan, muc_id, ten_goc_day_du, ten_moi_day_du FROM chuoi_phan_muc"), [(1, "v1", "Truyện X - Phần 1", "Hành trình X - Phần 1")])
+
+    def test_phan_sau_cung_kenh_va_ten_giong_thi_noi_tiep(self):
+        c1 = self.phan1()
+        tim = chuoi_phan.tim_chuoi(self.muc("v2"), "Truyện X", 2)
+        self.assertEqual(tim["id"], c1["id"])
+        self.assertEqual(tim["ten_moi"], "Hành trình X")             # tên series của phần 1 đã chỉnh sửa
+        c2 = chuoi_phan.ghi_phan(self.muc("v2"), "Truyện X - Phần 2", 2, "KHÔNG DÙNG", "Hành trình X - Phần 2")
+        self.assertEqual(c2["id"], c1["id"])
+        self.assertEqual(self.sql("SELECT COUNT(*) FROM chuoi_phan")[0][0], 1)
+        self.assertEqual(self.sql("SELECT so_phan FROM chuoi_phan_muc ORDER BY so_phan"), [(1,), (2,)])
+
+    def test_khac_kenh_hoac_ten_khong_giong_thi_khong_noi(self):
+        self.phan1()
+        self.assertIsNone(chuoi_phan.tim_chuoi(self.muc("v2", kenh="Kênh B"), "Truyện X", 2))
+        self.assertIsNone(chuoi_phan.tim_chuoi(self.muc("v3", nen_tang="YouTube"), "Truyện X", 2))
+        self.assertIsNone(chuoi_phan.tim_chuoi(self.muc("v4"), "Hoàng đế trọng sinh", 2))
+        c = chuoi_phan.ghi_phan(self.muc("v4"), "Hoàng đế trọng sinh - Phần 2", 2, "Hoàng đế", "Hoàng đế - Phần 2")
+        self.assertEqual(self.sql("SELECT COUNT(*) FROM chuoi_phan")[0][0], 2)           # mở series riêng, vẫn nhớ để Phần 3 nối vào
+        self.assertEqual(chuoi_phan.tim_chuoi(self.muc("v5"), "Hoàng đế trọng sinh", 3)["id"], c["id"])
+
+    def test_cung_so_phan_da_co_video_khac_thi_la_series_khac(self):
+        self.phan1()
+        self.assertIsNone(chuoi_phan.tim_chuoi(self.muc("v9"), "Truyện X", 1))           # Phần 1 của series này là video v1 còn trong Kho
+        self.da_mat.add("v1")
+        self.assertIsNotNone(chuoi_phan.tim_chuoi(self.muc("v9"), "Truyện X", 1))        # v1 đã bị xoá khỏi Kho: nhường chỗ
+        chuoi_phan.ghi_phan(self.muc("v9"), "Truyện X - Phần 1", 1, "Hành trình X", "Hành trình X - Phần 1")
+        self.assertEqual(self.sql("SELECT muc_id FROM chuoi_phan_muc WHERE so_phan = 1"), [("v9",)])
+
+    def test_ghi_lai_cung_video_khong_nhan_doi_va_giu_series_cu(self):
+        c1 = self.phan1()
+        c2 = chuoi_phan.ghi_phan(self.muc("v1"), "Truyện X - Phần 1", 1, "Tên khác hẳn", "Tên khác hẳn - Phần 1")
+        self.assertEqual(c2["id"], c1["id"])
+        self.assertEqual(self.sql("SELECT COUNT(*) FROM chuoi_phan_muc")[0][0], 1)
+        self.assertEqual(self.sql("SELECT ten_moi FROM chuoi_phan")[0][0], "Hành trình X")          # tên series không bị đổi theo lần chạy lại
+
+    def test_dang_ky_tu_ban_luu(self):
+        chuoi_phan.dang_ky_tu_ban_luu(self.muc("v1"), "Truyện X - Phần 1", "Hành trình X - Phần 1")
+        self.assertEqual(self.sql("SELECT ten_moi FROM chuoi_phan")[0][0], "Hành trình X")
+        chuoi_phan.dang_ky_tu_ban_luu(self.muc("v7"), "Tên cũ - Phần 1", "Tên viết từ trước khi có tính năng")      # bản nhớ chưa có "Phần N"
+        self.assertEqual(self.sql("SELECT ten_moi FROM chuoi_phan WHERE ten_goc = 'Tên cũ'")[0][0], "Tên viết từ trước khi có tính năng")
+        chuoi_phan.dang_ky_tu_ban_luu(self.muc("v8"), "Không có số phần", "Tên mới")
+        self.assertEqual(self.sql("SELECT COUNT(*) FROM chuoi_phan")[0][0], 2)
+
+    def test_danh_sach_phat_theo_kenh_doi_ten_va_xoa(self):
+        c1 = self.phan1()
+        chuoi_phan.ghi_phan(self.muc("v2"), "Truyện X - Phần 2", 2, "x", "Hành trình X - Phần 2")
+        chuoi_phan.ghi_phan(self.muc("b1", kenh="Kênh B"), "Chuyện Y - Phần 1", 1, "Chuyện Y mới", "Chuyện Y mới - Phần 1")
+        self.da_mat.add("v2")
+        ds = chuoi_phan.danh_sach_phat()
+        self.assertEqual([k["ten_kenh"] for k in ds], ["Kênh A", "Kênh B"])
+        phan = ds[0]["series"][0]["phan"]
+        self.assertEqual([(p["so_phan"], p["con_trong_kho"]) for p in phan], [(1, True), (2, False)])
+        self.assertEqual(len(chuoi_phan.danh_sach_phat(ds[1]["kenh"])), 1)
+        self.assertTrue(chuoi_phan.doi_ten(c1["id"], "  Tên   mới  "))
+        self.assertEqual(self.sql("SELECT ten_moi FROM chuoi_phan WHERE id = ?", c1["id"])[0][0], "Tên mới")
+        with self.assertRaises(ValueError):
+            chuoi_phan.doi_ten(c1["id"], "   ")
+        self.assertFalse(chuoi_phan.doi_ten("khong-co", "x"))
+        self.assertTrue(chuoi_phan.xoa(c1["id"]))
+        self.assertEqual(self.sql("SELECT COUNT(*) FROM chuoi_phan_muc WHERE chuoi_id = ?", c1["id"])[0][0], 0)       # xoá cả danh sách phần (ON DELETE CASCADE)
+        self.assertFalse(chuoi_phan.xoa(c1["id"]))
+
+
+class LoiNhacTest(unittest.TestCase):
+    def test_khong_co_so_phan_thi_khong_them_gi(self):
+        self.assertEqual(dich._loi_nhac_chuoi(None), "")
+        self.assertEqual(dich._loi_nhac_chuoi({"so_phan": 0}), "")
+
+    def test_phan_dau_bao_ai_viet_ten_khong_mang_so_phan(self):
+        s = dich._loi_nhac_chuoi({"so_phan": 1, "ten_series": None})
+        self.assertIn("PART 1", s)
+        self.assertIn("WITHOUT any part", s)
+
+    def test_phan_noi_tiep_cho_ai_ten_series_co_dinh(self):
+        s = dich._loi_nhac_chuoi({"so_phan": 2, "ten_series": "Hành trình X"})
+        self.assertIn("PART 2", s)
+        self.assertIn("Hành trình X", s)
+
+    def hoi(self, chuoi):
+        loi_nhac = []
+
+        def ask_fn(prompt, done):
+            loi_nhac.append(prompt)
+            return '```json\n["Hành trình X", "Mô tả.", ["a"]]\n```'
+
+        kq = dich._compose_meta_via(ask_fn, "AI giả", "Hành trình X", "mô tả", ["l"], chuoi=chuoi)
+        return kq, loi_nhac
+
+    def test_compose_meta_dua_loi_nhac_series_vao_prompt_va_khong_hoi_lai_khi_ten_co_dinh(self):
+        kq, loi_nhac = self.hoi({"so_phan": 2, "ten_series": "Hành trình X"})
+        self.assertEqual(kq[0], "Hành trình X")
+        self.assertEqual(len(loi_nhac), 1)                         # tên giống tên gốc nhưng là tên series cố định: không hỏi lại
+        self.assertIn("SERIES", loi_nhac[0])
+        kq, loi_nhac = self.hoi(None)
+        self.assertEqual(len(loi_nhac), 2)                         # không phải series: vẫn hỏi lại một lần khi tên còn y nguyên tên gốc như cũ
+        self.assertNotIn("SERIES", loi_nhac[0])
+
+
+class NoiVaoBuocVietTenTest(NenSeries):
+    def chay(self, item, tieu_de, ai_tra):
+        """Gọi `_ten_theo_chuoi` với AI giả; trả (kết quả, tham số `chuoi` đã đưa cho AI)."""
+        da_nhan = {}
+
+        def ai_gia(title, description, genre, note, cues=None, chuoi=None):
+            da_nhan["chuoi"] = chuoi
+            return ai_tra
+
+        with mock.patch.object(quy_trinh, "_translate_meta", ai_gia):
+            return quy_trinh._ten_theo_chuoi(item, tieu_de, "mô tả gốc", None, None), da_nhan.get("chuoi")
+
+    def test_khong_co_so_phan_thi_y_nhu_cu(self):
+        kq, chuoi = self.chay(self.muc("v1"), "Một video bình thường", ("Tên mới", "Mô tả", ["a"]))
+        self.assertEqual(kq, ("Tên mới", "Mô tả", ["a"]))
+        self.assertIsNone(chuoi)
+        self.assertEqual(self.sql("SELECT COUNT(*) FROM chuoi_phan")[0][0], 0)
+
+    def test_phan_1_giu_so_phan_va_luu_bang_roi_phan_2_noi_tiep_ten(self):
+        kq, chuoi = self.chay(self.muc("v1"), "斗罗大陆 第1集", ("Đấu La Tái Xuất", "Mô tả 1", ["dauLa"]))
+        self.assertEqual(kq, ("Đấu La Tái Xuất - Phần 1", "Mô tả 1", ["dauLa"]))
+        self.assertEqual(chuoi, {"so_phan": 1, "ten_series": None})
+        self.assertEqual(self.sql("SELECT ten_goc, ten_moi FROM chuoi_phan"), [("斗罗大陆", "Đấu La Tái Xuất")])
+
+        kq, chuoi = self.chay(self.muc("v2"), "斗罗大陆 第2集", ("Một tên AI tự bịa khác", "Mô tả 2", []))
+        self.assertEqual(chuoi, {"so_phan": 2, "ten_series": "Đấu La Tái Xuất"})          # AI được báo tên series đã có
+        self.assertEqual(kq[0], "Đấu La Tái Xuất - Phần 2")                                # tên cuối cùng luôn là tên series + số phần của chính video này
+        self.assertEqual(self.sql("SELECT COUNT(*) FROM chuoi_phan")[0][0], 1)
+        self.assertEqual(self.sql("SELECT so_phan, ten_moi_day_du FROM chuoi_phan_muc ORDER BY so_phan"),
+                         [(1, "Đấu La Tái Xuất - Phần 1"), (2, "Đấu La Tái Xuất - Phần 2")])
+
+    def test_ai_lo_viet_phan_n_vao_ten_thi_bi_go_roi_ghep_lai(self):
+        kq, _ = self.chay(self.muc("v1"), "Truyện X Phần 1", ("Hành trình X - Phần 1", "d", []))
+        self.assertEqual(kq[0], "Hành trình X - Phần 1")
+        self.assertEqual(self.sql("SELECT ten_moi FROM chuoi_phan")[0][0], "Hành trình X")
+
+    def test_khong_viet_lai_duoc_thi_giu_nguyen_va_khong_ghi_series(self):
+        kq, _ = self.chay(self.muc("v1"), "Truyện X Phần 1", ("Truyện X Phần 1", "d", []))        # rơi về nguyên văn do lỗi dịch
+        self.assertEqual(kq[0], "Truyện X Phần 1")
+        self.assertEqual(self.sql("SELECT COUNT(*) FROM chuoi_phan")[0][0], 0)
+
+    def test_loi_bang_series_khong_lam_hong_viec_viet_ten(self):
+        with mock.patch.object(chuoi_phan, "tim_chuoi", side_effect=sqlite3.OperationalError("hỏng")), \
+                mock.patch.object(chuoi_phan, "ghi_phan", side_effect=sqlite3.OperationalError("hỏng")):
+            kq, chuoi = self.chay(self.muc("v1"), "Truyện X Phần 2", ("Hành trình X", "d", []))
+        self.assertEqual(kq[0], "Hành trình X - Phần 2")
+        self.assertEqual(chuoi, {"so_phan": 2, "ten_series": None})
+
+
+if __name__ == "__main__":
+    unittest.main()
