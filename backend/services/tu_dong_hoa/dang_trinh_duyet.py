@@ -37,6 +37,7 @@ from backend.services.ai import chat_web, chatgpt_web, dich
 from backend.services.he_thong import trinh_duyet_chung
 from backend.services.he_thong.luu_tru import doc_json, ghi_json, tao_ma_moi
 from backend.services.kho_video import kho as lib
+from backend.services.kho_video import chuoi_phan
 from backend.services.tai_ve import trinh_duyet_bilibili
 
 
@@ -1016,6 +1017,113 @@ def _dat_anh_bia_youtube(cs: _CuaSo, anh: Path, buoc) -> bool:
     return False
 
 
+# Danh sách phát (series nhiều phần, xem services/kho_video/chuoi_phan.py) ở trang Chi tiết của hộp thoại tải lên: mục "Danh sách phát" mở hộp `ytcp-playlist-dialog`
+# (chọn danh sách phát có sẵn, hoặc "Danh sách phát mới" -> ô tên -> "Tạo", rồi "Xong"). **CHƯA DÒ THẬT trên YouTube Studio**: bộ chọn dưới đây là bản đoán theo
+# cấu trúc đã biết (có chữ dự phòng tiếng Việt và Anh), nên tính năng TẮT mặc định (`DANH_SACH_PHAT_YOUTUBE=1` để bật) cho tới khi dò và sửa theo giao diện thật.
+YT_DS_PHAT_BAT = os.environ.get("DANH_SACH_PHAT_YOUTUBE", "0") == "1"
+YT_DS_PHAT_CHO = 10            # giây chờ hộp danh sách phát / ô tên hiện ra
+LUU_Y_KHONG_THEM_DS_PHAT = ("Lưu ý: không thêm được video vào danh sách phát \"{ten}\" của YouTube ({ly_do}) nên bài đăng KHÔNG nằm trong danh sách phát; "
+                            "hãy thêm bằng tay ở YouTube Studio.")
+YT_DS_O_TEN = ("ytcp-playlist-dialog #create-playlist-form #textbox, ytcp-playlist-dialog #create-playlist-form textarea, "
+               "ytcp-playlist-dialog #create-playlist-form input")
+_YT_DS_JS = ("const vis=e=>!!(e&&(e.offsetParent||e.getClientRects().length));"
+             "const norm=s=>(s||'').replace(/[\\u200b\\n\\r]/g,' ').replace(/\\s+/g,' ').trim().toLowerCase();"
+             "const hop=()=>[...document.querySelectorAll('ytcp-playlist-dialog')].find(vis);"
+             "const theo_chu=(goc,sel,W)=>goc&&[...goc.querySelectorAll(sel)].filter(vis).find(b=>W.includes(norm(b.innerText)||norm(b.getAttribute('aria-label'))));"
+             "const bam=e=>{e.scrollIntoView({block:'center'});e.click();return true;};")
+
+
+def _yt_ds_js(than: str) -> str:
+    return "(()=>{" + _YT_DS_JS + than + "})()"
+
+
+def _yt_ds_js_dong(ten: str, hanh_dong: str) -> str:
+    """Tìm dòng danh sách phát tên `ten` trong hộp. 'doc' trả khong_hop | khong_co | chua_chon | da_chon; 'chon' thì bấm ô tick nếu chưa chọn rồi trả như 'doc'."""
+    return _yt_ds_js(
+        f"const h=hop();if(!h)return 'khong_hop';const want=norm({json.dumps(ten)});"
+        "let dong=[...h.querySelectorAll('ytcp-checkbox-lit')].filter(vis);if(!dong.length)dong=[...h.querySelectorAll('[role=checkbox]')].filter(vis);"
+        "const nhan=d=>[d.querySelector('#checkbox-label'),d.querySelector('.label-text'),d.querySelector('#label')].filter(Boolean).map(x=>norm(x.innerText));"
+        "const d=dong.find(x=>norm(x.innerText)===want||nhan(x).includes(want));if(!d)return 'khong_co';"
+        "const o=d.matches('[role=checkbox]')?d:(d.querySelector('[role=checkbox],#checkbox')||d);"
+        "const tick=()=>o.getAttribute('aria-checked')==='true'||d.getAttribute('aria-checked')==='true'||d.hasAttribute('checked');"
+        + ("if(!tick())bam(o);" if hanh_dong == "chon" else "") + "return tick()?'da_chon':'chua_chon';")
+
+
+YT_DS_JS_MO = _yt_ds_js("const t=document.querySelector('ytcp-video-metadata-playlists ytcp-dropdown-trigger, ytcp-video-metadata-playlists ytcp-text-dropdown-trigger, "
+                        "ytcp-video-metadata-playlists #trigger');if(!t)return 'khong_thay_muc';bam(t);return 'ok';")
+YT_DS_JS_HIEN = _yt_ds_js("return !!hop();")
+YT_DS_JS_NUT_MOI = _yt_ds_js("const h=hop();const b=h&&(h.querySelector('.new-playlist-button')||theo_chu(h,'ytcp-button,button,[role=button]',['danh sách phát mới','new playlist']));"
+                             "return (b&&vis(b))?bam(b):false;")
+YT_DS_JS_MUC_MOI = _yt_ds_js("const m=theo_chu(document,'tp-yt-paper-item,ytcp-text-menu-item,[role=menuitem],ytcp-menu-service-item-renderer',"
+                             "['danh sách phát mới','new playlist']);return m?bam(m):false;")
+YT_DS_JS_CO_O_TEN = f"!!document.querySelector({json.dumps(YT_DS_O_TEN)})"
+YT_DS_JS_TAO = _yt_ds_js("const h=hop();const b=h&&(h.querySelector('.create-playlist-button')||theo_chu(h,'ytcp-button,button',['tạo','create']));return b?bam(b):false;")
+YT_DS_JS_HUY_TAO = _yt_ds_js("const h=hop();const b=h&&theo_chu(h,'ytcp-button,button',['hủy','huỷ','cancel']);return b?bam(b):false;")
+YT_DS_JS_XONG = _yt_ds_js("const h=hop();const b=h&&(h.querySelector('.done-button')||theo_chu(h,'ytcp-button,button',['xong','done']));return b?bam(b):false;")
+
+
+def _yt_ds_dong_hop(cs: _CuaSo) -> None:
+    """Đóng hộp danh sách phát (bấm Xong) để các bước sau không bị lớp phủ chặn. Lỗi thì bỏ qua: việc đóng chỉ là dọn dẹp."""
+    try:
+        if cs.js(YT_DS_JS_HIEN):
+            cs.js(YT_DS_JS_XONG)
+            han = time.time() + 5
+            while time.time() < han and cs.js(YT_DS_JS_HIEN):
+                time.sleep(BUOC_NGHI)
+    except Exception:
+        pass
+
+
+def _yt_ds_phat(cs: _CuaSo, ten: str, chay_thu: bool) -> str:
+    """Chọn danh sách phát tên `ten` ở trang Chi tiết, tạo mới nếu chưa có. Trả 'co' (đã có sẵn, đã chọn), 'moi' (đã tạo và chọn) hoặc 'se_tao' (chạy
+    thử: chưa có, KHÔNG tạo). Lỗi thì DangLoi (người gọi biến thành Lưu ý); luôn đóng hộp ở cuối."""
+    try:
+        if cs.js(YT_DS_JS_MO) != "ok":
+            raise DangLoi("không thấy mục Danh sách phát ở trang Chi tiết")
+        cs.cho(YT_DS_JS_HIEN, YT_DS_PHAT_CHO, "hộp chọn danh sách phát")
+        tt = cs.js(_yt_ds_js_dong(ten, "doc"))
+        if tt in ("da_chon", "chua_chon"):
+            if tt == "chua_chon":
+                cs.js(_yt_ds_js_dong(ten, "chon"))
+                cs.cho(f"({_yt_ds_js_dong(ten, 'doc')})==='da_chon'", YT_DS_PHAT_CHO, "YouTube ghi nhận đã chọn danh sách phát")
+            return "co"
+        if not cs.js(YT_DS_JS_NUT_MOI):
+            raise DangLoi("không thấy nút Danh sách phát mới")
+        han = time.time() + YT_DS_PHAT_CHO
+        while time.time() < han and not cs.js(YT_DS_JS_CO_O_TEN):     # có bản giao diện hiện thẳng ô tên, có bản qua một mục menu "Danh sách phát mới"
+            cs.js(YT_DS_JS_MUC_MOI)
+            time.sleep(BUOC_NGHI)
+        if not cs.js(YT_DS_JS_CO_O_TEN):
+            raise DangLoi("không thấy ô nhập tên danh sách phát mới")
+        cs.nhap(YT_DS_O_TEN, ten, "ô tên danh sách phát mới")
+        if chay_thu:
+            cs.js(YT_DS_JS_HUY_TAO)
+            return "se_tao"
+        if not cs.js(YT_DS_JS_TAO):
+            raise DangLoi("không thấy nút Tạo danh sách phát")
+        cs.cho(f"['chua_chon','da_chon'].includes({_yt_ds_js_dong(ten, 'doc')})", YT_DS_PHAT_CHO, "danh sách phát mới hiện trong hộp")
+        if cs.js(_yt_ds_js_dong(ten, "doc")) == "chua_chon":
+            cs.js(_yt_ds_js_dong(ten, "chon"))
+        cs.cho(f"({_yt_ds_js_dong(ten, 'doc')})==='da_chon'", YT_DS_PHAT_CHO, "YouTube ghi nhận đã chọn danh sách phát mới")
+        return "moi"
+    finally:
+        _yt_ds_dong_hop(cs)
+
+
+def _chon_danh_sach_phat_youtube(cs: _CuaSo, ds: dict, buoc, chay_thu: bool = False) -> None:
+    """Đưa video đang tải lên vào danh sách phát `ds["ten"]` (tạo nếu chưa có). Ghi kết quả vào `ds["ket_qua"]` ('co' | 'moi' | 'se_tao') để người gọi nhớ vào
+    cơ sở dữ liệu. KHÔNG BAO GIỜ làm hỏng việc đăng: lỗi chỉ thành "Lưu ý" và bài vẫn đăng (không nằm trong danh sách phát)."""
+    ten = ds["ten"]
+    buoc(f"Đang thêm video vào danh sách phát \"{ten}\" (YouTube)...")
+    try:
+        ds["ket_qua"] = _yt_ds_phat(cs, ten, chay_thu)
+    except DangLoi as e:
+        buoc(LUU_Y_KHONG_THEM_DS_PHAT.format(ten=ten, ly_do=str(e)[:120]))
+        return
+    if ds["ket_qua"] == "se_tao":
+        buoc(f"Chạy thử: danh sách phát \"{ten}\" chưa có trên kênh, khi đăng thật sẽ được tạo (lần này CHƯA tạo).")
+
+
 # Hộp thoại đang hiện trên trang YouTube (lỗi, xác minh, "Rời khỏi trang?", chào mừng...), để lỗi của bộ đăng tự nói YouTube đang chặn bằng gì. Chỉ
 # lấy các hộp thoại chung; hộp thoại tải lên `ytcp-uploads-dialog` là trang làm việc nên chỉ lấy khúc đầu chữ của nó (thông báo lỗi tải lên nằm ở đó).
 YT_JS_CHAN_DOAN = ("(()=>{const vis=e=>!!(e.offsetParent||e.getClientRects().length);const t=e=>(e.innerText||'').replace(/\\s+/g,' ').trim().slice(0,160);"
@@ -1135,11 +1243,11 @@ def _yt_chon_tep_cho_chi_tiet(cs, dich: dict, url_tai_len: str, tep: Path, buoc)
 
 
 def _dang_youtube(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: str, hien_thi: str, buoc, chay_thu: bool = False, nhan_ai: bool = False,
-                  anh_bia: Path | None = None) -> str:
+                  anh_bia: Path | None = None, danh_sach_phat: dict | None = None) -> str:
     """Như `_dang_youtube_chay`; lỗi (DangLoi) được nối thêm trang và hộp thoại đang hiện lúc đó (`_yt_chan_doan`), trừ lỗi đã tự mang chẩn đoán
     (đăng nhầm kênh, chuyển kênh). `DangChayThu` đi qua nguyên vẹn."""
     try:
-        return _dang_youtube_chay(cs, dich, tep, tieu_de, mo_ta, hien_thi, buoc, chay_thu, nhan_ai, anh_bia)
+        return _dang_youtube_chay(cs, dich, tep, tieu_de, mo_ta, hien_thi, buoc, chay_thu, nhan_ai, anh_bia, danh_sach_phat)
     except DangLoi as e:
         goc = str(e)
         if "[Chẩn đoán:" in goc or "không đăng nhầm kênh" in goc:
@@ -1148,7 +1256,7 @@ def _dang_youtube(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: str, h
 
 
 def _dang_youtube_chay(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: str, hien_thi: str, buoc, chay_thu: bool = False, nhan_ai: bool = False,
-                       anh_bia: Path | None = None) -> str:
+                       anh_bia: Path | None = None, danh_sach_phat: dict | None = None) -> str:
     """Upload và đăng một video lên kênh YouTube qua YouTube Studio; trả link video (rỗng nếu không đọc được link).
     `chay_thu`: làm hết các bước tới khi nút Đăng sẵn sàng rồi dừng (DangChayThu), KHÔNG bấm Đăng. YouTube vẫn giữ một bản nháp
     của video vừa tải lên ở kênh (xoá ở YouTube Studio, mục Nội dung). `anh_bia`: ảnh JPEG làm ảnh bìa riêng (`_dat_anh_bia_youtube`)."""
@@ -1170,6 +1278,8 @@ def _dang_youtube_chay(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: s
         _bat_nhan_ai_youtube(cs, buoc)
     if anh_bia:
         _dat_anh_bia_youtube(cs, anh_bia, buoc)
+    if danh_sach_phat:                                   # `{"ten": ..., "ket_qua": None}`: hàm ghi kết quả vào đây; không bao giờ chặn việc đăng
+        _chon_danh_sach_phat_youtube(cs, danh_sach_phat, buoc, chay_thu)
     # Bấm Tiếp qua các bước (chi tiết, thành phần, kiểm tra) tới bước Chế độ hiển thị
     chon = f"tp-yt-paper-radio-button[name='{hien_thi}']"
     thay = f"(()=>{{const e=document.querySelector({json.dumps(chon)}); return !!(e && e.offsetParent);}})()"
@@ -1865,6 +1975,15 @@ def _chay_viec(job: dict) -> None:
         if job.get("anh_bia") and not bia:
             buoc(LUU_Y_KHONG_CO_ANH_BIA)
 
+        ds_phat = None                                             # danh sách phát YouTube theo series (chỉ khi bật `DANH_SACH_PHAT_YOUTUBE` và video thuộc series)
+        if nt == "youtube" and YT_DS_PHAT_BAT:
+            try:
+                cd = chuoi_phan.ten_danh_sach_phat(muc)
+            except Exception:                                      # bảng series hỏng không được chặn việc đăng
+                cd = None
+            if cd:
+                ds_phat = {"ten": cd["ten"], "chuoi_id": cd["chuoi_id"], "ket_qua": None}
+
         if not chay_thu:                                           # đếm lượt thử và nhớ nơi đăng; đặt lại cờ "đã bấm Đăng" của lần trước
             try:
                 _ghi_dang_do(ma_muc, nt, dich=dich["id"], da_bam=False, thu=(_dang_do_cua(ma_muc, nt).get("thu") or 0) + 1)
@@ -1885,8 +2004,9 @@ def _chay_viec(job: dict) -> None:
                 giu["canh"] = canh
                 if v.get("dung"):                                  # đã bấm Dừng trong lúc trình duyệt đang mở
                     raise DangLoi("Việc đã bị dừng.")
-                # `anh_bia` chỉ truyền khi có ảnh: hàm đăng cũ (và hàm giả trong test) không cần biết tham số này
-                link = _DANG[nt](cs, dich, tep, tieu_de, mo_ta, hien_thi, buoc, chay_thu, bool(job.get("nhan_ai")), **({"anh_bia": bia} if bia else {}))
+                # `anh_bia` và `danh_sach_phat` chỉ truyền khi có: hàm đăng cũ (và hàm giả trong test) không cần biết các tham số này
+                them = {**({"anh_bia": bia} if bia else {}), **({"danh_sach_phat": ds_phat} if ds_phat else {})}
+                link = _DANG[nt](cs, dich, tep, tieu_de, mo_ta, hien_thi, buoc, chay_thu, bool(job.get("nhan_ai")), **them)
     except DangChayThu as e:
         v.update(trang_thai="done", buoc=f"Chạy thử xong, CHƯA đăng. {e}" + (f" {v['luu_y']}" if v.get("luu_y") else ""))
         return                                                # chạy thử không ghi dấu đăng và không báo công đoạn của quy trình
@@ -1914,6 +2034,11 @@ def _chay_viec(job: dict) -> None:
         else:
             v.update(trang_thai="done", buoc="Đã đăng", link=link or None)
         return
+    if ds_phat and ds_phat.get("ket_qua") in ("co", "moi") and not loi:
+        try:                                                  # nhớ series này đã có danh sách phát trên nơi đăng này (chỉ để hiển thị)
+            chuoi_phan.ghi_ds_phat(ds_phat["chuoi_id"], dich["id"], ds_phat["ten"])
+        except Exception:
+            pass
     try:
         _ghi_dau(ma_muc, job["nen_tang_yc"], dich["id"], nt, link=link if not loi else None, loi=loi)
     except Exception:

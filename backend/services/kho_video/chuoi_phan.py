@@ -186,6 +186,41 @@ def dang_ky_tu_ban_luu(item: dict, ten_goc_day_du: str, ten_moi_da_luu: str) -> 
     ghi_phan(item, ten_goc_day_du, so_phan, ten_series if so_da_luu == so_phan else ten_moi_da_luu, ten_moi_da_luu)
 
 
+TEN_DS_PHAT_TOI_DA = 150     # YouTube cho tên danh sách phát tối đa 150 ký tự
+
+
+def chuoi_cua_muc(muc: dict) -> dict | None:
+    """Series mà một mục Kho thuộc về: video gốc thì theo chính nó, thành phẩm thì theo video gốc của nó (`product.source_id`), vì series ghi
+    theo video gốc. Trả {id, ten_moi, so_phan} hoặc None (không thuộc series nào)."""
+    sp = muc.get("product") if isinstance(muc.get("product"), dict) else {}
+    ma = sp.get("source_id") or muc.get("id")
+    if not ma:
+        return None
+    db = csdl_chinh.ket_noi()
+    try:
+        r = db.execute("SELECT c.id, c.ten_moi, m.so_phan FROM chuoi_phan c JOIN chuoi_phan_muc m ON m.chuoi_id = c.id WHERE m.muc_id = ?", (ma,)).fetchone()
+        return dict(r) if r is not None else None
+    finally:
+        db.close()
+
+
+def ten_danh_sach_phat(muc: dict) -> dict | None:
+    """Danh sách phát YouTube mà video này cần vào: {chuoi_id, ten} (tên = tên series, tối đa `TEN_DS_PHAT_TOI_DA`), hoặc None nếu không thuộc series."""
+    c = chuoi_cua_muc(muc)
+    ten = " ".join(str((c or {}).get("ten_moi") or "").split())[:TEN_DS_PHAT_TOI_DA].strip()
+    return {"chuoi_id": c["id"], "ten": ten} if c and ten else None
+
+
+def ghi_ds_phat(chuoi_id: str, dich_id: str, ten: str) -> None:
+    """Nhớ rằng series này đã có danh sách phát (tên `ten`) trên nơi đăng `dich_id`. Gọi lại thì cập nhật."""
+    db = csdl_chinh.ket_noi()
+    try:
+        db.execute("INSERT INTO chuoi_phan_ds_phat (chuoi_id, dich_id, ten, tao_luc) VALUES (?,?,?,?) "
+                   "ON CONFLICT(chuoi_id, dich_id) DO UPDATE SET ten = excluded.ten", (chuoi_id, dich_id, str(ten)[:TEN_DS_PHAT_TOI_DA], _bay_gio()))
+    finally:
+        db.close()
+
+
 def _dem(db) -> tuple:
     return (db.execute("SELECT COUNT(*) FROM chuoi_phan").fetchone()[0], db.execute("SELECT COUNT(*) FROM chuoi_phan_muc").fetchone()[0])
 
@@ -253,8 +288,9 @@ def danh_sach_phat(kenh: str | None = None) -> list:
         for c in cac_chuoi:
             phan = [{"so_phan": m["so_phan"], "muc_id": m["muc_id"], "ten_goc": m["ten_goc_day_du"], "ten_moi": m["ten_moi_day_du"], "con_trong_kho": _muc_con(m["muc_id"])}
                     for m in db.execute("SELECT * FROM chuoi_phan_muc WHERE chuoi_id = ? ORDER BY so_phan", (c["id"],))]
+            ds_phat = [{"dich_id": d["dich_id"], "ten": d["ten"]} for d in db.execute("SELECT * FROM chuoi_phan_ds_phat WHERE chuoi_id = ? ORDER BY tao_luc", (c["id"],))]
             k = theo_kenh.setdefault(c["kenh"], {"kenh": c["kenh"], "nen_tang": c["nen_tang"], "ten_kenh": c["ten_kenh"], "series": []})
-            k["series"].append({"id": c["id"], "ten": c["ten_moi"], "ten_goc": c["ten_goc"], "tao_luc": c["tao_luc"], "phan": phan})
+            k["series"].append({"id": c["id"], "ten": c["ten_moi"], "ten_goc": c["ten_goc"], "tao_luc": c["tao_luc"], "phan": phan, "ds_phat": ds_phat})
         return list(theo_kenh.values())
     finally:
         db.close()

@@ -96,6 +96,14 @@ CREATE TABLE IF NOT EXISTS chuoi_phan_muc (
     tao_luc TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (chuoi_id, so_phan)
 );
+-- Danh sách phát THẬT đã có trên YouTube cho một series, theo từng nơi đăng (kênh YouTube đăng lên): mỗi (series, nơi đăng) một danh sách phát
+CREATE TABLE IF NOT EXISTS chuoi_phan_ds_phat (
+    chuoi_id TEXT NOT NULL REFERENCES chuoi_phan(id) ON DELETE CASCADE,
+    dich_id TEXT NOT NULL,              -- mã nơi đăng (data/dich_dang.json)
+    ten TEXT NOT NULL,                  -- tên danh sách phát trên YouTube lúc tạo/chọn
+    tao_luc TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (chuoi_id, dich_id)
+);
 """
 
 # Cột thuộc tính / trạng thái của video, tách ra từ JSON `j` để lọc, sắp xếp, đếm bằng SQL (chỉ điền cho chỉ mục Kho; `j` vẫn là nguồn thật).

@@ -133,6 +133,39 @@ class BangSeriesTest(NenSeries):
         chuoi_phan.dang_ky_tu_ban_luu(self.muc("v8"), "Không có số phần", "Tên mới")
         self.assertEqual(self.sql("SELECT COUNT(*) FROM chuoi_phan")[0][0], 2)
 
+    def test_chuoi_cua_muc_theo_video_goc_hoac_thanh_pham_cua_no(self):
+        c1 = self.phan1()
+        chuoi_phan.ghi_phan(self.muc("v2"), "Truyện X - Phần 2", 2, "x", "Hành trình X - Phần 2")
+        goc = chuoi_phan.chuoi_cua_muc({"id": "v2"})
+        self.assertEqual((goc["id"], goc["ten_moi"], goc["so_phan"]), (c1["id"], "Hành trình X", 2))
+        sp = chuoi_phan.chuoi_cua_muc({"id": "p9", "product": {"workflow": "QT", "source_id": "v1"}})     # series ghi theo video gốc, thành phẩm tra ngược
+        self.assertEqual((sp["id"], sp["so_phan"]), (c1["id"], 1))
+        self.assertIsNone(chuoi_phan.chuoi_cua_muc({"id": "khong-co"}))
+        self.assertIsNone(chuoi_phan.chuoi_cua_muc({"id": "p8", "product": {"source_id": "khong-co"}}))
+        self.assertIsNone(chuoi_phan.chuoi_cua_muc({}))
+
+    def test_ten_danh_sach_phat_la_ten_series_va_bi_cat_150(self):
+        c1 = self.phan1()
+        self.assertEqual(chuoi_phan.ten_danh_sach_phat({"id": "v1"}), {"chuoi_id": c1["id"], "ten": "Hành trình X"})
+        self.assertIsNone(chuoi_phan.ten_danh_sach_phat({"id": "khong-co"}))
+        chuoi_phan.ghi_phan(self.muc("d1", kenh="Kênh D"), "Dài - Phần 1", 1, "y" * 300, "")
+        db = sqlite3.connect(str(self.thu_muc / "autoreup.db"))
+        db.execute("UPDATE chuoi_phan SET ten_moi = ? WHERE ten_goc = 'Dài'", ("y" * 300,))
+        db.commit()
+        db.close()
+        self.assertEqual(len(chuoi_phan.ten_danh_sach_phat({"id": "d1"})["ten"]), chuoi_phan.TEN_DS_PHAT_TOI_DA)
+
+    def test_ghi_nho_danh_sach_phat_theo_noi_dang_hien_o_api_va_xoa_theo_series(self):
+        c1 = self.phan1()
+        chuoi_phan.ghi_ds_phat(c1["id"], "dich1", "Hành trình X")
+        chuoi_phan.ghi_ds_phat(c1["id"], "dich1", "Hành trình X (đổi)")           # cùng nơi đăng: cập nhật, không nhân đôi
+        chuoi_phan.ghi_ds_phat(c1["id"], "dich2", "Hành trình X")
+        self.assertEqual(self.sql("SELECT dich_id, ten FROM chuoi_phan_ds_phat ORDER BY dich_id"), [("dich1", "Hành trình X (đổi)"), ("dich2", "Hành trình X")])
+        ds = chuoi_phan.danh_sach_phat()[0]["series"][0]["ds_phat"]
+        self.assertEqual([(d["dich_id"], d["ten"]) for d in ds], [("dich1", "Hành trình X (đổi)"), ("dich2", "Hành trình X")])
+        chuoi_phan.xoa(c1["id"])
+        self.assertEqual(self.sql("SELECT COUNT(*) FROM chuoi_phan_ds_phat")[0][0], 0)       # xoá series xoá luôn ghi nhớ (ON DELETE CASCADE)
+
     def test_danh_sach_phat_theo_kenh_doi_ten_va_xoa(self):
         c1 = self.phan1()
         chuoi_phan.ghi_phan(self.muc("v2"), "Truyện X - Phần 2", 2, "x", "Hành trình X - Phần 2")
