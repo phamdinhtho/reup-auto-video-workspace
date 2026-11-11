@@ -695,6 +695,11 @@ class CapNhatQuyTrinh(BaseModel):
     crawl: WorkflowCrawl | None = None
 
 
+class ChayQuyTrinh(BaseModel):
+    """Chạy ngay một quy trình theo lịch. Có `item_ids` thì chỉ xử lý đúng các video Kho đã chọn (bỏ qua giới hạn `limit`); rỗng = tự chọn như thường."""
+    item_ids: list[str] = Field(default_factory=list, max_length=50)
+
+
 class YeuCauKiemTra(BaseModel):
     """Một lần chạy kiểm tra ở trang Kiểm tra tính năng."""
     url: str = Field("", max_length=2000)   # link video mẫu do người dùng đặt (chỉ kiểm tra phân tích; server tự kiểm whitelist)

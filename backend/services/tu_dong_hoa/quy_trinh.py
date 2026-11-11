@@ -52,6 +52,7 @@ WORKFLOWS_FILE = Path(os.environ.get("WORKFLOWS_FILE") or THU_MUC_DU_LIEU / "wor
 MAX_WORKFLOWS = 20
 MAX_ATTEMPTS = 3                      # video lỗi được quy trình theo lịch thử lại tới số lần này rồi để người dùng xem
 NEXT_PREVIEW = 50
+PICK_MAX = 50                         # số video chờ xử lý tối đa liệt kê để người dùng chọn chạy riêng (khớp ChayQuyTrinh.item_ids)
 HISTORY_MAX = 10
 TICK_SECONDS = 20
 PLATFORM_SRC_LANG = lib.PLATFORM_SRC_LANG          # bảng ngôn ngữ nói theo nền tảng nằm ở services/kho_video/kho.py
@@ -224,6 +225,13 @@ def _snapshot() -> list:
 
 def _eligible_items(sources: list, profiles: list = (), wf_id: str | None = None) -> list:
     return [i for i, pub in _snapshot() if _eligible(pub["flow"]) and _matches(i, sources, profiles, wf_id)]
+
+
+def _chon_theo_ma(ids: list, sources: list, profiles: list = (), wf_id: str | None = None) -> list:
+    """Video người dùng CHỈ ĐỊNH chạy: giữ đúng thứ tự đã chọn, bỏ mã trùng và video không còn đủ điều kiện (đã chạy xong, đang chạy, đã quá số lần thử,
+    mất file, hoặc không thuộc nguồn của quy trình này). Không bị giới hạn `limit`."""
+    theo_ma = {i["id"]: i for i in _eligible_items(sources, profiles, wf_id)}
+    return [theo_ma[m] for m in dict.fromkeys(ids) if m in theo_ma]
 
 
 def _product_map() -> dict:
@@ -1188,8 +1196,12 @@ def _run(wf: dict, run: dict) -> None:
         # Quy trình CHỈ lấy video có sẵn trong Kho (lấy video từ kênh là việc của tầng Lưu trữ). Video đã dựng xong mà chưa có thành phẩm được lưu
         # thành phẩm TRƯỚC (không dựng lại), rồi mới tới video mới; cả hai chung một giới hạn `limit` video mỗi lần.
         limit = int(wf.get("limit") or 5)
-        finishing = [] if run["cancel"] else _can_lam_not(sources, profiles, opts, wf["id"])[:limit]
-        todo = [] if run["cancel"] else _eligible_items(sources, profiles, wf["id"])[: max(0, limit - len(finishing))]
+        if run.get("only_ids"):                                  # người dùng chỉ định video: chạy đúng các video đó, không làm nốt video khác, không theo `limit`
+            finishing = []
+            todo = [] if run["cancel"] else _chon_theo_ma(run["only_ids"], sources, profiles, wf["id"])
+        else:
+            finishing = [] if run["cancel"] else _can_lam_not(sources, profiles, opts, wf["id"])[:limit]
+            todo = [] if run["cancel"] else _eligible_items(sources, profiles, wf["id"])[: max(0, limit - len(finishing))]
         run["items"] = [{"id": i["id"], "title": i.get("title") or "", "platform": i.get("platform") or "", "status": "queued",
                          "job_id": None, "percent": None, "stage": None, "error": None, "finishing": n < len(finishing)}
                         for n, i in enumerate(finishing + todo)]
@@ -1229,10 +1241,18 @@ def _run(wf: dict, run: dict) -> None:
             pass
 
 
-def run_now(wf_id: str, trigger: str = "manual") -> dict:
-    """Bắt đầu một lần chạy; quy trình này đang chạy thì trả lại lần đó, máy đang chạy quy trình khác thì lỗi 409."""
+def run_now(wf_id: str, trigger: str = "manual", item_ids: list | None = None) -> dict:
+    """Bắt đầu một lần chạy; quy trình này đang chạy thì trả lại lần đó, máy đang chạy quy trình khác thì lỗi 409.
+    `item_ids` (mã mục Kho) = chỉ xử lý đúng các video đã chọn; không video nào còn đủ điều kiện thì lỗi 422 (không bắt đầu lần chạy rỗng)."""
     global _active
     lib.require_library()
+    chon = None
+    if item_ids:
+        with _lock:
+            wf0 = _find(_load(), wf_id)
+        chon = [i["id"] for i in _chon_theo_ma(item_ids, wf0.get("sources") or [], _crawl_profiles(wf0), wf_id)]
+        if not chon:
+            raise HTTPException(422, "Các video đã chọn không còn chờ xử lý trong quy trình này (đã xong, đang chạy, hết số lần thử, mất file hoặc không thuộc nguồn của quy trình).")
     with _lock:
         wfs = _load()
         wf = _find(wfs, wf_id)
@@ -1253,7 +1273,7 @@ def run_now(wf_id: str, trigger: str = "manual") -> dict:
             raise HTTPException(409, f"Đang chạy quy trình «{other}», hãy chờ xong hoặc huỷ trước.")
         run = {"id": tao_ma_moi(), "status": "running", "trigger": trigger, "started_at": time.time(),
                "finished_at": None, "cancel": False, "items": [], "ok": 0, "failed": 0, "skipped": 0, "error": None,
-               "stage": None, "crawl": None}
+               "stage": None, "crawl": None, "only_ids": chon}
         _runs[wf_id] = run
         _active = wf_id
         wf = json.loads(json.dumps(wf))                          # bản sao: sửa cấu hình trong lúc chạy không ảnh hưởng lần này
@@ -1514,6 +1534,11 @@ def _public(w: dict, snap: list) -> dict:
         "limit": limit, "schedule": _public_schedule(w),
         "created_at": w.get("created_at"), "pending": stats["pending"], "stats": stats, "source_info": source_info,
         "channels": sorted(chans.values(), key=lambda c: (-c["pending"], c["key"]))[:50],
+        # Video có thể CHỌN chạy riêng (nút "Chạy video này"): video chờ xử lý khớp nguồn, tối đa PICK_MAX, không bị giới hạn `limit`
+        "pick": [{"id": i["id"], "title": i.get("title") or "", "platform": i.get("platform") or "", "channel": i.get("channel") or "",
+                  "duration": i.get("duration"), "retry": bool(pub["flow"]), "error": (pub["flow"] or {}).get("error"),
+                  "attempts": (pub["flow"] or {}).get("attempts") or 0}
+                 for i, pub in eligible[:PICK_MAX]],
         # Video đã dựng xong làm nốt trước, rồi tới video chờ xử lý; chung giới hạn `limit` như `_run`
         "next": [{"id": i["id"], "title": i.get("title") or "", "platform": i.get("platform") or "", "channel": i.get("channel") or "",
                   "duration": i.get("duration"), "error": (pub["flow"] or {}).get("error"),

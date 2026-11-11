@@ -4,7 +4,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 
-from backend.mo_hinh import TaoQuyTrinh, CapNhatQuyTrinh
+from backend.mo_hinh import TaoQuyTrinh, CapNhatQuyTrinh, ChayQuyTrinh
 from backend.services.tu_dong_hoa import nen_mau_quy_trinh, quy_trinh as dich_vu_quy_trinh
 
 
@@ -69,8 +69,9 @@ async def xoa_anh_nen(ma_quy_trinh: str):
 
 
 @bo_dinh_tuyen.post("/api/workflows/{ma_quy_trinh}/run")
-async def chay_quy_trinh(ma_quy_trinh: str):
-    return await run_in_threadpool(dich_vu_quy_trinh.run_now, ma_quy_trinh, "manual")
+async def chay_quy_trinh(ma_quy_trinh: str, yeu_cau: ChayQuyTrinh | None = None):
+    ma_video = yeu_cau.item_ids if yeu_cau else None
+    return await run_in_threadpool(dich_vu_quy_trinh.run_now, ma_quy_trinh, "manual", ma_video)
 
 
 @bo_dinh_tuyen.delete("/api/workflows/{ma_quy_trinh}/run")
