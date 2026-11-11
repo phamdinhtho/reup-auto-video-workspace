@@ -277,13 +277,14 @@ async def api_library_thumb_new(item_id: str, body: LibraryNewCover):
     if not lib.get_item(item_id):
         raise HTTPException(404, "Không tìm thấy mục trong kho")
     try:
-        info = await run_in_threadpool(quy_trinh.tao_anh_bia_moi, item_id)          # luôn bằng AI: `body.ai` bị bỏ qua
+        info = await run_in_threadpool(quy_trinh.tao_anh_bia_moi, item_id, kieu=body.kieu)          # luôn bằng AI: `body.ai` bị bỏ qua; `kieu="nhan_vat"`: ghép nhân vật cắt từ video
     except anh_bia_moi.LoiAnhBia as e:
         raise HTTPException(422, str(e))
     quy_trinh.mark_cover(item_id)
     ai = True
     khac = info.get("ai_khac") if info.get("ai_khac") is not None else info.get("khac")        # độ khác là của ảnh AI so với ảnh gốc
-    return {"ok": True, "giay": round(info["giay"]), "khac": khac, "ai": ai, "nen": info.get("ai_nen"), "nguon": info.get("ai_nguon"), "note": info.get("ghi_chu") or ""}
+    return {"ok": True, "giay": round(info["giay"]), "khac": khac, "ai": ai, "nen": info.get("ai_nen"), "nguon": info.get("ai_nguon"), "note": info.get("ghi_chu") or "",
+            "so_nhan_vat": info.get("so_nhan_vat")}
 
 
 @router.post("/api/library/{item_id}/thumb/check")

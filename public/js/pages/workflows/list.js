@@ -99,7 +99,8 @@ function waBody(w) {
     ["Chỉnh sửa tự động", o.auto_edit ? (editParts.join(", ") || "bật") : "Không"],
     ["Lưu thành phẩm", o.save_product !== false ? "Video gốc vào Kho (AutoReup / Thành phẩm)" : "Chỉ đánh dấu đã tải, không lưu bản sao"],
     ["Tạo ảnh bìa mới", o.new_cover && o.save_product !== false
-      ? `AI (Gemini, dự phòng Meta AI) làm mới ảnh bìa gốc (khác ảnh gốc, viết lại chữ, bỏ logo, tên kênh)` : "Không: dùng ảnh bìa gốc"],
+      ? (o.cover_style === "nhan_vat" ? "Ghép 2 đến 3 nhân vật cắt từ video, AI hài hoà và vẽ chữ (giữ nguyên mặt và trang phục)"
+        : `AI (Gemini, dự phòng Meta AI) làm mới ảnh bìa gốc (khác ảnh gốc, viết lại chữ, bỏ logo, tên kênh)`) : "Không: dùng ảnh bìa gốc"],
     thumbStep,
   ] : [
     ["Chọn video", `Video có sẵn trong Kho · ${cr.length ? `kênh ${cr.map((p) => p.name_vi || p.name).join(", ")}` : w.sources.length ? "theo nguồn đã chọn" : "cả Kho"} · chưa xử lý thành công · tối đa ${w.limit} video mỗi lần`],

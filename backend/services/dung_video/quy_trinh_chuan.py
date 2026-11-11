@@ -79,7 +79,7 @@ STAGES = (
     Stage("edit", "Chỉnh sửa tự động", ("render", "download"), ("auto_edit",), _edits, optional=True),
     Stage("qc", "Kiểm tra thành phẩm", ("render", "edit"), (), _renders),
     Stage("product", "Lưu thành phẩm vào Kho", ("edit", "qc", "meta"), ("save_product",), _saves, optional=True),
-    Stage("newcover", "Ảnh bìa mới bằng AI", ("product",), ("new_cover",),
+    Stage("newcover", "Ảnh bìa mới bằng AI", ("product",), ("new_cover", "cover_style"),
           lambda o: _original(o) and bool(o.get("new_cover")) and _saves(o), optional=True),
     Stage("cover", "Ảnh bìa tiếng Việt", ("download",), ("thumb_vi",),
           lambda o: bool(o.get("thumb_vi")) and _saves(o), optional=True),
@@ -89,6 +89,7 @@ STAGES = (
 )
 
 BY_KEY = {s.key: s for s in STAGES}
+KHOA_MOI = frozenset({"cover_style"})          # tuỳ chọn thêm sau khi đã có dấu công đoạn: rỗng/None thì không vào chữ ký (xem `signatures`); thêm khoá mới kiểu này vào đây
 
 
 def _check_graph() -> None:
@@ -154,7 +155,8 @@ def signatures(item: dict, options: dict) -> dict:
         if s.key == "download":
             own = {"id": item.get("id"), "size": item.get("size")}
         else:
-            own = {k: options.get(k) for k in s.options}
+            # Khoá thêm SAU này chỉ vào chữ ký khi có giá trị: quy trình cũ (không có khoá) giữ nguyên chữ ký, các dấu đã ghi không thành STALE hàng loạt
+            own = {k: options.get(k) for k in s.options if k not in KHOA_MOI or options.get(k)}
         payload = {"k": s.key, "o": own, "up": [sigs[d] for d in deps(s.key, options) if d in sigs]}
         raw = json.dumps(payload, sort_keys=True, ensure_ascii=False, default=str)
         sigs[s.key] = hashlib.sha1(raw.encode("utf-8")).hexdigest()[:12]

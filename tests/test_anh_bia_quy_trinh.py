@@ -294,20 +294,27 @@ class AnhBiaMoiThuCongTest(unittest.TestCase):
             tao.call_args.kwargs["ai"](Path("khung.jpg"), Path("ra.jpg"))
         self.assertEqual(gen.call_args.args[0], Path("da-co.jpg"))
 
-    def _goi_route(self, ten_muc="m1", ai=False):
+    def _goi_route(self, ten_muc="m1", ai=False, kieu=None):
         import asyncio
         from backend.mo_hinh import LibraryNewCover
         from backend.routes.kho_video import kho as route
-        return asyncio.run(route.api_library_thumb_new(ten_muc, LibraryNewCover(ai=ai)))
+        return asyncio.run(route.api_library_thumb_new(ten_muc, LibraryNewCover(ai=ai, kieu=kieu)))
+
+    def test_route_passes_the_character_composite_style_and_reports_the_count(self):
+        info = {"giay": 5.0, "khac": 0.3, "ai": True, "ai_loi": None, "ghi_chu": None, "ai_nen": "ghep", "ai_khac": 0.4, "ai_nguon": "gemini", "so_nhan_vat": 3}
+        with mock.patch.object(quy_trinh.lib, "require_library"), mock.patch.object(quy_trinh, "tao_anh_bia_moi", return_value=info) as tao, mock.patch.object(quy_trinh, "mark_cover"):
+            out = self._goi_route(kieu="nhan_vat")
+        tao.assert_called_once_with("m1", kieu="nhan_vat")
+        self.assertEqual((out["nen"], out["so_nhan_vat"], out["nguon"]), ("ghep", 3, "gemini"))
 
     def test_route_returns_summary_and_marks_the_cover_stage(self):
         with mock.patch.object(quy_trinh.lib, "require_library"), \
                 mock.patch.object(quy_trinh, "tao_anh_bia_moi", return_value={"giay": 31.4, "khac": 0.42, "ai": True, "ai_loi": None, "ghi_chu": None}) as tao, \
                 mock.patch.object(quy_trinh, "mark_cover") as mark:
             out = self._goi_route(ai=False)                          # body.ai bị bỏ qua: luôn bằng AI
-        tao.assert_called_once_with("m1")
+        tao.assert_called_once_with("m1", kieu=None)                 # không chọn kiểu ghép nhân vật: AI làm mới ảnh bìa gốc như cũ
         mark.assert_called_once_with("m1")
-        self.assertEqual(out, {"ok": True, "giay": 31, "khac": 0.42, "ai": True, "nen": None, "nguon": None, "note": ""})
+        self.assertEqual(out, {"ok": True, "giay": 31, "khac": 0.42, "ai": True, "nen": None, "nguon": None, "note": "", "so_nhan_vat": None})
     def test_route_reports_the_ai_refresh_source_and_its_difference_from_the_original(self):
         info = {"giay": 31.4, "khac": 0.42, "ai": True, "ai_loi": None, "ghi_chu": None, "ai_nen": "anh_goc", "ai_khac": 0.31}
         with mock.patch.object(quy_trinh.lib, "require_library"), mock.patch.object(quy_trinh, "tao_anh_bia_moi", return_value=info), \

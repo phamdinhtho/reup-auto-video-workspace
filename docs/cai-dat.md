@@ -41,6 +41,20 @@ Invoke-WebRequest https://huggingface.co/opencv/object_tracking_vittrack/resolve
 
 AutoReup tìm `<ổ của dự án>\Tools\tracker\vittrack.onnx`; nơi khác thì đặt `TRACKER_MODEL_DIR` là thư mục chứa file `vittrack.onnx`. Trạng thái nằm ở trường `track` của `GET /api/edit/status`. Đã đo (video thử 640×360, i3-10100): ViT theo dõi ~240 khung/giây, sai số tâm trung bình 1,5 px.
 
+### Ghép nhân vật cho ảnh bìa (tuỳ chọn)
+
+Kiểu ảnh bìa "Ghép nhân vật cắt từ video" (công tắc dưới "Làm ảnh bìa mới" ở khung Sửa quy trình, hoặc nút "Ghép nhân vật từ video + AI" ở hộp ảnh bìa của Kho) tự tìm 2 đến 3 nhân vật khác nhau, rõ mặt trong video, cắt khỏi nền rồi ghép cạnh nhau; sau đó Gemini (dự phòng Meta AI) chỉ hài hoà ánh sáng, dựng nền và vẽ chữ, giữ nguyên mặt và trang phục. Không cần thư viện Python mới (`opencv-python-headless`, `onnxruntime`, `numpy`, `Pillow` đã có trong `requirements-local.txt`) nhưng cần **ba mô hình ONNX** (~215 MB) trong MỘT thư mục. Tải trên Windows (ổ D cùng ổ với dự án như các công cụ khác):
+
+```powershell
+New-Item -ItemType Directory -Force D:\Tools\tach-nhan-vat
+cd D:\Tools\tach-nhan-vat
+Invoke-WebRequest https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx -OutFile face_detection_yunet_2023mar.onnx          # dò mặt, ~0,2 MB
+Invoke-WebRequest https://github.com/opencv/opencv_zoo/raw/main/models/face_recognition_sface/face_recognition_sface_2021dec.onnx -OutFile face_recognition_sface_2021dec.onnx    # nhận dạng mặt để loại trùng người, ~37 MB
+Invoke-WebRequest https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2net_human_seg.onnx -OutFile u2net_human_seg.onnx                                                   # tách người khỏi nền, ~176 MB
+```
+
+AutoReup tìm `<ổ của dự án>\Tools\tach-nhan-vat`; nơi khác thì đặt `NHAN_VAT_MODEL_DIR`. Thiếu file thì kiểu này báo lỗi nêu đúng file thiếu (không tự đổi sang kiểu AI vẽ lại nhân vật). Đã đo (video 2 giờ 06, 36 khung mẫu, i3-10100): lấy khung 7 đến 9 giây, dò mặt + tách người 6 đến 8 giây, ghép 0,4 giây, cộng khoảng 20 giây trước khi gọi AI. Video không có người rõ mặt (hoạt hình ít chi tiết, toàn cảnh xa) thì báo "không thấy nhân vật nào rõ mặt".
+
 ## Chạy trên macOS
 
 ### 1. Chuẩn bị (làm một lần)

@@ -18,6 +18,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import tempfile
 import threading
 import time
 
@@ -39,7 +40,7 @@ from backend.services.tu_dong_hoa.lich import _next_run
 from backend.services.giong_noi.nhan_dang_giong import WHISPER_BIN, _detect_language, _stt_api_configured, _transcribe, _whisper_model_path
 from backend.services.he_thong.luu_tru import doc_json, ghi_json, tao_ma_moi
 from backend.services.phu_de.phu_de_youtube import lay_phu_de_youtube
-from backend.services.dung_video import anh_bia_moi, doan_ket
+from backend.services.dung_video import anh_bia_moi, doan_ket, tach_nhan_vat
 from backend.services.phu_de import che_phu_de, doc_chu, hieu_dinh, phu_de_meta
 from backend.services.ai import annamax, chatgpt_web, meta_web, chat_web
 from backend.services.ai.dich import (
@@ -801,7 +802,7 @@ def lay_anh_bia_goc_cua_muc(muc_id: str, nguon_id: str | None = None) -> tuple:
 LY_DO_CHUA_BAT_GEMINI = lam_moi_thumbnail.LY_DO_KHONG_CO_AI       # tên cũ giữ lại; nay là "chưa có AI nào" (Gemini chính, Meta AI phụ)
 
 
-def tao_anh_bia_moi(muc_id: str, ai: bool = True, tieu_de: str | None = None, nguon_id: str | None = None, anh_goc: tuple | None = None) -> dict:
+def tao_anh_bia_moi(muc_id: str, ai: bool = True, tieu_de: str | None = None, nguon_id: str | None = None, anh_goc: tuple | None = None, kieu: str | None = None) -> dict:
     """Tạo ảnh bìa MỚI cho mục Kho `muc_id` rồi lưu cạnh file thành `<tên>.vi.jpg` (ô `thumb_vi_rel`, thay ảnh bìa tiếng Việt đang có); chữ trên ảnh do AI viết lại,
     máy không in gì (`anh_bia_moi.tao`). Dùng chung cho quy trình (`_make_new_cover`) và nút "Tạo ảnh bìa mới" ở Kho.
     `nguon_id`: mục để lấy ảnh bìa GỐC làm mốc "khác ảnh cũ" (mặc định: video nguồn của thành phẩm, mục thường thì chính nó). `tieu_de`: tên tiếng Việt MỚI của video (người gọi chỉ truyền khi tên đã được viết lại, không bao giờ truyền
@@ -811,7 +812,10 @@ def tao_anh_bia_moi(muc_id: str, ai: bool = True, tieu_de: str | None = None, ng
     ảnh gốc và bỏ logo, chữ, tên kênh gốc (không có ảnh bìa gốc dùng được thì làm mới từ khung hình đã chọn) và VIẾT LẠI chữ trên ảnh, bằng MỘT prompt chuẩn (`soan_prompt`). Gemini chưa bật hoặc lỗi (hết hạn mức tạo ảnh,
     treo...) thì chuyển sang Meta AI (phụ, nếu đã đăng nhập); cả hai không được thì ném `LoiAnhBia` và KHÔNG ghi ảnh nào: không có đường dự phòng làm tại máy. Tham số `ai` chỉ còn để giữ chữ ký cũ, luôn coi là True.
     Trả {giay, khac, net, dung_luong, ai, ghi_chu, ai_nen, ai_khac, ai_nguon}; `ai_nguon` = "gemini" | "meta" (AI nào tạo ảnh; Meta AI khi Gemini hết hạn mức/lỗi); `ai_nen` = "anh_goc" | "khung_hinh" (ảnh AI làm mới từ đâu), `ai_khac` = độ khác ảnh gốc
-    của ảnh AI so với ảnh gốc; ném `anh_bia_moi.LoiAnhBia` (hoặc HTTPException của Kho) khi không làm được."""
+    của ảnh AI so với ảnh gốc; ném `anh_bia_moi.LoiAnhBia` (hoặc HTTPException của Kho) khi không làm được.
+    `kieu="nhan_vat"` (11/11/2026): thay vì nhờ AI làm mới ảnh bìa gốc (AI vẽ lại cả nhân vật), tự CẮT 2 đến 3 nhân vật KHÁC NHAU, rõ mặt từ chính video nguồn, ghép thành ảnh thô (`tach_nhan_vat`)
+    rồi nhờ AI hài hoà và vẽ chữ nhưng GIỮ NGUYÊN mặt, trang phục (`lam_moi_thumbnail.soan_prompt(kieu="ghep")`). Thiếu mô hình hoặc không có nhân vật dùng được thì `LoiAnhBia`, KHÔNG tự đổi sang kiểu thường. Trả thêm
+    `so_nhan_vat`, `giay_nhan_vat`."""
     prod = lib.get_item(muc_id)
     if not prod:
         raise anh_bia_moi.LoiAnhBia("Không tìm thấy mục trong Kho.")
@@ -824,8 +828,19 @@ def tao_anh_bia_moi(muc_id: str, ai: bool = True, tieu_de: str | None = None, ng
     ghi_chu, kq_ai = None, {}
 
     def ai_fn(khung: Path, dst: Path) -> None:
-        nen = goc_ai or khung                                   # ưu tiên làm mới từ ảnh bìa gốc; không dùng được thì từ khung hình đã chọn
         them = {"tieu_de": tieu_de} if tieu_de else {}
+        if kieu == "nhan_vat":                                  # ảnh thô là ảnh ghép nhân vật cắt từ video NGUỒN (chưa gắn logo/cắt khung của ta), cùng khổ với khung hình đã chọn
+            muc_nguon = src or prod
+            from PIL import Image
+            with Image.open(khung) as k:
+                kich_thuoc = k.size
+            with tempfile.TemporaryDirectory(prefix="ghep-") as t:
+                ghep = Path(t) / "ghep.jpg"
+                gh = tach_nhan_vat.ghep_tu_video(Path(lib.source_path(muc_nguon["id"])[0]), muc_nguon.get("duration"), ghep, kich_thuoc)
+                kq_ai.update(lam_moi_thumbnail.lam_moi(ghep, dst, key=muc_id, anh_goc=goc_ai, kieu="ghep", **them), nen="ghep",
+                             so_nhan_vat=gh["so_nhan_vat"], giay_nhan_vat=gh["giay"])
+            return
+        nen = goc_ai or khung                                   # ưu tiên làm mới từ ảnh bìa gốc; không dùng được thì từ khung hình đã chọn
         kq_ai.update(lam_moi_thumbnail.lam_moi(nen, dst, key=muc_id, anh_goc=goc_ai, **them), nen="anh_goc" if goc_ai else "khung_hinh")
     video = Path(lib.source_path(muc_id)[0])
     goc = lib._thumb_path(src) if src else None                  # mốc "khác ảnh cũ" khi chọn khung hình (không phụ thuộc hướng ảnh)
@@ -836,7 +851,8 @@ def tao_anh_bia_moi(muc_id: str, ai: bool = True, tieu_de: str | None = None, ng
         ghi_chu = f"Gemini không tạo được ({kq_ai['ly_do_doi'][:140]}) nên dùng Meta AI"
     elif kq_ai.get("con_giong"):
         ghi_chu = f"AI làm mới nhưng ảnh còn giống ảnh gốc (khác {round((kq_ai.get('khac') or 0) * 100)}%)"
-    return {**info, "ghi_chu": ghi_chu, "ai_nen": kq_ai.get("nen"), "ai_khac": kq_ai.get("khac"), "ai_nguon": kq_ai.get("nguon")}
+    return {**info, "ghi_chu": ghi_chu, "ai_nen": kq_ai.get("nen"), "ai_khac": kq_ai.get("khac"), "ai_nguon": kq_ai.get("nguon"),
+            "so_nhan_vat": kq_ai.get("so_nhan_vat"), "giay_nhan_vat": kq_ai.get("giay_nhan_vat")}
 
 
 def _make_new_cover(product_id: str, source_id: str, title: str, opts: WorkflowOptions, st: dict) -> None:
@@ -857,10 +873,13 @@ def _make_new_cover(product_id: str, source_id: str, title: str, opts: WorkflowO
     t_ai = time.time()
     try:
         # chỉ đưa tiêu đề lên ảnh khi nó thật sự là tên MỚI (`st["meta"] == "done"`); chưa viết lại thì title còn là tên gốc, không được in lên ảnh mới
-        info = tao_anh_bia_moi(product_id, tieu_de=title if st.get("meta") == "done" else None, nguon_id=source_id, anh_goc=(goc, ly_do))
+        info = tao_anh_bia_moi(product_id, tieu_de=title if st.get("meta") == "done" else None, nguon_id=source_id, anh_goc=(goc, ly_do), kieu=opts.cover_style)
         khac = info.get("ai_khac")
-        tu = "ảnh bìa gốc" if info.get("ai_nen") == "anh_goc" else "khung hình của video"
-        mo_ta = (f"AI làm mới từ {tu}" + (f", khác ảnh gốc {round(khac * 100)}%" if khac is not None else "")
+        if info.get("ai_nen") == "ghep":
+            mo_mo_ta = f"AI hài hoà ảnh ghép {info.get('so_nhan_vat')} nhân vật cắt từ video"
+        else:
+            mo_mo_ta = "AI làm mới từ " + ("ảnh bìa gốc" if info.get("ai_nen") == "anh_goc" else "khung hình của video")
+        mo_ta = (mo_mo_ta + (f", khác ảnh gốc {round(khac * 100)}%" if khac is not None else "")
                  + (" (bằng Meta AI)" if info.get("ai_nguon") == "meta" else ""))
         st.update(cover="done", cover_info=mo_ta)
         if info.get("ghi_chu"):

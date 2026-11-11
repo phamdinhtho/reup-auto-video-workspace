@@ -25,7 +25,11 @@ class LoiNhoTest(unittest.TestCase):
 
     def test_mot_prompt_duy_nhat_khong_con_che_do(self):
         import inspect
-        self.assertEqual(list(inspect.signature(lm.soan_prompt).parameters), ["tieu_de"])        # chỉ có MỘT tham số tuỳ chọn: tiêu đề mới; không còn chế độ xoá chữ/Việt hoá
+        # Mặc định vẫn MỘT prompt chuẩn: chỉ có tiêu đề mới và `kieu`. `kieu` (11/11/2026, người dùng chọn "cách C") là NGOẠI LỆ TƯỜNG MINH duy nhất: "ghep" dành cho ảnh ghép nhân vật cắt từ video,
+        # nơi lời nhờ chuẩn (bắt AI đổi nhân vật, trang phục) sẽ phá đúng thứ cần giữ. Không còn chế độ xoá chữ/Việt hoá.
+        self.assertEqual(list(inspect.signature(lm.soan_prompt).parameters), ["tieu_de", "kieu"])
+        self.assertEqual(inspect.signature(lm.soan_prompt).parameters["kieu"].default, None)
+        self.assertEqual(lm.soan_prompt("Tên"), lm.soan_prompt("Tên", None))                       # không truyền `kieu` = prompt chuẩn như cũ
         self.assertFalse(hasattr(lm, "CHE_DO_XOA_CHU") or hasattr(lm, "CHE_DO_VIET_HOA"))
         self.assertEqual(lm.soan_prompt(), lm.soan_prompt())
         self.assertEqual(lm.soan_prompt(None), lm.soan_prompt(""))

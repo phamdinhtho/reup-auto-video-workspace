@@ -80,6 +80,22 @@ _LAM_SACH = (
 )
 _CUOI = "Reply with only the edited image."
 
+# Kiểu GHÉP NHÂN VẬT (`kieu="ghep"`, 11/11/2026, người dùng chọn cách C): ảnh đính kèm KHÔNG phải ảnh bìa gốc mà là ảnh ghép thô do máy làm (`dung_video/tach_nhan_vat.py`): 2 đến 3 nhân vật
+# cắt từ chính video, dán cạnh nhau trên nền mờ. Khác kiểu thường ở chỗ AI KHÔNG được vẽ lại nhân vật (lời nhờ thường bắt đổi nhân vật, trang phục, tư thế); chỉ làm đẹp: sửa mép cắt, hài hoà
+# ánh sáng, dựng nền điện ảnh hợp truyện, vẽ chữ. Phần chữ và bỏ logo giữ nguyên như kiểu thường (khung hình của video thường có dấu mờ kênh gốc dính vào nhân vật).
+_MO_DAU_GHEP = ("Edit the attached image. It is a rough composite for the thumbnail of a video: characters that were cut out of the video are pasted side by side over a blurred background. "
+                "Do TWO jobs of EQUAL importance in ONE edited image: job 1 is the TEXT, job 2 is the PICTURE. ")
+_LAM_MOI_GHEP = (
+    "Turn this rough composite into ONE polished, professional cinematic movie-poster style thumbnail. "
+    "KEEP every character exactly as they are: the same faces, hairstyles, outfits and accessories, the same left-to-right order and about the same sizes. "
+    "Do NOT redraw, replace, add or remove any character and do NOT give anyone a different face or a different outfit. "
+    "Do NOT add any extra person. "
+    "Clean up the rough cut-out edges so nothing looks pasted: smooth the outlines, remove halos and leftovers of the old background around the characters, keep a clean thin light rim around them, "
+    "and blend them into the scene with matching lighting, shadows, color grading and contrast across all characters. "
+    "Rebuild the blurred background into a dramatic, well-lit, detailed backdrop that fits the story and the setting shown (extend what the background suggests; do not switch to an unrelated scene), "
+    "with depth of field, a subtle glow or vignette and vivid colors. Make the characters sharp, expressive and full of presence. Keep the exact aspect ratio. "
+)
+
 
 def chuan_hoa_tieu_de(tieu_de: str | None) -> str:
     """Tiêu đề sạch để đưa vào lời nhờ: một dòng, bỏ dấu nháy kép (khỏi vỡ chuỗi trích trong lời nhờ), cắt ở ranh giới từ nếu quá `TIEU_DE_TOI_DA`. Rỗng nếu không có chữ."""
@@ -91,7 +107,7 @@ def chuan_hoa_tieu_de(tieu_de: str | None) -> str:
     return t
 
 
-def soan_prompt(tieu_de: str | None = None) -> str:
+def soan_prompt(tieu_de: str | None = None, kieu: str | None = None) -> str:
     """MỘT lời nhờ chuẩn cho mọi thumbnail, hai việc ngang nhau: chữ trên ảnh và ảnh khác ảnh gốc (cho đổi cả nhân vật, trang phục, bối cảnh).
     Không có `tieu_de`: AI viết lại mọi chữ trên ảnh thành tiếng Việt với câu chữ khác bản gốc (ảnh không chữ thì không thêm chữ), kèm quy tắc đổi tệ sang đồng của dự án
     (`dich.quy_tac_tien_te`: biển giá "3元" thành "11k", không "3 tệ"). Có `tieu_de` (tên tiếng Việt MỚI của video): bỏ hết chữ cũ, chữ duy nhất trên ảnh là tiêu đề đó,
@@ -102,6 +118,8 @@ def soan_prompt(tieu_de: str | None = None) -> str:
         chu = _CHU_TIEU_DE_PHAN.format(tieu_de=chuan_hoa_tieu_de(ten), so=so_phan)
     else:                                                 # không có số phần, hoặc tiêu đề chỉ gồm "Tập 5" (bỏ số thì hết chữ): giữ cách cũ
         chu = _CHU_TIEU_DE.format(tieu_de=t) if t else _CHU + quy_tac_tien_te("vi")
+    if kieu == "ghep":                                    # ảnh đính kèm là ảnh ghép nhân vật: giữ nhân vật, chỉ làm đẹp (xem _LAM_MOI_GHEP)
+        return _MO_DAU_GHEP + chu + _TIEP + _LAM_MOI_GHEP + _LAM_SACH + _CUOI
     return _MO_DAU + chu + _TIEP + _LAM_MOI + _LAM_SACH + _CUOI
 
 
@@ -159,12 +177,12 @@ def do_khac_anh(a: Path, b: Path) -> float | None:
         return None
 
 
-def lam_moi(anh_nen: Path, dst: Path, key: str | None = None, anh_goc: Path | None = None, tieu_de: str | None = None) -> dict:
+def lam_moi(anh_nen: Path, dst: Path, key: str | None = None, anh_goc: Path | None = None, tieu_de: str | None = None, kieu: str | None = None) -> dict:
     """Nhờ AI làm mới `anh_nen` rồi lưu ra `dst` (JPEG) bằng CÙNG MỘT lời nhờ (`soan_prompt`; `tieu_de` = tên tiếng Việt mới của video thì chữ duy nhất trên ảnh là tiêu đề đó). Thử Gemini trước; Gemini chưa bật, hết hạn mức hoặc lỗi thì chuyển sang
     Meta AI (phụ) nếu đã đăng nhập. `anh_goc`: ảnh bìa gốc để đo độ khác (mặc định chính `anh_nen`). `key` (mã mục Kho): lần sau còn lấy được ảnh Gemini bằng
     `gemini_web.check_result` khi lượt treo (Meta AI không có). Trả {"khac", "con_giong", "nguon": "gemini" | "meta", "ly_do_doi": vì sao không dùng Gemini
     (khi `nguon` = "meta" mà Gemini đã thử và lỗi), hoặc None}. Ném `gemini_web.GeminiWebError` khi không AI nào tạo được ảnh (người gọi quyết định; KHÔNG có đường làm tại máy)."""
-    prompt = soan_prompt(tieu_de)
+    prompt = soan_prompt(tieu_de, kieu)                      # `kieu="ghep"`: `anh_nen` là ảnh ghép nhân vật, không được vẽ lại nhân vật
     nguon, loi_gemini = None, None
     if gemini_web.enabled():
         try:

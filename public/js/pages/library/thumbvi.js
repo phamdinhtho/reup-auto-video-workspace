@@ -10,6 +10,7 @@ function ltRender() {
   $("lt-check").disabled = lt.checking;
   $("lt-make").disabled = lt.busy || lt.checking;
   $("lt-new").disabled = lt.busy || lt.checking;
+  $("lt-new-nv").disabled = lt.busy || lt.checking;
   setBtnText($("lt-check"), lt.checking ? "Đang kiểm tra..." : "Kiểm tra kết quả");
   $("lt-orig").src = `/api/library/${i.id}/thumb`;
   const has = !!i.has_thumb_vi;
@@ -85,30 +86,32 @@ async function ltMake() {
 }
 
 // Ảnh bìa MỚI: luôn do AI (Gemini, dự phòng Meta AI) làm mới ảnh bìa gốc cho khác ảnh gốc và viết lại chữ trên ảnh. Cùng bước với quy trình giữ video gốc.
-async function ltNew() {
+// kieu = "nhan_vat": tự cắt nhân vật từ video rồi ghép, AI chỉ hài hoà và vẽ chữ (không vẽ lại mặt); không có thì AI làm mới ảnh bìa gốc
+async function ltNew(kieu) {
   const i = lt.item;
   if (!i || lt.busy) return;
-  const btn = $("lt-new");
+  const btn = $(kieu ? "lt-new-nv" : "lt-new");
   lt.busy = true;
   ltRender();
   setBtnText(btn, "Đang tạo ảnh bìa mới...");
   $("lt-list").textContent = "";
-  $("lt-note").textContent = "Đang nhờ AI làm mới ảnh bìa gốc (khoảng 20 đến 60 giây)...";
+  $("lt-note").textContent = kieu ? "Đang tìm và cắt nhân vật từ video (khoảng 20 giây), rồi nhờ AI hài hoà ảnh (khoảng 20 đến 60 giây)..." : "Đang nhờ AI làm mới ảnh bìa gốc (khoảng 20 đến 60 giây)...";
   try {
     const res = await fetch(`/api/library/${encodeURIComponent(i.id)}/thumb/new`, {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({}),
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(kieu ? { kieu } : {}),
     });
     const d = await jsonOrEmpty(res);
     if (!res.ok) throw new Error(typeof d.detail === "string" ? d.detail : "Không tạo được ảnh bìa mới");
     i.has_thumb_vi = true;
-    $("lt-note").textContent = `Đã tạo ảnh bìa mới: ${d.ai ? `${d.nguon === "meta" ? "Meta AI" : "Gemini"} đã làm mới từ ${d.nen === "anh_goc" ? "ảnh bìa gốc" : "khung hình của video"}` : `khung hình ở giây ${d.giay}`}` +
+    const ten = d.nguon === "meta" ? "Meta AI" : "Gemini";
+    $("lt-note").textContent = `Đã tạo ảnh bìa mới: ${d.nen === "ghep" ? `${ten} đã hài hoà ảnh ghép ${d.so_nhan_vat} nhân vật cắt từ video` : d.ai ? `${ten} đã làm mới từ ${d.nen === "anh_goc" ? "ảnh bìa gốc" : "khung hình của video"}` : `khung hình ở giây ${d.giay}`}` +
       (typeof d.khac === "number" ? `, khác ảnh gốc ${Math.round(d.khac * 100)}%` : "") + "." + (d.note ? ` Lưu ý: ${d.note}.` : "") + " Xem lại rồi tải về.";
     loadLibrary();
   } catch (e) {
     $("lt-note").textContent = e.message;
   } finally {
     lt.busy = false;
-    setBtnText(btn, "Tạo ảnh bìa mới (khung hình khác + tên)");
+    setBtnText(btn, kieu ? "Ghép nhân vật từ video + AI" : "Tạo ảnh bìa mới bằng AI (khác ảnh gốc + chữ mới)");
     ltRender();
   }
 }
@@ -156,7 +159,8 @@ async function ltDelete() {
   }
 }
 
-$("lt-new").addEventListener("click", ltNew);
+$("lt-new").addEventListener("click", () => ltNew());
+$("lt-new-nv").addEventListener("click", () => ltNew("nhan_vat"));
 $("lt-make").addEventListener("click", ltMake);
 $("lt-check").addEventListener("click", ltCheck);
 $("lt-delete").addEventListener("click", ltDelete);
