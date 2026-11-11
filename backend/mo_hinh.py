@@ -1,9 +1,9 @@
 """Các mô hình dữ liệu (pydantic) của yêu cầu gửi lên API."""
 
 import re
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, field_validator, model_serializer, model_validator
+from pydantic import BaseModel, BeforeValidator, Field, field_validator, model_serializer, model_validator
 
 
 class AnalyzeRequest(BaseModel):
@@ -454,6 +454,16 @@ class AutoEdit(BaseModel):
         return d
 
 
+def _gon_ten_vietsub(v):
+    """Tên người vietsub: bỏ ký tự điều khiển và `<` `>` (chữ này được vẽ lên hình và ghi vào .srt), gộp khoảng trắng; rỗng thì None."""
+    if v is None:
+        return None
+    return " ".join(re.sub(r"[\x00-\x1f\x7f<>]", " ", str(v)).split()) or None
+
+
+TenVietsub = Annotated[Annotated[str, Field(max_length=60)] | None, BeforeValidator(_gon_ten_vietsub)]
+
+
 class DubJob(BaseModel):
     video: EditSource | None = None
     audio: EditSource | None = None
@@ -474,6 +484,7 @@ class DubJob(BaseModel):
     export_srt: bool = True                 # xuất file .srt từng ngôn ngữ (tắt thì không đưa vào kết quả và file zip)
     srt_facebook: bool = False              # đặt tên file .srt theo chuẩn Facebook: <tên>.vi_VN.srt
     burn_subs: bool = False                 # khi render: đốt phụ đề của ngôn ngữ đầu tiên lên hình
+    sub_credit: TenVietsub = None           # tên người vietsub: ghi "Phim được vietsub bởi <tên>" ở đầu phụ đề TIẾNG VIỆT (file .srt và bản in lên hình); rỗng = không ghi
     cover_subs: CoverSubs | None = None     # khi render: che dải phụ đề cứng có sẵn của video gốc (trước khi đốt phụ đề mới)
     auto_edit: AutoEdit | None = None       # khi render: chỉnh sửa tự động bản video vừa dựng, kết quả là file "video-edited"
     sub_style: SubStyle | None = None       # kiểu chữ của phụ đề cứng (mặc định nếu không gửi)
@@ -578,6 +589,7 @@ class WorkflowOptions(BaseModel):
     render: bool = True
     export_srt: bool = True
     burn_subs: bool = False
+    sub_credit: TenVietsub = None           # xem DubJob.sub_credit
     srt_facebook: bool = False
     sub_style: SubStyle | None = None
     genre: str | None = Field(None, pattern=r"^[a-z_]{0,20}$")

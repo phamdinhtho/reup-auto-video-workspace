@@ -75,7 +75,7 @@ STAGES = (
     Stage("translate", "Dịch", ("transcript",), ("langs", "genre", "style_note", "cut_outro"), _dub),
     Stage("voice", "Lồng tiếng và trộn âm", ("translate", "gender"),
           ("langs", "gender", "auto_gender", "multi_voice", "voices", "voices_by", "rate", "orig_volume", "duck", "vi_keep", "vi_default"), _dub),   # kết quả: .voice/
-    Stage("render", "Dựng video", ("voice",), ("burn_subs", "sub_style", "hard_subs", "hard_sub_lang", "cover"), _renders),
+    Stage("render", "Dựng video", ("voice",), ("burn_subs", "sub_credit", "sub_style", "hard_subs", "hard_sub_lang", "cover"), _renders),
     Stage("edit", "Chỉnh sửa tự động", ("render", "download"), ("auto_edit",), _edits, optional=True),
     Stage("qc", "Kiểm tra thành phẩm", ("render", "edit"), (), _renders),
     Stage("product", "Lưu thành phẩm vào Kho", ("edit", "qc", "meta"), ("save_product",), _saves, optional=True),
@@ -89,7 +89,7 @@ STAGES = (
 )
 
 BY_KEY = {s.key: s for s in STAGES}
-KHOA_MOI = frozenset({"cover_style"})          # tuỳ chọn thêm sau khi đã có dấu công đoạn: rỗng/None thì không vào chữ ký (xem `signatures`); thêm khoá mới kiểu này vào đây
+KHOA_MOI = frozenset({"cover_style", "sub_credit"})          # tuỳ chọn thêm sau khi đã có dấu công đoạn: rỗng/None thì không vào chữ ký (xem `signatures`); thêm khoá mới kiểu này vào đây
 
 
 def _check_graph() -> None:

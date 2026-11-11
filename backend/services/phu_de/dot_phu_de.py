@@ -186,6 +186,40 @@ def parse_srt(path: Path) -> list:
     return cues
 
 
+GHI_CONG_GIAY = 4.0              # thời gian hiện dòng ghi công
+GHI_CONG_TOI_THIEU = 2.0         # khoảng trống đầu video tối thiểu để dòng ghi công đứng riêng một cue
+
+
+def dong_ghi_cong(ten: str) -> str:
+    """Câu ghi công người vietsub: "Phim được vietsub bởi <tên>" ('' nếu tên rỗng)."""
+    ten = " ".join(str(ten or "").split())
+    return f"Phim được vietsub bởi {ten}" if ten else ""
+
+
+def chen_ghi_cong(cues: list, texts: list, ten: str) -> tuple:
+    """Chèn câu ghi công người vietsub vào phụ đề tiếng Việt: trả (cues mới, texts mới) cùng dạng đầu vào ([bắt đầu, độ dài, ...] và chữ), cue sắp theo thời gian.
+    Không chèn chồng lên lời thoại vì `render_overlay` cắt dòng trước khi dòng sau bắt đầu (dòng ghi công sẽ bị cụt):
+    - Lời thoại đầu tiên bắt đầu sau ít nhất `GHI_CONG_TOI_THIEU` + 0,3 giây: ghi công là một cue riêng ở đầu video, tối đa `GHI_CONG_GIAY` giây, hết trước lời thoại.
+    - Lời thoại bắt đầu ngay: ghép câu ghi công vào ĐẦU dòng thoại đầu tiên (trong ngoặc đơn) và kéo dài dòng đó tới `GHI_CONG_GIAY` giây nếu dòng kế tiếp chưa tới.
+    Không có tên hoặc không có dòng nào thì trả nguyên."""
+    dong = dong_ghi_cong(ten)
+    if not dong or not cues or len(cues) != len(texts):
+        return cues, texts
+    thu_tu = sorted(range(len(cues)), key=lambda i: float(cues[i][0]))
+    dau = thu_tu[0]
+    s0 = float(cues[dau][0])
+    if s0 >= GHI_CONG_TOI_THIEU + 0.3:
+        het = min(0.2 + GHI_CONG_GIAY, s0 - 0.1)
+        return [[0.2, round(het - 0.2, 3)], *cues], [dong, *texts]
+    texts2 = list(texts)
+    texts2[dau] = f"({dong}) {texts[dau]}"
+    gioi_han = float(cues[thu_tu[1]][0]) - 0.05 if len(thu_tu) > 1 else s0 + GHI_CONG_GIAY
+    dai = max(float(cues[dau][1]), min(GHI_CONG_GIAY, gioi_han - s0))
+    cues2 = list(cues)
+    cues2[dau] = [s0, round(dai, 3)]
+    return cues2, texts2
+
+
 def render_overlay(cues: list, style, width: int, height: int, out_dir: Path, start: float = 0.0, length=None, dai=None):
     """Vẽ phụ đề thành ảnh và trả đường dẫn file danh sách concat (ffmpeg: -f concat -safe 0 -i <file>).
     cues: [[bắt đầu, độ dài, chữ], ...] tính theo giây của video nguồn; start/length: đoạn được cắt.

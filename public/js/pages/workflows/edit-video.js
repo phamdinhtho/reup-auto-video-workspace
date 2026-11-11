@@ -23,6 +23,19 @@ function waEditVideo(ctx) {
   const render = waToggle("Dựng lại video có tiếng lồng (xuất mp4)", o.render !== false);
   const burn = waToggle("In phụ đề lên hình (phụ đề cứng)", o.burn_subs);
   const cutOutro = waToggle("Cắt đoạn kết của Bilibili (thẻ kênh nền đen ở cuối video)", o.cut_outro !== false);
+  // Ghi công người vietsub (sub_credit): dòng "Phim được vietsub bởi <tên>" ở đầu phụ đề TIẾNG VIỆT, vào cả file .srt lẫn bản in lên hình (dot_phu_de.chen_ghi_cong)
+  const credit = document.createElement("input");
+  credit.className = "text-input";
+  credit.type = "text";
+  credit.maxLength = 60;
+  credit.value = o.sub_credit || "";
+  credit.placeholder = "Ví dụ: Thơ Phạm Review";
+  credit.autocomplete = "off";
+  credit.setAttribute("aria-label", "Tên người vietsub");
+  const creditField = waField("Người vietsub (ghi công)", credit);
+  const creditHint = document.createElement("div");
+  creditHint.className = "hint";
+  creditHint.textContent = "Nhập tên thì phụ đề tiếng Việt có dòng «Phim được vietsub bởi <tên>» ở đầu video (cả file .srt lẫn khi in phụ đề lên hình). Để trống thì không ghi. Các ngôn ngữ khác không có dòng này.";
   const ss = { font: "Arial", size: 5.5, color: "#FFFFFF", outline_color: "#000000", outline: 2, box: false, box_color: "#000000", box_opacity: 0.6, bold: true, position: "bottom", margin: 6, ...(o.sub_style || {}) };
   const fontSel = document.createElement("select");
   fontSel.autocomplete = "off";
@@ -70,9 +83,11 @@ function waEditVideo(ctx) {
   styleBox.append(waField("Font", fontSel, true), waField("Màu chữ và viền", colors, true), waField("Cỡ chữ", size.el, true), waField("Độ dày viền", outline.el, true),
                   bold.el, hasBox.el, boxSub, waField("Vị trí", posSel, true), waField("Cách mép", margin.el, true));
   const burnSub = waGate(burn, styleBox);
-  const renderSub = waGate(render, burn.el, burnSub, cutOutro.el);
+  const renderSub = waGate(render, burn.el, burnSub, creditField, creditHint, cutOutro.el);
   const secVideo = add(waSection("Video xuất ra", false, () =>
-    !render.input.checked ? "Chỉ mp3 + phụ đề" : burn.input.checked ? "Xuất video + phụ đề cứng" : "Xuất video"));
+    (!render.input.checked ? "Chỉ mp3 + phụ đề" : burn.input.checked ? "Xuất video + phụ đề cứng" : "Xuất video")
+    + (render.input.checked && credit.value.trim() ? ` · vietsub: ${credit.value.trim()}` : "")));
+  credit.addEventListener("input", () => secVideo.refresh());
   secVideo.body.append(render.el, renderSub);
   const burnLine = document.createElement("div");
   burnLine.className = "hint";
@@ -80,7 +95,7 @@ function waEditVideo(ctx) {
   burnLine.hidden = render.input.checked;
   render.input.addEventListener("change", () => { burnLine.hidden = render.input.checked; });
   secVideo.body.appendChild(burnLine);
-  return { render, burn, cutOutro, fontSel, cText, cOutline, cBox, size, outline, boxOp, margin, bold, hasBox, posSel, sec: secVideo };
+  return { render, burn, credit, cutOutro, fontSel, cText, cOutline, cBox, size, outline, boxOp, margin, bold, hasBox, posSel, sec: secVideo };
 }
 
 // Mục 3b. Video gốc: ngôn ngữ nói, phụ đề in sẵn trên hình, có che và in phụ đề mới không

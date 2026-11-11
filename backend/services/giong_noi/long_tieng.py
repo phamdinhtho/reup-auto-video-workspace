@@ -913,8 +913,9 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                 if vkey and not failed:             # đọc đủ mọi dòng mới lưu (bản thiếu dòng sẽ được thử lại ở lần sau)
                     kho.save_voice(lib_item, lang, vkey, mp3, m4a, vparts)
             srt = job_dir / f"{lang}.srt"
+            c_srt, t_srt = dot_phu_de.chen_ghi_cong(cues, texts, req.sub_credit) if (lang == "vi" and req.sub_credit) else (cues, texts)   # ghi công người vietsub chỉ ở phụ đề TIẾNG VIỆT; bản in lên hình dùng chính file này nên có luôn
             srt.write_text("\n".join(f"{i + 1}\n{_thoi_gian_srt(c[0])} --> {_thoi_gian_srt(c[0] + c[1])}\n{t}\n"
-                                     for i, (c, t) in enumerate(zip(cues, texts))), encoding="utf-8")
+                                     for i, (c, t) in enumerate(zip(c_srt, t_srt))), encoding="utf-8")
             with lock:
                 files[f"audio-{lang}"] = (mp3, f"{base}.{lang}.mp3")
                 if req.export_srt:

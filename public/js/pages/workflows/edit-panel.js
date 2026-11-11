@@ -27,7 +27,7 @@ function waEditPanel(w) {
   const { name, chosenLangs, langsField } = general;
   const { picks: crawlPicks } = crawl;
   const { genderInputs, autoGender, multiVoice, rate, voices, useVoices, sec: secVoice } = voice;
-  const { render, burn, cutOutro, fontSel, cText, cOutline, cBox, size, outline, boxOp, margin, bold, hasBox, posSel, sec: secVideo } = video;
+  const { render, burn, credit, cutOutro, fontSel, cText, cOutline, cBox, size, outline, boxOp, margin, bold, hasBox, posSel, sec: secVideo } = video;
   const { srcLangSel, hasHard, hardLangSel, cover, coverAuto, coverMode, coverPos, coverH, coverTop, coverTopPos, sec: secSrcVideo } = origVideo;
   const { autoOn, fmtSel, fitSel, trimOn, trimStart, trimEnd, cropOn, crops, cropScale, logoOn, logoPos, logoSize, logoOp, wmOn, wmText, wmFont, wmColor, wmPos, wmSize, wmOp, regOn, regs, ctOn, cts, cgOn, cgCorners, cgW, cgH, cgMode, logoSel, syncEdit } = autoEdit;
   const { wm } = autoEdit;
@@ -82,6 +82,7 @@ function waEditPanel(w) {
       render: render.input.checked,
       cut_outro: render.input.checked && cutOutro.input.checked,
       burn_subs: render.input.checked && burn.input.checked,
+      sub_credit: render.input.checked ? (credit.value.trim() || null) : null,       // ghi công người vietsub ở đầu phụ đề tiếng Việt (server làm sạch tên)
       sub_style: {
         font: fontSel.value, size: Number(size.input.value), color: cText.value.toUpperCase(), outline_color: cOutline.value.toUpperCase(),
         outline: Number(outline.input.value), box: hasBox.input.checked, box_color: cBox.value.toUpperCase(),

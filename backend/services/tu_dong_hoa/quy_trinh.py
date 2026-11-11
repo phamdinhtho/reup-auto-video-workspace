@@ -750,7 +750,7 @@ def _build_request(item: dict, opts: WorkflowOptions, run: dict | None = None, c
         cues=cues, src_lang=src_lang or known, langs=targets, gender=gender, voices=voices, rate=opts.rate,
         cue_genders=cue_genders, voices_by=opts.voices_by if cue_genders else None, cut_end=cut_end,
         keep_original=not drop_orig, make_zip=True, srt_facebook=opts.srt_facebook, render=opts.render,
-        default_lang=def_lang, export_srt=opts.export_srt, burn_subs=opts.render and opts.burn_subs, cover_subs=cover,
+        default_lang=def_lang, export_srt=opts.export_srt, burn_subs=opts.render and opts.burn_subs, sub_credit=opts.sub_credit if opts.render else None, cover_subs=cover,
         auto_edit=opts.auto_edit if opts.render else None,
         sub_style=opts.sub_style, genre=opts.genre, style_note=opts.style_note, orig_volume=opts.orig_volume,
         duck=opts.duck, duration=item.get("duration"), name=base, meta=info,
