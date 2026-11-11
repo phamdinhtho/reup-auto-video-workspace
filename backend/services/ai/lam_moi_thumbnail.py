@@ -16,7 +16,7 @@ from pathlib import Path
 
 from backend.services.ai import gemini_web, meta_web
 from backend.services.ai.dich import quy_tac_tien_te
-from backend.services.kho_video import kho
+from backend.services.kho_video import chuoi_phan, kho
 
 # Meta AI là AI PHỤ (người dùng chốt 04/11/2026: "nếu hết hạn mức Gemini thì chuyển qua Meta AI"): chỉ dùng khi Gemini chưa bật, hết hạn mức hoặc lỗi, và chỉ khi đã đăng nhập Meta AI.
 # Tắt hẳn bằng biến môi trường THUMBNAIL_META=0.
@@ -46,6 +46,20 @@ _CHU_TIEU_DE = (
     "Split the title into 2 to 4 well-balanced lines by yourself and make the strongest keywords bigger or in a contrasting color. Draw it as HUGE, bold lettering with a thick black outline, "
     "a 3D extruded look, a drop shadow and eye-catching colors, placed so that it forms a harmonious composition with the characters and is the first thing the eye sees, and so that it is "
     "clearly readable on a phone screen. Do not add any other text, logo or watermark. "
+)
+# Tiêu đề của video thuộc series ("<tên series> - Phần N", xem services/kho_video/chuoi_phan.py): số phần KHÔNG nằm lẫn trong dòng chữ tiêu đề mà là một NHÃN riêng, chữ in hoa "PHẦN N", cùng kiểu và
+# cùng vị trí (góc trên bên trái) ở mọi phần của series để các thumbnail trong một danh sách phát nhìn ra ngay là một bộ. Vẫn do AI vẽ (máy không in chữ lên ảnh, quyết định 04/11/2026), nên nhãn ngắn và
+# dặn rõ phải giữ đúng dấu của chữ "PHẦN".
+_CHU_TIEU_DE_PHAN = (
+    "JOB 1, THE TEXT: the thumbnail must show exactly TWO pieces of text and NOTHING else. "
+    "(1) The title. Copy it character by character, keeping every diacritic exactly as written, with no spelling change and no missing or extra word: \"{tieu_de}\". "
+    "Split the title into 2 to 4 well-balanced lines by yourself and make the strongest keywords bigger or in a contrasting color. Draw it as HUGE, bold lettering with a thick black outline, "
+    "a 3D extruded look, a drop shadow and eye-catching colors, placed so that it forms a harmonious composition with the characters and is the first thing the eye sees, and so that it is "
+    "clearly readable on a phone screen. "
+    "(2) A separate PART BADGE that reads exactly \"PHẦN {so}\" in capital letters (keep the diacritics of PHẦN exactly, and write the number {so} exactly): draw it as a bold label or ribbon with a thick outline "
+    "and a solid contrasting background color in the TOP-LEFT corner, clearly smaller than the title but easy to read on a phone, as if it were the same badge used on every other part of the same series. "
+    "Do not put the part number anywhere else and do not merge the badge into the title lines. "
+    "Delete ALL the original text, captions and signs from the picture and never reuse any wording of them. Do not add any other text, logo or watermark. "
 )
 _TIEP = "JOB 2, THE PICTURE: "
 # Người dùng chốt 04/11/2026: "đổi nhân vật, trang phục, bối cảnh nên làm vậy cho khác ảnh gốc". Nên AI được vẽ lại cả nhân vật, trang phục, tư thế, biểu cảm, bối cảnh, góc máy; chỉ giữ
@@ -83,7 +97,11 @@ def soan_prompt(tieu_de: str | None = None) -> str:
     (`dich.quy_tac_tien_te`: biển giá "3元" thành "11k", không "3 tệ"). Có `tieu_de` (tên tiếng Việt MỚI của video): bỏ hết chữ cũ, chữ duy nhất trên ảnh là tiêu đề đó,
     vẽ lớn, đậm, viền đen, 3D, đổ bóng, AI tự chia dòng và nhấn từ khoá."""
     t = chuan_hoa_tieu_de(tieu_de)
-    chu = _CHU_TIEU_DE.format(tieu_de=t) if t else _CHU + quy_tac_tien_te("vi")
+    ten, so_phan = chuoi_phan.tach_phan(t) if t else (t, None)
+    if so_phan is not None and ten != t:                  # tiêu đề có số phần ("... - Phần 2"): dòng tiêu đề chỉ còn tên chung, số phần thành nhãn riêng
+        chu = _CHU_TIEU_DE_PHAN.format(tieu_de=chuan_hoa_tieu_de(ten), so=so_phan)
+    else:                                                 # không có số phần, hoặc tiêu đề chỉ gồm "Tập 5" (bỏ số thì hết chữ): giữ cách cũ
+        chu = _CHU_TIEU_DE.format(tieu_de=t) if t else _CHU + quy_tac_tien_te("vi")
     return _MO_DAU + chu + _TIEP + _LAM_MOI + _LAM_SACH + _CUOI
 
 

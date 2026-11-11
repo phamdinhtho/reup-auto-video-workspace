@@ -120,6 +120,57 @@ class TieuDeMoiTest(unittest.TestCase):
         self.assertEqual(gen.call_args.kwargs["prompt"], lm.soan_prompt(self.TIEU_DE))
 
 
+class TieuDeCoSoPhanTest(unittest.TestCase):
+    """Video thuộc series: tiêu đề "<tên series> - Phần N" thì dòng tiêu đề chỉ còn tên chung và số phần thành NHÃN riêng "PHẦN N" ở góc trên trái, cùng kiểu ở mọi phần."""
+
+    def test_so_phan_tach_khoi_tieu_de_thanh_nhan_rieng(self):
+        p = lm.soan_prompt("Đấu La Tái Xuất - Phần 2")
+        self.assertIn('"Đấu La Tái Xuất"', p)                                    # dòng tiêu đề không còn "Phần 2"
+        self.assertNotIn("Đấu La Tái Xuất - Phần 2", p)
+        self.assertIn('reads exactly "PHẦN 2"', p)                               # nhãn in hoa, đủ dấu
+        self.assertIn("TOP-LEFT corner", p)
+        self.assertIn("exactly TWO pieces of text and NOTHING else", p)
+        self.assertIn("do not merge the badge into the title lines", p)
+
+    def test_cac_phan_cua_cung_series_chi_khac_nhau_o_so_phan(self):
+        p1, p2 = lm.soan_prompt("Đấu La Tái Xuất - Phần 1"), lm.soan_prompt("Đấu La Tái Xuất - Phần 2")
+        self.assertEqual(p1.replace("PHẦN 1", "PHẦN N").replace("number 1 exactly", "number N exactly"),
+                         p2.replace("PHẦN 2", "PHẦN N").replace("number 2 exactly", "number N exactly"))      # cùng kiểu, cùng vị trí: thumbnail của cả bộ nhìn ra là một bộ
+
+    def test_nhieu_dang_so_phan_deu_nhan_ra(self):
+        for tieu_de, so in [("Truyện hay Part 3", 3), ("Truyện hay - Tập 12", 12), ("Truyện hay (4)", 4)]:
+            with self.subTest(tieu_de):
+                self.assertIn(f'"PHẦN {so}"', lm.soan_prompt(tieu_de))
+
+    def test_khong_co_so_phan_thi_giu_nguyen_cach_cu(self):
+        for tieu_de in ["Trọng Sinh Về Năm 1990, Ta Vả Mặt Cả Làng", "Chuyện năm 2024", "Step 2 của tôi"]:
+            with self.subTest(tieu_de):
+                p = lm.soan_prompt(tieu_de)
+                self.assertNotIn("PART BADGE", p)
+                self.assertIn(f'"{tieu_de}"', p)
+
+    def test_tieu_de_chi_gom_so_phan_thi_giu_cach_cu_khong_nhan_doi(self):
+        p = lm.soan_prompt("Tập 5")                                              # bỏ số phần thì hết chữ: không tạo nhãn thừa
+        self.assertNotIn("PART BADGE", p)
+        self.assertIn('"Tập 5"', p)
+
+    def test_bo_het_chu_cu_va_khong_them_chu_khac_o_che_do_phan(self):
+        p = lm.soan_prompt("Đấu La Tái Xuất - Phần 2")
+        self.assertIn("Delete ALL the original text", p)
+        self.assertIn("Do not add any other text, logo or watermark", p)
+        self.assertLess(p.index("JOB 1, THE TEXT"), p.index("JOB 2, THE PICTURE"))
+        self.assertTrue(p.endswith("Reply with only the edited image."))
+
+    @mock.patch.object(lm.gemini_web, "enabled", return_value=True)
+    def test_lam_moi_dung_prompt_che_do_phan_khi_tieu_de_co_so_phan(self, _):
+        with tempfile.TemporaryDirectory() as tmp:
+            goc = _ve(Path(tmp) / "goc.jpg", (320, 180))
+            dst = Path(tmp) / "ra.jpg"
+            with mock.patch.object(lm.gemini_web, "generate_cover", side_effect=lambda s, d, **kw: _ve(d, (320, 180), (10, 90, 200), vach=True)) as gen:
+                lm.lam_moi(goc, dst, key="p1", tieu_de="Đấu La Tái Xuất - Phần 3")
+        self.assertIn('reads exactly "PHẦN 3"', gen.call_args.kwargs["prompt"])
+
+
 class LayAnhBiaGocTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()

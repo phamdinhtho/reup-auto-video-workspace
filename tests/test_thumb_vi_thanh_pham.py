@@ -63,6 +63,9 @@ class KhoTamTest(unittest.TestCase):
         for p in (mock.patch.object(lib, "LIBRARY_DIR", self.root), mock.patch.object(lib, "INDEX_FILE", self.root / "index.json"),
                   mock.patch.object(lib, "_index_cache", None),
                   mock.patch.object(anh_bia_viet.gemini_web, "enabled", return_value=False),          # OCR tại máy, không gọi Gemini
+                  # Meta AI cũng phải tắt: `lam_moi_thumbnail.san_sang()` coi Meta AI đã đăng nhập là "có AI", nên máy nào đã đăng nhập Meta AI thì test đi đường AI THẬT (mất cả phút mỗi ảnh,
+                  # tốn lượt tạo ảnh) thay vì OCR, và hai test của lớp ChayThuTrongQuyTrinhTest lỗi (đã gặp 11/11/2026)
+                  mock.patch.object(anh_bia_viet.lam_moi_thumbnail, "meta_san_sang", return_value=False),
                   mock.patch.object(anh_bia_viet, "translate_texts", side_effect=lambda cum, dich: _dich_gia(cum))):
             p.start()
             self.addCleanup(p.stop)
