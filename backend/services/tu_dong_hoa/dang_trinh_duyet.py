@@ -588,8 +588,11 @@ class _CuaSo:
 
     def chup(self, x: float, y: float, rong: float, cao: float) -> bytes:
         """Chụp một vùng của trang (toạ độ theo tài liệu, px CSS) thành PNG: lấy logo đúng như đang hiển thị, không phải tải ảnh từ CDN
-        (link ảnh Facebook có chữ ký và hết hạn)."""
-        r = self.cdp.call("Page.captureScreenshot", {"format": "png", "clip": {"x": x, "y": y, "width": rong, "height": cao, "scale": 1}},
+        (link ảnh Facebook có chữ ký và hết hạn). Vùng nhỏ (< 64 px, ví dụ avatar YouTube khi Studio thu gọn thanh bên) chụp phóng lên cho
+        logo vẫn nét: ảnh nguồn của avatar lớn hơn nhiều so với cỡ hiển thị."""
+        canh = min(rong, cao)
+        escala = 112.0 / canh if 0 < canh < 64 else 1
+        r = self.cdp.call("Page.captureScreenshot", {"format": "png", "clip": {"x": x, "y": y, "width": rong, "height": cao, "scale": escala}},
                           session=self.sid, timeout=30)
         return base64.b64decode(r["data"])
 
@@ -710,9 +713,14 @@ def dang_nhap_huy(nen_tang: str) -> dict:
 # (trang cá nhân và page cùng bố cục; không có thẻ h1 nên phải dò theo cỡ chữ). Cửa sổ hẹp thì Facebook xếp tên DƯỚI avatar chứ không bên phải
 # (đã gặp khi mở cửa sổ 1280px), nên chỉ đòi tên nằm quanh avatar và không chồng lên nó.
 _JS_THONG_TIN = {
-    "youtube": ("(()=>{const n=document.querySelector('#entity-name');"
-                "const i=[...document.querySelectorAll('img')].find(x=>/yt3\\.(ggpht|googleusercontent)\\.com/.test(x.src)&&x.getBoundingClientRect().width>=60&&x.complete&&x.naturalWidth>=50&&(x.offsetParent||x.getClientRects().length));"
-                "if(!n||!i||!(n.innerText||'').trim())return '';const b=i.getBoundingClientRect();"
+    # YouTube: Studio THU GỌN thanh bên khi viewport hẹp (đã đo 11/11/2026: rộng ≥ 1280 thì avatar thanh bên 112 px, cửa sổ app mở "1280,900" chỉ còn
+    # viewport 1256 nên avatar thu còn 32 px và bộ dò cũ đòi ≥ 60 px không bao giờ khớp). Nên KHÔNG đòi cỡ avatar: lấy ảnh yt3 gần #entity-name nhất
+    # (avatar của kênh đang xem ở thanh bên, không phải avatar tài khoản ở góc trên phải).
+    "youtube": ("(()=>{const vis=e=>!!(e.offsetParent||e.getClientRects().length);const n=document.querySelector('#entity-name');"
+                "if(!n||!(n.innerText||'').trim())return '';const a=n.getBoundingClientRect();"
+                "const d=x=>{const b=x.getBoundingClientRect();return Math.hypot(b.left+b.width/2-(a.left+a.width/2),b.top+b.height/2-(a.top+a.height/2));};"
+                "const i=[...document.querySelectorAll('img')].filter(x=>/yt3\\.(ggpht|googleusercontent)\\.com/.test(x.src)&&x.getBoundingClientRect().width>=24&&x.complete&&x.naturalWidth>=48&&vis(x)).sort((p,q)=>d(p)-d(q))[0];"
+                "if(!i)return '';const b=i.getBoundingClientRect();"
                 "return JSON.stringify({ten:n.innerText.trim(),r:[b.left,b.top,b.width,b.height],sx:scrollX,sy:scrollY});})()"),
     # TikTok: trang cá nhân @tên: tên hiển thị là một trong [data-e2e=user-title]/[user-subtitle] (hai thẻ đổi vai nhau giữa các bố cục, nên lấy cái KHÁC
     # @handle trong link), ảnh đại diện trong [data-e2e=user-avatar]
@@ -731,6 +739,16 @@ _JS_THONG_TIN = {
                  ".sort((x,y)=>parseFloat(getComputedStyle(y).fontSize)-parseFloat(getComputedStyle(x).fontSize));"
                  "if(!c.length)return '';return JSON.stringify({ten:c[0].innerText.trim().split('\\n')[0],r:[a.left,a.top,a.width,a.height],sx:scrollX,sy:scrollY});})()"),
 }
+
+
+# Chẩn đoán khi không đọc được tên/logo (chỉ YouTube): lỗi này chỉ xảy ra với giao diện thật nên không có đoạn này thì không biết do viewport
+# hẹp, do đổi giao diện hay do chưa tải xong.
+_JS_CHAN_DOAN = {
+    "youtube": ("(()=>{const n=document.querySelector('#entity-name');"
+                "const im=[...document.querySelectorAll('img')].filter(x=>/yt3\\./.test(x.src)).map(x=>Math.round(x.getBoundingClientRect().width)+'px/'+x.naturalWidth+(x.complete?'':' dang tai'));"
+                "return JSON.stringify({vw:innerWidth,vh:innerHeight,ten:n?(n.innerText||'').trim().slice(0,40):null,anh_yt3:im.slice(0,6)});})()"),
+}
+CUA_SO_THONG_TIN = {"youtube": "1440,900"}      # YouTube Studio chỉ mở thanh bên (avatar to) khi viewport rộng đủ; nền tảng khác giữ 1280,900
 
 
 def _url_thong_tin(dich: dict) -> str:
@@ -760,7 +778,7 @@ def lay_thong_tin(dich_id: str) -> dict:
     nt = dich["nen_tang"]
     _can_dang_nhap(nt)
     with _khoa_trinh_duyet[nt]:
-        with _CuaSoGiu(nt, "1280,900") as cs:
+        with _CuaSoGiu(nt, CUA_SO_THONG_TIN.get(nt, "1280,900")) as cs:
             if nt == "youtube":                     # kênh khác kênh đang hoạt động của phiên: tự chuyển kênh trước khi đọc tên và logo
                 _yt_mo_kenh(cs, dich, _url_thong_tin(dich), YT_JS_STUDIO_KENH,
                             "Không đọc được tên và logo trên trang YouTube (mạng chậm hoặc giao diện đã đổi).")
@@ -780,7 +798,14 @@ def lay_thong_tin(dich_id: str) -> dict:
                     break
                 time.sleep(BUOC_NGHI)
             if not tt:
-                raise DangLoi(f"Không đọc được tên và logo trên trang {NEN_TANG[nt]['ten']} (sai kênh, không có quyền hoặc giao diện đã đổi).")
+                chan_doan = ""
+                if nt in _JS_CHAN_DOAN:
+                    try:
+                        chan_doan = str(cs.js(_JS_CHAN_DOAN[nt]) or "")[:300]
+                    except Exception:
+                        pass
+                raise DangLoi(f"Không đọc được tên và logo trên trang {NEN_TANG[nt]['ten']} (sai kênh, không có quyền hoặc giao diện đã đổi)."
+                              + (f" [Chẩn đoán: {chan_doan}]" if chan_doan else ""))
             png = b""
             for _ in range(4):                      # ảnh đại diện tải trễ: chụp ra ảnh trắng/rất nhỏ thì đợi rồi chụp lại
                 time.sleep(1.0)

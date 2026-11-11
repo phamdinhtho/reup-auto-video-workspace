@@ -214,6 +214,32 @@ class ThongTinNoiDangTest(unittest.TestCase):
                 dang.lay_thong_tin(muc["id"])
         self.assertIsNone(dang.duong_dan_anh(muc["id"]))
 
+    def test_loi_khong_doc_duoc_youtube_kem_chan_doan_de_biet_vi_sao(self):
+        """Studio mở được (có #entity-name) nhưng không dò ra ảnh đại diện: lỗi phải nêu viewport và cỡ các ảnh yt3 (lỗi 11/11/2026: thanh bên thu gọn,
+        avatar 32 px, bộ dò cũ đòi ≥ 60 px và báo lỗi chung chung nên không biết nguyên nhân)."""
+        muc = dang.them_dich("youtube", "K", LINK)
+        chan_doan = json.dumps({"vw": 1256, "vh": 808, "ten": "K", "anh_yt3": ["32px/176"]})
+
+        def js(self, bieu_thuc, timeout=20):
+            return {"location.hostname": "studio.youtube.com", "location.pathname": f"/channel/{KENH}", dang.YT_JS_STUDIO_KENH: True,
+                    dang._JS_CHAN_DOAN["youtube"]: chan_doan}.get(bieu_thuc, "")
+
+        with mock.patch.object(CuaSoThongTin, "js", js), mock.patch.object(dang, "TRANG_TOI_DA", 0.2):
+            with self.assertRaises(dang.DangLoi) as cm:
+                dang.lay_thong_tin(muc["id"])
+        self.assertIn("Chẩn đoán", str(cm.exception))
+        self.assertIn("1256", str(cm.exception))
+        self.assertIsNone(dang.duong_dan_anh(muc["id"]))
+
+    def test_js_youtube_khong_dong_avatar_to_vi_thanh_ben_thu_gon_con_32px(self):
+        js = dang._JS_THONG_TIN["youtube"]
+        self.assertNotIn("width>=60", js)
+        self.assertIn("width>=24", js)
+
+    def test_youtube_mo_cua_so_rong_hon_de_thanh_ben_mo_san(self):
+        self.assertEqual(dang.CUA_SO_THONG_TIN.get("youtube"), "1440,900")
+        self.assertNotIn("facebook", dang.CUA_SO_THONG_TIN)
+
     def test_duong_dan_anh_chi_nhan_ma_dung_dang_va_xoa_noi_dang_xoa_ca_anh(self):
         for bad in ("../x", "", "ZZZZ", "0123456789abc", None):
             self.assertIsNone(dang.duong_dan_anh(bad))
@@ -223,6 +249,28 @@ class ThongTinNoiDangTest(unittest.TestCase):
         self.assertTrue(anh.is_file())
         dang.xoa_dich(muc["id"])
         self.assertFalse(anh.exists())
+
+
+class ChupAnhTest(unittest.TestCase):
+    """`_CuaSo.chup` thật (không mở trình duyệt): chỉ kiểm tham số gửi cho DevTools."""
+
+    def clip(self, rong, cao):
+        goi = []
+        cs = dang._CuaSo.__new__(dang._CuaSo)
+        cs.sid = "s"
+        cs.cdp = mock.Mock()
+        cs.cdp.call.side_effect = lambda ten, tham_so=None, session=None, timeout=30: goi.append(tham_so) or {"data": "cG5n"}   # "png"
+        self.assertEqual(cs.chup(10, 20, rong, cao), b"png")
+        return goi[0]["clip"]
+
+    def test_avatar_nho_chup_phong_to_de_logo_van_net(self):
+        clip = self.clip(32, 32)
+        self.assertAlmostEqual(clip["scale"], 3.5)
+        self.assertEqual((clip["x"], clip["y"], clip["width"], clip["height"]), (10, 20, 32, 32))
+
+    def test_vung_du_lon_giu_nguyen_ti_le(self):
+        self.assertEqual(self.clip(112, 112)["scale"], 1)
+        self.assertEqual(self.clip(64, 200)["scale"], 1)
 
 
 class CuaSoGia:
