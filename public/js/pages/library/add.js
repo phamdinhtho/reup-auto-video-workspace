@@ -84,5 +84,9 @@ $("lib-add-toggle").addEventListener("click", () => {
   const d = $("lib-add");
   d.open = !d.open;
   $("lib-add-toggle").setAttribute("aria-expanded", String(d.open));
-  if (d.open) { setTab(isPanelTab(lib.tab) ? "source" : lib.tab); $("lib-urls").focus(); }
+  if (d.open) {
+    if (isPanelView()) lib.srcView = "videos";           // đang ở Dọn dẹp hoặc Danh sách phát: quay về lưới video để thấy video vừa lưu
+    setTab(lib.tab === "files" ? "source" : lib.tab);
+    $("lib-urls").focus();
+  }
 });

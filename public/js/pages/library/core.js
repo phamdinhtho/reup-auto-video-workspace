@@ -2,10 +2,15 @@
 
 const lib = { items: [], jobs: [], crawls: [], dir: "", pollTimer: null, sig: "", selected: new Set(), tab: "source" };
 try { lib.tab = localStorage.getItem("clipnest-lib-tab") || "source"; } catch {}
-if (!["source", "product", "completed", "excluded", "series", "files"].includes(lib.tab)) lib.tab = "source";
-if (["source", "product", "completed", "excluded", "series", "files"].includes(location.hash.slice(1))) lib.tab = location.hash.slice(1);   // library.html#product mở thẳng tab Thành phẩm
-// Tab có bảng riêng thay cho lưới video (không có lọc, chọn nhiều, trình phát): Danh sách phát (series.js) và Dọn dẹp (cleanup.js)
-const isPanelTab = (tab) => tab === "files" || tab === "series";
+// Danh sách phát (series nhiều phần, series.js) nằm TRONG tab Video gốc như một kiểu xem: `lib.srcView` = "videos" (lưới video) | "series" (danh sách phát)
+lib.srcView = "videos";
+try { lib.srcView = localStorage.getItem("clipnest-lib-srcview") === "series" ? "series" : "videos"; } catch {}
+if (lib.tab === "series") { lib.tab = "source"; lib.srcView = "series"; }          // khoá cũ từ lúc Danh sách phát còn là tab riêng
+if (!["source", "product", "completed", "excluded", "files"].includes(lib.tab)) lib.tab = "source";
+if (location.hash.slice(1) === "series") { lib.tab = "source"; lib.srcView = "series"; }       // library.html#series mở thẳng danh sách phát
+else if (["source", "product", "completed", "excluded", "files"].includes(location.hash.slice(1))) lib.tab = location.hash.slice(1);   // library.html#product mở thẳng tab Thành phẩm
+// Đang ở màn hình có bảng riêng thay cho lưới video (không có lọc, chọn nhiều, trình phát): tab Dọn dẹp (cleanup.js) hoặc Video gốc ở kiểu xem Danh sách phát (series.js)
+const isPanelView = () => lib.tab === "files" || (lib.tab === "source" && lib.srcView === "series");
 
 // Thành phẩm: kết quả cuối của quy trình theo lịch và video đã chia/nối (nhóm AutoReup); còn lại là video gốc tải từ nền tảng
 const isProduct = (i) => !!i.product || PRODUCT_PLATFORMS.includes(i.platform);
@@ -122,7 +127,7 @@ function renderStats() {
   $("lib-count-product").textContent = String(prod.length);
   $("lib-count-completed").textContent = String(done.length);
   const box = $("lib-stats");
-  box.hidden = lib.tab !== "source" || !src.length;
+  box.hidden = lib.tab !== "source" || lib.srcView === "series" || !src.length;
   box.textContent = "";
   const cur = $("lib-status").value;
   for (const [value, label] of STATUS_CHIPS) {
@@ -152,11 +157,15 @@ function setTab(tab) {
   lib.tab = tab;
   try { localStorage.setItem("clipnest-lib-tab", tab); } catch {}
   for (const b of document.querySelectorAll(".lib-tab")) b.setAttribute("aria-selected", String(b.dataset.tab === tab));
-  const files = isPanelTab(tab);
+  const series = tab === "source" && lib.srcView === "series";
+  const files = tab === "files" || series;             // hai màn hình có bảng riêng thay cho lưới video
   $("lib-files").hidden = tab !== "files";
-  $("lib-series").hidden = tab !== "series";
+  $("lib-series").hidden = !series;
+  $("lib-srcview").hidden = tab !== "source";          // nút chuyển Tất cả video | Danh sách phát chỉ có ở tab Video gốc
+  const r = document.querySelector(`input[name="lib-srcview"][value="${lib.srcView}"]`);
+  if (r) r.checked = true;
   if (tab === "files" && typeof libCleanLoad === "function") libCleanLoad();      // gợi ý dọn video gốc (pages/library/cleanup.js)
-  if (tab === "series" && typeof libSeriesLoad === "function") libSeriesLoad();   // danh sách phát theo kênh (pages/library/series.js)
+  if (series && typeof libSeriesLoad === "function") libSeriesLoad();             // danh sách phát theo kênh (pages/library/series.js)
   for (const id of ["lib-toolbar", "lib-more", "lib-summary", "lib-jobs", "lib-empty", "lib-grid", "lib-folder", "lib-tab-note"]) $(id).style.display = files ? "none" : "";
   if (files) $("lib-select-bar").hidden = true;
   $("lib-studio").hidden = tab !== "product";  // chỉ hiện panel Studio khi ở tab Thành phẩm

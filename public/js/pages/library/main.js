@@ -28,6 +28,13 @@ $("lib-view").addEventListener("change", (e) => {
   try { localStorage.setItem("clipnest-lib-view", e.target.value); } catch {}
 });
 
+// Video gốc: chuyển giữa lưới video và danh sách phát theo kênh (nhớ ở localStorage, khoá clipnest-lib-srcview)
+$("lib-srcview").addEventListener("change", (e) => {
+  lib.srcView = e.target.value === "series" ? "series" : "videos";
+  try { localStorage.setItem("clipnest-lib-srcview", lib.srcView); } catch {}
+  setTab(lib.tab);
+});
+
 renderMoreCount();
 setTab(lib.tab);
 loadLibrary().then(() => {

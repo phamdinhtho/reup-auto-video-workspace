@@ -40,7 +40,6 @@
                 <button class="lib-tab" role="tab" type="button" data-tab="product" aria-selected="false"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-package"/></svg>Thành phẩm <span class="count" id="lib-count-product">0</span></button>
                 <button class="lib-tab" role="tab" type="button" data-tab="completed" aria-selected="false"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-check"/></svg>Hoàn thành <span class="count" id="lib-count-completed">0</span></button>
                 <button class="lib-tab" role="tab" type="button" data-tab="excluded" aria-selected="false"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-archive"/></svg>Loại bỏ <span class="count" id="lib-count-excluded">0</span></button>
-                <button class="lib-tab" role="tab" type="button" data-tab="series" aria-selected="false" title="Các video nhiều phần (Phần 1, Phần 2...) gom thành danh sách phát theo từng kênh nguồn"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-list"/></svg>Danh sách phát <span class="count" id="lib-count-series">0</span></button>
                 <button class="lib-tab" role="tab" type="button" data-tab="files" aria-selected="false"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-folder"/></svg>Dọn dẹp và file tạo ra</button>
                 <button id="lib-add-toggle" class="btn small lib-add-toggle" type="button" aria-expanded="false" aria-controls="lib-add"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-plus"/></svg>Thêm video bằng link</button>
               </div>
@@ -60,6 +59,10 @@
                   <div id="lib-add-note" class="hint" aria-live="polite"></div>
                   <div id="lib-add-result"></div>
                 </details>
+                <div id="lib-srcview" class="seg lib-srcview" role="radiogroup" aria-label="Cách xem video gốc" hidden>
+                  <label><input type="radio" name="lib-srcview" value="videos" checked><span>Tất cả video</span></label>
+                  <label title="Các video nhiều phần (Phần 1, Phần 2...) gom thành danh sách phát theo từng kênh nguồn"><input type="radio" name="lib-srcview" value="series"><span>Danh sách phát <span class="count" id="lib-count-series">0</span></span></label>
+                </div>
                 <div id="lib-tab-note" class="hint"></div>
                 <div id="lib-completed-bar" class="lib-studio" hidden>
                   <span id="lib-completed-sum" class="hint"></span>

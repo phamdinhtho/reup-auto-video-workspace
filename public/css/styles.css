@@ -11562,3 +11562,7 @@ body[data-tier="xu_ly"] .page-head { display: none; }
   .ser-row { flex-direction: column; }
   .ser-acts { justify-content: flex-start; }
 }
+
+/* Kho: nút chuyển kiểu xem của tab Video gốc (Tất cả video | Danh sách phát) */
+.lib-srcview { margin: 4px 0 10px; width: fit-content; max-width: 100%; }
+.lib-srcview .count { margin-left: 4px; }

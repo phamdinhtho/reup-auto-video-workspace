@@ -30,7 +30,7 @@ async function libSeriesLoad() {
     ser.loaded = true;
   } catch (e) {
     ser.kenh = [];
-    if (lib.tab === "series") $("lib-series-list").replaceChildren(serEl("div", "error", e.message));
+    if (lib.srcView === "series") $("lib-series-list").replaceChildren(serEl("div", "error", e.message));
     ser.busy = false;
     return;
   }
