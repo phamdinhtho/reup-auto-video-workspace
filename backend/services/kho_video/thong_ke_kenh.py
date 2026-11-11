@@ -18,7 +18,8 @@ def gom_thong_ke(cac_kenh: list, cac_muc: list, trang_thai_lich: dict, dang_quet
         thong_ke["in_library"] += 1
         trang_thai = (muc.get("flow") or {}).get("status")
         if trang_thai is None:
-            thong_ke["unprocessed"] += 1
+            if not muc.get("split_into"):                        # video gốc đã chia: các phần của nó mới là video chưa xử lý
+                thong_ke["unprocessed"] += 1
         elif trang_thai == "error":
             thong_ke["errors"] += 1
         luc_them = muc.get("added_at")

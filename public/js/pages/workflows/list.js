@@ -93,7 +93,7 @@ function waBody(w) {
   const thumbStep = ["Ảnh bìa tiếng Việt", !o.thumb_vi ? "Không (bật ở Chỉnh sửa → Lưu thành phẩm)"
     : `Thay chữ Trung trên ảnh bìa video gốc bằng tiếng Việt (OCR, hoặc Gemini nếu đã bật ở trang AI dịch)`];
   const steps = orig ? [
-    ["Chọn video", `Video có sẵn trong Kho · ${cr.length ? `kênh ${cr.map((p) => p.name_vi || p.name).join(", ")}` : w.sources.length ? "theo nguồn đã chọn" : "cả Kho"} · chưa xử lý thành công · tối đa ${w.limit} video mỗi lần`],
+    ["Chọn video", `Video có sẵn trong Kho · ${cr.length ? `kênh ${cr.map((p) => p.name_vi || p.name).join(", ")}` : w.sources.length ? "theo nguồn đã chọn" : "cả Kho"} · chưa xử lý thành công · tối đa ${w.limit} video mỗi lần${o.split_over_min ? ` · tự chia video dài hơn ${o.split_over_min} phút thành các phần ~${o.split_part_min || 80} phút` : ""}`],
     ["Giữ video gốc", "Không dịch, không lồng tiếng, không render lại"],
     ["Viết lại tên và mô tả", o.rewrite_meta && o.save_product !== false ? "AI viết lại tên, mô tả và gợi ý hashtag trước khi đăng" : "Không: giữ tên và mô tả gốc"],
     ["Chỉnh sửa tự động", o.auto_edit ? (editParts.join(", ") || "bật") : "Không"],
@@ -103,7 +103,7 @@ function waBody(w) {
         : `AI (Gemini, dự phòng Meta AI) làm mới ảnh bìa gốc (khác ảnh gốc, viết lại chữ, bỏ logo, tên kênh)`) : "Không: dùng ảnh bìa gốc"],
     thumbStep,
   ] : [
-    ["Chọn video", `Video có sẵn trong Kho · ${cr.length ? `kênh ${cr.map((p) => p.name_vi || p.name).join(", ")}` : w.sources.length ? "theo nguồn đã chọn" : "cả Kho"} · chưa xử lý thành công · tối đa ${w.limit} video mỗi lần`],
+    ["Chọn video", `Video có sẵn trong Kho · ${cr.length ? `kênh ${cr.map((p) => p.name_vi || p.name).join(", ")}` : w.sources.length ? "theo nguồn đã chọn" : "cả Kho"} · chưa xử lý thành công · tối đa ${w.limit} video mỗi lần${o.split_over_min ? ` · tự chia video dài hơn ${o.split_over_min} phút thành các phần ~${o.split_part_min || 80} phút` : ""}`],
     ["Dịch và lồng tiếng", `${langs.length} ngôn ngữ (${langs.slice(0, 4).map((l) => l.toUpperCase()).join(", ")}${langs.length > 4 ? `, +${langs.length - 4}` : ""}) · ${o.auto_gender ? "giọng theo người nói" : o.gender === "Male" ? "giọng nam" : "giọng nữ"}${o.rate ? ` · tốc độ ${o.rate > 0 ? "+" : ""}${o.rate}%` : ""}${o.src_lang ? ` · video gốc: ${label(o.src_lang)}` : ""}`],
     ["Dựng video", o.render ? [o.hard_subs ? (o.cover ? "che phụ đề gốc" : "giữ phụ đề gốc") : "", o.burn_subs ? "in phụ đề mới" : "", o.sub_credit ? `ghi công vietsub: ${o.sub_credit}` : "", "xuất mp4"].filter(Boolean).join(" · ") : "Không dựng video (chỉ mp3 + phụ đề)"],
     ["Chỉnh sửa tự động", o.render && o.auto_edit ? (editParts.join(", ") || "bật") : "Không"],

@@ -30,7 +30,7 @@ function completedSources() {
   return completedCache;
 }
 const isCompleted = (i) => !!i.completed || (!isProduct(i) && flowState(i) === "done" && completedSources().has(i.id));
-const flowState = (i) => (i.flow && i.flow.status) || "none";
+const flowState = (i) => (i.flow && i.flow.status) || (i.split_into && i.split_into.length ? "split" : "none");     // "split": video gốc đã chia thành các phần (không còn là nguồn xử lý)
 // Video đã LOẠI BỎ (xem exclude.js) nằm riêng ở tab Loại bỏ, không lẫn vào các tab khác dù cũng là mục đã dọn file.
 const scoped = () => {
   if (lib.tab === "excluded") return lib.items.filter((i) => i.excluded);

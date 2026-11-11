@@ -1271,6 +1271,49 @@ def add_product(src: Path, title: str, workflow: str, source_id: str, duration: 
     return public_item(item)
 
 
+# Thông số xử lý đặt riêng cho video gốc mà các PHẦN của nó thừa hưởng (ngôn ngữ nói, phụ đề in trên hình, giới tính giọng, thể loại dịch)
+_THONG_SO_THUA_HUONG = ("src_lang", "hard_subs", "hard_sub_lang", "hard_sub_pos", "gender", "genre")
+
+
+def add_part(parent: dict, item_id: str, so_phan: int, tong: int, final: Path, rel: str, tu: float, den: float) -> dict:
+    """Ghi một PHẦN của video dài đã chia (`dung_video/chia_video_dai.py`) vào chỉ mục như MỘT VIDEO GỐC MỚI: cùng nền tảng, kênh, quy trình đã gán và thông số
+    xử lý riêng với video gốc (nên mọi quy trình lấy video theo nguồn đều thấy phần), tên "<tên> (k/n)", `part_of` ghi video gốc, số phần, tổng số phần và đoạn [tu, den]
+    (giây) của video gốc. Khoá `<khoá video gốc>#p<k>` để không trùng khoá của video gốc; `added_at` bằng video gốc nên các phần xếp ngay chỗ video gốc và theo thứ tự phần."""
+    thumb = final.with_suffix(".jpg")
+    ffmpeg = shutil.which("ffmpeg")
+    co_anh = bool(ffmpeg) and subprocess.run(
+        [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-ss", "0.5", "-i", str(final), "-frames:v", "1", "-vf", "scale=480:-2", str(thumb)],
+        capture_output=True).returncode == 0 and thumb.is_file()
+    rong, cao = probe_size(final)
+    item = {
+        "id": item_id, "key": f"{parent['key']}#p{int(so_phan)}", "url": parent.get("url") or "", "platform": parent.get("platform"), "title": f"{parent.get('title') or 'video'} ({so_phan}/{tong})"[:300],
+        "channel": parent.get("channel"), "channel_url": parent.get("channel_url"), "description": parent.get("description") or "", "duration": round(den - tu, 3),
+        "width": rong, "height": cao, "fps": parent.get("fps"), "ext": final.suffix.lstrip(".").lower() or "mp4", "audio_rel": None, "audio_ext": None, "rel": rel,
+        "thumb_rel": thumb.relative_to(LIBRARY_DIR).as_posix() if co_anh else None, "size": final.stat().st_size, "added_at": parent.get("added_at"),
+        "part_of": {"source_id": parent["id"], "so_phan": int(so_phan), "tong": int(tong), "tu": round(tu, 1), "den": round(den, 1)},
+    }
+    for k in ("workflow_id", "profile_id", *_THONG_SO_THUA_HUONG):
+        if parent.get(k) not in (None, ""):
+            item[k] = parent[k]
+    with _index_lock:
+        items = _load_index()
+        items.append(item)
+        _save_index(items)
+    return public_item(item)
+
+
+def mark_split(parent_id: str, part_ids: list) -> bool:
+    """Đánh dấu video gốc ĐÃ CHIA thành các phần `part_ids` (theo thứ tự): quy trình không còn lấy nó làm nguồn, giao diện hiện nhãn "Đã chia N phần"."""
+    with _index_lock:
+        items = _load_index()
+        item = next((i for i in items if i.get("id") == parent_id), None)
+        if not item:
+            return False
+        item["split_into"] = list(part_ids)
+        _save_index(items)
+    return True
+
+
 def toggle_completed(item_id: str, complete: bool = True) -> bool:
     """Đánh dấu (complete=True) hoặc bỏ đánh dấu (complete=False) trạng thái "Hoàn thành" cho một thành phẩm, hoặc cho một video gốc
     đã xử lý xong (flow done; không thì không có gì để "hoàn thành"). Với thành phẩm: bỏ qua bước gửi sang Studio và ẩn ở tab Quy trình.
@@ -1422,6 +1465,8 @@ def public_item(item: dict) -> dict:
         "track_regions": len(item.get("track_regions") or []),   # số vùng che theo vật thể đã lưu cho video (nội dung lấy bằng GET /api/library/{id}/track-regions)
         "product": (item.get("product") or {}).get("workflow") or None,   # thành phẩm của một quy trình theo lịch (tên quy trình)
         "source_id": (item.get("product") or {}).get("source_id") or None,   # mã video gốc của thành phẩm (để xem so sánh)
+        "part_of": item.get("part_of") or None,     # là một PHẦN của video dài đã chia: {source_id, so_phan, tong, tu, den}
+        "split_into": list(item.get("split_into") or []),   # video gốc đã chia thành các phần này (mã theo thứ tự phần); không còn là nguồn xử lý
         "completed": bool(item.get("completed")),   # đã đánh dấu hoàn thành: bỏ qua gửi Studio, ẩn ở Quy trình
         "completed_at": item.get("completed_at") or None,
         "excluded": bool(item.get("excluded")),     # người dùng đã LOẠI BỎ: không xử lý, lịch/quét kênh không lưu lại (cũng là archived + missing)

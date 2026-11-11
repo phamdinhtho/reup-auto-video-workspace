@@ -502,7 +502,7 @@ async function wfqLoad() {
   wfq.completed = new Set([...products].filter(([, list]) => list.every((p) => p.completed)).map(([id]) => id));
   for (const i of d.items || []) if (!i.product && i.completed) wfq.completed.add(i.id);
   // thành phẩm không phải nguồn quy trình; mục đã hoàn thành mà chưa qua quy trình (vd. video đã chia/nối) cũng không phải nguồn
-  wfq.items = (d.items || []).filter((i) => !i.missing && !i.product && (!i.completed || (i.flow && i.flow.status === "done")));
+  wfq.items = (d.items || []).filter((i) => !i.missing && !i.product && !(i.split_into && i.split_into.length) && (!i.completed || (i.flow && i.flow.status === "done")));      // video gốc đã chia thì các PHẦN của nó mới là nguồn xử lý
   const lost = [...wfq.selected].filter((id) => !wfqById(id));
   for (const id of lost) wfq.selected.delete(id);
   wfqSave();

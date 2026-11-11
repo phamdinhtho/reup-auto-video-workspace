@@ -32,7 +32,7 @@ def thong_ke() -> dict:
     except Exception:
         return {}
     co_file = [m for m in goc if not pub[id(m)]["missing"]]
-    flow = [(pub[id(m)]["flow"] or {}).get("status") for m in co_file]
+    flow = [(pub[id(m)]["flow"] or {}).get("status") for m in co_file if not m.get("split_into")]       # video gốc đã chia không còn là nguồn xử lý: các PHẦN của nó mới tính
     thanh_pham = [m for m in muc if m.get("product") and not pub[id(m)]["missing"]]
     return {
         "luu_tru": {"video_goc": len(co_file), "chua_xu_ly": sum(1 for s in flow if s in (None, "error"))},

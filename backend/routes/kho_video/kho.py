@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse, JSONResponse
 
 from backend.cau_hinh import THU_MUC_GOC
 from backend.mo_hinh import (
-    LibraryBatch, LibraryCheck, LibraryCleanup, LibraryCleanupCompleted, LibraryExclude, LibraryCrawl, LibraryEstimate, LibraryJoin, LibraryMeta, LibraryNewCover, LibraryOcr, LibraryProcess,
+    LibraryBatch, LibraryChiaDai, LibraryCheck, LibraryCleanup, LibraryCleanupCompleted, LibraryExclude, LibraryCrawl, LibraryEstimate, LibraryJoin, LibraryMeta, LibraryNewCover, LibraryOcr, LibraryProcess,
     LibraryParams, LibrarySave, LibrarySplit, LibrarySrcLang, LibraryTrackRegions, LibraryTranscript, LibraryWorkflow, WorkflowOptions,
 )
 from backend.services.kho_video import don_kho
@@ -20,7 +20,7 @@ from backend.services.kho_video import luu_vao_kho as save
 from backend.services.dung_video import cong_cu_media
 from backend.services.phu_de import phu_de_meta
 from backend.services.phu_de import doc_chu
-from backend.services.dung_video import anh_bia_moi, quy_trinh_chuan, xem_ket_qua_buoc
+from backend.services.dung_video import anh_bia_moi, chia_video_dai, quy_trinh_chuan, xem_ket_qua_buoc
 from backend.services.ai import anh_bia_viet
 from backend.services.tu_dong_hoa import dang_trinh_duyet, quy_trinh
 from backend.services.kho_video import ban_xem_h264 as ban_xem
@@ -265,6 +265,24 @@ async def api_library_thumb_localize(item_id: str):
         raise HTTPException(e.status, str(e))
     quy_trinh.mark_cover(item_id)                # công đoạn "Ảnh bìa" hiện là xong ở dải công đoạn
     return result
+
+
+@router.get("/api/library/{item_id}/split-long")
+async def xem_ke_hoach_chia_dai(item_id: str, over_min: int = Query(110, ge=10, le=3000), part_min: int = Query(80, ge=10, le=600)):
+    """Xem trước việc chia video dài (không cắt gì): {phan, moi_phan_phut, thoi_luong, da_chia, la_phan}; `phan` = 1 là chưa đủ dài để chia."""
+    lib.require_library()
+    return await run_in_threadpool(chia_video_dai.ke_hoach, item_id, over_min, part_min)
+
+
+@router.post("/api/library/{item_id}/split-long")
+async def chia_video_dai_theo_thoi_luong(item_id: str, body: LibraryChiaDai):
+    """CHIA video dài thành các phần bằng chép luồng (không mã hoá lại), mỗi phần là một video gốc mới trong Kho. Đã chia rồi thì trả lại các phần có sẵn.
+    Video có thể dài hàng giờ nên lời gọi có thể mất vài phút."""
+    lib.require_library()
+    phan = await run_in_threadpool(chia_video_dai.chia_muc, item_id, body.over_min, body.part_min, body.keep_original)
+    if not phan:
+        raise HTTPException(422, "Video chưa đủ dài để chia theo ngưỡng này.")
+    return {"phan": [{"id": p["id"], "title": p["title"], "duration": p["duration"], "size": p["size"]} for p in phan]}
 
 
 @router.post("/api/library/{item_id}/thumb/new")

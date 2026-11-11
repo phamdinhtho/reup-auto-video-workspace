@@ -590,6 +590,9 @@ class WorkflowOptions(BaseModel):
     export_srt: bool = True
     burn_subs: bool = False
     sub_credit: TenVietsub = None           # xem DubJob.sub_credit
+    split_over_min: int | None = Field(None, ge=10, le=3000)   # tự CHIA video dài hơn chừng này phút thành nhiều phần trước khi xử lý (None = không chia); xem dung_video/chia_video_dai.py
+    split_part_min: int = Field(80, ge=10, le=600)             # độ dài mong muốn mỗi phần (phút): số phần = làm tròn(thời lượng / giá trị này), ít nhất 2
+    split_keep_original: bool = True                           # giữ file video gốc sau khi chia (tắt: gỡ file gốc, giữ hồ sơ link, đỡ tốn gấp đôi dung lượng)
     srt_facebook: bool = False
     sub_style: SubStyle | None = None
     genre: str | None = Field(None, pattern=r"^[a-z_]{0,20}$")
@@ -644,6 +647,13 @@ class LibraryNewCover(BaseModel):
     """Nút "Tạo ảnh bìa mới" ở Kho: luôn nhờ Gemini làm mới ảnh bìa gốc rồi in tên lên (không có đường làm tại máy). `ai` chỉ còn để giữ chữ ký cũ, bị bỏ qua."""
     ai: bool = False
     kieu: Literal["nhan_vat"] | None = None    # None = AI làm mới ảnh bìa gốc; "nhan_vat" = ghép nhân vật cắt từ video (xem WorkflowOptions.cover_style)
+
+
+class LibraryChiaDai(BaseModel):
+    """Nút "Chia video dài thành các phần" ở Kho (dung_video/chia_video_dai.py): dài hơn `over_min` phút thì chia đều, mỗi phần khoảng `part_min` phút."""
+    over_min: int = Field(110, ge=10, le=3000)
+    part_min: int = Field(80, ge=10, le=600)
+    keep_original: bool = True
 
 
 class LibrarySrcLang(BaseModel):

@@ -40,7 +40,7 @@ from backend.services.tu_dong_hoa.lich import _next_run
 from backend.services.giong_noi.nhan_dang_giong import WHISPER_BIN, _detect_language, _stt_api_configured, _transcribe, _whisper_model_path
 from backend.services.he_thong.luu_tru import doc_json, ghi_json, tao_ma_moi
 from backend.services.phu_de.phu_de_youtube import lay_phu_de_youtube
-from backend.services.dung_video import anh_bia_moi, doan_ket, tach_nhan_vat
+from backend.services.dung_video import anh_bia_moi, chia_video_dai, doan_ket, tach_nhan_vat
 from backend.services.phu_de import che_phu_de, doc_chu, hieu_dinh, phu_de_meta
 from backend.services.ai import annamax, chatgpt_web, meta_web, chat_web
 from backend.services.ai.dich import (
@@ -203,6 +203,55 @@ def _matches(item: dict, sources: list, profiles: list | tuple = (), wf_id: str 
     return p in sources or f"{p}/{_ten_kenh(item)}" in sources or (bool(profiles) and item.get("profile_id") in profiles)
 
 
+def _bo_nhan_phan_cu(ten: str) -> str:
+    """Bỏ đuôi "(k/n)" nếu có (tên phần do chia video dài đặt, hoặc AI giữ lại khi viết lại tên) để gắn nhãn Phần chuẩn một lần."""
+    t = str(ten or "").rstrip()
+    if t.endswith(")"):
+        i = t.rfind("(")
+        if i != -1:
+            a, _, b = t[i + 1:-1].replace(" ", "").partition("/")
+            if a.isdigit() and b.isdigit():
+                return t[:i].rstrip()
+    return t
+
+
+def _nhan_phan(ten: str, item: dict) -> str:
+    """Tên thành phẩm của một PHẦN của video dài đã chia: thêm nhãn "Phần k/n" để người xem biết đây là phần mấy (`item["part_of"]`, xem chia_video_dai.py).
+    Tên đã có số phần riêng của video (series "Phần 32") thì chỉ thêm "(k/n)" cho khỏi nhầm hai số phần. Không phải một phần thì trả nguyên."""
+    p = item.get("part_of") if isinstance(item, dict) else None
+    if not isinstance(p, dict) or not p.get("so_phan"):
+        return ten
+    goc = _bo_nhan_phan_cu(ten)
+    nhan = f"{int(p['so_phan'])}/{int(p['tong'])}"
+    return f"{goc} ({nhan})" if chuoi_phan.tach_phan(goc)[1] is not None else f"{goc} - Phần {nhan}"
+
+
+def _chia_cac_video_dai(sources: list, profiles: list, wf_id: str, opts: WorkflowOptions, run: dict, chi_ma: list | None = None) -> list:
+    """Chia các video DÀI đang chờ xử lý của quy trình (`opts.split_over_min`, xem chia_video_dai.py) thành các phần; các phần là video gốc mới nên được lấy ngay sau đó,
+    và video gốc không còn là nguồn. `chi_ma`: chỉ xét các mã này (người dùng chỉ định video). Video không chia được (lỗi ffmpeg...) thì ghi chú vào lần chạy và
+    để nguyên (vẫn được xử lý nguyên video). Trả [(mã video gốc, [mã các phần])]."""
+    ra, loi = [], 0
+    for i in _eligible_items(sources, profiles, wf_id):
+        if run["cancel"]:
+            break
+        if (chi_ma is not None and i["id"] not in chi_ma) or i.get("part_of"):
+            continue
+        if chia_video_dai.so_phan(float(i.get("duration") or 0), opts.split_over_min, opts.split_part_min) < 2:
+            continue
+        run["note"] = f"Đang chia video dài: {i.get('title') or ''} (chép luồng, không mã hoá lại)..."
+        try:
+            phan = chia_video_dai.chia_muc(i["id"], opts.split_over_min, opts.split_part_min, giu_goc=opts.split_keep_original, huy=lambda: run["cancel"])
+        except Exception as e:
+            loi += 1
+            run["note"] = f"Không chia được video dài «{i.get('title') or ''}»: {_error_text(e)[:120]}. Video này được xử lý nguyên."
+            continue
+        if phan:
+            ra.append((i["id"], [p["id"] for p in phan]))
+    if ra:
+        run["note"] = f"Đã chia {len(ra)} video dài thành {sum(len(p) for _, p in ra)} phần." + (f" {loi} video không chia được." if loi else "")
+    return ra
+
+
 def _crawl_profiles(wf: dict) -> list:
     return list((wf.get("crawl") or {}).get("profiles") or [])
 
@@ -218,7 +267,7 @@ def _snapshot() -> list:
     out = []
     for i in lib.list_items():
         pub = lib.public_item(i)
-        if not pub["missing"] and not pub["product"]:          # thành phẩm của quy trình không phải nguồn xử lý
+        if not pub["missing"] and not pub["product"] and not pub["split_into"]:    # thành phẩm không phải nguồn xử lý; video gốc đã chia thì các PHẦN của nó là nguồn
             out.append((i, pub))
     out.sort(key=lambda t: t[0].get("added_at") or "")
     return out
@@ -954,6 +1003,7 @@ def _process_original(fresh: dict, opts: WorkflowOptions, name: str, st: dict, r
             buoc_dang_lam = "product"
             _mark(fresh["id"], opts, "running", ("product",))
             t_luu = time.time()
+            title = _nhan_phan(title, fresh)                    # phần của video dài: thêm nhãn "Phần k/n" (cả ảnh bìa mới dùng tên này)
             out = lib.add_product(final, title, name, fresh["id"], fresh.get("duration"), None, description=desc, hashtags=tags)
             st["product_id"] = out["id"]
             buoc_luu = ([_buoc("Ghép hình và tiếng của video gốc", "done", "Chép luồng, không mã hoá lại", giay_ghep)] if giay_ghep is not None else []) \
@@ -1221,7 +1271,7 @@ def _save_product(job: dict, item: dict, workflow: str, st: dict, opts: Workflow
         return
     try:
         meta = job.get("meta") or {}
-        title = meta.get("titleVi") or meta.get("title") or item.get("title") or "video"
+        title = _nhan_phan(meta.get("titleVi") or meta.get("title") or item.get("title") or "video", item)      # phần của video dài: thêm nhãn "Phần k/n"
         out = lib.add_product(Path(pick[0]), title, workflow, item["id"], item.get("duration"), job["id"],
                               description=meta.get("descVi") or item.get("description") or "",   # mô tả đã dịch, dùng làm mô tả khi đăng
                               hashtags=meta.get("hashtags"))                                     # AI gợi ý ở bước viết tên/mô tả, gắn vào mô tả khi đăng
@@ -1278,8 +1328,14 @@ def _run(wf: dict, run: dict) -> None:
         limit = int(wf.get("limit") or 5)
         if run.get("only_ids"):                                  # người dùng chỉ định video: chạy đúng các video đó, không làm nốt video khác, không theo `limit`
             finishing = []
-            todo = [] if run["cancel"] else _chon_theo_ma(run["only_ids"], sources, profiles, wf["id"])
+            ids = list(run["only_ids"])
+            if opts.split_over_min and not run["cancel"]:        # video dài được chỉ định thì thay bằng các phần của nó (đúng thứ tự)
+                for goc, phan in _chia_cac_video_dai(sources, profiles, wf["id"], opts, run, chi_ma=ids):
+                    ids = [x for m in ids for x in (phan if m == goc else [m])]
+            todo = [] if run["cancel"] else _chon_theo_ma(ids, sources, profiles, wf["id"])
         else:
+            if opts.split_over_min and not run["cancel"]:
+                _chia_cac_video_dai(sources, profiles, wf["id"], opts, run)
             finishing = [] if run["cancel"] else _can_lam_not(sources, profiles, opts, wf["id"])[:limit]
             todo = [] if run["cancel"] else _eligible_items(sources, profiles, wf["id"])[: max(0, limit - len(finishing))]
         run["items"] = [{"id": i["id"], "title": i.get("title") or "", "platform": i.get("platform") or "", "status": "queued",

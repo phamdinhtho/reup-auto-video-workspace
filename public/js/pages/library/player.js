@@ -38,6 +38,33 @@ async function deleteItem(i) {
   loadLibrary();
 }
 
+// Chia video dài thành các phần ~80 phút (POST /api/library/{id}/split-long): hỏi kế hoạch trước, xác nhận rồi cắt (chép luồng, vài chục giây tới vài phút tuỳ độ dài); file gốc được giữ
+async function chiaVideoDai(i) {
+  let kh;
+  try {
+    const res = await fetch(`/api/library/${encodeURIComponent(i.id)}/split-long?over_min=10&part_min=80`);
+    kh = await res.json();
+    if (!res.ok) throw new Error(typeof kh.detail === "string" ? kh.detail : "");
+  } catch (e) {
+    return toast(e.message || "Không xem được kế hoạch chia");
+  }
+  if (kh.phan < 2) return toast("Video chưa đủ dài để chia thành các phần ~80 phút");
+  const ok = await confirmDialog(`Chia "${i.title || "video"}" (${formatDuration(kh.thoi_luong)}) thành ${kh.phan} phần, mỗi phần khoảng ${Math.round(kh.moi_phan_phut)} phút?\n`
+    + "Cắt bằng chép luồng (không mã hoá lại), mỗi phần là một video gốc riêng trong Kho để xử lý và gửi Studio từng phần. File video gốc được giữ lại; video gốc không còn được quy trình lấy xử lý nguyên.",
+    { title: "Chia video dài?", ok: `Chia ${kh.phan} phần` });
+  if (!ok) return;
+  toast("Đang chia video, video dài có thể mất vài phút...");
+  try {
+    const res = await fetch(`/api/library/${encodeURIComponent(i.id)}/split-long`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ over_min: 10, part_min: 80, keep_original: true }) });
+    const d = await jsonOrEmpty(res);
+    if (!res.ok) throw new Error(typeof d.detail === "string" ? d.detail : "Không chia được");
+    toast(`✓ Đã chia thành ${d.phan.length} phần`);
+  } catch (e) {
+    toast(e.message || "Không chia được video");
+  }
+  loadLibrary();
+}
+
 // Xoá nhiều thành phẩm đã chọn (thanh chọn nhiều). Chỉ nhận thành phẩm: video gốc dùng "Loại bỏ" (giữ link để lịch không lưu lại). Xoá lần lượt từng cái; cái nào bị chặn (đang đăng) thì báo riêng.
 async function deleteProducts(ids) {
   const ds = lib.items.filter((x) => ids.includes(x.id) && isProduct(x));

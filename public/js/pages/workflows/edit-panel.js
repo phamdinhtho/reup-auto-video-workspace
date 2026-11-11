@@ -35,7 +35,7 @@ function waEditPanel(w) {
   const { srt, fb, sec: secSrt } = srtSec;
   const { hasStyle, genre, note, sec: secTr } = trans;
   const { keepOrig, orig, duck, viKeep, viDefault, sec: secOrig } = audio;
-  const { picks, limit, mode, hours, at, winOn, winFrom, winTo } = sched;
+  const { picks, limit, mode, hours, at, winOn, winFrom, winTo, chiaOn, chiaNguong, chiaPhan, chiaGiu } = sched;
 
   const hint = document.createElement("div");
   hint.className = "hint";
@@ -82,6 +82,9 @@ function waEditPanel(w) {
       render: render.input.checked,
       cut_outro: render.input.checked && cutOutro.input.checked,
       burn_subs: render.input.checked && burn.input.checked,
+      split_over_min: chiaOn.input.checked ? Math.max(10, Math.min(3000, Number(chiaNguong.value) || 110)) : null,       // tự chia video dài thành nhiều phần (null = không chia)
+      split_part_min: Math.max(10, Math.min(600, Number(chiaPhan.value) || 80)),
+      split_keep_original: chiaGiu.input.checked,
       sub_credit: render.input.checked ? (credit.value.trim() || null) : null,       // ghi công người vietsub ở đầu phụ đề tiếng Việt (server làm sạch tên)
       sub_style: {
         font: fontSel.value, size: Number(size.input.value), color: cText.value.toUpperCase(), outline_color: cOutline.value.toUpperCase(),

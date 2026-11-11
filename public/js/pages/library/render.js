@@ -235,6 +235,13 @@ function buildCard(i) {
   } else if (isProduct(i)) {
     tag = stateBadge("done", i.product ? "Thành phẩm" : "Đã chia/nối", "lib-flow");
     if (i.product) tag.querySelector("svg use").setAttribute("href", "img/icons.svg?v=4#ui-package");
+  } else if (st === "split") {   // video gốc đã chia thành các phần: nhãn bấm để chỉ hiện các phần, tooltip liệt kê trạng thái từng phần
+    tag = stateBadge("done", `Đã chia ${i.split_into.length} phần`, "lib-flow");
+    tag.style.cursor = "pointer";
+    const TEN_TT = { none: "chưa xử lý", running: "đang xử lý", paused: "tạm dừng", done: "xong", error: "lỗi" };
+    tag.title = "Bấm để chỉ hiện các phần của video này.\n" + lib.items.filter((x) => x.part_of && x.part_of.source_id === i.id).sort((a, b) => a.part_of.so_phan - b.part_of.so_phan)
+      .map((x) => `Phần ${x.part_of.so_phan}/${x.part_of.tong}: ${TEN_TT[flowState(x)] || flowState(x)}${x.missing ? " (mất file)" : ""}`).join("\n");
+    tag.addEventListener("click", (e) => { e.stopPropagation(); $("lib-q").value = i.title || ""; renderLibrary(); });
   } else {
     tag = stateBadge(st, { none: "Chưa xử lý", running: "Đang xử lý", paused: "Tạm dừng", done: "Đã xử lý", error: "Lỗi" }[st], "lib-flow");
     if (i.flow && i.flow.by) tag.title = `Quy trình: ${i.flow.by}`;
@@ -251,6 +258,15 @@ function buildCard(i) {
   }
   const pub = studioBadge(i);
   if (pub && !isCompleted(i)) info.appendChild(pub);  // đã hoàn thành thì không hiện badge Studio
+  // Video dài đã chia (backend/services/dung_video/chia_video_dai.py): PHẦN k/n hiện nhãn riêng; video gốc đã chia hiện "Đã chia N phần" (bấm để lọc ra các phần), tooltip liệt kê trạng thái từng phần
+  if (i.part_of) {
+    const pb = document.createElement("span");
+    pb.className = "flow-badge";
+    pb.dataset.state = "none";
+    pb.textContent = `Phần ${i.part_of.so_phan}/${i.part_of.tong}`;
+    pb.title = `Một phần của video dài đã chia: từ ${formatDuration(i.part_of.tu)} đến ${formatDuration(i.part_of.den)} của video gốc`;
+    info.appendChild(pb);
+  }
   if (i.edited) {   // đã xuất từ trang Chỉnh sửa: dấu + định dạng; mở lại sẽ hiện thông số lần xuất gần nhất
     const fmt = { original: "giữ khung hình", youtube: "YouTube 16:9", reels: "Reels 9:16", square: "vuông 1:1" }[i.edited.format] || i.edited.format;
     const tag2 = document.createElement("span");
@@ -363,6 +379,9 @@ function buildCard(i) {
   if (i.has_thumb) addItem("ui-wand", i.has_thumb_vi ? "Ảnh bìa Việt ✓" : "Ảnh bìa Việt", "Xem, tạo ảnh bìa mới (khung hình khác + tên) hoặc thay chữ Trung trên ảnh bìa bằng tiếng Việt", () => openThumbVi(i));   // thumbvi.js
   if (canAssignWorkflow(i)) {   // quy-trinh.js: video tải lẻ mà nguồn của quy trình không lấy được thì chuyển tay vào một quy trình
     addItem("ui-list", i.workflow_id ? "Đổi quy trình" : "Chuyển vào quy trình", "Chọn quy trình sẽ xử lý video này. Video đã có quy trình thì được cảnh báo trước khi chuyển.", () => assignWorkflow(i));
+  }
+  if (!i.missing && !isProduct(i) && !i.part_of && !i.archived && !(i.split_into && i.split_into.length) && (i.duration || 0) > 600) {   // chia tay thành các phần ~80 phút (đây cũng là việc quy trình tự làm khi bật "Tự chia video dài")
+    addItem("ui-scissors", "Chia thành các phần (~80 phút)", "Cắt video dài thành nhiều phần bằng chép luồng (không mã hoá lại, nhanh); mỗi phần là một video gốc riêng trong Kho để xử lý và gửi Studio từng phần", () => chiaVideoDai(i));
   }
   if (canExclude(i)) {
     addItem("ui-archive", "Loại bỏ", "Không xử lý video này: xoá file nặng, giữ link để lịch và quét kênh không lưu lại. Khôi phục được ở tab Loại bỏ.", () => excludeItems([i.id]), true);

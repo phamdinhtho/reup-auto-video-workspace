@@ -192,9 +192,42 @@ function waEditSchedule(ctx) {
   winHint.textContent = "Chỉ áp cho lần tự chạy theo lịch (kể cả \"Sau khi lấy video\"): đến hạn ngoài khung giờ thì chờ khung mở. Hết khung giờ giữa chừng thì không nhận video mới (video đang dở vẫn chạy xong), phần còn lại chờ lần tới. Bấm \"Chạy ngay\" thì chạy bất kể giờ.";
   winRow.append(document.createTextNode("Từ"), winFrom, document.createTextNode("đến"), winTo);
   const winGate = waGate(winOn, winRow, winHint);
+  // Tự chia video dài (split_over_min, split_part_min, split_keep_original; backend/services/dung_video/chia_video_dai.py): video dài hơn ngưỡng được cắt đều thành các phần,
+  // mỗi phần là một video gốc riêng nên dịch, dựng phụ đề và gửi Studio từng phần cho nhẹ
+  const wo = w.options || {};
+  const chiaOn = waToggle("Tự chia video dài thành nhiều phần trước khi xử lý (xử lý và gửi Studio từng phần)", !!wo.split_over_min);
+  const soPhut = (v, mac, lo, hi) => {
+    const i = document.createElement("input");
+    i.className = "text-input";
+    i.type = "number";
+    i.min = String(lo);
+    i.max = String(hi);
+    i.step = "5";
+    i.value = String(v || mac);
+    i.autocomplete = "off";
+    return i;
+  };
+  const chiaNguong = soPhut(wo.split_over_min, 110, 10, 3000);
+  chiaNguong.setAttribute("aria-label", "Chia khi dài hơn (phút)");
+  const chiaPhan = soPhut(wo.split_part_min, 80, 10, 600);
+  chiaPhan.setAttribute("aria-label", "Độ dài mỗi phần (phút)");
+  const chiaGiu = waToggle("Giữ file video gốc sau khi chia (tắt thì gỡ file gốc, giữ link, đỡ tốn gấp đôi dung lượng)", wo.split_keep_original !== false);
+  const chiaHint = document.createElement("div");
+  chiaHint.className = "hint";
+  // Cùng công thức với chia_video_dai.so_phan: dài hơn ngưỡng thì chia đều thành làm tròn(thời lượng / độ dài mỗi phần) phần, ít nhất 2
+  const soPhan = (phut) => (phut <= Number(chiaNguong.value) ? 1 : Math.max(2, Math.min(30, Math.floor(phut / Math.max(Number(chiaPhan.value) || 80, 1) + 0.5))));
+  const syncChia = () => {
+    const vd = [[120, "2 giờ"], [310, "5 giờ 10 phút"], [600, "10 giờ"]].map(([p, t]) => `${t} → ${soPhan(p) > 1 ? `${soPhan(p)} phần (mỗi phần ~${Math.round(p / soPhan(p))} phút)` : "không chia"}`).join(" · ");
+    chiaHint.textContent = `Ví dụ: ${vd}. Cắt đều bằng chép luồng (không mã hoá lại, nhanh), dời tới khung hình khoá gần nhất nên mỗi phần bắt đầu sạch hình. Mỗi phần là một video gốc riêng trong Kho (tên "<tên> (k/n)"), được xử lý và gửi Studio riêng, thành phẩm có nhãn «Phần k/n».`;
+  };
+  syncChia();
+  const chiaGate = waGate(chiaOn, waField("Chia khi dài hơn (phút)", chiaNguong, true), waField("Mỗi phần khoảng (phút)", chiaPhan, true), chiaGiu.el, chiaHint);
+  for (const el of [chiaNguong, chiaPhan]) el.addEventListener("input", syncChia);
   const secSrc = add(waSection("Nguồn video và lịch", false, () =>
-    `${picks.size ? `${picks.size} nguồn` : "Cả Kho"} · ${limit.value} video/lần · ${WA_MODES[mode.value]}${winOn.input.checked ? ` · ${winFrom.value}–${winTo.value}` : ""}`));
-  secSrc.body.append(waField("Nguồn video trong Kho (không chọn gì = cả Kho)", srcBox), waField("Số video và lịch chạy", row), winOn.el, winGate);
-  return { picks, limit, mode, hours, at, winOn, winFrom, winTo, sec: secSrc };
+    `${picks.size ? `${picks.size} nguồn` : "Cả Kho"} · ${limit.value} video/lần · ${WA_MODES[mode.value]}${winOn.input.checked ? ` · ${winFrom.value}–${winTo.value}` : ""}${chiaOn.input.checked ? ` · chia video > ${chiaNguong.value} phút` : ""}`));
+  for (const el of [chiaNguong, chiaPhan]) el.addEventListener("input", () => secSrc.refresh());
+  chiaOn.input.addEventListener("change", () => secSrc.refresh());
+  secSrc.body.append(waField("Nguồn video trong Kho (không chọn gì = cả Kho)", srcBox), waField("Số video và lịch chạy", row), winOn.el, winGate, chiaOn.el, chiaGate);
+  return { picks, limit, mode, hours, at, winOn, winFrom, winTo, chiaOn, chiaNguong, chiaPhan, chiaGiu, sec: secSrc };
 }
 
