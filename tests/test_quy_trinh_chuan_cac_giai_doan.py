@@ -187,6 +187,54 @@ class DescribeTest(LibraryCase):
             quy_trinh_chuan.invalidate("a1", "khong-co")
 
 
+class BuocConTest(LibraryCase):
+    """Chi tiết từng bước con của một công đoạn (trang Kết quả video): lưu cùng bản ghi công đoạn nên bền, không làm đổi trạng thái."""
+
+    def test_steps_are_saved_with_the_record_and_returned_by_describe(self):
+        o = _opts()
+        sigs = quy_trinh_chuan.signatures(self.item(), o)
+        ghi = {k: quy_trinh_chuan.make_record("success", sigs[k]) for k in sigs if k != "download"}      # đủ các bước đứng trước, nếu không `voice` bị STALE
+        ghi["voice"] = quy_trinh_chuan.make_record("success", sigs["voice"], steps=[
+            {"key": "lang:vi", "name": "Dịch và đọc: Tiếng Việt", "status": "done", "seconds": 12.34, "detail": "120 dòng", "percent": 100, "started": 5}])
+        quy_trinh_chuan.record("a1", ghi)
+        ds = {d["key"]: d for d in quy_trinh_chuan.describe(self.item(), o)}
+        self.assertEqual(ds["voice"]["steps"], [{"name": "Dịch và đọc: Tiếng Việt", "status": "done", "seconds": 12.3, "detail": "120 dòng"}])
+        self.assertEqual(ds["transcript"]["steps"], [])           # không truyền thì rỗng, bản ghi cũ không có khoá `steps` vẫn đọc được
+        self.assertNotIn("steps", lib.get_item("a1")["stages"]["transcript"])
+        self.assertEqual(self.state(o)["voice"], "done")          # bước con chỉ để xem: không đổi trạng thái hay chữ ký
+
+    def test_malformed_and_excess_steps_are_dropped_not_raised(self):
+        gon = quy_trinh_chuan.gon_buoc([{"name": "A", "status": "lạ"}, "x", None, {"detail": "không tên"}, {"name": "B", "detail": "d" * 500, "seconds": True}]
+                                       + [{"name": f"N{i}"} for i in range(30)])
+        self.assertEqual(len(gon), quy_trinh_chuan.BUOC_CON_TOI_DA)
+        self.assertEqual(gon[0], {"name": "A", "status": "done"})   # trạng thái lạ về "done"
+        self.assertEqual(len(gon[1]["detail"]), 200)
+        self.assertNotIn("seconds", gon[1])                         # bool không phải số giây
+
+    def test_rerun_from_a_stage_drops_its_steps(self):
+        o = _opts()
+        sigs = quy_trinh_chuan.signatures(self.item(), o)
+        quy_trinh_chuan.record("a1", {k: quy_trinh_chuan.make_record("success", sigs[k], steps=[{"name": "bước", "status": "done"}]) for k in sigs if k != "download"})
+        quy_trinh_chuan.invalidate("a1", "voice")
+        ds = {d["key"]: d for d in quy_trinh_chuan.describe(self.item(), o)}
+        self.assertEqual(ds["voice"]["steps"], [])
+        self.assertEqual(len(ds["translate"]["steps"]), 1)          # bước đứng trước giữ nguyên
+
+    def test_mark_stores_steps_per_stage_and_job_steps_are_split_by_stage(self):
+        from backend.mo_hinh import WorkflowOptions
+        from backend.services.tu_dong_hoa import quy_trinh
+        chia = quy_trinh._buoc_theo_cong_doan([{"key": "lang:vi", "name": "Dịch và đọc", "status": "done"}, {"key": "scan-texts", "name": "Dò chữ", "status": "done"},
+                                               {"key": "edit", "name": "Chỉnh sửa", "status": "done"}, {"key": "render", "name": "Dựng", "status": "done"},
+                                               {"key": "lạ", "name": "bỏ"}])
+        self.assertEqual({k: [b["name"] for b in v] for k, v in chia.items()},
+                         {"voice": ["Dịch và đọc"], "edit": ["Dò chữ", "Chỉnh sửa"], "render": ["Dựng"]})
+        quy_trinh._mark("a1", WorkflowOptions(langs=["vi"]), "success", ("voice", "render"), steps_by=chia)
+        st = lib.get_item("a1")["stages"]
+        self.assertEqual(st["voice"]["steps"][0]["name"], "Dịch và đọc")
+        self.assertEqual(st["render"]["steps"][0]["name"], "Dựng")
+        self.assertNotIn("edit", st)                                # chỉ ghi công đoạn nằm trong `keys`
+
+
 class InvalidateTest(LibraryCase):
     def test_drops_stage_and_descendants_and_their_saved_results(self):
         o = _opts()

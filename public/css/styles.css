@@ -11542,6 +11542,8 @@ body[data-tier="xu_ly"] .page-head { display: none; }
 .kq-step-main small { color: var(--muted); font-size: 12px; }
 .kq-err { color: var(--error-text); font-size: 12.5px; overflow-wrap: anywhere; }
 .kq-acts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+/* Chi tiết bước con của một bước (kqBuocCon): nằm dưới cả hàng, thẳng cột với tên bước */
+.kq-step > .wfa-bsteps-wrap { grid-column: 2 / -1; margin-top: 0; }
 .kq-sp { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; }
 .kq-sp-h { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .kq-sp-h b { font-weight: 600; font-size: 14px; overflow-wrap: anywhere; }

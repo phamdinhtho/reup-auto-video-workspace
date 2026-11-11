@@ -86,7 +86,28 @@ function kqBuoc(d, b, idx) {
   }
   return kqEl("li", "kq-step", kqEl("span", "kq-n", String(idx)), kqEl("div", "kq-step-main", kqEl("b", null, b.label),
     kqEl("small", null, b.at ? `${kqGio(b.at)}${b.manual ? " · làm tay" : ""}` : ""), b.error ? kqEl("div", "kq-err", b.error) : null),
-    stateBadge(st, chu), acts);
+    stateBadge(st, chu), acts, kqBuocCon(b));
+}
+
+// Chi tiết từng bước con của một bước (server lưu cùng bản ghi bước nên còn sau khi tác vụ lồng tiếng hết hạn): gập vào `<details>`, tự mở khi có
+// bước lỗi để thấy ngay chỗ hỏng. Dùng lại lớp `.wfa-bsteps` của trang Quy trình (CSS toàn cục). Chữ từ server chỉ gán bằng textContent.
+const KQ_BUOC_CON = { pending: "Chờ", running: "Đang chạy", done: "Xong", error: "Lỗi", skip: "Bỏ qua" };
+
+function kqBuocCon(b) {
+  const ds = Array.isArray(b.steps) ? b.steps : [];
+  if (!ds.length) return null;
+  const ul = kqEl("ul", "wfa-bsteps");
+  for (const s of ds) {
+    const li = kqEl("li");
+    li.dataset.state = s.status;
+    const giay = typeof s.seconds === "number" ? ` · ${s.seconds}s` : "";
+    li.append(kqEl("span", "bs-name", s.name), kqEl("span", "bs-meta", `${KQ_BUOC_CON[s.status] || s.status}${giay}`));
+    if (s.detail) li.append(kqEl("div", "bs-detail hint", s.detail));
+    ul.append(li);
+  }
+  const det = kqEl("details", "wfa-bsteps-wrap", kqEl("summary", null, `Chi tiết ${ds.length} bước`), ul);
+  det.open = ds.some((s) => s.status === "error");
+  return det;
 }
 
 async function kqLamLai(d, b) {

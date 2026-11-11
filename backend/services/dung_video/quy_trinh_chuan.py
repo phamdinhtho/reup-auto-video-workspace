@@ -166,8 +166,38 @@ def now_iso() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime())
 
 
-def make_record(status: str, sig: str | None = None, error: str | None = None, job_id: str | None = None) -> dict:
-    return {"status": status, "sig": sig, "at": now_iso(), "error": (error or "")[:300] or None, "job_id": job_id}
+BUOC_CON_TOI_DA = 12                                          # số bước con giữ lại cho mỗi công đoạn (đủ cho dò chữ + che + dựng; chỉ mục Kho không phình)
+_TRANG_THAI_BUOC_CON = ("pending", "running", "done", "error", "skip")
+
+
+def gon_buoc(steps) -> list:
+    """Bước con của một công đoạn, gọn để lưu bền trong chỉ mục: [{name, status, seconds, detail}]. Nhận dạng dict của `long_tieng._ghi_buoc`
+    (`name`, `status`, `seconds`, `detail`, kèm `key`/`percent`/`started` mà ở đây bỏ đi) hoặc dict tự dựng. Chỉ là thông tin hiển thị: phần tử
+    sai dạng bị bỏ qua, không bao giờ ném lỗi."""
+    out: list = []
+    for b in list(steps or []):
+        if not isinstance(b, dict) or len(out) >= BUOC_CON_TOI_DA:
+            continue
+        ten = str(b.get("name") or b.get("key") or "").strip()[:120]
+        if not ten:
+            continue
+        r = {"name": ten, "status": b.get("status") if b.get("status") in _TRANG_THAI_BUOC_CON else "done"}
+        giay = b.get("seconds")
+        if isinstance(giay, (int, float)) and not isinstance(giay, bool):
+            r["seconds"] = round(float(giay), 1)
+        chi_tiet = str(b.get("detail") or "").strip()[:200]
+        if chi_tiet:
+            r["detail"] = chi_tiet
+        out.append(r)
+    return out
+
+
+def make_record(status: str, sig: str | None = None, error: str | None = None, job_id: str | None = None, steps=None) -> dict:
+    rec = {"status": status, "sig": sig, "at": now_iso(), "error": (error or "")[:300] or None, "job_id": job_id}
+    buoc = gon_buoc(steps)
+    if buoc:                                                   # chi tiết từng bước con, lưu cùng bản ghi nên còn sau khi tác vụ lồng tiếng hết hạn (7 ngày)
+        rec["steps"] = buoc
+    return rec
 
 
 def record(item_id: str, entries: dict) -> bool:
@@ -221,7 +251,8 @@ def describe(item: dict, options: dict | None = None) -> list:
             st = PENDING
         state[s.key] = st
         out.append({"key": s.key, "label": rec.get("label") if manual and rec.get("label") else s.label, "state": st, "needs": list(s.needs),
-                    "at": rec.get("at"), "error": rec.get("error"), "job_id": rec.get("job_id"), "manual": manual})
+                    "at": rec.get("at"), "error": rec.get("error"), "job_id": rec.get("job_id"), "manual": manual,
+                    "steps": gon_buoc(rec.get("steps"))})
     return out
 
 

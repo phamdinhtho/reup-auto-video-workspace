@@ -849,9 +849,12 @@ def _make_new_cover(product_id: str, source_id: str, title: str, opts: WorkflowO
     Lỗi chỉ ghi chú: thành phẩm vẫn được đăng với ảnh bìa mặc định của nền tảng."""
     if not opts.new_cover:
         return
+    t_goc = time.time()
     goc, ly_do = lay_anh_bia_goc_cua_muc(product_id, source_id)
+    buoc_goc = _buoc("Lấy ảnh bìa gốc của video gốc", "done" if goc else "skip", "" if goc else f"Không dùng được: {ly_do}", time.time() - t_goc)
     st.update(cover_goc="done" if goc else "skip", cover_goc_note=ly_do)
     st.update(cover="running", stage="Đang tạo ảnh bìa mới bằng AI (khoảng 1 phút)...")
+    t_ai = time.time()
     try:
         # chỉ đưa tiêu đề lên ảnh khi nó thật sự là tên MỚI (`st["meta"] == "done"`); chưa viết lại thì title còn là tên gốc, không được in lên ảnh mới
         info = tao_anh_bia_moi(product_id, tieu_de=title if st.get("meta") == "done" else None, nguon_id=source_id, anh_goc=(goc, ly_do))
@@ -862,10 +865,13 @@ def _make_new_cover(product_id: str, source_id: str, title: str, opts: WorkflowO
         st.update(cover="done", cover_info=mo_ta)
         if info.get("ghi_chu"):
             st["cover_note"] = info["ghi_chu"]
-        _mark(source_id, opts, "success", ("newcover",))
+        chi_tiet = mo_ta + (f" · {info['ghi_chu']}" if info.get("ghi_chu") else "")
+        _mark(source_id, opts, "success", ("newcover",),
+              steps_by={"newcover": [buoc_goc, _buoc("Tạo ảnh bìa mới bằng AI", "done", chi_tiet, time.time() - t_ai)]})
     except Exception as e:
         st.update(cover="error", cover_error=_error_text(e)[:200] or "Không tạo được ảnh bìa mới")
-        _mark(source_id, opts, "failed", ("newcover",), error=st["cover_error"])
+        _mark(source_id, opts, "failed", ("newcover",), error=st["cover_error"],
+              steps_by={"newcover": [buoc_goc, _buoc("Tạo ảnh bìa mới bằng AI", "error", st["cover_error"], time.time() - t_ai)]})
 
 
 def _process_original(fresh: dict, opts: WorkflowOptions, name: str, st: dict, run: dict) -> None:
@@ -880,11 +886,13 @@ def _process_original(fresh: dict, opts: WorkflowOptions, name: str, st: dict, r
         buoc_dang_lam = "meta"                                   # công đoạn đang làm: lỗi bất ngờ thì ghi vào đúng công đoạn này
         if opts.rewrite_meta and opts.save_product:
             _mark(fresh["id"], opts, "running", ("meta",))
+            t_meta = time.time()
             title, desc, tags = _rewrite_meta(fresh, opts, st)
+            buoc_meta = {"meta": [_buoc_meta(st, time.time() - t_meta)]}
             if st.get("meta") == "error":                        # giữ tên gốc: công đoạn lỗi để người dùng biết và chạy lại (cổng Studio chặn)
-                _mark(fresh["id"], opts, "failed", ("meta",), error=st.get("meta_error"))
+                _mark(fresh["id"], opts, "failed", ("meta",), error=st.get("meta_error"), steps_by=buoc_meta)
             else:
-                _mark(fresh["id"], opts, "success", ("meta",))
+                _mark(fresh["id"], opts, "success", ("meta",), steps_by=buoc_meta)
             st["stage"] = "Đang lưu video gốc làm thành phẩm..."
         elif opts.rewrite_meta:
             title, desc, tags = _rewrite_meta(fresh, opts, st)
@@ -895,14 +903,17 @@ def _process_original(fresh: dict, opts: WorkflowOptions, name: str, st: dict, r
             work = THU_MUC_BIEN_TAP / "tmp" / tao_ma_moi()
             work.mkdir(parents=True, exist_ok=True)
             _yeu_cau_bien_tap()
+        giay_ghep = None
         if fresh.get("audio_rel"):
             apath, _ = lib.source_path(fresh["id"], "audio")
             merged = work / "merged.mp4"
+            t_ghep = time.time()
             r = subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", path, "-i", apath, "-map", "0:v:0",
                                 "-map", "1:a:0", "-map_metadata", "-1", "-map_chapters", "-1", "-c", "copy", "-movflags", "+faststart",
                                 str(merged)], capture_output=True, text=True, encoding="utf-8", errors="replace")
             if r.returncode != 0 or not merged.is_file():
                 raise RuntimeError("Không ghép được hình và tiếng của video gốc: " + (r.stderr or "")[-160:])
+            giay_ghep = time.time() - t_ghep
             final = merged
         if auto_edit:
             st["stage"] = "Đang chỉnh sửa tự động..."
@@ -912,17 +923,21 @@ def _process_original(fresh: dict, opts: WorkflowOptions, name: str, st: dict, r
             canh_bao_sua = fake.get("edit_warnings") or []
             if note or canh_bao_sua:
                 st["note"] = " ".join([n for n in (note, *canh_bao_sua) if n])
+            buoc_sua = {"edit": fake.get("steps")}               # dò chữ, che theo vật thể, ffmpeg: do `_auto_edit` ghi vào `fake["steps"]`
             if files.get("video-edited"):
                 final = Path(files["video-edited"][0])
-                _mark(fresh["id"], opts, "success", ("edit",))
+                _mark(fresh["id"], opts, "success", ("edit",), steps_by=buoc_sua)
             else:
-                _mark(fresh["id"], opts, "failed", ("edit",), error=note)
+                _mark(fresh["id"], opts, "failed", ("edit",), error=note, steps_by=buoc_sua)
         if opts.save_product:
             buoc_dang_lam = "product"
             _mark(fresh["id"], opts, "running", ("product",))
+            t_luu = time.time()
             out = lib.add_product(final, title, name, fresh["id"], fresh.get("duration"), None, description=desc, hashtags=tags)
             st["product_id"] = out["id"]
-            _mark(fresh["id"], opts, "success", ("product",))
+            buoc_luu = ([_buoc("Ghép hình và tiếng của video gốc", "done", "Chép luồng, không mã hoá lại", giay_ghep)] if giay_ghep is not None else []) \
+                + [_buoc("Lưu thành phẩm vào Kho", "done", f"Đã lưu «{title}»"[:200], time.time() - t_luu)]
+            _mark(fresh["id"], opts, "success", ("product",), steps_by={"product": buoc_luu})
             buoc_dang_lam = "newcover"
             _make_new_cover(out["id"], fresh["id"], title, opts, st)
             buoc_dang_lam = "cover"
@@ -940,17 +955,52 @@ def _process_original(fresh: dict, opts: WorkflowOptions, name: str, st: dict, r
             shutil.rmtree(work, ignore_errors=True)
 
 
-def _mark(item_id: str, opts: WorkflowOptions, status: str, keys, error: str | None = None, job_id: str | None = None) -> None:
+def _mark(item_id: str, opts: WorkflowOptions, status: str, keys, error: str | None = None, job_id: str | None = None,
+          steps_by: dict | None = None) -> None:
     """Ghi trạng thái các công đoạn của quy trình chuẩn (services/dung_video/quy_trinh_chuan.py) cho một mục Kho. Chỉ ghi công đoạn đang áp
-    dụng với cấu hình này. Chỉ là sổ ghi nhận cho giao diện: lỗi ở đây không bao giờ làm hỏng việc xử lý video."""
+    dụng với cấu hình này. `steps_by` = {mã công đoạn: danh sách bước con}: chi tiết từng bước con được lưu CÙNG bản ghi (xem `make_record`) để trang
+    Kết quả video xem lại được sau này. Chỉ là sổ ghi nhận cho giao diện: lỗi ở đây không bao giờ làm hỏng việc xử lý video."""
     try:
         item = lib.get_item(item_id)
         if not item:
             return
         sigs = quy_trinh_chuan.signatures(item, signature_options(item, opts))
-        quy_trinh_chuan.record(item_id, {k: quy_trinh_chuan.make_record(status, sigs[k], error, job_id) for k in keys if k in sigs})
+        quy_trinh_chuan.record(item_id, {k: quy_trinh_chuan.make_record(status, sigs[k], error, job_id, (steps_by or {}).get(k)) for k in keys if k in sigs})
     except Exception:
         pass
+
+
+def _buoc(ten: str, trang_thai: str = "done", chi_tiet: str = "", giay: float | None = None) -> dict:
+    """Một bước con tự dựng (cùng dạng với `long_tieng._ghi_buoc`) cho các công đoạn không chạy qua tác vụ lồng tiếng (chế độ giữ video gốc)."""
+    return {"name": ten, "status": trang_thai, "detail": chi_tiet, "seconds": None if giay is None else round(giay, 1)}
+
+
+def _buoc_meta(st: dict, giay: float) -> dict:
+    """Bước con của công đoạn `meta` dựng từ kết quả `_rewrite_meta` đã ghi vào `st` (done | same | error)."""
+    tt = st.get("meta")
+    if tt == "error":
+        return _buoc("Viết lại tên và mô tả", "error", st.get("meta_error") or "Không viết lại được, giữ tên và mô tả gốc", giay)
+    if tt == "same":
+        return _buoc("Viết lại tên và mô tả", "done", "Không đổi (văn bản đã là tiếng Việt hoặc chưa bật AI dịch)", giay)
+    return _buoc("Viết lại tên và mô tả", "done", f"Tên mới: {st.get('meta_title') or ''}", giay)
+
+
+def _buoc_theo_cong_doan(steps) -> dict:
+    """Chia `job["steps"]` của tác vụ lồng tiếng về từng công đoạn của quy trình chuẩn: `lang:*` (dịch và đọc từng ngôn ngữ) → voice; dò chữ (`scan-*`),
+    che theo vật thể (`track`) và `edit` → edit; `transcript`, `render`, `qc` về đúng công đoạn cùng tên. Bước lạ thì bỏ."""
+    out: dict = {}
+    for b in list(steps or []):
+        k = str((b or {}).get("key") or "")
+        if k.startswith("lang:"):
+            dich = "voice"
+        elif k.startswith("scan-") or k in ("track", "edit"):
+            dich = "edit"
+        elif k in ("transcript", "render", "qc"):
+            dich = k
+        else:
+            continue
+        out.setdefault(dich, []).append(b)
+    return out
 
 
 # Công đoạn của tác vụ lồng tiếng đứng sau từng "phase" mà dub._run_dub_job đang chạy (job["phase"])
@@ -960,22 +1010,24 @@ _AFTER_TRANSLATE = ("render", "edit", "qc")
 def _mark_job_result(item_id: str, opts: WorkflowOptions, job: dict) -> None:
     """Ghi các công đoạn mà tác vụ lồng tiếng đã làm xong hay làm hỏng."""
     jid = job.get("id")
+    buoc = _buoc_theo_cong_doan(job.get("steps"))                # chi tiết từng bước con, lưu cùng bản ghi công đoạn (bền hơn tác vụ: tác vụ hết hạn sau 7 ngày)
     if job["status"] == "done":
         # Thời gian thật của tác vụ (dịch + đọc + dựng) để lần sau ước tính đúng
         uoc_tinh.ghi_lan_chay("job", (lib.get_item(item_id) or {}).get("duration"), time.time() - (job.get("created") or time.time()),
                       len(opts.langs or []) or 1)
-        _mark(item_id, opts, "success", ("translate", "voice", "render", "qc"), job_id=jid)
+        _mark(item_id, opts, "success", ("transcript", "translate", "voice", "render", "qc") if buoc.get("transcript") else ("translate", "voice", "render", "qc"),
+              job_id=jid, steps_by=buoc)
         edit_error = (job.get("result") or {}).get("edit_error")
         if edit_error:                                           # chỉnh sửa tự động lỗi: thành phẩm giữ bản chưa chỉnh sửa
-            _mark(item_id, opts, "failed", ("edit",), error=edit_error, job_id=jid)
+            _mark(item_id, opts, "failed", ("edit",), error=edit_error, job_id=jid, steps_by=buoc)
         else:
-            _mark(item_id, opts, "success", ("edit",), job_id=jid)
+            _mark(item_id, opts, "success", ("edit",), job_id=jid, steps_by=buoc)
     elif job["status"] == "error" and job.get("error") != "Đã huỷ":
         phase = job.get("phase")
         if phase in quy_trinh_chuan.BY_KEY:
             if phase in _AFTER_TRANSLATE:                        # đã qua bước dịch (bản dịch đã lưu cạnh video)
                 _mark(item_id, opts, "success", ("translate",), job_id=jid)
-            _mark(item_id, opts, "failed", (phase,), error=job.get("error"), job_id=jid)
+            _mark(item_id, opts, "failed", (phase,), error=job.get("error"), job_id=jid, steps_by=buoc)
 
 
 def _process_item(item: dict, opts: WorkflowOptions, name: str, st: dict, run: dict) -> None:
