@@ -2,7 +2,7 @@
 
 import array
 import asyncio
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor, as_completed, wait as cho_xong
 import hashlib
 import json
 import os
@@ -655,10 +655,14 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
         if not cues:
             job["phase"] = "transcript"
             audio_src = (a or v)[0]
+            _ghi_buoc(job, "transcript", "Nhận dạng lời gốc", status="running")
             src_lang, cues = _transcribe(job, str(audio_src), 0, 25)   # tự nhận ngôn ngữ: src_lang của yêu cầu có thể chỉ là ước đoán
+            _ghi_buoc(job, "transcript", status="done", detail=f"{len(cues)} dòng, ngôn ngữ {src_lang or 'không rõ'}")
             item_id = _library_item_of(req)
             if item_id:                             # lưu cạnh video: chạy lại hay dựng lại không phải nhận dạng lại
                 kho.save_cues(item_id, src_lang, cues)
+        if req.cues:
+            _ghi_buoc(job, "transcript", "Lời gốc", status="done", detail=f"Dùng lời gốc có sẵn ({len(req.cues)} dòng)")
         if len(cues) > DUB_MAX_CUES:
             raise RuntimeError(
                 f"Lời thoại có {len(cues)} dòng, vượt giới hạn {DUB_MAX_CUES} dòng của một lần lồng tiếng. "
@@ -697,8 +701,20 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
         translators: dict = {}                      # {mã ngôn ngữ: {name, by, fallback}}: trình dịch THẬT SỰ đã dùng, để giao diện hiện
         progress ={l: (1.0 if l in results else 0.0) for l in langs}          # 0..1 cho từng ngôn ngữ
         stages: dict = {}
+        for l in langs:                              # kế hoạch hiện sẵn ở trang Quy trình: mỗi ngôn ngữ một bước, chạy song song với nhau
+            _ghi_buoc(job, f"lang:{l}", f"Dịch và đọc: {DUB_LANGS[l][3]}", status="done" if l in results else "pending")
+        # Dò chữ cần che / chữ ở góc (OCR) chỉ cần HÌNH của video gốc, không cần bản dịch hay giọng đọc: chạy ngay bây giờ, song song với dịch + đọc
+        # (lúc đó CPU thường rảnh vì chủ yếu chờ mạng) thay vì đợi dựng xong video rồi mới dò. Không dùng được (nguồn là link, không có OCR) thì
+        # `_auto_edit` tự dò như trước trên video đã dựng.
+        quet_truoc = None
+        if req.render and req.auto_edit and v is not None and (langs or src_export):
+            try:
+                quet_truoc = _bat_dau_quet_truoc(job, req.auto_edit, v, total)
+            except Exception:
+                quet_truoc = None
 
         def step(lang: str, text: str | None, frac: float) -> None:
+            _ghi_buoc(job, f"lang:{lang}", status="done" if frac >= 1.0 else "running", percent=round(frac * 100), detail=text or "")
             with lock:
                 progress[lang] = frac
                 if text:
@@ -967,6 +983,7 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
             _kiem_tra_huy(job)
             job["phase"] = "render"
             job["stage"] = "Đang xuất video (lồng tiếng + phụ đề)..." if req.render else "Đang ghép các bản tiếng vào video..."
+            _ghi_buoc(job, "render", "Dựng video (lồng tiếng + phụ đề)" if req.render else "Ghép các bản tiếng vào video", status="running")
             # Đã dựng đúng thứ này ở lần trước (cùng video, tiếng, phụ đề, vùng che): lấy bản đã lưu, khỏi vẽ phụ đề và mã hoá lại
             rkey = _render_key(req, v, a, src_lang, done_tracks, job_dir) if lib_item else None
             cached_video = kho.get_render(lib_item, "dub", rkey) if rkey else None
@@ -1071,16 +1088,20 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                 if rkey:
                     kho.save_render(lib_item, "dub", rkey, job_dir / "dub.mp4")
             files["video"] = (job_dir / "dub.mp4", f"{base}.long_tieng.mp4")
+            _ghi_buoc(job, "render", status="done", detail="Dùng bản đã dựng trước đó" if cached_video is not None else "")
             if req.render and req.auto_edit:
                 job["phase"] = "edit"
                 ekey = _edit_key(rkey, req.auto_edit) if rkey else None
                 edit_cached = kho.get_render(lib_item, "edit", ekey) if ekey else None
                 if edit_cached is not None:
                     job["stage"] = "Dùng bản chỉnh sửa đã lưu..."
+                    _ghi_buoc(job, "edit", "Chỉnh sửa tự động", status="done", detail="Dùng bản chỉnh sửa đã lưu")
+                    if quet_truoc:
+                        quet_truoc["huy"] = True
                     _lien_ket_tep(edit_cached, job_dir / "out.mp4")
                     files["video-edited"] = (job_dir / "out.mp4", f"{base}.chinh_sua.mp4")
                 else:
-                    note = _auto_edit(job, job_dir, req.auto_edit, job_dir / "dub.mp4", base, files)
+                    note = _auto_edit(job, job_dir, req.auto_edit, job_dir / "dub.mp4", base, files, quet_truoc)
                     warnings.extend(job.pop("edit_warnings", []))
                     if note:
                         job["edit_error"] = note
@@ -1089,12 +1110,14 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
             # Kiểm tra thành phẩm trước khi báo xong: video câm, cụt hay lệch thời lượng thì lỗi, không đưa sang Studio
             job["phase"] = "qc"
             job["stage"] = "Đang kiểm tra thành phẩm..."
+            _ghi_buoc(job, "qc", "Kiểm tra thành phẩm", status="running")
             final = files.get("video-edited") or files["video"]
             expect = total
             if "video-edited" in files and req.auto_edit and total:
                 expect = max(0.0, total - float(req.auto_edit.trim_start or 0) - float(req.auto_edit.trim_end or 0))
             qc_errors, qc_warns, qc = _qc_video(Path(final[0]), expect, strict_audio=bool(done_tracks))
             warnings.extend(qc_warns)
+            _ghi_buoc(job, "qc", status="error" if qc_errors else "done", detail="; ".join(qc_errors or qc_warns)[:200])
             if qc_errors:
                 raise RuntimeError("Thành phẩm không đạt kiểm tra: " + "; ".join(qc_errors))
         job["files"] = files
@@ -1109,8 +1132,10 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
         _luu_tac_vu(job)
     except Exception as e:
         if job.get("pause") and (job.get("resume") or {}).get("cues"):
+            _dong_buoc_dang_chay(job, "skip", "Đã tạm dừng")
             job.update(status="paused", error=None, stage="Đã tạm dừng, có thể chạy tiếp")
         else:
+            _dong_buoc_dang_chay(job, "error", str(e)[:160] or "Lỗi không rõ")
             job.update(status="error", error=str(e)[:300] or "Lỗi không rõ")
         _luu_tac_vu(job)
     finally:
@@ -1138,7 +1163,106 @@ def _saved_logo_upload(ma_thu_vien: str | None = None) -> str | None:
     return uid
 
 
-def _auto_edit(job: dict, job_dir: Path, cfg, video: Path, base: str, files: dict) -> str | None:
+# ---------------------------------------------------------------- các bước của tác vụ (hiện chi tiết ở trang Quy trình)
+_khoa_buoc = threading.Lock()
+
+
+def _ghi_buoc(job: dict, khoa: str, ten: str | None = None, **gia_tri) -> None:
+    """Ghi/cập nhật MỘT bước của tác vụ vào `job["steps"]` (danh sách theo thứ tự xuất hiện; trang Quy trình vẽ nó): trạng thái pending | running | done |
+    error | skip, `percent`, `detail` (một dòng chữ), `started` (epoch) và `seconds` (chốt khi bước kết thúc, để thấy bước nào tốn thời gian).
+    Nhiều luồng ghi cùng lúc (các ngôn ngữ, bước dò chữ) nên có khoá; chỉ là thông tin hiển thị, không bao giờ làm hỏng tác vụ."""
+    try:
+        with _khoa_buoc:
+            ds = job.setdefault("steps", [])
+            b = next((x for x in ds if x["key"] == khoa), None)
+            if b is None:
+                b = {"key": khoa, "name": ten or khoa, "status": "pending", "percent": None, "detail": "", "started": None, "seconds": None}
+                ds.append(b)
+            if ten:
+                b["name"] = ten
+            tt = gia_tri.get("status")
+            bay_gio = time.time()
+            if tt == "running" and not b["started"]:
+                b["started"] = bay_gio
+            if tt in ("done", "error", "skip") and b["status"] not in ("done", "error", "skip"):
+                b["seconds"] = round(bay_gio - b["started"], 1) if b["started"] else 0.0
+                if tt == "done":
+                    b["percent"] = 100
+            b.update(gia_tri)
+    except Exception:
+        pass
+
+
+def _dong_buoc_dang_chay(job: dict, trang_thai: str, chi_tiet: str = "") -> None:
+    """Lỗi hoặc tạm dừng giữa chừng: mọi bước còn `running` được đóng lại với trạng thái đó."""
+    for b in list(job.get("steps") or []):
+        if b.get("status") == "running":
+            _ghi_buoc(job, b["key"], status=trang_thai, detail=chi_tiet or b.get("detail") or "")
+
+
+def _chay_buoc_do(job: dict, khoa: str, ten: str, ham, huy, ghi_stage: bool, hau_to: str = "") -> tuple:
+    """Chạy MỘT bước dò chữ (`ham(tien_do, huy)` -> (vùng, ghi chú)) và ghi bước `scan-<khoa>` của nó. `ghi_stage`: có ghi dòng "Đang dò ..." vào stage
+    của tác vụ không (bước chạy ngầm lúc dịch/đọc thì KHÔNG, để khỏi đè dòng tiến độ của các ngôn ngữ)."""
+    ma = f"scan-{khoa}"
+    _ghi_buoc(job, ma, f"Dò {ten} trên hình{hau_to}", status="running", percent=0)
+
+    def tien_do(p: float) -> None:
+        _ghi_buoc(job, ma, percent=round(p))
+        if ghi_stage:
+            job["stage"] = f"Đang dò {ten} trên hình ({p:.0f}%)..."
+
+    try:
+        vung, ghi_chu = ham(tien_do, huy)
+    except BaseException as e:
+        _ghi_buoc(job, ma, status="error", detail=str(e)[:160])
+        raise
+    _ghi_buoc(job, ma, status="done", detail=(f"Tìm thấy chữ, {len(vung)} vùng che" if vung else "Không thấy chữ nào để che"))
+    return vung, ghi_chu
+
+
+def _thoi_gian_hieu_luc(total, start: float, length) -> float | None:
+    return (length if length is not None else ((total - start) if total else None))
+
+
+def _bat_dau_quet_truoc(job: dict, cfg, v, total) -> dict | None:
+    """Bắt đầu dò chữ (cần che / ở góc) trên video NGUỒN ngay lúc còn dịch và đọc, trả về các Future để `_auto_edit` nhận. Trả None khi không áp dụng
+    được: không bật dò chữ, nguồn không phải file trên máy, chưa biết thời lượng, cắt đầu/cuối vô lý, hoặc chưa cài OCR.
+
+    Khác với dò trên video đã dựng: không thấy phụ đề mới in, chữ cần che nằm trong dải phụ đề gốc đã bị che vẫn dò được, và kết quả dò được lưu cache
+    theo video nguồn nên đổi giọng hay dựng lại cũng không phải dò lại."""
+    cover_texts = list(getattr(cfg, "cover_texts", None) or [])
+    cover_corners = getattr(cfg, "cover_corners", None)
+    if not (cover_texts or cover_corners) or not total:
+        return None
+    nguon = str(v[0])
+    if nguon.startswith("http") or not os.path.isfile(nguon):
+        return None
+    start = float(cfg.trim_start or 0)
+    end = (total - float(cfg.trim_end)) if cfg.trim_end else None
+    if start >= total or (end is not None and end <= start + 0.5):
+        return None
+    length = (end - start) if end is not None else ((total - start) if start else None)
+    if not tim_chu_can_che.san_sang()[0]:
+        return None
+    cac_buoc = {}
+    if cover_texts:
+        cac_buoc["texts"] = ("chữ cần che", lambda tien_do, huy: tim_chu_can_che.dung_vung(nguon, start, length, total, cover_texts, tien_do, huy))
+    if cover_corners:
+        cac_buoc["corners"] = ("chữ ở các góc", lambda tien_do, huy: tim_chu_can_che.dung_vung_goc(nguon, start, length, total, cover_corners, tien_do, huy))
+    ket = {"start": start, "hieu_luc": _thoi_gian_hieu_luc(total, start, length), "huy": False, "futs": {}}
+
+    def huy() -> bool:
+        return bool(job.get("cancel")) or ket["huy"] or job.get("status") in ("error", "done", "paused")
+
+    ex = ThreadPoolExecutor(len(cac_buoc), thread_name_prefix="quet-chu")
+    for khoa, (ten, ham) in cac_buoc.items():
+        _ghi_buoc(job, f"scan-{khoa}", f"Dò {ten} trên hình (video gốc, chạy song song)", status="pending")
+        ket["futs"][khoa] = ex.submit(_chay_buoc_do, job, khoa, ten, ham, huy, False, " (video gốc, chạy song song)")
+    ex.shutdown(wait=False)
+    return ket
+
+
+def _auto_edit(job: dict, job_dir: Path, cfg, video: Path, base: str, files: dict, quet_truoc: dict | None = None) -> str | None:
     """Chỉnh sửa tự động bản video vừa dựng (cắt đầu/cuối, logo, watermark, che vùng cố định) bằng đúng bộ dựng lệnh của tab
     Chỉnh sửa. Lỗi ở bước này không làm hỏng tác vụ: giữ bản vừa dựng và trả thông báo lỗi để hiện ở kết quả."""
     try:
@@ -1182,12 +1306,34 @@ def _auto_edit(job: dict, job_dir: Path, cfg, video: Path, base: str, files: dic
             else:
                 cac_buoc = []
                 if cover_texts:
-                    cac_buoc.append(("chữ cần che", lambda tien_do, huy: tim_chu_can_che.dung_vung(str(video), start, length, total, cover_texts, tien_do, huy)))
+                    cac_buoc.append(("texts", "chữ cần che", lambda tien_do, huy: tim_chu_can_che.dung_vung(str(video), start, length, total, cover_texts, tien_do, huy)))
                 if cover_corners:
-                    cac_buoc.append(("chữ ở các góc", lambda tien_do, huy: tim_chu_can_che.dung_vung_goc(str(video), start, length, total, cover_corners, tien_do, huy)))
-                for ten, chay in cac_buoc:
+                    cac_buoc.append(("corners", "chữ ở các góc", lambda tien_do, huy: tim_chu_can_che.dung_vung_goc(str(video), start, length, total, cover_corners, tien_do, huy)))
+                # Kết quả dò sẵn trên video gốc (chạy lúc dịch/đọc) chỉ dùng được khi cùng đoạn cắt và thời lượng gần bằng (dưới 2 giây lệch); không thì dò lại trên video này.
+                hieu_luc = _thoi_gian_hieu_luc(total, start, length)
+                truoc = quet_truoc if (quet_truoc and hieu_luc and quet_truoc.get("hieu_luc") and abs(quet_truoc["start"] - start) < 0.01
+                                       and abs(quet_truoc["hieu_luc"] - hieu_luc) <= 2.0) else None
+                huy = lambda: bool(job.get("cancel"))
+                moi = [b for b in cac_buoc if not (truoc and b[0] in truoc["futs"])]
+                dang_do = {}
+                if moi:                                              # các bước còn lại chạy SONG SONG với nhau (hai lần dò độc lập)
+                    ex = ThreadPoolExecutor(len(moi), thread_name_prefix="quet-chu")
+                    dang_do = {khoa: ex.submit(_chay_buoc_do, job, khoa, ten, ham, huy, False) for khoa, ten, ham in moi}
+                    ex.shutdown(wait=False)
+                for khoa, ten, ham in cac_buoc:
+                    fut = (truoc["futs"][khoa] if (truoc and khoa in truoc["futs"]) else dang_do[khoa])
+                    while not cho_xong([fut], timeout=0.5).done:
+                        _kiem_tra_huy(job)
+                        b = next((x for x in (job.get("steps") or []) if x["key"] == f"scan-{khoa}"), None)
+                        job["stage"] = f"Đang dò {ten} trên hình ({(b or {}).get('percent') or 0}%)..."
                     try:
-                        vung_chu, ghi_chu = chay(lambda p, ten=ten: job.__setitem__("stage", f"Đang dò {ten} trên hình ({p:.0f}%)..."), lambda: bool(job.get("cancel")))
+                        try:
+                            vung_chu, ghi_chu = fut.result()
+                        except RuntimeError:
+                            if job.get("cancel") or fut in dang_do.values():       # huỷ, hoặc đã là lần dò trên video này rồi: không dò lại nữa
+                                raise
+                            canh_bao.append(f"Dò {ten} trên video gốc bị lỗi, dò lại trên video đã dựng.")
+                            vung_chu, ghi_chu = _chay_buoc_do(job, khoa, ten, ham, huy, True)
                     except RuntimeError as e:
                         if job.get("cancel"):
                             raise
@@ -1201,25 +1347,31 @@ def _auto_edit(job: dict, job_dir: Path, cfg, video: Path, base: str, files: dic
         req, pre, buoc_truoc = chuan_bi_vung_dong(req, nguon, None, job_dir, length)
         if buoc_truoc is not None:
             job["stage"] = "Đang che vùng theo vật thể..."
+            _ghi_buoc(job, "track", "Che vùng theo vật thể (OpenCV)", status="running")
             try:
-                buoc_truoc(job, lambda p: None, lambda tt: job.__setitem__("proc", tt))
+                buoc_truoc(job, lambda p: _ghi_buoc(job, "track", percent=round(p)), lambda tt: job.__setitem__("proc", tt))
+                _ghi_buoc(job, "track", status="done")
             except RuntimeError as e:
                 if job.get("cancel"):
                     raise
+                _ghi_buoc(job, "track", status="error", detail=str(e)[:160])
                 return f"Chỉnh sửa tự động lỗi: {str(e)[:160]}"           # lỗi thật của bước che: giữ bản vừa dựng, không làm hỏng cả tác vụ
             finally:
                 job.pop("proc", None)
             _kiem_tra_huy(job)
         them = (pre,) if pre is not None else ()                      # đường không có vùng di động giữ nguyên cách gọi cũ
         cmd = _build_ffmpeg(job_dir, req, nguon, None, length, info.get("width"), info.get("height"), *them)
+        _ghi_buoc(job, "edit", "Chỉnh sửa tự động (ffmpeg: logo, che vùng, cắt, khung hình)", status="running")
         proc = _chay_tien_trinh(job, cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", cwd=job_dir)
         err = proc.communicate()[1]
         job.pop("proc", None)
         _kiem_tra_huy(job)
         out = job_dir / "out.mp4"
         if proc.returncode != 0 or not out.exists():
+            _ghi_buoc(job, "edit", status="error", detail=(err or "")[-160:])
             return "Chỉnh sửa tự động lỗi: " + (err or "")[-160:]
         files["video-edited"] = (out, f"{base}.chinh_sua.mp4")
+        _ghi_buoc(job, "edit", status="done")
         return None
     except HTTPException as e:
         return f"Chỉnh sửa tự động lỗi: {e.detail}"

@@ -11566,3 +11566,14 @@ body[data-tier="xu_ly"] .page-head { display: none; }
 /* Kho: nút chuyển kiểu xem của tab Video gốc (Tất cả video | Danh sách phát) */
 .lib-srcview { margin: 4px 0 10px; width: fit-content; max-width: 100%; }
 .lib-srcview .count { margin-left: 4px; }
+/* Chi tiết từng bước của một video trong lần chạy quy trình (job.steps) */
+.wfa-bsteps { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 4px; font-size: 12.5px; flex: 0 0 100%; width: 100%; box-sizing: border-box; }
+.wfa-bsteps li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; padding: 4px 8px; border-left: 3px solid var(--border-strong); background: var(--surface-2); border-radius: 4px; }
+.wfa-bsteps li[data-state="running"] { border-left-color: var(--primary, var(--success)); }
+.wfa-bsteps li[data-state="done"] { border-left-color: var(--success); }
+.wfa-bsteps li[data-state="error"] { border-left-color: var(--error-text); background: var(--error-bg); }
+.wfa-bsteps li[data-state="pending"], .wfa-bsteps li[data-state="skip"] { opacity: 0.7; }
+.wfa-bsteps .bs-meta { color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.wfa-bsteps .bs-detail { grid-column: 1 / -1; margin: 0; overflow-wrap: anywhere; }
+.wfa-bsteps-wrap { margin-top: 6px; flex: 0 0 100%; width: 100%; box-sizing: border-box; }
+.wfa-bsteps-wrap > summary { cursor: pointer; color: var(--muted); font-size: 12.5px; }

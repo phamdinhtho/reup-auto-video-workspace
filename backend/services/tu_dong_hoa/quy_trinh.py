@@ -1013,6 +1013,7 @@ def _process_item(item: dict, opts: WorkflowOptions, name: str, st: dict, run: d
             st.update(status="error", error="Tác vụ đã bị xoá")
             return
         st["percent"], st["stage"] = job.get("percent"), job.get("stage")
+        st["steps"] = [dict(b) for b in list(job.get("steps") or [])]       # từng bước của tác vụ (kể cả các bước chạy song song) để trang Quy trình hiện chi tiết
         if job["status"] in ("done", "error", "paused"):
             break
         if run["cancel"] and not stopped:                        # huỷ: dừng cả tác vụ đang chạy
@@ -1022,6 +1023,7 @@ def _process_item(item: dict, opts: WorkflowOptions, name: str, st: dict, run: d
             if proc and proc.poll() is None:
                 proc.terminate()
         time.sleep(2)
+    st["steps"] = [dict(b) for b in list(job.get("steps") or [])]
     _mark_job_result(item["id"], opts, job)
     if job["status"] == "done":
         st["status"] = "done"

@@ -29,6 +29,42 @@ function waScheduleText(w) {
   return (s.next_run ? `${t} · lần tới ${timeLabel(s.next_run)}` : t) + win;
 }
 
+// Các bước của tác vụ (job.steps): mỗi bước một dòng, bước chạy song song cùng hiện "Đang chạy" một lúc; bước xong ghi số giây để thấy bước nào tốn thời gian
+const WA_BUOC_TEXT = { pending: "Chờ", running: "Đang chạy", done: "Xong", error: "Lỗi", skip: "Bỏ qua" };
+
+function waStepsEl(steps, open) {
+  const list = document.createElement("ul");
+  list.className = "wfa-bsteps";
+  const now = Date.now() / 1000;
+  for (const b of steps) {
+    const li = document.createElement("li");
+    li.dataset.state = b.status;
+    const nm = document.createElement("span");
+    nm.className = "bs-name";
+    nm.textContent = b.name || b.key;
+    const meta = document.createElement("span");
+    meta.className = "bs-meta";
+    const pct = b.status === "running" && b.percent != null ? ` ${b.percent}%` : "";
+    const sec = b.seconds != null ? ` · ${b.seconds}s` : b.status === "running" && b.started ? ` · ${Math.max(0, Math.round(now - b.started))}s` : "";
+    meta.textContent = `${WA_BUOC_TEXT[b.status] || b.status}${pct}${sec}`;
+    li.append(nm, meta);
+    if (b.detail) {
+      const d = document.createElement("div");
+      d.className = "bs-detail hint";
+      d.textContent = b.detail;
+      li.appendChild(d);
+    }
+    list.appendChild(li);
+  }
+  if (open) return list;
+  const det = document.createElement("details");
+  det.className = "wfa-bsteps-wrap";
+  const sum = document.createElement("summary");
+  sum.textContent = `Chi tiết ${steps.length} bước`;
+  det.append(sum, list);
+  return det;
+}
+
 function waRunBlock(w) {
   const run = w.run || (w.history && w.history[0]) || null;
   if (!run) return null;
@@ -107,6 +143,7 @@ function waRunBlock(w) {
       s.textContent = sub;
       row.appendChild(s);
     }
+    if (i.steps && i.steps.length) row.appendChild(waStepsEl(i.steps, i.status === "running"));
     box.appendChild(row);
   }
   if (run.error) {

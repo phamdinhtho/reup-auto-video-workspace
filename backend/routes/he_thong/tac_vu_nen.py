@@ -30,7 +30,7 @@ def _rut_gon_luot_luu_kenh(luot: dict) -> dict:
 # ảnh bìa, đăng. Chỉ thêm khi video CÓ trường đó (khung hoạt động nổi vẫn nhận đúng năm trường cũ). Trước đây thiếu hết nên bảng của Quy trình 3 không bao giờ thấy
 # `product_id`, `meta`, `cover*` (phát hiện khi chạy thử thật 04/11/2026); chuỗi đều ngắn (đã bị cắt ở nơi ghi).
 CAC_KHOA_MUC_QUY_TRINH_3 = ("product_id", "meta", "meta_title", "meta_error", "cover_goc", "cover_goc_note", "cover", "cover_info", "cover_note", "cover_error",
-                            "dang", "note", "error")
+                            "dang", "note", "error", "steps")
 
 
 def _rut_gon_muc_quy_trinh(muc: dict) -> dict:
