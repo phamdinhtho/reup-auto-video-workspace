@@ -411,3 +411,10 @@ Người dùng gửi ảnh thumbnail mẫu (3 nhân vật cận cảnh đứng c
 Người dùng gửi ảnh danh sách Thành phẩm (hai thành phẩm cùng tên của một video, mỗi dòng chỉ có nút ✂ và ⋯) và nhắn: "thêm nút xóa thành phẩm". Mục "Xoá" đã có sẵn nhưng nằm trong menu ⋯ (khó thấy), nên **tôi hiểu** là muốn nút xoá hiện sẵn; thêm cả xoá hàng loạt vì họ đang có bản trùng cần dọn (chưa hỏi lại). Chi tiết: `public/CLAUDE.md`.
 - **Xoá hàng loạt chỉ cho thành phẩm**, không cho video gốc (video gốc đã có "Loại bỏ" để lịch không lưu lại video). Route `DELETE /api/library/{id}` nay trả 409 khi thành phẩm còn việc đăng chờ/chạy: xoá lúc đang tải lên làm việc đăng hỏng.
 - Xoá thành phẩm KHÔNG xoá bài đã đăng trên YouTube/Facebook/TikTok; hộp xác nhận nói rõ điều này khi thành phẩm có dấu đã gửi/đăng. Đã kiểm bằng bấm thật (Edge ẩn, app cách ly).
+
+## Thứ tự đăng: TikTok, YouTube, Facebook (11/11/2026)
+
+Người dùng nhắn: "studio đăng ưu tiên, tiktok, youtube, facebook nếu có". **Tôi hiểu:** với MỘT thành phẩm chọn nhiều nơi đăng thì đăng theo thứ tự TikTok → YouTube → Facebook, nền tảng nào không chọn thì bỏ qua (chưa hỏi lại). Chi tiết ở `backend/CLAUDE.md`.
+- **Cách hiểu khác chưa làm:** ưu tiên xuyên nhiều thành phẩm (mọi bài TikTok trước, rồi mới YouTube, rồi Facebook). Hiện vẫn lần lượt từng video, xong cả ba nền tảng của video này mới sang video sau. Muốn kiểu kia thì đổi `_hang` thành hàng đợi ưu tiên (`PriorityQueue` theo hạng nền tảng rồi số thứ tự xếp); hỏi người dùng trước vì nó đổi cả thứ tự giữa các video.
+- Test cũ khẳng định thứ tự đăng theo thứ tự tick đã được sửa theo quy tắc mới (`test_mot_nen_tang_loi_khong_chan_nen_tang_kia_va_loi_duoc_giu`: vai lỗi và vai thành công đổi sang YouTube lỗi, Facebook đăng sau; ý nghĩa giữ nguyên).
+- **Lỗi có sẵn, không liên quan:** `tests/test_bai_dang.py::ChinhSuaAiTest::test_lenh_chi_tra_ve_chu_khong_them_nguon_hay_link` hỏng vì lời nhờ AI (`chinh_sua_bai_dang`) không còn chứa cụm "reply with the post text only" (đã hỏng trước thay đổi này, chưa sửa).

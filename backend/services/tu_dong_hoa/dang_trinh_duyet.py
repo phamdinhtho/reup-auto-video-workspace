@@ -56,6 +56,13 @@ TT_UPLOAD_URL = "https://www.tiktok.com/tiktokstudio/upload"
 TT_MO_TA_TOI_DA = 2000
 FB_HOSTS = ("facebook.com", "www.facebook.com", "web.facebook.com", "business.facebook.com")
 SAN_SANG = ("youtube", "facebook", "tiktok")      # nền tảng đã có bộ đăng
+# Thứ tự ĐĂNG của một thành phẩm khi chọn nhiều nơi (người dùng chốt 11/11/2026: "studio đăng ưu tiên TikTok, YouTube, Facebook nếu có"): `xep_hang` sắp lại nơi đăng theo thứ tự này
+# bất kể thứ tự tick hay thứ tự trong cấu hình quy trình. Nền tảng không được chọn thì bỏ qua; nền tảng mới chưa có trong danh sách thì đăng sau cùng.
+THU_TU_DANG = ("tiktok", "youtube", "facebook")
+
+
+def thu_tu_dang(nen_tang: str) -> int:
+    return THU_TU_DANG.index(nen_tang) if nen_tang in THU_TU_DANG else len(THU_TU_DANG)
 FB_LOAI = ("page", "ca_nhan")           # Facebook: page (Meta Business Suite, cần asset_id) hoặc tài khoản cá nhân đang đăng nhập
 FB_PAGE_URL = "https://business.facebook.com/latest/reels_composer?asset_id={}"
 FB_CA_NHAN_URL = "https://www.facebook.com/reels/create"
@@ -2197,6 +2204,7 @@ def xep_hang(ma_muc: str, dich_ids: list, force: bool = False, khi_xong=None, ch
         raise HTTPException(400, "Chưa chọn nơi đăng.")
     if len({d["nen_tang"] for d in dich}) != len(dich):
         raise HTTPException(400, "Mỗi nền tảng chỉ chọn một nơi đăng cho mỗi video.")
+    dich.sort(key=lambda d: thu_tu_dang(d["nen_tang"]))      # TikTok trước, rồi YouTube, rồi Facebook (sắp ổn định); hàng đợi chạy đúng thứ tự này, dấu `targets` cũng ghi theo thứ tự này
     for d in dich:
         _can_dang_nhap_http(d["nen_tang"])
     cu = muc.get("publish") if isinstance(muc.get("publish"), dict) else None

@@ -1600,6 +1600,27 @@ class HangDoiTest(unittest.TestCase):
     def lay_viec(self):
         return dang._hang.get_nowait()
 
+    def _ba_noi_dang(self):
+        ds = {"fb0000000001": {"id": "fb0000000001", "nen_tang": "facebook", "ten": "Page", "url": LINK, "loai": "ca_nhan"},
+              "yt0000000001": {"id": "yt0000000001", "nen_tang": "youtube", "ten": "Kênh", "url": LINK},
+              "tt0000000001": {"id": "tt0000000001", "nen_tang": "tiktok", "ten": "@tk", "url": LINK}}
+        return ds, mock.patch.object(dang, "_tim_dich", side_effect=lambda i: ds[i])
+
+    def test_thu_tu_dang_tiktok_roi_youtube_roi_facebook_du_chon_thu_tu_nao(self):
+        ds, p = self._ba_noi_dang()
+        with p:
+            viec = dang.xep_hang("m1", ["fb0000000001", "yt0000000001", "tt0000000001"])       # tick ngược thứ tự ưu tiên
+        self.assertEqual([v["nen_tang"] for v in viec], ["tiktok", "youtube", "facebook"])
+        self.assertEqual([self.lay_viec()["dich"]["nen_tang"] for _ in range(3)], ["tiktok", "youtube", "facebook"], "hàng đợi phải chạy đúng thứ tự ưu tiên")
+        self.assertEqual(self.dau["targets"], ["tiktok", "youtube", "facebook"])               # dấu và huy hiệu ở Kho cũng theo thứ tự đó
+
+    def test_thu_tu_dang_chi_gom_nen_tang_duoc_chon(self):
+        ds, p = self._ba_noi_dang()
+        with p:
+            viec = dang.xep_hang("m1", ["fb0000000001", "yt0000000001"])                        # không có TikTok: YouTube trước Facebook
+        self.assertEqual([v["nen_tang"] for v in viec], ["youtube", "facebook"])
+        self.assertEqual(dang.thu_tu_dang("khac"), len(dang.THU_TU_DANG))                       # nền tảng lạ đăng sau cùng
+
     def test_dang_thanh_cong_ghi_dau_published_via_browser(self):
         goi = []
         viec = dang.xep_hang("m1", [self.dich["id"]], khi_xong=lambda ok, loi: goi.append((ok, loi)))
@@ -1722,29 +1743,31 @@ class HangDoiTest(unittest.TestCase):
 
     def test_mot_nen_tang_loi_khong_chan_nen_tang_kia_va_loi_duoc_giu(self):
         fb = {**self.dich, "id": "ba98765432ab", "nen_tang": "facebook", "ten": "FB", "loai": "ca_nhan"}
-        with mock.patch.object(dang, "_tim_dich", side_effect=lambda i: fb if i == fb["id"] else self.dich):
+        tim = lambda i: fb if i == fb["id"] else self.dich
+        with mock.patch.object(dang, "_tim_dich", side_effect=tim):
             viec = dang.xep_hang("m1", [fb["id"], self.dich["id"]])
-        self.assertEqual([v["nen_tang"] for v in viec], ["facebook", "youtube"])           # lần lượt, đúng thứ tự đã chọn
-        job_fb, job_yt = self.lay_viec(), self.lay_viec()
+        self.assertEqual([v["nen_tang"] for v in viec], ["youtube", "facebook"])           # lần lượt theo thứ tự ưu tiên (TikTok, YouTube, Facebook), không theo thứ tự tick
+        job_yt, job_fb = self.lay_viec(), self.lay_viec()
 
         def hong(*a):
-            raise dang.DangLoi("Facebook từ chối")
+            raise dang.DangLoi("YouTube từ chối")
 
-        with mock.patch.dict(dang._DANG, {"facebook": hong, "youtube": lambda *a: "https://youtu.be/ok"}), mock.patch.object(dang, "_CuaSo"):
-            dang._chay_viec(job_fb)
-            self.assertEqual((job_fb["viec"]["trang_thai"], self.dau["status"]), ("error", "error"))
-            dang._chay_viec(job_yt)                                                          # nền tảng 1 lỗi vẫn đăng nền tảng 2
-        self.assertEqual(job_yt["viec"]["trang_thai"], "done")
-        self.assertEqual(self.dau["dang"], {"youtube": {"link": "https://youtu.be/ok"}})
-        self.assertEqual(self.dau["status"], "error")                                       # còn Facebook chưa đăng: vẫn là lỗi, Kho còn nút thử lại
-        self.assertEqual(self.dau["error"], "Facebook: Facebook từ chối")                     # lỗi không bị xoá khi YouTube xong
-        # Thử lại: chỉ đăng nền tảng chưa có link, không đăng trùng YouTube (kể cả khi không dùng force)
-        with mock.patch.object(dang, "_tim_dich", side_effect=lambda i: fb if i == fb["id"] else self.dich):
+        with mock.patch.dict(dang._DANG, {"youtube": hong, "facebook": lambda *a: ""}), mock.patch.object(dang, "_CuaSo"):
+            dang._chay_viec(job_yt)
+            self.assertEqual((job_yt["viec"]["trang_thai"], self.dau["status"]), ("error", "error"))
+            dang._chay_viec(job_fb)                                                          # nền tảng đầu lỗi vẫn đăng nền tảng sau
+        self.assertEqual(job_fb["viec"]["trang_thai"], "done")
+        self.assertIn("facebook", self.dau["dang"])
+        self.assertNotIn("youtube", self.dau["dang"])
+        self.assertEqual(self.dau["status"], "error")                                       # còn YouTube chưa đăng: vẫn là lỗi, Kho còn nút thử lại
+        self.assertEqual(self.dau["error"], "YouTube: YouTube từ chối")                       # lỗi không bị xoá khi Facebook xong
+        # Thử lại: chỉ đăng nền tảng chưa có link, không đăng trùng Facebook (kể cả khi không dùng force)
+        with mock.patch.object(dang, "_tim_dich", side_effect=tim):
             lai = dang.xep_hang("m1", [fb["id"], self.dich["id"]])
-        self.assertEqual([v["nen_tang"] for v in lai], ["facebook"])
+        self.assertEqual([v["nen_tang"] for v in lai], ["youtube"])
         self.assertIsNone(self.dau["error"])                                                # xếp hàng đăng lại thì bỏ lỗi cũ
         job = self.lay_viec()
-        with mock.patch.dict(dang._DANG, {"facebook": lambda *a: ""}), mock.patch.object(dang, "_CuaSo"):
+        with mock.patch.dict(dang._DANG, {"youtube": lambda *a: "https://youtu.be/ok"}), mock.patch.object(dang, "_CuaSo"):
             dang._chay_viec(job)
         self.assertEqual((self.dau["status"], self.dau["error"]), ("published", None))
 
