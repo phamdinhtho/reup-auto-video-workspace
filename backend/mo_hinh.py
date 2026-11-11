@@ -397,6 +397,20 @@ class CoverText(BaseModel):
         return v
 
 
+class CoverCorners(BaseModel):
+    """Che MỌI chữ xuất hiện ở các góc chỉ định (tên kênh, watermark, đồng hồ...): bước dò chữ đọc chữ trong ô góc `w` x `h` (tỉ lệ khung hình), CÓ chữ thì che đúng chỗ
+    và đúng lúc đó, không có chữ thì không che gì. Khác `CoverText` ở chỗ không cần biết trước chữ là gì."""
+    corners: list[Literal["tl", "tr", "bl", "br"]] = Field(min_length=1, max_length=4)
+    w: float = Field(0.35, ge=0.1, le=0.6)       # bề rộng ô dò chữ ở mỗi góc, tỉ lệ chiều rộng khung hình
+    h: float = Field(0.15, ge=0.05, le=0.4)      # chiều cao ô dò chữ, tỉ lệ chiều cao khung hình
+    mode: Literal["blur", "box"] = "blur"
+
+    @field_validator("corners")
+    @classmethod
+    def _bo_goc_trung(cls, v):
+        return [g for i, g in enumerate(v) if g not in v[:i]]
+
+
 class AutoEdit(BaseModel):
     """Chỉnh sửa tự động sau khi dựng video lồng tiếng (quy trình theo lịch): cắt đầu/cuối, logo, chữ watermark, che vùng cố định."""
     trim_start: float = Field(0, ge=0, le=600)  # giây cắt bỏ ở đầu
@@ -409,6 +423,7 @@ class AutoEdit(BaseModel):
     fit: Literal["blur", "crop", "pad"] = "blur"
     crop: EditCrop | None = None                 # cắt khung hình: chỉ giữ vùng này (bỏ logo góc, viền...), cùng nghĩa với EditJob.crop
     cover_texts: list[CoverText] = Field(default_factory=list, max_length=3)   # che chữ theo NỘI DUNG (tự dò trên hình), kèm chữ đè tuỳ chọn
+    cover_corners: CoverCorners | None = None    # che MỌI chữ ở các góc chỉ định (có chữ thì che)
 
     @model_serializer(mode="wrap")
     def _bo_crop_rong(self, handler):
@@ -420,6 +435,8 @@ class AutoEdit(BaseModel):
                 d.pop("crop", None)
             if not d.get("cover_texts"):
                 d.pop("cover_texts", None)             # như crop: không có thì không ghi khoá
+            if d.get("cover_corners") is None:
+                d.pop("cover_corners", None)
         return d
 
 

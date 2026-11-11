@@ -4996,6 +4996,27 @@ img.wfa-ae-wm {
   gap: 6px;
 }
 
+/* Ô góc dò chữ (che chữ ở các góc chỉ định): nét đứt vàng, chỉ để thấy chỗ hệ thống sẽ tìm chữ */
+.wfa-ae-goc {
+  position: absolute;
+  box-sizing: border-box;
+  border: 2px dashed #d8a93a;
+  background: color-mix(in srgb, #d8a93a 12%, transparent);
+  pointer-events: none;
+}
+
+.wfa-ae-key[data-key="goc"] i {
+  border: 2px dashed #d8a93a;
+  background: color-mix(in srgb, #d8a93a 12%, transparent);
+}
+
+.wfa-cg-corners {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 16px;
+  max-width: 360px;
+}
+
 .wfa-ae-chu {
   display: flex;
   flex: 1 1 100%;

@@ -301,7 +301,7 @@ function waAutoEditStage(c) {
   const note = document.createElement("div");
   note.className = "hint";
   // Chú giải màu: chỉ hiện những thao tác đang bật
-  const legendItems = [["region", "Che vùng"], ["crop", "Khung giữ lại"], ["logo", "Logo"], ["wm", "Watermark"]].map(([key, text]) => {
+  const legendItems = [["region", "Che vùng"], ["crop", "Khung giữ lại"], ["goc", "Góc dò chữ"], ["logo", "Logo"], ["wm", "Watermark"]].map(([key, text]) => {
     const it = document.createElement("span");
     it.className = "wfa-ae-key";
     it.dataset.key = key;
@@ -425,8 +425,25 @@ function waAutoEditStage(c) {
   }
 
   function paintLayers() {
-    for (const el of stage.querySelectorAll(".wfa-rg, .wfa-ae-out")) el.remove();
+    for (const el of stage.querySelectorAll(".wfa-rg, .wfa-ae-out, .wfa-ae-goc")) el.remove();
     stage.classList.toggle("is-off", !autoOn());
+    if (c.cgOn.input.checked) {                                      // ô góc dò chữ (chỉ để thấy chỗ hệ thống sẽ tìm chữ; có chữ ở đó mới che)
+      const gw = Number(c.cgW.input.value) / 100, gh = Number(c.cgH.input.value) / 100;
+      for (const [k, tog] of Object.entries(c.cgCorners)) {
+        if (!tog.input.checked) continue;
+        const el = document.createElement("div");
+        el.className = "wfa-ae-goc";
+        el.style.width = `${gw * 100}%`;
+        el.style.height = `${gh * 100}%`;
+        el.style[k.includes("l") ? "left" : "right"] = "0";
+        el.style[k.includes("t") ? "top" : "bottom"] = "0";
+        const tag = document.createElement("span");
+        tag.className = "wfa-rg-n";
+        tag.textContent = "Dò chữ";
+        el.appendChild(tag);
+        stage.appendChild(el);
+      }
+    }
     if (c.regOn.input.checked) {
       regs.forEach((r, idx) => {
         const el = document.createElement("div");
@@ -505,7 +522,7 @@ function waAutoEditStage(c) {
     chu.type = "text";
     chu.className = "text-input wfa-rg-chu";
     chu.maxLength = 80;
-    chu.placeholder = r.mode === "delogo" ? "Chữ đè: chọn Làm mờ hoặc Hộp đen" : "Chữ đè lên vùng này (tuỳ chọn)";
+    chu.placeholder = r.mode === "delogo" ? "Chữ đè: bỏ Xoá logo" : "Chữ đè (tuỳ chọn)";
     chu.value = r.replace ? r.replace.text : "";
     chu.disabled = r.mode === "delogo";
     chu.autocomplete = "off";
@@ -545,7 +562,7 @@ function waAutoEditStage(c) {
     for (const [b, ratio] of aspectBtns) b.setAttribute("aria-pressed", Math.abs(ratio - aspect) < 0.01 ? "true" : "false");
     btnTheoAnh.setAttribute("aria-pressed", nen.co && Math.abs(nen.rong / nen.cao - aspect) < 0.01 ? "true" : "false");
     for (const [b, key] of toolBtns) b.setAttribute("aria-pressed", key === tool ? "true" : "false");
-    const bat_ = { region: c.regOn, crop: c.cropOn, logo: c.logoOn, wm: c.wmOn };
+    const bat_ = { region: c.regOn, crop: c.cropOn, goc: c.cgOn, logo: c.logoOn, wm: c.wmOn };
     for (const it of legendItems) it.hidden = !bat_[it.dataset.key].input.checked;
     paintLayers();
     paintDetail();
@@ -811,11 +828,30 @@ function waEditAutoEdit(ctx) {
   ctNote.className = "hint";
   ctNote.textContent = "Tự đọc chữ trên hình (OCR) rồi che đúng chỗ, đúng lúc, kể cả khi chữ nhảy vị trí; không phân biệt hoa thường và dấu, chịu được đọc sai vài ký tự. Dò mất chừng 0,3 đến 0,5 giây cho mỗi giây video (lưu lại cho lần sau), việc che nằm trong cùng lượt dựng nên không chậm thêm. Chữ đè tự co vừa vùng che.";
   const ctSub = waGate(ctOn, ctList, ctAdd, ctNote);
-  const editSub = waGate(autoOn, trimOn.el, trimSub, regOn.el, regSub, regNote, ctOn.el, ctSub, cropOn.el, cropSub, waField("Khung hình xuất", fmtSel, true), fitField,
+  // Che MỌI chữ ở các góc chỉ định: không cần biết chữ là gì, có chữ ở góc thì che đúng chỗ và đúng lúc
+  const cgOn = waToggle("Che chữ ở các góc chỉ định (có chữ thì che, không có thì thôi)", !!ae.cover_corners);
+  const cgCfg = ae.cover_corners || {};
+  const cgNames = [["tl", "Trên trái"], ["tr", "Trên phải"], ["bl", "Dưới trái"], ["br", "Dưới phải"]];
+  const cgCorners = {};
+  const cgBox = document.createElement("div");
+  cgBox.className = "wfa-cg-corners";
+  for (const [k, ten] of cgNames) {
+    cgCorners[k] = waToggle(ten, (cgCfg.corners || ["tr"]).includes(k));
+    cgBox.appendChild(cgCorners[k].el);
+  }
+  const cgW = waRange(10, 60, 1, Math.round((cgCfg.w || 0.35) * 100), (v) => `${v}% chiều rộng`);
+  const cgH = waRange(5, 40, 1, Math.round((cgCfg.h || 0.15) * 100), (v) => `${v}% chiều cao`);
+  const cgMode = waOptSelect([{ code: "blur", name: "Làm mờ" }, { code: "box", name: "Hộp đen" }], cgCfg.mode || "blur");
+  cgMode.value = cgCfg.mode || "blur";
+  const cgNote = document.createElement("div");
+  cgNote.className = "hint";
+  cgNote.textContent = "Tự đọc chữ (OCR) trong ô ở mỗi góc đã chọn (nét đứt ở khung demo): có chữ thì che đúng chỗ, đúng lúc; không có thì không che gì, chữ ở giữa màn hình không bị đụng tới. Chỉnh cỡ ô cho trùm hết chữ cần che. Dò rất nhanh vì chỉ đọc các ô nhỏ, không làm chậm việc dựng video.";
+  const cgSub = waGate(cgOn, waField("Góc cần dò chữ", cgBox), waField("Rộng ô dò", cgW.el, true), waField("Cao ô dò", cgH.el, true), waField("Cách che", cgMode, true), cgNote);
+  const editSub = waGate(autoOn, trimOn.el, trimSub, regOn.el, regSub, regNote, ctOn.el, ctSub, cgOn.el, cgSub, cropOn.el, cropSub, waField("Khung hình xuất", fmtSel, true), fitField,
                          logoOn.el, logoSub, wmOn.el, wmSub);
   editSub.classList.add("wfa-ae-ctl");
   const stage = waAutoEditStage({ wfId: ctx.w && ctx.w.id, regs, crops, autoOn, regOn, cropOn, fmtSel, fitSel, logoOn, logoPos, logoSize, logoOp, logoState,
-                                  wmOn, wm, wmText, wmFont, wmColor, wmPos, wmSize, wmOp });
+                                  wmOn, wm, wmText, wmFont, wmColor, wmPos, wmSize, wmOp, cgOn, cgCorners, cgW, cgH });
   stageRef = stage;
   const stageCol = document.createElement("div");
   stageCol.className = "wfa-ae-demo-col";
@@ -835,7 +871,8 @@ function waEditAutoEdit(ctx) {
     if (!autoOn.input.checked || !(isOrig() || render.input.checked)) return "Tắt";
     const parts = [fmtSel.value !== "original" ? `khung ${WA_FRAME_NAMES[fmtSel.value]}` : "", trimOn.input.checked ? "cắt đầu/cuối" : "",
                    cropOn.input.checked ? "cắt khung hình" : "", logoOn.input.checked ? "logo" : "", wmOn.input.checked ? "watermark" : "", regOn.input.checked ? `che ${regs.length} vùng` : "",
-                   ctOn.input.checked && cts.some((x) => x.text.trim().length >= 2) ? "che chữ theo nội dung" : ""].filter(Boolean);
+                   ctOn.input.checked && cts.some((x) => x.text.trim().length >= 2) ? "che chữ theo nội dung" : "",
+                   cgOn.input.checked && Object.values(cgCorners).some((t) => t.input.checked) ? `che chữ ở ${Object.values(cgCorners).filter((t) => t.input.checked).length} góc` : ""].filter(Boolean);
     return parts.length ? parts.join(", ") : "Bật nhưng chưa chọn gì";
   }));
   secEdit.body.append(autoOn.el, editNote, layout);
@@ -844,6 +881,6 @@ function waEditAutoEdit(ctx) {
   secEdit.body.addEventListener("input", veLai);
   secEdit.body.addEventListener("change", veLai);
   box.insertBefore(secEdit.el, secVideo.el.nextSibling);
-  return { autoOn, fmtSel, fitSel, trimOn, trimStart, trimEnd, cropOn, crops, cropScale, logoOn, logoPos, logoSize, logoOp, wmOn, wm, wmText, wmFont, wmColor, wmPos, wmSize, wmOp, regOn, regs, ctOn, cts, syncEdit, sec: secEdit };
+  return { autoOn, fmtSel, fitSel, trimOn, trimStart, trimEnd, cropOn, crops, cropScale, logoOn, logoPos, logoSize, logoOp, wmOn, wm, wmText, wmFont, wmColor, wmPos, wmSize, wmOp, regOn, regs, ctOn, cts, cgOn, cgCorners, cgW, cgH, cgMode, syncEdit, sec: secEdit };
 }
 

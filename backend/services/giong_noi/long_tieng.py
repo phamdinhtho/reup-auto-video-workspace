@@ -1165,29 +1165,33 @@ def _auto_edit(job: dict, job_dir: Path, cfg, video: Path, base: str, files: dic
         req = EditJob(start=start, end=end, logo=logo, watermark=cfg.watermark, regions=list(cfg.regions), name=base,
                       format=fmt, fit=cfg.fit, crop=crop)
         cover_texts = list(getattr(cfg, "cover_texts", None) or [])
-        if not (start or end or logo or cfg.watermark or cfg.regions or crop or cover_texts or fmt != "original"):
+        cover_corners = getattr(cfg, "cover_corners", None)
+        if not (start or end or logo or cfg.watermark or cfg.regions or crop or cover_texts or cover_corners or fmt != "original"):
             return None
         nguon = (str(video), "mp4", info)
         # Che chữ theo NỘI DUNG (chữ có thể nhảy vị trí): đọc chữ trên hình (OCR) tìm đúng chỗ và đúng lúc, rồi che trong CÙNG lượt ffmpeg chính (không mã hoá thêm lần nào).
         # Không có chữ nào để che thì không tốn gì; dò lỗi hoặc không thấy chữ chỉ là cảnh báo, các chỉnh sửa còn lại vẫn chạy.
-        if cover_texts:
+        if cover_texts or cover_corners:
             canh_bao = job.setdefault("edit_warnings", [])
             ok, ly_do = tim_chu_can_che.san_sang()
             if not ok:
                 canh_bao.append(ly_do)
             else:
-                try:
-                    vung_chu, ghi_chu = tim_chu_can_che.dung_vung(
-                        str(video), start, length, total, cover_texts,
-                        tien_do=lambda p: job.__setitem__("stage", f"Đang dò chữ cần che trên hình ({p:.0f}%)..."),
-                        huy=lambda: bool(job.get("cancel")))
-                except RuntimeError as e:
-                    if job.get("cancel"):
-                        raise
-                    canh_bao.append(f"Dò chữ cần che bị lỗi ({str(e)[:100]}), đã bỏ qua bước che chữ.")
-                else:
-                    canh_bao.extend(ghi_chu)
-                    req = req.model_copy(update={"regions": [*req.regions, *vung_chu]})
+                cac_buoc = []
+                if cover_texts:
+                    cac_buoc.append(("chữ cần che", lambda tien_do, huy: tim_chu_can_che.dung_vung(str(video), start, length, total, cover_texts, tien_do, huy)))
+                if cover_corners:
+                    cac_buoc.append(("chữ ở các góc", lambda tien_do, huy: tim_chu_can_che.dung_vung_goc(str(video), start, length, total, cover_corners, tien_do, huy)))
+                for ten, chay in cac_buoc:
+                    try:
+                        vung_chu, ghi_chu = chay(lambda p, ten=ten: job.__setitem__("stage", f"Đang dò {ten} trên hình ({p:.0f}%)..."), lambda: bool(job.get("cancel")))
+                    except RuntimeError as e:
+                        if job.get("cancel"):
+                            raise
+                        canh_bao.append(f"Dò {ten} bị lỗi ({str(e)[:100]}), đã bỏ qua bước che này.")
+                    else:
+                        canh_bao.extend(ghi_chu)
+                        req = req.model_copy(update={"regions": [*req.regions, *vung_chu]})
             job["stage"] = "Đang chỉnh sửa tự động (logo, che vùng, cắt, cắt khung hình)..."
             _kiem_tra_huy(job)
         # Vùng che theo vật thể / tái tạo (kể cả vùng riêng của video ghép vào ở quy_trinh.effective_options) đi bước OpenCV riêng trước ffmpeg chính

@@ -328,12 +328,12 @@ def chia_cum(cua_so: list, toi_da: int = TOI_DA_CUM) -> list:
     return [(tuple(c[0]), c[1]) for c in cum]
 
 
-def _khoa_cache(nguon: str, bat_dau: float, do_dai: float | None, tong_giay: float | None, cac_chu: list) -> str | None:
+def _khoa_cache(nguon: str, bat_dau: float, do_dai: float | None, tong_giay: float | None, cac_chu: list, them: str = "") -> str | None:
     try:
         kich = os.stat(nguon).st_size
     except OSError:
         return None
-    phan = [str(PHIEN_BAN_CACHE), str(kich), f"{bat_dau:.2f}", f"{do_dai or 0:.2f}", f"{tong_giay or 0:.1f}", str(FPS_GIAI_MA), str(CANH_DAI_QUET), *[chuan_hoa(c) for c in cac_chu]]
+    phan = [str(PHIEN_BAN_CACHE), str(kich), f"{bat_dau:.2f}", f"{do_dai or 0:.2f}", f"{tong_giay or 0:.1f}", str(FPS_GIAI_MA), str(CANH_DAI_QUET), them, *[chuan_hoa(c) for c in cac_chu]]
     return hashlib.sha1("|".join(phan).encode("utf-8")).hexdigest()[:24]
 
 
@@ -379,3 +379,121 @@ def dung_vung(nguon: str, bat_dau: float, do_dai: float | None, tong_giay: float
         for (x, y, w, h), rows in chia_cum(cua_so):
             vung.append(EditRegion.model_construct(x=x, y=y, w=w, h=h, mode=c.mode, start=0.0, end=None, track=None, windows=rows, replace=c.replace))
     return vung, ghi_chu
+
+
+# ---------------------------------------------------------------- che MỌI chữ ở các góc chỉ định
+CANH_DAI_QUET_GOC = 1280       # chỉ đọc các ô góc nhỏ nên giải mã khung lớn hơn (chữ nhỏ vẫn rõ) mà OCR vẫn nhanh
+KHE_GIUA_CAC_O = 16            # khoảng đen giữa các ô góc khi ghép thành một ảnh để đọc MỘT lần
+SO_KY_TU_TOI_THIEU = 2         # dòng chữ có ít hơn chừng này chữ/số (sau chuan_hoa) coi là nhiễu, không che
+
+
+def hop_goc(goc, rong: int, cao: int) -> list:
+    """Các ô góc [(tên góc, x, y, w, h)] tính bằng pixel của khung `rong` x `cao`, theo thứ tự trái trên, phải trên, trái dưới, phải dưới."""
+    w, h = max(32, int(goc.w * rong)), max(24, int(goc.h * cao))
+    vi_tri = {"tl": (0, 0), "tr": (rong - w, 0), "bl": (0, cao - h), "br": (rong - w, cao - h)}
+    return [(k, *vi_tri[k], w, h) for k in ("tl", "tr", "bl", "br") if k in goc.corners]
+
+
+def doc_cac_goc(anh, cac_o: list, doc) -> list:
+    """Đọc chữ trong các ô góc của `anh` (bgr): ghép các ô thành MỘT ảnh (xếp dọc, cách nhau một khe đen) rồi đọc một lần, thay vì đọc cả khung hoặc từng ô.
+    Trả các hộp (x, y, w, h) theo pixel của `anh`: mỗi cụm dòng chữ sát nhau trong cùng một ô là một hộp, đã kẹp trong ô."""
+    import numpy as np
+    from backend.services.ai.chu_anh_bia import nhom_dong
+
+    rong = max(o[3] for o in cac_o)
+    cao = sum(o[4] for o in cac_o) + KHE_GIUA_CAC_O * (len(cac_o) - 1)
+    tam = np.zeros((cao, rong, 3), np.uint8)
+    cho, y_dat = [], 0
+    for ten, x, y, w, h in cac_o:
+        tam[y_dat:y_dat + h, 0:w] = anh[y:y + h, x:x + w]
+        cho.append((x, y, w, h, y_dat))
+        y_dat += h + KHE_GIUA_CAC_O
+    dong_theo_o: list = [[] for _ in cac_o]
+    for chu, x, y, w, h, _ in doc(tam):
+        if len(chuan_hoa(chu)) < SO_KY_TU_TOI_THIEU:
+            continue
+        tam_y = y + h / 2
+        for k, (ox, oy, ow, oh, yd) in enumerate(cho):
+            if yd <= tam_y < yd + oh:
+                dong_theo_o[k].append({"text": chu, "x": x + ox, "y": y - yd + oy, "w": w, "h": h})
+                break
+    ra = []
+    for k, dong in enumerate(dong_theo_o):
+        ox, oy, ow, oh, _ = cho[k]
+        for p in nhom_dong(dong):
+            x0, y0 = max(ox, p["x"]), max(oy, p["y"])
+            x1, y1 = min(ox + ow, p["x"] + p["w"]), min(oy + oh, p["y"] + p["h"])
+            if x1 - x0 >= 4 and y1 - y0 >= 4:
+                ra.append((x0, y0, x1 - x0, y1 - y0))
+    return ra
+
+
+def quet_goc(nguon: str, bat_dau: float, do_dai: float | None, tong_giay: float | None, goc, tien_do=None, huy=None, doc=None) -> dict:
+    """Quét video tìm MỌI chữ trong các ô góc. Trả {"mau": [(giây, [[hộp 0..1 ...]])], "dt", "so_khung", "so_lan_doc"} cùng dạng với `quet` (một "chữ" duy nhất) để
+    dùng lại `dung_cua_so`. Khung giống hệt khung trước thì dùng lại kết quả."""
+    import numpy as np
+
+    doc = doc or _doc_chu
+    thoi_gian = do_dai or ((tong_giay - bat_dau) if tong_giay else None)
+    fps = FPS_GIAI_MA
+    if thoi_gian and thoi_gian * fps > SO_KHUNG_TOI_DA:
+        fps = max(0.2, SO_KHUNG_TOI_DA / thoi_gian)
+    rong, cao = kich_thuoc_khung(nguon, bat_dau)
+    ti_le = min(1.0, CANH_DAI_QUET_GOC / max(rong, cao))
+    sw, sh = max(2, int(rong * ti_le) // 2 * 2), max(2, int(cao * ti_le) // 2 * 2)
+    cac_o = hop_goc(goc, sw, sh)
+    kich = sw * sh * 3
+    tong_khung = max(1, int(thoi_gian * fps)) if thoi_gian else None
+    giai_ma = mo_giai_ma(nguon, bat_dau, do_dai, f"fps={fps:.4f},scale={sw}:{sh}")
+    mau, so_doc, truoc_nho, truoc_hop, i = [], 0, None, [], 0
+    try:
+        while True:
+            if huy and huy():
+                raise RuntimeError("Đã huỷ")
+            buf = b""
+            while len(buf) < kich:
+                k = giai_ma.stdout.read(kich - len(buf))
+                if not k:
+                    break
+                buf += k
+            if len(buf) < kich:
+                break
+            anh = np.frombuffer(buf, np.uint8).reshape(sh, sw, 3)
+            nho = _nho(anh)
+            if truoc_nho is None or not _khung_giong_nhau(nho, truoc_nho):
+                truoc_hop = doc_cac_goc(anh, cac_o, doc)
+                truoc_nho = nho
+                so_doc += 1
+            mau.append((bat_dau + i / fps, [[(x / sw, y / sh, w / sw, h / sh) for x, y, w, h in truoc_hop]]))
+            i += 1
+            if tien_do and tong_khung and i % 6 == 0:
+                tien_do(min(99.0, i / tong_khung * 100))
+    finally:
+        if giai_ma.poll() is None:
+            giai_ma.terminate()
+        try:
+            giai_ma.wait(5)
+        except Exception:
+            giai_ma.kill()
+        if giai_ma.stdout:
+            giai_ma.stdout.close()
+    if tien_do:
+        tien_do(100.0)
+    return {"mau": mau, "dt": 1.0 / fps, "so_khung": i, "so_lan_doc": so_doc}
+
+
+def dung_vung_goc(nguon: str, bat_dau: float, do_dai: float | None, tong_giay: float | None, goc, tien_do=None, huy=None, doc=None) -> tuple:
+    """Quét các góc rồi dựng vùng che theo lịch (cùng cách che và cùng cache với `dung_vung`). Trả ([EditRegion], [ghi chú]); không thấy chữ nào thì không che gì."""
+    them = f"GOC|{','.join(sorted(goc.corners))}|{goc.w:.3f}|{goc.h:.3f}"
+    khoa = _khoa_cache(nguon, bat_dau, do_dai, tong_giay, [], them) if doc is None else None
+    kq = _doc_cache(khoa)
+    if kq is None:
+        kq = quet_goc(nguon, bat_dau, do_dai, tong_giay, goc, tien_do, huy, doc)
+        _ghi_cache(khoa, kq)
+    t_cuoi = (bat_dau + do_dai) if do_dai else None
+    cua_so = dung_cua_so(kq["mau"], 0, kq["dt"], bat_dau, t_cuoi)
+    if not cua_so:
+        return [], ["Không thấy chữ nào ở các góc đã chọn nên không che gì."]
+    vung = [EditRegion.model_construct(x=x, y=y, w=w, h=h, mode=goc.mode, start=0.0, end=None, track=None, windows=rows, replace=None)
+            for (x, y, w, h), rows in chia_cum(cua_so)]
+    return vung, []

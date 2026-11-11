@@ -29,7 +29,7 @@ function waEditPanel(w) {
   const { genderInputs, autoGender, multiVoice, rate, voices, useVoices, sec: secVoice } = voice;
   const { render, burn, cutOutro, fontSel, cText, cOutline, cBox, size, outline, boxOp, margin, bold, hasBox, posSel, sec: secVideo } = video;
   const { srcLangSel, hasHard, hardLangSel, cover, coverAuto, coverMode, coverPos, coverH, coverTop, coverTopPos, sec: secSrcVideo } = origVideo;
-  const { autoOn, fmtSel, fitSel, trimOn, trimStart, trimEnd, cropOn, crops, cropScale, logoOn, logoPos, logoSize, logoOp, wmOn, wmText, wmFont, wmColor, wmPos, wmSize, wmOp, regOn, regs, ctOn, cts, syncEdit } = autoEdit;
+  const { autoOn, fmtSel, fitSel, trimOn, trimStart, trimEnd, cropOn, crops, cropScale, logoOn, logoPos, logoSize, logoOp, wmOn, wmText, wmFont, wmColor, wmPos, wmSize, wmOp, regOn, regs, ctOn, cts, cgOn, cgCorners, cgW, cgH, cgMode, syncEdit } = autoEdit;
   const { wm } = autoEdit;
   const { saveProd, thumbVi, rewriteMeta, newCover, syncProd } = product;
   const { srt, fb, sec: secSrt } = srtSec;
@@ -119,13 +119,17 @@ function waEditPanel(w) {
           const cs = cts.filter((x) => x.text.trim().length >= 2).map((x) => ({ text: x.text.trim(), mode: x.mode || "blur", ...(x.replace ? { replace: x.replace } : {}) }));
           if (cs.length) out.cover_texts = cs;
         }
+        if (cgOn.input.checked) {                                // không gửi khi tắt hoặc chưa chọn góc nào: quy trình cũ giữ nguyên chữ ký công đoạn
+          const goc = ["tl", "tr", "bl", "br"].filter((k) => cgCorners[k].input.checked);
+          if (goc.length) out.cover_corners = { corners: goc, w: Number(cgW.input.value) / 100, h: Number(cgH.input.value) / 100, mode: cgMode.value };
+        }
         if (fmtSel.value !== "original") { out.format = fmtSel.value; out.fit = fitSel.value; }     // không gửi khi giữ khung gốc
         if (cropOn.input.checked && crops[0]) {                  // không gửi khi tắt: quy trình cũ giữ nguyên chữ ký công đoạn
           const c = crops[0], r4 = (v) => Math.round(v * 10000) / 10000;
           const w = Math.min(1, Math.max(0.2, r4(c.w))), h = Math.min(1, Math.max(0.2, r4(c.h)));
           out.crop = { x: Math.min(r4(c.x), 1 - w), y: Math.min(r4(c.y), 1 - h), w, h, scale: cropScale.input.checked };
         }
-        const any = out.trim_start || out.trim_end || out.logo || out.watermark || out.regions.length || out.format || out.crop || out.cover_texts;
+        const any = out.trim_start || out.trim_end || out.logo || out.watermark || out.regions.length || out.format || out.crop || out.cover_texts || out.cover_corners;
         return any ? out : null;
       })(),
       cover: hasHard.input.checked && cover.input.checked && render.input.checked
