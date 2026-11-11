@@ -47,17 +47,20 @@ class ThuVienTest(unittest.TestCase):
         self.assertEqual(tv.luu(_png(mau=(0, 255, 0, 255)), "c.png")["id"] != a["id"], True)
         self.assertEqual(len(tv.danh_sach()), 2)
 
-    def test_giu_nen_trong_suot(self):
+    def test_giu_nen_trong_suot_va_cat_hinh_tron(self):
         from PIL import Image
-        a = tv.luu(_png(40, 40, (10, 20, 30, 0)), "trong suot.png")
+        a = tv.luu(_png(60, 60, (255, 0, 0, 255)), "tron.png")
         with Image.open(tv.duong_dan(a["id"])) as im:
             self.assertEqual(im.mode, "RGBA")
-            self.assertEqual(im.getpixel((5, 5))[3], 0)                          # KHÔNG bị đặt lên nền trắng như ảnh nền mẫu
+            self.assertEqual(im.getpixel((0, 0))[3], 0)                          # 4 góc ngoài đường tròn phải trong suốt (alpha = 0)
+            self.assertEqual(im.getpixel((59, 0))[3], 0)
+            self.assertEqual(im.getpixel((0, 59))[3], 0)
+            self.assertEqual(im.getpixel((59, 59))[3], 0)
+            self.assertEqual(im.getpixel((30, 30)), (255, 0, 0, 255))            # tâm hình tròn giữ nguyên màu đỏ
 
     def test_jpg_va_anh_lon_duoc_thu_nho(self):
         a = tv.luu(_png(3000, 1500, (1, 2, 3, 255), "JPEG"), "to.jpg")
-        self.assertEqual(max(a["rong"], a["cao"]), tv.CANH_TOI_DA)
-        self.assertAlmostEqual(a["rong"] / a["cao"], 2.0, places=2)
+        self.assertEqual((a["rong"], a["cao"]), (tv.CANH_TOI_DA, tv.CANH_TOI_DA)) # crop vuông tâm rồi thu nhỏ thành hình vuông
 
     def test_tu_choi_khong_phai_anh_rong_va_qua_lon(self):
         for du_lieu, ma in ((b"khong phai anh", 400), (b"", 400), (b"x" * (tv.TOI_DA_BYTE + 1), 413)):

@@ -37,6 +37,7 @@ $("lib-srcview").addEventListener("change", (e) => {
 
 renderMoreCount();
 setTab(lib.tab);
+if (typeof libLogoCount === "function") libLogoCount();
 loadLibrary().then(() => {
   // ?open=<mã>: mở ngay trình phát (từ nút "Xem trong kho")
   const id = new URLSearchParams(location.search).get("open");

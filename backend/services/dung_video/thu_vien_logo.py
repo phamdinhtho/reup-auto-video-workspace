@@ -1,8 +1,9 @@
 """Thư viện LOGO cho chỉnh sửa tự động: tải logo lên một lần, mỗi quy trình chọn logo riêng của nó (`AutoEditLogo.file`).
 
 Logo lưu theo MÃ NỘI DUNG (`data/logo/thu_vien/<sha1 16 ký tự>.png`) nên: tải cùng một ảnh hai lần chỉ có một bản; quy trình đổi sang logo khác thì mã trong tuỳ chọn
-đổi theo (chữ ký công đoạn "edit" đổi, video được chỉnh sửa lại với logo mới); không phụ thuộc đường dẫn. Ảnh được kiểm là ảnh thật bằng Pillow và đổi sang PNG RGBA (GIỮ nền
-trong suốt, khác ảnh nền mẫu), thu nhỏ cạnh dài. Logo đang được quy trình dùng thì không xoá được. Không chọn logo nào = dùng logo mặc định ở tab Chỉnh sửa như trước.
+đổi theo (chữ ký công đoạn "edit" đổi, video được chỉnh sửa lại với logo mới); không phụ thuộc đường dẫn. Ảnh được kiểm là ảnh thật bằng Pillow, tự động cắt thành hình
+tròn (crop vuông ở tâm, mặt nạ tròn siêu mịn khử răng cưa) và đổi sang PNG RGBA (GIỮ nền trong suốt, khác ảnh nền mẫu), thu nhỏ cạnh dài. Logo đang được quy trình dùng
+thì không xoá được. Không chọn logo nào = dùng logo mặc định ở tab Chỉnh sửa như trước.
 """
 
 from datetime import datetime
@@ -64,7 +65,15 @@ def _thong_tin(ma: str, chi_muc: dict) -> dict | None:
             rong, cao = im.size
     except Exception:
         return None
-    return {"id": ma, "ten": (chi_muc.get(ma) or {}).get("ten") or ma, "rong": rong, "cao": cao}
+    entry = chi_muc.get(ma) or {}
+    return {
+        "id": ma,
+        "ten": entry.get("ten") or ma,
+        "rong": rong,
+        "cao": cao,
+        "luc": entry.get("luc"),
+        "dung_boi": dung_boi(ma),
+    }
 
 
 def danh_sach() -> list:
@@ -86,8 +95,28 @@ def dung_boi(ma: str) -> list:
     return ra
 
 
+def cat_hinh_tron(im, scale: int = 4):
+    """Cắt ảnh thành hình tròn: crop vuông ở tâm theo cạnh nhỏ nhất, tạo mặt nạ tròn siêu mịn (supersampling) khử răng cưa và gán vào kênh alpha."""
+    from PIL import Image, ImageChops, ImageDraw
+    im = im.convert("RGBA")
+    w, h = im.size
+    canh = min(w, h)
+    trai = (w - canh) // 2
+    tren = (h - canh) // 2
+    im = im.crop((trai, tren, trai + canh, tren + canh))
+
+    size_high = max(canh * scale, 1)
+    mask_high = Image.new("L", (size_high, size_high), 0)
+    ImageDraw.Draw(mask_high).ellipse((0, 0, size_high - 1, size_high - 1), fill=255)
+    mask = mask_high.resize((canh, canh), Image.Resampling.LANCZOS)
+
+    orig_a = im.split()[3]
+    im.putalpha(ImageChops.multiply(orig_a, mask))
+    return im
+
+
 def luu(du_lieu: bytes, ten: str = "") -> dict:
-    """Thêm một logo: kiểm là ảnh thật, đổi sang PNG RGBA (giữ nền trong suốt), thu nhỏ; ảnh giống hệt đã có thì dùng lại bản cũ."""
+    """Thêm một logo: kiểm là ảnh thật, đổi sang PNG RGBA hình tròn (giữ nền trong suốt), thu nhỏ; ảnh giống hệt đã có thì dùng lại bản cũ."""
     if not du_lieu:
         raise HTTPException(400, "Tệp rỗng.")
     if len(du_lieu) > TOI_DA_BYTE:
@@ -97,7 +126,14 @@ def luu(du_lieu: bytes, ten: str = "") -> dict:
         with Image.open(BytesIO(du_lieu)) as im:
             im.load()
             im = ImageOps.exif_transpose(im).convert("RGBA")
+            # Crop vuông ở tâm trước theo cạnh nhỏ nhất để giữ độ nét tối đa
+            w, h = im.size
+            canh = min(w, h)
+            trai = (w - canh) // 2
+            tren = (h - canh) // 2
+            im = im.crop((trai, tren, trai + canh, tren + canh))
             im.thumbnail((CANH_TOI_DA, CANH_TOI_DA))
+            im = cat_hinh_tron(im)
             b = BytesIO()
             im.save(b, "PNG", optimize=True)
     except Exception:

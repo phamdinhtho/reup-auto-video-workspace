@@ -41,6 +41,7 @@
                 <button class="lib-tab" role="tab" type="button" data-tab="completed" aria-selected="false"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-check"/></svg>Hoàn thành <span class="count" id="lib-count-completed">0</span></button>
                 <button class="lib-tab" role="tab" type="button" data-tab="excluded" aria-selected="false"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-archive"/></svg>Loại bỏ <span class="count" id="lib-count-excluded">0</span></button>
                 <button class="lib-tab" role="tab" type="button" data-tab="files" aria-selected="false"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-folder"/></svg>Dọn dẹp và file tạo ra</button>
+                <button class="lib-tab" role="tab" type="button" data-tab="logo" aria-selected="false"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-image"/></svg>Logo <span class="count" id="lib-count-logo">0</span></button>
                 <button id="lib-add-toggle" class="btn small lib-add-toggle" type="button" aria-expanded="false" aria-controls="lib-add"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-plus"/></svg>Thêm video bằng link</button>
               </div>
               <div id="lib-body">
@@ -161,6 +162,23 @@
                   <button id="lib-clear-all" class="btn secondary small" type="button">Xoá tất cả (cả mô hình, logo)</button>
                 </div>
                 <div class="hint">Không bao giờ xoá kênh đã lưu, kho video và cài đặt.</div>
+              </section>
+
+              <section id="lib-logo" hidden>
+                <div class="lib-logo-head">
+                  <div class="lib-logo-title-wrap">
+                    <h2><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-image"/></svg> Thư viện logo</h2>
+                    <div class="hint">Logo chèn vào video ở các Quy trình tự động. Ảnh tải lên được tự động cắt thành hình tròn với 4 góc trong suốt. Tối đa 60 logo.</div>
+                  </div>
+                  <div class="lib-logo-actions">
+                    <label class="btn small lib-logo-upload-btn" title="Tải ảnh PNG, JPG hoặc WEBP (tự động cắt thành hình tròn)">
+                      <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-plus"/></svg> Tải logo lên
+                      <input type="file" id="lib-logo-file" accept="image/png,image/jpeg,image/webp" hidden>
+                    </label>
+                  </div>
+                </div>
+                <div id="lib-logo-note" class="hint" aria-live="polite"></div>
+                <div id="lib-logo-grid" class="lib-logo-grid" aria-live="polite"></div>
               </section>
             </div>
           </section>
@@ -292,6 +310,7 @@
   <script src="js/pages/library/quy-trinh.js"></script>
   <script src="js/pages/library/select.js"></script>
   <script src="js/pages/library/add.js"></script>
+  <script src="js/pages/library/logo.js"></script>
   <script src="js/pages/library/main.js"></script>
 </body>
 </html>

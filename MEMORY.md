@@ -448,3 +448,12 @@ Người dùng nhắn: "nếu bật, video dài hơn 1 giờ 50 phút thì chia 
 - **Series và danh sách phát (người dùng: "tự gom thành series hay danh sách phát YouTube"):** các phần của MỘT video gốc thành MỘT series riêng (khoá `chia:<mã video gốc>`, tìm theo mục anh em chứ không theo độ giống tên, tên "<tên series> - Phần k"), YouTube lấy tên series làm danh sách phát khi đăng (bước tạo thật vẫn tắt mặc định, xem mục series ở trên). **Chưa chạy với AI thật**, chỉ test với AI giả; lần đầu chạy nên xem tên ra.
 - **Chưa làm / giới hạn đã biết:** chưa có trang quản lý riêng, chưa gộp lại hoặc chia lại; Studio đăng từng phần như các thành phẩm độc lập theo thứ tự xếp hàng (không có gì ép Phần 1 lên trước Phần 2 ngoài thứ tự tạo); **chưa thử trên video thật dài nhiều giờ** (chỉ video mẫu 15 phút và ffmpeg thật), nên tốc độ chép luồng, bộ đọc khung khoá trên file hàng chục GB và video HEVC của Bilibili vào mp4 chưa được kiểm.
 - **Bẫy:** `quy_trinh._matches` chỉ cho quy trình đã gán lấy video có `workflow_id`; các phần thừa hưởng `workflow_id` của video gốc nên test dùng đúng mã quy trình đó. `WorkflowOptions` giới hạn `split_over_min` và `split_part_min` tối thiểu 10 phút nên test dùng video mẫu 15 phút.
+
+## Tự động cắt tròn logo và tab Quản lý Logo trong Kho (12/11/2026)
+
+Người dùng yêu cầu: (1) "viết code xử lý logo thành hình tròn giúp tôi", rồi chọn (2) "Tự động bo tròn khi tải lên thư viện logo", sau đó nhận xét: "hình như chưa có nơi quản lý các file logo trong kho?".
+- **Đã làm:**
+  1. `thu_vien_logo.cat_hinh_tron`: tự động crop vuông ở tâm theo cạnh nhỏ nhất để không méo elip, tạo mặt nạ tròn siêu mịn (supersampling 4x) khử răng cưa viền tròn, giữ nguyên kênh alpha (nền trong suốt). Mọi logo khi tải lên thư viện `thu_vien_logo.py` đều tự động chuyển thành hình tròn RGBA.
+  2. `thu_vien_logo._thong_tin` bổ sung `dung_boi` (danh sách quy trình đang sử dụng) và `luc` (thời gian tải lên) trong kết quả API `/api/edit/logos`.
+  3. Thêm tab **Logo** (`data-tab="logo"`, `#lib-count-logo`) trong trang Kho video (`library.html`), module `public/js/pages/library/logo.js`: hiển thị lưới thẻ logo tròn (nền caro trong suốt), tên, kích thước, thời gian tải, nhãn quy trình đang dùng, nút Tải logo lên (tự động cắt tròn), nút Xem ảnh gốc và nút Xoá logo (chặn xoá nếu đang có quy trình dùng).
+- **Đã kiểm:** 15 unit tests đạt 100% (`tests/test_thu_vien_logo.py`, kiểm tra 4 góc trong suốt, tâm giữ màu đỏ, crop vuông cạnh nhỏ, tích hợp ffmpeg thật).
