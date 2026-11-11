@@ -855,14 +855,16 @@ def tao_anh_bia_moi(muc_id: str, ai: bool = True, tieu_de: str | None = None, ng
             "so_nhan_vat": kq_ai.get("so_nhan_vat"), "giay_nhan_vat": kq_ai.get("giay_nhan_vat")}
 
 
-def _make_new_cover(product_id: str, source_id: str, title: str, opts: WorkflowOptions, st: dict) -> None:
+def _make_new_cover(product_id: str, source_id: str, title: str, opts: WorkflowOptions, st: dict, co_ten_moi: bool | None = None) -> None:
     """Ảnh bìa MỚI của thành phẩm (chế độ giữ video gốc), hai bước ghi riêng vào `st` để giao diện hiện từng bước:
     1. LẤY ẢNH BÌA GỐC của video nguồn (`st["cover_goc"]`: done | skip, lý do không dùng được ở `cover_goc_note`).
     2. Làm ảnh bìa mới (`st["cover"]`: running | done | error) LUÔN bằng AI (bước LÀM MỚI THUMBNAIL, `lam_moi_thumbnail`): Gemini làm mới ảnh bìa gốc cho KHÁC ảnh gốc và
        viết lại chữ trên ảnh, bỏ logo, tên kênh gốc (một prompt chuẩn; máy không in tên nữa). Không còn công tắc `cover_ai` (giữ trường để đọc cấu hình cũ, bị bỏ qua) và không còn đường làm tại máy: Gemini (rồi Meta AI phụ) chưa bật hoặc
        lỗi (hết hạn mức tạo ảnh...) thì `cover` = error kèm lý do ở `cover_error`, KHÔNG có ảnh mới. Lưu cạnh thành phẩm thành `<tên>.vi.jpg` (ô `thumb_vi_rel` của THÀNH PHẨM,
        nên Kho và Studio dùng chung và bộ đăng lấy từ đó); `cover_info` nói ảnh lấy từ đâu và khác ảnh gốc bao nhiêu.
-    Lỗi chỉ ghi chú: thành phẩm vẫn được đăng với ảnh bìa mặc định của nền tảng."""
+    Lỗi chỉ ghi chú: thành phẩm vẫn được đăng với ảnh bìa mặc định của nền tảng.
+    `co_ten_moi`: `title` có phải tên MỚI đã viết lại không (chỉ khi đúng thì tên được đưa lên ảnh). Không truyền thì suy từ `st["meta"] == "done"` (đường giữ video gốc);
+    đường dịch/lồng tiếng (`_save_product`) không có `st["meta"]` nên tự truyền."""
     if not opts.new_cover:
         return
     t_goc = time.time()
@@ -873,7 +875,7 @@ def _make_new_cover(product_id: str, source_id: str, title: str, opts: WorkflowO
     t_ai = time.time()
     try:
         # chỉ đưa tiêu đề lên ảnh khi nó thật sự là tên MỚI (`st["meta"] == "done"`); chưa viết lại thì title còn là tên gốc, không được in lên ảnh mới
-        info = tao_anh_bia_moi(product_id, tieu_de=title if st.get("meta") == "done" else None, nguon_id=source_id, anh_goc=(goc, ly_do), kieu=opts.cover_style)
+        info = tao_anh_bia_moi(product_id, tieu_de=title if (st.get("meta") == "done" if co_ten_moi is None else co_ten_moi) else None, nguon_id=source_id, anh_goc=(goc, ly_do), kieu=opts.cover_style)
         khac = info.get("ai_khac")
         if info.get("ai_nen") == "ghep":
             mo_mo_ta = f"AI hài hoà ảnh ghép {info.get('so_nhan_vat')} nhân vật cắt từ video"
@@ -1228,7 +1230,14 @@ def _save_product(job: dict, item: dict, workflow: str, st: dict, opts: Workflow
             _mark(item["id"], opts, "success", ("product",))
         if opts:
             moi = meta.get("titleVi") if (not meta.get("isVi") and meta.get("titleVi") and meta.get("titleVi") != meta.get("title")) else None   # chỉ khi tên đã được viết lại thật
-            _make_thumb_vi(item["id"], opts, st, tieu_de=moi)
+            if opts.new_cover:                                   # ảnh bìa MỚI (làm mới bằng AI hoặc ghép nhân vật) thay luôn ảnh bìa tiếng Việt: một lượt tạo ảnh, không tạo hai lần
+                try:
+                    _make_new_cover(out["id"], item["id"], title, opts, st, co_ten_moi=bool(moi))
+                except Exception as e:                           # lỗi trước khi vào được bước tạo ảnh (không lấy được ảnh bìa gốc...) không được làm thành phẩm bị ghi lỗi
+                    st.update(cover="error", cover_error=_error_text(e)[:200] or "Không tạo được ảnh bìa mới")
+                    _mark(item["id"], opts, "failed", ("newcover",), error=st["cover_error"])
+            else:
+                _make_thumb_vi(item["id"], opts, st, tieu_de=moi)
     except Exception as e:
         st["note"] = f"Không lưu được thành phẩm vào Kho: {_error_text(e)[:120]}"
         if opts:

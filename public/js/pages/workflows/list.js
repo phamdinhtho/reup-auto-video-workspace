@@ -108,6 +108,8 @@ function waBody(w) {
     ["Dựng video", o.render ? [o.hard_subs ? (o.cover ? "che phụ đề gốc" : "giữ phụ đề gốc") : "", o.burn_subs ? "in phụ đề mới" : "", "xuất mp4"].filter(Boolean).join(" · ") : "Không dựng video (chỉ mp3 + phụ đề)"],
     ["Chỉnh sửa tự động", o.render && o.auto_edit ? (editParts.join(", ") || "bật") : "Không"],
     ["Lưu thành phẩm", o.render && o.save_product !== false ? "Vào Kho (AutoReup / Thành phẩm)" : "Không lưu vào Kho"],
+    ["Tạo ảnh bìa mới", o.new_cover && o.render && o.save_product !== false
+      ? (o.cover_style === "nhan_vat" ? "Ghép 2 đến 3 nhân vật cắt từ video, AI hài hoà và vẽ chữ (tên tiếng Việt mới)" : "AI làm mới ảnh bìa gốc, chữ là tên tiếng Việt mới") : "Không"],
     thumbStep,
   ];
   const STEP_ICONS = { "Chọn video": "ui-filter", "Dịch và lồng tiếng": "ui-globe", "Dựng video": "ui-film",

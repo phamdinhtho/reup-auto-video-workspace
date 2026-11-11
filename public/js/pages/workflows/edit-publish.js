@@ -18,21 +18,26 @@ function waEditProduct(ctx) {
   const newCover = waToggle("Làm ảnh bìa mới bằng AI Gemini, dự phòng Meta AI (lấy ảnh bìa gốc, làm mới cho khác ảnh gốc, viết lại chữ) và đặt làm ảnh bìa khi đăng (YouTube, TikTok, Facebook Page)", !!o.new_cover);
   const coverHint = document.createElement("div");
   coverHint.className = "hint";
-  coverHint.textContent = "Hai bước: lấy ảnh bìa gốc của video gốc, rồi nhờ AI làm mới chính ảnh bìa gốc bằng MỘT prompt chuẩn: đổi khung cắt, góc nhìn, màu sắc, hậu cảnh để thumbnail khác ảnh gốc nhưng cùng chủ đề, viết lại mọi chữ trên ảnh bằng tiếng Việt với câu chữ khác bản gốc (ảnh không có chữ thì không thêm chữ), và bỏ logo, tên kênh (khoảng 1 phút mỗi video). AI chính là Gemini; Gemini hết hạn mức hoặc lỗi thì tự chuyển sang Meta AI (nếu đã đăng nhập). Không có đường làm ảnh tại máy: không AI nào dùng được thì ảnh bìa mới không tạo được và bài dùng ảnh bìa mặc định của nền tảng. Tự đặt làm ảnh bìa khi đăng lên YouTube, TikTok và Facebook Page; Facebook cá nhân chưa tự đặt được nên bài dùng ảnh bìa mặc định của nền tảng. Không tạo hay không đặt được ảnh thì bài vẫn được đăng.";
+  coverHint.textContent = "Hai bước: lấy ảnh bìa gốc của video gốc, rồi nhờ AI làm mới chính ảnh bìa gốc bằng MỘT prompt chuẩn: đổi khung cắt, góc nhìn, màu sắc, hậu cảnh để thumbnail khác ảnh gốc nhưng cùng chủ đề, viết lại mọi chữ trên ảnh bằng tiếng Việt với câu chữ khác bản gốc (ảnh không có chữ thì không thêm chữ), và bỏ logo, tên kênh (khoảng 1 phút mỗi video). AI chính là Gemini; Gemini hết hạn mức hoặc lỗi thì tự chuyển sang Meta AI (nếu đã đăng nhập). Không có đường làm ảnh tại máy: không AI nào dùng được thì ảnh bìa mới không tạo được và bài dùng ảnh bìa mặc định của nền tảng. Tự đặt làm ảnh bìa khi đăng lên YouTube, TikTok và Facebook Page; Facebook cá nhân chưa tự đặt được nên bài dùng ảnh bìa mặc định của nền tảng. Không tạo hay không đặt được ảnh thì bài vẫn được đăng. Ở chế độ dịch và lồng tiếng, ảnh này dùng tên tiếng Việt mới của video và THAY luôn ảnh bìa tiếng Việt bên dưới (chỉ tạo một lần).";
   // Kiểu ghép nhân vật (cover_style = "nhan_vat"): chỉ có nghĩa khi ảnh bìa mới bật. Máy cắt 2 đến 3 nhân vật khác nhau từ video, AI chỉ hài hoà và vẽ chữ (không vẽ lại mặt)
   const coverStyle = waToggle("Ghép nhân vật cắt từ video (giữ nguyên mặt và trang phục) thay vì để AI vẽ lại cả nhân vật", o.cover_style === "nhan_vat");
   const styleHint = document.createElement("div");
   styleHint.className = "hint";
   styleHint.textContent = "Máy tự tìm 2 đến 3 nhân vật khác nhau, rõ mặt, nhìn gần chính diện trong video, cắt khỏi nền và xếp cạnh nhau (khoảng 20 giây mỗi video), rồi nhờ AI sửa mép cắt, hài hoà ánh sáng, dựng nền điện ảnh và vẽ chữ nhưng giữ nguyên nhân vật. "
     + "Cần ba mô hình nhỏ ở thư mục Tools\tach-nhan-vat (cách tải ở docs/cai-dat.md). Video không có người rõ mặt (hoạt hình ít chi tiết, cảnh xa) thì ảnh bìa mới báo lỗi, không tự đổi sang kiểu AI vẽ lại.";
+  // Hai nhóm tách riêng: viết lại tên/mô tả chỉ có ở chế độ giữ video gốc (chế độ dịch luôn tự viết lại), còn ảnh bìa mới (kể cả kiểu ghép nhân vật) có ở CẢ HAI chế độ (11/11/2026)
   const rewriteBox = document.createElement("div");
   rewriteBox.className = "wfa-sub";
-  rewriteBox.append(rewriteMeta.el, rewriteHint, newCover.el, coverHint, waGate(newCover, coverStyle.el, styleHint));
+  rewriteBox.append(rewriteMeta.el, rewriteHint);
+  const coverBox = document.createElement("div");
+  coverBox.className = "wfa-sub";
+  coverBox.append(newCover.el, coverHint, waGate(newCover, coverStyle.el, styleHint));
   const syncProd = () => {
     prodHint.textContent = (isOrig() || render.input.checked)
       ? "Lưu bản cuối cùng (đã chỉnh sửa tự động nếu bật) thành mục mới trong Kho, nhóm AutoReup, kèm ảnh xem trước. Thành phẩm không bị quy trình nào lấy xử lý lại."
       : "Cần bật \"Dựng lại video có tiếng lồng\" ở mục Video xuất ra thì mới có video để lưu.";
     rewriteBox.hidden = !(isOrig() && saveProd.input.checked);
+    coverBox.hidden = !(saveProd.input.checked && (isOrig() || render.input.checked));      // dịch/lồng tiếng chỉ có thành phẩm (và ảnh bìa cho nó) khi dựng lại video
   };
   render.input.addEventListener("change", syncProd);
   saveProd.input.addEventListener("change", syncProd);
@@ -47,10 +52,10 @@ function waEditProduct(ctx) {
   const secProd = add(waSection("Thành phẩm", false, () => {
     if (!saveProd.input.checked) return "Không lưu vào Kho";
     return ["Lưu vào Kho", isOrig() && rewriteMeta.input.checked ? "viết lại tên/mô tả" : "",
-            isOrig() && newCover.input.checked ? (coverStyle.input.checked ? "ảnh bìa mới (ghép nhân vật + AI)" : "ảnh bìa mới (AI)") : "",
+            newCover.input.checked ? (coverStyle.input.checked ? "ảnh bìa mới (ghép nhân vật + AI)" : "ảnh bìa mới (AI)") : "",
             thumbVi.input.checked ? "ảnh bìa tiếng Việt" : ""].filter(Boolean).join(" · ");
   }));
-  secProd.body.append(saveProd.el, prodHint, rewriteBox, waGate(saveProd, thumbVi.el, thumbHint));
+  secProd.body.append(saveProd.el, prodHint, rewriteBox, coverBox, waGate(saveProd, thumbVi.el, thumbHint));
   thumbVi.input.addEventListener("change", () => secProd.refresh());
   coverStyle.input.addEventListener("change", () => secProd.refresh());
   return { saveProd, thumbVi, rewriteMeta, newCover, coverStyle, syncProd, sec: secProd };

@@ -595,7 +595,7 @@ class WorkflowOptions(BaseModel):
     dang: DangTrinhDuyet | None = None      # đăng thành phẩm vừa lưu lên kênh/page đã lưu bằng trình duyệt thật (cần save_product)
     thumb_vi: bool = False                  # tạo ảnh bìa tiếng Việt từ ảnh bìa video gốc (thay chữ Trung), đặt làm ảnh bìa khi đăng (cần save_product)
     rewrite_meta: bool = False              # chế độ giữ video gốc: viết lại tên và mô tả (AI) trước khi lưu thành phẩm để đăng (cần save_product); chế độ dịch luôn tự viết lại
-    new_cover: bool = False                 # chế độ giữ video gốc: tạo ảnh bìa MỚI (khung hình khác ảnh bìa gốc + tên thành phẩm in lên) cạnh thành phẩm (cần save_product)
+    new_cover: bool = False                 # tạo ảnh bìa MỚI (cả chế độ giữ video gốc lẫn dịch/lồng tiếng từ 11/11/2026) (khung hình khác ảnh bìa gốc + tên thành phẩm in lên) cạnh thành phẩm (cần save_product)
     cover_ai: bool = False                  # KHÔNG CÒN DÙNG (04/11/2026: mọi thumbnail mới đều do AI tạo, không tự xử lý): giữ để đọc cấu hình cũ, bị bỏ qua
     cover_style: Literal["nhan_vat"] | None = None   # kiểu ảnh bìa mới: None = AI làm mới ảnh bìa gốc (như cũ); "nhan_vat" = tự cắt 2 đến 3 nhân vật khác nhau từ video, ghép lại rồi nhờ AI hài hoà và vẽ chữ (giữ nguyên mặt và trang phục)
 

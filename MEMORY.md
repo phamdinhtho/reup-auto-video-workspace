@@ -425,3 +425,9 @@ Chuỗi yêu cầu của người dùng cho tab Hoàn thành (ảnh nút "Dọn 
 - **Tôi từng hiểu sai "series" là series nhiều phần (`chuoi_phan`) và dựng hộp thoại ba cấp (kênh → series → video) kèm API trả series; đã BỎ cả hai** (gỡ `chuoi_theo_muc` và trường `series` của danh sách ứng viên). Series nhiều phần chưa có ô chọn riêng ở tab Hoàn thành (dùng ô tìm + "Chọn tất cả"); nếu người dùng thật sự muốn thì nhóm theo `chuoi_phan` trong danh sách chính.
 - Video đã dọn ẩn mặc định, nhớ lựa chọn ở `localStorage`; nút dọn đầu tab vẫn dọn TẤT CẢ (không đổi hành vi cũ). Server vẫn tự kiểm điều kiện từng mã.
 - **Bẫy:** `id` của ô tick từng video nằm ở `dataset.id` (`libSyncSelection` đồng bộ theo đó); mã chọn có thể là thành phẩm vừa bị xoá nên sau khi dọn phải `lib.selected.clear()`.
+
+## Công tắc ảnh bìa mới và ghép nhân vật ở quy trình dịch (11/11/2026)
+
+Người dùng gửi ảnh mục "Thành phẩm" của một quy trình DỊCH (chỉ có "Lưu thành phẩm" và "Ảnh bìa tiếng Việt") và hỏi "sao không có công tắc thumbnail nhân vật". Nguyên nhân: tôi đặt công tắc ghép nhân vật trong nhóm chỉ hiện ở chế độ giữ video gốc, và ở chế độ dịch bước ảnh bìa mới cũng không hề chạy. **Đã sửa cả giao diện lẫn đường chạy** (xem `backend/CLAUDE.md`). Bài học: khi thêm tuỳ chọn mới, kiểm nó hiện ở MỌI chế độ của quy trình, không chỉ chế độ tôi đang nghĩ tới.
+- Ở chế độ dịch, ảnh bìa mới THAY ảnh bìa tiếng Việt (không tạo hai ảnh); chữ trên ảnh chỉ là tên mới khi tên tiếng Việt đã được viết lại thật.
+- **Đã kiểm:** bấm thật trên Edge ẩn (tạo quy trình dịch, thấy công tắc, bật, Lưu, server giữ `mode dub, new_cover true, cover_style nhan_vat`) và 6 test mới. **Chưa chạy** một quy trình dịch thật tới bước ảnh bìa (cần Gemini thật).

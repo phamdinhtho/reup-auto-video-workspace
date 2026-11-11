@@ -90,8 +90,8 @@ function waEditPanel(w) {
       save_product: saveProd.input.checked,
       thumb_vi: saveProd.input.checked && thumbVi.input.checked,
       rewrite_meta: isOrig() && saveProd.input.checked && rewriteMeta.input.checked,
-      new_cover: isOrig() && saveProd.input.checked && newCover.input.checked,
-      cover_style: isOrig() && saveProd.input.checked && newCover.input.checked && coverStyle.input.checked ? "nhan_vat" : null,   // ghép nhân vật cắt từ video (null = AI làm mới ảnh bìa gốc như cũ)
+      new_cover: saveProd.input.checked && newCover.input.checked,
+      cover_style: saveProd.input.checked && newCover.input.checked && coverStyle.input.checked ? "nhan_vat" : null,   // ghép nhân vật cắt từ video (null = AI làm mới ảnh bìa gốc như cũ)
       cover_ai: false,                                        // không còn công tắc: ảnh bìa mới luôn do AI tạo (server bỏ qua trường này)
       dang: null,                                             // đăng là việc của tầng Studio (trang Điều phối), không còn là tuỳ chọn của quy trình
       export_srt: srt.input.checked,

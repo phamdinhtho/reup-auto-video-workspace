@@ -80,7 +80,7 @@ STAGES = (
     Stage("qc", "Kiểm tra thành phẩm", ("render", "edit"), (), _renders),
     Stage("product", "Lưu thành phẩm vào Kho", ("edit", "qc", "meta"), ("save_product",), _saves, optional=True),
     Stage("newcover", "Ảnh bìa mới bằng AI", ("product",), ("new_cover", "cover_style"),
-          lambda o: _original(o) and bool(o.get("new_cover")) and _saves(o), optional=True),
+          lambda o: bool(o.get("new_cover")) and _saves(o), optional=True),     # cả chế độ dịch/lồng tiếng (11/11/2026) chứ không chỉ giữ video gốc
     Stage("cover", "Ảnh bìa tiếng Việt", ("download",), ("thumb_vi",),
           lambda o: bool(o.get("thumb_vi")) and _saves(o), optional=True),
     # "studio" còn trong danh sách khoá dù quy trình không còn tuỳ chọn đó: bỏ khoá thì chữ ký đổi và mọi dấu "publish" đã ghi thành STALE
