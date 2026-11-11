@@ -5,6 +5,9 @@ try { lib.tab = localStorage.getItem("clipnest-lib-tab") || "source"; } catch {}
 // Danh sách phát (series nhiều phần, series.js) nằm TRONG tab Video gốc như một kiểu xem: `lib.srcView` = "videos" (lưới video) | "series" (danh sách phát)
 lib.srcView = "videos";
 try { lib.srcView = localStorage.getItem("clipnest-lib-srcview") === "series" ? "series" : "videos"; } catch {}
+// Tab Hoàn thành: mặc định ẨN video đã dọn dẹp (`archived`: còn hồ sơ link, không còn file); nút bật/tắt `#lib-show-cleaned` nhớ ở localStorage
+lib.showCleaned = false;
+try { lib.showCleaned = localStorage.getItem("clipnest-lib-show-cleaned") === "1"; } catch {}
 if (lib.tab === "series") { lib.tab = "source"; lib.srcView = "series"; }          // khoá cũ từ lúc Danh sách phát còn là tab riêng
 if (!["source", "product", "completed", "excluded", "files"].includes(lib.tab)) lib.tab = "source";
 if (location.hash.slice(1) === "series") { lib.tab = "source"; lib.srcView = "series"; }       // library.html#series mở thẳng danh sách phát
@@ -32,7 +35,7 @@ const flowState = (i) => (i.flow && i.flow.status) || "none";
 const scoped = () => {
   if (lib.tab === "excluded") return lib.items.filter((i) => i.excluded);
   if (lib.tab === "product") return lib.items.filter((i) => isProduct(i) && !isCompleted(i) && !i.excluded);
-  if (lib.tab === "completed") return lib.items.filter((i) => isCompleted(i) && !i.excluded);
+  if (lib.tab === "completed") return lib.items.filter((i) => isCompleted(i) && !i.excluded && (lib.showCleaned || !i.archived));
   return lib.items.filter((i) => !isProduct(i) && !isCompleted(i) && !i.excluded);
 };
 const PROCESS_MAX = 50;   // số video tối đa mỗi lần chuyển sang Quy trình
@@ -121,7 +124,11 @@ function renderStats() {
   const ok = lib.items.filter((i) => !i.missing);
   const src = ok.filter((i) => !isProduct(i) && !isCompleted(i));
   const prod = ok.filter((i) => isProduct(i) && !isCompleted(i));
-  const done = lib.items.filter((i) => isCompleted(i) && !i.excluded);   // gồm cả video đã dọn file (còn hồ sơ link)
+  const daDon = lib.items.filter((i) => isCompleted(i) && !i.excluded && i.archived).length;      // đã dọn file, còn hồ sơ link
+  const done = lib.items.filter((i) => isCompleted(i) && !i.excluded && (lib.showCleaned || !i.archived));   // số trên tab = số video đang được liệt kê
+  $("lib-show-cleaned").checked = lib.showCleaned;
+  $("lib-show-cleaned-t").textContent = `Hiện video đã dọn dẹp (${daDon})`;
+  $("lib-show-cleaned-wrap").hidden = !daDon;
   $("lib-count-excluded").textContent = String(lib.items.filter((i) => i.excluded).length);
   $("lib-count-source").textContent = String(src.length);
   $("lib-count-product").textContent = String(prod.length);

@@ -66,6 +66,7 @@
                 <div id="lib-tab-note" class="hint"></div>
                 <div id="lib-completed-bar" class="lib-studio" hidden>
                   <span id="lib-completed-sum" class="hint"></span>
+                  <label id="lib-show-cleaned-wrap" class="check" title="Video đã dọn dẹp chỉ còn hồ sơ link (không còn file) nên mặc định được ẩn khỏi danh sách Hoàn thành" hidden><input id="lib-show-cleaned" type="checkbox" autocomplete="off"><span id="lib-show-cleaned-t">Hiện video đã dọn dẹp</span></label>
                   <button id="lib-completed-clean" class="btn secondary small" type="button" disabled><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-trash"/></svg>Dọn dẹp Hoàn thành</button>
                 </div>
                 <div id="lib-toolbar">
@@ -120,6 +121,7 @@
                     <input id="lib-split-n" class="text-input" type="number" min="2" max="20" step="1" value="3" aria-label="Số phần cần chia" autocomplete="off">
                     <span class="hint">phần</span>
                   </span>
+                  <button id="lib-clean-selected" class="btn secondary small" type="button" disabled hidden title="Dọn dẹp các video Hoàn thành đã chọn: xoá thành phẩm và mọi dữ liệu, chỉ giữ link để không bị tải lại. Không khôi phục được."><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-trash"/></svg>Dọn dẹp video đã chọn</button>
                   <button id="lib-delete" class="btn secondary small" type="button" disabled hidden title="Xoá các thành phẩm đã chọn khỏi Kho (xoá file, không khôi phục được). Video gốc giữ nguyên."><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-trash"/></svg>Xoá thành phẩm</button>
                   <button id="lib-exclude" class="btn secondary small" type="button" disabled title="Loại bỏ các video đã chọn: không xử lý, xoá file nặng, lịch và quét kênh sẽ không lưu lại"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-archive"/></svg>Loại bỏ</button>
                   <button id="lib-select-none" class="btn secondary small" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-x"/></svg>Bỏ chọn</button>

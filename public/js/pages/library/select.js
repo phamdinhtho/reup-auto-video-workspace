@@ -10,10 +10,25 @@ function updateSelectBar() {
   $("lib-join").disabled = n < 2;
   $("lib-split").disabled = !n;
   $("lib-exclude").disabled = !lib.items.some((i) => lib.selected.has(i.id) && canExclude(i));
+  const donDuoc = lib.tab === "completed" && typeof libDoneDaChon === "function" ? libDoneDaChon() : [];      // tab Hoàn thành: dọn dẹp những video đã chọn (cleanup.js)
+  $("lib-clean-selected").hidden = lib.tab !== "completed";
+  $("lib-clean-selected").disabled = !donDuoc.length;
+  setBtnText($("lib-clean-selected"), donDuoc.length ? `Dọn dẹp ${donDuoc.length} video (${fmtBytes(donDuoc.reduce((n, c) => n + c.size, 0))})` : "Dọn dẹp video đã chọn");
+  libSyncSelection();
   const nTp = lib.items.filter((i) => lib.selected.has(i.id) && isProduct(i)).length;   // xoá hàng loạt chỉ cho thành phẩm
   $("lib-delete").hidden = !nTp;
   $("lib-delete").disabled = !nTp;
   setBtnText($("lib-delete"), nTp > 1 ? `Xoá ${nTp} thành phẩm` : "Xoá thành phẩm");
+}
+
+// Đồng bộ mọi ô tick trên danh sách với `lib.selected`: ô của từng video và ô ở tiêu đề nhóm (chọn hết / nửa chọn / chưa chọn)
+function libSyncSelection() {
+  for (const c of document.querySelectorAll("#lib-grid .vsel")) c.checked = lib.selected.has(c.dataset.id);
+  for (const g of document.querySelectorAll("#lib-grid .lib-gsel")) {
+    const n = g._ids.filter((id) => lib.selected.has(id)).length;
+    g.checked = n === g._ids.length;
+    g.indeterminate = n > 0 && n < g._ids.length;
+  }
 }
 
 function setLibSelected(on) {

@@ -9177,6 +9177,10 @@ dialog.confirm-dlg::backdrop {
   flex-wrap: wrap;
 }
 
+#lib-completed-bar { align-items: center; }
+/* Ô tick ở tiêu đề nhóm của danh sách Kho (render.js: groupSelect) */
+.lib-gsel { flex: none; width: 16px; height: 16px; margin: 0 2px 0 0; cursor: pointer; accent-color: var(--primary, currentColor); }
+
 .btn.cf-danger:not(.secondary):not(.icon-btn) {
   background: var(--error-text);
   border-color: var(--error-text);

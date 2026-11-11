@@ -98,45 +98,83 @@ $("lib-clean-go").addEventListener("click", async () => {
 });
 
 /* ----- Tab Hoàn thành: dọn dẹp (GET/POST /api/library/cleanup-completed) -----
-   Xoá thành phẩm và mọi dữ liệu của video gốc, chỉ giữ hồ sơ link (kèm tên, kênh, ảnh bìa gốc) để quét kênh/lưu link sau không tải lại. */
-const libDone = { count: 0, products: 0, bytes: 0, ids: [], busy: false };
+   Xoá thành phẩm và mọi dữ liệu của video gốc, chỉ giữ hồ sơ link (kèm tên, kênh, ảnh bìa gốc) để quét kênh/lưu link sau không tải lại.
+   Chọn video ngay TRÊN DANH SÁCH (11/11/2026, người dùng: "làm ở ngoài cho gọn"): ô tick từng video, ô tick ở tiêu đề mỗi nhóm (kênh, hoặc nhóm "Thành phẩm: <quy trình>"),
+   hoặc lọc kênh rồi "Chọn tất cả"; thanh "Đã chọn" có nút "Dọn dẹp N video". Nút "Dọn dẹp Hoàn thành" ở đầu tab dọn TẤT CẢ video đủ điều kiện.
+   Server vẫn tự kiểm lại điều kiện từng mã (`kho.completed_unit`), không tin danh sách của trình duyệt. */
+const libDone = { count: 0, products: 0, bytes: 0, items: [], busy: false };
+const LIB_DONE_LO = 400;          // server nhận tối đa 500 mã mỗi lần
 
 async function libCompletedLoad() {
   try {
     const res = await fetch("/api/library/cleanup-completed");
     const d = await jsonOrEmpty(res);
     if (!res.ok) throw new Error();
-    Object.assign(libDone, { count: d.count || 0, products: d.products || 0, bytes: d.bytes || 0, ids: (d.items || []).map((c) => c.id) });
+    Object.assign(libDone, { count: d.count || 0, products: d.products || 0, bytes: d.bytes || 0, items: d.items || [] });
   } catch {
-    Object.assign(libDone, { count: 0, products: 0, bytes: 0, ids: [] });
+    Object.assign(libDone, { count: 0, products: 0, bytes: 0, items: [] });
   }
   $("lib-completed-sum").textContent = libDone.count
-    ? `${libDone.count} video có thể dọn (${libDone.products} thành phẩm), lấy lại khoảng ${fmtBytes(libDone.bytes)}.`
-    : "Chưa có video nào cần dọn: video đã dọn vẫn nằm ở đây, giữ link để không bị tải lại.";
+    ? `${libDone.count} video có thể dọn (${libDone.products} thành phẩm), lấy lại khoảng ${fmtBytes(libDone.bytes)}. Tick video hoặc cả nhóm bên dưới rồi bấm "Dọn dẹp" ở thanh Đã chọn để chỉ dọn một phần.`
+    : "Chưa có video nào cần dọn: video đã dọn vẫn giữ link để không bị tải lại (bật \"Hiện video đã dọn dẹp\" để xem).";
   $("lib-completed-clean").disabled = !libDone.count || libDone.busy;
+  if (typeof updateSelectBar === "function") updateSelectBar();       // nút dọn ở thanh Đã chọn cần danh sách ứng viên
 }
 
-$("lib-completed-clean").addEventListener("click", async () => {
-  if (!libDone.count || libDone.busy) return;
+// Các video gốc dọn được ứng với những mục đang chọn (thành phẩm thì tính theo video gốc của nó); chỉ giữ mã mà server liệt kê là dọn được
+function libDoneDaChon() {
+  const duoc = new Map(libDone.items.map((c) => [c.id, c]));
+  const ids = new Set();
+  for (const id of lib.selected) {
+    const i = lib.items.find((x) => x.id === id);
+    const goc = i && i.product && i.source_id ? i.source_id : id;
+    if (duoc.has(goc)) ids.add(goc);
+  }
+  return [...ids].map((id) => duoc.get(id));
+}
+
+// Xác nhận rồi dọn các video gốc `cho` (phần tử của libDone.items)
+async function libDonVideo(cho) {
+  if (!cho.length || libDone.busy) return;
+  const bytes = cho.reduce((n, c) => n + c.size, 0);
+  const sp = cho.reduce((n, c) => n + c.products, 0);
   const ok = await confirmDialog(
-    `Dọn dẹp ${libDone.count} video đã Hoàn thành, lấy lại khoảng ${fmtBytes(libDone.bytes)}?\n`
-    + `SẼ XOÁ VĨNH VIỄN: ${libDone.products} thành phẩm (video cuối), file video và tiếng gốc, lời gốc, bản dịch, bản tiếng đã đọc, phụ đề và các bản dựng.\n`
+    `Dọn dẹp ${cho.length} video đã Hoàn thành, lấy lại khoảng ${fmtBytes(bytes)}?\n`
+    + `SẼ XOÁ VĨNH VIỄN: ${sp} thành phẩm (video cuối), file video và tiếng gốc, lời gốc, bản dịch, bản tiếng đã đọc, phụ đề và các bản dựng.\n`
     + "GIỮ LẠI: link video gốc, tên, kênh, ảnh bìa gốc và dấu Hoàn thành. Quét kênh hay lưu link sau này sẽ bỏ qua video, không tải và không xử lý lại.\n"
     + "Không khôi phục được; muốn làm lại video nào thì phải xoá mục đó rồi lưu lại từ link.",
     { title: "Dọn dẹp video Hoàn thành?", ok: "Xoá và giữ link", danger: true });
   if (!ok) return;
   libDone.busy = true;
   $("lib-completed-clean").disabled = true;
+  const ids = cho.map((c) => c.id);
+  let cleaned = 0, products = 0, freed = 0, skipped = 0;
   try {
-    const res = await fetch("/api/library/cleanup-completed", { method: "POST", headers: { "Content-Type": "application/json" },
-                                                                body: JSON.stringify({ item_ids: libDone.ids }) });
-    const d = await jsonOrEmpty(res);
-    if (!res.ok) throw new Error(typeof d.detail === "string" ? d.detail : "Không dọn được");
-    toast(`✓ Đã dọn ${d.cleaned} video (xoá ${d.products} thành phẩm), lấy lại ${fmtBytes(d.freed)}${d.skipped.length ? `; ${d.skipped.length} video không còn đủ điều kiện nên giữ nguyên` : ""}`);
+    for (let i = 0; i < ids.length; i += LIB_DONE_LO) {
+      const res = await fetch("/api/library/cleanup-completed", { method: "POST", headers: { "Content-Type": "application/json" },
+                                                                  body: JSON.stringify({ item_ids: ids.slice(i, i + LIB_DONE_LO) }) });
+      const d = await jsonOrEmpty(res);
+      if (!res.ok) throw new Error(typeof d.detail === "string" ? d.detail : "Không dọn được");
+      cleaned += d.cleaned; products += d.products; freed += d.freed; skipped += d.skipped.length;
+    }
+    toast(`✓ Đã dọn ${cleaned} video (xoá ${products} thành phẩm), lấy lại ${fmtBytes(freed)}${skipped ? `; ${skipped} video không còn đủ điều kiện nên giữ nguyên` : ""}`);
   } catch (e) {
-    toast(e.message);
+    toast(cleaned ? `Đã dọn ${cleaned} video rồi dừng: ${e.message}` : e.message);
   }
   libDone.busy = false;
+  lib.selected.clear();                                               // mã đã chọn có thể là thành phẩm vừa bị xoá
   await Promise.all([libCompletedLoad(), loadLibrary()]);
+}
+
+$("lib-completed-clean").addEventListener("click", () => libDonVideo(libDone.items));
+$("lib-clean-selected").addEventListener("click", () => libDonVideo(libDoneDaChon()));
+
+// Mặc định ẩn video đã dọn (còn hồ sơ link, không còn file) để tab Hoàn thành chỉ liệt kê video còn gì để xem; bật thì hiện lại, nhớ ở localStorage
+$("lib-show-cleaned").addEventListener("change", () => {
+  lib.showCleaned = $("lib-show-cleaned").checked;
+  try { localStorage.setItem("clipnest-lib-show-cleaned", lib.showCleaned ? "1" : "0"); } catch {}
+  renderStats();
+  renderLibrary();
+  updateSelectBar();
 });
 if (lib.tab === "completed") libCompletedLoad();           // mở thẳng vào tab Hoàn thành (setTab chạy trước khi file này nạp xong)

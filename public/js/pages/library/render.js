@@ -81,6 +81,25 @@ function summaryOf(items) {
   return `${items.length} video · ${fmtBytes(bytes)}`;
 }
 
+// Ô tick ở tiêu đề nhóm (nền tảng hoặc kênh/nhóm "Thành phẩm: <quy trình>"): chọn hoặc bỏ chọn mọi video có ô chọn trong nhóm; trạng thái nửa chọn do `libSyncSelection` (select.js) cập nhật
+function groupSelect(list, ten) {
+  const ids = list.filter((i) => !i.missing).map((i) => i.id);
+  if (!ids.length) return null;
+  const cb = document.createElement("input");
+  cb.type = "checkbox";
+  cb.className = "lib-gsel";
+  cb._ids = ids;
+  cb.checked = ids.every((id) => lib.selected.has(id));
+  cb.setAttribute("aria-label", `Chọn cả nhóm ${ten}`);
+  cb.title = `Chọn hoặc bỏ chọn cả nhóm "${ten}" (${ids.length} video)`;
+  cb.addEventListener("click", (e) => e.stopPropagation());           // bấm ô tick không làm gập/mở nhóm
+  cb.addEventListener("change", () => {
+    for (const id of ids) cb.checked ? lib.selected.add(id) : lib.selected.delete(id);
+    updateSelectBar();
+  });
+  return cb;
+}
+
 function groupDetails(key, className, platform) {
   const d = document.createElement("details");
   d.className = className;
@@ -103,7 +122,9 @@ function renderLibrary() {
   libEmpty.textContent = scoped().length ? "Không có video nào khớp bộ lọc."
     : lib.tab === "product" ? "Chưa có thành phẩm. Chạy một quy trình ở tab Lịch (hoặc chia/nối video) để có thành phẩm ở đây."
     : lib.tab === "excluded" ? "Chưa loại bỏ video nào. Ở tab Video gốc, mở menu ⋯ trên thẻ video và chọn \"Loại bỏ\" (hoặc chọn nhiều video rồi bấm Loại bỏ) cho video bạn không muốn xử lý."
-    : lib.tab === "completed" ? "Chưa có video nào được đánh dấu Hoàn thành. Vào tab Thành phẩm, mở menu ⋯ trên thẻ video và chọn \"Đánh dấu hoàn thành\"."
+    : lib.tab === "completed" ? (!lib.showCleaned && lib.items.some((i) => isCompleted(i) && !i.excluded && i.archived)
+      ? "Các video Hoàn thành đều đã dọn dẹp nên đang được ẩn. Bật \"Hiện video đã dọn dẹp\" ở trên để xem lại danh sách (còn link, không còn file)."
+      : "Chưa có video nào được đánh dấu Hoàn thành. Vào tab Thành phẩm, mở menu ⋯ trên thẻ video và chọn \"Đánh dấu hoàn thành\".")
     : 'Kho còn trống. Bấm "Thêm video bằng link" ở trên, hoặc "Lưu vào kho" ở tab Kênh đã lưu hoặc Tải video.';
   if (!scoped().length && lib.tab === "source" && !lib.jobs.length) {   // kho trống: dẫn thẳng tới việc cần làm
     libEmpty.append(" ");
@@ -129,6 +150,8 @@ function renderLibrary() {
     const platformItems = [...chans.values()].flat();
     const pd = groupDetails("p:" + p, "lib-plat", p);
     const ps = document.createElement("summary");
+    const pcb = groupSelect(platformItems, p);
+    if (pcb) ps.appendChild(pcb);
     const logo = logoEl(p);
     if (logo) ps.appendChild(logo);
     const pn = document.createElement("b");
@@ -143,6 +166,8 @@ function renderLibrary() {
       const list = chans.get(c);
       const cd = groupDetails(`c:${p}/${c}`, "lib-chan");
       const cs = document.createElement("summary");
+      const ccb = groupSelect(list, c);
+      if (ccb) cs.appendChild(ccb);
       const cn = document.createElement("b");
       cn.textContent = c;
       const cc = document.createElement("span");
@@ -245,6 +270,7 @@ function buildCard(i) {
     const c = document.createElement("input");
     c.type = "checkbox";
     c.className = "vsel";
+    c.dataset.id = i.id;
     c.setAttribute("aria-label", "Chọn video này");
     c.checked = lib.selected.has(i.id);
     c.addEventListener("change", () => {
