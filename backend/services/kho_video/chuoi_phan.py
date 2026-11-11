@@ -131,22 +131,35 @@ def _tim(db, item: dict, ten_goc: str, so_phan: int):
     return None
 
 
-def tim_chuoi(item: dict, ten_goc: str, so_phan: int) -> dict | None:
-    """Series đã có mà video này (phần `so_phan`, tên gốc đã bỏ số phần `ten_goc`) nối tiếp được, hoặc None. Chỉ đọc."""
+def _tim_anh_em(db, anh_em: list):
+    """Series đang chứa một trong các mục ANH EM (các phần khác của cùng một video dài đã chia); None nếu chưa có. Khác `_tim`: KHÔNG tra theo độ giống tên, vì tên gốc của các phần
+    là tên video gốc (có thể là "Phần 32" của cả một bộ phim) và sẽ khớp nhầm vào series của bộ phim."""
+    anh_em = [m for m in (anh_em or []) if m]
+    if not anh_em:
+        return None
+    r = db.execute("SELECT c.* FROM chuoi_phan c JOIN chuoi_phan_muc m ON m.chuoi_id = c.id WHERE m.muc_id IN (" + ",".join("?" * len(anh_em)) + ") LIMIT 1", anh_em).fetchone()
+    return dict(r) if r is not None else None
+
+
+def tim_chuoi(item: dict, ten_goc: str, so_phan: int, anh_em: list | None = None) -> dict | None:
+    """Series đã có mà video này (phần `so_phan`, tên gốc đã bỏ số phần `ten_goc`) nối tiếp được, hoặc None. Chỉ đọc. `anh_em` (không None) = đây là một PHẦN của video dài đã chia:
+    chỉ tìm series của chính mục hoặc của các mục anh em, không tra theo độ giống tên."""
     db = csdl_chinh.ket_noi()
     try:
         cu = db.execute("SELECT c.* FROM chuoi_phan c JOIN chuoi_phan_muc m ON m.chuoi_id = c.id WHERE m.muc_id = ?", (item.get("id"),)).fetchone()
         if cu is not None:                                  # video này đã được ghi: giữ nguyên series cũ (chạy lại cho cùng kết quả)
             return dict(cu)
-        return _tim(db, item, ten_goc, so_phan)
+        return _tim_anh_em(db, anh_em) if anh_em is not None else _tim(db, item, ten_goc, so_phan)
     finally:
         db.close()
 
 
-def ghi_phan(item: dict, ten_goc_day_du: str, so_phan: int, ten_series: str, ten_moi_day_du: str = "") -> dict:
+def ghi_phan(item: dict, ten_goc_day_du: str, so_phan: int, ten_series: str, ten_moi_day_du: str = "", anh_em: list | None = None) -> dict:
     """Ghi video vào series của nó (tìm series giống, không có thì tạo mới với `ten_series`) rồi trả series. Gọi lại cho cùng video thì cập nhật chứ
     không nhân đôi. Trả {id, ten_moi, ...} của series."""
-    ten_goc, _ = tach_phan(ten_goc_day_du)
+    # `anh_em` (không None) = PHẦN của video dài đã chia: series riêng của video gốc đó, tìm theo mục anh em; `ten_goc_day_du` là khoá `chia:<mã video gốc>` (không giống tên thật nào
+    # nên các video khác không nhập nhầm vào và `_tim` của chúng không khớp), giữ nguyên không cắt số phần
+    ten_goc = ten_goc_day_du if anh_em is not None else tach_phan(ten_goc_day_du)[0]
     with _khoa:
         db = csdl_chinh.ket_noi()
         try:
@@ -154,7 +167,7 @@ def ghi_phan(item: dict, ten_goc_day_du: str, so_phan: int, ten_series: str, ten
             try:
                 bay_gio = _bay_gio()
                 cu = db.execute("SELECT c.* FROM chuoi_phan c JOIN chuoi_phan_muc m ON m.chuoi_id = c.id WHERE m.muc_id = ?", (item["id"],)).fetchone()
-                chuoi = dict(cu) if cu is not None else _tim(db, item, ten_goc, so_phan)
+                chuoi = dict(cu) if cu is not None else (_tim_anh_em(db, anh_em) if anh_em is not None else _tim(db, item, ten_goc, so_phan))
                 if chuoi is None:
                     chuoi = {"id": tao_ma_moi(), "kenh": khoa_kenh(item), "nen_tang": str(item.get("platform") or "")[:40],
                              "ten_kenh": str(item.get("channel") or "")[:120], "profile_id": item.get("profile_id") or None,
@@ -179,6 +192,8 @@ def ghi_phan(item: dict, ten_goc_day_du: str, so_phan: int, ten_series: str, ten
 def dang_ky_tu_ban_luu(item: dict, ten_goc_day_du: str, ten_moi_da_luu: str) -> None:
     """Video đã viết tên từ lần chạy trước (dùng lại bản nhớ): bảo đảm nó có trong series để các phần sau nối tiếp được. Không tìm được số phần
     trong tên gốc thì không làm gì. Nếu tên đã lưu chưa có "Phần N" (viết trước khi có tính năng này) thì lấy nguyên tên đó làm tên series."""
+    if item.get("part_of"):                               # phần của video dài đã chia: series riêng, ghi ở `quy_trinh._ten_theo_chuoi_phan`
+        return
     ten_goc, so_phan = tach_phan(ten_goc_day_du)
     if so_phan is None:
         return
@@ -241,6 +256,8 @@ def quet_kho(thu: bool = False) -> dict:
             continue
         if it.get("excluded"):
             tk["da_loai_bo"] += 1
+            continue
+        if it.get("part_of") or it.get("split_into"):         # phần của video dài đã chia (và video gốc đã chia): series riêng của chúng ghi lúc viết tên, không quét theo số phần trong tên
             continue
         _, so_phan = tach_phan(it.get("title"))
         if so_phan is None:

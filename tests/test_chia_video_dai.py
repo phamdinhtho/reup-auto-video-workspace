@@ -70,6 +70,13 @@ class ChiaThatTest(unittest.TestCase):
         _ff("-f", "lavfi", "-i", "testsrc2=size=160x90:rate=10:duration=900", "-f", "lavfi", "-i", "sine=frequency=330:sample_rate=16000:duration=900",
             "-c:v", "libx264", "-preset", "ultrafast", "-g", "20", "-keyint_min", "20", "-sc_threshold", "0", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "32k", "-shortest",
             str(cls.mau / "tron.mp4"))
+        _ff("-f", "lavfi", "-i", "testsrc2=size=160x90:rate=10:duration=900", "-f", "lavfi", "-i", "sine=frequency=330:sample_rate=16000:duration=900",
+            "-af", "volume=0:enable='between(t,255.5,257)+between(t,301.1,301.7)+between(t,340.5,342.5)'",
+            "-c:v", "libx264", "-preset", "ultrafast", "-g", "20", "-keyint_min", "20", "-sc_threshold", "0", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "32k", "-shortest",
+            str(cls.mau / "im.mp4"))                                                                          # có khoảng lặng
+        _ff("-i", str(cls.mau / "im.mp4"), "-c", "copy", str(cls.mau / "im.mkv"))                                 # cùng nội dung, đuôi mkv
+        _ff("-i", str(cls.mau / "im.mp4"), "-an", "-c:v", "copy", str(cls.mau / "im_hinh.mp4"))
+        _ff("-i", str(cls.mau / "im.mp4"), "-vn", "-c:a", "copy", str(cls.mau / "im.m4a"))
         _ff("-i", str(cls.mau / "tron.mp4"), "-an", "-c:v", "copy", str(cls.mau / "hinh.mp4"))                    # bản hình riêng
         _ff("-i", str(cls.mau / "tron.mp4"), "-vn", "-c:a", "copy", str(cls.mau / "tieng.m4a"))                   # bản tiếng riêng
 
@@ -86,12 +93,12 @@ class ChiaThatTest(unittest.TestCase):
             p.start()
             self.addCleanup(p.stop)
 
-    def _muc(self, tach=False, **extra) -> dict:
-        shutil.copy(self.mau / ("hinh.mp4" if tach else "tron.mp4"), self.root / "YouTube/K/v.mp4")
-        m = {"id": "a1", "key": "yt:a1", "url": "https://youtu.be/a1", "title": "Phim dài", "channel": "K", "platform": "YouTube", "rel": "YouTube/K/v.mp4", "ext": "mp4",
+    def _muc(self, tach=False, mau="tron", duoi="mp4", **extra) -> dict:
+        shutil.copy(self.mau / (f"{mau}_hinh.mp4" if tach and mau != "tron" else "hinh.mp4" if tach else f"{mau}.{duoi}"), self.root / f"YouTube/K/v.{duoi}")
+        m = {"id": "a1", "key": "yt:a1", "url": "https://youtu.be/a1", "title": "Phim dài", "channel": "K", "platform": "YouTube", "rel": f"YouTube/K/v.{duoi}", "ext": duoi,
              "duration": 900.0, "size": 1, "added_at": "2026-10-01T10:00:00", "src_lang": "zh", "workflow_id": "wf1", "profile_id": "pf1"}
         if tach:
-            shutil.copy(self.mau / "tieng.m4a", self.root / "YouTube/K/v.m4a")
+            shutil.copy(self.mau / ("tieng.m4a" if mau == "tron" else f"{mau}.m4a"), self.root / "YouTube/K/v.m4a")
             m.update(audio_rel="YouTube/K/v.m4a", audio_ext="m4a")
         m.update(extra)
         lib._save_index([m])
@@ -105,9 +112,80 @@ class ChiaThatTest(unittest.TestCase):
         self.assertEqual((cat[0], cat[-1]), (0.0, 900.0))
         self.assertTrue(all(round(c, 3) % 2 == 0 for c in cat[1:-1]), cat)
 
+    def test_silence_detection_returns_file_times_not_window_times(self):
+        lang = cv.khoang_im_lang(self.mau / "im.mp4", 200.0, 400.0)
+        mong = [(255.5, 257.0), (301.1, 301.7), (340.5, 342.5)]
+        self.assertEqual(len(lang), 3, lang)
+        for (s0, e0), (m0, m1) in zip(lang, mong):
+            self.assertAlmostEqual(s0, m0, delta=0.3)
+            self.assertAlmostEqual(e0, m1, delta=0.3)
+        self.assertEqual(cv.khoang_im_lang(self.mau / "tron.mp4", 200.0, 400.0), [], "tiếng liên tục thì không có khoảng lặng")
+
+    def test_cut_is_a_keyframe_inside_a_silence_and_the_trap_silence_is_skipped(self):
+        k, cach = cv.chon_diem_cat(self.mau / "im.mp4", None, 300.0)
+        self.assertEqual((cach, round(k, 3)), ("im_lang", 342.0))                  # 342 nằm trong khoảng lặng dài 2 giây; khoảng lặng 301,1 đến 301,7 gần hơn nhưng không chứa khung khoá nào
+        self.assertEqual(round(k, 3) % 2, 0.0)
+
+    def test_without_any_silence_it_falls_back_to_the_nearest_keyframe(self):
+        k, cach = cv.chon_diem_cat(self.mau / "tron.mp4", None, 300.0)
+        self.assertEqual((cach, round(k, 3)), ("khung_khoa", 300.0))
+
+    def test_separate_audio_file_is_used_to_find_the_silence(self):
+        k, cach = cv.chon_diem_cat(self.mau / "im_hinh.mp4", self.mau / "im.m4a", 300.0)        # file hình không có tiếng: phải nhìn file tiếng riêng
+        self.assertEqual((cach, round(k, 3)), ("im_lang", 342.0))
+        k2, cach2 = cv.chon_diem_cat(self.mau / "im_hinh.mp4", None, 300.0)
+        self.assertEqual(cach2, "khung_khoa", "không có tiếng để dò thì rơi về khung khoá gần nhất")
+
+    def test_mp4_source_is_cut_exactly_in_the_nearest_silence_not_forced_onto_a_keyframe(self):
+        k, cach = cv.chon_diem_cat(self.mau / "im.mp4", None, 300.0, can_khung_khoa=False)
+        self.assertEqual(cach, "im_lang")
+        self.assertAlmostEqual(k, 301.4, delta=0.4, msg="giữa khoảng lặng 301,1 đến 301,7 (gần mục tiêu nhất), không phải khung khoá")
+        self.assertNotEqual(round(k, 1) % 2, 0.0)
+
+    def test_split_of_an_mp4_cuts_in_the_silence_and_records_how_each_cut_was_chosen(self):
+        self._muc(mau="im")
+        phan = cv.chia_muc("a1", 6, 5, giu_goc=True)
+        self.assertEqual(len(phan), 3)
+        d1 = _thoi_luong(self.root / lib.get_item(phan[0]["id"])["rel"])
+        self.assertAlmostEqual(d1, 301.5, delta=3.0, msg="phần đầu dài tới giữa khoảng lặng ở ~301,4 giây thay vì cắt cứng ở 300")
+        p2, p3 = lib.get_item(phan[1]["id"])["part_of"], lib.get_item(phan[2]["id"])["part_of"]
+        self.assertIsNone(lib.get_item(phan[0]["id"])["part_of"]["cach_cat"], "phần 1 bắt đầu từ đầu video, không có điểm cắt")
+        self.assertEqual(p2["cach_cat"], "im_lang")
+        self.assertIn(p3["cach_cat"], ("khung_khoa", "im_lang", "gan_im_lang"))
+        self.assertAlmostEqual(p2["tu"], 301.4, delta=0.5)
+
+    def test_part_starting_between_keyframes_keeps_picture_and_sound_in_sync(self):
+        """Điểm cắt không phải khung khoá: khung hình ở giây thứ 2 của phần phải đúng là khung của video gốc tại (điểm bắt đầu + 2 giây), không bị đệm cảnh cũ."""
+        import numpy as np
+        from PIL import Image
+        self._muc(mau="im")
+        phan = cv.chia_muc("a1", 6, 5, giu_goc=True)
+        muc2 = lib.get_item(phan[1]["id"])
+        tu = muc2["part_of"]["tu"]
+        self.assertNotEqual(round(tu, 1) % 2, 0.0, "điểm bắt đầu không nằm ở khung khoá (khung khoá ở các giây chẵn)")
+
+        def khung(duong_dan, t):
+            ra = self._t.name + "/f.png"
+            _ff("-i", str(duong_dan), "-ss", f"{t:.3f}", "-frames:v", "1", "-vf", "scale=160:90", ra)
+            return np.asarray(Image.open(ra).convert("L"), dtype="float32")
+        f_phan = khung(self.root / muc2["rel"], 2.0)
+        gan = min(float(np.abs(f_phan - khung(self.mau / "im.mp4", tu + 2.0 + d)).mean()) for d in (-0.1, 0.0, 0.1))      # lệch tối đa một khung (10 khung/giây)
+        xa = float(np.abs(f_phan - khung(self.mau / "im.mp4", tu - 1.0)).mean())                                         # cảnh 3 giây trước: phải khác hẳn
+        self.assertLess(gan, 2.0)
+        self.assertGreater(xa, gan + 5.0)
+
+    def test_mkv_source_still_cuts_on_a_keyframe_inside_a_silence(self):
+        self._muc(mau="im", duoi="mkv")
+        phan = cv.chia_muc("a1", 6, 5, giu_goc=True)
+        self.assertEqual(len(phan), 3)
+        p2 = lib.get_item(phan[1]["id"])["part_of"]
+        self.assertEqual((p2["tu"], p2["cach_cat"]), (342.0, "im_lang"), "mkv không có danh sách chỉnh sửa nên điểm cắt phải là khung khoá nằm trong khoảng lặng")
+        for p in phan:
+            self.assertEqual(sorted(_luong(self.root / lib.get_item(p["id"])["rel"])), ["audio", "video"])
+
     def test_split_into_parts_that_cover_the_whole_video(self):
         self._muc()
-        phan = cv.chia_muc("a1", nguong_phut=6, phan_phut=5)                    # 15 phút > 6 phút: 900/300 = 3 phần
+        phan = cv.chia_muc("a1", nguong_phut=6, phan_phut=5, giu_goc=True)     # 15 phút > 6 phút: 900/300 = 3 phần
         self.assertEqual(len(phan), 3)
         tong = 0.0
         for k, p in enumerate(phan, 1):
@@ -128,12 +206,12 @@ class ChiaThatTest(unittest.TestCase):
         self.assertAlmostEqual(tong, 900.0, delta=6.0, msg="các phần ghép lại đủ video gốc")
         goc = lib.get_item("a1")
         self.assertEqual(goc["split_into"], [p["id"] for p in phan])
-        self.assertTrue((self.root / goc["rel"]).is_file(), "mặc định giữ file video gốc")
+        self.assertTrue((self.root / goc["rel"]).is_file(), "giu_goc=True thì giữ file video gốc")
         self.assertEqual(len({lib.get_item(p["id"])["key"] for p in phan} | {goc["key"]}), 4, "khoá không trùng nhau")
 
     def test_second_call_returns_the_same_parts_without_cutting_again(self):
         self._muc()
-        a = cv.chia_muc("a1", 6, 5)
+        a = cv.chia_muc("a1", 6, 5, giu_goc=True)
         n_file = len(list((self.root / "YouTube/K").glob("*.mp4")))
         b = cv.chia_muc("a1", 6, 5)
         self.assertEqual([p["id"] for p in a], [p["id"] for p in b])
@@ -149,6 +227,37 @@ class ChiaThatTest(unittest.TestCase):
             f = self.root / muc["rel"]
             self.assertEqual(sorted(_luong(f)), ["audio", "video"])
             self.assertAlmostEqual(_thoi_luong(f), 300.0, delta=4.5)
+
+    def test_default_removes_the_original_file_but_keeps_the_link_so_channel_scans_do_not_redownload(self):
+        """Người dùng chốt 11/11/2026: mặc định gỡ file gốc (đỡ tốn gấp đôi dung lượng) nhưng giữ link để quét kênh không tải lại."""
+        self._muc()
+        phan = cv.chia_muc("a1", 6, 5)
+        goc = lib.get_item("a1")
+        self.assertFalse((self.root / "YouTube/K/v.mp4").exists())
+        self.assertTrue(goc["archived"])
+        self.assertEqual((goc["url"], goc["key"]), ("https://youtu.be/a1", "yt:a1"))
+        self.assertIsNotNone(lib.find_by_key("yt:a1"), "khoá video gốc vẫn được nhận ra nên lần quét kênh sau bỏ qua")
+        self.assertEqual(len(phan), 3)
+
+    def test_truncated_part_aborts_the_split_before_the_original_is_removed(self):
+        self._muc()
+        that = co_so_tac_vu._do_file
+        lan = []
+
+        def do_gia(nguon):
+            r = dict(that(nguon))
+            if str(nguon).endswith(".mp4") and "YouTube" in str(nguon) and "v.mp4" not in str(nguon):
+                lan.append(nguon)
+                if len(lan) == 2:
+                    r["duration"] = 30.0                                                    # phần thứ hai "dài 30 giây" thay vì ~300: coi như cắt cụt
+            return r
+        with mock.patch.object(cv, "_do_file", do_gia):
+            with self.assertRaises(HTTPException) as e:
+                cv.chia_muc("a1", 6, 5)
+        self.assertIn("cắt bị cụt", str(e.exception.detail))
+        self.assertTrue((self.root / "YouTube/K/v.mp4").is_file(), "video gốc còn nguyên vì việc chia bị huỷ")
+        self.assertFalse(lib.get_item("a1").get("archived"))
+        self.assertEqual([i["id"] for i in lib.list_items()], ["a1"])
 
     def test_drop_original_keeps_the_record_but_removes_the_file(self):
         self._muc()
@@ -215,7 +324,7 @@ class ChiaThatTest(unittest.TestCase):
         from backend.services import tang
         self._muc()
         self.assertEqual(tang.thong_ke()["luu_tru"]["chua_xu_ly"], 1)
-        cv.chia_muc("a1", 6, 5)                                                           # 15 phút -> 3 phần
+        cv.chia_muc("a1", 6, 5, giu_goc=True)                                              # 15 phút -> 3 phần, giữ file gốc
         tk = tang.thong_ke()["luu_tru"]
         self.assertEqual((tk["video_goc"], tk["chua_xu_ly"]), (4, 3), "video gốc vẫn là một video trong Kho nhưng chỉ ba phần là việc chờ xử lý")
 
@@ -272,7 +381,7 @@ class NhanPhanTest(unittest.TestCase):
 class TuyChonTest(unittest.TestCase):
     def test_options_defaults_and_limits(self):
         o = WorkflowOptions(langs=["vi"])
-        self.assertEqual((o.split_over_min, o.split_part_min, o.split_keep_original), (None, 80, True))
+        self.assertEqual((o.split_over_min, o.split_part_min, o.split_keep_original), (None, 80, False), "mặc định gỡ file gốc, giữ link")
         self.assertEqual(WorkflowOptions(langs=["vi"], split_over_min=110).split_over_min, 110)
         with self.assertRaises(ValueError):
             WorkflowOptions(langs=["vi"], split_over_min=5)

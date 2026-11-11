@@ -592,7 +592,7 @@ class WorkflowOptions(BaseModel):
     sub_credit: TenVietsub = None           # xem DubJob.sub_credit
     split_over_min: int | None = Field(None, ge=10, le=3000)   # tự CHIA video dài hơn chừng này phút thành nhiều phần trước khi xử lý (None = không chia); xem dung_video/chia_video_dai.py
     split_part_min: int = Field(80, ge=10, le=600)             # độ dài mong muốn mỗi phần (phút): số phần = làm tròn(thời lượng / giá trị này), ít nhất 2
-    split_keep_original: bool = True                           # giữ file video gốc sau khi chia (tắt: gỡ file gốc, giữ hồ sơ link, đỡ tốn gấp đôi dung lượng)
+    split_keep_original: bool = False                          # giữ file video gốc sau khi chia (mặc định TẮT theo yêu cầu người dùng: gỡ file gốc nhưng giữ hồ sơ link để quét kênh không tải lại, đỡ tốn gấp đôi dung lượng)
     srt_facebook: bool = False
     sub_style: SubStyle | None = None
     genre: str | None = Field(None, pattern=r"^[a-z_]{0,20}$")
@@ -653,7 +653,7 @@ class LibraryChiaDai(BaseModel):
     """Nút "Chia video dài thành các phần" ở Kho (dung_video/chia_video_dai.py): dài hơn `over_min` phút thì chia đều, mỗi phần khoảng `part_min` phút."""
     over_min: int = Field(110, ge=10, le=3000)
     part_min: int = Field(80, ge=10, le=600)
-    keep_original: bool = True
+    keep_original: bool = False
 
 
 class LibrarySrcLang(BaseModel):

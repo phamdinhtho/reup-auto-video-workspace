@@ -1275,7 +1275,7 @@ def add_product(src: Path, title: str, workflow: str, source_id: str, duration: 
 _THONG_SO_THUA_HUONG = ("src_lang", "hard_subs", "hard_sub_lang", "hard_sub_pos", "gender", "genre")
 
 
-def add_part(parent: dict, item_id: str, so_phan: int, tong: int, final: Path, rel: str, tu: float, den: float) -> dict:
+def add_part(parent: dict, item_id: str, so_phan: int, tong: int, final: Path, rel: str, tu: float, den: float, cach_cat: str | None = None) -> dict:
     """Ghi một PHẦN của video dài đã chia (`dung_video/chia_video_dai.py`) vào chỉ mục như MỘT VIDEO GỐC MỚI: cùng nền tảng, kênh, quy trình đã gán và thông số
     xử lý riêng với video gốc (nên mọi quy trình lấy video theo nguồn đều thấy phần), tên "<tên> (k/n)", `part_of` ghi video gốc, số phần, tổng số phần và đoạn [tu, den]
     (giây) của video gốc. Khoá `<khoá video gốc>#p<k>` để không trùng khoá của video gốc; `added_at` bằng video gốc nên các phần xếp ngay chỗ video gốc và theo thứ tự phần."""
@@ -1290,7 +1290,7 @@ def add_part(parent: dict, item_id: str, so_phan: int, tong: int, final: Path, r
         "channel": parent.get("channel"), "channel_url": parent.get("channel_url"), "description": parent.get("description") or "", "duration": round(den - tu, 3),
         "width": rong, "height": cao, "fps": parent.get("fps"), "ext": final.suffix.lstrip(".").lower() or "mp4", "audio_rel": None, "audio_ext": None, "rel": rel,
         "thumb_rel": thumb.relative_to(LIBRARY_DIR).as_posix() if co_anh else None, "size": final.stat().st_size, "added_at": parent.get("added_at"),
-        "part_of": {"source_id": parent["id"], "so_phan": int(so_phan), "tong": int(tong), "tu": round(tu, 1), "den": round(den, 1)},
+        "part_of": {"source_id": parent["id"], "so_phan": int(so_phan), "tong": int(tong), "tu": round(tu, 1), "den": round(den, 1), "cach_cat": cach_cat},   # cach_cat: cách chọn điểm cắt ĐẦU phần này (im_lang, gan_im_lang, khung_khoa, chia_deu; None ở phần 1)
     }
     for k in ("workflow_id", "profile_id", *_THONG_SO_THUA_HUONG):
         if parent.get(k) not in (None, ""):

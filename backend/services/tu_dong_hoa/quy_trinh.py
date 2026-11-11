@@ -222,7 +222,10 @@ def _nhan_phan(ten: str, item: dict) -> str:
     if not isinstance(p, dict) or not p.get("so_phan"):
         return ten
     goc = _bo_nhan_phan_cu(ten)
-    nhan = f"{int(p['so_phan'])}/{int(p['tong'])}"
+    so = int(p["so_phan"])
+    if goc.lower().rstrip().endswith(f"phần {so}"):
+        return goc                                       # tên đã mang nhãn "Phần k" do series ghép (`_ten_theo_chuoi_phan`): không thêm lần nữa
+    nhan = f"{so}/{int(p['tong'])}"
     return f"{goc} ({nhan})" if chuoi_phan.tach_phan(goc)[1] is not None else f"{goc} - Phần {nhan}"
 
 
@@ -371,6 +374,9 @@ def _ten_theo_chuoi(item: dict, title: str, description: str, genre, note, cues:
     Có số phần: tìm series đã có của CÙNG kênh nguồn mà tên gốc (bỏ số phần) đủ giống; có thì AI nhận tên series đó và máy ghép "<tên series> - Phần N";
     chưa có thì AI viết tên chung không mang số phần, máy ghép số phần của chính video này rồi tạo series mới. Ghi video vào bảng `chuoi_phan`.
     Lỗi cơ sở dữ liệu của series không bao giờ làm hỏng việc viết tên (rơi về cách cũ, tên vẫn giữ số phần). Trả (tên, mô tả, hashtag)."""
+    p = item.get("part_of")
+    if isinstance(p, dict) and p.get("so_phan") and p.get("source_id"):         # phần của video dài đã chia: series riêng của video gốc
+        return _ten_theo_chuoi_phan(item, title, description, genre, note, cues, p)
     ten_goc, so_phan = chuoi_phan.tach_phan(title)
     if so_phan is None:
         return _translate_meta(title, description, genre, note, cues)
@@ -389,6 +395,34 @@ def _ten_theo_chuoi(item: dict, title: str, description: str, genre, note, cues:
         chuoi_phan.ghi_phan(item, title, so_phan, ten_series, tieu_de)
     except Exception:                      # noqa: BLE001
         pass
+    return tieu_de, d, tags
+
+
+def _ten_theo_chuoi_phan(item: dict, title: str, description: str, genre, note, cues, p: dict) -> tuple:
+    """`_ten_theo_chuoi` cho một PHẦN của video dài đã chia (`dung_video/chia_video_dai.py`): các phần của MỘT video gốc thành MỘT series riêng, tên "<tên series> - Phần k"; lúc đăng
+    YouTube, bộ đăng lấy tên series làm tên DANH SÁCH PHÁT nên các phần tự vào một danh sách phát. Khác series thường: series tìm theo các mục anh em (cùng `part_of.source_id`),
+    không theo độ giống tên (tên gốc của phần có thể là "Phần 32" của cả một bộ phim, sẽ khớp nhầm vào series của bộ phim); số phần là số phần của việc chia (k), tên series giữ nguyên
+    số phần riêng của video gốc nếu có. Phần đầu được xử lý nhờ AI viết tên chung (không mang số phần), các phần sau dùng lại đúng tên đó. Lỗi series không làm hỏng việc viết tên."""
+    so_phan = int(p["so_phan"])
+    ten_goc = _bo_nhan_phan_cu(title)
+    try:
+        anh_em = [m["id"] for m in lib.list_items() if (m.get("part_of") or {}).get("source_id") == p["source_id"]]       # gồm cả chính phần này: chạy lại thì dùng lại series của nó
+        chuoi = chuoi_phan.tim_chuoi(item, ten_goc, so_phan, anh_em=anh_em)
+    except Exception:                      # noqa: BLE001 - chỉ là gợi ý nối series
+        anh_em, chuoi = None, None
+    ten_series = (chuoi or {}).get("ten_moi") or None
+    t, d, tags = _translate_meta(ten_goc, description, genre, note, cues, chuoi={"so_phan": so_phan, "ten_series": ten_series})
+    if not ten_series:
+        ten_moi, so = chuoi_phan.tach_phan(t)
+        if chuoi_phan.do_giong(t, ten_goc) >= 1.0:
+            return t, d, tags              # không viết lại được (rơi về nguyên văn do lỗi): giữ nguyên để người gọi không lưu bản chưa dịch
+        ten_series = ten_moi if so == so_phan else t        # AI chèn đúng số phần của phần này thì bỏ; số phần riêng của video gốc (Phần 32) thì giữ
+    tieu_de = chuoi_phan.ghep_ten(ten_series, so_phan)
+    if anh_em is not None:
+        try:
+            chuoi_phan.ghi_phan(item, f"chia:{p['source_id']}", so_phan, ten_series, tieu_de, anh_em=anh_em)
+        except Exception:                  # noqa: BLE001
+            pass
     return tieu_de, d, tags
 
 

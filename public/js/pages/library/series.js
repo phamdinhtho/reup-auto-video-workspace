@@ -87,7 +87,7 @@ function serChuoi(s) {
   } else {
     main.append(serEl("b", "ser-ten", s.ten));
   }
-  if (s.ten_goc) main.append(serEl("small", "hint", `Tên gốc: ${s.ten_goc}`));
+  if (s.ten_goc) main.append(serEl("small", "hint", s.ten_goc.startsWith("chia:") ? "Các phần của một video dài đã chia tự động" : `Tên gốc: ${s.ten_goc}`));
 
   const chips = serEl("div", "ser-parts");
   for (const p of s.phan) {

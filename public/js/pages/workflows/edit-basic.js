@@ -211,7 +211,7 @@ function waEditSchedule(ctx) {
   chiaNguong.setAttribute("aria-label", "Chia khi dài hơn (phút)");
   const chiaPhan = soPhut(wo.split_part_min, 80, 10, 600);
   chiaPhan.setAttribute("aria-label", "Độ dài mỗi phần (phút)");
-  const chiaGiu = waToggle("Giữ file video gốc sau khi chia (tắt thì gỡ file gốc, giữ link, đỡ tốn gấp đôi dung lượng)", wo.split_keep_original !== false);
+  const chiaGiu = waToggle("Giữ file video gốc sau khi chia (mặc định tắt: gỡ file gốc nhưng giữ link để quét kênh không tải lại, đỡ tốn gấp đôi dung lượng)", wo.split_keep_original === true);
   const chiaHint = document.createElement("div");
   chiaHint.className = "hint";
   // Cùng công thức với chia_video_dai.so_phan: dài hơn ngưỡng thì chia đều thành làm tròn(thời lượng / độ dài mỗi phần) phần, ít nhất 2

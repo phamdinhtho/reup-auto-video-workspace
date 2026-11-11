@@ -50,12 +50,12 @@ async function chiaVideoDai(i) {
   }
   if (kh.phan < 2) return toast("Video chưa đủ dài để chia thành các phần ~80 phút");
   const ok = await confirmDialog(`Chia "${i.title || "video"}" (${formatDuration(kh.thoi_luong)}) thành ${kh.phan} phần, mỗi phần khoảng ${Math.round(kh.moi_phan_phut)} phút?\n`
-    + "Cắt bằng chép luồng (không mã hoá lại), mỗi phần là một video gốc riêng trong Kho để xử lý và gửi Studio từng phần. File video gốc được giữ lại; video gốc không còn được quy trình lấy xử lý nguyên.",
+    + "Cắt bằng chép luồng (không mã hoá lại), mỗi phần là một video gốc riêng trong Kho để xử lý và gửi Studio từng phần. Sau khi chia xong, file video gốc được gỡ để đỡ tốn dung lượng nhưng link vẫn giữ (quét kênh không tải lại).",
     { title: "Chia video dài?", ok: `Chia ${kh.phan} phần` });
   if (!ok) return;
   toast("Đang chia video, video dài có thể mất vài phút...");
   try {
-    const res = await fetch(`/api/library/${encodeURIComponent(i.id)}/split-long`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ over_min: 10, part_min: 80, keep_original: true }) });
+    const res = await fetch(`/api/library/${encodeURIComponent(i.id)}/split-long`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ over_min: 10, part_min: 80, keep_original: false }) });
     const d = await jsonOrEmpty(res);
     if (!res.ok) throw new Error(typeof d.detail === "string" ? d.detail : "Không chia được");
     toast(`✓ Đã chia thành ${d.phan.length} phần`);

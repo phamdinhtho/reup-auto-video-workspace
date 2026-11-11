@@ -264,7 +264,8 @@ function buildCard(i) {
     pb.className = "flow-badge";
     pb.dataset.state = "none";
     pb.textContent = `Phần ${i.part_of.so_phan}/${i.part_of.tong}`;
-    pb.title = `Một phần của video dài đã chia: từ ${formatDuration(i.part_of.tu)} đến ${formatDuration(i.part_of.den)} của video gốc`;
+    const CACH = { im_lang: "cắt đúng chỗ lặng", gan_im_lang: "cắt gần chỗ lặng", khung_khoa: "không tìm thấy chỗ lặng nên cắt tại khung hình khoá gần nhất (có thể giữa câu)", chia_deu: "cắt đúng điểm chia đều (không dò được chỗ lặng)" };
+    pb.title = `Một phần của video dài đã chia: từ ${formatDuration(i.part_of.tu)} đến ${formatDuration(i.part_of.den)} của video gốc` + (i.part_of.cach_cat ? `. Điểm bắt đầu: ${CACH[i.part_of.cach_cat] || i.part_of.cach_cat}` : "");
     info.appendChild(pb);
   }
   if (i.edited) {   // đã xuất từ trang Chỉnh sửa: dấu + định dạng; mở lại sẽ hiện thông số lần xuất gần nhất
@@ -381,7 +382,7 @@ function buildCard(i) {
     addItem("ui-list", i.workflow_id ? "Đổi quy trình" : "Chuyển vào quy trình", "Chọn quy trình sẽ xử lý video này. Video đã có quy trình thì được cảnh báo trước khi chuyển.", () => assignWorkflow(i));
   }
   if (!i.missing && !isProduct(i) && !i.part_of && !i.archived && !(i.split_into && i.split_into.length) && (i.duration || 0) > 600) {   // chia tay thành các phần ~80 phút (đây cũng là việc quy trình tự làm khi bật "Tự chia video dài")
-    addItem("ui-scissors", "Chia thành các phần (~80 phút)", "Cắt video dài thành nhiều phần bằng chép luồng (không mã hoá lại, nhanh); mỗi phần là một video gốc riêng trong Kho để xử lý và gửi Studio từng phần", () => chiaVideoDai(i));
+    addItem("ui-scissors", "Chia thành các phần (~80 phút)", "Cắt video dài thành nhiều phần bằng chép luồng (không mã hoá lại, nhanh); mỗi phần là một video gốc riêng trong Kho để xử lý và gửi Studio từng phần; file gốc được gỡ sau khi chia (giữ link)", () => chiaVideoDai(i));
   }
   if (canExclude(i)) {
     addItem("ui-archive", "Loại bỏ", "Không xử lý video này: xoá file nặng, giữ link để lịch và quét kênh không lưu lại. Khôi phục được ở tab Loại bỏ.", () => excludeItems([i.id]), true);
