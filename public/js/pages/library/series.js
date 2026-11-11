@@ -162,4 +162,25 @@ async function serDelete(s) {
   await libSeriesLoad();
 }
 
+// Quét Kho: server duyệt video gốc có số phần trong tên gốc và đã được viết lại tên rồi ghi vào series (POST /api/series/quet).
+async function serQuet() {
+  const nut = $("lib-series-scan"), ghiChu = $("lib-series-scan-note");
+  nut.disabled = true;
+  ghiChu.textContent = "Đang quét Kho...";
+  try {
+    const res = await fetch("/api/series/quet", { method: "POST" });
+    const d = await jsonOrEmpty(res);
+    if (!res.ok) throw new Error(typeof d.detail === "string" ? d.detail : "Không quét được Kho");
+    const cho = d.chua_viet_ten ? `; ${d.chua_viet_ten} video có số phần nhưng chưa viết lại tên (quy trình chạy tới sẽ tự ghi)` : "";
+    ghiChu.textContent = `Đã quét ${d.quet} mục: ${d.co_so_phan} video có số phần, ghi ${d.da_ghi} video (${d.series_moi} series mới, ${d.phan_moi} phần mới)${cho}${d.loi ? `; ${d.loi} video lỗi` : ""}.`;
+    toast(`✓ Quét xong: thêm ${d.phan_moi} phần, ${d.series_moi} series mới`);
+  } catch (e) {
+    ghiChu.textContent = "";
+    toast(e.message);
+  }
+  nut.disabled = false;
+  await libSeriesLoad();
+}
+$("lib-series-scan").addEventListener("click", serQuet);
+
 libSeriesLoad();      // lấy số series để hiện trên tab ngay khi mở trang

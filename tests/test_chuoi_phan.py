@@ -1,7 +1,6 @@
 """Series nhiều phần (services/kho_video/chuoi_phan.py): nhận diện "Phần N", so khớp series theo kênh nguồn, bảng mới, lời nhắc AI và nối vào bước viết tên.
 Mọi thứ trong thư mục tạm; AI được giả (không gọi chat web)."""
 
-import os
 from pathlib import Path
 import sqlite3
 import tempfile
@@ -152,6 +151,60 @@ class BangSeriesTest(NenSeries):
         self.assertTrue(chuoi_phan.xoa(c1["id"]))
         self.assertEqual(self.sql("SELECT COUNT(*) FROM chuoi_phan_muc WHERE chuoi_id = ?", c1["id"])[0][0], 0)       # xoá cả danh sách phần (ON DELETE CASCADE)
         self.assertFalse(chuoi_phan.xoa(c1["id"]))
+
+
+class QuetKhoTest(NenSeries):
+    """`quet_kho`: ghi vào series các video gốc có số phần trong tên gốc và đã viết lại tên; Kho là danh sách giả."""
+
+    @staticmethod
+    def video(ma, tieu_de, ten_moi=None, kenh="Kênh A", **them):
+        m = {"id": ma, "platform": "Bilibili", "channel": kenh, "title": tieu_de, "added_at": f"2026-11-0{ma[-1]}T10:00:00"}
+        if ten_moi:
+            m["meta_vi"] = {"key": "k", "title": ten_moi, "desc": "d"}
+        m.update(them)
+        return m
+
+    def quet(self, kho_gia, thu=False):
+        with mock.patch("backend.services.kho_video.kho.list_items", return_value=kho_gia):
+            return chuoi_phan.quet_kho(thu)
+
+    def kho_mau(self):
+        return [
+            self.video("v3", "斗罗大陆 第3集", "Đấu La Tái Xuất - Phần 3"),        # cố ý để phần lớn đứng trước trong danh sách
+            self.video("v1", "斗罗大陆 第1集", "Đấu La Tái Xuất - Phần 1"),
+            self.video("v2", "斗罗大陆 第2集", "Tên lệch hẳn vì viết riêng từng video"),
+            self.video("v4", "斗罗大陆 第4集"),                                      # có số phần nhưng chưa viết lại tên
+            self.video("v5", "Video không có số phần", "Tên mới"),
+            self.video("p1", "Thành phẩm Phần 1", "x", platform="AutoReup", product={"workflow": "QT"}),
+            self.video("e1", "Truyện khác Phần 1", "Tên khác", excluded={"at": "2026-11-05"}),
+        ]
+
+    def test_thu_chi_dem_khong_ghi(self):
+        tk = self.quet(self.kho_mau(), thu=True)
+        self.assertEqual((tk["quet"], tk["thanh_pham"], tk["da_loai_bo"], tk["co_so_phan"], tk["chua_viet_ten"], tk["san_sang"]), (7, 1, 1, 4, 1, 3))
+        self.assertEqual(tk["da_ghi"], 0)
+        self.assertEqual(self.sql("SELECT COUNT(*) FROM chuoi_phan")[0][0], 0)
+
+    def test_quet_ghi_theo_thu_tu_phan_va_chay_lai_khong_nhan_doi(self):
+        tk = self.quet(self.kho_mau())
+        self.assertEqual((tk["da_ghi"], tk["loi"], tk["series_moi"], tk["phan_moi"]), (3, 0, 1, 3))
+        self.assertEqual(self.sql("SELECT ten_moi FROM chuoi_phan"), [("Đấu La Tái Xuất",)])           # phần 1 tạo series dù phần 3 đứng trước trong danh sách
+        self.assertEqual(self.sql("SELECT so_phan, muc_id FROM chuoi_phan_muc ORDER BY so_phan"), [(1, "v1"), (2, "v2"), (3, "v3")])
+        lai = self.quet(self.kho_mau())
+        self.assertEqual((lai["series_moi"], lai["phan_moi"]), (0, 0))
+        self.assertEqual(self.sql("SELECT COUNT(*) FROM chuoi_phan_muc")[0][0], 3)
+
+    def test_mot_video_loi_khong_dung_ca_luot_quet(self):
+        that = chuoi_phan.dang_ky_tu_ban_luu
+
+        def hong_voi_v2(item, a, b):
+            if item["id"] == "v2":
+                raise sqlite3.OperationalError("hỏng")
+            return that(item, a, b)
+
+        with mock.patch.object(chuoi_phan, "dang_ky_tu_ban_luu", hong_voi_v2):
+            tk = self.quet(self.kho_mau())
+        self.assertEqual((tk["da_ghi"], tk["loi"]), (2, 1))
 
 
 class LoiNhacTest(unittest.TestCase):

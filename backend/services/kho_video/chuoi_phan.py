@@ -186,6 +186,61 @@ def dang_ky_tu_ban_luu(item: dict, ten_goc_day_du: str, ten_moi_da_luu: str) -> 
     ghi_phan(item, ten_goc_day_du, so_phan, ten_series if so_da_luu == so_phan else ten_moi_da_luu, ten_moi_da_luu)
 
 
+def _dem(db) -> tuple:
+    return (db.execute("SELECT COUNT(*) FROM chuoi_phan").fetchone()[0], db.execute("SELECT COUNT(*) FROM chuoi_phan_muc").fetchone()[0])
+
+
+def quet_kho(thu: bool = False) -> dict:
+    """Quét các video gốc đang có trong Kho và ghi vào series những video có số phần trong tên gốc VÀ đã được viết lại tên (`meta_vi`; chưa viết lại
+    thì chưa có tên series để nối, lần chạy quy trình sau sẽ tự ghi). Thành phẩm và video đã loại bỏ bị bỏ qua. Xử lý Phần nhỏ trước, nên phần
+    đầu tạo series rồi các phần sau nối vào; chạy lại nhiều lần không nhân đôi (mỗi video một dòng). `thu` = chỉ đếm, không ghi.
+    Trả số liệu tóm tắt (không kèm tên video)."""
+    from backend.services.kho_video import kho            # nhập muộn: tránh vòng nhập
+    tk = {"thu": bool(thu), "quet": 0, "thanh_pham": 0, "da_loai_bo": 0, "co_so_phan": 0, "chua_viet_ten": 0, "san_sang": 0,
+          "da_ghi": 0, "loi": 0, "series_moi": 0, "phan_moi": 0}
+    ung = []
+    for it in kho.list_items():
+        tk["quet"] += 1
+        if it.get("product") or it.get("platform") in ("AutoReup", "ClipNest"):
+            tk["thanh_pham"] += 1
+            continue
+        if it.get("excluded"):
+            tk["da_loai_bo"] += 1
+            continue
+        _, so_phan = tach_phan(it.get("title"))
+        if so_phan is None:
+            continue
+        tk["co_so_phan"] += 1
+        mv = it.get("meta_vi")
+        ten_moi = mv.get("title") if isinstance(mv, dict) and isinstance(mv.get("title"), str) else ""
+        if not ten_moi.strip():
+            tk["chua_viet_ten"] += 1
+            continue
+        ung.append((khoa_kenh(it), so_phan, it.get("added_at") or "", it, ten_moi))
+    tk["san_sang"] = len(ung)
+    if thu:
+        return tk
+    ung.sort(key=lambda x: (x[0], x[1], x[2]))
+    db = csdl_chinh.ket_noi()
+    try:
+        truoc = _dem(db)
+    finally:
+        db.close()
+    for _, _, _, it, ten_moi in ung:
+        try:
+            dang_ky_tu_ban_luu(it, it.get("title") or "", ten_moi)
+            tk["da_ghi"] += 1
+        except Exception:                                # noqa: BLE001 - một video lỗi không làm dừng cả lượt quét
+            tk["loi"] += 1
+    db = csdl_chinh.ket_noi()
+    try:
+        sau = _dem(db)
+    finally:
+        db.close()
+    tk["series_moi"], tk["phan_moi"] = sau[0] - truoc[0], sau[1] - truoc[1]
+    return tk
+
+
 # ---------------------------------------------------------------- xem và sửa (API)
 def danh_sach_phat(kenh: str | None = None) -> list:
     """Các kênh nguồn có series, mỗi kênh một danh sách phát: [{kenh, nen_tang, ten_kenh, series: [{id, ten, ten_goc, phan: [...]}]}], phần xếp theo số phần.

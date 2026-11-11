@@ -15,6 +15,12 @@ async def danh_sach_series(kenh: str | None = Query(None, max_length=300)):
     return {"kenh": await run_in_threadpool(chuoi_phan.danh_sach_phat, kenh)}
 
 
+@router.post("/api/series/quet")
+async def quet_kho_series(thu: bool = Query(False)):
+    """Quét video gốc trong Kho rồi ghi vào series những video có số phần trong tên gốc và đã được viết lại tên. `thu=true` chỉ đếm, không ghi."""
+    return await run_in_threadpool(chuoi_phan.quet_kho, thu)
+
+
 @router.patch("/api/series/{chuoi_id}")
 async def doi_ten_series(chuoi_id: str, req: ChuoiPhanDoiTen):
     """Đổi tên series: các phần viết SAU dùng tên mới, tên đã ghép của các phần cũ giữ nguyên."""
