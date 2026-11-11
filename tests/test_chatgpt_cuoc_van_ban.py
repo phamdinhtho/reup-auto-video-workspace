@@ -81,6 +81,107 @@ class DungLaiCuocTest(_Cau):
         self.assertEqual(ask.call_args.kwargs.get("url"), chatgpt_web.CUOC_VAN_BAN)
 
 
+class CuocDayTest(_Cau):
+    """Cuộc trò chuyện đầy cửa sổ ngữ cảnh ("Cửa sổ ngữ cảnh đã đầy", ảnh người dùng 12/11/2026): sang cuộc mới ngay, không chờ hết ASK_TIMEOUT."""
+
+    def hoi(self, *ket_qua):
+        self.mo: list = []
+        kq = list(ket_qua)
+
+        def fake(prompt, done, timeout, url=""):
+            self.mo.append(url)
+            r = kq.pop(0)
+            if isinstance(r, Exception):
+                raise r
+            return r
+        return mock.patch.object(chatgpt_web, "_hoi_mot_lan", fake)
+
+    def test_cuoc_van_ban_day_thi_bo_cuoc_va_gui_lai_dung_loi_nho_vao_cuoc_moi(self):
+        chatgpt_web._update_config(cuoc_van_ban=CUOC_A)
+        with self.hoi(chatgpt_web.ChatGPTCuocDay(chatgpt_web.MSG_CUOC_DAY), ("kết quả", CUOC_B)):
+            text, link = chatgpt_web.ask("p", lambda t: True, url=chatgpt_web.CUOC_VAN_BAN)
+        self.assertEqual((text, link), ("kết quả", CUOC_B))
+        self.assertEqual(self.mo, [CUOC_A, ""])                       # lần hai mở cuộc MỚI
+        self.assertEqual(chatgpt_web.cuoc_van_ban(), CUOC_B)          # link cuộc mới thay link cuộc đầy
+
+    def test_cuoc_rieng_cua_page_day_thi_cung_sang_cuoc_moi_va_tra_link_moi(self):
+        chatgpt_web._update_config(cuoc_van_ban=CUOC_A)
+        with self.hoi(chatgpt_web.ChatGPTCuocDay("đầy"), ("x", CUOC_B)):
+            _, link = chatgpt_web.ask("p", lambda t: True, url="https://chatgpt.com/c/cua-page")
+        self.assertEqual(self.mo, ["https://chatgpt.com/c/cua-page", ""])
+        self.assertEqual(link, CUOC_B)                                 # người gọi lưu link mới làm cuộc riêng của Page
+        self.assertEqual(chatgpt_web.cuoc_van_ban(), CUOC_A)           # cuộc của việc văn bản không bị đụng
+
+    def test_cuoc_moi_van_bao_day_thi_loi_di_len_va_chi_gui_hai_lan(self):
+        chatgpt_web._update_config(cuoc_van_ban=CUOC_A)
+        with self.hoi(chatgpt_web.ChatGPTCuocDay("đầy"), chatgpt_web.ChatGPTCuocDay("lại đầy")):
+            with self.assertRaises(chatgpt_web.ChatGPTWebError):
+                chatgpt_web.ask("p", lambda t: True, url=chatgpt_web.CUOC_VAN_BAN)
+        self.assertEqual(self.mo, [CUOC_A, ""])
+        self.assertEqual(chatgpt_web.cuoc_van_ban(), "")
+
+    def test_cuoc_day_khong_phai_het_luot_nen_khong_nghi_30_phut(self):
+        chatgpt_web._update_config(cuoc_van_ban=CUOC_A)
+        with self.hoi(chatgpt_web.ChatGPTCuocDay("đầy"), ("x", CUOC_B)):
+            chatgpt_web.ask("p", lambda t: True, url=chatgpt_web.CUOC_VAN_BAN)
+        self.assertEqual(chatgpt_web._het_han_muc_den, 0.0)
+        self.assertFalse(issubclass(chatgpt_web.ChatGPTCuocDay, chatgpt_web.ChatGPTHetHanMuc))
+
+
+class HoiMotLanCuocDayTest(unittest.TestCase):
+    """`_hoi_mot_lan` với trang giả: kiểm biểu ngữ TRƯỚC khi gửi và trong lúc chờ."""
+
+    def chay(self, *, day, states, url=CUOC_A):
+        """`day`: giá trị lần lượt của `_cuoc_day`; `states`: trạng thái lần lượt của `_state`. Trả (kết quả, danh sách trang đã mở, số lần gõ chữ)."""
+        cdp = mock.Mock()
+        mo, go = [], []
+        cdp.call.side_effect = lambda method, params=None, **kw: mo.append((params or {}).get("url")) if method == "Page.navigate" else None
+        ds, st = list(day), list(states)
+        with mock.patch.object(chatgpt_web, "_page", return_value=(cdp, "s")), \
+             mock.patch.object(chatgpt_web, "_cho_o_chat", return_value={"input": True}), \
+             mock.patch.object(chatgpt_web, "_go_chu", side_effect=lambda *a, **k: go.append(a[2])), \
+             mock.patch.object(chatgpt_web.chat_web, "_press_enter"), \
+             mock.patch.object(chatgpt_web.chat_web, "_eval", return_value="https://chatgpt.com/c/moi"), \
+             mock.patch.object(chatgpt_web, "_cuoc_day", side_effect=lambda *a, **k: ds.pop(0) if ds else False), \
+             mock.patch.object(chatgpt_web, "_state", side_effect=lambda *a, **k: st.pop(0) if len(st) > 1 else st[0]), \
+             mock.patch.object(chatgpt_web.time, "sleep"), \
+             mock.patch.object(chatgpt_web, "SETTLE", 0.0):
+            try:
+                kq = chatgpt_web._hoi_mot_lan("p", lambda t: True, 5.0, url)
+            except Exception as e:                   # noqa: BLE001 - trả lỗi để test kiểm loại lỗi
+                kq = e
+        return kq, mo, go
+
+    TRA_LOI = {"n": 1, "text": "xin chào", "typed": 0, "path": "/c/moi"}
+    CHUA_TRA_LOI = {"n": 0, "text": "", "typed": 5, "path": "/c/aaaa-1111"}
+
+    def test_cuoc_da_luu_day_thi_mo_cuoc_moi_truoc_khi_go_chu(self):
+        kq, mo, go = self.chay(day=[True], states=[self.TRA_LOI])
+        self.assertEqual(mo, [CUOC_A, chatgpt_web.URL_CUOC_MOI])      # mở cuộc cũ, thấy đầy, sang cuộc mới
+        self.assertEqual(len(go), 1)                                    # chỉ gõ MỘT lần, vào cuộc mới
+        self.assertEqual(kq[0], "xin chào")
+
+    def test_cuoc_da_luu_con_trong_thi_giu_nguyen(self):
+        kq, mo, go = self.chay(day=[False], states=[self.TRA_LOI])
+        self.assertEqual(mo, [CUOC_A])
+        self.assertEqual(kq[0], "xin chào")
+
+    def test_cuoc_moi_khong_can_kiem_day_truoc_khi_gui(self):
+        kq, mo, go = self.chay(day=[True], states=[self.TRA_LOI], url="")
+        self.assertEqual(mo, [chatgpt_web.URL_CUOC_MOI])                # không điều hướng thêm vì đã là cuộc mới
+        self.assertEqual(kq[0], "xin chào")
+
+    def test_gui_xong_ma_trang_bao_day_va_chua_co_tra_loi_thi_bao_cuoc_day(self):
+        kq, mo, go = self.chay(day=[False, True], states=[self.CHUA_TRA_LOI])
+        self.assertIsInstance(kq, chatgpt_web.ChatGPTCuocDay)
+        self.assertNotIsInstance(kq, chatgpt_web.ChatGPTHetHanMuc)
+
+    def test_da_co_tra_loi_thi_dung_duoc_du_bieu_ngu_day_hien_sau_do(self):
+        """Lượt này làm đầy cuộc NHƯNG câu trả lời đã có: giữ câu trả lời, lượt sau mới sang cuộc mới."""
+        kq, mo, go = self.chay(day=[False, True, True], states=[self.TRA_LOI])
+        self.assertEqual(kq[0], "xin chào")
+
+
 class DonChatCuTest(_Cau):
     def test_ma_cuoc_lay_tu_link(self):
         self.assertEqual(chatgpt_web._ma_cuoc(CUOC_A), "aaaa-1111")

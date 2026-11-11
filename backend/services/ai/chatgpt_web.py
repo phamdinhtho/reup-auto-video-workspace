@@ -75,6 +75,10 @@ class ChatGPTHetHanMuc(ChatGPTWebError):
     """chatgpt.com báo hết lượt nhắn / giới hạn gói / quá tải: nghỉ rồi hãy thử lại."""
 
 
+class ChatGPTCuocDay(ChatGPTWebError):
+    """Cuộc trò chuyện đã đầy cửa sổ ngữ cảnh ("Cửa sổ ngữ cảnh đã đầy"): không nhắn thêm được, phải sang cuộc mới. KHÔNG phải hết lượt (không nghỉ)."""
+
+
 # ---------------------------------------------------------------- cấu hình
 
 def _read_config() -> dict:
@@ -195,6 +199,36 @@ def _can_dang_nhap(st: dict) -> bool:
     return "/auth/" in str(st.get("path") or "") or bool(st.get("anonymous"))
 
 
+# Biểu ngữ "cuộc trò chuyện đã đầy" của chatgpt.com (ảnh người dùng 12/11/2026: "Cửa sổ ngữ cảnh đã đầy. Bắt đầu cuộc trò chuyện mới kèm bản tóm tắt tự động...").
+# Chữ tiếng Anh là bản ĐOÁN theo cách chatgpt.com gọi giới hạn này, chưa thấy tận mắt; đổi giao diện thì chỉnh bằng CHATGPT_FULL_PATTERN (biểu thức chính quy JS, không phân biệt hoa thường).
+CUOC_DAY_MAU = os.environ.get("CHATGPT_FULL_PATTERN") or (
+    r"cửa sổ ngữ cảnh đã đầy|context window (?:is |has )?(?:full|filled)|(?:conversation|chat) (?:is )?(?:too long|full)"
+    r"|reached the maximum length for this conversation|cuộc trò chuyện (?:này )?(?:quá dài|đã đầy)")
+
+# Tìm trong trang một phần tử LÁ (có chữ ngắn) khớp mẫu, bỏ ô soạn tin và mọi phần tử chứa dấu `ref-` của lượt này (lời nhờ của chính ta có thể chứa chữ giống biểu ngữ).
+_DAY_SCRIPT = """(() => {
+  const nonce = __NONCE__;
+  const re = new RegExp(__PATTERN__, 'i');
+  for (const el of document.querySelectorAll('body *')) {
+    if (el.children.length || el.closest('[contenteditable="true"], textarea, script, style')) continue;
+    const t = (el.textContent || '').normalize('NFC');
+    if (t.length > 300 || (nonce && t.includes(nonce))) continue;
+    if (re.test(t)) return true;
+  }
+  return false;
+})()"""
+
+MSG_CUOC_DAY = "Cuộc trò chuyện ChatGPT đã đầy cửa sổ ngữ cảnh: bỏ cuộc này và mở cuộc mới."
+
+
+def _cuoc_day(cdp, sid, nonce: str = "") -> bool:
+    """Trang đang hiện biểu ngữ "cuộc trò chuyện đã đầy"? Lỗi đọc trang thì coi là không (không chặn việc đang chạy vì một lần đọc hỏng)."""
+    try:
+        return chat_web._eval(cdp, sid, _DAY_SCRIPT.replace("__NONCE__", json.dumps(nonce)).replace("__PATTERN__", json.dumps(CUOC_DAY_MAU))) is True
+    except Exception:
+        return False
+
+
 MSG_CHUA_DANG_NHAP = "Chưa đăng nhập ChatGPT hoặc phiên đã hết hạn: hãy bấm Đăng nhập lại ở tab Kết nối & lịch."
 MSG_THU_THACH = claude_web.THU_THACH_THONG_BAO.replace("claude.ai", "chatgpt.com")
 
@@ -303,6 +337,12 @@ def _hoi_mot_lan(prompt: str, done, timeout: float, url: str = "") -> tuple[str,
         cdp.call("Page.navigate", {"url": URL_CUOC_MOI}, session=sid, timeout=PAGE_TIMEOUT)
         _cho_o_chat(cdp, sid, nonce, READY_TIMEOUT)
     time.sleep(0.8)
+    if dich != URL_CUOC_MOI and _cuoc_day(cdp, sid):
+        # Cuộc đã lưu đầy cửa sổ ngữ cảnh: sang cuộc mới NGAY (trước khi gõ), khỏi gửi vào chỗ không ai trả lời rồi chờ hết ASK_TIMEOUT.
+        # Link cuộc mới do `ask` ghi đè lên link cũ (việc văn bản) hoặc trả cho người gọi (cuộc riêng của Page).
+        cdp.call("Page.navigate", {"url": URL_CUOC_MOI}, session=sid, timeout=PAGE_TIMEOUT)
+        _cho_o_chat(cdp, sid, nonce, READY_TIMEOUT)
+        time.sleep(0.8)
     _go_chu(cdp, sid, f"({nonce})\n{prompt}\n({nonce}-end)")
     chat_web._press_enter(cdp, sid)
 
@@ -318,6 +358,10 @@ def _hoi_mot_lan(prompt: str, done, timeout: float, url: str = "") -> tuple[str,
         if claude_web._thu_thach(s):
             raise ChatGPTWebError(MSG_THU_THACH)
         if int(s.get("n") or 0) < 1 or not str(s.get("text") or "").strip():
+            # Chưa có câu trả lời mà trang hiện biểu ngữ "đã đầy": lượt này vừa làm đầy cuộc (hoặc biểu ngữ hiện muộn sau khi mở). Chỉ xét khi CHƯA có
+            # câu trả lời: có rồi mà biểu ngữ hiện sau đó thì câu trả lời vẫn dùng được, lượt kế tiếp sẽ tự sang cuộc mới ở bước kiểm trước khi gửi.
+            if _cuoc_day(cdp, sid, nonce):
+                raise ChatGPTCuocDay(MSG_CUOC_DAY)
             if not resent and time.time() - t0 > RESEND_AFTER and int(s.get("typed") or 0) > 0:
                 chat_web._press_enter(cdp, sid)
                 chat_web._eval(cdp, sid, "(() => { const b = document.querySelector('[data-testid=\"send-button\"]:not([disabled])'); if (b) b.click(); })()")
@@ -358,7 +402,14 @@ def ask(prompt: str, done, timeout: float = ASK_TIMEOUT, url: str = "") -> tuple
     try:
         if van_ban:
             url = cuoc_van_ban()          # đọc trong khoá: lượt ngay trước vừa ghi link là lượt này thấy
-        text, link = _hoi_mot_lan(prompt, done, timeout, url)
+        try:
+            text, link = _hoi_mot_lan(prompt, done, timeout, url)
+        except ChatGPTCuocDay:
+            # Lượt này làm đầy cuộc: bỏ cuộc đó rồi gửi lại ĐÚNG lời nhờ vào cuộc mới, một lần (lời nhờ nào cũng tự đủ bối cảnh). Cuộc mới mà vẫn
+            # báo đầy thì để lỗi đi lên như mọi lỗi khác, không lặp.
+            if van_ban:
+                quen_cuoc_van_ban()
+            text, link = _hoi_mot_lan(prompt, done, timeout, "")
         if _session is not None:
             _session["used"] = time.time()
         if van_ban and link:
