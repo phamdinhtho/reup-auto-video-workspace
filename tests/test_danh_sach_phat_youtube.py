@@ -1,5 +1,6 @@
 """Danh sách phát YouTube theo series (đợt 2): bước chọn/tạo danh sách phát ở trang Chi tiết (cửa sổ giả mô phỏng hộp `ytcp-playlist-dialog`) và việc nối vào
-`_chay_viec`. Bộ chọn trong code CHƯA dò trên YouTube Studio thật, nên test này kiểm LUỒNG (thứ tự thao tác, không chặn việc đăng, chạy thử không tạo), không kiểm DOM thật."""
+`_chay_viec`. Cửa sổ giả mô phỏng cấu trúc đã dò thật trên YouTube Studio ngày 11/11/2026 (hộp tạo riêng, nút Tạo tắt tới khi gõ tên, không có nút Huỷ), nên test này kiểm LUỒNG
+(thứ tự thao tác, không chặn việc đăng, chạy thử không tạo), không kiểm DOM thật; nhánh bấm Tạo và dòng danh sách phát có sẵn chưa thử thật."""
 
 import json
 import re
@@ -16,13 +17,30 @@ CuaSoGia, LINK = td.CuaSoGia, td.LINK
 class CuaSoDsPhat(CuaSoGia):
     """CuaSoGia + hộp danh sách phát mô phỏng: `ds` = {tên: đã tick}. Các biểu tượng JS của hộp nhận ra bằng chính hằng số trong module."""
 
-    def __init__(self, ds=None, khong_co_muc=False, khong_nut_moi=False, tu_chon_khi_tao=True, **kw):
+    def __init__(self, ds=None, khong_co_muc=False, khong_nut_moi=False, tu_chon_khi_tao=True, nut_tao_khong_bat=False, **kw):
         super().__init__(**kw)
         self.ds = dict(ds or {})
         self.mo, self.khong_co_muc, self.khong_nut_moi, self.tu_chon_khi_tao = False, khong_co_muc, khong_nut_moi, tu_chon_khi_tao
         self.da_bam_moi, self.ten_go = False, None
+        self.tao_mo = False                                  # hộp thoại TẠO danh sách phát (ytcp-playlist-creation-dialog) đang mở
+        self.nut_tao_khong_bat = nut_tao_khong_bat
+
+    def cho(self, bieu_thuc, timeout, mo_ta, tien_do=False):
+        if bieu_thuc == dang.YT_DS_JS_TAO_SAN_SANG and (self.nut_tao_khong_bat or not (self.tao_mo and self.ten_go)):
+            raise dang.DangLoi(f"Hết thời gian chờ {mo_ta}.")   # như `_CuaSo.cho` khi biểu thức không bao giờ có giá trị
+        return super().cho(bieu_thuc, timeout, mo_ta, tien_do)
+
+    escape_dong_duoc = True                                   # False: như YouTube thật, Escape không đóng hộp tạo; phải dùng nút đóng hoặc close()
+    nut_dong_dong_duoc = True
+
+    def phim(self, ten):
+        if ten == "Escape" and self.tao_mo and self.escape_dong_duoc:
+            self.tao_mo = False
+            self.nhat_ky.append(("ds", "dong_tao"))
 
     def js(self, bieu_thuc, timeout=20):
+        if bieu_thuc == dang.YT_DS_JS_CO_O_TEN:             # ô tên chỉ có khi hộp thoại tạo đã mở (sau khi chọn mục menu "Danh sách phát mới")
+            return self.tao_mo
         if "const hop=" not in bieu_thuc:
             return super().js(bieu_thuc, timeout)
         if bieu_thuc == dang.YT_DS_JS_MO:
@@ -38,13 +56,30 @@ class CuaSoDsPhat(CuaSoGia):
             self.da_bam_moi = not self.khong_nut_moi
             return self.da_bam_moi
         if bieu_thuc == dang.YT_DS_JS_MUC_MOI:
+            self.tao_mo = True                               # chọn "Danh sách phát mới" ở menu mở hộp thoại tạo
             return True
+        if bieu_thuc == dang.YT_DS_JS_HOP_TAO_MO:
+            return self.tao_mo
+        if bieu_thuc == dang.YT_DS_JS_DONG_TAO_NUT:
+            if self.tao_mo and self.nut_dong_dong_duoc:
+                self.tao_mo = False
+                self.nhat_ky.append(("ds", "dong_tao_bang_nut"))
+                return True
+            return False
+        if bieu_thuc == dang.YT_DS_JS_DONG_TAO_HAM:
+            if self.tao_mo:
+                self.tao_mo = False
+                self.nhat_ky.append(("ds", "dong_tao_bang_close"))
+                return True
+            return False
+        if bieu_thuc == dang.YT_DS_JS_TAO_SAN_SANG:         # nút Tạo chỉ bật sau khi ô tên có chữ
+            return bool(self.tao_mo and self.ten_go and not self.nut_tao_khong_bat)
         if bieu_thuc == dang.YT_DS_JS_TAO:
+            if not (self.tao_mo and self.ten_go):
+                return False
             self.nhat_ky.append(("ds", "tao", self.ten_go))
             self.ds[self.ten_go] = self.tu_chon_khi_tao
-            return True
-        if bieu_thuc == dang.YT_DS_JS_HUY_TAO:
-            self.nhat_ky.append(("ds", "huy_tao"))
+            self.tao_mo = False                              # tạo xong thì hộp tạo tự đóng
             return True
         if bieu_thuc == dang.YT_DS_JS_XONG:
             self.nhat_ky.append(("ds", "xong"))
@@ -135,9 +170,54 @@ class DangYoutubeDsPhatTest(unittest.TestCase):
         with mock.patch.object(dang.time, "sleep"), mock.patch.object(dang, "YT_DS_PHAT_CHO", 0), self.assertRaises(dang.DangChayThu):
             dang._dang_youtube(cs, self.dich, Path("v.mp4"), "T", "M", "PUBLIC", buoc.append, True, False, None, ds)
         self.assertEqual(ds["ket_qua"], "se_tao")
-        self.assertEqual(self.ops(cs), [("mo",), ("nut_moi",), ("huy_tao",), ("xong",)])         # tới ô tên rồi huỷ: KHÔNG có "tao"
+        self.assertEqual(self.ops(cs), [("mo",), ("nut_moi",), ("dong_tao",), ("xong",)])        # gõ tên, thấy nút Tạo bật, đóng hộp tạo bằng Escape: KHÔNG có "tao"
         self.assertEqual(cs.ds, {})
+        self.assertFalse(cs.tao_mo)
         self.assertTrue([b for b in buoc if "CHƯA tạo" in b])
+
+    def test_escape_khong_dong_duoc_thi_thu_nut_dong_roi_close(self):
+        class EscapeKhongDong(CuaSoDsPhat):
+            escape_dong_duoc = False
+
+        cs = EscapeKhongDong({}, next_truoc_khi_thay=0)
+        with mock.patch.object(dang.time, "sleep"), mock.patch.object(dang, "YT_DS_PHAT_CHO", 0), self.assertRaises(dang.DangChayThu):
+            dang._dang_youtube(cs, self.dich, Path("v.mp4"), "T", "M", "PUBLIC", lambda s: None, True, False, None, self.ds_mau())
+        self.assertIn(("ds", "dong_tao_bang_nut"), cs.nhat_ky)                                   # Escape không được thì dùng nút đóng
+        self.assertFalse(cs.tao_mo)
+
+        class ChiClose(EscapeKhongDong):
+            nut_dong_dong_duoc = False
+
+        cs = ChiClose({}, next_truoc_khi_thay=0)
+        with mock.patch.object(dang.time, "sleep"), mock.patch.object(dang, "YT_DS_PHAT_CHO", 0), self.assertRaises(dang.DangChayThu):
+            dang._dang_youtube(cs, self.dich, Path("v.mp4"), "T", "M", "PUBLIC", lambda s: None, True, False, None, self.ds_mau())
+        self.assertIn(("ds", "dong_tao_bang_close"), cs.nhat_ky)                                 # không có nút thì close() của hộp thoại
+        self.assertFalse(cs.tao_mo)
+
+    def test_chay_thu_ghi_lai_giao_dien_thay_duoc_vao_ket_qua(self):
+        cs = CuaSoDsPhat({}, next_truoc_khi_thay=0)
+        ds = self.ds_mau()
+        with mock.patch.object(dang.time, "sleep"), mock.patch.object(dang, "YT_DS_PHAT_CHO", 0), self.assertRaises(dang.DangChayThu) as ctx:
+            dang._dang_youtube(cs, self.dich, Path("v.mp4"), "T", "M", "PUBLIC", lambda s: None, True, False, None, ds)
+        nhan = [c.split("]")[0].lstrip("[") for c in ds["chan_doan"]]
+        self.assertEqual(nhan, ["sau_khi_mo", "form_tao_moi", "nut_tao_san_sang"])              # từng bước đều có ảnh chụp cấu trúc
+        self.assertIn("Danh sách phát (se_tao)", str(ctx.exception))                             # và nằm trong thông báo chạy thử để đọc được ở giao diện
+
+    def test_that_khong_ghi_giao_dien_vao_ket_qua(self):
+        cs = CuaSoDsPhat({"Hành trình X": False}, next_truoc_khi_thay=3)
+        ds = self.ds_mau()
+        self.chay(cs, ds)
+        self.assertNotIn("chan_doan", ds)
+
+    def test_nut_tao_khong_bat_thi_ghi_luu_y_va_van_dang(self):
+        cs = CuaSoDsPhat({}, nut_tao_khong_bat=True, next_truoc_khi_thay=3)
+        ds = self.ds_mau()
+        link, buoc = self.chay(cs, ds)
+        self.assertEqual(link, "https://youtu.be/abc123")
+        self.assertIsNone(ds["ket_qua"])
+        self.assertNotIn("tao", [o[1] for o in cs.nhat_ky if o[0] == "ds"])                       # nút Tạo không bật thì không bấm
+        self.assertFalse(cs.tao_mo)                                                              # hộp tạo không bị bỏ mở
+        self.assertTrue([b for b in buoc if b.startswith("Lưu ý")])
 
     def test_chay_thu_co_san_thi_van_chon_nhu_that(self):
         cs = CuaSoDsPhat({"Hành trình X": False}, next_truoc_khi_thay=0)
@@ -172,12 +252,22 @@ class DangYoutubeDsPhatTest(unittest.TestCase):
         self.assertEqual(self.ops(cs), [])
 
     def test_bo_chon_mac_dinh_tat_va_co_chu_du_phong_tieng_viet_va_anh(self):
-        self.assertFalse(dang.YT_DS_PHAT_BAT)                                                   # CHƯA dò thật: tắt cho tới khi bật bằng DANH_SACH_PHAT_YOUTUBE=1
-        for chu in ("danh sách phát mới", "new playlist"):
+        self.assertFalse(dang.YT_DS_PHAT_BAT)                                                   # nhánh Tạo thật và dòng có sẵn chưa thử thật: tắt cho tới khi bật bằng DANH_SACH_PHAT_YOUTUBE=1
+        for chu in ("tạo danh sách phát", "danh sách phát mới", "new playlist"):
             self.assertIn(chu, dang.YT_DS_JS_NUT_MOI)
+        self.assertIn(".new-playlist-button", dang.YT_DS_JS_NUT_MOI)                            # lớp thật của nút (đã dò)
         self.assertIn("xong", dang.YT_DS_JS_XONG)
         self.assertIn("done", dang.YT_DS_JS_XONG)
         self.assertIn("ytcp-playlist-dialog", dang.YT_DS_JS_HIEN)
+
+    def test_bo_chon_khop_cau_truc_da_do_tren_youtube_that_11_11_2026(self):
+        self.assertEqual(dang.YT_DS_O_TEN, "ytcp-playlist-creation-dialog #title-textarea #textbox")   # ô tên nằm trong hộp thoại TẠO riêng, không phải trong hộp danh sách phát
+        self.assertIn("ytcp-playlist-creation-dialog", dang.YT_DS_JS_TAO)
+        self.assertIn("#create-button", dang.YT_DS_JS_TAO)
+        self.assertIn("aria-disabled", dang.YT_DS_JS_TAO_SAN_SANG)                              # nút Tạo tắt cho tới khi gõ tên
+        self.assertIn("ytcp-playlist-creation-dialog", dang.YT_DS_JS_HOP_TAO_MO)
+        self.assertNotIn("create-playlist-form", dang.YT_DS_O_TEN)                              # bản đoán cũ, sai
+        self.assertFalse(hasattr(dang, "YT_DS_JS_HUY_TAO"))                                     # hộp tạo không có nút Huỷ: đóng bằng Escape (`_CuaSo.phim`)
 
 
 class DsPhatChayViecTest(unittest.TestCase):
@@ -187,9 +277,9 @@ class DsPhatChayViecTest(unittest.TestCase):
     ghi_dau = td.HangDoiTest.ghi_dau
     lay_viec = td.HangDoiTest.lay_viec
 
-    def chay(self, bat=True, tra_cd=None, loi_tra=None, ket_qua="moi", hong=False):
+    def chay(self, bat=True, tra_cd=None, loi_tra=None, ket_qua="moi", hong=False, chay_thu=False):
         """Xếp một việc YouTube rồi chạy với bộ đăng giả; trả (kwargs bộ đăng nhận được, mock ghi_ds_phat, mock ten_danh_sach_phat)."""
-        dang.xep_hang("m1", [self.dich["id"]])
+        dang.xep_hang("m1", [self.dich["id"]], chay_thu=chay_thu)
         job = self.lay_viec()
         goi = []
 
@@ -219,6 +309,12 @@ class DsPhatChayViecTest(unittest.TestCase):
         self.assertEqual(goi, [{}])
         ten.assert_not_called()
         ghi.assert_not_called()
+
+    def test_chay_thu_luon_kiem_buoc_nay_ke_ca_khi_tinh_nang_tat_va_khong_ghi_nho(self):
+        goi, ghi, ten, job = self.chay(bat=False, chay_thu=True, tra_cd={"chuoi_id": "c1", "ten": "Hành trình X"}, ket_qua="se_tao")
+        self.assertEqual(goi[0]["danh_sach_phat"]["ten"], "Hành trình X")
+        ghi.assert_not_called()                                                                 # chạy thử không ghi dấu hay nhớ gì
+        self.assertEqual(job["viec"]["trang_thai"], "done")
 
     def test_khong_thuoc_series_thi_khong_truyen(self):
         goi, ghi, _, _ = self.chay(tra_cd=None)
