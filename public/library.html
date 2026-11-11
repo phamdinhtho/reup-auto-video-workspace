@@ -40,6 +40,7 @@
                 <button class="lib-tab" role="tab" type="button" data-tab="product" aria-selected="false"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-package"/></svg>Thành phẩm <span class="count" id="lib-count-product">0</span></button>
                 <button class="lib-tab" role="tab" type="button" data-tab="completed" aria-selected="false"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-check"/></svg>Hoàn thành <span class="count" id="lib-count-completed">0</span></button>
                 <button class="lib-tab" role="tab" type="button" data-tab="excluded" aria-selected="false"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-archive"/></svg>Loại bỏ <span class="count" id="lib-count-excluded">0</span></button>
+                <button class="lib-tab" role="tab" type="button" data-tab="series" aria-selected="false" title="Các video nhiều phần (Phần 1, Phần 2...) gom thành danh sách phát theo từng kênh nguồn"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-list"/></svg>Danh sách phát <span class="count" id="lib-count-series">0</span></button>
                 <button class="lib-tab" role="tab" type="button" data-tab="files" aria-selected="false"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-folder"/></svg>Dọn dẹp và file tạo ra</button>
                 <button id="lib-add-toggle" class="btn small lib-add-toggle" type="button" aria-expanded="false" aria-controls="lib-add"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-plus"/></svg>Thêm video bằng link</button>
               </div>
@@ -121,6 +122,12 @@
                 </div>
                 <div id="lib-folder" class="hint"></div>
               </div>
+
+              <section id="lib-series" hidden>
+                <h2><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-list"/></svg> Danh sách phát theo kênh</h2>
+                <div class="hint">Video có số phần trong tên gốc (Phần 1, Part 2, Tập 3, 第4集...) được gom thành một series cho mỗi kênh nguồn. Khi viết lại tên, AutoReup giữ số phần và các phần sau dùng lại tên series của phần đầu. Đây là danh sách phát trong AutoReup, chưa đẩy lên YouTube.</div>
+                <div id="lib-series-list" class="ser-list" aria-live="polite"></div>
+              </section>
 
               <section id="lib-files" hidden>
                 <div id="lib-clean" class="lib-clean">
@@ -270,6 +277,7 @@
   <script src="js/pages/library/thumbvi.js"></script>
   <script src="js/pages/library/cleanup.js"></script>
   <script src="js/pages/library/exclude.js"></script>
+  <script src="js/pages/library/series.js"></script>
   <script src="js/pages/library/quy-trinh.js"></script>
   <script src="js/pages/library/select.js"></script>
   <script src="js/pages/library/add.js"></script>

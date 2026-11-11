@@ -2,7 +2,7 @@
 /* ----- Chọn nhiều video rồi xử lý ở tab Quy trình (hàng đợi) ----- */
 function updateSelectBar() {
   const n = lib.selected.size;
-  $("lib-select-bar").hidden = !n || lib.tab === "files";   // chỉ hiện khi đã chọn video
+  $("lib-select-bar").hidden = !n || isPanelTab(lib.tab);   // chỉ hiện khi đã chọn video
   $("lib-select-count").textContent = n ? `Đã chọn ${n} video` : "";
   $("lib-select-none").disabled = !n;
   $("lib-studio-sync").hidden = !lib.items.some((i) => i.publish);

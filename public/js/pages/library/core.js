@@ -2,8 +2,10 @@
 
 const lib = { items: [], jobs: [], crawls: [], dir: "", pollTimer: null, sig: "", selected: new Set(), tab: "source" };
 try { lib.tab = localStorage.getItem("clipnest-lib-tab") || "source"; } catch {}
-if (!["source", "product", "completed", "excluded", "files"].includes(lib.tab)) lib.tab = "source";
-if (["source", "product", "completed", "excluded", "files"].includes(location.hash.slice(1))) lib.tab = location.hash.slice(1);   // library.html#product mở thẳng tab Thành phẩm
+if (!["source", "product", "completed", "excluded", "series", "files"].includes(lib.tab)) lib.tab = "source";
+if (["source", "product", "completed", "excluded", "series", "files"].includes(location.hash.slice(1))) lib.tab = location.hash.slice(1);   // library.html#product mở thẳng tab Thành phẩm
+// Tab có bảng riêng thay cho lưới video (không có lọc, chọn nhiều, trình phát): Danh sách phát (series.js) và Dọn dẹp (cleanup.js)
+const isPanelTab = (tab) => tab === "files" || tab === "series";
 
 // Thành phẩm: kết quả cuối của quy trình theo lịch và video đã chia/nối (nhóm AutoReup); còn lại là video gốc tải từ nền tảng
 const isProduct = (i) => !!i.product || PRODUCT_PLATFORMS.includes(i.platform);
@@ -150,9 +152,11 @@ function setTab(tab) {
   lib.tab = tab;
   try { localStorage.setItem("clipnest-lib-tab", tab); } catch {}
   for (const b of document.querySelectorAll(".lib-tab")) b.setAttribute("aria-selected", String(b.dataset.tab === tab));
-  const files = tab === "files";
-  $("lib-files").hidden = !files;
-  if (files && typeof libCleanLoad === "function") libCleanLoad();      // gợi ý dọn video gốc (pages/library/cleanup.js)
+  const files = isPanelTab(tab);
+  $("lib-files").hidden = tab !== "files";
+  $("lib-series").hidden = tab !== "series";
+  if (tab === "files" && typeof libCleanLoad === "function") libCleanLoad();      // gợi ý dọn video gốc (pages/library/cleanup.js)
+  if (tab === "series" && typeof libSeriesLoad === "function") libSeriesLoad();   // danh sách phát theo kênh (pages/library/series.js)
   for (const id of ["lib-toolbar", "lib-more", "lib-summary", "lib-jobs", "lib-empty", "lib-grid", "lib-folder", "lib-tab-note"]) $(id).style.display = files ? "none" : "";
   if (files) $("lib-select-bar").hidden = true;
   $("lib-studio").hidden = tab !== "product";  // chỉ hiện panel Studio khi ở tab Thành phẩm

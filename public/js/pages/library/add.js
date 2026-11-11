@@ -84,5 +84,5 @@ $("lib-add-toggle").addEventListener("click", () => {
   const d = $("lib-add");
   d.open = !d.open;
   $("lib-add-toggle").setAttribute("aria-expanded", String(d.open));
-  if (d.open) { setTab(lib.tab === "files" ? "source" : lib.tab); $("lib-urls").focus(); }
+  if (d.open) { setTab(isPanelTab(lib.tab) ? "source" : lib.tab); $("lib-urls").focus(); }
 });
