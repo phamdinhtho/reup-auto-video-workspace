@@ -6,7 +6,10 @@ Các module cũ KHÔNG đổi: `luu_tru.doc_json`/`ghi_json`/`chu_ky_file` thấ
 móc vào), nên `kho.py`, `quy_trinh.py`... vẫn gọi như cũ và vẫn nhận cả danh sách / cả tài liệu.
 
 Cấu trúc: danh sách có `id` (`profiles`, `workflows`, `kho_chi_muc`) mỗi bản ghi MỘT dòng ở bảng `ban_ghi` (JSON nguyên văn ở cột `j`, thứ tự ở `q`, vài cột
-để lọc/đếm bằng SQL: nền tảng, trạng thái quy trình, là thành phẩm, hoàn thành, đã loại bỏ...), ghi chỉ chạm các dòng đổi, trong MỘT giao dịch. Ba nơi
+để lọc/đếm bằng SQL: nền tảng, trạng thái quy trình, là thành phẩm, hoàn thành, đã loại bỏ...), ghi chỉ chạm các dòng đổi, trong MỘT giao dịch.
+Với chỉ mục Kho, thuộc tính và trạng thái của video còn được tách thành cột riêng (`COT_KHO`: khoá, link, tiêu đề, kênh, thời lượng, độ phân giải, fps, dung lượng,
+đường dẫn file tương đối, trạng thái đăng, quy trình, mốc hoàn thành/loại bỏ...); cột chỉ là bản suy ra từ `j` (sai thì chỉ lọc sai, không mất dữ liệu) và DB cũ
+được thêm cột + tính lại một lần lúc mở (`_nang_cap_cot`, có chép DB sang `backup/truoc-cot-*.db`). Đường dẫn trong cột luôn TƯƠNG ĐỐI so với thư mục Kho. Ba nơi
 còn lại là tài liệu nhỏ nguyên khối ở bảng `khoi`. Bản đang dùng giữ trong RAM (`_bo_nho`), đổi ngay khi ghi; ghi xuống đĩa là đồng bộ (commit xong mới
 trả), nên tắt đột ngột không mất dữ liệu như hàng đợi gửi Firebase. Chỉ giả định MỘT tiến trình ghi.
 
@@ -72,6 +75,21 @@ CREATE INDEX IF NOT EXISTS ix_ban_ghi_thu_tu ON ban_ghi(nut, q);
 CREATE INDEX IF NOT EXISTS ix_ban_ghi_loc ON ban_ghi(nut, nen_tang, quy_trinh, thanh_pham, hoan_thanh);
 """
 
+# Cột thuộc tính / trạng thái của video, tách ra từ JSON `j` để lọc, sắp xếp, đếm bằng SQL (chỉ điền cho chỉ mục Kho; `j` vẫn là nguồn thật).
+# Thêm cột mới = thêm một dòng ở đây + một khoá ở `_cot_kho`, rồi TĂNG `PB_COT` để dòng cũ được tính lại một lần ở lần mở DB kế tiếp.
+# Cột đã có không bao giờ đổi tên hay kiểu (DB cũ chỉ được ALTER ADD COLUMN).
+PB_COT = 1
+COT_KHO = (
+    ("video_key", "TEXT"), ("url", "TEXT"), ("tieu_de", "TEXT"), ("kenh", "TEXT"), ("profile_id", "TEXT"),
+    ("thoi_luong", "REAL"), ("rong", "INTEGER"), ("cao", "INTEGER"), ("fps", "REAL"), ("kich_thuoc", "INTEGER"), ("dinh_dang", "TEXT"),
+    ("duong_dan", "TEXT"), ("anh_bia", "TEXT"), ("tieng_rel", "TEXT"), ("tach_hinh_tieng", "INTEGER"),
+    ("trang_thai_dang", "TEXT"), ("quy_trinh_id", "TEXT"), ("ten_quy_trinh", "TEXT"), ("nguon_id", "TEXT"),
+    ("flow_lan_thu", "INTEGER"), ("flow_luc", "TEXT"), ("hoan_thanh_luc", "TEXT"), ("loai_bo_luc", "TEXT"),
+)
+# Mọi cột suy ra từ `j`, đúng thứ tự `_cot_loc` trả về (6 cột cũ trước, rồi `COT_KHO`, rồi phiên bản cột).
+TEN_COT_LOC = ("nen_tang", "quy_trinh", "thanh_pham", "hoan_thanh", "da_loai", "them_luc") + tuple(t for t, _ in COT_KHO) + ("cot_pb",)
+_CAU_GHI_DONG = f"INSERT OR REPLACE INTO ban_ghi (nut, khoa, q, j, {', '.join(TEN_COT_LOC)}) VALUES (?,?,?,?,{','.join('?' * len(TEN_COT_LOC))})"
+
 _khoa_bo_nho = threading.RLock()
 _bo_nho: dict = {}                    # nút -> {"van_ban": chuỗi JSON | None, "phien_ban": int, "snap": {khoá: (j, q)}}
 _khoi_tao_lock = threading.Lock()
@@ -103,11 +121,12 @@ def ket_noi() -> sqlite3.Connection:
         if khoa not in _da_khoi_tao:
             try:
                 DB_FILE.parent.mkdir(parents=True, exist_ok=True)
-                db0 = sqlite3.connect(khoa, timeout=10)
+                db0 = sqlite3.connect(khoa, timeout=10, isolation_level=None)
+                db0.row_factory = sqlite3.Row
                 try:
                     db0.execute("PRAGMA journal_mode=WAL")
                     db0.executescript(_LUOC_DO)
-                    db0.commit()
+                    _nang_cap_cot(db0)
                 finally:
                     db0.close()
             except (OSError, sqlite3.Error) as loi:
@@ -140,16 +159,92 @@ def _xep_khoa(ds: list) -> list:
     return ra
 
 
+def _chu(x, toi_da: int):
+    return None if x is None or x == "" else str(x)[:toi_da]
+
+
+def _so(x, kieu):
+    """Số hợp lệ (kieu = int | float) hoặc None; bool, chuỗi lạ, NaN/vô cực đều thành None để cột không bao giờ chứa rác."""
+    if isinstance(x, bool) or not isinstance(x, (int, float, str)):
+        return None
+    try:
+        v = float(x)
+    except ValueError:
+        return None
+    if v != v or v in (float("inf"), float("-inf")):
+        return None
+    return int(v) if kieu is int else v
+
+
+def _cot_kho(b: dict) -> tuple:
+    """Giá trị các cột `COT_KHO` (đúng thứ tự) của một mục chỉ mục Kho; thiếu hoặc lạ thì None."""
+    flow = b.get("flow") if isinstance(b.get("flow"), dict) else {}
+    pub = b.get("publish") if isinstance(b.get("publish"), dict) else {}
+    sp = b.get("product") if isinstance(b.get("product"), dict) else {}
+    loai = b.get("excluded")
+    return (
+        _chu(b.get("key"), 200), _chu(b.get("url"), 1000), _chu(b.get("title"), 300), _chu(b.get("channel"), 120), _chu(b.get("profile_id"), 64),
+        _so(b.get("duration"), float), _so(b.get("width"), int), _so(b.get("height"), int), _so(b.get("fps"), float), _so(b.get("size"), int), _chu(b.get("ext"), 12),
+        _chu(b.get("rel"), 500), _chu(b.get("thumb_rel"), 500), _chu(b.get("audio_rel"), 500), 1 if b.get("audio_rel") else 0,
+        _chu(pub.get("status"), 16), _chu(b.get("workflow_id"), 64), _chu(sp.get("workflow"), 80), _chu(sp.get("source_id"), 64),
+        _so(flow.get("attempts"), int), _chu(flow.get("at"), 25), _chu(b.get("completed_at"), 25),
+        _chu(loai.get("at") if isinstance(loai, dict) else None, 25),
+    )
+
+
 def _cot_loc(nut: str, b) -> tuple:
-    """(nen_tang, quy_trinh, thanh_pham, hoan_thanh, da_loai, them_luc): các cột để lọc/đếm bằng SQL; dữ liệu thật vẫn là `j`."""
+    """Các cột để lọc/đếm bằng SQL, đúng thứ tự `TEN_COT_LOC`: nen_tang, quy_trinh, thanh_pham, hoan_thanh, da_loai, them_luc, các cột `COT_KHO`, cot_pb.
+    Dữ liệu thật vẫn là `j`; sai lệch ở đây chỉ làm lọc sai chứ không làm mất dữ liệu (dòng được tính lại khi bản ghi đổi hoặc khi tăng `PB_COT`)."""
+    trong_kho = (None,) * len(COT_KHO)
     if not isinstance(b, dict):
-        return ("", "", 0, 0, 0, "")
+        return ("", "", 0, 0, 0, "") + trong_kho + (PB_COT,)
     nen_tang = str(b.get("platform") or "")[:40]
     if nut != fb.NUT_CHI_MUC:
-        return (nen_tang, "", 0, 0, 0, str(b.get("added_at") or b.get("created_at") or "")[:25])
+        return (nen_tang, "", 0, 0, 0, str(b.get("added_at") or b.get("created_at") or "")[:25]) + trong_kho + (PB_COT,)
     flow = b.get("flow") if isinstance(b.get("flow"), dict) else {}
     return (nen_tang, str(flow.get("status") or "")[:12], 1 if b.get("product") else 0, 1 if b.get("completed") else 0,
-            1 if (b.get("excluded") or b.get("archived")) else 0, str(b.get("added_at") or "")[:25])
+            1 if (b.get("excluded") or b.get("archived")) else 0, str(b.get("added_at") or "")[:25]) + _cot_kho(b) + (PB_COT,)
+
+
+def _nang_cap_cot(db: sqlite3.Connection) -> None:
+    """DB cũ chưa có các cột mới: thêm cột (ALTER ADD COLUMN, không đụng `j`), tạo chỉ mục, rồi tính lại cột cho các dòng có `cot_pb` cũ hơn `PB_COT`.
+    Chạy một lần lúc mở DB; trước khi tính lại dòng cũ có chép nguyên DB sang `backup/truoc-cot-<ngày giờ>.db`."""
+    da_co = {r[1] for r in db.execute("PRAGMA table_info(ban_ghi)")}
+    for ten, kieu in COT_KHO:
+        if ten not in da_co:
+            db.execute(f"ALTER TABLE ban_ghi ADD COLUMN {ten} {kieu}")
+    if "cot_pb" not in da_co:
+        db.execute("ALTER TABLE ban_ghi ADD COLUMN cot_pb INTEGER NOT NULL DEFAULT 0")
+    db.execute("CREATE INDEX IF NOT EXISTS ix_ban_ghi_video_key ON ban_ghi(nut, video_key)")
+    db.execute("CREATE INDEX IF NOT EXISTS ix_ban_ghi_kenh ON ban_ghi(nut, nen_tang, kenh)")
+    can_tinh = db.execute("SELECT nut, khoa, j FROM ban_ghi WHERE cot_pb < ?", (PB_COT,)).fetchall()
+    if not can_tinh:
+        return
+    try:                                                  # DB đã có dữ liệu thật: giữ một bản trước khi tính lại cột
+        thu_muc = thu_muc_sao_luu()
+        thu_muc.mkdir(parents=True, exist_ok=True)
+        tep = thu_muc / f"truoc-cot-{time.strftime('%Y%m%d-%H%M%S')}.db"
+        db_dich = sqlite3.connect(str(tep))
+        try:
+            db.backup(db_dich)
+        finally:
+            db_dich.close()
+    except (OSError, sqlite3.Error) as loi:
+        nhat_ky.warning("Không chép được bản DB trước khi tính lại cột (%s); vẫn tiếp tục vì `j` không bị sửa", loi)
+    cot_set = ", ".join(f"{t} = ?" for t in TEN_COT_LOC)
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        for r in can_tinh:
+            try:
+                b = json.loads(r["j"])
+            except ValueError:
+                b = None
+            db.execute(f"UPDATE ban_ghi SET {cot_set} WHERE nut = ? AND khoa = ?", (*_cot_loc(r["nut"], b), r["nut"], r["khoa"]))
+        db.execute("COMMIT")
+    except BaseException:
+        db.execute("ROLLBACK")
+        raise
+    nhat_ky.info("Đã tính lại cột thuộc tính cho %d bản ghi (phiên bản cột %d)", len(can_tinh), PB_COT)
 
 
 # ---------------------------------------------------------------- nạp / chuyển dữ liệu cũ
@@ -219,8 +314,7 @@ def _ghi_nut(db: sqlite3.Connection, nut: str, van_ban, snap_cu: dict, nguon: st
         for q, (khoa, b, j) in enumerate(ban):
             snap_moi[khoa] = (j, q)
             if snap_cu.get(khoa) != (j, q):
-                db.execute("INSERT OR REPLACE INTO ban_ghi (nut, khoa, q, j, nen_tang, quy_trinh, thanh_pham, hoan_thanh, da_loai, them_luc) VALUES (?,?,?,?,?,?,?,?,?,?)",
-                           (nut, khoa, q, j, *_cot_loc(nut, b)))
+                db.execute(_CAU_GHI_DONG, (nut, khoa, q, j, *_cot_loc(nut, b)))
         for khoa in snap_cu.keys() - snap_moi.keys():
             db.execute("DELETE FROM ban_ghi WHERE nut = ? AND khoa = ?", (nut, khoa))
     else:

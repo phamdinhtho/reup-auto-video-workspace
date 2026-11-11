@@ -120,6 +120,67 @@ class DocGhiTest(NenCsdl):
         self.assertEqual(self.sql("SELECT khoa FROM ban_ghi WHERE nut='kho_chi_muc' AND da_loai=1"), [("s2",)])
         self.assertEqual(self.sql("SELECT nen_tang FROM ban_ghi WHERE nut='kho_chi_muc' AND khoa='s1'"), [("Bilibili",)])
 
+    def muc_kho_day_du(self, **them):
+        m = {"id": "v1", "key": "bilibili:BV1", "url": "https://www.bilibili.com/video/BV1", "platform": "Bilibili", "title": "Tiêu đề có dấu",
+             "channel": "Kênh A", "profile_id": "pf1", "duration": 125.5, "width": 1080, "height": 1920, "fps": 30, "size": 63000000, "ext": "mp4",
+             "rel": "Bilibili/Kênh A/Tiêu đề có dấu (hình).mp4", "thumb_rel": "Bilibili/Kênh A/Tiêu đề có dấu (hình).jpg",
+             "audio_rel": "Bilibili/Kênh A/Tiêu đề có dấu (tiếng).m4a", "added_at": "2026-11-01T10:00:00",
+             "flow": {"status": "error", "attempts": 2, "at": "2026-11-02T08:00:00"}, "publish": {"status": "partial"}, "workflow_id": "w9",
+             "completed_at": "2026-11-03T09:00:00"}
+        m.update(them)
+        return m
+
+    def test_chi_muc_kho_tach_thuoc_tinh_va_trang_thai_ra_cot(self):
+        tep = self.thu_muc / "library" / "index.json"
+        sp = {"id": "p1", "key": "local:p1", "platform": "AutoReup", "title": "Thành phẩm", "product": {"workflow": "QT1", "source_id": "v1"}, "ext": "mp4"}
+        ex = self.muc_kho_day_du(id="v2", key="bilibili:BV2", excluded={"at": "2026-11-04T01:00:00"})
+        luu_tru.ghi_json(tep, [self.muc_kho_day_du(), sp, ex], "chỉ mục kho")
+        cot = "video_key, tieu_de, kenh, profile_id, thoi_luong, rong, cao, fps, kich_thuoc, dinh_dang, duong_dan, anh_bia, tieng_rel, tach_hinh_tieng, " \
+              "trang_thai_dang, quy_trinh_id, flow_lan_thu, flow_luc, hoan_thanh_luc"
+        self.assertEqual(self.sql(f"SELECT {cot} FROM ban_ghi WHERE nut='kho_chi_muc' AND khoa='v1'"),
+                         [("bilibili:BV1", "Tiêu đề có dấu", "Kênh A", "pf1", 125.5, 1080, 1920, 30.0, 63000000, "mp4", "Bilibili/Kênh A/Tiêu đề có dấu (hình).mp4",
+                           "Bilibili/Kênh A/Tiêu đề có dấu (hình).jpg", "Bilibili/Kênh A/Tiêu đề có dấu (tiếng).m4a", 1, "partial", "w9", 2, "2026-11-02T08:00:00",
+                           "2026-11-03T09:00:00")])
+        self.assertEqual(self.sql("SELECT ten_quy_trinh, nguon_id, tach_hinh_tieng, duong_dan FROM ban_ghi WHERE khoa='p1'"), [("QT1", "v1", 0, None)])
+        self.assertEqual(self.sql("SELECT khoa, loai_bo_luc FROM ban_ghi WHERE loai_bo_luc IS NOT NULL"), [("v2", "2026-11-04T01:00:00")])
+        self.assertEqual(self.sql("SELECT khoa FROM ban_ghi WHERE nut='kho_chi_muc' AND video_key='bilibili:BV2'"), [("v2",)])
+        self.assertEqual(self.sql("SELECT COUNT(*) FROM ban_ghi WHERE nut='kho_chi_muc' AND cot_pb = ?", csdl_chinh.PB_COT), [(3,)])
+        self.quen_bo_nho()
+        self.assertEqual(luu_tru.doc_json(tep, "chỉ mục kho")[0], self.muc_kho_day_du())     # cột thêm không làm đổi JSON
+
+    def test_sua_muc_kho_thi_cot_doi_theo_va_nut_khac_khong_co_cot_kho(self):
+        tep = self.thu_muc / "library" / "index.json"
+        luu_tru.ghi_json(tep, [self.muc_kho_day_du()], "chỉ mục kho")
+        luu_tru.ghi_json(tep, [self.muc_kho_day_du(publish={"status": "published"}, height=720, title="Tên mới")], "chỉ mục kho")
+        self.assertEqual(self.sql("SELECT trang_thai_dang, cao, tieu_de FROM ban_ghi WHERE khoa='v1'"), [("published", 720, "Tên mới")])
+        luu_tru.ghi_json(self.thu_muc / "profiles.json", [{"id": "k1", "platform": "YouTube", "title": "không phải video"}], "kênh")
+        self.assertEqual(self.sql("SELECT tieu_de, video_key, duong_dan FROM ban_ghi WHERE nut='profiles'"), [(None, None, None)])
+
+    def test_gia_tri_la_khong_thanh_rac_trong_cot(self):
+        tep = self.thu_muc / "library" / "index.json"
+        luu_tru.ghi_json(tep, [self.muc_kho_day_du(duration="abc", width=True, height=None, fps=float("inf"), size="12", flow=[], publish="x", title="")], "chỉ mục kho")
+        self.assertEqual(self.sql("SELECT thoi_luong, rong, cao, fps, kich_thuoc, flow_lan_thu, trang_thai_dang, tieu_de FROM ban_ghi WHERE khoa='v1'"),
+                         [(None, None, None, None, 12, None, None, None)])
+
+    def test_db_cu_khong_co_cot_moi_duoc_nang_cap_va_json_nguyen_ven(self):
+        cu = self.thu_muc / "autoreup.db"
+        db = sqlite3.connect(str(cu))
+        db.executescript(csdl_chinh._LUOC_DO)                               # cấu trúc CŨ: chưa có cột thuộc tính
+        db.execute("INSERT INTO nut (nut, kieu, phien_ban, co_du_lieu, nguon, sua_luc) VALUES ('kho_chi_muc','ds',3,1,'tep',0)")
+        j = json.dumps(self.muc_kho_day_du(), ensure_ascii=False, separators=(",", ":"))
+        db.execute("INSERT INTO ban_ghi (nut, khoa, q, j, nen_tang) VALUES ('kho_chi_muc','v1',0,?, 'Bilibili')", (j,))
+        db.execute("INSERT INTO ban_ghi (nut, khoa, q, j) VALUES ('kho_chi_muc','hong',1,'không phải json')")
+        db.commit()
+        db.close()
+        csdl_chinh.ket_noi().close()                                        # mở lần đầu: thêm cột + tính lại
+        self.assertEqual(self.sql("SELECT tieu_de, cao, trang_thai_dang, cot_pb FROM ban_ghi WHERE khoa='v1'"), [("Tiêu đề có dấu", 1920, "partial", csdl_chinh.PB_COT)])
+        self.assertEqual(self.sql("SELECT tieu_de, cot_pb FROM ban_ghi WHERE khoa='hong'"), [(None, csdl_chinh.PB_COT)])      # dòng hỏng không làm kẹt nâng cấp
+        self.assertEqual(self.sql("SELECT j FROM ban_ghi WHERE khoa='v1'"), [(j,)])
+        self.assertEqual(len(list((self.thu_muc / "backup").glob("truoc-cot-*.db"))), 1)               # có chép DB trước khi tính lại
+        csdl_chinh._da_khoi_tao.clear()
+        csdl_chinh.ket_noi().close()                                        # mở lại: không làm gì nữa, không chép thêm
+        self.assertEqual(len(list((self.thu_muc / "backup").glob("truoc-cot-*.db"))), 1)
+
     def test_file_ngoai_danh_sach_va_thu_muc_khac_van_la_file_json(self):
         khac = self.thu_muc / "khac.json"
         luu_tru.ghi_json(khac, {"x": 1}, "khác")
