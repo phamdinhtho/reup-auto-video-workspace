@@ -18,7 +18,7 @@ import zipfile
 from backend.mo_hinh import DubJob, EditJob, EditLogo, EditRegion, EditSource, SubStyle
 from backend.services.phu_de import che_phu_de, dot_phu_de
 from backend.services.dung_video.bien_tap import FRAME_SIZES, _build_ffmpeg, _region_filter, chuan_bi_vung_dong
-from backend.services.dung_video import tim_chu_can_che
+from backend.services.dung_video import thu_vien_logo, tim_chu_can_che
 from backend.services.kho_video import kho
 from backend.services.giong_noi import giong_vieneu
 from fastapi import HTTPException
@@ -1123,9 +1123,10 @@ def _saved_logo_path() -> Path | None:
     return next((p for p in sorted((THU_MUC_BIEN_TAP.parent / "logo").glob("default.*")) if p.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp")), None)
 
 
-def _saved_logo_upload() -> str | None:
-    """Đăng ký logo mặc định (data/logo/default.*, lưu ở tab Chỉnh sửa) như một file tải lên; None nếu chưa có logo."""
-    logo = _saved_logo_path()
+def _saved_logo_upload(ma_thu_vien: str | None = None) -> str | None:
+    """Đăng ký logo như một file tải lên: logo riêng của quy trình trong thư viện logo (`ma_thu_vien`) hoặc, không có mã, logo mặc định
+    (data/logo/default.*, lưu ở tab Chỉnh sửa); None nếu logo đó không còn."""
+    logo = thu_vien_logo.duong_dan(ma_thu_vien) if ma_thu_vien else _saved_logo_path()
     if logo is None:
         return None
     uid = tao_ma_moi()
@@ -1152,9 +1153,11 @@ def _auto_edit(job: dict, job_dir: Path, cfg, video: Path, base: str, files: dic
         length = (end - start) if end is not None else ((total - start) if start and total else None)
         logo = None
         if cfg.logo:
-            uid = _saved_logo_upload()
+            ma_logo = getattr(cfg.logo, "file", None)
+            uid = _saved_logo_upload(ma_logo)
             if uid is None:
-                return "Chưa lưu logo mặc định ở tab Chỉnh sửa nên chưa chèn được logo."
+                return ("Logo đã chọn cho quy trình này không còn trong thư viện logo nên chưa chèn được logo." if ma_logo
+                        else "Chưa lưu logo mặc định ở tab Chỉnh sửa nên chưa chèn được logo.")
             logo = EditLogo(source=EditSource(kind="upload", ref=uid), position=cfg.logo.position, size=cfg.logo.size, opacity=cfg.logo.opacity)
         # Đổi khung hình (9:16 cho Reels/Shorts...): bỏ qua khi video đã đúng khung, khỏi mã hoá lại vô ích
         # (có cắt khung hình thì không bỏ qua: hình sau khi cắt không còn đúng cỡ khung đích)

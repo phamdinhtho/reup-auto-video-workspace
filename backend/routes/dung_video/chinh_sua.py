@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse, Response
 from backend.mo_hinh import ComposeJob, DetectRegions, EditJob, TrackObject, WatermarkText
 from backend.services.phu_de.nhan_dien_vung import tim_vung_logo_phu_de
 from backend.services.giong_noi.long_tieng import srt_locale
-from backend.services.dung_video import theo_vat_the
+from backend.services.dung_video import theo_vat_the, thu_vien_logo
 from backend.services.dung_video.bien_tap import EDIT_IMAGE_EXTS, EDIT_UPLOAD_EXTS, EDIT_UPLOAD_MAX, _build_compose, _build_ffmpeg, _run_edit_job, chuan_bi_vung_dong, edit_params, vung_dong
 from backend.services.phu_de import dot_phu_de
 from backend.services.kho_video import ban_xem_h264 as ban_xem, kho as lib
@@ -131,6 +131,37 @@ async def api_logo_file():
     if not CO_BIEN_TAP or not path:
         raise HTTPException(404, "Chưa lưu logo")
     return FileResponse(path)
+
+
+# ----- Thư viện logo: tải lên nhiều logo, mỗi quy trình chọn logo riêng (xem services/dung_video/thu_vien_logo.py) -----
+@router.get("/api/edit/logos")
+async def api_thu_vien_logo():
+    return {"logos": await run_in_threadpool(thu_vien_logo.danh_sach)}
+
+
+@router.post("/api/edit/logos")
+async def api_them_logo(request: HTTPRequest, name: str = Query("logo.png", max_length=200)):
+    """Nhận ảnh nguyên bản trong thân yêu cầu (không multipart). Đủ lớn thì dừng sớm."""
+    _yeu_cau_bien_tap()
+    du_lieu = bytearray()
+    async for manh in request.stream():
+        du_lieu += manh
+        if len(du_lieu) > thu_vien_logo.TOI_DA_BYTE:
+            raise HTTPException(413, "Logo quá lớn (tối đa 10 MB).")
+    return await run_in_threadpool(thu_vien_logo.luu, bytes(du_lieu), name)
+
+
+@router.get("/api/edit/logos/{ma}/file")
+async def api_logo_thu_vien_file(ma: str):
+    f = thu_vien_logo.duong_dan(ma)
+    if f is None:
+        raise HTTPException(404, "Không tìm thấy logo")
+    return FileResponse(f, media_type="image/png", headers={"Cache-Control": "public, max-age=31536000, immutable"})   # mã theo nội dung nên không bao giờ đổi
+
+
+@router.delete("/api/edit/logos/{ma}")
+async def api_xoa_logo_thu_vien(ma: str):
+    return await run_in_threadpool(thu_vien_logo.xoa, ma)
 
 
 @router.post("/api/edit/logo/use")

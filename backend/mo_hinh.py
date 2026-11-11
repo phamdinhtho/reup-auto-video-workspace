@@ -379,6 +379,16 @@ class AutoEditLogo(BaseModel):
     position: Literal["tl", "tr", "bl", "br"] = "br"
     size: float = Field(15, ge=3, le=60)        # % chiều rộng video
     opacity: float = Field(1.0, ge=0.1, le=1)
+    # Logo riêng của quy trình: mã logo trong thư viện (`services/dung_video/thu_vien_logo`). Không có = dùng logo mặc định đã lưu ở tab Chỉnh sửa.
+    file: str | None = Field(default=None, pattern=r"^[0-9a-f]{16}$")
+
+    @model_serializer(mode="wrap")
+    def _bo_file_rong(self, handler):
+        # Không chọn logo riêng thì KHÔNG ghi khoá `file`: giữ nguyên chữ ký công đoạn "edit" của mọi quy trình cũ có logo
+        d = handler(self)
+        if isinstance(d, dict) and d.get("file") is None:
+            d.pop("file", None)
+        return d
 
 
 class CoverText(BaseModel):

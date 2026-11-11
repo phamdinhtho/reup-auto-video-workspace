@@ -400,7 +400,7 @@ function waAutoEditStage(c) {
         const li = document.createElement("img");
         li.alt = "";
         li.draggable = false;
-        li.src = "/api/edit/logo/file";
+        li.src = c.logoState.src || "/api/edit/logo/file";
         lg.appendChild(li);
       } else {
         lg.classList.add("is-ph");
@@ -674,22 +674,108 @@ function waEditAutoEdit(ctx) {
   const trimStart = numField(ae.trim_start, "Số giây cắt ở đầu"), trimEnd = numField(ae.trim_end, "Số giây cắt ở cuối");
   const trimSub = waGate(trimOn, waField("Cắt bỏ ở đầu (giây)", trimStart, true), waField("Cắt bỏ ở cuối (giây)", trimEnd, true));
 
-  const logoOn = waToggle("Chèn logo mặc định", !!ae.logo);
+  const logoOn = waToggle("Chèn logo", !!ae.logo);
   const logoPos = waOptSelect([{ code: "tl", name: "Trên trái" }, { code: "tr", name: "Trên phải" }, { code: "bl", name: "Dưới trái" }, { code: "br", name: "Dưới phải" }], (ae.logo || {}).position || "br");
   logoPos.value = (ae.logo || {}).position || "br";
   const logoSize = waRange(5, 40, 1, Math.round((ae.logo || {}).size || 15), (v) => `${v}% chiều rộng`);
   const logoOp = waRange(20, 100, 5, Math.round(((ae.logo || {}).opacity || 1) * 100), (v) => `${v}%`);
+  // Logo của quy trình: chọn trong thư viện logo (tải lên ở đây), hoặc dùng logo mặc định đã lưu ở tab Chỉnh sửa
   const logoNote = document.createElement("div");
   logoNote.className = "hint";
-  logoNote.textContent = "Dùng logo đã lưu ở tab Chỉnh sửa (đang kiểm tra...).";
-  const logoState = { exists: false };                       // khung demo vẽ ảnh logo thật khi đã có logo lưu, không thì hộp "LOGO"
+  const logoState = { exists: false, src: "" };                // logo đang chọn: khung demo vẽ ảnh thật của nó (không có thì hộp "LOGO")
+  const logoDefault = { exists: false };
+  let logos = [];
+  let chon = (ae.logo && ae.logo.file) || "";                  // mã logo trong thư viện; rỗng = logo mặc định
   let stageRef = null;
-  fetch("/api/edit/logo").then((r) => r.json()).then((d) => {
-    logoState.exists = !!d.exists;
-    logoNote.textContent = d.exists ? "Dùng logo đã lưu ở tab Chỉnh sửa." : "Chưa có logo đã lưu: vào tab Chỉnh sửa, tải logo lên để dùng ở đây.";
+  const logoSel = document.createElement("select");
+  logoSel.autocomplete = "off";
+  logoSel.setAttribute("aria-label", "Logo dùng cho quy trình này");
+  const logoFile = document.createElement("input");
+  logoFile.type = "file";
+  logoFile.accept = "image/png,image/jpeg,image/webp";
+  logoFile.hidden = true;
+  const btnLogoTai = document.createElement("button");
+  btnLogoTai.type = "button";
+  btnLogoTai.className = "btn secondary small";
+  btnLogoTai.textContent = "Tải logo lên";
+  const btnLogoXoa = document.createElement("button");
+  btnLogoXoa.type = "button";
+  btnLogoXoa.className = "btn secondary small";
+  btnLogoXoa.textContent = "Xoá logo này khỏi thư viện";
+  const logoBtns = document.createElement("div");
+  logoBtns.className = "wfa-ae-btns";
+  logoBtns.append(btnLogoTai, btnLogoXoa, logoFile);
+  const logoPick = document.createElement("div");
+  logoPick.className = "wfa-logo-pick";
+  logoPick.append(logoSel, logoBtns);
+
+  function logoDsOption() {
+    logoSel.textContent = "";
+    const them = (v, t) => { const op = document.createElement("option"); op.value = v; op.textContent = t; logoSel.appendChild(op); };
+    them("", "Logo mặc định (đã lưu ở tab Chỉnh sửa)");
+    for (const l of logos) them(l.id, `${l.ten} (${l.rong}×${l.cao})`);
+    if (chon && !logos.some((l) => l.id === chon)) them(chon, "(Logo đã chọn không còn trong thư viện)");
+    logoSel.value = chon;
+  }
+  function logoCapNhat() {
+    const l = chon ? logos.find((x) => x.id === chon) : null;
+    if (l) {
+      logoState.exists = true;
+      logoState.src = `/api/edit/logos/${l.id}/file`;
+      logoNote.textContent = `Dùng logo "${l.ten}" riêng cho quy trình này (nhớ bấm Lưu). Chọn "Logo mặc định" để dùng lại logo ở tab Chỉnh sửa.`;
+    } else if (chon) {
+      logoState.exists = false;
+      logoState.src = "";
+      logoNote.textContent = "Logo đã chọn không còn trong thư viện: hãy chọn hoặc tải logo khác, nếu không quy trình sẽ không chèn được logo.";
+    } else {
+      logoState.exists = logoDefault.exists;
+      logoState.src = "/api/edit/logo/file";
+      logoNote.textContent = logoDefault.exists ? "Dùng logo mặc định đã lưu ở tab Chỉnh sửa (chung cho mọi quy trình chọn logo mặc định). Tải logo lên để quy trình này dùng logo riêng."
+        : "Chưa có logo mặc định: tải logo lên đây cho quy trình này, hoặc vào tab Chỉnh sửa lưu một logo mặc định.";
+    }
+    btnLogoXoa.hidden = !l;
     if (stageRef) stageRef.refresh();
-  }).catch(() => {});
-  const logoSub = waGate(logoOn, logoNote, waField("Vị trí", logoPos, true), waField("Kích thước", logoSize.el, true), waField("Độ đậm", logoOp.el, true));
+  }
+  logoSel.addEventListener("change", () => { chon = logoSel.value; logoCapNhat(); });
+  btnLogoTai.addEventListener("click", () => logoFile.click());
+  logoFile.addEventListener("change", async () => {
+    const f = logoFile.files && logoFile.files[0];
+    logoFile.value = "";
+    if (!f) return;
+    if (f.size > 10 * 1024 * 1024) { toast("Logo quá lớn (tối đa 10 MB)."); return; }
+    btnLogoTai.disabled = true;
+    try {
+      const r = await fetch(`/api/edit/logos?name=${encodeURIComponent(f.name)}`, { method: "POST", headers: { "Content-Type": f.type || "application/octet-stream" }, body: f });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.detail || "Không tải được logo");
+      logos = [d, ...logos.filter((x) => x.id !== d.id)];
+      chon = d.id;
+      logoDsOption();
+      logoCapNhat();
+      logoSel.dispatchEvent(new Event("change", { bubbles: true }));       // để dòng tóm tắt và khung demo cập nhật
+      toast("Đã thêm logo và chọn cho quy trình này. Nhớ bấm Lưu.");
+    } catch (e) { toast(String(e.message || e)); }
+    finally { btnLogoTai.disabled = false; }
+  });
+  btnLogoXoa.addEventListener("click", async () => {
+    const l = logos.find((x) => x.id === chon);
+    if (!l) return;
+    if (!(await confirmDialog(`Xoá logo "${l.ten}" khỏi thư viện? Logo đang được quy trình nào dùng thì không xoá được.`, { title: "Xoá logo", ok: "Xoá logo", danger: true }))) return;
+    try {
+      const r = await fetch(`/api/edit/logos/${l.id}`, { method: "DELETE" });
+      if (!r.ok) throw new Error(((await r.json().catch(() => ({}))).detail) || "Không xoá được logo");
+      logos = logos.filter((x) => x.id !== l.id);
+      chon = "";
+      logoDsOption();
+      logoCapNhat();
+      logoSel.dispatchEvent(new Event("change", { bubbles: true }));
+    } catch (e) { toast(String(e.message || e)); }
+  });
+  logoDsOption();
+  logoCapNhat();
+  fetch("/api/edit/logo").then((r) => r.json()).then((d) => { logoDefault.exists = !!d.exists; logoCapNhat(); }).catch(() => {});
+  fetch("/api/edit/logos").then((r) => (r.ok ? r.json() : { logos: [] })).then((d) => { logos = d.logos || []; logoDsOption(); logoCapNhat(); }).catch(() => {});
+  const logoSub = waGate(logoOn, waField("Logo", logoPick), logoNote, waField("Vị trí", logoPos, true), waField("Kích thước", logoSize.el, true), waField("Độ đậm", logoOp.el, true));
 
   const wmOn = waToggle("Chèn chữ watermark", !!ae.watermark);
   const wm = { text: "", font: "Arial", color: "#FFFFFF", outline_color: "#000000", outline: 2, bold: true, x: 0.04, y: 0.95, size: 25, opacity: 0.8, ...(ae.watermark || {}) };
@@ -881,6 +967,6 @@ function waEditAutoEdit(ctx) {
   secEdit.body.addEventListener("input", veLai);
   secEdit.body.addEventListener("change", veLai);
   box.insertBefore(secEdit.el, secVideo.el.nextSibling);
-  return { autoOn, fmtSel, fitSel, trimOn, trimStart, trimEnd, cropOn, crops, cropScale, logoOn, logoPos, logoSize, logoOp, wmOn, wm, wmText, wmFont, wmColor, wmPos, wmSize, wmOp, regOn, regs, ctOn, cts, cgOn, cgCorners, cgW, cgH, cgMode, syncEdit, sec: secEdit };
+  return { autoOn, fmtSel, fitSel, trimOn, trimStart, trimEnd, cropOn, crops, cropScale, logoOn, logoPos, logoSize, logoOp, wmOn, wm, wmText, wmFont, wmColor, wmPos, wmSize, wmOp, regOn, regs, ctOn, cts, cgOn, cgCorners, cgW, cgH, cgMode, logoSel, syncEdit, sec: secEdit };
 }
 

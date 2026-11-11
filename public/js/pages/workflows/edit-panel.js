@@ -29,7 +29,7 @@ function waEditPanel(w) {
   const { genderInputs, autoGender, multiVoice, rate, voices, useVoices, sec: secVoice } = voice;
   const { render, burn, cutOutro, fontSel, cText, cOutline, cBox, size, outline, boxOp, margin, bold, hasBox, posSel, sec: secVideo } = video;
   const { srcLangSel, hasHard, hardLangSel, cover, coverAuto, coverMode, coverPos, coverH, coverTop, coverTopPos, sec: secSrcVideo } = origVideo;
-  const { autoOn, fmtSel, fitSel, trimOn, trimStart, trimEnd, cropOn, crops, cropScale, logoOn, logoPos, logoSize, logoOp, wmOn, wmText, wmFont, wmColor, wmPos, wmSize, wmOp, regOn, regs, ctOn, cts, cgOn, cgCorners, cgW, cgH, cgMode, syncEdit } = autoEdit;
+  const { autoOn, fmtSel, fitSel, trimOn, trimStart, trimEnd, cropOn, crops, cropScale, logoOn, logoPos, logoSize, logoOp, wmOn, wmText, wmFont, wmColor, wmPos, wmSize, wmOp, regOn, regs, ctOn, cts, cgOn, cgCorners, cgW, cgH, cgMode, logoSel, syncEdit } = autoEdit;
   const { wm } = autoEdit;
   const { saveProd, thumbVi, rewriteMeta, newCover, syncProd } = product;
   const { srt, fb, sec: secSrt } = srtSec;
@@ -108,7 +108,7 @@ function waEditPanel(w) {
         if (!autoOn.input.checked || !(isOrig() || render.input.checked)) return null;
         const out = { trim_start: 0, trim_end: 0, logo: null, watermark: null, regions: [] };
         if (trimOn.input.checked) { out.trim_start = Math.max(0, Number(trimStart.value) || 0); out.trim_end = Math.max(0, Number(trimEnd.value) || 0); }
-        if (logoOn.input.checked) out.logo = { position: logoPos.value, size: Number(logoSize.input.value), opacity: Number(logoOp.input.value) / 100 };
+        if (logoOn.input.checked) out.logo = { position: logoPos.value, size: Number(logoSize.input.value), opacity: Number(logoOp.input.value) / 100, ...(logoSel.value ? { file: logoSel.value } : {}) };
         if (wmOn.input.checked && wmText.value.trim()) {
           const [px, py] = WA_WM_POS[wmPos.value];
           out.watermark = { text: wmText.value.trim(), font: wmFont.value, color: wmColor.value.toUpperCase(), outline_color: wm.outline_color, outline: wm.outline,

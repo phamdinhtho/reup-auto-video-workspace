@@ -4993,7 +4993,19 @@ img.wfa-ae-wm {
 
 .wfa-ae-btns {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
+}
+
+.wfa-logo-pick {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: flex-start;
+}
+
+.wfa-logo-pick select {
+  max-width: 100%;
 }
 
 /* Ô góc dò chữ (che chữ ở các góc chỉ định): nét đứt vàng, chỉ để thấy chỗ hệ thống sẽ tìm chữ */
