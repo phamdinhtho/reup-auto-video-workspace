@@ -18,6 +18,7 @@ import zipfile
 from backend.mo_hinh import DubJob, EditJob, EditLogo, EditRegion, EditSource, SubStyle
 from backend.services.phu_de import che_phu_de, dot_phu_de
 from backend.services.dung_video.bien_tap import FRAME_SIZES, _build_ffmpeg, _region_filter, chuan_bi_vung_dong
+from backend.services.dung_video import tim_chu_can_che
 from backend.services.kho_video import kho
 from backend.services.giong_noi import giong_vieneu
 from fastapi import HTTPException
@@ -1080,6 +1081,7 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                     files["video-edited"] = (job_dir / "out.mp4", f"{base}.chinh_sua.mp4")
                 else:
                     note = _auto_edit(job, job_dir, req.auto_edit, job_dir / "dub.mp4", base, files)
+                    warnings.extend(job.pop("edit_warnings", []))
                     if note:
                         job["edit_error"] = note
                     elif ekey and "video-edited" in files:
@@ -1162,9 +1164,32 @@ def _auto_edit(job: dict, job_dir: Path, cfg, video: Path, base: str, files: dic
             fmt = "original"
         req = EditJob(start=start, end=end, logo=logo, watermark=cfg.watermark, regions=list(cfg.regions), name=base,
                       format=fmt, fit=cfg.fit, crop=crop)
-        if not (start or end or logo or cfg.watermark or cfg.regions or crop or fmt != "original"):
+        cover_texts = list(getattr(cfg, "cover_texts", None) or [])
+        if not (start or end or logo or cfg.watermark or cfg.regions or crop or cover_texts or fmt != "original"):
             return None
         nguon = (str(video), "mp4", info)
+        # Che chữ theo NỘI DUNG (chữ có thể nhảy vị trí): đọc chữ trên hình (OCR) tìm đúng chỗ và đúng lúc, rồi che trong CÙNG lượt ffmpeg chính (không mã hoá thêm lần nào).
+        # Không có chữ nào để che thì không tốn gì; dò lỗi hoặc không thấy chữ chỉ là cảnh báo, các chỉnh sửa còn lại vẫn chạy.
+        if cover_texts:
+            canh_bao = job.setdefault("edit_warnings", [])
+            ok, ly_do = tim_chu_can_che.san_sang()
+            if not ok:
+                canh_bao.append(ly_do)
+            else:
+                try:
+                    vung_chu, ghi_chu = tim_chu_can_che.dung_vung(
+                        str(video), start, length, total, cover_texts,
+                        tien_do=lambda p: job.__setitem__("stage", f"Đang dò chữ cần che trên hình ({p:.0f}%)..."),
+                        huy=lambda: bool(job.get("cancel")))
+                except RuntimeError as e:
+                    if job.get("cancel"):
+                        raise
+                    canh_bao.append(f"Dò chữ cần che bị lỗi ({str(e)[:100]}), đã bỏ qua bước che chữ.")
+                else:
+                    canh_bao.extend(ghi_chu)
+                    req = req.model_copy(update={"regions": [*req.regions, *vung_chu]})
+            job["stage"] = "Đang chỉnh sửa tự động (logo, che vùng, cắt, cắt khung hình)..."
+            _kiem_tra_huy(job)
         # Vùng che theo vật thể / tái tạo (kể cả vùng riêng của video ghép vào ở quy_trinh.effective_options) đi bước OpenCV riêng trước ffmpeg chính
         req, pre, buoc_truoc = chuan_bi_vung_dong(req, nguon, None, job_dir, length)
         if buoc_truoc is not None:

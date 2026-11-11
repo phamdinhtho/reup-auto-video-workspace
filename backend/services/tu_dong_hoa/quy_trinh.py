@@ -864,8 +864,9 @@ def _process_original(fresh: dict, opts: WorkflowOptions, name: str, st: dict, r
             files: dict = {}
             fake = {"cancel": run["cancel"]}
             note = long_tieng._auto_edit(fake, work, auto_edit, final, lib._slug(title, 80), files)
-            if note:
-                st["note"] = note
+            canh_bao_sua = fake.get("edit_warnings") or []
+            if note or canh_bao_sua:
+                st["note"] = " ".join([n for n in (note, *canh_bao_sua) if n])
             if files.get("video-edited"):
                 final = Path(files["video-edited"][0])
                 _mark(fresh["id"], opts, "success", ("edit",))
@@ -1565,6 +1566,8 @@ def delete(wf_id: str) -> dict:
         _save([w for w in wfs if w.get("id") != wf_id])
         _runs.pop(wf_id, None)
     lib.bo_gan_quy_trinh(wf_id)                 # video đã gán tay vào quy trình này trở lại chọn theo nguồn, không bị bỏ rơi
+    from backend.services.tu_dong_hoa import nen_mau_quy_trinh
+    nen_mau_quy_trinh.don_khi_xoa_quy_trinh(wf_id)      # ảnh nền mẫu của khung demo đi theo quy trình
     return get_overview()
 
 

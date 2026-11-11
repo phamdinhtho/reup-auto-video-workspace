@@ -231,6 +231,41 @@ class EditRegion(BaseModel):
     # Vùng che DI ĐỘNG theo một vật thể đã theo dõi (`POST /api/edit/track`): các điểm [giây của video nguồn, x, y, w, h], toạ độ 0..1.
     # Có `track` thì x/y/w/h ở trên chỉ là khung ban đầu; vùng chỉ có tác dụng từ điểm đầu tới điểm cuối của `track` (hết dấu vết thì không che bừa).
     track: list[list[float]] | None = Field(default=None, max_length=20000)
+    # Vùng che theo LỊCH (chữ nhảy vị trí, do bước dò chữ `tim_chu_can_che` dựng): các dòng [giây bắt đầu, giây kết thúc, x, y, w, h] (giây của video nguồn, toạ độ 0..1).
+    # Mỗi dòng che đúng hộp đó trong đoạn thời gian đó; x/y/w/h ở trên chỉ là hộp bao. Làm bằng ffmpeg (chuỗi ảnh mặt nạ), nên chỉ nhận mode blur/box.
+    windows: list[list[float]] | None = Field(default=None, max_length=20000)
+    # Chữ khác ĐÈ lên vùng che (vừa khít hộp, giữ tỉ lệ). Dùng được với vùng cố định và vùng che theo lịch; không dùng với vùng theo dõi vật thể / tái tạo.
+    replace: "WatermarkText | None" = None
+
+    @field_validator("windows")
+    @classmethod
+    def _kiem_tra_windows(cls, v):
+        if not v:
+            return None
+        for p in v:
+            if len(p) != 6 or not all(n == n and abs(n) < 1e9 for n in p):
+                raise ValueError("Mỗi đoạn che phải có 6 số: giây bắt đầu, giây kết thúc, x, y, w, h")
+            t0, t1, x, y, w, h = p
+            if t0 < 0 or t1 <= t0 or not (0 <= x <= 1 and 0 <= y <= 1 and 0 < w <= 1 and 0 < h <= 1):
+                raise ValueError("Đoạn che không hợp lệ (thời gian phải tăng, hộp nằm trong khung hình 0..1)")
+        return v
+
+    @model_validator(mode="after")
+    def _kiem_tra_lich_va_chu_de(self):
+        if self.windows or self.replace:
+            if self.track or self.mode in ("inpaint", "delogo"):
+                raise ValueError("Vùng che theo lịch hoặc có chữ đè chỉ dùng cách che làm mờ hoặc hộp đen (không dùng theo dõi vật thể, tái tạo, xoá logo)")
+        return self
+
+    @model_serializer(mode="wrap")
+    def _bo_khoa_rong(self, handler):
+        # Không có thì KHÔNG ghi khoá: giữ nguyên chữ ký công đoạn "edit" của mọi quy trình cũ có vùng che
+        d = handler(self)
+        if isinstance(d, dict):
+            for k in ("windows", "replace"):
+                if d.get(k) is None:
+                    d.pop(k, None)
+        return d
 
     @field_validator("track")
     @classmethod
@@ -346,6 +381,22 @@ class AutoEditLogo(BaseModel):
     opacity: float = Field(1.0, ge=0.1, le=1)
 
 
+class CoverText(BaseModel):
+    """Che một đoạn chữ CỤ THỂ trên hình (ví dụ tên kênh gốc "YTB: Nâu ReviewPhim"), dù nó nhảy vị trí: bước dò chữ đọc chữ trên hình (OCR), so khớp không
+    phân biệt hoa thường/dấu, rồi che đúng chỗ và đúng lúc nó xuất hiện. `replace` (tuỳ chọn) là chữ khác đè lên vùng che."""
+    text: str = Field(min_length=2, max_length=120)
+    mode: Literal["blur", "box"] = "blur"
+    replace: WatermarkText | None = None
+
+    @field_validator("text")
+    @classmethod
+    def _gon_chu(cls, v):
+        v = " ".join(str(v).split())
+        if len(v) < 2:
+            raise ValueError("Chữ cần che quá ngắn")
+        return v
+
+
 class AutoEdit(BaseModel):
     """Chỉnh sửa tự động sau khi dựng video lồng tiếng (quy trình theo lịch): cắt đầu/cuối, logo, chữ watermark, che vùng cố định."""
     trim_start: float = Field(0, ge=0, le=600)  # giây cắt bỏ ở đầu
@@ -357,14 +408,18 @@ class AutoEdit(BaseModel):
     format: Literal["original", "youtube", "reels", "square"] = "original"
     fit: Literal["blur", "crop", "pad"] = "blur"
     crop: EditCrop | None = None                 # cắt khung hình: chỉ giữ vùng này (bỏ logo góc, viền...), cùng nghĩa với EditJob.crop
+    cover_texts: list[CoverText] = Field(default_factory=list, max_length=3)   # che chữ theo NỘI DUNG (tự dò trên hình), kèm chữ đè tuỳ chọn
 
     @model_serializer(mode="wrap")
     def _bo_crop_rong(self, handler):
         # Không có crop thì KHÔNG ghi khoá `crop`: giữ nguyên chữ ký công đoạn "edit" và khoá bản chỉnh sửa đã lưu của mọi quy trình cũ
         # (thêm khoá `crop: null` vào bản dump sẽ làm mọi video đã chỉnh sửa thành "phải làm lại")
         d = handler(self)
-        if isinstance(d, dict) and d.get("crop") is None:
-            d.pop("crop", None)
+        if isinstance(d, dict):
+            if d.get("crop") is None:
+                d.pop("crop", None)
+            if not d.get("cover_texts"):
+                d.pop("cover_texts", None)             # như crop: không có thì không ghi khoá
         return d
 
 

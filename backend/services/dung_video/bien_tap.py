@@ -12,6 +12,7 @@ import math
 
 from backend.mo_hinh import ComposeJob, EditJob, SubStyle
 from backend.services.phu_de import dot_phu_de
+from backend.services.dung_video import che_theo_cua_so
 from backend.services.he_thong.co_so_tac_vu import FFMPEG, _cac_tac_vu, _khe_bien_tap, _lay_bo_loc_ffmpeg, _tuy_chon_dau_vao_ffmpeg, _do_file, _giai_nguon, _ghi_srt
 
 
@@ -333,13 +334,37 @@ def _build_ffmpeg(job_dir: Path, req: EditJob, v, a, length: float | None, width
         cmd += ["-f", "concat", "-safe", "0", "-i", str(lst)]
         ov_idx, n = n, n + 1
 
+    # Vùng che theo lịch (chữ nhảy vị trí) và vùng có chữ đè: mỗi vùng thêm một chuỗi ảnh mặt nạ (và một chuỗi ảnh chữ đè) làm đầu vào, che trong CÙNG lệnh ffmpeg
+    lop_vung: dict = {}
+    if any(r.windows or r.replace for r in req.regions):
+        if not width or not height:
+            raise HTTPException(400, "Không đọc được kích thước hình để che chữ")
+        tong = length or ((((v[2] or {}).get("duration") or 0) - req.start) if v else 0) or che_theo_cua_so.THOI_GIAN_MAC_DINH
+        for i, r in enumerate(req.regions):
+            if not (r.windows or r.replace):
+                continue
+            lop = che_theo_cua_so.chuan_bi(r, width, height, req.start, tong, job_dir / f"cua_so{i}")
+            if lop is None:
+                continue
+            cmd += ["-f", "concat", "-safe", "0", "-i", str(lop["mat_na"])]
+            lop["i_mat_na"], n = n, n + 1
+            if lop["chu"] is not None:
+                cmd += ["-f", "concat", "-safe", "0", "-i", str(lop["chu"])]
+                lop["i_chu"], n = n, n + 1
+            lop_vung[i] = lop
+
     # Bộ lọc hình: (che chữ gốc) rồi (đốt phụ đề) rồi (chèn logo); không có thì chép/mã hoá thẳng
     steps, src = [], "[0:v:0]"
     if req.regions:
         if not width or not height:
             raise HTTPException(400, "Không đọc được kích thước hình để xoá chữ/logo")
         for i, r in enumerate(req.regions):
-            steps.append(_region_filter(r, i, src, width, height, req.start, length))
+            if i in lop_vung:
+                steps += che_theo_cua_so.bo_loc(lop_vung[i], src, f"[r{i}]", f"z{i}")
+            elif r.windows or r.replace:
+                continue                                        # không có đoạn nào nằm trong video này: bỏ qua vùng, không báo lỗi
+            else:
+                steps.append(_region_filter(r, i, src, width, height, req.start, length))
             src = f"[r{i}]"
     if crop_box:
         cx, cy, cw, ch = crop_box

@@ -207,19 +207,93 @@ function waAutoEditStage(c) {
   stage.className = "wfa-rg-stage";
   stage.setAttribute("role", "application");
   stage.setAttribute("aria-label", "Khung demo chung: kéo thả vùng che hoặc khung cắt, xem logo và watermark");
-  if (sample) {
-    const img = document.createElement("img");
-    img.className = "wfa-rg-img";
-    img.alt = "";
-    img.draggable = false;
-    img.referrerPolicy = "no-referrer";
-    img.src = `/api/library/${sample.id}/thumb`;
-    stage.appendChild(img);
-  } else {
-    const ph = document.createElement("span");
-    ph.className = "wfa-rg-ph";
-    ph.textContent = "Khung demo (chưa có video trong Kho để lấy ảnh mẫu)";
-    stage.appendChild(ph);
+  // Ảnh nền: ảnh người dùng tải lên cho QUY TRÌNH này (canh chính xác, lưu ở server), không thì ảnh bìa một video trong Kho, không thì khung trống
+  const nen = { co: false, v: 0, rong: 0, cao: 0 };
+  const imgEl = document.createElement("img");
+  imgEl.className = "wfa-rg-img";
+  imgEl.alt = "";
+  imgEl.draggable = false;
+  imgEl.referrerPolicy = "no-referrer";
+  const phEl = document.createElement("span");
+  phEl.className = "wfa-rg-ph";
+  stage.append(imgEl, phEl);
+  const nenNote = document.createElement("div");
+  nenNote.className = "hint";
+  const fileIn = document.createElement("input");
+  fileIn.type = "file";
+  fileIn.accept = "image/jpeg,image/png,image/webp";
+  fileIn.hidden = true;
+  const btnTai = mkBtn("Tải ảnh lên", () => fileIn.click());
+  const btnGo = mkBtn("Gỡ ảnh", async () => {
+    if (!(await confirmDialog("Gỡ ảnh nền mẫu của quy trình này? Khung demo quay về dùng ảnh bìa video trong Kho. Không ảnh hưởng tới video.", { title: "Gỡ ảnh nền mẫu", ok: "Gỡ ảnh" }))) return;
+    try {
+      const r = await fetch(`/api/workflows/${c.wfId}/demo-image`, { method: "DELETE" });
+      if (!r.ok) throw new Error(((await r.json().catch(() => ({}))).detail) || "Không gỡ được ảnh");
+      nen.co = false;
+      capNhatNen();
+      paint();
+    } catch (e) { toast(String(e.message || e)); }
+  });
+  const nenBtns = document.createElement("div");
+  nenBtns.className = "wfa-ae-btns";
+  nenBtns.append(btnTai, btnGo, fileIn);
+  const nenRow = document.createElement("div");
+  nenRow.className = "wfa-ae-row";
+  nenRow.append(mkLabel("Ảnh nền mẫu"), nenBtns);
+  const btnTheoAnh = mkBtn("Theo ảnh", () => { aspect = nen.rong / nen.cao; paint(); });
+  const aspectGrp = bar.querySelector(".wfa-seg");
+
+  function capNhatNen() {
+    if (nen.co) {
+      imgEl.src = `/api/workflows/${c.wfId}/demo-image?v=${nen.v}`;
+      imgEl.hidden = false;
+      phEl.hidden = true;
+      nenNote.textContent = "Đang dùng ảnh nền do bạn tải lên cho quy trình này. Tải ảnh khác để thay.";
+    } else if (sample) {
+      imgEl.src = `/api/library/${sample.id}/thumb`;
+      imgEl.hidden = false;
+      phEl.hidden = true;
+      nenNote.textContent = "Đang dùng ảnh bìa một video trong Kho. Để canh chính xác, tải lên một khung hình thật của video (đúng cỡ video, ví dụ khung có chữ cần che); ảnh được lưu theo quy trình này.";
+    } else {
+      imgEl.removeAttribute("src");
+      imgEl.hidden = true;
+      phEl.hidden = false;
+      phEl.textContent = "Chưa có ảnh nền: tải lên một khung hình của video để canh.";
+      nenNote.textContent = "";
+    }
+    btnGo.hidden = !nen.co;
+    if (nen.co && !btnTheoAnh.isConnected) aspectGrp.appendChild(btnTheoAnh);
+    else if (!nen.co && btnTheoAnh.isConnected) btnTheoAnh.remove();
+    nenNote.hidden = !nenNote.textContent;
+  }
+  fileIn.addEventListener("change", async () => {
+    const f = fileIn.files && fileIn.files[0];
+    fileIn.value = "";
+    if (!f) return;
+    if (f.size > 8 * 1024 * 1024) { toast("Ảnh quá lớn (tối đa 8 MB)."); return; }
+    btnTai.disabled = true;
+    try {
+      const r = await fetch(`/api/workflows/${c.wfId}/demo-image`, { method: "POST", headers: { "Content-Type": f.type || "application/octet-stream" }, body: f });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.detail || "Không tải được ảnh");
+      Object.assign(nen, d);
+      aspect = nen.rong / nen.cao;                       // khung demo theo đúng tỉ lệ ảnh để toạ độ khớp với video
+      capNhatNen();
+      paint();
+      toast("Đã lưu ảnh nền mẫu của quy trình này.");
+    } catch (e) { toast(String(e.message || e)); }
+    finally { btnTai.disabled = false; }
+  });
+  if (!c.wfId) btnTai.disabled = true;
+  capNhatNen();
+  if (c.wfId) {
+    fetch(`/api/workflows/${c.wfId}/demo-image/info`).then((r) => (r.ok ? r.json() : { co: false })).then((d) => {
+      if (!d.co) return;
+      Object.assign(nen, d);
+      aspect = nen.rong / nen.cao;
+      capNhatNen();
+      paint();
+    }).catch(() => {});
   }
 
   const detail = document.createElement("div");
@@ -241,7 +315,7 @@ function waAutoEditStage(c) {
   const hint = document.createElement("div");
   hint.className = "hint";
   hint.textContent = `Kéo trên khung để vẽ, kéo vùng để dời, kéo núm ở góc hoặc cạnh để đổi cỡ. Tối đa ${WA_REGION_MAX} vùng che, che suốt video. Khi có cắt khung, logo và watermark nằm trong khung giữ lại.`;
-  box.append(bar, toolBar, stage, legend, detail, note, hint);
+  box.append(bar, toolBar, nenRow, stage, nenNote, legend, detail, note, hint);
 
   const notify = () => box.dispatchEvent(new Event("change", { bubbles: true }));
   const HANDLES = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];          // bốn góc và bốn cạnh
@@ -368,6 +442,13 @@ function waAutoEditStage(c) {
         tag.className = "wfa-rg-n";
         tag.textContent = String(idx + 1);
         el.appendChild(tag);
+        if (r.replace) {
+          const dt = document.createElement("span");
+          dt.className = "wfa-rg-txt";
+          dt.textContent = r.replace.text;
+          dt.style.color = r.replace.color || "#FFFFFF";
+          el.appendChild(dt);
+        }
         addHandles(el);
         stage.appendChild(el);
       });
@@ -419,9 +500,34 @@ function waAutoEditStage(c) {
     const mode = waOptSelect([{ code: "blur", name: "Làm mờ" }, { code: "box", name: "Hộp đen" }, { code: "delogo", name: "Xoá logo" }], r.mode || "blur");
     mode.value = r.mode || "blur";
     mode.setAttribute("aria-label", "Cách che vùng đang chọn");
-    mode.addEventListener("change", () => { r.mode = mode.value; paintLayers(); notify(); });
+    mode.addEventListener("change", () => { r.mode = mode.value; if (r.mode === "delogo") delete r.replace; paint(); notify(); });
+    const chu = document.createElement("input");                     // chữ khác đè lên vùng che (tuỳ chọn); "Xoá logo" không đi với chữ đè
+    chu.type = "text";
+    chu.className = "text-input wfa-rg-chu";
+    chu.maxLength = 80;
+    chu.placeholder = r.mode === "delogo" ? "Chữ đè: chọn Làm mờ hoặc Hộp đen" : "Chữ đè lên vùng này (tuỳ chọn)";
+    chu.value = r.replace ? r.replace.text : "";
+    chu.disabled = r.mode === "delogo";
+    chu.autocomplete = "off";
+    chu.setAttribute("aria-label", "Chữ đè lên vùng che đang chọn");
+    const mau = document.createElement("input");
+    mau.type = "color";
+    mau.value = r.replace && /^#[0-9a-fA-F]{6}$/.test(r.replace.color) ? r.replace.color : "#FFFFFF";
+    mau.setAttribute("aria-label", "Màu chữ đè");
+    const datChu = () => {
+      const t = chu.value.trim();
+      if (!t) delete r.replace;
+      else r.replace = { text: t, font: "Arial", color: mau.value.toUpperCase(), outline_color: "#000000", outline: 2, bold: true };
+      paintLayers();
+      notify();
+    };
+    chu.addEventListener("input", datChu);
+    mau.addEventListener("input", datChu);
     const del = mkBtn("Bỏ vùng này", () => { regs.splice(selected, 1); selected = Math.min(selected, regs.length - 1); paint(); notify(); });
-    detail.append(name, mode, del);
+    const khungChu = document.createElement("div");
+    khungChu.className = "wfa-ae-chu";
+    khungChu.append(chu, mau);
+    detail.append(name, mode, del, khungChu);
   }
 
   function paintNote() {
@@ -437,6 +543,7 @@ function waAutoEditStage(c) {
     stage.style.aspectRatio = String(aspect);
     box.dataset.tool = tool;
     for (const [b, ratio] of aspectBtns) b.setAttribute("aria-pressed", Math.abs(ratio - aspect) < 0.01 ? "true" : "false");
+    btnTheoAnh.setAttribute("aria-pressed", nen.co && Math.abs(nen.rong / nen.cao - aspect) < 0.01 ? "true" : "false");
     for (const [b, key] of toolBtns) b.setAttribute("aria-pressed", key === tool ? "true" : "false");
     const bat_ = { region: c.regOn, crop: c.cropOn, logo: c.logoOn, wm: c.wmOn };
     for (const it of legendItems) it.hidden = !bat_[it.dataset.key].input.checked;
@@ -517,7 +624,15 @@ function waAutoEditStage(c) {
   stage.addEventListener("pointercancel", finish);
 
   paint();
-  return { el: box, refresh: () => { if (!drag) paint(); } };
+  return {
+    el: box,
+    // Vẽ lại khi một ô khác đổi; ô chữ đè trong phần chi tiết đang được gõ thì không dựng lại nó (mất con trỏ)
+    refresh: () => {
+      if (drag) return;
+      if (detail.contains(document.activeElement)) { paintLayers(); paintNote(); return; }
+      paint();
+    },
+  };
 }
 
 // Mục 3c. Chỉnh sửa tự động sau khi dựng video: cắt, logo, watermark, che vùng cố định
@@ -622,10 +737,84 @@ function waEditAutoEdit(ctx) {
   regNote.className = "hint";
   regNote.textContent = "Video nào đã lưu vùng che theo vật thể (tab Chỉnh sửa, nút \"Lưu vùng theo vật thể cho video này\") thì các vùng đó được che thêm khi quy trình chạy video ấy, tối đa 6 vùng cả hai loại.";
   // Thứ tự các thao tác bên dưới = thứ tự chạy thật: cắt đầu/cuối -> che vùng -> cắt khung -> khung xuất -> logo -> watermark
-  const editSub = waGate(autoOn, trimOn.el, trimSub, regOn.el, regSub, regNote, cropOn.el, cropSub, waField("Khung hình xuất", fmtSel, true), fitField,
+  // Che chữ theo NỘI DUNG: tự đọc chữ trên hình (OCR) tìm đúng chữ cần che dù nó nhảy vị trí; tuỳ chọn đè chữ khác lên
+  const ctOn = waToggle("Che chữ theo nội dung (tự dò chữ trên hình, chữ nhảy vị trí vẫn che)", (ae.cover_texts || []).length > 0);
+  const cts = (ae.cover_texts || []).map((x) => ({ text: x.text, mode: x.mode || "blur", replace: x.replace ? { ...x.replace } : null }));
+  const ctList = document.createElement("div");
+  ctList.className = "wfa-ct-list";
+  const ctMax = 3;
+  const ctAdd = document.createElement("button");
+  ctAdd.type = "button";
+  ctAdd.className = "btn secondary small";
+  ctAdd.textContent = "Thêm chữ cần che";
+  ctAdd.classList.add("wfa-ct-add");
+  function ctRender() {
+    ctList.textContent = "";
+    cts.forEach((x, idx) => {
+      const row = document.createElement("div");
+      row.className = "wfa-ct-row";
+      const t = document.createElement("input");
+      t.type = "text";
+      t.className = "text-input";
+      t.maxLength = 120;
+      t.autocomplete = "off";
+      t.placeholder = "Chữ cần che, ví dụ: YTB: Nâu ReviewPhim";
+      t.value = x.text;
+      t.setAttribute("aria-label", "Chữ cần che");
+      t.addEventListener("input", () => { x.text = t.value; });
+      const m = waOptSelect([{ code: "blur", name: "Làm mờ" }, { code: "box", name: "Hộp đen" }], x.mode);
+      m.value = x.mode;
+      m.setAttribute("aria-label", "Cách che");
+      m.addEventListener("change", () => { x.mode = m.value; });
+      const rep = document.createElement("input");
+      rep.type = "text";
+      rep.className = "text-input";
+      rep.maxLength = 80;
+      rep.autocomplete = "off";
+      rep.placeholder = "Chữ đè lên (tuỳ chọn)";
+      rep.value = x.replace ? x.replace.text : "";
+      rep.setAttribute("aria-label", "Chữ đè lên vùng che");
+      const col = document.createElement("input");
+      col.type = "color";
+      col.value = x.replace && /^#[0-9a-fA-F]{6}$/.test(x.replace.color) ? x.replace.color : "#FFFFFF";
+      col.setAttribute("aria-label", "Màu chữ đè");
+      const datChu = () => {
+        const tt = rep.value.trim();
+        x.replace = tt ? { text: tt, font: "Arial", color: col.value.toUpperCase(), outline_color: "#000000", outline: 2, bold: true } : null;
+      };
+      rep.addEventListener("input", datChu);
+      col.addEventListener("input", datChu);
+      const del = document.createElement("button");
+      del.type = "button";
+      del.className = "btn secondary small";
+      del.textContent = "Bỏ";
+      del.setAttribute("aria-label", "Bỏ chữ cần che này");
+      del.addEventListener("click", () => { cts.splice(idx, 1); ctRender(); ctList.dispatchEvent(new Event("change", { bubbles: true })); });
+      row.append(t, m, rep, col, del);
+      ctList.appendChild(row);
+    });
+    ctAdd.hidden = cts.length >= ctMax;
+  }
+  ctAdd.addEventListener("click", () => {
+    if (cts.length >= ctMax) return;
+    cts.push({ text: "", mode: "blur", replace: null });
+    ctRender();
+    ctList.dispatchEvent(new Event("change", { bubbles: true }));
+    const o2 = ctList.querySelector(".wfa-ct-row:last-child input");
+    if (o2) o2.focus();
+  });
+  ctOn.input.addEventListener("change", () => {
+    if (ctOn.input.checked && !cts.length) { cts.push({ text: "", mode: "blur", replace: null }); ctRender(); }
+  });
+  ctRender();
+  const ctNote = document.createElement("div");
+  ctNote.className = "hint";
+  ctNote.textContent = "Tự đọc chữ trên hình (OCR) rồi che đúng chỗ, đúng lúc, kể cả khi chữ nhảy vị trí; không phân biệt hoa thường và dấu, chịu được đọc sai vài ký tự. Dò mất chừng 0,3 đến 0,5 giây cho mỗi giây video (lưu lại cho lần sau), việc che nằm trong cùng lượt dựng nên không chậm thêm. Chữ đè tự co vừa vùng che.";
+  const ctSub = waGate(ctOn, ctList, ctAdd, ctNote);
+  const editSub = waGate(autoOn, trimOn.el, trimSub, regOn.el, regSub, regNote, ctOn.el, ctSub, cropOn.el, cropSub, waField("Khung hình xuất", fmtSel, true), fitField,
                          logoOn.el, logoSub, wmOn.el, wmSub);
   editSub.classList.add("wfa-ae-ctl");
-  const stage = waAutoEditStage({ regs, crops, autoOn, regOn, cropOn, fmtSel, fitSel, logoOn, logoPos, logoSize, logoOp, logoState,
+  const stage = waAutoEditStage({ wfId: ctx.w && ctx.w.id, regs, crops, autoOn, regOn, cropOn, fmtSel, fitSel, logoOn, logoPos, logoSize, logoOp, logoState,
                                   wmOn, wm, wmText, wmFont, wmColor, wmPos, wmSize, wmOp });
   stageRef = stage;
   const stageCol = document.createElement("div");
@@ -645,7 +834,8 @@ function waEditAutoEdit(ctx) {
   const secEdit = add(waSection("Chỉnh sửa tự động", false, () => {
     if (!autoOn.input.checked || !(isOrig() || render.input.checked)) return "Tắt";
     const parts = [fmtSel.value !== "original" ? `khung ${WA_FRAME_NAMES[fmtSel.value]}` : "", trimOn.input.checked ? "cắt đầu/cuối" : "",
-                   cropOn.input.checked ? "cắt khung hình" : "", logoOn.input.checked ? "logo" : "", wmOn.input.checked ? "watermark" : "", regOn.input.checked ? `che ${regs.length} vùng` : ""].filter(Boolean);
+                   cropOn.input.checked ? "cắt khung hình" : "", logoOn.input.checked ? "logo" : "", wmOn.input.checked ? "watermark" : "", regOn.input.checked ? `che ${regs.length} vùng` : "",
+                   ctOn.input.checked && cts.some((x) => x.text.trim().length >= 2) ? "che chữ theo nội dung" : ""].filter(Boolean);
     return parts.length ? parts.join(", ") : "Bật nhưng chưa chọn gì";
   }));
   secEdit.body.append(autoOn.el, editNote, layout);
@@ -654,6 +844,6 @@ function waEditAutoEdit(ctx) {
   secEdit.body.addEventListener("input", veLai);
   secEdit.body.addEventListener("change", veLai);
   box.insertBefore(secEdit.el, secVideo.el.nextSibling);
-  return { autoOn, fmtSel, fitSel, trimOn, trimStart, trimEnd, cropOn, crops, cropScale, logoOn, logoPos, logoSize, logoOp, wmOn, wm, wmText, wmFont, wmColor, wmPos, wmSize, wmOp, regOn, regs, syncEdit, sec: secEdit };
+  return { autoOn, fmtSel, fitSel, trimOn, trimStart, trimEnd, cropOn, crops, cropScale, logoOn, logoPos, logoSize, logoOp, wmOn, wm, wmText, wmFont, wmColor, wmPos, wmSize, wmOp, regOn, regs, ctOn, cts, syncEdit, sec: secEdit };
 }
 

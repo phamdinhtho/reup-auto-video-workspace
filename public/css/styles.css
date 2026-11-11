@@ -4991,6 +4991,66 @@ img.wfa-ae-wm {
   text-shadow: 0 0 3px #000, 0 0 3px #000;
 }
 
+.wfa-ae-btns {
+  display: flex;
+  gap: 6px;
+}
+
+.wfa-ae-chu {
+  display: flex;
+  flex: 1 1 100%;
+  align-items: center;
+  gap: 8px;
+}
+
+.wfa-rg-chu {
+  flex: 1;
+  min-width: 0;
+}
+
+.wfa-rg-txt {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  text-shadow: 0 0 2px #000, 0 0 2px #000;
+  pointer-events: none;
+}
+
+/* Che chữ theo nội dung: mỗi dòng = chữ cần che | cách che | chữ đè | màu | bỏ */
+.wfa-ct-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.wfa-sub > .wfa-ct-add {
+  justify-self: start;
+}
+
+.wfa-ct-row {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) 110px minmax(0, 1.4fr) 36px auto;
+  gap: 8px;
+  align-items: center;
+}
+
+@media (max-width: 1100px) {
+  .wfa-ct-row {
+    grid-template-columns: minmax(0, 1fr) 110px 36px auto;
+  }
+
+  .wfa-ct-row > :nth-child(3) {
+    grid-column: 1 / 2;
+    grid-row: 2;
+  }
+}
+
 @media (max-width: 1180px) {
   .wfa-ae {
     grid-template-columns: minmax(0, 1fr);

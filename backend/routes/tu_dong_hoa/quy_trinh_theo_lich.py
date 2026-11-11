@@ -1,10 +1,11 @@
 """/api/workflows: quy trình theo lịch (nhiều quy trình, mỗi cái có tuỳ chọn, nguồn và lịch riêng; xem services/tu_dong_hoa/quy_trinh.py)"""
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import FileResponse
 
 from backend.mo_hinh import TaoQuyTrinh, CapNhatQuyTrinh
-from backend.services.tu_dong_hoa import quy_trinh as dich_vu_quy_trinh
+from backend.services.tu_dong_hoa import nen_mau_quy_trinh, quy_trinh as dich_vu_quy_trinh
 
 
 bo_dinh_tuyen = APIRouter()
@@ -35,6 +36,36 @@ async def cap_nhat_quy_trinh(ma_quy_trinh: str, yeu_cau: CapNhatQuyTrinh):
 @bo_dinh_tuyen.delete("/api/workflows/{ma_quy_trinh}")
 async def xoa_quy_trinh(ma_quy_trinh: str):
     return await run_in_threadpool(dich_vu_quy_trinh.delete, ma_quy_trinh)
+
+
+# Ảnh nền mẫu của khung demo Chỉnh sửa tự động (lưu theo quy trình; chỉ để canh, không ảnh hưởng việc dựng video)
+@bo_dinh_tuyen.get("/api/workflows/{ma_quy_trinh}/demo-image/info")
+async def thong_tin_anh_nen(ma_quy_trinh: str):
+    return await run_in_threadpool(nen_mau_quy_trinh.thong_tin, ma_quy_trinh)
+
+
+@bo_dinh_tuyen.get("/api/workflows/{ma_quy_trinh}/demo-image")
+async def lay_anh_nen(ma_quy_trinh: str):
+    duong_dan = await run_in_threadpool(nen_mau_quy_trinh.duong_dan, ma_quy_trinh)
+    if duong_dan is None:
+        raise HTTPException(404, "Quy trình chưa có ảnh nền mẫu.")
+    return FileResponse(duong_dan, media_type="image/jpeg", headers={"Cache-Control": "no-cache"})
+
+
+@bo_dinh_tuyen.post("/api/workflows/{ma_quy_trinh}/demo-image")
+async def dat_anh_nen(ma_quy_trinh: str, request: Request):
+    """Nhận ảnh nguyên bản trong thân yêu cầu (không multipart). Đủ lớn thì dừng sớm, không đọc hết."""
+    du_lieu = bytearray()
+    async for manh in request.stream():
+        du_lieu += manh
+        if len(du_lieu) > nen_mau_quy_trinh.TOI_DA_BYTE:
+            raise HTTPException(413, "Ảnh quá lớn (tối đa 8 MB).")
+    return await run_in_threadpool(nen_mau_quy_trinh.luu, ma_quy_trinh, bytes(du_lieu))
+
+
+@bo_dinh_tuyen.delete("/api/workflows/{ma_quy_trinh}/demo-image")
+async def xoa_anh_nen(ma_quy_trinh: str):
+    return await run_in_threadpool(nen_mau_quy_trinh.xoa, ma_quy_trinh)
 
 
 @bo_dinh_tuyen.post("/api/workflows/{ma_quy_trinh}/run")
