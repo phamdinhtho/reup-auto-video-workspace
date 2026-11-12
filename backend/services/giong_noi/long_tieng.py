@@ -17,7 +17,7 @@ import zipfile
 
 from backend.mo_hinh import DubJob, EditJob, EditLogo, EditRegion, EditSource, SubStyle
 from backend.services.phu_de import che_phu_de, dot_phu_de
-from backend.services.dung_video.bien_tap import FRAME_SIZES, _build_ffmpeg, _region_filter, chuan_bi_vung_dong
+from backend.services.dung_video.bien_tap import FRAME_SIZES, _build_ffmpeg, _loc_hinh, _region_filter, chuan_bi_vung_dong, doi_ten_nhan, vung_dong
 from backend.services.dung_video import thu_vien_logo, tim_chu_can_che
 from backend.services.kho_video import kho
 from backend.services.giong_noi import giong_vieneu
@@ -1031,113 +1031,168 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
             # Đã dựng đúng thứ này ở lần trước (cùng video, tiếng, phụ đề, vùng che): lấy bản đã lưu, khỏi vẽ phụ đề và mã hoá lại
             rkey = _render_key(req, v, a, src_lang, done_tracks, job_dir) if lib_item else None
             cached_video = kho.get_render(lib_item, "dub", rkey) if rkey else None
+            ekey = _edit_key(rkey, req.auto_edit) if (rkey and req.render and req.auto_edit) else None
+            edit_cached = kho.get_render(lib_item, "edit", ekey) if ekey else None
+            gop_xong = False                      # video đã chỉnh sửa dựng XONG bằng một lệnh ffmpeg (không có dub.mp4 riêng)
             if cached_video is not None:
                 _giai_doan_buoc(job, "render", "Dùng video đã dựng trước đó...")
                 _lien_ket_tep(cached_video, job_dir / "dub.mp4")
+            elif edit_cached is not None:
+                # Bản gộp không giữ video dựng riêng: đã có bản chỉnh sửa đã lưu (cùng đầu vào) thì dựng lại chỉ để vứt đi là phí
+                _giai_doan_buoc(job, "render", "Đã có bản chỉnh sửa đã lưu, không dựng lại...")
             else:
-                cmd = [FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", *_tuy_chon_dau_vao_ffmpeg(str(v[0])), "-i", str(v[0])]
-                n = 1
-                orig_idx = None
-                if req.keep_original or not done_tracks:           # không có bản lồng thì phải giữ tiếng gốc, video không được câm
-                    if a is not None and a[0] != v[0]:
-                        cmd += [*_tuy_chon_dau_vao_ffmpeg(str(a[0])), "-i", str(a[0])]
-                        orig_idx, n = 1, 2
+                def dung_va_chay(gop) -> None:
+                    """Dựng video bằng MỘT lệnh ffmpeg. `gop` (kết quả `_chuan_bi_chinh_sua(..., gop=True)`) khác None thì lệnh này làm luôn các bộ lọc của
+                    chỉnh sửa tự động (cùng một lần mã hoá) và ghi `out.mp4`; None thì dựng như cũ ra `dub.mp4`."""
+                    cmd = [FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", *_tuy_chon_dau_vao_ffmpeg(str(v[0])), "-i", str(v[0])]
+                    n = 1
+                    orig_idx = None
+                    if req.keep_original or not done_tracks:           # không có bản lồng thì phải giữ tiếng gốc, video không được câm
+                        if a is not None and a[0] != v[0]:
+                            cmd += [*_tuy_chon_dau_vao_ffmpeg(str(a[0])), "-i", str(a[0])]
+                            orig_idx, n = 1, 2
+                        else:
+                            orig_idx = 0
+                    for _, _, _, m4a in done_tracks:
+                        cmd += ["-i", str(m4a)]
+                    # Render: tiếng lồng đứng trước (mặc định), tiếng gốc xếp sau (trừ video gốc tiếng Việt); bình thường thì ngược lại
+                    burn_srt = done_tracks[0][0] if done_tracks else src_lang      # phụ đề in lên hình: bản của ngôn ngữ lồng đầu tiên
+                    burn = req.render and req.burn_subs and bool(burn_srt)
+                    cover = req.cover_subs if req.render else None
+                    ov_idx = None
+                    if burn and dot_phu_de.available():           # tự vẽ phụ đề bằng Pillow: không cần libass, có tuỳ chỉnh kiểu chữ
+                        vinfo = v[2] or _do_file(str(v[0]))
+                        if not vinfo.get("width") or not vinfo.get("height"):
+                            raise RuntimeError("Không đọc được kích thước hình để đốt phụ đề.")
+                        _giai_doan_buoc(job, "render", "Đang vẽ phụ đề...")
+                        dai = None
+                        if cover:                                 # đã che phụ đề gốc thì phụ đề mới nằm đúng dải bị che (từng lúc nếu đã dò)
+                            y_che = _mep_tren_dai_che(cover)
+                            dai = che_phu_de.dai_dat_phu_de(cover.windows, (y_che, y_che + cover.height))
+                        lst, count = dot_phu_de.render_overlay(dot_phu_de.parse_srt(job_dir / f"{burn_srt}.srt"),
+                                                            req.sub_style or SubStyle(), vinfo["width"], vinfo["height"], job_dir / "ov", dai=dai)
+                        _kiem_tra_huy(job)
+                        if count:
+                            cmd += ["-f", "concat", "-safe", "0", "-i", str(lst)]
+                            ov_idx = n + len(done_tracks)      # sau các đầu vào tiếng lồng
+                        else:
+                            burn = False                       # không có dòng phụ đề nào để đốt
+                    elif burn and "subtitles" not in _lay_bo_loc_ffmpeg():
+                        raise RuntimeError("Máy chưa đốt được phụ đề cứng (thiếu Pillow và libass của ffmpeg).")
+                    # Chuỗi lọc hình: che dải phụ đề cứng gốc (nếu có) rồi mới in phụ đề mới lên trên
+                    steps, cur = [], "[0:v:0]"
+                    if cover:
+                        cinfo = v[2] or _do_file(str(v[0]))
+                        if not cinfo.get("width") or not cinfo.get("height"):
+                            raise RuntimeError("Không đọc được kích thước hình để che phụ đề gốc.")
+                        if cover.windows:
+                            _giai_doan_buoc(job, "render", "Đang dựng mặt nạ che phụ đề gốc...")
+                        mat_na = che_phu_de.dung_mat_na(cover.windows, cinfo["width"], cinfo["height"], job_dir / "che") if cover.windows else None
+                        _kiem_tra_huy(job)
+                        if mat_na:           # che theo từng đoạn thời gian, đúng vị trí phụ đề lúc đó (đã dò)
+                            lst_che, y0_che, cao_che = mat_na
+                            cmd += ["-f", "concat", "-safe", "0", "-i", str(lst_che)]
+                            steps += che_phu_de.bo_loc(cover.mode, y0_che, cao_che, n + len(done_tracks) + (1 if ov_idx is not None else 0), cur, "[r0]",
+                                                       che_phu_de.ban_kinh_lam_mo(cover.windows, cinfo["height"]))
+                        else:                # không dò được: một dải cố định cho cả video
+                            region = EditRegion(x=0, y=_mep_tren_dai_che(cover), w=1, h=cover.height, mode=cover.mode)
+                            steps.append(_region_filter(region, 0, cur, cinfo["width"], cinfo["height"], 0.0, None))
+                        cur = "[r0]"
+                    if burn and ov_idx is not None:
+                        steps.append(f"{cur}[{ov_idx}:v]overlay=0:0:eof_action=pass[vout]")
+                        cur = "[vout]"
+                    elif burn:
+                        style = "FontSize=18,Outline=2,Shadow=0,MarginV=24"
+                        steps.append(f"{cur}subtitles={burn_srt}.srt:force_style='{style}'[vout]")
+                        cur = "[vout]"
+                    if gop is not None:
+                        # Gộp chỉnh sửa tự động vào CÙNG đồ thị lọc (một lần mã hoá thay vì dựng rồi mã hoá lại): chuỗi lọc của chỉnh sửa nhận nhãn hình cuối của bước
+                        # dựng làm đầu vào. Đầu vào phụ của nó (logo, mặt nạ che...) đánh số tiếp sau mọi đầu vào của bước dựng; nhãn trung gian của hai chuỗi
+                        # đều đổi tên (cùng dùng `[r0]`, `[vout]`...: nhãn đầu ra phải duy nhất trong cả đồ thị).
+                        dau_vao_sua, buoc_sua, nhan_ra, _, _ = _loc_hinh(job_dir, gop["req"], gop["nguon"], gop["info"].get("width"), gop["info"].get("height"),
+                                                                           None, cmd.count("-i"), "[gsrc]", False)
+                        steps.append(f"{cur}null[gsrc]")
+                        steps += doi_ten_nhan(buoc_sua, "e_", giu=("gsrc",))
+                        cmd += dau_vao_sua
+                        cur = doi_ten_nhan([nhan_ra], "e_", giu=("gsrc",))[0]
+                    if steps:
+                        cmd += ["-filter_complex", ";".join(steps), "-map", cur]
                     else:
-                        orig_idx = 0
-                for _, _, _, m4a in done_tracks:
-                    cmd += ["-i", str(m4a)]
-                # Render: tiếng lồng đứng trước (mặc định), tiếng gốc xếp sau (trừ video gốc tiếng Việt); bình thường thì ngược lại
-                burn_srt = done_tracks[0][0] if done_tracks else src_lang      # phụ đề in lên hình: bản của ngôn ngữ lồng đầu tiên
-                burn = req.render and req.burn_subs and bool(burn_srt)
-                cover = req.cover_subs if req.render else None
-                ov_idx = None
-                if burn and dot_phu_de.available():           # tự vẽ phụ đề bằng Pillow: không cần libass, có tuỳ chỉnh kiểu chữ
-                    vinfo = v[2] or _do_file(str(v[0]))
-                    if not vinfo.get("width") or not vinfo.get("height"):
-                        raise RuntimeError("Không đọc được kích thước hình để đốt phụ đề.")
-                    _giai_doan_buoc(job, "render", "Đang vẽ phụ đề...")
-                    dai = None
-                    if cover:                                 # đã che phụ đề gốc thì phụ đề mới nằm đúng dải bị che (từng lúc nếu đã dò)
-                        y_che = _mep_tren_dai_che(cover)
-                        dai = che_phu_de.dai_dat_phu_de(cover.windows, (y_che, y_che + cover.height))
-                    lst, count = dot_phu_de.render_overlay(dot_phu_de.parse_srt(job_dir / f"{burn_srt}.srt"),
-                                                        req.sub_style or SubStyle(), vinfo["width"], vinfo["height"], job_dir / "ov", dai=dai)
+                        cmd += ["-map", "0:v:0"]
+                    orig = None
+                    if orig_idx is not None:
+                        orig = (f"{orig_idx}:a:0?", DUB_LANGS.get(src_lang or "", ("", "", "und", ""))[2], "Tiếng gốc")
+                    dubs = [(f"{n + k}:a:0", iso3, f"{label} (lồng tiếng)") for k, (_, iso3, label, _) in enumerate(done_tracks)]
+                    # Video đã là tiếng Việt thì tiếng gốc vẫn là luồng mặc định, trừ khi người dùng chọn một ngôn ngữ lồng làm mặc định (default_lang)
+                    dubs_first = req.render and (src_lang != "vi" or bool(req.default_lang))
+                    order = (dubs + ([orig] if orig else [])) if dubs_first else (([orig] if orig else []) + dubs)
+                    if gop is not None:
+                        order = order[:1]            # bản chỉnh sửa tự động chỉ giữ luồng tiếng đầu tiên (đúng như khi nó chạy riêng trên video đã dựng)
+                    for k, (spec, iso3, title) in enumerate(order):
+                        cmd += ["-map", spec, f"-metadata:s:a:{k}", f"language={iso3}", f"-metadata:s:a:{k}", f"title={title}"]
+                    vok = gop is None and (not burn) and (not cover) and (((v[2] or {}).get("vcodec") in ("h264", "hevc", "av1", "mpeg4")) if v[2] else v[1] == "mp4")
+                    # Bỏ metadata toàn cục và chương của file nguồn (tiêu đề, comment, mã video của nền tảng gốc)
+                    cmd += ["-map_metadata", "-1", "-map_chapters", "-1"]
+                    cmd += ["-c:v", "copy" if vok else "libx264", "-c:a", "aac", "-b:a", "160k"]
+                    if not vok:
+                        cmd += ["-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p"]
+                    # Chỉ luồng đầu là mặc định; các luồng khác phải bỏ cờ default (ffmpeg chép cờ từ file m4a đầu vào,
+                    # nếu để nguyên thì trình phát bật nhiều tiếng cùng lúc)
+                    for k in range(len(order)):
+                        cmd += [f"-disposition:a:{k}", "default" if k == 0 else "0"]
+                    if req.cut_end:
+                        cmd += ["-t", f"{float(req.cut_end):.3f}"]          # bỏ đoạn kết (các bản tiếng dài hơn điểm cắt ~1 giây nên -shortest không đủ)
+                    cmd += ["-shortest", "-movflags", "+faststart", str(job_dir / ("out.mp4" if gop is not None else "dub.mp4"))]
+                    _giai_doan_buoc(job, "render", "Đang mã hoá video (ffmpeg, đã gộp chỉnh sửa tự động)..." if gop is not None
+                                    else "Đang mã hoá video (ffmpeg)..." if not vok else "Đang ghép hình và tiếng vào video...")
+                    proc = _chay_tien_trinh(job, cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", cwd=job_dir)
+                    err = proc.communicate()[1]
+                    job.pop("proc", None)
                     _kiem_tra_huy(job)
-                    if count:
-                        cmd += ["-f", "concat", "-safe", "0", "-i", str(lst)]
-                        ov_idx = n + len(done_tracks)      # sau các đầu vào tiếng lồng
-                    else:
-                        burn = False                       # không có dòng phụ đề nào để đốt
-                elif burn and "subtitles" not in _lay_bo_loc_ffmpeg():
-                    raise RuntimeError("Máy chưa đốt được phụ đề cứng (thiếu Pillow và libass của ffmpeg).")
-                # Chuỗi lọc hình: che dải phụ đề cứng gốc (nếu có) rồi mới in phụ đề mới lên trên
-                steps, cur = [], "[0:v:0]"
-                if cover:
-                    cinfo = v[2] or _do_file(str(v[0]))
-                    if not cinfo.get("width") or not cinfo.get("height"):
-                        raise RuntimeError("Không đọc được kích thước hình để che phụ đề gốc.")
-                    if cover.windows:
-                        _giai_doan_buoc(job, "render", "Đang dựng mặt nạ che phụ đề gốc...")
-                    mat_na = che_phu_de.dung_mat_na(cover.windows, cinfo["width"], cinfo["height"], job_dir / "che") if cover.windows else None
-                    _kiem_tra_huy(job)
-                    if mat_na:           # che theo từng đoạn thời gian, đúng vị trí phụ đề lúc đó (đã dò)
-                        lst_che, y0_che, cao_che = mat_na
-                        cmd += ["-f", "concat", "-safe", "0", "-i", str(lst_che)]
-                        steps += che_phu_de.bo_loc(cover.mode, y0_che, cao_che, n + len(done_tracks) + (1 if ov_idx is not None else 0), cur, "[r0]",
-                                                   che_phu_de.ban_kinh_lam_mo(cover.windows, cinfo["height"]))
-                    else:                # không dò được: một dải cố định cho cả video
-                        region = EditRegion(x=0, y=_mep_tren_dai_che(cover), w=1, h=cover.height, mode=cover.mode)
-                        steps.append(_region_filter(region, 0, cur, cinfo["width"], cinfo["height"], 0.0, None))
-                    cur = "[r0]"
-                if burn and ov_idx is not None:
-                    steps.append(f"{cur}[{ov_idx}:v]overlay=0:0:eof_action=pass[vout]")
-                    cur = "[vout]"
-                elif burn:
-                    style = "FontSize=18,Outline=2,Shadow=0,MarginV=24"
-                    steps.append(f"{cur}subtitles={burn_srt}.srt:force_style='{style}'[vout]")
-                    cur = "[vout]"
-                if steps:
-                    cmd += ["-filter_complex", ";".join(steps), "-map", cur]
-                else:
-                    cmd += ["-map", "0:v:0"]
-                orig = None
-                if orig_idx is not None:
-                    orig = (f"{orig_idx}:a:0?", DUB_LANGS.get(src_lang or "", ("", "", "und", ""))[2], "Tiếng gốc")
-                dubs = [(f"{n + k}:a:0", iso3, f"{label} (lồng tiếng)") for k, (_, iso3, label, _) in enumerate(done_tracks)]
-                # Video đã là tiếng Việt thì tiếng gốc vẫn là luồng mặc định, trừ khi người dùng chọn một ngôn ngữ lồng làm mặc định (default_lang)
-                dubs_first = req.render and (src_lang != "vi" or bool(req.default_lang))
-                order = (dubs + ([orig] if orig else [])) if dubs_first else (([orig] if orig else []) + dubs)
-                for k, (spec, iso3, title) in enumerate(order):
-                    cmd += ["-map", spec, f"-metadata:s:a:{k}", f"language={iso3}", f"-metadata:s:a:{k}", f"title={title}"]
-                vok = (not burn) and (not cover) and (((v[2] or {}).get("vcodec") in ("h264", "hevc", "av1", "mpeg4")) if v[2] else v[1] == "mp4")
-                # Bỏ metadata toàn cục và chương của file nguồn (tiêu đề, comment, mã video của nền tảng gốc)
-                cmd += ["-map_metadata", "-1", "-map_chapters", "-1"]
-                cmd += ["-c:v", "copy" if vok else "libx264", "-c:a", "aac", "-b:a", "160k"]
-                if not vok:
-                    cmd += ["-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p"]
-                # Chỉ luồng đầu là mặc định; các luồng khác phải bỏ cờ default (ffmpeg chép cờ từ file m4a đầu vào,
-                # nếu để nguyên thì trình phát bật nhiều tiếng cùng lúc)
-                for k in range(len(order)):
-                    cmd += [f"-disposition:a:{k}", "default" if k == 0 else "0"]
-                if req.cut_end:
-                    cmd += ["-t", f"{float(req.cut_end):.3f}"]          # bỏ đoạn kết (các bản tiếng dài hơn điểm cắt ~1 giây nên -shortest không đủ)
-                cmd += ["-shortest", "-movflags", "+faststart", str(job_dir / "dub.mp4")]
-                _giai_doan_buoc(job, "render", "Đang mã hoá video (ffmpeg)..." if not vok else "Đang ghép hình và tiếng vào video...")
-                proc = _chay_tien_trinh(job, cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", cwd=job_dir)
-                err = proc.communicate()[1]
-                job.pop("proc", None)
-                _kiem_tra_huy(job)
-                if proc.returncode != 0:
-                    raise RuntimeError("ffmpeg lỗi khi ghép: " + (err or "")[-200:])
-                if rkey:
-                    kho.save_render(lib_item, "dub", rkey, job_dir / "dub.mp4")
-            files["video"] = (job_dir / "dub.mp4", f"{base}.long_tieng.mp4")
-            _ghi_buoc(job, "render", status="done", detail="Dùng bản đã dựng trước đó" if cached_video is not None else "")
+                    if proc.returncode != 0:
+                        raise (_LoiGop if gop is not None else RuntimeError)("ffmpeg lỗi khi ghép: " + (err or "")[-200:])
+                    if rkey and gop is None:
+                        kho.save_render(lib_item, "dub", rkey, job_dir / "dub.mp4")
+
+                # Gộp chỉnh sửa tự động vào lệnh dựng khi được: MỘT lần mã hoá thay vì hai (dựng rồi giải mã và mã hoá lại để che góc, logo...), vừa nhanh hơn gần
+                # một nửa vừa không mất chất lượng thêm một lần. Không đủ điều kiện (nguồn là link, cắt đầu/cuối, cắt hoặc đổi khung, vùng che theo vật thể...) hoặc
+                # lệnh gộp lỗi thì dựng như cũ rồi mới chỉnh sửa. Gộp không giữ video dựng riêng (`dub.mp4`), nên đổi tuỳ chọn chỉnh sửa sau này phải dựng lại cả hai.
+                gop = None
+                if GOP_CHINH_SUA and req.render and req.auto_edit and v is not None and not str(v[0]).startswith(("http://", "https://")):
+                    try:
+                        prep = _chuan_bi_chinh_sua(job, job_dir, req.auto_edit, Path(str(v[0])), base, v[2] or _do_file(str(v[0])), total, quet_truoc, gop=True)
+                        gop = prep if isinstance(prep, dict) else None     # chuỗi/None = thông báo hay không có gì để làm: bước chỉnh sửa riêng xử lý như cũ
+                    except _KhongGop as e:
+                        job.pop("edit_warnings", None)        # bước chỉnh sửa riêng sẽ chuẩn bị lại từ đầu: khỏi ghi trùng cảnh báo
+                        if "dò" in str(e):
+                            warnings.append(f"Không gộp được chỉnh sửa vào bước dựng ({e}); đã dựng rồi mới chỉnh sửa.")
+                    except HTTPException:
+                        job.pop("edit_warnings", None)
+                        gop = None
+                if gop is not None:
+                    try:
+                        dung_va_chay(gop)
+                        gop_xong = True
+                        files["video-edited"] = (job_dir / "out.mp4", f"{base}.chinh_sua.mp4")
+                        _ghi_buoc(job, "edit", "Chỉnh sửa tự động (gộp vào lần mã hoá của bước dựng)", status="done", detail="Không mã hoá thêm lần nào")
+                        if ekey:
+                            kho.save_render(lib_item, "edit", ekey, job_dir / "out.mp4")
+                        warnings.extend(job.pop("edit_warnings", []))
+                    except (_LoiGop, HTTPException) as e:
+                        (job_dir / "out.mp4").unlink(missing_ok=True)
+                        job.pop("edit_warnings", None)
+                        warnings.append(f"Gộp chỉnh sửa vào bước dựng bị lỗi ({str(getattr(e, 'detail', e))[-120:]}); đã dựng rồi mới chỉnh sửa.")
+                if not gop_xong:
+                    dung_va_chay(None)
+            if (job_dir / "dub.mp4").is_file():
+                files["video"] = (job_dir / "dub.mp4", f"{base}.long_tieng.mp4")
+            _ghi_buoc(job, "render", status="done", detail="Dùng bản đã dựng trước đó" if cached_video is not None
+                      else "Đã gộp chỉnh sửa tự động vào lần mã hoá này" if gop_xong else "Dùng bản chỉnh sửa đã lưu" if edit_cached is not None else "")
             if req.render and req.auto_edit:
                 job["phase"] = "edit"
-                ekey = _edit_key(rkey, req.auto_edit) if rkey else None
-                edit_cached = kho.get_render(lib_item, "edit", ekey) if ekey else None
-                if edit_cached is not None:
+                if gop_xong:
+                    pass                          # đã dựng và chỉnh sửa xong trong cùng một lệnh ffmpeg (ghi bước và bộ nhớ đệm ở trên)
+                elif edit_cached is not None:
                     job["stage"] = "Dùng bản chỉnh sửa đã lưu..."
                     _ghi_buoc(job, "edit", "Chỉnh sửa tự động", status="done", detail="Dùng bản chỉnh sửa đã lưu")
                     if quet_truoc:
@@ -1361,6 +1416,105 @@ def _bat_dau_quet_truoc(job: dict, cfg, v, total) -> dict | None:
     return ket
 
 
+class _KhongGop(Exception):
+    """Không gộp được chỉnh sửa vào lệnh dựng video (cấu hình ngoài phạm vi gộp, hoặc dò chữ lỗi): bước dựng chạy như cũ, hai lượt mã hoá."""
+
+
+class _LoiGop(RuntimeError):
+    """Lệnh ffmpeg đã gộp chỉnh sửa vào bước dựng bị lỗi. Chỉ lỗi này (không phải huỷ hay tạm dừng) mới cho dựng lại theo hai lượt."""
+
+
+GOP_CHINH_SUA = os.environ.get("DUB_GOP_CHINH_SUA", "1") != "0"          # tắt (=0) để luôn dựng rồi mới chỉnh sửa như trước
+
+
+def _chuan_bi_chinh_sua(job: dict, job_dir: Path, cfg, video: Path, base: str, info: dict, total, quet_truoc: dict | None = None, gop: bool = False):
+    """Phần CHUẨN BỊ của chỉnh sửa tự động: kiểm tra cắt đầu/cuối, logo, khung hình; dò chữ cần che (OCR); dựng `EditJob`. Trả về:
+    một chuỗi (thông báo để hiện ở kết quả, như `_auto_edit` trả), None (không có chỉnh sửa nào để làm), hoặc dict {req, nguon, info, length}.
+    `video`/`info`/`total` là video mà chỉnh sửa sẽ áp lên (bản đã dựng; khi `gop` thì chính video NGUỒN vì chưa có bản dựng). `gop=True`: chuẩn bị để gộp vào lệnh
+    dựng, chỉ làm khi cấu hình nằm trong phạm vi gộp (không cắt đầu/cuối, không cắt hoặc đổi khung, không vùng che theo vật thể), ngoài đó ném `_KhongGop`;
+    dò chữ trên video gốc lỗi cũng ném `_KhongGop` (không còn bản dựng để dò lại) và bước dựng chạy như cũ."""
+    start = float(cfg.trim_start or 0)
+    end = (total - float(cfg.trim_end)) if cfg.trim_end and total else None
+    if total and (start >= total or (end is not None and end <= start + 0.5)):
+        return "Cắt bỏ đầu/cuối quá dài so với video, đã giữ bản gốc."
+    length = (end - start) if end is not None else ((total - start) if start and total else None)
+    logo = None
+    if cfg.logo:
+        ma_logo = getattr(cfg.logo, "file", None)
+        uid = _saved_logo_upload(ma_logo)
+        if uid is None:
+            return ("Logo đã chọn cho quy trình này không còn trong thư viện logo nên chưa chèn được logo." if ma_logo
+                    else "Chưa lưu logo mặc định ở tab Chỉnh sửa nên chưa chèn được logo.")
+        logo = EditLogo(source=EditSource(kind="upload", ref=uid), position=cfg.logo.position, size=cfg.logo.size, opacity=cfg.logo.opacity)
+    # Đổi khung hình (9:16 cho Reels/Shorts...): bỏ qua khi video đã đúng khung, khỏi mã hoá lại vô ích
+    # (có cắt khung hình thì không bỏ qua: hình sau khi cắt không còn đúng cỡ khung đích)
+    crop = getattr(cfg, "crop", None)
+    fmt = cfg.format
+    if fmt != "original" and not crop and (info.get("width"), info.get("height")) == FRAME_SIZES[fmt]:
+        fmt = "original"
+    req = EditJob(start=start, end=end, logo=logo, watermark=cfg.watermark, regions=list(cfg.regions), name=base,
+                  format=fmt, fit=cfg.fit, crop=crop)
+    cover_texts = list(getattr(cfg, "cover_texts", None) or [])
+    cover_corners = getattr(cfg, "cover_corners", None)
+    if not (start or end or logo or cfg.watermark or cfg.regions or crop or cover_texts or cover_corners or fmt != "original"):
+        return None
+    if gop and (start or end is not None or crop or fmt != "original" or vung_dong(req.regions)):
+        # Ngoài phạm vi gộp: cắt đầu/cuối (mốc thời gian của mọi đầu vào phải khớp), cắt hoặc đổi khung (phụ đề phải vẽ lại theo cỡ đích) và vùng che theo
+        # vật thể (bước OpenCV riêng trước ffmpeg) vẫn đi đường hai lượt đã kiểm chứng.
+        raise _KhongGop("cấu hình chỉnh sửa nằm ngoài phạm vi gộp")
+    nguon = (str(video), "mp4", info)
+    # Che chữ theo NỘI DUNG (chữ có thể nhảy vị trí): đọc chữ trên hình (OCR) tìm đúng chỗ và đúng lúc, rồi che trong CÙNG lượt ffmpeg chính (không mã hoá thêm lần nào).
+    # Không có chữ nào để che thì không tốn gì; dò lỗi hoặc không thấy chữ chỉ là cảnh báo, các chỉnh sửa còn lại vẫn chạy.
+    if cover_texts or cover_corners:
+        canh_bao = job.setdefault("edit_warnings", [])
+        ok, ly_do = tim_chu_can_che.san_sang()
+        if not ok:
+            canh_bao.append(ly_do)
+        else:
+            cac_buoc = []
+            if cover_texts:
+                cac_buoc.append(("texts", "chữ cần che", lambda tien_do, huy: tim_chu_can_che.dung_vung(str(video), start, length, total, cover_texts, tien_do, huy)))
+            if cover_corners:
+                cac_buoc.append(("corners", "chữ ở các góc", lambda tien_do, huy: tim_chu_can_che.dung_vung_goc(str(video), start, length, total, cover_corners, tien_do, huy)))
+            # Kết quả dò sẵn trên video gốc (chạy lúc dịch/đọc) chỉ dùng được khi cùng đoạn cắt và thời lượng gần bằng (dưới 2 giây lệch); không thì dò lại trên video này.
+            hieu_luc = _thoi_gian_hieu_luc(total, start, length)
+            truoc = quet_truoc if (quet_truoc and hieu_luc and quet_truoc.get("hieu_luc") and abs(quet_truoc["start"] - start) < 0.01
+                                   and abs(quet_truoc["hieu_luc"] - hieu_luc) <= 2.0) else None
+            huy = lambda: bool(job.get("cancel"))
+            moi = [b for b in cac_buoc if not (truoc and b[0] in truoc["futs"])]
+            dang_do = {}
+            if moi:                                              # các bước còn lại chạy SONG SONG với nhau (hai lần dò độc lập)
+                ex = ThreadPoolExecutor(len(moi), thread_name_prefix="quet-chu")
+                dang_do = {khoa: ex.submit(_chay_buoc_do, job, khoa, ten, ham, huy, False) for khoa, ten, ham in moi}
+                ex.shutdown(wait=False)
+            for khoa, ten, ham in cac_buoc:
+                fut = (truoc["futs"][khoa] if (truoc and khoa in truoc["futs"]) else dang_do[khoa])
+                while not cho_xong([fut], timeout=0.5).done:
+                    _kiem_tra_huy(job)
+                    b = next((x for x in (job.get("steps") or []) if x["key"] == f"scan-{khoa}"), None)
+                    job["stage"] = f"Đang dò {ten} trên hình ({(b or {}).get('percent') or 0}%)..."
+                try:
+                    try:
+                        vung_chu, ghi_chu = fut.result()
+                    except RuntimeError:
+                        if job.get("cancel") or fut in dang_do.values():       # huỷ, hoặc đã là lần dò trên video này rồi: không dò lại nữa
+                            raise
+                        if gop:                                            # chưa có bản dựng để dò lại: để bước dựng chạy như cũ (dựng rồi mới chỉnh sửa)
+                            raise _KhongGop(f"dò {ten} trên video gốc bị lỗi")
+                        canh_bao.append(f"Dò {ten} trên video gốc bị lỗi, dò lại trên video đã dựng.")
+                        vung_chu, ghi_chu = _chay_buoc_do(job, khoa, ten, ham, huy, True)
+                except RuntimeError as e:
+                    if job.get("cancel"):
+                        raise
+                    canh_bao.append(f"Dò {ten} bị lỗi ({str(e)[:100]}), đã bỏ qua bước che này.")
+                else:
+                    canh_bao.extend(ghi_chu)
+                    req = req.model_copy(update={"regions": [*req.regions, *vung_chu]})
+        job["stage"] = "Đang chỉnh sửa tự động (logo, che vùng, cắt, cắt khung hình)..."
+        _kiem_tra_huy(job)
+    return {"req": req, "nguon": nguon, "info": info, "length": length}
+
+
 def _auto_edit(job: dict, job_dir: Path, cfg, video: Path, base: str, files: dict, quet_truoc: dict | None = None) -> str | None:
     """Chỉnh sửa tự động bản video vừa dựng (cắt đầu/cuối, logo, watermark, che vùng cố định) bằng đúng bộ dựng lệnh của tab
     Chỉnh sửa. Lỗi ở bước này không làm hỏng tác vụ: giữ bản vừa dựng và trả thông báo lỗi để hiện ở kết quả."""
@@ -1368,80 +1522,10 @@ def _auto_edit(job: dict, job_dir: Path, cfg, video: Path, base: str, files: dic
         _kiem_tra_huy(job)
         job["stage"] = "Đang chỉnh sửa tự động (logo, che vùng, cắt, cắt khung hình)..."
         info = _do_file(str(video))
-        total = info.get("duration") or 0
-        start = float(cfg.trim_start or 0)
-        end = (total - float(cfg.trim_end)) if cfg.trim_end and total else None
-        if total and (start >= total or (end is not None and end <= start + 0.5)):
-            return "Cắt bỏ đầu/cuối quá dài so với video, đã giữ bản gốc."
-        length = (end - start) if end is not None else ((total - start) if start and total else None)
-        logo = None
-        if cfg.logo:
-            ma_logo = getattr(cfg.logo, "file", None)
-            uid = _saved_logo_upload(ma_logo)
-            if uid is None:
-                return ("Logo đã chọn cho quy trình này không còn trong thư viện logo nên chưa chèn được logo." if ma_logo
-                        else "Chưa lưu logo mặc định ở tab Chỉnh sửa nên chưa chèn được logo.")
-            logo = EditLogo(source=EditSource(kind="upload", ref=uid), position=cfg.logo.position, size=cfg.logo.size, opacity=cfg.logo.opacity)
-        # Đổi khung hình (9:16 cho Reels/Shorts...): bỏ qua khi video đã đúng khung, khỏi mã hoá lại vô ích
-        # (có cắt khung hình thì không bỏ qua: hình sau khi cắt không còn đúng cỡ khung đích)
-        crop = getattr(cfg, "crop", None)
-        fmt = cfg.format
-        if fmt != "original" and not crop and (info.get("width"), info.get("height")) == FRAME_SIZES[fmt]:
-            fmt = "original"
-        req = EditJob(start=start, end=end, logo=logo, watermark=cfg.watermark, regions=list(cfg.regions), name=base,
-                      format=fmt, fit=cfg.fit, crop=crop)
-        cover_texts = list(getattr(cfg, "cover_texts", None) or [])
-        cover_corners = getattr(cfg, "cover_corners", None)
-        if not (start or end or logo or cfg.watermark or cfg.regions or crop or cover_texts or cover_corners or fmt != "original"):
-            return None
-        nguon = (str(video), "mp4", info)
-        # Che chữ theo NỘI DUNG (chữ có thể nhảy vị trí): đọc chữ trên hình (OCR) tìm đúng chỗ và đúng lúc, rồi che trong CÙNG lượt ffmpeg chính (không mã hoá thêm lần nào).
-        # Không có chữ nào để che thì không tốn gì; dò lỗi hoặc không thấy chữ chỉ là cảnh báo, các chỉnh sửa còn lại vẫn chạy.
-        if cover_texts or cover_corners:
-            canh_bao = job.setdefault("edit_warnings", [])
-            ok, ly_do = tim_chu_can_che.san_sang()
-            if not ok:
-                canh_bao.append(ly_do)
-            else:
-                cac_buoc = []
-                if cover_texts:
-                    cac_buoc.append(("texts", "chữ cần che", lambda tien_do, huy: tim_chu_can_che.dung_vung(str(video), start, length, total, cover_texts, tien_do, huy)))
-                if cover_corners:
-                    cac_buoc.append(("corners", "chữ ở các góc", lambda tien_do, huy: tim_chu_can_che.dung_vung_goc(str(video), start, length, total, cover_corners, tien_do, huy)))
-                # Kết quả dò sẵn trên video gốc (chạy lúc dịch/đọc) chỉ dùng được khi cùng đoạn cắt và thời lượng gần bằng (dưới 2 giây lệch); không thì dò lại trên video này.
-                hieu_luc = _thoi_gian_hieu_luc(total, start, length)
-                truoc = quet_truoc if (quet_truoc and hieu_luc and quet_truoc.get("hieu_luc") and abs(quet_truoc["start"] - start) < 0.01
-                                       and abs(quet_truoc["hieu_luc"] - hieu_luc) <= 2.0) else None
-                huy = lambda: bool(job.get("cancel"))
-                moi = [b for b in cac_buoc if not (truoc and b[0] in truoc["futs"])]
-                dang_do = {}
-                if moi:                                              # các bước còn lại chạy SONG SONG với nhau (hai lần dò độc lập)
-                    ex = ThreadPoolExecutor(len(moi), thread_name_prefix="quet-chu")
-                    dang_do = {khoa: ex.submit(_chay_buoc_do, job, khoa, ten, ham, huy, False) for khoa, ten, ham in moi}
-                    ex.shutdown(wait=False)
-                for khoa, ten, ham in cac_buoc:
-                    fut = (truoc["futs"][khoa] if (truoc and khoa in truoc["futs"]) else dang_do[khoa])
-                    while not cho_xong([fut], timeout=0.5).done:
-                        _kiem_tra_huy(job)
-                        b = next((x for x in (job.get("steps") or []) if x["key"] == f"scan-{khoa}"), None)
-                        job["stage"] = f"Đang dò {ten} trên hình ({(b or {}).get('percent') or 0}%)..."
-                    try:
-                        try:
-                            vung_chu, ghi_chu = fut.result()
-                        except RuntimeError:
-                            if job.get("cancel") or fut in dang_do.values():       # huỷ, hoặc đã là lần dò trên video này rồi: không dò lại nữa
-                                raise
-                            canh_bao.append(f"Dò {ten} trên video gốc bị lỗi, dò lại trên video đã dựng.")
-                            vung_chu, ghi_chu = _chay_buoc_do(job, khoa, ten, ham, huy, True)
-                    except RuntimeError as e:
-                        if job.get("cancel"):
-                            raise
-                        canh_bao.append(f"Dò {ten} bị lỗi ({str(e)[:100]}), đã bỏ qua bước che này.")
-                    else:
-                        canh_bao.extend(ghi_chu)
-                        req = req.model_copy(update={"regions": [*req.regions, *vung_chu]})
-            job["stage"] = "Đang chỉnh sửa tự động (logo, che vùng, cắt, cắt khung hình)..."
-            _kiem_tra_huy(job)
+        prep = _chuan_bi_chinh_sua(job, job_dir, cfg, video, base, info, info.get("duration") or 0, quet_truoc)
+        if not isinstance(prep, dict):
+            return prep
+        req, nguon, info, length = prep["req"], prep["nguon"], prep["info"], prep["length"]
         # Vùng che theo vật thể / tái tạo (kể cả vùng riêng của video ghép vào ở quy_trinh.effective_options) đi bước OpenCV riêng trước ffmpeg chính
         req, pre, buoc_truoc = chuan_bi_vung_dong(req, nguon, None, job_dir, length)
         if buoc_truoc is not None:

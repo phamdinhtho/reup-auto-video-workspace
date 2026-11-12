@@ -155,9 +155,17 @@ def _download(item: dict) -> dict:
     return {"kind": "video", "title": "Video đã tải về Kho", "url": f"/api/library/{item['id']}/file"}
 
 
+def _video_dung(item: dict) -> dict:
+    """Video đã dựng. Khi chỉnh sửa tự động được gộp vào lần mã hoá của bước dựng thì không có bản dựng riêng: hiện bản đã gộp (đã chỉnh sửa)."""
+    kq = _video(item, "dub", "video", "Video đã dựng")
+    if kq.get("kind") != "video" and lib.get_render(item["id"], "edit") is not None:
+        return {"kind": "video", "title": "Video đã dựng (đã gộp chỉnh sửa tự động)", "url": f"/api/library/{item['id']}/render/edit"}
+    return kq
+
+
 VIEWERS = {
     "download": _download, "transcript": _transcript, "gender": _gender, "translate": _translate, "voice": _voice,
-    "render": lambda i: _video(i, "dub", "video", "Video đã dựng"), "edit": lambda i: _video(i, "edit", "video-edited", "Bản chỉnh sửa"),
+    "render": _video_dung, "edit": lambda i: _video(i, "edit", "video-edited", "Bản chỉnh sửa"),
     "qc": _qc, "cover": _cover, "publish": _publish, "meta": _meta, "product": _product, "newcover": _newcover,
 }
 

@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+import re
 import subprocess
 import zipfile
 
@@ -228,57 +229,22 @@ def chuan_bi_vung_dong(req: EditJob, v, a, job_dir: Path, length: float | None):
     return req_chinh, pre, buoc_truoc
 
 
-def _build_ffmpeg(job_dir: Path, req: EditJob, v, a, length: float | None, width: int | None, height: int | None = None, pre: Path | None = None) -> list:
-    """`pre`: file trung gian do `che_vung_dong.ap_dung` dựng từ đoạn đã cắt của video nguồn (đã che xong các vùng di động / tái tạo). Có thì nó thay video nguồn
-    (và tiếng, nếu tiếng cùng nguồn với hình), không cắt `-ss` lần nữa vì đã cắt sẵn; `req.regions` truyền vào chỉ còn các vùng làm bằng bộ lọc ffmpeg."""
-    if req.mute and req.output in ("mp3", "m4a"):
-        raise HTTPException(400, "Không thể xuất âm thanh khi đã tắt tiếng.")
-    if pre is not None and v is not None:
-        cung_nguon = bool(a and a[0] == v[0])
-        v = (str(pre), "mp4", {"has_video": True, "has_audio": True, "vcodec": "h264", "acodec": "aac", "width": width, "height": height})
-        if cung_nguon:
-            a = v
-    inputs = [x for x in (v, a if a and not req.mute and (not v or a[0] != v[0]) else None) if x]
-    if not inputs:
-        raise HTTPException(400, "Chưa chọn nguồn video hoặc âm thanh")
+_NHAN_TRUNG_GIAN = re.compile(r"\[([A-Za-z_][A-Za-z0-9_]*)\]")
 
-    cmd = [FFMPEG, "-hide_banner", "-nostdin", "-y", "-progress", "pipe:1", "-nostats"]
-    for path, _, _ in inputs:
-        if req.start > 0 and not (pre is not None and str(path) == str(pre)):
-            cmd += ["-ss", f"{req.start:.3f}"]
-        if length:
-            cmd += ["-t", f"{length:.3f}"]
-        if str(path).startswith("http"):
-            cmd += ["-user_agent", CHUOI_DAI_DIEN_BILIBILI, "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5"]
-        cmd += ["-i", str(path)]
 
-    n = len(inputs)
-    audio_idx = 1 if n > 1 else 0                  # đầu vào chứa tiếng
-    sidecar = bool(req.subtitles and req.subtitles.mode == "file")
-    if sidecar and _ghi_srt(job_dir / "subs.srt", req.subtitles.cues, req.start, length) == 0:
-        raise HTTPException(400, "Không có dòng phụ đề nào nằm trong đoạn đã chọn")
-    out = job_dir / f"out.{req.output}"
+def doi_ten_nhan(buoc: list, tien_to: str, giu: tuple = ()) -> list:
+    """Đổi tên mọi nhãn TRUNG GIAN `[ten]` của các bước lọc thành `[<tien_to>ten]`, để ghép chuỗi lọc của chỉnh sửa vào chuỗi lọc khác (bước dựng của lồng tiếng)
+    trong MỘT `-filter_complex` mà không trùng nhãn (cả hai đều dùng `[r0]`, `[vout]`, `[s0a]`...; nhãn đầu ra phải duy nhất trong cả đồ thị). Nhãn tham chiếu
+    đầu vào như `[3:v]`, `[0:v:0]` có dấu hai chấm nên không bị đụng; nhãn trong `giu` (không kèm ngoặc vuông) cũng giữ nguyên (nhãn do chuỗi ngoài cấp)."""
+    return [_NHAN_TRUNG_GIAN.sub(lambda m: m.group(0) if m.group(1) in giu else f"[{tien_to}{m.group(1)}]", b) for b in buoc]
 
-    def aac_ok(item) -> bool:                      # tiếng có thể chép thẳng (không mã hoá lại)?
-        _, ext, probe = item
-        return probe.get("acodec") in ("aac", "mp3") if probe else ext in ("m4a", "mp4")
 
-    def h264_ok(item) -> bool:
-        _, ext, probe = item
-        return probe.get("vcodec") in ("h264", "hevc", "av1", "mpeg4") if probe else ext == "mp4"
-
-    if req.output in ("mp3", "m4a"):
-        cmd += ["-map", f"{audio_idx}:a:0", "-vn"]
-        if req.output == "mp3":
-            cmd += ["-c:a", "libmp3lame", "-q:a", "2"]
-        elif aac_ok(inputs[audio_idx]) and not req.precise:
-            cmd += ["-c:a", "copy"]
-        else:
-            cmd += ["-c:a", "aac", "-b:a", "192k"]
-        return cmd + [str(out)]
-
-    if v is None or (v[2] and not v[2].get("has_video")):
-        raise HTTPException(400, "Nguồn không có hình để xuất mp4, hãy chọn xuất âm thanh.")
+def _loc_hinh(job_dir: Path, req: EditJob, v, width: int | None, height: int | None, length: float | None, n: int, src: str, sidecar: bool) -> tuple:
+    """Phần HÌNH của chỉnh sửa (che chữ gốc → cắt khung → đổi khung → phụ đề → logo/watermark). Trả (đối số ffmpeg của các đầu vào phụ cần thêm
+    (`-i ...`), các bước lọc, nhãn hình đầu ra, có phụ đề mềm không, chỉ số đầu vào phụ đề mềm). `n` = số đầu vào đã có (chỉ số đầu vào phụ bắt
+    đầu từ đây), `src` = nhãn hình đầu vào của chuỗi (`[0:v:0]` khi chỉnh sửa riêng; nhãn đầu ra của bước dựng khi gộp vào một lệnh ffmpeg).
+    Dùng chung cho `_build_ffmpeg` và bước dựng video của lồng tiếng."""
+    dau_vao: list = []
     burn = bool(req.subtitles and req.subtitles.mode == "burn")
     soft = bool(req.subtitles and req.subtitles.mode == "soft")
     overlay = burn and dot_phu_de.available()      # ưu tiên tự vẽ bằng Pillow: không cần libass, có tuỳ chỉnh kiểu chữ
@@ -304,7 +270,7 @@ def _build_ffmpeg(job_dir: Path, req: EditJob, v, a, length: float | None, width
     logo_idx = sub_idx = wm_idx = None
     if req.logo:
         lp = _giai_nguon(req.logo.source)
-        cmd += ["-loop", "1", "-i", lp[0]]
+        dau_vao += ["-loop", "1", "-i", lp[0]]
         logo_idx, n = n, n + 1
     if req.watermark:
         if not dot_phu_de.available():
@@ -314,14 +280,14 @@ def _build_ffmpeg(job_dir: Path, req: EditJob, v, a, length: float | None, width
             png = dot_phu_de.render_text_image(wm.text, wm.font, wm.color, wm.outline_color, wm.outline, wm.bold, job_dir / "wm.png")
         except RuntimeError as e:
             raise HTTPException(400, str(e))
-        cmd += ["-loop", "1", "-i", str(png)]
+        dau_vao += ["-loop", "1", "-i", str(png)]
         wm_idx, n = n, n + 1
     if req.subtitles and not sidecar:
         srt = job_dir / "subs.srt"
         if _ghi_srt(srt, req.subtitles.cues, req.start, length) == 0:
             raise HTTPException(400, "Không có dòng phụ đề nào nằm trong đoạn đã chọn")
         if soft:
-            cmd += ["-i", str(srt)]
+            dau_vao += ["-i", str(srt)]
             sub_idx, n = n, n + 1
     ov_idx = None
     if overlay and req.subtitles and not sidecar:
@@ -331,7 +297,7 @@ def _build_ffmpeg(job_dir: Path, req: EditJob, v, a, length: float | None, width
                                             job_dir / "ov", req.start, length)
         if not count:
             raise HTTPException(400, "Không có dòng phụ đề nào nằm trong đoạn đã chọn")
-        cmd += ["-f", "concat", "-safe", "0", "-i", str(lst)]
+        dau_vao += ["-f", "concat", "-safe", "0", "-i", str(lst)]
         ov_idx, n = n, n + 1
 
     # Vùng che theo lịch (chữ nhảy vị trí) và vùng có chữ đè: mỗi vùng thêm một chuỗi ảnh mặt nạ (và một chuỗi ảnh chữ đè) làm đầu vào, che trong CÙNG lệnh ffmpeg
@@ -346,15 +312,15 @@ def _build_ffmpeg(job_dir: Path, req: EditJob, v, a, length: float | None, width
             lop = che_theo_cua_so.chuan_bi(r, width, height, req.start, tong, job_dir / f"cua_so{i}")
             if lop is None:
                 continue
-            cmd += ["-f", "concat", "-safe", "0", "-i", str(lop["mat_na"])]
+            dau_vao += ["-f", "concat", "-safe", "0", "-i", str(lop["mat_na"])]
             lop["i_mat_na"], n = n, n + 1
             if lop["chu"] is not None:
-                cmd += ["-f", "concat", "-safe", "0", "-i", str(lop["chu"])]
+                dau_vao += ["-f", "concat", "-safe", "0", "-i", str(lop["chu"])]
                 lop["i_chu"], n = n, n + 1
             lop_vung[i] = lop
 
     # Bộ lọc hình: (che chữ gốc) rồi (đốt phụ đề) rồi (chèn logo); không có thì chép/mã hoá thẳng
-    steps, src = [], "[0:v:0]"
+    steps = []
     if req.regions:
         if not width or not height:
             raise HTTPException(400, "Không đọc được kích thước hình để xoá chữ/logo")
@@ -407,6 +373,62 @@ def _build_ffmpeg(job_dir: Path, req: EditJob, v, a, length: float | None, width
     elif steps:
         steps[-1] = steps[-1].rsplit("[", 1)[0] + "[vout]"     # bước cuối đặt nhãn đầu ra
         src = "[vout]"
+    return dau_vao, steps, src, soft, sub_idx
+
+
+def _build_ffmpeg(job_dir: Path, req: EditJob, v, a, length: float | None, width: int | None, height: int | None = None, pre: Path | None = None) -> list:
+    """`pre`: file trung gian do `che_vung_dong.ap_dung` dựng từ đoạn đã cắt của video nguồn (đã che xong các vùng di động / tái tạo). Có thì nó thay video nguồn
+    (và tiếng, nếu tiếng cùng nguồn với hình), không cắt `-ss` lần nữa vì đã cắt sẵn; `req.regions` truyền vào chỉ còn các vùng làm bằng bộ lọc ffmpeg."""
+    if req.mute and req.output in ("mp3", "m4a"):
+        raise HTTPException(400, "Không thể xuất âm thanh khi đã tắt tiếng.")
+    if pre is not None and v is not None:
+        cung_nguon = bool(a and a[0] == v[0])
+        v = (str(pre), "mp4", {"has_video": True, "has_audio": True, "vcodec": "h264", "acodec": "aac", "width": width, "height": height})
+        if cung_nguon:
+            a = v
+    inputs = [x for x in (v, a if a and not req.mute and (not v or a[0] != v[0]) else None) if x]
+    if not inputs:
+        raise HTTPException(400, "Chưa chọn nguồn video hoặc âm thanh")
+
+    cmd = [FFMPEG, "-hide_banner", "-nostdin", "-y", "-progress", "pipe:1", "-nostats"]
+    for path, _, _ in inputs:
+        if req.start > 0 and not (pre is not None and str(path) == str(pre)):
+            cmd += ["-ss", f"{req.start:.3f}"]
+        if length:
+            cmd += ["-t", f"{length:.3f}"]
+        if str(path).startswith("http"):
+            cmd += ["-user_agent", CHUOI_DAI_DIEN_BILIBILI, "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5"]
+        cmd += ["-i", str(path)]
+
+    n = len(inputs)
+    audio_idx = 1 if n > 1 else 0                  # đầu vào chứa tiếng
+    sidecar = bool(req.subtitles and req.subtitles.mode == "file")
+    if sidecar and _ghi_srt(job_dir / "subs.srt", req.subtitles.cues, req.start, length) == 0:
+        raise HTTPException(400, "Không có dòng phụ đề nào nằm trong đoạn đã chọn")
+    out = job_dir / f"out.{req.output}"
+
+    def aac_ok(item) -> bool:                      # tiếng có thể chép thẳng (không mã hoá lại)?
+        _, ext, probe = item
+        return probe.get("acodec") in ("aac", "mp3") if probe else ext in ("m4a", "mp4")
+
+    def h264_ok(item) -> bool:
+        _, ext, probe = item
+        return probe.get("vcodec") in ("h264", "hevc", "av1", "mpeg4") if probe else ext == "mp4"
+
+    if req.output in ("mp3", "m4a"):
+        cmd += ["-map", f"{audio_idx}:a:0", "-vn"]
+        if req.output == "mp3":
+            cmd += ["-c:a", "libmp3lame", "-q:a", "2"]
+        elif aac_ok(inputs[audio_idx]) and not req.precise:
+            cmd += ["-c:a", "copy"]
+        else:
+            cmd += ["-c:a", "aac", "-b:a", "192k"]
+        return cmd + [str(out)]
+
+    if v is None or (v[2] and not v[2].get("has_video")):
+        raise HTTPException(400, "Nguồn không có hình để xuất mp4, hãy chọn xuất âm thanh.")
+    dau_vao, steps, src, soft, sub_idx = _loc_hinh(job_dir, req, v, width, height, length, n, "[0:v:0]", sidecar)
+    cmd += dau_vao
     if steps:
         cmd += ["-filter_complex", ";".join(steps), "-map", src]
     else:

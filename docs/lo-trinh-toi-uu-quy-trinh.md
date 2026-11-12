@@ -58,7 +58,7 @@ Hình phải đợi tiếng chỉ vì rút gọn dòng chạy SAU đọc giọng
 | A2 | Xếp "Chậm nhất" theo thời gian riêng | hiển thị | 0 | nhỏ | chưa |
 | B4 | Kiểm thứ tự cắt khung / phụ đề | kiểm chứng | 0 | | **đã kiểm 12/11** |
 | B3 | Chuẩn hoá âm lượng bằng mức cố định | CPU | **3 đến 4 phút** | nhỏ / thấp | **đã làm 12/11** (thời gian chưa kiểm trên video thật) |
-| B1 | Gộp hai lần mã hoá video (hướng A) | CPU | **20 đến 22 phút** | lớn / vừa | chưa |
+| B1 | Gộp hai lần mã hoá video (hướng A) | CPU | **20 đến 22 phút** | lớn / vừa | **đã làm 12/11** trong phạm vi hẹp (xem mục B1; thời gian chưa kiểm trên video thật) |
 | B2 | Đọc giọng ngay trên bản dịch nháp + dời dò góc | chờ mạng | **3 đến 4 phút** (1 đến 6) | vừa / vừa | chưa |
 | N1 | Nối đuôi dò vị trí → Grok → hiệu đính → dịch theo lô | chờ mạng | **8 đến 12 phút** | lớn / cao | chưa |
 | C1 | Giảm chờ vô ích khi trang chat không phản hồi | chờ mạng | ~1 phút (kỳ vọng) | nhỏ / vừa | chưa |
@@ -84,7 +84,20 @@ Kế hoạch gốc của hạng mục (giữ để đối chiếu):
 - Kiểm: QC thành phẩm đo lại độ to, lệch quá ±1 LU thì báo.
 - Tiết kiệm ước tính: 3 đến 4 phút.
 
-### B1. Gộp hai lần mã hoá của Dựng video và Chỉnh sửa tự động (lớn nhất)
+### B1. Gộp hai lần mã hoá của Dựng video và Chỉnh sửa tự động (lớn nhất) — ĐÃ LÀM 12/11/2026 (phạm vi hẹp)
+
+**Đã làm, khác kế hoạch ở PHẠM VI:** bản gộp chỉ chạy khi cấu hình nằm trong phạm vi an toàn; ngoài phạm vi vẫn đi đường hai lượt cũ (đã kiểm chứng, không đổi hành vi). Lý do: kế hoạch gốc tự ghi mốc thời gian (cắt đầu/cuối) là "chỗ dễ lệch nhất" và khung hình đích (cắt/đổi khung) đòi vẽ lại phụ đề theo kích thước đích; cấu hình đang dùng thật (logo + che chữ ở góc) không cần cả hai, nên tôi lấy phần lợi chắc trước.
+- **Gộp khi:** quy trình có `render` + `auto_edit`, nguồn là FILE trên máy (không phải link), chưa có bản dựng hay bản chỉnh sửa đã lưu, và chỉnh sửa chỉ có logo / watermark / vùng che cố định / che chữ theo nội dung / che chữ ở góc.
+- **Vẫn hai lượt khi:** có `trim_start`/`trim_end`, `crop` hoặc `format` khác "original", vùng che theo vật thể (`track`/`inpaint`, bước OpenCV riêng), nguồn là link, dò chữ trên video gốc lỗi, hoặc lệnh gộp bị lỗi (ghi cảnh báo "Gộp chỉnh sửa vào bước dựng bị lỗi", dựng lại hai lượt; huỷ hay tạm dừng thì KHÔNG quay lại, dừng như mọi bước khác). Tắt hẳn bằng biến môi trường `DUB_GOP_CHINH_SUA=0`.
+- **Cách làm:** (1) `bien_tap._loc_hinh` tách khỏi `_build_ffmpeg` (phần HÌNH: che → cắt → đổi khung → phụ đề → logo/watermark; `_build_ffmpeg` gọi lại nên tab Chỉnh sửa không đổi, 150 test ffmpeg thật của phần chỉnh sửa vẫn đạt); (2) `bien_tap.doi_ten_nhan` thêm tiền tố `e_` cho nhãn trung gian để hai chuỗi lọc (cùng dùng `[r0]`, `[vout]`...) nằm trong một `-filter_complex`; (3) `long_tieng._auto_edit` tách thành `_chuan_bi_chinh_sua` (kiểm tra, dò chữ, dựng `EditJob`, tham số `gop`) và phần chạy ffmpeg; (4) việc dựng lệnh của bước dựng nằm trong hàm lồng `dung_va_chay(gop)`: có `gop` thì chuỗi lọc chỉnh sửa nối sau nhãn hình cuối của bước dựng (`null[gsrc]`), đầu vào phụ đánh số tiếp, chỉ giữ luồng tiếng đầu tiên (đúng như chỉnh sửa riêng vốn chỉ giữ luồng đầu), ghi thẳng `out.mp4`.
+- **Bộ nhớ đệm (đánh đổi đã báo trước):** bản gộp chỉ lưu bản chỉnh sửa (`edit`), KHÔNG lưu video dựng riêng (`dub`). Đổi tuỳ chọn chỉnh sửa thì dựng lại cả hai (khoảng 25 phút thay vì 23). Có bản chỉnh sửa đã lưu mà không có bản dựng thì bỏ qua bước dựng, khỏi dựng lại chỉ để vứt đi. Bản đã lưu theo đường hai lượt cũ vẫn dùng được (khoá không đổi). `files["video"]` (bản chưa chỉnh sửa) không còn khi gộp; mọi chỗ dùng đã ưu tiên `video-edited` nên không ảnh hưởng, nút "Xem kết quả" của bước Dựng hiện bản đã gộp (`xem_ket_qua_buoc._video_dung`).
+- **Ghi bước:** công đoạn `render` ghi "Đang mã hoá video (ffmpeg, đã gộp chỉnh sửa tự động)", công đoạn `edit` ghi một bước "gộp vào lần mã hoá của bước dựng, không mã hoá thêm lần nào" cùng các bước dò chữ (`scan-*`), nên thời gian làm việc (A1) của `edit` giờ chỉ gồm phần dò chữ.
+- **Dò chữ phải xong TRƯỚC khi ffmpeg bắt đầu** (bản gộp cần vùng che để dựng đồ thị lọc): thường đã xong từ lúc dịch (xem A1), không thì dò ngay trước lệnh gộp, tổng thời gian không đổi so với trước.
+- **Đã kiểm (ffmpeg thật, 9 test mới ở `tests/test_gop_chinh_sua.py`):** gộp cho đúng MỘT lần mã hoá (`out.mp4` một lần, không có `dub.mp4`); so với đường hai lượt, ba khung hình (0,5 / 2 / 4,5 giây) sai khác trung bình **0,00** và lớn nhất 0, trong khi lệch MỘT khung hình (40 ms) cùng video cho 0,35 đến 0,41 nên ngưỡng test 0,25 bắt được lệch mốc một khung; âm thanh, kích thước, thời lượng khớp (lệch dưới 0,15 giây); vùng che hộp đen ở đúng góc; logo đỏ ở đúng góc dưới phải cùng với dò góc bằng OCR; chạy lại y hệt không mã hoá gì; trim, đổi khung, công tắc tắt và lệnh gộp hỏng đều rơi về hai lượt đúng; huỷ giữa chừng không bị nuốt. 150 test cũ của chỉnh sửa/e2e lồng tiếng vẫn đạt.
+- **Chưa kiểm:** thời gian tiết kiệm (ước 20 đến 22 phút) trên video thật; chất lượng hình trên video thật (chỉ so khung trên video mẫu); bản gộp với nguồn HEVC 4K. Cách kiểm: ở video MỚI đầu tiên chạy qua quy trình có logo + che góc, công đoạn Dựng video phải mất khoảng 25 phút và công đoạn Chỉnh sửa tự động chỉ còn phần dò chữ.
+- **Việc tiếp theo của B1 (B1b, chưa làm):** mở rộng phạm vi gộp sang cắt đầu/cuối (dùng `trim`/`atrim` sau chuỗi dựng, mốc thời gian của mọi đầu vào phải khớp), cắt khung và đổi khung (vẽ phụ đề theo kích thước đích, đổi dải che sang toạ độ sau khi cắt: sửa tận gốc rủi ro B4), và nguồn là link (tải về một lần). Trước đó, quy trình bật cắt khung cùng in phụ đề vẫn có rủi ro B4.
+
+Kế hoạch gốc của hạng mục (giữ để đối chiếu):
 
 Ba hướng, chọn **A** theo giả định ở 2.3 (nút thắt là mã hoá):
 
@@ -156,7 +169,7 @@ Thiết kế hướng A:
 ## 9. Thứ tự làm và cách kiểm lại
 
 1. **B3**: nhỏ, chắc, không đụng video. **Đã làm 12/11/2026** (chờ kiểm thời gian trên video mới).
-2. **B1 hướng A**: lợi lớn nhất.
+2. **B1 hướng A**: lợi lớn nhất. **Đã làm 12/11/2026 trong phạm vi hẹp** (không cắt đầu/cuối, không cắt hoặc đổi khung, nguồn là file); phần mở rộng là B1b.
 3. **B2** kèm dời dò góc.
 4. **N1**: lợi lớn thứ hai nhưng rủi ro cao nhất.
 5. **C1**, **A2** khi rảnh.
