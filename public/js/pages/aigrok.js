@@ -32,6 +32,7 @@ function agkRender(d) {
   $("agk-login").disabled = waiting || !d.browser;
   $("agk-cancel").hidden = !waiting;
   $("agk-test").disabled = waiting || !(d.cookies || loggedIn);
+  $("agk-clean").disabled = waiting || !loggedIn;
   $("agk-del").disabled = waiting || !d.cookies;
   if (d.login.state === "failed" && d.login.message) $("agk-note").textContent = d.login.message;
   else if (d.last.ok === false && d.last.message) $("agk-note").textContent = "Lần gần nhất lỗi: " + d.last.message;
@@ -88,6 +89,28 @@ $("agk-test").addEventListener("click", async () => {
   try {
     const d = await aiRequest("POST", "/api/grok/test");
     note.textContent = `✓ Grok sẵn sàng (${d.ms} ms). Ô chọn file: ${d.files && d.files.length ? (d.files.some((f) => f.multiple) ? "nhận nhiều file" : "một file") : "chưa thấy (hiện sau khi bấm nút đính kèm)"}.`;
+  } catch (e) {
+    note.textContent = "✗ " + e.message;
+  } finally {
+    btn.disabled = false;
+    agkLoad();
+  }
+});
+
+$("agk-clean").addEventListener("click", async () => {
+  const ok = await confirmDialog("Xoá các đoạn chat cũ trên grok.com, chừa lại 2 đoạn gần nhất (chat gắn sao được giữ). Mỗi lần đọc chữ trên hình Grok mở một đoạn chat mới nên lịch sử đầy dần. Việc xoá không hoàn tác được.",
+    { title: "Xoá đoạn chat cũ của Grok?", ok: "Xoá", cancel: "Thôi", danger: true });
+  if (!ok) return;
+  const btn = $("agk-clean");
+  const note = $("agk-note");
+  btn.disabled = true;
+  note.textContent = "Đang dọn các đoạn chat cũ của Grok (chừa lại 2 đoạn gần nhất)...";
+  try {
+    const d = await aiRequest("POST", "/api/grok/clean");
+    const info = d.results && d.results.grok ? d.results.grok : d;
+    if (info.ok === false) throw new Error(info.error || "Không dọn được đoạn chat cũ.");
+    const sao = info.starred ? `, giữ ${info.starred} đoạn gắn sao` : "";
+    note.textContent = `✓ Đã dọn Grok: xoá ${info.deleted || 0} đoạn chat cũ, chừa lại 2 đoạn gần nhất${sao}.`;
   } catch (e) {
     note.textContent = "✗ " + e.message;
   } finally {

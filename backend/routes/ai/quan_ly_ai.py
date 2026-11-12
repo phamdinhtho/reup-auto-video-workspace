@@ -289,6 +289,11 @@ async def don_dep_phien_chatgpt(keep: int = 2):
     return await run_in_threadpool(don_dep_phien.clean_ai_sessions, "chatgpt", keep)
 
 
+@bo_dinh_tuyen.post("/api/grok/clean")
+async def don_dep_phien_grok(keep: int = 2):
+    return await run_in_threadpool(don_dep_phien.clean_ai_sessions, "grok", keep)
+
+
 @bo_dinh_tuyen.post("/api/thumbnail/gemini/clean")
 async def don_dep_phien_gemini(keep: int = 2):
     return await run_in_threadpool(don_dep_phien.clean_ai_sessions, "gemini", keep)

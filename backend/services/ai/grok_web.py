@@ -500,6 +500,87 @@ def ocr_images(images: list, languages: str = "Chinese", counts: list | None = N
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+# ---------------------------------------------------------------- dọn các cuộc trò chuyện cũ
+# Mỗi lần đọc chữ (`ocr_images`) mở MỘT cuộc trò chuyện mới nên lịch sử tài khoản đầy dần. Chạy trong trang grok.com đã đăng nhập, dùng API nội bộ của chính trang.
+# ĐÃ ĐO THẬT (12/11/2026): `GET /rest/app-chat/conversations?pageSize=60` trả 200 `{conversations: [{conversationId, title, starred, createTime, modifyTime, temporary, ...}],
+# textSearchMatches}`, mới nhất trước. LỆNH XOÁ (`DELETE /rest/app-chat/conversations/<id>`) CHƯA CHẠY THẬT lần nào (xoá chat của tài khoản người dùng cần họ cho phép): nếu trang
+# từ chối hoặc đường dẫn khác, hàm báo lỗi kèm mã HTTP (không giả vờ thành công) và danh sách vẫn đúng; chỉnh `_XOA_CUOC` khi biết đường đúng. `dry_run` chỉ đếm, đã chạy được.
+CLEAN_QUEUE_TIMEOUT = 120      # giây chờ lượt Grok đang bận (đọc chữ có thể kéo dài vài phút)
+CLEAN_TIMEOUT = 240            # giây tối đa cho cả lần dọn (xoá có giãn cách)
+_CLEAN_SCRIPT = """(async (keep, dry) => {
+  const out = {ok: false, deleted: 0, would_delete: 0, total: 0, starred: 0};
+  const ds = async () => {
+    const r = await fetch('/rest/app-chat/conversations?pageSize=60', {credentials: 'include'});
+    if (!r.ok) throw new Error('Lấy danh sách cuộc trò chuyện lỗi (HTTP ' + r.status + ').');
+    const d = await r.json().catch(() => null);
+    if (!d || !Array.isArray(d.conversations)) throw new Error('Danh sách cuộc trò chuyện sai định dạng.');
+    return d.conversations.filter((c) => c && c.conversationId);
+  };
+  const daXoa = new Set();
+  try {
+    for (let round = 0; round < 8; round++) {
+      const all = await ds();
+      const lai = all.filter((c) => daXoa.has(c.conversationId));
+      if (lai.length) { out.error = 'Đã gửi lệnh xoá nhưng ' + lai.length + ' cuộc vẫn còn trong danh sách (trang không xoá thật).'; return JSON.stringify(out); }
+      const thuong = all.filter((c) => !c.starred).sort((a, b) => String(b.modifyTime || '').localeCompare(String(a.modifyTime || '')));
+      if (round === 0) { out.total = all.length; out.starred = all.length - thuong.length; }
+      const xoa = thuong.slice(keep);
+      if (dry) { out.ok = true; out.would_delete = xoa.length; return JSON.stringify(out); }
+      if (!xoa.length) break;
+      for (const c of xoa) {
+        const x = await fetch('/rest/app-chat/conversations/' + encodeURIComponent(c.conversationId), {method: 'DELETE', credentials: 'include'});
+        if (!x.ok) { out.error = 'Xoá cuộc trò chuyện lỗi (HTTP ' + x.status + ').'; return JSON.stringify(out); }
+        daXoa.add(c.conversationId);
+        out.deleted++;
+        await new Promise((res) => setTimeout(res, 400));
+      }
+    }                                                  // vòng sau hỏi lại danh sách: cuộc đã xoá mà còn thấy thì báo lỗi ở đầu vòng
+    out.ok = true;
+  } catch (e) { out.error = String((e && e.message) || e).slice(0, 200); }
+  return JSON.stringify(out);
+})"""
+
+
+def clean_old_sessions(keep: int = 2, dry_run: bool = False) -> dict:
+    """Xoá các cuộc trò chuyện cũ trên grok.com, chừa `keep` cuộc gần nhất, không đụng cuộc gắn sao. `dry_run` chỉ đếm. Chưa đăng nhập hoặc trang từ chối là GrokWebError
+    (không giả vờ thành công), kèm số cuộc đã xoá trước khi lỗi. Trả {ok, provider, label, deleted, would_delete, kept, total, starred}."""
+    keep = max(0, int(keep))
+    with _login_lock:
+        if _login["state"] == "waiting":
+            raise GrokWebError(f"Đang mở cửa sổ đăng nhập {LABEL}, hãy hoàn tất hoặc huỷ trước.")
+    if not _browser_lock.acquire(timeout=CLEAN_QUEUE_TIMEOUT):
+        raise GrokWebError(f"{LABEL} đang bận với lượt khác, hãy thử lại sau.")
+    try:
+        try:
+            cdp, sid = _page()
+            _open(cdp, sid)
+            script = f"({_CLEAN_SCRIPT})({keep}, {'true' if dry_run else 'false'})"
+            raw = cdp.call("Runtime.evaluate", {"expression": script, "awaitPromise": True, "returnByValue": True}, session=sid, timeout=CLEAN_TIMEOUT)
+        except GrokWebError as e:
+            _set_last(False, str(e))
+            raise
+        except Exception as e:
+            try:
+                _close_session()
+            except Exception:
+                pass
+            raise GrokWebError(f"Không điều khiển được trình duyệt ({type(e).__name__}: {str(e)[:80]}).") from None
+        if _session is not None:
+            _session["used"] = time.time()
+        val = (raw.get("result") or {}).get("value")
+        try:
+            res = json.loads(val) if isinstance(val, str) else {}
+        except ValueError:
+            res = {}
+        if not res.get("ok"):
+            raise GrokWebError(f"Không dọn được cuộc trò chuyện của {LABEL}: {res.get('error') or 'trang không trả kết quả'} (đã xoá {int(res.get('deleted') or 0)} cuộc trước khi lỗi).")
+        total, deleted = int(res.get("total") or 0), int(res.get("deleted") or 0)
+        return {"ok": True, "provider": "grok", "label": LABEL, "dry_run": bool(dry_run), "deleted": deleted, "would_delete": int(res.get("would_delete") or 0),
+                "kept": max(0, total - deleted), "total": total, "starred": int(res.get("starred") or 0)}
+    finally:
+        _browser_lock.release()
+
+
 # ---------------------------------------------------------------- đăng nhập bằng cửa sổ thường (dự phòng khi không có cookie)
 
 def _set_login(state: str, message: str = "") -> None:

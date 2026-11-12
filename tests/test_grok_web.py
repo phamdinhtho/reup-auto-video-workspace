@@ -360,6 +360,148 @@ class OcrImagesTest(IsolatedCase):
         self.assertNotIsInstance(cm.exception, g.GrokWebError)
 
 
+class DonChatCuTest(IsolatedCase):
+    """Dọn các cuộc trò chuyện cũ: phần Python với DevTools giả, và CHÍNH script chạy trong trang bằng Node với `fetch` giả (kiểm logic giữ/xoá thật)."""
+
+    def cdp_tra(self, value):
+        cdp = mock.Mock()
+        cdp.call.return_value = {"result": {"value": value}}
+        return cdp
+
+    def chay(self, value, **kw):
+        cdp = self.cdp_tra(value)
+        with mock.patch.object(g, "_page", return_value=(cdp, "sid")), mock.patch.object(g, "_open"):
+            return g.clean_old_sessions(**kw), cdp
+
+    def test_returns_a_summary_and_passes_keep_and_dry_run_to_the_page(self):
+        kq, cdp = self.chay(json.dumps({"ok": True, "deleted": 4, "would_delete": 0, "total": 6, "starred": 1}), keep=2)
+        self.assertEqual((kq["ok"], kq["provider"], kq["deleted"], kq["kept"], kq["total"], kq["starred"]), (True, "grok", 4, 2, 6, 1))
+        self.assertTrue(cdp.call.call_args.args[1]["expression"].endswith("(2, false)"))
+        _, cdp2 = self.chay(json.dumps({"ok": True, "would_delete": 4, "total": 6}), keep=3, dry_run=True)
+        self.assertTrue(cdp2.call.call_args.args[1]["expression"].endswith("(3, true)"))
+
+    def test_a_refusal_from_the_page_is_an_error_not_a_fake_success(self):
+        with self.assertRaises(g.GrokWebError) as cm:
+            self.chay(json.dumps({"ok": False, "deleted": 1, "error": "Xoá cuộc trò chuyện lỗi (HTTP 405)."}))
+        self.assertIn("HTTP 405", str(cm.exception))
+        self.assertIn("đã xoá 1", str(cm.exception))
+        with self.assertRaises(g.GrokWebError):
+            self.chay("không phải json")
+
+    def test_waiting_for_login_blocks_the_clean_and_does_not_take_the_browser(self):
+        with mock.patch.dict(g._login, {"state": "waiting"}):
+            with self.assertRaises(g.GrokWebError):
+                g.clean_old_sessions()
+        self.assertTrue(g._browser_lock.acquire(blocking=False))
+        g._browser_lock.release()
+
+    def test_the_browser_lock_is_released_even_when_the_page_fails(self):
+        with mock.patch.object(g, "_page", side_effect=RuntimeError("hỏng")):
+            with self.assertRaises(g.GrokWebError):
+                g.clean_old_sessions()
+        self.assertTrue(g._browser_lock.acquire(blocking=False))
+        g._browser_lock.release()
+
+    def test_clean_all_includes_grok_only_when_signed_in(self):
+        from backend.services.ai import don_dep_phien as dd
+        goi = []
+        tat = {"ok": True, "deleted": 0, "kept": 0, "total": 0}
+        with mock.patch.object(dd.chat_web, "clean_old_sessions", return_value=tat), mock.patch.object(dd.gemini_web, "clean_old_sessions", return_value=tat), \
+                mock.patch.object(dd.meta_web, "clean_old_sessions", return_value=tat), mock.patch.object(dd.chatgpt_web, "da_dang_nhap", return_value=False), \
+                mock.patch.object(dd.grok_web, "clean_old_sessions", side_effect=lambda keep: goi.append(keep) or tat), \
+                mock.patch.object(dd, "_update_state"), mock.patch.object(dd, "_read_state", return_value={}):
+            with mock.patch.object(dd.grok_web, "da_dang_nhap", return_value=False):
+                dd.clean_ai_sessions("all", 2)
+            self.assertEqual(goi, [])                                           # chưa đăng nhập: 'all' không mở trình duyệt vì Grok
+            with mock.patch.object(dd.grok_web, "da_dang_nhap", return_value=True):
+                r = dd.clean_ai_sessions("all", 2)
+            self.assertEqual(goi, [2])
+            self.assertIn("grok", r["results"])
+            dd.clean_ai_sessions("grok", 5)                                     # chọn riêng thì luôn chạy
+            self.assertEqual(goi, [2, 5])
+
+    def test_route_is_registered(self):
+        self.assertIn("/api/grok/clean", {r.path for r in route.bo_dinh_tuyen.routes})
+        with mock.patch.object(route.don_dep_phien, "clean_ai_sessions", return_value={"ok": True}) as m:
+            asyncio.run(route.don_dep_phien_grok(keep=3))
+        m.assert_called_once_with("grok", 3)
+
+    # ---- script thật chạy bằng Node với fetch giả
+    HARNESS = """
+const script = require('fs').readFileSync(process.argv[2], 'utf8');
+const [keep, dry, mode] = [Number(process.argv[3]), process.argv[4] === 'true', process.argv[5]];
+let dem = 0;
+const mk = (id, sua, sao) => ({conversationId: id, modifyTime: sua, starred: !!sao, title: 't' + (dem++)});
+let ds = JSON.parse(process.argv[6]).map((c) => mk(c[0], c[1], c[2]));
+const goi = [];
+global.setTimeout = (f) => { f(); return 0; };
+global.fetch = async (url, opt) => {
+  opt = opt || {};
+  if (opt.method === 'DELETE') {
+    const id = decodeURIComponent(url.split('/').pop());
+    goi.push(id);
+    if (mode === 'tu_choi') return {ok: false, status: 403, json: async () => ({}), text: async () => ''};
+    if (mode !== 'khong_xoa') ds = ds.filter((c) => c.conversationId !== id);
+    return {ok: true, status: 200, json: async () => ({}), text: async () => '{}'};
+  }
+  if (mode === 'loi_ds') return {ok: false, status: 500, json: async () => ({})};
+  return {ok: true, status: 200, json: async () => ({conversations: ds.slice(), textSearchMatches: []})};
+};
+(async () => { const f = eval(script); const out = JSON.parse(await f(keep, dry)); console.log(JSON.stringify({out, goi})); })();
+"""
+
+    def chay_node(self, ds, keep=2, dry=False, mode="ok"):
+        import shutil
+        import subprocess
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("không có Node")
+        js, kich_ban = self.dir / "h.js", self.dir / "s.js"
+        js.write_text(self.HARNESS, encoding="utf-8")
+        kich_ban.write_text(g._CLEAN_SCRIPT, encoding="utf-8")
+        p = subprocess.run([node, str(js), str(kich_ban), str(keep), "true" if dry else "false", mode, json.dumps(ds)], capture_output=True, text=True, encoding="utf-8", timeout=30)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        d = json.loads(p.stdout.strip().splitlines()[-1])
+        return d["out"], d["goi"]
+
+    CHAT = [["a", "2026-11-12T05:00"], ["b", "2026-11-12T06:00"], ["c", "2026-11-12T07:00"], ["d", "2026-11-12T08:00"], ["e", "2026-11-12T09:00"]]
+
+    def test_script_keeps_the_newest_two_and_deletes_the_rest(self):
+        out, goi = self.chay_node(self.CHAT)
+        self.assertEqual((out["ok"], out["deleted"], out["total"]), (True, 3, 5))
+        self.assertEqual(sorted(goi), ["a", "b", "c"])                            # d và e mới nhất được giữ dù thứ tự API là gì
+
+    def test_script_does_not_touch_starred_chats_and_they_do_not_count_toward_keep(self):
+        ds = [["a", "2026-11-12T05:00", True], *self.CHAT[1:]]
+        out, goi = self.chay_node(ds)
+        self.assertEqual((out["starred"], sorted(goi)), (1, ["b", "c"]))          # a có sao: giữ; thường còn b..e, giữ d và e, xoá b và c
+
+    def test_dry_run_only_counts(self):
+        out, goi = self.chay_node(self.CHAT, dry=True)
+        self.assertEqual((out["ok"], out["would_delete"], out["deleted"], goi), (True, 3, 0, []))
+
+    def test_nothing_to_delete_when_few_chats(self):
+        out, goi = self.chay_node(self.CHAT[:2])
+        self.assertEqual((out["ok"], out["deleted"], goi), (True, 0, []))
+
+    def test_http_refusal_stops_with_the_status_code(self):
+        out, goi = self.chay_node(self.CHAT, mode="tu_choi")
+        self.assertFalse(out["ok"])
+        self.assertIn("HTTP 403", out["error"])
+        self.assertEqual(len(goi), 1)                                             # dừng ngay lần đầu, không xoá dồn
+
+    def test_deleted_chats_that_reappear_are_reported_not_counted_as_success(self):
+        out, _ = self.chay_node(self.CHAT, mode="khong_xoa")
+        self.assertFalse(out["ok"])
+        self.assertIn("vẫn còn", out["error"])
+
+    def test_list_failure_is_reported(self):
+        out, goi = self.chay_node(self.CHAT, mode="loi_ds")
+        self.assertFalse(out["ok"])
+        self.assertIn("HTTP 500", out["error"])
+        self.assertEqual(goi, [])
+
+
 class RouteTest(IsolatedCase):
     def chay(self, coro):
         return asyncio.run(coro)

@@ -1,4 +1,4 @@
-"""Dọn dẹp session chat cũ cho Meta AI, DeepSeek, Gemini và ChatGPT (chừa lại 2 đoạn gần nhất; ChatGPT còn luôn giữ cuộc dịch đang dùng
+"""Dọn dẹp session chat cũ cho Meta AI, DeepSeek, Gemini, ChatGPT và Grok (chừa lại 2 đoạn gần nhất; ChatGPT còn luôn giữ cuộc dịch đang dùng
 và cuộc riêng của các Page ở tab Nội dung).
 
 Hỗ trợ:
@@ -18,6 +18,7 @@ from backend.cau_hinh import THU_MUC_DU_LIEU
 from backend.services.ai import chat_web
 from backend.services.ai import chatgpt_web
 from backend.services.ai import gemini_web
+from backend.services.ai import grok_web
 from backend.services.ai import meta_web
 from backend.services.he_thong.luu_tru import doc_json, ghi_json
 
@@ -77,7 +78,7 @@ def _cuoc_chatgpt_can_giu() -> list[str]:
 
 def clean_ai_sessions(provider: str = "all", keep: int = KEEP_DEFAULT) -> dict:
     """Xóa các đoạn session chat cũ của AI, chừa lại `keep` đoạn chat gần nhất.
-    `provider`: 'all' | 'deepseek' | 'gemini' | 'meta' | 'chatgpt' ('all' chỉ dọn ChatGPT khi đã đăng nhập, khỏi mở trình duyệt vô ích)
+    `provider`: 'all' | 'deepseek' | 'gemini' | 'meta' | 'chatgpt' | 'grok' ('all' chỉ dọn ChatGPT và Grok khi đã đăng nhập, khỏi mở trình duyệt vô ích)
     """
     res = {}
     errors = []
@@ -102,6 +103,13 @@ def clean_ai_sessions(provider: str = "all", keep: int = KEEP_DEFAULT) -> dict:
         except Exception as e:
             res["meta"] = {"ok": False, "provider": "meta", "label": "Meta AI", "error": str(e)}
             errors.append(f"Meta AI: {e}")
+
+    if provider == "grok" or (provider == "all" and grok_web.da_dang_nhap()):         # 'all' chỉ dọn Grok khi đã đăng nhập, khỏi mở trình duyệt vô ích
+        try:
+            res["grok"] = grok_web.clean_old_sessions(keep=keep)
+        except Exception as e:
+            res["grok"] = {"ok": False, "provider": "grok", "label": "Grok", "error": str(e)}
+            errors.append(f"Grok: {e}")
 
     if provider == "chatgpt" or (provider == "all" and chatgpt_web.da_dang_nhap()):
         try:
