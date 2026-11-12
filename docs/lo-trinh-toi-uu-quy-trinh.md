@@ -1,101 +1,159 @@
 # Lộ trình tối ưu thời gian Quy trình chuẩn
 
-Kế hoạch chỉnh sửa để rút ngắn thời gian xử lý một video dài và hiển thị thời gian cho đúng. Soạn 12/11/2026 từ số liệu thật của một lần chạy; **chưa làm hạng mục nào**, mỗi hạng mục cần người dùng duyệt trước khi sửa code. Việc đã cân nhắc nhưng hoãn nằm ở [chua-lam.md](chua-lam.md), cách các công đoạn nối nhau ở [quy-trinh-chuan.md](quy-trinh-chuan.md).
+Kế hoạch rút ngắn thời gian xử lý một video dài. Soạn 12/11/2026 từ số liệu thật của MỘT lần chạy, viết lại cùng ngày theo mô hình tài nguyên (CPU / chờ mạng). **Mọi số tiết kiệm là ƯỚC TÍNH bằng suy luận, không chạy đo riêng** (người dùng chọn 12/11/2026); kiểm lại bằng lần chạy thật đầu tiên sau mỗi hạng mục (mục 6). Mỗi hạng mục cần người dùng duyệt trước khi sửa code. Việc hoãn ở [chua-lam.md](chua-lam.md), cách các công đoạn nối nhau ở [quy-trinh-chuan.md](quy-trinh-chuan.md).
 
 ## 1. Số liệu gốc
 
-Video Bilibili 75,3 phút (4516 giây), quy trình dịch sang tiếng Việt, lồng tiếng giọng Adam bựa, in phụ đề mới, che chữ ở 2 góc, ghép ảnh bìa AI. Lấy từ `GET /api/tang/ket-qua/{mã}`, chạy 13:01 đến 14:56 ngày 12/11/2026. Máy i3-10100.
+Video Bilibili 75,3 phút, dịch sang tiếng Việt, giọng Adam bựa (VieNeu), in phụ đề mới, che chữ 2 góc trên, logo, ảnh bìa AI. Lấy từ `GET /api/tang/ket-qua/{mã}`, chạy 13:01 đến 14:56 ngày 12/11/2026, máy i3-10100 (4 nhân 8 luồng).
 
-Đường găng (các bước nối tiếp nhau, thời gian thật):
+| Công đoạn | Mất | Thành phần | Loại tài nguyên |
+|---|---|---|---|
+| Lời gốc | 18p43s | dò vị trí 3p19s · Grok đọc chữ 7p46s · hiệu đính (DeepSeek) 6p27s | CPU · mạng · mạng |
+| Dịch (ChatGPT, dịch dài) | 8p13s | dịch nháp 5p30s · chờ chat không phản hồi 2p16s | mạng |
+| Lồng tiếng và trộn âm | 40p12s | đọc giọng 33p20s · "chuẩn hoá" 4p58s (gồm cả mã hoá mp3 + m4a) · ghép/trộn/rút gọn ~1p54s | CPU |
+| Dựng video | 22p52s | mã hoá libx264 lần 1 22p22s | CPU |
+| Chỉnh sửa tự động | 23p12s | mã hoá libx264 lần 2 | CPU |
+| Kiểm tra, lưu, ảnh bìa | ~1 phút | | |
 
-| Công đoạn | Bắt đầu | Mất | Tỉ lệ thời gian thật | Chi tiết đáng chú ý |
-|---|---|---|---|---|
-| Lời gốc (đọc chữ trên hình) | 13:01:29 | 18p43s | 16,4% | dò vị trí 3p19s, Grok 7p46s, sửa lỗi OCR 6p27s |
-| Dịch | 13:21:07 | 8p13s | 7,2% | dịch nháp 5p30s, chờ chat không phản hồi 2p16s |
-| Lồng tiếng và trộn âm | 13:29:20 | 40p12s | 35,2% | **đọc giọng 33p20s**, chuẩn hoá âm lượng 4p58s |
-| Dựng video | 14:09:32 | 22p52s | 20,0% | mã hoá ffmpeg 22p22s |
-| Chỉnh sửa tự động (ffmpeg) | 14:32:24 | 23p12s | 20,3% | mã hoá lần hai |
-| Kiểm tra, lưu, ảnh bìa AI | 14:55:37 | ~1 phút | ~0,9% | |
+Tổng thời gian thật **114 phút**. Dò chữ ở góc (8p02s, OCR tại máy) chạy song song lúc dịch, ngoài đường găng.
 
-Tổng thời gian thật 114 phút. **Hai lần mã hoá video (dựng + chỉnh sửa) chiếm 46 phút, 40%**; đọc giọng chiếm 35%.
+## 2. Mô hình kỹ thuật
 
-Không nằm trên đường găng: dò chữ ở các góc (8p02s) chạy trên video gốc lúc 13:21 đến 13:29, xong hẳn trước khi đọc giọng kết thúc (14:09) một giờ.
+### 2.1 Tài nguyên
 
-## 2. Sửa lại hai nhận định sai
+- **CPU trên đường găng ≈ 90 phút**, **chờ mạng trên đường găng ≈ 22 phút** (Grok + hiệu đính + dịch).
+- Các việc CPU đều đã ăn hết CPU: đã đo hai lần dò chạy song song 2,9s so với lần lượt 3,0s; VieNeu 4 tiến trình chỉ nhanh hơn 2 khoảng 1,2 lần.
+- Suy ra hai quy luật:
+  1. **Chồng hai việc CPU lên nhau gần như không lợi.** Chỉ có lợi khi chồng việc CPU lên lúc chờ mạng.
+  2. **Sàn của thời gian thật = tổng việc CPU** (cộng phần chờ mạng không giấu được). Muốn xuống dưới ~90 phút thì phải GIẢM việc CPU.
 
-Một bản phân tích đã đưa ra (dựa trên ảnh chụp trang Kết quả video) có hai điểm sai, ghi lại để khỏi lặp:
+Vì vậy lộ trình có hai nhánh độc lập: **giảm việc CPU** (mục 4) và **giấu chờ mạng** (mục 5).
 
-1. **"Bước chỉnh sửa tự động có khoảng 63 phút không rõ đi đâu" là sai.** 94p29s là thời gian từ lúc bước con đầu tiên (dò góc, 13:21:07) bắt đầu tới lúc bước con cuối (ffmpeg, 14:55:36) xong. Khoảng 63 phút ở giữa chính là đọc giọng (40p12s) cộng dựng video (22p52s), tổng 63p04s: kết quả dò chờ sẵn trong lúc các bước kia chạy. Không có thời gian chết.
-2. **"Nên chạy dò chữ ở các góc song song" là đã có.** Nhãn "(video gốc, chạy song song)" nói đúng việc đó (`_bat_dau_quet_truoc`, xem `backend/CLAUDE.md`). Dời nó lên sớm hơn cũng không có lợi vì nó đã nằm ngoài đường găng, còn chạy chung với bước dò vị trí phụ đề sẽ tranh CPU.
+### 2.2 Phụ thuộc dữ liệu thật (khác thứ tự `STAGES`)
 
-Hai điểm đúng: mã hoá hai lần (mục B1) và nguy cơ thứ tự khung hình / phụ đề (mục B4).
+| Việc | Thật sự cần |
+|---|---|
+| Grok đọc chữ | ảnh cắt từ bước dò vị trí (từng lô) |
+| Hiệu đính | lời đã đọc (từng lô + ngữ cảnh dòng bên cạnh) |
+| Dịch nháp | lời đã hiệu đính (từng lô + 8 dòng vừa dịch) |
+| Đọc giọng | chữ đã dịch, TỪNG DÒNG (cache `.voice/lines/` theo khoá `(giọng, tốc độ, chữ)`) |
+| Rút gọn dòng (`_fit_to_slots`) | thời lượng giọng đã đọc + AI; **sửa luôn chữ** |
+| `.srt` và phần HÌNH của video | chữ CUỐI (sau rút gọn) + vùng che + video nguồn; KHÔNG cần tiếng |
+| Ghép tiếng vào video | file tiếng |
 
-## 3. Lộ trình
+Hình phải đợi tiếng chỉ vì rút gọn dòng chạy SAU đọc giọng và đổi chữ phụ đề ([long_tieng.py](../backend/services/giong_noi/long_tieng.py), đoạn `_fit_available()` trong `_work`). Ba nơi chờ mạng dùng BA trình duyệt khác nhau (Grok, DeepSeek, ChatGPT) nên có thể chạy chồng nhau, trừ khi Grok lỗi và rơi về DeepSeek (khi đó đọc chữ và hiệu đính tranh cùng một khoá trình duyệt).
 
-Thứ tự theo lợi ích trên rủi ro. Ước tính phút là cho video 75 phút như trên và **chưa đo**, trừ khi ghi khác.
+### 2.3 Giả định dùng để ước tính
 
-### Giai đoạn A: hiển thị đúng thời gian (không đổi cách chạy, rủi ro thấp)
+- Mỗi lần mã hoá video ≈ libx264 `veryfast` ~70%, bộ lọc (che mờ, chồng ảnh phụ đề/mặt nạ, logo) ~15%, giải mã ~15%. Lý do: lần 2 giải mã H.264 (`dub.mp4`) mà vẫn mất 23p12s, ngang lần 1; nếu nút thắt là giải mã HEVC như ghi chú cũ thì lần 2 phải nhanh hơn rõ.
+- `loudnorm` một lượt (chế độ động) nâng mẫu lên 192 kHz bên trong và chạy một luồng: chiếm ~3,5 đến 4 phút trong 4p58s; mp3 ~45s, m4a ~30s.
+- Bước rà lại của dịch dài sửa ~10% số dòng (chưa đo; nếu 20% thì B2 gần như hoà vốn).
+- Trình duyệt chat tiêu ~10 đến 15% CPU khi đang chạy.
 
-**A1. Thẻ "Chỉnh sửa tự động" và nhãn "Chậm nhất" đang sai. ĐÃ LÀM 12/11/2026.**
-- Hiện tượng: thẻ ghi 94p29s, 51% tổng, nhãn "Chậm nhất"; thực tế công việc của nó là 31p15s (dò 8p02s + ffmpeg 23p12s), và công đoạn chậm nhất thật là lồng tiếng (40p12s).
-- Nguyên nhân: `quy_trinh._thoi_gian_theo_cong_doan` lấy "từ lúc bước con đầu bắt đầu tới lúc bước con cuối xong"; `ket-qua.js` cộng `seconds` của mọi thẻ (185 phút) làm mẫu số và chọn thẻ chậm nhất theo `seconds`.
-- **Đã làm, khác kế hoạch ban đầu ở hai chỗ:**
-  1. **Không đổi nghĩa của `seconds`/`started`**: `san_sang._tong_giay` dùng chúng làm KHOẢNG thời gian để lấy hợp ra tổng thời gian thật. Rút `seconds` của thẻ chỉnh sửa xuống 31 phút thì khoảng của nó chỉ phủ 13:21 đến 13:52 chứ không tới 14:55, và tổng sẽ tụt từ 114 xuống khoảng 91 phút. Thay vào đó thêm hai trường mới ở bản ghi công đoạn và ở kết quả của `describe`: `work` (giây làm việc thật = hợp các khoảng của bước con) và `overlap` (phần làm việc trùng với công đoạn khác, chỉ lưu khi > 0). Tính bằng `quy_trinh_chuan.giay_lam_va_chong`, ghi bằng `_mark(..., work_by=)` ở mọi chỗ đã ghi `timing_by`; đường video đang chạy (`san_sang._ap_truc_tiep`) tính cùng cách (bước đang chạy tính tới bây giờ).
-  2. **Mẫu số của phần trăm là tổng `work` của các thẻ, không phải `tong_giay`**: các thẻ cộng lại (122 phút) lớn hơn thời gian thật (114 phút) đúng bằng phần chạy chồng (8 phút dò chữ), nên chia cho `tong_giay` thì các thanh cộng quá 100%. Giao diện (`kqGiayLam`) hiện "Mất X · N% tổng" theo `work`, nhãn "Chậm nhất" theo `work`, thêm "· Y chạy chồng với bước khác" khi `overlap` ≥ 5 giây, và ở đầu khung ghi "Tổng thời gian: 114p06s · các bước cộng lại 122p08s vì có bước chạy chồng nhau" khi hai số lệch từ 60 giây.
-- **Bản ghi cũ** (như video đã chạy, không có `work`): `describe` lấy `min(tổng giây các bước con, seconds)`; thẻ chỉnh sửa của video này ra đúng 1874,5 giây ngay, không phải chạy lại. Chưa có `overlap` cho bản ghi cũ (bước con đã lưu không còn mốc bắt đầu), chỉ có dòng cộng lại ở đầu khung.
-- Kết quả đo lại trên video 75 phút (dữ liệu thật, không chạy lại): lồng tiếng 33% (Chậm nhất), chỉnh sửa 26%, dựng 19%, lời gốc 15%, dịch 7%.
-- Test: `ThoiGianBuocTest` (3 test: tính làm việc/chồng, ghi bền và tổng vẫn theo khoảng, bản ghi cũ), `TienDoTrucTiepTest` (1 test), cả file 94 test đạt; trang kiểm bằng Chrome headless riêng trên dữ liệu thật, không lỗi JS.
-- Lợi ích: 0 phút; số liệu để quyết định các giai đoạn sau không bị lệch.
+## 3. Bảng tổng hợp (ước tính, video 75 phút)
 
-### Giai đoạn B: rút ngắn đường găng
+| Mã | Việc | Nhánh | Tiết kiệm ước tính | Công sức / rủi ro | Trạng thái |
+|---|---|---|---|---|---|
+| A1 | Hiển thị đúng thời gian công đoạn (`work`/`overlap`) | hiển thị | 0 | nhỏ | **đã làm 12/11** |
+| A2 | Xếp "Chậm nhất" theo thời gian riêng | hiển thị | 0 | nhỏ | chưa |
+| B4 | Kiểm thứ tự cắt khung / phụ đề | kiểm chứng | 0 | | **đã kiểm 12/11** |
+| B3 | Chuẩn hoá âm lượng bằng mức cố định | CPU | **3 đến 4 phút** | nhỏ / thấp | chưa |
+| B1 | Gộp hai lần mã hoá video (hướng A) | CPU | **20 đến 22 phút** | lớn / vừa | chưa |
+| B2 | Đọc giọng ngay trên bản dịch nháp + dời dò góc | chờ mạng | **3 đến 4 phút** (1 đến 6) | vừa / vừa | chưa |
+| N1 | Nối đuôi dò vị trí → Grok → hiệu đính → dịch theo lô | chờ mạng | **8 đến 12 phút** | lớn / cao | chưa |
+| C1 | Giảm chờ vô ích khi trang chat không phản hồi | chờ mạng | ~1 phút (kỳ vọng) | nhỏ / vừa | chưa |
 
-**B1. Gộp hai lần mã hoá của dựng video và chỉnh sửa tự động (lớn nhất, ước tính tiết kiệm 18 đến 22 phút, khoảng 18%).**
-- Hiện tại: `long_tieng` mã hoá `dub.mp4` (che phụ đề gốc, in phụ đề mới, tiếng lồng) rồi `_auto_edit` giải mã và mã hoá lại để che góc, cắt, logo, đổi khung (long_tieng.py:1104 và :1441). Hai lần đều tốc độ khoảng 3,2 đến 3,4 lần thời gian thật.
-- Hướng A (gọn nhất về logic): khi có `auto_edit`, dựng một lệnh duy nhất bằng chính `_build_ffmpeg` (thứ tự đã đúng: che chữ → cắt khung → đổi khung → phụ đề → logo/watermark) với tiếng lồng là đầu vào âm thanh; bỏ `dub.mp4` trung gian.
-- Hướng B (ít rủi ro hơn, tiết kiệm ít hơn): giữ hai bước nhưng bản trung gian dùng cấu hình nhanh, chất lượng cao (ví dụ `-preset ultrafast -crf 14`), bản cuối mới mã hoá chất lượng thật. **Chỉ đáng làm nếu đo được nhanh hơn rõ rệt:** MEMORY.md ghi nút thắt là giải mã HEVC trên CPU chứ không phải bộ mã hoá, nên preset nhanh hơn có thể gần như không giúp. Đo trước bằng đoạn 5 phút của video này.
-- Phải xử lý nếu chọn hướng A:
-  - bộ nhớ đệm `rkey` (bản dựng, `RENDER_VERSION`) và `ekey` (`_edit_key`) hiện tách nhau, đổi tuỳ chọn chỉnh sửa chỉ làm lại 23 phút; gộp thì đổi tuỳ chọn chỉnh sửa làm lại cả phần dựng (khoảng 25 đến 28 phút). Cần chốt đánh đổi này với người dùng.
-  - công đoạn `render` và `edit` trong `quy_trinh_chuan.STAGES` đang là hai dòng với chữ ký riêng; hoặc giữ hai dòng nhưng cùng một lệnh ffmpeg ghi cả hai, hoặc gộp thành một công đoạn (cần ghi chú migration vì mã công đoạn đã lưu không được đổi tên).
-  - Việc che vùng theo vật thể (`chuan_bi_vung_dong`, OpenCV) vẫn là bước riêng chạy trước ffmpeg, không gộp được.
-  - Che chữ theo nội dung đã chạy bằng mặt nạ ffmpeg thuần ("không mã hoá thêm lần nào"), nên không cản trở.
-- Test: ffmpeg thật, so khung hình và tiếng với đường hai lần mã hoá trên video mẫu; QC thành phẩm (`_qc_video`) vẫn chạy.
-- Quyết định cần người dùng: hướng A hay B, và có chấp nhận đổi tuỳ chọn chỉnh sửa phải dựng lại cả phần dựng không.
+Cộng dồn: 114 → ~93 (B1) → ~89 (B3) → ~86 (B2) → ~76 (N1) → **~75 phút** (C1). Khoảng tin cậy 70 đến 85 phút. Sàn lý thuyết sau B1 + B3: CPU còn ~66 phút, cộng phần chờ mạng không giấu được (lô mồi, trình duyệt tiêu CPU, đọc lại dòng bị sửa) ra ~72 phút.
 
-**B2. Vừa dịch vừa đọc giọng (ước tính tiết kiệm 3 đến 5 phút).**
-- Dịch (8p13s) hiện xong hết rồi mới đọc giọng. MEMORY.md đã ghi "chưa làm: vừa dịch vừa đọc".
-- Giới hạn thật: dịch dài có bước rà lại có thể sửa dòng đã dịch (`POLISH`), nên chỉ đọc được các lô đã rà xong; khoảng dịch nháp (5p30s) chưa dùng được. Vì vậy phần tiết kiệm chỉ là đoạn rà lại cộng phần chồng ở cuối, không phải 8 phút.
-- Điều kiện làm: theo nguyên tắc "làm đến đâu lưu đến đó" ([luu-giua-chung.md](luu-giua-chung.md)): chỉ đọc lô SẠCH (đã rà xong), có điểm lưu từng lô, test "cắt ngang rồi chạy lại chỉ làm phần thiếu".
-- Rủi ro: gây tranh chấp CPU giữa VieNeu (2 tiến trình, ~1 GB RAM mỗi cái) và trình duyệt dịch; đo trước.
+## 4. Nhánh giảm việc CPU
 
-**B3. Chuẩn hoá âm lượng 4p58s cho 75 phút tiếng (ước tính tiết kiệm tới 2 đến 3 phút, chưa chắc).**
-- Xem `loudnorm` đang chạy một hay hai lượt, có đọc lại cả file wav lớn hay không. Chưa rõ nguyên nhân chậm; bước đầu chỉ là đo từng phần trong `_compose_track`.
-- Giữ chuẩn -16 LUFS của thành phẩm (đã chốt), không đổi mục tiêu để lấy tốc độ.
+### B3. Chuẩn hoá âm lượng bằng mức cố định (làm trước: rẻ, chắc)
 
-### Giai đoạn C: kiểm tra đúng trước khi tối ưu thêm
+- Hiện tại: `_normalize_loudness` chạy `loudnorm` chế độ động trên wav 75 phút rồi mã hoá mp3 và m4a thêm hai lượt.
+- Làm: đo độ to bằng bộ lọc `ebur128` (~20 đến 30 giây), tính mức tăng = `LOUDNESS_TARGET` − độ to đo được, rồi áp `volume=<mức>` + `alimiter` NGAY TRONG hai lệnh mã hoá mp3/m4a đang có (bỏ hẳn một lượt đọc/ghi wav).
+- Đúng mục tiêu hơn: "các video cùng mức" là chuẩn hoá MỨC, không cần nén động; giữ nguyên độ lên xuống của giọng. Vẫn -16 LUFS (đã chốt).
+- Kiểm: QC thành phẩm đo lại độ to, lệch quá ±1 LU thì báo.
+- Tiết kiệm ước tính: 3 đến 4 phút.
 
-**B4 (kiểm chứng). Thứ tự cắt khung và phụ đề. ĐÃ KIỂM 12/11/2026 — không có lỗi với cấu hình hiện tại.**
-- Rủi ro nêu ra: phụ đề mới được in lên khung nguồn ở bước dựng; sau đó bước chỉnh sửa cắt khung hoặc đổi khung (`crop`, `format`). Nếu quy trình có cắt thì phụ đề bị cắt, dịch chỗ hoặc phóng theo hình.
-- **Đã kiểm:** quy trình "Quy Trình - Thơ Phạm Review" KHÔNG bật `crop` và không đổi `format` (chỉ có logo góc trái trên + che mờ 2 góc trên), nên rủi ro không xảy ra. Trích 3 khung hình của thành phẩm thật (phút 5, 20, 50) qua `/api/library/{id}/file` và mở xem: phụ đề Việt nằm đúng đáy, nguyên vẹn, viền đen rõ; logo tròn đè lên vùng góc đã làm mờ (dấu kênh gốc biến mất); không sót chữ Trung ở góc.
-- **Rủi ro vẫn TIỀM ẨN** cho quy trình nào sau này bật `crop`/`format` cùng in phụ đề: đường hai bước in phụ đề ở bước dựng (chưa qua `_build_ffmpeg` của chỉnh sửa) rồi mới cắt, nên phụ đề đã nằm trong điểm ảnh và sẽ bị cắt/phóng theo. B1 hướng A (một lệnh ffmpeg, thứ tự crop → phụ đề đã đúng sẵn trong `_build_ffmpeg`) sửa tận gốc; trước khi có B1 thì đừng bật cắt khung cùng in phụ đề ở quy trình dịch.
+### B1. Gộp hai lần mã hoá của Dựng video và Chỉnh sửa tự động (lớn nhất)
 
-**C1. Giảm chờ vô ích ở đọc chữ và dịch (ước tính 2 đến 4 phút, không chắc).**
-- Chờ chat ChatGPT không phản hồi 2p16s (thử lại 3/3) và Grok lỗi rồi chuyển DeepSeek: xem `READ_ATTEMPTS*`, ngân sách chờ, và nhật ký lỗi để biết là lỗi lặp lại hay ngẫu nhiên trước khi đổi ngưỡng. Mỗi lần giảm thời gian chờ có nguy cơ bỏ cuộc sớm khi trang chỉ chậm.
+Ba hướng, chọn **A** theo giả định ở 2.3 (nút thắt là mã hoá):
 
-## 4. Việc không nên làm (đã có kết luận)
+| Hướng | Cách | Ước tính | Ghi chú |
+|---|---|---|---|
+| **A** | Một lệnh ffmpeg: bước dựng nhận thêm bộ lọc của chỉnh sửa | một lượt ~25 phút thay 46, **−20 đến 22 phút** | đúng cả khi nút thắt là mã hoá |
+| B | Giữ hai bước, bản trung gian `ultrafast -crf 14` | −12 đến 14 phút | file tạm ~20 GB cho 75 phút 1080p |
+| C | Một lệnh, giải mã một lần, `split` ra hai file (`dub.mp4` + bản chỉnh sửa) | −5 đến 7 phút | vẫn mã hoá hai lần; chỉ lợi nếu nút thắt là giải mã |
 
-- Dời dò chữ ở góc lên sớm hơn: ngoài đường găng, không tiết kiệm gì (mục 2).
-- `h264_qsv` và các kỹ thuật né nhận diện bản quyền: đã loại trong MEMORY.md.
-- Tăng số tiến trình VieNeu quá 2 để nhanh hơn: đã đo 4 tiến trình chỉ nhanh hơn 2 khoảng 1,2 lần; chỉ xét lại nếu RAM rộng và người dùng yêu cầu.
-- Dựng lại thứ tự "khung hình trước, phụ đề sau" bằng cách thêm bước thứ ba: tốn thêm một lần mã hoá, ngược mục tiêu.
+Thiết kế hướng A:
+- **Chiều gộp:** bước dựng (`long_tieng`, đã lo nhiều luồng tiếng, metadata, cờ mặc định, `-t cut_end`) hút bộ lọc của chỉnh sửa, KHÔNG làm ngược lại (`_build_ffmpeg` chỉ nhận một nguồn tiếng). Tách `bien_tap._build_ffmpeg` thành hàm trả `(đầu vào thêm, các bước lọc, nhãn ra)` nhận nhãn bắt đầu và chỉ số đầu vào kế tiếp; tab Chỉnh sửa vẫn dùng bản bọc cũ.
+- **Thứ tự bộ lọc phải giữ:** che phụ đề gốc + che góc (toạ độ nguồn) → cắt khung → đổi khung → in phụ đề (kích thước ĐÍCH) → logo/watermark. Hiện phụ đề Pillow vẽ theo kích thước NGUỒN và theo dải che (`dai`); khi quy trình có `crop`/`format` thì phải vẽ lại theo kích thước đích và đổi dải sang toạ độ sau khi cắt. Không có `crop`/`format` (cấu hình hiện tại) thì giữ nguyên cách vẽ.
+- **Mốc thời gian:** `trim_start`/`trim_end` của chỉnh sửa phải áp đồng đều cho mọi đầu vào (video, các luồng tiếng, chuỗi ảnh phụ đề, chuỗi mặt nạ); dùng `trim`/`atrim` trong `filter_complex` hoặc dời mốc `.srt`/mặt nạ trước khi vẽ. Đây là chỗ dễ lệch nhất, cần test so khung hình.
+- **Dò chữ góc:** đã dò trên video NGUỒN (`_bat_dau_quet_truoc`) nên dùng thẳng; bỏ đường "dò lại trên video đã dựng" khi gộp (không còn `dub.mp4`), nguồn là link thì không gộp.
+- **Đồ thị công đoạn:** `edit` phụ thuộc `("render", "download")` ngụ ý làm lại riêng Chỉnh sửa được. Gộp thì giữ hai dòng `render`/`edit` (mã không đổi tên) nhưng "Làm lại từ Chỉnh sửa" phải làm lại cả dựng; ghi cả hai bản ghi từ một lệnh.
+- **Bộ nhớ đệm:** khoá mới = băm(đầu vào của `_render_key` + tuỳ chọn chỉnh sửa); tăng `RENDER_VERSION`. Đánh đổi gần như mất: đổi tuỳ chọn chỉnh sửa nay mất ~25 phút thay vì 23; đổi giọng/phụ đề nay mất ~25 thay vì 46.
+- **Khi lỗi:** hiện chỉnh sửa lỗi thì giữ bản dựng. Gộp thì lệnh gộp lỗi → chạy lại đường cũ (dựng không chỉnh sửa) và ghi cảnh báo; trường hợp lỗi tốn gấp đôi, chấp nhận được vì hiếm.
+- **Lợi phụ:** bỏ một lần mất chất lượng (`crf 20` hai lần).
+- **Che vùng theo vật thể** (`chuan_bi_vung_dong`, OpenCV) vẫn là bước riêng trước ffmpeg; quy trình có nó thì giữ đường hai lượt.
+- Test: ffmpeg thật trên video mẫu, so khung hình và tiếng với đường hai lượt (có và không có cắt đầu/cuối), `_qc_video` vẫn chạy.
+
+## 5. Nhánh giấu chờ mạng
+
+### B2. Đọc giọng ngay trên bản dịch nháp
+
+- Làm: mỗi lô dịch nháp xong (`dich_dai.translate_series`, chỗ đã gọi `nho["ghi"]`) đẩy các dòng vào hàng đọc giọng; VieNeu đọc trong lúc ChatGPT dịch tiếp. Sau bước rà lại, gọi `_tts_co_nho` với chữ CUỐI: dòng không đổi trúng cache, dòng bị sửa đọc lại.
+- Đúng theo cấu trúc: cache từng dòng khoá theo chữ, nên dòng nháp bị thay chỉ thành cache thừa, không bao giờ ra tiếng sai. Đây là TÍNH TRƯỚC, không phải "lưu giữa chừng", nên không trái quy tắc "chỉ lưu đơn vị sạch" của [luu-giua-chung.md](luu-giua-chung.md).
+- **Bắt buộc đi kèm: dời dò góc** lên khoảng chờ Grok/hiệu đính (khi dò chỉ cần video và tuỳ chọn cắt, không cần ngôn ngữ). Nếu không, dò góc (8 phút OCR) tranh CPU với VieNeu đúng lúc dịch. Kết luận cũ "đừng dời dò góc lên sớm" chỉ đúng khi CHƯA làm B2.
+- Ước tính: chồng ~7 phút dịch × ~85% hiệu suất ≈ 6 phút, trừ đọc lại ~10% dòng bị rà sửa (~3 phút) → **3 đến 4 phút**. Rà sửa 20% dòng thì gần hoà vốn: khi đó chỉ đọc trước những lô mà bước rà lại không đụng tới.
+- Tác dụng phụ: `.voice/lines/` có thêm dòng thừa và chưa có giới hạn dung lượng; nên dọn dòng không dùng sau khi lưu bản tiếng.
+
+### N1. Nối đuôi lời gốc → dịch theo lô
+
+- Hiện tại bốn khúc chạy tuần tự: dò vị trí (3p19s) → Grok (7p46s) → hiệu đính (6p27s) → dịch (8p13s) = ~26 phút. Ba khúc sau dùng ba trình duyệt khác nhau.
+- Làm: dò vị trí xong phần nào gửi Grok phần đó; Grok xong lô nào hiệu đính lô đó (chậm một lô để có ngữ cảnh); hiệu đính xong lô nào dịch nháp lô đó. Thời gian ≈ khúc dài nhất (dịch ~8 phút) + phần mồi của các khúc trước (~3 đến 4 phút) ≈ 12 phút.
+- Ước tính: −14 phút trên lý thuyết, **8 đến 12 phút** sau khi trừ trình duyệt tiêu CPU, giới hạn lượt của từng trang và lần Grok rơi về DeepSeek (khi đó đọc chữ và hiệu đính chung một trình duyệt, gần như không lợi).
+- Khó: ranh giới hiện nay là `gather_cues` (trong `quy_trinh`, trước khi có tác vụ lồng tiếng) và dịch (trong tác vụ `long_tieng`). Nối đuôi phải cho tác vụ lồng tiếng nhận lời gốc dạng luồng. Giữ quy tắc: `.cues.json` chỉ lưu khi đọc ĐỦ; từng lô vẫn lưu điểm dừng như hiện nay.
+- Làm sau B2 vì rủi ro cao nhất và chạm nhiều module nhất.
+
+### C1. Giảm chờ vô ích khi trang chat không phản hồi
+
+- Lần này mất 2p16s chờ ChatGPT (thử lại 3/3) và Grok lỗi rồi chuyển DeepSeek. Xem nhật ký lỗi để biết lặp lại hay ngẫu nhiên trước khi đổi `READ_ATTEMPTS*` / ngân sách chờ. Giảm chờ có nguy cơ bỏ cuộc sớm khi trang chỉ chậm.
+- Kỳ vọng ~1 phút mỗi video (lúc có lúc không).
+
+## 6. Hiển thị và kiểm chứng đã làm
+
+**A1. Thời gian công đoạn hiển thị đúng. ĐÃ LÀM 12/11/2026.** Bản ghi công đoạn thêm `work` (hợp các khoảng bước con) và `overlap` (phần chạy chồng); `seconds`/`started` giữ nghĩa KHOẢNG vì `san_sang._tong_giay` hợp chúng ra tổng thời gian thật. Phần trăm chia cho tổng `work` các thẻ. Chi tiết và test ở [backend/CLAUDE.md](../backend/CLAUDE.md) (mục "Giây làm việc thật"). Kết quả trên video này: lồng tiếng 33%, chỉnh sửa 26%, dựng 19%, lời gốc 15%, dịch 7%.
+
+**A2. Xếp "Chậm nhất" theo thời gian riêng (chưa làm).** Để chọn chỗ tối ưu, chỉ số đúng là `work − overlap` (phần thật sự trên đường găng). Chỉnh sửa có work 31 phút nhưng chỉ 23 phút trên đường găng; con số 26% phóng đại phần đóng góp của nó.
+
+**B4. Thứ tự cắt khung và phụ đề. ĐÃ KIỂM 12/11/2026.** Quy trình "Quy Trình - Thơ Phạm Review" không bật `crop`/`format`; ba khung hình thành phẩm (phút 5, 20, 50) có phụ đề nguyên vẹn đúng đáy, góc đã che, logo đúng chỗ. Rủi ro còn TIỀM ẨN cho quy trình bật `crop`/`format` cùng in phụ đề: trước khi có B1 (kèm vẽ lại phụ đề theo kích thước đích) thì đừng bật hai thứ đó cùng nhau.
+
+## 7. Nhận định đã kiểm là sai (để khỏi lặp)
+
+1. "Chỉnh sửa tự động có ~63 phút không rõ đi đâu": sai. 63p04s = lồng tiếng 40p12s + dựng 22p52s; kết quả dò góc nằm chờ. Đã sửa hiển thị ở A1.
+2. "Nên chạy dò chữ ở góc song song": đã có (`_bat_dau_quet_truoc`).
+3. "Nút thắt mã hoá video là giải mã HEVC, preset nhanh hơn không giúp": khả năng cao sai cho bước dựng/chỉnh sửa (mục 2.3). Ghi chú gốc đo trong bối cảnh `h264_qsv`.
+4. "Đọc giọng trên bản nháp tiết kiệm gần trọn 8 phút dịch": quá lạc quan, quên phần đọc lại dòng bị rà sửa và CPU bị dò góc chiếm (B2).
+5. "Cho phần hình chạy song song với đọc giọng": cần đưa bước rút gọn dòng lên TRƯỚC đọc giọng (đổi logic), mà cả hai đều ăn CPU nên chỉ được ~3 đến 6 phút. Không đáng.
+
+## 8. Việc không nên làm
+
+- `h264_qsv` và kỹ thuật né nhận diện bản quyền: đã loại trong MEMORY.md.
+- Tăng VieNeu quá 2 tiến trình: 4 chỉ nhanh hơn 2 khoảng 1,2 lần.
+- B1 hướng C (một lệnh hai đầu ra) và mọi cách chồng hai việc CPU lên nhau (quy luật 2.1).
 - Thêm bước dừng chờ người duyệt vào luồng mặc định (đã chốt tự động hoàn toàn).
+- Hạ chuẩn -16 LUFS, preset hay `crf` của thành phẩm để lấy tốc độ.
 
-## 5. Thứ tự đề xuất và cách đo
+## 9. Thứ tự làm và cách kiểm lại
 
-1. **A1** (hiển thị đúng): **đã làm 12/11/2026**, mọi số đo sau dựa vào nó.
-2. **B4** (xem thành phẩm thật): **đã kiểm 12/11/2026**, không có lỗi với cấu hình hiện tại; rủi ro chỉ tiềm ẩn khi quy trình bật cắt khung cùng in phụ đề (B1 hướng A sẽ sửa tận gốc).
-3. **B1**: đo hướng B trước trên đoạn 5 phút; nếu không nhanh hơn thì làm hướng A.
-4. **B3**, **B2**, **C1**: sau khi B1 xong, đo lại đường găng rồi mới chọn tiếp.
+1. **B3**: nhỏ, chắc, không đụng video.
+2. **B1 hướng A**: lợi lớn nhất.
+3. **B2** kèm dời dò góc.
+4. **N1**: lợi lớn thứ hai nhưng rủi ro cao nhất.
+5. **C1**, **A2** khi rảnh.
 
-Cách đo lại sau mỗi bước: chạy lại cùng video (hoặc đoạn đại diện) trong bản app cách ly, lấy `GET /api/tang/ket-qua/{mã}`, so `tong_giay` và thời gian từng công đoạn với bảng ở mục 1. Mục tiêu tham khảo: từ 114 phút xuống khoảng 90 phút nếu B1 đạt; B2, B3, C1 cộng thêm tối đa vài phút mỗi cái.
+Kiểm lại (không chạy đo riêng): sau mỗi hạng mục, đọc trang Kết quả của **video MỚI đầu tiên** chạy qua quy trình thật, so `work` từng công đoạn với bảng mục 1 và ghi số thật vào bảng mục 3. Đừng chạy lại video cũ để so: cache lời gốc, bản dịch, từng dòng đọc và bản dựng sẽ trúng và cho số quá đẹp. Đừng dùng bản app cách ly để đo phần chờ mạng: `DATA_DIR` mới không có hồ sơ đăng nhập Grok/DeepSeek/ChatGPT nên sẽ rơi về trình dịch dự phòng.
 
 **Trước khi sửa backend:** server `--reload` sẽ cắt ngang lần chạy đang diễn ra; kiểm `GET /api/activity` không có `runs` đang chạy, hoặc làm trong git worktree.
+
+Việc nhỏ đi kèm: chú thích cạnh `FIT_ENABLED` trong `long_tieng.py` ghi bước rút gọn "CHỈ qua DeepSeek" nhưng `_fit_available()` kiểm `chatgpt_web.van_ban_san_sang()`; sửa chú thích khi chạm file này.
