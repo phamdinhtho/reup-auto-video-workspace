@@ -354,6 +354,21 @@ class LamDenDauLuuDenDoTest(SeriesCase):
                 mock.patch.object(dich_dai, "RETRY_PAUSE", 0), mock.patch.object(dich_dai, "POLISH_ENABLED", False):
             dich_dai.translate_series(lines(40), "vi", progress=lambda t, f: shown.append(t))
         self.assertTrue(any("đang thử lại lần 2/3" in t for t in shown), shown)
+        self.assertFalse(any("đã chờ" in t for t in shown), "lần hỏng ngay lập tức thì không ghi số giây chờ")
+
+    def test_retry_line_says_how_long_the_failed_attempt_waited(self):
+        """C1: một lần chờ dài không nói được là trang chat treo hay chỉ chậm; ghi số giây của lần hỏng để lần chạy sau còn có số liệu mà quyết định thời hạn chờ."""
+        dong_ho = iter([100.0, 100.0 + 136.4, 500.0, 500.2, 700.0, 700.0])           # monotonic: bắt đầu/kết thúc từng lần hỏi
+        shown: list = []
+
+        def loi():
+            raise chat_web.WebChatError("không phản hồi")
+        with mock.patch.object(dich_dai.time, "monotonic", lambda: next(dong_ho)), mock.patch.object(dich_dai.time, "sleep"), \
+                mock.patch.object(dich_dai, "RETRY_PAUSE", 0):
+            with self.assertRaises(chat_web.WebChatError):
+                dich_dai._retrying(loi, lambda: None, reset=lambda: None, tien_do=shown.append, retries=2)
+        self.assertEqual(shown, ["trang chat chưa phản hồi (đã chờ 136 giây), đang thử lại lần 2/3...",
+                                 "trang chat chưa phản hồi, đang thử lại lần 3/3..."])      # lần 2 chỉ chờ 0,2 giây: không ghi
 
 
 class RetryingTest(unittest.TestCase):

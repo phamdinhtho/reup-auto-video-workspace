@@ -61,7 +61,7 @@ Hình phải đợi tiếng chỉ vì rút gọn dòng chạy SAU đọc giọng
 | B1 | Gộp hai lần mã hoá video (hướng A) | CPU | **20 đến 22 phút** | lớn / vừa | **đã làm 12/11** trong phạm vi hẹp (xem mục B1; thời gian chưa kiểm trên video thật) |
 | B2 | Đọc giọng sớm trên các dòng dịch đã ổn định (không dời dò góc) | chờ mạng | **3 đến 4 phút** khi không rà lại (1 đến 6); khi có rà lại có thể nhiều hơn, chưa đo | vừa / vừa | **đã làm 12/11** (đã đổi cách làm, xem mục B2; chưa kiểm với trang chat thật) |
 | N1 | Nối đuôi dò vị trí → Grok → hiệu đính → dịch theo lô | chờ mạng | **8 đến 12 phút** | lớn / cao | **không làm 12/11, cần thiết kế riêng** (5 chỗ vướng đã tìm thấy trong code, xem mục N1) |
-| C1 | Giảm chờ vô ích khi trang chat không phản hồi | chờ mạng | ~1 phút (kỳ vọng) | nhỏ / vừa | chưa |
+| C1 | Giảm chờ vô ích khi trang chat không phản hồi | chờ mạng | ~1 phút (kỳ vọng) | nhỏ / vừa | **làm một phần 12/11**: đã ghi thời gian chờ của lần hỏi hỏng để có số liệu; CHƯA đổi ngưỡng chờ (xem mục C1) |
 
 Cộng dồn: 114 → ~93 (B1) → ~89 (B3) → ~86 (B2) → ~76 (N1) → **~75 phút** (C1). Khoảng tin cậy 70 đến 85 phút. Sàn lý thuyết sau B1 + B3: CPU còn ~66 phút, cộng phần chờ mạng không giấu được (lô mồi, trình duyệt tiêu CPU, đọc lại dòng bị sửa) ra ~72 phút.
 
@@ -158,10 +158,12 @@ Kế hoạch gốc của hạng mục (giữ để đối chiếu):
 - Khó: ranh giới hiện nay là `gather_cues` (trong `quy_trinh`, trước khi có tác vụ lồng tiếng) và dịch (trong tác vụ `long_tieng`). Nối đuôi phải cho tác vụ lồng tiếng nhận lời gốc dạng luồng. Giữ quy tắc: `.cues.json` chỉ lưu khi đọc ĐỦ; từng lô vẫn lưu điểm dừng như hiện nay.
 - Làm sau B2 vì rủi ro cao nhất và chạm nhiều module nhất.
 
-### C1. Giảm chờ vô ích khi trang chat không phản hồi
+### C1. Giảm chờ vô ích khi trang chat không phản hồi — LÀM MỘT PHẦN 12/11/2026 (đo, chưa đổi ngưỡng)
 
 - Lần này mất 2p16s chờ ChatGPT (thử lại 3/3) và Grok lỗi rồi chuyển DeepSeek. Xem nhật ký lỗi để biết lặp lại hay ngẫu nhiên trước khi đổi `READ_ATTEMPTS*` / ngân sách chờ. Giảm chờ có nguy cơ bỏ cuộc sớm khi trang chỉ chậm.
 - Kỳ vọng ~1 phút mỗi video (lúc có lúc không).
+- **Đã làm:** dòng tiến độ thử lại của bộ dịch nay ghi SỐ GIÂY lần hỏi hỏng đã chờ: "trang chat chưa phản hồi (đã chờ 136 giây), đang thử lại lần 3/3..." (`dich_dai._retrying`, chỉ ghi khi chờ từ 1 giây; test `test_retry_line_says_how_long_the_failed_attempt_waited`). Dòng này nằm trong giai đoạn nhỏ của bước Dịch ở trang Kết quả video nên tự có số liệu sau vài lần chạy.
+- **Vì sao chưa đổi ngưỡng:** đọc code thì thời hạn chờ là `chatgpt_web.ASK_TIMEOUT` = 300 giây mỗi lần hỏi (sẵn sàng trang `READY_TIMEOUT` = 45 giây), thử lại `DRAFT_RETRIES` = 2. Nhưng 2p16s đã thấy KHÔNG nói được đó là trang treo (đáng rút ngắn) hay một lô 30 dòng sinh chậm (rút ngắn sẽ cắt nhầm câu trả lời tốt rồi hỏi lại, tốn gấp đôi), và không có nhật ký lỗi nào để phân biệt (không đọc `data/`, server thật đang tắt lúc làm). Muốn quyết: gom vài video rồi xem hai nhóm số: thời gian của lần hỏng (nay có) so với thời gian của lần hỏi THÀNH CÔNG bình thường của cùng một lô; nếu lần thành công hiếm khi quá 90 giây mà lần hỏng chờ 300 giây thì hạ `ASK_TIMEOUT` của dịch nháp xuống khoảng 120 giây.
 
 ## 6. Hiển thị và kiểm chứng đã làm
 
