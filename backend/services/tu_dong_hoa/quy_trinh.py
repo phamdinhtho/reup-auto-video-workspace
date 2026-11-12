@@ -481,16 +481,34 @@ def _translate_meta_plain(title: str, description: str, genre, note) -> tuple:
     return out[0], desc
 
 
-def _transcribe_item(item_id: str, audio_path: str, lang: str | None, run: dict | None, job: dict | None = None) -> tuple:
+class _JobTheoDoi(dict):
+    """Tác vụ tạm của MỘT nguồn lấy lời gốc (các hàm `_transcribe_item`, `_read_hard_subs`, `_transcribe_meta` tự dựng nó khi không có tác vụ nào được truyền
+    vào): mỗi lần chúng ghi `job["stage"]` hoặc `job["percent"]` thì báo cho `ghi` (ghi vào bước con của nguồn đó: chữ tiến độ thành giai đoạn nhỏ cấp 3,
+    phần trăm thành phần trăm của bước con). Không có `ghi` thì chỉ là dict thường."""
+
+    def __init__(self, *args, ghi=None, **kw):
+        super().__init__(*args, **kw)
+        self._ghi = ghi
+
+    def __setitem__(self, khoa, gia_tri):
+        super().__setitem__(khoa, gia_tri)
+        if self._ghi is not None and khoa in ("stage", "percent"):
+            try:
+                self._ghi(khoa, gia_tri)
+            except Exception:
+                pass                                             # chỉ là sổ ghi nhận cho giao diện, không được làm hỏng việc lấy lời gốc
+
+
+def _transcribe_item(item_id: str, audio_path: str, lang: str | None, run: dict | None, job: dict | None = None, theo_doi=None) -> tuple:
     """Nhận dạng giọng nói của một mục Kho một lần, lưu lời gốc cạnh video (lần chạy lại dùng bản đã lưu) và trả
     (mã ngôn ngữ, các dòng). `lang` chỉ truyền khi người dùng đã chỉ rõ ngôn ngữ nói; không thì để whisper tự nhận.
     Quy trình theo lịch: đăng ký tác vụ tạm vào run["pre_job"] để nút Huỷ dừng được bước này. Chạy từ tác vụ nhận
-    dạng của giao diện thì truyền `job` (tiến độ và nút huỷ của chính tác vụ đó)."""
+    dạng của giao diện thì truyền `job` (tiến độ và nút huỷ của chính tác vụ đó). `theo_doi(khoá, giá trị)`: xem `_JobTheoDoi`."""
     own = job is None
     if own:
         work = THU_MUC_BIEN_TAP / "tmp" / tao_ma_moi()
         work.mkdir(parents=True, exist_ok=True)
-        job = {"dir": work, "cancel": bool(run and run["cancel"]), "stage": None, "percent": 0.0}
+        job = _JobTheoDoi({"dir": work, "cancel": bool(run and run["cancel"]), "stage": None, "percent": 0.0}, ghi=theo_doi)
         if run is not None:
             run["pre_job"] = job
     t0 = time.time()
@@ -512,14 +530,14 @@ def _audio_path_of(item: dict) -> str:
     return lib.source_path(item["id"], "audio")[0] if item.get("audio_rel") else path
 
 
-def _transcribe_meta(item: dict, lang: str | None, run: dict | None, job: dict | None = None) -> tuple:
+def _transcribe_meta(item: dict, lang: str | None, run: dict | None, job: dict | None = None, theo_doi=None) -> tuple:
     """Lấy lời gốc bằng Meta AI nghe video (đã có bản Meta lưu từ lần trước thì dùng lại; lưu ngay khi xong). Trả (mã ngôn ngữ,
     các dòng, nguồn). Quy trình theo lịch: đăng ký tác vụ tạm vào run["pre_job"] để nút Huỷ dừng được bước này."""
     own = job is None
     if own:
         work = THU_MUC_BIEN_TAP / "tmp" / tao_ma_moi()
         work.mkdir(parents=True, exist_ok=True)
-        job = {"dir": work, "cancel": bool(run and run["cancel"]), "stage": None, "percent": 0.0}
+        job = _JobTheoDoi({"dir": work, "cancel": bool(run and run["cancel"]), "stage": None, "percent": 0.0}, ghi=theo_doi)
         if run is not None:
             run["pre_job"] = job
     try:
@@ -532,12 +550,12 @@ def _transcribe_meta(item: dict, lang: str | None, run: dict | None, job: dict |
     return res.get("lang") or lang, res["cues"], res.get("by") or "meta"
 
 
-def _read_hard_subs(item: dict, hard: dict, run: dict | None, job: dict | None = None) -> tuple:
+def _read_hard_subs(item: dict, hard: dict, run: dict | None, job: dict | None = None, theo_doi=None) -> tuple:
     """Lấy lời gốc từ chữ in trên hình bằng DeepSeek (`doc_chu.run_ocr`, lưu lại khi xong). Trả (mã ngôn ngữ, các dòng).
     Quy trình theo lịch: đăng ký tác vụ tạm vào run["pre_job"] để nút Huỷ dừng được bước này."""
     own = job is None
     if own:
-        job = {"cancel": bool(run and run["cancel"]), "stage": None, "percent": 0.0}
+        job = _JobTheoDoi({"cancel": bool(run and run["cancel"]), "stage": None, "percent": 0.0}, ghi=theo_doi)
         if run is not None:
             run["pre_job"] = job
     try:
@@ -578,45 +596,98 @@ def _ocr_covers_too_little(cues: list, item: dict) -> bool:
 
 
 def gather_cues(item: dict, lang_hint: str | None, run: dict | None = None, job: dict | None = None,
-                force_asr: bool = False, hard: dict | None = None) -> tuple:
+                force_asr: bool = False, hard: dict | None = None, ghi: dict | None = None) -> tuple:
     """Lời gốc của một mục Kho: (các dòng, mã ngôn ngữ, nguồn) hoặc (None, None, None) nếu không có cách nào.
     Thứ tự: bản đã lưu từ lần trước ("saved") → phụ đề YouTube ("subtitles") → chữ in trên hình ("ocr", chỉ khi video có phụ
     đề cứng, `hard` = {"pos", "lang"}, qua DeepSeek) → nhận dạng giọng nói tại máy ("asr", chỉ khi bật WHISPER_ENABLED=1) →
     Meta AI nghe video ("meta", lưu lại). Mặc định whisper tắt nên là AI. Đọc chữ trên hình lỗi thì rơi xuống hai nguồn nghe
     sau; không nguồn nào có lời thì nêu lỗi đọc chữ chứ không nói chung chung.
-    force_asr: người dùng muốn luôn nghe lại từ âm thanh, bỏ qua hai nguồn đầu (và không đọc chữ trên hình)."""
+    force_asr: người dùng muốn luôn nghe lại từ âm thanh, bỏ qua hai nguồn đầu (và không đọc chữ trên hình).
+    `ghi` (dict có `steps`, cùng dạng `job` của `long_tieng._ghi_buoc`): ghi MỖI NGUỒN đã thử thành một bước con `src:<nguồn>` (xong / bỏ qua kèm lý do / lỗi,
+    kèm thời gian) và chữ tiến độ bên trong nguồn thành giai đoạn nhỏ, để trang Kết quả video thấy lời gốc lấy bằng cách nào và mất bao lâu."""
+    def mo(khoa: str, ten: str):
+        """Bắt đầu ghi một nguồn; trả hàm `theo_doi(khoá, giá trị)` cho `_JobTheoDoi` (None khi không ghi)."""
+        if ghi is None:
+            return None
+        long_tieng._ghi_buoc(ghi, khoa, ten, status="running")
+
+        def theo_doi(k: str, v) -> None:
+            if k == "stage" and v:
+                long_tieng._ghi_buoc(ghi, khoa, detail=str(v))
+            elif k == "percent" and isinstance(v, (int, float)) and not isinstance(v, bool):
+                long_tieng._ghi_buoc(ghi, khoa, percent=max(0, min(100, round(v))))
+        return theo_doi
+
+    def dong(khoa: str, trang_thai: str, chi_tiet: str = "") -> None:
+        if ghi is not None:
+            long_tieng._ghi_buoc(ghi, khoa, status=trang_thai, detail=chi_tiet[:200])
+
+    def _theo(theo_doi) -> dict:
+        """Chỉ truyền `theo_doi` khi có ghi nhận: các hàm nguồn (và hàm thay thế trong test) không có ghi nhận thì được gọi đúng như trước."""
+        return {"theo_doi": theo_doi} if theo_doi is not None else {}
+
     if force_asr:
         hard = None
+    ly_do_bo_qua = None
+    if not force_asr:
+        mo("src:saved", "Lời gốc đã lưu từ lần chạy trước")
     saved = None if force_asr else lib.get_cues(item["id"])      # lời gốc đã nhận dạng ở lần chạy trước: khỏi nhận dạng lại
     if saved and hard and lib.cues_by(item["id"]) not in ("ocr", f"ocr:{hard['pos']}"):
         saved = None                                             # lời nghe từ âm thanh: video có phụ đề cứng thì đọc chữ trên hình
+        ly_do_bo_qua = "Bản đã lưu là lời nghe từ âm thanh, video có phụ đề in trên hình nên đọc lại từ chữ trên hình"
     if saved:
         lang, cues = saved
+        dong("src:saved", "done", f"Dùng bản đã lưu ({len(cues)} dòng, ngôn ngữ {lang or 'không rõ'})")
         return cues, lang, "saved"
+    if not force_asr:
+        dong("src:saved", "skip", ly_do_bo_qua or "Chưa có bản đã lưu")
     platform, url = item.get("platform") or "", item.get("url") or ""
     if platform == "YouTube" and url and not force_asr:          # phụ đề có sẵn chính xác hơn và nhanh hơn nhận dạng giọng nói
+        mo("src:subtitles", "Phụ đề có sẵn của YouTube")
         try:
             src = (lay_phu_de_youtube(url) or {}).get("source") or {}
             if src.get("cues"):
+                dong("src:subtitles", "done", f"{len(src['cues'])} dòng, ngôn ngữ {src.get('lang') or 'không rõ'}")
                 return src["cues"], src.get("lang"), "subtitles"
-        except Exception:
-            pass
+            dong("src:subtitles", "skip", "Video không có phụ đề")
+        except Exception as e:
+            dong("src:subtitles", "skip", f"Không lấy được phụ đề: {_error_text(e)[:120]}")
     ocr_error = None
+    if hard and not chat_web.enabled():
+        mo("src:ocr", "Đọc chữ in trên hình (DeepSeek)")
+        dong("src:ocr", "skip", "DeepSeek (web chat) chưa bật nên không đọc được chữ trên hình")
     if hard and chat_web.enabled():
+        theo_doi = mo("src:ocr", "Đọc chữ in trên hình (DeepSeek)")
         try:
-            lang, cues = _read_hard_subs(item, hard, run, job)
+            lang, cues = _read_hard_subs(item, hard, run, job, **_theo(theo_doi))
             can_listen = _stt_ready() or bool(meta_web.status()["logged_in_at"])
             if not (can_listen and _ocr_covers_too_little(cues, item)):   # phủ quá ít: nhiều khả năng sai vị trí hoặc không có phụ đề cứng
+                dong("src:ocr", "done", f"{len(cues)} dòng, ngôn ngữ {lang or 'không rõ'}")
                 return cues, lang, "ocr"
+            dong("src:ocr", "skip", "Chữ đọc được phủ quá ít thời lượng (có thể sai vị trí hoặc không có phụ đề cứng), chuyển sang nghe giọng")
         except Exception as e:
             if (run and run["cancel"]) or (job and job.get("cancel")):
+                dong("src:ocr", "error", "Đã huỷ")
                 raise                                            # người dùng huỷ: không rơi sang nguồn khác
             ocr_error = _error_text(e)
+            dong("src:ocr", "error", ocr_error[:160])
     if _stt_ready():
-        lang, cues = _transcribe_item(item["id"], _audio_path_of(item), lang_hint, run, job)
+        theo_doi = mo("src:asr", "Nhận dạng giọng nói tại máy")
+        try:
+            lang, cues = _transcribe_item(item["id"], _audio_path_of(item), lang_hint, run, job, **_theo(theo_doi))
+        except BaseException as e:
+            dong("src:asr", "error", _error_text(e)[:160])
+            raise
+        dong("src:asr", "done", f"{len(cues)} dòng, ngôn ngữ {lang or 'không rõ'}")
         return cues, lang, "asr"
     if meta_web.status()["logged_in_at"]:                         # không có whisper: Meta AI nghe video thay
-        lang, cues, by = _transcribe_meta(item, lang_hint, run, job)
+        theo_doi = mo("src:meta", "Meta AI nghe video")
+        try:
+            lang, cues, by = _transcribe_meta(item, lang_hint, run, job, **_theo(theo_doi))
+        except BaseException as e:
+            dong("src:meta", "error", _error_text(e)[:160])
+            raise
+        dong("src:meta", "done", f"{len(cues)} dòng, ngôn ngữ {lang or 'không rõ'}")
         return cues, lang, by
     if ocr_error:
         raise RuntimeError(f"Không đọc được chữ in trên hình ({ocr_error[:200]}) và không có cách nghe giọng thay thế.")
@@ -703,10 +774,11 @@ def signature_options(item: dict, opts: WorkflowOptions) -> dict:
 
 
 def _build_request(item: dict, opts: WorkflowOptions, run: dict | None = None, cues: list | None = None,
-                   cues_lang: str | None = None, cues_by: str | None = None) -> tuple:
+                   cues_lang: str | None = None, cues_by: str | None = None, buoc_truoc: dict | None = None) -> tuple:
     """Dựng yêu cầu tác vụ lồng tiếng cho một mục Kho. Là NƠI DUY NHẤT quyết định ngôn ngữ nguồn, bỏ tiếng gốc, danh sách
     ngôn ngữ đích, tên/mô tả tiếng Việt; quy trình theo lịch và nút chạy tay ở tab Quy trình cùng dùng hàm này.
-    `cues` (kèm cues_lang, cues_by = nguồn của chúng) là lời gốc người gọi đã có (ví dụ đã duyệt); không có thì tự lấy."""
+    `cues` (kèm cues_lang, cues_by = nguồn của chúng) là lời gốc người gọi đã có (ví dụ đã duyệt); không có thì tự lấy.
+    `buoc_truoc` (dict có `steps`): nơi ghi các bước con của việc lấy lời gốc (xem `gather_cues`), vì việc đó chạy TRƯỚC khi tác vụ lồng tiếng được tạo."""
     opts = effective_options(item, opts)                         # param riêng của video đè lên form
     audio_path = _audio_path_of(item)
     split = bool(item.get("audio_rel"))
@@ -721,7 +793,7 @@ def _build_request(item: dict, opts: WorkflowOptions, run: dict | None = None, c
     if cues:
         src_lang, by = cues_lang, cues_by
     else:
-        cues, src_lang, by = gather_cues(item, pref, run, hard=hard)
+        cues, src_lang, by = gather_cues(item, pref, run, hard=hard, **({"ghi": buoc_truoc} if buoc_truoc is not None else {}))
     asr_lang = src_lang if by in ("saved", "asr") else None      # ngôn ngữ nghe được từ chính âm thanh
     det = None
     if opts.src_lang:                                            # người dùng đã chỉ rõ ngôn ngữ nói của video gốc
@@ -1165,29 +1237,41 @@ def _buoc_theo_cong_doan(steps) -> dict:
             continue
         elif k.startswith("scan-") or k in ("track", "edit"):
             dich = "edit"
-        elif k in ("transcript", "render", "qc"):
-            dich = k
+        elif k.startswith("src:") or k in ("transcript", "render", "qc"):   # `src:<nguồn>` = một nguồn lấy lời gốc (xem `gather_cues`)
+            dich = "transcript" if k.startswith("src:") else k
         else:
             continue
         out.setdefault(dich, []).append(b)
     return out
 
 
+def _gop_buoc_truoc(truoc, buoc_tac_vu) -> list:
+    """Bước con của một video gồm các bước làm TRƯỚC khi có tác vụ lồng tiếng (các nguồn lấy lời gốc) rồi tới bước của tác vụ. Khi đã có các nguồn thì bỏ dòng
+    "Dùng lời gốc có sẵn" mà tác vụ tự ghi (nó chỉ nhắc lại kết quả của các nguồn đó, không phải việc làm thêm)."""
+    truoc = [b for b in (truoc or []) if isinstance(b, dict)]
+    cua_tac_vu = [b for b in (buoc_tac_vu or []) if isinstance(b, dict)]
+    if not truoc:
+        return cua_tac_vu
+    return truoc + [b for b in cua_tac_vu if not (b.get("key") == "transcript" and str(b.get("detail") or "").startswith("Dùng lời gốc có sẵn"))]
+
+
 def tien_do_truc_tiep(item: dict) -> dict | None:
     """Tiến độ ĐANG chạy của một video gốc (dấu `flow` là running), cho trang Kết quả video: {stage: chữ tiến độ, percent, steps: {mã công đoạn: [bước con thô]}}.
-    Có tác vụ lồng tiếng thì đọc thẳng từ nó (kể cả giai đoạn nhỏ của từng bước); chưa có (đang nhận dạng giọng và dịch tên trước khi tạo tác vụ) hoặc chế
-    độ giữ video gốc thì đọc từ mục của lần chạy quy trình. Video không chạy thì None. Chỉ đọc, bản sao nên không đụng vào dữ liệu đang ghi."""
+    Có tác vụ lồng tiếng thì đọc thẳng từ nó (kể cả giai đoạn nhỏ của từng bước), đứng sau các bước lấy lời gốc đã làm trước đó (`steps_truoc` của mục trong
+    lần chạy quy trình); chưa có (đang lấy lời gốc và dịch tên trước khi tạo tác vụ) hoặc chế độ giữ video gốc thì đọc từ mục của lần chạy quy trình.
+    Video không chạy thì None. Chỉ đọc, bản sao nên không đụng vào dữ liệu đang ghi."""
     flow = item.get("flow") or {}
     if flow.get("status") != "running":
         return None
+    with _lock:
+        cac = [m for r in _runs.values() for m in (r.get("items") or []) if m.get("id") == item.get("id") and m.get("status") in ("preparing", "running")]
+    muc = cac[0] if cac else {}
     job = _cac_tac_vu.get(flow.get("job_id") or "")
     if job is not None:
-        nguon = job
+        nguon, steps = job, _gop_buoc_truoc(muc.get("steps_truoc"), job.get("steps"))
     else:
-        with _lock:
-            cac = [m for r in _runs.values() for m in (r.get("items") or []) if m.get("id") == item.get("id") and m.get("status") in ("preparing", "running")]
-        nguon = cac[0] if cac else {}
-    buoc = [dict(b, phases=[dict(p) for p in list(b.get("phases") or [])]) for b in list(nguon.get("steps") or []) if isinstance(b, dict)]
+        nguon, steps = muc, list(muc.get("steps") or [])
+    buoc = [dict(b, phases=[dict(p) for p in list(b.get("phases") or [])]) for b in steps if isinstance(b, dict)]
     return {"stage": nguon.get("stage"), "percent": nguon.get("percent"), "steps": _buoc_theo_cong_doan(buoc)}
 
 
@@ -1195,10 +1279,10 @@ def tien_do_truc_tiep(item: dict) -> dict | None:
 _AFTER_TRANSLATE = ("render", "edit", "qc")
 
 
-def _mark_job_result(item_id: str, opts: WorkflowOptions, job: dict) -> None:
-    """Ghi các công đoạn mà tác vụ lồng tiếng đã làm xong hay làm hỏng."""
+def _mark_job_result(item_id: str, opts: WorkflowOptions, job: dict, truoc: list | None = None) -> None:
+    """Ghi các công đoạn mà tác vụ lồng tiếng đã làm xong hay làm hỏng. `truoc` = các bước con đã ghi trước khi có tác vụ (lấy lời gốc)."""
     jid = job.get("id")
-    buoc = _buoc_theo_cong_doan(job.get("steps"))                # chi tiết từng bước con, lưu cùng bản ghi công đoạn (bền hơn tác vụ: tác vụ hết hạn sau 7 ngày)
+    buoc = _buoc_theo_cong_doan(_gop_buoc_truoc(truoc, job.get("steps")))   # chi tiết từng bước con, lưu cùng bản ghi công đoạn (bền hơn tác vụ: tác vụ hết hạn sau 7 ngày)
     gio = _thoi_gian_theo_cong_doan(buoc)                        # thời gian từng công đoạn (trang Kết quả video cho biết công đoạn nào tốn thời gian)
     if job["status"] == "done":
         # Thời gian thật của tác vụ (dịch + đọc + dựng) để lần sau ước tính đúng
@@ -1235,11 +1319,18 @@ def _process_item(item: dict, opts: WorkflowOptions, name: str, st: dict, run: d
     # Đánh dấu ngay để chạy tay hay quy trình khác không lấy lại video này trong lúc chuẩn bị (nhận dạng, dịch có thể mất vài phút)
     lib.set_flow(item["id"], "running", langs=opts.langs, by=name, attempts=st["attempt"])
     st.update(status="preparing", stage="Đang nhận dạng giọng nói và dịch tên...")
+    # Việc lấy lời gốc chạy TRƯỚC khi có tác vụ lồng tiếng nên các bước con của nó ghi vào `pre` (cùng danh sách với st["steps"]: trang Kết quả video thấy ngay
+    # trong lúc chạy) rồi mới gộp với bước của tác vụ; công đoạn `transcript` ghi "running" để biết nó mất bao lâu.
+    pre = {"steps": []}
+    st["steps"] = st["steps_truoc"] = pre["steps"]                # `steps_truoc` không ra API (`CAC_KHOA_MUC_QUY_TRINH_3` không có), chỉ để đọc tiến độ trực tiếp
+    _mark(item["id"], opts, "running", ("transcript",))
     try:
-        req, _ = _build_request(fresh, opts, run)
-        _mark(item["id"], opts, "success", ("transcript", "gender"))
+        req, _ = _build_request(fresh, opts, run, buoc_truoc=pre)
+        buoc_tt = _buoc_theo_cong_doan(pre["steps"])
+        _mark(item["id"], opts, "success", ("transcript", "gender"), steps_by=buoc_tt, timing_by=_thoi_gian_theo_cong_doan(buoc_tt))
         if run["cancel"]:
             lib.set_flow(item["id"], None)
+            quy_trinh_chuan.record(item["id"], {"transcript": None})   # bỏ dấu "đang chạy" đã ghi ở trên (lời gốc đã lấy vẫn lưu cạnh video)
             st["status"] = "cancelled"
             return
         st["stage"] = "Đang bắt đầu lồng tiếng..."
@@ -1247,11 +1338,13 @@ def _process_item(item: dict, opts: WorkflowOptions, name: str, st: dict, run: d
     except Exception as e:
         if run["cancel"]:                                        # huỷ giữa lúc nhận dạng: không tính là lỗi của video
             lib.set_flow(item["id"], None)
+            quy_trinh_chuan.record(item["id"], {"transcript": None})
             st["status"] = "cancelled"
             return
         msg = _error_text(e)[:300] or "Không chạy được"
         lib.set_flow(item["id"], "error", langs=opts.langs, error=msg, by=name)   # có dấu lỗi để không bị chạy lại mãi
-        _mark(item["id"], opts, "failed", ("transcript",), error=msg)
+        buoc_tt = _buoc_theo_cong_doan(pre["steps"])
+        _mark(item["id"], opts, "failed", ("transcript",), error=msg, steps_by=buoc_tt, timing_by=_thoi_gian_theo_cong_doan(buoc_tt))
         st.update(status="error", error=msg)
         return
     st.update(status="running", job_id=jid)
@@ -1262,7 +1355,8 @@ def _process_item(item: dict, opts: WorkflowOptions, name: str, st: dict, run: d
             st.update(status="error", error="Tác vụ đã bị xoá")
             return
         st["percent"], st["stage"] = job.get("percent"), job.get("stage")
-        st["steps"] = [dict(b) for b in list(job.get("steps") or [])]       # từng bước của tác vụ (kể cả các bước chạy song song) để trang Quy trình hiện chi tiết
+        # từng bước của tác vụ (kể cả các bước chạy song song) để trang Quy trình hiện chi tiết; đứng sau các bước lấy lời gốc đã làm trước khi có tác vụ
+        st["steps"] = [dict(b) for b in _gop_buoc_truoc(pre["steps"], job.get("steps"))]
         if job["status"] in ("done", "error", "paused"):
             break
         if run["cancel"] and not stopped:                        # huỷ: dừng cả tác vụ đang chạy
@@ -1272,8 +1366,8 @@ def _process_item(item: dict, opts: WorkflowOptions, name: str, st: dict, run: d
             if proc and proc.poll() is None:
                 proc.terminate()
         time.sleep(2)
-    st["steps"] = [dict(b) for b in list(job.get("steps") or [])]
-    _mark_job_result(item["id"], opts, job)
+    st["steps"] = [dict(b) for b in _gop_buoc_truoc(pre["steps"], job.get("steps"))]
+    _mark_job_result(item["id"], opts, job, truoc=pre["steps"])
     if job["status"] == "done":
         st["status"] = "done"
         res = job.get("result") or {}

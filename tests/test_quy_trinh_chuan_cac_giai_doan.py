@@ -412,6 +412,107 @@ class TienDoTrucTiepTest(LibraryCase):
         self.assertNotIn("tien_do", {b["key"]: b for b in san_sang.danh_gia_nguon(self.item())["buoc"]}["transcript"])
 
 
+class LayLoiGocTest(LibraryCase):
+    """Công đoạn "Lời gốc": mỗi nguồn đã thử là một bước con (cấp 2), chữ tiến độ bên trong nguồn là giai đoạn nhỏ (cấp 3), có thời gian thật."""
+
+    def _gather(self, ghi, **kw):
+        return quy_trinh.gather_cues(self.item(), None, ghi=ghi, **kw)
+
+    def _buoc(self, ghi) -> dict:
+        return {b["key"]: b for b in ghi["steps"]}
+
+    def test_saved_then_youtube_subtitles_are_recorded_with_skip_reasons(self):
+        item = {**self.item(), "platform": "YouTube", "url": "https://www.youtube.com/watch?v=abc"}
+        ghi = {"steps": []}
+        with mock.patch.object(quy_trinh, "lay_phu_de_youtube", return_value={"source": {"cues": [[0, 1, "a"], [1, 1, "b"]], "lang": "en"}}):
+            cues, lang, by = quy_trinh.gather_cues(item, None, ghi=ghi)
+        self.assertEqual((by, lang, len(cues)), ("subtitles", "en", 2))
+        b = self._buoc(ghi)
+        self.assertEqual([(k, v["status"]) for k, v in b.items()], [("src:saved", "skip"), ("src:subtitles", "done")])
+        self.assertEqual(b["src:saved"]["detail"], "Chưa có bản đã lưu")
+        self.assertIn("2 dòng", b["src:subtitles"]["detail"])
+        self.assertIsNotNone(b["src:subtitles"]["seconds"])                                   # có thời gian thật
+
+    def test_saved_cues_are_used_and_recorded(self):
+        lib.save_cues("a1", "zh", [[0.0, 1.0, "你好"]])
+        ghi = {"steps": []}
+        cues, lang, by = self._gather(ghi)
+        self.assertEqual((by, lang), ("saved", "zh"))
+        self.assertEqual([(k, v["status"]) for k, v in self._buoc(ghi).items()], [("src:saved", "done")])
+
+    def test_ocr_progress_text_becomes_phases_of_the_ocr_step(self):
+        def doc_chu(item, hard, run, job, theo_doi):
+            theo_doi("stage", "Đang dò vị trí phụ đề trên hình...")
+            theo_doi("percent", 10.0)
+            theo_doi("stage", "Đang đọc chữ trên hình bằng DeepSeek (lần 1/3)...")
+            theo_doi("stage", "Đang đọc chữ trên hình bằng DeepSeek (lần 2/3)...")       # cùng việc, chỉ khác số đếm: một giai đoạn
+            theo_doi("percent", 60.0)
+            return "zh", [[0.0, 1.0, "你好"]]
+        ghi = {"steps": []}
+        with mock.patch.object(quy_trinh.chat_web, "enabled", return_value=True), mock.patch.object(quy_trinh, "_read_hard_subs", side_effect=doc_chu), \
+                mock.patch.object(quy_trinh, "_stt_ready", return_value=True):
+            cues, lang, by = self._gather(ghi, hard={"pos": "auto", "lang": "zh"})
+        self.assertEqual(by, "ocr")
+        ocr = self._buoc(ghi)["src:ocr"]
+        self.assertEqual((ocr["status"], ocr["percent"]), ("done", 100))                    # xong thì phần trăm về 100
+        self.assertEqual([p["text"] for p in ocr["phases"]], ["Đang dò vị trí phụ đề trên hình...", "Đang đọc chữ trên hình bằng DeepSeek (lần 2/3)..."])
+        self.assertTrue(all(p["status"] == "done" for p in ocr["phases"]))
+        b = quy_trinh._buoc_theo_cong_doan(ghi["steps"])
+        self.assertEqual(list(b), ["transcript"])                                              # mọi nguồn thuộc công đoạn "Lời gốc"
+        self.assertEqual([x["key"] for x in b["transcript"]], ["src:saved", "src:ocr"])
+
+    def test_ocr_failure_falls_through_to_listening_and_every_attempt_is_recorded(self):
+        ghi = {"steps": []}
+        with mock.patch.object(quy_trinh.chat_web, "enabled", return_value=True), mock.patch.object(quy_trinh, "_read_hard_subs", side_effect=RuntimeError("DeepSeek bận")), \
+                mock.patch.object(quy_trinh, "_stt_ready", return_value=True), mock.patch.object(quy_trinh, "_audio_path_of", return_value="x"), \
+                mock.patch.object(quy_trinh, "_transcribe_item", return_value=("zh", [[0.0, 1.0, "你好"]])):
+            cues, lang, by = self._gather(ghi, hard={"pos": "auto", "lang": "zh"})
+        self.assertEqual(by, "asr")
+        b = self._buoc(ghi)
+        self.assertEqual([(k, v["status"]) for k, v in b.items()], [("src:saved", "skip"), ("src:ocr", "error"), ("src:asr", "done")])
+        self.assertIn("DeepSeek bận", b["src:ocr"]["detail"])
+
+    def test_listening_error_is_recorded_and_still_raised(self):
+        ghi = {"steps": []}
+        with mock.patch.object(quy_trinh, "_stt_ready", return_value=True), mock.patch.object(quy_trinh, "_audio_path_of", return_value="x"), \
+                mock.patch.object(quy_trinh, "_transcribe_item", side_effect=RuntimeError("không có lời nói")):
+            with self.assertRaises(RuntimeError):
+                self._gather(ghi)
+        self.assertEqual(self._buoc(ghi)["src:asr"]["status"], "error")
+
+    def test_gather_without_a_recorder_behaves_as_before(self):
+        with mock.patch.object(quy_trinh, "_stt_ready", return_value=False), mock.patch.object(quy_trinh.meta_web, "status", return_value={"logged_in_at": None}):
+            self.assertEqual(quy_trinh.gather_cues(self.item(), None), (None, None, None))
+
+    def test_temporary_job_forwards_only_stage_and_percent(self):
+        got = []
+        job = quy_trinh._JobTheoDoi({"cancel": False, "stage": None}, ghi=lambda k, v: got.append((k, v)))
+        job["stage"] = "a"
+        job["percent"] = 5.0
+        job["cancel"] = True
+        job.update(stage="b")                                                                  # update không qua __setitem__: chỉ dict thường, không báo
+        self.assertEqual(got, [("stage", "a"), ("percent", 5.0)])
+        self.assertTrue(job["cancel"])
+
+    def test_merging_drops_the_tasks_own_reuse_line_only_when_sources_were_recorded(self):
+        truoc = [{"key": "src:saved", "name": "Lời gốc đã lưu", "status": "done"}]
+        job = [{"key": "transcript", "name": "Lời gốc", "status": "done", "detail": "Dùng lời gốc có sẵn (10 dòng)"}, {"key": "render", "name": "Dựng", "status": "done"}]
+        self.assertEqual([b["key"] for b in quy_trinh._gop_buoc_truoc(truoc, job)], ["src:saved", "render"])
+        self.assertEqual([b["key"] for b in quy_trinh._gop_buoc_truoc(None, job)], ["transcript", "render"])      # không có nguồn nào: giữ dòng của tác vụ
+
+    def test_live_progress_puts_sources_before_the_tasks_own_steps(self):
+        lib.set_flow("a1", "running", job_id="J2", langs=["vi"], by="Quy trình thử")
+        pre = [{"key": "src:ocr", "name": "Đọc chữ in trên hình", "status": "done", "started": 100.0, "seconds": 50.0, "phases": []}]
+        run = {"items": [{"id": "a1", "status": "running", "steps": pre, "steps_truoc": pre}]}
+        job = {"id": "J2", "status": "running", "stage": "x", "percent": 10,
+               "steps": [{"key": "transcript", "name": "Lời gốc", "status": "done", "detail": "Dùng lời gốc có sẵn (3 dòng)"},
+                         {"key": "lang:vi", "name": "Dịch và đọc: Tiếng Việt", "status": "pending"}]}
+        with mock.patch.dict(quy_trinh._runs, {"wf1": run}, clear=False), mock.patch.dict(quy_trinh._cac_tac_vu, {"J2": job}):
+            live = quy_trinh.tien_do_truc_tiep(self.item())
+        self.assertEqual([b["key"] for b in live["steps"]["transcript"]], ["src:ocr"])
+        self.assertIn("voice", live["steps"])
+
+
 class InvalidateTest(LibraryCase):
     def test_drops_stage_and_descendants_and_their_saved_results(self):
         o = _opts()
