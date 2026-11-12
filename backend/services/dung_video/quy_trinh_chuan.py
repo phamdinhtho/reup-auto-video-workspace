@@ -254,14 +254,57 @@ def hop_khoang(khoang) -> float:
     return tong
 
 
+def _gop_khoang(khoang) -> list:
+    """Các khoảng (bắt đầu, kết thúc) gộp lại thành danh sách không chồng nhau, xếp theo thời gian."""
+    out: list = []
+    for a, b in sorted(k for k in khoang if k[1] > k[0]):
+        if out and a <= out[-1][1]:
+            if b > out[-1][1]:
+                out[-1] = (out[-1][0], b)
+        else:
+            out.append((a, b))
+    return out
+
+
+def _do_giao(xs: list, ys: list) -> float:
+    """Tổng độ dài phần giao của hai danh sách khoảng đã `_gop_khoang`."""
+    tong, i, j = 0.0, 0, 0
+    while i < len(xs) and j < len(ys):
+        lo, hi = max(xs[i][0], ys[j][0]), min(xs[i][1], ys[j][1])
+        if hi > lo:
+            tong += hi - lo
+        if xs[i][1] < ys[j][1]:
+            i += 1
+        else:
+            j += 1
+    return tong
+
+
+def giay_lam_va_chong(khoang_theo_cd: dict) -> dict:
+    """{mã công đoạn: (giây làm việc, giây chạy chồng)} từ các khoảng (bắt đầu, kết thúc) của BƯỚC CON thô (epoch) theo công đoạn.
+    Giây làm việc = tổng các khoảng của chính công đoạn, chỗ chồng nhau tính một lần; KHÔNG tính lúc công đoạn chỉ nằm chờ trong khi bước khác chạy
+    (khác `seconds` của bản ghi là từ lúc bước con đầu bắt đầu tới lúc bước con cuối xong: dò chữ chạy sớm lúc dịch thì cả quãng đọc giọng và dựng
+    nằm giữa hai bước con của công đoạn chỉnh sửa). Giây chạy chồng = phần làm việc đó trùng với việc của công đoạn KHÁC (chạy song song nên không
+    kéo dài thời gian thật). Công đoạn không có khoảng nào thì bỏ."""
+    gop = {k: _gop_khoang(v) for k, v in (khoang_theo_cd or {}).items()}
+    out: dict = {}
+    for k, xs in gop.items():
+        if not xs:
+            continue
+        khac = _gop_khoang([r for j, ys in gop.items() if j != k for r in ys])
+        out[k] = (round(sum(b - a for a, b in xs), 1), round(_do_giao(xs, khac), 1))
+    return out
+
+
 def _la_so(v) -> bool:
     return isinstance(v, (int, float)) and not isinstance(v, bool)
 
 
 def make_record(status: str, sig: str | None = None, error: str | None = None, job_id: str | None = None, steps=None,
-                seconds: float | None = None, started: str | None = None) -> dict:
+                seconds: float | None = None, started: str | None = None, work: tuple | None = None) -> dict:
     """`seconds` = công đoạn chạy mất bao lâu, `started` = giờ bắt đầu (giờ địa phương như `at`); chỉ là số liệu hiển thị, không vào chữ ký.
-    Không truyền thì `record` tự suy từ bản ghi `running` đứng trước (nếu có)."""
+    Không truyền thì `record` tự suy từ bản ghi `running` đứng trước (nếu có). `work` = (giây làm việc, giây chạy chồng) từ `giay_lam_va_chong`: lưu thành
+    `work`/`overlap` để trang Kết quả hiện thời gian thật của công đoạn; `seconds`/`started` vẫn là khoảng thời gian để cộng ra tổng thời gian."""
     rec = {"status": status, "sig": sig, "at": now_iso(), "error": (error or "")[:300] or None, "job_id": job_id}
     buoc = gon_buoc(steps)
     if buoc:                                                   # chi tiết từng bước con, lưu cùng bản ghi nên còn sau khi tác vụ lồng tiếng hết hạn (7 ngày)
@@ -270,6 +313,10 @@ def make_record(status: str, sig: str | None = None, error: str | None = None, j
         rec["seconds"] = round(float(seconds), 1)
         if started:
             rec["started"] = started
+    if isinstance(work, (tuple, list)) and len(work) == 2 and _la_so(work[0]) and work[0] >= 0:
+        rec["work"] = round(float(work[0]), 1)
+        if _la_so(work[1]) and work[1] > 0:
+            rec["overlap"] = round(float(work[1]), 1)
     return rec
 
 
@@ -336,13 +383,23 @@ def describe(item: dict, options: dict | None = None) -> list:
             st = PENDING
         state[s.key] = st
         buoc_con = gon_buoc(rec.get("steps"))
+        cs = [b["seconds"] for b in buoc_con if "seconds" in b]
+        tong_con = round(sum(cs), 1) if cs else None
         giay = rec.get("seconds") if _la_so(rec.get("seconds")) else None
         if giay is None:                                   # bản ghi cũ chưa có thời gian của cả công đoạn: cộng thời gian các bước con (nếu có)
-            cs = [b["seconds"] for b in buoc_con if "seconds" in b]
-            giay = round(sum(cs), 1) if cs else None
+            giay = tong_con
+        # Thời gian LÀM VIỆC thật (không tính lúc chờ trong khi bước khác chạy). Bản ghi mới lưu sẵn `work`; bản ghi cũ chưa có thì lấy tổng các bước con
+        # nhưng không vượt khoảng thời gian của cả công đoạn (các ngôn ngữ chạy song song cộng lại có thể vượt).
+        if _la_so(rec.get("work")):
+            lam = rec["work"]
+        elif giay is not None and tong_con is not None:
+            lam = min(tong_con, giay)
+        else:
+            lam = giay
         out.append({"key": s.key, "label": rec.get("label") if manual and rec.get("label") else s.label, "state": st, "needs": list(s.needs),
                     "at": rec.get("at"), "error": rec.get("error"), "job_id": rec.get("job_id"), "manual": manual,
                     "steps": buoc_con, "seconds": giay, "started": rec.get("started") if rec.get("seconds") is not None else None,
+                    "work": lam, "overlap": rec.get("overlap") if _la_so(rec.get("overlap")) else None,
                     "stale_why": ly_do_cu, "stale_by": buoc_truoc})
     return out
 

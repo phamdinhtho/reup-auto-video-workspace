@@ -301,6 +301,52 @@ class ThoiGianBuocTest(LibraryCase):
         self.assertEqual((st["voice"]["seconds"], st["render"]["seconds"]), (60.0, 20.0))
         self.assertEqual(st["voice"]["started"], gio["voice"][0])
 
+    def test_work_seconds_leave_out_the_waiting_and_overlap_is_counted_against_other_stages(self):
+        # Hình dạng của lần chạy thật: dò chữ ở góc (thuộc công đoạn chỉnh sửa) chạy sớm lúc đọc giọng, ffmpeg chỉnh sửa chỉ chạy SAU khi dựng xong,
+        # nên khoảng thời gian của công đoạn chỉnh sửa trùm cả đọc giọng và dựng. Ở đây "translate" đóng vai công đoạn có hai đoạn cách xa nhau.
+        khoang = {"translate": [(0.0, 150.0), (500.0, 600.0)],
+                  "voice": [(100.0, 300.0)],
+                  "render": [(300.0, 500.0)]}
+        lam = quy_trinh_chuan.giay_lam_va_chong(khoang)
+        self.assertEqual(lam["translate"], (250.0, 50.0))          # 150 + 100 làm việc; 0..150 trùng 100..150 của voice
+        self.assertEqual(lam["voice"], (200.0, 50.0))
+        self.assertEqual(lam["render"], (200.0, 0.0))              # chỉ chạm nhau ở mốc 300 và 500, không chồng
+        self.assertEqual(quy_trinh_chuan.giay_lam_va_chong({"a": [], "b": [(5.0, 5.0)]}), {})       # không có khoảng nào thì bỏ
+        # Hai bước con của CÙNG một công đoạn chồng nhau (hai ngôn ngữ song song) chỉ tính một lần và không tự coi là chồng với chính nó
+        self.assertEqual(quy_trinh_chuan.giay_lam_va_chong({"voice": [(0.0, 60.0), (10.0, 40.0)]})["voice"], (60.0, 0.0))
+
+    def test_mark_stores_work_beside_the_span_and_the_total_still_uses_the_span(self):
+        from backend.services.tang import san_sang
+        raw = {"translate": [{"started": 1000.0, "seconds": 150.0}, {"started": 1500.0, "seconds": 100.0}],
+               "voice": [{"started": 1100.0, "seconds": 200.0}],
+               "render": [{"started": 1300.0, "seconds": 200.0}]}
+        gio, lam = quy_trinh._thoi_gian_theo_cong_doan(raw), quy_trinh._giay_lam_theo_cong_doan(raw)
+        self.assertEqual(gio["translate"][1], 600.0)               # khoảng thời gian: từ đầu bước con đầu tới cuối bước con cuối
+        self.assertEqual(lam["translate"], (250.0, 50.0))
+        quy_trinh._mark("a1", WorkflowOptions(langs=["vi"]), "success", ("translate", "voice", "render"), timing_by=gio, work_by=lam)
+        ds = self._ds(None)
+        self.assertEqual((ds["translate"]["seconds"], ds["translate"]["work"], ds["translate"]["overlap"]), (600.0, 250.0, 50.0))
+        self.assertEqual((ds["voice"]["work"], ds["voice"]["overlap"]), (200.0, 50.0))
+        self.assertEqual((ds["render"]["work"], ds["render"]["overlap"]), (200.0, None))      # không chồng thì không lưu `overlap`
+        # Tổng thời gian thật vẫn là hợp các KHOẢNG (1000 → 1600), không phải cộng `work` (650) và không bị rút xuống chỉ còn phần làm việc
+        self.assertEqual(san_sang._tong_giay([ds[k] for k in ("translate", "voice", "render")]), 600.0)
+
+    def test_old_record_work_is_the_sub_step_total_capped_by_the_span(self):
+        # Bản ghi đã lưu trước khi có `work` (như video đã chạy xong): thẻ chỉnh sửa có khoảng 94 phút nhưng bước con chỉ cộng lại 31 phút
+        quy_trinh_chuan.record("a1", {"voice": quy_trinh_chuan.make_record(
+            "success", "x", seconds=5668.8, started="2026-11-12T13:21:07",
+            steps=[{"name": "Dò chữ ở các góc", "seconds": 482.3}, {"name": "ffmpeg", "seconds": 1392.2}])})
+        d = self._ds(None)["voice"]
+        self.assertEqual((d["seconds"], d["work"], d["overlap"]), (5668.8, 1874.5, None))
+        # Các ngôn ngữ chạy song song cộng lại có thể vượt khoảng của công đoạn: lấy khoảng, không để thời gian làm việc dài hơn thời gian đã trôi qua
+        quy_trinh_chuan.record("a1", {"render": quy_trinh_chuan.make_record(
+            "success", "x", seconds=60.0, started="2026-11-12T13:21:07", steps=[{"name": "a", "seconds": 50.0}, {"name": "b", "seconds": 50.0}])})
+        self.assertEqual(self._ds(None)["render"]["work"], 60.0)
+        # Không có bước con nào thì `work` = khoảng thời gian như trước
+        quy_trinh_chuan.record("a1", {"qc": quy_trinh_chuan.make_record("success", "x", seconds=7.0, started="2026-11-12T13:21:07")})
+        self.assertEqual(self._ds(None)["qc"]["work"], 7.0)
+        self.assertIsNone(self._ds(None)["product"]["work"])
+
 
 class GiaiDoanNhoTest(unittest.TestCase):
     """Giai đoạn nhỏ (cấp 3) của bước con: `long_tieng._ghi_buoc` ghi, `quy_trinh_chuan.gon_buoc` rút gọn."""
@@ -410,6 +456,18 @@ class TienDoTrucTiepTest(LibraryCase):
         lib.set_flow("a1", "done", langs=["vi"], by="Quy trình thử")
         self.assertIsNone(quy_trinh.tien_do_truc_tiep(self.item()))
         self.assertNotIn("tien_do", {b["key"]: b for b in san_sang.danh_gia_nguon(self.item())["buoc"]}["transcript"])
+
+    def test_live_work_seconds_leave_out_the_waiting_and_report_overlap(self):
+        # "Bây giờ" = 1200. Dò góc xong lúc 1100 (chạy sớm), đọc giọng chạy từ 1050, ffmpeg chỉnh sửa mới bắt đầu lúc 1150: khoảng của công đoạn chỉnh sửa là
+        # 1000 → 1200 (200 giây) nhưng làm việc thật 100 + 50 = 150 giây; phần trùng với đọc giọng: 1050..1100 và 1150..1200.
+        buoc = self._chay([
+            {"key": "scan-corners", "name": "Dò chữ ở các góc", "status": "done", "started": 1000.0, "seconds": 100.0},
+            {"key": "lang:vi", "name": "Dịch và đọc: Tiếng Việt", "status": "running", "percent": 10, "started": 1050.0, "seconds": None, "detail": "",
+             "phases": [{"text": "đang đọc bằng giọng Trúc Ly", "status": "running", "seconds": 0.0, "t0": 1050.0, "t1": None, "started": 1050.0}]},
+            {"key": "edit", "name": "Chỉnh sửa tự động", "status": "running", "started": 1150.0, "seconds": None}])
+        edit, voice = buoc["edit"], buoc["voice"]
+        self.assertEqual((edit["seconds"], edit["work"], edit["overlap"]), (200.0, 150.0, 100.0))
+        self.assertEqual((voice["work"], voice["overlap"]), (150.0, 100.0))
 
 
 class LayLoiGocTest(LibraryCase):

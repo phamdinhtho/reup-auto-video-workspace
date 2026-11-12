@@ -36,12 +36,15 @@ Thứ tự theo lợi ích trên rủi ro. Ước tính phút là cho video 75 p
 
 ### Giai đoạn A: hiển thị đúng thời gian (không đổi cách chạy, rủi ro thấp)
 
-**A1. Thẻ "Chỉnh sửa tự động" và nhãn "Chậm nhất" đang sai.**
-- Hiện tượng: thẻ ghi 94p29s, 51% tổng, nhãn "Chậm nhất"; thực tế công việc của nó là 31p14s (dò 8p02s + ffmpeg 23p12s), và công đoạn chậm nhất thật là lồng tiếng (40p12s).
-- Nguyên nhân: `quy_trinh._thoi_gian_theo_cong_doan` (quy_trinh.py:1162) lấy "từ lúc bước con đầu bắt đầu tới lúc bước con cuối xong"; `ket-qua.js:248` tính `ctx.tong` bằng cách cộng `seconds` của mọi thẻ (185 phút) trong khi `tong_giay` của server đã đúng (114 phút, đoạn chạy chồng tính một lần), và chọn thẻ chậm nhất theo `seconds`.
-- Làm: (1) công đoạn có bước con chạy chồng thì `seconds` = thời gian làm việc của chính các bước con (hợp các khoảng, `quy_trinh_chuan.hop_khoang`), thêm trường riêng cho khoảng chờ nếu muốn hiện; (2) giao diện lấy mẫu số là `tong_giay` của server và chọn "Chậm nhất" theo `seconds` mới; (3) bước con chạy chồng có nhãn "chạy chồng với bước khác" thay vì để người đọc tự đoán.
-- Lưu ý: `seconds`/`started` không nằm trong chữ ký công đoạn nên đổi cách tính không làm video cũ thành STALE; bản ghi cũ vẫn mang số cũ, chấp nhận hoặc tính lại lúc `describe`.
-- Test: mở rộng `ThoiGianBuocTest` bằng ca dò chồng lên lồng tiếng và dựng; kiểm giao diện bằng bản app cách ly (xem MEMORY.md, mục Kiểm thử an toàn).
+**A1. Thẻ "Chỉnh sửa tự động" và nhãn "Chậm nhất" đang sai. ĐÃ LÀM 12/11/2026.**
+- Hiện tượng: thẻ ghi 94p29s, 51% tổng, nhãn "Chậm nhất"; thực tế công việc của nó là 31p15s (dò 8p02s + ffmpeg 23p12s), và công đoạn chậm nhất thật là lồng tiếng (40p12s).
+- Nguyên nhân: `quy_trinh._thoi_gian_theo_cong_doan` lấy "từ lúc bước con đầu bắt đầu tới lúc bước con cuối xong"; `ket-qua.js` cộng `seconds` của mọi thẻ (185 phút) làm mẫu số và chọn thẻ chậm nhất theo `seconds`.
+- **Đã làm, khác kế hoạch ban đầu ở hai chỗ:**
+  1. **Không đổi nghĩa của `seconds`/`started`**: `san_sang._tong_giay` dùng chúng làm KHOẢNG thời gian để lấy hợp ra tổng thời gian thật. Rút `seconds` của thẻ chỉnh sửa xuống 31 phút thì khoảng của nó chỉ phủ 13:21 đến 13:52 chứ không tới 14:55, và tổng sẽ tụt từ 114 xuống khoảng 91 phút. Thay vào đó thêm hai trường mới ở bản ghi công đoạn và ở kết quả của `describe`: `work` (giây làm việc thật = hợp các khoảng của bước con) và `overlap` (phần làm việc trùng với công đoạn khác, chỉ lưu khi > 0). Tính bằng `quy_trinh_chuan.giay_lam_va_chong`, ghi bằng `_mark(..., work_by=)` ở mọi chỗ đã ghi `timing_by`; đường video đang chạy (`san_sang._ap_truc_tiep`) tính cùng cách (bước đang chạy tính tới bây giờ).
+  2. **Mẫu số của phần trăm là tổng `work` của các thẻ, không phải `tong_giay`**: các thẻ cộng lại (122 phút) lớn hơn thời gian thật (114 phút) đúng bằng phần chạy chồng (8 phút dò chữ), nên chia cho `tong_giay` thì các thanh cộng quá 100%. Giao diện (`kqGiayLam`) hiện "Mất X · N% tổng" theo `work`, nhãn "Chậm nhất" theo `work`, thêm "· Y chạy chồng với bước khác" khi `overlap` ≥ 5 giây, và ở đầu khung ghi "Tổng thời gian: 114p06s · các bước cộng lại 122p08s vì có bước chạy chồng nhau" khi hai số lệch từ 60 giây.
+- **Bản ghi cũ** (như video đã chạy, không có `work`): `describe` lấy `min(tổng giây các bước con, seconds)`; thẻ chỉnh sửa của video này ra đúng 1874,5 giây ngay, không phải chạy lại. Chưa có `overlap` cho bản ghi cũ (bước con đã lưu không còn mốc bắt đầu), chỉ có dòng cộng lại ở đầu khung.
+- Kết quả đo lại trên video 75 phút (dữ liệu thật, không chạy lại): lồng tiếng 33% (Chậm nhất), chỉnh sửa 26%, dựng 19%, lời gốc 15%, dịch 7%.
+- Test: `ThoiGianBuocTest` (3 test: tính làm việc/chồng, ghi bền và tổng vẫn theo khoảng, bản ghi cũ), `TienDoTrucTiepTest` (1 test), cả file 94 test đạt; trang kiểm bằng Chrome headless riêng trên dữ liệu thật, không lỗi JS.
 - Lợi ích: 0 phút; số liệu để quyết định các giai đoạn sau không bị lệch.
 
 ### Giai đoạn B: rút ngắn đường găng
@@ -88,7 +91,7 @@ Thứ tự theo lợi ích trên rủi ro. Ước tính phút là cho video 75 p
 
 ## 5. Thứ tự đề xuất và cách đo
 
-1. **A1** (hiển thị đúng): làm trước vì rẻ và mọi số đo sau đều dựa vào nó.
+1. **A1** (hiển thị đúng): **đã làm 12/11/2026**, mọi số đo sau dựa vào nó.
 2. **B4** (xem thành phẩm thật): vài phút, quyết định B1 có kèm sửa lỗi hay không.
 3. **B1**: đo hướng B trước trên đoạn 5 phút; nếu không nhanh hơn thì làm hướng A.
 4. **B3**, **B2**, **C1**: sau khi B1 xong, đo lại đường găng rồi mới chọn tiếp.

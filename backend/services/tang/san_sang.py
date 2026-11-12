@@ -106,6 +106,10 @@ def _ap_truc_tiep(buoc: list, live: dict, bay_gio: float) -> list:
     gian (đã chạy bao lâu), phần trăm và bước con (kèm giai đoạn nhỏ) từ đó. Các công đoạn khác mà bản ghi cũ nói "cần làm lại"/"lỗi" thì hiện là chờ chạy (lần chạy này
     sẽ làm lại chúng). Chữ tiến độ chung gắn vào công đoạn đang chạy; chưa công đoạn nào chạy (đang nhận dạng giọng, dịch tên) thì gắn vào công đoạn đầu tiên chưa xong."""
     out = []
+    # Thời gian LÀM VIỆC thật của từng công đoạn (không tính lúc nằm chờ trong khi bước khác chạy): bước con đang chạy tính tới bây giờ
+    lam = chuan.giay_lam_va_chong({k: [(r["started"], bay_gio if r.get("status") == "running" else r["started"] + (r.get("seconds") or 0))
+                                       for r in (raw or []) if isinstance(r.get("started"), (int, float))]
+                                   for k, raw in live["steps"].items()})
     for b in buoc:
         b = dict(b)
         raw = live["steps"].get(b["key"])
@@ -117,6 +121,8 @@ def _ap_truc_tiep(buoc: list, live: dict, bay_gio: float) -> list:
                 t0 = min(r["started"] for r in moc)
                 t1 = max(bay_gio if r.get("status") == "running" else r["started"] + (r.get("seconds") or 0) for r in moc)
                 b["started"], b["seconds"] = chuan.giay_sang_iso(t0), round(max(0.0, t1 - t0), 1)
+                if b["key"] in lam:
+                    b["work"], b["overlap"] = lam[b["key"]][0], (lam[b["key"]][1] or None)
             if b["state"] == chuan.RUNNING:
                 phan_tram = [x["percent"] for x in ds if "percent" in x]
                 if phan_tram:

@@ -79,8 +79,12 @@ const kqLyDoCu = (b) => (b.stale_why === "buoc_truoc" && b.stale_by
   ? `Cần làm lại vì bước «${b.stale_by}» phía trước cần làm lại`
   : "Cần làm lại: tuỳ chọn của quy trình đã đổi sau lần chạy này");
 
+// Thời gian LÀM VIỆC thật của bước: `work` (không tính lúc bước nằm chờ trong khi bước khác chạy, ví dụ dò chữ chạy sớm rồi đợi dựng xong mới đến ffmpeg).
+// `seconds` là khoảng từ lúc bước con đầu bắt đầu tới lúc bước con cuối xong nên có thể gồm cả lúc chờ; bản ghi cũ chưa có `work` thì server đã tự suy.
+const kqGiayLam = (b) => (typeof b.work === "number" ? b.work : b.seconds);
+
 // Một bước trong khung Tiến trình, cùng kiểu thẻ với Tiến trình của Chạy thủ công (`.wf-steps li`: chấm trạng thái, tên, dòng phụ, thanh, thời gian).
-// `ctx` = { tong: tổng giây các bước xong/lỗi, cham: mã bước tốn nhiều thời gian nhất }.
+// `ctx` = { tong: tổng giây LÀM VIỆC của các bước xong/lỗi, cham: mã bước làm việc lâu nhất }.
 function kqBuoc(d, b, idx, ctx) {
   const li = kqEl("li");
   li.dataset.state = KQ_BUOC_STATE[b.state] || "pending";
@@ -93,7 +97,8 @@ function kqBuoc(d, b, idx, ctx) {
   const small = kqEl("small", null, phu);
   small.title = phu;
   main.append(ten, small);
-  const conGio = typeof b.seconds === "number";
+  const giay = kqGiayLam(b);
+  const conGio = typeof giay === "number";
   const thanh = (pct, nhan) => {
     const bar = kqEl("div", "wf-bar", kqEl("div"));
     bar.firstChild.style.width = `${Math.max(2, Math.min(100, pct))}%`;
@@ -107,11 +112,14 @@ function kqBuoc(d, b, idx, ctx) {
   if (b.state === "running") {
     const pct = typeof b.phan_tram === "number" ? b.phan_tram : null;      // phần trăm của chính bước đang chạy; không có thì chỉ hiện thời gian
     if (pct != null) main.append(thanh(pct, `${b.label}: đang chạy ${Math.round(pct)}%`));
-    main.append(kqEl("div", "wf-time hint", [conGio ? `Đã chạy ${kqGiay(b.seconds)}` : "Đang chạy", pct != null ? `${Math.round(pct)}%` : ""].filter(Boolean).join(" · ")));
+    main.append(kqEl("div", "wf-time hint", [conGio ? `Đã chạy ${kqGiay(giay)}` : "Đang chạy", pct != null ? `${Math.round(pct)}%` : ""].filter(Boolean).join(" · ")));
   } else if (conGio && KQ_BUOC_TINH_GIO.has(b.state)) {
-    const pct = ctx.tong > 0 ? (b.seconds / ctx.tong) * 100 : 0;
-    main.append(thanh(pct, `${b.label}: ${Math.round(pct)}% tổng thời gian`),
-      kqEl("div", "wf-time hint", `${b.state === "stale" ? "Lần chạy trước mất" : "Mất"} ${kqGiay(b.seconds)} · ${Math.round(pct)}% tổng`));
+    const pct = ctx.tong > 0 ? (giay / ctx.tong) * 100 : 0;
+    // Phần làm việc trùng với bước khác (chạy song song) chỉ nói khi đáng kể: nó không kéo dài thời gian thật
+    const chong = typeof b.overlap === "number" && b.overlap >= 5 ? ` · ${kqGiay(b.overlap)} chạy chồng với bước khác` : "";
+    const gio = kqEl("div", "wf-time hint", `${b.state === "stale" ? "Lần chạy trước mất" : "Mất"} ${kqGiay(giay)} · ${Math.round(pct)}% tổng${chong}`);
+    gio.title = "Thời gian làm việc của bước này (không tính lúc nó nằm chờ trong khi bước khác chạy). Phần trăm so với tổng thời gian làm việc của các bước.";
+    main.append(thanh(pct, `${b.label}: ${Math.round(pct)}% tổng thời gian làm việc`), gio);
   }
   if (b.error) main.append(kqEl("div", "kq-err", b.error));
   const acts = kqEl("div", "kq-acts");
@@ -244,9 +252,12 @@ function kqRenderDetail() {
   box.append(banner);
   if (!sanSang && d.ly_do.length) box.append(kqEl("ul", "kq-why", ...d.ly_do.map((l) => kqEl("li", null, l))));
   // Khung Tiến trình: cùng kiểu với Tiến trình của Chạy thủ công, thêm thời gian từng bước (thanh = phần trăm trên tổng) và tổng thời gian
-  const coGio = dung.filter((b) => KQ_BUOC_TINH_GIO.has(b.state) && typeof b.seconds === "number");
-  const ctx = { tong: coGio.reduce((a, b) => a + b.seconds, 0), cham: coGio.length > 1 ? coGio.reduce((m, b) => (b.seconds > m.seconds ? b : m)).key : null };
+  // Phần trăm và nhãn "Chậm nhất" theo thời gian LÀM VIỆC của từng bước (`kqGiayLam`), không theo khoảng từ lúc bước bắt đầu tới lúc xong (có thể gồm lúc chờ)
+  const coGio = dung.filter((b) => KQ_BUOC_TINH_GIO.has(b.state) && typeof kqGiayLam(b) === "number");
+  const ctx = { tong: coGio.reduce((a, b) => a + kqGiayLam(b), 0), cham: coGio.length > 1 ? coGio.reduce((m, b) => (kqGiayLam(b) > kqGiayLam(m) ? b : m)).key : null };
   const tongGio = kqEl("span", "kq-prog-sum", typeof d.tong_giay === "number" ? `Tổng thời gian: ${kqGiay(d.tong_giay)}` : "Chưa có số liệu thời gian");
+  // Các bước cộng lại nhiều hơn thời gian thật khi có bước chạy chồng nhau (dò chữ chạy cùng lúc với đọc giọng): nói rõ để khỏi tưởng sai số
+  if (typeof d.tong_giay === "number" && ctx.tong - d.tong_giay >= 60) tongGio.append(kqEl("small", null, ` · các bước cộng lại ${kqGiay(ctx.tong)} vì có bước chạy chồng nhau`));
   tongGio.title = "Cộng thời gian các bước đã chạy (kể cả bước đang chờ làm lại: là thời gian của lần chạy trước); phần chạy chồng nhau, ví dụ dò chữ cùng lúc với đọc giọng, chỉ tính một lần. Video xử lý trước ngày có tính năng này chỉ có tổng thời gian các bước con, nên có thể chênh một chút.";
   const ol = kqEl("ol", "wf-steps", ...dung.map((b, i) => kqBuoc(d, b, i + 1, ctx)));
   ol.id = "kq-steps";
