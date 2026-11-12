@@ -1,7 +1,6 @@
 """N1 của docs/lo-trinh-toi-uu-quy-trinh.md: dịch nháp SỚM trong lúc hiệu đính chữ OCR còn đang chạy (`dich_som.DichSom`).
 Toàn bộ dùng ChatGPT/DeepSeek GIẢ: chưa chạy được với trang chat thật, nên tính năng tắt mặc định (`DUB_DICH_SOM`)."""
 
-import json
 import threading
 import time
 import unittest
@@ -394,9 +393,13 @@ class TacVuDungLaiBanDichSomTest(DubEnvCase):
         super().setUp()
         self.chat = FakeChat()
         self.cues = [[i * 0.05, 0.05, f"句{i}"] for i in range(self.N)]
+        # KHÔNG patch `chatgpt_web.van_ban_san_sang` ở đây: `DubEnvCase.setUp` đã patch nó thành False (để test không chạm ChatGPT thật của máy). Patch lại cùng thuộc tính trong
+        # `setUp` của lớp con làm hai patch chồng nhau; `tearDown` của lớp cha chạy TRƯỚC `addCleanup` nên patch của lớp con được gỡ sau cùng và khôi phục về bản giả của lớp cha:
+        # bản giả đó rò sang MỌI test sau (đã làm hỏng `test_noi_dung...van_ban_switch...`). Không cần: POLISH_ENABLED tắt nên `translate_series` không gọi hàm này.
+        # `_fit_available` tắt thêm để bước rút gọn dòng dài không bao giờ hỏi ChatGPT/DeepSeek thật.
         for p in (mock.patch.object(dich_som, "DICH_SOM", True), mock.patch.object(dich_dai, "_translate_chatgpt", self.chat.web), mock.patch.object(chatgpt_web, "quen_cuoc_van_ban"),
                   mock.patch.object(dich_dai, "RETRY_PAUSE", 0), mock.patch.object(dich_dai, "POLISH_ENABLED", False),
-                  mock.patch.object(long_tieng, "current_engine", return_value="chatgpt"), mock.patch.object(chatgpt_web, "van_ban_san_sang", return_value=True)):
+                  mock.patch.object(long_tieng, "current_engine", return_value="chatgpt"), mock.patch.object(long_tieng, "_fit_available", return_value=False)):
             p.start()
             self.addCleanup(p.stop)
 
