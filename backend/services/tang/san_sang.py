@@ -8,6 +8,8 @@ chính tầng Studio. Không xác định được quy trình đã xử lý vide
 Ngoại lệ có ghi dấu: người dùng "Duyệt thủ công" một thành phẩm (`studio_duyet` ở mục Kho: thời điểm và ghi chú) cho video cũ chưa có bản ghi các bước hoặc
 trường hợp đặc biệt; duyệt tay bỏ qua lý do về BƯỚC nhưng KHÔNG bỏ qua việc thành phẩm mất file."""
 
+import time
+
 from fastapi import HTTPException
 
 from backend.services.dung_video import quy_trinh_chuan as chuan
@@ -78,7 +80,7 @@ def _tong_giay(buoc: list) -> float | None:
     khoang, them, co = [], 0.0, False
     for b in buoc:
         g = b.get("seconds")
-        if b["state"] not in (chuan.DONE, chuan.FAILED, chuan.STALE) or not isinstance(g, (int, float)):
+        if b["state"] not in (chuan.DONE, chuan.FAILED, chuan.STALE, chuan.RUNNING) or not isinstance(g, (int, float)):
             continue
         co = True
         t0 = chuan.iso_sang_giay(b.get("started"))
@@ -89,11 +91,62 @@ def _tong_giay(buoc: list) -> float | None:
     return round(chuan.hop_khoang(khoang) + them, 1) if co else None
 
 
+def _trang_thai_tu_buoc_con(ds: list) -> str:
+    """Trạng thái của một công đoạn đang chạy suy từ các bước con của nó: có bước đang chạy thì đang chạy; có bước lỗi thì lỗi; mọi bước xong (hoặc bỏ qua) thì xong."""
+    tt = [x["status"] for x in ds]
+    if "running" in tt:
+        return chuan.RUNNING
+    if "error" in tt:
+        return chuan.FAILED
+    return chuan.DONE if tt and all(t in ("done", "skip") for t in tt) else chuan.PENDING
+
+
+def _ap_truc_tiep(buoc: list, live: dict, bay_gio: float) -> list:
+    """Phủ tiến độ đang chạy (`quy_trinh.tien_do_truc_tiep`) lên các công đoạn của video đang xử lý. Công đoạn tác vụ đang ghi bước con thì lấy trạng thái, thời
+    gian (đã chạy bao lâu), phần trăm và bước con (kèm giai đoạn nhỏ) từ đó. Các công đoạn khác mà bản ghi cũ nói "cần làm lại"/"lỗi" thì hiện là chờ chạy (lần chạy này
+    sẽ làm lại chúng). Chữ tiến độ chung gắn vào công đoạn đang chạy; chưa công đoạn nào chạy (đang nhận dạng giọng, dịch tên) thì gắn vào công đoạn đầu tiên chưa xong."""
+    out = []
+    for b in buoc:
+        b = dict(b)
+        raw = live["steps"].get(b["key"])
+        if raw:
+            ds = chuan.gon_buoc(raw, truc_tiep=True, bay_gio=bay_gio)
+            b["steps"], b["state"], b["error"] = ds, _trang_thai_tu_buoc_con(ds), None
+            moc = [r for r in raw if isinstance(r.get("started"), (int, float))]
+            if moc:                                              # từ lúc bước con đầu tiên bắt đầu tới lúc bước con cuối cùng xong (hoặc tới bây giờ)
+                t0 = min(r["started"] for r in moc)
+                t1 = max(bay_gio if r.get("status") == "running" else r["started"] + (r.get("seconds") or 0) for r in moc)
+                b["started"], b["seconds"] = chuan.giay_sang_iso(t0), round(max(0.0, t1 - t0), 1)
+            if b["state"] == chuan.RUNNING:
+                phan_tram = [x["percent"] for x in ds if "percent" in x]
+                if phan_tram:
+                    b["phan_tram"] = max(phan_tram)
+        elif b["state"] in (chuan.STALE, chuan.FAILED):
+            b["state"], b["stale_why"], b["stale_by"], b["error"] = chuan.PENDING, None, None, None
+        out.append(b)
+    dang = next((b for b in out if b["state"] == chuan.RUNNING), None)
+    if dang is None:
+        dang = next((b for b in out if b["state"] == chuan.PENDING and b["key"] not in BO_QUA), None)
+        if dang is not None:
+            dang["state"] = chuan.RUNNING
+    if dang is not None and live.get("stage"):
+        dang["tien_do"] = str(live["stage"])[:300]
+    return out
+
+
 def danh_gia_nguon(nguon: dict, ten_quy_trinh: str | None = None) -> dict:
     """Các bước của video gốc và lý do chưa đủ: {buoc, quy_trinh, ly_do, tong, xong, loi, thieu, tong_giay}. `ly_do` rỗng = đủ mọi bước.
-    `tong_giay` = tổng thời gian các bước đã chạy (None khi chưa có số liệu)."""
+    `tong_giay` = tổng thời gian các bước đã chạy (None khi chưa có số liệu). Video đang chạy thì các bước phản ánh tiến độ trực tiếp (`_ap_truc_tiep`)."""
     opts, ten = _tuy_chon(nguon, ten_quy_trinh)
     buoc = chuan.describe(nguon, opts)
+    if (nguon.get("flow") or {}).get("status") == "running":
+        try:
+            from backend.services.tu_dong_hoa import quy_trinh
+            live = quy_trinh.tien_do_truc_tiep(nguon)
+            if live:
+                buoc = _ap_truc_tiep(buoc, live, time.time())
+        except Exception:
+            pass                                                  # tiến độ trực tiếp chỉ để xem: lỗi thì vẫn hiện trạng thái đã ghi
     ap_dung = [b for b in buoc if b["state"] != chuan.OFF and b["key"] not in BO_QUA]
     flow = (nguon.get("flow") or {}).get("status")
     ly_do = []

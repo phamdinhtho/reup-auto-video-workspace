@@ -984,12 +984,12 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
             _kiem_tra_huy(job)
             job["phase"] = "render"
             job["stage"] = "Đang xuất video (lồng tiếng + phụ đề)..." if req.render else "Đang ghép các bản tiếng vào video..."
-            _ghi_buoc(job, "render", "Dựng video (lồng tiếng + phụ đề)" if req.render else "Ghép các bản tiếng vào video", status="running")
+            _ghi_buoc(job, "render", "Dựng video (lồng tiếng + phụ đề)" if req.render else "Ghép các bản tiếng vào video", status="running", detail=job["stage"])
             # Đã dựng đúng thứ này ở lần trước (cùng video, tiếng, phụ đề, vùng che): lấy bản đã lưu, khỏi vẽ phụ đề và mã hoá lại
             rkey = _render_key(req, v, a, src_lang, done_tracks, job_dir) if lib_item else None
             cached_video = kho.get_render(lib_item, "dub", rkey) if rkey else None
             if cached_video is not None:
-                job["stage"] = "Dùng video đã dựng trước đó..."
+                _giai_doan_buoc(job, "render", "Dùng video đã dựng trước đó...")
                 _lien_ket_tep(cached_video, job_dir / "dub.mp4")
             else:
                 cmd = [FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", *_tuy_chon_dau_vao_ffmpeg(str(v[0])), "-i", str(v[0])]
@@ -1012,7 +1012,7 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                     vinfo = v[2] or _do_file(str(v[0]))
                     if not vinfo.get("width") or not vinfo.get("height"):
                         raise RuntimeError("Không đọc được kích thước hình để đốt phụ đề.")
-                    job["stage"] = "Đang vẽ phụ đề..."
+                    _giai_doan_buoc(job, "render", "Đang vẽ phụ đề...")
                     dai = None
                     if cover:                                 # đã che phụ đề gốc thì phụ đề mới nằm đúng dải bị che (từng lúc nếu đã dò)
                         y_che = _mep_tren_dai_che(cover)
@@ -1034,7 +1034,7 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                     if not cinfo.get("width") or not cinfo.get("height"):
                         raise RuntimeError("Không đọc được kích thước hình để che phụ đề gốc.")
                     if cover.windows:
-                        job["stage"] = "Đang dựng mặt nạ che phụ đề gốc..."
+                        _giai_doan_buoc(job, "render", "Đang dựng mặt nạ che phụ đề gốc...")
                     mat_na = che_phu_de.dung_mat_na(cover.windows, cinfo["width"], cinfo["height"], job_dir / "che") if cover.windows else None
                     _kiem_tra_huy(job)
                     if mat_na:           # che theo từng đoạn thời gian, đúng vị trí phụ đề lúc đó (đã dò)
@@ -1079,7 +1079,7 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                 if req.cut_end:
                     cmd += ["-t", f"{float(req.cut_end):.3f}"]          # bỏ đoạn kết (các bản tiếng dài hơn điểm cắt ~1 giây nên -shortest không đủ)
                 cmd += ["-shortest", "-movflags", "+faststart", str(job_dir / "dub.mp4")]
-                job["stage"] = "Đang mã hoá video (ffmpeg)..." if not vok else "Đang ghép hình và tiếng vào video..."
+                _giai_doan_buoc(job, "render", "Đang mã hoá video (ffmpeg)..." if not vok else "Đang ghép hình và tiếng vào video...")
                 proc = _chay_tien_trinh(job, cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", cwd=job_dir)
                 err = proc.communicate()[1]
                 job.pop("proc", None)
@@ -1166,11 +1166,54 @@ def _saved_logo_upload(ma_thu_vien: str | None = None) -> str | None:
 
 # ---------------------------------------------------------------- các bước của tác vụ (hiện chi tiết ở trang Quy trình)
 _khoa_buoc = threading.Lock()
+GIAI_DOAN_TOI_DA = 30                                         # giai đoạn nhỏ giữ cho mỗi bước con (chữ tiến độ đổi nhiều lần; chặn phình bộ nhớ)
+
+
+def _khoa_giai_doan(chu: str) -> str:
+    """Khoá nhận ra "cùng một giai đoạn": bỏ số đếm và phần trăm, nên "đang dịch nháp 12/334 dòng" và "... 80/334 dòng" là MỘT giai đoạn."""
+    chu = re.sub(r"\d+\s*/\s*\d+", "", str(chu or ""))
+    chu = re.sub(r"\d+(?:[.,]\d+)?%?", "", chu)
+    return re.sub(r"\s+", " ", chu).strip()
+
+
+def _dong_giai_doan(giai_doan: dict, trang_thai: str, bay_gio: float) -> None:
+    """Đóng giai đoạn đang chạy: cộng thời gian của đợt vừa rồi vào `seconds` (một giai đoạn có thể được mở lại nhiều lần)."""
+    if giai_doan.get("status") == "running" and giai_doan.get("started"):
+        giai_doan["seconds"] = round((giai_doan.get("seconds") or 0.0) + (bay_gio - giai_doan["started"]), 1)
+        giai_doan["t1"] = bay_gio
+    giai_doan["status"], giai_doan["started"] = trang_thai, None
+
+
+def _ghi_giai_doan(b: dict, chu: str, bay_gio: float) -> None:
+    """Giai đoạn nhỏ (cấp 3 ở trang Kết quả video): mỗi lần chữ tiến độ của bước con đổi sang việc khác thì giai đoạn cũ xong và giai đoạn mới bắt đầu;
+    cùng một việc (chỉ khác số đếm) thì chỉ cập nhật chữ. Việc đã làm rồi mà quay lại thì mở lại giai đoạn cũ (cộng dồn thời gian) chứ không thêm dòng."""
+    # Chữ tiến độ của ngôn ngữ mở đầu bằng tên ngôn ngữ ("Tiếng Việt: đang dịch ..."): bước con đã mang tên đó nên bỏ đi cho gọn
+    dau, phan_cach, con_lai = chu.partition(": ")
+    if phan_cach and con_lai and str(b.get("name") or "").endswith(dau):
+        chu = con_lai
+    khoa = _khoa_giai_doan(chu)
+    if not khoa:
+        return
+    ds = b.setdefault("phases", [])
+    dang_chay = next((p for p in ds if p.get("status") == "running"), None)
+    if dang_chay is not None and dang_chay["key"] == khoa:
+        dang_chay["text"] = chu[:160]
+        return
+    if dang_chay is not None:
+        _dong_giai_doan(dang_chay, "done", bay_gio)
+    cu = next((p for p in ds if p["key"] == khoa), None)
+    if cu is not None:
+        cu["text"], cu["status"], cu["started"] = chu[:160], "running", bay_gio
+        return
+    if len(ds) < GIAI_DOAN_TOI_DA:
+        ds.append({"key": khoa, "text": chu[:160], "status": "running", "started": bay_gio, "t0": bay_gio, "t1": None, "seconds": 0.0})
 
 
 def _ghi_buoc(job: dict, khoa: str, ten: str | None = None, **gia_tri) -> None:
     """Ghi/cập nhật MỘT bước của tác vụ vào `job["steps"]` (danh sách theo thứ tự xuất hiện; trang Quy trình vẽ nó): trạng thái pending | running | done |
     error | skip, `percent`, `detail` (một dòng chữ), `started` (epoch) và `seconds` (chốt khi bước kết thúc, để thấy bước nào tốn thời gian).
+    Bước đang chạy mà `detail` đổi sang việc khác thì ghi thêm một giai đoạn nhỏ vào `phases` (xem `_ghi_giai_doan`); khi bước kết thúc các giai đoạn
+    được đóng theo trạng thái của nó (`detail` truyền cùng lúc với trạng thái kết thúc là chữ tổng kết, không phải giai đoạn).
     Nhiều luồng ghi cùng lúc (các ngôn ngữ, bước dò chữ) nên có khoá; chỉ là thông tin hiển thị, không bao giờ làm hỏng tác vụ."""
     try:
         with _khoa_buoc:
@@ -1185,13 +1228,25 @@ def _ghi_buoc(job: dict, khoa: str, ten: str | None = None, **gia_tri) -> None:
             bay_gio = time.time()
             if tt == "running" and not b["started"]:
                 b["started"] = bay_gio
+            chu = gia_tri.get("detail")
+            if isinstance(chu, str) and chu.strip() and (tt == "running" or (tt is None and b["status"] == "running")):
+                _ghi_giai_doan(b, chu.strip(), bay_gio)
             if tt in ("done", "error", "skip") and b["status"] not in ("done", "error", "skip"):
                 b["seconds"] = round(bay_gio - b["started"], 1) if b["started"] else 0.0
                 if tt == "done":
                     b["percent"] = 100
+                for p in b.get("phases") or []:
+                    if p.get("status") == "running":
+                        _dong_giai_doan(p, tt, bay_gio)
             b.update(gia_tri)
     except Exception:
         pass
+
+
+def _giai_doan_buoc(job: dict, khoa: str, chu: str) -> None:
+    """Đặt chữ tiến độ chung của tác vụ VÀ ghi nó như một giai đoạn nhỏ của bước `khoa` (dùng cho các bước chỉ đổi `job["stage"]`, ví dụ dựng video)."""
+    job["stage"] = chu
+    _ghi_buoc(job, khoa, detail=chu)
 
 
 def _dong_buoc_dang_chay(job: dict, trang_thai: str, chi_tiet: str = "") -> None:

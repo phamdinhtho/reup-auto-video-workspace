@@ -10,7 +10,7 @@ const KQ_BUOC_BADGE = { done: ["done", "Xong"], running: ["running", "Đang ch�
 const KQ_BUOC_STATE = { done: "done", running: "run", failed: "error", stale: "stale", pending: "pending" };
 // Bước đã từng chạy nên có thời gian để so sánh (bước "Cần làm lại" giữ thời gian của lần chạy trước)
 const KQ_BUOC_TINH_GIO = new Set(["done", "failed", "stale"]);
-const kq = { ds: [], loc: "tat_ca", tim: "", chon: new URLSearchParams(location.search).get("id") || "", ct: null, timer: null };
+const kq = { ds: [], loc: "tat_ca", tim: "", chon: new URLSearchParams(location.search).get("id") || "", ct: null, timer: null, mo: new Map() };   // mo: "mã video:mã bước" → người dùng đã mở (true) hay đóng (false) khối chi tiết
 
 const kqEl = (tag, cls, ...kids) => {
   const e = document.createElement(tag);
@@ -87,22 +87,31 @@ function kqBuoc(d, b, idx, ctx) {
   const main = kqEl("div");
   const ten = kqEl("b", null, `${idx}. ${b.label}`);
   if (ctx.cham === b.key) { li.classList.add("kq-slow"); ten.append(kqEl("span", "kq-tag-slow", "Chậm nhất")); }
-  const phu = b.state === "stale" ? kqLyDoCu(b)
+  // Đang chạy: dòng phụ là chữ tiến độ thật của tác vụ ("Tiếng Việt: đang dịch nháp 120/334 dòng; ...")
+  const phu = b.state === "stale" ? kqLyDoCu(b) : b.state === "running" && b.tien_do ? b.tien_do
     : [KQ_BUOC_BADGE[b.state] ? KQ_BUOC_BADGE[b.state][1] : b.state, b.at ? kqGio(b.at) : "", b.manual ? "làm tay" : ""].filter(Boolean).join(" · ");
   const small = kqEl("small", null, phu);
   small.title = phu;
   main.append(ten, small);
   const conGio = typeof b.seconds === "number";
-  if (conGio && KQ_BUOC_TINH_GIO.has(b.state)) {
+  const thanh = (pct, nhan) => {
     const bar = kqEl("div", "wf-bar", kqEl("div"));
-    const pct = ctx.tong > 0 ? (b.seconds / ctx.tong) * 100 : 0;
     bar.firstChild.style.width = `${Math.max(2, Math.min(100, pct))}%`;
     bar.setAttribute("role", "progressbar");
     bar.setAttribute("aria-valuemin", "0");
     bar.setAttribute("aria-valuemax", "100");
     bar.setAttribute("aria-valuenow", String(Math.round(pct)));
-    bar.setAttribute("aria-label", `${b.label}: ${Math.round(pct)}% tổng thời gian`);
-    main.append(bar, kqEl("div", "wf-time hint", `${b.state === "stale" ? "Lần chạy trước mất" : "Mất"} ${kqGiay(b.seconds)} · ${Math.round(pct)}% tổng`));
+    bar.setAttribute("aria-label", nhan);
+    return bar;
+  };
+  if (b.state === "running") {
+    const pct = typeof b.phan_tram === "number" ? b.phan_tram : null;      // phần trăm của chính bước đang chạy; không có thì chỉ hiện thời gian
+    if (pct != null) main.append(thanh(pct, `${b.label}: đang chạy ${Math.round(pct)}%`));
+    main.append(kqEl("div", "wf-time hint", [conGio ? `Đã chạy ${kqGiay(b.seconds)}` : "Đang chạy", pct != null ? `${Math.round(pct)}%` : ""].filter(Boolean).join(" · ")));
+  } else if (conGio && KQ_BUOC_TINH_GIO.has(b.state)) {
+    const pct = ctx.tong > 0 ? (b.seconds / ctx.tong) * 100 : 0;
+    main.append(thanh(pct, `${b.label}: ${Math.round(pct)}% tổng thời gian`),
+      kqEl("div", "wf-time hint", `${b.state === "stale" ? "Lần chạy trước mất" : "Mất"} ${kqGiay(b.seconds)} · ${Math.round(pct)}% tổng`));
   }
   if (b.error) main.append(kqEl("div", "kq-err", b.error));
   const acts = kqEl("div", "kq-acts");
@@ -121,30 +130,58 @@ function kqBuoc(d, b, idx, ctx) {
     acts.append(lai);
   }
   if (acts.childNodes.length) main.append(acts);
-  const con = kqBuocCon(b);
+  const con = kqBuocCon(b, d.ma);
   if (con) main.append(con);
   li.append(kqEl("span", "wf-dot"), main);
   return li;
 }
 
-// Chi tiết từng bước con của một bước (server lưu cùng bản ghi bước nên còn sau khi tác vụ lồng tiếng hết hạn): gập vào `<details>`, tự mở khi có
-// bước lỗi để thấy ngay chỗ hỏng. Dùng lại lớp `.wfa-bsteps` của trang Quy trình (CSS toàn cục). Chữ từ server chỉ gán bằng textContent.
+// Chi tiết của một bước, tối đa 3 cấp giống cây tiến trình của Chạy thủ công: bước (thẻ) → bước con (ngôn ngữ, dò chữ, dựng video...) → giai đoạn nhỏ
+// (đang dịch nháp, đọc giọng, ghép vào mốc...), mỗi cấp kèm thời gian. Server lưu cùng bản ghi bước nên còn sau khi tác vụ lồng tiếng hết hạn; video đang chạy
+// thì tới trực tiếp. Gập vào `<details>`: tự mở khi có bước đang chạy hoặc lỗi, và nhớ lựa chọn mở/đóng của người dùng qua các lần tự làm mới (`kq.mo`).
+// Chữ từ server chỉ gán bằng textContent.
 const KQ_BUOC_CON = { pending: "Chờ", running: "Đang chạy", done: "Xong", error: "Lỗi", skip: "Bỏ qua" };
+const KQ_CHAM = { running: "run", done: "done", error: "error", pending: "pending", skip: "pending" };   // trạng thái → `data-state` của chấm trong cây
 
-function kqBuocCon(b) {
+// Dòng giai đoạn nhỏ (cấp 3): chấm trạng thái, chữ, thời gian đã chạy giai đoạn đó
+function kqGiaiDoan(p) {
+  const row = kqEl("div", "wf-sub-phase");
+  row.dataset.state = KQ_CHAM[p.status] || "pending";
+  const t = kqEl("span", "wf-sub-t", p.text);
+  if (typeof p.seconds === "number" && p.seconds >= 0.5) t.append(kqEl("span", "kq-gio", kqGiay(p.seconds)));
+  row.append(kqEl("span", "wf-sub-dot"), t);
+  return row;
+}
+
+// Bước con (cấp 2) kèm các giai đoạn nhỏ của nó (cấp 3)
+function kqBuocConDong(s) {
+  const nhom = kqEl("div", "wf-sub-lang");
+  nhom.dataset.state = KQ_CHAM[s.status] || "pending";
+  const meta = [KQ_BUOC_CON[s.status] || s.status, typeof s.percent === "number" ? `${s.percent}%` : "", kqGiay(s.seconds)].filter(Boolean).join(" · ");
+  nhom.append(kqEl("div", "wf-sub-head", kqEl("span", "wf-sub-dot"), kqEl("b", null, s.name), kqEl("span", "kq-gio", meta)));
+  const gd = Array.isArray(s.phases) ? s.phases : [];
+  const trong = kqEl("div", "wf-subs wf-subs-in");
+  for (const p of gd) trong.append(kqGiaiDoan(p));
+  // Chữ chi tiết của bước mà không phải là một giai đoạn (ví dụ kết quả kiểm tra thành phẩm, "Dùng bản đã dựng trước đó"): hiện thành một dòng
+  if (s.detail && !gd.some((p) => p.text === s.detail || s.detail.endsWith(p.text))) trong.append(kqGiaiDoan({ text: s.detail, status: s.status === "running" ? "running" : s.status }));
+  if (trong.childNodes.length) nhom.append(trong);
+  return nhom;
+}
+
+function kqBuocCon(b, ma) {
   const ds = Array.isArray(b.steps) ? b.steps : [];
   if (!ds.length) return null;
-  const ul = kqEl("ul", "wfa-bsteps");
-  for (const s of ds) {
-    const li = kqEl("li");
-    li.dataset.state = s.status;
-    const giay = typeof s.seconds === "number" ? ` · ${s.seconds}s` : "";
-    li.append(kqEl("span", "bs-name", s.name), kqEl("span", "bs-meta", `${KQ_BUOC_CON[s.status] || s.status}${giay}`));
-    if (s.detail) li.append(kqEl("div", "bs-detail hint", s.detail));
-    ul.append(li);
-  }
-  const det = kqEl("details", "wfa-bsteps-wrap", kqEl("summary", null, `Chi tiết ${ds.length} bước`), ul);
-  det.open = ds.some((s) => s.status === "error");
+  const cay = kqEl("div", "wf-subs");
+  for (const s of ds) cay.append(kqBuocConDong(s));
+  const det = kqEl("details", "wfa-bsteps-wrap", kqEl("summary", null, `Chi tiết ${ds.length} bước`), cay);
+  const khoa = `${ma}:${b.key}`;
+  const mac_dinh = b.state === "running" || ds.some((s) => s.status === "error" || s.status === "running");
+  const mo = kq.mo.has(khoa) ? kq.mo.get(khoa) : mac_dinh;
+  if (mo) { det._tuDong = true; det.open = true; }              // mở bằng mã thì sự kiện toggle đầu tiên không tính là người dùng bấm
+  det.addEventListener("toggle", () => {
+    if (det._tuDong) { det._tuDong = false; return; }
+    kq.mo.set(khoa, det.open);
+  });
   return det;
 }
 
@@ -248,6 +285,16 @@ document.getElementById("kq-q").addEventListener("input", (e) => { kq.tim = e.ta
   await kqTaiDs();
   await kqTai(false);
   kqRenderList();
-  // video đang xử lý thì tự làm mới để thấy tiến độ; không thì thôi
-  setInterval(() => { if (!document.hidden && (kq.ds.some((r) => r.nhom === "dang_xu_ly") || (kq.ct && kq.ct.flow === "running"))) kqTai(true); }, 6000);
+  // Video đang xử lý thì tự làm mới để thấy tiến độ thật: video đang mở cập nhật 3 giây một lần (danh sách bên trái chỉ 9 giây một lần cho nhẹ);
+  // không có video nào đang chạy thì thôi
+  let nhip = 0;
+  setInterval(() => {
+    if (document.hidden || kq.ban) return;                        // lần trước chưa xong (máy chủ chậm) thì chờ, không dồn yêu cầu
+    const dangMo = kq.ct && kq.ct.flow === "running";
+    if (!dangMo && !kq.ds.some((r) => r.nhom === "dang_xu_ly")) return;
+    nhip++;
+    if (!dangMo && nhip % 2) return;
+    kq.ban = true;
+    kqTai(dangMo ? nhip % 3 === 0 : true).finally(() => { kq.ban = false; });
+  }, 3000);
 })();

@@ -1021,8 +1021,9 @@ def _process_original(fresh: dict, opts: WorkflowOptions, name: str, st: dict, r
             final = merged
         if auto_edit:
             st["stage"] = "Đang chỉnh sửa tự động..."
+            _mark(fresh["id"], opts, "running", ("edit",))       # trang Kết quả video thấy bước đang chạy và biết nó mất bao lâu
             files: dict = {}
-            fake = {"cancel": run["cancel"]}
+            fake = {"cancel": run["cancel"], "steps": st.setdefault("steps", [])}   # dùng chung danh sách với `st`: bước con hiện ngay trong lúc chạy
             note = long_tieng._auto_edit(fake, work, auto_edit, final, lib._slug(title, 80), files)
             canh_bao_sua = fake.get("edit_warnings") or []
             if note or canh_bao_sua:
@@ -1109,14 +1110,59 @@ def _buoc_meta(st: dict, giay: float) -> dict:
     return _buoc("Viết lại tên và mô tả", "done", f"Tên mới: {st.get('meta_title') or ''}", giay)
 
 
+_GD_DOC_GIONG = re.compile(r"đọc bằng giọng|rút gọn|ghép vào mốc|trộn nhạc|chuẩn hoá|bản tiếng", re.I)
+
+
+def _cong_doan_cua_giai_doan(chu: str, truoc: str | None) -> str:
+    """Giai đoạn nhỏ của bước ngôn ngữ thuộc công đoạn nào: việc đọc giọng (đọc, rút gọn, ghép, trộn nhạc, chuẩn hoá) → voice; việc có chữ "dịch" → translate;
+    chữ khác thì theo giai đoạn đứng trước (không có thì voice). Cùng cách phân loại với `wfDubIndex` ở giao diện Chạy thủ công."""
+    if _GD_DOC_GIONG.search(chu or ""):
+        return "voice"
+    if "dịch" in (chu or "").lower():
+        return "translate"
+    return truoc or "voice"
+
+
+def _chia_buoc_ngon_ngu(b: dict) -> list:
+    """Bước `lang:<mã>` (dịch rồi đọc giọng một ngôn ngữ) thành các bước con theo công đoạn: [(mã công đoạn, bước con)]. Có giai đoạn nhỏ thì tách thành
+    "Dịch: <ngôn ngữ>" (công đoạn translate) và "Đọc giọng: <ngôn ngữ>" (công đoạn voice), mỗi bước kèm giai đoạn của nó và thời gian riêng; nhờ vậy công
+    đoạn Dịch cũng có thời gian. Không có giai đoạn nào (bản ghi cũ, hoặc chưa bắt đầu) thì giữ nguyên là MỘT bước của công đoạn voice."""
+    gd = [p for p in (b.get("phases") or []) if isinstance(p, dict)]
+    if not gd:
+        return [("voice", b)]
+    nhom: dict = {"translate": [], "voice": []}
+    truoc = None
+    for p in gd:
+        truoc = _cong_doan_cua_giai_doan(p.get("text") or "", truoc)
+        nhom[truoc].append(p)
+    ngon_ngu = str(b.get("name") or "").split(": ", 1)[-1]
+    bay_gio = time.time()
+    out = []
+    for dich, tien_to in (("translate", "Dịch"), ("voice", "Đọc giọng")):
+        g = nhom[dich]
+        if not g:
+            continue
+        chay = any(p.get("status") == "running" for p in g)
+        loi = any(p.get("status") == "error" for p in g)
+        dau = min((p["t0"] for p in g if isinstance(p.get("t0"), (int, float))), default=None)
+        cuoi = max(((bay_gio if p.get("status") == "running" else p.get("t1")) or 0 for p in g), default=0)
+        out.append((dich, {"key": f"{b.get('key')}:{dich}", "name": f"{tien_to}: {ngon_ngu}", "status": "running" if chay else "error" if loi else "done",
+                           "percent": b.get("percent") if chay else (None if loi else 100), "detail": str(g[-1].get("text") or ""), "phases": g,
+                           "started": dau, "seconds": round(cuoi - dau, 1) if dau and cuoi >= dau else None}))
+    return out
+
+
 def _buoc_theo_cong_doan(steps) -> dict:
-    """Chia `job["steps"]` của tác vụ lồng tiếng về từng công đoạn của quy trình chuẩn: `lang:*` (dịch và đọc từng ngôn ngữ) → voice; dò chữ (`scan-*`),
-    che theo vật thể (`track`) và `edit` → edit; `transcript`, `render`, `qc` về đúng công đoạn cùng tên. Bước lạ thì bỏ."""
+    """Chia `job["steps"]` của tác vụ lồng tiếng về từng công đoạn của quy trình chuẩn: `lang:*` (dịch rồi đọc từng ngôn ngữ) → translate và voice
+    (xem `_chia_buoc_ngon_ngu`); dò chữ (`scan-*`), che theo vật thể (`track`) và `edit` → edit; `transcript`, `render`, `qc` về đúng công đoạn cùng tên.
+    Bước lạ thì bỏ."""
     out: dict = {}
     for b in list(steps or []):
         k = str((b or {}).get("key") or "")
         if k.startswith("lang:"):
-            dich = "voice"
+            for dich, b2 in _chia_buoc_ngon_ngu(b):
+                out.setdefault(dich, []).append(b2)
+            continue
         elif k.startswith("scan-") or k in ("track", "edit"):
             dich = "edit"
         elif k in ("transcript", "render", "qc"):
@@ -1125,6 +1171,24 @@ def _buoc_theo_cong_doan(steps) -> dict:
             continue
         out.setdefault(dich, []).append(b)
     return out
+
+
+def tien_do_truc_tiep(item: dict) -> dict | None:
+    """Tiến độ ĐANG chạy của một video gốc (dấu `flow` là running), cho trang Kết quả video: {stage: chữ tiến độ, percent, steps: {mã công đoạn: [bước con thô]}}.
+    Có tác vụ lồng tiếng thì đọc thẳng từ nó (kể cả giai đoạn nhỏ của từng bước); chưa có (đang nhận dạng giọng và dịch tên trước khi tạo tác vụ) hoặc chế
+    độ giữ video gốc thì đọc từ mục của lần chạy quy trình. Video không chạy thì None. Chỉ đọc, bản sao nên không đụng vào dữ liệu đang ghi."""
+    flow = item.get("flow") or {}
+    if flow.get("status") != "running":
+        return None
+    job = _cac_tac_vu.get(flow.get("job_id") or "")
+    if job is not None:
+        nguon = job
+    else:
+        with _lock:
+            cac = [m for r in _runs.values() for m in (r.get("items") or []) if m.get("id") == item.get("id") and m.get("status") in ("preparing", "running")]
+        nguon = cac[0] if cac else {}
+    buoc = [dict(b, phases=[dict(p) for p in list(b.get("phases") or [])]) for b in list(nguon.get("steps") or []) if isinstance(b, dict)]
+    return {"stage": nguon.get("stage"), "percent": nguon.get("percent"), "steps": _buoc_theo_cong_doan(buoc)}
 
 
 # Công đoạn của tác vụ lồng tiếng đứng sau từng "phase" mà dub._run_dub_job đang chạy (job["phase"])

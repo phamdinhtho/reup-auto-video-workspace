@@ -11550,8 +11550,16 @@ body[data-tier="xu_ly"] .page-head { display: none; }
 .wf-prog > #kq-steps li[data-state="pending"] .wf-dot { border-style: dashed; }
 .kq-slow .wf-bar > div { background: var(--warn-text); }
 .kq-tag-slow { margin-left: 8px; padding: 1px 7px; border-radius: 999px; background: var(--warn-bg); color: var(--warn-text); font-size: 11px; font-weight: 700; vertical-align: 1px; }
-/* Chi tiết bước con của một bước (kqBuocCon) nằm trong thẻ bước */
+/* Chi tiết của một bước (kqBuocCon): cây 3 cấp dùng lại `.wf-subs`, `.wf-sub-lang`, `.wf-sub-phase` của Tiến trình ở Chạy thủ công; thêm cột thời gian */
 #kq-steps .wfa-bsteps-wrap { margin-top: 10px; }
+#kq-steps .wfa-bsteps-wrap > .wf-subs { margin-top: 8px; }
+.wf-sub-lang[data-state="pending"] > .wf-sub-head { color: var(--muted); }
+.kq-gio { margin-left: auto; padding-left: 10px; color: var(--muted); font-size: 12px; font-weight: 400; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.wf-sub-t > .kq-gio { margin-left: 8px; padding-left: 0; }
+/* Thẻ bước hẹp: tên bước con có chỗ đủ rộng, trạng thái và thời gian của nó nằm ngay dưới tên (thẳng với chữ, bỏ qua chấm) */
+#kq-steps .wf-sub-head { flex-wrap: wrap; row-gap: 1px; }
+#kq-steps .wf-sub-head b { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+#kq-steps .wf-sub-head .kq-gio { flex: 0 0 100%; margin: 0 0 0 18px; padding: 0; }
 .kq-sp { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; }
 .kq-sp-h { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .kq-sp-h b { font-weight: 600; font-size: 14px; overflow-wrap: anywhere; }

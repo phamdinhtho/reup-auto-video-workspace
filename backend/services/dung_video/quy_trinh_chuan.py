@@ -172,10 +172,37 @@ BUOC_CON_TOI_DA = 12                                          # số bước con
 _TRANG_THAI_BUOC_CON = ("pending", "running", "done", "error", "skip")
 
 
-def gon_buoc(steps) -> list:
-    """Bước con của một công đoạn, gọn để lưu bền trong chỉ mục: [{name, status, seconds, detail}]. Nhận dạng dict của `long_tieng._ghi_buoc`
-    (`name`, `status`, `seconds`, `detail`, kèm `key`/`percent`/`started` mà ở đây bỏ đi) hoặc dict tự dựng. Chỉ là thông tin hiển thị: phần tử
-    sai dạng bị bỏ qua, không bao giờ ném lỗi."""
+GIAI_DOAN_TOI_DA = 10                                         # giai đoạn nhỏ (cấp 3) giữ lại cho mỗi bước con
+
+
+def gon_giai_doan(giai_doan, trang_thai_buoc: str = "done", truc_tiep: bool = False, bay_gio: float | None = None) -> list:
+    """Giai đoạn nhỏ của một bước con (cấp 3): [{text, status, seconds}] theo thứ tự xuất hiện, `seconds` = tổng thời gian đã chạy giai đoạn đó.
+    Giai đoạn còn `running` khi ghi bền (tác vụ lỗi hay tạm dừng giữa chừng) lấy theo trạng thái của bước (lỗi thì `error`, còn lại `done`);
+    ở chế độ trực tiếp thì giữ `running` và cộng thêm thời gian của đợt đang chạy."""
+    out: list = []
+    for p in list(giai_doan or []):
+        if not isinstance(p, dict) or len(out) >= GIAI_DOAN_TOI_DA:
+            continue
+        chu = str(p.get("text") or "").strip()[:160]
+        if not chu:
+            continue
+        tt = p.get("status") if p.get("status") in _TRANG_THAI_BUOC_CON else "done"
+        giay = p.get("seconds") if _la_so(p.get("seconds")) else 0.0
+        if tt == "running":
+            if truc_tiep:
+                if _la_so(p.get("started")) and bay_gio is not None:
+                    giay += max(0.0, bay_gio - p["started"])
+            else:
+                tt = "error" if trang_thai_buoc == "error" else "done"
+        out.append({"text": chu, "status": tt, "seconds": round(float(giay), 1)})
+    return out
+
+
+def gon_buoc(steps, truc_tiep: bool = False, bay_gio: float | None = None) -> list:
+    """Bước con của một công đoạn, gọn để lưu bền trong chỉ mục: [{name, status, seconds, detail, phases}]. Nhận dạng dict của `long_tieng._ghi_buoc`
+    (`name`, `status`, `seconds`, `detail`, `phases`, kèm `key`/`percent`/`started` mà ở đây bỏ đi) hoặc dict tự dựng. `phases` = giai đoạn nhỏ (cấp 3,
+    xem `gon_giai_doan`), chỉ có khi bước có ghi. `truc_tiep=True` (đang chạy, trang Kết quả video): bước đang chạy giữ thêm `percent` và `seconds` là
+    thời gian ĐÃ CHẠY tính tới `bay_gio`. Chỉ là thông tin hiển thị: phần tử sai dạng bị bỏ qua, không bao giờ ném lỗi."""
     out: list = []
     for b in list(steps or []):
         if not isinstance(b, dict) or len(out) >= BUOC_CON_TOI_DA:
@@ -183,13 +210,21 @@ def gon_buoc(steps) -> list:
         ten = str(b.get("name") or b.get("key") or "").strip()[:120]
         if not ten:
             continue
-        r = {"name": ten, "status": b.get("status") if b.get("status") in _TRANG_THAI_BUOC_CON else "done"}
+        tt = b.get("status") if b.get("status") in _TRANG_THAI_BUOC_CON else "done"
+        r = {"name": ten, "status": tt}
         giay = b.get("seconds")
-        if isinstance(giay, (int, float)) and not isinstance(giay, bool):
+        if truc_tiep and tt == "running" and _la_so(b.get("started")) and bay_gio is not None:
+            giay = max(0.0, bay_gio - b["started"])
+        if _la_so(giay):
             r["seconds"] = round(float(giay), 1)
+        if truc_tiep and tt == "running" and _la_so(b.get("percent")):
+            r["percent"] = max(0, min(100, round(b["percent"])))
         chi_tiet = str(b.get("detail") or "").strip()[:200]
         if chi_tiet:
             r["detail"] = chi_tiet
+        gd = gon_giai_doan(b.get("phases"), tt, truc_tiep, bay_gio)
+        if gd:
+            r["phases"] = gd
         out.append(r)
     return out
 

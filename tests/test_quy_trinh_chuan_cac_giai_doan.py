@@ -302,6 +302,116 @@ class ThoiGianBuocTest(LibraryCase):
         self.assertEqual(st["voice"]["started"], gio["voice"][0])
 
 
+class GiaiDoanNhoTest(unittest.TestCase):
+    """Giai đoạn nhỏ (cấp 3) của bước con: `long_tieng._ghi_buoc` ghi, `quy_trinh_chuan.gon_buoc` rút gọn."""
+
+    def _ghi(self, job, gio, *a, **kw):
+        with mock.patch.object(long_tieng.time, "time", return_value=gio):
+            long_tieng._ghi_buoc(job, *a, **kw)
+
+    def test_phase_changes_only_when_the_work_changes_and_timing_accumulates(self):
+        job = {}
+        self._ghi(job, 100.0, "lang:vi", "Dịch và đọc: Tiếng Việt", status="running", detail="Tiếng Việt: đang dịch nháp 12/334 dòng")
+        self._ghi(job, 110.0, "lang:vi", detail="Tiếng Việt: đang dịch nháp 200/334 dòng")        # cùng việc, chỉ khác số đếm: không thêm dòng
+        self._ghi(job, 130.0, "lang:vi", detail="Tiếng Việt: đang đọc bằng giọng Trúc Ly")
+        self._ghi(job, 190.0, "lang:vi", detail="Tiếng Việt: đang dịch nháp 300/334 dòng")        # quay lại việc cũ: mở lại, cộng dồn thời gian
+        self._ghi(job, 200.0, "lang:vi", status="done", detail="")
+        gd = job["steps"][0]["phases"]
+        self.assertEqual([p["text"] for p in gd], ["đang dịch nháp 300/334 dòng", "đang đọc bằng giọng Trúc Ly"])   # tên ngôn ngữ ở đầu chữ được bỏ
+        self.assertEqual([p["seconds"] for p in gd], [40.0, 60.0])                                                # 30 + 10 và 60
+        self.assertEqual({p["status"] for p in gd}, {"done"})
+
+    def test_terminal_detail_is_a_summary_not_a_phase_and_error_closes_the_phase(self):
+        job = {}
+        self._ghi(job, 10.0, "transcript", "Lời gốc", status="running")
+        self._ghi(job, 20.0, "transcript", status="done", detail="334 dòng, ngôn ngữ zh")
+        self.assertNotIn("phases", job["steps"][0])
+        self._ghi(job, 30.0, "render", "Dựng", status="running", detail="Đang vẽ phụ đề...")
+        self._ghi(job, 45.0, "render", status="error", detail="ffmpeg lỗi")
+        self.assertEqual([(p["text"], p["status"], p["seconds"]) for p in job["steps"][1]["phases"]], [("Đang vẽ phụ đề...", "error", 15.0)])
+
+    def test_gon_buoc_keeps_phases_and_live_mode_adds_elapsed_and_percent(self):
+        raw = [{"name": "Dịch và đọc: Tiếng Việt", "status": "running", "percent": 41.6, "started": 100.0, "detail": "x",
+                "phases": [{"text": "đang dịch", "status": "done", "seconds": 30.0}, {"text": "đang đọc", "status": "running", "seconds": 5.0, "started": 140.0}]}]
+        luu = quy_trinh_chuan.gon_buoc(raw)
+        self.assertNotIn("percent", luu[0])
+        self.assertEqual(luu[0]["phases"][1]["status"], "done")                       # ghi bền: giai đoạn còn chạy dở coi như xong (bước không lỗi)
+        live = quy_trinh_chuan.gon_buoc(raw, truc_tiep=True, bay_gio=160.0)
+        self.assertEqual((live[0]["status"], live[0]["percent"], live[0]["seconds"]), ("running", 42, 60.0))
+        self.assertEqual([(p["status"], p["seconds"]) for p in live[0]["phases"]], [("done", 30.0), ("running", 25.0)])   # 5 + (160 - 140)
+        loi = quy_trinh_chuan.gon_buoc([{**raw[0], "status": "error"}])
+        self.assertEqual(loi[0]["phases"][1]["status"], "error")
+
+    def test_language_step_is_split_into_translate_and_voice_steps(self):
+        b = {"key": "lang:vi", "name": "Dịch và đọc: Tiếng Việt", "status": "done", "percent": 100, "seconds": 90.0, "started": 1000.0, "detail": "",
+             "phases": [{"text": "đang dịch bằng DeepSeek", "status": "done", "seconds": 30.0, "t0": 1000.0, "t1": 1030.0},
+                        {"text": "đang rà lại", "status": "done", "seconds": 10.0, "t0": 1030.0, "t1": 1040.0},
+                        {"text": "đang đọc bằng giọng Trúc Ly", "status": "done", "seconds": 45.0, "t0": 1040.0, "t1": 1085.0},
+                        {"text": "đang ghép vào mốc thời gian", "status": "done", "seconds": 5.0, "t0": 1085.0, "t1": 1090.0}]}
+        chia = quy_trinh._buoc_theo_cong_doan([b])
+        self.assertEqual(sorted(chia), ["translate", "voice"])
+        self.assertEqual(chia["translate"][0]["name"], "Dịch: Tiếng Việt")
+        self.assertEqual([p["text"] for p in chia["translate"][0]["phases"]], ["đang dịch bằng DeepSeek", "đang rà lại"])
+        self.assertEqual(chia["voice"][0]["name"], "Đọc giọng: Tiếng Việt")
+        gio = quy_trinh._thoi_gian_theo_cong_doan(chia)
+        self.assertEqual((gio["translate"][1], gio["voice"][1]), (40.0, 50.0))        # công đoạn Dịch cũng có thời gian riêng
+        # không có giai đoạn (bản ghi cũ, hoặc ngôn ngữ chưa bắt đầu): giữ nguyên là MỘT bước của công đoạn voice
+        cu = quy_trinh._buoc_theo_cong_doan([{"key": "lang:vi", "name": "Dịch và đọc: Tiếng Việt", "status": "pending"}])
+        self.assertEqual(list(cu), ["voice"])
+
+
+class TienDoTrucTiepTest(LibraryCase):
+    """Trang Kết quả video của video ĐANG chạy: trạng thái, thời gian, phần trăm và giai đoạn nhỏ lấy từ tác vụ đang chạy."""
+
+    def _chay(self, steps, stage="Tiếng Việt: đang đọc bằng giọng Trúc Ly", job_id="J1"):
+        from backend.services.tang import san_sang
+        lib.set_flow("a1", "running", job_id=job_id, langs=["vi"], by="Quy trình thử")
+        job = {"id": job_id, "status": "running", "stage": stage, "percent": 50, "steps": steps}
+        with mock.patch.dict(quy_trinh._cac_tac_vu, {job_id: job}), mock.patch.object(san_sang.time, "time", return_value=1200.0):
+            return {b["key"]: b for b in san_sang.danh_gia_nguon(self.item())["buoc"]}
+
+    def test_running_video_shows_live_states_percent_and_three_levels(self):
+        buoc = self._chay([
+            {"key": "transcript", "name": "Lời gốc", "status": "done", "started": 1000.0, "seconds": 5.0, "detail": "Dùng lời gốc có sẵn (10 dòng)", "percent": 100},
+            {"key": "lang:vi", "name": "Dịch và đọc: Tiếng Việt", "status": "running", "percent": 42, "started": 1010.0, "detail": "", "seconds": None,
+             "phases": [{"text": "đang dịch nháp", "status": "done", "seconds": 40.0, "t0": 1010.0, "t1": 1050.0, "started": None},
+                        {"text": "đang đọc bằng giọng Trúc Ly", "status": "running", "seconds": 0.0, "t0": 1050.0, "t1": None, "started": 1050.0}]}])
+        self.assertEqual((buoc["transcript"]["state"], buoc["translate"]["state"], buoc["voice"]["state"], buoc["render"]["state"]),
+                         ("done", "done", "running", "pending"))
+        voice = buoc["voice"]
+        self.assertEqual(voice["phan_tram"], 42)
+        self.assertEqual(voice["seconds"], 150.0)                                                   # 1200 - 1050: đã chạy
+        self.assertEqual(voice["tien_do"], "Tiếng Việt: đang đọc bằng giọng Trúc Ly")
+        self.assertEqual(voice["steps"][0]["name"], "Đọc giọng: Tiếng Việt")
+        self.assertEqual([(p["text"], p["status"], p["seconds"]) for p in voice["steps"][0]["phases"]], [("đang đọc bằng giọng Trúc Ly", "running", 150.0)])
+        self.assertEqual(buoc["translate"]["steps"][0]["phases"][0]["text"], "đang dịch nháp")   # cấp 1 bước → cấp 2 bước con → cấp 3 giai đoạn
+        self.assertEqual(buoc["translate"]["seconds"], 40.0)
+
+    def test_old_stale_or_failed_records_show_as_waiting_during_a_run(self):
+        o = _opts()
+        sigs = quy_trinh_chuan.signatures(self.item(), o)
+        quy_trinh_chuan.record("a1", {"render": quy_trinh_chuan.make_record("failed", sigs["render"], error="lỗi cũ")})
+        buoc = self._chay([{"key": "lang:vi", "name": "Dịch và đọc: Tiếng Việt", "status": "pending"}])
+        self.assertNotEqual(buoc["render"]["state"], "failed")
+        self.assertIsNone(buoc["render"]["error"])
+
+    def test_no_job_yet_marks_the_first_unfinished_step_as_running_with_the_run_text(self):
+        from backend.services.tang import san_sang
+        lib.set_flow("a1", "running", langs=["vi"], by="Quy trình thử")             # chưa có tác vụ lồng tiếng: đang nhận dạng giọng và dịch tên
+        run = {"items": [{"id": "a1", "status": "preparing", "stage": "Đang nhận dạng giọng nói và dịch tên..."}]}
+        with mock.patch.dict(quy_trinh._runs, {"wf1": run}, clear=False), \
+                mock.patch.object(san_sang, "_tuy_chon", return_value=(_opts(), "Quy trình thử")):   # lần chạy của một quy trình đã biết: bước không dùng thì là OFF
+            buoc = {b["key"]: b for b in san_sang.danh_gia_nguon(self.item())["buoc"]}
+        self.assertEqual(buoc["transcript"]["state"], "running")
+        self.assertEqual(buoc["transcript"]["tien_do"], "Đang nhận dạng giọng nói và dịch tên...")
+
+    def test_finished_video_is_not_touched_by_the_live_overlay(self):
+        from backend.services.tang import san_sang
+        lib.set_flow("a1", "done", langs=["vi"], by="Quy trình thử")
+        self.assertIsNone(quy_trinh.tien_do_truc_tiep(self.item()))
+        self.assertNotIn("tien_do", {b["key"]: b for b in san_sang.danh_gia_nguon(self.item())["buoc"]}["transcript"])
+
+
 class InvalidateTest(LibraryCase):
     def test_drops_stage_and_descendants_and_their_saved_results(self):
         o = _opts()
