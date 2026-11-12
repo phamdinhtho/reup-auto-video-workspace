@@ -1,0 +1,105 @@
+/* Trang AI dịch: Grok (grok.com) đọc chữ trên hình, nơi CHÍNH (DeepSeek phụ). Đăng nhập bằng cookie dán vào (qua màn xác minh Cloudflare) hoặc bằng cửa sổ thường; xem backend/services/ai/grok_web.py.
+   Cookie chỉ đi một chiều (từ ô dán lên máy chủ): ô được xoá ngay sau khi lưu và máy chủ không bao giờ trả lại giá trị cookie, chỉ số lượng, miền, hạn dùng sớm nhất. Tiền tố `agk`. */
+
+let agkTimer = null;
+
+const agkKhi = (iso) => {
+  try { return new Date(iso).toLocaleString("vi-VN"); } catch { return iso; }
+};
+
+function agkSummary(d) {
+  if (!d.browser) return "Không tìm thấy Edge hoặc Chrome trên máy nên chưa dùng được cách này.";
+  if (d.login.state === "waiting") return d.login.message;
+  const ck = d.cookies;
+  const phan = [];
+  if (ck) {
+    phan.push(`Đã lưu ${ck.count} cookie (${ck.domains.join(", ")})`);
+    if (!ck.has_clearance) phan.push("thiếu cf_clearance nên Cloudflare có thể chặn");
+    if (!ck.has_session) phan.push("thiếu cookie sso nên có thể chưa đăng nhập");
+    if (ck.earliest_expiry) phan.push(`cookie hết hạn sớm nhất ${agkKhi(ck.earliest_expiry)}`);
+  } else {
+    phan.push("Chưa có cookie");
+  }
+  phan.push(d.logged_in_at ? `đã kiểm tra vào được ${d.label} lúc ${agkKhi(d.logged_in_at)}` : "chưa kiểm tra vào được");
+  return phan.join("; ") + ".";
+}
+
+function agkRender(d) {
+  const waiting = d.login.state === "waiting";
+  const loggedIn = !!d.logged_in_at;
+  $("agk-status").textContent = agkSummary(d);
+  $("agk-status").dataset.state = !d.browser ? "error" : waiting ? "run" : loggedIn ? "done" : "off";
+  $("agk-login").disabled = waiting || !d.browser;
+  $("agk-cancel").hidden = !waiting;
+  $("agk-test").disabled = waiting || !(d.cookies || loggedIn);
+  $("agk-del").disabled = waiting || !d.cookies;
+  if (d.login.state === "failed" && d.login.message) $("agk-note").textContent = d.login.message;
+  else if (d.last.ok === false && d.last.message) $("agk-note").textContent = "Lần gần nhất lỗi: " + d.last.message;
+  clearTimeout(agkTimer);
+  if (waiting) agkTimer = setTimeout(agkLoad, 2000);
+}
+
+async function agkLoad() {
+  try {
+    agkRender(await aiRequest("GET", "/api/grok"));
+  } catch {
+    $("agk-status").textContent = "Không đọc được trạng thái Grok.";
+  }
+}
+
+async function agkAct(method, url, body) {
+  $("agk-note").textContent = "";
+  try {
+    agkRender(await aiRequest(method, url, body));
+  } catch (e) {
+    $("agk-note").textContent = e.message;
+  }
+}
+
+$("agk-login").addEventListener("click", () => agkAct("POST", "/api/grok/login"));
+$("agk-cancel").addEventListener("click", () => agkAct("POST", "/api/grok/login/cancel"));
+
+$("agk-save").addEventListener("click", async () => {
+  const btn = $("agk-save");
+  const ta = $("agk-text");
+  const note = $("agk-note");
+  const text = ta.value;
+  if (!text.trim()) { note.textContent = "Hãy dán cookie vào ô trước."; return; }
+  btn.disabled = true;
+  note.textContent = "Đang lưu cookie...";
+  try {
+    const d = await aiRequest("POST", "/api/grok/cookies", { text });
+    ta.value = "";                                    // cookie không nằm lại trong trang sau khi đã lưu
+    const ck = d.cookies;
+    note.textContent = `✓ Đã lưu ${ck.count} cookie${d.cookies.dropped ? ` (bỏ ${ck.dropped} cookie không thuộc grok.com)` : ""}. Bấm nút Kiểm tra để xem vào được ${d.status.label} chưa.`;
+    agkRender(d.status);
+  } catch (e) {
+    note.textContent = "✗ " + e.message;
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+$("agk-test").addEventListener("click", async () => {
+  const btn = $("agk-test");
+  const note = $("agk-note");
+  btn.disabled = true;
+  note.textContent = "Đang kiểm tra: nạp cookie, mở grok.com trong cửa sổ ẩn và tìm ô nhập (không gửi gì), có thể mất tới 1 phút...";
+  try {
+    const d = await aiRequest("POST", "/api/grok/test");
+    note.textContent = `✓ Grok sẵn sàng (${d.ms} ms). Ô chọn file: ${d.files && d.files.length ? (d.files.some((f) => f.multiple) ? "nhận nhiều file" : "một file") : "chưa thấy (hiện sau khi bấm nút đính kèm)"}.`;
+  } catch (e) {
+    note.textContent = "✗ " + e.message;
+  } finally {
+    btn.disabled = false;
+    agkLoad();
+  }
+});
+
+$("agk-del").addEventListener("click", async () => {
+  const ok = await confirmDialog("Xoá bản cookie Grok đã lưu trên máy này? Phiên đang có trong trình duyệt chung (nếu có) vẫn giữ nguyên.",
+    { title: "Xoá cookie Grok?", ok: "Xoá", cancel: "Thôi", danger: true });
+  if (ok) agkAct("DELETE", "/api/grok/cookies");
+});
+
+agkLoad();

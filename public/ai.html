@@ -157,6 +157,20 @@
 
           <!-- Tab 3: Meta AI lấy lời từ video -->
           <div id="aip-lab" class="ai-panel" role="tabpanel" aria-labelledby="ait-lab" hidden>
+            <section class="card ai-svc" aria-labelledby="agk-h">
+              <div class="ai-head">
+                <h2 id="agk-h" class="aik-h"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-eye"/></svg>Grok đọc chữ trên hình (chính)<button class="tip" type="button" data-tip-for="agk-help" aria-expanded="false" aria-controls="agk-help" aria-label="Giải thích" title="Giải thích"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-info"/></svg></button></h2>
+                <div class="ai-acts"><button id="agk-login" class="btn secondary small icon-btn" type="button" title="Đăng nhập Grok bằng cửa sổ riêng" aria-label="Đăng nhập Grok bằng cửa sổ riêng"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-link"/></svg></button><button id="agk-cancel" class="btn secondary small icon-btn" type="button" title="Huỷ đăng nhập" aria-label="Huỷ đăng nhập" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-x"/></svg></button><button id="agk-test" class="btn secondary small icon-btn" type="button" title="Kiểm tra" aria-label="Kiểm tra" disabled><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-zap"/></svg></button><button id="agk-del" class="btn secondary small icon-btn" type="button" title="Xoá cookie đã lưu" aria-label="Xoá cookie đã lưu" disabled><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-trash"/></svg></button></div>
+              </div>
+              <div id="agk-help" class="ai-tipbox" hidden><p class="hint">Grok là nơi CHÍNH đọc chữ in trên hình (đính được tới 100 ảnh một tin), DeepSeek là nơi phụ khi Grok lỗi. grok.com bắt xác minh Cloudflare ("Xác minh bạn là con người") nên không đăng nhập tự động được: dán cookie đăng nhập lấy từ chính trình duyệt Edge của bạn.</p><p class="hint">Cách lấy: đăng nhập grok.com (nên dùng tài khoản phụ) ở Edge, cài tiện ích Cookie-Editor, mở grok.com, bấm Export &gt; JSON rồi dán vào ô bên dưới. Cần có <b>cf_clearance</b> và <b>sso</b>; lấy từ cùng máy, cùng trình duyệt và cùng mạng với AutoReup (cf_clearance gắn với chúng). Cookie chỉ lưu trên máy này (data/grok_cookies.json), không bao giờ hiện lại ở đây hay ghi vào nhật ký.</p><p class="hint">Nếu không dán được cookie, bấm nút đăng nhập để mở cửa sổ thường, tự vượt xác minh và đăng nhập rồi đóng cửa sổ.</p></div>
+              <details class="ai-more" id="agk-more">
+                <summary>Dán cookie đăng nhập grok.com</summary>
+                <textarea id="agk-text" class="text-input" rows="5" spellcheck="false" autocomplete="off" aria-label="Cookie đăng nhập grok.com" placeholder="Dán JSON (Cookie-Editor) hoặc Netscape cookies.txt"></textarea>
+                <div class="ai-acts"><button id="agk-save" class="btn small" type="button">Lưu cookie</button></div>
+              </details>
+              <div id="agk-status" class="ai-status" aria-live="polite"></div>
+              <div id="agk-note" class="hint" aria-live="polite"></div>
+            </section>
             <section class="card ai-svc" aria-labelledby="aim-h">
               <div class="ai-head">
                 <h2 id="aim-h" class="aik-h"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-film"/></svg>Meta AI lấy lời từ video<button class="tip" type="button" data-tip-for="aim-help" aria-expanded="false" aria-controls="aim-help" aria-label="Giải thích" title="Giải thích"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-info"/></svg></button></h2>
@@ -192,6 +206,7 @@
   <script src="js/pages/aichatgpt.js"></script>
   <script src="js/pages/aiweb.js"></script>
   <script src="js/pages/aigemini.js"></script>
+  <script src="js/pages/aigrok.js"></script>
   <script src="js/pages/aimeta.js"></script>
   <script src="js/pages/aiorder.js"></script>
 </body>

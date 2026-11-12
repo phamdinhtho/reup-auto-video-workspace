@@ -11,6 +11,7 @@ Mốc thời gian lấy từ vị trí khung, AI chỉ trả chữ. Kết quả 
 import difflib
 import hashlib
 import io
+import os
 import re
 import shutil
 import subprocess
@@ -19,7 +20,7 @@ import threading
 from fastapi import HTTPException
 
 from backend.services.kho_video import kho as lib
-from backend.services.ai import chat_web
+from backend.services.ai import chat_web, meta_web
 from backend.services.phu_de import vi_tri_chu
 from backend.services.he_thong.co_so_tac_vu import THU_MUC_BIEN_TAP, FFMPEG, _kiem_tra_huy, _tac_vu_moi, _do_file, _yeu_cau_bien_tap, _chay_tien_trinh
 from backend.services.he_thong.luu_tru import tao_ma_moi
@@ -120,6 +121,9 @@ def build_cues(texts: list, step: float) -> list:
 
 GUTTER = 72                    # bề rộng cột đen bên trái mỗi dải, nơi in số thứ tự dải
 READ_ATTEMPTS = 3              # số lần thử cho MỖI lần hỏi (tính cả lần đầu); lần cuối mở phiên mới và chia lần hỏi làm đôi (ít ảnh hơn)
+READ_ATTEMPTS_CO_META = 2      # khi có Meta AI dự phòng: DeepSeek chỉ thử chừng này lần (lần cuối mở phiên mới và chia đôi) rồi chuyển sang Meta AI
+META_THAY_SAU = 2              # sau chừng này lần hỏi DeepSeek hỏng mà Meta AI đọc được: các lần hỏi còn lại của video đi thẳng Meta AI
+OCR_META_DU_PHONG = os.environ.get("OCR_META", "0") == "1"      # TUỲ CHỌN, TẮT mặc định (người dùng 12/11/2026: Meta AI quá chậm, đo 38 đến 273 giây cho 10 ảnh): OCR_META=1 thì DeepSeek lỗi sẽ gửi qua Meta AI (cần đã đăng nhập)
 READ_FAILS_MAX = 2             # số lần hỏi hỏng (đã thử hết READ_ATTEMPTS) LIÊN TIẾP thì dừng cả việc đọc (hết lượt hoặc đứt phiên)
 READ_FAILS_SHARE = 1 / 3       # tỉ lệ lần hỏi hỏng cả việc vượt mức này thì coi kết quả không dùng được
 
@@ -175,11 +179,28 @@ def stack_strips(strips: list, first: int = 1) -> bytes:
     return buf.getvalue()
 
 
-def _ask_stacks(group: list, names: str) -> list:
-    """Hỏi DeepSeek chữ của các dải trong `group` (mỗi phần tử là các dải của một ảnh); số dải đánh liên tục từ 1 trong lần hỏi này."""
+def _ask_stacks(group: list, names: str, ask=None) -> list:
+    """Hỏi DeepSeek chữ của các dải trong `group` (mỗi phần tử là các dải của một ảnh); số dải đánh liên tục từ 1 trong lần hỏi này.
+    `ask(ảnh, tên ngôn ngữ, số dải mỗi ảnh)` thay DeepSeek bằng nơi khác (Meta AI dự phòng); không truyền thì `chat_web.ocr_images` (tra lúc gọi)."""
     counts = [len(s) for s in group]
     images = [stack_strips(s, 1 + sum(counts[:j])) for j, s in enumerate(group)]
-    return chat_web.ocr_images(images, names, counts)
+    return (ask or chat_web.ocr_images)(images, names, counts)
+
+
+def _meta_san_sang() -> bool:
+    """Có dùng Meta AI làm dự phòng khi DeepSeek đọc chữ lỗi không: bật (`OCR_META=0` để tắt) và Meta AI đã đăng nhập. Tra lúc gọi để test chặn được."""
+    return OCR_META_DU_PHONG and meta_web.da_dang_nhap()
+
+
+def _ask_stacks_meta(group: list, names: str, job: dict) -> list:
+    """Như `_ask_stacks` nhưng gửi qua Meta AI. Meta AI chỉ nhận tối đa `meta_web.OCR_IMAGES_MAX` (10) file mỗi tin nên một lần hỏi của DeepSeek (tới 32 ảnh) được chia thành
+    nhiều tin; mỗi tin đánh số dải lại từ 1 (như khi chia đôi lần hỏi). Người dùng huỷ thì dừng ngay trong lúc chờ Meta AI."""
+    out: list = []
+    toi_da = meta_web.OCR_IMAGES_MAX
+    huy = lambda: _kiem_tra_huy(job)                                  # noqa: E731
+    for i in range(0, len(group), toi_da):
+        out += _ask_stacks(group[i:i + toi_da], names, ask=lambda images, nm, counts: meta_web.ocr_images(images, nm, counts, kiem_tra_huy=huy))
+    return out
 
 
 def _ma_lan_hoi(group: list, names: str) -> str:
@@ -198,7 +219,10 @@ def _read_batches(strips: list, lang: str | None, job: dict, lo: float, hi: floa
     được huỷ cả video dài); số lần hỏi hỏng ghi vào job["read_failed"]. Hỏng liên tiếp READ_FAILS_MAX lần hoặc hỏng quá
     READ_FAILS_SHARE tổng số lần hỏi thì dừng với lỗi.
     `nho` = {"doc": () -> {mã lần hỏi: chữ từng dải}, "ghi": (dict) -> None}: LÀM ĐẾN ĐÂU LƯU ĐẾN ĐÓ. Lần hỏi nào đã đọc xong (cùng ảnh) thì dùng lại, không hỏi
-    DeepSeek lần nữa; mỗi lần hỏi thành công được lưu ngay (lần hỏi hỏng thì không lưu, lần sau thử lại đúng phần đó)."""
+    DeepSeek lần nữa; mỗi lần hỏi thành công được lưu ngay (lần hỏi hỏng thì không lưu, lần sau thử lại đúng phần đó).
+    DỰ PHÒNG META AI (người dùng yêu cầu 12/11/2026: "lỗi thì chuyển sang gửi qua Meta AI"): khi Meta AI đã đăng nhập (`_meta_san_sang`), DeepSeek chỉ thử `READ_ATTEMPTS_CO_META` lần
+    (lần cuối vẫn mở cửa sổ mới và chia đôi) rồi lần hỏi đó đi qua Meta AI; sau `META_THAY_SAU` lần hỏi DeepSeek hỏng mà Meta AI đọc được thì các lần hỏi còn lại của video dùng thẳng
+    Meta AI (khỏi chờ DeepSeek hỏng lại từng lần). Số lần hỏi đã đi qua Meta AI ghi vào job["read_meta"]."""
     names = LANG_NAMES.get((lang or "").split("-")[0], "any-language")
     stacks = [strips[i:i + STACK] for i in range(0, len(strips), STACK)]
     out = []
@@ -206,12 +230,17 @@ def _read_batches(strips: list, lang: str | None, job: dict, lo: float, hi: floa
     total = max(1, -(-len(stacks) // n))
     failed = streak = 0
     job["read_failed"] = 0
+    job["read_meta"] = 0
     da_doc: dict = {}
     if nho is not None:
         try:
             da_doc = dict(nho["doc"]() or {})
         except Exception:
             da_doc = {}
+    co_meta = _meta_san_sang()
+    so_lan = READ_ATTEMPTS_CO_META if co_meta else READ_ATTEMPTS
+    deepseek_hong = 0                                 # số lần hỏi DeepSeek hỏng hẳn mà Meta AI đọc được
+    bo_deepseek = False                               # đã hỏng đủ nhiều: các lần hỏi còn lại đi thẳng Meta AI
     for b in range(0, len(stacks), n):
         _kiem_tra_huy(job)
         group = stacks[b:b + n]
@@ -226,9 +255,9 @@ def _read_batches(strips: list, lang: str | None, job: dict, lo: float, hi: floa
             continue
         job["stage"] = f"Đang đọc chữ trên hình bằng DeepSeek (lần {k}/{total})..."
         part, last_error = None, None
-        for attempt in range(1, READ_ATTEMPTS + 1):
+        for attempt in range(1, (0 if bo_deepseek else so_lan) + 1):
             _kiem_tra_huy(job)
-            last = attempt == READ_ATTEMPTS and attempt > 1
+            last = attempt == so_lan and attempt > 1
             if last:
                 chat_web.reset_session()             # lần cuối: mở cửa sổ mới phòng trang chat bị kẹt (mỗi lần hỏi vốn đã là cuộc trò chuyện mới)
             try:
@@ -242,7 +271,20 @@ def _read_batches(strips: list, lang: str | None, job: dict, lo: float, hi: floa
                 if job.get("cancel"):
                     raise
                 last_error = e
-                job["stage"] = f"DeepSeek trả lỗi, đang thử lại ({attempt}/{READ_ATTEMPTS}) lần hỏi {k}/{total}..."
+                job["stage"] = f"DeepSeek trả lỗi, đang thử lại ({attempt}/{so_lan}) lần hỏi {k}/{total}..."
+        if part is None and co_meta:                  # DeepSeek hỏng (hoặc đã bỏ hẳn): gửi qua Meta AI
+            job["stage"] = (f"Đang đọc chữ trên hình bằng Meta AI (lần {k}/{total})..." if bo_deepseek
+                            else f"DeepSeek lỗi, đang gửi qua Meta AI (lần {k}/{total})...")
+            try:
+                part = _ask_stacks_meta(group, names, job)
+                job["read_meta"] += 1
+                if not bo_deepseek:
+                    deepseek_hong += 1
+                    bo_deepseek = deepseek_hong >= META_THAY_SAU
+            except (chat_web.WebChatError, meta_web.MetaWebError) as e:
+                if job.get("cancel"):
+                    raise
+                last_error = e                         # Meta AI cũng hỏng: coi như lần hỏi hỏng như trước (chữ trống, thử lại ở lần chạy sau)
         if part is None:
             failed += 1
             streak += 1

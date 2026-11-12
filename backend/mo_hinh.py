@@ -136,6 +136,12 @@ class CapNhatAnnamax(BaseModel):
     max_words: int | None = None  # số từ tối đa mỗi tin theo gói Annamax (Free = 100); None = giữ nguyên
 
 
+class NhapCookieGrok(BaseModel):
+    # Nội dung cookie đăng nhập grok.com (JSON hoặc Netscape). CỐ Ý KHÔNG đặt `max_length`/ràng buộc nào: khi vi phạm, pydantic đưa nguyên giá trị đã nhập vào thông báo lỗi 422
+    # (lộ cookie ra response và log). Kiểm tra độ dài làm trong `grok_web.parse_cookies` với thông báo không chứa nội dung.
+    text: str
+
+
 class BatTatDichBangKhoa(BaseModel):
     enabled: bool                 # bật/tắt dịch bằng API key đang dùng (key vẫn được giữ)
 

@@ -456,6 +456,135 @@ def ask_video(path: str, prompt: str, job: dict, force_new: bool = False) -> str
             pass
 
 
+# ---------------------------------------------------------------- đọc chữ trên ảnh (dự phòng khi DeepSeek lỗi, xem doc_chu._read_batches)
+# Đã dò thật 12/11/2026 (tài khoản đã đăng nhập, giao diện tiếng Việt): `input[type=file]` của Meta AI nhận NHIỀU ảnh một lần (multiple), đính 8 ảnh xếp dải rồi gửi thì đọc đúng
+# cả 32 dải trong 13 giây. Nút "Gửi" bật khi ảnh tải xong (cùng dấu hiệu `ask_video` dùng; số vòng tròn tiến độ trên trang KHÔNG đáng tin vì luôn còn một cái). Meta AI dựng khối
+# JSON thành khung xem dạng cây (Tree/Raw) nên `innerText` không còn là JSON đọc lại được: bắt trả lời bằng các dòng chữ thuần `số dải | chữ` rồi một dòng `DONE`.
+OCR_IMAGES_MAX = 10            # số file tối đa mỗi tin gửi Meta AI (người dùng xác nhận và đã đo 12/11/2026: gửi 12 file thì trang chỉ nhận 10, nên 12, 16, 32 đều "chưa nhận xong")
+OCR_UPLOAD_TIMEOUT = 120       # giây chờ mọi ảnh tải lên xong (nút Gửi bật)
+OCR_ANSWER_TIMEOUT = 300       # giây chờ câu trả lời
+OCR_LINE_RE = re.compile(r"^\s*(\d{1,4})\s*\|\s*(.+?)\s*$")
+OCR_REPLY_LINES = ("Reply with ONLY plain text, no code block, no JSON, no markdown, no commentary: one line for each strip that HAS text, in the format "
+                   "<strip number> | <the text> (the strip number, a vertical bar, then the text), in ascending order of strip number; if a strip has "
+                   "several lines of text join them with ' / '; skip strips without text. After the last line write one final line that contains only "
+                   "the word DONE (write only DONE if no strip has any text). ")
+_OCR_THUMBS_SCRIPT = """(() => {
+  const n = [...document.querySelectorAll('img')].filter((i) => i.offsetParent !== null && /^(blob|data):/.test(i.src)).length;
+  const b = [...document.querySelectorAll('button')].find((x) => (x.getAttribute('aria-label') || '').trim() === 'Gửi');
+  return JSON.stringify({thumbs: n, send: b ? !(b.disabled || b.getAttribute('aria-disabled') === 'true') : null});
+})()"""
+
+
+def parse_ocr_reply(text: str, n: int) -> tuple:
+    """(chữ từng dải 1..n, đã thấy dòng DONE chưa) từ chữ của trang: lấy các dòng `số dải | chữ` đứng trước dòng DONE. Lời nhờ trong khung tin của người dùng chỉ có chỗ
+    đánh dấu `<strip number> | <the text>` (không có số) nên không bị lẫn vào."""
+    out = [""] * n
+    done = False
+    for ln in (text or "").splitlines():
+        if ln.strip().upper() == "DONE":
+            done = True
+            break
+        m = OCR_LINE_RE.match(ln)
+        if m and 1 <= int(m.group(1)) <= n and m.group(2):
+            k = int(m.group(1)) - 1
+            out[k] = (out[k] + " " + m.group(2)).strip()          # cùng một số dải hai lần: nối lại, không mất chữ
+    return out, done
+
+
+def ocr_images(images: list, languages: str = "Chinese", counts: list | None = None, kiem_tra_huy=None) -> list:
+    """Đọc chữ in trên các dải hình bằng Meta AI (cùng ảnh xếp dải và cùng cách đánh số với `chat_web.ocr_images`, để thay thế nhau được). MỖI LẦN MỞ CUỘC TRÒ CHUYỆN MỚI.
+    Trả một chuỗi cho MỖI DẢI (rỗng nếu không có chữ). Lỗi là MetaWebError. `kiem_tra_huy()` được gọi mỗi vòng chờ và tự ném lỗi khi người dùng huỷ."""
+    import shutil
+    import tempfile
+    from pathlib import Path
+    if not images:
+        return []
+    counts = list(counts) if counts else [1] * len(images)
+    if len(counts) != len(images):
+        raise MetaWebError("Số dải của từng ảnh không khớp số ảnh.")
+    if len(images) > OCR_IMAGES_MAX:
+        raise MetaWebError(f"Chỉ gửi được tối đa {OCR_IMAGES_MAX} ảnh mỗi lần cho {LABEL}.")
+    n = sum(counts)
+    prompt = chat_web.ocr_prompt(len(images), counts, languages, reply=OCR_REPLY_LINES, note="")
+    tmp = Path(tempfile.mkdtemp(prefix="meta_ocr_"))
+    try:
+        paths = []
+        for i, data in enumerate(images, 1):
+            if not isinstance(data, (bytes, bytearray)) or not data or len(data) > chat_web.MAX_IMAGE_BYTES:
+                raise MetaWebError("Ảnh đính kèm rỗng hoặc quá lớn.")
+            duoi = ".png" if bytes(data[:4]) == b"\x89PNG" else ".jpg"
+            p = tmp / f"khung-{i:02d}{duoi}"
+            p.write_bytes(bytes(data))
+            paths.append(str(p).replace("\\", "/"))
+        if not _browser_lock.acquire(timeout=QUEUE_TIMEOUT):
+            raise MetaWebError(f"{LABEL} đang bận với lượt khác, hãy thử lại sau.")
+        try:
+            cdp, sid = _page()
+            _open_chat(cdp, sid, force_new=True)
+            cdp.call("DOM.enable", session=sid)
+            node, deadline = None, time.time() + O_CHON_FILE_CHO
+            while not node and time.time() < deadline:
+                doc = cdp.call("DOM.getDocument", {"depth": 1}, session=sid)
+                node = cdp.call("DOM.querySelector", {"nodeId": doc["root"]["nodeId"], "selector": "input[type=file]"}, session=sid).get("nodeId")
+                if not node:
+                    time.sleep(0.5)
+            if not node:
+                raise MetaWebError("Không thấy ô chọn file của Meta AI: giao diện trang có thể đã đổi.")
+            cdp.call("DOM.setFileInputFiles", {"files": paths, "nodeId": node}, session=sid)
+            t0, stable = time.time(), 0
+            while time.time() - t0 < OCR_UPLOAD_TIMEOUT:                     # đủ ảnh thu nhỏ và nút Gửi bật (ảnh tải xong), giữ qua 3 lần đọc liền để chắc
+                if kiem_tra_huy:
+                    kiem_tra_huy()
+                try:
+                    st = json.loads(chat_web._eval(cdp, sid, _OCR_THUMBS_SCRIPT))
+                except Exception:
+                    st = {}
+                stable = stable + 1 if (int(st.get("thumbs") or 0) >= len(images) and st.get("send")) else 0
+                if stable >= 3:
+                    break
+                time.sleep(0.5)
+            else:
+                raise MetaWebError(f"{LABEL} chưa nhận xong {len(images)} ảnh (quá lớn, quá nhiều hoặc bị từ chối).")
+            chat_web._eval(cdp, sid, "document.querySelector('textarea').focus()")
+            cdp.call("Input.insertText", {"text": prompt}, session=sid, timeout=30)
+            time.sleep(0.5)
+            if chat_web._eval(cdp, sid, _SEND_CLICK) is not True:
+                raise MetaWebError("Không bấm được nút Gửi của Meta AI.")
+            t_send, last, changed = time.time(), "", time.time()
+            while time.time() - t_send < OCR_ANSWER_TIMEOUT:
+                if kiem_tra_huy:
+                    kiem_tra_huy()
+                time.sleep(0.7)
+                cur = chat_web._eval(cdp, sid, "document.body.innerText") or ""
+                if cur != last:
+                    last, changed = cur, time.time()
+                    continue
+                out, done = parse_ocr_reply(cur, n)
+                if done and time.time() - changed >= 1.5:                       # thấy dòng DONE và chữ đã đứng yên
+                    _set_last(True)
+                    if _session is not None:
+                        _session["used"] = time.time()
+                    return out
+            raise MetaWebError(f"{LABEL} không trả lời đúng định dạng sau {OCR_ANSWER_TIMEOUT} giây.")
+        except MetaWebError as e:
+            _set_last(False, str(e))
+            raise
+        except RuntimeError:
+            raise
+        except Exception as e:
+            try:
+                _close_session()
+            except Exception:
+                pass
+            err = MetaWebError(f"Không điều khiển được trình duyệt ({type(e).__name__}: {str(e)[:80]}).")
+            _set_last(False, str(err))
+            raise err from None
+        finally:
+            _browser_lock.release()
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 # ---------------------------------------------------------------- tạo / sửa ảnh bìa (dự phòng khi Gemini hết hạn mức)
 # Đã dò thật 04/11/2026 (tài khoản đã đăng nhập, giao diện tiếng Việt): đính kèm ảnh bằng `input[type=file]` rồi gửi lời nhờ "Edit the attached image..." thì Meta AI tự hiểu
 # là sửa ảnh ("Chỉnh sửa ảnh theo yêu cầu"), mất khoảng 35 giây và trả MỘT ảnh `<img alt="gallery/image_YYYYMMDD_HHMMSS.webp">` 2096x1184 (khổ 16:9 như ảnh gửi), host

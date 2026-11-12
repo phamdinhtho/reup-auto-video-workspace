@@ -5,11 +5,12 @@ from fastapi.concurrency import run_in_threadpool
 
 from backend.mo_hinh import (
     YeuCauKiemTraKetNoiAI, BatTatDichBangKhoa, TaoKhoaAI, CapNhatKhoaAI, YeuCauXemTruocModelAI, YeuCauDichVanBan, CapNhatWebChat,
-    CapNhatAnnamax,
+    CapNhatAnnamax, NhapCookieGrok,
 )
 from backend.services.ai import annamax
 from backend.services.ai import chatgpt_web
 from backend.services.ai import gemini_web
+from backend.services.ai import grok_web
 from backend.services.ai import meta_web
 from backend.services.ai import dich as tr
 from backend.services.ai import chat_web
@@ -225,6 +226,45 @@ async def kiem_tra_meta():
     try:
         return await run_in_threadpool(meta_web.check)
     except meta_web.MetaWebError as loi:
+        raise HTTPException(502, str(loi))
+
+
+# Grok (grok.com): nơi CHÍNH đọc chữ in trên hình, DeepSeek phụ. Đăng nhập bằng COOKIE dán vào (qua màn xác minh Cloudflare), hoặc bằng cửa sổ thường. Không route nào trả giá trị cookie.
+@bo_dinh_tuyen.get("/api/grok")
+async def lay_trang_thai_grok():
+    return grok_web.status()
+
+
+@bo_dinh_tuyen.post("/api/grok/cookies")
+async def nhap_cookie_grok(yeu_cau: NhapCookieGrok):
+    try:
+        thong_tin = await run_in_threadpool(grok_web.import_cookies, yeu_cau.text)
+    except grok_web.GrokWebError as loi:
+        raise HTTPException(400, str(loi))
+    return {"cookies": thong_tin, "status": grok_web.status()}
+
+
+@bo_dinh_tuyen.delete("/api/grok/cookies")
+async def xoa_cookie_grok():
+    return await run_in_threadpool(grok_web.delete_cookies)
+
+
+@bo_dinh_tuyen.post("/api/grok/login")
+async def bat_dau_dang_nhap_grok():
+    return grok_web.login_start()
+
+
+@bo_dinh_tuyen.post("/api/grok/login/cancel")
+async def huy_dang_nhap_grok():
+    return grok_web.login_cancel()
+
+
+@bo_dinh_tuyen.post("/api/grok/test")
+async def kiem_tra_grok():
+    """Kiểm tra phiên: nạp cookie, mở trang và tìm ô nhập, không gửi gì."""
+    try:
+        return await run_in_threadpool(grok_web.check)
+    except grok_web.GrokWebError as loi:
         raise HTTPException(502, str(loi))
 
 
