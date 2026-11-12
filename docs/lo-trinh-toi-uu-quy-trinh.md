@@ -73,10 +73,10 @@ Thứ tự theo lợi ích trên rủi ro. Ước tính phút là cho video 75 p
 
 ### Giai đoạn C: kiểm tra đúng trước khi tối ưu thêm
 
-**B4 (kiểm chứng). Thứ tự cắt khung và phụ đề.**
-- Rủi ro: phụ đề mới được in lên khung nguồn ở bước dựng; sau đó bước chỉnh sửa cắt khung hoặc đổi khung (`crop`, `format`). Nếu quy trình có cắt thì phụ đề bị cắt, dịch chỗ hoặc phóng theo hình. Trong `_build_ffmpeg` thứ tự đúng đã có, nhưng đường hai bước không đi qua nó.
-- **Chưa kiểm chứng:** chưa xem tuỳ chọn của quy trình "Thơ Phạm Review" có bật `crop`/`format` không, và nhãn "cắt, khung hình" trên thẻ là chữ chung. Việc cần làm: mở thành phẩm thật và xem vị trí phụ đề (MEMORY.md: kiểm ảnh/video bằng cách MỞ XEM, đừng chỉ tin test).
-- Nếu có lỗi, B1 hướng A sửa luôn; không thì bỏ qua mục này.
+**B4 (kiểm chứng). Thứ tự cắt khung và phụ đề. ĐÃ KIỂM 12/11/2026 — không có lỗi với cấu hình hiện tại.**
+- Rủi ro nêu ra: phụ đề mới được in lên khung nguồn ở bước dựng; sau đó bước chỉnh sửa cắt khung hoặc đổi khung (`crop`, `format`). Nếu quy trình có cắt thì phụ đề bị cắt, dịch chỗ hoặc phóng theo hình.
+- **Đã kiểm:** quy trình "Quy Trình - Thơ Phạm Review" KHÔNG bật `crop` và không đổi `format` (chỉ có logo góc trái trên + che mờ 2 góc trên), nên rủi ro không xảy ra. Trích 3 khung hình của thành phẩm thật (phút 5, 20, 50) qua `/api/library/{id}/file` và mở xem: phụ đề Việt nằm đúng đáy, nguyên vẹn, viền đen rõ; logo tròn đè lên vùng góc đã làm mờ (dấu kênh gốc biến mất); không sót chữ Trung ở góc.
+- **Rủi ro vẫn TIỀM ẨN** cho quy trình nào sau này bật `crop`/`format` cùng in phụ đề: đường hai bước in phụ đề ở bước dựng (chưa qua `_build_ffmpeg` của chỉnh sửa) rồi mới cắt, nên phụ đề đã nằm trong điểm ảnh và sẽ bị cắt/phóng theo. B1 hướng A (một lệnh ffmpeg, thứ tự crop → phụ đề đã đúng sẵn trong `_build_ffmpeg`) sửa tận gốc; trước khi có B1 thì đừng bật cắt khung cùng in phụ đề ở quy trình dịch.
 
 **C1. Giảm chờ vô ích ở đọc chữ và dịch (ước tính 2 đến 4 phút, không chắc).**
 - Chờ chat ChatGPT không phản hồi 2p16s (thử lại 3/3) và Grok lỗi rồi chuyển DeepSeek: xem `READ_ATTEMPTS*`, ngân sách chờ, và nhật ký lỗi để biết là lỗi lặp lại hay ngẫu nhiên trước khi đổi ngưỡng. Mỗi lần giảm thời gian chờ có nguy cơ bỏ cuộc sớm khi trang chỉ chậm.
@@ -92,7 +92,7 @@ Thứ tự theo lợi ích trên rủi ro. Ước tính phút là cho video 75 p
 ## 5. Thứ tự đề xuất và cách đo
 
 1. **A1** (hiển thị đúng): **đã làm 12/11/2026**, mọi số đo sau dựa vào nó.
-2. **B4** (xem thành phẩm thật): vài phút, quyết định B1 có kèm sửa lỗi hay không.
+2. **B4** (xem thành phẩm thật): **đã kiểm 12/11/2026**, không có lỗi với cấu hình hiện tại; rủi ro chỉ tiềm ẩn khi quy trình bật cắt khung cùng in phụ đề (B1 hướng A sẽ sửa tận gốc).
 3. **B1**: đo hướng B trước trên đoạn 5 phút; nếu không nhanh hơn thì làm hướng A.
 4. **B3**, **B2**, **C1**: sau khi B1 xong, đo lại đường găng rồi mới chọn tiếp.
 
