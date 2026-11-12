@@ -1186,20 +1186,7 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                         style = "FontSize=18,Outline=2,Shadow=0,MarginV=24"
                         steps.append(f"{cur}subtitles={burn_srt}.srt:force_style='{style}'[vout]")
                         cur = "[vout]"
-                    if gop is not None:
-                        # Gộp chỉnh sửa tự động vào CÙNG đồ thị lọc (một lần mã hoá thay vì dựng rồi mã hoá lại): chuỗi lọc của chỉnh sửa nhận nhãn hình cuối của bước
-                        # dựng làm đầu vào. Đầu vào phụ của nó (logo, mặt nạ che...) đánh số tiếp sau mọi đầu vào của bước dựng; nhãn trung gian của hai chuỗi
-                        # đều đổi tên (cùng dùng `[r0]`, `[vout]`...: nhãn đầu ra phải duy nhất trong cả đồ thị).
-                        dau_vao_sua, buoc_sua, nhan_ra, _, _ = _loc_hinh(job_dir, gop["req"], gop["nguon"], gop["info"].get("width"), gop["info"].get("height"),
-                                                                           None, cmd.count("-i"), "[gsrc]", False)
-                        steps.append(f"{cur}null[gsrc]")
-                        steps += doi_ten_nhan(buoc_sua, "e_", giu=("gsrc",))
-                        cmd += dau_vao_sua
-                        cur = doi_ten_nhan([nhan_ra], "e_", giu=("gsrc",))[0]
-                    if steps:
-                        cmd += ["-filter_complex", ";".join(steps), "-map", cur]
-                    else:
-                        cmd += ["-map", "0:v:0"]
+                    # Thứ tự các luồng tiếng tính TRƯỚC khi ghép đồ thị lọc: cắt đầu/cuối khi gộp cần một bước lọc cho luồng tiếng đầu tiên nằm trong cùng đồ thị
                     orig = None
                     if orig_idx is not None:
                         orig = (f"{orig_idx}:a:0?", DUB_LANGS.get(src_lang or "", ("", "", "und", ""))[2], "Tiếng gốc")
@@ -1207,8 +1194,38 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                     # Video đã là tiếng Việt thì tiếng gốc vẫn là luồng mặc định, trừ khi người dùng chọn một ngôn ngữ lồng làm mặc định (default_lang)
                     dubs_first = req.render and (src_lang != "vi" or bool(req.default_lang))
                     order = (dubs + ([orig] if orig else [])) if dubs_first else (([orig] if orig else []) + dubs)
+                    cat_trong_do_thi = False         # đã cắt đầu/cuối ngay trong đồ thị lọc (khi gộp)? có thì KHÔNG dùng `-t cut_end` ở đầu ra nữa
                     if gop is not None:
                         order = order[:1]            # bản chỉnh sửa tự động chỉ giữ luồng tiếng đầu tiên (đúng như khi nó chạy riêng trên video đã dựng)
+                        # Gộp chỉnh sửa tự động vào CÙNG đồ thị lọc (một lần mã hoá thay vì dựng rồi mã hoá lại): chuỗi lọc của chỉnh sửa nhận nhãn hình cuối của bước
+                        # dựng làm đầu vào. Đầu vào phụ của nó (logo, mặt nạ che...) đánh số tiếp sau mọi đầu vào của bước dựng; nhãn trung gian của hai chuỗi
+                        # đều đổi tên (cùng dùng `[r0]`, `[vout]`...: nhãn đầu ra phải duy nhất trong cả đồ thị).
+                        dau_vao_sua, buoc_sua, nhan_ra, _, _ = _loc_hinh(job_dir, gop["req"], gop["nguon"], gop["info"].get("width"), gop["info"].get("height"),
+                                                                           gop["length"], cmd.count("-i"), "[gsrc]", False)
+                        # Cắt đầu/cuối (B1b): chuỗi dựng chạy trên TOÀN bộ video nguồn (phụ đề, mặt nạ che phụ đề gốc tính theo giờ của nguồn), rồi hình và luồng tiếng đầu
+                        # được cắt [bắt đầu, kết thúc] và đưa mốc về 0 TRƯỚC chuỗi chỉnh sửa. Chuỗi chỉnh sửa vốn tính giờ (vùng che, mặt nạ theo lịch) từ 0 của video đã cắt
+                        # nên khớp, đúng như khi nó chạy riêng trên bản dựng đã `-ss`. Không có trim_end mà có đoạn kết bị cắt (`cut_end`) thì kết thúc là `cut_end`.
+                        dau_cat = float(gop["req"].start or 0)
+                        cuoi_cat = gop["req"].end if gop["req"].end is not None else (float(req.cut_end) if (dau_cat > 0 and req.cut_end) else None)
+                        if dau_cat > 0 or gop["req"].end is not None:
+                            cat_trong_do_thi = True
+                            tham_so = f"start={dau_cat:.3f}" + (f":end={cuoi_cat:.3f}" if cuoi_cat is not None else "")
+                            # Trừ ĐÚNG `dau_cat` (như `-ss` của đường hai lượt) chứ không dùng PTS-STARTPTS: STARTPTS là mốc của khung đầu tiên ĐƯỢC GIỮ (ví dụ 1,52 giây khi cắt
+                            # ở 1,5 giây, 25 khung/giây) còn tiếng bắt đầu đúng 1,50, nên PTS-STARTPTS làm hình sớm hơn tiếng nửa khung hình (đã đo: 20 ms)
+                            dich_gio = f"PTS-{dau_cat:.6f}/TB"
+                            steps.append(f"{cur}trim={tham_so},setpts={dich_gio}[gsrc]")
+                            nhan_tieng = order[0][0].rstrip("?")
+                            steps.append(f"[{nhan_tieng}]atrim={tham_so},asetpts={dich_gio}[gtieng]")
+                            order[0] = ("[gtieng]", order[0][1], order[0][2])
+                        else:
+                            steps.append(f"{cur}null[gsrc]")
+                        steps += doi_ten_nhan(buoc_sua, "e_", giu=("gsrc",))
+                        cmd += dau_vao_sua
+                        cur = doi_ten_nhan([nhan_ra], "e_", giu=("gsrc",))[0]
+                    if steps:
+                        cmd += ["-filter_complex", ";".join(steps), "-map", cur]
+                    else:
+                        cmd += ["-map", "0:v:0"]
                     for k, (spec, iso3, title) in enumerate(order):
                         cmd += ["-map", spec, f"-metadata:s:a:{k}", f"language={iso3}", f"-metadata:s:a:{k}", f"title={title}"]
                     vok = gop is None and (not burn) and (not cover) and (((v[2] or {}).get("vcodec") in ("h264", "hevc", "av1", "mpeg4")) if v[2] else v[1] == "mp4")
@@ -1221,7 +1238,7 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                     # nếu để nguyên thì trình phát bật nhiều tiếng cùng lúc)
                     for k in range(len(order)):
                         cmd += [f"-disposition:a:{k}", "default" if k == 0 else "0"]
-                    if req.cut_end:
+                    if req.cut_end and not cat_trong_do_thi:
                         cmd += ["-t", f"{float(req.cut_end):.3f}"]          # bỏ đoạn kết (các bản tiếng dài hơn điểm cắt ~1 giây nên -shortest không đủ)
                     cmd += ["-shortest", "-movflags", "+faststart", str(job_dir / ("out.mp4" if gop is not None else "dub.mp4"))]
                     _giai_doan_buoc(job, "render", "Đang mã hoá video (ffmpeg, đã gộp chỉnh sửa tự động)..." if gop is not None
@@ -1539,9 +1556,9 @@ def _chuan_bi_chinh_sua(job: dict, job_dir: Path, cfg, video: Path, base: str, i
     cover_corners = getattr(cfg, "cover_corners", None)
     if not (start or end or logo or cfg.watermark or cfg.regions or crop or cover_texts or cover_corners or fmt != "original"):
         return None
-    if gop and (start or end is not None or crop or fmt != "original" or vung_dong(req.regions)):
-        # Ngoài phạm vi gộp: cắt đầu/cuối (mốc thời gian của mọi đầu vào phải khớp), cắt hoặc đổi khung (phụ đề phải vẽ lại theo cỡ đích) và vùng che theo
-        # vật thể (bước OpenCV riêng trước ffmpeg) vẫn đi đường hai lượt đã kiểm chứng.
+    if gop and (crop or fmt != "original" or vung_dong(req.regions)):
+        # Ngoài phạm vi gộp: cắt hoặc đổi khung (phụ đề phải vẽ lại theo cỡ đích, và dải che phụ đề gốc đổi toạ độ) và vùng che theo vật thể (bước OpenCV riêng
+        # trước ffmpeg) vẫn đi đường hai lượt đã kiểm chứng. Cắt đầu/cuối thì gộp được (B1b): xem `dung_va_chay` trong `_run_dub_job`.
         raise _KhongGop("cấu hình chỉnh sửa nằm ngoài phạm vi gộp")
     nguon = (str(video), "mp4", info)
     # Che chữ theo NỘI DUNG (chữ có thể nhảy vị trí): đọc chữ trên hình (OCR) tìm đúng chỗ và đúng lúc, rồi che trong CÙNG lượt ffmpeg chính (không mã hoá thêm lần nào).

@@ -30,6 +30,21 @@ def _khung(path: Path, giay: float) -> np.ndarray:
     return np.frombuffer(r.stdout, dtype=np.uint8).astype(np.int16).reshape(180, 320)
 
 
+def _pcm(path: Path) -> np.ndarray:
+    r = subprocess.run([FFMPEG, "-v", "error", "-i", str(path), "-vn", "-ac", "1", "-ar", "8000", "-f", "s16le", "-"], capture_output=True, check=True)
+    return np.frombuffer(r.stdout, dtype=np.int16).astype(np.float64)
+
+
+def _lech_tieng(a: Path, b: Path) -> float:
+    """Độ lệch mốc (giây) của tiếng video `a` so với `b`, bằng tương quan chéo trên 2 giây đầu (dương = `a` trễ hơn). Cùng nội dung thì 0."""
+    x, y = _pcm(a), _pcm(b)
+    n = min(len(x), len(y), 16000)
+    x, y = x[:n] - x[:n].mean(), y[:n] - y[:n].mean()
+    c = np.fft.irfft(np.fft.rfft(x, 2 * n) * np.conj(np.fft.rfft(y, 2 * n)))
+    lag = int(np.argmax(c))
+    return (lag - 2 * n if lag > n else lag) / 8000.0
+
+
 @unittest.skipUnless(HAVE_FFMPEG, "cần ffmpeg và ffprobe")
 class GopChinhSuaTest(DubEnvCase):
     def _run(self, auto_edit=None, **kw) -> dict:
@@ -120,14 +135,51 @@ class GopChinhSuaTest(DubEnvCase):
         self.assertIsNotNone(lib.get_render("a1", "edit"))
         self.assertIsNone(lib.get_render("a1", "dub"), "gộp không lưu video dựng riêng")
 
-    def test_trim_stays_on_the_two_pass_path(self):
+    def _so_hai_duong(self, cat: dict, mong_doi_giay: float, **kw_job):
+        """Chạy cùng cấu hình bằng đường GỘP rồi đường HAI LƯỢT (xoá bản dựng đã lưu, tắt gộp) và so: một lần mã hoá, thời lượng, từng khung hình, tiếng không lệch mốc."""
         patch, seen = self._spy()
         with patch:
-            job = self._run(_cfg(trim_start=1))
+            gop = self._run(_cfg(**cat), **kw_job)
+            self.assertEqual(gop["status"], "done", gop.get("error"))
+            self.assertEqual((seen.count("dub.mp4"), seen.count("out.mp4")), (0, 1), "cắt đầu/cuối vẫn gộp vào MỘT lần mã hoá")
+            gop_file = Path(gop["files"]["video-edited"][0])
+            quy_trinh_chuan.invalidate("a1", "render")
+            seen.clear()
+            with mock.patch.object(long_tieng, "GOP_CHINH_SUA", False):
+                hai = self._run(_cfg(**cat), **kw_job)
+            self.assertEqual(hai["status"], "done", hai.get("error"))
+            self.assertEqual((seen.count("dub.mp4"), seen.count("out.mp4")), (1, 1))
+            hai_file = Path(hai["files"]["video-edited"][0])
+        a, b = co_so_tac_vu._do_file(str(gop_file)), co_so_tac_vu._do_file(str(hai_file))
+        self.assertAlmostEqual(a["duration"], mong_doi_giay, delta=0.2)
+        self.assertAlmostEqual(a["duration"], b["duration"], delta=0.15)
+        for giay in (0.4, mong_doi_giay / 2, mong_doi_giay - 0.5):
+            fa, fb = _khung(gop_file, giay), _khung(hai_file, giay)
+            self.assertLess(float(np.abs(fa - fb).mean()), 0.25, f"khung ở {giay}s của video đã cắt khác giữa gộp và hai lượt")
+        lech = _lech_tieng(gop_file, hai_file)
+        self.assertLessEqual(abs(lech), 0.005, f"tiếng của đường gộp lệch {lech * 1000:.1f} ms so với đường hai lượt")
+        return gop
+
+    def test_trim_both_ends_is_merged_and_matches_two_passes(self):
+        self._so_hai_duong({"trim_start": 1, "trim_end": 1}, 4.0)            # nguồn 6 giây
+
+    def test_trim_start_only_is_merged_and_matches_two_passes(self):
+        self._so_hai_duong({"trim_start": 1.5}, 4.5)
+
+    def test_trim_end_only_is_merged_and_matches_two_passes(self):
+        self._so_hai_duong({"trim_end": 2}, 4.0)
+
+    def test_trim_start_with_a_cut_outro_ends_at_the_cut_point(self):
+        """`cut_end` (đoạn kết bị cắt) + cắt đầu: sau khi cắt đầu giờ bị dịch đi, nên điểm kết thúc phải tính theo giờ NGUỒN (5 giây), không phải 5 giây sau điểm cắt đầu."""
+        self._so_hai_duong({"trim_start": 1}, 4.0, cut_end=5)
+
+    def test_trim_that_is_too_long_falls_back_and_keeps_the_note(self):
+        patch, seen = self._spy()
+        with patch:
+            job = self._run(_cfg(trim_start=5, trim_end=3))                   # 5 >= 6 - 3: cắt quá dài
         self.assertEqual(job["status"], "done", job.get("error"))
-        self.assertEqual((seen.count("dub.mp4"), seen.count("out.mp4")), (1, 1), "cắt đầu/cuối nằm ngoài phạm vi gộp")
-        self.assertIn("video", job["files"])
-        self.assertAlmostEqual(co_so_tac_vu._do_file(str(Path(job["files"]["video-edited"][0])))["duration"], 5.0, delta=0.3)
+        self.assertEqual(seen.count("out.mp4"), 0)
+        self.assertIn("Cắt bỏ đầu/cuối quá dài", job["result"]["edit_error"])
 
     def test_crop_and_frame_change_stay_on_the_two_pass_path(self):
         patch, seen = self._spy()
