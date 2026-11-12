@@ -290,11 +290,11 @@
         txt.title = i.title || "";
         li.appendChild(txt);
         li.appendChild(el("small", "", i.stage || { done: "Xong", error: "Lỗi", skipped: "Bỏ qua" }[i.status] || "Đang chạy"));
-        if (i.job_id) {                                        // đã có tác vụ lồng tiếng: mở tiến trình và kết quả của nó ở tab Quy trình (?job=, flow/history.js)
-          const open = el("a", "act-open");
-          open.href = `flow.html?job=${encodeURIComponent(i.job_id)}`;
-          open.title = "Xem chi tiết ở tab Quy trình";
-          open.setAttribute("aria-label", `Xem chi tiết ${i.title || "video"} ở tab Quy trình`);
+        if (i.id) {                                            // mở trang Kết quả video của đúng video này (`?id=` = mã mục Kho): tiến trình trực tiếp, thời gian từng bước, lỗi
+          const open = el("a", "act-open");                    // và nút làm lại; có ngay cả lúc đang nhận dạng giọng, chưa có tác vụ lồng tiếng
+          open.href = `ket-qua.html?id=${encodeURIComponent(i.id)}`;
+          open.title = "Xem kết quả";
+          open.setAttribute("aria-label", `Xem kết quả ${i.title || "video"}`);
           open.appendChild(icon("ui-eye"));
           li.appendChild(open);
         }
