@@ -476,3 +476,10 @@ Người dùng yêu cầu: (1) "viết code xử lý logo thành hình tròn gi�
   2. `thu_vien_logo._thong_tin` bổ sung `dung_boi` (danh sách quy trình đang sử dụng) và `luc` (thời gian tải lên) trong kết quả API `/api/edit/logos`.
   3. Thêm tab **Logo** (`data-tab="logo"`, `#lib-count-logo`) trong trang Kho video (`library.html`), module `public/js/pages/library/logo.js`: hiển thị lưới thẻ logo tròn (nền caro trong suốt), tên, kích thước, thời gian tải, nhãn quy trình đang dùng, nút Tải logo lên (tự động cắt tròn), nút Xem ảnh gốc và nút Xoá logo (chặn xoá nếu đang có quy trình dùng).
 - **Đã kiểm:** 15 unit tests đạt 100% (`tests/test_thu_vien_logo.py`, kiểm tra 4 góc trong suốt, tâm giữ màu đỏ, crop vuông cạnh nhỏ, tích hợp ffmpeg thật).
+
+## Thời gian thật của Quy trình chuẩn và lộ trình tối ưu (12/11/2026)
+
+Người dùng gửi ảnh trang Kết quả video (video Bilibili 75 phút) cùng một bản phân tích "chưa tối ưu", rồi yêu cầu: "tạo plan roadmap chỉnh sửa ở autoreup/docs". Kế hoạch ở [docs/lo-trinh-toi-uu-quy-trinh.md](docs/lo-trinh-toi-uu-quy-trinh.md); **chưa làm hạng mục nào**.
+- **Thẻ "Chỉnh sửa tự động" hiển thị sai thời gian:** `seconds` của công đoạn tính từ lúc bước con đầu (dò góc, chạy sớm lúc dịch) tới lúc bước con cuối xong, nên gồm cả ~63 phút chờ trong lúc lồng tiếng và dựng chạy (đã đối chiếu mốc `started`: 63p04s = 40p12s + 22p52s). Giao diện (`ket-qua.js` `ctx.tong`) cộng `seconds` các thẻ (185 phút) thay vì dùng `tong_giay` (114 phút thật), nên phần trăm và nhãn "Chậm nhất" lệch. Đừng đọc "63 phút không rõ đi đâu" là thời gian chết.
+- **Đường găng thật (114 phút):** lời gốc 16%, dịch 7%, lồng tiếng 35% (đọc giọng 33 phút), dựng 20%, chỉnh sửa ffmpeg 20%. Dò chữ ở góc nằm ngoài đường găng, đừng dời nó lên sớm hơn. Hai lần mã hoá video (dựng rồi chỉnh sửa) chiếm 40%, là chỗ có lợi nhất; xem doc để biết đánh đổi về bộ nhớ đệm.
+- **Chưa kiểm chứng:** có cắt khung/đổi khung thì phụ đề in ở bước dựng có bị cắt theo không (cần mở thành phẩm thật xem).
