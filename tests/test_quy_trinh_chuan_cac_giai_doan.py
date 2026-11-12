@@ -513,6 +513,76 @@ class LayLoiGocTest(LibraryCase):
         self.assertIn("voice", live["steps"])
 
 
+class BanDichDoTest(LibraryCase):
+    """Bản dịch dở lưu cạnh video (làm đến đâu lưu đến đó): đúng khoá mới dùng, không bao giờ được coi là bản dịch xong, dịch xong thì tự dọn."""
+
+    def test_roundtrip_and_only_the_same_content_key_matches(self):
+        self.assertTrue(lib.save_partial_translation("a1", "vi", "k1", ["a", "b"], {"glossary_done": True, "chunks": {}}))
+        got = lib.get_partial_translation("a1", "vi", "k1", 5)
+        self.assertEqual(got, {"drafts": ["a", "b"], "polish": {"glossary_done": True, "chunks": {}}})
+        self.assertIsNone(lib.get_partial_translation("a1", "vi", "khac", 5))                  # đổi lời gốc/cách dịch thì không dùng bản dở cũ
+        self.assertIsNone(lib.get_partial_translation("a1", "en", "k1", 5))                    # ngôn ngữ khác
+        self.assertIsNone(lib.get_partial_translation("a1", "vi", "k1", 1))                    # dài hơn số dòng hiện có: không khớp
+        self.assertIsNone(lib.get_translation("a1", "vi", "k1", 2))                            # bản dở KHÔNG phải bản dịch xong
+
+    def test_finishing_the_translation_removes_its_partial_but_keeps_other_languages(self):
+        lib.save_partial_translation("a1", "vi", "k1", ["a"], None)
+        lib.save_partial_translation("a1", "en", "k2", ["x"], None)
+        self.assertTrue(lib.save_translation("a1", "vi", "k1", ["a", "b"]))
+        self.assertEqual(lib.get_translation("a1", "vi", "k1", 2), ["a", "b"])
+        self.assertIsNone(lib.get_partial_translation("a1", "vi", "k1", 5))
+        self.assertEqual(lib.get_partial_translation("a1", "en", "k2", 5)["drafts"], ["x"])
+        # lưu bản dở không làm mất bản dịch đã xong của ngôn ngữ khác
+        lib.save_partial_translation("a1", "fr", "k3", ["y"], None)
+        self.assertEqual(lib.get_translation("a1", "vi", "k1", 2), ["a", "b"])
+
+    def test_clearing_translations_also_drops_partials(self):
+        lib.save_partial_translation("a1", "vi", "k1", ["a"], None)
+        lib.clear_translations("a1")                                                           # "Làm lại từ bước này" của Dịch
+        self.assertIsNone(lib.get_partial_translation("a1", "vi", "k1", 5))
+
+    def test_corrupt_file_is_ignored(self):
+        lib.save_partial_translation("a1", "vi", "k1", ["a"], None)
+        (self.root / "Bilibili/K/v.tr.json").write_text("{khong phai json", encoding="utf-8")
+        self.assertIsNone(lib.get_partial_translation("a1", "vi", "k1", 5))
+        self.assertIsNone(lib.get_translation("a1", "vi", "k1", 1))
+
+
+class DiemLuuChungTest(LibraryCase):
+    """Chỗ lưu chung của Kho cho việc dài gọi AI nhiều lần (`get/save/clear_checkpoint`): đúng khoá mới dùng, nằm trong thư mục `.voice` nên tự dọn theo."""
+
+    def test_roundtrip_and_only_the_same_key_matches(self):
+        self.assertEqual(lib.get_checkpoint("a1", "ocr", "k1"), {})
+        self.assertTrue(lib.save_checkpoint("a1", "ocr", "k1", {"u1": ["a", "b"]}))
+        self.assertEqual(lib.get_checkpoint("a1", "ocr", "k1"), {"u1": ["a", "b"]})
+        self.assertEqual(lib.get_checkpoint("a1", "ocr", "khac"), {})                         # đổi đầu vào: không dùng nhầm bản cũ
+        self.assertEqual(lib.get_checkpoint("a1", "hieu_dinh", "k1"), {})                     # việc khác
+        lib.save_checkpoint("a1", "ocr", "k2", {"u2": ["x"]})                                  # khoá mới thay hẳn bản cũ
+        self.assertEqual(lib.get_checkpoint("a1", "ocr", "k1"), {})
+
+    def test_bad_names_are_refused_and_clear_removes_only_that_job(self):
+        self.assertFalse(lib.save_checkpoint("a1", "../x", "k", {"u": 1}))
+        self.assertFalse(lib.save_checkpoint("a1", "", "k", {"u": 1}))
+        self.assertEqual(lib.get_checkpoint("a1", "../x", "k"), {})
+        lib.save_checkpoint("a1", "ocr", "k", {"u": 1})
+        lib.save_checkpoint("a1", "dich_vi", "k", {"u": 2})
+        lib.clear_checkpoint("a1", "ocr")
+        self.assertEqual(lib.get_checkpoint("a1", "ocr", "k"), {})
+        self.assertEqual(lib.get_checkpoint("a1", "dich_vi", "k"), {"u": 2})
+
+    def test_it_goes_away_with_the_voice_folder_and_a_broken_file_is_ignored(self):
+        lib.save_checkpoint("a1", "ocr", "k", {"u": 1})
+        (self.root / "Bilibili/K/v.voice/ck/ocr.json").write_text("{hong", encoding="utf-8")
+        self.assertEqual(lib.get_checkpoint("a1", "ocr", "k"), {})
+        lib.save_checkpoint("a1", "ocr", "k", {"u": 1})
+        lib.clear_voice("a1")                                                                   # "Làm lại từ bước Lồng tiếng" hoặc xoá/dọn video
+        self.assertEqual(lib.get_checkpoint("a1", "ocr", "k"), {})
+
+    def test_item_without_a_file_cannot_hold_a_checkpoint(self):
+        self.assertFalse(lib.save_checkpoint("khong-co", "ocr", "k", {"u": 1}))
+        self.assertEqual(lib.get_checkpoint("khong-co", "ocr", "k"), {})
+
+
 class InvalidateTest(LibraryCase):
     def test_drops_stage_and_descendants_and_their_saved_results(self):
         o = _opts()

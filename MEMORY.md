@@ -9,6 +9,11 @@ Làm xong và đã tự kiểm tra một thay đổi thì tự `git commit`, kh�
 - **Why:** người dùng đã phải nhắc nhiều lần; hỏi lại tốn thêm một lượt.
 - **How to apply:** `git add` đúng file liên quan, thông điệp tiếng Việt đúng phong cách repo, kèm Co-Authored-By theo phiên. Không tự `git push`. Không gộp thay đổi của việc khác chưa xong. Báo lại hash và tóm tắt.
 
+### Làm đến đâu lưu đến đó (12/11/2026)
+Việc dài chia được thành đơn vị (lô dịch, lần hỏi AI, từng dòng) phải lưu TỪNG đơn vị ngay khi xong, không gom lưu một lần ở cuối.
+- **Why:** người dùng bực ("làm đến đâu lưu đến đó chứ? tại sao không lưu lại") khi bản dịch nháp 184 dòng mất sạch lúc server khởi động lại giữa chừng; sau đó họ yêu cầu rà MỌI công đoạn xem cái nào nên lưu từng lô.
+- **How to apply:** áp dụng ba điều kiện (đắt, độc lập, nhận ra được bằng khoá nội dung) và cách cài đặt ở [docs/luu-giua-chung.md](docs/luu-giua-chung.md); chỗ lưu chung là `kho.get/save/clear_checkpoint`. Chỉ lưu đơn vị SẠCH (không lưu kết quả của đường dự phòng kém). Việc mới nhiều lần gọi AI mà quên lưu từng lô là lỗi; thêm test "cắt ngang rồi chạy lại chỉ làm phần thiếu". Sửa file backend khi có lần chạy đang kẹt sẽ cắt nó (server `--reload`): hỏi người dùng trước, hoặc làm trong git worktree.
+
 ### Chạy local, không Vercel
 Từ 2026-10-04 không deploy Vercel/serverless nữa, chỉ một người dùng chạy local. Gặp mô tả theo Vercel/serverless trong tài liệu thì coi là lỗi thời.
 - **How to apply:** tính năng mới mặc định chạy local (ffmpeg, ghi file cục bộ, tiến trình nền), không giữ tương thích serverless.

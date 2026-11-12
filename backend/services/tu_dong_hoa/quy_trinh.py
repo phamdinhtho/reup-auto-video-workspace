@@ -564,9 +564,14 @@ def _read_hard_subs(item: dict, hard: dict, run: dict | None, job: dict | None =
         if res.get("by") != "saved" and cues:                    # bản đã lưu thì đã hiệu đính từ lần trước
             def stage(text: str, fraction: float) -> None:
                 job["stage"], job["percent"] = text[:1].upper() + text[1:] + "...", 95.0 + 5.0 * fraction
-            cues, _ = hieu_dinh.proofread(cues, lang, lambda: _kiem_tra_huy(job), stage)
+            # Làm đến đâu lưu đến đó: mỗi lô hiệu đính xong là lưu ngay (theo mã của đúng thứ gửi đi), nên bị cắt ngang thì lần sau chỉ hiệu đính tiếp các lô còn lại
+            ma_muc, khoa_hd = item.get("id"), f"{item.get('size')}|{hard['pos']}|{lang or ''}"
+            nho = {"doc": lambda: lib.get_checkpoint(ma_muc, "hieu_dinh", khoa_hd),
+                   "ghi": lambda d: lib.save_checkpoint(ma_muc, "hieu_dinh", khoa_hd, d)} if ma_muc else None
+            cues, _ = hieu_dinh.proofread(cues, lang, lambda: _kiem_tra_huy(job), stage, **({"nho": nho} if nho else {}))
             if not res.get("failed"):                            # lưu bản đã sửa thay bản OCR thô (đọc thiếu thì run_ocr cũng không lưu)
                 lib.save_cues(item["id"], lang, cues, by=f"ocr:{hard['pos']}")
+                lib.clear_checkpoint(item["id"], "hieu_dinh")
     finally:
         if own and run is not None:
             run.pop("pre_job", None)

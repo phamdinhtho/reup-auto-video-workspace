@@ -52,6 +52,36 @@ class ProofreadTest(unittest.TestCase):
         out, stats = hieu_dinh.proofread(cues(lines), lang)
         return out, stats, asked
 
+    def test_every_chunk_is_saved_as_it_finishes_and_a_rerun_skips_finished_chunks(self):
+        """Làm đến đâu lưu đến đó: lô nào đã hiệu đính (cùng nội dung gửi đi) thì lần chạy lại không hỏi trang chat nữa."""
+        lines = [f"第{i}句" for i in range(hieu_dinh.CHUNK * 2 + 5)]
+        store: dict = {}
+        saves: list = []
+        nho = {"doc": lambda: dict(store), "ghi": lambda d: (store.clear(), store.update(d), saves.append(len(d)))}
+        answers = [[{"i": 0, "text": "第0句。"}], chat_web.WebChatError("hết lượt"), chat_web.WebChatError("hết lượt"), chat_web.WebChatError("hết lượt")]
+        asked: list = []
+
+        def fake_ask(prompt, done, timeout=240, images=None):
+            asked.append(prompt)
+            a = answers[len(asked) - 1] if len(asked) <= len(answers) else chat_web.WebChatError("hết lượt")   # sau lô 1 trang chat chết hẳn
+            if isinstance(a, Exception):
+                raise a
+            return "```json\n" + json.dumps(a, ensure_ascii=False) + "\n```"
+        with mock.patch.object(chat_web, "ask", fake_ask), mock.patch.object(chat_web, "reset_session"), mock.patch.object(dich_dai, "RETRY_PAUSE", 0):
+            out1, stats1 = hieu_dinh.proofread(cues(lines), "zh", nho=nho)
+        self.assertEqual(saves, [1])                                       # chỉ lô 1 thành công được lưu, lô hỏng thì không
+        self.assertEqual((stats1["failed"], stats1["stopped"]), (2, True))  # lô 2 và 3 hỏng liên tiếp thì dừng
+        asked2: list = []
+
+        def fake_ask2(prompt, done, timeout=240, images=None):
+            asked2.append(prompt)
+            return "```json\n[]\n```"
+        with mock.patch.object(chat_web, "ask", fake_ask2), mock.patch.object(chat_web, "reset_session"):
+            out2, stats2 = hieu_dinh.proofread(cues(lines), "zh", nho=nho)
+        self.assertEqual(len(asked2), 2)                                    # 3 lô, lô 1 dùng lại bản đã lưu nên chỉ hỏi 2 lô
+        self.assertEqual(out2[0][2], "第0句。")                              # chỗ sửa đã lưu vẫn được áp dụng
+        self.assertEqual(stats2["fixed"], 1)
+
     def test_only_the_changed_lines_are_applied_by_line_number(self):
         lines = ["我要5O只", "好吃", "里面精糯的"]
         out, stats, asked = self.run_proofread(lines, [[{"i": 0, "text": "我要50只"}, {"i": 2, "text": "里面糯糯的"}]])
@@ -128,7 +158,7 @@ class WiredIntoGatherTest(unittest.TestCase):
     def run_read(self, ocr_result):
         saved = []
         with mock.patch.object(quy_trinh.doc_chu, "run_ocr", return_value=ocr_result), \
-                mock.patch.object(quy_trinh.hieu_dinh, "proofread", lambda c, lang, check, stage: ([[c[0][0], c[0][1], "已修正"]], {})), \
+                mock.patch.object(quy_trinh.hieu_dinh, "proofread", lambda c, lang, check, stage, nho=None: ([[c[0][0], c[0][1], "已修正"]], {})), \
                 mock.patch.object(quy_trinh.lib, "save_cues", lambda *a, **k: saved.append((a, k))):
             out = quy_trinh._read_hard_subs(self.ITEM, {"pos": "top", "lang": "zh"}, None, {"stage": "", "percent": 0.0})
         return out, saved

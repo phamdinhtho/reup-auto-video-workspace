@@ -20,9 +20,12 @@ class FakeChat:
         self.polish = polish or (lambda it: None)   # item -> chữ rà lại, None = giữ nguyên bản nháp
         self.terms = terms or []
         self.term_prompts: list = []
+        self.timeouts: list = []               # `timeout` của từng lần dịch/rà lại (None = dịch nháp, dùng mặc định)
+        self.ask_timeouts: list = []           # `timeout` của từng lần gom thuật ngữ
         self.n = 0
 
-    def web(self, items, target, genre=None, note=None, system=None):
+    def web(self, items, target, genre=None, note=None, system=None, timeout=None):
+        self.timeouts.append(timeout)
         self.n += 1
         self.calls.append((system, items))
         if self.n in self.fail_calls:
@@ -34,11 +37,12 @@ class FakeChat:
     def ask(self, prompt, done, timeout=240, url=""):
         """Thay `chatgpt_web.ask` (dùng cho bước gom thuật ngữ): trả (chữ, link), như hàm thật."""
         self.term_prompts.append(prompt)
+        self.ask_timeouts.append(timeout)
         return "```json\n" + __import__("json").dumps(self.terms) + "\n```", ""
 
 
 class SeriesCase(unittest.TestCase):
-    def run_series(self, texts, chat, polish=True, translate=None, enabled=True):
+    def run_series(self, texts, chat, polish=True, translate=None, enabled=True, nho=None, check=None):
         self.quen = mock.Mock()                # bỏ cuộc trò chuyện đang dùng lại (không ghi vào data/ thật)
         patches = [
             mock.patch.object(chatgpt_web, "quen_cuoc_van_ban", self.quen),
@@ -53,7 +57,7 @@ class SeriesCase(unittest.TestCase):
         for p in patches:
             p.start()
             self.addCleanup(p.stop)
-        return dich_dai.translate_series(texts, "vi")
+        return dich_dai.translate_series(texts, "vi", nho=nho, **({"check": check} if check else {}))
 
 
 class DraftTest(SeriesCase):
@@ -156,7 +160,7 @@ class PolishTest(SeriesCase):
         self.assertEqual(dich_dai._accept("có 3 người", "tổng cộng có 3 người"), "có 3 người")
 
     def test_failed_chunks_keep_drafts_and_stop_after_two_in_a_row(self):
-        # 100 dòng: 4 lô nháp (lần gọi 1-4), rồi 2 đoạn rà lại; mỗi đoạn hỏng cả ba lần thử (5-7, 8-10)
+        # 100 dòng: 4 lô nháp (lần gọi 1-4), rồi 2 đoạn rà lại; rà lại là bước tuỳ chọn nên KHÔNG thử lại (mỗi đoạn hỏng ngay lần đầu: 5, 6)
         chat = FakeChat(fail_calls={5, 6, 7, 8, 9, 10})
         res = self.run_series(lines(100), chat)
         self.assertEqual(res["texts"], ["vi:" + t for t in lines(100)])
@@ -175,6 +179,118 @@ class PolishTest(SeriesCase):
             with self.assertRaises(Cancelled):
                 dich_dai.translate_series(lines(70), "vi", check=check)
         self.assertEqual(chat.n, 1)
+
+
+class KhoLuuTam:
+    """Thay chỗ lưu của Kho: ghi lại mọi lần `ghi`, `doc` trả bản lưu mới nhất (giống `kho.get/save_partial_translation`)."""
+
+    def __init__(self, luu=None):
+        self.luu = luu                                   # {"drafts": [...], "polish": {...} | None} hoặc None
+        self.lan_ghi: list = []                          # (số dòng nháp, polish) của mỗi lần ghi
+
+    def doc(self):
+        return self.luu
+
+    def ghi(self, drafts, polish=None):
+        self.luu = {"drafts": list(drafts), "polish": polish}
+        self.lan_ghi.append((len(drafts), polish))
+
+    @property
+    def nho(self) -> dict:
+        return {"doc": self.doc, "ghi": self.ghi}
+
+
+class LamDenDauLuuDenDoTest(SeriesCase):
+    """Làm đến đâu lưu đến đó: bản dịch nháp lưu sau MỖI lô, rà lại lưu sau bảng thuật ngữ và MỖI đoạn; chạy lại thì dịch tiếp, không làm lại từ đầu."""
+
+    def test_draft_is_saved_after_every_batch_and_a_rerun_continues_from_there(self):
+        kho = KhoLuuTam()
+        chat = FakeChat()
+        daily = {"n": 0}
+
+        class Stop(Exception):
+            pass
+
+        def check():                                     # giả lập bị cắt ngang (khởi động lại, huỷ) sau khi 2 lô đã xong
+            daily["n"] += 1
+            if chat.n >= 2 and daily["n"] > 2:
+                raise Stop()
+        with self.assertRaises(Stop):
+            self.run_series(lines(70), chat, polish=False, nho=kho.nho, check=check)
+        self.assertEqual([n for n, _ in kho.lan_ghi], [30, 60])                              # mỗi lô xong là lưu ngay
+        self.assertEqual(kho.luu["drafts"], ["vi:" + t for t in lines(60)])
+        chat2 = FakeChat()
+        res = self.run_series(lines(70), chat2, polish=False, nho=kho.nho)
+        self.assertEqual(res["texts"], ["vi:" + t for t in lines(70)])                      # đủ và đúng thứ tự
+        self.assertEqual(len(chat2.calls), 1)                                                # chỉ dịch tiếp 10 dòng cuối, không dịch lại 60 dòng
+        self.assertEqual(chat2.calls[0][1], lines(70)[60:])
+        self.assertIn("vi:nguon59", chat2.calls[0][0])                                       # ngữ cảnh lấy từ phần đã lưu
+        self.assertEqual(kho.lan_ghi[-1][0], 70)
+
+    def test_a_batch_that_fell_back_to_another_translator_is_never_saved(self):
+        kho = KhoLuuTam()
+        chat = FakeChat(fail_calls={2, 3, 4, 5, 6, 7})                                       # lô 2 và 3 hỏng, phần còn lại rơi sang trình dịch khác
+
+        def other(batch, target, genre=None, note=None, report=None, use_web=True):
+            return [{"text": "g:" + t, "src": "zh"} for t in batch]
+        self.run_series(lines(130), chat, translate=other, nho=kho.nho)
+        self.assertEqual([n for n, _ in kho.lan_ghi], [30])                                  # chỉ lô 1 (do ChatGPT) được lưu; bản kém của Google thì không
+        self.assertEqual(kho.luu["drafts"], ["vi:" + t for t in lines(30)])
+
+    def test_polish_progress_is_saved_and_a_rerun_does_not_ask_chatgpt_again(self):
+        kho = KhoLuuTam()
+        chat = FakeChat(terms=[{"term": "A", "use": "một"}], polish=lambda it: "R:" + it["draft"])
+        res = self.run_series(lines(130), chat, nho=kho.nho)
+        self.assertEqual(res["polish"]["chunks"], 3)
+        polish_luu = [p for _, p in kho.lan_ghi if p]
+        self.assertEqual([bool(p["glossary_done"]) for p in polish_luu], [True, True, True, True])       # xong bảng thuật ngữ rồi 3 đoạn: bốn lần lưu
+        self.assertEqual(sorted(kho.luu["polish"]["chunks"]), ["0", "120", "60"])
+        # chạy lại với bản đã lưu (cắt ngang sau đoạn đầu): chỉ rà tiếp hai đoạn còn lại, không gom thuật ngữ lần nữa
+        con_lai = {"drafts": kho.luu["drafts"], "polish": {**kho.luu["polish"], "chunks": {"0": kho.luu["polish"]["chunks"]["0"]}}}
+        chat2 = FakeChat(terms=[{"term": "A", "use": "một"}], polish=lambda it: "R:" + it["draft"])
+        res2 = self.run_series(lines(130), chat2, nho=KhoLuuTam(con_lai).nho)
+        self.assertEqual(chat2.term_prompts, [])                                             # bảng thuật ngữ dùng lại
+        self.assertEqual(len([c for c in chat2.calls if isinstance(c[1][0], dict)]), 2)      # chỉ hai đoạn chưa rà
+        self.assertEqual(len(chat2.calls), 2)                                                # và không dịch nháp lại dòng nào
+        self.assertEqual(res2["texts"], res["texts"])
+        self.assertEqual(res2["polish"]["changed"], res["polish"]["changed"])
+
+    def test_polish_state_is_not_saved_when_the_draft_was_not_clean(self):
+        kho = KhoLuuTam()
+        chat = FakeChat(fail_calls={2})                                                      # một lô ChatGPT lỗi lần đầu rồi thành công: bản nháp vẫn sạch
+        self.run_series(lines(70), chat, nho=kho.nho)
+        self.assertTrue(any(p for _, p in kho.lan_ghi))                                      # bản nháp sạch thì có lưu trạng thái rà lại
+        kho2 = KhoLuuTam()
+        chat2 = FakeChat(fail_calls={2, 3, 4})                                               # lô 2 hỏng cả ba lần: rơi sang trình dịch khác, bản nháp KHÔNG sạch
+
+        def other(batch, target, genre=None, note=None, report=None, use_web=True):
+            return [{"text": "g:" + t, "src": "zh"} for t in batch]
+        self.run_series(lines(70), chat2, translate=other, nho=kho2.nho)
+        self.assertFalse(any(p for _, p in kho2.lan_ghi))
+
+    def test_polish_waits_a_bounded_time_and_never_retries(self):
+        chat = FakeChat(fail_calls={5, 6})
+        self.run_series(lines(100), chat)
+        self.assertEqual(chat.ask_timeouts, [dich_dai.POLISH_ASK_TIMEOUT])                  # gom thuật ngữ chờ tối đa POLISH_ASK_TIMEOUT giây
+        polish_timeouts = chat.timeouts[4:]
+        self.assertEqual(polish_timeouts, [dich_dai.POLISH_ASK_TIMEOUT] * 2)                 # mỗi đoạn rà lại một lần duy nhất, cùng giới hạn
+        self.assertTrue(all(t is None for t in chat.timeouts[:4]))                           # dịch nháp (bắt buộc) vẫn dùng thời gian chờ mặc định
+
+    def test_polish_gives_up_when_it_runs_past_its_budget(self):
+        chat = FakeChat()
+        with mock.patch.object(dich_dai, "POLISH_BUDGET", -1):
+            res = self.run_series(lines(100), chat)
+        self.assertTrue(res["polish"]["stopped"])
+        self.assertEqual(res["texts"], ["vi:" + t for t in lines(100)])                      # giữ nguyên bản nháp
+        self.assertEqual(chat.term_prompts, [])
+
+    def test_retry_is_shown_on_the_progress_line(self):
+        chat = FakeChat(fail_calls={1})
+        shown: list = []
+        with mock.patch.object(chatgpt_web, "quen_cuoc_van_ban"), mock.patch.object(dich_dai, "_translate_chatgpt", chat.web), \
+                mock.patch.object(dich_dai, "RETRY_PAUSE", 0), mock.patch.object(dich_dai, "POLISH_ENABLED", False):
+            dich_dai.translate_series(lines(40), "vi", progress=lambda t, f: shown.append(t))
+        self.assertTrue(any("đang thử lại lần 2/3" in t for t in shown), shown)
 
 
 class RetryingTest(unittest.TestCase):

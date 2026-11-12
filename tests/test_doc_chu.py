@@ -211,6 +211,53 @@ class ReadBatchesTest(unittest.TestCase):
         self.assertEqual(seen[:3], [(4, 1), (4, 5), (4, 9)])
         self.assertEqual(seen[8:], [(4, 1), (4, 5)])
 
+    def test_every_question_is_saved_as_it_finishes_and_a_rerun_asks_only_the_rest(self):
+        """Làm đến đâu lưu đến đó: mỗi lần hỏi DeepSeek xong là lưu (theo mã của chính các ảnh); bị cắt ngang thì lần sau chỉ hỏi phần chưa đọc."""
+        store: dict = {}
+        saves: list = []
+
+        def nho_moi():
+            return {"doc": lambda: dict(store), "ghi": lambda d: (store.clear(), store.update(d), saves.append(len(d)))}
+        strips = [jpeg(i) for i in range(40)]                                # 10 ảnh: lần hỏi 1 = 8 ảnh (32 dải), lần hỏi 2 = 2 ảnh (8 dải)
+        calls = []
+
+        def fake(images, names, counts=None):
+            calls.append(list(counts))
+            if len(calls) >= 2:                                              # lần hỏi 2 chết hẳn (cả ba lần thử): giả lập bị cắt ngang
+                raise chat_web.WebChatError("hết lượt")
+            return [f"s{len(calls)}_{i}" for i in range(sum(counts))]
+        job = {"stage": "", "percent": 0.0}
+        with mock.patch.object(chat_web, "ocr_images", fake), mock.patch.object(chat_web, "reset_session"):
+            with self.assertRaises(chat_web.WebChatError):
+                doc_chu._read_batches(strips, "zh", job, 0.0, 100.0, nho=nho_moi())
+        self.assertEqual(saves, [1])                                         # chỉ lần hỏi 1 (thành công) được lưu; lần hỏng thì không
+        asked_again = []
+
+        def fake2(images, names, counts=None):
+            asked_again.append(list(counts))
+            return ["m"] * sum(counts)
+        job2 = {"stage": "", "percent": 0.0}
+        with mock.patch.object(chat_web, "ocr_images", fake2):
+            out = doc_chu._read_batches(strips, "zh", job2, 0.0, 100.0, nho=nho_moi())
+        self.assertEqual(asked_again, [[4, 4]])                              # chỉ hỏi lại 8 dải của lần hỏi 2, không hỏi lại 32 dải đã đọc
+        self.assertEqual(out[:32], [f"s1_{i}" for i in range(32)])           # phần đã đọc đứng đúng chỗ, đúng thứ tự
+        self.assertEqual(out[32:], ["m"] * 8)
+        self.assertEqual(saves[-1], 2)
+
+    def test_saved_reading_is_ignored_when_the_images_differ(self):
+        store: dict = {}
+        nho = {"doc": lambda: dict(store), "ghi": lambda d: (store.clear(), store.update(d))}
+        with mock.patch.object(chat_web, "ocr_images", lambda images, names, counts=None: ["a"] * sum(counts)):
+            doc_chu._read_batches([jpeg(i) for i in range(4)], "zh", {"stage": "", "percent": 0.0}, 0.0, 100.0, nho=nho)
+        asked = []
+
+        def fake(images, names, counts=None):
+            asked.append(1)
+            return ["b"] * sum(counts)
+        with mock.patch.object(chat_web, "ocr_images", fake):
+            out = doc_chu._read_batches([jpeg(i + 100) for i in range(4)], "zh", {"stage": "", "percent": 0.0}, 0.0, 100.0, nho=nho)
+        self.assertEqual((out, len(asked)), (["b"] * 4, 1))                  # ảnh khác thì phải hỏi lại, không dùng nhầm chữ của ảnh cũ
+
     def test_second_failure_is_raised_and_cancel_is_respected(self):
         with mock.patch.object(chat_web, "ocr_images", side_effect=chat_web.WebChatError("hết lượt")):
             with self.assertRaises(chat_web.WebChatError):
@@ -324,7 +371,7 @@ class OcrEndToEndTest(DubEnvCase):
     def test_incomplete_reading_is_reported_and_not_saved_as_complete(self):
         from backend.services.kho_video import kho as lib
 
-        def partial(strips, lang, job, lo, hi):
+        def partial(strips, lang, job, lo, hi, nho=None):
             job["read_failed"] = 1
             return [f"第{i}句" for i in range(len(strips))]
         with mock.patch.object(doc_chu, "_read_batches", partial):

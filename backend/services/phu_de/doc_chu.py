@@ -9,6 +9,7 @@ Mốc thời gian lấy từ vị trí khung, AI chỉ trả chữ. Kết quả 
 đi qua bước duyệt phụ đề gốc của tab Quy trình. CHỈ DeepSeek (quy ước dự án: AI ngoài ảnh bìa là DeepSeek)."""
 
 import difflib
+import hashlib
 import io
 import re
 import shutil
@@ -181,12 +182,23 @@ def _ask_stacks(group: list, names: str) -> list:
     return chat_web.ocr_images(images, names, counts)
 
 
-def _read_batches(strips: list, lang: str | None, job: dict, lo: float, hi: float) -> list:
+def _ma_lan_hoi(group: list, names: str) -> str:
+    """Mã nhận ra MỘT lần hỏi DeepSeek từ chính các ảnh nó gửi (và ngôn ngữ chữ): cùng ảnh thì cùng mã, nên kết quả đã đọc dùng lại được ở lần chạy sau."""
+    h = hashlib.sha1(names.encode("utf-8"))
+    for stack in group:
+        for strip in stack:
+            h.update(hashlib.sha1(strip).digest())
+    return h.hexdigest()
+
+
+def _read_batches(strips: list, lang: str | None, job: dict, lo: float, hi: float, nho: dict | None = None) -> list:
     """Chữ của từng dải (cùng thứ tự). Mỗi STACK dải xếp dọc thành một ảnh (có đánh số dải), mỗi lần hỏi DeepSeek đính tối đa
     IMAGES_MAX ảnh; lần hỏi lỗi (sai định dạng, ảnh tải lên lỗi) thì thử lại tự động, tối đa READ_ATTEMPTS lần, lần cuối mở cửa sổ
     mới và chia lần hỏi làm đôi (ít ảnh hơn mỗi lần gửi). Vẫn hỏng thì phần đó để trống và đọc tiếp (một câu trả lời lệch không
     được huỷ cả video dài); số lần hỏi hỏng ghi vào job["read_failed"]. Hỏng liên tiếp READ_FAILS_MAX lần hoặc hỏng quá
-    READ_FAILS_SHARE tổng số lần hỏi thì dừng với lỗi."""
+    READ_FAILS_SHARE tổng số lần hỏi thì dừng với lỗi.
+    `nho` = {"doc": () -> {mã lần hỏi: chữ từng dải}, "ghi": (dict) -> None}: LÀM ĐẾN ĐÂU LƯU ĐẾN ĐÓ. Lần hỏi nào đã đọc xong (cùng ảnh) thì dùng lại, không hỏi
+    DeepSeek lần nữa; mỗi lần hỏi thành công được lưu ngay (lần hỏi hỏng thì không lưu, lần sau thử lại đúng phần đó)."""
     names = LANG_NAMES.get((lang or "").split("-")[0], "any-language")
     stacks = [strips[i:i + STACK] for i in range(0, len(strips), STACK)]
     out = []
@@ -194,12 +206,25 @@ def _read_batches(strips: list, lang: str | None, job: dict, lo: float, hi: floa
     total = max(1, -(-len(stacks) // n))
     failed = streak = 0
     job["read_failed"] = 0
+    da_doc: dict = {}
+    if nho is not None:
+        try:
+            da_doc = dict(nho["doc"]() or {})
+        except Exception:
+            da_doc = {}
     for b in range(0, len(stacks), n):
         _kiem_tra_huy(job)
         group = stacks[b:b + n]
         k = b // n + 1
-        job["stage"] = f"Đang đọc chữ trên hình bằng DeepSeek (lần {k}/{total})..."
         size = sum(len(s) for s in group)
+        ma = _ma_lan_hoi(group, names) if nho is not None else None
+        cu = da_doc.get(ma) if ma else None
+        if isinstance(cu, list) and len(cu) == size and all(isinstance(t, str) for t in cu):
+            job["stage"] = f"Dùng lại chữ đã đọc ở lần chạy trước (lần {k}/{total})..."
+            out += cu
+            job["percent"] = lo + (hi - lo) * k / total
+            continue
+        job["stage"] = f"Đang đọc chữ trên hình bằng DeepSeek (lần {k}/{total})..."
         part, last_error = None, None
         for attempt in range(1, READ_ATTEMPTS + 1):
             _kiem_tra_huy(job)
@@ -227,6 +252,12 @@ def _read_batches(strips: list, lang: str | None, job: dict, lo: float, hi: floa
             part = [""] * size
         else:
             streak = 0
+            if ma:
+                da_doc[ma] = list(part)
+                try:
+                    nho["ghi"](dict(da_doc))                    # xong một lần hỏi là lưu ngay
+                except Exception:
+                    pass                                         # chỉ để khỏi mất việc: lỗi ghi file không được làm hỏng việc đọc chữ
         out += part
         job["percent"] = lo + (hi - lo) * k / total
     if failed and failed > total * READ_FAILS_SHARE:
@@ -284,7 +315,12 @@ def run_ocr(job: dict, item: dict, position: str, lang: str | None) -> dict:
             raise RuntimeError(f"Video có quá nhiều khung chữ khác nhau ({len(unique)}); hãy chia video thành các phần ngắn hơn.")
         job["percent"] = 10.0
         images = [paths[i].read_bytes() for i in unique]
-        texts_unique = strip_repeated(_read_batches(images, lang, job, 10.0, 95.0))
+        # Làm đến đâu lưu đến đó: mỗi lần hỏi DeepSeek đọc xong là lưu ngay (theo mã của chính các ảnh đã gửi), nên huỷ, lỗi hay server khởi động lại giữa chừng
+        # thì lần chạy sau chỉ hỏi tiếp phần chưa đọc. Chỉ dùng cho mục Kho (có chỗ để lưu); chạy với job rời thì không có.
+        ma_muc = item.get("id")
+        khoa = f"{item.get('size')}|{position}|{lang or ''}|{step:.3f}"
+        nho = {"doc": lambda: lib.get_checkpoint(ma_muc, "ocr", khoa), "ghi": lambda d: lib.save_checkpoint(ma_muc, "ocr", khoa, d)} if ma_muc else None
+        texts_unique = strip_repeated(_read_batches(images, lang, job, 10.0, 95.0, **({"nho": nho} if nho else {})))
         by_idx = dict(zip(unique, texts_unique))
         per_frame = [by_idx.get(r, "") if r is not None else "" for r in rep]
         cues = build_cues(per_frame, step)
@@ -293,6 +329,7 @@ def run_ocr(job: dict, item: dict, position: str, lang: str | None) -> dict:
         failed = int(job.get("read_failed") or 0)
         if not failed:      # đọc thiếu thì KHÔNG lưu như bản đầy đủ (lần sau dùng lại sẽ mất đoạn đó); duyệt xong thì bước xử lý mới lưu
             lib.save_cues(item["id"], lang, cues, by=f"ocr:{position}")   # lưu ngay: chưa duyệt xong hoặc bước sau hỏng thì khỏi đọc lại
+            lib.clear_checkpoint(item["id"], "ocr")                       # đã đủ: các lần hỏi lẻ hết cần (đọc thiếu thì giữ lại để lần sau chỉ hỏi lại phần hỏng)
         return {"lang": lang, "cues": cues, "by": "ocr", "frames": len(unique), "requests": -(-len(unique) // per_ask), "failed": failed}
     finally:
         shutil.rmtree(work, ignore_errors=True)

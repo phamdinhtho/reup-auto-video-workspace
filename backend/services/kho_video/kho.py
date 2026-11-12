@@ -648,7 +648,8 @@ def _tr_path(item: dict) -> Path | None:
     return p if _inside(p) and p.is_file() else None
 
 
-def _read_translations(item: dict) -> dict:
+def _read_tr_data(item: dict) -> dict:
+    """Cả nội dung file `.tr.json` của mục: {"langs": bản dịch đã xong theo ngôn ngữ, "partial": bản dịch DỞ theo ngôn ngữ}; thiếu/hỏng thì {}."""
     path = _tr_path(item)
     if path is None:
         return {}
@@ -656,8 +657,17 @@ def _read_translations(item: dict) -> dict:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
-    langs = data.get("langs") if isinstance(data, dict) else None
+    return data if isinstance(data, dict) else {}
+
+
+def _read_translations(item: dict) -> dict:
+    langs = _read_tr_data(item).get("langs")
     return langs if isinstance(langs, dict) else {}
+
+
+def _read_partial(item: dict) -> dict:
+    partial = _read_tr_data(item).get("partial")
+    return partial if isinstance(partial, dict) else {}
 
 
 def get_translation(item_id: str, lang: str, key: str, count: int) -> list | None:
@@ -689,11 +699,57 @@ def save_translation(item_id: str, lang: str, key: str, texts: list) -> bool:
                 return False
             langs = _read_translations(item)
             langs[lang] = {"key": key, "texts": [str(t) for t in texts]}
+            partial = _read_partial(item)
+            partial.pop(lang, None)                              # đã dịch xong: bản dở của ngôn ngữ này hết cần
             tmp = path.with_name(path.name + ".tmp")
-            tmp.write_text(json.dumps({"langs": langs}, ensure_ascii=False), encoding="utf-8")
+            tmp.write_text(json.dumps({"langs": langs, **({"partial": partial} if partial else {})}, ensure_ascii=False), encoding="utf-8")
             os.replace(tmp, path)
             item["tr_rel"] = path.relative_to(LIBRARY_DIR).as_posix()
             _save_index(items)
+        return True
+    except (OSError, ValueError, TypeError):
+        return False
+
+
+def get_partial_translation(item_id: str, lang: str, key: str, count: int) -> dict | None:
+    """Bản dịch DỞ của một ngôn ngữ nếu đúng `key` (xem `get_translation`) và không dài hơn `count` dòng: {"drafts": các dòng đã dịch nháp từ đầu,
+    "polish": trạng thái bước rà lại hoặc None}. Để lần chạy lại (hoặc sau khi server khởi động lại giữa chừng) tiếp tục từ chỗ đã làm chứ không dịch lại từ đầu."""
+    item = get_item(item_id)
+    entry = _read_partial(item).get(lang) if item else None
+    if not isinstance(entry, dict) or entry.get("key") != key:
+        return None
+    drafts = entry.get("drafts")
+    if not isinstance(drafts, list) or len(drafts) > count or not all(isinstance(t, str) for t in drafts):
+        return None
+    polish = entry.get("polish")
+    return {"drafts": drafts, "polish": polish if isinstance(polish, dict) else None}
+
+
+def save_partial_translation(item_id: str, lang: str, key: str, drafts: list, polish: dict | None = None) -> bool:
+    """Lưu bản dịch DỞ (các dòng đã dịch nháp từ đầu, kèm trạng thái rà lại) cạnh bản dịch đã xong trong `<tiêu đề>.tr.json`, gọi sau MỖI lô để mất điện,
+    khởi động lại hay huỷ giữa chừng không mất phần đã dịch. KHÔNG bao giờ được dùng như bản dịch xong (`get_translation` không đọc nó); `save_translation`
+    xoá nó khi dịch xong."""
+    if not LIBRARY_ENABLED or not drafts:
+        return False
+    try:
+        with _index_lock:
+            items = _load_index()
+            item = next((i for i in items if i.get("id") == item_id), None)
+            if not item or not item.get("rel"):
+                return False
+            path = _file_path(item).with_suffix(".tr.json")
+            if not _inside(path):
+                return False
+            partial = _read_partial(item)
+            partial[lang] = {"key": key, "drafts": [str(t) for t in drafts], "polish": polish}
+            data = {"langs": _read_translations(item), "partial": partial}
+            tmp = path.with_name(path.name + ".tmp")
+            tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+            os.replace(tmp, path)
+            rel = path.relative_to(LIBRARY_DIR).as_posix()
+            if item.get("tr_rel") != rel:                        # chỉ ghi lại chỉ mục khi cần: hàm này chạy sau mỗi lô nên không làm nặng
+                item["tr_rel"] = rel
+                _save_index(items)
         return True
     except (OSError, ValueError, TypeError):
         return False
@@ -813,6 +869,61 @@ def save_line(item_id: str, key: str, src: Path) -> bool:
         return True
     except (OSError, ValueError):
         return False
+
+
+CK_TEN_RE = re.compile(r"^[a-z0-9_]{1,40}$")
+
+
+def get_checkpoint(item_id: str, ten: str, khoa: str) -> dict:
+    """Các đơn vị việc ĐÃ LÀM XONG của một việc dài còn dở (`ten`: "ocr", "hieu_dinh", "dich_vi"...): {mã đơn vị: kết quả JSON}, rỗng nếu chưa có hoặc `khoa`
+    (băm của đầu vào làm đổi kết quả) không khớp: đổi đầu vào thì không bao giờ dùng lại bản của đầu vào khác. Dùng cho việc gọi AI nhiều lần (đọc chữ trên hình,
+    hiệu đính, dịch từng lô): làm đến đâu lưu đến đó, lần chạy lại (hoặc sau khi server khởi động lại giữa chừng) làm TIẾP phần còn thiếu. Nằm trong
+    `<tiêu đề>.voice/ck/` nên xoá cùng bản tiếng (`clear_voice`, `delete_item`, `archive_item`); việc xong thì người gọi `clear_checkpoint`."""
+    if not CK_TEN_RE.match(ten or ""):
+        return {}
+    item = get_item(item_id)
+    d = _voice_dir(item) if item else None
+    if d is None:
+        return {}
+    try:
+        data = json.loads((d / "ck" / f"{ten}.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict) or data.get("khoa") != khoa or not isinstance(data.get("don_vi"), dict):
+        return {}
+    return data["don_vi"]
+
+
+def save_checkpoint(item_id: str, ten: str, khoa: str, don_vi: dict) -> bool:
+    """Ghi (thay hẳn) các đơn vị đã làm xong của việc `ten`. Gọi sau MỖI đơn vị nên chỉ ghi một file nhỏ, không đụng chỉ mục (trừ lần đầu của mục chưa có
+    thư mục `.voice`). Lỗi ghi file chỉ trả False: việc dài vẫn chạy, chỉ là không lưu được giữa chừng."""
+    if not LIBRARY_ENABLED or not CK_TEN_RE.match(ten or ""):
+        return False
+    try:
+        d = _ensure_voice_dir(item_id)
+        if d is None:
+            return False
+        (d / "ck").mkdir(exist_ok=True)
+        dst = d / "ck" / f"{ten}.json"
+        tmp = dst.with_name(dst.name + f".{threading.get_ident()}.tmp")
+        tmp.write_text(json.dumps({"khoa": khoa, "don_vi": don_vi}, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, dst)
+        return True
+    except (OSError, ValueError, TypeError):
+        return False
+
+
+def clear_checkpoint(item_id: str, ten: str) -> None:
+    """Bỏ các đơn vị đã lưu của việc `ten` (việc đã xong và kết quả cuối đã được lưu nơi khác)."""
+    if not CK_TEN_RE.match(ten or ""):
+        return
+    item = get_item(item_id)
+    d = _voice_dir(item) if item else None
+    if d is not None:
+        try:
+            (d / "ck" / f"{ten}.json").unlink(missing_ok=True)
+        except OSError:
+            pass
 
 
 RENDER_KINDS = ("dub", "edit")      # dub: video đã ghép tiếng + phụ đề (bước Dựng video); edit: bản đã chỉnh sửa tự động

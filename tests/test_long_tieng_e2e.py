@@ -167,7 +167,7 @@ class DubEndToEndTest(DubEnvCase):
         """40 dòng (hơn một lô) với ChatGPT web 'đang dùng': bộ dịch dài được thay bằng bản giả trả `series_result`."""
         seen: dict = {}
 
-        def fake_series(texts, target, genre=None, note=None, check=None, progress=None):
+        def fake_series(texts, target, genre=None, note=None, check=None, progress=None, video=None, nho=None):
             seen.update(n=len(texts), target=target)
             check()
             progress("đang dịch nháp", 0.5)
@@ -197,6 +197,65 @@ class DubEndToEndTest(DubEnvCase):
         self.assertTrue(job["result"]["translate"][0]["fallback"])
         self.assertTrue(any("lỗi giả" in w and "7 dòng" in w for w in job["result"].get("warnings", [])), job["result"].get("warnings"))
         self.assertFalse((self.root / "Bilibili/K/v.tr.json").exists())
+
+    def _chay_dai(self, fake_series) -> dict:
+        cues = [[i * 0.1, 0.1, f"句{i}"] for i in range(40)]
+        req = DubJob(video=EditSource(kind="library", ref="a1"), cues=cues, src_lang="zh", langs=["vi"], keep_original=False, name="thu", duration=6)
+        with mock.patch.object(long_tieng, "current_engine", return_value="chatgpt"), mock.patch.object(long_tieng, "translate_series", fake_series):
+            return self.wait_job(long_tieng.create_dub_job(req))
+
+    def test_batch_translation_with_another_engine_keeps_finished_batches_and_resumes(self):
+        """Nhánh dịch từng lô 30 dòng (không phải ChatGPT): lô nào dịch tốt xong là lưu ngay; lần chạy sau chỉ dịch các lô chưa xong; dịch đủ thì dọn."""
+        cues = [[i * 0.1, 0.1, f"句{i}"] for i in range(70)]                       # 3 lô: 30 + 30 + 10
+        req = DubJob(video=EditSource(kind="library", ref="a1"), cues=cues, src_lang="zh", langs=["vi"], keep_original=False, name="thu", duration=8)
+        goi: list = []
+        con_chet = {"lan_dau": True}
+
+        def dich(batch, target, genre=None, note=None, report=None, **kw):
+            goi.append(batch[0])
+            if batch[0] == "句30" and con_chet["lan_dau"]:                         # lần đầu lô 2 chết (giả lập bị cắt ngang), các lô khác tốt
+                con_chet["lan_dau"] = False
+                raise RuntimeError("bị cắt ngang")
+            return [{"text": "VI " + t, "src": "zh"} for t in batch]
+        with mock.patch.object(long_tieng, "current_engine", return_value="google"), mock.patch.object(long_tieng, "translate_texts", dich):
+            job1 = self.wait_job(long_tieng.create_dub_job(req))
+        self.assertEqual(job1["status"], "error")
+        tr = self.root / "Bilibili/K/v.voice/ck/dich_vi.json"
+        luu = __import__("json").loads(tr.read_text(encoding="utf-8"))["don_vi"]
+        self.assertIn("0", luu)                                                      # lô 1 và 3 đã xong thì còn đó, dù lô 2 chết
+        self.assertNotIn("1", luu)
+        goi.clear()
+        with mock.patch.object(long_tieng, "current_engine", return_value="google"), mock.patch.object(long_tieng, "translate_texts", dich):
+            job2 = self.wait_job(long_tieng.create_dub_job(req))
+        self.assertEqual(job2["status"], "done", job2.get("error"))
+        self.assertEqual(goi, ["句30"])                                              # chỉ dịch lại đúng lô 2
+        self.assertFalse(tr.exists())                                                # dịch đủ và đã lưu bản dịch xong: bản dở được dọn
+        self.assertTrue((self.root / "Bilibili/K/v.tr.json").is_file())
+
+    def test_translation_is_saved_as_it_goes_so_a_killed_run_is_not_lost(self):
+        """Người dùng: "làm đến đâu lưu đến đó": bộ dịch dài nhận chỗ lưu (`nho`); chạy bị cắt ngang thì phần đã dịch còn ở Kho, chạy lại dịch tiếp, dịch xong
+        thì bản dở được dọn và bản dịch đủ được lưu."""
+        tr_file = self.root / "Bilibili/K/v.tr.json"
+
+        def bi_cat(texts, target, genre=None, note=None, check=None, progress=None, video=None, nho=None):
+            self.assertIsNone(nho["doc"]())                                       # lần đầu chưa có gì
+            nho["ghi"](["VI " + t for t in texts[:30]], None)                       # xong một lô thì lưu
+            raise RuntimeError("bị cắt ngang")
+        self.assertEqual(self._chay_dai(bi_cat)["status"], "error")
+        data = __import__("json").loads(tr_file.read_text(encoding="utf-8"))
+        self.assertEqual(len(data["partial"]["vi"]["drafts"]), 30)                  # còn nguyên sau khi lần chạy chết
+        self.assertNotIn("vi", data.get("langs", {}))                               # nhưng chưa phải bản dịch xong
+
+        thay = {}
+
+        def chay_lai(texts, target, genre=None, note=None, check=None, progress=None, video=None, nho=None):
+            thay["da_co"] = nho["doc"]()
+            return {"texts": ["VI " + t for t in texts], "failed": [], "degraded": 0, "error": None, "polish": None}
+        self.assertEqual(self._chay_dai(chay_lai)["status"], "done")
+        self.assertEqual(len(thay["da_co"]["drafts"]), 30)                          # lần sau nhận lại phần đã dịch
+        data = __import__("json").loads(tr_file.read_text(encoding="utf-8"))
+        self.assertEqual(len(data["langs"]["vi"]["texts"]), 40)                     # dịch xong: lưu bản đủ
+        self.assertNotIn("partial", data)                                           # và bản dở được dọn
 
     def test_too_many_cues_is_an_explicit_error_not_a_silent_cut(self):
         cues = [[float(i), 0.5, "你好"] for i in range(long_tieng.DUB_MAX_CUES + 1)]

@@ -762,8 +762,12 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                 step(lang, f"{label}: đang dịch bằng {engine_name(eng)}", 0.0)
                 if eng == "chatgpt" and len(cues) > TRANSLATE_MAX_ITEMS:
                     # lời thoại dài: dịch nháp có ngữ cảnh rồi rà lại toàn bộ cho nhất quán (services/ai/dich_dai.py)
+                    # LÀM ĐẾN ĐÂU LƯU ĐẾN ĐÓ: bản dịch nháp (từng lô) và bước rà lại (bảng thuật ngữ, từng đoạn) lưu cạnh video ngay khi xong, nên server
+                    # khởi động lại, huỷ hay lỗi giữa chừng thì lần chạy sau dịch TIẾP chứ không dịch lại từ đầu (dich_dai.translate_series, `nho`)
+                    nho = {"doc": lambda: kho.get_partial_translation(lib_item, lang, tr_key, len(cues)),
+                           "ghi": lambda ds, pol: kho.save_partial_translation(lib_item, lang, tr_key, ds, pol)} if lib_item else None
                     res = translate_series([c[2] for c in cues], gcode, req.genre, req.style_note, lambda: _kiem_tra_huy(job),
-                                           lambda text, f: step(lang, f"{label}: {text}", 0.14 * f), **video_kw)
+                                           lambda text, f: step(lang, f"{label}: {text}", 0.14 * f), nho=nho, **video_kw)
                     texts, pol = res["texts"], res["polish"]
                     tr_trusted = not res["failed"]
                     if lib_item and tr_trusted:
@@ -783,26 +787,44 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                     batches = [[c[2] for c in cues[i:i + 30]] for i in range(0, len(cues), 30)]
                     fell_back: list = []                # dòng dịch lỗi phải giữ nguyên văn (không được lưu bản dịch này)
                     reports: list = []                  # mỗi lô một báo cáo: trình dịch thật sự dùng, có rơi về Google không
+                    # Làm đến đâu lưu đến đó: nhiều lô thì mỗi lô dịch tốt xong được lưu ngay (lô rơi về nguyên văn thì không), lần chạy sau dùng lại các lô đó.
+                    # Khoá = `tr_key` (băm của lời gốc + cách dịch) nên đổi lời gốc hay thể loại thì không dùng nhầm.
+                    ten_ck = f"dich_{lang}"
+                    ck_khoa = lib_item and len(batches) > 1
+                    da_dich: dict = kho.get_checkpoint(lib_item, ten_ck, tr_key) if ck_khoa else {}
+                    khoa_ghi = threading.Lock()
 
-                    def translate_batch(batch: list) -> list:
+                    def translate_batch(ib: tuple) -> list:
+                        i, batch = ib
                         _kiem_tra_huy(job)
+                        cu = da_dich.get(str(i))
+                        if isinstance(cu, list) and len(cu) == len(batch) and all(isinstance(t, str) for t in cu):
+                            return cu                   # lô này đã dịch xong ở lần chạy trước
                         rep: dict = {}
                         tr = translate_texts(batch, gcode, req.genre, req.style_note, rep, **video_kw)
                         reports.append(rep)
                         out = []
+                        loi_lo = False
                         for t, b in zip(tr, batch):
                             if t and not t.get("error") and t.get("text"):
                                 out.append(t["text"])
                             else:
                                 fell_back.append(b)
+                                loi_lo = True
                                 out.append(b)
+                        if ck_khoa and not loi_lo and not rep.get("fallback"):
+                            with khoa_ghi:
+                                da_dich[str(i)] = out
+                                kho.save_checkpoint(lib_item, ten_ck, tr_key, dict(da_dich))
                         return out
 
                     with ThreadPoolExecutor(3) as ex:
-                        texts = [t for part in ex.map(translate_batch, batches) for t in part]
+                        texts = [t for part in ex.map(translate_batch, list(enumerate(batches))) for t in part]
                     tr_trusted = not fell_back          # bản dịch đủ tin cậy để lưu (không có dòng rơi về nguyên văn)
                     if lib_item and tr_trusted:         # lưu cạnh video: đổi giọng/dựng lại không phải dịch lại
                         kho.save_translation(lib_item, lang, tr_key, texts)
+                        if ck_khoa:
+                            kho.clear_checkpoint(lib_item, ten_ck)
                     fb = next((r for r in reports if r.get("fallback")), None)
                     if fb:                               # AI lỗi giữa chừng nên cả lô rơi về Google: nói rõ để người dùng biết
                         used = f"{engine_name(eng)} lỗi, đã dùng Google Translate"

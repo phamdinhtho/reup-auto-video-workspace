@@ -8,6 +8,7 @@ giống bản gốc đủ nhiều (không phải viết lại) và độ dài g�
 làm hỏng quy trình."""
 
 import difflib
+import hashlib
 import json
 
 from backend.services.ai import chat_web
@@ -77,22 +78,41 @@ def _ask_fixes(items: list, before: list, after: list, lang: str | None, lo: int
     return {e["i"]: e["text"] for e in arr}
 
 
-def proofread(cues: list, lang: str | None, check=_nothing, progress=lambda text, fraction: None) -> tuple:
+def proofread(cues: list, lang: str | None, check=_nothing, progress=lambda text, fraction: None, nho: dict | None = None) -> tuple:
     """Hiệu đính các dòng [bắt đầu, độ dài, chữ]. Trả (các dòng mới, thống kê {"fixed", "removed", "failed", "stopped"}). Không
-    bao giờ ném lỗi trang chat (đoạn hỏng giữ chữ OCR); `check()` ném lỗi khi người dùng huỷ."""
+    bao giờ ném lỗi trang chat (đoạn hỏng giữ chữ OCR); `check()` ném lỗi khi người dùng huỷ.
+    `nho` = {"doc": () -> {mã lô: {số dòng: chữ mới}}, "ghi": (dict) -> None}: LÀM ĐẾN ĐÂU LƯU ĐẾN ĐÓ. Mỗi lô được nhận ra bằng mã băm của đúng thứ gửi đi (các dòng,
+    ngữ cảnh trước và sau), nên lô đã hiệu đính (cùng nội dung) thì dùng lại, không hỏi lại trang chat; lô hỏng thì không lưu."""
     n = len(cues)
     texts = [str(c[2]) for c in cues]
     stats = {"fixed": 0, "removed": 0, "failed": 0, "stopped": False}
     drop: set = set()
     strikes = 0
+    da_luu: dict = {}
+    if nho is not None:
+        try:
+            da_luu = dict(nho["doc"]() or {})
+        except Exception:
+            da_luu = {}
     for lo in range(0, n, CHUNK):
         check()
         hi = min(lo + CHUNK, n) - 1
         items = [{"i": k, "text": texts[k]} for k in range(lo, hi + 1)]
         before = [{"i": k, "text": texts[k]} for k in range(max(0, lo - CONTEXT_BEFORE), lo) if k not in drop]
         after = [{"i": k, "text": texts[k]} for k in range(hi + 1, min(n, hi + 1 + CONTEXT_AFTER))]
+        ma = hashlib.sha1(json.dumps([lang, before, items, after], ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest() if nho is not None else None
+        cu = da_luu.get(ma) if ma else None
         try:
-            fixes = _retrying(lambda: _ask_fixes(items, before, after, lang, lo, hi), check)
+            if isinstance(cu, dict):                                          # lô này đã hiệu đính ở lần chạy trước: dùng lại
+                fixes = {int(k): v for k, v in cu.items() if isinstance(v, str)}
+            else:
+                fixes = _retrying(lambda: _ask_fixes(items, before, after, lang, lo, hi), check)
+                if ma:
+                    da_luu[ma] = {str(k): v for k, v in fixes.items()}
+                    try:
+                        nho["ghi"](dict(da_luu))                              # xong một lô là lưu ngay
+                    except Exception:
+                        pass
             strikes = 0
         except chat_web.WebChatError:
             stats["failed"] += 1

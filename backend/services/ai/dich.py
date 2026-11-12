@@ -604,9 +604,11 @@ WEB_FORMAT_NOTE = chat_web.WEB_FORMAT_NOTE      # định nghĩa ở chat_web.py
                                                  # DeepSeek đọc chữ trên ảnh, ChatGPT dịch/viết — không phải nội dung riêng của DeepSeek)
 
 
-def _translate_chatgpt(texts: list, target: str, genre=None, note=None, system: str | None = None, video: str | None = None) -> list:
+def _translate_chatgpt(texts: list, target: str, genre=None, note=None, system: str | None = None, video: str | None = None,
+                       timeout: float | None = None) -> list:
     """Dịch cả lô qua ChatGPT (chatgpt_web.ask với `CUOC_VAN_BAN`: gửi tiếp vào cuộc trò chuyện dùng gần nhất, cuộc lỗi mới mở cuộc mới; prompt
-    vẫn tự đủ bối cảnh, ngữ cảnh giữa các lô của video dài do dich_dai.py tự gửi kèm trong prompt). Lỗi luôn là ChatGPTWebError (⊂ WebChatError)."""
+    vẫn tự đủ bối cảnh, ngữ cảnh giữa các lô của video dài do dich_dai.py tự gửi kèm trong prompt). Lỗi luôn là ChatGPTWebError (⊂ WebChatError).
+    `timeout`: số giây chờ câu trả lời (không truyền thì mặc định của `chatgpt_web.ask`); bước rà lại tuỳ chọn truyền số ngắn hơn để kẹt thì bỏ qua sớm."""
     want = len(texts)
 
     def done(answer: str) -> bool:
@@ -615,7 +617,7 @@ def _translate_chatgpt(texts: list, target: str, genre=None, note=None, system: 
 
     prompt = ((system or _ai_instruction(target, genre, note, video)) + WEB_FORMAT_NOTE
               + "\n\nJSON array to translate:\n" + json.dumps(texts, ensure_ascii=False))
-    answer, _link = chatgpt_web.ask(prompt, done, url=chatgpt_web.CUOC_VAN_BAN)
+    answer, _link = chatgpt_web.ask(prompt, done, url=chatgpt_web.CUOC_VAN_BAN, **({"timeout": timeout} if timeout else {}))
     try:
         return _parse_ai(json.dumps(chat_web.extract_json_array(answer)), texts)
     except Exception:

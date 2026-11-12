@@ -35,6 +35,12 @@ POLISH_CONTEXT = 6                  # dòng đã rà xong gửi kèm đoạn k�
 GLOSSARY_WINDOW = 250               # dòng mỗi lần gom thuật ngữ
 GLOSSARY_MAX = 120                  # số thuật ngữ tối đa gửi kèm mỗi đoạn
 POLISH_LONGER = 1.15                # bản rà lại dài hơn bản nháp quá mức này (cộng 3 ký tự) thì bị bỏ
+# Rà lại chỉ là bước TUỲ CHỌN (kẹt thì giữ bản nháp), nên không được để nó giữ cả quy trình: mỗi lời gọi chờ tối đa POLISH_ASK_TIMEOUT giây và
+# KHÔNG thử lại (đã gặp 12/11/2026: ChatGPT không nhận tin, mỗi lần chờ 300 giây x 3 lần thử, nên một lời gom thuật ngữ kẹt cả chục phút), và cả bước
+# rà lại có ngân sách POLISH_BUDGET giây; hết thì bỏ phần còn lại. Dịch nháp (việc bắt buộc) vẫn thử lại như cũ.
+POLISH_ASK_TIMEOUT = 180
+POLISH_RETRIES = 0
+POLISH_BUDGET = 900
 
 
 def _nothing() -> None:
@@ -47,27 +53,33 @@ def _style(genre, note) -> str:
     return s + ("Extra style notes from the channel owner (follow them): " + n + " " if n else "")
 
 
-def _retrying(call, check, reset=None):
+def _retrying(call, check, reset=None, tien_do=None, retries=None):
     """Gọi `call()`; lỗi trang chat (`chat_web.WebChatError`, cũng bắt được lỗi của các AI con cháu như `ChatGPTWebError`) thì gọi
     `reset()`, nghỉ ít giây rồi gọi lại. `reset=None` (mặc định) tra `chat_web.reset_session` LÚC GỌI (không ràng buộc lúc định nghĩa
     hàm, để `mock.patch.object(chat_web, "reset_session", ...)` trong test vẫn chặn được) — đóng cửa sổ dịch của DeepSeek để mở phiên
     mới (dùng cho `hieu_dinh.py`, vẫn ở DeepSeek); các lời gọi ChatGPT trong file này đi qua `_retrying_chatgpt`, reset là
-    `chatgpt_web.quen_cuoc_van_ban` (lô lỗi thì bỏ cuộc trò chuyện đang dùng lại, lần gửi lại mở cuộc mới)."""
+    `chatgpt_web.quen_cuoc_van_ban` (lô lỗi thì bỏ cuộc trò chuyện đang dùng lại, lần gửi lại mở cuộc mới).
+    `tien_do(chữ)`: báo lần thử lại ra dòng tiến độ (nếu không thì người dùng thấy dòng cũ đứng yên suốt thời gian chờ). `retries`: số lần thử lại
+    (mặc định `DRAFT_RETRIES`, tra lúc gọi)."""
     if reset is None:
         reset = chat_web.reset_session
-    for attempt in range(DRAFT_RETRIES + 1):
+    if retries is None:
+        retries = DRAFT_RETRIES
+    for attempt in range(retries + 1):
         check()
         try:
             return call()
         except chat_web.WebChatError:
-            if attempt >= DRAFT_RETRIES:
+            if attempt >= retries:
                 raise
+            if tien_do is not None:
+                tien_do(f"trang chat chưa phản hồi, đang thử lại lần {attempt + 2}/{retries + 1}...")
             reset()
             time.sleep(RETRY_PAUSE)
 
 
-def _retrying_chatgpt(call, check):
-    return _retrying(call, check, reset=lambda: chatgpt_web.quen_cuoc_van_ban())
+def _retrying_chatgpt(call, check, tien_do=None, retries=None):
+    return _retrying(call, check, reset=lambda: chatgpt_web.quen_cuoc_van_ban(), tien_do=tien_do, retries=retries)
 
 
 def _pairs(srcs: list, outs: list, hi: int, count: int, key: str) -> list:
@@ -91,26 +103,34 @@ def _draft_system(target, genre, note, context: list, video: str | None = None) 
     return s
 
 
-def _draft(texts: list, target, genre, note, check, progress, video: str | None = None) -> tuple:
+def _draft(texts: list, target, genre, note, check, progress, video: str | None = None, da_co: list | None = None, ghi=None) -> tuple:
     """Dịch nháp cả danh sách. Trả (bản dịch, chỉ số dòng không dịch được bằng trình nào, số dòng do trình dịch khác làm,
-    lỗi ChatGPT gần nhất hoặc None, ChatGPT có bị bỏ giữa chừng không)."""
+    lỗi ChatGPT gần nhất hoặc None, ChatGPT có bị bỏ giữa chừng không).
+    `da_co`: các dòng đã dịch nháp từ lần chạy trước (từ đầu danh sách): bỏ qua phần đó, dịch tiếp từ dòng kế. `ghi(các dòng đã dịch)`: gọi sau MỖI lô để
+    lưu lại (làm đến đâu lưu đến đó); chỉ lưu khi mọi lô từ đầu tới giờ đều do ChatGPT dịch (lô rơi về trình dịch khác là bản kém, lần sau phải dịch lại
+    lô đó chứ không được coi là đã xong), nên bản lưu luôn là một đoạn đầu SẠCH của bản dịch."""
     n = len(texts)
-    out: list = []
+    out: list = list(da_co or [])[:n]
     failed: list = []
     degraded, strikes, error, web_down = 0, 0, None, False
-    for lo in range(0, n, BATCH):
+    sach = True
+    if out:
+        progress(f"đang dịch nháp {len(out)}/{n} dòng (dùng lại phần đã dịch ở lần chạy trước)", len(out) / n)
+    for lo in range(len(out), n, BATCH):
         check()
         batch = [t.strip()[:TRANSLATE_MAX_CHARS] for t in texts[lo:lo + BATCH]]
         res = None
         if not web_down:
             system = _draft_system(target, genre, note, _pairs(texts, out, lo, CONTEXT_LINES, "translation"), video)
             try:
-                res = [o["text"] for o in _retrying_chatgpt(lambda: _translate_chatgpt(batch, target, genre, note, system=system), check)]
+                res = [o["text"] for o in _retrying_chatgpt(lambda: _translate_chatgpt(batch, target, genre, note, system=system), check,
+                                                            tien_do=lambda t: progress(t, len(out) / n))]
                 strikes = 0
             except chat_web.WebChatError as e:
                 strikes, error = strikes + 1, str(e)
                 web_down = strikes >= STRIKES_MAX
         if res is None:
+            sach = False
             tr = translate_texts(batch, target, genre, note, use_web=False)
             res = []
             for i, (t, b) in enumerate(zip(tr, batch)):
@@ -121,13 +141,18 @@ def _draft(texts: list, target, genre, note, check, progress, video: str | None 
                     res.append(b)
                     failed.append(lo + i)
         out.extend(res)
+        if ghi is not None and sach:
+            try:
+                ghi(list(out))
+            except Exception:
+                pass                                             # lưu giữa chừng chỉ để khỏi mất việc, lỗi ghi file không được làm hỏng bản dịch
         progress(f"đang dịch nháp {len(out)}/{n} dòng", len(out) / n)
     return out, failed, degraded, error, web_down
 
 
 # ---------------------------------------------------------------- bước 2: rà lại cho nhất quán
 
-def _ask_terms(srcs: list, drafts: list, glossary: dict, target: str, check) -> list:
+def _ask_terms(srcs: list, drafts: list, glossary: dict, target: str, check, tien_do=None) -> list:
     lang = TARGET_NAMES.get(target, "the language with ISO code " + target)
     system = (
         f"You prepare a glossary so the {lang} subtitles of ONE long video stay consistent. Each item of the user's JSON array is "
@@ -144,12 +169,12 @@ def _ask_terms(srcs: list, drafts: list, glossary: dict, target: str, check) -> 
 
     def ask() -> list:
         prompt = system + chat_web.WEB_FORMAT_NOTE + "\n\nJSON array:\n" + json.dumps(payload, ensure_ascii=False)
-        answer, _link = chatgpt_web.ask(prompt, lambda a: valid(chat_web.extract_json_array(a)), url=chatgpt_web.CUOC_VAN_BAN)
+        answer, _link = chatgpt_web.ask(prompt, lambda a: valid(chat_web.extract_json_array(a)), timeout=POLISH_ASK_TIMEOUT, url=chatgpt_web.CUOC_VAN_BAN)
         arr = chat_web.extract_json_array(answer)
         if not valid(arr):
             raise chatgpt_web.ChatGPTWebError("ChatGPT trả về bảng thuật ngữ sai định dạng.")
         return arr
-    return _retrying_chatgpt(ask, check)
+    return _retrying_chatgpt(ask, check, tien_do=tien_do, retries=POLISH_RETRIES)
 
 
 def _polish_system(target, genre, note, glossary: dict, context: list, video: str | None = None) -> str:
@@ -183,44 +208,89 @@ def _accept(draft: str, new) -> str:
     return new
 
 
-def _polish(srcs: list, drafts: list, target, genre, note, check, progress, video: str | None = None) -> tuple:
-    """Gom thuật ngữ rồi rà lại từng đoạn. Trả (bản dịch, thống kê). Lỗi thì giữ bản nháp của phần đó."""
+def _polish(srcs: list, drafts: list, target, genre, note, check, progress, video: str | None = None, luu: dict | None = None, ghi=None) -> tuple:
+    """Gom thuật ngữ rồi rà lại từng đoạn. Trả (bản dịch, thống kê). Lỗi thì giữ bản nháp của phần đó.
+    `luu` = trạng thái đã làm ở lần chạy trước {"glossary": bảng thuật ngữ, "glossary_done": bool, "chunks": {"<dòng đầu đoạn>": các dòng đã rà}}: phần đã
+    xong thì dùng lại, không hỏi ChatGPT lần nữa. `ghi(trạng thái)` gọi mỗi khi xong bảng thuật ngữ hoặc một đoạn (làm đến đâu lưu đến đó)."""
     n = len(srcs)
     out = list(drafts)
     stats = {"chunks": 0, "failed": 0, "changed": 0, "terms": 0, "stopped": False}
-    glossary: dict = {}
+    luu = luu if isinstance(luu, dict) else {}
+    trang_thai = {"glossary": dict(luu.get("glossary") or {}), "glossary_done": bool(luu.get("glossary_done")),
+                  "chunks": {str(k): list(v) for k, v in (luu.get("chunks") or {}).items() if isinstance(v, list)}}
+    glossary: dict = trang_thai["glossary"]
     strikes = 0
+
+    def luu_lai() -> None:
+        if ghi is not None:
+            try:
+                ghi(trang_thai)
+            except Exception:
+                pass
     steps = -(-n // GLOSSARY_WINDOW) + -(-n // POLISH_CHUNK)
     done = 0
+    bat_dau = time.monotonic()
 
     def tick(text: str) -> None:
         nonlocal done
         done += 1
         progress(text, done / steps)
 
+    def het_ngan_sach() -> bool:
+        """Bước rà lại chạy quá `POLISH_BUDGET` giây: bỏ phần còn lại (giữ bản nháp), không để nó giữ cả quy trình."""
+        if time.monotonic() - bat_dau > POLISH_BUDGET:
+            stats["stopped"] = True
+            return True
+        return False
+
+    glossary_ok = True
     for lo in range(0, n, GLOSSARY_WINDOW):
         check()
+        if trang_thai["glossary_done"]:                                            # bảng thuật ngữ đã gom xong ở lần chạy trước: dùng lại
+            tick(f"đang gom thuật ngữ {min(lo + GLOSSARY_WINDOW, n)}/{n} dòng (dùng lại bảng đã gom ở lần chạy trước)")
+            continue
+        if het_ngan_sach():
+            return out, stats
+        progress(f"đang gom thuật ngữ {lo}/{n} dòng", done / steps)          # báo TRƯỚC khi chờ ChatGPT: lời gọi này có thể mất vài phút
         try:
-            for e in _ask_terms(srcs[lo:lo + GLOSSARY_WINDOW], drafts[lo:lo + GLOSSARY_WINDOW], glossary, target, check):
+            for e in _ask_terms(srcs[lo:lo + GLOSSARY_WINDOW], drafts[lo:lo + GLOSSARY_WINDOW], glossary, target, check,
+                                tien_do=lambda t: progress(t, done / steps)):
                 term, use = e["term"].strip(), e["use"].strip()
                 if term and use and term not in glossary and len(glossary) < GLOSSARY_MAX:
                     glossary[term] = use
             strikes = 0
         except chat_web.WebChatError:
+            glossary_ok = False
             strikes += 1
             if strikes >= STRIKES_MAX:
                 stats["stopped"] = True
                 return out, stats
         tick(f"đang gom thuật ngữ {min(lo + GLOSSARY_WINDOW, n)}/{n} dòng")
+    if glossary_ok and not trang_thai["glossary_done"]:                            # chỉ coi là xong khi mọi cửa sổ đều gom được (lỗi thì lần sau thử lại)
+        trang_thai["glossary_done"] = True
+        luu_lai()
     stats["terms"] = len(glossary)
 
     for lo in range(0, n, POLISH_CHUNK):
         check()
         stats["chunks"] += 1
+        da_ra = trang_thai["chunks"].get(str(lo))
+        if da_ra is not None and len(da_ra) == len(drafts[lo:lo + POLISH_CHUNK]):  # đoạn này đã rà xong ở lần chạy trước: dùng lại, không hỏi ChatGPT nữa
+            for i, new in enumerate(da_ra):
+                if new != drafts[lo + i]:
+                    stats["changed"] += 1
+                out[lo + i] = new
+            tick(f"đang rà lại cho nhất quán {min(lo + POLISH_CHUNK, n)}/{n} dòng (dùng lại đoạn đã rà ở lần chạy trước)")
+            continue
+        if het_ngan_sach():
+            stats["chunks"] -= 1
+            return out, stats
         items = [{"src": s, "draft": d} for s, d in zip(srcs[lo:lo + POLISH_CHUNK], drafts[lo:lo + POLISH_CHUNK])]
         system = _polish_system(target, genre, note, glossary, _pairs(srcs, out, lo, POLISH_CONTEXT, "final"), video)
+        progress(f"đang rà lại cho nhất quán {lo}/{n} dòng", done / steps)         # báo TRƯỚC khi chờ ChatGPT
         try:
-            res = _retrying_chatgpt(lambda: _translate_chatgpt(items, target, genre, note, system=system), check)
+            res = _retrying_chatgpt(lambda: _translate_chatgpt(items, target, genre, note, system=system, timeout=POLISH_ASK_TIMEOUT), check,
+                                    tien_do=lambda t: progress(t, done / steps), retries=POLISH_RETRIES)
             strikes = 0
         except chat_web.WebChatError:
             stats["failed"] += 1
@@ -235,21 +305,38 @@ def _polish(srcs: list, drafts: list, target, genre, note, check, progress, vide
             if new != drafts[lo + i]:
                 stats["changed"] += 1
             out[lo + i] = new
+        trang_thai["chunks"][str(lo)] = out[lo:lo + len(res)]
+        luu_lai()                                                                   # xong một đoạn rà lại là lưu ngay
         tick(f"đang rà lại cho nhất quán {min(lo + POLISH_CHUNK, n)}/{n} dòng")
     return out, stats
 
 
 # ---------------------------------------------------------------- vào chung
 
-def translate_series(texts: list, target: str, genre=None, note=None, check=_nothing, progress=lambda text, fraction: None, video: str | None = None) -> dict:
+def translate_series(texts: list, target: str, genre=None, note=None, check=_nothing, progress=lambda text, fraction: None, video: str | None = None,
+                     nho: dict | None = None) -> dict:
     """Dịch cả lời thoại dài, giữ nhất quán. `check()` ném lỗi khi người dùng huỷ; `progress(chữ, 0..1)` báo tiến độ.
     Trả {"texts", "failed" (chỉ số dòng giữ nguyên văn vì không trình dịch nào dịch được), "degraded" (số dòng do trình dịch
-    khác ChatGPT làm), "error" (lỗi ChatGPT gần nhất hoặc None), "polish" (thống kê bước rà lại hoặc None nếu không chạy)}."""
+    khác ChatGPT làm), "error" (lỗi ChatGPT gần nhất hoặc None), "polish" (thống kê bước rà lại hoặc None nếu không chạy)}.
+    `nho` = {"doc": () -> {"drafts", "polish"} | None, "ghi": (drafts, polish | None) -> None}: LÀM ĐẾN ĐÂU LƯU ĐẾN ĐÓ. Sau mỗi lô dịch nháp và mỗi đoạn rà lại
+    gọi `ghi`; lần chạy sau (kể cả sau khi server khởi động lại giữa chừng) `doc` trả phần đã làm để dịch tiếp thay vì dịch lại từ đầu."""
     draft_share = 0.7 if POLISH_ENABLED else 1.0
+    da_luu = None
+    if nho is not None:
+        try:
+            da_luu = nho["doc"]()
+        except Exception:
+            da_luu = None
+    da_luu = da_luu or {}
     out, failed, degraded, error, web_down = _draft(
-        texts, target, genre, note, check, lambda text, f: progress(text, f * draft_share), video)
+        texts, target, genre, note, check, lambda text, f: progress(text, f * draft_share), video,
+        da_co=da_luu.get("drafts"), ghi=(lambda ds: nho["ghi"](ds, None)) if nho is not None else None)
     polish = None
     # ChatGPT đã bỏ giữa chừng thì không thử rà lại (mỗi lần lỗi có thể chờ nhiều phút); chạy lại sau khi trang chat ổn
     if POLISH_ENABLED and chatgpt_web.van_ban_san_sang() and not web_down and len(texts) > BATCH:
-        out, polish = _polish(texts, out, target, genre, note, check, lambda text, f: progress(text, draft_share + f * (1 - draft_share)), video)
+        # Trạng thái rà lại chỉ lưu khi bản nháp SẠCH (mọi dòng do ChatGPT dịch): nó gắn với đúng bản nháp đó
+        sach = nho is not None and not failed and not degraded
+        draft_luu = list(out)
+        out, polish = _polish(texts, out, target, genre, note, check, lambda text, f: progress(text, draft_share + f * (1 - draft_share)), video,
+                              luu=da_luu.get("polish") if sach else None, ghi=(lambda st: nho["ghi"](draft_luu, st)) if sach else None)
     return {"texts": out, "failed": failed, "degraded": degraded, "error": error, "polish": polish}
