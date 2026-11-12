@@ -308,9 +308,12 @@ class CleanOldSessionsTest(unittest.TestCase):
         ret_gm = {"ok": True, "deleted": 3, "kept": 2, "provider": "gemini"}
         ret_mt = {"ok": True, "deleted": 1, "kept": 2, "provider": "meta"}
 
+        # Máy thật đã đăng nhập ChatGPT / Grok: 'all' sẽ mở trình duyệt thật và XOÁ chat thật nếu không cô lập hai nơi này.
         with mock.patch.object(chat_web, "clean_old_sessions", return_value=ret_ds) as m_ds, \
                 mock.patch.object(gemini_web, "clean_old_sessions", return_value=ret_gm) as m_gm, \
-                mock.patch.object(meta_web, "clean_old_sessions", return_value=ret_mt) as m_mt:
+                mock.patch.object(meta_web, "clean_old_sessions", return_value=ret_mt) as m_mt, \
+                mock.patch.object(don_dep_phien.chatgpt_web, "da_dang_nhap", return_value=False), \
+                mock.patch.object(don_dep_phien.grok_web, "da_dang_nhap", return_value=False):
             out = don_dep_phien.clean_ai_sessions("all", keep=2)
 
         self.assertTrue(out["ok"])

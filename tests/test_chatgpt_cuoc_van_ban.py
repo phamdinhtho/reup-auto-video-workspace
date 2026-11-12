@@ -219,6 +219,7 @@ class DonChatCuTest(_Cau):
             self.assertTrue(kq["ok"])
             self.assertEqual(don.call_args.kwargs["giu_lai"], [CUOC_B])
             with mock.patch.object(chatgpt_web, "da_dang_nhap", return_value=False), \
+                 mock.patch.object(don_dep_phien.grok_web, "da_dang_nhap", return_value=False), \
                  mock.patch.object(don_dep_phien.chat_web, "clean_old_sessions", return_value={"ok": True}), \
                  mock.patch.object(don_dep_phien.gemini_web, "clean_old_sessions", return_value={"ok": True}), \
                  mock.patch.object(don_dep_phien.meta_web, "clean_old_sessions", return_value={"ok": True}):
