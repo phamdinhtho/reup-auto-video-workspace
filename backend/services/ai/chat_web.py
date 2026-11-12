@@ -30,6 +30,7 @@ import atexit
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import subprocess
 import threading
@@ -880,6 +881,31 @@ def ocr_images(images: list, languages: str = "Chinese", counts: list | None = N
     if out is None:
         raise WebChatError("DeepSeek trả về kết quả đọc chữ sai định dạng.")
     return out
+
+
+# Cách trả lời bằng DÒNG CHỮ THUẦN cho các AI dựng khối JSON thành khung xem riêng (Meta AI: khung cây) hoặc trả câu dài: `số dải | chữ` mỗi dải có chữ rồi một dòng `DONE`.
+# Đã dò thật 12/11/2026: Grok đọc đúng 400/400 dải (100 ảnh) và Meta AI đúng 40/40 (10 ảnh) bằng cách này.
+OCR_LINE_RE = re.compile(r"^\s*(\d{1,4})\s*\|\s*(.+?)\s*$")
+OCR_REPLY_LINES = ("Reply with ONLY plain text, no code block, no JSON, no markdown, no commentary: one line for each strip that HAS text, in the format "
+                   "<strip number> | <the text> (the strip number, a vertical bar, then the text), in ascending order of strip number; if a strip has "
+                   "several lines of text join them with ' / '; skip strips without text. After the last line write one final line that contains only "
+                   "the word DONE (write only DONE if no strip has any text). ")
+
+
+def parse_ocr_reply(text: str, n: int) -> tuple:
+    """(chữ từng dải 1..n, đã thấy dòng DONE chưa) từ chữ của trang: lấy các dòng `số dải | chữ` đứng trước dòng DONE. Lời nhờ trong khung tin của người dùng chỉ có chỗ
+    đánh dấu `<strip number> | <the text>` (không có số) nên không bị lẫn vào."""
+    out = [""] * n
+    done = False
+    for ln in (text or "").splitlines():
+        if ln.strip().upper() == "DONE":
+            done = True
+            break
+        m = OCR_LINE_RE.match(ln)
+        if m and 1 <= int(m.group(1)) <= n and m.group(2):
+            k = int(m.group(1)) - 1
+            out[k] = (out[k] + " " + m.group(2)).strip()          # cùng một số dải hai lần: nối lại, không mất chữ
+    return out, done
 
 
 OCR_REPLY_JSON = ("Reply with ONLY a JSON array of objects {\"n\": <strip number>, \"text\": <the text>} "

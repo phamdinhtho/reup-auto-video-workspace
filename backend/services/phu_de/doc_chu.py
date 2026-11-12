@@ -20,7 +20,7 @@ import threading
 from fastapi import HTTPException
 
 from backend.services.kho_video import kho as lib
-from backend.services.ai import chat_web, meta_web
+from backend.services.ai import chat_web, grok_web, meta_web
 from backend.services.phu_de import vi_tri_chu
 from backend.services.he_thong.co_so_tac_vu import THU_MUC_BIEN_TAP, FFMPEG, _kiem_tra_huy, _tac_vu_moi, _do_file, _yeu_cau_bien_tap, _chay_tien_trinh
 from backend.services.he_thong.luu_tru import tao_ma_moi
@@ -121,9 +121,12 @@ def build_cues(texts: list, step: float) -> list:
 
 GUTTER = 72                    # bề rộng cột đen bên trái mỗi dải, nơi in số thứ tự dải
 READ_ATTEMPTS = 3              # số lần thử cho MỖI lần hỏi (tính cả lần đầu); lần cuối mở phiên mới và chia lần hỏi làm đôi (ít ảnh hơn)
-READ_ATTEMPTS_CO_META = 2      # khi có Meta AI dự phòng: DeepSeek chỉ thử chừng này lần (lần cuối mở phiên mới và chia đôi) rồi chuyển sang Meta AI
-META_THAY_SAU = 2              # sau chừng này lần hỏi DeepSeek hỏng mà Meta AI đọc được: các lần hỏi còn lại của video đi thẳng Meta AI
-OCR_META_DU_PHONG = os.environ.get("OCR_META", "0") == "1"      # TUỲ CHỌN, TẮT mặc định (người dùng 12/11/2026: Meta AI quá chậm, đo 38 đến 273 giây cho 10 ảnh): OCR_META=1 thì DeepSeek lỗi sẽ gửi qua Meta AI (cần đã đăng nhập)
+READ_ATTEMPTS_CO_META = 2      # DeepSeek còn nơi khác phía sau (Meta AI): chỉ thử chừng này lần (lần cuối mở phiên mới và chia đôi) rồi chuyển sang nơi đó
+READ_ATTEMPTS_GROK = 2         # Grok còn nơi khác phía sau (DeepSeek): chỉ thử chừng này lần rồi chuyển sang nơi đó (Grok không chia đôi lần hỏi: nhận tới 100 ảnh)
+THAY_NOI_SAU = 2               # một nơi hỏng hẳn chừng này lần hỏi mà nơi sau đọc được: các lần hỏi còn lại của video bỏ qua nơi đó, khỏi chờ nó hỏng lại từng lần
+META_THAY_SAU = THAY_NOI_SAU   # (tên cũ)
+OCR_GROK_UU_TIEN = os.environ.get("OCR_GROK", "1") != "0"        # GROK là nơi CHÍNH đọc chữ khi đã đăng nhập (người dùng 12/11/2026), DeepSeek phụ; OCR_GROK=0 để tắt
+OCR_META_DU_PHONG = os.environ.get("OCR_META", "0") == "1"      # TUỲ CHỌN, TẮT mặc định (người dùng 12/11/2026: Meta AI quá chậm, đo 38 đến 273 giây cho 10 ảnh): OCR_META=1 thì thêm Meta AI làm nơi cuối (cần đã đăng nhập)
 READ_FAILS_MAX = 2             # số lần hỏi hỏng (đã thử hết READ_ATTEMPTS) LIÊN TIẾP thì dừng cả việc đọc (hết lượt hoặc đứt phiên)
 READ_FAILS_SHARE = 1 / 3       # tỉ lệ lần hỏi hỏng cả việc vượt mức này thì coi kết quả không dùng được
 
@@ -188,19 +191,45 @@ def _ask_stacks(group: list, names: str, ask=None) -> list:
 
 
 def _meta_san_sang() -> bool:
-    """Có dùng Meta AI làm dự phòng khi DeepSeek đọc chữ lỗi không: bật (`OCR_META=0` để tắt) và Meta AI đã đăng nhập. Tra lúc gọi để test chặn được."""
+    """Có dùng Meta AI làm dự phòng cuối không: bật tuỳ chọn (`OCR_META=1`) và Meta AI đã đăng nhập. Tra lúc gọi để test chặn được."""
     return OCR_META_DU_PHONG and meta_web.da_dang_nhap()
 
 
-def _ask_stacks_meta(group: list, names: str, job: dict) -> list:
-    """Như `_ask_stacks` nhưng gửi qua Meta AI. Meta AI chỉ nhận tối đa `meta_web.OCR_IMAGES_MAX` (10) file mỗi tin nên một lần hỏi của DeepSeek (tới 32 ảnh) được chia thành
-    nhiều tin; mỗi tin đánh số dải lại từ 1 (như khi chia đôi lần hỏi). Người dùng huỷ thì dừng ngay trong lúc chờ Meta AI."""
+def _grok_san_sang() -> bool:
+    """Có dùng Grok làm nơi CHÍNH đọc chữ không: bật (`OCR_GROK=0` để tắt) và Grok đã đăng nhập. Tra lúc gọi để test chặn được."""
+    return OCR_GROK_UU_TIEN and grok_web.da_dang_nhap()
+
+
+def co_the_doc_chu() -> bool:
+    """Đọc chữ trên hình dùng được không: có DeepSeek (đã bật) hoặc Grok (đã đăng nhập). Nơi quyết định có chạy bước đọc chữ ở quy trình."""
+    return chat_web.enabled() or _grok_san_sang()
+
+
+def _hoi_theo_khuc(group: list, names: str, hoi, toi_da: int) -> list:
+    """Hỏi `hoi` (ảnh, tên ngôn ngữ, số dải mỗi ảnh) cho `group` nhưng không quá `toi_da` ảnh mỗi tin: nhiều hơn thì chia thành nhiều tin liên tiếp, mỗi tin đánh số dải lại từ 1."""
     out: list = []
-    toi_da = meta_web.OCR_IMAGES_MAX
-    huy = lambda: _kiem_tra_huy(job)                                  # noqa: E731
     for i in range(0, len(group), toi_da):
-        out += _ask_stacks(group[i:i + toi_da], names, ask=lambda images, nm, counts: meta_web.ocr_images(images, nm, counts, kiem_tra_huy=huy))
+        out += _ask_stacks(group[i:i + toi_da], names, ask=hoi)
     return out
+
+
+def _nha_cung_cap(job: dict) -> list:
+    """Các nơi đọc chữ theo thứ tự thử: GROK (chính, tin tới 100 ảnh) → DEEPSEEK (phụ, tin tới `chat_web.IMAGES_MAX` ảnh) → META AI (tuỳ chọn, tin tới 10 ảnh).
+    Mỗi phần tử: {ten, toi_da (ảnh mỗi tin), hoi (hàm hỏi, None = `chat_web.ocr_images` tra lúc gọi), loi (loại lỗi bắt để chuyển nơi khác), chia_doi (lượt thử cuối có chia đôi lần
+    hỏi không), so_lan_khong_cuoi / so_lan_cuoi (số lượt thử khi còn nơi khác phía sau / khi là nơi cuối), hong (số lần hỏi hỏng hẳn)}. DeepSeek bị tắt mà Grok sẵn sàng thì bỏ DeepSeek;
+    không còn nơi nào thì vẫn trả DeepSeek (cách làm cũ: báo lỗi của nó)."""
+    huy = lambda: _kiem_tra_huy(job)                                  # noqa: E731
+    ds = {"ten": "DeepSeek", "toi_da": chat_web.IMAGES_MAX, "hoi": None, "loi": (chat_web.WebChatError,), "chia_doi": True,
+          "so_lan_khong_cuoi": READ_ATTEMPTS_CO_META, "so_lan_cuoi": READ_ATTEMPTS, "hong": 0, "doc": "read_deepseek"}
+    ds_bat = chat_web.enabled()
+    ds_co = [] if (_grok_san_sang() and not ds_bat) else [ds]
+    grok = [{"ten": "Grok", "toi_da": grok_web.OCR_IMAGES_MAX, "loi": (grok_web.GrokWebError,), "chia_doi": False, "so_lan_khong_cuoi": READ_ATTEMPTS_GROK,
+             "so_lan_cuoi": READ_ATTEMPTS, "hong": 0, "doc": "read_grok",
+             "hoi": lambda images, nm, counts: grok_web.ocr_images(images, nm, counts, kiem_tra_huy=huy)}] if _grok_san_sang() else []
+    meta = [{"ten": "Meta AI", "toi_da": meta_web.OCR_IMAGES_MAX, "loi": (meta_web.MetaWebError,), "chia_doi": False, "so_lan_khong_cuoi": 1, "so_lan_cuoi": 1,
+             "hong": 0, "doc": "read_meta",
+             "hoi": lambda images, nm, counts: meta_web.ocr_images(images, nm, counts, kiem_tra_huy=huy)}] if _meta_san_sang() else []
+    return grok + ds_co + meta
 
 
 def _ma_lan_hoi(group: list, names: str) -> str:
@@ -226,21 +255,20 @@ def _read_batches(strips: list, lang: str | None, job: dict, lo: float, hi: floa
     names = LANG_NAMES.get((lang or "").split("-")[0], "any-language")
     stacks = [strips[i:i + STACK] for i in range(0, len(strips), STACK)]
     out = []
-    n = chat_web.IMAGES_MAX
+    ncc = _nha_cung_cap(job)                          # các nơi đọc chữ theo thứ tự thử (xem `_nha_cung_cap`)
+    n = ncc[0]["toi_da"] if ncc else chat_web.IMAGES_MAX   # số ảnh mỗi lần hỏi theo nơi ĐẦU TIÊN (Grok nhận tới 100 ảnh nên ít lần hỏi hơn)
     total = max(1, -(-len(stacks) // n))
     failed = streak = 0
     job["read_failed"] = 0
-    job["read_meta"] = 0
+    for p in ncc:
+        job[p["doc"]] = 0                             # số lần hỏi mỗi nơi đã đọc được (read_grok, read_deepseek, read_meta)
     da_doc: dict = {}
     if nho is not None:
         try:
             da_doc = dict(nho["doc"]() or {})
         except Exception:
             da_doc = {}
-    co_meta = _meta_san_sang()
-    so_lan = READ_ATTEMPTS_CO_META if co_meta else READ_ATTEMPTS
-    deepseek_hong = 0                                 # số lần hỏi DeepSeek hỏng hẳn mà Meta AI đọc được
-    bo_deepseek = False                               # đã hỏng đủ nhiều: các lần hỏi còn lại đi thẳng Meta AI
+    bo: set = set()                                   # tên các nơi đã hỏng đủ nhiều: các lần hỏi còn lại của video không hỏi nữa
     for b in range(0, len(stacks), n):
         _kiem_tra_huy(job)
         group = stacks[b:b + n]
@@ -253,38 +281,38 @@ def _read_batches(strips: list, lang: str | None, job: dict, lo: float, hi: floa
             out += cu
             job["percent"] = lo + (hi - lo) * k / total
             continue
-        job["stage"] = f"Đang đọc chữ trên hình bằng DeepSeek (lần {k}/{total})..."
-        part, last_error = None, None
-        for attempt in range(1, (0 if bo_deepseek else so_lan) + 1):
-            _kiem_tra_huy(job)
-            last = attempt == so_lan and attempt > 1
-            if last:
-                chat_web.reset_session()             # lần cuối: mở cửa sổ mới phòng trang chat bị kẹt (mỗi lần hỏi vốn đã là cuộc trò chuyện mới)
-            try:
-                if last and len(group) > 1:          # ...và gửi ít ảnh hơn: DeepSeek từng từ chối khi đính quá nhiều ảnh một lượt
-                    half = len(group) // 2
-                    part = _ask_stacks(group[:half], names) + _ask_stacks(group[half:], names)
-                else:
-                    part = _ask_stacks(group, names)
+        part, last_error, da_hong = None, None, []
+        con_lai = [p for p in ncc if p["ten"] not in bo]
+        for vi_tri, p in enumerate(con_lai):
+            truoc = f"{da_hong[-1]} lỗi, đang gửi qua " if da_hong else "Đang đọc chữ trên hình bằng "
+            job["stage"] = f"{truoc}{p['ten']} (lần {k}/{total})..."
+            la_cuoi = vi_tri == len(con_lai) - 1
+            so_lan = p["so_lan_cuoi"] if la_cuoi else p["so_lan_khong_cuoi"]
+            for attempt in range(1, so_lan + 1):
+                _kiem_tra_huy(job)
+                chot = attempt == so_lan and attempt > 1
+                if chot and p["chia_doi"]:
+                    chat_web.reset_session()          # lần cuối: mở cửa sổ mới phòng trang chat bị kẹt (mỗi lần hỏi vốn đã là cuộc trò chuyện mới)
+                try:
+                    if chot and p["chia_doi"] and len(group) > 1:    # ...và gửi ít ảnh hơn: DeepSeek từng từ chối khi đính quá nhiều ảnh một lượt
+                        half = len(group) // 2
+                        part = _hoi_theo_khuc(group[:half], names, p["hoi"], p["toi_da"]) + _hoi_theo_khuc(group[half:], names, p["hoi"], p["toi_da"])
+                    else:
+                        part = _hoi_theo_khuc(group, names, p["hoi"], p["toi_da"])
+                    break
+                except p["loi"] as e:
+                    if job.get("cancel"):
+                        raise
+                    last_error = e
+                    job["stage"] = f"{p['ten']} trả lỗi, đang thử lại ({attempt}/{so_lan}) lần hỏi {k}/{total}..."
+            if part is not None:
+                job[p["doc"]] += 1
+                for q in con_lai[:vi_tri]:            # nơi đứng trước hỏng hẳn mà nơi này đọc được: hỏng đủ lần thì các lần hỏi sau bỏ qua nó, khỏi chờ nó hỏng lại
+                    q["hong"] += 1
+                    if q["hong"] >= THAY_NOI_SAU:
+                        bo.add(q["ten"])
                 break
-            except chat_web.WebChatError as e:
-                if job.get("cancel"):
-                    raise
-                last_error = e
-                job["stage"] = f"DeepSeek trả lỗi, đang thử lại ({attempt}/{so_lan}) lần hỏi {k}/{total}..."
-        if part is None and co_meta:                  # DeepSeek hỏng (hoặc đã bỏ hẳn): gửi qua Meta AI
-            job["stage"] = (f"Đang đọc chữ trên hình bằng Meta AI (lần {k}/{total})..." if bo_deepseek
-                            else f"DeepSeek lỗi, đang gửi qua Meta AI (lần {k}/{total})...")
-            try:
-                part = _ask_stacks_meta(group, names, job)
-                job["read_meta"] += 1
-                if not bo_deepseek:
-                    deepseek_hong += 1
-                    bo_deepseek = deepseek_hong >= META_THAY_SAU
-            except (chat_web.WebChatError, meta_web.MetaWebError) as e:
-                if job.get("cancel"):
-                    raise
-                last_error = e                         # Meta AI cũng hỏng: coi như lần hỏi hỏng như trước (chữ trống, thử lại ở lần chạy sau)
+            da_hong.append(p["ten"])
         if part is None:
             failed += 1
             streak += 1
@@ -303,7 +331,7 @@ def _read_batches(strips: list, lang: str | None, job: dict, lo: float, hi: floa
         out += part
         job["percent"] = lo + (hi - lo) * k / total
     if failed and failed > total * READ_FAILS_SHARE:
-        raise chat_web.WebChatError(f"DeepSeek đọc chữ lỗi {failed}/{total} lần hỏi, kết quả thiếu quá nhiều. Hãy chạy lại sau.")
+        raise chat_web.WebChatError(f"{' / '.join(p['ten'] for p in ncc) or 'DeepSeek'} đọc chữ lỗi {failed}/{total} lần hỏi, kết quả thiếu quá nhiều. Hãy chạy lại sau.")
     return out
 
 
@@ -392,8 +420,8 @@ def start_ocr_job(item_id: str, position: str = "bottom", lang: str | None = Non
     """Tác vụ đọc chữ in trên hình của một mục Kho (tiến độ và huỷ qua /api/edit/jobs/{id}); kết quả {lang, cues, by}."""
     lib.require_library()
     _yeu_cau_bien_tap()
-    if not chat_web.enabled():
-        raise HTTPException(409, "Đọc chữ trên hình dùng DeepSeek: hãy đăng nhập và bật DeepSeek ở trang AI dịch trước.")
+    if not co_the_doc_chu():
+        raise HTTPException(409, "Đọc chữ trên hình dùng Grok (chính) hoặc DeepSeek: hãy đăng nhập Grok, hoặc đăng nhập và bật DeepSeek, ở trang AI dịch trước.")
     item = lib.get_item(item_id)
     if not item:
         raise HTTPException(404, "Không tìm thấy video trong kho, hãy chọn lại.")

@@ -658,11 +658,12 @@ def gather_cues(item: dict, lang_hint: str | None, run: dict | None = None, job:
         except Exception as e:
             dong("src:subtitles", "skip", f"Không lấy được phụ đề: {_error_text(e)[:120]}")
     ocr_error = None
-    if hard and not chat_web.enabled():
-        mo("src:ocr", "Đọc chữ in trên hình (DeepSeek)")
-        dong("src:ocr", "skip", "DeepSeek (web chat) chưa bật nên không đọc được chữ trên hình")
-    if hard and chat_web.enabled():
-        theo_doi = mo("src:ocr", "Đọc chữ in trên hình (DeepSeek)")
+    doc_duoc_chu = doc_chu.co_the_doc_chu()           # Grok (chính) đã đăng nhập hoặc DeepSeek đã bật
+    if hard and not doc_duoc_chu:
+        mo("src:ocr", "Đọc chữ in trên hình (Grok / DeepSeek)")
+        dong("src:ocr", "skip", "Grok chưa đăng nhập và DeepSeek (web chat) chưa bật nên không đọc được chữ trên hình")
+    if hard and doc_duoc_chu:
+        theo_doi = mo("src:ocr", "Đọc chữ in trên hình (Grok / DeepSeek)")
         try:
             lang, cues = _read_hard_subs(item, hard, run, job, **_theo(theo_doi))
             can_listen = _stt_ready() or bool(meta_web.status()["logged_in_at"])

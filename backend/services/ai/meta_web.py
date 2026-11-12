@@ -463,11 +463,8 @@ def ask_video(path: str, prompt: str, job: dict, force_new: bool = False) -> str
 OCR_IMAGES_MAX = 10            # số file tối đa mỗi tin gửi Meta AI (người dùng xác nhận và đã đo 12/11/2026: gửi 12 file thì trang chỉ nhận 10, nên 12, 16, 32 đều "chưa nhận xong")
 OCR_UPLOAD_TIMEOUT = 120       # giây chờ mọi ảnh tải lên xong (nút Gửi bật)
 OCR_ANSWER_TIMEOUT = 300       # giây chờ câu trả lời
-OCR_LINE_RE = re.compile(r"^\s*(\d{1,4})\s*\|\s*(.+?)\s*$")
-OCR_REPLY_LINES = ("Reply with ONLY plain text, no code block, no JSON, no markdown, no commentary: one line for each strip that HAS text, in the format "
-                   "<strip number> | <the text> (the strip number, a vertical bar, then the text), in ascending order of strip number; if a strip has "
-                   "several lines of text join them with ' / '; skip strips without text. After the last line write one final line that contains only "
-                   "the word DONE (write only DONE if no strip has any text). ")
+OCR_LINE_RE = chat_web.OCR_LINE_RE                 # dùng chung với Grok (xem chat_web.OCR_REPLY_LINES, parse_ocr_reply)
+OCR_REPLY_LINES = chat_web.OCR_REPLY_LINES
 _OCR_THUMBS_SCRIPT = """(() => {
   const n = [...document.querySelectorAll('img')].filter((i) => i.offsetParent !== null && /^(blob|data):/.test(i.src)).length;
   const b = [...document.querySelectorAll('button')].find((x) => (x.getAttribute('aria-label') || '').trim() === 'Gửi');
@@ -475,20 +472,7 @@ _OCR_THUMBS_SCRIPT = """(() => {
 })()"""
 
 
-def parse_ocr_reply(text: str, n: int) -> tuple:
-    """(chữ từng dải 1..n, đã thấy dòng DONE chưa) từ chữ của trang: lấy các dòng `số dải | chữ` đứng trước dòng DONE. Lời nhờ trong khung tin của người dùng chỉ có chỗ
-    đánh dấu `<strip number> | <the text>` (không có số) nên không bị lẫn vào."""
-    out = [""] * n
-    done = False
-    for ln in (text or "").splitlines():
-        if ln.strip().upper() == "DONE":
-            done = True
-            break
-        m = OCR_LINE_RE.match(ln)
-        if m and 1 <= int(m.group(1)) <= n and m.group(2):
-            k = int(m.group(1)) - 1
-            out[k] = (out[k] + " " + m.group(2)).strip()          # cùng một số dải hai lần: nối lại, không mất chữ
-    return out, done
+parse_ocr_reply = chat_web.parse_ocr_reply
 
 
 def ocr_images(images: list, languages: str = "Chinese", counts: list | None = None, kiem_tra_huy=None) -> list:

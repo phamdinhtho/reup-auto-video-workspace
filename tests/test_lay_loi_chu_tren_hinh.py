@@ -41,6 +41,7 @@ class GatherHardSubsTest(unittest.TestCase):
             mock.patch.object(quy_trinh, "_audio_path_of", lambda item: "x.m4a"),
             mock.patch.object(quy_trinh, "_stt_ready", lambda: self.stt),
             mock.patch.object(quy_trinh.chat_web, "enabled", lambda: self.enabled),
+            mock.patch.object(quy_trinh.doc_chu, "OCR_GROK_UU_TIEN", False),      # không đi đường Grok thật trên máy đã đăng nhập Grok
             mock.patch.object(quy_trinh.meta_web, "status", lambda: {"logged_in_at": ""}),
         ):
             p.start()

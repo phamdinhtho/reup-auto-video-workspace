@@ -238,6 +238,128 @@ class MoTrangTest(IsolatedCase):
         self.assertIn("GROK_INPUT_SELECTOR", str(cm.exception))
 
 
+PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 50
+JPG = b"\xff\xd8\xff\xe0" + b"\0" * 50
+
+
+class FakeGrok:
+    """Trang Grok giả: trạng thái thẻ ảnh `[data-attachment]` theo kịch bản và các lần đọc chữ của trang."""
+
+    def __init__(self, states=None, pages=None):
+        self.states = list(states or [])
+        self.pages = list(pages or [])
+        self.files: list = []
+        self.existed: list = []
+        self.typed = ""
+        self.enters = 0
+
+    def eval(self, cdp, sid, expression, timeout=20):
+        if "[data-attachment]" in expression:
+            st = self.states.pop(0) if len(self.states) > 1 else (self.states[0] if self.states else {"n": 0, "by": {}, "send": None})
+            return json.dumps(st)
+        if "e.focus()" in expression:
+            return True
+        if "document.body.innerText" in expression:
+            return self.pages.pop(0) if len(self.pages) > 1 else (self.pages[0] if self.pages else "")
+        return None
+
+    def call(self, method, params=None, session=None, timeout=None):
+        if method == "DOM.getDocument":
+            return {"root": {"nodeId": 1}}
+        if method == "DOM.querySelector":
+            return {"nodeId": 9}
+        if method == "DOM.setFileInputFiles":
+            self.files = list(params["files"])
+            self.existed = [Path(f).is_file() for f in self.files]
+        if method == "Input.insertText":
+            self.typed = params["text"]
+        return {}
+
+
+class OcrImagesTest(IsolatedCase):
+    def chay(self, images, counts, fake, **kw):
+        cdp = mock.Mock()
+        cdp.call.side_effect = fake.call
+        clock = {"t": 0.0}
+
+        def now():
+            clock["t"] += 0.5
+            return clock["t"]
+
+        def enter(c, s):
+            fake.enters += 1
+        with mock.patch.object(g, "_page", return_value=(cdp, "sid")), mock.patch.object(g, "_open"), mock.patch.object(g.chat_web, "_eval", fake.eval), \
+                mock.patch.object(g.chat_web, "_press_enter", enter), mock.patch.object(g.time, "sleep", lambda s: None), mock.patch.object(g.time, "time", now):
+            return g.ocr_images(images, "Chinese", counts, **kw)
+
+    def san_sang(self, n):
+        return [{"n": n, "by": {"uploading": n}, "send": False}, {"n": n, "by": {"ready": n}, "send": True}]
+
+    def test_attaches_waits_for_ready_sends_with_enter_and_maps_lines_to_strips(self):
+        fake = FakeGrok(states=self.san_sang(2), pages=["(đang gõ)", "(đang gõ)", "1 | 你好\n2 | 再见\nDONE"])
+        out = self.chay([PNG, JPG], [2, 1], fake)
+        self.assertEqual(out, ["你好", "再见", ""])
+        self.assertEqual(len(fake.files), 2)
+        self.assertTrue(fake.files[0].endswith(".png") and fake.files[1].endswith(".jpg"))
+        self.assertTrue(all(fake.existed))
+        self.assertEqual(fake.enters, 1)                                             # gửi bằng Enter (đã dò thật: chạy được)
+        self.assertIn("no JSON", fake.typed)                                         # lời nhờ dạng dòng chữ thuần, không phải JSON
+        self.assertIn("numbered 1 to 3", fake.typed)
+        self.assertTrue(g.status()["last"]["ok"])
+
+    def test_waits_until_every_attachment_is_ready_and_send_is_enabled(self):
+        fake = FakeGrok(states=[{"n": 3, "by": {"ready": 2, "uploading": 1}, "send": False}, {"n": 3, "by": {"ready": 3}, "send": False},
+                                {"n": 3, "by": {"ready": 3}, "send": True}], pages=["DONE"])
+        self.chay([PNG] * 3, [1, 1, 1], fake)
+        self.assertEqual(fake.states[0], {"n": 3, "by": {"ready": 3}, "send": True})   # đã đọc tới trạng thái cuối trước khi gửi
+        self.assertEqual(fake.enters, 1)
+
+    def test_a_failed_attachment_state_is_a_clear_error_and_nothing_is_sent(self):
+        fake = FakeGrok(states=[{"n": 2, "by": {"ready": 1, "error": 1}, "send": False}])
+        with self.assertRaises(g.GrokWebError) as cm:
+            self.chay([PNG, JPG], [1, 1], fake)
+        self.assertIn("error", str(cm.exception))
+        self.assertEqual(fake.enters, 0)
+
+    def test_upload_that_never_finishes_is_an_error(self):
+        with self.assertRaises(g.GrokWebError) as cm:
+            self.chay([PNG, JPG], [1, 1], FakeGrok(states=[{"n": 2, "by": {"uploading": 2}, "send": False}]))
+        self.assertIn("chưa nhận xong 2 ảnh", str(cm.exception))
+
+    def test_answer_without_done_is_not_accepted(self):
+        with self.assertRaises(g.GrokWebError) as cm:
+            self.chay([PNG], [1], FakeGrok(states=self.san_sang(1), pages=["1 | 你好"]))
+        self.assertIn("không trả lời đúng định dạng", str(cm.exception))
+
+    def test_a_usage_limit_message_fails_fast_so_the_next_provider_can_take_over(self):
+        fake = FakeGrok(states=self.san_sang(1), pages=["x", "Bạn đã đạt giới hạn sử dụng. Hãy thử lại sau."])
+        with self.assertRaises(g.GrokWebError) as cm:
+            self.chay([PNG], [1], fake)
+        self.assertIn("giới hạn", str(cm.exception))
+
+    def test_limits_validation_and_cleanup(self):
+        self.assertEqual(g.OCR_IMAGES_MAX, 100)                                      # đã đo: 100 ảnh lên hết sau 11,5 giây và đọc đúng 400/400 dải
+        with self.assertRaises(g.GrokWebError):
+            g.ocr_images([PNG] * (g.OCR_IMAGES_MAX + 1))
+        with self.assertRaises(g.GrokWebError):
+            g.ocr_images([PNG], "Chinese", [1, 1])
+        with self.assertRaises(g.GrokWebError):
+            g.ocr_images([b""], "Chinese", [1])
+        self.assertEqual(g.ocr_images([]), [])
+        fake = FakeGrok(states=[{"n": 1, "by": {"uploading": 1}, "send": False}])
+        with self.assertRaises(g.GrokWebError):
+            self.chay([PNG], [1], fake)
+        self.assertFalse(any(Path(f).exists() for f in fake.files))                  # file tạm bị dọn cả khi lỗi
+
+    def test_cancel_check_is_called_and_its_error_goes_through(self):
+        def huy():
+            raise RuntimeError("Đã huỷ")
+        with self.assertRaises(RuntimeError) as cm:
+            self.chay([PNG], [1], FakeGrok(states=self.san_sang(1)), kiem_tra_huy=huy)
+        self.assertEqual(str(cm.exception), "Đã huỷ")
+        self.assertNotIsInstance(cm.exception, g.GrokWebError)
+
+
 class RouteTest(IsolatedCase):
     def chay(self, coro):
         return asyncio.run(coro)

@@ -139,9 +139,10 @@ class ReadBatchesTest(unittest.TestCase):
         p = mock.patch.object(chat_web, "IMAGES_MAX", 8)
         p.start()
         self.addCleanup(p.stop)
-        q = mock.patch.object(doc_chu, "OCR_META_DU_PHONG", False)          # không gọi Meta AI thật trên máy đã đăng nhập (dự phòng có test riêng ở MetaDuPhongTest)
-        q.start()
-        self.addCleanup(q.stop)
+        for q in (mock.patch.object(doc_chu, "OCR_META_DU_PHONG", False),        # không gọi Meta AI / Grok thật trên máy đã đăng nhập (chuỗi nhà cung cấp có test riêng ở NhaCungCapTest, test_meta_ocr.py)
+                  mock.patch.object(doc_chu, "OCR_GROK_UU_TIEN", False)):
+            q.start()
+            self.addCleanup(q.stop)
 
     def test_last_attempt_asks_again_with_half_the_images_and_a_fresh_window(self):
         sizes, firsts = [], []
@@ -346,7 +347,7 @@ class OcrEndToEndTest(DubEnvCase):
             return i
         self.seen = seen
         self._p = [mock.patch.object(chat_web, "ocr_images", fake_ocr), mock.patch.object(chat_web, "enabled", lambda: True),
-                   mock.patch.object(doc_chu, "OCR_META_DU_PHONG", False),
+                   mock.patch.object(doc_chu, "OCR_META_DU_PHONG", False), mock.patch.object(doc_chu, "OCR_GROK_UU_TIEN", False),
                    mock.patch.object(doc_chu, "THU_MUC_BIEN_TAP", self.base / "edit"), mock.patch.object(doc_chu, "SAME_DIFF", 0.0)]   # SAME_DIFF 0: mọi khung khác nhau
         for p in self._p:
             p.start()

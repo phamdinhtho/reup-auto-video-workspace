@@ -145,7 +145,8 @@ class MetaDuPhongTest(unittest.TestCase):
     """`doc_chu._read_batches`: DeepSeek lỗi thì gửi qua Meta AI (tuỳ chọn, tắt mặc định)."""
 
     def setUp(self):
-        for p in (mock.patch.object(chat_web, "IMAGES_MAX", 8), mock.patch.object(doc_chu, "_meta_san_sang", return_value=True), mock.patch.object(chat_web, "reset_session")):
+        for p in (mock.patch.object(chat_web, "IMAGES_MAX", 8), mock.patch.object(doc_chu, "_meta_san_sang", return_value=True), mock.patch.object(chat_web, "reset_session"),
+                  mock.patch.object(doc_chu, "OCR_GROK_UU_TIEN", False)):
             p.start()
             self.addCleanup(p.stop)
         self.ds_goi: list = []

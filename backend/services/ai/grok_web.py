@@ -13,6 +13,7 @@ GIÁ TRỊ COOKIE KHÔNG BAO GIỜ ra khỏi máy này: không trả về qua AP
 
 import json
 import os
+import re
 import threading
 import time
 
@@ -385,6 +386,118 @@ def check() -> dict:
     _update_config(logged_in_at=time.strftime("%Y-%m-%dT%H:%M:%S"))
     _set_last(True)
     return {"ok": True, "ms": int((time.time() - t0) * 1000), "files": st.get("files") or []}
+
+
+# ---------------------------------------------------------------- đọc chữ trên ảnh (NƠI CHÍNH, DeepSeek phụ: xem doc_chu._read_batches)
+# Đã dò thật 12/11/2026 (tài khoản đã đăng nhập bằng cửa sổ, giao diện tiếng Việt, ảnh dải tự tạo): `input[type=file]` có sẵn từ lúc mở trang và nhận NHIỀU file; mỗi ảnh là một thẻ
+# `[data-attachment]` có `data-state` = "uploading" rồi "ready" (hình thu nhỏ đổi từ `blob:` sang địa chỉ assets.grok.com); nút "Gửi" (aria-label) chỉ bật khi MỌI ảnh `ready`.
+# Đính 100 ảnh (mức tối đa người dùng nói) lên hết sau 11,5 giây; gửi lời nhờ dạng dòng chữ thuần (`chat_web.OCR_REPLY_LINES`) rồi Enter: 8 ảnh (32 dải) trả lời sau 15 giây,
+# 100 ảnh (400 dải) sau 64 giây, ĐÚNG 100%. (Meta AI chỉ 10 file/tin, 38 đến 273 giây.) Mỗi lần mở trang gốc grok.com là một cuộc trò chuyện MỚI.
+OCR_IMAGES_MAX = 100           # số ảnh tối đa mỗi tin gửi Grok (người dùng nói và đã đo 100 ảnh lên được)
+OCR_UPLOAD_TIMEOUT = 180       # giây chờ mọi ảnh tải lên xong (nút Gửi bật)
+OCR_ANSWER_TIMEOUT = 420       # giây chờ câu trả lời
+_OCR_ATTACH_SCRIPT = """(() => {
+  const at = [...document.querySelectorAll('[data-attachment]')];
+  const by = {};
+  at.forEach((a) => { const k = a.getAttribute('data-state') || '?'; by[k] = (by[k] || 0) + 1; });
+  const send = [...document.querySelectorAll('button')].find((b) => b.offsetParent !== null && /^(gửi|send|submit)$/i.test((b.getAttribute('aria-label') || '').trim()));
+  return JSON.stringify({n: at.length, by: by, send: send ? !(send.disabled || send.getAttribute('aria-disabled') === 'true') : null});
+})()"""
+_OCR_GIOI_HAN = re.compile(r"đã đạt giới hạn|đạt giới hạn sử dụng|reached (your|the) (usage )?limit|usage limit|too many requests|rate limit", re.I)
+
+
+def ocr_images(images: list, languages: str = "Chinese", counts: list | None = None, kiem_tra_huy=None) -> list:
+    """Đọc chữ in trên các dải hình bằng Grok (cùng ảnh xếp dải và cùng cách đánh số với `chat_web.ocr_images`, để thay thế nhau được). MỖI LẦN MỞ CUỘC TRÒ CHUYỆN MỚI.
+    Trả một chuỗi cho MỖI DẢI (rỗng nếu không có chữ). Lỗi là GrokWebError. `kiem_tra_huy()` được gọi mỗi vòng chờ và tự ném lỗi khi người dùng huỷ."""
+    import shutil
+    import tempfile
+    from pathlib import Path
+    if not images:
+        return []
+    counts = list(counts) if counts else [1] * len(images)
+    if len(counts) != len(images):
+        raise GrokWebError("Số dải của từng ảnh không khớp số ảnh.")
+    if len(images) > OCR_IMAGES_MAX:
+        raise GrokWebError(f"Chỉ gửi được tối đa {OCR_IMAGES_MAX} ảnh mỗi lần cho {LABEL}.")
+    n = sum(counts)
+    prompt = chat_web.ocr_prompt(len(images), counts, languages, reply=chat_web.OCR_REPLY_LINES, note="")
+    tmp = Path(tempfile.mkdtemp(prefix="grok_ocr_"))
+    try:
+        paths = []
+        for i, data in enumerate(images, 1):
+            if not isinstance(data, (bytes, bytearray)) or not data or len(data) > chat_web.MAX_IMAGE_BYTES:
+                raise GrokWebError("Ảnh đính kèm rỗng hoặc quá lớn.")
+            duoi = ".png" if bytes(data[:4]) == b"\x89PNG" else ".jpg"
+            p = tmp / f"khung-{i:03d}{duoi}"
+            p.write_bytes(bytes(data))
+            paths.append(str(p).replace("\\", "/"))
+        if not _browser_lock.acquire(timeout=QUEUE_TIMEOUT):
+            raise GrokWebError(f"{LABEL} đang bận với lượt khác, hãy thử lại sau.")
+        try:
+            cdp, sid = _page()
+            _open(cdp, sid)                                                   # trang gốc = cuộc trò chuyện mới
+            cdp.call("DOM.enable", session=sid)
+            doc = cdp.call("DOM.getDocument", {"depth": 1}, session=sid)
+            node = cdp.call("DOM.querySelector", {"nodeId": doc["root"]["nodeId"], "selector": "input[type=file]"}, session=sid).get("nodeId")
+            if not node:
+                raise GrokWebError("Không thấy ô chọn file của Grok: giao diện trang có thể đã đổi.")
+            cdp.call("DOM.setFileInputFiles", {"files": paths, "nodeId": node}, session=sid)
+            t0 = time.time()
+            while time.time() - t0 < OCR_UPLOAD_TIMEOUT:                       # mọi thẻ ảnh `ready` và nút Gửi bật
+                if kiem_tra_huy:
+                    kiem_tra_huy()
+                try:
+                    st = json.loads(chat_web._eval(cdp, sid, _OCR_ATTACH_SCRIPT))
+                except Exception:
+                    st = {}
+                by = st.get("by") or {}
+                la = sorted(k for k in by if k not in ("uploading", "ready"))
+                if la:
+                    raise GrokWebError(f"{LABEL} báo lỗi khi tải ảnh lên (trạng thái \"{la[0]}\" ở {by[la[0]]} ảnh).")
+                if int(st.get("n") or 0) >= len(images) and by.get("ready", 0) >= len(images) and st.get("send"):
+                    break
+                time.sleep(0.5)
+            else:
+                raise GrokWebError(f"{LABEL} chưa nhận xong {len(images)} ảnh (quá nhiều, quá lớn hoặc bị từ chối).")
+            chat_web._eval(cdp, sid, _js("(() => { const e = [...document.querySelectorAll(__INPUT__)].find((x) => x.offsetParent !== null); if (e) e.focus(); return !!e; })()"))
+            cdp.call("Input.insertText", {"text": prompt}, session=sid, timeout=30)
+            time.sleep(0.8)
+            chat_web._press_enter(cdp, sid)
+            t_send, last, changed = time.time(), "", time.time()
+            while time.time() - t_send < OCR_ANSWER_TIMEOUT:
+                if kiem_tra_huy:
+                    kiem_tra_huy()
+                time.sleep(1.0)
+                cur = chat_web._eval(cdp, sid, "document.body.innerText") or ""
+                if cur != last:
+                    last, changed = cur, time.time()
+                    continue
+                out, done = chat_web.parse_ocr_reply(cur, n)
+                if done and time.time() - changed >= 2.0:                      # thấy dòng DONE và chữ đã đứng yên
+                    _set_last(True)
+                    if _session is not None:
+                        _session["used"] = time.time()
+                    return out
+                if time.time() - t_send > 20 and _OCR_GIOI_HAN.search(cur):
+                    raise GrokWebError(f"{LABEL} báo hết lượt hoặc giới hạn sử dụng.")
+            raise GrokWebError(f"{LABEL} không trả lời đúng định dạng sau {OCR_ANSWER_TIMEOUT} giây.")
+        except GrokWebError as e:
+            _set_last(False, str(e))
+            raise
+        except RuntimeError:
+            raise
+        except Exception as e:
+            try:
+                _close_session()
+            except Exception:
+                pass
+            err = GrokWebError(f"Không điều khiển được trình duyệt ({type(e).__name__}: {str(e)[:80]}).")
+            _set_last(False, str(err))
+            raise err from None
+        finally:
+            _browser_lock.release()
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 # ---------------------------------------------------------------- đăng nhập bằng cửa sổ thường (dự phòng khi không có cookie)
