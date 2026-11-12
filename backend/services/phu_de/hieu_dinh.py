@@ -78,11 +78,24 @@ def _ask_fixes(items: list, before: list, after: list, lang: str | None, lo: int
     return {e["i"]: e["text"] for e in arr}
 
 
-def proofread(cues: list, lang: str | None, check=_nothing, progress=lambda text, fraction: None, nho: dict | None = None) -> tuple:
+def _bao_chot(on_stable, texts: list, drop: set, lo: int, hi: int) -> None:
+    """Báo ra ngoài (nếu có người nhận) các dòng lo..hi ĐÃ CHỐT của một đoạn: chữ sau hiệu đính, bỏ các dòng nhiễu bị xoá. Đoạn sau không bao giờ đổi chữ của đoạn
+    trước (chỉ dùng chữ OCR của đoạn trước làm ngữ cảnh), nên các dòng này là phần ĐẦU không đổi của kết quả cuối. Lỗi của người nhận không làm hỏng hiệu đính."""
+    if on_stable is None:
+        return
+    try:
+        on_stable([texts[k] for k in range(lo, hi + 1) if k not in drop])
+    except Exception:
+        pass
+
+
+def proofread(cues: list, lang: str | None, check=_nothing, progress=lambda text, fraction: None, nho: dict | None = None, on_stable=None) -> tuple:
     """Hiệu đính các dòng [bắt đầu, độ dài, chữ]. Trả (các dòng mới, thống kê {"fixed", "removed", "failed", "stopped"}). Không
     bao giờ ném lỗi trang chat (đoạn hỏng giữ chữ OCR); `check()` ném lỗi khi người dùng huỷ.
     `nho` = {"doc": () -> {mã lô: {số dòng: chữ mới}}, "ghi": (dict) -> None}: LÀM ĐẾN ĐÂU LƯU ĐẾN ĐÓ. Mỗi lô được nhận ra bằng mã băm của đúng thứ gửi đi (các dòng,
-    ngữ cảnh trước và sau), nên lô đã hiệu đính (cùng nội dung) thì dùng lại, không hỏi lại trang chat; lô hỏng thì không lưu."""
+    ngữ cảnh trước và sau), nên lô đã hiệu đính (cùng nội dung) thì dùng lại, không hỏi lại trang chat; lô hỏng thì không lưu.
+    `on_stable(các dòng chữ)`: gọi sau MỖI đoạn với các dòng đã chốt của đoạn đó (kể cả đoạn hỏng giữ chữ OCR), theo thứ tự, để việc dịch bắt đầu sớm trong lúc
+    các đoạn sau còn đang hiệu đính (`dich_som.DichSom`). Đoạn không được báo (hiệu đính dừng giữa chừng) thì người gọi tự lấy từ kết quả cuối."""
     n = len(cues)
     texts = [str(c[2]) for c in cues]
     stats = {"fixed": 0, "removed": 0, "failed": 0, "stopped": False}
@@ -117,6 +130,7 @@ def proofread(cues: list, lang: str | None, check=_nothing, progress=lambda text
         except chat_web.WebChatError:
             stats["failed"] += 1
             strikes += 1
+            _bao_chot(on_stable, texts, drop, lo, hi)                # đoạn hỏng giữ chữ OCR: chữ đó là chữ cuối
             progress(f"đang sửa lỗi chữ OCR {hi + 1}/{n} dòng", (hi + 1) / n)
             if strikes >= STRIKES_MAX:
                 stats["stopped"] = True
@@ -136,6 +150,7 @@ def proofread(cues: list, lang: str | None, check=_nothing, progress=lambda text
             else:
                 texts[k] = res
                 stats["fixed"] += 1
+        _bao_chot(on_stable, texts, drop, lo, hi)
         progress(f"đang sửa lỗi chữ OCR {hi + 1}/{n} dòng", (hi + 1) / n)
     out = [[c[0], c[1], texts[k]] for k, c in enumerate(cues) if k not in drop]
     return out, stats

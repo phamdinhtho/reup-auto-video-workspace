@@ -29,6 +29,7 @@ from backend.services.he_thong.luu_tru import tao_ma_moi
 from backend.services.giong_noi.nhan_dang_giong import WHISPER_BIN, _stt_api_configured, _transcribe, _whisper_model_path
 from backend.services.ai import chatgpt_web
 from backend.services.ai.dich import TRANSLATE_MAX_ITEMS, current_engine, engine_name, shorten_texts, translate_texts, video_context
+from backend.services.ai import dich_dai, dich_som
 from backend.services.ai.dich_dai import translate_series
 
 
@@ -857,6 +858,17 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                     # khởi động lại, huỷ hay lỗi giữa chừng thì lần chạy sau dịch TIẾP chứ không dịch lại từ đầu (dich_dai.translate_series, `nho`)
                     nho = {"doc": lambda: kho.get_partial_translation(lib_item, lang, tr_key, len(cues)),
                            "ghi": lambda ds, pol: kho.save_partial_translation(lib_item, lang, tr_key, ds, pol)} if lib_item else None
+                    if nho is not None and dich_som.DICH_SOM:
+                        # Dịch nháp SỚM (N1): quy trình đã dịch trước các lô đầu trong lúc hiệu đính chữ OCR (`dich_som.DichSom`), lưu theo CHUỖI khoá nội dung. Dùng lại phần đầu liên
+                        # tục khớp từng chữ với lời hiện tại, nếu dài hơn bản dịch dở sẵn có. Không khớp (lời, thể loại, ghi chú đổi...) thì bỏ qua, không bao giờ dùng nhầm.
+                        doc_dich_dang = nho["doc"]
+                        ten_som, khoa_som = dich_som.ten_diem_dung(gcode), dich_dai.khoa_tham_so(gcode, req.genre, req.style_note, video_ctx)
+
+                        def doc_nhap_som():
+                            luu = doc_dich_dang()
+                            som = dich_dai.doc_ban_nhap_som(kho.get_checkpoint(lib_item, ten_som, khoa_som), [c[2] for c in cues], khoa_som)
+                            return {"drafts": som, "polish": None} if len(som) > len((luu or {}).get("drafts") or []) else luu
+                        nho["doc"] = doc_nhap_som
                     res = translate_series([c[2] for c in cues], gcode, req.genre, req.style_note, lambda: _kiem_tra_huy(job),
                                            lambda text, f: step(lang, f"{label}: {text}", 0.14 * f), nho=nho,
                                            **({"on_stable": som.them} if som else {}), **video_kw)
@@ -864,6 +876,8 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                     tr_trusted = not res["failed"]
                     if lib_item and tr_trusted:
                         kho.save_translation(lib_item, lang, tr_key, texts)
+                        if dich_som.DICH_SOM:
+                            kho.clear_checkpoint(lib_item, dich_som.ten_diem_dung(gcode))        # đã có bản dịch đủ: bỏ các lô dịch sớm
                     fb = res["error"] and (res["degraded"] or res["failed"])
                     used = engine_name(eng) + (" (đã rà lại cho nhất quán)" if pol and pol["changed"] else "")
                     if fb:

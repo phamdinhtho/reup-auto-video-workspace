@@ -13,6 +13,7 @@ Bản rà lại chỉ được nhận khi không dài hơn bản nháp quá `POL
 nguyên các con số; không thì giữ bản nháp. Tắt bước rà lại bằng `TRANSLATE_POLISH=0`.
 """
 
+import hashlib
 import json
 import os
 import re
@@ -167,6 +168,54 @@ def _draft(texts: list, target, genre, note, check, progress, video: str | None 
                 pass                                             # lưu giữa chừng chỉ để khỏi mất việc, lỗi ghi file không được làm hỏng bản dịch
         progress(f"đang dịch nháp {len(out)}/{n} dòng", len(out) / n)
     return out, failed, degraded, error, web_down
+
+
+# ---------------------------------------------------------------- dịch nháp SỚM (N1): từng lô lưu theo CHUỖI khoá nội dung
+# Dịch nháp có thể bắt đầu TRƯỚC khi hiệu đính chữ OCR xong (`dich_som.DichSom`): mỗi lô 30 dòng đã chốt được dịch và lưu ngay. Khoá không thể là băm của cả lời (chưa đủ lời),
+# nên mỗi lô có khoá = băm(khoá lô liền trước, chữ của lô): một CHUỖI. Lô chỉ khớp khi mọi lô đứng trước cũng khớp, đúng như bản dịch thật (lô sau dùng 8 dòng vừa dịch của lô
+# trước làm ngữ cảnh). Bước dịch chính (`translate_series`) đọc lại phần đã có qua `doc_ban_nhap_som` và chỉ dịch tiếp phần thiếu; khoá không khớp (lời đổi, thể loại đổi...) thì
+# phần đó đơn giản không được dùng, KHÔNG bao giờ dùng nhầm.
+
+SOM_PHIEN_BAN = "som1"          # đổi khi đổi cách dịch nháp làm bản đã lưu không còn dùng được
+
+
+def khoa_tham_so(target: str, genre, note, video: str | None) -> str:
+    """Khoá của cả bộ lô dịch nháp sớm: băm các tham số làm đổi cách dịch. Đổi một trong số đó thì bỏ hết bản cũ (đúng quy tắc của `kho.get_checkpoint`)."""
+    raw = json.dumps([SOM_PHIEN_BAN, target, genre or "", (note or "").strip(), video or "", BATCH, CONTEXT_LINES, TRANSLATE_MAX_CHARS], ensure_ascii=False)
+    return hashlib.sha1(raw.encode("utf-8")).hexdigest()
+
+
+def khoa_lo(truoc: str, chu_lo: list) -> str:
+    """Khoá của MỘT lô trong chuỗi: băm của khoá đứng trước (khoá tham số với lô đầu) và chữ của lô."""
+    return hashlib.sha1(json.dumps([truoc, chu_lo], ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def dich_nhap_mot_lo(texts: list, out: list, lo: int, target: str, genre, note, check=_nothing, video: str | None = None):
+    """Dịch nháp MỘT lô `texts[lo:lo + BATCH]` bằng ChatGPT, ngữ cảnh là `CONTEXT_LINES` dòng vừa dịch (`out[:lo]`): đúng một vòng của `_draft`, nhưng KHÔNG rơi sang
+    trình dịch khác. Trả danh sách bản dịch, hoặc None khi trang chat lỗi sau các lần thử lại (người gọi dừng; phần còn lại để bước dịch chính lo). `check()` ném lỗi khi huỷ."""
+    batch = [t.strip()[:TRANSLATE_MAX_CHARS] for t in texts[lo:lo + BATCH]]
+    system = _draft_system(target, genre, note, _pairs(texts, out, lo, CONTEXT_LINES, "translation"), video)
+    try:
+        res = _retrying_chatgpt(lambda: _translate_chatgpt(batch, target, genre, note, system=system), check)
+    except chat_web.WebChatError:
+        return None
+    return [o["text"] for o in res]
+
+
+def doc_ban_nhap_som(da_luu: dict, texts: list, khoa_goc: str) -> list:
+    """Các dòng đã dịch nháp sớm cho `texts`: đi từng lô từ đầu theo chuỗi khoá, lấy lô nào có trong `da_luu` ({khoá lô: các dòng dịch}), dừng ở lô đầu tiên thiếu hoặc sai dạng.
+    Trả danh sách bản dịch của phần đầu liên tục (có thể rỗng)."""
+    out: list = []
+    truoc = khoa_goc
+    for lo in range(0, len(texts), BATCH):
+        batch = texts[lo:lo + BATCH]
+        khoa = khoa_lo(truoc, batch)
+        v = (da_luu or {}).get(khoa)
+        if not (isinstance(v, list) and len(v) == len(batch) and all(isinstance(x, str) for x in v)):
+            break
+        out.extend(v)
+        truoc = khoa
+    return out
 
 
 # ---------------------------------------------------------------- bước 2: rà lại cho nhất quán

@@ -60,7 +60,7 @@ Hình phải đợi tiếng chỉ vì rút gọn dòng chạy SAU đọc giọng
 | B3 | Chuẩn hoá âm lượng bằng mức cố định | CPU | **3 đến 4 phút** | nhỏ / thấp | **đã làm 12/11** (thời gian chưa kiểm trên video thật) |
 | B1 | Gộp hai lần mã hoá video (hướng A) | CPU | **20 đến 22 phút** | lớn / vừa | **đã làm 12/11** trong phạm vi hẹp (xem mục B1; thời gian chưa kiểm trên video thật) |
 | B2 | Đọc giọng sớm trên các dòng dịch đã ổn định (không dời dò góc) | chờ mạng | **3 đến 4 phút** khi không rà lại (1 đến 6); khi có rà lại có thể nhiều hơn, chưa đo | vừa / vừa | **đã làm 12/11** (đã đổi cách làm, xem mục B2; chưa kiểm với trang chat thật) |
-| N1 | Nối đuôi dò vị trí → Grok → hiệu đính → dịch theo lô | chờ mạng | **8 đến 12 phút** | lớn / cao | **không làm 12/11, cần thiết kế riêng** (5 chỗ vướng đã tìm thấy trong code, xem mục N1) |
+| N1 | Nối đuôi dò vị trí → Grok → hiệu đính → dịch theo lô | chờ mạng | **8 đến 12 phút** | lớn / cao | **đã làm 12/11 một phần (dịch nháp song song với HIỆU ĐÍNH), TẮT mặc định** (`DUB_DICH_SOM=1` để bật; chưa chạy thử với trang chat thật, xem mục N1) |
 | C1 | Giảm chờ vô ích khi trang chat không phản hồi | chờ mạng | ~1 phút (kỳ vọng) | nhỏ / vừa | **làm một phần 12/11**: đã ghi thời gian chờ của lần hỏi hỏng để có số liệu; CHƯA đổi ngưỡng chờ (xem mục C1) |
 
 Cộng dồn: 114 → ~93 (B1) → ~89 (B3) → ~86 (B2) → ~76 (N1) → **~75 phút** (C1). Khoảng tin cậy 70 đến 85 phút. Sàn lý thuyết sau B1 + B3: CPU còn ~66 phút, cộng phần chờ mạng không giấu được (lô mồi, trình duyệt tiêu CPU, đọc lại dòng bị sửa) ra ~72 phút.
@@ -138,7 +138,20 @@ Kế hoạch gốc của hạng mục (giữ để đối chiếu):
 - Ước tính: chồng ~7 phút dịch × ~85% hiệu suất ≈ 6 phút, trừ đọc lại ~10% dòng bị rà sửa (~3 phút) → **3 đến 4 phút**. Rà sửa 20% dòng thì gần hoà vốn: khi đó chỉ đọc trước những lô mà bước rà lại không đụng tới.
 - Tác dụng phụ: `.voice/lines/` có thêm dòng thừa và chưa có giới hạn dung lượng; nên dọn dòng không dùng sau khi lưu bản tiếng.
 
-### N1. Nối đuôi lời gốc → dịch theo lô — KHÔNG LÀM 12/11/2026 (đã đọc code, cần thiết kế riêng)
+### N1. Nối đuôi lời gốc → dịch theo lô — ĐÃ LÀM MỘT PHẦN 12/11/2026, TẮT MẶC ĐỊNH
+
+**Đã làm (cập nhật sau khi bạn chọn "theo đề xuất"):** làm theo hướng an toàn đã thiết kế bên dưới, nhưng chỉ phần dịch nháp chạy SONG SONG với hiệu đính, và TẮT mặc định.
+- (a) Khoá theo CHUỖI nội dung từng lô 30 dòng: `dich_dai.khoa_tham_so` / `khoa_lo` / `doc_ban_nhap_som` (khoá lô = băm khoá lô trước + chữ của lô, nên lô chỉ khớp khi mọi lô đứng trước khớp), lưu ở điểm dừng Kho tên `dich_som_<ngôn ngữ>` (`dich_som.ten_diem_dung`). Đổi khoá KHÔNG đụng bản dịch dở hay bản dịch đã lưu của video cũ.
+- (b) `hieu_dinh.proofread(on_stable=)` báo các dòng ĐÃ CHỐT của từng đoạn (đã trừ dòng nhiễu bị xoá; đoạn hỏng giữ chữ OCR cũng được báo); đoạn sau không bao giờ đổi chữ của đoạn trước.
+- (c) `dich_som.DichSom` là luồng nền trong `quy_trinh._read_hard_subs`: đủ 30 dòng đã chốt là dịch nháp bằng ChatGPT và lưu ngay; hiệu đính xong thì `xong()` rồi `cho()` (tối đa 1200 giây) trước khi trả lời gốc; lỗi hay huỷ thì `dung()`.
+- (d) `long_tieng._work` đọc lại phần đã dịch qua `nho["doc"]` (chọn phần dài hơn giữa bản dịch dở và bản dịch sớm), chỉ dịch tiếp phần thiếu rồi rà lại như thường; dịch xong thì dọn các lô dịch sớm. Phần còn lại của luồng KHÔNG đổi.
+- **Cố ý KHÔNG làm:** nối đuôi Grok → hiệu đính (cần `build_cues` phát dòng đã đóng, vướng chỗ gộp dòng qua ranh giới lô). Lợi ích ước tính vì thế chỉ còn khoảng 5 phút (dịch nháp 5p30s ẩn sau hiệu đính 6p27s), không phải 8 đến 12.
+- **Điều kiện chạy:** `DUB_DICH_SOM=1`, ChatGPT là trình dịch đang dùng và sẵn sàng, lời > 30 dòng, quy trình dịch ra tiếng Việt, lời lấy từ chữ trên hình và vừa hiệu đính (không phải bản đã lưu). Tham số dịch (ngôn ngữ đích, thể loại, ghi chú, phần giới thiệu video từ tên + mô tả gốc) do `_build_request` dựng PHẢI trùng bước dịch chính; lệch thì khoá không khớp và phần dịch sớm bị bỏ phí (không sai).
+- **An toàn:** lỗi trang chat, huỷ, lời cuối khác phần đã nhận hay quá hạn chờ đều chỉ làm bộ dịch dừng (bản dịch đã làm vẫn nằm đó theo khoá nội dung), phần còn lại do bước dịch chính lo như trước. Nếu `DUB_DICH_SOM` tắt thì không dòng code mới nào chạy trên đường chính.
+- **Đã kiểm (30 test mới ở `tests/test_dich_som.py`, ChatGPT và DeepSeek GIẢ, tác vụ lồng tiếng thật):** hiệu đính báo đúng dòng đã chốt theo thứ tự; khoá chuỗi đổi khi đổi một dòng ở lô trước hay một tham số; bộ dịch chỉ dịch lô đủ 30 dòng khi đang nhận, phần đuôi đợi tới `xong`; lô lưu từng cái và chạy lại không hỏi lại; lỗi/huỷ/lời lệch/quá hạn đều dừng êm; `_read_hard_subs` dịch xong cả 3 lô TRƯỚC khi trả lời gốc; tham số do `_build_request` dựng khớp bước dịch chính; tác vụ thật không hỏi ChatGPT lần nào khi đã dịch sớm đủ, chỉ dịch nốt lô cuối khi thiếu, và dịch lại cả khi thể loại khác.
+- **CHƯA kiểm, nên tắt mặc định:** chạy với Grok/DeepSeek/ChatGPT thật; thời gian tiết kiệm; hai trình duyệt chat chạy cùng lúc (ChatGPT dịch trong lúc DeepSeek hiệu đính: khác khoá và khác hồ sơ nên về lý thuyết không tranh nhau). **Cách bật thử:** đặt `DUB_DICH_SOM=1`, chạy MỘT video ngắn (khoảng 100 dòng, có phụ đề cứng) rồi xem trang Kết quả: giai đoạn "đang dịch nháp nốt phần còn lại" ở bước Lời gốc, và bước Dịch phải ngắn lại; có lỗi lạ thì đặt lại `=0`.
+
+(Phân tích ban đầu, viết trước khi làm:)
 
 **Quyết định:** không cài N1 trong đợt này. Đọc code thật cho thấy đây không phải "móc thêm một cái hook" như B2 mà là đổi luồng dữ liệu giữa ba module và vòng đời tác vụ, trong khi phần quyết định (Grok, DeepSeek, ChatGPT thật) không chạy được ở đây nên chỉ kiểm bằng hàm giả. Một lỗi ở đây làm hỏng chuỗi lời gốc → dịch của MỌI video, và quy trình này tự đăng công khai. Năm chỗ vướng cụ thể:
 1. **Hiệu đính XOÁ dòng nhiễu** (`hieu_dinh.proofread` trả danh sách đã bỏ dòng, tối đa 15% mỗi đoạn): chỉ số dòng của phần sau dời theo số dòng đã xoá. Chỉ phần ĐẦU (các đoạn đã hiệu đính xong) mới có chỉ số chắc chắn; chữ OCR "đoạn sau" còn được dùng làm ngữ cảnh (`CONTEXT_AFTER`) cho đoạn trước.
@@ -194,7 +207,7 @@ Kế hoạch gốc của hạng mục (giữ để đối chiếu):
 1. **B3**: nhỏ, chắc, không đụng video. **Đã làm 12/11/2026** (chờ kiểm thời gian trên video mới).
 2. **B1 hướng A**: lợi lớn nhất. **Đã làm 12/11/2026**: gộp được khi nguồn là file và không cắt/đổi khung; cắt đầu/cuối đã gộp được (B1b). Còn lại hai lượt: cắt/đổi khung, nguồn là link.
 3. **B2** (đọc giọng sớm): **đã làm 12/11/2026**, không kèm dời dò góc (xem mục B2).
-4. **N1**: lợi lớn thứ hai nhưng rủi ro cao nhất. **Không làm 12/11/2026**, thiết kế riêng (xem mục N1).
+4. **N1**: lợi lớn thứ hai nhưng rủi ro cao nhất. **Đã làm một phần 12/11/2026, TẮT mặc định** (dịch nháp song song với hiệu đính; xem mục N1 để biết cách bật thử).
 5. **C1**, **A2** khi rảnh: A2 đã làm 12/11/2026; C1 xem mục C1.
 
 Kiểm lại (không chạy đo riêng): sau mỗi hạng mục, đọc trang Kết quả của **video MỚI đầu tiên** chạy qua quy trình thật, so `work` từng công đoạn với bảng mục 1 và ghi số thật vào bảng mục 3. Đừng chạy lại video cũ để so: cache lời gốc, bản dịch, từng dòng đọc và bản dựng sẽ trúng và cho số quá đẹp. Đừng dùng bản app cách ly để đo phần chờ mạng: `DATA_DIR` mới không có hồ sơ đăng nhập Grok/DeepSeek/ChatGPT nên sẽ rơi về trình dịch dự phòng.

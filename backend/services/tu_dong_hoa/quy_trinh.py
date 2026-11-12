@@ -42,9 +42,9 @@ from backend.services.he_thong.luu_tru import doc_json, ghi_json, tao_ma_moi
 from backend.services.phu_de.phu_de_youtube import lay_phu_de_youtube
 from backend.services.dung_video import anh_bia_moi, chia_video_dai, doan_ket, tach_nhan_vat
 from backend.services.phu_de import che_phu_de, doc_chu, hieu_dinh, phu_de_meta
-from backend.services.ai import annamax, chatgpt_web, meta_web, chat_web
+from backend.services.ai import annamax, chatgpt_web, dich_som, meta_web, chat_web
 from backend.services.ai.dich import (
-    META_TITLE_MAX, clip_text, compose_meta_annamax, compose_meta_chatgpt, guess_language, translate_texts,
+    META_TITLE_MAX, clip_text, compose_meta_annamax, compose_meta_chatgpt, guess_language, translate_texts, video_context,
 )
 
 
@@ -550,9 +550,11 @@ def _transcribe_meta(item: dict, lang: str | None, run: dict | None, job: dict |
     return res.get("lang") or lang, res["cues"], res.get("by") or "meta"
 
 
-def _read_hard_subs(item: dict, hard: dict, run: dict | None, job: dict | None = None, theo_doi=None) -> tuple:
+def _read_hard_subs(item: dict, hard: dict, run: dict | None, job: dict | None = None, theo_doi=None, dich_som_cfg: dict | None = None) -> tuple:
     """Lấy lời gốc từ chữ in trên hình bằng DeepSeek (`doc_chu.run_ocr`, lưu lại khi xong). Trả (mã ngôn ngữ, các dòng).
-    Quy trình theo lịch: đăng ký tác vụ tạm vào run["pre_job"] để nút Huỷ dừng được bước này."""
+    Quy trình theo lịch: đăng ký tác vụ tạm vào run["pre_job"] để nút Huỷ dừng được bước này.
+    `dich_som_cfg` ({"target", "genre", "note", "video"}, xem `dich_som`): có thì các dòng mà hiệu đính đã chốt được dịch nháp SỚM ở luồng nền, trong lúc các đoạn sau còn đang
+    hiệu đính; hiệu đính xong thì chờ bộ dịch làm nốt rồi mới trả lời gốc, để tác vụ lồng tiếng dùng lại phần đã dịch. Tắt mặc định (`DUB_DICH_SOM`)."""
     own = job is None
     if own:
         job = _JobTheoDoi({"cancel": bool(run and run["cancel"]), "stage": None, "percent": 0.0}, ghi=theo_doi)
@@ -568,7 +570,20 @@ def _read_hard_subs(item: dict, hard: dict, run: dict | None, job: dict | None =
             ma_muc, khoa_hd = item.get("id"), f"{item.get('size')}|{hard['pos']}|{lang or ''}"
             nho = {"doc": lambda: lib.get_checkpoint(ma_muc, "hieu_dinh", khoa_hd),
                    "ghi": lambda d: lib.save_checkpoint(ma_muc, "hieu_dinh", khoa_hd, d)} if ma_muc else None
-            cues, _ = hieu_dinh.proofread(cues, lang, lambda: _kiem_tra_huy(job), stage, **({"nho": nho} if nho else {}))
+            som = None
+            if dich_som_cfg and ma_muc:
+                ten_ck = dich_som.ten_diem_dung(dich_som_cfg["target"])
+                som = dich_som.bat_dau(dich_som_cfg, len(cues), {"doc": lambda khoa: lib.get_checkpoint(ma_muc, ten_ck, khoa),
+                                                              "ghi": lambda khoa, d: lib.save_checkpoint(ma_muc, ten_ck, khoa, d)}, lambda: _kiem_tra_huy(job))
+            try:
+                cues, _ = hieu_dinh.proofread(cues, lang, lambda: _kiem_tra_huy(job), stage, **({"nho": nho} if nho else {}), **({"on_stable": som.them} if som else {}))
+                if som is not None:                              # đủ lời: bộ dịch làm nốt phần còn lại (chờ có hạn) để bước dịch chính đọc được bản nháp đầy đủ
+                    stage("đang dịch nháp nốt phần còn lại", 1.0)
+                    som.xong([c[2] for c in cues])
+                    som.cho()
+            finally:
+                if som is not None:
+                    som.dung()                                   # lỗi hay huỷ giữa chừng: bộ dịch nền không được chạy tiếp
             if not res.get("failed"):                            # lưu bản đã sửa thay bản OCR thô (đọc thiếu thì run_ocr cũng không lưu)
                 lib.save_cues(item["id"], lang, cues, by=f"ocr:{hard['pos']}")
                 lib.clear_checkpoint(item["id"], "hieu_dinh")
@@ -601,7 +616,7 @@ def _ocr_covers_too_little(cues: list, item: dict) -> bool:
 
 
 def gather_cues(item: dict, lang_hint: str | None, run: dict | None = None, job: dict | None = None,
-                force_asr: bool = False, hard: dict | None = None, ghi: dict | None = None) -> tuple:
+                force_asr: bool = False, hard: dict | None = None, ghi: dict | None = None, dich_som_cfg: dict | None = None) -> tuple:
     """Lời gốc của một mục Kho: (các dòng, mã ngôn ngữ, nguồn) hoặc (None, None, None) nếu không có cách nào.
     Thứ tự: bản đã lưu từ lần trước ("saved") → phụ đề YouTube ("subtitles") → chữ in trên hình ("ocr", chỉ khi video có phụ
     đề cứng, `hard` = {"pos", "lang"}, qua DeepSeek) → nhận dạng giọng nói tại máy ("asr", chỉ khi bật WHISPER_ENABLED=1) →
@@ -665,7 +680,7 @@ def gather_cues(item: dict, lang_hint: str | None, run: dict | None = None, job:
     if hard and doc_duoc_chu:
         theo_doi = mo("src:ocr", "Đọc chữ in trên hình (Grok / DeepSeek)")
         try:
-            lang, cues = _read_hard_subs(item, hard, run, job, **_theo(theo_doi))
+            lang, cues = _read_hard_subs(item, hard, run, job, **_theo(theo_doi), **({"dich_som_cfg": dich_som_cfg} if dich_som_cfg else {}))
             can_listen = _stt_ready() or bool(meta_web.status()["logged_in_at"])
             if not (can_listen and _ocr_covers_too_little(cues, item)):   # phủ quá ít: nhiều khả năng sai vị trí hoặc không có phụ đề cứng
                 dong("src:ocr", "done", f"{len(cues)} dòng, ngôn ngữ {lang or 'không rõ'}")
@@ -799,7 +814,10 @@ def _build_request(item: dict, opts: WorkflowOptions, run: dict | None = None, c
     if cues:
         src_lang, by = cues_lang, cues_by
     else:
-        cues, src_lang, by = gather_cues(item, pref, run, hard=hard, **({"ghi": buoc_truoc} if buoc_truoc is not None else {}))
+        # Dịch nháp sớm (N1): tham số PHẢI giống bước dịch chính trong `long_tieng._work` (ngôn ngữ đích tiếng Việt, thể loại, ghi chú, và phần giới thiệu video lấy từ tên + mô tả
+        # gốc), nếu không khoá lô không khớp và phần dịch sớm bị bỏ phí (không sai, chỉ phí). Chỉ khi quy trình có dịch ra tiếng Việt.
+        cfg_som = {"target": DUB_LANGS["vi"][0], "genre": opts.genre, "note": opts.style_note, "video": video_context(title, desc)} if (dich_som.DICH_SOM and "vi" in opts.langs) else None
+        cues, src_lang, by = gather_cues(item, pref, run, hard=hard, **({"ghi": buoc_truoc} if buoc_truoc is not None else {}), **({"dich_som_cfg": cfg_som} if cfg_som else {}))
     asr_lang = src_lang if by in ("saved", "asr") else None      # ngôn ngữ nghe được từ chính âm thanh
     det = None
     if opts.src_lang:                                            # người dùng đã chỉ rõ ngôn ngữ nói của video gốc
