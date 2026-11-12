@@ -407,6 +407,12 @@ WEB_FORMAT_NOTE = " Put the JSON array inside a single ```json code block and wr
 # 48 ảnh thì mọi thẻ ảnh báo "Máy chủ bận" và nút Gửi bị khoá. Chọn 32 để còn ~15 ảnh đệm dưới ngưỡng lỗi.
 IMAGES_MAX = 32
 IMAGE_READY_TIMEOUT = 60  # giây chờ mọi ảnh tải lên xong trước khi gửi
+# Dán ảnh sau khi ảnh trước ĐÃ tải lên xong (12/11/2026: dán dồn thì trang báo "Server busy" / "Máy chủ bận" trên nhiều thẻ ảnh, vì ảnh trước chưa kịp tải lên
+# thành công đã gửi ảnh sau). Thẻ báo bận thì nhấn vào ảnh để trang tải lại, tối đa IMAGE_BUSY_RETRIES lần mỗi ảnh, nghỉ lâu dần giữa các lần.
+IMAGE_EACH_TIMEOUT = 40   # giây chờ MỘT ảnh vừa dán tải xong trước khi dán ảnh kế
+IMAGE_PASTE_GAP = 0.3     # nghỉ tối thiểu giữa hai lần dán
+IMAGE_BUSY_RETRIES = 4
+IMAGE_BUSY_PAUSE = 1.5    # giây nghỉ sau mỗi lần nhấn tải lại, nhân với số lần đã thử (1,5; 3; 4,5; 6)
 SEND_STUCK_AFTER = 25     # giây sau khi gửi mà ô nhập vẫn còn chữ (tin kèm ảnh không đi được: ảnh tải lỗi/máy chủ bận) thì báo lỗi sớm
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
 
@@ -423,11 +429,40 @@ _PASTE_IMAGE_SCRIPT = """(() => {
   return true;
 })()"""
 
-# Số ảnh đã đính (hình thu nhỏ blob:) và số ảnh còn đang tải: trong lúc tải, ô ảnh có vòng tròn tiến độ (circle), tải xong thì mất
+# Số ảnh đã đính (hình thu nhỏ blob:), số ảnh còn đang tải và các ảnh báo lỗi bận. Thẻ ảnh = tổ tiên lớn nhất chỉ chứa MỘT hình blob (không lẫn sang thẻ khác).
+# Trong lúc tải, thẻ có vòng tròn tiến độ (circle), tải xong thì mất. Thẻ báo "Server busy" / "Máy chủ bận" VẪN có biểu tượng tròn nên phải xét lỗi bận TRƯỚC, nếu
+# không nó bị đếm là "đang tải" mãi (đã gặp: chờ hết 60 giây rồi báo "chưa tải xong ảnh"). `busy` = chỉ số (theo thứ tự trong trang) của các ảnh báo bận.
 _IMAGES_STATE_SCRIPT = """(() => {
   const imgs = [...document.querySelectorAll('img[src^="blob:"]')];
-  const loading = imgs.filter((i) => { const chip = i.parentElement && i.parentElement.parentElement; return chip && chip.querySelector('circle'); }).length;
-  return JSON.stringify({attached: imgs.length, loading: loading});
+  const chipOf = (img) => {
+    let c = img;
+    for (let k = 0; k < 4 && c.parentElement; k++) {
+      const p = c.parentElement;
+      if (p.querySelectorAll('img[src^="blob:"]').length !== 1) break;
+      c = p;
+    }
+    return c;
+  };
+  const BUSY = /server\\s*busy|máy\\s*chủ\\s*bận|busy/i;
+  let loading = 0;
+  const busy = [];
+  imgs.forEach((img, idx) => {
+    const chip = chipOf(img);
+    const text = (chip.innerText || chip.textContent || '') + ' ' + (chip.getAttribute('aria-label') || '') + ' ' + (chip.getAttribute('title') || '');
+    if (BUSY.test(text)) busy.push(idx);
+    else if (chip.querySelector('circle')) loading++;
+  });
+  return JSON.stringify({attached: imgs.length, loading: loading, busy: busy});
+})()"""
+
+# Đưa ảnh thứ __IDX__ vào tầm nhìn (dải ảnh cuộn ngang) và trả toạ độ giữa ảnh để nhấn chuột thật vào đó
+_IMAGE_CLICK_SCRIPT = """(() => {
+  const img = [...document.querySelectorAll('img[src^="blob:"]')][__IDX__];
+  if (!img) return null;
+  img.scrollIntoView({block: 'nearest', inline: 'center'});
+  const r = img.getBoundingClientRect();
+  if (r.width < 4 || r.height < 4) return null;
+  return JSON.stringify({x: r.left + r.width / 2, y: r.top + r.height / 2});
 })()"""
 
 
@@ -435,31 +470,72 @@ def _image_mime(data: bytes) -> str:
     return "image/png" if data[:4] == b"\x89PNG" else "image/webp" if data[:4] == b"RIFF" else "image/jpeg"
 
 
+def _image_state(cdp, sid) -> dict:
+    """{attached, loading, busy}: xem `_IMAGES_STATE_SCRIPT`; đọc lỗi thì {}."""
+    try:
+        st = json.loads(_eval(cdp, sid, _IMAGES_STATE_SCRIPT))
+    except Exception:
+        return {}
+    return st if isinstance(st, dict) else {}
+
+
+def _click_image(cdp, sid, index: int) -> bool:
+    """Nhấn chuột thật vào ảnh thứ `index` (đã cuộn vào tầm nhìn): thẻ báo "Server busy" thì nhấn vào ảnh để trang tải ảnh lên lại. True nếu đã nhấn."""
+    try:
+        pos = json.loads(_eval(cdp, sid, _IMAGE_CLICK_SCRIPT.replace("__IDX__", str(int(index)))) or "null")
+    except Exception:
+        return False
+    if not isinstance(pos, dict) or "x" not in pos or "y" not in pos:
+        return False
+    x, y = float(pos["x"]), float(pos["y"])
+    cdp.call("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": x, "y": y}, session=sid)
+    cdp.call("Input.dispatchMouseEvent", {"type": "mousePressed", "x": x, "y": y, "button": "left", "clickCount": 1}, session=sid)
+    cdp.call("Input.dispatchMouseEvent", {"type": "mouseReleased", "x": x, "y": y, "button": "left", "clickCount": 1}, session=sid)
+    return True
+
+
+def _wait_images_uploaded(cdp, sid, expected: int, wait: float, tried: dict) -> None:
+    """Chờ tới khi đã đính đủ `expected` ảnh và không ảnh nào còn đang tải. Ảnh báo "Server busy" / "Máy chủ bận" thì nhấn vào ảnh để tải lại (`tried` đếm số lần
+    đã thử của từng ảnh, dùng chung cho cả lượt đính); quá IMAGE_BUSY_RETRIES lần mà vẫn bận thì báo lỗi rõ ràng. Hết `wait` giây mà chưa xong cũng là lỗi."""
+    deadline = time.time() + wait
+    while time.time() < deadline:
+        st = _image_state(cdp, sid)
+        busy = [int(i) for i in (st.get("busy") or []) if isinstance(i, int) and not isinstance(i, bool)]
+        if busy:
+            for i in busy:
+                if tried.get(i, 0) >= IMAGE_BUSY_RETRIES:
+                    raise WebChatError(f"Ảnh thứ {i + 1} vẫn báo 'Máy chủ bận' sau {IMAGE_BUSY_RETRIES} lần nhấn tải lại: hãy thử lại sau.")
+                tried[i] = tried.get(i, 0) + 1
+                _click_image(cdp, sid, i)
+                time.sleep(IMAGE_BUSY_PAUSE * tried[i])
+            deadline = max(deadline, time.time() + 15)       # đã nhấn tải lại thì cho thêm thời gian để ảnh tải xong
+            continue
+        if int(st.get("attached") or 0) >= expected and not int(st.get("loading") or 0):
+            return
+        time.sleep(0.15)
+    raise WebChatError("Trang chưa tải xong ảnh đính kèm (hoặc từ chối ảnh): hãy thử lại sau.")
+
+
 def _attach_images(cdp, sid, images: list) -> None:
-    """Dán từng ảnh vào ô chat rồi chờ trang tải xong tất cả. Lỗi là WebChatError."""
+    """Dán từng ảnh vào ô chat, MỖI ẢNH chờ ảnh trước tải lên xong rồi mới dán (dán dồn thì trang báo "Server busy"), ảnh nào báo bận thì nhấn vào ảnh để tải lại,
+    rồi chờ trang tải xong tất cả. Lỗi là WebChatError."""
     import base64
     if len(images) > IMAGES_MAX:
         raise WebChatError(f"Chỉ đính được tối đa {IMAGES_MAX} ảnh mỗi lần.")
+    tried: dict = {}
     for n, data in enumerate(images, 1):
         if not isinstance(data, (bytes, bytearray)) or not data or len(data) > MAX_IMAGE_BYTES:
             raise WebChatError("Ảnh đính kèm rỗng hoặc quá lớn.")
+        if n > 1:
+            _wait_images_uploaded(cdp, sid, n - 1, IMAGE_EACH_TIMEOUT, tried)      # ảnh trước tải xong (hoặc đã bấm tải lại thành công) rồi mới dán ảnh sau
         script = (_PASTE_IMAGE_SCRIPT.replace("__INPUT__", json.dumps(INPUT_SELECTOR))
                   .replace("__DATA__", json.dumps(base64.b64encode(bytes(data)).decode()))
                   .replace("__NAME__", json.dumps(f"khung-{n}.png")).replace("__MIME__", json.dumps(_image_mime(bytes(data)))))
         if _eval(cdp, sid, script, timeout=30) is not True:
             raise WebChatError("Không dán được ảnh vào ô chat.")
-        time.sleep(0.3)
-    deadline = time.time() + IMAGE_READY_TIMEOUT
-    while time.time() < deadline:
-        try:
-            st = json.loads(_eval(cdp, sid, _IMAGES_STATE_SCRIPT))
-        except Exception:
-            st = {}
-        if int(st.get("attached") or 0) >= len(images) and not int(st.get("loading") or 0):
-            time.sleep(0.5)                      # để nút gửi kịp bật sau khi tải xong
-            return
-        time.sleep(0.4)
-    raise WebChatError("Trang chưa tải xong ảnh đính kèm (hoặc từ chối ảnh): hãy thử lại sau.")
+        time.sleep(IMAGE_PASTE_GAP)
+    _wait_images_uploaded(cdp, sid, len(images), IMAGE_READY_TIMEOUT, tried)
+    time.sleep(0.5)                              # để nút gửi kịp bật sau khi tải xong
 
 
 def _press_enter(cdp, sid) -> None:

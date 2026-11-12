@@ -30,11 +30,20 @@ class FakePage:
     def __init__(self, states=None, paste_ok=True):
         self.scripts, self.paste_ok = [], paste_ok
         self.states = list(states or [{"attached": 0, "loading": 0}])
+        self.state_reads = 0                                   # số lần đọc trạng thái ảnh
+        self.clicked: list = []                                # chỉ số các ảnh được đưa vào tầm nhìn để nhấn tải lại
+        self.events: list = []                                 # thứ tự: "paste" / "state"
 
     def eval(self, cdp, sid, expression, timeout=20):
         self.scripts.append(expression)
         if "new ClipboardEvent('paste'" in expression:
+            self.events.append("paste")
             return self.paste_ok
+        if "scrollIntoView" in expression:                     # script đưa ảnh vào tầm nhìn và trả toạ độ để nhấn
+            self.clicked.append(int(expression.split("[")[-1].split("]")[0]) if "[" in expression else -1)
+            return json.dumps({"x": 123.5, "y": 45.5})
+        self.state_reads += 1
+        self.events.append("state")
         st = self.states.pop(0) if len(self.states) > 1 else self.states[0]
         return json.dumps(st)
 
@@ -53,6 +62,61 @@ class AttachImagesTest(unittest.TestCase):
         self.assertIn('"image/jpeg"', pastes[1])
         self.assertIn('"khung-2.png"', pastes[1])
         self.assertEqual(page.states[0], {"attached": 2, "loading": 0})            # đã đọc tới trạng thái xong
+
+    def test_each_image_waits_for_the_previous_upload_before_the_next_is_pasted(self):
+        """Dán dồn thì trang báo "Server busy": ảnh sau chỉ được dán khi ảnh trước đã tải xong."""
+        page = FakePage(states=[{"attached": 1, "loading": 1}, {"attached": 1, "loading": 1}, {"attached": 1, "loading": 0},
+                                {"attached": 2, "loading": 0}])
+        self.run_attach([PNG, JPG], page)
+        ev = page.events
+        self.assertEqual(ev[0], "paste")
+        giua = ev[1:ev.index("paste", 1)]
+        self.assertEqual(giua, ["state"] * 3)                      # đọc 3 lần (đang tải, đang tải, xong) rồi mới dán ảnh thứ hai
+        self.assertEqual(ev.count("paste"), 2)
+
+    def _cdp(self):
+        cdp = mock.Mock()
+        cdp.call.return_value = {}
+        return cdp
+
+    def test_busy_thumbnail_is_clicked_to_retry_and_the_flow_continues(self):
+        """Thẻ báo "Server busy": nhấn chuột thật vào ảnh để tải lại, rồi chờ tải xong và đi tiếp."""
+        page = FakePage(states=[{"attached": 1, "loading": 0, "busy": [0]}, {"attached": 1, "loading": 1, "busy": []},
+                                {"attached": 1, "loading": 0, "busy": []}, {"attached": 2, "loading": 0, "busy": []}])
+        cdp = self._cdp()
+        with mock.patch.object(wc, "_eval", page.eval), mock.patch.object(wc.time, "sleep", lambda s: None):
+            wc._attach_images(cdp, "sid", [PNG, JPG])
+        self.assertEqual(page.clicked, [0])                                          # đưa ảnh thứ nhất vào tầm nhìn
+        mouse = [c.args[1] for c in cdp.call.call_args_list if c.args[0] == "Input.dispatchMouseEvent"]
+        self.assertEqual([m["type"] for m in mouse], ["mouseMoved", "mousePressed", "mouseReleased"])
+        self.assertTrue(all((m["x"], m["y"]) == (123.5, 45.5) for m in mouse))      # nhấn đúng giữa ảnh
+        self.assertEqual(page.events.count("paste"), 2)                              # sau khi tải lại được thì vẫn dán ảnh thứ hai
+
+    def test_busy_that_never_clears_is_reported_after_a_few_clicks(self):
+        page = FakePage(states=[{"attached": 1, "loading": 0, "busy": [0]}])
+        cdp = self._cdp()
+        pauses: list = []
+        with mock.patch.object(wc, "_eval", page.eval), mock.patch.object(wc.time, "sleep", lambda s: pauses.append(s)):
+            with self.assertRaises(wc.WebChatError) as cm:
+                wc._attach_images(cdp, "sid", [PNG])
+        self.assertIn("Máy chủ bận", str(cm.exception))
+        self.assertIn("Ảnh thứ 1", str(cm.exception))
+        self.assertEqual(len(page.clicked), wc.IMAGE_BUSY_RETRIES)                   # đúng số lần nhấn tải lại cho phép, không lặp vô hạn
+        nghi = [p for p in pauses if p >= wc.IMAGE_BUSY_PAUSE]
+        self.assertEqual(nghi, [wc.IMAGE_BUSY_PAUSE * k for k in range(1, wc.IMAGE_BUSY_RETRIES + 1)])   # nghỉ lâu dần giữa các lần
+
+    def test_each_busy_image_has_its_own_retry_budget(self):
+        page = FakePage(states=[{"attached": 2, "loading": 0, "busy": [0, 1]}, {"attached": 2, "loading": 0, "busy": []}])
+        cdp = self._cdp()
+        with mock.patch.object(wc, "_eval", page.eval), mock.patch.object(wc.time, "sleep", lambda s: None):
+            wc._attach_images(cdp, "sid", [PNG])
+        self.assertEqual(sorted(page.clicked), [0, 1])
+
+    def test_a_click_that_cannot_find_the_image_is_not_fatal(self):
+        cdp = self._cdp()
+        with mock.patch.object(wc, "_eval", lambda *a, **k: None):
+            self.assertFalse(wc._click_image(cdp, "sid", 3))
+        cdp.call.assert_not_called()
 
     def test_not_attached_in_time_is_a_clear_error(self):
         page = FakePage(states=[{"attached": 0, "loading": 0}])
