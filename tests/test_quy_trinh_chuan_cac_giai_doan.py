@@ -235,6 +235,73 @@ class BuocConTest(LibraryCase):
         self.assertNotIn("edit", st)                                # chỉ ghi công đoạn nằm trong `keys`
 
 
+class ThoiGianBuocTest(LibraryCase):
+    """Thời gian từng công đoạn, lý do "cần làm lại" và tổng thời gian (trang Kết quả video)."""
+
+    def _ds(self, options) -> dict:
+        return {d["key"]: d for d in quy_trinh_chuan.describe(self.item(), options)}
+
+    def test_seconds_come_from_the_running_record_written_before(self):
+        o = _opts()
+        sigs = quy_trinh_chuan.signatures(self.item(), o)
+        with mock.patch.object(quy_trinh_chuan, "now_iso", side_effect=["2026-11-12T10:00:00", "2026-11-12T10:02:05"]):
+            quy_trinh_chuan.record("a1", {"product": quy_trinh_chuan.make_record("running", sigs["product"])})
+            quy_trinh_chuan.record("a1", {"product": quy_trinh_chuan.make_record("success", sigs["product"])})
+        rec = lib.get_item("a1")["stages"]["product"]
+        self.assertEqual((rec["seconds"], rec["started"]), (125.0, "2026-11-12T10:00:00"))
+
+    def test_no_running_record_means_no_seconds_and_explicit_seconds_win(self):
+        quy_trinh_chuan.record("a1", {"qc": quy_trinh_chuan.make_record("success", "x")})
+        self.assertNotIn("seconds", lib.get_item("a1")["stages"]["qc"])
+        self.assertIsNone(self._ds(None)["qc"]["seconds"])
+        quy_trinh_chuan.record("a1", {"qc": quy_trinh_chuan.make_record("success", "x", seconds=7.26, started="2026-11-12T10:00:00")})
+        self.assertEqual(self._ds(None)["qc"]["seconds"], 7.3)
+
+    def test_old_record_falls_back_to_the_sum_of_its_sub_steps(self):
+        quy_trinh_chuan.record("a1", {"voice": quy_trinh_chuan.make_record("success", "x", steps=[{"name": "a", "seconds": 10}, {"name": "b", "seconds": 5.5}])})
+        self.assertEqual(self._ds(None)["voice"]["seconds"], 15.5)
+
+    def test_stale_reason_separates_changed_options_from_a_stale_previous_step(self):
+        o = _opts()
+        sigs = quy_trinh_chuan.signatures(self.item(), o)
+        quy_trinh_chuan.record("a1", {k: quy_trinh_chuan.make_record("success", sigs[k]) for k in sigs if k != "download"})
+        ds = self._ds(_opts(gender="Male"))                       # đổi giọng đọc: chỉ bước Lồng tiếng đổi tuỳ chọn, các bước sau chỉ bị kéo theo
+        self.assertEqual((ds["voice"]["state"], ds["voice"]["stale_why"], ds["voice"]["stale_by"]), ("stale", "tuy_chon", None))
+        self.assertEqual((ds["render"]["state"], ds["render"]["stale_why"], ds["render"]["stale_by"]), ("stale", "buoc_truoc", "Lồng tiếng và trộn âm"))
+        self.assertEqual((ds["translate"]["state"], ds["translate"]["stale_why"]), ("done", None))
+
+    def test_hop_khoang_counts_overlap_once(self):
+        self.assertEqual(quy_trinh_chuan.hop_khoang([(0, 10), (5, 12), (20, 25)]), 17)
+        self.assertEqual(quy_trinh_chuan.hop_khoang([(0, 10), (2, 4)]), 10)
+        self.assertEqual(quy_trinh_chuan.hop_khoang([]), 0)
+
+    def test_total_counts_ran_stages_and_overlap_once(self):
+        from backend.services.tang import san_sang
+        buoc = [{"state": "done", "seconds": 60, "started": "2026-11-12T10:00:00"},
+                {"state": "done", "seconds": 60, "started": "2026-11-12T10:00:30"},     # chạy chồng 30 giây với bước trên
+                {"state": "failed", "seconds": 10, "started": None},                    # bản ghi cũ: cộng thẳng
+                {"state": "stale", "seconds": 100, "started": "2026-11-01T10:00:00"},   # chờ làm lại: vẫn là thời gian của lần chạy trước
+                {"state": "pending", "seconds": 999, "started": None},                  # chưa chạy: bỏ qua dù còn số liệu
+                {"state": "running", "seconds": None, "started": None}]
+        self.assertEqual(san_sang._tong_giay(buoc), 200.0)
+        self.assertIsNone(san_sang._tong_giay([{"state": "done", "seconds": None, "started": None}]))
+        self.assertIn("phía trước", san_sang._chu_trang_thai({"state": "stale", "stale_why": "buoc_truoc", "stale_by": "Dịch"}))
+        self.assertIn("tuỳ chọn", san_sang._chu_trang_thai({"state": "stale", "stale_why": "tuy_chon"}))
+
+    def test_job_steps_become_one_span_per_stage_and_mark_stores_it(self):
+        gio = quy_trinh._thoi_gian_theo_cong_doan({
+            "voice": [{"started": 1000.0, "seconds": 30.0}, {"started": 1010.0, "seconds": 50.0}],      # hai ngôn ngữ song song: 1000 → 1060
+            "render": [{"started": 1060.0, "seconds": 20.0}, {"name": "thiếu số liệu"}],
+            "qc": [{"name": "không có giờ"}]})
+        self.assertEqual(gio["voice"][1], 60.0)
+        self.assertEqual(gio["render"][1], 20.0)
+        self.assertNotIn("qc", gio)
+        quy_trinh._mark("a1", WorkflowOptions(langs=["vi"]), "success", ("voice", "render"), timing_by=gio)
+        st = lib.get_item("a1")["stages"]
+        self.assertEqual((st["voice"]["seconds"], st["render"]["seconds"]), (60.0, 20.0))
+        self.assertEqual(st["voice"]["started"], gio["voice"][0])
+
+
 class InvalidateTest(LibraryCase):
     def test_drops_stage_and_descendants_and_their_saved_results(self):
         o = _opts()

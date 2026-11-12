@@ -1028,11 +1028,12 @@ def _process_original(fresh: dict, opts: WorkflowOptions, name: str, st: dict, r
             if note or canh_bao_sua:
                 st["note"] = " ".join([n for n in (note, *canh_bao_sua) if n])
             buoc_sua = {"edit": fake.get("steps")}               # dò chữ, che theo vật thể, ffmpeg: do `_auto_edit` ghi vào `fake["steps"]`
+            gio_sua = _thoi_gian_theo_cong_doan(buoc_sua)
             if files.get("video-edited"):
                 final = Path(files["video-edited"][0])
-                _mark(fresh["id"], opts, "success", ("edit",), steps_by=buoc_sua)
+                _mark(fresh["id"], opts, "success", ("edit",), steps_by=buoc_sua, timing_by=gio_sua)
             else:
-                _mark(fresh["id"], opts, "failed", ("edit",), error=note, steps_by=buoc_sua)
+                _mark(fresh["id"], opts, "failed", ("edit",), error=note, steps_by=buoc_sua, timing_by=gio_sua)
         if opts.save_product:
             buoc_dang_lam = "product"
             _mark(fresh["id"], opts, "running", ("product",))
@@ -1061,18 +1062,36 @@ def _process_original(fresh: dict, opts: WorkflowOptions, name: str, st: dict, r
 
 
 def _mark(item_id: str, opts: WorkflowOptions, status: str, keys, error: str | None = None, job_id: str | None = None,
-          steps_by: dict | None = None) -> None:
+          steps_by: dict | None = None, timing_by: dict | None = None) -> None:
     """Ghi trạng thái các công đoạn của quy trình chuẩn (services/dung_video/quy_trinh_chuan.py) cho một mục Kho. Chỉ ghi công đoạn đang áp
     dụng với cấu hình này. `steps_by` = {mã công đoạn: danh sách bước con}: chi tiết từng bước con được lưu CÙNG bản ghi (xem `make_record`) để trang
-    Kết quả video xem lại được sau này. Chỉ là sổ ghi nhận cho giao diện: lỗi ở đây không bao giờ làm hỏng việc xử lý video."""
+    Kết quả video xem lại được sau này. `timing_by` = {mã công đoạn: (giờ bắt đầu ISO, số giây)} từ `_thoi_gian_theo_cong_doan`; công đoạn không có thì
+    `quy_trinh_chuan.record` tự suy từ bản ghi `running` đứng trước. Chỉ là sổ ghi nhận cho giao diện: lỗi ở đây không bao giờ làm hỏng việc xử lý video."""
     try:
         item = lib.get_item(item_id)
         if not item:
             return
         sigs = quy_trinh_chuan.signatures(item, signature_options(item, opts))
-        quy_trinh_chuan.record(item_id, {k: quy_trinh_chuan.make_record(status, sigs[k], error, job_id, (steps_by or {}).get(k)) for k in keys if k in sigs})
+        gio = timing_by or {}
+        quy_trinh_chuan.record(item_id, {k: quy_trinh_chuan.make_record(status, sigs[k], error, job_id, (steps_by or {}).get(k),
+                                                                         seconds=(gio.get(k) or (None, None))[1], started=(gio.get(k) or (None, None))[0])
+                                         for k in keys if k in sigs})
     except Exception:
         pass
+
+
+def _thoi_gian_theo_cong_doan(buoc_theo_cd: dict) -> dict:
+    """{mã công đoạn: (giờ bắt đầu ISO, số giây)} từ các bước con THÔ (`job["steps"]` đã chia bằng `_buoc_theo_cong_doan`, còn `started` epoch và `seconds`):
+    thời gian của một công đoạn là từ lúc bước con đầu tiên bắt đầu tới lúc bước con cuối cùng xong (kể cả các ngôn ngữ chạy song song). Công đoạn không có
+    bước nào đủ số liệu thì bỏ (không đoán)."""
+    out: dict = {}
+    for k, ds in (buoc_theo_cd or {}).items():
+        khoang = [(b["started"], b["started"] + b["seconds"]) for b in (ds or [])
+                  if isinstance(b, dict) and isinstance(b.get("started"), (int, float)) and isinstance(b.get("seconds"), (int, float))]
+        if khoang:
+            dau = min(a for a, _ in khoang)
+            out[k] = (quy_trinh_chuan.giay_sang_iso(dau), round(max(b for _, b in khoang) - dau, 1))
+    return out
 
 
 def _buoc(ten: str, trang_thai: str = "done", chi_tiet: str = "", giay: float | None = None) -> dict:
@@ -1116,23 +1135,24 @@ def _mark_job_result(item_id: str, opts: WorkflowOptions, job: dict) -> None:
     """Ghi các công đoạn mà tác vụ lồng tiếng đã làm xong hay làm hỏng."""
     jid = job.get("id")
     buoc = _buoc_theo_cong_doan(job.get("steps"))                # chi tiết từng bước con, lưu cùng bản ghi công đoạn (bền hơn tác vụ: tác vụ hết hạn sau 7 ngày)
+    gio = _thoi_gian_theo_cong_doan(buoc)                        # thời gian từng công đoạn (trang Kết quả video cho biết công đoạn nào tốn thời gian)
     if job["status"] == "done":
         # Thời gian thật của tác vụ (dịch + đọc + dựng) để lần sau ước tính đúng
         uoc_tinh.ghi_lan_chay("job", (lib.get_item(item_id) or {}).get("duration"), time.time() - (job.get("created") or time.time()),
                       len(opts.langs or []) or 1)
         _mark(item_id, opts, "success", ("transcript", "translate", "voice", "render", "qc") if buoc.get("transcript") else ("translate", "voice", "render", "qc"),
-              job_id=jid, steps_by=buoc)
+              job_id=jid, steps_by=buoc, timing_by=gio)
         edit_error = (job.get("result") or {}).get("edit_error")
         if edit_error:                                           # chỉnh sửa tự động lỗi: thành phẩm giữ bản chưa chỉnh sửa
-            _mark(item_id, opts, "failed", ("edit",), error=edit_error, job_id=jid, steps_by=buoc)
+            _mark(item_id, opts, "failed", ("edit",), error=edit_error, job_id=jid, steps_by=buoc, timing_by=gio)
         else:
-            _mark(item_id, opts, "success", ("edit",), job_id=jid, steps_by=buoc)
+            _mark(item_id, opts, "success", ("edit",), job_id=jid, steps_by=buoc, timing_by=gio)
     elif job["status"] == "error" and job.get("error") != "Đã huỷ":
         phase = job.get("phase")
         if phase in quy_trinh_chuan.BY_KEY:
             if phase in _AFTER_TRANSLATE:                        # đã qua bước dịch (bản dịch đã lưu cạnh video)
                 _mark(item_id, opts, "success", ("translate",), job_id=jid)
-            _mark(item_id, opts, "failed", (phase,), error=job.get("error"), job_id=jid, steps_by=buoc)
+            _mark(item_id, opts, "failed", (phase,), error=job.get("error"), job_id=jid, steps_by=buoc, timing_by=gio)
 
 
 def _process_item(item: dict, opts: WorkflowOptions, name: str, st: dict, run: dict) -> None:

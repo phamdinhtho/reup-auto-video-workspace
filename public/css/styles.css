@@ -10223,7 +10223,7 @@ body[data-page="ai"] #aiw-toggle, body[data-page="ai"] #aig-toggle { min-width: 
 /* Quy trình: khung Tiến trình trải rộng một thẻ. Đầu thẻ = tên + ba chip kết nối AI; thân thẻ = lưới ô cho từng bước (không còn một cột hẹp bên trái
    với khoảng trống lớn bên phải). Kết quả nằm bên dưới, cũng trải rộng. */
 .wf-prog { display: none; }
-.wf-prog:has(> :is(#wf-steps, #wd-steps, #wp-steps):not([hidden])) {
+.wf-prog:has(> :is(#wf-steps, #wd-steps, #wp-steps, #kq-steps):not([hidden])) {
   display: block;
   padding: 14px 18px 18px;
   border: 1px solid var(--border);
@@ -10234,7 +10234,7 @@ body[data-page="ai"] #aiw-toggle, body[data-page="ai"] #aig-toggle { min-width: 
 .wf-prog-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; min-height: 32px; }
 .wf-prog-t { margin: 0; color: var(--muted); font-size: 12px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; }
 
-.wf-prog > :is(#wf-steps, #wd-steps, #wp-steps):not([hidden]) {
+.wf-prog > :is(#wf-steps, #wd-steps, #wp-steps, #kq-steps):not([hidden]) {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
   gap: 10px;
@@ -10244,10 +10244,10 @@ body[data-page="ai"] #aiw-toggle, body[data-page="ai"] #aig-toggle { min-width: 
   background: none;
 }
 
-.wf-prog > :is(#wf-steps, #wd-steps, #wp-steps):not([hidden])::before { display: none; }
+.wf-prog > :is(#wf-steps, #wd-steps, #wp-steps, #kq-steps):not([hidden])::before { display: none; }
 
-.wf-prog > :is(#wf-steps, #wd-steps, #wp-steps) li,
-.wf-prog > :is(#wf-steps, #wd-steps, #wp-steps) li:last-child {
+.wf-prog > :is(#wf-steps, #wd-steps, #wp-steps, #kq-steps) li,
+.wf-prog > :is(#wf-steps, #wd-steps, #wp-steps, #kq-steps) li:last-child {
   align-items: flex-start;
   min-width: 0;
   padding: 12px 14px;
@@ -10256,13 +10256,13 @@ body[data-page="ai"] #aiw-toggle, body[data-page="ai"] #aig-toggle { min-width: 
   background: var(--surface);
 }
 
-.wf-prog > :is(#wf-steps, #wd-steps, #wp-steps) li::before,
-.wf-prog > :is(#wf-steps, #wd-steps, #wp-steps) li:not(:last-child)::before { display: none; }
+.wf-prog > :is(#wf-steps, #wd-steps, #wp-steps, #kq-steps) li::before,
+.wf-prog > :is(#wf-steps, #wd-steps, #wp-steps, #kq-steps) li:not(:last-child)::before { display: none; }
 
-.wf-prog > :is(#wf-steps, #wd-steps, #wp-steps) li[data-state="run"] { border-color: color-mix(in srgb, var(--primary) 60%, var(--border)); }
-.wf-prog > :is(#wf-steps, #wd-steps, #wp-steps) li[data-state="done"] { border-color: color-mix(in srgb, var(--success) 40%, var(--border)); }
-.wf-prog > :is(#wf-steps, #wd-steps, #wp-steps) li[data-state="error"] { border-color: var(--error-text); }
-.wf-prog > :is(#wf-steps, #wd-steps, #wp-steps) li[data-state="pending"] { background: transparent; }
+.wf-prog > :is(#wf-steps, #wd-steps, #wp-steps, #kq-steps) li[data-state="run"] { border-color: color-mix(in srgb, var(--primary) 60%, var(--border)); }
+.wf-prog > :is(#wf-steps, #wd-steps, #wp-steps, #kq-steps) li[data-state="done"] { border-color: color-mix(in srgb, var(--success) 40%, var(--border)); }
+.wf-prog > :is(#wf-steps, #wd-steps, #wp-steps, #kq-steps) li[data-state="error"] { border-color: var(--error-text); }
+.wf-prog > :is(#wf-steps, #wd-steps, #wp-steps, #kq-steps) li[data-state="pending"] { background: transparent; }
 
 /* Hộp thoại "Tạo quy trình" ở trang Lịch (pages/workflows/new.js): bước 1 chọn loại quy trình, bước 2 đặt tên */
 dialog.wa-new-dlg { width: min(560px, calc(100% - 32px)); }
@@ -11539,17 +11539,19 @@ body[data-tier="xu_ly"] .page-head { display: none; }
 .kq-verdict[data-state="error"] { border-color: var(--error-text); }
 .kq-why { margin: 0; padding: 10px 14px 10px 30px; border-radius: 10px; background: var(--error-bg); color: var(--error-text); font-size: 13px; display: flex; flex-direction: column; gap: 4px; }
 .kq-h3 { margin: 6px 0 0; font-size: 13px; font-weight: 650; color: var(--muted); text-transform: uppercase; letter-spacing: .07em; }
-.kq-steps { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
-.kq-step { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto auto; align-items: center; gap: 12px; padding: 10px 14px; border-top: 1px solid var(--border); }
-.kq-step:first-child { border-top: 0; }
-.kq-n { width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; background: var(--surface-2); color: var(--muted); font-size: 11.5px; font-weight: 700; }
-.kq-step-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.kq-step-main b { font-weight: 600; font-size: 14px; }
-.kq-step-main small { color: var(--muted); font-size: 12px; }
-.kq-err { color: var(--error-text); font-size: 12.5px; overflow-wrap: anywhere; }
-.kq-acts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
-/* Chi tiết bước con của một bước (kqBuocCon): nằm dưới cả hàng, thẳng cột với tên bước */
-.kq-step > .wfa-bsteps-wrap { grid-column: 2 / -1; margin-top: 0; }
+/* Khung Tiến trình của một video: dùng lại kiểu thẻ của Tiến trình ở Chạy thủ công (`.wf-prog`, `.wf-steps`, `.wf-dot`, `.wf-bar`, `.wf-time`; luật gắn theo
+   id nên `#kq-steps` có trong các danh sách `:is(#wf-steps, ...)`). Phần riêng của trang: bước "Cần làm lại" (vàng), bước chậm nhất, tổng thời gian. */
+.kq-err { color: var(--error-text); font-size: 12.5px; overflow-wrap: anywhere; margin-top: 6px; }
+.kq-acts { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+.kq-prog-sum { color: var(--text); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.wf-steps li[data-state="stale"] .wf-dot { background: var(--warn-text); border-color: var(--warn-text); color: var(--warn-bg); }
+.wf-steps li[data-state="stale"] .wf-dot::before { content: "!"; }
+.wf-prog > #kq-steps li[data-state="stale"] { border-color: color-mix(in srgb, var(--warn-text) 45%, var(--border)); }
+.wf-prog > #kq-steps li[data-state="pending"] .wf-dot { border-style: dashed; }
+.kq-slow .wf-bar > div { background: var(--warn-text); }
+.kq-tag-slow { margin-left: 8px; padding: 1px 7px; border-radius: 999px; background: var(--warn-bg); color: var(--warn-text); font-size: 11px; font-weight: 700; vertical-align: 1px; }
+/* Chi tiết bước con của một bước (kqBuocCon) nằm trong thẻ bước */
+#kq-steps .wfa-bsteps-wrap { margin-top: 10px; }
 .kq-sp { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; }
 .kq-sp-h { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .kq-sp-h b { font-weight: 600; font-size: 14px; overflow-wrap: anywhere; }
@@ -11557,8 +11559,6 @@ body[data-tier="xu_ly"] .page-head { display: none; }
 @media (max-width: 980px) {
   .kq-grid { grid-template-columns: minmax(0, 1fr); }
   .kq-side { position: static; max-height: 360px; }
-  .kq-step { grid-template-columns: 26px minmax(0, 1fr); }
-  .kq-step > .flow-badge, .kq-step > .kq-acts { grid-column: 2; justify-self: start; }
 }
 
 /* Kho: tab Danh sách phát (series nhiều phần theo kênh nguồn) */

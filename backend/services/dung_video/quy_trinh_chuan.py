@@ -194,17 +194,54 @@ def gon_buoc(steps) -> list:
     return out
 
 
-def make_record(status: str, sig: str | None = None, error: str | None = None, job_id: str | None = None, steps=None) -> dict:
+def iso_sang_giay(iso) -> float | None:
+    """Chuỗi giờ địa phương của `now_iso` (hoặc `giay_sang_iso`) thành epoch; không đọc được thì None."""
+    try:
+        return time.mktime(time.strptime(str(iso), "%Y-%m-%dT%H:%M:%S"))
+    except (ValueError, OverflowError, TypeError):
+        return None
+
+
+def giay_sang_iso(epoch: float) -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(epoch))
+
+
+def hop_khoang(khoang) -> float:
+    """Tổng độ dài của các khoảng (bắt đầu, kết thúc) tính CHỒNG NHAU MỘT LẦN (dò chữ chạy song song với dịch/đọc giọng thì không cộng hai lần)."""
+    tong, cuoi = 0.0, None
+    for a, b in sorted(k for k in khoang if k[1] > k[0]):
+        if cuoi is None or a > cuoi:
+            tong += b - a
+            cuoi = b
+        elif b > cuoi:
+            tong += b - cuoi
+            cuoi = b
+    return tong
+
+
+def _la_so(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def make_record(status: str, sig: str | None = None, error: str | None = None, job_id: str | None = None, steps=None,
+                seconds: float | None = None, started: str | None = None) -> dict:
+    """`seconds` = công đoạn chạy mất bao lâu, `started` = giờ bắt đầu (giờ địa phương như `at`); chỉ là số liệu hiển thị, không vào chữ ký.
+    Không truyền thì `record` tự suy từ bản ghi `running` đứng trước (nếu có)."""
     rec = {"status": status, "sig": sig, "at": now_iso(), "error": (error or "")[:300] or None, "job_id": job_id}
     buoc = gon_buoc(steps)
     if buoc:                                                   # chi tiết từng bước con, lưu cùng bản ghi nên còn sau khi tác vụ lồng tiếng hết hạn (7 ngày)
         rec["steps"] = buoc
+    if _la_so(seconds) and seconds >= 0:
+        rec["seconds"] = round(float(seconds), 1)
+        if started:
+            rec["started"] = started
     return rec
 
 
 def record(item_id: str, entries: dict) -> bool:
     """Ghi trạng thái nhiều công đoạn của một mục trong một lần (một lần ghi chỉ mục). entries: {mã: make_record(...)};
-    giá trị None xoá bản ghi của công đoạn đó."""
+    giá trị None xoá bản ghi của công đoạn đó. Công đoạn xong hoặc lỗi mà chưa có `seconds` thì lấy thời gian từ lúc bản ghi `running` đứng trước
+    được ghi (các công đoạn không ghi `running` trước thì không có số liệu này)."""
     bad = [k for k in entries if k not in BY_KEY]
     if bad:
         raise KeyError(f"Công đoạn không có trong quy trình chuẩn: {bad}")
@@ -214,6 +251,12 @@ def record(item_id: str, entries: dict) -> bool:
             if rec is None:
                 stages.pop(k, None)
             else:
+                cu = stages.get(k)
+                if "seconds" not in rec and rec.get("status") in ("success", "failed") and isinstance(cu, dict) and cu.get("status") == "running":
+                    t0, t1 = iso_sang_giay(cu.get("at")), iso_sang_giay(rec.get("at"))
+                    if t0 is not None and t1 is not None and t1 >= t0:
+                        rec["seconds"] = round(t1 - t0, 1)
+                        rec["started"] = cu["at"]
                 stages[k] = rec
     return lib.update_stages(item_id, apply)
 
@@ -230,6 +273,7 @@ def describe(item: dict, options: dict | None = None) -> list:
     out = []
     for s in STAGES:
         rec = recorded.get(s.key) or {}
+        ly_do_cu = buoc_truoc = None                       # vì sao STALE: "tuy_chon" (tuỳ chọn của quy trình đã đổi) | "buoc_truoc" (bước phía trước chưa xong)
         # Dấu làm bằng tay (nút "Gửi sang Studio" ở Kho): không thuộc cấu hình quy trình nào nên vẫn hiện (xanh) khi quy trình không
         # bật công đoạn này, và không so chữ ký hay bước phía trước (gửi rồi là việc đã xảy ra, kể cả video cũ chưa có bản ghi bước)
         manual = bool(rec.get("manual")) and rec.get("status") == "success"
@@ -245,16 +289,26 @@ def describe(item: dict, options: dict | None = None) -> list:
             if options is None or manual:
                 st = DONE
             else:
-                upstream_ok = all(state.get(d) == DONE for d in deps(s.key, options))
-                st = DONE if rec.get("sig") == sigs.get(s.key) and upstream_ok else STALE
+                chua_xong = [d for d in deps(s.key, options) if state.get(d) != DONE]
+                st = DONE if rec.get("sig") == sigs.get(s.key) and not chua_xong else STALE
+                if st == STALE:
+                    # Bước phía trước chưa xong thì đó là nguyên nhân (chữ ký của bước này gồm cả chữ ký bước trước); không thì chính tuỳ chọn của bước đã đổi
+                    ly_do_cu = "buoc_truoc" if chua_xong else "tuy_chon"
+                    buoc_truoc = BY_KEY[chua_xong[0]].label if chua_xong else None
         elif finished and s.optional:
             st = OFF
         else:
             st = PENDING
         state[s.key] = st
+        buoc_con = gon_buoc(rec.get("steps"))
+        giay = rec.get("seconds") if _la_so(rec.get("seconds")) else None
+        if giay is None:                                   # bản ghi cũ chưa có thời gian của cả công đoạn: cộng thời gian các bước con (nếu có)
+            cs = [b["seconds"] for b in buoc_con if "seconds" in b]
+            giay = round(sum(cs), 1) if cs else None
         out.append({"key": s.key, "label": rec.get("label") if manual and rec.get("label") else s.label, "state": st, "needs": list(s.needs),
                     "at": rec.get("at"), "error": rec.get("error"), "job_id": rec.get("job_id"), "manual": manual,
-                    "steps": gon_buoc(rec.get("steps"))})
+                    "steps": buoc_con, "seconds": giay, "started": rec.get("started") if rec.get("seconds") is not None else None,
+                    "stale_why": ly_do_cu, "stale_by": buoc_truoc})
     return out
 
 

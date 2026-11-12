@@ -62,8 +62,36 @@ def _tuy_chon(nguon: dict, ten_quy_trinh: str | None = None):
 
 
 # ---------------------------------------------------------------- đánh giá
+def _chu_trang_thai(b: dict) -> str:
+    """Chữ nói trạng thái của một bước trong danh sách lý do; bước cần làm lại thì nói rõ vì sao."""
+    if b["state"] == chuan.STALE:
+        if b.get("stale_why") == "buoc_truoc" and b.get("stale_by"):
+            return f"cần làm lại (bước «{b['stale_by']}» phía trước cần làm lại)"
+        return "cần làm lại (tuỳ chọn của quy trình đã đổi sau lần chạy này)"
+    return TEXT_TRANG_THAI.get(b["state"], b["state"])
+
+
+def _tong_giay(buoc: list) -> float | None:
+    """Tổng thời gian các bước đã chạy mất (xong, lỗi, và cả bước đang chờ làm lại: đó là thời gian của lần chạy trước, vẫn là thời gian đã tốn),
+    mỗi đoạn chạy chồng nhau chỉ tính một lần (dò chữ chạy song song với đọc giọng). Bước đã biết giờ bắt đầu thì tính theo khoảng thời gian;
+    bước chỉ có số giây (bản ghi cũ) thì cộng thẳng. Không có bước nào có số liệu thì None."""
+    khoang, them, co = [], 0.0, False
+    for b in buoc:
+        g = b.get("seconds")
+        if b["state"] not in (chuan.DONE, chuan.FAILED, chuan.STALE) or not isinstance(g, (int, float)):
+            continue
+        co = True
+        t0 = chuan.iso_sang_giay(b.get("started"))
+        if t0 is None:
+            them += g
+        else:
+            khoang.append((t0, t0 + g))
+    return round(chuan.hop_khoang(khoang) + them, 1) if co else None
+
+
 def danh_gia_nguon(nguon: dict, ten_quy_trinh: str | None = None) -> dict:
-    """Các bước của video gốc và lý do chưa đủ: {buoc, quy_trinh, ly_do, tong, xong, loi, thieu}. `ly_do` rỗng = đủ mọi bước."""
+    """Các bước của video gốc và lý do chưa đủ: {buoc, quy_trinh, ly_do, tong, xong, loi, thieu, tong_giay}. `ly_do` rỗng = đủ mọi bước.
+    `tong_giay` = tổng thời gian các bước đã chạy (None khi chưa có số liệu)."""
     opts, ten = _tuy_chon(nguon, ten_quy_trinh)
     buoc = chuan.describe(nguon, opts)
     ap_dung = [b for b in buoc if b["state"] != chuan.OFF and b["key"] not in BO_QUA]
@@ -76,8 +104,9 @@ def danh_gia_nguon(nguon: dict, ten_quy_trinh: str | None = None) -> dict:
     else:
         for b in ap_dung:
             if b["state"] != chuan.DONE:
-                ly_do.append(f"Bước «{b['label']}»: {TEXT_TRANG_THAI.get(b['state'], b['state'])}" + (f" ({b['error']})" if b.get("error") else ""))
+                ly_do.append(f"Bước «{b['label']}»: {_chu_trang_thai(b)}" + (f" ({b['error']})" if b.get("error") else ""))
     return {"buoc": buoc, "quy_trinh": ten, "ly_do": ly_do, "tong": len(ap_dung), "xong": sum(1 for b in ap_dung if b["state"] == chuan.DONE),
+            "tong_giay": _tong_giay(ap_dung),
             "loi": sum(1 for b in ap_dung if b["state"] == chuan.FAILED) + (1 if flow == "error" else 0),
             "thieu": sum(1 for b in ap_dung if b["state"] in (chuan.STALE, chuan.PENDING, chuan.RUNNING)), "biet_quy_trinh": opts is not None}
 

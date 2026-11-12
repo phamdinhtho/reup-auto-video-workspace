@@ -6,6 +6,10 @@
 const KQ_NHOM = [["tat_ca", "Tất cả"], ["san_sang", "Sẵn sàng"], ["thieu", "Thiếu bước"], ["chua_co_tp", "Chưa có thành phẩm"], ["loi", "Lỗi"], ["dang_xu_ly", "Đang xử lý"], ["da_dang", "Đã đăng"]];
 const KQ_NHOM_BADGE = { san_sang: ["done", "Sẵn sàng"], da_dang: ["done", "Đã đăng"], dang_xu_ly: ["running", "Đang xử lý"], loi: ["error", "Lỗi"], thieu: ["paused", "Thiếu bước"], chua_co_tp: ["none", "Chưa có thành phẩm"] };
 const KQ_BUOC_BADGE = { done: ["done", "Xong"], running: ["running", "Đang chạy"], failed: ["error", "Lỗi"], stale: ["paused", "Cần làm lại"], pending: ["none", "Chưa làm"] };
+// Trạng thái bước → `data-state` của `.wf-steps li` (run = đang quay, stale = vàng, còn lại như Chạy thủ công)
+const KQ_BUOC_STATE = { done: "done", running: "run", failed: "error", stale: "stale", pending: "pending" };
+// Bước đã từng chạy nên có thời gian để so sánh (bước "Cần làm lại" giữ thời gian của lần chạy trước)
+const KQ_BUOC_TINH_GIO = new Set(["done", "failed", "stale"]);
 const kq = { ds: [], loc: "tat_ca", tim: "", chon: new URLSearchParams(location.search).get("id") || "", ct: null, timer: null };
 
 const kqEl = (tag, cls, ...kids) => {
@@ -67,8 +71,40 @@ function kqRenderList() {
 }
 
 // ---------------------------------------------------------------- chi tiết
-function kqBuoc(d, b, idx) {
-  const [st, chu] = KQ_BUOC_BADGE[b.state] || ["none", b.state];
+// Thời gian của một bước hoặc cả quy trình: dưới nửa giây hiện "<1s" để không ra "0s"
+const kqGiay = (s) => (typeof s !== "number" ? "" : s < 0.5 ? "<1s" : fmtSecs(Math.round(s)));
+
+// Lý do bước "Cần làm lại": server báo do tuỳ chọn của quy trình đã đổi sau lần chạy, hay do bước đứng trước cần làm lại
+const kqLyDoCu = (b) => (b.stale_why === "buoc_truoc" && b.stale_by
+  ? `Cần làm lại vì bước «${b.stale_by}» phía trước cần làm lại`
+  : "Cần làm lại: tuỳ chọn của quy trình đã đổi sau lần chạy này");
+
+// Một bước trong khung Tiến trình, cùng kiểu thẻ với Tiến trình của Chạy thủ công (`.wf-steps li`: chấm trạng thái, tên, dòng phụ, thanh, thời gian).
+// `ctx` = { tong: tổng giây các bước xong/lỗi, cham: mã bước tốn nhiều thời gian nhất }.
+function kqBuoc(d, b, idx, ctx) {
+  const li = kqEl("li");
+  li.dataset.state = KQ_BUOC_STATE[b.state] || "pending";
+  const main = kqEl("div");
+  const ten = kqEl("b", null, `${idx}. ${b.label}`);
+  if (ctx.cham === b.key) { li.classList.add("kq-slow"); ten.append(kqEl("span", "kq-tag-slow", "Chậm nhất")); }
+  const phu = b.state === "stale" ? kqLyDoCu(b)
+    : [KQ_BUOC_BADGE[b.state] ? KQ_BUOC_BADGE[b.state][1] : b.state, b.at ? kqGio(b.at) : "", b.manual ? "làm tay" : ""].filter(Boolean).join(" · ");
+  const small = kqEl("small", null, phu);
+  small.title = phu;
+  main.append(ten, small);
+  const conGio = typeof b.seconds === "number";
+  if (conGio && KQ_BUOC_TINH_GIO.has(b.state)) {
+    const bar = kqEl("div", "wf-bar", kqEl("div"));
+    const pct = ctx.tong > 0 ? (b.seconds / ctx.tong) * 100 : 0;
+    bar.firstChild.style.width = `${Math.max(2, Math.min(100, pct))}%`;
+    bar.setAttribute("role", "progressbar");
+    bar.setAttribute("aria-valuemin", "0");
+    bar.setAttribute("aria-valuemax", "100");
+    bar.setAttribute("aria-valuenow", String(Math.round(pct)));
+    bar.setAttribute("aria-label", `${b.label}: ${Math.round(pct)}% tổng thời gian`);
+    main.append(bar, kqEl("div", "wf-time hint", `${b.state === "stale" ? "Lần chạy trước mất" : "Mất"} ${kqGiay(b.seconds)} · ${Math.round(pct)}% tổng`));
+  }
+  if (b.error) main.append(kqEl("div", "kq-err", b.error));
   const acts = kqEl("div", "kq-acts");
   if (b.state === "done" || b.state === "failed") {
     const xem = kqEl("button", "btn secondary small", "Xem kết quả");
@@ -84,9 +120,11 @@ function kqBuoc(d, b, idx) {
     lai.addEventListener("click", () => kqLamLai(d, b));
     acts.append(lai);
   }
-  return kqEl("li", "kq-step", kqEl("span", "kq-n", String(idx)), kqEl("div", "kq-step-main", kqEl("b", null, b.label),
-    kqEl("small", null, b.at ? `${kqGio(b.at)}${b.manual ? " · làm tay" : ""}` : ""), b.error ? kqEl("div", "kq-err", b.error) : null),
-    stateBadge(st, chu), acts, kqBuocCon(b));
+  if (acts.childNodes.length) main.append(acts);
+  const con = kqBuocCon(b);
+  if (con) main.append(con);
+  li.append(kqEl("span", "wf-dot"), main);
+  return li;
 }
 
 // Chi tiết từng bước con của một bước (server lưu cùng bản ghi bước nên còn sau khi tác vụ lồng tiếng hết hạn): gập vào `<details>`, tự mở khi có
@@ -168,7 +206,14 @@ function kqRenderDetail() {
   banner.dataset.state = kt;
   box.append(banner);
   if (!sanSang && d.ly_do.length) box.append(kqEl("ul", "kq-why", ...d.ly_do.map((l) => kqEl("li", null, l))));
-  box.append(kqEl("h3", "kq-h3", "Các bước xử lý"), kqEl("ol", "kq-steps", ...dung.map((b, i) => kqBuoc(d, b, i + 1))));
+  // Khung Tiến trình: cùng kiểu với Tiến trình của Chạy thủ công, thêm thời gian từng bước (thanh = phần trăm trên tổng) và tổng thời gian
+  const coGio = dung.filter((b) => KQ_BUOC_TINH_GIO.has(b.state) && typeof b.seconds === "number");
+  const ctx = { tong: coGio.reduce((a, b) => a + b.seconds, 0), cham: coGio.length > 1 ? coGio.reduce((m, b) => (b.seconds > m.seconds ? b : m)).key : null };
+  const tongGio = kqEl("span", "kq-prog-sum", typeof d.tong_giay === "number" ? `Tổng thời gian: ${kqGiay(d.tong_giay)}` : "Chưa có số liệu thời gian");
+  tongGio.title = "Cộng thời gian các bước đã chạy (kể cả bước đang chờ làm lại: là thời gian của lần chạy trước); phần chạy chồng nhau, ví dụ dò chữ cùng lúc với đọc giọng, chỉ tính một lần. Video xử lý trước ngày có tính năng này chỉ có tổng thời gian các bước con, nên có thể chênh một chút.";
+  const ol = kqEl("ol", "wf-steps", ...dung.map((b, i) => kqBuoc(d, b, i + 1, ctx)));
+  ol.id = "kq-steps";
+  box.append(kqEl("section", "wf-prog", kqEl("div", "wf-prog-head", kqEl("h3", "wf-prog-t", "Tiến trình"), tongGio), ol));
   if (khong.length) box.append(kqEl("p", "kq-muted", `Không dùng với quy trình này: ${khong.map((b) => b.label).join(", ")}.`));
   box.append(kqEl("h3", "kq-h3", `Thành phẩm (${d.thanh_pham.length})`));
   if (!d.thanh_pham.length) box.append(kqEl("div", "kq-empty", "Chưa có thành phẩm nào của video này trong Kho."));
