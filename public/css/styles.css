@@ -11628,3 +11628,311 @@ body[data-tier="xu_ly"] .page-head { display: none; }
 .lib-logo-badge.is-idle { background: var(--surface-2); color: var(--muted); }
 .lib-logo-card .lib-logo-actions { display: flex; gap: 6px; width: 100%; justify-content: center; margin-top: auto; }
 .lib-logo-empty { grid-column: 1 / -1; padding: 40px 16px; border: 1px dashed var(--border-strong); border-radius: 10px; text-align: center; color: var(--muted); display: flex; flex-direction: column; align-items: center; justify-content: center; }
+
+
+/* ==================================================================================================================================
+   RÀ SOÁT GIAO DIỆN 12/11/2026 — khối CUỐI file, ghi đè các khối cũ ở trên: đừng chèn quy tắc nào SAU nó.
+   Nguyên nhân gốc đã gặp ở màn hẹp: khối "Làm mới giao diện" (~dòng 9470) khai báo lại `.brand-sub { display: block }` và `.top-status { display: inline-flex }`
+   NGOÀI media query, SAU quy tắc ẩn chúng ở ≤820px (~dòng 7921), nên phụ đề thương hiệu và chip "Máy chủ cục bộ" vẫn hiện và ép tên thương hiệu thành 4 dòng
+   chồng nhau. Quy tắc dưới đây nhắc lại ý định của màn hẹp ở CUỐI file để thứ tự cascade đứng về phía nó.
+   Ràng buộc giao diện đã chốt (MEMORY.md): than chì + nhấn cam đất, KHÔNG xanh dương/tím, KHÔNG gradient/glow/đổ bóng mới.
+   ================================================================================================================================== */
+
+/* ---- 1. Tiêu đề trang có nút hành động chính cùng hàng (Kho: "Thêm video bằng link") ---- */
+.page-head:has(> .page-head-actions) {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px 20px;
+}
+
+.page-head:has(> .page-head-actions) .page-head-text {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+.page-head-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.page-head-actions .lib-add-toggle {
+  margin: 0;
+}
+
+/* ---- 2. Dải công đoạn: một hàng khi đủ rộng, hai hàng CÂN (7 + 6) khi hẹp hơn, thay cho 9 + 4 lệch (dải từng có 9 bước, nay 13) ---- */
+@media (min-width: 981px) {
+  .pipe {
+    grid-template-columns: repeat(var(--pipe-half, 7), minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1340px) {
+  .pipe {
+    grid-template-columns: repeat(var(--pipe-n, 13), minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .pipe-step {
+    padding: 10px 6px;
+  }
+}
+
+/* Trang Chạy thủ công có quy tắc riêng theo id (~dòng 9936, viết lúc dải chỉ có 10 bước: auto-fit minmax(110px)): với 13 bước nó thành 8 + 5. Id thắng class
+   nên phải nhắc lại cho `#wf-pipeline`. */
+@media (min-width: 981px) {
+  #wf-pipeline {
+    grid-template-columns: repeat(var(--pipe-half, 7), minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1340px) {
+  #wf-pipeline {
+    grid-template-columns: repeat(var(--pipe-n, 13), minmax(0, 1fr));
+  }
+}
+
+/* ---- 3. Tổng quan: danh sách bước của video đang theo dõi, gập các bước chờ xa ---- */
+.ov-steps li.ov-steps-more {
+  display: block;
+  padding: 0;
+  background: none;
+}
+
+.ov-steps-more > details > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 13px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.ov-steps-more > details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.ov-steps-more > details > summary::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform .15s;
+}
+
+.ov-steps-more > details[open] > summary::before {
+  transform: rotate(45deg);
+}
+
+.ov-steps-more > details > summary:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.ov-steps-more ul {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* ---- 3b. Tổng quan: "Video mới trong Kho" hiện tối đa 8 thẻ (overview.js renderRecent): 4 cột = hai hàng đều nhau; trước đây 5 cột để lẻ 3 thẻ ở hàng dưới.
+        Dưới 561px giữ lưới 2 cột sẵn có (8 thẻ = 4 hàng đều) ---- */
+@media (min-width: 561px) {
+  .ov-recent .grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+/* ---- 4. Ô bấm: vùng chạm đủ lớn cho ô tick và nút giải thích (đo được 16, 20 và 22 px, dưới chuẩn tối thiểu của ngón tay) ---- */
+.lib-gsel {
+  width: 20px;
+  height: 20px;
+}
+
+.tip {
+  width: 28px;
+  height: 28px;
+}
+
+@media (pointer: coarse) {
+  .lib-gsel,
+  .vwrap .vsel {
+    width: 26px;
+    height: 26px;
+  }
+
+  .tip {
+    width: 36px;
+    height: 36px;
+  }
+
+  .lib-tab {
+    padding-top: 12px;
+    padding-bottom: 12px;
+  }
+}
+
+/* ---- 5. Màn hẹp (≤820px) ---- */
+@media (max-width: 820px) {
+  /* Thanh trên: thương hiệu chỉ còn logo + tên một dòng; chip máy chủ chỉ còn chấm trạng thái (chữ vẫn nằm ở tooltip) */
+  .brand {
+    min-width: 0;
+    gap: 9px;
+    padding-right: 8px;
+  }
+
+  .brand-text {
+    min-width: 0;
+  }
+
+  .brand-name {
+    white-space: nowrap;
+  }
+
+  .brand-sub {
+    display: none;
+  }
+
+  .brand-mark {
+    flex: none;
+  }
+
+  .top-actions {
+    gap: 6px;
+  }
+
+  .top-status {
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    justify-content: center;
+    flex: none;
+  }
+
+  .top-status > :not(.top-dot) {
+    display: none;
+  }
+
+  /* Thanh tab đáy: 13 mục không nhét vừa một hàng (từng chỉ còn 25 px mỗi mục): cuộn ngang, mỗi mục tối thiểu 52 px, mục đang mở hiện kèm tên
+     và được đưa vào giữa thanh (shell.js). Nửa mục bị cắt ở mép phải là gợi ý còn cuộn được. */
+  .tabs {
+    justify-content: flex-start;
+    gap: 2px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x proximity;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  /* `width: auto` là BẮT BUỘC: ở màn rộng `.tab` có width 100% của thanh bên; với flex-basis auto nó thành 378 px mỗi tab (đã đo), chỉ còn thấy một tab */
+  .tab {
+    flex: 0 0 auto;
+    width: auto;
+    min-width: 52px;
+    scroll-snap-align: center;
+  }
+
+  .tab[aria-current="page"] {
+    flex: 0 0 auto;
+    width: auto;
+    min-width: 112px;
+    padding: 0 12px;
+  }
+
+  /* Các nhóm tab của trang (Kho, AI dịch, Nội dung): một hàng cuộn ngang, không xuống 3 hàng */
+  .lib-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .lib-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .lib-tab {
+    flex: none;
+    white-space: nowrap;
+  }
+
+  /* còn tab nằm ngoài mép phải (shell.js đặt `can-scroll-end`): làm mờ mép phải để biết còn cuộn được */
+  .lib-tabs.can-scroll-end {
+    -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent);
+    mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent);
+  }
+
+  .page-head-actions {
+    flex: 1 1 100%;
+  }
+
+  .page-head-actions .btn {
+    flex: 1;
+  }
+}
+
+/* Dải công đoạn 2 cột (≤560px): số bước lẻ (13) thì ô cuối trải cả hàng thay vì lẻ loi nằm một nửa hàng */
+@media (max-width: 560px) {
+  .pipe > .pipe-step:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+}
+
+/* Trang Kiểm tra tính năng: danh sách dài hơn 2000px nên thanh công cụ (Chạy kiểm tra, các công tắc) ghim ngay dưới thanh trên khi cuộn, khỏi phải kéo lên đầu trang */
+@media (min-width: 821px) {
+  /* `.card` có overflow:hidden: nó thành khung cuộn nên position:sticky của con không còn tác dụng (đã đo: cuộn 900px thì thanh trôi mất). `clip` vẫn cắt hình
+     nhưng không tạo khung cuộn. */
+  body[data-page="health"] #main-card {
+    overflow: clip;
+  }
+
+  .hc-bar {
+    position: sticky;
+    top: var(--topbar-h);
+    z-index: 20;
+    margin: -4px -4px 12px;
+    padding: 12px 4px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+  }
+}
+
+/* Thẻ video hẹp (≤560px): nút chính một hàng đầy, các nút biểu tượng chia đều hàng dưới (trước đây xếp chồng, mỗi nút chiếm cả một hàng) */
+@media (max-width: 560px) {
+  .vact {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+
+  .vact > .btn:not(.vact-icon) {
+    flex: 1 1 100%;
+  }
+
+  .vact > .btn.vact-icon,
+  .vact > .vmenu {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 36px;
+  }
+
+  .vact > .vmenu > summary {
+    width: 100%;
+  }
+}

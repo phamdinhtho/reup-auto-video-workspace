@@ -293,10 +293,32 @@ function renderCurrent() {
   const row = ovText("div", stages.length ? `Tiến độ ${done}/${stages.length} công đoạn` : "Chưa có công đoạn nào được ghi nhận", "ov-bar-l");
   if (stages.length) row.appendChild(ovText("b", pct + "%"));
   cur.append(info, bar, row);
-  for (const s of ov.stages || []) {
+  // Chỉ phô ra các bước CÓ Ý NGHĨA: đã xong, đang chạy, lỗi, cần làm lại, và hai bước chờ kế tiếp. 13 dòng "Chờ xử lý" liền nhau là nhiễu, che mất bước đang cần chú ý;
+  // phần còn lại (bước chờ xa hơn, bước không dùng với quy trình này) gập vào một dòng "Xem N bước còn lại".
+  const dong = (s) => {
     const li = document.createElement("li");
     li.dataset.state = s.state;
     li.append(ovText("span", s.label), ovText("small", PIPE_STATE_TEXT[s.state] || s.state));
+    return li;
+  };
+  let choHienThi = 2;
+  const hien = [], gap = [];
+  for (const s of ov.stages || []) {
+    if (["done", "running", "failed", "stale"].includes(s.state) || (s.state === "pending" && choHienThi-- > 0)) hien.push(s); else gap.push(s);
+  }
+  for (const s of hien) steps.appendChild(dong(s));
+  if (gap.length) {
+    const li = document.createElement("li");
+    li.className = "ov-steps-more";
+    const det = document.createElement("details");
+    det.open = !!ov.buocConMo;                                   // khung này dựng lại mỗi lần thăm dò (1,5 giây khi có việc chạy): nhớ người dùng đang mở hay đóng
+    det.addEventListener("toggle", () => { ov.buocConMo = det.open; });
+    const sum = document.createElement("summary");
+    sum.textContent = `Xem ${gap.length} bước còn lại`;
+    const ul = document.createElement("ul");
+    for (const s of gap) ul.appendChild(dong(s));
+    det.append(sum, ul);
+    li.appendChild(det);
     steps.appendChild(li);
   }
 }

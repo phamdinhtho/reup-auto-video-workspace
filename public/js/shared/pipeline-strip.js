@@ -31,6 +31,9 @@ function renderPipelineStrip(box, stages, opts) {
   box.textContent = "";
   // "gender" chỉ có khi bật tự nhận dạng giọng nam/nữ nên không nằm trong dải mặc định
   const list = stages || Object.keys(PIPE_SHORT).filter((key) => key !== "gender").map((key) => ({ key, label: PIPE_SHORT[key][0], state: "pending" }));
+  // Số cột theo số bước THẬT (dải từng có 9 bước nay có 13): CSS dùng để chia dải thành MỘT hàng hoặc hai hàng cân (7 + 6) thay vì 9 + 4 lệch
+  box.style.setProperty("--pipe-n", String(list.length));
+  box.style.setProperty("--pipe-half", String(Math.ceil(list.length / 2)));
   list.forEach((s, n) => {
     const [name, icon] = PIPE_SHORT[s.key] || [s.label, "ui-flow"];
     const li = document.createElement("li");

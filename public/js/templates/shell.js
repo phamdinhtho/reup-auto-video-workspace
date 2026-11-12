@@ -251,6 +251,17 @@
   document.currentScript.insertAdjacentHTML("beforebegin", sidebar + topbar);
   document.body.insertAdjacentHTML("beforeend", dialogs);
 
+  // Màn hẹp: thanh tab đáy cuộn ngang (13 mục không nhét vừa một hàng), nên đưa mục đang mở vào GIỮA thanh; trình duyệt không tự làm việc này.
+  // Tính bằng scrollLeft của chính thanh tab (không dùng scrollIntoView: nó có thể kéo cả trang). Chạy lại khi xoay màn hình hoặc đổi cỡ cửa sổ.
+  const canGiuaTab = () => {
+    const bar = document.querySelector(".sidebar .tabs");
+    const on = bar && bar.querySelector('.tab[aria-current="page"]');
+    if (!bar || !on || bar.scrollWidth <= bar.clientWidth) return;
+    bar.scrollLeft = Math.max(0, on.offsetLeft - (bar.clientWidth - on.offsetWidth) / 2);
+  };
+  requestAnimationFrame(canGiuaTab);
+  window.addEventListener("resize", canGiuaTab);
+
   // Khung "Tác vụ nền" nổi ở góc phải dưới (js/shared/activity.js)
   document.addEventListener("DOMContentLoaded", () => {
     // backup.js: nút sao lưu/khôi phục trong Cài đặt; shortcuts.js: phím tắt toàn trang
@@ -307,6 +318,18 @@
       e.preventDefault();
       const q = document.getElementById("top-q");
       if (q) q.focus();
+    }
+  });
+
+  // Hàng tab của trang (Kho, AI dịch, Nội dung) cuộn ngang ở màn hẹp: khi còn tab nằm ngoài mép phải thì đánh dấu `can-scroll-end` để CSS làm mờ mép phải,
+  // báo cho người dùng biết còn tab chưa thấy (trước đây các tab xuống hàng nên luôn nhìn thấy hết). Hết chỗ cuộn thì bỏ dấu để tab cuối không bị mờ.
+  document.addEventListener("DOMContentLoaded", () => {
+    for (const el of document.querySelectorAll(".lib-tabs")) {
+      const capNhat = () => el.classList.toggle("can-scroll-end", el.scrollWidth - el.clientWidth > 4 && el.scrollLeft + el.clientWidth < el.scrollWidth - 4);
+      el.addEventListener("scroll", capNhat, { passive: true });
+      window.addEventListener("resize", capNhat);
+      new MutationObserver(capNhat).observe(el, { childList: true, subtree: true, characterData: true });   // số đếm trên tab đổi làm tab rộng ra
+      capNhat();
     }
   });
 
