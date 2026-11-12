@@ -57,7 +57,7 @@ Hình phải đợi tiếng chỉ vì rút gọn dòng chạy SAU đọc giọng
 | A1 | Hiển thị đúng thời gian công đoạn (`work`/`overlap`) | hiển thị | 0 | nhỏ | **đã làm 12/11** |
 | A2 | Xếp "Chậm nhất" theo thời gian riêng | hiển thị | 0 | nhỏ | chưa |
 | B4 | Kiểm thứ tự cắt khung / phụ đề | kiểm chứng | 0 | | **đã kiểm 12/11** |
-| B3 | Chuẩn hoá âm lượng bằng mức cố định | CPU | **3 đến 4 phút** | nhỏ / thấp | chưa |
+| B3 | Chuẩn hoá âm lượng bằng mức cố định | CPU | **3 đến 4 phút** | nhỏ / thấp | **đã làm 12/11** (thời gian chưa kiểm trên video thật) |
 | B1 | Gộp hai lần mã hoá video (hướng A) | CPU | **20 đến 22 phút** | lớn / vừa | chưa |
 | B2 | Đọc giọng ngay trên bản dịch nháp + dời dò góc | chờ mạng | **3 đến 4 phút** (1 đến 6) | vừa / vừa | chưa |
 | N1 | Nối đuôi dò vị trí → Grok → hiệu đính → dịch theo lô | chờ mạng | **8 đến 12 phút** | lớn / cao | chưa |
@@ -67,7 +67,16 @@ Cộng dồn: 114 → ~93 (B1) → ~89 (B3) → ~86 (B2) → ~76 (N1) → **~75 
 
 ## 4. Nhánh giảm việc CPU
 
-### B3. Chuẩn hoá âm lượng bằng mức cố định (làm trước: rẻ, chắc)
+### B3. Chuẩn hoá âm lượng bằng mức cố định (làm trước: rẻ, chắc) — ĐÃ LÀM 12/11/2026
+
+**Đã làm:** `long_tieng._do_do_to` đo bằng `ebur128=framelog=quiet`, `_loc_chuan_hoa` trả `["-af", "volume=<mức>dB,alimiter=limit=0.84:level=0"]` áp NGAY trong hai lệnh mã hoá mp3/m4a của `_run_dub_job` (hàm `_normalize_loudness` và lượt ghi lại wav đã bỏ); kiểm tra tính năng (`kiem_tra_tinh_nang`) đổi từ `loudnorm` sang `ebur128` + `alimiter`. Giữ nguyên `LOUDNESS_TARGET` (-16, `DUB_LOUDNESS=0` tắt), chặn mức tăng ±24 dB, bỏ qua tiếng im lặng (đo ≤ -60 LUFS), đo hoặc ffmpeg lỗi thì giữ nguyên mức.
+- **Bẫy đã gặp khi làm:** `alimiter` mặc định có `level` BẬT, tự nâng mức lên 0 dB. Đã đo trên tín hiệu mẫu: `alimiter=limit=0.84` làm -33,3 → -31,8 LUFS (lệch đúng 1/limit = +1,5 dB); với `level=0` giữ -33,3. Làm theo nguyên văn kế hoạch ("volume + alimiter") thì độ to lệch +1,5 dB so với đích, nên `level=0` là bắt buộc. (`_mix_bed` vẫn dùng `alimiter=limit=0.95` mặc định = +0,45 dB không chủ ý; vô hại vì chuẩn hoá chạy sau, chỉ đáng nhớ khi `DUB_LOUDNESS=0`.)
+- **Đã kiểm (ffmpeg thật, tín hiệu mẫu 30 giây, sau cả lượt mã hoá mp3):** tín hiệu nhỏ -33,3 LUFS → bộ lọc `volume=17.30dB` → **-16,0 LUFS**; tín hiệu to -8,2 LUFS → `volume=-7.80dB` → **-16,0 LUFS**. Test: `LocChuanHoaTest` (`tests/test_quy_trinh_chuan_chat_luong.py`: 5 test, một test chạy ffmpeg thật đo lại file mp3, lệch dưới 1 LU); 119 test liên quan (gồm `test_long_tieng_e2e`) đạt.
+- **Khác kế hoạch:** không thêm bước đo lại độ to vào QC thành phẩm (như dòng "Kiểm: QC..." ở dưới). Lý do: mức tăng là cố định và đã chứng minh bằng test; thêm một lượt `ebur128` trên video 75 phút mất ~0,5 phút mỗi lần chạy, ăn bớt phần tiết kiệm. Nếu muốn kiểm cả sau khi ghép vào video (aac lần hai) thì thêm cảnh báo (không phải lỗi) vào `_qc_video`.
+- **Chưa kiểm trên video thật:** số phút tiết kiệm (ước 3 đến 4) và đo ~0,5 phút còn là suy luận. Cách kiểm: ở video MỚI đầu tiên, mục "Chi tiết" của công đoạn Lồng tiếng, giai đoạn "đang chuẩn hoá âm lượng" phải giảm từ 298 giây xuống khoảng 60 giây hoặc ít hơn (gồm đo + mã hoá mp3/m4a).
+- Nghe bằng tai: chưa. Chuẩn hoá mức cố định giữ nguyên độ lên xuống của giọng (khác `loudnorm` có nén động), nên đoạn nhỏ rất nhỏ còn nhỏ nếu video có chỗ to nhỏ chênh nhiều; kiểm bằng cách nghe thử một video thật.
+
+Kế hoạch gốc của hạng mục (giữ để đối chiếu):
 
 - Hiện tại: `_normalize_loudness` chạy `loudnorm` chế độ động trên wav 75 phút rồi mã hoá mp3 và m4a thêm hai lượt.
 - Làm: đo độ to bằng bộ lọc `ebur128` (~20 đến 30 giây), tính mức tăng = `LOUDNESS_TARGET` − độ to đo được, rồi áp `volume=<mức>` + `alimiter` NGAY TRONG hai lệnh mã hoá mp3/m4a đang có (bỏ hẳn một lượt đọc/ghi wav).
@@ -146,7 +155,7 @@ Thiết kế hướng A:
 
 ## 9. Thứ tự làm và cách kiểm lại
 
-1. **B3**: nhỏ, chắc, không đụng video.
+1. **B3**: nhỏ, chắc, không đụng video. **Đã làm 12/11/2026** (chờ kiểm thời gian trên video mới).
 2. **B1 hướng A**: lợi lớn nhất.
 3. **B2** kèm dời dò góc.
 4. **N1**: lợi lớn thứ hai nhưng rủi ro cao nhất.

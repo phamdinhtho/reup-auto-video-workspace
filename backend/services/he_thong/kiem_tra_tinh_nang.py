@@ -96,7 +96,7 @@ def _kt_ffmpeg(_):
                           encoding="utf-8", errors="replace", timeout=15).stdout.splitlines()
     ban = dong[0].replace("ffmpeg version", "").strip().split(" ")[0] if dong else "?"
     bo_loc = co_so_tac_vu._lay_bo_loc_ffmpeg()
-    thieu = [f for f in ("loudnorm", "overlay", "amix", "sidechaincompress") if f not in bo_loc]
+    thieu = [f for f in ("ebur128", "alimiter", "overlay", "amix", "sidechaincompress") if f not in bo_loc]
     if thieu:
         return CANH_BAO, f"ffmpeg {ban} thiếu bộ lọc: {', '.join(thieu)}.", "Dùng bản ffmpeg full (ví dụ Gyan.FFmpeg)."
     return OK, f"ffmpeg {ban}"

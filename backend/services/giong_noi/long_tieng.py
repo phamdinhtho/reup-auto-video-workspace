@@ -518,21 +518,41 @@ def _mix_bed(wav: Path, out: Path, total: float, orig_src, music_src, orig_vol: 
         raise RuntimeError("Không trộn được nhạc nền/tiếng gốc: " + (proc.stderr or "")[-200:])
 
 
-def _normalize_loudness(wav: Path) -> None:
-    """Đưa độ to về LOUDNESS_TARGET LUFS (EBU R128, một lượt) để các video cùng mức, không to nhỏ lệch nhau.
-    Lỗi thì giữ nguyên file: chuẩn hoá chỉ là bước làm đẹp, không được làm hỏng tác vụ."""
-    if not LOUDNESS_TARGET:
-        return
-    out = wav.with_name(wav.stem + ".norm.wav")
+LOUDNESS_PEAK = 0.84                   # trần đỉnh mẫu ≈ -1,5 dBFS (cùng trần TP=-1,5 của loudnorm cũ)
+LOUDNESS_GAIN_MAX = 24.0               # dB: mức tăng/giảm tối đa, chặn khi đo sai hoặc tiếng quá nhỏ
+LOUDNESS_IM_LANG = -60.0               # LUFS: đo thấp hơn mức này coi như im lặng, không chuẩn hoá (khuếch đại tiếng ồn nền)
+_DO_TO_RE = re.compile(r"^\s+I:\s+(-?\d+(?:\.\d+)?)\s+LUFS", re.M)
+
+
+def _do_do_to(wav: Path) -> float | None:
+    """Độ to tích hợp (LUFS, EBU R128) của một file, đo bằng `ebur128` (nhanh hơn `loudnorm` nhiều: không nâng mẫu lên 192 kHz).
+    None khi không đo được (ffmpeg lỗi, không có dòng kết quả, file im lặng hoàn toàn cho `-inf`)."""
     try:
-        r = subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", str(wav),
-                            "-af", f"loudnorm=I={LOUDNESS_TARGET:g}:TP=-1.5:LRA=11", "-ar", "44100", str(out)],
-                           capture_output=True)
-        if r.returncode == 0 and out.is_file() and out.stat().st_size > 0:
-            os.replace(out, wav)
+        r = subprocess.run([FFMPEG, "-hide_banner", "-nostats", "-nostdin", "-i", str(wav), "-af", "ebur128=framelog=quiet", "-f", "null", "-"],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace")
     except OSError:
-        pass
-    out.unlink(missing_ok=True)
+        return None
+    if r.returncode != 0:
+        return None
+    kq = _DO_TO_RE.findall(r.stderr or "")
+    return float(kq[-1]) if kq else None
+
+
+def _loc_chuan_hoa(wav: Path) -> list:
+    """Đối số ffmpeg (`["-af", ...]`) đưa độ to của `wav` về LOUDNESS_TARGET LUFS bằng MỘT mức tăng cố định, để các video cùng mức nhưng giữ nguyên độ
+    lên xuống của giọng (không nén động như `loudnorm`). Đo một lần (khoảng nửa phút cho 75 phút tiếng) rồi áp `volume` ngay trong chính các lệnh mã hoá
+    mp3/m4a, nên không còn lượt đọc/ghi lại cả file wav. `alimiter` giữ đỉnh dưới `LOUDNESS_PEAK`; **`level=0` là BẮT BUỘC**: mặc định nó tự nâng mức
+    lên 0 dB (đã đo: -33,3 → -31,8 LUFS với limit 0,84, lệch đúng 1/limit). Trả [] (giữ nguyên mức) khi tắt chuẩn hoá, không đo được, tiếng im lặng, hoặc
+    đã đúng mức: chuẩn hoá chỉ là bước làm đẹp, không được làm hỏng tác vụ."""
+    if not LOUDNESS_TARGET:
+        return []
+    do = _do_do_to(wav)
+    if do is None or do <= LOUDNESS_IM_LANG:
+        return []
+    tang = max(-LOUDNESS_GAIN_MAX, min(LOUDNESS_GAIN_MAX, LOUDNESS_TARGET - do))
+    if abs(tang) < 0.05:
+        return []
+    return ["-af", f"volume={tang:.2f}dB,alimiter=limit={LOUDNESS_PEAK:g}:level=0"]
 
 
 def _nhan_dang_tep(src) -> list | None:
@@ -921,14 +941,15 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                     src = (a or v)[0] if req.orig_volume > 0.01 else None
                     _mix_bed(wav, mixed, total, src, music[0] if music else None, req.orig_volume, req.music_volume, req.duck)
                     os.replace(mixed, wav)
+                loc_am_luong: list = []
                 if LOUDNESS_TARGET:
                     step(lang, f"{label}: đang chuẩn hoá âm lượng", 0.9)
-                    _normalize_loudness(wav)
-                subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", str(wav), "-c:a", "libmp3lame",
+                    loc_am_luong = _loc_chuan_hoa(wav)       # chỉ ĐO; mức tăng được áp ngay trong hai lệnh mã hoá bên dưới (không ghi lại cả file wav)
+                subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", str(wav), *loc_am_luong, "-c:a", "libmp3lame",
                                 "-q:a", "3", "-metadata", f"language={iso3}", "-metadata", f"title={base} ({label})", str(mp3)],
                                check=True, capture_output=True)
                 if m4a is not None:
-                    subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", str(wav), "-c:a", "aac",
+                    subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", str(wav), *loc_am_luong, "-c:a", "aac",
                                     "-b:a", "128k", str(m4a)], check=True, capture_output=True)
                 wav.unlink(missing_ok=True)
                 shutil.rmtree(tdir, ignore_errors=True)

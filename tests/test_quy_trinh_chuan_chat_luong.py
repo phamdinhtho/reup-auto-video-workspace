@@ -49,35 +49,73 @@ class LoudnessTargetTest(unittest.TestCase):
         self.assertEqual(self._with("5"), -8.0)
 
 
-class NormalizeLoudnessTest(unittest.TestCase):
+class LocChuanHoaTest(unittest.TestCase):
+    """Chuẩn hoá âm lượng (B3 của docs/lo-trinh-toi-uu-quy-trinh.md): đo bằng `ebur128` rồi áp MỘT mức tăng cố định ngay trong lệnh mã hoá mp3/m4a,
+    không còn lượt `loudnorm` ghi lại cả file wav."""
+
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self.wav = Path(self._tmp.name) / "vi.wav"
         self.wav.write_bytes(b"original")
 
-    def test_replaces_file_with_normalized_one(self):
-        def fake_run(cmd, **kw):
-            Path(cmd[-1]).write_bytes(b"normalized")
-            return subprocess.CompletedProcess(cmd, 0)
-        with mock.patch.object(long_tieng, "LOUDNESS_TARGET", -16.0), mock.patch.object(long_tieng.subprocess, "run", side_effect=fake_run) as run:
-            long_tieng._normalize_loudness(self.wav)
-        self.assertEqual(self.wav.read_bytes(), b"normalized")
-        self.assertIn("loudnorm=I=-16:TP=-1.5:LRA=11", run.call_args.args[0])
-        self.assertEqual([p.name for p in self.wav.parent.iterdir()], ["vi.wav"])
+    @staticmethod
+    def _kq(do, rc=0):
+        """Kết quả của ffmpeg giả: bản tóm tắt `ebur128` ghi ở stderr."""
+        loi = f"[Parsed_ebur128_0 @ 0x1] Summary:\n\n  Integrated loudness:\n    I:         {do} LUFS\n    Threshold: -44.0 LUFS\n\n  Loudness range:\n    LRA:         0.5 LU\n"
+        return subprocess.CompletedProcess([], rc, stdout="", stderr=loi)
 
-    def test_failure_keeps_original(self):
-        def fake_run(cmd, **kw):
-            return subprocess.CompletedProcess(cmd, 1)
-        with mock.patch.object(long_tieng, "LOUDNESS_TARGET", -16.0), mock.patch.object(long_tieng.subprocess, "run", side_effect=fake_run):
-            long_tieng._normalize_loudness(self.wav)
+    def _loc(self, kq, target=-16.0):
+        with mock.patch.object(long_tieng, "LOUDNESS_TARGET", target), mock.patch.object(long_tieng.subprocess, "run", return_value=kq) as run:
+            return long_tieng._loc_chuan_hoa(self.wav), run
+
+    def test_gain_is_target_minus_measured_and_limiter_does_not_auto_level(self):
+        loc, run = self._loc(self._kq("-26.0"))
+        self.assertEqual(loc, ["-af", "volume=10.00dB,alimiter=limit=0.84:level=0"])
+        self.assertIn("ebur128=framelog=quiet", run.call_args.args[0])            # chỉ đo, không ghi file nào
         self.assertEqual(self.wav.read_bytes(), b"original")
-        self.assertEqual([p.name for p in self.wav.parent.iterdir()], ["vi.wav"])
+        # `level=0` là bắt buộc: alimiter mặc định tự nâng mức lên 0 dB (đã đo -33,3 → -31,8 LUFS), làm lệch độ to đích đúng 1/limit
+        self.assertIn("level=0", loc[1])
+        self.assertEqual(self._loc(self._kq("-10.5"))[0][1].split(",")[0], "volume=-5.50dB")      # to quá thì giảm
 
-    def test_off_does_nothing(self):
-        with mock.patch.object(long_tieng, "LOUDNESS_TARGET", 0.0), mock.patch.object(long_tieng.subprocess, "run") as run:
-            long_tieng._normalize_loudness(self.wav)
+    def test_gain_is_clamped(self):
+        self.assertTrue(self._loc(self._kq("-55.0"))[0][1].startswith("volume=24.00dB"))            # quá nhỏ: tối đa +24 dB
+        self.assertTrue(self._loc(self._kq("20.0"))[0][1].startswith("volume=-24.00dB"))            # quá to: tối đa -24 dB
+
+    def test_silent_unmeasurable_or_already_right_keeps_the_level(self):
+        self.assertEqual(self._loc(self._kq("-70.0"))[0], [])                     # im lặng (ebur128 chặn ở -70): đừng khuếch đại tiếng ồn nền
+        self.assertEqual(self._loc(self._kq("-16.02"))[0], [])                    # đã đúng mức: khỏi thêm bộ lọc
+        self.assertEqual(self._loc(self._kq("-26.0", rc=1))[0], [])               # ffmpeg lỗi
+        self.assertEqual(self._loc(subprocess.CompletedProcess([], 0, stdout="", stderr="Summary:\n    I:         -inf LUFS\n"))[0], [])   # im lặng hoàn toàn
+        self.assertEqual(self._loc(subprocess.CompletedProcess([], 0, stdout="", stderr="không có dòng kết quả"))[0], [])
+        with mock.patch.object(long_tieng, "LOUDNESS_TARGET", -16.0), mock.patch.object(long_tieng.subprocess, "run", side_effect=OSError("không chạy được")):
+            self.assertEqual(long_tieng._loc_chuan_hoa(self.wav), [])
+
+    def test_target_follows_the_setting_and_off_does_not_even_measure(self):
+        self.assertTrue(self._loc(self._kq("-26.0"), target=-23.0)[0][1].startswith("volume=3.00dB"))
+        loc, run = self._loc(self._kq("-26.0"), target=0.0)
+        self.assertEqual(loc, [])
         run.assert_not_called()
+
+    @unittest.skipUnless(long_tieng.FFMPEG, "cần ffmpeg")
+    def test_real_ffmpeg_lands_within_one_lu_of_the_target_after_the_mp3_encode(self):
+        """Chạy ffmpeg thật như `_run_dub_job`: đo, áp mức tăng trong lệnh mã hoá mp3, rồi ĐO LẠI file mp3 (cả khi cần tăng lẫn khi cần giảm)."""
+        for bien_do in ("0.05", "0.9"):                                          # ~ -33 LUFS (cần tăng) và ~ -9 LUFS (cần giảm)
+            with self.subTest(bien_do=bien_do):
+                wav = Path(self._tmp.name) / f"mau{bien_do}.wav"
+                mp3 = Path(self._tmp.name) / f"mau{bien_do}.mp3"
+                subprocess.run([long_tieng.FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-f", "lavfi", "-i",
+                                f"aevalsrc='{bien_do}*sin(2*PI*220*t)*(0.5+0.5*sin(2*PI*0.7*t))':s=44100:d=30", "-ac", "2", "-ar", "44100", str(wav)],
+                               check=True, capture_output=True)
+                with mock.patch.object(long_tieng, "LOUDNESS_TARGET", -16.0):
+                    goc = long_tieng._do_do_to(wav)
+                    loc = long_tieng._loc_chuan_hoa(wav)
+                self.assertTrue(loc, f"phải có mức tăng khi gốc là {goc} LUFS")
+                subprocess.run([long_tieng.FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", str(wav), *loc,
+                                "-c:a", "libmp3lame", "-q:a", "3", str(mp3)], check=True, capture_output=True)
+                sau = long_tieng._do_do_to(mp3)
+                self.assertIsNotNone(sau)
+                self.assertAlmostEqual(sau, -16.0, delta=1.0, msg=f"gốc {goc} LUFS → sau chuẩn hoá {sau} LUFS")
 
 
 class AutoEditFrameTest(unittest.TestCase):
