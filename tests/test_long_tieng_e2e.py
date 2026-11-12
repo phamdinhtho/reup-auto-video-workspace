@@ -167,7 +167,7 @@ class DubEndToEndTest(DubEnvCase):
         """40 dòng (hơn một lô) với ChatGPT web 'đang dùng': bộ dịch dài được thay bằng bản giả trả `series_result`."""
         seen: dict = {}
 
-        def fake_series(texts, target, genre=None, note=None, check=None, progress=None, video=None, nho=None):
+        def fake_series(texts, target, genre=None, note=None, check=None, progress=None, video=None, nho=None, on_stable=None):
             seen.update(n=len(texts), target=target)
             check()
             progress("đang dịch nháp", 0.5)
@@ -237,7 +237,7 @@ class DubEndToEndTest(DubEnvCase):
         thì bản dở được dọn và bản dịch đủ được lưu."""
         tr_file = self.root / "Bilibili/K/v.tr.json"
 
-        def bi_cat(texts, target, genre=None, note=None, check=None, progress=None, video=None, nho=None):
+        def bi_cat(texts, target, genre=None, note=None, check=None, progress=None, video=None, nho=None, on_stable=None):
             self.assertIsNone(nho["doc"]())                                       # lần đầu chưa có gì
             nho["ghi"](["VI " + t for t in texts[:30]], None)                       # xong một lô thì lưu
             raise RuntimeError("bị cắt ngang")
@@ -248,7 +248,7 @@ class DubEndToEndTest(DubEnvCase):
 
         thay = {}
 
-        def chay_lai(texts, target, genre=None, note=None, check=None, progress=None, video=None, nho=None):
+        def chay_lai(texts, target, genre=None, note=None, check=None, progress=None, video=None, nho=None, on_stable=None):
             thay["da_co"] = nho["doc"]()
             return {"texts": ["VI " + t for t in texts], "failed": [], "degraded": 0, "error": None, "polish": None}
         self.assertEqual(self._chay_dai(chay_lai)["status"], "done")

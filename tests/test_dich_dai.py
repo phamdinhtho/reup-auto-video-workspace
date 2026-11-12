@@ -42,7 +42,7 @@ class FakeChat:
 
 
 class SeriesCase(unittest.TestCase):
-    def run_series(self, texts, chat, polish=True, translate=None, enabled=True, nho=None, check=None):
+    def run_series(self, texts, chat, polish=True, translate=None, enabled=True, nho=None, check=None, on_stable=None):
         self.quen = mock.Mock()                # bỏ cuộc trò chuyện đang dùng lại (không ghi vào data/ thật)
         patches = [
             mock.patch.object(chatgpt_web, "quen_cuoc_van_ban", self.quen),
@@ -57,7 +57,70 @@ class SeriesCase(unittest.TestCase):
         for p in patches:
             p.start()
             self.addCleanup(p.stop)
-        return dich_dai.translate_series(texts, "vi", nho=nho, **({"check": check} if check else {}))
+        return dich_dai.translate_series(texts, "vi", nho=nho, **({"check": check} if check else {}), **({"on_stable": on_stable} if on_stable else {}))
+
+
+class OnDinhTest(SeriesCase):
+    """B2 của docs/lo-trinh-toi-uu-quy-trinh.md: `on_stable(dòng đầu, các dòng)` chỉ báo các dòng CHẮC CHẮN là bản cuối, để đọc giọng sớm mà không phí."""
+
+    def _thu(self, texts, chat, **kw):
+        co = []
+        res = self.run_series(texts, chat, on_stable=lambda lo, dong: co.append((lo, list(dong), len(chat.calls))), **kw)
+        return res, co
+
+    def test_without_polish_every_draft_batch_is_stable_as_soon_as_it_is_translated(self):
+        chat = FakeChat()
+        res, co = self._thu(lines(70), chat, polish=False)
+        self.assertEqual([(lo, len(d)) for lo, d, _ in co], [(0, 30), (30, 30), (60, 10)])
+        self.assertEqual([t for _, d, _ in co for t in d], res["texts"])
+        self.assertEqual([n for _, _, n in co], [1, 2, 3], "mỗi lô được báo NGAY sau khi dịch, không đợi cả danh sách")
+
+    def test_with_polish_drafts_are_not_stable_only_polished_chunks_are(self):
+        chat = FakeChat(polish=lambda it: it["draft"].replace("vi:", "") if it["src"] == "nguon5" else None)
+        res, co = self._thu(lines(130), chat)
+        self.assertEqual([(lo, len(d)) for lo, d, _ in co], [(0, 60), (60, 60), (120, 10)])          # theo đoạn rà lại 60 dòng, không theo lô dịch nháp 30 dòng
+        self.assertEqual(co[0][1][5], "nguon5", "báo bản ĐÃ RÀ LẠI chứ không phải bản nháp (nháp là 'vi:nguon5')")
+        self.assertEqual([t for _, d, _ in co for t in d], res["texts"])
+        self.assertTrue(all(n >= 5 for _, _, n in co), "không báo gì trước khi dịch nháp xong và bắt đầu rà lại (5 lô nháp)")
+
+    def test_a_short_list_that_is_never_polished_reports_drafts(self):
+        res, co = self._thu(lines(30), FakeChat())
+        self.assertEqual([(lo, len(d)) for lo, d, _ in co], [(0, 30)])
+
+    def test_when_the_chat_page_is_not_ready_nothing_will_be_polished_so_drafts_are_stable(self):
+        chat = FakeChat()
+        res, co = self._thu(lines(70), chat, enabled=False)
+        self.assertEqual([(lo, len(d)) for lo, d, _ in co], [(0, 30), (30, 30), (60, 10)])
+
+    def test_a_chunk_whose_polish_failed_keeps_its_draft_and_is_reported(self):
+        chat = FakeChat(fail_calls={6})                              # 130 dòng = 5 lô nháp (gọi 1 đến 5); lần gọi 6 là đoạn rà lại ĐẦU TIÊN, không thử lại nên đoạn đó lỗi
+        res, co = self._thu(lines(130), chat)
+        self.assertEqual(res["polish"]["failed"], 1)
+        self.assertEqual([(lo, len(d)) for lo, d, _ in co], [(0, 60), (60, 60), (120, 10)], "đoạn lỗi vẫn được báo (giữ bản nháp), các đoạn sau vẫn báo bản đã rà")
+        self.assertEqual(co[0][1], ["vi:" + t for t in lines(60)], "đoạn rà lại lỗi giữ bản nháp, tức bản nháp là bản cuối")
+        self.assertEqual([t for _, d, _ in co for t in d], res["texts"])
+
+    def test_batches_with_untranslatable_lines_are_not_reported(self):
+        chat = FakeChat(fail_calls={1, 2, 3, 4, 5, 6})
+
+        def other(batch, target, genre=None, note=None, report=None, use_web=True):
+            return [{"text": b, "src": None, "error": True} if i == 0 else {"text": "g:" + b, "src": "zh"} for i, b in enumerate(batch)]
+        res, co = self._thu(lines(40), chat, polish=False, translate=other)
+        self.assertEqual(res["failed"], [0, 30])
+        self.assertEqual(co, [], "lô có dòng giữ nguyên văn thì không đọc giọng chữ gốc")
+
+    def test_a_resumed_draft_reports_the_lines_already_translated(self):
+        luu = KhoLuuTam({"drafts": ["vi:" + t for t in lines(30)], "polish": None})
+        chat = FakeChat()
+        res, co = self._thu(lines(70), chat, polish=False, nho=luu.nho)
+        self.assertEqual(co[0][:2], (0, ["vi:" + t for t in lines(30)]))
+        self.assertEqual([(lo, len(d)) for lo, d, _ in co], [(0, 30), (30, 30), (60, 10)])
+
+    def test_a_failing_receiver_never_breaks_the_translation(self):
+        def hong(lo, dong):
+            raise RuntimeError("bộ đọc hỏng")
+        res = self.run_series(lines(70), FakeChat(), polish=False, on_stable=hong)
+        self.assertEqual(res["texts"], ["vi:" + t for t in lines(70)])
 
 
 class DraftTest(SeriesCase):

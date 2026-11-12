@@ -103,7 +103,18 @@ def _draft_system(target, genre, note, context: list, video: str | None = None) 
     return s
 
 
-def _draft(texts: list, target, genre, note, check, progress, video: str | None = None, da_co: list | None = None, ghi=None) -> tuple:
+def _bao_on_dinh(on_stable, lo: int, dong: list) -> None:
+    """Báo ra ngoài (nếu có người nhận) các dòng đã ỔN ĐỊNH, tức chắc chắn là bản cuối: `on_stable(dòng đầu, các dòng)`. Dùng để đọc giọng SỚM các dòng này trong lúc
+    phần còn lại còn đang dịch/rà lại (`long_tieng._DocSom`). Lỗi của người nhận không bao giờ được làm hỏng bản dịch."""
+    if on_stable is None or not dong:
+        return
+    try:
+        on_stable(lo, list(dong))
+    except Exception:
+        pass
+
+
+def _draft(texts: list, target, genre, note, check, progress, video: str | None = None, da_co: list | None = None, ghi=None, on_stable=None) -> tuple:
     """Dịch nháp cả danh sách. Trả (bản dịch, chỉ số dòng không dịch được bằng trình nào, số dòng do trình dịch khác làm,
     lỗi ChatGPT gần nhất hoặc None, ChatGPT có bị bỏ giữa chừng không).
     `da_co`: các dòng đã dịch nháp từ lần chạy trước (từ đầu danh sách): bỏ qua phần đó, dịch tiếp từ dòng kế. `ghi(các dòng đã dịch)`: gọi sau MỖI lô để
@@ -116,10 +127,12 @@ def _draft(texts: list, target, genre, note, check, progress, video: str | None 
     sach = True
     if out:
         progress(f"đang dịch nháp {len(out)}/{n} dòng (dùng lại phần đã dịch ở lần chạy trước)", len(out) / n)
+        _bao_on_dinh(on_stable, 0, out)
     for lo in range(len(out), n, BATCH):
         check()
         batch = [t.strip()[:TRANSLATE_MAX_CHARS] for t in texts[lo:lo + BATCH]]
         res = None
+        so_loi_truoc = len(failed)
         if not web_down:
             system = _draft_system(target, genre, note, _pairs(texts, out, lo, CONTEXT_LINES, "translation"), video)
             try:
@@ -141,6 +154,8 @@ def _draft(texts: list, target, genre, note, check, progress, video: str | None 
                     res.append(b)
                     failed.append(lo + i)
         out.extend(res)
+        if len(failed) == so_loi_truoc:                          # lô có dòng không dịch được (giữ nguyên văn) thì không báo: đừng đọc giọng chữ gốc
+            _bao_on_dinh(on_stable, lo, res)
         if ghi is not None and sach:
             try:
                 ghi(list(out))
@@ -208,7 +223,7 @@ def _accept(draft: str, new) -> str:
     return new
 
 
-def _polish(srcs: list, drafts: list, target, genre, note, check, progress, video: str | None = None, luu: dict | None = None, ghi=None) -> tuple:
+def _polish(srcs: list, drafts: list, target, genre, note, check, progress, video: str | None = None, luu: dict | None = None, ghi=None, on_stable=None) -> tuple:
     """Gom thuật ngữ rồi rà lại từng đoạn. Trả (bản dịch, thống kê). Lỗi thì giữ bản nháp của phần đó.
     `luu` = trạng thái đã làm ở lần chạy trước {"glossary": bảng thuật ngữ, "glossary_done": bool, "chunks": {"<dòng đầu đoạn>": các dòng đã rà}}: phần đã
     xong thì dùng lại, không hỏi ChatGPT lần nữa. `ghi(trạng thái)` gọi mỗi khi xong bảng thuật ngữ hoặc một đoạn (làm đến đâu lưu đến đó)."""
@@ -280,6 +295,7 @@ def _polish(srcs: list, drafts: list, target, genre, note, check, progress, vide
                 if new != drafts[lo + i]:
                     stats["changed"] += 1
                 out[lo + i] = new
+            _bao_on_dinh(on_stable, lo, out[lo:lo + len(da_ra)])                       # đoạn đã rà xong: các dòng này là bản cuối
             tick(f"đang rà lại cho nhất quán {min(lo + POLISH_CHUNK, n)}/{n} dòng (dùng lại đoạn đã rà ở lần chạy trước)")
             continue
         if het_ngan_sach():
@@ -298,6 +314,7 @@ def _polish(srcs: list, drafts: list, target, genre, note, check, progress, vide
             if strikes >= STRIKES_MAX:
                 stats["stopped"] = True
                 return out, stats
+            _bao_on_dinh(on_stable, lo, out[lo:lo + POLISH_CHUNK])                  # rà lại lỗi: đoạn này giữ bản nháp, tức bản nháp là bản cuối
             tick(f"đang rà lại cho nhất quán {min(lo + POLISH_CHUNK, n)}/{n} dòng")
             continue
         for i, o in enumerate(res):
@@ -307,6 +324,7 @@ def _polish(srcs: list, drafts: list, target, genre, note, check, progress, vide
             out[lo + i] = new
         trang_thai["chunks"][str(lo)] = out[lo:lo + len(res)]
         luu_lai()                                                                   # xong một đoạn rà lại là lưu ngay
+        _bao_on_dinh(on_stable, lo, out[lo:lo + len(res)])                          # và các dòng của đoạn này đã là bản cuối
         tick(f"đang rà lại cho nhất quán {min(lo + POLISH_CHUNK, n)}/{n} dòng")
     return out, stats
 
@@ -314,7 +332,7 @@ def _polish(srcs: list, drafts: list, target, genre, note, check, progress, vide
 # ---------------------------------------------------------------- vào chung
 
 def translate_series(texts: list, target: str, genre=None, note=None, check=_nothing, progress=lambda text, fraction: None, video: str | None = None,
-                     nho: dict | None = None) -> dict:
+                     nho: dict | None = None, on_stable=None) -> dict:
     """Dịch cả lời thoại dài, giữ nhất quán. `check()` ném lỗi khi người dùng huỷ; `progress(chữ, 0..1)` báo tiến độ.
     Trả {"texts", "failed" (chỉ số dòng giữ nguyên văn vì không trình dịch nào dịch được), "degraded" (số dòng do trình dịch
     khác ChatGPT làm), "error" (lỗi ChatGPT gần nhất hoặc None), "polish" (thống kê bước rà lại hoặc None nếu không chạy)}.
@@ -328,9 +346,14 @@ def translate_series(texts: list, target: str, genre=None, note=None, check=_not
         except Exception:
             da_luu = None
     da_luu = da_luu or {}
+    # `on_stable(dòng đầu, các dòng)`: báo các dòng ĐÃ ỔN ĐỊNH (chắc chắn là bản cuối) ngay khi có, để đọc giọng sớm trong lúc phần còn lại còn đang dịch.
+    # Bước rà lại có thể sửa bản nháp nên khi nó SẼ chạy thì bản nháp chưa ổn định: chỉ báo từng đoạn sau khi rà xong. Không rà lại (tắt, danh sách ngắn, trang chat
+    # chưa sẵn sàng) thì bản nháp chính là bản cuối và được báo ngay sau mỗi lô.
+    se_ra_soat = bool(POLISH_ENABLED and chatgpt_web.van_ban_san_sang() and len(texts) > BATCH)
     out, failed, degraded, error, web_down = _draft(
         texts, target, genre, note, check, lambda text, f: progress(text, f * draft_share), video,
-        da_co=da_luu.get("drafts"), ghi=(lambda ds: nho["ghi"](ds, None)) if nho is not None else None)
+        da_co=da_luu.get("drafts"), ghi=(lambda ds: nho["ghi"](ds, None)) if nho is not None else None,
+        on_stable=None if se_ra_soat else on_stable)
     polish = None
     # ChatGPT đã bỏ giữa chừng thì không thử rà lại (mỗi lần lỗi có thể chờ nhiều phút); chạy lại sau khi trang chat ổn
     if POLISH_ENABLED and chatgpt_web.van_ban_san_sang() and not web_down and len(texts) > BATCH:
@@ -338,5 +361,5 @@ def translate_series(texts: list, target: str, genre=None, note=None, check=_not
         sach = nho is not None and not failed and not degraded
         draft_luu = list(out)
         out, polish = _polish(texts, out, target, genre, note, check, lambda text, f: progress(text, draft_share + f * (1 - draft_share)), video,
-                              luu=da_luu.get("polish") if sach else None, ghi=(lambda st: nho["ghi"](draft_luu, st)) if sach else None)
+                              luu=da_luu.get("polish") if sach else None, ghi=(lambda st: nho["ghi"](draft_luu, st)) if sach else None, on_stable=on_stable)
     return {"texts": out, "failed": failed, "degraded": degraded, "error": error, "polish": polish}

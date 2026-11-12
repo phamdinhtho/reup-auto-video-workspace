@@ -82,6 +82,9 @@ const kqLyDoCu = (b) => (b.stale_why === "buoc_truoc" && b.stale_by
 // Thời gian LÀM VIỆC thật của bước: `work` (không tính lúc bước nằm chờ trong khi bước khác chạy, ví dụ dò chữ chạy sớm rồi đợi dựng xong mới đến ffmpeg).
 // `seconds` là khoảng từ lúc bước con đầu bắt đầu tới lúc bước con cuối xong nên có thể gồm cả lúc chờ; bản ghi cũ chưa có `work` thì server đã tự suy.
 const kqGiayLam = (b) => (typeof b.work === "number" ? b.work : b.seconds);
+// Phần của bước thật sự nằm trên ĐƯỜNG GĂNG (làm rút ngắn thời gian thật khi tối ưu nó): thời gian làm việc trừ phần chạy chồng với bước khác (phần đó được che bởi
+// bước kia). Dùng để chọn nhãn "Chậm nhất"; bản ghi cũ chưa có `overlap` thì coi như không chồng.
+const kqTrenDuongGang = (b) => kqGiayLam(b) - (typeof b.overlap === "number" ? b.overlap : 0);
 
 // Một bước trong khung Tiến trình, cùng kiểu thẻ với Tiến trình của Chạy thủ công (`.wf-steps li`: chấm trạng thái, tên, dòng phụ, thanh, thời gian).
 // `ctx` = { tong: tổng giây LÀM VIỆC của các bước xong/lỗi, cham: mã bước làm việc lâu nhất }.
@@ -90,7 +93,12 @@ function kqBuoc(d, b, idx, ctx) {
   li.dataset.state = KQ_BUOC_STATE[b.state] || "pending";
   const main = kqEl("div");
   const ten = kqEl("b", null, `${idx}. ${b.label}`);
-  if (ctx.cham === b.key) { li.classList.add("kq-slow"); ten.append(kqEl("span", "kq-tag-slow", "Chậm nhất")); }
+  if (ctx.cham === b.key) {
+    li.classList.add("kq-slow");
+    const nhan = kqEl("span", "kq-tag-slow", "Chậm nhất");
+    nhan.title = "Bước chiếm nhiều thời gian nhất trên đường chạy thật (đã trừ phần chạy chồng với bước khác): tối ưu bước này rút ngắn được thời gian nhiều nhất.";
+    ten.append(nhan);
+  }
   // Đang chạy: dòng phụ là chữ tiến độ thật của tác vụ ("Tiếng Việt: đang dịch nháp 120/334 dòng; ...")
   const phu = b.state === "stale" ? kqLyDoCu(b) : b.state === "running" && b.tien_do ? b.tien_do
     : [KQ_BUOC_BADGE[b.state] ? KQ_BUOC_BADGE[b.state][1] : b.state, b.at ? kqGio(b.at) : "", b.manual ? "làm tay" : ""].filter(Boolean).join(" · ");
@@ -254,7 +262,7 @@ function kqRenderDetail() {
   // Khung Tiến trình: cùng kiểu với Tiến trình của Chạy thủ công, thêm thời gian từng bước (thanh = phần trăm trên tổng) và tổng thời gian
   // Phần trăm và nhãn "Chậm nhất" theo thời gian LÀM VIỆC của từng bước (`kqGiayLam`), không theo khoảng từ lúc bước bắt đầu tới lúc xong (có thể gồm lúc chờ)
   const coGio = dung.filter((b) => KQ_BUOC_TINH_GIO.has(b.state) && typeof kqGiayLam(b) === "number");
-  const ctx = { tong: coGio.reduce((a, b) => a + kqGiayLam(b), 0), cham: coGio.length > 1 ? coGio.reduce((m, b) => (kqGiayLam(b) > kqGiayLam(m) ? b : m)).key : null };
+  const ctx = { tong: coGio.reduce((a, b) => a + kqGiayLam(b), 0), cham: coGio.length > 1 ? coGio.reduce((m, b) => (kqTrenDuongGang(b) > kqTrenDuongGang(m) ? b : m)).key : null };
   const tongGio = kqEl("span", "kq-prog-sum", typeof d.tong_giay === "number" ? `Tổng thời gian: ${kqGiay(d.tong_giay)}` : "Chưa có số liệu thời gian");
   // Các bước cộng lại nhiều hơn thời gian thật khi có bước chạy chồng nhau (dò chữ chạy cùng lúc với đọc giọng): nói rõ để khỏi tưởng sai số
   if (typeof d.tong_giay === "number" && ctx.tong - d.tong_giay >= 60) tongGio.append(kqEl("small", null, ` · các bước cộng lại ${kqGiay(ctx.tong)} vì có bước chạy chồng nhau`));

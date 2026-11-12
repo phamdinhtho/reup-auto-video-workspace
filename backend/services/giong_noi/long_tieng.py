@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed, wait as cho_xon
 import hashlib
 import json
 import os
+import queue
 from pathlib import Path
 import re
 import shutil
@@ -319,6 +320,73 @@ async def _tts_co_nho(lib_item: str | None, items: list, giong_tung_dong: list, 
     if moi:
         await asyncio.to_thread(_luu_cac_dong, lib_item, moi)
     return out
+
+
+DOC_SOM = os.environ.get("DUB_DOC_SOM", "1") != "0"                       # tắt (=0) để chỉ đọc giọng sau khi dịch xong như trước
+
+
+class _DocSom:
+    """Đọc giọng SỚM những dòng dịch đã ỔN ĐỊNH (chắc chắn là bản cuối, xem `dich_dai.translate_series(on_stable=)`) trong lúc phần còn lại còn đang dịch hay rà
+    lại: lúc đó CPU rảnh vì chủ yếu chờ trang chat, trong khi đọc giọng là việc nặng nhất của cả quy trình. Kết quả vào bộ nhớ đệm từng dòng (`_khoa_dong`: giọng +
+    tốc độ + chữ), nên lượt đọc chính sau khi dịch xong chỉ phải đọc phần còn thiếu, dòng nào đã đọc thì lấy lại ngay. Không bao giờ làm hỏng tác vụ: lỗi hay huỷ
+    chỉ làm bộ đọc dừng, lượt chính đọc nốt như cũ. Chỉ có tác dụng khi có mục Kho (bộ nhớ đệm nằm cạnh video)."""
+    LUOT = 24                                    # số dòng mỗi lượt đọc (đủ ngắn để dừng nhanh khi dịch xong)
+
+    def __init__(self, lib_item: str, job: dict, giong_dong: list, rate: int, thu_muc: Path):
+        self.lib_item, self.job, self.giong, self.rate, self.thu_muc = lib_item, job, giong_dong, rate, thu_muc
+        self._hang: "queue.Queue" = queue.Queue()
+        self._dung = threading.Event()
+        self._khoa = threading.Lock()
+        self._da_dua: set = set()                # chỉ số dòng đã đưa vào hàng đợi: nhiều nguồn báo trùng thì chỉ đọc một lần
+        self.so_dong_doc = 0
+        self._luong = threading.Thread(target=self._chay, name="clipnest-doc-som", daemon=True)
+        self._luong.start()
+
+    def them(self, lo: int, dong: list) -> None:
+        """Nhận các dòng ổn định bắt đầu từ chỉ số `lo` (gọi được từ nhiều luồng)."""
+        if self._dung.is_set():
+            return
+        moi = []
+        with self._khoa:
+            for i, t in enumerate(dong):
+                k = lo + i
+                if 0 <= k < len(self.giong) and k not in self._da_dua and isinstance(t, str) and _speakable(t):
+                    self._da_dua.add(k)
+                    moi.append((k, t))
+        if moi:
+            self._hang.put(moi)
+
+    def _het_gio(self) -> bool:
+        # tác vụ không còn chạy (lỗi, huỷ, tạm dừng) cũng là lý do dừng: bộ đọc là luồng nền, không có chỗ nào khác báo cho nó
+        return self._dung.is_set() or bool(self.job.get("cancel")) or self.job.get("status") != "running"
+
+    def _chay(self) -> None:
+        while True:
+            try:
+                moi = self._hang.get(timeout=0.4)
+            except queue.Empty:
+                if self._het_gio():
+                    return
+                continue
+            for lo in range(0, len(moi), self.LUOT):
+                if self._het_gio():
+                    return                       # phần còn lại để lượt đọc chính làm
+                phan = moi[lo:lo + self.LUOT]
+                try:
+                    items = [(t, self.thu_muc / f"{k:04d}.mp3") for k, t in phan]
+                    self.thu_muc.mkdir(exist_ok=True)
+                    asyncio.run(_tts_co_nho(self.lib_item, items, [self.giong[k] for k, _ in phan], self.job, lambda f: None, self.rate))
+                    self.so_dong_doc += len(phan)
+                except BaseException:            # kể cả lỗi giọng đọc hay huỷ giữa chừng: dừng bộ đọc, KHÔNG làm hỏng bản dịch
+                    return
+
+    def ket_thuc(self, cho: float = 240.0) -> int:
+        """Dừng bộ đọc (đợi lượt đang đọc dở xong, tối đa `cho` giây) rồi dọn thư mục tạm. Trả số dòng đã đọc sớm. Phải gọi TRƯỚC lượt đọc chính để hai bên không
+        cùng đọc một dòng."""
+        self._dung.set()
+        self._luong.join(timeout=cho)
+        shutil.rmtree(self.thu_muc, ignore_errors=True)
+        return self.so_dong_doc
 
 
 def _speakable(text: str) -> bool:
@@ -777,9 +845,12 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
             tr_key = _translation_key([c[2] for c in cues], gcode, req.genre, req.style_note)
             texts = kho.get_translation(lib_item, lang, tr_key, len(cues)) if lib_item else None
             tr_trusted = texts is not None
+            som = None                                   # bộ đọc giọng sớm (xem `_DocSom`): chỉ khi còn phải dịch và có mục Kho để lưu từng dòng đã đọc
             if texts is None:
                 eng = current_engine()
                 step(lang, f"{label}: đang dịch bằng {engine_name(eng)}", 0.0)
+                if DOC_SOM and lib_item:
+                    som = _DocSom(lib_item, job, giong_dong, req.rate, job_dir / f"tts_som_{lang}")
                 if eng == "chatgpt" and len(cues) > TRANSLATE_MAX_ITEMS:
                     # lời thoại dài: dịch nháp có ngữ cảnh rồi rà lại toàn bộ cho nhất quán (services/ai/dich_dai.py)
                     # LÀM ĐẾN ĐÂU LƯU ĐẾN ĐÓ: bản dịch nháp (từng lô) và bước rà lại (bảng thuật ngữ, từng đoạn) lưu cạnh video ngay khi xong, nên server
@@ -787,7 +858,8 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                     nho = {"doc": lambda: kho.get_partial_translation(lib_item, lang, tr_key, len(cues)),
                            "ghi": lambda ds, pol: kho.save_partial_translation(lib_item, lang, tr_key, ds, pol)} if lib_item else None
                     res = translate_series([c[2] for c in cues], gcode, req.genre, req.style_note, lambda: _kiem_tra_huy(job),
-                                           lambda text, f: step(lang, f"{label}: {text}", 0.14 * f), nho=nho, **video_kw)
+                                           lambda text, f: step(lang, f"{label}: {text}", 0.14 * f), nho=nho,
+                                           **({"on_stable": som.them} if som else {}), **video_kw)
                     texts, pol = res["texts"], res["polish"]
                     tr_trusted = not res["failed"]
                     if lib_item and tr_trusted:
@@ -819,6 +891,8 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                         _kiem_tra_huy(job)
                         cu = da_dich.get(str(i))
                         if isinstance(cu, list) and len(cu) == len(batch) and all(isinstance(t, str) for t in cu):
+                            if som:
+                                som.them(i * 30, cu)    # lô đã dịch sạch ở lần chạy trước cũng đọc sớm được
                             return cu                   # lô này đã dịch xong ở lần chạy trước
                         rep: dict = {}
                         tr = translate_texts(batch, gcode, req.genre, req.style_note, rep, **video_kw)
@@ -836,6 +910,8 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                             with khoa_ghi:
                                 da_dich[str(i)] = out
                                 kho.save_checkpoint(lib_item, ten_ck, tr_key, dict(da_dich))
+                        if som and not loi_lo and not rep.get("fallback"):
+                            som.them(i * 30, out)       # chỉ lô dịch SẠCH bằng trình dịch chính mới đọc sớm (lô rơi về nguyên văn/Google để lượt đọc chính lo)
                         return out
 
                     with ThreadPoolExecutor(3) as ex:
@@ -859,6 +935,11 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
             else:
                 with lock:
                     translators[lang] = {"code": lang, "name": label, "by": engine_name("cache"), "fallback": False}
+            if som is not None:
+                # Dịch xong: dừng bộ đọc sớm TRƯỚC lượt đọc chính (hai bên không được cùng đọc một dòng); dòng đã đọc sớm nằm trong bộ nhớ đệm nên lượt chính lấy lại ngay
+                so_som = som.ket_thuc()
+                if so_som:
+                    step(lang, f"{label}: đã đọc sớm {so_som} dòng trong lúc dịch", 0.14)
             ph["p"] = "voice"
             voice_name = _voice_label(voice) + (" và giọng theo từng người nói" if len(set(giong_dong)) > 1 else "")
             need_m4a = bool(req.mux_video or req.render)            # mp4 chứa luồng AAC nên cần thêm bản m4a để ghép
