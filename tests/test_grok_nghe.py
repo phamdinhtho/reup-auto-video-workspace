@@ -142,6 +142,7 @@ class RunTest(Base):
             self.hoi.append(path)
             return tra_loi(len(self.hoi) - 1)
         with mock.patch.object(phu_de_grok, "_nguon_am_thanh", return_value="x.mp4"), \
+                mock.patch.object(phu_de_grok.moc_giong_noi, "doc_pcm", return_value=None), \
                 mock.patch.object(phu_de_grok, "_tach_am_thanh", side_effect=lambda nguon, bd, dai, out: f"doan@{bd}"), \
                 mock.patch.object(grok_web, "nghe_am_thanh", nghe):
             return phu_de_grok.run({}, lib.get_item("a1"), lang)
@@ -158,6 +159,24 @@ class RunTest(Base):
         self.assertEqual(lib.get_cues("a1")[1], out["cues"])
         self.assertEqual(lib.get_nhan_cues("a1", out["cues"]), out["nhan"])
         self.assertEqual(lib.get_checkpoint("a1", phu_de_grok.TEN_DIEM_DUNG, phu_de_grok._khoa_diem_dung(lib.get_item("a1"), "zh", 3)), {}, "xong thì dọn điểm dừng")
+
+    def test_moc_gio_duoc_ghim_vao_diem_tieng_noi_bat_dau_roi_moi_cong_moc_doan(self):
+        from tests.test_moc_giong_noi import dung_am
+        pcm = dung_am(12, [(2.0, 5.0), (9.0, 11.0)])
+        # Chỉ đoạn đầu có sóng âm tổng hợp; hai đoạn sau không đọc được nên giữ mốc Grok.
+        def nghe(path, prompt, kiem_tra_huy=None, theo_doi=None):
+            self.hoi.append(path)
+            return ["2.150 | vui | một\n9.080 | buon | hai\nDONE", "1 | gian | ba\nDONE", "4 | buon | bốn\nDONE"][len(self.hoi) - 1]
+        doc = iter([pcm, None, None])
+        with mock.patch.object(phu_de_grok, "_nguon_am_thanh", return_value="x.mp4"), \
+                mock.patch.object(phu_de_grok.moc_giong_noi, "doc_pcm", side_effect=lambda *_a, **_k: next(doc)), \
+                mock.patch.object(phu_de_grok, "_tach_am_thanh", side_effect=lambda nguon, bd, dai, out: f"doan@{bd}"), \
+                mock.patch.object(grok_web, "nghe_am_thanh", nghe):
+            out = phu_de_grok.run({}, lib.get_item("a1"), "zh")
+        gio = [c[0] for c in out["cues"]]
+        self.assertAlmostEqual(gio[0], 2.0, delta=0.03)
+        self.assertAlmostEqual(gio[1], 9.0, delta=0.03)
+        self.assertEqual(gio[2:], [501.0, 1004.0], "đoạn không đọc được sóng âm giữ nguyên mốc Grok cộng mốc đoạn")
 
     def test_cat_ngang_giua_chung_chay_lai_chi_nghe_tiep_cac_doan_con_thieu(self):
         def hong_o_doan_hai(k):
@@ -217,18 +236,32 @@ class KiemTraNgheTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         with mock.patch.object(phu_de_grok, "THU_MUC_BIEN_TAP", Path(tmp.name)), \
                 mock.patch.object(phu_de_grok, "_tao_doan_thu", return_value=("x.mp3", self.THAT)), \
+                mock.patch.object(phu_de_grok.moc_giong_noi, "doc_pcm", return_value=self.pcm), \
                 mock.patch.object(grok_web, "nghe_am_thanh", return_value=tra_loi) as nghe:
             return phu_de_grok.kiem_tra(), nghe
+
+    pcm = None                                                      # không đọc được sóng âm: giữ mốc Grok nguyên
 
     def test_do_lech_gio_va_nhan_tung_cau(self):
         kq, nghe = self.chay("0.4 | vui | A\n6.2 | binh_thuong | B\n12.5 | buon | C\nDONE")
         self.assertTrue(kq["ok"])
         self.assertEqual(kq["so_dong"], 3)
         self.assertEqual([c["lech"] for c in kq["cau"]], [0.4, 0.2, 0.5])
-        self.assertEqual(kq["lech_trung_binh"], 0.37)
+        self.assertEqual(kq["lech_trung_binh"], 0.367)
+        self.assertEqual(kq["lech_tho_trung_binh"], 0.367)
+        self.assertEqual(kq["so_ghim"], 0)
         self.assertEqual([c["grok_nhan"] for c in kq["cau"]], ["vui", "binh_thuong", "buon"])
         self.assertEqual([c["nhan_mong_doi"] for c in kq["cau"]], ["vui", "gian", "buon"])
         self.assertIn("Vietnamese", nghe.call_args.args[1])
+
+    def test_co_song_am_thi_ghim_moc_va_bao_ca_lech_tho_lan_lech_sau_khi_ghim(self):
+        from tests.test_moc_giong_noi import dung_am
+        self.pcm = dung_am(16, [(0.0, 4.0), (6.0, 10.0), (12.0, 15.0)])
+        kq, _ = self.chay("0.18 | vui | A\n6.24 | gian | B\n11.9 | buon | C\nDONE")
+        self.assertEqual(kq["so_ghim"], 3)
+        self.assertLess(kq["lech_tho_trung_binh"], 0.2)
+        self.assertLess(kq["lech_trung_binh"], 0.03, "sau khi ghim vào sóng âm phải lệch dưới 30 ms")
+        self.assertTrue(all(c["lech"] < c["lech_tho"] for c in kq["cau"]))
 
     def test_thieu_cau_thi_khong_ok_nhung_van_tra_phan_nghe_duoc(self):
         kq, _ = self.chay("1 | vui | A\nDONE")

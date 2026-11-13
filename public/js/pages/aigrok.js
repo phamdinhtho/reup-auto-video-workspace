@@ -106,8 +106,9 @@ $("agk-nghe").addEventListener("click", async () => {
   note.textContent = "Đang tạo đoạn tiếng nói thử rồi gửi cho Grok nghe (một lượt chat trên grok.com), có thể mất tới vài phút...";
   try {
     const d = await aiRequest("POST", "/api/grok/nghe-thu");
-    const dong = d.cau.map((c, i) => `${i + 1}) thật ${c.that}s/${c.nhan_mong_doi}, Grok ${c.grok_giay == null ? "không trả" : `${c.grok_giay}s/${c.grok_nhan}`}`).join("; ");
-    note.textContent = `${d.ok ? "✓" : "⚠"} Grok nghe xong sau ${d.giay} giây, trả ${d.so_dong}/${d.cau.length} câu${d.lech_trung_binh == null ? "" : `, lệch giờ trung bình ${d.lech_trung_binh} giây`}. ${dong}.`;
+    const dong = d.cau.map((c, i) => `${i + 1}) thật ${c.that}s/${c.nhan_mong_doi}, Grok ${c.grok_giay == null ? "không trả" : `${c.grok_giay}s/${c.grok_nhan}`}${c.giay_cuoi == null || c.giay_cuoi === c.grok_giay ? "" : `, sau khi ghim theo sóng âm ${c.giay_cuoi}s`}`).join("; ");
+    const lech = d.lech_trung_binh == null ? "" : d.lech_tho_trung_binh != null && d.so_ghim ? `, lệch giờ trung bình ${d.lech_tho_trung_binh} giây (Grok báo) → ${d.lech_trung_binh} giây (sau khi ghim ${d.so_ghim} mốc theo sóng âm)` : `, lệch giờ trung bình ${d.lech_trung_binh} giây`;
+    note.textContent = `${d.ok ? "✓" : "⚠"} Grok nghe xong sau ${d.giay} giây, trả ${d.so_dong}/${d.cau.length} câu${lech}. ${dong}.`;
   } catch (e) {
     note.textContent = "✗ " + e.message;
   } finally {

@@ -15,6 +15,7 @@ import subprocess
 from backend.services.ai import grok_web, meta_web
 from backend.services.giong_noi import cam_xuc
 from backend.services.kho_video import kho as lib
+from backend.services.phu_de import moc_giong_noi
 from backend.services.he_thong.co_so_tac_vu import THU_MUC_BIEN_TAP, FFMPEG, _kiem_tra_huy, _do_file
 from backend.services.he_thong.luu_tru import tao_ma_moi
 
@@ -28,7 +29,7 @@ def _so_nguyen_env(ten: str, mac_dinh: int, lo: int, hi: int) -> int:
 
 DOAN_GIAY = _so_nguyen_env("GROK_NGHE_DOAN", 600, 60, 3600)   # độ dài mỗi đoạn gửi một lần (giây); chia đều nên đoạn cuối không bị ngắn cụt
 TOI_DA_GIAY = 3 * 3600                                       # cùng mức với DUB_MAX_CUES (≈ 3 giờ): dài hơn thì khuyên chia video
-PHIEN_BAN_LOI_NHAC = "1"                                     # đổi lời nhờ thì tăng số này để đoạn đã nghe theo lời nhờ cũ không bị dùng lại
+PHIEN_BAN_LOI_NHAC = "2"                                    # đổi lời nhờ thì tăng số này để đoạn đã nghe theo lời nhờ cũ không bị dùng lại
 TEN_DIEM_DUNG = "grok_nghe"                                  # tên điểm dừng ở Kho (`kho.get/save_checkpoint`)
 LE_MOC_GIO = 5.0                                             # mốc giờ Grok báo vượt quá độ dài đoạn chừng này giây thì bỏ dòng đó (nhầm đơn vị)
 TRUNG_GIAY = 3.0                                             # hai dòng cùng chữ cách nhau dưới chừng này giây (chỗ nối hai đoạn) thì chỉ giữ một
@@ -41,9 +42,18 @@ def prompt_for(lang: str | None) -> str:
     where = {"zh": "simplified Chinese", "en": "English", "ja": "Japanese", "ko": "Korean", "vi": "Vietnamese"}.get((lang or "").split("-")[0], "the original language")
     ma = "\n".join(f"- {k}: {v[1]}" for k, v in cam_xuc.NHAN.items())
     return (f"Listen to the attached audio and transcribe everything that is spoken, in {where}. Output ONLY lines in this exact format, one per spoken sentence, no other text and no "
-            "translation: start_seconds | emotion | original sentence\n"
-            "start_seconds is when the sentence starts, as a decimal number of seconds from the beginning of the audio. emotion is exactly one of the codes below, chosen by how the speaker "
-            "SOUNDS (tone, pitch, pace, volume) as well as by the words:\n"
+            "translation:\n"
+            "SSS.mmm | emotion | original sentence\n"
+            "TIMESTAMP RULES (the timing must be accurate to the millisecond):\n"
+            "- SSS.mmm is the number of seconds since the very first sample of the audio file (0.000 = the start of the file, NOT the first word), written with EXACTLY 3 digits after the "
+            "dot, e.g. 0.000, 4.380, 12.057, 75.920. Never use minutes (write 75.920, not 1:15.9). Never use a comma.\n"
+            "- NEVER round to a whole or half second. 7, 7.0, 7.5 and 13.000 are WRONG unless the sentence really starts on that exact millisecond. Real speech almost never starts on a "
+            "round second, so most of your timestamps must have non-zero millisecond digits.\n"
+            "- The time is the instant the first sound of the sentence's first word begins (the onset of the voice), NOT the end of the previous sentence and NOT the middle of the "
+            "pause before it. If there is a silence between two sentences, the later timestamp must be after that whole silence.\n"
+            "- Start a new line at every pause, change of speaker or change of sentence; do not merge several sentences into one line, and timestamps must strictly increase.\n"
+            "- Estimate each time as precisely as you can (to about 10 ms) by listening closely to where the sound begins; do not copy the same rounded pattern for every line.\n"
+            "emotion is exactly one of the codes below, chosen by how the speaker SOUNDS (tone, pitch, pace, volume) as well as by the words:\n"
             f"{ma}\n"
             "Ignore music and sound effects. After the last line, output a line containing only DONE.")
 
@@ -152,7 +162,7 @@ def _tao_doan_thu(thu_muc) -> tuple:
     danh_sach, moc, ds = [], 0.0, []
     for k, (chu, _tham_so, nhan) in enumerate(CAU_THU):
         tep = thu_muc / f"cau-{k}.mp3"
-        ds.append((round(moc, 2), chu, nhan))
+        ds.append((round(moc + _lang_dau(tep), 3), chu, nhan))        # mốc thật = đầu câu + khoảng lặng đầu của chính câu (edge-tts chừa ~0,08 giây trước tiếng đầu tiên)
         moc += float(_do_file(str(tep)).get("duration") or 0) + KHOANG_LANG_THU
         danh_sach += [tep, lang]
     (thu_muc / "ds.txt").write_text("".join(f"file '{p.as_posix()}'\n" for p in danh_sach), encoding="utf-8")
@@ -160,6 +170,17 @@ def _tao_doan_thu(thu_muc) -> tuple:
     _chay_ffmpeg([FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-f", "concat", "-safe", "0", "-i", str(thu_muc / "ds.txt"),
                   "-ac", "1", "-ar", "16000", "-c:a", "libmp3lame", "-b:a", "32k", str(out)], out)
     return str(out), ds
+
+
+def _lang_dau(tep) -> float:
+    """Khoảng lặng ở đầu file (giây), đo bằng `silencedetect` của ffmpeg, độc lập với bộ ghim mốc (`moc_giong_noi`) để bài thử không tự chấm bài của mình. Không đo được thì 0."""
+    try:
+        r = subprocess.run([FFMPEG, "-hide_banner", "-nostdin", "-i", str(tep), "-af", "silencedetect=noise=-38dB:d=0.02", "-f", "null", "-"],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
+    except (subprocess.TimeoutExpired, OSError):
+        return 0.0
+    m = re.search(r"silence_start:\s*(-?[\d.]+)\s*\n?.*?silence_end:\s*([\d.]+)", r.stderr, re.S)
+    return float(m.group(2)) if m and float(m.group(1)) <= 0.05 else 0.0
 
 
 def _chay_ffmpeg(lenh: list, out) -> None:
@@ -179,16 +200,22 @@ def kiem_tra() -> dict:
         t0 = time.time()
         text = grok_web.nghe_am_thanh(tep, prompt_for("vi"))
         giay = round(time.time() - t0, 1)
+        pcm = moc_giong_noi.doc_pcm(tep)
     finally:
         shutil.rmtree(work, ignore_errors=True)
     nghe = parse(text)
+    ghim, so_ghim = moc_giong_noi.ghim_dong(nghe, pcm)                 # cùng bước chỉnh mốc theo sóng âm với `run`
     cau = []
     for k, (moc, chu, nhan) in enumerate(that):
         g = nghe[k] if k < len(nghe) else None
+        gh = ghim[k] if k < len(ghim) else None
         cau.append({"that": moc, "chu_that": chu, "nhan_mong_doi": nhan, "grok_giay": g[0] if g else None, "grok_nhan": g[1] if g else None, "grok_chu": g[2] if g else None,
-                    "lech": round(abs(g[0] - moc), 2) if g else None})
+                    "lech_tho": round(abs(g[0] - moc), 3) if g else None, "giay_cuoi": gh[0] if gh else None,
+                    "lech": round(abs(gh[0] - moc), 3) if gh else None})
     lech = [c["lech"] for c in cau if c["lech"] is not None]
-    return {"ok": len(nghe) == len(that), "giay": giay, "cau": cau, "so_dong": len(nghe), "lech_trung_binh": round(sum(lech) / len(lech), 2) if lech else None,
+    lech_tho = [c["lech_tho"] for c in cau if c["lech_tho"] is not None]
+    return {"ok": len(nghe) == len(that), "giay": giay, "cau": cau, "so_dong": len(nghe), "so_ghim": so_ghim,
+            "lech_trung_binh": round(sum(lech) / len(lech), 3) if lech else None, "lech_tho_trung_binh": round(sum(lech_tho) / len(lech_tho), 3) if lech_tho else None,
             "tra_loi_tho": text[-1500:]}
 
 
@@ -227,7 +254,9 @@ def run(job: dict, item: dict, lang: str | None) -> dict:
             dong = [(g, n, c) for g, n, c in parse(text) if 0 <= g <= dai + LE_MOC_GIO]
             if not dong and parse(text):
                 raise RuntimeError("Grok báo mốc giờ vượt quá độ dài đoạn âm thanh (có thể nhầm đơn vị), thử lại hoặc dùng nguồn khác.")
-            xong[str(k)] = [[round(bd + g, 2), n, c] for g, n, c in dong]   # đoạn im lặng (có DONE, không dòng nào) cũng là kết quả hợp lệ: lưu rỗng
+            job["stage"] = f"{goc}: đang chỉnh mốc giờ theo sóng âm..."
+            dong, _so_ghim = moc_giong_noi.ghim_dong(dong, moc_giong_noi.doc_pcm(nguon, bd, dai))   # mốc Grok chỉ là ước lượng thô: kéo về điểm tiếng nói bắt đầu thật (chính xác tới ~10 ms)
+            xong[str(k)] = [[round(bd + g, 3), n, c] for g, n, c in dong]   # đoạn im lặng (có DONE, không dòng nào) cũng là kết quả hợp lệ: lưu rỗng
             lib.save_checkpoint(ma, TEN_DIEM_DUNG, khoa, xong)
         dong = _gop([xong[str(k)] for k in range(len(doan))])
     finally:
