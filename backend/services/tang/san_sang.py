@@ -140,6 +140,83 @@ def _ap_truc_tiep(buoc: list, live: dict, bay_gio: float) -> list:
     return out
 
 
+# Gộp các công đoạn thành ít bước hơn CHO HIỂN THỊ ở trang Kết quả video (13/11/2026, người dùng: video lồng tiếng hiện 6 step, nhiều step không cần tách riêng).
+# CHỈ là lớp trình bày: mã công đoạn, chữ ký, STALE và cổng vào hàng chờ Studio vẫn tính trên từng công đoạn (`buoc`), nên gộp không làm video cũ phải làm lại.
+NHOM_HIEN_THI = (
+    ("lay_loi", ("download", "transcript", "gender")),
+    ("dich_long_tieng", ("meta", "translate", "voice")),
+    ("dung", ("render", "edit", "qc")),
+    ("thanh_pham", ("product", "newcover", "cover")),
+)
+NHAN_NHOM = {      # tập công đoạn đang áp dụng của nhóm -> nhãn; nhóm chỉ có một công đoạn thì giữ nhãn gốc, tập lạ thì ghép tên ngắn
+    frozenset({"download", "transcript"}): "Tải về và lấy lời gốc",
+    frozenset({"download", "transcript", "gender"}): "Tải về, lấy lời gốc và nhận dạng giọng",
+    frozenset({"translate", "voice"}): "Dịch và lồng tiếng",
+    frozenset({"meta", "translate", "voice"}): "Dịch, viết tên mô tả và lồng tiếng",
+    frozenset({"render", "qc"}): "Dựng video và kiểm tra",
+    frozenset({"render", "edit", "qc"}): "Dựng, chỉnh sửa và kiểm tra",
+    frozenset({"edit", "qc"}): "Chỉnh sửa và kiểm tra",
+    frozenset({"product", "newcover"}): "Lưu thành phẩm và ảnh bìa",
+    frozenset({"product", "cover"}): "Lưu thành phẩm và ảnh bìa",
+    frozenset({"product", "newcover", "cover"}): "Lưu thành phẩm và ảnh bìa",
+    frozenset({"newcover", "cover"}): "Ảnh bìa",
+}
+_UU_TIEN_TRANG_THAI = (chuan.RUNNING, chuan.FAILED, chuan.STALE, chuan.PENDING, chuan.DONE)    # trạng thái của nhóm = cái đứng đầu danh sách mà một thành viên có
+
+
+def _ten_ngan(label: str) -> str:
+    return label.split(" (")[0]
+
+
+def gop_hien_thi(ap_dung: list) -> list:
+    """Gộp các công đoạn đang áp dụng (đã bỏ OFF và `BO_QUA`) thành các nhóm theo `NHOM_HIEN_THI`. Mỗi nhóm là dict như một công đoạn (key = công đoạn đầu, label, state = trạng thái
+    "xấu nhất" của thành viên, seconds/work/overlap cộng lại, steps nối lại, tiến độ trực tiếp của thành viên đang chạy) kèm `thanh_vien` (các công đoạn gốc nguyên vẹn, để làm
+    lại / xem kết quả từng cái). Công đoạn không thuộc nhóm nào đứng riêng. Giữ thứ tự chạy."""
+    nhom_cua = {k: n for n, ks in NHOM_HIEN_THI for k in ks}
+    ra: list = []
+    cho: dict = {}
+    for b in ap_dung:
+        n = nhom_cua.get(b["key"])
+        if n is None:
+            ra.append({**b, "thanh_vien": [b]})
+        elif n in cho:
+            cho[n]["thanh_vien"].append(b)
+        else:
+            cho[n] = {"thanh_vien": [b]}
+            ra.append(cho[n])
+    out = []
+    for g in ra:
+        tv = g["thanh_vien"]
+        if "key" in g:
+            out.append(g)
+            continue
+        dau = tv[0]
+        so = lambda khoa: [x[khoa] for x in tv if isinstance(x.get(khoa), (int, float)) and not isinstance(x.get(khoa), bool)]   # noqa: E731
+        lam = [x["work"] if isinstance(x.get("work"), (int, float)) else x.get("seconds") for x in tv]
+        lam = [v for v in lam if isinstance(v, (int, float))]
+        trang_thai = next(s for s in _UU_TIEN_TRANG_THAI if any(x["state"] == s for x in tv))
+        khoa_tv = frozenset(x["key"] for x in tv)
+        nhan = dau["label"] if len(tv) == 1 else NHAN_NHOM.get(khoa_tv) or " + ".join(_ten_ngan(x["label"]) for x in tv)
+        chay = next((x for x in tv if x["state"] == chuan.RUNNING), None)
+        cu = next((x for x in tv if x["state"] == chuan.STALE), None)
+        m = {**dau, "label": nhan, "state": trang_thai, "thanh_vien": tv,
+             "steps": [s for x in tv for s in (x.get("steps") or [])],
+             "error": next((x["error"] for x in tv if x.get("error")), None),
+             "at": max((x["at"] for x in tv if x.get("at")), default=None),
+             "manual": any(x.get("manual") for x in tv)}
+        m["seconds"] = round(sum(so("seconds")), 1) if so("seconds") else None
+        m["work"] = round(sum(lam), 1) if lam else None
+        m["overlap"] = round(sum(so("overlap")), 1) or None
+        if chay:
+            m["tien_do"], m["phan_tram"] = chay.get("tien_do"), chay.get("phan_tram")
+        else:
+            m.pop("tien_do", None)
+            m.pop("phan_tram", None)
+        m["stale_why"], m["stale_by"] = (cu.get("stale_why"), cu.get("stale_by")) if cu else (None, None)
+        out.append(m)
+    return out
+
+
 def danh_gia_nguon(nguon: dict, ten_quy_trinh: str | None = None) -> dict:
     """Các bước của video gốc và lý do chưa đủ: {buoc, quy_trinh, ly_do, tong, xong, loi, thieu, tong_giay}. `ly_do` rỗng = đủ mọi bước.
     `tong_giay` = tổng thời gian các bước đã chạy (None khi chưa có số liệu). Video đang chạy thì các bước phản ánh tiến độ trực tiếp (`_ap_truc_tiep`)."""
@@ -164,8 +241,12 @@ def danh_gia_nguon(nguon: dict, ten_quy_trinh: str | None = None) -> dict:
         for b in ap_dung:
             if b["state"] != chuan.DONE:
                 ly_do.append(f"Bước «{b['label']}»: {_chu_trang_thai(b)}" + (f" ({b['error']})" if b.get("error") else ""))
+    nhom = gop_hien_thi(ap_dung)
     return {"buoc": buoc, "quy_trinh": ten, "ly_do": ly_do, "tong": len(ap_dung), "xong": sum(1 for b in ap_dung if b["state"] == chuan.DONE),
             "tong_giay": _tong_giay(ap_dung),
+            "nhom": nhom, "nhom_tong": len(nhom), "nhom_xong": sum(1 for g in nhom if g["state"] == chuan.DONE),
+            "nhom_loi": sum(1 for g in nhom if g["state"] == chuan.FAILED) + (1 if flow == "error" else 0),
+            "nhom_thieu": sum(1 for g in nhom if g["state"] in (chuan.STALE, chuan.PENDING, chuan.RUNNING)),
             "loi": sum(1 for b in ap_dung if b["state"] == chuan.FAILED) + (1 if flow == "error" else 0),
             "thieu": sum(1 for b in ap_dung if b["state"] in (chuan.STALE, chuan.PENDING, chuan.RUNNING)), "biet_quy_trinh": opts is not None}
 
@@ -259,6 +340,7 @@ def tom_tat() -> list:
             nhom = "thieu"
         ra.append({"ma": n["id"], "tieu_de": n.get("title") or "", "nen_tang": n.get("platform") or "", "kenh": n.get("channel") or "",
                    "quy_trinh": dg["quy_trinh"], "flow": flow, "tong": dg["tong"], "xong": dg["xong"], "loi": dg["loi"], "thieu": dg["thieu"],
+                   "nhom_tong": dg["nhom_tong"], "nhom_xong": dg["nhom_xong"],
                    "so_thanh_pham": len(sp), "so_san_sang": len(con_cho), "thanh_pham": [{"id": t["id"], "san_sang": t["san_sang"], "da_hoan_thanh": t["da_hoan_thanh"]} for t in sp], "nhom": nhom, "luc": (n.get("flow") or {}).get("at") or n.get("added_at") or ""})
     ra.sort(key=lambda r: r["luc"], reverse=True)
     return ra[:GIOI_HAN_DANH_SACH]

@@ -55,11 +55,13 @@ function kqRenderList() {
   for (const r of ds) {
     const [st, chu] = KQ_NHOM_BADGE[r.nhom] || ["none", r.nhom];
     const bar = kqEl("span", "kq-mini", kqEl("i"));
-    bar.firstChild.style.width = r.tong ? `${Math.round((r.xong / r.tong) * 100)}%` : "0%";
+    const rTong = r.nhom_tong ?? r.tong;                              // đếm theo NHÓM step như khung Tiến trình (một số step được gộp khi hiển thị)
+    const rXong = r.nhom_xong ?? r.xong;
+    bar.firstChild.style.width = rTong ? `${Math.round((rXong / rTong) * 100)}%` : "0%";
     bar.dataset.state = r.nhom;
     const a = kqEl("button", "kq-row", kqEl("b", null, r.tieu_de || "(Không có tiêu đề)"),
       kqEl("small", null, [r.nen_tang, r.quy_trinh || "chưa rõ quy trình"].filter(Boolean).join(" · ")),
-      kqEl("span", "kq-row-f", bar, kqEl("span", "kq-num", `${r.xong}/${r.tong}`), stateBadge(st, chu)));
+      kqEl("span", "kq-row-f", bar, kqEl("span", "kq-num", `${rXong}/${rTong}`), stateBadge(st, chu)));
     a.type = "button";
     a.setAttribute("aria-current", String(r.ma === kq.chon));
     a.addEventListener("click", () => kqMo(r.ma));
@@ -131,18 +133,22 @@ function kqBuoc(d, b, idx, ctx) {
   }
   if (b.error) main.append(kqEl("div", "kq-err", b.error));
   const acts = kqEl("div", "kq-acts");
-  if (b.state === "done" || b.state === "failed") {
-    const xem = kqEl("button", "btn secondary small", "Xem kết quả");
+  // Step đã gộp: mỗi công đoạn thành viên có nút "Xem kết quả" riêng (kèm tên ngắn), "Làm lại" bắt đầu từ công đoạn đầu tiên có thể làm lại của nhóm
+  const tv = Array.isArray(b.thanh_vien) && b.thanh_vien.length ? b.thanh_vien : [b];
+  for (const m of tv) {
+    if (m.state !== "done" && m.state !== "failed") continue;
+    const xem = kqEl("button", "btn secondary small", tv.length > 1 ? `Xem: ${m.label.split(" (")[0]}` : "Xem kết quả");
     xem.type = "button";
-    xem.addEventListener("click", () => viewStage({ id: d.ma }, b));
+    xem.addEventListener("click", () => viewStage({ id: d.ma }, m));
     acts.append(xem);
   }
-  if (b.state !== "running" && b.key !== "download") {
-    const lai = kqEl("button", "btn secondary small", "Làm lại từ bước này");
+  const lamLai = tv.find((m) => m.key !== "download");
+  if (b.state !== "running" && lamLai) {
+    const lai = kqEl("button", "btn secondary small", tv.length > 1 ? `Làm lại từ «${lamLai.label.split(" (")[0]}»` : "Làm lại từ bước này");
     lai.type = "button";
     lai.disabled = d.flow === "running";
     lai.title = d.flow === "running" ? "Video đang trong quy trình" : "Xoá kết quả của bước này và các bước sau để quy trình chạy lại";
-    lai.addEventListener("click", () => kqLamLai(d, b));
+    lai.addEventListener("click", () => kqLamLai(d, lamLai));
     acts.append(lai);
   }
   if (acts.childNodes.length) main.append(acts);
@@ -248,7 +254,8 @@ function kqRenderDetail() {
   const d = kq.ct;
   box.textContent = "";
   if (!d) { box.append(kqEl("div", "kq-empty", "Chọn một video ở bên trái để xem các bước xử lý và kết quả của nó.")); return; }
-  const dung = d.buoc.filter((b) => b.state !== "off" && b.key !== "publish");
+  // Khung Tiến trình hiện các step đã GỘP (server: `nhom`, xem san_sang.gop_hien_thi); mỗi nhóm giữ `thanh_vien` là các công đoạn gốc. Server cũ không có `nhom` thì hiện từng công đoạn.
+  const dung = Array.isArray(d.nhom) ? d.nhom : d.buoc.filter((b) => b.state !== "off" && b.key !== "publish");
   const khong = d.buoc.filter((b) => b.state === "off" || b.key === "publish");
   const sanSang = d.thanh_pham.filter((t) => t.san_sang && !t.da_hoan_thanh).length;
   const xongHet = d.biet_quy_trinh && !d.ly_do.length;
@@ -257,7 +264,7 @@ function kqRenderDetail() {
     : xongHet ? ["paused", "Đã xong các bước nhưng chưa có thành phẩm trong Kho"] : ["error", "Chưa đủ điều kiện vào hàng chờ Studio"];
   box.append(kqEl("div", "kq-head", kqEl("h2", null, d.tieu_de || "(Không có tiêu đề)"),
     kqEl("small", null, [d.nen_tang, d.kenh, d.quy_trinh ? `Quy trình «${d.quy_trinh}»` : "Chưa rõ quy trình", d.thoi_luong ? `${Math.round(d.thoi_luong)} giây` : ""].filter(Boolean).join(" · "))));
-  const banner = kqEl("div", "kq-verdict", stateBadge(kt, kchu), kqEl("span", "kq-num", `${d.xong}/${d.tong} bước xong${d.loi ? ` · ${d.loi} lỗi` : ""}${d.thieu ? ` · ${d.thieu} chưa xong` : ""}`));
+  const banner = kqEl("div", "kq-verdict", stateBadge(kt, kchu), kqEl("span", "kq-num", `${d.nhom_xong ?? d.xong}/${d.nhom_tong ?? d.tong} bước xong${(d.nhom_loi ?? d.loi) ? ` · ${d.nhom_loi ?? d.loi} lỗi` : ""}${(d.nhom_thieu ?? d.thieu) ? ` · ${d.nhom_thieu ?? d.thieu} chưa xong` : ""}`));
   banner.dataset.state = kt;
   box.append(banner);
   if (!sanSang && d.ly_do.length) box.append(kqEl("ul", "kq-why", ...d.ly_do.map((l) => kqEl("li", null, l))));
