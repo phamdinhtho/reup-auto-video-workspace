@@ -89,8 +89,8 @@ class ParseTest(unittest.TestCase):
         for ma in cam_xuc.NHAN:
             self.assertIn(ma, p)
         self.assertIn("DONE", p)
-        self.assertIn("simplified Chinese", p)
-        self.assertIn("the original language", phu_de_grok.prompt_for(None))
+        self.assertIn("(âm nhạc)", p)
+        self.assertNotIn("simplified Chinese", p)
 
 
 class KeHoachTest(unittest.TestCase):

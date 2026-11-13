@@ -39,6 +39,7 @@ TRANSLATE_CACHE_MAX = 2000
 _translate_cache: dict = {}
 
 CJK_RE = re.compile(r"[\u3400-\u9fff]")
+_NHAC_RE = re.compile(r"^[\s\(\[\{]*(?:âm\s*nhạc|nhạc|music|instrumental|bgm|♪)[\s\)\]\}]*$", re.IGNORECASE)
 
 
 def _google_json(ydl, url: str) -> list:
@@ -868,6 +869,8 @@ def translate_texts(texts: list, target: str, genre=None, note=None, report: dic
         for i, text in enumerate(texts):
             if not text:
                 results[i] = {"text": "", "src": None}
+            elif _NHAC_RE.match(text) and target.startswith("vi"):
+                results[i] = {"text": "(âm nhạc)", "src": "auto"}
             elif (target, style, text) in _translate_cache:
                 results[i] = _translate_cache[(target, style, text)]
 

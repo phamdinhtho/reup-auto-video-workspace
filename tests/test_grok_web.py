@@ -787,5 +787,38 @@ class RouteTest(IsolatedCase):
         self.assertTrue({"/api/grok", "/api/grok/cookies", "/api/grok/login", "/api/grok/login/cancel", "/api/grok/test"} <= paths)
 
 
+class CuocSessionTest(IsolatedCase):
+    def test_lay_url_cuoc_khi_location_href_khop(self):
+        cdp = mock.Mock()
+        with mock.patch.object(g.chat_web, "_eval", return_value="https://grok.com/chat/abc123xyz"):
+            u = g._lay_url_cuoc(cdp, "sid")
+        self.assertEqual(u, "https://grok.com/chat/abc123xyz")
+
+    def test_lay_url_cuoc_khi_location_chua_chuyen_nhung_dom_co_the_a(self):
+        cdp = mock.Mock()
+        def gia_eval(c, s, expr):
+            if "location.href" in expr:
+                return "https://grok.com/"
+            return "https://grok.com/chat/dom789"
+        with mock.patch.object(g.chat_web, "_eval", side_effect=gia_eval):
+            u = g._lay_url_cuoc(cdp, "sid")
+        self.assertEqual(u, "https://grok.com/chat/dom789")
+
+    def test_lay_url_cuoc_qua_api_khi_dom_chua_co(self):
+        cdp = mock.Mock()
+        cdp.call.return_value = {"result": {"value": "https://grok.com/chat/api_conv_123"}}
+        with mock.patch.object(g.chat_web, "_eval", return_value="https://grok.com/"):
+            u = g._lay_url_cuoc(cdp, "sid")
+        self.assertEqual(u, "https://grok.com/chat/api_conv_123")
+
+    def test_set_va_get_last_session_url(self):
+        self.assertEqual(g.get_last_session_url(), "")
+        g.set_last_session_url("https://grok.com/chat/saved_session_456")
+        self.assertEqual(g.get_last_session_url(), "https://grok.com/chat/saved_session_456")
+        # url không hợp lệ bị bỏ qua
+        g.set_last_session_url("https://evil.com/chat/123")
+        self.assertEqual(g.get_last_session_url(), "https://grok.com/chat/saved_session_456")
+
+
 if __name__ == "__main__":
     unittest.main()

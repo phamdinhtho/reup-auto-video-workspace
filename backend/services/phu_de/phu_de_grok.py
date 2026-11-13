@@ -2,7 +2,7 @@
 `grok_nghe` ở nguon_loi_goc.py, mặc định bật; người dùng 13/11/2026: "Grok nghe được âm thanh"). Trả [bắt đầu, độ dài, chữ gốc] như các nguồn khác; cảm xúc từng câu lưu CẠNH lời gốc
 (`kho.save_nhan_cues`) để bước "Gắn nhãn cảm xúc" của lồng tiếng dùng thẳng nhãn nghe được từ giọng nói thay vì nhờ DeepSeek đoán từ chữ.
 
-Video dài được cắt thành các đoạn `DOAN_GIAY` giây gửi lần lượt (mỗi đoạn một cuộc trò chuyện mới vì Grok mở mới mỗi lần); mốc giờ Grok báo là mốc TRONG đoạn nên cộng thêm điểm bắt đầu của
+Video dài được cắt thành các đoạn `DOAN_GIAY` giây gửi lần lượt (các đoạn dùng chung cuộc trò chuyện cũ để tránh spam tài khoản); mốc giờ Grok báo là mốc TRONG đoạn nên cộng thêm điểm bắt đầu của
 đoạn. LÀM ĐẾN ĐÂU LƯU ĐẾN ĐÓ: mỗi đoạn nghe xong là lưu ngay (`kho.save_checkpoint`), bị cắt ngang rồi chạy lại thì chỉ nghe tiếp các đoạn còn thiếu."""
 
 import hashlib
@@ -34,7 +34,7 @@ DOAN_GIAY = _so_nguyen_env("GROK_NGHE_DOAN", int(DUNG_LUONG_TOI_DA_MB * 1_000_00
 TOI_DA_GIAY = 3 * 3600                                       # cùng mức với DUB_MAX_CUES (≈ 3 giờ): dài hơn thì khuyên chia video
 TACH_DOI_TOI_THIEU = 180.0                                   # câu trả lời bị cụt (thiếu dòng DONE) thì chia đôi đoạn nghe lại, nhưng chỉ khi đoạn dài hơn chừng này giây
 TACH_DOI_TOI_DA = 4                                          # chia đôi tối đa chừng này lần liên tiếp (đoạn 3 giờ chia xuống còn ~11 phút)
-PHIEN_BAN_LOI_NHAC = "4"                                   # đổi lời nhờ thì tăng số này để đoạn đã nghe theo lời nhờ cũ không bị dùng lại
+PHIEN_BAN_LOI_NHAC = "5"                                   # đổi lời nhờ thì tăng số này để đoạn đã nghe theo lời nhờ cũ không bị dùng lại
 TEN_DIEM_DUNG = "grok_nghe"                                  # tên điểm dừng ở Kho (`kho.get/save_checkpoint`)
 LE_MOC_GIO = 5.0                                             # mốc giờ Grok báo vượt quá độ dài đoạn chừng này giây thì bỏ dòng đó (nhầm đơn vị)
 TRUNG_GIAY = 3.0                                             # hai dòng cùng chữ cách nhau dưới chừng này giây (chỗ nối hai đoạn) thì chỉ giữ một
@@ -42,27 +42,35 @@ TRUNG_GIAY = 3.0                                             # hai dòng cùng c
 _DONG_RE = re.compile(r"^[\s>*\-`|\[]*(\d+(?::\d{1,2}){0,2}(?:[.,]\d+)?)\s*s?[\]*`]*\s*\|\s*([A-Za-z_ \-]+?)\s*\|\s*(.+?)\s*$")
 
 
-def prompt_for(lang: str | None) -> str:
-    """Lời nhờ Grok nghe: mỗi câu một dòng `giây | cảm xúc | câu gốc` rồi dòng `DONE`. Không dịch (bước dịch của quy trình lo). Cảm xúc là một trong tám mã của `cam_xuc.NHAN`."""
-    where = {"zh": "simplified Chinese", "en": "English", "ja": "Japanese", "ko": "Korean", "vi": "Vietnamese"}.get((lang or "").split("-")[0], "the original language")
+def prompt_for(lang: str | None = None) -> str:
+    """Lời nhờ Grok nghe: trích xuất nguyên văn lời nói trong âm thanh (không ép một ngôn ngữ duy nhất, giữ nguyên tên riêng, địa danh, tiếng Anh chèn vào; đoạn chỉ có nhạc thì ghi (âm nhạc)).
+    Mỗi câu một dòng `giây | cảm xúc | câu gốc` rồi dòng `DONE`. Cảm xúc là một trong tám mã của `cam_xuc.NHAN`."""
     ma = "\n".join(f"- {k}: {v[1]}" for k, v in cam_xuc.NHAN.items())
-    return (f"Listen to the attached audio and transcribe everything that is spoken, in {where}. Output ONLY lines in this exact format, one per spoken sentence, no other text and no "
-            "translation:\n"
-            "SSS.mmm | emotion | original sentence\n"
-            "TIMESTAMP RULES (the timing must be accurate to the millisecond):\n"
-            "- SSS.mmm is the number of seconds since the very first sample of the audio file (0.000 = the start of the file, NOT the first word), written with EXACTLY 3 digits after the "
-            "dot, e.g. 0.000, 4.380, 12.057, 75.920, 104.500. Never use minutes (write 75.920, not 1:15.9). Never use a comma.\n"
-            "- The integer part before the dot MUST be the full count of elapsed seconds (e.g. at 4 seconds write 4.000, NEVER 0.04 or 0.040; at 104 seconds write 104.000, NEVER 1.04; at 240 seconds write 240.000, NEVER 2.40). NEVER divide seconds by 100.\n"
-            "- NEVER round to a whole or half second. 7, 7.0, 7.5 and 13.000 are WRONG unless the sentence really starts on that exact millisecond. Real speech almost never starts on a "
-            "round second, so most of your timestamps must have non-zero millisecond digits.\n"
-            "- The time is the instant the first sound of the sentence's first word begins (the onset of the voice), NOT the end of the previous sentence and NOT the middle of the "
-            "pause before it. If there is a silence between two sentences, the later timestamp must be after that whole silence.\n"
-            "- Start a new line at every pause, change of speaker or change of sentence; do not merge several sentences into one line, and timestamps must strictly increase.\n"
-            "- Estimate each time as precisely as you can (to about 10 ms) by listening closely to where the sound begins; do not copy the same rounded pattern for every line.\n"
-            "This conversation may contain earlier audio files and earlier answers: ignore them completely, only the audio file attached to THIS message counts.\n"
-            "emotion is exactly one of the codes below, chosen by how the speaker SOUNDS (tone, pitch, pace, volume) as well as by the words:\n"
-            f"{ma}\n"
-            "Ignore music and sound effects. After the last line, output a line containing only DONE.")
+    return (
+        "Listen to the attached audio and transcribe verbatim everything that is spoken, exactly as heard in the original audio.\n"
+        "DO NOT force translation and DO NOT restrict to any single language: keep proper nouns, English names, place names, foreign words, or code-switching exactly as spoken.\n"
+        "Output ONLY lines in this exact format, one per spoken sentence, no other text:\n"
+        "SSS.mmm | emotion | original sentence\n"
+        "\n"
+        "RULES FOR CONTENT & MUSIC:\n"
+        "- If a segment contains only background music, intro/outro music, or instrumental music with no speech, output a line with original sentence as '(âm nhạc)' and emotion as 'binh_thuong'.\n"
+        "- Transcribe accurately whatever is actually spoken (including mixed languages, slang, English terms, names, and places) without translating or altering them.\n"
+        "\n"
+        "TIMESTAMP RULES (the timing must be accurate to the millisecond):\n"
+        "- SSS.mmm is the number of seconds since the very first sample of the audio file (0.000 = the start of the file, NOT the first word), written with EXACTLY 3 digits after the dot, e.g. 0.000, 4.380, 12.057, 75.920, 104.500. Never use minutes (write 75.920, not 1:15.9). Never use a comma.\n"
+        "- The integer part before the dot MUST be the full count of elapsed seconds (e.g. at 4 seconds write 4.000, NEVER 0.04 or 0.040; at 104 seconds write 104.000, NEVER 1.04; at 240 seconds write 240.000, NEVER 2.40). NEVER divide seconds by 100.\n"
+        "- NEVER round to a whole or half second. 7, 7.0, 7.5 and 13.000 are WRONG unless the sentence really starts on that exact millisecond. Real speech almost never starts on a round second, so most of your timestamps must have non-zero millisecond digits.\n"
+        "- The time is the instant the first sound of the sentence begins (the onset of the voice or the start of the music segment), NOT the end of the previous sentence and NOT the middle of the pause before it. If there is a silence between two sentences, the later timestamp must be after that whole silence.\n"
+        "- Start a new line at every pause, change of speaker or change of sentence; do not merge several sentences into one line, and timestamps must strictly increase.\n"
+        "- Estimate each time as precisely as you can (to about 10 ms) by listening closely to where the sound begins; do not copy the same rounded pattern for every line.\n"
+        "\n"
+        "This conversation may contain earlier audio files and earlier answers: ignore them completely, only the audio file attached to THIS message counts.\n"
+        "\n"
+        "emotion is exactly one of the codes below, chosen by how the speaker SOUNDS (tone, pitch, pace, volume) as well as by the words (use binh_thuong for '(âm nhạc)'):\n"
+        f"{ma}\n"
+        "\n"
+        "After the last line, output a line containing only DONE."
+    )
 
 
 def _giay(s: str) -> float:

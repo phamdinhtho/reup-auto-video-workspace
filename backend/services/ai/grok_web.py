@@ -368,7 +368,7 @@ def _open(cdp, sid, url: str = URL) -> dict:
 # (từng để lại một cuộc cho mỗi lần đọc chữ/nghe âm thanh), nên nay MỌI lượt hỏi dùng lại cuộc ở `last_session_url` (grokweb.json) và chỉ mở cuộc mới khi cuộc đó không dùng tiếp được (đã bị
 # xoá, trang báo quá dài/đầy cửa sổ ngữ cảnh, hoặc cuộc cũ không trả lời đúng định dạng). Vì trang cuộc cũ còn cả lịch sử: (1) mỗi tin gắn mã `(ref-xxxx)` và chỉ đọc phần chữ SAU mã đó,
 # không nhầm với dòng DONE/dòng lời của lần hỏi trước; (2) số file đính kèm đo theo mức nền trước khi đính, không đếm file của tin cũ; (3) chờ lịch sử tải xong mới gõ.
-CUOC_RE = re.compile(r"^https://grok\.com/(?:c|chat)/[0-9A-Za-z_-]{8,}$")
+CUOC_RE = re.compile(r"^https://grok\.com/(?:c|chat)/[0-9A-Za-z_-]+(?:[/?#].*)?$")
 LICH_SU_YEN = 2.0              # giây độ dài chữ của trang đứng yên thì coi lịch sử đã tải xong
 LICH_SU_TOI_DA = 20.0
 _CUOC_KHONG_DUNG = re.compile(r"conversation (is )?(too long|full)|context (window|length|limit)|quá dài|cửa sổ ngữ cảnh|start a new (chat|conversation)|bắt đầu (cuộc )?(trò chuyện|chat) mới", re.I)
@@ -405,10 +405,62 @@ def _cho_lich_su(cdp, sid) -> None:
             dai, doi = d, time.time()
 
 
+def _lay_url_cuoc(cdp, sid) -> str:
+    """Lấy URL cuộc trò chuyện hiện tại trên grok.com:
+    1. Kiểm tra location.href (nếu đã chuyển sang /c/<id> hoặc /chat/<id>).
+    2. Tìm thẻ <a> trỏ vào /chat/ hoặc /c/ trong thanh bên hoặc thanh điều hướng.
+    3. Gọi API nội bộ `/rest/app-chat/conversations?pageSize=1` để lấy cuộc mới nhất của tài khoản."""
+    try:
+        u = str(chat_web._eval(cdp, sid, "location.href") or "")
+        if CUOC_RE.match(u):
+            return u
+    except Exception:
+        pass
+    try:
+        expr = """(() => {
+            const a = document.querySelector('a[href*="/chat/"], a[href*="/c/"]');
+            return a ? a.href : '';
+        })()"""
+        u = str(chat_web._eval(cdp, sid, expr) or "")
+        if CUOC_RE.match(u):
+            return u
+    except Exception:
+        pass
+    try:
+        expr = """(async () => {
+            const r = await fetch('/rest/app-chat/conversations?pageSize=1', {credentials: 'include'});
+            if (!r.ok) return '';
+            const d = await r.json().catch(() => null);
+            const id = d && Array.isArray(d.conversations) && d.conversations[0] && d.conversations[0].conversationId;
+            return id ? ('https://grok.com/chat/' + id) : '';
+        })()"""
+        res = cdp.call("Runtime.evaluate", {"expression": expr, "awaitPromise": True, "returnByValue": True}, session=sid, timeout=10)
+        u = str((res.get("result") or {}).get("value") or "")
+        if CUOC_RE.match(u):
+            return u
+    except Exception:
+        pass
+    return ""
+
+
 def _mo_cuoc(cdp, sid, moi: bool = False) -> bool:
-    """Mở cuộc trò chuyện đã dùng lần trước (nếu có và không bắt buộc `moi`) rồi trả True; không thì mở trang gốc (cuộc MỚI) và trả False. Cuộc cũ không mở được (đã bị xoá) thì xoá link và rơi về
-    trang gốc; trang gốc cũng lỗi (chưa đăng nhập, Cloudflare) thì đó mới là lỗi thật nên được ném lên."""
+    """Mở cuộc trò chuyện đã dùng lần trước (nếu có và không bắt buộc `moi`) rồi trả True; không thì mở trang gốc (cuộc MỚI) và trả False.
+    Nếu chưa có `last_session_url` và không bắt buộc `moi`: tìm cuộc trò chuyện gần nhất của tài khoản qua API nội bộ để DÙNG LẠI, tránh mở cuộc mới.
+    Cuộc cũ không mở được (đã bị xoá) thì xoá link và rơi về trang gốc; trang gốc cũng lỗi (chưa đăng nhập, Cloudflare) thì đó mới là lỗi thật nên được ném lên."""
     muc_tieu = "" if moi else get_last_session_url()
+    if not muc_tieu and not moi:
+        _open(cdp, sid)
+        cuoc_co_san = _lay_url_cuoc(cdp, sid)
+        if cuoc_co_san:
+            set_last_session_url(cuoc_co_san)
+            try:
+                _open(cdp, sid, cuoc_co_san)
+                _cho_lich_su(cdp, sid)
+                return True
+            except GrokWebError:
+                clear_last_session_url()
+        return False
+
     if muc_tieu:
         try:
             _open(cdp, sid, muc_tieu)
@@ -591,7 +643,9 @@ def _ocr_trong_trang(cdp, sid, paths: list, so_anh: int, prompt: str, n: int, ki
             _set_last(True)
             if _session is not None:
                 _session["used"] = time.time()
-            set_last_session_url(str(chat_web._eval(cdp, sid, "location.href") or ""))   # trang gốc tự chuyển sang /c/<mã> sau tin đầu: nhớ để lượt sau dùng lại
+            ket_thuc = _lay_url_cuoc(cdp, sid)
+            if ket_thuc:
+                set_last_session_url(ket_thuc)   # lưu url cuộc trò chuyện hiện tại để các lần hỏi sau tiếp tục trong cùng cuộc
             return out
         if time.time() - t_send > 20 and _OCR_GIOI_HAN.search(cur):
             raise GrokWebError(f"{LABEL} báo hết lượt hoặc giới hạn sử dụng.")
@@ -710,8 +764,9 @@ def _nghe_trong_trang(cdp, sid, path, prompt, kiem_tra_huy, bao, han_tai_len, ha
             _set_last(True)
             if _session is not None:
                 _session["used"] = time.time()
-            ket_thuc = str(chat_web._eval(cdp, sid, "location.href") or "")
-            set_last_session_url(ket_thuc)                                     # trang gốc tự chuyển sang /c/<mã> sau tin đầu: nhớ để lượt sau dùng lại
+            ket_thuc = _lay_url_cuoc(cdp, sid)
+            if ket_thuc:
+                set_last_session_url(ket_thuc)                                     # lưu url cuộc trò chuyện hiện tại để các lần hỏi sau tiếp tục trong cùng cuộc
             return cur
         if now - t_send > 20 and _OCR_GIOI_HAN.search(cur):
             raise GrokWebError(f"{LABEL} báo hết lượt hoặc giới hạn sử dụng.")

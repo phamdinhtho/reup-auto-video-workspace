@@ -240,6 +240,10 @@ async def _tts_all(items: list, voice: str, job: dict, on_progress, rate: int = 
         async with sem:
             if job.get("cancel"):
                 return None
+            if not _speakable(text):
+                done += 1
+                on_progress(done / len(items))
+                return None
             for attempt in range(3):
                 try:
                     await edge_tts.Communicate(text, voice, **tham_so).save(str(path))
@@ -444,9 +448,15 @@ class _DocSom:
         return self.so_dong_doc
 
 
+_KHONG_DOC_RE = re.compile(r"^[\s\(\[\{]*(?:âm\s*nhạc|nhạc|music|instrumental|bgm|♪)[\s\)\]\}]*$", re.IGNORECASE)
+
+
 def _speakable(text: str) -> bool:
-    """Dòng có chữ hoặc số để đọc (dòng chỉ có ♪, … không có gì để đọc nên không tính là lỗi)."""
-    return bool(re.search(r"\w", text or ""))
+    """Dòng có chữ hoặc số để đọc (dòng chỉ có ♪, …, (âm nhạc), (nhạc) không có gì để đọc nên không tính là lỗi)."""
+    t = (text or "").strip()
+    if not t or _KHONG_DOC_RE.match(t):
+        return False
+    return bool(re.search(r"\w", t))
 
 
 def _tts_failures(texts: list, paths: list) -> tuple:
