@@ -142,25 +142,30 @@ def _ap_truc_tiep(buoc: list, live: dict, bay_gio: float) -> list:
 
 # Gộp các công đoạn thành ít bước hơn CHO HIỂN THỊ ở trang Kết quả video (13/11/2026, người dùng: video lồng tiếng hiện 6 step, nhiều step không cần tách riêng).
 # CHỈ là lớp trình bày: mã công đoạn, chữ ký, STALE và cổng vào hàng chờ Studio vẫn tính trên từng công đoạn (`buoc`), nên gộp không làm video cũ phải làm lại.
-NHOM_HIEN_THI = (
-    ("lay_loi", ("download", "transcript", "gender")),
-    ("dich_long_tieng", ("meta", "translate", "voice")),
-    ("dung", ("render", "edit", "qc")),
-    ("thanh_pham", ("product", "newcover", "cover")),
+NHOM_HIEN_THI = (                         # (mã nhóm, các công đoạn thuộc nhóm) theo 6 yếu tố người dùng nêu 13/11/2026, thêm nhóm thành phẩm (tuỳ chọn) ở cuối
+    ("nhan_video", ("download",)),                          # 1. Nhận video gốc
+    ("trich_xuat", ("transcript", "gender")),               # 2. Trích xuất lời thoại và mốc thời gian (kèm các bước phân tích khác: nhận dạng giọng nam/nữ)
+    ("dich", ("meta", "translate")),                        # 3. Dịch nội dung và biên tập phụ đề
+    ("long_tieng", ("voice",)),                             # 4. Lồng tiếng và trộn âm
+    ("dung", ("render", "edit")),                           # 5. Chỉnh sửa tự động (nếu có) và dựng video
+    ("kiem_tra", ("qc",)),                                  # 6. Kiểm tra thành phẩm
+    ("thanh_pham", ("product", "newcover", "cover")),       # lưu thành phẩm và ảnh bìa (chỉ khi quy trình lưu thành phẩm)
 )
-NHAN_NHOM = {      # tập công đoạn đang áp dụng của nhóm -> nhãn; nhóm chỉ có một công đoạn thì giữ nhãn gốc, tập lạ thì ghép tên ngắn
-    frozenset({"download", "transcript"}): "Tải về và lấy lời gốc",
-    frozenset({"download", "transcript", "gender"}): "Tải về, lấy lời gốc và nhận dạng giọng",
-    frozenset({"translate", "voice"}): "Dịch và lồng tiếng",
-    frozenset({"meta", "translate", "voice"}): "Dịch, viết tên mô tả và lồng tiếng",
-    frozenset({"render", "qc"}): "Dựng video và kiểm tra",
-    frozenset({"render", "edit", "qc"}): "Dựng, chỉnh sửa và kiểm tra",
-    frozenset({"edit", "qc"}): "Chỉnh sửa và kiểm tra",
-    frozenset({"product", "newcover"}): "Lưu thành phẩm và ảnh bìa",
-    frozenset({"product", "cover"}): "Lưu thành phẩm và ảnh bìa",
-    frozenset({"product", "newcover", "cover"}): "Lưu thành phẩm và ảnh bìa",
-    frozenset({"newcover", "cover"}): "Ảnh bìa",
-}
+
+
+def _nhan_nhom(nhom: str, khoa: set, nhan_goc: str) -> str:
+    """Nhãn hiển thị của nhóm theo các công đoạn ĐANG áp dụng; nhóm lạ thì giữ nhãn gốc / ghép tên ngắn."""
+    if nhom == "nhan_video":
+        return "Nhận video gốc"
+    if nhom == "trich_xuat":
+        return "Trích xuất lời thoại và mốc thời gian" + (" (kèm nhận dạng giọng)" if "gender" in khoa else "")
+    if nhom == "dich":
+        return "Dịch nội dung và biên tập phụ đề" if "translate" in khoa else nhan_goc    # chế độ giữ video gốc chỉ viết lại tên và mô tả
+    if nhom == "dung":
+        return "Chỉnh sửa tự động và dựng video" if "edit" in khoa and "render" in khoa else nhan_goc
+    if nhom == "thanh_pham":
+        return "Lưu thành phẩm và ảnh bìa" if len(khoa) > 1 else nhan_goc
+    return nhan_goc
 _UU_TIEN_TRANG_THAI = (chuan.RUNNING, chuan.FAILED, chuan.STALE, chuan.PENDING, chuan.DONE)    # trạng thái của nhóm = cái đứng đầu danh sách mà một thành viên có
 
 
@@ -168,7 +173,31 @@ def _ten_ngan(label: str) -> str:
     return label.split(" (")[0]
 
 
-def gop_hien_thi(ap_dung: list) -> list:
+def _thong_tin_video(nguon: dict) -> str:
+    """Dòng thông tin của step "Nhận video gốc": nền tảng, thời lượng, độ phân giải, dung lượng, ngôn ngữ nói (lời gốc đã lấy, không thì thông số của video / mặc định nền tảng) và có file
+    tiếng riêng không. Chỉ đọc dữ liệu đã có trong Kho (không mở file); chất lượng âm thanh CHƯA đo (chưa có số liệu để ghi)."""
+    p = []
+    if nguon.get("platform"):
+        p.append(str(nguon["platform"]))
+    if isinstance(nguon.get("duration"), (int, float)) and nguon["duration"] > 0:
+        d = int(round(nguon["duration"]))
+        p.append(f"{d // 3600}:{d % 3600 // 60:02d}:{d % 60:02d}" if d >= 3600 else f"{d // 60}:{d % 60:02d}")
+    if nguon.get("width") and nguon.get("height"):
+        p.append(f"{nguon['width']}×{nguon['height']}")
+    if isinstance(nguon.get("size"), (int, float)) and nguon["size"] > 0:
+        p.append(f"{nguon['size'] / (1024 * 1024):.0f} MB")
+    lang = None
+    try:
+        luu = kho.get_cues(nguon.get("id"))
+        lang = (luu[0] if luu else None) or kho.src_lang_of(nguon)[0]
+    except Exception:
+        pass
+    p.append(f"ngôn ngữ nói: {lang}" if lang else "ngôn ngữ nói: chưa rõ")
+    p.append("tiếng lưu riêng" if nguon.get("audio_rel") else "tiếng ghép trong video")
+    return " · ".join(p)
+
+
+def gop_hien_thi(ap_dung: list, nguon: dict | None = None) -> list:
     """Gộp các công đoạn đang áp dụng (đã bỏ OFF và `BO_QUA`) thành các nhóm theo `NHOM_HIEN_THI`. Mỗi nhóm là dict như một công đoạn (key = công đoạn đầu, label, state = trạng thái
     "xấu nhất" của thành viên, seconds/work/overlap cộng lại, steps nối lại, tiến độ trực tiếp của thành viên đang chạy) kèm `thanh_vien` (các công đoạn gốc nguyên vẹn, để làm
     lại / xem kết quả từng cái). Công đoạn không thuộc nhóm nào đứng riêng. Giữ thứ tự chạy."""
@@ -182,7 +211,7 @@ def gop_hien_thi(ap_dung: list) -> list:
         elif n in cho:
             cho[n]["thanh_vien"].append(b)
         else:
-            cho[n] = {"thanh_vien": [b]}
+            cho[n] = {"thanh_vien": [b], "nhom": n}
             ra.append(cho[n])
     out = []
     for g in ra:
@@ -196,11 +225,13 @@ def gop_hien_thi(ap_dung: list) -> list:
         lam = [v for v in lam if isinstance(v, (int, float))]
         trang_thai = next(s for s in _UU_TIEN_TRANG_THAI if any(x["state"] == s for x in tv))
         khoa_tv = frozenset(x["key"] for x in tv)
-        nhan = dau["label"] if len(tv) == 1 else NHAN_NHOM.get(khoa_tv) or " + ".join(_ten_ngan(x["label"]) for x in tv)
+        nhan = _nhan_nhom(g["nhom"], set(khoa_tv), dau["label"])
+        if nhan == dau["label"] and len(tv) > 1:
+            nhan = " + ".join(_ten_ngan(x["label"]) for x in tv)
         chay = next((x for x in tv if x["state"] == chuan.RUNNING), None)
         cu = next((x for x in tv if x["state"] == chuan.STALE), None)
         m = {**dau, "label": nhan, "state": trang_thai, "thanh_vien": tv,
-             "steps": [s for x in tv for s in (x.get("steps") or [])],
+             "steps": [s for x in tv for s in (x.get("steps") or [])], "nhom": g["nhom"],
              "error": next((x["error"] for x in tv if x.get("error")), None),
              "at": max((x["at"] for x in tv if x.get("at")), default=None),
              "manual": any(x.get("manual") for x in tv)}
@@ -213,6 +244,8 @@ def gop_hien_thi(ap_dung: list) -> list:
             m.pop("tien_do", None)
             m.pop("phan_tram", None)
         m["stale_why"], m["stale_by"] = (cu.get("stale_why"), cu.get("stale_by")) if cu else (None, None)
+        if g["nhom"] == "nhan_video" and nguon:                    # step 1 luôn có dòng thông tin video (thời lượng, độ phân giải, ngôn ngữ nói...)
+            m["steps"] = [{"key": "thong-tin", "name": "Thông tin video", "status": "done", "detail": _thong_tin_video(nguon)}] + m["steps"]
         out.append(m)
     return out
 
@@ -241,7 +274,7 @@ def danh_gia_nguon(nguon: dict, ten_quy_trinh: str | None = None) -> dict:
         for b in ap_dung:
             if b["state"] != chuan.DONE:
                 ly_do.append(f"Bước «{b['label']}»: {_chu_trang_thai(b)}" + (f" ({b['error']})" if b.get("error") else ""))
-    nhom = gop_hien_thi(ap_dung)
+    nhom = gop_hien_thi(ap_dung, nguon)
     return {"buoc": buoc, "quy_trinh": ten, "ly_do": ly_do, "tong": len(ap_dung), "xong": sum(1 for b in ap_dung if b["state"] == chuan.DONE),
             "tong_giay": _tong_giay(ap_dung),
             "nhom": nhom, "nhom_tong": len(nhom), "nhom_xong": sum(1 for g in nhom if g["state"] == chuan.DONE),
