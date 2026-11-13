@@ -297,6 +297,24 @@ async def don_dep_file_grok(keep: int = 3, dry_run: bool = False):
         raise HTTPException(502, str(loi))
 
 
+@bo_dinh_tuyen.post("/api/grok/thu-vien/kham")
+async def kham_thu_vien_grok(menu: int | None = None):
+    """Công cụ dò (chỉ đọc): mở trang Thư viện grok.com trong cửa sổ Grok của AutoReup, trả cấu trúc tab/nút; `menu=N` mở thử menu "⋯" của thẻ thứ N rồi đóng, không bấm mục nào."""
+    try:
+        return await run_in_threadpool(grok_web.kham_thu_vien, menu)
+    except grok_web.GrokWebError as loi:
+        raise HTTPException(502, str(loi))
+
+
+@bo_dinh_tuyen.post("/api/grok/clean-files-ui")
+async def don_dep_file_grok_giao_dien(keep: int = 3, toi_da: int | None = None, dry_run: bool = False):
+    """Xoá file đã tải lên Grok bằng giao diện trang Thư viện (nhấp chuột thật ở cửa sổ Grok của AutoReup, đưa vào màn hình): chừa `keep` file mới nhất, `toi_da` giới hạn số file xoá lần này."""
+    try:
+        return await run_in_threadpool(grok_web.clean_files_ui, keep, toi_da, dry_run)
+    except grok_web.GrokWebError as loi:
+        raise HTTPException(502, str(loi))
+
+
 @bo_dinh_tuyen.post("/api/thumbnail/gemini/clean")
 async def don_dep_phien_gemini(keep: int = 2):
     return await run_in_threadpool(don_dep_phien.clean_ai_sessions, "gemini", keep)

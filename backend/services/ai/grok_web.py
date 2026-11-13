@@ -772,6 +772,222 @@ def clean_old_files(keep: int = 3, dry_run: bool = False) -> dict:
             "phan_loai": {str(k)[:80]: int(v) for k, v in list((res.get("phan_loai") or {}).items())[:30]}}
 
 
+# ---------------------------------------------------------------- dọn file bằng GIAO DIỆN trang Thư viện (grok.com/library)
+# Người dùng (13/11/2026): xoá bằng API chỉ được ~79/597 file rồi dừng (chậm, không rõ vì sao) và họ không thấy gì; họ muốn "script thao tác" menu "⋯" → "Xóa" của trang Thư viện,
+# chạy trong cửa sổ Grok ĐÃ ĐĂNG NHẬP của AutoReup (không chạy trên trình duyệt của họ) và nhìn thấy được. Cửa sổ Grok mặc định nằm ngoài màn hình nên các hàm dưới đưa nó vào màn hình.
+LIB_URL = "https://grok.com/library?tab=all"
+LIB_TAB = "Phương tiện"                                 # người dùng chọn tab "Phương tiện" (13/11/2026); tab "Các tệp" lúc dò không có thẻ nào, tab "Tất cả" có các thẻ file
+LIB_TIMEOUT = 60
+NUT_MENU_THE = r"^(hanh dong muc|item actions?)$"      # nút "⋯" của MỖI thẻ file (aria-label "Hành động mục", đã dò thật 13/11/2026); khác nút "Hành động cho <cuộc chat>" của thanh bên
+MUC_XOA = r"^(xoa|delete)$"                             # mục "Xóa" trong menu của thẻ (đã thấy ở ảnh người dùng gửi)
+NUT_XAC_NHAN = r"^(xoa|delete|xac nhan|confirm)$"       # nút xác nhận nếu Grok hỏi lại (CHƯA thấy hộp này: script nhận hộp thoại nếu có, không có thì thôi)
+LIB_UI_TIMEOUT = 3600                                   # giây tối đa cho một lần dọn bằng giao diện (~2 đến 3 giây mỗi file)
+_LIB_PROBE = """(() => {
+  const main = document.querySelector('main') || document.body;
+  const vis = (e) => e.offsetParent !== null || e.getClientRects().length > 0;
+  const tabs = [...document.querySelectorAll('[role=tab]')].map((t) => ({t: (t.innerText || '').trim(), sel: t.getAttribute('aria-selected')}));
+  const btns = [...main.querySelectorAll('button')].filter(vis).map((b) => ({a: (b.getAttribute('aria-label') || '').slice(0, 60), t: (b.innerText || '').trim().slice(0, 30), pop: b.getAttribute('aria-haspopup') || '', top: Math.round(b.getBoundingClientRect().top)}));
+  const menuBtn = [...main.querySelectorAll('button')].filter(vis).filter((b) => /hành động|tùy chọn|actions|options|more|thêm/i.test(b.getAttribute('aria-label') || '') || b.getAttribute('aria-haspopup'));
+  let html = '';
+  if (menuBtn[0]) { let n = menuBtn[0]; for (let i = 0; i < 3 && n.parentElement && n.parentElement !== main; i++) n = n.parentElement; html = n.outerHTML.replace(/\\s+/g, ' ').slice(0, 1800); }
+  return JSON.stringify({url: location.pathname + location.search, title: document.title, tabs: tabs, so_nut_menu: menuBtn.length, nut: btns.slice(0, 40), html_the_dau: html});
+})()"""
+_LIB_MENU_SCRIPT = """(() => {
+  const m = [...document.querySelectorAll('[role=menu],[role=dialog],[role=alertdialog]')].filter((e) => e.offsetParent !== null || e.getClientRects().length > 0);
+  return JSON.stringify(m.map((e) => ({role: e.getAttribute('role'), items: [...e.querySelectorAll('[role=menuitem],button,[role=option]')].map((i) => (i.innerText || i.getAttribute('aria-label') || '').trim().slice(0, 40)).slice(0, 12), text: (e.innerText || '').trim().slice(0, 200)})));
+})()"""
+# Toạ độ giữa của phần tử thứ `idx` khớp `sel` (tuỳ chọn lọc theo chữ): {x, y} hoặc null. Cuộn phần tử vào khung nhìn trước khi đo.
+_LIB_VITRI_SCRIPT = """((kind, idx, pat) => {
+  const vis = (e) => e.offsetParent !== null || e.getClientRects().length > 0;
+  const n = (s) => String(s || '').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').replace(/đ/g, 'd').toLowerCase().replace(/\\s+/g, ' ').trim();
+  const re = new RegExp(n(pat));
+  let list = [];
+  if (kind === 'tab') list = [...document.querySelectorAll('[role=tab]')].filter((e) => re.test(n(e.innerText)));
+  else if (kind === 'menu') list = [...document.querySelectorAll('button[aria-haspopup=menu]')].filter(vis).filter((b) => re.test(n(b.getAttribute('aria-label'))));
+  else if (kind === 'item') list = [...document.querySelectorAll('[role=menu] [role=menuitem],[role=menuitem]')].filter(vis).filter((e) => re.test(n(e.innerText)));
+  else if (kind === 'confirm') list = [...document.querySelectorAll('[role=dialog] button,[role=alertdialog] button')].filter(vis).filter((e) => re.test(n(e.innerText || e.getAttribute('aria-label'))));
+  else if (kind === 'dialog') list = [...document.querySelectorAll('[role=dialog],[role=alertdialog]')].filter(vis);
+  const e = list[idx];
+  if (!e) return JSON.stringify(null);
+  if (kind !== 'item' && kind !== 'confirm') e.scrollIntoView({block: 'center'});
+  const r = e.getBoundingClientRect();
+  let ten = '';                                                     // dấu nhận ra thẻ: tên file (aria-label của nút đứng ngay trước nút menu theo thứ tự DOM), không có thì địa chỉ ảnh của thẻ
+  if (kind === 'menu') {
+    const all = [...document.querySelectorAll('button')];
+    const i = all.indexOf(e);
+    const pb = i > 0 ? all[i - 1] : null;
+    if (pb && !pb.getAttribute('aria-haspopup')) ten = pb.getAttribute('aria-label') || '';
+    if (!ten) { let nd = e; for (let k = 0; k < 6 && nd.parentElement; k++) { nd = nd.parentElement; const im = nd.querySelector('img,video,source'); if (im) { ten = 'img:' + String(im.currentSrc || im.src || '').split('?')[0].slice(-80); break; } } }
+  }
+  return JSON.stringify({x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), n: list.length, ten: ten.slice(0, 80), selected: e.getAttribute('aria-selected')});
+})"""
+
+
+def _chuot(cdp, sid, x: float, y: float) -> None:
+    """Một cú nhấp chuột THẬT (menu Radix chỉ mở khi nhận đủ chuỗi sự kiện chuột)."""
+    cdp.call("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": x, "y": y}, session=sid)
+    cdp.call("Input.dispatchMouseEvent", {"type": "mousePressed", "x": x, "y": y, "button": "left", "clickCount": 1}, session=sid)
+    cdp.call("Input.dispatchMouseEvent", {"type": "mouseReleased", "x": x, "y": y, "button": "left", "clickCount": 1}, session=sid)
+
+
+def _phim(cdp, sid, key: str, code: str, vk: int) -> None:
+    for kieu in ("keyDown", "keyUp"):
+        cdp.call("Input.dispatchKeyEvent", {"type": kieu, "key": key, "code": code, "windowsVirtualKeyCode": vk}, session=sid)
+
+
+def _vi_tri(cdp, sid, kind: str, idx: int = 0, pat: str = "") -> dict | None:
+    expr = f"({_LIB_VITRI_SCRIPT})({json.dumps(kind)}, {int(idx)}, {json.dumps(pat)})"
+    try:
+        return json.loads(chat_web._eval(cdp, sid, expr)) or None
+    except Exception:
+        return None
+
+
+def _hien_cua_so(cdp, sid, hien: bool) -> None:
+    """Đưa cửa sổ Grok vào màn hình (để người dùng xem) hoặc cất ra ngoài màn hình như cũ. Lỗi thì bỏ qua (chỉ là để nhìn)."""
+    try:
+        w = cdp.call("Browser.getWindowForTarget", {}, session=sid)
+        vt = {"left": 60, "top": 40} if hien else {"left": -32000, "top": -32000}
+        cdp.call("Browser.setWindowBounds", {"windowId": w["windowId"], "bounds": {**vt, "width": 1280, "height": 900, "windowState": "normal"}})
+    except Exception:
+        pass
+
+
+def _mo_thu_vien(cdp, sid, tab: str = LIB_TAB) -> None:
+    """Mở grok.com/library, chờ các tab hiện ra (qua màn Cloudflare nếu cookie còn), rồi bấm tab `tab`."""
+    cdp.call("Page.navigate", {"url": LIB_URL}, session=sid, timeout=PAGE_TIMEOUT)
+    t0 = time.time()
+    while time.time() - t0 < LIB_TIMEOUT:
+        st = _state(cdp, sid)
+        if st.get("login_cta"):
+            raise GrokWebError(f"Chưa đăng nhập {LABEL}: hãy nhập cookie hoặc bấm Đăng nhập ở thẻ Grok.")
+        if st.get("cloudflare") and time.time() - t0 > CLOUDFLARE_CHO:
+            raise GrokWebError("Cloudflare đang chặn grok.com (màn xác minh): nhập lại cookie gồm cf_clearance và sso, hoặc đăng nhập bằng cửa sổ thường.")
+        if not st.get("cloudflare") and _vi_tri(cdp, sid, "tab", 0, tab):
+            break
+        time.sleep(0.7)
+    else:
+        raise GrokWebError(f"Không thấy tab \"{tab}\" của trang Thư viện: giao diện grok.com có thể đã đổi.")
+    for _ in range(4):                                  # cú nhấp đầu lúc trang còn đang dựng có thể không ăn: nhấp rồi kiểm aria-selected, tối đa 4 lần
+        p = _vi_tri(cdp, sid, "tab", 0, tab)
+        if p and p.get("selected") == "true":
+            break
+        if p:
+            _chuot(cdp, sid, p["x"], p["y"])
+        time.sleep(2)
+    else:
+        raise GrokWebError(f"Bấm tab \"{tab}\" của trang Thư viện nhưng trang không chuyển tab.")
+    time.sleep(1.5)
+
+
+def kham_thu_vien(mo_menu: int | None = None) -> dict:
+    """CHỈ ĐỌC. Mở trang Thư viện trong cửa sổ Grok của AutoReup (đưa vào màn hình), bấm tab `LIB_TAB` và trả cấu trúc: các tab, các nút, HTML thẻ đầu tiên. `mo_menu` = số thứ tự
+    thẻ muốn mở menu "⋯" (chỉ mở và đọc các mục, KHÔNG bấm mục nào, rồi Escape). Dùng để dò giao diện trước khi viết bước bấm "Xóa"."""
+    if not _browser_lock.acquire(timeout=CLEAN_QUEUE_TIMEOUT):
+        raise GrokWebError(f"{LABEL} đang bận với lượt khác, hãy thử lại sau.")
+    cdp = sid = None
+    try:
+        try:
+            cdp, sid = _page()
+            _hien_cua_so(cdp, sid, True)
+            _mo_thu_vien(cdp, sid)
+            res = json.loads(chat_web._eval(cdp, sid, _LIB_PROBE))
+            if mo_menu is not None:
+                p = _vi_tri(cdp, sid, "menu", int(mo_menu), NUT_MENU_THE)
+                if p:
+                    _chuot(cdp, sid, p["x"], p["y"])
+                    time.sleep(1.2)
+                    res["menu"] = json.loads(chat_web._eval(cdp, sid, _LIB_MENU_SCRIPT))
+                    _phim(cdp, sid, "Escape", "Escape", 27)
+                else:
+                    res["menu"] = "không có nút menu thứ %d" % int(mo_menu)
+            return res
+        except GrokWebError:
+            raise
+        except Exception as e:
+            try:
+                _close_session()
+            except Exception:
+                pass
+            raise GrokWebError(f"Không điều khiển được trình duyệt ({type(e).__name__}: {str(e)[:80]}).") from None
+    finally:
+        if cdp is not None and _session is not None:
+            _session["used"] = time.time()
+        _browser_lock.release()
+
+
+def clean_files_ui(keep: int = 3, toi_da: int | None = None, dry_run: bool = False) -> dict:
+    """Xoá file đã tải lên Grok bằng CHÍNH giao diện trang Thư viện (tab `LIB_TAB`, "Phương tiện"): nhấp chuột thật vào nút "⋯" của thẻ thứ `keep + 1`, chọn "Xóa" (và nút xác nhận nếu Grok hỏi),
+    chờ thẻ biến mất rồi lặp lại; thẻ xếp mới nhất trước nên 3 thẻ đầu (mặc định) được chừa. Chạy trong cửa sổ Grok đã đăng nhập của AutoReup, được đưa vào màn hình để người dùng xem.
+    `toi_da` giới hạn số file xoá trong lần này (thử 1 file trước). `dry_run` chỉ mở trang và đếm thẻ ĐÃ TẢI (danh sách tải dần nên có thể ít hơn tổng). Bấm "Xóa" mà thẻ vẫn còn, hoặc
+    không thấy mục "Xóa", là GrokWebError kèm số file đã xoá (không giả vờ thành công)."""
+    keep = max(0, int(keep))
+    toi_da = None if toi_da is None else max(1, int(toi_da))
+    if not _browser_lock.acquire(timeout=CLEAN_QUEUE_TIMEOUT):
+        raise GrokWebError(f"{LABEL} đang bận với lượt khác, hãy thử lại sau.")
+    cdp = sid = None
+    xoa, da_xoa, t0 = 0, [], time.time()
+    try:
+        try:
+            cdp, sid = _page()
+            _hien_cua_so(cdp, sid, True)
+            _mo_thu_vien(cdp, sid)
+            nap_lai = 0
+            while time.time() - t0 < LIB_UI_TIMEOUT and (toi_da is None or xoa < toi_da):
+                p = _vi_tri(cdp, sid, "menu", keep, NUT_MENU_THE)
+                if not p:                                # hết thẻ sau `keep` thẻ đầu: danh sách tải dần nên nạp lại trang một lần xem còn không
+                    if nap_lai >= 1:
+                        break
+                    nap_lai += 1
+                    _mo_thu_vien(cdp, sid)
+                    continue
+                nap_lai = 0
+                if dry_run:
+                    return {"ok": True, "provider": "grok", "label": LABEL, "dry_run": True, "deleted": 0, "da_tai": p["n"], "would_delete": max(0, p["n"] - keep), "keep": keep, "the_dau": p.get("ten", "")}
+                ten = p.get("ten", "")
+                _chuot(cdp, sid, p["x"], p["y"])
+                time.sleep(0.6)
+                muc = _vi_tri(cdp, sid, "item", 0, MUC_XOA)
+                if not muc:
+                    _phim(cdp, sid, "Escape", "Escape", 27)
+                    raise GrokWebError(f"Không thấy mục \"Xóa\" trong menu của file \"{ten}\": giao diện grok.com có thể đã đổi.")
+                _chuot(cdp, sid, muc["x"], muc["y"])
+                bam_xac_nhan = False
+                for _ in range(24):                      # tối đa ~12 giây: bấm xác nhận nếu hộp hiện, rồi chờ thẻ biến mất
+                    time.sleep(0.5)
+                    if not bam_xac_nhan:
+                        xn = _vi_tri(cdp, sid, "confirm", 0, NUT_XAC_NHAN)
+                        if xn:
+                            _chuot(cdp, sid, xn["x"], xn["y"])
+                            bam_xac_nhan = True
+                            continue
+                    q = _vi_tri(cdp, sid, "menu", keep, NUT_MENU_THE)
+                    if not q or q.get("ten") != ten or (not ten and q.get("n") != p.get("n")):
+                        break
+                else:
+                    raise GrokWebError(f"Đã bấm \"Xóa\" file \"{ten}\" nhưng nó vẫn còn trong Thư viện (đã xoá {xoa} file): có thể Grok đòi bước xác nhận khác hoặc từ chối xoá.")
+                xoa += 1
+                if len(da_xoa) < 5:
+                    da_xoa.append(ten)
+            return {"ok": True, "provider": "grok", "label": LABEL, "dry_run": False, "deleted": xoa, "keep": keep, "giay": int(time.time() - t0), "vi_du": da_xoa,
+                    "het_gio": time.time() - t0 >= LIB_UI_TIMEOUT}
+        except GrokWebError as e:
+            if xoa:
+                raise GrokWebError(f"{e} (đã xoá {xoa} file trước khi lỗi).") from None
+            raise
+        except Exception as e:
+            try:
+                _close_session()
+            except Exception:
+                pass
+            raise GrokWebError(f"Không điều khiển được trình duyệt ({type(e).__name__}: {str(e)[:80]}); đã xoá {xoa} file.") from None
+    finally:
+        if cdp is not None and _session is not None:
+            _session["used"] = time.time()
+            _hien_cua_so(cdp, sid, False)               # cất cửa sổ ra ngoài màn hình như cũ
+        _browser_lock.release()
+
+
 # ---------------------------------------------------------------- đăng nhập bằng cửa sổ thường (dự phòng khi không có cookie)
 
 def _set_login(state: str, message: str = "") -> None:
