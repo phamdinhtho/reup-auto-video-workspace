@@ -1,13 +1,32 @@
-"""GET /api/subtitles"""
+"""GET /api/subtitles; GET/PUT /api/loi-goc/nguon (công tắc nguồn lấy lời gốc dùng AI)"""
 
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.concurrency import run_in_threadpool
 
+from backend.mo_hinh import CapNhatNguonLoiGoc
+from backend.services.ai import grok_web
 from backend.services.tai_ve.nen_tang import nhan_dien_nen_tang
+from backend.services.phu_de import nguon_loi_goc
 from backend.services.phu_de.phu_de_youtube import lay_phu_de_youtube
 
 
 bo_dinh_tuyen = APIRouter()
+
+
+def _trang_thai_nguon() -> dict:
+    return {**nguon_loi_goc.doc(), "grok_dang_nhap": grok_web.da_dang_nhap()}
+
+
+@bo_dinh_tuyen.get("/api/loi-goc/nguon")
+async def lay_nguon_loi_goc():
+    """Hai công tắc: Grok nghe âm thanh (mặc định bật) và đọc chữ trên hình bằng AI (mặc định tắt), kèm Grok đã đăng nhập chưa."""
+    return _trang_thai_nguon()
+
+
+@bo_dinh_tuyen.put("/api/loi-goc/nguon")
+async def doi_nguon_loi_goc(yeu_cau: CapNhatNguonLoiGoc):
+    await run_in_threadpool(lambda: nguon_loi_goc.ghi(**yeu_cau.model_dump(exclude_none=True)))
+    return _trang_thai_nguon()
 
 
 @bo_dinh_tuyen.get("/api/subtitles")

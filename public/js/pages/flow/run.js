@@ -49,7 +49,7 @@ async function wfTranscribeWatched(item, hooks) {
   }
 }
 
-const WF_CUES_BY = { saved: "bản đã lưu", subtitles: "phụ đề có sẵn", asr: "nhận dạng giọng nói", ocr: "chữ in trên hình", meta: "Meta AI nghe video" };
+const WF_CUES_BY = { saved: "bản đã lưu", subtitles: "phụ đề có sẵn", asr: "nhận dạng giọng nói", ocr: "chữ in trên hình", meta: "Meta AI nghe video", grok: "Grok nghe âm thanh" };
 
 // Đọc chữ trên hình thay cho nghe giọng: tick "có phụ đề in trên hình" ở form HOẶC video có thông số đó trong Kho (cùng cách
 // server `effective_options` gộp hai nguồn) thì lời gốc lấy từ chữ đó (qua DeepSeek)

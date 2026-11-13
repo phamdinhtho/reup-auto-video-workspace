@@ -500,6 +500,104 @@ def ocr_images(images: list, languages: str = "Chinese", counts: list | None = N
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+# ---------------------------------------------------------------- nghe âm thanh (lời gốc + cảm xúc, xem phu_de_grok)
+# Người dùng (13/11/2026): "Grok nghe được âm thanh". Cùng cách đính file với `ocr_images` (ô `input[type=file]` có sẵn, thẻ `[data-attachment]` có `data-state`, nút Gửi chỉ bật khi file
+# đã tải xong), nhưng chỉ MỘT file âm thanh (mp3) mỗi tin và câu trả lời là các dòng `giây | cảm xúc | câu` rồi một dòng `DONE`. CHƯA đo trên grok.com thật: chưa biết trang có nhận mp3,
+# giới hạn dung lượng hay thời lượng, Grok báo mốc giờ chính xác tới đâu (xem MEMORY.md mục "Grok nghe âm thanh"); file bị từ chối thì thẻ không hiện, nút Gửi không bật và hàm báo
+# lỗi rõ sau `NGHE_UPLOAD_TIMEOUT`. Mỗi lần mở trang gốc grok.com là một cuộc trò chuyện MỚI.
+NGHE_UPLOAD_TIMEOUT = 300      # giây chờ file tải lên xong (nút Gửi bật)
+NGHE_ANSWER_TIMEOUT = 900      # giây chờ câu trả lời
+NGHE_YEN_LANG = 30.0           # có dòng đúng định dạng mà chưa thấy DONE: chữ đứng yên chừng này giây thì coi là xong
+NGHE_KHONG_DONG = 180.0        # chưa có dòng nào đúng định dạng mà chữ đứng yên chừng này giây: Grok không nghe/không làm theo yêu cầu, báo lỗi thay vì chờ hết giờ
+NGHE_DONE_RE = re.compile(r"(?m)^[\s>*`]*DONE[\s*`.]*$")
+NGHE_DONG_RE = re.compile(r"(?m)^[\s>*\-`|\[]*\d+(?::\d{1,2}){0,2}(?:[.,]\d+)?\s*s?[\]*`]*\s*\|[^|\n]*\|\s*\S")
+
+
+def nghe_am_thanh(path: str, prompt: str, kiem_tra_huy=None, theo_doi=None) -> str:
+    """Gửi MỘT file âm thanh và lời nhờ `prompt` cho Grok (cuộc trò chuyện mới), chờ Grok nghe xong rồi trả toàn bộ chữ trên trang (có ít nhất một dòng `giây | cảm xúc | câu`, hoặc dòng `DONE`
+    khi đoạn không có lời). Người gọi (`phu_de_grok.parse`) tự đọc các dòng. `theo_doi(chữ)` báo tiến độ; `kiem_tra_huy()` được gọi mỗi vòng chờ và tự ném lỗi khi người dùng huỷ. Lỗi là GrokWebError."""
+    from pathlib import Path
+    if not Path(path).is_file():
+        raise GrokWebError("Không thấy file âm thanh để gửi cho Grok.")
+    path = str(path).replace("\\", "/")
+    bao = theo_doi or (lambda _t: None)
+    if not _browser_lock.acquire(timeout=QUEUE_TIMEOUT):
+        raise GrokWebError(f"{LABEL} đang bận với lượt khác, hãy thử lại sau.")
+    try:
+        cdp, sid = _page()
+        bao("đang mở grok.com...")
+        _open(cdp, sid)                                                       # trang gốc = cuộc trò chuyện mới
+        cdp.call("DOM.enable", session=sid)
+        doc = cdp.call("DOM.getDocument", {"depth": 1}, session=sid)
+        node = cdp.call("DOM.querySelector", {"nodeId": doc["root"]["nodeId"], "selector": "input[type=file]"}, session=sid).get("nodeId")
+        if not node:
+            raise GrokWebError("Không thấy ô chọn file của Grok: giao diện trang có thể đã đổi.")
+        cdp.call("DOM.setFileInputFiles", {"files": [path], "nodeId": node}, session=sid)
+        bao("đang tải âm thanh lên...")
+        t0 = time.time()
+        while time.time() - t0 < NGHE_UPLOAD_TIMEOUT:                          # không còn thẻ đang tải và nút Gửi bật (nút chỉ bật khi đã nhận file)
+            if kiem_tra_huy:
+                kiem_tra_huy()
+            try:
+                st = json.loads(chat_web._eval(cdp, sid, _OCR_ATTACH_SCRIPT))
+            except Exception:
+                st = {}
+            by = st.get("by") or {}
+            la = sorted(k for k in by if k not in ("uploading", "ready"))
+            if la:
+                raise GrokWebError(f"{LABEL} báo lỗi khi tải âm thanh lên (trạng thái \"{la[0]}\").")
+            if st.get("send") and not by.get("uploading"):
+                break
+            time.sleep(0.5)
+        else:
+            raise GrokWebError(f"{LABEL} chưa nhận xong file âm thanh sau {NGHE_UPLOAD_TIMEOUT} giây (quá lớn, định dạng không được nhận hoặc bị từ chối).")
+        chat_web._eval(cdp, sid, _js("(() => { const e = [...document.querySelectorAll(__INPUT__)].find((x) => x.offsetParent !== null); if (e) e.focus(); return !!e; })()"))
+        cdp.call("Input.insertText", {"text": prompt}, session=sid, timeout=30)
+        time.sleep(0.8)
+        chat_web._press_enter(cdp, sid)
+        bao("Grok đang nghe...")
+        t_send, last, changed = time.time(), "", time.time()
+        while time.time() - t_send < NGHE_ANSWER_TIMEOUT:
+            if kiem_tra_huy:
+                kiem_tra_huy()
+            time.sleep(1.0)
+            cur = chat_web._eval(cdp, sid, "document.body.innerText") or ""
+            now = time.time()
+            if cur != last:
+                last, changed = cur, now
+                n = len(NGHE_DONG_RE.findall(cur))
+                if n:
+                    bao(f"Grok đang trả lời ({n} câu)...")
+                continue
+            yen = now - changed
+            n = len(NGHE_DONG_RE.findall(cur))
+            if (NGHE_DONE_RE.search(cur) and yen >= 2.0) or (n and yen >= NGHE_YEN_LANG):
+                _set_last(True)
+                if _session is not None:
+                    _session["used"] = time.time()
+                return cur
+            if now - t_send > 20 and _OCR_GIOI_HAN.search(cur):
+                raise GrokWebError(f"{LABEL} báo hết lượt hoặc giới hạn sử dụng.")
+            if not n and yen >= NGHE_KHONG_DONG and now - t_send >= NGHE_KHONG_DONG:
+                raise GrokWebError(f"{LABEL} trả lời nhưng không có dòng lời nào đúng định dạng (có thể Grok không nhận hoặc không nghe được file âm thanh). Đoạn cuối trang: \"{cur.strip()[-160:]}\"")
+        raise GrokWebError(f"{LABEL} không trả lời xong sau {NGHE_ANSWER_TIMEOUT // 60} phút.")
+    except GrokWebError as e:
+        _set_last(False, str(e))
+        raise
+    except RuntimeError:
+        raise                                                                  # huỷ ("Đã huỷ") đi thẳng lên tác vụ
+    except Exception as e:
+        try:
+            _close_session()
+        except Exception:
+            pass
+        err = GrokWebError(f"Không điều khiển được trình duyệt ({type(e).__name__}: {str(e)[:80]}).")
+        _set_last(False, str(err))
+        raise err from None
+    finally:
+        _browser_lock.release()
+
+
 # ---------------------------------------------------------------- dọn các cuộc trò chuyện cũ
 # Mỗi lần đọc chữ (`ocr_images`) mở MỘT cuộc trò chuyện mới nên lịch sử tài khoản đầy dần. Chạy trong trang grok.com đã đăng nhập, dùng API nội bộ của chính trang.
 # ĐÃ ĐO THẬT (12/11/2026): `GET /rest/app-chat/conversations?pageSize=60` trả 200 `{conversations: [{conversationId, title, starred, createTime, modifyTime, temporary, ...}],

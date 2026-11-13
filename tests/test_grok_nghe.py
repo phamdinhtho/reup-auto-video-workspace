@@ -1,0 +1,441 @@
+"""Grok nghe ÂM THANH để lấy lời gốc và cảm xúc (13/11/2026): đọc câu trả lời, chia đoạn video dài, làm đến đâu lưu đến đó, nhãn cảm xúc đi cùng lời gốc,
+thứ tự nguồn trong `gather_cues` (Grok mặc định bật, OCR bằng AI mặc định tắt) và bước "Gắn nhãn cảm xúc" dùng thẳng nhãn nghe được. Không mở trình duyệt, không gọi AI thật."""
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest import mock
+
+from backend.mo_hinh import DubJob, EditSource
+from backend.services.ai import chat_web, grok_web
+from backend.services.giong_noi import cam_xuc, long_tieng
+from backend.services.kho_video import kho as lib
+from backend.services.phu_de import doc_chu, nguon_loi_goc, phu_de_grok
+from backend.services.tu_dong_hoa import quy_trinh
+
+CUES = [[0.0, 2.5, "你好"], [3.0, 1.5, "你敢骗我？！"], [5.0, 2.0, "再见……"]]
+NHAN = ["binh_thuong", "gian", "buon"]
+
+
+class Base(unittest.TestCase):
+    """Kho tạm có một video `a1` (tệp giả) để lưu lời gốc, nhãn và điểm dừng thật ra đĩa."""
+    DURATION = 90.0
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name) / "kho"
+        (self.root / "Bilibili/K").mkdir(parents=True)
+        (self.root / "Bilibili/K/v.mp4").write_bytes(b"x")
+        self._patches = [mock.patch.object(lib, "LIBRARY_DIR", self.root),
+                         mock.patch.object(lib, "INDEX_FILE", self.root / "index.json"),
+                         mock.patch.object(lib, "_index_cache", None)]
+        for p in self._patches:
+            p.start()
+        lib._save_index([{"id": "a1", "key": "k:a1", "url": "", "title": "标题", "description": "说明", "platform": "Bilibili", "size": 7, "duration": self.DURATION,
+                          "rel": "Bilibili/K/v.mp4", "ext": "mp4", "added_at": "2026-10-01T10:00:00"}])
+
+    def tearDown(self):
+        for p in reversed(self._patches):
+            p.stop()
+        self._tmp.cleanup()
+
+
+class ParseTest(unittest.TestCase):
+    def test_dong_dung_dinh_dang(self):
+        out = phu_de_grok.parse("0.5 | binh_thuong | 你好\n3 | gian | 你敢骗我？！\nDONE")
+        self.assertEqual(out, [(0.5, "binh_thuong", "你好"), (3.0, "gian", "你敢骗我？！")])
+
+    def test_chiu_duoc_moc_phut_giay_dau_phay_va_markdown(self):
+        txt = "- **1:05** | vui | A\n| 01:02:03.5 | buon | B |\n12,5 s | thi_tham | C\n> `7` | nhan-manh | D"
+        out = phu_de_grok.parse(txt)
+        self.assertEqual(out, [(7.0, "nhan_manh", "D"), (12.5, "thi_tham", "C"), (65.0, "vui", "A"), (3723.5, "buon", "B")])
+
+    def test_ma_cam_xuc_viet_hoa_la_hoac_bo_trong_van_giu_loi_thoai(self):
+        out = phu_de_grok.parse("1 | Vui | A\n2 | cuoi_lon | B\n3 | | C")
+        self.assertEqual([n for _, n, _ in out], ["vui", "binh_thuong", "binh_thuong"], "mã lạ hoặc để trống thì coi là bình thường, không làm mất câu thoại")
+        self.assertEqual([c for _, _, c in out], ["A", "B", "C"])
+
+    def test_bo_loi_nhac_bi_lap_lai_tren_trang_va_dong_rong(self):
+        loi_nhac = phu_de_grok.prompt_for("zh")
+        self.assertEqual(phu_de_grok.parse(loi_nhac), [], "lời nhờ hiện trên trang không được đọc thành lời thoại")
+        self.assertEqual(phu_de_grok.parse("5 | vui | \n6 | vui |   |"), [])
+
+    def test_sap_theo_gio(self):
+        out = phu_de_grok.parse("9 | vui | B\n2 | vui | A")
+        self.assertEqual([c for _, _, c in out], ["A", "B"])
+
+    def test_loi_nhac_neu_du_tam_ma_cam_xuc_va_dong_done(self):
+        p = phu_de_grok.prompt_for("zh")
+        for ma in cam_xuc.NHAN:
+            self.assertIn(ma, p)
+        self.assertIn("DONE", p)
+        self.assertIn("simplified Chinese", p)
+        self.assertIn("the original language", phu_de_grok.prompt_for(None))
+
+
+class KeHoachTest(unittest.TestCase):
+    def test_chia_deu_khong_de_doan_cuoi_ngan_cut(self):
+        with mock.patch.object(phu_de_grok, "DOAN_GIAY", 600):
+            kh = phu_de_grok.ke_hoach(1250)
+        self.assertEqual(len(kh), 3)
+        self.assertAlmostEqual(sum(d for _, d in kh), 1250, places=2)
+        self.assertEqual([b for b, _ in kh], [0.0, round(1250 / 3, 3), round(2 * 1250 / 3, 3)])
+        self.assertTrue(all(d <= 600 for _, d in kh))
+
+    def test_video_ngan_chi_mot_doan(self):
+        self.assertEqual(phu_de_grok.ke_hoach(90), [(0.0, 90.0)])
+
+
+class NhanCuesTest(Base):
+    def test_luu_va_doc_nhan_theo_tung_dong(self):
+        lib.save_cues("a1", "zh", CUES, by="grok")
+        self.assertTrue(lib.save_nhan_cues("a1", CUES, NHAN))
+        self.assertEqual(lib.get_nhan_cues("a1", CUES), NHAN)
+
+    def test_chua_luu_hoac_khac_do_dai_la_none(self):
+        lib.save_cues("a1", "zh", CUES, by="grok")
+        self.assertIsNone(lib.get_nhan_cues("a1", CUES))
+        self.assertFalse(lib.save_nhan_cues("a1", CUES, NHAN[:2]))
+
+    def test_luu_lai_loi_goc_cung_nguon_van_giu_nhan_ke_ca_khi_duyet_sua_gio(self):
+        lib.save_cues("a1", "zh", CUES, by="grok")
+        lib.save_nhan_cues("a1", CUES, NHAN)
+        sua = [[0.2, 2.0, c[2]] for c in CUES]                       # người dùng chỉnh mốc giờ ở bước duyệt, chữ giữ nguyên
+        lib.save_cues("a1", "zh", sua)
+        self.assertEqual(lib.get_nhan_cues("a1", sua), NHAN)
+
+    def test_bo_bot_mot_dong_cuoi_van_dung_duoc_nhan_cua_cac_dong_con_lai(self):
+        cues = [[float(i), 1.0, f"câu {i}"] for i in range(20)]
+        nhan = ["vui" if i % 2 else "binh_thuong" for i in range(20)]
+        lib.save_cues("a1", "zh", cues, by="grok")
+        lib.save_nhan_cues("a1", cues, nhan)
+        self.assertEqual(lib.get_nhan_cues("a1", cues[:19]), nhan[:19], "cắt đoạn kết làm mất một dòng: các dòng còn lại giữ nhãn")
+
+    def test_chu_doi_nhieu_hoac_nguon_khac_thi_khong_dung_nhan_cu(self):
+        lib.save_cues("a1", "zh", CUES, by="grok")
+        lib.save_nhan_cues("a1", CUES, NHAN)
+        khac = [[0.0, 1.0, "hoàn toàn khác"], [2.0, 1.0, "nội dung khác"], [4.0, 1.0, "lại khác"]]
+        self.assertIsNone(lib.get_nhan_cues("a1", khac))
+        lib.save_cues("a1", "zh", CUES, by="asr")                  # nguồn khác ghi đè lời gốc: nhãn của Grok không còn hợp lệ
+        self.assertIsNone(lib.get_nhan_cues("a1", CUES))
+
+    def test_dong_trung_chu_lay_nhan_theo_thu_tu(self):
+        cues = [[0.0, 1.0, "à"], [2.0, 1.0, "à"], [4.0, 1.0, "à"]]
+        lib.save_cues("a1", "zh", cues, by="grok")
+        lib.save_nhan_cues("a1", cues, ["vui", "buon", "gian"])
+        self.assertEqual(lib.get_nhan_cues("a1", cues), ["vui", "buon", "gian"])
+
+
+class RunTest(Base):
+    DURATION = 1500.0                                              # 3 đoạn 500 giây khi DOAN_GIAY = 600
+
+    def setUp(self):
+        super().setUp()
+        self.hoi: list = []
+        self._doan = mock.patch.object(phu_de_grok, "DOAN_GIAY", 600)
+        self._doan.start()
+        self.addCleanup(self._doan.stop)
+
+    def chay(self, tra_loi, lang="zh"):
+        """`tra_loi(k)` trả chữ trả lời của Grok cho lần hỏi thứ k (k đếm từ 0 trong lần chạy này)."""
+        def nghe(path, prompt, kiem_tra_huy=None, theo_doi=None):
+            self.hoi.append(path)
+            return tra_loi(len(self.hoi) - 1)
+        with mock.patch.object(phu_de_grok, "_nguon_am_thanh", return_value="x.mp4"), \
+                mock.patch.object(phu_de_grok, "_tach_am_thanh", side_effect=lambda nguon, bd, dai, out: f"doan@{bd}"), \
+                mock.patch.object(grok_web, "nghe_am_thanh", nghe):
+            return phu_de_grok.run({}, lib.get_item("a1"), lang)
+
+    TRA_LOI = ["2 | binh_thuong | một\n9 | vui | hai\nDONE", "1 | gian | ba\nDONE", "4 | buon | bốn\nDONE"]
+
+    def test_cong_moc_gio_cua_tung_doan_va_luu_loi_goc_kem_nhan(self):
+        out = self.chay(lambda k: self.TRA_LOI[k])
+        self.assertEqual(out["by"], "grok")
+        self.assertEqual([c[2] for c in out["cues"]], ["một", "hai", "ba", "bốn"])
+        self.assertEqual([c[0] for c in out["cues"]], [2.0, 9.0, round(500 + 1, 2), round(1000 + 4, 2)])
+        self.assertEqual(out["nhan"], ["binh_thuong", "vui", "gian", "buon"])
+        self.assertEqual(lib.cues_by("a1"), "grok")
+        self.assertEqual(lib.get_cues("a1")[1], out["cues"])
+        self.assertEqual(lib.get_nhan_cues("a1", out["cues"]), out["nhan"])
+        self.assertEqual(lib.get_checkpoint("a1", phu_de_grok.TEN_DIEM_DUNG, phu_de_grok._khoa_diem_dung(lib.get_item("a1"), "zh", 3)), {}, "xong thì dọn điểm dừng")
+
+    def test_cat_ngang_giua_chung_chay_lai_chi_nghe_tiep_cac_doan_con_thieu(self):
+        def hong_o_doan_hai(k):
+            if k == 1:
+                raise grok_web.GrokWebError("Grok bận")
+            return self.TRA_LOI[k]
+        with self.assertRaises(grok_web.GrokWebError):
+            self.chay(hong_o_doan_hai)
+        self.assertEqual(len(self.hoi), 2, "đoạn 1 xong, đoạn 2 hỏng")
+        self.assertIsNone(lib.cues_by("a1"), "chưa nghe đủ thì chưa lưu lời gốc")
+        self.hoi.clear()
+        out = self.chay(lambda k: self.TRA_LOI[k + 1])             # lần này hỏi lại: chỉ còn đoạn 2 và 3
+        self.assertEqual(self.hoi, ["doan@500.0", "doan@1000.0"], "đoạn đầu đã nghe và lưu từ lần trước nên không nghe lại")
+        self.assertEqual([c[2] for c in out["cues"]], ["một", "hai", "ba", "bốn"])
+
+    def test_chay_lai_khi_da_co_loi_grok_thi_dung_lai_khong_hoi(self):
+        self.chay(lambda k: self.TRA_LOI[k])
+        self.hoi.clear()
+        out = self.chay(lambda k: (_ for _ in ()).throw(AssertionError("không được hỏi Grok lại")))
+        self.assertEqual(out["by"], "saved")
+        self.assertEqual(out["nhan"], ["binh_thuong", "vui", "gian", "buon"])
+        self.assertEqual(self.hoi, [])
+
+    def test_doan_im_lang_co_done_khong_co_dong_la_hop_le(self):
+        out = self.chay(lambda k: ["DONE", "3 | vui | chỉ ở giữa\nDONE", "DONE"][k])
+        self.assertEqual([c[2] for c in out["cues"]], ["chỉ ở giữa"])
+        self.assertEqual(out["cues"][0][0], 503.0)
+
+    def test_khong_nghe_thay_loi_nao_la_loi_ro_rang(self):
+        with self.assertRaises(RuntimeError) as cm:
+            self.chay(lambda k: "DONE")
+        self.assertIn("không thấy lời nào", str(cm.exception))
+        self.assertIsNone(lib.cues_by("a1"))
+
+    def test_moc_gio_vuot_do_dai_doan_la_nham_don_vi(self):
+        with self.assertRaises(RuntimeError) as cm:
+            self.chay(lambda k: "5000 | vui | sai đơn vị\nDONE")
+        self.assertIn("vượt quá độ dài", str(cm.exception))
+
+    def test_dong_lap_o_cho_noi_hai_doan_chi_giu_mot(self):
+        out = self.chay(lambda k: ["499 | vui | cuối đoạn một\nDONE", "0.5 | vui | cuối đoạn một\n20 | vui | khác\nDONE", "DONE"][k])
+        self.assertEqual([c[2] for c in out["cues"]], ["cuối đoạn một", "khác"])
+
+    def test_video_qua_dai_bao_chia_nho(self):
+        lib._save_index([{**lib.get_item("a1"), "duration": 4 * 3600.0}])
+        with self.assertRaises(RuntimeError) as cm:
+            self.chay(lambda k: "DONE")
+        self.assertIn("chia", str(cm.exception))
+
+
+class KiemTraNgheTest(unittest.TestCase):
+    """Nút "Thử nghe": so lời Grok nghe được với đáp án của đoạn tiếng nói tự tạo (đoạn tiếng và Grok đều giả)."""
+    THAT = [(0.0, "A", "vui"), (6.0, "B", "gian"), (12.0, "C", "buon")]
+
+    def chay(self, tra_loi):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        with mock.patch.object(phu_de_grok, "THU_MUC_BIEN_TAP", Path(tmp.name)), \
+                mock.patch.object(phu_de_grok, "_tao_doan_thu", return_value=("x.mp3", self.THAT)), \
+                mock.patch.object(grok_web, "nghe_am_thanh", return_value=tra_loi) as nghe:
+            return phu_de_grok.kiem_tra(), nghe
+
+    def test_do_lech_gio_va_nhan_tung_cau(self):
+        kq, nghe = self.chay("0.4 | vui | A\n6.2 | binh_thuong | B\n12.5 | buon | C\nDONE")
+        self.assertTrue(kq["ok"])
+        self.assertEqual(kq["so_dong"], 3)
+        self.assertEqual([c["lech"] for c in kq["cau"]], [0.4, 0.2, 0.5])
+        self.assertEqual(kq["lech_trung_binh"], 0.37)
+        self.assertEqual([c["grok_nhan"] for c in kq["cau"]], ["vui", "binh_thuong", "buon"])
+        self.assertEqual([c["nhan_mong_doi"] for c in kq["cau"]], ["vui", "gian", "buon"])
+        self.assertIn("Vietnamese", nghe.call_args.args[1])
+
+    def test_thieu_cau_thi_khong_ok_nhung_van_tra_phan_nghe_duoc(self):
+        kq, _ = self.chay("1 | vui | A\nDONE")
+        self.assertFalse(kq["ok"])
+        self.assertEqual(kq["so_dong"], 1)
+        self.assertIsNone(kq["cau"][1]["grok_giay"])
+        self.assertEqual(kq["lech_trung_binh"], 1.0)
+
+    def test_route_da_dang_ky(self):
+        from backend.routes.ai import quan_ly_ai
+        self.assertIn("/api/grok/nghe-thu", [r.path for r in quan_ly_ai.bo_dinh_tuyen.routes])
+
+    def test_cau_thu_co_du_ba_kieu_giong_va_nhan_hop_le(self):
+        self.assertEqual(len(phu_de_grok.CAU_THU), 3)
+        for _chu, _tham_so, nhan in phu_de_grok.CAU_THU:
+            self.assertIn(nhan, cam_xuc.NHAN)
+
+
+class NguonLoiGocRouteTest(unittest.TestCase):
+    def test_get_va_put_cong_tac(self):
+        import asyncio
+        from backend.mo_hinh import CapNhatNguonLoiGoc
+        from backend.routes.phu_de import lay_phu_de
+        with tempfile.TemporaryDirectory() as td, mock.patch.object(nguon_loi_goc, "CONFIG_FILE", Path(td) / "loi_goc.json"), \
+                mock.patch.dict(os.environ, {}, clear=False), mock.patch.object(grok_web, "da_dang_nhap", return_value=False):
+            os.environ.pop("LOI_GOC_GROK_NGHE", None)
+            os.environ.pop("LOI_GOC_OCR_AI", None)
+            self.assertEqual(asyncio.run(lay_phu_de.lay_nguon_loi_goc()), {"grok_nghe": True, "ocr_ai": False, "grok_dang_nhap": False})
+            kq = asyncio.run(lay_phu_de.doi_nguon_loi_goc(CapNhatNguonLoiGoc(ocr_ai=True)))
+            self.assertEqual(kq, {"grok_nghe": True, "ocr_ai": True, "grok_dang_nhap": False}, "chỉ đổi trường được gửi")
+            kq = asyncio.run(lay_phu_de.doi_nguon_loi_goc(CapNhatNguonLoiGoc(grok_nghe=False)))
+            self.assertEqual(kq, {"grok_nghe": False, "ocr_ai": True, "grok_dang_nhap": False})
+
+
+class NguonLoiGocTest(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        p = mock.patch.object(nguon_loi_goc, "CONFIG_FILE", Path(self._tmp.name) / "loi_goc.json")
+        p.start()
+        self.addCleanup(p.stop)
+        e = mock.patch.dict(os.environ, {}, clear=False)
+        e.start()
+        self.addCleanup(e.stop)
+        for k in ("LOI_GOC_GROK_NGHE", "LOI_GOC_OCR_AI"):
+            os.environ.pop(k, None)
+
+    def test_mac_dinh_grok_nghe_bat_va_ocr_ai_tat(self):
+        self.assertTrue(nguon_loi_goc.grok_nghe_bat())
+        self.assertFalse(nguon_loi_goc.ocr_ai_bat())
+        self.assertEqual(nguon_loi_goc.doc(), {"grok_nghe": True, "ocr_ai": False})
+
+    def test_ghi_roi_doc_lai_va_chi_nhan_khoa_hop_le(self):
+        nguon_loi_goc.ghi(grok_nghe=False, ocr_ai=True, la="x")
+        self.assertFalse(nguon_loi_goc.grok_nghe_bat())
+        self.assertTrue(nguon_loi_goc.ocr_ai_bat())
+        nguon_loi_goc.ghi(ocr_ai="co")                             # không phải bool: bỏ qua
+        self.assertTrue(nguon_loi_goc.ocr_ai_bat())
+
+    def test_bien_moi_truong_uu_tien_hon_file(self):
+        nguon_loi_goc.ghi(grok_nghe=True)
+        with mock.patch.dict(os.environ, {"LOI_GOC_GROK_NGHE": "0", "LOI_GOC_OCR_AI": "1"}):
+            self.assertFalse(nguon_loi_goc.grok_nghe_bat())
+            self.assertTrue(nguon_loi_goc.ocr_ai_bat())
+
+
+class GatherCuesTest(Base):
+    """Thứ tự nguồn: đã lưu → phụ đề YouTube → (OCR nếu bật và video có phụ đề cứng) → Grok nghe → whisper → Meta AI."""
+    HARD = {"pos": "auto", "lang": "zh"}
+
+    def setUp(self):
+        super().setUp()
+        self.goi: list = []
+        ps = {
+            "stt": mock.patch.object(quy_trinh, "_stt_ready", return_value=False),
+            "meta": mock.patch.object(quy_trinh.meta_web, "status", return_value={"logged_in_at": None}),
+            "grok_dn": mock.patch.object(grok_web, "da_dang_nhap", return_value=True),
+            "doc": mock.patch.object(doc_chu, "co_the_doc_chu", return_value=True),
+            "grok_run": mock.patch.object(quy_trinh.phu_de_grok, "run", side_effect=self._grok),
+            "ocr": mock.patch.object(quy_trinh, "_read_hard_subs", side_effect=self._ocr),
+        }
+        for p in ps.values():
+            p.start()
+            self.addCleanup(p.stop)
+
+    def _grok(self, job, item, lang):
+        self.goi.append("grok")
+        return {"lang": lang, "cues": CUES, "by": "grok", "nhan": NHAN}
+
+    def _ocr(self, item, hard, run, job=None, **kw):
+        self.goi.append("ocr")
+        return "zh", [[0.0, 20.0, "ocr"]]                          # phủ > 5% thời lượng video (90 giây) nên không bị coi là "đọc được quá ít"
+
+    def gather(self, hard=None, **kw):
+        return quy_trinh.gather_cues(lib.get_item("a1"), "zh", hard=hard, **kw)
+
+    def with_toggles(self, grok=True, ocr=False):
+        p1 = mock.patch.object(nguon_loi_goc, "grok_nghe_bat", return_value=grok)
+        p2 = mock.patch.object(nguon_loi_goc, "ocr_ai_bat", return_value=ocr)
+        p1.start(); p2.start()
+        self.addCleanup(p1.stop); self.addCleanup(p2.stop)
+
+    def test_mac_dinh_video_thuong_nghe_bang_grok(self):
+        self.with_toggles()
+        cues, lang, by = self.gather()
+        self.assertEqual((by, cues, self.goi), ("grok", CUES, ["grok"]))
+
+    def test_video_co_phu_de_cung_nhung_ocr_tat_thi_van_nghe_bang_grok(self):
+        self.with_toggles(ocr=False)
+        _, _, by = self.gather(hard=self.HARD)
+        self.assertEqual((by, self.goi), ("grok", ["grok"]), "OCR tắt thì không đọc chữ trên hình dù video có phụ đề cứng")
+
+    def test_ocr_bat_va_video_co_phu_de_cung_thi_doc_chu_truoc(self):
+        self.with_toggles(ocr=True)
+        _, _, by = self.gather(hard=self.HARD)
+        self.assertEqual((by, self.goi), ("ocr", ["ocr"]))
+
+    def test_ocr_bat_nhung_video_khong_co_phu_de_cung_thi_van_la_grok(self):
+        self.with_toggles(ocr=True)
+        _, _, by = self.gather(hard=None)
+        self.assertEqual((by, self.goi), ("grok", ["grok"]))
+
+    def test_grok_tat_thi_bo_qua_roi_xuong_nguon_sau(self):
+        self.with_toggles(grok=False)
+        with mock.patch.object(quy_trinh.meta_web, "status", return_value={"logged_in_at": "x"}), \
+                mock.patch.object(quy_trinh, "_transcribe_meta", return_value=("zh", CUES, "meta")):
+            _, _, by = self.gather()
+        self.assertEqual((by, self.goi), ("meta", []))
+
+    def test_grok_chua_dang_nhap_thi_bo_qua(self):
+        self.with_toggles()
+        with mock.patch.object(grok_web, "da_dang_nhap", return_value=False):
+            cues, lang, by = self.gather()
+        self.assertEqual((cues, by, self.goi), (None, None, []))
+
+    def test_grok_loi_thi_ghi_loi_roi_xuong_nguon_sau_chu_khong_chet(self):
+        self.with_toggles()
+        ghi = {"steps": []}
+        with mock.patch.object(quy_trinh.phu_de_grok, "run", side_effect=grok_web.GrokWebError("Grok bận")), \
+                mock.patch.object(quy_trinh.meta_web, "status", return_value={"logged_in_at": "x"}), \
+                mock.patch.object(quy_trinh, "_transcribe_meta", return_value=("zh", CUES, "meta")):
+            _, _, by = self.gather(ghi=ghi)
+        self.assertEqual(by, "meta")
+        buoc = {b["key"]: b for b in ghi["steps"]}
+        self.assertEqual(buoc["src:grok"]["status"], "error")
+        self.assertIn("Grok bận", buoc["src:grok"]["detail"])
+
+    def test_nguoi_dung_huy_thi_khong_roi_xuong_nguon_khac(self):
+        self.with_toggles()
+        with mock.patch.object(quy_trinh.phu_de_grok, "run", side_effect=RuntimeError("Đã huỷ")), \
+                mock.patch.object(quy_trinh.meta_web, "status", return_value={"logged_in_at": "x"}), \
+                mock.patch.object(quy_trinh, "_transcribe_meta", side_effect=AssertionError("không được chạy tiếp sau khi huỷ")):
+            with self.assertRaises(RuntimeError) as cm:
+                self.gather(job={"cancel": True})
+        self.assertIn("huỷ", str(cm.exception))
+
+    def test_ban_da_luu_tu_grok_van_dung_lai_ke_ca_video_co_phu_de_cung_khi_ocr_tat(self):
+        self.with_toggles(ocr=False)
+        lib.save_cues("a1", "zh", CUES, by="grok")
+        cues, _, by = self.gather(hard=self.HARD)
+        self.assertEqual((by, cues, self.goi), ("saved", CUES, []))
+
+    def test_ban_da_luu_tu_am_thanh_bi_bo_khi_ocr_bat_va_video_co_phu_de_cung(self):
+        self.with_toggles(ocr=True)
+        lib.save_cues("a1", "zh", CUES, by="grok")
+        _, _, by = self.gather(hard=self.HARD)
+        self.assertEqual((by, self.goi), ("ocr", ["ocr"]), "hành vi cũ khi OCR bật: video có phụ đề cứng đọc lại từ chữ trên hình")
+
+
+class BuocCamXucDungNhanNgheTest(Base):
+    def _chay(self, lib_item="a1"):
+        job: dict = {}
+        req = DubJob(video=EditSource(kind="library", ref="a1"), cues=CUES, src_lang="zh", langs=["vi"])
+        import threading
+        with mock.patch.object(chat_web, "enabled", return_value=True), \
+                mock.patch.object(chat_web, "ask", side_effect=AssertionError("đã có nhãn nghe được thì không nhờ DeepSeek đoán")), \
+                mock.patch.object(chat_web, "reset_session"):
+            nhan = long_tieng._buoc_cam_xuc(job, req, CUES, lib_item, None, [], threading.Lock())
+        return job, nhan
+
+    def test_co_nhan_grok_nghe_thi_dung_thang_va_khong_hoi_deepseek(self):
+        lib.save_cues("a1", "zh", CUES, by="grok")
+        lib.save_nhan_cues("a1", CUES, NHAN)
+        job, nhan = self._chay()
+        self.assertEqual(nhan, NHAN)
+        b = next(b for b in job["steps"] if b["key"] == "emotion")
+        self.assertEqual(b["status"], "done")
+        self.assertIn("Grok", b["detail"])
+        self.assertIn("2/3 dòng có biểu cảm", b["detail"])
+
+    def test_nhan_la_trong_file_duoc_doi_thanh_binh_thuong(self):
+        lib.save_cues("a1", "zh", CUES, by="grok")
+        lib.save_nhan_cues("a1", CUES, ["vui", "khong_co_nhan_nay", "buon"])
+        _, nhan = self._chay()
+        self.assertEqual(nhan, ["vui", "binh_thuong", "buon"])
+
+    def test_khong_co_nhan_nghe_duoc_thi_van_hoi_deepseek_nhu_cu(self):
+        lib.save_cues("a1", "zh", CUES, by="asr")
+        with mock.patch.object(chat_web, "enabled", return_value=True), \
+                mock.patch.object(chat_web, "ask", return_value="1|binh_thuong\n2|gian\n3|buon\nDONE") as ask, \
+                mock.patch.object(chat_web, "reset_session"):
+            import threading
+            nhan = long_tieng._buoc_cam_xuc({}, DubJob(video=EditSource(kind="library", ref="a1"), cues=CUES, src_lang="zh", langs=["vi"]),
+                                             CUES, "a1", None, [], threading.Lock())
+        self.assertEqual(nhan, NHAN)
+        self.assertEqual(ask.call_count, 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

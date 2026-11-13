@@ -12,6 +12,7 @@ hai file `<tiêu đề> (hình).mp4` + `<tiêu đề> (tiếng).m4a`, không gh�
 """
 
 import copy
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -445,15 +446,20 @@ def _luu_cues(item_id: str, lang: str | None, cues: list, by: str | None, hau_to
             path = _file_path(item).with_suffix(hau_to)
             if not _inside(path):
                 return False
+            try:
+                cu = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                cu = {}
+            if not isinstance(cu, dict):
+                cu = {}
             if by is None:
-                try:
-                    by = json.loads(path.read_text(encoding="utf-8")).get("by")
-                except (OSError, ValueError, AttributeError):
-                    by = None
+                by = cu.get("by")
             data = {"lang": lang, "saved_at": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime()),
                     "cues": [[round(float(c[0]), 2), round(float(c[1]), 2), str(c[2])] for c in cues[:CUES_MAX]]}
             if by:
                 data["by"] = by
+            if hau_to == ".cues.json" and cu.get("nhan") and by == cu.get("by"):
+                data["nhan"] = cu["nhan"]            # nhãn cảm xúc nghe được đi cùng lời gốc CÙNG NGUỒN (lưu lại sau khi duyệt sửa giờ); nguồn khác ghi đè thì nhãn không còn hợp lệ
             tmp = path.with_name(path.name + ".tmp")
             tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
             os.replace(tmp, path)
@@ -462,6 +468,60 @@ def _luu_cues(item_id: str, lang: str | None, cues: list, by: str | None, hau_to
         return True
     except (OSError, ValueError, TypeError, IndexError):
         return False
+
+
+NHAN_MAC_DINH = "binh_thuong"    # nhãn cảm xúc của dòng không tìm lại được nhãn đã lưu (cùng mã với `cam_xuc.MAC_DINH`; Kho không import giong_noi)
+NHAN_KHOP_TOI_THIEU = 0.9        # tỉ lệ dòng hiện tại tìm lại được nhãn đã lưu tối thiểu để dùng nhãn (cắt đoạn kết, sửa vài dòng vẫn dùng được; chữ đổi nhiều thì không)
+
+
+def _bam_chu(chu) -> str:
+    return hashlib.sha1(str(chu).strip().encode("utf-8")).hexdigest()[:8]
+
+
+def save_nhan_cues(item_id: str, cues: list, nhan: list) -> bool:
+    """Lưu nhãn cảm xúc từng dòng của lời gốc đã lưu (nghe được từ giọng nói, xem `phu_de_grok`) NGAY TRONG file `.cues.json` (khoá `nhan`: [[băm chữ, nhãn], ...] theo thứ tự dòng).
+    Khớp lại theo băm CHỮ chứ không theo vị trí, nên cắt đoạn kết hay chỉnh giờ ở bước duyệt vẫn dùng được (`get_nhan_cues`). Phải gọi SAU `save_cues` của chính bản lời đó.
+    Lỗi ghi chỉ trả False (bước "Gắn nhãn cảm xúc" sẽ nhờ DeepSeek đoán như khi không có nhãn)."""
+    if not LIBRARY_ENABLED or not cues or len(cues) != len(nhan):
+        return False
+    try:
+        with _index_lock:
+            item = next((i for i in _load_index() if i.get("id") == item_id), None)
+            path = _cues_path(item, "cues_rel") if item else None
+            if path is None:
+                return False
+            data = json.loads(path.read_text(encoding="utf-8"))
+            data["nhan"] = [[_bam_chu(c[2]), str(n)[:20]] for c, n in zip(cues[:CUES_MAX], nhan)]
+            tmp = path.with_name(path.name + ".tmp")
+            tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+            os.replace(tmp, path)
+        return True
+    except (OSError, ValueError, TypeError, IndexError, AttributeError):
+        return False
+
+
+def get_nhan_cues(item_id: str, cues: list) -> list | None:
+    """Nhãn cảm xúc (mã) cho từng dòng của `cues`, lấy từ nhãn đã lưu cạnh lời gốc (`save_nhan_cues`); None nếu chưa có hoặc chữ đã đổi quá nhiều (ít hơn `NHAN_KHOP_TOI_THIEU`
+    số dòng tìm lại được nhãn). Khớp theo băm chữ, chữ trùng nhau lấy nhãn theo thứ tự; dòng không tìm thấy nhãn là `NHAN_MAC_DINH`."""
+    item = get_item(item_id)
+    path = _cues_path(item) if item else None
+    if path is None or not cues:
+        return None
+    try:
+        cho: dict = {}
+        for h, n in json.loads(path.read_text(encoding="utf-8"))["nhan"]:
+            cho.setdefault(str(h), []).append(str(n))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+    out, khop = [], 0
+    for c in cues:
+        hang = cho.get(_bam_chu(c[2]))
+        if hang:
+            out.append(hang.pop(0))
+            khop += 1
+        else:
+            out.append(NHAN_MAC_DINH)
+    return out if khop >= NHAN_KHOP_TOI_THIEU * len(cues) else None
 
 
 def get_meta_vi(item_id: str, key: str) -> tuple | None:

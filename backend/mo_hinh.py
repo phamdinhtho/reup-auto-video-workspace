@@ -150,6 +150,12 @@ class NhapCookieGrok(BaseModel):
     text: str
 
 
+class CapNhatNguonLoiGoc(BaseModel):
+    """Công tắc nguồn lấy lời gốc dùng AI (xem services/phu_de/nguon_loi_goc.py); trường không gửi thì giữ nguyên."""
+    grok_nghe: bool | None = None       # Grok nghe âm thanh lấy lời và cảm xúc (mặc định bật)
+    ocr_ai: bool | None = None          # đọc chữ in trên hình bằng AI cho video có phụ đề cứng (mặc định tắt)
+
+
 class BatTatDichBangKhoa(BaseModel):
     enabled: bool                 # bật/tắt dịch bằng API key đang dùng (key vẫn được giữ)
 

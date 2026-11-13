@@ -16,6 +16,7 @@ from backend.services.ai import dich as tr
 from backend.services.ai import chat_web
 from backend.services.ai import don_dep_phien
 from backend.services.ai.dich import TRANSLATE_MAX_ITEMS, translate_status, translate_texts
+from backend.services.phu_de import phu_de_grok
 
 
 bo_dinh_tuyen = APIRouter()
@@ -266,6 +267,17 @@ async def kiem_tra_grok():
         return await run_in_threadpool(grok_web.check)
     except grok_web.GrokWebError as loi:
         raise HTTPException(502, str(loi))
+
+
+@bo_dinh_tuyen.post("/api/grok/nghe-thu")
+async def thu_nghe_grok():
+    """Thử cho Grok NGHE một đoạn tiếng nói tự tạo (không dùng dữ liệu của bạn) và so mốc giờ, cảm xúc Grok báo với đáp án. Mất một lượt chat trên grok.com, có thể vài chục giây tới vài phút."""
+    try:
+        return await run_in_threadpool(phu_de_grok.kiem_tra)
+    except grok_web.GrokWebError as loi:
+        raise HTTPException(502, str(loi))
+    except RuntimeError as loi:
+        raise HTTPException(422, str(loi))
 
 
 # Dọn dẹp session chat cũ cho Meta AI, DeepSeek, Gemini, ChatGPT (chừa lại 2 đoạn gần nhất)

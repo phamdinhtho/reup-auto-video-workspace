@@ -778,12 +778,24 @@ def _mep_tren_dai_che(cover) -> float:
     return min(max(0.0, y), 1 - cover.height)
 
 
+def _tom_tat_nhan(nhan: list) -> str:
+    """"2/3 dòng có biểu cảm: giận 1, buồn 1" cho dòng chi tiết của bước Gắn nhãn cảm xúc."""
+    dem = cam_xuc.dem(nhan)
+    ten = lambda ma: cam_xuc.NHAN[ma][0].split(",")[0].lower()
+    return f"{sum(dem.values())}/{len(nhan)} dòng có biểu cảm" + (": " + ", ".join(f"{ten(m)} {n}" for m, n in sorted(dem.items(), key=lambda p: -p[1])) if dem else "")
+
+
 def _buoc_cam_xuc(job: dict, req: DubJob, cues: list, lib_item: str | None, boi_canh: str | None, canh_bao: list, khoa: threading.Lock) -> list | None:
     """Bước "Gắn nhãn cảm xúc" (luôn bật từ 13/11/2026, `req.emotion`): MỘT lần cho cả video, SAU khi có lời gốc và TRƯỚC khi các ngôn ngữ dịch/đọc (xem `cam_xuc`). Trả nhãn từng
     dòng theo thứ tự `cues`, hoặc None khi không bật / không gắn được. KHÔNG bao giờ làm hỏng việc lồng tiếng: DeepSeek chưa bật hay lỗi thì các dòng đoán theo dấu câu
     và có cảnh báo; lỗi bất ngờ thì bỏ biểu cảm; chỉ việc huỷ hoặc tạm dừng mới dừng cả tác vụ. Có mục Kho thì từng lô lưu ngay khi xong (`kho.save_checkpoint`)."""
     if not req.emotion or not cues:
         return None
+    nghe = kho.get_nhan_cues(lib_item, cues) if lib_item else None   # nhãn Grok nghe được từ chính GIỌNG NÓI (lưu cạnh lời gốc, xem phu_de_grok): dùng thẳng, khỏi nhờ DeepSeek đoán từ chữ
+    if nghe is not None:
+        nhan = [n if n in cam_xuc.NHAN else cam_xuc.MAC_DINH for n in nghe]
+        _ghi_buoc(job, "emotion", "Gắn nhãn cảm xúc", status="done", percent=100, detail=_tom_tat_nhan(nhan) + " · nhãn do Grok nghe từ giọng nói")
+        return nhan
     _ghi_buoc(job, "emotion", "Gắn nhãn cảm xúc", status="running", percent=0, detail="đang chuẩn bị")
     dung_ai = chat_web.enabled()
     nho = None
@@ -800,10 +812,7 @@ def _buoc_cam_xuc(job: dict, req: DubJob, cues: list, lib_item: str | None, boi_
         with khoa:
             canh_bao.append(f"Biểu cảm: không gắn được nhãn cảm xúc ({str(e)[:100]}), giọng đọc đều như thường.")
         return None
-    dem = cam_xuc.dem(nhan)
-    ten = lambda ma: cam_xuc.NHAN[ma][0].split(",")[0].lower()
-    chi_tiet = (f"{sum(dem.values())}/{len(nhan)} dòng có biểu cảm" + (": " + ", ".join(f"{ten(m)} {n}" for m, n in sorted(dem.items(), key=lambda p: -p[1])) if dem else "")
-                + (f" · {st['nho']} dòng dùng lại bản đã lưu" if st["nho"] else ""))
+    chi_tiet = _tom_tat_nhan(nhan) + (f" · {st['nho']} dòng dùng lại bản đã lưu" if st["nho"] else "")
     _ghi_buoc(job, "emotion", status="done", percent=100, detail=chi_tiet)
     with khoa:
         if not dung_ai:

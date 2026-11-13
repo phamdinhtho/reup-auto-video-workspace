@@ -360,6 +360,101 @@ class OcrImagesTest(IsolatedCase):
         self.assertNotIsInstance(cm.exception, g.GrokWebError)
 
 
+class NgheAmThanhTest(IsolatedCase):
+    """`nghe_am_thanh` (13/11/2026): MỘT file âm thanh, chờ tải xong rồi gửi lời nhờ, đọc câu trả lời tới dòng DONE. Trang giả như `OcrImagesTest`; CHƯA chạy với grok.com thật."""
+
+    def chay(self, fake, **kw):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        tep = Path(tmp.name) / "nghe-0.mp3"
+        tep.write_bytes(b"ID3" + b"\0" * 100)
+        cdp = mock.Mock()
+        cdp.call.side_effect = fake.call
+        clock = {"t": 0.0}
+
+        def now():
+            clock["t"] += 0.5
+            return clock["t"]
+
+        def enter(c, s):
+            fake.enters += 1
+        with mock.patch.object(g, "_page", return_value=(cdp, "sid")), mock.patch.object(g, "_open"), mock.patch.object(g.chat_web, "_eval", fake.eval), \
+                mock.patch.object(g.chat_web, "_press_enter", enter), mock.patch.object(g.time, "sleep", lambda s: None), mock.patch.object(g.time, "time", now):
+            return g.nghe_am_thanh(str(tep), "LOI NHO NGHE", **kw)
+
+    SAN_SANG = [{"n": 1, "by": {"uploading": 1}, "send": False}, {"n": 1, "by": {"ready": 1}, "send": True}]
+
+    def test_dinh_kem_mot_file_cho_tai_xong_gui_bang_enter_va_tra_ve_chu_khi_co_done(self):
+        fake = FakeGrok(states=self.SAN_SANG, pages=["(lời nhờ vừa gõ)", "0.5 | vui | 你好\n3 | gian | 你敢骗我\nDONE"])
+        bao: list = []
+        out = self.chay(fake, theo_doi=bao.append)
+        self.assertIn("3 | gian | 你敢骗我", out)
+        self.assertIn("DONE", out)
+        self.assertEqual(len(fake.files), 1)
+        self.assertTrue(fake.files[0].endswith("nghe-0.mp3"))
+        self.assertTrue(all(fake.existed))
+        self.assertEqual(fake.enters, 1)
+        self.assertEqual(fake.typed, "LOI NHO NGHE")
+        self.assertTrue(any("đang trả lời" in t for t in bao), bao)
+        self.assertTrue(g.status()["last"]["ok"])
+
+    def test_chua_tai_xong_thi_chua_gui(self):
+        fake = FakeGrok(states=[{"n": 1, "by": {"uploading": 1}, "send": True}, {"n": 1, "by": {"ready": 1}, "send": True}], pages=["DONE"])
+        self.chay(fake)
+        self.assertEqual(fake.states[0], {"n": 1, "by": {"ready": 1}, "send": True}, "nút Gửi bật mà thẻ còn đang tải thì phải chờ tiếp")
+        self.assertEqual(fake.enters, 1)
+
+    def test_doan_im_lang_chi_co_done_la_ket_qua_hop_le(self):
+        out = self.chay(FakeGrok(states=self.SAN_SANG, pages=["x", "DONE"]))
+        self.assertEqual(out.strip(), "DONE")
+
+    def test_co_dong_nhung_khong_co_done_thi_chi_nhan_khi_chu_dung_yen_du_lau(self):
+        out = self.chay(FakeGrok(states=self.SAN_SANG, pages=["x", "1 | binh_thuong | 你好"]))
+        self.assertIn("你好", out)
+
+    def test_the_bi_loi_la_loi_ro_rang_va_khong_gui_gi(self):
+        fake = FakeGrok(states=[{"n": 1, "by": {"error": 1}, "send": False}])
+        with self.assertRaises(g.GrokWebError) as cm:
+            self.chay(fake)
+        self.assertIn("tải âm thanh", str(cm.exception))
+        self.assertEqual(fake.enters, 0)
+
+    def test_file_khong_bao_gio_len_xong_la_loi_nhac_den_dinh_dang(self):
+        with self.assertRaises(g.GrokWebError) as cm:
+            self.chay(FakeGrok(states=[{"n": 0, "by": {}, "send": None}]))
+        self.assertIn("chưa nhận xong file âm thanh", str(cm.exception))
+        self.assertIn("định dạng", str(cm.exception))
+
+    def test_grok_tra_loi_nhung_khong_co_dong_loi_nao_la_loi_kem_doan_cuoi_trang(self):
+        with self.assertRaises(g.GrokWebError) as cm:
+            self.chay(FakeGrok(states=self.SAN_SANG, pages=["x", "Xin lỗi, tôi không thể nghe file âm thanh này."]))
+        self.assertIn("không có dòng lời nào", str(cm.exception))
+        self.assertIn("không thể nghe file", str(cm.exception))
+
+    def test_het_luot_bao_loi_ngay_de_nguon_khac_tiep_quan(self):
+        fake = FakeGrok(states=self.SAN_SANG, pages=["x", "Bạn đã đạt giới hạn sử dụng. Hãy thử lại sau."])
+        with self.assertRaises(g.GrokWebError) as cm:
+            self.chay(fake)
+        self.assertIn("giới hạn", str(cm.exception))
+
+    def test_file_khong_ton_tai_va_huy_giua_chung(self):
+        with self.assertRaises(g.GrokWebError):
+            g.nghe_am_thanh(str(self.dir / "khong-co.mp3"), "x")
+
+        def huy():
+            raise RuntimeError("Đã huỷ")
+        with self.assertRaises(RuntimeError) as cm:
+            self.chay(FakeGrok(states=self.SAN_SANG), kiem_tra_huy=huy)
+        self.assertEqual(str(cm.exception), "Đã huỷ")
+        self.assertNotIsInstance(cm.exception, g.GrokWebError, "huỷ không bị coi là lỗi Grok để nguồn khác không tiếp quản")
+
+    def test_dong_nhan_ra_dung_dinh_dang_va_khong_nhan_loi_nhac(self):
+        self.assertEqual(len(g.NGHE_DONG_RE.findall("1.5 | vui | A\n- **2:05** | buon | B\n| 3 | gian | C |")), 3)
+        self.assertEqual(g.NGHE_DONG_RE.findall("start_seconds | emotion | original sentence\n- binh_thuong: lời kể"), [])
+        self.assertTrue(g.NGHE_DONE_RE.search("abc\nDONE\n"))
+        self.assertIsNone(g.NGHE_DONE_RE.search("output a line containing only DONE."))
+
+
 class DonChatCuTest(IsolatedCase):
     """Dọn các cuộc trò chuyện cũ: phần Python với DevTools giả, và CHÍNH script chạy trong trang bằng Node với `fetch` giả (kiểm logic giữ/xoá thật)."""
 

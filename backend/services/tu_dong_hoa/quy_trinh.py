@@ -41,8 +41,8 @@ from backend.services.giong_noi.nhan_dang_giong import WHISPER_BIN, _detect_lang
 from backend.services.he_thong.luu_tru import doc_json, ghi_json, tao_ma_moi
 from backend.services.phu_de.phu_de_youtube import lay_phu_de_youtube
 from backend.services.dung_video import anh_bia_moi, chia_video_dai, doan_ket, tach_nhan_vat
-from backend.services.phu_de import che_phu_de, doc_chu, hieu_dinh, phu_de_meta
-from backend.services.ai import annamax, chatgpt_web, dich_som, meta_web, chat_web
+from backend.services.phu_de import che_phu_de, doc_chu, hieu_dinh, nguon_loi_goc, phu_de_grok, phu_de_meta
+from backend.services.ai import annamax, chatgpt_web, dich_som, grok_web, meta_web, chat_web
 from backend.services.ai.dich import (
     META_TITLE_MAX, clip_text, compose_meta_annamax, compose_meta_chatgpt, guess_language, translate_texts, video_context,
 )
@@ -550,6 +550,22 @@ def _transcribe_meta(item: dict, lang: str | None, run: dict | None, job: dict |
     return res.get("lang") or lang, res["cues"], res.get("by") or "meta"
 
 
+def _transcribe_grok(item: dict, lang: str | None, run: dict | None, job: dict | None = None, theo_doi=None) -> tuple:
+    """Lấy lời gốc VÀ cảm xúc từng câu bằng cách gửi ÂM THANH cho Grok nghe (`phu_de_grok.run`; đã có bản Grok lưu từ lần trước thì dùng lại, mỗi đoạn nghe xong lưu ngay). Trả
+    (mã ngôn ngữ, các dòng, nguồn). Quy trình theo lịch: đăng ký tác vụ tạm vào run["pre_job"] để nút Huỷ dừng được bước này."""
+    own = job is None
+    if own:
+        job = _JobTheoDoi({"cancel": bool(run and run["cancel"]), "stage": None, "percent": 0.0}, ghi=theo_doi)
+        if run is not None:
+            run["pre_job"] = job
+    try:
+        res = phu_de_grok.run(job, item, lang)
+    finally:
+        if own and run is not None:
+            run.pop("pre_job", None)
+    return res.get("lang") or lang, res["cues"], res.get("by") or "grok"
+
+
 def _read_hard_subs(item: dict, hard: dict, run: dict | None, job: dict | None = None, theo_doi=None, dich_som_cfg: dict | None = None) -> tuple:
     """Lấy lời gốc từ chữ in trên hình bằng DeepSeek (`doc_chu.run_ocr`, lưu lại khi xong). Trả (mã ngôn ngữ, các dòng).
     Quy trình theo lịch: đăng ký tác vụ tạm vào run["pre_job"] để nút Huỷ dừng được bước này.
@@ -618,10 +634,11 @@ def _ocr_covers_too_little(cues: list, item: dict) -> bool:
 def gather_cues(item: dict, lang_hint: str | None, run: dict | None = None, job: dict | None = None,
                 force_asr: bool = False, hard: dict | None = None, ghi: dict | None = None, dich_som_cfg: dict | None = None) -> tuple:
     """Lời gốc của một mục Kho: (các dòng, mã ngôn ngữ, nguồn) hoặc (None, None, None) nếu không có cách nào.
-    Thứ tự: bản đã lưu từ lần trước ("saved") → phụ đề YouTube ("subtitles") → chữ in trên hình ("ocr", chỉ khi video có phụ
-    đề cứng, `hard` = {"pos", "lang"}, qua DeepSeek) → nhận dạng giọng nói tại máy ("asr", chỉ khi bật WHISPER_ENABLED=1) →
-    Meta AI nghe video ("meta", lưu lại). Mặc định whisper tắt nên là AI. Đọc chữ trên hình lỗi thì rơi xuống hai nguồn nghe
-    sau; không nguồn nào có lời thì nêu lỗi đọc chữ chứ không nói chung chung.
+    Thứ tự: bản đã lưu từ lần trước ("saved") → phụ đề YouTube ("subtitles") → chữ in trên hình ("ocr", chỉ khi người dùng BẬT đọc chữ bằng
+    AI (`nguon_loi_goc.ocr_ai_bat`, MẶC ĐỊNH TẮT từ 13/11/2026) VÀ video có phụ đề cứng, `hard` = {"pos", "lang"}, qua Grok/DeepSeek) → Grok nghe
+    âm thanh ("grok", MẶC ĐỊNH BẬT, cần Grok đã đăng nhập, trả cả cảm xúc từng câu: xem `phu_de_grok`) → nhận dạng giọng nói tại máy ("asr", chỉ
+    khi bật WHISPER_ENABLED=1) → Meta AI nghe video ("meta", lưu lại). Nguồn lỗi thì rơi xuống các nguồn nghe sau; không nguồn nào có lời thì
+    nêu lỗi của Grok / đọc chữ chứ không nói chung chung.
     force_asr: người dùng muốn luôn nghe lại từ âm thanh, bỏ qua hai nguồn đầu (và không đọc chữ trên hình).
     `ghi` (dict có `steps`, cùng dạng `job` của `long_tieng._ghi_buoc`): ghi MỖI NGUỒN đã thử thành một bước con `src:<nguồn>` (xong / bỏ qua kèm lý do / lỗi,
     kèm thời gian) và chữ tiến độ bên trong nguồn thành giai đoạn nhỏ, để trang Kết quả video thấy lời gốc lấy bằng cách nào và mất bao lâu."""
@@ -649,10 +666,13 @@ def gather_cues(item: dict, lang_hint: str | None, run: dict | None = None, job:
     if force_asr:
         hard = None
     ly_do_bo_qua = None
+    ocr_bat = nguon_loi_goc.ocr_ai_bat()                         # đọc chữ in trên hình bằng AI: MẶC ĐỊNH TẮT (13/11/2026), video có phụ đề cứng cũng lấy lời từ âm thanh
+    grok_dang_nhap = grok_web.da_dang_nhap()
+    grok_bat = nguon_loi_goc.grok_nghe_bat() and grok_dang_nhap  # Grok nghe âm thanh lấy lời và cảm xúc: mặc định BẬT, cần Grok đã đăng nhập
     if not force_asr:
         mo("src:saved", "Lời gốc đã lưu từ lần chạy trước")
     saved = None if force_asr else lib.get_cues(item["id"])      # lời gốc đã nhận dạng ở lần chạy trước: khỏi nhận dạng lại
-    if saved and hard and lib.cues_by(item["id"]) not in ("ocr", f"ocr:{hard['pos']}"):
+    if saved and hard and ocr_bat and lib.cues_by(item["id"]) not in ("ocr", f"ocr:{hard['pos']}"):
         saved = None                                             # lời nghe từ âm thanh: video có phụ đề cứng thì đọc chữ trên hình
         ly_do_bo_qua = "Bản đã lưu là lời nghe từ âm thanh, video có phụ đề in trên hình nên đọc lại từ chữ trên hình"
     if saved:
@@ -674,14 +694,17 @@ def gather_cues(item: dict, lang_hint: str | None, run: dict | None = None, job:
             dong("src:subtitles", "skip", f"Không lấy được phụ đề: {_error_text(e)[:120]}")
     ocr_error = None
     doc_duoc_chu = doc_chu.co_the_doc_chu()           # Grok (chính) đã đăng nhập hoặc DeepSeek đã bật
-    if hard and not doc_duoc_chu:
+    if hard and not ocr_bat:
+        mo("src:ocr", "Đọc chữ in trên hình (Grok / DeepSeek)")
+        dong("src:ocr", "skip", "Đọc chữ in trên hình bằng AI đang tắt (bật ở trang AI dịch, tab Lấy lời từ video), lấy lời từ âm thanh")
+    elif hard and not doc_duoc_chu:
         mo("src:ocr", "Đọc chữ in trên hình (Grok / DeepSeek)")
         dong("src:ocr", "skip", "Grok chưa đăng nhập và DeepSeek (web chat) chưa bật nên không đọc được chữ trên hình")
-    if hard and doc_duoc_chu:
+    if hard and ocr_bat and doc_duoc_chu:
         theo_doi = mo("src:ocr", "Đọc chữ in trên hình (Grok / DeepSeek)")
         try:
             lang, cues = _read_hard_subs(item, hard, run, job, **_theo(theo_doi), **({"dich_som_cfg": dich_som_cfg} if dich_som_cfg else {}))
-            can_listen = _stt_ready() or bool(meta_web.status()["logged_in_at"])
+            can_listen = grok_bat or _stt_ready() or bool(meta_web.status()["logged_in_at"])
             if not (can_listen and _ocr_covers_too_little(cues, item)):   # phủ quá ít: nhiều khả năng sai vị trí hoặc không có phụ đề cứng
                 dong("src:ocr", "done", f"{len(cues)} dòng, ngôn ngữ {lang or 'không rõ'}")
                 return cues, lang, "ocr"
@@ -692,6 +715,23 @@ def gather_cues(item: dict, lang_hint: str | None, run: dict | None = None, job:
                 raise                                            # người dùng huỷ: không rơi sang nguồn khác
             ocr_error = _error_text(e)
             dong("src:ocr", "error", ocr_error[:160])
+    grok_error = None
+    if grok_bat:                                                  # Grok nghe ÂM THANH: lời gốc và cảm xúc từng câu (nhãn lưu cạnh lời, bước Gắn nhãn cảm xúc dùng thẳng)
+        theo_doi = mo("src:grok", "Grok nghe âm thanh (lời gốc và cảm xúc)")
+        try:
+            lang, cues, by = _transcribe_grok(item, lang_hint, run, job, **_theo(theo_doi))
+        except BaseException as e:
+            if (run and run["cancel"]) or (job and job.get("cancel")) or not isinstance(e, Exception):
+                dong("src:grok", "error", "Đã huỷ" if isinstance(e, Exception) else _error_text(e)[:160])
+                raise                                            # người dùng huỷ (hoặc ngắt tiến trình): không rơi sang nguồn khác
+            grok_error = _error_text(e)
+            dong("src:grok", "error", grok_error[:160])          # Grok lỗi (hết lượt, không có lời...): rơi xuống các nguồn nghe sau
+        else:
+            dong("src:grok", "done", f"{len(cues)} dòng, ngôn ngữ {lang or 'không rõ'}" + (", dùng bản Grok đã nghe trước đó" if by == "saved" else ""))
+            return cues, lang, by
+    elif nguon_loi_goc.grok_nghe_bat() and not grok_dang_nhap:
+        mo("src:grok", "Grok nghe âm thanh (lời gốc và cảm xúc)")
+        dong("src:grok", "skip", "Grok chưa đăng nhập (đăng nhập ở trang AI dịch, tab Lấy lời từ video)")
     if _stt_ready():
         theo_doi = mo("src:asr", "Nhận dạng giọng nói tại máy")
         try:
@@ -710,6 +750,9 @@ def gather_cues(item: dict, lang_hint: str | None, run: dict | None = None, job:
             raise
         dong("src:meta", "done", f"{len(cues)} dòng, ngôn ngữ {lang or 'không rõ'}")
         return cues, lang, by
+    if grok_error:
+        raise RuntimeError(f"Grok không nghe được âm thanh ({grok_error[:200]})" + (f" và không đọc được chữ in trên hình ({ocr_error[:120]})" if ocr_error else "")
+                           + " và không có cách nghe giọng thay thế.")
     if ocr_error:
         raise RuntimeError(f"Không đọc được chữ in trên hình ({ocr_error[:200]}) và không có cách nghe giọng thay thế.")
     return None, None, None
@@ -826,8 +869,8 @@ def _build_request(item: dict, opts: WorkflowOptions, run: dict | None = None, c
         det = {"lang": set_lang.split("-")[0], "by": "thông số của video"}
     elif asr_lang:
         det = {"lang": asr_lang.split("-")[0], "by": "âm thanh"}
-    elif by == "meta" and src_lang:                              # lời do Meta AI nghe từ video: ngôn ngữ bạn chọn hoặc nền tảng, không nghe lại
-        det = {"lang": src_lang.split("-")[0], "by": "Meta AI"}
+    elif by in ("meta", "grok") and src_lang:                    # lời do Meta AI / Grok nghe từ video: ngôn ngữ bạn chọn hoặc nền tảng, không nghe lại
+        det = {"lang": src_lang.split("-")[0], "by": "Meta AI" if by == "meta" else "Grok nghe âm thanh"}
     elif by == "ocr" and src_lang:                               # lời lấy từ chữ in trên hình: ngôn ngữ của chữ, không nghe âm thanh
         det = {"lang": src_lang.split("-")[0], "by": "chữ trên hình"}
     elif plat_lang:                                              # không có bằng chứng từ lời/âm thanh: theo nền tảng
@@ -1738,7 +1781,7 @@ def process_now(item_id: str, opts: WorkflowOptions, cues: list | None = None, c
         raise HTTPException(409, "Video đang trong quy trình, hãy chờ xong hoặc huỷ trước.")
     req, info = _build_request(item, opts, None, cues, cues_lang, cues_by)
     if cues and cues_by != "subtitles":                          # lời đã duyệt hoặc đã nhận dạng: lưu cạnh video để chạy lại khỏi làm lại
-        lib.save_cues(item_id, cues_lang, cues, by=cues_by if cues_by in ("meta", "ocr", "asr") else None)
+        lib.save_cues(item_id, cues_lang, cues, by=cues_by if cues_by in ("meta", "ocr", "asr", "grok") else None)
     if music is not None:
         req.music, req.music_volume = music, music_volume
     req.make_zip, req.mux_video = make_zip, mux_video

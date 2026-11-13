@@ -43,6 +43,8 @@ class GatherHardSubsTest(unittest.TestCase):
             mock.patch.object(quy_trinh.chat_web, "enabled", lambda: self.enabled),
             mock.patch.object(quy_trinh.doc_chu, "OCR_GROK_UU_TIEN", False),      # không đi đường Grok thật trên máy đã đăng nhập Grok
             mock.patch.object(quy_trinh.meta_web, "status", lambda: {"logged_in_at": ""}),
+            mock.patch.object(quy_trinh.nguon_loi_goc, "ocr_ai_bat", lambda: True),     # OCR bằng AI mặc định TẮT từ 13/11/2026; các test này kiểm đúng đường OCR
+            mock.patch.object(quy_trinh.nguon_loi_goc, "grok_nghe_bat", lambda: False),  # và không để Grok nghe thật chen vào
         ):
             p.start()
             self.addCleanup(p.stop)

@@ -473,6 +473,13 @@ class TienDoTrucTiepTest(LibraryCase):
 class LayLoiGocTest(LibraryCase):
     """Công đoạn "Lời gốc": mỗi nguồn đã thử là một bước con (cấp 2), chữ tiến độ bên trong nguồn là giai đoạn nhỏ (cấp 3), có thời gian thật."""
 
+    def setUp(self):
+        super().setUp()
+        for p in (mock.patch.object(quy_trinh.nguon_loi_goc, "ocr_ai_bat", lambda: True),      # OCR bằng AI mặc định TẮT từ 13/11/2026; các test này kiểm đường OCR
+                  mock.patch.object(quy_trinh.nguon_loi_goc, "grok_nghe_bat", lambda: False)):  # và không để Grok nghe thật chen vào
+            p.start()
+            self.addCleanup(p.stop)
+
     def _gather(self, ghi, **kw):
         return quy_trinh.gather_cues(self.item(), None, ghi=ghi, **kw)
 

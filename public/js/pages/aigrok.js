@@ -32,6 +32,7 @@ function agkRender(d) {
   $("agk-login").disabled = waiting || !d.browser;
   $("agk-cancel").hidden = !waiting;
   $("agk-test").disabled = waiting || !(d.cookies || loggedIn);
+  $("agk-nghe").disabled = waiting || !(d.cookies || loggedIn);
   $("agk-clean").disabled = waiting || !loggedIn;
   $("agk-del").disabled = waiting || !d.cookies;
   if (d.login.state === "failed" && d.login.message) $("agk-note").textContent = d.login.message;
@@ -89,6 +90,23 @@ $("agk-test").addEventListener("click", async () => {
   try {
     const d = await aiRequest("POST", "/api/grok/test");
     note.textContent = `✓ Grok sẵn sàng (${d.ms} ms). Ô chọn file: ${d.files && d.files.length ? (d.files.some((f) => f.multiple) ? "nhận nhiều file" : "một file") : "chưa thấy (hiện sau khi bấm nút đính kèm)"}.`;
+  } catch (e) {
+    note.textContent = "✗ " + e.message;
+  } finally {
+    btn.disabled = false;
+    agkLoad();
+  }
+});
+
+$("agk-nghe").addEventListener("click", async () => {
+  const btn = $("agk-nghe");
+  const note = $("agk-note");
+  btn.disabled = true;
+  note.textContent = "Đang tạo đoạn tiếng nói thử rồi gửi cho Grok nghe (một lượt chat trên grok.com), có thể mất tới vài phút...";
+  try {
+    const d = await aiRequest("POST", "/api/grok/nghe-thu");
+    const dong = d.cau.map((c, i) => `${i + 1}) thật ${c.that}s/${c.nhan_mong_doi}, Grok ${c.grok_giay == null ? "không trả" : `${c.grok_giay}s/${c.grok_nhan}`}`).join("; ");
+    note.textContent = `${d.ok ? "✓" : "⚠"} Grok nghe xong sau ${d.giay} giây, trả ${d.so_dong}/${d.cau.length} câu${d.lech_trung_binh == null ? "" : `, lệch giờ trung bình ${d.lech_trung_binh} giây`}. ${dong}.`;
   } catch (e) {
     note.textContent = "✗ " + e.message;
   } finally {
