@@ -1267,8 +1267,8 @@ def _chia_buoc_ngon_ngu(b: dict) -> list:
 
 def _buoc_theo_cong_doan(steps) -> dict:
     """Chia `job["steps"]` của tác vụ lồng tiếng về từng công đoạn của quy trình chuẩn: `lang:*` (dịch rồi đọc từng ngôn ngữ) → translate và voice
-    (xem `_chia_buoc_ngon_ngu`); dò chữ (`scan-*`), che theo vật thể (`track`) và `edit` → edit; `transcript`, `render`, `qc` về đúng công đoạn cùng tên.
-    Bước lạ thì bỏ."""
+    (xem `_chia_buoc_ngon_ngu`); dò chữ (`scan-*`), từng thao tác chỉnh sửa (`sua-*`: cắt, che, logo...), che theo vật thể (`track`) và `edit` → edit;
+    `transcript`, `render`, `qc` về đúng công đoạn cùng tên. Bước lạ thì bỏ."""
     out: dict = {}
     for b in list(steps or []):
         k = str((b or {}).get("key") or "")
@@ -1276,7 +1276,7 @@ def _buoc_theo_cong_doan(steps) -> dict:
             for dich, b2 in _chia_buoc_ngon_ngu(b):
                 out.setdefault(dich, []).append(b2)
             continue
-        elif k.startswith("scan-") or k in ("track", "edit"):
+        elif k.startswith(("scan-", "sua-")) or k in ("track", "edit"):
             dich = "edit"
         elif k.startswith("src:") or k in ("transcript", "render", "qc"):   # `src:<nguồn>` = một nguồn lấy lời gốc (xem `gather_cues`)
             dich = "transcript" if k.startswith("src:") else k

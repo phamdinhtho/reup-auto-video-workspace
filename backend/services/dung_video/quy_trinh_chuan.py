@@ -168,7 +168,7 @@ def now_iso() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime())
 
 
-BUOC_CON_TOI_DA = 12                                          # số bước con giữ lại cho mỗi công đoạn (đủ cho dò chữ + che + dựng; chỉ mục Kho không phình)
+BUOC_CON_TOI_DA = 18                                          # số bước con giữ lại cho mỗi công đoạn (đủ cho dò chữ + từng thao tác chỉnh sửa + dựng; chỉ mục Kho không phình)
 _TRANG_THAI_BUOC_CON = ("pending", "running", "done", "error", "skip")
 
 

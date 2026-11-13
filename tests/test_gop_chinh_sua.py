@@ -76,6 +76,12 @@ class GopChinhSuaTest(DubEnvCase):
             buoc = {b["key"]: b for b in gop["steps"]}
             self.assertEqual(buoc["edit"]["status"], "done")
             self.assertIn("gộp", buoc["edit"]["name"])
+            # từng thao tác chỉnh sửa vẫn được liệt kê dù đã gộp vào lần mã hoá của bước dựng, theo thứ tự chạy thật và không ghi giờ riêng
+            thao_tac = {k: b for k, b in buoc.items() if k.startswith("sua-")}
+            self.assertEqual(list(thao_tac), ["sua-regions", "sua-watermark"])
+            self.assertEqual({b["status"] for b in thao_tac.values()}, {"done"})
+            self.assertTrue(all(b["seconds"] is None and b["started"] is None for b in thao_tac.values()))
+            self.assertEqual(thao_tac["sua-regions"]["detail"], "1 vùng: 1 hộp đen")
             self.assertIn("gộp", buoc["render"]["phases"][-1]["text"] if buoc["render"].get("phases") else "gộp")
             gop_file = Path(gop["files"]["video-edited"][0])
             # làm lại bằng đường hai lượt (xoá bản dựng và chỉnh sửa đã lưu, tắt gộp) rồi so từng khung
@@ -113,6 +119,9 @@ class GopChinhSuaTest(DubEnvCase):
         self.assertEqual((seen.count("dub.mp4"), seen.count("out.mp4")), (0, 1), "dò góc + logo vẫn chỉ MỘT lần mã hoá")
         self.assertIsNone(job["result"]["edit_error"])
         self.assertIn("scan-corners", {b["key"] for b in job["steps"]}, "bước dò chữ ở góc vẫn được ghi (công đoạn chỉnh sửa vẫn có chi tiết)")
+        thao_tac = {b["key"]: b["status"] for b in job["steps"] if b["key"].startswith("sua-")}
+        self.assertEqual(thao_tac["sua-logo"], "done")
+        self.assertIn(thao_tac["sua-corners"], ("done", "skip"), "che góc: làm thật khi thấy chữ, bỏ qua (kèm lý do) khi không thấy chữ nào")
         r = subprocess.run([FFMPEG, "-v", "error", "-ss", "2", "-i", str(Path(job["files"]["video-edited"][0])), "-frames:v", "1", "-vf", "scale=320:180",
                             "-pix_fmt", "rgb24", "-f", "rawvideo", "-"], capture_output=True, check=True)
         anh = np.frombuffer(r.stdout, dtype=np.uint8).reshape(180, 320, 3).astype(np.int16)

@@ -1283,10 +1283,12 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                         gop = None
                 if gop is not None:
                     try:
+                        _ghi_thao_tac(job, gop.get("thao_tac"), "cho")        # liệt kê từng việc chỉnh sửa sẽ làm trong lệnh ffmpeg này
                         dung_va_chay(gop)
                         gop_xong = True
                         files["video-edited"] = (job_dir / "out.mp4", f"{base}.chinh_sua.mp4")
-                        _ghi_buoc(job, "edit", "Chỉnh sửa tự động (gộp vào lần mã hoá của bước dựng)", status="done", detail="Không mã hoá thêm lần nào")
+                        _ghi_thao_tac(job, gop.get("thao_tac"), "xong")
+                        _ghi_buoc(job, "edit", "Áp dụng (gộp vào lần mã hoá của bước dựng)", status="done", detail="Không mã hoá thêm lần nào")
                         if ekey:
                             kho.save_render(lib_item, "edit", ekey, job_dir / "out.mp4")
                         warnings.extend(job.pop("edit_warnings", []))
@@ -1538,6 +1540,76 @@ class _LoiGop(RuntimeError):
 
 GOP_CHINH_SUA = os.environ.get("DUB_GOP_CHINH_SUA", "1") != "0"          # tắt (=0) để luôn dựng rồi mới chỉnh sửa như trước
 
+_GOC_VI = {"tl": "trái trên", "tr": "phải trên", "bl": "trái dưới", "br": "phải dưới"}
+_CACH_CHE_VI = {"blur": "làm mờ", "box": "hộp đen", "delogo": "xoá logo", "inpaint": "tái tạo nền"}
+_KHUNG_VI = {"reels": "dọc 9:16", "youtube": "ngang 16:9", "square": "vuông 1:1"}
+_FIT_VI = {"blur": "nền mờ", "crop": "cắt cho vừa khung", "pad": "viền đen"}
+
+
+def _thao_tac_chinh_sua(cfg, req) -> list:
+    """Các thao tác chỉnh sửa tự động của lần này theo THỨ TỰ CHẠY THẬT của `_build_ffmpeg`: [{key, name, detail, status}], chỉ liệt kê cái thật sự làm.
+    `req` là `EditJob` TRƯỚC khi thêm vùng che do dò chữ (nên `req.regions` chỉ gồm vùng che cố định). Dùng để trang Kết quả video liệt kê "đã làm gì" ngay cả khi
+    cả chuỗi bị gộp vào lần mã hoá của bước dựng (lúc đó công đoạn Chỉnh sửa không còn lệnh ffmpeg riêng nên không có gì khác để hiện)."""
+    ops: list = []
+
+    def them(khoa: str, ten: str, chi_tiet: str) -> None:
+        ops.append({"key": khoa, "name": ten, "detail": chi_tiet, "status": "pending"})
+
+    dau, cuoi = float(cfg.trim_start or 0), float(cfg.trim_end or 0)
+    if dau or cuoi:
+        them("trim", "Cắt đầu và cuối", ", ".join(x for x in (f"bỏ {dau:g} giây đầu" if dau else "", f"bỏ {cuoi:g} giây cuối" if cuoi else "") if x))
+    if req.regions:
+        dem: dict = {}
+        for r in req.regions:
+            dem[r.mode] = dem.get(r.mode, 0) + 1
+        them("regions", "Che vùng cố định", f"{len(req.regions)} vùng: " + ", ".join(f"{n} {_CACH_CHE_VI.get(m, m)}" for m, n in dem.items()))
+    chu_can_che = list(getattr(cfg, "cover_texts", None) or [])
+    if chu_can_che:
+        them("texts", "Che chữ theo nội dung", ", ".join(f"«{t.text[:40]}»" for t in chu_can_che) + " · " + ", ".join(sorted({_CACH_CHE_VI.get(t.mode, t.mode) for t in chu_can_che})))
+    goc = getattr(cfg, "cover_corners", None)
+    if goc:
+        them("corners", "Che chữ ở các góc", f"góc {', '.join(_GOC_VI.get(g, g) for g in goc.corners)} · {_CACH_CHE_VI.get(goc.mode, goc.mode)}")
+    if req.crop:
+        them("crop", "Cắt khung hình", f"giữ lại {round(req.crop.w * 100)}% × {round(req.crop.h * 100)}% khung hình")
+    if req.format != "original":
+        them("format", "Đổi khung hình", f"{_KHUNG_VI.get(req.format, req.format)}, {_FIT_VI.get(req.fit, req.fit)}")
+    if req.logo:
+        them("logo", "Chèn logo", f"góc {_GOC_VI.get(req.logo.position, req.logo.position)}, cỡ {req.logo.size:g}% chiều rộng")
+    if req.watermark:
+        them("watermark", "Chèn chữ watermark", f"«{req.watermark.text[:40]}»")
+    return ops
+
+
+def _doi_chieu_ket_qua_do(thao_tac: list, ket_do: dict) -> None:
+    """Thao tác che chữ phụ thuộc kết quả dò (OCR): không thấy chữ nào, dò lỗi hoặc chưa cài OCR thì thao tác đó là `skip` kèm lý do (không che gì cả);
+    thấy thì ghi số vùng che. `ket_do` = {"texts"|"corners": (số vùng che hoặc None, lý do bỏ qua)}."""
+    for t in thao_tac:
+        r = ket_do.get(t["key"])
+        if r is None:
+            continue
+        so_vung, ly_do = r
+        if so_vung:
+            t["detail"] += f" · tìm thấy {so_vung} vùng che"
+        else:
+            t["status"], t["detail"] = "skip", ly_do or "Không thấy chữ nào để che"
+
+
+def _ghi_thao_tac(job: dict, thao_tac, giai_doan: str, ly_do: str = "") -> None:
+    """Ghi từng thao tác chỉnh sửa tự động thành MỘT bước con của công đoạn Chỉnh sửa (khoá `sua-<khoá>`) để trang Kết quả video liệt kê đã làm gì.
+    `giai_doan`: "cho" (sắp làm: bước cần làm là pending, bước không có việc là skip), "xong" (đã làm: pending thành done), "loi" (ffmpeg lỗi: pending thành error).
+    KHÔNG ghi `started` và đặt `seconds` = None: các thao tác này chạy chung một lệnh ffmpeg (đã có bước dựng hoặc bước ffmpeg đo thời gian), nên không tính vào
+    thời gian làm việc của công đoạn và giao diện không ghi "<1s" cho việc không đo riêng được. Chỉ là thông tin hiển thị, `_ghi_buoc` không bao giờ ném lỗi."""
+    for t in thao_tac or []:
+        khoa = f"sua-{t['key']}"
+        if t["status"] == "skip":
+            _ghi_buoc(job, khoa, t["name"], status="skip", detail=t["detail"], seconds=None)
+        elif giai_doan == "cho":
+            _ghi_buoc(job, khoa, t["name"], status="pending", detail=t["detail"], seconds=None)
+        elif giai_doan == "xong":
+            _ghi_buoc(job, khoa, t["name"], status="done", detail=t["detail"], seconds=None)
+        else:
+            _ghi_buoc(job, khoa, t["name"], status="error", detail=ly_do or t["detail"], seconds=None)
+
 
 def _chuan_bi_chinh_sua(job: dict, job_dir: Path, cfg, video: Path, base: str, info: dict, total, quet_truoc: dict | None = None, gop: bool = False):
     """Phần CHUẨN BỊ của chỉnh sửa tự động: kiểm tra cắt đầu/cuối, logo, khung hình; dò chữ cần che (OCR); dựng `EditJob`. Trả về:
@@ -1574,6 +1646,8 @@ def _chuan_bi_chinh_sua(job: dict, job_dir: Path, cfg, video: Path, base: str, i
         # Ngoài phạm vi gộp: cắt hoặc đổi khung (phụ đề phải vẽ lại theo cỡ đích, và dải che phụ đề gốc đổi toạ độ) và vùng che theo vật thể (bước OpenCV riêng
         # trước ffmpeg) vẫn đi đường hai lượt đã kiểm chứng. Cắt đầu/cuối thì gộp được (B1b): xem `dung_va_chay` trong `_run_dub_job`.
         raise _KhongGop("cấu hình chỉnh sửa nằm ngoài phạm vi gộp")
+    thao_tac = _thao_tac_chinh_sua(cfg, req)           # liệt kê từng việc sẽ làm (trang Kết quả video hiện), trước khi `req` nhận thêm vùng che do dò chữ
+    ket_do: dict = {}                                  # {"texts"|"corners": (số vùng che hoặc None, lý do bỏ qua)}: thao tác che chữ có làm thật hay không
     nguon = (str(video), "mp4", info)
     # Che chữ theo NỘI DUNG (chữ có thể nhảy vị trí): đọc chữ trên hình (OCR) tìm đúng chỗ và đúng lúc, rồi che trong CÙNG lượt ffmpeg chính (không mã hoá thêm lần nào).
     # Không có chữ nào để che thì không tốn gì; dò lỗi hoặc không thấy chữ chỉ là cảnh báo, các chỉnh sửa còn lại vẫn chạy.
@@ -1582,6 +1656,7 @@ def _chuan_bi_chinh_sua(job: dict, job_dir: Path, cfg, video: Path, base: str, i
         ok, ly_do = tim_chu_can_che.san_sang()
         if not ok:
             canh_bao.append(ly_do)
+            ket_do.update({khoa: (None, ly_do) for khoa in ("texts", "corners")})
         else:
             cac_buoc = []
             if cover_texts:
@@ -1619,17 +1694,21 @@ def _chuan_bi_chinh_sua(job: dict, job_dir: Path, cfg, video: Path, base: str, i
                     if job.get("cancel"):
                         raise
                     canh_bao.append(f"Dò {ten} bị lỗi ({str(e)[:100]}), đã bỏ qua bước che này.")
+                    ket_do[khoa] = (None, "Dò chữ bị lỗi, bỏ qua bước che này")
                 else:
                     canh_bao.extend(ghi_chu)
                     req = req.model_copy(update={"regions": [*req.regions, *vung_chu]})
+                    ket_do[khoa] = (len(vung_chu), None)
         job["stage"] = "Đang chỉnh sửa tự động (logo, che vùng, cắt, cắt khung hình)..."
         _kiem_tra_huy(job)
-    return {"req": req, "nguon": nguon, "info": info, "length": length}
+    _doi_chieu_ket_qua_do(thao_tac, ket_do)
+    return {"req": req, "nguon": nguon, "info": info, "length": length, "thao_tac": thao_tac}
 
 
 def _auto_edit(job: dict, job_dir: Path, cfg, video: Path, base: str, files: dict, quet_truoc: dict | None = None) -> str | None:
     """Chỉnh sửa tự động bản video vừa dựng (cắt đầu/cuối, logo, watermark, che vùng cố định) bằng đúng bộ dựng lệnh của tab
     Chỉnh sửa. Lỗi ở bước này không làm hỏng tác vụ: giữ bản vừa dựng và trả thông báo lỗi để hiện ở kết quả."""
+    thao_tac = None                                              # từng việc chỉnh sửa (cắt, che, logo...), ghi thành bước con để trang Kết quả video liệt kê
     try:
         _kiem_tra_huy(job)
         job["stage"] = "Đang chỉnh sửa tự động (logo, che vùng, cắt, cắt khung hình)..."
@@ -1638,6 +1717,8 @@ def _auto_edit(job: dict, job_dir: Path, cfg, video: Path, base: str, files: dic
         if not isinstance(prep, dict):
             return prep
         req, nguon, info, length = prep["req"], prep["nguon"], prep["info"], prep["length"]
+        thao_tac = prep.get("thao_tac")
+        _ghi_thao_tac(job, thao_tac, "cho")
         # Vùng che theo vật thể / tái tạo (kể cả vùng riêng của video ghép vào ở quy_trinh.effective_options) đi bước OpenCV riêng trước ffmpeg chính
         req, pre, buoc_truoc = chuan_bi_vung_dong(req, nguon, None, job_dir, length)
         if buoc_truoc is not None:
@@ -1650,6 +1731,7 @@ def _auto_edit(job: dict, job_dir: Path, cfg, video: Path, base: str, files: dic
                 if job.get("cancel"):
                     raise
                 _ghi_buoc(job, "track", status="error", detail=str(e)[:160])
+                _ghi_thao_tac(job, thao_tac, "loi", str(e)[:160])
                 return f"Chỉnh sửa tự động lỗi: {str(e)[:160]}"           # lỗi thật của bước che: giữ bản vừa dựng, không làm hỏng cả tác vụ
             finally:
                 job.pop("proc", None)
@@ -1664,15 +1746,19 @@ def _auto_edit(job: dict, job_dir: Path, cfg, video: Path, base: str, files: dic
         out = job_dir / "out.mp4"
         if proc.returncode != 0 or not out.exists():
             _ghi_buoc(job, "edit", status="error", detail=(err or "")[-160:])
+            _ghi_thao_tac(job, thao_tac, "loi", (err or "")[-160:])
             return "Chỉnh sửa tự động lỗi: " + (err or "")[-160:]
         files["video-edited"] = (out, f"{base}.chinh_sua.mp4")
         _ghi_buoc(job, "edit", status="done")
+        _ghi_thao_tac(job, thao_tac, "xong")
         return None
     except HTTPException as e:
+        _ghi_thao_tac(job, thao_tac, "loi", str(e.detail)[:160])
         return f"Chỉnh sửa tự động lỗi: {e.detail}"
     except RuntimeError:
         raise                                                    # huỷ: để _run_dub_job xử lý như mọi bước khác
     except Exception as e:
+        _ghi_thao_tac(job, thao_tac, "loi", str(e)[:160])
         return f"Chỉnh sửa tự động lỗi: {str(e)[:160]}"
 
 
