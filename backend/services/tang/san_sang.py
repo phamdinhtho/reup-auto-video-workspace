@@ -175,7 +175,7 @@ def _ten_ngan(label: str) -> str:
 
 def _thong_tin_video(nguon: dict) -> str:
     """Dòng thông tin của step "Nhận video gốc": nền tảng, thời lượng, độ phân giải, dung lượng, ngôn ngữ nói (lời gốc đã lấy, không thì thông số của video / mặc định nền tảng) và có file
-    tiếng riêng không. Chỉ đọc dữ liệu đã có trong Kho (không mở file); chất lượng âm thanh CHƯA đo (chưa có số liệu để ghi)."""
+    tiếng riêng không (có thì ghi tên file, dung lượng, định dạng: xem `_thong_tin_tieng_rieng`). Chỉ đọc chỉ mục Kho và `stat` file tiếng riêng (không mở file); chất lượng âm thanh CHƯA đo."""
     p = []
     if nguon.get("platform"):
         p.append(str(nguon["platform"]))
@@ -193,7 +193,24 @@ def _thong_tin_video(nguon: dict) -> str:
     except Exception:
         pass
     p.append(f"ngôn ngữ nói: {lang}" if lang else "ngôn ngữ nói: chưa rõ")
-    p.append("tiếng lưu riêng" if nguon.get("audio_rel") else "tiếng ghép trong video")
+    p.append(_thong_tin_tieng_rieng(nguon) if nguon.get("audio_rel") else "tiếng ghép trong video")
+    return " · ".join(p)
+
+
+def _thong_tin_tieng_rieng(nguon: dict) -> str:
+    """"tiếng lưu riêng: <tên file> · <dung lượng> MB · <định dạng>" (người dùng 13/11/2026: "show ra tên, MB, định dạng"). Tên là tên file trong Kho (không có đường dẫn), dung lượng đọc từ
+    file (một lần `stat`), định dạng là `audio_ext` của mục (không có thì lấy đuôi file). File đã mất khỏi Kho thì vẫn ghi tên và định dạng, kèm "file không còn trong Kho"."""
+    ten = str(nguon.get("audio_rel") or "").replace("\\", "/").rsplit("/", 1)[-1]
+    ext = str(nguon.get("audio_ext") or "").lstrip(".") or (ten.rsplit(".", 1)[-1] if "." in ten else "")
+    p = [f"tiếng lưu riêng: {ten}" if ten else "tiếng lưu riêng"]
+    try:
+        dung_luong = kho._audio_path(nguon).stat().st_size
+        mb = dung_luong / (1024 * 1024)
+        p.append(f"{mb:.1f} MB" if mb < 10 else f"{mb:.0f} MB")
+    except (OSError, AttributeError):
+        p.append("file không còn trong Kho")
+    if ext:
+        p.append(ext.upper())
     return " · ".join(p)
 
 

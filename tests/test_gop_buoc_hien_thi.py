@@ -70,6 +70,31 @@ class GopHienThiTest(unittest.TestCase):
         for mong in ("Bilibili", "1:02:05", "1080×1920", "50 MB", "ngôn ngữ nói: zh", "tiếng lưu riêng"):
             self.assertIn(mong, tt["detail"])
 
+    def test_tieng_luu_rieng_ghi_ten_dung_luong_va_dinh_dang(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as tmp:
+            tep = Path(tmp) / "Bilibili" / "K" / "video_1.m4a"
+            tep.parent.mkdir(parents=True)
+            tep.write_bytes(b"\0" * int(3.25 * 1024 * 1024))
+            nguon = {"id": "a1", "platform": "Bilibili", "audio_rel": "Bilibili/K/video_1.m4a", "audio_ext": "m4a"}
+            with mock.patch.object(san_sang.kho, "get_cues", return_value=None), mock.patch.object(san_sang.kho, "_audio_path", return_value=tep):
+                tt = san_sang._thong_tin_video(nguon)
+        self.assertIn("tiếng lưu riêng: video_1.m4a · 3.2 MB · M4A", tt)
+        self.assertNotIn("Bilibili/K", tt, "chỉ tên file, không lộ đường dẫn trong Kho")
+
+    def test_tieng_luu_rieng_lon_lam_tron_va_file_mat_van_khong_loi(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as tmp:
+            tep = Path(tmp) / "a.mp3"
+            tep.write_bytes(b"\0" * (27 * 1024 * 1024))
+            with mock.patch.object(san_sang.kho, "_audio_path", return_value=tep):
+                self.assertEqual(san_sang._thong_tin_tieng_rieng({"audio_rel": "x/a.mp3", "audio_ext": ".mp3"}), "tiếng lưu riêng: a.mp3 · 27 MB · MP3")
+        with mock.patch.object(san_sang.kho, "_audio_path", return_value=Path(tmp) / "khong-co.m4a"):
+            tt = san_sang._thong_tin_tieng_rieng({"audio_rel": "x/khong-co.m4a"})
+        self.assertEqual(tt, "tiếng lưu riêng: khong-co.m4a · file không còn trong Kho · M4A", "định dạng lấy từ đuôi file khi mục không ghi audio_ext")
+
     def test_thong_tin_thieu_du_lieu_van_khong_loi(self):
         with mock.patch.object(san_sang.kho, "get_cues", return_value=None):
             self.assertIn("ngôn ngữ nói:", san_sang._thong_tin_video({"id": "a1"}))
