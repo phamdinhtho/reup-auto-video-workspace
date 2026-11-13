@@ -1,5 +1,14 @@
 // Quy trình theo lịch, khung chỉnh sửa: các mục về tiếng và chữ (giọng đọc, phụ đề .srt, dịch, tiếng gốc).
 
+// Tên hiển thị của một giọng trong danh sách `/api/dub/voices`: VieNeu đã có nhãn ("Adam bựa (VieNeu)"), giọng edge-tts chỉ có mã
+// (vi-VN-NamMinhNeural) nên lấy phần tên và ghi nguồn. `v` có thể chỉ là {name} khi giọng đã lưu không còn trong danh sách.
+function waVoiceText(v) {
+  if (!v || !v.name) return "";
+  if (v.label) return v.label;
+  if (v.name.startsWith("vieneu:")) return `${v.name.slice(7)} (VieNeu)`;
+  return `${v.name.split("-").pop().replace(/Neural$/, "")} (Edge)`;
+}
+
 // Mục 2. Giọng đọc
 function waEditVoice(ctx) {
   const { w, o, add } = ctx;
@@ -84,9 +93,42 @@ function waEditVoice(ctx) {
   };
   autoGender.input.addEventListener("change", syncAuto);
   syncAuto();
-  const secVoice = add(waSection("Giọng đọc", false, () =>
-    [autoGender.input.checked ? "Theo người nói" : genderInputs.Male.checked ? "Nam" : "Nữ", `${Number(rate.input.value) > 0 ? "+" : ""}${rate.input.value}%`, useVoices.input.checked ? "giọng riêng từng ngôn ngữ" : ""].filter(Boolean).join(" · ")));
-  secVoice.body.append(autoGender.el, autoHint, multiVoice.el, waField("Giọng mặc định", genderBox, true), waField("Tốc độ đọc", rate.el, true), useVoices.el, voicesSub);
+  // Nút Nữ/Nam chỉ chọn GIỚI TÍNH; giọng cụ thể do server chọn (VieNeu cho tiếng Việt khi có, không thì giọng edge-tts đầu tiên của giới đó),
+  // nên ghi tên giọng ngay dưới nút để người dùng biết "Nam" là ai. Giọng riêng đã chọn ở dưới thì đè giọng mặc định (chỉ khi không tự nhận dạng).
+  const voiceNow = document.createElement("div");
+  voiceNow.className = "hint";
+  const voiceFor = (code, gender) => {
+    const list = (wa.voices && wa.voices[code]) || [];
+    // tự nhận dạng: giọng của từng giới lấy từ `voices_by` đã lưu (đổi ở Cài đặt khi tạo quy trình), không có thì mặc định của server
+    const own = autoGender.input.checked ? ((o.voices_by || {})[gender] || {})[code] : useVoices.input.checked ? voices[code] : "";
+    return waVoiceText(own ? list.find((x) => x.name === own) || { name: own } : list.find((x) => x.default && x.gender === gender));
+  };
+  const renderVoiceNow = () => {
+    voiceNow.textContent = "";
+    const line = (text) => { const d = document.createElement("div"); d.textContent = text; voiceNow.appendChild(d); };
+    if (!wa.voices) return line("Đang tải tên giọng...");
+    const gender = genderInputs.Male.checked ? "Male" : "Female";
+    for (const code of chosenLangs()) {
+      const lab = typeof langLabel === "function" ? langLabel(code) : code;
+      const one = (g) => voiceFor(code, g) || ((wa.voices[code] || []).length ? "chưa có giọng" : "không lấy được danh sách giọng");
+      line(autoGender.input.checked ? `${lab} · Nữ: ${one("Female")} · Nam: ${one("Male")}` : `${lab} · ${gender === "Male" ? "Nam" : "Nữ"}: ${one(gender)}`);
+    }
+  };
+  const genderWrap = document.createElement("div");
+  genderWrap.append(genderBox, voiceNow);
+  const secVoice = add(waSection("Giọng đọc", false, () => {
+    const picks = chosenLangs(), male = genderInputs.Male.checked;
+    // tóm tắt khi mục đang gập: một ngôn ngữ thì ghi luôn tên giọng ("Nam · Adam bựa (VieNeu) · 0%")
+    const name = !autoGender.input.checked && picks.length === 1 ? voiceFor(picks[0], male ? "Male" : "Female") : "";
+    const who = autoGender.input.checked ? "Theo người nói" : male ? "Nam" : "Nữ";
+    return [name ? `${who} · ${name}` : who, `${Number(rate.input.value) > 0 ? "+" : ""}${rate.input.value}%`, useVoices.input.checked ? "giọng riêng từng ngôn ngữ" : ""].filter(Boolean).join(" · ");
+  }));
+  secVoice.body.append(autoGender.el, autoHint, multiVoice.el, waField("Giọng mặc định", genderWrap, true), waField("Tốc độ đọc", rate.el, true), useVoices.el, voicesSub);
+  // change nổi bọt từ nút Nữ/Nam, công tắc và ô chọn giọng riêng (ô chọn đã tự cập nhật `voices` trước khi sự kiện lên tới đây); ngôn ngữ nằm ở mục khác nên nghe riêng
+  secVoice.body.addEventListener("change", renderVoiceNow);
+  for (const i of ctx.general.langInputs) i.addEventListener("change", () => { renderVoiceNow(); secVoice.refresh(); });
+  renderVoiceNow();
+  waLoadVoices().then(() => { renderVoiceNow(); secVoice.refresh(); });      // danh sách giọng tải một lần cho cả trang (cần mạng); tải xong thì điền tên giọng
   return { genderInputs, autoGender, multiVoice, rate, voices, useVoices, renderVoices, sec: secVoice };
 }
 
