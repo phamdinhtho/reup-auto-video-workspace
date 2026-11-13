@@ -59,6 +59,14 @@ class LibraryJoin(BaseModel):
     name: str | None = Field(None, max_length=120)
 
 
+class LibraryTrim(BaseModel):
+    """Cắt MỘT đoạn của video trong kho thành video mới (video cũ giữ nguyên)."""
+    item_id: str = Field(max_length=64)
+    start: float = Field(0, ge=0)                       # giây bắt đầu đoạn cắt (0 = từ đầu video)
+    seconds: float = Field(gt=0, le=6 * 3600)           # độ dài đoạn cắt, giây
+    name: str | None = Field(None, max_length=120)      # tiêu đề video mới (bỏ trống = tên gốc + nhãn đoạn)
+
+
 class LibraryCheck(BaseModel):
     urls: list[str] = Field(max_length=100)
 

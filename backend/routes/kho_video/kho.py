@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from backend.cau_hinh import THU_MUC_GOC
 from backend.mo_hinh import (
     LibraryBatch, LibraryChiaDai, LibraryCheck, LibraryCleanup, LibraryCleanupCompleted, LibraryExclude, LibraryCrawl, LibraryEstimate, LibraryJoin, LibraryMeta, LibraryNewCover, LibraryOcr, LibraryProcess,
-    LibraryParams, LibrarySave, LibrarySplit, LibrarySrcLang, LibraryTrackRegions, LibraryTranscript, LibraryWorkflow, WorkflowOptions,
+    LibraryParams, LibrarySave, LibrarySplit, LibrarySrcLang, LibraryTrackRegions, LibraryTranscript, LibraryTrim, LibraryWorkflow, WorkflowOptions,
 )
 from backend.services.kho_video import don_kho
 from backend.services.he_thong import uoc_tinh
@@ -75,6 +75,12 @@ async def api_library_batch(req: LibraryBatch):
 async def api_library_split(req: LibrarySplit):
     """Chia một video trong kho thành N phần bằng nhau; các phần được lưu ngược vào kho."""
     return await run_in_threadpool(cong_cu_media.start_split, req.item_id, req.parts)
+
+
+@router.post("/api/library/trim")
+async def api_library_trim(req: LibraryTrim):
+    """Cắt một đoạn (từ giây `start`, dài `seconds`) của video trong kho thành video mới; video gốc giữ nguyên."""
+    return await run_in_threadpool(cong_cu_media.start_trim, req.item_id, req.start, req.seconds, req.name or "")
 
 
 @router.post("/api/library/join")

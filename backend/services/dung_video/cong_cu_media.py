@@ -1,4 +1,4 @@
-"""Chia và nối video trong Kho bằng ffmpeg; kết quả lưu ngược vào Kho (nhóm ClipNest / Đã xử lý).
+"""Chia, cắt đoạn và nối video trong Kho bằng ffmpeg; kết quả lưu ngược vào Kho (nhóm AutoReup / Đã xử lý).
 
 Chỉ nhận mã mục trong Kho (qua library.source_path, đường dẫn luôn nằm trong thư mục kho). Ghi mã hoá lại để cắt
 đúng khung hình và ghép được các clip khác độ phân giải/codec. Mục lưu tách riêng hình và tiếng được ghép khi xử lý.
@@ -180,6 +180,83 @@ def start_split(item_id: str, parts: int) -> dict:
         raise HTTPException(400, "Video quá ngắn để chia thành chừng này phần (mỗi phần cần ít nhất 1 giây)")
     job_id, _ = _new_media_job(f"Chia: {clip['title']}", f"split:{item_id}:{parts}")
     threading.Thread(target=_split_worker, args=(job_id, clip, parts), daemon=True).start()
+    return {"job_id": job_id}
+
+
+# ---------------------------------------------------------------- cắt một đoạn
+def _gio_phut(giay: float) -> str:
+    giay = int(round(giay))
+    return f"{giay // 3600}:{giay % 3600 // 60:02d}:{giay % 60:02d}" if giay >= 3600 else f"{giay // 60}:{giay % 60:02d}"
+
+
+def _nhan_doan(start: float, length: float) -> str:
+    """Nhãn nối vào tên video mới: '10 phút đầu', '90 giây đầu' hoặc 'đoạn 5:00-15:00'."""
+    if start < 0.5:
+        if length >= 60 and abs(length / 60 - round(length / 60)) < 0.01:
+            return f"{round(length / 60)} phút đầu"
+        return f"{round(length)} giây đầu"
+    return f"đoạn {_gio_phut(start)}-{_gio_phut(start + length)}"
+
+
+def _trim_cmd(clip: dict, start: float, length: float, out: Path) -> list:
+    """Cắt [start, start + length) giây, mã hoá lại để đúng khung hình đầu và cuối. `-ss` đặt TRƯỚC `-i` (tua nhanh tới mốc,
+    ffmpeg vẫn giải mã từ khung khoá trước đó nên hình đầu đúng); hình và tiếng riêng (Bilibili) dùng chung một mốc."""
+    cmd = [FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-ss", f"{start:.3f}", "-i", clip["video"]]
+    if clip["audio"]:
+        cmd += ["-ss", f"{start:.3f}", "-i", clip["audio"]]
+    cmd += ["-map", "0:v:0"]
+    if clip["audio"]:
+        cmd += ["-map", "1:a:0"]
+    elif clip["has_audio"]:
+        cmd += ["-map", "0:a:0?"]
+    return cmd + ["-t", f"{length:.3f}", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
+                  "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", str(out)]
+
+
+def _trim_worker(job_id: str, clip: dict, start: float, length: float, title: str) -> None:
+    job = lib._jobs[job_id]
+    part = None
+    try:
+        with _khe_bien_tap:
+            if job["cancel"]:
+                raise _Cancelled()
+            job["status"] = "processing"
+            item_id = tao_ma_moi()
+            rel = lib._rel_for(OUT_PLATFORM, OUT_CHANNEL, title, "mp4", item_id)
+            final = lib.LIBRARY_DIR / rel
+            final.parent.mkdir(parents=True, exist_ok=True)
+            part = final.with_name(final.stem + ".part.mp4")
+            _run_ffmpeg(job, _trim_cmd(clip, start, length, part), length, 0, 98, part.with_suffix(".log"))
+            part.with_suffix(".log").unlink(missing_ok=True)
+            shutil.move(str(part), final)
+            part = None
+            _register(job_id, job, final, rel, title, length, item_id)
+            job.update(percent=100, status="done")
+    except _Cancelled:
+        job["status"] = "cancelled"
+    except Exception as e:
+        job["status"], job["error"] = "error", f"Không cắt được video: {str(e)[:200]}"
+    finally:
+        if part is not None:
+            part.unlink(missing_ok=True)
+            part.with_suffix(".log").unlink(missing_ok=True)
+            lib._prune_empty_dirs(part.parent)
+
+
+def start_trim(item_id: str, start: float, length: float, name: str = "") -> dict:
+    """Cắt một đoạn của mục Kho thành MỘT mục video mới (khoá `local:<mã>`, nhóm AutoReup / Đã xử lý); mục gốc không bị đụng tới."""
+    lib.require_library()
+    _yeu_cau_bien_tap()
+    clip = _clip(item_id)
+    if start >= clip["duration"] - 1.0:
+        raise HTTPException(400, f"Điểm bắt đầu vượt quá thời lượng video ({_gio_phut(clip['duration'])})")
+    if start + length > clip["duration"] + 0.5:
+        raise HTTPException(400, f"Đoạn cần cắt dài hơn phần video còn lại (video dài {_gio_phut(clip['duration'])}, "
+                                 f"từ {_gio_phut(start)} chỉ còn {_gio_phut(clip['duration'] - start)})")
+    clean = lib._safe_name(name, "", 100) if name else ""
+    title = clean or f"{clip['title']} ({_nhan_doan(start, length)})"
+    job_id, _ = _new_media_job(f"Cắt: {title}", f"trim:{item_id}:{start:.3f}:{length:.3f}")
+    threading.Thread(target=_trim_worker, args=(job_id, clip, start, length, title), daemon=True).start()
     return {"job_id": job_id}
 
 
