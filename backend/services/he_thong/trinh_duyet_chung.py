@@ -162,6 +162,13 @@ class _CdpPhamVi:
             return kq
         return self._c.call(method, params, session, timeout)
 
+    def xoa_su_kien(self, method: str | None = None) -> None:
+        self._c.xoa_su_kien(method)
+
+    def cho_su_kien(self, method: str, timeout: float = 8.0) -> dict | None:
+        """Như `_KhachDevTools.cho_su_kien` (kết nối chung giữ sự kiện của mọi cửa sổ; người gọi chỉ chờ đúng `method` ngay sau thao tác của mình)."""
+        return self._c.cho_su_kien(method, timeout)
+
     def mo_cua_so_dau(self, url: str) -> str:
         return self.call("Target.createTarget", {"url": url or "about:blank"})["targetId"]
 

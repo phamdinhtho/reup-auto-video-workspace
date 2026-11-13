@@ -7,7 +7,7 @@ import unittest
 from unittest import mock
 
 from backend.mo_hinh import DubJob, EditSource
-from backend.services.ai import chat_web, grok_web
+from backend.services.ai import chat_web, grok_web, qwen_web
 from backend.services.giong_noi import cam_xuc, long_tieng
 from backend.services.kho_video import kho as lib
 from backend.services.phu_de import doc_chu, moc_giong_noi, nguon_loi_goc, phu_de_grok
@@ -412,6 +412,9 @@ class GatherCuesTest(Base):
             "stt": mock.patch.object(quy_trinh, "_stt_ready", return_value=False),
             "meta": mock.patch.object(quy_trinh.meta_web, "status", return_value={"logged_in_at": None}),
             "grok_dn": mock.patch.object(grok_web, "da_dang_nhap", return_value=True),
+            "grok_nghi": mock.patch.object(grok_web, "dang_het_luot", return_value=False),    # không đọc cấu hình Grok thật của người dùng
+            "qwen_dn": mock.patch.object(qwen_web, "da_dang_nhap", return_value=False),       # mặc định Qwen chưa đăng nhập: không nghe thật
+            "qwen_nghi": mock.patch.object(qwen_web, "dang_het_luot", return_value=False),
             "doc": mock.patch.object(doc_chu, "co_the_doc_chu", return_value=True),
             "grok_run": mock.patch.object(quy_trinh.phu_de_grok, "run", side_effect=self._grok),
             "ocr": mock.patch.object(quy_trinh, "_read_hard_subs", side_effect=self._ocr),
@@ -502,6 +505,129 @@ class GatherCuesTest(Base):
         lib.save_cues("a1", "zh", CUES, by="grok")
         _, _, by = self.gather(hard=self.HARD)
         self.assertEqual((by, self.goi), ("ocr", ["ocr"]), "hành vi cũ khi OCR bật: video có phụ đề cứng đọc lại từ chữ trên hình")
+
+
+class GrokHetLuotChuyenQwenTest(GatherCuesTest):
+    """13/11/2026: Grok báo hết lượt thì Qwen nghe thay (và ghi rõ vào bước con để thông báo); Grok đang nghỉ thì đi thẳng sang Qwen."""
+
+    def _qwen(self, job, item, lang):
+        self.goi.append("qwen")
+        return {"lang": lang, "cues": CUES, "by": "qwen", "nhan": NHAN}
+
+    def setUp(self):
+        super().setUp()
+        for p in (mock.patch.object(qwen_web, "da_dang_nhap", return_value=True),
+                  mock.patch.object(quy_trinh.phu_de_qwen, "run", side_effect=self._qwen)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_grok_het_luot_thi_qwen_nghe_thay_va_ghi_vao_buoc(self):
+        self.with_toggles()
+        ghi = {"steps": []}
+        with mock.patch.object(quy_trinh.phu_de_grok, "run", side_effect=grok_web.GrokHetLuot("Grok báo hết lượt hoặc giới hạn sử dụng.")):
+            cues, _, by = self.gather(ghi=ghi)
+        self.assertEqual((by, cues, self.goi), ("qwen", CUES, ["qwen"]))
+        buoc = {b["key"]: b for b in ghi["steps"]}
+        self.assertEqual(buoc["src:grok"]["status"], "error")
+        self.assertIn("chuyển sang Qwen", buoc["src:grok"]["detail"])
+        self.assertEqual(buoc["src:qwen"]["status"], "done")
+        self.assertIn("Grok hết lượt", buoc["src:qwen"]["detail"])
+
+    def test_grok_loi_thuong_khong_phai_het_luot_thi_khong_goi_qwen(self):
+        self.with_toggles()
+        with mock.patch.object(quy_trinh.phu_de_grok, "run", side_effect=grok_web.GrokWebError("Grok bận")):
+            with self.assertRaises(RuntimeError) as cm:
+                self.gather()
+        self.assertEqual(self.goi, [], "Grok lỗi thường (không phải hết lượt) thì Qwen không nghe thay")
+        self.assertNotIn("Qwen", str(cm.exception))
+
+    def test_grok_dang_nghi_vi_het_luot_thi_di_thang_sang_qwen_khong_dung_grok(self):
+        self.with_toggles()
+        ghi = {"steps": []}
+        with mock.patch.object(grok_web, "dang_het_luot", return_value=True), mock.patch.object(grok_web, "con_lai_het_luot", return_value=600):
+            _, _, by = self.gather(ghi=ghi)
+        self.assertEqual((by, self.goi), ("qwen", ["qwen"]), "Grok đang nghỉ thì không tải âm thanh lên Grok")
+        buoc = {b["key"]: b for b in ghi["steps"]}
+        self.assertEqual(buoc["src:grok"]["status"], "skip")
+        self.assertIn("10 phút", buoc["src:grok"]["detail"])
+
+    def test_qwen_chua_dang_nhap_thi_ghi_ly_do_va_bao_loi_ro(self):
+        self.with_toggles()
+        ghi = {"steps": []}
+        with mock.patch.object(qwen_web, "da_dang_nhap", return_value=False), \
+                mock.patch.object(quy_trinh.phu_de_grok, "run", side_effect=grok_web.GrokHetLuot("hết lượt")):
+            with self.assertRaises(RuntimeError) as cm:
+                self.gather(ghi=ghi)
+        self.assertEqual(self.goi, [])
+        buoc = {b["key"]: b for b in ghi["steps"]}
+        self.assertEqual(buoc["src:qwen"]["status"], "skip")
+        self.assertIn("Qwen chưa đăng nhập", buoc["src:qwen"]["detail"])
+        self.assertIn("Grok không nghe được", str(cm.exception))
+
+    def test_qwen_cung_loi_thi_xuong_meta_va_loi_nho_ca_hai(self):
+        self.with_toggles()
+        with mock.patch.object(quy_trinh.phu_de_grok, "run", side_effect=grok_web.GrokHetLuot("hết lượt")), \
+                mock.patch.object(quy_trinh.phu_de_qwen, "run", side_effect=qwen_web.QwenHetLuot("Qwen hết lượt")), \
+                mock.patch.object(quy_trinh.meta_web, "status", return_value={"logged_in_at": "x"}), \
+                mock.patch.object(quy_trinh, "_transcribe_meta", return_value=("zh", CUES, "meta")):
+            _, _, by = self.gather()
+        self.assertEqual(by, "meta")
+        with mock.patch.object(quy_trinh.phu_de_grok, "run", side_effect=grok_web.GrokHetLuot("hết lượt")), \
+                mock.patch.object(quy_trinh.phu_de_qwen, "run", side_effect=qwen_web.QwenWebError("Qwen không nhận file")):
+            with self.assertRaises(RuntimeError) as cm:
+                self.gather()
+        self.assertIn("Qwen cũng lỗi", str(cm.exception))
+
+    def test_nguoi_dung_huy_luc_qwen_nghe_thi_khong_roi_xuong_nguon_khac(self):
+        self.with_toggles()
+        job = {"cancel": False}
+
+        def qwen_bi_huy(j, item, lang):
+            job["cancel"] = True                                     # người dùng bấm huỷ trong lúc Qwen đang nghe
+            raise RuntimeError("Đã huỷ")
+        with mock.patch.object(quy_trinh.phu_de_grok, "run", side_effect=grok_web.GrokHetLuot("hết lượt")), \
+                mock.patch.object(quy_trinh.phu_de_qwen, "run", side_effect=qwen_bi_huy), \
+                mock.patch.object(quy_trinh.meta_web, "status", return_value={"logged_in_at": "x"}), \
+                mock.patch.object(quy_trinh, "_transcribe_meta", side_effect=AssertionError("không được chạy tiếp sau khi huỷ")):
+            with self.assertRaises(RuntimeError) as cm:
+                self.gather(job=job)
+        self.assertIn("huỷ", str(cm.exception))
+
+    def test_ban_da_luu_tu_qwen_duoc_dung_lai_nhu_ban_grok(self):
+        self.with_toggles()
+        lib.save_cues("a1", "zh", CUES, by="qwen")
+        cues, _, by = self.gather()
+        self.assertEqual((by, cues, self.goi), ("saved", CUES, []))
+
+
+class PhuDeQwenRunTest(Base):
+    """`phu_de_qwen.run` dùng chung `phu_de_grok.run` nhưng nghe bằng Qwen, lưu `by="qwen"` và điểm dừng riêng."""
+
+    def test_nghe_bang_qwen_luu_by_qwen_va_khong_goi_grok(self):
+        from backend.services.phu_de import phu_de_qwen
+        goi = []
+
+        def qwen_nghe(tep, lenh, **kw):
+            goi.append(tep)
+            return "0.0 | binh_thuong | 你好\n3.0 | gian | 你敢骗我？！\n5.0 | buon | 再见……\nDONE"
+        with mock.patch.object(phu_de_grok, "_tach_am_thanh", side_effect=lambda nguon, bd, dai, out: str(out)), \
+                mock.patch.object(phu_de_grok.moc_giong_noi, "doc_muc_db", return_value=None), \
+                mock.patch.object(phu_de_grok.moc_giong_noi, "ghim_dong", side_effect=lambda dong, db=None: (dong, 0)), \
+                mock.patch.object(qwen_web, "nghe_am_thanh", side_effect=qwen_nghe), \
+                mock.patch.object(grok_web, "nghe_am_thanh", side_effect=AssertionError("Qwen nghe thì không gọi Grok")):
+            job: dict = {}
+            out = phu_de_qwen.run(job, lib.get_item("a1"), "zh")
+        self.assertEqual(out["by"], "qwen")
+        self.assertEqual(len(goi), 1)
+        self.assertEqual(lib.cues_by("a1"), "qwen")
+        self.assertEqual(lib.get_nhan_cues("a1", out["cues"]), ["binh_thuong", "gian", "buon"])
+        self.assertIn("Qwen", job["stage"])
+
+    def test_chia_doan_theo_do_dai_cua_qwen_khong_phai_cua_grok(self):
+        kh = phu_de_grok.ke_hoach(1250, 600)
+        self.assertEqual(len(kh), 3)
+        self.assertAlmostEqual(sum(d for _b, d in kh), 1250, places=2)
+        self.assertEqual(phu_de_grok.ke_hoach(1250), [(0.0, 1250.0)], "mặc định (Grok) vẫn gửi trọn một lần")
 
 
 class BuocCamXucDungNhanNgheTest(Base):

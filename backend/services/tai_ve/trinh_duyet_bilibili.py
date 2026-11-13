@@ -81,6 +81,9 @@ def trang_goc_bilibili(lien_ket_api: str) -> str:
     return "https://www.bilibili.com/robots.txt"
 
 
+SU_KIEN_TOI_DA = 200
+
+
 class _KhachDevTools:
     """Máy khách Chrome DevTools tối thiểu qua WebSocket (gói `websockets`, có sẵn cùng uvicorn)."""
 
@@ -89,6 +92,7 @@ class _KhachDevTools:
 
         self.ws = connect(url, max_size=32 * 1024 * 1024, open_timeout=10)
         self.n = 0
+        self.su_kien: list = []                      # sự kiện DevTools (có `method`, không phải phản hồi lệnh) đã nhận mà chưa ai lấy; giữ tối đa `SU_KIEN_TOI_DA` cái
 
     def call(self, method: str, params: dict | None = None, session: str | None = None, timeout: float = 30) -> dict:
         self.n += 1
@@ -110,6 +114,34 @@ class _KhachDevTools:
                 if "error" in m:
                     raise RuntimeError(str(m["error"].get("message") or m["error"]))
                 return m.get("result") or {}
+            self._giu_su_kien(m)
+
+    def _giu_su_kien(self, m: dict) -> None:
+        if "method" in m:
+            self.su_kien.append(m)
+            del self.su_kien[:-SU_KIEN_TOI_DA]
+
+    def xoa_su_kien(self, method: str | None = None) -> None:
+        """Bỏ các sự kiện đã nhận (chỉ loại `method` nếu truyền): gọi TRƯỚC thao tác sinh ra sự kiện cần chờ, để không nhầm với sự kiện cũ."""
+        self.su_kien[:] = [m for m in self.su_kien if method and m.get("method") != method]
+
+    def cho_su_kien(self, method: str, timeout: float = 8.0) -> dict | None:
+        """Chờ sự kiện `method` (ví dụ `Page.fileChooserOpened` sau khi bấm nút chọn file đã bật `Page.setInterceptFileChooserDialog`); trả `params`, hết giờ thì None.
+        `call()` chỉ trả phản hồi của lệnh nên các sự kiện đến xen kẽ được giữ lại ở `su_kien` cho hàm này lấy."""
+        han = time.time() + timeout
+        while True:
+            for i, m in enumerate(self.su_kien):
+                if m.get("method") == method:
+                    del self.su_kien[i]
+                    return m.get("params") or {}
+            con = han - time.time()
+            if con <= 0:
+                return None
+            try:
+                raw = self.ws.recv(timeout=min(con, 1.0))
+            except TimeoutError:
+                continue
+            self._giu_su_kien(json.loads(raw))
 
     def close(self) -> None:
         try:

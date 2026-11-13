@@ -10,6 +10,7 @@ from backend.mo_hinh import (
 from backend.services.ai import chatgpt_web
 from backend.services.ai import gemini_web
 from backend.services.ai import grok_web
+from backend.services.ai import qwen_web
 from backend.services.ai import meta_web
 from backend.services.ai import dich as tr
 from backend.services.ai import chat_web
@@ -248,6 +249,37 @@ async def kiem_tra_grok():
     try:
         return await run_in_threadpool(grok_web.check)
     except grok_web.GrokWebError as loi:
+        raise HTTPException(502, str(loi))
+
+
+@bo_dinh_tuyen.post("/api/grok/het-luot/bo")
+async def bo_het_luot_grok():
+    """Bỏ thời gian nghỉ vì Grok hết lượt (ví dụ vừa nâng cấp gói): các nguồn dùng AI thử Grok lại ngay thay vì đi thẳng sang Qwen."""
+    return grok_web.bo_het_luot()
+
+
+# Qwen (chat.qwen.ai): THAY Grok khi Grok báo hết lượt (đọc chữ trên hình và nghe âm thanh). Đăng nhập một lần bằng cửa sổ riêng (nên dùng tài khoản phụ), hồ sơ trình duyệt riêng.
+@bo_dinh_tuyen.get("/api/qwen")
+async def lay_trang_thai_qwen():
+    return qwen_web.status()
+
+
+@bo_dinh_tuyen.post("/api/qwen/login")
+async def bat_dau_dang_nhap_qwen():
+    return qwen_web.login_start()
+
+
+@bo_dinh_tuyen.post("/api/qwen/login/cancel")
+async def huy_dang_nhap_qwen():
+    return qwen_web.login_cancel()
+
+
+@bo_dinh_tuyen.post("/api/qwen/test")
+async def kiem_tra_qwen():
+    """Kiểm tra phiên đăng nhập: chỉ mở trang và tìm ô nhập, không gửi gì."""
+    try:
+        return await run_in_threadpool(qwen_web.check)
+    except qwen_web.QwenWebError as loi:
         raise HTTPException(502, str(loi))
 
 

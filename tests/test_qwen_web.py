@@ -1,0 +1,445 @@
+"""Qwen (services/ai/qwen_web.py): nơi THAY Grok khi Grok báo hết lượt (13/11/2026). Cdp giả, không mở trình duyệt, không đụng data/ thật.
+Phần Grok liên quan: lỗi `GrokHetLuot`, thời gian nghỉ khi hết lượt. Phần đọc chữ: thứ tự Grok → Qwen → DeepSeek trong `doc_chu`."""
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from backend.services.ai import chat_web, grok_web, qwen_web as q
+from backend.services.phu_de import doc_chu
+
+CU = "https://chat.qwen.ai/c/0123456789abcdef"
+MOI = "https://chat.qwen.ai/c/fedcba9876543210"
+PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 50
+
+
+class Isolated(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        d = Path(tmp.name)
+        for p in (mock.patch.object(q, "CONFIG_FILE", d / "qwenweb.json"), mock.patch.object(grok_web, "CONFIG_FILE", d / "grokweb.json"),
+                  mock.patch.object(q, "_close_session"), mock.patch.object(grok_web, "_close_session")):
+            p.start()
+            self.addCleanup(p.stop)
+        self.dir = d
+
+
+class CauHinhTest(Isolated):
+    def test_chua_dang_nhap_thi_chua_san_sang(self):
+        self.assertFalse(q.da_dang_nhap())
+        self.assertFalse(q.san_sang())
+        self.assertEqual(q.status()["het_luot_con"], 0)
+
+    def test_dang_nhap_roi_thi_san_sang_va_het_luot_thi_nghi(self):
+        q._update_config(logged_in_at="2026-11-13T10:00:00")
+        self.assertTrue(q.san_sang())
+        err = q._het_luot()
+        self.assertIsInstance(err, q.QwenHetLuot)
+        self.assertTrue(err.het_luot)
+        self.assertFalse(q.san_sang(), "hết lượt thì nghỉ, không dùng thay Grok nữa")
+        self.assertTrue(q.da_dang_nhap())
+        self.assertGreater(q.status()["het_luot_con"], 0)
+        q._xoa_het_luot()
+        self.assertTrue(q.san_sang())
+
+    def test_chi_nho_dia_chi_cuoc_dung_dinh_dang(self):
+        q.set_last_session_url("https://chat.qwen.ai/")
+        q.set_last_session_url("https://evil.example/c/abc")
+        self.assertEqual(q.get_last_session_url(), "")
+        q.set_last_session_url(CU)
+        self.assertEqual(q.get_last_session_url(), CU)
+        q.clear_last_session_url()
+        self.assertEqual(q.get_last_session_url(), "")
+
+
+class GrokHetLuotTest(Isolated):
+    def test_het_luot_ghi_thoi_gian_nghi_va_bo_duoc(self):
+        self.assertFalse(grok_web.dang_het_luot())
+        err = grok_web._het_luot()
+        self.assertIsInstance(err, grok_web.GrokHetLuot)
+        self.assertIsInstance(err, grok_web.GrokWebError, "code cũ bắt GrokWebError vẫn bắt được")
+        self.assertTrue(err.het_luot)
+        self.assertFalse(grok_web.GrokWebError("x").het_luot)
+        self.assertTrue(grok_web.dang_het_luot())
+        st = grok_web.status()
+        self.assertGreater(st["het_luot_con"], 0)
+        self.assertNotEqual(st["het_luot_luc"], "")
+        after = grok_web.bo_het_luot()
+        self.assertEqual(after["het_luot_con"], 0)
+        self.assertFalse(grok_web.dang_het_luot())
+
+    def test_thoi_gian_nghi_het_han_thi_dung_lai_duoc(self):
+        grok_web._het_luot()
+        with mock.patch.object(grok_web.time, "time", return_value=grok_web.time.time() + grok_web.NGHI_SAU_HET_LUOT + 5):
+            self.assertFalse(grok_web.dang_het_luot())
+
+
+class FakeQwen:
+    """Trang Qwen giả: trạng thái trang, thẻ đính kèm theo kịch bản, câu trả lời theo từng lần đọc."""
+
+    def __init__(self, state=None, dinh_kem=None, pages=None, href=CU, co_o_file=True, enter_gui=True, menu_ok=True):
+        self.state = state or {"input": True, "login_cta": False, "files": [{"accept": "", "multiple": True}]}
+        self.dinh_kem = list(dinh_kem or [])        # trạng thái {n, busy, send} SAU khi đính file (số tuyệt đối)
+        self.pages = list(pages or [])
+        self.href = href
+        self.co_o_file = co_o_file                  # bấm "Upload attachment" có mở hộp chọn file (sự kiện fileChooserOpened) không
+        self.menu_ok = menu_ok                      # tìm thấy nút menu / mục tải file để bấm không
+        self.chuot: list = []
+        self.enter_gui = enter_gui                  # Enter có gửi được tin không (False: phải bấm nút Gửi)
+        self.files: list = []
+        self.typed = ""
+        self.sent = False
+        self.clicks = 0
+        self.navigated: list = []
+        self.intercept: list = []
+
+    def cho_su_kien(self, method, timeout=8.0):
+        return {"backendNodeId": 22, "mode": "selectMultiple"} if self.co_o_file else None
+
+    def xoa_su_kien(self, method=None):
+        return None
+
+    def trang(self) -> str:
+        if not (self.typed and self.sent):
+            return ""                               # chữ đang gõ trong textarea KHÔNG nằm trong innerText của trang, chỉ tin đã gửi mới hiện
+        tra_loi = self.pages.pop(0) if len(self.pages) > 1 else (self.pages[0] if self.pages else "")
+        return self.typed + "\n" + tra_loi
+
+    def eval(self, cdp, sid, expression, timeout=20):
+        if "login_cta" in expression:
+            return json.dumps(self.state)
+        if "getBoundingClientRect" in expression:    # tìm toạ độ để bấm chuột thật (`_toa_do`): menu và mục "Upload attachment" luôn có, trừ khi kịch bản cho hỏng
+            return json.dumps([10, 20]) if self.menu_ok else None
+        if "const busy" in expression:
+            if not self.files:
+                return json.dumps({"n": 0, "busy": 0, "send": None})
+            st = self.dinh_kem.pop(0) if len(self.dinh_kem) > 1 else (self.dinh_kem[0] if self.dinh_kem else {"n": 0, "busy": 0, "send": None})
+            return json.dumps(st)
+        if "b.click()" in expression:
+            self.clicks += 1
+            self.sent = True
+            return True
+        if "e.focus()" in expression:
+            return True
+        if expression == "location.href":
+            return self.href
+        if "input[type=file]" in expression:         # `grok_web._cuoc_dung_duoc`: không trả gì thì không kết luận cuộc hỏng
+            return None
+        if "document.body.innerText.length" in expression:
+            return len(self.typed)
+        if "document.body.innerText" in expression:
+            return self.trang()
+        return None
+
+    def call(self, method, params=None, session=None, timeout=None):
+        if method == "DOM.getDocument":
+            return {"root": {"nodeId": 1}}
+        if method == "Page.setInterceptFileChooserDialog":
+            self.intercept.append(params["enabled"])
+        if method == "Input.dispatchMouseEvent":
+            self.chuot.append(params["type"])
+        if method == "DOM.setFileInputFiles":
+            assert params.get("backendNodeId") == 22, "file phải được nhét vào ô của hộp chọn file đã chặn, không phải ô input có sẵn"
+            self.files = list(params["files"])
+        if method == "Input.insertText":
+            self.typed = params["text"]
+        if method == "Page.navigate":
+            self.navigated.append(params["url"])
+        return {}
+
+
+class MoTrangTest(Isolated):
+    def chay(self, state):
+        fake = FakeQwen(state=state)
+        clock = {"t": 0.0}
+
+        def now():
+            clock["t"] += 1.0
+            return clock["t"]
+        with mock.patch.object(q.chat_web, "_eval", fake.eval), mock.patch.object(q.time, "sleep", lambda s: None), mock.patch.object(q.time, "time", now):
+            return q._open(mock.Mock(call=fake.call), "sid")
+
+    def test_da_dang_nhap_thi_tra_trang_thai(self):
+        self.assertTrue(q.signed_in(self.chay({"input": True, "login_cta": False})))
+
+    def test_khach_bi_hoi_dang_nhap_la_chua_dang_nhap(self):
+        with self.assertRaises(q.QwenWebError) as cm:
+            self.chay({"input": True, "login_cta": True})
+        self.assertIn("Chưa đăng nhập Qwen", str(cm.exception))
+
+    def test_khong_co_o_nhap_la_giao_dien_doi(self):
+        with self.assertRaises(q.QwenWebError) as cm:
+            self.chay({"input": False, "login_cta": False})
+        self.assertIn("QWEN_INPUT_SELECTOR", str(cm.exception))
+
+
+class HoiQwenTest(Isolated):
+    SAN_SANG = [{"n": 2, "busy": 1, "send": False}, {"n": 2, "busy": 0, "send": True}]
+
+    def setUp(self):
+        super().setUp()
+        q._update_config(logged_in_at="2026-11-13T10:00:00")
+
+    def chay(self, ham, fake, **kw):
+        cdp = mock.Mock()
+        cdp.call.side_effect = fake.call
+        cdp.cho_su_kien.side_effect = lambda *a, **k: fake.cho_su_kien(*a, **k)
+        cdp.xoa_su_kien.side_effect = lambda *a, **k: fake.xoa_su_kien(*a, **k)
+        clock = {"t": 0.0}
+
+        def now():
+            clock["t"] += 0.5
+            return clock["t"]
+
+        def enter(c, s):
+            if fake.enter_gui:
+                fake.sent = True
+        mo = []
+        with mock.patch.object(q, "_page", return_value=(cdp, "sid")), mock.patch.object(q, "_open", lambda c, s, url=q.URL: mo.append(url) or {}), \
+                mock.patch.object(q.chat_web, "_eval", fake.eval), mock.patch.object(q.chat_web, "_press_enter", enter), \
+                mock.patch.object(q.time, "sleep", lambda s: None), mock.patch.object(q.time, "time", now):
+            self.mo = mo
+            return ham(**kw)
+
+    # ---- đọc chữ
+    def test_ocr_dinh_anh_cho_len_xong_gui_va_doc_cac_dong(self):
+        fake = FakeQwen(dinh_kem=self.SAN_SANG, pages=["(đang trả lời)", "1 | 你好\n2 | 再见\nDONE"], href=CU)
+        out = self.chay(q.ocr_images, fake, images=[PNG, PNG], languages="Chinese", counts=[2, 1])
+        self.assertEqual(out, ["你好", "再见", ""])
+        self.assertEqual(len(fake.files), 2)
+        self.assertTrue(all(f.endswith(".png") for f in fake.files))
+        self.assertEqual(fake.intercept, [True, False], "chặn hộp chọn file khi bấm, rồi trả lại như cũ")
+        self.assertEqual(fake.chuot.count("mousePressed"), 2, "bấm chuột thật hai lần: nút menu rồi mục Upload attachment")
+        self.assertIn("numbered 1 to 3", fake.typed)
+        self.assertEqual(q.get_last_session_url(), CU, "nhớ cuộc trò chuyện để lần sau dùng lại")
+        self.assertTrue(q._last["ok"])
+
+    def test_anh_khong_hien_the_dinh_kem_la_loi_ro_va_khong_gui(self):
+        fake = FakeQwen(dinh_kem=[{"n": 0, "busy": 0, "send": False}])
+        with self.assertRaises(q.QwenWebError) as cm:
+            self.chay(q.ocr_images, fake, images=[PNG], counts=[1])
+        self.assertIn("không hiện file vừa đính", str(cm.exception))
+        self.assertEqual(fake.typed, "")
+
+    def test_gioi_han_so_anh_va_kiem_tra_dau_vao(self):
+        with self.assertRaises(q.QwenWebError):
+            q.ocr_images([PNG] * (q.OCR_IMAGES_MAX + 1))
+        with self.assertRaises(q.QwenWebError):
+            q.ocr_images([PNG], "Chinese", [1, 1])
+        with self.assertRaises(q.QwenWebError):
+            q.ocr_images([b""], "Chinese", [1])
+        self.assertEqual(q.ocr_images([]), [])
+
+    def test_ocr_bao_het_luot_thi_nem_loi_rieng_va_nghi_qwen(self):
+        fake = FakeQwen(dinh_kem=self.SAN_SANG, pages=["x", "You have reached the daily usage limit. Please try again tomorrow."])
+        with self.assertRaises(q.QwenHetLuot):
+            self.chay(q.ocr_images, fake, images=[PNG], counts=[1])
+        self.assertTrue(q._read_config().get("het_luot_den"), "đã ghi thời gian nghỉ (đồng hồ giả của test nên không đo bằng san_sang)")
+
+    def test_tra_loi_khong_co_done_la_loi(self):
+        fake = FakeQwen(dinh_kem=self.SAN_SANG[:1] + [{"n": 2, "busy": 0, "send": True}], pages=["1 | 你好"])
+        with self.assertRaises(q.QwenWebError) as cm:
+            self.chay(q.ocr_images, fake, images=[PNG, PNG], counts=[1, 1])
+        self.assertIn("không trả lời đúng định dạng", str(cm.exception))
+
+    # ---- nghe âm thanh
+    def mp3(self) -> str:
+        p = self.dir / "nghe-0-0.mp3"
+        p.write_bytes(b"ID3" + b"\0" * 100)
+        return str(p)
+
+    def test_nghe_gui_mot_file_va_tra_ve_chu_sau_tin_vua_gui(self):
+        fake = FakeQwen(dinh_kem=[{"n": 1, "busy": 0, "send": True}], pages=["(đang nghe)", "0.5 | vui | 你好\n3 | gian | 你敢骗我\nDONE"], href=MOI)
+        bao = []
+        text = self.chay(q.nghe_am_thanh, fake, path=self.mp3(), prompt="LOI NHO NGHE", theo_doi=bao.append)
+        self.assertIn("你敢骗我", text)
+        self.assertTrue(q.NGHE_DONE_RE.search(text))
+        self.assertEqual(len(fake.files), 1)
+        self.assertIn("LOI NHO NGHE", fake.typed)
+        self.assertEqual(q.get_last_session_url(), MOI)
+        self.assertTrue(any("Qwen" in t for t in bao))
+
+    def test_enter_khong_gui_thi_bam_nut_gui(self):
+        fake = FakeQwen(dinh_kem=[{"n": 1, "busy": 0, "send": True}], pages=["0 | vui | 你好\nDONE"], enter_gui=False)
+        text = self.chay(q.nghe_am_thanh, fake, path=self.mp3(), prompt="P")
+        self.assertIn("DONE", text)
+        self.assertEqual(fake.clicks, 1)
+
+    def test_khong_gui_duoc_la_loi_nhac_den_selector(self):
+        class KhongGui(FakeQwen):
+            def eval(self, cdp, sid, expression, timeout=20):
+                if "b.click()" in expression:
+                    return False
+                return super().eval(cdp, sid, expression, timeout)
+        fake = KhongGui(dinh_kem=[{"n": 1, "busy": 0, "send": True}], pages=["x"], enter_gui=False)
+        with self.assertRaises(q.QwenWebError) as cm:
+            self.chay(q.nghe_am_thanh, fake, path=self.mp3(), prompt="P")
+        self.assertIn("QWEN_SEND_SELECTOR", str(cm.exception))
+
+    def test_file_khong_ton_tai(self):
+        with self.assertRaises(q.QwenWebError):
+            q.nghe_am_thanh(str(self.dir / "khong-co.mp3"), "P")
+
+    def test_nghe_bao_het_luot(self):
+        fake = FakeQwen(dinh_kem=[{"n": 1, "busy": 0, "send": True}], pages=["x", "Daily usage limit reached for this model."])
+        with self.assertRaises(q.QwenHetLuot):
+            self.chay(q.nghe_am_thanh, fake, path=self.mp3(), prompt="P")
+
+    def test_huy_giua_chung_di_thang_len(self):
+        def huy():
+            raise RuntimeError("Đã huỷ")
+        fake = FakeQwen(dinh_kem=[{"n": 1, "busy": 0, "send": True}], pages=["x"])
+        with self.assertRaises(RuntimeError) as cm:
+            self.chay(q.nghe_am_thanh, fake, path=self.mp3(), prompt="P", kiem_tra_huy=huy)
+        self.assertNotIsInstance(cm.exception, q.QwenWebError)
+
+    # ---- cuộc cũ
+    def test_cuoc_cu_khong_dinh_duoc_file_thi_mo_cuoc_moi_va_hoi_lai_mot_lan(self):
+        q.set_last_session_url(CU)
+        fake = FakeQwen(dinh_kem=[{"n": 1, "busy": 0, "send": True}], pages=["0 | vui | 你好\nDONE"], href=MOI)
+        goi = {"n": 0}
+
+        def cho(method, timeout=8.0):
+            goi["n"] += 1
+            return None if goi["n"] <= 2 else {"backendNodeId": 22}                 # hai lần thử ở cuộc cũ không mở được hộp chọn file, cuộc mới thì được
+        fake.cho_su_kien = cho
+        text = self.chay(q.nghe_am_thanh, fake, path=self.mp3(), prompt="P")
+        self.assertIn("DONE", text)
+        self.assertEqual(self.mo, [CU, q.URL], "mở cuộc cũ rồi cuộc mới, đúng hai lần")
+        self.assertEqual(q.get_last_session_url(), MOI)
+
+    def test_khong_mo_duoc_menu_o_cuoc_moi_la_loi_ro(self):
+        fake = FakeQwen(menu_ok=False)
+        with self.assertRaises(q.QwenWebError) as cm:
+            self.chay(q.nghe_am_thanh, fake, path=self.mp3(), prompt="P")
+        self.assertIn("Upload attachment", str(cm.exception))
+        self.assertIn("QWEN_MENU_SELECTOR", str(cm.exception))
+        self.assertEqual(fake.typed, "", "không đính được file thì không gửi tin")
+        self.assertEqual(fake.intercept[-1], False)
+
+    def test_lan_hoi_thanh_cong_bo_thoi_gian_nghi(self):
+        q._het_luot()
+        self.assertFalse(q.san_sang())
+        fake = FakeQwen(dinh_kem=[{"n": 1, "busy": 0, "send": True}], pages=["0 | vui | 你好\nDONE"])
+        self.chay(q.nghe_am_thanh, fake, path=self.mp3(), prompt="P")
+        self.assertTrue(q.san_sang())
+
+
+class SuKienDevToolsTest(unittest.TestCase):
+    """`_KhachDevTools` giữ sự kiện đến xen kẽ giữa các lệnh (trước đây bị bỏ), để chờ được `Page.fileChooserOpened` sau khi bấm nút chọn file."""
+
+    def khach(self, tin: list):
+        from backend.services.tai_ve import trinh_duyet_bilibili as tdb
+        k = tdb._KhachDevTools.__new__(tdb._KhachDevTools)
+        k.n = 0
+        k.su_kien = []
+        hang = [json.dumps(m) for m in tin]
+
+        class WS:
+            def send(self, raw):
+                pass
+
+            def recv(self, timeout=None):
+                if not hang:
+                    raise TimeoutError
+                return hang.pop(0)
+        k.ws = WS()
+        return k
+
+    def test_su_kien_den_truoc_phan_hoi_van_con_de_lay(self):
+        k = self.khach([{"method": "Page.fileChooserOpened", "params": {"backendNodeId": 22}}, {"id": 1, "result": {"ok": 1}}])
+        self.assertEqual(k.call("Input.dispatchMouseEvent"), {"ok": 1})
+        self.assertEqual(k.cho_su_kien("Page.fileChooserOpened", 1.0), {"backendNodeId": 22})
+        self.assertIsNone(k.cho_su_kien("Page.fileChooserOpened", 0.05), "mỗi sự kiện chỉ lấy một lần")
+
+    def test_cho_su_kien_doc_tiep_tu_ket_noi_va_het_gio_thi_none(self):
+        k = self.khach([{"method": "Page.frameNavigated", "params": {}}, {"method": "Page.fileChooserOpened", "params": {"mode": "selectMultiple"}}])
+        self.assertEqual(k.cho_su_kien("Page.fileChooserOpened", 1.0), {"mode": "selectMultiple"})
+        self.assertEqual([m["method"] for m in k.su_kien], ["Page.frameNavigated"], "sự kiện khác được giữ lại")
+        self.assertIsNone(k.cho_su_kien("Page.nothing", 0.05))
+
+    def test_xoa_su_kien_chi_loai_dung_loai(self):
+        k = self.khach([])
+        k.su_kien = [{"method": "Page.fileChooserOpened"}, {"method": "Page.loadEventFired"}]
+        k.xoa_su_kien("Page.fileChooserOpened")
+        self.assertEqual([m["method"] for m in k.su_kien], ["Page.loadEventFired"])
+        k.xoa_su_kien()
+        self.assertEqual(k.su_kien, [])
+
+    def test_bo_nho_sau_su_kien_co_gioi_han(self):
+        from backend.services.tai_ve import trinh_duyet_bilibili as tdb
+        k = self.khach([])
+        for i in range(tdb.SU_KIEN_TOI_DA + 50):
+            k._giu_su_kien({"method": f"E{i}"})
+        self.assertEqual(len(k.su_kien), tdb.SU_KIEN_TOI_DA)
+        self.assertEqual(k.su_kien[-1]["method"], f"E{tdb.SU_KIEN_TOI_DA + 49}")
+
+
+class ChuoiDocChuTest(Isolated):
+    """`doc_chu._nha_cung_cap`: Grok → Qwen (thay Grok) → DeepSeek (→ Meta AI tuỳ chọn)."""
+
+    def ten(self, **bat):
+        patches = [mock.patch.object(doc_chu, "_grok_san_sang", return_value=bat.get("grok", False)),
+                   mock.patch.object(doc_chu, "_qwen_san_sang", return_value=bat.get("qwen", False)),
+                   mock.patch.object(doc_chu, "_meta_san_sang", return_value=bat.get("meta", False)),
+                   mock.patch.object(chat_web, "enabled", return_value=bat.get("ds", True))]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+        return [p["ten"] for p in doc_chu._nha_cung_cap({})]
+
+    def test_thu_tu_grok_qwen_deepseek(self):
+        self.assertEqual(self.ten(grok=True, qwen=True), ["Grok", "Qwen", "DeepSeek"])
+
+    def test_grok_het_luot_nghi_thi_qwen_len_dau(self):
+        self.assertEqual(self.ten(grok=False, qwen=True), ["Qwen", "DeepSeek"])
+
+    def test_qwen_chua_dang_nhap_thi_nhu_cu(self):
+        self.assertEqual(self.ten(grok=True, qwen=False), ["Grok", "DeepSeek"])
+
+    def test_deepseek_tat_ma_qwen_san_sang_thi_bo_deepseek(self):
+        self.assertEqual(self.ten(grok=False, qwen=True, ds=False), ["Qwen"])
+
+    def test_san_sang_cua_qwen_theo_cong_tac_va_dang_nhap(self):
+        q._update_config(logged_in_at="x")
+        with mock.patch.object(doc_chu, "OCR_QWEN_THAY_GROK", True):
+            self.assertTrue(doc_chu._qwen_san_sang())
+        with mock.patch.object(doc_chu, "OCR_QWEN_THAY_GROK", False):
+            self.assertFalse(doc_chu._qwen_san_sang())
+
+    def test_co_the_doc_chu_khi_chi_con_qwen(self):
+        with mock.patch.object(chat_web, "enabled", return_value=False), mock.patch.object(doc_chu, "_grok_san_sang", return_value=False), \
+                mock.patch.object(doc_chu, "_qwen_san_sang", return_value=True):
+            self.assertTrue(doc_chu.co_the_doc_chu())
+
+    def test_grok_het_luot_thi_khong_thu_lai_grok_ma_chuyen_ngay_sang_qwen(self):
+        goi = []
+
+        def hoi(ten, loi):
+            def f(images, nm, counts):
+                goi.append(ten)
+                if loi:
+                    raise loi
+                return ["chữ"] * len(images)
+            return f
+        ncc = [{"ten": "Grok", "toi_da": 100, "loi": (grok_web.GrokWebError,), "chia_doi": False, "so_lan_khong_cuoi": 2, "so_lan_cuoi": 3, "hong": 0, "doc": "read_grok",
+                "hoi": hoi("Grok", grok_web.GrokHetLuot("hết lượt"))},
+               {"ten": "Qwen", "toi_da": 10, "loi": (q.QwenWebError,), "chia_doi": False, "so_lan_khong_cuoi": 2, "so_lan_cuoi": 3, "hong": 0, "doc": "read_qwen",
+                "hoi": hoi("Qwen", None)}]
+
+        def hoi_theo_khuc(group, names, ham, toi_da):
+            return ham(group, names, [len(s) for s in group])
+        job: dict = {}
+        with mock.patch.object(doc_chu, "_nha_cung_cap", return_value=ncc), mock.patch.object(doc_chu, "_hoi_theo_khuc", hoi_theo_khuc):
+            out = doc_chu._read_batches([PNG, PNG, PNG], "zh", job, 0.0, 100.0)
+        self.assertEqual(goi, ["Grok", "Qwen"], "hết lượt thì Grok chỉ được hỏi một lần rồi sang Qwen")
+        self.assertEqual(job["read_qwen"], 1)
+        self.assertEqual(job["read_grok"], 0)
+        self.assertTrue(out)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -36,11 +36,20 @@ function agkRender(d) {
   $("agk-clean").disabled = waiting || !loggedIn;
   $("agk-clean-files").disabled = waiting || !loggedIn;
   $("agk-del").disabled = waiting || !d.cookies;
-  if (d.login.state === "failed" && d.login.message) $("agk-note").textContent = d.login.message;
-  else if (d.last.ok === false && d.last.message) $("agk-note").textContent = "Lần gần nhất lỗi: " + d.last.message;
+  if (d.het_luot_con > 0) {
+    const phut = Math.max(1, Math.round(d.het_luot_con / 60));
+    $("agk-note").textContent = `Grok đã hết lượt (gói miễn phí), đang nghỉ thêm khoảng ${phut} phút: lời gốc và đọc chữ chuyển sang Qwen nếu đã đăng nhập Qwen. Bấm "Thử lại Grok" nếu bạn đã có lượt.`;
+    $("agk-het-luot").hidden = false;
+  } else {
+    $("agk-het-luot").hidden = true;
+    if (d.login.state === "failed" && d.login.message) $("agk-note").textContent = d.login.message;
+    else if (d.last.ok === false && d.last.message) $("agk-note").textContent = "Lần gần nhất lỗi: " + d.last.message;
+  }
   clearTimeout(agkTimer);
   if (waiting) agkTimer = setTimeout(agkLoad, 2000);
 }
+
+$("agk-het-luot").addEventListener("click", () => agkAct("POST", "/api/grok/het-luot/bo"));
 
 async function agkLoad() {
   try {

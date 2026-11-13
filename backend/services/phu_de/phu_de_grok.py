@@ -130,9 +130,9 @@ def _chuan_hoa_thang_do_giay(dong: list, dai: float) -> list:
     return dong
 
 
-def ke_hoach(tong: float) -> list:
-    """[(bắt đầu, độ dài)] các đoạn gửi lần lượt: chia ĐỀU để đoạn cuối không bị ngắn cụt (tối đa `DOAN_GIAY` giây mỗi đoạn)."""
-    n = max(1, math.ceil(tong / DOAN_GIAY))
+def ke_hoach(tong: float, doan_giay: int | None = None) -> list:
+    """[(bắt đầu, độ dài)] các đoạn gửi lần lượt: chia ĐỀU để đoạn cuối không bị ngắn cụt (tối đa `doan_giay` giây mỗi đoạn, mặc định `DOAN_GIAY`)."""
+    n = max(1, math.ceil(tong / (doan_giay or DOAN_GIAY)))
     dai = tong / n
     return [(round(k * dai, 3), round(dai if k < n - 1 else tong - k * dai, 3)) for k in range(n)]
 
@@ -156,8 +156,8 @@ def _tach_am_thanh(nguon: str, bat_dau: float, do_dai: float, out) -> str:
     return str(out)
 
 
-def _khoa_diem_dung(item: dict, lang: str | None, so_doan: int) -> str:
-    return hashlib.sha1(f"{item.get('size')}|{lang or ''}|{DOAN_GIAY}|{so_doan}|{PHIEN_BAN_LOI_NHAC}".encode("utf-8")).hexdigest()[:16]
+def _khoa_diem_dung(item: dict, lang: str | None, so_doan: int, doan_giay: int | None = None) -> str:
+    return hashlib.sha1(f"{item.get('size')}|{lang or ''}|{doan_giay or DOAN_GIAY}|{so_doan}|{PHIEN_BAN_LOI_NHAC}".encode("utf-8")).hexdigest()[:16]
 
 
 def _gop(cac_doan: list) -> list:
@@ -292,23 +292,30 @@ def kiem_tra(phut: int | None = None) -> dict:
             "tra_loi_tho": text[-1500:]}
 
 
-def run(job: dict, item: dict, lang: str | None) -> dict:
-    """Nghe âm thanh của một mục Kho bằng Grok. Trả {"lang", "cues", "by", "nhan"} (by = "saved" khi dùng lại bản Grok đã lưu). Lỗi là RuntimeError (GrokWebError cũng là RuntimeError).
-    Lưu lời gốc (`by="grok"`) và nhãn cảm xúc ngay khi xong; chưa xong hết các đoạn thì mỗi đoạn đã nghe vẫn được lưu để lần sau nghe tiếp."""
+# Nơi nghe âm thanh: Grok (chính) và Qwen (thay Grok khi Grok hết lượt, xem `phu_de_qwen`). Cùng lời nhờ, cùng cách đọc dòng `giây | cảm xúc | câu`, cùng cách cắt đoạn và lưu từng đoạn.
+NGUON_GROK = {"engine": None, "ten": "Grok", "by": "grok", "diem_dung": TEN_DIEM_DUNG, "doan_giay": None}   # engine None = `grok_web` (tra lúc gọi để test chặn được)
+LOI_CUA_NGUON = ("grok", "qwen")                                  # lời gốc do AI nghe (đã lưu): của nguồn nào cũng dùng lại được
+
+
+def run(job: dict, item: dict, lang: str | None, nguon_ai: dict | None = None) -> dict:
+    """Nghe âm thanh của một mục Kho bằng Grok (hoặc nguồn khác trong `nguon_ai`, xem `NGUON_GROK`). Trả {"lang", "cues", "by", "nhan"} (by = "saved" khi dùng lại bản AI đã nghe và lưu).
+    Lỗi là RuntimeError (GrokWebError cũng là RuntimeError). Lưu lời gốc (`by="grok"` / `"qwen"`) và nhãn cảm xúc ngay khi xong; chưa xong hết các đoạn thì mỗi đoạn đã nghe vẫn được lưu để lần sau nghe tiếp."""
+    ng = {**NGUON_GROK, **(nguon_ai or {})}
+    may, ten, by_ai = ng["engine"] or grok_web, ng["ten"], ng["by"]
     ma = item["id"]
     saved = lib.get_cues(ma)
-    if saved and lib.cues_by(ma) == "grok":                       # Grok đã nghe video này rồi (các bước sau hỏng giữa chừng): dùng lại
-        job["stage"], job["percent"] = "Dùng lời gốc Grok đã nghe", 100.0
+    if saved and lib.cues_by(ma) in LOI_CUA_NGUON:                # AI đã nghe video này rồi (các bước sau hỏng giữa chừng): dùng lại
+        job["stage"], job["percent"] = f"Dùng lời gốc {ten} đã nghe", 100.0
         return {"lang": saved[0], "cues": saved[1], "by": "saved", "nhan": lib.get_nhan_cues(ma, saved[1])}
     nguon = _nguon_am_thanh(item)
     tong = float(item.get("duration") or 0) or float(_do_file(nguon).get("duration") or 0)
     if tong <= 0:
-        raise RuntimeError("Không biết độ dài video để gửi Grok nghe.")
+        raise RuntimeError(f"Không biết độ dài video để gửi {ten} nghe.")
     if tong > TOI_DA_GIAY:
         raise RuntimeError(f"Video dài hơn {TOI_DA_GIAY // 3600} giờ, hãy chia thành các phần ngắn hơn trước khi nghe.")
-    doan = ke_hoach(tong)
-    khoa = _khoa_diem_dung(item, lang, len(doan))
-    xong = dict(lib.get_checkpoint(ma, TEN_DIEM_DUNG, khoa) or {})   # {"0": [[giây, nhãn, chữ], ...]} các đoạn đã nghe xong
+    doan = ke_hoach(tong, ng["doan_giay"])
+    khoa = _khoa_diem_dung(item, lang, len(doan), ng["doan_giay"])
+    xong = dict(lib.get_checkpoint(ma, ng["diem_dung"], khoa) or {})   # {"0": [[giây, nhãn, chữ], ...]} các đoạn đã nghe xong
     work = THU_MUC_BIEN_TAP / "tmp" / tao_ma_moi()
     work.mkdir(parents=True, exist_ok=True)
     lenh = prompt_for(lang)
@@ -319,17 +326,17 @@ def run(job: dict, item: dict, lang: str | None) -> dict:
         _kiem_tra_huy(job)
         job["stage"] = f"{goc}: đang tách âm thanh..."
         tep = _tach_am_thanh(nguon, bd, dai, work / f"nghe-{int(bd)}-{tach}.mp3")
-        text = grok_web.nghe_am_thanh(tep, lenh, kiem_tra_huy=lambda: _kiem_tra_huy(job),
+        text = may.nghe_am_thanh(tep, lenh, kiem_tra_huy=lambda: _kiem_tra_huy(job),
                                       theo_doi=lambda t, _g=goc: job.__setitem__("stage", f"{_g}: {t}"), do_dai=dai,
                                       kiem_tra_cau_dau=CUE_DAU_QUA_MUON)
-        if not grok_web.NGHE_DONE_RE.search(text) and parse(text) and dai > TACH_DOI_TOI_THIEU and tach < TACH_DOI_TOI_DA:
+        if not may.NGHE_DONE_RE.search(text) and parse(text) and dai > TACH_DOI_TOI_THIEU and tach < TACH_DOI_TOI_DA:
             nua = round(dai / 2, 3)
-            job["stage"] = f"{goc}: Grok trả lời bị cụt giữa chừng, chia đôi đoạn rồi nghe lại..."
+            job["stage"] = f"{goc}: {ten} trả lời bị cụt giữa chừng, chia đôi đoạn rồi nghe lại..."
             return nghe_doan(bd, nua, goc, tach + 1) + nghe_doan(round(bd + nua, 3), round(dai - nua, 3), goc, tach + 1)
         dong = [(g, n, c) for g, n, c in parse(text) if 0 <= g <= dai + LE_MOC_GIO]
         dong = _chuan_hoa_thang_do_giay(dong, dai)
         if not dong and parse(text):
-            raise RuntimeError("Grok báo mốc giờ vượt quá độ dài đoạn âm thanh (có thể nhầm đơn vị), thử lại hoặc dùng nguồn khác.")
+            raise RuntimeError(f"{ten} báo mốc giờ vượt quá độ dài đoạn âm thanh (có thể nhầm đơn vị), thử lại hoặc dùng nguồn khác.")
         job["stage"] = f"{goc}: đang chỉnh mốc giờ theo sóng âm..."
         dong, _so_ghim = moc_giong_noi.ghim_dong(dong, db=moc_giong_noi.doc_muc_db(nguon, bd, dai))   # mốc Grok chỉ là ước lượng thô: kéo về điểm tiếng nói bắt đầu thật (chính xác tới ~10 ms)
         return [[round(bd + g, 3), n, c] for g, n, c in dong]       # đoạn im lặng (có DONE, không dòng nào) cũng là kết quả hợp lệ: rỗng
@@ -337,22 +344,22 @@ def run(job: dict, item: dict, lang: str | None) -> dict:
     try:
         for k, (bd, dai) in enumerate(doan):
             _kiem_tra_huy(job)
-            goc = f"Grok nghe âm thanh (đoạn {k + 1}/{len(doan)})" if len(doan) > 1 else "Grok nghe âm thanh"
+            goc = f"{ten} nghe âm thanh (đoạn {k + 1}/{len(doan)})" if len(doan) > 1 else f"{ten} nghe âm thanh"
             job["percent"] = round(3.0 + 92.0 * k / len(doan), 1)
             if str(k) in xong:
                 job["stage"] = f"{goc}: dùng bản đã nghe trước đó"
                 continue
             xong[str(k)] = nghe_doan(bd, dai, goc)
-            lib.save_checkpoint(ma, TEN_DIEM_DUNG, khoa, xong)
+            lib.save_checkpoint(ma, ng["diem_dung"], khoa, xong)
         dong = _gop([xong[str(k)] for k in range(len(doan))])
     finally:
         shutil.rmtree(work, ignore_errors=True)
     if not dong:
-        raise RuntimeError("Grok nghe xong nhưng không thấy lời nào trong âm thanh (video không có người nói?).")
+        raise RuntimeError(f"{ten} nghe xong nhưng không thấy lời nào trong âm thanh (video không có người nói?).")
     cues = meta_web.to_cues([(g, c, "") for g, _n, c in dong], tong)  # độ dài = tới câu sau (tối đa 8 giây), cùng cách với Meta AI
     nhan = [n for _g, n, _c in dong]
-    lib.save_cues(ma, lang, cues, by="grok")                         # lưu ngay: các bước sau hỏng thì lần sau khỏi nhờ Grok nghe lại
+    lib.save_cues(ma, lang, cues, by=by_ai)                         # lưu ngay: các bước sau hỏng thì lần sau khỏi nhờ AI nghe lại
     lib.save_nhan_cues(ma, cues, nhan)
-    lib.clear_checkpoint(ma, TEN_DIEM_DUNG)
-    job["stage"], job["percent"] = "Grok đã nghe xong", 100.0
-    return {"lang": lang, "cues": cues, "by": "grok", "nhan": nhan}
+    lib.clear_checkpoint(ma, ng["diem_dung"])
+    job["stage"], job["percent"] = f"{ten} đã nghe xong", 100.0
+    return {"lang": lang, "cues": cues, "by": by_ai, "nhan": nhan}

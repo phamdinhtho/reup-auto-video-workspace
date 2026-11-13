@@ -20,7 +20,7 @@ import threading
 from fastapi import HTTPException
 
 from backend.services.kho_video import kho as lib
-from backend.services.ai import chat_web, grok_web, meta_web
+from backend.services.ai import chat_web, grok_web, meta_web, qwen_web
 from backend.services.phu_de import vi_tri_chu
 from backend.services.he_thong.co_so_tac_vu import THU_MUC_BIEN_TAP, FFMPEG, _kiem_tra_huy, _tac_vu_moi, _do_file, _yeu_cau_bien_tap, _chay_tien_trinh
 from backend.services.he_thong.luu_tru import tao_ma_moi
@@ -126,6 +126,7 @@ READ_ATTEMPTS_GROK = 2         # Grok còn nơi khác phía sau (DeepSeek): ch�
 THAY_NOI_SAU = 2               # một nơi hỏng hẳn chừng này lần hỏi mà nơi sau đọc được: các lần hỏi còn lại của video bỏ qua nơi đó, khỏi chờ nó hỏng lại từng lần
 META_THAY_SAU = THAY_NOI_SAU   # (tên cũ)
 OCR_GROK_UU_TIEN = os.environ.get("OCR_GROK", "1") != "0"        # GROK là nơi CHÍNH đọc chữ khi đã đăng nhập (người dùng 12/11/2026), DeepSeek phụ; OCR_GROK=0 để tắt
+OCR_QWEN_THAY_GROK = os.environ.get("OCR_QWEN", "1") != "0"     # QWEN đọc chữ THAY Grok khi Grok hết lượt (người dùng 13/11/2026), đứng ngay sau Grok, trước DeepSeek; cần Qwen đã đăng nhập; OCR_QWEN=0 để tắt
 OCR_META_DU_PHONG = os.environ.get("OCR_META", "0") == "1"      # TUỲ CHỌN, TẮT mặc định (người dùng 12/11/2026: Meta AI quá chậm, đo 38 đến 273 giây cho 10 ảnh): OCR_META=1 thì thêm Meta AI làm nơi cuối (cần đã đăng nhập)
 READ_FAILS_MAX = 2             # số lần hỏi hỏng (đã thử hết READ_ATTEMPTS) LIÊN TIẾP thì dừng cả việc đọc (hết lượt hoặc đứt phiên)
 READ_FAILS_SHARE = 1 / 3       # tỉ lệ lần hỏi hỏng cả việc vượt mức này thì coi kết quả không dùng được
@@ -197,12 +198,17 @@ def _meta_san_sang() -> bool:
 
 def _grok_san_sang() -> bool:
     """Có dùng Grok làm nơi CHÍNH đọc chữ không: bật (`OCR_GROK=0` để tắt) và Grok đã đăng nhập. Tra lúc gọi để test chặn được."""
-    return OCR_GROK_UU_TIEN and grok_web.da_dang_nhap()
+    return OCR_GROK_UU_TIEN and grok_web.da_dang_nhap() and not grok_web.dang_het_luot()    # Grok vừa hết lượt thì nghỉ một lúc, Qwen đọc thay (xem `grok_web.dang_het_luot`)
+
+
+def _qwen_san_sang() -> bool:
+    """Có dùng Qwen đọc chữ (thay Grok khi Grok hết lượt) không: bật (`OCR_QWEN=0` để tắt), Qwen đã đăng nhập và không đang nghỉ vì hết lượt. Tra lúc gọi để test chặn được."""
+    return OCR_QWEN_THAY_GROK and qwen_web.san_sang()
 
 
 def co_the_doc_chu() -> bool:
     """Đọc chữ trên hình dùng được không: có DeepSeek (đã bật) hoặc Grok (đã đăng nhập). Nơi quyết định có chạy bước đọc chữ ở quy trình."""
-    return chat_web.enabled() or _grok_san_sang()
+    return chat_web.enabled() or _grok_san_sang() or _qwen_san_sang()
 
 
 def _hoi_theo_khuc(group: list, names: str, hoi, toi_da: int) -> list:
@@ -214,7 +220,7 @@ def _hoi_theo_khuc(group: list, names: str, hoi, toi_da: int) -> list:
 
 
 def _nha_cung_cap(job: dict) -> list:
-    """Các nơi đọc chữ theo thứ tự thử: GROK (chính, tin tới 100 ảnh) → DEEPSEEK (phụ, tin tới `chat_web.IMAGES_MAX` ảnh) → META AI (tuỳ chọn, tin tới 10 ảnh).
+    """Các nơi đọc chữ theo thứ tự thử: GROK (chính, tin tới 100 ảnh) → QWEN (thay Grok khi Grok hết lượt, tin tới `qwen_web.OCR_IMAGES_MAX` ảnh) → DEEPSEEK (phụ, tin tới `chat_web.IMAGES_MAX` ảnh) → META AI (tuỳ chọn, tin tới 10 ảnh).
     Mỗi phần tử: {ten, toi_da (ảnh mỗi tin), hoi (hàm hỏi, None = `chat_web.ocr_images` tra lúc gọi), loi (loại lỗi bắt để chuyển nơi khác), chia_doi (lượt thử cuối có chia đôi lần
     hỏi không), so_lan_khong_cuoi / so_lan_cuoi (số lượt thử khi còn nơi khác phía sau / khi là nơi cuối), hong (số lần hỏi hỏng hẳn)}. DeepSeek bị tắt mà Grok sẵn sàng thì bỏ DeepSeek;
     không còn nơi nào thì vẫn trả DeepSeek (cách làm cũ: báo lỗi của nó)."""
@@ -222,14 +228,17 @@ def _nha_cung_cap(job: dict) -> list:
     ds = {"ten": "DeepSeek", "toi_da": chat_web.IMAGES_MAX, "hoi": None, "loi": (chat_web.WebChatError,), "chia_doi": True,
           "so_lan_khong_cuoi": READ_ATTEMPTS_CO_META, "so_lan_cuoi": READ_ATTEMPTS, "hong": 0, "doc": "read_deepseek"}
     ds_bat = chat_web.enabled()
-    ds_co = [] if (_grok_san_sang() and not ds_bat) else [ds]
+    ds_co = [] if ((_grok_san_sang() or _qwen_san_sang()) and not ds_bat) else [ds]
     grok = [{"ten": "Grok", "toi_da": grok_web.OCR_IMAGES_MAX, "loi": (grok_web.GrokWebError,), "chia_doi": False, "so_lan_khong_cuoi": READ_ATTEMPTS_GROK,
              "so_lan_cuoi": READ_ATTEMPTS, "hong": 0, "doc": "read_grok",
              "hoi": lambda images, nm, counts: grok_web.ocr_images(images, nm, counts, kiem_tra_huy=huy)}] if _grok_san_sang() else []
+    qwen = [{"ten": "Qwen", "toi_da": qwen_web.OCR_IMAGES_MAX, "loi": (qwen_web.QwenWebError,), "chia_doi": False, "so_lan_khong_cuoi": READ_ATTEMPTS_GROK,
+             "so_lan_cuoi": READ_ATTEMPTS, "hong": 0, "doc": "read_qwen",
+             "hoi": lambda images, nm, counts: qwen_web.ocr_images(images, nm, counts, kiem_tra_huy=huy)}] if _qwen_san_sang() else []
     meta = [{"ten": "Meta AI", "toi_da": meta_web.OCR_IMAGES_MAX, "loi": (meta_web.MetaWebError,), "chia_doi": False, "so_lan_khong_cuoi": 1, "so_lan_cuoi": 1,
              "hong": 0, "doc": "read_meta",
              "hoi": lambda images, nm, counts: meta_web.ocr_images(images, nm, counts, kiem_tra_huy=huy)}] if _meta_san_sang() else []
-    return grok + ds_co + meta
+    return grok + qwen + ds_co + meta
 
 
 def _ma_lan_hoi(group: list, names: str) -> str:
@@ -304,6 +313,9 @@ def _read_batches(strips: list, lang: str | None, job: dict, lo: float, hi: floa
                     if job.get("cancel"):
                         raise
                     last_error = e
+                    if getattr(e, "het_luot", False):     # hết lượt/giới hạn: thử lại cũng vô ích, chuyển ngay sang nơi sau (Qwen thay Grok)
+                        job["stage"] = f"{p['ten']} báo hết lượt, chuyển sang nơi đọc khác (lần hỏi {k}/{total})..."
+                        break
                     job["stage"] = f"{p['ten']} trả lỗi, đang thử lại ({attempt}/{so_lan}) lần hỏi {k}/{total}..."
             if part is not None:
                 job[p["doc"]] += 1

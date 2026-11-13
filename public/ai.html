@@ -159,6 +159,7 @@
               </details>
               <div id="agk-status" class="ai-status" aria-live="polite"></div>
               <div id="agk-note" class="hint" aria-live="polite"></div>
+              <button id="agk-het-luot" class="btn secondary small" type="button" hidden>Thử lại Grok ngay</button>
             </section>
             <section class="card ai-svc" aria-labelledby="aim-h">
               <div class="ai-head">
@@ -168,6 +169,15 @@
               <div id="aim-help" class="ai-tipbox" hidden><p class="hint">Dùng ở tab Quy trình để lấy lời gốc từ video (nhanh hơn nhận dạng giọng tại máy). Đăng nhập một lần bằng cửa sổ riêng (nên dùng tài khoản phụ), đóng cửa sổ đó rồi bấm Kiểm tra để xem trang có nhận mp4 không.</p><p class="hint">Tự động dùng lại phiên chat cũ gần nhất, chỉ tạo phiên mới khi phiên cũ báo lỗi hoặc hết hạn mức. Hệ thống tự động xóa các đoạn chat cũ lúc 8h sáng hàng ngày (chừa lại 2 đoạn gần nhất), hoặc bạn có thể bấm nút thùng rác để xóa ngay.</p></div>
               <div id="aim-status" class="ai-status" aria-live="polite"></div>
               <div id="aim-note" class="hint" aria-live="polite"></div>
+            </section>
+            <section class="card ai-svc" aria-labelledby="aiq-h">
+              <div class="ai-head">
+                <h2 id="aiq-h" class="aik-h"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-eye"/></svg>Qwen thay Grok khi Grok hết lượt<button class="tip" type="button" data-tip-for="aiq-help" aria-expanded="false" aria-controls="aiq-help" aria-label="Giải thích" title="Giải thích"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-info"/></svg></button></h2>
+                <div class="ai-acts"><button id="aiq-login" class="btn secondary small icon-btn" type="button" title="Đăng nhập Qwen" aria-label="Đăng nhập Qwen"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-link"/></svg></button><button id="aiq-cancel" class="btn secondary small icon-btn" type="button" title="Huỷ đăng nhập" aria-label="Huỷ đăng nhập" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-x"/></svg></button><button id="aiq-test" class="btn secondary small icon-btn" type="button" title="Kiểm tra" aria-label="Kiểm tra" disabled><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-zap"/></svg></button></div>
+              </div>
+              <div id="aiq-help" class="ai-tipbox" hidden><p class="hint">Khi Grok báo "Đã đạt giới hạn của gói miễn phí", quy trình tự chuyển sang Qwen cho hai việc Grok đang làm: nghe âm thanh lấy lời gốc và cảm xúc, và đọc chữ in trên hình. Grok được nghỉ 30 phút rồi thử lại (hoặc bấm Thử lại Grok ngay). Bước chuyển được ghi ở trang Kết quả video (bước "Qwen nghe âm thanh (thay Grok vì Grok hết lượt)").</p><p class="hint">Đăng nhập một lần bằng cửa sổ riêng (nên dùng tài khoản phụ), đóng cửa sổ đó rồi bấm Kiểm tra. Khách chưa đăng nhập không đính file được. Chưa đo trên tài khoản thật: trang có nhận mp3 không, tối đa mấy ảnh một tin.</p></div>
+              <div id="aiq-status" class="ai-status" aria-live="polite"></div>
+              <div id="aiq-note" class="hint" aria-live="polite"></div>
             </section>
           </div>
         </main>
@@ -197,6 +207,7 @@
   <script src="js/pages/aigrok.js"></script>
   <script src="js/pages/nguonloigoc.js"></script>
   <script src="js/pages/aimeta.js"></script>
+  <script src="js/pages/aiqwen.js"></script>
   <script src="js/pages/aiorder.js"></script>
 </body>
 </html>

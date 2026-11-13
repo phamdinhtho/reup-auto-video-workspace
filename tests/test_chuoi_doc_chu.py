@@ -20,7 +20,7 @@ class ChuoiTest(unittest.TestCase):
         self.goi = {"grok": [], "deepseek": [], "meta": []}
         self.hong = {"grok": False, "deepseek": False, "meta": False}
         for p in (mock.patch.object(chat_web, "IMAGES_MAX", 8), mock.patch.object(grok_web, "OCR_IMAGES_MAX", 8), mock.patch.object(chat_web, "reset_session"),
-                  mock.patch.object(doc_chu, "_grok_san_sang", return_value=True), mock.patch.object(doc_chu, "_meta_san_sang", return_value=False),
+                  mock.patch.object(doc_chu, "_grok_san_sang", return_value=True), mock.patch.object(doc_chu, "_meta_san_sang", return_value=False), mock.patch.object(doc_chu, "_qwen_san_sang", return_value=False),
                   mock.patch.object(chat_web, "enabled", return_value=True),
                   mock.patch.object(grok_web, "ocr_images", self.hoi("grok", grok_web.GrokWebError)),
                   mock.patch.object(chat_web, "ocr_images", self.hoi("deepseek", chat_web.WebChatError)),
@@ -136,12 +136,17 @@ class ChuoiTest(unittest.TestCase):
 
 class SanSangTest(unittest.TestCase):
     def test_grok_ready_needs_the_switch_and_a_logged_in_session(self):
-        with mock.patch.object(grok_web, "da_dang_nhap", return_value=True):
+        with mock.patch.object(grok_web, "da_dang_nhap", return_value=True), mock.patch.object(grok_web, "dang_het_luot", return_value=False):
             with mock.patch.object(doc_chu, "OCR_GROK_UU_TIEN", True):
                 self.assertTrue(doc_chu._grok_san_sang())
             with mock.patch.object(doc_chu, "OCR_GROK_UU_TIEN", False):
                 self.assertFalse(doc_chu._grok_san_sang())
         with mock.patch.object(grok_web, "da_dang_nhap", return_value=False), mock.patch.object(doc_chu, "OCR_GROK_UU_TIEN", True):
+            self.assertFalse(doc_chu._grok_san_sang())
+
+    def test_grok_dang_nghi_vi_het_luot_thi_khong_san_sang(self):
+        with mock.patch.object(grok_web, "da_dang_nhap", return_value=True), mock.patch.object(doc_chu, "OCR_GROK_UU_TIEN", True), \
+                mock.patch.object(grok_web, "dang_het_luot", return_value=True):
             self.assertFalse(doc_chu._grok_san_sang())
 
 

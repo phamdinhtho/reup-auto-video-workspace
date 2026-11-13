@@ -804,7 +804,7 @@ def _buoc_cam_xuc(job: dict, req: DubJob, cues: list, lib_item: str | None, boi_
     nghe = kho.get_nhan_cues(lib_item, cues) if lib_item else None   # nhãn Grok nghe được từ chính GIỌNG NÓI (lưu cạnh lời gốc, xem phu_de_grok): dùng thẳng, khỏi nhờ DeepSeek đoán từ chữ
     if nghe is not None:
         nhan = [n if n in cam_xuc.NHAN else cam_xuc.MAC_DINH for n in nghe]
-        _ghi_buoc(job, "emotion", "Gắn nhãn cảm xúc", status="done", percent=100, detail=_tom_tat_nhan(nhan) + " · nhãn do Grok nghe từ giọng nói")
+        _ghi_buoc(job, "emotion", "Gắn nhãn cảm xúc", status="done", percent=100, detail=_tom_tat_nhan(nhan) + f" · nhãn do {'Qwen' if kho.cues_by(lib_item) == 'qwen' else 'Grok'} nghe từ giọng nói")
         return nhan
     _ghi_buoc(job, "emotion", "Gắn nhãn cảm xúc", status="running", percent=0, detail="đang chuẩn bị")
     dung_ai = chat_web.enabled()

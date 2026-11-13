@@ -41,8 +41,8 @@ from backend.services.giong_noi.nhan_dang_giong import WHISPER_BIN, _detect_lang
 from backend.services.he_thong.luu_tru import doc_json, ghi_json, tao_ma_moi
 from backend.services.phu_de.phu_de_youtube import lay_phu_de_youtube
 from backend.services.dung_video import anh_bia_moi, chia_video_dai, doan_ket, tach_nhan_vat
-from backend.services.phu_de import che_phu_de, doc_chu, hieu_dinh, nguon_loi_goc, phu_de_grok, phu_de_meta
-from backend.services.ai import chatgpt_web, dich_som, grok_web, meta_web, chat_web
+from backend.services.phu_de import che_phu_de, doc_chu, hieu_dinh, nguon_loi_goc, phu_de_grok, phu_de_meta, phu_de_qwen
+from backend.services.ai import chatgpt_web, dich_som, grok_web, meta_web, chat_web, qwen_web
 from backend.services.ai.dich import (
     META_TITLE_MAX, clip_text, compose_meta_chatgpt, guess_language, translate_texts, video_context,
 )
@@ -558,6 +558,21 @@ def _transcribe_grok(item: dict, lang: str | None, run: dict | None, job: dict |
     return res.get("lang") or lang, res["cues"], res.get("by") or "grok"
 
 
+def _transcribe_qwen(item: dict, lang: str | None, run: dict | None, job: dict | None = None, theo_doi=None) -> tuple:
+    """Như `_transcribe_grok` nhưng nghe bằng Qwen (`phu_de_qwen.run`): nơi THAY Grok khi Grok báo hết lượt. Trả (mã ngôn ngữ, các dòng, nguồn)."""
+    own = job is None
+    if own:
+        job = _JobTheoDoi({"cancel": bool(run and run["cancel"]), "stage": None, "percent": 0.0}, ghi=theo_doi)
+        if run is not None:
+            run["pre_job"] = job
+    try:
+        res = phu_de_qwen.run(job, item, lang)
+    finally:
+        if own and run is not None:
+            run.pop("pre_job", None)
+    return res.get("lang") or lang, res["cues"], res.get("by") or "qwen"
+
+
 def _read_hard_subs(item: dict, hard: dict, run: dict | None, job: dict | None = None, theo_doi=None, dich_som_cfg: dict | None = None) -> tuple:
     """Lấy lời gốc từ chữ in trên hình bằng DeepSeek (`doc_chu.run_ocr`, lưu lại khi xong). Trả (mã ngôn ngữ, các dòng).
     Quy trình theo lịch: đăng ký tác vụ tạm vào run["pre_job"] để nút Huỷ dừng được bước này.
@@ -660,7 +675,8 @@ def gather_cues(item: dict, lang_hint: str | None, run: dict | None = None, job:
     ly_do_bo_qua = None
     ocr_bat = nguon_loi_goc.ocr_ai_bat()                         # đọc chữ in trên hình bằng AI: MẶC ĐỊNH TẮT (13/11/2026), video có phụ đề cứng cũng lấy lời từ âm thanh
     grok_dang_nhap = grok_web.da_dang_nhap()
-    grok_bat = nguon_loi_goc.grok_nghe_bat() and grok_dang_nhap  # Grok nghe âm thanh lấy lời và cảm xúc: mặc định BẬT, cần Grok đã đăng nhập
+    grok_nghi = grok_web.dang_het_luot()                         # Grok vừa báo hết lượt và đang nghỉ: đi thẳng sang Qwen, khỏi tải âm thanh lên Grok rồi mới biết
+    grok_bat = nguon_loi_goc.grok_nghe_bat() and grok_dang_nhap and not grok_nghi  # Grok nghe âm thanh lấy lời và cảm xúc: mặc định BẬT, cần Grok đã đăng nhập
     if not force_asr:
         mo("src:saved", "Lời gốc đã lưu từ lần chạy trước")
     saved = None if force_asr else lib.get_cues(item["id"])      # lời gốc đã nhận dạng ở lần chạy trước: khỏi nhận dạng lại
@@ -708,6 +724,7 @@ def gather_cues(item: dict, lang_hint: str | None, run: dict | None = None, job:
             ocr_error = _error_text(e)
             dong("src:ocr", "error", ocr_error[:160])
     grok_error = None
+    grok_het_luot = False                                         # Grok hết lượt (vừa báo, hoặc đang nghỉ từ lần trước): Qwen nghe thay
     if grok_bat:                                                  # Grok nghe ÂM THANH: lời gốc và cảm xúc từng câu (nhãn lưu cạnh lời, bước Gắn nhãn cảm xúc dùng thẳng)
         theo_doi = mo("src:grok", "Grok nghe âm thanh (lời gốc và cảm xúc)")
         try:
@@ -717,13 +734,37 @@ def gather_cues(item: dict, lang_hint: str | None, run: dict | None = None, job:
                 dong("src:grok", "error", "Đã huỷ" if isinstance(e, Exception) else _error_text(e)[:160])
                 raise                                            # người dùng huỷ (hoặc ngắt tiến trình): không rơi sang nguồn khác
             grok_error = _error_text(e)
-            dong("src:grok", "error", grok_error[:160])          # Grok lỗi (hết lượt, không có lời...): rơi xuống các nguồn nghe sau
+            grok_het_luot = bool(getattr(e, "het_luot", False))
+            dong("src:grok", "error", (grok_error[:130] + " → chuyển sang Qwen") if grok_het_luot and qwen_web.san_sang() else grok_error[:160])   # Grok lỗi (hết lượt, không có lời...): rơi xuống các nguồn nghe sau
         else:
             dong("src:grok", "done", f"{len(cues)} dòng, ngôn ngữ {lang or 'không rõ'}" + (", dùng bản Grok đã nghe trước đó" if by == "saved" else ""))
             return cues, lang, by
     elif nguon_loi_goc.grok_nghe_bat() and not grok_dang_nhap:
         mo("src:grok", "Grok nghe âm thanh (lời gốc và cảm xúc)")
         dong("src:grok", "skip", "Grok chưa đăng nhập (đăng nhập ở trang AI dịch, tab Lấy lời từ video)")
+    elif nguon_loi_goc.grok_nghe_bat() and grok_nghi:
+        mo("src:grok", "Grok nghe âm thanh (lời gốc và cảm xúc)")
+        dong("src:grok", "skip", f"Grok đang hết lượt (nghỉ thêm khoảng {max(1, grok_web.con_lai_het_luot() // 60)} phút)" + (", chuyển sang Qwen" if qwen_web.san_sang() else ""))
+        grok_het_luot = True
+    qwen_error = None
+    if grok_het_luot and nguon_loi_goc.grok_nghe_bat():           # THAY Grok khi Grok hết lượt (người dùng 13/11/2026): Qwen nghe âm thanh, cùng lời nhờ và cùng cách lưu
+        theo_doi = mo("src:qwen", "Qwen nghe âm thanh (thay Grok vì Grok hết lượt)")
+        if not qwen_web.da_dang_nhap():
+            dong("src:qwen", "skip", "Grok hết lượt nhưng Qwen chưa đăng nhập (đăng nhập ở trang AI dịch, tab Lấy lời từ video)")
+        elif qwen_web.dang_het_luot():
+            dong("src:qwen", "skip", f"Grok hết lượt và Qwen cũng đang hết lượt (nghỉ thêm khoảng {max(1, qwen_web.con_lai_het_luot() // 60)} phút)")
+        else:
+            try:
+                lang, cues, by = _transcribe_qwen(item, lang_hint, run, job, **_theo(theo_doi))
+            except BaseException as e:
+                if (run and run["cancel"]) or (job and job.get("cancel")) or not isinstance(e, Exception):
+                    dong("src:qwen", "error", "Đã huỷ" if isinstance(e, Exception) else _error_text(e)[:160])
+                    raise
+                qwen_error = _error_text(e)
+                dong("src:qwen", "error", qwen_error[:160])      # Qwen cũng lỗi: rơi xuống các nguồn nghe sau
+            else:
+                dong("src:qwen", "done", f"{len(cues)} dòng, ngôn ngữ {lang or 'không rõ'} (Grok hết lượt nên Qwen nghe thay)" + (", dùng bản AI đã nghe trước đó" if by == "saved" else ""))
+                return cues, lang, by
     if _stt_ready():
         theo_doi = mo("src:asr", "Nhận dạng giọng nói tại máy")
         try:
@@ -743,7 +784,8 @@ def gather_cues(item: dict, lang_hint: str | None, run: dict | None = None, job:
         dong("src:meta", "done", f"{len(cues)} dòng, ngôn ngữ {lang or 'không rõ'}")
         return cues, lang, by
     if grok_error:
-        raise RuntimeError(f"Grok không nghe được âm thanh ({grok_error[:200]})" + (f" và không đọc được chữ in trên hình ({ocr_error[:120]})" if ocr_error else "")
+        raise RuntimeError(f"Grok không nghe được âm thanh ({grok_error[:200]})" + (f", Qwen cũng lỗi ({qwen_error[:120]})" if qwen_error else "")
+                           + (f" và không đọc được chữ in trên hình ({ocr_error[:120]})" if ocr_error else "")
                            + " và không có cách nghe giọng thay thế.")
     if ocr_error:
         raise RuntimeError(f"Không đọc được chữ in trên hình ({ocr_error[:200]}) và không có cách nghe giọng thay thế.")
@@ -861,7 +903,7 @@ def _build_request(item: dict, opts: WorkflowOptions, run: dict | None = None, c
         det = {"lang": set_lang.split("-")[0], "by": "thông số của video"}
     elif asr_lang:
         det = {"lang": asr_lang.split("-")[0], "by": "âm thanh"}
-    elif by in ("meta", "grok") and src_lang:                    # lời do Meta AI / Grok nghe từ video: ngôn ngữ bạn chọn hoặc nền tảng, không nghe lại
+    elif by in ("meta", "grok", "qwen") and src_lang:                    # lời do Meta AI / Grok nghe từ video: ngôn ngữ bạn chọn hoặc nền tảng, không nghe lại
         det = {"lang": src_lang.split("-")[0], "by": "Meta AI" if by == "meta" else "Grok nghe âm thanh"}
     elif by == "ocr" and src_lang:                               # lời lấy từ chữ in trên hình: ngôn ngữ của chữ, không nghe âm thanh
         det = {"lang": src_lang.split("-")[0], "by": "chữ trên hình"}
@@ -1773,7 +1815,7 @@ def process_now(item_id: str, opts: WorkflowOptions, cues: list | None = None, c
         raise HTTPException(409, "Video đang trong quy trình, hãy chờ xong hoặc huỷ trước.")
     req, info = _build_request(item, opts, None, cues, cues_lang, cues_by)
     if cues and cues_by != "subtitles":                          # lời đã duyệt hoặc đã nhận dạng: lưu cạnh video để chạy lại khỏi làm lại
-        lib.save_cues(item_id, cues_lang, cues, by=cues_by if cues_by in ("meta", "ocr", "asr", "grok") else None)
+        lib.save_cues(item_id, cues_lang, cues, by=cues_by if cues_by in ("meta", "ocr", "asr", "grok", "qwen") else None)
     if music is not None:
         req.music, req.music_volume = music, music_volume
     req.make_zip, req.mux_video = make_zip, mux_video

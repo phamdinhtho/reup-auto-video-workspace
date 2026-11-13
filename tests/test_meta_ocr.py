@@ -146,7 +146,7 @@ class MetaDuPhongTest(unittest.TestCase):
 
     def setUp(self):
         for p in (mock.patch.object(chat_web, "IMAGES_MAX", 8), mock.patch.object(doc_chu, "_meta_san_sang", return_value=True), mock.patch.object(chat_web, "reset_session"),
-                  mock.patch.object(doc_chu, "OCR_GROK_UU_TIEN", False)):
+                  mock.patch.object(doc_chu, "OCR_GROK_UU_TIEN", False), mock.patch.object(doc_chu, "OCR_QWEN_THAY_GROK", False)):
             p.start()
             self.addCleanup(p.stop)
         self.ds_goi: list = []

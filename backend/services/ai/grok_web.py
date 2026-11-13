@@ -55,6 +55,12 @@ _reaper_started = False
 
 class GrokWebError(RuntimeError):
     """Lỗi dùng Grok web; thong báo là tiếng Việt, không chứa dữ liệu đăng nhập."""
+    het_luot = False                       # True ở `GrokHetLuot`: nơi gọi (đọc chữ, nghe âm thanh) không thử lại Grok mà chuyển ngay sang nơi khác (Qwen, DeepSeek...)
+
+
+class GrokHetLuot(GrokWebError):
+    """Grok báo hết lượt / đạt giới hạn gói miễn phí. Người dùng (13/11/2026): "nếu Grok đến giới hạn thì chuyển sang Qwen và thông báo"."""
+    het_luot = True
 
 
 # ---------------------------------------------------------------- cấu hình
@@ -82,6 +88,43 @@ def da_dang_nhap() -> bool:
 
 def _set_last(ok: bool, message: str = "") -> None:
     _last.update(ok=ok, message=message, at=time.time())
+
+
+# Hết lượt thì NGHỈ Grok một lúc (lưu ở cấu hình nên khởi động lại server vẫn nhớ): các video sau đi thẳng sang Qwen, khỏi tải âm thanh lên Grok rồi mới biết là hết lượt. Một lượt hỏi
+# thành công (`_xoa_het_luot`) hoặc bấm "Thử lại Grok" (`bo_het_luot`) thì dùng Grok lại ngay.
+NGHI_SAU_HET_LUOT = int(os.environ.get("GROK_NGHI_HET_LUOT") or 30 * 60)
+
+
+def _het_luot() -> GrokHetLuot:
+    """Ghi nhận Grok vừa báo hết lượt (bắt đầu nghỉ) và trả lỗi để ném lên."""
+    try:
+        _update_config(het_luot_den=time.time() + NGHI_SAU_HET_LUOT, het_luot_luc=time.strftime("%Y-%m-%dT%H:%M:%S"))
+    except Exception:
+        pass                                                                  # không ghi được cấu hình thì vẫn báo lỗi hết lượt như thường
+    return GrokHetLuot(f"{LABEL} báo hết lượt hoặc giới hạn sử dụng.")
+
+
+def con_lai_het_luot() -> int:
+    """Số giây Grok còn đang nghỉ vì hết lượt (0 = dùng được)."""
+    try:
+        return max(0, int(float(_read_config().get("het_luot_den") or 0) - time.time()))
+    except (TypeError, ValueError):
+        return 0
+
+
+def dang_het_luot() -> bool:
+    return con_lai_het_luot() > 0
+
+
+def _xoa_het_luot() -> None:
+    if _read_config().get("het_luot_den"):
+        _update_config(het_luot_den=None, het_luot_luc=None)
+
+
+def bo_het_luot() -> dict:
+    """Người dùng muốn thử lại Grok ngay (ví dụ vừa nâng cấp gói): bỏ thời gian nghỉ."""
+    _xoa_het_luot()
+    return status()
 
 
 # ---------------------------------------------------------------- cookie
@@ -261,6 +304,8 @@ def status() -> dict:
         "login": login,
         "last": dict(_last),
         "phien_cu": bool(get_last_session_url()),                  # đã nhớ một cuộc trò chuyện để dùng lại (không trả link ra ngoài)
+        "het_luot_con": con_lai_het_luot(),                        # giây còn nghỉ vì Grok hết lượt (0 = dùng được); các nguồn dùng AI chuyển sang Qwen trong lúc này
+        "het_luot_luc": str(cfg.get("het_luot_luc") or ""),
     }
 
 
@@ -443,33 +488,79 @@ def _lay_url_cuoc(cdp, sid) -> str:
     return ""
 
 
+# Người dùng (13/11/2026): xoá hết chat trên grok.com rồi chạy quy trình thì Grok "không mở được" cuộc cũ và báo lỗi, phải mở cuộc mới. Cuộc đã xoá có thể: (1) tự chuyển về trang gốc
+# (địa chỉ không còn là /c/<mã> cũ), (2) giữ địa chỉ nhưng báo "không tìm thấy" và không có ô chọn file, hoặc (3) không có ô nhập nên `_open` báo lỗi. Cả ba đều coi là cuộc ĐÃ MẤT:
+# xoá link đã nhớ và mở trang gốc (cuộc mới). Trước đây trường hợp (1)(2) lọt qua `_open` (trang vẫn có ô nhập) rồi vỡ ở bước tìm ô chọn file.
+_CUOC_MAT_RE = re.compile(r"not found|does(?:n'?t| not) exist|has been deleted|no longer (?:exists|available)|không tìm thấy|không tồn tại|đã bị xo[áa]", re.I)
+CUOC_MAT_CHU_NGAN = 300        # chỉ tin chữ "không tìm thấy" khi cả trang ngắn hơn chừng này ký tự (cuộc thật có lịch sử dài, lời thoại trong đó không được làm mất cuộc)
+CUOC_FILE_CHO = 6.0            # giây chờ ô chọn file xuất hiện trước khi coi cuộc cũ là hỏng
+_CUOC_KIEM_SCRIPT = """(() => JSON.stringify({
+  href: location.href,
+  n: ((document.body && document.body.innerText) || '').length,
+  text: ((document.body && document.body.innerText) || '').slice(0, 400),
+  file: document.querySelectorAll('input[type=file]').length,
+}))()"""
+_MA_CUOC_RE = re.compile(r"/(?:c|chat)/([0-9A-Za-z_-]+)")
+
+
+def _ma_cuoc(url: str) -> str:
+    m = _MA_CUOC_RE.search(url or "")
+    return m.group(1) if m else ""
+
+
+def _cuoc_dung_duoc(cdp, sid, muc_tieu: str) -> bool:
+    """Sau khi mở link cuộc cũ: trang còn ĐÚNG cuộc đó (không bị đẩy về trang gốc), không báo "không tìm thấy" và có ô chọn file. Không đọc được trạng thái trang thì không kết luận là hỏng."""
+    ma = _ma_cuoc(muc_tieu)
+    t0 = time.time()
+    while True:
+        try:
+            st = json.loads(chat_web._eval(cdp, sid, _CUOC_KIEM_SCRIPT))
+        except Exception:
+            return True
+        if not isinstance(st, dict):
+            return True
+        href = str(st.get("href") or "")
+        if ma and href and ma not in href:
+            return False                                                       # đã chuyển sang trang khác (thường là trang gốc): cuộc đã bị xoá
+        if int(st.get("n") or 0) < CUOC_MAT_CHU_NGAN and _CUOC_MAT_RE.search(str(st.get("text") or "")):
+            return False
+        if int(st.get("file") or 0) > 0:
+            return True
+        if time.time() - t0 >= CUOC_FILE_CHO:
+            return False                                                       # không có ô chọn file: không gửi file được trong cuộc này
+        time.sleep(0.5)
+
+
+def _thu_mo_cuoc_cu(cdp, sid, url: str) -> bool:
+    """Mở cuộc `url`; dùng tiếp được thì trả True. Không thì mở trang gốc (cuộc MỚI), xoá link đã nhớ và trả False. Trang gốc cũng lỗi (chưa đăng nhập, Cloudflare) thì đó mới là lỗi thật,
+    được ném lên và link cũ được GIỮ (lỗi đó không phải do cuộc cũ)."""
+    try:
+        _open(cdp, sid, url)
+        if _cuoc_dung_duoc(cdp, sid, url):
+            _cho_lich_su(cdp, sid)
+            return True
+    except GrokWebError:
+        pass
+    _open(cdp, sid)
+    clear_last_session_url()
+    return False
+
+
 def _mo_cuoc(cdp, sid, moi: bool = False) -> bool:
     """Mở cuộc trò chuyện đã dùng lần trước (nếu có và không bắt buộc `moi`) rồi trả True; không thì mở trang gốc (cuộc MỚI) và trả False.
     Nếu chưa có `last_session_url` và không bắt buộc `moi`: tìm cuộc trò chuyện gần nhất của tài khoản qua API nội bộ để DÙNG LẠI, tránh mở cuộc mới.
-    Cuộc cũ không mở được (đã bị xoá) thì xoá link và rơi về trang gốc; trang gốc cũng lỗi (chưa đăng nhập, Cloudflare) thì đó mới là lỗi thật nên được ném lên."""
+    Cuộc cũ mất (đã bị xoá, bị đẩy về trang gốc, không có ô chọn file) thì xoá link và rơi về trang gốc: xem `_thu_mo_cuoc_cu`."""
     muc_tieu = "" if moi else get_last_session_url()
     if not muc_tieu and not moi:
         _open(cdp, sid)
         cuoc_co_san = _lay_url_cuoc(cdp, sid)
-        if cuoc_co_san:
+        if cuoc_co_san and _thu_mo_cuoc_cu(cdp, sid, cuoc_co_san):
             set_last_session_url(cuoc_co_san)
-            try:
-                _open(cdp, sid, cuoc_co_san)
-                _cho_lich_su(cdp, sid)
-                return True
-            except GrokWebError:
-                clear_last_session_url()
-        return False
+            return True
+        return False                                                           # không có cuộc nào để dùng lại, hoặc cuộc đó mất: đang ở trang gốc
 
     if muc_tieu:
-        try:
-            _open(cdp, sid, muc_tieu)
-        except GrokWebError:
-            clear_last_session_url()
-            _open(cdp, sid)
-            return False
-        _cho_lich_su(cdp, sid)
-        return True
+        return _thu_mo_cuoc_cu(cdp, sid, muc_tieu)
     _open(cdp, sid)
     return False
 
@@ -607,6 +698,8 @@ def _ocr_trong_trang(cdp, sid, paths: list, so_anh: int, prompt: str, n: int, ki
     doc = cdp.call("DOM.getDocument", {"depth": 1}, session=sid)
     node = cdp.call("DOM.querySelector", {"nodeId": doc["root"]["nodeId"], "selector": "input[type=file]"}, session=sid).get("nodeId")
     if not node:
+        if dung_lai:
+            raise GrokCuocKhongDung("cuộc trò chuyện cũ không có ô chọn file (có thể đã bị xoá)")   # người gọi mở cuộc mới và hỏi lại một lần
         raise GrokWebError("Không thấy ô chọn file của Grok: giao diện trang có thể đã đổi.")
     n0, nen, _ = _do_dinh_kem(cdp, sid)                                       # mức nền: ảnh đính kèm của các tin cũ trong lịch sử không được tính
     cdp.call("DOM.setFileInputFiles", {"files": paths, "nodeId": node}, session=sid)
@@ -641,6 +734,7 @@ def _ocr_trong_trang(cdp, sid, paths: list, so_anh: int, prompt: str, n: int, ki
         out, done = chat_web.parse_ocr_reply(cur, n)
         if done and time.time() - changed >= 2.0:                              # thấy dòng DONE và chữ đã đứng yên
             _set_last(True)
+            _xoa_het_luot()                                                    # hỏi được tức là Grok còn lượt
             if _session is not None:
                 _session["used"] = time.time()
             ket_thuc = _lay_url_cuoc(cdp, sid)
@@ -648,7 +742,7 @@ def _ocr_trong_trang(cdp, sid, paths: list, so_anh: int, prompt: str, n: int, ki
                 set_last_session_url(ket_thuc)   # lưu url cuộc trò chuyện hiện tại để các lần hỏi sau tiếp tục trong cùng cuộc
             return out
         if time.time() - t_send > 20 and _OCR_GIOI_HAN.search(cur):
-            raise GrokWebError(f"{LABEL} báo hết lượt hoặc giới hạn sử dụng.")
+            raise _het_luot()
         if dung_lai and not done and time.time() - changed >= 5.0 and _CUOC_KHONG_DUNG.search(cur):
             raise GrokCuocKhongDung("trang báo cuộc trò chuyện quá dài hoặc đã đầy")
     loi = f"{LABEL} không trả lời đúng định dạng sau {OCR_ANSWER_TIMEOUT} giây."
@@ -749,6 +843,7 @@ def _nghe_lai_trong_trang(cdp, sid, prompt_lai: str, kiem_tra_huy, bao, han_tra_
         n = len(NGHE_DONG_RE.findall(cur))
         if (NGHE_DONE_RE.search(cur) and yen >= 2.0) or (n and yen >= NGHE_YEN_LANG):
             _set_last(True)
+            _xoa_het_luot()                                                    # hỏi được tức là Grok còn lượt
             if _session is not None:
                 _session["used"] = time.time()
             ket_thuc = _lay_url_cuoc(cdp, sid)
@@ -756,7 +851,7 @@ def _nghe_lai_trong_trang(cdp, sid, prompt_lai: str, kiem_tra_huy, bao, han_tra_
                 set_last_session_url(ket_thuc)
             return cur
         if now - t_send > 20 and _OCR_GIOI_HAN.search(cur):
-            raise GrokWebError(f"{LABEL} báo hết lượt hoặc giới hạn sử dụng.")
+            raise _het_luot()
     raise GrokWebError(f"{LABEL} không trả lời lại sau {han_tra_loi // 60} phút.")
 
 
@@ -814,6 +909,8 @@ def _nghe_trong_trang(cdp, sid, path, prompt, kiem_tra_huy, bao, han_tai_len, ha
     doc = cdp.call("DOM.getDocument", {"depth": 1}, session=sid)
     node = cdp.call("DOM.querySelector", {"nodeId": doc["root"]["nodeId"], "selector": "input[type=file]"}, session=sid).get("nodeId")
     if not node:
+        if dung_lai:
+            raise GrokCuocKhongDung("cuộc trò chuyện cũ không có ô chọn file (có thể đã bị xoá)")   # người gọi mở cuộc mới và hỏi lại một lần
         raise GrokWebError("Không thấy ô chọn file của Grok: giao diện trang có thể đã đổi.")
     n0, nen, _ = _do_dinh_kem(cdp, sid)                                       # mức nền: file đính kèm của các tin cũ trong lịch sử không được tính
     cdp.call("DOM.setFileInputFiles", {"files": [path], "nodeId": node}, session=sid)
@@ -855,6 +952,7 @@ def _nghe_trong_trang(cdp, sid, path, prompt, kiem_tra_huy, bao, han_tai_len, ha
         n = len(NGHE_DONG_RE.findall(cur))
         if (NGHE_DONE_RE.search(cur) and yen >= 2.0) or (n and yen >= NGHE_YEN_LANG):
             _set_last(True)
+            _xoa_het_luot()                                                    # hỏi được tức là Grok còn lượt
             if _session is not None:
                 _session["used"] = time.time()
             ket_thuc = _lay_url_cuoc(cdp, sid)
@@ -862,7 +960,7 @@ def _nghe_trong_trang(cdp, sid, path, prompt, kiem_tra_huy, bao, han_tai_len, ha
                 set_last_session_url(ket_thuc)                                     # lưu url cuộc trò chuyện hiện tại để các lần hỏi sau tiếp tục trong cùng cuộc
             return cur
         if now - t_send > 20 and _OCR_GIOI_HAN.search(cur):
-            raise GrokWebError(f"{LABEL} báo hết lượt hoặc giới hạn sử dụng.")
+            raise _het_luot()
         if not n and yen >= 5.0 and dung_lai and _CUOC_KHONG_DUNG.search(cur):
             raise GrokCuocKhongDung("trang báo cuộc trò chuyện quá dài hoặc đã đầy")
         if not n and yen >= NGHE_KHONG_DONG and now - t_send >= NGHE_KHONG_DONG:

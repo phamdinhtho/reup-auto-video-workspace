@@ -263,6 +263,8 @@ class FakeGrok:
         return self.lich_su + self.typed + "\n" + tra_loi
 
     def eval(self, cdp, sid, expression, timeout=20):
+        if "input[type=file]" in expression:      # script kiểm tra cuộc cũ còn dùng được (`_cuoc_dung_duoc`): trang giả không trả gì thì không kết luận cuộc hỏng, và không được tiêu hao `pages`
+            return None
         if "[data-attachment]" in expression:
             if not self.files:                    # chưa đính gì: đây là lần đọc mức nền
                 return json.dumps({"n": self.nen[0], "by": dict(self.nen[1] or {}), "send": None})
@@ -376,6 +378,117 @@ class OcrImagesTest(IsolatedCase):
             self.chay([PNG], [1], FakeGrok(states=self.san_sang(1)), kiem_tra_huy=huy)
         self.assertEqual(str(cm.exception), "Đã huỷ")
         self.assertNotIsInstance(cm.exception, g.GrokWebError)
+
+
+class CuocCuBiXoaTest(IsolatedCase):
+    """13/11/2026: xoá hết chat trên grok.com rồi chạy quy trình thì cuộc đã nhớ (`last_session_url`) không dùng được: phải bỏ link và mở cuộc MỚI, không báo lỗi."""
+
+    CU = "https://grok.com/c/0123456789abcdef"
+
+    def trang(self, **kw):
+        """Trạng thái trang giả sau khi mở link cuộc cũ."""
+        st = {"href": self.CU, "n": 5000, "text": "lịch sử dài", "file": 1}
+        st.update(kw)
+        return json.dumps(st)
+
+    def chay(self, state_json, open_loi=None):
+        g.set_last_session_url(self.CU)
+        mo = []
+
+        def open_(cdp, sid, url=g.URL):
+            mo.append(url)
+            if open_loi and url != g.URL:
+                raise g.GrokWebError(open_loi)
+            return {}
+        clock = {"t": 0.0}
+
+        def now():
+            clock["t"] += 0.5
+            return clock["t"]
+        with mock.patch.object(g, "_open", open_), mock.patch.object(g.chat_web, "_eval", lambda c, s, e, timeout=20: state_json if "input[type=file]" in e else 1), \
+                mock.patch.object(g.time, "sleep", lambda s: None), mock.patch.object(g.time, "time", now):
+            return g._mo_cuoc(mock.Mock(), "sid"), mo
+
+    def test_cuoc_con_song_thi_dung_lai_va_giu_link(self):
+        dung_lai, mo = self.chay(self.trang())
+        self.assertTrue(dung_lai)
+        self.assertEqual(mo, [self.CU])
+        self.assertEqual(g.get_last_session_url(), self.CU)
+
+    def test_cuoc_bi_xoa_va_trang_tu_chuyen_ve_trang_goc_thi_mo_cuoc_moi(self):
+        dung_lai, mo = self.chay(self.trang(href="https://grok.com/", n=800, file=1))
+        self.assertFalse(dung_lai)
+        self.assertEqual(mo, [self.CU, g.URL])                                       # mở cuộc cũ, thấy bị đẩy về trang gốc rồi mở lại trang gốc
+        self.assertEqual(g.get_last_session_url(), "")
+
+    def test_cuoc_bi_xoa_bao_khong_tim_thay_thi_mo_cuoc_moi(self):
+        dung_lai, mo = self.chay(self.trang(n=60, text="Không tìm thấy cuộc trò chuyện này", file=1))
+        self.assertFalse(dung_lai)
+        self.assertEqual(mo[-1], g.URL)
+        self.assertEqual(g.get_last_session_url(), "")
+
+    def test_cuoc_khong_co_o_chon_file_qua_han_cho_thi_mo_cuoc_moi(self):
+        dung_lai, mo = self.chay(self.trang(file=0))
+        self.assertFalse(dung_lai)
+        self.assertEqual(mo[-1], g.URL)
+        self.assertEqual(g.get_last_session_url(), "")
+
+    def test_chu_khong_tim_thay_trong_lich_su_dai_khong_lam_mat_cuoc(self):
+        dung_lai, _ = self.chay(self.trang(n=9000, text="đoạn thoại: không tìm thấy anh ta đâu", file=1))
+        self.assertTrue(dung_lai)
+        self.assertEqual(g.get_last_session_url(), self.CU)
+
+    def test_mo_cuoc_cu_loi_thi_roi_ve_trang_goc(self):
+        dung_lai, mo = self.chay(self.trang(), open_loi="Không thấy ô nhập của Grok")
+        self.assertFalse(dung_lai)
+        self.assertEqual(mo, [self.CU, g.URL])
+        self.assertEqual(g.get_last_session_url(), "")
+
+    def test_trang_goc_cung_loi_thi_nem_loi_that_va_giu_link_cu(self):
+        g.set_last_session_url(self.CU)
+
+        def open_(cdp, sid, url=g.URL):
+            raise g.GrokWebError("Chưa đăng nhập Grok" if url == g.URL else "cuộc cũ lỗi")
+        with mock.patch.object(g, "_open", open_):
+            with self.assertRaises(g.GrokWebError) as cm:
+                g._mo_cuoc(mock.Mock(), "sid")
+        self.assertIn("Chưa đăng nhập", str(cm.exception))
+        self.assertEqual(g.get_last_session_url(), self.CU)                          # lỗi đăng nhập không phải lỗi của cuộc cũ: không bỏ link
+
+    def test_cuoc_cu_hong_nhung_chua_nho_link_thi_van_ve_trang_goc(self):
+        """Chưa có link đã nhớ: lấy cuộc gần nhất của tài khoản; cuộc đó mở không được thì phải về trang gốc (trước đây để nguyên trang lỗi)."""
+        mo = []
+
+        def open_(cdp, sid, url=g.URL):
+            mo.append(url)
+            if url != g.URL:
+                raise g.GrokWebError("không mở được")
+            return {}
+        with mock.patch.object(g, "_open", open_), mock.patch.object(g, "_lay_url_cuoc", return_value=self.CU):
+            self.assertFalse(g._mo_cuoc(mock.Mock(), "sid"))
+        self.assertEqual(mo, [g.URL, self.CU, g.URL])
+        self.assertEqual(g.get_last_session_url(), "")
+
+    def test_ocr_cuoc_cu_khong_co_o_chon_file_thi_mo_cuoc_moi_va_hoi_lai_mot_lan(self):
+        g.set_last_session_url(self.CU)
+        fake = FakeGrok(states=OcrImagesTest.san_sang(None, 1), pages=["1 | 你好\nDONE"], href="https://grok.com/c/fedcba9876543210")
+        lan = {"n": 0}
+
+        def call(method, params=None, session=None, timeout=None):
+            if method == "DOM.querySelector":
+                lan["n"] += 1
+                return {} if lan["n"] == 1 else {"nodeId": 9}                        # lần đầu (cuộc cũ) không có ô chọn file
+            return fake.call(method, params, session, timeout)
+        cdp = mock.Mock()
+        cdp.call.side_effect = call
+        mo = []
+        with mock.patch.object(g, "_page", return_value=(cdp, "sid")), mock.patch.object(g, "_open", lambda c, s, url=g.URL: mo.append(url) or {}), \
+                mock.patch.object(g.chat_web, "_eval", fake.eval), mock.patch.object(g.chat_web, "_press_enter", lambda c, s: None), \
+                mock.patch.object(g.time, "sleep", lambda s: None), mock.patch.object(g.time, "time", iter(range(0, 10_000_000)).__next__):
+            out = g.ocr_images([PNG], "Chinese", [1])
+        self.assertEqual(out, ["你好"])
+        self.assertEqual(mo, [self.CU, g.URL])                                       # cuộc cũ rồi cuộc mới, đúng hai lần mở
+        self.assertEqual(g.get_last_session_url(), "https://grok.com/c/fedcba9876543210")   # nhớ cuộc mới cho lần sau
 
 
 class NgheAmThanhTest(IsolatedCase):
