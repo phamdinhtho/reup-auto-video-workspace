@@ -294,12 +294,14 @@ def _launch(url: str = "about:blank", size: str = "900,760", offscreen: bool = F
         raise
 
 
-def _launch_plain(url: str, size: str = "920,720", profile: Path | None = None):
+def _launch_plain(url: str, size: str | None = None, profile: Path | None = None):
     """Mở trình duyệt như người dùng thường, KHÔNG có cổng gỡ lỗi (dùng để đăng nhập). Có cổng gỡ lỗi thì
     `navigator.webdriver` bằng true (đã đo 14/10/2026) và Google/Apple báo "trình duyệt không an toàn", không cho đăng nhập.
     Vị trí cửa sổ luôn được ép trên màn hình: hồ sơ này cũng dùng cho cửa sổ dịch ngoài màn hình nên Edge nhớ vị trí
     âm của lần trước và mở cửa sổ đăng nhập ở ngoài tầm nhìn (đã gặp: x = -870).
-    Bật trình duyệt chung thì đóng nó trước (hai tiến trình không dùng chung một hồ sơ) rồi mở cửa sổ thường trên hồ sơ chung."""
+    Bật trình duyệt chung thì đóng nó trước (hai tiến trình không dùng chung một hồ sơ) rồi mở cửa sổ thường trên hồ sơ chung.
+    Không truyền `size` thì cỡ 1/4 màn hình (người dùng yêu cầu 13/11/2026: cửa sổ mở ra chỉ chiếm 1/4 màn hình)."""
+    size = size or trinh_duyet_chung.chuoi_cua_so_mot_phan_tu()
     if trinh_duyet_chung.bat():
         try:
             return trinh_duyet_chung.mo_dang_nhap_thuong(url, size)

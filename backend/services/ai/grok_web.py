@@ -22,6 +22,7 @@ from fastapi import HTTPException
 from backend.cau_hinh import THU_MUC_DU_LIEU
 from backend.services.tai_ve import trinh_duyet_bilibili
 from backend.services.ai import chat_web
+from backend.services.he_thong import trinh_duyet_chung
 from backend.services.he_thong.luu_tru import doc_json, ghi_json, ghi_rieng_tu
 
 LABEL = "Grok"
@@ -847,8 +848,9 @@ def _hien_cua_so(cdp, sid, hien: bool) -> None:
     """Đưa cửa sổ Grok vào màn hình (để người dùng xem) hoặc cất ra ngoài màn hình như cũ. Lỗi thì bỏ qua (chỉ là để nhìn)."""
     try:
         w = cdp.call("Browser.getWindowForTarget", {}, session=sid)
+        rong, cao = trinh_duyet_chung.cua_so_mot_phan_tu() if hien else (1280, 900)       # hiện cho người dùng xem: 1/4 màn hình; cất đi thì trả về cỡ làm việc 1280x900
         vt = {"left": 60, "top": 40} if hien else {"left": -32000, "top": -32000}
-        cdp.call("Browser.setWindowBounds", {"windowId": w["windowId"], "bounds": {**vt, "width": 1280, "height": 900, "windowState": "normal"}})
+        cdp.call("Browser.setWindowBounds", {"windowId": w["windowId"], "bounds": {**vt, "width": rong, "height": cao, "windowState": "normal"}})
     except Exception:
         pass
 

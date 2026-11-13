@@ -257,5 +257,80 @@ class TrinhDuyetChungTest(unittest.TestCase):
         self.assertEqual(self.chung.liet_ke_cua_so(), [])
 
 
+class CuaSoMotPhanTuTest(unittest.TestCase):
+    """Cửa sổ hiện cho người dùng (đăng nhập, cửa sổ đầu của trình duyệt chung, cửa sổ Grok để xem) chỉ chiếm 1/4 màn hình (13/11/2026)."""
+
+    def man_hinh(self, rong, cao):
+        return mock.patch.object(tc, "kich_thuoc_man_hinh", return_value=(rong, cao))
+
+    def test_mot_phan_tu_dien_tich_la_nua_rong_nua_cao(self):
+        with self.man_hinh(1920, 1080):
+            self.assertEqual(tc.cua_so_mot_phan_tu(), (960, 540))
+            self.assertEqual(tc.chuoi_cua_so_mot_phan_tu(), "960,540")
+        with self.man_hinh(2560, 1400):
+            self.assertEqual(tc.cua_so_mot_phan_tu(), (1280, 700))
+
+    def test_man_nho_khong_xuong_duoi_toi_thieu_va_khong_vuot_man_hinh(self):
+        with self.man_hinh(1366, 728):
+            self.assertEqual(tc.cua_so_mot_phan_tu(), (683, 480))      # 1/4 diện tích sẽ chỉ cao 364: nâng lên tối thiểu để trang còn dùng được
+        with self.man_hinh(500, 400):
+            self.assertEqual(tc.cua_so_mot_phan_tu(), (500, 400))      # màn hẹp hơn mức tối thiểu: không to hơn màn hình
+
+    def test_khong_doc_duoc_man_hinh_thi_dung_1920x1080(self):
+        hong = mock.Mock()
+        hong.user32.SystemParametersInfoW.return_value = 0
+        with mock.patch("ctypes.windll", hong, create=True):
+            self.assertEqual(tc.kich_thuoc_man_hinh(), (1920, 1080))
+        with mock.patch("ctypes.windll", mock.Mock(side_effect=OSError), create=True):
+            self.assertEqual(tc.kich_thuoc_man_hinh(), (1920, 1080))
+
+    def test_dang_nhap_thuong_cua_trinh_duyet_chung_mac_dinh_1_phan_tu_va_ton_trong_size_truyen_vao(self):
+        ho_so = Path(tempfile.mkdtemp(prefix="tdc-"))
+        chung = tc.TrinhDuyetChung()
+        with mock.patch.dict(os.environ, {"TRINH_DUYET_CHUNG_DIR": str(ho_so)}), self.man_hinh(1920, 1080), \
+                mock.patch.object(tc.tdb, "tim_trinh_duyet", return_value="exe"), mock.patch.object(chung, "_dong_het_khong_khoa"), \
+                mock.patch.object(tc.subprocess, "Popen") as popen:
+            chung.mo_dang_nhap_thuong("https://x.example")
+            self.assertIn("--window-size=960,540", popen.call_args.args[0])
+            chung._thuong = None
+            chung.mo_dang_nhap_thuong("https://x.example", "700,500")
+            self.assertIn("--window-size=700,500", popen.call_args.args[0])
+
+    def test_launch_plain_mac_dinh_1_phan_tu_o_nhanh_trinh_duyet_rieng(self):
+        with mock.patch.dict(os.environ, {"TRINH_DUYET_CHUNG": "0"}), self.man_hinh(1920, 1080), \
+                mock.patch.object(chat_web.trinh_duyet_bilibili, "tim_trinh_duyet", return_value="exe"), \
+                mock.patch.object(chat_web.subprocess, "Popen") as popen:
+            chat_web._launch_plain("https://x.example", profile=Path(tempfile.mkdtemp(prefix="tdc-")))
+            self.assertIn("--window-size=960,540", popen.call_args.args[0])
+            self.assertIn("--window-position=60,40", popen.call_args.args[0])
+            chat_web._launch_plain("https://x.example", "700,500", profile=Path(tempfile.mkdtemp(prefix="tdc-")))
+            self.assertIn("--window-size=700,500", popen.call_args.args[0])
+
+    def test_cua_so_dau_cua_trinh_duyet_chung_o_che_do_hien_la_1_phan_tu(self):
+        ho_so = Path(tempfile.mkdtemp(prefix="tdc-"))
+        chung = tc.TrinhDuyetChung()
+        with mock.patch.dict(os.environ, {"TRINH_DUYET_CHUNG_DIR": str(ho_so), "TRINH_DUYET_HIEN": "1"}), self.man_hinh(1920, 1080), \
+                mock.patch.object(tc.tdb, "tim_trinh_duyet", return_value="exe"), mock.patch.object(tc.tdb, "_doc_cong_dieu_khien"), \
+                mock.patch.object(tc.subprocess, "Popen") as popen:
+            chung._mo()
+        self.assertIn("--window-size=960,540", popen.call_args.args[0])
+        with mock.patch.dict(os.environ, {"TRINH_DUYET_CHUNG_DIR": str(ho_so), "TRINH_DUYET_HIEN": "0"}), self.man_hinh(1920, 1080), \
+                mock.patch.object(tc.tdb, "tim_trinh_duyet", return_value="exe"), mock.patch.object(tc.tdb, "_doc_cong_dieu_khien"), \
+                mock.patch.object(tc.subprocess, "Popen") as popen:
+            chung._mo()
+        self.assertIn("--window-size=800,600", popen.call_args.args[0])         # ẩn ngoài màn hình: giữ cỡ làm việc, không đổi
+
+    def test_cua_so_grok_hien_ra_1_phan_tu_va_cat_di_thi_tra_ve_co_lam_viec(self):
+        from backend.services.ai import grok_web
+        cdp = mock.Mock()
+        cdp.call.side_effect = lambda method, params=None, **kw: {"windowId": 7} if method == "Browser.getWindowForTarget" else {}
+        with self.man_hinh(1920, 1080):
+            grok_web._hien_cua_so(cdp, "sid", True)
+            grok_web._hien_cua_so(cdp, "sid", False)
+        gan = [c.args[1]["bounds"] for c in cdp.call.call_args_list if c.args[0] == "Browser.setWindowBounds"]
+        self.assertEqual((gan[0]["left"], gan[0]["top"], gan[0]["width"], gan[0]["height"]), (60, 40, 960, 540))
+        self.assertEqual((gan[1]["left"], gan[1]["top"], gan[1]["width"], gan[1]["height"]), (-32000, -32000, 1280, 900))
+
+
 if __name__ == "__main__":
     unittest.main()

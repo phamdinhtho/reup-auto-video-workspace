@@ -76,6 +76,37 @@ def ho_so() -> Path:
     return Path(os.environ.get("TRINH_DUYET_CHUNG_DIR") or THU_MUC_DU_LIEU / "login" / "chung")
 
 
+CUA_SO_TOI_THIEU = (640, 480)   # cửa sổ hiện cho người dùng không nhỏ hơn cỡ này (màn nhỏ thì 1/4 diện tích làm trang khó dùng)
+
+
+def kich_thuoc_man_hinh() -> tuple:
+    """(rộng, cao) vùng làm việc của màn hình chính (trừ thanh tác vụ). Không đọc được (không phải Windows, lỗi) thì 1920x1080."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        r = wintypes.RECT()
+        if ctypes.windll.user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(r), 0):      # SPI_GETWORKAREA
+            rong, cao = r.right - r.left, r.bottom - r.top
+            if rong > 0 and cao > 0:
+                return rong, cao
+    except Exception:       # noqa: BLE001
+        pass
+    return 1920, 1080
+
+
+def cua_so_mot_phan_tu() -> tuple:
+    """Cỡ cửa sổ trình duyệt hiện cho người dùng xem hoặc đăng nhập: 1/4 DIỆN TÍCH màn hình = nửa rộng x nửa cao (không nhỏ hơn `CUA_SO_TOI_THIEU`, không lớn hơn màn hình).
+    Chỉ dùng cho cửa sổ KHÔNG điều khiển layout trang (đăng nhập, cửa sổ đầu của trình duyệt chung, cửa sổ Grok để xem): cửa sổ tự động hoá đăng bài cần viewport đủ rộng
+    (YouTube Studio thu gọn thanh bên khi hẹp, đã làm hỏng việc dò logo)."""
+    rong, cao = kich_thuoc_man_hinh()
+    return min(rong, max(CUA_SO_TOI_THIEU[0], rong // 2)), min(cao, max(CUA_SO_TOI_THIEU[1], cao // 2))
+
+
+def chuoi_cua_so_mot_phan_tu() -> str:
+    """`cua_so_mot_phan_tu()` dạng "rộng,cao" cho cờ `--window-size`."""
+    return "%d,%d" % cua_so_mot_phan_tu()
+
+
 def _kich_thuoc(size: str) -> tuple:
     try:
         r, c = (int(x) for x in str(size).split(","))
@@ -246,7 +277,7 @@ class TrinhDuyetChung:
         thu_muc = ho_so()
         thu_muc.mkdir(parents=True, exist_ok=True)
         hien_cua_so = hien()
-        co = ["--no-first-run", "--no-default-browser-check", "--lang=vi", f"--window-size={'1280,860' if hien_cua_so else '800,600'}", "--remote-debugging-port=0",
+        co = ["--no-first-run", "--no-default-browser-check", "--lang=vi", f"--window-size={chuoi_cua_so_mot_phan_tu() if hien_cua_so else '800,600'}", "--remote-debugging-port=0",
               f"--user-data-dir={thu_muc}", "--mute-audio",
               # cửa sổ ngoài màn hình / bị che không được giảm tốc (nếu không trang không dựng chữ, hẹn giờ chậm)
               "--disable-features=CalculateNativeWinOcclusion", "--disable-backgrounding-occluded-windows",
@@ -305,9 +336,10 @@ class TrinhDuyetChung:
         self._cac_cua_so.add(cdp)
         return _TienTrinhCuaSo(cdp), cdp
 
-    def mo_dang_nhap_thuong(self, url: str, size: str = "920,720"):
+    def mo_dang_nhap_thuong(self, url: str, size: str | None = None):
         """Cửa sổ đăng nhập KHÔNG có cổng gỡ lỗi (Google/Apple/Facebook chặn nếu có): đóng trình duyệt chung rồi mở một
-        trình duyệt thường trên cùng hồ sơ. Trả `Popen`; người gọi chờ `poll()` tới khi người dùng đóng cửa sổ."""
+        trình duyệt thường trên cùng hồ sơ. Trả `Popen`; người gọi chờ `poll()` tới khi người dùng đóng cửa sổ. Không truyền `size` thì 1/4 màn hình."""
+        size = size or chuoi_cua_so_mot_phan_tu()
         exe = tdb.tim_trinh_duyet()
         if not exe:
             raise LoiTrinhDuyet("Không tìm thấy Edge hoặc Chrome trên máy (đặt CHROME_PATH nếu cài ở chỗ khác).")
