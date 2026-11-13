@@ -288,6 +288,15 @@ async def don_dep_phien_grok(keep: int = 2):
     return await run_in_threadpool(don_dep_phien.clean_ai_sessions, "grok", keep)
 
 
+@bo_dinh_tuyen.post("/api/grok/clean-files")
+async def don_dep_file_grok(keep: int = 3, dry_run: bool = False):
+    """Xoá các file đã tải lên Grok (ảnh/mp3 đính vào khi đọc chữ hoặc nghe), chừa `keep` file mới nhất. `dry_run=true` chỉ liệt kê và đếm, không xoá."""
+    try:
+        return await run_in_threadpool(grok_web.clean_old_files, keep, dry_run)
+    except grok_web.GrokWebError as loi:
+        raise HTTPException(502, str(loi))
+
+
 @bo_dinh_tuyen.post("/api/thumbnail/gemini/clean")
 async def don_dep_phien_gemini(keep: int = 2):
     return await run_in_threadpool(don_dep_phien.clean_ai_sessions, "gemini", keep)

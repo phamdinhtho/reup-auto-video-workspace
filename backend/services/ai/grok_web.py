@@ -605,6 +605,7 @@ def nghe_am_thanh(path: str, prompt: str, kiem_tra_huy=None, theo_doi=None) -> s
 # từ chối hoặc đường dẫn khác, hàm báo lỗi kèm mã HTTP (không giả vờ thành công) và danh sách vẫn đúng; chỉnh `_XOA_CUOC` khi biết đường đúng. `dry_run` chỉ đếm, đã chạy được.
 CLEAN_QUEUE_TIMEOUT = 120      # giây chờ lượt Grok đang bận (đọc chữ có thể kéo dài vài phút)
 CLEAN_TIMEOUT = 240            # giây tối đa cho cả lần dọn (xoá có giãn cách)
+CLEAN_FILES_TIMEOUT = 1500     # dọn file: tài khoản đã đo có ~600 file (xoá từng file, ~0,3 giây một file), 240 giây là không đủ
 _CLEAN_SCRIPT = """(async (keep, dry) => {
   const out = {ok: false, deleted: 0, would_delete: 0, total: 0, starred: 0};
   const ds = async () => {
@@ -639,9 +640,9 @@ _CLEAN_SCRIPT = """(async (keep, dry) => {
 })"""
 
 
-def clean_old_sessions(keep: int = 2, dry_run: bool = False) -> dict:
-    """Xoá các cuộc trò chuyện cũ trên grok.com, chừa `keep` cuộc gần nhất, không đụng cuộc gắn sao. `dry_run` chỉ đếm. Chưa đăng nhập hoặc trang từ chối là GrokWebError
-    (không giả vờ thành công), kèm số cuộc đã xoá trước khi lỗi. Trả {ok, provider, label, deleted, would_delete, kept, total, starred}."""
+def _chay_script_don(script: str, keep: int, dry_run: bool, doi_tuong: str, don_vi: str, timeout: int = CLEAN_TIMEOUT) -> dict:
+    """Chạy một script dọn (`_CLEAN_SCRIPT` hoặc `_CLEAN_FILES_SCRIPT`) trong trang grok.com đã đăng nhập; trả dict kết quả của script khi `ok`, còn lại là GrokWebError
+    (không giả vờ thành công), kèm số đã xoá trước khi lỗi. `doi_tuong`, `don_vi` chỉ để ghi thông báo ("cuộc trò chuyện"/"cuộc", "file"/"file")."""
     keep = max(0, int(keep))
     with _login_lock:
         if _login["state"] == "waiting":
@@ -652,8 +653,8 @@ def clean_old_sessions(keep: int = 2, dry_run: bool = False) -> dict:
         try:
             cdp, sid = _page()
             _open(cdp, sid)
-            script = f"({_CLEAN_SCRIPT})({keep}, {'true' if dry_run else 'false'})"
-            raw = cdp.call("Runtime.evaluate", {"expression": script, "awaitPromise": True, "returnByValue": True}, session=sid, timeout=CLEAN_TIMEOUT)
+            expr = f"({script})({keep}, {'true' if dry_run else 'false'})"
+            raw = cdp.call("Runtime.evaluate", {"expression": expr, "awaitPromise": True, "returnByValue": True}, session=sid, timeout=timeout)
         except GrokWebError as e:
             _set_last(False, str(e))
             raise
@@ -671,12 +672,104 @@ def clean_old_sessions(keep: int = 2, dry_run: bool = False) -> dict:
         except ValueError:
             res = {}
         if not res.get("ok"):
-            raise GrokWebError(f"Không dọn được cuộc trò chuyện của {LABEL}: {res.get('error') or 'trang không trả kết quả'} (đã xoá {int(res.get('deleted') or 0)} cuộc trước khi lỗi).")
-        total, deleted = int(res.get("total") or 0), int(res.get("deleted") or 0)
-        return {"ok": True, "provider": "grok", "label": LABEL, "dry_run": bool(dry_run), "deleted": deleted, "would_delete": int(res.get("would_delete") or 0),
-                "kept": max(0, total - deleted), "total": total, "starred": int(res.get("starred") or 0)}
+            raise GrokWebError(f"Không dọn được {doi_tuong} của {LABEL}: {res.get('error') or 'trang không trả kết quả'} (đã xoá {int(res.get('deleted') or 0)} {don_vi} trước khi lỗi).")
+        return res
     finally:
         _browser_lock.release()
+
+
+def clean_old_sessions(keep: int = 2, dry_run: bool = False) -> dict:
+    """Xoá các cuộc trò chuyện cũ trên grok.com, chừa `keep` cuộc gần nhất, không đụng cuộc gắn sao. `dry_run` chỉ đếm. Chưa đăng nhập hoặc trang từ chối là GrokWebError
+    (không giả vờ thành công), kèm số cuộc đã xoá trước khi lỗi. Trả {ok, provider, label, deleted, would_delete, kept, total, starred}."""
+    res = _chay_script_don(_CLEAN_SCRIPT, keep, dry_run, "cuộc trò chuyện", "cuộc")
+    total, deleted = int(res.get("total") or 0), int(res.get("deleted") or 0)
+    return {"ok": True, "provider": "grok", "label": LABEL, "dry_run": bool(dry_run), "deleted": deleted, "would_delete": int(res.get("would_delete") or 0),
+            "kept": max(0, total - deleted), "total": total, "starred": int(res.get("starred") or 0)}
+
+
+# ---------------------------------------------------------------- dọn các FILE đã tải lên Grok
+# Mỗi lần hỏi (`ocr_images` đính tới 100 ảnh, `nghe_am_thanh` đính mp3) Grok lưu các file đó vào mục "Files" của tài khoản, nên chúng đầy dần cả khi cuộc trò chuyện đã bị xoá.
+# Giữ `keep` file mới nhất (mặc định 3), xoá phần còn lại. API của trang CHƯA ĐƯỢC DÒ THẬT (người dùng yêu cầu 13/11/2026): script dưới thử vài đường dẫn liệt kê theo cách đặt tên của
+# API này (`/rest/assets...`), dùng đường đầu tiên trả 200 kèm một mảng, rồi tự đối chiếu: xoá xong liệt kê lại, file đã xoá mà còn thì báo lỗi (không giả vờ thành công).
+# Kết quả luôn kèm `nguon` (đường liệt kê đã dùng), `khoa_mau` (TÊN các trường của một mục, không có giá trị) và `da_thu` (mã HTTP từng đường) để chỉnh khi trang khác dự đoán.
+# `dry_run` chỉ liệt kê và đếm, không gọi lệnh xoá nào.
+_CLEAN_FILES_SCRIPT = """(async (keep, dry) => {
+  const out = {ok: false, deleted: 0, would_delete: 0, total: 0, nguon: '', khoa_mau: [], da_thu: []};
+  const DS = ['/rest/assets?pageSize=100&orderBy=ORDER_BY_LAST_USE_TIME&source=SOURCE_ANY&isLatest=true', '/rest/assets?pageSize=100', '/rest/assets-metadata?pageSize=100'];
+  const XOA = (id) => ['/rest/assets/' + encodeURIComponent(id), '/rest/assets-metadata/' + encodeURIComponent(id)];
+  const mangCua = (d) => {
+    if (Array.isArray(d)) return d;
+    if (!d || typeof d !== 'object') return null;
+    for (const k of ['assets', 'files', 'items', 'results']) if (Array.isArray(d[k])) return d[k];
+    return null;
+  };
+  const maCua = (a) => String((a && (a.assetId || a.id || a.fileId)) || '');
+  const gioCua = (a) => { for (const k of ['lastUseTime', 'modifyTime', 'updateTime', 'createTime', 'createdAt']) { const t = Date.parse(a && a[k]); if (t) return t; } return 0; };
+  let nguon = '';
+  const lietKe = async () => {
+    const tat = [];
+    const thu = nguon ? [nguon] : DS;
+    for (const base of thu) {
+      let token = '', trang = 0, ok = false;
+      for (;;) {
+        const r = await fetch(base + (token ? (base.includes('?') ? '&' : '?') + 'pageToken=' + encodeURIComponent(token) : ''), {credentials: 'include'});
+        if (!nguon) out.da_thu.push(base.split('?')[0] + ' -> HTTP ' + r.status);
+        if (!r.ok) break;
+        const d = await r.json().catch(() => null);
+        const m = mangCua(d);
+        if (!m) { if (!nguon) out.da_thu.push(base.split('?')[0] + ' -> sai định dạng'); break; }
+        ok = true;
+        for (const a of m) if (a && maCua(a)) tat.push(a);
+        token = (d && !Array.isArray(d) && d.nextPageToken) || '';
+        if (!token || ++trang >= 10 || tat.length >= 1000) break;
+      }
+      if (ok) { nguon = base; out.nguon = base.split('?')[0]; return tat; }
+    }
+    throw new Error('Không liệt kê được file của tài khoản (' + out.da_thu.join('; ') + ').');
+  };
+  try {
+    const tatCa = await lietKe();
+    const dau = tatCa.filter((a) => !a.isModelGenerated && !a.isDeleted).sort((a, b) => gioCua(b) - gioCua(a));   // chỉ file người dùng tải lên: ảnh do Grok tạo và file đã xoá không đụng tới
+    out.total = dau.length;
+    out.khoa_mau = dau.length ? Object.keys(dau[0]).slice(0, 30) : [];
+    const dem = {};                                    // thống kê gọn để biết trong tài khoản có loại file nào (chỉ ĐẾM theo nguồn/loại, không lấy tên file)
+    for (const a of tatCa) { const k = [a.fileSource || '?', a.isModelGenerated ? 'AI-tao' : 'tai-len', String(a.mimeType || '?').split('/')[0], a.isDeleted ? 'da-xoa' : 'con'].join(' | '); dem[k] = (dem[k] || 0) + 1; }
+    out.phan_loai = dem;
+    const xoa = dau.slice(keep);
+    if (dry) { out.ok = true; out.would_delete = xoa.length; return JSON.stringify(out); }
+    const daXoa = new Set();
+    let duongXoa = 0;
+    for (const a of xoa) {
+      const id = maCua(a);
+      let xong = false, loi = '';
+      for (let i = duongXoa; i < 2 && !xong; i++) {
+        const x = await fetch(XOA(id)[i], {method: 'DELETE', credentials: 'include'});
+        if (x.ok) { xong = true; duongXoa = i; } else { loi = 'HTTP ' + x.status; if (x.status !== 404 && x.status !== 405) break; }
+      }
+      if (!xong) { out.error = 'Xoá file lỗi (' + loi + ').'; return JSON.stringify(out); }
+      daXoa.add(id);
+      out.deleted++;
+      await new Promise((res) => setTimeout(res, 120));
+    }
+    if (daXoa.size) {
+      const lai = (await lietKe()).filter((a) => daXoa.has(maCua(a)));
+      if (lai.length) { out.error = 'Đã gửi lệnh xoá nhưng ' + lai.length + ' file vẫn còn trong danh sách (trang không xoá thật).'; return JSON.stringify(out); }
+    }
+    out.ok = true;
+  } catch (e) { out.error = String((e && e.message) || e).slice(0, 300); }
+  return JSON.stringify(out);
+})"""
+
+
+def clean_old_files(keep: int = 3, dry_run: bool = False) -> dict:
+    """Xoá các file đã tải lên Grok (ảnh/mp3 AutoReup đính vào khi đọc chữ hoặc nghe), chừa `keep` file mới nhất. `dry_run` chỉ liệt kê và đếm. Chưa đăng nhập hoặc trang từ chối là
+    GrokWebError (không giả vờ thành công). Trả {ok, provider, label, deleted, would_delete, kept, total, nguon, khoa_mau, da_thu}; không trả tên file hay nội dung nào."""
+    res = _chay_script_don(_CLEAN_FILES_SCRIPT, keep, dry_run, "file đã tải lên", "file", timeout=CLEAN_FILES_TIMEOUT)
+    total, deleted = int(res.get("total") or 0), int(res.get("deleted") or 0)
+    return {"ok": True, "provider": "grok", "label": LABEL, "dry_run": bool(dry_run), "deleted": deleted, "would_delete": int(res.get("would_delete") or 0),
+            "kept": max(0, total - deleted), "total": total, "nguon": str(res.get("nguon") or "")[:80],
+            "khoa_mau": [str(k)[:40] for k in (res.get("khoa_mau") or [])][:30], "da_thu": [str(s)[:120] for s in (res.get("da_thu") or [])][:8],
+            "phan_loai": {str(k)[:80]: int(v) for k, v in list((res.get("phan_loai") or {}).items())[:30]}}
 
 
 # ---------------------------------------------------------------- đăng nhập bằng cửa sổ thường (dự phòng khi không có cookie)

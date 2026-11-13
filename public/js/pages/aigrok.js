@@ -34,6 +34,7 @@ function agkRender(d) {
   $("agk-test").disabled = waiting || !(d.cookies || loggedIn);
   $("agk-nghe").disabled = waiting || !(d.cookies || loggedIn);
   $("agk-clean").disabled = waiting || !loggedIn;
+  $("agk-clean-files").disabled = waiting || !loggedIn;
   $("agk-del").disabled = waiting || !d.cookies;
   if (d.login.state === "failed" && d.login.message) $("agk-note").textContent = d.login.message;
   else if (d.last.ok === false && d.last.message) $("agk-note").textContent = "Lần gần nhất lỗi: " + d.last.message;
@@ -134,6 +135,32 @@ $("agk-clean").addEventListener("click", async () => {
   } finally {
     btn.disabled = false;
     agkLoad();
+  }
+});
+
+const AGK_GIU_FILE = 3;                                 // số file mới nhất được chừa lại khi dọn file đã tải lên Grok
+
+$("agk-clean-files").addEventListener("click", async () => {
+  const btn = $("agk-clean-files");
+  const note = $("agk-note");
+  btn.disabled = true;
+  note.textContent = "Đang xem tài khoản Grok có bao nhiêu file đã tải lên (chưa xoá gì)...";
+  try {
+    const thu = await aiRequest("POST", `/api/grok/clean-files?keep=${AGK_GIU_FILE}&dry_run=true`);
+    if (!thu.would_delete) {
+      note.textContent = `✓ Grok có ${thu.total} file đã tải lên, không có file nào cần dọn (chừa lại ${AGK_GIU_FILE} file mới nhất).`;
+      return;
+    }
+    const ok = await confirmDialog(`Tài khoản Grok đang lưu ${thu.total} file đã tải lên (thường là ảnh và mp3 AutoReup đính vào khi đọc chữ hoặc nghe; nếu bạn tự tải file lên grok.com thì chúng cũng nằm trong số này). Xoá ${thu.would_delete} file cũ, chừa lại ${AGK_GIU_FILE} file mới nhất. Ảnh do Grok tự tạo không bị đụng tới. Việc xoá không hoàn tác được.`,
+      { title: "Xoá file đã tải lên Grok?", ok: "Xoá", cancel: "Thôi", danger: true });
+    if (!ok) { note.textContent = "Đã huỷ, chưa xoá file nào."; return; }
+    note.textContent = `Đang xoá ${thu.would_delete} file cũ trên Grok (chừa lại ${AGK_GIU_FILE} file mới nhất)...`;
+    const d = await aiRequest("POST", `/api/grok/clean-files?keep=${AGK_GIU_FILE}`);
+    note.textContent = `✓ Đã dọn Grok: xoá ${d.deleted || 0} file đã tải lên, chừa lại ${d.kept ?? AGK_GIU_FILE} file mới nhất.`;
+  } catch (e) {
+    note.textContent = "✗ " + e.message;
+  } finally {
+    agkLoad();                                           // agkRender bật lại nút theo trạng thái đăng nhập
   }
 });
 

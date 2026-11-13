@@ -597,6 +597,145 @@ global.fetch = async (url, opt) => {
         self.assertEqual(goi, [])
 
 
+class DonFileTest(IsolatedCase):
+    """Dọn file đã tải lên Grok (chừa 3 file mới nhất): phần Python với DevTools giả, và CHÍNH script chạy bằng Node với `fetch` giả."""
+
+    def chay(self, value, **kw):
+        cdp = mock.Mock()
+        cdp.call.return_value = {"result": {"value": value}}
+        with mock.patch.object(g, "_page", return_value=(cdp, "sid")), mock.patch.object(g, "_open"):
+            return g.clean_old_files(**kw), cdp
+
+    def test_summary_passes_keep_and_dry_run_and_never_returns_file_names(self):
+        kq, cdp = self.chay(json.dumps({"ok": True, "deleted": 4, "total": 7, "nguon": "/rest/assets", "khoa_mau": ["assetId", "name"], "da_thu": ["/rest/assets -> HTTP 200"]}))
+        self.assertEqual((kq["ok"], kq["deleted"], kq["kept"], kq["total"], kq["nguon"]), (True, 4, 3, 7, "/rest/assets"))
+        self.assertTrue(cdp.call.call_args.args[1]["expression"].endswith("(3, false)"))
+        _, cdp2 = self.chay(json.dumps({"ok": True, "would_delete": 4, "total": 7}), keep=5, dry_run=True)
+        self.assertTrue(cdp2.call.call_args.args[1]["expression"].endswith("(5, true)"))
+
+    def test_a_refusal_from_the_page_is_an_error_with_the_count_in_files(self):
+        with self.assertRaises(g.GrokWebError) as cm:
+            self.chay(json.dumps({"ok": False, "deleted": 2, "error": "Xoá file lỗi (HTTP 403)."}))
+        self.assertIn("HTTP 403", str(cm.exception))
+        self.assertIn("đã xoá 2 file", str(cm.exception))
+
+    HARNESS = """
+const script = require('fs').readFileSync(process.argv[2], 'utf8');
+const [keep, dry, mode] = [Number(process.argv[3]), process.argv[4] === 'true', process.argv[5]];
+let ds = JSON.parse(process.argv[6]).map((c) => ({assetId: c[0], lastUseTime: c[1], name: 'bí mật ' + c[0], isModelGenerated: c[2] === 'ai', isDeleted: c[2] === 'xoa'}));
+const goi = [], ds_url = [];
+global.setTimeout = (f) => { f(); return 0; };
+global.fetch = async (url, opt) => {
+  opt = opt || {};
+  const j = (o) => ({ok: true, status: 200, json: async () => o});
+  if (opt.method === 'DELETE') {
+    const id = decodeURIComponent(url.split('/').pop());
+    goi.push(url);
+    if (mode === 'tu_choi') return {ok: false, status: 403, json: async () => ({})};
+    if (mode === 'duong_phu' && url.startsWith('/rest/assets/')) return {ok: false, status: 405, json: async () => ({})};
+    if (mode !== 'khong_xoa') ds = ds.filter((c) => c.assetId !== id);
+    return j({});
+  }
+  ds_url.push(url);
+  if (mode === 'khong_co_api') return {ok: false, status: 404, json: async () => ({})};
+  if (mode === 'duong_dau_loi' && url.includes('orderBy')) return {ok: false, status: 400, json: async () => ({})};
+  if (mode === 'trang') {
+    if (!url.includes('pageToken')) return j({assets: ds.slice(0, 2), nextPageToken: 'p2'});
+    return j({assets: ds.slice(2)});
+  }
+  return j({assets: ds.slice()});
+};
+(async () => { const f = eval(script); const out = JSON.parse(await f(keep, dry)); console.log(JSON.stringify({out, goi, ds_url})); })();
+"""
+
+    FILES = [["a", "2026-11-10T05:00:00Z"], ["b", "2026-11-11T06:00:00Z"], ["c", "2026-11-12T07:00:00Z"], ["d", "2026-11-13T08:00:00Z"], ["e", "2026-11-13T09:00:00Z"]]
+
+    def chay_node(self, ds, keep=3, dry=False, mode="ok"):
+        import shutil
+        import subprocess
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("không có Node")
+        js, kich_ban = self.dir / "hf.js", self.dir / "sf.js"
+        js.write_text(self.HARNESS, encoding="utf-8")
+        kich_ban.write_text(g._CLEAN_FILES_SCRIPT, encoding="utf-8")
+        p = subprocess.run([node, str(js), str(kich_ban), str(keep), "true" if dry else "false", mode, json.dumps(ds)], capture_output=True, text=True, encoding="utf-8", timeout=30)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        d = json.loads(p.stdout.strip().splitlines()[-1])
+        return d["out"], d["goi"]
+
+    def test_script_keeps_the_newest_three_and_deletes_the_rest(self):
+        out, goi = self.chay_node(self.FILES)
+        self.assertEqual((out["ok"], out["deleted"], out["total"]), (True, 2, 5))
+        self.assertEqual(sorted(u.split("/")[-1] for u in goi), ["a", "b"])        # c, d, e mới nhất được giữ dù thứ tự API là gì
+        self.assertEqual(out["nguon"], "/rest/assets")
+
+    def test_images_made_by_grok_and_already_deleted_files_are_never_touched_nor_counted(self):
+        ds = [["ai1", "2026-11-01T00:00:00Z", "ai"], ["xoa1", "2026-11-02T00:00:00Z", "xoa"], *self.FILES]
+        out, goi = self.chay_node(ds)
+        self.assertEqual((out["total"], out["deleted"]), (5, 2))                  # chỉ 5 file người dùng tải lên được tính
+        self.assertEqual(sorted(u.split("/")[-1] for u in goi), ["a", "b"])       # ai1 và xoa1 (cũ nhất) không bị gọi xoá
+        self.assertEqual(sum(out["phan_loai"].values()), 7)                       # thống kê vẫn thấy cả hai loại bị bỏ
+
+    def test_order_comes_from_time_not_from_the_api_order(self):
+        out, goi = self.chay_node(list(reversed(self.FILES)))
+        self.assertEqual(sorted(u.split("/")[-1] for u in goi), ["a", "b"])
+
+    def test_sample_keys_list_field_names_only_never_values(self):
+        out, _ = self.chay_node(self.FILES, dry=True)
+        self.assertEqual(sorted(out["khoa_mau"]), ["assetId", "isDeleted", "isModelGenerated", "lastUseTime", "name"])
+        self.assertNotIn("bí mật", json.dumps(out, ensure_ascii=False))
+
+    def test_dry_run_only_counts_and_calls_no_delete(self):
+        out, goi = self.chay_node(self.FILES, dry=True)
+        self.assertEqual((out["ok"], out["would_delete"], out["deleted"], goi), (True, 2, 0, []))
+
+    def test_nothing_to_delete_when_three_files_or_fewer(self):
+        out, goi = self.chay_node(self.FILES[:3])
+        self.assertEqual((out["ok"], out["deleted"], goi), (True, 0, []))
+
+    def test_falls_back_to_the_second_list_url_when_the_first_is_refused(self):
+        out, _ = self.chay_node(self.FILES, dry=True, mode="duong_dau_loi")
+        self.assertTrue(out["ok"])
+        self.assertTrue(any("HTTP 400" in s for s in out["da_thu"]))
+
+    def test_no_working_list_api_is_an_error_listing_every_status_tried(self):
+        out, goi = self.chay_node(self.FILES, mode="khong_co_api")
+        self.assertFalse(out["ok"])
+        self.assertIn("HTTP 404", out["error"])
+        self.assertEqual(goi, [])
+
+    def test_follows_pagination(self):
+        out, _ = self.chay_node(self.FILES, dry=True, mode="trang")
+        self.assertEqual((out["total"], out["would_delete"]), (5, 2))
+
+    def test_falls_back_to_the_other_delete_path(self):
+        out, goi = self.chay_node(self.FILES, mode="duong_phu")
+        self.assertEqual((out["ok"], out["deleted"]), (True, 2))
+        self.assertTrue(all("assets-metadata" in u for u in goi[-2:]))
+
+    def test_http_refusal_stops_at_the_first_file(self):
+        out, goi = self.chay_node(self.FILES, mode="tu_choi")
+        self.assertFalse(out["ok"])
+        self.assertIn("HTTP 403", out["error"])
+        self.assertEqual(len(goi), 1)
+
+    def test_files_that_reappear_are_reported_not_counted_as_success(self):
+        out, _ = self.chay_node(self.FILES, mode="khong_xoa")
+        self.assertFalse(out["ok"])
+        self.assertIn("vẫn còn", out["error"])
+
+    def test_route_maps_the_error_and_is_registered(self):
+        self.assertIn("/api/grok/clean-files", {r.path for r in route.bo_dinh_tuyen.routes})
+        with mock.patch.object(g, "clean_old_files", return_value={"ok": True}) as m:
+            asyncio.run(route.don_dep_file_grok(keep=3, dry_run=True))
+        m.assert_called_once_with(3, True)
+        with mock.patch.object(g, "clean_old_files", side_effect=g.GrokWebError("Chưa đăng nhập Grok")):
+            with self.assertRaises(HTTPException) as cm:
+                asyncio.run(route.don_dep_file_grok())
+        self.assertEqual(cm.exception.status_code, 502)
+
+
 class RouteTest(IsolatedCase):
     def chay(self, coro):
         return asyncio.run(coro)
