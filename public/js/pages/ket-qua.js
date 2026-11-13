@@ -63,6 +63,7 @@ function kqRenderList() {
       kqEl("small", null, [r.nen_tang, r.quy_trinh || "chưa rõ quy trình"].filter(Boolean).join(" · ")),
       kqEl("span", "kq-row-f", bar, kqEl("span", "kq-num", `${rXong}/${rTong}`), stateBadge(st, chu)));
     a.type = "button";
+    a.dataset.nhom = r.nhom;                                          // CSS vẽ thanh trạng thái bên trái hàng theo nhóm
     a.setAttribute("aria-current", String(r.ma === kq.chon));
     a.addEventListener("click", () => kqMo(r.ma));
     ul.append(kqEl("li", null, a));
@@ -243,7 +244,9 @@ function kqThanhPham(d, tp) {
   duyet.type = "button";
   duyet.disabled = tp.mat_file;
   duyet.addEventListener("click", () => kqDuyet(tp, !tp.duyet_tay));
-  const lyDo = tp.san_sang || tp.da_hoan_thanh ? null : kqEl("ul", "kq-why", ...tp.ly_do.map((l) => kqEl("li", null, l)));
+  // Lý do chưa vào được hàng chờ thường trùng với danh sách ở đầu trang: nhiều hơn 2 thì gập lại
+  const dsLyDo = tp.san_sang || tp.da_hoan_thanh ? null : kqEl("ul", "kq-why", ...tp.ly_do.map((l) => kqEl("li", null, l)));
+  const lyDo = dsLyDo && tp.ly_do.length > 2 ? kqEl("details", "kq-why-wrap", kqEl("summary", null, `Vì sao chưa vào được hàng chờ (${tp.ly_do.length} lý do)`), dsLyDo) : dsLyDo;
   return kqEl("div", "kq-sp", kqEl("div", "kq-sp-h", kqEl("b", null, tp.tieu_de || "(Thành phẩm)"), stateBadge(st, chu)),
     tp.duyet_tay ? kqEl("small", "kq-muted", `Duyệt thủ công lúc ${kqGio(tp.duyet_tay.at)}${tp.duyet_tay.ghi_chu ? ` · ${tp.duyet_tay.ghi_chu}` : ""}`) : null, lyDo,
     kqEl("div", "kq-acts", mo, tp.san_sang && !tp.da_hoan_thanh ? reels : null, tp.da_hoan_thanh ? null : duyet));
@@ -267,7 +270,12 @@ function kqRenderDetail() {
   const banner = kqEl("div", "kq-verdict", stateBadge(kt, kchu), kqEl("span", "kq-num", `${d.nhom_xong ?? d.xong}/${d.nhom_tong ?? d.tong} bước xong${(d.nhom_loi ?? d.loi) ? ` · ${d.nhom_loi ?? d.loi} lỗi` : ""}${(d.nhom_thieu ?? d.thieu) ? ` · ${d.nhom_thieu ?? d.thieu} chưa xong` : ""}`));
   banner.dataset.state = kt;
   box.append(banner);
-  if (!sanSang && d.ly_do.length) box.append(kqEl("ul", "kq-why", ...d.ly_do.map((l) => kqEl("li", null, l))));
+  if (!sanSang && d.ly_do.length) {
+    const ds = kqEl("ul", "kq-why", ...d.ly_do.map((l) => kqEl("li", null, l)));
+    // Nhiều lý do (thường là một chuỗi "cần làm lại" kéo theo nhau) thì gập lại, chỉ hiện số lượng, khỏi chiếm chỗ của khung Tiến trình
+    if (d.ly_do.length > 2) box.append(kqEl("details", "kq-why-wrap", kqEl("summary", null, `Vì sao chưa đủ điều kiện (${d.ly_do.length} lý do)`), ds));
+    else box.append(ds);
+  }
   // Khung Tiến trình: cùng kiểu với Tiến trình của Chạy thủ công, thêm thời gian từng bước (thanh = phần trăm trên tổng) và tổng thời gian
   // Phần trăm và nhãn "Chậm nhất" theo thời gian LÀM VIỆC của từng bước (`kqGiayLam`), không theo khoảng từ lúc bước bắt đầu tới lúc xong (có thể gồm lúc chờ)
   const coGio = dung.filter((b) => KQ_BUOC_TINH_GIO.has(b.state) && typeof kqGiayLam(b) === "number");
