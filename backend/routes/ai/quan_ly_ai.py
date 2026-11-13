@@ -1,6 +1,6 @@
 """POST /api/translate, /api/translate/keys (key AI nhập qua giao diện, không bao giờ trả giá trị key)"""
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from fastapi.concurrency import run_in_threadpool
 
 from backend.mo_hinh import (
@@ -252,10 +252,11 @@ async def kiem_tra_grok():
 
 
 @bo_dinh_tuyen.post("/api/grok/nghe-thu")
-async def thu_nghe_grok():
-    """Thử cho Grok NGHE một đoạn tiếng nói tự tạo (không dùng dữ liệu của bạn) và so mốc giờ, cảm xúc Grok báo với đáp án. Mất một lượt chat trên grok.com, có thể vài chục giây tới vài phút."""
+async def thu_nghe_grok(phut: int | None = Query(None, ge=1, le=phu_de_grok.PHUT_THU_TOI_DA)):
+    """Thử cho Grok NGHE một đoạn tiếng nói tự tạo (không dùng dữ liệu của bạn) và so mốc giờ, cảm xúc Grok báo với đáp án. Mất một lượt chat trên grok.com, có thể vài chục giây tới vài phút.
+    `phut` (tuỳ chọn): thử file dài chừng đó phút để biết Grok có nghe hết cả file gửi trọn một lần không."""
     try:
-        return await run_in_threadpool(phu_de_grok.kiem_tra)
+        return await run_in_threadpool(phu_de_grok.kiem_tra, phut)
     except grok_web.GrokWebError as loi:
         raise HTTPException(502, str(loi))
     except RuntimeError as loi:

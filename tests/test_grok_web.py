@@ -245,23 +245,41 @@ JPG = b"\xff\xd8\xff\xe0" + b"\0" * 50
 class FakeGrok:
     """Trang Grok giả: trạng thái thẻ ảnh `[data-attachment]` theo kịch bản và các lần đọc chữ của trang."""
 
-    def __init__(self, states=None, pages=None):
-        self.states = list(states or [])
-        self.pages = list(pages or [])
+    def __init__(self, states=None, pages=None, nen=(0, None), lich_su="", href="https://grok.com/c/0123456789abcdef"):
+        self.states = list(states or [])          # trạng thái thẻ đính kèm SAU khi đính file (số TUYỆT ĐỐI, đã gồm mức nền `nen`)
+        self.pages = list(pages or [])            # câu trả lời của Grok theo từng lần đọc trang
         self.files: list = []
         self.existed: list = []
         self.typed = ""
         self.enters = 0
+        self.nen = nen                            # (số file, {trạng thái: số}) đã có trên trang TRƯỚC khi đính: file của các tin cũ trong lịch sử
+        self.lich_su = lich_su                    # chữ của các tin cũ, nằm TRƯỚC tin vừa gõ trên trang
+        self.href = href                          # địa chỉ trang sau khi gửi (trang gốc tự chuyển sang /c/<mã>)
+
+    def trang(self) -> str:
+        if not self.typed:
+            return self.lich_su
+        tra_loi = self.pages.pop(0) if len(self.pages) > 1 else (self.pages[0] if self.pages else "")
+        return self.lich_su + self.typed + "\n" + tra_loi
 
     def eval(self, cdp, sid, expression, timeout=20):
         if "[data-attachment]" in expression:
+            if not self.files:                    # chưa đính gì: đây là lần đọc mức nền
+                return json.dumps({"n": self.nen[0], "by": dict(self.nen[1] or {}), "send": None})
             st = self.states.pop(0) if len(self.states) > 1 else (self.states[0] if self.states else {"n": 0, "by": {}, "send": None})
             return json.dumps(st)
         if "e.focus()" in expression:
             return True
+        if expression == "location.href":
+            return self.href
+        if "document.body.innerText.length" in expression:
+            return len(self.trang_khong_doc())
         if "document.body.innerText" in expression:
-            return self.pages.pop(0) if len(self.pages) > 1 else (self.pages[0] if self.pages else "")
+            return self.trang()
         return None
+
+    def trang_khong_doc(self) -> str:
+        return self.lich_su + self.typed
 
     def call(self, method, params=None, session=None, timeout=None):
         if method == "DOM.getDocument":
@@ -394,7 +412,7 @@ class NgheAmThanhTest(IsolatedCase):
         self.assertTrue(fake.files[0].endswith("nghe-0.mp3"))
         self.assertTrue(all(fake.existed))
         self.assertEqual(fake.enters, 1)
-        self.assertEqual(fake.typed, "LOI NHO NGHE")
+        self.assertTrue(fake.typed.startswith("(ref-") and fake.typed.endswith("\nLOI NHO NGHE"), "tin gắn mã riêng của lượt rồi tới lời nhờ")
         self.assertTrue(any("đang trả lời" in t for t in bao), bao)
         self.assertTrue(g.status()["last"]["ok"])
 

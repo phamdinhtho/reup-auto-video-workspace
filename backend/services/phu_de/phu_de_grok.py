@@ -98,17 +98,25 @@ def parse(text: str) -> list:
 
 
 def _chuan_hoa_thang_do_giay(dong: list, dai: float) -> list:
-    """Nhận diện và sửa lỗi Grok chia số giây cho 100 (ví dụ 4s -> 0.04, 104s -> 1.04, 240s -> 2.40).
-    Nếu danh sách có từ 3 câu trở lên, khoảng thời gian trải dài giữa câu đầu và câu cuối quá ngắn
-    (< len(dong) * 0.25 giây, tốc độ nói không tưởng đối với người thật), nhưng nếu nhân 100 thì mốc cuối
-    vẫn vừa vặn trong đoạn âm thanh (<= dai + LE_MOC_GIO) thì tự động nhân 100 để sửa lại thang đo đúng."""
+    """Nhận diện và sửa lỗi Grok ghi mốc thời gian dạng Phút.Giây bằng dấu chấm (ví dụ 0.04 = 4s, 1.06 = 1p06s = 66s, 4.17 = 4p17s = 257s)
+    hoặc lỗi chia số giây cho 100. Nếu khoảng thời gian trải dài giữa câu đầu và câu cuối quá ngắn (< len(dong) * 0.25 giây, tốc độ nói
+    không tưởng đối với người thật), tự động nhận diện định dạng đúng để quy đổi về số giây thực."""
     if len(dong) < 3 or dai < 10.0:
         return dong
     min_g = dong[0][0]
     max_g = dong[-1][0]
     khoang = max_g - min_g
-    if khoang < len(dong) * 0.25 and (max_g * 100.0) <= dai + LE_MOC_GIO:
-        return [(round(g * 100.0, 3), n, c) for g, n, c in dong]
+    # Bất thường: mốc cuối cùng chỉ dưới 10% độ dài video (ví dụ 4.17s trong video 260s), hoặc mật độ quá dày (< 0.25 giây/câu)
+    if max_g <= dai / 10.0 or khoang < len(dong) * 0.25:
+        # 1. Thử dạng Phút.Giây (ví dụ 1.06 = 1 phút 6 giây = 66 giây; phần thập phân x 100 là giây <= 59)
+        phan_giay = [round((g - int(g)) * 100) for g, _, _ in dong]
+        hop_le_phut_giay = all(0 <= s <= 59 for s in phan_giay)
+        chuyen_phut_giay = [(round(int(g) * 60.0 + (g - int(g)) * 100.0, 3), n, c) for g, n, c in dong]
+        if hop_le_phut_giay and chuyen_phut_giay[-1][0] <= dai + LE_MOC_GIO and (chuyen_phut_giay[-1][0] - chuyen_phut_giay[0][0]) >= len(dong) * 0.5:
+            return chuyen_phut_giay
+        # 2. Thử dạng chia 100
+        if (max_g * 100.0) <= dai + LE_MOC_GIO:
+            return [(round(g * 100.0, 3), n, c) for g, n, c in dong]
     return dong
 
 

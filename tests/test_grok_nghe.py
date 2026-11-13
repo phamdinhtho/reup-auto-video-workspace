@@ -64,6 +64,14 @@ class ParseTest(unittest.TestCase):
         out = phu_de_grok.parse("9 | vui | B\n2 | vui | A")
         self.assertEqual([c for _, _, c in out], ["A", "B"])
 
+    def test_chuan_hoa_thang_do_giay_khi_grok_ghi_phut_giay_dau_cham(self):
+        # 41 câu ghi dạng 0.04 -> 4s, 1.06 -> 66s, 4.17 -> 257s
+        dong = [(0.04, "vui", "A"), (1.06, "vui", "B"), (4.17, "vui", "C")]
+        out = phu_de_grok._chuan_hoa_thang_do_giay(dong, 260.0)
+        self.assertEqual(out[0][0], 4.0)
+        self.assertEqual(out[1][0], 66.0)
+        self.assertEqual(out[2][0], 257.0)
+
     def test_chuan_hoa_thang_do_giay_khi_grok_chia_100(self):
         # 55 câu bị chia cho 100 từ 0.04s đến 2.40s trong đoạn 260s
         dong = [(round(i * 0.04 + 0.04, 3), "vui", f"câu {i}") for i in range(55)]

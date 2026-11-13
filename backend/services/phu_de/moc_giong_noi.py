@@ -9,6 +9,7 @@ không bao giờ làm kém hơn trước. Chỉ dịch điểm BẮT ĐẦU; đ�
 
 import bisect
 import subprocess
+import time
 
 import numpy as np
 
@@ -17,7 +18,8 @@ from backend.services.he_thong.co_so_tac_vu import FFMPEG
 SR = 16000
 BUOC = 0.010                  # khung đo năng lượng 10 ms
 CUA_SO_DO = 0.025             # mỗi khung tính trên 25 ms âm thanh
-CUA_SO_GHIM = 0.8             # chỉ ghim khi có điểm bắt đầu cách mốc Grok không quá chừng này giây
+CUA_SO_GHIM = 1.1             # chỉ ghim khi có điểm bắt đầu cách mốc Grok không quá chừng này giây. Đã đo: file nghe càng dài Grok càng thô (20 phút lệch tối đa 0,64 giây; 60 phút quay về trả SỐ NGUYÊN giây nên lệch tới 0,97 giây,
+#                               luôn dưới 1 giây vì chỉ là làm tròn); cửa sổ 0,8 giây từng bỏ sót 19/147 câu ở file 60 phút
 LANG_TOI_THIEU = 0.15         # một điểm bắt đầu phải đứng sau ít nhất chừng này giây lặng (đầu file được tính là lặng)
 NOI_KHE = 0.12                # hai đoạn nói cách nhau dưới chừng này thì coi là một (chỗ ngắt hơi giữa các âm tiết)
 NOI_NGAN_TOI_THIEU = 0.06     # đoạn nói ngắn hơn chừng này là tiếng động, bỏ
@@ -44,16 +46,63 @@ def doc_pcm(nguon: str, bat_dau: float = 0.0, do_dai: float | None = None):
 
 def _muc_db(pcm) -> np.ndarray:
     """Mức âm (dB) của từng khung `BUOC` giây, tính trên cửa sổ `CUA_SO_DO`."""
+    return _muc_db_khoi(pcm)[0]
+
+
+def _muc_db_khoi(pcm) -> tuple:
+    """(mức dB của các khung đủ cửa sổ, phần mẫu thừa chưa đủ một khung): để đọc dòng chảy từng khối mà các khung liền mạch qua ranh giới khối."""
     cua = int(SR * CUA_SO_DO)
     buoc = int(SR * BUOC)
     if len(pcm) < cua:
-        return np.zeros(0, dtype=np.float32)
+        return np.zeros(0, dtype=np.float32), pcm
     n = 1 + (len(pcm) - cua) // buoc
     binh_phuong = np.square(pcm, dtype=np.float32)
     tong = np.concatenate(([0.0], np.cumsum(binh_phuong, dtype=np.float64)))
     dau = np.arange(n) * buoc
     rms = np.sqrt(np.maximum((tong[dau + cua] - tong[dau]) / cua, 1e-12))
-    return (20.0 * np.log10(rms)).astype(np.float32)
+    return (20.0 * np.log10(rms)).astype(np.float32), pcm[n * buoc:]
+
+
+KHOI_DOC = SR * 30            # đọc ffmpeg từng khối 30 giây âm thanh
+HAN_DOC_DB = 1800             # giây tối đa cho một lần đọc mức âm (đoạn 3 giờ giải mã cỡ một phút)
+
+
+def doc_muc_db(nguon: str, bat_dau: float = 0.0, do_dai: float | None = None):
+    """Mức âm (dB) mỗi `BUOC` giây của một đoạn âm thanh, đọc DÒNG CHẢY từng khối 30 giây nên đoạn dài 3 giờ vẫn chỉ tốn vài MB bộ nhớ (cả đoạn nạp một lần là gần 700 MB). Trả None khi ffmpeg
+    không đọc được. Không ném lỗi."""
+    lenh = [FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-ss", f"{max(0.0, bat_dau):.3f}"]
+    if do_dai:
+        lenh += ["-t", f"{do_dai:.3f}"]
+    lenh += ["-i", str(nguon), "-vn", "-map", "0:a:0", "-ac", "1", "-ar", str(SR), "-f", "s16le", "-"]
+    try:
+        p = subprocess.Popen(lenh, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    except OSError:
+        return None
+    ra, du, le = [], np.zeros(0, dtype=np.float32), b""
+    han = time.time() + HAN_DOC_DB
+    try:
+        while True:
+            khoi = p.stdout.read(KHOI_DOC * 2)
+            if not khoi:
+                break
+            if time.time() > han:
+                p.kill()
+                return None
+            khoi = le + khoi
+            le = khoi[len(khoi) // 2 * 2:]
+            moi = np.frombuffer(khoi[:len(khoi) // 2 * 2], dtype=np.int16).astype(np.float32) / 32768.0
+            db, du = _muc_db_khoi(np.concatenate((du, moi)))
+            ra.append(db)
+    finally:
+        try:
+            p.stdout.close()
+            p.wait(timeout=30)
+        except Exception:
+            p.kill()
+    if p.returncode != 0 or not ra:
+        return None
+    db = np.concatenate(ra)
+    return db if len(db) >= SR // 5 // int(SR * BUOC) else None
 
 
 def _dong_chay(mask: np.ndarray) -> list:
@@ -67,7 +116,11 @@ def _dong_chay(mask: np.ndarray) -> list:
 
 def diem_bat_dau(pcm) -> list:
     """Các giây (đã sắp) mà tiếng nói bắt đầu sau một khoảng lặng. Trả [] khi âm thanh không có cấu trúc lặng/nói đủ rõ để tin."""
-    db = _muc_db(pcm)
+    return diem_tu_db(_muc_db(pcm))
+
+
+def diem_tu_db(db) -> list:
+    """Như `diem_bat_dau` nhưng nhận sẵn mức âm (dB) mỗi `BUOC` giây (từ `doc_muc_db`)."""
     if len(db) < 10:
         return []
     nen, to = float(np.percentile(db, 15)), float(np.percentile(db, 95))
@@ -120,12 +173,13 @@ def ghim(moc: list, diem: list, cua_so: float = CUA_SO_GHIM) -> list:
     return ra
 
 
-def ghim_dong(dong: list, pcm) -> tuple:
-    """`dong` = [(giây, nhãn, chữ)] với giây tính trong đoạn âm thanh `pcm`. Trả (dòng đã ghim, số dòng được ghim). Mọi lỗi hay âm thanh không đủ rõ thì trả nguyên dòng cũ và 0."""
-    if pcm is None or not dong:
+def ghim_dong(dong: list, pcm=None, db=None) -> tuple:
+    """`dong` = [(giây, nhãn, chữ)] với giây tính trong đoạn âm thanh (`pcm` mẫu thô, hoặc `db` mức âm đã tính sẵn bằng `doc_muc_db`, ưu tiên khi đoạn dài). Trả (dòng đã ghim, số dòng được ghim).
+    Mọi lỗi hay âm thanh không đủ rõ thì trả nguyên dòng cũ và 0."""
+    if (pcm is None and db is None) or not dong:
         return dong, 0
     try:
-        diem = diem_bat_dau(pcm)
+        diem = diem_tu_db(db) if db is not None else diem_bat_dau(pcm)
         if not diem:
             return dong, 0
         moi = ghim([g for g, _n, _c in dong], diem)

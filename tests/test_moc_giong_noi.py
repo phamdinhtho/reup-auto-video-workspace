@@ -57,10 +57,54 @@ class DiemBatDauTest(unittest.TestCase):
         self.assertEqual(mg.diem_bat_dau(np.zeros(100, dtype=np.float32)), [])
 
 
+class DocDongChayTest(unittest.TestCase):
+    """`doc_muc_db` đọc ffmpeg từng khối 30 giây (đoạn 3 giờ không được nạp cả vào bộ nhớ): kết quả phải giống hệt tính một lượt, kể cả khung vắt qua ranh giới khối."""
+
+    def test_giong_het_tinh_mot_luot_va_tim_dung_diem_bat_dau_qua_ranh_gioi_khoi(self):
+        import tempfile
+        import wave
+        from pathlib import Path
+        doan = [(1.0, 4.0), (29.9, 31.2), (33.0, 35.5), (59.97, 61.0)]        # có câu bắt đầu ngay sát mốc 30 s và 60 s của khối
+        pcm = dung_am(70, doan)
+        with tempfile.TemporaryDirectory() as tmp:
+            wav = Path(tmp) / "x.wav"
+            with wave.open(str(wav), "wb") as w:
+                w.setnchannels(1)
+                w.setsampwidth(2)
+                w.setframerate(SR)
+                w.writeframes((np.clip(pcm, -1, 1) * 32767).astype(np.int16).tobytes())
+            doc_pcm = mg.doc_pcm(str(wav))
+            db = mg.doc_muc_db(str(wav))
+        self.assertIsNotNone(db)
+        mot_luot = mg._muc_db(doc_pcm)
+        self.assertEqual(len(db), len(mot_luot))
+        self.assertLess(float(np.max(np.abs(db - mot_luot))), 1e-3, "đọc dòng chảy phải cho đúng từng khung như tính một lượt")
+        diem = mg.diem_tu_db(db)
+        self.assertEqual(diem, mg.diem_tu_db(mot_luot))
+        for d, t in zip(diem, [1.0, 29.9, 33.0, 59.97]):
+            self.assertLess(abs(d - t), 0.03, f"{d} so với {t}")
+
+    def test_khong_doc_duoc_thi_none(self):
+        self.assertIsNone(mg.doc_muc_db("khong-ton-tai.wav"))
+
+    def test_ghim_dong_nhan_muc_am_tinh_san(self):
+        pcm = dung_am(10, [(1.0, 3.0), (5.0, 7.0)])
+        moi, so = mg.ghim_dong([(1.15, "vui", "a"), (4.9, "buon", "b")], db=mg._muc_db(pcm))
+        self.assertEqual(so, 2)
+        self.assertLess(abs(moi[0][0] - 1.0), 0.03)
+        self.assertLess(abs(moi[1][0] - 5.0), 0.03)
+
+
 class GhimTest(unittest.TestCase):
     def test_chon_diem_gan_nhat_trong_cua_so(self):
         out = mg.ghim([7.0, 13.0], [0.0, 7.16, 13.28])
         self.assertEqual(out, [(7.16, True), (13.28, True)])
+
+    def test_grok_lam_tron_xuong_so_nguyen_o_file_dai_lech_gan_1_giay_van_ghim_duoc(self):
+        """Đã đo thật ở file 60 phút: Grok trả `3578.0` cho câu bắt đầu ở 3578.763 (lệch 0,76 giây, cả 19/147 câu lệch trên 0,8 giây bị bỏ sót khi cửa sổ chỉ 0,8 giây)."""
+        out = mg.ghim([3578.0, 3602.0], [3577.1, 3578.763, 3602.427])
+        self.assertEqual(out, [(3578.763, True), (3602.427, True)])
+        self.assertEqual(mg.ghim([100.0], [101.2]), [(100.0, False)], "xa hơn cửa sổ thì vẫn giữ mốc Grok")
 
     def test_ngoai_cua_so_thi_giu_moc_cu(self):
         self.assertEqual(mg.ghim([5.0], [9.0]), [(5.0, False)])
