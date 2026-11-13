@@ -83,32 +83,32 @@ async function wfRunOne(src) {
   wfPostPrepare(post);
   wf.dubStep = WF_STEP.TRANSLATE;
   const prog = wfProgress.start("Đang chạy quy trình...");
-  let step = 0;
+  let step = WF_STEP.SAVE;
   try {
     await wfPreflight(() => wf.cancelled);     // bắt buộc: DeepSeek, Gemini, Meta AI đều kết nối được rồi mới chạy
     // 1. Nguồn: mục trong Kho
-    wfStep(0, "run", "Đang đọc video trong Kho...");
+    wfStep(WF_STEP.SAVE, "run", "Đang đọc video trong Kho...");
     const item = src.lib;
     wfq.focus = item.id;                 // dải công đoạn theo dõi video này cả khi đã xong
     wfqLoad();                           // đọc Kho ngay và đọc lại mỗi 4 giây trong lúc chạy để dải công đoạn chạy theo
     const a = wfLibraryAnalysis(item);
     wfShowPreview(a);
-    wfStep(0, "done", `${a.platform} · ${a.title || "(không có tiêu đề)"}`);
+    wfStep(WF_STEP.SAVE, "done", `${a.platform} · ${a.title || "(không có tiêu đề)"}`);
     // 2. Lời gốc và ngôn ngữ nói: server lấy (bản đã lưu → phụ đề YouTube → nhận dạng giọng nói), tiến độ qua tác vụ
-    step = 1;
+    step = WF_STEP.TRANSCRIPT;
     const useOcr = wfUseOcr(item);
     $("wf-steps").children[WF_STEP.REVIEW].hidden = !$("wf-review").checked;   // bước duyệt chỉ hiện khi bạn tự bật; mặc định chạy thẳng, không chờ người
-    wfStep(1, "run", useOcr ? "Đang đọc chữ in trên hình..." : "Đang lấy lời gốc (phụ đề có sẵn hoặc Meta AI nghe video)...");
+    wfStep(WF_STEP.TRANSCRIPT, "run", useOcr ? "Đang đọc chữ in trên hình..." : "Đang lấy lời gốc (phụ đề có sẵn hoặc Meta AI nghe video)...");
     prog.set(useOcr ? "Đang đọc chữ in trên hình bằng DeepSeek..." : "Đang lấy lời gốc của video...");
     const hooks = {
-      set: (t, p) => { prog.set(t, p); wfStep(1, "run", stripPct(t), p); wfSubNote(1, null, t); },
+      set: (t, p) => { prog.set(t, p); wfStep(WF_STEP.TRANSCRIPT, "run", stripPct(t), p); wfSubNote(WF_STEP.TRANSCRIPT, null, t); },
       isCancelled: () => wf.cancelled, onJob: (id) => { wf.sttJobId = id; },
     };
     // Server quyết định nguồn (kể cả đọc chữ trên hình khi có phụ đề cứng, tự chuyển sang nghe nếu chữ đọc được quá ít)
     const td = await wfTranscribeWatched(item, hooks);
     let cues = td.cues;
     const cuesLang = (td.lang || "").split("-")[0] || null;
-    wfStep(1, "done", `${cuesLang ? langLabel(cuesLang) : "Chưa rõ ngôn ngữ"} · lời gốc từ ${WF_CUES_BY[td.by] || td.by}${td.failed ? ` · ${td.failed} lần đọc lỗi nên một đoạn bị thiếu` : ""}`);
+    wfStep(WF_STEP.TRANSCRIPT, "done", `${cuesLang ? langLabel(cuesLang) : "Chưa rõ ngôn ngữ"} · lời gốc từ ${WF_CUES_BY[td.by] || td.by}${td.failed ? ` · ${td.failed} lần đọc lỗi nên một đoạn bị thiếu` : ""}`);
     if ($("wf-review").checked) {                // chỉ dừng khi bạn tick "Dừng để duyệt"
       // Duyệt phụ đề gốc: chờ người dùng sửa xong mới dịch và lồng tiếng
       step = WF_STEP.REVIEW;

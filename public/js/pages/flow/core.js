@@ -149,8 +149,9 @@ function stepBar(li, state, pct) {
     t.pct = pct;
   } else {
     const total = li._t ? Math.round((now - li._t.t0) / 1000) : 0;
+    const giu = state === "done" && !li._t;                 // dòng gộp nhiều bước: bước sau xong mà chưa chạy đoạn nào thì giữ thời gian của bước trước
     li._t = null;
-    time.textContent = state === "done" && total >= 2 ? `Mất ${fmtSecs(total)}` : "";
+    if (!giu) time.textContent = state === "done" && total >= 2 ? `Mất ${fmtSecs(total)}` : "";
     return;
   }
   paintStepTime(li);
@@ -170,7 +171,10 @@ setInterval(() => {
 }, 1000);
 // Vị trí các bước trong #wf-steps (flow.html). Lồng tiếng chạy một tác vụ trên server nhưng hiện thành bốn bước con
 // (dịch lời → đọc giọng → dựng video → kiểm tra) theo chữ tiến độ của tác vụ.
-const WF_STEP = { SAVE: 0, TRANSCRIPT: 1, LANG: 2, REVIEW: 3, META: 4, TRANSLATE: 5, VOICE: 6, RENDER: 7, EDIT: 8, QC: 9, DONE: 10, THUMB: 11, PUBLISH: 12 };
+// 13/11/2026: gộp 13 bước thành 8 dòng (+ Đăng ẩn). Các bước chung một dòng chạy NỐI TIẾP nhau nên dòng hiện trạng thái và chữ của bước ghi sau cùng:
+// SAVE + TRANSCRIPT + LANG = "Nhận video và lấy lời thoại", META + TRANSLATE = "Dịch tên, mô tả và lời thoại" (cây con của dịch nằm ở dòng này), QC + DONE = "Kiểm tra và hoàn thành".
+// Mọi chỗ dùng chỉ số bước PHẢI đi qua bảng này, không viết số cứng.
+const WF_STEP = { SAVE: 0, TRANSCRIPT: 0, LANG: 0, REVIEW: 1, META: 2, TRANSLATE: 2, VOICE: 3, RENDER: 4, EDIT: 5, QC: 6, DONE: 6, THUMB: 7, PUBLISH: 8 };
 
 function wfDubIndex(text) {
   const t = String(text || "").toLowerCase();
