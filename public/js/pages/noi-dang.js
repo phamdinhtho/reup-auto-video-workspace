@@ -57,6 +57,7 @@ function nd2Render() {
     : "Không có thành phẩm nào lỗi hoặc cần đăng lại."));
   if (!ds.length) { box.append(nd2El("div", "hint", "Chưa lưu nơi đăng nào.")); return; }
   const panel = nd2El("div", "wl-panel");
+  const ngoi = [];
   for (const k of ds) {
     const kh = nd2El("div", "wl-kenh");
     kh.dataset.coVanDe = k.van_de.length ? "1" : "0";
@@ -76,8 +77,10 @@ function nd2Render() {
       kh.append(nd2El("div", "wfa-li wl-video", nd2El("div", "wfa-li-t", nd2El("span", null, item.title || "(Không có tiêu đề)"), sub),
         stateBadge(KD_BADGE[s.state], ND2_NHAN[s.state] || s.state), mo));
     }
-    panel.append(kh);
+    if (k.van_de.length) panel.append(kh); else ngoi.push(kh);
   }
+  // Nơi đăng không có vấn đề gì chỉ là nhiễu (9 dòng "ổn" lặp lại): gập vào một dòng, kênh có vấn đề luôn nằm trên cùng
+  if (ngoi.length) panel.append(nd2El("details", "kq-why-wrap is-ok", nd2El("summary", null, `${ngoi.length} nơi đăng ổn, không cần xử lý`), ...ngoi));
   box.append(panel);
 }
 

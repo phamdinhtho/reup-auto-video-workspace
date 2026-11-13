@@ -12049,3 +12049,21 @@ body[data-page="ai"] .page-head { margin-bottom: var(--sp-4); }
   background: var(--surface-2); color: var(--text); border: 0; border-left: 4px solid var(--st-warn);
   border-radius: var(--radius-sm); padding: 10px 14px; font-size: var(--fs-sm); line-height: 1.5;
 }
+
+/* ---- Đợt 3 (13/11/2026): dò toàn bộ 16 trang (tối và sáng) rồi sửa các chỗ lệch ---- */
+/* Màu theo nền tảng chỉ để NHẬN BIẾT (logo, tên nền tảng, huy hiệu); nút, chip đang chọn, viền trên và vòng focus của khối chính giữ tông cam đất của app.
+   Trước đây Khám phá và Kênh đã lưu thành đỏ YouTube / hồng Bilibili rực ở mọi nút. */
+#main-card[data-platform] { --p-accent: var(--primary); --p-btn: var(--btn); --p-btn-hover: var(--btn-hover); --p-bg: var(--primary-soft); --p-fg: var(--primary-text); --p-stripe: var(--border-strong); }
+[data-platform] .btn:not(.secondary):not(.icon-btn), [data-platform].btn:not(.secondary):not(.icon-btn) { background: var(--btn); border-color: var(--btn); color: #fff; }
+[data-platform] .btn:not(.secondary):not(.icon-btn):hover { background: var(--btn-hover); }
+/* Băng hướng dẫn ở tab Chỉnh sửa: nhắc nhẹ, không phải thông báo quan trọng */
+.how-to { background: var(--surface-2); color: var(--muted); font-weight: 500; font-size: var(--fs-sm); border-radius: var(--radius-sm); border-left: 3px solid var(--border-strong); }
+/* Kiểm tra tính năng: 31 dòng thấp hơn để thấy cả danh sách */
+.hc-row { padding: 6px 12px; border-radius: var(--radius-sm); }
+/* Nhãn nhóm thanh bên đủ đọc */
+.tab-group { font-size: 11.5px; }
+.tg-n.sm { font-size: 11px; }
+/* Khung "Đang chạy" ở Tổng quan không kéo giãn cho bằng khung bên cạnh khi trống */
+.ov-cols { align-items: start; }
+.kq-why-wrap.is-ok > summary { color: var(--st-ok); }
+.kq-why-wrap > summary:hover { filter: brightness(1.15); }
