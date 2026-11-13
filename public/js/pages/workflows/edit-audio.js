@@ -93,25 +93,71 @@ function waEditVoice(ctx) {
   };
   autoGender.input.addEventListener("change", syncAuto);
   syncAuto();
-  // Nút Nữ/Nam chỉ chọn GIỚI TÍNH; giọng cụ thể do server chọn (VieNeu cho tiếng Việt khi có, không thì giọng edge-tts đầu tiên của giới đó),
-  // nên ghi tên giọng ngay dưới nút để người dùng biết "Nam" là ai. Giọng riêng đã chọn ở dưới thì đè giọng mặc định (chỉ khi không tự nhận dạng).
+  // Nút Nữ/Nam chỉ chọn GIỚI TÍNH; giọng cụ thể mặc định do server chọn (VieNeu cho tiếng Việt khi có, không thì giọng edge-tts đầu tiên của giới đó).
+  // Ngay dưới nút có ô chọn giọng cho từng ngôn ngữ (chỉ liệt kê giọng của giới đang chọn; "Mặc định: <tên>" = để server chọn) nên người dùng thấy "Nam" là ai
+  // và đổi được. Ô này dùng chung `voices` với mục "Chọn giọng riêng cho từng ngôn ngữ" ở dưới: chọn một giọng thì tự bật công tắc đó (không bật thì không được lưu).
+  // Tự nhận dạng: giọng phụ thuộc người nói nên chỉ ghi tên giọng của cả hai giới, không chọn ở đây.
   const voiceNow = document.createElement("div");
-  voiceNow.className = "hint";
+  voiceNow.className = "wfa-voices";
+  let dangChon = false;                                          // đang xử lý thay đổi từ chính ô chọn giọng: không dựng lại ô (mất tiêu điểm bàn phím)
   const voiceFor = (code, gender) => {
     const list = (wa.voices && wa.voices[code]) || [];
     // tự nhận dạng: giọng của từng giới lấy từ `voices_by` đã lưu (đổi ở Cài đặt khi tạo quy trình), không có thì mặc định của server
     const own = autoGender.input.checked ? ((o.voices_by || {})[gender] || {})[code] : useVoices.input.checked ? voices[code] : "";
     return waVoiceText(own ? list.find((x) => x.name === own) || { name: own } : list.find((x) => x.default && x.gender === gender));
   };
+  // Giữ công tắc "Chọn giọng riêng" khớp với `voices` sau khi ô chọn ở "Giọng mặc định" đổi nó: có giọng riêng mà công tắc tắt thì bật (không bật thì không được lưu),
+  // hết giọng riêng (chọn lại "Mặc định") thì tắt (bật mà không chọn gì thì tóm tắt ghi sai); công tắc đang bật thì vẽ lại danh sách giọng riêng cho khớp.
+  const dongBoGiongRieng = () => {
+    const co = Object.keys(voices).length > 0;
+    if (co !== useVoices.input.checked) { useVoices.input.checked = co; useVoices.input.dispatchEvent(new Event("change", { bubbles: true })); }   // handler của công tắc tự vẽ lại danh sách
+    else if (co) renderVoices();
+  };
   const renderVoiceNow = () => {
+    if (dangChon) return;
     voiceNow.textContent = "";
-    const line = (text) => { const d = document.createElement("div"); d.textContent = text; voiceNow.appendChild(d); };
+    const line = (text) => { const d = document.createElement("div"); d.className = "hint"; d.textContent = text; voiceNow.appendChild(d); };
     if (!wa.voices) return line("Đang tải tên giọng...");
     const gender = genderInputs.Male.checked ? "Male" : "Female";
+    const gioiVi = gender === "Male" ? "nam" : "nữ";
     for (const code of chosenLangs()) {
       const lab = typeof langLabel === "function" ? langLabel(code) : code;
-      const one = (g) => voiceFor(code, g) || ((wa.voices[code] || []).length ? "chưa có giọng" : "không lấy được danh sách giọng");
-      line(autoGender.input.checked ? `${lab} · Nữ: ${one("Female")} · Nam: ${one("Male")}` : `${lab} · ${gender === "Male" ? "Nam" : "Nữ"}: ${one(gender)}`);
+      const list = wa.voices[code] || [];
+      if (autoGender.input.checked) {
+        const one = (g) => voiceFor(code, g) || (list.length ? "chưa có giọng" : "không lấy được danh sách giọng");
+        line(`${lab} · Nữ: ${one("Female")} · Nam: ${one("Male")}`);
+        continue;
+      }
+      const row = document.createElement("label");
+      row.className = "wfa-row";
+      const l = document.createElement("span");
+      l.className = "wfa-voice-l";
+      l.textContent = lab;
+      const sel = document.createElement("select");
+      sel.autocomplete = "off";
+      sel.setAttribute("aria-label", `Giọng ${gioiVi} cho ${lab}`);
+      const mac = list.find((x) => x.default && x.gender === gender);
+      const auto = document.createElement("option");
+      auto.value = "";
+      auto.textContent = mac ? `Mặc định: ${waVoiceText(mac)}` : list.length ? "Mặc định (chưa có giọng)" : "Mặc định (không lấy được danh sách giọng)";
+      sel.appendChild(auto);
+      const cur = useVoices.input.checked ? voices[code] : "";
+      const cac = list.filter((x) => x.gender === gender);
+      if (cur && !cac.some((x) => x.name === cur)) cac.push(list.find((x) => x.name === cur) || { name: cur });   // giọng đã lưu không thuộc giới này hoặc chưa có trong danh sách: vẫn hiện để không mất
+      for (const v of cac) {
+        const op = document.createElement("option");
+        op.value = v.name;
+        op.textContent = waVoiceText(v);
+        sel.appendChild(op);
+      }
+      sel.value = cur || "";
+      sel.addEventListener("change", () => {
+        if (sel.value) voices[code] = sel.value; else delete voices[code];
+        dangChon = true;
+        try { dongBoGiongRieng(); } finally { dangChon = false; }
+      });
+      row.append(l, sel);
+      voiceNow.appendChild(row);
     }
   };
   const genderWrap = document.createElement("div");
@@ -124,8 +170,19 @@ function waEditVoice(ctx) {
     return [name ? `${who} · ${name}` : who, `${Number(rate.input.value) > 0 ? "+" : ""}${rate.input.value}%`, useVoices.input.checked ? "giọng riêng từng ngôn ngữ" : ""].filter(Boolean).join(" · ");
   }));
   secVoice.body.append(autoGender.el, autoHint, multiVoice.el, waField("Giọng mặc định", genderWrap, true), waField("Tốc độ đọc", rate.el, true), useVoices.el, voicesSub);
-  // change nổi bọt từ nút Nữ/Nam, công tắc và ô chọn giọng riêng (ô chọn đã tự cập nhật `voices` trước khi sự kiện lên tới đây); ngôn ngữ nằm ở mục khác nên nghe riêng
-  secVoice.body.addEventListener("change", renderVoiceNow);
+  // Đổi giới tính thì giọng riêng đã chọn cho giới kia không còn đúng: bỏ những giọng khác giới (giọng chưa biết giới vì danh sách chưa tải thì giữ)
+  genderBox.addEventListener("change", () => {
+    const g = genderInputs.Male.checked ? "Male" : "Female";
+    let bo = false;
+    for (const code of Object.keys(voices)) {
+      const v = ((wa.voices && wa.voices[code]) || []).find((x) => x.name === voices[code]);
+      if (v && v.gender !== g) { delete voices[code]; bo = true; }
+    }
+    if (bo) dongBoGiongRieng();
+  });
+  // change nổi bọt từ nút Nữ/Nam, công tắc và ô chọn giọng riêng (các ô đó đã tự cập nhật `voices` trước khi sự kiện lên tới đây); bỏ qua change của chính ô chọn
+  // giọng ở trên để khỏi dựng lại nó giữa lúc đang chọn. Ngôn ngữ nằm ở mục khác nên nghe riêng.
+  secVoice.body.addEventListener("change", (e) => { if (!voiceNow.contains(e.target)) renderVoiceNow(); });
   for (const i of ctx.general.langInputs) i.addEventListener("change", () => { renderVoiceNow(); secVoice.refresh(); });
   renderVoiceNow();
   waLoadVoices().then(() => { renderVoiceNow(); secVoice.refresh(); });      // danh sách giọng tải một lần cho cả trang (cần mạng); tải xong thì điền tên giọng
