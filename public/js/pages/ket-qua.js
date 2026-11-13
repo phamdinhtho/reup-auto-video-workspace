@@ -202,7 +202,9 @@ function kqBuocCon(b, ma) {
 }
 
 async function kqLamLai(d, b) {
-  const ok = await confirmDialog(`Làm lại từ bước «${b.label}»? Kết quả của bước này và các bước sau sẽ bị xoá; thành phẩm hiện có giữ nguyên cho tới khi quy trình chạy xong lần mới.`,
+  // Riêng bước Lời gốc: xoá cả chữ đã đọc từ hình (bản thô lẫn bản đã hiệu đính) nên phải đọc lại từ đầu; các bước sau thì lời gốc được giữ lại
+  const them = b.key === "transcript" ? " Cả lời gốc đã lưu (kể cả chữ đọc thô từ hình) cũng bị xoá nên sẽ phải lấy lại từ đầu, có thể mất cả chục phút; muốn giữ lời gốc thì làm lại từ bước Dịch." : "";
+  const ok = await confirmDialog(`Làm lại từ bước «${b.label}»? Kết quả của bước này và các bước sau sẽ bị xoá; thành phẩm hiện có giữ nguyên cho tới khi quy trình chạy xong lần mới.${them}`,
     { title: "Làm lại từ bước này?", ok: "Làm lại", cancel: "Thôi" });
   if (!ok) return;
   try {

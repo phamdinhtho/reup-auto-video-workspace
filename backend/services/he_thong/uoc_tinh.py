@@ -64,8 +64,8 @@ def ti_le_trung_binh(loai: str) -> tuple:
 
 
 def _can_nhan_dang(item: dict) -> bool:
-    """Chưa có lời gốc lưu sẵn và không phải YouTube (YouTube lấy phụ đề có sẵn, gần như tức thì)."""
-    if kho.get_cues(item["id"]):
+    """Chưa có lời gốc lưu sẵn và không phải YouTube (YouTube lấy phụ đề có sẵn, gần như tức thì). Đã có chữ OCR thô thì cũng không phải đọc lại hình."""
+    if kho.get_cues(item["id"]) or kho.get_cues_tho(item["id"]):
         return False
     return (item.get("platform") or "") != "YouTube"
 

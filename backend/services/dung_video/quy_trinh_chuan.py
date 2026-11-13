@@ -431,7 +431,7 @@ def invalidate(item_id: str, key: str) -> list:
         raise KeyError(f"Công đoạn không có trong quy trình chuẩn: {key}")
     dropped = descendants(key)
     if "transcript" in dropped:
-        lib.clear_cues(item_id)
+        lib.clear_cues(item_id, ca_ban_tho=True)          # làm lại hẳn từ bước Lời gốc: bỏ cả chữ OCR thô, đọc lại từ hình (khác "Đặt lại" ở tab Quy trình: giữ lời gốc)
     if "gender" in dropped:
         lib.clear_gender(item_id)
         lib.clear_speakers(item_id)

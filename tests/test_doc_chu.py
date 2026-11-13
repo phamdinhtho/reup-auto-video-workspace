@@ -383,10 +383,12 @@ class OcrEndToEndTest(DubEnvCase):
             job = self.wait(doc_chu.start_ocr_job("a1", "bottom", "zh")["id"])
         self.assertEqual(job["status"], "done", job.get("error"))
         self.assertEqual(job["result"]["failed"], 1)
-        self.assertIsNone(lib.get_cues("a1"))                          # lần sau không dùng lại bản thiếu đoạn
+        self.assertIsNone(lib.get_cues_tho("a1"))                      # lần sau không dùng lại bản thiếu đoạn
         complete = self.wait(doc_chu.start_ocr_job("a1", "bottom", "zh")["id"])
         self.assertEqual(complete["result"]["failed"], 0)
-        self.assertIsNotNone(lib.get_cues("a1"))                       # đọc đủ thì lưu như cũ
+        # đọc đủ thì lưu bản THÔ riêng; `.cues.json` (lời gốc dùng được) chỉ có sau khi hiệu đính hoặc người dùng duyệt xong (xem tests/test_cues_tho.py)
+        self.assertIsNotNone(lib.get_cues_tho("a1"))
+        self.assertIsNone(lib.get_cues("a1"))
 
     def test_requires_deepseek_enabled(self):
         from fastapi import HTTPException

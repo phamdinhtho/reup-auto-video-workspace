@@ -359,9 +359,15 @@ def _strips_tu_dong(video: str, info: dict, item: dict, step: float, work, job: 
 def run_ocr(job: dict, item: dict, position: str, lang: str | None) -> dict:
     """Chạy trọn quy trình OCR cho một mục Kho; trả {lang, cues, by, frames, requests}."""
     saved = lib.get_cues(item["id"])
-    if saved and lib.cues_by(item["id"]) in ("ocr", f"ocr:{position}"):   # đã đọc chữ trên hình của video này (đúng vị trí): dùng lại
+    if saved and lib.cues_by(item["id"]) in ("ocr", f"ocr:{position}"):   # đã đọc chữ trên hình của video này (đúng vị trí) và đã hiệu đính hoặc được duyệt: dùng lại
         job["stage"], job["percent"] = "Dùng chữ trên hình đã đọc", 100.0
         return {"lang": saved[0] or lang, "cues": saved[1], "by": "saved", "frames": 0, "requests": 0}
+    # Chưa có bản dùng được nhưng đã có bản chữ ĐỌC THÔ (OCR xong rồi hiệu đính bị cắt ngang, hoặc lời gốc bị xoá để làm lại): dùng bản thô, chỉ hiệu đính lại,
+    # khỏi đọc lại hình (cả chục phút). `by` là "ocr" (không phải "saved") nên người gọi vẫn hiệu đính nó.
+    tho = lib.get_cues_tho(item["id"])
+    if tho and lib.cues_tho_by(item["id"]) in ("ocr", f"ocr:{position}"):
+        job["stage"], job["percent"] = "Dùng chữ đã đọc từ hình (chưa hiệu đính)", 100.0
+        return {"lang": tho[0] or lang, "cues": tho[1], "by": "ocr", "frames": 0, "requests": 0, "failed": 0}
     video, _ = lib.source_path(item["id"])                          # file hình (mục lưu tách hình/tiếng thì là file hình)
     info = _do_file(video)
     duration = float(info.get("duration") or item.get("duration") or 0)
@@ -397,8 +403,10 @@ def run_ocr(job: dict, item: dict, position: str, lang: str | None) -> dict:
         if not cues:
             raise RuntimeError("DeepSeek không đọc được chữ nào trên hình.")
         failed = int(job.get("read_failed") or 0)
-        if not failed:      # đọc thiếu thì KHÔNG lưu như bản đầy đủ (lần sau dùng lại sẽ mất đoạn đó); duyệt xong thì bước xử lý mới lưu
-            lib.save_cues(item["id"], lang, cues, by=f"ocr:{position}")   # lưu ngay: chưa duyệt xong hoặc bước sau hỏng thì khỏi đọc lại
+        if not failed:      # đọc thiếu thì KHÔNG lưu như bản đầy đủ (lần sau dùng lại sẽ mất đoạn đó); hiệu đính/duyệt xong thì bước xử lý mới lưu bản dùng được
+            # Lưu bản THÔ riêng (không ghi vào `.cues.json`): hiệu đính sau đó ghi đè lời gốc dùng được, và nếu hiệu đính bị cắt ngang thì bản thô nằm ở `.cues.json`
+            # sẽ bị coi là đã hiệu đính. Giữ riêng thì chạy lại chỉ cần hiệu đính, không đọc lại hình.
+            lib.save_cues_tho(item["id"], lang, cues, by=f"ocr:{position}")
             lib.clear_checkpoint(item["id"], "ocr")                       # đã đủ: các lần hỏi lẻ hết cần (đọc thiếu thì giữ lại để lần sau chỉ hỏi lại phần hỏng)
         return {"lang": lang, "cues": cues, "by": "ocr", "frames": len(unique), "requests": -(-len(unique) // per_ask), "failed": failed}
     finally:

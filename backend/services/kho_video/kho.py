@@ -361,9 +361,10 @@ def _srt_path(item: dict) -> Path | None:
 CUES_MAX = 3000                  # số dòng lời gốc tối đa lưu cạnh một video
 
 
-def _cues_path(item: dict) -> Path | None:
-    """File lời gốc (nhận dạng giọng nói) lưu cạnh video: <tiêu đề>.cues.json."""
-    rel = item.get("cues_rel")
+def _cues_path(item: dict, khoa: str = "cues_rel") -> Path | None:
+    """File lời gốc lưu cạnh video: `<tiêu đề>.cues.json` (lời gốc DÙNG cho các bước sau: nhận dạng giọng nói, hoặc chữ trên hình đã hiệu đính) hoặc, với khoá
+    `cues_tho_rel`, `<tiêu đề>.cues-tho.json` (chữ đọc từ hình CHƯA hiệu đính, xem `save_cues_tho`)."""
+    rel = item.get(khoa)
     if not rel:
         return None
     p = LIBRARY_DIR / rel
@@ -373,8 +374,17 @@ def _cues_path(item: dict) -> Path | None:
 def get_cues(item_id: str) -> tuple | None:
     """(mã ngôn ngữ hoặc None, các dòng [bắt đầu, độ dài, chữ]) đã nhận dạng trước đó của một mục; None nếu chưa có.
     Dùng lại khi chạy lại một video lỗi hoặc dựng lại với tuỳ chọn khác, khỏi nhận dạng giọng nói lần nữa."""
+    return _doc_cues(item_id, "cues_rel")
+
+
+def get_cues_tho(item_id: str) -> tuple | None:
+    """Như `get_cues` nhưng là bản chữ đọc từ hình CHƯA hiệu đính (kết quả OCR thô), giữ riêng để hiệu đính lại hay chạy lại không phải đọc lại hình (mất cả chục phút)."""
+    return _doc_cues(item_id, "cues_tho_rel")
+
+
+def _doc_cues(item_id: str, khoa: str) -> tuple | None:
     item = get_item(item_id)
-    path = _cues_path(item) if item else None
+    path = _cues_path(item, khoa) if item else None
     if path is None:
         return None
     try:
@@ -391,8 +401,17 @@ def get_cues(item_id: str) -> tuple | None:
 def cues_by(item_id: str) -> str | None:
     """Nguồn của lời gốc đã lưu ("asr", "meta", "ocr", "ocr:<vị trí>"), None nếu chưa lưu hoặc bản cũ không ghi nguồn.
     Meta AI/OCR chỉ dùng lại bản đã lưu khi đúng nguồn của chúng (không lấy lời whisper thay cho lựa chọn của người dùng)."""
+    return _by_cues(item_id, "cues_rel")
+
+
+def cues_tho_by(item_id: str) -> str | None:
+    """Nguồn của bản chữ OCR thô đã lưu (`ocr:<vị trí>`), None nếu chưa có."""
+    return _by_cues(item_id, "cues_tho_rel")
+
+
+def _by_cues(item_id: str, khoa: str) -> str | None:
     item = get_item(item_id)
-    path = _cues_path(item) if item else None
+    path = _cues_path(item, khoa) if item else None
     if path is None:
         return None
     try:
@@ -404,6 +423,17 @@ def cues_by(item_id: str) -> str | None:
 def save_cues(item_id: str, lang: str | None, cues: list, by: str | None = None) -> bool:
     """Lưu lời gốc của một mục cạnh file video (ghi đè bản cũ). `by` là nguồn của lời (không truyền thì giữ nguồn đã ghi).
     Lỗi ghi file chỉ trả False, không làm hỏng việc đang chạy."""
+    return _luu_cues(item_id, lang, cues, by, ".cues.json", "cues_rel")
+
+
+def save_cues_tho(item_id: str, lang: str | None, cues: list, by: str | None = None) -> bool:
+    """Lưu chữ đọc từ hình CHƯA hiệu đính (kết quả OCR thô) thành một file RIÊNG (`.cues-tho.json`), không đụng `.cues.json`. Lý do: hiệu đính (sửa lỗi
+    nhận dạng) ghi đè `.cues.json`, nên nếu chỉ có một file thì bản thô mất; và hiệu đính bị cắt ngang (lỗi, huỷ, khởi động lại) sẽ để bản thô nằm ở
+    `.cues.json` như thể đã hiệu đính. Có bản thô thì chạy lại chỉ hiệu đính lại (vài phút), không đọc lại hình (cả chục phút)."""
+    return _luu_cues(item_id, lang, cues, by, ".cues-tho.json", "cues_tho_rel")
+
+
+def _luu_cues(item_id: str, lang: str | None, cues: list, by: str | None, hau_to: str, khoa: str) -> bool:
     if not LIBRARY_ENABLED or not cues:
         return False
     try:
@@ -412,7 +442,7 @@ def save_cues(item_id: str, lang: str | None, cues: list, by: str | None = None)
             item = next((i for i in items if i.get("id") == item_id), None)
             if not item or not item.get("rel"):
                 return False
-            path = _file_path(item).with_suffix(".cues.json")
+            path = _file_path(item).with_suffix(hau_to)
             if not _inside(path):
                 return False
             if by is None:
@@ -427,7 +457,7 @@ def save_cues(item_id: str, lang: str | None, cues: list, by: str | None = None)
             tmp = path.with_name(path.name + ".tmp")
             tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
             os.replace(tmp, path)
-            item["cues_rel"] = path.relative_to(LIBRARY_DIR).as_posix()
+            item[khoa] = path.relative_to(LIBRARY_DIR).as_posix()
             _save_index(items)
         return True
     except (OSError, ValueError, TypeError, IndexError):
@@ -553,24 +583,31 @@ def clear_gender(item_id: str) -> bool:
         return True
 
 
-def clear_cues(item_id: str) -> bool:
-    """Xoá lời gốc đã lưu của một mục (để lần sau nhận dạng lại từ đầu)."""
+def clear_cues(item_id: str, ca_ban_tho: bool = False) -> bool:
+    """Xoá lời gốc đang dùng của một mục (để lần sau lấy lại từ đầu). Mặc định GIỮ bản chữ OCR thô (`save_cues_tho`): lấy lại lời gốc thì chỉ hiệu đính lại,
+    không đọc lại hình; `ca_ban_tho=True` (làm lại hẳn từ bước Lời gốc) thì xoá luôn bản thô."""
     if not LIBRARY_ENABLED:
         return False
     with _index_lock:
         items = _load_index()
         item = next((i for i in items if i.get("id") == item_id), None)
-        if not item or not item.get("cues_rel"):
+        if not item:
             return False
-        path = _cues_path(item)
-        if path is not None:
-            try:
-                path.unlink()
-            except OSError:
-                pass
-        item.pop("cues_rel", None)
-        _save_index(items)
-    return True
+        da_xoa = False
+        for khoa in ("cues_rel", "cues_tho_rel") if ca_ban_tho else ("cues_rel",):
+            if not item.get(khoa):
+                continue
+            path = _cues_path(item, khoa)
+            if path is not None:
+                try:
+                    path.unlink()
+                except OSError:
+                    pass
+            item.pop(khoa, None)
+            da_xoa = True
+        if da_xoa:
+            _save_index(items)
+    return da_xoa
 
 
 def _scan_path(item: dict) -> Path | None:
@@ -1664,7 +1701,7 @@ def delete_item(item_id: str) -> bool:
         item = next((i for i in items if i.get("id") == item_id), None)
         if not item:
             return False
-        for p in (_file_path(item), _audio_path(item), _thumb_path(item), _thumb_vi_path(item), _srt_path(item), _cues_path(item), _tr_path(item), _scan_path(item)):
+        for p in (_file_path(item), _audio_path(item), _thumb_path(item), _thumb_vi_path(item), _srt_path(item), _cues_path(item), _cues_path(item, "cues_tho_rel"), _tr_path(item), _scan_path(item)):
             if p is not None:
                 try:
                     p.unlink()
@@ -1720,12 +1757,12 @@ def archive_item(item_id: str, reason: str = "") -> int | None:
 
 
 # Dữ liệu suy ra từ video gốc mà "dọn Hoàn thành" bỏ khỏi chỉ mục (file của chúng bị xoá cùng lúc)
-_DERIVED_KEYS = ("cues_rel", "tr_rel", "scan_rel", "srt_rel", "thumb_vi_rel", "voice_rel", "stages", "edit", "gender_detect", "speaker_detect")
+_DERIVED_KEYS = ("cues_rel", "cues_tho_rel", "tr_rel", "scan_rel", "srt_rel", "thumb_vi_rel", "voice_rel", "stages", "edit", "gender_detect", "speaker_detect")
 
 
 def _item_files(item: dict, keep_thumb: bool) -> tuple:
     """(các file riêng lẻ, thư mục bản tiếng/bản dựng) của một mục. `keep_thumb`: giữ ảnh bìa gốc."""
-    paths = [_file_path(item), _audio_path(item), _srt_path(item), _cues_path(item), _tr_path(item), _scan_path(item), _thumb_vi_path(item)]
+    paths = [_file_path(item), _audio_path(item), _srt_path(item), _cues_path(item), _cues_path(item, "cues_tho_rel"), _tr_path(item), _scan_path(item), _thumb_vi_path(item)]
     if not keep_thumb:
         paths.append(_thumb_path(item))
     return paths, _voice_dir(item)

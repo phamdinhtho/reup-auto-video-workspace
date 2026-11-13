@@ -38,12 +38,16 @@ def _job_file(item: dict, key: str) -> str | None:
 
 def _transcript(item: dict) -> dict:
     saved = lib.get_cues(item["id"])
+    tho = False
+    if not saved:
+        saved = lib.get_cues_tho(item["id"])          # chưa có bản dùng được (hiệu đính chưa xong hoặc đã bị xoá) nhưng đã có chữ đọc thô từ hình: cho xem
+        tho = bool(saved)
     if not saved:
         return _empty("Chưa có lời gốc được lưu cho video này.")
     lang, cues = saved
-    by = lib.cues_by(item["id"]) or ""
-    return {"kind": "cues", "lang": lang, "lang_name": _lang_name(lang) if lang else "", "by": BY_SOURCE.get(by.split(":")[0], "chữ in trên hình" if by.startswith("ocr") else by),
-            "cues": cues}
+    by = (lib.cues_tho_by(item["id"]) if tho else lib.cues_by(item["id"])) or ""
+    nguon = BY_SOURCE.get(by.split(":")[0], "chữ in trên hình" if by.startswith("ocr") else by)
+    return {"kind": "cues", "lang": lang, "lang_name": _lang_name(lang) if lang else "", "by": nguon + (" (chưa hiệu đính)" if tho else ""), "cues": cues}
 
 
 def _gender(item: dict) -> dict:
