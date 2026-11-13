@@ -24,7 +24,7 @@ function voiceName(v) {
   return v.label || v.name.split("-").slice(2).join("-").replace(/Neural$/, "");
 }
 function voiceLabel(v) {
-  return `${voiceName(v)} · ${v.locale}`;
+  return `${voiceName(v)} · ${v.region ? `miền ${v.region}` : v.locale}`;
 }
 // Giọng của một ngôn ngữ theo giới tính; giọng `default` là giọng server sẽ dùng khi không chọn riêng
 function voiceList(lang, gender) {
@@ -33,6 +33,35 @@ function voiceList(lang, gender) {
 function voiceDefault(lang, gender) {
   const list = voiceList(lang, gender);
   return list.find((v) => v.default) || list[0] || null;
+}
+
+// Thêm các giọng vào ô chọn, GOM THEO THỂ LOẠI (phong cách: Kể chuyện, Đọc truyện, Tự nhiên, Tin tức, do server gửi ở `style`) để dễ chọn khi có nhiều giọng. Giọng không có
+// phong cách (edge-tts) vào nhóm cuối. Chỉ có một nhóm (ngôn ngữ chỉ có giọng edge-tts) thì liệt kê phẳng, không bọc nhóm. `textOf(v)` = chữ hiện của từng giọng.
+// Dùng chung cho Cài đặt, form Quy trình 1 và khung Sửa quy trình theo lịch.
+const VOICE_STYLES = ["Kể chuyện", "Đọc truyện", "Tự nhiên", "Tin tức"];
+const VOICE_GROUP_EDGE = "Microsoft (edge-tts, cần mạng)";
+function appendVoiceOptions(sel, voices, textOf) {
+  const groups = new Map();
+  for (const v of voices) {
+    const g = v.style || (String(v.name).startsWith("vieneu:") ? "Khác" : VOICE_GROUP_EDGE);
+    if (!groups.has(g)) groups.set(g, []);
+    groups.get(g).push(v);
+  }
+  const order = [...VOICE_STYLES.filter((g) => groups.has(g)), ...[...groups.keys()].filter((g) => !VOICE_STYLES.includes(g))];
+  for (const g of order) {
+    let parent = sel;
+    if (groups.size > 1) {
+      parent = document.createElement("optgroup");
+      parent.label = `${g} (${groups.get(g).length})`;
+    }
+    for (const v of groups.get(g)) {
+      const o = document.createElement("option");
+      o.value = v.name;
+      o.textContent = textOf(v);
+      parent.appendChild(o);
+    }
+    if (parent !== sel) sel.appendChild(parent);
+  }
 }
 
 // Giọng lưu kiểu cũ (một giọng cho cả nữ lẫn nam) chuyển sang đúng giới tính của giọng đó; giọng không còn trong danh sách thì bỏ
@@ -137,12 +166,7 @@ function buildVoicePicker(lang, langName, gender, origin) {
   auto.value = "";
   auto.textContent = def ? `Mặc định · ${voiceName(def)}` : "Tự chọn";
   sel.appendChild(auto);
-  for (const v of voiceList(lang, gender)) {
-    const o = document.createElement("option");
-    o.value = v.name;
-    o.textContent = voiceLabel(v);
-    sel.appendChild(o);
-  }
+  appendVoiceOptions(sel, voiceList(lang, gender), voiceLabel);
   const cur = (settings.voiceBy[gender] || {})[lang] || "";
   sel.value = cur;
   if (sel.value !== cur) sel.value = "";                         // giọng đã lưu không còn trong danh sách

@@ -70,12 +70,23 @@ class VieneuEnv(unittest.TestCase):
 
 
 class CatalogTest(VieneuEnv):
-    def test_chi_mo_ba_giong_va_mac_dinh_theo_gioi_tinh(self):
+    def test_mo_du_25_giong_ba_giong_dau_la_giong_da_chon_va_mac_dinh_theo_gioi_tinh(self):
         names = [v["name"] for v in giong_vieneu.danh_sach_catalog()]
-        self.assertEqual(names, ["vieneu:Trúc Ly", "vieneu:Adam bựa", "vieneu:Thiện Minh"])
+        self.assertEqual(names[:3], ["vieneu:Trúc Ly", "vieneu:Adam bựa", "vieneu:Thiện Minh"])
+        self.assertEqual((len(names), len(set(names))), (25, 25))
         self.assertEqual(giong_vieneu.giong_mac_dinh("Female"), "vieneu:Trúc Ly")
         self.assertEqual(giong_vieneu.giong_mac_dinh("Male"), "vieneu:Adam bựa")
         self.assertEqual(giong_vieneu.nhan_giong("vieneu:Trúc Ly"), "Trúc Ly")
+
+    def test_moi_giong_co_vung_va_phong_cach_de_giao_dien_chia_nhom(self):
+        cat = giong_vieneu.danh_sach_catalog()
+        for v in cat:
+            self.assertIn(v["style"], giong_vieneu.PHONG_CACH, v["name"])
+            self.assertIn(v["region"], ("Bắc", "Trung", "Nam"), v["name"])
+        self.assertEqual({g: sum(1 for v in cat if v["gender"] == g) for g in ("Female", "Male")}, {"Female": 11, "Male": 14})
+        self.assertEqual({v["style"] for v in cat}, set(giong_vieneu.PHONG_CACH), "nhóm nào cũng có giọng")
+        thien_minh = next(v for v in cat if v["name"] == "vieneu:Thiện Minh")
+        self.assertEqual((thien_minh["region"], thien_minh["style"]), ("Bắc", "Kể chuyện"))
 
     def test_chua_cau_hinh_hoac_tat_thi_khong_dung(self):
         with mock.patch.dict(os.environ, {"VIENEU": "0"}):
@@ -88,7 +99,8 @@ class CatalogTest(VieneuEnv):
 
     def test_chi_nhan_giong_trong_danh_sach(self):
         self.assertTrue(giong_vieneu.giong_hop_le("vieneu:Adam bựa"))
-        self.assertFalse(giong_vieneu.giong_hop_le("vieneu:Quang Sơn"))       # có trong mô hình nhưng không mở
+        self.assertTrue(giong_vieneu.giong_hop_le("vieneu:Quang Sơn"))        # đã mở đủ 25 giọng của mô hình (13/11/2026)
+        self.assertFalse(giong_vieneu.giong_hop_le("vieneu:Giọng Không Có"))   # tên tuỳ ý không có trong danh sách thì bị từ chối
         self.assertFalse(giong_vieneu.giong_hop_le("vi-VN-HoaiMyNeural"))
 
     def test_chon_giong_trong_dub(self):

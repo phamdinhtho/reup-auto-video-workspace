@@ -22,12 +22,39 @@ import time
 
 TIEN_TO = "vieneu:"
 
-# Chỉ mở ba giọng người dùng đã chọn sau khi nghe thử (VieNeu có 25 giọng). Thứ tự = thứ tự hiện trong danh sách.
-DANH_SACH_GIONG = [
-    ("Trúc Ly", "Female"),
-    ("Adam bựa", "Male"),
-    ("Thiện Minh", "Male"),
+# Cả 25 giọng của mô hình (13/11/2026: người dùng muốn thêm giọng lồng tiếng hay dùng và chia chúng theo thể loại ở ô chọn giọng; trước đó chỉ mở ba giọng đầu, là
+# giọng người dùng đã chọn sau khi nghe thử). (tên, giới tính, vùng, phong cách): vùng và phong cách lấy từ mô tả của chính mô hình (`list_preset_voices()`), giao diện gom
+# ô chọn giọng theo phong cách. Tên PHẢI đúng từng chữ với mô hình (worker gọi `infer(voice=tên)`). Thứ tự = thứ tự hiện trong danh sách; ba giọng đầu giữ nguyên chỗ.
+_BANG_GIONG = [
+    ("Trúc Ly", "Female", "Bắc", "Tự nhiên"),
+    ("Adam bựa", "Male", "Bắc", "Tự nhiên"),
+    ("Thiện Minh", "Male", "Bắc", "Kể chuyện"),
+    ("Thiền Tâm Đức", "Male", "Bắc", "Kể chuyện"),
+    ("Thanh Bình", "Male", "Bắc", "Kể chuyện"),
+    ("Thái Sơn", "Male", "Nam", "Kể chuyện"),
+    ("Ngọc Linh", "Female", "Bắc", "Kể chuyện"),
+    ("Thục Đoan", "Female", "Nam", "Kể chuyện"),
+    ("Đức Trí", "Male", "Nam", "Đọc truyện"),
+    ("Mỹ Duyên", "Female", "Nam", "Đọc truyện"),
+    ("Quỳnh Anh", "Female", "Bắc", "Đọc truyện"),
+    ("Kim Thanh", "Female", "Nam", "Đọc truyện"),
+    ("Hải Đăng", "Male", "Bắc", "Tự nhiên"),
+    ("Phạm Tuyên", "Male", "Bắc", "Tự nhiên"),
+    ("Xuân Vĩnh", "Male", "Bắc", "Tự nhiên"),
+    ("Quốc Tuấn", "Male", "Bắc", "Tự nhiên"),
+    ("Adam", "Male", "Nam", "Tự nhiên"),
+    ("Quang Sơn", "Male", "Trung", "Tự nhiên"),
+    ("Ngọc Huyền", "Female", "Bắc", "Tự nhiên"),
+    ("Đoan Trang", "Female", "Bắc", "Tự nhiên"),
+    ("Ngọc Trân", "Female", "Trung", "Tự nhiên"),
+    ("Mai Anh", "Female", "Bắc", "Tin tức"),
+    ("Thùy Dung", "Female", "Nam", "Tin tức"),
+    ("Minh Đức", "Male", "Bắc", "Tin tức"),
+    ("Minh Triết", "Male", "Nam", "Tin tức"),
 ]
+DANH_SACH_GIONG = [(ten, gioi) for ten, gioi, _, _ in _BANG_GIONG]
+THONG_TIN_GIONG = {ten: (vung, phong_cach) for ten, _, vung, phong_cach in _BANG_GIONG}
+PHONG_CACH = ("Kể chuyện", "Đọc truyện", "Tự nhiên", "Tin tức")      # thứ tự các nhóm ở ô chọn giọng
 GIONG_MAC_DINH_THEO_GIOI_TINH = {"Female": "Trúc Ly", "Male": "Adam bựa"}
 
 THOI_GIAN_CHO_KHOI_DONG = 180   # giây: nạp mô hình lần đầu (đo trên i3-10100: ~5 giây khi đã có cache hệ điều hành)
@@ -83,7 +110,8 @@ def danh_sach_catalog() -> list:
     """Danh sách giọng cho `/api/dub/voices` (rỗng khi VieNeu chưa dùng được)."""
     if not san_sang():
         return []
-    return [{"name": ma_giong(n), "label": f"{n} (VieNeu)", "locale": "vi-VN", "gender": g} for n, g in DANH_SACH_GIONG]
+    return [{"name": ma_giong(n), "label": f"{n} (VieNeu)", "locale": "vi-VN", "gender": g, "region": THONG_TIN_GIONG[n][0], "style": THONG_TIN_GIONG[n][1]}
+            for n, g in DANH_SACH_GIONG]
 
 
 # ----- Nhóm tiến trình con -----

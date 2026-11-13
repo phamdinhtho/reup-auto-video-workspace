@@ -4,7 +4,7 @@
 // (vi-VN-NamMinhNeural) nên lấy phần tên và ghi nguồn. `v` có thể chỉ là {name} khi giọng đã lưu không còn trong danh sách.
 function waVoiceText(v) {
   if (!v || !v.name) return "";
-  if (v.label) return v.label;
+  if (v.label) return v.region ? `${v.label} · miền ${v.region}` : v.label;
   if (v.name.startsWith("vieneu:")) return `${v.name.slice(7)} (VieNeu)`;
   return `${v.name.split("-").pop().replace(/Neural$/, "")} (Edge)`;
 }
@@ -70,12 +70,7 @@ function waEditVoice(ctx) {
         op.textContent = cur;
         sel.appendChild(op);
       }
-      for (const v of list) {
-        const op = document.createElement("option");
-        op.value = v.name;
-        op.textContent = `${v.label || v.name} (${v.gender === "Female" ? "nữ" : "nam"})`;
-        sel.appendChild(op);
-      }
+      appendVoiceOptions(sel, list, (v) => `${waVoiceText(v)} (${v.gender === "Female" ? "nữ" : "nam"})`);
       sel.value = cur || "";
       sel.addEventListener("change", () => { if (sel.value) voices[code] = sel.value; else delete voices[code]; });
       row.append(lab, sel);
@@ -144,12 +139,7 @@ function waEditVoice(ctx) {
       const cur = useVoices.input.checked ? voices[code] : "";
       const cac = list.filter((x) => x.gender === gender);
       if (cur && !cac.some((x) => x.name === cur)) cac.push(list.find((x) => x.name === cur) || { name: cur });   // giọng đã lưu không thuộc giới này hoặc chưa có trong danh sách: vẫn hiện để không mất
-      for (const v of cac) {
-        const op = document.createElement("option");
-        op.value = v.name;
-        op.textContent = waVoiceText(v);
-        sel.appendChild(op);
-      }
+      appendVoiceOptions(sel, cac, waVoiceText);
       sel.value = cur || "";
       sel.addEventListener("change", () => {
         if (sel.value) voices[code] = sel.value; else delete voices[code];
