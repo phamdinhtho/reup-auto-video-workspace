@@ -27,9 +27,14 @@ def _so_nguyen_env(ten: str, mac_dinh: int, lo: int, hi: int) -> int:
         return mac_dinh
 
 
-DOAN_GIAY = _so_nguyen_env("GROK_NGHE_DOAN", 600, 60, 3600)   # độ dài mỗi đoạn gửi một lần (giây); chia đều nên đoạn cuối không bị ngắn cụt
+DUNG_LUONG_TOI_DA_MB = 150                                   # grok.com cho đính tối đa chừng này MB mỗi lần (người dùng 13/11/2026: "chỉ cần cắt khi file nặng hơn 150 MB")
+BYTE_MOI_GIAY = 4000                                         # mp3 mono 16 kHz 32 kbps (`_tach_am_thanh`) = 4000 byte mỗi giây
+HE_SO_AN_TOAN = 0.9                                          # chừa 10% dưới giới hạn dung lượng (đầu mp3, sai số bitrate)
+DOAN_GIAY = _so_nguyen_env("GROK_NGHE_DOAN", int(DUNG_LUONG_TOI_DA_MB * 1_000_000 * HE_SO_AN_TOAN / BYTE_MOI_GIAY), 60, 86400)   # độ dài tối đa mỗi đoạn gửi một lần (giây); mặc định 33750 giây (~9 giờ 22), tức mọi video <= TOI_DA_GIAY gửi TRỌN MỘT LẦN, chỉ cắt khi file vượt dung lượng; chia đều nên đoạn cuối không bị ngắn cụt
 TOI_DA_GIAY = 3 * 3600                                       # cùng mức với DUB_MAX_CUES (≈ 3 giờ): dài hơn thì khuyên chia video
-PHIEN_BAN_LOI_NHAC = "2"                                    # đổi lời nhờ thì tăng số này để đoạn đã nghe theo lời nhờ cũ không bị dùng lại
+TACH_DOI_TOI_THIEU = 180.0                                   # câu trả lời bị cụt (thiếu dòng DONE) thì chia đôi đoạn nghe lại, nhưng chỉ khi đoạn dài hơn chừng này giây
+TACH_DOI_TOI_DA = 4                                          # chia đôi tối đa chừng này lần liên tiếp (đoạn 3 giờ chia xuống còn ~11 phút)
+PHIEN_BAN_LOI_NHAC = "4"                                   # đổi lời nhờ thì tăng số này để đoạn đã nghe theo lời nhờ cũ không bị dùng lại
 TEN_DIEM_DUNG = "grok_nghe"                                  # tên điểm dừng ở Kho (`kho.get/save_checkpoint`)
 LE_MOC_GIO = 5.0                                             # mốc giờ Grok báo vượt quá độ dài đoạn chừng này giây thì bỏ dòng đó (nhầm đơn vị)
 TRUNG_GIAY = 3.0                                             # hai dòng cùng chữ cách nhau dưới chừng này giây (chỗ nối hai đoạn) thì chỉ giữ một
@@ -46,13 +51,15 @@ def prompt_for(lang: str | None) -> str:
             "SSS.mmm | emotion | original sentence\n"
             "TIMESTAMP RULES (the timing must be accurate to the millisecond):\n"
             "- SSS.mmm is the number of seconds since the very first sample of the audio file (0.000 = the start of the file, NOT the first word), written with EXACTLY 3 digits after the "
-            "dot, e.g. 0.000, 4.380, 12.057, 75.920. Never use minutes (write 75.920, not 1:15.9). Never use a comma.\n"
+            "dot, e.g. 0.000, 4.380, 12.057, 75.920, 104.500. Never use minutes (write 75.920, not 1:15.9). Never use a comma.\n"
+            "- The integer part before the dot MUST be the full count of elapsed seconds (e.g. at 4 seconds write 4.000, NEVER 0.04 or 0.040; at 104 seconds write 104.000, NEVER 1.04; at 240 seconds write 240.000, NEVER 2.40). NEVER divide seconds by 100.\n"
             "- NEVER round to a whole or half second. 7, 7.0, 7.5 and 13.000 are WRONG unless the sentence really starts on that exact millisecond. Real speech almost never starts on a "
             "round second, so most of your timestamps must have non-zero millisecond digits.\n"
             "- The time is the instant the first sound of the sentence's first word begins (the onset of the voice), NOT the end of the previous sentence and NOT the middle of the "
             "pause before it. If there is a silence between two sentences, the later timestamp must be after that whole silence.\n"
             "- Start a new line at every pause, change of speaker or change of sentence; do not merge several sentences into one line, and timestamps must strictly increase.\n"
             "- Estimate each time as precisely as you can (to about 10 ms) by listening closely to where the sound begins; do not copy the same rounded pattern for every line.\n"
+            "This conversation may contain earlier audio files and earlier answers: ignore them completely, only the audio file attached to THIS message counts.\n"
             "emotion is exactly one of the codes below, chosen by how the speaker SOUNDS (tone, pitch, pace, volume) as well as by the words:\n"
             f"{ma}\n"
             "Ignore music and sound effects. After the last line, output a line containing only DONE.")
@@ -88,6 +95,21 @@ def parse(text: str) -> list:
         except ValueError:
             continue
     return sorted(out, key=lambda x: x[0])
+
+
+def _chuan_hoa_thang_do_giay(dong: list, dai: float) -> list:
+    """Nhận diện và sửa lỗi Grok chia số giây cho 100 (ví dụ 4s -> 0.04, 104s -> 1.04, 240s -> 2.40).
+    Nếu danh sách có từ 3 câu trở lên, khoảng thời gian trải dài giữa câu đầu và câu cuối quá ngắn
+    (< len(dong) * 0.25 giây, tốc độ nói không tưởng đối với người thật), nhưng nếu nhân 100 thì mốc cuối
+    vẫn vừa vặn trong đoạn âm thanh (<= dai + LE_MOC_GIO) thì tự động nhân 100 để sửa lại thang đo đúng."""
+    if len(dong) < 3 or dai < 10.0:
+        return dong
+    min_g = dong[0][0]
+    max_g = dong[-1][0]
+    khoang = max_g - min_g
+    if khoang < len(dong) * 0.25 and (max_g * 100.0) <= dai + LE_MOC_GIO:
+        return [(round(g * 100.0, 3), n, c) for g, n, c in dong]
+    return dong
 
 
 def ke_hoach(tong: float) -> list:
@@ -143,8 +165,13 @@ CAU_THU = (
 )
 
 
-def _tao_doan_thu(thu_muc) -> tuple:
-    """(đường dẫn mp3, [(giây bắt đầu thật, câu, cảm xúc mong đợi)]) của đoạn tiếng nói thử. Cần edge-tts (internet) và ffmpeg."""
+KHOANG_LANG_DAI = 20.0       # khoảng lặng giữa các câu khi thử file DÀI (`phut`): thưa ra để lấp đủ thời lượng bằng ít câu
+PHUT_THU_TOI_DA = 180
+
+
+def _tao_doan_thu(thu_muc, phut: int | None = None) -> tuple:
+    """(đường dẫn mp3, [(giây bắt đầu thật, câu, cảm xúc mong đợi)]) của đoạn tiếng nói thử. Cần edge-tts (internet) và ffmpeg. `phut` (tuỳ chọn): lặp ba câu mẫu cho tới khi đủ chừng đó phút
+    (file DÀI để thử giả định "gửi trọn một file"); các đoạn ghép bằng wav (độ dài chính xác từng mẫu) nên mốc thật không trôi dù ghép hàng trăm đoạn."""
     import asyncio
     try:
         import edge_tts
@@ -152,19 +179,27 @@ def _tao_doan_thu(thu_muc) -> tuple:
         raise RuntimeError("Chưa cài edge-tts nên không tạo được đoạn tiếng nói thử (pip install -r requirements-local.txt).") from None
     from pathlib import Path
     thu_muc = Path(thu_muc)
+    khoang = KHOANG_LANG_DAI if phut else KHOANG_LANG_THU
 
     async def doc_het():
         for k, (chu, tham_so, _n) in enumerate(CAU_THU):
             await edge_tts.Communicate(chu, GIONG_THU, **tham_so).save(str(thu_muc / f"cau-{k}.mp3"))
     asyncio.run(doc_het())
-    lang = thu_muc / "lang.mp3"
-    _chay_ffmpeg([FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-f", "lavfi", "-i", "anullsrc=r=24000:cl=mono", "-t", f"{KHOANG_LANG_THU}", "-c:a", "libmp3lame", str(lang)], lang)
-    danh_sach, moc, ds = [], 0.0, []
+    lang = thu_muc / "lang.wav"
+    _chay_ffmpeg([FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-f", "lavfi", "-i", "anullsrc=r=16000:cl=mono", "-t", f"{khoang}", "-c:a", "pcm_s16le", str(lang)], lang)
+    cac_cau = []                                                      # (wav, độ dài, khoảng lặng đầu, chữ, nhãn)
     for k, (chu, _tham_so, nhan) in enumerate(CAU_THU):
-        tep = thu_muc / f"cau-{k}.mp3"
-        ds.append((round(moc + _lang_dau(tep), 3), chu, nhan))        # mốc thật = đầu câu + khoảng lặng đầu của chính câu (edge-tts chừa ~0,08 giây trước tiếng đầu tiên)
-        moc += float(_do_file(str(tep)).get("duration") or 0) + KHOANG_LANG_THU
-        danh_sach += [tep, lang]
+        wav = thu_muc / f"cau-{k}.wav"
+        _chay_ffmpeg([FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", str(thu_muc / f"cau-{k}.mp3"), "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(wav)], wav)
+        cac_cau.append((wav, float(_do_file(str(wav)).get("duration") or 0), _lang_dau(wav), chu, nhan))
+    chu_ky = sum(d for _w, d, _l, _c, _n in cac_cau) + khoang * len(cac_cau)
+    lap = max(1, round(min(max(1, phut), PHUT_THU_TOI_DA) * 60 / chu_ky)) if phut else 1
+    danh_sach, moc, ds = [], 0.0, []
+    for _ in range(lap):
+        for wav, dai, dau, chu, nhan in cac_cau:
+            ds.append((round(moc + dau, 3), chu, nhan))               # mốc thật = đầu câu + khoảng lặng đầu của chính câu (edge-tts chừa ~0,18 giây trước tiếng đầu tiên)
+            moc += dai + khoang
+            danh_sach += [wav, lang]
     (thu_muc / "ds.txt").write_text("".join(f"file '{p.as_posix()}'\n" for p in danh_sach), encoding="utf-8")
     out = thu_muc / "thu.mp3"
     _chay_ffmpeg([FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-f", "concat", "-safe", "0", "-i", str(thu_muc / "ds.txt"),
@@ -189,33 +224,53 @@ def _chay_ffmpeg(lenh: list, out) -> None:
         raise RuntimeError("ffmpeg không tạo được đoạn tiếng nói thử: " + (r.stderr or "")[-150:])
 
 
-def kiem_tra() -> dict:
-    """Nút "Thử nghe": gửi cho Grok một đoạn tiếng nói TỰ TẠO (xem `CAU_THU`) và so lời Grok nghe được với lời thật. Trả {ok, giay, cau: [{that, chu_that, nhan_mong_doi, grok_giay, grok_nhan,
-    grok_chu, lech}], so_dong, lech_trung_binh, tra_loi_tho}. `ok` = Grok trả đúng số câu. Lỗi là GrokWebError / RuntimeError (cùng loại lỗi của `run`)."""
+KHOP_TOI_DA_GIAY = 1.5       # một dòng Grok trả được coi là của câu thật nào đó khi cách mốc thật không quá chừng này giây
+
+
+def _khop_cau(that: list, nghe: list) -> list:
+    """Với mỗi câu thật, chỉ số dòng Grok trả gần nhất (trong `KHOP_TOI_DA_GIAY`, mỗi dòng dùng một lần), hoặc None. Khớp theo giờ chứ không theo số thứ tự để một câu sót không làm lệch cả danh sách."""
+    dung, ra = set(), []
+    for moc, _c, _n in that:
+        tot = None
+        for j, g in enumerate(nghe):
+            if j not in dung and abs(g[0] - moc) <= KHOP_TOI_DA_GIAY and (tot is None or abs(g[0] - moc) < abs(nghe[tot][0] - moc)):
+                tot = j
+        if tot is not None:
+            dung.add(tot)
+        ra.append(tot)
+    return ra
+
+
+def kiem_tra(phut: int | None = None) -> dict:
+    """Nút "Thử nghe": gửi cho Grok một đoạn tiếng nói TỰ TẠO (xem `CAU_THU`) và so lời Grok nghe được với lời thật. `phut` (tuỳ chọn): thử file DÀI chừng đó phút (lặp ba câu mẫu, cách nhau
+    `KHOANG_LANG_DAI` giây) để biết Grok có nghe HẾT cả file gửi trọn một lần không. Trả {ok, giay, cau: [{that, chu_that, nhan_mong_doi, grok_giay, grok_nhan, grok_chu, lech_tho, giay_cuoi,
+    lech}], so_dong, so_ghim, so_mong_doi, lech_trung_binh, lech_tho_trung_binh, lech_toi_da, dong_cuoi, tra_loi_tho}. `ok` = Grok trả đúng số câu. Lỗi là GrokWebError / RuntimeError."""
     import time
     work = THU_MUC_BIEN_TAP / "tmp" / tao_ma_moi()
     work.mkdir(parents=True, exist_ok=True)
     try:
-        tep, that = _tao_doan_thu(work)
+        tep, that = _tao_doan_thu(work, phut)
         t0 = time.time()
-        text = grok_web.nghe_am_thanh(tep, prompt_for("vi"))
+        text = grok_web.nghe_am_thanh(tep, prompt_for("vi"), do_dai=(that[-1][0] + 10.0) if that else None)
         giay = round(time.time() - t0, 1)
-        pcm = moc_giong_noi.doc_pcm(tep)
+        db = moc_giong_noi.doc_muc_db(tep)
     finally:
         shutil.rmtree(work, ignore_errors=True)
-    nghe = parse(text)
-    ghim, so_ghim = moc_giong_noi.ghim_dong(nghe, pcm)                 # cùng bước chỉnh mốc theo sóng âm với `run`
+    nghe = _chuan_hoa_thang_do_giay(parse(text), (that[-1][0] + 10.0) if that else 0.0)
+    ghim, so_ghim = moc_giong_noi.ghim_dong(nghe, db=db)               # cùng bước chỉnh mốc theo sóng âm với `run`
+    khop = _khop_cau(that, nghe)
     cau = []
-    for k, (moc, chu, nhan) in enumerate(that):
-        g = nghe[k] if k < len(nghe) else None
-        gh = ghim[k] if k < len(ghim) else None
+    for (moc, chu, nhan), j in zip(that, khop):
+        g = nghe[j] if j is not None else None
+        gh = ghim[j] if j is not None else None
         cau.append({"that": moc, "chu_that": chu, "nhan_mong_doi": nhan, "grok_giay": g[0] if g else None, "grok_nhan": g[1] if g else None, "grok_chu": g[2] if g else None,
                     "lech_tho": round(abs(g[0] - moc), 3) if g else None, "giay_cuoi": gh[0] if gh else None,
                     "lech": round(abs(gh[0] - moc), 3) if gh else None})
     lech = [c["lech"] for c in cau if c["lech"] is not None]
     lech_tho = [c["lech_tho"] for c in cau if c["lech_tho"] is not None]
-    return {"ok": len(nghe) == len(that), "giay": giay, "cau": cau, "so_dong": len(nghe), "so_ghim": so_ghim,
+    return {"ok": len(nghe) == len(that), "giay": giay, "cau": cau, "so_dong": len(nghe), "so_mong_doi": len(that), "so_ghim": so_ghim,
             "lech_trung_binh": round(sum(lech) / len(lech), 3) if lech else None, "lech_tho_trung_binh": round(sum(lech_tho) / len(lech_tho), 3) if lech_tho else None,
+            "lech_toi_da": round(max(lech), 3) if lech else None, "dong_cuoi": nghe[-1][0] if nghe else None, "cuoi_that": that[-1][0] if that else None,
             "tra_loi_tho": text[-1500:]}
 
 
@@ -239,6 +294,27 @@ def run(job: dict, item: dict, lang: str | None) -> dict:
     work = THU_MUC_BIEN_TAP / "tmp" / tao_ma_moi()
     work.mkdir(parents=True, exist_ok=True)
     lenh = prompt_for(lang)
+
+    def nghe_doan(bd: float, dai: float, goc: str, tach: int = 0) -> list:
+        """Nghe đoạn [bd, bd + dai) của nguồn; trả [[giây TUYỆT ĐỐI, nhãn, chữ], ...] đã ghim theo sóng âm. Grok trả lời bị cụt (có dòng nhưng thiếu `DONE`, tức nhiều khả năng hết độ dài
+        câu trả lời giữa chừng) thì KHÔNG nhận phần thiếu: chia đôi đoạn rồi nghe lại từng nửa (tối đa `TACH_DOI_TOI_DA` lần liên tiếp, đoạn phải dài hơn `TACH_DOI_TOI_THIEU`)."""
+        _kiem_tra_huy(job)
+        job["stage"] = f"{goc}: đang tách âm thanh..."
+        tep = _tach_am_thanh(nguon, bd, dai, work / f"nghe-{int(bd)}-{tach}.mp3")
+        text = grok_web.nghe_am_thanh(tep, lenh, kiem_tra_huy=lambda: _kiem_tra_huy(job),
+                                      theo_doi=lambda t, _g=goc: job.__setitem__("stage", f"{_g}: {t}"), do_dai=dai)
+        if not grok_web.NGHE_DONE_RE.search(text) and parse(text) and dai > TACH_DOI_TOI_THIEU and tach < TACH_DOI_TOI_DA:
+            nua = round(dai / 2, 3)
+            job["stage"] = f"{goc}: Grok trả lời bị cụt giữa chừng, chia đôi đoạn rồi nghe lại..."
+            return nghe_doan(bd, nua, goc, tach + 1) + nghe_doan(round(bd + nua, 3), round(dai - nua, 3), goc, tach + 1)
+        dong = [(g, n, c) for g, n, c in parse(text) if 0 <= g <= dai + LE_MOC_GIO]
+        dong = _chuan_hoa_thang_do_giay(dong, dai)
+        if not dong and parse(text):
+            raise RuntimeError("Grok báo mốc giờ vượt quá độ dài đoạn âm thanh (có thể nhầm đơn vị), thử lại hoặc dùng nguồn khác.")
+        job["stage"] = f"{goc}: đang chỉnh mốc giờ theo sóng âm..."
+        dong, _so_ghim = moc_giong_noi.ghim_dong(dong, db=moc_giong_noi.doc_muc_db(nguon, bd, dai))   # mốc Grok chỉ là ước lượng thô: kéo về điểm tiếng nói bắt đầu thật (chính xác tới ~10 ms)
+        return [[round(bd + g, 3), n, c] for g, n, c in dong]       # đoạn im lặng (có DONE, không dòng nào) cũng là kết quả hợp lệ: rỗng
+
     try:
         for k, (bd, dai) in enumerate(doan):
             _kiem_tra_huy(job)
@@ -247,16 +323,7 @@ def run(job: dict, item: dict, lang: str | None) -> dict:
             if str(k) in xong:
                 job["stage"] = f"{goc}: dùng bản đã nghe trước đó"
                 continue
-            job["stage"] = f"{goc}: đang tách âm thanh..."
-            tep = _tach_am_thanh(nguon, bd, dai, work / f"nghe-{k}.mp3")
-            text = grok_web.nghe_am_thanh(tep, lenh, kiem_tra_huy=lambda: _kiem_tra_huy(job),
-                                          theo_doi=lambda t, _g=goc: job.__setitem__("stage", f"{_g}: {t}"))
-            dong = [(g, n, c) for g, n, c in parse(text) if 0 <= g <= dai + LE_MOC_GIO]
-            if not dong and parse(text):
-                raise RuntimeError("Grok báo mốc giờ vượt quá độ dài đoạn âm thanh (có thể nhầm đơn vị), thử lại hoặc dùng nguồn khác.")
-            job["stage"] = f"{goc}: đang chỉnh mốc giờ theo sóng âm..."
-            dong, _so_ghim = moc_giong_noi.ghim_dong(dong, moc_giong_noi.doc_pcm(nguon, bd, dai))   # mốc Grok chỉ là ước lượng thô: kéo về điểm tiếng nói bắt đầu thật (chính xác tới ~10 ms)
-            xong[str(k)] = [[round(bd + g, 3), n, c] for g, n, c in dong]   # đoạn im lặng (có DONE, không dòng nào) cũng là kết quả hợp lệ: lưu rỗng
+            xong[str(k)] = nghe_doan(bd, dai, goc)
             lib.save_checkpoint(ma, TEN_DIEM_DUNG, khoa, xong)
         dong = _gop([xong[str(k)] for k in range(len(doan))])
     finally:

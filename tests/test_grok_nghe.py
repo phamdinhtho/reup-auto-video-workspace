@@ -10,7 +10,7 @@ from backend.mo_hinh import DubJob, EditSource
 from backend.services.ai import chat_web, grok_web
 from backend.services.giong_noi import cam_xuc, long_tieng
 from backend.services.kho_video import kho as lib
-from backend.services.phu_de import doc_chu, nguon_loi_goc, phu_de_grok
+from backend.services.phu_de import doc_chu, moc_giong_noi, nguon_loi_goc, phu_de_grok
 from backend.services.tu_dong_hoa import quy_trinh
 
 CUES = [[0.0, 2.5, "你好"], [3.0, 1.5, "你敢骗我？！"], [5.0, 2.0, "再见……"]]
@@ -64,6 +64,18 @@ class ParseTest(unittest.TestCase):
         out = phu_de_grok.parse("9 | vui | B\n2 | vui | A")
         self.assertEqual([c for _, _, c in out], ["A", "B"])
 
+    def test_chuan_hoa_thang_do_giay_khi_grok_chia_100(self):
+        # 55 câu bị chia cho 100 từ 0.04s đến 2.40s trong đoạn 260s
+        dong = [(round(i * 0.04 + 0.04, 3), "vui", f"câu {i}") for i in range(55)]
+        out = phu_de_grok._chuan_hoa_thang_do_giay(dong, 260.0)
+        self.assertEqual(out[0][0], 4.0)
+        self.assertEqual(out[-1][0], round(54 * 0.04 * 100 + 4.0, 3))
+
+    def test_khong_nhan_100_khi_moc_da_dung_thang_do(self):
+        dong = [(4.0, "vui", "A"), (20.0, "binh_thuong", "B"), (50.0, "gian", "C")]
+        out = phu_de_grok._chuan_hoa_thang_do_giay(dong, 60.0)
+        self.assertEqual(out, dong, "mốc bình thường không bị nhân 100")
+
     def test_loi_nhac_neu_du_tam_ma_cam_xuc_va_dong_done(self):
         p = phu_de_grok.prompt_for("zh")
         for ma in cam_xuc.NHAN:
@@ -84,6 +96,14 @@ class KeHoachTest(unittest.TestCase):
 
     def test_video_ngan_chi_mot_doan(self):
         self.assertEqual(phu_de_grok.ke_hoach(90), [(0.0, 90.0)])
+
+    def test_mac_dinh_chi_cat_khi_file_vuot_150_mb(self):
+        """Người dùng 13/11/2026: grok.com cho đính tối đa 150 MB, nên không cần cắt 10 phút; mp3 32 kbps = 4000 byte/giây."""
+        self.assertEqual(phu_de_grok.ke_hoach(3 * 3600), [(0.0, 10800.0)], "video dài nhất cho phép (3 giờ) gửi trọn một lần")
+        self.assertLess(3 * 3600 * phu_de_grok.BYTE_MOI_GIAY, 150 * 1_000_000)
+        kh = phu_de_grok.ke_hoach(12 * 3600)                                  # hơn 9 giờ rưỡi thì file mp3 vượt 150 MB nên mới phải chia
+        self.assertEqual(len(kh), 2)
+        self.assertTrue(all(d * phu_de_grok.BYTE_MOI_GIAY <= 150 * 1_000_000 for _b, d in kh))
 
 
 class NhanCuesTest(Base):
@@ -132,17 +152,19 @@ class RunTest(Base):
     def setUp(self):
         super().setUp()
         self.hoi: list = []
+        self.kws: list = []
         self._doan = mock.patch.object(phu_de_grok, "DOAN_GIAY", 600)
         self._doan.start()
         self.addCleanup(self._doan.stop)
 
     def chay(self, tra_loi, lang="zh"):
         """`tra_loi(k)` trả chữ trả lời của Grok cho lần hỏi thứ k (k đếm từ 0 trong lần chạy này)."""
-        def nghe(path, prompt, kiem_tra_huy=None, theo_doi=None):
+        def nghe(path, prompt, kiem_tra_huy=None, theo_doi=None, **kw):
             self.hoi.append(path)
+            self.kws.append(kw)
             return tra_loi(len(self.hoi) - 1)
         with mock.patch.object(phu_de_grok, "_nguon_am_thanh", return_value="x.mp4"), \
-                mock.patch.object(phu_de_grok.moc_giong_noi, "doc_pcm", return_value=None), \
+                mock.patch.object(phu_de_grok.moc_giong_noi, "doc_muc_db", return_value=None), \
                 mock.patch.object(phu_de_grok, "_tach_am_thanh", side_effect=lambda nguon, bd, dai, out: f"doan@{bd}"), \
                 mock.patch.object(grok_web, "nghe_am_thanh", nghe):
             return phu_de_grok.run({}, lib.get_item("a1"), lang)
@@ -164,12 +186,12 @@ class RunTest(Base):
         from tests.test_moc_giong_noi import dung_am
         pcm = dung_am(12, [(2.0, 5.0), (9.0, 11.0)])
         # Chỉ đoạn đầu có sóng âm tổng hợp; hai đoạn sau không đọc được nên giữ mốc Grok.
-        def nghe(path, prompt, kiem_tra_huy=None, theo_doi=None):
+        def nghe(path, prompt, kiem_tra_huy=None, theo_doi=None, **_kw):
             self.hoi.append(path)
             return ["2.150 | vui | một\n9.080 | buon | hai\nDONE", "1 | gian | ba\nDONE", "4 | buon | bốn\nDONE"][len(self.hoi) - 1]
-        doc = iter([pcm, None, None])
+        doc = iter([moc_giong_noi._muc_db(pcm), None, None])
         with mock.patch.object(phu_de_grok, "_nguon_am_thanh", return_value="x.mp4"), \
-                mock.patch.object(phu_de_grok.moc_giong_noi, "doc_pcm", side_effect=lambda *_a, **_k: next(doc)), \
+                mock.patch.object(phu_de_grok.moc_giong_noi, "doc_muc_db", side_effect=lambda *_a, **_k: next(doc)), \
                 mock.patch.object(phu_de_grok, "_tach_am_thanh", side_effect=lambda nguon, bd, dai, out: f"doan@{bd}"), \
                 mock.patch.object(grok_web, "nghe_am_thanh", nghe):
             out = phu_de_grok.run({}, lib.get_item("a1"), "zh")
@@ -177,6 +199,31 @@ class RunTest(Base):
         self.assertAlmostEqual(gio[0], 2.0, delta=0.03)
         self.assertAlmostEqual(gio[1], 9.0, delta=0.03)
         self.assertEqual(gio[2:], [501.0, 1004.0], "đoạn không đọc được sóng âm giữ nguyên mốc Grok cộng mốc đoạn")
+
+    def test_bao_do_dai_doan_cho_grok_de_keo_dai_han_cho(self):
+        self.chay(lambda k: self.TRA_LOI[k])
+        self.assertEqual([kw.get("do_dai") for kw in self.kws], [500.0, 500.0, 500.0])
+
+    def test_tra_loi_bi_cut_thieu_done_thi_chia_doi_doan_va_nghe_lai_tung_nua(self):
+        tra = ["2 | vui | bị cụt giữa chừng", "3 | vui | nửa đầu\nDONE", "5 | buon | nửa sau\nDONE", "1 | gian | ba\nDONE", "4 | buon | bốn\nDONE"]
+        out = self.chay(lambda k: tra[k])
+        self.assertEqual(self.hoi, ["doan@0.0", "doan@0.0", "doan@250.0", "doan@500.0", "doan@1000.0"], "đoạn 1 bị cụt nên nghe lại hai nửa 250 giây")
+        self.assertEqual([c[2] for c in out["cues"]], ["nửa đầu", "nửa sau", "ba", "bốn"], "phần cụt KHÔNG được nhận")
+        self.assertEqual([c[0] for c in out["cues"]], [3.0, 255.0, 501.0, 1004.0])
+        self.assertEqual([kw.get("do_dai") for kw in self.kws][:3], [500.0, 250.0, 250.0])
+
+    def test_cut_nhieu_lan_thi_dung_o_gioi_han_chia_doi_roi_nhan_phan_co_duoc(self):
+        tra = lambda k: "2 | vui | luôn cụt" if k < 40 else "DONE"
+        with mock.patch.object(phu_de_grok, "TACH_DOI_TOI_DA", 2), mock.patch.object(phu_de_grok, "DOAN_GIAY", 1500):
+            out = self.chay(tra)
+        self.assertEqual(len(self.hoi), 1 + 2 + 4, "chia đôi tối đa hai lần: 1 + 2 + 4 lần hỏi")
+        self.assertTrue(out["cues"], "đến giới hạn thì nhận phần Grok trả được thay vì bỏ cuộc")
+
+    def test_doan_ngan_thieu_done_van_nhan_phan_co_duoc_khong_chia(self):
+        lib._save_index([{**lib.get_item("a1"), "duration": 100.0}])
+        out = self.chay(lambda k: "2 | vui | ngắn")
+        self.assertEqual(len(self.hoi), 1)
+        self.assertEqual([c[2] for c in out["cues"]], ["ngắn"])
 
     def test_cat_ngang_giua_chung_chay_lai_chi_nghe_tiep_cac_doan_con_thieu(self):
         def hong_o_doan_hai(k):
@@ -227,6 +274,17 @@ class RunTest(Base):
         self.assertIn("chia", str(cm.exception))
 
 
+class KhopCauTest(unittest.TestCase):
+    def test_khop_theo_gio_khong_theo_thu_tu_nen_cau_sot_khong_lam_lech_cac_cau_sau(self):
+        that = [(0.0, "A", "x"), (30.0, "B", "x"), (60.0, "C", "x")]
+        nghe = [(0.2, "vui", "A"), (60.4, "buon", "C")]                  # Grok sót câu giữa
+        self.assertEqual(phu_de_grok._khop_cau(that, nghe), [0, None, 1])
+
+    def test_moi_dong_chi_dung_mot_lan(self):
+        that = [(10.0, "A", "x"), (10.5, "B", "x")]
+        self.assertEqual(phu_de_grok._khop_cau(that, [(10.2, "vui", "A")]), [0, None])
+
+
 class KiemTraNgheTest(unittest.TestCase):
     """Nút "Thử nghe": so lời Grok nghe được với đáp án của đoạn tiếng nói tự tạo (đoạn tiếng và Grok đều giả)."""
     THAT = [(0.0, "A", "vui"), (6.0, "B", "gian"), (12.0, "C", "buon")]
@@ -236,7 +294,7 @@ class KiemTraNgheTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         with mock.patch.object(phu_de_grok, "THU_MUC_BIEN_TAP", Path(tmp.name)), \
                 mock.patch.object(phu_de_grok, "_tao_doan_thu", return_value=("x.mp3", self.THAT)), \
-                mock.patch.object(phu_de_grok.moc_giong_noi, "doc_pcm", return_value=self.pcm), \
+                mock.patch.object(phu_de_grok.moc_giong_noi, "doc_muc_db", return_value=(moc_giong_noi._muc_db(self.pcm) if self.pcm is not None else None)), \
                 mock.patch.object(grok_web, "nghe_am_thanh", return_value=tra_loi) as nghe:
             return phu_de_grok.kiem_tra(), nghe
 
