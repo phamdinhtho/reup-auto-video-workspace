@@ -63,7 +63,7 @@ NGHE_UPLOAD_TIMEOUT = 300
 NGHE_GIAY_MOI_MB = 6
 NGHE_ANSWER_TIMEOUT = 900
 NGHE_HE_SO_TRA_LOI = 0.5
-NGHE_DOAN_GIAY = int(os.environ.get("QWEN_NGHE_DOAN") or 600)    # CHƯA đo: độ dài tối đa mỗi đoạn âm thanh gửi một lần (giây); video dài hơn được cắt đoạn gửi lần lượt trong cùng cuộc trò chuyện
+NGHE_DOAN_GIAY = int(os.environ.get("QWEN_NGHE_DOAN") or 0) or None   # None = cùng mức với Grok (`phu_de_grok.DOAN_GIAY`): gửi TRỌN một file, chỉ cắt khi file vượt dung lượng 150 MB (người dùng 13/11/2026: Qwen cho tải file lớn như Grok, không cần cắt nhỏ). Dung lượng/thời lượng tối đa thật của Qwen CHƯA đo; đặt QWEN_NGHE_DOAN=<giây> nếu Qwen từ chối file dài
 DINH_KEM_YEN = 3                # số lần đọc liên tiếp (mỗi lần ~1 giây) thấy thẻ đính kèm đủ và hết "đang tải" thì coi file đã lên xong
 DINH_KEM_KHONG_THAY = 25.0      # giây không thấy thẻ đính kèm nào xuất hiện: Qwen không nhận file (hoặc đổi giao diện), báo lỗi thay vì chờ hết giờ (đã đo: thẻ hiện sau ~2 giây)
 

@@ -623,6 +623,14 @@ class PhuDeQwenRunTest(Base):
         self.assertEqual(lib.get_nhan_cues("a1", out["cues"]), ["binh_thuong", "gian", "buon"])
         self.assertIn("Qwen", job["stage"])
 
+    def test_mac_dinh_qwen_gui_tron_mot_file_nhu_grok_khong_cat_nho(self):
+        from backend.services.phu_de import phu_de_qwen
+        if os.environ.get("QWEN_NGHE_DOAN"):
+            self.skipTest("QWEN_NGHE_DOAN đang được đặt trong môi trường")
+        self.assertIsNone(qwen_web.NGHE_DOAN_GIAY, "mặc định không cắt nhỏ: dùng mức của Grok")
+        self.assertIsNone(phu_de_qwen.nguon()["doan_giay"])
+        self.assertEqual(phu_de_grok.ke_hoach(7200, qwen_web.NGHE_DOAN_GIAY), [(0.0, 7200.0)], "video 2 giờ gửi trọn một lần")
+
     def test_chia_doan_theo_do_dai_cua_qwen_khong_phai_cua_grok(self):
         kh = phu_de_grok.ke_hoach(1250, 600)
         self.assertEqual(len(kh), 3)

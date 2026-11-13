@@ -1,6 +1,6 @@
 """Lời gốc VÀ cảm xúc từng câu bằng cách gửi ÂM THANH của video cho Qwen nghe (services/ai/qwen_web.py `nghe_am_thanh`), nơi THAY Grok khi Grok báo hết lượt (người dùng 13/11/2026:
 "tích hợp chat.qwen.ai thay cho Grok nếu Grok đến giới hạn, thông báo"). Dùng chung toàn bộ cách làm của `phu_de_grok` (lời nhờ, đọc dòng `giây | cảm xúc | câu`, ghim mốc theo sóng
-âm, cắt đoạn, lưu từng đoạn); chỉ khác nơi nghe, độ dài đoạn (`qwen_web.NGHE_DOAN_GIAY`), tên điểm dừng và nhãn nguồn lưu ở Kho (`by="qwen"`)."""
+âm, cắt đoạn, lưu từng đoạn); chỉ khác nơi nghe, độ dài đoạn (`qwen_web.NGHE_DOAN_GIAY`, mặc định None = như Grok: gửi trọn một file), tên điểm dừng và nhãn nguồn lưu ở Kho (`by="qwen"`)."""
 
 from backend.services.ai import qwen_web
 from backend.services.phu_de import phu_de_grok
