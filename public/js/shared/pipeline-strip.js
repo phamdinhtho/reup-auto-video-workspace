@@ -15,6 +15,40 @@ const PIPE_MANUAL_TEXT = { publish: "Đã gửi (thủ công)", edit: "Đã sử
 
 const pipeName = (s) => (PIPE_SHORT[s.key] || [s.label])[0];
 
+// Dải gộp các công đoạn thành 6 yếu tố (cộng nhóm Thành phẩm và Đăng bài khi có), cùng cách gộp với trang Kết quả video (`san_sang.NHOM_HIEN_THI` ở backend):
+// 1 Nhận video gốc, 2 Trích xuất lời thoại và mốc thời gian, 3 Dịch nội dung và biên tập phụ đề, 4 Lồng tiếng và trộn âm, 5 Chỉnh sửa tự động và dựng video,
+// 6 Kiểm tra thành phẩm. CHỈ là lớp trình bày: mã công đoạn, chữ ký và việc chạy lại vẫn theo từng công đoạn (`members`).
+const PIPE_NHOM = [
+  { id: "nhan_video", ten: () => "Nhận video gốc", ngan: "Nhận video", icon: "ui-download", keys: ["download"] },
+  { id: "trich_xuat", ten: () => "Trích xuất lời thoại và mốc thời gian", ngan: "Lời thoại", icon: "ui-captions", keys: ["transcript", "gender"] },
+  { id: "dich", ten: (k) => (k.includes("translate") ? "Dịch nội dung và biên tập phụ đề" : "Viết lại tên và mô tả"), ngan: "Dịch", icon: "ui-globe", keys: ["meta", "translate"] },
+  { id: "long_tieng", ten: () => "Lồng tiếng và trộn âm", ngan: "Lồng tiếng", icon: "ui-mic", keys: ["voice"] },
+  { id: "dung", ten: (k) => (k.includes("edit") && k.includes("render") ? "Chỉnh sửa tự động và dựng video" : k.includes("render") ? "Dựng video" : "Chỉnh sửa tự động"), ngan: "Dựng video", icon: "ui-film", keys: ["render", "edit"] },
+  { id: "kiem_tra", ten: () => "Kiểm tra thành phẩm", ngan: "Kiểm tra", icon: "ui-eye", keys: ["qc"] },
+  { id: "thanh_pham", ten: (k) => (k.length > 1 ? "Lưu thành phẩm và ảnh bìa" : k[0] === "product" ? "Lưu thành phẩm vào Kho" : "Ảnh bìa"), ngan: "Thành phẩm", icon: "ui-package", keys: ["product", "newcover", "cover"] },
+  { id: "publish", ten: () => "Gửi sang Studio", ngan: "Đăng bài", icon: "ui-upload", keys: ["publish"] },
+];
+const PIPE_UU_TIEN = ["running", "failed", "stale", "pending", "done"];   // trạng thái của nhóm = trạng thái "xấu nhất" của các công đoạn đang dùng trong nhóm
+
+// Gộp danh sách công đoạn server trả về thành các nhóm: [{key (công đoạn đầu), label, short, icon, state, manual, error, members}]. Công đoạn "off" không tính; nhóm không còn công
+// đoạn nào đang dùng thì bỏ. Công đoạn lạ (không thuộc nhóm nào) đứng riêng ở cuối với nhãn của server.
+function pipeGroups(stages) {
+  const list = stages || [];
+  const out = [];
+  for (const g of PIPE_NHOM) {
+    const members = list.filter((s) => g.keys.includes(s.key) && s.state !== "off");
+    if (!members.length) continue;
+    const state = PIPE_UU_TIEN.find((st) => members.some((m) => m.state === st)) || "pending";
+    out.push({ key: members[0].key, label: g.ten(members.map((m) => m.key)), short: g.ngan, icon: g.icon, state, members,
+      manual: state === "done" && members.every((m) => m.manual), error: (members.find((m) => m.error) || {}).error });
+  }
+  for (const s of list) {
+    if (s.state === "off" || PIPE_NHOM.some((g) => g.keys.includes(s.key))) continue;
+    out.push({ key: s.key, label: s.label, short: pipeName(s), icon: (PIPE_SHORT[s.key] || [0, "ui-flow"])[1], state: s.state, members: [s], manual: !!s.manual, error: s.error });
+  }
+  return out;
+}
+
 // Các bước phụ thuộc vào `key` (trực tiếp hay gián tiếp, không gồm chính nó), theo thứ tự chạy; tính theo `needs` server trả về
 function pipeAfter(stages, key) {
   const hit = new Set([key]);
@@ -29,13 +63,15 @@ function pipeAfter(stages, key) {
 // opts.pick(bước) làm các bước bấm được (opts.canPick(bước) chọn bước nào, mặc định mọi bước đang áp dụng)
 function renderPipelineStrip(box, stages, opts) {
   box.textContent = "";
-  // "gender" chỉ có khi bật tự nhận dạng giọng nam/nữ nên không nằm trong dải mặc định
-  const list = stages || Object.keys(PIPE_SHORT).filter((key) => key !== "gender").map((key) => ({ key, label: PIPE_SHORT[key][0], state: "pending" }));
-  // Số cột theo số bước THẬT (dải từng có 9 bước nay có 13): CSS dùng để chia dải thành MỘT hàng hoặc hai hàng cân (7 + 6) thay vì 9 + 4 lệch
+  // Chưa có video: hiện đúng 6 yếu tố của quy trình, đang chờ
+  const goc = stages || ["download", "transcript", "translate", "voice", "render", "qc"].map((key) => ({ key, label: PIPE_SHORT[key][0], state: "pending" }));
+  const list = pipeGroups(goc);
+  // Số cột theo số bước THẬT: CSS dùng để chia dải thành MỘT hàng hoặc hai hàng cân
   box.style.setProperty("--pipe-n", String(list.length));
   box.style.setProperty("--pipe-half", String(Math.ceil(list.length / 2)));
   list.forEach((s, n) => {
-    const [name, icon] = PIPE_SHORT[s.key] || [s.label, "ui-flow"];
+    const name = s.short;
+    const icon = s.icon;
     const li = document.createElement("li");
     li.className = "pipe-step";
     li.dataset.state = s.state;
@@ -49,15 +85,18 @@ function renderPipelineStrip(box, stages, opts) {
     const small = document.createElement("small");
     small.textContent = s.manual && s.state === "done" ? (PIPE_MANUAL_TEXT[s.key] || "Làm tay") : (PIPE_STATE_TEXT[s.state] || s.state);
     t.append(b, small);
-    li.title = s.label + (s.error ? ": " + s.error : "");
-    if (opts && opts.pick && s.state !== "off" && (!opts.canPick || opts.canPick(s))) {
+    li.title = s.label + (s.error ? ": " + s.error : "")
+      + (s.members.length > 1 ? "\n" + s.members.map((m) => `• ${m.label}: ${PIPE_STATE_TEXT[m.state] || m.state}`).join("\n") : "");
+    // Bấm nhóm = chạy lại từ công đoạn ĐẦU TIÊN của nhóm mà người gọi cho phép (ví dụ nhóm "Nhận video gốc" chỉ có Tải về nên không bấm được)
+    const chon = opts && opts.pick ? s.members.find((m) => !opts.canPick || opts.canPick(m)) : null;
+    if (chon) {
       li.classList.add("pipe-step-act");
       li.tabIndex = 0;
       li.setAttribute("role", "button");
-      li.title += " · Bấm để chạy lại từ bước này";
-      li.addEventListener("click", () => opts.pick(s));
+      li.title += `\nBấm để chạy lại từ «${chon.label}»`;
+      li.addEventListener("click", () => opts.pick(chon));
       li.addEventListener("keydown", (ev) => {
-        if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); opts.pick(s); }
+        if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); opts.pick(chon); }
       });
     }
     li.append(badge, t);

@@ -278,7 +278,7 @@ function renderCurrent() {
   const st = ovFlow(item);
   info.append(a, ovText("span", [item.platform, item.channel, item.duration ? formatDuration(item.duration) : ""].filter(Boolean).join(" · "), "hint"),
               stateBadge(st, OV_FLOW_TEXT[st] || st));
-  const stages = (ov.stages || []).filter((s) => s.state !== "off");
+  const stages = pipeGroups(ov.stages);                         // 6 yếu tố (xem pipeline-strip.js), không phải từng công đoạn
   const done = stages.filter((s) => s.state === "done").length;
   const pct = stages.length ? Math.round((done / stages.length) * 100) : 0;
   const bar = document.createElement("div");
@@ -290,7 +290,7 @@ function renderCurrent() {
   const fill = document.createElement("div");
   fill.style.width = pct + "%";
   bar.appendChild(fill);
-  const row = ovText("div", stages.length ? `Tiến độ ${done}/${stages.length} công đoạn` : "Chưa có công đoạn nào được ghi nhận", "ov-bar-l");
+  const row = ovText("div", stages.length ? `Tiến độ ${done}/${stages.length} bước` : "Chưa có công đoạn nào được ghi nhận", "ov-bar-l");
   if (stages.length) row.appendChild(ovText("b", pct + "%"));
   cur.append(info, bar, row);
   // Chỉ phô ra các bước CÓ Ý NGHĨA: đã xong, đang chạy, lỗi, cần làm lại, và hai bước chờ kế tiếp. 13 dòng "Chờ xử lý" liền nhau là nhiễu, che mất bước đang cần chú ý;
@@ -303,7 +303,7 @@ function renderCurrent() {
   };
   let choHienThi = 2;
   const hien = [], gap = [];
-  for (const s of ov.stages || []) {
+  for (const s of stages) {
     if (["done", "running", "failed", "stale"].includes(s.state) || (s.state === "pending" && choHienThi-- > 0)) hien.push(s); else gap.push(s);
   }
   for (const s of hien) steps.appendChild(dong(s));
