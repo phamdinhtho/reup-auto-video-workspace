@@ -17,6 +17,7 @@ import atexit
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import threading
 import time
@@ -36,9 +37,17 @@ CUOC_VAN_BAN = "van-ban"        # giá trị `url` đặc biệt của ask(): ti
 CONFIG_FILE = Path(os.environ.get("CHATGPTWEB_FILE") or THU_MUC_DU_LIEU / "chatgptweb.json")
 PROFILE_DIR = Path(os.environ.get("CHATGPTWEB_DIR") or THU_MUC_DU_LIEU / "login") / "chatgpt-web"
 INPUT_SELECTOR = os.environ.get("CHATGPT_INPUT_SELECTOR") or '#prompt-textarea, div[contenteditable="true"].ProseMirror, textarea'
+# ĐÃ ĐO 13/11/2026 (giao diện "app shell" mới của chatgpt.com): KHÔNG còn `data-message-author-role`, `article` hay `.markdown`. Mỗi lượt là `div[data-talvt-turn-state]`, lượt trả lời nằm trong
+# `div[data-content-search-unit-key="...:assistant"]` (có tiêu đề ẩn `h4[data-conversation-role=assistant]` "ChatGPT đã nói:" ở đầu, nên chữ đọc được có tiền tố đó: `bo_nhan_dau`). Bộ chọn cũ giữ phía sau
+# cho giao diện cũ. Không khớp bộ chọn nào thì `claude_web._STATE_SCRIPT` rơi sang tìm theo cấu trúc và đọc NHẦM thanh bên (lỗi "sai định dạng" nhận được tiêu đề các cuộc trò chuyện).
 MESSAGE_SELECTORS = [x.strip() for x in (os.environ.get("CHATGPT_MESSAGE_SELECTOR") or "").split("|") if x.strip()] or [
-    '[data-message-author-role="assistant"]', "article .markdown", ".markdown"]
-STREAMING_SELECTOR = os.environ.get("CHATGPT_STREAMING_SELECTOR") or '[data-testid="stop-button"], button[aria-label*="Stop" i]'
+    '[data-content-search-unit-key$=":assistant"]', '[data-message-author-role="assistant"]', "article .markdown", ".markdown"]
+NHAN_DAU_RE = re.compile(r"^\s*(?:ChatGPT\s+(?:đã nói|said)|Bạn đã nói|You said)\s*:?\s*", re.I)
+STREAMING_SELECTOR = os.environ.get("CHATGPT_STREAMING_SELECTOR") or '[data-testid="stop-button"], button[aria-label*="Stop" i], button[aria-label^="Ngừng" i]'
+# Văn bản DÀI dán vào ô chat được chatgpt.com gom thành thẻ đính kèm "Văn bản đã dán" (ĐÃ ĐO 13/11/2026: ~38.000 ký tự thành thẻ, ~5.700 ký tự vẫn ở trong ô). Lúc đó ô nhập TRỐNG (độ dài 0), thẻ nằm trong
+# `[data-composer-attachments]` (mỗi thẻ có lớp `composer-attachment-surface`, nút xoá có nhãn "Xóa tệp đính kèm văn bản"), và nút tròn ở góc phải hiện "Ngừng" khoảng 6 đến 7 giây rồi mới thành "Gửi":
+# bấm Enter lúc đó là gửi hụt (tin nằm chờ). Ô chat còn LƯU NHÁP theo từng cuộc nên một lần dán hỏng để lại chữ lẫn vào lần sau.
+ATTACH_SELECTOR = os.environ.get("CHATGPT_ATTACH_SELECTOR") or "[data-composer-attachments] .composer-attachment-surface"
 ANON_SELECTOR = os.environ.get("CHATGPT_ANON_SELECTOR") or '[data-testid="login-button"], [data-testid="signup-button"]'
 
 PAGE_TIMEOUT = 30
@@ -56,6 +65,14 @@ IDLE_CLOSE = 180
 LOGIN_TIMEOUT = 600
 LOGIN_POLL = 2.0
 HET_HAN_MUC_NGHI = 30 * 60
+PENDING_SAU = 45                # giây sau khi gửi mà CHƯA có dấu hiệu ChatGPT trả lời (không khối trả lời, không nút Ngừng): coi là "pending", làm mới trang để kiểm tin đã lên máy chủ chưa
+STUCK_SAU = 120                 # giây ChatGPT đang trả lời (có nút Ngừng) mà chữ đứng yên: coi là kẹt, làm mới trang để đọc lại
+PENDING_LAM_MOI_TOI_DA = 2      # số lần làm mới trang vì pending/kẹt trước khi báo `ChatGPTPending`
+CUOC_DAY_CHO = 4.0              # giây dò biểu ngữ "cuộc đã đầy" sau khi mở cuộc đã lưu (biểu ngữ chỉ hiện SAU khi trang tải xong tin cũ, ĐÃ ĐO ~2 giây)
+SAN_SANG_GUI_TOI_DA = 60        # giây chờ nút Gửi bật sau khi dán (thẻ "Văn bản đã dán" mất vài giây xử lý, ĐÃ ĐO ~7 giây cho 38.000 ký tự)
+DA_GUI_CHO = 8.0                # giây chờ tin xuất hiện trong cuộc trò chuyện sau mỗi lần bấm gửi
+GUI_THU_TOI_DA = 3              # số lần bấm gửi (nút Gửi, Enter, nút Gửi) trước khi báo không gửi được
+LOI_LIEN_TIEP_DOI_CUOC = 5      # chỉ sau chừng này lần lỗi LIÊN TIẾP trên cuộc văn bản mới bỏ nó và mở cuộc mới (lỗi lẻ, lỗi đọc câu trả lời, selector hỏng không được đẻ ra cuộc mới mỗi lần)
 
 _browser_lock = threading.Lock()
 _login_lock = threading.Lock()
@@ -65,6 +82,7 @@ _last = {"ok": None, "message": "", "at": 0.0}
 _session: dict | None = None
 _reaper_started = False
 _het_han_muc_den = 0.0
+_loi_lien_tiep = 0
 
 
 class ChatGPTWebError(chat_web.WebChatError):
@@ -73,6 +91,10 @@ class ChatGPTWebError(chat_web.WebChatError):
 
 class ChatGPTHetHanMuc(ChatGPTWebError):
     """chatgpt.com báo hết lượt nhắn / giới hạn gói / quá tải: nghỉ rồi hãy thử lại."""
+
+
+class ChatGPTPending(ChatGPTWebError):
+    """Tin đã gửi nhưng ChatGPT không phản hồi (pending) hoặc đang trả lời mà kẹt, dù đã làm mới trang: người gọi thử lại nhanh thay vì chờ hết giờ."""
 
 
 class ChatGPTCuocDay(ChatGPTWebError):
@@ -306,7 +328,121 @@ def _cho_o_chat(cdp, sid, nonce: str, han: float) -> dict:
                           "hoặc trang đang đòi xác minh (đặt CHATGPT_SHOW=1 rồi khởi động lại để hiện cửa sổ và xem).")
 
 
+# Trạng thái khung soạn tin: chữ trong ô (đã bỏ khoảng trắng đầu cuối: ô trống của ProseMirror vẫn có 1 ký tự xuống dòng), số thẻ đính kèm, nút Gửi có và đã bật chưa, nút Ngừng.
+_SOAN_TIN_SCRIPT = """(() => {
+  const el = document.querySelector(__INPUT__);
+  if (!el) return null;
+  const val = (el.value !== undefined ? el.value : (el.innerText || ''));
+  const root = el.closest('form') || document;
+  const nut = [...root.querySelectorAll('button')].filter((b) => b.offsetParent !== null);
+  const nhan = (b) => (b.getAttribute('aria-label') || '').trim();
+  const gui = nut.find((b) => /^(gửi|send)/i.test(nhan(b)) || b.getAttribute('data-testid') === 'send-button');
+  const dung = nut.some((b) => /^(ngừng|stop)/i.test(nhan(b)) || b.getAttribute('data-testid') === 'stop-button');
+  return JSON.stringify({typed: val.trim().length, chips: document.querySelectorAll(__ATTACH__).length, send: !!gui,
+                         send_on: !!gui && !(gui.disabled || gui.getAttribute('aria-disabled') === 'true'), stop: dung});
+})()"""
+
+# Xoá nháp: bấm nút xoá của mọi thẻ đính kèm, rồi xoá chữ trong ô.
+_XOA_SOAN_SCRIPT = """(() => {
+  const att = document.querySelector('[data-composer-attachments]');
+  if (att) [...att.querySelectorAll('button[aria-label]')].filter((b) => /xóa|xoá|remove|delete/i.test(b.getAttribute('aria-label'))).forEach((b) => b.click());
+  const el = document.querySelector(__INPUT__);
+  if (!el) return false;
+  el.focus();
+  if (el.value !== undefined) { el.value = ''; el.dispatchEvent(new Event('input', {bubbles: true})); }
+  else { document.execCommand('selectAll', false); document.execCommand('delete', false); }
+  return true;
+})()"""
+
+_BAM_GUI_CG_SCRIPT = """(() => {
+  const el = document.querySelector(__INPUT__);
+  const root = (el && el.closest('form')) || document;
+  const b = [...root.querySelectorAll('button')].find((x) => x.offsetParent !== null && (/^(gửi|send)/i.test((x.getAttribute('aria-label') || '').trim()) || x.getAttribute('data-testid') === 'send-button')
+                                                 && !x.disabled && x.getAttribute('aria-disabled') !== 'true');
+  if (!b) return false;
+  b.click();
+  return true;
+})()"""
+
+# Tin đã đi: ô soạn đã trống (không chữ, không thẻ) VÀ có một dấu hiệu máy chủ đã nhận: mã `ref-` của lượt hiện trong cuộc trò chuyện, HOẶC nút Ngừng đang hiện (ChatGPT đang trả lời), HOẶC số tin của
+# người dùng tăng so với trước khi gửi. Không được chỉ dựa vào mã `ref-`: tin DÀI bị chatgpt.com đổi thành tệp "Văn bản đã dán (n).txt — Tài liệu" nên mã biến mất khỏi chữ của trang (ĐÃ ĐO 13/11/2026).
+_DA_GUI_SCRIPT = """(() => {
+  const el = document.querySelector(__INPUT__);
+  const att = document.querySelectorAll(__ATTACH__).length;
+  const val = el ? (el.value !== undefined ? el.value : (el.innerText || '')).trim().length : 0;
+  const root = (el && el.closest('form')) || document;
+  const dung = [...root.querySelectorAll('button')].some((b) => b.offsetParent !== null && (/^(ngừng|stop)/i.test((b.getAttribute('aria-label') || '').trim()) || b.getAttribute('data-testid') === 'stop-button'));
+  return JSON.stringify({trong: val === 0 && att === 0, thay: (document.body.innerText || '').includes(__NONCE__), stop: dung,
+                         user: document.querySelectorAll(__USER__).length});
+})()"""
+
+# Mốc TRƯỚC khi gửi: số tin người dùng và số khối trả lời khớp từng bộ chọn. Câu trả lời của lượt này là các khối nằm SAU mốc (không phụ thuộc mã `ref-`, xem `_DA_GUI_SCRIPT`).
+USER_SELECTOR = '[data-content-search-unit-key$=":user"], [data-message-author-role="user"]'
+_MOC_SCRIPT = """(() => {
+  const sels = {};
+  for (const sel of __MESSAGES__) { try { sels[sel] = document.querySelectorAll(sel).length; } catch (e) { sels[sel] = 0; } }
+  return JSON.stringify({user: document.querySelectorAll(__USER__).length, sels: sels});
+})()"""
+_TRA_LOI_THEO_MOC_SCRIPT = """(() => {
+  const base = __MOC__;
+  for (const sel of __MESSAGES__) {
+    let found = [];
+    try { found = [...document.querySelectorAll(sel)]; } catch (e) {}
+    const b = (base.sels || {})[sel] || 0;
+    if (found.length > b) return JSON.stringify({n: found.length - b, text: found.slice(b).map((e) => e.innerText || '').join('\\n'), sel: sel});
+  }
+  return JSON.stringify({n: 0, text: '', sel: ''});
+})()"""
+
+
+def _js_soan(template: str, nonce: str = "", moc: dict | None = None) -> str:
+    return (template.replace("__INPUT__", json.dumps(INPUT_SELECTOR)).replace("__ATTACH__", json.dumps(ATTACH_SELECTOR)).replace("__NONCE__", json.dumps(nonce))
+            .replace("__MESSAGES__", json.dumps(MESSAGE_SELECTORS)).replace("__USER__", json.dumps(USER_SELECTOR)).replace("__MOC__", json.dumps(moc or {"user": 0, "sels": {}})))
+
+
+def _dau_moc(cdp, sid) -> dict:
+    """Mốc đếm tin người dùng / khối trả lời của cuộc trò chuyện ĐANG MỞ, lấy trước khi gửi (lỗi đọc thì mốc rỗng)."""
+    try:
+        d = json.loads(chat_web._eval(cdp, sid, _js_soan(_MOC_SCRIPT)))
+    except Exception:
+        return {"user": 0, "sels": {}}
+    return d if isinstance(d, dict) and isinstance(d.get("sels"), dict) else {"user": 0, "sels": {}}
+
+
+def _tra_loi_theo_moc(cdp, sid, moc: dict) -> dict:
+    """{n, text}: các khối trả lời xuất hiện SAU mốc (câu trả lời của lượt này). Dùng khi mã `ref-` của lượt không còn trong chữ của trang (tin dài thành tệp đính kèm)."""
+    try:
+        d = json.loads(chat_web._eval(cdp, sid, _js_soan(_TRA_LOI_THEO_MOC_SCRIPT, moc=moc)))
+    except Exception:
+        return {"n": 0, "text": ""}
+    return d if isinstance(d, dict) else {"n": 0, "text": ""}
+
+
+def _doc_soan_tin(cdp, sid) -> dict:
+    try:
+        d = json.loads(chat_web._eval(cdp, sid, _js_soan(_SOAN_TIN_SCRIPT)))
+    except Exception:
+        return {}
+    return d if isinstance(d, dict) else {}
+
+
+def _don_o_soan(cdp, sid) -> None:
+    """Xoá nháp còn trong ô chat (chữ và thẻ đính kèm) TRƯỚC khi dán lời nhờ mới: chatgpt.com lưu nháp theo từng cuộc, nên một lần dán hỏng/bị bỏ dở sẽ lẫn vào lần sau. Thử tối đa 3 lần; không xoá được
+    thì thôi (không chặn việc đang làm)."""
+    for _ in range(3):
+        d = _doc_soan_tin(cdp, sid)
+        if not d.get("typed") and not d.get("chips"):
+            return
+        try:
+            chat_web._eval(cdp, sid, _js_soan(_XOA_SOAN_SCRIPT))
+        except Exception:
+            return
+        time.sleep(0.8)
+
+
 def _go_chu(cdp, sid, noi_dung: str) -> None:
+    """Dán lời nhờ vào ô chat. Đã vào ô khi ô có chữ HOẶC có thẻ đính kèm (văn bản dài bị chatgpt.com gom thành thẻ "Văn bản đã dán", ô nhập trống): trước đây chỉ đo độ dài ô nên thấy 0
+    rồi dán lại lần nữa (dán trùng, tin gửi hụt)."""
     for lan in range(TYPE_ATTEMPTS):
         chat_web._eval(cdp, sid, _script(claude_web._FOCUS_SCRIPT))
         if lan == 0:
@@ -314,14 +450,98 @@ def _go_chu(cdp, sid, noi_dung: str) -> None:
         else:
             cdp.call("Input.insertText", {"text": noi_dung}, session=sid, timeout=30)
             n = chat_web._eval(cdp, sid, _script(claude_web._TYPED_LEN_SCRIPT))
-        time.sleep(0.4)
-        if isinstance(n, (int, float)) and n > 0:
-            return
+        for _ in range(5):                                                     # thẻ đính kèm hiện chậm hơn chữ một chút
+            time.sleep(0.4)
+            d = _doc_soan_tin(cdp, sid)
+            if (isinstance(n, (int, float)) and n > 1) or d.get("typed") or d.get("chips"):
+                return
     raise ChatGPTWebError("Không gõ được vào ô chat của ChatGPT: trang vẫn đang dựng lại hoặc ô nhập đã đổi.")
+
+
+MSG_CHUA_SAN_SANG = ("ChatGPT chưa sẵn sàng nhận tin sau {giay} giây (văn bản dán còn đang xử lý hoặc nút Gửi không bật), nên chưa gửi. {chi_tiet}")
+
+
+def _cho_san_sang_gui(cdp, sid, han: float = SAN_SANG_GUI_TOI_DA, nonce: str = "") -> dict:
+    """Chờ tới khi ô chat có nội dung (chữ hoặc thẻ đính kèm) VÀ nút Gửi đã bật VÀ không còn nút Ngừng (thẻ "Văn bản đã dán" đang xử lý thì nút tròn hiện "Ngừng"). Hết giờ thì báo lỗi nêu rõ
+    đang kẹt ở đâu (không gửi bừa: gửi lúc nút chưa sẵn sàng làm tin nằm chờ mãi). Nút Gửi bị khoá mà trang hiện biểu ngữ "Cửa sổ ngữ cảnh đã đầy" (ĐÃ ĐO 13/11/2026: tin dài bị khoá nút Gửi ở
+    cuộc đã đầy) thì `ChatGPTCuocDay` ngay để sang cuộc mới, không chờ hết giờ."""
+    t0, d, lan = time.time(), {}, 0
+    while time.time() - t0 < han:
+        d = _doc_soan_tin(cdp, sid)
+        if (d.get("typed") or d.get("chips")) and d.get("send_on") and not d.get("stop"):
+            return d
+        lan += 1
+        if lan % 4 == 0 and not d.get("send_on") and _cuoc_day(cdp, sid, nonce):        # mỗi ~2 giây (quét cả trang tốn hơn đọc ô soạn)
+            raise ChatGPTCuocDay(MSG_CUOC_DAY)
+        time.sleep(0.5)
+    ct = (f"[ô có chữ={d.get('typed', '?')} ký tự, thẻ đính kèm={d.get('chips', '?')}, nút Gửi={'bật' if d.get('send_on') else ('có nhưng tắt' if d.get('send') else 'không thấy')}, "
+          f"nút Ngừng={'có' if d.get('stop') else 'không'}]")
+    raise ChatGPTWebError(MSG_CHUA_SAN_SANG.format(giay=int(han), chi_tiet=ct))
+
+
+def _da_gui(cdp, sid, nonce: str, cho: float = DA_GUI_CHO, moc: dict | None = None) -> bool:
+    t0 = time.time()
+    while time.time() - t0 < cho:
+        try:
+            d = json.loads(chat_web._eval(cdp, sid, _js_soan(_DA_GUI_SCRIPT, nonce)))
+        except Exception:
+            d = {}
+        if isinstance(d, dict) and d.get("trong") and (d.get("thay") or d.get("stop") or (moc is not None and int(d.get("user") or 0) > int(moc.get("user") or 0))):
+            return True
+        time.sleep(0.5)
+    return False
+
+
+def _gui_tin(cdp, sid, nonce: str, moc: dict | None = None) -> None:
+    """Gửi tin ĐÃ dán: chờ nút Gửi sẵn sàng (`_cho_san_sang_gui`), bấm nút Gửi, rồi KIỂM tin đã đi (ô soạn trống và mã của lượt hiện trong cuộc trò chuyện). Chưa đi thì thử Enter rồi bấm lại, tối
+    đa `GUI_THU_TOI_DA` lần; vẫn không đi thì báo lỗi (thay vì chờ câu trả lời không bao giờ tới rồi hết ASK_TIMEOUT)."""
+    _cho_san_sang_gui(cdp, sid, nonce=nonce)
+    for lan in range(GUI_THU_TOI_DA):
+        if lan == 1:
+            chat_web._press_enter(cdp, sid)
+        else:
+            chat_web._eval(cdp, sid, _js_soan(_BAM_GUI_CG_SCRIPT))
+        if _da_gui(cdp, sid, nonce, moc=moc):
+            return
+        _cho_san_sang_gui(cdp, sid, han=15, nonce=nonce)                       # nút vẫn đang bận thì chờ nó bật lại rồi mới thử tiếp
+    raise ChatGPTWebError("ChatGPT không gửi được tin: nút Gửi đã bật nhưng bấm xong tin vẫn nằm ở ô soạn (không thấy tin của lượt này trong cuộc trò chuyện).")
+
+
+def bo_nhan_dau(text: str) -> str:
+    """Bỏ tiêu đề ẩn "ChatGPT đã nói:" ở đầu chữ đọc từ lượt trả lời (giao diện mới của chatgpt.com đặt nó trong cùng khối với câu trả lời)."""
+    return NHAN_DAU_RE.sub("", text or "", count=1)
 
 
 def _chan_doan(s: dict) -> str:
     return claude_web._chan_doan(s)
+
+
+def _tin_da_len(cdp, sid, nonce: str, moc: dict | None) -> bool:
+    """Máy chủ đã nhận tin của lượt này chưa: mã `ref-` có trong chữ của trang, hoặc số tin người dùng / khối trả lời đã vượt mốc trước khi gửi."""
+    try:
+        if nonce in str(chat_web._eval(cdp, sid, "document.body.innerText") or ""):
+            return True
+        if moc is not None:
+            if int(json.loads(chat_web._eval(cdp, sid, _js_soan(_DA_GUI_SCRIPT, nonce))).get("user") or 0) > int(moc.get("user") or 0):
+                return True
+            if int(_tra_loi_theo_moc(cdp, sid, moc).get("n") or 0) > 0:
+                return True
+    except Exception:
+        return False
+    return False
+
+
+def _lam_moi_trang(cdp, sid, nonce: str, dich: str, moc: dict | None = None) -> bool:
+    """Tải lại trang cuộc trò chuyện hiện tại (hoặc `dich` nếu chưa có link cuộc) rồi cho biết tin của lượt này (mã `nonce`) có trong cuộc trò chuyện không, tức máy chủ đã nhận tin. Dùng khi tin "pending":
+    trang đứng nhưng máy chủ có thể đã trả lời xong (tải lại là thấy), hoặc chưa bao giờ nhận tin (cần gửi lại)."""
+    href = str(chat_web._eval(cdp, sid, "location.href") or "")
+    cdp.call("Page.navigate", {"url": href if href.startswith(TIEN_TO_CUOC) else dich}, session=sid, timeout=PAGE_TIMEOUT)
+    _cho_o_chat(cdp, sid, nonce, READY_TIMEOUT)
+    for _ in range(6):                                                        # tin cũ của cuộc tải chậm hơn ô chat
+        time.sleep(1.0)
+        if _tin_da_len(cdp, sid, nonce, moc):
+            return True
+    return False
 
 
 def _hoi_mot_lan(prompt: str, done, timeout: float, url: str = "") -> tuple[str, str]:
@@ -337,17 +557,28 @@ def _hoi_mot_lan(prompt: str, done, timeout: float, url: str = "") -> tuple[str,
         cdp.call("Page.navigate", {"url": URL_CUOC_MOI}, session=sid, timeout=PAGE_TIMEOUT)
         _cho_o_chat(cdp, sid, nonce, READY_TIMEOUT)
     time.sleep(0.8)
-    if dich != URL_CUOC_MOI and _cuoc_day(cdp, sid):
+    day = False
+    if dich != URL_CUOC_MOI:
+        t_day = time.time()
+        while True:                                                            # biểu ngữ "đã đầy" hiện SAU khi trang tải xong tin cũ (~2 giây): dò vài giây thay vì một lần
+            day = _cuoc_day(cdp, sid)
+            if day or time.time() - t_day >= CUOC_DAY_CHO:
+                break
+            time.sleep(1.0)
+    if day:
         # Cuộc đã lưu đầy cửa sổ ngữ cảnh: sang cuộc mới NGAY (trước khi gõ), khỏi gửi vào chỗ không ai trả lời rồi chờ hết ASK_TIMEOUT.
         # Link cuộc mới do `ask` ghi đè lên link cũ (việc văn bản) hoặc trả cho người gọi (cuộc riêng của Page).
         cdp.call("Page.navigate", {"url": URL_CUOC_MOI}, session=sid, timeout=PAGE_TIMEOUT)
         _cho_o_chat(cdp, sid, nonce, READY_TIMEOUT)
         time.sleep(0.8)
+    _don_o_soan(cdp, sid)                                                      # nháp cũ (nếu có) không được lẫn vào lời nhờ này
+    moc = _dau_moc(cdp, sid)                                                   # đếm trước khi gửi: tin dài mất mã `ref-` khỏi chữ của trang nên câu trả lời phải neo theo SỐ KHỐI
     _go_chu(cdp, sid, f"({nonce})\n{prompt}\n({nonce}-end)")
-    chat_web._press_enter(cdp, sid)
+    _gui_tin(cdp, sid, nonce, moc)                                             # chờ nút Gửi sẵn sàng (văn bản dài thành thẻ "Văn bản đã dán" cần vài giây), bấm, rồi kiểm tin đã đi
 
     t0 = time.time()
     last_text, changed_at, resent, s = None, t0, False, {}
+    moc_tien_trien, lam_moi, da_thay_dau_hieu = t0, 0, False                  # mốc lần cuối thấy ChatGPT tiến triển (dấu hiệu trả lời đầu tiên, hoặc chữ đổi)
     while time.time() - t0 < timeout:
         time.sleep(POLL)
         s = _state(cdp, sid, nonce) or s
@@ -357,6 +588,26 @@ def _hoi_mot_lan(prompt: str, done, timeout: float, url: str = "") -> tuple[str,
             raise ChatGPTWebError(MSG_CHUA_DANG_NHAP)
         if claude_web._thu_thach(s):
             raise ChatGPTWebError(MSG_THU_THACH)
+        if not (s.get("diag") or {}).get("start"):
+            # Không thấy mã `ref-` của lượt (tin dài đã thành tệp đính kèm): lấy câu trả lời theo số khối sau mốc thay vì coi là chưa có.
+            r = _tra_loi_theo_moc(cdp, sid, moc)
+            if int(r.get("n") or 0) > 0:
+                s = {**s, "n": int(r["n"]), "text": str(r.get("text") or "")}
+        dang_viet = int(s.get("streaming") or 0) > 0
+        if (dang_viet or int(s.get("n") or 0) >= 1) and not da_thay_dau_hieu:
+            da_thay_dau_hieu, moc_tien_trien = True, time.time()               # ChatGPT bắt đầu trả lời: hết nghi pending
+        # Kiểm phản hồi: gửi xong mà không thấy dấu hiệu trả lời PENDING_SAU giây (pending), hoặc đang trả lời mà chữ đứng yên STUCK_SAU giây (kẹt) thì tải lại trang: tin đã lên máy chủ thì đọc
+        # lại câu trả lời, chưa lên (nháp vẫn nằm đó) thì gửi lại ĐÚNG tin. Làm mới tối đa PENDING_LAM_MOI_TOI_DA lần rồi báo `ChatGPTPending` (người gọi thử lại nhanh, không để bước bị lặng lẽ bỏ qua).
+        if time.time() - moc_tien_trien > (STUCK_SAU if dang_viet else PENDING_SAU):
+            if lam_moi >= PENDING_LAM_MOI_TOI_DA:
+                raise ChatGPTPending(f"ChatGPT nhận tin nhưng không phản hồi (pending) dù đã làm mới trang {lam_moi} lần. {_chan_doan(s)}")
+            lam_moi += 1
+            if not _lam_moi_trang(cdp, sid, nonce, dich, moc):
+                _don_o_soan(cdp, sid)                                          # máy chủ chưa nhận tin: gửi lại đúng lời nhờ, không để nháp cũ lẫn vào
+                _go_chu(cdp, sid, f"({nonce})\n{prompt}\n({nonce}-end)")
+                _gui_tin(cdp, sid, nonce, moc)
+            moc_tien_trien, da_thay_dau_hieu, last_text, resent = time.time(), False, None, False
+            continue
         if int(s.get("n") or 0) < 1 or not str(s.get("text") or "").strip():
             # Chưa có câu trả lời mà trang hiện biểu ngữ "đã đầy": lượt này vừa làm đầy cuộc (hoặc biểu ngữ hiện muộn sau khi mở). Chỉ xét khi CHƯA có
             # câu trả lời: có rồi mà biểu ngữ hiện sau đó thì câu trả lời vẫn dùng được, lượt kế tiếp sẽ tự sang cuộc mới ở bước kiểm trước khi gửi.
@@ -369,10 +620,10 @@ def _hoi_mot_lan(prompt: str, done, timeout: float, url: str = "") -> tuple[str,
             if s.get("limit"):
                 raise ChatGPTHetHanMuc("ChatGPT báo hết lượt nhắn hoặc đang quá tải.")
             continue
-        text = str(s.get("text") or "")
+        text = bo_nhan_dau(str(s.get("text") or ""))
         now = time.time()
         if text != last_text:
-            last_text, changed_at = text, now
+            last_text, changed_at, moc_tien_trien = text, now, now
             continue
         if done(text) and now - changed_at >= SETTLE:
             link = str(chat_web._eval(cdp, sid, "location.href") or "")
@@ -386,13 +637,31 @@ def _hoi_mot_lan(prompt: str, done, timeout: float, url: str = "") -> tuple[str,
 
 # ---------------------------------------------------------------- API cho phần còn lại của app
 
+def _cuoc_gan_nhat() -> str:
+    """Link cuộc trò chuyện GẦN NHẤT của tài khoản (đầu danh sách ở thanh bên của chatgpt.com), "" nếu không thấy. Dùng khi việc văn bản chưa nhớ cuộc nào: quy ước của mọi AI chat là dùng lại
+    đoạn chat gần nhất thay vì mở đoạn mới (người dùng nhắc lại 13/11/2026 khi ChatGPT để lại hàng loạt chat "Dịch sang tiếng Việt"). Mọi lỗi đều nuốt (trả ""): `_hoi_mot_lan` sẽ tự xử lý.
+    Gọi khi đang giữ `_browser_lock`."""
+    try:
+        cdp, sid = _page()
+        cdp.call("Page.navigate", {"url": URL_TRANG_CHU}, session=sid, timeout=PAGE_TIMEOUT)
+        t0 = time.time()
+        while time.time() - t0 < 12:
+            href = str(chat_web._eval(cdp, sid, "(() => { const a = document.querySelector('a[href^=\"/c/\"]'); return a ? a.getAttribute('href') : ''; })()") or "")
+            if href.startswith("/c/") and len(href) > 4:
+                return "https://chatgpt.com" + href.split("?")[0].split("#")[0]
+            time.sleep(1.0)
+    except Exception:
+        pass
+    return ""
+
+
 def ask(prompt: str, done, timeout: float = ASK_TIMEOUT, url: str = "") -> tuple[str, str]:
     """Hỏi ChatGPT. `url` rỗng: cuộc trò chuyện MỚI (tab Nội dung khi Page chưa có cuộc riêng). `url` là link cuộc: tiếp tục cuộc đó (giữ ngữ cảnh,
     không tạo cuộc mới; cuộc đó không còn thì mở cuộc mới). `url=CUOC_VAN_BAN` (mọi việc văn bản của AI dịch): tiếp tục cuộc dùng gần nhất và nhớ
     lại link; cuộc đó lỗi (không trả lời, sai định dạng, không gõ được...) thì quên nó để lần thử lại mở cuộc mới — chưa đăng nhập, bị xác minh, hết
     lượt hay trình duyệt hỏng không phải lỗi của cuộc nên giữ. Mọi prompt phải tự đủ bối cảnh vì cuộc dùng chung cho nhiều việc. Trả (chữ trả lời,
     link cuộc trò chuyện hoặc ""). `ChatGPTHetHanMuc` khi hết lượt (nghỉ HET_HAN_MUC_NGHI giây)."""
-    global _het_han_muc_den
+    global _het_han_muc_den, _loi_lien_tiep
     van_ban = url == CUOC_VAN_BAN
     with _login_lock:
         if _login["state"] == "waiting":
@@ -402,6 +671,8 @@ def ask(prompt: str, done, timeout: float = ASK_TIMEOUT, url: str = "") -> tuple
     try:
         if van_ban:
             url = cuoc_van_ban()          # đọc trong khoá: lượt ngay trước vừa ghi link là lượt này thấy
+            if not url:
+                url = _cuoc_gan_nhat()    # chưa nhớ cuộc nào: dùng cuộc gần nhất của tài khoản, không mở cuộc mới
         try:
             text, link = _hoi_mot_lan(prompt, done, timeout, url)
         except ChatGPTCuocDay:
@@ -414,6 +685,7 @@ def ask(prompt: str, done, timeout: float = ASK_TIMEOUT, url: str = "") -> tuple
             _session["used"] = time.time()
         if van_ban and link:
             _ghi_cuoc_van_ban(link)
+        _loi_lien_tiep = 0
     except ChatGPTHetHanMuc as e:
         _het_han_muc_den = time.time() + HET_HAN_MUC_NGHI
         _set_last(False, str(e))
@@ -422,7 +694,12 @@ def ask(prompt: str, done, timeout: float = ASK_TIMEOUT, url: str = "") -> tuple
         if _session is not None:
             _session["used"] = time.time()
         if van_ban and str(e) not in (MSG_CHUA_DANG_NHAP, MSG_THU_THACH):
-            quen_cuoc_van_ban()           # cuộc này lỗi: lần thử lại mở cuộc mới
+            # Quy ước "dùng lại chat gần nhất": một lần lỗi KHÔNG bỏ cuộc (trước đây mọi lỗi đều bỏ, nên lỗi đọc câu trả lời khiến mỗi lần thử đẻ ra một chat mới, bị coi là spam). Chỉ khi cuộc
+            # này lỗi liên tiếp LOI_LIEN_TIEP_DOI_CUOC lần mới coi là hỏng thật và lần sau mở cuộc mới (cuộc đầy hoặc đã xoá có đường xử lý riêng).
+            _loi_lien_tiep += 1
+            if _loi_lien_tiep >= LOI_LIEN_TIEP_DOI_CUOC:
+                quen_cuoc_van_ban()
+                _loi_lien_tiep = 0
         _set_last(False, str(e))
         raise ChatGPTWebError(str(e)) from None
     except Exception as e:

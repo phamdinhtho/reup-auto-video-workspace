@@ -21,7 +21,9 @@ class _Cau(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         for p in (mock.patch.object(chatgpt_web, "CONFIG_FILE", Path(self.tmp.name) / "g.json"),
-                  mock.patch.object(chatgpt_web, "_het_han_muc_den", 0.0)):
+                  mock.patch.object(chatgpt_web, "_het_han_muc_den", 0.0),
+                  mock.patch.object(chatgpt_web, "_loi_lien_tiep", 0),
+                  mock.patch.object(chatgpt_web, "_cuoc_gan_nhat", return_value="")):       # không mở trình duyệt thật để tìm cuộc gần nhất
             p.start()
             self.addCleanup(p.stop)
 
@@ -47,15 +49,56 @@ class DungLaiCuocTest(_Cau):
         self.assertEqual(self.mo, ["", CUOC_A, CUOC_A])
         self.assertEqual(chatgpt_web.cuoc_van_ban(), CUOC_A)
 
-    def test_cuoc_loi_thi_quen_de_lan_thu_lai_mo_cuoc_moi(self):
-        with self.hoi(("a", CUOC_A), chatgpt_web.ChatGPTWebError("ChatGPT không phản hồi sau 300 giây."), ("c", CUOC_B), ("d", CUOC_B)):
+    def test_mot_lan_loi_khong_bo_cuoc_nen_lan_thu_lai_van_dung_cuoc_cu(self):
+        """13/11/2026: trước đây MỌI lỗi đều bỏ cuộc nên lỗi đọc câu trả lời khiến mỗi lần thử đẻ ra một chat mới (bị coi là spam)."""
+        loi = chatgpt_web.ChatGPTWebError("ChatGPT trả về kết quả sai định dạng (nhận được: \"...\").")
+        with self.hoi(("a", CUOC_A), loi, ("c", CUOC_A), ("d", CUOC_A)):
             chatgpt_web.ask("p", lambda t: True, url=chatgpt_web.CUOC_VAN_BAN)
             with self.assertRaises(chatgpt_web.ChatGPTWebError):
                 chatgpt_web.ask("p", lambda t: True, url=chatgpt_web.CUOC_VAN_BAN)
-            self.assertEqual(chatgpt_web.cuoc_van_ban(), "")
+            self.assertEqual(chatgpt_web.cuoc_van_ban(), CUOC_A, "một lần lỗi vẫn giữ cuộc")
             chatgpt_web.ask("p", lambda t: True, url=chatgpt_web.CUOC_VAN_BAN)
             chatgpt_web.ask("p", lambda t: True, url=chatgpt_web.CUOC_VAN_BAN)
-        self.assertEqual(self.mo, ["", CUOC_A, "", CUOC_B])
+        self.assertEqual(self.mo, ["", CUOC_A, CUOC_A, CUOC_A], "không lần nào mở cuộc mới sau lần đầu")
+
+    def test_loi_hoai_khong_het_moi_bo_cuoc_sau_nhieu_lan_lien_tiep(self):
+        n = chatgpt_web.LOI_LIEN_TIEP_DOI_CUOC
+        loi = chatgpt_web.ChatGPTWebError("ChatGPT không phản hồi sau 300 giây.")
+        chatgpt_web._update_config(cuoc_van_ban=CUOC_A)
+        with self.hoi(*([loi] * n), ("x", CUOC_B)):
+            for k in range(n):
+                with self.assertRaises(chatgpt_web.ChatGPTWebError):
+                    chatgpt_web.ask("p", lambda t: True, url=chatgpt_web.CUOC_VAN_BAN)
+                self.assertEqual(chatgpt_web.cuoc_van_ban(), CUOC_A if k < n - 1 else "", f"lần lỗi thứ {k + 1}")
+            chatgpt_web.ask("p", lambda t: True, url=chatgpt_web.CUOC_VAN_BAN)
+        self.assertEqual(self.mo, [CUOC_A] * n + [""], "đủ số lần lỗi liên tiếp mới mở cuộc mới")
+        self.assertEqual(chatgpt_web.cuoc_van_ban(), CUOC_B)
+
+    def test_thanh_cong_dat_lai_bo_dem_loi_lien_tiep(self):
+        loi = chatgpt_web.ChatGPTWebError("ChatGPT không phản hồi sau 300 giây.")
+        n = chatgpt_web.LOI_LIEN_TIEP_DOI_CUOC
+        chatgpt_web._update_config(cuoc_van_ban=CUOC_A)
+        with self.hoi(*([loi] * (n - 1)), ("ok", CUOC_A), *([loi] * (n - 1))):
+            for _ in range(n - 1):
+                with self.assertRaises(chatgpt_web.ChatGPTWebError):
+                    chatgpt_web.ask("p", lambda t: True, url=chatgpt_web.CUOC_VAN_BAN)
+            chatgpt_web.ask("p", lambda t: True, url=chatgpt_web.CUOC_VAN_BAN)
+            for _ in range(n - 1):
+                with self.assertRaises(chatgpt_web.ChatGPTWebError):
+                    chatgpt_web.ask("p", lambda t: True, url=chatgpt_web.CUOC_VAN_BAN)
+        self.assertEqual(chatgpt_web.cuoc_van_ban(), CUOC_A, "lỗi bị ngắt quãng bởi một lần thành công thì không cộng dồn")
+
+    def test_chua_nho_cuoc_nao_thi_dung_cuoc_gan_nhat_cua_tai_khoan_khong_mo_cuoc_moi(self):
+        with mock.patch.object(chatgpt_web, "_cuoc_gan_nhat", return_value=CUOC_A), self.hoi(("a", CUOC_A), ("b", CUOC_A)):
+            chatgpt_web.ask("p", lambda t: True, url=chatgpt_web.CUOC_VAN_BAN)
+            chatgpt_web.ask("p", lambda t: True, url=chatgpt_web.CUOC_VAN_BAN)
+        self.assertEqual(self.mo, [CUOC_A, CUOC_A])
+        self.assertEqual(chatgpt_web.cuoc_van_ban(), CUOC_A)
+
+    def test_tab_noi_dung_khong_di_tim_cuoc_gan_nhat(self):
+        with mock.patch.object(chatgpt_web, "_cuoc_gan_nhat", side_effect=AssertionError("tab Nội dung không dùng cuộc gần nhất")), self.hoi(("x", CUOC_B)):
+            chatgpt_web.ask("p", lambda t: True)
+        self.assertEqual(self.mo, [""])
 
     def test_loi_khong_phai_cua_cuoc_thi_giu_cuoc(self):
         """Chưa đăng nhập, bị xác minh, hết lượt: mở cuộc mới không giúp gì nên giữ cuộc đang dùng."""
@@ -79,6 +122,39 @@ class DungLaiCuocTest(_Cau):
         with mock.patch.object(chatgpt_web, "ask", return_value=('```json\n[{"text": "xin chào", "src": "zh"}]\n```', CUOC_A)) as ask:
             self.assertEqual(dich._translate_chatgpt(["你好"], "vi")[0]["text"], "xin chào")
         self.assertEqual(ask.call_args.kwargs.get("url"), chatgpt_web.CUOC_VAN_BAN)
+
+
+class CuocGanNhatVaDocTraLoiTest(unittest.TestCase):
+    def test_cuoc_gan_nhat_lay_link_dau_thanh_ben(self):
+        cdp = mock.Mock()
+        seq = iter(["", "", "/c/6af73193-ad4c-83ec-8eea-0ac43e375399?x=1"])               # thanh bên dựng chậm: vài lần đầu chưa có
+        with mock.patch.object(chatgpt_web, "_page", return_value=(cdp, "sid")), mock.patch.object(chatgpt_web.chat_web, "_eval", lambda c, s, e, timeout=20: next(seq)), \
+                mock.patch.object(chatgpt_web.time, "sleep", lambda s: None):
+            self.assertEqual(chatgpt_web._cuoc_gan_nhat(), "https://chatgpt.com/c/6af73193-ad4c-83ec-8eea-0ac43e375399")
+        self.assertEqual(cdp.call.call_args_list[0].args[0], "Page.navigate")
+
+    def test_cuoc_gan_nhat_loi_thi_tra_rong_chu_khong_nem(self):
+        with mock.patch.object(chatgpt_web, "_page", side_effect=RuntimeError("trình duyệt hỏng")):
+            self.assertEqual(chatgpt_web._cuoc_gan_nhat(), "")
+
+    def test_cuoc_gan_nhat_khong_thay_link_thi_rong(self):
+        clock = {"t": 0.0}
+
+        def now():
+            clock["t"] += 3.0
+            return clock["t"]
+        with mock.patch.object(chatgpt_web, "_page", return_value=(mock.Mock(), "sid")), mock.patch.object(chatgpt_web.chat_web, "_eval", lambda c, s, e, timeout=20: ""), \
+                mock.patch.object(chatgpt_web.time, "sleep", lambda s: None), mock.patch.object(chatgpt_web.time, "time", now):
+            self.assertEqual(chatgpt_web._cuoc_gan_nhat(), "")
+
+    def test_bo_chon_cau_tra_loi_moi_dung_dau_va_bo_nhan_an(self):
+        """Đã đo 13/11/2026: giao diện mới không còn data-message-author-role; lượt trả lời là div[data-content-search-unit-key$=":assistant"] kèm tiêu đề ẩn "ChatGPT đã nói:"."""
+        self.assertEqual(chatgpt_web.MESSAGE_SELECTORS[0], '[data-content-search-unit-key$=":assistant"]')
+        self.assertIn('[data-message-author-role="assistant"]', chatgpt_web.MESSAGE_SELECTORS, "bộ chọn cũ vẫn còn cho giao diện cũ")
+        self.assertEqual(chatgpt_web.bo_nhan_dau("ChatGPT đã nói:\n[1, 2]"), "[1, 2]")
+        self.assertEqual(chatgpt_web.bo_nhan_dau("ChatGPT said: hi"), "hi")
+        self.assertEqual(chatgpt_web.bo_nhan_dau("[\"ChatGPT đã nói\"]"), "[\"ChatGPT đã nói\"]", "chỉ bỏ nhãn ở ĐẦU chữ")
+        self.assertEqual(chatgpt_web.bo_nhan_dau(""), "")
 
 
 class CuocDayTest(_Cau):
@@ -140,11 +216,13 @@ class HoiMotLanCuocDayTest(unittest.TestCase):
         with mock.patch.object(chatgpt_web, "_page", return_value=(cdp, "s")), \
              mock.patch.object(chatgpt_web, "_cho_o_chat", return_value={"input": True}), \
              mock.patch.object(chatgpt_web, "_go_chu", side_effect=lambda *a, **k: go.append(a[2])), \
+             mock.patch.object(chatgpt_web, "_don_o_soan"), mock.patch.object(chatgpt_web, "_gui_tin"), \
              mock.patch.object(chatgpt_web.chat_web, "_press_enter"), \
              mock.patch.object(chatgpt_web.chat_web, "_eval", return_value="https://chatgpt.com/c/moi"), \
              mock.patch.object(chatgpt_web, "_cuoc_day", side_effect=lambda *a, **k: ds.pop(0) if ds else False), \
              mock.patch.object(chatgpt_web, "_state", side_effect=lambda *a, **k: st.pop(0) if len(st) > 1 else st[0]), \
              mock.patch.object(chatgpt_web.time, "sleep"), \
+             mock.patch.object(chatgpt_web, "CUOC_DAY_CHO", 0.0), \
              mock.patch.object(chatgpt_web, "SETTLE", 0.0):
             try:
                 kq = chatgpt_web._hoi_mot_lan("p", lambda t: True, 5.0, url)
@@ -180,6 +258,333 @@ class HoiMotLanCuocDayTest(unittest.TestCase):
         """Lượt này làm đầy cuộc NHƯNG câu trả lời đã có: giữ câu trả lời, lượt sau mới sang cuộc mới."""
         kq, mo, go = self.chay(day=[False, True, True], states=[self.TRA_LOI])
         self.assertEqual(kq[0], "xin chào")
+
+
+TRONG = {"typed": 0, "chips": 0, "send": False, "send_on": False, "stop": False}
+DANG_XU_LY = {"typed": 0, "chips": 1, "send": True, "send_on": True, "stop": True}       # văn bản dài đã thành thẻ, nút tròn còn hiện "Ngừng" (đã đo ~7 giây)
+SAN_SANG = {"typed": 0, "chips": 1, "send": True, "send_on": True, "stop": False}
+
+
+class _KhungSoan:
+    """Khung soạn tin giả của chatgpt.com: kịch bản trạng thái (`states`, phần tử cuối lặp lại), ghi lại số lần bấm nút Gửi / Enter / xoá nháp."""
+
+    def __init__(self, states, gui_bang="nut", paste_len=0, typed_len=0):
+        self.states = list(states)
+        self.gui_bang = gui_bang                    # "nut": chỉ nút Gửi gửi được; "enter": chỉ Enter; "khong": không cách nào
+        self.paste_len, self.typed_len = paste_len, typed_len
+        self.doc = 0
+        self.clicks = self.enters = self.xoa = 0
+        self.doc_khi_bam = None
+        self.sent = False
+
+    def eval(self, cdp, sid, expression, timeout=20):
+        if "send_on" in expression:
+            self.doc += 1
+            return json.dumps(self.states.pop(0) if len(self.states) > 1 else self.states[0])
+        if "execCommand" in expression:
+            self.xoa += 1
+            self.states = [TRONG]
+            return True
+        if "b.click()" in expression and "send-button" in expression:
+            self.clicks += 1
+            self.doc_khi_bam = self.doc
+            self.sent = self.sent or self.gui_bang == "nut"
+            return True
+        if "trong:" in expression:
+            return json.dumps({"trong": self.sent, "thay": self.sent})
+        if "ClipboardEvent" in expression:
+            return self.paste_len
+        if "activeElement" in expression:
+            return True
+        if "el.value" in expression:
+            return self.typed_len
+        return None
+
+    def enter(self, cdp, sid):
+        self.enters += 1
+        self.sent = self.sent or self.gui_bang == "enter"
+
+
+class KhungSoanTest(unittest.TestCase):
+    def chay(self, ham, khung, *args, **kw):
+        cdp = mock.Mock()
+        clock = {"t": 0.0}
+
+        def now():
+            clock["t"] += 0.5
+            return clock["t"]
+        with mock.patch.object(chatgpt_web.chat_web, "_eval", khung.eval), mock.patch.object(chatgpt_web.chat_web, "_press_enter", khung.enter), \
+                mock.patch.object(chatgpt_web.time, "sleep", lambda s: None), mock.patch.object(chatgpt_web.time, "time", now):
+            self.cdp = cdp
+            return ham(cdp, "sid", *args, **kw)
+
+    # ---- dán
+    def test_van_ban_dai_thanh_the_dinh_kem_thi_khong_dan_lai_lan_nua(self):
+        """Ô nhập trống nhưng có thẻ "Văn bản đã dán": trước đây coi là chưa dán được rồi dán trùng bằng insertText."""
+        khung = _KhungSoan([SAN_SANG], paste_len=0)
+        self.chay(chatgpt_web._go_chu, khung, "văn bản rất dài")
+        self.cdp.call.assert_not_called()
+
+    def test_van_ban_ngan_nam_trong_o_thi_xong_ngay(self):
+        khung = _KhungSoan([{**TRONG, "typed": 40, "send": True, "send_on": True}], paste_len=40)
+        self.chay(chatgpt_web._go_chu, khung, "ngắn")
+        self.cdp.call.assert_not_called()
+
+    def test_dan_khong_vao_thi_thu_go_tung_phim_roi_bao_loi_neu_van_khong(self):
+        khung = _KhungSoan([TRONG], paste_len=0)
+        with self.assertRaises(chatgpt_web.ChatGPTWebError) as cm:
+            self.chay(chatgpt_web._go_chu, khung, "x")
+        self.assertIn("Không gõ được", str(cm.exception))
+        self.assertEqual(self.cdp.call.call_count, chatgpt_web.TYPE_ATTEMPTS - 1)            # lần đầu dán bằng paste, các lần sau insertText
+
+    # ---- chờ nút Gửi
+    def test_con_nut_ngung_thi_chua_gui_den_khi_thanh_gui(self):
+        khung = _KhungSoan([DANG_XU_LY] * 12 + [SAN_SANG], gui_bang="nut")
+        self.chay(chatgpt_web._gui_tin, khung, "ref-abc")
+        self.assertEqual((khung.clicks, khung.enters), (1, 0))
+        self.assertGreaterEqual(khung.doc_khi_bam, 13, "chỉ bấm Gửi sau khi nút Ngừng đã hết (thẻ dán xử lý xong)")
+
+    def test_het_gio_ma_nut_gui_chua_san_sang_thi_bao_loi_ro_va_khong_gui(self):
+        khung = _KhungSoan([DANG_XU_LY])
+        with self.assertRaises(chatgpt_web.ChatGPTWebError) as cm:
+            self.chay(chatgpt_web._gui_tin, khung, "ref-abc")
+        msg = str(cm.exception)
+        self.assertIn("chưa sẵn sàng nhận tin", msg)
+        self.assertIn("nút Ngừng=có", msg)
+        self.assertEqual((khung.clicks, khung.enters), (0, 0), "không gửi bừa khi nút chưa sẵn sàng")
+
+    def test_nut_gui_bi_tat_thi_cung_phai_cho(self):
+        khung = _KhungSoan([{**SAN_SANG, "send_on": False}] * 4 + [SAN_SANG])
+        self.chay(chatgpt_web._gui_tin, khung, "ref-abc")
+        self.assertGreaterEqual(khung.doc_khi_bam, 5)
+
+    def test_nut_gui_bi_khoa_ma_trang_bao_cuoc_day_thi_sang_cuoc_moi_ngay(self):
+        """Đã đo 13/11/2026: cuộc đầy cửa sổ ngữ cảnh thì tin dài bị khoá nút Gửi (không phải thẻ đang xử lý); trước đây chờ cả phút rồi báo lỗi mơ hồ."""
+        khung = _KhungSoan([{**SAN_SANG, "send_on": False}])
+        with mock.patch.object(chatgpt_web, "_cuoc_day", return_value=True):
+            with self.assertRaises(chatgpt_web.ChatGPTCuocDay):
+                self.chay(chatgpt_web._gui_tin, khung, "ref-abc")
+        self.assertEqual((khung.clicks, khung.enters), (0, 0))
+
+    def test_nut_gui_bi_khoa_nhung_khong_phai_cuoc_day_thi_van_cho_het_gio(self):
+        khung = _KhungSoan([{**SAN_SANG, "send_on": False}])
+        with mock.patch.object(chatgpt_web, "_cuoc_day", return_value=False):
+            with self.assertRaises(chatgpt_web.ChatGPTWebError) as cm:
+                self.chay(chatgpt_web._gui_tin, khung, "ref-abc")
+        self.assertNotIsInstance(cm.exception, chatgpt_web.ChatGPTCuocDay)
+        self.assertIn("chưa sẵn sàng nhận tin", str(cm.exception))
+
+    def test_nut_gui_da_bat_thi_khong_quet_bieu_ngu_cuoc_day(self):
+        khung = _KhungSoan([SAN_SANG])
+        with mock.patch.object(chatgpt_web, "_cuoc_day", side_effect=AssertionError("nút Gửi bật thì không cần quét cả trang")):
+            self.chay(chatgpt_web._gui_tin, khung, "ref-abc")
+        self.assertEqual(khung.clicks, 1)
+
+    def test_o_trong_hoan_toan_thi_khong_gui(self):
+        khung = _KhungSoan([{**TRONG, "send": True, "send_on": True}])
+        with self.assertRaises(chatgpt_web.ChatGPTWebError):
+            self.chay(chatgpt_web._gui_tin, khung, "ref-abc")
+        self.assertEqual(khung.clicks, 0)
+
+    # ---- kiểm tin đã đi
+    def test_bam_gui_khong_an_thi_thu_enter(self):
+        khung = _KhungSoan([SAN_SANG], gui_bang="enter")
+        self.chay(chatgpt_web._gui_tin, khung, "ref-abc")
+        self.assertGreaterEqual(khung.clicks, 1)
+        self.assertEqual(khung.enters, 1)
+
+    def test_khong_cach_nao_gui_duoc_thi_bao_loi_thay_vi_cho_het_gio(self):
+        khung = _KhungSoan([SAN_SANG], gui_bang="khong")
+        with self.assertRaises(chatgpt_web.ChatGPTWebError) as cm:
+            self.chay(chatgpt_web._gui_tin, khung, "ref-abc")
+        self.assertIn("không gửi được tin", str(cm.exception))
+        self.assertEqual(khung.clicks + khung.enters, chatgpt_web.GUI_THU_TOI_DA)
+
+    def test_da_gui_can_ca_o_trong_va_thay_ma_cua_luot(self):
+        class K(_KhungSoan):
+            def eval(self, cdp, sid, expression, timeout=20):
+                if "trong:" in expression:
+                    return json.dumps(self.kq)
+                return super().eval(cdp, sid, expression, timeout)
+        for kq, mong in (({"trong": True, "thay": True}, True), ({"trong": False, "thay": True}, False), ({"trong": True, "thay": False}, False)):
+            khung = K([SAN_SANG])
+            khung.kq = kq
+            with self.subTest(kq=kq):
+                self.assertEqual(self.chay(chatgpt_web._da_gui, khung, "ref-abc", 3.0), mong)
+
+    # ---- dọn nháp
+    def test_don_nhap_cu_truoc_khi_dan(self):
+        khung = _KhungSoan([{**TRONG, "typed": 5753, "chips": 1}])
+        self.chay(chatgpt_web._don_o_soan, khung)
+        self.assertEqual(khung.xoa, 1)
+        self.assertEqual(khung.states, [TRONG])
+
+    def test_o_da_trong_thi_khong_xoa_gi(self):
+        khung = _KhungSoan([TRONG])
+        self.chay(chatgpt_web._don_o_soan, khung)
+        self.assertEqual(khung.xoa, 0)
+
+    def test_xoa_khong_duoc_thi_thoi_khong_chan_viec(self):
+        class K(_KhungSoan):
+            def eval(self, cdp, sid, expression, timeout=20):
+                if "execCommand" in expression:
+                    self.xoa += 1
+                    return True                                     # không xoá được: trạng thái vẫn còn nháp
+                return super().eval(cdp, sid, expression, timeout)
+        khung = K([{**TRONG, "typed": 9}])
+        self.chay(chatgpt_web._don_o_soan, khung)
+        self.assertEqual(khung.xoa, 3)
+
+    def test_hoi_mot_lan_don_nhap_roi_dan_roi_gui_theo_thu_tu(self):
+        thu_tu = []
+        cdp = mock.Mock()
+        with mock.patch.object(chatgpt_web, "_page", return_value=(cdp, "s")), mock.patch.object(chatgpt_web, "_cho_o_chat", return_value={"input": True}), \
+                mock.patch.object(chatgpt_web, "_cuoc_day", return_value=False), \
+                mock.patch.object(chatgpt_web, "_don_o_soan", side_effect=lambda *a, **k: thu_tu.append("don")), \
+                mock.patch.object(chatgpt_web, "_go_chu", side_effect=lambda *a, **k: thu_tu.append("dan")), \
+                mock.patch.object(chatgpt_web, "_gui_tin", side_effect=lambda *a, **k: thu_tu.append("gui")), \
+                mock.patch.object(chatgpt_web.chat_web, "_eval", return_value="https://chatgpt.com/c/moi"), \
+                mock.patch.object(chatgpt_web, "_state", return_value={"n": 1, "text": "xin chào", "typed": 0, "path": "/c/moi"}), \
+                mock.patch.object(chatgpt_web.time, "sleep"), mock.patch.object(chatgpt_web, "SETTLE", 0.0):
+            text, _ = chatgpt_web._hoi_mot_lan("p", lambda t: True, 5.0, "")
+        self.assertEqual(thu_tu, ["don", "dan", "gui"])
+        self.assertEqual(text, "xin chào")
+
+
+class PendingTest(unittest.TestCase):
+    """Kiểm phản hồi (13/11/2026): gửi xong mà ChatGPT không trả lời (pending) hoặc kẹt giữa chừng thì làm mới trang để xem tin đã lên máy chủ chưa, gửi lại nếu chưa, và báo `ChatGPTPending`
+    nếu vẫn không được, thay vì chờ hết giờ rồi để bước bị lặng lẽ bỏ qua."""
+    PENDING = {"n": 0, "text": "", "typed": 0, "streaming": 0, "path": "/c/aaaa-1111"}
+    TRA_LOI = {"n": 1, "text": "xin chào", "typed": 0, "streaming": 0, "path": "/c/aaaa-1111"}
+    DANG_VIET_KET = {"n": 1, "text": "xin chà", "typed": 0, "streaming": 1, "path": "/c/aaaa-1111"}
+
+    def chay(self, *, state_truoc, state_sau=None, thay_tin=True, done=lambda t: True):
+        """`state_truoc`: trạng thái trang TRƯỚC khi làm mới; `state_sau` (mặc định TRA_LOI): sau khi làm mới. Trả (kết quả hoặc lỗi, số lần làm mới, số lần dán, số lần gửi)."""
+        self.moi = 0
+        self.dan = 0
+        self.gui = 0
+        sau = state_sau if state_sau is not None else self.TRA_LOI
+        clock = {"t": 0.0}
+
+        def now():
+            clock["t"] += 1.0
+            return clock["t"]
+
+        def lam_moi(*a, **k):
+            self.moi += 1
+            return thay_tin
+        cdp = mock.Mock()
+        with mock.patch.object(chatgpt_web, "_page", return_value=(cdp, "s")), mock.patch.object(chatgpt_web, "_cho_o_chat", return_value={"input": True}), \
+                mock.patch.object(chatgpt_web, "_cuoc_day", return_value=False), mock.patch.object(chatgpt_web, "_don_o_soan"), \
+                mock.patch.object(chatgpt_web, "_go_chu", side_effect=lambda *a, **k: setattr(self, "dan", self.dan + 1)), \
+                mock.patch.object(chatgpt_web, "_gui_tin", side_effect=lambda *a, **k: setattr(self, "gui", self.gui + 1)), \
+                mock.patch.object(chatgpt_web, "_lam_moi_trang", side_effect=lam_moi), \
+                mock.patch.object(chatgpt_web.chat_web, "_eval", return_value="https://chatgpt.com/c/aaaa-1111"), \
+                mock.patch.object(chatgpt_web, "_state", side_effect=lambda *a, **k: sau if self.moi else state_truoc), \
+                mock.patch.object(chatgpt_web.time, "sleep"), mock.patch.object(chatgpt_web.time, "time", now), \
+                mock.patch.object(chatgpt_web, "PENDING_SAU", 10), mock.patch.object(chatgpt_web, "STUCK_SAU", 10), \
+                mock.patch.object(chatgpt_web, "SETTLE", 0.0), mock.patch.object(chatgpt_web, "CUOC_DAY_CHO", 0.0):
+            try:
+                kq = chatgpt_web._hoi_mot_lan("p", done, 600.0, CUOC_A)
+            except Exception as e:                   # noqa: BLE001 - trả lỗi để test kiểm loại lỗi
+                kq = e
+        return kq, self.moi, self.dan, self.gui
+
+    def test_pending_lam_moi_thay_tin_da_len_thi_doc_lai_cau_tra_loi_khong_gui_lai(self):
+        kq, moi, dan, gui = self.chay(state_truoc=self.PENDING, thay_tin=True)
+        self.assertEqual(kq[0], "xin chào")
+        self.assertEqual((moi, dan, gui), (1, 1, 1), "tin đã lên máy chủ thì chỉ làm mới trang, không dán và gửi lần nữa")
+
+    def test_pending_lam_moi_khong_thay_tin_thi_gui_lai_dung_tin(self):
+        kq, moi, dan, gui = self.chay(state_truoc=self.PENDING, thay_tin=False)
+        self.assertEqual(kq[0], "xin chào")
+        self.assertEqual((moi, dan, gui), (1, 2, 2), "máy chủ chưa nhận tin: dán và gửi lại một lần")
+
+    def test_pending_mai_khong_het_thi_bao_chatgpt_pending_sau_so_lan_lam_moi_toi_da(self):
+        kq, moi, dan, gui = self.chay(state_truoc=self.PENDING, state_sau=self.PENDING, thay_tin=True)
+        self.assertIsInstance(kq, chatgpt_web.ChatGPTPending)
+        self.assertIn("pending", str(kq))
+        self.assertEqual(moi, chatgpt_web.PENDING_LAM_MOI_TOI_DA)
+
+    def test_dang_viet_ma_chu_dung_yen_thi_cung_lam_moi_de_doc_lai(self):
+        kq, moi, dan, gui = self.chay(state_truoc=self.DANG_VIET_KET, thay_tin=True, done=lambda t: t == "xin chào")
+        self.assertEqual(kq[0], "xin chào")
+        self.assertEqual((moi, dan, gui), (1, 1, 1))
+
+    def test_dang_tra_loi_binh_thuong_thi_khong_lam_moi(self):
+        kq, moi, dan, gui = self.chay(state_truoc=self.TRA_LOI)
+        self.assertEqual(kq[0], "xin chào")
+        self.assertEqual(moi, 0)
+
+    def test_chatgpt_pending_la_loi_chatgpt_nen_cac_noi_goi_bat_duoc_nhu_cu(self):
+        self.assertTrue(issubclass(chatgpt_web.ChatGPTPending, chatgpt_web.ChatGPTWebError))
+        self.assertFalse(issubclass(chatgpt_web.ChatGPTPending, chatgpt_web.ChatGPTHetHanMuc))
+
+
+class NeoTheoMocTest(unittest.TestCase):
+    """Neo theo số khối trả lời thay vì mã ref- (13/11/2026): tin dài bị chatgpt.com chuyển thành tệp đính kèm nên mã ref-
+    biến mất khỏi trang; code dựa vào mốc số tin người dùng và các khối trả lời xuất hiện sau mốc."""
+
+    def test_dau_moc_va_tra_loi_theo_moc_chong_loi_eval(self):
+        cdp = mock.Mock()
+        with mock.patch.object(chatgpt_web.chat_web, "_eval", side_effect=RuntimeError("eval lỗi")):
+            self.assertEqual(chatgpt_web._dau_moc(cdp, "s"), {"user": 0, "sels": {}})
+            self.assertEqual(chatgpt_web._tra_loi_theo_moc(cdp, "s", {"user": 0}), {"n": 0, "text": ""})
+
+        with mock.patch.object(chatgpt_web.chat_web, "_eval", return_value=json.dumps({"user": 3, "sels": {"sel": 2}})):
+            self.assertEqual(chatgpt_web._dau_moc(cdp, "s"), {"user": 3, "sels": {"sel": 2}})
+
+        with mock.patch.object(chatgpt_web.chat_web, "_eval", return_value=json.dumps({"n": 1, "text": "câu trả lời", "sel": "sel"})):
+            self.assertEqual(chatgpt_web._tra_loi_theo_moc(cdp, "s", {"user": 3}), {"n": 1, "text": "câu trả lời", "sel": "sel"})
+
+    def test_da_gui_nhan_tin_di_qua_so_tin_user_hoac_nut_ngung(self):
+        cdp = mock.Mock()
+        # Không có ref- nhưng có stop button (đang trả lời)
+        with mock.patch.object(chatgpt_web.chat_web, "_eval", return_value=json.dumps({"trong": True, "thay": False, "stop": True, "user": 1})):
+            self.assertTrue(chatgpt_web._da_gui(cdp, "s", "ref-1", cho=0.1, moc={"user": 1}))
+
+        # Không có ref- và không có stop nhưng số tin user tăng so với mốc
+        with mock.patch.object(chatgpt_web.chat_web, "_eval", return_value=json.dumps({"trong": True, "thay": False, "stop": False, "user": 2})):
+            self.assertTrue(chatgpt_web._da_gui(cdp, "s", "ref-1", cho=0.1, moc={"user": 1}))
+
+        # Ô soạn chưa trống thì chưa coi là đã gửi
+        with mock.patch.object(chatgpt_web.chat_web, "_eval", return_value=json.dumps({"trong": False, "thay": False, "stop": False, "user": 2})):
+            self.assertFalse(chatgpt_web._da_gui(cdp, "s", "ref-1", cho=0.1, moc={"user": 1}))
+
+    def test_tin_da_len_kiem_qua_moc_khi_khong_thay_nonce(self):
+        cdp = mock.Mock()
+        moc = {"user": 1, "sels": {"sel": 1}}
+        # Không thấy nonce nhưng user tăng
+        with mock.patch.object(chatgpt_web.chat_web, "_eval", side_effect=["khác", json.dumps({"user": 2})]):
+            self.assertTrue(chatgpt_web._tin_da_len(cdp, "s", "ref-1", moc))
+
+        # Không thấy nonce, user không tăng, nhưng có khối trả lời mới sau mốc
+        with mock.patch.object(chatgpt_web.chat_web, "_eval", side_effect=["khác", json.dumps({"user": 1}), json.dumps({"n": 1, "text": "abc"})]):
+            self.assertTrue(chatgpt_web._tin_da_len(cdp, "s", "ref-1", moc))
+
+        # Không dấu hiệu nào
+        with mock.patch.object(chatgpt_web.chat_web, "_eval", side_effect=["khác", json.dumps({"user": 1}), json.dumps({"n": 0, "text": ""})]):
+            self.assertFalse(chatgpt_web._tin_da_len(cdp, "s", "ref-1", moc))
+
+    def test_hoi_mot_lan_doc_cau_tra_loi_theo_moc_khi_mat_ma_ref(self):
+        cdp = mock.Mock()
+        # State không có start (diag.start = False do mã ref- nằm trong tệp đính kèm bị ẩn), nhưng tra_loi_theo_moc thấy khối mới
+        state_khong_start = {"n": 0, "text": "", "typed": 0, "streaming": 0, "diag": {"start": False}, "path": "/c/moi"}
+        with mock.patch.object(chatgpt_web, "_page", return_value=(cdp, "s")), \
+                mock.patch.object(chatgpt_web, "_cho_o_chat", return_value={"input": True}), \
+                mock.patch.object(chatgpt_web, "_cuoc_day", return_value=False), \
+                mock.patch.object(chatgpt_web, "_don_o_soan"), \
+                mock.patch.object(chatgpt_web, "_dau_moc", return_value={"user": 1, "sels": {"sel": 1}}), \
+                mock.patch.object(chatgpt_web, "_go_chu"), \
+                mock.patch.object(chatgpt_web, "_gui_tin"), \
+                mock.patch.object(chatgpt_web.chat_web, "_eval", return_value="https://chatgpt.com/c/moi"), \
+                mock.patch.object(chatgpt_web, "_state", return_value=state_khong_start), \
+                mock.patch.object(chatgpt_web, "_tra_loi_theo_moc", return_value={"n": 1, "text": "câu trả lời dài", "sel": "sel"}), \
+                mock.patch.object(chatgpt_web.time, "sleep"), \
+                mock.patch.object(chatgpt_web, "SETTLE", 0.0):
+            text, link = chatgpt_web._hoi_mot_lan("prompt dài", lambda t: "câu trả lời dài" in t, 5.0, "")
+        self.assertEqual(text, "câu trả lời dài")
+        self.assertEqual(link, "https://chatgpt.com/c/moi")
 
 
 class DonChatCuTest(_Cau):
