@@ -74,7 +74,7 @@ STAGES = (
           lambda o: _dub(o) and bool(o.get("auto_gender")), optional=True),
     Stage("translate", "Dịch", ("transcript",), ("langs", "genre", "style_note", "cut_outro"), _dub),
     Stage("voice", "Lồng tiếng và trộn âm", ("translate", "gender"),
-          ("langs", "gender", "auto_gender", "multi_voice", "voices", "voices_by", "rate", "emotion", "orig_volume", "duck", "vi_keep", "vi_default"), _dub),   # kết quả: .voice/
+          ("langs", "gender", "auto_gender", "multi_voice", "voices", "voices_by", "rate", "orig_volume", "duck", "vi_keep", "vi_default"), _dub),   # kết quả: .voice/
     Stage("render", "Dựng video", ("voice",), ("burn_subs", "sub_credit", "sub_style", "hard_subs", "hard_sub_lang", "cover"), _renders),
     Stage("edit", "Chỉnh sửa tự động", ("render", "download"), ("auto_edit",), _edits, optional=True),
     Stage("qc", "Kiểm tra thành phẩm", ("render", "edit"), (), _renders),
@@ -89,7 +89,9 @@ STAGES = (
 )
 
 BY_KEY = {s.key: s for s in STAGES}
-KHOA_MOI = frozenset({"cover_style", "sub_credit", "emotion"})        # tuỳ chọn thêm sau khi đã có dấu công đoạn: rỗng/None thì không vào chữ ký (xem `signatures`); thêm khoá mới kiểu này vào đây
+KHOA_MOI = frozenset({"cover_style", "sub_credit"})        # tuỳ chọn thêm sau khi đã có dấu công đoạn: rỗng/None thì không vào chữ ký (xem `signatures`); thêm khoá mới kiểu này vào đây
+# `emotion` (giọng có biểu cảm) CỐ Ý không nằm ở đâu trong chữ ký: từ 13/11/2026 nó luôn bật, là một phần cố định của công đoạn `voice` chứ không còn là tuỳ chọn.
+# Đưa nó vào chữ ký (kể cả dạng KHOA_MOI) sẽ đổi chữ ký `voice` của MỌI video đã xử lý, kéo cả `render`...`publish` thành STALE và cổng vào hàng chờ Studio chặn hàng loạt.
 
 
 def _check_graph() -> None:

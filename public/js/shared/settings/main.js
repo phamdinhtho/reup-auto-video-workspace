@@ -17,7 +17,6 @@ $("set-rate").addEventListener("input", () => {
 });
 $("set-sample").value = loadSampleText();
 $("set-sample").addEventListener("input", () => storeSampleText($("set-sample").value.slice(0, SAMPLE_TEXT_MAX)));
-$("set-emotion").addEventListener("change", () => { settings.emotion = $("set-emotion").checked; saveSettings(); });
 $("set-render").addEventListener("change", () => { settings.render = $("set-render").checked; saveSettings(); });
 $("set-srt").addEventListener("change", () => { settings.srt = $("set-srt").checked; saveSettings(); });
 $("set-fbsrt").addEventListener("change", () => { settings.fbSrt = $("set-fbsrt").checked; saveSettings(); });

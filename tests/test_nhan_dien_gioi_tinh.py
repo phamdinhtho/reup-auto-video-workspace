@@ -177,9 +177,9 @@ class DubVoiceByGenderTest(DubEnvCase):
         used = []
         inner = long_tieng._tts_all
 
-        async def spy(items, voice, job, on_progress, rate=0):
+        async def spy(items, voice, job, on_progress, rate=0, nhan_dong=None):
             used.append(voice)
-            return await inner(items, voice, job, on_progress, rate)
+            return await inner(items, voice, job, on_progress, rate, nhan_dong)
 
         async def voices():
             return [{"ShortName": "en-US-JennyNeural", "Locale": "en-US", "Gender": "Female"},

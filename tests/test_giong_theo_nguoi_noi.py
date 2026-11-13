@@ -194,7 +194,7 @@ class DubTheoNguoiNoi(DubEnvCase):
             return [{"ShortName": "vi-VN-HoaiMyNeural", "Locale": "vi-VN", "Gender": "Female"},
                     {"ShortName": "vi-VN-NamMinhNeural", "Locale": "vi-VN", "Gender": "Male"}]
 
-        async def tts(items, voice, job, on_progress, rate=0):
+        async def tts(items, voice, job, on_progress, rate=0, nhan_dong=None):
             for text, path in items:
                 self.dong_giong.append((text, voice))
                 ff("-f", "lavfi", "-i", "sine=frequency=440:duration=1.0", "-ac", "1", "-ar", "24000", str(path))

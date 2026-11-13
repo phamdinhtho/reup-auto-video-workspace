@@ -121,7 +121,7 @@ class DubFitEndToEndTest(DubEnvCase):
         super().setUp()
         self.shorten_calls: list = []
 
-        async def tts(items, voice, job, on_progress, rate=0):
+        async def tts(items, voice, job, on_progress, rate=0, nhan_dong=None):
             self.tts_calls.append(len(items))
             out = []
             for text, path in items:

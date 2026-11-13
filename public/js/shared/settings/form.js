@@ -3,7 +3,6 @@ function syncSettingsForm() {
   for (const r of document.querySelectorAll('input[name="set-gender"]')) r.checked = r.value === (settings.autoGender ? "Auto" : settings.gender);
   $("set-rate").value = settings.rate;
   $("set-rate-l").textContent = `${settings.rate > 0 ? "+" : ""}${settings.rate}%`;
-  $("set-emotion").checked = settings.emotion;
   $("set-render").checked = settings.render;
   $("set-srt").checked = settings.srt;
   $("set-fbsrt").checked = settings.fbSrt;
@@ -22,7 +21,7 @@ function syncSettingsSummary() {
   if (!$("set-acc-voice-s")) return;
   const rate = `${settings.rate > 0 ? "+" : ""}${settings.rate}%`;
   const who = settings.autoGender ? "Tự nhận dạng" : settings.gender === "Female" ? "Giọng nữ" : "Giọng nam";
-  $("set-acc-voice-s").textContent = `${who} · ${rate}${settings.emotion ? " · biểu cảm" : ""}`;
+  $("set-acc-voice-s").textContent = `${who} · ${rate} · biểu cảm`;
   const out = [`${settings.langs.length} ngôn ngữ`, settings.render ? "video có tiếng lồng" : "chỉ mp3"];
   if (settings.srt) out.push(".srt");
   if (settings.burn) out.push("phụ đề cứng");

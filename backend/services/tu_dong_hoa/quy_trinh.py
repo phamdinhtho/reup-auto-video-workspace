@@ -927,7 +927,7 @@ def _build_request(item: dict, opts: WorkflowOptions, run: dict | None = None, c
     req = DubJob(
         video=v, audio=EditSource(kind="library", ref=item["id"], track="audio") if split else None,
         cues=cues, src_lang=src_lang or known, langs=targets, gender=gender, voices=voices, rate=opts.rate,
-        cue_genders=cue_genders, voices_by=opts.voices_by if cue_genders else None, cut_end=cut_end, emotion=bool(opts.emotion),
+        cue_genders=cue_genders, voices_by=opts.voices_by if cue_genders else None, cut_end=cut_end, emotion=True,
         keep_original=not drop_orig, make_zip=True, srt_facebook=opts.srt_facebook, render=opts.render,
         default_lang=def_lang, export_srt=opts.export_srt, burn_subs=opts.render and opts.burn_subs, sub_credit=opts.sub_credit if opts.render else None, cover_subs=cover,
         auto_edit=opts.auto_edit if opts.render else None,

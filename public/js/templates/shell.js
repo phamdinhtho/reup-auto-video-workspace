@@ -107,8 +107,7 @@
         <label class="e-field">Tốc độ đọc <b id="set-rate-l">0%</b>
           <input id="set-rate" type="range" min="-30" max="30" step="5" value="0" autocomplete="off">
         </label>
-        <label class="check"><input id="set-emotion" type="checkbox" autocomplete="off"> Giọng có biểu cảm (thử nghiệm)</label>
-        <div class="hint">Nhờ DeepSeek đọc lời thoại và gắn nhãn cảm xúc cho từng dòng (vui, buồn, giận, ngạc nhiên, thì thầm...), giọng đọc chỉnh tốc độ, cao độ và âm lượng theo nhãn. Tốn thêm vài lượt hỏi DeepSeek mỗi video (bản đã gắn được lưu cạnh video). Hiệu ứng nhẹ, nên nghe thử trước khi dùng cho video đăng.</div>
+        <div class="hint">Giọng đọc luôn có biểu cảm: mỗi dòng lời thoại được gắn nhãn cảm xúc (vui, buồn, giận, ngạc nhiên, thì thầm...) và giọng chỉnh tốc độ, cao độ, âm lượng theo nhãn. Nhãn do DeepSeek gắn, mất thêm vài lượt hỏi mỗi video (bản đã gắn được lưu cạnh video); DeepSeek chưa bật thì đoán theo dấu câu. Hiệu ứng nhẹ.</div>
         <div class="fgroup"><span class="flabel">Giọng cho từng ngôn ngữ</span>
           <div class="hint">Để "Mặc định" thì dùng giọng ghi tên trong ô. Bấm loa để nghe thử.</div>
         </div>

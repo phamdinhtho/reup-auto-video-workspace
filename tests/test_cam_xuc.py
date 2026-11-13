@@ -465,11 +465,17 @@ class TacVuCamXucTest(DubEnvCase):
         self.assertEqual(len(self.hoi), 1, "lần hai dùng nhãn đã lưu")
         self.assertEqual(self.nhan_thay, [["binh_thuong", "gian", "buon"]], "dòng đã đọc với đúng nhãn thì lấy lại, không đọc lại")
 
-    def test_khong_bat_thi_giong_doc_deu_nhu_cu_va_khong_hoi_ai(self):
-        job = self.chay(tra_loi=AssertionError("không được hỏi AI"))
-        self.assertEqual(self.nhan_thay, [None])
-        self.assertEqual(self.hoi, [])
-        self.assertIsNone(self.buoc(job, "emotion"))
+    def _kiem_tra_van_co_bieu_cam(self, job):
+        self.assertEqual(self.nhan_thay, [["binh_thuong", "gian", "buon"]])
+        self.assertEqual(len(self.hoi), 1)
+        self.assertEqual(self.buoc(job, "emotion")["status"], "done")
+
+    # Biểu cảm bắt buộc: không có đường nào tắt được. Hai test riêng (không gộp vòng lặp) vì lần chạy thứ hai dùng lại dòng đã đọc ở lần đầu.
+    def test_khong_gui_emotion_van_co_bieu_cam(self):
+        self._kiem_tra_van_co_bieu_cam(self.chay())
+
+    def test_gui_emotion_false_van_bi_ep_bat(self):
+        self._kiem_tra_van_co_bieu_cam(self.chay(emotion=False))
 
     def test_deepseek_chua_bat_thi_doan_theo_dau_cau_va_bao_ro(self):
         job = self.chay(deepseek_bat=False, emotion=True, tra_loi=AssertionError("không được hỏi AI"))
@@ -501,36 +507,56 @@ class TuyChonVaChuKyTest(unittest.TestCase):
     ITEM = {"id": "a1", "size": 1}
     GOC = {"mode": "dub", "langs": ["vi"], "render": True, "save_product": True}
 
-    def test_mac_dinh_tat(self):
-        self.assertFalse(DubJob(langs=["vi"]).emotion)
-        self.assertFalse(WorkflowOptions(langs=["vi"]).emotion)
-        self.assertTrue(WorkflowOptions(langs=["vi"], emotion=True).emotion)
+    def test_mac_dinh_bat(self):
+        self.assertTrue(DubJob(langs=["vi"]).emotion)
+        self.assertTrue(WorkflowOptions(langs=["vi"]).emotion)
 
-    def test_quy_trinh_cu_khong_thanh_stale_va_bat_len_thi_chi_giong_doc_va_cac_buoc_sau_phai_lam_lai(self):
+    def test_build_request_luon_bat_ke_ca_quy_trinh_cu_luu_emotion_false(self):
+        """Quy trình tạo trước đây có thể lưu emotion=false: `_build_request` bỏ qua giá trị đó."""
+        from backend.services.tu_dong_hoa import quy_trinh
+        item = {"id": "a1", "platform": "Bilibili", "title": "Tên gốc", "description": "Mô tả gốc", "duration": 60, "size": 1, "rel": "x.mp4"}
+        for gia_tri in (True, False):
+            opts = WorkflowOptions(langs=["vi"], emotion=gia_tri)
+            with mock.patch.object(quy_trinh, "_audio_path_of", return_value="x.mp4"), mock.patch.object(quy_trinh.lib, "get_meta_vi", return_value=("Tên", "Mô tả")), \
+                    mock.patch.object(quy_trinh, "_nho_chuoi"), mock.patch.object(quy_trinh.lib, "get_meta_tags", return_value=None), \
+                    mock.patch.object(quy_trinh, "_speaker_gender", return_value=("Female", None, None)), mock.patch.object(quy_trinh, "_cue_genders", return_value=(None, None)):
+                req, _ = quy_trinh._build_request(item, opts, None, [[0.5, 1.0, "你好"]], "zh", "subtitles")
+            self.assertTrue(req.emotion, f"emotion={gia_tri} trong quy trình không được tắt biểu cảm")
+
+    def test_chu_ky_cong_doan_khong_phu_thuoc_emotion_nen_video_cu_khong_thanh_stale(self):
+        """Biểu cảm luôn bật nên không thuộc chữ ký: đưa nó vào sẽ đổi chữ ký `voice` của MỌI video đã xử lý và cổng Studio chặn hàng loạt."""
         s0 = quy_trinh_chuan.signatures(self.ITEM, self.GOC)
-        self.assertEqual(quy_trinh_chuan.signatures(self.ITEM, {**self.GOC, "emotion": False}), s0, "quy trình cũ giữ nguyên chữ ký")
-        s1 = quy_trinh_chuan.signatures(self.ITEM, {**self.GOC, "emotion": True})
-        for truoc in ("transcript", "translate"):
-            self.assertEqual(s1[truoc], s0[truoc], f"{truoc} đứng trước giọng đọc nên không phải làm lại")
-        for sau in ("voice", "render"):
-            self.assertNotEqual(s1[sau], s0[sau], f"{sau} phụ thuộc giọng đọc nên phải làm lại khi bật biểu cảm")
+        for gia_tri in (False, True):
+            self.assertEqual(quy_trinh_chuan.signatures(self.ITEM, {**self.GOC, "emotion": gia_tri}), s0, f"emotion={gia_tri}")
+        self.assertNotIn("emotion", quy_trinh_chuan.BY_KEY["voice"].options)
+        self.assertNotIn("emotion", quy_trinh_chuan.KHOA_MOI)
 
 
 class ChayLaiTest(unittest.TestCase):
-    def test_tac_vu_cu_khong_co_truong_emotion_van_dung_lai_duoc_khi_khong_bieu_cam(self):
+    def _tac_vu_da_xong(self, td, sua_req):
+        tep = Path(td) / "a.mp3"
+        tep.write_bytes(b"x")
+        cues = [[0.5, 1.0, "你好"]]
+        req = DubJob(video=EditSource(kind="library", ref="a1"), cues=cues, src_lang="zh", langs=["vi"], name="v")
+        cu = req.model_dump(exclude={"video", "audio", "cues", "meta"})
+        sua_req(cu)
+        job = {"id": "j1", "kind": "dub", "status": "done", "files": {"mp3-vi": [str(tep)]}, "resume": {"req": cu, "cues": cues}}
+        return req, job
+
+    def test_tac_vu_cu_khong_co_truong_emotion_la_doc_deu_nen_chay_lai_phai_dung_lai_voi_bieu_cam(self):
+        """Biểu cảm bắt buộc: thành phẩm đọc đều làm trước đây KHÔNG được lấy lại khi chạy lại video (phải đọc lại có biểu cảm)."""
         with tempfile.TemporaryDirectory() as td:
-            tep = Path(td) / "a.mp3"
-            tep.write_bytes(b"x")
-            cues = [[0.5, 1.0, "你好"]]
-            req = DubJob(video=EditSource(kind="library", ref="a1"), cues=cues, src_lang="zh", langs=["vi"], name="v")
-            cu = req.model_dump(exclude={"video", "audio", "cues", "meta"})
-            cu.pop("emotion")                                                             # bản lưu từ trước khi có trường này
-            job = {"id": "j1", "kind": "dub", "status": "done", "files": {"mp3-vi": [str(tep)]}, "resume": {"req": cu, "cues": cues}}
+            req, job = self._tac_vu_da_xong(td, lambda cu: cu.pop("emotion"))            # bản lưu từ trước khi có trường này
+            with mock.patch.object(long_tieng.kho, "get_item", return_value={"flow": {"status": "done", "job_id": "j1"}}), \
+                    mock.patch.dict(long_tieng._cac_tac_vu, {"j1": job}):
+                self.assertIsNone(long_tieng.reusable_job("a1", req))
+
+    def test_tac_vu_da_co_bieu_cam_van_dung_lai_duoc(self):
+        with tempfile.TemporaryDirectory() as td:
+            req, job = self._tac_vu_da_xong(td, lambda cu: cu.update(emotion=True))
             with mock.patch.object(long_tieng.kho, "get_item", return_value={"flow": {"status": "done", "job_id": "j1"}}), \
                     mock.patch.dict(long_tieng._cac_tac_vu, {"j1": job}):
                 self.assertEqual(long_tieng.reusable_job("a1", req), "j1")
-                bat = DubJob(video=EditSource(kind="library", ref="a1"), cues=cues, src_lang="zh", langs=["vi"], name="v", emotion=True)
-                self.assertIsNone(long_tieng.reusable_job("a1", bat), "bật biểu cảm thì không dùng lại thành phẩm đọc đều")
 
 
 if __name__ == "__main__":

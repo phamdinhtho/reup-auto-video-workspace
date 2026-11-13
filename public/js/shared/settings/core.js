@@ -4,7 +4,7 @@
 const SETTINGS_KEY = "clipnest-settings";
 // voiceBy = giọng đã chọn theo giới tính rồi ngôn ngữ ({Female: {vi: "vieneu:Trúc Ly"}, Male: {...}}); bỏ trống thì dùng giọng mặc định của server.
 // voices là kiểu cũ (một giọng cho cả nữ lẫn nam), tự chuyển sang voiceBy khi danh sách giọng được tải (migrateLegacyVoices).
-const SETTINGS_DEFAULT = { gender: "Male", autoGender: true, multiVoice: true, cutOutro: true, rate: 15, voices: {}, voiceBy: { Female: {}, Male: {} }, langs: ["vi", "en", "es", "pt", "id", "fr", "ar", "hi", "th"], render: true, burn: false, srt: true, fbSrt: false, genre: "", styleNote: "", musicVol: 0.25, origVol: 0.2, duck: true, review: false, emotion: false,
+const SETTINGS_DEFAULT = { gender: "Male", autoGender: true, multiVoice: true, cutOutro: true, rate: 15, voices: {}, voiceBy: { Female: {}, Male: {} }, langs: ["vi", "en", "es", "pt", "id", "fr", "ar", "hi", "th"], render: true, burn: false, srt: true, fbSrt: false, genre: "", styleNote: "", musicVol: 0.25, origVol: 0.2, duck: true, review: false,
   subStyle: { font: "Arial", size: 5.5, color: "#FFFFFF", outlineColor: "#000000", outline: 2, box: false, boxColor: "#000000", boxOpacity: 0.6, bold: true, position: "bottom", margin: 6 } };
 const SUB_FONTS = ["Arial", "Arial Black", "Verdana", "Tahoma", "Georgia", "Times New Roman", "Trebuchet MS"];   // khớp FONT_FILES ở backend/services/phu_de/dot_phu_de.py
 // Tên trong ô chọn font: font thiếu dấu tiếng Việt (server báo ở /api/edit/status) được ghi chú vì chữ của video sẽ tự vẽ bằng font khác đủ dấu
@@ -51,7 +51,6 @@ function cleanSettings(o) {
   s.origVol = clampNum(o.origVol, 0, 0.6, SETTINGS_DEFAULT.origVol);
   if (typeof o.duck === "boolean") s.duck = o.duck;
   if (typeof o.review === "boolean") s.review = o.review;
-  if (typeof o.emotion === "boolean") s.emotion = o.emotion;
   if (typeof o.genre === "string" && /^[a-z_]{0,20}$/.test(o.genre)) s.genre = o.genre;
   if (typeof o.styleNote === "string") s.styleNote = o.styleNote.slice(0, 300);
   const q = o.subStyle && typeof o.subStyle === "object" ? o.subStyle : {}, d = SETTINGS_DEFAULT.subStyle;

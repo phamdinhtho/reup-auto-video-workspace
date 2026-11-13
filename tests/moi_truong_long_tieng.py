@@ -42,7 +42,7 @@ class DubEnvCase(unittest.TestCase):
             return [{"ShortName": "vi-VN-HoaiMyNeural", "Locale": "vi-VN", "Gender": "Female"},
                     {"ShortName": "en-US-JennyNeural", "Locale": "en-US", "Gender": "Female"}]
 
-        async def fake_tts(items, voice, job, on_progress, rate=0):
+        async def fake_tts(items, voice, job, on_progress, rate=0, nhan_dong=None):    # giọng có biểu cảm luôn bật nên luôn có nhan_dong
             self.tts_calls.append(len(items))
             out = []
             for _text, path in items:

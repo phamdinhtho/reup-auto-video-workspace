@@ -779,7 +779,7 @@ def _mep_tren_dai_che(cover) -> float:
 
 
 def _buoc_cam_xuc(job: dict, req: DubJob, cues: list, lib_item: str | None, boi_canh: str | None, canh_bao: list, khoa: threading.Lock) -> list | None:
-    """Bước "Gắn nhãn cảm xúc" (bản thử, `req.emotion`): MỘT lần cho cả video, SAU khi có lời gốc và TRƯỚC khi các ngôn ngữ dịch/đọc (xem `cam_xuc`). Trả nhãn từng
+    """Bước "Gắn nhãn cảm xúc" (luôn bật từ 13/11/2026, `req.emotion`): MỘT lần cho cả video, SAU khi có lời gốc và TRƯỚC khi các ngôn ngữ dịch/đọc (xem `cam_xuc`). Trả nhãn từng
     dòng theo thứ tự `cues`, hoặc None khi không bật / không gắn được. KHÔNG bao giờ làm hỏng việc lồng tiếng: DeepSeek chưa bật hay lỗi thì các dòng đoán theo dấu câu
     và có cảnh báo; lỗi bất ngờ thì bỏ biểu cảm; chỉ việc huỷ hoặc tạm dừng mới dừng cả tác vụ. Có mục Kho thì từng lô lưu ngay khi xong (`kho.save_checkpoint`)."""
     if not req.emotion or not cues:
@@ -1980,6 +1980,7 @@ def create_dub_job(req: DubJob, by: str | None = None) -> str:
     """Kiểm tra yêu cầu, tạo tác vụ lồng tiếng và chạy ở luồng nền; trả mã tác vụ, lỗi là HTTPException.
     Dùng chung cho POST /api/dub/jobs và quy trình theo lịch (by = tên quy trình, ghi vào dấu của mục Kho)."""
     _yeu_cau_bien_tap()
+    req.emotion = True                       # giọng có biểu cảm luôn bật (13/11/2026): yêu cầu gửi false cũng bị bỏ qua, xem `DubJob.emotion`
     if not _tts_installed():
         raise HTTPException(503, "Chưa cài edge-tts. Chạy: pip install -r requirements-local.txt")
     if not req.langs or len(req.langs) > DUB_MAX_LANGS:

@@ -1,4 +1,4 @@
-"""Biểu cảm của giọng đọc lồng tiếng (BẢN THỬ, tắt mặc định: `DubJob.emotion`).
+"""Biểu cảm của giọng đọc lồng tiếng (LUÔN BẬT từ 13/11/2026: `create_dub_job` ép `DubJob.emotion = True`, không còn công tắc).
 
 Một bước riêng SAU khi có lời gốc, chạy MỘT lần cho cả video (không chạy theo từng ngôn ngữ đích: cảm xúc của một dòng thoại giống nhau ở mọi ngôn ngữ): nhờ DeepSeek
 web gắn cho MỖI dòng một trong `NHAN` (8 nhãn), rồi giọng đọc áp thay đổi tốc độ / cao độ / âm lượng tương ứng cho đúng dòng đó (`thong_so`, `cho_edge`).
