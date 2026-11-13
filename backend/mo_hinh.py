@@ -492,6 +492,7 @@ class DubJob(BaseModel):
     voices_by: dict[str, dict[str, str] | None] | None = None    # giọng riêng theo giới tính rồi ngôn ngữ {Female: {vi: ...}, Male: {...}}, dùng khi có `cue_genders`
     cut_end: float | None = Field(None, ge=0)    # cắt bỏ phần video từ giây này trở đi (đoạn kết thẻ kênh của Bilibili): video, tiếng và lời gốc đều dừng ở đây
     rate: int = Field(0, ge=-50, le=50)     # tốc độ đọc, % so với mặc định
+    emotion: bool = False                   # BẢN THỬ: nhờ DeepSeek gắn nhãn cảm xúc từng dòng lời gốc rồi đọc có biểu cảm (xem services/giong_noi/cam_xuc.py); tắt = giọng đọc đều như cũ
     keep_original: bool = True              # khi ghép vào mp4: giữ tiếng gốc làm luồng đầu tiên
     make_zip: bool = False                  # tuỳ chọn: gói tất cả mp3 và phụ đề vào một file .zip
     mux_video: bool = False                 # tuỳ chọn: ngoài các file mp3, ghép thêm các luồng tiếng vào một mp4
@@ -602,6 +603,7 @@ class WorkflowOptions(BaseModel):
     # giọng riêng theo giới tính, dùng khi auto_gender (voices chỉ hợp với `gender`); giới tính chưa chọn giọng nào thì form gửi null
     voices_by: dict[Literal["Female", "Male"], dict[str, str] | None] | None = None
     rate: int = Field(0, ge=-50, le=50)
+    emotion: bool = False                   # xem DubJob.emotion (bản thử, tắt mặc định; chỉ vào chữ ký công đoạn lồng tiếng khi bật: xem quy_trinh_chuan.KHOA_MOI)
     render: bool = True
     export_srt: bool = True
     burn_subs: bool = False

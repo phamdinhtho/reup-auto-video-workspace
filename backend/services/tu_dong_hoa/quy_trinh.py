@@ -927,7 +927,7 @@ def _build_request(item: dict, opts: WorkflowOptions, run: dict | None = None, c
     req = DubJob(
         video=v, audio=EditSource(kind="library", ref=item["id"], track="audio") if split else None,
         cues=cues, src_lang=src_lang or known, langs=targets, gender=gender, voices=voices, rate=opts.rate,
-        cue_genders=cue_genders, voices_by=opts.voices_by if cue_genders else None, cut_end=cut_end,
+        cue_genders=cue_genders, voices_by=opts.voices_by if cue_genders else None, cut_end=cut_end, emotion=bool(opts.emotion),
         keep_original=not drop_orig, make_zip=True, srt_facebook=opts.srt_facebook, render=opts.render,
         default_lang=def_lang, export_srt=opts.export_srt, burn_subs=opts.render and opts.burn_subs, sub_credit=opts.sub_credit if opts.render else None, cover_subs=cover,
         auto_edit=opts.auto_edit if opts.render else None,
@@ -1278,6 +1278,8 @@ def _buoc_theo_cong_doan(steps) -> dict:
             continue
         elif k.startswith(("scan-", "sua-")) or k in ("track", "edit"):
             dich = "edit"
+        elif k == "emotion":                                  # gắn nhãn cảm xúc chỉ để đọc giọng (xem services/giong_noi/cam_xuc.py)
+            dich = "voice"
         elif k.startswith("src:") or k in ("transcript", "render", "qc"):   # `src:<nguồn>` = một nguồn lấy lời gốc (xem `gather_cues`)
             dich = "transcript" if k.startswith("src:") else k
         else:

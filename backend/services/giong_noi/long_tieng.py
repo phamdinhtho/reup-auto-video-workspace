@@ -21,14 +21,15 @@ from backend.services.phu_de import che_phu_de, dot_phu_de
 from backend.services.dung_video.bien_tap import FRAME_SIZES, _build_ffmpeg, _loc_hinh, _region_filter, chuan_bi_vung_dong, doi_ten_nhan, vung_dong
 from backend.services.dung_video import thu_vien_logo, tim_chu_can_che
 from backend.services.kho_video import kho
-from backend.services.giong_noi import giong_vieneu
+from backend.services.giong_noi import cam_xuc, giong_vieneu
 from fastapi import HTTPException
 
 from backend.services.he_thong.co_so_tac_vu import THU_MUC_BIEN_TAP, FFMPEG, _kiem_tra_huy, _cac_tac_vu, _khoa_bien_tap, _cac_tep_tai_len, _tac_vu_moi, _xoa_tac_vu, _yeu_cau_bien_tap, _giai_nguon, _luu_tac_vu, _lay_bo_loc_ffmpeg, _tuy_chon_dau_vao_ffmpeg, _do_file, _chay_tien_trinh, _thoi_gian_srt
 from backend.services.he_thong.luu_tru import tao_ma_moi
 from backend.services.giong_noi.nhan_dang_giong import WHISPER_BIN, _stt_api_configured, _transcribe, _whisper_model_path
 from backend.services.ai import chatgpt_web
-from backend.services.ai.dich import TRANSLATE_MAX_ITEMS, current_engine, engine_name, shorten_texts, translate_texts, video_context
+from backend.services.ai.dich import GENRES, TRANSLATE_MAX_ITEMS, current_engine, engine_name, shorten_texts, translate_texts, video_context
+from backend.services.ai import chat_web
 from backend.services.ai import dich_dai, dich_som
 from backend.services.ai.dich_dai import translate_series
 
@@ -152,12 +153,44 @@ def _set_tempo(wav: Path, rate: int) -> None:
     os.replace(tmp, wav)
 
 
-def _vieneu_line(text: str, voice: str, wav: Path, rate: int) -> bool:
-    """Đọc một dòng bằng VieNeu, thử lại một lần khi dòng lỗi. Không dùng được VieNeu thì ném giong_vieneu.KhongSanSang."""
+def _bo_loc_giong(rate: int, cao_do: float, am_luong: float) -> str | None:
+    """Chuỗi bộ lọc ffmpeg cho một dòng VieNeu: tốc độ (`rate` %), cao độ (nửa cung) và âm lượng (dB), None khi không có gì phải đổi. Có đổi cao độ và ffmpeg có
+    rubberband thì MỘT bộ lọc làm cả tốc độ lẫn cao độ (giữ formant, giọng không bị the thé); không có rubberband thì chỉ đổi tốc độ và âm lượng (cao độ bị bỏ qua).
+    Âm lượng tăng thì chặn đỉnh bằng `alimiter` (`level=0` là BẮT BUỘC: mặc định nó tự nâng mức lên 0 dB) để wav ghi ra không bị cắt đỉnh."""
+    loc = []
+    co_rb = "rubberband" in _lay_bo_loc_ffmpeg()
+    if cao_do and co_rb:
+        loc.append(f"rubberband=tempo={1 + rate / 100:.3f}:pitch={2 ** (cao_do / 12):.4f}:formant=preserved")
+    elif rate:
+        loc.append(_tempo_filter(1 + rate / 100))
+    if am_luong:
+        loc.append(f"volume={am_luong:.2f}dB")
+        if am_luong > 0:
+            loc.append("alimiter=limit=0.97:level=0")
+    return ",".join(loc) or None
+
+
+def _chinh_giong(wav: Path, rate: int, cao_do: float = 0.0, am_luong: float = 0.0) -> None:
+    """Đổi tốc độ, cao độ và âm lượng của một dòng VieNeu đã đọc (một lần ffmpeg). `_set_tempo` là trường hợp chỉ đổi tốc độ."""
+    loc = _bo_loc_giong(rate, cao_do, am_luong)
+    if not loc:
+        return
+    tmp = wav.with_name(wav.stem + ".t.wav")
+    subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", str(wav), "-filter:a", loc, str(tmp)], check=True, capture_output=True)
+    os.replace(tmp, wav)
+
+
+def _vieneu_line(text: str, voice: str, wav: Path, rate: int, nhan: str | None = None) -> bool:
+    """Đọc một dòng bằng VieNeu, thử lại một lần khi dòng lỗi. Không dùng được VieNeu thì ném giong_vieneu.KhongSanSang.
+    `nhan` = nhãn cảm xúc của dòng (xem `cam_xuc`): khác bình thường thì đổi tốc độ, cao độ, âm lượng bằng MỘT lần ffmpeg (mô hình không có tham số biểu cảm)."""
     for _ in range(2):
         try:
             if giong_vieneu.tong_hop_giong(text, voice, wav):
-                _set_tempo(wav, rate)
+                if nhan and nhan != cam_xuc.MAC_DINH:
+                    toc, nua_cung, db = cam_xuc.thong_so(nhan)
+                    _chinh_giong(wav, max(-50, min(50, rate + toc)), nua_cung, db)
+                else:
+                    _set_tempo(wav, rate)
                 return True
         except (subprocess.CalledProcessError, OSError):
             pass
@@ -190,23 +223,26 @@ def _pick_voice(voices: list, locale: str, gender: str) -> str | None:
     return pick["ShortName"] if pick else None
 
 
-async def _tts_all(items: list, voice: str, job: dict, on_progress, rate: int = 0) -> list:
+async def _tts_all(items: list, voice: str, job: dict, on_progress, rate: int = 0, nhan_dong: list | None = None) -> list:
     """Đọc từng dòng thành file mp3 (song song theo DUB_TTS_CONCURRENCY); dòng lỗi trả None.
-    Giọng VieNeu (tiền tố `vieneu:`) chạy tuần tự qua một tiến trình riêng và ghi file wav cạnh đường dẫn mp3 đã định."""
+    Giọng VieNeu (tiền tố `vieneu:`) chạy tuần tự qua một tiến trình riêng và ghi file wav cạnh đường dẫn mp3 đã định.
+    `nhan_dong` (tuỳ chọn, cùng thứ tự `items`) = nhãn cảm xúc từng dòng: edge-tts nhận tốc độ/cao độ/âm lượng theo nhãn; không truyền thì đọc đều như cũ."""
     if voice.startswith(giong_vieneu.TIEN_TO):
-        return await _tts_all_vieneu(items, voice, job, on_progress, rate)
+        return await _tts_all_vieneu(items, voice, job, on_progress, rate, **({"nhan_dong": nhan_dong} if nhan_dong else {}))
     import edge_tts
     sem = asyncio.Semaphore(DUB_TTS_CONCURRENCY)
     done = 0
 
     async def one(idx: int, text: str, path: Path):
         nonlocal done
+        nhan = nhan_dong[idx] if nhan_dong else None
+        tham_so = cam_xuc.cho_edge(nhan, rate) if nhan and nhan != cam_xuc.MAC_DINH else {"rate": f"{rate:+d}%"}
         async with sem:
             if job.get("cancel"):
                 return None
             for attempt in range(3):
                 try:
-                    await edge_tts.Communicate(text, voice, rate=f"{rate:+d}%").save(str(path))
+                    await edge_tts.Communicate(text, voice, **tham_so).save(str(path))
                     ok = path.exists() and path.stat().st_size > 0
                     break
                 except Exception:
@@ -219,28 +255,34 @@ async def _tts_all(items: list, voice: str, job: dict, on_progress, rate: int = 
     return await asyncio.gather(*(one(i, t, p) for i, (t, p) in enumerate(items)))
 
 
-async def _tts_theo_giong(items: list, giong_tung_dong: list, job: dict, on_progress, rate: int = 0) -> list:
+async def _tts_theo_giong(items: list, giong_tung_dong: list, job: dict, on_progress, rate: int = 0, nhan_dong: list | None = None) -> list:
     """Như `_tts_all` nhưng mỗi dòng có giọng riêng (`giong_tung_dong[i]`): các dòng cùng giọng được đọc chung một lượt, lần lượt từng
-    giọng. Chỉ một giọng thì chính là `_tts_all`. Trả đường dẫn theo đúng thứ tự `items`."""
+    giọng. Chỉ một giọng thì chính là `_tts_all`. Trả đường dẫn theo đúng thứ tự `items`. `nhan_dong` (tuỳ chọn) = nhãn cảm xúc từng dòng, chỉ được truyền
+    xuống `_tts_all` khi có (các hàm giả thay `_tts_all` trong test có chữ ký cố định)."""
     nhom: dict = {}
     for i, g in enumerate(giong_tung_dong):
         nhom.setdefault(g, []).append(i)
+
+    def them_nhan(chi_so: list | None = None) -> dict:
+        if not nhan_dong:
+            return {}
+        return {"nhan_dong": list(nhan_dong) if chi_so is None else [nhan_dong[i] for i in chi_so]}
     if len(nhom) <= 1:
-        return await _tts_all(items, next(iter(nhom)) if nhom else "", job, on_progress, rate) if items else []
+        return await _tts_all(items, next(iter(nhom)) if nhom else "", job, on_progress, rate, **them_nhan()) if items else []
     out: list = [None] * len(items)
     xong = 0
     for giong, chi_so in nhom.items():
         phan = await _tts_all([items[i] for i in chi_so], giong, job,
-                              lambda f, truoc=xong, n=len(chi_so): on_progress((truoc + f * n) / len(items)), rate)
+                              lambda f, truoc=xong, n=len(chi_so): on_progress((truoc + f * n) / len(items)), rate, **them_nhan(chi_so))
         for i, p in zip(chi_so, phan):
             out[i] = p
         xong += len(chi_so)
     return out
 
 
-async def _tts_all_vieneu(items: list, voice: str, job: dict, on_progress, rate: int) -> list:
+async def _tts_all_vieneu(items: list, voice: str, job: dict, on_progress, rate: int, nhan_dong: list | None = None) -> list:
     """Các dòng lấy lần lượt từ một hàng đợi chung: mỗi tiến trình VieNeu rảnh nhận dòng kế tiếp (`giong_vieneu.so_tien_trinh()`
-    tiến trình chạy song song). Kết quả vẫn xếp đúng thứ tự `items`."""
+    tiến trình chạy song song). Kết quả vẫn xếp đúng thứ tự `items`. `nhan_dong` (tuỳ chọn): nhãn cảm xúc từng dòng, áp bằng ffmpeg sau khi đọc (`_vieneu_line`)."""
     out: list = [None] * len(items)
     sem = asyncio.Semaphore(giong_vieneu.so_tien_trinh())
     done = 0
@@ -252,7 +294,8 @@ async def _tts_all_vieneu(items: list, voice: str, job: dict, on_progress, rate:
         async with sem:
             if not job.get("cancel") and _speakable(text):      # dòng chỉ có ♪, … thì không có gì để đọc
                 try:
-                    ok = await asyncio.to_thread(_vieneu_line, text, voice, wav, rate)
+                    nhan = nhan_dong[i] if nhan_dong else None
+                    ok = await asyncio.to_thread(_vieneu_line, text, voice, wav, rate, *((nhan,) if nhan and nhan != cam_xuc.MAC_DINH else ()))
                 except giong_vieneu.KhongSanSang as e:
                     raise RuntimeError(f"{e} Chọn giọng HoaiMy/NamMinh trong Cài đặt hoặc kiểm tra cấu hình VieNeu.") from e
         out[i] = str(wav) if ok else None
@@ -263,9 +306,13 @@ async def _tts_all_vieneu(items: list, voice: str, job: dict, on_progress, rate:
     return out
 
 
-def _khoa_dong(giong: str, rate: int, text: str) -> str:
-    """Khoá của MỘT dòng đã đọc: cùng giọng, tốc độ và chữ thì cùng tiếng (không phụ thuộc nhạc nền, âm lượng, độ dài video...)."""
-    return hashlib.sha1(json.dumps([1, giong, rate, text], ensure_ascii=False).encode("utf-8")).hexdigest()
+def _khoa_dong(giong: str, rate: int, text: str, nhan: str | None = None) -> str:
+    """Khoá của MỘT dòng đã đọc: cùng giọng, tốc độ, chữ (và nhãn cảm xúc) thì cùng tiếng (không phụ thuộc nhạc nền, âm lượng, độ dài video...). Nhãn chỉ vào khoá khi
+    KHÁC bình thường, nên khoá của mọi dòng đã đọc kiểu cũ (không biểu cảm) không đổi và vẫn dùng lại được."""
+    phan = [1, giong, rate, text]
+    if nhan and nhan != cam_xuc.MAC_DINH:
+        phan.append(nhan)
+    return hashlib.sha1(json.dumps(phan, ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
 def _luu_cac_dong(lib_item: str, cac_dong: list) -> None:
@@ -290,13 +337,18 @@ def _luu_cac_dong(lib_item: str, cac_dong: list) -> None:
         list(ex.map(lambda kp: luu(*kp), cac_dong))
 
 
-async def _tts_co_nho(lib_item: str | None, items: list, giong_tung_dong: list, job: dict, on_progress, rate: int = 0) -> list:
+async def _tts_co_nho(lib_item: str | None, items: list, giong_tung_dong: list, job: dict, on_progress, rate: int = 0, nhan_dong: list | None = None) -> list:
     """Như `_tts_theo_giong` nhưng có bộ nhớ đệm từng dòng cạnh video (mục Kho `lib_item`): dòng đã đọc ở lần trước với đúng giọng,
-    tốc độ và chữ thì lấy lại, chỉ phần còn thiếu mới đưa đi đọc rồi lưu. Không có mục Kho thì đọc hết như thường."""
+    tốc độ, chữ (và nhãn cảm xúc) thì lấy lại, chỉ phần còn thiếu mới đưa đi đọc rồi lưu. Không có mục Kho thì đọc hết như thường.
+    `nhan_dong` (tuỳ chọn, cùng thứ tự `items`) chỉ được truyền xuống khi có."""
+    def them_nhan(chi_so: list | None = None) -> dict:
+        if not nhan_dong:
+            return {}
+        return {"nhan_dong": list(nhan_dong) if chi_so is None else [nhan_dong[i] for i in chi_so]}
     if not lib_item or not items:
-        return await _tts_theo_giong(items, giong_tung_dong, job, on_progress, rate)
+        return await _tts_theo_giong(items, giong_tung_dong, job, on_progress, rate, **them_nhan())
     n = len(items)
-    khoa = [_khoa_dong(g, rate, t) for (t, _), g in zip(items, giong_tung_dong)]
+    khoa = [_khoa_dong(g, rate, t, *((nhan_dong[i],) if nhan_dong else ())) for i, ((t, _), g) in enumerate(zip(items, giong_tung_dong))]
     out: list = [None] * n
     thieu = []
     for i, (_, path) in enumerate(items):
@@ -312,7 +364,7 @@ async def _tts_co_nho(lib_item: str | None, items: list, giong_tung_dong: list, 
         return out
     co_san = n - len(thieu)
     phan = await _tts_theo_giong([items[i] for i in thieu], [giong_tung_dong[i] for i in thieu], job,
-                                 lambda f: on_progress((co_san + f * len(thieu)) / n), rate)
+                                 lambda f: on_progress((co_san + f * len(thieu)) / n), rate, **them_nhan(thieu))
     moi = []
     for i, p in zip(thieu, phan):
         out[i] = p
@@ -333,8 +385,9 @@ class _DocSom:
     chỉ làm bộ đọc dừng, lượt chính đọc nốt như cũ. Chỉ có tác dụng khi có mục Kho (bộ nhớ đệm nằm cạnh video)."""
     LUOT = 24                                    # số dòng mỗi lượt đọc (đủ ngắn để dừng nhanh khi dịch xong)
 
-    def __init__(self, lib_item: str, job: dict, giong_dong: list, rate: int, thu_muc: Path):
+    def __init__(self, lib_item: str, job: dict, giong_dong: list, rate: int, thu_muc: Path, nhan_dong: list | None = None):
         self.lib_item, self.job, self.giong, self.rate, self.thu_muc = lib_item, job, giong_dong, rate, thu_muc
+        self.nhan_dong = nhan_dong                # nhãn cảm xúc từng dòng (cùng thứ tự `giong_dong`), None = đọc đều
         self._hang: "queue.Queue" = queue.Queue()
         self._dung = threading.Event()
         self._khoa = threading.Lock()
@@ -376,7 +429,8 @@ class _DocSom:
                 try:
                     items = [(t, self.thu_muc / f"{k:04d}.mp3") for k, t in phan]
                     self.thu_muc.mkdir(exist_ok=True)
-                    asyncio.run(_tts_co_nho(self.lib_item, items, [self.giong[k] for k, _ in phan], self.job, lambda f: None, self.rate))
+                    them = {"nhan_dong": [self.nhan_dong[k] for k, _ in phan]} if self.nhan_dong else {}
+                    asyncio.run(_tts_co_nho(self.lib_item, items, [self.giong[k] for k, _ in phan], self.job, lambda f: None, self.rate, **them))
                     self.so_dong_doc += len(phan)
                 except BaseException:            # kể cả lỗi giọng đọc hay huỷ giữa chừng: dừng bộ đọc, KHÔNG làm hỏng bản dịch
                     return
@@ -724,6 +778,41 @@ def _mep_tren_dai_che(cover) -> float:
     return min(max(0.0, y), 1 - cover.height)
 
 
+def _buoc_cam_xuc(job: dict, req: DubJob, cues: list, lib_item: str | None, boi_canh: str | None, canh_bao: list, khoa: threading.Lock) -> list | None:
+    """Bước "Gắn nhãn cảm xúc" (bản thử, `req.emotion`): MỘT lần cho cả video, SAU khi có lời gốc và TRƯỚC khi các ngôn ngữ dịch/đọc (xem `cam_xuc`). Trả nhãn từng
+    dòng theo thứ tự `cues`, hoặc None khi không bật / không gắn được. KHÔNG bao giờ làm hỏng việc lồng tiếng: DeepSeek chưa bật hay lỗi thì các dòng đoán theo dấu câu
+    và có cảnh báo; lỗi bất ngờ thì bỏ biểu cảm; chỉ việc huỷ hoặc tạm dừng mới dừng cả tác vụ. Có mục Kho thì từng lô lưu ngay khi xong (`kho.save_checkpoint`)."""
+    if not req.emotion or not cues:
+        return None
+    _ghi_buoc(job, "emotion", "Gắn nhãn cảm xúc", status="running", percent=0, detail="đang chuẩn bị")
+    dung_ai = chat_web.enabled()
+    nho = None
+    if lib_item:
+        nho = {"doc": lambda: kho.get_checkpoint(lib_item, "cam_xuc", cam_xuc.KHOA_CK),
+               "ghi": lambda d: kho.save_checkpoint(lib_item, "cam_xuc", cam_xuc.KHOA_CK, d)}
+    try:
+        nhan, st = cam_xuc.gan_nhan(
+            [c[2] for c in cues], boi_canh, GENRES[req.genre][0] if req.genre in GENRES else None, check=lambda: _kiem_tra_huy(job),
+            progress=lambda text, f: _ghi_buoc(job, "emotion", status="running", percent=round(f * 100), detail=text), nho=nho, dung_ai=dung_ai)
+    except Exception as e:
+        _kiem_tra_huy(job)                                   # huỷ hay tạm dừng thì ném lại ở đây; còn lại là lỗi bất ngờ
+        _ghi_buoc(job, "emotion", status="error", detail=f"không gắn được nhãn cảm xúc ({str(e)[:100]})")
+        with khoa:
+            canh_bao.append(f"Biểu cảm: không gắn được nhãn cảm xúc ({str(e)[:100]}), giọng đọc đều như thường.")
+        return None
+    dem = cam_xuc.dem(nhan)
+    ten = lambda ma: cam_xuc.NHAN[ma][0].split(",")[0].lower()
+    chi_tiet = (f"{sum(dem.values())}/{len(nhan)} dòng có biểu cảm" + (": " + ", ".join(f"{ten(m)} {n}" for m, n in sorted(dem.items(), key=lambda p: -p[1])) if dem else "")
+                + (f" · {st['nho']} dòng dùng lại bản đã lưu" if st["nho"] else ""))
+    _ghi_buoc(job, "emotion", status="done", percent=100, detail=chi_tiet)
+    with khoa:
+        if not dung_ai:
+            canh_bao.append("Biểu cảm: DeepSeek chưa bật nên chỉ đoán theo dấu câu (bật ở trang AI dịch để AI gắn nhãn).")
+        elif st["dau_cau"]:
+            canh_bao.append(f"Biểu cảm: {st['dau_cau']}/{len(nhan)} dòng đoán theo dấu câu vì DeepSeek chưa trả lời được (đã hỏng {st['loi']} lô).")
+    return nhan
+
+
 def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None) -> None:
     job = _cac_tac_vu[jid]
     job_dir: Path = job["dir"]
@@ -801,6 +890,14 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                 quet_truoc = _bat_dau_quet_truoc(job, req.auto_edit, v, total)
             except Exception:
                 quet_truoc = None
+        # Biểu cảm (bản thử): gắn nhãn cảm xúc cho từng dòng lời gốc MỘT lần, chạy chồng lên bước dò chữ ở trên (hai việc độc lập); chỉ khi có ngôn ngữ để đọc
+        nhan_dong = _buoc_cam_xuc(job, req, cues, lib_item, video_ctx, warnings, lock) if langs else None
+
+        def kw_nhan(chi_so: list | None = None) -> dict:
+            """Tham số `nhan_dong` cho các hàm đọc giọng, chỉ khi có biểu cảm (hàm giả thay thế trong test có chữ ký cố định)."""
+            if not nhan_dong:
+                return {}
+            return {"nhan_dong": list(nhan_dong) if chi_so is None else [nhan_dong[i] for i in chi_so]}
 
         def step(lang: str, text: str | None, frac: float) -> None:
             _ghi_buoc(job, f"lang:{lang}", status="done" if frac >= 1.0 else "running", percent=round(frac * 100), detail=text or "")
@@ -842,6 +939,8 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                     return theo_gioi[gioi]
                 giong_dong = [(giong_cua(g) if g else None) or voice for g in gioi_dong]
             giong_chu_ky = voice if len(set(giong_dong)) <= 1 else voice + "|" + hashlib.sha1(json.dumps(giong_dong).encode("utf-8")).hexdigest()[:12]
+            if nhan_dong:                                # biểu cảm khác nhau thì bản tiếng khác nhau: đưa vào chữ ký giọng của khoá bản tiếng đã lưu
+                giong_chu_ky += "|cx:" + hashlib.sha1(",".join(nhan_dong).encode("utf-8")).hexdigest()[:10]
             ph["p"] = "translate"
             tr_key = _translation_key([c[2] for c in cues], gcode, req.genre, req.style_note)
             texts = kho.get_translation(lib_item, lang, tr_key, len(cues)) if lib_item else None
@@ -851,7 +950,7 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                 eng = current_engine()
                 step(lang, f"{label}: đang dịch bằng {engine_name(eng)}", 0.0)
                 if DOC_SOM and lib_item:
-                    som = _DocSom(lib_item, job, giong_dong, req.rate, job_dir / f"tts_som_{lang}")
+                    som = _DocSom(lib_item, job, giong_dong, req.rate, job_dir / f"tts_som_{lang}", nhan_dong=nhan_dong)
                 if eng == "chatgpt" and len(cues) > TRANSLATE_MAX_ITEMS:
                     # lời thoại dài: dịch nháp có ngữ cảnh rồi rà lại toàn bộ cho nhất quán (services/ai/dich_dai.py)
                     # LÀM ĐẾN ĐÂU LƯU ĐẾN ĐÓ: bản dịch nháp (từng lô) và bước rà lại (bảng thuật ngữ, từng đoạn) lưu cạnh video ngay khi xong, nên server
@@ -990,11 +1089,11 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                 step(lang, f"{label}: đang đọc bằng giọng {voice_name}", 0.15)
                 items = [(t, tdir / f"{i:04d}.mp3") for i, t in enumerate(texts)]
                 paths = asyncio.run(_tts_co_nho(lib_item, items, giong_dong, job,
-                                                    lambda f: step(lang, f"{label}: đang đọc bằng giọng {voice_name}", 0.15 + 0.65 * f), req.rate))
+                                                    lambda f: step(lang, f"{label}: đang đọc bằng giọng {voice_name}", 0.15 + 0.65 * f), req.rate, **kw_nhan()))
                 _kiem_tra_huy(job)
                 retry = [i for i, p in enumerate(paths) if not p and _speakable(texts[i])]
                 if retry:                           # edge-tts hay rớt lẻ tẻ: đọc lại một lượt những dòng lỗi trước khi tính là lỗi
-                    again = asyncio.run(_tts_co_nho(lib_item, [items[i] for i in retry], [giong_dong[i] for i in retry], job, lambda f: None, req.rate))
+                    again = asyncio.run(_tts_co_nho(lib_item, [items[i] for i in retry], [giong_dong[i] for i in retry], job, lambda f: None, req.rate, **kw_nhan(retry)))
                     for i, p in zip(retry, again):
                         paths[i] = p
                     _kiem_tra_huy(job)
@@ -1010,7 +1109,7 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
 
                     def redo(pairs: list) -> list:
                         extra = [(t, tdir / f"{i:04d}.fit.mp3") for t, i in pairs]
-                        return asyncio.run(_tts_co_nho(lib_item, extra, [giong_dong[i] for _, i in pairs], job, lambda f: None, req.rate))
+                        return asyncio.run(_tts_co_nho(lib_item, extra, [giong_dong[i] for _, i in pairs], job, lambda f: None, req.rate, **kw_nhan([i for _, i in pairs])))
                     try:
                         fitted = _fit_to_slots(cues, texts, paths, total, lambda items: shorten_texts(items, gcode), redo)
                     except Exception as e:             # AI lỗi hay hết lượt: giữ bản cũ, chỉ phải tăng tốc như trước
@@ -1866,7 +1965,9 @@ def reusable_job(item_id: str, req: DubJob) -> str | None:
     try:
         if not all(Path(f[0]).is_file() for f in files.values()):
             return None
-        if _chuan_hoa(prev["req"]) != _chuan_hoa(req.model_dump(exclude={"video", "audio", "cues", "meta"})):
+        truoc = dict(prev["req"])
+        truoc.setdefault("emotion", False)         # tác vụ lưu từ trước khi có trường này là không biểu cảm: không vì thế mà không dùng lại được
+        if _chuan_hoa(truoc) != _chuan_hoa(req.model_dump(exclude={"video", "audio", "cues", "meta"})):
             return None
         if _chuan_hoa(_cues_chuan(prev["cues"])) != _chuan_hoa(_cues_chuan(req.cues)):
             return None

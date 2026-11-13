@@ -14,6 +14,7 @@ function wfAutoOptions() {
     voices: settingsVoices(gender),
     voices_by: auto ? { Female: settingsVoices("Female"), Male: settingsVoices("Male") } : null,   // server chọn theo giới tính nghe được
     rate: settings.rate,
+    emotion: settings.emotion,
     render,
     export_srt: $("wf-srt").checked,
     burn_subs: render && $("wf-burn").checked,
