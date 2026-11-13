@@ -7,8 +7,9 @@ from fastapi import APIRouter, HTTPException, Query
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, Response
 
-from backend.mo_hinh import DubJob, DubResume
+from backend.mo_hinh import DocThuVanBan, DubJob, DubResume
 from backend.services.giong_noi.long_tieng import DUB_LANGS, DUB_RATE_LIMIT, DUB_SAMPLES, _list_voices, _pick_voice, _synthesize_sample, _tts_installed, _voice_ok, create_dub_job, start_dub_thread
+from backend.services.giong_noi import doc_thu
 from backend.services.he_thong.co_so_tac_vu import CO_BIEN_TAP, _cac_tac_vu, _co_the_tiep_tuc, _xoa_tac_vu, _yeu_cau_bien_tap, _luu_tac_vu, _giai_nguon, _dang_ky_tep_ket_qua
 from backend.services.giong_noi import giong_vieneu
 from backend.services.kho_video import ban_xem_h264 as ban_xem
@@ -85,6 +86,34 @@ async def tao_mau_giong(ngon_ngu: str = Query(..., alias="lang"), ten_giong: str
         raise HTTPException(502, "Không tạo được giọng đọc mẫu.")
     loai_am_thanh = "audio/wav" if am_thanh[:4] == b"RIFF" else "audio/mpeg"
     return Response(am_thanh, media_type=loai_am_thanh, headers={"Cache-Control": "no-store"})
+
+
+@bo_dinh_tuyen.post("/api/dub/sample")
+async def doc_thu_van_ban(yeu_cau: DocThuVanBan):
+    """Nghe thử giọng đọc bằng văn bản của người dùng (dán vài dòng lời thoại): mỗi dòng đọc riêng như lúc lồng tiếng, ghép thành một file wav.
+    Số thứ tự dòng và mốc thời gian .srt tự bỏ; chỉ đọc các dòng đầu (`doc_thu.TOI_DA_KY_TU`), header `X-Doc-Dong: <đã đọc>/<tổng>` cho giao diện báo phần bị cắt."""
+    _yeu_cau_bien_tap()
+    if not _tts_installed():
+        raise HTTPException(503, "Chưa cài edge-tts. Chạy: pip install -r requirements-local.txt")
+    if yeu_cau.lang not in DUB_LANGS:
+        raise HTTPException(400, "Ngôn ngữ không được hỗ trợ")
+    cac_dong, tong = doc_thu.chuan_bi_van_ban(yeu_cau.text)
+    if not cac_dong:
+        raise HTTPException(400, "Văn bản không có chữ nào để đọc (số thứ tự dòng và mốc thời gian .srt được bỏ qua).")
+    try:
+        cac_giong = await _list_voices()
+    except Exception:
+        raise HTTPException(502, "Không lấy được danh sách giọng đọc (cần mạng).")
+    if yeu_cau.voice and not _voice_ok(cac_giong, yeu_cau.lang, yeu_cau.voice):
+        raise HTTPException(400, "Giọng đọc không hợp lệ")
+    ten_giong = yeu_cau.voice or _pick_voice(cac_giong, DUB_LANGS[yeu_cau.lang][1], yeu_cau.gender)
+    if not ten_giong:
+        raise HTTPException(404, "Không có giọng đọc cho ngôn ngữ này")
+    try:
+        am_thanh, so_doc = await doc_thu.doc_thu(cac_dong, ten_giong, yeu_cau.rate)
+    except RuntimeError as loi:
+        raise HTTPException(502, str(loi))
+    return Response(am_thanh, media_type="audio/wav", headers={"Cache-Control": "no-store", "X-Doc-Dong": f"{so_doc}/{tong}"})
 
 
 @bo_dinh_tuyen.post("/api/dub/jobs")

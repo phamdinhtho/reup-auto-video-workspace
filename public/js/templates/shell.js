@@ -110,6 +110,10 @@
         <div class="fgroup"><span class="flabel">Giọng cho từng ngôn ngữ</span>
           <div class="hint">Để "Mặc định" thì dùng giọng ghi tên trong ô. Bấm loa để nghe thử.</div>
         </div>
+        <div class="fgroup"><label class="flabel" for="set-sample">Văn bản nghe thử</label>
+          <textarea id="set-sample" class="text-input" rows="4" maxlength="6000" spellcheck="false" autocomplete="off" placeholder="Dán vài dòng lời thoại để nghe giọng đọc đúng nội dung của bạn"></textarea>
+          <div class="hint">Để trống thì loa đọc một câu mẫu. Có chữ thì loa đọc chữ này (mỗi dòng đọc riêng như lúc lồng tiếng); số thứ tự dòng và mốc thời gian .srt tự bỏ, chỉ đọc khoảng 1200 ký tự đầu. Văn bản chỉ nhớ trên trình duyệt này.</div>
+        </div>
         <div id="set-voices" class="set-voices"></div>
         <button id="set-voices-more" class="btn secondary small" type="button" aria-expanded="false" hidden></button>
         <div id="set-voices-note" class="hint"></div>

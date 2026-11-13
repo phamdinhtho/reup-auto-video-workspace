@@ -81,6 +81,8 @@ Logo mặc định (chỉ chạy local, lưu ở `data/logo/`): `GET /api/edit/l
 
 `GET /api/dub/sample?lang=vi&voice=<tên giọng>&gender=Female|Male&rate=0` — trả `audio/mpeg` (edge-tts) hoặc `audio/wav` (VieNeu) đọc một câu mẫu để nghe thử (`voice` bỏ trống thì chọn theo `gender`, tiếng Việt ưu tiên giọng VieNeu khi có; giọng phải thuộc đúng ngôn ngữ, nếu không trả `400`; `rate` trong ±50).
 
+`POST /api/dub/sample` — nghe thử bằng VĂN BẢN của người dùng (ô "Văn bản nghe thử" ở Cài đặt). Thân JSON `{"lang": "vi", "voice": "", "gender": "Female|Male", "rate": 0, "text": "..."}` (`text` tối đa 6000 ký tự, `voice` và `rate` như bản GET). Số thứ tự dòng, mốc thời gian .srt, dòng `WEBVTT` và dòng không có chữ (♪, …) bị bỏ; còn lại mỗi dòng đọc riêng bằng đúng đường đọc của lồng tiếng (edge-tts song song, VieNeu qua nhóm tiến trình riêng, cùng cách chỉnh tốc độ) rồi ghép thành một file `audio/wav` có khoảng nghỉ 0,35 giây. Chỉ đọc các dòng đầu (khoảng 1200 ký tự, tối đa 40 dòng, không cắt giữa dòng): header `X-Doc-Dong: <đã đọc>/<tổng số dòng>` cho biết phần bị cắt. Lỗi: `400` (không có chữ nào để đọc, ngôn ngữ hoặc giọng không hợp lệ), `502` (không đọc được dòng nào, thông báo nêu lý do), `503` (thiếu edge-tts).
+
 `POST /api/dub/jobs` nhận thêm `voices` (`{mã ngôn ngữ: tên giọng}`, giọng sai ngôn ngữ thì bỏ qua và tự chọn) và `rate` (tốc độ đọc, % từ −50 đến 50).
 
 `POST /api/edit/jobs/{id}/as-source` — dùng kết quả mp4 của một tác vụ chỉnh sửa/ghép (đã xong) làm nguồn chỉnh sửa tiếp; trả như khi tải file lên.

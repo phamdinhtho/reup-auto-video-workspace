@@ -1,8 +1,24 @@
 // Cài đặt: giọng đọc (chọn giọng nữ/nam theo ngôn ngữ, nghe thử, thu gọn) và danh sách ngôn ngữ lồng tiếng.
 // Phần chọn giọng dùng chung với form Quy trình (pages/flow/voices.js): loadVoiceCatalog, buildVoiceRows, foldVoiceRows.
 // Danh sách giọng của server: { vi: [{ name, label?, locale, gender, default }], ... }
-const setVoices = { data: null, loading: null, audio: null, busyBtn: null };
+// `seq` đánh số lần nghe thử: bấm loa khác hoặc dừng thì lần đang chờ server (văn bản dài mất vài giây đến vài chục giây) bị bỏ; `url` là blob đang phát (phải thu hồi).
+const setVoices = { data: null, loading: null, audio: null, busyBtn: null, seq: 0, url: null };
 const GENDER_VI = { Female: "nữ", Male: "nam" };
+
+// Văn bản nghe thử (ô `#set-sample` ở Cài đặt): lưu RIÊNG ở localStorage, không nằm trong `settings` vì `settings` được chép vào mẫu cấu hình đã lưu
+// (lời thoại dán thử không nên đi theo). Khớp `DocThuVanBan.text` (≤ 6000 ký tự) ở backend.
+const SAMPLE_TEXT_KEY = "autoreup-sample-text";
+const SAMPLE_TEXT_MAX = 6000;
+function loadSampleText() {
+  try { return (localStorage.getItem(SAMPLE_TEXT_KEY) || "").slice(0, SAMPLE_TEXT_MAX); } catch { return ""; }
+}
+function storeSampleText(v) {
+  try { if (v) localStorage.setItem(SAMPLE_TEXT_KEY, v); else localStorage.removeItem(SAMPLE_TEXT_KEY); } catch {}
+}
+function sampleText() {
+  const el = $("set-sample");
+  return (el ? el.value : loadSampleText()).slice(0, SAMPLE_TEXT_MAX);
+}
 
 function voiceName(v) {
   return v.label || v.name.split("-").slice(2).join("-").replace(/Neural$/, "");
@@ -47,12 +63,51 @@ function loadVoiceCatalog() {
 }
 
 function stopSample() {
+  setVoices.seq++;                                               // bỏ lần nghe thử đang chờ server (nếu có)
   if (setVoices.audio) { setVoices.audio.pause(); setVoices.audio = null; }
+  if (setVoices.url) { URL.revokeObjectURL(setVoices.url); setVoices.url = null; }
   if (setVoices.busyBtn) { setVoices.busyBtn.removeAttribute("aria-busy"); setVoices.busyBtn = null; }
+}
+
+// Nghe thử bằng văn bản của người dùng: POST rồi phát file wav server trả về (đọc từng dòng nên chờ lâu hơn câu mẫu). Server chỉ đọc các dòng đầu
+// (header `X-Doc-Dong: đã đọc/tổng`) thì báo cho người dùng biết phần bị cắt.
+async function playCustomSample(lang, voice, btn, gender, text) {
+  const mine = setVoices.seq;                                    // `stopSample()` (lần bấm khác, đóng hộp) tăng số này: kết quả về muộn thì bỏ
+  setVoices.busyBtn = btn;
+  btn.setAttribute("aria-busy", "true");
+  try {
+    const res = await fetch("/api/dub/sample", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ lang, voice: voice || "", gender: gender || settings.gender, rate: settings.rate, text }),
+    });
+    if (!res.ok) {
+      let msg = "Không nghe thử được văn bản này";
+      try { const d = await res.json(); if (typeof d.detail === "string") msg = d.detail; } catch {}
+      throw new Error(msg);
+    }
+    const blob = await res.blob();
+    if (mine !== setVoices.seq) return;
+    const url = URL.createObjectURL(blob);
+    const audio = new Audio(url);
+    setVoices.url = url;
+    setVoices.audio = audio;
+    audio.addEventListener("playing", () => btn.removeAttribute("aria-busy"));
+    audio.addEventListener("ended", stopSample);
+    audio.addEventListener("error", () => { stopSample(); toast("Không phát được âm thanh nghe thử"); });
+    const [da, tong] = (res.headers.get("X-Doc-Dong") || "").split("/").map(Number);
+    if (da && tong && da < tong) toast(`Chỉ đọc thử ${da}/${tong} dòng đầu (giới hạn độ dài)`);
+    await audio.play();
+  } catch (e) {
+    if (mine !== setVoices.seq) return;
+    stopSample();
+    toast(e && e.name === "NotAllowedError" ? "Trình duyệt chặn tự phát âm thanh, hãy bấm loa lần nữa" : e && e.message ? e.message : "Không nghe thử được");
+  }
 }
 
 function playSample(lang, voice, btn, gender) {
   stopSample();
+  const text = sampleText().trim();
+  if (text) { playCustomSample(lang, voice, btn, gender, text); return; }
   const params = new URLSearchParams({ lang, voice: voice || "", gender: gender || settings.gender, rate: String(settings.rate) });
   const audio = new Audio(`/api/dub/sample?${params}`);
   setVoices.audio = audio;

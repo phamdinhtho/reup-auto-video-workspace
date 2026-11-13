@@ -470,6 +470,16 @@ def _gon_ten_vietsub(v):
 TenVietsub = Annotated[Annotated[str, Field(max_length=60)] | None, BeforeValidator(_gon_ten_vietsub)]
 
 
+class DocThuVanBan(BaseModel):
+    """Nghe thử giọng đọc bằng văn bản người dùng dán vào (`POST /api/dub/sample`): mỗi dòng đọc riêng như lúc lồng tiếng. Khác `GET /api/dub/sample`
+    (một câu mẫu cố định theo ngôn ngữ). `text` giới hạn rộng ở đây; phần đọc thật được cắt ngắn ở `services/giong_noi/doc_thu.py`."""
+    lang: str = Field(min_length=2, max_length=8)
+    voice: str = Field("", max_length=80)                    # bỏ trống = giọng mặc định của giới tính
+    gender: Literal["Female", "Male"] = "Female"
+    rate: int = Field(0, ge=-50, le=50)                      # cùng giới hạn DUB_RATE_LIMIT
+    text: str = Field(min_length=1, max_length=6000)
+
+
 class DubJob(BaseModel):
     video: EditSource | None = None
     audio: EditSource | None = None
