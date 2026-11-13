@@ -668,13 +668,17 @@ NGHE_YEN_LANG = 30.0           # có dòng đúng định dạng mà chưa thấ
 NGHE_KHONG_DONG = 180.0        # chưa có dòng nào đúng định dạng mà chữ đứng yên chừng này giây: Grok không nghe/không làm theo yêu cầu, báo lỗi thay vì chờ hết giờ
 NGHE_DONE_RE = re.compile(r"(?m)^[\s>*`]*DONE[\s*`.]*$")
 NGHE_DONG_RE = re.compile(r"(?m)^[\s>*\-`|\[]*\d+(?::\d{1,2}){0,2}(?:[.,]\d+)?\s*s?[\]*`]*\s*\|[^|\n]*\|\s*\S")
+NGHE_LAI_TOI_DA = 3           # số lần thử lại tối đa khi câu đầu tiên > kiem_tra_cau_dau giây (mỗi lần gửi lại văn bản trong cùng cuộc, không upload file lại)
 
 
-def nghe_am_thanh(path: str, prompt: str, kiem_tra_huy=None, theo_doi=None, do_dai: float | None = None) -> str:
+def nghe_am_thanh(path: str, prompt: str, kiem_tra_huy=None, theo_doi=None, do_dai: float | None = None,
+                  kiem_tra_cau_dau: float | None = None) -> str:
     """Gửi MỘT file âm thanh và lời nhờ `prompt` cho Grok (cuộc trò chuyện mới), chờ Grok nghe xong rồi trả toàn bộ chữ trên trang (có ít nhất một dòng `giây | cảm xúc | câu`, hoặc dòng `DONE`
     khi đoạn không có lời). Người gọi (`phu_de_grok.parse`) tự đọc các dòng. `theo_doi(chữ)` báo tiến độ; `kiem_tra_huy()` được gọi mỗi vòng chờ và tự ném lỗi khi người dùng huỷ. Lỗi là GrokWebError.
     `do_dai` (giây âm thanh, nếu biết) kéo dài hạn chờ trả lời cho file dài; hạn chờ tải lên tăng theo dung lượng file. Câu trả lời có dòng nhưng chưa có `DONE` mà đứng yên `NGHE_YEN_LANG` giây
-    vẫn được trả về (người gọi phải tự kiểm tra có `DONE` hay không để biết câu trả lời có bị cụt giữa chừng)."""
+    vẫn được trả về (người gọi phải tự kiểm tra có `DONE` hay không để biết câu trả lời có bị cụt giữa chừng).
+    `kiem_tra_cau_dau` (giây, nếu truyền): sau khi nhận kết quả, nếu câu đầu tiên xuất hiện muộn hơn chừng này giây thì nhờ Grok xem lại trong cùng cuộc (không upload file lại),
+    tối đa `NGHE_LAI_TOI_DA` lần; lần cuối dù vẫn muộn vẫn chấp nhận."""
     from pathlib import Path
     if not Path(path).is_file():
         raise GrokWebError("Không thấy file âm thanh để gửi cho Grok.")
@@ -689,14 +693,18 @@ def nghe_am_thanh(path: str, prompt: str, kiem_tra_huy=None, theo_doi=None, do_d
         bao("đang mở grok.com...")
         dung_lai = _mo_cuoc(cdp, sid)                                         # cuộc trò chuyện lần trước; chưa có hoặc không mở được thì trang gốc (cuộc mới)
         try:
-            return _nghe_trong_trang(cdp, sid, path, prompt, kiem_tra_huy, bao, han_tai_len, han_tra_loi, dung_lai)
+            text = _nghe_trong_trang(cdp, sid, path, prompt, kiem_tra_huy, bao, han_tai_len, han_tra_loi, dung_lai)
         except GrokCuocKhongDung as e:
             if not dung_lai:
                 raise
             clear_last_session_url()                                          # cuộc cũ đầy hoặc không trả lời đúng: bỏ nó, hỏi lại ĐÚNG MỘT lần trong cuộc mới
             bao(f"cuộc trò chuyện cũ không dùng tiếp được ({str(e)[:80]}), mở cuộc mới...")
             _mo_cuoc(cdp, sid, moi=True)
-            return _nghe_trong_trang(cdp, sid, path, prompt, kiem_tra_huy, bao, han_tai_len, han_tra_loi, False)
+            text = _nghe_trong_trang(cdp, sid, path, prompt, kiem_tra_huy, bao, han_tai_len, han_tra_loi, False)
+        # --- Kiểm tra câu đầu xuất hiện quá muộn, thử lại trong cùng cuộc (không upload file) ---
+        if kiem_tra_cau_dau is not None:
+            text = _thu_lai_neu_cau_dau_muon(cdp, sid, text, kiem_tra_cau_dau, kiem_tra_huy, bao, han_tra_loi)
+        return text
     except GrokWebError as e:
         _set_last(False, str(e))
         raise
@@ -712,6 +720,91 @@ def nghe_am_thanh(path: str, prompt: str, kiem_tra_huy=None, theo_doi=None, do_d
         raise err from None
     finally:
         _browser_lock.release()
+
+
+def _nghe_lai_trong_trang(cdp, sid, prompt_lai: str, kiem_tra_huy, bao, han_tra_loi: int) -> str:
+    """Gửi chỉ văn bản `prompt_lai` vào cuộc ĐANG MỞ (không upload file — file đã có trong lịch sử cuộc), chờ Grok trả lời.
+    Phải gọi khi đã giữ `_browser_lock`. Trả chuỗi chữ trên trang SAU tin vừa gửi."""
+    bao("Grok đang xem lại (không upload file lại)...")
+    chat_web._eval(cdp, sid, _js("(() => { const e = [...document.querySelectorAll(__INPUT__)].find((x) => x.offsetParent !== null); if (e) e.focus(); return !!e; })()"))
+    ma = _ma_luot()
+    cdp.call("Input.insertText", {"text": f"({ma})\n{prompt_lai}"}, session=sid, timeout=30)
+    time.sleep(0.8)
+    chat_web._press_enter(cdp, sid)
+    bao("Grok đang trả lời lại...")
+    t_send, last, changed = time.time(), "", time.time()
+    while time.time() - t_send < han_tra_loi:
+        if kiem_tra_huy:
+            kiem_tra_huy()
+        time.sleep(1.0)
+        cur = _sau_ma(chat_web._eval(cdp, sid, "document.body.innerText") or "", ma)
+        now = time.time()
+        if cur != last:
+            last, changed = cur, now
+            n = len(NGHE_DONG_RE.findall(cur))
+            if n:
+                bao(f"Grok đang trả lời lại ({n} câu)...")
+            continue
+        yen = now - changed
+        n = len(NGHE_DONG_RE.findall(cur))
+        if (NGHE_DONE_RE.search(cur) and yen >= 2.0) or (n and yen >= NGHE_YEN_LANG):
+            _set_last(True)
+            if _session is not None:
+                _session["used"] = time.time()
+            ket_thuc = _lay_url_cuoc(cdp, sid)
+            if ket_thuc:
+                set_last_session_url(ket_thuc)
+            return cur
+        if now - t_send > 20 and _OCR_GIOI_HAN.search(cur):
+            raise GrokWebError(f"{LABEL} báo hết lượt hoặc giới hạn sử dụng.")
+    raise GrokWebError(f"{LABEL} không trả lời lại sau {han_tra_loi // 60} phút.")
+
+
+def _thu_lai_neu_cau_dau_muon(cdp, sid, text: str, nguong: float, kiem_tra_huy, bao, han_tra_loi: int) -> str:
+    """Nếu câu đầu tiên trong `text` xuất hiện muộn hơn `nguong` giây: nhờ Grok xem lại audio đã có trong cuộc (không upload lại),
+    tối đa `NGHE_LAI_TOI_DA` lần; lần cuối dù vẫn muộn vẫn chấp nhận. Phải gọi khi đang giữ `_browser_lock`."""
+    import re as _re
+    _MOC_RE = re.compile(r"(?m)^[\s>*\-`|\[]*(\d+(?::\d{1,2}){0,2}(?:[.,]\d+)?)\s*s?[\]*`]*\s*\|")
+
+    def _cau_dau_giay(t: str) -> float | None:
+        """Trả giây của câu đầu tiên trong text, hoặc None nếu không có dòng hợp lệ."""
+        for m in _MOC_RE.finditer(t):
+            raw = m.group(1).replace(",", ".")
+            parts = raw.split(":")
+            try:
+                if len(parts) == 1:
+                    return float(parts[0])
+                elif len(parts) == 2:
+                    return int(parts[0]) * 60 + float(parts[1])
+                else:
+                    return int(parts[0]) * 3600 + int(parts[1]) * 60 + float(parts[2])
+            except (ValueError, IndexError):
+                continue
+        return None
+
+    for lan in range(1, NGHE_LAI_TOI_DA + 1):
+        moc = _cau_dau_giay(text)
+        if moc is None or moc <= nguong:
+            break                                                             # câu đầu OK (hoặc chưa có dòng nào — không retry)
+        la_lan_cuoi = (lan == NGHE_LAI_TOI_DA)
+        bao(f"Câu đầu Grok trả về ({moc:.3f}s) muộn hơn {nguong}s, nhờ xem lại (lần {lan}/{NGHE_LAI_TOI_DA})...")
+        prompt_lai = (
+            f"The audio file already in this conversation contains speech from the very beginning.\n"
+            f"Your previous answer had the first subtitle at {moc:.3f} seconds which is too late — "
+            f"there should be speech starting well before that.\n"
+            f"Please listen again to the audio you already have (do NOT ask me to re-upload it) "
+            f"and re-transcribe from the START (0.000 seconds). "
+            f"Output in the same format as before: SSS.mmm | emotion | sentence, then DONE on the last line."
+        )
+        try:
+            text = _nghe_lai_trong_trang(cdp, sid, prompt_lai, kiem_tra_huy, bao, han_tra_loi)
+        except GrokWebError:
+            if la_lan_cuoi:
+                raise
+            raise                                                             # lỗi trình duyệt → không tiếp tục retry
+        if la_lan_cuoi:
+            break                                                             # lần cuối: chấp nhận dù vẫn muộn
+    return text
 
 
 def _nghe_trong_trang(cdp, sid, path, prompt, kiem_tra_huy, bao, han_tai_len, han_tra_loi, dung_lai) -> str:

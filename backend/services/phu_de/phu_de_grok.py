@@ -38,6 +38,8 @@ PHIEN_BAN_LOI_NHAC = "5"                                   # đổi lời nhờ 
 TEN_DIEM_DUNG = "grok_nghe"                                  # tên điểm dừng ở Kho (`kho.get/save_checkpoint`)
 LE_MOC_GIO = 5.0                                             # mốc giờ Grok báo vượt quá độ dài đoạn chừng này giây thì bỏ dòng đó (nhầm đơn vị)
 TRUNG_GIAY = 3.0                                             # hai dòng cùng chữ cách nhau dưới chừng này giây (chỗ nối hai đoạn) thì chỉ giữ một
+CUE_DAU_QUA_MUON = 10.0                                      # câu đầu tiên xuất hiện muộn hơn chừng này giây: nhờ Grok xem lại (thử lại trong cùng cuộc, không upload file lại)
+THU_LAI_TOI_DA = 3                                           # số lần thử lại tối đa khi câu đầu quá muộn
 
 _DONG_RE = re.compile(r"^[\s>*\-`|\[]*(\d+(?::\d{1,2}){0,2}(?:[.,]\d+)?)\s*s?[\]*`]*\s*\|\s*([A-Za-z_ \-]+?)\s*\|\s*(.+?)\s*$")
 
@@ -318,7 +320,8 @@ def run(job: dict, item: dict, lang: str | None) -> dict:
         job["stage"] = f"{goc}: đang tách âm thanh..."
         tep = _tach_am_thanh(nguon, bd, dai, work / f"nghe-{int(bd)}-{tach}.mp3")
         text = grok_web.nghe_am_thanh(tep, lenh, kiem_tra_huy=lambda: _kiem_tra_huy(job),
-                                      theo_doi=lambda t, _g=goc: job.__setitem__("stage", f"{_g}: {t}"), do_dai=dai)
+                                      theo_doi=lambda t, _g=goc: job.__setitem__("stage", f"{_g}: {t}"), do_dai=dai,
+                                      kiem_tra_cau_dau=CUE_DAU_QUA_MUON)
         if not grok_web.NGHE_DONE_RE.search(text) and parse(text) and dai > TACH_DOI_TOI_THIEU and tach < TACH_DOI_TOI_DA:
             nua = round(dai / 2, 3)
             job["stage"] = f"{goc}: Grok trả lời bị cụt giữa chừng, chia đôi đoạn rồi nghe lại..."

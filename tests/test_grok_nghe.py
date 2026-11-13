@@ -212,6 +212,12 @@ class RunTest(Base):
         self.chay(lambda k: self.TRA_LOI[k])
         self.assertEqual([kw.get("do_dai") for kw in self.kws], [500.0, 500.0, 500.0])
 
+    def test_truyen_kiem_tra_cau_dau_qua_muon_cho_grok(self):
+        """nghe_doan() phải truyền kiem_tra_cau_dau=CUE_DAU_QUA_MUON để grok_web tự retry khi câu đầu muộn."""
+        self.chay(lambda k: self.TRA_LOI[k])
+        for kw in self.kws:
+            self.assertAlmostEqual(kw.get("kiem_tra_cau_dau"), phu_de_grok.CUE_DAU_QUA_MUON)
+
     def test_tra_loi_bi_cut_thieu_done_thi_chia_doi_doan_va_nghe_lai_tung_nua(self):
         tra = ["2 | vui | bị cụt giữa chừng", "3 | vui | nửa đầu\nDONE", "5 | buon | nửa sau\nDONE", "1 | gian | ba\nDONE", "4 | buon | bốn\nDONE"]
         out = self.chay(lambda k: tra[k])
@@ -318,7 +324,8 @@ class KiemTraNgheTest(unittest.TestCase):
         self.assertEqual(kq["so_ghim"], 0)
         self.assertEqual([c["grok_nhan"] for c in kq["cau"]], ["vui", "binh_thuong", "buon"])
         self.assertEqual([c["nhan_mong_doi"] for c in kq["cau"]], ["vui", "gian", "buon"])
-        self.assertIn("Vietnamese", nghe.call_args.args[1])
+        self.assertIn("DONE", nghe.call_args.args[1], "prompt phải yêu cầu Grok kết thúc bằng DONE")
+        self.assertNotIn("simplified Chinese", nghe.call_args.args[1], "prompt không ép ngôn ngữ")
 
     def test_co_song_am_thi_ghim_moc_va_bao_ca_lech_tho_lan_lech_sau_khi_ghim(self):
         from tests.test_moc_giong_noi import dung_am

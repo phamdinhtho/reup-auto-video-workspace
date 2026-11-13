@@ -820,5 +820,68 @@ class CuocSessionTest(IsolatedCase):
         self.assertEqual(g.get_last_session_url(), "https://grok.com/chat/saved_session_456")
 
 
+class RetryTest(unittest.TestCase):
+    """_thu_lai_neu_cau_dau_muon: thử lại khi câu đầu Grok trả về xuất hiện muộn hơn ngưỡng."""
+
+    def _goi(self, text_ban_dau: str, danh_sach_tra_loi: list[str], nguong: float = 10.0):
+        """Gọi _thu_lai_neu_cau_dau_muon với `text_ban_dau`; mỗi lần retry, _nghe_lai_trong_trang trả danh_sach_tra_loi[i]."""
+        lan = [0]
+        def nghe_lai_gia(cdp, sid, prompt, kiem_tra_huy, bao, han):
+            i = lan[0]
+            lan[0] += 1
+            return danh_sach_tra_loi[i]
+        cdp, sid = object(), "sid"
+        with mock.patch.object(g, "_nghe_lai_trong_trang", nghe_lai_gia):
+            ket_qua = g._thu_lai_neu_cau_dau_muon(cdp, sid, text_ban_dau, nguong, None, lambda _t: None, 900)
+        return ket_qua, lan[0]
+
+    def test_cau_dau_ok_thi_khong_retry(self):
+        text = "5.123 | vui | Xin chào\nDONE"
+        kq, so_lan = self._goi(text, [])
+        self.assertEqual(so_lan, 0)
+        self.assertEqual(kq, text)
+
+    def test_cau_dau_muon_thi_retry_mot_lan_va_dung_khi_ok(self):
+        text_muon = "15.000 | vui | Muộn\nDONE"
+        text_ok = "3.456 | vui | Đúng\nDONE"
+        kq, so_lan = self._goi(text_muon, [text_ok])
+        self.assertEqual(so_lan, 1)
+        self.assertEqual(kq, text_ok)
+
+    def test_cau_dau_muon_nhieu_lan_thi_dung_o_lan_dung_dau_ok(self):
+        muon = "20.000 | vui | Muộn\nDONE"
+        ok = "2.500 | binh_thuong | OK\nDONE"
+        with mock.patch.object(g, "NGHE_LAI_TOI_DA", 3):
+            kq, so_lan = self._goi(muon, [muon, ok])
+        self.assertEqual(so_lan, 2, "dừng ngay khi câu đầu đã OK, không retry thêm")
+        self.assertEqual(kq, ok)
+
+    def test_lan_cuoi_van_muon_thi_chap_nhan_khong_raise(self):
+        muon = "12.000 | vui | Vẫn muộn\nDONE"
+        with mock.patch.object(g, "NGHE_LAI_TOI_DA", 3):
+            kq, so_lan = self._goi(muon, [muon, muon, muon])
+        self.assertEqual(so_lan, 3, "phải thử đúng NGHE_LAI_TOI_DA lần")
+        self.assertEqual(kq, muon, "lần cuối dù vẫn muộn vẫn trả về, không ném lỗi")
+
+    def test_khong_co_dong_hop_le_thi_khong_retry(self):
+        """Nếu text không có dòng mốc giờ nào (ví dụ chỉ có DONE) thì không thử lại."""
+        text = "DONE"
+        kq, so_lan = self._goi(text, [])
+        self.assertEqual(so_lan, 0)
+        self.assertEqual(kq, text)
+
+    def test_prompt_retry_co_moc_gio_cau_dau(self):
+        """Prompt gửi lại phải chứa mốc giờ câu đầu để Grok biết trả lời trước đó sai ở đâu."""
+        text_muon = "18.500 | vui | Muộn\nDONE"
+        prompts_nhan = []
+        def nghe_lai_gia(cdp, sid, prompt, kiem_tra_huy, bao, han):
+            prompts_nhan.append(prompt)
+            return "1.000 | vui | OK\nDONE"
+        with mock.patch.object(g, "_nghe_lai_trong_trang", nghe_lai_gia):
+            g._thu_lai_neu_cau_dau_muon(object(), "sid", text_muon, 10.0, None, lambda _t: None, 900)
+        self.assertEqual(len(prompts_nhan), 1)
+        self.assertIn("18.500", prompts_nhan[0], "prompt phải đề cập mốc giờ câu đầu sai")
+
+
 if __name__ == "__main__":
     unittest.main()
