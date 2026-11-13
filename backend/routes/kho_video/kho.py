@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse, JSONResponse
 
 from backend.cau_hinh import THU_MUC_GOC
 from backend.mo_hinh import (
-    LibraryBatch, LibraryChiaDai, LibraryCheck, LibraryCleanup, LibraryCleanupCompleted, LibraryExclude, LibraryCrawl, LibraryEstimate, LibraryJoin, LibraryMeta, LibraryNewCover, LibraryOcr, LibraryProcess,
+    LibraryBatch, LibraryChiaDai, LibraryCheck, LibraryCleanup, LibraryCleanupCompleted, LibraryExclude, LibraryCrawl, LibraryEstimate, LibraryJoin, LibraryNewCover, LibraryOcr, LibraryProcess,
     LibraryParams, LibrarySave, LibrarySplit, LibrarySrcLang, LibraryTrackRegions, LibraryTranscript, LibraryTrim, LibraryWorkflow, WorkflowOptions,
 )
 from backend.services.kho_video import don_kho
@@ -18,7 +18,6 @@ from backend.services.kho_video import kho as lib
 from backend.services.kho_video import crawl_kenh as crawl
 from backend.services.kho_video import luu_vao_kho as save
 from backend.services.dung_video import cong_cu_media
-from backend.services.phu_de import phu_de_meta
 from backend.services.phu_de import doc_chu
 from backend.services.dung_video import anh_bia_moi, chia_video_dai, quy_trinh_chuan, xem_ket_qua_buoc
 from backend.services.ai import anh_bia_viet
@@ -376,13 +375,6 @@ async def api_library_transcript(item_id: str, body: LibraryTranscript):
     qua /api/edit/jobs/{id}; kết quả `{lang, cues, by}` (by: saved | subtitles | asr)."""
     form_hard = {"on": body.hard_subs, "pos": body.hard_pos, "lang": body.hard_lang} if body.hard_subs else None
     return await run_in_threadpool(quy_trinh.start_transcript_job, item_id, body.src_lang, body.source == "asr", form_hard)
-
-
-@router.post("/api/library/{item_id}/meta-transcript")
-async def api_library_meta_transcript(item_id: str, body: LibraryMeta):
-    """Bắt đầu tác vụ lấy lời gốc bằng cách gửi video cho Meta AI nghe (cần đăng nhập Meta AI ở trang AI dịch). Tiến độ và huỷ qua
-    /api/edit/jobs/{id}; kết quả `{lang, cues, by: "meta"}`."""
-    return await run_in_threadpool(phu_de_meta.start_job, item_id, body.lang)
 
 
 @router.post("/api/library/{item_id}/ocr")

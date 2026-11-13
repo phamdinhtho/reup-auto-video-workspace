@@ -30,6 +30,7 @@ from backend.cau_hinh import THU_MUC_DU_LIEU
 from backend.services.ai import chat_web
 from backend.services.tai_ve import trinh_duyet_bilibili
 from backend.services.he_thong.luu_tru import doc_json, ghi_json
+from backend.services.ai.loi_ai_web import theo_doi
 
 LABEL = "Claude"
 URL_TRANG_CHU = "https://claude.ai/"
@@ -434,6 +435,7 @@ def _hoi_mot_lan(prompt: str, done, timeout: float, url: str = "") -> tuple[str,
 
 # ---------------------------------------------------------------- API cho phần còn lại của app
 
+@theo_doi("claude", "hỏi")
 def ask(prompt: str, done, timeout: float = ASK_TIMEOUT, url: str = "") -> tuple[str, str]:
     """Hỏi Claude trong một cuộc trò chuyện MỚI (hoặc tiếp tục cuộc ở `url` nếu có: giữ ngữ cảnh, không tạo cuộc mới; cuộc đó không còn thì mở cuộc mới). Trả (chữ trả lời, link cuộc trò chuyện hoặc ""). Lỗi là ClaudeWebError
     (`ClaudeHetHanMuc` khi hết lượt: đặt nghỉ HET_HAN_MUC_NGHI giây)."""
@@ -470,6 +472,7 @@ def ask(prompt: str, done, timeout: float = ASK_TIMEOUT, url: str = "") -> tuple
     return text, link
 
 
+@theo_doi("claude", "kiểm tra kết nối")
 def check() -> dict:
     """Kiểm tra nhanh KHÔNG gửi gì: mở trang, xác nhận đã đăng nhập và thấy ô chat. Trả {ok, ms}."""
     with _login_lock:

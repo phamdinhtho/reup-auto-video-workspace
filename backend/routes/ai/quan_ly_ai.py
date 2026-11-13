@@ -35,9 +35,9 @@ async def lay_trang_thai_dich():
     return translate_status()
 
 
-# DeepSeek: CHỈ còn trích xuất và hiệu đính sub gốc (đọc chữ trên ảnh, services/phu_de/doc_chu.py + hieu_dinh.py), 09/11/2026 theo yêu
-# cầu người dùng. Không dịch, không viết tên/mô tả, không rút gọn dòng nữa (các việc đó qua ChatGPT, bên dưới). Route này chỉ còn quản
-# lý đăng nhập/kiểm tra phiên trình duyệt dùng cho OCR; không có key nào đi qua các route này.
+# DeepSeek: trích xuất và hiệu đính sub gốc (đọc chữ trên ảnh, services/phu_de/doc_chu.py + hieu_dinh.py), và CÓ THỂ thay ChatGPT dịch / viết
+# nội dung (tên, mô tả, hashtag, rút gọn dòng, chỉnh bài đăng) khi được bật: ChatGPT bật thì ưu tiên, tắt hoặc lỗi thì DeepSeek làm (xem
+# services/ai/dich.py). Route này quản lý đăng nhập/kiểm tra phiên và bật-tắt; không có key nào đi qua các route này.
 @bo_dinh_tuyen.get("/api/translate/web")
 async def lay_trang_thai_webchat():
     return chat_web.status()

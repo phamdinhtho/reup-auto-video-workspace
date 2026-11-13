@@ -1,11 +1,18 @@
 """Công tắc các nguồn lấy lời gốc dùng AI (trang AI dịch, tab "Lấy lời từ video"), lưu ở `data/loi_goc.json`.
 
+Thứ tự khi NGHE (người dùng 14/11/2026): Meta AI (đứng đầu) → Grok → Qwen → nhận dạng giọng nói tại máy (nếu bật) → DeepSeek chỉ như NGOẠI LỆ CUỐI (đọc chữ in trên hình, xem `deepseek_cuoi`).
+Nguồn lỗi hoặc không phản hồi thì tự chuyển xuống nguồn sau.
+
+- `meta_nghe` (MẶC ĐỊNH BẬT, người dùng 14/11/2026: "setup Meta AI lên đầu"): gửi bản nhẹ (hình đen + giọng) cho Meta AI nghe, xem `phu_de_meta`. Cần Meta AI đã đăng nhập; chưa đăng nhập,
+  video dài hơn 1 giờ hoặc Meta AI lỗi / không phản hồi thì rơi xuống Grok rồi Qwen.
 - `grok_nghe` (MẶC ĐỊNH BẬT, người dùng 13/11/2026: "Grok nghe được âm thanh, công tắc mặc định mở"): gửi ÂM THANH của video cho Grok nghe để lấy lời gốc VÀ cảm xúc từng
   câu (xem `phu_de_grok`). Cần Grok đã đăng nhập; chưa đăng nhập hoặc Grok lỗi thì rơi xuống các nguồn sau như cũ.
 - `ocr_ai` (MẶC ĐỊNH TẮT, người dùng: "OCR phụ đề qua AI tắt chứ không bỏ"): đọc chữ in trên hình bằng AI (Grok / DeepSeek / Meta AI, xem `doc_chu`) khi tự chọn nguồn lời gốc của
   video có phụ đề cứng. Tắt thì video có phụ đề cứng cũng lấy lời từ âm thanh. KHÔNG ảnh hưởng việc người dùng chủ động bấm đọc chữ trên hình ở các nút riêng.
+- `deepseek_cuoi` (MẶC ĐỊNH BẬT, người dùng 14/11/2026: "DeepSeek ngoại lệ on/off nếu toàn bộ đều lỗi"): khi Meta AI, Grok, Qwen (và nhận dạng giọng nói tại máy nếu bật) đều không cho ra lời, mà video CÓ phụ đề
+  cứng và DeepSeek (web chat, trang AI dịch) đã bật thì thử đọc chữ in trên hình như cách cuối. DeepSeek không nghe được âm thanh nên video không có chữ in trên hình thì công tắc này không có tác dụng.
 
-Biến môi trường ghi đè (ưu tiên hơn file): `LOI_GOC_GROK_NGHE=0|1`, `LOI_GOC_OCR_AI=0|1`. Tra lúc gọi (không giữ trong biến cấp module) để test chặn được."""
+Biến môi trường ghi đè (ưu tiên hơn file): `LOI_GOC_META_NGHE=0|1`, `LOI_GOC_GROK_NGHE=0|1`, `LOI_GOC_OCR_AI=0|1`, `LOI_GOC_DEEPSEEK_CUOI=0|1`. Tra lúc gọi (không giữ trong biến cấp module) để test chặn được."""
 
 import os
 
@@ -15,8 +22,8 @@ from backend.cau_hinh import THU_MUC_DU_LIEU
 from backend.services.he_thong.luu_tru import doc_json, ghi_json
 
 CONFIG_FILE = THU_MUC_DU_LIEU / "loi_goc.json"
-MAC_DINH = {"grok_nghe": True, "ocr_ai": False}
-_ENV = {"grok_nghe": "LOI_GOC_GROK_NGHE", "ocr_ai": "LOI_GOC_OCR_AI"}
+MAC_DINH = {"meta_nghe": True, "grok_nghe": True, "ocr_ai": False, "deepseek_cuoi": True}
+_ENV = {"meta_nghe": "LOI_GOC_META_NGHE", "grok_nghe": "LOI_GOC_GROK_NGHE", "ocr_ai": "LOI_GOC_OCR_AI", "deepseek_cuoi": "LOI_GOC_DEEPSEEK_CUOI"}
 
 
 def _doc_file() -> dict:
@@ -35,6 +42,16 @@ def _lay(khoa: str) -> bool:
     return v if isinstance(v, bool) else MAC_DINH[khoa]
 
 
+def meta_nghe_bat() -> bool:
+    """Có gửi bản nhẹ (hình đen + giọng) cho Meta AI nghe, nguồn nghe ĐỨNG ĐẦU, không (mặc định có)."""
+    return _lay("meta_nghe")
+
+
+def deepseek_cuoi_bat() -> bool:
+    """Có cho DeepSeek đọc chữ in trên hình như ngoại lệ cuối khi mọi nguồn nghe đều không ra lời không (mặc định có; vẫn cần DeepSeek đã bật và video có phụ đề cứng)."""
+    return _lay("deepseek_cuoi")
+
+
 def grok_nghe_bat() -> bool:
     """Có gửi âm thanh cho Grok nghe để lấy lời gốc và cảm xúc không (mặc định có)."""
     return _lay("grok_nghe")
@@ -46,7 +63,7 @@ def ocr_ai_bat() -> bool:
 
 
 def doc() -> dict:
-    """{grok_nghe, ocr_ai} đang hiệu lực (đã tính biến môi trường)."""
+    """{meta_nghe, grok_nghe, ocr_ai, deepseek_cuoi} đang hiệu lực (đã tính biến môi trường)."""
     return {k: _lay(k) for k in MAC_DINH}
 
 

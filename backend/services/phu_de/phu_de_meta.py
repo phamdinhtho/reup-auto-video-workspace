@@ -1,24 +1,27 @@
-"""Lời gốc bằng cách gửi video cho Meta AI nghe (services/ai/meta_web.py), một nguồn cạnh nhận dạng giọng nói tại máy và đọc chữ trên hình
-(services/phu_de/doc_chu.py). Trả [bắt đầu, độ dài, chữ gốc] như các nguồn khác; luôn đi qua bước duyệt phụ đề ở tab Quy trình."""
+"""Lời gốc bằng cách gửi một bản NHẸ (hình đen + giọng nói) cho Meta AI nghe (services/ai/meta_web.py): nguồn nghe ĐỨNG ĐẦU của `quy_trinh.gather_cues` (14/11/2026), lỗi hoặc không
+phản hồi thì rơi xuống Grok rồi Qwen. Trả [bắt đầu, độ dài, chữ gốc] như các nguồn khác; luôn đi qua bước duyệt phụ đề ở tab Quy trình. CHỈ chép lời, không dịch (bước dịch của quy trình lo);
+đã bỏ cách cũ "gửi nguyên video gốc nghe kèm dịch" và tác vụ riêng `meta-transcript`."""
 
 import os
 import shutil
 import subprocess
-import threading
-
-from fastapi import HTTPException
 
 from backend.services.kho_video import kho as lib
 from backend.services.ai import meta_web
-from backend.services.he_thong.co_so_tac_vu import THU_MUC_BIEN_TAP, FFMPEG, _kiem_tra_huy, _tac_vu_moi, _do_file, _yeu_cau_bien_tap
+from backend.services.he_thong.co_so_tac_vu import THU_MUC_BIEN_TAP, FFMPEG, _kiem_tra_huy, _do_file
 from backend.services.he_thong.luu_tru import tao_ma_moi
+from backend.services.phu_de import moc_giong_noi
 
 MAX_MB = 400            # trên mức này không gửi (chưa thử lớn hơn 28 MB; trang có thể từ chối sớm hơn)
 MAX_SECONDS = 3600
-# Meta AI chỉ cần GIỌNG NÓI: file lớn hơn mức này thì gửi bản nhẹ (hình nhỏ xíu, tiếng giữ nguyên) thay vì file gốc. Đã đo trên video Bilibili 1080x1920
-# dài 21 phút (hình 706 MB + tiếng 31 MB): bản nhẹ 13 MB, tạo trong 21 giây; trước đó file ghép ~740 MB bị từ chối ("lớn hơn 400 MB") và cả quy trình lỗi.
-NGUONG_BAN_NHE_MB = 60
-KHUNG_HINH_BAN_NHE = "scale=-2:240,fps=2"
+# Meta AI chỉ cần GIỌNG NÓI nên LUÔN gửi bản nhẹ (hình đen nhỏ + tiếng), kể cả video nhỏ (14/11/2026: bỏ nhánh gửi nguyên video gốc). Đã đo trên video Bilibili 1080x1920
+# dài 21 phút (hình 706 MB + tiếng 31 MB): file ghép ~740 MB từng bị từ chối ("lớn hơn 400 MB") và cả quy trình lỗi.
+# Bản nhẹ = hình đen nhỏ + tiếng AAC 32 kbps mono 16 kHz (người dùng 14/11/2026: tối ưu dung lượng, "chỉ cần gắn giọng vào nền đen"; thời gian là trên hết).
+# Đã đo trên video 75 phút (tiếng gốc AAC 142 kbps stereo, 81 MB): bản 32 kbps ~18,6 MB, chuyển đổi chừng 15 đến 20 giây; mốc giờ lệch 0 ms. GỬI THẬT cho Meta AI (4 phút đầu,
+# n = 1): 32 kbps giống lời Qwen đã lưu 95%, 16 kbps chỉ 90% (nghe sai từ hiếm và thành ngữ), nên chọn 32. Chép nguyên tiếng gốc nhanh hơn (1 giây) nhưng 81 MB: chỉ có lợi khi
+# upload từ khoảng 42 Mbps trở lên, còn đường chậm thì mất hơn 40 giây. Muốn nhẹ hơn nữa thì hạ hằng số này, nhưng phải thử lại với Meta AI.
+AAC_KBPS = 32
+AAC_HZ = 16000
 
 
 def _chay_ffmpeg(lenh: list, out) -> None:
@@ -42,57 +45,47 @@ def _ban_nhe_dung_duoc(out, thoi_luong: float | None) -> bool:
 
 
 def _tao_ban_nhe(video: str, audio: str | None, out) -> str:
-    """Bản nhẹ để Meta AI nghe (nó chỉ cần giọng nói): mp4 nhỏ có cả hình và tiếng, mốc thời gian giữ nguyên nên lời có mốc giờ vẫn khớp.
-    Tiếng: AAC 48 kbps mono, lấy từ file tiếng riêng nếu có (mục lưu tách hình/tiếng) hoặc từ chính video.
-    Cách 1 (nhanh, giữ hình thật): chỉ giải mã khung hình then chốt (`-skip_frame nokey`, nên video 1080p dài vẫn chỉ vài chục giây), thu nhỏ 240p.
-    Video ít khung then chốt (ngắn, hoặc nhóm khung hình dài) thì cách này có thể ra KHÔNG có hình: đã gặp khi thử, nên kiểm lại kết quả rồi
-    dùng cách 2: hình đen nhỏ + tiếng gốc (không giải mã video gốc, luôn ra đủ hình và tiếng)."""
+    """Bản nhẹ để Meta AI nghe (nó chỉ cần giọng nói): mp4 nhỏ có hình đen và tiếng AAC `AAC_KBPS` kbps mono `AAC_HZ` Hz, mốc thời gian giữ nguyên nên lời có mốc giờ
+    vẫn khớp. Tiếng lấy từ file tiếng riêng nếu có (mục lưu tách hình/tiếng) hoặc từ chính video; không giải mã video gốc nên video 1080p dài cũng chỉ mất chừng 15 giây.
+    Hình đen không có độ dài nên phải cắt đúng bằng thời lượng tiếng. KHÔNG dùng `-shortest` khi biết thời lượng: ffmpeg bản mới còn đệm tới 10 giây
+    (`-shortest_buf_duration`) nên bản nhẹ dài gấp đôi với video ngắn (đã gặp khi thử). (Trước 14/11/2026 còn một cách giữ hình thật từ các khung then chốt, bỏ vì
+    có lúc ra không có hình và người dùng chỉ cần giọng.)"""
     nguon_tieng = audio or video
     thoi_luong = None
     try:
         thoi_luong = _do_file(nguon_tieng).get("duration")
     except Exception:
         pass
-    ra_tieng = ["-c:a", "aac", "-b:a", "48k", "-ac", "1", "-movflags", "+faststart", str(out)]
-    co_ban = [FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y"]
-    cach_1 = co_ban + ["-skip_frame", "nokey", "-i", video] + (["-i", audio] if audio else []) + [
-        "-map", "0:v:0", "-map", "1:a:0" if audio else "0:a:0", "-vf", KHUNG_HINH_BAN_NHE,
-        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "38", "-pix_fmt", "yuv420p"] + ra_tieng
-    try:
-        _chay_ffmpeg(cach_1, out)
-        if _ban_nhe_dung_duoc(out, thoi_luong):
-            return str(out)
-    except RuntimeError:
-        pass
-    # Hình đen không có độ dài nên phải cắt đúng bằng thời lượng tiếng. KHÔNG dùng `-shortest`: ffmpeg bản mới còn đệm tới 10 giây (`-shortest_buf_duration`)
-    # nên bản nhẹ dài gấp đôi với video ngắn (đã gặp khi thử).
     cat = ["-t", f"{thoi_luong:.3f}"] if thoi_luong else ["-shortest", "-shortest_buf_duration", "0.5"]
-    cach_2 = co_ban + ["-f", "lavfi", "-i", "color=c=black:s=320x240:r=2", "-i", nguon_tieng, "-map", "0:v:0", "-map", "1:a:0", *cat,
-                       "-c:v", "libx264", "-preset", "ultrafast", "-crf", "40", "-pix_fmt", "yuv420p"] + ra_tieng
-    _chay_ffmpeg(cach_2, out)
+    lenh = [FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-f", "lavfi", "-i", "color=c=black:s=320x240:r=2", "-i", nguon_tieng,
+            "-map", "0:v:0", "-map", "1:a:0", *cat, "-c:v", "libx264", "-preset", "ultrafast", "-crf", "40", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-b:a", f"{AAC_KBPS}k", "-ac", "1", "-ar", str(AAC_HZ), "-movflags", "+faststart", str(out)]
+    _chay_ffmpeg(lenh, out)
     if not _ban_nhe_dung_duoc(out, thoi_luong):
         raise RuntimeError("Bản nhẹ để gửi Meta AI tạo ra thiếu hình hoặc tiếng.")
     return str(out)
 
 
 def _prepare(item: dict, work, job: dict | None = None) -> str:
-    """File mp4 có cả hình và tiếng để gửi. File nhỏ: gửi nguyên (mục lưu tách hình/tiếng thì ghép bằng chép luồng, không mã hoá lại).
-    File lớn hơn `NGUONG_BAN_NHE_MB`: bản nhẹ (xem `_tao_ban_nhe`), vì Meta AI chỉ cần giọng nói và từ chối file quá lớn."""
+    """File mp4 để gửi Meta AI: LUÔN là bản nhẹ (hình đen + giọng, xem `_tao_ban_nhe`), tiếng lấy từ file tiếng riêng nếu mục lưu tách hình/tiếng."""
     video, _ = lib.source_path(item["id"])
     audio = lib.source_path(item["id"], "audio")[0] if item.get("audio_rel") else None
-    tong = os.path.getsize(video) + (os.path.getsize(audio) if audio else 0)
-    if tong > NGUONG_BAN_NHE_MB * 1024 * 1024:
-        if job is not None:
-            job["stage"], job["percent"] = f"Đang tạo bản nhẹ ({tong // (1024 * 1024)} MB gốc) để gửi Meta AI...", 4.0
-        return _tao_ban_nhe(video, audio, work / "meta-nhe.mp4")
-    if not audio:
-        return video
-    out = work / "meta.mp4"
-    r = subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", video, "-i", audio, "-c", "copy",
-                        "-movflags", "+faststart", str(out)], capture_output=True, text=True, encoding="utf-8", errors="replace")
-    if r.returncode != 0:
-        raise RuntimeError("Không ghép được hình và tiếng để gửi: " + (r.stderr or "")[-150:])
-    return str(out)
+    if job is not None:
+        job["stage"], job["percent"] = "Đang tạo bản nhẹ (hình đen + giọng) để gửi Meta AI...", 4.0
+    return _tao_ban_nhe(video, audio, work / "meta-nhe.mp4")
+
+
+def _ghim_theo_song_am(item: dict, lines: list, tong: float | None) -> list:
+    """Meta AI chỉ trả mốc giây gần đúng (số nguyên, lệch trung vị ~1 giây): kéo mỗi mốc về điểm tiếng nói BẮT ĐẦU thật trong sóng âm của video gốc
+    (cùng `moc_giong_noi.ghim_dong` mà Grok/Qwen dùng). Lỗi hay âm thanh không đủ rõ thì giữ nguyên mốc Meta AI. Trả cùng dạng `lines`."""
+    try:
+        video, _ = lib.source_path(item["id"])
+        nguon = lib.source_path(item["id"], "audio")[0] if item.get("audio_rel") else video
+        db = moc_giong_noi.doc_muc_db(nguon, 0.0, tong)
+        dong, _so_ghim = moc_giong_noi.ghim_dong([(g, "", zh) for g, zh, _vi in lines], db=db)
+        return [(g, zh, vi) for (g, _n, zh), (_g0, _z0, vi) in zip(dong, lines)]
+    except Exception:
+        return lines
 
 
 def run(job: dict, item: dict, lang: str | None) -> dict:
@@ -100,6 +93,8 @@ def run(job: dict, item: dict, lang: str | None) -> dict:
     if saved and lib.cues_by(item["id"]) == "meta":        # Meta AI đã nghe video này rồi (lần chạy trước hỏng giữa chừng): dùng lại
         job["stage"], job["percent"] = "Dùng lời gốc Meta AI đã lưu", 100.0
         return {"lang": saved[0], "cues": saved[1], "by": "saved"}
+    if float(item.get("duration") or 0) > MAX_SECONDS:        # kiểm TRƯỚC khi tạo bản nhẹ: khỏi mất vài chục giây rồi mới từ chối
+        raise RuntimeError("Video dài quá một giờ, hãy chia thành các phần ngắn hơn.")
     work = THU_MUC_BIEN_TAP / "tmp" / tao_ma_moi()
     work.mkdir(parents=True, exist_ok=True)
     try:
@@ -115,31 +110,10 @@ def run(job: dict, item: dict, lang: str | None) -> dict:
         lines = meta_web.parse_lines(text)
         if not lines:
             raise RuntimeError("Meta AI trả lời nhưng không đúng định dạng từng câu có mốc giờ; thử lại hoặc dùng nhận dạng giọng nói tại máy.")
+        job["stage"], job["percent"] = "Đang chỉnh mốc giờ theo sóng âm...", 95.0
+        lines = _ghim_theo_song_am(item, lines, info.get("duration"))
         cues = meta_web.to_cues(lines, info.get("duration"))
         lib.save_cues(item["id"], lang, cues, by="meta")      # lưu ngay: các bước sau hỏng thì lần sau khỏi hỏi Meta AI lại
-        return {"lang": lang, "cues": cues, "by": "meta", "vi": [vi for _, _, vi in lines]}
+        return {"lang": lang, "cues": cues, "by": "meta"}
     finally:
         shutil.rmtree(work, ignore_errors=True)
-
-
-def _run_job(job: dict, item: dict, lang: str | None) -> None:
-    try:
-        job["status"] = "running"
-        job.update(status="done", percent=100.0, stage="Hoàn tất", result=run(job, item, lang))
-    except Exception as e:
-        job.update(status="error", error=(str(e) or "Lỗi không rõ")[:300])
-
-
-def start_job(item_id: str, lang: str | None = None) -> dict:
-    """Tác vụ lấy lời gốc bằng Meta AI cho một mục Kho (tiến độ và huỷ qua /api/edit/jobs/{id}); kết quả {lang, cues, by: "meta"}."""
-    lib.require_library()
-    _yeu_cau_bien_tap()
-    if not meta_web.status()["logged_in_at"]:
-        raise HTTPException(409, "Chưa đăng nhập Meta AI: vào trang AI dịch, bấm Đăng nhập Meta AI trước.")
-    item = lib.get_item(item_id)
-    if not item:
-        raise HTTPException(404, "Không tìm thấy video trong kho, hãy chọn lại.")
-    lib.source_path(item_id)
-    job = _tac_vu_moi("stt", item.get("title") or "")
-    threading.Thread(target=_run_job, args=(job, item, lang), daemon=True, name=f"clipnest-meta-{job['id']}").start()
-    return {"id": job["id"]}

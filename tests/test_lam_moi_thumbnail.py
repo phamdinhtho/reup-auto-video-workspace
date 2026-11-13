@@ -228,6 +228,7 @@ class LamMoiTest(unittest.TestCase):
         self.goc = _ve(self.root / "goc.jpg", (320, 180))
         self.dst = self.root / "moi.jpg"
         mock.patch.object(lm, "META_DU_PHONG", False).start()               # máy thật đã đăng nhập Meta: không để test gọi Meta thật
+        mock.patch.object(lm.gemini_web, "enabled", return_value=True).start()   # không phụ thuộc cấu hình Gemini của máy chạy test
         self.addCleanup(mock.patch.stopall)
 
     def _lam(self, ket_qua: Path | None, **kw):

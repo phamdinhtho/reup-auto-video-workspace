@@ -560,3 +560,32 @@ Người dùng: "ChatGPT gửi đang bị lỗi, tại sao mở đoạn chat m�
   + `_da_gui`: tin đã đi khi ô soạn trống VÀ (thấy `ref-` HOẶC nút Ngừng đang hiện HOẶC số tin người dùng tăng so với mốc).
   + Đọc câu trả lời (`_tra_loi_theo_moc`): khi `diag.start` không có (mất mã `ref-`), lấy các khối trả lời xuất hiện SAU mốc thay vì coi là chưa có.
   + `_tin_da_len` khi làm mới trang kiểm qua mã `ref-`, số tin người dùng tăng hoặc khối trả lời mới sau mốc.
+
+## Lỗi AI web chat lưu vào SQLite, hiện biểu tượng ở thanh trên (14/11/2026)
+
+Người dùng: "AI nào update đổi element là khả năng lỗi rất cao, có lỗi thì hiện icon ở header ngay, xem chi tiết, tôi gửi lỗi cho bạn fix, fix xong đánh dấu đã fix hoặc xoá."
+
+- **Làm:** bảng `loi_ai_web` trong `data/autoreup.db`, service `services/ai/loi_ai_web.py` (decorator `@theo_doi` bọc hàm vào của 7 module AI web chat), route `/api/ai-errors*`, nút `#ai-err-btn` ở thanh trên + hộp chi tiết `public/js/shared/loi-ai-web.js`. Chi tiết và danh sách route xem `backend/CLAUDE.md`.
+- **Quy trình với người dùng:** họ bấm "Sao chép lỗi mới" rồi dán cho Claude. Sửa xong selector/luồng trong `services/ai/<nguồn>_web.py` thì Claude gọi `POST /api/ai-errors/{id}/fixed` (hoặc người dùng bấm "Đã sửa" ở hộp). Lỗi cũ tái diễn sẽ tự mở lại thành "mới": nghĩa là bản sửa chưa hiệu quả.
+- **Bẫy test (phát hiện lúc kiểm tra DeepSeek):** `tests/__init__.py` trước đây không cô lập `data/`, nên khi DeepSeek/ChatGPT đang bật trên máy thì test dịch/viết nội dung MỞ TRÌNH DUYỆT THẬT và gọi AI (chậm hàng trăm giây, kết quả đổi theo máy). Nay đặt `DATA_DIR` và `AUTOREUP_DB` sang thư mục tạm. Test cần cấu hình AI thì tự patch `CONFIG_FILE` hoặc `van_ban_san_sang`/`enabled`.
+- **DeepSeek thay ChatGPT dịch/viết (14/11/2026):** ChatGPT (công tắc "Dùng để dịch và viết nội dung") ưu tiên, tắt hoặc lỗi thì DeepSeek (nếu bật) làm; sau đó mới API key / Google. Các test cũ giả định "DeepSeek chỉ còn OCR" đã được sửa theo.
+
+## Meta AI nghe: bản nhẹ = nền đen + AAC 32 kbps mono 16 kHz, đã thử thật (14/11/2026)
+
+Người dùng chọn: thời gian là trên hết, vẫn dò được giọng theo thời gian, tối ưu dung lượng ("dùng C" = AAC 16 kbps, rồi sau khi thử thật với Meta AI người dùng chốt "đổi lên 32 kbps"). `phu_de_meta._tao_ban_nhe` chỉ còn một cách: hình đen 320x240 + AAC `AAC_KBPS`=32 mono `AAC_HZ`=16000 (bỏ cách giữ hình thật và cách chép nguyên tiếng gốc).
+
+- **Đã đo trên video Kho "(1/2)" 75,3 phút** (tiếng gốc AAC 142 kbps stereo 44,1 kHz = 81 MB): bản 16 kbps 9,7 MB, tạo 16 giây, mốc giờ lệch 0 ms, đường bao âm lượng tương quan >= 0,967 mỗi phút. Chép nguyên tiếng gốc (`-c:a copy`) 81 MB / 1,3 giây; chỉ nhanh hơn tổng thể khi upload từ khoảng 42 Mbps. Cùng thử: AAC 24 kbps 14 MB, 32 kbps 18,6 MB, 12 kbps 7,3 MB, 8 kbps 8 kHz 4,8 MB.
+- **Gửi thật cho Meta AI, 4 phút đầu, mỗi bản một cuộc trò chuyện mới (n = 1, Meta AI không ổn định giữa các lần):** 32 kbps giống lời Qwen đã lưu 95%, 16 kbps 90%; hai bản giống nhau 94%. 16 kbps nghe sai nhiều hơn ở từ hiếm và thành ngữ ("闯莞城" ra "出场馆", "捅破了那层窗户纸" ra "突破了那层关系"); cả hai đều nghe nhầm tên riêng "陈欢" thành "陈宽". Trả lời sau 44 đến 53 giây cho 240 giây âm thanh (~0,2 giây mỗi giây).
+- **Mốc giờ của Meta AI thô:** số giây NGUYÊN, lệch trung vị ~1,1 đến 1,2 giây so với Qwen, và dòng đầu ở 4,0 giây trong khi tiếng nói bắt đầu ở 0 giây. `phu_de_meta.run` chỉ gọi `meta_web.to_cues`, KHÔNG ghim mốc theo sóng âm như đường Grok/Qwen (`moc_giong_noi.ghim_dong`). Muốn Meta AI làm luồng chính thì nên thêm bước ghim.
+- **Lỗi thật đã sửa:** `meta_web.ask_video` chỉ hỏi `input[type=file]` đúng một lần nên lượt ĐẦU của trình duyệt "lạnh" báo "Không thấy ô chọn file" (2/2 lần), lượt sau cùng trang thì chạy. Nay chờ tối đa `FILE_INPUT_TIMEOUT` = 20 giây; thử lại ngay trên tiến trình mới thì lượt đầu chạy được. Lỗi này nằm trong bảng `loi_ai_web` (đã đánh dấu đã sửa).
+- **CHƯA làm / chưa đo:** Meta AI có nhận và chép đủ file 75 phút không (thời gian trả lời tuyến tính ~13 phút, sát `ANSWER_TIMEOUT` 900 giây). `phu_de_meta.MAX_SECONDS` = 3600 vẫn chặn video dài quá 1 giờ. Chưa đặt Meta AI trước Grok và Qwen.
+- **Bẫy đo:** `ffmpeg silencedetect` không dùng được để so mốc giờ khi video có nhạc nền (0 đoạn im lặng); so đường bao RMS 20 ms bằng tương quan chéo thì được. Mỗi lần gửi Meta AI qua `force_new=True` để lại một cuộc trò chuyện trong tài khoản.
+
+## Meta AI đứng đầu các nguồn nghe, bỏ "nghe kèm dịch" (14/11/2026)
+
+Người dùng: "bỏ bước dịch nghe gửi luôn video gốc qua Meta AI vì đã cải tiến, setup Meta AI lên đầu, lỗi hoặc không phản hồi mới dùng Grok hoặc Qwen, DeepSeek ngoại lệ on/off nếu toàn bộ đều lỗi; làm xong rồi commit".
+
+- **Thứ tự nghe trong `quy_trinh.gather_cues`:** Meta AI (bản nhẹ, công tắc `meta_nghe`) → Grok → Qwen (nay thử khi Grok lỗi/chưa đăng nhập/nghỉ, không chỉ khi hết lượt) → whisper → DeepSeek ngoại lệ cuối (`deepseek_cuoi`). Công tắc ở `data/loi_goc.json` / trang AI dịch tab "Lấy lời từ video".
+- **Quyết định tôi tự chọn, chưa hỏi lại:** (1) "dịch nghe" hiểu là cách cũ gửi nguyên video cho Meta AI vừa nghe vừa dịch: đã bỏ route `meta-transcript`, `start_job`, ô `#wf-meta`, `libraryMeta`, và Meta AI nay LUÔN nhận bản nhẹ, CHỈ chép lời; (2) DeepSeek không nghe được âm thanh nên "ngoại lệ cuối" = đọc chữ in trên hình, chỉ có tác dụng với video có phụ đề cứng; (3) `deepseek_cuoi` mặc định BẬT nhưng vẫn cần DeepSeek đã bật; (4) mốc giây Meta AI (số nguyên, lệch ~1,2 giây) được ghim theo sóng âm.
+- **CHƯA đo / còn thiếu:** Meta AI chép đủ video 75 phút chưa (thời gian trả lời ~0,2 giây mỗi giây âm thanh, sát `ANSWER_TIMEOUT` 900 giây); `MAX_SECONDS` 1 giờ vẫn chặn video dài hơn (chúng đi thẳng sang Grok). Cửa sổ ghim `CUA_SO_GHIM` = 1,1 giây có thể không sửa hết mốc lệch của Meta AI (dòng đầu từng lệch 4 giây).
+- **Bẫy khi sửa:** tests lớp con `GrokHetLuotChuyenQwenTest` thừa kế test lớp cha với Qwen đã đăng nhập, nên test nào cần Qwen vắng phải gọi `qwen_vang()`. Công cụ Bash ở môi trường này biến `\n` trong heredoc thành xuống dòng thật: viết script sửa file ra file `.py` bằng Write rồi chạy, đừng dùng heredoc cho chuỗi có `\n`.

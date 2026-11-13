@@ -36,6 +36,7 @@ from backend.routes.tu_dong_hoa.bai_dang import bo_dinh_tuyen as bai_dang_bo_din
 from backend.routes.giong_noi.nhan_dang_giong_noi import bo_dinh_tuyen as nhan_dang_giong_noi_bo_dinh_tuyen
 from backend.routes.phu_de.lay_phu_de import bo_dinh_tuyen as phu_de_bo_dinh_tuyen
 from backend.routes.ai.quan_ly_ai import bo_dinh_tuyen as quan_ly_ai_bo_dinh_tuyen
+from backend.routes.ai.loi_ai_web import bo_dinh_tuyen as loi_ai_web_bo_dinh_tuyen
 from backend.routes.tu_dong_hoa.quy_trinh_theo_lich import bo_dinh_tuyen as quy_trinh_theo_lich_bo_dinh_tuyen
 from backend.routes.noi_dung.noi_dung import bo_dinh_tuyen as noi_dung_bo_dinh_tuyen
 from backend.services.giong_noi.long_tieng import reconcile_library_flow
@@ -129,5 +130,6 @@ app.include_router(bai_dang_bo_dinh_tuyen)
 app.include_router(nhan_dang_giong_noi_bo_dinh_tuyen)
 app.include_router(phu_de_bo_dinh_tuyen)
 app.include_router(quan_ly_ai_bo_dinh_tuyen)
+app.include_router(loi_ai_web_bo_dinh_tuyen)
 app.include_router(noi_dung_bo_dinh_tuyen)
 app.include_router(quy_trinh_theo_lich_bo_dinh_tuyen)

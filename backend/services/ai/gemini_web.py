@@ -38,6 +38,7 @@ from backend.cau_hinh import THU_MUC_DU_LIEU
 from backend.services.tai_ve import trinh_duyet_bilibili
 from backend.services.ai import chat_web
 from backend.services.he_thong.luu_tru import doc_json, ghi_json
+from backend.services.ai.loi_ai_web import theo_doi
 
 LABEL = "Gemini"
 URL = "https://gemini.google.com/app"
@@ -805,6 +806,7 @@ def clean_old_sessions(keep: int = 2) -> dict:
         _browser_lock.release()
 
 
+@theo_doi("gemini", "tạo ảnh bìa")
 def generate_cover(src: Path | None, dst: Path, prompt: str | None = None, key: str | None = None, force_new: bool = False, url: str | None = None, rieng: bool = False) -> str:
     """`src` = None: tạo ảnh từ lời nhờ `prompt` (bắt buộc), không đính ảnh gốc; `force_new=True` luôn mở cuộc trò chuyện mới (tab Nội dung); `url` + `rieng=True`: tiếp tục cuộc trò chuyện riêng của một Page (tab Nội dung), trả link cuộc đã dùng.
     Gửi ảnh bìa `src` cho Gemini (thay chữ Trung bằng tiếng Việt), lưu ảnh nhận được ra `dst` (JPEG).
@@ -917,6 +919,7 @@ def check_result(key: str, dst: Path) -> dict:
     return result
 
 
+@theo_doi("gemini", "kiểm tra kết nối")
 def check() -> dict:
     """Kiểm tra không gửi gì: mở trang, xác nhận có ô chat và đã đăng nhập. Trả {ok, ms}."""
     if not _browser_lock.acquire(timeout=QUEUE_TIMEOUT):

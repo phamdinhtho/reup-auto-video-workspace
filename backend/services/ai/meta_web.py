@@ -29,6 +29,7 @@ from backend.cau_hinh import THU_MUC_DU_LIEU
 from backend.services.tai_ve import trinh_duyet_bilibili
 from backend.services.ai import chat_web, gemini_web
 from backend.services.he_thong.luu_tru import doc_json, ghi_json
+from backend.services.ai.loi_ai_web import theo_doi
 
 LABEL = "Meta AI"
 URL = "https://www.meta.ai/"
@@ -228,6 +229,7 @@ def _open_chat(cdp, sid, url: str | None = None, force_new: bool = False) -> dic
     return st
 
 
+@theo_doi("meta", "kiểm tra kết nối")
 def check() -> dict:
     """Kiểm tra không gửi gì: mở trang, xác nhận đã đăng nhập và thấy ô nhập. Trả {ok, ms, files, attach}: danh sách ô chọn file
     (kiểu file nhận được) giúp biết Meta AI có nhận mp4 không."""
@@ -334,10 +336,11 @@ def login_cancel() -> dict:
 # bình ~0,4 giây trên video thử có giờ thật), khoảng 0,35 lần thời lượng video. Trang có bước "đang nghe lại nội dung" nên có lúc
 # chữ đứng yên vài giây khi chưa trả lời xong: chỉ coi là xong khi đã có dòng đúng định dạng và nút Gửi hiện lại.
 UPLOAD_TIMEOUT = 300
+FILE_INPUT_TIMEOUT = 20    # giây chờ `input[type=file]` xuất hiện sau khi trang đã có ô nhập (xem ask_video)
 ANSWER_TIMEOUT = 900
 SETTLE = 3.0              # giây chữ đứng yên (cộng nút Gửi hiện lại) mới coi là xong
 QUIET_FALLBACK = 20.0     # không thấy nút Gửi nhưng chữ đã có dòng và đứng yên chừng này giây thì cũng coi là xong
-LINE_RE = re.compile(r"^\s*\[?(\d+(?:\.\d+)?)\s*s?\]?\s*\|\s*(.*?)\s*\|\s*(.*?)\s*$")
+LINE_RE = re.compile(r"^\s*\[?(\d+(?:\.\d+)?)\s*s?\]?\s*\|\s*([^|]*?)\s*(?:\|\s*(.*?))?\s*$")        # `giây | câu gốc`; cột thứ ba (bản dịch) chỉ nhận nếu Meta vẫn trả
 _SEND_STATE = """(() => { const b = [...document.querySelectorAll('button')].find((x) => (x.getAttribute('aria-label') || '').trim() === 'Gửi');
   return b ? JSON.stringify({disabled: b.disabled || b.getAttribute('aria-disabled') === 'true'}) : null; })()"""
 _SEND_CLICK = ("(() => { const b = [...document.querySelectorAll('button')].find((x) => (x.getAttribute('aria-label') || '').trim() === 'Gửi'); "
@@ -346,17 +349,19 @@ _SEND_CLICK = ("(() => { const b = [...document.querySelectorAll('button')].find
 
 def prompt_for(lang: str | None) -> str:
     where = {"zh": "simplified Chinese", "en": "English", "ja": "Japanese", "ko": "Korean"}.get((lang or "").split("-")[0], "the original language")
-    return (f"Transcribe everything that is spoken in this video in {where} and translate each sentence to Vietnamese. Output ONLY lines in "
-            "this exact format, one per spoken sentence, no other text: start_seconds | original sentence | Vietnamese translation")
+    # CHỈ chép lời, KHÔNG dịch (14/11/2026): bước dịch của quy trình (ChatGPT / DeepSeek) lo; "nghe kèm dịch" cũ đã bỏ.
+    return (f"Transcribe everything that is spoken in this video in {where}, exactly as heard. Do NOT translate. Output ONLY lines in "
+            "this exact format, one per spoken sentence, no other text: start_seconds | original sentence\n"
+            "start_seconds is when the sentence starts, in seconds from the very start of the video, with one decimal (for example 4.3).")
 
 
 def parse_lines(text: str) -> list:
-    """[(giây bắt đầu, câu gốc, bản dịch)] từ câu trả lời, bỏ dòng không đúng định dạng, sắp theo giờ."""
+    """[(giây bắt đầu, câu gốc, bản dịch hoặc "")] từ câu trả lời, bỏ dòng không đúng định dạng, sắp theo giờ."""
     out = []
     for ln in (text or "").splitlines():
         m = LINE_RE.match(ln)
         if m and m.group(2):
-            out.append((float(m.group(1)), m.group(2), m.group(3)))
+            out.append((float(m.group(1)), m.group(2), m.group(3) or ""))
     return sorted(out, key=lambda x: x[0])
 
 
@@ -369,6 +374,7 @@ def to_cues(lines: list, total: float | None = None, max_dur: float = 8.0) -> li
     return cues
 
 
+@theo_doi("meta", "hỏi kèm video")
 def ask_video(path: str, prompt: str, job: dict, force_new: bool = False) -> str:
     """Gửi một file mp4 và câu lệnh cho Meta AI, trả chữ của phần trả lời. Mở phiên cũ gần nhất, nếu lỗi thì mở phiên mới."""
     from backend.services.he_thong.co_so_tac_vu import _kiem_tra_huy
@@ -383,8 +389,16 @@ def ask_video(path: str, prompt: str, job: dict, force_new: bool = False) -> str
         _open_chat(cdp, sid, url=target, force_new=force_new)
         job["stage"] = "Đang gửi video cho Meta AI..."
         cdp.call("DOM.enable", session=sid)
-        doc = cdp.call("DOM.getDocument", {"depth": 1}, session=sid)
-        node = cdp.call("DOM.querySelector", {"nodeId": doc["root"]["nodeId"], "selector": "input[type=file]"}, session=sid).get("nodeId")
+        # `input[type=file]` hiện SAU ô nhập khi trình duyệt còn "lạnh" (lượt đầu của một tiến trình): đã gặp 2/2 lần lỗi "Không thấy ô chọn file" ở lượt đầu trong khi
+        # lượt kế tiếp cùng trang chạy được (14/11/2026), nên chờ nó xuất hiện tối đa FILE_INPUT_TIMEOUT giây thay vì hỏi đúng một lần.
+        node, han_cho = None, time.time() + FILE_INPUT_TIMEOUT
+        while True:
+            doc = cdp.call("DOM.getDocument", {"depth": 1}, session=sid)
+            node = cdp.call("DOM.querySelector", {"nodeId": doc["root"]["nodeId"], "selector": "input[type=file]"}, session=sid).get("nodeId")
+            if node or time.time() >= han_cho:
+                break
+            _kiem_tra_huy(job)
+            time.sleep(0.5)
         if not node:
             raise MetaWebError("Không thấy ô chọn file của Meta AI: giao diện trang có thể đã đổi.")
         cdp.call("DOM.setFileInputFiles", {"files": [path], "nodeId": node}, session=sid)
@@ -475,6 +489,7 @@ _OCR_THUMBS_SCRIPT = """(() => {
 parse_ocr_reply = chat_web.parse_ocr_reply
 
 
+@theo_doi("meta", "đọc chữ trên hình")
 def ocr_images(images: list, languages: str = "Chinese", counts: list | None = None, kiem_tra_huy=None) -> list:
     """Đọc chữ in trên các dải hình bằng Meta AI (cùng ảnh xếp dải và cùng cách đánh số với `chat_web.ocr_images`, để thay thế nhau được). MỖI LẦN MỞ CUỘC TRÒ CHUYỆN MỚI.
     Trả một chuỗi cho MỖI DẢI (rỗng nếu không có chữ). Lỗi là MetaWebError. `kiem_tra_huy()` được gọi mỗi vòng chờ và tự ném lỗi khi người dùng huỷ."""
@@ -632,6 +647,7 @@ def _chan_doan(st: dict) -> str:
     return f"đường dẫn {str(st.get('path') or '')[:12]}, {len(st.get('hrefs') or [])} đoạn chat ở thanh bên, nút Dừng {'còn' if st.get('stop') else 'hết'}, ảnh: {anh or 'không'}, đuôi chữ: {' '.join(str(st.get('text') or '').split())[-110:]!r}"
 
 
+@theo_doi("meta", "tạo ảnh bìa")
 def generate_cover(src: Path | None, dst: Path, prompt: str, key: str | None = None) -> None:
     # `src` = None: tạo ảnh từ chữ, không đính ảnh gốc (tab Nội dung)
     """Gửi ảnh `src` và lời nhờ `prompt` cho Meta AI (cuộc trò chuyện MỚI), lưu ảnh nhận được ra `dst` (JPEG). Cùng chữ ký với `gemini_web.generate_cover` để nối

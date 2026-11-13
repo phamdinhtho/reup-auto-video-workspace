@@ -25,6 +25,7 @@ from backend.services.tai_ve import trinh_duyet_bilibili
 from backend.services.ai import chat_web
 from backend.services.he_thong import trinh_duyet_chung
 from backend.services.he_thong.luu_tru import doc_json, ghi_json, ghi_rieng_tu
+from backend.services.ai.loi_ai_web import theo_doi
 
 LABEL = "Grok"
 URL = "https://grok.com/"
@@ -588,6 +589,7 @@ def _tang(by: dict, nen: dict) -> dict:
     return {k: v - nen.get(k, 0) for k, v in by.items() if v - nen.get(k, 0) > 0}
 
 
+@theo_doi("grok", "kiểm tra kết nối")
 def check() -> dict:
     """Kiểm tra không gửi gì: nạp cookie, mở trang, xác nhận đã đăng nhập và thấy ô nhập. Thành công thì ghi `logged_in_at`. Trả {ok, ms, files}."""
     if not _browser_lock.acquire(timeout=QUEUE_TIMEOUT):
@@ -634,6 +636,7 @@ _OCR_ATTACH_SCRIPT = """(() => {
 _OCR_GIOI_HAN = re.compile(r"đã đạt giới hạn|đạt giới hạn sử dụng|reached (your|the) (usage )?limit|usage limit|too many requests|rate limit", re.I)
 
 
+@theo_doi("grok", "đọc chữ trên hình")
 def ocr_images(images: list, languages: str = "Chinese", counts: list | None = None, kiem_tra_huy=None) -> list:
     """Đọc chữ in trên các dải hình bằng Grok (cùng ảnh xếp dải và cùng cách đánh số với `chat_web.ocr_images`, để thay thế nhau được). DÙNG LẠI cuộc trò chuyện của lần trước (xem `_mo_cuoc`), chỉ mở cuộc mới khi cuộc cũ không dùng tiếp được.
     Trả một chuỗi cho MỖI DẢI (rỗng nếu không có chữ). Lỗi là GrokWebError. `kiem_tra_huy()` được gọi mỗi vòng chờ và tự ném lỗi khi người dùng huỷ."""
@@ -765,6 +768,7 @@ NGHE_DONG_RE = re.compile(r"(?m)^[\s>*\-`|\[]*\d+(?::\d{1,2}){0,2}(?:[.,]\d+)?\s
 NGHE_LAI_TOI_DA = 3           # số lần thử lại tối đa khi câu đầu tiên > kiem_tra_cau_dau giây (mỗi lần gửi lại văn bản trong cùng cuộc, không upload file lại)
 
 
+@theo_doi("grok", "nghe âm thanh")
 def nghe_am_thanh(path: str, prompt: str, kiem_tra_huy=None, theo_doi=None, do_dai: float | None = None,
                   kiem_tra_cau_dau: float | None = None) -> str:
     """Gửi MỘT file âm thanh và lời nhờ `prompt` cho Grok (cuộc trò chuyện mới), chờ Grok nghe xong rồi trả toàn bộ chữ trên trang (có ít nhất một dòng `giây | cảm xúc | câu`, hoặc dòng `DONE`

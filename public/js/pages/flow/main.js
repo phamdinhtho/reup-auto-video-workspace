@@ -8,19 +8,3 @@ initFlowTab();
 wfAutoLoad();
 try { for (const id of JSON.parse(sessionStorage.getItem(FLOW_QUEUE_KEY) || "[]").slice(0, 50)) wfq.selected.add(String(id)); } catch {}
 wfqLoad();
-
-// Lấy lời bằng Meta AI: mặc định bật khi đã đăng nhập Meta AI (trang AI dịch). Bạn tắt/bật tay thì nhớ lựa chọn đó (clipnest-wf-meta).
-(async function wfMetaDefault() {
-  const box = $("wf-meta");
-  if (!box) return;
-  let stored = null;
-  try { stored = localStorage.getItem("clipnest-wf-meta"); } catch { /* không có localStorage thì theo mặc định */ }
-  box.addEventListener("change", () => { try { localStorage.setItem("clipnest-wf-meta", box.checked ? "1" : "0"); } catch { /* bỏ qua */ } });
-  if (stored === "0") return;
-  if (stored === "1") { box.checked = true; return; }
-  try {
-    const res = await fetch("/api/meta");
-    const d = await res.json();
-    if (res.ok && d.browser && d.logged_in_at) box.checked = true;
-  } catch { /* Meta AI chưa dùng được: giữ tắt */ }
-})();

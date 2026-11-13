@@ -1,6 +1,7 @@
-"""Trang web chat của DeepSeek qua một cửa sổ Edge/Chrome THẬT, không cần API key. CHỈ còn dùng để trích xuất và hiệu đính sub gốc
-(đọc chữ in trên hình, `services/phu_de/doc_chu.py` + `hieu_dinh.py`) — 09/11/2026, theo yêu cầu người dùng: mọi việc văn bản khác
-(dịch, viết tên/mô tả, hashtag, rút gọn dòng, đoán ngôn ngữ, chỉnh bài đăng) đã chuyển sang ChatGPT (`services/ai/chatgpt_web.py`).
+"""Trang web chat của DeepSeek qua một cửa sổ Edge/Chrome THẬT, không cần API key. Việc chính: trích xuất và hiệu đính sub gốc
+(đọc chữ in trên hình, `services/phu_de/doc_chu.py` + `hieu_dinh.py`). Nếu người dùng bật DeepSeek (trang AI dịch) thì nó CŨNG thay được
+mọi việc văn bản (dịch, viết tên/mô tả, hashtag, rút gọn dòng, đoán ngôn ngữ, chỉnh bài đăng, gắn nhãn cảm xúc): ChatGPT
+(`services/ai/chatgpt_web.py`, công tắc "Dùng để dịch và viết nội dung") được ưu tiên trước, tắt hoặc lỗi thì DeepSeek làm (14/11/2026).
 Các hàm hạ tầng chung (`_launch`, `_shutdown`, `_eval`, `extract_json_array`, `WEB_FORMAT_NOTE`...) vẫn được `chatgpt_web.py`, `gemini_web.py`,
 `meta_web.py`, `claude_web.py` và nơi khác dùng lại; đừng xoá dù bản thân DeepSeek không còn gọi tới các việc dịch/viết nữa.
 
@@ -42,6 +43,7 @@ from backend.cau_hinh import THU_MUC_DU_LIEU
 from backend.services.tai_ve import trinh_duyet_bilibili
 from backend.services.he_thong import trinh_duyet_chung
 from backend.services.he_thong.luu_tru import doc_json, ghi_json
+from backend.services.ai.loi_ai_web import theo_doi
 
 PROVIDERS = {
     "deepseek": {"label": "DeepSeek", "url": "https://chat.deepseek.com/"},
@@ -766,6 +768,7 @@ def clean_old_sessions(keep: int = 2, dry_run: bool = False) -> dict:
         _browser_lock.release()
 
 
+@theo_doi("deepseek", "kiểm tra kết nối")
 def check() -> dict:
     """Kiểm tra kết nối KHÔNG gửi gì: mở trang, xác nhận đã đăng nhập và thấy ô chat. Nhanh (vài giây), có hạn chờ ngắn. Lỗi là
     WebChatError. Trả {ok, ms}."""
@@ -808,6 +811,7 @@ def check() -> dict:
     return {"ok": True, "ms": int((time.time() - t0) * 1000)}
 
 
+@theo_doi("deepseek", "hỏi")
 def ask(prompt: str, done, timeout: float = ASK_TIMEOUT, images: list | None = None) -> str:
     """Gửi `prompt` (kèm `images`: danh sách byte ảnh PNG/JPEG, tối đa IMAGES_MAX, tuỳ chọn) vào cuộc trò chuyện gần nhất (URL lưu ở
     `last_session_url`, chưa có thì lấy cuộc đầu tiên ở thanh bên) và trả chữ của câu trả lời khi `done(chữ)` đúng và chữ đã đứng
@@ -863,6 +867,7 @@ def _strip_texts(arr, n: int) -> list | None:
     return out
 
 
+@theo_doi("deepseek", "đọc chữ trên hình")
 def ocr_images(images: list, languages: str = "Chinese", counts: list | None = None) -> list:
     """Đọc chữ in trên các dải hình bằng DeepSeek (dán ảnh vào cuộc trò chuyện đang dùng lại, xem `ask`). Mỗi ảnh gồm `counts[i]` dải xếp dọc
     cách nhau bằng đường kẻ đỏ, MỖI DẢI CÓ SỐ THỨ TỰ in ở cột đen bên trái (người gọi đánh số 1..n theo thứ tự ảnh rồi từ trên

@@ -145,8 +145,10 @@ class NhapCookieGrok(BaseModel):
 
 class CapNhatNguonLoiGoc(BaseModel):
     """Công tắc nguồn lấy lời gốc dùng AI (xem services/phu_de/nguon_loi_goc.py); trường không gửi thì giữ nguyên."""
-    grok_nghe: bool | None = None       # Grok nghe âm thanh lấy lời và cảm xúc (mặc định bật)
+    meta_nghe: bool | None = None       # Meta AI nghe bản nhẹ (hình đen + giọng), nguồn nghe đứng đầu (mặc định bật)
+    grok_nghe: bool | None = None       # Grok nghe âm thanh lấy lời và cảm xúc (mặc định bật; cùng công tắc với Qwen nghe thay)
     ocr_ai: bool | None = None          # đọc chữ in trên hình bằng AI cho video có phụ đề cứng (mặc định tắt)
+    deepseek_cuoi: bool | None = None   # DeepSeek đọc chữ in trên hình như ngoại lệ cuối khi mọi nguồn nghe đều lỗi (mặc định bật; vẫn cần DeepSeek đã bật)
 
 
 class BatTatDichBangKhoa(BaseModel):
@@ -646,11 +648,6 @@ class WorkflowOptions(BaseModel):
         if v is None:
             return None
         return {g: d for g, d in v.items() if d} or None
-
-
-class LibraryMeta(BaseModel):
-    """Lấy lời gốc của một mục Kho bằng cách gửi video cho Meta AI nghe."""
-    lang: str | None = Field(None, pattern=r"^[A-Za-z]{2,3}(-[A-Za-z]{2,4})?$")   # ngôn ngữ nói nếu biết
 
 
 class LibraryOcr(BaseModel):

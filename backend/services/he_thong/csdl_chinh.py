@@ -104,6 +104,24 @@ CREATE TABLE IF NOT EXISTS chuoi_phan_ds_phat (
     tao_luc TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (chuoi_id, dich_id)
 );
+-- Lỗi của các AI web chat (DeepSeek, ChatGPT, Claude, Gemini, Grok, Qwen, Meta AI): AI đổi giao diện là lỗi hay gặp nhất (xem services/ai/loi_ai_web.py).
+-- Cùng nguồn + thao tác + loại + thông báo (đã chuẩn hoá) thì gộp một dòng và tăng so_lan; đã 'da_sua' mà lỗi lại thì mở lại thành 'moi'.
+CREATE TABLE IF NOT EXISTS loi_ai_web (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    dau_vet TEXT NOT NULL,             -- khoá gộp lỗi trùng
+    nguon TEXT NOT NULL,               -- 'deepseek' | 'chatgpt' | 'claude' | 'gemini' | 'grok' | 'qwen' | 'meta'
+    thao_tac TEXT NOT NULL,            -- việc đang làm: 'hỏi', 'đọc chữ trên hình', 'nghe âm thanh', 'tạo ảnh bìa'...
+    loai TEXT NOT NULL DEFAULT 'khac', -- 'giao_dien' (nghi giao diện đổi) | 'tra_loi' (không có / sai câu trả lời) | 'khac'
+    thong_bao TEXT NOT NULL,           -- câu báo lỗi của app
+    chi_tiet TEXT NOT NULL DEFAULT '', -- loại lỗi, dấu vết (traceback rút gọn), đầu lời nhờ, thông số: dán cho Claude để sửa
+    trang_thai TEXT NOT NULL DEFAULT 'moi',   -- 'moi' | 'da_sua'
+    so_lan INTEGER NOT NULL DEFAULT 1,
+    lan_dau REAL NOT NULL,
+    lan_cuoi REAL NOT NULL,
+    da_sua_luc REAL
+);
+CREATE INDEX IF NOT EXISTS ix_loi_ai_web_dau_vet ON loi_ai_web(dau_vet);
+CREATE INDEX IF NOT EXISTS ix_loi_ai_web_tt ON loi_ai_web(trang_thai, lan_cuoi);
 """
 
 # Cột thuộc tính / trạng thái của video, tách ra từ JSON `j` để lọc, sắp xếp, đếm bằng SQL (chỉ điền cho chỉ mục Kho; `j` vẫn là nguồn thật).

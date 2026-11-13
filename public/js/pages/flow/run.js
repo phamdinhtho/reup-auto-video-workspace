@@ -54,13 +54,6 @@ const WF_CUES_BY = { saved: "bản đã lưu", subtitles: "phụ đề có sẵn
 // Đọc chữ trên hình thay cho nghe giọng: tick "có phụ đề in trên hình" ở form HOẶC video có thông số đó trong Kho (cùng cách
 // server `effective_options` gộp hai nguồn) thì lời gốc lấy từ chữ đó (qua DeepSeek)
 const wfUseOcr = (item) => $("wf-hardsub").checked || !!(item && item.hard_subs);
-// Ngôn ngữ nói gửi cho Meta AI: ngôn ngữ nói đã chọn, hoặc tiếng Trung với nền tảng Trung Quốc, còn lại để Meta tự nhận
-function wfMetaLang(platform) {
-  const picked = $("wf-src-lang").value;
-  if (picked) return picked.split("-")[0];
-  return ["Douyin", "Bilibili", "Kuaishou"].includes(platform) ? "zh" : null;
-}
-
 // src: { lib: mục trong Kho, quiet: true } (quiet: không tự mở trình chỉnh sửa).
 // Trả { ok, jobId, error }; các lỗi kiểm tra đầu vào chỉ hiện ở ô lỗi và trả undefined.
 async function wfRunOne(src) {

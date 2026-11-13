@@ -25,6 +25,7 @@ def ff(*args) -> None:
 
 class DubEnvCase(unittest.TestCase):
     """Mục Kho "a1" (Bilibili/K/v.mp4, 6 giây). self.tts_calls / self.translate_calls: số dòng của mỗi lần gọi."""
+    VAN_BAN_SAN_SANG = False      # giá trị giả của `chatgpt_web.van_ban_san_sang()`; lớp con cần ChatGPT "sẵn sàng" (đã giả hàm dịch) thì đặt True
 
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -63,7 +64,7 @@ class DubEnvCase(unittest.TestCase):
             mock.patch.object(long_tieng, "_tts_all", fake_tts), mock.patch.object(long_tieng, "translate_texts", fake_translate),
             mock.patch.object(quy_trinh, "translate_texts", fake_translate),     # tên/mô tả dịch bằng bản giả, không gọi mạng
             mock.patch.object(quy_trinh.chat_web, "enabled", return_value=False),  # không chạm DeepSeek thật của máy đang chạy test
-            mock.patch.object(quy_trinh.chatgpt_web, "van_ban_san_sang", return_value=False),  # và không chạm ChatGPT thật (DeepSeek chỉ còn OCR,
+            mock.patch.object(quy_trinh.chatgpt_web, "van_ban_san_sang", return_value=self.VAN_BAN_SAN_SANG),  # và không chạm ChatGPT thật (mặc định tắt;
         ]                                                                          # viết tên/mô tả qua ChatGPT, _translate_meta_plain dùng fake_translate)
         for p in self._patches:
             p.start()

@@ -35,6 +35,7 @@ from backend.cau_hinh import THU_MUC_DU_LIEU
 from backend.services.ai import chat_web, grok_web
 from backend.services.he_thong.luu_tru import doc_json, ghi_json
 from backend.services.tai_ve import trinh_duyet_bilibili
+from backend.services.ai.loi_ai_web import theo_doi
 
 LABEL = "Qwen"
 URL = "https://chat.qwen.ai/"
@@ -319,6 +320,7 @@ def _mo_cuoc(cdp, sid, moi: bool = False) -> bool:
     return False
 
 
+@theo_doi("qwen", "kiểm tra kết nối")
 def check() -> dict:
     """Kiểm tra không gửi gì: mở trang, xác nhận đã đăng nhập và thấy ô nhập. Thành công thì ghi `logged_in_at`. Trả {ok, ms, files}: kiểu file ô chọn file nhận (accept) giúp biết Qwen có nhận mp3 không."""
     if not _browser_lock.acquire(timeout=QUEUE_TIMEOUT):
@@ -589,6 +591,7 @@ def _chay_hoi(ham, *a, **kw):
 
 # ---------------------------------------------------------------- đọc chữ trên ảnh
 
+@theo_doi("qwen", "đọc chữ trên hình")
 def ocr_images(images: list, languages: str = "Chinese", counts: list | None = None, kiem_tra_huy=None) -> list:
     """Đọc chữ in trên các dải hình bằng Qwen (cùng ảnh xếp dải, cùng cách đánh số và cùng lời nhờ với `grok_web.ocr_images`, để thay nhau được). Dùng lại cuộc trò chuyện của lần trước.
     Trả một chuỗi cho MỖI DẢI (rỗng nếu không có chữ). Lỗi là QwenWebError (hết lượt là QwenHetLuot)."""
@@ -646,6 +649,7 @@ NGHE_DONE_RE = grok_web.NGHE_DONE_RE
 NGHE_DONG_RE = grok_web.NGHE_DONG_RE
 
 
+@theo_doi("qwen", "nghe âm thanh")
 def nghe_am_thanh(path: str, prompt: str, kiem_tra_huy=None, theo_doi=None, do_dai: float | None = None, kiem_tra_cau_dau: float | None = None) -> str:
     """Gửi MỘT file âm thanh và lời nhờ `prompt` cho Qwen, chờ Qwen nghe xong rồi trả toàn bộ chữ sau tin vừa gửi (ít nhất một dòng `giây | cảm xúc | câu`, hoặc dòng `DONE` khi đoạn không có lời).
     Cùng chữ ký với `grok_web.nghe_am_thanh` (`kiem_tra_cau_dau` bị bỏ qua: Qwen chưa có bước nhờ nghe lại câu đầu). Người gọi (`phu_de_grok.parse`) tự đọc các dòng. Lỗi là QwenWebError."""

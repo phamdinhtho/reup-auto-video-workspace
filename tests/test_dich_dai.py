@@ -238,7 +238,7 @@ class PolishTest(SeriesCase):
         def check():
             if chat.n >= 1:
                 raise Cancelled()
-        with mock.patch.object(dich_dai, "_translate_chatgpt", chat.web):
+        with mock.patch.object(dich_dai, "_translate_chatgpt", chat.web), mock.patch.object(chatgpt_web, "van_ban_san_sang", return_value=True):
             with self.assertRaises(Cancelled):
                 dich_dai.translate_series(lines(70), "vi", check=check)
         self.assertEqual(chat.n, 1)
@@ -352,7 +352,8 @@ class LamDenDauLuuDenDoTest(SeriesCase):
         chat = FakeChat(fail_calls={1})
         shown: list = []
         with mock.patch.object(chatgpt_web, "quen_cuoc_van_ban"), mock.patch.object(dich_dai, "_translate_chatgpt", chat.web), \
-                mock.patch.object(dich_dai, "RETRY_PAUSE", 0), mock.patch.object(dich_dai, "POLISH_ENABLED", False):
+                mock.patch.object(dich_dai, "RETRY_PAUSE", 0), mock.patch.object(dich_dai, "POLISH_ENABLED", False), \
+                mock.patch.object(chatgpt_web, "van_ban_san_sang", return_value=True):
             dich_dai.translate_series(lines(40), "vi", progress=lambda t, f: shown.append(t))
         self.assertTrue(any("đang thử lại lần 2/3" in t for t in shown), shown)
         self.assertFalse(any("đã chờ" in t for t in shown), "lần hỏng ngay lập tức thì không ghi số giây chờ")

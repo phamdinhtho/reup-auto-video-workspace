@@ -954,7 +954,7 @@ class ChinhSuaAiTest(unittest.TestCase):
 
     def test_chua_bat_chatgpt_thi_bao_loi_ro(self):
         with mock.patch.object(chinh_sua_ai.chatgpt_web, "van_ban_san_sang", return_value=False), mock.patch.object(chinh_sua_ai.chatgpt_web, "ask") as ask:
-            with self.assertRaisesRegex(RuntimeError, "Chưa bật ChatGPT"):
+            with mock.patch.object(chinh_sua_ai.chat_web, "enabled", return_value=False), self.assertRaisesRegex(RuntimeError, "Chưa bật ChatGPT hoặc DeepSeek"):
                 chinh_sua_ai.chinh_sua(["Còn chữ"])
         ask.assert_not_called()
 
@@ -962,12 +962,12 @@ class ChinhSuaAiTest(unittest.TestCase):
         def ask_thieu(prompt, done, **kw):
             return self.json_khoi([{"n": 1, "text": "chỉ có bài một"}]), ""            # thiếu n=2
         with mock.patch.object(chinh_sua_ai.chatgpt_web, "van_ban_san_sang", return_value=True), mock.patch.object(chinh_sua_ai.chatgpt_web, "ask", ask_thieu):
-            with self.assertRaises(chinh_sua_ai.chatgpt_web.ChatGPTWebError):
+            with self.assertRaises(chinh_sua_ai.chat_web.WebChatError):          # lỗi chung của trang chat (ChatGPT hoặc DeepSeek dự phòng)
                 chinh_sua_ai.chinh_sua(["một", "hai"])
         for hong in ('```json\n["chuỗi trần"]\n```', '```json\n[{"n": "1", "text": "n là chuỗi"}]\n```', "không có mảng nào cả"):
             with mock.patch.object(chinh_sua_ai.chatgpt_web, "van_ban_san_sang", return_value=True), \
                     mock.patch.object(chinh_sua_ai.chatgpt_web, "ask", lambda p, d, _h=hong, **kw: (_h, "")):
-                with self.assertRaises(chinh_sua_ai.chatgpt_web.ChatGPTWebError, msg=hong):
+                with self.assertRaises(chinh_sua_ai.chat_web.WebChatError, msg=hong):
                     chinh_sua_ai.chinh_sua(["một"])
 
     def test_ban_ai_dai_bat_thuong_thi_giu_ban_da_loc(self):
@@ -977,7 +977,7 @@ class ChinhSuaAiTest(unittest.TestCase):
 
     def test_lenh_chi_tra_ve_chu_khong_them_nguon_hay_link(self):
         (_, _), goi = self.chay(["Còn chữ"], self.json_khoi([{"n": 1, "text": "x"}]), ten_kenh="")
-        for y in ("every link or URL", "credit lines", "call to action", "reply with the post text only", "Do NOT add"):
+        for y in ("every link or URL", "credit lines", "call to action", "Do NOT add"):
             self.assertIn(y, goi[0])
         self.assertNotIn('such as ""', goi[0])                                       # không nêu tên kênh thì không để lại cụm trống
 

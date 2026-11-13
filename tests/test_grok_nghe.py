@@ -359,14 +359,18 @@ class NguonLoiGocRouteTest(unittest.TestCase):
         from backend.mo_hinh import CapNhatNguonLoiGoc
         from backend.routes.phu_de import lay_phu_de
         with tempfile.TemporaryDirectory() as td, mock.patch.object(nguon_loi_goc, "CONFIG_FILE", Path(td) / "loi_goc.json"), \
-                mock.patch.dict(os.environ, {}, clear=False), mock.patch.object(grok_web, "da_dang_nhap", return_value=False):
-            os.environ.pop("LOI_GOC_GROK_NGHE", None)
-            os.environ.pop("LOI_GOC_OCR_AI", None)
-            self.assertEqual(asyncio.run(lay_phu_de.lay_nguon_loi_goc()), {"grok_nghe": True, "ocr_ai": False, "grok_dang_nhap": False})
+                mock.patch.dict(os.environ, {}, clear=False), mock.patch.object(grok_web, "da_dang_nhap", return_value=False), \
+                mock.patch.object(lay_phu_de.meta_web, "status", return_value={"logged_in_at": None}), \
+                mock.patch.object(lay_phu_de.qwen_web, "da_dang_nhap", return_value=False), mock.patch.object(lay_phu_de.chat_web, "enabled", return_value=False):
+            for k in ("LOI_GOC_META_NGHE", "LOI_GOC_GROK_NGHE", "LOI_GOC_OCR_AI", "LOI_GOC_DEEPSEEK_CUOI"):
+                os.environ.pop(k, None)
+            nen = {"grok_dang_nhap": False, "meta_dang_nhap": False, "qwen_dang_nhap": False, "deepseek_bat": False}
+            mac_dinh = {"meta_nghe": True, "grok_nghe": True, "ocr_ai": False, "deepseek_cuoi": True}
+            self.assertEqual(asyncio.run(lay_phu_de.lay_nguon_loi_goc()), {**mac_dinh, **nen})
             kq = asyncio.run(lay_phu_de.doi_nguon_loi_goc(CapNhatNguonLoiGoc(ocr_ai=True)))
-            self.assertEqual(kq, {"grok_nghe": True, "ocr_ai": True, "grok_dang_nhap": False}, "chỉ đổi trường được gửi")
-            kq = asyncio.run(lay_phu_de.doi_nguon_loi_goc(CapNhatNguonLoiGoc(grok_nghe=False)))
-            self.assertEqual(kq, {"grok_nghe": False, "ocr_ai": True, "grok_dang_nhap": False})
+            self.assertEqual(kq, {**mac_dinh, "ocr_ai": True, **nen}, "chỉ đổi trường được gửi")
+            kq = asyncio.run(lay_phu_de.doi_nguon_loi_goc(CapNhatNguonLoiGoc(grok_nghe=False, meta_nghe=False, deepseek_cuoi=False)))
+            self.assertEqual(kq, {"meta_nghe": False, "grok_nghe": False, "ocr_ai": True, "deepseek_cuoi": False, **nen})
 
 
 class NguonLoiGocTest(unittest.TestCase):
@@ -379,30 +383,36 @@ class NguonLoiGocTest(unittest.TestCase):
         e = mock.patch.dict(os.environ, {}, clear=False)
         e.start()
         self.addCleanup(e.stop)
-        for k in ("LOI_GOC_GROK_NGHE", "LOI_GOC_OCR_AI"):
+        for k in ("LOI_GOC_META_NGHE", "LOI_GOC_GROK_NGHE", "LOI_GOC_OCR_AI", "LOI_GOC_DEEPSEEK_CUOI"):
             os.environ.pop(k, None)
 
-    def test_mac_dinh_grok_nghe_bat_va_ocr_ai_tat(self):
+    def test_mac_dinh_meta_grok_nghe_bat_ocr_ai_tat_deepseek_cuoi_bat(self):
+        self.assertTrue(nguon_loi_goc.meta_nghe_bat())
         self.assertTrue(nguon_loi_goc.grok_nghe_bat())
         self.assertFalse(nguon_loi_goc.ocr_ai_bat())
-        self.assertEqual(nguon_loi_goc.doc(), {"grok_nghe": True, "ocr_ai": False})
+        self.assertTrue(nguon_loi_goc.deepseek_cuoi_bat())
+        self.assertEqual(nguon_loi_goc.doc(), {"meta_nghe": True, "grok_nghe": True, "ocr_ai": False, "deepseek_cuoi": True})
 
     def test_ghi_roi_doc_lai_va_chi_nhan_khoa_hop_le(self):
-        nguon_loi_goc.ghi(grok_nghe=False, ocr_ai=True, la="x")
+        nguon_loi_goc.ghi(grok_nghe=False, ocr_ai=True, meta_nghe=False, deepseek_cuoi=False, la="x")
         self.assertFalse(nguon_loi_goc.grok_nghe_bat())
         self.assertTrue(nguon_loi_goc.ocr_ai_bat())
+        self.assertFalse(nguon_loi_goc.meta_nghe_bat())
+        self.assertFalse(nguon_loi_goc.deepseek_cuoi_bat())
         nguon_loi_goc.ghi(ocr_ai="co")                             # không phải bool: bỏ qua
         self.assertTrue(nguon_loi_goc.ocr_ai_bat())
 
     def test_bien_moi_truong_uu_tien_hon_file(self):
-        nguon_loi_goc.ghi(grok_nghe=True)
-        with mock.patch.dict(os.environ, {"LOI_GOC_GROK_NGHE": "0", "LOI_GOC_OCR_AI": "1"}):
+        nguon_loi_goc.ghi(grok_nghe=True, meta_nghe=True, deepseek_cuoi=True)
+        with mock.patch.dict(os.environ, {"LOI_GOC_GROK_NGHE": "0", "LOI_GOC_OCR_AI": "1", "LOI_GOC_META_NGHE": "0", "LOI_GOC_DEEPSEEK_CUOI": "0"}):
             self.assertFalse(nguon_loi_goc.grok_nghe_bat())
             self.assertTrue(nguon_loi_goc.ocr_ai_bat())
+            self.assertFalse(nguon_loi_goc.meta_nghe_bat())
+            self.assertFalse(nguon_loi_goc.deepseek_cuoi_bat())
 
 
 class GatherCuesTest(Base):
-    """Thứ tự nguồn: đã lưu → phụ đề YouTube → (OCR nếu bật và video có phụ đề cứng) → Grok nghe → whisper → Meta AI."""
+    """Thứ tự nguồn (14/11/2026): đã lưu → phụ đề YouTube → (OCR nếu bật và video có phụ đề cứng) → Meta AI nghe → Grok nghe → Qwen → whisper → DeepSeek ngoại lệ cuối."""
     HARD = {"pos": "auto", "lang": "zh"}
 
     def setUp(self):
@@ -416,6 +426,7 @@ class GatherCuesTest(Base):
             "qwen_dn": mock.patch.object(qwen_web, "da_dang_nhap", return_value=False),       # mặc định Qwen chưa đăng nhập: không nghe thật
             "qwen_nghi": mock.patch.object(qwen_web, "dang_het_luot", return_value=False),
             "doc": mock.patch.object(doc_chu, "co_the_doc_chu", return_value=True),
+            "ds": mock.patch.object(quy_trinh.chat_web, "enabled", return_value=False),       # mặc định DeepSeek chưa bật: không có ngoại lệ cuối
             "grok_run": mock.patch.object(quy_trinh.phu_de_grok, "run", side_effect=self._grok),
             "ocr": mock.patch.object(quy_trinh, "_read_hard_subs", side_effect=self._ocr),
         }
@@ -431,19 +442,104 @@ class GatherCuesTest(Base):
         self.goi.append("ocr")
         return "zh", [[0.0, 20.0, "ocr"]]                          # phủ > 5% thời lượng video (90 giây) nên không bị coi là "đọc được quá ít"
 
+    def _meta(self, item, lang, run, job=None, **kw):
+        self.goi.append("meta")
+        return "zh", CUES, "meta"
+
     def gather(self, hard=None, **kw):
         return quy_trinh.gather_cues(lib.get_item("a1"), "zh", hard=hard, **kw)
 
-    def with_toggles(self, grok=True, ocr=False):
-        p1 = mock.patch.object(nguon_loi_goc, "grok_nghe_bat", return_value=grok)
-        p2 = mock.patch.object(nguon_loi_goc, "ocr_ai_bat", return_value=ocr)
-        p1.start(); p2.start()
-        self.addCleanup(p1.stop); self.addCleanup(p2.stop)
+    def with_toggles(self, grok=True, ocr=False, meta=True, deepseek=True):
+        for p in (mock.patch.object(nguon_loi_goc, "grok_nghe_bat", return_value=grok), mock.patch.object(nguon_loi_goc, "ocr_ai_bat", return_value=ocr),
+                  mock.patch.object(nguon_loi_goc, "meta_nghe_bat", return_value=meta), mock.patch.object(nguon_loi_goc, "deepseek_cuoi_bat", return_value=deepseek)):
+            p.start()
+            self.addCleanup(p.stop)
 
-    def test_mac_dinh_video_thuong_nghe_bang_grok(self):
+    def meta_dang_nhap(self, meta_run=None):
+        """Meta AI đã đăng nhập; `meta_run` thay `_transcribe_meta` (mặc định trả CUES)."""
+        for p in (mock.patch.object(quy_trinh.meta_web, "status", return_value={"logged_in_at": "x"}),
+                  mock.patch.object(quy_trinh, "_transcribe_meta", side_effect=meta_run or self._meta)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def qwen_vang(self):
+        """Qwen chưa đăng nhập (lớp con `GrokHetLuotChuyenQwenTest` bật Qwen sẵn nên test cần Qwen vắng phải nói rõ)."""
+        p = mock.patch.object(qwen_web, "da_dang_nhap", return_value=False)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def whisper(self, loi=None):
+        """Nhận dạng giọng nói tại máy sẵn sàng (nguồn nghe sau Qwen)."""
+        def asr(*a, **kw):
+            self.goi.append("asr")
+            if loi:
+                raise loi
+            return "zh", CUES
+        for p in (mock.patch.object(quy_trinh, "_stt_ready", return_value=True), mock.patch.object(quy_trinh, "_transcribe_item", side_effect=asr)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_mac_dinh_video_thuong_nghe_bang_grok_khi_meta_chua_dang_nhap(self):
         self.with_toggles()
         cues, lang, by = self.gather()
         self.assertEqual((by, cues, self.goi), ("grok", CUES, ["grok"]))
+
+    def test_meta_da_dang_nhap_thi_dung_dau_va_khong_goi_grok(self):
+        self.with_toggles()
+        self.meta_dang_nhap()
+        cues, _, by = self.gather()
+        self.assertEqual((by, cues, self.goi), ("meta", CUES, ["meta"]))
+
+    def test_meta_chua_dang_nhap_thi_ghi_ly_do_roi_xuong_grok(self):
+        self.with_toggles()
+        ghi = {"steps": []}
+        _, _, by = self.gather(ghi=ghi)
+        buoc = {b["key"]: b for b in ghi["steps"]}
+        self.assertEqual(by, "grok")
+        self.assertEqual(buoc["src:meta"]["status"], "skip")
+        self.assertIn("chưa đăng nhập", buoc["src:meta"]["detail"])
+
+    def test_meta_tat_bang_cong_tac_thi_khong_thu_meta(self):
+        self.with_toggles(meta=False)
+        self.meta_dang_nhap(meta_run=AssertionError("công tắc Meta AI tắt thì không được gọi"))
+        _, _, by = self.gather()
+        self.assertEqual((by, self.goi), ("grok", ["grok"]))
+
+    def test_meta_loi_hoac_khong_phan_hoi_thi_xuong_grok_va_ghi_loi(self):
+        self.with_toggles()
+        ghi = {"steps": []}
+        self.meta_dang_nhap(meta_run=quy_trinh.meta_web.MetaWebError("Meta AI không trả lời xong sau 15 phút."))
+        _, _, by = self.gather(ghi=ghi)
+        self.assertEqual((by, self.goi), ("grok", ["grok"]))
+        buoc = {b["key"]: b for b in ghi["steps"]}
+        self.assertEqual(buoc["src:meta"]["status"], "error")
+        self.assertIn("không trả lời", buoc["src:meta"]["detail"])
+        self.assertIn("chuyển sang Grok", buoc["src:meta"]["detail"])
+        self.assertEqual(buoc["src:grok"]["status"], "done")
+
+    def test_video_dai_hon_mot_gio_thi_bo_qua_meta_khong_tao_ban_nhe(self):
+        self.with_toggles()
+        ghi = {"steps": []}
+        self.meta_dang_nhap(meta_run=AssertionError("video quá dài thì không được gọi Meta AI"))
+        with mock.patch.object(quy_trinh.phu_de_meta, "MAX_SECONDS", 1):      # video mẫu 6 giây
+            _, _, by = self.gather(ghi=ghi)
+        buoc = {b["key"]: b for b in ghi["steps"]}
+        self.assertEqual(by, "grok")
+        self.assertEqual(buoc["src:meta"]["status"], "skip")
+        self.assertIn("dài hơn", buoc["src:meta"]["detail"])
+
+    def test_nguoi_dung_huy_luc_meta_nghe_thi_khong_roi_xuong_grok(self):
+        self.with_toggles()
+        job = {"cancel": False}
+
+        def meta_bi_huy(*a, **kw):
+            job["cancel"] = True
+            raise RuntimeError("Đã huỷ")
+        self.meta_dang_nhap(meta_run=meta_bi_huy)
+        with self.assertRaises(RuntimeError) as cm:
+            self.gather(job=job)
+        self.assertIn("huỷ", str(cm.exception))
+        self.assertEqual(self.goi, [], "huỷ thì không rơi sang Grok")
 
     def test_video_co_phu_de_cung_nhung_ocr_tat_thi_van_nghe_bang_grok(self):
         self.with_toggles(ocr=False)
@@ -462,37 +558,37 @@ class GatherCuesTest(Base):
 
     def test_grok_tat_thi_bo_qua_roi_xuong_nguon_sau(self):
         self.with_toggles(grok=False)
-        with mock.patch.object(quy_trinh.meta_web, "status", return_value={"logged_in_at": "x"}), \
-                mock.patch.object(quy_trinh, "_transcribe_meta", return_value=("zh", CUES, "meta")):
-            _, _, by = self.gather()
-        self.assertEqual((by, self.goi), ("meta", []))
+        self.meta_dang_nhap()
+        _, _, by = self.gather()
+        self.assertEqual((by, self.goi), ("meta", ["meta"]))
 
     def test_grok_chua_dang_nhap_thi_bo_qua(self):
         self.with_toggles()
+        self.qwen_vang()
         with mock.patch.object(grok_web, "da_dang_nhap", return_value=False):
             cues, lang, by = self.gather()
         self.assertEqual((cues, by, self.goi), (None, None, []))
 
     def test_grok_loi_thi_ghi_loi_roi_xuong_nguon_sau_chu_khong_chet(self):
         self.with_toggles()
+        self.qwen_vang()
         ghi = {"steps": []}
-        with mock.patch.object(quy_trinh.phu_de_grok, "run", side_effect=grok_web.GrokWebError("Grok bận")), \
-                mock.patch.object(quy_trinh.meta_web, "status", return_value={"logged_in_at": "x"}), \
-                mock.patch.object(quy_trinh, "_transcribe_meta", return_value=("zh", CUES, "meta")):
+        self.whisper()
+        with mock.patch.object(quy_trinh.phu_de_grok, "run", side_effect=grok_web.GrokWebError("Grok bận")):
             _, _, by = self.gather(ghi=ghi)
-        self.assertEqual(by, "meta")
+        self.assertEqual(by, "asr")
         buoc = {b["key"]: b for b in ghi["steps"]}
         self.assertEqual(buoc["src:grok"]["status"], "error")
         self.assertIn("Grok bận", buoc["src:grok"]["detail"])
 
     def test_nguoi_dung_huy_thi_khong_roi_xuong_nguon_khac(self):
         self.with_toggles()
-        with mock.patch.object(quy_trinh.phu_de_grok, "run", side_effect=RuntimeError("Đã huỷ")), \
-                mock.patch.object(quy_trinh.meta_web, "status", return_value={"logged_in_at": "x"}), \
-                mock.patch.object(quy_trinh, "_transcribe_meta", side_effect=AssertionError("không được chạy tiếp sau khi huỷ")):
+        self.whisper(loi=AssertionError("không được chạy tiếp sau khi huỷ"))
+        with mock.patch.object(quy_trinh.phu_de_grok, "run", side_effect=RuntimeError("Đã huỷ")):
             with self.assertRaises(RuntimeError) as cm:
                 self.gather(job={"cancel": True})
         self.assertIn("huỷ", str(cm.exception))
+        self.assertNotIn("asr", self.goi)
 
     def test_ban_da_luu_tu_grok_van_dung_lai_ke_ca_video_co_phu_de_cung_khi_ocr_tat(self):
         self.with_toggles(ocr=False)
@@ -506,9 +602,73 @@ class GatherCuesTest(Base):
         _, _, by = self.gather(hard=self.HARD)
         self.assertEqual((by, self.goi), ("ocr", ["ocr"]), "hành vi cũ khi OCR bật: video có phụ đề cứng đọc lại từ chữ trên hình")
 
+    # ---- DeepSeek: ngoại lệ cuối (đọc chữ in trên hình) khi mọi nguồn nghe đều không ra lời
+    def meta_va_grok_loi(self):
+        self.meta_dang_nhap(meta_run=quy_trinh.meta_web.MetaWebError("Meta AI lỗi"))
+        p = mock.patch.object(quy_trinh.phu_de_grok, "run", side_effect=grok_web.GrokWebError("Grok lỗi"))
+        p.start()
+        self.addCleanup(p.stop)
+
+    def tat_ca_nguon_nghe_loi(self):
+        """Meta AI, Grok lỗi và Qwen không có: mọi nguồn nghe đều không ra lời."""
+        self.meta_va_grok_loi()
+        self.qwen_vang()
+
+    def test_deepseek_ngoai_le_cuoi_doc_chu_khi_moi_nguon_nghe_deu_loi_va_video_co_phu_de_cung(self):
+        self.with_toggles(deepseek=True)
+        self.tat_ca_nguon_nghe_loi()
+        ghi = {"steps": []}
+        with mock.patch.object(quy_trinh.chat_web, "enabled", return_value=True):
+            cues, _, by = self.gather(hard=self.HARD, ghi=ghi)
+        self.assertEqual((by, self.goi), ("ocr", ["ocr"]))
+        buoc = {b["key"]: b for b in ghi["steps"]}
+        self.assertEqual(buoc["src:deepseek"]["status"], "done")
+        self.assertEqual((buoc["src:meta"]["status"], buoc["src:grok"]["status"]), ("error", "error"))
+
+    def test_deepseek_cuoi_tat_hoac_deepseek_chua_bat_hoac_khong_co_phu_de_cung_thi_bao_loi_cac_nguon_nghe(self):
+        for dsc, ds_bat, hard in ((False, True, self.HARD), (True, False, self.HARD), (True, True, None)):
+            with self.subTest(deepseek_cuoi=dsc, deepseek_bat=ds_bat, hard=bool(hard)):
+                self.goi.clear()
+                p1 = mock.patch.object(nguon_loi_goc, "deepseek_cuoi_bat", return_value=dsc)
+                p2 = mock.patch.object(quy_trinh.chat_web, "enabled", return_value=ds_bat)
+                self.with_toggles()
+                self.tat_ca_nguon_nghe_loi()
+                with p1, p2, self.assertRaises(RuntimeError) as cm:
+                    self.gather(hard=hard)
+                self.assertIn("Meta AI không nghe được", str(cm.exception))
+                self.assertIn("Grok không nghe được", str(cm.exception))
+                self.assertNotIn("ocr", self.goi, "DeepSeek không được đọc chữ khi công tắc/điều kiện không thoả")
+
+    def test_deepseek_cuoi_khong_doc_lai_neu_ocr_da_thu_truoc_khi_nghe(self):
+        self.with_toggles(ocr=True)
+        self.tat_ca_nguon_nghe_loi()
+        with mock.patch.object(quy_trinh.chat_web, "enabled", return_value=True), \
+                mock.patch.object(quy_trinh, "_read_hard_subs", side_effect=self._ocr_loi):
+            with self.assertRaises(RuntimeError):
+                self.gather(hard=self.HARD)
+        self.assertEqual(self.goi.count("ocr"), 1, "OCR đã thử (và lỗi) trước khi nghe thì ngoại lệ cuối không đọc lại")
+
+    def _ocr_loi(self, item, hard, run, job=None, **kw):
+        self.goi.append("ocr")
+        raise RuntimeError("DeepSeek không đọc được")
+
+    def test_nguoi_dung_huy_luc_deepseek_doc_chu_thi_khong_nuot_loi(self):
+        self.with_toggles()
+        self.tat_ca_nguon_nghe_loi()
+        job = {"cancel": False}
+
+        def ocr_bi_huy(item, hard, run, job=None, **kw):
+            hang["cancel"] = True                                    # người dùng bấm huỷ đúng lúc DeepSeek đang đọc chữ
+            raise RuntimeError("Đã huỷ")
+        hang = job
+        with mock.patch.object(quy_trinh.chat_web, "enabled", return_value=True), mock.patch.object(quy_trinh, "_read_hard_subs", side_effect=ocr_bi_huy):
+            with self.assertRaises(RuntimeError) as cm:
+                self.gather(hard=self.HARD, job=job)
+        self.assertIn("huỷ", str(cm.exception))
+
 
 class GrokHetLuotChuyenQwenTest(GatherCuesTest):
-    """13/11/2026: Grok báo hết lượt thì Qwen nghe thay (và ghi rõ vào bước con để thông báo); Grok đang nghỉ thì đi thẳng sang Qwen."""
+    """Qwen nghe thay Grok khi Grok không dùng được (hết lượt, lỗi, chưa đăng nhập) và ghi rõ vào bước con để thông báo; Grok đang nghỉ thì đi thẳng sang Qwen."""
 
     def _qwen(self, job, item, lang):
         self.goi.append("qwen")
@@ -521,6 +681,29 @@ class GrokHetLuotChuyenQwenTest(GatherCuesTest):
             p.start()
             self.addCleanup(p.stop)
 
+    def test_grok_chua_dang_nhap_thi_qwen_nghe_thay(self):
+        self.with_toggles()
+        ghi = {"steps": []}
+        with mock.patch.object(grok_web, "da_dang_nhap", return_value=False):
+            cues, _, by = self.gather(ghi=ghi)
+        self.assertEqual((by, cues, self.goi), ("qwen", CUES, ["qwen"]))
+        self.assertEqual({b["key"]: b for b in ghi["steps"]}["src:grok"]["status"], "skip")
+
+    def test_nguoi_dung_huy_thi_khong_roi_xuong_nguon_khac(self):
+        self.with_toggles()
+        self.whisper(loi=AssertionError("không được chạy tiếp sau khi huỷ"))
+        with mock.patch.object(quy_trinh.phu_de_grok, "run", side_effect=RuntimeError("Đã huỷ")):
+            with self.assertRaises(RuntimeError) as cm:
+                self.gather(job={"cancel": True})
+        self.assertIn("huỷ", str(cm.exception))
+        self.assertEqual([x for x in self.goi if x in ("qwen", "asr")], [], "huỷ thì Qwen và whisper không chạy tiếp")
+
+    def test_meta_va_grok_deu_loi_thi_qwen_nghe(self):
+        self.with_toggles()
+        self.meta_va_grok_loi()
+        _, _, by = self.gather()
+        self.assertEqual((by, self.goi), ("qwen", ["qwen"]))
+
     def test_grok_het_luot_thi_qwen_nghe_thay_va_ghi_vao_buoc(self):
         self.with_toggles()
         ghi = {"steps": []}
@@ -531,15 +714,12 @@ class GrokHetLuotChuyenQwenTest(GatherCuesTest):
         self.assertEqual(buoc["src:grok"]["status"], "error")
         self.assertIn("chuyển sang Qwen", buoc["src:grok"]["detail"])
         self.assertEqual(buoc["src:qwen"]["status"], "done")
-        self.assertIn("Grok hết lượt", buoc["src:qwen"]["detail"])
 
-    def test_grok_loi_thuong_khong_phai_het_luot_thi_khong_goi_qwen(self):
+    def test_grok_loi_thuong_khong_phai_het_luot_thi_cung_xuong_qwen(self):
         self.with_toggles()
         with mock.patch.object(quy_trinh.phu_de_grok, "run", side_effect=grok_web.GrokWebError("Grok bận")):
-            with self.assertRaises(RuntimeError) as cm:
-                self.gather()
-        self.assertEqual(self.goi, [], "Grok lỗi thường (không phải hết lượt) thì Qwen không nghe thay")
-        self.assertNotIn("Qwen", str(cm.exception))
+            _, _, by = self.gather()
+        self.assertEqual((by, self.goi), ("qwen", ["qwen"]), "Grok lỗi thường cũng rơi xuống Qwen (không chỉ khi hết lượt)")
 
     def test_grok_dang_nghi_vi_het_luot_thi_di_thang_sang_qwen_khong_dung_grok(self):
         self.with_toggles()
@@ -564,15 +744,15 @@ class GrokHetLuotChuyenQwenTest(GatherCuesTest):
         self.assertIn("Qwen chưa đăng nhập", buoc["src:qwen"]["detail"])
         self.assertIn("Grok không nghe được", str(cm.exception))
 
-    def test_qwen_cung_loi_thi_xuong_meta_va_loi_nho_ca_hai(self):
+    def test_qwen_cung_loi_thi_xuong_whisper_va_loi_nho_ca_hai(self):
         self.with_toggles()
+        self.whisper()
         with mock.patch.object(quy_trinh.phu_de_grok, "run", side_effect=grok_web.GrokHetLuot("hết lượt")), \
-                mock.patch.object(quy_trinh.phu_de_qwen, "run", side_effect=qwen_web.QwenHetLuot("Qwen hết lượt")), \
-                mock.patch.object(quy_trinh.meta_web, "status", return_value={"logged_in_at": "x"}), \
-                mock.patch.object(quy_trinh, "_transcribe_meta", return_value=("zh", CUES, "meta")):
+                mock.patch.object(quy_trinh.phu_de_qwen, "run", side_effect=qwen_web.QwenHetLuot("Qwen hết lượt")):
             _, _, by = self.gather()
-        self.assertEqual(by, "meta")
-        with mock.patch.object(quy_trinh.phu_de_grok, "run", side_effect=grok_web.GrokHetLuot("hết lượt")), \
+        self.assertEqual(by, "asr")
+        with mock.patch.object(quy_trinh, "_stt_ready", return_value=False), \
+                mock.patch.object(quy_trinh.phu_de_grok, "run", side_effect=grok_web.GrokHetLuot("hết lượt")), \
                 mock.patch.object(quy_trinh.phu_de_qwen, "run", side_effect=qwen_web.QwenWebError("Qwen không nhận file")):
             with self.assertRaises(RuntimeError) as cm:
                 self.gather()
@@ -585,10 +765,9 @@ class GrokHetLuotChuyenQwenTest(GatherCuesTest):
         def qwen_bi_huy(j, item, lang):
             job["cancel"] = True                                     # người dùng bấm huỷ trong lúc Qwen đang nghe
             raise RuntimeError("Đã huỷ")
+        self.whisper(loi=AssertionError("không được chạy tiếp sau khi huỷ"))
         with mock.patch.object(quy_trinh.phu_de_grok, "run", side_effect=grok_web.GrokHetLuot("hết lượt")), \
-                mock.patch.object(quy_trinh.phu_de_qwen, "run", side_effect=qwen_bi_huy), \
-                mock.patch.object(quy_trinh.meta_web, "status", return_value={"logged_in_at": "x"}), \
-                mock.patch.object(quy_trinh, "_transcribe_meta", side_effect=AssertionError("không được chạy tiếp sau khi huỷ")):
+                mock.patch.object(quy_trinh.phu_de_qwen, "run", side_effect=qwen_bi_huy):
             with self.assertRaises(RuntimeError) as cm:
                 self.gather(job=job)
         self.assertIn("huỷ", str(cm.exception))

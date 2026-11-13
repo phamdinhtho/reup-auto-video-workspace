@@ -534,7 +534,7 @@ class LayLoiGocTest(LibraryCase):
             cues, lang, by = self._gather(ghi, hard={"pos": "auto", "lang": "zh"})
         self.assertEqual(by, "asr")
         b = self._buoc(ghi)
-        self.assertEqual([(k, v["status"]) for k, v in b.items()], [("src:saved", "skip"), ("src:ocr", "error"), ("src:asr", "done")])
+        self.assertEqual([(k, v["status"]) for k, v in b.items()], [("src:saved", "skip"), ("src:ocr", "error"), ("src:meta", "skip"), ("src:asr", "done")])   # Meta AI chưa đăng nhập: ghi lý do bỏ qua
         self.assertIn("DeepSeek bận", b["src:ocr"]["detail"])
 
     def test_listening_error_is_recorded_and_still_raised(self):

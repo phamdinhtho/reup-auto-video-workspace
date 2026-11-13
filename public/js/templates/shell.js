@@ -73,6 +73,7 @@
       <div class="top-actions">
         <span id="top-status" class="top-status" data-state="wait" title="Máy chủ AutoReup chạy trên máy này"><span class="top-dot"></span><span id="top-status-t">Máy chủ cục bộ</span></span>
         <span id="top-fb" class="top-status" data-state="wait" hidden title="Đồng bộ Firebase"><span class="top-dot"></span><span id="top-fb-t">Firebase</span></span>
+        <button id="ai-err-btn" class="theme-btn ai-err-btn" type="button" hidden aria-label="Lỗi AI web chat" title="Lỗi AI web chat"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-alert"/></svg><span class="ai-err-n" hidden>0</span></button>
         <button id="kb-btn" class="theme-btn kb-btn" type="button" aria-label="Phím tắt" title="Phím tắt (?)">?</button>
         <button id="reload-btn" class="theme-btn" type="button" aria-label="Tải lại trang" title="Tải lại trang"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v5h-5"/></svg></button>
         <button id="settings-btn" class="theme-btn" type="button" aria-label="Cài đặt" title="Cài đặt"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-gear"/></svg></button>
@@ -270,7 +271,7 @@
   // Khung "Tác vụ nền" nổi ở góc phải dưới (js/shared/activity.js)
   document.addEventListener("DOMContentLoaded", () => {
     // backup.js: nút sao lưu/khôi phục trong Cài đặt; shortcuts.js: phím tắt toàn trang
-    const nap = ["js/shared/activity.js", "js/shared/backup.js", "js/shared/shortcuts.js"];
+    const nap = ["js/shared/activity.js", "js/shared/backup.js", "js/shared/shortcuts.js", "js/shared/loi-ai-web.js"];
     if (document.body.dataset.tier === "xu_ly") nap.push("js/shared/xu-ly-head.js");   // tiêu đề, dải Kho → Đang xử lý → Thành phẩm → Studio và ba tab
     for (const src of nap) {
       const s = document.createElement("script");

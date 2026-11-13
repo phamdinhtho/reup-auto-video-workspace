@@ -143,7 +143,8 @@ class KhoaChuoiTest(unittest.TestCase):
 
     def test_one_batch_uses_the_last_lines_as_context_and_gives_none_when_the_page_fails(self):
         chat = FakeChat()
-        for p in (mock.patch.object(dich_dai, "_translate_chatgpt", chat.web), mock.patch.object(chatgpt_web, "quen_cuoc_van_ban"), mock.patch.object(dich_dai, "RETRY_PAUSE", 0)):
+        for p in (mock.patch.object(dich_dai, "_translate_chatgpt", chat.web), mock.patch.object(chatgpt_web, "quen_cuoc_van_ban"), mock.patch.object(dich_dai, "RETRY_PAUSE", 0),
+                  mock.patch.object(chatgpt_web, "van_ban_san_sang", return_value=True)):
             p.start()
             self.addCleanup(p.stop)
         dong = lines(70)
@@ -162,6 +163,7 @@ class DichSomTest(unittest.TestCase):
     def setUp(self):
         self.chat = FakeChat()
         for p in (mock.patch.object(dich_dai, "_translate_chatgpt", self.chat.web), mock.patch.object(chatgpt_web, "quen_cuoc_van_ban"),
+                  mock.patch.object(chatgpt_web, "van_ban_san_sang", return_value=True),    # dịch nháp chỉ gọi ChatGPT khi nó sẵn sàng (không thì DeepSeek / Google)
                   mock.patch.object(dich_dai, "RETRY_PAUSE", 0)):
             p.start()
             self.addCleanup(p.stop)
@@ -388,6 +390,7 @@ class DocChuTichHopTest(unittest.TestCase):
 @unittest.skipUnless(HAVE_FFMPEG, "cần ffmpeg và ffprobe")
 class TacVuDungLaiBanDichSomTest(DubEnvCase):
     N = 70
+    VAN_BAN_SAN_SANG = True        # dịch nháp chỉ gọi `_translate_chatgpt` (đã giả) khi ChatGPT sẵn sàng; không thì rơi xuống DeepSeek / Google thật
 
     def setUp(self):
         super().setUp()

@@ -28,6 +28,7 @@ from backend.cau_hinh import THU_MUC_DU_LIEU
 from backend.services.ai import chat_web, claude_web
 from backend.services.tai_ve import trinh_duyet_bilibili
 from backend.services.he_thong.luu_tru import doc_json, ghi_json
+from backend.services.ai.loi_ai_web import theo_doi
 
 LABEL = "ChatGPT"
 URL_TRANG_CHU = "https://chatgpt.com/"
@@ -142,9 +143,9 @@ def enabled() -> bool:
 
 
 def van_ban_enabled() -> bool:
-    """Công tắc "Dùng để dịch và viết nội dung" ở trang AI dịch: ChatGPT làm MỌI việc văn bản thay DeepSeek (dịch lời thoại, viết tên/mô
-    tả video, gợi ý hashtag, rút gọn dòng cho vừa thời lượng, đoán ngôn ngữ, chỉnh bài đăng cộng đồng). DeepSeek (09/11/2026, theo yêu cầu
-    người dùng) chỉ còn giữ vai trò trích xuất và hiệu đính sub gốc (đọc chữ trên ảnh). Độc lập với `enabled()` (công tắc "dùng làm dự
+    """Công tắc "Dùng để dịch và viết nội dung" ở trang AI dịch: ChatGPT làm các việc văn bản TRƯỚC DeepSeek (dịch lời thoại, viết tên/mô
+    tả video, gợi ý hashtag, rút gọn dòng cho vừa thời lượng, đoán ngôn ngữ, chỉnh bài đăng cộng đồng). DeepSeek luôn giữ trích xuất và hiệu
+    đính sub gốc (đọc chữ trên ảnh), và nếu được bật thì thay ChatGPT khi công tắc này tắt hoặc ChatGPT lỗi. Độc lập với `enabled()` (công tắc "dùng làm dự
     phòng" của tab Nội dung): dùng chung phiên đăng nhập nhưng người dùng có thể bật cái này mà không bật cái kia (và ngược lại)."""
     return _read_config().get("van_ban") is True
 
@@ -655,6 +656,7 @@ def _cuoc_gan_nhat() -> str:
     return ""
 
 
+@theo_doi("chatgpt", "hỏi")
 def ask(prompt: str, done, timeout: float = ASK_TIMEOUT, url: str = "") -> tuple[str, str]:
     """Hỏi ChatGPT. `url` rỗng: cuộc trò chuyện MỚI (tab Nội dung khi Page chưa có cuộc riêng). `url` là link cuộc: tiếp tục cuộc đó (giữ ngữ cảnh,
     không tạo cuộc mới; cuộc đó không còn thì mở cuộc mới). `url=CUOC_VAN_BAN` (mọi việc văn bản của AI dịch): tiếp tục cuộc dùng gần nhất và nhớ
@@ -808,6 +810,7 @@ def clean_old_sessions(keep: int = 2, dry_run: bool = False, giu_lai: list | tup
         _browser_lock.release()
 
 
+@theo_doi("chatgpt", "kiểm tra kết nối")
 def check() -> dict:
     """Kiểm tra nhanh KHÔNG gửi gì: mở trang, thấy ô chat và đã đăng nhập. Trả {ok, ms}."""
     with _login_lock:

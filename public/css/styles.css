@@ -12067,3 +12067,24 @@ body[data-page="ai"] .page-head { margin-bottom: var(--sp-4); }
 .ov-cols { align-items: start; }
 .kq-why-wrap.is-ok > summary { color: var(--st-ok); }
 .kq-why-wrap > summary:hover { filter: brightness(1.15); }
+
+/* ---------- Biểu tượng + hộp "Lỗi AI web chat" (js/shared/loi-ai-web.js) ---------- */
+.ai-err-btn { position: relative; color: var(--error-text); border-color: color-mix(in srgb, var(--error-text) 45%, var(--border)); }
+.ai-err-btn[hidden] { display: none; }
+.ai-err-btn .ai-err-n { position: absolute; top: -6px; right: -6px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--error-text); color: var(--surface); font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; }
+.ai-err-btn .ai-err-n[hidden] { display: none; }
+dialog.ai-err-dlg { width: min(760px, calc(100% - 32px)); max-height: calc(100% - 32px); padding: 0; border: 1px solid var(--border); border-radius: 18px; background: var(--surface); color: var(--text); box-shadow: 0 24px 70px rgba(0, 0, 0, .4); overflow: auto; }
+dialog.ai-err-dlg::backdrop { background: rgba(0, 0, 0, .6); }
+.ai-err-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0; }
+.ai-err-list { display: grid; gap: 10px; }
+.ai-err-item { padding: 12px 14px; border: 1px solid var(--border); border-left: 4px solid var(--error-text); border-radius: 12px; background: var(--surface-2); }
+.ai-err-item[data-state="da_sua"] { border-left-color: var(--success); opacity: .8; }
+.ai-err-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: 12px; color: var(--muted); }
+.ai-err-src { font-weight: 700; color: var(--text); }
+.ai-err-kind, .ai-err-times { padding: 1px 8px; border-radius: 999px; border: 1px solid var(--border); }
+.ai-err-when { margin-left: auto; }
+.ai-err-msg { margin: 6px 0; font-size: 14px; overflow-wrap: anywhere; }
+.ai-err-detail summary { cursor: pointer; font-size: 12.5px; color: var(--muted); }
+.ai-err-detail pre { margin: 6px 0 0; padding: 8px 10px; max-height: 220px; overflow: auto; border-radius: 8px; background: var(--surface); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ai-err-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+@media (max-width: 640px) { .ai-err-when { margin-left: 0; width: 100%; } }
