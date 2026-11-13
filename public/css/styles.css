@@ -12038,3 +12038,14 @@ h1, h2, h3 { text-wrap: balance; }
 #kq-steps details.wfa-bsteps-wrap > summary::after { margin-left: 2px; width: 6px; height: 6px; border-width: 0 1.5px 1.5px 0; }
 #kq-steps details.wfa-bsteps-wrap[open] > summary { padding-bottom: 6px; }
 #kq-steps details.wfa-bsteps-wrap > :not(summary) { margin-bottom: 0; }
+
+/* ---- Đợt 2 (13/11/2026): đồng bộ tiêu đề trang và hộp cảnh báo giữa các trang ---- */
+.page-head h1, body[data-page="ai"] #page-title { font-size: var(--fs-2xl); font-weight: 700; letter-spacing: -.02em; line-height: 1.25; }
+.page-head p, body[data-page="ai"] #page-desc { font-size: var(--fs-sm); line-height: 1.5; }
+body[data-page="ai"] .wrap { max-width: 1180px; padding-top: var(--sp-5); }
+body[data-page="ai"] .page-head { margin-bottom: var(--sp-4); }
+/* Hộp cảnh báo: băng mỏng có thanh vàng bên trái thay cho khối nền vàng đậm */
+#wa-warn, #ai-warn {
+  background: var(--surface-2); color: var(--text); border: 0; border-left: 4px solid var(--st-warn);
+  border-radius: var(--radius-sm); padding: 10px 14px; font-size: var(--fs-sm); line-height: 1.5;
+}
