@@ -1932,7 +1932,7 @@ def _hashtag_cua(muc: dict, tieu_de: str, mo_ta: str, buoc=None) -> list:
     tags = muc.get("hashtags")
     if isinstance(tags, list):
         return dich.clean_hashtags(tags)
-    if not chatgpt_web.van_ban_san_sang():
+    if not (chatgpt_web.van_ban_san_sang() or chat_web.enabled()):
         return []
     if buoc:
         buoc("Đang gợi ý hashtag bằng AI...")

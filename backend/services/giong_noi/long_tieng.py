@@ -491,7 +491,7 @@ FIT_ENABLED = os.environ.get("DUB_FIT", "1") != "0"
 
 
 def _fit_available() -> bool:
-    return FIT_ENABLED and chatgpt_web.van_ban_san_sang()
+    return FIT_ENABLED and (chatgpt_web.van_ban_san_sang() or chat_web.enabled())
 FIT_ABOVE = 1.3
 FIT_TARGET = 1.15
 FIT_MAX_LINES = 60          # tối đa số dòng rút gọn cho mỗi ngôn ngữ (chặn tốn lượt AI với video dày thoại)

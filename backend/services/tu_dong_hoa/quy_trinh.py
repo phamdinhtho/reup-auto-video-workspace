@@ -44,7 +44,7 @@ from backend.services.dung_video import anh_bia_moi, chia_video_dai, doan_ket, t
 from backend.services.phu_de import che_phu_de, doc_chu, hieu_dinh, nguon_loi_goc, phu_de_grok, phu_de_meta, phu_de_qwen
 from backend.services.ai import chatgpt_web, dich_som, grok_web, meta_web, chat_web, qwen_web
 from backend.services.ai.dich import (
-    META_TITLE_MAX, clip_text, compose_meta_chatgpt, guess_language, translate_texts, video_context,
+    META_TITLE_MAX, clip_text, compose_meta_chatgpt, compose_meta_deepseek, guess_language, translate_texts, video_context,
 )
 
 
@@ -438,12 +438,19 @@ def _translate_meta(title: str, description: str, genre, note, cues: list | None
     """(Tên tối đa 100 ký tự, mô tả, hashtag) tiếng Việt của video. Ưu tiên nhờ AI VIẾT dựa trên tên, mô tả gốc và lời thoại (hashtag
     gợi ý trong cùng lần hỏi); AI chưa bật hoặc lỗi thì dịch từng đoạn bằng bộ dịch thường (giữ xuống dòng, lỗi dịch thì giữ nguyên văn)
     và hashtag rỗng (lúc đăng sẽ gợi ý bù nếu thành phẩm chưa có).
-    Thứ tự thử (09/11/2026, theo yêu cầu người dùng: DeepSeek chỉ còn trích xuất/hiệu đính sub gốc, không viết tên/mô tả nữa):
-    ChatGPT (nếu bật công tắc "Dùng để dịch và viết nội dung", có lời thoại, xem `compose_meta_chatgpt`) → dịch thường. Lỗi/hết lượt thì rơi tiếp."""
+    Thứ tự thử: ChatGPT (nếu bật công tắc "Dùng để dịch và viết nội dung", có lời thoại) → DeepSeek (nếu bật, có lời thoại) → dịch thường. Lỗi/hết lượt thì rơi tiếp."""
     if chatgpt_web.van_ban_san_sang():
         try:
             lines = [c[2] for c in (cues or []) if len(c) > 2][:80]
             t, d, tags = compose_meta_chatgpt(title, description, lines, genre, note, chuoi)
+            if t:
+                return t, d, tags
+        except Exception:
+            pass                                    # rơi về DeepSeek hoặc dịch thường bên dưới
+    if chat_web.enabled():
+        try:
+            lines = [c[2] for c in (cues or []) if len(c) > 2][:80]
+            t, d, tags = compose_meta_deepseek(title, description, lines, genre, note, chuoi)
             if t:
                 return t, d, tags
         except Exception:
@@ -909,11 +916,11 @@ def _build_request(item: dict, opts: WorkflowOptions, run: dict | None = None, c
         det = {"lang": src_lang.split("-")[0], "by": "chữ trên hình"}
     elif plat_lang:                                              # không có bằng chứng từ lời/âm thanh: theo nền tảng
         det = {"lang": plat_lang, "by": "mặc định theo nền tảng"}
-    elif cues and (_stt_ready() or chatgpt_web.van_ban_san_sang()):   # có lời nhưng chưa biết ngôn ngữ nói
+    elif cues and (_stt_ready() or chatgpt_web.van_ban_san_sang() or chat_web.enabled()):   # có lời nhưng chưa biết ngôn ngữ nói
         try:
-            g = guess_language([c[2] for c in cues if len(c) > 2])   # cue = [mốc, thời lượng, chữ]; ChatGPT đọc vài dòng đầu: nhanh
+            g = guess_language([c[2] for c in cues if len(c) > 2])   # cue = [mốc, thời lượng, chữ]; AI chat đọc vài dòng đầu: nhanh
             if g:
-                det = {"lang": g, "by": "ChatGPT (đọc lời)"}
+                det = {"lang": g, "by": ("ChatGPT" if chatgpt_web.van_ban_san_sang() else "DeepSeek") + " (đọc lời)"}
         except Exception:
             pass
         if not det and _stt_ready():                             # DeepSeek không dùng được: nghe 30 giây đầu

@@ -45,6 +45,7 @@ SEND_SELECTOR = os.environ.get("QWEN_SEND_SELECTOR") or 'button.send-button, but
 MENU_SELECTOR = os.environ.get("QWEN_MENU_SELECTOR") or '.mode-select-open, [aria-label="Select Mode"]'                    # nút mở menu (có mục "Upload attachment"), ĐÃ ĐO
 ATTACH_SELECTOR = os.environ.get("QWEN_ATTACH_SELECTOR") or ".file-card-list > *"                                            # thẻ đã đính trong khung soạn tin: file `.fileitem-btn`, ảnh `.vision-item-container`, ĐÃ ĐO
 BUSY_SELECTOR = os.environ.get("QWEN_BUSY_SELECTOR") or ".fileitem-loading-icon, .vision-item-loading-icon"                  # dấu "đang tải/xử lý" trên thẻ file / thẻ ảnh, ĐÃ ĐO
+TOAST_LOI_SELECTOR = os.environ.get("QWEN_TOAST_LOI_SELECTOR") or '[class*="toast-error" i]'                                   # thông báo đỏ của trang (định dạng file không hỗ trợ...), ĐÃ ĐO
 MUC_TAI_LEN_RE = r"upload attachment|tải (lên )?(tệp|file)|đính kèm"                                                           # chữ của mục tải file trong menu (cờ i)
 
 PAGE_TIMEOUT = 30
@@ -64,6 +65,7 @@ NGHE_GIAY_MOI_MB = 6
 NGHE_ANSWER_TIMEOUT = 900
 NGHE_HE_SO_TRA_LOI = 0.5
 NGHE_DOAN_GIAY = int(os.environ.get("QWEN_NGHE_DOAN") or 0) or None   # None = cùng mức với Grok (`phu_de_grok.DOAN_GIAY`): gửi TRỌN một file, chỉ cắt khi file vượt dung lượng 150 MB (người dùng 13/11/2026: Qwen cho tải file lớn như Grok, không cần cắt nhỏ). Dung lượng/thời lượng tối đa thật của Qwen CHƯA đo; đặt QWEN_NGHE_DOAN=<giây> nếu Qwen từ chối file dài
+DINH_KEM_BAO_TIEN = 5.0         # giây giữa hai lần báo "đang tải file lên (N giây)" trong lúc chờ (Qwen xử lý file khá lâu)
 DINH_KEM_YEN = 3                # số lần đọc liên tiếp (mỗi lần ~1 giây) thấy thẻ đính kèm đủ và hết "đang tải" thì coi file đã lên xong
 DINH_KEM_KHONG_THAY = 25.0      # giây không thấy thẻ đính kèm nào xuất hiện: Qwen không nhận file (hoặc đổi giao diện), báo lỗi thay vì chờ hết giờ (đã đo: thẻ hiện sau ~2 giây)
 
@@ -202,7 +204,9 @@ _DINH_KEM_SCRIPT = """(() => {
   const n = [...document.querySelectorAll(__ATTACH__)].filter(vis).length;
   const busy = [...document.querySelectorAll(__BUSY__)].filter(vis).length;
   const send = [...document.querySelectorAll(__SEND__)].find((b) => b.offsetParent !== null);
-  return JSON.stringify({n: n, busy: busy, send: send ? !(send.disabled || send.getAttribute('aria-disabled') === 'true' || /disabled/i.test(send.className || '')) : null});
+  const loi = [...document.querySelectorAll(__TOAST__)].map((e) => (e.innerText || '').trim()).find((t) => t) || '';
+  const chipLoi = [...document.querySelectorAll(__ATTACH__)].filter((e) => /error|fail/i.test((e.className || '').toString()) || e.querySelector('[class*="error" i], [class*="fail" i]')).length;
+  return JSON.stringify({n: n, busy: busy, loi: loi.slice(0, 200), chip_loi: chipLoi, send: send ? !(send.disabled || send.getAttribute('aria-disabled') === 'true' || /disabled/i.test(send.className || '')) : null});
 })()"""
 
 _BAM_GUI_SCRIPT = """(() => { const b = [...document.querySelectorAll(__SEND__)].find((x) => x.offsetParent !== null); if (!b) return false; b.click(); return true; })()"""
@@ -210,7 +214,7 @@ _BAM_GUI_SCRIPT = """(() => { const b = [...document.querySelectorAll(__SEND__)]
 
 def _js(template: str) -> str:
     return (template.replace("__INPUT__", json.dumps(INPUT_SELECTOR)).replace("__SEND__", json.dumps(SEND_SELECTOR))
-            .replace("__ATTACH__", json.dumps(ATTACH_SELECTOR)).replace("__BUSY__", json.dumps(BUSY_SELECTOR)))
+            .replace("__ATTACH__", json.dumps(ATTACH_SELECTOR)).replace("__BUSY__", json.dumps(BUSY_SELECTOR)).replace("__TOAST__", json.dumps(TOAST_LOI_SELECTOR)))
 
 
 def _state(cdp, sid) -> dict:
@@ -413,13 +417,20 @@ def login_cancel() -> dict:
 
 # ---------------------------------------------------------------- đính file, gửi, đọc trả lời (dùng chung cho đọc chữ và nghe âm thanh)
 
-def _do_dinh_kem(cdp, sid) -> tuple:
-    """(số thẻ đính kèm, số dấu "đang tải", nút Gửi bật?) của trang: dùng làm MỨC NỀN trước khi đính và để chờ file lên xong."""
+def _doc_dinh_kem(cdp, sid) -> dict:
+    """{n: số thẻ đính kèm, busy: số dấu "đang tải", loi: chữ thông báo lỗi đang hiện của trang ('' nếu không), chip_loi: số thẻ ở trạng thái lỗi, send: nút Gửi bật?}."""
     try:
         st = json.loads(chat_web._eval(cdp, sid, _js(_DINH_KEM_SCRIPT)))
     except Exception:
         st = {}
-    return int(st.get("n") or 0), int(st.get("busy") or 0), st.get("send")
+    st = st if isinstance(st, dict) else {}
+    return {"n": int(st.get("n") or 0), "busy": int(st.get("busy") or 0), "loi": str(st.get("loi") or ""), "chip_loi": int(st.get("chip_loi") or 0), "send": st.get("send")}
+
+
+def _do_dinh_kem(cdp, sid) -> tuple:
+    """(số thẻ đính kèm, số dấu "đang tải", nút Gửi bật?) của trang: dùng làm MỨC NỀN trước khi đính."""
+    d = _doc_dinh_kem(cdp, sid)
+    return d["n"], d["busy"], d["send"]
 
 
 def _toa_do(cdp, sid, bieu_thuc_js: str):
@@ -475,17 +486,33 @@ def _dinh_va_gui(cdp, sid, paths: list, prompt: str, kiem_tra_huy, han_tai_len: 
     """Đính `paths` vào ô chọn file, chờ lên xong, gõ `(mã)\\nprompt` rồi gửi. Trả MÃ của lượt (chỉ đọc chữ sau tin chứa mã, không nhầm với lịch sử của cuộc cũ).
     Cuộc cũ không đính được file: `QwenCuocKhongDung` (người gọi mở cuộc mới và hỏi lại một lần)."""
     bao = bao or (lambda _t: None)
-    n0, busy0, _ = _do_dinh_kem(cdp, sid)
+    for pth in paths:                                                          # file rỗng: Qwen không báo gì và không hiện thẻ, nên chặn từ trước thay vì chờ vô ích
+        try:
+            rong = os.path.getsize(pth) <= 0
+        except OSError:
+            rong = False
+        if rong:
+            raise QwenWebError(f"File gửi cho {LABEL} bị rỗng ({os.path.basename(pth)}), không có gì để tải lên.")
+    d0 = _doc_dinh_kem(cdp, sid)
+    n0, busy0, loi0 = d0["n"], d0["busy"], d0["loi"]
     if not _chon_file(cdp, sid, paths):
         if dung_lai:
             raise QwenCuocKhongDung("không đính được file vào cuộc trò chuyện cũ (có thể đã bị xoá)")
         raise QwenWebError(f"Không đính được file vào {LABEL}: menu \"Upload attachment\" không mở hộp chọn file (chưa đăng nhập hoặc giao diện đã đổi: chỉnh QWEN_MENU_SELECTOR).")
-    bao("đang tải file lên...")
-    t0, yen = time.time(), 0
+    bao("đang tải file lên Qwen (Qwen xử lý khá lâu, đợi xong mới hỏi)...")
+    t0, yen, t_bao = time.time(), 0, time.time()
     while time.time() - t0 < han_tai_len:
         if kiem_tra_huy:
             kiem_tra_huy()
-        n, busy, _gui = _do_dinh_kem(cdp, sid)
+        d = _doc_dinh_kem(cdp, sid)
+        n, busy = d["n"], d["busy"]
+        if d["loi"] and d["loi"] != loi0:                                      # thông báo đỏ của trang (ví dụ định dạng file không được hỗ trợ): nêu nguyên văn, không gửi tin
+            raise QwenWebError(f"{LABEL} từ chối file tải lên: {d['loi'][:160]}")
+        if d["chip_loi"]:
+            raise QwenWebError(f"{LABEL} báo lỗi khi tải file lên (thẻ file ở trạng thái lỗi).")
+        if time.time() - t_bao >= DINH_KEM_BAO_TIEN:
+            t_bao = time.time()
+            bao(f"đang tải file lên Qwen ({int(time.time() - t0)} giây, đợi xong mới hỏi)...")
         if n - n0 >= len(paths) and busy <= busy0:
             yen += 1
             if yen >= DINH_KEM_YEN:
@@ -496,7 +523,7 @@ def _dinh_va_gui(cdp, sid, paths: list, prompt: str, kiem_tra_huy, han_tai_len: 
                 raise QwenWebError(f"{LABEL} không hiện file vừa đính (không nhận định dạng này, chưa đăng nhập hoặc giao diện đã đổi: chỉnh QWEN_ATTACH_SELECTOR).")
         time.sleep(1.0)
     else:
-        raise QwenWebError(f"{LABEL} chưa nhận xong file sau {int(han_tai_len)} giây (quá lớn, định dạng không được nhận hoặc bị từ chối).")
+        raise QwenWebError(f"{LABEL} chưa tải xong file sau {int(han_tai_len)} giây (file quá lớn, mạng chậm hoặc bị từ chối), nên chưa gửi câu hỏi.")
     chat_web._eval(cdp, sid, _js("(() => { const e = [...document.querySelectorAll(__INPUT__)].find((x) => x.offsetParent !== null); if (e) e.focus(); return !!e; })()"))
     ma = grok_web._ma_luot()
     cdp.call("Input.insertText", {"text": f"({ma})\n{prompt}"}, session=sid, timeout=30)

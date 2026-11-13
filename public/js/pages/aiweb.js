@@ -8,11 +8,11 @@ let aiwTimer = null;
 function aiwSummary(d) {
   if (!d.browser) return "Không tìm thấy Edge hoặc Chrome trên máy nên chưa dùng được cách này.";
   if (d.login.state === "waiting") return d.login.message;
-  if (d.enabled) return `Đang dùng ${d.label} để đọc chữ trên ảnh (phụ đề cứng) và hiệu đính.`;
+  if (d.enabled) return `Đang dùng ${d.label} để dịch, viết nội dung và đọc chữ trên ảnh.`;
   if (d.logged_in_at) {
     let when = d.logged_in_at;
     try { when = new Date(d.logged_in_at).toLocaleString("vi-VN"); } catch { /* giữ chuỗi gốc */ }
-    return `Đã đăng nhập ${d.label} lúc ${when}. Bấm Kiểm tra rồi Dùng để đọc chữ trên ảnh.`;
+    return `Đã đăng nhập ${d.label} lúc ${when}. Bấm Kiểm tra rồi Dùng để dịch và viết nội dung.`;
   }
   return `Chưa đăng nhập ${d.label}.`;
 }
@@ -29,7 +29,7 @@ function aiwRender(d) {
   $("aiw-test").disabled = waiting || !loggedIn;
   $("aiw-clean").disabled = waiting || !loggedIn;
   $("aiw-toggle").disabled = waiting || !loggedIn;
-  aiSetBtn($("aiw-toggle"), d.enabled ? "Ngừng dùng để đọc chữ trên ảnh" : "Dùng để đọc chữ trên ảnh", d.enabled ? "ui-pause" : "ui-play");
+  aiSetBtn($("aiw-toggle"), d.enabled ? "Ngừng dùng DeepSeek" : "Dùng để dịch và viết nội dung", d.enabled ? "ui-pause" : "ui-play");
   $("aiw-toggle").classList.toggle("secondary", d.enabled);
   if (d.login.state === "failed" && d.login.message) $("aiw-note").textContent = d.login.message;
   else if (d.last.ok === false && d.last.message) $("aiw-note").textContent = "Lần dùng gần nhất lỗi: " + d.last.message;
@@ -49,6 +49,7 @@ async function aiwAct(method, url, body) {
   $("aiw-note").textContent = "";
   try {
     aiwRender(await aiRequest(method, url, body));
+    if (typeof aiRefreshWarning === "function") aiRefreshWarning();
   } catch (e) {
     $("aiw-note").textContent = e.message;
   }

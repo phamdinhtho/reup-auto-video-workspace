@@ -11,7 +11,7 @@ from unittest import mock
 from fastapi import HTTPException
 
 from backend.services.ai import dich as tr
-from backend.services.ai import chatgpt_web
+from backend.services.ai import chatgpt_web, chat_web
 
 SECRET = "AIzaSyFAKE-SECRET-VALUE-1234567890"
 
@@ -42,9 +42,9 @@ class ChainTest(unittest.TestCase):
         c = tr.translator_chain()
         return c["current"], {i["id"]: i for i in c["chain"]}
 
-    def test_order_is_chatgpt_api_google(self):
+    def test_order_is_chatgpt_webchat_api_google(self):
         c = tr.translator_chain()
-        self.assertEqual([i["id"] for i in c["chain"]], ["chatgpt", "api", "google"])
+        self.assertEqual([i["id"] for i in c["chain"]], ["chatgpt", "webchat", "api", "google"])
 
     def test_nothing_configured_uses_google(self):
         current, by = self.states()
@@ -159,9 +159,18 @@ class ChainTest(unittest.TestCase):
         tr.add_ai_key("gemini", SECRET, "m", None, None)
         self.assertEqual(tr.translator_chain()["current"], "api")
 
-    def test_deepseek_is_gone_from_the_chain(self):
-        """09/11/2026: DeepSeek chỉ còn trích xuất/hiệu đính sub gốc, không dịch nữa."""
-        self.assertNotIn("webchat", [i["id"] for i in tr.translator_chain()["chain"]])
+    def test_deepseek_is_in_the_chain_and_can_be_active(self):
+        """DeepSeek thay dịch và viết nội dung khi được bật (sau ChatGPT, trước API key)."""
+        self.assertIn("webchat", [i["id"] for i in tr.translator_chain()["chain"]])
+        tr.add_ai_key("gemini", SECRET, "m", None, None)
+        with mock.patch.object(chatgpt_web, "van_ban_san_sang", return_value=False), \
+                mock.patch.object(chat_web, "enabled", return_value=True), \
+                mock.patch.object(chat_web, "status", return_value={"logged_in_at": "2026-11-13T09:00:00", "label": "DeepSeek", "login": {"state": "done"}}):
+            current, by = self.states()
+        self.assertEqual(current, "webchat")
+        self.assertEqual(by["webchat"]["state"], "active")
+        self.assertEqual(by["api"]["state"], "ready")     # sẵn sàng nhưng nhường DeepSeek
+        self.assertEqual(by["google"]["state"], "ready")
 
     def test_last_error_is_attached_to_the_active_translator_only(self):
         tr.add_ai_key("gemini", SECRET, "m", None, None)

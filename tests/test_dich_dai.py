@@ -93,7 +93,7 @@ class OnDinhTest(SeriesCase):
         self.assertEqual([(lo, len(d)) for lo, d, _ in co], [(0, 30), (30, 30), (60, 10)])
 
     def test_a_chunk_whose_polish_failed_keeps_its_draft_and_is_reported(self):
-        chat = FakeChat(fail_calls={6})                              # 130 dòng = 5 lô nháp (gọi 1 đến 5); lần gọi 6 là đoạn rà lại ĐẦU TIÊN, không thử lại nên đoạn đó lỗi
+        chat = FakeChat(fail_calls={6, 7})                           # 130 dòng = 5 lô nháp (gọi 1 đến 5); gọi 6 là đoạn rà lại ĐẦU TIÊN, gọi 7 là lần thử lại DUY NHẤT của nó: hỏng cả hai nên đoạn đó lỗi
         res, co = self._thu(lines(130), chat)
         self.assertEqual(res["polish"]["failed"], 1)
         self.assertEqual([(lo, len(d)) for lo, d, _ in co], [(0, 60), (60, 60), (120, 10)], "đoạn lỗi vẫn được báo (giữ bản nháp), các đoạn sau vẫn báo bản đã rà")
@@ -138,12 +138,12 @@ class DraftTest(SeriesCase):
         self.assertEqual((res["failed"], res["degraded"], res["error"], res["polish"]), ([], 0, None, None))
 
     def test_failed_batch_is_retried_with_the_same_context(self):
-        # ChatGPT dùng lại cuộc trò chuyện gần nhất; lô lỗi thì bỏ cuộc đó để lần gửi lại mở cuộc mới (quy ước như DeepSeek)
+        # ChatGPT dùng lại cuộc trò chuyện gần nhất; lô lỗi KHÔNG bỏ cuộc (13/11/2026: trước đây bỏ cuộc nên mỗi lần thử lại đẻ ra một chat mới, bị coi là spam)
         chat = FakeChat(fail_calls={2})                            # lô 2 lỗi lần đầu, lần gửi lại thành công
         res = self.run_series(lines(70), chat, polish=False)
         self.assertEqual(res["texts"], ["vi:" + t for t in lines(70)])
         self.assertEqual(len(chat.calls), 4)
-        self.quen.assert_called_once()                             # chỉ lô lỗi mới bỏ cuộc, các lô tốt giữ nguyên cuộc
+        self.quen.assert_not_called()                              # gửi lại vẫn vào cuộc cũ: không bỏ cuộc, không mở chat mới
         self.assertEqual(chat.calls[1][0], chat.calls[2][0])       # lần gửi lại mang đúng ngữ cảnh lô trước
         self.assertEqual(res["degraded"], 0)
 
@@ -331,12 +331,13 @@ class LamDenDauLuuDenDoTest(SeriesCase):
         self.run_series(lines(70), chat2, translate=other, nho=kho2.nho)
         self.assertFalse(any(p for _, p in kho2.lan_ghi))
 
-    def test_polish_waits_a_bounded_time_and_never_retries(self):
-        chat = FakeChat(fail_calls={5, 6})
+    def test_polish_waits_a_bounded_time_and_retries_only_once(self):
+        chat = FakeChat(fail_calls={5, 6})                                                   # đoạn rà lại đầu hỏng cả lần đầu lẫn lần thử lại (13/11/2026: pending không bị bỏ qua ngay)
         self.run_series(lines(100), chat)
         self.assertEqual(chat.ask_timeouts, [dich_dai.POLISH_ASK_TIMEOUT])                  # gom thuật ngữ chờ tối đa POLISH_ASK_TIMEOUT giây
         polish_timeouts = chat.timeouts[4:]
-        self.assertEqual(polish_timeouts, [dich_dai.POLISH_ASK_TIMEOUT] * 2)                 # mỗi đoạn rà lại một lần duy nhất, cùng giới hạn
+        self.assertEqual(dich_dai.POLISH_RETRIES, 1)
+        self.assertEqual(polish_timeouts, [dich_dai.POLISH_ASK_TIMEOUT] * 3)                 # đoạn 1: lần đầu + MỘT lần thử lại, đoạn 2: một lần; cùng giới hạn chờ
         self.assertTrue(all(t is None for t in chat.timeouts[:4]))                           # dịch nháp (bắt buộc) vẫn dùng thời gian chờ mặc định
 
     def test_polish_gives_up_when_it_runs_past_its_budget(self):

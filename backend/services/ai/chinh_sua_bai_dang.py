@@ -81,18 +81,28 @@ def chinh_sua(cac_chu: list, ten_kenh: str = "") -> tuple:
     ra, tt = list(sach), ["giu"] * len(sach)
     if not can:
         return ra, tt
-    if not chatgpt_web.van_ban_san_sang():
-        raise RuntimeError("Chưa bật ChatGPT (trang AI dịch, \"Dùng để dịch và viết nội dung\") để chỉnh sửa bài đăng bằng AI.")
+    if not (chatgpt_web.van_ban_san_sang() or chat_web.enabled()):
+        raise RuntimeError("Chưa bật ChatGPT hoặc DeepSeek (trang AI dịch) để chỉnh sửa bài đăng bằng AI.")
     gui = [{"n": k + 1, "text": sach[i][:CHU_TOI_DA]} for k, i in enumerate(can)]
     can_n = {g["n"] for g in gui}
 
     def done(answer: str) -> bool:
         return _hop_le(chat_web.extract_json_array(answer), can_n)
 
-    answer, _link = chatgpt_web.ask(_lenh(ten_kenh) + WEB_FORMAT_NOTE + "\n\nJSON array of posts:\n" + json.dumps(gui, ensure_ascii=False), done, url=chatgpt_web.CUOC_VAN_BAN)
+    prompt = _lenh(ten_kenh) + WEB_FORMAT_NOTE + "\n\nJSON array of posts:\n" + json.dumps(gui, ensure_ascii=False)
+    if chatgpt_web.van_ban_san_sang():
+        try:
+            answer, _link = chatgpt_web.ask(prompt, done, url=chatgpt_web.CUOC_VAN_BAN)
+        except Exception:
+            if chat_web.enabled():
+                answer = chat_web.ask(prompt, done)
+            else:
+                raise
+    else:
+        answer = chat_web.ask(prompt, done)
     arr = chat_web.extract_json_array(answer)
     if not _hop_le(arr, can_n):
-        raise chatgpt_web.ChatGPTWebError("Trang chat trả về bài chỉnh sửa sai định dạng.")
+        raise chat_web.WebChatError("Trang chat trả về bài chỉnh sửa sai định dạng.")
     theo_nhan = {x["n"]: x["text"] for x in arr}
     for k, i in enumerate(can):
         moi = lam_sach(theo_nhan[k + 1])                          # AI lỡ giữ lại link hay dòng nguồn thì mã vẫn bỏ

@@ -13,7 +13,7 @@ lỗi (trang chat lỗi, huỷ, lời đổi) chỉ làm bộ dịch dừng, ph�
 import os
 import threading
 
-from backend.services.ai import chatgpt_web, dich_dai
+from backend.services.ai import chat_web, chatgpt_web, dich_dai
 from backend.services.ai.dich import TRANSLATE_MAX_ITEMS, current_engine
 
 DICH_SOM = os.environ.get("DUB_DICH_SOM", "0") == "1"                    # tắt mặc định (xem đầu file)
@@ -141,7 +141,12 @@ def bat_dau(cfg: dict | None, so_dong: int, nho: dict | None, check=lambda: None
     if so_dong <= TRANSLATE_MAX_ITEMS:
         return None
     try:
-        if current_engine() != "chatgpt" or not chatgpt_web.van_ban_san_sang():
+        eng = current_engine()
+        if eng == "chatgpt" and chatgpt_web.van_ban_san_sang():
+            pass
+        elif eng == "webchat" and chat_web.enabled():
+            pass
+        else:
             return None
     except Exception:
         return None

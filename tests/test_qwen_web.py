@@ -95,6 +95,9 @@ class FakeQwen:
         self.clicks = 0
         self.navigated: list = []
         self.intercept: list = []
+        self.loi_nen = ""                           # thông báo lỗi đã hiện sẵn trên trang TRƯỚC khi đính file (mức nền)
+        self.n_doc = 0                              # số lần trang bị đọc trạng thái đính kèm SAU khi đã chọn file
+        self.n_doc_khi_go = None                    # đã đọc bao nhiêu lần thì câu hỏi được gõ vào (câu hỏi chỉ được gõ sau khi file lên xong)
 
     def cho_su_kien(self, method, timeout=8.0):
         return {"backendNodeId": 22, "mode": "selectMultiple"} if self.co_o_file else None
@@ -115,7 +118,8 @@ class FakeQwen:
             return json.dumps([10, 20]) if self.menu_ok else None
         if "const busy" in expression:
             if not self.files:
-                return json.dumps({"n": 0, "busy": 0, "send": None})
+                return json.dumps({"n": 0, "busy": 0, "send": None, "loi": self.loi_nen})
+            self.n_doc += 1
             st = self.dinh_kem.pop(0) if len(self.dinh_kem) > 1 else (self.dinh_kem[0] if self.dinh_kem else {"n": 0, "busy": 0, "send": None})
             return json.dumps(st)
         if "b.click()" in expression:
@@ -139,6 +143,8 @@ class FakeQwen:
             return {"root": {"nodeId": 1}}
         if method == "Page.setInterceptFileChooserDialog":
             self.intercept.append(params["enabled"])
+        if method == "Input.insertText":
+            self.n_doc_khi_go = self.n_doc
         if method == "Input.dispatchMouseEvent":
             self.chuot.append(params["type"])
         if method == "DOM.setFileInputFiles":
@@ -295,6 +301,59 @@ class HoiQwenTest(Isolated):
         with self.assertRaises(RuntimeError) as cm:
             self.chay(q.nghe_am_thanh, fake, path=self.mp3(), prompt="P", kiem_tra_huy=huy)
         self.assertNotIsInstance(cm.exception, q.QwenWebError)
+
+    # ---- chờ upload xong rồi mới hỏi, upload thất bại thì báo
+    def test_cho_het_dau_dang_tai_roi_moi_go_cau_hoi_va_bao_tien_do(self):
+        dang_tai = {"n": 1, "busy": 1, "send": True}
+        xong = {"n": 1, "busy": 0, "send": True}
+        fake = FakeQwen(dinh_kem=[dang_tai] * 12 + [xong], pages=["0 | vui | 你好\nDONE"])
+        bao = []
+        self.chay(q.nghe_am_thanh, fake, path=self.mp3(), prompt="P", theo_doi=bao.append)
+        self.assertGreaterEqual(fake.n_doc_khi_go, 12 + q.DINH_KEM_YEN, "còn biểu tượng đang tải thì chưa được hỏi; hết rồi còn đợi đủ vài lần đọc liên tiếp cho chắc")
+        tai = [t for t in bao if "đang tải file lên Qwen" in t]
+        self.assertGreaterEqual(len(tai), 2, "báo tiến độ trong lúc chờ (Qwen xử lý lâu)")
+        self.assertTrue(any("giây" in t for t in tai))
+
+    def test_trang_bao_loi_dinh_dang_thi_thong_bao_nguyen_van_va_khong_gui(self):
+        loi = "The selected model or feature does not support the file type you uploaded."
+        fake = FakeQwen(dinh_kem=[{"n": 0, "busy": 0, "loi": loi}])
+        with self.assertRaises(q.QwenWebError) as cm:
+            self.chay(q.nghe_am_thanh, fake, path=self.mp3(), prompt="P")
+        self.assertIn("từ chối file", str(cm.exception))
+        self.assertIn("does not support the file type", str(cm.exception))
+        self.assertIsNone(fake.n_doc_khi_go, "upload lỗi thì không gõ và không gửi câu hỏi")
+        self.assertFalse(q._last["ok"], "lỗi được ghi để thẻ Qwen hiện")
+
+    def test_the_file_o_trang_thai_loi_la_loi_ro(self):
+        fake = FakeQwen(dinh_kem=[{"n": 1, "busy": 0, "chip_loi": 1}])
+        with self.assertRaises(q.QwenWebError) as cm:
+            self.chay(q.nghe_am_thanh, fake, path=self.mp3(), prompt="P")
+        self.assertIn("báo lỗi khi tải file lên", str(cm.exception))
+        self.assertIsNone(fake.n_doc_khi_go)
+
+    def test_thong_bao_loi_co_san_tu_truoc_khong_bi_nham_la_loi_cua_lan_nay(self):
+        cu = "Some old error"
+        fake = FakeQwen(dinh_kem=[{"n": 0, "busy": 0, "loi": cu}, {"n": 1, "busy": 0, "loi": cu}], pages=["0 | vui | 你好\nDONE"])
+        fake.loi_nen = cu                                           # thông báo đó đã hiện sẵn trước khi đính file: không phải lỗi của lần tải này
+        text = self.chay(q.nghe_am_thanh, fake, path=self.mp3(), prompt="P")
+        self.assertIn("DONE", text)
+
+    def test_file_rong_bi_chan_truoc_khi_mo_menu(self):
+        rong = self.dir / "rong.mp3"
+        rong.write_bytes(b"")
+        fake = FakeQwen(dinh_kem=[{"n": 1, "busy": 0}])
+        with self.assertRaises(q.QwenWebError) as cm:
+            self.chay(q.nghe_am_thanh, fake, path=str(rong), prompt="P")
+        self.assertIn("bị rỗng", str(cm.exception))
+        self.assertEqual((fake.intercept, fake.chuot), ([], []), "không mở menu, không bấm gì")
+
+    def test_tai_len_mai_khong_xong_thi_bao_het_gio_va_khong_gui(self):
+        fake = FakeQwen(dinh_kem=[{"n": 1, "busy": 1, "send": True}])
+        with self.assertRaises(q.QwenWebError) as cm:
+            self.chay(q.nghe_am_thanh, fake, path=self.mp3(), prompt="P")
+        self.assertIn("chưa tải xong file", str(cm.exception))
+        self.assertIn("chưa gửi câu hỏi", str(cm.exception))
+        self.assertIsNone(fake.n_doc_khi_go)
 
     # ---- cuộc cũ
     def test_cuoc_cu_khong_dinh_duoc_file_thi_mo_cuoc_moi_va_hoi_lai_mot_lan(self):

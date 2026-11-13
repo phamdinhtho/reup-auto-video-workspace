@@ -24,10 +24,10 @@ from backend.services.he_thong.luu_tru import ghi_rieng_tu
 # chat completions kiểu OpenAI (TRANSLATE_API_BASE, mặc định https://api.openai.com/v1);
 # hoặc nhập key ở hộp Cài đặt (lưu ở data/translate.json, xem save_ai_config; biến môi trường
 # được ưu tiên hơn file). AI lỗi thì quay về Google. Dịch lỗi hẳn thì trả lại nguyên văn.
-# DeepSeek (services/ai/chat_web.py) CHỈ còn giữ vai trò trích xuất và hiệu đính sub gốc (đọc chữ trên ảnh, services/phu_de/doc_chu.py
-# + hieu_dinh.py) — theo yêu cầu người dùng 09/11/2026. Mọi việc văn bản khác (dịch, viết tên/mô tả, hashtag, rút gọn dòng, đoán ngôn
-# ngữ, chỉnh bài đăng) đi qua CÔNG TẮC "Dùng để dịch và viết nội dung" của ChatGPT (services/ai/chatgpt_web.py,
-# chatgpt_web.van_ban_enabled()/van_ban_san_sang(), data/chatgptweb.json) nếu bật, ưu tiên hơn API key; lỗi thì quay về Google.
+# DeepSeek (services/ai/chat_web.py) trích xuất và hiệu đính sub gốc (đọc chữ trên ảnh, services/phu_de/doc_chu.py
+# + hieu_dinh.py) VÀ có thể thay dịch, viết nội dung (viết tên/mô tả, hashtag, rút gọn dòng, đoán ngôn ngữ, chỉnh bài đăng)
+# nếu được bật. ChatGPT (services/ai/chatgpt_web.py, chatgpt_web.van_ban_enabled()/van_ban_san_sang()) nếu bật được ưu tiên hơn;
+# nếu ChatGPT tắt hoặc lỗi thì DeepSeek thay thế trước khi rơi xuống API key / Google.
 # (Đã bỏ dịch bằng Claude CLI theo yêu cầu người dùng 16/10/2026.)
 # Kết quả chỉ nhớ tạm trong bộ nhớ của instance.
 TRANSLATE_MAX_ITEMS = 30
@@ -524,8 +524,9 @@ def translator_chain() -> dict:
     Mỗi mục: id, label, state (active = đang dùng; ready = sẵn sàng nhưng đang nhường; off = không dùng được),
     note, switch ({on, can} nếu có công tắc). Lỗi dịch chỉ làm lượt đó rơi xuống Google, không đổi thứ tự."""
     cgpt = chatgpt_web.van_ban_san_sang()
+    web = chat_web.enabled()
     cfg = _ai_config()
-    current = "chatgpt" if cgpt else "api" if cfg else "google"
+    current = "chatgpt" if cgpt else "webchat" if web else "api" if cfg else "google"
 
     store = _load_store()
     env = bool(os.environ.get("TRANSLATE_API_KEY") and os.environ.get("TRANSLATE_MODEL"))
@@ -547,10 +548,14 @@ def translator_chain() -> dict:
 
     gpt = chatgpt_web.status()
     cgpt_on = gpt["van_ban"]
+    wc = chat_web.status()
     rows = [
         {"id": "chatgpt", "label": f"{gpt['label']} (dịch và viết nội dung)", "ready": cgpt,
          "note": "" if cgpt else ("Đang tắt." if gpt["logged_in_at"] else "Chưa đăng nhập."),
          "switch": {"on": cgpt_on, "can": bool(gpt["logged_in_at"])}},
+        {"id": "webchat", "label": f"{wc['label']} (dịch và viết nội dung)", "ready": web,
+         "note": "" if web else ("Đang tắt." if wc["logged_in_at"] else "Chưa đăng nhập."),
+         "switch": {"on": web, "can": bool(wc["logged_in_at"])}},
         {"id": "api", "label": api_label, "ready": cfg is not None, "note": api_note,
          "switch": {"on": store["enabled"], "can": bool(env or store["keys"])}},
         {"id": "google", "label": "Google Translate (dịch sát chữ)", "ready": True,
@@ -567,14 +572,16 @@ def translator_chain() -> dict:
 
 
 def current_engine() -> str:
-    """Trình dịch mà translate_texts sẽ thử đầu tiên: chatgpt, api hoặc google."""
-    return "chatgpt" if chatgpt_web.van_ban_san_sang() else "api" if _ai_config() else "google"
+    """Trình dịch mà translate_texts sẽ thử đầu tiên: chatgpt, webchat, api hoặc google."""
+    return "chatgpt" if chatgpt_web.van_ban_san_sang() else "webchat" if chat_web.enabled() else "api" if _ai_config() else "google"
 
 
 def engine_name(engine: str) -> str:
     """Tên hiển thị của một trình dịch (id lấy từ current_engine / report["engine"] của translate_texts)."""
     if engine == "chatgpt":
         return f"{chatgpt_web.status()['label']} (web chat)"
+    if engine == "webchat":
+        return f"{chat_web.status()['label']} (web chat)"
     if engine == "api":
         cfg = _ai_config()
         return f"AI {cfg['model']} (API key)" if cfg else "AI (API key)"
@@ -628,6 +635,24 @@ def test_chatgpt_translate() -> dict:
             "ms": int((time.perf_counter() - t0) * 1000)}
 
 
+def _translate_web(texts: list, target: str, genre=None, note=None, system: str | None = None, video: str | None = None,
+                   timeout: float | None = None) -> list:
+    """Dịch cả lô qua trang web chat DeepSeek (chat_web.ask); lỗi luôn là WebChatError với thông báo tiếng Việt."""
+    want = len(texts)
+
+    def done(answer: str) -> bool:
+        arr = chat_web.extract_json_array(answer)
+        return arr is not None and len(arr) == want
+
+    prompt = ((system or _ai_instruction(target, genre, note, video)) + WEB_FORMAT_NOTE
+              + "\n\nJSON array to translate:\n" + json.dumps(texts, ensure_ascii=False))
+    answer = chat_web.ask(prompt, done, **({"timeout": timeout} if timeout else {}))
+    try:
+        return _parse_ai(json.dumps(chat_web.extract_json_array(answer)), texts)
+    except Exception:
+        raise chat_web.WebChatError("Trang chat trả về kết quả sai định dạng.") from None
+
+
 def _translate_ai(ydl, cfg: dict, texts: list, target: str, genre=None, note=None) -> list:
     """Dịch cả lô bằng một lời gọi AI; ném lỗi nếu kết quả không đúng định dạng."""
     payload = {
@@ -660,13 +685,22 @@ def _shorten_instruction(target: str) -> str:
 
 def shorten_texts(items: list, target: str) -> list:
     """Rút gọn từng dòng cho vừa ngân sách ký tự (dòng đọc dài hơn khoảng thời gian của nó). `items` là [{"text", "max_chars"}].
-    CHỈ qua ChatGPT (web chat) theo quy ước của dự án (09/11/2026): DeepSeek chỉ còn trích xuất/hiệu đính sub gốc, mọi việc văn bản
-    khác qua ChatGPT; chưa bật công tắc "Dùng để dịch và viết nội dung" (hoặc chưa đăng nhập/đang nghỉ) thì ném RuntimeError. Trả danh
+    Qua ChatGPT (nếu bật) hoặc DeepSeek (nếu bật); chưa bật thì ném RuntimeError. Trả danh
     sách chữ mới cùng thứ tự; dòng AI trả rỗng hoặc dài hơn bản gốc thì giữ nguyên bản gốc."""
-    if not chatgpt_web.van_ban_san_sang():
-        raise RuntimeError("Chưa bật ChatGPT (trang AI dịch, \"Dùng để dịch và viết nội dung\") để rút gọn dòng.")
+    if not (chatgpt_web.van_ban_san_sang() or chat_web.enabled()):
+        raise RuntimeError("Chưa bật ChatGPT hoặc DeepSeek để rút gọn dòng.")
     items = [{"text": str(i["text"])[:TRANSLATE_MAX_CHARS], "max_chars": int(i["max_chars"])} for i in items]
-    out = _translate_chatgpt(items, target, system=_shorten_instruction(target))
+    sys_inst = _shorten_instruction(target)
+    if chatgpt_web.van_ban_san_sang():
+        try:
+            out = _translate_chatgpt(items, target, system=sys_inst)
+        except Exception:
+            if chat_web.enabled():
+                out = _translate_web(items, target, system=sys_inst)
+            else:
+                raise
+    else:
+        out = _translate_web(items, target, system=sys_inst)
     res = []
     for it, o in zip(items, out):
         new = (o.get("text") or "").strip()
@@ -791,8 +825,7 @@ def _compose_meta_via(ask_fn, label: str, title: str, description: str, lines: l
 
 def compose_meta_chatgpt(title: str, description: str, lines: list, genre=None, note=None, chuoi=None) -> tuple:
     """ChatGPT viết MỘT tên tiếng Việt (tối đa META_TITLE_MAX ký tự), MỘT mô tả và các hashtag gợi ý cho video, dựa trên tên gốc, mô tả
-    gốc và lời thoại (một lần hỏi cho cả ba) — thay DeepSeek, theo yêu cầu người dùng 09/11/2026 (DeepSeek chỉ còn trích xuất/hiệu đính
-    sub gốc). Có đủ thể loại, ghi chú và lời thoại. Mỗi lượt mở một cuộc trò chuyện MỚI (không
+    gốc và lời thoại (một lần hỏi cho cả ba). Có đủ thể loại, ghi chú và lời thoại. Mỗi lượt mở một cuộc trò chuyện MỚI (không
     giữ ngữ cảnh giữa các video). Chưa bật công tắc "Dùng để dịch và viết nội dung" (hoặc chưa đăng nhập/đang nghỉ) thì ném RuntimeError;
     lỗi trang chat là ChatGPTWebError."""
     if not chatgpt_web.van_ban_san_sang():
@@ -803,6 +836,32 @@ def compose_meta_chatgpt(title: str, description: str, lines: list, genre=None, 
         return text
 
     return _compose_meta_via(ask_fn, "ChatGPT", title, description, lines, genre, note, chuoi)
+
+
+def compose_meta_deepseek(title: str, description: str, lines: list, genre=None, note=None, chuoi=None) -> tuple:
+    """DeepSeek viết MỘT tên tiếng Việt (tối đa META_TITLE_MAX ký tự), MỘT mô tả và các hashtag gợi ý cho video, dựa trên tên gốc, mô tả
+    gốc và lời thoại (một lần hỏi cho cả ba). Chưa bật DeepSeek (trang AI dịch) thì ném RuntimeError; lỗi trang chat là WebChatError."""
+    if not chat_web.enabled():
+        raise RuntimeError("Chưa bật DeepSeek (trang AI dịch) để viết tên và mô tả.")
+
+    def ask_fn(prompt: str, done) -> str:
+        return chat_web.ask(prompt, done)
+
+    return _compose_meta_via(ask_fn, "DeepSeek", title, description, lines, genre, note, chuoi)
+
+
+def compose_meta(title: str, description: str, lines: list, genre=None, note=None, chuoi=None) -> tuple:
+    """Viết tên, mô tả và hashtag bằng ChatGPT (nếu bật) hoặc DeepSeek (nếu bật)."""
+    if chatgpt_web.van_ban_san_sang():
+        try:
+            return compose_meta_chatgpt(title, description, lines, genre, note, chuoi)
+        except Exception:
+            if chat_web.enabled():
+                return compose_meta_deepseek(title, description, lines, genre, note, chuoi)
+            raise
+    if chat_web.enabled():
+        return compose_meta_deepseek(title, description, lines, genre, note, chuoi)
+    raise RuntimeError("Chưa bật ChatGPT hoặc DeepSeek để viết tên và mô tả.")
 
 
 GIONG_TEN_NGUONG = 0.8    # tỉ lệ giống (0..1, difflib) từ mức này trở lên thì coi tên mới là "còn y nguyên tên gốc"
@@ -821,10 +880,8 @@ def giong_ten_goc(moi: str, goc: str) -> bool:
 
 
 def suggest_hashtags(title: str, description: str = "") -> list:
-    """Chỉ gợi ý hashtag (không dịch) cho video đã có tên và mô tả tiếng Việt, dùng khi thành phẩm chưa có hashtag (video làm trước khi có
-    tính năng này, hoặc video tiếng Việt không qua bước viết tên). Trả danh sách không có dấu #. Chưa bật công tắc ChatGPT thì trả rỗng;
-    lỗi trang chat là ChatGPTWebError."""
-    if not chatgpt_web.van_ban_san_sang():
+    """Gợi ý hashtag (không dịch) cho video đã có tên và mô tả tiếng Việt bằng ChatGPT (nếu bật) hoặc DeepSeek (nếu bật). Trả danh sách không có dấu #."""
+    if not (chatgpt_web.van_ban_san_sang() or chat_web.enabled()):
         return []
     payload = json.dumps({"title": title or "", "description": (description or "")[:1000]}, ensure_ascii=False)
     instruction = ("You suggest " + _HASHTAG_GUIDE + " Use the title and description in the JSON below. Reply with a JSON array of strings only.")
@@ -833,17 +890,28 @@ def suggest_hashtags(title: str, description: str = "") -> list:
         arr = chat_web.extract_json_array(answer)
         return arr is not None and bool(arr) and all(isinstance(x, str) for x in arr)
 
-    answer, _link = chatgpt_web.ask(instruction + WEB_FORMAT_NOTE + "\n\n" + payload, done, timeout=120, url=chatgpt_web.CUOC_VAN_BAN)
-    return clean_hashtags(chat_web.extract_json_array(answer) or [])
+    if chatgpt_web.van_ban_san_sang():
+        try:
+            answer, _link = chatgpt_web.ask(instruction + WEB_FORMAT_NOTE + "\n\n" + payload, done, timeout=120, url=chatgpt_web.CUOC_VAN_BAN)
+            return clean_hashtags(chat_web.extract_json_array(answer) or [])
+        except Exception:
+            if not chat_web.enabled():
+                return []
+    if chat_web.enabled():
+        try:
+            answer = chat_web.ask(instruction + WEB_FORMAT_NOTE + "\n\n" + payload, done, timeout=120)
+            return clean_hashtags(chat_web.extract_json_array(answer) or [])
+        except Exception:
+            return []
+    return []
 
 
 GUESS_CODES = ("vi", "zh", "en", "ja", "ko", "th", "id", "fr", "de", "es", "pt", "ru", "it", "ar", "hi", "tr", "ms")
 
 
 def guess_language(texts: list) -> str | None:
-    """Đoán ngôn ngữ của lời (phụ đề, lời đã nhận dạng) bằng ChatGPT (web chat), mã ISO 639-1 hoặc None.
-    Chỉ đọc vài dòng đầu nên nhanh; chưa bật công tắc ChatGPT thì trả None (người gọi tự dùng cách khác). Lỗi trang chat là ChatGPTWebError."""
-    if not chatgpt_web.van_ban_san_sang():
+    """Đoán ngôn ngữ của lời bằng ChatGPT (nếu bật) hoặc DeepSeek (nếu bật), mã ISO 639-1 hoặc None."""
+    if not (chatgpt_web.van_ban_san_sang() or chat_web.enabled()):
         return None
     sample = [str(t).strip()[:120] for t in texts if t and str(t).strip()][:12]
     if not sample:
@@ -851,17 +919,31 @@ def guess_language(texts: list) -> str | None:
     pat = re.compile(r"\b(" + "|".join(GUESS_CODES) + r")\b")
     prompt = ("Identify the language of these lines (video subtitles). Reply with ONLY its ISO 639-1 code "
               "(for example vi, zh, en, ja, ko), nothing else.\n\n" + "\n".join(sample))
-    answer, _link = chatgpt_web.ask(prompt, lambda a: bool(pat.search(a.strip().lower())), timeout=90, url=chatgpt_web.CUOC_VAN_BAN)
-    m = pat.search(answer.strip().lower())
-    return m.group(1) if m else None
+    if chatgpt_web.van_ban_san_sang():
+        try:
+            answer, _link = chatgpt_web.ask(prompt, lambda a: bool(pat.search(a.strip().lower())), timeout=90, url=chatgpt_web.CUOC_VAN_BAN)
+            m = pat.search(answer.strip().lower())
+            if m:
+                return m.group(1)
+        except Exception:
+            if not chat_web.enabled():
+                return None
+    if chat_web.enabled():
+        try:
+            answer = chat_web.ask(prompt, lambda a: bool(pat.search(a.strip().lower())), timeout=90)
+            m = pat.search(answer.strip().lower())
+            return m.group(1) if m else None
+        except Exception:
+            return None
+    return None
 
 
 def translate_texts(texts: list, target: str, genre=None, note=None, report: dict | None = None, use_web: bool = True, video: str | None = None) -> list:
     """Dịch theo lô. genre (mã trong GENRES) và note (ghi chú riêng) chỉ ảnh hưởng khi dịch bằng AI.
-    `report` (tuỳ chọn) được điền để người gọi biết trình dịch THẬT SỰ dùng: `engine` (chatgpt, api, google,
+    `report` (tuỳ chọn) được điền để người gọi biết trình dịch THẬT SỰ dùng: `engine` (chatgpt, webchat, api, google,
     hoặc cache khi mọi dòng đã có sẵn), `fallback` và `error` khi AI lỗi nên phải rơi về Google Translate.
-    `use_web=False` bỏ qua ChatGPT (người gọi vừa thấy nó lỗi, khỏi chờ thêm một lần nữa).
-    Thứ tự: ChatGPT (nếu bật công tắc "Dùng để dịch và viết nội dung") → API key → Google."""
+    `use_web=False` bỏ qua ChatGPT và DeepSeek (người gọi vừa thấy nó lỗi, khỏi chờ thêm một lần nữa).
+    Thứ tự: ChatGPT (nếu bật) → DeepSeek (nếu bật) → API key → Google."""
     texts = [t.strip()[:TRANSLATE_MAX_CHARS] for t in texts]
     style = _style_key(genre, note) + ("|v:" + str(abs(hash(video))) if video else "")     # cùng câu ở video khác bối cảnh thì dịch lại
     results: list = [None] * len(texts)
@@ -877,14 +959,23 @@ def translate_texts(texts: list, target: str, genre=None, note=None, report: dic
         todo = [i for i, r in enumerate(results) if r is None]
         global _ai_error
         cgpt = use_web and chatgpt_web.van_ban_san_sang()
+        web = use_web and chat_web.enabled()
         cfg = _ai_config()
         if report is not None:
-            report["engine"] = ("chatgpt" if cgpt else "api" if cfg else "google") if todo else "cache"
-        if todo and (cgpt or cfg):
+            report["engine"] = ("chatgpt" if cgpt else "webchat" if web else "api" if cfg else "google") if todo else "cache"
+        if todo and (cgpt or web or cfg):
             try:
                 batch = [texts[i] for i in todo]
                 if cgpt:
-                    ai = _translate_chatgpt(batch, target, genre, note, video=video)
+                    try:
+                        ai = _translate_chatgpt(batch, target, genre, note, video=video)
+                    except Exception as e:
+                        if web:
+                            ai = _translate_web(batch, target, genre, note, video=video)
+                        else:
+                            raise
+                elif web:
+                    ai = _translate_web(batch, target, genre, note, video=video)
                 else:
                     ai = _translate_ai(ydl, cfg, batch, target, genre, note)
                 _ai_error = None
@@ -895,7 +986,7 @@ def translate_texts(texts: list, target: str, genre=None, note=None, report: dic
                     _translate_cache[(target, style, texts[i])] = r
             except Exception as e:
                 # báo lên giao diện, rồi quay về Google Translate bên dưới
-                _ai_error = str(e) if cgpt else _ai_error_message(e)
+                _ai_error = str(e) if (cgpt or web) else _ai_error_message(e)
                 if report is not None:
                     report["fallback"] = True
                     report["error"] = _ai_error
