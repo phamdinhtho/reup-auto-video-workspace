@@ -137,13 +137,6 @@ class CapNhatWebChat(BaseModel):
     enabled: bool                 # bật/tắt dịch qua trang web chat (services/ai/chat_web.py)
 
 
-class CapNhatAnnamax(BaseModel):
-    enabled: bool | None = None   # bật/tắt dịch bằng Annamax (thay DeepSeek cho việc dịch); None = giữ nguyên
-    meta: bool | None = None      # bật/tắt Annamax viết tên và mô tả video thay DeepSeek (độc lập với công tắc dịch); None = giữ nguyên
-    email: str | None = None      # email tài khoản Annamax của chính người dùng (tuỳ chọn, rỗng = gọi ẩn danh); None = giữ nguyên
-    max_words: int | None = None  # số từ tối đa mỗi tin theo gói Annamax (Free = 100); None = giữ nguyên
-
-
 class NhapCookieGrok(BaseModel):
     # Nội dung cookie đăng nhập grok.com (JSON hoặc Netscape). CỐ Ý KHÔNG đặt `max_length`/ràng buộc nào: khi vi phạm, pydantic đưa nguyên giá trị đã nhập vào thông báo lỗi 422
     # (lộ cookie ra response và log). Kiểm tra độ dài làm trong `grok_web.parse_cookies` với thông báo không chứa nội dung.

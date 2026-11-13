@@ -8,7 +8,7 @@ const AIO_STATE = {
 };
 
 // Công tắc của từng trình dịch: id mục -> {url, tên hiển thị trong thông báo}
-const AIO_SWITCH_URL = { annamax: "/api/translate/annamax", chatgpt: "/api/translate/chatgpt", api: "/api/translate/api" };
+const AIO_SWITCH_URL = { chatgpt: "/api/translate/chatgpt", api: "/api/translate/api" };
 
 function aioRow(c, index) {
   const row = document.createElement("div");
@@ -79,7 +79,6 @@ async function aioToggle(id, box) {
   try {
     await aiRequest("PUT", AIO_SWITCH_URL[id], { enabled: box.checked });
     if (typeof aicLoad === "function") aicLoad();    // khối ChatGPT bên dưới có công tắc riêng
-    if (typeof aianLoad === "function") aianLoad();  // khối Annamax bên dưới có công tắc riêng
     if (typeof aikReload === "function") aikReload();   // dòng tóm tắt của danh sách key
   } catch (e) {
     box.checked = !box.checked;

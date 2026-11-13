@@ -47,28 +47,6 @@
 
           <!-- Tab 1: mọi thứ liên quan đến dịch -->
           <div id="aip-translate" class="ai-panel" role="tabpanel" aria-labelledby="ait-translate">
-            <section class="card ai-svc" aria-labelledby="aian-h">
-              <div class="ai-head">
-                <h2 id="aian-h" class="aik-h"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-wand"/></svg>Annamax AI (không cần đăng nhập)<button class="tip" type="button" data-tip-for="aian-help" aria-expanded="false" aria-controls="aian-help" aria-label="Giải thích" title="Giải thích"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-info"/></svg></button></h2>
-                <div class="ai-acts"><button id="aian-test" class="btn secondary small icon-btn" type="button" title="Dịch thử một câu (tốn một lượt chat)" aria-label="Dịch thử"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-zap"/></svg></button><button id="aian-toggle" class="btn small icon-btn" type="button" title="Dùng để dịch thay ChatGPT" aria-label="Dùng để dịch thay ChatGPT" disabled><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-play"/></svg></button></div>
-              </div>
-              <div id="aian-help" class="ai-tipbox" hidden><p class="hint">Dịch qua trang annamax.ai, không cần trình duyệt hay đăng nhập. Khi bật, mọi lượt dịch đi qua Annamax trước ChatGPT; ChatGPT vẫn lo viết tên/mô tả (trừ khi bật ô riêng bên dưới), rút gọn dòng, đoán ngôn ngữ, chỉnh bài đăng. Tắt công tắc là quay về ChatGPT.</p><p class="hint">Gói Free của Annamax chỉ có 5 lượt chat mỗi ngày và mỗi tin tối đa 100 từ (mỗi lô vài dòng phụ đề là một lượt), nên video dài dễ hết lượt: lô nào hết lượt sẽ rơi về Google Translate và có cảnh báo. Vì giới hạn từ, Annamax bỏ qua thể loại, ghi chú và bối cảnh video khi dịch. Đây là điểm gọi nội bộ của trang web, không phải API chính thức nên có thể đổi hoặc bị chặn. Email (tuỳ chọn) là tài khoản Annamax của bạn để lượt chat tính vào gói của bạn; chỉ gửi tới annamax.ai.</p><p class="hint">Ô "viết tên và mô tả video" là công tắc riêng, độc lập với công tắc dịch: bật thì Annamax viết tên, mô tả và hashtag tiếng Việt từ tên và mô tả gốc (không có lời thoại, mô tả dài bị cắt bớt cho vừa giới hạn từ), bớt việc cho ChatGPT. Annamax lỗi hoặc hết lượt thì tự rơi về ChatGPT (nếu đang bật), rồi dịch thường.</p></div>
-              <div id="aian-status" class="ai-status" aria-live="polite"></div>
-              <label class="check"><input id="aian-meta" type="checkbox" autocomplete="off"> Dùng Annamax viết tên và mô tả video thay ChatGPT</label>
-              <label class="e-field">Email tài khoản Annamax (tuỳ chọn)
-                <span class="aik-keywrap">
-                  <input id="aian-email" class="text-input" type="email" maxlength="160" spellcheck="false" autocomplete="off" placeholder="Để trống để dùng ẩn danh">
-                  <button id="aian-save" class="btn secondary small icon-btn" type="button" title="Lưu email" aria-label="Lưu email"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-save"/></svg></button>
-                </span>
-              </label>
-              <label class="e-field">Số từ tối đa mỗi tin (gói Free = 100)
-                <span class="aik-keywrap">
-                  <input id="aian-words" class="text-input" type="number" min="40" max="5000" step="10" autocomplete="off">
-                  <button id="aian-words-save" class="btn secondary small icon-btn" type="button" title="Lưu số từ" aria-label="Lưu số từ"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-save"/></svg></button>
-                </span>
-              </label>
-              <div id="aian-note" class="hint" aria-live="polite"></div>
-            </section>
 
             <section class="card ai-svc" aria-labelledby="aic-h">
               <div class="ai-head">
@@ -213,7 +191,6 @@
   <script src="js/shared/settings/main.js"></script>
   <script src="js/pages/aitabs.js"></script>
   <script src="js/pages/aikeys.js"></script>
-  <script src="js/pages/aiannamax.js"></script>
   <script src="js/pages/aichatgpt.js"></script>
   <script src="js/pages/aiweb.js"></script>
   <script src="js/pages/aigemini.js"></script>

@@ -42,9 +42,9 @@ from backend.services.he_thong.luu_tru import doc_json, ghi_json, tao_ma_moi
 from backend.services.phu_de.phu_de_youtube import lay_phu_de_youtube
 from backend.services.dung_video import anh_bia_moi, chia_video_dai, doan_ket, tach_nhan_vat
 from backend.services.phu_de import che_phu_de, doc_chu, hieu_dinh, nguon_loi_goc, phu_de_grok, phu_de_meta
-from backend.services.ai import annamax, chatgpt_web, dich_som, grok_web, meta_web, chat_web
+from backend.services.ai import chatgpt_web, dich_som, grok_web, meta_web, chat_web
 from backend.services.ai.dich import (
-    META_TITLE_MAX, clip_text, compose_meta_annamax, compose_meta_chatgpt, guess_language, translate_texts, video_context,
+    META_TITLE_MAX, clip_text, compose_meta_chatgpt, guess_language, translate_texts, video_context,
 )
 
 
@@ -439,15 +439,7 @@ def _translate_meta(title: str, description: str, genre, note, cues: list | None
     gợi ý trong cùng lần hỏi); AI chưa bật hoặc lỗi thì dịch từng đoạn bằng bộ dịch thường (giữ xuống dòng, lỗi dịch thì giữ nguyên văn)
     và hashtag rỗng (lúc đăng sẽ gợi ý bù nếu thành phẩm chưa có).
     Thứ tự thử (09/11/2026, theo yêu cầu người dùng: DeepSeek chỉ còn trích xuất/hiệu đính sub gốc, không viết tên/mô tả nữa):
-    Annamax (nếu bật công tắc riêng, không có lời thoại, xem `compose_meta_annamax`) → ChatGPT (nếu bật công tắc "Dùng để dịch và viết
-    nội dung", có lời thoại, xem `compose_meta_chatgpt`) → dịch thường. Mỗi bước lỗi/hết lượt thì rơi tiếp."""
-    if annamax.meta_enabled():
-        try:
-            t, d, tags = compose_meta_annamax(title, description)
-            if t:
-                return t, d, tags
-        except Exception:
-            pass                                    # rơi tiếp sang ChatGPT / dịch thường bên dưới
+    ChatGPT (nếu bật công tắc "Dùng để dịch và viết nội dung", có lời thoại, xem `compose_meta_chatgpt`) → dịch thường. Lỗi/hết lượt thì rơi tiếp."""
     if chatgpt_web.van_ban_san_sang():
         try:
             lines = [c[2] for c in (cues or []) if len(c) > 2][:80]

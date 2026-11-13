@@ -5,9 +5,8 @@ from fastapi.concurrency import run_in_threadpool
 
 from backend.mo_hinh import (
     YeuCauKiemTraKetNoiAI, BatTatDichBangKhoa, TaoKhoaAI, CapNhatKhoaAI, YeuCauXemTruocModelAI, YeuCauDichVanBan, CapNhatWebChat,
-    CapNhatAnnamax, NhapCookieGrok,
+    NhapCookieGrok,
 )
-from backend.services.ai import annamax
 from backend.services.ai import chatgpt_web
 from backend.services.ai import gemini_web
 from backend.services.ai import grok_web
@@ -65,23 +64,6 @@ async def kiem_tra_webchat():
         return await run_in_threadpool(chat_web.check)
     except chat_web.WebChatError as loi:
         raise HTTPException(502, str(loi))
-
-
-# Dịch bằng Annamax (annamax.ai, không cần đăng nhập): công tắc thay DeepSeek cho việc dịch + email tài khoản tuỳ chọn
-@bo_dinh_tuyen.get("/api/translate/annamax")
-async def lay_trang_thai_annamax():
-    return annamax.status()
-
-
-@bo_dinh_tuyen.put("/api/translate/annamax")
-async def cap_nhat_annamax(yeu_cau: CapNhatAnnamax):
-    return annamax.update(yeu_cau.enabled, yeu_cau.email, yeu_cau.max_words, yeu_cau.meta)
-
-
-@bo_dinh_tuyen.post("/api/translate/annamax/test")
-async def thu_dich_annamax():
-    """Dịch thử một câu (tốn một lượt chat của gói Annamax). Lỗi thì 502 kèm lý do."""
-    return await run_in_threadpool(tr.test_annamax)
 
 
 # ChatGPT: dịch lời thoại/văn bản VÀ viết tên/mô tả/hashtag/chỉnh bài đăng thay DeepSeek (09/11/2026, cùng phiên đăng nhập với tab

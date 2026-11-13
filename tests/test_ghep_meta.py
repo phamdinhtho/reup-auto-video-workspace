@@ -2,7 +2,7 @@
 import unittest
 from unittest import mock
 
-from backend.services.ai import annamax, chatgpt_web, dich
+from backend.services.ai import chatgpt_web, dich
 from backend.services.tu_dong_hoa import quy_trinh
 
 CUES = [[0.0, 2.0, "大家好"], [2.0, 2.0, "今天吃自助"]]
@@ -127,14 +127,11 @@ class ComposeMetaChatGptTest(unittest.TestCase):
 
 
 class WorkflowMetaChatGptTest(unittest.TestCase):
-    """Chuỗi quy_trinh._translate_meta (09/11/2026): Annamax (nếu bật) -> ChatGPT (nếu bật) -> dịch thường. KHÔNG còn bước DeepSeek."""
+    """Chuỗi quy_trinh._translate_meta (09/11/2026): ChatGPT (nếu bật) -> dịch thường. KHÔNG còn bước DeepSeek hay Annamax."""
 
     def setUp(self):
-        self.p_ann = mock.patch.object(annamax, "meta_enabled", return_value=False)
         self.p_cgpt = mock.patch.object(chatgpt_web, "van_ban_san_sang", return_value=False)
-        self.p_ann.start()
         self.p_cgpt.start()
-        self.addCleanup(self.p_ann.stop)
         self.addCleanup(self.p_cgpt.stop)
 
     def test_switch_off_goes_straight_to_plain_translation(self):
@@ -147,7 +144,7 @@ class WorkflowMetaChatGptTest(unittest.TestCase):
                 mock.patch.object(quy_trinh, "compose_meta_chatgpt", return_value=("Tên ChatGPT", "Mô tả.", ["tag"])) as cgpt:
             out = quy_trinh._translate_meta("标题", "说明", None, None, CUES)
         self.assertEqual(out, ("Tên ChatGPT", "Mô tả.", ["tag"]))
-        self.assertEqual(cgpt.call_args.args[2], ["大家好", "今天吃自助"])          # lời thoại được đưa vào, khác Annamax
+        self.assertEqual(cgpt.call_args.args[2], ["大家好", "今天吃自助"])          # lời thoại được đưa vào
 
     def test_chatgpt_failure_falls_back_to_plain_translation_and_still_caps_the_title(self):
         with mock.patch.object(chatgpt_web, "van_ban_san_sang", return_value=True), \
@@ -156,22 +153,6 @@ class WorkflowMetaChatGptTest(unittest.TestCase):
             t, d, tags = quy_trinh._translate_meta("标题", "说明", None, None, CUES)
         self.assertLessEqual(len(t), 100)
         self.assertEqual((d, tags), ("Mô tả dịch", []))      # dịch thường không có hashtag: lúc đăng sẽ gợi ý bù
-
-    def test_annamax_still_tried_first_even_when_chatgpt_is_also_on(self):
-        with mock.patch.object(annamax, "meta_enabled", return_value=True), \
-                mock.patch.object(quy_trinh, "compose_meta_annamax", return_value=("Tên Annamax", "Mô tả.", [])), \
-                mock.patch.object(chatgpt_web, "van_ban_san_sang", return_value=True), \
-                mock.patch.object(quy_trinh, "compose_meta_chatgpt", side_effect=AssertionError("không được gọi")):
-            out = quy_trinh._translate_meta("标题", "说明", None, None, CUES)
-        self.assertEqual(out[0], "Tên Annamax")
-
-    def test_annamax_failure_falls_through_to_chatgpt(self):
-        with mock.patch.object(annamax, "meta_enabled", return_value=True), \
-                mock.patch.object(quy_trinh, "compose_meta_annamax", side_effect=RuntimeError("Annamax lỗi")), \
-                mock.patch.object(chatgpt_web, "van_ban_san_sang", return_value=True), \
-                mock.patch.object(quy_trinh, "compose_meta_chatgpt", return_value=("Tên ChatGPT", "Mô tả.", [])):
-            out = quy_trinh._translate_meta("标题", "说明", None, None, CUES)
-        self.assertEqual(out[0], "Tên ChatGPT")
 
     def test_everything_off_goes_straight_to_plain_translation(self):
         with mock.patch.object(quy_trinh, "_translate_meta_plain", return_value=("Tên", "Mô tả")):

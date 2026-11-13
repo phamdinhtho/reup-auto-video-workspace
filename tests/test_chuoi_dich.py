@@ -11,7 +11,7 @@ from unittest import mock
 from fastapi import HTTPException
 
 from backend.services.ai import dich as tr
-from backend.services.ai import annamax, chatgpt_web
+from backend.services.ai import chatgpt_web
 
 SECRET = "AIzaSyFAKE-SECRET-VALUE-1234567890"
 
@@ -23,7 +23,6 @@ class ChainTest(unittest.TestCase):
         self.patches = [
             mock.patch.object(tr, "AI_FILE", root / "translate.json"),
             mock.patch.object(chatgpt_web, "CONFIG_FILE", root / "chatgptweb.json"),
-            mock.patch.object(annamax, "CONFIG_FILE", root / "annamax.json"),
             mock.patch.dict(os.environ, {}, clear=False),
         ]
         for p in self.patches:
@@ -43,9 +42,9 @@ class ChainTest(unittest.TestCase):
         c = tr.translator_chain()
         return c["current"], {i["id"]: i for i in c["chain"]}
 
-    def test_order_is_annamax_chatgpt_api_google(self):
+    def test_order_is_chatgpt_api_google(self):
         c = tr.translator_chain()
-        self.assertEqual([i["id"] for i in c["chain"]], ["annamax", "chatgpt", "api", "google"])
+        self.assertEqual([i["id"] for i in c["chain"]], ["chatgpt", "api", "google"])
 
     def test_nothing_configured_uses_google(self):
         current, by = self.states()
