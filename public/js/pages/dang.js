@@ -1,4 +1,4 @@
-// Trang Nơi đăng (tầng Studio, noi-dang.html): "Nơi đăng" để đăng thành phẩm bằng trình duyệt thật (backend/services/tu_dong_hoa/dang_trinh_duyet.py).
+// Trang Nơi đăng (tầng Studio, noi-dang.html): "Nơi đăng" để đăng thành phẩm bằng trình duyệt thật (backend/tu_dong_hoa/services/dang_trinh_duyet.py).
 // Lưu kênh YouTube (link YouTube Studio), đăng nhập một lần bằng cửa sổ riêng, xem các việc đăng đang chạy.
 // Việc đăng theo lịch chọn nơi đăng ở trang Điều phối (việc "Đăng thành phẩm", tang.js); quy trình xử lý video không còn đăng.
 

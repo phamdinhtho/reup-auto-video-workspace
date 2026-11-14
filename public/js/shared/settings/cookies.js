@@ -1,5 +1,5 @@
 // Cài đặt: cookie từng nền tảng (nhập file cookies.txt, xoá). Giá trị cookie không bao giờ về trình duyệt.
-/* ----- Cookie đăng nhập: nhập một file cookies.txt, server tách theo nền tảng (xem backend/services/tai_ve/cookie_nen_tang.py) ----- */
+/* ----- Cookie đăng nhập: nhập một file cookies.txt, server tách theo nền tảng (xem backend/tai_ve/services/cookie_nen_tang.py) ----- */
 const COOKIE_SOURCE = { file: "đang dùng file đã nhập", env: "đang dùng biến môi trường", browser: "đang đọc từ trình duyệt" };
 
 let loginSupported = [];      // nền tảng có thể đăng nhập bằng cửa sổ riêng (server báo)

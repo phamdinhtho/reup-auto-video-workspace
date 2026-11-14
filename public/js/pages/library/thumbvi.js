@@ -1,4 +1,4 @@
-// Trang Kho: ảnh bìa tiếng Việt. Thay chữ Trung lớn trên ảnh bìa bằng tiếng Việt (backend/services/ai/chu_anh_bia.py);
+// Trang Kho: ảnh bìa tiếng Việt. Thay chữ Trung lớn trên ảnh bìa bằng tiếng Việt (backend/ai/services/chu_anh_bia.py);
 // bản mới lưu cạnh ảnh gốc, không ghi đè. Cụm chữ cách điệu trên nền phức tạp được giữ nguyên và báo số lượng.
 // pending: Gemini còn lượt chưa lấy được ảnh; hang: đang chờ quá lâu (hiện nút Kiểm tra kết quả để dừng chờ và lấy ảnh)
 const lt = { item: null, busy: false, checking: false, pending: false, hang: false };

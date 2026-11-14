@@ -1,5 +1,5 @@
 /* Trang AI dịch: thứ tự ưu tiên các trình dịch, cái nào đang được dùng và công tắc bật/tắt của từng cái
-   (dữ liệu do server dựng trong backend/services/ai/dich.py: translator_chain, trả kèm GET /api/translate/status). */
+   (dữ liệu do server dựng trong backend/ai/services/dich.py: translator_chain, trả kèm GET /api/translate/status). */
 
 const AIO_STATE = {
   active: { text: "Đang dùng", badge: "done" },

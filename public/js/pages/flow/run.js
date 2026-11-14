@@ -1,7 +1,7 @@
 // Tab Quy trình 1: chạy từng video đã chọn trong Kho (wfRun, wfRunOne), tạm dừng và tiếp tục. Nguồn duy nhất là video trong Kho: muốn thêm video
 // mới thì thêm vào Kho (tab Kho), tab này không nhận link.
 // Giao diện chỉ điều phối và hiện tiến độ. Mọi quyết định (lời gốc từ đâu, ngôn ngữ nói, bỏ tiếng gốc hay không, danh sách
-// ngôn ngữ đích, dịch tên/mô tả) do server làm bằng đúng các hàm của quy trình theo lịch (backend/services/tu_dong_hoa/quy_trinh.py):
+// ngôn ngữ đích, dịch tên/mô tả) do server làm bằng đúng các hàm của quy trình theo lịch (backend/tu_dong_hoa/services/quy_trinh.py):
 //   POST /api/library/{id}/transcript → tác vụ lấy lời gốc (bản đã lưu, phụ đề YouTube, chữ in trên hình qua DeepSeek nếu video có
 //                                       phụ đề cứng, nhận dạng giọng nói / Meta AI); server tự chọn và tự dự phòng, không chờ người duyệt
 //   POST /api/library/{id}/process    → quyết định + tạo tác vụ lồng tiếng

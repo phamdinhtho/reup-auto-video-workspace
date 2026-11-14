@@ -1,6 +1,6 @@
 /* Biểu tượng "Lỗi AI web chat" ở thanh trên (có ở mọi trang, shell.js nạp file này) + hộp xem chi tiết.
    Các AI web chat (DeepSeek, ChatGPT, Claude, Gemini, Grok, Qwen, Meta AI) được điều khiển qua trang web thật nên AI đổi giao diện là hay lỗi.
-   Máy chủ ghi mỗi lỗi vào bảng SQLite `loi_ai_web` (services/ai/loi_ai_web.py). Ở đây: hỏi GET /api/ai-errors/summary (nhẹ) định kỳ,
+   Máy chủ ghi mỗi lỗi vào bảng SQLite `loi_ai_web` (ai/services/loi_ai_web.py). Ở đây: hỏi GET /api/ai-errors/summary (nhẹ) định kỳ,
    có lỗi MỚI thì hiện biểu tượng kèm số; bấm vào để xem chi tiết, sao chép gửi cho Claude sửa, rồi "Đã sửa" hoặc "Xoá".
    Chữ từ máy chủ luôn gán bằng textContent. */
 (function () {

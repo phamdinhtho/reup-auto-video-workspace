@@ -1,6 +1,6 @@
 /* Trang Kết quả video (dùng chung cho mọi quy trình): bên trái danh sách video gốc đã/đang xử lý kèm tiến độ các bước và nhóm (Sẵn sàng / Thiếu bước / Lỗi /
    Đang xử lý / Đã đăng); bên phải chi tiết một video: từng công đoạn của quy trình chuẩn (xong / lỗi / cần làm lại / chưa làm / đang chạy) kèm thời điểm, lỗi, nút
-   Xem kết quả và Làm lại từ bước này, rồi các thành phẩm và việc chúng có ĐƯỢC vào hàng chờ Studio không (cổng ở backend/services/tang/san_sang.py).
+   Xem kết quả và Làm lại từ bước này, rồi các thành phẩm và việc chúng có ĐƯỢC vào hàng chờ Studio không (cổng ở backend/tang/services/san_sang.py).
    Dữ liệu: GET /api/tang/ket-qua và /api/tang/ket-qua/{mã}. Xem kết quả bước dùng `viewStage` của Kho (pages/library/stages.js). Chữ từ server gán bằng textContent. */
 
 const KQ_NHOM = [["tat_ca", "Tất cả"], ["san_sang", "Sẵn sàng"], ["thieu", "Thiếu bước"], ["chua_co_tp", "Chưa có thành phẩm"], ["loi", "Lỗi"], ["dang_xu_ly", "Đang xử lý"], ["da_dang", "Đã đăng"]];

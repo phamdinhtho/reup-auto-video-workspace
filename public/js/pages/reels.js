@@ -15,7 +15,7 @@ const rlEl = (tag, cls, ...kids) => {
   return e;
 };
 
-// Cổng vào hàng chờ Studio (backend/services/tang/san_sang.py): thành phẩm chỉ chọn đăng được khi video gốc đã xử lý ĐỦ các bước
+// Cổng vào hàng chờ Studio (backend/tang/services/san_sang.py): thành phẩm chỉ chọn đăng được khi video gốc đã xử lý ĐỦ các bước
 async function rlLoadCong() {
   rl.cong = new Map();
   try {

@@ -157,7 +157,7 @@ function confirmDialog(
 }
 
 // Hình đen mà vẫn có tiếng nghĩa là trình duyệt không giải mã được luồng hình (HEVC/AV1 của Bilibili...). Lúc đó chuyển
-// sang bản H.264 do server dựng khi cần (thêm web=1, xem backend/services/kho_video/ban_xem_h264.py). Chỉ áp cho link /api của server.
+// sang bản H.264 do server dựng khi cần (thêm web=1, xem backend/kho_video/services/ban_xem_h264.py). Chỉ áp cho link /api của server.
 function webSafeVideo(video) {
   video.addEventListener("loadedmetadata", () => {
     const src = video.currentSrc || "";

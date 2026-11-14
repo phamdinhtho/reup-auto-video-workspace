@@ -1,5 +1,5 @@
 /* Trang AI dịch: DeepSeek qua một cửa sổ trình duyệt đăng nhập sẵn, không cần API key (server giữ phiên đăng nhập trong hồ sơ trình
-   duyệt riêng, xem backend/services/ai/chat_web.py). CHỈ còn dùng để đọc chữ trên ảnh (phụ đề cứng) và hiệu đính — 09/11/2026, mọi việc
+   duyệt riêng, xem backend/ai/services/chat_web.py). CHỈ còn dùng để đọc chữ trên ảnh (phụ đề cứng) và hiệu đính — 09/11/2026, mọi việc
    dịch/viết nội dung khác đã chuyển sang ChatGPT (xem aichatgpt.js). */
 
 let aiwData = null;

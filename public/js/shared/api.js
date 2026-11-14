@@ -92,7 +92,7 @@ async function jsonOrEmpty(res) {
 
 /* ----- Chạy một mục Kho qua quy trình chuẩn của server (tab Quy trình và khung lồng tiếng ở trang Tải video dùng chung) -----
    Giao diện chỉ điều phối và hiện tiến độ; mọi quyết định (lời gốc từ đâu, ngôn ngữ nói, bỏ tiếng gốc, ngôn ngữ đích, dịch
-   tên/mô tả) do server làm bằng backend/services/tu_dong_hoa/quy_trinh.py. hooks: { prog: {set}, isCancelled(), onJob(id | null) }. */
+   tên/mô tả) do server làm bằng backend/tu_dong_hoa/services/quy_trinh.py. hooks: { prog: {set}, isCancelled(), onJob(id | null) }. */
 const apiPost = (url, body) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 // Lỗi kiểm tra dữ liệu (422) có `detail` là danh sách: nêu field bị từ chối thay vì chỉ câu chung chung, để biết sửa ở đâu
 function apiErr(d, fallback) {

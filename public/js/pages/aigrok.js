@@ -1,4 +1,4 @@
-/* Trang AI dịch: Grok (grok.com) đọc chữ trên hình, nơi CHÍNH (DeepSeek phụ). Đăng nhập bằng cookie dán vào (qua màn xác minh Cloudflare) hoặc bằng cửa sổ thường; xem backend/services/ai/grok_web.py.
+/* Trang AI dịch: Grok (grok.com) đọc chữ trên hình, nơi CHÍNH (DeepSeek phụ). Đăng nhập bằng cookie dán vào (qua màn xác minh Cloudflare) hoặc bằng cửa sổ thường; xem backend/ai/services/grok_web.py.
    Cookie chỉ đi một chiều (từ ô dán lên máy chủ): ô được xoá ngay sau khi lưu và máy chủ không bao giờ trả lại giá trị cookie, chỉ số lượng, miền, hạn dùng sớm nhất. Tiền tố `agk`. */
 
 let agkTimer = null;

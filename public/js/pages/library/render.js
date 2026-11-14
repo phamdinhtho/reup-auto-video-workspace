@@ -258,7 +258,7 @@ function buildCard(i) {
   }
   const pub = studioBadge(i);
   if (pub && !isCompleted(i)) info.appendChild(pub);  // đã hoàn thành thì không hiện badge Studio
-  // Video dài đã chia (backend/services/dung_video/chia_video_dai.py): PHẦN k/n hiện nhãn riêng; video gốc đã chia hiện "Đã chia N phần" (bấm để lọc ra các phần), tooltip liệt kê trạng thái từng phần
+  // Video dài đã chia (backend/dung_video/services/chia_video_dai.py): PHẦN k/n hiện nhãn riêng; video gốc đã chia hiện "Đã chia N phần" (bấm để lọc ra các phần), tooltip liệt kê trạng thái từng phần
   if (i.part_of) {
     const pb = document.createElement("span");
     pb.className = "flow-badge";

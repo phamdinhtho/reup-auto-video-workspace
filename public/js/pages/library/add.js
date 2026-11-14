@@ -1,6 +1,6 @@
 // Trang Kho: dán nhiều link để lưu vào Kho (parseLinks, addLinks) và các nút chuyển tab, mở/đóng khung thêm link.
 /* ----- Dán nhiều link: lưu lần lượt vào kho (POST /api/library/batch) ----- */
-const BATCH_MAX = 50;   // khớp BATCH_MAX ở backend/services/kho_video/kho.py
+const BATCH_MAX = 50;   // khớp BATCH_MAX ở backend/kho_video/services/kho.py
 
 // Dán nhiều link, cách nhau bằng dòng mới hoặc dấu cách. Riêng link tải trực tiếp của CDN Bilibili có thể kèm tiêu đề sau link
 // trên cùng một dòng ("<link> <tiêu đề>"): link đó không mang thông tin video. Trả danh sách mục gửi lên server (đã bỏ trùng theo link).

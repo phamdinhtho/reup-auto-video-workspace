@@ -1,5 +1,5 @@
 /* Trang AI dịch: Meta AI qua một cửa sổ trình duyệt đăng nhập sẵn (đã nối vào tab Quy trình để lấy lời gốc). Server giữ phiên đăng nhập
-   trong hồ sơ trình duyệt riêng, xem backend/services/ai/meta_web.py. */
+   trong hồ sơ trình duyệt riêng, xem backend/ai/services/meta_web.py. */
 
 let aimData = null;
 let aimTimer = null;

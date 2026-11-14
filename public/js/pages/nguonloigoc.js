@@ -1,4 +1,4 @@
-/* Trang AI dịch, tab "Lấy lời từ video": công tắc các nguồn lấy lời gốc dùng AI (backend/services/phu_de/nguon_loi_goc.py). Tiền tố `nlg`.
+/* Trang AI dịch, tab "Lấy lời từ video": công tắc các nguồn lấy lời gốc dùng AI (backend/phu_de/services/nguon_loi_goc.py). Tiền tố `nlg`.
    - Meta AI nghe bản nhẹ (hình đen + giọng): MẶC ĐỊNH BẬT, ĐỨNG ĐẦU các nguồn nghe (cần Meta AI đã đăng nhập), nhận cả video dài hơn 1 giờ.
    - Grok nghe âm thanh để lấy lời gốc và cảm xúc: MẶC ĐỊNH BẬT (cần Grok đã đăng nhập, nếu chưa thì công tắc vẫn lưu nhưng nguồn này được bỏ qua).
    - Qwen nghe âm thanh khi Meta AI và Grok không dùng được: MẶC ĐỊNH BẬT, công tắc RIÊNG với Grok (14/11/2026: tắt cả hai để chỉ chạy thử Meta AI).

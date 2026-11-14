@@ -192,7 +192,7 @@ function waEditSchedule(ctx) {
   winHint.textContent = "Chỉ áp cho lần tự chạy theo lịch (kể cả \"Sau khi lấy video\"): đến hạn ngoài khung giờ thì chờ khung mở. Hết khung giờ giữa chừng thì không nhận video mới (video đang dở vẫn chạy xong), phần còn lại chờ lần tới. Bấm \"Chạy ngay\" thì chạy bất kể giờ.";
   winRow.append(document.createTextNode("Từ"), winFrom, document.createTextNode("đến"), winTo);
   const winGate = waGate(winOn, winRow, winHint);
-  // Tự chia video dài (split_over_min, split_part_min, split_keep_original; backend/services/dung_video/chia_video_dai.py): video dài hơn ngưỡng được cắt đều thành các phần,
+  // Tự chia video dài (split_over_min, split_part_min, split_keep_original; backend/dung_video/services/chia_video_dai.py): video dài hơn ngưỡng được cắt đều thành các phần,
   // mỗi phần là một video gốc riêng nên dịch, dựng phụ đề và gửi Studio từng phần cho nhẹ
   const wo = w.options || {};
   const chiaOn = waToggle("Tự chia video dài thành nhiều phần trước khi xử lý (xử lý và gửi Studio từng phần)", !!wo.split_over_min);

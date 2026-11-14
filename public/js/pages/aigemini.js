@@ -1,5 +1,5 @@
 /* Trang AI dịch: Gemini web tạo ảnh bìa tiếng Việt qua một cửa sổ trình duyệt đăng nhập sẵn, không cần API key
-   (server giữ phiên đăng nhập trong hồ sơ trình duyệt riêng, xem backend/services/ai/gemini_web.py). */
+   (server giữ phiên đăng nhập trong hồ sơ trình duyệt riêng, xem backend/ai/services/gemini_web.py). */
 
 let aigData = null;
 let aigTimer = null;

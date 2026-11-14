@@ -809,7 +809,7 @@ savedView.hideChannel = true;     // cả lưới là một kênh: thẻ không 
 
 /* ----- Chọn nhiều video của kênh rồi lưu vào kho (POST /api/library/batch) ----- */
 let selectBusy = false;
-const SELECT_CHUNK = 50;   // khớp BATCH_MAX ở backend/services/kho_video/kho.py
+const SELECT_CHUNK = 50;   // khớp BATCH_MAX ở backend/kho_video/services/kho.py
 
 function selectedRows() { return savedView.rows.filter((r) => r.check && r.check.checked); }
 

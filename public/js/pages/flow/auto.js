@@ -1,5 +1,5 @@
 // Tab Quy trình 1: lưu form thành quy trình theo lịch (wfAutoOptions, wfAutoLoad) và đặt lại giao diện.
-/* ----- Quy trình theo lịch: lưu các tuỳ chọn của form thành quy trình chạy theo lịch (backend/services/tu_dong_hoa/quy_trinh.py) ----- */
+/* ----- Quy trình theo lịch: lưu các tuỳ chọn của form thành quy trình chạy theo lịch (backend/tu_dong_hoa/services/quy_trinh.py) ----- */
 // Ảnh chụp các lựa chọn hiện tại: form Quy trình 1 + phần liên quan trong Cài đặt (giọng, tốc độ, kiểu phụ đề...)
 function wfAutoOptions() {
   const render = $("wf-render").checked;

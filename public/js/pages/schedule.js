@@ -1,4 +1,4 @@
-/* Khung "Lấy video theo lịch" ở trang Kênh đã lưu (tầng Lưu trữ): một nút "Chạy ngay" lấy video mới của các kênh đã bật về Kho, và tự chạy theo giờ (backend/services/tu_dong_hoa/lich.py). */
+/* Khung "Lấy video theo lịch" ở trang Kênh đã lưu (tầng Lưu trữ): một nút "Chạy ngay" lấy video mới của các kênh đã bật về Kho, và tự chạy theo giờ (backend/tu_dong_hoa/services/lich.py). */
 
 const sc = { state: null, timer: null };
 

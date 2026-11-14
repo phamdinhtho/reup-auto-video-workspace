@@ -1,5 +1,5 @@
 // Tab "Danh sách phát" của Kho: series nhiều phần (Phần 1, Phần 2...) gom theo kênh nguồn. Dữ liệu GET /api/series (đổi tên: PATCH, xoá: DELETE),
-// xem backend/services/kho_video/chuoi_phan.py. Chữ từ server (tên video, tên kênh) chỉ gán bằng textContent.
+// xem backend/kho_video/services/chuoi_phan.py. Chữ từ server (tên video, tên kênh) chỉ gán bằng textContent.
 
 const ser = { kenh: [], loaded: false, busy: false, editing: null, draft: "" };
 

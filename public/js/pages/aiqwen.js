@@ -1,4 +1,4 @@
-/* Trang AI dịch: Qwen (chat.qwen.ai) thay Grok khi Grok báo hết lượt. Server giữ phiên đăng nhập trong hồ sơ trình duyệt riêng, xem backend/services/ai/qwen_web.py. */
+/* Trang AI dịch: Qwen (chat.qwen.ai) thay Grok khi Grok báo hết lượt. Server giữ phiên đăng nhập trong hồ sơ trình duyệt riêng, xem backend/ai/services/qwen_web.py. */
 
 let aiqData = null;
 let aiqTimer = null;

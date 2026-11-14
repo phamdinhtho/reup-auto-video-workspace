@@ -1,4 +1,4 @@
-// Tab Quy trình 4: reup BÀI ĐĂNG (ảnh + chữ) của một kênh YouTube lên Facebook (backend/services/tu_dong_hoa/bai_dang.py, API /api/bai-dang).
+// Tab Quy trình 4: reup BÀI ĐĂNG (ảnh + chữ) của một kênh YouTube lên Facebook (backend/tu_dong_hoa/services/bai_dang.py, API /api/bai-dang).
 // Form chỉ chụp lựa chọn rồi gọi POST /api/bai-dang/chay; server làm hết (lấy bài đăng, chọn bài chưa đăng, dịch, tải ảnh, đăng bằng trình duyệt thật)
 // và ở đây chỉ hiện tiến độ, cùng kiểu khung "Tiến trình" của quy trình 3: mỗi bước là một ô, chi tiết từng bài nằm trong ô. Dữ liệu lấy từ
 // GET /api/bai-dang/chay/{id}. Nơi đăng KHÔNG được nhớ qua các lần mở trang và đăng thật luôn hỏi xác nhận: đăng công khai khó thu hồi.

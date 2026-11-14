@@ -2,7 +2,7 @@
 /* --- Che chữ gốc --- */
 const REGION_MODES = { blur: "Làm mờ", box: "Che đen", delogo: "Xoá logo", inpaint: "Tái tạo (inpaint)" };
 const REGION_MAX = 6;
-const REGION_TRACK_MARGIN = 0.06;     // khớp LE_THEO_DOI ở backend/services/dung_video/che_vung_dong.py: vùng theo vật thể được nới mỗi cạnh chừng này khi xuất
+const REGION_TRACK_MARGIN = 0.06;     // khớp LE_THEO_DOI ở backend/dung_video/services/che_vung_dong.py: vùng theo vật thể được nới mỗi cạnh chừng này khi xuất
 const REGION_TRACK_GRACE = 0.07;      // khớp DT_PHAN_CUNG ở che_vung_dong.py: còn hiệu lực chừng này giây sau điểm theo dõi cuối
 
 // Vị trí {x, y, w, h} (0..1) của vùng tại giây `t` của video nguồn, đúng như khi xuất; null nếu vùng theo vật thể đã hết dấu vết. Vùng không theo vật thể: khung cố định.

@@ -1,6 +1,6 @@
 // Trang Kho: các bước của quy trình chuẩn của một video (GET /api/library/{id}/stages), hiện trong hộp xem video, kèm
 // nút "Chạy lại từ bước này" (POST /api/library/{id}/stages/{key}/rerun). Công đoạn nào cũng do backend định nghĩa
-// (services/dung_video/quy_trinh_chuan.py): thêm công đoạn mới ở đó là tự hiện ở đây, không phải sửa file này.
+// (dung_video/services/quy_trinh_chuan.py): thêm công đoạn mới ở đó là tự hiện ở đây, không phải sửa file này.
 const STAGE_BADGE = {
   done: ["done", "Đã xong"], stale: ["paused", "Cần làm lại"], pending: ["none", "Chưa chạy"],
   running: ["running", "Đang chạy"], failed: ["error", "Lỗi"],
@@ -80,7 +80,7 @@ async function rerunStage(i, s) {
 }
 
 // ---------------------------------------------------------------- Xem kết quả đã lưu của một bước
-// Dữ liệu từ GET /api/library/{id}/stages/{key}/result (services/dung_video/xem_ket_qua_buoc.py): { kind, ... } với kind là
+// Dữ liệu từ GET /api/library/{id}/stages/{key}/result (dung_video/services/xem_ket_qua_buoc.py): { kind, ... } với kind là
 // cues | translation | audio | video | image | info | empty. Mọi chữ lấy từ server đều gán bằng textContent.
 function svTime(sec) {
   const t = Math.max(0, Math.round(Number(sec) || 0));

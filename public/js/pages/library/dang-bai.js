@@ -1,5 +1,5 @@
 // Trang Kho: đã đăng đủ các nền tảng chưa, nơi nào lỗi hoặc còn thiếu, và nút đăng lại từng nền tảng (đăng bằng trình duyệt,
-// backend/services/tu_dong_hoa/dang_trinh_duyet.py). Phần TÍNH trạng thái (kdStates, kdNoiDinh...) nằm ở shared/dang-trang-thai.js để trang Lịch
+// backend/tu_dong_hoa/services/dang_trinh_duyet.py). Phần TÍNH trạng thái (kdStates, kdNoiDinh...) nằm ở shared/dang-trang-thai.js để trang Lịch
 // dùng chung; ở đây chỉ còn phần hỏi server và vẽ giao diện của trang Kho.
 
 // Danh sách nơi đăng đã lưu (tên kênh/page) cho hộp xem video: hỏi GET /api/dang, tối đa 30 giây một lần

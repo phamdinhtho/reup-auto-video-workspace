@@ -1,6 +1,6 @@
 /* Trang AI dịch: ChatGPT làm MỌI việc văn bản thay DeepSeek (dịch lời thoại, viết tên/mô tả, hashtag, rút gọn dòng, đoán ngôn ngữ,
    chỉnh bài đăng) — 09/11/2026, theo yêu cầu người dùng: DeepSeek chỉ còn trích xuất/hiệu đính sub gốc (xem aiweb.js). Qua cửa sổ trình
-   duyệt đăng nhập sẵn, cùng phiên với ChatGPT ở tab Nội dung (server: backend/services/ai/chatgpt_web.py). Công tắc ở đây (`van_ban`)
+   duyệt đăng nhập sẵn, cùng phiên với ChatGPT ở tab Nội dung (server: backend/ai/services/chatgpt_web.py). Công tắc ở đây (`van_ban`)
    độc lập với "Dùng làm dự phòng" của tab Nội dung: bật một cái không tự bật cái kia. Cũng xuất hiện ở chuỗi "Đang dịch bằng" đầu trang
    (aioRow trong aiorder.js) vì ChatGPT giờ là một trình dịch trong chuỗi đó. */
 
