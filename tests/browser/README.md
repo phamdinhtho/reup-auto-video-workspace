@@ -10,7 +10,7 @@ Giao diện là JS thuần chia nhiều file, dùng chung phạm vi toàn cục,
 python tests/browser/run.py                      # so với golden.json (~50 giây)
 python tests/browser/run.py --against <git ref>  # so với giao diện ở một commit/nhánh khác (~100 giây)
 python tests/browser/run.py --update-golden      # ghi lại golden.json sau thay đổi giao diện CÓ CHỦ ĐÍCH
-BROWSER_TESTS=1 python -m unittest tests.test_trinh_duyet   # cùng việc với dòng đầu, trong unittest
+BROWSER_TESTS=1 python -m unittest tests.giao_dien.test_trinh_duyet   # cùng việc với dòng đầu, trong unittest
 ```
 
 Biến môi trường (đặt trước lệnh, dùng khi gỡ lỗi): `BROWSER_TEST_TIMEOUT=<giây>` (mặc định 240; máy chậm cần hơn),

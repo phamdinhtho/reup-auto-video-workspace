@@ -117,7 +117,7 @@ Script tự tạo `.venv`, cài thư viện và mở **http://127.0.0.1:8000** (
 │   ├── img/icons.svg  #   biểu tượng nền tảng (Simple Icons, CC0)
 │   └── js/            #   shared/ (dùng chung), features/, pages/ (mỗi trang), templates/ (HTML dựng bằng JS)
 ├── docs/              # tài liệu (mục lục: docs/README.md); docs/memory/ là memory của project
-├── tests/             # unittest (python -m unittest discover -s tests -t .) và tests/browser/ (kiểm giao diện trên Chrome thật)
+├── tests/             # unittest chia theo domain (tests/<domain>/test_*.py; python -m unittest discover -s tests -t .) và tests/browser/ (kiểm giao diện trên Chrome thật)
 ├── tools/             # script phụ trợ (cập nhật yt-dlp...)
 ├── run-mac.sh         # chạy local trên macOS bằng một lệnh
 ├── run-windows.bat    # chạy local trên Windows bằng một lệnh

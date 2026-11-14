@@ -2,7 +2,7 @@
 
 Backend có ba file SQLite (`data/autoreup.db` chính, `data/noi_dung.db`, `data/lich_tang.db`), mỗi file do một module trong `backend/database/`
 quản (`csdl_chinh`, `csdl_noi_dung`, `csdl_lich_tang`: lược đồ, khởi tạo một lần, hàm `ket_noi()`). Các module đó mở kết nối bằng ba hàm dưới
-đây; service/route KHÔNG tự `sqlite3.connect` mà import `ket_noi` của DB tương ứng rồi gọi (test `tests/test_database.py` canh quy ước này).
+đây; service/route KHÔNG tự `sqlite3.connect` mà import `ket_noi` của DB tương ứng rồi gọi (test `tests/database/test_database.py` canh quy ước này).
 
 KHÔNG có kết nối dùng chung giữ lâu: mỗi lời gọi `ket_noi()` mở một kết nối NGẮN rồi đóng. Lý do: kết nối sqlite3 gắn với luồng tạo ra nó
 (backend chạy nhiều luồng: route, luồng hẹn giờ, tác vụ nền) nên chia sẻ một kết nối giữa các luồng phải khoá toàn bộ và dễ lỗi; mở kết nối
