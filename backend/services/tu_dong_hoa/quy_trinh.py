@@ -686,8 +686,7 @@ def gather_cues(item: dict, lang_hint: str | None, run: dict | None = None, job:
     grok_nghi = grok_web.dang_het_luot()                         # Grok vừa báo hết lượt và đang nghỉ: đi thẳng sang Qwen, khỏi tải âm thanh lên Grok rồi mới biết
     grok_bat = nguon_loi_goc.grok_nghe_bat() and grok_dang_nhap and not grok_nghi  # Grok nghe âm thanh lấy lời và cảm xúc: mặc định BẬT, cần Grok đã đăng nhập
     meta_dang_nhap = bool(meta_web.status()["logged_in_at"])
-    meta_dai = float(item.get("duration") or 0) > phu_de_meta.MAX_SECONDS   # Meta AI nhận tối đa 1 giờ: dài hơn thì bỏ qua, khỏi tạo bản nhẹ rồi mới bị từ chối
-    meta_bat = nguon_loi_goc.meta_nghe_bat() and meta_dang_nhap and not meta_dai   # Meta AI nghe bản nhẹ: ĐỨNG ĐẦU các nguồn nghe, mặc định BẬT
+    meta_bat = nguon_loi_goc.meta_nghe_bat() and meta_dang_nhap   # Meta AI nghe bản nhẹ: ĐỨNG ĐẦU các nguồn nghe, mặc định BẬT, nhận cả video dài hơn 1 giờ (người dùng 14/11/2026)
     if not force_asr:
         mo("src:saved", "Lời gốc đã lưu từ lần chạy trước")
     saved = None if force_asr else lib.get_cues(item["id"])      # lời gốc đã nhận dạng ở lần chạy trước: khỏi nhận dạng lại
@@ -741,9 +740,6 @@ def gather_cues(item: dict, lang_hint: str | None, run: dict | None = None, job:
         if not meta_dang_nhap:
             mo("src:meta", "Meta AI nghe (bản nhẹ: hình đen + giọng)")
             dong("src:meta", "skip", "Meta AI chưa đăng nhập (đăng nhập ở trang AI dịch), chuyển sang Grok")
-        elif meta_dai:
-            mo("src:meta", "Meta AI nghe (bản nhẹ: hình đen + giọng)")
-            dong("src:meta", "skip", f"Video dài hơn {phu_de_meta.MAX_SECONDS // 3600} giờ, Meta AI không nhận, chuyển sang Grok")
         else:
             theo_doi = mo("src:meta", "Meta AI nghe (bản nhẹ: hình đen + giọng)")
             try:

@@ -13,7 +13,8 @@ from backend.services.he_thong.luu_tru import tao_ma_moi
 from backend.services.phu_de import moc_giong_noi
 
 MAX_MB = 400            # trên mức này không gửi (chưa thử lớn hơn 28 MB; trang có thể từ chối sớm hơn)
-MAX_SECONDS = 3600
+# Không giới hạn thời lượng (14/11/2026, người dùng: "Meta AI vẫn nhận" video dài hơn 1 giờ; trước đó `MAX_SECONDS` = 3600 chặn và đẩy thẳng sang Grok). Video dài chỉ làm Meta AI
+# trả lời lâu hơn: `meta_web.ask_video(do_dai=)` kéo dài hạn chờ theo thời lượng. Meta AI từ chối thật thì lỗi của nó rơi xuống Grok như mọi lỗi khác.
 # Meta AI chỉ cần GIỌNG NÓI nên LUÔN gửi bản nhẹ (hình đen nhỏ + tiếng), kể cả video nhỏ (14/11/2026: bỏ nhánh gửi nguyên video gốc). Đã đo trên video Bilibili 1080x1920
 # dài 21 phút (hình 706 MB + tiếng 31 MB): file ghép ~740 MB từng bị từ chối ("lớn hơn 400 MB") và cả quy trình lỗi.
 # Bản nhẹ = hình đen nhỏ + tiếng AAC 32 kbps mono 16 kHz (người dùng 14/11/2026: tối ưu dung lượng, "chỉ cần gắn giọng vào nền đen"; thời gian là trên hết).
@@ -93,20 +94,16 @@ def run(job: dict, item: dict, lang: str | None) -> dict:
     if saved and lib.cues_by(item["id"]) == "meta":        # Meta AI đã nghe video này rồi (lần chạy trước hỏng giữa chừng): dùng lại
         job["stage"], job["percent"] = "Dùng lời gốc Meta AI đã lưu", 100.0
         return {"lang": saved[0], "cues": saved[1], "by": "saved"}
-    if float(item.get("duration") or 0) > MAX_SECONDS:        # kiểm TRƯỚC khi tạo bản nhẹ: khỏi mất vài chục giây rồi mới từ chối
-        raise RuntimeError("Video dài quá một giờ, hãy chia thành các phần ngắn hơn.")
     work = THU_MUC_BIEN_TAP / "tmp" / tao_ma_moi()
     work.mkdir(parents=True, exist_ok=True)
     try:
         job["stage"], job["percent"] = "Đang chuẩn bị video...", 2.0
         path = _prepare(item, work, job)
         info = _do_file(path)
-        if (info.get("duration") or 0) > MAX_SECONDS:
-            raise RuntimeError("Video dài quá một giờ, hãy chia thành các phần ngắn hơn.")
         if os.path.getsize(path) > MAX_MB * 1024 * 1024:
             raise RuntimeError(f"File video lớn hơn {MAX_MB} MB, hãy chia nhỏ hoặc dùng nhận dạng giọng nói tại máy.")
         _kiem_tra_huy(job)
-        text = meta_web.ask_video(path, meta_web.prompt_for(lang), job)
+        text = meta_web.ask_video(path, meta_web.prompt_for(lang), job, do_dai=info.get("duration"))
         lines = meta_web.parse_lines(text)
         if not lines:
             raise RuntimeError("Meta AI trả lời nhưng không đúng định dạng từng câu có mốc giờ; thử lại hoặc dùng nhận dạng giọng nói tại máy.")

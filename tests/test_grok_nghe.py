@@ -517,16 +517,17 @@ class GatherCuesTest(Base):
         self.assertIn("chuyển sang Grok", buoc["src:meta"]["detail"])
         self.assertEqual(buoc["src:grok"]["status"], "done")
 
-    def test_video_dai_hon_mot_gio_thi_bo_qua_meta_khong_tao_ban_nhe(self):
+    def test_video_dai_hon_mot_gio_van_nghe_bang_meta_khong_chuyen_sang_grok(self):
+        """Người dùng 14/11/2026: "Meta AI vẫn nhận" video dài hơn 1 giờ; trước đó `MAX_SECONDS` chặn và đẩy thẳng sang Grok."""
         self.with_toggles()
+        lib._save_index([{**lib.get_item("a1"), "duration": 2 * 3600.0}])      # 2 giờ
         ghi = {"steps": []}
-        self.meta_dang_nhap(meta_run=AssertionError("video quá dài thì không được gọi Meta AI"))
-        with mock.patch.object(quy_trinh.phu_de_meta, "MAX_SECONDS", 1):      # video mẫu 6 giây
-            _, _, by = self.gather(ghi=ghi)
+        self.meta_dang_nhap()
+        _, _, by = self.gather(ghi=ghi)
         buoc = {b["key"]: b for b in ghi["steps"]}
-        self.assertEqual(by, "grok")
-        self.assertEqual(buoc["src:meta"]["status"], "skip")
-        self.assertIn("dài hơn", buoc["src:meta"]["detail"])
+        self.assertEqual((by, self.goi), ("meta", ["meta"]), "video dài vẫn đi Meta AI, Grok không được gọi")
+        self.assertEqual(buoc["src:meta"]["status"], "done")
+        self.assertNotIn("dài hơn", buoc["src:meta"]["detail"])
 
     def test_nguoi_dung_huy_luc_meta_nghe_thi_khong_roi_xuong_grok(self):
         self.with_toggles()

@@ -194,7 +194,7 @@ class BanNheTest(DubEnvCase):
         gui = {}
         goc = Path(mt.lib.source_path("a1")[0]).stat().st_size / 1048576
 
-        def hoi(path, prompt, job):
+        def hoi(path, prompt, job, **kw):
             gui["path"], gui["size"] = path, Path(path).stat().st_size / 1048576
             return ANSWER
         item = mt.lib.get_item("a1")
@@ -208,7 +208,7 @@ class BanNheTest(DubEnvCase):
         """`mt.run` với Meta AI giả trả `tra_loi`; trả (kết quả, lời nhờ đã gửi)."""
         gui = {}
 
-        def hoi(path, prompt, job):
+        def hoi(path, prompt, job, **kw):
             gui["prompt"], gui["file"] = prompt, Path(path).name
             return tra_loi
         with mock.patch.object(mw, "ask_video", hoi):
@@ -243,15 +243,47 @@ class BanNheTest(DubEnvCase):
             res, _ = self.run_voi_cau_tra_loi("1.0 | 你好\n3.0 | 再见")
         self.assertEqual([c[0] for c in res["cues"]], [1.0, 3.0], "ghim lỗi thì giữ nguyên mốc Meta AI chứ không bỏ nguồn")
 
-    def test_video_dai_hon_mot_gio_bi_tu_choi_truoc_khi_tao_ban_nhe(self):
-        tao = mock.Mock(side_effect=AssertionError("không được tạo bản nhẹ cho video quá dài"))
-        with mock.patch.object(mt, "MAX_SECONDS", 1), mock.patch.object(mt, "_tao_ban_nhe", tao):
-            with self.assertRaises(RuntimeError) as cm:
-                mt.run({}, mt.lib.get_item("a1"), "zh")        # video mẫu 6 giây
-        self.assertIn("quá một giờ", str(cm.exception))
+    def test_video_dai_hon_mot_gio_khong_bi_chan_va_truyen_do_dai_de_keo_dai_han_cho(self):
+        """Người dùng 14/11/2026: Meta AI vẫn nhận video dài hơn 1 giờ, nên không còn giới hạn thời lượng; độ dài đi vào `ask_video(do_dai=)`."""
+        da_goi = {}
+
+        def hoi(path, prompt, job, force_new=False, do_dai=None):
+            da_goi["do_dai"] = do_dai
+            return "1.0 | 你好\n3.0 | 再见"
+        with mock.patch.object(mt, "_do_file", return_value={"duration": 4500.0, "has_video": True, "has_audio": True}), mock.patch.object(mw, "ask_video", hoi):
+            res = mt.run({}, mt.lib.get_item("a1"), "zh")
+        self.assertEqual(res["by"], "meta")
+        self.assertEqual(da_goi["do_dai"], 4500.0)
+
+    def test_han_cho_cau_tra_loi_tang_theo_do_dai_video(self):
+        """Video 75 phút: mức tối thiểu 900 giây sát giới hạn (~13 phút trả lời đã đo), nên hạn chờ phải lớn hơn khi video dài."""
+        def chay(do_dai):
+            cdp = mock.Mock()
+            cdp.call.side_effect = lambda m, *a, **k: {"root": {"nodeId": 1}} if m == "DOM.getDocument" else {"nodeId": 7} if m == "DOM.querySelector" else {}
+            clock = {"t": 0.0}
+
+            def fake_eval(c, s, expr, timeout=20):
+                if expr == mw._SEND_CLICK:
+                    return True
+                if "aria-label" in expr and "disabled" in expr:
+                    return '{"disabled": false}'
+                if "document.body.innerText" in expr:
+                    return "đang nghe " + str(int(clock["t"]))          # chữ đổi liên tục và không có dòng đúng định dạng: không bao giờ xong, chỉ hết hạn chờ
+                return None
+            with mock.patch.object(mw, "_page", return_value=(cdp, "sid")), mock.patch.object(mw, "_open_chat"), \
+                    mock.patch.object(mw.chat_web, "_eval", fake_eval), mock.patch.object(mw.time, "sleep", lambda s: clock.update(t=clock["t"] + s)), \
+                    mock.patch.object(mw.time, "time", lambda: clock["t"]):
+                with self.assertRaises(mw.MetaWebError) as cm:
+                    mw.ask_video("x.mp4", "p", {}, do_dai=do_dai)
+            return clock["t"], str(cm.exception)
+        t_ngan, _ = chay(None)
+        t_dai, loi = chay(4500.0)
+        self.assertLess(t_ngan, 1000)
+        self.assertGreater(t_dai, 2200, "75 phút x 0,5 = 2250 giây")
+        self.assertIn("37 phút", loi)
 
     def test_tra_loi_sai_dinh_dang_la_loi_ro_va_don_thu_muc_tam(self):
-        with mock.patch.object(mw, "ask_video", lambda *a: "Xin lỗi, tôi không nghe được video này."):
+        with mock.patch.object(mw, "ask_video", lambda *a, **kw: "Xin lỗi, tôi không nghe được video này."):
             with self.assertRaises(RuntimeError) as cm:
                 mt.run({}, mt.lib.get_item("a1"), "zh")
         self.assertIn("không đúng định dạng", str(cm.exception))

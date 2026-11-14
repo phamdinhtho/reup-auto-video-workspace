@@ -337,7 +337,8 @@ def login_cancel() -> dict:
 # chữ đứng yên vài giây khi chưa trả lời xong: chỉ coi là xong khi đã có dòng đúng định dạng và nút Gửi hiện lại.
 UPLOAD_TIMEOUT = 300
 FILE_INPUT_TIMEOUT = 20    # giây chờ `input[type=file]` xuất hiện sau khi trang đã có ô nhập (xem ask_video)
-ANSWER_TIMEOUT = 900
+ANSWER_TIMEOUT = 900      # giây chờ câu trả lời (tối thiểu)
+ANSWER_HE_SO = 0.5        # video dài thì chờ tối đa `do_dai` x hệ số này nếu lớn hơn mức tối thiểu (đã đo ~0,2 đến 0,35 lần thời lượng; 75 phút ~ 13 phút trả lời, sát 900 giây)
 SETTLE = 3.0              # giây chữ đứng yên (cộng nút Gửi hiện lại) mới coi là xong
 QUIET_FALLBACK = 20.0     # không thấy nút Gửi nhưng chữ đã có dòng và đứng yên chừng này giây thì cũng coi là xong
 LINE_RE = re.compile(r"^\s*\[?(\d+(?:\.\d+)?)\s*s?\]?\s*\|\s*([^|]*?)\s*(?:\|\s*(.*?))?\s*$")        # `giây | câu gốc`; cột thứ ba (bản dịch) chỉ nhận nếu Meta vẫn trả
@@ -375,8 +376,10 @@ def to_cues(lines: list, total: float | None = None, max_dur: float = 8.0) -> li
 
 
 @theo_doi("meta", "hỏi kèm video")
-def ask_video(path: str, prompt: str, job: dict, force_new: bool = False) -> str:
-    """Gửi một file mp4 và câu lệnh cho Meta AI, trả chữ của phần trả lời. Mở phiên cũ gần nhất, nếu lỗi thì mở phiên mới."""
+def ask_video(path: str, prompt: str, job: dict, force_new: bool = False, do_dai: float | None = None) -> str:
+    """Gửi một file mp4 và câu lệnh cho Meta AI, trả chữ của phần trả lời. Mở phiên cũ gần nhất, nếu lỗi thì mở phiên mới.
+    `do_dai` (giây, thời lượng video) kéo dài hạn chờ câu trả lời cho video dài (`ANSWER_HE_SO`)."""
+    han_tra_loi = max(ANSWER_TIMEOUT, int((do_dai or 0) * ANSWER_HE_SO))
     from backend.services.he_thong.co_so_tac_vu import _kiem_tra_huy
     if not _browser_lock.acquire(timeout=QUEUE_TIMEOUT):
         raise MetaWebError(f"{LABEL} đang bận với lượt khác, hãy thử lại sau.")
@@ -420,7 +423,7 @@ def ask_video(path: str, prompt: str, job: dict, force_new: bool = False) -> str
         time.sleep(1.5)
         echo = chat_web._eval(cdp, sid, "document.body.innerText") or ""
         t_send, last, changed = time.time(), echo, time.time()
-        while time.time() - t_send < ANSWER_TIMEOUT:
+        while time.time() - t_send < han_tra_loi:
             _kiem_tra_huy(job)
             time.sleep(0.5)
             cur = chat_web._eval(cdp, sid, "document.body.innerText") or ""
@@ -440,7 +443,7 @@ def ask_video(path: str, prompt: str, job: dict, force_new: bool = False) -> str
                 if "/c/" in cur_url or "/chat/" in cur_url:
                     set_last_session_url(cur_url)
                 return cur
-        raise MetaWebError("Meta AI không trả lời xong sau 15 phút.")
+        raise MetaWebError(f"Meta AI không trả lời xong sau {max(1, han_tra_loi // 60)} phút.")
     except RuntimeError:
         raise                                                         # huỷ ("Đã huỷ") đi thẳng lên tác vụ
     except MetaWebError as e:
@@ -448,14 +451,14 @@ def ask_video(path: str, prompt: str, job: dict, force_new: bool = False) -> str
             # Phiên cũ lỗi hoặc hết hạn mức -> Mở phiên mới và thử lại
             clear_last_session_url()
             _browser_lock.release()
-            return ask_video(path, prompt, job, force_new=True)
+            return ask_video(path, prompt, job, force_new=True, do_dai=do_dai)
         _set_last(False, str(e))
         raise
     except Exception as e:
         if is_reusing and not force_new:
             clear_last_session_url()
             _browser_lock.release()
-            return ask_video(path, prompt, job, force_new=True)
+            return ask_video(path, prompt, job, force_new=True, do_dai=do_dai)
         try:
             _close_session()
         except Exception:

@@ -4,7 +4,7 @@ Thứ tự khi NGHE (người dùng 14/11/2026): Meta AI (đứng đầu) → Gr
 Nguồn lỗi hoặc không phản hồi thì tự chuyển xuống nguồn sau.
 
 - `meta_nghe` (MẶC ĐỊNH BẬT, người dùng 14/11/2026: "setup Meta AI lên đầu"): gửi bản nhẹ (hình đen + giọng) cho Meta AI nghe, xem `phu_de_meta`. Cần Meta AI đã đăng nhập; chưa đăng nhập,
-  video dài hơn 1 giờ hoặc Meta AI lỗi / không phản hồi thì rơi xuống Grok rồi Qwen.
+  hoặc Meta AI lỗi / không phản hồi thì rơi xuống Grok rồi Qwen. Không giới hạn thời lượng (người dùng 14/11/2026: Meta AI vẫn nhận video dài hơn 1 giờ).
 - `grok_nghe` (MẶC ĐỊNH BẬT, người dùng 13/11/2026: "Grok nghe được âm thanh, công tắc mặc định mở"): gửi ÂM THANH của video cho Grok nghe để lấy lời gốc VÀ cảm xúc từng
   câu (xem `phu_de_grok`). Cần Grok đã đăng nhập; chưa đăng nhập hoặc Grok lỗi thì rơi xuống các nguồn sau như cũ.
 - `ocr_ai` (MẶC ĐỊNH TẮT, người dùng: "OCR phụ đề qua AI tắt chứ không bỏ"): đọc chữ in trên hình bằng AI (Grok / DeepSeek / Meta AI, xem `doc_chu`) khi tự chọn nguồn lời gốc của
