@@ -107,7 +107,7 @@ Script tự tạo `.venv`, cài thư viện và mở **http://127.0.0.1:8000** (
 │   │   ├── routes/    #     route mỏng của domain
 │   │   ├── models/    #     mô hình pydantic của domain (yêu cầu, tuỳ chọn)
 │   │   └── services/  #     logic nghiệp vụ của domain
-│   ├── database/      #   cơ sở dữ liệu về một chỗ: database.py (mở kết nối), csdl_chinh / csdl_noi_dung / csdl_lich_tang, luu_tru, dong_bo_firebase
+│   ├── database/      #   cơ sở dữ liệu về một chỗ: database.py (mở kết nối), csdl_chinh / csdl_noi_dung / csdl_lich_tang (dùng SQLModel, thí điểm; mô hình bảng ở models/), luu_tru, dong_bo_firebase
 │   └── shared/        #   domain dùng chung, chia thư mục theo loại
 │       ├── constants/                  # hằng số cấp hệ thống (môi trường, đường dẫn, công cụ ngoài)
 │       ├── tac_vu/                     # hạ tầng tác vụ nền (ffmpeg, sổ job)
@@ -123,7 +123,7 @@ Script tự tạo `.venv`, cài thư viện và mở **http://127.0.0.1:8000** (
 ├── run-windows.bat    # chạy local trên Windows bằng một lệnh
 ├── data/autoreup.db   # cơ sở dữ liệu chính SQLite: kênh đã lưu, quy trình, chỉ mục Kho, lịch, nơi đăng (tự tạo, không commit)
 ├── data/library/      # Kho: file video đã lưu (tự tạo, không commit)
-├── requirements.txt   # fastapi, yt-dlp[default,curl-cffi] (không ghim phiên bản)
+├── requirements.txt   # fastapi, yt-dlp[default,curl-cffi] (không ghim phiên bản), sqlmodel (thí điểm ở lich_tang.db)
 └── requirements-local.txt # thêm gói chỉ dùng khi chạy local (edge-tts cho lồng tiếng...)
 ```
 

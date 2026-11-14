@@ -49,13 +49,13 @@ class MoKetNoiTest(unittest.TestCase):
 
 
 class KetNoiCuaTungDbTest(unittest.TestCase):
-    def test_lich_tang_ket_noi_qua_database_py(self):
+    def test_lich_tang_phien_qua_database_py(self):
         with tempfile.TemporaryDirectory() as tam:
             with mock.patch.object(csdl_lich_tang, "DB_FILE", Path(tam) / "l.db"), mock.patch.object(csdl_lich_tang, "_da_khoi_tao", set()):
-                with csdl_lich_tang.ket_noi() as db:
-                    self.assertIs(db.row_factory, sqlite3.Row)
-                    self.assertEqual(db.execute("PRAGMA foreign_keys").fetchone()[0], 1)
-                    ten = {r["name"] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+                with csdl_lich_tang.phien() as s:
+                    ket_noi = s.connection()
+                    self.assertEqual(ket_noi.exec_driver_sql("PRAGMA foreign_keys").scalar(), 1)
+                    ten = {r[0] for r in ket_noi.exec_driver_sql("SELECT name FROM sqlite_master WHERE type='table'")}
                 self.assertTrue({"viec", "lan_chay", "meta"} <= ten)
 
 

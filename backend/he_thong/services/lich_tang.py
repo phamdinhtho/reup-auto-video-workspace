@@ -3,7 +3,8 @@
 Mỗi tầng có danh sách việc lịch RIÊNG và một luồng hẹn giờ RIÊNG (tầng này chậm/lỗi không chặn tầng kia). Một "việc" = một loại việc đã
 đăng ký (`dang_ky`) + tham số + lịch (mỗi N giờ hoặc hằng ngày lúc HH:MM). Việc và lịch sử chạy là bản ghi có quan hệ, cần lọc theo tầng /
 giờ chạy kế tiếp nên lưu bằng SQLite (`data/lich_tang.db`, đổi bằng LICH_TANG_DB), không đồng bộ Firebase (file này không có bí mật; sao
-lưu bằng cách chép file). Mỗi lời gọi mở một kết nối ngắn như `noi_dung/csdl.py`.
+lưu bằng cách chép file). Truy cập bằng SQLModel (THÍ ĐIỂM 14/11/2026, chỉ DB này): mô hình bảng ở `database/models/lich_tang.py`, mỗi khối
+`with phien()` là một phiên trên một kết nối ngắn, COMMIT khi xong (xem `database/csdl_lich_tang.py`). Hàm ở đây vẫn trả dict như trước.
 
 Quy ước: hàm xử lý `ham(tham_so) -> dict | str | None` chạy trong luồng của tầng; ném `HTTPException`/`Exception` thì lần chạy ghi lỗi. Hàm
 chỉ KHỞI ĐỘNG việc nền (quy trình, crawl) thì trả ngay và lần chạy ghi "đã bắt đầu"; kết quả thật xem ở chỗ của chính việc đó.
@@ -13,14 +14,17 @@ from datetime import datetime, timedelta
 import json
 import logging
 import os
-import sqlite3
 import threading
 import time
 
 from fastapi import HTTPException
+from sqlalchemy import delete
+from sqlalchemy.dialects.sqlite import insert as chen_sqlite
+from sqlmodel import col, func, select
 
-from backend.database.csdl_lich_tang import ket_noi
+from backend.database.csdl_lich_tang import phien
 from backend.database.luu_tru import tao_ma_moi
+from backend.database.models.lich_tang import LanChay, Meta, Viec
 
 log = logging.getLogger("autoreup.tang")
 
@@ -35,14 +39,10 @@ _khoa_tang = {t: threading.Lock() for t in TANG}      # mỗi tầng một lúc 
 _da_bat: set[str] = set()
 _bat_lock = threading.Lock()
 
-def _viec_ra(r: sqlite3.Row) -> dict:
-    d = dict(r)
-    d["bat"] = bool(d["bat"])
-    try:
-        d["tham_so"] = json.loads(d["tham_so"] or "{}")
-    except ValueError:
-        d["tham_so"] = {}
-    return d
+
+def _ra(ban_ghi) -> dict:
+    """Bản ghi (Viec, LanChay) -> dict theo đúng thứ tự cột khai báo (`model_dump()` của bản ghi nạp từ DB không giữ thứ tự)."""
+    return {ten: getattr(ban_ghi, ten) for ten in type(ban_ghi).model_fields}
 
 
 # ---------------------------------------------------------------- đăng ký loại việc
@@ -109,34 +109,35 @@ def _tham_so_sach(tang: str, loai: str, tham_so) -> dict:
 
 # ---------------------------------------------------------------- dấu một lần (vd. đã chuyển cấu hình cũ của quy trình)
 def lay_meta(khoa: str) -> str | None:
-    with ket_noi() as db:
-        r = db.execute("SELECT gia_tri FROM meta WHERE khoa = ?", (khoa,)).fetchone()
-    return r["gia_tri"] if r else None
+    with phien() as s:
+        r = s.get(Meta, khoa)
+        return r.gia_tri if r else None
 
 
 def dat_meta(khoa: str, gia_tri: str) -> None:
-    with ket_noi() as db:
-        db.execute("INSERT INTO meta (khoa, gia_tri) VALUES (?, ?) ON CONFLICT(khoa) DO UPDATE SET gia_tri = excluded.gia_tri", (khoa, gia_tri))
+    with phien() as s:
+        cau = chen_sqlite(Meta).values(khoa=khoa, gia_tri=gia_tri)
+        s.exec(cau.on_conflict_do_update(index_elements=["khoa"], set_={"gia_tri": cau.excluded.gia_tri}))
 
 
 # ---------------------------------------------------------------- CRUD
 def danh_sach(tang: str) -> list[dict]:
     _kiem_tang(tang)
-    with ket_noi() as db:
-        ds = [_viec_ra(r) for r in db.execute("SELECT * FROM viec WHERE tang = ? ORDER BY tao_luc", (tang,))]
-        for v in ds:
-            gan = db.execute("SELECT * FROM lan_chay WHERE viec_id = ? ORDER BY bat_dau DESC LIMIT 1", (v["id"],)).fetchone()
-            v["lan_cuoi"] = dict(gan) if gan else None
-    return ds
+    with phien() as s:
+        ds = []
+        for viec in s.exec(select(Viec).where(Viec.tang == tang).order_by(Viec.tao_luc)).all():
+            gan = s.exec(select(LanChay).where(LanChay.viec_id == viec.id).order_by(col(LanChay.bat_dau).desc()).limit(1)).first()
+            ds.append({**_ra(viec), "lan_cuoi": _ra(gan) if gan else None})
+        return ds
 
 
 def lay(tang: str, viec_id: str) -> dict:
     _kiem_tang(tang)
-    with ket_noi() as db:
-        r = db.execute("SELECT * FROM viec WHERE id = ? AND tang = ?", (viec_id, tang)).fetchone()
-    if not r:
-        raise HTTPException(404, "Không tìm thấy việc này trong tầng.")
-    return _viec_ra(r)
+    with phien() as s:
+        r = s.exec(select(Viec).where(Viec.id == viec_id, Viec.tang == tang)).first()
+        if not r:
+            raise HTTPException(404, "Không tìm thấy việc này trong tầng.")
+        return _ra(r)
 
 
 def tao(tang: str, loai: str, ten: str, bat: bool = False, che_do: str = "khoang", moi_gio: float = 6, luc: str = "08:00", tham_so: dict | None = None) -> dict:
@@ -147,13 +148,12 @@ def tao(tang: str, loai: str, ten: str, bat: bool = False, che_do: str = "khoang
     che_do, moi_gio, luc = _sach_lich(che_do, moi_gio, luc)
     tham_so = _tham_so_sach(tang, loai, tham_so)
     bay_gio = time.time()
-    with ket_noi() as db:
-        if db.execute("SELECT COUNT(*) n FROM viec WHERE tang = ?", (tang,)).fetchone()["n"] >= VIEC_TOI_DA_MOI_TANG:
+    with phien() as s:
+        if s.exec(select(func.count()).select_from(Viec).where(Viec.tang == tang)).one() >= VIEC_TOI_DA_MOI_TANG:
             raise HTTPException(422, f"Mỗi tầng tối đa {VIEC_TOI_DA_MOI_TANG} việc lịch.")
         ma = tao_ma_moi()
-        db.execute("INSERT INTO viec (id, tang, loai, ten, bat, che_do, moi_gio, luc, tham_so, lan_toi, tao_luc, sua_luc) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
-                   (ma, tang, loai, ten, int(bool(bat)), che_do, moi_gio, luc, json.dumps(tham_so, ensure_ascii=False),
-                    tinh_lan_toi(che_do, moi_gio, luc, bay_gio) if bat else None, bay_gio, bay_gio))
+        s.add(Viec(id=ma, tang=tang, loai=loai, ten=ten, bat=bool(bat), che_do=che_do, moi_gio=moi_gio, luc=luc, tham_so=tham_so,
+                   lan_toi=tinh_lan_toi(che_do, moi_gio, luc, bay_gio) if bat else None, tao_luc=bay_gio, sua_luc=bay_gio))
     return lay(tang, ma)
 
 
@@ -170,29 +170,28 @@ def sua(tang: str, viec_id: str, **thay: object) -> dict:
     doi_lich = (che_do, moi_gio, luc) != (cu["che_do"], cu["moi_gio"], cu["luc"])
     bay_gio = time.time()
     lan_toi = None if not bat else (tinh_lan_toi(che_do, moi_gio, luc, bay_gio) if (doi_lich or not cu["bat"] or cu["lan_toi"] is None) else cu["lan_toi"])
-    with ket_noi() as db:
-        db.execute("UPDATE viec SET ten=?, bat=?, che_do=?, moi_gio=?, luc=?, tham_so=?, lan_toi=?, sua_luc=? WHERE id=? AND tang=?",
-                   (ten, int(bat), che_do, moi_gio, luc, json.dumps(tham_so, ensure_ascii=False), lan_toi, bay_gio, viec_id, tang))
+    with phien() as s:
+        v = s.exec(select(Viec).where(Viec.id == viec_id, Viec.tang == tang)).first()
+        if v:                                               # việc vừa bị xoá giữa chừng thì không có gì để sửa; `lay` bên dưới báo 404
+            v.ten, v.bat, v.che_do, v.moi_gio, v.luc, v.tham_so, v.lan_toi, v.sua_luc = ten, bat, che_do, moi_gio, luc, tham_so, lan_toi, bay_gio
     return lay(tang, viec_id)
 
 
 def xoa(tang: str, viec_id: str) -> dict:
     lay(tang, viec_id)
-    with ket_noi() as db:
-        db.execute("DELETE FROM viec WHERE id = ? AND tang = ?", (viec_id, tang))
+    with phien() as s:
+        s.exec(delete(Viec).where(Viec.id == viec_id, Viec.tang == tang))       # các lần chạy của việc xoá theo qua khoá ngoại (ON DELETE CASCADE)
     return {"ok": True}
 
 
 def lich_su(tang: str, viec_id: str | None = None, gioi_han: int = 30) -> list[dict]:
     _kiem_tang(tang)
     gioi_han = max(1, min(200, int(gioi_han)))
-    with ket_noi() as db:
-        if viec_id:
-            rs = db.execute("SELECT l.*, v.ten, v.loai FROM lan_chay l JOIN viec v ON v.id = l.viec_id WHERE l.tang = ? AND l.viec_id = ? ORDER BY l.bat_dau DESC LIMIT ?",
-                            (tang, viec_id, gioi_han))
-        else:
-            rs = db.execute("SELECT l.*, v.ten, v.loai FROM lan_chay l JOIN viec v ON v.id = l.viec_id WHERE l.tang = ? ORDER BY l.bat_dau DESC LIMIT ?", (tang, gioi_han))
-        return [dict(r) for r in rs]
+    cau = select(LanChay, Viec.ten, Viec.loai).join(Viec, Viec.id == LanChay.viec_id).where(LanChay.tang == tang)
+    if viec_id:
+        cau = cau.where(LanChay.viec_id == viec_id)
+    with phien() as s:
+        return [{**_ra(lan), "ten": ten, "loai": loai} for lan, ten, loai in s.exec(cau.order_by(col(LanChay.bat_dau).desc()).limit(gioi_han)).all()]
 
 
 # ---------------------------------------------------------------- chạy
@@ -200,8 +199,8 @@ def _chay_viec(viec: dict, kieu: str) -> None:
     """Chạy MỘT việc (đã giữ khoá tầng) và ghi lần chạy. Không bao giờ ném lỗi ra ngoài."""
     tang, ma_lan = viec["tang"], tao_ma_moi()
     bat_dau = time.time()
-    with ket_noi() as db:
-        db.execute("INSERT INTO lan_chay (id, viec_id, tang, kieu, bat_dau) VALUES (?,?,?,?,?)", (ma_lan, viec["id"], tang, kieu, bat_dau))
+    with phien() as s:
+        s.add(LanChay(id=ma_lan, viec_id=viec["id"], tang=tang, kieu=kieu, bat_dau=bat_dau))
     trang_thai, ket_qua, loi = "xong", "", ""
     try:
         kq = _dang_ky[(tang, viec["loai"])]["ham"](dict(viec["tham_so"]))
@@ -212,14 +211,17 @@ def _chay_viec(viec: dict, kieu: str) -> None:
         log.exception("Việc lịch %s/%s bị lỗi", tang, viec["ten"])
         trang_thai, loi = "loi", f"{type(e).__name__}: {e}"
     ket = time.time()
-    with ket_noi() as db:
-        db.execute("UPDATE lan_chay SET ket_thuc=?, trang_thai=?, ket_qua=?, loi=? WHERE id=?", (ket, trang_thai, ket_qua[:2000], loi[:500], ma_lan))
-        db.execute("DELETE FROM lan_chay WHERE viec_id = ? AND id NOT IN (SELECT id FROM lan_chay WHERE viec_id = ? ORDER BY bat_dau DESC LIMIT ?)",
-                   (viec["id"], viec["id"], LICH_SU_TOI_DA))
+    with phien() as s:
+        lan = s.get(LanChay, ma_lan)
+        if lan:
+            lan.ket_thuc, lan.trang_thai, lan.ket_qua, lan.loi = ket, trang_thai, ket_qua[:2000], loi[:500]
+            s.flush()
+        giu = select(LanChay.id).where(LanChay.viec_id == viec["id"]).order_by(col(LanChay.bat_dau).desc()).limit(LICH_SU_TOI_DA)
+        s.exec(delete(LanChay).where(LanChay.viec_id == viec["id"], col(LanChay.id).not_in(giu)))
         if kieu == "auto":                                  # chạy tự động thì tính giờ kế tiếp; chạy tay không đổi lịch
-            row = db.execute("SELECT bat, che_do, moi_gio, luc FROM viec WHERE id = ?", (viec["id"],)).fetchone()
-            if row and row["bat"]:
-                db.execute("UPDATE viec SET lan_toi = ? WHERE id = ?", (tinh_lan_toi(row["che_do"], row["moi_gio"], row["luc"], ket), viec["id"]))
+            v = s.get(Viec, viec["id"])
+            if v and v.bat:
+                v.lan_toi = tinh_lan_toi(v.che_do, v.moi_gio, v.luc, ket)
 
 
 def dang_chay(tang: str) -> bool:
@@ -246,8 +248,9 @@ def chay_ngay(tang: str, viec_id: str) -> dict:
 def quet_den_han(tang: str, bay_gio: float | None = None) -> int:
     """Một lượt hẹn giờ của tầng: chạy các việc bật và đã tới giờ (lần lượt). Trả số việc đã chạy."""
     bay_gio = time.time() if bay_gio is None else bay_gio
-    with ket_noi() as db:
-        den = [_viec_ra(r) for r in db.execute("SELECT * FROM viec WHERE tang = ? AND bat = 1 AND lan_toi IS NOT NULL AND lan_toi <= ? ORDER BY lan_toi", (tang, bay_gio))]
+    with phien() as s:
+        den = [_ra(v) for v in s.exec(select(Viec).where(Viec.tang == tang, col(Viec.bat) == True, col(Viec.lan_toi).is_not(None),  # noqa: E712
+                                                         Viec.lan_toi <= bay_gio).order_by(Viec.lan_toi)).all()]
     da_chay = 0
     for viec in den:
         if not _khoa_tang[tang].acquire(blocking=False):

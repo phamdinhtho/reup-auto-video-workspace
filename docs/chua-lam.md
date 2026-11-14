@@ -57,6 +57,7 @@ Thay vì chạy OCR tại máy (nặng với phần cứng cũ), lấy các khun
 
 ## Các việc còn lại khác
 
+- **Mở SQLModel sang các DB còn lại (`autoreup.db`, `noi_dung.db`):** thí điểm 14/11/2026 chỉ làm ở `lich_tang.db` (kết quả đo và bẫy ở `docs/memory/csdl-va-ba-tang.md`), chưa mở rộng vì chưa rõ có đáng. Vướng mắc khi làm: `noi_dung.db` có `MIGRATIONS` + `PRAGMA user_version` mà SQLModel không thay được (cần thêm Alembic); `autoreup.db` giữ bản ghi JSON với cột lọc sinh riêng nên mô hình bảng lợi ít; lược đồ phải khớp TỪNG CỘT với file người dùng đang có (kiểu cột, mặc định, chỉ mục); mỗi lần khởi động tốn thêm thời gian nạp SQLAlchemy. Làm lại khi: người dùng thấy thí điểm đáng và muốn mở thêm từng DB một, bắt đầu từ `noi_dung.db` sau khi quyết định chuyện migration.
 - **Danh sách video của kênh Douyin:** yt-dlp không có extractor trang cá nhân Douyin, có thể phải tự xử lý chữ ký yêu cầu của Douyin; rủi ro cao, cần thử nghiệm trước.
 - **Nhạc nền và trộn tiếng gốc** cho Quy trình 2 (ghép tiếng vào video khác) và khung lồng tiếng ở trang Tải video (hiện chỉ có ở Quy trình 1; backend `long_tieng._mix_bed` dùng lại được).
 - **Crawl và Lịch cho kênh Bilibili:** vẫn chỉ lấy 30 video mới nhất (`recArchivesByKeywords`). Danh sách ở trang Kênh đã lưu đã đi hết kênh nhờ API có ký wbi (`video_kenh_bilibili.trang_video`, đã đo 28/10/2026); nối crawl vào cùng hàm đó (và cho crawl theo thứ tự lượt xem/năm) là bước tiếp theo nếu cần, nhớ giữ giãn cách vì gọi dồn vẫn có thể bị chặn tạm vài chục phút.
