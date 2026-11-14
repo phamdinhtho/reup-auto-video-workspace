@@ -1,6 +1,6 @@
 # Việc chưa làm
 
-Danh sách những việc đã cân nhắc nhưng **chưa làm**, kèm lý do và điều kiện để làm lại. Cập nhật lần cuối 10/10/2026.
+Danh sách những việc đã cân nhắc nhưng **chưa làm**, kèm lý do và điều kiện để làm lại. Cập nhật lần cuối 14/11/2026.
 
 ## OCR phụ đề cứng (lấy chữ in sẵn trên hình)
 
@@ -48,7 +48,7 @@ Có máy mạnh hơn (hoặc đồng ý dùng dịch vụ đám mây có tính p
 
 Thay vì chạy OCR tại máy (nặng với phần cứng cũ), lấy các khung hình có chữ rồi gửi vào MỘT phiên chat trên web (DeepSeek, hoặc Gemini web đã có sẵn cơ chế dán ảnh ở `services/ai/gemini_web.py`) để AI đọc chữ và trả về, giống cách đang dịch bằng `services/ai/chat_web.py`. Việc cần kiểm chứng trước khi làm:
 
-- DeepSeek web có nhận ảnh và đọc đúng chữ Trung in trên hình không (`webchat.py` hiện chỉ gửi chữ; cần thêm cách đính ảnh, dựa theo `geminiweb.py` dán ảnh bằng sự kiện `paste`). Gemini web nhận ảnh chắc chắn nhưng đã tốn hạn mức tạo ảnh của tài khoản.
+- DeepSeek web có nhận ảnh và đọc đúng chữ Trung in trên hình không (`chat_web.py` hiện chỉ gửi chữ; cần thêm cách đính ảnh, dựa theo `gemini_web.py` dán ảnh bằng sự kiện `paste`). Gemini web nhận ảnh chắc chắn nhưng đã tốn hạn mức tạo ảnh của tài khoản.
 - Số khung hình: không gửi từng khung. Lấy mẫu khoảng 1 khung/giây ở dải phụ đề (`POST /api/edit/detect-regions` đã dò vùng chữ), bỏ khung trùng chữ, ghép nhiều khung đã cắt vùng chữ thành một ảnh lưới có đánh số rồi hỏi một lần. Mốc thời gian lấy từ chỉ số khung (AI chỉ trả chữ theo số), không nhờ AI đoán giờ.
 - Chữ trả về vẫn phải qua bước duyệt phụ đề gốc (có thể sai chữ, thiếu dòng), và hạn mức/lịch sử tài khoản chat sẽ đầy nếu chạy hàng loạt.
 - Không giả UA hay che dấu hiệu tự động hoá để vượt chặn (đã chốt khi làm DeepSeek/Gemini web).
@@ -77,3 +77,10 @@ Thay vì chạy OCR tại máy (nặng với phần cứng cũ), lấy các khun
 - **Ảnh mẫu nhân vật chưa thử thật**: chưa biết Gemini / Meta AI có giữ đúng nhân vật khi đính ảnh mẫu kèm lời nhờ tạo ảnh mới không (có thể chúng chỉ "chỉnh sửa" ảnh mẫu thay vì vẽ cảnh mới). Cần chạy thật một bài và xem ảnh; nếu AI cứ trả lại gần như ảnh mẫu thì đổi lời dặn trong `soan_anh` hoặc bỏ đính kèm.
 - **Prompt riêng theo Page** chỉ kiểm bằng test và giao diện, chưa có cách so sánh kết quả giữa mẫu chung và bản riêng.
 - **Cuộc trò chuyện riêng của Page chưa chạy thật**: cần xem khi một cuộc đã có nhiều lượt, Claude / ChatGPT có đọc đúng câu trả lời mới không (đã làm theo mã lượt, mới chỉ test giả), và Gemini có coi prompt ảnh sau là yêu cầu mới hay chỉnh ảnh trước. Meta AI dự phòng chưa dùng cuộc riêng. Giới hạn lượt (40 / 40 / 20) là số đoán, chỉnh `dl.LUOT_TOI_DA` sau khi chạy thật.
+
+## Tối ưu thời gian Quy trình chuẩn: hai hạng mục còn mở
+
+Các hạng mục tối ưu A1, A2, B1, B2, B3 đã làm; số liệu gốc, mô hình CPU / chờ mạng và những việc không nên làm nằm ở [memory/toi-uu-quy-trinh.md](memory/toi-uu-quy-trinh.md). Còn hai việc, và mọi số tiết kiệm đều là ƯỚC TÍNH chưa đo trên video thật:
+
+- **N1, dịch nháp song song với hiệu đính (~5 phút) đang TẮT mặc định** (`DUB_DICH_SOM=1` để bật; `services/ai/dich_som.py`). Mới kiểm bằng ChatGPT / DeepSeek giả. Điều kiện để bật mặc định: chạy MỘT video ngắn (~100 dòng, có phụ đề cứng) với trang chat thật, xem giai đoạn "đang dịch nháp nốt phần còn lại" ở bước Lời gốc và bước Dịch có ngắn lại, rồi theo dõi thêm vài video. Nối đuôi Grok → hiệu đính vẫn KHÔNG làm vì vướng `build_cues` (dòng gộp qua ranh giới lô) và quy tắc "đọc thiếu thì không `save_cues`".
+- **C1, giảm chờ vô ích khi trang chat không phản hồi (~1 phút):** mới ghi SỐ GIÂY lần hỏi hỏng đã chờ (dòng tiến độ "đã chờ N giây"), CHƯA đổi `chatgpt_web.ASK_TIMEOUT` = 300 giây vì chưa phân biệt được trang treo với lô 30 dòng sinh chậm (rút ngắn nhầm sẽ cắt câu trả lời tốt rồi hỏi lại, tốn gấp đôi). Điều kiện để làm: gom vài video, so thời gian lần hỏng (đã có số liệu) với lần hỏi thành công rồi mới đổi ngưỡng.

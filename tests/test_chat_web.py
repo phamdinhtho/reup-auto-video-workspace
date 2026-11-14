@@ -1,5 +1,5 @@
 """Trang web chat DeepSeek (services/ai/chat_web.py): CHỈ còn dùng để trích xuất/hiệu đính sub gốc, 09/11/2026 (xem
-backend/CLAUDE.md) — không còn dịch/viết nội dung, nên các test ở đây chỉ phủ cơ chế chung (phân tích JSON, điều khiển
+backend/AGENTS.md) — không còn dịch/viết nội dung, nên các test ở đây chỉ phủ cơ chế chung (phân tích JSON, điều khiển
 trình duyệt, đăng nhập, cấu hình). Test dịch/viết bằng ChatGPT nằm ở test_dich_dai.py, test_chuoi_dich.py, test_ghep_meta.py;
 test đọc chữ trên ảnh nằm ở test_doc_chu.py.
 

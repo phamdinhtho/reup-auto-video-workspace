@@ -71,7 +71,7 @@ Ví dụ: đổi giọng nam/nữ → `voice`, `render`, `edit`, `qc`, `publish`
 Tab **Kho**, bấm một video gốc để mở hộp xem video: mục **Các bước xử lý** liệt kê công đoạn (chỉ những bước áp dụng
 với quy trình đã xử lý video đó), trạng thái từng bước, thông báo lỗi nếu có, và nút **Chạy lại từ bước này**
 (có hỏi xác nhận; không hiện khi video đang chạy). Thành phẩm và video chưa qua quy trình nào thì không hiện mục này.
-Danh sách lấy hết từ backend nên thêm công đoạn mới ở `pipeline.py` là tự hiện, không sửa giao diện.
+Danh sách lấy hết từ backend nên thêm công đoạn mới ở `backend/services/dung_video/quy_trinh_chuan.py` là tự hiện, không sửa giao diện.
 
 Tab **Quy trình** chạy lại ngay, không chờ quy trình theo lịch: bấm một bước ở dải công đoạn phía trên, hoặc icon ↻ ở bước
 tương ứng trong danh sách **Tiến trình** (hiện khi không có video nào đang chạy). Giao diện hỏi xác nhận (liệt kê các bước sẽ
@@ -119,10 +119,10 @@ mục Kho ────────────────────┴─► 
 
 ## Thêm một công đoạn
 
-1. Thêm một dòng `Stage(...)` vào `STAGES` ở `pipeline.py`, đúng thứ tự (đứng sau mọi công đoạn nó cần; sai thứ tự
+1. Thêm một dòng `Stage(...)` vào `STAGES` ở `backend/services/dung_video/quy_trinh_chuan.py`, đúng thứ tự (đứng sau mọi công đoạn nó cần; sai thứ tự
    hoặc trùng mã thì lỗi ngay lúc import). Khai báo `needs`, `options` (khoá của `WorkflowOptions` làm đổi kết quả) và
    `when` (khi nào áp dụng).
-2. Nếu công đoạn có tuỳ chọn mới, thêm trường vào `WorkflowOptions` (`schemas.py`).
+2. Nếu công đoạn có tuỳ chọn mới, thêm trường vào `WorkflowOptions` (`backend/mo_hinh.py`).
 3. Nơi chạy công đoạn gọi `workflows._mark(item_id, opts, "success" | "failed", ("mã",))` khi xong. Không cần sửa chỗ
    nào khác để có trạng thái, `stale` và rerun dây chuyền.
 4. Nếu công đoạn tạo kết quả có thể dùng lại, lưu cạnh video như `cues.json`/`tr.json` và thêm bước xoá vào

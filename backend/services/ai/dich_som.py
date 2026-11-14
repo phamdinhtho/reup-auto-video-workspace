@@ -1,4 +1,4 @@
-"""Dịch nháp SỚM (N1 của docs/lo-trinh-toi-uu-quy-trinh.md): bắt đầu dịch nháp trong lúc chữ OCR còn đang hiệu đính.
+"""Dịch nháp SỚM (N1 của docs/memory/toi-uu-quy-trinh.md): bắt đầu dịch nháp trong lúc chữ OCR còn đang hiệu đính.
 
 Lời gốc từ chữ trên hình đi qua BỐN khúc tuần tự, mỗi khúc chờ một trang chat KHÁC nhau (dò vị trí, Grok đọc chữ, DeepSeek hiệu đính, ChatGPT dịch), nên chúng không tranh nhau và
 chỉ nối đuôi vì dữ liệu phải đi theo thứ tự. Hiệu đính xong từng đoạn thì các dòng của đoạn đó đã CHỐT (đoạn sau không bao giờ đổi chữ của đoạn trước), nên dịch nháp được phép bắt

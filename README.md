@@ -103,21 +103,23 @@ Script tự tạo `.venv`, cài thư viện và mở **http://127.0.0.1:8000** (
 ├── backend/           # toàn bộ backend FastAPI
 │   ├── main.py        #   tạo app, gom các router
 │   ├── dev.py         #   bản chạy local: thêm phục vụ giao diện public/
-│   ├── routes/        #   các route (analyze, download, discover, translate, profiles, subtitles, edit, jobs, stt, dub)
-│   ├── services/      #   logic nghiệp vụ (yt-dlp, dịch, ffmpeg, nhận dạng giọng nói, lồng tiếng...)
-│   ├── schemas.py     #   mô hình dữ liệu của yêu cầu
-│   └── config.py      #   hằng số dùng chung
-├── run-mac.sh         # chạy local trên macOS bằng một lệnh
-├── run-windows.bat    # chạy local trên Windows bằng một lệnh
-├── public/            # giao diện: HTML + JS thuần, không build
-│   ├── index.html (Tổng quan), flow.html, download.html, discover.html, saved.html, edit.html, library.html, schedule.html, noi-dung.html   # mỗi tab một trang
+│   ├── routes/        #   route mỏng, chia theo nhóm module (tai_ve, kho_video, giong_noi, phu_de, ai, dung_video, tu_dong_hoa, noi_dung, he_thong)
+│   ├── services/      #   logic nghiệp vụ, cùng các nhóm trên (+ tang/: việc lịch theo ba tầng)
+│   ├── mo_hinh.py     #   mô hình dữ liệu của yêu cầu (pydantic)
+│   └── cau_hinh.py    #   hằng số dùng chung (danh sách nền tảng, giới hạn...)
+├── public/            # giao diện: HTML + JS thuần, không build (mỗi tab một trang .html)
 │   ├── css/styles.css #   CSS của giao diện
 │   ├── img/icons.svg  #   biểu tượng nền tảng (Simple Icons, CC0)
 │   └── js/            #   shared/ (dùng chung), features/, pages/ (mỗi trang), templates/ (HTML dựng bằng JS)
-├── data/profiles.json # kênh đã lưu (tự tạo, không commit)
+├── docs/              # tài liệu (mục lục: docs/README.md); docs/memory/ là memory của project
+├── tests/             # unittest (python -m unittest discover -s tests -t .) và tests/browser/ (kiểm giao diện trên Chrome thật)
+├── tools/             # script phụ trợ (cập nhật yt-dlp...)
+├── run-mac.sh         # chạy local trên macOS bằng một lệnh
+├── run-windows.bat    # chạy local trên Windows bằng một lệnh
+├── data/autoreup.db   # cơ sở dữ liệu chính SQLite: kênh đã lưu, quy trình, chỉ mục Kho, lịch, nơi đăng (tự tạo, không commit)
 ├── data/library/      # Kho: file video đã lưu (tự tạo, không commit)
 ├── requirements.txt   # fastapi, yt-dlp[default,curl-cffi] (không ghim phiên bản)
-└── requirements-local.txt # thêm gói chỉ dùng khi chạy local (edge-tts cho lồng tiếng)
+└── requirements-local.txt # thêm gói chỉ dùng khi chạy local (edge-tts cho lồng tiếng...)
 ```
 
 ## Gỡ project (khi chủ sở hữu không dùng nữa)
@@ -129,7 +131,7 @@ Chọn phần theo hệ điều hành bạn đã chạy AutoReup.
 Mọi thứ của dự án nằm trong thư mục này; ngoài ra chỉ có vài gói Homebrew cài kèm. Làm theo thứ tự:
 
 1. **Dừng server**: bấm Ctrl+C ở cửa sổ Terminal đang chạy `./run-mac.sh`.
-2. **Sao lưu nếu cần** trước khi xoá, vì xoá thư mục là mất hết: `data/profiles.json` (kênh đã lưu), `data/edit/` (video đã chỉnh sửa, tự dọn sau 1–6 giờ), `cookies/` (nếu có dùng cookie).
+2. **Sao lưu nếu cần** trước khi xoá, vì xoá thư mục là mất hết: `data/autoreup.db` (kênh đã lưu, quy trình, chỉ mục Kho), `data/edit/` (video đã chỉnh sửa, tự dọn sau 1–6 giờ), `cookies/` (nếu có dùng cookie).
 3. **Gỡ các gói Homebrew** (bỏ qua gói nào bạn còn dùng cho việc khác):
 
    ```bash
@@ -159,7 +161,7 @@ Mọi thứ của dự án nằm trong thư mục này (và thư mục `DATA_DIR
    [Environment]::GetEnvironmentVariable("DATA_DIR", "User")   # giá trị đã đặt lâu dài bằng setx (nếu có)
    ```
 
-   Cần giữ gì thì chép ra trước: `library\` (video đã lưu là file mp4 thường, xếp `<Nền tảng>\<Kênh>\<tiêu đề>.mp4`), `profiles.json` (kênh đã lưu), `workflows.json` (quy trình theo lịch) trong thư mục dữ liệu, và `cookies\` (luôn nằm trong dự án, nếu có dùng cookie).
+   Cần giữ gì thì chép ra trước: `library\` (video đã lưu là file mp4 thường, xếp `<Nền tảng>\<Kênh>\<tiêu đề>.mp4`), `autoreup.db` (kênh đã lưu, quy trình theo lịch, chỉ mục Kho; SQLite) trong thư mục dữ liệu, và `cookies\` (luôn nằm trong dự án, nếu có dùng cookie).
 3. **Studio (chỉ khi từng bật)**: gửi sang Studio là tuỳ chọn của từng quy trình; chưa từng bật thì bỏ qua bước này. Nếu đã gửi, các video đó nằm trong hộp thư của page ở Studio (dự án riêng), gỡ AutoReup không xoá chúng; muốn xoá thì làm ở Studio.
 4. **Gỡ công cụ cài bằng winget** (bỏ qua cái nào bạn còn dùng cho việc khác):
 
@@ -201,8 +203,11 @@ Không còn gì khác cần gỡ.
 
 ## Tài liệu chi tiết
 
+Mục lục đầy đủ ở [docs/README.md](docs/README.md).
+
 - [docs/cai-dat.md](docs/cai-dat.md): chạy trên macOS và Windows, lỗi thường gặp khi chạy, cookie, gỡ các thành phần của lồng tiếng, sự cố thường gặp
 - [docs/tinh-nang.md](docs/tinh-nang.md): mô tả từng tính năng
 - [docs/quy-trinh-chuan.md](docs/quy-trinh-chuan.md): quy trình chuẩn (danh sách công đoạn, chữ ký "cần làm lại", cách thêm một công đoạn)
 - [docs/api.md](docs/api.md): các endpoint
+- [docs/kien-truc-3-tang.md](docs/kien-truc-3-tang.md): ba tầng (Lưu trữ, Xử lý video, Studio) và cơ sở dữ liệu
 - [docs/chua-lam.md](docs/chua-lam.md): việc đã cân nhắc nhưng chưa làm (OCR phụ đề cứng và các việc còn lại), kèm lý do

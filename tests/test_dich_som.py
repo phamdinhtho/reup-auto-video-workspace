@@ -1,4 +1,4 @@
-"""N1 của docs/lo-trinh-toi-uu-quy-trinh.md: dịch nháp SỚM trong lúc hiệu đính chữ OCR còn đang chạy (`dich_som.DichSom`).
+"""N1 của docs/memory/toi-uu-quy-trinh.md: dịch nháp SỚM trong lúc hiệu đính chữ OCR còn đang chạy (`dich_som.DichSom`).
 Toàn bộ dùng ChatGPT/DeepSeek GIẢ: chưa chạy được với trang chat thật, nên tính năng tắt mặc định (`DUB_DICH_SOM`)."""
 
 import threading

@@ -76,7 +76,7 @@ def _retrying(call, check, reset=None, tien_do=None, retries=None):
             if attempt >= retries:
                 raise
             if tien_do is not None:
-                # Ghi cả THỜI GIAN lần hỏi hỏng đã chờ (C1 của docs/lo-trinh-toi-uu-quy-trinh.md): một lần chờ "2p16s" không nói được là trang chat treo hay chỉ sinh
+                # Ghi cả THỜI GIAN lần hỏi hỏng đã chờ (C1 của docs/memory/toi-uu-quy-trinh.md): một lần chờ "2p16s" không nói được là trang chat treo hay chỉ sinh
                 # câu trả lời chậm; có số này thì lần chạy sau (trang Kết quả, phần giai đoạn nhỏ) mới quyết định được có nên rút ngắn thời hạn chờ không.
                 cho = int(time.monotonic() - bat_dau)
                 tien_do(f"trang chat chưa phản hồi{f' (đã chờ {cho} giây)' if cho >= 1 else ''}, đang thử lại lần {attempt + 2}/{retries + 1}...")

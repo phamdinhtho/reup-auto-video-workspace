@@ -1,4 +1,4 @@
-"""B2 của docs/lo-trinh-toi-uu-quy-trinh.md: đọc giọng SỚM các dòng dịch đã ổn định, trong lúc phần còn lại còn đang dịch (`long_tieng._DocSom`).
+"""B2 của docs/memory/toi-uu-quy-trinh.md: đọc giọng SỚM các dòng dịch đã ổn định, trong lúc phần còn lại còn đang dịch (`long_tieng._DocSom`).
 Bộ đọc là luồng nền dùng bộ nhớ đệm từng dòng; lượt đọc chính sau khi dịch xong chỉ đọc phần còn thiếu."""
 
 from pathlib import Path

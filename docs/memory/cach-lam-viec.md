@@ -1,0 +1,40 @@
+# Cách làm việc với người dùng
+
+Sở thích, quy tắc làm việc, kiểm thử an toàn, giao diện chung.
+
+## Cách làm việc với người dùng
+
+### Tự commit khi xong
+Làm xong và đã tự kiểm tra một thay đổi thì tự `git commit`, không hỏi lại.
+- **Why:** người dùng đã phải nhắc nhiều lần; hỏi lại tốn thêm một lượt.
+- **How to apply:** `git add` đúng file liên quan, thông điệp tiếng Việt đúng phong cách repo, kèm Co-Authored-By theo phiên. Không tự `git push`. Không gộp thay đổi của việc khác chưa xong. Báo lại hash và tóm tắt.
+
+### Làm đến đâu lưu đến đó (12/11/2026)
+Việc dài chia được thành đơn vị (lô dịch, lần hỏi AI, từng dòng) phải lưu TỪNG đơn vị ngay khi xong, không gom lưu một lần ở cuối.
+- **Why:** người dùng bực ("làm đến đâu lưu đến đó chứ? tại sao không lưu lại") khi bản dịch nháp 184 dòng mất sạch lúc server khởi động lại giữa chừng; sau đó họ yêu cầu rà MỌI công đoạn xem cái nào nên lưu từng lô.
+- **How to apply:** áp dụng ba điều kiện (đắt, độc lập, nhận ra được bằng khoá nội dung) và cách cài đặt ở [docs/luu-giua-chung.md](../luu-giua-chung.md); chỗ lưu chung là `kho.get/save/clear_checkpoint`. Chỉ lưu đơn vị SẠCH (không lưu kết quả của đường dự phòng kém). Việc mới nhiều lần gọi AI mà quên lưu từng lô là lỗi; thêm test "cắt ngang rồi chạy lại chỉ làm phần thiếu". Sửa file backend khi có lần chạy đang kẹt sẽ cắt nó (server `--reload`): hỏi người dùng trước, hoặc làm trong git worktree.
+
+### Chạy local, không Vercel
+Từ 2026-10-04 không deploy Vercel/serverless nữa, chỉ một người dùng chạy local. Gặp mô tả theo Vercel/serverless trong tài liệu thì coi là lỗi thời.
+- **How to apply:** tính năng mới mặc định chạy local (ffmpeg, ghi file cục bộ, tiến trình nền), không giữ tương thích serverless.
+
+### Windows, cài mọi thứ vào ổ D
+Người dùng chạy trên Windows, muốn phần mềm cài thêm nằm ở `D:\Tools\...` (ffmpeg, whisper, vieneu, bgutil-pot), dữ liệu lớn qua `DATA_DIR` ở ổ D. Máy: i3-10100, 24 GB RAM, UHD 630; Python gốc của `.venv` vẫn ở ổ C (nhẹ, chưa ai yêu cầu chuyển).
+
+### Kiểm thử an toàn
+- Kiểm ảnh/video do mình tạo bằng cách MỞ XEM, đừng chỉ tin test (font thiếu dấu và ảnh Gemini cũ đều chỉ lộ khi nhìn ảnh; thời gian trả về quá nhanh là dấu hiệu ảnh cũ).
+- Kiểm giao diện bằng bản app cách ly: `DATA_DIR`/`LIBRARY_DIR` trỏ thư mục tạm, cổng khác 8000, kèm `STUDIO_AUTO=0 LOGIN_AUTO_REFRESH=0 DANG_THUC_DAY=0 DANG_DON_MO_COI=0 BILIBILI_PERSIST=0 YTDLP_UPDATE=0`, tạo dữ liệu bằng `POST /api/workflows` (`schedule.enabled=false`); xong dừng đúng tiến trình nghe cổng đó. **Lý do:** `lifespan` khởi động bộ định giờ, đồng bộ Studio, làm mới cookie; trỏ vào `data/` thật thì quy trình đến hạn có thể tự chạy và ĐĂNG CÔNG KHAI.
+- Server `--reload` tự khởi động lại khi sửa Python và CẮT NGANG quy trình/việc đăng đang chạy, làm mất hàng đợi đăng và trạng thái trong bộ nhớ (mã tải, tác vụ, file tải lên chưa phục hồi). Trước khi sửa backend kiểm tra `GET /api/activity` không có `runs` đang chạy, hoặc báo người dùng; đừng tự khởi động lại server khi họ đang mở phiên chỉnh sửa.
+- Test không được đụng `data/` thật (cô lập `CONFIG_FILE`, `DATA_DIR`). Đừng đọc thư mục `data/`; lấy dữ liệu qua API.
+- `tests/browser/golden.json` đã lỗi thời từ trước và chạy trọn bộ kẹt ở `flowRun library-item` (>240 giây, cả ở HEAD). Dùng `BROWSER_TEST_ONLY=<nhóm>`, `BROWSER_TEST_VERBOSE=1`, `BROWSER_TEST_TIMEOUT=<giây>`, `--against HEAD`; đừng `--update-golden` bừa và đừng coi "khác golden" là do thay đổi mới.
+- So test với bản gốc bằng `git worktree`, không dùng `git stash` (lệnh bị từ chối vẫn có thể đã chạy; kiểm `git stash list`).
+- Vá file bằng heredoc bash làm mất dấu gạch chéo ngược kép (hỏng regex JS); dùng công cụ Write.
+- Không bao giờ ghi key/cookie người dùng dán trong chat vào file, memory hay commit.
+
+### Giao diện
+- Theme tối: than chì trung tính + nhấn cam đất (`--btn` #bf5a35 qua `--primary*` ở `:root`). Người dùng chê xanh dương/tím "giống theme AI": tránh xanh/tím, gradient, glow, đổ bóng.
+- Làm theo mẫu VietFlow Studio chỉ lấy ý tưởng (đã quyết định KHÔNG viết lại bằng React/SQLite); không thêm trang mà AutoReup không có backend. Thêm phần nào của mẫu thì hỏi dữ liệu lấy từ đâu.
+- Biểu mẫu Quy trình tối giản bằng biểu tượng; cố ý KHÔNG đổi nhãn ô tick sang icon (mơ hồ).
+- Hiển thị thương hiệu là "AutoReup"; đã migrate dữ liệu `ClipNest` → `AutoReup` (xem AGENTS.md). Khoá `localStorage` giữ tiền tố `clipnest-`.
+- Đừng gắn đường dẫn tuyệt đối vào dữ liệu lưu (đổi `clipnest/` → `autoreup/` từng làm tác vụ cũ mất file; đã vá bằng `jobs._rebase_job_file`). Đổi tên thư mục thì dừng server và đóng terminal trong thư mục trước.
+- Tên code đang chuyển dần sang tiếng Việt không dấu (đã chia 8 nhóm module, gỡ alias tiếng Anh; module lớn như `long_tieng`, `kho`, `quy_trinh`... còn tên bên trong chưa đổi hết). File mới đặt đúng nhóm; test patch phải dùng tên tiếng Việt thật.

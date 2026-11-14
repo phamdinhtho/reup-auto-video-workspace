@@ -1,4 +1,4 @@
-"""B1 của docs/lo-trinh-toi-uu-quy-trinh.md: chỉnh sửa tự động được gộp vào lệnh ffmpeg của bước dựng video (MỘT lần mã hoá thay vì hai).
+"""B1 của docs/memory/toi-uu-quy-trinh.md: chỉnh sửa tự động được gộp vào lệnh ffmpeg của bước dựng video (MỘT lần mã hoá thay vì hai).
 Chạy thật (ffmpeg thật, giọng và dịch giả): so hình và tiếng với đường hai lượt, kiểm các trường hợp quay về hai lượt và bộ nhớ đệm."""
 
 from pathlib import Path

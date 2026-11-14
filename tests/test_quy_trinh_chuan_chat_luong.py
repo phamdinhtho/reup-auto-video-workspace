@@ -50,7 +50,7 @@ class LoudnessTargetTest(unittest.TestCase):
 
 
 class LocChuanHoaTest(unittest.TestCase):
-    """Chuẩn hoá âm lượng (B3 của docs/lo-trinh-toi-uu-quy-trinh.md): đo bằng `ebur128` rồi áp MỘT mức tăng cố định ngay trong lệnh mã hoá mp3/m4a,
+    """Chuẩn hoá âm lượng (B3 của docs/memory/toi-uu-quy-trinh.md): đo bằng `ebur128` rồi áp MỘT mức tăng cố định ngay trong lệnh mã hoá mp3/m4a,
     không còn lượt `loudnorm` ghi lại cả file wav."""
 
     def setUp(self):

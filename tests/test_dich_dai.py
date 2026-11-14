@@ -65,7 +65,7 @@ class SeriesCase(unittest.TestCase):
 
 
 class OnDinhTest(SeriesCase):
-    """B2 của docs/lo-trinh-toi-uu-quy-trinh.md: `on_stable(dòng đầu, các dòng)` chỉ báo các dòng CHẮC CHẮN là bản cuối, để đọc giọng sớm mà không phí."""
+    """B2 của docs/memory/toi-uu-quy-trinh.md: `on_stable(dòng đầu, các dòng)` chỉ báo các dòng CHẮC CHẮN là bản cuối, để đọc giọng sớm mà không phí."""
 
     def _thu(self, texts, chat, **kw):
         co = []

@@ -1,6 +1,6 @@
 # API
 
-Toàn bộ endpoint do FastAPI phục vụ (xem [../backend/CLAUDE.md](../backend/CLAUDE.md) cho cấu trúc mã). Phần dưới đây mô tả hai endpoint chính; các endpoint còn lại được mô tả cùng tính năng của chúng trong [tinh-nang.md](tinh-nang.md).
+Toàn bộ endpoint do FastAPI phục vụ (xem [../backend/AGENTS.md](../backend/AGENTS.md) cho cấu trúc mã). Phần dưới đây mô tả hai endpoint chính; các endpoint còn lại được mô tả cùng tính năng của chúng trong [tinh-nang.md](tinh-nang.md).
 
 | Endpoint | Việc làm | Mô tả chi tiết |
 |---|---|---|

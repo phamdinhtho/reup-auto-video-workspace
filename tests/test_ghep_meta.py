@@ -1,4 +1,4 @@
-"""Tên tiếng Việt (tối đa 100 ký tự) và mô tả do ChatGPT viết cho mỗi video (09/11/2026: thay DeepSeek, xem backend/CLAUDE.md)."""
+"""Tên tiếng Việt (tối đa 100 ký tự) và mô tả do ChatGPT viết cho mỗi video (09/11/2026: thay DeepSeek, xem backend/AGENTS.md)."""
 import unittest
 from unittest import mock
 
