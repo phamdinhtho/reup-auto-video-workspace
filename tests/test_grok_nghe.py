@@ -416,15 +416,17 @@ class NguonLoiGocRouteTest(unittest.TestCase):
                 mock.patch.dict(os.environ, {}, clear=False), mock.patch.object(grok_web, "da_dang_nhap", return_value=False), \
                 mock.patch.object(lay_phu_de.meta_web, "status", return_value={"logged_in_at": None}), \
                 mock.patch.object(lay_phu_de.qwen_web, "da_dang_nhap", return_value=False), mock.patch.object(lay_phu_de.chat_web, "enabled", return_value=False):
-            for k in ("LOI_GOC_META_NGHE", "LOI_GOC_GROK_NGHE", "LOI_GOC_OCR_AI", "LOI_GOC_DEEPSEEK_CUOI"):
+            for k in ("LOI_GOC_META_NGHE", "LOI_GOC_GROK_NGHE", "LOI_GOC_QWEN_NGHE", "LOI_GOC_OCR_AI", "LOI_GOC_DEEPSEEK_CUOI"):
                 os.environ.pop(k, None)
             nen = {"grok_dang_nhap": False, "meta_dang_nhap": False, "qwen_dang_nhap": False, "deepseek_bat": False}
-            mac_dinh = {"meta_nghe": True, "grok_nghe": True, "ocr_ai": False, "deepseek_cuoi": True}
+            mac_dinh = {"meta_nghe": True, "grok_nghe": True, "qwen_nghe": True, "ocr_ai": False, "deepseek_cuoi": True}
             self.assertEqual(asyncio.run(lay_phu_de.lay_nguon_loi_goc()), {**mac_dinh, **nen})
             kq = asyncio.run(lay_phu_de.doi_nguon_loi_goc(CapNhatNguonLoiGoc(ocr_ai=True)))
             self.assertEqual(kq, {**mac_dinh, "ocr_ai": True, **nen}, "chỉ đổi trường được gửi")
             kq = asyncio.run(lay_phu_de.doi_nguon_loi_goc(CapNhatNguonLoiGoc(grok_nghe=False, meta_nghe=False, deepseek_cuoi=False)))
-            self.assertEqual(kq, {"meta_nghe": False, "grok_nghe": False, "ocr_ai": True, "deepseek_cuoi": False, **nen})
+            self.assertEqual(kq, {"meta_nghe": False, "grok_nghe": False, "qwen_nghe": True, "ocr_ai": True, "deepseek_cuoi": False, **nen}, "tắt Grok KHÔNG kéo theo Qwen")
+            kq = asyncio.run(lay_phu_de.doi_nguon_loi_goc(CapNhatNguonLoiGoc(qwen_nghe=False)))
+            self.assertEqual((kq["grok_nghe"], kq["qwen_nghe"], kq["meta_nghe"]), (False, False, False))
 
 
 class NguonLoiGocTest(unittest.TestCase):
@@ -437,15 +439,43 @@ class NguonLoiGocTest(unittest.TestCase):
         e = mock.patch.dict(os.environ, {}, clear=False)
         e.start()
         self.addCleanup(e.stop)
-        for k in ("LOI_GOC_META_NGHE", "LOI_GOC_GROK_NGHE", "LOI_GOC_OCR_AI", "LOI_GOC_DEEPSEEK_CUOI"):
+        for k in ("LOI_GOC_META_NGHE", "LOI_GOC_GROK_NGHE", "LOI_GOC_QWEN_NGHE", "LOI_GOC_OCR_AI", "LOI_GOC_DEEPSEEK_CUOI"):
             os.environ.pop(k, None)
 
-    def test_mac_dinh_meta_grok_nghe_bat_ocr_ai_tat_deepseek_cuoi_bat(self):
+    def test_mac_dinh_meta_grok_qwen_nghe_bat_ocr_ai_tat_deepseek_cuoi_bat(self):
         self.assertTrue(nguon_loi_goc.meta_nghe_bat())
         self.assertTrue(nguon_loi_goc.grok_nghe_bat())
+        self.assertTrue(nguon_loi_goc.qwen_nghe_bat())
         self.assertFalse(nguon_loi_goc.ocr_ai_bat())
         self.assertTrue(nguon_loi_goc.deepseek_cuoi_bat())
-        self.assertEqual(nguon_loi_goc.doc(), {"meta_nghe": True, "grok_nghe": True, "ocr_ai": False, "deepseek_cuoi": True})
+        self.assertEqual(nguon_loi_goc.doc(), {"meta_nghe": True, "grok_nghe": True, "qwen_nghe": True, "ocr_ai": False, "deepseek_cuoi": True})
+
+    def test_qwen_chua_tung_dat_thi_theo_grok_nhu_truoc_khi_co_cong_tac_rieng(self):
+        """Trước 14/11/2026 Qwen dùng chung công tắc Grok: ai đã tắt Grok không được thấy Qwen tự bật sau khi nâng cấp."""
+        import json
+        nguon_loi_goc.CONFIG_FILE.write_text(json.dumps({"grok_nghe": False}), encoding="utf-8")
+        self.assertFalse(nguon_loi_goc.grok_nghe_bat())
+        self.assertFalse(nguon_loi_goc.qwen_nghe_bat(), "file cũ chỉ có grok_nghe=false: Qwen theo Grok")
+        nguon_loi_goc.CONFIG_FILE.write_text(json.dumps({"grok_nghe": True}), encoding="utf-8")
+        self.assertTrue(nguon_loi_goc.qwen_nghe_bat())
+
+    def test_lan_ghi_dau_chot_gia_tri_qwen_de_hai_cong_tac_doc_lap(self):
+        import json
+        nguon_loi_goc.CONFIG_FILE.write_text(json.dumps({"grok_nghe": False}), encoding="utf-8")       # file cũ: Qwen đang theo Grok = tắt
+        nguon_loi_goc.ghi(grok_nghe=True)                                                               # bật lại Grok
+        self.assertTrue(nguon_loi_goc.grok_nghe_bat())
+        self.assertFalse(nguon_loi_goc.qwen_nghe_bat(), "Qwen giữ giá trị đang theo (tắt), không bị kéo theo Grok")
+        self.assertIs(json.loads(nguon_loi_goc.CONFIG_FILE.read_text(encoding="utf-8"))["qwen_nghe"], False)
+        nguon_loi_goc.ghi(qwen_nghe=True)
+        self.assertTrue(nguon_loi_goc.qwen_nghe_bat())
+        nguon_loi_goc.ghi(grok_nghe=False)
+        self.assertTrue(nguon_loi_goc.qwen_nghe_bat(), "tắt Grok không kéo Qwen tắt")
+
+    def test_bien_moi_truong_qwen_khong_bi_ghi_vao_file(self):
+        with mock.patch.dict(os.environ, {"LOI_GOC_QWEN_NGHE": "0"}):
+            self.assertFalse(nguon_loi_goc.qwen_nghe_bat())
+            nguon_loi_goc.ghi(meta_nghe=True)
+        self.assertTrue(nguon_loi_goc.qwen_nghe_bat(), "biến môi trường chỉ ghi đè lúc đọc, không ghi vào file")
 
     def test_ghi_roi_doc_lai_va_chi_nhan_khoa_hop_le(self):
         nguon_loi_goc.ghi(grok_nghe=False, ocr_ai=True, meta_nghe=False, deepseek_cuoi=False, la="x")
@@ -503,8 +533,10 @@ class GatherCuesTest(Base):
     def gather(self, hard=None, **kw):
         return quy_trinh.gather_cues(lib.get_item("a1"), "zh", hard=hard, **kw)
 
-    def with_toggles(self, grok=True, ocr=False, meta=True, deepseek=True):
+    def with_toggles(self, grok=True, ocr=False, meta=True, deepseek=True, qwen=None):
+        """`qwen` None = theo `grok` (như trước khi Qwen có công tắc riêng): các test cũ viết `grok=False` để nói "không nghe bằng Grok và Qwen"."""
         for p in (mock.patch.object(nguon_loi_goc, "grok_nghe_bat", return_value=grok), mock.patch.object(nguon_loi_goc, "ocr_ai_bat", return_value=ocr),
+                  mock.patch.object(nguon_loi_goc, "qwen_nghe_bat", return_value=grok if qwen is None else qwen),
                   mock.patch.object(nguon_loi_goc, "meta_nghe_bat", return_value=meta), mock.patch.object(nguon_loi_goc, "deepseek_cuoi_bat", return_value=deepseek)):
             p.start()
             self.addCleanup(p.stop)
@@ -769,6 +801,46 @@ class GrokHetLuotChuyenQwenTest(GatherCuesTest):
         self.assertEqual(buoc["src:grok"]["status"], "error")
         self.assertIn("chuyển sang Qwen", buoc["src:grok"]["detail"])
         self.assertEqual(buoc["src:qwen"]["status"], "done")
+
+    def test_qwen_tat_thi_grok_het_luot_khong_xuong_qwen_va_khong_noi_chuyen_sang_qwen(self):
+        """Người dùng 14/11/2026: công tắc riêng cho Qwen. Qwen tắt thì không hỏi Qwen và chú thích của Grok không hứa 'chuyển sang Qwen'."""
+        self.with_toggles(qwen=False)
+        self.whisper()                                             # nguồn sau Qwen, để gather có nguồn cuối ra kết quả
+        ghi = {"steps": []}
+        with mock.patch.object(quy_trinh.phu_de_grok, "run", side_effect=grok_web.GrokHetLuot("Grok báo hết lượt hoặc giới hạn sử dụng.")):
+            _, _, by = self.gather(ghi=ghi)
+        buoc = {b["key"]: b for b in ghi["steps"]}
+        self.assertEqual(by, "asr")
+        self.assertNotIn("qwen", self.goi)
+        self.assertNotIn("src:qwen", buoc, "Qwen tắt thì không có cả bước Qwen")
+        self.assertNotIn("Qwen", buoc["src:grok"]["detail"])
+
+    def test_grok_tat_nhung_qwen_bat_thi_van_nghe_bang_qwen_sau_khi_meta_loi(self):
+        self.with_toggles(grok=False, qwen=True)
+        self.meta_va_grok_loi()
+        _, _, by = self.gather()
+        self.assertEqual((by, self.goi), ("qwen", ["qwen"]), "tắt Grok không kéo theo Qwen")
+
+    def test_che_do_chay_thu_meta_tat_ca_grok_va_qwen_thi_loi_meta_hien_thang(self):
+        """Tắt cả Grok và Qwen để chạy thử Meta AI: Meta lỗi thì KHÔNG có nguồn nào che, thông báo nêu rõ vì sao không còn nguồn nào."""
+        self.with_toggles(grok=False, qwen=False, deepseek=False)
+        ghi = {"steps": []}
+        self.meta_dang_nhap(meta_run=quy_trinh.meta_web.MetaWebError("Meta AI không thấy ô chọn file"))
+        with self.assertRaises(Exception):
+            self.gather(ghi=ghi)
+        buoc = {b["key"]: b for b in ghi["steps"]}
+        self.assertEqual(buoc["src:meta"]["status"], "error")
+        self.assertIn("không thấy ô chọn file", buoc["src:meta"]["detail"])
+        self.assertIn("Grok và Qwen đang tắt", buoc["src:meta"]["detail"])
+        self.assertNotIn("src:grok", buoc)
+        self.assertNotIn("src:qwen", buoc)
+        self.assertEqual(self.goi, [], "Grok và Qwen không được gọi")
+
+    def test_che_do_chay_thu_meta_thanh_cong_thi_dung_ket_qua_meta(self):
+        self.with_toggles(grok=False, qwen=False)
+        self.meta_dang_nhap()
+        _, _, by = self.gather()
+        self.assertEqual((by, self.goi), ("meta", ["meta"]))
 
     def test_grok_loi_thuong_khong_phai_het_luot_thi_cung_xuong_qwen(self):
         self.with_toggles()

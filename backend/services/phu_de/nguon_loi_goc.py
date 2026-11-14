@@ -7,12 +7,14 @@ Nguồn lỗi hoặc không phản hồi thì tự chuyển xuống nguồn sau.
   hoặc Meta AI lỗi / không phản hồi thì rơi xuống Grok rồi Qwen. Không giới hạn thời lượng (người dùng 14/11/2026: Meta AI vẫn nhận video dài hơn 1 giờ).
 - `grok_nghe` (MẶC ĐỊNH BẬT, người dùng 13/11/2026: "Grok nghe được âm thanh, công tắc mặc định mở"): gửi ÂM THANH của video cho Grok nghe để lấy lời gốc VÀ cảm xúc từng
   câu (xem `phu_de_grok`). Cần Grok đã đăng nhập; chưa đăng nhập hoặc Grok lỗi thì rơi xuống các nguồn sau như cũ.
+- `qwen_nghe` (MẶC ĐỊNH BẬT, công tắc RIÊNG từ 14/11/2026, người dùng: "tắt Grok với Qwen, chạy thử Meta AI"): Qwen nghe âm thanh khi Meta AI và Grok không cho ra lời. Trước đó dùng chung công tắc
+  với Grok; chưa từng đặt thì theo `grok_nghe`. Tắt cả `grok_nghe` và `qwen_nghe` thì chỉ còn Meta AI (và whisper / DeepSeek nếu bật) nên lỗi của Meta AI hiện thẳng, không bị che bởi nguồn khác.
 - `ocr_ai` (MẶC ĐỊNH TẮT, người dùng: "OCR phụ đề qua AI tắt chứ không bỏ"): đọc chữ in trên hình bằng AI (Grok / DeepSeek / Meta AI, xem `doc_chu`) khi tự chọn nguồn lời gốc của
   video có phụ đề cứng. Tắt thì video có phụ đề cứng cũng lấy lời từ âm thanh. KHÔNG ảnh hưởng việc người dùng chủ động bấm đọc chữ trên hình ở các nút riêng.
 - `deepseek_cuoi` (MẶC ĐỊNH BẬT, người dùng 14/11/2026: "DeepSeek ngoại lệ on/off nếu toàn bộ đều lỗi"): khi Meta AI, Grok, Qwen (và nhận dạng giọng nói tại máy nếu bật) đều không cho ra lời, mà video CÓ phụ đề
   cứng và DeepSeek (web chat, trang AI dịch) đã bật thì thử đọc chữ in trên hình như cách cuối. DeepSeek không nghe được âm thanh nên video không có chữ in trên hình thì công tắc này không có tác dụng.
 
-Biến môi trường ghi đè (ưu tiên hơn file): `LOI_GOC_META_NGHE=0|1`, `LOI_GOC_GROK_NGHE=0|1`, `LOI_GOC_OCR_AI=0|1`, `LOI_GOC_DEEPSEEK_CUOI=0|1`. Tra lúc gọi (không giữ trong biến cấp module) để test chặn được."""
+Biến môi trường ghi đè (ưu tiên hơn file): `LOI_GOC_META_NGHE=0|1`, `LOI_GOC_GROK_NGHE=0|1`, `LOI_GOC_QWEN_NGHE=0|1`, `LOI_GOC_OCR_AI=0|1`, `LOI_GOC_DEEPSEEK_CUOI=0|1`. Tra lúc gọi (không giữ trong biến cấp module) để test chặn được."""
 
 import os
 
@@ -22,8 +24,8 @@ from backend.cau_hinh import THU_MUC_DU_LIEU
 from backend.services.he_thong.luu_tru import doc_json, ghi_json
 
 CONFIG_FILE = THU_MUC_DU_LIEU / "loi_goc.json"
-MAC_DINH = {"meta_nghe": True, "grok_nghe": True, "ocr_ai": False, "deepseek_cuoi": True}
-_ENV = {"meta_nghe": "LOI_GOC_META_NGHE", "grok_nghe": "LOI_GOC_GROK_NGHE", "ocr_ai": "LOI_GOC_OCR_AI", "deepseek_cuoi": "LOI_GOC_DEEPSEEK_CUOI"}
+MAC_DINH = {"meta_nghe": True, "grok_nghe": True, "qwen_nghe": True, "ocr_ai": False, "deepseek_cuoi": True}
+_ENV = {"meta_nghe": "LOI_GOC_META_NGHE", "grok_nghe": "LOI_GOC_GROK_NGHE", "qwen_nghe": "LOI_GOC_QWEN_NGHE", "ocr_ai": "LOI_GOC_OCR_AI", "deepseek_cuoi": "LOI_GOC_DEEPSEEK_CUOI"}
 
 
 def _doc_file() -> dict:
@@ -34,12 +36,22 @@ def _doc_file() -> dict:
     return d if isinstance(d, dict) else {}
 
 
+def _lay_tu_file(khoa: str, cfg: dict) -> bool:
+    """Giá trị của `khoa` trong file cấu hình `cfg`. `qwen_nghe` CHƯA TỪNG được đặt thì THEO `grok_nghe` (trước 14/11/2026 Qwen dùng chung công tắc Grok): ai đã tắt Grok vẫn thấy Qwen tắt,
+    không bị bật ngầm sau khi nâng cấp."""
+    v = cfg.get(khoa)
+    if isinstance(v, bool):
+        return v
+    if khoa == "qwen_nghe":
+        return _lay_tu_file("grok_nghe", cfg)
+    return MAC_DINH[khoa]
+
+
 def _lay(khoa: str) -> bool:
     env = os.environ.get(_ENV[khoa])
     if env in ("0", "1"):
         return env == "1"
-    v = _doc_file().get(khoa)
-    return v if isinstance(v, bool) else MAC_DINH[khoa]
+    return _lay_tu_file(khoa, _doc_file())
 
 
 def meta_nghe_bat() -> bool:
@@ -57,19 +69,28 @@ def grok_nghe_bat() -> bool:
     return _lay("grok_nghe")
 
 
+def qwen_nghe_bat() -> bool:
+    """Có gửi âm thanh cho Qwen nghe (sau Meta AI và Grok) không (mặc định có). Công tắc RIÊNG với Grok (người dùng 14/11/2026: "thêm công tắc để tắt Grok với Qwen, chạy thử Meta AI");
+    chưa từng đặt thì theo `grok_nghe` như trước."""
+    return _lay("qwen_nghe")
+
+
 def ocr_ai_bat() -> bool:
     """Có tự đọc chữ in trên hình bằng AI cho video có phụ đề cứng không (mặc định không)."""
     return _lay("ocr_ai")
 
 
 def doc() -> dict:
-    """{meta_nghe, grok_nghe, ocr_ai, deepseek_cuoi} đang hiệu lực (đã tính biến môi trường)."""
+    """{meta_nghe, grok_nghe, qwen_nghe, ocr_ai, deepseek_cuoi} đang hiệu lực (đã tính biến môi trường)."""
     return {k: _lay(k) for k in MAC_DINH}
 
 
 def ghi(**thay_doi) -> dict:
-    """Đổi các công tắc (chỉ nhận khoá hợp lệ, giá trị bool) rồi trả `doc()`."""
+    """Đổi các công tắc (chỉ nhận khoá hợp lệ, giá trị bool) rồi trả `doc()`. Lần đầu có thay đổi mà file chưa có `qwen_nghe` thì CHỐT giá trị Qwen đang theo Grok (từ file, không phải
+    biến môi trường) trước khi áp thay đổi, để từ đó hai công tắc độc lập: đổi Grok không kéo theo Qwen."""
     cfg = _doc_file()
+    if thay_doi and "qwen_nghe" not in cfg:
+        cfg["qwen_nghe"] = _lay_tu_file("qwen_nghe", cfg)
     for k, v in thay_doi.items():
         if k in MAC_DINH and isinstance(v, bool):
             cfg[k] = v

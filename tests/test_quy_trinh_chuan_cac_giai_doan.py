@@ -476,7 +476,8 @@ class LayLoiGocTest(LibraryCase):
     def setUp(self):
         super().setUp()
         for p in (mock.patch.object(quy_trinh.nguon_loi_goc, "ocr_ai_bat", lambda: True),      # OCR bằng AI mặc định TẮT từ 13/11/2026; các test này kiểm đường OCR
-                  mock.patch.object(quy_trinh.nguon_loi_goc, "grok_nghe_bat", lambda: False)):  # và không để Grok nghe thật chen vào
+                  mock.patch.object(quy_trinh.nguon_loi_goc, "grok_nghe_bat", lambda: False),    # và không để Grok nghe thật chen vào
+                  mock.patch.object(quy_trinh.nguon_loi_goc, "qwen_nghe_bat", lambda: False)):   # (Qwen có công tắc riêng từ 14/11/2026, trước đó đi cùng công tắc Grok)
             p.start()
             self.addCleanup(p.stop)
 

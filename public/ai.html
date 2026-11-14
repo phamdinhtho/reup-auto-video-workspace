@@ -141,9 +141,11 @@
               </div>
               <div id="nlg-help" class="ai-tipbox" hidden><p class="hint">Thứ tự khi lấy lời gốc của video: bản đã lưu, phụ đề có sẵn của YouTube, (đọc chữ in trên hình nếu bạn bật), rồi NGHE theo thứ tự Meta AI (bản nhẹ: hình đen + giọng), Grok, Qwen, nhận dạng giọng nói tại máy (nếu bật), và cuối cùng DeepSeek đọc chữ in trên hình như ngoại lệ (nếu bật). Nguồn nào lỗi, không phản hồi hoặc chưa sẵn sàng thì tự chuyển xuống nguồn sau. Meta AI nhận cả video dài hơn 1 giờ (chỉ trả lời lâu hơn).</p><p class="hint">Grok nghe âm thanh trả cả lời gốc lẫn cảm xúc từng câu (theo giọng nói), nên bước "Gắn nhãn cảm xúc" của lồng tiếng dùng luôn nhãn này thay vì nhờ DeepSeek đoán từ chữ. Cần Grok đã đăng nhập (khối bên dưới).</p></div>
               <label class="check"><input id="nlg-meta" type="checkbox" autocomplete="off" disabled> Nghe bằng Meta AI trước (bản nhẹ: hình đen + giọng)</label>
-              <div id="nlg-meta-hint" class="hint">Mặc định bật. Meta AI đứng đầu; lỗi hoặc không phản hồi thì chuyển sang Grok, rồi Qwen.</div>
-              <label class="check"><input id="nlg-grok" type="checkbox" autocomplete="off" disabled> Gửi âm thanh qua Grok (rồi Qwen) để lấy lời gốc và cảm xúc</label>
-              <div id="nlg-grok-hint" class="hint">Mặc định bật. Video dài được chia đoạn khoảng 10 phút gửi lần lượt, mỗi đoạn là một đoạn chat mới trên grok.com.</div>
+              <div id="nlg-meta-hint" class="hint">Mặc định bật. Meta AI đứng đầu; lỗi hoặc không phản hồi thì chuyển sang Grok, rồi Qwen (nếu còn bật).</div>
+              <label class="check"><input id="nlg-grok" type="checkbox" autocomplete="off" disabled> Gửi âm thanh qua Grok để lấy lời gốc và cảm xúc</label>
+              <div id="nlg-grok-hint" class="hint">Mặc định bật. Video chỉ bị chia đoạn khi file âm thanh lớn hơn 150 MB.</div>
+              <label class="check"><input id="nlg-qwen" type="checkbox" autocomplete="off" disabled> Gửi âm thanh qua Qwen khi Meta AI và Grok không dùng được</label>
+              <div id="nlg-qwen-hint" class="hint">Mặc định bật. Tắt cả Grok và Qwen để chỉ chạy thử Meta AI: lỗi của Meta AI sẽ hiện thẳng, không bị nguồn khác che.</div>
               <label class="check"><input id="nlg-ocr" type="checkbox" autocomplete="off" disabled> Đọc chữ in trên hình bằng AI (phụ đề cứng)</label>
               <div class="hint">Mặc định tắt. Bật thì video có phụ đề in trên hình được đọc chữ trước (Grok, rồi DeepSeek), tắt thì video đó cũng lấy lời từ âm thanh. Các nút tự đọc chữ trên hình ở nơi khác vẫn dùng được.</div>
               <label class="check"><input id="nlg-ds" type="checkbox" autocomplete="off" disabled> DeepSeek đọc chữ in trên hình khi mọi nguồn nghe đều lỗi</label>

@@ -20,7 +20,7 @@ def _trang_thai_nguon() -> dict:
 
 @bo_dinh_tuyen.get("/api/loi-goc/nguon")
 async def lay_nguon_loi_goc():
-    """Bốn công tắc: Meta AI nghe (mặc định bật, đứng đầu), Grok/Qwen nghe (mặc định bật), đọc chữ trên hình bằng AI trước khi nghe (mặc định tắt) và DeepSeek đọc chữ như ngoại lệ cuối (mặc định bật), kèm đã đăng nhập Meta/Grok/Qwen và DeepSeek đã bật chưa."""
+    """Năm công tắc: Meta AI nghe (mặc định bật, đứng đầu), Grok nghe và Qwen nghe (riêng từng cái, mặc định bật), đọc chữ trên hình bằng AI trước khi nghe (mặc định tắt) và DeepSeek đọc chữ như ngoại lệ cuối (mặc định bật), kèm đã đăng nhập Meta/Grok/Qwen và DeepSeek đã bật chưa."""
     return _trang_thai_nguon()
 
 

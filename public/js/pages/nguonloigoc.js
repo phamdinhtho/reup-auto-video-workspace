@@ -1,25 +1,37 @@
 /* Trang AI dịch, tab "Lấy lời từ video": công tắc các nguồn lấy lời gốc dùng AI (backend/services/phu_de/nguon_loi_goc.py). Tiền tố `nlg`.
-   - Meta AI nghe bản nhẹ (hình đen + giọng): MẶC ĐỊNH BẬT, ĐỨNG ĐẦU các nguồn nghe (cần Meta AI đã đăng nhập).
-   - Grok nghe âm thanh để lấy lời gốc và cảm xúc (rồi Qwen khi Grok không dùng được): MẶC ĐỊNH BẬT (cần Grok đã đăng nhập, nếu chưa thì công tắc vẫn lưu nhưng nguồn này được bỏ qua).
+   - Meta AI nghe bản nhẹ (hình đen + giọng): MẶC ĐỊNH BẬT, ĐỨNG ĐẦU các nguồn nghe (cần Meta AI đã đăng nhập), nhận cả video dài hơn 1 giờ.
+   - Grok nghe âm thanh để lấy lời gốc và cảm xúc: MẶC ĐỊNH BẬT (cần Grok đã đăng nhập, nếu chưa thì công tắc vẫn lưu nhưng nguồn này được bỏ qua).
+   - Qwen nghe âm thanh khi Meta AI và Grok không dùng được: MẶC ĐỊNH BẬT, công tắc RIÊNG với Grok (14/11/2026: tắt cả hai để chỉ chạy thử Meta AI).
    - Đọc chữ in trên hình bằng AI (OCR phụ đề cứng): MẶC ĐỊNH TẮT.
    - DeepSeek đọc chữ in trên hình như ngoại lệ cuối khi mọi nguồn nghe đều lỗi: MẶC ĐỊNH BẬT (cần DeepSeek đã bật và video có phụ đề cứng). */
+
+const NLG_CONG_TAC = ["nlg-meta", "nlg-grok", "nlg-qwen", "nlg-ocr", "nlg-ds"];
 
 function nlgRender(d) {
   $("nlg-meta").checked = !!d.meta_nghe;
   $("nlg-grok").checked = !!d.grok_nghe;
+  $("nlg-qwen").checked = !!d.qwen_nghe;
   $("nlg-ocr").checked = !!d.ocr_ai;
   $("nlg-ds").checked = !!d.deepseek_cuoi;
-  for (const id of ["nlg-meta", "nlg-grok", "nlg-ocr", "nlg-ds"]) $(id).disabled = false;
-  $("nlg-meta-hint").textContent = !d.meta_nghe ? "Đang tắt: lời gốc nghe bằng Grok, rồi Qwen."
-    : d.meta_dang_nhap ? "Đang bật. Meta AI nghe trước (bản nhẹ, video không quá 1 giờ); lỗi hoặc không phản hồi thì chuyển sang Grok, rồi Qwen."
+  for (const id of NLG_CONG_TAC) $(id).disabled = false;
+  // Nguồn nghe kế tiếp sau Meta AI, theo công tắc đang bật.
+  const sau = [d.grok_nghe && "Grok", d.qwen_nghe && "Qwen"].filter(Boolean);
+  const sauText = sau.length ? sau.join(", rồi ") : "";
+  $("nlg-meta-hint").textContent = !d.meta_nghe ? (sau.length ? "Đang tắt: lời gốc nghe bằng " + sauText + "." : "Đang tắt, và Grok, Qwen cũng tắt: không còn nguồn nghe bằng AI nào.")
+    : d.meta_dang_nhap ? "Đang bật. Meta AI nghe trước (bản nhẹ, không giới hạn thời lượng)" + (sau.length ? "; lỗi hoặc không phản hồi thì chuyển sang " + sauText + "." : ". Grok và Qwen đang tắt nên lỗi của Meta AI sẽ hiện thẳng (chế độ chạy thử Meta AI).")
     : "Công tắc đang bật nhưng Meta AI CHƯA đăng nhập nên nguồn này đang bị bỏ qua: đăng nhập Meta AI ở khối bên dưới.";
   $("nlg-ds-hint").textContent = !d.deepseek_cuoi ? "Đang tắt: mọi nguồn nghe lỗi thì báo lỗi, không nhờ DeepSeek."
-    : d.deepseek_bat ? "Đang bật. Nếu Meta AI, Grok, Qwen đều lỗi và video có phụ đề in trên hình thì DeepSeek đọc chữ đó (DeepSeek không nghe được âm thanh)."
+    : d.deepseek_bat ? "Đang bật. Nếu mọi nguồn nghe đều lỗi và video có phụ đề in trên hình thì DeepSeek đọc chữ đó (DeepSeek không nghe được âm thanh)."
     : "Công tắc đang bật nhưng DeepSeek CHƯA bật nên ngoại lệ này chưa có tác dụng: bật DeepSeek ở khối bên dưới.";
   const hint = $("nlg-grok-hint");
   if (d.grok_nghe && !d.grok_dang_nhap) hint.textContent = "Công tắc đang bật nhưng Grok CHƯA đăng nhập nên nguồn này đang bị bỏ qua: đăng nhập ở khối Grok bên dưới.";
-  else if (d.grok_nghe) hint.textContent = "Đang bật. Video dài được chia đoạn khoảng 10 phút gửi lần lượt, mỗi đoạn là một đoạn chat mới trên grok.com.";
-  else hint.textContent = "Đang tắt: lời gốc lấy từ Meta AI (nếu bật), nhận dạng giọng nói tại máy hoặc chữ in trên hình.";
+  else if (d.grok_nghe) hint.textContent = "Đang bật. Video chỉ bị chia đoạn khi file âm thanh lớn hơn 150 MB.";
+  else hint.textContent = "Đang tắt: Grok không được hỏi.";
+  const hq = $("nlg-qwen-hint");
+  if (d.qwen_nghe && !d.qwen_dang_nhap) hq.textContent = "Công tắc đang bật nhưng Qwen CHƯA đăng nhập nên nguồn này đang bị bỏ qua: đăng nhập ở khối Qwen bên dưới.";
+  else if (d.qwen_nghe) hq.textContent = "Đang bật. Qwen chỉ nghe khi Meta AI và Grok không cho ra lời.";
+  else if (!d.grok_nghe && d.meta_nghe) hq.textContent = "Đang tắt, và Grok cũng tắt: chỉ còn Meta AI nghe (chế độ chạy thử Meta AI).";
+  else hq.textContent = "Đang tắt: Qwen không được hỏi.";
 }
 
 async function nlgLoad() {
@@ -46,6 +58,7 @@ async function nlgLuu(khoa, checkbox) {
 
 $("nlg-meta").addEventListener("change", () => nlgLuu("meta_nghe", $("nlg-meta")));
 $("nlg-grok").addEventListener("change", () => nlgLuu("grok_nghe", $("nlg-grok")));
+$("nlg-qwen").addEventListener("change", () => nlgLuu("qwen_nghe", $("nlg-qwen")));
 $("nlg-ocr").addEventListener("change", () => nlgLuu("ocr_ai", $("nlg-ocr")));
 $("nlg-ds").addEventListener("change", () => nlgLuu("deepseek_cuoi", $("nlg-ds")));
 

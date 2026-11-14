@@ -146,7 +146,8 @@ class NhapCookieGrok(BaseModel):
 class CapNhatNguonLoiGoc(BaseModel):
     """Công tắc nguồn lấy lời gốc dùng AI (xem services/phu_de/nguon_loi_goc.py); trường không gửi thì giữ nguyên."""
     meta_nghe: bool | None = None       # Meta AI nghe bản nhẹ (hình đen + giọng), nguồn nghe đứng đầu (mặc định bật)
-    grok_nghe: bool | None = None       # Grok nghe âm thanh lấy lời và cảm xúc (mặc định bật; cùng công tắc với Qwen nghe thay)
+    grok_nghe: bool | None = None       # Grok nghe âm thanh lấy lời và cảm xúc (mặc định bật)
+    qwen_nghe: bool | None = None       # Qwen nghe âm thanh khi Meta AI và Grok không dùng được (mặc định bật; công tắc riêng, chưa đặt thì theo grok_nghe)
     ocr_ai: bool | None = None          # đọc chữ in trên hình bằng AI cho video có phụ đề cứng (mặc định tắt)
     deepseek_cuoi: bool | None = None   # DeepSeek đọc chữ in trên hình như ngoại lệ cuối khi mọi nguồn nghe đều lỗi (mặc định bật; vẫn cần DeepSeek đã bật)
 
