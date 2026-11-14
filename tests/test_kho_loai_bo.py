@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from backend.shared.mo_hinh import LibraryExclude
+from backend.kho_video.models.kho import LibraryExclude
 from backend.kho_video.routes import kho as route
 from backend.kho_video.services import kho as lib
 from backend.kho_video.services import luu_vao_kho

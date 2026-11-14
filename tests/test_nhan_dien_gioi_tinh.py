@@ -6,7 +6,7 @@ from unittest import mock
 
 import numpy as np
 
-from backend.shared.mo_hinh import WorkflowOptions
+from backend.tu_dong_hoa.models.quy_trinh import WorkflowOptions
 from backend.dung_video.services import quy_trinh_chuan
 from backend.giong_noi.services import long_tieng, nhan_dien_gioi_tinh as ngt
 from backend.kho_video.services import kho as lib

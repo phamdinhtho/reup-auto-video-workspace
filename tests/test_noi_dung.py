@@ -15,7 +15,8 @@ from unittest import mock
 from fastapi import HTTPException
 from pydantic import ValidationError
 
-from backend.shared.mo_hinh import CapNhatWebChat, NdCaiDat, NdDangBai, NdMauPrompt, NdMucNhap, NdNhapFacebook, NdNhieuBai, NdTrang, NdXacNhanDang, NdYeuCauKeHoach
+from backend.ai.models.yeu_cau import CapNhatWebChat
+from backend.noi_dung.models.yeu_cau import NdCaiDat, NdDangBai, NdMauPrompt, NdMucNhap, NdNhapFacebook, NdNhieuBai, NdTrang, NdXacNhanDang, NdYeuCauKeHoach
 from backend.noi_dung.routes import noi_dung as R
 from backend.ai.services import chatgpt_web, claude_web, gemini_web, meta_web
 from backend.noi_dung.services import anh_phu_de, dang_bai, du_lieu as dl, lich, nhap_facebook, prompt as pr, san_xuat as sx

@@ -118,7 +118,7 @@ class SoLieuTest(unittest.TestCase):
         self.assertEqual([(n["id"], n["finishing"]) for n in ket_qua["next"]], [("do", True), ("moi", False)])
 
     def test_dang_cu_trong_tuy_chon_bi_bo_khi_luu(self):
-        from backend.shared.mo_hinh import WorkflowOptions
+        from backend.tu_dong_hoa.models.quy_trinh import WorkflowOptions
         o = WorkflowOptions(langs=["vi"], dang={"dich": ["0123456789ab"]})
         self.assertIsNone(wfs._options_dict(o)["dang"])                                         # đăng không còn là tuỳ chọn của quy trình
 

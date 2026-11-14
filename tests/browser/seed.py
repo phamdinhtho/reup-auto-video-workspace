@@ -67,7 +67,7 @@ profiles = [
 (DATA / "profiles.json").write_text(json.dumps(profiles, ensure_ascii=False, indent=2), encoding="utf-8")
 
 # Quy trình theo lịch: tạo qua service để đúng hình dạng dữ liệu, rồi cố định mã và thời gian tạo
-from backend.shared.mo_hinh import WorkflowOptions  # noqa: E402
+from backend.tu_dong_hoa.models.quy_trinh import WorkflowOptions
 from backend.tu_dong_hoa.services import quy_trinh
 
 quy_trinh.create(

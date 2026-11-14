@@ -2,7 +2,8 @@
 "Không tạo được tác vụ lồng tiếng". Server phải nhận và bỏ giới tính chưa có giọng; `cues_by` phải nhận mọi nguồn lời gốc."""
 import unittest
 
-from backend.shared.mo_hinh import LibraryProcess, WorkflowOptions
+from backend.kho_video.models.kho import LibraryProcess
+from backend.tu_dong_hoa.models.quy_trinh import WorkflowOptions
 from backend.tu_dong_hoa.services import quy_trinh
 
 FEMALE = {"vi": "vieneu:Trúc Ly"}

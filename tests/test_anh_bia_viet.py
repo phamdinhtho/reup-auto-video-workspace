@@ -7,7 +7,7 @@ from unittest import mock
 
 from fastapi import HTTPException
 
-from backend.shared.mo_hinh import WorkflowOptions
+from backend.tu_dong_hoa.models.quy_trinh import WorkflowOptions
 from backend.ai.services import anh_bia_viet
 from backend.tu_dong_hoa.services import quy_trinh
 

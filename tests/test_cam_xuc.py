@@ -11,7 +11,9 @@ import unittest
 import wave
 from unittest import mock
 
-from backend.shared.mo_hinh import DubJob, EditSource, WorkflowOptions
+from backend.dung_video.models.chinh_sua import EditSource
+from backend.giong_noi.models.long_tieng import DubJob
+from backend.tu_dong_hoa.models.quy_trinh import WorkflowOptions
 from backend.ai.services import chat_web, dich_dai
 from backend.dung_video.services import quy_trinh_chuan
 from backend.giong_noi.services import cam_xuc, giong_vieneu, long_tieng

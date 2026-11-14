@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from backend.shared.mo_hinh import SubStyle, WatermarkText
+from backend.dung_video.models.chinh_sua import SubStyle, WatermarkText
 from backend.phu_de.services import dot_phu_de
 
 CHU = "Phần 6 | Ai Nói Công Tử Ăn Chơi Không Thể Làm Trạng Nguyên? ẦỬƠỂẠ ắằẵặ ịỵ đĐ"

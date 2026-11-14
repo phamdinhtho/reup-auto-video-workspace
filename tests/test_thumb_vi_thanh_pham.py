@@ -11,7 +11,8 @@ import tempfile
 import unittest
 from unittest import mock
 
-from backend.shared.mo_hinh import DangTrinhDuyet, WorkflowOptions
+from backend.tu_dong_hoa.models.dang_bai import DangTrinhDuyet
+from backend.tu_dong_hoa.models.quy_trinh import WorkflowOptions
 from backend.ai.services import anh_bia_viet, chu_anh_bia
 from backend.dung_video.services import anh_bia_moi, quy_trinh_chuan
 from backend.kho_video.services import kho as lib

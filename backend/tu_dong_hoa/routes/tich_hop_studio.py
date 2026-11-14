@@ -3,7 +3,7 @@
 from fastapi import APIRouter
 from fastapi.concurrency import run_in_threadpool
 
-from backend.shared.mo_hinh import CapNhatCauHinhStudio, YeuCauGuiStudio
+from backend.tu_dong_hoa.models.lich_studio import CapNhatCauHinhStudio, YeuCauGuiStudio
 from backend.kho_video.services import kho
 from backend.tang.services import san_sang
 from backend.tu_dong_hoa.services import gui_studio as dich_vu_studio

@@ -7,7 +7,7 @@ from unittest import mock
 
 from fastapi import HTTPException
 
-from backend.shared.mo_hinh import EditJob
+from backend.dung_video.models.chinh_sua import EditJob
 from backend.dung_video.services import bien_tap
 from backend.kho_video.services import kho as lib
 

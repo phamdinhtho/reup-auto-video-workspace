@@ -5,7 +5,9 @@ from pathlib import Path
 import unittest
 from unittest import mock
 
-from backend.shared.mo_hinh import AutoEdit, DubJob, EditRegion, EditSource
+from backend.dung_video.models.chinh_sua import EditRegion, EditSource
+from backend.dung_video.models.tu_dong_chinh_sua import AutoEdit
+from backend.giong_noi.models.long_tieng import DubJob
 from backend.giong_noi.services import long_tieng
 from backend.shared.tac_vu import co_so_tac_vu
 from backend.kho_video.services import kho as lib

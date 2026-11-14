@@ -9,7 +9,7 @@ from unittest import mock
 
 from fastapi import HTTPException
 
-from backend.shared.mo_hinh import LibraryWorkflow
+from backend.kho_video.models.kho import LibraryWorkflow
 from backend.kho_video.routes import kho as route
 from backend.kho_video.services import kho as lib
 from backend.tu_dong_hoa.services import quy_trinh

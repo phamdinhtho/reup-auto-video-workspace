@@ -3,7 +3,7 @@
 from fastapi import APIRouter
 from fastapi.concurrency import run_in_threadpool
 
-from backend.shared.mo_hinh import AnalyzeRequest
+from backend.tai_ve.models.yeu_cau import AnalyzeRequest
 from backend.tai_ve.services.phan_tich_video import phan_tich_hoac_bao_loi as phan_tich_hoac_bao_loi
 from backend.tai_ve.services.ma_tai import dang_ky_ma_tai
 

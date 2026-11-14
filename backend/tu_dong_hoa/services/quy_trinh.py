@@ -25,7 +25,9 @@ import time
 from fastapi import HTTPException
 
 from backend.shared.constants.cau_hinh import CO_BIEN_TAP, FFMPEG, THU_MUC_BIEN_TAP, THU_MUC_DU_LIEU
-from backend.shared.mo_hinh import DubJob, EditRegion, EditSource, WorkflowOptions
+from backend.dung_video.models.chinh_sua import EditRegion, EditSource
+from backend.giong_noi.models.long_tieng import DubJob
+from backend.tu_dong_hoa.models.quy_trinh import WorkflowOptions
 from backend.kho_video.services import kho as lib
 from backend.kho_video.services import chuoi_phan
 from backend.giong_noi.services import long_tieng, nhan_dien_gioi_tinh

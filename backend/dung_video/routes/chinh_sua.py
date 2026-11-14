@@ -12,7 +12,7 @@ from fastapi import APIRouter, HTTPException, Query, Request as HTTPRequest
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, Response
 
-from backend.shared.mo_hinh import ComposeJob, DetectRegions, EditJob, TrackObject, WatermarkText
+from backend.dung_video.models.chinh_sua import ComposeJob, DetectRegions, EditJob, TrackObject, WatermarkText
 from backend.phu_de.services.nhan_dien_vung import tim_vung_logo_phu_de
 from backend.giong_noi.services.long_tieng import srt_locale
 from backend.dung_video.services import theo_vat_the, thu_vien_logo

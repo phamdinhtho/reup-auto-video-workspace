@@ -10,7 +10,7 @@ from unittest import mock
 from PIL import Image, ImageDraw
 
 from backend.kho_video.routes import kho as routes
-from backend.shared.mo_hinh import LibraryOcr
+from backend.kho_video.models.kho import LibraryOcr
 from backend.phu_de.services import doc_chu
 from backend.ai.services import chat_web
 

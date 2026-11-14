@@ -10,7 +10,7 @@ from unittest import mock
 
 import numpy as np
 
-from backend.shared.mo_hinh import WorkflowOptions
+from backend.tu_dong_hoa.models.quy_trinh import WorkflowOptions
 from backend.ai.services import lam_moi_thumbnail
 from backend.dung_video.services import anh_bia_moi, quy_trinh_chuan, tach_nhan_vat as nv
 from backend.tu_dong_hoa.services import quy_trinh

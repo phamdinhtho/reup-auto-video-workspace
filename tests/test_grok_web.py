@@ -10,7 +10,7 @@ from unittest import mock
 
 from fastapi import HTTPException
 
-from backend.shared.mo_hinh import NhapCookieGrok
+from backend.ai.models.yeu_cau import NhapCookieGrok
 from backend.ai.routes import quan_ly_ai as route
 from backend.ai.services import grok_web as g
 

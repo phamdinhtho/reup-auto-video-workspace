@@ -7,7 +7,7 @@ import unittest
 from unittest import mock
 
 from backend.kho_video.routes import kho as cac_tuyen_kho
-from backend.shared.mo_hinh import LibraryCleanup
+from backend.kho_video.models.kho import LibraryCleanup
 from backend.kho_video.services import don_kho
 from backend.kho_video.services import kho
 

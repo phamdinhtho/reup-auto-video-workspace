@@ -12,7 +12,7 @@ import time
 from fastapi import HTTPException
 
 from backend.shared.constants.cau_hinh import CHUOI_DAI_DIEN_BILIBILI, CO_BIEN_TAP, FFMPEG, FFPROBE, THU_MUC_BIEN_TAP, THU_MUC_DU_LIEU
-from backend.shared.mo_hinh import EditSource
+from backend.dung_video.models.chinh_sua import EditSource
 from backend.tai_ve.services.ma_tai import THOI_HAN_MA_TAI, _khoa_ma_tai, _cac_ma_tai, header_cho_url, url_dang_hoat_dong
 from backend.database.luu_tru import tao_ma_moi
 

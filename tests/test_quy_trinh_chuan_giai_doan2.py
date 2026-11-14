@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from backend.shared.mo_hinh import WorkflowOptions
+from backend.tu_dong_hoa.models.quy_trinh import WorkflowOptions
 from backend.giong_noi.services import long_tieng, nhan_dang_giong
 from backend.tu_dong_hoa.services import quy_trinh
 from backend.kho_video.services import kho as lib

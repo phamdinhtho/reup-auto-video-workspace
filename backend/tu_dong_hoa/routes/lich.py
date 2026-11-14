@@ -3,7 +3,7 @@
 from fastapi import APIRouter, HTTPException
 from fastapi.concurrency import run_in_threadpool
 
-from backend.shared.mo_hinh import ScheduleUpdate
+from backend.tu_dong_hoa.models.lich_studio import ScheduleUpdate
 from backend.tu_dong_hoa.services import lich as dich_vu_lich
 
 

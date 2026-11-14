@@ -122,7 +122,7 @@ mục Kho ────────────────────┴─► 
 1. Thêm một dòng `Stage(...)` vào `STAGES` ở `backend/dung_video/services/quy_trinh_chuan.py`, đúng thứ tự (đứng sau mọi công đoạn nó cần; sai thứ tự
    hoặc trùng mã thì lỗi ngay lúc import). Khai báo `needs`, `options` (khoá của `WorkflowOptions` làm đổi kết quả) và
    `when` (khi nào áp dụng).
-2. Nếu công đoạn có tuỳ chọn mới, thêm trường vào `WorkflowOptions` (`backend/shared/mo_hinh.py`).
+2. Nếu công đoạn có tuỳ chọn mới, thêm trường vào `WorkflowOptions` (`backend/tu_dong_hoa/models/quy_trinh.py`).
 3. Nơi chạy công đoạn gọi `quy_trinh._mark(item_id, opts, "success" | "failed", ("mã",))` khi xong. Không cần sửa chỗ
    nào khác để có trạng thái, `stale` và rerun dây chuyền.
 4. Nếu công đoạn tạo kết quả có thể dùng lại, lưu cạnh video như `cues.json`/`tr.json` và thêm bước xoá vào

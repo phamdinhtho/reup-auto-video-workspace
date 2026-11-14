@@ -7,10 +7,8 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, PlainTextResponse
 
-from backend.shared.mo_hinh import (
-    CapNhatWebChat, NdBoQuaAnh, NdCaiDat, NdChonAnh, NdMauPrompt, NdNhieuBai, NdSuaBai, NdSuaTrang, NdTrang, NdTrangThaiBai,
-    NdDangBai, NdNhapFacebook, NdXacNhanDang, NdYeuCauKeHoach,
-)
+from backend.ai.models.yeu_cau import CapNhatWebChat
+from backend.noi_dung.models.yeu_cau import NdBoQuaAnh, NdCaiDat, NdChonAnh, NdMauPrompt, NdNhieuBai, NdSuaBai, NdSuaTrang, NdTrang, NdTrangThaiBai, NdDangBai, NdNhapFacebook, NdXacNhanDang, NdYeuCauKeHoach
 from backend.ai.services import chatgpt_web, claude_web, gemini_web, meta_web
 from backend.noi_dung.services import dang_bai, du_lieu as dl, lich, nhap_facebook, san_xuat as sx
 

@@ -11,7 +11,7 @@ from unittest import mock
 
 from fastapi import HTTPException
 
-from backend.shared.mo_hinh import EditSource
+from backend.dung_video.models.chinh_sua import EditSource
 from backend.shared.tac_vu import co_so_tac_vu
 
 FFMPEG = shutil.which("ffmpeg")

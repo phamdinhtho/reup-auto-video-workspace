@@ -9,7 +9,7 @@ import unittest
 
 from fastapi import HTTPException
 
-from backend.shared.mo_hinh import ComposeJob, EditSource
+from backend.dung_video.models.chinh_sua import ComposeJob, EditSource
 from backend.dung_video.services import bien_tap
 
 SRC = EditSource(kind="upload", ref="x")                  # chỉ để thoả schema; _build_compose nhận đường dẫn đã resolve

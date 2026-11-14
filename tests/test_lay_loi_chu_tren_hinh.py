@@ -4,7 +4,7 @@ và nút chạy tay; lỗi thì rơi xuống nguồn nghe, huỷ thì dừng h�
 import unittest
 from unittest import mock
 
-from backend.shared.mo_hinh import WorkflowOptions
+from backend.tu_dong_hoa.models.quy_trinh import WorkflowOptions
 from backend.tu_dong_hoa.services import quy_trinh
 from backend.dung_video.services import quy_trinh_chuan
 

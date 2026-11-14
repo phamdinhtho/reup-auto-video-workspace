@@ -5,7 +5,7 @@ import json
 from fastapi import APIRouter, HTTPException
 from fastapi.concurrency import run_in_threadpool
 
-from backend.shared.mo_hinh import YeuCauKhoiPhucSaoLuu
+from backend.he_thong.models.yeu_cau import YeuCauKhoiPhucSaoLuu
 from backend.he_thong.services import sao_luu_cau_hinh as dich_vu_sao_luu
 
 

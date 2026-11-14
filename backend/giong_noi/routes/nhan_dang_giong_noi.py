@@ -6,7 +6,7 @@ import threading
 from fastapi import APIRouter, HTTPException
 from fastapi.concurrency import run_in_threadpool
 
-from backend.shared.mo_hinh import ModelReq, SttJob
+from backend.giong_noi.models.long_tieng import ModelReq, SttJob
 from backend.shared.tac_vu.co_so_tac_vu import _tac_vu_moi, _yeu_cau_bien_tap, _giai_nguon
 from backend.giong_noi.services.nhan_dang_giong import _detect_language, _run_model_job, _run_stt_job
 

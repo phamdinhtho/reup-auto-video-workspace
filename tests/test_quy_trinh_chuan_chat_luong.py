@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from backend.shared.mo_hinh import AutoEdit
+from backend.dung_video.models.tu_dong_chinh_sua import AutoEdit
 from backend.giong_noi.services import long_tieng
 from backend.tai_ve.services import nen_tang
 

@@ -9,7 +9,8 @@ import time
 import unittest
 from pathlib import Path
 
-from backend.shared.mo_hinh import AutoEdit, CoverText, EditJob, EditRegion, WatermarkText
+from backend.dung_video.models.chinh_sua import EditJob, EditRegion, WatermarkText
+from backend.dung_video.models.tu_dong_chinh_sua import AutoEdit, CoverText
 from backend.dung_video.services import che_theo_cua_so, tim_chu_can_che as tc
 
 

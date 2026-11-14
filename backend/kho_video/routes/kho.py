@@ -8,10 +8,8 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse
 
 from backend.shared.constants.cau_hinh import THU_MUC_GOC
-from backend.shared.mo_hinh import (
-    LibraryBatch, LibraryChiaDai, LibraryCheck, LibraryCleanup, LibraryCleanupCompleted, LibraryExclude, LibraryCrawl, LibraryEstimate, LibraryJoin, LibraryNewCover, LibraryOcr, LibraryProcess,
-    LibraryParams, LibrarySave, LibrarySplit, LibrarySrcLang, LibraryTrackRegions, LibraryTranscript, LibraryTrim, LibraryWorkflow, WorkflowOptions,
-)
+from backend.kho_video.models.kho import LibraryBatch, LibraryChiaDai, LibraryCheck, LibraryCleanup, LibraryCleanupCompleted, LibraryExclude, LibraryCrawl, LibraryEstimate, LibraryJoin, LibraryNewCover, LibraryOcr, LibraryProcess, LibraryParams, LibrarySave, LibrarySplit, LibrarySrcLang, LibraryTrackRegions, LibraryTranscript, LibraryTrim, LibraryWorkflow
+from backend.tu_dong_hoa.models.quy_trinh import WorkflowOptions
 from backend.kho_video.services import don_kho
 from backend.he_thong.services import uoc_tinh
 from backend.kho_video.services import kho as lib

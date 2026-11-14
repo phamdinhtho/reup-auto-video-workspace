@@ -11,7 +11,7 @@ from unittest import mock
 
 import numpy as np
 
-from backend.shared.mo_hinh import WorkflowOptions
+from backend.tu_dong_hoa.models.quy_trinh import WorkflowOptions
 from backend.giong_noi.services import long_tieng, nhan_dien_gioi_tinh as ngt
 from backend.tu_dong_hoa.services import quy_trinh
 
@@ -178,7 +178,8 @@ class CueGendersTrongQuyTrinh(unittest.TestCase):
         self.assertFalse(info["split"])
 
 
-from backend.shared.mo_hinh import DubJob, EditSource
+from backend.dung_video.models.chinh_sua import EditSource
+from backend.giong_noi.models.long_tieng import DubJob
 from tests.moi_truong_long_tieng import HAVE_FFMPEG, DubEnvCase, ff
 
 

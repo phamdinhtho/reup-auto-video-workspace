@@ -3,7 +3,7 @@
 from fastapi import APIRouter
 from fastapi.concurrency import run_in_threadpool
 
-from backend.shared.mo_hinh import YeuCauKhoiPhucFirebase
+from backend.he_thong.models.yeu_cau import YeuCauKhoiPhucFirebase
 from backend.database import dong_bo_firebase as dich_vu_firebase
 
 

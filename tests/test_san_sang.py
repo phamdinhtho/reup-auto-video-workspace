@@ -263,7 +263,7 @@ class CacDuongVaoHangChoTest(NenCong):
             self.assertEqual(tang_studio.dang_mot_thanh_pham("p", ["d"], chay_thu=True), [{"id": "v"}])
 
     def test_nut_dang_tay_o_kho_va_gui_studio_lan_dau_bi_chan(self):
-        from backend.shared.mo_hinh import YeuCauDang
+        from backend.tu_dong_hoa.models.dang_bai import YeuCauDang
         from backend.tu_dong_hoa.routes import dang_trinh_duyet as route_dang, tich_hop_studio as route_studio
         self.chay({"voice": chuan.FAILED})
         with self.assertRaises(HTTPException) as c:

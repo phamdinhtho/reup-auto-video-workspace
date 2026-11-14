@@ -11,7 +11,10 @@ from unittest import mock
 
 from fastapi import HTTPException
 
-from backend.shared.mo_hinh import AutoEdit, EditRegion, LibraryTrackRegions, WorkflowOptions
+from backend.dung_video.models.chinh_sua import EditRegion
+from backend.dung_video.models.tu_dong_chinh_sua import AutoEdit
+from backend.kho_video.models.kho import LibraryTrackRegions
+from backend.tu_dong_hoa.models.quy_trinh import WorkflowOptions
 from backend.kho_video.routes import kho as route
 from backend.dung_video.services import che_vung_dong, quy_trinh_chuan
 from backend.giong_noi.services import long_tieng

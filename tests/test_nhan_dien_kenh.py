@@ -9,7 +9,7 @@ from unittest import mock
 
 from fastapi import HTTPException
 from backend.kho_video.routes.kenh import api_profiles_resolve
-from backend.shared.mo_hinh import ProfileCreate
+from backend.kho_video.models.kho import ProfileCreate
 from backend.kho_video.services import kenh
 
 

@@ -7,7 +7,8 @@ import time
 import unittest
 from unittest import mock
 
-from backend.shared.mo_hinh import DubJob, EditSource
+from backend.dung_video.models.chinh_sua import EditSource
+from backend.giong_noi.models.long_tieng import DubJob
 from backend.giong_noi.services import long_tieng
 
 from tests.moi_truong_long_tieng import HAVE_FFMPEG, DubEnvCase

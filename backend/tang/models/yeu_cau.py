@@ -1,0 +1,39 @@
+"""Mô hình yêu cầu của ba tầng (việc lịch, đăng thành phẩm tay, duyệt Studio)."""
+
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+
+class ViecTangTao(BaseModel):
+    """Tạo một việc lịch trong một tầng (xem he_thong/services/lich_tang.py)."""
+    loai: str = Field(min_length=1, max_length=40)
+    ten: str = Field(min_length=1, max_length=80)
+    bat: bool = False                         # mặc định TẮT: việc mới phải được bật có chủ đích
+    che_do: Literal["khoang", "hang_ngay"] = "khoang"
+    moi_gio: float = Field(6, ge=0.05, le=720)
+    luc: str = Field("08:00", max_length=5)
+    tham_so: dict = Field(default_factory=dict)
+
+
+class ViecTangSua(BaseModel):
+    ten: str | None = Field(None, min_length=1, max_length=80)
+    bat: bool | None = None
+    che_do: Literal["khoang", "hang_ngay"] | None = None
+    moi_gio: float | None = Field(None, ge=0.05, le=720)
+    luc: str | None = Field(None, max_length=5)
+    tham_so: dict | None = None
+
+
+class DangThanhPhamTay(BaseModel):
+    """Trang Reels: đăng các thành phẩm đã chọn lên các nơi đã chọn (mỗi nền tảng một nơi)."""
+    ma_muc: list[str] = Field(min_length=1, max_length=50)
+    dich_ids: list[str] = Field(min_length=1, max_length=4)
+    nhan_ai: bool = False
+    chay_thu: bool = False                    # chạy tới nút đăng cuối rồi dừng: không đăng, không đánh dấu Hoàn thành
+
+
+class DuyetStudioTay(BaseModel):
+    """Duyệt thủ công một thành phẩm vào hàng chờ Studio (bỏ qua lý do về bước xử lý, ghi dấu và ghi chú)."""
+    bat: bool
+    ghi_chu: str = Field("", max_length=200)

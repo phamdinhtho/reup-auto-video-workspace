@@ -9,7 +9,9 @@ import unittest
 from fastapi import HTTPException
 from pydantic import ValidationError
 
-from backend.shared.mo_hinh import AutoEdit, EditCrop, EditJob, WorkflowOptions
+from backend.dung_video.models.chinh_sua import EditCrop, EditJob
+from backend.dung_video.models.tu_dong_chinh_sua import AutoEdit
+from backend.tu_dong_hoa.models.quy_trinh import WorkflowOptions
 from backend.dung_video.services import bien_tap
 from backend.dung_video.services import quy_trinh_chuan
 from backend.giong_noi.services import long_tieng

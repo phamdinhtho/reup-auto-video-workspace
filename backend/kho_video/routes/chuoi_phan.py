@@ -3,7 +3,7 @@
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.concurrency import run_in_threadpool
 
-from backend.shared.mo_hinh import ChuoiPhanDoiTen
+from backend.kho_video.models.kho import ChuoiPhanDoiTen
 from backend.kho_video.services import chuoi_phan
 
 router = APIRouter()

@@ -3,10 +3,7 @@
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.concurrency import run_in_threadpool
 
-from backend.shared.mo_hinh import (
-    YeuCauKiemTraKetNoiAI, BatTatDichBangKhoa, TaoKhoaAI, CapNhatKhoaAI, YeuCauXemTruocModelAI, YeuCauDichVanBan, CapNhatWebChat,
-    NhapCookieGrok,
-)
+from backend.ai.models.yeu_cau import YeuCauKiemTraKetNoiAI, BatTatDichBangKhoa, TaoKhoaAI, CapNhatKhoaAI, YeuCauXemTruocModelAI, YeuCauDichVanBan, CapNhatWebChat, NhapCookieGrok
 from backend.ai.services import chatgpt_web
 from backend.ai.services import gemini_web
 from backend.ai.services import grok_web

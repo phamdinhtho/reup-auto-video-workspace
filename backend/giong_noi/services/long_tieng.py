@@ -16,7 +16,8 @@ import time
 import wave
 import zipfile
 
-from backend.shared.mo_hinh import DubJob, EditJob, EditLogo, EditRegion, EditSource, SubStyle
+from backend.dung_video.models.chinh_sua import EditJob, EditLogo, EditRegion, EditSource, SubStyle
+from backend.giong_noi.models.long_tieng import DubJob
 from backend.phu_de.services import che_phu_de, dot_phu_de
 from backend.dung_video.services.bien_tap import (FRAME_SIZES, WM_DOI_CHO_MAC_DINH_PHUT, _build_ffmpeg, _loc_hinh, _region_filter, anh_xa_y_dau_ra, chuan_bi_vung_dong,
                                                   doi_ten_nhan, hinh_hoc_dau_ra, vung_dong)

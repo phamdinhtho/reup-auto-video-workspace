@@ -18,7 +18,8 @@ import os
 import threading
 import unicodedata
 
-from backend.shared.mo_hinh import CoverText, EditRegion
+from backend.dung_video.models.chinh_sua import EditRegion
+from backend.dung_video.models.tu_dong_chinh_sua import CoverText
 from backend.dung_video.services.theo_vat_the import kich_thuoc_khung, mo_giai_ma
 from backend.shared.constants.cau_hinh import THU_MUC_BIEN_TAP
 

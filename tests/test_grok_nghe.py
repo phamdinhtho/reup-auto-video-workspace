@@ -6,7 +6,8 @@ import tempfile
 import unittest
 from unittest import mock
 
-from backend.shared.mo_hinh import DubJob, EditSource
+from backend.dung_video.models.chinh_sua import EditSource
+from backend.giong_noi.models.long_tieng import DubJob
 from backend.ai.services import chat_web, grok_web, qwen_web
 from backend.giong_noi.services import cam_xuc, long_tieng
 from backend.kho_video.services import kho as lib
@@ -410,7 +411,7 @@ class KiemTraNgheTest(unittest.TestCase):
 class NguonLoiGocRouteTest(unittest.TestCase):
     def test_get_va_put_cong_tac(self):
         import asyncio
-        from backend.shared.mo_hinh import CapNhatNguonLoiGoc
+        from backend.phu_de.models.yeu_cau import CapNhatNguonLoiGoc
         from backend.phu_de.routes import lay_phu_de
         with tempfile.TemporaryDirectory() as td, mock.patch.object(nguon_loi_goc, "CONFIG_FILE", Path(td) / "loi_goc.json"), \
                 mock.patch.dict(os.environ, {}, clear=False), mock.patch.object(grok_web, "da_dang_nhap", return_value=False), \

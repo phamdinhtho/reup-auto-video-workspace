@@ -9,7 +9,9 @@ import subprocess
 import tempfile
 import unittest
 
-from backend.shared.mo_hinh import AutoEdit, EditJob, EditWatermark, WorkflowOptions
+from backend.dung_video.models.chinh_sua import EditJob, EditWatermark
+from backend.dung_video.models.tu_dong_chinh_sua import AutoEdit
+from backend.tu_dong_hoa.models.quy_trinh import WorkflowOptions
 from backend.dung_video.services import bien_tap, quy_trinh_chuan
 from backend.shared.constants.cau_hinh import FFMPEG, FFPROBE
 from backend.phu_de.services import dot_phu_de

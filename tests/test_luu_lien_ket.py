@@ -11,7 +11,7 @@ from unittest import mock
 
 from fastapi import HTTPException
 
-from backend.shared.mo_hinh import LibrarySave
+from backend.kho_video.models.kho import LibrarySave
 from backend.kho_video.services import kho as lib
 from backend.kho_video.services import luu_vao_kho as save
 from backend.tai_ve.services import snap_wc

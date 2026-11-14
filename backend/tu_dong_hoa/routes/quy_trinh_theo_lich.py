@@ -4,7 +4,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 
-from backend.shared.mo_hinh import TaoQuyTrinh, CapNhatQuyTrinh, ChayQuyTrinh
+from backend.tu_dong_hoa.models.quy_trinh import TaoQuyTrinh, CapNhatQuyTrinh, ChayQuyTrinh
 from backend.tu_dong_hoa.services import nen_mau_quy_trinh, quy_trinh as dich_vu_quy_trinh
 
 

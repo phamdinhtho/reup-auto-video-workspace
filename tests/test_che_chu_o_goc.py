@@ -9,7 +9,8 @@ from pathlib import Path
 
 import numpy as np
 
-from backend.shared.mo_hinh import AutoEdit, CoverCorners, EditJob
+from backend.dung_video.models.chinh_sua import EditJob
+from backend.dung_video.models.tu_dong_chinh_sua import AutoEdit, CoverCorners
 from backend.dung_video.services import tim_chu_can_che as tc
 from tests.test_che_chu_theo_noi_dung import _san_sang_that, doc_khung
 
@@ -176,7 +177,7 @@ class ChayThatGocTest(unittest.TestCase):
         self.assertLess(t_cuoi, 5.5)                                                       # chữ rời góc trái trên lúc giây 4: không che tiếp tới hết video
 
     def test_toc_do_render_ngang_mot_vung_che_co_dinh(self):
-        from backend.shared.mo_hinh import EditRegion
+        from backend.dung_video.models.chinh_sua import EditRegion
         goc = CoverCorners(corners=["tl", "br"], w=0.55, h=0.12)
         vung, _ = tc.dung_vung_goc(str(self.video), 0.0, None, 10.0, goc)
         _, co = self._render(vung, "do1")

@@ -10,7 +10,7 @@ import time
 from fastapi import HTTPException
 from pydantic import ValidationError
 
-from backend.shared.mo_hinh import WorkflowOptions, WorkflowSchedule
+from backend.tu_dong_hoa.models.quy_trinh import WorkflowOptions, WorkflowSchedule
 from backend.database import csdl_chinh
 from backend.kho_video.services import kho
 from backend.kho_video.services import kenh as dich_vu_kenh

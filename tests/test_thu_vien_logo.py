@@ -11,7 +11,7 @@ from unittest import mock
 
 from fastapi import HTTPException
 
-from backend.shared.mo_hinh import AutoEdit, AutoEditLogo
+from backend.dung_video.models.tu_dong_chinh_sua import AutoEdit, AutoEditLogo
 from backend.dung_video.services import thu_vien_logo as tv
 
 
