@@ -40,6 +40,7 @@ import time
 from fastapi import HTTPException
 
 from backend.cau_hinh import THU_MUC_DU_LIEU
+from backend.services.ai.canh_phien_ranh import canh_phien_ranh
 from backend.services.tai_ve import trinh_duyet_bilibili
 from backend.services.he_thong import trinh_duyet_chung
 from backend.services.he_thong.luu_tru import doc_json, ghi_json
@@ -391,15 +392,8 @@ def _page():
 
 
 def _reap_idle() -> None:
-    """Luồng nền: đóng cửa sổ dịch khi rảnh quá IDLE_CLOSE giây (không chen vào lúc đang dịch hay đang đăng nhập)."""
-    while True:
-        time.sleep(10)
-        s = _session
-        if s is not None and time.time() - s["used"] > IDLE_CLOSE and _browser_lock.acquire(blocking=False):
-            try:
-                _close_session()
-            finally:
-                _browser_lock.release()
+    """Luồng nền: đóng cửa sổ khi rảnh quá IDLE_CLOSE giây, không chen vào lúc đang dùng (xem canh_phien_ranh)."""
+    canh_phien_ranh(lambda: _session, lambda: IDLE_CLOSE, lambda: _browser_lock, lambda: _close_session())
 
 
 # Dán ảnh vào ô chat bằng sự kiện paste (không cần chọn file): đã đo trên chat.deepseek.com (16/10/2026), ảnh hiện thành hình

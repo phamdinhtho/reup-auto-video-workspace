@@ -91,10 +91,6 @@ def hoi_ai_chu(prompt: str, done, trang_id: str = "") -> tuple[str, str, str]:
                     + ("" if len(thu) > 1 else " Bật ChatGPT dự phòng ở tab Kết nối & lịch để tiếp tục khi Claude hết lượt."))
 
 
-def claude_san_sang() -> bool:
-    return ai_chu_san_sang()
-
-
 def nguon_anh() -> list[str]:
     """AI tạo ảnh dùng được, theo thứ tự thử: Gemini (chính) rồi Meta AI (phụ)."""
     return [t for t, ok in (("gemini", gemini_web.enabled()), ("meta", META_DU_PHONG and meta_web.da_dang_nhap())) if ok]

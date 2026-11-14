@@ -27,7 +27,6 @@ from fastapi import HTTPException
 from backend.cau_hinh import THU_MUC_DU_LIEU
 from backend.mo_hinh import DubJob, EditRegion, EditSource, WorkflowOptions
 from backend.services.kho_video import kho as lib
-from backend.services.kho_video import crawl_kenh
 from backend.services.kho_video import chuoi_phan
 from backend.services.giong_noi import long_tieng, nhan_dien_gioi_tinh
 from backend.services.he_thong import uoc_tinh
@@ -35,7 +34,7 @@ from backend.services.dung_video import quy_trinh_chuan
 from backend.services.ai import anh_bia_viet, gemini_web, lam_moi_thumbnail
 from backend.services.giong_noi.long_tieng import DUB_LANGS, _tts_installed, create_dub_job
 from backend.services.he_thong.co_so_tac_vu import THU_MUC_BIEN_TAP, CO_BIEN_TAP, FFMPEG, _cac_tac_vu, _kiem_tra_huy, _tac_vu_moi, _yeu_cau_bien_tap
-from backend.services.kho_video.kenh import PROFILE_LIST_UNSUPPORTED, _load_profiles
+from backend.services.kho_video.kenh import _load_profiles
 from backend.services.tu_dong_hoa.lich import _next_run
 from backend.services.giong_noi.nhan_dang_giong import WHISPER_BIN, _detect_language, _stt_api_configured, _transcribe, _whisper_model_path
 from backend.services.he_thong.luu_tru import doc_json, ghi_json, tao_ma_moi
@@ -1882,11 +1881,6 @@ def lookup(wf_id: str | None = None, name: str | None = None) -> dict | None:
     except Exception:
         return None
     return {"id": w["id"], "name": w.get("name") or "", "options": options}
-
-
-def get_options(wf_id: str) -> dict | None:
-    found = lookup(wf_id)
-    return found["options"] if found else None
 
 
 # ---------------------------------------------------------------- gán tay video vào quy trình

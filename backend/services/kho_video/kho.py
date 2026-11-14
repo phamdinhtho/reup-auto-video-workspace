@@ -346,11 +346,6 @@ def save_edit_products(item_id: str, files: list) -> list:
     return ids
 
 
-def save_edit_product(item_id: str, src: Path, title: str, duration: float | None = None) -> str:
-    """Lưu một bản xuất vào Kho, thay bản chỉnh sửa trước đó của cùng mục nếu có."""
-    return save_edit_products(item_id, [(src, title, duration)])[0]
-
-
 def _srt_path(item: dict) -> Path | None:
     rel = item.get("srt_rel")
     if not rel:
