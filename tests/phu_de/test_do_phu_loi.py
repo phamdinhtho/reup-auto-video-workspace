@@ -141,6 +141,47 @@ class DanhGiaTest(unittest.TestCase):
         self.assertEqual(dp.dinh_dang_gio(3725), "1:02:05")
 
 
+class DauVideoTest(unittest.TestCase):
+    """Luật mềm cho ĐẦU video (người dùng: "có video sau 4 giây mới bắt đầu phụ đề"): tiếng nói ở đầu mà câu đầu tiên không phủ tới thì hỏi lại, nhưng không đổi kết luận `du`."""
+    TONG = 600.0
+
+    def db(self, dau=0.3):
+        return tao_db(self.TONG, [(dau, 100), (200, 300)])
+
+    def test_cau_dau_o_giay_4_trong_khi_tieng_noi_tu_giay_0_3_bi_bat_du_van_du(self):
+        dg = dp.danh_gia(dong_moi(*range(4, 100, 5), *range(200, 300, 5)), self.TONG, self.db())
+        self.assertTrue(dg["du"], "mất 1,7 giây đầu nằm trong dung sai: kết luận KHÔNG đổi")
+        self.assertTrue(dg["can_bo_sung"])
+        self.assertEqual(len(dg["khoang_thieu_dau"]), 1)
+        a, b = dg["khoang_thieu_dau"][0]
+        self.assertAlmostEqual(a, 0.3, delta=0.02)
+        self.assertAlmostEqual(b, 4 - dp.CUA_DAU_TRUOC, delta=0.02)
+        self.assertEqual(dg["khoang_hoi"], dg["khoang_thieu_dau"], "không còn khoảng thiếu nào khác: chỉ hỏi đầu video")
+        self.assertEqual(dg["cue_dau"], 4.0)
+
+    def test_cau_dau_sat_cho_tieng_bat_dau_thi_khong_hoi(self):
+        for dau_cue in (0.5, 1.5, 2.4):                                   # 2,4 - 0,6 - 0,3 = 1,5 giây: dưới ngưỡng 2 giây
+            dg = dp.danh_gia(dong_moi(dau_cue, *range(6, 100, 5), *range(200, 300, 5)), self.TONG, self.db())
+            self.assertEqual(dg["khoang_thieu_dau"], [], dau_cue)
+            self.assertFalse(dg["can_bo_sung"], dau_cue)
+
+    def test_khong_do_duoc_song_am_thi_khong_doan_dau_video_co_loi(self):
+        dg = dp.danh_gia(dong_moi(*range(30, 100, 5), *range(200, 300, 5)), self.TONG, None)
+        self.assertFalse(dg["co_song_am"])
+        self.assertEqual(dg["khoang_thieu_dau"], [], "không biết đầu video có tiếng nói hay không thì không đoán")
+        self.assertEqual(dg["can_bo_sung"], not dg["du"], "luật đầu video không thêm gì khi không có sóng âm")
+
+    def test_dong_dau_la_nhac_thi_dau_video_coi_nhu_da_phu(self):
+        dong = [(0.0, "(âm nhạc)"), (30.0, "câu"), *dong_moi(*range(35, 100, 5)), *dong_moi(*range(200, 300, 5))]
+        dg = dp.danh_gia(dong, self.TONG, self.db(dau=0.0))
+        self.assertEqual(dg["khoang_thieu_dau"], [])
+
+    def test_dau_video_con_sot_khong_lam_thanh_thieu_theo_dung_sai(self):
+        dg = dp.danh_gia(dong_moi(*range(4, 100, 5), *range(200, 300, 5)), self.TONG, self.db())
+        self.assertEqual(dg["thieu_giay"], 0.0, "luật mềm không cộng vào `thieu_giay`")
+        self.assertEqual(dg["khoang_thieu"], [])
+
+
 class BoSungTest(unittest.TestCase):
     TONG = 600.0
 
@@ -213,6 +254,52 @@ class BoSungTest(unittest.TestCase):
         dong = [(0.0, "vui", "a"), (10.0, "gian", "b")]
         gop, _dg = dp.bo_sung_den_du(dong, 100.0, None, lambda k, lan: [(15.0, "buon", "c")], vi_tri_chu=2)
         self.assertEqual(gop, [(0.0, "vui", "a"), (10.0, "gian", "b"), (15.0, "buon", "c")], "dòng mới giữ nguyên nhãn cảm xúc ở giữa")
+
+    def db_dau(self):
+        return tao_db(self.TONG, [(0.3, 100), (200, 300)])
+
+    def dong_dau_4s(self):
+        return self.dong(*range(4, 100, 5), *range(200, 300, 5))
+
+    def test_dau_video_bi_sot_thi_hoi_them_du_ket_luan_da_du(self):
+        da_goi = []
+
+        def lay(khoang, lan):
+            da_goi.append((khoang, lan))
+            return [(0.5, "câu bị sót ở đầu")]
+        dong, dg = dp.bo_sung_den_du(self.dong_dau_4s(), self.TONG, self.db_dau(), lay)
+        self.assertEqual(len(da_goi), 1, "đã phủ được đầu video thì dừng ngay")
+        self.assertEqual(da_goi[0][1], 1)
+        self.assertAlmostEqual(da_goi[0][0][0][0], 0.3, delta=0.02, msg="khoảng đem hỏi bắt đầu từ chỗ tiếng nói bắt đầu")
+        self.assertEqual(dong[0], (0.5, "câu bị sót ở đầu"))
+        self.assertEqual(dg["khoang_thieu_dau"], [])
+        self.assertFalse(dg["can_bo_sung"])
+        self.assertTrue(dg["du"])
+        self.assertEqual(dg["so_lan_tiep"], 1)
+
+    def test_dau_video_khong_them_duoc_thi_hoi_hai_lan_roi_van_nhan_nguon(self):
+        lan_goi = []
+        dong, dg = dp.bo_sung_den_du(self.dong_dau_4s(), self.TONG, self.db_dau(), lambda k, lan: lan_goi.append(lan) or [])
+        self.assertEqual(lan_goi, [1, 2], "hai lần liền không thêm được gì thì dừng, không hỏi tới 3 lần")
+        self.assertTrue(dg["du"], "luật mềm: đầu video có nhạc hay tiếng động không được làm nguồn bị vứt")
+        self.assertTrue(dg["khoang_thieu_dau"])
+        self.assertEqual(len(dong), len(self.dong_dau_4s()))
+
+    def test_theo_doi_noi_ro_khi_chi_dau_video_bi_sot(self):
+        noi = []
+        dp.bo_sung_den_du(self.dong_dau_4s(), self.TONG, self.db_dau(), lambda k, lan: [], theo_doi=noi.append)
+        self.assertIn("Đầu video chưa có lời", noi[0])
+        self.assertIn("tiếng nói bắt đầu ở 0:00 nhưng dòng đầu tiên mới ở 0:04", noi[0])
+        self.assertIn("lần 1/3", noi[0])
+
+    def test_thieu_giua_chung_cung_dau_video_thi_hoi_gop_mot_lan(self):
+        db = tao_db(self.TONG, [(0.3, 100), (200, 300), (400, 500)])         # lặng hơn 15% để đo được cấu trúc
+        dong = self.dong(*range(4, 100, 5), *range(400, 500, 5))             # sót đầu video và cả đoạn nói 200 đến 300
+        da_goi = []
+        dp.bo_sung_den_du(dong, self.TONG, db, lambda k, lan: da_goi.append(k) or [], lan_toi_da=1)
+        khoang = da_goi[0]
+        self.assertAlmostEqual(khoang[0][0], 0.3, delta=0.02, msg="đầu video đứng trước")
+        self.assertGreater(len(khoang), 1, "hỏi cả đầu video lẫn lỗ hổng giữa chừng trong cùng một lần")
 
     def test_thong_bao_thieu_noi_so_lan_va_tac_dung_len_long_tieng(self):
         _, dg = dp.bo_sung_den_du(self.dong(0, 10), self.TONG, None, lambda k, lan: [])

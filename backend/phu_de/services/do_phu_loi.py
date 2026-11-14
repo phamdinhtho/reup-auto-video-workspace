@@ -11,7 +11,13 @@ Cách biết "sub cuối cùng ở giây thứ mấy" và thiếu bao nhiêu:
 - Âm thanh không có cấu trúc lặng/nói rõ (nhạc nền liên tục) thì không đo được tiếng nói, chỉ so đuôi: khoảng từ dòng cuối tới hết video.
 
 Thiếu thì `bo_sung_den_du` gọi `lay_them(các khoảng thiếu, lần thứ mấy)` do bên dùng đưa vào (Meta AI: viết tiếp trong CHÍNH đoạn chat; Grok/Qwen: nghe lại đúng khoảng thiếu), gộp dòng mới
-(bỏ dòng lặp), đánh giá lại, tối đa `LAN_TIEP_TOI_DA` lần; hai lần liền không thêm được dòng nào thì dừng (AI không có gì để thêm)."""
+(bỏ dòng lặp), đánh giá lại, tối đa `LAN_TIEP_TOI_DA` lần; hai lần liền không thêm được dòng nào thì dừng (AI không có gì để thêm).
+
+ĐẦU VIDEO (14/11/2026, người dùng: "có video sau 4 giây mới bắt đầu phụ đề"): dung sai tối thiểu 8 giây và `CUA_CAU_TRUOC` 2 giây khiến tiếng nói bị sót ở ĐẦU video (câu đầu AI trả ở giây 4 trong khi
+người kể mở miệng ở giây 0,3: chỉ thiếu 1,7 giây sau khi trừ 2 giây phủ trước, lại dưới `DOAN_THIEU_TOI_THIEU`) không bao giờ bị hỏi lại, còn bước ghim sóng âm chỉ chỉnh các câu ĐÃ CÓ. Nay có luật riêng cho đầu
+video (`khoang_thieu_dau`): câu đầu tiên chỉ phủ lùi `CUA_DAU_TRUOC` giây (mốc câu đầu đã bám vào chỗ tiếng bắt đầu) và tiếng nói chưa được phủ dài từ `DAU_THIEU_TOI_THIEU` giây thì phải hỏi lại. Đây là luật
+MỀM: chỉ làm `bo_sung_den_du` hỏi thêm (`can_bo_sung`), KHÔNG đổi kết luận `du` (hỏi mà AI không thêm được gì thì nguồn vẫn được nhận, không bị vứt vì đầu video có nhạc hay tiếng động). Chỉ áp dụng khi đo
+được sóng âm (`co_song_am`): không có sóng âm thì không biết đầu video có tiếng nói hay không."""
 
 import os
 import re
@@ -33,7 +39,9 @@ KHONG_TIEN_TRIEN_TOI_DA = 2       # số lần liền không thêm được dòn
 GOP_KHE = 2.0                     # hai đoạn có tiếng nói cách nhau dưới chừng này giây coi là một đoạn
 DOAN_THIEU_TOI_THIEU = 3.0        # đoạn có tiếng nói chưa được phủ phải dài hơn chừng này giây mới tính là thiếu (tiếng động, hơi thở)
 CUA_CAU_TRUOC = 2.0               # mốc AI báo có thể sớm hơn lúc nói thật chừng này giây
-CUA_CAU_SAU = 12.0                # một dòng phủ chừng này giây sau mốc bắt đầu: câu kể chậm có thể dài hơn 8 giây, phủ ngắn quá thì câu dài bị tính thiếu và cộng dồn vượt dung sai dù AI chép đủ
+CUA_DAU_TRUOC = 0.6               # câu ĐẦU TIÊN chỉ phủ lùi chừng này giây khi xét đầu video (mốc của nó đã bám vào chỗ tiếng bắt đầu; 2 giây phủ trước nuốt mất lời bị sót ở đầu)
+DAU_THIEU_TOI_THIEU = 2.0         # tiếng nói ở đầu video chưa được phủ dài từ chừng này giây thì hỏi lại (chặt hơn đoạn giữa video vì mất lời ở đầu là lồng tiếng im ngay từ giây đầu)
+CUA_CAU_SAU = 12.0               # một dòng phủ chừng này giây sau mốc bắt đầu: câu kể chậm có thể dài hơn 8 giây, phủ ngắn quá thì câu dài bị tính thiếu và cộng dồn vượt dung sai dù AI chép đủ
 LE_NGOAI_VIDEO = 5.0              # dòng mới có mốc vượt thời lượng quá chừng này giây là nhầm đơn vị: bỏ
 TRUNG_GIAY = 3.0                  # hai dòng cùng chữ cách nhau dưới chừng này giây là một (chỗ nối, hoặc AI chép lại câu đã có)
 DB_PHU_TOI_THIEU = 0.9            # mức âm chỉ đáng tin khi phủ ít nhất chừng này thời lượng video
@@ -97,7 +105,8 @@ def _db_dung_duoc(db, tong: float):
 
 def danh_gia(dong: list, tong: float, db=None) -> dict:
     """`dong` = [(giây bắt đầu, chữ)] của kết quả AI (chưa cần sắp), `tong` = thời lượng video (giây), `db` = mức âm của `moc_giong_noi.doc_muc_db` (không bắt buộc). Trả
-    {du, thieu_giay, khoang_thieu: [(a, b)], cue_cuoi, noi_cuoi, co_song_am, dung_sai, tong}."""
+    {du, thieu_giay, khoang_thieu: [(a, b)], cue_dau, cue_cuoi, noi_cuoi, co_song_am, dung_sai, tong, khoang_thieu_dau: [(a, b)], khoang_hoi: [(a, b)], can_bo_sung}.
+    `du` và `thieu_giay` chỉ tính phần thiếu (kể cả đuôi và lỗ hổng giữa chừng); đầu video bị sót là luật mềm (`khoang_thieu_dau`) chỉ làm `can_bo_sung` = True và vào `khoang_hoi`."""
     tong = float(tong or 0)
     moc = sorted((float(g), chu or "") for g, chu in dong)
     cua = []
@@ -128,8 +137,19 @@ def danh_gia(dong: list, tong: float, db=None) -> dict:
     thieu = [(round(max(0.0, a), 3), round(min(tong, b), 3)) for a, b in _hop(thieu, 1.0) if min(tong, b) > max(0.0, a)]
     thieu_giay = round(sum(b - a for a, b in thieu), 3)
     ds = dung_sai(tong)
-    return {"du": thieu_giay <= ds, "thieu_giay": thieu_giay, "khoang_thieu": thieu, "cue_cuoi": moc[-1][0] if moc else None,
-            "noi_cuoi": doan[-1][1] if doan else None, "co_song_am": bool(doan), "dung_sai": round(ds, 3), "tong": tong}
+    du = thieu_giay <= ds
+    dau: list = []                                          # tiếng nói ở ĐẦU video mà câu đầu tiên không phủ tới (luật mềm, xem docstring đầu file)
+    if doan and moc:
+        het_dau = moc[0][0] - CUA_DAU_TRUOC
+        for a, b in doan:
+            if a >= het_dau:
+                break
+            if min(b, het_dau) - a >= DAU_THIEU_TOI_THIEU:
+                dau.append((round(max(0.0, a), 3), round(min(b, het_dau), 3)))
+    hoi = thieu if not dau else [(round(a, 3), round(b, 3)) for a, b in _hop(thieu + dau, 1.0)]     # các khoảng đem đi hỏi lại: khoảng thiếu cộng đầu video, đầu video đứng trước
+    return {"du": du, "thieu_giay": thieu_giay, "khoang_thieu": thieu, "cue_cuoi": moc[-1][0] if moc else None, "cue_dau": moc[0][0] if moc else None,
+            "noi_cuoi": doan[-1][1] if doan else None, "co_song_am": bool(doan), "dung_sai": round(ds, 3), "tong": tong,
+            "khoang_thieu_dau": dau, "khoang_hoi": hoi, "can_bo_sung": (not du) or bool(dau)}
 
 
 def mo_ta(dg: dict) -> str:
@@ -139,6 +159,11 @@ def mo_ta(dg: dict) -> str:
     noi = f", tiếng nói còn tới {dinh_dang_gio(dg['noi_cuoi'])}" if dg.get("noi_cuoi") is not None else ""
     ti_le = 100.0 * dg["thieu_giay"] / tong if tong else 0.0
     return f"{cuoi}{noi} (video dài {dinh_dang_gio(tong)}), thiếu khoảng {dinh_dang_gio(dg['thieu_giay'])} ({ti_le:.0f}%)"
+
+
+def mo_ta_dau(dg: dict) -> str:
+    """Một câu cho người đọc khi chỉ đầu video bị sót (luật mềm): tiếng nói bắt đầu ở giây nào, dòng đầu tiên mới ở giây nào."""
+    return f"tiếng nói bắt đầu ở {dinh_dang_gio(dg['khoang_thieu_dau'][0][0])} nhưng dòng đầu tiên mới ở {dinh_dang_gio(dg.get('cue_dau') or 0)}"
 
 
 def thong_bao_thieu(ten: str, dg: dict) -> str:
@@ -172,13 +197,16 @@ def bo_sung_den_du(dong: list, tong: float, db, lay_them, vi_tri_chu: int = 1, l
     dong = sorted((tuple(d) for d in dong), key=lambda x: float(x[0]))
     dg = cham(dong)
     so_lan = khong_tien_trien = 0
-    while not dg["du"] and so_lan < lan_toi_da and khong_tien_trien < KHONG_TIEN_TRIEN_TOI_DA:
+    while dg["can_bo_sung"] and so_lan < lan_toi_da and khong_tien_trien < KHONG_TIEN_TRIEN_TOI_DA:
         if kiem_tra_huy:
             kiem_tra_huy()
         so_lan += 1
         if theo_doi:
-            theo_doi(f"Lời gốc chưa đủ ({mo_ta(dg)}), đang nhờ viết tiếp (lần {so_lan}/{lan_toi_da})...")
-        moi = lay_them(dg["khoang_thieu"], so_lan)
+            if dg["du"]:                                         # chỉ đầu video bị sót: luật mềm, hỏi thêm nhưng không đổi kết luận "đủ"
+                theo_doi(f"Đầu video chưa có lời ({mo_ta_dau(dg)}), đang nhờ viết tiếp (lần {so_lan}/{lan_toi_da})...")
+            else:
+                theo_doi(f"Lời gốc chưa đủ ({mo_ta(dg)}), đang nhờ viết tiếp (lần {so_lan}/{lan_toi_da})...")
+        moi = lay_them(dg["khoang_hoi"], so_lan)
         dong, them = _gop_moi(dong, moi or [], vi_tri_chu, tong)
         khong_tien_trien = 0 if them else khong_tien_trien + 1
         dg = cham(dong)

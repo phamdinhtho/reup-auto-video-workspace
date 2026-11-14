@@ -39,6 +39,11 @@ def _cuong_do() -> float:
         return 1.0
 
 
+def cuong_do() -> float:
+    """Cường độ cảm xúc đang dùng (0 đến 2, mặc định 1): bên ngoài cần biết để đưa vào khoá bộ nhớ từng dòng (đổi cường độ thì dòng có nhãn phải đọc lại)."""
+    return _cuong_do()
+
+
 CHUNK = 120                # dòng mỗi lô gửi đi
 COVERAGE_MIN = 0.8         # lô trả lời có ít hơn tỉ lệ này số dòng được gắn nhãn thì coi là sai định dạng (thử lại)
 STRIKES_MAX = 2            # số lô hỏng liên tiếp thì dừng hỏi AI, phần còn lại đoán theo dấu câu

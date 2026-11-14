@@ -315,10 +315,14 @@ async def _tts_all_vieneu(items: list, voice: str, job: dict, on_progress, rate:
 
 def _khoa_dong(giong: str, rate: int, text: str, nhan: str | None = None) -> str:
     """Khoá của MỘT dòng đã đọc: cùng giọng, tốc độ, chữ (và nhãn cảm xúc) thì cùng tiếng (không phụ thuộc nhạc nền, âm lượng, độ dài video...). Nhãn chỉ vào khoá khi
-    KHÁC bình thường, nên khoá của mọi dòng đã đọc kiểu cũ (không biểu cảm) không đổi và vẫn dùng lại được."""
+    KHÁC bình thường, nên khoá của mọi dòng đã đọc kiểu cũ (không biểu cảm) không đổi và vẫn dùng lại được. Dòng có nhãn còn kèm cường độ cảm xúc (`DUB_CAM_XUC_CUONG_DO`) khi khác 1
+    (14/11/2026): trước đó đổi cường độ mà video đã đọc rồi thì dòng cũ vẫn được dùng lại, thử cường độ mới không thấy gì đổi; dòng bình thường không phụ thuộc cường độ nên không đổi khoá."""
     phan = [1, giong, rate, text]
     if nhan and nhan != cam_xuc.MAC_DINH:
         phan.append(nhan)
+        cuong = cam_xuc.cuong_do()
+        if cuong != 1.0:
+            phan.append(cuong)
     return hashlib.sha1(json.dumps(phan, ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
@@ -497,8 +501,26 @@ def _fit_available() -> bool:
     return FIT_ENABLED and (chatgpt_web.van_ban_san_sang() or chat_web.enabled())
 FIT_ABOVE = 1.3
 FIT_TARGET = 1.15
-FIT_MAX_LINES = 60          # tối đa số dòng rút gọn cho mỗi ngôn ngữ (chặn tốn lượt AI với video dày thoại)
 FIT_BATCH = 30
+
+
+def _env_so(ten: str, mac_dinh: float, lo: float, hi: float) -> float:
+    try:
+        return max(lo, min(hi, float(os.environ.get(ten, "") or mac_dinh)))
+    except ValueError:
+        return mac_dinh
+
+
+# Tối đa số dòng rút gọn cho mỗi ngôn ngữ (chặn tốn lượt AI với video dày thoại). 14/11/2026 nâng từ 60 lên 300 (người dùng: giọng "lúc nhanh lúc chậm, như người máy"): với video
+# dài hàng trăm dòng, 60 dòng quá nhất được rút gọn còn phần còn lại (cứ dòng nào dài hơn khoảng thời gian gấp 1,3 đến 1,8 lần) vẫn bị nén tới 1,8 lần, xen giữa các dòng đọc đúng tốc độ tự nhiên.
+# 300 dòng ~ 10 lượt hỏi AI (`FIT_BATCH` = 30 dòng một lượt). Chỉnh bằng DUB_FIT_MAX_LINES; chưa đo thời gian thật trên video dài.
+FIT_MAX_LINES = int(_env_so("DUB_FIT_MAX_LINES", 300, 10, 2000))
+
+
+def _toc_do_san() -> float:
+    """Tốc độ SÀN (lần) áp cho MỌI dòng đọc, mặc định 1 = tắt (14/11/2026). Dòng ngắn đọc 1,0 lần còn dòng dài bị nén tới 1,8 lần nên nghe lúc chậm lúc nhanh; đặt DUB_TOC_DO_SAN=1.1
+    (tối đa 1,4) để thu hẹp khoảng chênh đó bằng cách đọc nhanh nhẹ cả những dòng ngắn. Chưa nghe bằng tai nên mặc định tắt; đọc mỗi lần (không giữ trong hằng số) để đổi môi trường là có tác dụng."""
+    return _env_so("DUB_TOC_DO_SAN", 1.0, 1.0, 1.4)
 
 
 def _durations(paths: list) -> list:
@@ -552,15 +574,20 @@ def _fit_to_slots(cues: list, texts: list, paths: list, total_sec: float, shorte
     return n
 
 
-def _compose_track(cues: list, paths: list, total_sec: float):
-    """Đặt các đoạn đọc vào đúng mốc; đoạn dài hơn khoảng cho phép thì tăng tốc (tối đa 1,8 lần).
-    Có numpy thì giải mã song song và cộng các lớp bằng vector (nhanh hơn nhiều với hàng trăm dòng)."""
+def _compose_track(cues: list, paths: list, total_sec: float, thong_ke: dict | None = None):
+    """Đặt các đoạn đọc vào đúng mốc; đoạn dài hơn khoảng cho phép thì tăng tốc (tối đa 1,8 lần), và mọi đoạn đều đọc ít nhất `_toc_do_san()` lần (mặc định 1 = không đổi).
+    Có numpy thì giải mã song song và cộng các lớp bằng vector (nhanh hơn nhiều với hàng trăm dòng).
+    `thong_ke` (dict, tuỳ chọn) được điền để đo độ đều của tốc độ: `so_dong` (dòng có tiếng), `tang_toc` (dòng bị tăng tốc), `nhanh` (dòng mà bản dịch dài hơn khoảng thời gian quá
+    `FIT_ABOVE` lần), `toi_da` (tốc độ áp lớn nhất, lần). Bản không numpy (`_compose_track_py`) không điền."""
     try:
         import numpy as np
     except ImportError:
         return _compose_track_py(cues, paths, total_sec)
     n = int(total_sec * SAMPLE_RATE) + SAMPLE_RATE
     buf = np.zeros(n, dtype=np.int32)                           # int32 để cộng các lớp chồng nhau không bị tràn
+    san = _toc_do_san()
+    ap_dung: list = []                                          # tốc độ áp cho từng dòng có tiếng
+    nhanh = 0
     with ThreadPoolExecutor(DECODE_WORKERS) as ex:
         pcms = list(ex.map(lambda p: _decode_pcm(p) if p else None, paths))
         redo = {}
@@ -569,12 +596,19 @@ def _compose_track(cues: list, paths: list, total_sec: float):
                 continue
             limit = _slot_limit(cues, i, total_sec)
             dur = len(pcm) / SAMPLE_RATE
-            if dur > limit * 1.02:
-                redo[i] = ex.submit(_decode_pcm, paths[i], min(dur / limit, 1.8))
+            can = dur / limit                                    # tốc độ CẦN để vừa khoảng thời gian của dòng
+            he_so = min(max(can, san), 1.8)
+            ap_dung.append(he_so)
+            if can > FIT_ABOVE:
+                nhanh += 1
+            if he_so > 1.02:
+                redo[i] = ex.submit(_decode_pcm, paths[i], he_so)
         for i, fut in redo.items():
             fast = fut.result()
             if len(fast):
                 pcms[i] = fast
+    if thong_ke is not None:
+        thong_ke.update(so_dong=len(ap_dung), tang_toc=sum(1 for h in ap_dung if h > 1.02), nhanh=nhanh, toi_da=max(ap_dung) if ap_dung else 1.0)
     for cue, pcm in zip(cues, pcms):
         off = int(cue[0] * SAMPLE_RATE)
         if pcm is None or not len(pcm) or off >= n:
@@ -600,8 +634,9 @@ def _compose_track_py(cues: list, paths: list, total_sec: float) -> "array.array
         nxt = cues[i + 1][0] if i + 1 < len(cues) else total_sec
         limit = max(slot, min(nxt - start, slot * 1.6))            # được tràn sang khoảng lặng phía sau
         dur = len(pcm) / SAMPLE_RATE
-        if dur > limit * 1.02:
-            pcm = _decode_pcm(path, min(dur / limit, 1.8)) or pcm
+        he_so = min(max(dur / limit, _toc_do_san()), 1.8)
+        if he_so > 1.02:
+            pcm = _decode_pcm(path, he_so) or pcm
         off = int(start * SAMPLE_RATE)
         end = min(off + len(pcm), len(buf))
         if off >= len(buf):
@@ -711,6 +746,8 @@ def _voice_key(texts: list, voice: str, rate: int, total: float, orig_volume: fl
              LOUDNESS_TARGET, SAMPLE_RATE]
     if music_src:
         parts.append([_nhan_dang_tep(music_src), round(float(music_volume), 3)])
+    if _toc_do_san() > 1.0:                        # mức sàn tốc độ (DUB_TOC_DO_SAN) đổi tiếng ở bước ghép; mặc định 1 thì khoá giữ nguyên như trước (14/11/2026)
+        parts.append(["toc_do_san", _toc_do_san()])
     return hashlib.sha1(json.dumps(parts, ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
@@ -721,7 +758,7 @@ def _voice_parts(texts: list, voice: str, rate: int, total: float, orig_volume: 
             "tốc độ đọc": rate, "độ dài video": round(float(total), 2),
             "tiếng gốc": [round(float(orig_volume), 3), bool(duck), _nhan_dang_tep(orig_src)],
             "nhạc nền": [_nhan_dang_tep(music_src), round(float(music_volume), 3)] if music_src else None,
-            "chuẩn hoá âm lượng": [LOUDNESS_TARGET, SAMPLE_RATE]}
+            "chuẩn hoá âm lượng": [LOUDNESS_TARGET, SAMPLE_RATE], "tốc độ sàn": _toc_do_san() if _toc_do_san() > 1.0 else None}
 
 
 def _translation_key(texts: list, gcode: str, genre, note) -> str:
@@ -1432,7 +1469,12 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                         if vkey:
                             vkey, vparts = khoa_tieng()
                 step(lang, f"{label}: đang ghép vào mốc thời gian", 0.8)
-                pcm = _compose_track(cues_g, paths, total)
+                tk: dict = {}
+                pcm = _compose_track(cues_g, paths, total, thong_ke=tk)
+                if tk.get("nhanh", 0) >= 3 and tk["nhanh"] >= 0.02 * tk.get("so_dong", 0):     # đo độ đều của tốc độ: còn nhiều dòng bị nén thì nói rõ (nguyên nhân giọng lúc nhanh lúc chậm)
+                    nguong, nhanh_nhat = f"{FIT_ABOVE:g}".replace(".", ","), f"{tk['toi_da']:.2f}".replace(".", ",")
+                    with lock:
+                        warnings.append(f"{label}: còn {tk['nhanh']}/{tk['so_dong']} dòng dịch dài hơn khoảng thời gian của dòng quá {nguong} lần nên giọng bị tăng tốc (nhanh nhất {nhanh_nhat} lần).")
                 wav = job_dir / f"{lang}.wav"
                 _write_wav(wav, pcm)
                 if music is not None or req.orig_volume > 0.01:
