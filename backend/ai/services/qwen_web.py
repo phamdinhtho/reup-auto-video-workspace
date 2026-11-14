@@ -35,7 +35,7 @@ from backend.shared.constants.cau_hinh import THU_MUC_DU_LIEU
 from backend.ai.services.canh_phien_ranh import canh_phien_ranh
 from backend.ai.services import chat_web, grok_web
 from backend.database.luu_tru import doc_json, ghi_json
-from backend.tai_ve.services import trinh_duyet_bilibili
+from backend.shared.trinh_duyet import dieu_khien_trinh_duyet
 from backend.ai.services.loi_ai_web import theo_doi
 
 LABEL = "Qwen"
@@ -176,7 +176,7 @@ def status() -> dict:
     return {
         "label": LABEL,
         "logged_in_at": str(cfg.get("logged_in_at") or ""),
-        "browser": trinh_duyet_bilibili.tim_trinh_duyet() is not None,
+        "browser": dieu_khien_trinh_duyet.tim_trinh_duyet() is not None,
         "login": login,
         "last": dict(_last),
         "phien_cu": bool(get_last_session_url()),
@@ -392,7 +392,7 @@ def _login_run() -> None:
 
 
 def login_start() -> dict:
-    if not trinh_duyet_bilibili.tim_trinh_duyet():
+    if not dieu_khien_trinh_duyet.tim_trinh_duyet():
         raise HTTPException(503, "Không tìm thấy Edge hoặc Chrome trên máy (đặt CHROME_PATH nếu cài ở chỗ khác).")
     with _login_lock:
         waiting = _login["state"] == "waiting"

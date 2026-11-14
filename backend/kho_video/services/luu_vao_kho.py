@@ -21,7 +21,7 @@ import yt_dlp
 from yt_dlp.networking import Request
 from yt_dlp.networking.exceptions import TransportError
 
-from backend.shared.constants.cau_hinh import CHUOI_DAI_DIEN_BILIBILI, KHO_SO_KET_NOI, KHO_CHO_TRUC_TIEP, KHO_FPS_TOI_DA, KHO_UU_TIEN_1080, KHO_BILIBILI_MAY_CHU
+from backend.shared.constants.cau_hinh import CHUOI_DAI_DIEN_BILIBILI, so_nguyen_moi_truong
 from backend.kho_video.services import kho as lib
 from backend.tai_ve.services.phan_tich_video import MO_TA_TOI_DA, phan_tich_hoac_bao_loi
 from backend.kho_video.services.kho import (
@@ -32,6 +32,27 @@ from backend.tai_ve.services import snap_wc
 from backend.tai_ve.services.nen_tang import nhan_dien_nen_tang
 from backend.database.luu_tru import tao_ma_moi
 
+
+# Tốc độ khung hình tối đa (fps) khi chọn bản để lưu vào Kho (biến môi trường LIBRARY_MAX_FPS; 0 = không giới hạn)
+KHO_FPS_TOI_DA = so_nguyen_moi_truong("LIBRARY_MAX_FPS")
+
+# Số kết nối song song cho MỘT video khi lưu vào Kho
+KHO_SO_KET_NOI = max(1, min(8, so_nguyen_moi_truong("LIBRARY_CONNECTIONS")))
+
+# Video có luồng trực tiếp 1080: kiên nhẫn tải đúng luồng đó (có tải tiếp khi CDN cắt), snapwc (720p) chỉ là phương án cuối.
+# Đặt LIBRARY_PREFER_1080=0 để quay về kiểu ưu tiên tốc độ: thử luồng trực tiếp KHO_CHO_TRUC_TIEP giây rồi chuyển sang snapwc.
+KHO_UU_TIEN_1080 = os.environ.get("LIBRARY_PREFER_1080", "1") != "0"
+
+# Giây tối đa dành cho lượt thử luồng trực tiếp chất lượng cao (1080)
+KHO_CHO_TRUC_TIEP = max(20, so_nguyen_moi_truong("LIBRARY_DIRECT_WAIT") or 75)
+
+# Máy chủ CDN thử trước khi tải luồng Bilibili (cùng luồng, chỉ đổi tên máy chủ trong link; BBDown cũng làm vậy). Đã đo
+# 19/10/2026 từ Việt Nam: estgcos/mirrorcos 4-6 MB/s bền (mirrorali đã bỏ 19/10/2026: có IP treo, người dùng thấy chậm); akamai bị cắt sau vài MB; mirror hải ngoại (*ov) 0,2-0,4 MB/s.
+# Đặt BILIBILI_UPOS_HOSTS="a.bilivideo.com,b.bilivideo.com" để đổi danh sách, "0" để tắt (dùng nguyên link phân tích trả về).
+_MAY_CHU_BILIBILI_MAC_DINH = "upos-sz-estgcos.bilivideo.com,upos-sz-mirrorcos.bilivideo.com"
+_may_chu_env = os.environ.get("BILIBILI_UPOS_HOSTS")
+KHO_BILIBILI_MAY_CHU = [] if _may_chu_env == "0" else [
+    h.strip().lower() for h in (_may_chu_env or _MAY_CHU_BILIBILI_MAC_DINH).split(",") if h.strip().lower().endswith(".bilivideo.com")]
 
 LIBRARY_PARALLEL = 2          # số video lưu cùng lúc
 THUMB_MAX_BYTES = 3 * 1024 * 1024

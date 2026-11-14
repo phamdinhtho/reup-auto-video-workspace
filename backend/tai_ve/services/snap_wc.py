@@ -26,7 +26,7 @@ import time
 from urllib.parse import parse_qs, urlparse
 
 from backend.shared.constants.cau_hinh import THU_MUC_DU_LIEU
-from backend.tai_ve.services import trinh_duyet_bilibili
+from backend.shared.trinh_duyet import dieu_khien_trinh_duyet
 from backend.database.luu_tru import doc_json, ghi_json, tao_ma_moi
 
 PAGE_URL = "https://snapwc.com/vi/bilibili"
@@ -78,7 +78,7 @@ def enabled() -> bool:
 
 def available() -> bool:
     """Bật, có trình duyệt, và không đang nghỉ vì hỏng liên tiếp."""
-    return enabled() and trinh_duyet_bilibili.tim_trinh_duyet() is not None and time.time() >= _state["cooldown_until"]
+    return enabled() and dieu_khien_trinh_duyet.tim_trinh_duyet() is not None and time.time() >= _state["cooldown_until"]
 
 
 def set_enabled(on: bool) -> dict:
@@ -93,7 +93,7 @@ def set_enabled(on: bool) -> dict:
 def status() -> dict:
     left = max(0, int(_state["cooldown_until"] - time.time()))
     return {
-        "enabled": enabled(), "env_enabled": ENV_ENABLED, "browser": trinh_duyet_bilibili.tim_trinh_duyet() is not None,
+        "enabled": enabled(), "env_enabled": ENV_ENABLED, "browser": dieu_khien_trinh_duyet.tim_trinh_duyet() is not None,
         "cooldown_seconds": left, "last_error": _state["last_error"] or None,
         "last_ok_at": _state["last_ok_at"] or None,
     }
@@ -225,7 +225,7 @@ def _reap_idle() -> None:
 
 
 def _launch():
-    exe = trinh_duyet_bilibili.tim_trinh_duyet()
+    exe = dieu_khien_trinh_duyet.tim_trinh_duyet()
     if not exe:
         raise SnapError("Không tìm thấy Edge hoặc Chrome trên máy (đặt CHROME_PATH).", "browser")
     PROFILE_DIR.mkdir(parents=True, exist_ok=True)
@@ -242,8 +242,8 @@ def _launch():
                   "--disable-background-timer-throttling"]
     proc = subprocess.Popen([exe, *flags, "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
-        port, path = trinh_duyet_bilibili._doc_cong_dieu_khien(PROFILE_DIR, proc)
-        return proc, trinh_duyet_bilibili._KhachDevTools(f"ws://127.0.0.1:{port}{path}")
+        port, path = dieu_khien_trinh_duyet._doc_cong_dieu_khien(PROFILE_DIR, proc)
+        return proc, dieu_khien_trinh_duyet._KhachDevTools(f"ws://127.0.0.1:{port}{path}")
     except Exception as e:
         try:
             proc.kill()

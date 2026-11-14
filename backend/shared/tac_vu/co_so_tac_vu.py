@@ -8,13 +8,51 @@ import shutil
 import subprocess
 import threading
 import time
+from typing import Callable, Protocol
 
 from fastapi import HTTPException
 
-from backend.shared.constants.cau_hinh import CHUOI_DAI_DIEN_BILIBILI, CO_BIEN_TAP, FFMPEG, FFPROBE, THU_MUC_BIEN_TAP, THU_MUC_DU_LIEU
-from backend.dung_video.models.chinh_sua import EditSource
-from backend.tai_ve.services.ma_tai import THOI_HAN_MA_TAI, _khoa_ma_tai, _cac_ma_tai, header_cho_url, url_dang_hoat_dong
+from backend.shared.constants.cau_hinh import CHUOI_DAI_DIEN_BILIBILI, CO_BIEN_TAP, FFMPEG, FFPROBE, THU_MUC_BIEN_TAP
 from backend.database.luu_tru import tao_ma_moi
+
+
+# ---------------------------------------------------------------------------
+# Đăng ký từ domain. `shared` không import domain: thứ chỉ domain biết (mục Kho, mã tải, tác vụ nào còn là kết quả hiện tại của một
+# mục Kho) được domain ĐĂNG KÝ vào đây khi module của nó được nạp, hạ tầng này gọi lại qua các hàm bên dưới. Chưa ai đăng ký thì
+# loại nguồn đó báo lỗi rõ ràng / không có gì để giữ.
+# ---------------------------------------------------------------------------
+class NguonXuLy(Protocol):
+    """Nguồn của một tác vụ xử lý (mô hình `EditSource` của dung_video thoả giao thức này): `kind` là token | upload | library,
+    `ref` là mã/URL đã đăng ký, mã tải lên hoặc mã mục Kho, `track` là video | audio (chỉ có nghĩa với library)."""
+    kind: str
+    ref: str
+    track: str
+
+
+_cac_bo_giai_nguon: dict[str, Callable] = {}
+_cac_ham_giu_tac_vu: list[Callable] = []
+_ham_header_cho_url: Callable | None = None
+
+
+def dang_ky_bo_giai_nguon(loai: str, ham: Callable) -> None:
+    """Đăng ký hàm giải một loại nguồn (`token`, `library`): nhận `NguonXuLy`, trả (đường dẫn hoặc URL, đuôi file, None), lỗi thì HTTPException."""
+    _cac_bo_giai_nguon[loai] = ham
+
+
+def dang_ky_nguon_giu_tac_vu(ham: Callable) -> None:
+    """Đăng ký hàm trả tập mã tác vụ lồng tiếng cần giữ file sau hạn (những tác vụ đang là kết quả hiện tại của một mục Kho)."""
+    if ham not in _cac_ham_giu_tac_vu:
+        _cac_ham_giu_tac_vu.append(ham)
+
+
+def dang_ky_header_cho_url(ham: Callable) -> None:
+    """Đăng ký hàm trả header (Referer/Cookie của phiên phân tích) cần gửi kèm khi ffmpeg/ffprobe đọc một URL CDN."""
+    global _ham_header_cho_url
+    _ham_header_cho_url = ham
+
+
+def header_cho_url(url: str) -> dict:
+    return _ham_header_cho_url(url) if _ham_header_cho_url else {}
 
 
 # ---------------------------------------------------------------------------
@@ -59,12 +97,6 @@ def _lay_bo_loc_ffmpeg() -> set:
     return _bo_nho_bo_loc
 
 
-def _co_the_dot_phu_de() -> bool:
-    """Đốt phụ đề cứng được: tự vẽ bằng Pillow (không cần libass) hoặc ffmpeg có libass."""
-    from backend.phu_de.services import dot_phu_de
-    return dot_phu_de.available() or "subtitles" in _lay_bo_loc_ffmpeg()
-
-
 def _do_file(nguon: str) -> dict:
     """Đọc thông tin file bằng ffprobe: thời lượng, có hình/tiếng, tên codec. Nguồn là link CDN thì gửi cùng header như ffmpeg
     (CDN Bilibili/TikTok từ chối ffprobe trần: ghép nhiều clip Bilibili từng báo "Không đọc được file")."""
@@ -91,12 +123,15 @@ def _do_file(nguon: str) -> dict:
 
 def _tac_vu_dang_la_thanh_pham() -> set:
     """Mã tác vụ lồng tiếng đang là kết quả HIỆN TẠI của một mục Kho (dấu `flow` = xong). Giữ nguyên file của chúng để chạy lại cùng yêu cầu
-    thì lấy ra dùng luôn (`long_tieng.reusable_job`) thay vì làm lại; mất khi đặt lại dấu của mục hoặc xoá mục khỏi Kho."""
-    try:
-        from backend.kho_video.services import kho as lib
-        return {(i.get("flow") or {}).get("job_id") for i in lib.list_items() if (i.get("flow") or {}).get("status") == "done"} - {None}
-    except Exception:
-        return set()
+    thì lấy ra dùng luôn (`long_tieng.reusable_job`) thay vì làm lại; mất khi đặt lại dấu của mục hoặc xoá mục khỏi Kho.
+    Danh sách do các domain đăng ký (`dang_ky_nguon_giu_tac_vu`); một nơi lỗi thì bỏ qua nơi đó."""
+    giu: set = set()
+    for ham in _cac_ham_giu_tac_vu:
+        try:
+            giu |= set(ham())
+        except Exception:
+            continue
+    return giu
 
 
 def _don_dep_tac_vu() -> None:
@@ -159,14 +194,11 @@ def _dang_ky_tep_ket_qua(duong_dan_nguon: str, ten_hien_thi: str) -> dict:
     return {"id": uid, "name": ten_hien_thi, "size": dich.stat().st_size, **thong_tin}
 
 
-def _giai_nguon(nguon: EditSource | None):
-    """Trả (đường dẫn hoặc URL, đuôi file, thông tin probe hoặc None); lỗi nếu mã không hợp lệ."""
+def _giai_nguon(nguon: NguonXuLy | None):
+    """Trả (đường dẫn hoặc URL, đuôi file, thông tin probe hoặc None); lỗi nếu mã không hợp lệ. Nguồn tải lên giải ở đây,
+    nguồn mục Kho (`library`) và mã tải (`token`) do domain của chúng đăng ký (`dang_ky_bo_giai_nguon`)."""
     if nguon is None:
         return None
-    if nguon.kind == "library":
-        from backend.kho_video.services import kho as lib
-        duong_dan, duoi = lib.source_path(nguon.ref, nguon.track)
-        return duong_dan, duoi, None
     if nguon.kind == "upload":
         with _khoa_bien_tap:
             tep = _cac_tep_tai_len.get(nguon.ref)
@@ -175,12 +207,10 @@ def _giai_nguon(nguon: EditSource | None):
         if not tep or not Path(tep["path"]).exists():
             raise HTTPException(404, "File tải lên đã hết hạn, hãy tải lại.")
         return tep["path"], Path(tep["path"]).suffix.lstrip("."), tep
-    ma = nguon.ref.split("t=")[-1].split("&")[0]            # chấp nhận cả /api/download?t=<mã>
-    with _khoa_ma_tai:
-        muc = _cac_ma_tai.get(ma)
-    if not muc or time.time() - muc[2] > THOI_HAN_MA_TAI:
-        raise HTTPException(404, "Link nguồn đã hết hạn, hãy bấm Lấy thông tin lại.")
-    return url_dang_hoat_dong(ma, muc[0], muc[3]), muc[1], None
+    giai = _cac_bo_giai_nguon.get(nguon.kind)
+    if giai is None:
+        raise HTTPException(500, f"Chưa có bộ giải nguồn loại '{nguon.kind}'.")
+    return giai(nguon)
 
 
 def _thoi_gian_srt(giay: float) -> str:

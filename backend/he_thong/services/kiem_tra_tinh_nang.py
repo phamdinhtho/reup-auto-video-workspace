@@ -32,7 +32,8 @@ from backend.giong_noi.services import giong_vieneu, long_tieng, nhan_dang_giong
 from backend.he_thong.services import nhat_ky_loi
 from backend.shared.tac_vu import co_so_tac_vu
 from backend.kho_video.services import kho
-from backend.tai_ve.services import cookie_nen_tang, kham_pha, snap_wc, trinh_duyet_bilibili
+from backend.shared.trinh_duyet import dieu_khien_trinh_duyet
+from backend.tai_ve.services import cookie_nen_tang, kham_pha, snap_wc
 from backend.tai_ve.services.nen_tang import nhan_dien_nen_tang
 from backend.tai_ve.services.phan_tich_video import phan_tich_hoac_bao_loi
 from backend.tu_dong_hoa.services import dang_trinh_duyet, gui_studio, lich, quy_trinh
@@ -183,7 +184,7 @@ def _kt_yt_dlp(_):
 
 @_dang_ky("trinh_duyet", "he_thong", "Edge / Chrome")
 def _kt_trinh_duyet(_):
-    duong_dan = trinh_duyet_bilibili.tim_trinh_duyet()
+    duong_dan = dieu_khien_trinh_duyet.tim_trinh_duyet()
     if not duong_dan:
         return LOI, "Không tìm thấy Edge hoặc Chrome: tải Bilibili qua snapwc, đăng bằng trình duyệt, DeepSeek web đều không chạy.", \
             "Cài Microsoft Edge hoặc Google Chrome."

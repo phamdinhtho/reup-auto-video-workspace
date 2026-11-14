@@ -9,8 +9,7 @@ import os
 
 from fastapi import HTTPException
 
-from backend.shared.constants.cau_hinh import NEN_TANG
-from backend.tai_ve.services.nen_tang import THU_MUC_COOKIE
+from backend.tai_ve.services.nen_tang import NEN_TANG, THU_MUC_COOKIE
 from backend.database.luu_tru import ghi_rieng_tu
 
 

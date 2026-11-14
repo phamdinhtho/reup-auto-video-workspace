@@ -3,10 +3,14 @@
 from fastapi import HTTPException
 import yt_dlp
 
-from backend.shared.constants.cau_hinh import FPS_TOI_DA, GIOI_HAN_CHIEU_CAO_TOI_DA
+from backend.shared.constants.cau_hinh import so_nguyen_moi_truong
 from backend.tai_ve.services.nen_tang import nhan_dien_nen_tang, tuy_chon_ytdlp
 
 
+# Trần độ phân giải (tính theo cạnh ngắn của khung hình) khi chọn bản để tải
+GIOI_HAN_CHIEU_CAO_TOI_DA = 1080
+# Tốc độ khung hình tối đa (fps) khi chọn bản để tải ở tab Tải video (biến môi trường MAX_FPS; 0 = không giới hạn)
+FPS_TOI_DA = so_nguyen_moi_truong("MAX_FPS")
 MO_TA_TOI_DA = 4000
 SO_LUONG_THAY_THE = 4          # số luồng thay thế giữ lại cho mỗi loại (hình, tiếng) của video tách riêng
 

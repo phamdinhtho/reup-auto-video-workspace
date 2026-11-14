@@ -54,7 +54,7 @@ class TrinhDuyetChungTest(unittest.TestCase):
         KhachGia.ds = []
         self.mocks = [
             mock.patch.dict(os.environ, {"TRINH_DUYET_CHUNG": "1", "TRINH_DUYET_HIEN": "0", "TRINH_DUYET_CHUNG_DIR": str(self.ho_so)}),
-            mock.patch.object(tc.tdb, "_KhachDevTools", KhachGia),
+            mock.patch.object(tc.dieu_khien_trinh_duyet, "_KhachDevTools", KhachGia),
         ]
         for m in self.mocks:
             m.start()
@@ -229,7 +229,7 @@ class TrinhDuyetChungTest(unittest.TestCase):
 
     def test_tat_chung_thi_chat_web_van_mo_trinh_duyet_rieng_nhu_cu(self):
         with mock.patch.dict(os.environ, {"TRINH_DUYET_CHUNG": "0"}), \
-                mock.patch.object(chat_web.trinh_duyet_bilibili, "tim_trinh_duyet", return_value=None):
+                mock.patch.object(chat_web.dieu_khien_trinh_duyet, "tim_trinh_duyet", return_value=None):
             with self.assertRaises(chat_web.WebChatError) as ctx:
                 chat_web._launch("about:blank")
         self.assertIn("Edge hoặc Chrome", str(ctx.exception))   # đi nhánh cũ (không tìm thấy trình duyệt), không đụng trình duyệt chung
@@ -288,7 +288,7 @@ class CuaSoMotPhanTuTest(unittest.TestCase):
         ho_so = Path(tempfile.mkdtemp(prefix="tdc-"))
         chung = tc.TrinhDuyetChung()
         with mock.patch.dict(os.environ, {"TRINH_DUYET_CHUNG_DIR": str(ho_so)}), self.man_hinh(1920, 1080), \
-                mock.patch.object(tc.tdb, "tim_trinh_duyet", return_value="exe"), mock.patch.object(chung, "_dong_het_khong_khoa"), \
+                mock.patch.object(tc.dieu_khien_trinh_duyet, "tim_trinh_duyet", return_value="exe"), mock.patch.object(chung, "_dong_het_khong_khoa"), \
                 mock.patch.object(tc.subprocess, "Popen") as popen:
             chung.mo_dang_nhap_thuong("https://x.example")
             self.assertIn("--window-size=960,540", popen.call_args.args[0])
@@ -298,7 +298,7 @@ class CuaSoMotPhanTuTest(unittest.TestCase):
 
     def test_launch_plain_mac_dinh_1_phan_tu_o_nhanh_trinh_duyet_rieng(self):
         with mock.patch.dict(os.environ, {"TRINH_DUYET_CHUNG": "0"}), self.man_hinh(1920, 1080), \
-                mock.patch.object(chat_web.trinh_duyet_bilibili, "tim_trinh_duyet", return_value="exe"), \
+                mock.patch.object(chat_web.dieu_khien_trinh_duyet, "tim_trinh_duyet", return_value="exe"), \
                 mock.patch.object(chat_web.subprocess, "Popen") as popen:
             chat_web._launch_plain("https://x.example", profile=Path(tempfile.mkdtemp(prefix="tdc-")))
             self.assertIn("--window-size=960,540", popen.call_args.args[0])
@@ -310,12 +310,12 @@ class CuaSoMotPhanTuTest(unittest.TestCase):
         ho_so = Path(tempfile.mkdtemp(prefix="tdc-"))
         chung = tc.TrinhDuyetChung()
         with mock.patch.dict(os.environ, {"TRINH_DUYET_CHUNG_DIR": str(ho_so), "TRINH_DUYET_HIEN": "1"}), self.man_hinh(1920, 1080), \
-                mock.patch.object(tc.tdb, "tim_trinh_duyet", return_value="exe"), mock.patch.object(tc.tdb, "_doc_cong_dieu_khien"), \
+                mock.patch.object(tc.dieu_khien_trinh_duyet, "tim_trinh_duyet", return_value="exe"), mock.patch.object(tc.dieu_khien_trinh_duyet, "_doc_cong_dieu_khien"), \
                 mock.patch.object(tc.subprocess, "Popen") as popen:
             chung._mo()
         self.assertIn("--window-size=960,540", popen.call_args.args[0])
         with mock.patch.dict(os.environ, {"TRINH_DUYET_CHUNG_DIR": str(ho_so), "TRINH_DUYET_HIEN": "0"}), self.man_hinh(1920, 1080), \
-                mock.patch.object(tc.tdb, "tim_trinh_duyet", return_value="exe"), mock.patch.object(tc.tdb, "_doc_cong_dieu_khien"), \
+                mock.patch.object(tc.dieu_khien_trinh_duyet, "tim_trinh_duyet", return_value="exe"), mock.patch.object(tc.dieu_khien_trinh_duyet, "_doc_cong_dieu_khien"), \
                 mock.patch.object(tc.subprocess, "Popen") as popen:
             chung._mo()
         self.assertIn("--window-size=800,600", popen.call_args.args[0])         # ẩn ngoài màn hình: giữ cỡ làm việc, không đổi

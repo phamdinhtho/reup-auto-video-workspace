@@ -107,10 +107,10 @@ class RefreshTest(Env):
     def _refresh(self, cookies, platform="Bilibili"):
         (self.login / platform.lower()).mkdir(exist_ok=True)
         cdp = _CDP(cookies)
-        with mock.patch.object(pl.trinh_duyet_bilibili, "tim_trinh_duyet", return_value="edge.exe"), \
+        with mock.patch.object(pl.dieu_khien_trinh_duyet, "tim_trinh_duyet", return_value="edge.exe"), \
                 mock.patch.object(pl.subprocess, "Popen", return_value=_Proc()), \
-                mock.patch.object(pl.trinh_duyet_bilibili, "_doc_cong_dieu_khien", return_value=(9222, "/devtools/browser/x")), \
-                mock.patch.object(pl.trinh_duyet_bilibili, "_KhachDevTools", return_value=cdp), \
+                mock.patch.object(pl.dieu_khien_trinh_duyet, "_doc_cong_dieu_khien", return_value=(9222, "/devtools/browser/x")), \
+                mock.patch.object(pl.dieu_khien_trinh_duyet, "_KhachDevTools", return_value=cdp), \
                 mock.patch.object(pl.time, "sleep"):
             out = pl.refresh(platform)
         return out, cdp
@@ -134,7 +134,7 @@ class RefreshTest(Env):
         self.assertEqual((self.cookies / "bilibili.txt").read_text(encoding="utf-8"), before)
 
     def test_without_profile_it_asks_to_log_in_first(self):
-        with mock.patch.object(pl.trinh_duyet_bilibili, "tim_trinh_duyet", return_value="edge.exe"):
+        with mock.patch.object(pl.dieu_khien_trinh_duyet, "tim_trinh_duyet", return_value="edge.exe"):
             with self.assertRaises(HTTPException) as cm:
                 pl.refresh("Douyin")
         self.assertEqual(cm.exception.status_code, 409)
@@ -210,10 +210,10 @@ class RefreshMissingTokenTest(Env):
 
         cdp.call = call
         cdp.close = lambda: None
-        with mock.patch.object(pl.trinh_duyet_bilibili, "tim_trinh_duyet", return_value="edge.exe"), \
+        with mock.patch.object(pl.dieu_khien_trinh_duyet, "tim_trinh_duyet", return_value="edge.exe"), \
                 mock.patch.object(pl.subprocess, "Popen", return_value=_Proc()), \
-                mock.patch.object(pl.trinh_duyet_bilibili, "_doc_cong_dieu_khien", return_value=(9222, "/x")), \
-                mock.patch.object(pl.trinh_duyet_bilibili, "_KhachDevTools", return_value=cdp), \
+                mock.patch.object(pl.dieu_khien_trinh_duyet, "_doc_cong_dieu_khien", return_value=(9222, "/x")), \
+                mock.patch.object(pl.dieu_khien_trinh_duyet, "_KhachDevTools", return_value=cdp), \
                 mock.patch.object(pl.time, "sleep"):
             out = pl.refresh("Bilibili")
         self.assertTrue(out["refreshed"])

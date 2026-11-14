@@ -391,8 +391,8 @@ class SuKienDevToolsTest(unittest.TestCase):
     """`_KhachDevTools` giữ sự kiện đến xen kẽ giữa các lệnh (trước đây bị bỏ), để chờ được `Page.fileChooserOpened` sau khi bấm nút chọn file."""
 
     def khach(self, tin: list):
-        from backend.tai_ve.services import trinh_duyet_bilibili as tdb
-        k = tdb._KhachDevTools.__new__(tdb._KhachDevTools)
+        from backend.shared.trinh_duyet import dieu_khien_trinh_duyet
+        k = dieu_khien_trinh_duyet._KhachDevTools.__new__(dieu_khien_trinh_duyet._KhachDevTools)
         k.n = 0
         k.su_kien = []
         hang = [json.dumps(m) for m in tin]
@@ -429,12 +429,12 @@ class SuKienDevToolsTest(unittest.TestCase):
         self.assertEqual(k.su_kien, [])
 
     def test_bo_nho_sau_su_kien_co_gioi_han(self):
-        from backend.tai_ve.services import trinh_duyet_bilibili as tdb
+        from backend.shared.trinh_duyet import dieu_khien_trinh_duyet
         k = self.khach([])
-        for i in range(tdb.SU_KIEN_TOI_DA + 50):
+        for i in range(dieu_khien_trinh_duyet.SU_KIEN_TOI_DA + 50):
             k._giu_su_kien({"method": f"E{i}"})
-        self.assertEqual(len(k.su_kien), tdb.SU_KIEN_TOI_DA)
-        self.assertEqual(k.su_kien[-1]["method"], f"E{tdb.SU_KIEN_TOI_DA + 49}")
+        self.assertEqual(len(k.su_kien), dieu_khien_trinh_duyet.SU_KIEN_TOI_DA)
+        self.assertEqual(k.su_kien[-1]["method"], f"E{dieu_khien_trinh_duyet.SU_KIEN_TOI_DA + 49}")
 
 
 class ChuoiDocChuTest(Isolated):

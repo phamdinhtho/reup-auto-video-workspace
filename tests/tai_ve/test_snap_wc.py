@@ -52,7 +52,7 @@ class CooldownTest(unittest.TestCase):
         snap_wc._record(False, "hết giờ", "timeout")
         self.assertGreater(snap_wc._state["cooldown_until"], 0)
         with mock.patch.object(snap_wc, "ENV_ENABLED", True), mock.patch.object(snap_wc, "_config", return_value={}), \
-                mock.patch.object(snap_wc.trinh_duyet_bilibili, "tim_trinh_duyet", return_value="edge.exe"):
+                mock.patch.object(snap_wc.dieu_khien_trinh_duyet, "tim_trinh_duyet", return_value="edge.exe"):
             self.assertFalse(snap_wc.available())                  # đang nghỉ
             snap_wc._state["cooldown_until"] = 0.0
             self.assertTrue(snap_wc.available())

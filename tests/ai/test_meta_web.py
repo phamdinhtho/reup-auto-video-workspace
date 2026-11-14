@@ -18,7 +18,7 @@ class MetaCase(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self._p = [mock.patch.object(mw, "CONFIG_FILE", Path(self._tmp.name) / "metaweb.json"),
-                   mock.patch.object(mw, "_session", None), mock.patch.object(mw.trinh_duyet_bilibili, "tim_trinh_duyet", return_value="edge.exe")]
+                   mock.patch.object(mw, "_session", None), mock.patch.object(mw.dieu_khien_trinh_duyet, "tim_trinh_duyet", return_value="edge.exe")]
         for p in self._p:
             p.start()
         mw._login.update(state="idle", message="")
@@ -36,7 +36,7 @@ class StatusTest(MetaCase):
         self.assertEqual((s["label"], s["logged_in_at"], s["browser"], s["login"]["state"]), ("Meta AI", "", True, "idle"))
 
     def test_no_browser_is_reported(self):
-        with mock.patch.object(mw.trinh_duyet_bilibili, "tim_trinh_duyet", return_value=None):
+        with mock.patch.object(mw.dieu_khien_trinh_duyet, "tim_trinh_duyet", return_value=None):
             self.assertFalse(mw.status()["browser"])
             with self.assertRaises(HTTPException) as cm:
                 mw.login_start()
@@ -156,7 +156,7 @@ class LoginTwiceDoesNotDeadlockTest(unittest.TestCase):
         return out["v"]
 
     def check_module(self, mod):
-        with mock.patch.object(mod.trinh_duyet_bilibili, "tim_trinh_duyet", return_value="edge.exe"), mock.patch.dict(mod._login, {"state": "waiting", "message": "x"}):
+        with mock.patch.object(mod.dieu_khien_trinh_duyet, "tim_trinh_duyet", return_value="edge.exe"), mock.patch.dict(mod._login, {"state": "waiting", "message": "x"}):
             st = self.run_with_timeout(mod.login_start)
         self.assertEqual(st["login"]["state"], "waiting")
 

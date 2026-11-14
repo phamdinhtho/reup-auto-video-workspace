@@ -30,6 +30,11 @@ COMPOSE_MAX_CLIPS = 30
 COMPOSE_MAX_INPUTS = 120
 
 
+def _co_the_dot_phu_de() -> bool:
+    """Đốt phụ đề cứng được: tự vẽ bằng Pillow (không cần libass) hoặc ffmpeg có libass."""
+    return dot_phu_de.available() or "subtitles" in _lay_bo_loc_ffmpeg()
+
+
 def _fmt_dur(sec: float) -> str:
     sec = int(round(sec))
     h, m, s = sec // 3600, sec % 3600 // 60, sec % 60

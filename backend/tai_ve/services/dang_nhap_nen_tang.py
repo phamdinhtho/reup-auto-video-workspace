@@ -24,7 +24,7 @@ import time
 from fastapi import HTTPException
 
 from backend.shared.constants.cau_hinh import THU_MUC_DU_LIEU
-from backend.tai_ve.services import trinh_duyet_bilibili
+from backend.shared.trinh_duyet import dieu_khien_trinh_duyet
 from backend.tai_ve.services import cookie_nen_tang as ck
 
 # nền tảng -> (trang đăng nhập, cookie chứng tỏ đã đăng nhập)
@@ -173,7 +173,7 @@ def _xoa_phien_cu(cdp, platform: str) -> None:
 
 
 def _run(platform: str) -> None:
-    exe = trinh_duyet_bilibili.tim_trinh_duyet()
+    exe = dieu_khien_trinh_duyet.tim_trinh_duyet()
     profile = LOGIN_ROOT / platform.lower()
     proc = cdp = None
     try:
@@ -185,8 +185,8 @@ def _run(platform: str) -> None:
         flags = ["--no-first-run", "--no-default-browser-check", "--lang=vi", "--window-size=520,760",
                  "--remote-debugging-port=0", f"--user-data-dir={profile}", LOGINS[platform]["url"]]
         proc = subprocess.Popen([exe, *flags], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        port, path = trinh_duyet_bilibili._doc_cong_dieu_khien(profile, proc)
-        cdp = trinh_duyet_bilibili._KhachDevTools(f"ws://127.0.0.1:{port}{path}")
+        port, path = dieu_khien_trinh_duyet._doc_cong_dieu_khien(profile, proc)
+        cdp = dieu_khien_trinh_duyet._KhachDevTools(f"ws://127.0.0.1:{port}{path}")
         _xoa_phien_cu(cdp, platform)
         _set("waiting", f"Hãy đăng nhập {platform} trong cửa sổ vừa mở (quét mã QR bằng ứng dụng trên điện thoại cũng được).")
         cookies = poll_until_logged_in(
@@ -235,7 +235,7 @@ def _run_thuong(platform: str) -> None:
     """Đăng nhập kiểu thường (YouTube): giai đoạn 1 là cửa sổ KHÔNG có cổng gỡ lỗi để người dùng đăng nhập và đóng lại,
     giai đoạn 2 là `_doc_lai` (trình duyệt ẩn cùng hồ sơ, đọc cookie). Không xoá phiên cũ: hồ sơ đã đăng nhập sẵn thì chỉ cần
     đóng cửa sổ. Giá trị cookie không đi qua đây."""
-    exe = trinh_duyet_bilibili.tim_trinh_duyet()
+    exe = dieu_khien_trinh_duyet.tim_trinh_duyet()
     profile = LOGIN_ROOT / platform.lower()
     proc = None
     try:
@@ -286,7 +286,7 @@ def refresh(platform: str) -> dict:
     name = _pick(platform)
     if not name:
         raise HTTPException(404, "Nền tảng này chưa hỗ trợ làm mới tự động.")
-    exe = trinh_duyet_bilibili.tim_trinh_duyet()
+    exe = dieu_khien_trinh_duyet.tim_trinh_duyet()
     if not exe:
         raise HTTPException(503, "Không tìm thấy Edge hoặc Chrome trên máy.")
     profile = LOGIN_ROOT / name.lower()
@@ -312,8 +312,8 @@ def _doc_lai(name: str, exe: str, profile: Path) -> dict:
         flags = ["--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--mute-audio",
                  "--remote-debugging-port=0", f"--user-data-dir={profile}", REFRESH_PAGES[name]]
         proc = subprocess.Popen([exe, *flags], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        port, path = trinh_duyet_bilibili._doc_cong_dieu_khien(profile, proc)
-        cdp = trinh_duyet_bilibili._KhachDevTools(f"ws://127.0.0.1:{port}{path}")
+        port, path = dieu_khien_trinh_duyet._doc_cong_dieu_khien(profile, proc)
+        cdp = dieu_khien_trinh_duyet._KhachDevTools(f"ws://127.0.0.1:{port}{path}")
         time.sleep(REFRESH_SETTLE)
         cookies = cdp.call("Storage.getCookies", timeout=10).get("cookies") or []
         sid = _attach_page(cdp)
@@ -393,7 +393,7 @@ def start(platform: str) -> dict:
     name = _pick(platform)
     if not name:
         raise HTTPException(404, "Nền tảng này chưa hỗ trợ đăng nhập bằng cửa sổ riêng (hãy nhập file cookies.txt).")
-    if not trinh_duyet_bilibili.tim_trinh_duyet():
+    if not dieu_khien_trinh_duyet.tim_trinh_duyet():
         raise HTTPException(503, "Không tìm thấy Edge hoặc Chrome trên máy (đặt CHROME_PATH nếu cài ở chỗ khác).")
     with _lock:
         if _state["state"] == "waiting":

@@ -31,7 +31,7 @@ import time
 from urllib.parse import urlparse
 
 from backend.shared.constants.cau_hinh import THU_MUC_DU_LIEU
-from backend.tai_ve.services import trinh_duyet_bilibili as tdb
+from backend.shared.trinh_duyet import dieu_khien_trinh_duyet
 
 nhat_ky = logging.getLogger("autoreup.trinh_duyet")
 
@@ -198,7 +198,7 @@ class _CdpPhamVi:
         if not url:
             return
         try:
-            tam = tdb._KhachDevTools(url)
+            tam = dieu_khien_trinh_duyet._KhachDevTools(url)
         except Exception:
             return
         try:
@@ -278,7 +278,7 @@ class TrinhDuyetChung:
             self._thuong = None
 
     def _mo(self) -> None:
-        exe = tdb.tim_trinh_duyet()
+        exe = dieu_khien_trinh_duyet.tim_trinh_duyet()
         if not exe:
             raise LoiTrinhDuyet("Không tìm thấy Edge hoặc Chrome trên máy (đặt CHROME_PATH nếu cài ở chỗ khác).")
         thu_muc = ho_so()
@@ -297,7 +297,7 @@ class TrinhDuyetChung:
             # Hiện cho người dùng: không truyền URL để Edge mở trang bắt đầu; ẩn: about:blank ngoài màn hình
             tien_trinh = subprocess.Popen([exe, *co] + ([] if hien_cua_so else ["about:blank"]), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             try:
-                tdb._doc_cong_dieu_khien(thu_muc, tien_trinh)
+                dieu_khien_trinh_duyet._doc_cong_dieu_khien(thu_muc, tien_trinh)
                 self._tien_trinh = tien_trinh
                 return
             except Exception as loi:   # noqa: BLE001
@@ -315,7 +315,7 @@ class TrinhDuyetChung:
         url = self._url_dieu_khien()
         if url:
             try:
-                return tdb._KhachDevTools(url)
+                return dieu_khien_trinh_duyet._KhachDevTools(url)
             except Exception:
                 self._xoa_tep_cong()   # tệp cổng cũ của lần chạy trước, trình duyệt đã chết
         self._mo()
@@ -323,7 +323,7 @@ class TrinhDuyetChung:
         if not url:
             raise LoiTrinhDuyet("Trình duyệt chung không mở được cổng điều khiển.")
         try:
-            return tdb._KhachDevTools(url)
+            return dieu_khien_trinh_duyet._KhachDevTools(url)
         except Exception as loi:   # noqa: BLE001
             raise LoiTrinhDuyet(f"Không kết nối được trình duyệt chung ({type(loi).__name__}).") from None
 
@@ -347,7 +347,7 @@ class TrinhDuyetChung:
         """Cửa sổ đăng nhập KHÔNG có cổng gỡ lỗi (Google/Apple/Facebook chặn nếu có): đóng trình duyệt chung rồi mở một
         trình duyệt thường trên cùng hồ sơ. Trả `Popen`; người gọi chờ `poll()` tới khi người dùng đóng cửa sổ. Không truyền `size` thì 1/4 màn hình."""
         size = size or chuoi_cua_so_mot_phan_tu()
-        exe = tdb.tim_trinh_duyet()
+        exe = dieu_khien_trinh_duyet.tim_trinh_duyet()
         if not exe:
             raise LoiTrinhDuyet("Không tìm thấy Edge hoặc Chrome trên máy (đặt CHROME_PATH nếu cài ở chỗ khác).")
         with self._khoa:
@@ -364,7 +364,7 @@ class TrinhDuyetChung:
         url = self._url_dieu_khien()
         if url:
             try:
-                tam = tdb._KhachDevTools(url)
+                tam = dieu_khien_trinh_duyet._KhachDevTools(url)
                 try:
                     tam.call("Browser.close", timeout=3)
                 except Exception:
@@ -385,7 +385,7 @@ class TrinhDuyetChung:
         han = time.time() + CHO_THOAT
         while self._url_dieu_khien() and time.time() < han:
             try:
-                tdb._KhachDevTools(self._url_dieu_khien()).close()
+                dieu_khien_trinh_duyet._KhachDevTools(self._url_dieu_khien()).close()
             except Exception:
                 break
             time.sleep(0.3)
@@ -427,7 +427,7 @@ class TrinhDuyetChung:
         if not url:
             return []
         try:
-            tam = tdb._KhachDevTools(url)
+            tam = dieu_khien_trinh_duyet._KhachDevTools(url)
         except Exception:
             return []
         try:

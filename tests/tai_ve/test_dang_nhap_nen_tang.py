@@ -80,7 +80,7 @@ class YouTubeLoginTest(unittest.TestCase):
     def _chay(self, poll_values, doc_lai):
         proc = mock.Mock()
         proc.poll.side_effect = itertools.chain(poll_values, itertools.repeat(poll_values[-1]))   # giá trị cuối lặp mãi (khối finally cũng hỏi)
-        with mock.patch.object(pl.trinh_duyet_bilibili, "tim_trinh_duyet", return_value="edge.exe"), \
+        with mock.patch.object(pl.dieu_khien_trinh_duyet, "tim_trinh_duyet", return_value="edge.exe"), \
                 mock.patch.object(pl.subprocess, "Popen", return_value=proc) as popen, \
                 mock.patch.object(pl.time, "sleep"), \
                 mock.patch.object(pl, "_doc_lai", return_value=doc_lai) as doc, \
@@ -174,7 +174,7 @@ class StartTest(unittest.TestCase):
         self.assertEqual(cm.exception.status_code, 404)
 
     def test_youtube_uses_the_two_phase_runner_and_the_others_keep_devtools_login(self):
-        with mock.patch.object(pl.trinh_duyet_bilibili, "tim_trinh_duyet", return_value="edge.exe"), \
+        with mock.patch.object(pl.dieu_khien_trinh_duyet, "tim_trinh_duyet", return_value="edge.exe"), \
                 mock.patch.object(pl.threading, "Thread") as th:
             pl.start("youtube")
             self.assertIs(th.call_args.kwargs["target"], pl._run_thuong)
@@ -183,13 +183,13 @@ class StartTest(unittest.TestCase):
             self.assertIs(th.call_args.kwargs["target"], pl._run)
 
     def test_no_browser_is_503(self):
-        with mock.patch.object(pl.trinh_duyet_bilibili, "tim_trinh_duyet", return_value=None):
+        with mock.patch.object(pl.dieu_khien_trinh_duyet, "tim_trinh_duyet", return_value=None):
             with self.assertRaises(HTTPException) as cm:
                 pl.start("douyin")
         self.assertEqual(cm.exception.status_code, 503)
 
     def test_platform_name_is_case_insensitive_and_second_start_reuses_the_running_one(self):
-        with mock.patch.object(pl.trinh_duyet_bilibili, "tim_trinh_duyet", return_value="edge.exe"), \
+        with mock.patch.object(pl.dieu_khien_trinh_duyet, "tim_trinh_duyet", return_value="edge.exe"), \
                 mock.patch.object(pl.threading, "Thread") as th:
             first = pl.start("douyin")
             self.assertEqual((first["platform"], first["state"]), ("Douyin", "waiting"))

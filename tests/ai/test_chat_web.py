@@ -194,7 +194,7 @@ class LaunchPlainTest(unittest.TestCase):
     def test_login_window_is_forced_on_screen_and_has_no_debug_port(self):
         with tempfile.TemporaryDirectory() as tmp, \
                 mock.patch.object(chat_web, "PROFILE_ROOT", Path(tmp)), \
-                mock.patch.object(chat_web.trinh_duyet_bilibili, "tim_trinh_duyet", return_value="msedge.exe"), \
+                mock.patch.object(chat_web.dieu_khien_trinh_duyet, "tim_trinh_duyet", return_value="msedge.exe"), \
                 mock.patch.object(chat_web.subprocess, "Popen") as popen:
             chat_web._launch_plain("https://chat.deepseek.com/")
         argv = popen.call_args.args[0]
@@ -208,9 +208,9 @@ class LaunchPlainTest(unittest.TestCase):
     def test_translation_window_is_the_only_one_parked_off_screen(self):
         with tempfile.TemporaryDirectory() as tmp, \
                 mock.patch.object(chat_web, "PROFILE_ROOT", Path(tmp)), \
-                mock.patch.object(chat_web.trinh_duyet_bilibili, "tim_trinh_duyet", return_value="msedge.exe"), \
-                mock.patch.object(chat_web.trinh_duyet_bilibili, "_doc_cong_dieu_khien", return_value=(1, "/x")), \
-                mock.patch.object(chat_web.trinh_duyet_bilibili, "_KhachDevTools"), \
+                mock.patch.object(chat_web.dieu_khien_trinh_duyet, "tim_trinh_duyet", return_value="msedge.exe"), \
+                mock.patch.object(chat_web.dieu_khien_trinh_duyet, "_doc_cong_dieu_khien", return_value=(1, "/x")), \
+                mock.patch.object(chat_web.dieu_khien_trinh_duyet, "_KhachDevTools"), \
                 mock.patch.object(chat_web, "SHOW", False), \
                 mock.patch.object(chat_web.subprocess, "Popen") as popen:
             chat_web._launch(offscreen=True)

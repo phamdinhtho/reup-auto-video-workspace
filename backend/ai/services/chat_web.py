@@ -8,7 +8,7 @@ Các hàm hạ tầng chung (`_launch`, `_shutdown`, `_eval`, `extract_json_arra
 Vì sao điều khiển trình duyệt thật chứ không gọi HTTP bằng cookie: chat.deepseek.com không chỉ cần cookie mà còn cần
 Bearer token trong localStorage, thử thách proof-of-work cho mỗi tin nhắn và có thể có xác minh Cloudflare; các điểm đó
 đổi thường xuyên. Trang chat thật tự lo hết (token, PoW, vân tay), ta chỉ gõ prompt rồi đọc câu trả lời, giống cách
-`trinh_duyet_bilibili`/`platform_login` đã làm.
+`dieu_khien_trinh_duyet`/`platform_login` đã làm.
 
 **Không dùng được chế độ headless** (đã đo 14/10/2026): với UA `HeadlessChrome` CloudFront của DeepSeek trả 403
 "Request blocked", còn cửa sổ thường thì vào được. Vì vậy phiên dịch mở một cửa sổ thật đặt ngoài màn hình
@@ -41,7 +41,7 @@ from fastapi import HTTPException
 
 from backend.shared.constants.cau_hinh import THU_MUC_DU_LIEU
 from backend.ai.services.canh_phien_ranh import canh_phien_ranh
-from backend.tai_ve.services import trinh_duyet_bilibili
+from backend.shared.trinh_duyet import dieu_khien_trinh_duyet
 from backend.shared.trinh_duyet import trinh_duyet_chung
 from backend.database.luu_tru import doc_json, ghi_json
 from backend.ai.services.loi_ai_web import theo_doi
@@ -137,7 +137,7 @@ def status() -> dict:
         "label": PROVIDERS[provider()]["label"],
         "enabled": cfg.get("enabled") is True,
         "logged_in_at": str(cfg.get("logged_in_at") or ""),
-        "browser": trinh_duyet_bilibili.tim_trinh_duyet() is not None,
+        "browser": dieu_khien_trinh_duyet.tim_trinh_duyet() is not None,
         "login": login,
         "last": dict(_last),
         "last_session_url": str(cfg.get("last_session_url") or ""),
@@ -272,7 +272,7 @@ def _launch(url: str = "about:blank", size: str = "900,760", offscreen: bool = F
             return trinh_duyet_chung.mo_cua_so(url, size, offscreen and not SHOW)
         except trinh_duyet_chung.LoiTrinhDuyet as loi:
             raise WebChatError(str(loi)) from None
-    exe = trinh_duyet_bilibili.tim_trinh_duyet()
+    exe = dieu_khien_trinh_duyet.tim_trinh_duyet()
     if not exe:
         raise WebChatError("Không tìm thấy Edge hoặc Chrome trên máy (đặt CHROME_PATH nếu cài ở chỗ khác).")
     profile = profile or _profile_dir()
@@ -290,8 +290,8 @@ def _launch(url: str = "about:blank", size: str = "900,760", offscreen: bool = F
                   "--disable-background-timer-throttling"]
     proc = subprocess.Popen([exe, *flags, url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
-        port, path = trinh_duyet_bilibili._doc_cong_dieu_khien(profile, proc)
-        return proc, trinh_duyet_bilibili._KhachDevTools(f"ws://127.0.0.1:{port}{path}")
+        port, path = dieu_khien_trinh_duyet._doc_cong_dieu_khien(profile, proc)
+        return proc, dieu_khien_trinh_duyet._KhachDevTools(f"ws://127.0.0.1:{port}{path}")
     except Exception:
         _shutdown(proc, None)
         raise
@@ -310,7 +310,7 @@ def _launch_plain(url: str, size: str | None = None, profile: Path | None = None
             return trinh_duyet_chung.mo_dang_nhap_thuong(url, size)
         except trinh_duyet_chung.LoiTrinhDuyet as loi:
             raise WebChatError(str(loi)) from None
-    exe = trinh_duyet_bilibili.tim_trinh_duyet()
+    exe = dieu_khien_trinh_duyet.tim_trinh_duyet()
     if not exe:
         raise WebChatError("Không tìm thấy Edge hoặc Chrome trên máy (đặt CHROME_PATH nếu cài ở chỗ khác).")
     profile = profile or _profile_dir()
@@ -985,7 +985,7 @@ def _login_run() -> None:
 
 def login_start() -> dict:
     """Mở cửa sổ đăng nhập (hồ sơ riêng) và theo dõi ở luồng nền. Đang có cửa sổ thì trả trạng thái hiện có."""
-    if not trinh_duyet_bilibili.tim_trinh_duyet():
+    if not dieu_khien_trinh_duyet.tim_trinh_duyet():
         raise HTTPException(503, "Không tìm thấy Edge hoặc Chrome trên máy (đặt CHROME_PATH nếu cài ở chỗ khác).")
     with _login_lock:
         waiting = _login["state"] == "waiting"

@@ -236,11 +236,11 @@ class AnalyzeVideoTest(unittest.TestCase):
 class ConfigTest(unittest.TestCase):
     def test_env_int_parses_and_ignores_garbage(self):
         with mock.patch.dict("os.environ", {"X_FPS": "30"}):
-            self.assertEqual(cau_hinh._so_nguyen_moi_truong("X_FPS"), 30)
+            self.assertEqual(cau_hinh.so_nguyen_moi_truong("X_FPS"), 30)
         for bad in ("", "abc", "-5", "0"):
             with mock.patch.dict("os.environ", {"X_FPS": bad}):
-                self.assertEqual(cau_hinh._so_nguyen_moi_truong("X_FPS"), 0)
-        self.assertEqual(cau_hinh._so_nguyen_moi_truong("KHONG_CO_BIEN_NAY"), 0)
+                self.assertEqual(cau_hinh.so_nguyen_moi_truong("X_FPS"), 0)
+        self.assertEqual(cau_hinh.so_nguyen_moi_truong("KHONG_CO_BIEN_NAY"), 0)
 
 
 if __name__ == "__main__":

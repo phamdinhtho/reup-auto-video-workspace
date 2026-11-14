@@ -38,7 +38,7 @@ from backend.shared.trinh_duyet import trinh_duyet_chung
 from backend.database.luu_tru import doc_json, ghi_json, tao_ma_moi
 from backend.kho_video.services import kho as lib
 from backend.kho_video.services import chuoi_phan
-from backend.tai_ve.services import trinh_duyet_bilibili
+from backend.shared.trinh_duyet import dieu_khien_trinh_duyet
 
 
 DICH_FILE = Path(os.environ.get("DANG_DICH_FILE") or THU_MUC_DU_LIEU / "dich_dang.json")
@@ -266,7 +266,7 @@ def trang_thai() -> dict:
     with _viec_lock:
         viec = [dict(v) for v in _viec[-15:]]
     return {
-        "trinh_duyet": trinh_duyet_bilibili.tim_trinh_duyet() is not None,
+        "trinh_duyet": dieu_khien_trinh_duyet.tim_trinh_duyet() is not None,
         "dich": d["dich"],
         "nen_tang": {k: {"ten": v["ten"], "dang_nhap_luc": d["dang_nhap"].get(k, ""), "dang_nhap": dn[k]} for k, v in NEN_TANG.items()},
         "viec": viec,
@@ -687,7 +687,7 @@ def dang_nhap_bat_dau(nen_tang: str) -> dict:
     if nen_tang not in NEN_TANG:
         raise HTTPException(404, "Nền tảng không được hỗ trợ.")
     _can_san_sang(nen_tang)
-    if not trinh_duyet_bilibili.tim_trinh_duyet():
+    if not dieu_khien_trinh_duyet.tim_trinh_duyet():
         raise HTTPException(503, "Không tìm thấy Edge hoặc Chrome trên máy (đặt CHROME_PATH nếu cài ở chỗ khác).")
     with _dang_nhap_lock:
         if _dang_nhap[nen_tang]["state"] == "waiting":

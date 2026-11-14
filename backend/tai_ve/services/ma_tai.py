@@ -7,10 +7,12 @@ import threading
 import time
 import uuid
 
+from fastapi import HTTPException
 import yt_dlp
 from yt_dlp.networking import Request
 
 from backend.shared.constants.cau_hinh import CHUOI_DAI_DIEN_BILIBILI
+from backend.shared.tac_vu import co_so_tac_vu
 
 
 # Tải qua server: ép trình duyệt tải file về và đặt đúng tên.
@@ -184,3 +186,18 @@ def url_dang_hoat_dong(ma: str, url: str, bo_sung: dict) -> str:
         if ma in _cac_ma_tai:
             _url_da_chon[ma] = dung
     return dung
+
+
+def giai_nguon_ma_tai(nguon) -> tuple:
+    """Giải nguồn loại `token` của tác vụ xử lý: `ref` là mã tải hoặc cả đường dẫn /api/download?t=<mã>. Trả (URL nên cho ffmpeg đọc, đuôi, None)."""
+    ma = nguon.ref.split("t=")[-1].split("&")[0]            # chấp nhận cả /api/download?t=<mã>
+    with _khoa_ma_tai:
+        muc = _cac_ma_tai.get(ma)
+    if not muc or time.time() - muc[2] > THOI_HAN_MA_TAI:
+        raise HTTPException(404, "Link nguồn đã hết hạn, hãy bấm Lấy thông tin lại.")
+    return url_dang_hoat_dong(ma, muc[0], muc[3]), muc[1], None
+
+
+# hạ tầng tác vụ (shared) không import domain: ma_tai đăng ký cách giải mã tải và header CDN vào đó khi được nạp
+co_so_tac_vu.dang_ky_bo_giai_nguon("token", giai_nguon_ma_tai)
+co_so_tac_vu.dang_ky_header_cho_url(lambda url: header_cho_url(url))     # tra tên lúc gọi để test thay `ma_tai.header_cho_url` vẫn có tác dụng

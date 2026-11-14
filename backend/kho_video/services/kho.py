@@ -27,6 +27,7 @@ from urllib.parse import parse_qs, urlparse
 from fastapi import HTTPException
 
 from backend.shared.constants.cau_hinh import THU_MUC_DU_LIEU
+from backend.shared.tac_vu import co_so_tac_vu
 from backend.tai_ve.services.phan_tich_video import MO_TA_TOI_DA
 from backend.database.luu_tru import chu_ky_file, doc_json, ghi_json, tao_ma_moi
 
@@ -2014,3 +2015,19 @@ def display_name(item: dict, name: str = "", audio: bool = False) -> str:
     if audio:
         return f"{base}.{item.get('audio_ext') or 'm4a'}"
     return f"{base}{'_hinh' if item.get('audio_rel') else ''}.{item.get('ext') or 'mp4'}"
+
+
+def giai_nguon_kho(nguon) -> tuple:
+    """Giải nguồn loại `library` của tác vụ xử lý: `ref` là mã mục Kho, `track` chọn file hình hay file tiếng. Trả (đường dẫn, đuôi, None)."""
+    duong_dan, duoi = source_path(nguon.ref, nguon.track)
+    return duong_dan, duoi, None
+
+
+def ma_tac_vu_dang_giu() -> set:
+    """Mã tác vụ lồng tiếng đang là kết quả HIỆN TẠI của một mục Kho (dấu `flow` = xong): `co_so_tac_vu` giữ file của chúng sau hạn."""
+    return {(i.get("flow") or {}).get("job_id") for i in list_items() if (i.get("flow") or {}).get("status") == "done"} - {None}
+
+
+# hạ tầng tác vụ (shared) không import domain: Kho đăng ký vào đó khi được nạp
+co_so_tac_vu.dang_ky_bo_giai_nguon("library", giai_nguon_kho)
+co_so_tac_vu.dang_ky_nguon_giu_tac_vu(ma_tac_vu_dang_giu)
