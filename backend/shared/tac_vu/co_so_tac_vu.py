@@ -11,7 +11,7 @@ import time
 
 from fastapi import HTTPException
 
-from backend.shared.cau_hinh import CHUOI_DAI_DIEN_BILIBILI, THU_MUC_DU_LIEU
+from backend.shared.cau_hinh import CHUOI_DAI_DIEN_BILIBILI, CO_BIEN_TAP, FFMPEG, FFPROBE, THU_MUC_BIEN_TAP, THU_MUC_DU_LIEU
 from backend.shared.mo_hinh import EditSource
 from backend.tai_ve.services.ma_tai import THOI_HAN_MA_TAI, _khoa_ma_tai, _cac_ma_tai, header_cho_url, url_dang_hoat_dong
 from backend.shared.du_lieu.luu_tru import tao_ma_moi
@@ -22,14 +22,6 @@ from backend.shared.du_lieu.luu_tru import tao_ma_moi
 # trích âm thanh, gắn phụ đề. Nguồn là video vừa phân tích (tham chiếu bằng mã tải, không nhận URL tuỳ ý)
 # hoặc file người dùng tải lên. Đặt EDITOR=0 để tắt.
 # ---------------------------------------------------------------------------
-FFMPEG = shutil.which("ffmpeg")
-
-FFPROBE = shutil.which("ffprobe")
-
-CO_BIEN_TAP = bool(FFMPEG and FFPROBE) and os.environ.get("EDITOR", "1") == "1"
-
-THU_MUC_BIEN_TAP = Path(os.environ.get("EDIT_DIR") or THU_MUC_DU_LIEU / "edit")
-
 THOI_HAN_TAC_VU = 3600
 
 THOI_HAN_TAI_LEN = 6 * 3600

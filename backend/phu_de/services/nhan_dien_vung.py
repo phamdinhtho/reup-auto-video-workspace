@@ -8,7 +8,8 @@ import subprocess
 
 from fastapi import HTTPException
 
-from backend.shared.tac_vu.co_so_tac_vu import FFMPEG, _tuy_chon_dau_vao_ffmpeg
+from backend.shared.tac_vu.co_so_tac_vu import _tuy_chon_dau_vao_ffmpeg
+from backend.shared.cau_hinh import FFMPEG
 
 
 SO_MAU = 16

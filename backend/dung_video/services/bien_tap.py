@@ -8,14 +8,14 @@ import zipfile
 
 from fastapi import HTTPException
 
-from backend.shared.cau_hinh import CHUOI_DAI_DIEN_BILIBILI
+from backend.shared.cau_hinh import CHUOI_DAI_DIEN_BILIBILI, FFMPEG
 import math
 import random
 
 from backend.shared.mo_hinh import ComposeJob, EditJob, SubStyle
 from backend.phu_de.services import dot_phu_de
 from backend.dung_video.services import che_theo_cua_so
-from backend.shared.tac_vu.co_so_tac_vu import FFMPEG, _cac_tac_vu, _khe_bien_tap, _lay_bo_loc_ffmpeg, _tuy_chon_dau_vao_ffmpeg, _do_file, _giai_nguon, _ghi_srt
+from backend.shared.tac_vu.co_so_tac_vu import _cac_tac_vu, _khe_bien_tap, _lay_bo_loc_ffmpeg, _tuy_chon_dau_vao_ffmpeg, _do_file, _giai_nguon, _ghi_srt
 
 
 EDIT_UPLOAD_MAX = 2 * 1024 ** 3

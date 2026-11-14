@@ -10,7 +10,8 @@ from fastapi.responses import FileResponse, Response
 from backend.shared.mo_hinh import DocThuVanBan, DubJob, DubResume
 from backend.giong_noi.services.long_tieng import DUB_LANGS, DUB_RATE_LIMIT, DUB_SAMPLES, _list_voices, _pick_voice, _synthesize_sample, _tts_installed, _voice_ok, create_dub_job, start_dub_thread
 from backend.giong_noi.services import doc_thu
-from backend.shared.tac_vu.co_so_tac_vu import CO_BIEN_TAP, _cac_tac_vu, _co_the_tiep_tuc, _xoa_tac_vu, _yeu_cau_bien_tap, _luu_tac_vu, _giai_nguon, _dang_ky_tep_ket_qua
+from backend.shared.tac_vu.co_so_tac_vu import _cac_tac_vu, _co_the_tiep_tuc, _xoa_tac_vu, _yeu_cau_bien_tap, _luu_tac_vu, _giai_nguon, _dang_ky_tep_ket_qua
+from backend.shared.cau_hinh import CO_BIEN_TAP
 from backend.giong_noi.services import giong_vieneu
 from backend.kho_video.services import ban_xem_h264 as ban_xem
 from backend.giong_noi.services.nhan_dang_giong import WHISPER_BIN, _stt_api_configured, _whisper_model_path

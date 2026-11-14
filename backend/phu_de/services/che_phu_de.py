@@ -150,7 +150,8 @@ def cua_so_cho_muc(item: dict, job: dict | None = None) -> list | None:
     """Các đoạn che cho một mục Kho: dùng kết quả dò đã lưu (lần đọc chữ trên hình) hoặc quét video ngay bây giờ rồi lưu lại.
     None khi không dò được (video không có chữ viền tối): người gọi che bằng dải cố định."""
     from backend.kho_video.services import kho as lib
-    from backend.shared.tac_vu.co_so_tac_vu import THU_MUC_BIEN_TAP, _do_file
+    from backend.shared.tac_vu.co_so_tac_vu import _do_file
+    from backend.shared.cau_hinh import THU_MUC_BIEN_TAP
     from backend.shared.du_lieu.luu_tru import tao_ma_moi
     import shutil
 

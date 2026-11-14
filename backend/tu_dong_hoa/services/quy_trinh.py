@@ -24,7 +24,7 @@ import time
 
 from fastapi import HTTPException
 
-from backend.shared.cau_hinh import THU_MUC_DU_LIEU
+from backend.shared.cau_hinh import CO_BIEN_TAP, FFMPEG, THU_MUC_BIEN_TAP, THU_MUC_DU_LIEU
 from backend.shared.mo_hinh import DubJob, EditRegion, EditSource, WorkflowOptions
 from backend.kho_video.services import kho as lib
 from backend.kho_video.services import chuoi_phan
@@ -33,7 +33,7 @@ from backend.he_thong.services import uoc_tinh
 from backend.dung_video.services import quy_trinh_chuan
 from backend.ai.services import anh_bia_viet, gemini_web, lam_moi_thumbnail
 from backend.giong_noi.services.long_tieng import DUB_LANGS, _tts_installed, create_dub_job
-from backend.shared.tac_vu.co_so_tac_vu import THU_MUC_BIEN_TAP, CO_BIEN_TAP, FFMPEG, _cac_tac_vu, _kiem_tra_huy, _tac_vu_moi, _yeu_cau_bien_tap
+from backend.shared.tac_vu.co_so_tac_vu import _cac_tac_vu, _kiem_tra_huy, _tac_vu_moi, _yeu_cau_bien_tap
 from backend.kho_video.services.kenh import _load_profiles
 from backend.tu_dong_hoa.services.lich import _next_run
 from backend.giong_noi.services.nhan_dang_giong import WHISPER_BIN, _detect_language, _stt_api_configured, _transcribe, _whisper_model_path

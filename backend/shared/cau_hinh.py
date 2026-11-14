@@ -2,6 +2,7 @@
 
 import os
 from pathlib import Path
+import shutil
 
 # Thư mục gốc của dự án
 THU_MUC_GOC = Path(__file__).resolve().parent.parent.parent
@@ -11,6 +12,14 @@ THU_MUC_GOC = Path(__file__).resolve().parent.parent.parent
 THU_MUC_DU_LIEU = Path(os.environ.get("DATA_DIR") or THU_MUC_GOC / "data")
 
 GIOI_HAN_CHIEU_CAO_TOI_DA = 1080
+
+# Công cụ và thư mục chỉnh sửa video (ffmpeg): hằng số cấp HỆ THỐNG, hơn sáu domain cùng dùng. Quy ước: hằng số chỉ một service dùng thì để
+# trong module của service đó; hằng số nhiều domain cùng dùng (môi trường, đường dẫn, công cụ ngoài) mới đặt ở đây.
+# Chỉnh sửa/lồng tiếng/nhận dạng giọng nói chỉ chạy trên máy cá nhân đã cài ffmpeg; đặt EDITOR=0 để tắt, EDIT_DIR để đổi thư mục.
+FFMPEG = shutil.which("ffmpeg")
+FFPROBE = shutil.which("ffprobe")
+CO_BIEN_TAP = bool(FFMPEG and FFPROBE) and os.environ.get("EDITOR", "1") == "1"
+THU_MUC_BIEN_TAP = Path(os.environ.get("EDIT_DIR") or THU_MUC_DU_LIEU / "edit")
 
 
 def _so_nguyen_moi_truong(ten: str) -> int:

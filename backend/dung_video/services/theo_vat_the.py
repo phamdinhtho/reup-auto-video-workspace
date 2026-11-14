@@ -13,8 +13,8 @@ import subprocess
 
 from fastapi import HTTPException
 
-from backend.shared.cau_hinh import THU_MUC_GOC
-from backend.shared.tac_vu.co_so_tac_vu import FFMPEG, _tuy_chon_dau_vao_ffmpeg
+from backend.shared.cau_hinh import FFMPEG, THU_MUC_GOC
+from backend.shared.tac_vu.co_so_tac_vu import _tuy_chon_dau_vao_ffmpeg
 
 
 THU_MUC_MO_HINH = Path(os.environ.get("TRACKER_MODEL_DIR") or Path(THU_MUC_GOC.anchor) / "Tools" / "tracker")

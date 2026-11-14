@@ -13,7 +13,7 @@ import time
 
 import numpy as np
 
-from backend.shared.tac_vu.co_so_tac_vu import FFMPEG
+from backend.shared.cau_hinh import FFMPEG
 
 SR = 16000
 BUOC = 0.010                  # khung đo năng lượng 10 ms

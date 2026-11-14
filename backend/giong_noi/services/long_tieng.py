@@ -25,7 +25,8 @@ from backend.kho_video.services import kho
 from backend.giong_noi.services import cam_xuc, giong_vieneu
 from fastapi import HTTPException
 
-from backend.shared.tac_vu.co_so_tac_vu import THU_MUC_BIEN_TAP, FFMPEG, _kiem_tra_huy, _cac_tac_vu, _khoa_bien_tap, _cac_tep_tai_len, _tac_vu_moi, _xoa_tac_vu, _yeu_cau_bien_tap, _giai_nguon, _luu_tac_vu, _lay_bo_loc_ffmpeg, _tuy_chon_dau_vao_ffmpeg, _do_file, _chay_tien_trinh, _thoi_gian_srt
+from backend.shared.tac_vu.co_so_tac_vu import _kiem_tra_huy, _cac_tac_vu, _khoa_bien_tap, _cac_tep_tai_len, _tac_vu_moi, _xoa_tac_vu, _yeu_cau_bien_tap, _giai_nguon, _luu_tac_vu, _lay_bo_loc_ffmpeg, _tuy_chon_dau_vao_ffmpeg, _do_file, _chay_tien_trinh, _thoi_gian_srt
+from backend.shared.cau_hinh import THU_MUC_BIEN_TAP, FFMPEG
 from backend.shared.du_lieu.luu_tru import tao_ma_moi
 from backend.giong_noi.services.nhan_dang_giong import WHISPER_BIN, _stt_api_configured, _transcribe, _whisper_model_path
 from backend.ai.services import chatgpt_web

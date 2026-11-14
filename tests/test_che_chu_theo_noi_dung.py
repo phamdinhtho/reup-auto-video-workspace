@@ -173,7 +173,7 @@ class CheTheoCuaSoTest(unittest.TestCase):
 
 # ---------------------------------------------------------------- chạy thật: video tổng hợp + OCR + ffmpeg
 def _san_sang_that() -> bool:
-    from backend.shared.tac_vu.co_so_tac_vu import FFMPEG
+    from backend.shared.cau_hinh import FFMPEG
     try:
         subprocess.run([FFMPEG, "-version"], capture_output=True, timeout=10, check=True)
     except Exception:
@@ -185,7 +185,7 @@ def tao_video(duong_dan: Path, giay: int = 12, w: int = 720, h: int = 1280, fps:
     """Video có chữ "YTB: Nâu ReviewPhim" nhảy vị trí theo `lich` [(từ giây, đến giây, (x, y) hoặc None)], một dòng phụ đề nền cố định không được che."""
     import numpy as np
     from PIL import Image, ImageDraw, ImageFont
-    from backend.shared.tac_vu.co_so_tac_vu import FFMPEG
+    from backend.shared.cau_hinh import FFMPEG
     from backend.phu_de.services import dot_phu_de
 
     lich = lich if lich is not None else [(0, 2, (0.45, 0.10)), (2, 4, (0.05, 0.55)), (4, 6, (0.40, 0.85)), (6, 8, None), (8, giay + 1, (0.45, 0.10))]
@@ -218,7 +218,7 @@ def doc_khung(video: Path, giay: float) -> list:
     """OCR một khung của video: [chữ]."""
     import cv2
     import numpy as np
-    from backend.shared.tac_vu.co_so_tac_vu import FFMPEG
+    from backend.shared.cau_hinh import FFMPEG
 
     ra = subprocess.run([FFMPEG, "-v", "error", "-ss", f"{giay}", "-i", str(video), "-frames:v", "1", "-f", "image2pipe", "-vcodec", "bmp", "-"], capture_output=True).stdout
     anh = cv2.imdecode(np.frombuffer(ra, np.uint8), cv2.IMREAD_COLOR)

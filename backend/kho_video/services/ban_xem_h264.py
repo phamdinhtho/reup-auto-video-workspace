@@ -12,7 +12,7 @@ import subprocess
 import threading
 from pathlib import Path
 
-from backend.shared.tac_vu.co_so_tac_vu import THU_MUC_BIEN_TAP, FFMPEG
+from backend.shared.cau_hinh import THU_MUC_BIEN_TAP, FFMPEG
 
 MA_CODEC_CAN_CHUYEN_MA = {"hevc", "h265", "av1"}   # H.264 và VP9 trình duyệt đều phát được
 SO_BAN_XEM_TOI_DA = 12

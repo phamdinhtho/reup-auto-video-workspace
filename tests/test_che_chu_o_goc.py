@@ -92,7 +92,7 @@ def tao_video_goc(duong_dan: Path, giay: int = 10, w: int = 720, h: int = 1280, 
     """Video có chữ "Kênh Nâu ReviewPhim" ở góc trái trên (0-4 giây), rồi góc phải dưới (4-7 giây), rồi không có (7-giây cuối); luôn có một dòng phụ đề
     ở GIỮA màn hình không được che."""
     from PIL import Image, ImageDraw, ImageFont
-    from backend.shared.tac_vu.co_so_tac_vu import FFMPEG
+    from backend.shared.cau_hinh import FFMPEG
     from backend.phu_de.services import dot_phu_de
 
     font_path, _ = dot_phu_de.font_path_cho_chu("Arial", True, "Nâu ReviewPhim")
