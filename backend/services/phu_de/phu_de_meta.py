@@ -10,7 +10,7 @@ from backend.services.kho_video import kho as lib
 from backend.services.ai import meta_web
 from backend.services.he_thong.co_so_tac_vu import THU_MUC_BIEN_TAP, FFMPEG, _kiem_tra_huy, _do_file
 from backend.services.he_thong.luu_tru import tao_ma_moi
-from backend.services.phu_de import moc_giong_noi
+from backend.services.phu_de import do_phu_loi, moc_giong_noi
 
 MAX_MB = 400            # trên mức này không gửi (chưa thử lớn hơn 28 MB; trang có thể từ chối sớm hơn)
 # Không giới hạn thời lượng (14/11/2026, người dùng: "Meta AI vẫn nhận" video dài hơn 1 giờ; trước đó `MAX_SECONDS` = 3600 chặn và đẩy thẳng sang Grok). Video dài chỉ làm Meta AI
@@ -76,13 +76,20 @@ def _prepare(item: dict, work, job: dict | None = None) -> str:
     return _tao_ban_nhe(video, audio, work / "meta-nhe.mp4")
 
 
-def _ghim_theo_song_am(item: dict, lines: list, tong: float | None) -> list:
-    """Meta AI chỉ trả mốc giây gần đúng (số nguyên, lệch trung vị ~1 giây): kéo mỗi mốc về điểm tiếng nói BẮT ĐẦU thật trong sóng âm của video gốc
-    (cùng `moc_giong_noi.ghim_dong` mà Grok/Qwen dùng). Lỗi hay âm thanh không đủ rõ thì giữ nguyên mốc Meta AI. Trả cùng dạng `lines`."""
+def _doc_muc_db(item: dict, tong: float | None):
+    """Mức âm (dB) của cả video gốc (`moc_giong_noi.doc_muc_db`), đọc MỘT lần dùng cho cả đánh giá độ phủ (`do_phu_loi`) lẫn ghim mốc. None khi không đọc được."""
     try:
         video, _ = lib.source_path(item["id"])
         nguon = lib.source_path(item["id"], "audio")[0] if item.get("audio_rel") else video
-        db = moc_giong_noi.doc_muc_db(nguon, 0.0, tong)
+        return moc_giong_noi.doc_muc_db(nguon, 0.0, tong)
+    except Exception:
+        return None
+
+
+def _ghim_theo_song_am(lines: list, db) -> list:
+    """Meta AI chỉ trả mốc giây gần đúng (số nguyên, lệch trung vị ~1 giây): kéo mỗi mốc về điểm tiếng nói BẮT ĐẦU thật trong sóng âm của video gốc
+    (cùng `moc_giong_noi.ghim_dong` mà Grok/Qwen dùng). Lỗi hay âm thanh không đủ rõ (`db` None) thì giữ nguyên mốc Meta AI. Trả cùng dạng `lines`."""
+    try:
         dong, _so_ghim = moc_giong_noi.ghim_dong([(g, "", zh) for g, zh, _vi in lines], db=db)
         return [(g, zh, vi) for (g, _n, zh), (_g0, _z0, vi) in zip(dong, lines)]
     except Exception:
@@ -107,9 +114,20 @@ def run(job: dict, item: dict, lang: str | None) -> dict:
         lines = meta_web.parse_lines(text)
         if not lines:
             raise RuntimeError("Meta AI trả lời nhưng không đúng định dạng từng câu có mốc giờ; thử lại hoặc dùng nhận dạng giọng nói tại máy.")
+        tong = info.get("duration")
+        job["stage"], job["percent"] = "Đang đối chiếu lời chép với sóng âm...", 92.0
+        db = _doc_muc_db(item, tong)
+
+        def viet_tiep(khoang, lan):
+            """Nhờ Meta AI viết tiếp trong CHÍNH đoạn chat vừa nghe: trả các dòng của câu trả lời mới (đã gộp và lọc trùng ở `do_phu_loi`)."""
+            return meta_web.parse_lines(meta_web.hoi_tiep(meta_web.prompt_tiep(khoang, lang), job, do_dai=tong))
+        lines, dg = do_phu_loi.bo_sung_den_du(lines, tong, db, viet_tiep, vi_tri_chu=1, theo_doi=lambda t: job.__setitem__("stage", t),
+                                              kiem_tra_huy=lambda: _kiem_tra_huy(job))
+        if not dg["du"]:                                          # vẫn thiếu quá dung sai: KHÔNG lưu, báo lỗi để quy trình rơi xuống Grok (lồng tiếng im lặng ở phần thiếu thì tệ hơn)
+            raise RuntimeError(do_phu_loi.thong_bao_thieu("Meta AI", dg))
         job["stage"], job["percent"] = "Đang chỉnh mốc giờ theo sóng âm...", 95.0
-        lines = _ghim_theo_song_am(item, lines, info.get("duration"))
-        cues = meta_web.to_cues(lines, info.get("duration"))
+        lines = _ghim_theo_song_am(lines, db)
+        cues = meta_web.to_cues(lines, tong)
         lib.save_cues(item["id"], lang, cues, by="meta")      # lưu ngay: các bước sau hỏng thì lần sau khỏi hỏi Meta AI lại
         return {"lang": lang, "cues": cues, "by": "meta"}
     finally:

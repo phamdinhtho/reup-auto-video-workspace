@@ -15,7 +15,7 @@ import subprocess
 from backend.services.ai import grok_web, meta_web
 from backend.services.giong_noi import cam_xuc
 from backend.services.kho_video import kho as lib
-from backend.services.phu_de import moc_giong_noi
+from backend.services.phu_de import do_phu_loi, moc_giong_noi
 from backend.services.he_thong.co_so_tac_vu import THU_MUC_BIEN_TAP, FFMPEG, _kiem_tra_huy, _do_file
 from backend.services.he_thong.luu_tru import tao_ma_moi
 
@@ -40,6 +40,9 @@ LE_MOC_GIO = 5.0                                             # mốc giờ Grok 
 TRUNG_GIAY = 3.0                                             # hai dòng cùng chữ cách nhau dưới chừng này giây (chỗ nối hai đoạn) thì chỉ giữ một
 CUE_DAU_QUA_MUON = 10.0                                      # câu đầu tiên xuất hiện muộn hơn chừng này giây: nhờ Grok xem lại (thử lại trong cùng cuộc, không upload file lại)
 THU_LAI_TOI_DA = 3                                           # số lần thử lại tối đa khi câu đầu quá muộn
+BU_LE = 3.0                                                  # nghe bù phần thiếu: lùi đầu và nới cuối chừng này giây quanh khoảng thiếu
+BU_NGAN_TOI_THIEU = 10.0                                     # đoạn nghe bù ngắn hơn chừng này giây thì kéo dài ra cho đủ
+BU_TOI_DA_KHOANG = 3                                         # mỗi lần bù nghe lại tối đa chừng này khoảng thiếu (mỗi khoảng một lần hỏi AI)
 
 _DONG_RE = re.compile(r"^[\s>*\-`|\[]*(\d+(?::\d{1,2}){0,2}(?:[.,]\d+)?)\s*s?[\]*`]*\s*\|\s*([A-Za-z_ \-]+?)\s*\|\s*(.+?)\s*$")
 
@@ -297,6 +300,31 @@ NGUON_GROK = {"engine": None, "ten": "Grok", "by": "grok", "diem_dung": TEN_DIEM
 LOI_CUA_NGUON = ("grok", "qwen")                                  # lời gốc do AI nghe (đã lưu): của nguồn nào cũng dùng lại được
 
 
+def _bo_sung_phan_thieu(job: dict, ten: str, nguon: str, tong: float, dong: list, nghe_doan) -> list:
+    """Lớp đánh giá (`do_phu_loi`, 14/11/2026): AI chép thiếu (câu trả lời bị cụt, bỏ qua cả đoạn) thì nghe lại ĐÚNG khoảng có tiếng nói mà chưa có lời, gộp vào, đánh giá lại, tối đa
+    `LAN_TIEP_TOI_DA` lần. Grok/Qwen không có đường viết tiếp trong cùng cuộc chat như Meta AI nên mỗi lần là một lần nghe riêng đoạn thiếu (lùi `BU_LE` giây cho khỏi cắt giữa câu).
+    Nghe bù lỗi (không phải huỷ) thì bỏ khoảng đó, kết quả đã có không mất. Vẫn thiếu quá dung sai thì báo lỗi: nguồn sau thử, và lồng tiếng không bị im ở phần thiếu."""
+    db = moc_giong_noi.doc_muc_db(nguon, 0.0, tong)
+
+    def nghe_bu(khoang, lan):
+        moi: list = []
+        for a, b in khoang[:BU_TOI_DA_KHOANG]:
+            bd = max(0.0, a - BU_LE)
+            kt = min(tong, b + BU_LE)
+            if kt - bd < BU_NGAN_TOI_THIEU:
+                kt = min(tong, bd + BU_NGAN_TOI_THIEU)
+            try:
+                moi += nghe_doan(round(bd, 3), round(kt - bd, 3), f"{ten} nghe bù {do_phu_loi.dinh_dang_gio(a)} đến {do_phu_loi.dinh_dang_gio(b)}")
+            except RuntimeError:
+                if job.get("cancel"):
+                    raise
+        return [tuple(x) for x in moi]
+    dong, dg = do_phu_loi.bo_sung_den_du(dong, tong, db, nghe_bu, vi_tri_chu=2, theo_doi=lambda t: job.__setitem__("stage", t), kiem_tra_huy=lambda: _kiem_tra_huy(job))
+    if not dg["du"]:
+        raise RuntimeError(do_phu_loi.thong_bao_thieu(ten, dg))
+    return dong
+
+
 def run(job: dict, item: dict, lang: str | None, nguon_ai: dict | None = None) -> dict:
     """Nghe âm thanh của một mục Kho bằng Grok (hoặc nguồn khác trong `nguon_ai`, xem `NGUON_GROK`). Trả {"lang", "cues", "by", "nhan"} (by = "saved" khi dùng lại bản AI đã nghe và lưu).
     Lỗi là RuntimeError (GrokWebError cũng là RuntimeError). Lưu lời gốc (`by="grok"` / `"qwen"`) và nhãn cảm xúc ngay khi xong; chưa xong hết các đoạn thì mỗi đoạn đã nghe vẫn được lưu để lần sau nghe tiếp."""
@@ -352,6 +380,7 @@ def run(job: dict, item: dict, lang: str | None, nguon_ai: dict | None = None) -
             xong[str(k)] = nghe_doan(bd, dai, goc)
             lib.save_checkpoint(ma, ng["diem_dung"], khoa, xong)
         dong = _gop([xong[str(k)] for k in range(len(doan))])
+        dong = _bo_sung_phan_thieu(job, ten, nguon, tong, dong, nghe_doan)
     finally:
         shutil.rmtree(work, ignore_errors=True)
     if not dong:

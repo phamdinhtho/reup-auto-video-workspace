@@ -51,9 +51,13 @@ class ParseTest(unittest.TestCase):
 class FakeAskTest(unittest.TestCase):
     """ask_video với trang giả: chờ tải xong, gửi, chờ nút Gửi hiện lại và chữ đứng yên."""
 
-    def run_ask(self, bodies, send_states):
+    @staticmethod
+    def cdp_binh_thuong(m, *a, **k):
+        return {"root": {"nodeId": 1}} if m == "DOM.getDocument" else {"nodeId": 7} if m == "DOM.querySelector" else {}
+
+    def run_ask(self, bodies, send_states, cdp_call=None):
         cdp = mock.Mock()
-        cdp.call.side_effect = lambda m, *a, **k: {"root": {"nodeId": 1}} if m == "DOM.getDocument" else {"nodeId": 7} if m == "DOM.querySelector" else {}
+        cdp.call.side_effect = cdp_call or self.cdp_binh_thuong
         bodies, send_states = iter(bodies), iter(send_states)
         last = {"b": ""}
 
@@ -83,6 +87,132 @@ class FakeAskTest(unittest.TestCase):
         with self.assertRaises(mw.MetaWebError) as cm:
             self.run_ask(["x"], ['{"disabled": true}'] * 5000)
         self.assertIn("chưa nhận xong", str(cm.exception))
+
+    def test_nodeid_het_hieu_luc_giua_hai_lenh_thi_thu_lai_chu_khong_bo_ca_nguon_meta(self):
+        """14/11/2026: trang vừa mở đoạn chat dựng lại giữa DOM.getDocument và DOM.querySelector, DevTools báo "Could not find node with given id" (RuntimeError) và video 75 phút
+        bị bỏ sang Grok sau 34 giây. Nay thử lại tới khi ổn định."""
+        dem = {"loi": 0, "dat": []}
+
+        def cdp_call(m, params=None, *a, **k):
+            if m == "DOM.querySelector" and dem["loi"] < 2:
+                dem["loi"] += 1
+                raise RuntimeError("Could not find node with given id")
+            if m == "DOM.setFileInputFiles":
+                dem["dat"].append(params["files"])
+            return self.cdp_binh_thuong(m)
+        page = "1.0 | 你好"
+        out = self.run_ask(["", page] + [page] * 40, ['{"disabled": false}'], cdp_call=cdp_call)
+        self.assertIn("你好", out)
+        self.assertEqual(dem["loi"], 2)
+        self.assertEqual(dem["dat"], [["x.mp4"]], "đặt file đúng một lần sau khi trang ổn định")
+
+    def test_nodeid_cu_ngay_luc_dat_file_cung_duoc_thu_lai(self):
+        dem = {"loi": 0}
+
+        def cdp_call(m, params=None, *a, **k):
+            if m == "DOM.setFileInputFiles" and dem["loi"] < 1:
+                dem["loi"] += 1
+                raise RuntimeError("Could not find node with given id")
+            return self.cdp_binh_thuong(m)
+        page = "1.0 | 你好"
+        self.assertIn("你好", self.run_ask(["", page] + [page] * 40, ['{"disabled": false}'], cdp_call=cdp_call))
+        self.assertEqual(dem["loi"], 1)
+
+    def test_nodeid_cu_mai_thi_bao_loi_ro_va_loi_runtime_khac_van_bay_thang_ra(self):
+        def luon_cu(m, *a, **k):
+            if m == "DOM.querySelector":
+                raise RuntimeError("Could not find node with given id")
+            return self.cdp_binh_thuong(m)
+        with self.assertRaises(mw.MetaWebError) as cm:
+            self.run_ask([], [], cdp_call=luon_cu)
+        self.assertIn("ô chọn file", str(cm.exception))
+        self.assertIn("dựng lại", str(cm.exception))
+
+        def loi_khac(m, *a, **k):
+            if m == "DOM.querySelector":
+                raise RuntimeError("Đã huỷ")
+            return self.cdp_binh_thuong(m)
+        with self.assertRaises(RuntimeError) as cm2:
+            self.run_ask([], [], cdp_call=loi_khac)
+        self.assertNotIsInstance(cm2.exception, mw.MetaWebError, "lỗi RuntimeError khác (huỷ...) không bị nuốt thành lỗi trang")
+        self.assertIn("huỷ", str(cm2.exception))
+
+
+class HoiTiepTest(unittest.TestCase):
+    """hoi_tiep: gửi MỘT tin chữ vào đoạn chat đang mở rồi lấy phần trả lời mới, với trang giả."""
+    TRUOC = "Phiên cũ\n0.5 | 大家好\n3.0 | 再见"
+
+    def chay(self, bodies, href="https://www.meta.ai/prompt/abc123def456", send_ok=True, last_url="", han_cho_gui=None):
+        cdp = mock.Mock()
+        bodies = iter(bodies)
+        cur = {"b": self.TRUOC}
+        gui = {"da_gui": False, "mo_lai": None}
+
+        def fake_eval(c, s, expr, timeout=20):
+            if expr == "location.href":
+                return href
+            if expr == mw._SEND_CLICK:
+                gui["da_gui"] = True
+                return send_ok
+            if "aria-label" in expr and "disabled" in expr:
+                return '{"disabled": false}'
+            if "document.body.innerText" in expr:
+                if gui["da_gui"]:
+                    cur["b"] = next(bodies, cur["b"])
+                return cur["b"]
+            return None
+        clock = {"t": 0.0}
+
+        def mo_lai(c, s, url=None, force_new=False):
+            gui["mo_lai"] = url
+        with mock.patch.object(mw, "_page", return_value=(cdp, "sid")), mock.patch.object(mw, "_open_chat", mo_lai), \
+                mock.patch.object(mw, "get_last_session_url", return_value=last_url), \
+                mock.patch.object(mw.chat_web, "_eval", fake_eval), mock.patch.object(mw.time, "sleep", lambda s: clock.update(t=clock["t"] + s)), \
+                mock.patch.object(mw.time, "time", lambda: clock["t"]):
+            try:
+                return mw.hoi_tiep("viết tiếp đi", {}, do_dai=han_cho_gui), gui
+            except mw.MetaWebError as e:
+                return e, gui
+
+    def test_tra_ve_chi_phan_chu_moi_sau_khi_gui(self):
+        moi = self.TRUOC + "\nviết tiếp đi\n1260.0 | 继续\n1320.0 | 然后"
+        out, gui = self.chay(["", self.TRUOC + "\nviết tiếp đi", moi] + [moi] * 60)
+        self.assertTrue(gui["da_gui"])
+        self.assertEqual([l[0] for l in mw.parse_lines(out)], [1260.0, 1320.0], "dòng của lần nghe trước không lẫn vào phần mới")
+        self.assertIsNone(gui["mo_lai"], "đang ở trong đoạn chat thì không điều hướng, chỉ gõ tiếp")
+
+    def test_tra_loi_khong_co_dong_lam_thoi_nao_van_la_ket_qua_hop_le(self):
+        moi = self.TRUOC + "\nviết tiếp đi\nXin lỗi, không còn gì để thêm."
+        out, _ = self.chay(["", moi] + [moi] * 60)
+        self.assertEqual(mw.parse_lines(out), [])
+        self.assertIn("không còn gì", out)
+
+    def test_trang_khong_con_o_doan_chat_thi_mo_lai_doan_chat_da_nho(self):
+        moi = self.TRUOC + "\nviết tiếp đi\n1260.0 | 继续"
+        _, gui = self.chay(["", moi] + [moi] * 60, href="https://www.meta.ai/", last_url="https://www.meta.ai/prompt/zzz999zzz999")
+        self.assertEqual(gui["mo_lai"], "https://www.meta.ai/prompt/zzz999zzz999")
+
+    def test_khong_con_doan_chat_nao_la_loi_ro_rang_khong_mo_chat_moi(self):
+        out, gui = self.chay([], href="https://www.meta.ai/", last_url="")
+        self.assertIsInstance(out, mw.MetaWebError)
+        self.assertIn("không còn đoạn chat", str(out))
+        self.assertFalse(gui["da_gui"])
+
+    def test_han_cho_theo_do_dai_va_loi_neu_trang_khong_doi_gi(self):
+        out, _ = self.chay([], han_cho_gui=4500.0)                # trang không đổi sau khi gửi: chờ hết hạn rồi báo lỗi
+        self.assertIsInstance(out, mw.MetaWebError)
+        self.assertIn("37 phút", str(out))
+
+    def test_phan_moi_khi_trang_khong_chi_noi_them(self):
+        self.assertEqual(mw._phan_moi("abc", "abcdef", "p"), "def")
+        self.assertEqual(mw._phan_moi("khác", "...viết tiếp đi\nnội dung mới", "viết tiếp đi"), "\nnội dung mới")
+        self.assertEqual(mw._phan_moi("khác", "toàn bộ", "không có trong trang"), "toàn bộ")
+
+    def test_loi_nho_neu_khoang_thieu_va_khong_giong_dong_loi_thoai(self):
+        p = mw.prompt_tiep([(1208.0, 4500.0), (10.0, 20.0)], "zh")
+        self.assertIn("1208s to 4500s", p)
+        self.assertIn("simplified Chinese", p)
+        self.assertEqual(mw.parse_lines(p), [])
 
 
 def _ff(*a):
@@ -249,11 +379,72 @@ class BanNheTest(DubEnvCase):
 
         def hoi(path, prompt, job, force_new=False, do_dai=None):
             da_goi["do_dai"] = do_dai
-            return "1.0 | 你好\n3.0 | 再见"
+            return "1.0 | 你好\n4490.0 | 再见"                         # phủ tới gần cuối nên lớp đánh giá độ phủ không phải nhờ viết tiếp
         with mock.patch.object(mt, "_do_file", return_value={"duration": 4500.0, "has_video": True, "has_audio": True}), mock.patch.object(mw, "ask_video", hoi):
             res = mt.run({}, mt.lib.get_item("a1"), "zh")
         self.assertEqual(res["by"], "meta")
         self.assertEqual(da_goi["do_dai"], 4500.0)
+
+    def chay_video_dai(self, cau_dau: str, viet_tiep):
+        """`mt.run` với video 4500 giây (1 giờ 15), Meta AI trả `cau_dau` rồi `viet_tiep(prompt, lần)` cho mỗi lần nhờ viết tiếp; trả (kết quả hoặc lỗi, danh sách lời nhờ viết tiếp)."""
+        da_nho = []
+
+        def tiep(prompt, job, do_dai=None):
+            da_nho.append(prompt)
+            return viet_tiep(prompt, len(da_nho))
+        with mock.patch.object(mt, "_do_file", return_value={"duration": 4500.0, "has_video": True, "has_audio": True}), \
+                mock.patch.object(mw, "ask_video", lambda *a, **kw: cau_dau), mock.patch.object(mw, "hoi_tiep", tiep):
+            try:
+                return mt.run({}, mt.lib.get_item("a1"), "zh"), da_nho
+            except RuntimeError as e:
+                return e, da_nho
+
+    def test_tra_loi_cut_o_phut_20_thi_viet_tiep_trong_cung_chat_cho_den_du(self):
+        """Người dùng 14/11/2026: video 1 giờ mà AI chỉ trích xuất tới phút 20 thì phải gọi lại đoạn chat đó để viết tiếp phần còn thiếu, rồi đánh giá lại."""
+        cau_dau = "\n".join(f"{t}.0 | câu {t}" for t in range(0, 1201, 60))      # tới giây 1200 (phút 20) của 4500 giây
+        res, da_nho = self.chay_video_dai(cau_dau, lambda p, lan: "\n".join(f"{t}.0 | câu {t}" for t in range(1260, 4501, 60)))
+        self.assertEqual(len(da_nho), 1, "một lần viết tiếp là đủ")
+        self.assertIn("1212s to 4500s", da_nho[0], "lời nhờ nêu đúng khoảng còn thiếu, tính từ đầu video")
+        self.assertNotRegex(da_nho[0], r"(?m)^\s*\d+(?:\.\d+)?\s*\|", "lời nhờ không được có dòng giống một dòng lời thoại")
+        giay = [c[0] for c in res["cues"]]
+        self.assertEqual(giay[0], 0.0)
+        self.assertEqual(giay[-1], 4500.0)
+        self.assertEqual(len(giay), 21 + 55)
+        self.assertEqual(giay, sorted(giay))
+        self.assertEqual(mt.lib.cues_by("a1"), "meta")
+
+    def test_viet_tiep_lap_lai_dong_cu_thi_khong_bi_nhan_doi(self):
+        cau_dau = "\n".join(f"{t}.0 | câu {t}" for t in range(0, 1201, 60))
+        res, _ = self.chay_video_dai(cau_dau, lambda p, lan: cau_dau + "\n" + "\n".join(f"{t}.0 | câu {t}" for t in range(1260, 4501, 60)))
+        self.assertEqual(len(res["cues"]), 21 + 55, "dòng cũ lặp lại trong câu trả lời mới bị lọc")
+
+    def test_viet_tiep_van_thieu_thi_toi_da_ba_lan_roi_bao_loi_va_khong_luu(self):
+        cau_dau = "\n".join(f"{t}.0 | câu {t}" for t in range(0, 1201, 60))
+        res, da_nho = self.chay_video_dai(cau_dau, lambda p, lan: f"{1260 + lan * 60}.0 | thêm một câu {lan}")     # mỗi lần chỉ thêm một dòng
+        self.assertIsInstance(res, RuntimeError)
+        self.assertIn("chép lời chưa đủ", str(res))
+        self.assertIn("3 lần nhờ viết tiếp", str(res))
+        self.assertEqual(len(da_nho), 3)
+        self.assertIsNone(mt.lib.cues_by("a1"), "thiếu quá dung sai thì KHÔNG lưu: quy trình rơi xuống Grok")
+
+    def test_viet_tiep_khong_co_dong_nao_hai_lan_lien_thi_dung_som(self):
+        cau_dau = "\n".join(f"{t}.0 | câu {t}" for t in range(0, 1201, 60))
+        res, da_nho = self.chay_video_dai(cau_dau, lambda p, lan: "Xin lỗi, tôi không thể tiếp tục.")
+        self.assertIsInstance(res, RuntimeError)
+        self.assertEqual(len(da_nho), 2, "hai lần liền không thêm được dòng nào thì không tốn thêm lượt")
+
+    def test_thieu_trong_dung_sai_thi_khong_nho_viet_tiep(self):
+        cau_dau = "\n".join(f"{t}.0 | câu {t}" for t in range(0, 4441, 60))         # dòng cuối ở 4440: đuôi còn 4500 - 4452 = 48 giây, dưới 2% (90 giây)
+        res, da_nho = self.chay_video_dai(cau_dau, lambda p, lan: self.fail("đủ rồi, không được viết tiếp"))
+        self.assertEqual(da_nho, [])
+        self.assertEqual(res["by"], "meta")
+
+    def test_viet_tiep_bao_loi_thi_loi_bay_ra_de_quy_trinh_roi_xuong_grok(self):
+        def hong(p, lan):
+            raise mw.MetaWebError("Meta AI không còn đoạn chat của lần nghe trước để viết tiếp.")
+        res, _ = self.chay_video_dai("0.0 | chỉ một câu", hong)
+        self.assertIsInstance(res, mw.MetaWebError)
+        self.assertIn("không còn đoạn chat", str(res))
 
     def test_han_cho_cau_tra_loi_tang_theo_do_dai_video(self):
         """Video 75 phút: mức tối thiểu 900 giây sát giới hạn (~13 phút trả lời đã đo), nên hạn chờ phải lớn hơn khi video dài."""

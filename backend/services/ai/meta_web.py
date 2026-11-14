@@ -22,6 +22,7 @@ import shutil
 import tempfile
 import threading
 import time
+from urllib.parse import urlparse
 
 from fastapi import HTTPException
 
@@ -356,6 +357,49 @@ def prompt_for(lang: str | None) -> str:
             "start_seconds is when the sentence starts, in seconds from the very start of the video, with one decimal (for example 4.3).")
 
 
+def _loi_node_cu(e: Exception) -> bool:
+    """Lỗi DevTools do `nodeId` hết hiệu lực (trang vừa chuyển hướng hoặc dựng lại giữa hai lệnh DOM): đáng thử lại, không phải lỗi thật."""
+    s = str(e).lower()
+    return "could not find node" in s or "node with given id" in s or "no node" in s
+
+
+def _dat_file_vao_o_chon(cdp, sid, job: dict, duong_dan: list) -> None:
+    """Đặt file vào `input[type=file]` của trang, chờ tối đa `FILE_INPUT_TIMEOUT` giây. Hai điều đã gặp (đều làm hỏng cả nguồn Meta AI):
+    (1) `input[type=file]` hiện SAU ô nhập khi trình duyệt còn "lạnh" (lượt đầu của một tiến trình, 14/11/2026), nên chờ nó xuất hiện thay vì hỏi đúng một lần;
+    (2) trang vừa mở đoạn chat có thể chuyển hướng hoặc dựng lại giữa lệnh lấy `nodeId` và lệnh dùng nó, DevTools báo "Could not find node with given id" (14/11/2026, video 75 phút
+    bị bỏ sang Grok vì đúng lỗi này sau 34 giây). Lỗi là RuntimeError nên `ask_video` coi như "huỷ" và ném thẳng lên; nay lấy `nodeId` và đặt file TRONG CÙNG vòng thử lại và coi lỗi
+    nodeId cũ là "trang chưa ổn định". Huỷ thật (`_kiem_tra_huy`) và mọi RuntimeError khác vẫn bay thẳng ra."""
+    from backend.services.he_thong.co_so_tac_vu import _kiem_tra_huy
+    han, loi_cu = time.time() + FILE_INPUT_TIMEOUT, None
+    while True:
+        _kiem_tra_huy(job)
+        try:
+            doc = cdp.call("DOM.getDocument", {"depth": 1}, session=sid)
+            node = cdp.call("DOM.querySelector", {"nodeId": doc["root"]["nodeId"], "selector": "input[type=file]"}, session=sid).get("nodeId")
+            if node:
+                cdp.call("DOM.setFileInputFiles", {"files": duong_dan, "nodeId": node}, session=sid)
+                return
+        except RuntimeError as e:
+            if not _loi_node_cu(e):
+                raise
+            loi_cu = e
+        if time.time() >= han:
+            raise MetaWebError("Không thấy ô chọn file của Meta AI: giao diện trang có thể đã đổi"
+                               + (f" hoặc trang cứ dựng lại ({str(loi_cu)[:60]})." if loi_cu else "."))
+        time.sleep(0.5)
+
+
+def prompt_tiep(khoang: list, lang: str | None) -> str:
+    """Lời nhờ Meta AI VIẾT TIẾP trong đúng đoạn chat vừa nghe video (`do_phu_loi`: lời chép chưa phủ hết tiếng nói). `khoang` = [(từ giây, tới giây)] các khoảng còn thiếu.
+    Không có dòng nào của lời nhờ này bắt đầu bằng số rồi dấu `|`, để `parse_lines` không nhận nhầm lời nhờ bị trang lặp lại là một dòng lời thoại."""
+    where = {"zh": "simplified Chinese", "en": "English", "ja": "Japanese", "ko": "Korean"}.get((lang or "").split("-")[0], "the original language")
+    ds = ", ".join(f"{a:.0f}s to {b:.0f}s" for a, b in khoang[:6])
+    return (f"Your transcript of this video is incomplete: speech is still missing in these ranges, counted in seconds from the very start of the video: {ds}. "
+            f"Continue the transcript now in {where}, exactly as heard, do NOT translate and do NOT repeat sentences you already wrote. Output ONLY the missing lines, one per spoken "
+            "sentence, in the same format as before: start_seconds | original sentence (start_seconds counted from the very start of the video, one decimal). "
+            "If a range has no speech at all (only music or silence), output ONE line for it: start_seconds | (âm nhạc).")
+
+
 def parse_lines(text: str) -> list:
     """[(giây bắt đầu, câu gốc, bản dịch hoặc "")] từ câu trả lời, bỏ dòng không đúng định dạng, sắp theo giờ."""
     out = []
@@ -392,19 +436,7 @@ def ask_video(path: str, prompt: str, job: dict, force_new: bool = False, do_dai
         _open_chat(cdp, sid, url=target, force_new=force_new)
         job["stage"] = "Đang gửi video cho Meta AI..."
         cdp.call("DOM.enable", session=sid)
-        # `input[type=file]` hiện SAU ô nhập khi trình duyệt còn "lạnh" (lượt đầu của một tiến trình): đã gặp 2/2 lần lỗi "Không thấy ô chọn file" ở lượt đầu trong khi
-        # lượt kế tiếp cùng trang chạy được (14/11/2026), nên chờ nó xuất hiện tối đa FILE_INPUT_TIMEOUT giây thay vì hỏi đúng một lần.
-        node, han_cho = None, time.time() + FILE_INPUT_TIMEOUT
-        while True:
-            doc = cdp.call("DOM.getDocument", {"depth": 1}, session=sid)
-            node = cdp.call("DOM.querySelector", {"nodeId": doc["root"]["nodeId"], "selector": "input[type=file]"}, session=sid).get("nodeId")
-            if node or time.time() >= han_cho:
-                break
-            _kiem_tra_huy(job)
-            time.sleep(0.5)
-        if not node:
-            raise MetaWebError("Không thấy ô chọn file của Meta AI: giao diện trang có thể đã đổi.")
-        cdp.call("DOM.setFileInputFiles", {"files": [path], "nodeId": node}, session=sid)
+        _dat_file_vao_o_chon(cdp, sid, job, [path])
         t0 = time.time()
         while time.time() - t0 < UPLOAD_TIMEOUT:                       # nút Gửi chỉ bật khi video đã tải xong
             _kiem_tra_huy(job)
@@ -466,6 +498,81 @@ def ask_video(path: str, prompt: str, job: dict, force_new: bool = False, do_dai
         err = MetaWebError(f"Không điều khiển được trình duyệt ({type(e).__name__}: {str(e)[:80]}).")
         _set_last(False, str(err))
         raise err from None
+    finally:
+        try:
+            _browser_lock.release()
+        except RuntimeError:
+            pass
+
+
+def _la_trang_chat(href: str) -> bool:
+    """Địa chỉ là một đoạn chat cụ thể (đường dẫn khác "/"), không phải trang chủ trống."""
+    try:
+        return urlparse(href).path not in ("", "/")
+    except Exception:
+        return False
+
+
+def _phan_moi(truoc: str, sau: str, prompt: str) -> str:
+    """Phần chữ MỚI của trang sau khi gửi `prompt`: nếu trang chỉ nối thêm thì phần nối thêm, không thì phần sau lời nhờ (tìm theo dòng đầu), không tìm được thì cả trang
+    (người gọi lọc dòng trùng nên lấy dư không hại)."""
+    if truoc and sau.startswith(truoc):
+        return sau[len(truoc):]
+    dong_dau = next((x.strip() for x in prompt.splitlines() if x.strip()), "")[:40]
+    i = sau.rfind(dong_dau) if dong_dau else -1
+    return sau[i + len(dong_dau):] if i >= 0 else sau
+
+
+@theo_doi("meta", "viết tiếp lời")
+def hoi_tiep(prompt: str, job: dict, do_dai: float | None = None) -> str:
+    """Gửi MỘT tin chữ (không kèm file) vào đoạn chat ĐANG MỞ của lần `ask_video` vừa xong, rồi trả phần chữ mới của câu trả lời (người dùng 14/11/2026: lời chép thiếu thì "gọi ngay
+    đoạn chat đó để tiếp tục"). Trình duyệt còn giữ trang sau lần nghe (`IDLE_CLOSE`); trang không còn ở một đoạn chat thì mở lại đoạn chat gần nhất đã nhớ, không có thì báo lỗi (KHÔNG mở chat mới
+    vì chat mới không còn video để viết tiếp). Câu trả lời không có dòng lời thoại nào cũng là kết quả hợp lệ (AI không có gì để thêm): trả phần chữ đó."""
+    from backend.services.he_thong.co_so_tac_vu import _kiem_tra_huy
+    han_tra_loi = max(ANSWER_TIMEOUT, int((do_dai or 0) * ANSWER_HE_SO))
+    if not _browser_lock.acquire(timeout=QUEUE_TIMEOUT):
+        raise MetaWebError(f"{LABEL} đang bận với lượt khác, hãy thử lại sau.")
+    try:
+        cdp, sid = _page()
+        if not _la_trang_chat(str(chat_web._eval(cdp, sid, "location.href") or "")):
+            url = get_last_session_url()
+            if not url:
+                raise MetaWebError(f"{LABEL} không còn đoạn chat của lần nghe trước để viết tiếp.")
+            _open_chat(cdp, sid, url=url)
+        truoc = chat_web._eval(cdp, sid, "document.body.innerText") or ""
+        chat_web._eval(cdp, sid, "document.querySelector('textarea').focus()")
+        cdp.call("Input.insertText", {"text": prompt}, session=sid, timeout=30)
+        time.sleep(0.5)
+        if chat_web._eval(cdp, sid, _SEND_CLICK) is not True:
+            raise MetaWebError("Không bấm được nút Gửi của Meta AI.")
+        job["stage"] = "Meta AI đang viết tiếp phần lời còn thiếu..."
+        time.sleep(1.5)
+        echo = chat_web._eval(cdp, sid, "document.body.innerText") or ""
+        t_send, last, changed, da_tra_loi = time.time(), echo, time.time(), False
+        while time.time() - t_send < han_tra_loi:
+            _kiem_tra_huy(job)
+            time.sleep(0.5)
+            cur = chat_web._eval(cdp, sid, "document.body.innerText") or ""
+            now = time.time()
+            if cur != last:
+                last, changed, da_tra_loi = cur, now, True
+                continue
+            if not da_tra_loi:
+                continue                                              # trang chưa đổi gì sau lời nhờ: chưa bắt đầu trả lời
+            send_back = chat_web._eval(cdp, sid, _SEND_STATE) is not None
+            if (send_back and now - changed >= SETTLE) or now - changed >= QUIET_FALLBACK:
+                if _session is not None:
+                    _session["used"] = time.time()
+                return _phan_moi(truoc, cur, prompt)
+        raise MetaWebError(f"Meta AI không trả lời phần viết tiếp sau {max(1, han_tra_loi // 60)} phút.")
+    except RuntimeError:
+        raise
+    except Exception as e:
+        try:
+            _close_session()
+        except Exception:
+            pass
+        raise MetaWebError(f"Không điều khiển được trình duyệt khi viết tiếp ({type(e).__name__}: {str(e)[:80]}).") from None
     finally:
         try:
             _browser_lock.release()

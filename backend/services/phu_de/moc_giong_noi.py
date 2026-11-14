@@ -119,13 +119,13 @@ def diem_bat_dau(pcm) -> list:
     return diem_tu_db(_muc_db(pcm))
 
 
-def diem_tu_db(db) -> list:
-    """Như `diem_bat_dau` nhưng nhận sẵn mức âm (dB) mỗi `BUOC` giây (từ `doc_muc_db`)."""
+def _mat_na_noi(db):
+    """(mặt nạ bool mỗi khung `BUOC` giây: đang có tiếng nói, ngưỡng thấp dB) hoặc None khi âm thanh không có cấu trúc lặng/nói đủ rõ để tin. Dùng chung cho `diem_tu_db` và `doan_noi`."""
     if len(db) < 10:
-        return []
+        return None
     nen, to = float(np.percentile(db, 15)), float(np.percentile(db, 95))
     if to - nen < CHENH_DB_TOI_THIEU:
-        return []
+        return None
     # Sàn tuyệt đối: âm thanh tổng hợp có im lặng số tuyệt đối (-120 dB) kèm nhiễu -95 dB không nghe được; ngưỡng chỉ tính tương đối sẽ rơi xuống -107 dB và bắt nhầm nhiễu đó là tiếng nói
     # (đã đo với edge-tts: bắt ở 0,08 giây trong khi giọng thật bật lên ở ~0,18 giây).
     nguong = max(nen + 0.30 * (to - nen), nen + 8.0, NGUONG_TOI_THIEU_DB)
@@ -139,6 +139,24 @@ def diem_tu_db(db) -> list:
     for bd, kt, dang_noi in _dong_chay(mask):
         if dang_noi and kt - bd < nt:
             mask[bd:kt] = False
+    return mask, nguong_thap
+
+
+def doan_noi(db) -> list:
+    """[(bắt đầu, kết thúc)] giây của các đoạn CÓ TIẾNG NÓI (ngắt hơi ngắn đã được nối), từ mức âm `db` của `doc_muc_db`. Trả [] khi âm thanh không đủ cấu trúc lặng/nói để tin
+    (nhạc nền liên tục, tiếng ồn đều). Dùng để biết tiếng nói còn kéo dài tới giây thứ mấy, so với dòng cuối của lời gốc (`do_phu_loi`)."""
+    kq = _mat_na_noi(db)
+    if kq is None:
+        return []
+    return [(round(bd * BUOC, 3), round(kt * BUOC, 3)) for bd, kt, dang_noi in _dong_chay(kq[0]) if dang_noi]
+
+
+def diem_tu_db(db) -> list:
+    """Như `diem_bat_dau` nhưng nhận sẵn mức âm (dB) mỗi `BUOC` giây (từ `doc_muc_db`)."""
+    kq = _mat_na_noi(db)
+    if kq is None:
+        return []
+    mask, nguong_thap = kq
     lang_min = max(1, round(LANG_TOI_THIEU / BUOC))
     ra, lang_truoc = [], lang_min                      # đầu file coi như đã lặng đủ lâu
     lui = round(LUI_TOI_DA / BUOC)

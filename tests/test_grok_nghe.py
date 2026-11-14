@@ -10,7 +10,7 @@ from backend.mo_hinh import DubJob, EditSource
 from backend.services.ai import chat_web, grok_web, qwen_web
 from backend.services.giong_noi import cam_xuc, long_tieng
 from backend.services.kho_video import kho as lib
-from backend.services.phu_de import doc_chu, moc_giong_noi, nguon_loi_goc, phu_de_grok
+from backend.services.phu_de import do_phu_loi, doc_chu, moc_giong_noi, nguon_loi_goc, phu_de_grok
 from backend.services.tu_dong_hoa import quy_trinh
 
 CUES = [[0.0, 2.5, "你好"], [3.0, 1.5, "你敢骗我？！"], [5.0, 2.0, "再见……"]]
@@ -20,6 +20,7 @@ NHAN = ["binh_thuong", "gian", "buon"]
 class Base(unittest.TestCase):
     """Kho tạm có một video `a1` (tệp giả) để lưu lời gốc, nhãn và điểm dừng thật ra đĩa."""
     DURATION = 90.0
+    DUNG_SAI = 1.0              # các test cũ dùng câu trả lời giả ngắn hơn video: tắt lớp đánh giá độ phủ (`DoPhuLoiGrokTest` đặt lại 0,02). KHÔNG chồng hai patch lên cùng một giá trị: dọn dẹp lệch thứ tự làm giá trị rò sang test khác
 
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -28,7 +29,8 @@ class Base(unittest.TestCase):
         (self.root / "Bilibili/K/v.mp4").write_bytes(b"x")
         self._patches = [mock.patch.object(lib, "LIBRARY_DIR", self.root),
                          mock.patch.object(lib, "INDEX_FILE", self.root / "index.json"),
-                         mock.patch.object(lib, "_index_cache", None)]
+                         mock.patch.object(lib, "_index_cache", None),
+                         mock.patch.object(do_phu_loi, "DUNG_SAI_TI_LE", self.DUNG_SAI)]
         for p in self._patches:
             p.start()
         lib._save_index([{"id": "a1", "key": "k:a1", "url": "", "title": "标题", "description": "说明", "platform": "Bilibili", "size": 7, "duration": self.DURATION,
@@ -197,7 +199,7 @@ class RunTest(Base):
         def nghe(path, prompt, kiem_tra_huy=None, theo_doi=None, **_kw):
             self.hoi.append(path)
             return ["2.150 | vui | một\n9.080 | buon | hai\nDONE", "1 | gian | ba\nDONE", "4 | buon | bốn\nDONE"][len(self.hoi) - 1]
-        doc = iter([moc_giong_noi._muc_db(pcm), None, None])
+        doc = iter([moc_giong_noi._muc_db(pcm), None, None, None])      # ba lần đọc từng đoạn, lần cuối cho lớp đánh giá độ phủ
         with mock.patch.object(phu_de_grok, "_nguon_am_thanh", return_value="x.mp4"), \
                 mock.patch.object(phu_de_grok.moc_giong_noi, "doc_muc_db", side_effect=lambda *_a, **_k: next(doc)), \
                 mock.patch.object(phu_de_grok, "_tach_am_thanh", side_effect=lambda nguon, bd, dai, out: f"doan@{bd}"), \
@@ -286,6 +288,58 @@ class RunTest(Base):
         with self.assertRaises(RuntimeError) as cm:
             self.chay(lambda k: "DONE")
         self.assertIn("chia", str(cm.exception))
+
+
+class DoPhuLoiGrokTest(Base):
+    """Lớp đánh giá độ phủ (14/11/2026): Grok/Qwen chép thiếu thì nghe lại ĐÚNG khoảng thiếu, gộp vào, đánh giá lại; vẫn thiếu thì báo lỗi."""
+    DURATION = 300.0                                               # một đoạn, dung sai max(2% x 300, 8) = 8 giây
+    DUNG_SAI = 0.02                                                # bật lại dung sai thật (Base tắt nó cho các test cũ)
+
+    def setUp(self):
+        super().setUp()
+        self.hoi: list = []
+        self.kws: list = []
+
+    chay = RunTest.chay
+
+    def test_chep_thieu_duoi_thi_nghe_lai_dung_khoang_thieu_roi_gop(self):
+        tra = ["2 | vui | a\n10 | vui | b\nDONE",                   # chỉ tới giây 10 của video 300 giây
+               "5 | buon | c\n100 | gian | d\n270 | vui | e\nDONE"]  # đoạn bù bắt đầu ở 19 (lùi 3 giây trước khoảng thiếu từ 22)
+        out = self.chay(lambda k: tra[k])
+        self.assertEqual([c[2] for c in out["cues"]], ["a", "b", "c", "d", "e"])
+        self.assertEqual([c[0] for c in out["cues"]], [2.0, 10.0, 24.0, 119.0, 289.0])
+        self.assertEqual(self.hoi, ["doan@0.0", "doan@19.0"], "lần hai chỉ gửi đoạn thiếu, không gửi lại cả video")
+        self.assertAlmostEqual(self.kws[1]["do_dai"], 281.0)
+        self.assertEqual(out["nhan"], ["vui", "vui", "buon", "gian", "vui"], "nhãn cảm xúc đi theo từng dòng đã gộp, kể cả dòng nghe bù")
+
+    def test_du_roi_thi_khong_nghe_them(self):
+        out = self.chay(lambda k: "2 | vui | a\n290 | vui | z\nDONE")
+        self.assertEqual(len(self.hoi), 1)
+        self.assertEqual([c[2] for c in out["cues"]], ["a", "z"])
+
+    def test_nghe_bu_khong_them_duoc_gi_thi_dung_sau_hai_lan_va_bao_loi_khong_luu(self):
+        with self.assertRaises(RuntimeError) as cm:
+            self.chay(lambda k: "2 | vui | a\n10 | vui | b\nDONE" if k == 0 else "DONE")
+        self.assertIn("chép lời chưa đủ", str(cm.exception))
+        self.assertIn("thiếu", str(cm.exception))
+        self.assertEqual(len(self.hoi), 1 + 2, "hai lần liền không thêm được dòng nào thì dừng, không thử đủ ba lần")
+        self.assertIsNone(lib.cues_by("a1"), "thiếu thì KHÔNG lưu lời gốc: lồng tiếng sẽ im ở phần thiếu")
+
+    def test_khong_do_duoc_song_am_thi_chi_so_duoi_khong_bat_loi_lo_hong_o_giua(self):
+        """`doc_muc_db` None (mô phỏng như nhạc nền liên tục): chỉ so đuôi, lỗ hổng giữa chừng không bị coi là thiếu (không có bằng chứng tiếng nói)."""
+        out = self.chay(lambda k: "2 | vui | a\n289 | vui | z\nDONE")
+        self.assertEqual([c[2] for c in out["cues"]], ["a", "z"])
+        self.assertEqual(len(self.hoi), 1)
+
+    def test_nghe_bu_gap_loi_giua_chung_thi_bo_khoang_do_va_van_bao_thieu(self):
+        def tra(k):
+            if k == 0:
+                return "2 | vui | a\n10 | vui | b\nDONE"
+            raise grok_web.GrokWebError("Grok bận")
+        with self.assertRaises(RuntimeError) as cm:
+            self.chay(tra)
+        self.assertIn("chép lời chưa đủ", str(cm.exception))
+        self.assertEqual(len(self.hoi), 1 + 2, "lỗi mỗi lần bù: hai lần liền không có dòng mới thì dừng")
 
 
 class KhopCauTest(unittest.TestCase):
