@@ -11,7 +11,7 @@ Người dùng muốn memory nằm trong các file `MEMORY.md` của project (c�
 
 ## Cấu trúc workspace
 
-Thư mục gốc không phải repo git; `autoreup/` và `social-content-studio/` là hai repo riêng. Không gộp commit hay chạy git ở gốc.
+Thư mục gốc có repo git riêng nhưng chỉ theo dõi các file ngữ cảnh chung (README, CLAUDE, AGENTS, MEMORY); `autoreup/` và `social-content-studio/` là hai repo riêng, bị `.gitignore` ở gốc. Không gộp code hay commit của project vào repo gốc; commit file ngữ cảnh chung từ thư mục gốc, code từ trong từng project. (Đối chiếu với `.git` và lịch sử commit thật 14/11/2026: câu cũ "gốc không phải repo git" là sai.)
 
 - **Why:** hai project khác nhau hoàn toàn (tool tải video và xưởng đăng bài lên Facebook / YouTube), người dùng gom vào một workspace chỉ để tiện làm việc.
 - **How to apply:** chạy git và lệnh chạy app từ bên trong thư mục từng project.

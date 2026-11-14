@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Workspace `reup-auto-video-workspace` gồm **hai repo git độc lập**, đặt cạnh nhau. Thư mục gốc này **không phải** repo git, chỉ chứa các file ngữ cảnh chung.
+Workspace `reup-auto-video-workspace` gồm **hai repo git độc lập**, đặt cạnh nhau. Thư mục gốc này cũng có repo git riêng nhưng **chỉ theo dõi các file ngữ cảnh chung** (`README.md`, `CLAUDE.md`, `AGENTS.md`, `MEMORY.md`); `.gitignore` ở gốc chặn `autoreup/` và `social-content-studio/` để không thành repo lồng nhau.
 
 | Thư mục | Repo | Là gì |
 |---|---|---|
@@ -17,6 +17,6 @@ Workspace `reup-auto-video-workspace` gồm **hai repo git độc lập**, đặ
 
 ## Memory
 
-Memory lưu **trong file `MEMORY.md`** của từng project (và file chung bên dưới), không lưu trong `~/.claude/projects/`. Ghi mục mới vào `MEMORY.md` của project đang làm việc; chuyện liên quan cả workspace thì ghi vào file này.
+Memory lưu **trong repo**, không lưu trong `~/.claude/projects/`: `MEMORY.md` của từng project (và file chung bên dưới). Riêng `autoreup/`, `MEMORY.md` chỉ là mục lục kèm quy tắc luôn áp dụng, chi tiết theo chủ đề ở `autoreup/docs/memory/` (đọc file chủ đề trước khi sửa mảng tương ứng). Ghi mục mới vào memory của project đang làm việc; chuyện liên quan cả workspace thì ghi vào file này.
 
 @MEMORY.md
