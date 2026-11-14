@@ -5,12 +5,18 @@ from pathlib import Path
 import unittest
 from unittest import mock
 
-from backend.mo_hinh import AutoEdit, DubJob, EditSource
+from backend.mo_hinh import AutoEdit, DubJob, EditRegion, EditSource
 from backend.services.giong_noi import long_tieng
 from backend.services.he_thong import co_so_tac_vu
 from backend.services.kho_video import kho as lib
 
 from tests.moi_truong_long_tieng import HAVE_FFMPEG, DubEnvCase
+
+
+def _hai_luot(**kw) -> AutoEdit:
+    """Chỉnh sửa tự động vẫn đi đường HAI LƯỢT (dựng `dub.mp4` rồi chỉnh sửa): một vùng tái tạo (`inpaint`) làm bước OpenCV riêng nên không gộp được. Từ 14/11/2026 đổi khung
+    đơn thuần đã gộp một lần mã hoá (không có `dub.mp4` riêng để lưu và dùng lại), nên các test về bộ nhớ đệm của bản dựng dùng cấu hình này."""
+    return AutoEdit(regions=[EditRegion(x=0.7, y=0.0, w=0.3, h=0.2, mode="inpaint")], **kw)
 
 
 @unittest.skipUnless(HAVE_FFMPEG, "cần ffmpeg và ffprobe")
@@ -126,17 +132,17 @@ class DubEndToEndTest(DubEnvCase):
     def test_unchanged_render_is_reused_and_only_the_new_edit_is_made(self):
         patch, seen = self._spy_encodes()
         with patch:
-            self.assertEqual(self._run(auto_edit=AutoEdit(format="reels"))["status"], "done")
+            self.assertEqual(self._run(auto_edit=_hai_luot(format="reels"))["status"], "done")
             self.assertEqual(seen.count("dub.mp4"), 1)
             before = len(seen)
-            job = self._run(auto_edit=AutoEdit(format="square"))          # chỉ đổi bước chỉnh sửa tự động
+            job = self._run(auto_edit=_hai_luot(format="square"))          # chỉ đổi bước chỉnh sửa tự động
             self.assertEqual(job["status"], "done", job.get("error"))
             self.assertEqual(seen[before:].count("dub.mp4"), 0, "video đã dựng phải được dùng lại")
             self.assertIn("video-edited", job["files"])
             info = co_so_tac_vu._do_file(str(Path(job["files"]["video-edited"][0])))
             self.assertEqual((info["width"], info["height"]), (1080, 1080))
             before = len(seen)
-            job = self._run(auto_edit=AutoEdit(format="square"))          # y hệt lần trước: không mã hoá gì cả
+            job = self._run(auto_edit=_hai_luot(format="square"))          # y hệt lần trước: không mã hoá gì cả
             self.assertEqual(job["status"], "done", job.get("error"))
             self.assertEqual([n for n in seen[before:] if n in ("dub.mp4", "out.mp4")], [], "cả video dựng lẫn bản chỉnh sửa đều dùng lại")
             self.assertTrue(job["result"]["has_edited"])
@@ -154,7 +160,7 @@ class DubEndToEndTest(DubEnvCase):
 
     def test_rerunning_from_render_clears_the_saved_video(self):
         from backend.services.dung_video import quy_trinh_chuan
-        self.assertEqual(self._run(auto_edit=AutoEdit(format="reels"))["status"], "done")
+        self.assertEqual(self._run(auto_edit=_hai_luot(format="reels"))["status"], "done")
         self.assertIsNotNone(lib.get_render("a1", "dub"))
         self.assertIsNotNone(lib.get_render("a1", "edit"))
         quy_trinh_chuan.invalidate("a1", "edit")                           # chỉ làm lại chỉnh sửa

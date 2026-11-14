@@ -190,10 +190,21 @@ class GopChinhSuaTest(DubEnvCase):
         self.assertEqual(seen.count("out.mp4"), 0)
         self.assertIn("Cắt bỏ đầu/cuối quá dài", job["result"]["edit_error"])
 
-    def test_crop_and_frame_change_stay_on_the_two_pass_path(self):
+    def test_frame_change_is_merged_into_one_encode(self):
+        """Từ 14/11/2026 đổi khung xuất (Reels 9:16, vuông...) cũng gộp: phụ đề đốt sau cùng nên vẽ được theo cỡ khung đích."""
         patch, seen = self._spy()
         with patch:
             job = self._run(AutoEdit(format="square"))
+        self.assertEqual(job["status"], "done", job.get("error"))
+        self.assertEqual((seen.count("dub.mp4"), seen.count("out.mp4")), (0, 1))
+        info = co_so_tac_vu._do_file(str(Path(job["files"]["video-edited"][0])))
+        self.assertEqual((info["width"], info["height"]), (1080, 1080))
+
+    def test_regions_that_follow_an_object_stay_on_the_two_pass_path(self):
+        """Vùng tái tạo (`inpaint`) và vùng theo vật thể đi bước OpenCV riêng, ghi file trung gian trước ffmpeg chính: vẫn dựng rồi mới chỉnh sửa."""
+        patch, seen = self._spy()
+        with patch:
+            job = self._run(AutoEdit(regions=[EditRegion(x=0.7, y=0.0, w=0.3, h=0.2, mode="inpaint")]))
         self.assertEqual(job["status"], "done", job.get("error"))
         self.assertEqual((seen.count("dub.mp4"), seen.count("out.mp4")), (1, 1))
 

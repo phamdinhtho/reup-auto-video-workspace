@@ -18,7 +18,8 @@ import zipfile
 
 from backend.mo_hinh import DubJob, EditJob, EditLogo, EditRegion, EditSource, SubStyle
 from backend.services.phu_de import che_phu_de, dot_phu_de
-from backend.services.dung_video.bien_tap import FRAME_SIZES, WM_DOI_CHO_MAC_DINH_PHUT, _build_ffmpeg, _loc_hinh, _region_filter, chuan_bi_vung_dong, doi_ten_nhan, vung_dong
+from backend.services.dung_video.bien_tap import (FRAME_SIZES, WM_DOI_CHO_MAC_DINH_PHUT, _build_ffmpeg, _loc_hinh, _region_filter, anh_xa_y_dau_ra, chuan_bi_vung_dong,
+                                                  doi_ten_nhan, hinh_hoc_dau_ra, vung_dong)
 from backend.services.dung_video import thu_vien_logo, tim_chu_can_che
 from backend.services.kho_video import kho
 from backend.services.giong_noi import cam_xuc, giong_vieneu
@@ -778,6 +779,9 @@ def _write_wav(path: Path, pcm: "array.array") -> None:
         w.writeframes(pcm.tobytes())
 
 
+DAI_PHU_DE_MAC_DINH = (0.84, 0.95)       # dải (trên, dưới; tỉ lệ chiều cao khung ra) đặt phụ đề mới khi dải phụ đề gốc bị che rơi ra ngoài khung sau cắt/đổi khung
+
+
 def _mep_tren_dai_che(cover) -> float:
     """Mép trên của dải che phụ đề gốc (tỉ lệ chiều cao khung hình): `top` do người dùng canh tay nếu có, không thì theo
     `position` (cách mép 1%). Luôn giữ cả dải nằm trong khung hình."""
@@ -1307,8 +1311,23 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                         if cover:                                 # đã che phụ đề gốc thì phụ đề mới nằm đúng dải bị che (từng lúc nếu đã dò)
                             y_che = _mep_tren_dai_che(cover)
                             dai = che_phu_de.dai_dat_phu_de(cover.windows, (y_che, y_che + cover.height))
+                        rong_phu_de, cao_phu_de = vinfo["width"], vinfo["height"]
+                        if gop is not None:
+                            # Phụ đề đốt SAU chuỗi chỉnh sửa nên vẽ theo cỡ khung RA (sau cắt khung và đổi khung xuất), và dải đặt phụ đề (tính theo hình nguồn, nơi phụ đề
+                            # gốc bị che) được đổi sang toạ độ khung ra theo đúng các bước cắt/đổi khung; dải rơi ra ngoài khung thì dùng chỗ mặc định ở đáy khung.
+                            req_sua = gop["req"]
+                            hh_ra = hinh_hoc_dau_ra(req_sua, vinfo["width"], vinfo["height"])
+                            rong_phu_de, cao_phu_de = hh_ra["out_w"], hh_ra["out_h"]
+                            anh_xa = anh_xa_y_dau_ra(req_sua, vinfo["width"], vinfo["height"]) if dai is not None else None
+                            if anh_xa is not None:
+                                dai_nguon = dai
+
+                                def dai(bat_dau, ket_thuc, _nguon=dai_nguon, _xa=anh_xa):
+                                    tren, duoi = _nguon(bat_dau, ket_thuc)
+                                    tren, duoi = max(0.0, _xa(tren)), min(1.0, _xa(duoi))
+                                    return (tren, duoi) if duoi - tren > 0.02 else (DAI_PHU_DE_MAC_DINH[0], DAI_PHU_DE_MAC_DINH[1])
                         lst, count = dot_phu_de.render_overlay(dot_phu_de.parse_srt(job_dir / f"{burn_srt}.srt"),
-                                                            req.sub_style or SubStyle(), vinfo["width"], vinfo["height"], job_dir / "ov", dai=dai)
+                                                            req.sub_style or SubStyle(), rong_phu_de, cao_phu_de, job_dir / "ov", dai=dai)
                         _kiem_tra_huy(job)
                         if count:
                             cmd += ["-f", "concat", "-safe", "0", "-i", str(lst)]
@@ -1771,7 +1790,7 @@ def _chuan_bi_chinh_sua(job: dict, job_dir: Path, cfg, video: Path, base: str, i
     """Phần CHUẨN BỊ của chỉnh sửa tự động: kiểm tra cắt đầu/cuối, logo, khung hình; dò chữ cần che (OCR); dựng `EditJob`. Trả về:
     một chuỗi (thông báo để hiện ở kết quả, như `_auto_edit` trả), None (không có chỉnh sửa nào để làm), hoặc dict {req, nguon, info, length}.
     `video`/`info`/`total` là video mà chỉnh sửa sẽ áp lên (bản đã dựng; khi `gop` thì chính video NGUỒN vì chưa có bản dựng). `gop=True`: chuẩn bị để gộp vào lệnh
-    dựng, chỉ làm khi cấu hình nằm trong phạm vi gộp (không cắt đầu/cuối, không cắt hoặc đổi khung, không vùng che theo vật thể), ngoài đó ném `_KhongGop`;
+    dựng, chỉ làm khi cấu hình nằm trong phạm vi gộp (không có vùng che theo vật thể; cắt đầu/cuối, cắt khung và đổi khung xuất đều gộp được), ngoài đó ném `_KhongGop`;
     dò chữ trên video gốc lỗi cũng ném `_KhongGop` (không còn bản dựng để dò lại) và bước dựng chạy như cũ."""
     start = float(cfg.trim_start or 0)
     end = (total - float(cfg.trim_end)) if cfg.trim_end and total else None
@@ -1802,9 +1821,10 @@ def _chuan_bi_chinh_sua(job: dict, job_dir: Path, cfg, video: Path, base: str, i
     cover_corners = getattr(cfg, "cover_corners", None)
     if not (start or end or logo or wm or cfg.regions or crop or cover_texts or cover_corners or fmt != "original"):
         return None
-    if gop and (crop or fmt != "original" or vung_dong(req.regions)):
-        # Ngoài phạm vi gộp: cắt hoặc đổi khung (phụ đề phải vẽ lại theo cỡ đích, và dải che phụ đề gốc đổi toạ độ) và vùng che theo vật thể (bước OpenCV riêng
-        # trước ffmpeg) vẫn đi đường hai lượt đã kiểm chứng. Cắt đầu/cuối thì gộp được (B1b): xem `dung_va_chay` trong `_run_dub_job`.
+    if gop and vung_dong(req.regions):
+        # Ngoài phạm vi gộp: vùng che theo vật thể / tái tạo (bước OpenCV riêng, ghi file trung gian TRƯỚC ffmpeg chính) vẫn đi đường hai lượt đã kiểm chứng.
+        # Cắt đầu/cuối (B1b) và từ 14/11/2026 cả cắt khung hình lẫn đổi khung xuất (Reels 9:16...) đều gộp được: phụ đề mới đốt SAU CÙNG nên vẽ theo cỡ khung
+        # đích (xem `dung_va_chay` trong `_run_dub_job`).
         raise _KhongGop("cấu hình chỉnh sửa nằm ngoài phạm vi gộp")
     thao_tac = _thao_tac_chinh_sua(cfg, req)           # liệt kê từng việc sẽ làm (trang Kết quả video hiện), trước khi `req` nhận thêm vùng che do dò chữ
     ket_do: dict = {}                                  # {"texts"|"corners": (số vùng che hoặc None, lý do bỏ qua)}: thao tác che chữ có làm thật hay không

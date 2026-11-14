@@ -203,6 +203,52 @@ def _reframe_steps(src: str, sw: int, sh: int, tw: int, th: int, fit: str, out: 
     ]
 
 
+def hinh_hoc_dau_ra(req: EditJob, width: int | None, height: int | None) -> dict:
+    """Hình học của khung hình ra: cắt khung (crop, rồi phóng về cỡ khung gốc nếu có `crop.scale`) rồi đổi khung xuất (`req.format`). Trả
+    {crop_box, crop_scale, frame, src_w, src_h (cỡ hình ngay trước khi đổi khung), out_w, out_h}. Dùng chung cho `_loc_hinh` và bước dựng gộp của lồng tiếng
+    (ảnh phụ đề đốt sau cùng phải vẽ theo đúng cỡ khung ra này)."""
+    frame = FRAME_SIZES.get(req.format)
+    if frame and (not width or not height):
+        raise HTTPException(400, "Không đọc được kích thước hình để đổi khung hình xuất")
+    crop_box, crop_scale = _crop_box(req.crop, width, height), None
+    src_w, src_h = (crop_box[2], crop_box[3]) if crop_box else (width, height)
+    if crop_box and not frame and req.crop.scale:
+        crop_scale = _vua_khung(src_w, src_h, width, height)
+        if crop_scale == (src_w, src_h):
+            crop_scale = None
+        elif crop_scale:
+            src_w, src_h = crop_scale
+    out_w, out_h = frame if frame else (src_w, src_h)
+    return {"crop_box": crop_box, "crop_scale": crop_scale, "frame": frame, "src_w": src_w, "src_h": src_h, "out_w": out_w, "out_h": out_h}
+
+
+def anh_xa_y_dau_ra(req: EditJob, width: int, height: int):
+    """Hàm đổi vị trí dọc (tỉ lệ 0..1 chiều cao hình NGUỒN) sang vị trí dọc (tỉ lệ 0..1 chiều cao khung RA) sau cắt khung và đổi khung xuất, theo đúng các bước
+    của `_loc_hinh`/`_reframe_steps`; None khi hình ra không đổi hình học (nguồn và ra giống nhau). Dùng để phụ đề mới nằm đúng chỗ dải phụ đề gốc đã che."""
+    g = hinh_hoc_dau_ra(req, width, height)
+    if not g["crop_box"] and not g["frame"]:
+        return None
+    cy, ch = (g["crop_box"][1], g["crop_box"][3]) if g["crop_box"] else (0, height)
+    he_so_cat = (g["src_h"] / ch) if g["crop_scale"] else 1.0           # phóng phần đã cắt về cỡ gốc (chỉ khi không đổi khung xuất)
+    tw, th = g["out_w"], g["out_h"]
+    sw, sh = g["src_w"], g["src_h"]
+    s, bu = 1.0, 0.0                                                    # y_ra = y_trước_đổi_khung * s + bu
+    if g["frame"]:
+        if abs(sw / sh - tw / th) / (tw / th) < 0.01:
+            s = th / sh
+        elif req.fit == "crop":
+            s = max(tw / sw, th / sh)
+            bu = -(sh * s - th) / 2
+        else:                                                           # pad và blur: hình đủ khổ ở giữa khung
+            s = min(tw / sw, th / sh)
+            bu = (th - sh * s) / 2
+
+    def anh_xa(f: float) -> float:
+        y = (f * height - cy) * he_so_cat
+        return (y * s + bu) / th
+    return anh_xa
+
+
 def vung_dong(regions) -> list:
     """Các vùng không làm được bằng bộ lọc ffmpeg: vùng theo vật thể (`track`) và vùng tái tạo (`inpaint`). Chúng đi bước `che_vung_dong` trước."""
     return [r for r in regions if r.track or r.mode == "inpaint"]
@@ -300,19 +346,10 @@ def _loc_hinh(job_dir: Path, req: EditJob, v, width: int | None, height: int | N
         raise HTTPException(400, "Máy chưa đốt được phụ đề cứng (thiếu Pillow và libass của ffmpeg). Hãy chọn phụ đề mềm hoặc xuất file .srt riêng.")
 
     # Khung hình xuất theo nền tảng: che chữ gốc ở toạ độ nguồn, rồi đổi khung, rồi phụ đề/logo vẽ trên khung đích
-    frame = FRAME_SIZES.get(req.format)
-    if frame and (not width or not height):
-        raise HTTPException(400, "Không đọc được kích thước hình để đổi khung hình xuất")
     # Cắt khung hình (crop): chỉ giữ vùng đã chọn; phần sau (đổi khung, phụ đề, logo) làm trên hình đã cắt
-    crop_box, crop_scale = _crop_box(req.crop, width, height), None
-    src_w, src_h = (crop_box[2], crop_box[3]) if crop_box else (width, height)
-    if crop_box and not frame and req.crop.scale:
-        crop_scale = _vua_khung(src_w, src_h, width, height)
-        if crop_scale == (src_w, src_h):
-            crop_scale = None
-        elif crop_scale:
-            src_w, src_h = crop_scale
-    out_w, out_h = frame if frame else (src_w, src_h)
+    hh = hinh_hoc_dau_ra(req, width, height)
+    frame, crop_box, crop_scale = hh["frame"], hh["crop_box"], hh["crop_scale"]
+    src_w, src_h, out_w, out_h = hh["src_w"], hh["src_h"], hh["out_w"], hh["out_h"]
 
     # Đầu vào phụ: logo rồi phụ đề mềm
     logo_idx = sub_idx = wm_idx = None
