@@ -29,7 +29,7 @@ function waEditPanel(w) {
   const { genderInputs, autoGender, multiVoice, rate, voices, useVoices, sec: secVoice } = voice;
   const { render, burn, credit, cutOutro, fontSel, cText, cOutline, cBox, size, outline, boxOp, margin, bold, hasBox, posSel, sec: secVideo } = video;
   const { srcLangSel, hasHard, hardLangSel, cover, coverAuto, coverMode, coverPos, coverH, coverTop, coverTopPos, sec: secSrcVideo } = origVideo;
-  const { autoOn, fmtSel, fitSel, trimOn, trimStart, trimEnd, cropOn, crops, cropScale, logoOn, logoPos, logoSize, logoOp, wmOn, wmText, wmFont, wmColor, wmPos, wmSize, wmOp, regOn, regs, ctOn, cts, cgOn, cgCorners, cgW, cgH, cgMode, logoSel, syncEdit } = autoEdit;
+  const { autoOn, fmtSel, fitSel, trimOn, trimStart, trimEnd, cropOn, crops, cropScale, logoOn, logoPos, logoSize, logoOp, wmOn, wmText, wmFont, wmColor, wmPos, wmSize, wmOp, wmMove, wmEvery, regOn, regs, ctOn, cts, cgOn, cgCorners, cgW, cgH, cgMode, logoSel, syncEdit } = autoEdit;
   const { wm } = autoEdit;
   const { saveProd, thumbVi, rewriteMeta, newCover, coverStyle, syncProd } = product;
   const { srt, fb, sec: secSrt } = srtSec;
@@ -117,7 +117,8 @@ function waEditPanel(w) {
         if (wmOn.input.checked && wmText.value.trim()) {
           const [px, py] = WA_WM_POS[wmPos.value];
           out.watermark = { text: wmText.value.trim(), font: wmFont.value, color: wmColor.value.toUpperCase(), outline_color: wm.outline_color, outline: wm.outline,
-                            bold: wm.bold, x: px, y: py, size: Number(wmSize.input.value), opacity: Number(wmOp.input.value) / 100 };
+                            bold: wm.bold, x: px, y: py, size: Number(wmSize.input.value), opacity: Number(wmOp.input.value) / 100,
+                            move_every_min: wmMove.input.checked ? Number(wmEvery.input.value) : 0 };       // 0 = đứng yên; thiếu trường thì server dùng mặc định 5 phút
         }
         if (regOn.input.checked) out.regions = regs.filter((r) => r.w > 0 && r.h > 0).map((r) => ({ x: r.x, y: r.y, w: r.w, h: r.h, mode: r.mode || "blur", ...(r.replace && r.mode !== "delogo" ? { replace: r.replace } : {}) }));
         if (ctOn.input.checked) {                                // không gửi khi tắt hoặc để trống: quy trình cũ giữ nguyên chữ ký công đoạn

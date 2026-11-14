@@ -186,38 +186,48 @@ def parse_srt(path: Path) -> list:
     return cues
 
 
-GHI_CONG_GIAY = 4.0              # thời gian hiện dòng ghi công
-GHI_CONG_TOI_THIEU = 2.0         # khoảng trống đầu video tối thiểu để dòng ghi công đứng riêng một cue
+GHI_CONG_TOI_THIEU_GIAY = 4.0    # khoảng trống tối thiểu (chưa tính lề) để chèn câu ghi công
+GHI_CONG_CHU_MOI_GIAY = 12.0     # ước tốc độ đọc tiếng Việt, để biết câu ghi công cần bao nhiêu giây
+GHI_CONG_LE_GIAY = 0.7           # chừa trước và sau câu ghi công
+GHI_CONG_BO_DAU_GIAY = 60.0      # không chèn trong khoảng đầu video này (hoặc 10% độ dài nếu video ngắn hơn 10 phút)
+GHI_CONG_BO_DAU_TI_LE = 0.1
+DOC_TRAN_TOI_DA = 1.6            # giọng đọc được tràn sang khoảng lặng phía sau tới 1,6 lần độ dài dòng (như `long_tieng._compose_track`)
 
 
 def dong_ghi_cong(ten: str) -> str:
-    """Câu ghi công người vietsub: "Phim được vietsub bởi <tên>" ('' nếu tên rỗng)."""
+    """Câu thuyết minh ghi công: "Phim được thuyết minh bởi <tên>" ('' nếu tên rỗng)."""
     ten = " ".join(str(ten or "").split())
-    return f"Phim được vietsub bởi {ten}" if ten else ""
+    return f"Phim được thuyết minh bởi {ten}" if ten else ""
 
 
-def chen_ghi_cong(cues: list, texts: list, ten: str) -> tuple:
-    """Chèn câu ghi công người vietsub vào phụ đề tiếng Việt: trả (cues mới, texts mới) cùng dạng đầu vào ([bắt đầu, độ dài, ...] và chữ), cue sắp theo thời gian.
-    Không chèn chồng lên lời thoại vì `render_overlay` cắt dòng trước khi dòng sau bắt đầu (dòng ghi công sẽ bị cụt):
-    - Lời thoại đầu tiên bắt đầu sau ít nhất `GHI_CONG_TOI_THIEU` + 0,3 giây: ghi công là một cue riêng ở đầu video, tối đa `GHI_CONG_GIAY` giây, hết trước lời thoại.
-    - Lời thoại bắt đầu ngay: ghép câu ghi công vào ĐẦU dòng thoại đầu tiên (trong ngoặc đơn) và kéo dài dòng đó tới `GHI_CONG_GIAY` giây nếu dòng kế tiếp chưa tới.
-    Không có tên hoặc không có dòng nào thì trả nguyên."""
+def tim_cho_ghi_cong(cues: list, texts: list, tong: float, ten: str, noi_duoc=None) -> tuple | None:
+    """Tìm khoảng TRỐNG (không ai nói) để chèn câu ghi công thuyết minh, KHÔNG chèn ở đầu video (14/11/2026, người dùng yêu cầu: chèn vào đoạn rảnh không có sub,
+    lúc dịch xong để giọng đọc luôn câu đó). `cues` = [[bắt đầu, độ dài, ...]] đã sắp theo thời gian, `texts` = chữ đã dịch cùng thứ tự (dòng không đọc được như
+    "(âm nhạc)" không tính là bận: `noi_duoc(chữ)` quyết định, không truyền thì mọi dòng có chữ đều bận), `tong` = độ dài video.
+    Trả (vị trí chèn trong danh sách, bắt đầu, độ dài) của khoảng trống ĐẦU TIÊN đủ rộng sau khoảng đầu video; không có (lời thoại dày, video quá ngắn) thì None.
+    Mỗi dòng nói được chiếm tới `bắt đầu + độ dài * DOC_TRAN_TOI_DA` (giọng được tràn sang khoảng lặng), nên câu ghi công không chồng lên và không làm dòng nào bị tăng tốc."""
     dong = dong_ghi_cong(ten)
-    if not dong or not cues or len(cues) != len(texts):
-        return cues, texts
-    thu_tu = sorted(range(len(cues)), key=lambda i: float(cues[i][0]))
-    dau = thu_tu[0]
-    s0 = float(cues[dau][0])
-    if s0 >= GHI_CONG_TOI_THIEU + 0.3:
-        het = min(0.2 + GHI_CONG_GIAY, s0 - 0.1)
-        return [[0.2, round(het - 0.2, 3)], *cues], [dong, *texts]
-    texts2 = list(texts)
-    texts2[dau] = f"({dong}) {texts[dau]}"
-    gioi_han = float(cues[thu_tu[1]][0]) - 0.05 if len(thu_tu) > 1 else s0 + GHI_CONG_GIAY
-    dai = max(float(cues[dau][1]), min(GHI_CONG_GIAY, gioi_han - s0))
-    cues2 = list(cues)
-    cues2[dau] = [s0, round(dai, 3)]
-    return cues2, texts2
+    if not dong or len(cues) != len(texts) or tong <= 0:
+        return None
+    can = max(GHI_CONG_TOI_THIEU_GIAY, len(dong) / GHI_CONG_CHU_MOI_GIAY + 1.0)
+    chua = can + 2 * GHI_CONG_LE_GIAY
+    ban = sorted((float(c[0]), float(c[0]) + max(float(c[1]), 0.3) * DOC_TRAN_TOI_DA)
+                 for c, t in zip(cues, texts) if noi_duoc is None or noi_duoc(t))
+    con_tro = min(GHI_CONG_BO_DAU_GIAY, tong * GHI_CONG_BO_DAU_TI_LE)
+    cho = None
+    for b0, b1 in ban:
+        if b1 <= con_tro:
+            continue
+        if b0 - con_tro >= chua:
+            cho = con_tro + GHI_CONG_LE_GIAY
+            break
+        con_tro = max(con_tro, b1)
+    if cho is None and tong - con_tro >= chua:
+        cho = con_tro + GHI_CONG_LE_GIAY
+    if cho is None:
+        return None
+    vi_tri = sum(1 for c in cues if float(c[0]) <= cho)
+    return vi_tri, round(cho, 3), round(can, 3)
 
 
 def render_overlay(cues: list, style, width: int, height: int, out_dir: Path, start: float = 0.0, length=None, dai=None):

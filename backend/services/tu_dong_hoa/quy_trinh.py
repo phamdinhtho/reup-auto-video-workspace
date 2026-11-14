@@ -98,6 +98,9 @@ def _options_dict(o: WorkflowOptions) -> dict:
     d = o.model_dump()
     d["langs"] = list(dict.fromkeys(d["langs"]))
     d["dang"] = None            # đăng là việc của tầng Studio (việc lịch `dang_thanh_pham`), quy trình chỉ xử lý video và lưu thành phẩm
+    wm = (d.get("auto_edit") or {}).get("watermark")
+    if wm and wm.get("move_every_min") is None:
+        wm.pop("move_every_min", None)      # chưa nói gì thì không ghi: chữ ký công đoạn "Chỉnh sửa tự động" của quy trình cũ (có watermark) không đổi, video đã xử lý không thành STALE
     return d
 
 

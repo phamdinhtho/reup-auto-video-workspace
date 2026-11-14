@@ -17,6 +17,13 @@ from tests.moi_truong_long_tieng import HAVE_FFMPEG, DubEnvCase
 from tests.test_dich_dai import FakeChat, lines
 
 
+def setUpModule():
+    """Cỡ lô thật là 500 dòng (14/11/2026); các test dịch sớm này tính theo lô 30 dòng nên cố định lại cho cả module."""
+    p = mock.patch.object(dich_dai, "BATCH", 30)
+    p.start()
+    unittest.addModuleCleanup(p.stop)
+
+
 def cho_den_khi(dieu_kien, giay: float = 10.0) -> bool:
     han = time.time() + giay
     while time.time() < han:

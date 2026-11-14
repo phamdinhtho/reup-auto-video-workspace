@@ -237,6 +237,10 @@ class EditWatermark(WatermarkText):
     y: float = Field(0.95, ge=0, le=1)
     size: float = Field(25, ge=3, le=80)      # % chiều rộng video
     opacity: float = Field(0.8, ge=0.1, le=1)
+    # Dời chỗ (14/11/2026, người dùng: "không đứng yên 1 chỗ mà khoảng 5 phút dịch chuyển random 1 chỗ khác"): cứ mỗi `move_every_min` phút watermark nhảy sang một vị trí ngẫu nhiên khác
+    # (đoạn đầu ở đúng x, y đã chọn). None = chưa nói: chỉnh sửa tự động của quy trình dùng mặc định `bien_tap.WM_DOI_CHO_MAC_DINH_PHUT` (quy trình cũ chưa lưu trường này cũng dời),
+    # tab Chỉnh sửa tay giữ đứng yên (khung xem trước không vẽ được chuyển động). 0 = đứng yên.
+    move_every_min: float | None = Field(None, ge=0, le=60)
 
 
 class EditRegion(BaseModel):
@@ -511,7 +515,7 @@ class DubJob(BaseModel):
     export_srt: bool = True                 # xuất file .srt từng ngôn ngữ (tắt thì không đưa vào kết quả và file zip)
     srt_facebook: bool = False              # đặt tên file .srt theo chuẩn Facebook: <tên>.vi_VN.srt
     burn_subs: bool = False                 # khi render: đốt phụ đề của ngôn ngữ đầu tiên lên hình
-    sub_credit: TenVietsub = None           # tên người vietsub: ghi "Phim được vietsub bởi <tên>" ở đầu phụ đề TIẾNG VIỆT (file .srt và bản in lên hình); rỗng = không ghi
+    sub_credit: TenVietsub = None           # tên ghi công: câu "Phim được thuyết minh bởi <tên>" chèn sau khi dịch vào khoảng trống không có lời (không ở đầu video), được ĐỌC và có trong .srt / bản in lên hình, chỉ tiếng Việt; rỗng = không ghi
     cover_subs: CoverSubs | None = None     # khi render: che dải phụ đề cứng có sẵn của video gốc (trước khi đốt phụ đề mới)
     auto_edit: AutoEdit | None = None       # khi render: chỉnh sửa tự động bản video vừa dựng, kết quả là file "video-edited"
     sub_style: SubStyle | None = None       # kiểu chữ của phụ đề cứng (mặc định nếu không gửi)

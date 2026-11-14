@@ -204,6 +204,7 @@ class DubEndToEndTest(DubEnvCase):
         with mock.patch.object(long_tieng, "current_engine", return_value="chatgpt"), mock.patch.object(long_tieng, "translate_series", fake_series):
             return self.wait_job(long_tieng.create_dub_job(req))
 
+    @mock.patch.object(long_tieng, "TRANSLATE_BATCH", 30)                              # cỡ lô thật là 500 (14/11/2026); test này tính theo 30 dòng
     def test_batch_translation_with_another_engine_keeps_finished_batches_and_resumes(self):
         """Nhánh dịch từng lô 30 dòng (không phải ChatGPT): lô nào dịch tốt xong là lưu ngay; lần chạy sau chỉ dịch các lô chưa xong; dịch đủ thì dọn."""
         cues = [[i * 0.1, 0.1, f"句{i}"] for i in range(70)]                       # 3 lô: 30 + 30 + 10

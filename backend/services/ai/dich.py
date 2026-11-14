@@ -32,6 +32,10 @@ from backend.services.he_thong.luu_tru import ghi_rieng_tu
 # Kết quả chỉ nhớ tạm trong bộ nhớ của instance.
 TRANSLATE_MAX_ITEMS = 30
 
+# Số dòng lời thoại của MỘT lần hỏi AI khi dịch cả video (14/11/2026, người dùng yêu cầu 500: gửi nhiều lượt cùng kiểu quá thì bị nền tảng coi là spam).
+# Khác `TRANSLATE_MAX_ITEMS` (trần của một yêu cầu `/api/translate` từ giao diện và ngưỡng "lời đủ dài để đi đường dịch dài").
+TRANSLATE_BATCH = 500
+
 TRANSLATE_MAX_CHARS = 300
 
 TRANSLATE_CACHE_MAX = 2000

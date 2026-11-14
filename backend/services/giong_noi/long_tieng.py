@@ -18,7 +18,7 @@ import zipfile
 
 from backend.mo_hinh import DubJob, EditJob, EditLogo, EditRegion, EditSource, SubStyle
 from backend.services.phu_de import che_phu_de, dot_phu_de
-from backend.services.dung_video.bien_tap import FRAME_SIZES, _build_ffmpeg, _loc_hinh, _region_filter, chuan_bi_vung_dong, doi_ten_nhan, vung_dong
+from backend.services.dung_video.bien_tap import FRAME_SIZES, WM_DOI_CHO_MAC_DINH_PHUT, _build_ffmpeg, _loc_hinh, _region_filter, chuan_bi_vung_dong, doi_ten_nhan, vung_dong
 from backend.services.dung_video import thu_vien_logo, tim_chu_can_che
 from backend.services.kho_video import kho
 from backend.services.giong_noi import cam_xuc, giong_vieneu
@@ -28,7 +28,7 @@ from backend.services.he_thong.co_so_tac_vu import THU_MUC_BIEN_TAP, FFMPEG, _ki
 from backend.services.he_thong.luu_tru import tao_ma_moi
 from backend.services.giong_noi.nhan_dang_giong import WHISPER_BIN, _stt_api_configured, _transcribe, _whisper_model_path
 from backend.services.ai import chatgpt_web
-from backend.services.ai.dich import GENRES, TRANSLATE_MAX_ITEMS, current_engine, engine_name, shorten_texts, translate_texts, video_context
+from backend.services.ai.dich import GENRES, TRANSLATE_BATCH, TRANSLATE_MAX_ITEMS, current_engine, engine_name, shorten_texts, translate_texts, video_context
 from backend.services.ai import chat_web
 from backend.services.ai import dich_dai, dich_som
 from backend.services.ai.dich_dai import translate_series
@@ -1008,7 +1008,7 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                             warnings.append(f"{label}: bước rà lại cho nhất quán chưa xong ({pol['failed']} đoạn lỗi), phần đó giữ bản dịch nháp.")
                         translators[lang] = {"code": lang, "name": label, "by": used, "fallback": bool(fb)}
                 else:
-                    batches = [[c[2] for c in cues[i:i + 30]] for i in range(0, len(cues), 30)]
+                    batches = [[c[2] for c in cues[i:i + TRANSLATE_BATCH]] for i in range(0, len(cues), TRANSLATE_BATCH)]
                     fell_back: list = []                # dòng dịch lỗi phải giữ nguyên văn (không được lưu bản dịch này)
                     reports: list = []                  # mỗi lô một báo cáo: trình dịch thật sự dùng, có rơi về Google không
                     # Làm đến đâu lưu đến đó: nhiều lô thì mỗi lô dịch tốt xong được lưu ngay (lô rơi về nguyên văn thì không), lần chạy sau dùng lại các lô đó.
@@ -1024,7 +1024,7 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                         cu = da_dich.get(str(i))
                         if isinstance(cu, list) and len(cu) == len(batch) and all(isinstance(t, str) for t in cu):
                             if som:
-                                som.them(i * 30, cu)    # lô đã dịch sạch ở lần chạy trước cũng đọc sớm được
+                                som.them(i * TRANSLATE_BATCH, cu)    # lô đã dịch sạch ở lần chạy trước cũng đọc sớm được
                             return cu                   # lô này đã dịch xong ở lần chạy trước
                         rep: dict = {}
                         tr = translate_texts(batch, gcode, req.genre, req.style_note, rep, **video_kw)
@@ -1043,7 +1043,7 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                                 da_dich[str(i)] = out
                                 kho.save_checkpoint(lib_item, ten_ck, tr_key, dict(da_dich))
                         if som and not loi_lo and not rep.get("fallback"):
-                            som.them(i * 30, out)       # chỉ lô dịch SẠCH bằng trình dịch chính mới đọc sớm (lô rơi về nguyên văn/Google để lượt đọc chính lo)
+                            som.them(i * TRANSLATE_BATCH, out)       # chỉ lô dịch SẠCH bằng trình dịch chính mới đọc sớm (lô rơi về nguyên văn/Google để lượt đọc chính lo)
                         return out
 
                     with ThreadPoolExecutor(3) as ex:
@@ -1072,6 +1072,32 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                 so_som = som.ket_thuc()
                 if so_som:
                     step(lang, f"{label}: đã đọc sớm {so_som} dòng trong lúc dịch", 0.14)
+            # Ghi công người thuyết minh (14/11/2026): SAU khi dịch xong, chèn câu "Phim được thuyết minh bởi <tên>" thành MỘT dòng riêng vào khoảng trống không ai nói
+            # (không ở đầu video) để giọng đọc luôn câu đó. Chỉ dùng cho bước đọc giọng và phụ đề: bản dịch lưu vào Kho (`texts`) KHÔNG có dòng này, vì nó gắn với đúng
+            # danh sách lời gốc (`tr_key`). Các danh sách song song (chữ, mốc, giọng, nhãn cảm xúc) đều thêm đúng một phần tử ở cùng vị trí.
+            cues_g, texts_g, giong_g, nhan_g, cho_cc = cues, texts, giong_dong, nhan_dong, None
+            if lang == "vi" and req.sub_credit:
+                cho_cc = dot_phu_de.tim_cho_ghi_cong(cues, texts, total, req.sub_credit, _speakable)
+                if cho_cc:
+                    k, bd, dai = cho_cc
+                    dong_cc = dot_phu_de.dong_ghi_cong(req.sub_credit)
+                    cues_g = [*cues[:k], [bd, dai, dong_cc], *cues[k:]]
+                    texts_g = [*texts[:k], dong_cc, *texts[k:]]
+                    giong_g = [*giong_dong[:k], voice, *giong_dong[k:]]
+                    nhan_g = [*nhan_dong[:k], cam_xuc.MAC_DINH, *nhan_dong[k:]] if nhan_dong else nhan_dong
+                else:
+                    with lock:
+                        warnings.append(f"{label}: không có khoảng trống đủ dài (sau đoạn đầu video) để chèn câu «{dot_phu_de.dong_ghi_cong(req.sub_credit)}», nên không ghi công.")
+
+            def kw_nhan_g(chi_so: list | None = None) -> dict:
+                """Như `kw_nhan` nhưng theo danh sách đã thêm dòng ghi công."""
+                if not nhan_g:
+                    return {}
+                return {"nhan_dong": list(nhan_g) if chi_so is None else [nhan_g[i] for i in chi_so]}
+
+            def texts_de_luu() -> list:
+                """Bản dịch để lưu vào Kho: bỏ dòng ghi công (nếu có) nhưng giữ các dòng đã rút gọn."""
+                return [t for i, t in enumerate(texts_g) if not (cho_cc and i == cho_cc[0])]
             ph["p"] = "voice"
             voice_name = _voice_label(voice) + (" và giọng theo từng người nói" if len(set(giong_dong)) > 1 else "")
             need_m4a = bool(req.mux_video or req.render)            # mp4 chứa luồng AAC nên cần thêm bản m4a để ghép
@@ -1082,8 +1108,8 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
             music_src = music[0] if music is not None and req.music_volume > 0.01 else None
 
             def khoa_tieng() -> tuple:
-                return (_voice_key(texts, giong_chu_ky, req.rate, total, req.orig_volume, req.duck, orig_src, music_src, req.music_volume),
-                        _voice_parts(texts, giong_chu_ky, req.rate, total, req.orig_volume, req.duck, orig_src, music_src, req.music_volume))
+                return (_voice_key(texts_g, giong_chu_ky, req.rate, total, req.orig_volume, req.duck, orig_src, music_src, req.music_volume),
+                        _voice_parts(texts_g, giong_chu_ky, req.rate, total, req.orig_volume, req.duck, orig_src, music_src, req.music_volume))
             if lib_item:
                 vkey, vparts = khoa_tieng()
             cached = kho.get_voice(lib_item, lang, vkey, need_m4a) if vkey else None
@@ -1106,17 +1132,17 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                 tdir = job_dir / f"tts_{lang}"
                 tdir.mkdir(exist_ok=True)
                 step(lang, f"{label}: đang đọc bằng giọng {voice_name}", 0.15)
-                items = [(t, tdir / f"{i:04d}.mp3") for i, t in enumerate(texts)]
-                paths = asyncio.run(_tts_co_nho(lib_item, items, giong_dong, job,
-                                                    lambda f: step(lang, f"{label}: đang đọc bằng giọng {voice_name}", 0.15 + 0.65 * f), req.rate, **kw_nhan()))
+                items = [(t, tdir / f"{i:04d}.mp3") for i, t in enumerate(texts_g)]
+                paths = asyncio.run(_tts_co_nho(lib_item, items, giong_g, job,
+                                                    lambda f: step(lang, f"{label}: đang đọc bằng giọng {voice_name}", 0.15 + 0.65 * f), req.rate, **kw_nhan_g()))
                 _kiem_tra_huy(job)
-                retry = [i for i, p in enumerate(paths) if not p and _speakable(texts[i])]
+                retry = [i for i, p in enumerate(paths) if not p and _speakable(texts_g[i])]
                 if retry:                           # edge-tts hay rớt lẻ tẻ: đọc lại một lượt những dòng lỗi trước khi tính là lỗi
-                    again = asyncio.run(_tts_co_nho(lib_item, [items[i] for i in retry], [giong_dong[i] for i in retry], job, lambda f: None, req.rate, **kw_nhan(retry)))
+                    again = asyncio.run(_tts_co_nho(lib_item, [items[i] for i in retry], [giong_g[i] for i in retry], job, lambda f: None, req.rate, **kw_nhan_g(retry)))
                     for i, p in zip(retry, again):
                         paths[i] = p
                     _kiem_tra_huy(job)
-                failed, speakable = _tts_failures(texts, paths)
+                failed, speakable = _tts_failures(texts_g, paths)
                 if failed > speakable * TTS_MAX_FAIL:
                     raise RuntimeError(f"{label}: {failed}/{speakable} dòng không đọc được bằng giọng {voice_name}, "
                                        "video sẽ bị thiếu tiếng. Hãy chạy lại sau (dịch vụ đọc có thể đang tạm lỗi).")
@@ -1128,9 +1154,9 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
 
                     def redo(pairs: list) -> list:
                         extra = [(t, tdir / f"{i:04d}.fit.mp3") for t, i in pairs]
-                        return asyncio.run(_tts_co_nho(lib_item, extra, [giong_dong[i] for _, i in pairs], job, lambda f: None, req.rate, **kw_nhan([i for _, i in pairs])))
+                        return asyncio.run(_tts_co_nho(lib_item, extra, [giong_g[i] for _, i in pairs], job, lambda f: None, req.rate, **kw_nhan_g([i for _, i in pairs])))
                     try:
-                        fitted = _fit_to_slots(cues, texts, paths, total, lambda items: shorten_texts(items, gcode), redo)
+                        fitted = _fit_to_slots(cues_g, texts_g, paths, total, lambda items: shorten_texts(items, gcode), redo)
                     except Exception as e:             # AI lỗi hay hết lượt: giữ bản cũ, chỉ phải tăng tốc như trước
                         _kiem_tra_huy(job)
                         fitted = 0
@@ -1141,11 +1167,11 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                         with lock:
                             warnings.append(f"{label}: đã rút gọn {fitted} dòng dịch dài hơn khoảng thời gian của dòng để giọng khỏi bị tăng tốc quá gấp.")
                         if lib_item and tr_trusted:    # lưu bản đã rút gọn: lần chạy sau dùng lại, khoá bản tiếng đổi theo lời mới
-                            kho.save_translation(lib_item, lang, tr_key, texts)
+                            kho.save_translation(lib_item, lang, tr_key, texts_de_luu())
                         if vkey:
                             vkey, vparts = khoa_tieng()
                 step(lang, f"{label}: đang ghép vào mốc thời gian", 0.8)
-                pcm = _compose_track(cues, paths, total)
+                pcm = _compose_track(cues_g, paths, total)
                 wav = job_dir / f"{lang}.wav"
                 _write_wav(wav, pcm)
                 if music is not None or req.orig_volume > 0.01:
@@ -1169,9 +1195,8 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                 if vkey and not failed:             # đọc đủ mọi dòng mới lưu (bản thiếu dòng sẽ được thử lại ở lần sau)
                     kho.save_voice(lib_item, lang, vkey, mp3, m4a, vparts)
             srt = job_dir / f"{lang}.srt"
-            c_srt, t_srt = dot_phu_de.chen_ghi_cong(cues, texts, req.sub_credit) if (lang == "vi" and req.sub_credit) else (cues, texts)   # ghi công người vietsub chỉ ở phụ đề TIẾNG VIỆT; bản in lên hình dùng chính file này nên có luôn
             srt.write_text("\n".join(f"{i + 1}\n{_thoi_gian_srt(c[0])} --> {_thoi_gian_srt(c[0] + c[1])}\n{t}\n"
-                                     for i, (c, t) in enumerate(zip(c_srt, t_srt))), encoding="utf-8")
+                                     for i, (c, t) in enumerate(zip(cues_g, texts_g))), encoding="utf-8")      # có luôn dòng ghi công (đúng lúc nó được đọc); bản in lên hình dùng chính file này
             with lock:
                 files[f"audio-{lang}"] = (mp3, f"{base}.{lang}.mp3")
                 if req.export_srt:
@@ -1694,7 +1719,8 @@ def _thao_tac_chinh_sua(cfg, req) -> list:
     if req.logo:
         them("logo", "Chèn logo", f"góc {_GOC_VI.get(req.logo.position, req.logo.position)}, cỡ {req.logo.size:g}% chiều rộng")
     if req.watermark:
-        them("watermark", "Chèn chữ watermark", f"«{req.watermark.text[:40]}»")
+        doi = req.watermark.move_every_min
+        them("watermark", "Chèn chữ watermark", f"«{req.watermark.text[:40]}»" + (f", dời chỗ ngẫu nhiên mỗi {doi:g} phút" if doi else ""))
     return ops
 
 
@@ -1754,11 +1780,15 @@ def _chuan_bi_chinh_sua(job: dict, job_dir: Path, cfg, video: Path, base: str, i
     fmt = cfg.format
     if fmt != "original" and not crop and (info.get("width"), info.get("height")) == FRAME_SIZES[fmt]:
         fmt = "original"
-    req = EditJob(start=start, end=end, logo=logo, watermark=cfg.watermark, regions=list(cfg.regions), name=base,
+    # Watermark chữ dời chỗ ngẫu nhiên mỗi vài phút (14/11/2026): quy trình chưa lưu `move_every_min` (None) thì dùng mặc định 5 phút, 0 là đứng yên
+    wm = cfg.watermark
+    if wm is not None and wm.move_every_min is None:
+        wm = wm.model_copy(update={"move_every_min": WM_DOI_CHO_MAC_DINH_PHUT})
+    req = EditJob(start=start, end=end, logo=logo, watermark=wm, regions=list(cfg.regions), name=base,
                   format=fmt, fit=cfg.fit, crop=crop)
     cover_texts = list(getattr(cfg, "cover_texts", None) or [])
     cover_corners = getattr(cfg, "cover_corners", None)
-    if not (start or end or logo or cfg.watermark or cfg.regions or crop or cover_texts or cover_corners or fmt != "original"):
+    if not (start or end or logo or wm or cfg.regions or crop or cover_texts or cover_corners or fmt != "original"):
         return None
     if gop and (crop or fmt != "original" or vung_dong(req.regions)):
         # Ngoài phạm vi gộp: cắt hoặc đổi khung (phụ đề phải vẽ lại theo cỡ đích, và dải che phụ đề gốc đổi toạ độ) và vùng che theo vật thể (bước OpenCV riêng

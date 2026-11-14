@@ -10,6 +10,7 @@ from fastapi import HTTPException
 
 from backend.cau_hinh import CHUOI_DAI_DIEN_BILIBILI
 import math
+import random
 
 from backend.mo_hinh import ComposeJob, EditJob, SubStyle
 from backend.services.phu_de import dot_phu_de
@@ -239,6 +240,53 @@ def doi_ten_nhan(buoc: list, tien_to: str, giu: tuple = ()) -> list:
     return [_NHAN_TRUNG_GIAN.sub(lambda m: m.group(0) if m.group(1) in giu else f"[{tien_to}{m.group(1)}]", b) for b in buoc]
 
 
+WM_DOI_CHO_MAC_DINH_PHUT = 5.0     # chu kỳ dời chỗ watermark của chỉnh sửa tự động khi quy trình chưa nói gì (`EditWatermark.move_every_min` = None)
+WM_DOI_CHO_TOI_DA_DOAN = 400       # tối đa bấy nhiêu vị trí trong một lần dựng (5 phút x 400 = hơn 33 giờ); video dài hơn thì đoạn cuối giữ nguyên vị trí cuối
+WM_DOI_CHO_CACH_TOI_THIEU = 0.3    # vị trí mới phải cách vị trí trước ít nhất bấy nhiêu (khoảng cách trên khung 0..1) để người xem thấy nó thật sự dời chỗ
+
+
+def vi_tri_doi_cho(x0: float, y0: float, so_doan: int, rng: random.Random | None = None) -> list:
+    """Vị trí (x, y) của từng đoạn thời gian, theo cùng quy ước với logo/watermark (0..1 trên phần còn trống): đoạn đầu ở đúng (x0, y0), mỗi đoạn sau là điểm ngẫu nhiên
+    cách điểm trước ít nhất `WM_DOI_CHO_CACH_TOI_THIEU` (thử tối đa 30 lần, hết lần thì lấy điểm thử cuối)."""
+    rng = rng or random.Random()
+    out = [(float(x0), float(y0))]
+    for _ in range(1, max(1, so_doan)):
+        px, py = out[-1]
+        x = y = 0.0
+        for _ in range(30):
+            x, y = rng.random(), rng.random()
+            if math.hypot(x - px, y - py) >= WM_DOI_CHO_CACH_TOI_THIEU:
+                break
+        out.append((x, y))
+    return out
+
+
+def bieu_thuc_theo_doan(gia_tri: list, chu_ky_giay: float) -> str:
+    """Biểu thức ffmpeg theo thời gian `t` (giây): `gia_tri[k]` trong đoạn [k x chu kỳ, (k+1) x chu kỳ), đoạn cuối kéo dài mãi. Dựng thành CÂY NHỊ PHÂN `if(lt(t,mốc),trái,phải)`
+    (sâu cỡ log2 số đoạn) chứ không lồng tuần tự, để video nhiều giờ không làm biểu thức lồng hàng trăm tầng. Có dấu phẩy nên khi đưa vào bộ lọc phải bọc trong nháy đơn."""
+    def dung(lo: int, hi: int) -> str:
+        if lo == hi:
+            return f"{gia_tri[lo]:.4f}"
+        giua = (lo + hi) // 2
+        return f"if(lt(t,{(giua + 1) * chu_ky_giay:.3f}),{dung(lo, giua)},{dung(giua + 1, hi)})"
+    return dung(0, len(gia_tri) - 1)
+
+
+def _toa_do_watermark(wm, tong_giay: float) -> tuple:
+    """Biểu thức x, y của lớp watermark: đứng yên ở (wm.x, wm.y), hoặc dời chỗ mỗi `move_every_min` phút khi video dài hơn một chu kỳ.
+    `tong_giay` = độ dài video dựng ra (0 = chưa biết: coi như rất dài, mọi đoạn đều có vị trí)."""
+    x, y = f"(W-w)*{wm.x:.4f}", f"(H-h)*{wm.y:.4f}"
+    chu_ky = float(wm.move_every_min or 0) * 60
+    if chu_ky < 1:
+        return x, y
+    tong = tong_giay if tong_giay and tong_giay > 0 else chu_ky * WM_DOI_CHO_TOI_DA_DOAN
+    so_doan = min(math.ceil(tong / chu_ky), WM_DOI_CHO_TOI_DA_DOAN)
+    if so_doan <= 1:
+        return x, y
+    vt = vi_tri_doi_cho(wm.x, wm.y, so_doan)
+    return (f"(W-w)*{bieu_thuc_theo_doan([p[0] for p in vt], chu_ky)}", f"(H-h)*{bieu_thuc_theo_doan([p[1] for p in vt], chu_ky)}")
+
+
 def _loc_hinh(job_dir: Path, req: EditJob, v, width: int | None, height: int | None, length: float | None, n: int, src: str, sidecar: bool) -> tuple:
     """Phần HÌNH của chỉnh sửa (che chữ gốc → cắt khung → đổi khung → phụ đề → logo/watermark). Trả (đối số ffmpeg của các đầu vào phụ cần thêm
     (`-i ...`), các bước lọc, nhãn hình đầu ra, có phụ đề mềm không, chỉ số đầu vào phụ đề mềm). `n` = số đầu vào đã có (chỉ số đầu vào phụ bắt
@@ -361,13 +409,17 @@ def _loc_hinh(job_dir: Path, req: EditJob, v, width: int | None, height: int | N
         overlays.append((logo_idx, min(max(req.logo.size, 3), 60), x, y, req.logo.opacity))
     if req.watermark:
         wm = req.watermark
-        overlays.append((wm_idx, min(max(wm.size, 3), 80), f"(W-w)*{wm.x:.4f}", f"(H-h)*{wm.y:.4f}", wm.opacity))
+        tong_wm = length or ((((v[2] or {}).get("duration") or 0) - req.start) if v else 0)
+        wx, wy = _toa_do_watermark(wm, tong_wm)
+        overlays.append((wm_idx, min(max(wm.size, 3), 80), wx, wy, wm.opacity))
     if overlays:
         for k, (idx, size, x, y, opacity) in enumerate(overlays):
             lw = max(16, round(w * size / 100 / 2) * 2)
             op = min(max(opacity, 0.1), 1.0)
             label = "[vout]" if k == len(overlays) - 1 else f"[ov{k}]"
             steps.append(f"[{idx}:v]scale={lw}:-1,format=rgba,colorchannelmixer=aa={op:.2f}[lg{k}]")
+            if "," in x or "," in y:                    # biểu thức dời chỗ có dấu phẩy: bọc nháy đơn để bộ phân tích chuỗi lọc không tách nó thành nhiều bộ lọc
+                x, y = f"'{x}'", f"'{y}'"
             steps.append(f"{src}[lg{k}]overlay={x}:{y}:shortest=1{label}")
             src = label
     elif steps:

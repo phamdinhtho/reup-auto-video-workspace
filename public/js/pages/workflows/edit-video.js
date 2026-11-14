@@ -23,7 +23,8 @@ function waEditVideo(ctx) {
   const render = waToggle("Dựng lại video có tiếng lồng (xuất mp4)", o.render !== false);
   const burn = waToggle("In phụ đề lên hình (phụ đề cứng)", o.burn_subs);
   const cutOutro = waToggle("Cắt đoạn kết của Bilibili (thẻ kênh nền đen ở cuối video)", o.cut_outro !== false);
-  // Ghi công người vietsub (sub_credit): dòng "Phim được vietsub bởi <tên>" ở đầu phụ đề TIẾNG VIỆT, vào cả file .srt lẫn bản in lên hình (dot_phu_de.chen_ghi_cong)
+  // Ghi công (sub_credit): từ 14/11/2026 là câu "Phim được thuyết minh bởi <tên>" chèn SAU KHI DỊCH vào khoảng trống không có lời (không ở đầu video), giọng đọc luôn câu đó
+  // và nó nằm cả trong file .srt lẫn bản in lên hình (dot_phu_de.tim_cho_ghi_cong, long_tieng._work)
   const credit = document.createElement("input");
   credit.className = "text-input";
   credit.type = "text";
@@ -35,7 +36,7 @@ function waEditVideo(ctx) {
   const creditField = waField("Người vietsub (ghi công)", credit);
   const creditHint = document.createElement("div");
   creditHint.className = "hint";
-  creditHint.textContent = "Nhập tên thì phụ đề tiếng Việt có dòng «Phim được vietsub bởi <tên>» ở đầu video (cả file .srt lẫn khi in phụ đề lên hình). Để trống thì không ghi. Các ngôn ngữ khác không có dòng này.";
+  creditHint.textContent = "Nhập tên thì bản tiếng Việt có thêm câu «Phim được thuyết minh bởi <tên>», chèn vào một khoảng trống không có lời (không ở đầu video) để giọng đọc luôn câu đó; câu này cũng hiện trong phụ đề (.srt và bản in lên hình). Video không có khoảng trống đủ dài thì bỏ qua và báo cảnh báo. Để trống thì không ghi. Các ngôn ngữ khác không có câu này.";
   const ss = { font: "Arial", size: 5.5, color: "#FFFFFF", outline_color: "#000000", outline: 2, box: false, box_color: "#000000", box_opacity: 0.6, bold: true, position: "bottom", margin: 6, ...(o.sub_style || {}) };
   const fontSel = document.createElement("select");
   fontSel.autocomplete = "off";
@@ -820,8 +821,17 @@ function waEditAutoEdit(ctx) {
   wmPos.value = wmNear;
   const wmSize = waRange(5, 60, 1, Math.round(wm.size), (v) => `${v}% chiều rộng`);
   const wmOp = waRange(20, 100, 5, Math.round(wm.opacity * 100), (v) => `${v}%`);
+  // Dời chỗ ngẫu nhiên (14/11/2026): cứ mỗi N phút watermark nhảy sang một chỗ khác trên hình, chỗ đầu tiên là "Vị trí" ở trên. Quy trình cũ chưa lưu trường này
+  // (`move_every_min` thiếu) cũng được dời mỗi 5 phút, nên hiện BẬT cho tới khi người dùng tắt và lưu (khi đó gửi 0 = đứng yên).
+  const wmMoveMin = wm.move_every_min === undefined || wm.move_every_min === null ? 5 : Number(wm.move_every_min);
+  const wmMove = waToggle("Dời chỗ ngẫu nhiên trên hình", wmMoveMin > 0);
+  const wmEvery = waRange(1, 30, 1, Math.max(1, Math.round(wmMoveMin > 0 ? wmMoveMin : 5)), (v) => `mỗi ${v} phút`);
+  const wmMoveHint = document.createElement("div");
+  wmMoveHint.className = "hint";
+  wmMoveHint.textContent = "Chữ không đứng yên một chỗ: cứ đến hết mỗi khoảng thời gian trên, nó nhảy sang một vị trí ngẫu nhiên khác (cách chỗ cũ đủ xa để thấy rõ). Khung demo chỉ vẽ chỗ đầu tiên.";
+  const wmMoveSub = waGate(wmMove, waField("Dời chỗ sau mỗi", wmEvery.el), wmMoveHint);
   const wmSub = waGate(wmOn, waField("Nội dung", wmText), waField("Font", wmFont, true), waField("Màu chữ", wmColor, true), waField("Vị trí", wmPos, true),
-                       waField("Kích thước", wmSize.el, true), waField("Độ đậm", wmOp.el, true));
+                       waField("Kích thước", wmSize.el, true), waField("Độ đậm", wmOp.el, true), wmMove.el, wmMoveSub);
 
   const regOn = waToggle("Che các vùng cố định (logo hoặc chữ gốc)", (ae.regions || []).length > 0);
   const regs = (ae.regions || []).map((r) => ({ ...r }));
@@ -982,6 +992,6 @@ function waEditAutoEdit(ctx) {
   secEdit.body.addEventListener("input", veLai);
   secEdit.body.addEventListener("change", veLai);
   box.insertBefore(secEdit.el, secVideo.el.nextSibling);
-  return { autoOn, fmtSel, fitSel, trimOn, trimStart, trimEnd, cropOn, crops, cropScale, logoOn, logoPos, logoSize, logoOp, wmOn, wm, wmText, wmFont, wmColor, wmPos, wmSize, wmOp, regOn, regs, ctOn, cts, cgOn, cgCorners, cgW, cgH, cgMode, logoSel, syncEdit, sec: secEdit };
+  return { autoOn, fmtSel, fitSel, trimOn, trimStart, trimEnd, cropOn, crops, cropScale, logoOn, logoPos, logoSize, logoOp, wmOn, wm, wmText, wmFont, wmColor, wmPos, wmSize, wmOp, wmMove, wmEvery, regOn, regs, ctOn, cts, cgOn, cgCorners, cgW, cgH, cgMode, logoSel, syncEdit, sec: secEdit };
 }
 

@@ -97,6 +97,12 @@ class DocSomDonViTest(unittest.TestCase):
 class DocSomE2ETest(DubEnvCase):
     """Tác vụ lồng tiếng thật (ffmpeg thật, giọng và dịch giả)."""
 
+    def setUp(self):
+        super().setUp()
+        p = mock.patch.object(long_tieng, "TRANSLATE_BATCH", 30)     # cỡ lô thật là 500 (14/11/2026); các test này tính theo lô 30 dòng ("句30" mở đầu lô 2)
+        p.start()
+        self.addCleanup(p.stop)
+
     def _yeu_cau(self, n=40, **kw) -> DubJob:
         cues = [[i * 0.1, 0.1, f"句{i}"] for i in range(n)]
         return DubJob(video=EditSource(kind="library", ref="a1"), cues=cues, src_lang="zh", langs=["vi"], keep_original=False, name="thu", duration=8, **kw)

@@ -42,13 +42,17 @@ class FakeChat:
 
 
 class SeriesCase(unittest.TestCase):
+    BATCH = 30      # các test cũ tính theo lô 30 dòng; cỡ lô thật (500, 14/11/2026) được kiểm riêng ở BigBatchTest
+
     def run_series(self, texts, chat, polish=True, translate=None, enabled=True, nho=None, check=None, on_stable=None):
         self.quen = mock.Mock()                # bỏ cuộc trò chuyện đang dùng lại (không ghi vào data/ thật)
         patches = [
+            mock.patch.object(dich_dai, "BATCH", self.BATCH),
             mock.patch.object(chatgpt_web, "quen_cuoc_van_ban", self.quen),
             mock.patch.object(dich_dai, "_translate_chatgpt", chat.web),
             mock.patch.object(chatgpt_web, "ask", chat.ask),
             mock.patch.object(chatgpt_web, "van_ban_san_sang", return_value=enabled),
+            mock.patch.object(chat_web, "enabled", return_value=False),     # các test này nói về ChatGPT: không để DeepSeek thật trên máy chen vào
             mock.patch.object(dich_dai, "RETRY_PAUSE", 0),
             mock.patch.object(dich_dai, "POLISH_ENABLED", polish),
         ]
@@ -172,6 +176,60 @@ class DraftTest(SeriesCase):
         self.assertEqual(res["texts"][0], "nguon0")                # giữ nguyên văn
 
 
+class BigBatchTest(SeriesCase):
+    """14/11/2026 (người dùng: gửi nhiều lượt cùng kiểu quá thì bị coi là spam): mỗi lô dịch nháp 500 dòng; lô to lỗi thì chia đôi chứ không bỏ sang Google."""
+    BATCH = 500
+
+    def test_default_batch_is_500_lines(self):
+        self.assertEqual(dich_dai.TRANSLATE_BATCH, 500)
+
+    def test_1200_lines_take_three_requests(self):
+        chat = FakeChat()
+        res = self.run_series(lines(1200), chat, polish=False)
+        self.assertEqual([len(items) for _, items in chat.calls], [500, 500, 200])
+        self.assertEqual(res["texts"], ["vi:" + t for t in lines(1200)])
+        self.assertIn("CONTEXT ONLY", chat.calls[1][0])            # lô sau vẫn mang ngữ cảnh 8 dòng cuối của lô trước
+
+    def test_a_failed_big_batch_is_halved_instead_of_going_to_another_translator(self):
+        def qua_to(items):
+            return len(items) > 150                                # giả lập trang chat cụt câu trả lời khi lô quá to
+        chat = FakeChat()
+        goc = chat.web
+
+        def web(items, target, genre=None, note=None, system=None, timeout=None):
+            if qua_to(items):
+                chat.calls.append((system, items))
+                raise chatgpt_web.ChatGPTWebError("kết quả sai định dạng")
+            return goc(items, target, genre, note, system, timeout)
+        chat.web = web
+        asked: list = []
+
+        def other(batch, target, genre=None, note=None, report=None, use_web=True):
+            asked.append(len(batch))
+            return [{"text": "g:" + t, "src": "zh"} for t in batch]
+        res = self.run_series(lines(600), chat, polish=False, translate=other)
+        self.assertEqual(asked, [], "lô to lỗi thì thu nhỏ lô, không đẩy sang Google")
+        self.assertEqual(res["texts"], ["vi:" + t for t in lines(600)])
+        self.assertEqual((res["failed"], res["degraded"], res["error"]), ([], 0, None))
+        sizes = [len(items) for _, items in chat.calls]
+        self.assertEqual(sizes[:3], [500, 250, 125], "mỗi lần lỗi chỉ hỏi MỘT lần rồi chia đôi, không hỏi lại nguyên cỡ")
+        self.assertTrue(all(s <= 125 for s in sizes[3:]), "đã thu nhỏ thì giữ cỡ nhỏ cho phần còn lại")
+        self.assertEqual(sum(sizes[2:]), 600, "mọi dòng được dịch đúng một lần sau lần chia đôi")
+
+    def test_halving_stops_at_the_minimum_size_then_the_old_rules_apply(self):
+        chat = FakeChat(fail_calls=set(range(1, 40)))              # trang chat hỏng hoàn toàn
+        asked: list = []
+
+        def other(batch, target, genre=None, note=None, report=None, use_web=True):
+            asked.append(len(batch))
+            return [{"text": "g:" + t, "src": "zh"} for t in batch]
+        res = self.run_series(lines(300), chat, polish=False, translate=other)
+        sizes = [len(items) for _, items in chat.calls]
+        self.assertEqual(sizes[:3], [300, 150, 75], "chia đôi cho tới sát mức tối thiểu")
+        self.assertEqual(min(sizes), 60)
+        self.assertEqual(res["texts"], ["g:" + t for t in lines(300)], "hỏng mãi thì cuối cùng vẫn có bản dịch của trình dịch khác")
+
+
 class PolishTest(SeriesCase):
     def test_short_lists_are_not_polished(self):
         chat = FakeChat()
@@ -238,7 +296,8 @@ class PolishTest(SeriesCase):
         def check():
             if chat.n >= 1:
                 raise Cancelled()
-        with mock.patch.object(dich_dai, "_translate_chatgpt", chat.web), mock.patch.object(chatgpt_web, "van_ban_san_sang", return_value=True):
+        with mock.patch.object(dich_dai, "_translate_chatgpt", chat.web), mock.patch.object(chatgpt_web, "van_ban_san_sang", return_value=True), \
+                mock.patch.object(dich_dai, "BATCH", 30):
             with self.assertRaises(Cancelled):
                 dich_dai.translate_series(lines(70), "vi", check=check)
         self.assertEqual(chat.n, 1)

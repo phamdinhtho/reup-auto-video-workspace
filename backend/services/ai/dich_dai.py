@@ -21,12 +21,13 @@ import time
 
 from backend.services.ai import chat_web, chatgpt_web
 from backend.services.ai.dich import (
-    GENRES, STYLE_NOTE_MAX, TARGET_NAMES, TRANSLATE_MAX_CHARS, TRANSLATE_MAX_ITEMS,
+    GENRES, STYLE_NOTE_MAX, TARGET_NAMES, TRANSLATE_BATCH, TRANSLATE_MAX_CHARS,
     _ai_instruction, _translate_chatgpt, _translate_web, quy_tac_tien_te, translate_texts,
 )
 
 POLISH_ENABLED = os.environ.get("TRANSLATE_POLISH", "1") != "0"
-BATCH = TRANSLATE_MAX_ITEMS         # dòng mỗi lô dịch nháp
+BATCH = TRANSLATE_BATCH             # dòng mỗi lô dịch nháp
+BATCH_TOI_THIEU = 60                # lô to bị lỗi thì chia đôi dần, tới mức này là thôi (dưới mức này lô lỗi xử lý như trước: thử lại rồi tính một lần hỏng)
 CONTEXT_LINES = 8                   # dòng vừa dịch xong gửi kèm lô kế tiếp
 DRAFT_RETRIES = 2                   # thử lại tối đa bằng này lần (tổng 3 lần thử) trước khi tính là lỗi
 STRIKES_MAX = 2                     # số lô lỗi liên tiếp thì thôi dùng ChatGPT cho phần còn lại
@@ -135,31 +136,39 @@ def _draft(texts: list, target, genre, note, check, progress, video: str | None 
     if out:
         progress(f"đang dịch nháp {len(out)}/{n} dòng (dùng lại phần đã dịch ở lần chạy trước)", len(out) / n)
         _bao_on_dinh(on_stable, 0, out)
-    for lo in range(len(out), n, BATCH):
+    size = BATCH                                                 # cỡ lô hiện tại: lô to bị lỗi thì chia đôi dần (xem bên dưới) và giữ cỡ nhỏ cho phần còn lại
+    lo = len(out)
+    while lo < n:
         check()
-        batch = [t.strip()[:TRANSLATE_MAX_CHARS] for t in texts[lo:lo + BATCH]]
+        batch = [t.strip()[:TRANSLATE_MAX_CHARS] for t in texts[lo:lo + size]]
         res = None
         so_loi_truoc = len(failed)
+        lo_to = len(batch) > BATCH_TOI_THIEU                     # lô to: trang chat hay cụt câu trả lời, nên chỉ hỏi MỘT lần rồi chia đôi chứ không hỏi lại nguyên cỡ
+        so_lan_thu = {"retries": 0} if lo_to else {}
         if not web_down:
             system = _draft_system(target, genre, note, _pairs(texts, out, lo, CONTEXT_LINES, "translation"), video)
             try:
                 if chatgpt_web.van_ban_san_sang():
                     try:
                         res = [o["text"] for o in _retrying_chatgpt(lambda: _translate_chatgpt(batch, target, genre, note, system=system), check,
-                                                                    tien_do=lambda t: progress(t, len(out) / n))]
+                                                                    tien_do=lambda t: progress(t, len(out) / n), **so_lan_thu)]
                         strikes = 0
                     except chat_web.WebChatError as e:
                         if chat_web.enabled():
                             res = [o["text"] for o in _retrying(lambda: _translate_web(batch, target, genre, note, system=system, video=video), check,
-                                                                reset=lambda: None, tien_do=lambda t: progress(t, len(out) / n))]
+                                                                reset=lambda: None, tien_do=lambda t: progress(t, len(out) / n), **so_lan_thu)]
                             strikes = 0
                         else:
                             raise
                 elif chat_web.enabled():
                     res = [o["text"] for o in _retrying(lambda: _translate_web(batch, target, genre, note, system=system, video=video), check,
-                                                        reset=lambda: None, tien_do=lambda t: progress(t, len(out) / n))]
+                                                        reset=lambda: None, tien_do=lambda t: progress(t, len(out) / n), **so_lan_thu)]
                     strikes = 0
             except chat_web.WebChatError as e:
+                if lo_to:
+                    size = max(BATCH_TOI_THIEU, len(batch) // 2)   # lỗi vì lô quá to: hỏi lại đúng đoạn này với lô nhỏ hơn, KHÔNG tính là một lần hỏng (không đẩy sang Google)
+                    progress(f"lô {len(batch)} dòng bị lỗi ({e}), thử lại với lô {size} dòng...", len(out) / n)
+                    continue
                 strikes, error = strikes + 1, str(e)
                 web_down = strikes >= STRIKES_MAX
         if res is None:
@@ -182,6 +191,7 @@ def _draft(texts: list, target, genre, note, check, progress, video: str | None 
             except Exception:
                 pass                                             # lưu giữa chừng chỉ để khỏi mất việc, lỗi ghi file không được làm hỏng bản dịch
         progress(f"đang dịch nháp {len(out)}/{n} dòng", len(out) / n)
+        lo = len(out)
     return out, failed, degraded, error, web_down
 
 
