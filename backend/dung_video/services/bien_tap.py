@@ -8,7 +8,7 @@ import zipfile
 
 from fastapi import HTTPException
 
-from backend.shared.cau_hinh import CHUOI_DAI_DIEN_BILIBILI, FFMPEG
+from backend.shared.constants.cau_hinh import CHUOI_DAI_DIEN_BILIBILI, FFMPEG
 import math
 import random
 

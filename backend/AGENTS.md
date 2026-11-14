@@ -13,7 +13,7 @@ backend/
 │   ├── routes/      #   chỉ chứa route: nhận yêu cầu, kiểm tra, gọi service, trả JSON/HTTPException
 │   └── services/    #   logic nghiệp vụ của domain, không phụ thuộc route
 └── shared/          # domain DÙNG CHUNG (không có route): chia thư mục theo loại thứ được nhiều domain dùng
-    ├── cau_hinh.py  #   hằng số cấp HỆ THỐNG: THU_MUC_GOC, THU_MUC_DU_LIEU (env DATA_DIR, mặc định data/), NEN_TANG, GIOI_HAN_CHIEU_CAO_TOI_DA, CHUOI_DAI_DIEN_BILIBILI, FFMPEG, FFPROBE, CO_BIEN_TAP (env EDITOR), THU_MUC_BIEN_TAP (env EDIT_DIR)
+    ├── constants/   #   hằng số cấp HỆ THỐNG (cau_hinh.py): THU_MUC_GOC, THU_MUC_DU_LIEU (env DATA_DIR, mặc định data/), NEN_TANG, GIOI_HAN_CHIEU_CAO_TOI_DA, CHUOI_DAI_DIEN_BILIBILI, FFMPEG, FFPROBE, CO_BIEN_TAP (env EDITOR), THU_MUC_BIEN_TAP (env EDIT_DIR)
     ├── mo_hinh.py   #   mô hình pydantic của yêu cầu (AnalyzeRequest, EditJob, DubJob...), dùng chung giữa các domain
     ├── du_lieu/     #   lưu trữ: luu_tru (JSON, mã ngắn), csdl_chinh (SQLite), dong_bo_firebase (di sản)
     ├── tac_vu/      #   hạ tầng tác vụ nền: co_so_tac_vu (sổ job, nguồn xử lý, ffmpeg)
@@ -37,9 +37,9 @@ Mười domain nghiệp vụ cộng `shared` (14/11/2026 đổi từ `routes/<nh
 
 ### `shared`: thứ được nhiều domain dùng chung (14/11/2026)
 
-`backend/shared/` là domain không có route; mỗi LOẠI thứ dùng chung là một thư mục riêng, chỉ lập thư mục mới khi có thứ thực sự được ít nhất ba domain (kể cả `main.py`) dùng. Chọn theo số domain import (đo 14/11/2026): `mo_hinh` 10 domain, `cau_hinh` 9, `luu_tru` 8, `co_so_tac_vu` 6, `csdl_chinh` 4, `trinh_duyet_chung` 3. Import: `from backend.shared.du_lieu import luu_tru, csdl_chinh`, `from backend.shared.cau_hinh import THU_MUC_DU_LIEU`, `from backend.shared.mo_hinh import EditJob`.
+`backend/shared/` là domain không có route; mỗi LOẠI thứ dùng chung là một thư mục riêng, chỉ lập thư mục mới khi có thứ thực sự được ít nhất ba domain (kể cả `main.py`) dùng. Chọn theo số domain import (đo 14/11/2026): `mo_hinh` 10 domain, `cau_hinh` 9, `luu_tru` 8, `co_so_tac_vu` 6, `csdl_chinh` 4, `trinh_duyet_chung` 3. Import: `from backend.shared.du_lieu import luu_tru, csdl_chinh`, `from backend.shared.constants.cau_hinh import THU_MUC_DU_LIEU`, `from backend.shared.mo_hinh import EditJob`.
 
-**Hằng số có hai cấp (14/11/2026):** hằng số chỉ MỘT service dùng (giới hạn, thời hạn, cỡ lô, công tắc của riêng nó) để trong chính module của service đó; hằng số cấp HỆ THỐNG (môi trường, đường dẫn, công cụ ngoài mà nhiều domain cùng dùng) nằm ở `shared/cau_hinh.py`. Đo bằng script quét: trong 1.120 hằng số IN HOA cấp module chỉ khoảng 50 cái có domain khác dùng, và chỉ bảy cái được từ ba domain trở lên dùng, đều là loại môi trường/đường dẫn/công cụ: `THU_MUC_DU_LIEU` (7 domain), `FFMPEG` (6), `CHUOI_DAI_DIEN_BILIBILI` (5), `THU_MUC_BIEN_TAP` (5), `THU_MUC_GOC` (4), `CO_BIEN_TAP` (4), `FFPROBE` (2, đi cùng `FFMPEG`). Bốn cái cuối nhóm ffmpeg trước nằm trong `co_so_tac_vu`, nay đã chuyển sang `cau_hinh.py`. Hằng số một domain tự sở hữu dù domain khác có đọc (như `kho.LIBRARY_DIR`, `nhan_dang_giong.WHISPER_BIN`, `long_tieng.DUB_LANGS`) vẫn ở service của nó: hai domain dùng chưa đủ thành cấp hệ thống. **Khi chuyển hằng số:** module nào dùng thì nhập THEO TÊN (`from backend.shared.cau_hinh import FFMPEG`) để test patch `module.FFMPEG` vẫn có tác dụng đúng như trước; `co_so_tac_vu` vẫn nhập lại bốn tên này nên `co_so_tac_vu.FFMPEG` còn dùng được (một nơi truy cập kiểu đó: `kiem_tra_tinh_nang`).
+**Hằng số có hai cấp (14/11/2026):** hằng số chỉ MỘT service dùng (giới hạn, thời hạn, cỡ lô, công tắc của riêng nó) để trong chính module của service đó; hằng số cấp HỆ THỐNG (môi trường, đường dẫn, công cụ ngoài mà nhiều domain cùng dùng) nằm ở `shared/constants/cau_hinh.py`. Đo bằng script quét: trong 1.120 hằng số IN HOA cấp module chỉ khoảng 50 cái có domain khác dùng, và chỉ bảy cái được từ ba domain trở lên dùng, đều là loại môi trường/đường dẫn/công cụ: `THU_MUC_DU_LIEU` (7 domain), `FFMPEG` (6), `CHUOI_DAI_DIEN_BILIBILI` (5), `THU_MUC_BIEN_TAP` (5), `THU_MUC_GOC` (4), `CO_BIEN_TAP` (4), `FFPROBE` (2, đi cùng `FFMPEG`). Bốn cái cuối nhóm ffmpeg trước nằm trong `co_so_tac_vu`, nay đã chuyển sang `cau_hinh.py`. Hằng số một domain tự sở hữu dù domain khác có đọc (như `kho.LIBRARY_DIR`, `nhan_dang_giong.WHISPER_BIN`, `long_tieng.DUB_LANGS`) vẫn ở service của nó: hai domain dùng chưa đủ thành cấp hệ thống. **Khi chuyển hằng số:** module nào dùng thì nhập THEO TÊN (`from backend.shared.constants.cau_hinh import FFMPEG`) để test patch `module.FFMPEG` vẫn có tác dụng đúng như trước; `co_so_tac_vu` vẫn nhập lại bốn tên này nên `co_so_tac_vu.FFMPEG` còn dùng được (một nơi truy cập kiểu đó: `kiem_tra_tinh_nang`).
 
 Lõi nghiệp vụ của một domain thì Ở LẠI domain đó dù nhiều nơi gọi (ví dụ `kho_video.services.kho` được 8 domain dùng, `ai.services.chat_web` 5): `shared` chỉ chứa hạ tầng, không chứa logic nghiệp vụ.
 
@@ -132,7 +132,7 @@ Quy ước: route mỏng, logic nằm ở `<domain>/services/`; services không 
 
 ## Khi sửa
 
-- Thêm nền tảng: thêm vào `NEN_TANG` trong `shared/cau_hinh.py` **và** vào `PLATFORMS` trong `../public/js/shared/core.js` (bản frontend chỉ để gợi ý UI).
+- Thêm nền tảng: thêm vào `NEN_TANG` trong `shared/constants/cau_hinh.py` **và** vào `PLATFORMS` trong `../public/js/shared/core.js` (bản frontend chỉ để gợi ý UI).
 - Giữ format string không có dấu `+` (`/api/analyze` trả một `direct_url`; luồng hình và tiếng tách riêng đi qua `split`/`_chon_luong_tach`). Trần 1080p nằm ở `GIOI_HAN_CHIEU_CAO_TOI_DA`.
 - Giữ `cachedir: False` ở mọi lệnh gọi yt-dlp (không để yt-dlp ghi cache ra đĩa).
 - Phần phân tích (`phan_tich_video`, `/api/analyze`) không đọc/ghi file video; việc ghi file chỉ nằm ở Kho, chỉnh sửa và lồng tiếng. Cookie chỉ lấy qua `tuy_chon_cookie(platform)`; không in, không log, không đưa giá trị cookie vào response hay thông báo lỗi.

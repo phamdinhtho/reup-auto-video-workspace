@@ -17,7 +17,7 @@ from backend.giong_noi.services import cam_xuc
 from backend.kho_video.services import kho as lib
 from backend.phu_de.services import do_phu_loi, moc_giong_noi
 from backend.shared.tac_vu.co_so_tac_vu import _kiem_tra_huy, _do_file
-from backend.shared.cau_hinh import THU_MUC_BIEN_TAP, FFMPEG
+from backend.shared.constants.cau_hinh import THU_MUC_BIEN_TAP, FFMPEG
 from backend.shared.du_lieu.luu_tru import tao_ma_moi
 
 

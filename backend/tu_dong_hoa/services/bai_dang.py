@@ -25,7 +25,7 @@ from pathlib import Path
 
 from fastapi import HTTPException
 
-from backend.shared.cau_hinh import THU_MUC_DU_LIEU
+from backend.shared.constants.cau_hinh import THU_MUC_DU_LIEU
 from backend.ai.services import chat_web, chinh_sua_bai_dang as chinh_sua_ai, dich
 from backend.shared.du_lieu.luu_tru import doc_json, ghi_json, tao_ma_moi
 from backend.kho_video.services import kenh

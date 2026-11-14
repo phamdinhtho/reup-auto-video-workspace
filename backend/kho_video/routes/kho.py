@@ -7,7 +7,7 @@ from fastapi import APIRouter, HTTPException, Query
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse
 
-from backend.shared.cau_hinh import THU_MUC_GOC
+from backend.shared.constants.cau_hinh import THU_MUC_GOC
 from backend.shared.mo_hinh import (
     LibraryBatch, LibraryChiaDai, LibraryCheck, LibraryCleanup, LibraryCleanupCompleted, LibraryExclude, LibraryCrawl, LibraryEstimate, LibraryJoin, LibraryNewCover, LibraryOcr, LibraryProcess,
     LibraryParams, LibrarySave, LibrarySplit, LibrarySrcLang, LibraryTrackRegions, LibraryTranscript, LibraryTrim, LibraryWorkflow, WorkflowOptions,

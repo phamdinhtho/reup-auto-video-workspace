@@ -9,7 +9,7 @@ from pathlib import Path
 import subprocess
 
 from backend.shared.tac_vu.co_so_tac_vu import _tuy_chon_dau_vao_ffmpeg
-from backend.shared.cau_hinh import FFMPEG, FFPROBE
+from backend.shared.constants.cau_hinh import FFMPEG, FFPROBE
 from backend.dung_video.services.theo_vat_the import kich_thuoc_khung, mo_giai_ma
 
 

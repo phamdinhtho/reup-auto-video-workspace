@@ -1,9 +1,9 @@
-"""Kiểm tra backend/shared/cau_hinh.py."""
+"""Kiểm tra backend/shared/constants/cau_hinh.py."""
 
 import unittest
 from pathlib import Path
 
-from backend.shared.cau_hinh import (
+from backend.shared.constants.cau_hinh import (
     THU_MUC_GOC,
     THU_MUC_DU_LIEU,
     GIOI_HAN_CHIEU_CAO_TOI_DA,

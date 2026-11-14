@@ -13,7 +13,7 @@ import time
 
 from fastapi import HTTPException
 
-from backend.shared.cau_hinh import THU_MUC_DU_LIEU
+from backend.shared.constants.cau_hinh import THU_MUC_DU_LIEU
 from backend.kho_video.services import kho as lib
 from backend.kho_video.services import crawl_kenh
 from backend.tai_ve.services.nen_tang import nhan_dien_nen_tang

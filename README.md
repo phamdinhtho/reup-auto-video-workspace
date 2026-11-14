@@ -107,7 +107,8 @@ Script tự tạo `.venv`, cài thư viện và mở **http://127.0.0.1:8000** (
 │   │   ├── routes/    #     route mỏng của domain
 │   │   └── services/  #     logic nghiệp vụ của domain
 │   └── shared/        #   domain dùng chung, chia thư mục theo loại
-│       ├── cau_hinh.py, mo_hinh.py     # hằng số dùng chung; mô hình dữ liệu của yêu cầu (pydantic)
+│       ├── constants/                  # hằng số cấp hệ thống (môi trường, đường dẫn, công cụ ngoài)
+│       ├── mo_hinh.py                  # mô hình dữ liệu của yêu cầu (pydantic)
 │       ├── du_lieu/                    # lưu trữ: JSON, SQLite chính, đồng bộ Firebase (di sản)
 │       ├── tac_vu/                     # hạ tầng tác vụ nền (ffmpeg, sổ job)
 │       └── trinh_duyet/                # trình duyệt dùng chung

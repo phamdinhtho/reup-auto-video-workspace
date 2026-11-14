@@ -5,7 +5,7 @@ from pathlib import Path
 import shutil
 
 # Thư mục gốc của dự án
-THU_MUC_GOC = Path(__file__).resolve().parent.parent.parent
+THU_MUC_GOC = Path(__file__).resolve().parent.parent.parent.parent
 
 # Thư mục chứa mọi dữ liệu sinh ra khi chạy (kho video, tác vụ, mô hình, cấu hình...).
 # Mặc định data/ trong dự án; đặt biến môi trường DATA_DIR (ví dụ D:\clipnest-data) để chuyển sang ổ khác.

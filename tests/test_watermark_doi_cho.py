@@ -11,7 +11,7 @@ import unittest
 
 from backend.shared.mo_hinh import AutoEdit, EditJob, EditWatermark, WorkflowOptions
 from backend.dung_video.services import bien_tap, quy_trinh_chuan
-from backend.shared.cau_hinh import FFMPEG, FFPROBE
+from backend.shared.constants.cau_hinh import FFMPEG, FFPROBE
 from backend.phu_de.services import dot_phu_de
 from backend.tu_dong_hoa.services import quy_trinh
 

@@ -16,7 +16,7 @@ import re
 
 from fastapi import HTTPException
 
-from backend.shared.cau_hinh import THU_MUC_BIEN_TAP
+from backend.shared.constants.cau_hinh import THU_MUC_BIEN_TAP
 
 
 THU_MUC = THU_MUC_BIEN_TAP.parent / "logo" / "thu_vien"

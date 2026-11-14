@@ -12,7 +12,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from backend.shared.cau_hinh import FFMPEG
+from backend.shared.constants.cau_hinh import FFMPEG
 from backend.phu_de.services import dot_phu_de
 
 MOC = (0.12, 0.22, 0.32, 0.42, 0.52, 0.62, 0.72, 0.85)    # tỉ lệ thời lượng thử lấy khung

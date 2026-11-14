@@ -17,7 +17,7 @@ import threading
 
 from fastapi import HTTPException
 
-from backend.shared.cau_hinh import THU_MUC_DU_LIEU
+from backend.shared.constants.cau_hinh import THU_MUC_DU_LIEU
 
 DB_FILE = Path(os.environ.get("NOI_DUNG_DB") or THU_MUC_DU_LIEU / "noi_dung.db")
 

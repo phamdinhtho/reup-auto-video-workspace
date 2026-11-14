@@ -6,7 +6,7 @@ import tempfile
 from pathlib import Path
 from urllib.parse import urlparse
 
-from backend.shared.cau_hinh import NEN_TANG, THU_MUC_GOC
+from backend.shared.constants.cau_hinh import NEN_TANG, THU_MUC_GOC
 from backend.shared.du_lieu.luu_tru import ghi_rieng_tu
 
 

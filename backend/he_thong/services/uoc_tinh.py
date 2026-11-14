@@ -11,7 +11,7 @@ import statistics
 import threading
 import time
 
-from backend.shared.cau_hinh import THU_MUC_DU_LIEU
+from backend.shared.constants.cau_hinh import THU_MUC_DU_LIEU
 from backend.kho_video.services import kho
 from backend.shared.du_lieu.luu_tru import doc_json, ghi_json
 

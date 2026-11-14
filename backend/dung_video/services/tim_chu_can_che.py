@@ -20,7 +20,7 @@ import unicodedata
 
 from backend.shared.mo_hinh import CoverText, EditRegion
 from backend.dung_video.services.theo_vat_the import kich_thuoc_khung, mo_giai_ma
-from backend.shared.cau_hinh import THU_MUC_BIEN_TAP
+from backend.shared.constants.cau_hinh import THU_MUC_BIEN_TAP
 
 
 CANH_DAI_QUET = 960            # cạnh dài của khung đưa cho OCR (video lớn hơn thì thu nhỏ)

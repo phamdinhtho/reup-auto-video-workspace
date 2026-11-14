@@ -30,7 +30,7 @@ import threading
 import time
 from urllib.parse import urlparse
 
-from backend.shared.cau_hinh import THU_MUC_DU_LIEU
+from backend.shared.constants.cau_hinh import THU_MUC_DU_LIEU
 from backend.tai_ve.services import trinh_duyet_bilibili as tdb
 
 nhat_ky = logging.getLogger("autoreup.trinh_duyet")

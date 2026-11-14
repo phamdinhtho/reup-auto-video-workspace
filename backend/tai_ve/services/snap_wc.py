@@ -25,7 +25,7 @@ import threading
 import time
 from urllib.parse import parse_qs, urlparse
 
-from backend.shared.cau_hinh import THU_MUC_DU_LIEU
+from backend.shared.constants.cau_hinh import THU_MUC_DU_LIEU
 from backend.tai_ve.services import trinh_duyet_bilibili
 from backend.shared.du_lieu.luu_tru import doc_json, ghi_json, tao_ma_moi
 

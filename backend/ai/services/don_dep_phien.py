@@ -14,7 +14,7 @@ import time
 
 from fastapi import HTTPException
 
-from backend.shared.cau_hinh import THU_MUC_DU_LIEU
+from backend.shared.constants.cau_hinh import THU_MUC_DU_LIEU
 from backend.ai.services import chat_web
 from backend.ai.services import chatgpt_web
 from backend.ai.services import gemini_web

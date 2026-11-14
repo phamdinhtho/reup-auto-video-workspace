@@ -22,7 +22,7 @@ import tempfile
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
-from backend.shared.cau_hinh import THU_MUC_GOC
+from backend.shared.constants.cau_hinh import THU_MUC_GOC
 from backend.dung_video.services.anh_bia_moi import LoiAnhBia, _lay_khung
 
 

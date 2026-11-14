@@ -13,7 +13,7 @@ from fastapi import HTTPException
 
 from backend.dung_video.services import cong_cu_media as cc
 from backend.shared.tac_vu.co_so_tac_vu import _do_file
-from backend.shared.cau_hinh import FFMPEG
+from backend.shared.constants.cau_hinh import FFMPEG
 from backend.kho_video.services import kho as lib
 
 

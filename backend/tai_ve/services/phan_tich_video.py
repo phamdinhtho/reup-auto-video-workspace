@@ -3,7 +3,7 @@
 from fastapi import HTTPException
 import yt_dlp
 
-from backend.shared.cau_hinh import FPS_TOI_DA, GIOI_HAN_CHIEU_CAO_TOI_DA
+from backend.shared.constants.cau_hinh import FPS_TOI_DA, GIOI_HAN_CHIEU_CAO_TOI_DA
 from backend.tai_ve.services.nen_tang import nhan_dien_nen_tang, tuy_chon_ytdlp
 
 

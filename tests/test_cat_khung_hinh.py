@@ -13,7 +13,7 @@ from backend.shared.mo_hinh import AutoEdit, EditCrop, EditJob, WorkflowOptions
 from backend.dung_video.services import bien_tap
 from backend.dung_video.services import quy_trinh_chuan
 from backend.giong_noi.services import long_tieng
-from backend.shared.cau_hinh import FFMPEG, FFPROBE
+from backend.shared.constants.cau_hinh import FFMPEG, FFPROBE
 
 VIDEO = ("/tmp/v.mp4", "mp4", {"has_video": True, "vcodec": "h264", "acodec": "aac"})
 # Khung đỏ trong ảnh người dùng gửi: bỏ viền trái/trên (logo "AI | T16") và góc phải (logo kênh)

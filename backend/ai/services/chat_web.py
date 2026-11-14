@@ -39,7 +39,7 @@ import time
 
 from fastapi import HTTPException
 
-from backend.shared.cau_hinh import THU_MUC_DU_LIEU
+from backend.shared.constants.cau_hinh import THU_MUC_DU_LIEU
 from backend.ai.services.canh_phien_ranh import canh_phien_ranh
 from backend.tai_ve.services import trinh_duyet_bilibili
 from backend.shared.trinh_duyet import trinh_duyet_chung

@@ -21,7 +21,7 @@ import yt_dlp
 from yt_dlp.networking import Request
 from yt_dlp.networking.exceptions import TransportError
 
-from backend.shared.cau_hinh import CHUOI_DAI_DIEN_BILIBILI, KHO_SO_KET_NOI, KHO_CHO_TRUC_TIEP, KHO_FPS_TOI_DA, KHO_UU_TIEN_1080, KHO_BILIBILI_MAY_CHU
+from backend.shared.constants.cau_hinh import CHUOI_DAI_DIEN_BILIBILI, KHO_SO_KET_NOI, KHO_CHO_TRUC_TIEP, KHO_FPS_TOI_DA, KHO_UU_TIEN_1080, KHO_BILIBILI_MAY_CHU
 from backend.kho_video.services import kho as lib
 from backend.tai_ve.services.phan_tich_video import MO_TA_TOI_DA, phan_tich_hoac_bao_loi
 from backend.kho_video.services.kho import (

@@ -20,7 +20,7 @@ from backend.dung_video.services.bien_tap import EDIT_IMAGE_EXTS, EDIT_UPLOAD_EX
 from backend.phu_de.services import dot_phu_de
 from backend.kho_video.services import ban_xem_h264 as ban_xem, kho as lib
 from backend.shared.tac_vu.co_so_tac_vu import _don_dep_tac_vu, _cac_tac_vu, _khoa_bien_tap, _cac_tep_tai_len, _co_the_dot_phu_de, _lay_bo_loc_ffmpeg, _do_file, _yeu_cau_bien_tap, _giai_nguon, _dang_ky_tep_ket_qua, _ghi_srt
-from backend.shared.cau_hinh import CO_BIEN_TAP, THU_MUC_BIEN_TAP
+from backend.shared.constants.cau_hinh import CO_BIEN_TAP, THU_MUC_BIEN_TAP
 from backend.shared.du_lieu.luu_tru import tao_ma_moi
 
 

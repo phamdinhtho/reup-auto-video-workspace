@@ -53,7 +53,7 @@ Lồng tiếng và nhận dạng giọng nói (`/api/dub/*`, `/api/stt/*`): cùn
 - Ngôn ngữ giao diện, thông báo lỗi và comment: **tiếng Việt**.
 - Frontend: dữ liệu từ server luôn gán bằng `textContent`, không dùng `innerHTML` (tránh XSS từ tiêu đề video). `localStorage` luôn bọc try/catch.
 - CSS nằm ở `public/css/styles.css`, không viết `<style>` hay style inline mới trong các trang HTML (trừ giá trị đặt bằng JS). Không thêm thư viện ngoài nếu không cần.
-- Frontend có bản `detectPlatform` riêng (`public/js/shared/core.js`) chỉ để gợi ý UI. Danh sách domain phải khớp `NEN_TANG` trong `shared/cau_hinh.py`; server mới là nơi quyết định.
+- Frontend có bản `detectPlatform` riêng (`public/js/shared/core.js`) chỉ để gợi ý UI. Danh sách domain phải khớp `NEN_TANG` trong `shared/constants/cau_hinh.py`; server mới là nơi quyết định.
 - Giữ code đơn giản, bám theo phong cách hiện có.
 
 ## Chạy và kiểm tra

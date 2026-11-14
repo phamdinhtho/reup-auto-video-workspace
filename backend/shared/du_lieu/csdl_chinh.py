@@ -33,7 +33,7 @@ import time
 
 from fastapi import HTTPException
 
-from backend.shared.cau_hinh import THU_MUC_DU_LIEU
+from backend.shared.constants.cau_hinh import THU_MUC_DU_LIEU
 from backend.shared.du_lieu import dong_bo_firebase as fb
 
 nhat_ky = logging.getLogger("autoreup.csdl")

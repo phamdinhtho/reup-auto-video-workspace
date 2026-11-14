@@ -26,7 +26,7 @@ from urllib.parse import urlencode
 
 from fastapi import HTTPException
 
-from backend.shared.cau_hinh import THU_MUC_DU_LIEU
+from backend.shared.constants.cau_hinh import THU_MUC_DU_LIEU
 from backend.ai.services import chat_web, chatgpt_web, chu_anh_bia, dich, gemini_web, meta_web
 from backend.giong_noi.services import giong_vieneu, long_tieng, nhan_dang_giong
 from backend.he_thong.services import nhat_ky_loi

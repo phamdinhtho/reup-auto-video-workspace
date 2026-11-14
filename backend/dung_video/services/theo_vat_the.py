@@ -13,7 +13,7 @@ import subprocess
 
 from fastapi import HTTPException
 
-from backend.shared.cau_hinh import FFMPEG, THU_MUC_GOC
+from backend.shared.constants.cau_hinh import FFMPEG, THU_MUC_GOC
 from backend.shared.tac_vu.co_so_tac_vu import _tuy_chon_dau_vao_ffmpeg
 
 
