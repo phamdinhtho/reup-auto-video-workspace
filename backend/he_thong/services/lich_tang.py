@@ -7,7 +7,9 @@ lưu bằng cách chép file). Truy cập bằng SQLModel (THÍ ĐIỂM 14/11/20
 `with phien()` là một phiên trên một kết nối ngắn, COMMIT khi xong (xem `database/csdl_lich_tang.py`). Hàm ở đây vẫn trả dict như trước.
 
 Quy ước: hàm xử lý `ham(tham_so) -> dict | str | None` chạy trong luồng của tầng; ném `HTTPException`/`Exception` thì lần chạy ghi lỗi. Hàm
-chỉ KHỞI ĐỘNG việc nền (quy trình, crawl) thì trả ngay và lần chạy ghi "đã bắt đầu"; kết quả thật xem ở chỗ của chính việc đó.
+chỉ XẾP HÀNG việc dài (việc đăng của tầng Studio: bộ đăng chạy riêng và ghi dấu `publish`) thì "xong" nghĩa là đã xếp hàng. Việc của tầng Lưu trữ và Xử lý CHỜ
+việc nền (lấy video, quy trình) xong rồi mới trả (`tang/services/cho_xong.py`), nên lần chạy ghi kết quả thật và lỗi nền thành lần chạy lỗi; lần chạy còn "chay"
+lúc server khởi động bị đóng bằng lỗi (`don_dep_khoi_dong`).
 Mỗi tầng một lúc chỉ chạy một việc (khoá theo tầng). Việc đăng công khai KHÔNG có sẵn: người dùng phải tự tạo việc và chọn nơi đăng."""
 
 from datetime import datetime, timedelta
@@ -129,6 +131,20 @@ def danh_sach(tang: str) -> list[dict]:
             gan = s.exec(select(LanChay).where(LanChay.viec_id == viec.id).order_by(col(LanChay.bat_dau).desc()).limit(1)).first()
             ds.append({**_ra(viec), "lan_cuoi": _ra(gan) if gan else None})
         return ds
+
+
+def viec_loi_gan_day(trong_giay: float = 24 * 3600, bay_gio: float | None = None) -> list[dict]:
+    """Việc lịch mà LẦN CHẠY GẦN NHẤT lỗi trong `trong_giay` giây qua: [{tang, ten, loi, luc, bat}]. Lần chạy sau đó thành công thì việc không còn trong danh sách
+    (lỗi đã qua). Dùng cho mục "Cần chú ý" ở Tổng quan."""
+    bay_gio = time.time() if bay_gio is None else bay_gio
+    ket_qua = []
+    for tang in TANG:
+        for viec in danh_sach(tang):
+            lan = viec.get("lan_cuoi")
+            luc = (lan or {}).get("ket_thuc") or (lan or {}).get("bat_dau") or 0
+            if lan and lan.get("trang_thai") == "loi" and luc >= bay_gio - trong_giay:
+                ket_qua.append({"tang": tang, "ten": viec["ten"], "loi": lan.get("loi") or "Không rõ lý do", "luc": luc, "bat": viec["bat"]})
+    return ket_qua
 
 
 def lay(tang: str, viec_id: str) -> dict:
@@ -273,10 +289,24 @@ def _vong_lap(tang: str) -> None:
         time.sleep(TICK_GIAY)
 
 
+def don_dep_khoi_dong() -> int:
+    """Lần chạy còn ở trạng thái "chay" lúc server khởi động là lần bị cắt ngang (server tắt hoặc nạp lại giữa chừng): đóng lại bằng lỗi rõ ràng. Cần vì
+    việc của tầng nay chờ việc nền xong (có thể hàng giờ) nên cửa sổ bị cắt ngang không còn ngắn. Trả số lần chạy đã đóng."""
+    with phien() as s:
+        dang_do = s.exec(select(LanChay).where(LanChay.trang_thai == "chay")).all()
+        for lan in dang_do:
+            lan.trang_thai, lan.ket_thuc, lan.loi = "loi", time.time(), "Server đã khởi động lại khi việc đang chạy."
+        return len(dang_do)
+
+
 def start_scheduler() -> None:
     """Bật ba luồng hẹn giờ (mỗi tầng một luồng); gọi một lần trong lifespan. LICH_TANG=0 để tắt."""
     if os.environ.get("LICH_TANG") == "0":
         return
+    try:
+        don_dep_khoi_dong()
+    except Exception:
+        log.exception("Không dọn được các lần chạy bị cắt ngang của lịch tầng")       # không để chuyện dọn dẹp chặn việc bật lịch
     for tang in TANG:
         with _bat_lock:
             if tang in _da_bat:

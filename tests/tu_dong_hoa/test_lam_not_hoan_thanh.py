@@ -33,7 +33,7 @@ class XongXuLyTest(unittest.TestCase):
 class KeHoachTest(unittest.TestCase):
     def test_da_co_thanh_pham_thi_khong_con_gi_de_lam(self):
         item = _goc("a")[0]
-        with mock.patch.object(wfs, "_job_con_video", return_value={"id": "j"}):
+        with mock.patch.object(wfs, "_job_con_video", return_value={"id": "j"}), mock.patch.object(wfs, "_buoc_thieu", return_value=[]):
             self.assertIsNone(wfs._ke_hoach_lam_not(item, [_thanh_pham("p", "a")], _opts()))       # đăng là việc của Studio, không phải của quy trình
             self.assertIsNone(wfs._ke_hoach_lam_not(item, [_thanh_pham("p", "a", publish={"status": "error"})], _opts()))
 

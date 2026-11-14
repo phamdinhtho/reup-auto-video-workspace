@@ -53,6 +53,8 @@ WORKFLOWS_FILE = Path(os.environ.get("WORKFLOWS_FILE") or THU_MUC_DU_LIEU / "wor
 
 MAX_WORKFLOWS = 20
 MAX_ATTEMPTS = 3                      # video lỗi được quy trình theo lịch thử lại tới số lần này rồi để người dùng xem
+BU_BUOC_TOI_DA = 2                    # số lần quy trình TỰ bù MỘT công đoạn còn thiếu của thành phẩm đã có; hết lượt thì để người xử lý (mục "Cần chú ý")
+BUOC_CUOI_BU_TAI_CHO = ("cover", "newcover")   # công đoạn cuối, độc lập với phần còn lại: bù ngay tại chỗ được, không phải làm lại video
 NEXT_PREVIEW = 50
 PICK_MAX = 50                         # số video chờ xử lý tối đa liệt kê để người dùng chọn chạy riêng (khớp ChayQuyTrinh.item_ids)
 HISTORY_MAX = 10
@@ -315,14 +317,75 @@ def _job_con_video(item: dict) -> dict | None:
     return job if job and job.get("status") == "done" and pick and Path(pick[0]).is_file() else None
 
 
+def _thanh_pham_chua_dang(products: list) -> list:
+    """Thành phẩm CHƯA vào hàng đăng: chưa Hoàn thành, chưa bị dọn/loại bỏ, chưa có dấu đăng (`publish`). Chỉ những cái này được tự bù công đoạn thiếu:
+    thành phẩm đã đăng hay đang đăng thì không được thay."""
+    return [p for p in products if not (p.get("completed") or p.get("archived") or p.get("excluded") or p.get("publish"))]
+
+
+def _buoc_thieu(item: dict, opts: WorkflowOptions) -> list:
+    """Khoá các công đoạn ÁP DỤNG của quy trình mà video gốc chưa đạt (chưa làm, cần làm lại hoặc lỗi), theo thứ tự công đoạn. Bỏ `publish` (đăng là việc
+    của tầng Studio). Cùng cách tính với cổng vào hàng chờ Studio (`tang/services/san_sang.py`), nên rỗng = cổng không còn chặn vì thiếu công đoạn."""
+    mo_ta = quy_trinh_chuan.describe(item, signature_options(item, opts))
+    return [b["key"] for b in mo_ta if b["key"] != "publish" and b["state"] in (quy_trinh_chuan.PENDING, quy_trinh_chuan.STALE, quy_trinh_chuan.FAILED)]
+
+
 def _ke_hoach_lam_not(item: dict, products: list, opts: WorkflowOptions) -> str | None:
-    """Việc còn lại của video đã dựng xong mà CHƯA có thành phẩm trong Kho: "luu" (lưu thành phẩm từ tác vụ lồng tiếng còn file, không dựng lại) hoặc
-    None (không có gì để làm tự động). Đăng thành phẩm không còn ở đây: là việc của tầng Studio."""
+    """Việc còn lại của video đã dựng xong, TRƯỚC khi lấy video mới. Trả:
+    - "luu": CHƯA có thành phẩm trong Kho: lưu thành phẩm từ tác vụ lồng tiếng còn file, không dựng lại.
+    - "bu_bia": ĐÃ có thành phẩm chưa đăng mà chỉ còn thiếu công đoạn ảnh bìa (`cover`/`newcover`, thường do tuỳ chọn quy trình bật SAU khi thành phẩm đã làm):
+      bù tại chỗ, không làm lại video. Thiếu cả công đoạn trước đó thì do `_dat_lai_buoc_thieu` làm lại từ công đoạn đó.
+    - None: không có gì để làm tự động. Đăng thành phẩm không còn ở đây: là việc của tầng Studio."""
     if products:
-        return None
+        chua_dang = _thanh_pham_chua_dang(products)
+        if not chua_dang or not opts.save_product:
+            return None
+        try:
+            thieu = _buoc_thieu(item, opts)
+        except Exception:                                        # không tính được công đoạn của một video lạ thì bỏ qua video đó, không làm hỏng cả lần chạy
+            return None
+        if not thieu or any(k not in BUOC_CUOI_BU_TAI_CHO for k in thieu):
+            return None
+        dem = item.get("bu_buoc") or {}
+        return None if any(int(dem.get(k) or 0) >= BU_BUOC_TOI_DA for k in thieu) else "bu_bia"
     if opts.mode != "original" and opts.save_product and _job_con_video(item):
         return "luu"
     return None
+
+
+def _dat_lai_buoc_thieu(sources: list, profiles: list, opts: WorkflowOptions, wf_id: str | None, toi_da: int) -> list:
+    """Video đã dựng xong, có thành phẩm CHƯA đăng, mà thiếu công đoạn đứng TRƯỚC khâu ảnh bìa (ví dụ chỉnh sửa tự động chưa ghi nhận, hoặc cần làm lại do
+    đổi tuỳ chọn): bắt làm lại từ công đoạn thiếu ĐẦU TIÊN, đúng như nút "Làm lại từ bước này" (`invalidate` rồi đặt về "chưa xử lý"), để chính lần
+    chạy này nhặt lại và thành phẩm mới thay bản cũ. Mỗi công đoạn tối đa `BU_BUOC_TOI_DA` lần; video đã đủ công đoạn thì xoá bộ đếm. Trả mã các video đã đặt lại."""
+    da_dat: list = []
+    if not opts.save_product:
+        return da_dat
+    pm = _product_map()
+    for item, pub in _snapshot():
+        if len(da_dat) >= toi_da:
+            break
+        if not (_xong_xu_ly(pub) and _matches(item, sources, profiles, wf_id)):
+            continue
+        chua_dang = _thanh_pham_chua_dang(pm.get(item["id"]) or [])
+        if not chua_dang:
+            continue
+        try:
+            thieu = _buoc_thieu(item, opts)
+        except Exception:
+            continue
+        if not thieu:
+            lib.bu_buoc_xoa(item["id"])                          # đã đủ: lần thiếu sau được bù lại từ đầu
+            continue
+        if all(k in BUOC_CUOI_BU_TAI_CHO for k in thieu):        # chỉ thiếu ảnh bìa: bù tại chỗ ở `_lam_not`
+            continue
+        dau = thieu[0]
+        if int((item.get("bu_buoc") or {}).get(dau) or 0) >= BU_BUOC_TOI_DA:
+            continue
+        lib.bu_buoc_tang(item["id"], dau)
+        quy_trinh_chuan.invalidate(item["id"], dau)
+        lib.set_flow(item["id"], None)
+        da_dat.append(item["id"])
+    return da_dat
 
 
 def _can_lam_not(sources: list, profiles: list, opts: WorkflowOptions, wf_id: str | None = None) -> list:
@@ -1594,6 +1657,8 @@ def _make_thumb_vi(source_id: str, opts: WorkflowOptions, st: dict, tieu_de: str
         return
     src = lib.get_item(source_id)
     if not src or not src.get("thumb_rel"):
+        st["thumb_vi"] = "skip"
+        _mark(source_id, opts, "success", ("cover",))          # không có ảnh gốc để làm lại thì không phải lỗi: ghi "success" (để trống thì công đoạn kẹt "chưa làm" mãi và cổng Studio chặn)
         st["note"] = ((st.get("note") or "") + " Ảnh bìa tiếng Việt: video gốc không có ảnh bìa.").strip()
         return
     try:
@@ -1672,12 +1737,40 @@ def _save_product(job: dict, item: dict, workflow: str, st: dict, opts: Workflow
             _mark(item["id"], opts, "failed", ("product",), error=st["note"])
 
 
+def _bu_bia(item: dict, chua_dang: list, opts: WorkflowOptions, st: dict) -> None:
+    """Bù công đoạn ảnh bìa còn thiếu cho thành phẩm chưa đăng mới nhất của video gốc `item` (không dựng lại video). Mỗi lần thử tính vào bộ đếm
+    `bu_buoc` TRƯỚC khi chạy, nên lỗi cũng hết lượt sau `BU_BUOC_TOI_DA` lần thay vì lặp mãi."""
+    thanh_pham = chua_dang[-1]
+    st.update(status="running", stage="Đang bù ảnh bìa còn thiếu...", product_id=thanh_pham["id"])
+    thieu = [k for k in _buoc_thieu(item, opts) if k in BUOC_CUOI_BU_TAI_CHO]
+    try:
+        for khoa in thieu:
+            lib.bu_buoc_tang(item["id"], khoa)
+        tieu_de = thanh_pham.get("title") or item.get("title") or "video"
+        co_ten_moi = bool(thanh_pham.get("title") and thanh_pham.get("title") != item.get("title"))
+        if "newcover" in thieu:
+            _make_new_cover(thanh_pham["id"], item["id"], tieu_de, opts, st, co_ten_moi=co_ten_moi)
+        if "cover" in thieu:
+            _make_thumb_vi(item["id"], opts, st, tieu_de=tieu_de if co_ten_moi else None)
+        loi = st.get("cover_error") if st.get("cover") == "error" else (st.get("note") if st.get("thumb_vi") == "error" else None)
+        if loi:
+            st.update(status="error", error=str(loi)[:300])
+            return
+        lib.bu_buoc_xoa(item["id"], thieu)
+        st.update(status="done", stage="Đã bù ảnh bìa")
+    except Exception as e:                                       # một video lỗi không chặn các video còn lại
+        st.update(status="error", error=_error_text(e)[:300] or "Không bù được ảnh bìa")
+
+
 def _lam_not(item: dict, opts: WorkflowOptions, name: str, st: dict) -> None:
     """Làm nốt việc còn lại của video đã dựng xong mà chưa có thành phẩm, TRƯỚC khi lấy video mới: lưu thành phẩm từ tác vụ lồng tiếng còn file
     (không dựng lại). Quy trình chỉ xử lý video và lưu thành phẩm; đăng là việc của tầng Studio."""
     fresh = lib.get_item(item["id"])
     products = [p for p in lib.list_items() if (p.get("product") or {}).get("source_id") == item["id"]]
     plan = _ke_hoach_lam_not(fresh, products, opts) if fresh else None
+    if plan == "bu_bia":
+        _bu_bia(fresh, _thanh_pham_chua_dang(products), opts, st)
+        return
     if plan != "luu":                                            # trong lúc chờ đã có người lưu thành phẩm
         st.update(status="skipped", stage="Không còn gì để làm nốt")
         return
@@ -1714,6 +1807,13 @@ def _run(wf: dict, run: dict) -> None:
         else:
             if opts.split_over_min and not run["cancel"]:
                 _chia_cac_video_dai(sources, profiles, wf["id"], opts, run)
+            if not run["cancel"] and (run["trigger"] != "auto" or in_window(wf.get("schedule") or {}, time.time())):
+                try:
+                    da_dat = _dat_lai_buoc_thieu(sources, profiles, opts, wf["id"], limit)
+                    if da_dat:
+                        run["note"] = f"Đã đặt lại {len(da_dat)} video có thành phẩm chưa đăng mà thiếu công đoạn, sẽ làm lại từ công đoạn thiếu."
+                except Exception as e:                           # chỉ là bù thêm: lỗi không được chặn việc xử lý video bình thường
+                    run["note"] = f"Không kiểm được công đoạn thiếu của thành phẩm: {_error_text(e)[:100]}"
             finishing = [] if run["cancel"] else _can_lam_not(sources, profiles, opts, wf["id"])[:limit]
             todo = [] if run["cancel"] else _eligible_items(sources, profiles, wf["id"])[: max(0, limit - len(finishing))]
         run["items"] = [{"id": i["id"], "title": i.get("title") or "", "platform": i.get("platform") or "", "status": "queued",
@@ -2071,6 +2171,16 @@ def public_runs() -> list:
         pub["name"] = names.get(wid) or "Quy trình"
         out.append(pub)
     return out
+
+
+def lan_chay(wf_id: str, run_id: str | None = None) -> dict | None:
+    """Lần chạy gần nhất của quy trình `wf_id` (đang chạy hoặc vừa xong), dạng công khai kèm `ranh`: máy đã nhả quy trình này (chạy tiếp quy trình khác được).
+    Có `run_id` thì chỉ trả khi vẫn đúng lần đó, None nếu đã có lần khác thay. Dùng cho việc lịch của tầng Xử lý chờ lần chạy xong."""
+    with _lock:
+        r = _runs.get(wf_id)
+        if r is None or (run_id is not None and r.get("id") != run_id):
+            return None
+        return {**_public_run(r), "ranh": _active != wf_id}
 
 
 def get_overview() -> dict:

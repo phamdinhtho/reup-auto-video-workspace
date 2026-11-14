@@ -552,6 +552,42 @@ def set_hashtags(item_id: str, tags: list) -> bool:
         return True
 
 
+def bu_buoc_tang(item_id: str, khoa: str) -> int:
+    """Tăng số lần quy trình đã TỰ bù công đoạn `khoa` cho video gốc này (`bu_buoc` = {khoa: số lần}); trả số lần sau khi tăng, 0 nếu không có mục.
+    Dùng để chặn vòng lặp: công đoạn bù hoài vẫn thiếu thì dừng, để người xử lý (mục "Cần chú ý" nêu)."""
+    if not LIBRARY_ENABLED:
+        return 0
+    with _index_lock:
+        items = _load_index()
+        item = next((i for i in items if i.get("id") == item_id), None)
+        if not item:
+            return 0
+        dem = dict(item.get("bu_buoc") or {})
+        dem[khoa] = int(dem.get(khoa) or 0) + 1
+        item["bu_buoc"] = dem
+        _save_index(items)
+        return dem[khoa]
+
+
+def bu_buoc_xoa(item_id: str, cac_khoa: list | tuple | None = None) -> bool:
+    """Xoá bộ đếm bù của các công đoạn `cac_khoa` (không truyền = xoá hết): gọi khi video đã đủ công đoạn, để lần thiếu sau (đổi tuỳ chọn quy trình)
+    được bù lại từ đầu. Trả True nếu có gì bị xoá."""
+    if not LIBRARY_ENABLED:
+        return False
+    with _index_lock:
+        items = _load_index()
+        item = next((i for i in items if i.get("id") == item_id), None)
+        if not item or not item.get("bu_buoc"):
+            return False
+        dem = {k: v for k, v in item["bu_buoc"].items() if cac_khoa is not None and k not in cac_khoa}
+        if dem:
+            item["bu_buoc"] = dem
+        else:
+            item.pop("bu_buoc", None)
+        _save_index(items)
+        return True
+
+
 def save_meta_vi(item_id: str, key: str, title: str, desc: str, tags: list | None = None) -> bool:
     if not LIBRARY_ENABLED:
         return False

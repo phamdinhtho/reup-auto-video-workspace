@@ -432,11 +432,14 @@ def _kt_kho(_):
     if not kho.LIBRARY_ENABLED:
         return BO_QUA, "Kho đang tắt (LIBRARY=0)."
     cac_muc = kho.list_items()
-    thieu = [m.get("title") or m.get("id") for m in cac_muc if m.get("rel") and not (kho.LIBRARY_DIR / m["rel"]).exists()]
+    da_don = [m for m in cac_muc if m.get("archived") or m.get("excluded")]        # đã dọn dẹp / loại bỏ CÓ CHỦ ĐÍCH: còn hồ sơ, không còn file, không phải mất file
+    thieu = [m.get("title") or m.get("id") for m in cac_muc if m.get("rel") and not m.get("archived") and not m.get("excluded")
+             and not (kho.LIBRARY_DIR / m["rel"]).exists()]
+    ghi_chu_don = f" ({len(da_don)} mục đã dọn dẹp hoặc loại bỏ, không tính)" if da_don else ""
     if thieu:
         vi_du = ", ".join(f"“{(t or '')[:30]}”" for t in thieu[:3])
-        return CANH_BAO, f"{len(cac_muc)} mục, {len(thieu)} mục mất file (ví dụ {vi_du}).", "Xoá mục mất file hoặc chép lại file vào Kho."
-    return OK, f"{len(cac_muc)} mục, file đều còn."
+        return CANH_BAO, f"{len(cac_muc)} mục, {len(thieu)} mục mất file (ví dụ {vi_du}){ghi_chu_don}.", "Xoá mục mất file hoặc chép lại file vào Kho."
+    return OK, f"{len(cac_muc)} mục, file đều còn{ghi_chu_don}."
 
 
 @_dang_ky("loi_gan_day", "kho", "Lỗi xử lý gần đây")

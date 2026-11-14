@@ -2,9 +2,11 @@
 quy trình theo lịch lỗi cả lượt, ổ đĩa sắp đầy. `gom_chu_y` là hàm thuần để dễ kiểm tra;
 `chup_trang_thai` đọc dữ liệu thật rồi gọi hàm đó."""
 
+from datetime import datetime
 import shutil
 import time
 
+from backend.he_thong.services import lich_tang
 from backend.tai_ve.services import cookie_nen_tang as cookie
 from backend.kho_video.services import kho
 from backend.tu_dong_hoa.services import gui_studio
@@ -15,6 +17,8 @@ MUC_TOI_DA = 12
 LOI_GAN_DAY = 24 * 3600              # chỉ nhắc lượt chạy lỗi trong 24 giờ gần nhất
 DUNG_LUONG_CANH_BAO = 10 * 1024 ** 3 # còn dưới 10 GB: cảnh báo
 DUNG_LUONG_NGHIEM_TRONG = 3 * 1024 ** 3  # còn dưới 3 GB: lỗi (tải/dựng video có thể hỏng giữa chừng)
+CHO_DANG_QUA_GIO = 24                # thành phẩm đủ điều kiện mà chờ đăng quá số giờ này và không có việc đăng nào bật thì nhắc
+TEN_TANG = {"luu_tru": "Lưu trữ", "xu_ly": "Xử lý video", "studio": "Studio"}
 
 LOI, CANH_BAO = "error", "warn"
 
@@ -86,6 +90,36 @@ def _luot_quy_trinh(cac_luot: list, hien_tai: float) -> list:
     return ket_qua
 
 
+def _viec_lich_loi(viec_loi: list) -> list:
+    """Việc lịch của ba tầng mà lần chạy gần nhất lỗi (xem `lich_tang.viec_loi_gan_day`)."""
+    ket_qua = []
+    for viec in (viec_loi or [])[:MUC_HIEN_RIENG]:
+        ket_qua.append(_muc_chu_y("tang:" + viec["tang"] + ":" + viec["ten"], LOI, f"Việc lịch lỗi: {viec['ten']} (tầng {TEN_TANG.get(viec['tang'], viec['tang'])})",
+                                  str(viec["loi"])[:200], "tang.html", "Mở Điều phối"))
+    if len(viec_loi or []) > MUC_HIEN_RIENG:
+        ket_qua.append(_muc_chu_y("tang:more", LOI, f"Còn {len(viec_loi) - MUC_HIEN_RIENG} việc lịch lỗi nữa", "", "tang.html", "Mở Điều phối"))
+    return ket_qua
+
+
+def _thanh_pham(cac_tp: list) -> list:
+    """Thành phẩm chưa đăng cần người để mắt: (1) chưa vào được hàng chờ Studio vì thiếu bước, mà quy trình đã hết lượt tự bù hoặc chưa chạy lại; (2) đủ điều kiện
+    nhưng chờ đăng quá `CHO_DANG_QUA_GIO` giờ mà không có việc đăng nào đang bật cho quy trình của nó (không ai sẽ đăng nó)."""
+    ket_qua = []
+    ket = [tp for tp in cac_tp or [] if not tp["san_sang"]]
+    for tp in ket[:MUC_HIEN_RIENG]:
+        ket_qua.append(_muc_chu_y("tp-ket:" + tp["id"], CANH_BAO, "Thành phẩm chưa vào được hàng chờ Studio: " + (tp.get("title") or "(không có tiêu đề)"),
+                                  "; ".join(str(x) for x in tp["ly_do"][:2]) + ". Làm lại bước thiếu hoặc duyệt thủ công ở trang Kết quả video.", "ket-qua.html", "Mở Kết quả video"))
+    if len(ket) > MUC_HIEN_RIENG:
+        ket_qua.append(_muc_chu_y("tp-ket:more", CANH_BAO, f"Còn {len(ket) - MUC_HIEN_RIENG} thành phẩm chưa vào được hàng chờ Studio", "", "ket-qua.html", "Mở Kết quả video"))
+    cho = [tp for tp in cac_tp or [] if tp["san_sang"] and tp["tuoi_gio"] >= CHO_DANG_QUA_GIO and not tp["co_viec_dang_bat"]]
+    for tp in cho[:MUC_HIEN_RIENG]:
+        ket_qua.append(_muc_chu_y("tp-cho:" + tp["id"], CANH_BAO, "Thành phẩm chờ đăng nhưng không có việc đăng nào bật: " + (tp.get("title") or "(không có tiêu đề)"),
+                                  f"Chờ {int(tp['tuoi_gio'])} giờ, quy trình «{tp.get('quy_trinh') or '?'}». Bật một việc đăng ở Điều phối hoặc đăng tay ở Reels.", "tang.html", "Mở Điều phối"))
+    if len(cho) > MUC_HIEN_RIENG:
+        ket_qua.append(_muc_chu_y("tp-cho:more", CANH_BAO, f"Còn {len(cho) - MUC_HIEN_RIENG} thành phẩm chờ đăng không có việc đăng nào bật", "", "tang.html", "Mở Điều phối"))
+    return ket_qua
+
+
 def _o_dia(con_trong: int | None) -> list:
     if con_trong is None or con_trong >= DUNG_LUONG_CANH_BAO:
         return []
@@ -93,10 +127,13 @@ def _o_dia(con_trong: int | None) -> list:
     return [_muc_chu_y("disk", muc_do, f"Ổ chứa Kho còn {_dung_luong_gb(con_trong)}", "Tải và dựng video cần nhiều chỗ trống; hãy dọn Kho.", "library.html", "Mở Kho")]
 
 
-def gom_chu_y(cac_muc: list, trang_thai_cookie: dict, cac_luot: list, dung_luong_con: int | None, hien_tai: float | None = None) -> list:
-    """Danh sách việc cần chú ý, lỗi lên trước, tối đa MUC_TOI_DA."""
+def gom_chu_y(cac_muc: list, trang_thai_cookie: dict, cac_luot: list, dung_luong_con: int | None, hien_tai: float | None = None,
+              viec_loi: list | None = None, cac_tp: list | None = None) -> list:
+    """Danh sách việc cần chú ý, lỗi lên trước, tối đa MUC_TOI_DA. `viec_loi`: việc lịch lỗi (`lich_tang.viec_loi_gan_day`); `cac_tp`: thành phẩm chưa đăng đã
+    kiểm cổng Studio (`_thu_thap_thanh_pham`). Hai tham số cuối tuỳ chọn để phần cũ gọi như trước."""
     hien_tai = time.time() if hien_tai is None else hien_tai
-    ket_qua = _xu_ly_muc(cac_muc) + _cookie(trang_thai_cookie) + _luot_quy_trinh(cac_luot, hien_tai) + _o_dia(dung_luong_con)
+    ket_qua = (_xu_ly_muc(cac_muc) + _viec_lich_loi(viec_loi) + _cookie(trang_thai_cookie) + _luot_quy_trinh(cac_luot, hien_tai)
+               + _thanh_pham(cac_tp) + _o_dia(dung_luong_con))
     ket_qua.sort(key=lambda muc: 0 if muc["level"] == LOI else 1)   # sort ổn định: giữ thứ tự gom trong cùng mức
     return ket_qua[:MUC_TOI_DA]
 
@@ -111,7 +148,37 @@ def _dung_luong_con_lai() -> int | None:
         return None
 
 
+def _thu_thap_thanh_pham(hien_tai: float) -> list:
+    """Thành phẩm CHƯA đăng (chưa Hoàn thành, chưa dọn/loại bỏ, chưa có dấu đăng) kèm kết quả cổng Studio và việc đăng nào đang bật phủ quy trình của nó."""
+    from backend.tang.services import san_sang          # nhập muộn: tầng Studio nhập lại các module khác của he_thong
+    viec_dang = [viec for viec in lich_tang.danh_sach("studio") if viec["loai"] == "dang_thanh_pham" and viec["bat"]]
+    ket_qua = []
+    for muc in kho.list_items():
+        if not muc.get("product") or muc.get("completed") or muc.get("archived") or muc.get("excluded") or muc.get("publish"):
+            continue
+        ok, ly_do = san_sang.kiem_tra(muc["id"])
+        quy_trinh_tp = (muc.get("product") or {}).get("workflow")
+        try:
+            tuoi_gio = max(0.0, (hien_tai - datetime.fromisoformat(muc["added_at"]).timestamp()) / 3600)
+        except (KeyError, TypeError, ValueError):
+            tuoi_gio = 0.0
+        co_viec = any(not viec["tham_so"].get("quy_trinh") or viec["tham_so"].get("quy_trinh") == quy_trinh_tp for viec in viec_dang)
+        ket_qua.append({"id": muc["id"], "title": muc.get("title"), "quy_trinh": quy_trinh_tp, "san_sang": ok, "ly_do": ly_do, "tuoi_gio": tuoi_gio, "co_viec_dang_bat": co_viec})
+    return ket_qua
+
+
+def _an_toan(ham, mac_dinh):
+    """Mục "Cần chú ý" không được làm hỏng cả trang Tổng quan: phần phụ lỗi thì bỏ qua phần đó."""
+    try:
+        return ham()
+    except Exception:
+        return mac_dinh
+
+
 def chup_trang_thai() -> dict:
     cac_muc = [kho.public_item(muc) for muc in kho.list_items()]
-    cac_muc_chu_y = gom_chu_y(cac_muc, cookie.trang_thai(), quy_trinh.public_runs(), _dung_luong_con_lai())
+    hien_tai = time.time()
+    cac_muc_chu_y = gom_chu_y(cac_muc, cookie.trang_thai(), quy_trinh.public_runs(), _dung_luong_con_lai(), hien_tai,
+                              viec_loi=_an_toan(lambda: lich_tang.viec_loi_gan_day(LOI_GAN_DAY, hien_tai), []),
+                              cac_tp=_an_toan(lambda: _thu_thap_thanh_pham(hien_tai), []))
     return {"entries": cac_muc_chu_y, "errors": sum(1 for muc in cac_muc_chu_y if muc["level"] == LOI), "now": time.time()}

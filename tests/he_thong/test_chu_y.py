@@ -1,5 +1,6 @@
 """Tổng quan "Cần chú ý" (he_thong/services/chu_y.py): gom việc cần người để mắt tới."""
 
+import time
 import unittest
 from unittest import mock
 
@@ -83,9 +84,99 @@ class ChupTrangThaiTest(unittest.TestCase):
                 mock.patch.object(kho, "public_item", side_effect=lambda muc: muc), \
                 mock.patch.object(chu_y.cookie, "trang_thai", return_value={"platforms": [{"platform": "Bilibili", "expired": True}]}), \
                 mock.patch.object(chu_y.quy_trinh, "public_runs", return_value=[]), \
+                mock.patch.object(chu_y.lich_tang, "viec_loi_gan_day", return_value=[]), mock.patch.object(chu_y, "_thu_thap_thanh_pham", return_value=[]), \
                 mock.patch.object(chu_y, "_dung_luong_con_lai", return_value=100 * GIB):
             du_lieu = chu_y.chup_trang_thai()
         self.assertEqual((du_lieu["errors"], len(du_lieu["entries"])), (1, 1))
+
+    def _chup(self, **patch):
+        with mock.patch.object(kho, "list_items", return_value=[]), mock.patch.object(kho, "public_item", side_effect=lambda muc: muc), \
+                mock.patch.object(chu_y.cookie, "trang_thai", return_value={"platforms": []}), mock.patch.object(chu_y.quy_trinh, "public_runs", return_value=[]), \
+                mock.patch.object(chu_y, "_dung_luong_con_lai", return_value=100 * GIB), \
+                mock.patch.object(chu_y.lich_tang, "viec_loi_gan_day", **patch.get("viec", {"return_value": []})), \
+                mock.patch.object(chu_y, "_thu_thap_thanh_pham", **patch.get("tp", {"return_value": []})):
+            return chu_y.chup_trang_thai()
+
+    def test_viec_lich_loi_vao_muc_can_chu_y(self):
+        du_lieu = self._chup(viec={"return_value": [{"tang": "xu_ly", "ten": "Xử lý A", "loi": "Meta AI chưa đăng nhập", "luc": 1.0, "bat": True}]})
+        self.assertEqual((du_lieu["errors"], du_lieu["entries"][0]["href"]), (1, "tang.html"))
+
+    def test_nguon_phu_loi_thi_bo_qua_phan_do_chu_khong_hong_ca_trang(self):
+        du_lieu = self._chup(viec={"side_effect": RuntimeError("DB khoá")}, tp={"side_effect": RuntimeError("không kiểm được")})
+        self.assertEqual(du_lieu["entries"], [])
+
+
+def _tp(ma="p", san_sang=True, tuoi_gio=30, co_viec=False, ly_do=(), **them):
+    return {"id": ma, "title": f"TP {ma}", "quy_trinh": "QT", "san_sang": san_sang, "ly_do": list(ly_do), "tuoi_gio": tuoi_gio, "co_viec_dang_bat": co_viec, **them}
+
+
+class ThanhPhamCanChuYTest(unittest.TestCase):
+    def gom(self, cac_tp=(), viec_loi=()):
+        return chu_y.gom_chu_y([], {"platforms": []}, [], 50 * GIB, 1000.0, viec_loi=list(viec_loi), cac_tp=list(cac_tp))
+
+    def test_thanh_pham_ket_o_cong_studio_nhac_kem_ly_do_va_lien_ket(self):
+        muc = self.gom([_tp(san_sang=False, ly_do=["Bước «Ảnh bìa tiếng Việt»: chưa làm", "khác"])])[0]
+        self.assertEqual((muc["level"], muc["href"], muc["key"]), ("warn", "ket-qua.html", "tp-ket:p"))
+        self.assertIn("Ảnh bìa tiếng Việt", muc["detail"])
+        self.assertIn("duyệt thủ công", muc["detail"])
+
+    def test_cho_dang_qua_24_gio_ma_khong_co_viec_dang_bat_thi_nhac(self):
+        muc = self.gom([_tp(tuoi_gio=30)])[0]
+        self.assertEqual((muc["level"], muc["href"], muc["key"]), ("warn", "tang.html", "tp-cho:p"))
+        self.assertIn("30 giờ", muc["detail"])
+
+    def test_khong_nhac_khi_moi_lam_xong_hoac_da_co_viec_dang_bat(self):
+        self.assertEqual(self.gom([_tp(tuoi_gio=3)]), [])
+        self.assertEqual(self.gom([_tp(tuoi_gio=99, co_viec=True)]), [])
+
+    def test_khong_nhac_hai_lan_cho_mot_thanh_pham_ket(self):
+        self.assertEqual([m["key"] for m in self.gom([_tp(san_sang=False, tuoi_gio=99, ly_do=["x"])])], ["tp-ket:p"])
+
+    def test_nhieu_thanh_pham_duoc_gom_thanh_mot_dong(self):
+        cac_tp = [_tp(f"p{so}", san_sang=False, ly_do=["x"]) for so in range(8)]
+        ket_qua = self.gom(cac_tp)
+        self.assertEqual(len([m for m in ket_qua if m["key"].startswith("tp-ket:p")]), chu_y.MUC_HIEN_RIENG)
+        self.assertIn("3 thành phẩm", next(m for m in ket_qua if m["key"] == "tp-ket:more")["title"])
+
+    def test_viec_lich_loi_o_tren_va_gom_dong_thua(self):
+        viec = [{"tang": "luu_tru", "ten": f"V{so}", "loi": "412", "luc": 1.0, "bat": True} for so in range(7)]
+        ket_qua = self.gom([_tp(san_sang=False, ly_do=["x"])], viec)
+        self.assertEqual(ket_qua[0]["level"], "error")
+        self.assertIn("Lưu trữ", ket_qua[0]["title"])
+        self.assertIn("2 việc lịch", next(m for m in ket_qua if m["key"] == "tang:more")["title"])
+        self.assertEqual(ket_qua[-1]["level"], "warn")
+
+
+class ThuThapThanhPhamTest(unittest.TestCase):
+    def _chay(self, cac_muc, kiem_tra, viec_dang, hien_tai=None):
+        with mock.patch.object(kho, "list_items", return_value=cac_muc), mock.patch.object(chu_y.lich_tang, "danh_sach", return_value=viec_dang), \
+                mock.patch("backend.tang.services.san_sang.kiem_tra", side_effect=lambda ma: kiem_tra[ma]):
+            return chu_y._thu_thap_thanh_pham(time.time() if hien_tai is None else hien_tai)
+
+    def test_chi_xet_thanh_pham_chua_dang_va_tinh_tuoi_theo_gio(self):
+        def tp(ma, **k):
+            return {"id": ma, "title": ma, "product": {"workflow": "QT", "source_id": "g"}, "added_at": "2020-01-01T00:00:00", **k}
+        cac_muc = [tp("a"), tp("b", completed=True), tp("c", publish={"status": "sent"}), tp("d", archived=True), {"id": "g", "title": "gốc"}]
+        ket = self._chay(cac_muc, {"a": (False, ["thiếu bước"])}, [])
+        self.assertEqual([k["id"] for k in ket], ["a"])
+        self.assertFalse(ket[0]["san_sang"])
+        self.assertEqual(ket[0]["ly_do"], ["thiếu bước"])
+        self.assertGreater(ket[0]["tuoi_gio"], 1000)
+
+    def test_co_viec_dang_bat_phu_quy_trinh_cua_thanh_pham(self):
+        tp = {"id": "a", "title": "a", "product": {"workflow": "QT", "source_id": "g"}, "added_at": "2020-01-01T00:00:00"}
+
+        def dang(qt, bat=True, loai="dang_thanh_pham"):
+            return {"loai": loai, "bat": bat, "ten": "x", "tham_so": {"quy_trinh": qt}}
+        self.assertTrue(self._chay([tp], {"a": (True, [])}, [dang("QT")])[0]["co_viec_dang_bat"])
+        self.assertTrue(self._chay([tp], {"a": (True, [])}, [dang(None)])[0]["co_viec_dang_bat"])              # không lọc quy trình: đăng mọi quy trình
+        self.assertFalse(self._chay([tp], {"a": (True, [])}, [dang("QT_KHAC")])[0]["co_viec_dang_bat"])
+        self.assertFalse(self._chay([tp], {"a": (True, [])}, [dang("QT", bat=False)])[0]["co_viec_dang_bat"])   # việc đang tắt không tính
+        self.assertFalse(self._chay([tp], {"a": (True, [])}, [dang("QT", loai="quet_noi_dung")])[0]["co_viec_dang_bat"])
+
+    def test_added_at_hong_thi_tuoi_bang_0(self):
+        tp = {"id": "a", "title": "a", "product": {"workflow": "QT", "source_id": "g"}, "added_at": "không phải ngày"}
+        self.assertEqual(self._chay([tp], {"a": (True, [])}, [])[0]["tuoi_gio"], 0.0)
 
 
 if __name__ == "__main__":

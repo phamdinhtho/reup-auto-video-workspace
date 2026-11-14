@@ -1,6 +1,8 @@
 """Trang Kiểm tra tính năng: danh sách kiểm tra hợp lệ, lỗi của một kiểm tra không làm sập cả lần chạy, chọn video mẫu đúng thứ tự.
 Không dùng mạng: phân tích video và Kho được thay giả."""
 
+from pathlib import Path
+import tempfile
 import unittest
 from unittest import mock
 
@@ -79,6 +81,39 @@ class PhanTichTest(unittest.TestCase):
             kq = kt.chay("phan_tich_bilibili")
         self.assertEqual(kq["status"], "warn")
         pt.assert_not_called()
+
+
+class KiemTraKhoTest(unittest.TestCase):
+    """Kiểm tra `kho` chỉ báo mất file với mục CÒN LẼ PHẢI CÓ file: video đã dọn dẹp / loại bỏ có chủ đích còn hồ sơ nhưng không còn file, không phải mất file
+    (trước đây 124/125 mục "mất file" đều là loại này nên cảnh báo hiện mãi và che mất file mất thật)."""
+
+    def _chay(self, cac_muc, co_file=()):
+        with tempfile.TemporaryDirectory() as tam:
+            for rel in co_file:
+                (Path(tam) / rel).parent.mkdir(parents=True, exist_ok=True)
+                (Path(tam) / rel).write_bytes(b"x")
+            with mock.patch.object(kt.kho, "list_items", return_value=cac_muc), mock.patch.object(kt.kho, "LIBRARY_DIR", Path(tam)), \
+                    mock.patch.object(kt.kho, "LIBRARY_ENABLED", True):
+                return kt._kt_kho(None)
+
+    def test_muc_da_don_dep_hoac_loai_bo_khong_tinh_la_mat_file(self):
+        cac_muc = [{"id": "a", "title": "A", "rel": "a.mp4", "archived": {"reason": "Hoàn thành"}}, {"id": "b", "title": "B", "rel": "b.mp4", "excluded": {"at": "x"}},
+                   {"id": "c", "title": "C", "rel": "c.mp4"}]
+        kq = self._chay(cac_muc, co_file=["c.mp4"])
+        self.assertEqual(kq[0], kt.OK)
+        self.assertIn("2 mục đã dọn dẹp hoặc loại bỏ", kq[1])
+
+    def test_file_mat_that_van_bi_bao_va_chi_nhac_dung_muc_do(self):
+        cac_muc = [{"id": "a", "title": "Đã dọn", "rel": "a.mp4", "archived": {"reason": "x"}}, {"id": "b", "title": "Mất thật", "rel": "b.mp4"}]
+        kq = self._chay(cac_muc)
+        self.assertEqual(kq[0], kt.CANH_BAO)
+        self.assertIn("1 mục mất file", kq[1])
+        self.assertIn("Mất thật", kq[1])
+        self.assertNotIn("Đã dọn", kq[1])
+
+    def test_khong_co_gi_dac_biet_thi_ok_khong_ghi_chu(self):
+        kq = self._chay([{"id": "c", "title": "C", "rel": "c.mp4"}], co_file=["c.mp4"])
+        self.assertEqual(kq, (kt.OK, "1 mục, file đều còn."))
 
 
 if __name__ == "__main__":

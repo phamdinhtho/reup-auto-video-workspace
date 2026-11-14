@@ -203,6 +203,15 @@ def run_now(trigger: str = "manual") -> dict:
     return result
 
 
+def lan_chay(run_id: str) -> dict | None:
+    """Lần lấy video (tab Lịch) mã `run_id`, dạng công khai, nếu đó vẫn là lần gần nhất; None nếu đã có lần khác thay. Dùng cho việc lịch của tầng Lưu trữ
+    chờ lần lấy xong."""
+    with _lock:
+        if _current and _current["id"] == run_id:
+            return _public_routine(_current)
+    return None
+
+
 def delete_history(run_id: str | None = None) -> dict:
     """Xoá một lần chạy khỏi lịch sử (hoặc cả lịch sử khi không có mã). Không đụng tới lần chạy đang diễn ra."""
     lib.require_library()
