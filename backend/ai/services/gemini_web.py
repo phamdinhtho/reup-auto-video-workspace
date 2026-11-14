@@ -34,11 +34,11 @@ from pathlib import Path
 
 from fastapi import HTTPException
 
-from backend.cau_hinh import THU_MUC_DU_LIEU
+from backend.shared.cau_hinh import THU_MUC_DU_LIEU
 from backend.ai.services.canh_phien_ranh import canh_phien_ranh
 from backend.tai_ve.services import trinh_duyet_bilibili
 from backend.ai.services import chat_web
-from backend.he_thong.services.luu_tru import doc_json, ghi_json
+from backend.shared.du_lieu.luu_tru import doc_json, ghi_json
 from backend.ai.services.loi_ai_web import theo_doi
 
 LABEL = "Gemini"

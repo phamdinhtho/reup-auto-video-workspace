@@ -14,9 +14,9 @@ from fastapi import HTTPException
 import yt_dlp
 from yt_dlp.networking import Request
 
-from backend.cau_hinh import CHUOI_DAI_DIEN_BILIBILI, THU_MUC_DU_LIEU
+from backend.shared.cau_hinh import CHUOI_DAI_DIEN_BILIBILI, THU_MUC_DU_LIEU
 from backend.ai.services import chat_web, chatgpt_web
-from backend.he_thong.services.luu_tru import ghi_rieng_tu
+from backend.shared.du_lieu.luu_tru import ghi_rieng_tu
 
 
 # Dịch. Mặc định dùng endpoint công khai (không chính thức) của Google Translate, không cần key.

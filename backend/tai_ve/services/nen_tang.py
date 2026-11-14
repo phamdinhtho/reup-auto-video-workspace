@@ -6,8 +6,8 @@ import tempfile
 from pathlib import Path
 from urllib.parse import urlparse
 
-from backend.cau_hinh import NEN_TANG, THU_MUC_GOC
-from backend.he_thong.services.luu_tru import ghi_rieng_tu
+from backend.shared.cau_hinh import NEN_TANG, THU_MUC_GOC
+from backend.shared.du_lieu.luu_tru import ghi_rieng_tu
 
 
 # Cookie (tuỳ chọn) cho từng nền tảng, thứ tự ưu tiên:

@@ -3,7 +3,7 @@
 from fastapi import APIRouter, HTTPException
 from fastapi.concurrency import run_in_threadpool
 
-from backend.mo_hinh import YeuCauKiemTra
+from backend.shared.mo_hinh import YeuCauKiemTra
 from backend.he_thong.services import kiem_tra_tinh_nang as kiem_tra
 
 

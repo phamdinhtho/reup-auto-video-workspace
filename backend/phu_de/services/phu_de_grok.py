@@ -16,8 +16,8 @@ from backend.ai.services import grok_web, meta_web
 from backend.giong_noi.services import cam_xuc
 from backend.kho_video.services import kho as lib
 from backend.phu_de.services import do_phu_loi, moc_giong_noi
-from backend.he_thong.services.co_so_tac_vu import THU_MUC_BIEN_TAP, FFMPEG, _kiem_tra_huy, _do_file
-from backend.he_thong.services.luu_tru import tao_ma_moi
+from backend.shared.tac_vu.co_so_tac_vu import THU_MUC_BIEN_TAP, FFMPEG, _kiem_tra_huy, _do_file
+from backend.shared.du_lieu.luu_tru import tao_ma_moi
 
 
 def _so_nguyen_env(ten: str, mac_dinh: int, lo: int, hi: int) -> int:

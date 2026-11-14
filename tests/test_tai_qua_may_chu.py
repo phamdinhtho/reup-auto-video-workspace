@@ -170,8 +170,8 @@ class WorkingUrlTest(unittest.TestCase):
         return ma_tai.dang_ky_ma_tai(self.base + primary, "mp4", {"Referer": "https://r/"}, alts).split("t=")[1]
 
     def test_ffmpeg_gets_the_alternate_when_primary_is_cut_and_choice_is_remembered(self):
-        from backend.mo_hinh import EditSource
-        from backend.he_thong.services import co_so_tac_vu
+        from backend.shared.mo_hinh import EditSource
+        from backend.shared.tac_vu import co_so_tac_vu
 
         token = self._register("/bad", [(self.base + "/good", {"Referer": "https://alt/"})])
         path, ext, _ = co_so_tac_vu._giai_nguon(EditSource(kind="token", ref=f"/api/download?t={token}"))

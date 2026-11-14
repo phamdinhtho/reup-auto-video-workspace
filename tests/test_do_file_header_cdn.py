@@ -6,7 +6,7 @@ import subprocess
 import unittest
 from unittest import mock
 
-from backend.he_thong.services import co_so_tac_vu
+from backend.shared.tac_vu import co_so_tac_vu
 
 FAKE_PROBE = json.dumps({"streams": [{"codec_type": "video", "codec_name": "h264", "width": 1080, "height": 1920}],
                          "format": {"duration": "10.0"}})

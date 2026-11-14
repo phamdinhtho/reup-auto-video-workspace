@@ -10,7 +10,7 @@ import wave
 
 from fastapi import HTTPException
 
-from backend.mo_hinh import DocThuVanBan
+from backend.shared.mo_hinh import DocThuVanBan
 from backend.giong_noi.routes import long_tieng as route
 from backend.giong_noi.services import doc_thu, long_tieng
 

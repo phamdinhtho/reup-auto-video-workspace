@@ -5,7 +5,7 @@ from pathlib import Path
 import unittest
 from unittest import mock
 
-from backend.mo_hinh import AutoEdit, DubJob, EditRegion, EditSource, EditWatermark
+from backend.shared.mo_hinh import AutoEdit, DubJob, EditRegion, EditSource, EditWatermark
 from backend.giong_noi.services import long_tieng
 
 from tests.moi_truong_long_tieng import HAVE_FFMPEG, DubEnvCase
@@ -135,7 +135,7 @@ class DoiKhungGopTest(DubEnvCase):
     def test_subtitles_land_where_the_covered_band_ends_up_in_the_new_frame(self):
         """Dải phụ đề gốc bị che ở 50% đến 70% chiều cao nguồn (640x360); đổi sang 9:16 với nền mờ, hình nguồn nằm giữa khung (34% đến 66%) nên dải che nằm ở
         50% đến 56%: phụ đề mới phải rơi đúng đó chứ không phải đáy khung."""
-        from backend.mo_hinh import CoverSubs
+        from backend.shared.mo_hinh import CoverSubs
         job, _, kich_thuoc = self._run(AutoEdit(format="reels", regions=self._den_hoan_toan()), cover_subs=CoverSubs(auto=False, top=0.5, height=0.2))
         self.assertEqual(kich_thuoc, [(1080, 1920)])
         diem, hang = self._tam_chu(_anh_xam(Path(job["files"]["video-edited"][0]), 1.0, 108, 192))
@@ -143,7 +143,7 @@ class DoiKhungGopTest(DubEnvCase):
         self.assertTrue(0.47 < hang < 0.6, f"chữ phải nằm quanh 53% chiều cao khung ra, đang ở {hang:.2f}")
 
     def test_crop_is_merged_and_the_subtitles_follow_the_cropped_size(self):
-        from backend.mo_hinh import EditCrop
+        from backend.shared.mo_hinh import EditCrop
         job, lenh, kich_thuoc = self._run(AutoEdit(crop=EditCrop(x=0.0, y=0.0, w=0.5, h=1.0, scale=False), regions=self._den_hoan_toan()))
         self.assertFalse(any(str(c[-1]).endswith("dub.mp4") for c in lenh), "cắt khung hình cũng gộp, không có dub.mp4")
         self.assertEqual(kich_thuoc, [(320, 360)], "ảnh phụ đề vẽ theo cỡ hình đã cắt")
@@ -156,7 +156,7 @@ class AnhXaYTest(unittest.TestCase):
     """`bien_tap.anh_xa_y_dau_ra`: vị trí dọc của hình nguồn → vị trí dọc của khung ra, theo đúng các bước của `_loc_hinh`."""
 
     def _anh_xa(self, **kw):
-        from backend.mo_hinh import EditJob
+        from backend.shared.mo_hinh import EditJob
         from backend.dung_video.services import bien_tap
         return bien_tap.anh_xa_y_dau_ra(EditJob(name="x", output="mp4", **kw), 640, 360)
 
@@ -180,7 +180,7 @@ class AnhXaYTest(unittest.TestCase):
         self.assertAlmostEqual(xa(0.25), 0.25, places=3)
 
     def test_crop_shifts_and_stretches_the_vertical_axis(self):
-        from backend.mo_hinh import EditCrop
+        from backend.shared.mo_hinh import EditCrop
         xa = self._anh_xa(crop=EditCrop(x=0.0, y=0.25, w=1.0, h=0.5, scale=False))
         self.assertAlmostEqual(xa(0.25), 0.0, places=3)
         self.assertAlmostEqual(xa(0.75), 1.0, places=3)

@@ -12,7 +12,7 @@ from unittest import mock
 from fastapi import HTTPException
 
 from backend.dung_video.services import cong_cu_media as cc
-from backend.he_thong.services.co_so_tac_vu import FFMPEG, _do_file
+from backend.shared.tac_vu.co_so_tac_vu import FFMPEG, _do_file
 from backend.kho_video.services import kho as lib
 
 

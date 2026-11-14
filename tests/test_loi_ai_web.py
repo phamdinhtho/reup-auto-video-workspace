@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest import mock
 
 from backend.ai.services import chat_web, loi_ai_web as loi
-from backend.he_thong.services import csdl_chinh
+from backend.shared.du_lieu import csdl_chinh
 
 
 class LoiAiWebTest(unittest.TestCase):

@@ -17,8 +17,8 @@ import subprocess
 
 from fastapi import HTTPException
 
-from backend.he_thong.services.co_so_tac_vu import FFMPEG, FFPROBE, _do_file
-from backend.he_thong.services.luu_tru import tao_ma_moi
+from backend.shared.tac_vu.co_so_tac_vu import FFMPEG, FFPROBE, _do_file
+from backend.shared.du_lieu.luu_tru import tao_ma_moi
 from backend.kho_video.services import kho as lib
 
 NGUONG_MAC_DINH = 110           # phút: dài hơn mức này thì chia

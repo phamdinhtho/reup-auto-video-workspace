@@ -10,7 +10,7 @@ import unittest
 from unittest import mock
 
 from backend.ai.services import chat_web
-from backend.he_thong.services import trinh_duyet_chung as tc
+from backend.shared.trinh_duyet import trinh_duyet_chung as tc
 
 
 class KhachGia:

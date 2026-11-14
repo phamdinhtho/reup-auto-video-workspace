@@ -11,9 +11,9 @@ from urllib.parse import urlencode, urlparse
 from fastapi import HTTPException
 import yt_dlp
 
-from backend.cau_hinh import THU_MUC_DU_LIEU
+from backend.shared.cau_hinh import THU_MUC_DU_LIEU
 from backend.tai_ve.services.nen_tang import tuy_chon_ytdlp, nhan_dien_nen_tang
-from backend.he_thong.services.luu_tru import doc_json, ghi_json
+from backend.shared.du_lieu.luu_tru import doc_json, ghi_json
 
 
 # ---------------------------------------------------------------------------

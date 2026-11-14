@@ -20,8 +20,8 @@ import os
 
 from fastapi import HTTPException
 
-from backend.cau_hinh import THU_MUC_DU_LIEU
-from backend.he_thong.services.luu_tru import doc_json, ghi_json
+from backend.shared.cau_hinh import THU_MUC_DU_LIEU
+from backend.shared.du_lieu.luu_tru import doc_json, ghi_json
 
 CONFIG_FILE = THU_MUC_DU_LIEU / "loi_goc.json"
 MAC_DINH = {"meta_nghe": True, "grok_nghe": True, "qwen_nghe": True, "ocr_ai": False, "deepseek_cuoi": True}

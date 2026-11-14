@@ -6,7 +6,7 @@ hoặc trong tác vụ lồng tiếng hiện tại của mục; không chạy g�
 """
 
 from backend.giong_noi.services.long_tieng import DUB_LANGS
-from backend.he_thong.services.co_so_tac_vu import _cac_tac_vu
+from backend.shared.tac_vu.co_so_tac_vu import _cac_tac_vu
 from backend.kho_video.services import kho as lib
 from pathlib import Path
 

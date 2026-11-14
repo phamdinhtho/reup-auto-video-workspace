@@ -11,10 +11,10 @@ import time
 
 from fastapi import HTTPException
 
-from backend.cau_hinh import CHUOI_DAI_DIEN_BILIBILI, THU_MUC_DU_LIEU
-from backend.mo_hinh import EditSource
+from backend.shared.cau_hinh import CHUOI_DAI_DIEN_BILIBILI, THU_MUC_DU_LIEU
+from backend.shared.mo_hinh import EditSource
 from backend.tai_ve.services.ma_tai import THOI_HAN_MA_TAI, _khoa_ma_tai, _cac_ma_tai, header_cho_url, url_dang_hoat_dong
-from backend.he_thong.services.luu_tru import tao_ma_moi
+from backend.shared.du_lieu.luu_tru import tao_ma_moi
 
 
 # ---------------------------------------------------------------------------

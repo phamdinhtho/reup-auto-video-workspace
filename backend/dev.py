@@ -4,7 +4,7 @@
 """
 from fastapi.staticfiles import StaticFiles
 
-from backend.cau_hinh import THU_MUC_GOC
+from backend.shared.cau_hinh import THU_MUC_GOC
 from backend.main import app
 
 PUBLIC_DIR = THU_MUC_GOC / "public"

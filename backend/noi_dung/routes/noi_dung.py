@@ -7,7 +7,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, PlainTextResponse
 
-from backend.mo_hinh import (
+from backend.shared.mo_hinh import (
     CapNhatWebChat, NdBoQuaAnh, NdCaiDat, NdChonAnh, NdMauPrompt, NdNhieuBai, NdSuaBai, NdSuaTrang, NdTrang, NdTrangThaiBai,
     NdDangBai, NdNhapFacebook, NdXacNhanDang, NdYeuCauKeHoach,
 )

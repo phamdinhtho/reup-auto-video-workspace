@@ -12,8 +12,8 @@ import uuid
 import yt_dlp
 from yt_dlp.networking import Request
 
-from backend.cau_hinh import CHUOI_DAI_DIEN_BILIBILI
-from backend.he_thong.services.co_so_tac_vu import THU_MUC_BIEN_TAP, FFMPEG, _kiem_tra_huy, _tuy_chon_dau_vao_ffmpeg, _chay_tien_trinh
+from backend.shared.cau_hinh import CHUOI_DAI_DIEN_BILIBILI
+from backend.shared.tac_vu.co_so_tac_vu import THU_MUC_BIEN_TAP, FFMPEG, _kiem_tra_huy, _tuy_chon_dau_vao_ffmpeg, _chay_tien_trinh
 
 
 # ---------------------------------------------------------------------------

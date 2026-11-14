@@ -8,7 +8,7 @@ cùng mốc thời gian đã cắt. Các bước còn lại (vùng che cố đ�
 from pathlib import Path
 import subprocess
 
-from backend.he_thong.services.co_so_tac_vu import FFMPEG, FFPROBE, _tuy_chon_dau_vao_ffmpeg
+from backend.shared.tac_vu.co_so_tac_vu import FFMPEG, FFPROBE, _tuy_chon_dau_vao_ffmpeg
 from backend.dung_video.services.theo_vat_the import kich_thuoc_khung, mo_giai_ma
 
 

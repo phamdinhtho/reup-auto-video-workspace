@@ -6,7 +6,7 @@ from unittest import mock
 
 from fastapi import HTTPException
 
-from backend.mo_hinh import LibraryParams, WorkflowOptions
+from backend.shared.mo_hinh import LibraryParams, WorkflowOptions
 from backend.kho_video.routes import kho as route
 from backend.dung_video.services import quy_trinh_chuan as chuan
 from backend.kho_video.services import kho as lib

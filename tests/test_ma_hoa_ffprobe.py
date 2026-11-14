@@ -5,7 +5,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from backend.he_thong.services import co_so_tac_vu
+from backend.shared.tac_vu import co_so_tac_vu
 from backend.tai_ve.services import snap_wc
 from tests.moi_truong_long_tieng import HAVE_FFMPEG, ff
 

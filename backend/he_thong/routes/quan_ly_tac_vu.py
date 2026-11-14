@@ -6,7 +6,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Query
 
-from backend.he_thong.services import co_so_tac_vu as dich_vu_tac_vu
+from backend.shared.tac_vu import co_so_tac_vu as dich_vu_tac_vu
 from backend.giong_noi.services.nhan_dang_giong import MODELS_DIR as THU_MUC_MO_HINH
 
 

@@ -11,7 +11,7 @@ import re
 
 from fastapi import HTTPException
 
-from backend.cau_hinh import THU_MUC_DU_LIEU
+from backend.shared.cau_hinh import THU_MUC_DU_LIEU
 
 
 THU_MUC = THU_MUC_DU_LIEU / "quy_trinh_nen"

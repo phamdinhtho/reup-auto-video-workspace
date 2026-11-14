@@ -106,8 +106,11 @@ Script tự tạo `.venv`, cài thư viện và mở **http://127.0.0.1:8000** (
 │   ├── <domain>/      #   kiến trúc theo domain: tai_ve, kho_video, giong_noi, phu_de, ai, dung_video, tu_dong_hoa, noi_dung, he_thong, tang
 │   │   ├── routes/    #     route mỏng của domain
 │   │   └── services/  #     logic nghiệp vụ của domain
-│   ├── mo_hinh.py     #   mô hình dữ liệu của yêu cầu (pydantic)
-│   └── cau_hinh.py    #   hằng số dùng chung (danh sách nền tảng, giới hạn...)
+│   └── shared/        #   domain dùng chung, chia thư mục theo loại
+│       ├── cau_hinh.py, mo_hinh.py     # hằng số dùng chung; mô hình dữ liệu của yêu cầu (pydantic)
+│       ├── du_lieu/                    # lưu trữ: JSON, SQLite chính, đồng bộ Firebase (di sản)
+│       ├── tac_vu/                     # hạ tầng tác vụ nền (ffmpeg, sổ job)
+│       └── trinh_duyet/                # trình duyệt dùng chung
 ├── public/            # giao diện: HTML + JS thuần, không build (mỗi tab một trang .html)
 │   ├── css/styles.css #   CSS của giao diện
 │   ├── img/icons.svg  #   biểu tượng nền tảng (Simple Icons, CC0)

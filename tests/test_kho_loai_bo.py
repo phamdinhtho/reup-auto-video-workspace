@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from backend.mo_hinh import LibraryExclude
+from backend.shared.mo_hinh import LibraryExclude
 from backend.kho_video.routes import kho as route
 from backend.kho_video.services import kho as lib
 from backend.kho_video.services import luu_vao_kho
@@ -207,7 +207,7 @@ class fb_bo_nho:
     """Xoá bộ nhớ đệm của chế độ chính trong một khối lệnh (giả lập tiến trình mới)."""
 
     def __enter__(self):
-        from backend.he_thong.services import dong_bo_firebase as fb
+        from backend.shared.du_lieu import dong_bo_firebase as fb
         with fb._khoa_bo_nho:
             fb._bo_nho.clear()
         fb._da_gui.clear()

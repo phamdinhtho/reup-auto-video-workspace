@@ -7,7 +7,7 @@ from unittest import mock
 
 from fastapi import HTTPException
 
-from backend.mo_hinh import DangTrinhDuyet, WorkflowOptions
+from backend.shared.mo_hinh import DangTrinhDuyet, WorkflowOptions
 from backend.dung_video.services.anh_bia_moi import LoiAnhBia
 from backend.tu_dong_hoa.services import quy_trinh
 
@@ -296,7 +296,7 @@ class AnhBiaMoiThuCongTest(unittest.TestCase):
 
     def _goi_route(self, ten_muc="m1", ai=False, kieu=None):
         import asyncio
-        from backend.mo_hinh import LibraryNewCover
+        from backend.shared.mo_hinh import LibraryNewCover
         from backend.kho_video.routes import kho as route
         return asyncio.run(route.api_library_thumb_new(ten_muc, LibraryNewCover(ai=ai, kieu=kieu)))
 

@@ -3,7 +3,7 @@ của bước dựng (lúc đó công đoạn không còn lệnh ffmpeg riêng n
 
 import unittest
 
-from backend.mo_hinh import AutoEdit, AutoEditLogo, CoverCorners, CoverText, EditJob, EditLogo, EditRegion, EditSource, EditWatermark
+from backend.shared.mo_hinh import AutoEdit, AutoEditLogo, CoverCorners, CoverText, EditJob, EditLogo, EditRegion, EditSource, EditWatermark
 from backend.dung_video.services import quy_trinh_chuan
 from backend.giong_noi.services import long_tieng
 from backend.tu_dong_hoa.services import quy_trinh
@@ -39,7 +39,7 @@ class ThaoTacChinhSuaTest(unittest.TestCase):
         self.assertEqual(long_tieng._thao_tac_chinh_sua(cfg, _yeu_cau(cfg)), [])
 
     def test_crop_and_frame_are_listed_when_set(self):
-        from backend.mo_hinh import EditCrop
+        from backend.shared.mo_hinh import EditCrop
         cfg = AutoEdit(format="reels", fit="blur", crop=EditCrop(x=0.1, y=0.0, w=0.8, h=0.6))
         ops = {o["key"]: o["detail"] for o in long_tieng._thao_tac_chinh_sua(cfg, _yeu_cau(cfg))}
         self.assertEqual(ops["crop"], "giữ lại 80% × 60% khung hình")

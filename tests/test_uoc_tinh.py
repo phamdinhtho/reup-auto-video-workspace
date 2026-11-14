@@ -7,7 +7,7 @@ import unittest
 from unittest import mock
 
 from backend.kho_video.routes import kho as routes
-from backend.mo_hinh import LibraryEstimate
+from backend.shared.mo_hinh import LibraryEstimate
 from backend.he_thong.services import uoc_tinh
 from backend.kho_video.services import kho as lib
 

@@ -15,8 +15,8 @@ import threading
 import time
 import unicodedata
 
-from backend.he_thong.services import csdl_chinh
-from backend.he_thong.services.luu_tru import tao_ma_moi
+from backend.shared.du_lieu import csdl_chinh
+from backend.shared.du_lieu.luu_tru import tao_ma_moi
 
 NGUONG_GIONG = 0.75        # tỉ lệ giống (0..1, difflib) của hai tên gốc đã bỏ số phần mới coi là cùng một series
 TEN_TOI_DA = 100           # tên video tối đa (khớp dich.META_TITLE_MAX)

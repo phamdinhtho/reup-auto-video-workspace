@@ -10,7 +10,7 @@ import subprocess
 
 import numpy as np
 
-from backend.he_thong.services.co_so_tac_vu import FFMPEG, _tuy_chon_dau_vao_ffmpeg
+from backend.shared.tac_vu.co_so_tac_vu import FFMPEG, _tuy_chon_dau_vao_ffmpeg
 
 TAN_SO = 16000                      # Hz, lấy mẫu khi phân tích
 KHUNG = 640                         # mẫu mỗi khung (40 ms)

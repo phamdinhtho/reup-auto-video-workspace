@@ -4,7 +4,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 
-from backend.mo_hinh import DangNoiDang, YeuCauDaDang, YeuCauDang
+from backend.shared.mo_hinh import DangNoiDang, YeuCauDaDang, YeuCauDang
 from backend.tang.services import san_sang
 from backend.tu_dong_hoa.services import dang_trinh_duyet as dich_vu_dang
 

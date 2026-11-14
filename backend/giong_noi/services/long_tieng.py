@@ -16,7 +16,7 @@ import time
 import wave
 import zipfile
 
-from backend.mo_hinh import DubJob, EditJob, EditLogo, EditRegion, EditSource, SubStyle
+from backend.shared.mo_hinh import DubJob, EditJob, EditLogo, EditRegion, EditSource, SubStyle
 from backend.phu_de.services import che_phu_de, dot_phu_de
 from backend.dung_video.services.bien_tap import (FRAME_SIZES, WM_DOI_CHO_MAC_DINH_PHUT, _build_ffmpeg, _loc_hinh, _region_filter, anh_xa_y_dau_ra, chuan_bi_vung_dong,
                                                   doi_ten_nhan, hinh_hoc_dau_ra, vung_dong)
@@ -25,8 +25,8 @@ from backend.kho_video.services import kho
 from backend.giong_noi.services import cam_xuc, giong_vieneu
 from fastapi import HTTPException
 
-from backend.he_thong.services.co_so_tac_vu import THU_MUC_BIEN_TAP, FFMPEG, _kiem_tra_huy, _cac_tac_vu, _khoa_bien_tap, _cac_tep_tai_len, _tac_vu_moi, _xoa_tac_vu, _yeu_cau_bien_tap, _giai_nguon, _luu_tac_vu, _lay_bo_loc_ffmpeg, _tuy_chon_dau_vao_ffmpeg, _do_file, _chay_tien_trinh, _thoi_gian_srt
-from backend.he_thong.services.luu_tru import tao_ma_moi
+from backend.shared.tac_vu.co_so_tac_vu import THU_MUC_BIEN_TAP, FFMPEG, _kiem_tra_huy, _cac_tac_vu, _khoa_bien_tap, _cac_tep_tai_len, _tac_vu_moi, _xoa_tac_vu, _yeu_cau_bien_tap, _giai_nguon, _luu_tac_vu, _lay_bo_loc_ffmpeg, _tuy_chon_dau_vao_ffmpeg, _do_file, _chay_tien_trinh, _thoi_gian_srt
+from backend.shared.du_lieu.luu_tru import tao_ma_moi
 from backend.giong_noi.services.nhan_dang_giong import WHISPER_BIN, _stt_api_configured, _transcribe, _whisper_model_path
 from backend.ai.services import chatgpt_web
 from backend.ai.services.dich import GENRES, TRANSLATE_BATCH, TRANSLATE_MAX_ITEMS, current_engine, engine_name, shorten_texts, translate_texts, video_context

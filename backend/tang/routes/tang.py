@@ -5,7 +5,7 @@ from fastapi.concurrency import run_in_threadpool
 
 from fastapi import HTTPException
 
-from backend.mo_hinh import DangThanhPhamTay, DuyetStudioTay, ViecTangSua, ViecTangTao
+from backend.shared.mo_hinh import DangThanhPhamTay, DuyetStudioTay, ViecTangSua, ViecTangTao
 from backend.he_thong.services import lich_tang
 from backend.tang import MO_TA, thong_ke
 from backend.tang.services import san_sang, tang_studio

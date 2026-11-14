@@ -13,7 +13,8 @@ import time
 
 from fastapi import HTTPException
 
-from backend.he_thong.services import csdl_chinh, lich_tang
+from backend.he_thong.services import lich_tang
+from backend.shared.du_lieu import csdl_chinh
 
 log = logging.getLogger("autoreup.tang")
 DAU = "da_chuyen_cau_hinh_quy_trinh_cu"

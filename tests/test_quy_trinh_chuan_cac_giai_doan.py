@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from backend.mo_hinh import AutoEdit, DangTrinhDuyet, WorkflowOptions
+from backend.shared.mo_hinh import AutoEdit, DangTrinhDuyet, WorkflowOptions
 from backend.giong_noi.services import long_tieng
 from backend.dung_video.services import quy_trinh_chuan
 from backend.tu_dong_hoa.services import quy_trinh
@@ -221,7 +221,7 @@ class BuocConTest(LibraryCase):
         self.assertEqual(len(ds["translate"]["steps"]), 1)          # bước đứng trước giữ nguyên
 
     def test_mark_stores_steps_per_stage_and_job_steps_are_split_by_stage(self):
-        from backend.mo_hinh import WorkflowOptions
+        from backend.shared.mo_hinh import WorkflowOptions
         from backend.tu_dong_hoa.services import quy_trinh
         chia = quy_trinh._buoc_theo_cong_doan([{"key": "lang:vi", "name": "Dịch và đọc", "status": "done"}, {"key": "scan-texts", "name": "Dò chữ", "status": "done"},
                                                {"key": "edit", "name": "Chỉnh sửa", "status": "done"}, {"key": "render", "name": "Dựng", "status": "done"},

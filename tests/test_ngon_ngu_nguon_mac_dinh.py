@@ -2,7 +2,7 @@
 import unittest
 from unittest import mock
 
-from backend.mo_hinh import WorkflowOptions
+from backend.shared.mo_hinh import WorkflowOptions
 from backend.ai.services import dich
 from backend.tu_dong_hoa.services import quy_trinh
 

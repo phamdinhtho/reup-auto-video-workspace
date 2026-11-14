@@ -3,7 +3,7 @@
 from fastapi import APIRouter
 from fastapi.concurrency import run_in_threadpool
 
-from backend.mo_hinh import CookieImport
+from backend.shared.mo_hinh import CookieImport
 from backend.tai_ve.services import cookie_nen_tang as dich_vu_cookie
 from backend.tai_ve.services import dang_nhap_nen_tang
 

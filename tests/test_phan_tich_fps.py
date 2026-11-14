@@ -3,7 +3,7 @@
 import unittest
 from unittest import mock
 
-from backend import cau_hinh
+from backend.shared import cau_hinh
 from backend.tai_ve.services import phan_tich_video
 
 

@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from backend.mo_hinh import WorkflowOptions
+from backend.shared.mo_hinh import WorkflowOptions
 from backend.kho_video.services import kho as lib
 from backend.phu_de.services import phu_de_meta, doc_chu
 from backend.tu_dong_hoa.services import quy_trinh

@@ -7,7 +7,7 @@ from pathlib import Path
 import unittest
 from unittest import mock
 
-from backend.mo_hinh import DubJob, EditSource, WorkflowOptions
+from backend.shared.mo_hinh import DubJob, EditSource, WorkflowOptions
 from backend.dung_video.services import quy_trinh_chuan
 from backend.giong_noi.services import long_tieng
 from backend.kho_video.services import kho

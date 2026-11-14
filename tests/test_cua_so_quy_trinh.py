@@ -53,7 +53,7 @@ class ScheduleTest(unittest.TestCase):
 
     def test_schema_accepts_window_and_rejects_bad_times(self):
         from pydantic import ValidationError
-        from backend.mo_hinh import WorkflowSchedule
+        from backend.shared.mo_hinh import WorkflowSchedule
         s = WorkflowSchedule(window_on=False, window_from="22:00", window_to="06:30").model_dump(exclude_none=True)
         self.assertEqual(s, {"window_on": False, "window_from": "22:00", "window_to": "06:30"})   # False vẫn được gửi (tắt khung)
         with self.assertRaises(ValidationError):
@@ -97,7 +97,7 @@ class ApiRoundTripTest(unittest.TestCase):
         import asyncio
         from pydantic import ValidationError
         from backend.tu_dong_hoa.routes import quy_trinh_theo_lich as routes
-        from backend.mo_hinh import TaoQuyTrinh, CapNhatQuyTrinh
+        from backend.shared.mo_hinh import TaoQuyTrinh, CapNhatQuyTrinh
         made = asyncio.run(routes.tao_quy_trinh(TaoQuyTrinh(
             name="Đêm", options={"langs": ["vi"]}, limit=3,
             schedule={"enabled": True, "mode": "daily", "at": "10:00", "window_on": True, "window_from": "22:00", "window_to": "06:00"})))

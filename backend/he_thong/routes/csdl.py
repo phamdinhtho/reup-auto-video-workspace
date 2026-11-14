@@ -1,9 +1,9 @@
-"""/api/csdl: trạng thái và sao lưu cơ sở dữ liệu chính SQLite (xem he_thong/services/csdl_chinh.py)."""
+"""/api/csdl: trạng thái và sao lưu cơ sở dữ liệu chính SQLite (xem shared/du_lieu/csdl_chinh.py)."""
 
 from fastapi import APIRouter
 from fastapi.concurrency import run_in_threadpool
 
-from backend.he_thong.services import csdl_chinh
+from backend.shared.du_lieu import csdl_chinh
 
 bo_dinh_tuyen = APIRouter()
 

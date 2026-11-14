@@ -12,7 +12,7 @@ from fastapi import HTTPException
 from backend.kho_video.services.kho import ACTIVE_STATUSES, _jobs, cancel_job, find_by_key, require_library, tag_profile
 from backend.kho_video.services.luu_vao_kho import CRAWL_PAUSE, Lookahead, _check_link, _new_job, _run_job
 from backend.tai_ve.services.phan_tich_video import LOI_CHI_THANH_VIEN
-from backend.he_thong.services.luu_tru import tao_ma_moi
+from backend.shared.du_lieu.luu_tru import tao_ma_moi
 
 
 CRAWL_MAX = 200               # tối đa video mỗi lần crawl

@@ -25,9 +25,9 @@ import threading
 import time
 from urllib.parse import parse_qs, urlparse
 
-from backend.cau_hinh import THU_MUC_DU_LIEU
+from backend.shared.cau_hinh import THU_MUC_DU_LIEU
 from backend.tai_ve.services import trinh_duyet_bilibili
-from backend.he_thong.services.luu_tru import doc_json, ghi_json, tao_ma_moi
+from backend.shared.du_lieu.luu_tru import doc_json, ghi_json, tao_ma_moi
 
 PAGE_URL = "https://snapwc.com/vi/bilibili"
 ENV_ENABLED = os.environ.get("SNAPWC", "1") != "0"

@@ -10,7 +10,7 @@ from unittest import mock
 from fastapi import HTTPException
 
 from backend.he_thong.routes import sao_luu as tuyen_sao_luu
-from backend.mo_hinh import YeuCauKhoiPhucSaoLuu
+from backend.shared.mo_hinh import YeuCauKhoiPhucSaoLuu
 from backend.he_thong.services import sao_luu_cau_hinh as dich_vu_sao_luu
 from backend.kho_video.services import kho as lib
 from backend.kho_video.services import kenh as profiles_mod

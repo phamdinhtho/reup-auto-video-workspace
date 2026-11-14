@@ -10,10 +10,10 @@ import time
 import unittest
 from unittest import mock
 
-from backend.mo_hinh import EditJob, EditRegion, EditSource, TrackObject
+from backend.shared.mo_hinh import EditJob, EditRegion, EditSource, TrackObject
 from backend.dung_video.routes import chinh_sua as route
 from backend.dung_video.services import bien_tap, che_vung_dong, theo_vat_the
-from backend.he_thong.services import co_so_tac_vu
+from backend.shared.tac_vu import co_so_tac_vu
 
 try:
     import cv2

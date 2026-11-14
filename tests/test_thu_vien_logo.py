@@ -11,7 +11,7 @@ from unittest import mock
 
 from fastapi import HTTPException
 
-from backend.mo_hinh import AutoEdit, AutoEditLogo
+from backend.shared.mo_hinh import AutoEdit, AutoEditLogo
 from backend.dung_video.services import thu_vien_logo as tv
 
 
@@ -170,7 +170,7 @@ class RouteTest(unittest.TestCase):
 
 
 def _co_ffmpeg() -> bool:
-    from backend.he_thong.services.co_so_tac_vu import FFMPEG
+    from backend.shared.tac_vu.co_so_tac_vu import FFMPEG
     try:
         subprocess.run([FFMPEG, "-version"], capture_output=True, timeout=10, check=True)
         return True
@@ -190,7 +190,7 @@ class ChenLogoThatTest(unittest.TestCase):
         for p in (mock.patch.object(tv, "THU_MUC", self.tmp / "thu_vien"), mock.patch.object(long_tieng, "THU_MUC_BIEN_TAP", self.tmp / "bien_tap")):
             p.start()
             self.addCleanup(p.stop)
-        from backend.he_thong.services.co_so_tac_vu import FFMPEG
+        from backend.shared.tac_vu.co_so_tac_vu import FFMPEG
         self.FFMPEG = FFMPEG
         self.video = self.tmp / "nguon.mp4"
         subprocess.run([FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=0x1030c0:s=320x240:d=2:r=25", "-pix_fmt", "yuv420p", str(self.video)], check=True)

@@ -8,8 +8,8 @@ import subprocess
 
 from backend.kho_video.services import kho as lib
 from backend.ai.services import meta_web
-from backend.he_thong.services.co_so_tac_vu import THU_MUC_BIEN_TAP, FFMPEG, _kiem_tra_huy, _do_file
-from backend.he_thong.services.luu_tru import tao_ma_moi
+from backend.shared.tac_vu.co_so_tac_vu import THU_MUC_BIEN_TAP, FFMPEG, _kiem_tra_huy, _do_file
+from backend.shared.du_lieu.luu_tru import tao_ma_moi
 from backend.phu_de.services import do_phu_loi, moc_giong_noi
 
 MAX_MB = 400            # trên mức này không gửi (chưa thử lớn hơn 28 MB; trang có thể từ chối sớm hơn)

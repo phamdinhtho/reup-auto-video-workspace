@@ -13,7 +13,7 @@ from urllib.parse import urlparse
 
 from fastapi import HTTPException
 
-from backend.mo_hinh import DangTrinhDuyet
+from backend.shared.mo_hinh import DangTrinhDuyet
 from backend.tu_dong_hoa.services import dang_trinh_duyet as dang
 from backend.tu_dong_hoa.services import gui_studio
 
@@ -1570,7 +1570,7 @@ class NhanAiFacebookTest(unittest.TestCase):
 
 class MoHinhNhanAiTest(unittest.TestCase):
     def test_mac_dinh_tat_va_nhan_gia_tri_tu_cau_hinh_quy_trinh(self):
-        from backend.mo_hinh import DangTrinhDuyet, YeuCauDang
+        from backend.shared.mo_hinh import DangTrinhDuyet, YeuCauDang
         self.assertFalse(DangTrinhDuyet(dich=["0123456789ab"]).nhan_ai)       # quy trình cũ không có trường này: giữ hành vi cũ
         self.assertTrue(DangTrinhDuyet(dich=["0123456789ab"], nhan_ai=True).nhan_ai)
         self.assertFalse(YeuCauDang(dich=["0123456789ab"]).nhan_ai)
@@ -1583,7 +1583,7 @@ class NutDangTayAnhBiaTest(unittest.TestCase):
 
     def goi(self, co_bia, **body):
         import asyncio
-        from backend.mo_hinh import YeuCauDang
+        from backend.shared.mo_hinh import YeuCauDang
         from backend.tu_dong_hoa.routes import dang_trinh_duyet as route
         with mock.patch.object(dang, "xep_hang", return_value=[]) as xh, mock.patch.object(dang, "co_anh_bia", return_value=co_bia), \
                 mock.patch.object(route.san_sang, "yeu_cau"):                    # cổng vào hàng chờ Studio có test riêng (tests/test_san_sang.py)

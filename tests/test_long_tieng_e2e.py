@@ -5,9 +5,9 @@ from pathlib import Path
 import unittest
 from unittest import mock
 
-from backend.mo_hinh import AutoEdit, DubJob, EditRegion, EditSource
+from backend.shared.mo_hinh import AutoEdit, DubJob, EditRegion, EditSource
 from backend.giong_noi.services import long_tieng
-from backend.he_thong.services import co_so_tac_vu
+from backend.shared.tac_vu import co_so_tac_vu
 from backend.kho_video.services import kho as lib
 
 from tests.moi_truong_long_tieng import HAVE_FFMPEG, DubEnvCase

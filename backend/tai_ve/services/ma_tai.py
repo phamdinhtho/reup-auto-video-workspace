@@ -10,7 +10,7 @@ import uuid
 import yt_dlp
 from yt_dlp.networking import Request
 
-from backend.cau_hinh import CHUOI_DAI_DIEN_BILIBILI
+from backend.shared.cau_hinh import CHUOI_DAI_DIEN_BILIBILI
 
 
 # Tải qua server: ép trình duyệt tải file về và đặt đúng tên.

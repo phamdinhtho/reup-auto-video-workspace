@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from backend.mo_hinh import CoverSubs, SubStyle
+from backend.shared.mo_hinh import CoverSubs, SubStyle
 from backend.giong_noi.services import long_tieng as dub
 from backend.phu_de.services import che_phu_de, dot_phu_de
 

@@ -10,8 +10,8 @@ import sqlite3
 
 from fastapi import HTTPException
 
-from backend.cau_hinh import THU_MUC_DU_LIEU
-from backend.he_thong.services.luu_tru import tao_ma_moi
+from backend.shared.cau_hinh import THU_MUC_DU_LIEU
+from backend.shared.du_lieu.luu_tru import tao_ma_moi
 from backend.noi_dung.services import anh_phu_de, csdl, prompt as pr
 
 ANH_DIR = Path(os.environ.get("NOI_DUNG_ANH") or THU_MUC_DU_LIEU / "noi_dung" / "anh")

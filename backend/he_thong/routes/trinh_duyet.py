@@ -3,7 +3,7 @@
 from fastapi import APIRouter
 from fastapi.concurrency import run_in_threadpool
 
-from backend.he_thong.services import trinh_duyet_chung as dich_vu_trinh_duyet
+from backend.shared.trinh_duyet import trinh_duyet_chung as dich_vu_trinh_duyet
 
 
 bo_dinh_tuyen = APIRouter()

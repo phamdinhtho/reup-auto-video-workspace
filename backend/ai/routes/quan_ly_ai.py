@@ -3,7 +3,7 @@
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.concurrency import run_in_threadpool
 
-from backend.mo_hinh import (
+from backend.shared.mo_hinh import (
     YeuCauKiemTraKetNoiAI, BatTatDichBangKhoa, TaoKhoaAI, CapNhatKhoaAI, YeuCauXemTruocModelAI, YeuCauDichVanBan, CapNhatWebChat,
     NhapCookieGrok,
 )

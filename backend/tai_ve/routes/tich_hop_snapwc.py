@@ -3,7 +3,7 @@
 from fastapi import APIRouter
 from fastapi.concurrency import run_in_threadpool
 
-from backend.mo_hinh import CapNhatCauHinhSnapwc
+from backend.shared.mo_hinh import CapNhatCauHinhSnapwc
 from backend.tai_ve.services import snap_wc as dich_vu_snapwc
 
 

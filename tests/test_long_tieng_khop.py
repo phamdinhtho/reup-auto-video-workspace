@@ -4,7 +4,7 @@ import os
 import unittest
 from unittest import mock
 
-from backend.mo_hinh import DubJob, EditSource
+from backend.shared.mo_hinh import DubJob, EditSource
 from backend.giong_noi.services import long_tieng
 from backend.ai.services import dich, chatgpt_web
 

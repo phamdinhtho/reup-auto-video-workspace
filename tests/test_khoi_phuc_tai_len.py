@@ -11,8 +11,8 @@ from unittest import mock
 
 from fastapi import HTTPException
 
-from backend.mo_hinh import EditSource
-from backend.he_thong.services import co_so_tac_vu
+from backend.shared.mo_hinh import EditSource
+from backend.shared.tac_vu import co_so_tac_vu
 
 FFMPEG = shutil.which("ffmpeg")
 HAVE_FFMPEG = bool(FFMPEG and shutil.which("ffprobe"))

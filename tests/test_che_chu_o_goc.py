@@ -9,7 +9,7 @@ from pathlib import Path
 
 import numpy as np
 
-from backend.mo_hinh import AutoEdit, CoverCorners, EditJob
+from backend.shared.mo_hinh import AutoEdit, CoverCorners, EditJob
 from backend.dung_video.services import tim_chu_can_che as tc
 from tests.test_che_chu_theo_noi_dung import _san_sang_that, doc_khung
 
@@ -92,7 +92,7 @@ def tao_video_goc(duong_dan: Path, giay: int = 10, w: int = 720, h: int = 1280, 
     """Video có chữ "Kênh Nâu ReviewPhim" ở góc trái trên (0-4 giây), rồi góc phải dưới (4-7 giây), rồi không có (7-giây cuối); luôn có một dòng phụ đề
     ở GIỮA màn hình không được che."""
     from PIL import Image, ImageDraw, ImageFont
-    from backend.he_thong.services.co_so_tac_vu import FFMPEG
+    from backend.shared.tac_vu.co_so_tac_vu import FFMPEG
     from backend.phu_de.services import dot_phu_de
 
     font_path, _ = dot_phu_de.font_path_cho_chu("Arial", True, "Nâu ReviewPhim")
@@ -137,7 +137,7 @@ class ChayThatGocTest(unittest.TestCase):
 
     def _render(self, vung, ten):
         from backend.dung_video.services.bien_tap import _build_ffmpeg
-        from backend.he_thong.services.co_so_tac_vu import _do_file
+        from backend.shared.tac_vu.co_so_tac_vu import _do_file
 
         info = _do_file(str(self.video))
         thu_muc = self.tmp / ten
@@ -176,7 +176,7 @@ class ChayThatGocTest(unittest.TestCase):
         self.assertLess(t_cuoi, 5.5)                                                       # chữ rời góc trái trên lúc giây 4: không che tiếp tới hết video
 
     def test_toc_do_render_ngang_mot_vung_che_co_dinh(self):
-        from backend.mo_hinh import EditRegion
+        from backend.shared.mo_hinh import EditRegion
         goc = CoverCorners(corners=["tl", "br"], w=0.55, h=0.12)
         vung, _ = tc.dung_vung_goc(str(self.video), 0.0, None, 10.0, goc)
         _, co = self._render(vung, "do1")

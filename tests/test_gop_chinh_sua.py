@@ -8,10 +8,10 @@ from unittest import mock
 
 import numpy as np
 
-from backend.mo_hinh import AutoEdit, DubJob, EditRegion, EditSource, EditWatermark
+from backend.shared.mo_hinh import AutoEdit, DubJob, EditRegion, EditSource, EditWatermark
 from backend.dung_video.services import bien_tap, quy_trinh_chuan
 from backend.giong_noi.services import long_tieng
-from backend.he_thong.services import co_so_tac_vu
+from backend.shared.tac_vu import co_so_tac_vu
 from backend.kho_video.services import kho as lib
 
 from tests.moi_truong_long_tieng import FFMPEG, HAVE_FFMPEG, DubEnvCase
@@ -107,7 +107,7 @@ class GopChinhSuaTest(DubEnvCase):
 
     def test_logo_and_corner_scan_run_inside_the_merged_encode(self):
         """Đúng cấu hình đang dùng thật: logo trong thư viện + dò chữ ở góc (OCR chạy TRƯỚC lệnh ffmpeg, trên video nguồn) rồi một lần mã hoá."""
-        from backend.mo_hinh import AutoEditLogo, CoverCorners
+        from backend.shared.mo_hinh import AutoEditLogo, CoverCorners
         from backend.dung_video.services import thu_vien_logo as tv
         from tests.test_thu_vien_logo import _png
         with mock.patch.object(tv, "THU_MUC", self.base / "thu_vien"):

@@ -11,7 +11,7 @@ import unittest
 from unittest import mock
 
 from backend.giong_noi.services import long_tieng
-from backend.he_thong.services import co_so_tac_vu
+from backend.shared.tac_vu import co_so_tac_vu
 from backend.tu_dong_hoa.services import quy_trinh
 from backend.kho_video.services import kho as lib
 

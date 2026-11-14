@@ -164,7 +164,7 @@ class CheBangFfmpeg(unittest.TestCase):
             self.assertLess(np.abs(ngoai_dai[:int(0.60 * h)] - goc_trong[:int(0.60 * h)]).mean(), 6)
 
 
-from backend.mo_hinh import CoverSubs, DubJob, EditSource
+from backend.shared.mo_hinh import CoverSubs, DubJob, EditSource
 from backend.giong_noi.services import long_tieng
 from tests.moi_truong_long_tieng import HAVE_FFMPEG, DubEnvCase
 

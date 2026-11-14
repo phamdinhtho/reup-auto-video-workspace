@@ -5,7 +5,7 @@ import unittest
 
 from backend import dev
 from backend.dev import NoCacheStaticFiles, app
-from backend.cau_hinh import THU_MUC_GOC
+from backend.shared.cau_hinh import THU_MUC_GOC
 
 
 class StaticCacheTest(unittest.TestCase):

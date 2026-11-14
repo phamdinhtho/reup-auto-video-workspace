@@ -26,11 +26,11 @@ from urllib.parse import urlparse
 
 from fastapi import HTTPException
 
-from backend.cau_hinh import THU_MUC_DU_LIEU
+from backend.shared.cau_hinh import THU_MUC_DU_LIEU
 from backend.ai.services.canh_phien_ranh import canh_phien_ranh
 from backend.tai_ve.services import trinh_duyet_bilibili
 from backend.ai.services import chat_web, gemini_web
-from backend.he_thong.services.luu_tru import doc_json, ghi_json
+from backend.shared.du_lieu.luu_tru import doc_json, ghi_json
 from backend.ai.services.loi_ai_web import theo_doi
 
 LABEL = "Meta AI"
@@ -364,7 +364,7 @@ def _dat_file_vao_o_chon(cdp, sid, job: dict, duong_dan: list) -> None:
     (2) trang vừa mở đoạn chat có thể chuyển hướng hoặc dựng lại giữa lệnh lấy `nodeId` và lệnh dùng nó, DevTools báo "Could not find node with given id" (14/11/2026, video 75 phút
     bị bỏ sang Grok vì đúng lỗi này sau 34 giây). Lỗi là RuntimeError nên `ask_video` coi như "huỷ" và ném thẳng lên; nay lấy `nodeId` và đặt file TRONG CÙNG vòng thử lại và coi lỗi
     nodeId cũ là "trang chưa ổn định". Huỷ thật (`_kiem_tra_huy`) và mọi RuntimeError khác vẫn bay thẳng ra."""
-    from backend.he_thong.services.co_so_tac_vu import _kiem_tra_huy
+    from backend.shared.tac_vu.co_so_tac_vu import _kiem_tra_huy
     han, loi_cu = time.time() + FILE_INPUT_TIMEOUT, None
     while True:
         _kiem_tra_huy(job)
@@ -419,7 +419,7 @@ def ask_video(path: str, prompt: str, job: dict, force_new: bool = False, do_dai
     """Gửi một file mp4 và câu lệnh cho Meta AI, trả chữ của phần trả lời. Mở phiên cũ gần nhất, nếu lỗi thì mở phiên mới.
     `do_dai` (giây, thời lượng video) kéo dài hạn chờ câu trả lời cho video dài (`ANSWER_HE_SO`)."""
     han_tra_loi = max(ANSWER_TIMEOUT, int((do_dai or 0) * ANSWER_HE_SO))
-    from backend.he_thong.services.co_so_tac_vu import _kiem_tra_huy
+    from backend.shared.tac_vu.co_so_tac_vu import _kiem_tra_huy
     if not _browser_lock.acquire(timeout=QUEUE_TIMEOUT):
         raise MetaWebError(f"{LABEL} đang bận với lượt khác, hãy thử lại sau.")
 
@@ -523,7 +523,7 @@ def hoi_tiep(prompt: str, job: dict, do_dai: float | None = None) -> str:
     """Gửi MỘT tin chữ (không kèm file) vào đoạn chat ĐANG MỞ của lần `ask_video` vừa xong, rồi trả phần chữ mới của câu trả lời (người dùng 14/11/2026: lời chép thiếu thì "gọi ngay
     đoạn chat đó để tiếp tục"). Trình duyệt còn giữ trang sau lần nghe (`IDLE_CLOSE`); trang không còn ở một đoạn chat thì mở lại đoạn chat gần nhất đã nhớ, không có thì báo lỗi (KHÔNG mở chat mới
     vì chat mới không còn video để viết tiếp). Câu trả lời không có dòng lời thoại nào cũng là kết quả hợp lệ (AI không có gì để thêm): trả phần chữ đó."""
-    from backend.he_thong.services.co_so_tac_vu import _kiem_tra_huy
+    from backend.shared.tac_vu.co_so_tac_vu import _kiem_tra_huy
     han_tra_loi = max(ANSWER_TIMEOUT, int((do_dai or 0) * ANSWER_HE_SO))
     if not _browser_lock.acquire(timeout=QUEUE_TIMEOUT):
         raise MetaWebError(f"{LABEL} đang bận với lượt khác, hãy thử lại sau.")

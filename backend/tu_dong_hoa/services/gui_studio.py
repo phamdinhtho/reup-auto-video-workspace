@@ -19,11 +19,11 @@ from urllib.parse import urlencode, urlparse
 
 from fastapi import HTTPException
 
-from backend.cau_hinh import THU_MUC_DU_LIEU
+from backend.shared.cau_hinh import THU_MUC_DU_LIEU
 from backend.kho_video.services import kho as lib
 from backend.ai.services import anh_bia_viet
 from backend.dung_video.services import quy_trinh_chuan
-from backend.he_thong.services.luu_tru import doc_json, ghi_json
+from backend.shared.du_lieu.luu_tru import doc_json, ghi_json
 
 
 STUDIO_FILE = Path(os.environ.get("STUDIO_FILE") or THU_MUC_DU_LIEU / "studio.json")

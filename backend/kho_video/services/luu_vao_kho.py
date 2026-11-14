@@ -21,7 +21,7 @@ import yt_dlp
 from yt_dlp.networking import Request
 from yt_dlp.networking.exceptions import TransportError
 
-from backend.cau_hinh import CHUOI_DAI_DIEN_BILIBILI, KHO_SO_KET_NOI, KHO_CHO_TRUC_TIEP, KHO_FPS_TOI_DA, KHO_UU_TIEN_1080, KHO_BILIBILI_MAY_CHU
+from backend.shared.cau_hinh import CHUOI_DAI_DIEN_BILIBILI, KHO_SO_KET_NOI, KHO_CHO_TRUC_TIEP, KHO_FPS_TOI_DA, KHO_UU_TIEN_1080, KHO_BILIBILI_MAY_CHU
 from backend.kho_video.services import kho as lib
 from backend.tai_ve.services.phan_tich_video import MO_TA_TOI_DA, phan_tich_hoac_bao_loi
 from backend.kho_video.services.kho import (
@@ -30,7 +30,7 @@ from backend.kho_video.services.kho import (
 )
 from backend.tai_ve.services import snap_wc
 from backend.tai_ve.services.nen_tang import nhan_dien_nen_tang
-from backend.he_thong.services.luu_tru import tao_ma_moi
+from backend.shared.du_lieu.luu_tru import tao_ma_moi
 
 
 LIBRARY_PARALLEL = 2          # số video lưu cùng lúc

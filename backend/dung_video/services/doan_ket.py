@@ -62,7 +62,7 @@ def diem_cat_tu_ty_le(ty_le: list, thoi_luong: float, bat_dau_cua_so: float) -> 
 def tim_diem_cat(video: str, thoi_luong: float) -> float | None:
     """Giây mà video nên dừng để bỏ đoạn kết (thẻ kênh nền đen) ở cuối; None nếu không thấy. Không ném lỗi: lỗi đọc video coi là
     không có đoạn kết."""
-    from backend.he_thong.services.co_so_tac_vu import FFMPEG, _tuy_chon_dau_vao_ffmpeg
+    from backend.shared.tac_vu.co_so_tac_vu import FFMPEG, _tuy_chon_dau_vao_ffmpeg
 
     if not thoi_luong or thoi_luong < 3 * DAI_TOI_DA:
         return None

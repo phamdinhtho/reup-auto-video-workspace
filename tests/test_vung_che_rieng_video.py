@@ -11,7 +11,7 @@ from unittest import mock
 
 from fastapi import HTTPException
 
-from backend.mo_hinh import AutoEdit, EditRegion, LibraryTrackRegions, WorkflowOptions
+from backend.shared.mo_hinh import AutoEdit, EditRegion, LibraryTrackRegions, WorkflowOptions
 from backend.kho_video.routes import kho as route
 from backend.dung_video.services import che_vung_dong, quy_trinh_chuan
 from backend.giong_noi.services import long_tieng
@@ -227,7 +227,7 @@ class ChinhSuaTuDongDungVungRiengTest(DungKho, unittest.TestCase):
 
 
 def co_audio(mp4) -> bool:
-    from backend.he_thong.services import co_so_tac_vu
+    from backend.shared.tac_vu import co_so_tac_vu
     return bool(co_so_tac_vu._do_file(str(mp4)).get("has_audio"))
 
 

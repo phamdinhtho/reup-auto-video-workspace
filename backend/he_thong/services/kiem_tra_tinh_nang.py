@@ -26,10 +26,11 @@ from urllib.parse import urlencode
 
 from fastapi import HTTPException
 
-from backend.cau_hinh import THU_MUC_DU_LIEU
+from backend.shared.cau_hinh import THU_MUC_DU_LIEU
 from backend.ai.services import chat_web, chatgpt_web, chu_anh_bia, dich, gemini_web, meta_web
 from backend.giong_noi.services import giong_vieneu, long_tieng, nhan_dang_giong
-from backend.he_thong.services import co_so_tac_vu, nhat_ky_loi
+from backend.he_thong.services import nhat_ky_loi
+from backend.shared.tac_vu import co_so_tac_vu
 from backend.kho_video.services import kho
 from backend.tai_ve.services import cookie_nen_tang, kham_pha, snap_wc, trinh_duyet_bilibili
 from backend.tai_ve.services.nen_tang import nhan_dien_nen_tang

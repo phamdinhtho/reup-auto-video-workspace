@@ -14,13 +14,13 @@ import time
 
 from fastapi import HTTPException
 
-from backend.cau_hinh import THU_MUC_DU_LIEU
+from backend.shared.cau_hinh import THU_MUC_DU_LIEU
 from backend.ai.services import chat_web
 from backend.ai.services import chatgpt_web
 from backend.ai.services import gemini_web
 from backend.ai.services import grok_web
 from backend.ai.services import meta_web
-from backend.he_thong.services.luu_tru import doc_json, ghi_json
+from backend.shared.du_lieu.luu_tru import doc_json, ghi_json
 
 CLEANUP_FILE = Path(os.environ.get("AI_CLEANUP_FILE") or THU_MUC_DU_LIEU / "ai_cleanup.json")
 KEEP_DEFAULT = 2

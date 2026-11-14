@@ -82,7 +82,7 @@ def _phien_ban_cong_cu() -> list:
         cac_dong.append("yt-dlp: không đọc được phiên bản")
     try:
         from backend.giong_noi.services import long_tieng
-        from backend.he_thong.services.co_so_tac_vu import CO_BIEN_TAP
+        from backend.shared.tac_vu.co_so_tac_vu import CO_BIEN_TAP
         cac_dong.append(f"ffmpeg (dựng, chỉnh sửa): {'sẵn sàng' if CO_BIEN_TAP else 'chưa có'}")
         cac_dong.append(f"Giọng đọc edge-tts: {'đã cài' if long_tieng._tts_installed() else 'chưa cài'} · nhận dạng giọng nói: {'sẵn sàng' if quy_trinh._stt_ready() else 'chưa có'}")
     except Exception:

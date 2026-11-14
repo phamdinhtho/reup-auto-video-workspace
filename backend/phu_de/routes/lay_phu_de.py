@@ -3,7 +3,7 @@
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.concurrency import run_in_threadpool
 
-from backend.mo_hinh import CapNhatNguonLoiGoc
+from backend.shared.mo_hinh import CapNhatNguonLoiGoc
 from backend.ai.services import chat_web, grok_web, meta_web, qwen_web
 from backend.tai_ve.services.nen_tang import nhan_dien_nen_tang
 from backend.phu_de.services import nguon_loi_goc

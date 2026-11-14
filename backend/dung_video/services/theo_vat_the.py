@@ -13,8 +13,8 @@ import subprocess
 
 from fastapi import HTTPException
 
-from backend.cau_hinh import THU_MUC_GOC
-from backend.he_thong.services.co_so_tac_vu import FFMPEG, _tuy_chon_dau_vao_ffmpeg
+from backend.shared.cau_hinh import THU_MUC_GOC
+from backend.shared.tac_vu.co_so_tac_vu import FFMPEG, _tuy_chon_dau_vao_ffmpeg
 
 
 THU_MUC_MO_HINH = Path(os.environ.get("TRACKER_MODEL_DIR") or Path(THU_MUC_GOC.anchor) / "Tools" / "tracker")
@@ -228,7 +228,7 @@ def theo_doi(nguon: str, giay_dau: float, hop: tuple, thoi_luong: float | None, 
 def chay_tac_vu(tac_vu: dict, nguon: str, hop: tuple, giay_dau: float, giay_cuoi: float | None, thoi_luong: float | None) -> None:
     """Chạy `theo_doi` trong luồng nền cho một tác vụ của `co_so_tac_vu._cac_tac_vu` (kind "track"): tiến độ ở `percent`, kết quả ở `result`.
     Dùng chung khe xử lý với chỉnh sửa/lồng tiếng nên không giành CPU với hai việc đang xuất."""
-    from backend.he_thong.services.co_so_tac_vu import _khe_bien_tap
+    from backend.shared.tac_vu.co_so_tac_vu import _khe_bien_tap
 
     with _khe_bien_tap:
         if tac_vu.get("cancel"):

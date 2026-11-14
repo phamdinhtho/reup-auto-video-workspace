@@ -54,7 +54,7 @@ def _tim_quy_trinh(ten: str):
 
 def _tuy_chon(nguon: dict, ten_quy_trinh: str | None = None):
     """(tuỳ chọn tính chữ ký của quy trình đã xử lý video | None, tên quy trình | None)."""
-    from backend.mo_hinh import WorkflowOptions
+    from backend.shared.mo_hinh import WorkflowOptions
     from backend.tu_dong_hoa.services import quy_trinh
     ten = ten_quy_trinh or (nguon.get("flow") or {}).get("by")
     tim = _tim_quy_trinh(ten) if ten else None

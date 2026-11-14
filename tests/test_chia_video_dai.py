@@ -11,9 +11,9 @@ from unittest import mock
 
 from fastapi import HTTPException
 
-from backend.mo_hinh import WorkflowOptions
+from backend.shared.mo_hinh import WorkflowOptions
 from backend.dung_video.services import chia_video_dai as cv
-from backend.he_thong.services import co_so_tac_vu
+from backend.shared.tac_vu import co_so_tac_vu
 from backend.kho_video.services import kho as lib
 from backend.tu_dong_hoa.services import quy_trinh
 

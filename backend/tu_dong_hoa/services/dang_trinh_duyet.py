@@ -32,10 +32,10 @@ from urllib.parse import parse_qs, quote, urlparse
 
 from fastapi import HTTPException
 
-from backend.cau_hinh import THU_MUC_DU_LIEU
+from backend.shared.cau_hinh import THU_MUC_DU_LIEU
 from backend.ai.services import chat_web, chatgpt_web, dich
-from backend.he_thong.services import trinh_duyet_chung
-from backend.he_thong.services.luu_tru import doc_json, ghi_json, tao_ma_moi
+from backend.shared.trinh_duyet import trinh_duyet_chung
+from backend.shared.du_lieu.luu_tru import doc_json, ghi_json, tao_ma_moi
 from backend.kho_video.services import kho as lib
 from backend.kho_video.services import chuoi_phan
 from backend.tai_ve.services import trinh_duyet_bilibili

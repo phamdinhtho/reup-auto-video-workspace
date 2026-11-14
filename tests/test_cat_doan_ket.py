@@ -6,10 +6,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from backend.mo_hinh import DubJob, EditSource
+from backend.shared.mo_hinh import DubJob, EditSource
 from backend.dung_video.services import doan_ket
 from backend.giong_noi.services import long_tieng
-from backend.he_thong.services import co_so_tac_vu
+from backend.shared.tac_vu import co_so_tac_vu
 
 from tests.moi_truong_long_tieng import HAVE_FFMPEG, DubEnvCase
 

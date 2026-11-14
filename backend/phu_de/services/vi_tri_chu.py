@@ -191,7 +191,7 @@ def quet(video: str, rong: int, cao: int, buoc: float, job: dict, thu_muc, tong_
     import subprocess
     from PIL import Image
 
-    from backend.he_thong.services.co_so_tac_vu import FFMPEG, _chay_tien_trinh, _kiem_tra_huy
+    from backend.shared.tac_vu.co_so_tac_vu import FFMPEG, _chay_tien_trinh, _kiem_tra_huy
 
     w, h = kich_thuoc_quet(rong, cao)
     cmd = [FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", video, "-an",
