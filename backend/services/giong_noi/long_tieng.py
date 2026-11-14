@@ -1336,10 +1336,14 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                             region = EditRegion(x=0, y=_mep_tren_dai_che(cover), w=1, h=cover.height, mode=cover.mode)
                             steps.append(_region_filter(region, 0, cur, cinfo["width"], cinfo["height"], 0.0, None))
                         cur = "[r0]"
-                    if burn and ov_idx is not None:
+                    # Gộp chỉnh sửa tự động (14/11/2026, người dùng: che, chèn logo/watermark TRƯỚC, đốt phụ đề SAU CÙNG rồi mã hoá một lần): ảnh phụ đề mới (Pillow) được
+                    # đốt sau chuỗi chỉnh sửa, nên che vùng/góc không đè lên phụ đề mới và logo, watermark nằm dưới phụ đề. Phạm vi gộp không cắt hay đổi khung hình nên cỡ ảnh
+                    # phụ đề (theo cỡ nguồn) vẫn khớp khung cuối. Bộ lọc `subtitles` của libass (khi thiếu Pillow) tính giờ theo nguồn nên giữ chỗ cũ, trước cắt đầu/cuối.
+                    dot_cuoi = gop is not None and burn and ov_idx is not None
+                    if burn and ov_idx is not None and not dot_cuoi:
                         steps.append(f"{cur}[{ov_idx}:v]overlay=0:0:eof_action=pass[vout]")
                         cur = "[vout]"
-                    elif burn:
+                    elif burn and ov_idx is None:
                         style = "FontSize=18,Outline=2,Shadow=0,MarginV=24"
                         steps.append(f"{cur}subtitles={burn_srt}.srt:force_style='{style}'[vout]")
                         cur = "[vout]"
@@ -1379,6 +1383,14 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                         steps += doi_ten_nhan(buoc_sua, "e_", giu=("gsrc",))
                         cmd += dau_vao_sua
                         cur = doi_ten_nhan([nhan_ra], "e_", giu=("gsrc",))[0]
+                        if dot_cuoi:
+                            # Ảnh phụ đề tính giờ theo NGUỒN: cắt đầu thì dịch mốc về 0 như hình (không `trim` để khung phụ đề đang hiện lúc điểm cắt không bị mất)
+                            nhan_phu_de = f"[{ov_idx}:v]"
+                            if cat_trong_do_thi and dau_cat > 0:
+                                steps.append(f"{nhan_phu_de}setpts=PTS-{dau_cat:.6f}/TB[gphude]")
+                                nhan_phu_de = "[gphude]"
+                            steps.append(f"{cur}{nhan_phu_de}overlay=0:0:eof_action=pass[gvout]")
+                            cur = "[gvout]"
                     if steps:
                         cmd += ["-filter_complex", ";".join(steps), "-map", cur]
                     else:
