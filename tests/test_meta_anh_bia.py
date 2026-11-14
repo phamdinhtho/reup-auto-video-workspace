@@ -1,4 +1,4 @@
-"""Meta AI tạo/sửa ảnh bìa (services/ai/meta_web.py: `generate_cover`, `chon_anh_ket_qua`), dùng làm AI phụ khi Gemini hết hạn mức. Trang giả, không mở trình duyệt thật."""
+"""Meta AI tạo/sửa ảnh bìa (ai/services/meta_web.py: `generate_cover`, `chon_anh_ket_qua`), dùng làm AI phụ khi Gemini hết hạn mức. Trang giả, không mở trình duyệt thật."""
 
 import json
 from pathlib import Path
@@ -8,7 +8,7 @@ from unittest import mock
 
 from PIL import Image
 
-from backend.services.ai import meta_web
+from backend.ai.services import meta_web
 
 
 def _anh(thu_muc: Path) -> Path:

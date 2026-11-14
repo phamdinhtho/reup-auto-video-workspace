@@ -5,8 +5,8 @@ import unittest
 from unittest import mock
 
 from backend.mo_hinh import WorkflowOptions
-from backend.services.tu_dong_hoa import quy_trinh
-from backend.services.dung_video import quy_trinh_chuan
+from backend.tu_dong_hoa.services import quy_trinh
+from backend.dung_video.services import quy_trinh_chuan
 
 ITEM = {"id": "a1", "platform": "Bilibili", "url": "https://www.bilibili.com/video/BV1xx"}
 HARD = {"pos": "bottom", "lang": "zh"}

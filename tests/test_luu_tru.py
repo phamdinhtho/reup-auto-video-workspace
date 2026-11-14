@@ -1,4 +1,4 @@
-"""Kiểm tra backend/services/he_thong/luu_tru.py. Chạy: python -m unittest tests.test_luu_tru"""
+"""Kiểm tra backend/he_thong/services/luu_tru.py. Chạy: python -m unittest tests.test_luu_tru"""
 
 from pathlib import Path
 import tempfile
@@ -6,7 +6,7 @@ import unittest
 
 from fastapi import HTTPException
 
-from backend.services.he_thong.luu_tru import doc_json, ghi_json, ghi_rieng_tu, tao_ma_moi
+from backend.he_thong.services.luu_tru import doc_json, ghi_json, ghi_rieng_tu, tao_ma_moi
 
 
 class LuuTruTest(unittest.TestCase):

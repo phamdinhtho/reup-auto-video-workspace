@@ -1,12 +1,12 @@
 """Video YouTube chỉ dành cho hội viên trả phí (members-only): thông báo tiếng Việt thay cho lỗi nguyên văn của yt-dlp
-(services/tai_ve/phan_tich_video.py: `phan_tich_hoac_bao_loi`, `la_loi_thanh_vien`)."""
+(tai_ve/services/phan_tich_video.py: `phan_tich_hoac_bao_loi`, `la_loi_thanh_vien`)."""
 
 import unittest
 from unittest import mock
 
 from fastapi import HTTPException
 
-from backend.services.tai_ve import phan_tich_video as pt
+from backend.tai_ve.services import phan_tich_video as pt
 
 LOI_YT_DLP = ("ERROR: [youtube] lKHgUx1l8pg: Join this channel to get access to members-only content like this video, "
               "and other exclusive perks.")

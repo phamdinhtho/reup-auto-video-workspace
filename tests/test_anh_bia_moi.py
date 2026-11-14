@@ -1,4 +1,4 @@
-"""Ảnh bìa mới của thành phẩm giữ video gốc (services/dung_video/anh_bia_moi.py): chọn khung KHÁC ảnh bìa gốc rồi in tên lên.
+"""Ảnh bìa mới của thành phẩm giữ video gốc (dung_video/services/anh_bia_moi.py): chọn khung KHÁC ảnh bìa gốc rồi in tên lên.
 Dùng ffmpeg thật với video mẫu `testsrc2` (bỏ qua nếu máy không có ffmpeg, Pillow hoặc numpy)."""
 
 import subprocess
@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from backend.services.dung_video import anh_bia_moi
+from backend.dung_video.services import anh_bia_moi
 
 CO_THE, LY_DO = anh_bia_moi.san_sang()
 

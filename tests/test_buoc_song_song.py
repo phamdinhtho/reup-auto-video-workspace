@@ -10,8 +10,8 @@ from pathlib import Path
 from unittest import mock
 
 from backend.mo_hinh import AutoEdit, CoverCorners, CoverText
-from backend.services.dung_video import tim_chu_can_che as tc
-from backend.services.giong_noi import long_tieng as lt
+from backend.dung_video.services import tim_chu_can_che as tc
+from backend.giong_noi.services import long_tieng as lt
 from tests.test_che_chu_o_goc import tao_video_goc
 from tests.test_che_chu_theo_noi_dung import _san_sang_that, doc_khung
 

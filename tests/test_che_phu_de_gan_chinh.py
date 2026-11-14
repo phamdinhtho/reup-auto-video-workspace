@@ -5,8 +5,8 @@ import unittest
 from pathlib import Path
 
 from backend.mo_hinh import CoverSubs, SubStyle
-from backend.services.giong_noi import long_tieng as dub
-from backend.services.phu_de import che_phu_de, dot_phu_de
+from backend.giong_noi.services import long_tieng as dub
+from backend.phu_de.services import che_phu_de, dot_phu_de
 
 
 class MepTrenDaiChe(unittest.TestCase):

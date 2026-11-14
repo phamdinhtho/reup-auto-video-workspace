@@ -10,10 +10,10 @@ import time
 import unittest
 from unittest import mock
 
-from backend.services.giong_noi import long_tieng
-from backend.services.he_thong import co_so_tac_vu
-from backend.services.tu_dong_hoa import quy_trinh
-from backend.services.kho_video import kho as lib
+from backend.giong_noi.services import long_tieng
+from backend.he_thong.services import co_so_tac_vu
+from backend.tu_dong_hoa.services import quy_trinh
+from backend.kho_video.services import kho as lib
 
 FFMPEG = shutil.which("ffmpeg")
 HAVE_FFMPEG = bool(FFMPEG and shutil.which("ffprobe"))

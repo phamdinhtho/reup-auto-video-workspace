@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from backend.services.ai import chat_web, gemini_web, meta_web, don_dep_phien
+from backend.ai.services import chat_web, gemini_web, meta_web, don_dep_phien
 
 
 class FakeCdp:

@@ -11,9 +11,9 @@ from unittest import mock
 
 from fastapi import HTTPException
 
-from backend.services.he_thong import dong_bo_firebase as fb
-from backend.services.he_thong import luu_tru
-from backend.services.kho_video import kho
+from backend.he_thong.services import dong_bo_firebase as fb
+from backend.he_thong.services import luu_tru
+from backend.kho_video.services import kho
 from tests.test_dong_bo_firebase import FirebaseGia
 
 

@@ -5,8 +5,8 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from backend.services.he_thong import co_so_tac_vu
-from backend.services.tai_ve import snap_wc
+from backend.he_thong.services import co_so_tac_vu
+from backend.tai_ve.services import snap_wc
 from tests.moi_truong_long_tieng import HAVE_FFMPEG, ff
 
 TIEU_DE = "兰州马拉松！1500米海拔亚高原，高温、高原还碰上大雨"

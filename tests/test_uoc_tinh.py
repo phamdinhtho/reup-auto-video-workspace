@@ -1,4 +1,4 @@
-"""Ước tính thời gian xử lý (services/he_thong/uoc_tinh.py): học từ lần chạy thật, hệ số khởi điểm khi chưa có mẫu."""
+"""Ước tính thời gian xử lý (he_thong/services/uoc_tinh.py): học từ lần chạy thật, hệ số khởi điểm khi chưa có mẫu."""
 
 import asyncio
 from pathlib import Path
@@ -6,10 +6,10 @@ import tempfile
 import unittest
 from unittest import mock
 
-from backend.routes.kho_video import kho as routes
+from backend.kho_video.routes import kho as routes
 from backend.mo_hinh import LibraryEstimate
-from backend.services.he_thong import uoc_tinh
-from backend.services.kho_video import kho as lib
+from backend.he_thong.services import uoc_tinh
+from backend.kho_video.services import kho as lib
 
 
 class CaUocTinh(unittest.TestCase):

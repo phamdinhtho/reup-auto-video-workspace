@@ -1,12 +1,12 @@
 """Quy trình theo lịch (tầng Xử lý): "xong" là dựng xong VÀ đã lưu thành phẩm vào Kho; video dựng xong mà chưa có thành phẩm (tác vụ còn file) được lưu
 thành phẩm TRƯỚC video mới. Quy trình KHÔNG lấy video từ kênh và KHÔNG đăng (hai việc đó thuộc tầng Lưu trữ và Studio)
-(services/tu_dong_hoa/quy_trinh.py: _xong_xu_ly, _ke_hoach_lam_not, _lam_not, _public, _run)."""
+(tu_dong_hoa/services/quy_trinh.py: _xong_xu_ly, _ke_hoach_lam_not, _lam_not, _public, _run)."""
 
 from types import SimpleNamespace
 import unittest
 from unittest import mock
 
-from backend.services.tu_dong_hoa import quy_trinh as wfs
+from backend.tu_dong_hoa.services import quy_trinh as wfs
 
 
 def _goc(ma, xong=True, **them):

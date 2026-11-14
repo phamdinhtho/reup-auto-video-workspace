@@ -1,7 +1,7 @@
 # Quy trình chuẩn
 
 Một danh sách công đoạn duy nhất mà mọi nơi trong AutoReup dùng chung để biết "video đi qua những bước nào, bước nào
-phụ thuộc bước nào, bước nào phải làm lại khi đổi cấu hình". Mã nguồn: `backend/services/dung_video/quy_trinh_chuan.py`
+phụ thuộc bước nào, bước nào phải làm lại khi đổi cấu hình". Mã nguồn: `backend/dung_video/services/quy_trinh_chuan.py`
 (`STAGES`). Trạng thái từng công đoạn của một video lưu ở chỉ mục Kho (`item["stages"]`).
 
 ## Các công đoạn
@@ -71,7 +71,7 @@ Ví dụ: đổi giọng nam/nữ → `voice`, `render`, `edit`, `qc`, `publish`
 Tab **Kho**, bấm một video gốc để mở hộp xem video: mục **Các bước xử lý** liệt kê công đoạn (chỉ những bước áp dụng
 với quy trình đã xử lý video đó), trạng thái từng bước, thông báo lỗi nếu có, và nút **Chạy lại từ bước này**
 (có hỏi xác nhận; không hiện khi video đang chạy). Thành phẩm và video chưa qua quy trình nào thì không hiện mục này.
-Danh sách lấy hết từ backend nên thêm công đoạn mới ở `backend/services/dung_video/quy_trinh_chuan.py` là tự hiện, không sửa giao diện.
+Danh sách lấy hết từ backend nên thêm công đoạn mới ở `backend/dung_video/services/quy_trinh_chuan.py` là tự hiện, không sửa giao diện.
 
 Tab **Quy trình** chạy lại ngay, không chờ quy trình theo lịch: bấm một bước ở dải công đoạn phía trên, hoặc icon ↻ ở bước
 tương ứng trong danh sách **Tiến trình** (hiện khi không có video nào đang chạy). Giao diện hỏi xác nhận (liệt kê các bước sẽ
@@ -119,7 +119,7 @@ mục Kho ────────────────────┴─► 
 
 ## Thêm một công đoạn
 
-1. Thêm một dòng `Stage(...)` vào `STAGES` ở `backend/services/dung_video/quy_trinh_chuan.py`, đúng thứ tự (đứng sau mọi công đoạn nó cần; sai thứ tự
+1. Thêm một dòng `Stage(...)` vào `STAGES` ở `backend/dung_video/services/quy_trinh_chuan.py`, đúng thứ tự (đứng sau mọi công đoạn nó cần; sai thứ tự
    hoặc trùng mã thì lỗi ngay lúc import). Khai báo `needs`, `options` (khoá của `WorkflowOptions` làm đổi kết quả) và
    `when` (khi nào áp dụng).
 2. Nếu công đoạn có tuỳ chọn mới, thêm trường vào `WorkflowOptions` (`backend/mo_hinh.py`).
@@ -162,6 +162,6 @@ Thành phẩm không còn bị xoá sau 7 ngày nếu nó đang là kết quả 
   (vd. khung hình của chỉnh sửa tự động) thì chỉ làm lại bước đó; đổi tuỳ chọn dựng thì dựng lại. Đổi cách dựng trong code thì tăng `RENDER_VERSION`.
   "Chạy lại từ bước này" ở dựng/chỉnh sửa xoá bản đã lưu của bước đó (`invalidate`).
 - **Xem kết quả đã lưu**: nút "Xem" ở "Các bước xử lý" (trang Kho) gọi `GET /api/library/{id}/stages/{key}/result`
-  (`services/dung_video/xem_ket_qua_buoc.py`): lời gốc, bản dịch theo ngôn ngữ, nghe từng bản tiếng (`/api/library/{id}/voice/{lang}`),
+  (`dung_video/services/xem_ket_qua_buoc.py`): lời gốc, bản dịch theo ngôn ngữ, nghe từng bản tiếng (`/api/library/{id}/voice/{lang}`),
   xem video đã dựng / chỉnh sửa (`/api/library/{id}/render/{dub|edit}`), số đo kiểm tra, ảnh bìa, trạng thái Studio. Mỗi bước có một
   hàm trong `VIEWERS`; thêm công đoạn mới thì thêm hàm xem tương ứng (test kiểm tra mọi công đoạn đều có).

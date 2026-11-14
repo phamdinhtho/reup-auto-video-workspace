@@ -6,8 +6,8 @@ import tempfile
 import unittest
 from unittest import mock
 
-from backend.services.kho_video import kho as lib
-from backend.services.tu_dong_hoa import dang_trinh_duyet as dang
+from backend.kho_video.services import kho as lib
+from backend.tu_dong_hoa.services import dang_trinh_duyet as dang
 
 KENH_A = "UC" + "a" * 22
 KENH_B = "UC" + "b" * 22

@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from backend.services.tu_dong_hoa import dang_trinh_duyet as dang
+from backend.tu_dong_hoa.services import dang_trinh_duyet as dang
 from tests import test_dang_trinh_duyet as td      # chỉ mượn cửa sổ giả và nền của hàng đợi; không import trực tiếp lớp TestCase (unittest sẽ chạy lặp)
 
 CuaSoGia, LINK = td.CuaSoGia, td.LINK

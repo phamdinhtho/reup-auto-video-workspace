@@ -1,4 +1,4 @@
-"""Ảnh bìa tiếng Việt trong quy trình theo lịch và khi gửi sang Studio (services/ai/anh_bia_viet.py, workflows.py, studio.py)."""
+"""Ảnh bìa tiếng Việt trong quy trình theo lịch và khi gửi sang Studio (ai/services/anh_bia_viet.py, workflows.py, studio.py)."""
 
 import tempfile
 import unittest
@@ -8,8 +8,8 @@ from unittest import mock
 from fastapi import HTTPException
 
 from backend.mo_hinh import WorkflowOptions
-from backend.services.ai import anh_bia_viet
-from backend.services.tu_dong_hoa import quy_trinh
+from backend.ai.services import anh_bia_viet
+from backend.tu_dong_hoa.services import quy_trinh
 
 
 def _opts(**kw):

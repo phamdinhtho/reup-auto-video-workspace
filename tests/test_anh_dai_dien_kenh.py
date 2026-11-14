@@ -9,9 +9,9 @@ from unittest import mock
 
 from fastapi import HTTPException
 
-from backend.routes.kho_video.kenh import api_profiles_refresh
-from backend.services.tai_ve import kham_pha
-from backend.services.kho_video import kenh
+from backend.kho_video.routes.kenh import api_profiles_refresh
+from backend.tai_ve.services import kham_pha
+from backend.kho_video.services import kenh
 
 
 def _card(face="http://i1.hdslb.com/bfs/face/abc.jpg", name="小贝饿了"):
@@ -73,7 +73,7 @@ class RefreshRouteTest(unittest.TestCase):
 
     def test_fills_avatar_and_replaces_placeholder_name(self):
         self._save([{"id": "p1", "platform": "Bilibili", "name": "31220044", "url": "https://space.bilibili.com/31220044", "avatar": None}])
-        with mock.patch("backend.routes.kho_video.kenh.fetch_profile_info",
+        with mock.patch("backend.kho_video.routes.kenh.fetch_profile_info",
                         return_value={"name": "小贝饿了", "avatar": "https://i1.hdslb.com/bfs/face/abc.jpg"}):
             out = asyncio.run(api_profiles_refresh("p1"))
         self.assertEqual(out["avatar"], "https://i1.hdslb.com/bfs/face/abc.jpg")
@@ -82,7 +82,7 @@ class RefreshRouteTest(unittest.TestCase):
 
     def test_keeps_a_name_the_user_already_has(self):
         self._save([{"id": "p1", "platform": "Bilibili", "name": "Tên tôi đặt", "url": "https://space.bilibili.com/31220044", "avatar": None}])
-        with mock.patch("backend.routes.kho_video.kenh.fetch_profile_info",
+        with mock.patch("backend.kho_video.routes.kenh.fetch_profile_info",
                         return_value={"name": "小贝饿了", "avatar": "https://i1.hdslb.com/x.jpg"}):
             out = asyncio.run(api_profiles_refresh("p1"))
         self.assertEqual(out["name"], "Tên tôi đặt")
@@ -90,14 +90,14 @@ class RefreshRouteTest(unittest.TestCase):
     def test_nothing_changes_when_info_is_empty_or_not_https(self):
         self._save([{"id": "p1", "platform": "Bilibili", "name": "N", "url": "https://space.bilibili.com/31220044", "avatar": None}])
         for info in ({}, {"avatar": "http://insecure.example/a.jpg"}):
-            with mock.patch("backend.routes.kho_video.kenh.fetch_profile_info", return_value=info):
+            with mock.patch("backend.kho_video.routes.kenh.fetch_profile_info", return_value=info):
                 out = asyncio.run(api_profiles_refresh("p1"))
             self.assertIsNone(out["avatar"])
 
     def test_existing_avatar_skips_network(self):
         self._save([{"id": "p1", "platform": "Bilibili", "name": "N", "url": "https://space.bilibili.com/31220044",
                      "avatar": "https://i1.hdslb.com/old.jpg"}])
-        with mock.patch("backend.routes.kho_video.kenh.fetch_profile_info") as f:
+        with mock.patch("backend.kho_video.routes.kenh.fetch_profile_info") as f:
             out = asyncio.run(api_profiles_refresh("p1"))
         f.assert_not_called()
         self.assertEqual(out["avatar"], "https://i1.hdslb.com/old.jpg")

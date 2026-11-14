@@ -68,7 +68,7 @@ profiles = [
 
 # Quy trình theo lịch: tạo qua service để đúng hình dạng dữ liệu, rồi cố định mã và thời gian tạo
 from backend.mo_hinh import WorkflowOptions  # noqa: E402
-from backend.services.tu_dong_hoa import quy_trinh
+from backend.tu_dong_hoa.services import quy_trinh
 
 quy_trinh.create(
     "Quy trình A", WorkflowOptions(mode="dub", langs=["vi", "en"], gender="Female"), ["YouTube"], 5,

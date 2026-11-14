@@ -10,10 +10,10 @@ from fastapi import HTTPException
 from pydantic import ValidationError
 
 from backend.mo_hinh import AutoEdit, EditCrop, EditJob, WorkflowOptions
-from backend.services.dung_video import bien_tap
-from backend.services.dung_video import quy_trinh_chuan
-from backend.services.giong_noi import long_tieng
-from backend.services.he_thong.co_so_tac_vu import FFMPEG, FFPROBE
+from backend.dung_video.services import bien_tap
+from backend.dung_video.services import quy_trinh_chuan
+from backend.giong_noi.services import long_tieng
+from backend.he_thong.services.co_so_tac_vu import FFMPEG, FFPROBE
 
 VIDEO = ("/tmp/v.mp4", "mp4", {"has_video": True, "vcodec": "h264", "acodec": "aac"})
 # Khung đỏ trong ảnh người dùng gửi: bỏ viền trái/trên (logo "AI | T16") và góc phải (logo kênh)

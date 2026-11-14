@@ -2,8 +2,8 @@
 import unittest
 from unittest import mock
 
-from backend.services.dung_video import quy_trinh_chuan as chuan
-from backend.services.tang import san_sang
+from backend.dung_video.services import quy_trinh_chuan as chuan
+from backend.tang.services import san_sang
 
 
 def b(key, state="done", label=None, **kw):

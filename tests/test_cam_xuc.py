@@ -12,10 +12,10 @@ import wave
 from unittest import mock
 
 from backend.mo_hinh import DubJob, EditSource, WorkflowOptions
-from backend.services.ai import chat_web, dich_dai
-from backend.services.dung_video import quy_trinh_chuan
-from backend.services.giong_noi import cam_xuc, giong_vieneu, long_tieng
-from backend.services.kho_video import kho
+from backend.ai.services import chat_web, dich_dai
+from backend.dung_video.services import quy_trinh_chuan
+from backend.giong_noi.services import cam_xuc, giong_vieneu, long_tieng
+from backend.kho_video.services import kho
 
 from tests.moi_truong_long_tieng import HAVE_FFMPEG, DubEnvCase, ff
 
@@ -496,7 +496,7 @@ class TacVuCamXucTest(DubEnvCase):
         self.assertTrue(any("không gắn được nhãn cảm xúc" in w for w in job["result"]["warnings"]))
 
     def test_buoc_nay_thuoc_cong_doan_long_tieng_cua_quy_trinh(self):
-        from backend.services.tu_dong_hoa import quy_trinh
+        from backend.tu_dong_hoa.services import quy_trinh
         buoc = [{"key": "emotion", "name": "Gắn nhãn cảm xúc", "status": "done"}, {"key": "render", "name": "x", "status": "done"}]
         chia = quy_trinh._buoc_theo_cong_doan(buoc)
         self.assertEqual([b["key"] for b in chia["voice"]], ["emotion"])
@@ -513,7 +513,7 @@ class TuyChonVaChuKyTest(unittest.TestCase):
 
     def test_build_request_luon_bat_ke_ca_quy_trinh_cu_luu_emotion_false(self):
         """Quy trình tạo trước đây có thể lưu emotion=false: `_build_request` bỏ qua giá trị đó."""
-        from backend.services.tu_dong_hoa import quy_trinh
+        from backend.tu_dong_hoa.services import quy_trinh
         item = {"id": "a1", "platform": "Bilibili", "title": "Tên gốc", "description": "Mô tả gốc", "duration": 60, "size": 1, "rel": "x.mp4"}
         for gia_tri in (True, False):
             opts = WorkflowOptions(langs=["vi"], emotion=gia_tri)

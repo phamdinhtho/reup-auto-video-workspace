@@ -6,20 +6,20 @@ Viết 06/11/2026. Mục tiêu: chia AutoReup thành 3 tầng độc lập, mỗ
 
 | Tầng | Nhiệm vụ | Vào | Ra | Module (hiện có) |
 |---|---|---|---|---|
-| 1. `luu_tru` | Lấy video về Kho, giữ Kho | link, kênh đã lưu | mục Kho có file | `tai_ve`, `kho_video`, `tu_dong_hoa/lich.py` |
-| 2. `xu_ly` | Xử lý video chưa xử lý: nhận dạng, dịch, lồng tiếng, phụ đề, dựng, ảnh bìa | mục Kho chưa xử lý | thành phẩm trong Kho | `giong_noi`, `phu_de`, `dung_video`, `ai`, `tu_dong_hoa/quy_trinh.py` |
+| 1. `luu_tru` | Lấy video về Kho, giữ Kho | link, kênh đã lưu | mục Kho có file | `tai_ve`, `kho_video`, `tu_dong_hoa/services/lich.py` |
+| 2. `xu_ly` | Xử lý video chưa xử lý: nhận dạng, dịch, lồng tiếng, phụ đề, dựng, ảnh bìa | mục Kho chưa xử lý | thành phẩm trong Kho | `giong_noi`, `phu_de`, `dung_video`, `ai`, `tu_dong_hoa/services/quy_trinh.py` |
 | 3. `studio` | Đăng thành phẩm và nội dung bài viết | thành phẩm trong Kho | bài đã đăng | `noi_dung`, `tu_dong_hoa/{dang_trinh_duyet,gui_studio,bai_dang}.py` |
 
 **Luật phụ thuộc:** tầng sau chỉ ĐỌC dữ liệu của tầng trước qua Kho (`kho_video.kho`); tầng trước không gọi tầng sau. Ba tầng nói chuyện với nhau chỉ bằng dữ liệu trong Kho (mục có file → mục có `product` → mục `completed`), không gọi hàm của nhau.
 
-**Đã làm (lượt này):** thanh bên và trang Điều phối theo 3 tầng; bộ lịch việc riêng cho mỗi tầng (`services/he_thong/lich_tang.py`, loại việc ở `services/tang/`, API `/api/tang`). Chưa di chuyển file; các module cũ giữ nguyên chỗ, tầng chỉ là lớp đăng ký việc lịch lên chúng.
+**Đã làm (lượt này):** thanh bên và trang Điều phối theo 3 tầng; bộ lịch việc riêng cho mỗi tầng (`he_thong/services/lich_tang.py`, loại việc ở `tang/services/`, API `/api/tang`). Chưa di chuyển file; các module cũ giữ nguyên chỗ, tầng chỉ là lớp đăng ký việc lịch lên chúng.
 
 **Giao diện tầng 2 (06/11/2026):** thanh bên chỉ còn MỘT mục "Quy trình" dưới ② Xử lý video; ba trang Quy trình (`schedule.html`), Chạy thủ công (`flow.html`) và Chỉnh sửa video (`edit.html`) là ba tab của nó, chung một tiêu đề và dải **Kho (chưa xử lý) → Đang xử lý → Thành phẩm → Studio (chờ đăng)** (`js/shared/xu-ly-head.js`). Thành phẩm chỉ được lưu khi xong MỌI bước của quy trình (`_save_product` chạy sau khi tác vụ dựng xong). Mục tiêu đã chốt: tầng 2 chỉ lấy video trong Kho và xử lý theo loại quy trình; lấy video từ kênh là việc của tầng 1, đăng là việc của tầng 3. **Phần cưỡng chế ở backend chưa làm** (xem dưới).
 
-**Đã tách (06/11/2026):** quy trình (tầng 2) chỉ lấy video có sẵn trong Kho, xử lý theo loại quy trình và lưu thành phẩm khi xong mọi bước. Lấy video từ kênh là việc của tầng Lưu trữ (`crawl_mot_kenh`, `quet_kenh`), đăng là việc của tầng Studio (`dang_thanh_pham`, tự Hoàn thành khi đăng đủ). Cấu hình cũ của quy trình (lấy video từ kênh, nơi đăng) được chuyển một lần thành việc lịch TẮT (`services/tang/chuyen_quy_trinh.py`); `crawl.profiles` ở lại làm nguồn. Khung "Lấy video theo lịch" nằm ở trang Kênh đã lưu, "Nơi đăng" có trang riêng ở tầng Studio. Tab "3 · Reup nguyên bản" (một nút xuyên ba tầng) đã gỡ.
+**Đã tách (06/11/2026):** quy trình (tầng 2) chỉ lấy video có sẵn trong Kho, xử lý theo loại quy trình và lưu thành phẩm khi xong mọi bước. Lấy video từ kênh là việc của tầng Lưu trữ (`crawl_mot_kenh`, `quet_kenh`), đăng là việc của tầng Studio (`dang_thanh_pham`, tự Hoàn thành khi đăng đủ). Cấu hình cũ của quy trình (lấy video từ kênh, nơi đăng) được chuyển một lần thành việc lịch TẮT (`tang/services/chuyen_quy_trinh.py`); `crawl.profiles` ở lại làm nguồn. Khung "Lấy video theo lịch" nằm ở trang Kênh đã lưu, "Nơi đăng" có trang riêng ở tầng Studio. Tab "3 · Reup nguyên bản" (một nút xuyên ba tầng) đã gỡ.
 
 **Còn lại (nợ kiến trúc):**
-1. `kho_video/kho.py` import ngược `tu_dong_hoa` (1 chỗ) và `tai_ve` nhiều chỗ: đúng chiều (tầng 1 dùng tải), nhưng `ai`/`phu_de` cũng gọi `kho_video`, cần gom lối vào Kho thành một mặt phẳng hẹp.
+1. `kho_video/services/kho.py` import ngược `tu_dong_hoa` (1 chỗ) và `tai_ve` nhiều chỗ: đúng chiều (tầng 1 dùng tải), nhưng `ai`/`phu_de` cũng gọi `kho_video`, cần gom lối vào Kho thành một mặt phẳng hẹp.
 2. Các bộ hẹn giờ cũ (khung lấy video theo lịch, quy trình theo lịch, tab Nội dung, tự đồng bộ Studio) vẫn chạy luồng riêng; việc lịch của tầng là cách thứ hai để kích hoạt cùng chức năng. Hai đường cùng chạy thì khoá sẵn có chặn trùng (quy trình trả 409 khi máy bận, bộ đăng bỏ qua nơi đã có bài).
 3. Công đoạn `publish` còn trong `quy_trinh_chuan.STAGES` (luôn tắt với quy trình mới) để dấu cũ không bị mất; có thể gỡ khi không cần xem lịch sử cũ.
 
@@ -35,7 +35,7 @@ Mỗi việc = loại việc + tham số + lịch (mỗi N giờ, hoặc hằng 
 | `studio` | `dang_thanh_pham` | `dich_ids`, `limit` (1–10), `nhan_ai` | ĐĂNG CÔNG KHAI. Không có việc mặc định. Bỏ qua thành phẩm có lần đăng trước lỗi hoặc đang chờ đăng |
 | `studio` | `quet_noi_dung` | không | một lượt quét tab Nội dung (cài đặt từng Page vẫn quyết định làm gì) |
 
-API: `GET /api/tang`, `GET|POST /api/tang/{tang}/viec`, `PUT|DELETE /api/tang/{tang}/viec/{id}`, `POST /api/tang/{tang}/viec/{id}/chay`, `GET /api/tang/{tang}/lich-su`. Hàm xử lý chỉ KHỞI ĐỘNG việc nền (quy trình, crawl) thì lần chạy ghi "đã bắt đầu"; kết quả thật xem ở chính chỗ của việc đó (tab Quy trình, tab Lịch, Kho). Thêm loại việc = viết hàm và gọi `lich_tang.dang_ky(...)` trong `services/tang/tang_<tầng>.py`. Tắt hẳn bằng `LICH_TANG=0`. Giao diện: trang `tang.html` (dải 3 tầng kèm số liệu thật từ Kho, bảng việc lịch từng tầng, hộp thoại thêm/sửa theo từng loại việc) và thanh bên xếp mục theo 3 tầng.
+API: `GET /api/tang`, `GET|POST /api/tang/{tang}/viec`, `PUT|DELETE /api/tang/{tang}/viec/{id}`, `POST /api/tang/{tang}/viec/{id}/chay`, `GET /api/tang/{tang}/lich-su`. Hàm xử lý chỉ KHỞI ĐỘNG việc nền (quy trình, crawl) thì lần chạy ghi "đã bắt đầu"; kết quả thật xem ở chính chỗ của việc đó (tab Quy trình, tab Lịch, Kho). Thêm loại việc = viết hàm và gọi `lich_tang.dang_ky(...)` trong `tang/services/tang_<tầng>.py`. Tắt hẳn bằng `LICH_TANG=0`. Giao diện: trang `tang.html` (dải 3 tầng kèm số liệu thật từ Kho, bảng việc lịch từng tầng, hộp thoại thêm/sửa theo từng loại việc) và thanh bên xếp mục theo 3 tầng.
 
 ## 3. Cơ sở dữ liệu: SQLite là chính (đã chốt 06/11/2026)
 

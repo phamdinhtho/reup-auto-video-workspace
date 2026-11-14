@@ -1,0 +1,2016 @@
+"""Kho: lưu file video thật vào một thư mục trên máy chạy ClipNest (mặc định data/library/).
+
+Đây là phần lõi: chỉ mục, đường dẫn, các mục, dấu quy trình/đăng, sổ tác vụ. Việc tải về nằm ở library_save.py
+(một link, một lô) và library_crawl.py (cả kênh).
+
+Chỉ nguồn do chính server phân tích ra (qua detect_platform + analyze_video) được tải về kho; không nhận
+URL CDN hay đường dẫn tuỳ ý từ trình duyệt. File xếp trong thư mục dễ đọc: <Nền tảng>/<Kênh>/<tiêu đề>.mp4
+(ảnh xem trước cùng tên .jpg); đường dẫn tương đối nằm trong index.json (`rel`), tên do server tự dựng từ
+dữ liệu phân tích. Video chỉ có hình và tiếng tách riêng (Bilibili, YouTube chất lượng cao) được lưu thành
+hai file `<tiêu đề> (hình).mp4` + `<tiêu đề> (tiếng).m4a`, không ghép: bước xử lý sau này tự ghép/lồng tiếng.
+Đặt LIBRARY=0 để tắt, LIBRARY_DIR để đổi thư mục.
+"""
+
+import copy
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import threading
+import time
+import unicodedata
+from urllib.parse import parse_qs, urlparse
+
+from fastapi import HTTPException
+
+from backend.cau_hinh import THU_MUC_DU_LIEU
+from backend.tai_ve.services.phan_tich_video import MO_TA_TOI_DA
+from backend.he_thong.services.luu_tru import chu_ky_file, doc_json, ghi_json, tao_ma_moi
+
+
+LIBRARY_ENABLED = os.environ.get("LIBRARY", "1") != "0"
+LIBRARY_DIR = Path(os.environ.get("LIBRARY_DIR") or THU_MUC_DU_LIEU / "library")
+LEGACY_FILES_DIR = LIBRARY_DIR / "files"   # bản cũ: files/<mã>.<đuôi>, tự chuyển sang cấu trúc mới
+INDEX_FILE = LIBRARY_DIR / "index.json"
+
+CHECK_MAX_URLS = 100
+ACTIVE_STATUSES = ("queued", "analyzing", "downloading", "processing")   # tác vụ còn chạy (processing: chia/nối video)
+PUBLISH_STATUSES = ("sent", "partial", "published", "error")   # dấu gửi sang Studio của một thành phẩm; không có = chưa gửi
+FLOW_STATUSES = ("running", "paused", "done", "error")   # dấu quy trình lồng tiếng của một mục; không có dấu = chưa xử lý
+
+_index_lock = threading.Lock()
+_index_cache: tuple | None = None   # (chữ ký file, các mục, theo mã, theo khoá): bản chụp CHỈ ĐỌC cho hàm tra cứu
+_jobs: dict = {}              # job_id -> {status, percent, url, key, title, item, error, cancel}; library_save và mediatools ghi vào
+_jobs_lock = threading.Lock()
+
+
+def require_library() -> None:
+    if not LIBRARY_ENABLED:
+        raise HTTPException(503, "Kho đang tắt (LIBRARY=0).")
+
+
+# ---------------------------------------------------------------- khoá video
+# Link tải trực tiếp (file mp4/flv đã ký) của CDN Bilibili: người dùng dán thẳng, không qua trang video. Chỉ nhận đúng các host
+# của Bilibili (không nhận host tuỳ ý: tránh biến server thành proxy mở/SSRF).
+CDN_HOST = re.compile(r"^(?:[a-z0-9-]+\.)+bilivideo\.(?:com|cn)$|^upos-[a-z0-9-]+\.akamaized\.net$")
+CDN_PATH = re.compile(r"^/upgcxcode/.+/(\d{5,})-\d+-\d+\.(?:mp4|flv)$", re.I)
+
+
+def cdn_video_id(url: str) -> str | None:
+    """Mã số video trong một link tải trực tiếp của CDN Bilibili (https, host và đường dẫn đúng dạng); None nếu không phải."""
+    try:
+        u = urlparse((url or "").strip())
+    except ValueError:
+        return None
+    host = (u.hostname or "").lower()
+    if u.scheme != "https" or u.username or u.password or u.port not in (None, 443) or not CDN_HOST.match(host):
+        return None
+    m = CDN_PATH.match(u.path)
+    return m.group(1) if m else None
+
+
+def video_key(url: str) -> str:
+    """Khoá ổn định của một video: các dạng link khác nhau của cùng video ra cùng khoá."""
+    cdn = cdn_video_id(url)
+    if cdn:
+        return f"bilibili:cdn:{cdn}"                  # cùng video ở chất lượng khác có cùng mã số
+    u = urlparse(url)
+    host = re.sub(r"^(www|m)\.", "", (u.hostname or "").lower())
+    qs = parse_qs(u.query)
+    yt = host == "youtu.be" or host.endswith("youtube.com")
+    vid = ""
+    if host == "youtu.be":
+        vid = u.path.strip("/").split("/")[0]
+    elif yt:
+        m = re.match(r"^/(?:shorts|embed|live)/([\w-]+)", u.path)
+        vid = (qs.get("v") or [""])[0] or (m.group(1) if m else "")
+    elif host.endswith("tiktok.com"):
+        m = re.search(r"/video/(\d+)", u.path)
+        vid = m.group(1) if m else ""
+    if vid:
+        return f"{'youtube' if yt else 'tiktok'}:{vid}"
+    v = (qs.get("v") or [""])[0]                      # Facebook watch/?v=...
+    return host + u.path.rstrip("/") + (f"?v={v}" if v else "")
+
+
+def _slug(text: str, max_len: int = 100, default: str = "video") -> str:
+    text = unicodedata.normalize("NFD", text or "").replace("đ", "d").replace("Đ", "D")
+    text = "".join(c for c in text if unicodedata.category(c) != "Mn").lower()
+    return re.sub(r"[^a-z0-9]+", "_", text).strip("_")[:max_len].strip("_") or default
+
+
+# ---------------------------------------------------------------- chỉ mục
+def _load_index() -> list:
+    data = doc_json(INDEX_FILE, "chỉ mục kho")
+    items = data if isinstance(data, list) else []
+    if any(i.get("filename") and not i.get("rel") for i in items):
+        _migrate_legacy(items)
+        _save_index(items)
+    return items
+
+
+def _index_sig() -> tuple | None:
+    return chu_ky_file(INDEX_FILE)   # (mtime, size) của file, hoặc (phiên bản, độ dài) khi chỉ mục do Firebase giữ
+
+
+def _snapshot() -> tuple:
+    """(các mục, theo mã, theo khoá) của chỉ mục, dùng lại tới khi file đổi (kể cả sửa tay bên ngoài). Gọi khi đang
+    giữ _index_lock. Dict trong đó dùng chung giữa các lần gọi nên chỉ đọc; muốn sửa thì dùng _load_index() (bản mới)."""
+    global _index_cache
+    sig = _index_sig()
+    if _index_cache and sig is not None and _index_cache[0] == sig:
+        return _index_cache[1:]
+    items = _load_index()
+    by_id: dict = {}
+    by_key: dict = {}
+    for i in items:
+        by_id.setdefault(i.get("id"), i)                  # trùng mã thì lấy mục đầu, như tra tuần tự trước đây
+        by_key.setdefault(i.get("key"), []).append(i)
+    sig = _index_sig()                                    # sau _load_index vì nó có thể di chuyển file và ghi lại chỉ mục
+    _index_cache = (sig, items, by_id, by_key) if sig is not None else None
+    return items, by_id, by_key
+
+
+# ---------------------------------------------------------------- tên thư mục / file
+def _safe_name(text: str, fallback: str, max_len: int = 80) -> str:
+    """Tên thư mục/file đọc được (giữ chữ có dấu), bỏ ký tự cấm và emoji; không bao giờ rỗng hay chứa '/'."""
+    text = unicodedata.normalize("NFC", text or "")
+    text = re.sub(r"[^\w\s\-.,()#&!']", "", text, flags=re.UNICODE)
+    text = re.sub(r"\s+", " ", text).strip(" .-_")
+    return text[:max_len].strip(" .-_") or fallback
+
+
+def _rel_for(platform: str, channel: str, title: str, ext: str, item_id: str) -> str:
+    """Đường dẫn tương đối <Nền tảng>/<Kênh>/<tiêu đề>.<đuôi>; trùng tên thì thêm mã ngắn."""
+    folder = f"{_safe_name(platform, 'Khác', 30)}/{_safe_name(channel, 'Không rõ kênh', 60)}"
+    base = _safe_name(title, "video")
+    rel = f"{folder}/{base}.{ext}"
+    if (LIBRARY_DIR / rel).exists() or (LIBRARY_DIR / rel).with_suffix(".jpg").exists():
+        rel = f"{folder}/{base} [{item_id[:6]}].{ext}"
+    return rel
+
+
+def _inside(path: Path) -> bool:
+    try:
+        path.resolve().relative_to(LIBRARY_DIR.resolve())
+        return True
+    except (ValueError, OSError):
+        return False
+
+
+def _migrate_legacy(items: list) -> None:
+    """Chuyển file từ files/<mã>.<đuôi> sang <Nền tảng>/<Kênh>/<tiêu đề>.<đuôi> và sửa chỉ mục tại chỗ."""
+    for item in items:
+        old = LEGACY_FILES_DIR / item.get("filename", "")
+        if item.get("rel") or not item.get("filename"):
+            continue
+        rel = _rel_for(item.get("platform") or "", item.get("channel") or "", item.get("title") or "", item.get("ext") or "mp4", item["id"])
+        new = LIBRARY_DIR / rel
+        try:
+            if old.is_file():
+                new.parent.mkdir(parents=True, exist_ok=True)
+                os.replace(old, new)
+            old_thumb = LEGACY_FILES_DIR / (item.get("thumb") or "")
+            if item.get("thumb") and old_thumb.is_file():
+                os.replace(old_thumb, new.with_suffix(".jpg"))
+        except OSError:
+            continue                                   # để nguyên, thử lại lần sau
+        item["rel"] = rel
+        item["thumb_rel"] = new.with_suffix(".jpg").relative_to(LIBRARY_DIR).as_posix() if item.get("thumb") else None
+        item.pop("filename", None)
+        item.pop("thumb", None)
+    try:
+        LEGACY_FILES_DIR.rmdir()                       # chỉ xoá khi đã rỗng
+    except OSError:
+        pass
+
+
+def _save_index(items: list) -> None:
+    global _index_cache
+    _index_cache = None                                   # bỏ bản chụp cũ, kể cả khi ghi dở
+    ghi_json(INDEX_FILE, items, "chỉ mục kho", "thư mục kho")
+
+
+def probe_size(path: Path) -> tuple:
+    """(rộng, cao) thật của luồng hình trong file; (None, None) khi không có ffprobe hoặc không đọc được."""
+    ffprobe = shutil.which("ffprobe")
+    if not ffprobe:
+        return None, None
+    try:
+        out = subprocess.run([ffprobe, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height",
+                              "-of", "csv=p=0", str(path)], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, check=True)
+        w, h = out.stdout.strip().split(",")[:2]
+        return int(w), int(h)
+    except Exception:
+        return None, None
+
+
+def backfill_sizes() -> int:
+    """Mục lưu từ bản cũ chưa có `width` (còn `height` chỉ là độ cao lúc phân tích): đọc kích thước thật của file một lần.
+    Chạy ở luồng nền lúc khởi động, probe ngoài khoá và ghi một lần cho cả lô. Trả số mục đã cập nhật."""
+    if not LIBRARY_ENABLED:
+        return 0
+    try:
+        with _index_lock:
+            todo = [(i["id"], _file_path(i)) for i in _snapshot()[0]
+                    if i.get("id") and not i.get("width") and not i.get("size_probed")]
+        found, unreadable = {}, set()
+        for item_id, path in todo:
+            if path.is_file():
+                w, h = probe_size(path)
+                if w and h:
+                    found[item_id] = (w, h)
+                else:
+                    unreadable.add(item_id)            # không có hình/ffprobe không đọc được: đừng thử lại mỗi lần khởi động
+        if not found and not unreadable:
+            return 0
+        with _index_lock:
+            items = _load_index()
+            n = 0
+            for i in items:
+                if i.get("id") in found and not i.get("width"):
+                    i["width"], i["height"] = found[i["id"]]
+                    n += 1
+                elif i.get("id") in unreadable:
+                    i["size_probed"] = True
+            _save_index(items)
+        return n
+    except Exception:
+        return 0                                          # chỉ là thông tin hiển thị, không được làm hỏng khởi động
+
+
+def _file_path(item: dict) -> Path:
+    p = LIBRARY_DIR / (item.get("rel") or "__none__")
+    return p if _inside(p) else LIBRARY_DIR / "__invalid__"        # chỉ mục bị sửa tay trỏ ra ngoài kho thì coi như mất file
+
+
+def _audio_path(item: dict) -> Path | None:
+    """File tiếng của mục lưu tách riêng (None nếu mục là file gộp sẵn)."""
+    rel = item.get("audio_rel")
+    if not rel:
+        return None
+    p = LIBRARY_DIR / rel
+    return p if _inside(p) else LIBRARY_DIR / "__invalid__"
+
+
+def _thumb_path(item: dict) -> Path | None:
+    rel = item.get("thumb_rel")
+    if not rel:
+        return None
+    p = LIBRARY_DIR / rel
+    return p if _inside(p) and p.is_file() else None
+
+
+def _thumb_vi_path(item: dict) -> Path | None:
+    """Ảnh bìa đã thay chữ Trung bằng tiếng Việt (ai/services/chu_anh_bia.py), nằm cạnh ảnh gốc."""
+    rel = item.get("thumb_vi_rel")
+    if not rel:
+        return None
+    p = LIBRARY_DIR / rel
+    return p if _inside(p) and p.is_file() else None
+
+
+def set_thumb_vi(item_id: str, rel: str | None) -> bool:
+    """Ghi (hoặc xoá, rel None) đường dẫn ảnh bìa tiếng Việt của một mục. rel là đường dẫn tương đối trong kho."""
+    if not LIBRARY_ENABLED:
+        return False
+    with _index_lock:
+        items = _load_index()
+        item = next((i for i in items if i.get("id") == item_id), None)
+        if not item:
+            return False
+        if rel is None:
+            item.pop("thumb_vi_rel", None)
+        else:
+            item["thumb_vi_rel"] = rel
+        _save_index(items)
+    return True
+
+
+def _public_edit(item: dict) -> dict | None:
+    """Dấu "đã chỉnh sửa" của một mục (không kèm thông số đầy đủ: lấy bằng get_edit khi mở trình chỉnh sửa)."""
+    e = item.get("edit")
+    if not isinstance(e, dict):
+        return None
+    return {"at": e.get("at"), "format": e.get("format") or "original", "fit": e.get("fit"), "output": e.get("output"),
+            "name": e.get("name"), "product_id": e.get("product_id"), "product_ids": e.get("product_ids") or [],
+            "count": e.get("count") or 1}
+
+
+def get_edit(item_id: str) -> dict | None:
+    """Dấu và thông số lần chỉnh sửa gần nhất của một mục (None nếu chưa chỉnh sửa)."""
+    item = get_item(item_id)
+    e = (item or {}).get("edit")
+    if not isinstance(e, dict):
+        return None
+    return {**(_public_edit(item) or {}), "params": e.get("params") if isinstance(e.get("params"), dict) else {}}
+
+
+def set_edit(item_id: str, data: dict | None) -> bool:
+    """Ghi (hoặc xoá, data None) dấu đã chỉnh sửa và thông số của một mục. Số lần xuất cộng dồn."""
+    if not LIBRARY_ENABLED:
+        return False
+    with _index_lock:
+        items = _load_index()
+        item = next((i for i in items if i.get("id") == item_id), None)
+        if not item:
+            return False
+        if data is None:
+            item.pop("edit", None)
+        else:
+            prev = item.get("edit") if isinstance(item.get("edit"), dict) else {}
+            item["edit"] = {
+                "at": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime()),
+                "format": str(data.get("format") or "original")[:12], "fit": str(data.get("fit") or "")[:8] or None,
+                "output": str(data.get("output") or "")[:6] or None, "name": str(data.get("name") or "")[:150] or None,
+                "product_id": data.get("product_id") or None, "product_ids": [str(x) for x in (data.get("product_ids") or [])][:50],
+                "count": int(prev.get("count") or 0) + 1,
+                "params": data.get("params") if isinstance(data.get("params"), dict) else {},
+            }
+        _save_index(items)
+    return True
+
+
+def save_edit_products(item_id: str, files: list) -> list:
+    """Lưu các bản xuất [(file, tiêu đề, thời lượng)] vào Kho (ClipNest / Thành phẩm: Chỉnh sửa), thay các bản của lần
+    chỉnh sửa trước của cùng mục. Trả danh sách mã mục mới theo thứ tự."""
+    e = (get_item(item_id) or {}).get("edit") or {}
+    old = list(e.get("product_ids") or ([e["product_id"]] if e.get("product_id") else []))
+    ids = [add_product(src, title, "Chỉnh sửa", item_id, duration, None, thay_ban_cu=False)["id"] for src, title, duration in files]   # nhiều phần cùng lúc: tự thay bản cũ ở dưới
+    for oid in old:
+        if oid not in ids:
+            delete_item(oid)
+    return ids
+
+
+def _srt_path(item: dict) -> Path | None:
+    rel = item.get("srt_rel")
+    if not rel:
+        return None
+    p = LIBRARY_DIR / rel
+    return p if _inside(p) and p.is_file() else None
+
+
+CUES_MAX = 3000                  # số dòng lời gốc tối đa lưu cạnh một video
+
+
+def _cues_path(item: dict, khoa: str = "cues_rel") -> Path | None:
+    """File lời gốc lưu cạnh video: `<tiêu đề>.cues.json` (lời gốc DÙNG cho các bước sau: nhận dạng giọng nói, hoặc chữ trên hình đã hiệu đính) hoặc, với khoá
+    `cues_tho_rel`, `<tiêu đề>.cues-tho.json` (chữ đọc từ hình CHƯA hiệu đính, xem `save_cues_tho`)."""
+    rel = item.get(khoa)
+    if not rel:
+        return None
+    p = LIBRARY_DIR / rel
+    return p if _inside(p) and p.is_file() else None
+
+
+def get_cues(item_id: str) -> tuple | None:
+    """(mã ngôn ngữ hoặc None, các dòng [bắt đầu, độ dài, chữ]) đã nhận dạng trước đó của một mục; None nếu chưa có.
+    Dùng lại khi chạy lại một video lỗi hoặc dựng lại với tuỳ chọn khác, khỏi nhận dạng giọng nói lần nữa."""
+    return _doc_cues(item_id, "cues_rel")
+
+
+def get_cues_tho(item_id: str) -> tuple | None:
+    """Như `get_cues` nhưng là bản chữ đọc từ hình CHƯA hiệu đính (kết quả OCR thô), giữ riêng để hiệu đính lại hay chạy lại không phải đọc lại hình (mất cả chục phút)."""
+    return _doc_cues(item_id, "cues_tho_rel")
+
+
+def _doc_cues(item_id: str, khoa: str) -> tuple | None:
+    item = get_item(item_id)
+    path = _cues_path(item, khoa) if item else None
+    if path is None:
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        cues = [[float(c[0]), float(c[1]), str(c[2])] for c in data["cues"]]
+    except (OSError, ValueError, KeyError, TypeError, IndexError):
+        return None
+    if not cues:
+        return None
+    lang = data.get("lang")
+    return (str(lang)[:12] if lang else None), cues
+
+
+def cues_by(item_id: str) -> str | None:
+    """Nguồn của lời gốc đã lưu ("asr", "meta", "ocr", "ocr:<vị trí>"), None nếu chưa lưu hoặc bản cũ không ghi nguồn.
+    Meta AI/OCR chỉ dùng lại bản đã lưu khi đúng nguồn của chúng (không lấy lời whisper thay cho lựa chọn của người dùng)."""
+    return _by_cues(item_id, "cues_rel")
+
+
+def cues_tho_by(item_id: str) -> str | None:
+    """Nguồn của bản chữ OCR thô đã lưu (`ocr:<vị trí>`), None nếu chưa có."""
+    return _by_cues(item_id, "cues_tho_rel")
+
+
+def _by_cues(item_id: str, khoa: str) -> str | None:
+    item = get_item(item_id)
+    path = _cues_path(item, khoa) if item else None
+    if path is None:
+        return None
+    try:
+        return json.loads(path.read_text(encoding="utf-8")).get("by") or None
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def save_cues(item_id: str, lang: str | None, cues: list, by: str | None = None) -> bool:
+    """Lưu lời gốc của một mục cạnh file video (ghi đè bản cũ). `by` là nguồn của lời (không truyền thì giữ nguồn đã ghi).
+    Lỗi ghi file chỉ trả False, không làm hỏng việc đang chạy."""
+    return _luu_cues(item_id, lang, cues, by, ".cues.json", "cues_rel")
+
+
+def save_cues_tho(item_id: str, lang: str | None, cues: list, by: str | None = None) -> bool:
+    """Lưu chữ đọc từ hình CHƯA hiệu đính (kết quả OCR thô) thành một file RIÊNG (`.cues-tho.json`), không đụng `.cues.json`. Lý do: hiệu đính (sửa lỗi
+    nhận dạng) ghi đè `.cues.json`, nên nếu chỉ có một file thì bản thô mất; và hiệu đính bị cắt ngang (lỗi, huỷ, khởi động lại) sẽ để bản thô nằm ở
+    `.cues.json` như thể đã hiệu đính. Có bản thô thì chạy lại chỉ hiệu đính lại (vài phút), không đọc lại hình (cả chục phút)."""
+    return _luu_cues(item_id, lang, cues, by, ".cues-tho.json", "cues_tho_rel")
+
+
+def _luu_cues(item_id: str, lang: str | None, cues: list, by: str | None, hau_to: str, khoa: str) -> bool:
+    if not LIBRARY_ENABLED or not cues:
+        return False
+    try:
+        with _index_lock:
+            items = _load_index()
+            item = next((i for i in items if i.get("id") == item_id), None)
+            if not item or not item.get("rel"):
+                return False
+            path = _file_path(item).with_suffix(hau_to)
+            if not _inside(path):
+                return False
+            try:
+                cu = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                cu = {}
+            if not isinstance(cu, dict):
+                cu = {}
+            if by is None:
+                by = cu.get("by")
+            data = {"lang": lang, "saved_at": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime()),
+                    "cues": [[round(float(c[0]), 2), round(float(c[1]), 2), str(c[2])] for c in cues[:CUES_MAX]]}
+            if by:
+                data["by"] = by
+            if hau_to == ".cues.json" and cu.get("nhan") and by == cu.get("by"):
+                data["nhan"] = cu["nhan"]            # nhãn cảm xúc nghe được đi cùng lời gốc CÙNG NGUỒN (lưu lại sau khi duyệt sửa giờ); nguồn khác ghi đè thì nhãn không còn hợp lệ
+            tmp = path.with_name(path.name + ".tmp")
+            tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+            os.replace(tmp, path)
+            item[khoa] = path.relative_to(LIBRARY_DIR).as_posix()
+            _save_index(items)
+        return True
+    except (OSError, ValueError, TypeError, IndexError):
+        return False
+
+
+NHAN_MAC_DINH = "binh_thuong"    # nhãn cảm xúc của dòng không tìm lại được nhãn đã lưu (cùng mã với `cam_xuc.MAC_DINH`; Kho không import giong_noi)
+NHAN_KHOP_TOI_THIEU = 0.9        # tỉ lệ dòng hiện tại tìm lại được nhãn đã lưu tối thiểu để dùng nhãn (cắt đoạn kết, sửa vài dòng vẫn dùng được; chữ đổi nhiều thì không)
+
+
+def _bam_chu(chu) -> str:
+    return hashlib.sha1(str(chu).strip().encode("utf-8")).hexdigest()[:8]
+
+
+def save_nhan_cues(item_id: str, cues: list, nhan: list) -> bool:
+    """Lưu nhãn cảm xúc từng dòng của lời gốc đã lưu (nghe được từ giọng nói, xem `phu_de_grok`) NGAY TRONG file `.cues.json` (khoá `nhan`: [[băm chữ, nhãn], ...] theo thứ tự dòng).
+    Khớp lại theo băm CHỮ chứ không theo vị trí, nên cắt đoạn kết hay chỉnh giờ ở bước duyệt vẫn dùng được (`get_nhan_cues`). Phải gọi SAU `save_cues` của chính bản lời đó.
+    Lỗi ghi chỉ trả False (bước "Gắn nhãn cảm xúc" sẽ nhờ DeepSeek đoán như khi không có nhãn)."""
+    if not LIBRARY_ENABLED or not cues or len(cues) != len(nhan):
+        return False
+    try:
+        with _index_lock:
+            item = next((i for i in _load_index() if i.get("id") == item_id), None)
+            path = _cues_path(item, "cues_rel") if item else None
+            if path is None:
+                return False
+            data = json.loads(path.read_text(encoding="utf-8"))
+            data["nhan"] = [[_bam_chu(c[2]), str(n)[:20]] for c, n in zip(cues[:CUES_MAX], nhan)]
+            tmp = path.with_name(path.name + ".tmp")
+            tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+            os.replace(tmp, path)
+        return True
+    except (OSError, ValueError, TypeError, IndexError, AttributeError):
+        return False
+
+
+def get_nhan_cues(item_id: str, cues: list) -> list | None:
+    """Nhãn cảm xúc (mã) cho từng dòng của `cues`, lấy từ nhãn đã lưu cạnh lời gốc (`save_nhan_cues`); None nếu chưa có hoặc chữ đã đổi quá nhiều (ít hơn `NHAN_KHOP_TOI_THIEU`
+    số dòng tìm lại được nhãn). Khớp theo băm chữ, chữ trùng nhau lấy nhãn theo thứ tự; dòng không tìm thấy nhãn là `NHAN_MAC_DINH`."""
+    item = get_item(item_id)
+    path = _cues_path(item) if item else None
+    if path is None or not cues:
+        return None
+    try:
+        cho: dict = {}
+        for h, n in json.loads(path.read_text(encoding="utf-8"))["nhan"]:
+            cho.setdefault(str(h), []).append(str(n))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+    out, khop = [], 0
+    for c in cues:
+        hang = cho.get(_bam_chu(c[2]))
+        if hang:
+            out.append(hang.pop(0))
+            khop += 1
+        else:
+            out.append(NHAN_MAC_DINH)
+    return out if khop >= NHAN_KHOP_TOI_THIEU * len(cues) else None
+
+
+def get_meta_vi(item_id: str, key: str) -> tuple | None:
+    """(tên, mô tả) tiếng Việt đã dịch của một mục nếu đúng `key` (băm của tên, mô tả, thể loại và ghi chú dịch), không thì None.
+    Dùng lại khi chạy lại video, khỏi dịch tên và mô tả lần nữa (cũng không tốn lượt DeepSeek)."""
+    item = get_item(item_id)
+    mv = (item or {}).get("meta_vi")
+    if isinstance(mv, dict) and mv.get("key") == key and isinstance(mv.get("title"), str):
+        return mv["title"], str(mv.get("desc") or "")
+    return None
+
+
+def get_meta_tags(item_id: str, key: str) -> list | None:
+    """Hashtag đã gợi ý cùng lúc với tên/mô tả (cùng `key`); None nếu chưa có (bản lưu từ trước khi có hashtag) để người gọi tự gợi ý khi cần."""
+    mv = (get_item(item_id) or {}).get("meta_vi")
+    if isinstance(mv, dict) and mv.get("key") == key and isinstance(mv.get("tags"), list):
+        return [str(t) for t in mv["tags"]]
+    return None
+
+
+def set_hashtags(item_id: str, tags: list) -> bool:
+    """Ghi hashtag cho một mục (thành phẩm). Danh sách rỗng nghĩa là đã gợi ý mà không có gì (khác None = chưa từng gợi ý)."""
+    if not LIBRARY_ENABLED:
+        return False
+    with _index_lock:
+        items = _load_index()
+        item = next((i for i in items if i.get("id") == item_id), None)
+        if not item:
+            return False
+        item["hashtags"] = [str(t)[:40] for t in tags][:12]
+        _save_index(items)
+        return True
+
+
+def save_meta_vi(item_id: str, key: str, title: str, desc: str, tags: list | None = None) -> bool:
+    if not LIBRARY_ENABLED:
+        return False
+    with _index_lock:
+        items = _load_index()
+        item = next((i for i in items if i.get("id") == item_id), None)
+        if not item:
+            return False
+        item["meta_vi"] = {"key": key, "title": title, "desc": desc}
+        if tags is not None:
+            item["meta_vi"]["tags"] = [str(t)[:40] for t in tags][:12]
+        _save_index(items)
+        return True
+
+
+def get_gender(item_id: str, key: str) -> dict | None:
+    """Kết quả nhận dạng giọng nam/nữ của người nói trong video gốc nếu đúng `key` (băm của lời gốc), không thì None.
+    Dùng lại khi chạy lại video, khỏi đọc âm thanh lần nữa."""
+    g = (get_item(item_id) or {}).get("gender_detect")
+    if isinstance(g, dict) and g.get("key") == key:
+        return {k: g.get(k) for k in ("gender", "f0", "frames", "sure")}
+    return None
+
+
+def save_gender(item_id: str, key: str, result: dict) -> bool:
+    if not LIBRARY_ENABLED:
+        return False
+    with _index_lock:
+        items = _load_index()
+        item = next((i for i in items if i.get("id") == item_id), None)
+        if not item:
+            return False
+        item["gender_detect"] = {"key": key, **{k: result.get(k) for k in ("gender", "f0", "frames", "sure")}}
+        _save_index(items)
+        return True
+
+
+def get_speakers(item_id: str, key: str) -> dict | None:
+    """Giới tính của người nói ở từng dòng lời gốc (`nhan_dien_gioi_tinh.gan_nguoi_noi`: {"genders", "split", "counts"}) nếu đúng `key`
+    (băm của kích thước file và mốc các dòng), không thì None. Dùng lại khi chạy lại video, khỏi đọc âm thanh lần nữa."""
+    g = (get_item(item_id) or {}).get("speaker_detect")
+    if isinstance(g, dict) and g.get("key") == key and isinstance(g.get("genders"), list):
+        return {k: g.get(k) for k in ("genders", "split", "counts")}
+    return None
+
+
+def save_speakers(item_id: str, key: str, result: dict) -> bool:
+    if not LIBRARY_ENABLED:
+        return False
+    with _index_lock:
+        items = _load_index()
+        item = next((i for i in items if i.get("id") == item_id), None)
+        if not item:
+            return False
+        item["speaker_detect"] = {"key": key, **{k: result.get(k) for k in ("genders", "split", "counts")}}
+        _save_index(items)
+        return True
+
+
+def clear_speakers(item_id: str) -> bool:
+    """Xoá giới tính từng dòng đã lưu của một mục (lần sau đo lại)."""
+    if not LIBRARY_ENABLED:
+        return False
+    with _index_lock:
+        items = _load_index()
+        item = next((i for i in items if i.get("id") == item_id), None)
+        if not item or "speaker_detect" not in item:
+            return False
+        item.pop("speaker_detect")
+        _save_index(items)
+        return True
+
+
+def clear_gender(item_id: str) -> bool:
+    """Xoá kết quả nhận dạng giọng nam/nữ đã lưu của một mục (lần sau đo lại)."""
+    if not LIBRARY_ENABLED:
+        return False
+    with _index_lock:
+        items = _load_index()
+        item = next((i for i in items if i.get("id") == item_id), None)
+        if not item or "gender_detect" not in item:
+            return False
+        item.pop("gender_detect")
+        _save_index(items)
+        return True
+
+
+def clear_cues(item_id: str, ca_ban_tho: bool = False) -> bool:
+    """Xoá lời gốc đang dùng của một mục (để lần sau lấy lại từ đầu). Mặc định GIỮ bản chữ OCR thô (`save_cues_tho`): lấy lại lời gốc thì chỉ hiệu đính lại,
+    không đọc lại hình; `ca_ban_tho=True` (làm lại hẳn từ bước Lời gốc) thì xoá luôn bản thô."""
+    if not LIBRARY_ENABLED:
+        return False
+    with _index_lock:
+        items = _load_index()
+        item = next((i for i in items if i.get("id") == item_id), None)
+        if not item:
+            return False
+        da_xoa = False
+        for khoa in ("cues_rel", "cues_tho_rel") if ca_ban_tho else ("cues_rel",):
+            if not item.get(khoa):
+                continue
+            path = _cues_path(item, khoa)
+            if path is not None:
+                try:
+                    path.unlink()
+                except OSError:
+                    pass
+            item.pop(khoa, None)
+            da_xoa = True
+        if da_xoa:
+            _save_index(items)
+    return da_xoa
+
+
+def _scan_path(item: dict) -> Path | None:
+    """File kết quả dò vị trí phụ đề cứng lưu cạnh video: <tiêu đề>.chu.json."""
+    rel = item.get("scan_rel")
+    if not rel:
+        return None
+    p = LIBRARY_DIR / rel
+    return p if _inside(p) and p.is_file() else None
+
+
+def get_scan(item_id: str, key: str) -> dict | None:
+    """Kết quả dò vị trí chữ trên hình (`phu_de/vi_tri_chu.quet`: {"buoc", "khung"}) đã lưu của một mục, nếu còn đúng `key`
+    (kích thước file + bước lấy mẫu). Dùng lại cho bước che phụ đề và lần đọc chữ sau, khỏi quét lại cả video."""
+    item = get_item(item_id)
+    path = _scan_path(item) if item else None
+    if path is None:
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict) or data.get("key") != key or not isinstance(data.get("khung"), list):
+        return None
+    return data
+
+
+def save_scan(item_id: str, key: str, buoc: float, khung: list) -> bool:
+    """Lưu kết quả dò vị trí chữ trên hình cạnh video (ghi đè). Lỗi ghi file chỉ trả False."""
+    if not LIBRARY_ENABLED or not khung:
+        return False
+    try:
+        with _index_lock:
+            items = _load_index()
+            item = next((i for i in items if i.get("id") == item_id), None)
+            if not item or not item.get("rel"):
+                return False
+            path = _file_path(item).with_suffix(".chu.json")
+            if not _inside(path):
+                return False
+            tmp = path.with_name(path.name + ".tmp")
+            tmp.write_text(json.dumps({"key": key, "buoc": buoc, "khung": khung}), encoding="utf-8")
+            os.replace(tmp, path)
+            item["scan_rel"] = path.relative_to(LIBRARY_DIR).as_posix()
+            _save_index(items)
+        return True
+    except (OSError, ValueError, TypeError):
+        return False
+
+
+def update_stages(item_id: str, fn) -> bool:
+    """Sửa trạng thái các công đoạn của một mục (dung_video/services/quy_trinh_chuan.py): fn(stages) sửa dict tại chỗ, một lần ghi chỉ mục."""
+    if not LIBRARY_ENABLED:
+        return False
+    with _index_lock:
+        items = _load_index()
+        item = next((i for i in items if i.get("id") == item_id), None)
+        if not item:
+            return False
+        stages = dict(item["stages"]) if isinstance(item.get("stages"), dict) else {}
+        fn(stages)
+        if stages:
+            item["stages"] = stages
+        else:
+            item.pop("stages", None)
+        _save_index(items)
+    return True
+
+
+def _tr_path(item: dict) -> Path | None:
+    rel = item.get("tr_rel")
+    if not rel:
+        return None
+    p = LIBRARY_DIR / rel
+    return p if _inside(p) and p.is_file() else None
+
+
+def _read_tr_data(item: dict) -> dict:
+    """Cả nội dung file `.tr.json` của mục: {"langs": bản dịch đã xong theo ngôn ngữ, "partial": bản dịch DỞ theo ngôn ngữ}; thiếu/hỏng thì {}."""
+    path = _tr_path(item)
+    if path is None:
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _read_translations(item: dict) -> dict:
+    langs = _read_tr_data(item).get("langs")
+    return langs if isinstance(langs, dict) else {}
+
+
+def _read_partial(item: dict) -> dict:
+    partial = _read_tr_data(item).get("partial")
+    return partial if isinstance(partial, dict) else {}
+
+
+def get_translation(item_id: str, lang: str, key: str, count: int) -> list | None:
+    """Bản dịch đã lưu của một ngôn ngữ nếu đúng `key` (băm của lời gốc + thể loại + ghi chú dịch) và đủ `count` dòng.
+    Đổi lời gốc hay cách dịch thì key đổi nên tự không khớp; không bao giờ dùng bản dịch của nội dung khác."""
+    item = get_item(item_id)
+    entry = _read_translations(item).get(lang) if item else None
+    if not isinstance(entry, dict) or entry.get("key") != key:
+        return None
+    texts = entry.get("texts")
+    if not isinstance(texts, list) or len(texts) != count or not all(isinstance(t, str) for t in texts):
+        return None
+    return texts
+
+
+def save_translation(item_id: str, lang: str, key: str, texts: list) -> bool:
+    """Lưu bản dịch một ngôn ngữ cạnh video (<tiêu đề>.tr.json). Chỉ gọi khi MỌI dòng đã dịch được (không dính dòng
+    rơi về nguyên văn do lỗi dịch), nếu không bản lỗi sẽ bị dùng lại mãi."""
+    if not LIBRARY_ENABLED or not texts:
+        return False
+    try:
+        with _index_lock:
+            items = _load_index()
+            item = next((i for i in items if i.get("id") == item_id), None)
+            if not item or not item.get("rel"):
+                return False
+            path = _file_path(item).with_suffix(".tr.json")
+            if not _inside(path):
+                return False
+            langs = _read_translations(item)
+            langs[lang] = {"key": key, "texts": [str(t) for t in texts]}
+            partial = _read_partial(item)
+            partial.pop(lang, None)                              # đã dịch xong: bản dở của ngôn ngữ này hết cần
+            tmp = path.with_name(path.name + ".tmp")
+            tmp.write_text(json.dumps({"langs": langs, **({"partial": partial} if partial else {})}, ensure_ascii=False), encoding="utf-8")
+            os.replace(tmp, path)
+            item["tr_rel"] = path.relative_to(LIBRARY_DIR).as_posix()
+            _save_index(items)
+        return True
+    except (OSError, ValueError, TypeError):
+        return False
+
+
+def get_partial_translation(item_id: str, lang: str, key: str, count: int) -> dict | None:
+    """Bản dịch DỞ của một ngôn ngữ nếu đúng `key` (xem `get_translation`) và không dài hơn `count` dòng: {"drafts": các dòng đã dịch nháp từ đầu,
+    "polish": trạng thái bước rà lại hoặc None}. Để lần chạy lại (hoặc sau khi server khởi động lại giữa chừng) tiếp tục từ chỗ đã làm chứ không dịch lại từ đầu."""
+    item = get_item(item_id)
+    entry = _read_partial(item).get(lang) if item else None
+    if not isinstance(entry, dict) or entry.get("key") != key:
+        return None
+    drafts = entry.get("drafts")
+    if not isinstance(drafts, list) or len(drafts) > count or not all(isinstance(t, str) for t in drafts):
+        return None
+    polish = entry.get("polish")
+    return {"drafts": drafts, "polish": polish if isinstance(polish, dict) else None}
+
+
+def save_partial_translation(item_id: str, lang: str, key: str, drafts: list, polish: dict | None = None) -> bool:
+    """Lưu bản dịch DỞ (các dòng đã dịch nháp từ đầu, kèm trạng thái rà lại) cạnh bản dịch đã xong trong `<tiêu đề>.tr.json`, gọi sau MỖI lô để mất điện,
+    khởi động lại hay huỷ giữa chừng không mất phần đã dịch. KHÔNG bao giờ được dùng như bản dịch xong (`get_translation` không đọc nó); `save_translation`
+    xoá nó khi dịch xong."""
+    if not LIBRARY_ENABLED or not drafts:
+        return False
+    try:
+        with _index_lock:
+            items = _load_index()
+            item = next((i for i in items if i.get("id") == item_id), None)
+            if not item or not item.get("rel"):
+                return False
+            path = _file_path(item).with_suffix(".tr.json")
+            if not _inside(path):
+                return False
+            partial = _read_partial(item)
+            partial[lang] = {"key": key, "drafts": [str(t) for t in drafts], "polish": polish}
+            data = {"langs": _read_translations(item), "partial": partial}
+            tmp = path.with_name(path.name + ".tmp")
+            tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+            os.replace(tmp, path)
+            rel = path.relative_to(LIBRARY_DIR).as_posix()
+            if item.get("tr_rel") != rel:                        # chỉ ghi lại chỉ mục khi cần: hàm này chạy sau mỗi lô nên không làm nặng
+                item["tr_rel"] = rel
+                _save_index(items)
+        return True
+    except (OSError, ValueError, TypeError):
+        return False
+
+
+def clear_translations(item_id: str) -> bool:
+    """Xoá mọi bản dịch đã lưu của một mục (bắt dịch lại từ đầu)."""
+    if not LIBRARY_ENABLED:
+        return False
+    with _index_lock:
+        items = _load_index()
+        item = next((i for i in items if i.get("id") == item_id), None)
+        if not item or not item.get("tr_rel"):
+            return False
+        path = _tr_path(item)
+        if path is not None:
+            try:
+                path.unlink()
+            except OSError:
+                pass
+        item.pop("tr_rel", None)
+        _save_index(items)
+    return True
+
+
+_LANG_RE = re.compile(r"^[A-Za-z]{2,3}(-[A-Za-z]{2,4})?$")
+
+
+def _voice_dir(item: dict) -> Path | None:
+    """Thư mục bản tiếng đã đọc và mix của một mục (<tiêu đề>.voice/), nằm cạnh video."""
+    rel = item.get("voice_rel")
+    if not rel:
+        return None
+    p = LIBRARY_DIR / rel
+    return p if _inside(p) and p.is_dir() else None
+
+
+def get_voice(item_id: str, lang: str, key: str, need_m4a: bool = False) -> dict | None:
+    """Bản tiếng đã đọc và mix của một ngôn ngữ nếu đúng `key` (băm của lời dịch, giọng, tốc độ, trộn tiếng gốc...):
+    {"mp3": Path, "m4a": Path | None}. Thiếu file, sai key, hay cần m4a mà chưa có thì None. Không bao giờ dùng bản của
+    nội dung khác vì key đổi theo mọi đầu vào làm đổi tiếng."""
+    if not _LANG_RE.match(lang or ""):
+        return None
+    item = get_item(item_id)
+    d = _voice_dir(item) if item else None
+    if d is None:
+        return None
+    try:
+        meta = json.loads((d / f"{lang}.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    mp3, m4a = d / f"{lang}.mp3", d / f"{lang}.m4a"
+    if not isinstance(meta, dict) or meta.get("key") != key or not mp3.is_file() or (need_m4a and not m4a.is_file()):
+        return None
+    return {"mp3": mp3, "m4a": m4a if m4a.is_file() else None}
+
+
+def _ensure_voice_dir(item_id: str) -> Path | None:
+    """Thư mục `<tiêu đề>.voice/` của mục (tạo và ghi `voice_rel` vào chỉ mục nếu chưa có); None khi mục không có file hợp lệ.
+    Chứa các kết quả trung gian lồng tiếng: từng dòng đã đọc, bản tiếng đã trộn, video đã dựng. Xoá cùng `clear_voice`/`delete_item`."""
+    item = get_item(item_id)
+    d = _voice_dir(item) if item else None
+    if d is not None:
+        return d
+    with _index_lock:
+        items = _load_index()
+        item = next((i for i in items if i.get("id") == item_id), None)
+        if not item or not item.get("rel"):
+            return None
+        d = _file_path(item).with_suffix(".voice")
+        if not _inside(d):
+            return None
+        d.mkdir(parents=True, exist_ok=True)
+        if item.get("voice_rel") != d.relative_to(LIBRARY_DIR).as_posix():
+            item["voice_rel"] = d.relative_to(LIBRARY_DIR).as_posix()
+            _save_index(items)
+    return d
+
+
+LINE_KEY_RE = re.compile(r"^[0-9a-f]{40}$")
+LINE_EXTS = (".mp3", ".flac")
+
+
+def get_line(item_id: str, key: str) -> Path | None:
+    """File tiếng của MỘT dòng đã đọc (khoá = băm của giọng, tốc độ, chữ; xem long_tieng._khoa_dong) hoặc None. Nằm trong
+    `<tiêu đề>.voice/lines/` nên xoá cùng bản tiếng (`clear_voice`, `delete_item`, `archive_item`)."""
+    if not LINE_KEY_RE.match(key or ""):
+        return None
+    item = get_item(item_id)
+    d = _voice_dir(item) if item else None
+    if d is None:
+        return None
+    for ext in LINE_EXTS:
+        p = d / "lines" / f"{key}{ext}"
+        try:
+            if p.is_file() and p.stat().st_size > 0:
+                return p
+        except OSError:
+            return None
+    return None
+
+
+def save_line(item_id: str, key: str, src: Path) -> bool:
+    """Lưu tiếng của một dòng đã đọc (chép file, vì thư mục tác vụ sẽ bị dọn). Chỉ nhận .mp3/.flac. Lỗi ghi file chỉ trả False.
+    Không ghi chỉ mục mỗi dòng: chỉ lần đầu của mục (chưa có thư mục `.voice`) mới ghi `voice_rel`."""
+    if not LIBRARY_ENABLED or not LINE_KEY_RE.match(key or "") or Path(src).suffix.lower() not in LINE_EXTS:
+        return False
+    try:
+        d = _ensure_voice_dir(item_id)
+        if d is None:
+            return False
+        (d / "lines").mkdir(exist_ok=True)
+        dst = d / "lines" / f"{key}{Path(src).suffix.lower()}"
+        tmp = dst.with_name(dst.name + f".{threading.get_ident()}.tmp")      # nhiều ngôn ngữ cùng ghi: tên tạm riêng từng luồng
+        shutil.copyfile(src, tmp)
+        os.replace(tmp, dst)
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+CK_TEN_RE = re.compile(r"^[a-z0-9_]{1,40}$")
+
+
+def get_checkpoint(item_id: str, ten: str, khoa: str) -> dict:
+    """Các đơn vị việc ĐÃ LÀM XONG của một việc dài còn dở (`ten`: "ocr", "hieu_dinh", "dich_vi"...): {mã đơn vị: kết quả JSON}, rỗng nếu chưa có hoặc `khoa`
+    (băm của đầu vào làm đổi kết quả) không khớp: đổi đầu vào thì không bao giờ dùng lại bản của đầu vào khác. Dùng cho việc gọi AI nhiều lần (đọc chữ trên hình,
+    hiệu đính, dịch từng lô): làm đến đâu lưu đến đó, lần chạy lại (hoặc sau khi server khởi động lại giữa chừng) làm TIẾP phần còn thiếu. Nằm trong
+    `<tiêu đề>.voice/ck/` nên xoá cùng bản tiếng (`clear_voice`, `delete_item`, `archive_item`); việc xong thì người gọi `clear_checkpoint`."""
+    if not CK_TEN_RE.match(ten or ""):
+        return {}
+    item = get_item(item_id)
+    d = _voice_dir(item) if item else None
+    if d is None:
+        return {}
+    try:
+        data = json.loads((d / "ck" / f"{ten}.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict) or data.get("khoa") != khoa or not isinstance(data.get("don_vi"), dict):
+        return {}
+    return data["don_vi"]
+
+
+def save_checkpoint(item_id: str, ten: str, khoa: str, don_vi: dict) -> bool:
+    """Ghi (thay hẳn) các đơn vị đã làm xong của việc `ten`. Gọi sau MỖI đơn vị nên chỉ ghi một file nhỏ, không đụng chỉ mục (trừ lần đầu của mục chưa có
+    thư mục `.voice`). Lỗi ghi file chỉ trả False: việc dài vẫn chạy, chỉ là không lưu được giữa chừng."""
+    if not LIBRARY_ENABLED or not CK_TEN_RE.match(ten or ""):
+        return False
+    try:
+        d = _ensure_voice_dir(item_id)
+        if d is None:
+            return False
+        (d / "ck").mkdir(exist_ok=True)
+        dst = d / "ck" / f"{ten}.json"
+        tmp = dst.with_name(dst.name + f".{threading.get_ident()}.tmp")
+        tmp.write_text(json.dumps({"khoa": khoa, "don_vi": don_vi}, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, dst)
+        return True
+    except (OSError, ValueError, TypeError):
+        return False
+
+
+def clear_checkpoint(item_id: str, ten: str) -> None:
+    """Bỏ các đơn vị đã lưu của việc `ten` (việc đã xong và kết quả cuối đã được lưu nơi khác)."""
+    if not CK_TEN_RE.match(ten or ""):
+        return
+    item = get_item(item_id)
+    d = _voice_dir(item) if item else None
+    if d is not None:
+        try:
+            (d / "ck" / f"{ten}.json").unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+RENDER_KINDS = ("dub", "edit")      # dub: video đã ghép tiếng + phụ đề (bước Dựng video); edit: bản đã chỉnh sửa tự động
+
+
+def get_render(item_id: str, kind: str, key: str | None = None) -> Path | None:
+    """Video đã dựng của một bước (`dub` hoặc `edit`) lưu cạnh video. Có `key` thì chỉ trả khi đúng khoá (băm của mọi đầu vào làm đổi
+    hình ảnh, xem long_tieng._render_key); không truyền `key` thì trả bản đang lưu để XEM."""
+    if kind not in RENDER_KINDS:
+        return None
+    item = get_item(item_id)
+    d = _voice_dir(item) if item else None
+    if d is None:
+        return None
+    p = d / "render" / f"{kind}.mp4"
+    try:
+        meta = json.loads((d / "render" / f"{kind}.json").read_text(encoding="utf-8"))
+        if (key is not None and meta.get("key") != key) or not p.is_file() or p.stat().st_size <= 0:
+            return None
+    except (OSError, ValueError, AttributeError):
+        return None
+    return p
+
+
+def save_render(item_id: str, kind: str, key: str, src: Path) -> bool:
+    """Lưu video đã dựng của một bước. Nối cứng với file nguồn khi cùng ổ đĩa (không tốn thêm dung lượng, file vẫn còn khi thư mục
+    tác vụ bị dọn), không được thì chép. Mỗi bước giữ MỘT bản (bản mới thay bản cũ). Lỗi ghi file chỉ trả False."""
+    if not LIBRARY_ENABLED or kind not in RENDER_KINDS or not re.fullmatch(r"[0-9a-f]{40}", key or ""):
+        return False
+    try:
+        d = _ensure_voice_dir(item_id)
+        if d is None:
+            return False
+        (d / "render").mkdir(exist_ok=True)
+        dst = d / "render" / f"{kind}.mp4"
+        tmp = dst.with_name(dst.name + f".{threading.get_ident()}.tmp")
+        tmp.unlink(missing_ok=True)
+        try:
+            os.link(src, tmp)
+        except OSError:
+            shutil.copyfile(src, tmp)
+        os.replace(tmp, dst)
+        meta = d / "render" / f"{kind}.json"
+        mtmp = meta.with_name(meta.name + ".tmp")
+        mtmp.write_text(json.dumps({"key": key, "saved_at": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime())}), encoding="utf-8")
+        os.replace(mtmp, meta)
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def clear_render(item_id: str, kinds: tuple = RENDER_KINDS) -> bool:
+    """Xoá video đã dựng của các bước `kinds` (bắt dựng lại). True nếu có file bị xoá."""
+    item = get_item(item_id)
+    d = _voice_dir(item) if item else None
+    if d is None:
+        return False
+    hit = False
+    for kind in kinds:
+        for name in (f"{kind}.mp4", f"{kind}.json"):
+            p = d / "render" / name
+            if p.exists():
+                hit = True
+                p.unlink(missing_ok=True)
+    return hit
+
+
+def get_voice_file(item_id: str, lang: str) -> Path | None:
+    """File mp3 của bản tiếng đã đọc và trộn của một ngôn ngữ (để nghe lại), bất kể khoá còn khớp hay không."""
+    if not _LANG_RE.match(lang or ""):
+        return None
+    item = get_item(item_id)
+    d = _voice_dir(item) if item else None
+    p = d / f"{lang}.mp3" if d is not None else None
+    return p if p is not None and p.is_file() else None
+
+
+def list_voice_langs(item_id: str) -> list:
+    """Mã các ngôn ngữ đã có bản tiếng lưu cạnh video."""
+    item = get_item(item_id)
+    d = _voice_dir(item) if item else None
+    if d is None:
+        return []
+    return sorted(p.stem for p in d.glob("*.mp3") if _LANG_RE.match(p.stem))
+
+
+def list_translations(item_id: str) -> dict:
+    """{ngôn ngữ: [các dòng đã dịch]} của bản dịch đã lưu (để xem, không kiểm khoá)."""
+    item = get_item(item_id)
+    out = {}
+    for lang, entry in (_read_translations(item) if item else {}).items():
+        texts = entry.get("texts") if isinstance(entry, dict) else None
+        if isinstance(texts, list) and all(isinstance(t, str) for t in texts):
+            out[lang] = texts
+    return out
+
+
+def get_gender_info(item_id: str) -> dict:
+    """Kết quả nhận dạng giọng nam/nữ đã lưu (để xem): {"gender": {...}|None, "speakers": {...}|None}."""
+    item = get_item(item_id) or {}
+    g, sp = item.get("gender_detect"), item.get("speaker_detect")
+    return {"gender": {k: g.get(k) for k in ("gender", "f0", "frames", "sure")} if isinstance(g, dict) else None,
+            "speakers": {k: sp.get(k) for k in ("split", "counts")} if isinstance(sp, dict) else None}
+
+
+def get_voice_parts(item_id: str, lang: str) -> dict | None:
+    """Các yếu tố (lời dịch, giọng, tốc độ, nhạc nền...) của bản tiếng đã lưu, bất kể khoá còn khớp hay không: để báo ĐÚNG yếu tố
+    nào đã đổi khi phải đọc lại. None khi chưa có bản lưu hoặc bản cũ không ghi yếu tố."""
+    if not _LANG_RE.match(lang or ""):
+        return None
+    item = get_item(item_id)
+    d = _voice_dir(item) if item else None
+    if d is None:
+        return None
+    try:
+        parts = json.loads((d / f"{lang}.json").read_text(encoding="utf-8")).get("parts")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return parts if isinstance(parts, dict) else None
+
+
+def save_voice(item_id: str, lang: str, key: str, mp3: Path, m4a: Path | None, parts: dict | None = None) -> bool:
+    """Lưu bản tiếng của một ngôn ngữ cạnh video (chép file, vì thư mục tác vụ sẽ bị dọn). Lỗi ghi file chỉ trả False.
+    `parts`: các yếu tố làm ra khoá (xem long_tieng._voice_parts), chỉ để chẩn đoán."""
+    if not LIBRARY_ENABLED or not _LANG_RE.match(lang or ""):
+        return False
+    try:
+        with _index_lock:
+            items = _load_index()
+            item = next((i for i in items if i.get("id") == item_id), None)
+            if not item or not item.get("rel"):
+                return False
+            d = _file_path(item).with_suffix(".voice")
+            if not _inside(d):
+                return False
+            d.mkdir(parents=True, exist_ok=True)
+            for name, src in ((f"{lang}.mp3", mp3), (f"{lang}.m4a", m4a)):
+                dst = d / name
+                if src is None:
+                    dst.unlink(missing_ok=True)                  # không có m4a thì bỏ bản cũ để khỏi nhầm với key mới
+                    continue
+                tmp = d / (name + ".tmp")
+                shutil.copyfile(src, tmp)
+                os.replace(tmp, dst)
+            meta = d / f"{lang}.json"
+            tmp = d / f"{lang}.json.tmp"
+            tmp.write_text(json.dumps({"key": key, "saved_at": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime()), "parts": parts}), encoding="utf-8")
+            os.replace(tmp, meta)
+            item["voice_rel"] = d.relative_to(LIBRARY_DIR).as_posix()
+            _save_index(items)
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def clear_voice(item_id: str) -> bool:
+    """Xoá mọi bản tiếng đã lưu của một mục (bắt đọc giọng lại từ đầu)."""
+    if not LIBRARY_ENABLED:
+        return False
+    with _index_lock:
+        items = _load_index()
+        item = next((i for i in items if i.get("id") == item_id), None)
+        if not item or not item.get("voice_rel"):
+            return False
+        d = _voice_dir(item)
+        if d is not None:
+            shutil.rmtree(d, ignore_errors=True)
+        item.pop("voice_rel", None)
+        _save_index(items)
+    return True
+
+
+def _public_publish(item: dict) -> dict | None:
+    p = item.get("publish")
+    if not isinstance(p, dict) or p.get("status") not in PUBLISH_STATUSES:
+        return None
+    return {"status": p["status"], "page": p.get("page"), "targets": p.get("targets") or [], "sent_at": p.get("sent_at"),
+            "studio_status": p.get("studio_status"), "dang": p.get("dang") or {}, "error": p.get("error"),
+            "attempts": p.get("attempts") or 0, "retry_at": p.get("retry_at"), "via": p.get("via"), "dang_do": p.get("dang_do") or {},
+            "muc_tieu": p.get("muc_tieu") or {}}
+
+
+def _public_marks(item: dict) -> list:
+    """Nhãn các công đoạn người dùng làm bằng tay (quy_trinh_chuan.record_manual) của một mục, theo thứ tự công đoạn lưu."""
+    stages = item.get("stages") if isinstance(item.get("stages"), dict) else {}
+    return [str(r["label"])[:60] for r in stages.values()
+            if isinstance(r, dict) and r.get("manual") and r.get("status") == "success" and r.get("label")]
+
+
+def set_publish(item_id: str, data: dict | None) -> bool:
+    """Ghi (hoặc xoá, data None) dấu gửi sang Studio của một mục. Dấu nằm ở chỉ mục nên còn nguyên khi tác vụ hết hạn."""
+    if not LIBRARY_ENABLED:
+        return False
+    with _index_lock:
+        items = _load_index()
+        item = next((i for i in items if i.get("id") == item_id), None)
+        if not item:
+            return False
+        if data is None:
+            item.pop("publish", None)
+        else:
+            item["publish"] = {
+                "status": data["status"], "page": (data.get("page") or "")[:40] or None,
+                "targets": [str(t)[:12] for t in (data.get("targets") or [])][:4],
+                "sent_at": data.get("sent_at") or time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime()),
+                "studio_status": (data.get("studio_status") or "")[:20] or None,
+                "dang": {str(k)[:12]: {"link": (v or {}).get("link")} for k, v in (data.get("dang") or {}).items()},
+                "error": (data.get("error") or "")[:700] or None,        # đủ chỗ cho đoạn "[Chẩn đoán: ...]" của bộ đăng (xem dang_trinh_duyet.LOI_TOI_DA)
+                # Số lần tự gửi lại đã lỗi và mốc (giây epoch) được thử tiếp; không truyền thì về 0 (gửi thành công là hết nợ)
+                "attempts": max(0, min(int(data.get("attempts") or 0), 99)),
+                "retry_at": float(data["retry_at"]) if data.get("retry_at") else None,
+                # "browser" = đăng bằng trình duyệt (tu_dong_hoa/services/dang_trinh_duyet.py): tự đồng bộ của Studio không được đụng tới
+                "via": "browser" if data.get("via") == "browser" else None,
+                # Tiến độ đăng bằng trình duyệt của từng nền tảng chưa có bài: `da_bam` = bộ đăng ĐÃ bấm nút Đăng cuối (từ đó bài có thể đã lên
+                # dù báo lỗi, nên không tự đăng lại), `thu` = số lần đã bắt đầu đăng, `dich` = nơi đăng đang dùng. Bền qua khởi động lại.
+                "dang_do": {str(k)[:12]: {"dich": str((v or {}).get("dich") or "")[:40] or None, "da_bam": bool((v or {}).get("da_bam")),
+                                          "thu": max(0, min(int((v or {}).get("thu") or 0), 9))}
+                            for k, v in (data.get("dang_do") or {}).items()},
+                # Nơi đăng ĐÃ ĐỊNH của video, theo nền tảng ({"youtube": <mã nơi đăng>}): ghi ngay lúc xếp hàng đăng (quy trình hoặc đăng tay) để
+                # "Đăng lại" luôn về đúng kênh đó, không đoán theo thứ tự danh sách Nơi đăng (đã gặp: đăng lại lên nhầm kênh YouTube khác).
+                "muc_tieu": {str(k)[:12]: str(v)[:40] for k, v in list((data.get("muc_tieu") or {}).items())[:4] if k and v},
+            }
+        _save_index(items)
+    return True
+
+
+def _public_flow(item: dict) -> dict | None:
+    f = item.get("flow")
+    if not isinstance(f, dict) or f.get("status") not in FLOW_STATUSES:
+        return None                              # không có dấu = chưa qua quy trình
+    return {"status": f["status"], "job_id": f.get("job_id"), "langs": f.get("langs") or [],
+            "error": f.get("error"), "at": f.get("at"), "by": f.get("by"), "attempts": f.get("attempts") or 0,
+            "title_vi": f.get("title_vi")}
+
+
+TITLE_VI_MAX = 300
+
+
+def set_flow(item_id: str, status: str | None, job_id: str | None = None, langs: list | None = None,
+             error: str | None = None, only_job: str | None = None, by: str | None = None, attempts: int | None = None,
+             title_vi: str | None = None) -> bool:
+    """Đánh dấu một mục đang/đã qua quy trình lồng tiếng (status None = xoá dấu, coi như chưa xử lý).
+    only_job: chỉ ghi khi dấu hiện tại thuộc đúng tác vụ đó, để tác vụ cũ kết thúc không đè lên tác vụ mới hơn.
+    by: tên quy trình theo lịch đã chạy video này (None = chạy tay; giữ nguyên khi chỉ đổi trạng thái của cùng tác vụ).
+    attempts: số lần quy trình theo lịch đã thử video này (None = giữ số cũ; xoá dấu thì về 0).
+    title_vi: tên tiếng Việt của video (do bước dịch tên tạo ra) để danh sách hiện thay tên gốc; None = giữ tên cũ của cùng tác vụ.
+    Dấu nằm trong chỉ mục nên còn nguyên sau khi tác vụ hết hạn; bước chạy tự động sau này chọn mục chưa có dấu."""
+    if not LIBRARY_ENABLED:
+        return False
+    with _index_lock:
+        items = _load_index()
+        item = next((i for i in items if i.get("id") == item_id), None)
+        if not item:
+            return False
+        cur_job = (item.get("flow") or {}).get("job_id")
+        if only_job is not None and cur_job != only_job:
+            return False
+        cleared = False
+        if not item.get("product") and (status is None or (job_id and cur_job != job_id)):
+            cleared = item.pop("completed", None) is not None      # video gốc được làm lại: dấu Hoàn thành của lần trước không còn đúng
+            item.pop("completed_at", None)
+        if status is None:
+            if "flow" not in item:
+                if cleared:
+                    _save_index(items)
+                return True
+            del item["flow"]
+        else:
+            if by is None and job_id and cur_job == job_id:
+                by = (item.get("flow") or {}).get("by")
+            if attempts is None:
+                attempts = (item.get("flow") or {}).get("attempts") or 0
+            if title_vi is None and job_id and cur_job == job_id:
+                title_vi = (item.get("flow") or {}).get("title_vi")
+            item["flow"] = {
+                "status": status, "job_id": job_id, "langs": [str(l)[:12] for l in (langs or [])][:20],
+                "error": (error or "")[:300] or None, "at": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime()),
+                "by": (by or "")[:80] or None, "attempts": int(attempts or 0),
+            }
+            title = " ".join(str(title_vi or "").split())[:TITLE_VI_MAX]
+            if title:
+                item["flow"]["title_vi"] = title
+        _save_index(items)
+    return True
+
+
+def set_workflow(item_id: str, workflow_id: str | None) -> bool:
+    """Gán tay video vào MỘT quy trình theo lịch (`workflow_id`), hoặc gỡ gán (None). Video đã gán chỉ do đúng quy trình đó chọn,
+    bất kể nguồn của nó (dùng cho video tải lẻ ở kênh không nằm trong nguồn nào) và các quy trình khác không lấy nó nữa.
+    Chỉ ghi mã quy trình (không ghi tên) để đổi tên quy trình không làm lệch. Không tìm thấy mục thì trả False."""
+    if not LIBRARY_ENABLED:
+        return False
+    with _index_lock:
+        items = _load_index()
+        item = next((i for i in items if i.get("id") == item_id), None)
+        if not item:
+            return False
+        if workflow_id:
+            if item.get("workflow_id") == workflow_id:
+                return True
+            item["workflow_id"] = str(workflow_id)[:64]
+            item["workflow_at"] = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime())
+        elif "workflow_id" in item:
+            item.pop("workflow_id", None)
+            item.pop("workflow_at", None)
+        else:
+            return True
+        _save_index(items)
+    return True
+
+
+TRACK_REGIONS_MAX = 6
+
+
+def set_track_regions(item_id: str, regions: list | None) -> bool:
+    """Lưu các vùng che theo vật thể (đã theo dõi ở tab Chỉnh sửa) làm param RIÊNG của video: `regions` là danh sách dict của `EditRegion` có `track`, tối đa
+    `TRACK_REGIONS_MAX`; None hoặc rỗng = xoá. Chỉnh sửa tự động của quy trình (cả chạy tay lẫn theo lịch) ghép chúng vào vùng che của quy trình khi video này được
+    chạy (`quy_trinh.effective_options`), nên đổi chúng thì chữ ký công đoạn "Chỉnh sửa tự động" của video đổi theo. Không tìm thấy mục thì trả False."""
+    if not LIBRARY_ENABLED:
+        return False
+    with _index_lock:
+        items = _load_index()
+        item = next((i for i in items if i.get("id") == item_id), None)
+        if not item:
+            return False
+        if regions:
+            item["track_regions"] = list(regions)[:TRACK_REGIONS_MAX]
+        elif "track_regions" in item:
+            item.pop("track_regions", None)
+        else:
+            return True
+        _save_index(items)
+    return True
+
+
+def bo_gan_quy_trinh(workflow_id: str) -> int:
+    """Gỡ gán của mọi video đang gán vào quy trình `workflow_id` (gọi khi xoá quy trình để video không bị bỏ rơi, không quy trình nào lấy).
+    Một lần ghi cho cả lô; trả số video đã gỡ."""
+    if not LIBRARY_ENABLED or not workflow_id:
+        return 0
+    with _index_lock:
+        items = _load_index()
+        hit = [i for i in items if i.get("workflow_id") == workflow_id]
+        for i in hit:
+            i.pop("workflow_id", None)
+            i.pop("workflow_at", None)
+        if hit:
+            _save_index(items)
+    return len(hit)
+
+
+def set_flow_titles(rows: list) -> int:
+    """Bù tên tiếng Việt cho các mục đã xử lý: rows = [(mã mục, mã tác vụ, tên)]. Chỉ ghi khi dấu của mục thuộc đúng tác vụ đó và
+    chưa có tên; một lần ghi cho cả lô. Trả số mục đã cập nhật."""
+    if not LIBRARY_ENABLED or not rows:
+        return 0
+    try:
+        with _index_lock:
+            items = _load_index()
+            by_id = {i.get("id"): i for i in items}
+            n = 0
+            for item_id, job_id, title in rows:
+                f = (by_id.get(item_id) or {}).get("flow")
+                text = " ".join(str(title or "").split())[:TITLE_VI_MAX]
+                if isinstance(f, dict) and text and f.get("job_id") == job_id and not f.get("title_vi"):
+                    f["title_vi"] = text
+                    n += 1
+            if n:
+                _save_index(items)
+        return n
+    except Exception:
+        return 0                                          # chỉ là tên hiển thị, không được làm hỏng khởi động
+
+
+def tag_profile(item_id: str, profile_id: str) -> None:
+    """Gắn kênh đã lưu vào một mục Kho (chỉ khi chưa có)."""
+    try:
+        with _index_lock:
+            items = _load_index()
+            item = next((i for i in items if i.get("id") == item_id), None)
+            if item and not item.get("profile_id"):
+                item["profile_id"] = profile_id
+                _save_index(items)
+    except Exception:
+        pass                                              # chỉ là gợi ý lọc, không làm hỏng crawl
+
+
+PRODUCT_PLATFORM = "AutoReup"   # đổi từ "ClipNest" (13/10/2026); he_thong/services/di_chuyen_du_lieu.py chuyển dữ liệu cũ khi khởi động
+PRODUCT_GROUP = "Thành phẩm"
+COMPLETED_GROUP = "Hoàn thành"  # bỏ qua quy trình gửi Studio; ẩn ở tab Quy trình
+
+
+def thanh_pham_cu(items: list, workflow: str, source_id: str | None) -> list:
+    """Thành phẩm ĐÃ CÓ của cùng video gốc và cùng quy trình: chạy lại thì bản mới thay các bản này (không để một video có hai thành phẩm
+    giống nhau, mỗi lần chạy một bản). Bỏ qua thành phẩm đã Hoàn thành, đã dọn (`archived`) hoặc đã loại bỏ: đó là việc người dùng đã chốt,
+    không bị một lần chạy lại xoá mất."""
+    if not source_id:
+        return []
+    ten = workflow[:80]
+    return [i for i in items if isinstance(i.get("product"), dict) and i["product"].get("workflow") == ten and i["product"].get("source_id") == source_id
+            and not (i.get("completed") or i.get("archived") or i.get("excluded"))]
+
+
+def add_product(src: Path, title: str, workflow: str, source_id: str, duration: float | None = None, job_id: str | None = None,
+                srt: Path | None = None, description: str = "", hashtags: list | None = None, thay_ban_cu: bool = True) -> dict:
+    """Lưu video thành phẩm của một quy trình vào Kho (ClipNest / Thành phẩm: <tên quy trình>). Mục mang dấu `flow` đã xong
+    và `product` nên không bao giờ bị quy trình nào lấy xử lý lại.
+    `thay_ban_cu` (mặc định bật): chạy lại cùng video bằng cùng quy trình thì thành phẩm mới ĐÈ LÊN các bản cũ (`thanh_pham_cu`): bản mới được ghi
+    xong rồi mới xoá bản cũ (file và dữ liệu đi kèm), nên lỗi giữa chừng không làm mất thành phẩm cũ. Dấu đăng (`publish`) của bản cũ được giữ lại
+    ở bản mới để không tự đăng trùng lên nơi đã có bài. Nơi lưu NHIỀU phần cùng lúc (chia phần của Chỉnh sửa) phải tắt cờ này và tự thay bản cũ."""
+    require_library()
+    item_id = tao_ma_moi()
+    rel = _rel_for(PRODUCT_PLATFORM, f"{PRODUCT_GROUP}: {workflow}", title or "video", "mp4", item_id)
+    dest = LIBRARY_DIR / rel
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        os.link(src, dest)                                # cùng ổ đĩa thì không tốn thêm dung lượng
+    except OSError:
+        shutil.copyfile(src, dest)
+    thumb = dest.with_suffix(".jpg")
+    ffmpeg = shutil.which("ffmpeg")
+    has_thumb = bool(ffmpeg) and subprocess.run(
+        [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-ss", "0.5", "-i", str(dest), "-frames:v", "1", "-vf", "scale=480:-2", str(thumb)],
+        capture_output=True).returncode == 0 and thumb.is_file()
+    srt_rel = None
+    if srt is not None:                                   # phụ đề đi cạnh thành phẩm để còn gửi sang Studio sau khi tác vụ hết hạn
+        try:
+            shutil.copyfile(srt, dest.with_suffix(".srt"))
+            srt_rel = dest.with_suffix(".srt").relative_to(LIBRARY_DIR).as_posix()
+        except OSError:
+            srt_rel = None
+    now = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime())
+    width, height = probe_size(dest)
+    item = {
+        "id": item_id, "key": f"local:{item_id}", "url": "", "platform": PRODUCT_PLATFORM, "title": (title or "video")[:300],
+        "channel": f"{PRODUCT_GROUP}: {workflow}"[:120], "channel_url": None, "description": (description or "")[:MO_TA_TOI_DA], "duration": duration,
+        "width": width, "height": height,
+        "ext": "mp4", "audio_rel": None, "audio_ext": None, "rel": rel,
+        "thumb_rel": thumb.relative_to(LIBRARY_DIR).as_posix() if has_thumb else None, "srt_rel": srt_rel,
+        "size": dest.stat().st_size, "added_at": now,
+        "flow": {"status": "done", "job_id": job_id, "langs": [], "error": None, "at": now, "by": workflow[:80], "attempts": 1},
+        "product": {"workflow": workflow[:80], "source_id": source_id},
+    }
+    if hashtags is not None:                              # AI gợi ý cùng bước viết tên/mô tả; chưa có thì để trống, lúc đăng sẽ gợi ý bù
+        item["hashtags"] = [str(t)[:40] for t in hashtags][:12]
+    with _index_lock:
+        items = _load_index()
+        cu = thanh_pham_cu(items, workflow, source_id) if thay_ban_cu else []
+        da_dang = next((c["publish"] for c in sorted(cu, key=lambda c: c.get("added_at") or "", reverse=True) if isinstance(c.get("publish"), dict) and c["publish"]), None)
+        if da_dang:                                       # bản cũ đã gửi/đăng: giữ dấu để bộ đăng không đăng trùng lên nơi đã có bài (muốn đăng thêm thì "Đăng lại" có chủ ý)
+            item["publish"] = copy.deepcopy(da_dang)
+        items.append(item)
+        _save_index(items)
+    for c in cu:                                          # sau khi khoá nhả (`delete_item` tự lấy khoá) và sau khi bản mới đã nằm trong chỉ mục
+        delete_item(c["id"])
+    return public_item(item)
+
+
+# Thông số xử lý đặt riêng cho video gốc mà các PHẦN của nó thừa hưởng (ngôn ngữ nói, phụ đề in trên hình, giới tính giọng, thể loại dịch)
+_THONG_SO_THUA_HUONG = ("src_lang", "hard_subs", "hard_sub_lang", "hard_sub_pos", "gender", "genre")
+
+
+def add_part(parent: dict, item_id: str, so_phan: int, tong: int, final: Path, rel: str, tu: float, den: float, cach_cat: str | None = None) -> dict:
+    """Ghi một PHẦN của video dài đã chia (`dung_video/chia_video_dai.py`) vào chỉ mục như MỘT VIDEO GỐC MỚI: cùng nền tảng, kênh, quy trình đã gán và thông số
+    xử lý riêng với video gốc (nên mọi quy trình lấy video theo nguồn đều thấy phần), tên "<tên> (k/n)", `part_of` ghi video gốc, số phần, tổng số phần và đoạn [tu, den]
+    (giây) của video gốc. Khoá `<khoá video gốc>#p<k>` để không trùng khoá của video gốc; `added_at` bằng video gốc nên các phần xếp ngay chỗ video gốc và theo thứ tự phần."""
+    thumb = final.with_suffix(".jpg")
+    ffmpeg = shutil.which("ffmpeg")
+    co_anh = bool(ffmpeg) and subprocess.run(
+        [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-ss", "0.5", "-i", str(final), "-frames:v", "1", "-vf", "scale=480:-2", str(thumb)],
+        capture_output=True).returncode == 0 and thumb.is_file()
+    rong, cao = probe_size(final)
+    item = {
+        "id": item_id, "key": f"{parent['key']}#p{int(so_phan)}", "url": parent.get("url") or "", "platform": parent.get("platform"), "title": f"{parent.get('title') or 'video'} ({so_phan}/{tong})"[:300],
+        "channel": parent.get("channel"), "channel_url": parent.get("channel_url"), "description": parent.get("description") or "", "duration": round(den - tu, 3),
+        "width": rong, "height": cao, "fps": parent.get("fps"), "ext": final.suffix.lstrip(".").lower() or "mp4", "audio_rel": None, "audio_ext": None, "rel": rel,
+        "thumb_rel": thumb.relative_to(LIBRARY_DIR).as_posix() if co_anh else None, "size": final.stat().st_size, "added_at": parent.get("added_at"),
+        "part_of": {"source_id": parent["id"], "so_phan": int(so_phan), "tong": int(tong), "tu": round(tu, 1), "den": round(den, 1), "cach_cat": cach_cat},   # cach_cat: cách chọn điểm cắt ĐẦU phần này (im_lang, gan_im_lang, khung_khoa, chia_deu; None ở phần 1)
+    }
+    for k in ("workflow_id", "profile_id", *_THONG_SO_THUA_HUONG):
+        if parent.get(k) not in (None, ""):
+            item[k] = parent[k]
+    with _index_lock:
+        items = _load_index()
+        items.append(item)
+        _save_index(items)
+    return public_item(item)
+
+
+def mark_split(parent_id: str, part_ids: list) -> bool:
+    """Đánh dấu video gốc ĐÃ CHIA thành các phần `part_ids` (theo thứ tự): quy trình không còn lấy nó làm nguồn, giao diện hiện nhãn "Đã chia N phần"."""
+    with _index_lock:
+        items = _load_index()
+        item = next((i for i in items if i.get("id") == parent_id), None)
+        if not item:
+            return False
+        item["split_into"] = list(part_ids)
+        _save_index(items)
+    return True
+
+
+def toggle_completed(item_id: str, complete: bool = True) -> bool:
+    """Đánh dấu (complete=True) hoặc bỏ đánh dấu (complete=False) trạng thái "Hoàn thành" cho một thành phẩm, hoặc cho một video gốc
+    đã xử lý xong (flow done; không thì không có gì để "hoàn thành"). Với thành phẩm: bỏ qua bước gửi sang Studio và ẩn ở tab Quy trình.
+    Mục khác chưa xử lý xong thì False; bỏ đánh dấu một mục đang có dấu thì luôn được."""
+    if not LIBRARY_ENABLED:
+        return False
+    with _index_lock:
+        items = _load_index()
+        item = next((i for i in items if i.get("id") == item_id), None)
+        if not item:
+            return False
+        is_product = item.get("product") or item.get("platform") == PRODUCT_PLATFORM
+        finished_source = (item.get("flow") or {}).get("status") == "done"
+        if not (is_product or finished_source or (not complete and item.get("completed"))):
+            return False
+        if complete:
+            item["completed"] = True
+            item["completed_at"] = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime())
+        else:
+            item.pop("completed", None)
+            item.pop("completed_at", None)
+        _save_index(items)
+    return True
+
+
+def doi_ten_quy_trinh(ten_cu: str, ten_moi: str) -> int:
+    """Quy trình đổi tên thì đổi luôn tên ghi trên video đã xử lý (`flow.by`) và thành phẩm (`product.workflow`), nếu không video cũ mất liên kết với quy trình
+    (không kiểm được đủ bước, không tìm được tuỳ chọn). Trả số mục đã đổi."""
+    if not LIBRARY_ENABLED or not ten_cu or not ten_moi or ten_cu == ten_moi:
+        return 0
+    n = 0
+    with _index_lock:
+        items = _load_index()
+        for item in items:
+            doi = False
+            if isinstance(item.get("flow"), dict) and item["flow"].get("by") == ten_cu:
+                item["flow"]["by"], doi = ten_moi[:80], True
+            if isinstance(item.get("product"), dict) and item["product"].get("workflow") == ten_cu:
+                item["product"]["workflow"], doi = ten_moi[:80], True
+            n += doi
+        if n:
+            _save_index(items)
+    return n
+
+
+def set_studio_duyet(item_id: str, bat: bool, ghi_chu: str = "") -> bool:
+    """Ghi dấu (bat=True) hoặc bỏ dấu "duyệt thủ công vào hàng chờ Studio" cho một thành phẩm (tang/services/san_sang.py). Chỉ thành phẩm."""
+    if not LIBRARY_ENABLED:
+        return False
+    with _index_lock:
+        items = _load_index()
+        item = next((i for i in items if i.get("id") == item_id), None)
+        if not item or not item.get("product"):
+            return False
+        if bat:
+            item["studio_duyet"] = {"at": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime()), "ghi_chu": (ghi_chu or "").strip()[:200]}
+        else:
+            item.pop("studio_duyet", None)
+        _save_index(items)
+    return True
+
+
+# Ngôn ngữ nói mặc định theo nền tảng (người dùng chọn 17/10/2026); mỗi video đặt riêng được (item["src_lang"]).
+# Nền tảng không có trong bảng (TikTok...) thì chưa biết: quy trình tự nhận diện.
+PLATFORM_SRC_LANG = {"Douyin": "zh", "Bilibili": "zh", "YouTube": "vi", "Facebook": "vi"}
+
+
+def src_lang_of(item: dict) -> tuple:
+    """Ngôn ngữ nói của video gốc: (mã, nguồn). nguồn "set" = đặt riêng cho video này, "platform" = mặc định theo nền tảng,
+    (None, None) = chưa biết. Quy trình dùng thẳng giá trị này, không phân tích lại."""
+    own = (item.get("src_lang") or "").strip()
+    if own:
+        return own, "set"
+    plat = PLATFORM_SRC_LANG.get(item.get("platform") or "")
+    return (plat, "platform") if plat else (None, None)
+
+
+def set_src_lang(item_id: str, lang: str | None) -> bool:
+    """Đặt (hoặc xoá, lang rỗng/None = quay về mặc định theo nền tảng) ngôn ngữ nói của một mục Kho."""
+    if not LIBRARY_ENABLED:
+        return False
+    with _index_lock:
+        items = _load_index()
+        item = next((i for i in items if i.get("id") == item_id), None)
+        if not item:
+            return False
+        if lang:
+            item["src_lang"] = lang
+        else:
+            item.pop("src_lang", None)
+        _save_index(items)
+        return True
+
+
+# Thông số mô tả chính video gốc (4 cái đầu) và param xử lý riêng của video (`gender`, `genre`: ghi đè form, xem quy_trinh.effective_options)
+VIDEO_PARAMS = ("src_lang", "hard_subs", "hard_sub_lang", "hard_sub_pos", "gender", "genre")
+
+
+def set_video_params(item_id: str, patch: dict) -> bool:
+    """Đặt các thông số mô tả video gốc (VIDEO_PARAMS); giá trị rỗng/None/False = xoá, quay về mặc định. Quy trình dùng luôn
+    các thông số này nên không phải hỏi hay phân tích lại ở tab Quy trình."""
+    if not LIBRARY_ENABLED:
+        return False
+    with _index_lock:
+        items = _load_index()
+        item = next((i for i in items if i.get("id") == item_id), None)
+        if not item:
+            return False
+        for k, v in patch.items():
+            if k not in VIDEO_PARAMS:
+                continue
+            if v in (None, "", False):
+                item.pop(k, None)
+            else:
+                item[k] = v
+        if not item.get("hard_subs"):                    # không có phụ đề in trên hình thì bỏ luôn ngôn ngữ/vị trí của nó
+            item.pop("hard_sub_lang", None)
+            item.pop("hard_sub_pos", None)
+        _save_index(items)
+        return True
+
+
+def public_item(item: dict) -> dict:
+    """Mục gửi về trình duyệt: không lộ đường dẫn trên đĩa."""
+    p = _file_path(item)
+    ap = _audio_path(item)
+    src_lang, src_lang_by = src_lang_of(item)
+    return {
+        "id": item["id"], "key": item["key"], "url": item["url"], "title": item.get("title"),
+        "platform": item.get("platform"), "channel": item.get("channel"), "channel_url": item.get("channel_url"),
+        "duration": item.get("duration"), "width": item.get("width"), "height": item.get("height"), "fps": item.get("fps"), "ext": item.get("ext"),
+        "size": item.get("size") or 0, "added_at": item.get("added_at"), "has_thumb": bool(item.get("thumb_rel")),
+        "has_thumb_vi": bool(_thumb_vi_path(item)),
+        "edited": _public_edit(item),
+        "folder": Path(item["rel"]).parent.as_posix() if item.get("rel") else "",
+        "split": bool(item.get("audio_rel")), "audio_ext": item.get("audio_ext"),
+        "missing": not p.is_file() or (ap is not None and not ap.is_file()),
+        "archived": bool(item.get("archived")),          # đã dọn file gốc để lấy lại dung lượng, còn hồ sơ (cũng là missing)
+        "src_lang": src_lang, "src_lang_by": src_lang_by,      # ngôn ngữ nói của video (đặt riêng hoặc theo nền tảng)
+        "hard_subs": bool(item.get("hard_subs")), "hard_sub_lang": item.get("hard_sub_lang"),   # phụ đề in trên hình của video gốc
+        "hard_sub_pos": item.get("hard_sub_pos") or "auto",
+        "gender": item.get("gender") or None, "genre": item.get("genre") or None,   # param xử lý riêng (None = theo form)
+        "flow": _public_flow(item),
+        "marks": _public_marks(item),                    # các dấu làm bằng tay ở Các bước xử lý (đã gửi Studio, đã chỉnh sửa...)
+        "publish": _public_publish(item),
+        "has_srt": bool(_srt_path(item)),
+        "profile_id": item.get("profile_id"),
+        "workflow_id": item.get("workflow_id") or None,   # đã gán tay vào một quy trình theo lịch (chỉ quy trình đó lấy video này)
+        "track_regions": len(item.get("track_regions") or []),   # số vùng che theo vật thể đã lưu cho video (nội dung lấy bằng GET /api/library/{id}/track-regions)
+        "product": (item.get("product") or {}).get("workflow") or None,   # thành phẩm của một quy trình theo lịch (tên quy trình)
+        "source_id": (item.get("product") or {}).get("source_id") or None,   # mã video gốc của thành phẩm (để xem so sánh)
+        "part_of": item.get("part_of") or None,     # là một PHẦN của video dài đã chia: {source_id, so_phan, tong, tu, den}
+        "split_into": list(item.get("split_into") or []),   # video gốc đã chia thành các phần này (mã theo thứ tự phần); không còn là nguồn xử lý
+        "completed": bool(item.get("completed")),   # đã đánh dấu hoàn thành: bỏ qua gửi Studio, ẩn ở Quy trình
+        "completed_at": item.get("completed_at") or None,
+        "excluded": bool(item.get("excluded")),     # người dùng đã LOẠI BỎ: không xử lý, lịch/quét kênh không lưu lại (cũng là archived + missing)
+        "excluded_at": (item.get("excluded") or {}).get("at") if isinstance(item.get("excluded"), dict) else None,
+    }
+
+
+def summary() -> dict:
+    """Số video (không tính mục mất file) và tổng dung lượng, cho thanh bên: nhẹ hơn nhiều so với cả danh sách."""
+    items = list_items()
+    present = 0
+    for i in items:
+        ap = _audio_path(i)
+        if _file_path(i).is_file() and (ap is None or ap.is_file()):
+            present += 1
+    return {"count": present, "bytes": sum(i.get("size") or 0 for i in items)}
+
+
+def item_detail(item_id: str) -> dict | None:
+    """Một mục kèm mô tả (không đưa mô tả vào danh sách để /api/library gọn)."""
+    item = get_item(item_id)
+    if not item:
+        return None
+    return {**public_item(item), "description": item.get("description") or ""}
+
+
+def source_path(item_id: str, track: str = "video") -> tuple:
+    """(đường dẫn file, đuôi) của một mục trong kho dùng làm nguồn xử lý. Chỉ tra theo mã mục trong chỉ mục;
+    đường dẫn luôn qua _inside, không nhận đường dẫn từ trình duyệt."""
+    require_library()
+    item = get_item(item_id)
+    if not item:
+        raise HTTPException(404, "Không tìm thấy video trong kho, hãy chọn lại.")
+    if track == "audio":
+        path = _audio_path(item)
+        ext = item.get("audio_ext") or "m4a"
+        if path is None:
+            raise HTTPException(400, "Mục này không có file tiếng riêng.")
+    else:
+        path, ext = _file_path(item), item.get("ext") or "mp4"
+    if not path.is_file():
+        raise HTTPException(404, "File không còn trong thư mục kho, hãy xoá mục này và lưu lại.")
+    return str(path), ext
+
+
+def list_items() -> list:
+    """Các mục, mới nhất trước. Dict dùng chung với bản chụp chỉ mục nên người gọi không được sửa."""
+    with _index_lock:
+        items, _, _ = _snapshot()
+    return sorted(items, key=lambda i: i.get("added_at") or "", reverse=True)
+
+
+def get_item(item_id: str) -> dict | None:
+    """Một mục theo mã (dict dùng chung, chỉ đọc); muốn sửa thì đi qua hàm ghi của kho như set_flow."""
+    with _index_lock:
+        return _snapshot()[1].get(item_id)
+
+
+def find_by_key(key: str) -> dict | None:
+    """Mục đã có trong Kho theo khoá video: còn file, hoặc đã được dọn file gốc (`archived`, vẫn giữ hồ sơ để các lần quét
+    kênh sau không tải lại và xử lý trùng video đã đăng)."""
+    with _index_lock:
+        return next((i for i in _snapshot()[2].get(key, ()) if i.get("archived") or _file_path(i).is_file()), None)
+
+
+def check_urls(urls: list) -> dict:
+    """{url: id} cho các link đã có file trong kho."""
+    out = {}
+    with _index_lock:
+        by_key = _snapshot()[2]
+        for url in urls[:CHECK_MAX_URLS]:
+            if not isinstance(url, str):
+                continue
+            # nhiều mục cùng khoá thì lấy mục sau cùng còn file, như trước đây
+            found = next((i for i in reversed(by_key.get(video_key(url), ())) if i.get("archived") or _file_path(i).is_file()), None)
+            if found:
+                out[url] = found["id"]
+    return out
+
+
+def delete_item(item_id: str) -> bool:
+    with _index_lock:
+        items = _load_index()
+        item = next((i for i in items if i.get("id") == item_id), None)
+        if not item:
+            return False
+        for p in (_file_path(item), _audio_path(item), _thumb_path(item), _thumb_vi_path(item), _srt_path(item), _cues_path(item), _cues_path(item, "cues_tho_rel"), _tr_path(item), _scan_path(item)):
+            if p is not None:
+                try:
+                    p.unlink()
+                except OSError:
+                    pass
+        vdir = _voice_dir(item)
+        if vdir is not None:
+            shutil.rmtree(vdir, ignore_errors=True)
+        _prune_empty_dirs(_file_path(item).parent)
+        _save_index([i for i in items if i.get("id") != item_id])
+    return True
+
+
+def _tree_size(path: Path) -> int:
+    total = 0
+    try:
+        for f in path.rglob("*"):
+            if f.is_file():
+                total += f.stat().st_size
+    except OSError:
+        pass
+    return total
+
+
+def archive_item(item_id: str, reason: str = "") -> int | None:
+    """Dọn file video (và file tiếng riêng, bản tiếng đã đọc) của một mục để lấy lại dung lượng nhưng GIỮ hồ sơ trong chỉ mục
+    (khoá video, tiêu đề, kênh, ảnh bìa, dấu quy trình/đăng) đánh dấu `archived`. Nhờ vậy `find_by_key` vẫn thấy video, các
+    lần quét kênh sau không tải lại và xử lý trùng. Trả số byte đã giải phóng; None nếu không có mục hoặc đã dọn rồi."""
+    with _index_lock:
+        items = _load_index()
+        item = next((i for i in items if i.get("id") == item_id), None)
+        if not item or item.get("archived"):
+            return None
+        freed = 0
+        for p in (_file_path(item), _audio_path(item)):
+            if p is not None and p.is_file():
+                try:
+                    size = p.stat().st_size
+                    p.unlink()
+                    freed += size
+                except OSError:
+                    pass
+        vdir = _voice_dir(item)
+        if vdir is not None:
+            freed += _tree_size(vdir)
+            shutil.rmtree(vdir, ignore_errors=True)
+        item.pop("voice_rel", None)
+        item["size"] = 0                                  # không còn tính vào dung lượng Kho
+        item["archived"] = {"at": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime()), "freed": freed, "reason": reason[:80]}
+        _prune_empty_dirs(_file_path(item).parent)
+        _save_index(items)
+    return freed
+
+
+# Dữ liệu suy ra từ video gốc mà "dọn Hoàn thành" bỏ khỏi chỉ mục (file của chúng bị xoá cùng lúc)
+_DERIVED_KEYS = ("cues_rel", "cues_tho_rel", "tr_rel", "scan_rel", "srt_rel", "thumb_vi_rel", "voice_rel", "stages", "edit", "gender_detect", "speaker_detect")
+
+
+def _item_files(item: dict, keep_thumb: bool) -> tuple:
+    """(các file riêng lẻ, thư mục bản tiếng/bản dựng) của một mục. `keep_thumb`: giữ ảnh bìa gốc."""
+    paths = [_file_path(item), _audio_path(item), _srt_path(item), _cues_path(item), _cues_path(item, "cues_tho_rel"), _tr_path(item), _scan_path(item), _thumb_vi_path(item)]
+    if not keep_thumb:
+        paths.append(_thumb_path(item))
+    return paths, _voice_dir(item)
+
+
+def _unlink_all(paths: list, voice_dir) -> int:
+    """Xoá các file (bỏ qua None/không có) và thư mục bản tiếng; trả số byte đã giải phóng."""
+    freed = 0
+    for p in paths:
+        if p is not None and p.is_file():
+            try:
+                size = p.stat().st_size
+                p.unlink()
+                freed += size
+            except OSError:
+                pass
+    if voice_dir is not None:
+        freed += _tree_size(voice_dir)
+        shutil.rmtree(voice_dir, ignore_errors=True)
+    return freed
+
+
+def completed_unit(items: list, source_id: str):
+    """(video gốc, các thành phẩm của nó) nếu đủ điều kiện "dọn Hoàn thành", không thì None. Điều kiện: là video gốc đã xử lý xong
+    (flow done), MỌI thành phẩm đều đã Hoàn thành, và có dấu Hoàn thành ở chính video gốc hoặc ít nhất một thành phẩm."""
+    source = next((i for i in items if i.get("id") == source_id), None)
+    if not source or source.get("product") or source.get("platform") == PRODUCT_PLATFORM:
+        return None
+    if (source.get("flow") or {}).get("status") != "done":
+        return None
+    products = [p for p in items if (p.get("product") or {}).get("source_id") == source_id]
+    if any(not p.get("completed") for p in products):
+        return None
+    if not products and not source.get("completed"):
+        return None
+    return source, products
+
+
+def clean_completed(source_ids: list) -> dict:
+    """Dọn các video đã Hoàn thành: XOÁ thành phẩm (file và hồ sơ) cùng mọi dữ liệu của video gốc (video, tiếng, lời gốc, bản dịch,
+    phụ đề, kết quả quét chữ, bản tiếng đã đọc, bản dựng), GIỮ hồ sơ video gốc (link, khoá, tiêu đề, kênh, ảnh bìa gốc, dấu quy trình)
+    đánh dấu `archived` + `completed`. Nhờ `find_by_key` thấy `archived`, quét kênh và lưu link sau này bỏ qua video, không tải
+    và xử lý lại. Máy chủ tự kiểm lại điều kiện từng mã (`completed_unit`), không tin danh sách của trình duyệt.
+    Trả {cleaned, products, freed, skipped}."""
+    if not LIBRARY_ENABLED:
+        return {"cleaned": 0, "products": 0, "freed": 0, "skipped": list(source_ids)}
+    cleaned, n_products, freed, skipped = 0, 0, 0, []
+    with _index_lock:
+        items = _load_index()
+        for sid in dict.fromkeys(source_ids):
+            unit = completed_unit(items, sid)
+            if unit is None:
+                skipped.append(sid)
+                continue
+            source, products = unit
+            if source.get("archived") and not products:
+                skipped.append(sid)                          # đã dọn rồi, không còn gì để dọn
+                continue
+            got = 0
+            for p in products:
+                paths, vdir = _item_files(p, keep_thumb=False)
+                got += _unlink_all(paths, vdir)
+                _prune_empty_dirs(_file_path(p).parent)
+                n_products += 1
+            gone = {id(p) for p in products}
+            items[:] = [i for i in items if id(i) not in gone]
+            paths, vdir = _item_files(source, keep_thumb=True)
+            got += _unlink_all(paths, vdir)
+            for key in _DERIVED_KEYS:
+                source.pop(key, None)
+            now = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime())
+            source["size"] = 0
+            source["completed"] = True
+            source.setdefault("completed_at", now)
+            source["archived"] = {"at": now, "freed": got + int((source.get("archived") or {}).get("freed") or 0), "reason": "Hoàn thành"}
+            freed += got
+            cleaned += 1
+        if cleaned:
+            _save_index(items)
+    return {"cleaned": cleaned, "products": n_products, "freed": freed, "skipped": skipped}
+
+
+def exclude_items(item_ids: list) -> dict:
+    """LOẠI BỎ các video gốc người dùng không muốn xử lý: XOÁ file video/tiếng và mọi dữ liệu suy ra (lời gốc, bản dịch, bản tiếng, phụ đề...),
+    GIỮ hồ sơ (link, khoá, tiêu đề, kênh, ảnh bìa gốc) đánh dấu `excluded` + `archived`. Nhờ `find_by_key` thấy `archived`, quét kênh / quy trình
+    theo lịch / lưu link sau này bỏ qua video, không tải lại và không xử lý. Máy chủ tự kiểm từng mã, không tin trình duyệt: chỉ video GỐC,
+    không đang xử lý, chưa có thành phẩm (đã có thì dùng "Hoàn thành"). Trả {excluded, freed, skipped: [{id, reason}]}."""
+    if not LIBRARY_ENABLED:
+        return {"excluded": 0, "freed": 0, "skipped": [{"id": i, "reason": "Kho đang tắt."} for i in item_ids]}
+    n, freed, skipped = 0, 0, []
+    with _index_lock:
+        items = _load_index()
+        for iid in dict.fromkeys(item_ids):
+            item = next((i for i in items if i.get("id") == iid), None)
+            ly_do = None
+            if item is None:
+                ly_do = "Không thấy video trong Kho."
+            elif item.get("product") or item.get("platform") == PRODUCT_PLATFORM:
+                ly_do = "Thành phẩm không loại bỏ được."
+            elif item.get("excluded"):
+                ly_do = "Đã loại bỏ rồi."
+            elif (item.get("flow") or {}).get("status") == "running":
+                ly_do = "Video đang được xử lý."
+            elif any((p.get("product") or {}).get("source_id") == iid for p in items):
+                ly_do = "Video đã có thành phẩm: hãy chuyển sang Hoàn thành rồi dọn dẹp."
+            if ly_do:
+                skipped.append({"id": iid, "reason": ly_do})
+                continue
+            paths, vdir = _item_files(item, keep_thumb=True)
+            got = _unlink_all(paths, vdir)
+            for key in _DERIVED_KEYS:
+                item.pop(key, None)
+            for key in ("flow", "marks", "publish", "completed", "completed_at"):
+                item.pop(key, None)                             # chưa/đang không còn xử lý: không để dấu cũ gây hiểu nhầm
+            now = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime())
+            item["size"] = 0
+            item["excluded"] = {"at": now}
+            item["archived"] = {"at": now, "freed": got + int((item.get("archived") or {}).get("freed") or 0), "reason": "Loại bỏ"}
+            _prune_empty_dirs(_file_path(item).parent)
+            freed += got
+            n += 1
+        if n:
+            _save_index(items)
+    return {"excluded": n, "freed": freed, "skipped": skipped}
+
+
+def restore_excluded(item_ids: list) -> dict:
+    """KHÔI PHỤC video đã loại bỏ: xoá hồ sơ giữ chỗ để lịch / quét kênh / lưu link có thể lưu lại video này (lần quét hoặc lần lưu kế tiếp).
+    File video đã xoá lúc loại bỏ nên không có gì để phục hồi tại chỗ. Chỉ nhận mục đang `excluded`. Trả {restored, skipped: [{id, reason}]}."""
+    n, skipped = 0, []
+    for iid in dict.fromkeys(item_ids):
+        item = get_item(iid)
+        if item is None:
+            skipped.append({"id": iid, "reason": "Không thấy video trong Kho."})
+        elif not item.get("excluded"):
+            skipped.append({"id": iid, "reason": "Video này không nằm trong mục Loại bỏ."})
+        elif delete_item(iid):
+            n += 1
+    return {"restored": n, "skipped": skipped}
+
+
+def _prune_empty_dirs(folder: Path) -> None:
+    """Xoá thư mục kênh/nền tảng khi đã hết file (không bao giờ xoá chính thư mục kho)."""
+    lib_root = LIBRARY_DIR.resolve()
+    try:
+        folder = folder.resolve()
+        while folder != lib_root and lib_root in folder.parents:
+            folder.rmdir()
+            folder = folder.parent
+    except OSError:
+        pass
+
+
+def usage() -> dict:
+    items = list_items()
+    return {"count": len(items), "bytes": sum(i.get("size") or 0 for i in items)}
+
+
+def _so_lieu_tai(j: dict) -> dict:
+    """Số liệu để giao diện hiện: byte đã tải/tổng của luồng đang tải, tốc độ (B/s, 0 khi đứng yên), ghi chú và nhật ký gần nhất."""
+    dang_nhan = time.time() - (j.get("toc_do_luc") or 0) < 4
+    return {
+        "downloaded": j.get("da_tai"), "total_bytes": j.get("tong_byte"), "stream": j.get("stream"),
+        "speed": round(j.get("toc_do") or 0) if dang_nhan else 0,
+        "note": j.get("note"), "log": (j.get("log") or [])[-12:],
+    }
+
+
+def job_state(job_id: str) -> dict | None:
+    j = _jobs.get(job_id)
+    if not j:
+        return None
+    return {**{k: j[k] for k in ("status", "percent", "url", "platform", "title", "item", "error")}, **_so_lieu_tai(j)}
+
+
+def cancel_job(job_id: str) -> bool:
+    j = _jobs.get(job_id)
+    if not j:
+        return False
+    j["cancel"] = True
+    return True
+
+
+def active_jobs() -> list:
+    return [
+        {"id": jid, **{k: j[k] for k in ("status", "percent", "url", "platform", "title")}, **_so_lieu_tai(j)}
+        for jid, j in _jobs.items() if j["status"] in ACTIVE_STATUSES
+    ]
+
+
+def display_name(item: dict, name: str = "", audio: bool = False) -> str:
+    base = _slug(name or item.get("title") or "")
+    base = re.sub(r"[.](mp4|m4a|webm|mp3|mkv)$", "", base)
+    if audio:
+        return f"{base}.{item.get('audio_ext') or 'm4a'}"
+    return f"{base}{'_hinh' if item.get('audio_rel') else ''}.{item.get('ext') or 'mp4'}"

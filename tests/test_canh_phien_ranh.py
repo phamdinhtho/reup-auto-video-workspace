@@ -1,4 +1,4 @@
-"""Vòng canh phiên rảnh dùng chung của 7 module AI web (services/ai/canh_phien_ranh.py).
+"""Vòng canh phiên rảnh dùng chung của 7 module AI web (ai/services/canh_phien_ranh.py).
 
 Đây là bản gộp của 7 hàm `_reap_idle` từng giống hệt nhau; test chốt hành vi cũ: đóng cửa sổ khi rảnh quá hạn, không chen vào lúc khoá
 trình duyệt đang bị giữ, và mỗi module nối đúng biến của CHÍNH nó (tra lúc chạy, không chụp lúc khởi động luồng).
@@ -9,7 +9,7 @@ import time
 import unittest
 from unittest import mock
 
-from backend.services.ai import canh_phien_ranh as cp
+from backend.ai.services import canh_phien_ranh as cp
 
 
 class Dung(Exception):
@@ -106,7 +106,7 @@ class BayModuleNoiDungBienCuaMinhTest(unittest.TestCase):
     def test_moi_module_dong_dung_phien_cua_chinh_no(self):
         for ten in MODULES:
             with self.subTest(module=ten):
-                mod = importlib.import_module(f"backend.services.ai.{ten}")
+                mod = importlib.import_module(f"backend.ai.services.{ten}")
                 da_dong = []
 
                 def dong():
@@ -124,7 +124,7 @@ class BayModuleNoiDungBienCuaMinhTest(unittest.TestCase):
     def test_module_khong_dong_khi_phien_vua_dung(self):
         for ten in MODULES:
             with self.subTest(module=ten):
-                mod = importlib.import_module(f"backend.services.ai.{ten}")
+                mod = importlib.import_module(f"backend.ai.services.{ten}")
                 vong = {"n": 0}
 
                 def ngu(_giay):

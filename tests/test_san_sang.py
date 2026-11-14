@@ -1,4 +1,4 @@
-"""Cổng vào hàng chờ Studio và dữ liệu trang Kết quả video (services/tang/san_sang.py): chỉ thành phẩm của video đã xử lý ĐỦ các bước mới vào hàng chờ."""
+"""Cổng vào hàng chờ Studio và dữ liệu trang Kết quả video (tang/services/san_sang.py): chỉ thành phẩm của video đã xử lý ĐỦ các bước mới vào hàng chờ."""
 
 import asyncio
 from types import SimpleNamespace
@@ -7,8 +7,8 @@ from unittest import mock
 
 from fastapi import HTTPException
 
-from backend.services.dung_video import quy_trinh_chuan as chuan
-from backend.services.tang import san_sang, tang_studio
+from backend.dung_video.services import quy_trinh_chuan as chuan
+from backend.tang.services import san_sang, tang_studio
 
 
 def _buoc(trang_thai_cua: dict):
@@ -152,7 +152,7 @@ class TimQuyTrinhTest(unittest.TestCase):
 
     def _tim(self, ten, cac_ten):
         qt = [{"id": f"w{i}", "name": t} for i, t in enumerate(cac_ten)]
-        from backend.services.tu_dong_hoa import quy_trinh
+        from backend.tu_dong_hoa.services import quy_trinh
         gia = lambda wf_id=None, name=None: ({"id": wf_id, "name": next(w["name"] for w in qt if w["id"] == wf_id), "options": {}} if wf_id else
                                              ({"id": "tt", "name": name, "options": {}} if any(w["name"] == name for w in qt) else None))
         with mock.patch.object(quy_trinh, "_load", return_value=qt), mock.patch.object(quy_trinh, "lookup", side_effect=gia):
@@ -173,7 +173,7 @@ class TimQuyTrinhTest(unittest.TestCase):
 
 class DoiTenQuyTrinhTest(unittest.TestCase):
     def test_doi_ten_cap_nhat_video_va_thanh_pham(self):
-        from backend.services.kho_video import kho
+        from backend.kho_video.services import kho
         muc = [{"id": "a", "flow": {"status": "done", "by": "Cũ"}}, {"id": "p", "product": {"workflow": "Cũ", "source_id": "a"}},
                {"id": "b", "flow": {"status": "done", "by": "Khác"}}, {"id": "c"}]
         luu = []
@@ -186,13 +186,13 @@ class DoiTenQuyTrinhTest(unittest.TestCase):
 
 
 class BoSungCongDoanTest(unittest.TestCase):
-    """Bù bản ghi công đoạn mới cho video cũ (services/tang/bo_sung_cong_doan.py): chỉ ghi khi có bằng chứng."""
+    """Bù bản ghi công đoạn mới cho video cũ (tang/services/bo_sung_cong_doan.py): chỉ ghi khi có bằng chứng."""
 
     def chay(self, nguon, sp, opts_co=True, da_chay=None):
         import tempfile
         from pathlib import Path
-        from backend.services.he_thong import lich_tang
-        from backend.services.tang import bo_sung_cong_doan as bs
+        from backend.he_thong.services import lich_tang
+        from backend.tang.services import bo_sung_cong_doan as bs
         tam = tempfile.TemporaryDirectory()
         self.addCleanup(tam.cleanup)
         ghi = []
@@ -239,8 +239,8 @@ class CacDuongVaoHangChoTest(NenCong):
         s = self.chay({"voice": chuan.FAILED})
         muc = [self.SP, {**self.SP, "id": "p2", "added_at": "2026-11-06T10:06:00"}]
         with mock.patch.object(tang_studio, "_can_dang", return_value=True), mock.patch.object(tang_studio, "dang_mot_thanh_pham") as xep, \
-                mock.patch("backend.services.kho_video.kho.require_library"), mock.patch("backend.services.kho_video.kho.list_items", return_value=muc), \
-                mock.patch("backend.services.kho_video.kho.public_item", return_value={"missing": False}):
+                mock.patch("backend.kho_video.services.kho.require_library"), mock.patch("backend.kho_video.services.kho.list_items", return_value=muc), \
+                mock.patch("backend.kho_video.services.kho.public_item", return_value={"missing": False}):
             kq = tang_studio._dang_thanh_pham({"dich_ids": ["d"], "limit": 5, "nhan_ai": False})
         xep.assert_not_called()
         self.assertEqual((kq["xep"], kq["chua_du"], kq["loi"]), (0, 2, []))               # chưa đủ bước: không xếp và không tính là lỗi
@@ -250,20 +250,20 @@ class CacDuongVaoHangChoTest(NenCong):
         with self.assertRaises(HTTPException) as c:
             tang_studio.dang_mot_thanh_pham("p", ["d"])
         self.assertEqual(c.exception.status_code, 409)
-        with mock.patch("backend.services.kho_video.kho.require_library"):
+        with mock.patch("backend.kho_video.services.kho.require_library"):
             kq = tang_studio.dang_tay(["p"], ["d"])
         self.assertEqual((kq["xep"], len(kq["loi"])), (0, 1))
         self.assertIn("Chưa đủ điều kiện", kq["loi"][0]["loi"])
 
     def test_chay_thu_khong_bi_chan(self):
         self.chay({"voice": chuan.FAILED})
-        with mock.patch("backend.services.tu_dong_hoa.dang_trinh_duyet.xep_hang", return_value=[{"id": "v"}]), \
-                mock.patch("backend.services.tu_dong_hoa.dang_trinh_duyet.co_anh_bia", return_value=False):
+        with mock.patch("backend.tu_dong_hoa.services.dang_trinh_duyet.xep_hang", return_value=[{"id": "v"}]), \
+                mock.patch("backend.tu_dong_hoa.services.dang_trinh_duyet.co_anh_bia", return_value=False):
             self.assertEqual(tang_studio.dang_mot_thanh_pham("p", ["d"], chay_thu=True), [{"id": "v"}])
 
     def test_nut_dang_tay_o_kho_va_gui_studio_lan_dau_bi_chan(self):
         from backend.mo_hinh import YeuCauDang
-        from backend.routes.tu_dong_hoa import dang_trinh_duyet as route_dang, tich_hop_studio as route_studio
+        from backend.tu_dong_hoa.routes import dang_trinh_duyet as route_dang, tich_hop_studio as route_studio
         self.chay({"voice": chuan.FAILED})
         with self.assertRaises(HTTPException) as c:
             asyncio.run(route_dang.dang_thanh_pham("p", YeuCauDang(dich=["0123456789ab"])))

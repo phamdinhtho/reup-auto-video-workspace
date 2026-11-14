@@ -1,4 +1,4 @@
-"""Bản xem H.264 cho video HEVC/AV1 (services/kho_video/ban_xem_h264.py)."""
+"""Bản xem H.264 cho video HEVC/AV1 (kho_video/services/ban_xem_h264.py)."""
 
 import tempfile
 import unittest
@@ -6,7 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from backend.services.kho_video import ban_xem_h264 as ban_xem
+from backend.kho_video.services import ban_xem_h264 as ban_xem
 
 PROBE = """Input #0, mov,mp4, from 'x.mp4':
   Stream #0:0[0x1](und): Video: {codec} (Main) (hvc1 / 0x31637668), yuv420p, 1440x1080, 260 kb/s

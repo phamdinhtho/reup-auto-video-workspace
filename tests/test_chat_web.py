@@ -1,4 +1,4 @@
-"""Trang web chat DeepSeek (services/ai/chat_web.py): CHỈ còn dùng để trích xuất/hiệu đính sub gốc, 09/11/2026 (xem
+"""Trang web chat DeepSeek (ai/services/chat_web.py): CHỈ còn dùng để trích xuất/hiệu đính sub gốc, 09/11/2026 (xem
 backend/AGENTS.md) — không còn dịch/viết nội dung, nên các test ở đây chỉ phủ cơ chế chung (phân tích JSON, điều khiển
 trình duyệt, đăng nhập, cấu hình). Test dịch/viết bằng ChatGPT nằm ở test_dich_dai.py, test_chuoi_dich.py, test_ghep_meta.py;
 test đọc chữ trên ảnh nằm ở test_doc_chu.py.
@@ -13,7 +13,7 @@ from unittest import mock
 
 from fastapi import HTTPException
 
-from backend.services.ai import chat_web
+from backend.ai.services import chat_web
 
 
 class ExtractJsonArrayTest(unittest.TestCase):

@@ -1,4 +1,4 @@
-"""Thứ tự ưu tiên các trình dịch và công tắc bật/tắt dịch bằng API key (services/ai/dich.py: translator_chain)."""
+"""Thứ tự ưu tiên các trình dịch và công tắc bật/tắt dịch bằng API key (ai/services/dich.py: translator_chain)."""
 
 import json
 import os
@@ -10,8 +10,8 @@ from unittest import mock
 
 from fastapi import HTTPException
 
-from backend.services.ai import dich as tr
-from backend.services.ai import chatgpt_web, chat_web
+from backend.ai.services import dich as tr
+from backend.ai.services import chatgpt_web, chat_web
 
 SECRET = "AIzaSyFAKE-SECRET-VALUE-1234567890"
 

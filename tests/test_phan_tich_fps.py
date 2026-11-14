@@ -1,10 +1,10 @@
-"""Chọn bản theo tốc độ khung hình tối đa (MAX_FPS / LIBRARY_MAX_FPS) ở services/tai_ve/phan_tich_video.py, yt-dlp được thay bằng giả."""
+"""Chọn bản theo tốc độ khung hình tối đa (MAX_FPS / LIBRARY_MAX_FPS) ở tai_ve/services/phan_tich_video.py, yt-dlp được thay bằng giả."""
 
 import unittest
 from unittest import mock
 
 from backend import cau_hinh
-from backend.services.tai_ve import phan_tich_video
+from backend.tai_ve.services import phan_tich_video
 
 
 def _fmt(height, fps, ext="mp4", vcodec="avc1", acodec="none", url=None):

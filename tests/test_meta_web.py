@@ -1,4 +1,4 @@
-"""Meta AI web (services/ai/meta_web.py): trạng thái, nhận biết đã đăng nhập, kiểm tra phiên và đăng nhập, không mở trình duyệt thật."""
+"""Meta AI web (ai/services/meta_web.py): trạng thái, nhận biết đã đăng nhập, kiểm tra phiên và đăng nhập, không mở trình duyệt thật."""
 
 import asyncio
 import json
@@ -9,9 +9,9 @@ from unittest import mock
 
 from fastapi import HTTPException
 
-from backend.routes.ai import quan_ly_ai as routes
-from backend.services.ai import meta_web as mw
-from backend.services.ai import chat_web
+from backend.ai.routes import quan_ly_ai as routes
+from backend.ai.services import meta_web as mw
+from backend.ai.services import chat_web
 
 
 class MetaCase(unittest.TestCase):
@@ -133,7 +133,7 @@ class RouteTest(MetaCase):
         self.assertEqual(cm.exception.status_code, 502)
 
     def test_profile_is_separate_from_deepseek_and_gemini(self):
-        from backend.services.ai import gemini_web
+        from backend.ai.services import gemini_web
         self.assertEqual(mw.PROFILE.name, "meta-web")
         self.assertNotEqual(mw.PROFILE, chat_web._profile_dir())
         self.assertNotEqual(mw.PROFILE, gemini_web.PROFILE)
@@ -168,6 +168,6 @@ class LoginTwiceDoesNotDeadlockTest(unittest.TestCase):
             self.check_module(chat_web)
 
     def test_gemini(self):
-        from backend.services.ai import gemini_web
+        from backend.ai.services import gemini_web
         with mock.patch.object(gemini_web, "CONFIG_FILE", Path(tempfile.gettempdir()) / "khong-ton-tai-gemini.json"):
             self.check_module(gemini_web)

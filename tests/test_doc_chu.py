@@ -1,4 +1,4 @@
-"""OCR phụ đề cứng qua DeepSeek (services/phu_de/doc_chu.py): chọn khung, gộp dòng phụ đề, chạy thật với ffmpeg và DeepSeek giả."""
+"""OCR phụ đề cứng qua DeepSeek (phu_de/services/doc_chu.py): chọn khung, gộp dòng phụ đề, chạy thật với ffmpeg và DeepSeek giả."""
 
 import asyncio
 from pathlib import Path
@@ -9,10 +9,10 @@ from unittest import mock
 
 from PIL import Image, ImageDraw
 
-from backend.routes.kho_video import kho as routes
+from backend.kho_video.routes import kho as routes
 from backend.mo_hinh import LibraryOcr
-from backend.services.phu_de import doc_chu
-from backend.services.ai import chat_web
+from backend.phu_de.services import doc_chu
+from backend.ai.services import chat_web
 
 from tests.moi_truong_long_tieng import HAVE_FFMPEG, DubEnvCase
 
@@ -374,7 +374,7 @@ class OcrEndToEndTest(DubEnvCase):
         self.assertFalse(list((self.base / "edit" / "tmp").glob("*")), "phải dọn thư mục tạm")
 
     def test_incomplete_reading_is_reported_and_not_saved_as_complete(self):
-        from backend.services.kho_video import kho as lib
+        from backend.kho_video.services import kho as lib
 
         def partial(strips, lang, job, lo, hi, nho=None):
             job["read_failed"] = 1

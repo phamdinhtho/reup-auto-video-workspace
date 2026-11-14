@@ -1,4 +1,4 @@
-"""Xem kết quả đã lưu của từng công đoạn (services/dung_video/xem_ket_qua_buoc.py và các route /api/library/{id}/...)."""
+"""Xem kết quả đã lưu của từng công đoạn (dung_video/services/xem_ket_qua_buoc.py và các route /api/library/{id}/...)."""
 
 import asyncio
 from pathlib import Path
@@ -6,9 +6,9 @@ import unittest
 
 from fastapi import HTTPException
 
-from backend.routes.kho_video import kho as route
-from backend.services.dung_video import quy_trinh_chuan, xem_ket_qua_buoc
-from backend.services.kho_video import kho as lib
+from backend.kho_video.routes import kho as route
+from backend.dung_video.services import quy_trinh_chuan, xem_ket_qua_buoc
+from backend.kho_video.services import kho as lib
 
 from tests.test_quy_trinh_chuan_cac_giai_doan import LibraryCase
 

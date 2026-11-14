@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from backend.services.ai import chatgpt_web, dich, don_dep_phien
+from backend.ai.services import chatgpt_web, dich, don_dep_phien
 
 CUOC_A = "https://chatgpt.com/c/aaaa-1111"
 CUOC_B = "https://chatgpt.com/c/bbbb-2222"
@@ -635,7 +635,7 @@ class DonChatCuTest(_Cau):
 
     def test_khong_doc_duoc_cuoc_rieng_cua_page_thi_khong_don(self):
         with mock.patch.object(don_dep_phien, "CLEANUP_FILE", Path(self.tmp.name) / "c.json"), \
-             mock.patch("backend.services.noi_dung.du_lieu.cac_link_phien_chat", side_effect=RuntimeError("hỏng")), \
+             mock.patch("backend.noi_dung.services.du_lieu.cac_link_phien_chat", side_effect=RuntimeError("hỏng")), \
              mock.patch.object(chatgpt_web, "clean_old_sessions") as don:
             kq = don_dep_phien.clean_ai_sessions("chatgpt")
         don.assert_not_called()

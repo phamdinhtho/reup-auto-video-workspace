@@ -3,7 +3,7 @@
 import unittest
 
 from backend.mo_hinh import LibraryProcess, WorkflowOptions
-from backend.services.tu_dong_hoa import quy_trinh
+from backend.tu_dong_hoa.services import quy_trinh
 
 FEMALE = {"vi": "vieneu:Trúc Ly"}
 

@@ -7,11 +7,11 @@ import unittest
 from unittest import mock
 
 from backend.mo_hinh import DubJob, EditSource
-from backend.services.ai import chat_web, chatgpt_web, dich_dai, dich_som
-from backend.services.giong_noi import long_tieng
-from backend.services.kho_video import kho
-from backend.services.phu_de import doc_chu, hieu_dinh
-from backend.services.tu_dong_hoa import quy_trinh
+from backend.ai.services import chat_web, chatgpt_web, dich_dai, dich_som
+from backend.giong_noi.services import long_tieng
+from backend.kho_video.services import kho
+from backend.phu_de.services import doc_chu, hieu_dinh
+from backend.tu_dong_hoa.services import quy_trinh
 
 from tests.moi_truong_long_tieng import HAVE_FFMPEG, DubEnvCase
 from tests.test_dich_dai import FakeChat, lines
@@ -370,7 +370,7 @@ class DocChuTichHopTest(unittest.TestCase):
     def test_build_request_gives_the_translator_the_same_parameters_as_the_main_translation(self):
         """Khoá lô phải giống bước dịch chính: tham số do `_build_request` dựng phải khớp những gì `long_tieng._work` dùng (thể loại, ghi chú, ngôn ngữ đích, phần giới thiệu video)."""
         from backend.mo_hinh import WorkflowOptions
-        from backend.services.ai.dich import video_context
+        from backend.ai.services.dich import video_context
         item = {"id": "a1", "platform": "Bilibili", "title": "Tên gốc", "description": "Mô tả gốc", "duration": 60, "size": 1, "rel": "x.mp4", "hard_subs": True}
         thay: dict = {}
 

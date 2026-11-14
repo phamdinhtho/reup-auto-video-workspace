@@ -9,8 +9,8 @@ import threading
 import unittest
 from unittest import mock
 
-from backend.services.ai import chat_web
-from backend.services.he_thong import trinh_duyet_chung as tc
+from backend.ai.services import chat_web
+from backend.he_thong.services import trinh_duyet_chung as tc
 
 
 class KhachGia:
@@ -321,7 +321,7 @@ class CuaSoMotPhanTuTest(unittest.TestCase):
         self.assertIn("--window-size=800,600", popen.call_args.args[0])         # ẩn ngoài màn hình: giữ cỡ làm việc, không đổi
 
     def test_cua_so_grok_hien_ra_1_phan_tu_va_cat_di_thi_tra_ve_co_lam_viec(self):
-        from backend.services.ai import grok_web
+        from backend.ai.services import grok_web
         cdp = mock.Mock()
         cdp.call.side_effect = lambda method, params=None, **kw: {"windowId": 7} if method == "Browser.getWindowForTarget" else {}
         with self.man_hinh(1920, 1080):

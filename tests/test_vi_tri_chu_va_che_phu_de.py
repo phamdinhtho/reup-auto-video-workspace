@@ -8,7 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
-from backend.services.phu_de import che_phu_de, vi_tri_chu
+from backend.phu_de.services import che_phu_de, vi_tri_chu
 
 FFMPEG = shutil.which("ffmpeg")
 
@@ -165,7 +165,7 @@ class CheBangFfmpeg(unittest.TestCase):
 
 
 from backend.mo_hinh import CoverSubs, DubJob, EditSource
-from backend.services.giong_noi import long_tieng
+from backend.giong_noi.services import long_tieng
 from tests.moi_truong_long_tieng import HAVE_FFMPEG, DubEnvCase
 
 

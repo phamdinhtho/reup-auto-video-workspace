@@ -1,4 +1,4 @@
-"""Ảnh bìa tiếng Việt (`thumb_vi`) đi từ video nguồn sang thành phẩm rồi tới bộ đăng (services/tu_dong_hoa/quy_trinh.py: `_make_thumb_vi`,
+"""Ảnh bìa tiếng Việt (`thumb_vi`) đi từ video nguồn sang thành phẩm rồi tới bộ đăng (tu_dong_hoa/services/quy_trinh.py: `_make_thumb_vi`,
 `_process_original`, `_save_product`). Quy trình không đăng: bộ đăng của tầng Studio lấy ảnh này khi đăng (tests/test_lich_tang.py).
 
 Chạy trên Kho tạm với ffmpeg và OCR thật; chỉ giả bộ dịch và các bước gửi đi (Studio, xếp hàng đăng), không đụng dữ liệu thật."""
@@ -12,10 +12,10 @@ import unittest
 from unittest import mock
 
 from backend.mo_hinh import DangTrinhDuyet, WorkflowOptions
-from backend.services.ai import anh_bia_viet, chu_anh_bia
-from backend.services.dung_video import anh_bia_moi, quy_trinh_chuan
-from backend.services.kho_video import kho as lib
-from backend.services.tu_dong_hoa import quy_trinh
+from backend.ai.services import anh_bia_viet, chu_anh_bia
+from backend.dung_video.services import anh_bia_moi, quy_trinh_chuan
+from backend.kho_video.services import kho as lib
+from backend.tu_dong_hoa.services import quy_trinh
 
 FFMPEG = shutil.which("ffmpeg")
 FONT_HAN = r"C:\Windows\Fonts\msyhbd.ttc"

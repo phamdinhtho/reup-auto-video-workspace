@@ -10,9 +10,9 @@ from unittest import mock
 from fastapi import HTTPException
 
 from backend.mo_hinh import LibraryWorkflow
-from backend.routes.kho_video import kho as route
-from backend.services.kho_video import kho as lib
-from backend.services.tu_dong_hoa import quy_trinh
+from backend.kho_video.routes import kho as route
+from backend.kho_video.services import kho as lib
+from backend.tu_dong_hoa.services import quy_trinh
 from tests.test_kho_loai_bo import DungKho
 
 URL_LE = "https://youtu.be/lelelele123"          # video tải lẻ ở một kênh mà không quy trình nào lấy nguồn

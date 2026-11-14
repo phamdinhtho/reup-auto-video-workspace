@@ -1,4 +1,4 @@
-"""Kênh THẬT của một bài YouTube đã đăng (services/tu_dong_hoa/dang_trinh_duyet.py: ma_video_youtube, kenh_cua_bai_youtube): dùng cho bài đăng trước khi
+"""Kênh THẬT của một bài YouTube đã đăng (tu_dong_hoa/services/dang_trinh_duyet.py: ma_video_youtube, kenh_cua_bai_youtube): dùng cho bài đăng trước khi
 AutoReup ghi nơi đăng, để người dùng xem bài đã lên kênh nào. Không dùng mạng: urlopen được giả."""
 
 import io
@@ -9,7 +9,7 @@ from unittest import mock
 
 from fastapi import HTTPException
 
-from backend.services.tu_dong_hoa import dang_trinh_duyet as dang
+from backend.tu_dong_hoa.services import dang_trinh_duyet as dang
 
 MA = "dQw4w9WgXcQ"
 

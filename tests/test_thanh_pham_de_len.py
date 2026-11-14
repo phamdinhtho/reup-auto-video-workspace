@@ -1,12 +1,12 @@
 """Chạy lại cùng video bằng cùng quy trình thì thành phẩm mới ĐÈ LÊN bản cũ, không để một video có hai thành phẩm giống nhau
-(services/kho_video/kho.py: `add_product`, `thanh_pham_cu`). Chạy trên Kho tạm, không đụng dữ liệu thật."""
+(kho_video/services/kho.py: `add_product`, `thanh_pham_cu`). Chạy trên Kho tạm, không đụng dữ liệu thật."""
 
 from pathlib import Path
 import tempfile
 import unittest
 from unittest import mock
 
-from backend.services.kho_video import kho as lib
+from backend.kho_video.services import kho as lib
 
 
 class DeLenThanhPhamTest(unittest.TestCase):

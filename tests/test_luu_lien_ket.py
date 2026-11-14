@@ -12,9 +12,9 @@ from unittest import mock
 from fastapi import HTTPException
 
 from backend.mo_hinh import LibrarySave
-from backend.services.kho_video import kho as lib
-from backend.services.kho_video import luu_vao_kho as save
-from backend.services.tai_ve import snap_wc
+from backend.kho_video.services import kho as lib
+from backend.kho_video.services import luu_vao_kho as save
+from backend.tai_ve.services import snap_wc
 
 PAGE = "https://www.youtube.com/watch?v=abc123DEFgh"
 LINK = "https://rr3---sn-abc.googlevideo.com/videoplayback?expire=%d&id=o-AB&itag=18&mime=video%%2Fmp4"

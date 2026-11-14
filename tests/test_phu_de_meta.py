@@ -1,4 +1,4 @@
-"""Lời gốc bằng Meta AI (services/ai/meta_web.py: parse_lines, to_cues, ask_video; services/phu_de/phu_de_meta.py): không mở trình duyệt thật."""
+"""Lời gốc bằng Meta AI (ai/services/meta_web.py: parse_lines, to_cues, ask_video; phu_de/services/phu_de_meta.py): không mở trình duyệt thật."""
 
 import json
 from pathlib import Path
@@ -6,8 +6,8 @@ import subprocess
 import unittest
 from unittest import mock
 
-from backend.services.phu_de import phu_de_meta as mt
-from backend.services.ai import meta_web as mw
+from backend.phu_de.services import phu_de_meta as mt
+from backend.ai.services import meta_web as mw
 
 from tests.moi_truong_long_tieng import HAVE_FFMPEG, DubEnvCase
 

@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 from backend.mo_hinh import SubStyle, WatermarkText
-from backend.services.phu_de import dot_phu_de
+from backend.phu_de.services import dot_phu_de
 
 CHU = "Phần 6 | Ai Nói Công Tử Ăn Chơi Không Thể Làm Trạng Nguyên? ẦỬƠỂẠ ắằẵặ ịỵ đĐ"
 FONT_THIEU = ("Arial Black", "Georgia", "Trebuchet MS")

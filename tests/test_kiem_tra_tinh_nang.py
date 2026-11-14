@@ -6,7 +6,7 @@ from unittest import mock
 
 from fastapi import HTTPException
 
-from backend.services.he_thong import kiem_tra_tinh_nang as kt
+from backend.he_thong.services import kiem_tra_tinh_nang as kt
 
 
 class DanhSachTest(unittest.TestCase):

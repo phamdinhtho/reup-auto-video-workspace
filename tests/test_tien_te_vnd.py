@@ -2,8 +2,8 @@
 import unittest
 from unittest import mock
 
-from backend.services.ai import dich, dich_dai
-from backend.services.giong_noi import long_tieng
+from backend.ai.services import dich, dich_dai
+from backend.giong_noi.services import long_tieng
 
 MARK = "NEVER write 'tệ'"
 

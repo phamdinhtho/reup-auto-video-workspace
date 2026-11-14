@@ -6,8 +6,8 @@ from unittest import mock
 
 from fastapi import HTTPException
 
-from backend.routes.kho_video import kenh as route
-from backend.services.tu_dong_hoa import quy_trinh
+from backend.kho_video.routes import kenh as route
+from backend.tu_dong_hoa.services import quy_trinh
 
 
 def _kenh(**them):

@@ -1,10 +1,10 @@
-"""Khung giờ chạy tự động của quy trình theo lịch (services/tu_dong_hoa/quy_trinh.py: in_window, _tick, _run)."""
+"""Khung giờ chạy tự động của quy trình theo lịch (tu_dong_hoa/services/quy_trinh.py: in_window, _tick, _run)."""
 
 from datetime import datetime
 import unittest
 from unittest import mock
 
-from backend.services.tu_dong_hoa import quy_trinh as wfs
+from backend.tu_dong_hoa.services import quy_trinh as wfs
 
 
 def ts(h: int, m: int = 0, day: int = 15) -> float:
@@ -77,7 +77,7 @@ class ApiRoundTripTest(unittest.TestCase):
     def setUp(self):
         import tempfile
         from pathlib import Path
-        from backend.services.kho_video import kho as lib
+        from backend.kho_video.services import kho as lib
         self._tmp = tempfile.TemporaryDirectory()
         root = Path(self._tmp.name)
         (root / "kho").mkdir()
@@ -96,7 +96,7 @@ class ApiRoundTripTest(unittest.TestCase):
     def test_window_is_saved_and_survives_a_toggle(self):
         import asyncio
         from pydantic import ValidationError
-        from backend.routes.tu_dong_hoa import quy_trinh_theo_lich as routes
+        from backend.tu_dong_hoa.routes import quy_trinh_theo_lich as routes
         from backend.mo_hinh import TaoQuyTrinh, CapNhatQuyTrinh
         made = asyncio.run(routes.tao_quy_trinh(TaoQuyTrinh(
             name="Đêm", options={"langs": ["vi"]}, limit=3,

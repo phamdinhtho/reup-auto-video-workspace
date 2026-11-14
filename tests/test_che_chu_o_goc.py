@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 
 from backend.mo_hinh import AutoEdit, CoverCorners, EditJob
-from backend.services.dung_video import tim_chu_can_che as tc
+from backend.dung_video.services import tim_chu_can_che as tc
 from tests.test_che_chu_theo_noi_dung import _san_sang_that, doc_khung
 
 
@@ -92,8 +92,8 @@ def tao_video_goc(duong_dan: Path, giay: int = 10, w: int = 720, h: int = 1280, 
     """Video có chữ "Kênh Nâu ReviewPhim" ở góc trái trên (0-4 giây), rồi góc phải dưới (4-7 giây), rồi không có (7-giây cuối); luôn có một dòng phụ đề
     ở GIỮA màn hình không được che."""
     from PIL import Image, ImageDraw, ImageFont
-    from backend.services.he_thong.co_so_tac_vu import FFMPEG
-    from backend.services.phu_de import dot_phu_de
+    from backend.he_thong.services.co_so_tac_vu import FFMPEG
+    from backend.phu_de.services import dot_phu_de
 
     font_path, _ = dot_phu_de.font_path_cho_chu("Arial", True, "Nâu ReviewPhim")
     nen = np.zeros((h, w, 3), np.uint8)
@@ -136,8 +136,8 @@ class ChayThatGocTest(unittest.TestCase):
         shutil.rmtree(cls.tmp, ignore_errors=True)
 
     def _render(self, vung, ten):
-        from backend.services.dung_video.bien_tap import _build_ffmpeg
-        from backend.services.he_thong.co_so_tac_vu import _do_file
+        from backend.dung_video.services.bien_tap import _build_ffmpeg
+        from backend.he_thong.services.co_so_tac_vu import _do_file
 
         info = _do_file(str(self.video))
         thu_muc = self.tmp / ten

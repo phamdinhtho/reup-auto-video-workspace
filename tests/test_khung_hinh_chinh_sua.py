@@ -8,8 +8,8 @@ from unittest import mock
 from fastapi import HTTPException
 
 from backend.mo_hinh import EditJob
-from backend.services.dung_video import bien_tap
-from backend.services.kho_video import kho as lib
+from backend.dung_video.services import bien_tap
+from backend.kho_video.services import kho as lib
 
 VIDEO = ("/tmp/v.mp4", "mp4", {"has_video": True, "vcodec": "h264", "acodec": "aac"})
 
@@ -209,8 +209,8 @@ class MarkAfterExportTest(unittest.TestCase):
     def test_marks_item_with_params_and_replaces_product(self):
         job = {"name": "bản.mp4", "lib_edit": {"item_id": "a1", "save": True, "duration": 30.0,
                                                "params": {"format": "reels", "fit": "crop", "output": "mp4", "name": "bản"}}}
-        with mock.patch("backend.services.kho_video.kho.save_edit_products", return_value=["p9"]) as save, \
-                mock.patch("backend.services.kho_video.kho.set_edit", return_value=True) as setter:
+        with mock.patch("backend.kho_video.services.kho.save_edit_products", return_value=["p9"]) as save, \
+                mock.patch("backend.kho_video.services.kho.set_edit", return_value=True) as setter:
             bien_tap._mark_library_edit(job, Path("out.mp4"))
         save.assert_called_once_with("a1", [(Path("out.mp4"), "bản", 30.0)])
         sent = setter.call_args.args[1]
@@ -221,8 +221,8 @@ class MarkAfterExportTest(unittest.TestCase):
         job = {"name": "bản.zip", "parts_info": [{"n": 1, "file": "part_001.mp4", "duration": 60.0},
                                                  {"n": 2, "file": "part_002.mp4", "duration": 25.0}],
                "lib_edit": {"item_id": "a1", "save": True, "params": {"format": "reels", "split_seconds": 60}}}
-        with mock.patch("backend.services.kho_video.kho.save_edit_products", return_value=["p1", "p2"]) as save, \
-                mock.patch("backend.services.kho_video.kho.set_edit", return_value=True) as setter:
+        with mock.patch("backend.kho_video.services.kho.save_edit_products", return_value=["p1", "p2"]) as save, \
+                mock.patch("backend.kho_video.services.kho.set_edit", return_value=True) as setter:
             bien_tap._mark_library_edit(job, Path("job") / "out.zip")
         files = save.call_args.args[1]
         self.assertEqual([(f[0].name, f[1], f[2]) for f in files],
@@ -231,7 +231,7 @@ class MarkAfterExportTest(unittest.TestCase):
 
     def test_failure_only_adds_a_note(self):
         job = {"name": "x.mp4", "lib_edit": {"item_id": "a1", "save": False, "params": {"format": "youtube"}}}
-        with mock.patch("backend.services.kho_video.kho.set_edit", side_effect=RuntimeError("hỏng")):
+        with mock.patch("backend.kho_video.services.kho.set_edit", side_effect=RuntimeError("hỏng")):
             bien_tap._mark_library_edit(job, Path("out.mp4"))      # không được ném lỗi
         self.assertIn("hỏng", job["note"])
         self.assertNotIn("marked", job)

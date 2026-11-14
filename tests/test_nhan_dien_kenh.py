@@ -8,9 +8,9 @@ import unittest
 from unittest import mock
 
 from fastapi import HTTPException
-from backend.routes.kho_video.kenh import api_profiles_resolve
+from backend.kho_video.routes.kenh import api_profiles_resolve
 from backend.mo_hinh import ProfileCreate
-from backend.services.kho_video import kenh
+from backend.kho_video.services import kenh
 
 
 class _FakeYDL:
@@ -76,7 +76,7 @@ class ResolveRouteTest(unittest.TestCase):
         return asyncio.run(api_profiles_resolve(ProfileCreate(url=url)))
 
     def test_channel_link_needs_no_network(self):
-        with mock.patch("backend.routes.kho_video.kenh.resolve_video_channel") as m:
+        with mock.patch("backend.kho_video.routes.kenh.resolve_video_channel") as m:
             d = self._post("https://space.bilibili.com/31220044/")
         self.assertEqual((d["kind"], d["url"], d["saved"]), ("channel", "https://space.bilibili.com/31220044", None))
         m.assert_not_called()
@@ -85,7 +85,7 @@ class ResolveRouteTest(unittest.TestCase):
         self.file.write_text(json.dumps([{"id": "p1", "platform": "Bilibili", "name": "小贝饿了", "url": "https://space.bilibili.com/31220044"}]),
                              encoding="utf-8")
         found = {"name": "小贝饿了", "url": "https://space.bilibili.com/31220044", "title": "T", "thumbnail": None}
-        with mock.patch("backend.routes.kho_video.kenh.resolve_video_channel", return_value=found):
+        with mock.patch("backend.kho_video.routes.kenh.resolve_video_channel", return_value=found):
             d = self._post("https://www.bilibili.com/video/BV12buGzWEZ8/?spm_id_from=1")
         self.assertEqual((d["kind"], d["url"]), ("video", "https://space.bilibili.com/31220044"))
         self.assertEqual(d["saved"]["id"], "p1")

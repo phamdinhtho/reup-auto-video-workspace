@@ -5,7 +5,7 @@ from unittest import mock
 
 import numpy as np
 
-from backend.services.phu_de import moc_giong_noi as mg, phu_de_grok
+from backend.phu_de.services import moc_giong_noi as mg, phu_de_grok
 
 SR = mg.SR
 

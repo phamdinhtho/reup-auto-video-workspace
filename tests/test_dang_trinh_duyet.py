@@ -1,4 +1,4 @@
-"""Đăng thành phẩm lên YouTube bằng trình duyệt (services/tu_dong_hoa/dang_trinh_duyet.py).
+"""Đăng thành phẩm lên YouTube bằng trình duyệt (tu_dong_hoa/services/dang_trinh_duyet.py).
 
 Không mở trình duyệt thật: cửa sổ điều khiển và Kho được giả lập, kiểm tra thứ tự thao tác, dấu đăng và các chốt an toàn."""
 
@@ -14,8 +14,8 @@ from urllib.parse import urlparse
 from fastapi import HTTPException
 
 from backend.mo_hinh import DangTrinhDuyet
-from backend.services.tu_dong_hoa import dang_trinh_duyet as dang
-from backend.services.tu_dong_hoa import gui_studio
+from backend.tu_dong_hoa.services import dang_trinh_duyet as dang
+from backend.tu_dong_hoa.services import gui_studio
 
 KENH = "UCwqt8imb3VnHOijVX1SJ4Nw"
 LINK = f"https://studio.youtube.com/channel/{KENH}"
@@ -1584,7 +1584,7 @@ class NutDangTayAnhBiaTest(unittest.TestCase):
     def goi(self, co_bia, **body):
         import asyncio
         from backend.mo_hinh import YeuCauDang
-        from backend.routes.tu_dong_hoa import dang_trinh_duyet as route
+        from backend.tu_dong_hoa.routes import dang_trinh_duyet as route
         with mock.patch.object(dang, "xep_hang", return_value=[]) as xh, mock.patch.object(dang, "co_anh_bia", return_value=co_bia), \
                 mock.patch.object(route.san_sang, "yeu_cau"):                    # cổng vào hàng chờ Studio có test riêng (tests/test_san_sang.py)
             asyncio.run(route.dang_thanh_pham("m1", YeuCauDang(dich=["0123456789ab"], **body)))

@@ -8,7 +8,7 @@ import unittest
 from unittest import mock
 
 from backend.mo_hinh import DubJob, EditSource
-from backend.services.giong_noi import long_tieng
+from backend.giong_noi.services import long_tieng
 
 from tests.moi_truong_long_tieng import HAVE_FFMPEG, DubEnvCase
 

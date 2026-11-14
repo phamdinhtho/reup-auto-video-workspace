@@ -9,9 +9,9 @@ import unittest
 from unittest import mock
 
 from backend.mo_hinh import WorkflowOptions
-from backend.services.giong_noi import long_tieng, nhan_dang_giong
-from backend.services.tu_dong_hoa import quy_trinh
-from backend.services.kho_video import kho as lib
+from backend.giong_noi.services import long_tieng, nhan_dang_giong
+from backend.tu_dong_hoa.services import quy_trinh
+from backend.kho_video.services import kho as lib
 
 
 CUES = [[0.0, 2.5, "你好"], [3.0, 1.5, "再见"]]

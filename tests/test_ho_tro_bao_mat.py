@@ -5,8 +5,8 @@ import tempfile
 import unittest
 from unittest import mock
 
-from backend.services.kho_video import kho
-from backend.services.tai_ve.nen_tang import nhan_dien_nen_tang
+from backend.kho_video.services import kho
+from backend.tai_ve.services.nen_tang import nhan_dien_nen_tang
 
 
 class DetectPlatformTest(unittest.TestCase):

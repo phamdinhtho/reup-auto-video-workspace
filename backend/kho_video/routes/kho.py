@@ -1,0 +1,553 @@
+"""/api/library: kho lưu file video thật trên máy chạy ClipNest (xem kho_video/services/kho.py)"""
+
+import re
+from urllib.parse import quote
+
+from fastapi import APIRouter, HTTPException, Query
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import FileResponse, JSONResponse
+
+from backend.cau_hinh import THU_MUC_GOC
+from backend.mo_hinh import (
+    LibraryBatch, LibraryChiaDai, LibraryCheck, LibraryCleanup, LibraryCleanupCompleted, LibraryExclude, LibraryCrawl, LibraryEstimate, LibraryJoin, LibraryNewCover, LibraryOcr, LibraryProcess,
+    LibraryParams, LibrarySave, LibrarySplit, LibrarySrcLang, LibraryTrackRegions, LibraryTranscript, LibraryTrim, LibraryWorkflow, WorkflowOptions,
+)
+from backend.kho_video.services import don_kho
+from backend.he_thong.services import uoc_tinh
+from backend.kho_video.services import kho as lib
+from backend.kho_video.services import crawl_kenh as crawl
+from backend.kho_video.services import luu_vao_kho as save
+from backend.dung_video.services import cong_cu_media
+from backend.phu_de.services import doc_chu
+from backend.dung_video.services import anh_bia_moi, chia_video_dai, quy_trinh_chuan, xem_ket_qua_buoc
+from backend.ai.services import anh_bia_viet
+from backend.tu_dong_hoa.services import dang_trinh_duyet, quy_trinh
+from backend.kho_video.services import ban_xem_h264 as ban_xem
+from backend.tai_ve.services.nen_tang import nhan_dien_nen_tang
+from backend.kho_video.services.kenh import PROFILE_LIST_UNSUPPORTED, _load_profiles
+
+
+router = APIRouter()
+
+
+def _dir_label() -> str:
+    try:
+        return str(lib.LIBRARY_DIR.relative_to(THU_MUC_GOC))
+    except ValueError:
+        return str(lib.LIBRARY_DIR)
+
+
+@router.get("/api/library")
+async def api_library_list():
+    if not lib.LIBRARY_ENABLED:
+        return {"enabled": False, "items": [], "jobs": [], "crawls": [], "count": 0, "bytes": 0, "dir": ""}
+    items = [lib.public_item(i) for i in lib.list_items()]
+    return {
+        "enabled": True, "items": items, "jobs": lib.active_jobs(), "dir": _dir_label(),
+        "crawls": [c for c in crawl.list_crawls() if c["status"] in ("listing", "running")],
+        "count": len(items), "bytes": sum(i["size"] for i in items),
+    }
+
+
+@router.get("/api/library/summary")
+async def api_library_summary():
+    """Số video và dung lượng của kho (thanh bên mọi trang); không trả danh sách mục."""
+    if not lib.LIBRARY_ENABLED:
+        return {"enabled": False, "count": 0, "bytes": 0}
+    return {"enabled": True, **await run_in_threadpool(lib.summary)}
+
+
+@router.post("/api/library")
+async def api_library_save(req: LibrarySave):
+    meta = {"title": req.title, "channel": req.channel, "channel_url": req.channel_url,
+            "description": req.description, "duration": req.duration}
+    return save.start_save(req.url.strip(), (req.download_url or "").strip() or None, meta)
+
+
+@router.post("/api/library/batch")
+async def api_library_batch(req: LibraryBatch):
+    """Dán nhiều link video, lưu lần lượt vào kho. Chỉ nhận link trang video của nền tảng được hỗ trợ."""
+    return {"results": save.start_batch(req.urls)}
+
+
+@router.post("/api/library/split")
+async def api_library_split(req: LibrarySplit):
+    """Chia một video trong kho thành N phần bằng nhau; các phần được lưu ngược vào kho."""
+    return await run_in_threadpool(cong_cu_media.start_split, req.item_id, req.parts)
+
+
+@router.post("/api/library/trim")
+async def api_library_trim(req: LibraryTrim):
+    """Cắt một đoạn (từ giây `start`, dài `seconds`) của video trong kho thành video mới; video gốc giữ nguyên."""
+    return await run_in_threadpool(cong_cu_media.start_trim, req.item_id, req.start, req.seconds, req.name or "")
+
+
+@router.post("/api/library/join")
+async def api_library_join(req: LibraryJoin):
+    """Nối các video trong kho theo thứ tự gửi lên thành một video; lưu ngược vào kho."""
+    return await run_in_threadpool(cong_cu_media.start_join, req.item_ids, req.name or "")
+
+
+@router.get("/api/library/cleanup")
+async def liet_ke_ung_vien_don_kho(unposted: bool = Query(False)):
+    """Gợi ý dọn: video gốc đã xử lý xong, có thành phẩm (mặc định chỉ khi đã đăng) và dung lượng sẽ lấy lại được."""
+    lib.require_library()
+    return await run_in_threadpool(lambda: don_kho.ung_vien_de_don(lib.list_items(), unposted))
+
+
+@router.post("/api/library/cleanup")
+async def don_cac_muc_kho(req: LibraryCleanup):
+    """Dọn file gốc của các mục đã chọn (giữ hồ sơ để không tải lại). Máy chủ kiểm lại từng mã còn là ứng viên."""
+    lib.require_library()
+    return await run_in_threadpool(don_kho.don_file_goc, req.item_ids, req.unposted)
+
+
+@router.get("/api/library/cleanup-completed")
+async def liet_ke_don_hoan_thanh():
+    """Video đã Hoàn thành có thể dọn: xoá thành phẩm và mọi dữ liệu, giữ hồ sơ link để không tải lại."""
+    lib.require_library()
+    return await run_in_threadpool(lambda: don_kho.ung_vien_hoan_thanh(lib.list_items()))
+
+
+@router.post("/api/library/exclude")
+async def loai_bo_cac_muc(req: LibraryExclude):
+    """LOẠI BỎ video gốc không muốn xử lý (KHÔNG hoàn tác tại chỗ): xoá file và dữ liệu suy ra, giữ hồ sơ link để lịch / quét kênh không lưu lại."""
+    lib.require_library()
+    return await run_in_threadpool(lib.exclude_items, req.item_ids)
+
+
+@router.post("/api/library/restore-excluded")
+async def khoi_phuc_cac_muc_loai_bo(req: LibraryExclude):
+    """Khôi phục video đã loại bỏ: xoá hồ sơ giữ chỗ để lịch / lưu link có thể lưu lại video (lần quét hoặc lần lưu kế tiếp)."""
+    lib.require_library()
+    return await run_in_threadpool(lib.restore_excluded, req.item_ids)
+
+
+@router.post("/api/library/cleanup-completed")
+async def don_cac_muc_hoan_thanh(req: LibraryCleanupCompleted):
+    """Dọn các video Hoàn thành đã chọn (KHÔNG hoàn tác được). Máy chủ kiểm lại từng mã còn đủ điều kiện."""
+    lib.require_library()
+    return await run_in_threadpool(lib.clean_completed, req.item_ids)
+
+
+@router.post("/api/library/estimate")
+async def uoc_tinh_thoi_gian_muc_kho(req: LibraryEstimate):
+    """Ước tính thời gian xử lý các mục Kho đã chọn với `langs` ngôn ngữ (học từ các lần chạy thật trên máy này)."""
+    lib.require_library()
+    return await run_in_threadpool(uoc_tinh.uoc_tinh, req.item_ids, req.langs)
+
+
+@router.post("/api/library/check")
+async def api_library_check(req: LibraryCheck):
+    if not lib.LIBRARY_ENABLED:
+        return {"found": {}}
+    return {"found": lib.check_urls(req.urls)}
+
+
+@router.post("/api/library/crawl")
+async def api_library_crawl(req: LibraryCrawl):
+    """Lưu các video mới nhất của một kênh đã lưu vào kho. Chỉ nhận mã kênh đã lưu, không nhận URL tuỳ ý."""
+    lib.require_library()
+    profile = next((p for p in _load_profiles() if p.get("id") == req.profile_id), None)
+    if not profile:
+        raise HTTPException(404, "Không tìm thấy kênh đã lưu")
+    if profile.get("platform") in PROFILE_LIST_UNSUPPORTED:
+        raise HTTPException(501, PROFILE_LIST_UNSUPPORTED[profile["platform"]])
+    if nhan_dien_nen_tang(profile.get("url", "")) != profile.get("platform"):   # file bị sửa tay
+        raise HTTPException(400, "Profile không hợp lệ")
+    return crawl.start_crawl(profile, req.limit, req.offset)
+
+
+@router.get("/api/library/crawls")
+async def api_library_crawls():
+    return {"crawls": crawl.list_crawls()}
+
+
+@router.get("/api/library/crawls/{crawl_id}")
+async def api_library_crawl_state(crawl_id: str):
+    st = crawl.crawl_state(crawl_id)
+    if not st:
+        raise HTTPException(404, "Không tìm thấy tác vụ crawl")
+    return st
+
+
+@router.delete("/api/library/crawls/{crawl_id}")
+async def api_library_crawl_cancel(crawl_id: str):
+    if not crawl.cancel_crawl(crawl_id):
+        raise HTTPException(404, "Không tìm thấy tác vụ crawl")
+    return {"ok": True}
+
+
+@router.get("/api/library/jobs/{job_id}")
+async def api_library_job(job_id: str):
+    st = lib.job_state(job_id)
+    if not st:
+        raise HTTPException(404, "Không tìm thấy tác vụ")
+    return st
+
+
+@router.delete("/api/library/jobs/{job_id}")
+async def api_library_job_cancel(job_id: str):
+    if not lib.cancel_job(job_id):
+        raise HTTPException(404, "Không tìm thấy tác vụ")
+    return {"ok": True}
+
+
+@router.get("/api/library/{item_id}/file")
+async def api_library_file(
+    item_id: str, download: bool = False, name: str = Query("", max_length=200),
+    track: str = Query("video", pattern="^(video|audio)$"), web: int = Query(0, ge=0, le=1),
+):
+    lib.require_library()
+    item = lib.get_item(item_id)
+    audio = track == "audio"
+    path = (lib._audio_path(item) if audio else lib._file_path(item)) if item else None
+    if not item or path is None or not path.is_file():
+        raise HTTPException(404, "Không tìm thấy file trong kho")
+    if web and not audio and not download:   # bản H.264 để xem khi hình gốc là HEVC/AV1 (kho_video/services/ban_xem_h264.py)
+        return FileResponse(await run_in_threadpool(ban_xem.tao_ban_xem_h264, path), media_type="video/mp4")
+    filename = lib.display_name(item, name, audio)
+    disposition = "attachment" if download else "inline"
+    ext = item.get("audio_ext") if audio else item.get("ext")
+    return FileResponse(
+        path, media_type=("audio/mp4" if audio and ext == "m4a" else f"video/{ext}") if ext in ("mp4", "webm", "m4a") else None,
+        headers={"Content-Disposition": f"{disposition}; filename=\"{re.sub(r'[^A-Za-z0-9._-]', '_', filename)}\"; filename*=UTF-8\'\'{quote(filename)}"},
+    )
+
+
+@router.get("/api/library/{item_id}/voice/{lang}")
+async def api_library_voice(item_id: str, lang: str):
+    """Nghe lại bản tiếng đã đọc và trộn của một ngôn ngữ (lưu cạnh video khi chạy lồng tiếng từ Kho)."""
+    lib.require_library()
+    path = lib.get_voice_file(item_id, lang)
+    if path is None:
+        raise HTTPException(404, "Chưa có bản tiếng này")
+    return FileResponse(path, media_type="audio/mpeg")
+
+
+@router.get("/api/library/{item_id}/render/{kind}")
+async def api_library_render(item_id: str, kind: str, web: int = Query(0, ge=0, le=1)):
+    """Xem video đã dựng (kind = dub) hoặc bản chỉnh sửa tự động (kind = edit) đang lưu cạnh video. web=1: bản H.264 để xem trong trình duyệt."""
+    lib.require_library()
+    path = lib.get_render(item_id, kind)
+    if path is None:
+        raise HTTPException(404, "Chưa có video đã dựng được lưu")
+    if web:
+        return FileResponse(await run_in_threadpool(ban_xem.tao_ban_xem_h264, path), media_type="video/mp4")
+    return FileResponse(path, media_type="video/mp4")
+
+
+@router.get("/api/library/{item_id}/stages/{key}/result")
+async def api_library_stage_result(item_id: str, key: str):
+    """Kết quả đã lưu của một công đoạn (lời gốc, bản dịch, tiếng, video...) để xem mà không phải chạy lại; xem xem_ket_qua_buoc.py."""
+    lib.require_library()
+    if key not in quy_trinh_chuan.BY_KEY:
+        raise HTTPException(404, "Không có công đoạn này trong quy trình chuẩn")
+    out = await run_in_threadpool(xem_ket_qua_buoc.stage_result, item_id, key)
+    if out is None:
+        raise HTTPException(404, "Không tìm thấy mục trong kho")
+    return out
+
+
+@router.get("/api/library/{item_id}/thumb")
+async def api_library_thumb(item_id: str, lang: str = Query("", pattern="^(vi)?$")):
+    """Ảnh bìa; lang=vi là bản đã thay chữ Trung bằng tiếng Việt."""
+    lib.require_library()
+    item = lib.get_item(item_id)
+    thumb = (lib._thumb_vi_path(item) if lang == "vi" else lib._thumb_path(item)) if item else None
+    if thumb is None:
+        raise HTTPException(404, "Không có ảnh xem trước")
+    return FileResponse(thumb, media_type="image/jpeg", headers={"Cache-Control": "no-cache"})
+
+
+@router.post("/api/library/{item_id}/thumb/localize")
+async def api_library_thumb_localize(item_id: str):
+    """Thay chữ Trung lớn trên ảnh bìa bằng tiếng Việt. Ảnh mới lưu cạnh ảnh gốc (`.vi.jpg`), không ghi đè ảnh gốc."""
+    lib.require_library()
+    try:
+        result = await run_in_threadpool(anh_bia_viet.viet_hoa_muc, item_id)
+    except anh_bia_viet.LoiAnhBiaViet as e:
+        raise HTTPException(e.status, str(e))
+    quy_trinh.mark_cover(item_id)                # công đoạn "Ảnh bìa" hiện là xong ở dải công đoạn
+    return result
+
+
+@router.get("/api/library/{item_id}/split-long")
+async def xem_ke_hoach_chia_dai(item_id: str, over_min: int = Query(110, ge=10, le=3000), part_min: int = Query(80, ge=10, le=600)):
+    """Xem trước việc chia video dài (không cắt gì): {phan, moi_phan_phut, thoi_luong, da_chia, la_phan}; `phan` = 1 là chưa đủ dài để chia."""
+    lib.require_library()
+    return await run_in_threadpool(chia_video_dai.ke_hoach, item_id, over_min, part_min)
+
+
+@router.post("/api/library/{item_id}/split-long")
+async def chia_video_dai_theo_thoi_luong(item_id: str, body: LibraryChiaDai):
+    """CHIA video dài thành các phần bằng chép luồng (không mã hoá lại), mỗi phần là một video gốc mới trong Kho. Đã chia rồi thì trả lại các phần có sẵn.
+    Video có thể dài hàng giờ nên lời gọi có thể mất vài phút."""
+    lib.require_library()
+    phan = await run_in_threadpool(chia_video_dai.chia_muc, item_id, body.over_min, body.part_min, body.keep_original)
+    if not phan:
+        raise HTTPException(422, "Video chưa đủ dài để chia theo ngưỡng này.")
+    return {"phan": [{"id": p["id"], "title": p["title"], "duration": p["duration"], "size": p["size"]} for p in phan]}
+
+
+@router.post("/api/library/{item_id}/thumb/new")
+async def api_library_thumb_new(item_id: str, body: LibraryNewCover):
+    """Tạo ảnh bìa MỚI bằng tay (cùng bước với quy trình giữ video gốc): AI (Gemini, dự phòng Meta AI) làm mới ảnh bìa gốc cho khác ảnh gốc,
+    viết lại chữ trên ảnh, bỏ logo, tên kênh gốc; `ai` bị bỏ qua (luôn AI) (`nen`: "anh_goc" | "khung_hinh"
+    = ảnh AI làm mới từ đâu). Lưu cạnh video thành `.vi.jpg` (thay ảnh bìa tiếng Việt đang có); bộ đăng dùng ảnh này làm
+    thumbnail khi đăng (YouTube, TikTok, Facebook Page)."""
+    lib.require_library()
+    if not lib.get_item(item_id):
+        raise HTTPException(404, "Không tìm thấy mục trong kho")
+    try:
+        info = await run_in_threadpool(quy_trinh.tao_anh_bia_moi, item_id, kieu=body.kieu)          # luôn bằng AI: `body.ai` bị bỏ qua; `kieu="nhan_vat"`: ghép nhân vật cắt từ video
+    except anh_bia_moi.LoiAnhBia as e:
+        raise HTTPException(422, str(e))
+    quy_trinh.mark_cover(item_id)
+    ai = True
+    khac = info.get("ai_khac") if info.get("ai_khac") is not None else info.get("khac")        # độ khác là của ảnh AI so với ảnh gốc
+    return {"ok": True, "giay": round(info["giay"]), "khac": khac, "ai": ai, "nen": info.get("ai_nen"), "nguon": info.get("ai_nguon"), "note": info.get("ghi_chu") or "",
+            "so_nhan_vat": info.get("so_nhan_vat")}
+
+
+@router.post("/api/library/{item_id}/thumb/check")
+async def api_library_thumb_check(item_id: str):
+    """Lấy ảnh bìa mà Gemini đã tạo nhưng lượt trước chưa lấy được (treo, hết giờ chờ). Chưa có ảnh thì `found: false`."""
+    lib.require_library()
+    try:
+        result = await run_in_threadpool(anh_bia_viet.kiem_tra_ket_qua, item_id)
+    except anh_bia_viet.LoiAnhBiaViet as e:
+        raise HTTPException(e.status, str(e))
+    if result["found"]:
+        quy_trinh.mark_cover(item_id)
+    return result
+
+
+@router.delete("/api/library/{item_id}/thumb/vi")
+async def api_library_thumb_vi_delete(item_id: str):
+    lib.require_library()
+    item = lib.get_item(item_id)
+    if not item:
+        raise HTTPException(404, "Không tìm thấy mục trong kho")
+    path = lib._thumb_vi_path(item)
+    if path is not None:
+        try:
+            path.unlink()
+        except OSError:
+            raise HTTPException(503, "Không xoá được ảnh bìa tiếng Việt")
+    lib.set_thumb_vi(item_id, None)
+    quy_trinh.mark_cover(item_id, done=False)
+    return {"ok": True}
+
+
+@router.get("/api/library/{item_id}")
+async def api_library_item(item_id: str):
+    lib.require_library()
+    item = lib.item_detail(item_id)
+    if not item:
+        raise HTTPException(404, "Không tìm thấy mục trong kho")
+    return {**item, "thumb_pending": anh_bia_viet.dang_cho_ket_qua(item_id)}
+
+
+@router.get("/api/library/{item_id}/edit")
+async def api_library_edit_get(item_id: str):
+    """Dấu và thông số lần chỉnh sửa gần nhất (để trình chỉnh sửa hiện lại thông số cũ)."""
+    lib.require_library()
+    if not lib.get_item(item_id):
+        raise HTTPException(404, "Không tìm thấy mục trong kho")
+    return {"edit": lib.get_edit(item_id)}
+
+
+@router.delete("/api/library/{item_id}/edit")
+async def api_library_edit_reset(item_id: str):
+    """Bỏ dấu "đã chỉnh sửa" và thông số đã lưu (không xoá bản đã lưu vào Kho)."""
+    lib.require_library()
+    if not lib.get_item(item_id):
+        raise HTTPException(404, "Không tìm thấy mục trong kho")
+    lib.set_edit(item_id, None)
+    quy_trinh_chuan.clear_manual(item_id, "edit")        # dòng "Đã chỉnh sửa (thủ công)" ở Các bước xử lý cũng bỏ theo
+    return {"ok": True}
+
+
+@router.post("/api/library/{item_id}/transcript")
+async def api_library_transcript(item_id: str, body: LibraryTranscript):
+    """Bắt đầu tác vụ lấy lời gốc của một mục Kho: bản đã lưu, rồi phụ đề YouTube, rồi nhận dạng giọng nói. Tiến độ và huỷ
+    qua /api/edit/jobs/{id}; kết quả `{lang, cues, by}` (by: saved | subtitles | asr)."""
+    form_hard = {"on": body.hard_subs, "pos": body.hard_pos, "lang": body.hard_lang} if body.hard_subs else None
+    return await run_in_threadpool(quy_trinh.start_transcript_job, item_id, body.src_lang, body.source == "asr", form_hard)
+
+
+@router.post("/api/library/{item_id}/ocr")
+async def api_library_ocr(item_id: str, body: LibraryOcr):
+    """Bắt đầu tác vụ đọc chữ in trên hình (phụ đề cứng) của một mục Kho bằng DeepSeek (cần bật ở trang AI dịch). Tiến độ và huỷ
+    qua /api/edit/jobs/{id}; kết quả `{lang, cues, by: "ocr"}` để đưa vào bước duyệt phụ đề gốc."""
+    return await run_in_threadpool(doc_chu.start_ocr_job, item_id, body.position, body.lang)
+
+
+@router.post("/api/library/{item_id}/process")
+async def api_library_process(item_id: str, body: LibraryProcess):
+    """Chạy ngay một mục Kho với bộ tuỳ chọn gửi lên: nhận diện ngôn ngữ, dịch tên/mô tả, dựng yêu cầu và tạo tác vụ lồng
+    tiếng, bằng đúng các hàm của quy trình theo lịch. Trả `{id, info}`; tiến độ qua /api/edit/jobs/{id}."""
+    return await run_in_threadpool(quy_trinh.process_now, item_id, body.options, body.cues, body.cues_lang, body.cues_by,
+                                   body.music, body.music_volume, body.make_zip, body.mux_video)
+
+
+@router.get("/api/library/{item_id}/stages")
+async def api_library_stages(item_id: str, workflow: str | None = Query(None, max_length=64)):
+    """Các công đoạn của quy trình chuẩn cho một mục (dung_video/services/quy_trinh_chuan.py) kèm trạng thái. Có `workflow` (mã quy trình
+    theo lịch) thì tính theo tuỳ chọn của quy trình đó: done / stale (cần làm lại) / pending / failed / off. Không truyền
+    thì dùng quy trình đã xử lý mục này (tên ghi ở dấu `flow.by`); không tìm ra thì chỉ báo điều đã ghi nhận."""
+    lib.require_library()
+    item = lib.get_item(item_id)
+    if not item:
+        raise HTTPException(404, "Không tìm thấy mục trong kho")
+    if workflow:
+        found = quy_trinh.lookup(wf_id=workflow)
+        if found is None:
+            raise HTTPException(404, "Không tìm thấy quy trình")
+    else:
+        by = (item.get("flow") or {}).get("by")
+        found = quy_trinh.lookup(name=by) if by else None
+    options = quy_trinh.signature_options(item, WorkflowOptions(**found["options"])) if found else None   # kèm param riêng của video
+    return {"workflow": found["id"] if found else None, "workflow_name": found["name"] if found else None,
+            "stages": quy_trinh_chuan.describe(item, options),
+            "next": quy_trinh_chuan.next_runs(item, options) if options is not None else None}
+
+
+@router.post("/api/library/{item_id}/stages/{key}/rerun")
+async def api_library_stage_rerun(item_id: str, key: str):
+    """Bắt công đoạn `key` và mọi công đoạn phía sau làm lại: xoá trạng thái và kết quả đã lưu của chúng (lời gốc, bản
+    dịch) rồi đặt mục về "chưa xử lý" để quy trình (chạy tay hay theo lịch) nhặt lại. Các công đoạn phía trước giữ nguyên."""
+    lib.require_library()
+    item = lib.get_item(item_id)
+    if not item:
+        raise HTTPException(404, "Không tìm thấy mục trong kho")
+    if key not in quy_trinh_chuan.BY_KEY:
+        raise HTTPException(404, "Không có công đoạn này trong quy trình chuẩn")
+    if (item.get("flow") or {}).get("status") == "running":
+        raise HTTPException(409, "Video đang trong quy trình, hãy tạm dừng hoặc huỷ trước.")
+    dropped = quy_trinh_chuan.invalidate(item_id, key)
+    lib.set_flow(item_id, None)
+    return {"ok": True, "dropped": dropped}
+
+
+@router.put("/api/library/{item_id}/src-lang")
+async def api_library_src_lang(item_id: str, body: LibrarySrcLang):
+    """Đặt ngôn ngữ nói của video (quy trình dùng luôn, không phân tích lại); để trống = theo nền tảng."""
+    lib.require_library()
+    if not lib.set_src_lang(item_id, body.src_lang):
+        raise HTTPException(404, "Không tìm thấy mục trong kho")
+    return {"ok": True, **{k: v for k, v in lib.public_item(lib.get_item(item_id)).items() if k in ("src_lang", "src_lang_by")}}
+
+
+@router.put("/api/library/{item_id}/params")
+async def api_library_params(item_id: str, body: LibraryParams):
+    """Đặt thông số mô tả video gốc (ngôn ngữ nói, có phụ đề in trên hình, ngôn ngữ và vị trí của nó) và param xử lý riêng
+    (giọng đọc, thể loại dịch); quy trình dùng luôn. Đang chạy thì không đổi được để dấu công đoạn không lệch với kết quả."""
+    lib.require_library()
+    item = lib.get_item(item_id)
+    if not item:
+        raise HTTPException(404, "Không tìm thấy mục trong kho")
+    if (item.get("flow") or {}).get("status") == "running":
+        raise HTTPException(409, "Video đang trong quy trình, hãy chờ xong hoặc huỷ trước khi đổi param.")
+    patch = {k: getattr(body, k) for k in body.model_fields_set}
+    if not lib.set_video_params(item_id, patch):
+        raise HTTPException(404, "Không tìm thấy mục trong kho")
+    pub = lib.public_item(lib.get_item(item_id))
+    return {"ok": True, **{k: pub[k] for k in ("src_lang", "src_lang_by", "hard_subs", "hard_sub_lang", "hard_sub_pos", "gender", "genre")}}
+
+
+@router.delete("/api/library/{item_id}/flow")
+async def api_library_flow_reset(item_id: str):
+    """Đặt lại dấu quy trình về "chưa xử lý" (mục đang chạy thì phải tạm dừng hoặc huỷ trước)."""
+    lib.require_library()
+    item = lib.get_item(item_id)
+    if not item:
+        raise HTTPException(404, "Không tìm thấy mục trong kho")
+    if (item.get("flow") or {}).get("status") == "running":
+        raise HTTPException(409, "Video đang trong quy trình, hãy tạm dừng hoặc huỷ trước.")
+    lib.set_flow(item_id, None)
+    # KHÔNG xoá lời gốc đã lưu (cả bản đã hiệu đính lẫn bản chữ OCR thô): chúng là ĐẦU VÀO của lần chạy lại chứ không phải kết quả của nó, lấy lại mất cả chục phút
+    # (đọc chữ trên hình qua Grok/DeepSeek) và có thể tốn lượt AI. Muốn lấy lại lời gốc từ đầu: "Làm lại từ bước này" ở bước Lời gốc (trang Kết quả video).
+    return {"ok": True}
+
+
+@router.get("/api/library/{item_id}/workflow")
+async def api_library_workflow_info(item_id: str):
+    """Quy trình hiện có của video (gán tay, đã xử lý hoặc khớp nguồn; None nếu chưa thuộc quy trình nào) và danh sách quy trình để chuyển vào."""
+    return await run_in_threadpool(quy_trinh.thong_tin_gan, item_id)
+
+
+@router.post("/api/library/{item_id}/workflow")
+async def api_library_workflow_assign(item_id: str, req: LibraryWorkflow):
+    """Chuyển video vào một quy trình theo lịch (dùng cho video tải lẻ mà nguồn của quy trình không lấy được). Video đã có quy trình thì trả 409
+    kèm `conflict` và `message` để cảnh báo, chỉ chuyển khi gửi `force: true`."""
+    kq = await run_in_threadpool(quy_trinh.gan_vao_quy_trinh, item_id, req.workflow_id, req.force)
+    if not kq["ok"]:
+        return JSONResponse(status_code=409, content={"detail": kq["message"], "conflict": kq["conflict"], "workflow": kq["workflow"]})
+    return kq
+
+
+@router.delete("/api/library/{item_id}/workflow")
+async def api_library_workflow_unassign(item_id: str):
+    """Gỡ gán tay: video trở lại được chọn theo nguồn của các quy trình."""
+    return await run_in_threadpool(quy_trinh.bo_gan_quy_trinh, item_id)
+
+
+@router.get("/api/library/{item_id}/track-regions")
+async def api_library_track_regions(item_id: str):
+    """Các vùng che theo vật thể đã lưu cho video (param riêng, xem kho.set_track_regions)."""
+    lib.require_library()
+    item = lib.get_item(item_id)
+    if not item:
+        raise HTTPException(404, "Không tìm thấy mục trong kho")
+    return {"regions": item.get("track_regions") or []}
+
+
+@router.put("/api/library/{item_id}/track-regions")
+async def api_library_track_regions_save(item_id: str, body: LibraryTrackRegions):
+    """Lưu các vùng che theo vật thể làm param riêng của video: chỉnh sửa tự động của quy trình (chạy tay hay theo lịch) dùng chúng cho đúng video này khi được
+    bật. Ghi đè cả danh sách; danh sách rỗng = xoá. Đang chạy thì không đổi được để dấu công đoạn không lệch với kết quả."""
+    lib.require_library()
+    item = lib.get_item(item_id)
+    if not item:
+        raise HTTPException(404, "Không tìm thấy mục trong kho")
+    if (item.get("flow") or {}).get("status") == "running":
+        raise HTTPException(409, "Video đang trong quy trình, hãy chờ xong hoặc huỷ trước khi đổi vùng che.")
+    if any(not r.track for r in body.regions):
+        raise HTTPException(400, "Chỉ lưu được vùng đã theo dõi vật thể (vùng cố định thì đặt trong cấu hình chỉnh sửa của quy trình).")
+    lib.set_track_regions(item_id, [r.model_dump() for r in body.regions])
+    return {"ok": True, "count": len(body.regions)}
+
+
+@router.post("/api/library/{item_id}/complete")
+async def api_library_complete(item_id: str):
+    """Đánh dấu một thành phẩm (hoặc video gốc đã xử lý xong) là 'Hoàn thành': thành phẩm thì bỏ qua bước gửi Studio và ẩn ở tab Quy trình."""
+    lib.require_library()
+    if not lib.toggle_completed(item_id, complete=True):
+        item = lib.get_item(item_id)
+        if not item:
+            raise HTTPException(404, "Không tìm thấy mục trong kho")
+        raise HTTPException(400, "Chỉ đánh dấu hoàn thành được cho thành phẩm hoặc video đã xử lý xong")
+    return {"ok": True, "completed": True}
+
+
+@router.post("/api/library/{item_id}/uncomplete")
+async def api_library_uncomplete(item_id: str):
+    """Bỏ đánh dấu 'Hoàn thành', chuyển mục về trạng thái Thành phẩm bình thường."""
+    lib.require_library()
+    if not lib.toggle_completed(item_id, complete=False):
+        if not lib.get_item(item_id):
+            raise HTTPException(404, "Không tìm thấy mục trong kho")
+        raise HTTPException(400, "Mục này chưa được đánh dấu hoàn thành")
+    return {"ok": True, "completed": False}
+
+
+@router.delete("/api/library/{item_id}")
+async def api_library_delete(item_id: str):
+    lib.require_library()
+    if dang_trinh_duyet.dang_cho_muc(item_id):               # xoá file đang được tải lên làm việc đăng hỏng giữa chừng (và để lại bài dở trên nền tảng)
+        raise HTTPException(409, "Thành phẩm này đang chờ hoặc đang được đăng bằng trình duyệt: hãy dừng việc đăng (nút Dừng ở hộp xem video) rồi mới xoá.")
+    if not lib.delete_item(item_id):
+        raise HTTPException(404, "Không tìm thấy mục trong kho")
+    return {"ok": True}

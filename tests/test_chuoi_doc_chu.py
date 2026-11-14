@@ -4,8 +4,8 @@ import io
 import unittest
 from unittest import mock
 
-from backend.services.ai import chat_web, grok_web, meta_web
-from backend.services.phu_de import doc_chu
+from backend.ai.services import chat_web, grok_web, meta_web
+from backend.phu_de.services import doc_chu
 
 
 def dai(i: int) -> bytes:

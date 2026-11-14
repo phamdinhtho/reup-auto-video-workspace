@@ -1,10 +1,10 @@
-"""Thay chữ Trung trên ảnh bìa bằng tiếng Việt (services/ai/chu_anh_bia.py)."""
+"""Thay chữ Trung trên ảnh bìa bằng tiếng Việt (ai/services/chu_anh_bia.py)."""
 
 import tempfile
 import unittest
 from pathlib import Path
 
-from backend.services.ai import chu_anh_bia
+from backend.ai.services import chu_anh_bia
 
 
 def line(text, x, y, w, h):

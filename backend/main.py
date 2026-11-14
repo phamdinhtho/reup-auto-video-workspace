@@ -7,48 +7,49 @@ import time
 from fastapi import FastAPI, HTTPException
 from fastapi.concurrency import run_in_threadpool
 
-from backend.routes.he_thong.tac_vu_nen import bo_dinh_tuyen as tac_vu_nen_bo_dinh_tuyen
-from backend.routes.tai_ve.phan_tich import bo_dinh_tuyen as phan_tich_bo_dinh_tuyen
-from backend.routes.he_thong.chu_y import bo_dinh_tuyen as chu_y_bo_dinh_tuyen
-from backend.routes.he_thong.sao_luu import bo_dinh_tuyen as sao_luu_bo_dinh_tuyen
-from backend.routes.he_thong.dong_bo_firebase import bo_dinh_tuyen as dong_bo_firebase_bo_dinh_tuyen
-from backend.routes.he_thong.trinh_duyet import bo_dinh_tuyen as trinh_duyet_bo_dinh_tuyen
-from backend.routes.he_thong.tang import bo_dinh_tuyen as tang_bo_dinh_tuyen
-from backend.routes.he_thong.csdl import bo_dinh_tuyen as csdl_bo_dinh_tuyen
-from backend.services.he_thong import csdl_chinh, dong_bo_firebase, lich_tang, trinh_duyet_chung
-from backend.services.tang import bo_sung_cong_doan, chuyen_quy_trinh, dang_ky_tat_ca as dang_ky_viec_cac_tang
-from backend.routes.tai_ve.quan_ly_cookie import bo_dinh_tuyen as quan_ly_cookie_bo_dinh_tuyen
-from backend.routes.tai_ve.kham_pha import bo_dinh_tuyen as kham_pha_bo_dinh_tuyen
-from backend.routes.tai_ve.tai_qua_may_chu import bo_dinh_tuyen as tai_qua_may_chu_bo_dinh_tuyen
-from backend.routes.giong_noi.long_tieng import bo_dinh_tuyen as long_tieng_bo_dinh_tuyen
-from backend.routes.dung_video.chinh_sua import router as edit_router
-from backend.routes.he_thong.nhat_ky_loi import bo_dinh_tuyen as nhat_ky_loi_bo_dinh_tuyen
-from backend.routes.he_thong.kiem_tra_tinh_nang import bo_dinh_tuyen as kiem_tra_tinh_nang_bo_dinh_tuyen
-from backend.routes.he_thong.quan_ly_tac_vu import bo_dinh_tuyen as quan_ly_tac_vu_bo_dinh_tuyen
-from backend.routes.kho_video.kho import router as library_router
-from backend.routes.kho_video.kenh import router as profiles_router
-from backend.routes.kho_video.chuoi_phan import router as chuoi_phan_router
-from backend.routes.tu_dong_hoa.lich import bo_dinh_tuyen as lich_bo_dinh_tuyen
-from backend.routes.tai_ve.tich_hop_snapwc import bo_dinh_tuyen as tich_hop_snapwc_bo_dinh_tuyen
-from backend.routes.tu_dong_hoa.tich_hop_studio import bo_dinh_tuyen as tich_hop_studio_bo_dinh_tuyen
-from backend.routes.tu_dong_hoa.dang_trinh_duyet import bo_dinh_tuyen as dang_trinh_duyet_bo_dinh_tuyen
-from backend.routes.tu_dong_hoa.bai_dang import bo_dinh_tuyen as bai_dang_bo_dinh_tuyen
-from backend.routes.giong_noi.nhan_dang_giong_noi import bo_dinh_tuyen as nhan_dang_giong_noi_bo_dinh_tuyen
-from backend.routes.phu_de.lay_phu_de import bo_dinh_tuyen as phu_de_bo_dinh_tuyen
-from backend.routes.ai.quan_ly_ai import bo_dinh_tuyen as quan_ly_ai_bo_dinh_tuyen
-from backend.routes.ai.loi_ai_web import bo_dinh_tuyen as loi_ai_web_bo_dinh_tuyen
-from backend.routes.tu_dong_hoa.quy_trinh_theo_lich import bo_dinh_tuyen as quy_trinh_theo_lich_bo_dinh_tuyen
-from backend.routes.noi_dung.noi_dung import bo_dinh_tuyen as noi_dung_bo_dinh_tuyen
-from backend.services.giong_noi.long_tieng import reconcile_library_flow
-from backend.services.kho_video.kho import backfill_sizes
-from backend.services.he_thong.di_chuyen_du_lieu import doi_ten_nhom_thanh_pham
-from backend.services.tai_ve.dang_nhap_nen_tang import start_auto_refresh as start_login_refresh
-from backend.services.tu_dong_hoa.lich import start_scheduler
-from backend.services.tu_dong_hoa.gui_studio import start_auto_sync as start_studio_sync
-from backend.services.tu_dong_hoa.dang_trinh_duyet import start_thuc_day as start_dang_thuc_day
-from backend.services.tu_dong_hoa.quy_trinh import start_scheduler as start_workflows
-from backend.services.ai.don_dep_phien import start_cleanup_scheduler as start_ai_cleaner
-from backend.services.noi_dung.lich import start_scheduler as start_noi_dung
+from backend.he_thong.routes.tac_vu_nen import bo_dinh_tuyen as tac_vu_nen_bo_dinh_tuyen
+from backend.tai_ve.routes.phan_tich import bo_dinh_tuyen as phan_tich_bo_dinh_tuyen
+from backend.he_thong.routes.chu_y import bo_dinh_tuyen as chu_y_bo_dinh_tuyen
+from backend.he_thong.routes.sao_luu import bo_dinh_tuyen as sao_luu_bo_dinh_tuyen
+from backend.he_thong.routes.dong_bo_firebase import bo_dinh_tuyen as dong_bo_firebase_bo_dinh_tuyen
+from backend.he_thong.routes.trinh_duyet import bo_dinh_tuyen as trinh_duyet_bo_dinh_tuyen
+from backend.tang.routes.tang import bo_dinh_tuyen as tang_bo_dinh_tuyen
+from backend.he_thong.routes.csdl import bo_dinh_tuyen as csdl_bo_dinh_tuyen
+from backend.he_thong.services import csdl_chinh, dong_bo_firebase, lich_tang, trinh_duyet_chung
+from backend.tang import dang_ky_tat_ca as dang_ky_viec_cac_tang
+from backend.tang.services import bo_sung_cong_doan, chuyen_quy_trinh
+from backend.tai_ve.routes.quan_ly_cookie import bo_dinh_tuyen as quan_ly_cookie_bo_dinh_tuyen
+from backend.tai_ve.routes.kham_pha import bo_dinh_tuyen as kham_pha_bo_dinh_tuyen
+from backend.tai_ve.routes.tai_qua_may_chu import bo_dinh_tuyen as tai_qua_may_chu_bo_dinh_tuyen
+from backend.giong_noi.routes.long_tieng import bo_dinh_tuyen as long_tieng_bo_dinh_tuyen
+from backend.dung_video.routes.chinh_sua import router as edit_router
+from backend.he_thong.routes.nhat_ky_loi import bo_dinh_tuyen as nhat_ky_loi_bo_dinh_tuyen
+from backend.he_thong.routes.kiem_tra_tinh_nang import bo_dinh_tuyen as kiem_tra_tinh_nang_bo_dinh_tuyen
+from backend.he_thong.routes.quan_ly_tac_vu import bo_dinh_tuyen as quan_ly_tac_vu_bo_dinh_tuyen
+from backend.kho_video.routes.kho import router as library_router
+from backend.kho_video.routes.kenh import router as profiles_router
+from backend.kho_video.routes.chuoi_phan import router as chuoi_phan_router
+from backend.tu_dong_hoa.routes.lich import bo_dinh_tuyen as lich_bo_dinh_tuyen
+from backend.tai_ve.routes.tich_hop_snapwc import bo_dinh_tuyen as tich_hop_snapwc_bo_dinh_tuyen
+from backend.tu_dong_hoa.routes.tich_hop_studio import bo_dinh_tuyen as tich_hop_studio_bo_dinh_tuyen
+from backend.tu_dong_hoa.routes.dang_trinh_duyet import bo_dinh_tuyen as dang_trinh_duyet_bo_dinh_tuyen
+from backend.tu_dong_hoa.routes.bai_dang import bo_dinh_tuyen as bai_dang_bo_dinh_tuyen
+from backend.giong_noi.routes.nhan_dang_giong_noi import bo_dinh_tuyen as nhan_dang_giong_noi_bo_dinh_tuyen
+from backend.phu_de.routes.lay_phu_de import bo_dinh_tuyen as phu_de_bo_dinh_tuyen
+from backend.ai.routes.quan_ly_ai import bo_dinh_tuyen as quan_ly_ai_bo_dinh_tuyen
+from backend.ai.routes.loi_ai_web import bo_dinh_tuyen as loi_ai_web_bo_dinh_tuyen
+from backend.tu_dong_hoa.routes.quy_trinh_theo_lich import bo_dinh_tuyen as quy_trinh_theo_lich_bo_dinh_tuyen
+from backend.noi_dung.routes.noi_dung import bo_dinh_tuyen as noi_dung_bo_dinh_tuyen
+from backend.giong_noi.services.long_tieng import reconcile_library_flow
+from backend.kho_video.services.kho import backfill_sizes
+from backend.he_thong.services.di_chuyen_du_lieu import doi_ten_nhom_thanh_pham
+from backend.tai_ve.services.dang_nhap_nen_tang import start_auto_refresh as start_login_refresh
+from backend.tu_dong_hoa.services.lich import start_scheduler
+from backend.tu_dong_hoa.services.gui_studio import start_auto_sync as start_studio_sync
+from backend.tu_dong_hoa.services.dang_trinh_duyet import start_thuc_day as start_dang_thuc_day
+from backend.tu_dong_hoa.services.quy_trinh import start_scheduler as start_workflows
+from backend.ai.services.don_dep_phien import start_cleanup_scheduler as start_ai_cleaner
+from backend.noi_dung.services.lich import start_scheduler as start_noi_dung
 
 
 def _buoc_khoi_dong_kho() -> bool:

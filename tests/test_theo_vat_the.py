@@ -1,4 +1,4 @@
-"""Theo dõi vật thể và che vùng di động / tái tạo (inpaint): services/dung_video/theo_vat_the.py, che_vung_dong.py và đường tạo tác vụ ở routes/dung_video/chinh_sua.py.
+"""Theo dõi vật thể và che vùng di động / tái tạo (inpaint): dung_video/services/theo_vat_the.py, che_vung_dong.py và đường tạo tác vụ ở dung_video/routes/chinh_sua.py.
 Video thử được dựng bằng numpy + ffmpeg (nền mờ ngẫu nhiên, vật thể có hoạ tiết rõ nên biết chính xác nó ở đâu từng khung); thư mục tạm riêng, không đụng dữ liệu thật."""
 
 import asyncio
@@ -11,9 +11,9 @@ import unittest
 from unittest import mock
 
 from backend.mo_hinh import EditJob, EditRegion, EditSource, TrackObject
-from backend.routes.dung_video import chinh_sua as route
-from backend.services.dung_video import bien_tap, che_vung_dong, theo_vat_the
-from backend.services.he_thong import co_so_tac_vu
+from backend.dung_video.routes import chinh_sua as route
+from backend.dung_video.services import bien_tap, che_vung_dong, theo_vat_the
+from backend.he_thong.services import co_so_tac_vu
 
 try:
     import cv2

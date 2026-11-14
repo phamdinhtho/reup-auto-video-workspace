@@ -1,4 +1,4 @@
-"""Ảnh bìa MỚI trong quy trình giữ video gốc (services/tu_dong_hoa/quy_trinh.py: `_make_new_cover`, `_process_original`, `_dang_trinh_duyet`)."""
+"""Ảnh bìa MỚI trong quy trình giữ video gốc (tu_dong_hoa/services/quy_trinh.py: `_make_new_cover`, `_process_original`, `_dang_trinh_duyet`)."""
 
 from pathlib import Path
 import tempfile
@@ -8,8 +8,8 @@ from unittest import mock
 from fastapi import HTTPException
 
 from backend.mo_hinh import DangTrinhDuyet, WorkflowOptions
-from backend.services.dung_video.anh_bia_moi import LoiAnhBia
-from backend.services.tu_dong_hoa import quy_trinh
+from backend.dung_video.services.anh_bia_moi import LoiAnhBia
+from backend.tu_dong_hoa.services import quy_trinh
 
 
 def _opts(**kw):
@@ -297,7 +297,7 @@ class AnhBiaMoiThuCongTest(unittest.TestCase):
     def _goi_route(self, ten_muc="m1", ai=False, kieu=None):
         import asyncio
         from backend.mo_hinh import LibraryNewCover
-        from backend.routes.kho_video import kho as route
+        from backend.kho_video.routes import kho as route
         return asyncio.run(route.api_library_thumb_new(ten_muc, LibraryNewCover(ai=ai, kieu=kieu)))
 
     def test_route_passes_the_character_composite_style_and_reports_the_count(self):

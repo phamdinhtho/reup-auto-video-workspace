@@ -2,7 +2,7 @@
 
 import unittest
 
-from backend.services.kho_video import crawl_kenh
+from backend.kho_video.services import crawl_kenh
 
 
 def _crawl():

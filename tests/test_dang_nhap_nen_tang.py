@@ -7,7 +7,7 @@ from unittest import mock
 
 from fastapi import HTTPException
 
-from backend.services.tai_ve import dang_nhap_nen_tang as pl
+from backend.tai_ve.services import dang_nhap_nen_tang as pl
 
 
 def _c(name, value="v", domain=".bilibili.com", **kw):
@@ -36,7 +36,7 @@ class NetscapeTest(unittest.TestCase):
         self.assertEqual(pl.to_netscape(None, "Bilibili"), "")
 
     def test_output_is_accepted_by_the_cookie_importer(self):
-        from backend.services.tai_ve import cookie_nen_tang as ck
+        from backend.tai_ve.services import cookie_nen_tang as ck
         text = pl.to_netscape([_c("SESSDATA", "S", httpOnly=True), _c("buvid3", "B")], "Bilibili")
         self.assertEqual(len([p for p in (ck._phan_tich_dong(l) for l in text.splitlines()) if p]), 2)
 

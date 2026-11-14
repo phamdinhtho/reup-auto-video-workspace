@@ -4,9 +4,9 @@ của bước dựng (lúc đó công đoạn không còn lệnh ffmpeg riêng n
 import unittest
 
 from backend.mo_hinh import AutoEdit, AutoEditLogo, CoverCorners, CoverText, EditJob, EditLogo, EditRegion, EditSource, EditWatermark
-from backend.services.dung_video import quy_trinh_chuan
-from backend.services.giong_noi import long_tieng
-from backend.services.tu_dong_hoa import quy_trinh
+from backend.dung_video.services import quy_trinh_chuan
+from backend.giong_noi.services import long_tieng
+from backend.tu_dong_hoa.services import quy_trinh
 
 
 def _cau_hinh() -> AutoEdit:

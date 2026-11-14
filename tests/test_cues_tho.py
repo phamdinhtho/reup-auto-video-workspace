@@ -10,11 +10,11 @@ import tempfile
 import unittest
 from unittest import mock
 
-from backend.routes.kho_video import kho as route_kho
-from backend.services.dung_video import quy_trinh_chuan
-from backend.services.kho_video import kho as lib
-from backend.services.phu_de import doc_chu
-from backend.services.tu_dong_hoa import quy_trinh
+from backend.kho_video.routes import kho as route_kho
+from backend.dung_video.services import quy_trinh_chuan
+from backend.kho_video.services import kho as lib
+from backend.phu_de.services import doc_chu
+from backend.tu_dong_hoa.services import quy_trinh
 
 THO = [[0.0, 2.0, "你好吗"], [3.0, 1.5, "再见了"]]
 DA_SUA = [[0.0, 2.0, "你好"], [3.0, 1.5, "再见"]]

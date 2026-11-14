@@ -1,4 +1,4 @@
-"""Nhận dạng giọng nam/nữ của video gốc để chọn giọng lồng tiếng (services/giong_noi/nhan_dien_gioi_tinh.py) và cách
+"""Nhận dạng giọng nam/nữ của video gốc để chọn giọng lồng tiếng (giong_noi/services/nhan_dien_gioi_tinh.py) và cách
 quy trình dùng kết quả (`quy_trinh._speaker_gender`, công đoạn "gender" của quy trình chuẩn)."""
 
 import unittest
@@ -7,10 +7,10 @@ from unittest import mock
 import numpy as np
 
 from backend.mo_hinh import WorkflowOptions
-from backend.services.dung_video import quy_trinh_chuan
-from backend.services.giong_noi import long_tieng, nhan_dien_gioi_tinh as ngt
-from backend.services.kho_video import kho as lib
-from backend.services.tu_dong_hoa import quy_trinh
+from backend.dung_video.services import quy_trinh_chuan
+from backend.giong_noi.services import long_tieng, nhan_dien_gioi_tinh as ngt
+from backend.kho_video.services import kho as lib
+from backend.tu_dong_hoa.services import quy_trinh
 
 from tests.moi_truong_long_tieng import HAVE_FFMPEG, DubEnvCase
 

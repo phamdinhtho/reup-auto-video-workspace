@@ -11,8 +11,8 @@ from unittest import mock
 
 from fastapi import HTTPException
 
-from backend.routes.tai_ve import tai_qua_may_chu as tuyen_tai_ve
-from backend.services.tai_ve import ma_tai
+from backend.tai_ve.routes import tai_qua_may_chu as tuyen_tai_ve
+from backend.tai_ve.services import ma_tai
 
 DATA = os.urandom(3 * 1024 * 1024 + 777)
 
@@ -171,7 +171,7 @@ class WorkingUrlTest(unittest.TestCase):
 
     def test_ffmpeg_gets_the_alternate_when_primary_is_cut_and_choice_is_remembered(self):
         from backend.mo_hinh import EditSource
-        from backend.services.he_thong import co_so_tac_vu
+        from backend.he_thong.services import co_so_tac_vu
 
         token = self._register("/bad", [(self.base + "/good", {"Referer": "https://alt/"})])
         path, ext, _ = co_so_tac_vu._giai_nguon(EditSource(kind="token", ref=f"/api/download?t={token}"))

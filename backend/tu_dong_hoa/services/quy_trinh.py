@@ -1,0 +1,2203 @@
+"""Quy trình theo lịch: nhiều quy trình có tên, mỗi quy trình có tuỳ chọn xử lý riêng (ngôn ngữ, giọng, xuất video...),
+nguồn riêng (nền tảng/kênh trong Kho) và lịch riêng.
+
+Mỗi lần chạy lấy các video đã có file trong Kho và CHƯA xử lý thành công (chưa có dấu `flow`, hoặc dấu lỗi mà chưa thử
+quá MAX_ATTEMPTS lần; xem kho_video/services/kho.py) khớp nguồn, tối đa `limit` video, cũ nhất trước, rồi lần lượt từng video: nhận diện ngôn ngữ → dịch tên/mô tả → tạo tác vụ lồng tiếng (`dub.create_dub_job`).
+Các bước giống quy trình 1 chạy tay ở tab Quy trình (public/js/pages/flow.js: wfRunOne), chỉ khác là chạy ở server nên
+không cần mở trình duyệt; không có bước duyệt phụ đề (cần người ngồi duyệt) và nhạc nền (file tải lên hết hạn).
+Mỗi lần chỉ một quy trình chạy (ffmpeg và nhận dạng giọng nặng trên máy cá nhân); quy trình đến hạn mà máy đang bận thì
+chờ tới lượt. Cấu hình lưu ở data/workflows.json (WORKFLOWS_FILE), không commit; bộ định giờ là luồng nền chạy cùng
+server nên chỉ tự chạy khi server đang mở.
+"""
+
+from datetime import datetime, timedelta
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+import threading
+import time
+
+from fastapi import HTTPException
+
+from backend.cau_hinh import THU_MUC_DU_LIEU
+from backend.mo_hinh import DubJob, EditRegion, EditSource, WorkflowOptions
+from backend.kho_video.services import kho as lib
+from backend.kho_video.services import chuoi_phan
+from backend.giong_noi.services import long_tieng, nhan_dien_gioi_tinh
+from backend.he_thong.services import uoc_tinh
+from backend.dung_video.services import quy_trinh_chuan
+from backend.ai.services import anh_bia_viet, gemini_web, lam_moi_thumbnail
+from backend.giong_noi.services.long_tieng import DUB_LANGS, _tts_installed, create_dub_job
+from backend.he_thong.services.co_so_tac_vu import THU_MUC_BIEN_TAP, CO_BIEN_TAP, FFMPEG, _cac_tac_vu, _kiem_tra_huy, _tac_vu_moi, _yeu_cau_bien_tap
+from backend.kho_video.services.kenh import _load_profiles
+from backend.tu_dong_hoa.services.lich import _next_run
+from backend.giong_noi.services.nhan_dang_giong import WHISPER_BIN, _detect_language, _stt_api_configured, _transcribe, _whisper_model_path
+from backend.he_thong.services.luu_tru import doc_json, ghi_json, tao_ma_moi
+from backend.phu_de.services.phu_de_youtube import lay_phu_de_youtube
+from backend.dung_video.services import anh_bia_moi, chia_video_dai, doan_ket, tach_nhan_vat
+from backend.phu_de.services import che_phu_de, doc_chu, hieu_dinh, nguon_loi_goc, phu_de_grok, phu_de_meta, phu_de_qwen
+from backend.ai.services import chatgpt_web, dich_som, grok_web, meta_web, chat_web, qwen_web
+from backend.ai.services.dich import (
+    META_TITLE_MAX, clip_text, compose_meta_chatgpt, compose_meta_deepseek, guess_language, translate_texts, video_context,
+)
+
+
+WORKFLOWS_FILE = Path(os.environ.get("WORKFLOWS_FILE") or THU_MUC_DU_LIEU / "workflows.json")
+
+MAX_WORKFLOWS = 20
+MAX_ATTEMPTS = 3                      # video lỗi được quy trình theo lịch thử lại tới số lần này rồi để người dùng xem
+NEXT_PREVIEW = 50
+PICK_MAX = 50                         # số video chờ xử lý tối đa liệt kê để người dùng chọn chạy riêng (khớp ChayQuyTrinh.item_ids)
+HISTORY_MAX = 10
+TICK_SECONDS = 20
+PLATFORM_SRC_LANG = lib.PLATFORM_SRC_LANG          # bảng ngôn ngữ nói theo nền tảng nằm ở kho_video/services/kho.py
+CN_PLATFORMS = ("Douyin", "Bilibili", "Kuaishou")     # nền tảng Trung Quốc: không rõ ngôn ngữ thì coi là tiếng Trung
+
+_lock = threading.Lock()
+_runs: dict = {}                      # mã quy trình -> lần chạy gần nhất (đang chạy hoặc vừa xong), trong bộ nhớ
+_active: str | None = None            # mã quy trình đang chạy (mỗi lần một quy trình)
+_started = False
+
+
+# ---------------------------------------------------------------- lưu cấu hình
+def _load() -> list:
+    data = doc_json(WORKFLOWS_FILE, "file quy trình theo lịch")
+    return [w for w in data if isinstance(w, dict) and w.get("id")] if isinstance(data, list) else []
+
+
+def _save(wfs: list) -> None:
+    ghi_json(WORKFLOWS_FILE, wfs, "file quy trình theo lịch")
+
+
+def _clean_sources(sources) -> list:
+    out = []
+    for s in sources or []:
+        s = re.sub(r"\s+", " ", str(s)).strip()[:200]
+        if s and s not in out:
+            out.append(s)
+    return out
+
+
+def _options_dict(o: WorkflowOptions) -> dict:
+    if any(l not in DUB_LANGS for l in o.langs):
+        raise HTTPException(400, "Ngôn ngữ không được hỗ trợ")
+    if any(k not in DUB_LANGS for k in (o.voices or {})) or any(k not in DUB_LANGS for v in (o.voices_by or {}).values() for k in v):
+        raise HTTPException(400, "Ngôn ngữ của giọng đọc không được hỗ trợ")
+    if o.thumb_vi and not o.save_product:
+        raise HTTPException(400, "Ảnh bìa tiếng Việt cần bật lưu video thành phẩm vào Kho.")
+    if o.rewrite_meta and not o.save_product:
+        raise HTTPException(400, "Viết lại tên và mô tả cần bật lưu video thành phẩm vào Kho.")
+    if o.new_cover and not o.save_product:
+        raise HTTPException(400, "Ảnh bìa mới cần bật lưu video thành phẩm vào Kho.")
+    d = o.model_dump()
+    d["langs"] = list(dict.fromkeys(d["langs"]))
+    d["dang"] = None            # đăng là việc của tầng Studio (việc lịch `dang_thanh_pham`), quy trình chỉ xử lý video và lưu thành phẩm
+    wm = (d.get("auto_edit") or {}).get("watermark")
+    if wm and wm.get("move_every_min") is None:
+        wm.pop("move_every_min", None)      # chưa nói gì thì không ghi: chữ ký công đoạn "Chỉnh sửa tự động" của quy trình cũ (có watermark) không đổi, video đã xử lý không thành STALE
+    return d
+
+
+def _clean_crawl(c: dict | None) -> dict:
+    ids = []
+    for pid in (c or {}).get("profiles") or []:
+        pid = str(pid)[:64]
+        if pid and pid not in ids:
+            ids.append(pid)
+    return {"profiles": ids, "limit": max(1, min(50, int((c or {}).get("limit") or 20)))}
+
+
+def _default_schedule() -> dict:
+    return {"enabled": False, "mode": "daily", "every_hours": 6, "at": "08:00", "next_run": None,
+            "window_on": False, "window_from": "22:00", "window_to": "06:00"}
+
+
+# ---------------------------------------------------------------- khung giờ chạy tự động
+def _minutes(hhmm: str) -> int:
+    h, m = str(hhmm).split(":")
+    return int(h) * 60 + int(m)
+
+
+def window_bounds(s: dict) -> tuple | None:
+    """(phút bắt đầu, phút kết thúc) của khung giờ trong ngày; None khi không giới hạn (tắt, giờ hỏng hoặc bắt đầu = kết thúc)."""
+    if not (s or {}).get("window_on"):
+        return None
+    try:
+        a, b = _minutes(s.get("window_from") or "22:00"), _minutes(s.get("window_to") or "06:00")
+    except (ValueError, AttributeError):
+        return None
+    return None if a == b else (a, b)
+
+
+def in_window(s: dict, ts: float) -> bool:
+    """Lúc `ts` có nằm trong khung giờ chạy tự động không. Khung có thể qua nửa đêm (22:00 đến 06:00). Chỉ áp cho lần tự
+    chạy theo lịch; bấm "Chạy ngay" thì luôn chạy."""
+    bounds = window_bounds(s)
+    if bounds is None:
+        return True
+    a, b = bounds
+    t = datetime.fromtimestamp(ts)
+    cur = t.hour * 60 + t.minute
+    return a <= cur < b if a < b else (cur >= a or cur < b)
+
+
+def next_window_open(s: dict, ts: float) -> float:
+    """Lúc sớm nhất từ `ts` mà khung giờ đang mở (chính `ts` nếu đã mở)."""
+    if in_window(s, ts):
+        return ts
+    a, _ = window_bounds(s)
+    t = datetime.fromtimestamp(ts).replace(hour=a // 60, minute=a % 60, second=0, microsecond=0)
+    if t.timestamp() <= ts:
+        t += timedelta(days=1)
+    return t.timestamp()
+
+
+def _public_schedule(w: dict) -> dict:
+    """Lịch gửi cho giao diện: `next_run` là lúc thật sự chạy (lần đến hạn nhưng ngoài khung giờ thì dời tới lúc khung mở),
+    `in_window` cho biết bây giờ khung giờ có đang mở không."""
+    s = {**_default_schedule(), **(w.get("schedule") or {})}
+    now = time.time()
+    s["in_window"] = in_window(s, now)
+    if s.get("next_run") and window_bounds(s):
+        s["next_run"] = next_window_open(s, max(s["next_run"], now))
+    return s
+
+
+def _apply_schedule(cur: dict, patch: dict | None) -> dict:
+    s = {**_default_schedule(), **(cur or {})}
+    if patch:
+        s.update({k: v for k, v in patch.items() if v is not None})
+        # đổi lịch thì tính lại lần chạy tới; kiểu after_crawl chỉ đến hạn khi tab Lịch lấy video xong (notify_crawl_done)
+        s["next_run"] = _next_run(s, time.time()) if s["enabled"] and s["mode"] in ("interval", "daily") else None
+    return s
+
+
+def _find(wfs: list, wf_id: str) -> dict:
+    wf = next((w for w in wfs if w.get("id") == wf_id), None)
+    if not wf:
+        raise HTTPException(404, "Không tìm thấy quy trình")
+    return wf
+
+
+# ---------------------------------------------------------------- chọn video
+def _ten_kenh(item: dict) -> str:
+    """Tên kênh của mục Kho để so với nguồn "Nền tảng/Kênh": chuẩn hoá khoảng trắng GIỐNG `_clean_sources` (gộp khoảng trắng liên tiếp, bỏ khoảng trắng đầu/cuối). Kênh
+    "Cà phê Thời sự " (có dấu cách thừa ở cuối, đã gặp ở kênh YouTube thật 04/11/2026) trước đây không bao giờ khớp nguồn đã lưu vì nguồn đã bị cắt dấu cách còn tên kênh thì không."""
+    return re.sub(r"\s+", " ", str(item.get("channel") or "")).strip() or "Không rõ kênh"
+
+
+def _matches(item: dict, sources: list, profiles: list | tuple = (), wf_id: str | None = None) -> bool:
+    """Nguồn là "Nền tảng" (cả nền tảng) hoặc "Nền tảng/Kênh", cùng cách gọi tên với bộ lọc ở tab Kho, hoặc video lấy về từ
+    một kênh đã lưu (profiles, do bước crawl của quy trình gắn vào mục Kho); cả hai rỗng = cả Kho.
+    Video đã được GÁN TAY vào một quy trình (`workflow_id`, nút "Chuyển vào quy trình" ở Kho) chỉ thuộc quy trình đó, bất kể nguồn:
+    `wf_id` trùng thì khớp, khác hoặc không truyền thì không khớp (nên các quy trình khác không lấy nó, kể cả quy trình nguồn "cả Kho")."""
+    gan = item.get("workflow_id")
+    if gan:
+        return bool(wf_id) and gan == wf_id
+    if not sources and not profiles:
+        return True
+    p = item.get("platform") or "Khác"
+    return p in sources or f"{p}/{_ten_kenh(item)}" in sources or (bool(profiles) and item.get("profile_id") in profiles)
+
+
+def _bo_nhan_phan_cu(ten: str) -> str:
+    """Bỏ đuôi "(k/n)" nếu có (tên phần do chia video dài đặt, hoặc AI giữ lại khi viết lại tên) để gắn nhãn Phần chuẩn một lần."""
+    t = str(ten or "").rstrip()
+    if t.endswith(")"):
+        i = t.rfind("(")
+        if i != -1:
+            a, _, b = t[i + 1:-1].replace(" ", "").partition("/")
+            if a.isdigit() and b.isdigit():
+                return t[:i].rstrip()
+    return t
+
+
+def _nhan_phan(ten: str, item: dict) -> str:
+    """Tên thành phẩm của một PHẦN của video dài đã chia: thêm nhãn "Phần k/n" để người xem biết đây là phần mấy (`item["part_of"]`, xem chia_video_dai.py).
+    Tên đã có số phần riêng của video (series "Phần 32") thì chỉ thêm "(k/n)" cho khỏi nhầm hai số phần. Không phải một phần thì trả nguyên."""
+    p = item.get("part_of") if isinstance(item, dict) else None
+    if not isinstance(p, dict) or not p.get("so_phan"):
+        return ten
+    goc = _bo_nhan_phan_cu(ten)
+    so = int(p["so_phan"])
+    if goc.lower().rstrip().endswith(f"phần {so}"):
+        return goc                                       # tên đã mang nhãn "Phần k" do series ghép (`_ten_theo_chuoi_phan`): không thêm lần nữa
+    nhan = f"{so}/{int(p['tong'])}"
+    return f"{goc} ({nhan})" if chuoi_phan.tach_phan(goc)[1] is not None else f"{goc} - Phần {nhan}"
+
+
+def _chia_cac_video_dai(sources: list, profiles: list, wf_id: str, opts: WorkflowOptions, run: dict, chi_ma: list | None = None) -> list:
+    """Chia các video DÀI đang chờ xử lý của quy trình (`opts.split_over_min`, xem chia_video_dai.py) thành các phần; các phần là video gốc mới nên được lấy ngay sau đó,
+    và video gốc không còn là nguồn. `chi_ma`: chỉ xét các mã này (người dùng chỉ định video). Video không chia được (lỗi ffmpeg...) thì ghi chú vào lần chạy và
+    để nguyên (vẫn được xử lý nguyên video). Trả [(mã video gốc, [mã các phần])]."""
+    ra, loi = [], 0
+    for i in _eligible_items(sources, profiles, wf_id):
+        if run["cancel"]:
+            break
+        if (chi_ma is not None and i["id"] not in chi_ma) or i.get("part_of"):
+            continue
+        if chia_video_dai.so_phan(float(i.get("duration") or 0), opts.split_over_min, opts.split_part_min) < 2:
+            continue
+        run["note"] = f"Đang chia video dài: {i.get('title') or ''} (chép luồng, không mã hoá lại)..."
+        try:
+            phan = chia_video_dai.chia_muc(i["id"], opts.split_over_min, opts.split_part_min, giu_goc=opts.split_keep_original, huy=lambda: run["cancel"])
+        except Exception as e:
+            loi += 1
+            run["note"] = f"Không chia được video dài «{i.get('title') or ''}»: {_error_text(e)[:120]}. Video này được xử lý nguyên."
+            continue
+        if phan:
+            ra.append((i["id"], [p["id"] for p in phan]))
+    if ra:
+        run["note"] = f"Đã chia {len(ra)} video dài thành {sum(len(p) for _, p in ra)} phần." + (f" {loi} video không chia được." if loi else "")
+    return ra
+
+
+def _crawl_profiles(wf: dict) -> list:
+    return list((wf.get("crawl") or {}).get("profiles") or [])
+
+
+def _eligible(flow: dict | None) -> bool:
+    """Video 'chưa xử lý thành công': chưa có dấu, hoặc dấu lỗi mà chưa thử quá MAX_ATTEMPTS lần.
+    Đang chạy, tạm dừng và đã xong thì không lấy."""
+    return flow is None or (flow["status"] == "error" and (flow.get("attempts") or 0) < MAX_ATTEMPTS)
+
+
+def _snapshot() -> list:
+    """[(mục, mục dạng công khai)] cho mọi mục Kho còn file, cũ nhất trước."""
+    out = []
+    for i in lib.list_items():
+        pub = lib.public_item(i)
+        if not pub["missing"] and not pub["product"] and not pub["split_into"]:    # thành phẩm không phải nguồn xử lý; video gốc đã chia thì các PHẦN của nó là nguồn
+            out.append((i, pub))
+    out.sort(key=lambda t: t[0].get("added_at") or "")
+    return out
+
+
+def _eligible_items(sources: list, profiles: list = (), wf_id: str | None = None) -> list:
+    return [i for i, pub in _snapshot() if _eligible(pub["flow"]) and _matches(i, sources, profiles, wf_id)]
+
+
+def _chon_theo_ma(ids: list, sources: list, profiles: list = (), wf_id: str | None = None) -> list:
+    """Video người dùng CHỈ ĐỊNH chạy: giữ đúng thứ tự đã chọn, bỏ mã trùng và video không còn đủ điều kiện (đã chạy xong, đang chạy, đã quá số lần thử,
+    mất file, hoặc không thuộc nguồn của quy trình này). Không bị giới hạn `limit`."""
+    theo_ma = {i["id"]: i for i in _eligible_items(sources, profiles, wf_id)}
+    return [theo_ma[m] for m in dict.fromkeys(ids) if m in theo_ma]
+
+
+def _product_map() -> dict:
+    """Mã video gốc -> các thành phẩm của nó (mục thô của Kho)."""
+    pm: dict = {}
+    for p in lib.list_items():
+        sid = (p.get("product") or {}).get("source_id")
+        if sid:
+            pm.setdefault(sid, []).append(p)
+    return pm
+
+
+def _xong_xu_ly(pub: dict) -> bool:
+    """Video gốc đã dựng xong (dấu quy trình `done`). Thành phẩm đã lưu vào Kho hay chưa xem `_ke_hoach_lam_not`; ĐĂNG không còn là việc của quy
+    trình (tầng Studio lấy thành phẩm trong Kho để đăng), nên "xong" ở đây không phụ thuộc việc đã đăng hay chưa."""
+    return (pub["flow"] or {}).get("status") == "done"
+
+
+def _job_con_video(item: dict) -> dict | None:
+    """Tác vụ lồng tiếng đã xong của video gốc còn nguyên file video (chưa hết hạn), để lưu thành phẩm mà không dựng lại."""
+    job = _cac_tac_vu.get(((item.get("flow") or {}).get("job_id")) or "")
+    files = (job or {}).get("files") or {}
+    pick = files.get("video-edited") or files.get("video")
+    return job if job and job.get("status") == "done" and pick and Path(pick[0]).is_file() else None
+
+
+def _ke_hoach_lam_not(item: dict, products: list, opts: WorkflowOptions) -> str | None:
+    """Việc còn lại của video đã dựng xong mà CHƯA có thành phẩm trong Kho: "luu" (lưu thành phẩm từ tác vụ lồng tiếng còn file, không dựng lại) hoặc
+    None (không có gì để làm tự động). Đăng thành phẩm không còn ở đây: là việc của tầng Studio."""
+    if products:
+        return None
+    if opts.mode != "original" and opts.save_product and _job_con_video(item):
+        return "luu"
+    return None
+
+
+def _can_lam_not(sources: list, profiles: list, opts: WorkflowOptions, wf_id: str | None = None) -> list:
+    """Video đã dựng xong mà chưa có thành phẩm và còn lưu được từ tác vụ cũ (xem `_ke_hoach_lam_not`), cũ nhất trước."""
+    pm = _product_map()
+    return [i for i, pub in _snapshot()
+            if _xong_xu_ly(pub) and _matches(i, sources, profiles, wf_id) and _ke_hoach_lam_not(i, pm.get(i["id"]) or [], opts)]
+
+
+# ---------------------------------------------------------------- chạy một video
+def _stt_ready() -> bool:
+    return bool(_stt_api_configured() or (WHISPER_BIN and _whisper_model_path().exists()))
+
+
+NO_CUES_MESSAGE = ("Không lấy được lời gốc: video không có phụ đề và Meta AI chưa đăng nhập "
+                   "(vào trang AI dịch, bấm Đăng nhập Meta AI). Nhận dạng giọng nói tại máy đang tắt (WHISPER_ENABLED=1 để bật).")
+
+
+def _guess_lang(text: str) -> str | None:
+    """Đoán ngôn ngữ theo chữ viết (dự phòng khi chưa có bộ nhận dạng giọng nói)."""
+    if re.search(r"[぀-ヿ]", text):
+        return "ja"
+    if re.search(r"[가-힯]", text):
+        return "ko"
+    if re.search(r"[一-鿿]", text):
+        return "zh"
+    if re.search(r"[ăđơưạảẹẻẽịỉĩọỏõụủũỳỵỷỹầấậẩẫềếệểễồốộổỗờớợởỡừứựửữ]", text, re.I):
+        return "vi"
+    return None
+
+
+def _split_for_translate(line: str, limit: int = 280) -> list:
+    """Chia dòng dài thành các đoạn ≤ limit ký tự (bộ dịch cắt ở 300 ký tự)."""
+    if len(line) <= limit:
+        return [line]
+    out, cur = [], ""
+    for part in re.split(r"(?<=[.!?。！？])\s+", line):
+        if cur and len(cur + " " + part) > limit:
+            out.append(cur)
+            cur = part
+        else:
+            cur = f"{cur} {part}" if cur else part
+        while len(cur) > limit:
+            out.append(cur[:limit])
+            cur = cur[limit:]
+    if cur:
+        out.append(cur)
+    return out
+
+
+def _ten_theo_chuoi(item: dict, title: str, description: str, genre, note, cues: list | None = None) -> tuple:
+    """`_translate_meta` có nhận diện series nhiều phần. Tên gốc không có số phần (Phần 1, Part 2, Tập 3, 第4集...) thì y như `_translate_meta`.
+    Có số phần: tìm series đã có của CÙNG kênh nguồn mà tên gốc (bỏ số phần) đủ giống; có thì AI nhận tên series đó và máy ghép "<tên series> - Phần N";
+    chưa có thì AI viết tên chung không mang số phần, máy ghép số phần của chính video này rồi tạo series mới. Ghi video vào bảng `chuoi_phan`.
+    Lỗi cơ sở dữ liệu của series không bao giờ làm hỏng việc viết tên (rơi về cách cũ, tên vẫn giữ số phần). Trả (tên, mô tả, hashtag)."""
+    p = item.get("part_of")
+    if isinstance(p, dict) and p.get("so_phan") and p.get("source_id"):         # phần của video dài đã chia: series riêng của video gốc
+        return _ten_theo_chuoi_phan(item, title, description, genre, note, cues, p)
+    ten_goc, so_phan = chuoi_phan.tach_phan(title)
+    if so_phan is None:
+        return _translate_meta(title, description, genre, note, cues)
+    try:
+        chuoi = chuoi_phan.tim_chuoi(item, ten_goc, so_phan)
+    except Exception:                      # noqa: BLE001 - chỉ là gợi ý nối series
+        chuoi = None
+    ten_series = (chuoi or {}).get("ten_moi") or None
+    t, d, tags = _translate_meta(title, description, genre, note, cues, chuoi={"so_phan": so_phan, "ten_series": ten_series})
+    ten_moi, _ = chuoi_phan.tach_phan(t)
+    if not ten_series and chuoi_phan.do_giong(ten_moi, ten_goc) >= 1.0:
+        return t, d, tags                  # không viết lại được (rơi về nguyên văn do lỗi): giữ nguyên để người gọi không lưu bản chưa dịch
+    ten_series = ten_series or ten_moi or t
+    tieu_de = chuoi_phan.ghep_ten(ten_series, so_phan)
+    try:
+        chuoi_phan.ghi_phan(item, title, so_phan, ten_series, tieu_de)
+    except Exception:                      # noqa: BLE001
+        pass
+    return tieu_de, d, tags
+
+
+def _ten_theo_chuoi_phan(item: dict, title: str, description: str, genre, note, cues, p: dict) -> tuple:
+    """`_ten_theo_chuoi` cho một PHẦN của video dài đã chia (`dung_video/chia_video_dai.py`): các phần của MỘT video gốc thành MỘT series riêng, tên "<tên series> - Phần k"; lúc đăng
+    YouTube, bộ đăng lấy tên series làm tên DANH SÁCH PHÁT nên các phần tự vào một danh sách phát. Khác series thường: series tìm theo các mục anh em (cùng `part_of.source_id`),
+    không theo độ giống tên (tên gốc của phần có thể là "Phần 32" của cả một bộ phim, sẽ khớp nhầm vào series của bộ phim); số phần là số phần của việc chia (k), tên series giữ nguyên
+    số phần riêng của video gốc nếu có. Phần đầu được xử lý nhờ AI viết tên chung (không mang số phần), các phần sau dùng lại đúng tên đó. Lỗi series không làm hỏng việc viết tên."""
+    so_phan = int(p["so_phan"])
+    ten_goc = _bo_nhan_phan_cu(title)
+    try:
+        anh_em = [m["id"] for m in lib.list_items() if (m.get("part_of") or {}).get("source_id") == p["source_id"]]       # gồm cả chính phần này: chạy lại thì dùng lại series của nó
+        chuoi = chuoi_phan.tim_chuoi(item, ten_goc, so_phan, anh_em=anh_em)
+    except Exception:                      # noqa: BLE001 - chỉ là gợi ý nối series
+        anh_em, chuoi = None, None
+    ten_series = (chuoi or {}).get("ten_moi") or None
+    t, d, tags = _translate_meta(ten_goc, description, genre, note, cues, chuoi={"so_phan": so_phan, "ten_series": ten_series})
+    if not ten_series:
+        ten_moi, so = chuoi_phan.tach_phan(t)
+        if chuoi_phan.do_giong(t, ten_goc) >= 1.0:
+            return t, d, tags              # không viết lại được (rơi về nguyên văn do lỗi): giữ nguyên để người gọi không lưu bản chưa dịch
+        ten_series = ten_moi if so == so_phan else t        # AI chèn đúng số phần của phần này thì bỏ; số phần riêng của video gốc (Phần 32) thì giữ
+    tieu_de = chuoi_phan.ghep_ten(ten_series, so_phan)
+    if anh_em is not None:
+        try:
+            chuoi_phan.ghi_phan(item, f"chia:{p['source_id']}", so_phan, ten_series, tieu_de, anh_em=anh_em)
+        except Exception:                  # noqa: BLE001
+            pass
+    return tieu_de, d, tags
+
+
+def _nho_chuoi(item: dict, title: str, title_vi: str) -> None:
+    """Tên đã viết từ lần chạy trước (dùng lại bản nhớ): bảo đảm video có trong bảng series để các phần sau nối tiếp được. Lỗi thì bỏ qua."""
+    try:
+        chuoi_phan.dang_ky_tu_ban_luu(item, title, title_vi)
+    except Exception:                      # noqa: BLE001
+        pass
+
+
+def _translate_meta(title: str, description: str, genre, note, cues: list | None = None, chuoi: dict | None = None) -> tuple:
+    """(Tên tối đa 100 ký tự, mô tả, hashtag) tiếng Việt của video. Ưu tiên nhờ AI VIẾT dựa trên tên, mô tả gốc và lời thoại (hashtag
+    gợi ý trong cùng lần hỏi); AI chưa bật hoặc lỗi thì dịch từng đoạn bằng bộ dịch thường (giữ xuống dòng, lỗi dịch thì giữ nguyên văn)
+    và hashtag rỗng (lúc đăng sẽ gợi ý bù nếu thành phẩm chưa có).
+    Thứ tự thử: ChatGPT (nếu bật công tắc "Dùng để dịch và viết nội dung", có lời thoại) → DeepSeek (nếu bật, có lời thoại) → dịch thường. Lỗi/hết lượt thì rơi tiếp."""
+    if chatgpt_web.van_ban_san_sang():
+        try:
+            lines = [c[2] for c in (cues or []) if len(c) > 2][:80]
+            t, d, tags = compose_meta_chatgpt(title, description, lines, genre, note, chuoi)
+            if t:
+                return t, d, tags
+        except Exception:
+            pass                                    # rơi về DeepSeek hoặc dịch thường bên dưới
+    if chat_web.enabled():
+        try:
+            lines = [c[2] for c in (cues or []) if len(c) > 2][:80]
+            t, d, tags = compose_meta_deepseek(title, description, lines, genre, note, chuoi)
+            if t:
+                return t, d, tags
+        except Exception:
+            pass                                    # rơi về dịch thường bên dưới
+    t, d = _translate_meta_plain(title, description, genre, note)
+    return clip_text(t, META_TITLE_MAX), d, []
+
+
+def _translate_meta_plain(title: str, description: str, genre, note) -> tuple:
+    """Dịch tên và mô tả sang tiếng Việt (giữ xuống dòng); lỗi dịch thì giữ nguyên văn."""
+    pieces, mapping = [title or ""], []
+    for ln in (description or "").split("\n"):
+        parts = _split_for_translate(ln.strip()) if ln.strip() else []
+        mapping.append((len(pieces), len(parts)))
+        pieces.extend(parts)
+        if len(pieces) > 220:                 # mô tả quá dài thì dịch phần đầu
+            break
+    out = []
+    for i in range(0, len(pieces), 30):
+        batch = pieces[i:i + 30]
+        try:
+            tr = translate_texts(batch, "vi", genre, note)
+        except Exception:
+            tr = []
+        out.extend(((tr[k] or {}).get("text") if k < len(tr) else None) or b for k, b in enumerate(batch))
+    desc = "\n".join(" ".join(out[at:at + n]) for at, n in mapping).strip()
+    return out[0], desc
+
+
+class _JobTheoDoi(dict):
+    """Tác vụ tạm của MỘT nguồn lấy lời gốc (các hàm `_transcribe_item`, `_read_hard_subs`, `_transcribe_meta` tự dựng nó khi không có tác vụ nào được truyền
+    vào): mỗi lần chúng ghi `job["stage"]` hoặc `job["percent"]` thì báo cho `ghi` (ghi vào bước con của nguồn đó: chữ tiến độ thành giai đoạn nhỏ cấp 3,
+    phần trăm thành phần trăm của bước con). Không có `ghi` thì chỉ là dict thường."""
+
+    def __init__(self, *args, ghi=None, **kw):
+        super().__init__(*args, **kw)
+        self._ghi = ghi
+
+    def __setitem__(self, khoa, gia_tri):
+        super().__setitem__(khoa, gia_tri)
+        if self._ghi is not None and khoa in ("stage", "percent"):
+            try:
+                self._ghi(khoa, gia_tri)
+            except Exception:
+                pass                                             # chỉ là sổ ghi nhận cho giao diện, không được làm hỏng việc lấy lời gốc
+
+
+def _transcribe_item(item_id: str, audio_path: str, lang: str | None, run: dict | None, job: dict | None = None, theo_doi=None) -> tuple:
+    """Nhận dạng giọng nói của một mục Kho một lần, lưu lời gốc cạnh video (lần chạy lại dùng bản đã lưu) và trả
+    (mã ngôn ngữ, các dòng). `lang` chỉ truyền khi người dùng đã chỉ rõ ngôn ngữ nói; không thì để whisper tự nhận.
+    Quy trình theo lịch: đăng ký tác vụ tạm vào run["pre_job"] để nút Huỷ dừng được bước này. Chạy từ tác vụ nhận
+    dạng của giao diện thì truyền `job` (tiến độ và nút huỷ của chính tác vụ đó). `theo_doi(khoá, giá trị)`: xem `_JobTheoDoi`."""
+    own = job is None
+    if own:
+        work = THU_MUC_BIEN_TAP / "tmp" / tao_ma_moi()
+        work.mkdir(parents=True, exist_ok=True)
+        job = _JobTheoDoi({"dir": work, "cancel": bool(run and run["cancel"]), "stage": None, "percent": 0.0}, ghi=theo_doi)
+        if run is not None:
+            run["pre_job"] = job
+    t0 = time.time()
+    try:
+        found, cues = _transcribe(job, audio_path, 0.0, 100.0, lang)
+        uoc_tinh.ghi_lan_chay("asr", (lib.get_item(item_id) or {}).get("duration"), time.time() - t0)
+    finally:
+        if own:
+            if run is not None:
+                run.pop("pre_job", None)
+            shutil.rmtree(job["dir"], ignore_errors=True)
+    lib.save_cues(item_id, found, cues, by="asr")
+    return found, cues
+
+
+def _audio_path_of(item: dict) -> str:
+    """File dùng để nghe/nhận dạng: file tiếng riêng nếu mục lưu tách hình/tiếng, không thì chính video."""
+    path, _ = lib.source_path(item["id"])                        # 404 nếu file đã mất
+    return lib.source_path(item["id"], "audio")[0] if item.get("audio_rel") else path
+
+
+def _transcribe_meta(item: dict, lang: str | None, run: dict | None, job: dict | None = None, theo_doi=None) -> tuple:
+    """Lấy lời gốc bằng Meta AI nghe video (đã có bản Meta lưu từ lần trước thì dùng lại; lưu ngay khi xong). Trả (mã ngôn ngữ,
+    các dòng, nguồn). Quy trình theo lịch: đăng ký tác vụ tạm vào run["pre_job"] để nút Huỷ dừng được bước này."""
+    own = job is None
+    if own:
+        work = THU_MUC_BIEN_TAP / "tmp" / tao_ma_moi()
+        work.mkdir(parents=True, exist_ok=True)
+        job = _JobTheoDoi({"dir": work, "cancel": bool(run and run["cancel"]), "stage": None, "percent": 0.0}, ghi=theo_doi)
+        if run is not None:
+            run["pre_job"] = job
+    try:
+        res = phu_de_meta.run(job, item, lang)
+    finally:
+        if own:
+            if run is not None:
+                run.pop("pre_job", None)
+            shutil.rmtree(job["dir"], ignore_errors=True)
+    return res.get("lang") or lang, res["cues"], res.get("by") or "meta"
+
+
+def _transcribe_grok(item: dict, lang: str | None, run: dict | None, job: dict | None = None, theo_doi=None) -> tuple:
+    """Lấy lời gốc VÀ cảm xúc từng câu bằng cách gửi ÂM THANH cho Grok nghe (`phu_de_grok.run`; đã có bản Grok lưu từ lần trước thì dùng lại, mỗi đoạn nghe xong lưu ngay). Trả
+    (mã ngôn ngữ, các dòng, nguồn). Quy trình theo lịch: đăng ký tác vụ tạm vào run["pre_job"] để nút Huỷ dừng được bước này."""
+    own = job is None
+    if own:
+        job = _JobTheoDoi({"cancel": bool(run and run["cancel"]), "stage": None, "percent": 0.0}, ghi=theo_doi)
+        if run is not None:
+            run["pre_job"] = job
+    try:
+        res = phu_de_grok.run(job, item, lang)
+    finally:
+        if own and run is not None:
+            run.pop("pre_job", None)
+    return res.get("lang") or lang, res["cues"], res.get("by") or "grok"
+
+
+def _transcribe_qwen(item: dict, lang: str | None, run: dict | None, job: dict | None = None, theo_doi=None) -> tuple:
+    """Như `_transcribe_grok` nhưng nghe bằng Qwen (`phu_de_qwen.run`): nơi THAY Grok khi Grok báo hết lượt. Trả (mã ngôn ngữ, các dòng, nguồn)."""
+    own = job is None
+    if own:
+        job = _JobTheoDoi({"cancel": bool(run and run["cancel"]), "stage": None, "percent": 0.0}, ghi=theo_doi)
+        if run is not None:
+            run["pre_job"] = job
+    try:
+        res = phu_de_qwen.run(job, item, lang)
+    finally:
+        if own and run is not None:
+            run.pop("pre_job", None)
+    return res.get("lang") or lang, res["cues"], res.get("by") or "qwen"
+
+
+def _read_hard_subs(item: dict, hard: dict, run: dict | None, job: dict | None = None, theo_doi=None, dich_som_cfg: dict | None = None) -> tuple:
+    """Lấy lời gốc từ chữ in trên hình bằng DeepSeek (`doc_chu.run_ocr`, lưu lại khi xong). Trả (mã ngôn ngữ, các dòng).
+    Quy trình theo lịch: đăng ký tác vụ tạm vào run["pre_job"] để nút Huỷ dừng được bước này.
+    `dich_som_cfg` ({"target", "genre", "note", "video"}, xem `dich_som`): có thì các dòng mà hiệu đính đã chốt được dịch nháp SỚM ở luồng nền, trong lúc các đoạn sau còn đang
+    hiệu đính; hiệu đính xong thì chờ bộ dịch làm nốt rồi mới trả lời gốc, để tác vụ lồng tiếng dùng lại phần đã dịch. Tắt mặc định (`DUB_DICH_SOM`)."""
+    own = job is None
+    if own:
+        job = _JobTheoDoi({"cancel": bool(run and run["cancel"]), "stage": None, "percent": 0.0}, ghi=theo_doi)
+        if run is not None:
+            run["pre_job"] = job
+    try:
+        res = doc_chu.run_ocr(job, item, hard["pos"], hard["lang"])
+        lang, cues = res.get("lang") or hard["lang"], res["cues"]
+        if res.get("by") != "saved" and cues:                    # bản đã lưu thì đã hiệu đính từ lần trước
+            def stage(text: str, fraction: float) -> None:
+                job["stage"], job["percent"] = text[:1].upper() + text[1:] + "...", 95.0 + 5.0 * fraction
+            # Làm đến đâu lưu đến đó: mỗi lô hiệu đính xong là lưu ngay (theo mã của đúng thứ gửi đi), nên bị cắt ngang thì lần sau chỉ hiệu đính tiếp các lô còn lại
+            ma_muc, khoa_hd = item.get("id"), f"{item.get('size')}|{hard['pos']}|{lang or ''}"
+            nho = {"doc": lambda: lib.get_checkpoint(ma_muc, "hieu_dinh", khoa_hd),
+                   "ghi": lambda d: lib.save_checkpoint(ma_muc, "hieu_dinh", khoa_hd, d)} if ma_muc else None
+            som = None
+            if dich_som_cfg and ma_muc:
+                ten_ck = dich_som.ten_diem_dung(dich_som_cfg["target"])
+                som = dich_som.bat_dau(dich_som_cfg, len(cues), {"doc": lambda khoa: lib.get_checkpoint(ma_muc, ten_ck, khoa),
+                                                              "ghi": lambda khoa, d: lib.save_checkpoint(ma_muc, ten_ck, khoa, d)}, lambda: _kiem_tra_huy(job))
+            try:
+                cues, _ = hieu_dinh.proofread(cues, lang, lambda: _kiem_tra_huy(job), stage, **({"nho": nho} if nho else {}), **({"on_stable": som.them} if som else {}))
+                if som is not None:                              # đủ lời: bộ dịch làm nốt phần còn lại (chờ có hạn) để bước dịch chính đọc được bản nháp đầy đủ
+                    stage("đang dịch nháp nốt phần còn lại", 1.0)
+                    som.xong([c[2] for c in cues])
+                    som.cho()
+            finally:
+                if som is not None:
+                    som.dung()                                   # lỗi hay huỷ giữa chừng: bộ dịch nền không được chạy tiếp
+            if not res.get("failed"):                            # lưu bản đã sửa thay bản OCR thô (đọc thiếu thì run_ocr cũng không lưu)
+                lib.save_cues(item["id"], lang, cues, by=f"ocr:{hard['pos']}")
+                lib.clear_checkpoint(item["id"], "hieu_dinh")
+    finally:
+        if own and run is not None:
+            run.pop("pre_job", None)
+    return lang, cues
+
+
+OUTRO_CUE_LE = 0.6              # dòng lời bắt đầu trong chừng này giây trước điểm cắt đoạn kết là chữ của thẻ kênh (OCR lệch tới nửa giây): bỏ
+
+OCR_MIN_COVERAGE = 0.05         # chữ đọc được phủ ít hơn tỉ lệ này thời lượng thì coi là không đáng tin (sai vị trí, không có phụ đề cứng)
+OCR_COVERAGE_FROM = 60          # video ngắn hơn (giây) thì không kiểm độ phủ
+
+
+def hard_plan(item: dict, form_on: bool = False, form_pos: str | None = None, form_lang: str | None = None,
+              lang_hint: str | None = None) -> dict | None:
+    """Có đọc chữ in trên hình để lấy lời gốc không: {"pos", "lang"} nếu form tick "có phụ đề in trên hình" hoặc video có thông số
+    đó trong Kho (nơi DUY NHẤT quyết định, nút chạy tay và quy trình theo lịch cùng dùng); None nếu không. Vị trí: thông số riêng
+    của video, rồi form, rồi dưới. Ngôn ngữ chữ: form, rồi thông số của video, rồi gợi ý (ngôn ngữ nói)."""
+    if not (form_on or item.get("hard_subs")):
+        return None
+    lang = (form_lang or item.get("hard_sub_lang") or lang_hint or "").split("-")[0]
+    return {"pos": item.get("hard_sub_pos") or form_pos or "auto", "lang": lang or None}
+
+
+def _ocr_covers_too_little(cues: list, item: dict) -> bool:
+    dur = float(item.get("duration") or 0)
+    return dur >= OCR_COVERAGE_FROM and sum(c[1] for c in cues) < dur * OCR_MIN_COVERAGE
+
+
+def gather_cues(item: dict, lang_hint: str | None, run: dict | None = None, job: dict | None = None,
+                force_asr: bool = False, hard: dict | None = None, ghi: dict | None = None, dich_som_cfg: dict | None = None) -> tuple:
+    """Lời gốc của một mục Kho: (các dòng, mã ngôn ngữ, nguồn) hoặc (None, None, None) nếu không có cách nào.
+    Thứ tự: bản đã lưu từ lần trước ("saved") → phụ đề YouTube ("subtitles") → chữ in trên hình ("ocr", chỉ khi người dùng BẬT đọc chữ bằng
+    AI (`nguon_loi_goc.ocr_ai_bat`, MẶC ĐỊNH TẮT từ 13/11/2026) VÀ video có phụ đề cứng, `hard` = {"pos", "lang"}, qua Grok/DeepSeek) → NGHE, theo
+    thứ tự (người dùng 14/11/2026): Meta AI nghe bản nhẹ hình đen + giọng ("meta", ĐỨNG ĐẦU, `meta_nghe_bat`, cần đăng nhập, không giới hạn thời lượng) → Grok
+    ("grok", `grok_nghe_bat`, cần đăng nhập, trả cả cảm xúc từng câu: xem `phu_de_grok`) → Qwen ("qwen", công tắc RIÊNG `qwen_nghe_bat`) → nhận dạng giọng nói tại máy ("asr", chỉ khi
+    bật WHISPER_ENABLED=1) → DeepSeek đọc chữ in trên hình như NGOẠI LỆ CUỐI ("ocr", `deepseek_cuoi_bat`, chỉ khi video có phụ đề cứng và DeepSeek đã bật).
+    Nguồn nào lỗi hoặc không phản hồi thì rơi xuống nguồn sau; không nguồn nào có lời thì nêu lỗi của từng nguồn chứ không nói chung chung.
+    force_asr: người dùng muốn luôn nghe lại từ âm thanh, bỏ qua hai nguồn đầu (và không đọc chữ trên hình).
+    `ghi` (dict có `steps`, cùng dạng `job` của `long_tieng._ghi_buoc`): ghi MỖI NGUỒN đã thử thành một bước con `src:<nguồn>` (xong / bỏ qua kèm lý do / lỗi,
+    kèm thời gian) và chữ tiến độ bên trong nguồn thành giai đoạn nhỏ, để trang Kết quả video thấy lời gốc lấy bằng cách nào và mất bao lâu."""
+    def mo(khoa: str, ten: str):
+        """Bắt đầu ghi một nguồn; trả hàm `theo_doi(khoá, giá trị)` cho `_JobTheoDoi` (None khi không ghi)."""
+        if ghi is None:
+            return None
+        long_tieng._ghi_buoc(ghi, khoa, ten, status="running")
+
+        def theo_doi(k: str, v) -> None:
+            if k == "stage" and v:
+                long_tieng._ghi_buoc(ghi, khoa, detail=str(v))
+            elif k == "percent" and isinstance(v, (int, float)) and not isinstance(v, bool):
+                long_tieng._ghi_buoc(ghi, khoa, percent=max(0, min(100, round(v))))
+        return theo_doi
+
+    def dong(khoa: str, trang_thai: str, chi_tiet: str = "") -> None:
+        if ghi is not None:
+            long_tieng._ghi_buoc(ghi, khoa, status=trang_thai, detail=chi_tiet[:200])
+
+    def _theo(theo_doi) -> dict:
+        """Chỉ truyền `theo_doi` khi có ghi nhận: các hàm nguồn (và hàm thay thế trong test) không có ghi nhận thì được gọi đúng như trước."""
+        return {"theo_doi": theo_doi} if theo_doi is not None else {}
+
+    if force_asr:
+        hard = None
+    ly_do_bo_qua = None
+    ocr_bat = nguon_loi_goc.ocr_ai_bat()                         # đọc chữ in trên hình bằng AI: MẶC ĐỊNH TẮT (13/11/2026), video có phụ đề cứng cũng lấy lời từ âm thanh
+    grok_dang_nhap = grok_web.da_dang_nhap()
+    grok_nghi = grok_web.dang_het_luot()                         # Grok vừa báo hết lượt và đang nghỉ: đi thẳng sang Qwen, khỏi tải âm thanh lên Grok rồi mới biết
+    grok_bat = nguon_loi_goc.grok_nghe_bat() and grok_dang_nhap and not grok_nghi  # Grok nghe âm thanh lấy lời và cảm xúc: mặc định BẬT, cần Grok đã đăng nhập
+    meta_dang_nhap = bool(meta_web.status()["logged_in_at"])
+    meta_bat = nguon_loi_goc.meta_nghe_bat() and meta_dang_nhap   # Meta AI nghe bản nhẹ: ĐỨNG ĐẦU các nguồn nghe, mặc định BẬT, nhận cả video dài hơn 1 giờ (người dùng 14/11/2026)
+    qwen_bat = nguon_loi_goc.qwen_nghe_bat()                     # Qwen nghe âm thanh: công tắc RIÊNG với Grok (người dùng 14/11/2026: tắt Grok với Qwen để chạy thử Meta AI)
+    chuyen_qwen = qwen_bat and qwen_web.san_sang()               # chỉ để GHI CHÚ "chuyển sang Qwen" cho đúng: Qwen tắt hoặc chưa dùng được thì không nói vậy
+    sau_meta = "Grok" if nguon_loi_goc.grok_nghe_bat() else ("Qwen" if qwen_bat else None)   # nguồn nghe kế tiếp sau Meta AI, None = Grok và Qwen đều tắt
+    if not force_asr:
+        mo("src:saved", "Lời gốc đã lưu từ lần chạy trước")
+    saved = None if force_asr else lib.get_cues(item["id"])      # lời gốc đã nhận dạng ở lần chạy trước: khỏi nhận dạng lại
+    if saved and hard and ocr_bat and lib.cues_by(item["id"]) not in ("ocr", f"ocr:{hard['pos']}"):
+        saved = None                                             # lời nghe từ âm thanh: video có phụ đề cứng thì đọc chữ trên hình
+        ly_do_bo_qua = "Bản đã lưu là lời nghe từ âm thanh, video có phụ đề in trên hình nên đọc lại từ chữ trên hình"
+    if saved:
+        lang, cues = saved
+        dong("src:saved", "done", f"Dùng bản đã lưu ({len(cues)} dòng, ngôn ngữ {lang or 'không rõ'})")
+        return cues, lang, "saved"
+    if not force_asr:
+        dong("src:saved", "skip", ly_do_bo_qua or "Chưa có bản đã lưu")
+    platform, url = item.get("platform") or "", item.get("url") or ""
+    if platform == "YouTube" and url and not force_asr:          # phụ đề có sẵn chính xác hơn và nhanh hơn nhận dạng giọng nói
+        mo("src:subtitles", "Phụ đề có sẵn của YouTube")
+        try:
+            src = (lay_phu_de_youtube(url) or {}).get("source") or {}
+            if src.get("cues"):
+                dong("src:subtitles", "done", f"{len(src['cues'])} dòng, ngôn ngữ {src.get('lang') or 'không rõ'}")
+                return src["cues"], src.get("lang"), "subtitles"
+            dong("src:subtitles", "skip", "Video không có phụ đề")
+        except Exception as e:
+            dong("src:subtitles", "skip", f"Không lấy được phụ đề: {_error_text(e)[:120]}")
+    ocr_error = None
+    doc_duoc_chu = doc_chu.co_the_doc_chu()           # Grok (chính) đã đăng nhập hoặc DeepSeek đã bật
+    if hard and not ocr_bat:
+        mo("src:ocr", "Đọc chữ in trên hình (Grok / DeepSeek)")
+        dong("src:ocr", "skip", "Đọc chữ in trên hình bằng AI đang tắt (bật ở trang AI dịch, tab Lấy lời từ video), lấy lời từ âm thanh")
+    elif hard and not doc_duoc_chu:
+        mo("src:ocr", "Đọc chữ in trên hình (Grok / DeepSeek)")
+        dong("src:ocr", "skip", "Grok chưa đăng nhập và DeepSeek (web chat) chưa bật nên không đọc được chữ trên hình")
+    ocr_da_thu = False                                           # đã thử đọc chữ trước khi nghe: DeepSeek ngoại lệ cuối không đọc lại lần nữa
+    if hard and ocr_bat and doc_duoc_chu:
+        ocr_da_thu = True
+        theo_doi = mo("src:ocr", "Đọc chữ in trên hình (Grok / DeepSeek)")
+        try:
+            lang, cues = _read_hard_subs(item, hard, run, job, **_theo(theo_doi), **({"dich_som_cfg": dich_som_cfg} if dich_som_cfg else {}))
+            can_listen = meta_bat or grok_bat or _stt_ready()
+            if not (can_listen and _ocr_covers_too_little(cues, item)):   # phủ quá ít: nhiều khả năng sai vị trí hoặc không có phụ đề cứng
+                dong("src:ocr", "done", f"{len(cues)} dòng, ngôn ngữ {lang or 'không rõ'}")
+                return cues, lang, "ocr"
+            dong("src:ocr", "skip", "Chữ đọc được phủ quá ít thời lượng (có thể sai vị trí hoặc không có phụ đề cứng), chuyển sang nghe giọng")
+        except Exception as e:
+            if (run and run["cancel"]) or (job and job.get("cancel")):
+                dong("src:ocr", "error", "Đã huỷ")
+                raise                                            # người dùng huỷ: không rơi sang nguồn khác
+            ocr_error = _error_text(e)
+            dong("src:ocr", "error", ocr_error[:160])
+    meta_error = None
+    if nguon_loi_goc.meta_nghe_bat():                             # 1. Meta AI nghe bản nhẹ (hình đen + giọng): ĐỨNG ĐẦU
+        if not meta_dang_nhap:
+            mo("src:meta", "Meta AI nghe (bản nhẹ: hình đen + giọng)")
+            dong("src:meta", "skip", "Meta AI chưa đăng nhập (đăng nhập ở trang AI dịch)" + (f", chuyển sang {sau_meta}" if sau_meta else ""))
+        else:
+            theo_doi = mo("src:meta", "Meta AI nghe (bản nhẹ: hình đen + giọng)")
+            try:
+                lang, cues, by = _transcribe_meta(item, lang_hint, run, job, **_theo(theo_doi))
+            except BaseException as e:
+                if (run and run["cancel"]) or (job and job.get("cancel")) or not isinstance(e, Exception):
+                    dong("src:meta", "error", "Đã huỷ" if isinstance(e, Exception) else _error_text(e)[:160])
+                    raise                                        # người dùng huỷ (hoặc ngắt tiến trình): không rơi sang nguồn khác
+                meta_error = _error_text(e)
+                dong("src:meta", "error", meta_error[:130] + (f" → chuyển sang {sau_meta}" if sau_meta else " (Grok và Qwen đang tắt nên không còn nguồn nghe nào khác)"))   # lỗi hoặc không phản hồi: Grok, rồi Qwen (nếu bật)
+            else:
+                dong("src:meta", "done", f"{len(cues)} dòng, ngôn ngữ {lang or 'không rõ'}" + (", dùng bản Meta AI đã nghe trước đó" if by == "saved" else ""))
+                return cues, lang, by
+    grok_error = None
+    grok_het_luot = False                                         # Grok hết lượt (vừa báo, hoặc đang nghỉ từ lần trước): chỉ để ghi chú, Qwen thử bất kể lý do
+    if grok_bat:                                                  # 2. Grok nghe ÂM THANH: lời gốc và cảm xúc từng câu (nhãn lưu cạnh lời, bước Gắn nhãn cảm xúc dùng thẳng)
+        theo_doi = mo("src:grok", "Grok nghe âm thanh (lời gốc và cảm xúc)")
+        try:
+            lang, cues, by = _transcribe_grok(item, lang_hint, run, job, **_theo(theo_doi))
+        except BaseException as e:
+            if (run and run["cancel"]) or (job and job.get("cancel")) or not isinstance(e, Exception):
+                dong("src:grok", "error", "Đã huỷ" if isinstance(e, Exception) else _error_text(e)[:160])
+                raise                                            # người dùng huỷ (hoặc ngắt tiến trình): không rơi sang nguồn khác
+            grok_error = _error_text(e)
+            grok_het_luot = bool(getattr(e, "het_luot", False))
+            dong("src:grok", "error", (grok_error[:130] + " → chuyển sang Qwen") if chuyen_qwen else grok_error[:160])   # Grok lỗi (hết lượt, không có lời...): rơi xuống các nguồn nghe sau
+        else:
+            dong("src:grok", "done", f"{len(cues)} dòng, ngôn ngữ {lang or 'không rõ'}" + (", dùng bản Grok đã nghe trước đó" if by == "saved" else ""))
+            return cues, lang, by
+    elif nguon_loi_goc.grok_nghe_bat() and not grok_dang_nhap:
+        mo("src:grok", "Grok nghe âm thanh (lời gốc và cảm xúc)")
+        dong("src:grok", "skip", "Grok chưa đăng nhập (đăng nhập ở trang AI dịch, tab Lấy lời từ video)" + (", chuyển sang Qwen" if chuyen_qwen else ""))
+    elif nguon_loi_goc.grok_nghe_bat() and grok_nghi:
+        mo("src:grok", "Grok nghe âm thanh (lời gốc và cảm xúc)")
+        dong("src:grok", "skip", f"Grok đang hết lượt (nghỉ thêm khoảng {max(1, grok_web.con_lai_het_luot() // 60)} phút)" + (", chuyển sang Qwen" if chuyen_qwen else ""))
+        grok_het_luot = True
+    qwen_error = None
+    if qwen_bat:                                                  # 3. Qwen nghe âm thanh, cùng lời nhờ và cùng cách lưu với Grok: thử khi Meta AI và Grok không cho ra lời (lỗi, chưa đăng nhập, hết lượt)
+        theo_doi = mo("src:qwen", "Qwen nghe âm thanh (khi Meta AI và Grok không dùng được)")
+        if not qwen_web.da_dang_nhap():
+            dong("src:qwen", "skip", "Qwen chưa đăng nhập (đăng nhập ở trang AI dịch, tab Lấy lời từ video)")
+        elif qwen_web.dang_het_luot():
+            dong("src:qwen", "skip", f"Qwen đang hết lượt (nghỉ thêm khoảng {max(1, qwen_web.con_lai_het_luot() // 60)} phút)")
+        else:
+            try:
+                lang, cues, by = _transcribe_qwen(item, lang_hint, run, job, **_theo(theo_doi))
+            except BaseException as e:
+                if (run and run["cancel"]) or (job and job.get("cancel")) or not isinstance(e, Exception):
+                    dong("src:qwen", "error", "Đã huỷ" if isinstance(e, Exception) else _error_text(e)[:160])
+                    raise
+                qwen_error = _error_text(e)
+                dong("src:qwen", "error", qwen_error[:160])      # Qwen cũng lỗi: rơi xuống các nguồn sau
+            else:
+                dong("src:qwen", "done", f"{len(cues)} dòng, ngôn ngữ {lang or 'không rõ'}" + (", dùng bản AI đã nghe trước đó" if by == "saved" else ""))
+                return cues, lang, by
+    if _stt_ready():                                              # 4. nhận dạng giọng nói tại máy (chỉ khi bật)
+        theo_doi = mo("src:asr", "Nhận dạng giọng nói tại máy")
+        try:
+            lang, cues = _transcribe_item(item["id"], _audio_path_of(item), lang_hint, run, job, **_theo(theo_doi))
+        except BaseException as e:
+            dong("src:asr", "error", _error_text(e)[:160])
+            raise
+        dong("src:asr", "done", f"{len(cues)} dòng, ngôn ngữ {lang or 'không rõ'}")
+        return cues, lang, "asr"
+    if hard and not ocr_da_thu and nguon_loi_goc.deepseek_cuoi_bat() and chat_web.enabled():   # 5. DeepSeek: NGOẠI LỆ cuối (không nghe được, chỉ đọc chữ in trên hình), mọi nguồn nghe đều không ra lời
+        theo_doi = mo("src:deepseek", "DeepSeek đọc chữ in trên hình (ngoại lệ cuối)")
+        try:
+            lang, cues = _read_hard_subs(item, hard, run, job, **_theo(theo_doi), **({"dich_som_cfg": dich_som_cfg} if dich_som_cfg else {}))
+        except BaseException as e:
+            if (run and run["cancel"]) or (job and job.get("cancel")) or not isinstance(e, Exception):
+                dong("src:deepseek", "error", "Đã huỷ" if isinstance(e, Exception) else _error_text(e)[:160])
+                raise
+            ocr_error = _error_text(e)
+            dong("src:deepseek", "error", ocr_error[:160])
+        else:
+            dong("src:deepseek", "done", f"{len(cues)} dòng, ngôn ngữ {lang or 'không rõ'} (chữ in trên hình, vì mọi nguồn nghe đều không ra lời)")
+            return cues, lang, "ocr"
+    if meta_error or grok_error or qwen_error:
+        phan = ([f"Meta AI không nghe được ({meta_error[:150]})"] if meta_error else []) \
+            + ([f"Grok không nghe được âm thanh ({grok_error[:200]})"] if grok_error else []) \
+            + ([f"Qwen cũng lỗi ({qwen_error[:120]})" if (meta_error or grok_error) else f"Qwen không nghe được ({qwen_error[:150]})"] if qwen_error else [])
+        raise RuntimeError(", ".join(phan) + (f" và không đọc được chữ in trên hình ({ocr_error[:120]})" if ocr_error else "")
+                           + " và không có cách nghe giọng thay thế.")
+    if ocr_error:
+        raise RuntimeError(f"Không đọc được chữ in trên hình ({ocr_error[:200]}) và không có cách nghe giọng thay thế.")
+    return None, None, None
+
+
+def _speaker_gender(item: dict, audio_path: str, cues: list, opts: WorkflowOptions) -> tuple:
+    """(giới tính chọn giọng đọc, giọng riêng theo ngôn ngữ, thông tin cho giao diện). Không bật auto_gender thì giữ lựa chọn của
+    người dùng. Bật thì nghe giọng người nói trong video gốc (`nhan_dien_gioi_tinh`, kết quả lưu cạnh mục Kho theo băm của lời gốc);
+    không đoán được (nhạc, F0 sát ngưỡng) thì rơi về `opts.gender` và nói rõ lý do."""
+    if not opts.auto_gender:
+        return opts.gender, opts.voices, None
+    key = hashlib.sha1(json.dumps([item.get("size"), [[c[0], c[1]] for c in cues]]).encode("utf-8")).hexdigest()
+    found = lib.get_gender(item["id"], key)
+    cached = found is not None
+    if found is None:
+        found = nhan_dien_gioi_tinh.nhan_dien(audio_path, cues, item.get("duration"))
+        lib.save_gender(item["id"], key, found)
+    used = found["gender"] or opts.gender
+    # `voices` được chọn cho giới tính `opts.gender`; đổi giới tính thì dùng giọng riêng của giới tính mới (không có thì để server chọn mặc định)
+    voices = opts.voices if used == opts.gender and not opts.voices_by else (opts.voices_by or {}).get(used)
+    info = {"detected": found["gender"], "used": used, "f0": found["f0"], "sure": bool(found["sure"]), "cached": cached}
+    return used, voices, info
+
+
+def _cue_genders(item: dict, audio_path: str, cues: list, opts: WorkflowOptions) -> tuple:
+    """(giới tính từng dòng lời gốc hoặc None, thông tin cho giao diện): mỗi dòng đọc bằng giọng đúng giới của người nói dòng đó
+    (đo cao độ giọng từng dòng, `nhan_dien_gioi_tinh.gan_nguoi_noi`). Chỉ tách khi cả nam lẫn nữ đều có đủ dòng đo chắc; không thì
+    (None, ...) và cả video dùng một giọng như trước. Kết quả lưu cạnh mục Kho theo băm của lời gốc. Không bật auto_gender hay
+    multi_voice thì trả (None, None)."""
+    if not (opts.auto_gender and opts.multi_voice):
+        return None, None
+    key = hashlib.sha1(json.dumps([item.get("size"), [[c[0], c[1]] for c in cues]]).encode("utf-8")).hexdigest()
+    found = lib.get_speakers(item["id"], key)
+    cached = found is not None
+    if found is None:
+        try:
+            found = nhan_dien_gioi_tinh.gan_nguoi_noi(nhan_dien_gioi_tinh.f0_tung_dong(audio_path, cues), cues)
+        except Exception:
+            found = {"genders": [None] * len(cues), "split": False, "counts": {"Female": 0, "Male": 0}}
+        lib.save_speakers(item["id"], key, found)
+    genders = found["genders"] if found["split"] and len(found["genders"]) == len(cues) else None
+    return genders, {"split": bool(genders), "counts": found["counts"], "cached": cached}
+
+
+def effective_options(item: dict, opts: WorkflowOptions) -> WorkflowOptions:
+    """Tuỳ chọn thật sự áp dụng cho MỘT video: tuỳ chọn của form / quy trình theo lịch, rồi param riêng của video trong Kho đè lên
+    (giọng đọc `gender`, thể loại `genre`, phụ đề in trên hình). Param riêng không có thì giữ nguyên theo form. Mọi nơi tính chữ ký
+    công đoạn hay dựng yêu cầu đều đi qua đây, nên trạng thái "cần làm lại" luôn khớp với thứ video thật sự được chạy."""
+    patch: dict = {}
+    pick = item.get("gender")
+    if pick == "auto":
+        patch["auto_gender"] = True
+    elif pick in ("Female", "Male"):
+        patch["auto_gender"] = False
+        patch["gender"] = pick
+        # `voices` là giọng của giới tính ở form; đổi giới tính thì lấy giọng riêng của giới tính mới (không có thì server chọn mặc định)
+        patch["voices"] = opts.voices if pick == opts.gender else (opts.voices_by or {}).get(pick)
+    if item.get("genre"):
+        patch["genre"] = item["genre"]
+    if item.get("hard_subs"):
+        patch["hard_subs"] = True
+        patch["hard_sub_lang"] = opts.hard_sub_lang or item.get("hard_sub_lang")
+    if item.get("track_regions") and opts.auto_edit:
+        # Vùng che theo vật thể đã lưu riêng cho video (tab Chỉnh sửa) ghép vào vùng che của chỉnh sửa tự động; chỉ khi quy trình BẬT chỉnh sửa tự động (không tự bật).
+        # Vùng riêng của video đứng trước (quan trọng hơn), tổng tối đa AutoEdit.regions = 6. Vì đi qua đây nên chữ ký công đoạn và khoá bản chỉnh sửa đã lưu đổi theo.
+        try:
+            rieng = [EditRegion(**r) for r in item["track_regions"]]
+        except Exception:                                        # dữ liệu cũ sai dạng: bỏ qua, không làm hỏng việc chạy
+            rieng = []
+        if rieng:
+            patch["auto_edit"] = opts.auto_edit.model_copy(update={"regions": (rieng + list(opts.auto_edit.regions))[:6]})
+    return opts.model_copy(update=patch) if patch else opts
+
+
+def signature_options(item: dict, opts: WorkflowOptions) -> dict:
+    """Tuỳ chọn dạng dict để tính chữ ký công đoạn: như `effective_options` và thêm ngôn ngữ nói đã đặt riêng cho video
+    (nó đổi kết quả của bước lời gốc nhưng không đi qua `opts.src_lang`, để giao diện còn phân biệt "bạn chọn" với "thông số của video")."""
+    out = effective_options(item, opts).model_dump()
+    if not out.get("src_lang"):
+        lang, by = lib.src_lang_of(item)
+        out["src_lang"] = lang if by == "set" else None
+    return out
+
+
+def _build_request(item: dict, opts: WorkflowOptions, run: dict | None = None, cues: list | None = None,
+                   cues_lang: str | None = None, cues_by: str | None = None, buoc_truoc: dict | None = None) -> tuple:
+    """Dựng yêu cầu tác vụ lồng tiếng cho một mục Kho. Là NƠI DUY NHẤT quyết định ngôn ngữ nguồn, bỏ tiếng gốc, danh sách
+    ngôn ngữ đích, tên/mô tả tiếng Việt; quy trình theo lịch và nút chạy tay ở tab Quy trình cùng dùng hàm này.
+    `cues` (kèm cues_lang, cues_by = nguồn của chúng) là lời gốc người gọi đã có (ví dụ đã duyệt); không có thì tự lấy.
+    `buoc_truoc` (dict có `steps`): nơi ghi các bước con của việc lấy lời gốc (xem `gather_cues`), vì việc đó chạy TRƯỚC khi tác vụ lồng tiếng được tạo."""
+    opts = effective_options(item, opts)                         # param riêng của video đè lên form
+    audio_path = _audio_path_of(item)
+    split = bool(item.get("audio_rel"))
+    platform, url = item.get("platform") or "", item.get("url") or ""
+    title, desc = item.get("title") or "", item.get("description") or ""
+    item_lang, item_by = lib.src_lang_of(item)                   # ngôn ngữ nói gắn với video trong Kho
+    set_lang = item_lang if item_by == "set" else None           # đặt riêng cho video này
+    plat_lang = item_lang if item_by == "platform" else None     # mặc định theo nền tảng (chỉ khi không có bằng chứng nào khác)
+    pref = opts.src_lang or item_lang                            # gợi ý cho bước nhận dạng giọng nói
+
+    hard = hard_plan(item, bool(opts.hard_subs), None, opts.hard_sub_lang, pref)   # có phụ đề in trên hình: lời gốc lấy từ chữ đó (DeepSeek)
+    if cues:
+        src_lang, by = cues_lang, cues_by
+    else:
+        # Dịch nháp sớm (N1): tham số PHẢI giống bước dịch chính trong `long_tieng._work` (ngôn ngữ đích tiếng Việt, thể loại, ghi chú, và phần giới thiệu video lấy từ tên + mô tả
+        # gốc), nếu không khoá lô không khớp và phần dịch sớm bị bỏ phí (không sai, chỉ phí). Chỉ khi quy trình có dịch ra tiếng Việt.
+        cfg_som = {"target": DUB_LANGS["vi"][0], "genre": opts.genre, "note": opts.style_note, "video": video_context(title, desc)} if (dich_som.DICH_SOM and "vi" in opts.langs) else None
+        cues, src_lang, by = gather_cues(item, pref, run, hard=hard, **({"ghi": buoc_truoc} if buoc_truoc is not None else {}), **({"dich_som_cfg": cfg_som} if cfg_som else {}))
+    asr_lang = src_lang if by in ("saved", "asr") else None      # ngôn ngữ nghe được từ chính âm thanh
+    det = None
+    if opts.src_lang:                                            # người dùng đã chỉ rõ ngôn ngữ nói của video gốc
+        det = {"lang": opts.src_lang.split("-")[0], "by": "bạn chọn"}
+    elif set_lang:                                               # ngôn ngữ đã đặt cho video trong Kho: dùng luôn, không phân tích lại
+        det = {"lang": set_lang.split("-")[0], "by": "thông số của video"}
+    elif asr_lang:
+        det = {"lang": asr_lang.split("-")[0], "by": "âm thanh"}
+    elif by in ("meta", "grok", "qwen") and src_lang:                    # lời do Meta AI / Grok nghe từ video: ngôn ngữ bạn chọn hoặc nền tảng, không nghe lại
+        det = {"lang": src_lang.split("-")[0], "by": "Meta AI" if by == "meta" else "Grok nghe âm thanh"}
+    elif by == "ocr" and src_lang:                               # lời lấy từ chữ in trên hình: ngôn ngữ của chữ, không nghe âm thanh
+        det = {"lang": src_lang.split("-")[0], "by": "chữ trên hình"}
+    elif plat_lang:                                              # không có bằng chứng từ lời/âm thanh: theo nền tảng
+        det = {"lang": plat_lang, "by": "mặc định theo nền tảng"}
+    elif cues and (_stt_ready() or chatgpt_web.van_ban_san_sang() or chat_web.enabled()):   # có lời nhưng chưa biết ngôn ngữ nói
+        try:
+            g = guess_language([c[2] for c in cues if len(c) > 2])   # cue = [mốc, thời lượng, chữ]; AI chat đọc vài dòng đầu: nhanh
+            if g:
+                det = {"lang": g, "by": ("ChatGPT" if chatgpt_web.van_ban_san_sang() else "DeepSeek") + " (đọc lời)"}
+        except Exception:
+            pass
+        if not det and _stt_ready():                             # DeepSeek không dùng được: nghe 30 giây đầu
+            try:
+                d = _detect_language(audio_path)
+                if d.get("lang"):
+                    det = {"lang": d["lang"].split("-")[0], "by": "âm thanh", "p": d.get("p")}
+            except Exception:
+                pass
+    if not det and src_lang:
+        det = {"lang": src_lang.split("-")[0], "by": "phụ đề"}
+    cut_end = None
+    if opts.cut_outro and platform == "Bilibili" and opts.render and cues:   # thẻ kênh cuối video Bilibili: cắt luôn video, tiếng và lời của nó
+        try:
+            cut_end = doan_ket.tim_diem_cat(lib.source_path(item["id"])[0], float(item.get("duration") or 0))
+        except Exception:
+            cut_end = None
+        if cut_end:
+            cues = [[c[0], min(float(c[1]), cut_end - float(c[0])), *c[2:]] for c in cues if float(c[0]) < cut_end - OUTRO_CUE_LE]
+    hard_subs = bool(opts.hard_subs or item.get("hard_subs"))        # tuỳ chọn ở form hoặc thông số của video trong Kho
+    hard_sub_lang = opts.hard_sub_lang or item.get("hard_sub_lang")
+    cover = opts.cover if (hard_subs and opts.render) else None
+    cover_auto = False
+    if cover is not None and cover.auto:                         # dò vị trí phụ đề từng lúc (đã lưu từ lần đọc chữ, hoặc quét video ngay)
+        job = {"cancel": bool(run and run["cancel"])}
+        if run is not None:
+            run["pre_job"] = job
+        try:
+            windows = che_phu_de.cua_so_cho_muc(item, job)
+        except Exception as e:
+            if (run and run["cancel"]) or job.get("cancel"):
+                raise
+            windows = None                                       # không dò được: che bằng dải cố định như trước
+        finally:
+            if run is not None:
+                run.pop("pre_job", None)
+        cover = cover.model_copy(update={"windows": windows})
+        cover_auto = bool(windows)
+    if not det:
+        g = _guess_lang(f"{title} {desc}")
+        if g:
+            det = {"lang": g, "by": "tiêu đề/mô tả (chỉ là ước đoán)"}
+    if not cues:
+        raise RuntimeError(NO_CUES_MESSAGE)
+
+    known = det["lang"] if det else None
+    is_vi = known == "vi"
+    # Video tiếng Trung (hoặc không rõ nhưng đến từ nền tảng Trung Quốc): bỏ tiếng gốc, thay bằng tiếng Việt
+    drop_orig = known in ("zh", "yue") if known else platform in CN_PLATFORMS
+    meta_cached = False
+    hashtags = None                                          # None = chưa gợi ý (video tiếng Việt không qua bước viết tên): lúc đăng sẽ gợi ý bù
+    if is_vi:
+        title_vi, desc_vi = title, desc
+    else:
+        said = [c[2] for c in cues if len(c) > 2][:80]       # lời thoại cũng là đầu vào của tên/mô tả nên nằm trong khoá lưu
+        mkey = hashlib.sha1(json.dumps(["v4", title, desc, opts.genre, opts.style_note, said], ensure_ascii=False).encode("utf-8")).hexdigest()   # v4: văn phong truyện audio (04/11/2026)
+        cached = lib.get_meta_vi(item["id"], mkey)           # đã dịch tên/mô tả ở lần chạy trước: dùng lại
+        if cached:
+            (title_vi, desc_vi), meta_cached = cached, True
+            _nho_chuoi(item, title, title_vi)
+            hashtags = lib.get_meta_tags(item["id"], mkey)   # bản lưu từ trước khi có hashtag thì None
+        else:
+            title_vi, desc_vi, hashtags = _ten_theo_chuoi(item, title, desc, opts.genre, opts.style_note, cues)
+            if title and title_vi and title_vi != title:     # dịch được thật (không rơi về nguyên văn do lỗi dịch) thì lưu
+                lib.save_meta_vi(item["id"], mkey, title_vi, desc_vi, hashtags or None)
+            hashtags = hashtags or None                      # rỗng = AI không trả hashtag: coi như chưa gợi ý để lúc đăng gợi ý bù
+    base = lib._slug(title_vi, 120, "") or lib._slug(title, 120, "") or "video"
+
+    langs = list(dict.fromkeys(opts.langs))
+    if is_vi:
+        targets = list(langs)
+    else:
+        rest = [l for l in langs if l != "vi"]
+        targets = ["vi", *rest] if drop_orig or "vi" in langs else rest
+    def_lang = None
+    if is_vi and not opts.vi_keep:       # video tiếng Việt mà không giữ tiếng gốc: một ngôn ngữ lồng làm tiếng mặc định
+        def_lang = opts.vi_default or next((l for l in targets if l != "vi"), None)
+        if def_lang and def_lang not in targets:
+            targets.insert(0, def_lang)
+
+    gender, voices, gender_info = _speaker_gender(item, audio_path, cues, opts)
+    cue_genders, speakers_info = _cue_genders(item, audio_path, cues, opts)
+    info = {"det": det, "dropOrig": drop_orig, "isVi": is_vi, "platform": platform, "title": title, "titleVi": title_vi,
+            "descOrig": desc, "descVi": desc_vi, "hashtags": hashtags, "base": base, "url": url, "libId": item["id"], "libSplit": split,
+            "defLang": def_lang, "hardSubs": hard_subs, "hardSubLang": hard_sub_lang,
+            "coverSubs": bool(cover), "coverAuto": cover_auto, "cutOutro": round(float(item.get("duration") or 0) - cut_end, 2) if cut_end else None, "metaCached": meta_cached, "gender": gender_info, "speakers": speakers_info}
+    v = EditSource(kind="library", ref=item["id"])
+    req = DubJob(
+        video=v, audio=EditSource(kind="library", ref=item["id"], track="audio") if split else None,
+        cues=cues, src_lang=src_lang or known, langs=targets, gender=gender, voices=voices, rate=opts.rate,
+        cue_genders=cue_genders, voices_by=opts.voices_by if cue_genders else None, cut_end=cut_end, emotion=True,
+        keep_original=not drop_orig, make_zip=True, srt_facebook=opts.srt_facebook, render=opts.render,
+        default_lang=def_lang, export_srt=opts.export_srt, burn_subs=opts.render and opts.burn_subs, sub_credit=opts.sub_credit if opts.render else None, cover_subs=cover,
+        auto_edit=opts.auto_edit if opts.render else None,
+        sub_style=opts.sub_style, genre=opts.genre, style_note=opts.style_note, orig_volume=opts.orig_volume,
+        duck=opts.duck, duration=item.get("duration"), name=base, meta=info,
+    )
+    return req, info
+
+
+def _error_text(e: Exception) -> str:
+    return str(e.detail) if isinstance(e, HTTPException) else str(e)
+
+
+def _rewrite_meta(item: dict, opts: WorkflowOptions, st: dict) -> tuple:
+    """Bước "Viết lại tên và mô tả để đăng" của chế độ giữ video gốc: cùng hàm (`_translate_meta`) và cùng bộ nhớ đệm (`meta_vi`) với bước dịch
+    tên/mô tả của quy trình lồng tiếng, nhưng không có lời thoại làm đầu vào. Trả (tên, mô tả, hashtag hoặc None). Ghi `st["meta"]`: done (đã
+    viết lại), same (không đổi: DeepSeek chưa bật và văn bản đã là tiếng Việt) hoặc error (giữ tên và mô tả gốc, lý do ở `st["meta_error"]`).
+    Lỗi không làm hỏng việc lưu video."""
+    title, desc = item.get("title") or "video", item.get("description") or ""
+    st.update(meta="running", stage="Đang viết lại tên và mô tả...")
+    try:
+        mkey = hashlib.sha1(json.dumps(["v4", title, desc, opts.genre, opts.style_note, []], ensure_ascii=False).encode("utf-8")).hexdigest()   # v4: văn phong truyện audio (04/11/2026)
+        cached = lib.get_meta_vi(item["id"], mkey)           # đã viết lại ở lần chạy trước: dùng lại, không tốn lượt DeepSeek
+        if cached:
+            (new_title, new_desc), tags = cached, lib.get_meta_tags(item["id"], mkey)
+            _nho_chuoi(item, title, new_title)
+        else:
+            new_title, new_desc, tags = _ten_theo_chuoi(item, title, desc, opts.genre, opts.style_note)
+            if title and new_title and new_title != title:   # viết lại được thật (không rơi về nguyên văn do lỗi) thì lưu
+                lib.save_meta_vi(item["id"], mkey, new_title, new_desc, tags or None)
+    except Exception as e:
+        st.update(meta="error", meta_error=_error_text(e)[:200] or "Không viết lại được")
+        return title, desc, None
+    new_title, new_desc = new_title or title, new_desc or desc
+    st.update(meta="done" if (new_title, new_desc) != (title, desc) else "same", meta_title=new_title)
+    return new_title, new_desc, tags or None
+
+
+def lay_anh_bia_goc_cua_muc(muc_id: str, nguon_id: str | None = None) -> tuple:
+    """Bước "lấy ảnh bìa gốc của video gốc" cho thành phẩm/mục `muc_id`: (đường dẫn ảnh hoặc None, lý do không dùng được). `nguon_id`: mục video gốc (mặc định:
+    video nguồn của thành phẩm, mục thường thì chính nó). Ảnh khác hướng với video (ảnh ngang của video dọc) thì không dùng làm nền cho AI."""
+    prod = lib.get_item(muc_id)
+    if not prod:
+        return None, "không tìm thấy mục trong Kho"
+    if nguon_id is None and isinstance(prod.get("product"), dict):
+        nguon_id = prod["product"].get("source_id")
+    src = lib.get_item(nguon_id) if nguon_id else prod
+    return lam_moi_thumbnail.lay_anh_bia_goc(src, prod.get("width"), prod.get("height"))
+
+
+LY_DO_CHUA_BAT_GEMINI = lam_moi_thumbnail.LY_DO_KHONG_CO_AI       # tên cũ giữ lại; nay là "chưa có AI nào" (Gemini chính, Meta AI phụ)
+
+
+def tao_anh_bia_moi(muc_id: str, ai: bool = True, tieu_de: str | None = None, nguon_id: str | None = None, anh_goc: tuple | None = None, kieu: str | None = None) -> dict:
+    """Tạo ảnh bìa MỚI cho mục Kho `muc_id` rồi lưu cạnh file thành `<tên>.vi.jpg` (ô `thumb_vi_rel`, thay ảnh bìa tiếng Việt đang có); chữ trên ảnh do AI viết lại,
+    máy không in gì (`anh_bia_moi.tao`). Dùng chung cho quy trình (`_make_new_cover`) và nút "Tạo ảnh bìa mới" ở Kho.
+    `nguon_id`: mục để lấy ảnh bìa GỐC làm mốc "khác ảnh cũ" (mặc định: video nguồn của thành phẩm, mục thường thì chính nó). `tieu_de`: tên tiếng Việt MỚI của video (người gọi chỉ truyền khi tên đã được viết lại, không bao giờ truyền
+    tên gốc): có thì chữ duy nhất trên ảnh là tiêu đề đó (AI vẽ lớn, đậm, viền đen, 3D, tự chia dòng); không có thì AI tự viết lại chữ sẵn có trên ảnh. Máy không in tên (từ 04/11/2026).
+    `anh_goc`: kết quả `lay_anh_bia_goc_cua_muc` nếu người gọi đã làm bước đó (để báo tiến độ riêng); không truyền thì tự làm.
+    MỌI thumbnail mới đều do AI tạo (người dùng chốt 04/11/2026: "không tự xử lý"): bước LÀM MỚI THUMBNAIL (`lam_moi_thumbnail`): Gemini làm mới ẢNH BÌA GỐC cho khác
+    ảnh gốc và bỏ logo, chữ, tên kênh gốc (không có ảnh bìa gốc dùng được thì làm mới từ khung hình đã chọn) và VIẾT LẠI chữ trên ảnh, bằng MỘT prompt chuẩn (`soan_prompt`). Gemini chưa bật hoặc lỗi (hết hạn mức tạo ảnh,
+    treo...) thì chuyển sang Meta AI (phụ, nếu đã đăng nhập); cả hai không được thì ném `LoiAnhBia` và KHÔNG ghi ảnh nào: không có đường dự phòng làm tại máy. Tham số `ai` chỉ còn để giữ chữ ký cũ, luôn coi là True.
+    Trả {giay, khac, net, dung_luong, ai, ghi_chu, ai_nen, ai_khac, ai_nguon}; `ai_nguon` = "gemini" | "meta" (AI nào tạo ảnh; Meta AI khi Gemini hết hạn mức/lỗi); `ai_nen` = "anh_goc" | "khung_hinh" (ảnh AI làm mới từ đâu), `ai_khac` = độ khác ảnh gốc
+    của ảnh AI so với ảnh gốc; ném `anh_bia_moi.LoiAnhBia` (hoặc HTTPException của Kho) khi không làm được.
+    `kieu="nhan_vat"` (11/11/2026): thay vì nhờ AI làm mới ảnh bìa gốc (AI vẽ lại cả nhân vật), tự CẮT 2 đến 3 nhân vật KHÁC NHAU, rõ mặt từ chính video nguồn, ghép thành ảnh thô (`tach_nhan_vat`)
+    rồi nhờ AI hài hoà và vẽ chữ nhưng GIỮ NGUYÊN mặt, trang phục (`lam_moi_thumbnail.soan_prompt(kieu="ghep")`). Thiếu mô hình hoặc không có nhân vật dùng được thì `LoiAnhBia`, KHÔNG tự đổi sang kiểu thường. Trả thêm
+    `so_nhan_vat`, `giay_nhan_vat`."""
+    prod = lib.get_item(muc_id)
+    if not prod:
+        raise anh_bia_moi.LoiAnhBia("Không tìm thấy mục trong Kho.")
+    if nguon_id is None and isinstance(prod.get("product"), dict):
+        nguon_id = prod["product"].get("source_id")
+    src = lib.get_item(nguon_id) if nguon_id else prod
+    goc_ai, _ = anh_goc if anh_goc is not None else lay_anh_bia_goc_cua_muc(muc_id, nguon_id)
+    if not lam_moi_thumbnail.san_sang():                         # cần Gemini đã bật ở trang AI dịch hoặc Meta AI đã đăng nhập (phụ); không có thì không tạo, không làm tại máy
+        raise anh_bia_moi.LoiAnhBia(LY_DO_CHUA_BAT_GEMINI)
+    ghi_chu, kq_ai = None, {}
+
+    def ai_fn(khung: Path, dst: Path) -> None:
+        them = {"tieu_de": tieu_de} if tieu_de else {}
+        if kieu == "nhan_vat":                                  # ảnh thô là ảnh ghép nhân vật cắt từ video NGUỒN (chưa gắn logo/cắt khung của ta), cùng khổ với khung hình đã chọn
+            muc_nguon = src or prod
+            from PIL import Image
+            with Image.open(khung) as k:
+                kich_thuoc = k.size
+            with tempfile.TemporaryDirectory(prefix="ghep-") as t:
+                ghep = Path(t) / "ghep.jpg"
+                gh = tach_nhan_vat.ghep_tu_video(Path(lib.source_path(muc_nguon["id"])[0]), muc_nguon.get("duration"), ghep, kich_thuoc)
+                kq_ai.update(lam_moi_thumbnail.lam_moi(ghep, dst, key=muc_id, anh_goc=goc_ai, kieu="ghep", **them), nen="ghep",
+                             so_nhan_vat=gh["so_nhan_vat"], giay_nhan_vat=gh["giay"])
+            return
+        nen = goc_ai or khung                                   # ưu tiên làm mới từ ảnh bìa gốc; không dùng được thì từ khung hình đã chọn
+        kq_ai.update(lam_moi_thumbnail.lam_moi(nen, dst, key=muc_id, anh_goc=goc_ai, **them), nen="anh_goc" if goc_ai else "khung_hinh")
+    video = Path(lib.source_path(muc_id)[0])
+    goc = lib._thumb_path(src) if src else None                  # mốc "khác ảnh cũ" khi chọn khung hình (không phụ thuộc hướng ảnh)
+    dich = video.with_name(video.stem + ".vi.jpg")
+    info = anh_bia_moi.tao(video, prod.get("duration"), "", goc, dich, ai=ai_fn, ai_bat_buoc=True)          # tên "" = KHÔNG in tên bằng máy: chữ trên ảnh do AI viết lại (04/11/2026)
+    lib.set_thumb_vi(muc_id, dich.relative_to(lib.LIBRARY_DIR).as_posix())
+    if kq_ai.get("ly_do_doi"):
+        ghi_chu = f"Gemini không tạo được ({kq_ai['ly_do_doi'][:140]}) nên dùng Meta AI"
+    elif kq_ai.get("con_giong"):
+        ghi_chu = f"AI làm mới nhưng ảnh còn giống ảnh gốc (khác {round((kq_ai.get('khac') or 0) * 100)}%)"
+    return {**info, "ghi_chu": ghi_chu, "ai_nen": kq_ai.get("nen"), "ai_khac": kq_ai.get("khac"), "ai_nguon": kq_ai.get("nguon"),
+            "so_nhan_vat": kq_ai.get("so_nhan_vat"), "giay_nhan_vat": kq_ai.get("giay_nhan_vat")}
+
+
+def _make_new_cover(product_id: str, source_id: str, title: str, opts: WorkflowOptions, st: dict, co_ten_moi: bool | None = None) -> None:
+    """Ảnh bìa MỚI của thành phẩm (chế độ giữ video gốc), hai bước ghi riêng vào `st` để giao diện hiện từng bước:
+    1. LẤY ẢNH BÌA GỐC của video nguồn (`st["cover_goc"]`: done | skip, lý do không dùng được ở `cover_goc_note`).
+    2. Làm ảnh bìa mới (`st["cover"]`: running | done | error) LUÔN bằng AI (bước LÀM MỚI THUMBNAIL, `lam_moi_thumbnail`): Gemini làm mới ảnh bìa gốc cho KHÁC ảnh gốc và
+       viết lại chữ trên ảnh, bỏ logo, tên kênh gốc (một prompt chuẩn; máy không in tên nữa). Không còn công tắc `cover_ai` (giữ trường để đọc cấu hình cũ, bị bỏ qua) và không còn đường làm tại máy: Gemini (rồi Meta AI phụ) chưa bật hoặc
+       lỗi (hết hạn mức tạo ảnh...) thì `cover` = error kèm lý do ở `cover_error`, KHÔNG có ảnh mới. Lưu cạnh thành phẩm thành `<tên>.vi.jpg` (ô `thumb_vi_rel` của THÀNH PHẨM,
+       nên Kho và Studio dùng chung và bộ đăng lấy từ đó); `cover_info` nói ảnh lấy từ đâu và khác ảnh gốc bao nhiêu.
+    Lỗi chỉ ghi chú: thành phẩm vẫn được đăng với ảnh bìa mặc định của nền tảng.
+    `co_ten_moi`: `title` có phải tên MỚI đã viết lại không (chỉ khi đúng thì tên được đưa lên ảnh). Không truyền thì suy từ `st["meta"] == "done"` (đường giữ video gốc);
+    đường dịch/lồng tiếng (`_save_product`) không có `st["meta"]` nên tự truyền."""
+    if not opts.new_cover:
+        return
+    t_goc = time.time()
+    goc, ly_do = lay_anh_bia_goc_cua_muc(product_id, source_id)
+    buoc_goc = _buoc("Lấy ảnh bìa gốc của video gốc", "done" if goc else "skip", "" if goc else f"Không dùng được: {ly_do}", time.time() - t_goc)
+    st.update(cover_goc="done" if goc else "skip", cover_goc_note=ly_do)
+    st.update(cover="running", stage="Đang tạo ảnh bìa mới bằng AI (khoảng 1 phút)...")
+    t_ai = time.time()
+    try:
+        # chỉ đưa tiêu đề lên ảnh khi nó thật sự là tên MỚI (`st["meta"] == "done"`); chưa viết lại thì title còn là tên gốc, không được in lên ảnh mới
+        info = tao_anh_bia_moi(product_id, tieu_de=title if (st.get("meta") == "done" if co_ten_moi is None else co_ten_moi) else None, nguon_id=source_id, anh_goc=(goc, ly_do), kieu=opts.cover_style)
+        khac = info.get("ai_khac")
+        if info.get("ai_nen") == "ghep":
+            mo_mo_ta = f"AI hài hoà ảnh ghép {info.get('so_nhan_vat')} nhân vật cắt từ video"
+        else:
+            mo_mo_ta = "AI làm mới từ " + ("ảnh bìa gốc" if info.get("ai_nen") == "anh_goc" else "khung hình của video")
+        mo_ta = (mo_mo_ta + (f", khác ảnh gốc {round(khac * 100)}%" if khac is not None else "")
+                 + (" (bằng Meta AI)" if info.get("ai_nguon") == "meta" else ""))
+        st.update(cover="done", cover_info=mo_ta)
+        if info.get("ghi_chu"):
+            st["cover_note"] = info["ghi_chu"]
+        chi_tiet = mo_ta + (f" · {info['ghi_chu']}" if info.get("ghi_chu") else "")
+        _mark(source_id, opts, "success", ("newcover",),
+              steps_by={"newcover": [buoc_goc, _buoc("Tạo ảnh bìa mới bằng AI", "done", chi_tiet, time.time() - t_ai)]})
+    except Exception as e:
+        st.update(cover="error", cover_error=_error_text(e)[:200] or "Không tạo được ảnh bìa mới")
+        _mark(source_id, opts, "failed", ("newcover",), error=st["cover_error"],
+              steps_by={"newcover": [buoc_goc, _buoc("Tạo ảnh bìa mới bằng AI", "error", st["cover_error"], time.time() - t_ai)]})
+
+
+def _process_original(fresh: dict, opts: WorkflowOptions, name: str, st: dict, run: dict) -> None:
+    """Chế độ giữ video gốc: không dịch, không lồng tiếng, không render lại. Video gốc (mục lưu tách riêng hình/tiếng thì
+    ghép lại bằng -c copy) được chỉnh sửa tự động nếu có cấu hình rồi lưu thành phẩm vào Kho, coi như chỉ tải video gốc về.
+    `rewrite_meta` bật thì tên và mô tả được viết lại trước khi lưu (chỉ chữ, file video vẫn là bản gốc)."""
+    work = None
+    try:
+        path, _ = lib.source_path(fresh["id"])
+        final = Path(path)
+        title, desc, tags = fresh.get("title") or "video", fresh.get("description") or "", None
+        buoc_dang_lam = "meta"                                   # công đoạn đang làm: lỗi bất ngờ thì ghi vào đúng công đoạn này
+        if opts.rewrite_meta and opts.save_product:
+            _mark(fresh["id"], opts, "running", ("meta",))
+            t_meta = time.time()
+            title, desc, tags = _rewrite_meta(fresh, opts, st)
+            buoc_meta = {"meta": [_buoc_meta(st, time.time() - t_meta)]}
+            if st.get("meta") == "error":                        # giữ tên gốc: công đoạn lỗi để người dùng biết và chạy lại (cổng Studio chặn)
+                _mark(fresh["id"], opts, "failed", ("meta",), error=st.get("meta_error"), steps_by=buoc_meta)
+            else:
+                _mark(fresh["id"], opts, "success", ("meta",), steps_by=buoc_meta)
+            st["stage"] = "Đang lưu video gốc làm thành phẩm..."
+        elif opts.rewrite_meta:
+            title, desc, tags = _rewrite_meta(fresh, opts, st)
+            st["stage"] = "Đang lưu video gốc làm thành phẩm..."
+        buoc_dang_lam = "edit"
+        auto_edit = effective_options(fresh, opts).auto_edit      # kèm vùng che theo vật thể đã lưu riêng cho video này (nếu có)
+        if fresh.get("audio_rel") or auto_edit:
+            work = THU_MUC_BIEN_TAP / "tmp" / tao_ma_moi()
+            work.mkdir(parents=True, exist_ok=True)
+            _yeu_cau_bien_tap()
+        giay_ghep = None
+        if fresh.get("audio_rel"):
+            apath, _ = lib.source_path(fresh["id"], "audio")
+            merged = work / "merged.mp4"
+            t_ghep = time.time()
+            r = subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", path, "-i", apath, "-map", "0:v:0",
+                                "-map", "1:a:0", "-map_metadata", "-1", "-map_chapters", "-1", "-c", "copy", "-movflags", "+faststart",
+                                str(merged)], capture_output=True, text=True, encoding="utf-8", errors="replace")
+            if r.returncode != 0 or not merged.is_file():
+                raise RuntimeError("Không ghép được hình và tiếng của video gốc: " + (r.stderr or "")[-160:])
+            giay_ghep = time.time() - t_ghep
+            final = merged
+        if auto_edit:
+            st["stage"] = "Đang chỉnh sửa tự động..."
+            _mark(fresh["id"], opts, "running", ("edit",))       # trang Kết quả video thấy bước đang chạy và biết nó mất bao lâu
+            files: dict = {}
+            fake = {"cancel": run["cancel"], "steps": st.setdefault("steps", [])}   # dùng chung danh sách với `st`: bước con hiện ngay trong lúc chạy
+            note = long_tieng._auto_edit(fake, work, auto_edit, final, lib._slug(title, 80), files)
+            canh_bao_sua = fake.get("edit_warnings") or []
+            if note or canh_bao_sua:
+                st["note"] = " ".join([n for n in (note, *canh_bao_sua) if n])
+            buoc_sua = {"edit": fake.get("steps")}               # dò chữ, che theo vật thể, ffmpeg: do `_auto_edit` ghi vào `fake["steps"]`
+            gio_sua = _thoi_gian_theo_cong_doan(buoc_sua)
+            lam_sua = _giay_lam_theo_cong_doan(buoc_sua)
+            if files.get("video-edited"):
+                final = Path(files["video-edited"][0])
+                _mark(fresh["id"], opts, "success", ("edit",), steps_by=buoc_sua, timing_by=gio_sua, work_by=lam_sua)
+            else:
+                _mark(fresh["id"], opts, "failed", ("edit",), error=note, steps_by=buoc_sua, timing_by=gio_sua, work_by=lam_sua)
+        if opts.save_product:
+            buoc_dang_lam = "product"
+            _mark(fresh["id"], opts, "running", ("product",))
+            t_luu = time.time()
+            title = _nhan_phan(title, fresh)                    # phần của video dài: thêm nhãn "Phần k/n" (cả ảnh bìa mới dùng tên này)
+            out = lib.add_product(final, title, name, fresh["id"], fresh.get("duration"), None, description=desc, hashtags=tags)
+            st["product_id"] = out["id"]
+            buoc_luu = ([_buoc("Ghép hình và tiếng của video gốc", "done", "Chép luồng, không mã hoá lại", giay_ghep)] if giay_ghep is not None else []) \
+                + [_buoc("Lưu thành phẩm vào Kho", "done", f"Đã lưu «{title}»"[:200], time.time() - t_luu)]
+            _mark(fresh["id"], opts, "success", ("product",), steps_by={"product": buoc_luu})
+            buoc_dang_lam = "newcover"
+            _make_new_cover(out["id"], fresh["id"], title, opts, st)
+            buoc_dang_lam = "cover"
+            _make_thumb_vi(fresh["id"], opts, st, tieu_de=title if st.get("meta") == "done" else None)
+        lib.set_flow(fresh["id"], "done", langs=[], by=name, attempts=st.get("attempt"))
+        st["status"] = "done"
+    except Exception as e:
+        msg = _error_text(e)[:300] or "Không lưu được video gốc"
+        if locals().get("buoc_dang_lam") in ("meta", "edit", "product"):
+            _mark(fresh["id"], opts, "failed", (buoc_dang_lam,), error=msg)
+        lib.set_flow(fresh["id"], "error", langs=[], error=msg, by=name, attempts=st.get("attempt"))
+        st.update(status="error", error=msg)
+    finally:
+        if work is not None:
+            shutil.rmtree(work, ignore_errors=True)
+
+
+def _mark(item_id: str, opts: WorkflowOptions, status: str, keys, error: str | None = None, job_id: str | None = None,
+          steps_by: dict | None = None, timing_by: dict | None = None, work_by: dict | None = None) -> None:
+    """Ghi trạng thái các công đoạn của quy trình chuẩn (dung_video/services/quy_trinh_chuan.py) cho một mục Kho. Chỉ ghi công đoạn đang áp
+    dụng với cấu hình này. `steps_by` = {mã công đoạn: danh sách bước con}: chi tiết từng bước con được lưu CÙNG bản ghi (xem `make_record`) để trang
+    Kết quả video xem lại được sau này. `timing_by` = {mã công đoạn: (giờ bắt đầu ISO, số giây)} từ `_thoi_gian_theo_cong_doan`; công đoạn không có thì
+    `quy_trinh_chuan.record` tự suy từ bản ghi `running` đứng trước. `work_by` = {mã công đoạn: (giây làm việc, giây chạy chồng)} từ `_giay_lam_theo_cong_doan`
+    (thời gian thật của công đoạn, không tính lúc chờ trong khi bước khác chạy). Chỉ là sổ ghi nhận cho giao diện: lỗi ở đây không bao giờ làm hỏng việc xử lý video."""
+    try:
+        item = lib.get_item(item_id)
+        if not item:
+            return
+        sigs = quy_trinh_chuan.signatures(item, signature_options(item, opts))
+        gio = timing_by or {}
+        lam = work_by or {}
+        quy_trinh_chuan.record(item_id, {k: quy_trinh_chuan.make_record(status, sigs[k], error, job_id, (steps_by or {}).get(k),
+                                                                         seconds=(gio.get(k) or (None, None))[1], started=(gio.get(k) or (None, None))[0],
+                                                                         work=lam.get(k))
+                                         for k in keys if k in sigs})
+    except Exception:
+        pass
+
+
+def _khoang_cua_buoc(ds) -> list:
+    """Các khoảng (bắt đầu, kết thúc) epoch của những bước con THÔ đủ số liệu (`started` và `seconds`)."""
+    return [(b["started"], b["started"] + b["seconds"]) for b in (ds or [])
+            if isinstance(b, dict) and isinstance(b.get("started"), (int, float)) and isinstance(b.get("seconds"), (int, float))]
+
+
+def _thoi_gian_theo_cong_doan(buoc_theo_cd: dict) -> dict:
+    """{mã công đoạn: (giờ bắt đầu ISO, số giây)} từ các bước con THÔ (`job["steps"]` đã chia bằng `_buoc_theo_cong_doan`, còn `started` epoch và `seconds`):
+    thời gian của một công đoạn là từ lúc bước con đầu tiên bắt đầu tới lúc bước con cuối cùng xong (kể cả các ngôn ngữ chạy song song). Công đoạn không có
+    bước nào đủ số liệu thì bỏ (không đoán). Đây là KHOẢNG thời gian (để cộng ra tổng thời gian thật, `san_sang._tong_giay`), nên có thể gồm cả lúc công đoạn
+    chỉ nằm chờ; thời gian làm việc thật của công đoạn là `_giay_lam_theo_cong_doan`."""
+    out: dict = {}
+    for k, ds in (buoc_theo_cd or {}).items():
+        khoang = _khoang_cua_buoc(ds)
+        if khoang:
+            dau = min(a for a, _ in khoang)
+            out[k] = (quy_trinh_chuan.giay_sang_iso(dau), round(max(b for _, b in khoang) - dau, 1))
+    return out
+
+
+def _giay_lam_theo_cong_doan(buoc_theo_cd: dict) -> dict:
+    """{mã công đoạn: (giây làm việc, giây chạy chồng với công đoạn khác)} từ cùng dữ liệu với `_thoi_gian_theo_cong_doan`. Ví dụ công đoạn chỉnh sửa có dò chữ
+    chạy sớm (lúc dịch) rồi ffmpeg sau khi dựng xong: khoảng thời gian là 94 phút nhưng làm việc thật chỉ 31 phút (dò 8 + ffmpeg 23), phần còn lại là chờ trong lúc
+    đọc giọng và dựng chạy."""
+    return quy_trinh_chuan.giay_lam_va_chong({k: _khoang_cua_buoc(ds) for k, ds in (buoc_theo_cd or {}).items()})
+
+
+def _buoc(ten: str, trang_thai: str = "done", chi_tiet: str = "", giay: float | None = None) -> dict:
+    """Một bước con tự dựng (cùng dạng với `long_tieng._ghi_buoc`) cho các công đoạn không chạy qua tác vụ lồng tiếng (chế độ giữ video gốc)."""
+    return {"name": ten, "status": trang_thai, "detail": chi_tiet, "seconds": None if giay is None else round(giay, 1)}
+
+
+def _buoc_meta(st: dict, giay: float) -> dict:
+    """Bước con của công đoạn `meta` dựng từ kết quả `_rewrite_meta` đã ghi vào `st` (done | same | error)."""
+    tt = st.get("meta")
+    if tt == "error":
+        return _buoc("Viết lại tên và mô tả", "error", st.get("meta_error") or "Không viết lại được, giữ tên và mô tả gốc", giay)
+    if tt == "same":
+        return _buoc("Viết lại tên và mô tả", "done", "Không đổi (văn bản đã là tiếng Việt hoặc chưa bật AI dịch)", giay)
+    return _buoc("Viết lại tên và mô tả", "done", f"Tên mới: {st.get('meta_title') or ''}", giay)
+
+
+_GD_DOC_GIONG = re.compile(r"đọc bằng giọng|rút gọn|ghép vào mốc|trộn nhạc|chuẩn hoá|bản tiếng", re.I)
+
+
+def _cong_doan_cua_giai_doan(chu: str, truoc: str | None) -> str:
+    """Giai đoạn nhỏ của bước ngôn ngữ thuộc công đoạn nào: việc đọc giọng (đọc, rút gọn, ghép, trộn nhạc, chuẩn hoá) → voice; việc có chữ "dịch" → translate;
+    chữ khác thì theo giai đoạn đứng trước (không có thì voice). Cùng cách phân loại với `wfDubIndex` ở giao diện Chạy thủ công."""
+    if _GD_DOC_GIONG.search(chu or ""):
+        return "voice"
+    if "dịch" in (chu or "").lower():
+        return "translate"
+    return truoc or "voice"
+
+
+def _chia_buoc_ngon_ngu(b: dict) -> list:
+    """Bước `lang:<mã>` (dịch rồi đọc giọng một ngôn ngữ) thành các bước con theo công đoạn: [(mã công đoạn, bước con)]. Có giai đoạn nhỏ thì tách thành
+    "Dịch: <ngôn ngữ>" (công đoạn translate) và "Đọc giọng: <ngôn ngữ>" (công đoạn voice), mỗi bước kèm giai đoạn của nó và thời gian riêng; nhờ vậy công
+    đoạn Dịch cũng có thời gian. Không có giai đoạn nào (bản ghi cũ, hoặc chưa bắt đầu) thì giữ nguyên là MỘT bước của công đoạn voice."""
+    gd = [p for p in (b.get("phases") or []) if isinstance(p, dict)]
+    if not gd:
+        return [("voice", b)]
+    nhom: dict = {"translate": [], "voice": []}
+    truoc = None
+    for p in gd:
+        truoc = _cong_doan_cua_giai_doan(p.get("text") or "", truoc)
+        nhom[truoc].append(p)
+    ngon_ngu = str(b.get("name") or "").split(": ", 1)[-1]
+    bay_gio = time.time()
+    out = []
+    for dich, tien_to in (("translate", "Dịch"), ("voice", "Đọc giọng")):
+        g = nhom[dich]
+        if not g:
+            continue
+        chay = any(p.get("status") == "running" for p in g)
+        loi = any(p.get("status") == "error" for p in g)
+        dau = min((p["t0"] for p in g if isinstance(p.get("t0"), (int, float))), default=None)
+        cuoi = max(((bay_gio if p.get("status") == "running" else p.get("t1")) or 0 for p in g), default=0)
+        out.append((dich, {"key": f"{b.get('key')}:{dich}", "name": f"{tien_to}: {ngon_ngu}", "status": "running" if chay else "error" if loi else "done",
+                           "percent": b.get("percent") if chay else (None if loi else 100), "detail": str(g[-1].get("text") or ""), "phases": g,
+                           "started": dau, "seconds": round(cuoi - dau, 1) if dau and cuoi >= dau else None}))
+    return out
+
+
+def _buoc_theo_cong_doan(steps) -> dict:
+    """Chia `job["steps"]` của tác vụ lồng tiếng về từng công đoạn của quy trình chuẩn: `lang:*` (dịch rồi đọc từng ngôn ngữ) → translate và voice
+    (xem `_chia_buoc_ngon_ngu`); dò chữ (`scan-*`), từng thao tác chỉnh sửa (`sua-*`: cắt, che, logo...), che theo vật thể (`track`) và `edit` → edit;
+    `transcript`, `render`, `qc` về đúng công đoạn cùng tên. Bước lạ thì bỏ."""
+    out: dict = {}
+    for b in list(steps or []):
+        k = str((b or {}).get("key") or "")
+        if k.startswith("lang:"):
+            for dich, b2 in _chia_buoc_ngon_ngu(b):
+                out.setdefault(dich, []).append(b2)
+            continue
+        elif k.startswith(("scan-", "sua-")) or k in ("track", "edit"):
+            dich = "edit"
+        elif k == "emotion":                                  # gắn nhãn cảm xúc chỉ để đọc giọng (xem giong_noi/services/cam_xuc.py)
+            dich = "voice"
+        elif k.startswith("src:") or k in ("transcript", "render", "qc"):   # `src:<nguồn>` = một nguồn lấy lời gốc (xem `gather_cues`)
+            dich = "transcript" if k.startswith("src:") else k
+        else:
+            continue
+        out.setdefault(dich, []).append(b)
+    return out
+
+
+def _gop_buoc_truoc(truoc, buoc_tac_vu) -> list:
+    """Bước con của một video gồm các bước làm TRƯỚC khi có tác vụ lồng tiếng (các nguồn lấy lời gốc) rồi tới bước của tác vụ. Khi đã có các nguồn thì bỏ dòng
+    "Dùng lời gốc có sẵn" mà tác vụ tự ghi (nó chỉ nhắc lại kết quả của các nguồn đó, không phải việc làm thêm)."""
+    truoc = [b for b in (truoc or []) if isinstance(b, dict)]
+    cua_tac_vu = [b for b in (buoc_tac_vu or []) if isinstance(b, dict)]
+    if not truoc:
+        return cua_tac_vu
+    return truoc + [b for b in cua_tac_vu if not (b.get("key") == "transcript" and str(b.get("detail") or "").startswith("Dùng lời gốc có sẵn"))]
+
+
+def tien_do_truc_tiep(item: dict) -> dict | None:
+    """Tiến độ ĐANG chạy của một video gốc (dấu `flow` là running), cho trang Kết quả video: {stage: chữ tiến độ, percent, steps: {mã công đoạn: [bước con thô]}}.
+    Có tác vụ lồng tiếng thì đọc thẳng từ nó (kể cả giai đoạn nhỏ của từng bước), đứng sau các bước lấy lời gốc đã làm trước đó (`steps_truoc` của mục trong
+    lần chạy quy trình); chưa có (đang lấy lời gốc và dịch tên trước khi tạo tác vụ) hoặc chế độ giữ video gốc thì đọc từ mục của lần chạy quy trình.
+    Video không chạy thì None. Chỉ đọc, bản sao nên không đụng vào dữ liệu đang ghi."""
+    flow = item.get("flow") or {}
+    if flow.get("status") != "running":
+        return None
+    with _lock:
+        cac = [m for r in _runs.values() for m in (r.get("items") or []) if m.get("id") == item.get("id") and m.get("status") in ("preparing", "running")]
+    muc = cac[0] if cac else {}
+    job = _cac_tac_vu.get(flow.get("job_id") or "")
+    if job is not None:
+        nguon, steps = job, _gop_buoc_truoc(muc.get("steps_truoc"), job.get("steps"))
+    else:
+        nguon, steps = muc, list(muc.get("steps") or [])
+    buoc = [dict(b, phases=[dict(p) for p in list(b.get("phases") or [])]) for b in steps if isinstance(b, dict)]
+    return {"stage": nguon.get("stage"), "percent": nguon.get("percent"), "steps": _buoc_theo_cong_doan(buoc)}
+
+
+# Công đoạn của tác vụ lồng tiếng đứng sau từng "phase" mà dub._run_dub_job đang chạy (job["phase"])
+_AFTER_TRANSLATE = ("render", "edit", "qc")
+
+
+def _mark_job_result(item_id: str, opts: WorkflowOptions, job: dict, truoc: list | None = None) -> None:
+    """Ghi các công đoạn mà tác vụ lồng tiếng đã làm xong hay làm hỏng. `truoc` = các bước con đã ghi trước khi có tác vụ (lấy lời gốc)."""
+    jid = job.get("id")
+    buoc = _buoc_theo_cong_doan(_gop_buoc_truoc(truoc, job.get("steps")))   # chi tiết từng bước con, lưu cùng bản ghi công đoạn (bền hơn tác vụ: tác vụ hết hạn sau 7 ngày)
+    gio = _thoi_gian_theo_cong_doan(buoc)                        # thời gian từng công đoạn (trang Kết quả video cho biết công đoạn nào tốn thời gian)
+    lam = _giay_lam_theo_cong_doan(buoc)                         # thời gian làm việc thật (không tính lúc chờ trong khi bước khác chạy)
+    if job["status"] == "done":
+        # Thời gian thật của tác vụ (dịch + đọc + dựng) để lần sau ước tính đúng
+        uoc_tinh.ghi_lan_chay("job", (lib.get_item(item_id) or {}).get("duration"), time.time() - (job.get("created") or time.time()),
+                      len(opts.langs or []) or 1)
+        _mark(item_id, opts, "success", ("transcript", "translate", "voice", "render", "qc") if buoc.get("transcript") else ("translate", "voice", "render", "qc"),
+              job_id=jid, steps_by=buoc, timing_by=gio, work_by=lam)
+        edit_error = (job.get("result") or {}).get("edit_error")
+        if edit_error:                                           # chỉnh sửa tự động lỗi: thành phẩm giữ bản chưa chỉnh sửa
+            _mark(item_id, opts, "failed", ("edit",), error=edit_error, job_id=jid, steps_by=buoc, timing_by=gio, work_by=lam)
+        else:
+            _mark(item_id, opts, "success", ("edit",), job_id=jid, steps_by=buoc, timing_by=gio, work_by=lam)
+    elif job["status"] == "error" and job.get("error") != "Đã huỷ":
+        phase = job.get("phase")
+        if phase in quy_trinh_chuan.BY_KEY:
+            if phase in _AFTER_TRANSLATE:                        # đã qua bước dịch (bản dịch đã lưu cạnh video)
+                _mark(item_id, opts, "success", ("translate",), job_id=jid)
+            _mark(item_id, opts, "failed", (phase,), error=job.get("error"), job_id=jid, steps_by=buoc, timing_by=gio, work_by=lam)
+
+
+def _process_item(item: dict, opts: WorkflowOptions, name: str, st: dict, run: dict) -> None:
+    """Chạy một video và chờ xong; ghi kết quả vào st (status: done / error / paused / cancelled / skipped)."""
+    fresh = lib.get_item(item["id"])
+    flow = lib.public_item(fresh)["flow"] if fresh else None
+    if not fresh or not _eligible(flow):                         # trong lúc chờ đã có người chạy tay video này
+        st["status"] = "skipped"
+        return
+    st["attempt"] = (flow["attempts"] if flow else 0) + 1
+    if opts.mode == "original":
+        lib.set_flow(item["id"], "running", langs=[], by=name, attempts=st["attempt"])
+        st.update(status="running", stage="Đang lưu video gốc làm thành phẩm...")
+        _process_original(fresh, opts, name, st, run)
+        return
+    # Đánh dấu ngay để chạy tay hay quy trình khác không lấy lại video này trong lúc chuẩn bị (nhận dạng, dịch có thể mất vài phút)
+    lib.set_flow(item["id"], "running", langs=opts.langs, by=name, attempts=st["attempt"])
+    st.update(status="preparing", stage="Đang nhận dạng giọng nói và dịch tên...")
+    # Việc lấy lời gốc chạy TRƯỚC khi có tác vụ lồng tiếng nên các bước con của nó ghi vào `pre` (cùng danh sách với st["steps"]: trang Kết quả video thấy ngay
+    # trong lúc chạy) rồi mới gộp với bước của tác vụ; công đoạn `transcript` ghi "running" để biết nó mất bao lâu.
+    pre = {"steps": []}
+    st["steps"] = st["steps_truoc"] = pre["steps"]                # `steps_truoc` không ra API (`CAC_KHOA_MUC_QUY_TRINH_3` không có), chỉ để đọc tiến độ trực tiếp
+    _mark(item["id"], opts, "running", ("transcript",))
+    try:
+        req, _ = _build_request(fresh, opts, run, buoc_truoc=pre)
+        buoc_tt = _buoc_theo_cong_doan(pre["steps"])
+        _mark(item["id"], opts, "success", ("transcript", "gender"), steps_by=buoc_tt, timing_by=_thoi_gian_theo_cong_doan(buoc_tt),
+              work_by=_giay_lam_theo_cong_doan(buoc_tt))
+        if run["cancel"]:
+            lib.set_flow(item["id"], None)
+            quy_trinh_chuan.record(item["id"], {"transcript": None})   # bỏ dấu "đang chạy" đã ghi ở trên (lời gốc đã lấy vẫn lưu cạnh video)
+            st["status"] = "cancelled"
+            return
+        st["stage"] = "Đang bắt đầu lồng tiếng..."
+        jid = create_dub_job(req, by=name)
+    except Exception as e:
+        if run["cancel"]:                                        # huỷ giữa lúc nhận dạng: không tính là lỗi của video
+            lib.set_flow(item["id"], None)
+            quy_trinh_chuan.record(item["id"], {"transcript": None})
+            st["status"] = "cancelled"
+            return
+        msg = _error_text(e)[:300] or "Không chạy được"
+        lib.set_flow(item["id"], "error", langs=opts.langs, error=msg, by=name)   # có dấu lỗi để không bị chạy lại mãi
+        buoc_tt = _buoc_theo_cong_doan(pre["steps"])
+        _mark(item["id"], opts, "failed", ("transcript",), error=msg, steps_by=buoc_tt, timing_by=_thoi_gian_theo_cong_doan(buoc_tt),
+              work_by=_giay_lam_theo_cong_doan(buoc_tt))
+        st.update(status="error", error=msg)
+        return
+    st.update(status="running", job_id=jid)
+    stopped = False
+    while True:
+        job = _cac_tac_vu.get(jid)
+        if job is None:
+            st.update(status="error", error="Tác vụ đã bị xoá")
+            return
+        st["percent"], st["stage"] = job.get("percent"), job.get("stage")
+        # từng bước của tác vụ (kể cả các bước chạy song song) để trang Quy trình hiện chi tiết; đứng sau các bước lấy lời gốc đã làm trước khi có tác vụ
+        st["steps"] = [dict(b) for b in _gop_buoc_truoc(pre["steps"], job.get("steps"))]
+        if job["status"] in ("done", "error", "paused"):
+            break
+        if run["cancel"] and not stopped:                        # huỷ: dừng cả tác vụ đang chạy
+            stopped = True
+            job["cancel"] = True
+            proc = job.get("proc")
+            if proc and proc.poll() is None:
+                proc.terminate()
+        time.sleep(2)
+    st["steps"] = [dict(b) for b in _gop_buoc_truoc(pre["steps"], job.get("steps"))]
+    _mark_job_result(item["id"], opts, job, truoc=pre["steps"])
+    if job["status"] == "done":
+        st["status"] = "done"
+        res = job.get("result") or {}
+        notes = [n for n in [res.get("edit_error"), *(res.get("warnings") or [])] if n]
+        if notes:
+            st["note"] = " ".join(notes)
+        if opts.save_product:
+            _save_product(job, fresh, name, st, opts)
+    elif job["status"] == "paused":
+        st["status"] = "paused"
+    elif job.get("error") == "Đã huỷ":
+        st["status"] = "cancelled"
+    else:
+        st.update(status="error", error=job.get("error"))
+
+
+def _chep_anh_bia_sang_thanh_pham(source_id: str, product_id: str | None) -> None:
+    """Chép ảnh bìa tiếng Việt của video nguồn sang cạnh thành phẩm (`<tên>.vi.jpg`, ô `thumb_vi_rel` của THÀNH PHẨM). Bộ đăng chỉ đọc ảnh của thành
+    phẩm, và `delete_item` xoá file ảnh của mục nên hai mục không được dùng chung một file. Thành phẩm đã có ảnh (ảnh bìa mới) thì giữ nguyên.
+    Ảnh quá giới hạn 2 MB của YouTube được nén lại ở bản của thành phẩm; ảnh của nguồn không đổi."""
+    if not product_id:
+        return
+    prod, src = lib.get_item(product_id), lib.get_item(source_id)
+    goc = lib._thumb_vi_path(src) if src else None
+    if not prod or goc is None or lib._thumb_vi_path(prod) is not None:
+        return
+    video = Path(lib.source_path(product_id)[0])
+    dich = video.with_name(video.stem + ".vi.jpg")
+    if goc.stat().st_size <= anh_bia_moi.DUNG_LUONG_TOI_DA:
+        shutil.copyfile(goc, dich)
+    else:
+        from PIL import Image
+        with Image.open(goc) as a:
+            img = a.convert("RGB")
+        for canh_toi_da in (None, 1920, 1280):                   # giảm chất lượng trước, vẫn quá thì thu nhỏ rồi giảm tiếp
+            if canh_toi_da:
+                img.thumbnail((canh_toi_da, canh_toi_da))
+            for chat_luong in (90, 84, 78, 70, 60):
+                img.save(dich, "JPEG", quality=chat_luong, optimize=True)
+                if dich.stat().st_size <= anh_bia_moi.DUNG_LUONG_TOI_DA:
+                    break
+            else:
+                continue
+            break
+        else:
+            dich.unlink(missing_ok=True)
+            raise RuntimeError("Ảnh bìa vẫn lớn hơn 2 MB dù đã giảm chất lượng.")
+    lib.set_thumb_vi(product_id, dich.relative_to(lib.LIBRARY_DIR).as_posix())
+
+
+def _make_thumb_vi(source_id: str, opts: WorkflowOptions, st: dict, tieu_de: str | None = None) -> None:
+    """Tạo ảnh bìa tiếng Việt cho video nguồn (đã có rồi thì dùng lại), rồi chép sang cạnh thành phẩm `st["product_id"]` để bộ đăng và Kho thấy ở cả hai
+    (`tieu_de` = tên tiếng Việt MỚI của video, chỉ truyền khi đã được viết lại: chữ duy nhất trên ảnh là tiêu đề đó)
+    (`_chep_anh_bia_sang_thanh_pham`). Lỗi (chưa cài OCR, dịch lỗi, Gemini lỗi) chỉ ghi chú: không làm hỏng việc xử lý video, và Studio vẫn nhận video
+    với ảnh bìa mặc định. Ảnh bìa KHÔNG có chữ Trung để thay (422) không phải lỗi: công đoạn ghi "success" (ghi lỗi thì công đoạn đăng phía sau bị coi
+    là cần làm lại) và bài dùng ảnh bìa gốc."""
+    if not opts.thumb_vi:
+        return
+    src = lib.get_item(source_id)
+    if not src or not src.get("thumb_rel"):
+        st["note"] = ((st.get("note") or "") + " Ảnh bìa tiếng Việt: video gốc không có ảnh bìa.").strip()
+        return
+    try:
+        if lib._thumb_vi_path(src) is None:
+            kq = anh_bia_viet.viet_hoa_muc(source_id, tieu_de=tieu_de) if tieu_de else anh_bia_viet.viet_hoa_muc(source_id)
+            if isinstance(kq, dict) and kq.get("con_giong") is True:       # Gemini trả ảnh còn giống ảnh gốc: vẫn dùng, nhưng nói cho người dùng biết
+                st["note"] = ((st.get("note") or "") + f" Ảnh bìa tiếng Việt: AI làm mới nhưng ảnh còn giống ảnh gốc (khác {round((kq.get('khac') or 0) * 100)}%).").strip()
+    except Exception as e:
+        if isinstance(e, anh_bia_viet.LoiAnhBiaViet) and e.status == 422:
+            st["thumb_vi"] = "skip"
+            _mark(source_id, opts, "success", ("cover",))
+            st["note"] = ((st.get("note") or "") + f" Ảnh bìa tiếng Việt: {_error_text(e)[:100]} (giữ ảnh bìa gốc).").strip()
+            return
+        st["thumb_vi"] = "error"
+        _mark(source_id, opts, "failed", ("cover",), error=_error_text(e))
+        st["note"] = ((st.get("note") or "") + f" Ảnh bìa tiếng Việt: {_error_text(e)[:120]}").strip()
+        return
+    st["thumb_vi"] = "ok"
+    _mark(source_id, opts, "success", ("cover",))
+    try:
+        _chep_anh_bia_sang_thanh_pham(source_id, st.get("product_id"))
+    except Exception as e:                                       # ảnh đã tạo xong; chỉ là thành phẩm chưa có bản riêng nên bộ đăng dùng ảnh mặc định
+        st["note"] = ((st.get("note") or "") + f" Ảnh bìa tiếng Việt đã tạo nhưng chưa chép sang thành phẩm: {_error_text(e)[:100]}").strip()
+
+
+def mark_cover(item_id: str, done: bool = True) -> None:
+    """Ghi (hoặc bỏ) công đoạn ảnh bìa khi người dùng tạo/xoá ảnh bìa tiếng Việt bằng tay (nút ở Kho hoặc bước cuối của tab
+    Quy trình). Mục đã chạy qua một quy trình theo lịch thì ghi theo chữ ký của quy trình đó (công đoạn tắt thì bỏ qua);
+    mục chạy tay thì ghi không chữ ký (giao diện không có tuỳ chọn để so). Chỉ là sổ ghi nhận: không bao giờ ném lỗi."""
+    try:
+        item = lib.get_item(item_id)
+        if not item:
+            return
+        if not done:
+            quy_trinh_chuan.record(item_id, {"cover": None})
+            return
+        by = (item.get("flow") or {}).get("by")
+        found = lookup(name=by) if by else None
+        if found:
+            _mark(item_id, WorkflowOptions(**found["options"]), "success", ("cover",))
+        else:
+            quy_trinh_chuan.record(item_id, {"cover": quy_trinh_chuan.make_record("success")})
+    except Exception:
+        pass
+
+
+def _save_product(job: dict, item: dict, workflow: str, st: dict, opts: WorkflowOptions | None = None) -> None:
+    """Lưu video thành phẩm cuối (bản chỉnh sửa tự động nếu có, không thì bản lồng tiếng) vào Kho."""
+    files = job.get("files") or {}
+    pick = files.get("video-edited") or files.get("video")
+    if not pick or not Path(pick[0]).is_file():
+        st["note"] = (st.get("note") or "") + " Không có video để lưu thành phẩm (chưa bật xuất video)."
+        return
+    try:
+        meta = job.get("meta") or {}
+        title = _nhan_phan(meta.get("titleVi") or meta.get("title") or item.get("title") or "video", item)      # phần của video dài: thêm nhãn "Phần k/n"
+        out = lib.add_product(Path(pick[0]), title, workflow, item["id"], item.get("duration"), job["id"],
+                              description=meta.get("descVi") or item.get("description") or "",   # mô tả đã dịch, dùng làm mô tả khi đăng
+                              hashtags=meta.get("hashtags"))                                     # AI gợi ý ở bước viết tên/mô tả, gắn vào mô tả khi đăng
+        st["product_id"] = out["id"]
+        if opts:
+            _mark(item["id"], opts, "success", ("product",))
+        if opts:
+            moi = meta.get("titleVi") if (not meta.get("isVi") and meta.get("titleVi") and meta.get("titleVi") != meta.get("title")) else None   # chỉ khi tên đã được viết lại thật
+            if opts.new_cover:                                   # ảnh bìa MỚI (làm mới bằng AI hoặc ghép nhân vật) thay luôn ảnh bìa tiếng Việt: một lượt tạo ảnh, không tạo hai lần
+                try:
+                    _make_new_cover(out["id"], item["id"], title, opts, st, co_ten_moi=bool(moi))
+                except Exception as e:                           # lỗi trước khi vào được bước tạo ảnh (không lấy được ảnh bìa gốc...) không được làm thành phẩm bị ghi lỗi
+                    st.update(cover="error", cover_error=_error_text(e)[:200] or "Không tạo được ảnh bìa mới")
+                    _mark(item["id"], opts, "failed", ("newcover",), error=st["cover_error"])
+            else:
+                _make_thumb_vi(item["id"], opts, st, tieu_de=moi)
+    except Exception as e:
+        st["note"] = f"Không lưu được thành phẩm vào Kho: {_error_text(e)[:120]}"
+        if opts:
+            _mark(item["id"], opts, "failed", ("product",), error=st["note"])
+
+
+def _lam_not(item: dict, opts: WorkflowOptions, name: str, st: dict) -> None:
+    """Làm nốt việc còn lại của video đã dựng xong mà chưa có thành phẩm, TRƯỚC khi lấy video mới: lưu thành phẩm từ tác vụ lồng tiếng còn file
+    (không dựng lại). Quy trình chỉ xử lý video và lưu thành phẩm; đăng là việc của tầng Studio."""
+    fresh = lib.get_item(item["id"])
+    products = [p for p in lib.list_items() if (p.get("product") or {}).get("source_id") == item["id"]]
+    plan = _ke_hoach_lam_not(fresh, products, opts) if fresh else None
+    if plan != "luu":                                            # trong lúc chờ đã có người lưu thành phẩm
+        st.update(status="skipped", stage="Không còn gì để làm nốt")
+        return
+    st.update(status="running", stage="Đang lưu thành phẩm...")
+    try:
+        _save_product(_job_con_video(fresh), fresh, name, st, opts)
+        if not st.get("product_id"):
+            st.update(status="error", error=(st.get("note") or "Không lưu được thành phẩm").strip())
+            return
+        st.update(status="done", stage="Đã lưu thành phẩm")
+    except Exception as e:                                       # một video lỗi không chặn các video còn lại
+        st.update(status="error", error=_error_text(e)[:300] or "Không làm nốt được")
+
+
+def _public_run(r: dict) -> dict:
+    return {k: r.get(k) for k in ("id", "status", "trigger", "started_at", "finished_at", "items", "ok", "failed", "skipped", "error", "stage", "crawl", "note")}
+
+
+def _run(wf: dict, run: dict) -> None:
+    global _active
+    try:
+        opts = WorkflowOptions(**wf["options"])
+        sources, profiles = wf.get("sources") or [], _crawl_profiles(wf)
+        # Quy trình CHỈ lấy video có sẵn trong Kho (lấy video từ kênh là việc của tầng Lưu trữ). Video đã dựng xong mà chưa có thành phẩm được lưu
+        # thành phẩm TRƯỚC (không dựng lại), rồi mới tới video mới; cả hai chung một giới hạn `limit` video mỗi lần.
+        limit = int(wf.get("limit") or 5)
+        if run.get("only_ids"):                                  # người dùng chỉ định video: chạy đúng các video đó, không làm nốt video khác, không theo `limit`
+            finishing = []
+            ids = list(run["only_ids"])
+            if opts.split_over_min and not run["cancel"]:        # video dài được chỉ định thì thay bằng các phần của nó (đúng thứ tự)
+                for goc, phan in _chia_cac_video_dai(sources, profiles, wf["id"], opts, run, chi_ma=ids):
+                    ids = [x for m in ids for x in (phan if m == goc else [m])]
+            todo = [] if run["cancel"] else _chon_theo_ma(ids, sources, profiles, wf["id"])
+        else:
+            if opts.split_over_min and not run["cancel"]:
+                _chia_cac_video_dai(sources, profiles, wf["id"], opts, run)
+            finishing = [] if run["cancel"] else _can_lam_not(sources, profiles, opts, wf["id"])[:limit]
+            todo = [] if run["cancel"] else _eligible_items(sources, profiles, wf["id"])[: max(0, limit - len(finishing))]
+        run["items"] = [{"id": i["id"], "title": i.get("title") or "", "platform": i.get("platform") or "", "status": "queued",
+                         "job_id": None, "percent": None, "stage": None, "error": None, "finishing": n < len(finishing)}
+                        for n, i in enumerate(finishing + todo)]
+        sched = wf.get("schedule") or {}
+        for item, st in zip(finishing + todo, run["items"]):
+            if run["cancel"]:
+                st["status"] = "cancelled"
+                continue
+            # Lần tự chạy: hết khung giờ thì không bắt đầu video mới (video đang dở vẫn chạy xong), phần còn lại chờ lần tới
+            if run["trigger"] == "auto" and not in_window(sched, time.time()):
+                st.update(status="skipped", stage="Hết khung giờ chạy")
+                run["note"] = f"Dừng nhận video mới vì hết khung giờ chạy ({sched.get('window_from')} đến {sched.get('window_to')}); các video còn lại chờ lần tới."
+                continue
+            if st["finishing"]:
+                _lam_not(item, opts, wf["name"], st)
+            else:
+                _process_item(item, opts, wf["name"], st, run)
+        run["status"] = "cancelled" if run["cancel"] else "done"
+    except Exception as e:                                       # không để luồng chết im lặng
+        run["status"], run["error"] = "error", _error_text(e)[:200]
+    finally:
+        run["finished_at"] = time.time()
+        counts = [i["status"] for i in run["items"]]
+        run["ok"], run["failed"] = counts.count("done"), counts.count("error")
+        run["skipped"] = len([c for c in counts if c in ("skipped", "paused")])
+        try:
+            with _lock:
+                _active = None
+                # Lần tự chạy mà không có video nào chờ thì không ghi lịch sử (tránh đầy lịch sử các lần chạy rỗng)
+                if run["items"] or run["trigger"] != "auto" or run["error"] or run.get("crawl"):
+                    wfs = _load()
+                    w = next((x for x in wfs if x.get("id") == wf["id"]), None)
+                    if w is not None:
+                        w["history"] = [_public_run(run), *(w.get("history") or [])][:HISTORY_MAX]
+                        _save(wfs)
+        except Exception:
+            pass
+
+
+def run_now(wf_id: str, trigger: str = "manual", item_ids: list | None = None) -> dict:
+    """Bắt đầu một lần chạy; quy trình này đang chạy thì trả lại lần đó, máy đang chạy quy trình khác thì lỗi 409.
+    `item_ids` (mã mục Kho) = chỉ xử lý đúng các video đã chọn; không video nào còn đủ điều kiện thì lỗi 422 (không bắt đầu lần chạy rỗng)."""
+    global _active
+    lib.require_library()
+    chon = None
+    if item_ids:
+        with _lock:
+            wf0 = _find(_load(), wf_id)
+        chon = [i["id"] for i in _chon_theo_ma(item_ids, wf0.get("sources") or [], _crawl_profiles(wf0), wf_id)]
+        if not chon:
+            raise HTTPException(422, "Các video đã chọn không còn chờ xử lý trong quy trình này (đã xong, đang chạy, hết số lần thử, mất file hoặc không thuộc nguồn của quy trình).")
+    with _lock:
+        wfs = _load()
+        wf = _find(wfs, wf_id)
+    wf_opts = wf.get("options") or {}
+    if wf_opts.get("mode") != "original":                        # giữ video gốc thì không cần ffmpeg/giọng đọc (trừ khi chỉnh sửa tự động)
+        _yeu_cau_bien_tap()
+        if not _tts_installed():
+            raise HTTPException(503, "Chưa cài edge-tts. Chạy: pip install -r requirements-local.txt")
+    elif wf_opts.get("auto_edit"):
+        _yeu_cau_bien_tap()
+    with _lock:
+        wfs = _load()
+        wf = _find(wfs, wf_id)
+        if _active:
+            if _active == wf_id and wf_id in _runs:
+                return _public_run(_runs[wf_id])
+            other = next((w.get("name") for w in wfs if w.get("id") == _active), "khác")
+            raise HTTPException(409, f"Đang chạy quy trình «{other}», hãy chờ xong hoặc huỷ trước.")
+        run = {"id": tao_ma_moi(), "status": "running", "trigger": trigger, "started_at": time.time(),
+               "finished_at": None, "cancel": False, "items": [], "ok": 0, "failed": 0, "skipped": 0, "error": None,
+               "stage": None, "crawl": None, "only_ids": chon}
+        _runs[wf_id] = run
+        _active = wf_id
+        wf = json.loads(json.dumps(wf))                          # bản sao: sửa cấu hình trong lúc chạy không ảnh hưởng lần này
+    threading.Thread(target=_run, args=(wf, run), daemon=True).start()
+    return _public_run(run)
+
+
+# ---------------------------------------------------------------- nút chạy tay ở tab Quy trình dùng chung các hàm trên
+def _run_transcript_job(job: dict, item: dict, lang_hint: str | None, force_asr: bool = False, form_hard: dict | None = None) -> None:
+    try:
+        job["status"] = "running"
+        lang_hint = lang_hint or lib.src_lang_of(item)[0]
+        form = form_hard or {}
+        hard = hard_plan(item, bool(form.get("on")), form.get("pos"), form.get("lang"), lang_hint)
+        cues, lang, by = gather_cues(item, lang_hint, job=job, force_asr=force_asr, hard=hard)
+        if not cues:
+            raise RuntimeError(NO_CUES_MESSAGE)
+        result = {"lang": lang, "cues": cues, "by": by}
+        if by == "ocr" and job.get("read_failed"):
+            result["failed"] = int(job["read_failed"])               # số lần hỏi DeepSeek hỏng hẳn nên một đoạn chữ bị thiếu
+        job.update(status="done", percent=100.0, stage="Hoàn tất", result=result)
+    except Exception as e:
+        job.update(status="error", error=_error_text(e)[:300] or "Lỗi không rõ")
+
+
+def start_transcript_job(item_id: str, lang_hint: str | None, force_asr: bool = False, form_hard: dict | None = None) -> dict:
+    """Tác vụ lấy lời gốc của một mục Kho (bản đã lưu → phụ đề YouTube → chữ in trên hình nếu video có phụ đề cứng → nhận dạng
+    giọng nói / Meta AI) có tiến độ và huỷ được qua /api/edit/jobs/{id}; kết quả {lang, cues, by, failed}. Cùng hàm `gather_cues`
+    với quy trình theo lịch. `form_hard` = {"on", "pos", "lang"}: ô "có phụ đề in trên hình" ở form (thông số của video đè lên)."""
+    lib.require_library()
+    _yeu_cau_bien_tap()
+    item = lib.get_item(item_id)
+    if not item:
+        raise HTTPException(404, "Không tìm thấy video trong kho, hãy chọn lại.")
+    _audio_path_of(item)                                         # 404 sớm nếu file đã mất
+    job = _tac_vu_moi("stt", item.get("title") or "")
+    threading.Thread(target=_run_transcript_job, args=(job, item, lang_hint, force_asr, form_hard), daemon=True).start()
+    return {"id": job["id"]}
+
+
+def _watch_job(item_id: str, opts: WorkflowOptions, jid: str) -> None:
+    """Ghi trạng thái công đoạn khi tác vụ lồng tiếng chạy từ giao diện kết thúc (không có quy trình theo lịch theo dõi nó)."""
+    job = None
+    while True:
+        job = _cac_tac_vu.get(jid)
+        if job is None or job["status"] in ("done", "error", "paused"):
+            break
+        time.sleep(2)
+    if job is not None:
+        _mark_job_result(item_id, opts, job)
+
+
+MANUAL_NAME = "Chạy tay"           # tên nhóm thành phẩm của video chạy tay (Kho: AutoReup / Thành phẩm: Chạy tay)
+
+
+def process_now(item_id: str, opts: WorkflowOptions, cues: list | None = None, cues_lang: str | None = None,
+                cues_by: str | None = None, music=None, music_volume: float = 0.25, make_zip: bool = True,
+                mux_video: bool = False) -> dict:
+    """Chạy ngay một mục Kho với bộ tuỳ chọn `opts` (nút chạy tay): dựng yêu cầu bằng `_build_request` (cùng quy tắc với quy
+    trình theo lịch) rồi tạo tác vụ lồng tiếng. Trả {"id": mã tác vụ, "info": ngữ cảnh để hiện kết quả}."""
+    lib.require_library()
+    _yeu_cau_bien_tap()
+    item = lib.get_item(item_id)
+    if not item:
+        raise HTTPException(404, "Không tìm thấy video trong kho, hãy chọn lại.")
+    flow = lib.public_item(item)["flow"]
+    if flow and flow["status"] == "running":
+        raise HTTPException(409, "Video đang trong quy trình, hãy chờ xong hoặc huỷ trước.")
+    req, info = _build_request(item, opts, None, cues, cues_lang, cues_by)
+    if cues and cues_by != "subtitles":                          # lời đã duyệt hoặc đã nhận dạng: lưu cạnh video để chạy lại khỏi làm lại
+        lib.save_cues(item_id, cues_lang, cues, by=cues_by if cues_by in ("meta", "ocr", "asr", "grok", "qwen") else None)
+    if music is not None:
+        req.music, req.music_volume = music, music_volume
+    req.make_zip, req.mux_video = make_zip, mux_video
+    done_job = long_tieng.reusable_job(item_id, req)
+    if done_job:                                                 # đã xử lý xong đúng yêu cầu này: lấy thành phẩm cũ ra, không làm lại
+        return {"id": done_job, "info": info, "reused": True}
+    _mark(item_id, opts, "success", ("transcript", "gender"))
+    jid = create_dub_job(req)
+    threading.Thread(target=_watch_job, args=(item_id, opts, jid), daemon=True, name=f"clipnest-watch-{jid}").start()
+    return {"id": jid, "info": info}
+
+
+def lookup(wf_id: str | None = None, name: str | None = None) -> dict | None:
+    """Quy trình theo lịch theo mã hoặc theo tên (trùng tên thì lấy cái đầu): {"id", "name", "options"} với options đủ mọi
+    trường (cùng dạng với lúc ghi nhận công đoạn, để chữ ký của quy trình chuẩn so khớp được); None nếu không có."""
+    with _lock:
+        w = next((x for x in _load() if (wf_id and x.get("id") == wf_id) or (not wf_id and name and x.get("name") == name)), None)
+    if w is None:
+        return None
+    try:
+        options = WorkflowOptions(**(w.get("options") or {})).model_dump()
+    except Exception:
+        return None
+    return {"id": w["id"], "name": w.get("name") or "", "options": options}
+
+
+# ---------------------------------------------------------------- gán tay video vào quy trình
+_TRANG_THAI_FLOW = {"done": "đã xử lý xong", "error": "xử lý lỗi", "paused": "đang tạm dừng", "running": "đang xử lý"}
+
+
+def quy_trinh_cua_muc(item: dict) -> dict | None:
+    """Quy trình đang "có" video này, theo thứ tự: (1) đã gán tay (`assigned`), (2) đã/đang được một quy trình xử lý, dấu `flow` (`flow`; `id`/`name` là None
+    khi chạy tay ở tab Quy trình), (3) nằm trong nguồn của một quy trình nên nó sẽ tự lấy (`source`). Không thuộc quy trình nào thì None.
+    Mã quy trình gán tay mà quy trình đã bị xoá thì coi như chưa gán (xét tiếp theo nguồn)."""
+    with _lock:
+        wfs = _load()
+    by_id = {w["id"]: w for w in wfs}
+    gan = item.get("workflow_id")
+    if gan and gan in by_id:
+        return {"id": gan, "name": by_id[gan].get("name") or "", "reason": "assigned"}
+    flow = item.get("flow") if isinstance(item.get("flow"), dict) else {}
+    if flow.get("status"):
+        ten = flow.get("by") or None
+        w = next((x for x in wfs if ten and x.get("name") == ten), None)
+        return {"id": w["id"] if w else None, "name": ten, "reason": "flow", "status": flow["status"]}
+    thu = {k: v for k, v in item.items() if k != "workflow_id"}          # quy trình đã gán bị xoá: so nguồn như video chưa gán
+    for w in wfs:
+        if _matches(thu, w.get("sources") or [], _crawl_profiles(w), w["id"]):
+            return {"id": w["id"], "name": w.get("name") or "", "reason": "source"}
+    return None
+
+
+def _canh_bao_da_co_quy_trinh(cur: dict, dich: str) -> str:
+    ten = f"«{cur['name']}»" if cur.get("name") else None
+    if cur["reason"] == "assigned":
+        return f"Video này đã được gán vào quy trình {ten}. Chuyển sang «{dich}» thì {ten} sẽ không lấy video này nữa."
+    if cur["reason"] == "flow":
+        tt = _TRANG_THAI_FLOW.get(cur.get("status"), "đã qua quy trình")
+        nguoi = f"quy trình {ten}" if ten else "tab Quy trình (chạy tay)"
+        return (f"Video này {tt} bằng {nguoi}. Chuyển sang «{dich}» KHÔNG làm cho nó chạy lại: quy trình chỉ lấy video chưa xử lý hoặc xử lý lỗi. "
+                "Muốn xử lý lại thì dùng «Đặt lại» ở tab Quy trình trước.")
+    return f"Video này nằm trong nguồn của quy trình {ten} nên quy trình đó sẽ tự lấy nó. Chuyển sang «{dich}» thì {ten} sẽ không lấy video này nữa."
+
+
+def thong_tin_gan(item_id: str) -> dict:
+    """Cho hộp thoại "Chuyển vào quy trình": quy trình hiện có của video (hoặc None) và danh sách quy trình để chọn."""
+    lib.require_library()
+    item = lib.get_item(item_id)
+    if not item:
+        raise HTTPException(404, "Không tìm thấy video trong Kho")
+    with _lock:
+        wfs = _load()
+    return {"current": quy_trinh_cua_muc(item),
+            "workflows": [{"id": w["id"], "name": w.get("name") or "", "mode": (w.get("options") or {}).get("mode") or "dub",
+                           "sources": w.get("sources") or []} for w in wfs]}
+
+
+def gan_vao_quy_trinh(item_id: str, wf_id: str, force: bool = False) -> dict:
+    """Chuyển video vào quy trình `wf_id` (chỉ quy trình đó lấy nó từ đây, kể cả khi kênh của nó không nằm trong nguồn nào).
+    Video ĐÃ có quy trình (đã gán, đã xử lý hoặc khớp nguồn của quy trình khác) thì KHÔNG đổi mà trả `ok: False` kèm `conflict` và `message`
+    để giao diện cảnh báo; chỉ đổi khi `force`. Video đã thuộc đúng quy trình đích thì không làm gì (`changed: False`)."""
+    lib.require_library()
+    item = lib.get_item(item_id)
+    if not item:
+        raise HTTPException(404, "Không tìm thấy video trong Kho")
+    with _lock:
+        wf = _find(_load(), wf_id)
+    pub = lib.public_item(item)
+    if pub["product"] or item.get("platform") in (lib.PRODUCT_PLATFORM, "ClipNest"):
+        raise HTTPException(400, "Thành phẩm không chuyển vào quy trình được: quy trình chỉ xử lý video gốc.")
+    if pub["excluded"]:
+        raise HTTPException(400, "Video đã loại bỏ: khôi phục và lưu lại video trước khi chuyển vào quy trình.")
+    if pub["missing"]:
+        raise HTTPException(400, "File video không còn trong Kho, quy trình không xử lý được.")
+    if (item.get("flow") or {}).get("status") == "running":
+        raise HTTPException(409, "Video đang được xử lý, hãy chờ xong hoặc huỷ trước khi chuyển quy trình.")
+    ten = wf.get("name") or ""
+    dich = {"id": wf["id"], "name": ten}
+    cur = quy_trinh_cua_muc(item)
+    if cur and cur["id"] == wf["id"]:                                    # đã thuộc quy trình đích: không cần ghi gì
+        return {"ok": True, "changed": False, "workflow": dich, "current": cur,
+                "message": f"Video này đã thuộc quy trình «{ten}» rồi."}
+    if cur and not force:
+        return {"ok": False, "workflow": dich, "conflict": cur, "message": _canh_bao_da_co_quy_trinh(cur, ten)}
+    lib.set_workflow(item_id, wf["id"])
+    return {"ok": True, "changed": True, "workflow": dich, "replaced": cur}
+
+
+def bo_gan_quy_trinh(item_id: str) -> dict:
+    """Gỡ gán tay: video trở lại được chọn theo nguồn của các quy trình như trước."""
+    lib.require_library()
+    if not lib.get_item(item_id):
+        raise HTTPException(404, "Không tìm thấy video trong Kho")
+    lib.set_workflow(item_id, None)
+    return {"ok": True}
+
+
+def cancel_run(wf_id: str) -> bool:
+    with _lock:
+        if _active == wf_id and wf_id in _runs:
+            run = _runs[wf_id]
+            run["cancel"] = True
+            pre = run.get("pre_job")                             # đang nhận dạng giọng nói trước khi tạo tác vụ lồng tiếng
+            if pre is not None:
+                pre["cancel"] = True
+            return True
+    return False
+
+
+# ---------------------------------------------------------------- quản lý
+def _crawl_public(w: dict) -> dict:
+    cfg = w.get("crawl") or {}
+    by_id = {p.get("id"): p for p in _load_profiles()}
+    return {"limit": int(cfg.get("limit") or 20),
+            "profiles": [{"id": pid, "name": (by_id.get(pid) or {}).get("name") or "(đã xoá)", "platform": (by_id.get(pid) or {}).get("platform") or "",
+                          "name_vi": (by_id.get(pid) or {}).get("name_vi") or None,       # tên tiếng Việt đã dịch và lưu ở kênh (nếu có)
+                          "missing": pid not in by_id} for pid in cfg.get("profiles") or []]}
+
+
+def _public(w: dict, snap: list) -> dict:
+    """Quy trình kèm thông tin để người dùng biết nó sẽ lấy gì: số liệu, từng nguồn/kênh khớp và các video sẽ chạy ở lần tới."""
+    run = _runs.get(w["id"])
+    sources = w.get("sources") or []
+    limit = int(w.get("limit") or 5)
+    profiles = _crawl_profiles(w)
+    matched = [(i, pub) for i, pub in snap if _matches(i, sources, profiles, w["id"])]
+    states = [(pub["flow"] or {}).get("status") for _, pub in matched]
+    eligible = [(i, pub) for i, pub in matched if _eligible(pub["flow"])]
+    pm = _product_map()
+    # Dựng xong (flow done) mà chưa lưu được thành phẩm vào Kho: chưa tính là xong, gộp vào "đang xử lý"; lưu thành phẩm chạy trước video mới
+    try:
+        opts = WorkflowOptions(**(w.get("options") or {}))
+        finishing = [(i, pub) for i, pub in matched if _xong_xu_ly(pub) and _ke_hoach_lam_not(i, pm.get(i["id"]) or [], opts)]
+    except Exception:
+        finishing = []
+    chua_xong_ids = {i["id"] for i, _ in finishing}
+    completed = [(i, pub) for i, pub in matched if _xong_xu_ly(pub) and i["id"] not in chua_xong_ids]
+    stats = {
+        "total": len(matched),
+        "pending": len(eligible),
+        "fresh": len([1 for _, pub in eligible if not pub["flow"]]),          # chưa chạy bao giờ
+        "retry": len([1 for _, pub in eligible if pub["flow"]]),              # lỗi, sẽ thử lại
+        "done": len(completed),                                              # video đã xử lý xong (đã có thành phẩm trong Kho)
+        "active": states.count("running") + states.count("paused") + len(finishing),
+        "finishing": len(finishing),                                         # trong số đang xử lý: sẽ được lưu thành phẩm ở lần chạy tới
+        "failed": len([1 for _, pub in matched if pub["flow"] and pub["flow"]["status"] == "error" and not _eligible(pub["flow"])]),
+    }
+    chans: dict = {}
+    for i, pub in matched:
+        key = f"{i.get('platform') or 'Khác'}/{_ten_kenh(i)}"          # cùng cách chuẩn hoá với `_matches` để nguồn người dùng chọn từ danh sách này luôn khớp
+        c = chans.setdefault(key, {"key": key, "platform": i.get("platform") or "Khác", "channel": _ten_kenh(i),
+                                   "total": 0, "pending": 0, "done": 0})
+        c["total"] += 1
+        c["pending"] += 1 if _eligible(pub["flow"]) else 0
+        c["done"] += 1 if _xong_xu_ly(pub) and i["id"] not in chua_xong_ids else 0
+    source_info = []
+    for s in sources:
+        hit = [pub for i, pub in snap if _matches(i, [s])]
+        source_info.append({"key": s, "total": len(hit), "pending": len([1 for p in hit if _eligible(p["flow"])])})
+    return {
+        "id": w["id"], "name": w.get("name") or "", "options": w.get("options") or {}, "sources": sources,
+        "limit": limit, "schedule": _public_schedule(w),
+        "created_at": w.get("created_at"), "pending": stats["pending"], "stats": stats, "source_info": source_info,
+        "channels": sorted(chans.values(), key=lambda c: (-c["pending"], c["key"]))[:50],
+        # Video có thể CHỌN chạy riêng (nút "Chạy video này"): video chờ xử lý khớp nguồn, tối đa PICK_MAX, không bị giới hạn `limit`
+        "pick": [{"id": i["id"], "title": i.get("title") or "", "platform": i.get("platform") or "", "channel": i.get("channel") or "",
+                  "duration": i.get("duration"), "retry": bool(pub["flow"]), "error": (pub["flow"] or {}).get("error"),
+                  "attempts": (pub["flow"] or {}).get("attempts") or 0}
+                 for i, pub in eligible[:PICK_MAX]],
+        # Video đã dựng xong làm nốt trước, rồi tới video chờ xử lý; chung giới hạn `limit` như `_run`
+        "next": [{"id": i["id"], "title": i.get("title") or "", "platform": i.get("platform") or "", "channel": i.get("channel") or "",
+                  "duration": i.get("duration"), "error": (pub["flow"] or {}).get("error"),
+                  "attempts": (pub["flow"] or {}).get("attempts") or 0, "retry": bool(pub["flow"]) and not fin, "finishing": fin}
+                 for fin, (i, pub) in [*((True, t) for t in finishing), *((False, t) for t in eligible)][:min(limit, NEXT_PREVIEW)]],
+        "crawl": _crawl_public(w), "max_attempts": MAX_ATTEMPTS,
+        "run": _public_run(run) if run else None, "history": w.get("history") or [],
+    }
+
+
+def public_runs() -> list:
+    """Lần chạy gần nhất (đang chạy hoặc vừa xong) của từng quy trình, kèm tên; nhẹ (không tính thống kê Kho), dùng cho
+    khung hoạt động nổi ở giao diện."""
+    with _lock:
+        names = {w.get("id"): w.get("name") for w in _load()}
+        runs = [(wid, dict(r)) for wid, r in _runs.items()]
+    out = []
+    for wid, r in runs:
+        pub = _public_run(r)
+        pub["workflow_id"] = wid
+        pub["name"] = names.get(wid) or "Quy trình"
+        out.append(pub)
+    return out
+
+
+def get_overview() -> dict:
+    lib.require_library()
+    with _lock:
+        wfs = _load()
+        active = _active
+    snap = _snapshot()
+    return {
+        "workflows": [_public(w, snap) for w in wfs],
+        "active": active, "now": time.time(),
+        "ready": {"editor": CO_BIEN_TAP, "tts": _tts_installed(), "stt": _stt_ready()},
+    }
+
+
+def create(name: str, options: WorkflowOptions, sources: list, limit: int, schedule: dict | None, crawl: dict | None = None) -> dict:
+    lib.require_library()
+    opts = _options_dict(options)
+    with _lock:
+        wfs = _load()
+        if len(wfs) >= MAX_WORKFLOWS:
+            raise HTTPException(400, f"Tối đa {MAX_WORKFLOWS} quy trình theo lịch")
+        wf = {"id": tao_ma_moi(), "name": name.strip()[:60], "options": opts, "sources": _clean_sources(sources),
+              "limit": limit, "schedule": _apply_schedule({}, schedule), "crawl": _clean_crawl(crawl),
+              "created_at": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime()), "history": []}
+        wfs.append(wf)
+        _save(wfs)
+    return get_overview()
+
+
+def update(wf_id: str, patch: dict) -> dict:
+    lib.require_library()
+    with _lock:
+        wfs = _load()
+        wf = _find(wfs, wf_id)
+        ten_cu = wf.get("name")
+        if patch.get("name") is not None:
+            wf["name"] = patch["name"].strip()[:60]
+        if patch.get("options") is not None:
+            new_opts = _options_dict(patch["options"])
+            for key in ("auto_edit", "save_product", "mode", "thumb_vi", "rewrite_meta", "new_cover", "cover_ai"):   # lưu từ tab Quy trình không có các phần này: giữ bản cũ
+                if key not in patch["options"].model_fields_set and key in (wf.get("options") or {}):
+                    new_opts[key] = wf["options"][key]
+            wf["options"] = new_opts
+        if patch.get("sources") is not None:
+            wf["sources"] = _clean_sources(patch["sources"])
+        if patch.get("limit") is not None:
+            wf["limit"] = patch["limit"]
+        if patch.get("crawl") is not None:
+            wf["crawl"] = _clean_crawl(patch["crawl"])
+        if patch.get("schedule") is not None:
+            wf["schedule"] = _apply_schedule(wf.get("schedule"), patch["schedule"])
+        _save(wfs)
+        if ten_cu and wf.get("name") != ten_cu:
+            lib.doi_ten_quy_trinh(ten_cu, wf["name"])               # video và thành phẩm cũ vẫn trỏ đúng quy trình (cần cho trang Kết quả video và cổng Studio)
+    return get_overview()
+
+
+def delete(wf_id: str) -> dict:
+    lib.require_library()
+    with _lock:
+        if _active == wf_id:
+            raise HTTPException(409, "Quy trình đang chạy, hãy huỷ trước khi xoá.")
+        wfs = _load()
+        _find(wfs, wf_id)
+        _save([w for w in wfs if w.get("id") != wf_id])
+        _runs.pop(wf_id, None)
+    lib.bo_gan_quy_trinh(wf_id)                 # video đã gán tay vào quy trình này trở lại chọn theo nguồn, không bị bỏ rơi
+    from backend.tu_dong_hoa.services import nen_mau_quy_trinh
+    nen_mau_quy_trinh.don_khi_xoa_quy_trinh(wf_id)      # ảnh nền mẫu của khung demo đi theo quy trình
+    return get_overview()
+
+
+# ---------------------------------------------------------------- bộ định giờ
+def notify_crawl_done() -> None:
+    """Tab Lịch vừa lấy video xong: các quy trình kiểu "sau khi Lịch lấy video" đến hạn ngay."""
+    try:
+        with _lock:
+            wfs = _load()
+            now, changed = time.time(), False
+            for w in wfs:
+                s = w.get("schedule") or {}
+                if s.get("enabled") and s.get("mode") == "after_crawl":
+                    s["next_run"], w["schedule"], changed = now, s, True
+            if changed:
+                _save(wfs)
+    except Exception:
+        pass                                                     # chỉ là gợi ý chạy sớm, không làm hỏng lần chạy của Lịch
+
+
+def _tick() -> None:
+    now = time.time()
+    with _lock:
+        if _active:
+            return                                               # máy đang bận: quy trình đến hạn chờ tới lượt
+        wfs = _load()
+    due = [w for w in wfs if (w.get("schedule") or {}).get("enabled") and (w["schedule"].get("next_run") or 0) and w["schedule"]["next_run"] <= now
+           and in_window(w["schedule"], now)]                    # ngoài khung giờ thì giữ nguyên "đến hạn", mở khung là chạy
+    if not due:
+        return
+    wf = min(due, key=lambda w: w["schedule"]["next_run"])
+    try:
+        run_now(wf["id"], "auto")
+    except HTTPException as e:
+        if e.status_code == 409:
+            return                                               # vừa có quy trình khác chạy: thử lại tick sau
+    with _lock:                                                  # lỗi khác (chưa cài giọng đọc...) thì bỏ qua lần này, tính lại lần tới
+        wfs = _load()
+        w = next((x for x in wfs if x.get("id") == wf["id"]), None)
+        if w is not None:
+            s = w["schedule"]
+            s["next_run"] = _next_run(s, now) if s.get("mode") in ("interval", "daily") else None
+            _save(wfs)
+
+
+def _loop() -> None:
+    while True:
+        try:
+            if lib.LIBRARY_ENABLED:
+                _tick()
+        except Exception:
+            pass
+        time.sleep(TICK_SECONDS)
+
+
+def start_scheduler() -> None:
+    """Gọi một lần khi server khởi động."""
+    global _started
+    if _started:
+        return
+    _started = True
+    threading.Thread(target=_loop, daemon=True, name="clipnest-workflows").start()

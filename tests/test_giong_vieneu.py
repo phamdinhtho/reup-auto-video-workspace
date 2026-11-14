@@ -1,4 +1,4 @@
-"""Giọng VieNeu (services/giong_noi/giong_vieneu.py): chọn giọng mặc định, giao thức tiến trình con, nối vào lồng tiếng (dub.py).
+"""Giọng VieNeu (giong_noi/services/giong_vieneu.py): chọn giọng mặc định, giao thức tiến trình con, nối vào lồng tiếng (dub.py).
 Dùng một worker giả (không cần mô hình thật, không cần Python 3.12)."""
 
 import asyncio
@@ -13,7 +13,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from backend.services.giong_noi import long_tieng, giong_vieneu
+from backend.giong_noi.services import long_tieng, giong_vieneu
 
 # Worker giả nói đúng giao thức của worker_vieneu.py: ghi file wav 0,5 giây; văn bản chứa "LOI" thì báo lỗi dòng,
 # "CHET" thì tự thoát (để thử khởi động lại)
@@ -119,7 +119,7 @@ class CatalogTest(VieneuEnv):
 
     def test_danh_sach_giong_danh_dau_giong_mac_dinh(self):
         """/api/dub/voices ghi `default` cho đúng giọng mà tác vụ sẽ dùng khi không chọn riêng (giao diện ghi tên giọng đó)."""
-        from backend.routes.giong_noi import long_tieng as route
+        from backend.giong_noi.routes import long_tieng as route
         edge = [{"ShortName": "vi-VN-HoaiMyNeural", "Locale": "vi-VN", "Gender": "Female"},
                 {"ShortName": "vi-VN-NamMinhNeural", "Locale": "vi-VN", "Gender": "Male"},
                 {"ShortName": "en-US-AvaNeural", "Locale": "en-US", "Gender": "Female"},

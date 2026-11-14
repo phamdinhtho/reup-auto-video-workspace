@@ -1,8 +1,8 @@
-"""Nguồn "Nền tảng/Kênh" của quy trình theo lịch phải khớp cả khi tên kênh trong Kho có khoảng trắng thừa (services/tu_dong_hoa/quy_trinh.py: `_ten_kenh`, `_matches`)."""
+"""Nguồn "Nền tảng/Kênh" của quy trình theo lịch phải khớp cả khi tên kênh trong Kho có khoảng trắng thừa (tu_dong_hoa/services/quy_trinh.py: `_ten_kenh`, `_matches`)."""
 
 import unittest
 
-from backend.services.tu_dong_hoa import quy_trinh
+from backend.tu_dong_hoa.services import quy_trinh
 
 
 def _muc(kenh, nen_tang="YouTube", **kw):

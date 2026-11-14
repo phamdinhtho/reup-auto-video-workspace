@@ -1,4 +1,4 @@
-"""Dán ảnh vào DeepSeek web chat và đọc chữ trên ảnh (services/ai/chat_web.py): cdp giả, không mở trình duyệt."""
+"""Dán ảnh vào DeepSeek web chat và đọc chữ trên ảnh (ai/services/chat_web.py): cdp giả, không mở trình duyệt."""
 
 import json
 import tempfile
@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from backend.services.ai import chat_web as wc
+from backend.ai.services import chat_web as wc
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 50
 JPG = b"\xff\xd8\xff\xe0" + b"\0" * 50

@@ -10,8 +10,8 @@ import time
 import unittest
 from unittest import mock
 
-from backend.services.he_thong import dong_bo_firebase as fb
-from backend.services.kho_video import kho as lib
+from backend.he_thong.services import dong_bo_firebase as fb
+from backend.kho_video.services import kho as lib
 from tests.test_dong_bo_firebase import FirebaseGia
 from tests.test_don_hoan_thanh import CleanCompletedTest
 

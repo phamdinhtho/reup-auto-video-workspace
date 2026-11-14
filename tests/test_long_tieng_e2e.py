@@ -6,9 +6,9 @@ import unittest
 from unittest import mock
 
 from backend.mo_hinh import AutoEdit, DubJob, EditRegion, EditSource
-from backend.services.giong_noi import long_tieng
-from backend.services.he_thong import co_so_tac_vu
-from backend.services.kho_video import kho as lib
+from backend.giong_noi.services import long_tieng
+from backend.he_thong.services import co_so_tac_vu
+from backend.kho_video.services import kho as lib
 
 from tests.moi_truong_long_tieng import HAVE_FFMPEG, DubEnvCase
 
@@ -159,7 +159,7 @@ class DubEndToEndTest(DubEnvCase):
             self.assertEqual(self.tts_calls, [2], "giọng vẫn được dùng lại")
 
     def test_rerunning_from_render_clears_the_saved_video(self):
-        from backend.services.dung_video import quy_trinh_chuan
+        from backend.dung_video.services import quy_trinh_chuan
         self.assertEqual(self._run(auto_edit=_hai_luot(format="reels"))["status"], "done")
         self.assertIsNotNone(lib.get_render("a1", "dub"))
         self.assertIsNotNone(lib.get_render("a1", "edit"))

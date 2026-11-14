@@ -6,7 +6,7 @@ import unittest
 from unittest import mock
 
 from backend.mo_hinh import AutoEdit, DubJob, EditRegion, EditSource, EditWatermark
-from backend.services.giong_noi import long_tieng
+from backend.giong_noi.services import long_tieng
 
 from tests.moi_truong_long_tieng import HAVE_FFMPEG, DubEnvCase
 from tests.test_gop_chinh_sua import _khung
@@ -91,7 +91,7 @@ class DoiKhungGopTest(DubEnvCase):
     """Đổi khung xuất (Reels 9:16) trong lệnh gộp: phụ đề vẽ theo cỡ khung RA, đặt đúng chỗ dải phụ đề gốc đã che (đổi sang toạ độ khung ra)."""
 
     def _run(self, auto_edit, **kw) -> tuple:
-        from backend.services.phu_de import dot_phu_de
+        from backend.phu_de.services import dot_phu_de
         req = DubJob(video=EditSource(kind="library", ref="a1"), cues=[[0.0, 2.0, "你好"], [2.5, 2.0, "再见"]], src_lang="zh",
                      langs=["vi"], keep_original=False, render=True, burn_subs=True, name="thu", duration=6, auto_edit=auto_edit, **kw)
         lenh: list = []
@@ -157,7 +157,7 @@ class AnhXaYTest(unittest.TestCase):
 
     def _anh_xa(self, **kw):
         from backend.mo_hinh import EditJob
-        from backend.services.dung_video import bien_tap
+        from backend.dung_video.services import bien_tap
         return bien_tap.anh_xa_y_dau_ra(EditJob(name="x", output="mp4", **kw), 640, 360)
 
     def test_no_geometry_change_has_no_mapping(self):

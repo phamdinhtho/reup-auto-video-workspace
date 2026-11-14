@@ -105,7 +105,7 @@ class LibraryEstimate(BaseModel):
 class YeuCauDichVanBan(BaseModel):
     texts: list[str]
     target: str = Field("vi", pattern=r"^[A-Za-z]{2,3}(-[A-Za-z]{2,4})?$")
-    genre: str | None = Field(None, pattern=r"^[a-z_]{0,20}$")     # thể loại nội dung (mã trong services/ai/dich.GENRES)
+    genre: str | None = Field(None, pattern=r"^[a-z_]{0,20}$")     # thể loại nội dung (mã trong ai/services/dich.GENRES)
     note: str | None = Field(None, max_length=300)                  # ghi chú cách dịch riêng của kênh
 
 
@@ -134,7 +134,7 @@ class YeuCauKiemTraKetNoiAI(BaseModel):
 
 
 class CapNhatWebChat(BaseModel):
-    enabled: bool                 # bật/tắt dịch qua trang web chat (services/ai/chat_web.py)
+    enabled: bool                 # bật/tắt dịch qua trang web chat (ai/services/chat_web.py)
 
 
 class NhapCookieGrok(BaseModel):
@@ -144,7 +144,7 @@ class NhapCookieGrok(BaseModel):
 
 
 class CapNhatNguonLoiGoc(BaseModel):
-    """Công tắc nguồn lấy lời gốc dùng AI (xem services/phu_de/nguon_loi_goc.py); trường không gửi thì giữ nguyên."""
+    """Công tắc nguồn lấy lời gốc dùng AI (xem phu_de/services/nguon_loi_goc.py); trường không gửi thì giữ nguyên."""
     meta_nghe: bool | None = None       # Meta AI nghe bản nhẹ (hình đen + giọng), nguồn nghe đứng đầu (mặc định bật)
     grok_nghe: bool | None = None       # Grok nghe âm thanh lấy lời và cảm xúc (mặc định bật)
     qwen_nghe: bool | None = None       # Qwen nghe âm thanh khi Meta AI và Grok không dùng được (mặc định bật; công tắc riêng, chưa đặt thì theo grok_nghe)
@@ -191,7 +191,7 @@ _HEX = r"^#[0-9A-Fa-f]{6}$"
 
 
 class SubStyle(BaseModel):
-    """Kiểu phụ đề cứng (xem services/phu_de/dot_phu_de.py). Tên font phải khớp FONT_FILES ở đó (schemas không import service)."""
+    """Kiểu phụ đề cứng (xem phu_de/services/dot_phu_de.py). Tên font phải khớp FONT_FILES ở đó (schemas không import service)."""
     font: Literal["Arial", "Arial Black", "Verdana", "Tahoma", "Georgia", "Times New Roman", "Trebuchet MS"] = "Arial"
     size: float = Field(5.5, ge=2, le=12)             # % cạnh ngắn của khung hình
     color: str = Field("#FFFFFF", pattern=_HEX)
@@ -223,7 +223,7 @@ class EditLogo(BaseModel):
 
 
 class WatermarkText(BaseModel):
-    """Chữ watermark: nội dung và kiểu chữ (font chỉ nhận tên trong services/phu_de/dot_phu_de.FONT_FILES)."""
+    """Chữ watermark: nội dung và kiểu chữ (font chỉ nhận tên trong phu_de/services/dot_phu_de.FONT_FILES)."""
     text: str = Field(min_length=1, max_length=80)
     font: Literal["Arial", "Arial Black", "Verdana", "Tahoma", "Georgia", "Times New Roman", "Trebuchet MS"] = "Arial"
     color: str = Field("#FFFFFF", pattern=_HEX)
@@ -334,7 +334,7 @@ class LibraryTrackRegions(BaseModel):
 
 
 class TrackObject(BaseModel):
-    """Theo dõi một vật thể do người dùng khoanh ở khung hình giây `t`, từ đó trở đi (xem services/dung_video/theo_vat_the.py)."""
+    """Theo dõi một vật thể do người dùng khoanh ở khung hình giây `t`, từ đó trở đi (xem dung_video/services/theo_vat_the.py)."""
     video: EditSource
     t: float = Field(ge=0)                             # giây của video nguồn, khung hình đã khoanh vật thể
     x: float = Field(ge=0, le=1)
@@ -403,7 +403,7 @@ class AutoEditLogo(BaseModel):
     position: Literal["tl", "tr", "bl", "br"] = "br"
     size: float = Field(15, ge=3, le=60)        # % chiều rộng video
     opacity: float = Field(1.0, ge=0.1, le=1)
-    # Logo riêng của quy trình: mã logo trong thư viện (`services/dung_video/thu_vien_logo`). Không có = dùng logo mặc định đã lưu ở tab Chỉnh sửa.
+    # Logo riêng của quy trình: mã logo trong thư viện (`dung_video/services/thu_vien_logo`). Không có = dùng logo mặc định đã lưu ở tab Chỉnh sửa.
     file: str | None = Field(default=None, pattern=r"^[0-9a-f]{16}$")
 
     @model_serializer(mode="wrap")
@@ -486,7 +486,7 @@ TenVietsub = Annotated[Annotated[str, Field(max_length=60)] | None, BeforeValida
 
 class DocThuVanBan(BaseModel):
     """Nghe thử giọng đọc bằng văn bản người dùng dán vào (`POST /api/dub/sample`): mỗi dòng đọc riêng như lúc lồng tiếng. Khác `GET /api/dub/sample`
-    (một câu mẫu cố định theo ngôn ngữ). `text` giới hạn rộng ở đây; phần đọc thật được cắt ngắn ở `services/giong_noi/doc_thu.py`."""
+    (một câu mẫu cố định theo ngôn ngữ). `text` giới hạn rộng ở đây; phần đọc thật được cắt ngắn ở `giong_noi/services/doc_thu.py`."""
     lang: str = Field(min_length=2, max_length=8)
     voice: str = Field("", max_length=80)                    # bỏ trống = giọng mặc định của giới tính
     gender: Literal["Female", "Male"] = "Female"
@@ -506,7 +506,7 @@ class DubJob(BaseModel):
     voices_by: dict[str, dict[str, str] | None] | None = None    # giọng riêng theo giới tính rồi ngôn ngữ {Female: {vi: ...}, Male: {...}}, dùng khi có `cue_genders`
     cut_end: float | None = Field(None, ge=0)    # cắt bỏ phần video từ giây này trở đi (đoạn kết thẻ kênh của Bilibili): video, tiếng và lời gốc đều dừng ở đây
     rate: int = Field(0, ge=-50, le=50)     # tốc độ đọc, % so với mặc định
-    emotion: bool = True                    # LUÔN BẬT (13/11/2026): nhờ DeepSeek gắn nhãn cảm xúc từng dòng lời gốc rồi đọc có biểu cảm (xem services/giong_noi/cam_xuc.py). Không còn là tuỳ chọn: `create_dub_job` ép True dù yêu cầu gửi false; trường giữ lại để đọc tác vụ và yêu cầu cũ
+    emotion: bool = True                    # LUÔN BẬT (13/11/2026): nhờ DeepSeek gắn nhãn cảm xúc từng dòng lời gốc rồi đọc có biểu cảm (xem giong_noi/services/cam_xuc.py). Không còn là tuỳ chọn: `create_dub_job` ép True dù yêu cầu gửi false; trường giữ lại để đọc tác vụ và yêu cầu cũ
     keep_original: bool = True              # khi ghép vào mp4: giữ tiếng gốc làm luồng đầu tiên
     make_zip: bool = False                  # tuỳ chọn: gói tất cả mp3 và phụ đề vào một file .zip
     mux_video: bool = False                 # tuỳ chọn: ngoài các file mp3, ghép thêm các luồng tiếng vào một mp4
@@ -523,7 +523,7 @@ class DubJob(BaseModel):
     music_volume: float = Field(0.25, ge=0, le=1)   # âm lượng nhạc nền so với giọng đọc
     orig_volume: float = Field(0.0, ge=0, le=1)     # giữ tiếng gốc nhỏ phía sau giọng đọc (0 = tắt)
     duck: bool = True                               # tự hạ tiếng gốc khi có giọng đọc
-    genre: str | None = Field(None, pattern=r"^[a-z_]{0,20}$")   # thể loại dịch (xem services/ai/dich.GENRES)
+    genre: str | None = Field(None, pattern=r"^[a-z_]{0,20}$")   # thể loại dịch (xem ai/services/dich.GENRES)
     style_note: str | None = Field(None, max_length=300)         # ghi chú cách dịch riêng
     duration: float | None = None
     name: str = "video"
@@ -757,7 +757,7 @@ class YeuCauKiemTra(BaseModel):
     sau: bool = False                        # kiểm tra sâu: mở cửa sổ trình duyệt thật để thử trang web chat (chậm hơn)
 
 
-# ---------------------------------------------------------------- tab Nội dung (services/noi_dung/)
+# ---------------------------------------------------------------- tab Nội dung (noi_dung/services/)
 
 class NdTrang(BaseModel):
     """Tạo Page. Sửa Page dùng `NdSuaTrang` (mọi trường tuỳ chọn)."""
@@ -872,7 +872,7 @@ class NdXacNhanDang(BaseModel):
 
 
 class ViecTangTao(BaseModel):
-    """Tạo một việc lịch trong một tầng (xem services/he_thong/lich_tang.py)."""
+    """Tạo một việc lịch trong một tầng (xem he_thong/services/lich_tang.py)."""
     loai: str = Field(min_length=1, max_length=40)
     ten: str = Field(min_length=1, max_length=80)
     bat: bool = False                         # mặc định TẮT: việc mới phải được bật có chủ đích

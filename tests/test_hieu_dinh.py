@@ -4,9 +4,9 @@ import json
 import unittest
 from unittest import mock
 
-from backend.services.ai import chat_web, dich_dai
-from backend.services.phu_de import hieu_dinh
-from backend.services.tu_dong_hoa import quy_trinh
+from backend.ai.services import chat_web, dich_dai
+from backend.phu_de.services import hieu_dinh
+from backend.tu_dong_hoa.services import quy_trinh
 
 
 def cues(texts):

@@ -4,8 +4,8 @@ from unittest import mock
 
 import numpy as np
 
-from backend.services.phu_de import do_phu_loi as dp
-from backend.services.phu_de import moc_giong_noi as mg
+from backend.phu_de.services import do_phu_loi as dp
+from backend.phu_de.services import moc_giong_noi as mg
 
 
 def tao_db(tong: float, noi: list) -> np.ndarray:

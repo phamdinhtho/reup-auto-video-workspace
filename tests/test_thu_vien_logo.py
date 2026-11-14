@@ -1,4 +1,4 @@
-"""Thư viện logo của chỉnh sửa tự động (services/dung_video/thu_vien_logo.py): tải lên, dùng lại, xoá; mỗi quy trình chọn logo riêng và video thật sự được chèn logo đó."""
+"""Thư viện logo của chỉnh sửa tự động (dung_video/services/thu_vien_logo.py): tải lên, dùng lại, xoá; mỗi quy trình chọn logo riêng và video thật sự được chèn logo đó."""
 
 import asyncio
 from io import BytesIO
@@ -12,7 +12,7 @@ from unittest import mock
 from fastapi import HTTPException
 
 from backend.mo_hinh import AutoEdit, AutoEditLogo
-from backend.services.dung_video import thu_vien_logo as tv
+from backend.dung_video.services import thu_vien_logo as tv
 
 
 def _png(w=60, h=60, mau=(255, 0, 0, 255), dinh_dang="PNG") -> bytes:
@@ -92,7 +92,7 @@ class ThuVienTest(unittest.TestCase):
         self.assertEqual(tv.danh_sach(), [])
 
     def test_dung_boi_tim_quy_trinh_theo_ma(self):
-        from backend.services.tu_dong_hoa import quy_trinh
+        from backend.tu_dong_hoa.services import quy_trinh
         wfs = [{"id": "1", "name": "A", "options": {"auto_edit": {"logo": {"file": "0123456789abcdef"}}}},
                {"id": "2", "name": "B", "options": {"auto_edit": {"logo": {}}}},
                {"id": "3", "name": "C", "options": {}}]
@@ -134,12 +134,12 @@ class RouteTest(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp, True)
         for p in (mock.patch.object(tv, "THU_MUC", self.tmp / "thu_vien"),
-                  mock.patch("backend.routes.dung_video.chinh_sua._yeu_cau_bien_tap", lambda: None)):
+                  mock.patch("backend.dung_video.routes.chinh_sua._yeu_cau_bien_tap", lambda: None)):
             p.start()
             self.addCleanup(p.stop)
 
     def test_them_liet_ke_lay_file_va_xoa(self):
-        from backend.routes.dung_video import chinh_sua as r
+        from backend.dung_video.routes import chinh_sua as r
 
         class Yeu:
             def __init__(self, du_lieu): self.du_lieu = du_lieu
@@ -157,7 +157,7 @@ class RouteTest(unittest.TestCase):
         self.assertEqual(e.exception.status_code, 404)
 
     def test_logo_qua_lon_bi_chan_khi_dang_doc(self):
-        from backend.routes.dung_video import chinh_sua as r
+        from backend.dung_video.routes import chinh_sua as r
 
         class Lon:
             async def stream(self):
@@ -170,7 +170,7 @@ class RouteTest(unittest.TestCase):
 
 
 def _co_ffmpeg() -> bool:
-    from backend.services.he_thong.co_so_tac_vu import FFMPEG
+    from backend.he_thong.services.co_so_tac_vu import FFMPEG
     try:
         subprocess.run([FFMPEG, "-version"], capture_output=True, timeout=10, check=True)
         return True
@@ -183,14 +183,14 @@ class ChenLogoThatTest(unittest.TestCase):
     """Chạy thật `_auto_edit` với logo riêng của quy trình: logo đỏ phải xuất hiện ở góc dưới phải của video xanh."""
 
     def setUp(self):
-        from backend.services.giong_noi import long_tieng
+        from backend.giong_noi.services import long_tieng
         self.long_tieng = long_tieng
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp, True)
         for p in (mock.patch.object(tv, "THU_MUC", self.tmp / "thu_vien"), mock.patch.object(long_tieng, "THU_MUC_BIEN_TAP", self.tmp / "bien_tap")):
             p.start()
             self.addCleanup(p.stop)
-        from backend.services.he_thong.co_so_tac_vu import FFMPEG
+        from backend.he_thong.services.co_so_tac_vu import FFMPEG
         self.FFMPEG = FFMPEG
         self.video = self.tmp / "nguon.mp4"
         subprocess.run([FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=0x1030c0:s=320x240:d=2:r=25", "-pix_fmt", "yuv420p", str(self.video)], check=True)

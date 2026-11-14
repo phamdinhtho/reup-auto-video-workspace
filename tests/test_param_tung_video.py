@@ -7,10 +7,10 @@ from unittest import mock
 from fastapi import HTTPException
 
 from backend.mo_hinh import LibraryParams, WorkflowOptions
-from backend.routes.kho_video import kho as route
-from backend.services.dung_video import quy_trinh_chuan as chuan
-from backend.services.kho_video import kho as lib
-from backend.services.tu_dong_hoa import quy_trinh
+from backend.kho_video.routes import kho as route
+from backend.dung_video.services import quy_trinh_chuan as chuan
+from backend.kho_video.services import kho as lib
+from backend.tu_dong_hoa.services import quy_trinh
 
 CUES = [[0.0, 1.0, "Hello everyone"], [1.0, 1.0, "Welcome back"]]
 VOICES_BY = {"Female": {"vi": "vieneu:Trúc Ly"}, "Male": {"vi": "vieneu:Adam bựa"}}

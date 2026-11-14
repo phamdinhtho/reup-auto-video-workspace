@@ -1,4 +1,4 @@
-"""Nghe thử giọng đọc bằng văn bản người dùng dán vào (`POST /api/dub/sample`, `services/giong_noi/doc_thu.py`): làm sạch văn bản (bỏ số thứ tự dòng, mốc thời gian
+"""Nghe thử giọng đọc bằng văn bản người dùng dán vào (`POST /api/dub/sample`, `giong_noi/services/doc_thu.py`): làm sạch văn bản (bỏ số thứ tự dòng, mốc thời gian
 .srt), đọc từng dòng bằng đường đọc của lồng tiếng rồi ghép có khoảng nghỉ, và các lỗi của route. Giọng đọc được thay bằng giọng giả; ffmpeg thật chỉ để giải mã."""
 
 import asyncio
@@ -11,8 +11,8 @@ import wave
 from fastapi import HTTPException
 
 from backend.mo_hinh import DocThuVanBan
-from backend.routes.giong_noi import long_tieng as route
-from backend.services.giong_noi import doc_thu, long_tieng
+from backend.giong_noi.routes import long_tieng as route
+from backend.giong_noi.services import doc_thu, long_tieng
 
 from tests.moi_truong_long_tieng import HAVE_FFMPEG
 
@@ -134,7 +134,7 @@ class RouteTest(unittest.TestCase):
             return GIONG
         for p in (mock.patch.object(route, "_yeu_cau_bien_tap", lambda: None), mock.patch.object(route, "_tts_installed", lambda: True),
                   mock.patch.object(route, "_list_voices", danh_sach_giong),
-                  mock.patch("backend.services.giong_noi.giong_vieneu.san_sang", return_value=False)):       # máy có VieNeu hay không cũng chọn giọng edge-tts như nhau
+                  mock.patch("backend.giong_noi.services.giong_vieneu.san_sang", return_value=False)):       # máy có VieNeu hay không cũng chọn giọng edge-tts như nhau
             p.start()
             self.addCleanup(p.stop)
 

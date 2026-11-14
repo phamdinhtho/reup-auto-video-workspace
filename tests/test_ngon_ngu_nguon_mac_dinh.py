@@ -3,8 +3,8 @@ import unittest
 from unittest import mock
 
 from backend.mo_hinh import WorkflowOptions
-from backend.services.ai import dich
-from backend.services.tu_dong_hoa import quy_trinh
+from backend.ai.services import dich
+from backend.tu_dong_hoa.services import quy_trinh
 
 CUES = [[0.0, 1.0, "Hello everyone"], [1.0, 1.0, "Welcome back"]]
 
@@ -87,7 +87,7 @@ class HardSubParamTest(unittest.TestCase):
         self.assertEqual(info["hardSubLang"], "zh")
 
     def test_params_are_stored_and_cleared(self):
-        from backend.services.kho_video import kho as lib
+        from backend.kho_video.services import kho as lib
         item = {"id": "p1", "platform": "Douyin"}
         with mock.patch.object(lib, "LIBRARY_ENABLED", True), mock.patch.object(lib, "_load_index", return_value=[item]), \
              mock.patch.object(lib, "_save_index") as save:

@@ -14,10 +14,10 @@ from unittest import mock
 
 from fastapi import HTTPException
 
-from backend.services.ai import chinh_sua_bai_dang as chinh_sua_ai
-from backend.services.tai_ve import bai_dang_youtube as nguon
-from backend.services.tu_dong_hoa import bai_dang as bd
-from backend.services.tu_dong_hoa import dang_trinh_duyet as dang
+from backend.ai.services import chinh_sua_bai_dang as chinh_sua_ai
+from backend.tai_ve.services import bai_dang_youtube as nguon
+from backend.tu_dong_hoa.services import bai_dang as bd
+from backend.tu_dong_hoa.services import dang_trinh_duyet as dang
 
 
 # ---------------------------------------------------------------- dữ liệu giả của trang YouTube

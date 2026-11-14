@@ -1,4 +1,4 @@
-"""Series nhiều phần (services/kho_video/chuoi_phan.py): nhận diện "Phần N", so khớp series theo kênh nguồn, bảng mới, lời nhắc AI và nối vào bước viết tên.
+"""Series nhiều phần (kho_video/services/chuoi_phan.py): nhận diện "Phần N", so khớp series theo kênh nguồn, bảng mới, lời nhắc AI và nối vào bước viết tên.
 Mọi thứ trong thư mục tạm; AI được giả (không gọi chat web)."""
 
 from pathlib import Path
@@ -7,10 +7,10 @@ import tempfile
 import unittest
 from unittest import mock
 
-from backend.services.ai import dich
-from backend.services.he_thong import csdl_chinh
-from backend.services.kho_video import chuoi_phan
-from backend.services.tu_dong_hoa import quy_trinh
+from backend.ai.services import dich
+from backend.he_thong.services import csdl_chinh
+from backend.kho_video.services import chuoi_phan
+from backend.tu_dong_hoa.services import quy_trinh
 
 
 class TachPhanTest(unittest.TestCase):
@@ -198,7 +198,7 @@ class QuetKhoTest(NenSeries):
         return m
 
     def quet(self, kho_gia, thu=False):
-        with mock.patch("backend.services.kho_video.kho.list_items", return_value=kho_gia):
+        with mock.patch("backend.kho_video.services.kho.list_items", return_value=kho_gia):
             return chuoi_phan.quet_kho(thu)
 
     def kho_mau(self):
@@ -398,7 +398,7 @@ class SeriesCuaCacPhanTest(NenSeries):
     def test_quet_kho_bo_qua_cac_phan_va_video_goc_da_chia(self):
         muc = [dict(self.muc("p2"), title="Phim Phần 2 (1/2)", meta_vi={"title": "Tên Phim Phần 2"}, part_of={"source_id": "a1", "so_phan": 1, "tong": 2}),
                dict(self.muc("a1"), title="Phim Phần 3", meta_vi={"title": "Tên Phim Phần 3"}, split_into=["p2"])]
-        with mock.patch("backend.services.kho_video.kho.list_items", return_value=muc):
+        with mock.patch("backend.kho_video.services.kho.list_items", return_value=muc):
             tk = chuoi_phan.quet_kho()
         self.assertEqual((tk["co_so_phan"], tk["da_ghi"]), (0, 0), "phần chia và video gốc đã chia không bị quét theo số phần trong tên")
         chuoi_phan.dang_ky_tu_ban_luu(muc[0], muc[0]["title"], "Tên Phim - Phần 2")

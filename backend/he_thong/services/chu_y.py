@@ -1,0 +1,117 @@
+"""Gom việc cần người dùng để mắt tới cho Tổng quan: video lỗi/tạm dừng, gửi Studio lỗi, cookie sắp hết hạn,
+quy trình theo lịch lỗi cả lượt, ổ đĩa sắp đầy. `gom_chu_y` là hàm thuần để dễ kiểm tra;
+`chup_trang_thai` đọc dữ liệu thật rồi gọi hàm đó."""
+
+import shutil
+import time
+
+from backend.tai_ve.services import cookie_nen_tang as cookie
+from backend.kho_video.services import kho
+from backend.tu_dong_hoa.services import gui_studio
+from backend.tu_dong_hoa.services import quy_trinh
+
+MUC_HIEN_RIENG = 5                   # số video lỗi/tạm dừng/Studio lỗi nêu tên riêng; phần còn lại gộp một dòng
+MUC_TOI_DA = 12
+LOI_GAN_DAY = 24 * 3600              # chỉ nhắc lượt chạy lỗi trong 24 giờ gần nhất
+DUNG_LUONG_CANH_BAO = 10 * 1024 ** 3 # còn dưới 10 GB: cảnh báo
+DUNG_LUONG_NGHIEM_TRONG = 3 * 1024 ** 3  # còn dưới 3 GB: lỗi (tải/dựng video có thể hỏng giữa chừng)
+
+LOI, CANH_BAO = "error", "warn"
+
+
+def _muc_chu_y(khoa, muc_do, tieu_de, chi_tiet="", lien_ket=None, hanh_dong=None, lenh=None):
+    """Một dòng "cần chú ý"; liên kết mở trang trong app, lệnh là hành động cho giao diện."""
+    return {"key": khoa, "level": muc_do, "title": tieu_de, "detail": chi_tiet, "href": lien_ket, "action": hanh_dong, "do": lenh}
+
+
+def _dung_luong_gb(dung_luong: float) -> str:
+    return f"{dung_luong / 1024 ** 3:.1f} GB"
+
+
+def _mo_muc_kho(ma_muc: str) -> str:
+    return "library.html?open=" + ma_muc
+
+
+def _xu_ly_muc(cac_muc: list) -> list:
+    ket_qua = []
+    muc_nguon = [muc for muc in cac_muc if not muc.get("missing") and not muc.get("product")]
+    muc_loi = [muc for muc in muc_nguon if (muc.get("flow") or {}).get("status") == "error"]
+    for muc in muc_loi[:MUC_HIEN_RIENG]:
+        dau = muc["flow"]
+        so_lan = f"đã thử {dau.get('attempts')} lần" if dau.get("attempts") else "chưa tự thử lại"
+        ket_qua.append(_muc_chu_y("flow:" + muc["id"], LOI, "Video xử lý lỗi: " + (muc.get("title") or "(không có tiêu đề)"),
+                                  f"{dau.get('error') or 'Không rõ lý do'} ({so_lan})", _mo_muc_kho(muc["id"]), "Mở video"))
+    if len(muc_loi) > MUC_HIEN_RIENG:
+        ket_qua.append(_muc_chu_y("flow:more", LOI, f"Còn {len(muc_loi) - MUC_HIEN_RIENG} video xử lý lỗi nữa", "Lọc \"Lỗi\" ở Quy trình để xem hết.",
+                                  "flow.html", "Mở Quy trình"))
+    muc_tam_dung = [muc for muc in muc_nguon if (muc.get("flow") or {}).get("status") == "paused"]
+    for muc in muc_tam_dung[:MUC_HIEN_RIENG]:
+        ket_qua.append(_muc_chu_y("paused:" + muc["id"], CANH_BAO, "Video đang tạm dừng: " + (muc.get("title") or "(không có tiêu đề)"),
+                                  "Chờ bạn duyệt hoặc bấm tiếp tục.", _mo_muc_kho(muc["id"]), "Mở video"))
+    if len(muc_tam_dung) > MUC_HIEN_RIENG:
+        ket_qua.append(_muc_chu_y("paused:more", CANH_BAO, f"Còn {len(muc_tam_dung) - MUC_HIEN_RIENG} video tạm dừng nữa", "", "flow.html", "Mở Quy trình"))
+    # Thành phẩm gửi Studio lỗi: tự gửi lại tối đa AUTO_MAX_RETRIES lần, hết lượt mới cần người
+    muc_gui_loi = [muc for muc in cac_muc if not muc.get("missing") and (muc.get("publish") or {}).get("status") == "error"]
+    for muc in muc_gui_loi[:MUC_HIEN_RIENG]:
+        thong_tin_gui = muc["publish"]
+        so_lan_con = gui_studio.AUTO_MAX_RETRIES - (thong_tin_gui.get("attempts") or 0)
+        goi_y = f"Còn {so_lan_con} lần tự gửi lại." if so_lan_con > 0 else "Hết lượt tự gửi lại, hãy gửi tay."
+        ket_qua.append(_muc_chu_y("publish:" + muc["id"], LOI if so_lan_con <= 0 else CANH_BAO, "Gửi Studio lỗi: " + (muc.get("title") or "(không có tiêu đề)"),
+                                  f"{thong_tin_gui.get('error') or 'Không rõ lý do'}. {goi_y}", _mo_muc_kho(muc["id"]), "Mở video"))
+    if len(muc_gui_loi) > MUC_HIEN_RIENG:
+        ket_qua.append(_muc_chu_y("publish:more", CANH_BAO, f"Còn {len(muc_gui_loi) - MUC_HIEN_RIENG} thành phẩm gửi Studio lỗi nữa", "", "library.html", "Mở Kho"))
+    return ket_qua
+
+
+def _cookie(trang_thai: dict) -> list:
+    ket_qua = []
+    for nen_tang in (trang_thai or {}).get("platforms") or []:
+        ten = nen_tang.get("platform")
+        if nen_tang.get("expired"):
+            ket_qua.append(_muc_chu_y("cookie:" + ten, LOI, f"Cookie {ten} đã hết hạn", "Tải/phân tích video cần đăng nhập sẽ lỗi cho tới khi đăng nhập lại.",
+                                      hanh_dong="Mở Cài đặt", lenh="settings"))
+        elif nen_tang.get("expiring_soon"):
+            ket_qua.append(_muc_chu_y("cookie:" + ten, CANH_BAO, f"Cookie {ten} sắp hết hạn", f"Hết hạn: {(nen_tang.get('expires_at') or '')[:10]}.",
+                                      hanh_dong="Mở Cài đặt", lenh="settings"))
+    return ket_qua
+
+
+def _luot_quy_trinh(cac_luot: list, hien_tai: float) -> list:
+    ket_qua = []
+    for luot in cac_luot or []:
+        luc_xong = luot.get("finished_at")
+        if luot.get("error") and luc_xong and hien_tai - luc_xong < LOI_GAN_DAY and luot.get("status") not in ("running", "preparing", "queued", "paused"):
+            ket_qua.append(_muc_chu_y("run:" + str(luot.get("workflow_id") or luot.get("id")), LOI, f"Quy trình {luot.get('name') or ''} dừng vì lỗi",
+                                      str(luot["error"])[:200], "schedule.html", "Mở Lịch"))
+    return ket_qua
+
+
+def _o_dia(con_trong: int | None) -> list:
+    if con_trong is None or con_trong >= DUNG_LUONG_CANH_BAO:
+        return []
+    muc_do = LOI if con_trong < DUNG_LUONG_NGHIEM_TRONG else CANH_BAO
+    return [_muc_chu_y("disk", muc_do, f"Ổ chứa Kho còn {_dung_luong_gb(con_trong)}", "Tải và dựng video cần nhiều chỗ trống; hãy dọn Kho.", "library.html", "Mở Kho")]
+
+
+def gom_chu_y(cac_muc: list, trang_thai_cookie: dict, cac_luot: list, dung_luong_con: int | None, hien_tai: float | None = None) -> list:
+    """Danh sách việc cần chú ý, lỗi lên trước, tối đa MUC_TOI_DA."""
+    hien_tai = time.time() if hien_tai is None else hien_tai
+    ket_qua = _xu_ly_muc(cac_muc) + _cookie(trang_thai_cookie) + _luot_quy_trinh(cac_luot, hien_tai) + _o_dia(dung_luong_con)
+    ket_qua.sort(key=lambda muc: 0 if muc["level"] == LOI else 1)   # sort ổn định: giữ thứ tự gom trong cùng mức
+    return ket_qua[:MUC_TOI_DA]
+
+
+def _dung_luong_con_lai() -> int | None:
+    duong_dan = kho.LIBRARY_DIR
+    while not duong_dan.exists() and duong_dan != duong_dan.parent:
+        duong_dan = duong_dan.parent
+    try:
+        return shutil.disk_usage(duong_dan).free
+    except OSError:
+        return None
+
+
+def chup_trang_thai() -> dict:
+    cac_muc = [kho.public_item(muc) for muc in kho.list_items()]
+    cac_muc_chu_y = gom_chu_y(cac_muc, cookie.trang_thai(), quy_trinh.public_runs(), _dung_luong_con_lai())
+    return {"entries": cac_muc_chu_y, "errors": sum(1 for muc in cac_muc_chu_y if muc["level"] == LOI), "now": time.time()}

@@ -1,4 +1,4 @@
-"""Sao lưu và khôi phục cấu hình (services/he_thong/sao_luu_cau_hinh.py), không chứa bí mật."""
+"""Sao lưu và khôi phục cấu hình (he_thong/services/sao_luu_cau_hinh.py), không chứa bí mật."""
 
 import asyncio
 import json
@@ -9,14 +9,14 @@ from unittest import mock
 
 from fastapi import HTTPException
 
-from backend.routes.he_thong import sao_luu as tuyen_sao_luu
+from backend.he_thong.routes import sao_luu as tuyen_sao_luu
 from backend.mo_hinh import YeuCauKhoiPhucSaoLuu
-from backend.services.he_thong import sao_luu_cau_hinh as dich_vu_sao_luu
-from backend.services.kho_video import kho as lib
-from backend.services.kho_video import kenh as profiles_mod
-from backend.services.tu_dong_hoa import lich as schedule_mod
-from backend.services.tu_dong_hoa import gui_studio as studio_mod
-from backend.services.tu_dong_hoa import quy_trinh as wf_mod
+from backend.he_thong.services import sao_luu_cau_hinh as dich_vu_sao_luu
+from backend.kho_video.services import kho as lib
+from backend.kho_video.services import kenh as profiles_mod
+from backend.tu_dong_hoa.services import lich as schedule_mod
+from backend.tu_dong_hoa.services import gui_studio as studio_mod
+from backend.tu_dong_hoa.services import quy_trinh as wf_mod
 
 
 def wf(wid="w1", name="Quy trình A", **kw):

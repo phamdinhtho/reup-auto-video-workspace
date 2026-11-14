@@ -1,4 +1,4 @@
-"""Ảnh nền mẫu của khung demo Chỉnh sửa tự động, lưu theo quy trình (services/tu_dong_hoa/nen_mau_quy_trinh.py)."""
+"""Ảnh nền mẫu của khung demo Chỉnh sửa tự động, lưu theo quy trình (tu_dong_hoa/services/nen_mau_quy_trinh.py)."""
 
 import asyncio
 from io import BytesIO
@@ -10,7 +10,7 @@ from unittest import mock
 
 from fastapi import HTTPException
 
-from backend.services.tu_dong_hoa import nen_mau_quy_trinh as nm
+from backend.tu_dong_hoa.services import nen_mau_quy_trinh as nm
 
 
 def _anh(w=300, h=500, dinh_dang="PNG", mau=(200, 40, 40, 255)) -> bytes:
@@ -82,7 +82,7 @@ class RouteTest(unittest.TestCase):
             self.addCleanup(p.stop)
 
     def test_dat_anh_nen_va_lay_lai(self):
-        from backend.routes.tu_dong_hoa import quy_trinh_theo_lich as r
+        from backend.tu_dong_hoa.routes import quy_trinh_theo_lich as r
 
         class Yeu:
             def __init__(self, du_lieu): self.du_lieu = du_lieu
@@ -100,7 +100,7 @@ class RouteTest(unittest.TestCase):
         self.assertEqual(e.exception.status_code, 404)
 
     def test_anh_qua_lon_bi_chan_khi_dang_doc(self):
-        from backend.routes.tu_dong_hoa import quy_trinh_theo_lich as r
+        from backend.tu_dong_hoa.routes import quy_trinh_theo_lich as r
 
         class Lon:
             async def stream(self):

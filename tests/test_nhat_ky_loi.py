@@ -1,13 +1,13 @@
-"""Nhật ký lỗi tập trung (services/he_thong/nhat_ky_loi.py): gom, sắp xếp, bỏ trùng và khối chẩn đoán."""
+"""Nhật ký lỗi tập trung (he_thong/services/nhat_ky_loi.py): gom, sắp xếp, bỏ trùng và khối chẩn đoán."""
 
 import asyncio
 from datetime import datetime
 import unittest
 from unittest import mock
 
-from backend.routes.he_thong import nhat_ky_loi as cac_tuyen
-from backend.services.he_thong import nhat_ky_loi as nhat_ky
-from backend.services.kho_video import kho as lib
+from backend.he_thong.routes import nhat_ky_loi as cac_tuyen
+from backend.he_thong.services import nhat_ky_loi as nhat_ky
+from backend.kho_video.services import kho as lib
 
 
 def moc_gio(gio, phut=0, ngay=15):

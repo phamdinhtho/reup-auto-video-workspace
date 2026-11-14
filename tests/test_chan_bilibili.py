@@ -1,5 +1,5 @@
 """Lớp bảo vệ gọi Bilibili: nhớ kết quả, dùng lại mã thiết bị, nghỉ lâu dần sau 412, dùng bản cũ khi bị chặn,
-nhớ qua lần khởi động lại, trình duyệt thật làm đường dẫn dự phòng (services/tai_ve/kham_pha.py)."""
+nhớ qua lần khởi động lại, trình duyệt thật làm đường dẫn dự phòng (tai_ve/services/kham_pha.py)."""
 
 import json
 from pathlib import Path
@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from backend.services.tai_ve import kham_pha
+from backend.tai_ve.services import kham_pha
 
 
 class FakeResp:

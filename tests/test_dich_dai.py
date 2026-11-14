@@ -4,7 +4,7 @@ liên tiếp, rà lại cho nhất quán."""
 import unittest
 from unittest import mock
 
-from backend.services.ai import chat_web, chatgpt_web, dich_dai
+from backend.ai.services import chat_web, chatgpt_web, dich_dai
 
 
 def lines(n: int) -> list:
@@ -473,7 +473,7 @@ class VideoContextTest(SeriesCase):
         return dich_dai.translate_series(texts, "vi", video=video)
 
     def test_every_draft_and_polish_request_carries_the_video_background(self):
-        from backend.services.ai.dich import video_context
+        from backend.ai.services.dich import video_context
         chat = FakeChat()
         video = video_context("兰州马拉松", "1500米海拔，雨中完赛")
         res = self.run_with_video(lines(70), chat, video)
@@ -488,14 +488,14 @@ class VideoContextTest(SeriesCase):
         self.assertTrue(all("Background of the video" not in s for s, _ in chat.calls))
 
     def test_video_context_is_trimmed_and_empty_gives_none(self):
-        from backend.services.ai.dich import VIDEO_CONTEXT_MAX, video_context
+        from backend.ai.services.dich import VIDEO_CONTEXT_MAX, video_context
         self.assertIsNone(video_context("", None))
         long = video_context("T", "x" * 5000)
         self.assertLessEqual(len(long), VIDEO_CONTEXT_MAX + 40)
         self.assertIn("title: T.", long)
 
     def test_instruction_includes_background_for_the_short_path_too(self):
-        from backend.services.ai import dich
+        from backend.ai.services import dich
         self.assertIn("Background of the video", dich._ai_instruction("vi", None, None, "title: abc"))
         self.assertNotIn("Background of the video", dich._ai_instruction("vi", None, None))
 

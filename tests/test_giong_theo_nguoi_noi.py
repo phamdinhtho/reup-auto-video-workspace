@@ -12,8 +12,8 @@ from unittest import mock
 import numpy as np
 
 from backend.mo_hinh import WorkflowOptions
-from backend.services.giong_noi import long_tieng, nhan_dien_gioi_tinh as ngt
-from backend.services.tu_dong_hoa import quy_trinh
+from backend.giong_noi.services import long_tieng, nhan_dien_gioi_tinh as ngt
+from backend.tu_dong_hoa.services import quy_trinh
 
 FFMPEG = shutil.which("ffmpeg")
 

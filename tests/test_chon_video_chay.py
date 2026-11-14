@@ -1,11 +1,11 @@
-"""Chạy ngay một quy trình theo lịch với video do người dùng CHỈ ĐỊNH (services/tu_dong_hoa/quy_trinh.py: `_chon_theo_ma`, `run_now(item_ids=)`, `_public()["pick"]`)."""
+"""Chạy ngay một quy trình theo lịch với video do người dùng CHỈ ĐỊNH (tu_dong_hoa/services/quy_trinh.py: `_chon_theo_ma`, `run_now(item_ids=)`, `_public()["pick"]`)."""
 
 import unittest
 from unittest import mock
 
 from fastapi import HTTPException
 
-from backend.services.tu_dong_hoa import quy_trinh
+from backend.tu_dong_hoa.services import quy_trinh
 
 
 def _muc(ma, flow=None, nen_tang="YouTube", kenh="Kênh A", **kw):

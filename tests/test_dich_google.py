@@ -6,7 +6,7 @@ import unittest
 import urllib.error
 from unittest import mock
 
-from backend.services.ai import dich
+from backend.ai.services import dich
 
 
 class FakeResp(io.BytesIO):

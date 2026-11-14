@@ -5,8 +5,8 @@ import tempfile
 import unittest
 from unittest import mock
 
-from backend.services.giong_noi import long_tieng as dub
-from backend.services.kho_video import kho as lib
+from backend.giong_noi.services import long_tieng as dub
+from backend.kho_video.services import kho as lib
 
 
 def _item(i):

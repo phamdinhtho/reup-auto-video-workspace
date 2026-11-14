@@ -1,4 +1,4 @@
-"""Tự chia video dài thành nhiều phần (services/dung_video/chia_video_dai.py) và nối vào quy trình (quy_trinh._chia_cac_video_dai, _nhan_phan, _snapshot).
+"""Tự chia video dài thành nhiều phần (dung_video/services/chia_video_dai.py) và nối vào quy trình (quy_trinh._chia_cac_video_dai, _nhan_phan, _snapshot).
 
 Chạy ffmpeg thật trên video mẫu 15 phút nhỏ (160x90, khung khoá mỗi 2 giây); Kho tạm, không đụng dữ liệu thật."""
 
@@ -12,10 +12,10 @@ from unittest import mock
 from fastapi import HTTPException
 
 from backend.mo_hinh import WorkflowOptions
-from backend.services.dung_video import chia_video_dai as cv
-from backend.services.he_thong import co_so_tac_vu
-from backend.services.kho_video import kho as lib
-from backend.services.tu_dong_hoa import quy_trinh
+from backend.dung_video.services import chia_video_dai as cv
+from backend.he_thong.services import co_so_tac_vu
+from backend.kho_video.services import kho as lib
+from backend.tu_dong_hoa.services import quy_trinh
 
 FFMPEG = shutil.which("ffmpeg")
 FFPROBE = shutil.which("ffprobe")
@@ -321,7 +321,7 @@ class ChiaThatTest(unittest.TestCase):
         self.assertEqual([i["id"] for i in quy_trinh._eligible_items([], [], "wf1")], ["a1"], "chia lỗi thì video vẫn được xử lý nguyên")
 
     def test_the_split_original_is_not_counted_as_unprocessed_but_its_parts_are(self):
-        from backend.services import tang
+        from backend import tang
         self._muc()
         self.assertEqual(tang.thong_ke()["luu_tru"]["chua_xu_ly"], 1)
         cv.chia_muc("a1", 6, 5, giu_goc=True)                                              # 15 phút -> 3 phần, giữ file gốc

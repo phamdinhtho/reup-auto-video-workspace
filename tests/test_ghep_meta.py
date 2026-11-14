@@ -2,8 +2,8 @@
 import unittest
 from unittest import mock
 
-from backend.services.ai import chatgpt_web, dich
-from backend.services.tu_dong_hoa import quy_trinh
+from backend.ai.services import chatgpt_web, dich
+from backend.tu_dong_hoa.services import quy_trinh
 
 CUES = [[0.0, 2.0, "大家好"], [2.0, 2.0, "今天吃自助"]]
 

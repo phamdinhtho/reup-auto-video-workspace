@@ -1,4 +1,4 @@
-"""Quản lý nhiều key AI dịch và liệt kê model (services/ai/dich.py)."""
+"""Quản lý nhiều key AI dịch và liệt kê model (ai/services/dich.py)."""
 
 import json
 import os
@@ -9,7 +9,7 @@ from unittest import mock
 
 from fastapi import HTTPException
 
-from backend.services.ai import dich as tr
+from backend.ai.services import dich as tr
 
 SECRET = "AIzaSyFAKE-SECRET-VALUE-1234567890"
 

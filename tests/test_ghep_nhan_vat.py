@@ -1,4 +1,4 @@
-"""Ảnh bìa kiểu GHÉP NHÂN VẬT (services/dung_video/tach_nhan_vat.py, `lam_moi_thumbnail.soan_prompt(kieu="ghep")`, `quy_trinh.tao_anh_bia_moi(kieu="nhan_vat")`).
+"""Ảnh bìa kiểu GHÉP NHÂN VẬT (dung_video/services/tach_nhan_vat.py, `lam_moi_thumbnail.soan_prompt(kieu="ghep")`, `quy_trinh.tao_anh_bia_moi(kieu="nhan_vat")`).
 
 Không cần mô hình ONNX thật: phần dò mặt, nhận dạng mặt, tách người được giả bằng `mock` để kiểm logic chọn người, loại trùng, cắt, bố cục và nối vào quy trình.
 Một test chạy mô hình tách thật khi thư mục `Tools\\tach-nhan-vat` có đủ file (bỏ qua nếu không)."""
@@ -11,9 +11,9 @@ from unittest import mock
 import numpy as np
 
 from backend.mo_hinh import WorkflowOptions
-from backend.services.ai import lam_moi_thumbnail
-from backend.services.dung_video import anh_bia_moi, quy_trinh_chuan, tach_nhan_vat as nv
-from backend.services.tu_dong_hoa import quy_trinh
+from backend.ai.services import lam_moi_thumbnail
+from backend.dung_video.services import anh_bia_moi, quy_trinh_chuan, tach_nhan_vat as nv
+from backend.tu_dong_hoa.services import quy_trinh
 
 
 def _mat(x, y, w, h, diem=0.95, lech=0.0):

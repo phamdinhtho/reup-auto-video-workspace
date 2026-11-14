@@ -1,4 +1,4 @@
-"""Kiểm tra vòng tự đồng bộ và tự gửi lại sang Studio (services/tu_dong_hoa/gui_studio.py) với Studio được thay bằng mock."""
+"""Kiểm tra vòng tự đồng bộ và tự gửi lại sang Studio (tu_dong_hoa/services/gui_studio.py) với Studio được thay bằng mock."""
 
 from pathlib import Path
 import tempfile
@@ -7,9 +7,9 @@ from unittest import mock
 
 from fastapi import HTTPException
 
-from backend.services.dung_video import quy_trinh_chuan
-from backend.services.kho_video import kho as lib
-from backend.services.tu_dong_hoa import gui_studio
+from backend.dung_video.services import quy_trinh_chuan
+from backend.kho_video.services import kho as lib
+from backend.tu_dong_hoa.services import gui_studio
 
 
 def _ok_studio(page_items=None):

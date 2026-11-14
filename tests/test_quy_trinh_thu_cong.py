@@ -8,10 +8,10 @@ from unittest import mock
 from fastapi import HTTPException
 
 from backend.mo_hinh import WorkflowOptions
-from backend.services.he_thong import co_so_tac_vu
-from backend.services.kho_video import kho as lib
-from backend.services.dung_video import quy_trinh_chuan
-from backend.services.tu_dong_hoa import quy_trinh
+from backend.he_thong.services import co_so_tac_vu
+from backend.kho_video.services import kho as lib
+from backend.dung_video.services import quy_trinh_chuan
+from backend.tu_dong_hoa.services import quy_trinh
 
 from tests.moi_truong_long_tieng import HAVE_FFMPEG, DubEnvCase
 

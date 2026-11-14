@@ -1,11 +1,11 @@
-"""Bảng lỗi AI web chat (services/ai/loi_ai_web.py): ghi, gộp lỗi trùng, bỏ qua lỗi không đáng ghi, đánh dấu đã sửa, xoá, và hàm bọc không đổi hành vi."""
+"""Bảng lỗi AI web chat (ai/services/loi_ai_web.py): ghi, gộp lỗi trùng, bỏ qua lỗi không đáng ghi, đánh dấu đã sửa, xoá, và hàm bọc không đổi hành vi."""
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from backend.services.ai import chat_web, loi_ai_web as loi
-from backend.services.he_thong import csdl_chinh
+from backend.ai.services import chat_web, loi_ai_web as loi
+from backend.he_thong.services import csdl_chinh
 
 
 class LoiAiWebTest(unittest.TestCase):
@@ -134,7 +134,7 @@ class LoiAiWebTest(unittest.TestCase):
         self.assertEqual(str(ctx.exception), "lỗi gốc")
 
     def test_cac_ham_vao_cua_module_ai_da_duoc_boc(self):
-        from backend.services.ai import chatgpt_web, claude_web, gemini_web, grok_web, meta_web, qwen_web
+        from backend.ai.services import chatgpt_web, claude_web, gemini_web, grok_web, meta_web, qwen_web
         for ham in (chat_web.ask, chat_web.ocr_images, chatgpt_web.ask, claude_web.ask, gemini_web.generate_cover, grok_web.ocr_images,
                     grok_web.nghe_am_thanh, qwen_web.ocr_images, qwen_web.nghe_am_thanh, meta_web.ask_video, meta_web.ocr_images, meta_web.generate_cover):
             self.assertTrue(hasattr(ham, "__wrapped__"), ham.__qualname__)

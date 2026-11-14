@@ -10,10 +10,10 @@ import tempfile
 import unittest
 
 from backend.mo_hinh import AutoEdit, EditJob, EditWatermark, WorkflowOptions
-from backend.services.dung_video import bien_tap, quy_trinh_chuan
-from backend.services.he_thong.co_so_tac_vu import FFMPEG, FFPROBE
-from backend.services.phu_de import dot_phu_de
-from backend.services.tu_dong_hoa import quy_trinh
+from backend.dung_video.services import bien_tap, quy_trinh_chuan
+from backend.he_thong.services.co_so_tac_vu import FFMPEG, FFPROBE
+from backend.phu_de.services import dot_phu_de
+from backend.tu_dong_hoa.services import quy_trinh
 
 VIDEO = ("/tmp/v.mp4", "mp4", {"has_video": True, "vcodec": "h264", "acodec": "aac"})
 

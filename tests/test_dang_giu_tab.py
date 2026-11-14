@@ -5,7 +5,7 @@ import threading
 import unittest
 from unittest import mock
 
-from backend.services.tu_dong_hoa import dang_trinh_duyet as dang
+from backend.tu_dong_hoa.services import dang_trinh_duyet as dang
 
 
 class DongHo:

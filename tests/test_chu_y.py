@@ -1,10 +1,10 @@
-"""Tổng quan "Cần chú ý" (services/he_thong/chu_y.py): gom việc cần người để mắt tới."""
+"""Tổng quan "Cần chú ý" (he_thong/services/chu_y.py): gom việc cần người để mắt tới."""
 
 import unittest
 from unittest import mock
 
-from backend.services.he_thong import chu_y
-from backend.services.kho_video import kho
+from backend.he_thong.services import chu_y
+from backend.kho_video.services import kho
 
 GIB = 1024 ** 3
 

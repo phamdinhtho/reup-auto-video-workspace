@@ -3,7 +3,7 @@ import time
 import unittest
 from unittest import mock
 
-from backend.services.ai import chat_web
+from backend.ai.services import chat_web
 
 
 class CheckTest(unittest.TestCase):

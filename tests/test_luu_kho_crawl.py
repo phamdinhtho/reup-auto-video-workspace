@@ -8,12 +8,12 @@ from unittest import mock
 
 from fastapi import HTTPException
 
-from backend.services.kho_video import kho as lib
-from backend.services.kho_video import crawl_kenh as crawl
-from backend.services.kho_video import luu_vao_kho as save
-from backend.services.kho_video import kenh
-from backend.services.tai_ve import snap_wc
-from backend.services.tai_ve.phan_tich_video import LOI_CHI_THANH_VIEN
+from backend.kho_video.services import kho as lib
+from backend.kho_video.services import crawl_kenh as crawl
+from backend.kho_video.services import luu_vao_kho as save
+from backend.kho_video.services import kenh
+from backend.tai_ve.services import snap_wc
+from backend.tai_ve.services.phan_tich_video import LOI_CHI_THANH_VIEN
 
 
 def _data(**kw):

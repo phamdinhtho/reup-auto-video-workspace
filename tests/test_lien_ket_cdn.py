@@ -10,9 +10,9 @@ from unittest import mock
 
 from fastapi import HTTPException
 
-from backend.services.kho_video import kho as lib
-from backend.services.kho_video import luu_vao_kho as save
-from backend.services.tai_ve import snap_wc
+from backend.kho_video.services import kho as lib
+from backend.kho_video.services import luu_vao_kho as save
+from backend.tai_ve.services import snap_wc
 
 GOOD = ("https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/37/94/39208749437/39208749437-1-192.mp4"
         "?e=abc&og=hw&mid=0&gen=playurlv3&deadline={deadline}&platform=html5&upsig=xyz&uparams=e,og,mid,gen,deadline,platform")

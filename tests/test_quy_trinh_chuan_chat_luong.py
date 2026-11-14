@@ -9,8 +9,8 @@ import unittest
 from unittest import mock
 
 from backend.mo_hinh import AutoEdit
-from backend.services.giong_noi import long_tieng
-from backend.services.tai_ve import nen_tang
+from backend.giong_noi.services import long_tieng
+from backend.tai_ve.services import nen_tang
 
 
 class TtsFailuresTest(unittest.TestCase):

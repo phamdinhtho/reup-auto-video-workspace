@@ -11,7 +11,7 @@ import time
 import unittest
 from unittest import mock
 
-from backend.services.kho_video import luu_vao_kho
+from backend.kho_video.services import luu_vao_kho
 
 DATA = os.urandom(3 * 1024 * 1024 + 12345)   # ~3 MB, không chia hết cho cỡ đoạn
 

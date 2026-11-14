@@ -103,8 +103,9 @@ Script tự tạo `.venv`, cài thư viện và mở **http://127.0.0.1:8000** (
 ├── backend/           # toàn bộ backend FastAPI
 │   ├── main.py        #   tạo app, gom các router
 │   ├── dev.py         #   bản chạy local: thêm phục vụ giao diện public/
-│   ├── routes/        #   route mỏng, chia theo nhóm module (tai_ve, kho_video, giong_noi, phu_de, ai, dung_video, tu_dong_hoa, noi_dung, he_thong)
-│   ├── services/      #   logic nghiệp vụ, cùng các nhóm trên (+ tang/: việc lịch theo ba tầng)
+│   ├── <domain>/      #   kiến trúc theo domain: tai_ve, kho_video, giong_noi, phu_de, ai, dung_video, tu_dong_hoa, noi_dung, he_thong, tang
+│   │   ├── routes/    #     route mỏng của domain
+│   │   └── services/  #     logic nghiệp vụ của domain
 │   ├── mo_hinh.py     #   mô hình dữ liệu của yêu cầu (pydantic)
 │   └── cau_hinh.py    #   hằng số dùng chung (danh sách nền tảng, giới hạn...)
 ├── public/            # giao diện: HTML + JS thuần, không build (mỗi tab một trang .html)

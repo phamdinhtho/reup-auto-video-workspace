@@ -1,4 +1,4 @@
-"""Chuyển nhóm Kho "ClipNest" sang "AutoReup" qua services/he_thong/di_chuyen_du_lieu.py."""
+"""Chuyển nhóm Kho "ClipNest" sang "AutoReup" qua he_thong/services/di_chuyen_du_lieu.py."""
 
 import json
 from pathlib import Path
@@ -6,9 +6,9 @@ import tempfile
 import unittest
 from unittest import mock
 
-from backend.services.kho_video import kho as lib
-from backend.services.he_thong import di_chuyen_du_lieu as chuyen_du_lieu
-from backend.services.tu_dong_hoa import quy_trinh
+from backend.kho_video.services import kho as lib
+from backend.he_thong.services import di_chuyen_du_lieu as chuyen_du_lieu
+from backend.tu_dong_hoa.services import quy_trinh
 
 
 class ChuyenNhomKhoTest(unittest.TestCase):

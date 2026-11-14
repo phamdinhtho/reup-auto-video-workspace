@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from backend.services.he_thong import co_so_tac_vu
+from backend.he_thong.services import co_so_tac_vu
 
 
 class JobRebaseTest(unittest.TestCase):

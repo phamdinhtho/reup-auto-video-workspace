@@ -1,4 +1,4 @@
-"""SQLite là cơ sở dữ liệu chính (services/he_thong/csdl_chinh.py): đọc/ghi qua luu_tru, ghi theo bản ghi, chuyển dữ liệu cũ từ file JSON và từ Firebase
+"""SQLite là cơ sở dữ liệu chính (he_thong/services/csdl_chinh.py): đọc/ghi qua luu_tru, ghi theo bản ghi, chuyển dữ liệu cũ từ file JSON và từ Firebase
 (GIẢ, không gọi Firebase thật), sao lưu. Mọi thứ trong thư mục tạm."""
 
 import json
@@ -12,7 +12,7 @@ from unittest import mock
 
 from fastapi import HTTPException
 
-from backend.services.he_thong import csdl_chinh, dong_bo_firebase as fb, luu_tru
+from backend.he_thong.services import csdl_chinh, dong_bo_firebase as fb, luu_tru
 from tests.test_dong_bo_firebase import FirebaseGia
 
 

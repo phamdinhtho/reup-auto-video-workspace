@@ -1,4 +1,4 @@
-"""Bước LÀM MỚI THUMBNAIL dùng chung (services/ai/lam_moi_thumbnail.py): lời nhờ Gemini, chọn ảnh bìa gốc theo hướng, đo độ khác ảnh gốc."""
+"""Bước LÀM MỚI THUMBNAIL dùng chung (ai/services/lam_moi_thumbnail.py): lời nhờ Gemini, chọn ảnh bìa gốc theo hướng, đo độ khác ảnh gốc."""
 
 from pathlib import Path
 import tempfile
@@ -7,7 +7,7 @@ from unittest import mock
 
 from PIL import Image, ImageDraw
 
-from backend.services.ai import anh_bia_viet, gemini_web, lam_moi_thumbnail as lm, meta_web
+from backend.ai.services import anh_bia_viet, gemini_web, lam_moi_thumbnail as lm, meta_web
 
 
 def _ve(duong_dan: Path, kich_thuoc: tuple, mau=(200, 80, 40), vach=False) -> Path:

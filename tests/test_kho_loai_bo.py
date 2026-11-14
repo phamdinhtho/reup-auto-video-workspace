@@ -9,10 +9,10 @@ import unittest
 from unittest import mock
 
 from backend.mo_hinh import LibraryExclude
-from backend.routes.kho_video import kho as route
-from backend.services.kho_video import kho as lib
-from backend.services.kho_video import luu_vao_kho
-from backend.services.tu_dong_hoa import quy_trinh
+from backend.kho_video.routes import kho as route
+from backend.kho_video.services import kho as lib
+from backend.kho_video.services import luu_vao_kho
+from backend.tu_dong_hoa.services import quy_trinh
 from tests.test_kho_tren_firebase import KhoTrenFirebaseMixin
 
 URL = "https://youtu.be/abc12345678"
@@ -207,7 +207,7 @@ class fb_bo_nho:
     """Xoá bộ nhớ đệm của chế độ chính trong một khối lệnh (giả lập tiến trình mới)."""
 
     def __enter__(self):
-        from backend.services.he_thong import dong_bo_firebase as fb
+        from backend.he_thong.services import dong_bo_firebase as fb
         with fb._khoa_bo_nho:
             fb._bo_nho.clear()
         fb._da_gui.clear()

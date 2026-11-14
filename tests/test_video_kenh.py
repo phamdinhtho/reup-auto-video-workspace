@@ -1,5 +1,5 @@
-"""Danh sách video của kênh đã lưu theo cách sắp xếp và năm đăng (services/kho_video/kenh.py: `browse_profile_videos`,
-services/tai_ve/video_kenh_bilibili.py): con trỏ phân trang không giới hạn, lọc theo năm, YouTube Phổ biến. Không dùng mạng."""
+"""Danh sách video của kênh đã lưu theo cách sắp xếp và năm đăng (kho_video/services/kenh.py: `browse_profile_videos`,
+tai_ve/services/video_kenh_bilibili.py): con trỏ phân trang không giới hạn, lọc theo năm, YouTube Phổ biến. Không dùng mạng."""
 
 import asyncio
 from datetime import datetime
@@ -9,10 +9,10 @@ from unittest import mock
 from fastapi import HTTPException
 import yt_dlp
 
-from backend.routes.kho_video import kenh as route
-from backend.services.kho_video import kenh
-from backend.services.tai_ve import video_kenh_bilibili as bili
-from backend.services.tai_ve.kham_pha import BilibiliBlocked
+from backend.kho_video.routes import kenh as route
+from backend.kho_video.services import kenh
+from backend.tai_ve.services import video_kenh_bilibili as bili
+from backend.tai_ve.services.kham_pha import BilibiliBlocked
 
 KENH_BILIBILI = {"id": "p1", "name": "小贝饿了", "platform": "Bilibili", "url": "https://space.bilibili.com/31220044"}
 KENH_YOUTUBE = {"id": "p2", "name": "CC", "platform": "YouTube", "url": "https://www.youtube.com/channel/UCTwECeGqMZee77BjdoYtI2Q"}

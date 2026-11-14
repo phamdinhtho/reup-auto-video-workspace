@@ -1,4 +1,4 @@
-"""Quy trình chuẩn (services/dung_video/quy_trinh_chuan.py): đồ thị công đoạn, chữ ký, trạng thái "cần làm lại", ghi nhận từ quy trình
+"""Quy trình chuẩn (dung_video/services/quy_trinh_chuan.py): đồ thị công đoạn, chữ ký, trạng thái "cần làm lại", ghi nhận từ quy trình
 theo lịch và bộ nhớ đệm bản dịch."""
 
 from pathlib import Path
@@ -7,10 +7,10 @@ import unittest
 from unittest import mock
 
 from backend.mo_hinh import AutoEdit, DangTrinhDuyet, WorkflowOptions
-from backend.services.giong_noi import long_tieng
-from backend.services.dung_video import quy_trinh_chuan
-from backend.services.tu_dong_hoa import quy_trinh
-from backend.services.kho_video import kho as lib
+from backend.giong_noi.services import long_tieng
+from backend.dung_video.services import quy_trinh_chuan
+from backend.tu_dong_hoa.services import quy_trinh
+from backend.kho_video.services import kho as lib
 
 
 def _opts(**kw) -> dict:
@@ -222,7 +222,7 @@ class BuocConTest(LibraryCase):
 
     def test_mark_stores_steps_per_stage_and_job_steps_are_split_by_stage(self):
         from backend.mo_hinh import WorkflowOptions
-        from backend.services.tu_dong_hoa import quy_trinh
+        from backend.tu_dong_hoa.services import quy_trinh
         chia = quy_trinh._buoc_theo_cong_doan([{"key": "lang:vi", "name": "Dịch và đọc", "status": "done"}, {"key": "scan-texts", "name": "Dò chữ", "status": "done"},
                                                {"key": "edit", "name": "Chỉnh sửa", "status": "done"}, {"key": "render", "name": "Dựng", "status": "done"},
                                                {"key": "lạ", "name": "bỏ"}])
@@ -276,7 +276,7 @@ class ThoiGianBuocTest(LibraryCase):
         self.assertEqual(quy_trinh_chuan.hop_khoang([]), 0)
 
     def test_total_counts_ran_stages_and_overlap_once(self):
-        from backend.services.tang import san_sang
+        from backend.tang.services import san_sang
         buoc = [{"state": "done", "seconds": 60, "started": "2026-11-12T10:00:00"},
                 {"state": "done", "seconds": 60, "started": "2026-11-12T10:00:30"},     # chạy chồng 30 giây với bước trên
                 {"state": "failed", "seconds": 10, "started": None},                    # bản ghi cũ: cộng thẳng
@@ -316,7 +316,7 @@ class ThoiGianBuocTest(LibraryCase):
         self.assertEqual(quy_trinh_chuan.giay_lam_va_chong({"voice": [(0.0, 60.0), (10.0, 40.0)]})["voice"], (60.0, 0.0))
 
     def test_mark_stores_work_beside_the_span_and_the_total_still_uses_the_span(self):
-        from backend.services.tang import san_sang
+        from backend.tang.services import san_sang
         raw = {"translate": [{"started": 1000.0, "seconds": 150.0}, {"started": 1500.0, "seconds": 100.0}],
                "voice": [{"started": 1100.0, "seconds": 200.0}],
                "render": [{"started": 1300.0, "seconds": 200.0}]}
@@ -410,7 +410,7 @@ class TienDoTrucTiepTest(LibraryCase):
     """Trang Kết quả video của video ĐANG chạy: trạng thái, thời gian, phần trăm và giai đoạn nhỏ lấy từ tác vụ đang chạy."""
 
     def _chay(self, steps, stage="Tiếng Việt: đang đọc bằng giọng Trúc Ly", job_id="J1"):
-        from backend.services.tang import san_sang
+        from backend.tang.services import san_sang
         lib.set_flow("a1", "running", job_id=job_id, langs=["vi"], by="Quy trình thử")
         job = {"id": job_id, "status": "running", "stage": stage, "percent": 50, "steps": steps}
         with mock.patch.dict(quy_trinh._cac_tac_vu, {job_id: job}), mock.patch.object(san_sang.time, "time", return_value=1200.0):
@@ -442,7 +442,7 @@ class TienDoTrucTiepTest(LibraryCase):
         self.assertIsNone(buoc["render"]["error"])
 
     def test_no_job_yet_marks_the_first_unfinished_step_as_running_with_the_run_text(self):
-        from backend.services.tang import san_sang
+        from backend.tang.services import san_sang
         lib.set_flow("a1", "running", langs=["vi"], by="Quy trình thử")             # chưa có tác vụ lồng tiếng: đang nhận dạng giọng và dịch tên
         run = {"items": [{"id": "a1", "status": "preparing", "stage": "Đang nhận dạng giọng nói và dịch tên..."}]}
         with mock.patch.dict(quy_trinh._runs, {"wf1": run}, clear=False), \
@@ -452,7 +452,7 @@ class TienDoTrucTiepTest(LibraryCase):
         self.assertEqual(buoc["transcript"]["tien_do"], "Đang nhận dạng giọng nói và dịch tên...")
 
     def test_finished_video_is_not_touched_by_the_live_overlay(self):
-        from backend.services.tang import san_sang
+        from backend.tang.services import san_sang
         lib.set_flow("a1", "done", langs=["vi"], by="Quy trình thử")
         self.assertIsNone(quy_trinh.tien_do_truc_tiep(self.item()))
         self.assertNotIn("tien_do", {b["key"]: b for b in san_sang.danh_gia_nguon(self.item())["buoc"]}["transcript"])
@@ -819,7 +819,7 @@ class ManualStageTest(LibraryCase):
         self.assertEqual((d["label"], d["manual"]), ("Gửi sang Studio", False))
 
     def test_manual_edit_is_green_and_clearing_it_removes_only_the_manual_mark(self):
-        from backend.services.dung_video import bien_tap
+        from backend.dung_video.services import bien_tap
         job = {"lib_edit": {"item_id": "a1", "params": {"format": "reels", "fit": "blur", "output": "mp4", "name": "x"}, "save": False}, "name": "x"}
         bien_tap._mark_library_edit(job, Path(self._tmp.name) / "out.mp4")
         self.assertTrue(job.get("marked"), job.get("note"))
@@ -836,7 +836,7 @@ class ManualStageTest(LibraryCase):
 
     def test_edit_exported_inside_the_workflow_tab_marks_the_source_item(self):
         """Trình chỉnh sửa nhúng ở tab Quy trình chỉnh file lồng tiếng đã tải lên: bản xuất mang `mark_item` (mã mục Kho) để đánh dấu bước."""
-        from backend.services.dung_video import bien_tap
+        from backend.dung_video.services import bien_tap
         job = {"name": "x.mp4", "mark_item": "a1"}
         bien_tap._mark_library_edit(job, Path(self._tmp.name) / "out.mp4")
         self.assertTrue(job.get("marked"), job.get("note"))
@@ -845,7 +845,7 @@ class ManualStageTest(LibraryCase):
         self.assertIsNone(lib.get_edit("a1"))                  # không có thông số nguồn Kho để "Sửa lại", nên không đặt dấu `edited`
 
     def test_unknown_mark_item_does_not_break_the_export(self):
-        from backend.services.dung_video import bien_tap
+        from backend.dung_video.services import bien_tap
         job = {"name": "x.mp4", "mark_item": "khong-co"}
         bien_tap._mark_library_edit(job, Path(self._tmp.name) / "out.mp4")
         self.assertFalse(job.get("marked"))
@@ -909,7 +909,7 @@ class StagesRouteTest(LibraryCase):
 
     def _get(self, **kw):
         import asyncio
-        from backend.routes.kho_video import kho as routes
+        from backend.kho_video.routes import kho as routes
         return asyncio.run(routes.api_library_stages("a1", **{"workflow": None, **kw}))
 
     def test_lookup_by_id_and_by_name(self):

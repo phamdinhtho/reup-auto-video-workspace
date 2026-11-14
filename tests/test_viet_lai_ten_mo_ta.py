@@ -1,4 +1,4 @@
-"""Bước "Viết lại tên và mô tả để đăng" của chế độ giữ video gốc (services/tu_dong_hoa/quy_trinh.py: _rewrite_meta, _process_original)."""
+"""Bước "Viết lại tên và mô tả để đăng" của chế độ giữ video gốc (tu_dong_hoa/services/quy_trinh.py: _rewrite_meta, _process_original)."""
 
 import unittest
 from unittest import mock
@@ -6,7 +6,7 @@ from unittest import mock
 from fastapi import HTTPException
 
 from backend.mo_hinh import WorkflowOptions
-from backend.services.tu_dong_hoa import quy_trinh
+from backend.tu_dong_hoa.services import quy_trinh
 
 
 def _opts(**kw):

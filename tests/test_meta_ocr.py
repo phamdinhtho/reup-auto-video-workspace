@@ -1,12 +1,12 @@
-"""Meta AI đọc chữ trên ảnh (services/ai/meta_web.py `ocr_images`) và dự phòng trong `doc_chu._read_batches`: cdp giả, không mở trình duyệt, không gọi Meta AI thật."""
+"""Meta AI đọc chữ trên ảnh (ai/services/meta_web.py `ocr_images`) và dự phòng trong `doc_chu._read_batches`: cdp giả, không mở trình duyệt, không gọi Meta AI thật."""
 
 import json
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from backend.services.ai import chat_web, meta_web as mw
-from backend.services.phu_de import doc_chu
+from backend.ai.services import chat_web, meta_web as mw
+from backend.phu_de.services import doc_chu
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 50
 JPG = b"\xff\xd8\xff\xe0" + b"\0" * 50

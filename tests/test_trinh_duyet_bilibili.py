@@ -3,7 +3,7 @@
 import unittest
 from unittest import mock
 
-from backend.services.tai_ve import trinh_duyet_bilibili, kham_pha
+from backend.tai_ve.services import trinh_duyet_bilibili, kham_pha
 
 
 class TienIchTrinhDuyetTest(unittest.TestCase):

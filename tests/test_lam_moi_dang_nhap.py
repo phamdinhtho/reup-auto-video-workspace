@@ -8,8 +8,8 @@ from unittest import mock
 
 from fastapi import HTTPException
 
-from backend.services.tai_ve import cookie_nen_tang as ck
-from backend.services.tai_ve import dang_nhap_nen_tang as pl
+from backend.tai_ve.services import cookie_nen_tang as ck
+from backend.tai_ve.services import dang_nhap_nen_tang as pl
 
 DAY = 86400
 

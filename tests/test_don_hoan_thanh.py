@@ -7,8 +7,8 @@ import tempfile
 import unittest
 from unittest import mock
 
-from backend.services.kho_video import don_kho
-from backend.services.kho_video import kho as lib
+from backend.kho_video.services import don_kho
+from backend.kho_video.services import kho as lib
 
 URL = "https://youtu.be/abc12345678"
 

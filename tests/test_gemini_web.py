@@ -1,4 +1,4 @@
-"""Ảnh bìa tiếng Việt bằng Gemini web (services/ai/gemini_web.py) và việc chọn cách làm trong anh_bia_viet.viet_hoa_muc.
+"""Ảnh bìa tiếng Việt bằng Gemini web (ai/services/gemini_web.py) và việc chọn cách làm trong anh_bia_viet.viet_hoa_muc.
 Không mở trình duyệt thật: mọi lời gọi tới trang đều được giả."""
 
 import io
@@ -9,7 +9,7 @@ from unittest import mock
 
 from fastapi import HTTPException
 
-from backend.services.ai import gemini_web, anh_bia_viet
+from backend.ai.services import gemini_web, anh_bia_viet
 
 
 class ConfigTest(unittest.TestCase):

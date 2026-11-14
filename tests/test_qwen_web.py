@@ -1,4 +1,4 @@
-"""Qwen (services/ai/qwen_web.py): nơi THAY Grok khi Grok báo hết lượt (13/11/2026). Cdp giả, không mở trình duyệt, không đụng data/ thật.
+"""Qwen (ai/services/qwen_web.py): nơi THAY Grok khi Grok báo hết lượt (13/11/2026). Cdp giả, không mở trình duyệt, không đụng data/ thật.
 Phần Grok liên quan: lỗi `GrokHetLuot`, thời gian nghỉ khi hết lượt. Phần đọc chữ: thứ tự Grok → Qwen → DeepSeek trong `doc_chu`."""
 
 import json
@@ -7,8 +7,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from backend.services.ai import chat_web, grok_web, qwen_web as q
-from backend.services.phu_de import doc_chu
+from backend.ai.services import chat_web, grok_web, qwen_web as q
+from backend.phu_de.services import doc_chu
 
 CU = "https://chat.qwen.ai/c/0123456789abcdef"
 MOI = "https://chat.qwen.ai/c/fedcba9876543210"
@@ -391,7 +391,7 @@ class SuKienDevToolsTest(unittest.TestCase):
     """`_KhachDevTools` giữ sự kiện đến xen kẽ giữa các lệnh (trước đây bị bỏ), để chờ được `Page.fileChooserOpened` sau khi bấm nút chọn file."""
 
     def khach(self, tin: list):
-        from backend.services.tai_ve import trinh_duyet_bilibili as tdb
+        from backend.tai_ve.services import trinh_duyet_bilibili as tdb
         k = tdb._KhachDevTools.__new__(tdb._KhachDevTools)
         k.n = 0
         k.su_kien = []
@@ -429,7 +429,7 @@ class SuKienDevToolsTest(unittest.TestCase):
         self.assertEqual(k.su_kien, [])
 
     def test_bo_nho_sau_su_kien_co_gioi_han(self):
-        from backend.services.tai_ve import trinh_duyet_bilibili as tdb
+        from backend.tai_ve.services import trinh_duyet_bilibili as tdb
         k = self.khach([])
         for i in range(tdb.SU_KIEN_TOI_DA + 50):
             k._giu_su_kien({"method": f"E{i}"})

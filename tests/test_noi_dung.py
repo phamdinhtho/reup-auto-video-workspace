@@ -1,4 +1,4 @@
-"""Tab Nội dung (services/noi_dung/ + routes/noi_dung/): prompt, CSDL SQLite, lập kế hoạch, viết bài, tạo ảnh, lịch.
+"""Tab Nội dung (noi_dung/services/ + noi_dung/routes/): prompt, CSDL SQLite, lập kế hoạch, viết bài, tạo ảnh, lịch.
 
 Không mở trình duyệt thật: Claude / Gemini / Meta AI được giả lập, hàng đợi được chạy đồng bộ trong test."""
 
@@ -16,10 +16,10 @@ from fastapi import HTTPException
 from pydantic import ValidationError
 
 from backend.mo_hinh import CapNhatWebChat, NdCaiDat, NdDangBai, NdMauPrompt, NdMucNhap, NdNhapFacebook, NdNhieuBai, NdTrang, NdXacNhanDang, NdYeuCauKeHoach
-from backend.routes.noi_dung import noi_dung as R
-from backend.services.ai import chatgpt_web, claude_web, gemini_web, meta_web
-from backend.services.noi_dung import anh_phu_de, csdl, dang_bai, du_lieu as dl, lich, nhap_facebook, prompt as pr, san_xuat as sx
-from backend.services.tu_dong_hoa import dang_trinh_duyet as dang_ngoai
+from backend.noi_dung.routes import noi_dung as R
+from backend.ai.services import chatgpt_web, claude_web, gemini_web, meta_web
+from backend.noi_dung.services import anh_phu_de, csdl, dang_bai, du_lieu as dl, lich, nhap_facebook, prompt as pr, san_xuat as sx
+from backend.tu_dong_hoa.services import dang_trinh_duyet as dang_ngoai
 
 ANH_GIA = b"\xff\xd8\xff\xe0" + b"0" * 9000          # đủ lớn để qua kiểm tra kích thước; Pillow (nếu có) sẽ từ chối nên test vá _kiem_tra_anh
 
@@ -1363,7 +1363,7 @@ class AnhPhuDeTest(unittest.TestCase):
         self.assertLessEqual(kq["so_dong"], anh_phu_de.SO_DONG_TOI_DA)
 
     def test_font_du_dau_tieng_viet_khong_ra_o_vuong(self):
-        from backend.services.phu_de import dot_phu_de
+        from backend.phu_de.services import dot_phu_de
         kq, _ = self.ve("Ừ thì… Ở đây Ư Ơ Ê Ô Ă Â Đ, ẳng ỗ ữ ệ ặ ợ ừ ử")
         duong_dan, _ = dot_phu_de.font_path_cho_chu("Arial", True, "Ừ thì… Ở đây Ư Ơ Ê Ô Ă Â Đ, ẳng ỗ ữ ệ ặ ợ ừ ử")
         self.assertEqual(dot_phu_de.glyph_thieu(duong_dan, "Ừ thì… Ở đây Ư Ơ Ê Ô Ă Â Đ, ẳng ỗ ữ ệ ặ ợ ừ ử"), [])

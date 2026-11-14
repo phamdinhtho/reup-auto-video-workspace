@@ -1,4 +1,4 @@
-"""Nút Xoá thành phẩm ở Kho: route `DELETE /api/library/{id}` (backend/routes/kho_video/kho.py) chặn xoá khi thành phẩm đang chờ hoặc đang được đăng,
+"""Nút Xoá thành phẩm ở Kho: route `DELETE /api/library/{id}` (backend/kho_video/routes/kho.py) chặn xoá khi thành phẩm đang chờ hoặc đang được đăng,
 còn lại xoá file và dữ liệu đi kèm, video gốc giữ nguyên. Chạy trên Kho tạm, không đụng dữ liệu thật."""
 
 import asyncio
@@ -9,9 +9,9 @@ from unittest import mock
 
 from fastapi import HTTPException
 
-from backend.routes.kho_video import kho as route
-from backend.services.kho_video import kho as lib
-from backend.services.tu_dong_hoa import dang_trinh_duyet
+from backend.kho_video.routes import kho as route
+from backend.kho_video.services import kho as lib
+from backend.tu_dong_hoa.services import dang_trinh_duyet
 
 
 class XoaThanhPhamTest(unittest.TestCase):

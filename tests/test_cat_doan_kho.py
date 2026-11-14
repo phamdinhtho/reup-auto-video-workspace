@@ -1,4 +1,4 @@
-"""Cắt một đoạn của video trong Kho thành video mới (services/dung_video/cong_cu_media.py: `start_trim`).
+"""Cắt một đoạn của video trong Kho thành video mới (dung_video/services/cong_cu_media.py: `start_trim`).
 Chạy trên Kho tạm với ffmpeg thật; video gốc phải giữ nguyên từng byte."""
 
 from pathlib import Path
@@ -11,9 +11,9 @@ from unittest import mock
 
 from fastapi import HTTPException
 
-from backend.services.dung_video import cong_cu_media as cc
-from backend.services.he_thong.co_so_tac_vu import FFMPEG, _do_file
-from backend.services.kho_video import kho as lib
+from backend.dung_video.services import cong_cu_media as cc
+from backend.he_thong.services.co_so_tac_vu import FFMPEG, _do_file
+from backend.kho_video.services import kho as lib
 
 
 def _bam(p: Path) -> str:

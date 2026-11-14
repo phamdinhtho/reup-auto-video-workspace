@@ -1,4 +1,4 @@
-"""Grok (services/ai/grok_web.py): đăng nhập bằng COOKIE dán vào. Cdp giả, không mở trình duyệt, không đụng data/ thật.
+"""Grok (ai/services/grok_web.py): đăng nhập bằng COOKIE dán vào. Cdp giả, không mở trình duyệt, không đụng data/ thật.
 Điểm kiểm quan trọng nhất: GIÁ TRỊ cookie không bao giờ xuất hiện trong kết quả trả về, trạng thái, thông báo lỗi hay phản hồi của route."""
 
 import asyncio
@@ -11,8 +11,8 @@ from unittest import mock
 from fastapi import HTTPException
 
 from backend.mo_hinh import NhapCookieGrok
-from backend.routes.ai import quan_ly_ai as route
-from backend.services.ai import grok_web as g
+from backend.ai.routes import quan_ly_ai as route
+from backend.ai.services import grok_web as g
 
 BI_MAT_SSO = "SSO_GIA_TRI_BI_MAT_123"
 BI_MAT_CF = "CF_GIA_TRI_BI_MAT_456"
@@ -629,7 +629,7 @@ class DonChatCuTest(IsolatedCase):
         g._browser_lock.release()
 
     def test_clean_all_includes_grok_only_when_signed_in(self):
-        from backend.services.ai import don_dep_phien as dd
+        from backend.ai.services import don_dep_phien as dd
         goi = []
         tat = {"ok": True, "deleted": 0, "kept": 0, "total": 0}
         with mock.patch.object(dd.chat_web, "clean_old_sessions", return_value=tat), mock.patch.object(dd.gemini_web, "clean_old_sessions", return_value=tat), \

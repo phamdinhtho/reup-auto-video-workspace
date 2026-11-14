@@ -7,11 +7,11 @@ import unittest
 from unittest import mock
 
 from backend.mo_hinh import DubJob, EditSource
-from backend.services.ai import chat_web, grok_web, qwen_web
-from backend.services.giong_noi import cam_xuc, long_tieng
-from backend.services.kho_video import kho as lib
-from backend.services.phu_de import do_phu_loi, doc_chu, moc_giong_noi, nguon_loi_goc, phu_de_grok
-from backend.services.tu_dong_hoa import quy_trinh
+from backend.ai.services import chat_web, grok_web, qwen_web
+from backend.giong_noi.services import cam_xuc, long_tieng
+from backend.kho_video.services import kho as lib
+from backend.phu_de.services import do_phu_loi, doc_chu, moc_giong_noi, nguon_loi_goc, phu_de_grok
+from backend.tu_dong_hoa.services import quy_trinh
 
 CUES = [[0.0, 2.5, "你好"], [3.0, 1.5, "你敢骗我？！"], [5.0, 2.0, "再见……"]]
 NHAN = ["binh_thuong", "gian", "buon"]
@@ -398,7 +398,7 @@ class KiemTraNgheTest(unittest.TestCase):
         self.assertEqual(kq["lech_trung_binh"], 1.0)
 
     def test_route_da_dang_ky(self):
-        from backend.routes.ai import quan_ly_ai
+        from backend.ai.routes import quan_ly_ai
         self.assertIn("/api/grok/nghe-thu", [r.path for r in quan_ly_ai.bo_dinh_tuyen.routes])
 
     def test_cau_thu_co_du_ba_kieu_giong_va_nhan_hop_le(self):
@@ -411,7 +411,7 @@ class NguonLoiGocRouteTest(unittest.TestCase):
     def test_get_va_put_cong_tac(self):
         import asyncio
         from backend.mo_hinh import CapNhatNguonLoiGoc
-        from backend.routes.phu_de import lay_phu_de
+        from backend.phu_de.routes import lay_phu_de
         with tempfile.TemporaryDirectory() as td, mock.patch.object(nguon_loi_goc, "CONFIG_FILE", Path(td) / "loi_goc.json"), \
                 mock.patch.dict(os.environ, {}, clear=False), mock.patch.object(grok_web, "da_dang_nhap", return_value=False), \
                 mock.patch.object(lay_phu_de.meta_web, "status", return_value={"logged_in_at": None}), \
@@ -910,7 +910,7 @@ class PhuDeQwenRunTest(Base):
     """`phu_de_qwen.run` dùng chung `phu_de_grok.run` nhưng nghe bằng Qwen, lưu `by="qwen"` và điểm dừng riêng."""
 
     def test_nghe_bang_qwen_luu_by_qwen_va_khong_goi_grok(self):
-        from backend.services.phu_de import phu_de_qwen
+        from backend.phu_de.services import phu_de_qwen
         goi = []
 
         def qwen_nghe(tep, lenh, **kw):
@@ -930,7 +930,7 @@ class PhuDeQwenRunTest(Base):
         self.assertIn("Qwen", job["stage"])
 
     def test_mac_dinh_qwen_gui_tron_mot_file_nhu_grok_khong_cat_nho(self):
-        from backend.services.phu_de import phu_de_qwen
+        from backend.phu_de.services import phu_de_qwen
         if os.environ.get("QWEN_NGHE_DOAN"):
             self.skipTest("QWEN_NGHE_DOAN đang được đặt trong môi trường")
         self.assertIsNone(qwen_web.NGHE_DOAN_GIAY, "mặc định không cắt nhỏ: dùng mức của Grok")

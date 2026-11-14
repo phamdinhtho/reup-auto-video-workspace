@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from backend.services.tai_ve import snap_wc
+from backend.tai_ve.services import snap_wc
 
 
 class CanonicalUrlTest(unittest.TestCase):

@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from backend.services.kho_video import kho as lib
+from backend.kho_video.services import kho as lib
 
 
 def _item(i, key="youtube:a", rel=None, added="2026-10-01T10:00:00"):
