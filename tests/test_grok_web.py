@@ -256,6 +256,12 @@ class FakeGrok:
         self.lich_su = lich_su                    # chữ của các tin cũ, nằm TRƯỚC tin vừa gõ trên trang
         self.href = href                          # địa chỉ trang sau khi gửi (trang gốc tự chuyển sang /c/<mã>)
 
+    def sang_trang_moi(self) -> dict:
+        """Mở trang / cuộc trò chuyện MỚI (`_open`): thẻ đính kèm và tin đã gõ của lần trước biến mất. Code hỏi lại ĐÚNG MỘT lần trong cuộc mới khi cuộc cũ
+        (cuộc gần nhất mà trang giả báo qua `href`) không trả lời đúng; không mô phỏng thì lần hỏi thứ hai còn nguyên thẻ đính kèm cũ và báo lỗi tải ảnh."""
+        self.files, self.existed, self.typed = [], [], ""
+        return {}
+
     def trang(self) -> str:
         if not self.typed:
             return self.lich_su
@@ -308,7 +314,7 @@ class OcrImagesTest(IsolatedCase):
 
         def enter(c, s):
             fake.enters += 1
-        with mock.patch.object(g, "_page", return_value=(cdp, "sid")), mock.patch.object(g, "_open"), mock.patch.object(g.chat_web, "_eval", fake.eval), \
+        with mock.patch.object(g, "_page", return_value=(cdp, "sid")), mock.patch.object(g, "_open", side_effect=lambda *a, **k: fake.sang_trang_moi()), mock.patch.object(g.chat_web, "_eval", fake.eval), \
                 mock.patch.object(g.chat_web, "_press_enter", enter), mock.patch.object(g.time, "sleep", lambda s: None), mock.patch.object(g.time, "time", now):
             return g.ocr_images(images, "Chinese", counts, **kw)
 
@@ -509,7 +515,7 @@ class NgheAmThanhTest(IsolatedCase):
 
         def enter(c, s):
             fake.enters += 1
-        with mock.patch.object(g, "_page", return_value=(cdp, "sid")), mock.patch.object(g, "_open"), mock.patch.object(g.chat_web, "_eval", fake.eval), \
+        with mock.patch.object(g, "_page", return_value=(cdp, "sid")), mock.patch.object(g, "_open", side_effect=lambda *a, **k: fake.sang_trang_moi()), mock.patch.object(g.chat_web, "_eval", fake.eval), \
                 mock.patch.object(g.chat_web, "_press_enter", enter), mock.patch.object(g.time, "sleep", lambda s: None), mock.patch.object(g.time, "time", now):
             return g.nghe_am_thanh(str(tep), "LOI NHO NGHE", **kw)
 
@@ -537,7 +543,8 @@ class NgheAmThanhTest(IsolatedCase):
 
     def test_doan_im_lang_chi_co_done_la_ket_qua_hop_le(self):
         out = self.chay(FakeGrok(states=self.SAN_SANG, pages=["x", "DONE"]))
-        self.assertEqual(out.strip(), "DONE")
+        self.assertTrue(out.rstrip().endswith("DONE"))                         # trang hiện cả đuôi lời nhờ vừa gửi trước câu trả lời nên không so bằng đúng "DONE"
+        self.assertEqual(g.NGHE_DONG_RE.findall(out), [])                     # không có dòng lời nào: đoạn im lặng chỉ có DONE vẫn là kết quả hợp lệ
 
     def test_co_dong_nhung_khong_co_done_thi_chi_nhan_khi_chu_dung_yen_du_lau(self):
         out = self.chay(FakeGrok(states=self.SAN_SANG, pages=["x", "1 | binh_thuong | 你好"]))

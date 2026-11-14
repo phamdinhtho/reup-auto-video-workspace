@@ -8,7 +8,7 @@ import queue
 import shutil
 import tempfile
 import unittest
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from unittest import mock
 
@@ -486,7 +486,8 @@ class RouteTest(DbTam):
         bai = self.goi(R.ds_bai, trang_id=ma, ngay="2026-11-07")
         self.assertEqual((bai["tong"], bai["bai"][0]["ma"], bai["bai"][0]["gio_du_kien"]), (6, "D2-B1", "2026-11-07T08:00"))
         self.assertEqual(self.goi(R.ds_bai, q="2-3")["tong"], 1)
-        self.assertEqual(self.goi(R.lay_trang, ma)["goi_y_bat_dau"], "2026-11-09")
+        # kế hoạch 3 ngày từ 06/11 kết thúc 08/11 nên gợi ý là ngày 09/11, trừ khi hôm nay đã qua ngày đó (`goi_y_bat_dau` không lùi về quá khứ)
+        self.assertEqual(self.goi(R.lay_trang, ma)["goi_y_bat_dau"], max(date.today(), date(2026, 11, 9)).isoformat())
 
     def test_viet_nhieu_xep_hang_va_bao_bai_bi_bo_qua(self):
         self.lap_ke_hoach()
@@ -1890,6 +1891,15 @@ class TiepTucCuocTroChuyenWebTest(unittest.TestCase):
         cdp = mock.Mock()
         loi = claude_web.ClaudeWebError if mod is claude_web else chatgpt_web.ChatGPTWebError
         cho = mock.Mock(side_effect=[loi(loi_dau), {}] if loi_dau else [{}])
+        for ten, gia_tri in (("_cuoc_day", False), ("_don_o_soan", None), ("_dau_moc", {}), ("_gui_tin", None), ("_tra_loi_theo_moc", {})):
+            if hasattr(mod, ten):                       # chỉ chatgpt_web có các bước kiểm cuộc đầy, dọn nháp, đếm mốc, chờ nút Gửi và đọc theo mốc
+                p = mock.patch.object(mod, ten, return_value=gia_tri)
+                p.start()
+                self.addCleanup(p.stop)
+        if hasattr(mod, "CUOC_DAY_CHO"):                # vòng dò biểu ngữ "đã đầy" chạy theo đồng hồ thật (sleep đã bị patch): bỏ thời gian chờ
+            p = mock.patch.object(mod, "CUOC_DAY_CHO", 0)
+            p.start()
+            self.addCleanup(p.stop)
         with mock.patch.object(mod, "_page", return_value=(cdp, "sid")), mock.patch.object(mod, "_cho_o_chat", cho), mock.patch.object(mod, "_go_chu"), \
                 mock.patch.object(mod, "_state", return_value={"n": 1, "text": "xong", "typed": 0}), mock.patch.object(mod.chat_web, "_press_enter"), \
                 mock.patch.object(mod.chat_web, "_eval", return_value=link), mock.patch.object(mod.time, "sleep", lambda s: None), mock.patch.object(mod, "SETTLE", 0):
