@@ -211,7 +211,7 @@ Mỗi lần chạy làm lần lượt từng video giống quy trình 1: nhận 
 - **Thẻ quy trình ở tab Lịch** cho biết rõ nó sẽ lấy gì: tuỳ chọn xử lý, từng nguồn kèm số video trong Kho và số còn chờ, số chờ xử lý (chưa chạy / lỗi sẽ thử lại), đã xong, đang xử lý, lỗi quá số lần thử, danh sách video sẽ xử lý ở lần chạy tới và các kênh trong Kho khớp nguồn. **Sửa** mở khung chia thành các mục gập, mỗi mục có dòng tóm tắt trạng thái hiện tại, và các lựa chọn phụ chỉ hiện khi bật công tắc tương ứng (ví dụ bật "Dựng lại video" thì hỏi tiếp "In phụ đề lên hình?", bật tiếp thì mới hiện kiểu phụ đề). Sửa được **mọi** thông tin ngay tại đó: tên, ngôn ngữ, giọng nam/nữ, giọng riêng từng ngôn ngữ (danh sách giọng edge-tts), tốc độ, xuất video/phụ đề cứng/.srt/tên .srt kiểu Facebook, kiểu phụ đề cứng (font, cỡ, màu chữ/viền/nền, vị trí), thể loại và ghi chú dịch, tiếng lồng mặc định khi video gốc là tiếng Việt, tiếng gốc nhỏ phía sau và tự hạ, nguồn, số video mỗi lần và lịch. Chỉ nhạc nền và duyệt phụ đề là không dùng được.
 - Chỉ chạy khi server đang mở: bật máy rồi mở lại thì quy trình quá hạn chạy một lần rồi tính lại từ lúc đó.
 - **Khung giờ chạy** (tuỳ chọn, mục "Nguồn video và lịch" khi sửa quy trình): bật "Chỉ tự chạy trong khung giờ" rồi chọn từ giờ nào đến giờ nào trong ngày (có thể qua nửa đêm, ví dụ 22:00 đến 06:00) để máy rảnh lúc bạn làm việc. Quy trình đến hạn ngoài khung thì chờ khung mở (thẻ ghi "đang ngoài khung giờ", lần tới được dời tới lúc mở). Hết khung giờ giữa lúc đang chạy thì không nhận video mới (video đang dở vẫn chạy xong), phần còn lại chờ lần tới và lần chạy ghi chú lý do. Chỉ áp cho lần tự chạy theo lịch (kể cả "Sau khi lấy video"); "Chạy ngay" luôn chạy.
-- Cấu hình lưu ở `data/workflows.json` (đổi bằng `WORKFLOWS_FILE`, không commit); không cần cơ sở dữ liệu ngoài.
+- Cấu hình lưu ở `data/quy_trinh.json` (đổi bằng `WORKFLOWS_FILE`, không commit); không cần cơ sở dữ liệu ngoài.
 
 ## Dịch sang tiếng Việt
 
@@ -219,7 +219,7 @@ Giao diện có nút dịch tiêu đề video (tab Khám phá có ô "Dịch ti�
 
 `POST /api/translate` nhận `{ "texts": [...], "target": "vi" | "zh-CN" | "en" | "ja" | "ko" }` (tối đa 30 đoạn, mỗi đoạn tối đa 300 ký tự) và trả `{ "translations": [{ "text", "src" }] }`.
 
-Mặc định dùng endpoint công khai của Google Translate, không cần key (không chính thức nên có thể bị giới hạn lượt dùng, hay gặp lỗi 429 khi dịch nhiều). Muốn dịch tự nhiên hơn, cấu hình một nhà cung cấp AI tương thích giao thức chat completions kiểu OpenAI, **ngay trên giao diện**: trang **AI dịch** (thanh bên, mục Cấu hình). Chọn Google AI Studio (Gemini) / OpenAI / Khác (địa chỉ sửa được), dán key rồi bấm *Lấy danh sách model*: AutoReup gọi `GET {địa chỉ}/models` bằng key đó, giữ lại model dùng để dịch (bỏ embedding, ảnh, giọng) và hiện thành ô chọn, không phải gõ tay tên model. Lưu được nhiều key; một key *Đang dùng* (bấm *Dùng key này* để đổi), mỗi key có *Dịch thử*, *Sửa* (tên, địa chỉ, key mới, model) và *Xoá*. Key lưu ở `data/translate.json` (quyền 600, không commit), server không bao giờ trả lại giá trị key cho trình duyệt. Model của nhà cung cấp đổi theo thời gian (ví dụ `gemini-2.5-flash` đã "không còn mở cho key mới"), nên luôn chọn từ danh sách tải về.
+Mặc định dùng endpoint công khai của Google Translate, không cần key (không chính thức nên có thể bị giới hạn lượt dùng, hay gặp lỗi 429 khi dịch nhiều). Muốn dịch tự nhiên hơn, cấu hình một nhà cung cấp AI tương thích giao thức chat completions kiểu OpenAI, **ngay trên giao diện**: trang **AI dịch** (thanh bên, mục Cấu hình). Chọn Google AI Studio (Gemini) / OpenAI / Khác (địa chỉ sửa được), dán key rồi bấm *Lấy danh sách model*: AutoReup gọi `GET {địa chỉ}/models` bằng key đó, giữ lại model dùng để dịch (bỏ embedding, ảnh, giọng) và hiện thành ô chọn, không phải gõ tay tên model. Lưu được nhiều key; một key *Đang dùng* (bấm *Dùng key này* để đổi), mỗi key có *Dịch thử*, *Sửa* (tên, địa chỉ, key mới, model) và *Xoá*. Key lưu ở `data/dich.json` (quyền 600, không commit), server không bao giờ trả lại giá trị key cho trình duyệt. Model của nhà cung cấp đổi theo thời gian (ví dụ `gemini-2.5-flash` đã "không còn mở cho key mới"), nên luôn chọn từ danh sách tải về.
 
 Hoặc cấu hình bằng biến môi trường (được ưu tiên hơn key lưu ở giao diện):
 
@@ -375,7 +375,7 @@ Thành phẩm trong Kho (nhóm AutoReup / Thành phẩm) gửi được sang **S
 
 Caption lấy từ AutoReup: dòng đầu là tiêu đề đã dịch, phần sau là mô tả đã dịch của thành phẩm; Studio không ghi đè nếu bạn đã sửa. Phụ đề `.srt` của ngôn ngữ đầu tiên đi kèm.
 
-Studio chỉ nhận video qua địa chỉ trên chính máy này (mặc định `http://127.0.0.1:8787`, đổi ở `data/studio.json`). Gửi lại cùng một video không tạo bản thứ hai; link gốc, kênh gốc và mô tả được gửi kèm để Studio ghi nguồn và chặn đăng trùng.
+Studio chỉ nhận video qua địa chỉ trên chính máy này (mặc định `http://127.0.0.1:8787`, đổi ở `data/gui_studio.json`). Gửi lại cùng một video không tạo bản thứ hai; link gốc, kênh gốc và mô tả được gửi kèm để Studio ghi nguồn và chặn đăng trùng.
 
 ## Đăng bằng trình duyệt
 

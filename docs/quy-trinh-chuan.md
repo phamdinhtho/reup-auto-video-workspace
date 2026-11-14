@@ -85,7 +85,7 @@ trang Kho hoặc quy trình theo lịch, Tải về không có gì để chạy 
 
 Mục "Chỉnh sửa và đăng" ở form tab **Quy trình** (mặc định tắt) gửi thêm `auto_edit` (khung hình, kiểu lấp phần thừa, cắt đầu/cuối) và
 `dang` (nơi đăng đã lưu ở trang Lịch) vào `options` của `POST /api/library/{id}/process`; logo, watermark và vùng che chỉ cấu hình ở
-quy trình theo lịch. Chỉnh sửa nằm trong tác vụ lồng tiếng. Khi tác vụ xong, `workflows._watch_job` gọi `_after_manual` (chỉ khi có `dang`
+quy trình theo lịch. Chỉnh sửa nằm trong tác vụ lồng tiếng. Khi tác vụ xong, `quy_trinh._watch_job` gọi `_after_manual` (chỉ khi có `dang`
 và `save_product`): lưu thành phẩm vào Kho (nhóm "Thành phẩm: Chạy tay") rồi xếp hàng đăng bằng đúng hàm của quy
 trình theo lịch. Công đoạn `publish` ghi `running` ngay khi bắt đầu (trước khi xếp hàng, vì việc đăng lỗi tức thì sẽ ghi `failed` ngay) rồi
 `done`/`failed` khi từng việc đăng xong, nên dải công đoạn và hai bước "Chỉnh sửa tự động", "Đăng lên nền tảng" ở danh sách Tiến trình
@@ -99,7 +99,7 @@ Nút chạy tay ở tab **Quy trình** và khung **Lồng tiếng** ở trang **
 điều phối và hiện tiến độ (cùng ba hàm dùng chung ở `public/js/shared/api.js`: `librarySaveLink`, `libraryTranscript`,
 `libraryProcess`), còn việc "lời gốc lấy từ
 đâu, video nói tiếng gì, có bỏ tiếng gốc không, dịch ra những ngôn ngữ nào, tên và mô tả dịch ra sao" do **một** hàm ở
-server làm (`workflows._build_request`), cũng là hàm quy trình theo lịch dùng. Chạy tay với link thì link được lưu vào
+server làm (`quy_trinh._build_request`), cũng là hàm quy trình theo lịch dùng. Chạy tay với link thì link được lưu vào
 Kho trước rồi xử lý như mọi mục Kho, nên video chạy tay cũng có trạng thái công đoạn, lời gốc/bản dịch/bản tiếng được lưu
 và dùng lại như video chạy theo lịch.
 
@@ -123,10 +123,10 @@ mục Kho ────────────────────┴─► 
    hoặc trùng mã thì lỗi ngay lúc import). Khai báo `needs`, `options` (khoá của `WorkflowOptions` làm đổi kết quả) và
    `when` (khi nào áp dụng).
 2. Nếu công đoạn có tuỳ chọn mới, thêm trường vào `WorkflowOptions` (`backend/mo_hinh.py`).
-3. Nơi chạy công đoạn gọi `workflows._mark(item_id, opts, "success" | "failed", ("mã",))` khi xong. Không cần sửa chỗ
+3. Nơi chạy công đoạn gọi `quy_trinh._mark(item_id, opts, "success" | "failed", ("mã",))` khi xong. Không cần sửa chỗ
    nào khác để có trạng thái, `stale` và rerun dây chuyền.
 4. Nếu công đoạn tạo kết quả có thể dùng lại, lưu cạnh video như `cues.json`/`tr.json` và thêm bước xoá vào
-   `pipeline.invalidate` (cùng `library.delete_item`).
+   `quy_trinh_chuan.invalidate` (cùng `kho.delete_item`).
 
 Mã công đoạn đã lưu trong chỉ mục thì **không đổi tên**.
 
