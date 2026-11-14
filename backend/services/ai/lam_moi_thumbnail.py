@@ -37,15 +37,28 @@ _CHU = (
     "in a similar place and size as the original text. Never leave a sign, board or caption empty and never just delete text. If the picture has no text at all, add no text. "
     "Do not add any other new text, logo or watermark. "
 )
-# Chế độ CÓ TIÊU ĐỀ MỚI (người dùng chốt 04/11/2026 sau khi so với prompt của họ: tiêu đề mới đi thẳng vào thumbnail, chữ tiêu đề lớn, đậm, viền đen, 3D, đổ bóng, tự chia dòng,
-# nhấn từ khoá). Mọi chữ cũ trên ảnh bị bỏ hết, không dùng lại câu chữ cũ. Chữ vẫn do AI vẽ (máy không in), nên tiêu đề phải ngắn (`dich.compose_meta` nhắm 40 đến 70 ký tự).
+# Chế độ CÓ TIÊU ĐỀ MỚI (người dùng chốt 04/11/2026: tiêu đề mới đi thẳng vào thumbnail, chữ duy nhất trên ảnh). Mọi chữ cũ trên ảnh bị bỏ hết, không dùng lại câu chữ cũ. Chữ vẫn do AI vẽ
+# (máy không in), nên tiêu đề phải ngắn (`dich.compose_meta` nhắm 40 đến 70 ký tự).
+# KIỂU CHỮ học từ thumbnail của page khác mà người dùng khen (14/11/2026: "ảnh của page khác làm thực sự đẹp hơn, cần học hỏi"): 2 dòng chữ to, nghiêng nhẹ, viền đen dày, chữ vàng nhấn
+# trắng trên dải đỏ nghiêng, xếp ở ĐÁY khung, không đè mặt người. Bản cũ ("2 đến 4 dòng, HUGE, 3D extruded, đổ bóng, đặt ở chỗ hài hoà") làm AI vẽ chữ 4 dòng ở giữa/trên, hiệu ứng 3D rẻ tiền
+# và đè lên nền rối. Chữ 3D, phát sáng, nhiều màu đã bỏ có chủ đích; đừng thêm lại.
 TIEU_DE_TOI_DA = 120               # ký tự; dài hơn thì cắt ở ranh giới từ (AI vẽ chữ dài rất dễ sai dấu)
+DONG_THU_BA_TREN = 55              # tiêu đề dài hơn chừng này ký tự thì chia 3 dòng (tối đa 2 dòng ở các tiêu đề ngắn hơn; mỗi dòng nên ≤ ~26 ký tự để còn chữ to)
+_KIEU_CHU = (
+    "Make it look like the headline of a top-performing story-channel thumbnail: split the title into exactly {dong} balanced lines by yourself, breaking only between words at natural phrase boundaries, "
+    "and stack them at the BOTTOM of the frame, taking at most the bottom {tren} of the image height. "
+    "Use flat, clean lettering in a heavy, bold, slightly italic sans-serif with BIG letters (each line about 8% of the image height), a thick black outline and a soft shadow as the only effects, "
+    "bright yellow as the main fill and white for the one to three strongest keywords, set on a solid slanted red banner strip behind the lines like a movie-trailer caption. "
+    "Use only these two fill colors. "
+    "The text must never cover a face or the story prop: the faces stay above the banner. Keep every letter inside a safe margin of 4% from all edges, "
+    "and keep the bottom-right corner (about 18% of the width and 12% of the height) free of text because YouTube draws a duration badge there. "
+    "It must stay clearly readable on a phone screen at thumbnail size. "
+)
 _CHU_TIEU_DE = (
     "JOB 1, THE TEXT: the thumbnail must show exactly this Vietnamese title and NOTHING else. Copy it character by character, keeping every diacritic exactly as written, "
     "with no spelling change and no missing or extra word: \"{tieu_de}\". Delete ALL the original text, captions and signs from the picture and never reuse any wording of them. "
-    "Split the title into 2 to 4 well-balanced lines by yourself and make the strongest keywords bigger or in a contrasting color. Draw it as HUGE, bold lettering with a thick black outline, "
-    "a 3D extruded look, a drop shadow and eye-catching colors, placed so that it forms a harmonious composition with the characters and is the first thing the eye sees, and so that it is "
-    "clearly readable on a phone screen. Do not add any other text, logo or watermark. "
+    + _KIEU_CHU +
+    "Do not add any other text, logo or watermark. "
 )
 # Tiêu đề của video thuộc series ("<tên series> - Phần N", xem services/kho_video/chuoi_phan.py): số phần KHÔNG nằm lẫn trong dòng chữ tiêu đề mà là một NHÃN riêng, chữ in hoa "PHẦN N", cùng kiểu và
 # cùng vị trí (góc trên bên trái) ở mọi phần của series để các thumbnail trong một danh sách phát nhìn ra ngay là một bộ. Vẫn do AI vẽ (máy không in chữ lên ảnh, quyết định 04/11/2026), nên nhãn ngắn và
@@ -53,26 +66,46 @@ _CHU_TIEU_DE = (
 _CHU_TIEU_DE_PHAN = (
     "JOB 1, THE TEXT: the thumbnail must show exactly TWO pieces of text and NOTHING else. "
     "(1) The title. Copy it character by character, keeping every diacritic exactly as written, with no spelling change and no missing or extra word: \"{tieu_de}\". "
-    "Split the title into 2 to 4 well-balanced lines by yourself and make the strongest keywords bigger or in a contrasting color. Draw it as HUGE, bold lettering with a thick black outline, "
-    "a 3D extruded look, a drop shadow and eye-catching colors, placed so that it forms a harmonious composition with the characters and is the first thing the eye sees, and so that it is "
-    "clearly readable on a phone screen. "
-    "(2) A separate PART BADGE that reads exactly \"PHẦN {so}\" in capital letters (keep the diacritics of PHẦN exactly, and write the number {so} exactly): draw it as a bold label or ribbon with a thick outline "
-    "and a solid contrasting background color in the TOP-LEFT corner, clearly smaller than the title but easy to read on a phone, as if it were the same badge used on every other part of the same series. "
+    + _KIEU_CHU +
+    "(2) A separate PART BADGE that reads exactly \"PHẦN {so}\" in capital letters (keep the diacritics of PHẦN exactly, and write the number {so} exactly): draw it as a small, flat, "
+    "rectangular label (straight, not rotated, not a ribbon) with a solid red background and bold white letters in the TOP-LEFT corner, inside the safe margin, about 14% of the image width, "
+    "never covering a face, as if it were the same badge used on every other part of the same series. "
     "Do not put the part number anywhere else and do not merge the badge into the title lines. "
     "Delete ALL the original text, captions and signs from the picture and never reuse any wording of them. Do not add any other text, logo or watermark. "
 )
 _TIEP = "JOB 2, THE PICTURE: "
 # Người dùng chốt 04/11/2026: "đổi nhân vật, trang phục, bối cảnh nên làm vậy cho khác ảnh gốc". Nên AI được vẽ lại cả nhân vật, trang phục, tư thế, biểu cảm, bối cảnh, góc máy; chỉ giữ
 # chủ đề, thể loại, bối cảnh chung và tinh thần câu chuyện để ảnh vẫn nói về cùng một nội dung. (Hệ quả đã biết: AI vẽ lại cả mặt người thật nên cần xem ảnh trước khi đăng công khai.)
-_LAM_MOI = (
+_LAM_MOI_DAU = (
     "Redesign THIS picture into a brand-new, professional cinematic movie-poster style thumbnail of the same story: keep the same topic, genre, general setting and spirit, so it is obviously "
     "about the same content, but make it look clearly different from the original so the two are not mistaken for the same file. "
     "Do this by changing at least three of: the design of the characters (their look, hairstyle, outfit and accessories), their pose and facial expression, the background and the location details, "
-    "the framing (zoom in or out noticeably and move the subjects to other positions in the frame), the camera angle (higher, lower or from the side), the color grading and lighting. "
+    "the framing (a much tighter close-up, with the subjects in other positions in the frame), the camera angle (higher, lower or from the side), the color grading and lighting. "
     "A result that keeps the same character design, the same pose, the same framing and the same colors as the original is WRONG: the change must be obvious at a glance. "
-    "Make the characters sharp, expressive and full of presence, with dramatic cinematic lighting, vivid colors and depth of field. "
-    "Do NOT replace the picture with an unrelated scene or another story. Keep the exact aspect ratio. "
 )
+# BỐ CỤC học từ thumbnail đẹp của page khác (14/11/2026, người dùng gửi ảnh "Thợ Sửa Xe Cứu Nữ Tổng Tài Khỏi Âm Mưu Cắt Phanh" và nói "cần học hỏi"): MỘT khoảnh khắc kịch tính ở MỘT nơi, tối đa HAI
+# nhân vật chính cận cảnh choán khung (mặt cao ~50 đến 60% khung), nhìn nhau hoặc cùng nhìn một vật của truyện (cái đĩa phanh hỏng), cảm xúc rõ, ánh sáng điện ảnh (nền lạnh tối + ánh ấm lên mặt +
+# viền sáng + mưa/bokeh). Bản cũ chỉ bảo "đổi ít nhất ba thứ, poster phim" nên AI dựng hàng chân dung rời rạc (ba mặt khác tuổi xếp ngang kiểu ảnh stock) trên nền xưởng rối.
+_AS_MAU = (
+    "LIGHT AND COLOR: cinematic and high-contrast, a dark cool background (deep blue or teal) against warm key light on the faces, a thin rim light on hair and shoulders, glossy realistic detail, bokeh, "
+    "and weather or atmosphere that fits the scene (rain, mist, sparks, dust), with saturated but natural skin tones. "
+)
+_BO_CUC = (
+    "COMPOSITION, learned from the best-performing story thumbnails: tell ONE dramatic moment in ONE single place, never a collage and never a line-up of portraits. "
+    "Show ONE or TWO main subjects only (the hero, plus at most one key person who reacts to or opposes the hero; if the story has no people, ONE hero subject such as an animal, a dish or an object), "
+    "as big, tight close-ups that fill the frame: their faces or heads take about 50% to 60% of the image height, with sharp eyes looking at each other or at the same story object and bodies overlapping naturally "
+    "(one in front, one a little behind), showing a strong, readable emotion that fits the story (shock, worry, determination, a smirk, fear). "
+    "Never add a third face, a row of heads, floating heads or small inset portraits; if the story has more people, show them only as dark, blurred silhouettes far behind. "
+    "Include ONE clear story prop in sharp focus that explains the title at a glance (for example a broken car part in a sabotage story, a phone in a phone-repair story), held, pointed at or touched by a character. "
+    + _AS_MAU +
+    "MEDIUM: keep the same look as the original (photo-real stays photo-real, anime stays anime, 3D animation stays 3D animation) but at premium quality, with attractive, natural, detailed faces, "
+    "never plastic and never stock-photo cut-outs. "
+)
+# Chỗ dành cho chữ: CHỈ khi có tiêu đề (chữ do AI vẽ ở đáy khung, xem `_KIEU_CHU`). Không tiêu đề thì chữ cũ được viết lại ở gần chỗ cũ nên không ép vùng trống.
+_CHO_CHU = (
+    "SAFE AREAS: keep every face in the upper 70% of the frame and keep the bottom 30% darker and calmer, with no faces, because the headline goes there. "
+)
+_LAM_MOI_CUOI = "Do NOT replace the picture with an unrelated scene or another story. Keep the exact aspect ratio. "
 # Bỏ dấu vết nguồn: logo, tên kênh...
 _LAM_SACH = (
     "REMOVE every logo, watermark, channel name, username, platform name or icon (for example a video-site logo, play button, duration badge or "
@@ -85,15 +118,23 @@ _CUOI = "Reply with only the edited image."
 # ánh sáng, dựng nền điện ảnh hợp truyện, vẽ chữ. Phần chữ và bỏ logo giữ nguyên như kiểu thường (khung hình của video thường có dấu mờ kênh gốc dính vào nhân vật).
 _MO_DAU_GHEP = ("Edit the attached image. It is a rough composite for the thumbnail of a video: characters that were cut out of the video are pasted side by side over a blurred background. "
                 "Do TWO jobs of EQUAL importance in ONE edited image: job 1 is the TEXT, job 2 is the PICTURE. ")
+# 14/11/2026 (người dùng: thumbnail ghép ra "quá tệ", ảnh của page khác đẹp hơn hẳn): bản cũ bắt AI "giữ đúng thứ tự trái sang phải và cỡ gần như cũ" nên AI chỉ làm đẹp hàng ba chân dung rời
+# nhau (mỗi mặt cao ~30% khung, `tach_nhan_vat.bo_cuc` xếp thẳng hàng) trên nền xưởng rối, đúng kiểu ảnh stock. Nay chỉ GIỮ DANH TÍNH từng người (mặt, tóc, trang phục); bố cục ảnh ghép chỉ là bản
+# nháp: được đổi tư thế, cỡ, chồng lên nhau, đổi thứ tự, dựng lại ánh sáng; hai người quan trọng nhất cận cảnh choán khung, người thứ ba nhỏ hơn đứng sau. Vẫn CẤM thêm người và đổi mặt/trang phục.
 _LAM_MOI_GHEP = (
-    "Turn this rough composite into ONE polished, professional cinematic movie-poster style thumbnail. "
-    "KEEP every character exactly as they are: the same faces, hairstyles, outfits and accessories, the same left-to-right order and about the same sizes. "
-    "Do NOT redraw, replace, add or remove any character and do NOT give anyone a different face or a different outfit. "
-    "Do NOT add any extra person. "
-    "Clean up the rough cut-out edges so nothing looks pasted: smooth the outlines, remove halos and leftovers of the old background around the characters, keep a clean thin light rim around them, "
+    "Turn this rough composite into ONE polished, professional cinematic movie-poster style thumbnail that tells ONE dramatic moment in ONE single place. "
+    "KEEP each character's IDENTITY exactly: the same face, hairstyle, outfit and accessories, so the same people are clearly recognisable. "
+    "The line-up in the composite is only a rough draft that you must NOT copy: you may re-pose, re-scale, overlap, re-order and re-light the characters. "
+    "Make the two most important characters (the most prominent one and the one next to it) dominant: big, tight close-ups that fill the frame, faces about 50% to 60% of the image height, "
+    "overlapping naturally (one in front, one a little behind), looking at each other or at the same story object, with a strong, readable emotion. "
+    "A third character, if there is one, must be much smaller, placed behind them and partly hidden, never in a row of equally sized faces. "
+    "Do NOT add any extra person and do NOT give anyone a different face or a different outfit. "
+    "Clean up the rough cut-out edges so nothing looks pasted: smooth the outlines, remove halos and leftovers of the old background around the characters, "
     "and blend them into the scene with matching lighting, shadows, color grading and contrast across all characters. "
-    "Rebuild the blurred background into a dramatic, well-lit, detailed backdrop that fits the story and the setting shown (extend what the background suggests; do not switch to an unrelated scene), "
-    "with depth of field, a subtle glow or vignette and vivid colors. Make the characters sharp, expressive and full of presence. Keep the exact aspect ratio. "
+    "Rebuild the blurred background into ONE dramatic, well-lit, detailed place that fits the story and the setting shown (extend what the background suggests; do not switch to an unrelated scene), "
+    "with depth of field and bokeh. "
+    + _AS_MAU +
+    "Make the characters sharp, expressive and full of presence, at premium quality and never plastic. Keep the exact aspect ratio. "
 )
 
 
@@ -107,6 +148,12 @@ def chuan_hoa_tieu_de(tieu_de: str | None) -> str:
     return t
 
 
+def so_dong_chu(tieu_de: str) -> tuple:
+    """(số dòng chữ, phần chiều cao ảnh tối đa dành cho chữ) theo độ dài tiêu đề: tối đa 2 dòng (30% đáy khung) cho tiêu đề ngắn, tiêu đề dài hơn `DONG_THU_BA_TREN` ký tự thì 3 dòng (38%)
+    để mỗi dòng vẫn đủ ngắn và chữ vẫn to. Ảnh mẫu của page khác dùng 2 dòng ~25 ký tự mỗi dòng."""
+    return (2, "30%") if len(tieu_de) <= DONG_THU_BA_TREN else (3, "38%")
+
+
 def soan_prompt(tieu_de: str | None = None, kieu: str | None = None) -> str:
     """MỘT lời nhờ chuẩn cho mọi thumbnail, hai việc ngang nhau: chữ trên ảnh và ảnh khác ảnh gốc (cho đổi cả nhân vật, trang phục, bối cảnh).
     Không có `tieu_de`: AI viết lại mọi chữ trên ảnh thành tiếng Việt với câu chữ khác bản gốc (ảnh không chữ thì không thêm chữ), kèm quy tắc đổi tệ sang đồng của dự án
@@ -115,12 +162,16 @@ def soan_prompt(tieu_de: str | None = None, kieu: str | None = None) -> str:
     t = chuan_hoa_tieu_de(tieu_de)
     ten, so_phan = chuoi_phan.tach_phan(t) if t else (t, None)
     if so_phan is not None and ten != t:                  # tiêu đề có số phần ("... - Phần 2"): dòng tiêu đề chỉ còn tên chung, số phần thành nhãn riêng
-        chu = _CHU_TIEU_DE_PHAN.format(tieu_de=chuan_hoa_tieu_de(ten), so=so_phan)
+        ten = chuan_hoa_tieu_de(ten)
+        dong, tren = so_dong_chu(ten)
+        chu = _CHU_TIEU_DE_PHAN.format(tieu_de=ten, so=so_phan, dong=dong, tren=tren)
     else:                                                 # không có số phần, hoặc tiêu đề chỉ gồm "Tập 5" (bỏ số thì hết chữ): giữ cách cũ
-        chu = _CHU_TIEU_DE.format(tieu_de=t) if t else _CHU + quy_tac_tien_te("vi")
-    if kieu == "ghep":                                    # ảnh đính kèm là ảnh ghép nhân vật: giữ nhân vật, chỉ làm đẹp (xem _LAM_MOI_GHEP)
-        return _MO_DAU_GHEP + chu + _TIEP + _LAM_MOI_GHEP + _LAM_SACH + _CUOI
-    return _MO_DAU + chu + _TIEP + _LAM_MOI + _LAM_SACH + _CUOI
+        dong, tren = so_dong_chu(t)
+        chu = _CHU_TIEU_DE.format(tieu_de=t, dong=dong, tren=tren) if t else _CHU + quy_tac_tien_te("vi")
+    cho_chu = _CHO_CHU if t else ""                       # chỉ chừa đáy khung cho chữ khi chữ do ta đặt (tiêu đề mới); không thì chữ cũ được viết lại gần chỗ cũ
+    if kieu == "ghep":                                    # ảnh đính kèm là ảnh ghép nhân vật: giữ danh tính nhân vật, dựng lại bố cục (xem _LAM_MOI_GHEP)
+        return _MO_DAU_GHEP + chu + _TIEP + _LAM_MOI_GHEP + cho_chu + _LAM_SACH + _CUOI
+    return _MO_DAU + chu + _TIEP + _LAM_MOI_DAU + _BO_CUC + cho_chu + _LAM_MOI_CUOI + _LAM_SACH + _CUOI
 
 
 def meta_san_sang() -> bool:

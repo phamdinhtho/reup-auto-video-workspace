@@ -218,17 +218,28 @@ class ModelVaLoiNhacTest(unittest.TestCase):
             with self.assertRaises(anh_bia_moi.LoiAnhBia):
                 nv.ghep_tu_video(Path("khong-co.mp4"), 100.0, Path(t) / "ra.jpg")
 
-    def test_composite_prompt_keeps_the_characters_and_default_prompt_is_unchanged(self):
+    def test_composite_prompt_keeps_the_identities_but_rebuilds_the_layout_and_default_prompt_is_unchanged(self):
         ghep = lam_moi_thumbnail.soan_prompt("Tên video", "ghep")
-        self.assertIn("KEEP every character exactly", ghep)
-        self.assertIn("Do NOT redraw", ghep)
+        self.assertIn("KEEP each character's IDENTITY exactly", ghep)          # mặt, tóc, trang phục vẫn phải giữ
+        self.assertIn("do NOT give anyone a different face or a different outfit", ghep)
+        self.assertIn("Do NOT add any extra person", ghep)
+        # 14/11/2026: bố cục ghép chỉ là bản nháp. Bản cũ ép "giữ đúng thứ tự và cỡ" nên ra hàng ba chân dung rời nhau; nay phải dựng lại thành một cảnh, hai người chính cận cảnh.
+        self.assertNotIn("same left-to-right order", ghep)
+        self.assertNotIn("Do NOT redraw", ghep)
+        self.assertIn("must NOT copy", ghep)
+        self.assertIn("re-pose, re-scale, overlap, re-order and re-light", ghep)
+        self.assertIn("ONE dramatic moment in ONE single place", ghep)
+        self.assertIn("two most important characters", ghep)
+        self.assertIn("never in a row of equally sized faces", ghep)
+        self.assertIn("LIGHT AND COLOR", ghep)
         self.assertIn('"Tên video"', ghep)                       # phần chữ vẫn là tiêu đề mới
+        self.assertIn("keep every face in the upper 70% of the frame", ghep)   # chữ ở đáy khung nên đáy phải trống mặt
         self.assertNotIn("Redesign THIS picture", ghep)
         self.assertIn("REMOVE every logo", ghep)                 # dấu mờ kênh gốc dính vào nhân vật vẫn phải bỏ
         mac_dinh = lam_moi_thumbnail.soan_prompt("Tên video")
         self.assertEqual(mac_dinh, lam_moi_thumbnail.soan_prompt("Tên video", None))
         self.assertIn("Redesign THIS picture", mac_dinh)
-        self.assertNotIn("KEEP every character exactly", mac_dinh)
+        self.assertNotIn("KEEP each character's IDENTITY exactly", mac_dinh)
 
     def test_style_does_not_change_the_signature_of_existing_workflows(self):
         item = {"id": "a1", "size": 1}

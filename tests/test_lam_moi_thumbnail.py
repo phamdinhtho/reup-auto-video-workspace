@@ -94,10 +94,39 @@ class TieuDeMoiTest(unittest.TestCase):
         self.assertNotIn("rewrite every piece of text", p)                      # không còn lời "viết lại chữ cũ"
         self.assertNotIn("NEVER write 'tệ'", p)                                 # chữ cũ đã bỏ nên quy tắc đổi tệ vô nghĩa
 
-    def test_kieu_chu_poster(self):
+    def test_kieu_chu_hoc_tu_thumbnail_dep(self):
+        """14/11/2026: người dùng gửi thumbnail đẹp của page khác ("Thợ Sửa Xe Cứu Nữ Tổng Tài..."): 2 dòng chữ to nghiêng, viền đen dày, vàng nhấn trắng trên dải đỏ, ở ĐÁY khung."""
         p = lm.soan_prompt(self.TIEU_DE)
-        for can in ("2 to 4 well-balanced lines", "strongest keywords", "HUGE, bold lettering", "thick black outline", "3D extruded", "drop shadow", "phone screen"):
+        for can in ("exactly 2 balanced lines", "BOTTOM of the frame", "the bottom 30% of the image height", "slightly italic", "thick black outline", "bright yellow",
+                    "slanted red banner", "phone screen", "safe margin", "duration badge"):
             self.assertIn(can, p)
+        for bo in ("3D extruded", "HUGE, bold lettering", "2 to 4 well-balanced lines", "harmonious composition"):
+            self.assertNotIn(bo, p)                                              # kiểu cũ làm AI vẽ chữ 4 dòng, 3D, đè lên nền rối
+
+    def test_so_dong_chu_theo_do_dai_tieu_de(self):
+        self.assertEqual(lm.so_dong_chu("Thợ Sửa Xe Cứu Nữ Tổng Tài Khỏi Âm Mưu Cắt Phanh"), (2, "30%"))      # tiêu đề của ảnh mẫu (48 ký tự): 2 dòng
+        dai = "Từ Kẻ Trắng Tay Thành Ông Trùm Điện Thoại Nhờ Tài Sửa Đồ Điện Ở Đông Hoản"                     # tiêu đề của ảnh bị chê (72 ký tự): 3 dòng cho chữ vẫn to
+        self.assertGreater(len(dai), lm.DONG_THU_BA_TREN)
+        self.assertEqual(lm.so_dong_chu(dai), (3, "38%"))
+        self.assertEqual(lm.so_dong_chu("x" * lm.DONG_THU_BA_TREN), (2, "30%"))
+        self.assertEqual(lm.so_dong_chu("x" * (lm.DONG_THU_BA_TREN + 1)), (3, "38%"))
+        self.assertIn("exactly 3 balanced lines", lm.soan_prompt(dai))
+        self.assertIn("the bottom 38% of the image height", lm.soan_prompt(dai))
+        self.assertIn("exactly 2 balanced lines", lm.soan_prompt("Thợ Sửa Xe Cứu Nữ Tổng Tài"))
+
+    def test_bo_cuc_mot_canh_toi_da_hai_nhan_vat(self):
+        """Ảnh bị chê: ba mặt khác tuổi xếp ngang như ảnh stock. Ảnh mẫu đẹp: MỘT khoảnh khắc, hai nhân vật cận cảnh nhìn nhau, có vật của truyện, ánh sáng điện ảnh."""
+        p = lm.soan_prompt(self.TIEU_DE)
+        for can in ("ONE dramatic moment in ONE single place", "never a collage and never a line-up of portraits", "ONE or TWO main subjects only", "tight close-ups that fill the frame",
+                    "Never add a third face", "ONE clear story prop", "LIGHT AND COLOR", "thin rim light", "bokeh", "photo-real stays photo-real", "never plastic"):
+            self.assertIn(can, p)
+        self.assertLess(p.index("Redesign THIS picture"), p.index("COMPOSITION"))             # vẫn là làm mới ảnh gốc, bố cục là phần bổ sung
+
+    def test_chua_day_khung_cho_chu_chi_khi_co_tieu_de(self):
+        co_tieu_de, khong = lm.soan_prompt(self.TIEU_DE), lm.soan_prompt()
+        self.assertIn("keep every face in the upper 70% of the frame", co_tieu_de)           # chữ do ta đặt ở đáy khung nên đáy phải trống mặt
+        self.assertNotIn("SAFE AREAS", khong)                                                # không tiêu đề: chữ cũ được viết lại gần chỗ cũ, không ép vùng trống
+        self.assertIn("ONE dramatic moment in ONE single place", khong)                      # nhưng bố cục một cảnh vẫn áp dụng
 
     def test_van_la_mot_prompt_hai_viec_chu_truoc_anh(self):
         p = lm.soan_prompt(self.TIEU_DE)
@@ -135,6 +164,9 @@ class TieuDeCoSoPhanTest(unittest.TestCase):
         self.assertIn("TOP-LEFT corner", p)
         self.assertIn("exactly TWO pieces of text and NOTHING else", p)
         self.assertIn("do not merge the badge into the title lines", p)
+        self.assertIn("small, flat, rectangular label (straight, not rotated, not a ribbon)", p)     # ảnh bị chê có dải đỏ nghiêng ở góc trông rẻ tiền
+        self.assertIn("never covering a face", p)
+        self.assertIn("exactly 2 balanced lines", p)                                                  # số dòng tính trên tên chung, không tính "Phần N"
 
     def test_cac_phan_cua_cung_series_chi_khac_nhau_o_so_phan(self):
         p1, p2 = lm.soan_prompt("Đấu La Tái Xuất - Phần 1"), lm.soan_prompt("Đấu La Tái Xuất - Phần 2")
