@@ -18,7 +18,8 @@ from pydantic import ValidationError
 from backend.shared.mo_hinh import CapNhatWebChat, NdCaiDat, NdDangBai, NdMauPrompt, NdMucNhap, NdNhapFacebook, NdNhieuBai, NdTrang, NdXacNhanDang, NdYeuCauKeHoach
 from backend.noi_dung.routes import noi_dung as R
 from backend.ai.services import chatgpt_web, claude_web, gemini_web, meta_web
-from backend.noi_dung.services import anh_phu_de, csdl, dang_bai, du_lieu as dl, lich, nhap_facebook, prompt as pr, san_xuat as sx
+from backend.noi_dung.services import anh_phu_de, dang_bai, du_lieu as dl, lich, nhap_facebook, prompt as pr, san_xuat as sx
+from backend.database import csdl_noi_dung as csdl
 from backend.tu_dong_hoa.services import dang_trinh_duyet as dang_ngoai
 
 ANH_GIA = b"\xff\xd8\xff\xe0" + b"0" * 9000          # đủ lớn để qua kiểm tra kích thước; Pillow (nếu có) sẽ từ chối nên test vá _kiem_tra_anh

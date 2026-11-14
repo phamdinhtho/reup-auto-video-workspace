@@ -24,7 +24,7 @@ from backend.ai.services import chat_web, grok_web, meta_web, qwen_web
 from backend.phu_de.services import vi_tri_chu
 from backend.shared.tac_vu.co_so_tac_vu import _kiem_tra_huy, _tac_vu_moi, _do_file, _yeu_cau_bien_tap, _chay_tien_trinh
 from backend.shared.constants.cau_hinh import THU_MUC_BIEN_TAP, FFMPEG
-from backend.shared.du_lieu.luu_tru import tao_ma_moi
+from backend.database.luu_tru import tao_ma_moi
 
 OCR_STEP = 1.0                 # giây giữa hai khung hình lấy mẫu (video dài thì tự giãn ra, xem MAX_FRAMES)
 MAX_FRAMES = 7200              # ~2 giờ ở 1 khung/giây (video dài hơn thì giãn bước lấy mẫu)

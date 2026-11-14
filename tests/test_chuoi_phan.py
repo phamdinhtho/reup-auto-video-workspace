@@ -8,7 +8,7 @@ import unittest
 from unittest import mock
 
 from backend.ai.services import dich
-from backend.shared.du_lieu import csdl_chinh
+from backend.database import csdl_chinh
 from backend.kho_video.services import chuoi_phan
 from backend.tu_dong_hoa.services import quy_trinh
 

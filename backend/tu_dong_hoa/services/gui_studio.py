@@ -23,7 +23,7 @@ from backend.shared.constants.cau_hinh import THU_MUC_DU_LIEU
 from backend.kho_video.services import kho as lib
 from backend.ai.services import anh_bia_viet
 from backend.dung_video.services import quy_trinh_chuan
-from backend.shared.du_lieu.luu_tru import doc_json, ghi_json
+from backend.database.luu_tru import doc_json, ghi_json
 
 
 STUDIO_FILE = Path(os.environ.get("STUDIO_FILE") or THU_MUC_DU_LIEU / "studio.json")

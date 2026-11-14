@@ -11,7 +11,7 @@ from fastapi import HTTPException
 
 from backend.shared.constants.cau_hinh import NEN_TANG
 from backend.tai_ve.services.nen_tang import THU_MUC_COOKIE
-from backend.shared.du_lieu.luu_tru import ghi_rieng_tu
+from backend.database.luu_tru import ghi_rieng_tu
 
 
 KICH_THUOC_TOI_DA = 2_000_000

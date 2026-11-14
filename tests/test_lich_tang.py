@@ -12,14 +12,15 @@ from unittest import mock
 from fastapi import HTTPException
 
 from backend.he_thong.services import lich_tang
+from backend.database import csdl_lich_tang
 from backend.tang.services import tang_studio
 
 
 class CaLichTang(unittest.TestCase):
     def setUp(self):
         self._tam = tempfile.TemporaryDirectory()
-        self._ban_va = [mock.patch.object(lich_tang, "DB_FILE", Path(self._tam.name) / "lich_tang.db"),
-                        mock.patch.object(lich_tang, "_da_khoi_tao", set()),
+        self._ban_va = [mock.patch.object(csdl_lich_tang, "DB_FILE", Path(self._tam.name) / "lich_tang.db"),
+                        mock.patch.object(csdl_lich_tang, "_da_khoi_tao", set()),
                         mock.patch.dict(lich_tang._dang_ky, {}, clear=True)]
         for b in self._ban_va:
             b.start()
@@ -252,7 +253,7 @@ class CaChuyenQuyTrinhCu(unittest.TestCase):
 
     def setUp(self):
         self._tam = tempfile.TemporaryDirectory()
-        self._ban_va = [mock.patch.object(lich_tang, "DB_FILE", Path(self._tam.name) / "lich_tang.db"), mock.patch.object(lich_tang, "_da_khoi_tao", set()),
+        self._ban_va = [mock.patch.object(csdl_lich_tang, "DB_FILE", Path(self._tam.name) / "lich_tang.db"), mock.patch.object(csdl_lich_tang, "_da_khoi_tao", set()),
                         mock.patch.dict(lich_tang._dang_ky, {}, clear=True)]
         for b in self._ban_va:
             b.start()

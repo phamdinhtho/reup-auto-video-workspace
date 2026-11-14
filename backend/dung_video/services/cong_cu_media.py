@@ -15,7 +15,7 @@ from fastapi import HTTPException
 from backend.kho_video.services import kho as lib
 from backend.shared.tac_vu.co_so_tac_vu import _khe_bien_tap, _do_file, _yeu_cau_bien_tap
 from backend.shared.constants.cau_hinh import FFMPEG
-from backend.shared.du_lieu.luu_tru import tao_ma_moi
+from backend.database.luu_tru import tao_ma_moi
 
 
 SPLIT_MAX_PARTS = 20

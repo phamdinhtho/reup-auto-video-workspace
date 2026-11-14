@@ -106,10 +106,10 @@ Script tự tạo `.venv`, cài thư viện và mở **http://127.0.0.1:8000** (
 │   ├── <domain>/      #   kiến trúc theo domain: tai_ve, kho_video, giong_noi, phu_de, ai, dung_video, tu_dong_hoa, noi_dung, he_thong, tang
 │   │   ├── routes/    #     route mỏng của domain
 │   │   └── services/  #     logic nghiệp vụ của domain
+│   ├── database/      #   cơ sở dữ liệu về một chỗ: database.py (mở kết nối), csdl_chinh / csdl_noi_dung / csdl_lich_tang, luu_tru, dong_bo_firebase
 │   └── shared/        #   domain dùng chung, chia thư mục theo loại
 │       ├── constants/                  # hằng số cấp hệ thống (môi trường, đường dẫn, công cụ ngoài)
 │       ├── mo_hinh.py                  # mô hình dữ liệu của yêu cầu (pydantic)
-│       ├── du_lieu/                    # lưu trữ: JSON, SQLite chính, đồng bộ Firebase (di sản)
 │       ├── tac_vu/                     # hạ tầng tác vụ nền (ffmpeg, sổ job)
 │       └── trinh_duyet/                # trình duyệt dùng chung
 ├── public/            # giao diện: HTML + JS thuần, không build (mỗi tab một trang .html)

@@ -200,7 +200,7 @@ def _them_phong_cach(t: dict, loai: str) -> str:
 
 
 def _chu_de_gan_day(trang_id: str, gioi_han: int = 40) -> str:
-    from backend.noi_dung.services import csdl
+    from backend.database import csdl_noi_dung as csdl
     with csdl.ket_noi() as db:
         ds = [r["chu_de"] for r in db.execute("SELECT chu_de FROM bai WHERE trang_id = ? ORDER BY tao_luc DESC, gio_du_kien DESC LIMIT ?", (trang_id, gioi_han))]
     return "\n".join("- " + c for c in ds) if ds else "(chưa có)"

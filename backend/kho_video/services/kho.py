@@ -28,7 +28,7 @@ from fastapi import HTTPException
 
 from backend.shared.constants.cau_hinh import THU_MUC_DU_LIEU
 from backend.tai_ve.services.phan_tich_video import MO_TA_TOI_DA
-from backend.shared.du_lieu.luu_tru import chu_ky_file, doc_json, ghi_json, tao_ma_moi
+from backend.database.luu_tru import chu_ky_file, doc_json, ghi_json, tao_ma_moi
 
 
 LIBRARY_ENABLED = os.environ.get("LIBRARY", "1") != "0"

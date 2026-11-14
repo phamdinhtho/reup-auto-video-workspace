@@ -11,7 +11,7 @@ from fastapi import HTTPException
 from pydantic import ValidationError
 
 from backend.shared.mo_hinh import WorkflowOptions, WorkflowSchedule
-from backend.shared.du_lieu import csdl_chinh
+from backend.database import csdl_chinh
 from backend.kho_video.services import kho
 from backend.kho_video.services import kenh as dich_vu_kenh
 from backend.tu_dong_hoa.services import lich as dich_vu_lich

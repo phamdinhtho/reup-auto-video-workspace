@@ -9,24 +9,21 @@ Quy ước: hàm xử lý `ham(tham_so) -> dict | str | None` chạy trong luồ
 chỉ KHỞI ĐỘNG việc nền (quy trình, crawl) thì trả ngay và lần chạy ghi "đã bắt đầu"; kết quả thật xem ở chỗ của chính việc đó.
 Mỗi tầng một lúc chỉ chạy một việc (khoá theo tầng). Việc đăng công khai KHÔNG có sẵn: người dùng phải tự tạo việc và chọn nơi đăng."""
 
-from contextlib import contextmanager
 from datetime import datetime, timedelta
 import json
 import logging
 import os
-from pathlib import Path
 import sqlite3
 import threading
 import time
 
 from fastapi import HTTPException
 
-from backend.shared.constants.cau_hinh import THU_MUC_DU_LIEU
-from backend.shared.du_lieu.luu_tru import tao_ma_moi
+from backend.database.csdl_lich_tang import ket_noi
+from backend.database.luu_tru import tao_ma_moi
 
 log = logging.getLogger("autoreup.tang")
 
-DB_FILE = Path(os.environ.get("LICH_TANG_DB") or THU_MUC_DU_LIEU / "lich_tang.db")
 TANG = ("luu_tru", "xu_ly", "studio")
 CHE_DO = ("khoang", "hang_ngay")
 TICK_GIAY = 20
@@ -35,69 +32,8 @@ VIEC_TOI_DA_MOI_TANG = 30
 
 _dang_ky: dict[tuple[str, str], dict] = {}
 _khoa_tang = {t: threading.Lock() for t in TANG}      # mỗi tầng một lúc một việc
-_khoi_tao_lock = threading.Lock()
-_da_khoi_tao: set[str] = set()
 _da_bat: set[str] = set()
 _bat_lock = threading.Lock()
-
-_LUOC_DO = """
-CREATE TABLE IF NOT EXISTS viec (
-    id TEXT PRIMARY KEY,
-    tang TEXT NOT NULL,
-    loai TEXT NOT NULL,
-    ten TEXT NOT NULL,
-    bat INTEGER NOT NULL DEFAULT 0,
-    che_do TEXT NOT NULL DEFAULT 'khoang',
-    moi_gio REAL NOT NULL DEFAULT 6,
-    luc TEXT NOT NULL DEFAULT '08:00',
-    tham_so TEXT NOT NULL DEFAULT '{}',
-    lan_toi REAL,
-    tao_luc REAL NOT NULL,
-    sua_luc REAL NOT NULL
-);
-CREATE INDEX IF NOT EXISTS ix_viec_tang ON viec(tang, bat, lan_toi);
-CREATE TABLE IF NOT EXISTS lan_chay (
-    id TEXT PRIMARY KEY,
-    viec_id TEXT NOT NULL REFERENCES viec(id) ON DELETE CASCADE,
-    tang TEXT NOT NULL,
-    kieu TEXT NOT NULL,
-    bat_dau REAL NOT NULL,
-    ket_thuc REAL,
-    trang_thai TEXT NOT NULL DEFAULT 'chay',
-    ket_qua TEXT NOT NULL DEFAULT '',
-    loi TEXT NOT NULL DEFAULT ''
-);
-CREATE INDEX IF NOT EXISTS ix_lan_chay ON lan_chay(viec_id, bat_dau DESC);
-CREATE TABLE IF NOT EXISTS meta (khoa TEXT PRIMARY KEY, gia_tri TEXT NOT NULL);
-"""
-
-
-# ---------------------------------------------------------------- cơ sở dữ liệu
-@contextmanager
-def ket_noi():
-    khoa = str(DB_FILE)
-    with _khoi_tao_lock:
-        if khoa not in _da_khoi_tao:
-            try:
-                DB_FILE.parent.mkdir(parents=True, exist_ok=True)
-                db0 = sqlite3.connect(khoa, timeout=5)
-                try:
-                    db0.execute("PRAGMA journal_mode=WAL")
-                    db0.executescript(_LUOC_DO)
-                    db0.commit()
-                finally:
-                    db0.close()
-            except (OSError, sqlite3.Error) as loi:
-                raise HTTPException(503, f"Không mở được cơ sở dữ liệu lịch ({DB_FILE.name}): {loi}") from None
-            _da_khoi_tao.add(khoa)
-    db = sqlite3.connect(khoa, timeout=5, isolation_level=None)
-    db.row_factory = sqlite3.Row
-    db.execute("PRAGMA foreign_keys=ON")
-    try:
-        yield db
-    finally:
-        db.close()
-
 
 def _viec_ra(r: sqlite3.Row) -> dict:
     d = dict(r)

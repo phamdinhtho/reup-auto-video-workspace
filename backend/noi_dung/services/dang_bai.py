@@ -15,7 +15,8 @@ import logging
 
 from fastapi import HTTPException
 
-from backend.noi_dung.services import csdl, du_lieu as dl, nhap_facebook, san_xuat as sx
+from backend.noi_dung.services import du_lieu as dl, nhap_facebook, san_xuat as sx
+from backend.database import csdl_noi_dung as csdl
 
 log = logging.getLogger("autoreup")
 

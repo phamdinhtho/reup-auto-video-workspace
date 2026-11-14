@@ -8,7 +8,7 @@ import uuid
 
 from fastapi import HTTPException
 
-from backend.shared.du_lieu import csdl_chinh, dong_bo_firebase
+from backend.database import csdl_chinh, dong_bo_firebase
 
 
 def tao_ma_moi() -> str:

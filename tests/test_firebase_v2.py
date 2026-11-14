@@ -12,8 +12,8 @@ from unittest import mock
 
 from fastapi import HTTPException
 
-from backend.shared.du_lieu import dong_bo_firebase as fb
-from backend.shared.du_lieu import luu_tru
+from backend.database import dong_bo_firebase as fb
+from backend.database import luu_tru
 from tests.test_dong_bo_firebase import FirebaseGia
 
 GOC = "kiem_tra"

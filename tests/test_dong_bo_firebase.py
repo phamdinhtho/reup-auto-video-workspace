@@ -10,8 +10,8 @@ import time
 import unittest
 from unittest import mock
 
-from backend.shared.du_lieu import dong_bo_firebase as fb
-from backend.shared.du_lieu import luu_tru
+from backend.database import dong_bo_firebase as fb
+from backend.database import luu_tru
 
 
 class FirebaseGia(http.server.ThreadingHTTPServer):

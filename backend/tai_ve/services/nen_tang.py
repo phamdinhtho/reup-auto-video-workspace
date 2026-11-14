@@ -7,7 +7,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from backend.shared.constants.cau_hinh import NEN_TANG, THU_MUC_GOC
-from backend.shared.du_lieu.luu_tru import ghi_rieng_tu
+from backend.database.luu_tru import ghi_rieng_tu
 
 
 # Cookie (tuỳ chọn) cho từng nền tảng, thứ tự ưu tiên:

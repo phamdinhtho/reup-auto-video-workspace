@@ -25,7 +25,7 @@ from backend.ai.services.canh_phien_ranh import canh_phien_ranh
 from backend.tai_ve.services import trinh_duyet_bilibili
 from backend.ai.services import chat_web
 from backend.shared.trinh_duyet import trinh_duyet_chung
-from backend.shared.du_lieu.luu_tru import doc_json, ghi_json, ghi_rieng_tu
+from backend.database.luu_tru import doc_json, ghi_json, ghi_rieng_tu
 from backend.ai.services.loi_ai_web import theo_doi
 
 LABEL = "Grok"

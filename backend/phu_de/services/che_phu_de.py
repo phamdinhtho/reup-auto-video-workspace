@@ -152,7 +152,7 @@ def cua_so_cho_muc(item: dict, job: dict | None = None) -> list | None:
     from backend.kho_video.services import kho as lib
     from backend.shared.tac_vu.co_so_tac_vu import _do_file
     from backend.shared.constants.cau_hinh import THU_MUC_BIEN_TAP
-    from backend.shared.du_lieu.luu_tru import tao_ma_moi
+    from backend.database.luu_tru import tao_ma_moi
     import shutil
 
     video, _ = lib.source_path(item["id"])

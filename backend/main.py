@@ -16,7 +16,7 @@ from backend.he_thong.routes.trinh_duyet import bo_dinh_tuyen as trinh_duyet_bo_
 from backend.tang.routes.tang import bo_dinh_tuyen as tang_bo_dinh_tuyen
 from backend.he_thong.routes.csdl import bo_dinh_tuyen as csdl_bo_dinh_tuyen
 from backend.he_thong.services import lich_tang
-from backend.shared.du_lieu import csdl_chinh, dong_bo_firebase
+from backend.database import csdl_chinh, dong_bo_firebase
 from backend.shared.trinh_duyet import trinh_duyet_chung
 from backend.tang import dang_ky_tat_ca as dang_ky_viec_cac_tang
 from backend.tang.services import bo_sung_cong_doan, chuyen_quy_trinh

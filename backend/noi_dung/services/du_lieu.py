@@ -11,8 +11,9 @@ import sqlite3
 from fastapi import HTTPException
 
 from backend.shared.constants.cau_hinh import THU_MUC_DU_LIEU
-from backend.shared.du_lieu.luu_tru import tao_ma_moi
-from backend.noi_dung.services import anh_phu_de, csdl, prompt as pr
+from backend.database.luu_tru import tao_ma_moi
+from backend.noi_dung.services import anh_phu_de, prompt as pr
+from backend.database import csdl_noi_dung as csdl
 
 ANH_DIR = Path(os.environ.get("NOI_DUNG_ANH") or THU_MUC_DU_LIEU / "noi_dung" / "anh")
 MAU_GIO = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")

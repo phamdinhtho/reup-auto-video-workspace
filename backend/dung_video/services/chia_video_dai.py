@@ -19,7 +19,7 @@ from fastapi import HTTPException
 
 from backend.shared.tac_vu.co_so_tac_vu import _do_file
 from backend.shared.constants.cau_hinh import FFMPEG, FFPROBE
-from backend.shared.du_lieu.luu_tru import tao_ma_moi
+from backend.database.luu_tru import tao_ma_moi
 from backend.kho_video.services import kho as lib
 
 NGUONG_MAC_DINH = 110           # phút: dài hơn mức này thì chia

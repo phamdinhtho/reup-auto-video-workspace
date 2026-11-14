@@ -115,7 +115,7 @@ def ghi_loi(nguon: str, thao_tac: str, loi: BaseException, bo_canh: dict | None 
         dau = _dau_vet(nguon, thao_tac, loai, thong_bao)
         chi_tiet = _chi_tiet(loi, bo_canh)
         bay_gio = time.time()
-        from backend.shared.du_lieu import csdl_chinh
+        from backend.database import csdl_chinh
         with _khoa:
             db = csdl_chinh.ket_noi()
             try:
@@ -166,7 +166,7 @@ def _dong_ra(r) -> dict:
 
 
 def _ket_noi():
-    from backend.shared.du_lieu import csdl_chinh
+    from backend.database import csdl_chinh
     return csdl_chinh.ket_noi()
 
 

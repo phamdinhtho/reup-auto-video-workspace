@@ -30,7 +30,7 @@ from backend.kho_video.services.kho import (
 )
 from backend.tai_ve.services import snap_wc
 from backend.tai_ve.services.nen_tang import nhan_dien_nen_tang
-from backend.shared.du_lieu.luu_tru import tao_ma_moi
+from backend.database.luu_tru import tao_ma_moi
 
 
 LIBRARY_PARALLEL = 2          # số video lưu cùng lúc

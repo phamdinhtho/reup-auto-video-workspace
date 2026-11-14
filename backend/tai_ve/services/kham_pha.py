@@ -15,7 +15,7 @@ from yt_dlp.networking import Request
 
 from backend.shared.constants.cau_hinh import CHUOI_DAI_DIEN_BILIBILI, THU_MUC_DU_LIEU
 from backend.tai_ve.services.nen_tang import tuy_chon_ytdlp
-from backend.shared.du_lieu.luu_tru import ghi_json
+from backend.database.luu_tru import ghi_json
 
 
 # Khám phá video: mã bộ lọc của YouTube (tham số sp trong URL kết quả tìm kiếm)

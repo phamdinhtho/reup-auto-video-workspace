@@ -15,7 +15,8 @@ import logging
 import threading
 import time
 
-from backend.noi_dung.services import csdl, dang_bai, du_lieu as dl, nhap_facebook, san_xuat as sx
+from backend.noi_dung.services import dang_bai, du_lieu as dl, nhap_facebook, san_xuat as sx
+from backend.database import csdl_noi_dung as csdl
 
 log = logging.getLogger("autoreup")
 

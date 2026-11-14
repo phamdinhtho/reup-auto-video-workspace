@@ -14,7 +14,8 @@ nhập và nhờ Claude đề xuất. Page đã bị người dùng xoá ở tab
 
 from fastapi import HTTPException
 
-from backend.noi_dung.services import csdl, du_lieu as dl, san_xuat as sx
+from backend.noi_dung.services import du_lieu as dl, san_xuat as sx
+from backend.database import csdl_noi_dung as csdl
 
 CHU_THICH_CHUA_DANG_NHAP = ("Chưa đăng nhập Facebook cho việc đăng bài: vào Lịch → Chỉnh sửa → Đăng bằng trình duyệt, bấm Đăng nhập Facebook "
                             "và lưu Page ở mục Nơi đăng, rồi quay lại đây.")

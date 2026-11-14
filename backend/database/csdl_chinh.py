@@ -34,7 +34,8 @@ import time
 from fastapi import HTTPException
 
 from backend.shared.constants.cau_hinh import THU_MUC_DU_LIEU
-from backend.shared.du_lieu import dong_bo_firebase as fb
+from backend.database import database
+from backend.database import dong_bo_firebase as fb
 
 nhat_ky = logging.getLogger("autoreup.csdl")
 
@@ -157,10 +158,7 @@ def nut_cua(duong_dan):
 
 # ---------------------------------------------------------------- kết nối
 def _mo_ket_noi(duong_dan: Path) -> sqlite3.Connection:
-    db = sqlite3.connect(str(duong_dan), timeout=10, isolation_level=None)
-    db.row_factory = sqlite3.Row
-    db.execute("PRAGMA foreign_keys=ON")
-    return db
+    return database.mo_ket_noi(duong_dan, timeout=10)
 
 
 def ket_noi() -> sqlite3.Connection:
@@ -170,8 +168,7 @@ def ket_noi() -> sqlite3.Connection:
         if khoa not in _da_khoi_tao:
             try:
                 DB_FILE.parent.mkdir(parents=True, exist_ok=True)
-                db0 = sqlite3.connect(khoa, timeout=10, isolation_level=None)
-                db0.row_factory = sqlite3.Row
+                db0 = database.mo_ket_noi(khoa, timeout=10, khoa_ngoai=False)
                 try:
                     db0.execute("PRAGMA journal_mode=WAL")
                     db0.executescript(_LUOC_DO)
@@ -273,7 +270,7 @@ def _nang_cap_cot(db: sqlite3.Connection) -> None:
         thu_muc = thu_muc_sao_luu()
         thu_muc.mkdir(parents=True, exist_ok=True)
         tep = thu_muc / f"truoc-cot-{time.strftime('%Y%m%d-%H%M%S')}.db"
-        db_dich = sqlite3.connect(str(tep))
+        db_dich = database.mo_sqlite(tep)
         try:
             db.backup(db_dich)
         finally:
@@ -513,7 +510,7 @@ def sao_luu(ten_tep: str = None) -> dict:
     nguon = ket_noi()
     try:
         tam.unlink(missing_ok=True)
-        db_dich = sqlite3.connect(str(tam))
+        db_dich = database.mo_sqlite(tam)
         try:
             nguon.backup(db_dich)
         finally:

@@ -4,7 +4,7 @@ from fastapi import APIRouter
 from fastapi.concurrency import run_in_threadpool
 
 from backend.shared.mo_hinh import YeuCauKhoiPhucFirebase
-from backend.shared.du_lieu import dong_bo_firebase as dich_vu_firebase
+from backend.database import dong_bo_firebase as dich_vu_firebase
 
 
 bo_dinh_tuyen = APIRouter()

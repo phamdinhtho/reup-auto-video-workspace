@@ -18,7 +18,7 @@ from backend.kho_video.services import kho as lib
 from backend.kho_video.services import crawl_kenh
 from backend.tai_ve.services.nen_tang import nhan_dien_nen_tang
 from backend.kho_video.services.kenh import PROFILE_LIST_UNSUPPORTED, _load_profiles
-from backend.shared.du_lieu.luu_tru import doc_json, ghi_json, tao_ma_moi
+from backend.database.luu_tru import doc_json, ghi_json, tao_ma_moi
 
 
 SCHEDULE_FILE = Path(os.environ.get("SCHEDULE_FILE") or THU_MUC_DU_LIEU / "schedule.json")

@@ -37,7 +37,7 @@ from backend.shared.tac_vu.co_so_tac_vu import _cac_tac_vu, _kiem_tra_huy, _tac_
 from backend.kho_video.services.kenh import _load_profiles
 from backend.tu_dong_hoa.services.lich import _next_run
 from backend.giong_noi.services.nhan_dang_giong import WHISPER_BIN, _detect_language, _stt_api_configured, _transcribe, _whisper_model_path
-from backend.shared.du_lieu.luu_tru import doc_json, ghi_json, tao_ma_moi
+from backend.database.luu_tru import doc_json, ghi_json, tao_ma_moi
 from backend.phu_de.services.phu_de_youtube import lay_phu_de_youtube
 from backend.dung_video.services import anh_bia_moi, chia_video_dai, doan_ket, tach_nhan_vat
 from backend.phu_de.services import che_phu_de, doc_chu, hieu_dinh, nguon_loi_goc, phu_de_grok, phu_de_meta, phu_de_qwen

@@ -13,7 +13,7 @@ import time
 
 from backend.shared.constants.cau_hinh import THU_MUC_DU_LIEU
 from backend.kho_video.services import kho
-from backend.shared.du_lieu.luu_tru import doc_json, ghi_json
+from backend.database.luu_tru import doc_json, ghi_json
 
 FILE_THOI_GIAN = Path(os.environ.get("TIMINGS_FILE") or THU_MUC_DU_LIEU / "timings.json")
 

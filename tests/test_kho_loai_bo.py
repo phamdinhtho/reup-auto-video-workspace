@@ -207,7 +207,7 @@ class fb_bo_nho:
     """Xoá bộ nhớ đệm của chế độ chính trong một khối lệnh (giả lập tiến trình mới)."""
 
     def __enter__(self):
-        from backend.shared.du_lieu import dong_bo_firebase as fb
+        from backend.database import dong_bo_firebase as fb
         with fb._khoa_bo_nho:
             fb._bo_nho.clear()
         fb._da_gui.clear()

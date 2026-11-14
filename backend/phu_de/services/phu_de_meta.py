@@ -10,7 +10,7 @@ from backend.kho_video.services import kho as lib
 from backend.ai.services import meta_web
 from backend.shared.tac_vu.co_so_tac_vu import _kiem_tra_huy, _do_file
 from backend.shared.constants.cau_hinh import THU_MUC_BIEN_TAP, FFMPEG
-from backend.shared.du_lieu.luu_tru import tao_ma_moi
+from backend.database.luu_tru import tao_ma_moi
 from backend.phu_de.services import do_phu_loi, moc_giong_noi
 
 MAX_MB = 400            # trên mức này không gửi (chưa thử lớn hơn 28 MB; trang có thể từ chối sớm hơn)

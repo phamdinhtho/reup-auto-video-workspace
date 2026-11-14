@@ -18,6 +18,7 @@ import threading
 from fastapi import HTTPException
 
 from backend.shared.constants.cau_hinh import THU_MUC_DU_LIEU
+from backend.database import database
 
 DB_FILE = Path(os.environ.get("NOI_DUNG_DB") or THU_MUC_DU_LIEU / "noi_dung.db")
 
@@ -237,13 +238,11 @@ def ket_noi():
     khoa = str(DB_FILE)
     try:
         DB_FILE.parent.mkdir(parents=True, exist_ok=True)
-        db = sqlite3.connect(khoa, timeout=5, isolation_level=None)   # tự quản lý giao dịch (executescript ở trên)
+        db = database.mo_sqlite(khoa, timeout=5, tu_quan_ly_giao_dich=True)   # tự quản lý giao dịch (executescript ở trên)
     except (OSError, sqlite3.Error):
         raise HTTPException(503, f"Không mở được cơ sở dữ liệu Nội dung ({DB_FILE.name}): kiểm tra quyền ghi thư mục data/.") from None
     try:
-        db.row_factory = sqlite3.Row
-        db.execute("PRAGMA foreign_keys = ON")
-        db.execute("PRAGMA busy_timeout = 5000")
+        database.thiet_lap(db, busy_timeout_ms=5000)
         with _khoi_tao_lock:
             if khoa not in _da_khoi_tao:
                 db.execute("PRAGMA journal_mode = WAL")

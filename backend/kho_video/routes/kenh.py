@@ -9,7 +9,7 @@ from backend.shared.mo_hinh import ProfileCreate
 from backend.ai.services.dich import translate_texts
 from backend.tai_ve.services.nen_tang import nhan_dien_nen_tang
 from backend.kho_video.services.kenh import PROFILES_MAX, PROFILE_LIST_UNSUPPORTED, PROFILE_OFFSET_MAX, PROFILE_VIDEOS_MAX, _load_profiles, _profiles_lock, _save_profiles, browse_profile_videos, fetch_profile_info, normalize_profile_url, resolve_video_channel
-from backend.shared.du_lieu.luu_tru import tao_ma_moi
+from backend.database.luu_tru import tao_ma_moi
 
 
 router = APIRouter()

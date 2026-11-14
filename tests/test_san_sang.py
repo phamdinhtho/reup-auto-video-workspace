@@ -192,11 +192,12 @@ class BoSungCongDoanTest(unittest.TestCase):
         import tempfile
         from pathlib import Path
         from backend.he_thong.services import lich_tang
+        from backend.database import csdl_lich_tang
         from backend.tang.services import bo_sung_cong_doan as bs
         tam = tempfile.TemporaryDirectory()
         self.addCleanup(tam.cleanup)
         ghi = []
-        ban_va = [mock.patch.object(lich_tang, "DB_FILE", Path(tam.name) / "l.db"), mock.patch.object(lich_tang, "_da_khoi_tao", set()),
+        ban_va = [mock.patch.object(csdl_lich_tang, "DB_FILE", Path(tam.name) / "l.db"), mock.patch.object(csdl_lich_tang, "_da_khoi_tao", set()),
                   mock.patch.object(bs.kho, "list_items", return_value=[nguon, *sp]), mock.patch.object(bs.kho, "public_item", side_effect=lambda p: {"has_thumb_vi": bool(p.get("co_bia"))}),
                   mock.patch.object(bs.san_sang, "_tuy_chon", return_value=({"mode": "original", "rewrite_meta": True, "new_cover": True, "save_product": True} if opts_co else None, "QT")),
                   mock.patch.object(bs.chuan, "record", side_effect=lambda ma, e: ghi.append((ma, sorted(e)))) ]
