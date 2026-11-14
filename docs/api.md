@@ -40,7 +40,7 @@ Toàn bộ endpoint do FastAPI phục vụ (xem [../backend/AGENTS.md](../backen
 | `GET /api/library/{id}/stages`, `POST /api/library/{id}/stages/{key}/rerun` | Quy trình chuẩn: công đoạn của một video và trạng thái (`done`/`stale`/`pending`/`failed`/`off`), bắt làm lại từ một công đoạn (chỉ chạy local) | [Quy trình chuẩn](quy-trinh-chuan.md) |
 | `/api/schedule…` | Lịch (`routes/tu_dong_hoa/lich.py`): một nút lấy video mới về kho, tự chạy theo giờ (chỉ chạy local) | [Lịch](tinh-nang.md#lịch-một-nút-lấy-video-mới-tự-chạy-theo-giờ) |
 | `/api/workflows…` | Quy trình theo lịch (`routes/tu_dong_hoa/quy_trinh_theo_lich.py`): nhiều quy trình lồng tiếng, mỗi cái có tuỳ chọn, nguồn trong Kho và lịch riêng (chỉ chạy local) | [Quy trình theo lịch](tinh-nang.md#quy-trình-theo-lịch-nhiều-quy-trình-mỗi-cái-một-lịch) |
-| `/api/dang…`, `/api/library/{id}/dang[/da-dang]` | Đăng thành phẩm lên YouTube / Facebook (page, tài khoản cá nhân) / TikTok bằng trình duyệt thật: `GET /api/dang` (nơi đăng, trạng thái đăng nhập, việc gần đây), `POST/DELETE /api/dang/dich` (lưu/xoá nơi đăng), `POST /api/dang/dich/{id}/thong-tin` (lấy tên và logo), `GET /api/dang/anh/{id}` (logo), `POST /api/dang/dang-nhap/{nền tảng}[/huy]`, `POST /api/library/{id}/dang` `{dich[], force, chay_thu}` (xếp hàng đăng; `chay_thu` dừng trước nút đăng cuối), `POST /api/library/{id}/dang/da-dang` (sửa dấu khi đã đăng mà báo lỗi). Chỉ chạy local; route: `backend/routes/tu_dong_hoa/dang_trinh_duyet.py` | [Đăng bằng trình duyệt](tinh-nang.md#đăng-bằng-trình-duyệt) |
+| `/api/dang…`, `/api/library/{id}/dang[/da-dang]` | Đăng thành phẩm lên YouTube / Facebook (page, tài khoản cá nhân) / TikTok bằng trình duyệt thật: `GET /api/dang` (nơi đăng, trạng thái đăng nhập, việc gần đây), `POST /api/dang/dich` (lưu nơi đăng), `DELETE /api/dang/dich/{id}` (xoá nơi đăng), `POST /api/dang/dich/{id}/thong-tin` (lấy tên và logo), `GET /api/dang/anh/{id}` (logo), `POST /api/dang/dang-nhap/{nền tảng}[/huy]`, `POST /api/library/{id}/dang` `{dich[], force, chay_thu}` (xếp hàng đăng; `chay_thu` dừng trước nút đăng cuối), `POST /api/library/{id}/dang/da-dang` (sửa dấu khi đã đăng mà báo lỗi). Chỉ chạy local; route: `backend/routes/tu_dong_hoa/dang_trinh_duyet.py` | [Đăng bằng trình duyệt](tinh-nang.md#đăng-bằng-trình-duyệt) |
 | `/api/bai-dang…` | Quy trình 4, reup bài đăng (ảnh + chữ) của một kênh YouTube lên Facebook bằng trình duyệt thật: `GET /api/bai-dang` (lần chạy gần đây, `dang_chay`, bài đã lưu và trạng thái đăng từng nơi), `POST /api/bai-dang/chay` `{kenh_id, dich_id, gioi_han (1-30), dich_sang_vi, ai_chinh_sua, chay_thu}` (kênh và nơi đăng chỉ nhận MÃ đã lưu; `ai_chinh_sua` chỉ tắt bước AI, link và nguồn luôn bị bỏ; `chay_thu` dừng trước nút Đăng; mỗi lúc một lần chạy, trùng thì 409), `GET/DELETE /api/bai-dang/chay/{mã}` (tiến độ sáu bước và từng bài / huỷ), `POST /api/bai-dang/{khoá}/dat-lai` `{dich_id, trang_thai: da_dang \| chua}` (xử lý bài "cần kiểm tra"), `GET /api/bai-dang/chay-thu.png` (ảnh chụp trình soạn lúc chạy thử dừng). Chỉ chạy local; route: `backend/routes/tu_dong_hoa/bai_dang.py` | [Quy trình 4](tinh-nang.md#quy-trình-4-reup-bài-đăng-ảnh-và-chữ-lên-facebook) |
 | `/api/studio…`, `/api/library/{id}/studio` | Gửi thành phẩm sang Social Content Studio để duyệt và đăng Facebook / YouTube, đồng bộ trạng thái (chỉ chạy local, Studio phải chạy trên cùng máy; route: `backend/routes/tu_dong_hoa/tich_hop_studio.py`) | [Gửi sang Studio](tinh-nang.md#gửi-sang-studio) |
 | `/api/edit/…` | Chỉnh sửa video bằng ffmpeg (chỉ chạy local) | [Chỉnh sửa](tinh-nang.md#chỉnh-sửa-video-tab-chỉnh-sửa) |
@@ -117,6 +117,33 @@ Logo mặc định (chỉ chạy local, lưu ở `data/logo/`): `GET /api/edit/l
 Response 200: `{ region, platform, query, search_query, items: [{ id, title, thumbnail, duration, view_count, channel, url }], has_more }`. `has_more` là `true` khi lô đầy (`items` đủ `limit`) và `offset + limit` chưa chạm 96; giao diện lấy 12 video mỗi lần và nút "Xem thêm" gọi tiếp với `offset` bằng số video server đã trả (Bilibili tính trang theo `offset // limit`, nên `offset` nên là bội của `limit`). Bấm một video trong danh sách sẽ điền `url` vào tab "Dán link" và gọi `/api/analyze`.
 
 Hiện **YouTube** (khu vực `vn`) và **Bilibili** (khu vực `cn`) hoạt động. YouTube dùng tìm kiếm qua yt-dlp. Bilibili dùng API tìm kiếm công khai với mã `buvid` ẩn danh (không cần đăng nhập hay API key), hỗ trợ đủ `sort`, `period`. Các video Bilibili trong danh sách chỉ xem/mở được trên Bilibili: video chỉ có luồng hình và tiếng tách riêng, và API chi tiết video bị chặn (412), nên `/api/analyze` trả lỗi giải thích. `tiktok` và `douyin` trả `501` kèm lý do: yt-dlp không lấy được danh sách TikTok (extractor bị đánh dấu hỏng), và Douyin không có tìm kiếm/hashtag (cookie không giúp phần này). Tổ hợp khu vực/nền tảng không hợp lệ trả `400`. Khu vực chỉ giả lập mã quốc gia khi gọi YouTube nên kết quả theo vùng mang tính tương đối.
+
+## Hệ thống, ba tầng, series và các nhóm còn lại
+
+Các endpoint dưới đây đều có thật trong app (đối chiếu với danh sách route của FastAPI ngày 14/11/2026). Ba tầng và cơ sở dữ liệu giải thích ở [kien-truc-3-tang.md](kien-truc-3-tang.md).
+
+| Endpoint | Việc làm |
+|---|---|
+| `GET /api/tang` | Tổng quan ba tầng (`luu_tru`, `xu_ly`, `studio`): mỗi tầng kèm loại việc lịch và danh sách việc |
+| `GET/POST /api/tang/{tang}/viec` | Liệt kê / tạo việc lịch của một tầng (việc mới luôn TẮT) |
+| `PUT/DELETE /api/tang/{tang}/viec/{id}` | Sửa / xoá một việc lịch |
+| `POST /api/tang/{tang}/viec/{id}/chay` | Chạy ngay một việc lịch |
+| `GET /api/tang/{tang}/lich-su` | Lịch sử chạy của tầng |
+| `GET /api/tang/ket-qua` | Trang Kết quả video: mỗi video gốc đã/đang xử lý một dòng (tiến độ bước, lỗi, nhóm để lọc) |
+| `GET /api/tang/ket-qua/{mã}` | Chi tiết một video (mã video gốc hoặc thành phẩm): các bước, trạng thái, lỗi, thành phẩm nào được vào hàng chờ Studio |
+| `PUT /api/tang/ket-qua/{mã}/duyet` | Duyệt thủ công một thành phẩm vào hàng chờ Studio (ghi dấu), hoặc bỏ dấu |
+| `POST /api/tang/studio/dang` | Trang Reels: đăng các thành phẩm đã chọn lên các nơi đã chọn, tự Hoàn thành khi đăng đủ mọi nơi |
+| `GET /api/series` | Danh sách phát theo kênh nguồn: mỗi kênh có các series, mỗi series có các phần xếp theo số phần |
+| `POST /api/series/quet?thu=` | Quét Kho rồi ghi vào series những video có số phần trong tên gốc và đã được viết lại tên; `thu=true` chỉ đếm, không ghi |
+| `PATCH/DELETE /api/series/{id}` | Đổi tên series (các phần viết SAU dùng tên mới) / xoá series (không đụng video trong Kho) |
+| `GET /api/csdl`, `POST /api/csdl/sao-luu` | Trạng thái cơ sở dữ liệu SQLite chính; sao lưu ngay một bản vào `data/backup/` |
+| `GET /api/firebase`, `POST /api/firebase/sync`, `POST /api/firebase/backup`, `POST /api/firebase/restore` | Di sản (mặc định tắt, xem [kien-truc-3-tang.md](kien-truc-3-tang.md)): trạng thái; đẩy lại mọi file trong danh sách trắng (chế độ bản sao); tạo bản sao lưu hôm nay; khôi phục từ một bản sao lưu (tự chụp bản hiện tại trước, trả `before`) |
+| `GET /api/browser` | Trình duyệt dùng chung: bật chưa, có hiện không, đang chạy không và các cửa sổ (`owner` = `autoreup` hoặc `other`, chỉ có tên miền) |
+| `GET /api/health/checks`, `POST /api/health/run/{mã}` | Trang Kiểm tra tính năng: danh sách kiểm tra; chạy MỘT kiểm tra (lỗi vẫn trả 200 với `status = fail`) |
+| `POST /api/stt/jobs`, `POST /api/stt/model` | Nhận dạng giọng nói: tạo tác vụ từ file tiếng/hình đã chọn; tải mô hình nhận dạng (tiến độ qua `/api/edit/jobs/{id}`) |
+| `GET/PUT /api/thumbnail/gemini` | Trạng thái và cấu hình Gemini web (tạo ảnh bìa) |
+| `POST /api/thumbnail/gemini/login`, `/login/cancel`, `/test`, `/clean` | Đăng nhập một lần bằng cửa sổ riêng; huỷ đăng nhập; kiểm tra phiên (chỉ mở trang và tìm ô chat, không tốn lượt tạo ảnh); dọn các phiên cũ |
+| `POST /api/ai/clean?provider=all&keep=2`, `GET /api/ai/clean/status` | Dọn chat cũ của các AI web (chừa `keep` cuộc mới nhất) và xem kết quả lần dọn gần nhất |
 
 ## Nội dung (`/api/noi-dung`)
 
