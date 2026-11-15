@@ -302,6 +302,7 @@ async def api_library_thumb_new(item_id: str, body: LibraryNewCover):
     except anh_bia_moi.LoiAnhBia as e:
         raise HTTPException(422, str(e))
     quy_trinh.mark_cover(item_id)
+    quy_trinh.ghi_anh_bia_moi_tay(item_id, body.kieu)     # thành phẩm: lưu cả ở video gốc để lần dựng lại sau giữ đúng ảnh người dùng vừa chọn
     ai = True
     khac = info.get("ai_khac") if info.get("ai_khac") is not None else info.get("khac")        # độ khác là của ảnh AI so với ảnh gốc
     return {"ok": True, "giay": round(info["giay"]), "khac": khac, "ai": ai, "nen": info.get("ai_nen"), "nguon": info.get("ai_nguon"), "note": info.get("ghi_chu") or "",
@@ -444,8 +445,9 @@ async def api_library_stages(item_id: str, workflow: str | None = Query(None, ma
 
 @router.post("/api/library/{item_id}/stages/{key}/rerun")
 async def api_library_stage_rerun(item_id: str, key: str):
-    """Bắt công đoạn `key` và mọi công đoạn phía sau làm lại: xoá trạng thái và kết quả đã lưu của chúng (lời gốc, bản
-    dịch) rồi đặt mục về "chưa xử lý" để quy trình (chạy tay hay theo lịch) nhặt lại. Các công đoạn phía trước giữ nguyên."""
+    """Bắt công đoạn `key` và mọi công đoạn PHỤ THUỘC nó làm lại: xoá trạng thái và kết quả đã lưu của chúng (lời gốc, bản dịch...) rồi đặt mục về
+    "chưa xử lý" để quy trình (chạy tay hay theo lịch) nhặt lại; công đoạn không phụ thuộc giữ nguyên. Ảnh bìa của thành phẩm chưa đăng thì được làm
+    lại TẠI CHỖ (`tai_cho`), không dựng lại video (xem `quy_trinh.lam_lai_tu_buoc`)."""
     lib.require_library()
     item = lib.get_item(item_id)
     if not item:
@@ -454,9 +456,8 @@ async def api_library_stage_rerun(item_id: str, key: str):
         raise HTTPException(404, "Không có công đoạn này trong quy trình chuẩn")
     if (item.get("flow") or {}).get("status") == "running":
         raise HTTPException(409, "Video đang trong quy trình, hãy tạm dừng hoặc huỷ trước.")
-    dropped = quy_trinh_chuan.invalidate(item_id, key)
-    lib.set_flow(item_id, None)
-    return {"ok": True, "dropped": dropped}
+    kq = quy_trinh.lam_lai_tu_buoc(item_id, key)
+    return {"ok": True, **kq}
 
 
 @router.put("/api/library/{item_id}/src-lang")

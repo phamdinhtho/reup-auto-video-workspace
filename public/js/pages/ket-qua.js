@@ -143,14 +143,22 @@ function kqBuoc(d, b, idx, ctx) {
     xem.addEventListener("click", () => viewStage({ id: d.ma }, m));
     acts.append(xem);
   }
-  const lamLai = tv.find((m) => m.key !== "download");
-  if (b.state !== "running" && lamLai) {
-    const lai = kqEl("button", "btn secondary small", tv.length > 1 ? `Làm lại từ «${lamLai.label.split(" (")[0]}»` : "Làm lại từ bước này");
-    lai.type = "button";
-    lai.disabled = d.flow === "running";
-    lai.title = d.flow === "running" ? "Video đang trong quy trình" : "Xoá kết quả của bước này và các bước sau để quy trình chạy lại";
-    lai.addEventListener("click", () => kqLamLai(d, lamLai));
-    acts.append(lai);
+  // Mỗi bước ĐỘC LẬP trong thẻ có nút "Làm lại" riêng (server tính `lam_lai`: bước không phụ thuộc bước nào khác của thẻ, ví dụ ảnh bìa không cần thành phẩm);
+  // server cũ chưa có `lam_lai` thì một nút từ bước đầu như trước
+  const dsLai = Array.isArray(b.lam_lai) ? b.lam_lai
+    : [tv.find((m) => m.key !== "download")].filter(Boolean).map((m) => ({ key: m.key, label: m.label, keo_theo: true }));
+  if (b.state !== "running") {
+    for (const l of dsLai) {
+      const ten = l.label.split(" (")[0];
+      const chu = tv.length > 1 || dsLai.length > 1 ? (l.keo_theo ? `Làm lại từ «${ten}»` : `Làm lại «${ten}»`) : "Làm lại từ bước này";
+      const lai = kqEl("button", "btn secondary small", chu);
+      lai.type = "button";
+      lai.disabled = d.flow === "running";
+      lai.title = d.flow === "running" ? "Video đang trong quy trình"
+        : l.keo_theo ? "Xoá kết quả của bước này và các bước phụ thuộc nó để quy trình chạy lại" : "Chỉ làm lại bước này, các bước khác giữ nguyên";
+      lai.addEventListener("click", () => kqLamLai(d, l));
+      acts.append(lai);
+    }
   }
   if (acts.childNodes.length) main.append(acts);
   const con = kqBuocCon(b, d.ma);
@@ -211,12 +219,16 @@ function kqBuocCon(b, ma) {
 async function kqLamLai(d, b) {
   // Riêng bước Lời gốc: xoá cả chữ đã đọc từ hình (bản thô lẫn bản đã hiệu đính) nên phải đọc lại từ đầu; các bước sau thì lời gốc được giữ lại
   const them = b.key === "transcript" ? " Cả lời gốc đã lưu (kể cả chữ đọc thô từ hình) cũng bị xoá nên sẽ phải lấy lại từ đầu, có thể mất cả chục phút; muốn giữ lời gốc thì làm lại từ bước Dịch." : "";
-  const ok = await confirmDialog(`Làm lại từ bước «${b.label}»? Kết quả của bước này và các bước sau sẽ bị xoá; thành phẩm hiện có giữ nguyên cho tới khi quy trình chạy xong lần mới.${them}`,
-    { title: "Làm lại từ bước này?", ok: "Làm lại", cancel: "Thôi" });
+  const anhBia = b.key === "cover" || b.key === "newcover";
+  const loi = b.keo_theo === false
+    ? `Làm lại bước «${b.label}»? Chỉ kết quả của bước này bị bỏ, các bước khác giữ nguyên.` + (anhBia ? " Thành phẩm chưa đăng được làm lại ảnh bìa tại chỗ, không dựng lại video." : "")
+    : `Làm lại từ bước «${b.label}»? Kết quả của bước này và các bước phụ thuộc nó sẽ bị xoá (bước không phụ thuộc như ảnh bìa được giữ); thành phẩm hiện có giữ nguyên cho tới khi quy trình chạy xong lần mới.${them}`;
+  const ok = await confirmDialog(loi, { title: b.keo_theo === false ? "Làm lại bước này?" : "Làm lại từ bước này?", ok: "Làm lại", cancel: "Thôi" });
   if (!ok) return;
   try {
-    await kqApi(`/api/library/${encodeURIComponent(d.ma)}/stages/${encodeURIComponent(b.key)}/rerun`, "POST");
-    toast("Đã đặt video về chưa xử lý: quy trình (chạy tay hoặc theo lịch) sẽ làm lại từ bước này");
+    const r = await kqApi(`/api/library/${encodeURIComponent(d.ma)}/stages/${encodeURIComponent(b.key)}/rerun`, "POST");
+    toast(r.tai_cho ? "Đã bỏ kết quả cũ: lần chạy tới, quy trình làm lại bước này tại chỗ (không dựng lại video)"
+      : "Đã đặt video về chưa xử lý: quy trình (chạy tay hoặc theo lịch) sẽ làm lại từ bước này");
     await kqTai(true);
   } catch (e) { toast(e.message); }
 }

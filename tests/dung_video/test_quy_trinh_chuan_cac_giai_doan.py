@@ -56,7 +56,8 @@ class GraphTest(unittest.TestCase):
         self.assertEqual(quy_trinh_chuan.deps("publish", _opts(dang=dang, mode="original")), ["download"])
 
     def test_descendants_use_the_full_graph(self):
-        self.assertEqual(quy_trinh_chuan.descendants("render"), ["render", "edit", "qc", "product", "newcover", "publish"])
+        # Ảnh bìa mới không cần video đã dựng (15/11/2026, xem test_buoc_doc_lap.py): làm lại Dựng video không kéo theo nó
+        self.assertEqual(quy_trinh_chuan.descendants("render"), ["render", "edit", "qc", "product", "publish"])
         self.assertEqual(quy_trinh_chuan.descendants("cover"), ["cover", "publish"])
         self.assertEqual(quy_trinh_chuan.descendants("transcript")[:4], ["transcript", "gender", "translate", "voice"])
         self.assertNotIn("cover", quy_trinh_chuan.descendants("transcript"))
@@ -659,7 +660,7 @@ class InvalidateTest(LibraryCase):
         lib.save_cues("a1", "zh", [[0.0, 1.0, "你好"]])
         lib.save_translation("a1", "vi", "k", ["Xin chào"])
         dropped = quy_trinh_chuan.invalidate("a1", "voice")
-        self.assertEqual(dropped, ["voice", "render", "edit", "qc", "product", "newcover", "publish"])
+        self.assertEqual(dropped, ["voice", "render", "edit", "qc", "product", "publish"])      # ảnh bìa mới không phụ thuộc giọng đọc
         st = self.state(o)
         self.assertEqual((st["transcript"], st["translate"], st["voice"], st["render"]), ("done", "done", "pending", "pending"))
         self.assertIsNotNone(lib.get_cues("a1"))                 # công đoạn trước giữ kết quả

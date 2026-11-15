@@ -1208,8 +1208,101 @@ def save_voice(item_id: str, lang: str, key: str, mp3: Path, m4a: Path | None, p
         return False
 
 
-def clear_voice(item_id: str) -> bool:
-    """Xoá mọi bản tiếng đã lưu của một mục (bắt đọc giọng lại từ đầu)."""
+# Ảnh bìa mới bằng AI của VIDEO GỐC (15/11/2026): nằm trong thư mục làm việc `<tiêu đề>.voice/` (xoá cùng mục, dọn, loại bỏ), kèm file thông tin
+# {khoa, kieu, tay, at, mo_ta}. Mỗi thành phẩm mới nhận một BẢN CHÉP (`quy_trinh._make_new_cover`), nên dựng lại video không phải tạo ảnh lại.
+ANH_BIA_MOI = "anh-bia-moi.jpg"
+ANH_BIA_MOI_GHI = "anh-bia-moi.json"
+GIU_ANH_BIA_MOI = (ANH_BIA_MOI, ANH_BIA_MOI_GHI)
+# Kết quả lưu theo NỘI DUNG trong `.voice/` không phụ thuộc bản dịch: giọng đọc từng dòng (khoá = giọng + tốc độ + chữ + nhãn) và nhãn cảm xúc (khoá = lời gốc)
+GIU_KHI_LAM_LAI_TRUOC_GIONG = ("lines", "ck/cam_xuc.json")
+
+
+def get_anh_bia_moi(item_id: str) -> tuple | None:
+    """(đường dẫn ảnh, thông tin) của ảnh bìa mới đã lưu ở video gốc `item_id`, None nếu chưa có hay hỏng. Có còn dùng được không là việc của người gọi."""
+    item = get_item(item_id)
+    d = _voice_dir(item) if item else None
+    if d is None or not (d / ANH_BIA_MOI).is_file():
+        return None
+    try:
+        tt = json.loads((d / ANH_BIA_MOI_GHI).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return (d / ANH_BIA_MOI, tt) if isinstance(tt, dict) else None
+
+
+def save_anh_bia_moi(item_id: str, anh: Path, thong_tin: dict) -> bool:
+    """Lưu (thay) ảnh bìa mới của video gốc `item_id` bằng bản chép của `anh`, kèm `thong_tin` (thêm `at`). Ghi qua file tạm nên không bao giờ để lại
+    ảnh dở; lỗi ghi chỉ trả False (lần sau tạo lại ảnh như trước)."""
+    if not LIBRARY_ENABLED or anh is None or not Path(anh).is_file():
+        return False
+    try:
+        d = _ensure_voice_dir(item_id)
+        if d is None:
+            return False
+        tam = d / f"{ANH_BIA_MOI}.{threading.get_ident()}.tmp"
+        shutil.copyfile(anh, tam)
+        os.replace(tam, d / ANH_BIA_MOI)
+        tam = d / f"{ANH_BIA_MOI_GHI}.{threading.get_ident()}.tmp"
+        tam.write_text(json.dumps({**thong_tin, "at": time.strftime("%Y-%m-%dT%H:%M:%S")}, ensure_ascii=False), encoding="utf-8")
+        os.replace(tam, d / ANH_BIA_MOI_GHI)
+        return True
+    except OSError:
+        return False
+
+
+def clear_anh_bia_moi(item_id: str) -> bool:
+    """Bỏ ảnh bìa mới đã lưu ở video gốc (bấm làm lại bước Ảnh bìa mới: lần chạy sau tạo ảnh khác bằng AI). True nếu có gì bị xoá."""
+    item = get_item(item_id)
+    d = _voice_dir(item) if item else None
+    if d is None:
+        return False
+    hit = False
+    for ten in GIU_ANH_BIA_MOI:
+        try:
+            (d / ten).unlink()
+            hit = True
+        except OSError:
+            pass
+    return hit
+
+
+def xoa_thumb_vi(item_id: str) -> bool:
+    """Xoá ảnh bìa tiếng Việt của một mục (file và ô `thumb_vi_rel`). True nếu mục có ảnh để xoá."""
+    item = get_item(item_id)
+    p = _thumb_vi_path(item) if item else None
+    if p is not None:
+        try:
+            p.unlink()
+        except OSError:
+            pass
+    return set_thumb_vi(item_id, None) and p is not None
+
+
+def _xoa_tru(thu_muc: Path, giu: set, goc: Path) -> bool:
+    """Xoá mọi thứ trong `thu_muc` trừ các đường dẫn `giu` (tương đối với `goc`, dạng posix). True nếu còn giữ lại thứ gì."""
+    con = False
+    for p in list(thu_muc.iterdir()):
+        rel = p.relative_to(goc).as_posix()
+        if rel in giu:
+            con = True
+        elif p.is_dir() and any(g.startswith(rel + "/") for g in giu):
+            if _xoa_tru(p, giu, goc):
+                con = True
+            else:
+                shutil.rmtree(p, ignore_errors=True)
+        elif p.is_dir():
+            shutil.rmtree(p, ignore_errors=True)
+        else:
+            try:
+                p.unlink()
+            except OSError:
+                pass
+    return con
+
+
+def clear_voice(item_id: str, giu: tuple = ()) -> bool:
+    """Xoá mọi bản tiếng đã lưu của một mục (bắt đọc giọng lại từ đầu), kèm video đã dựng và điểm lưu giữa chừng trong `.voice/`. `giu`: các đường dẫn
+    (tương đối trong `.voice/`, file hoặc thư mục) được GIỮ LẠI vì là kết quả của việc không phải làm lại (xem `quy_trinh_chuan.invalidate`)."""
     if not LIBRARY_ENABLED:
         return False
     with _index_lock:
@@ -1218,6 +1311,8 @@ def clear_voice(item_id: str) -> bool:
         if not item or not item.get("voice_rel"):
             return False
         d = _voice_dir(item)
+        if d is not None and giu and _xoa_tru(d, set(giu), d):
+            return True                                   # còn giữ thứ gì đó: thư mục và `voice_rel` ở lại
         if d is not None:
             shutil.rmtree(d, ignore_errors=True)
         item.pop("voice_rel", None)

@@ -17,6 +17,12 @@ flowchart LR
     R --> E["edit<br/>Chỉnh sửa tự động"]
     R --> Q["qc<br/>Kiểm tra"]
     E --> Q
+    D --> M["meta<br/>Viết lại tên (giữ video gốc)"]
+    Q --> PR["product<br/>Lưu thành phẩm"]
+    E --> PR
+    M --> PR
+    TR --> N["newcover<br/>Ảnh bìa mới bằng AI"]
+    M --> N
     D --> C["cover<br/>Ảnh bìa Việt"]
     D --> E
     Q --> P["publish<br/>Gửi Studio"]
@@ -24,16 +30,25 @@ flowchart LR
     C --> P
 ```
 
+**Bước độc lập (15/11/2026):** `newcover` chỉ cần video gốc và TÊN in lên ảnh (tên đã dịch ở `translate`, hoặc đã viết lại ở `meta`), không cần video
+đã dựng, nên làm lại Dựng video / Chỉnh sửa / Lưu thành phẩm không tạo lại ảnh: ảnh lưu ở video gốc (`<tiêu đề>.voice/anh-bia-moi.jpg`, khoá = tên in
+lên ảnh + kiểu ảnh bìa) và được CHÉP sang mỗi thành phẩm mới. Trước đó nó khai báo cần `product`; `Stage.needs_cu` giữ phụ thuộc cũ để bản ghi ghi theo
+đồ thị cũ (chữ ký `signatures(..., cu=True)`) vẫn là `done`, không thành "cần làm lại" hàng loạt. Đổi `needs` của một công đoạn đã có bản ghi thì làm
+y như vậy.
+
 | Mã | Làm gì | Tuỳ chọn làm đổi kết quả | Kết quả được giữ lại để dùng lại |
 |---|---|---|---|
 | `download` | Video nằm trong Kho | (theo file: mã và dung lượng) | file trong Kho |
 | `transcript` | Phụ đề YouTube hoặc nhận dạng giọng nói | `src_lang` | `<tiêu đề>.cues.json` |
 | `gender` | Nghe cao độ giọng người nói trong video gốc để chọn giọng đọc nam hay nữ, và (bật `multi_voice`) giới tính từng dòng để mỗi người nói một giọng; không chắc thì dùng `gender` của form | `auto_gender`, `multi_voice` | kết quả `gender_detect` trong chỉ mục Kho (khoá theo lời gốc) |
 | `translate` | Dịch lời gốc sang từng ngôn ngữ (đã bỏ lời của thẻ kênh cuối video Bilibili khi `cut_outro`) | `langs`, `genre`, `style_note`, `cut_outro` | `<tiêu đề>.tr.json` |
-| `voice` | Đọc giọng, ghép theo mốc, trộn tiếng gốc/nhạc, chuẩn hoá âm lượng | `langs`, `gender`, `auto_gender`, `multi_voice`, `voices`, `voices_by`, `rate`, `orig_volume`, `duck`, `vi_keep`, `vi_default` | `<tiêu đề>.voice/<ngôn ngữ>.mp3` và `.m4a` |
+| `voice` | Đọc giọng, ghép theo mốc, trộn tiếng gốc/nhạc, chuẩn hoá âm lượng | `langs`, `gender`, `auto_gender`, `multi_voice`, `voices`, `voices_by`, `rate`, `orig_volume`, `duck`, `vi_keep`, `vi_default` | `<tiêu đề>.voice/<ngôn ngữ>.mp3` và `.m4a`; giọng đọc từng dòng `lines/` và nhãn cảm xúc `ck/cam_xuc.json` (lưu theo nội dung, GIỮ khi làm lại từ Dịch / Nhận dạng giọng, chỉ bỏ khi làm lại chính Lồng tiếng hay Lời gốc) |
 | `render` | Che phụ đề cứng, in phụ đề mới, gắn các luồng tiếng | `burn_subs`, `sub_style`, `hard_subs`, `hard_sub_lang`, `cover` | (chưa có) |
 | `edit` | Khung hình 9:16, cắt, logo, watermark, che vùng | `auto_edit` | (chưa có) |
 | `qc` | Kiểm tra thành phẩm | (không có) | số đo trong kết quả tác vụ |
+| `meta` | Viết lại tên và mô tả (chỉ chế độ giữ video gốc) | `rewrite_meta`, `genre`, `style_note` | `meta_vi` trong chỉ mục Kho |
+| `product` | Lưu thành phẩm vào Kho | `save_product` | mục thành phẩm |
+| `newcover` | Ảnh bìa mới bằng AI (bước độc lập, xem trên) | `new_cover`, `cover_style` | `<tiêu đề>.voice/anh-bia-moi.jpg` của video gốc, chép sang thành phẩm |
 | `cover` | Ảnh bìa tiếng Việt | `thumb_vi` | ảnh cạnh ảnh bìa gốc |
 | `publish` | Gửi sang Studio | `dang` (khoá `studio` còn trong danh sách để giữ chữ ký cũ; tuỳ chọn `studio` đã gỡ khỏi quy trình 04/11/2026) | dấu `publish` của mục thành phẩm |
 
@@ -115,7 +130,7 @@ mục Kho ────────────────────┴─► 
 | `POST /api/library/{id}/transcript` | Tác vụ lấy lời gốc của một mục Kho: bản đã lưu → phụ đề YouTube → nhận dạng giọng nói (lưu lại); `source: "asr"` luôn nhận dạng giọng nói. Tiến độ, huỷ qua `/api/edit/jobs/{id}`; kết quả `{lang, cues, by}` với `by` là `saved`/`subtitles`/`asr` |
 | `POST /api/library/{id}/process` | Chạy ngay một mục Kho với `options` (cùng dạng `WorkflowOptions` của quy trình theo lịch), tuỳ chọn `cues` đã duyệt (kèm `cues_lang`, `cues_by`), `music`, `make_zip`, `mux_video`: nhận diện ngôn ngữ, dịch tên/mô tả, tạo tác vụ lồng tiếng. Trả `{id, info}`; 409 khi video đang trong quy trình |
 | `GET /api/library/{id}/stages?workflow=<mã quy trình>` | Danh sách công đoạn kèm trạng thái. Có `workflow` thì tính theo tuỳ chọn của quy trình đó (`done`/`stale`/…) và trả `next`: các công đoạn sẽ chạy; không truyền thì dùng quy trình đã xử lý mục này (tên ở dấu `flow.by`); không tìm ra thì chỉ báo điều đã ghi nhận |
-| `POST /api/library/{id}/stages/{key}/rerun` | Bắt công đoạn `key` và mọi công đoạn sau nó làm lại: xoá trạng thái và kết quả đã lưu của chúng (lời gốc, bản dịch), đặt mục về "chưa xử lý" để quy trình nhặt lại. Công đoạn trước giữ nguyên. 409 khi video đang chạy |
+| `POST /api/library/{id}/stages/{key}/rerun` | Bắt công đoạn `key` và mọi công đoạn PHỤ THUỘC nó làm lại: xoá trạng thái và kết quả đã lưu của chúng (lời gốc, bản dịch), đặt mục về "chưa xử lý" để quy trình nhặt lại. Công đoạn không phụ thuộc giữ nguyên. Riêng ảnh bìa (`cover`, `newcover`) của video đã dựng xong còn thành phẩm chưa đăng: giữ dấu quy trình và bù ảnh TẠI CHỖ ở lần chạy tới (`tai_cho: true`, không dựng lại video); mọi thành phẩm đã đăng thì 409. Trả `{ok, dropped, tai_cho}`. 409 khi video đang chạy |
 
 ## Thêm một công đoạn
 

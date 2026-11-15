@@ -219,6 +219,15 @@ def _thong_tin_tieng_rieng(nguon: dict) -> str:
     return " · ".join(p)
 
 
+def _lam_lai(tv: list) -> list:
+    """Các công đoạn của một thẻ có nút "Làm lại" RIÊNG (15/11/2026): công đoạn không phụ thuộc công đoạn nào khác của cùng thẻ; công đoạn phụ thuộc thì được
+    làm lại theo nó. Ví dụ thẻ "Lưu thành phẩm và ảnh bìa" có ba nút vì ảnh bìa không cần thành phẩm; thẻ "Chỉnh sửa tự động và dựng video" chỉ một nút
+    (chỉnh sửa cần video đã dựng). Mỗi mục {key, label, keo_theo}: `keo_theo` = làm lại nó kéo theo công đoạn khác. Tải về không làm lại được."""
+    khoa = [x["key"] for x in tv]
+    return [{"key": x["key"], "label": x["label"], "keo_theo": len(chuan.descendants(x["key"])) > 1} for x in tv
+            if x["key"] != "download" and not any(k != x["key"] and k in chuan.ancestors(x["key"]) for k in khoa)]
+
+
 def gop_hien_thi(ap_dung: list, nguon: dict | None = None) -> list:
     """Gộp các công đoạn đang áp dụng (đã bỏ OFF và `BO_QUA`) thành các nhóm theo `NHOM_HIEN_THI`. Mỗi nhóm là dict như một công đoạn (key = công đoạn đầu, label, state = trạng thái
     "xấu nhất" của thành viên, seconds/work/overlap cộng lại, steps nối lại, tiến độ trực tiếp của thành viên đang chạy) kèm `thanh_vien` (các công đoạn gốc nguyên vẹn, để làm
@@ -239,7 +248,7 @@ def gop_hien_thi(ap_dung: list, nguon: dict | None = None) -> list:
     for g in ra:
         tv = g["thanh_vien"]
         if "key" in g:
-            out.append(g)
+            out.append({**g, "lam_lai": _lam_lai(tv)})
             continue
         dau = tv[0]
         so = lambda khoa: [x[khoa] for x in tv if isinstance(x.get(khoa), (int, float)) and not isinstance(x.get(khoa), bool)]   # noqa: E731
@@ -252,7 +261,7 @@ def gop_hien_thi(ap_dung: list, nguon: dict | None = None) -> list:
             nhan = " + ".join(_ten_ngan(x["label"]) for x in tv)
         chay = next((x for x in tv if x["state"] == chuan.RUNNING), None)
         cu = next((x for x in tv if x["state"] == chuan.STALE), None)
-        m = {**dau, "label": nhan, "state": trang_thai, "thanh_vien": tv,
+        m = {**dau, "label": nhan, "state": trang_thai, "thanh_vien": tv, "lam_lai": _lam_lai(tv),
              "steps": [s for x in tv for s in (x.get("steps") or [])], "nhom": g["nhom"],
              "error": next((x["error"] for x in tv if x.get("error")), None),
              "at": max((x["at"] for x in tv if x.get("at")), default=None),
