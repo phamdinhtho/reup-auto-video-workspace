@@ -434,6 +434,8 @@ async def api_library_stages(item_id: str, workflow: str | None = Query(None, ma
     else:
         by = (item.get("flow") or {}).get("by")
         found = quy_trinh.lookup(name=by) if by else None
+        if found is None and item.get("workflow_id"):           # dấu flow đã bị xoá ("Làm lại", lưu lời gốc từ bên ngoài): theo quy trình video được gán
+            found = quy_trinh.lookup(wf_id=item["workflow_id"])
     options = quy_trinh.signature_options(item, WorkflowOptions(**found["options"])) if found else None   # kèm param riêng của video
     return {"workflow": found["id"] if found else None, "workflow_name": found["name"] if found else None,
             "stages": quy_trinh_chuan.describe(item, options),

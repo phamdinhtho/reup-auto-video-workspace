@@ -53,11 +53,16 @@ def _tim_quy_trinh(ten: str):
 
 
 def _tuy_chon(nguon: dict, ten_quy_trinh: str | None = None):
-    """(tuỳ chọn tính chữ ký của quy trình đã xử lý video | None, tên quy trình | None)."""
+    """(tuỳ chọn tính chữ ký của quy trình đã xử lý video | None, tên quy trình | None). Theo tên truyền vào, rồi tên ghi ở dấu `flow.by`, cuối cùng là quy trình
+    video được GÁN (`workflow_id`). Dự phòng cuối cần vì dấu `flow` bị xoá khi "Làm lại từ bước này" hoặc khi lưu lời gốc từ bên ngoài (15/11/2026, người dùng:
+    "sao không có tích dấu xanh": không biết quy trình thì công đoạn TẮT như nhận dạng giọng bị coi là "chưa làm" và kéo cả nhóm Lời gốc thành "Chưa làm")."""
     from backend.tu_dong_hoa.models.quy_trinh import WorkflowOptions
     from backend.tu_dong_hoa.services import quy_trinh
     ten = ten_quy_trinh or (nguon.get("flow") or {}).get("by")
     tim = _tim_quy_trinh(ten) if ten else None
+    if not tim and not ten_quy_trinh and nguon.get("workflow_id"):
+        tim = quy_trinh.lookup(wf_id=nguon["workflow_id"])
+        ten = tim["name"] if tim else ten
     if not tim:
         return None, ten
     return quy_trinh.signature_options(nguon, WorkflowOptions(**tim["options"])), ten

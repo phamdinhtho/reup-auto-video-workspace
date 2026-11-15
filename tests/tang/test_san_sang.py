@@ -171,6 +171,42 @@ class TimQuyTrinhTest(unittest.TestCase):
         self.assertIsNone(self._tim("口袋里的妖怪AI daily auto", ["Xử lý - Ăn gì hôm nay"]))
 
 
+class QuyTrinhDuPhongTheoGanTest(unittest.TestCase):
+    """15/11/2026, người dùng: "sao không có tích dấu xanh". Lưu lời gốc từ bên ngoài (hay "Làm lại từ bước này") xoá dấu `flow` nên mất `flow.by`; không biết quy trình
+    thì công đoạn TẮT (nhận dạng giọng) thành "chưa làm" và kéo cả nhóm Lời gốc thành "Chưa làm". Nay rơi về quy trình video được GÁN (`workflow_id`)."""
+
+    QT = {"id": "w1", "name": "Quy trình gán", "options": {"langs": ["vi"]}}
+
+    def _tuy_chon(self, nguon, ten=None):
+        from backend.tu_dong_hoa.services import quy_trinh
+        with mock.patch.object(quy_trinh, "lookup", lambda wf_id=None, name=None: self.QT if wf_id == "w1" or name == "Quy trình gán" else None), \
+                mock.patch.object(quy_trinh, "_load", return_value=[self.QT]):
+            return san_sang._tuy_chon(nguon, ten)
+
+    def test_khong_con_dau_flow_thi_theo_quy_trinh_duoc_gan(self):
+        opts, ten = self._tuy_chon({"id": "a", "workflow_id": "w1"})
+        self.assertIsNotNone(opts)
+        self.assertEqual(ten, "Quy trình gán")
+
+    def test_dau_flow_van_uu_tien_va_ten_truyen_vao_khong_bi_thay(self):
+        self.assertEqual(self._tuy_chon({"id": "a", "workflow_id": "w9", "flow": {"by": "Quy trình gán"}})[1], "Quy trình gán")
+        self.assertEqual(self._tuy_chon({"id": "a", "workflow_id": "w1"}, ten="Không có")[0], None, "tên truyền vào rõ ràng thì không đoán theo gán")
+        self.assertEqual(self._tuy_chon({"id": "a"}), (None, None))
+
+    def test_nhom_loi_goc_co_dau_xanh_khi_nhan_dang_giong_tat(self):
+        from backend.tu_dong_hoa.models.quy_trinh import WorkflowOptions
+        from backend.tu_dong_hoa.services import quy_trinh
+        nguon = {"id": "a", "workflow_id": "w1", "stages": {}}
+        opts, _ten = self._tuy_chon(nguon)
+        with mock.patch.object(quy_trinh, "lookup", lambda wf_id=None, name=None: self.QT):
+            sig = chuan.signatures(nguon, quy_trinh.signature_options(nguon, WorkflowOptions(langs=["vi"])))["transcript"]
+        nguon["stages"]["transcript"] = chuan.make_record("success", sig)
+        trang_thai = {b["key"]: b["state"] for b in chuan.describe(nguon, opts)}
+        self.assertEqual((trang_thai["transcript"], trang_thai["gender"]), (chuan.DONE, chuan.OFF))
+        nhom = san_sang.gop_hien_thi([b for b in chuan.describe(nguon, opts) if b["state"] != chuan.OFF and b["key"] not in san_sang.BO_QUA])
+        self.assertEqual(next(g for g in nhom if g.get("nhom") == "trich_xuat" or g["key"] == "transcript")["state"], chuan.DONE)
+
+
 class DoiTenQuyTrinhTest(unittest.TestCase):
     def test_doi_ten_cap_nhat_video_va_thanh_pham(self):
         from backend.kho_video.services import kho
