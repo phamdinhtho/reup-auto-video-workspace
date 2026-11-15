@@ -258,10 +258,11 @@ def _thu_thach(st: dict) -> bool:
 
 def _chan_doan(s: dict) -> str:
     """Chuỗi chẩn đoán gắn vào lỗi hết giờ / sai định dạng: cách đã lấy câu trả lời, số khối khớp từng bộ chọn, hình dạng trang. Không chứa nội dung trò chuyện."""
+    # Số ngắn đứng TRƯỚC: bảng lỗi AI web chỉ giữ 400 ký tự đầu của thông báo, lỗi 15/11/2026 mất "độ dài chữ" vì bộ đếm bộ chọn dài đứng trước.
     d = s.get("diag") or {}
     return (f"[Chẩn đoán: cách lấy={d.get('method') or 'không có'}, thấy tin của lượt này={'có' if d.get('start') else 'không'}, "
-            f"khối khớp bộ chọn={d.get('counts')}, phần tử lấy được={d.get('nodes')}, dấu đang viết={d.get('streaming')}, "
-            f"độ dài chữ={len(str(s.get('text') or ''))}, đường dẫn={str(s.get('path') or '')[:20]}, cấu trúc={' <- '.join(d.get('outline') or [])}]")
+            f"độ dài chữ={len(str(s.get('text') or ''))}, dấu đang viết={d.get('streaming')}, đường dẫn={str(s.get('path') or '')[:20]}, "
+            f"khối khớp bộ chọn={d.get('counts')}, phần tử lấy được={d.get('nodes')}, cấu trúc={' <- '.join(d.get('outline') or [])}]")
 
 
 def render_script(template: str, input_sel: str, message_sels: list, streaming_sel: str, nonce: str = "", text: str = "") -> str:

@@ -436,9 +436,30 @@ def _don_o_soan(cdp, sid) -> None:
         time.sleep(0.8)
 
 
-def _go_chu(cdp, sid, noi_dung: str) -> None:
+# Lời nhờ dài bị chatgpt.com gom thành thẻ "Văn bản đã dán" thì ô tin nhắn TRỐNG. ĐÃ GẶP 15/11/2026 (lời nhờ dịch 17.628 ký tự): ChatGPT không làm mà trả lời bằng một câu HỎI
+# LẠI ("Bạn muốn mình dịch toàn bộ sang tiếng Việt... như yêu cầu trong tệp."), và mã `ref-` của lượt không còn trên trang. Gõ thêm dòng ngắn này vào ô, cạnh thẻ: ChatGPT làm ngay,
+# và tin của lượt lại có mã `ref-` nên câu trả lời đọc theo mã như tin ngắn (không phải đoán theo số khối, làm mới trang không còn tưởng tin chưa lên rồi gửi trùng).
+GHI_CHU_DINH_KEM = ("({nonce}) The attached pasted text is my complete request for this turn. Carry it out now, exactly as written, and reply only in the format "
+                    "it asks for. Do not ask me to confirm and do not summarize it. ({nonce}-end)")
+
+
+def _them_ghi_chu(cdp, sid, ghi_chu: str) -> bool:
+    """Gõ `ghi_chu` vào ô chat (đang chỉ có thẻ đính kèm). Trả có vào ô không; không vào thì thôi (vẫn gửi được thẻ như trước, không chặn việc đang làm)."""
+    try:
+        chat_web._eval(cdp, sid, _script(claude_web._FOCUS_SCRIPT))
+        cdp.call("Input.insertText", {"text": ghi_chu}, session=sid, timeout=30)
+    except Exception:
+        return False
+    for _ in range(5):
+        time.sleep(0.4)
+        if _doc_soan_tin(cdp, sid).get("typed"):
+            return True
+    return False
+
+
+def _go_chu(cdp, sid, noi_dung: str, ghi_chu: str = "") -> None:
     """Dán lời nhờ vào ô chat. Đã vào ô khi ô có chữ HOẶC có thẻ đính kèm (văn bản dài bị chatgpt.com gom thành thẻ "Văn bản đã dán", ô nhập trống): trước đây chỉ đo độ dài ô nên thấy 0
-    rồi dán lại lần nữa (dán trùng, tin gửi hụt)."""
+    rồi dán lại lần nữa (dán trùng, tin gửi hụt). Thành thẻ mà ô trống thì gõ thêm `ghi_chu` (xem GHI_CHU_DINH_KEM)."""
     for lan in range(TYPE_ATTEMPTS):
         chat_web._eval(cdp, sid, _script(claude_web._FOCUS_SCRIPT))
         if lan == 0:
@@ -450,6 +471,8 @@ def _go_chu(cdp, sid, noi_dung: str) -> None:
             time.sleep(0.4)
             d = _doc_soan_tin(cdp, sid)
             if (isinstance(n, (int, float)) and n > 1) or d.get("typed") or d.get("chips"):
+                if ghi_chu and d.get("chips") and not d.get("typed"):
+                    _them_ghi_chu(cdp, sid, ghi_chu)
                 return
     raise ChatGPTWebError("Không gõ được vào ô chat của ChatGPT: trang vẫn đang dựng lại hoặc ô nhập đã đổi.")
 
@@ -512,6 +535,15 @@ def _chan_doan(s: dict) -> str:
     return claude_web._chan_doan(s)
 
 
+def _tom_tat_tra_loi(text: str) -> str:
+    """Tóm tắt câu trả lời bị coi là sai định dạng, đủ để biết AI trả sai hay code đọc THIẾU chữ: tổng độ dài, mảng JSON đọc được bao nhiêu phần tử
+    (hay chưa trọn), đầu và cuối câu trả lời. Bảng lỗi AI web chỉ giữ 400 ký tự nên mỗi phần đều ngắn."""
+    gon = " ".join((text or "").split())
+    mang = chat_web.extract_json_array(text)
+    tom = f"nhận được {len(gon)} ký tự, mảng JSON: {'chưa trọn' if mang is None else str(len(mang)) + ' phần tử'}, đầu: \"{gon[:100]}\""
+    return tom + (f", cuối: \"{gon[-60:]}\"" if len(gon) > 160 else "")
+
+
 def _tin_da_len(cdp, sid, nonce: str, moc: dict | None) -> bool:
     """Máy chủ đã nhận tin của lượt này chưa: mã `ref-` có trong chữ của trang, hoặc số tin người dùng / khối trả lời đã vượt mốc trước khi gửi."""
     try:
@@ -569,7 +601,8 @@ def _hoi_mot_lan(prompt: str, done, timeout: float, url: str = "") -> tuple[str,
         time.sleep(0.8)
     _don_o_soan(cdp, sid)                                                      # nháp cũ (nếu có) không được lẫn vào lời nhờ này
     moc = _dau_moc(cdp, sid)                                                   # đếm trước khi gửi: tin dài mất mã `ref-` khỏi chữ của trang nên câu trả lời phải neo theo SỐ KHỐI
-    _go_chu(cdp, sid, f"({nonce})\n{prompt}\n({nonce}-end)")
+    ghi_chu = GHI_CHU_DINH_KEM.format(nonce=nonce)
+    _go_chu(cdp, sid, f"({nonce})\n{prompt}\n({nonce}-end)", ghi_chu)
     _gui_tin(cdp, sid, nonce, moc)                                             # chờ nút Gửi sẵn sàng (văn bản dài thành thẻ "Văn bản đã dán" cần vài giây), bấm, rồi kiểm tin đã đi
 
     t0 = time.time()
@@ -592,15 +625,20 @@ def _hoi_mot_lan(prompt: str, done, timeout: float, url: str = "") -> tuple[str,
         dang_viet = int(s.get("streaming") or 0) > 0
         if (dang_viet or int(s.get("n") or 0) >= 1) and not da_thay_dau_hieu:
             da_thay_dau_hieu, moc_tien_trien = True, time.time()               # ChatGPT bắt đầu trả lời: hết nghi pending
+        # Đã có câu trả lời đủ chữ mà ChatGPT không còn viết (không nút Ngừng): đó là câu trả lời ĐÃ XONG, đúng hay sai định dạng do `done` / GIVE_UP_STABLE quyết định ở dưới, KHÔNG phải pending.
+        # Trước 15/11/2026 câu trả lời xong mà sai định dạng (ChatGPT hỏi lại) đứng yên quá PENDING_SAU (45 < GIVE_UP_STABLE 60) bị coi là pending: làm mới trang 2 lần rồi mới báo
+        # "không phản hồi (pending)", mất ~3 phút trước khi người gọi sang DeepSeek, và lỗi ghi lại không nói ChatGPT đã trả lời gì.
+        xong_chu = (not dang_viet and int(s.get("n") or 0) >= 1
+                    and len(bo_nhan_dau(str(s.get("text") or "")).strip()) >= claude_web.CHU_TOI_THIEU_DE_BO_CUOC)
         # Kiểm phản hồi: gửi xong mà không thấy dấu hiệu trả lời PENDING_SAU giây (pending), hoặc đang trả lời mà chữ đứng yên STUCK_SAU giây (kẹt) thì tải lại trang: tin đã lên máy chủ thì đọc
         # lại câu trả lời, chưa lên (nháp vẫn nằm đó) thì gửi lại ĐÚNG tin. Làm mới tối đa PENDING_LAM_MOI_TOI_DA lần rồi báo `ChatGPTPending` (người gọi thử lại nhanh, không để bước bị lặng lẽ bỏ qua).
-        if time.time() - moc_tien_trien > (STUCK_SAU if dang_viet else PENDING_SAU):
+        if not xong_chu and time.time() - moc_tien_trien > (STUCK_SAU if dang_viet else PENDING_SAU):
             if lam_moi >= PENDING_LAM_MOI_TOI_DA:
                 raise ChatGPTPending(f"ChatGPT nhận tin nhưng không phản hồi (pending) dù đã làm mới trang {lam_moi} lần. {_chan_doan(s)}")
             lam_moi += 1
             if not _lam_moi_trang(cdp, sid, nonce, dich, moc):
                 _don_o_soan(cdp, sid)                                          # máy chủ chưa nhận tin: gửi lại đúng lời nhờ, không để nháp cũ lẫn vào
-                _go_chu(cdp, sid, f"({nonce})\n{prompt}\n({nonce}-end)")
+                _go_chu(cdp, sid, f"({nonce})\n{prompt}\n({nonce}-end)", ghi_chu)
                 _gui_tin(cdp, sid, nonce, moc)
             moc_tien_trien, da_thay_dau_hieu, last_text, resent = time.time(), False, None, False
             continue
@@ -626,7 +664,7 @@ def _hoi_mot_lan(prompt: str, done, timeout: float, url: str = "") -> tuple[str,
             _last["cach"] = str((s.get("diag") or {}).get("method") or "")
             return text, (link if link.startswith(TIEN_TO_CUOC) else "")
         if now - changed_at >= GIVE_UP_STABLE and len(text.strip()) >= claude_web.CHU_TOI_THIEU_DE_BO_CUOC:
-            raise ChatGPTWebError(f"ChatGPT trả về kết quả sai định dạng (nhận được: \"{' '.join(text.split())[:160]}\"). {_chan_doan(s)}")
+            raise ChatGPTWebError(f"ChatGPT trả về kết quả sai định dạng ({_tom_tat_tra_loi(text)}). {_chan_doan(s)}")
     raise ChatGPTWebError(f"ChatGPT không phản hồi sau {int(timeout)} giây. {_chan_doan(s)} (Nếu trang đã có câu trả lời: bộ chọn của chatgpt.com "
                           "có thể đã đổi, chỉnh CHATGPT_MESSAGE_SELECTOR, các bộ chọn ngăn bằng dấu |.)")
 
@@ -848,14 +886,29 @@ _OUTLINE_SCRIPT = """(() => {
   const cls = (e) => e.tagName.toLowerCase() + (typeof e.className === 'string' && e.className.trim() ? '.' + e.className.trim().split(/\\s+/).slice(0, 3).join('.') : '');
   const KEYS = ['data-message-author-role', 'data-turn', 'data-testid', 'role', 'data-message-id'];
   const out = [];
+  // Phần tử có shadow root (mở) hoặc iframe/canvas thì luôn ghi, kể cả khi không có con trong DOM thường: câu trả lời vẽ ở đó thì `innerText` của khối là 0
+  // (ĐÃ GẶP 15/11/2026). Ghi tên các thuộc tính data-* (không ghi giá trị trừ KEYS) để tìm móc mới khi giao diện đổi.
+  const dac = (c) => !!c.shadowRoot || c.matches('iframe, canvas');
   const walk = (el, depth) => {
     if (out.length >= 160 || depth > 30) return;
     if (el.matches('form, nav, aside, header, footer, script, style, svg, button')) { out.push('  '.repeat(depth) + cls(el) + ' (bỏ qua)'); return; }
+    // khối mã: chỉ ghi độ dài, không đi vào hàng trăm span tô màu cú pháp (đã ăn hết 160 dòng của sơ đồ 15/11/2026)
+    if (el.matches('code, pre')) { out.push('  '.repeat(depth) + cls(el) + ' (khối mã):' + (el.innerText || '').length + '/tc' + (el.textContent || '').length); return; }
     const lab = KEYS.map(k => el.hasAttribute(k) ? k + (k === 'data-message-id' ? '' : '=' + String(el.getAttribute(k)).slice(0, 32)) : '').filter(Boolean).join(',');
-    const kids = [...el.children].filter(c => c.children.length || (c.innerText || '').length);
-    if (kids.length === 1 && !lab) { walk(kids[0], depth); return; }        // chuỗi phần tử một con không nhãn: gộp, không tốn dòng
-    out.push('  '.repeat(depth) + cls(el) + '{' + lab + '}:' + (el.innerText || '').length);
+    const dataTen = [...el.attributes].map(a => a.name).filter(n => n.startsWith('data-') && !KEYS.includes(n)).slice(0, 4).join(',');
+    const kids = [...el.children].filter(c => c.children.length || (c.innerText || '').length || dac(c));
+    if (kids.length === 1 && !lab && !dataTen && !dac(el)) { walk(kids[0], depth); return; }        // chuỗi phần tử một con không nhãn: gộp, không tốn dòng
+    let them = '';
+    if (el.shadowRoot) them += ' [shadow mở: ' + el.shadowRoot.children.length + ' con, chữ ' + (el.shadowRoot.textContent || '').length + ']';
+    if (el.matches('iframe')) {
+      let host = '', trong = -1;
+      try { host = new URL(el.src || 'about:blank', location.href).host; } catch (e) {}
+      try { trong = el.contentDocument ? (el.contentDocument.body ? el.contentDocument.body.innerText.length : 0) : -1; } catch (e) { trong = -1; }
+      them += ' [iframe host=' + (host || '(trống)') + (el.hasAttribute('srcdoc') ? ' srcdoc' : '') + ', đọc được chữ=' + (trong < 0 ? 'không (khác nguồn)' : trong) + ']';
+    }
+    out.push('  '.repeat(depth) + cls(el) + '{' + lab + (dataTen ? (lab ? ',' : '') + dataTen : '') + '}:' + (el.innerText || '').length + '/tc' + (el.textContent || '').length + them);
     for (const c of kids) walk(c, depth + 1);
+    if (el.shadowRoot) for (const c of [...el.shadowRoot.children]) walk(c, depth + 1);
   };
   const root = document.querySelector('main') || document.body;
   walk(root, 0);

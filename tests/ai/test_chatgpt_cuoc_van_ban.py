@@ -330,6 +330,25 @@ class KhungSoanTest(unittest.TestCase):
         self.chay(chatgpt_web._go_chu, khung, "ngắn")
         self.cdp.call.assert_not_called()
 
+    def test_thanh_the_dinh_kem_ma_o_trong_thi_go_them_ghi_chu_co_ma_cua_luot(self):
+        """Lỗi thật 15/11/2026: chỉ có thẻ "Văn bản đã dán", ô trống, ChatGPT hỏi lại "Bạn muốn mình dịch toàn bộ...?" thay vì làm."""
+        khung = _KhungSoan([SAN_SANG, {**SAN_SANG, "typed": 150}], paste_len=0)
+        ghi_chu = chatgpt_web.GHI_CHU_DINH_KEM.format(nonce="ref-abc")
+        self.chay(chatgpt_web._go_chu, khung, "(ref-abc)\nvăn bản rất dài\n(ref-abc-end)", ghi_chu)
+        self.cdp.call.assert_called_once_with("Input.insertText", {"text": ghi_chu}, session="sid", timeout=30)
+        self.assertIn("(ref-abc)", ghi_chu)
+        self.assertIn("(ref-abc-end)", ghi_chu)
+
+    def test_loi_nho_nam_trong_o_thi_khong_go_ghi_chu(self):
+        khung = _KhungSoan([{**TRONG, "typed": 40, "send": True, "send_on": True}], paste_len=40)
+        self.chay(chatgpt_web._go_chu, khung, "ngắn", "ghi chú")
+        self.cdp.call.assert_not_called()
+
+    def test_go_ghi_chu_khong_duoc_thi_van_xong_khong_chan_viec(self):
+        khung = _KhungSoan([SAN_SANG], paste_len=0)
+        self.chay(chatgpt_web._go_chu, khung, "văn bản rất dài", "ghi chú")
+        self.assertEqual(self.cdp.call.call_count, 1)
+
     def test_dan_khong_vao_thi_thu_go_tung_phim_roi_bao_loi_neu_van_khong(self):
         khung = _KhungSoan([TRONG], paste_len=0)
         with self.assertRaises(chatgpt_web.ChatGPTWebError) as cm:
@@ -463,6 +482,7 @@ class PendingTest(unittest.TestCase):
         self.moi = 0
         self.dan = 0
         self.gui = 0
+        self.go_args = []
         sau = state_sau if state_sau is not None else self.TRA_LOI
         clock = {"t": 0.0}
 
@@ -476,7 +496,7 @@ class PendingTest(unittest.TestCase):
         cdp = mock.Mock()
         with mock.patch.object(chatgpt_web, "_page", return_value=(cdp, "s")), mock.patch.object(chatgpt_web, "_cho_o_chat", return_value={"input": True}), \
                 mock.patch.object(chatgpt_web, "_cuoc_day", return_value=False), mock.patch.object(chatgpt_web, "_don_o_soan"), \
-                mock.patch.object(chatgpt_web, "_go_chu", side_effect=lambda *a, **k: setattr(self, "dan", self.dan + 1)), \
+                mock.patch.object(chatgpt_web, "_go_chu", side_effect=lambda *a, **k: (self.go_args.append(a), setattr(self, "dan", self.dan + 1))), \
                 mock.patch.object(chatgpt_web, "_gui_tin", side_effect=lambda *a, **k: setattr(self, "gui", self.gui + 1)), \
                 mock.patch.object(chatgpt_web, "_lam_moi_trang", side_effect=lam_moi), \
                 mock.patch.object(chatgpt_web.chat_web, "_eval", return_value="https://chatgpt.com/c/aaaa-1111"), \
@@ -515,6 +535,47 @@ class PendingTest(unittest.TestCase):
         kq, moi, dan, gui = self.chay(state_truoc=self.TRA_LOI)
         self.assertEqual(kq[0], "xin chào")
         self.assertEqual(moi, 0)
+
+    def test_cau_tra_loi_xong_ma_sai_dinh_dang_thi_bao_sai_dinh_dang_khong_coi_la_pending(self):
+        """Lỗi thật 15/11/2026: ChatGPT trả lời bằng câu hỏi lại (156 ký tự, đã xong, không nút Ngừng). Trước đây đứng yên quá PENDING_SAU thì bị coi là pending:
+        làm mới trang 2 lần rồi báo "không phản hồi (pending)", mất ~3 phút và không biết ChatGPT đã nói gì."""
+        hoi_lai = {"n": 1, "typed": 0, "streaming": 0, "path": "/c/aaaa-1111",
+                   "text": "ChatGPT đã nói:Bạn đã gửi nội dung phụ đề. Bạn muốn mình dịch toàn bộ sang tiếng Việt tự nhiên, giữ nguyên thứ tự và định dạng JSON như yêu cầu trong tệp."}
+        kq, moi, dan, gui = self.chay(state_truoc=hoi_lai, state_sau=hoi_lai, done=lambda t: t.startswith("["))
+        self.assertIsInstance(kq, chatgpt_web.ChatGPTWebError)
+        self.assertNotIsInstance(kq, chatgpt_web.ChatGPTPending)
+        self.assertIn("sai định dạng", str(kq))
+        self.assertIn("Bạn muốn mình dịch", str(kq), "lỗi phải cho biết ChatGPT đã trả lời gì")
+        self.assertEqual((moi, dan, gui), (0, 1, 1), "câu trả lời đã xong thì không làm mới trang, không gửi lại")
+
+    def test_tom_tat_cau_tra_loi_sai_dinh_dang_cho_biet_doc_thieu_hay_ai_tra_sai(self):
+        du = "JSON\n" + json.dumps([{"text": "câu %d" % i} for i in range(30)], ensure_ascii=False)
+        tom = chatgpt_web._tom_tat_tra_loi(du)
+        self.assertIn("mảng JSON: 30 phần tử", tom)
+        self.assertIn("cuối:", tom)
+        cut = chatgpt_web._tom_tat_tra_loi(du[:200])                     # đọc thiếu: mảng không đóng
+        self.assertIn("mảng JSON: chưa trọn", cut)
+        self.assertLess(len(chatgpt_web._tom_tat_tra_loi("x" * 5000)), 260, "bảng lỗi chỉ giữ 400 ký tự, phần tóm tắt phải ngắn")
+        self.assertLess(len("ChatGPT trả về kết quả sai định dạng (" + tom), 400)
+
+    def test_chan_doan_dat_do_dai_chu_truoc_phan_dai(self):
+        s = {"text": "abc", "path": "/c/x", "diag": {"method": "sel", "start": True, "counts": {"a" * 300: 1}, "outline": ["b" * 300]}}
+        d = chatgpt_web._chan_doan(s)
+        self.assertLess(d.index("độ dài chữ=3"), d.index("khối khớp bộ chọn"))
+
+    def test_tra_loi_ngan_duoi_nguong_ma_dung_yen_van_kiem_pending(self):
+        """Chỉ có tiêu đề ẩn "ChatGPT đã nói:" (chưa có chữ thật) thì vẫn là chưa trả lời: giữ đường làm mới trang."""
+        chi_tieu_de = {"n": 1, "text": "ChatGPT đã nói:", "typed": 0, "streaming": 0, "path": "/c/aaaa-1111"}
+        kq, moi, dan, gui = self.chay(state_truoc=chi_tieu_de, thay_tin=True, done=lambda t: t == "xin chào")
+        self.assertEqual(kq[0], "xin chào")
+        self.assertEqual(moi, 1)
+
+    def test_hoi_mot_lan_gui_ghi_chu_dinh_kem_cung_ma_voi_loi_nho(self):
+        self.chay(state_truoc=self.TRA_LOI)
+        a = self.go_args[0]
+        nonce = a[2].split(")", 1)[0].lstrip("(")
+        self.assertTrue(nonce.startswith("ref-"))
+        self.assertEqual(a[3], chatgpt_web.GHI_CHU_DINH_KEM.format(nonce=nonce))
 
     def test_chatgpt_pending_la_loi_chatgpt_nen_cac_noi_goi_bat_duoc_nhu_cu(self):
         self.assertTrue(issubclass(chatgpt_web.ChatGPTPending, chatgpt_web.ChatGPTWebError))
