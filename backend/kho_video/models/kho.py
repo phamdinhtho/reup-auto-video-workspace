@@ -133,6 +133,13 @@ class LibraryParams(BaseModel):
     genre: str | None = Field(None, pattern=r"^[a-z_]{0,20}$")   # thể loại dịch
 
 
+class LibraryCues(BaseModel):
+    """Ghi lời gốc của một mục Kho từ bên ngoài (ví dụ câu trả lời Meta AI người dùng dán lại rồi đã chỉnh giờ): mỗi dòng [bắt đầu, độ dài, chữ]."""
+    lang: str | None = Field(None, pattern=r"^[A-Za-z]{2,3}(-[A-Za-z]{2,4})?$")
+    cues: list[list] = Field(..., min_length=1)
+    by: str = Field("tay", pattern=r"^[a-z][a-z0-9_:]{0,23}$")       # nguồn ghi vào file (meta, ocr, asr...); "tay" = nhập tay
+
+
 class LibraryProcess(BaseModel):
     """Chạy ngay một mục Kho (nút chạy tay ở tab Quy trình): cùng bộ tuỳ chọn và cùng quy tắc với quy trình theo lịch."""
     options: WorkflowOptions

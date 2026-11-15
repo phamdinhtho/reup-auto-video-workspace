@@ -8,6 +8,8 @@ Danh sách những việc đã cân nhắc nhưng **chưa làm**, kèm lý do v�
 
 **Lý do hoãn:** phần cứng hiện tại chưa đáp ứng. Máy chạy AutoReup là Intel i7 đời 2014; nhận dạng giọng nói bằng whisper `small` đã mất khoảng 60 giây cho một video 25 giây. OCR phải đọc hàng trăm khung hình nên sẽ còn nặng hơn, dễ chậm đến mức không dùng được.
 
+**Số đo mới làm lý do trên cần xem lại (15/11/2026, máy hiện tại):** RapidOCR tại máy đọc một dải phụ đề 1920x215 trong ~0,6 giây (448 dải của video 1:14:42 mất 269 giây; lấy khung then chốt bằng ffmpeg 9,5 giây). Trên 126 cặp so sánh, RapidOCR đọc ĐÚNG chữ hơn Meta AI nghe (集装箱/鸡装箱, 塞班/塞单, 花里胡哨/花里胡少), nhưng có lỗi riêng (lẫn phồn thể 銷/緣, mất chữ, chuỗi vô nghĩa). Đọc trọn lời gốc cần ~1 đến 2 khung mỗi giây (4.500 đến 9.000 khung, 45 đến 90 phút cho video 75 phút; chỉ OCR khi dải phụ đề đổi thì ước ~15 đến 20 phút, CHƯA đo). Hiện OCR tại máy chỉ được dùng để CHỈNH GIỜ lời Meta AI (`phu_de/services/chinh_gio_ocr.py`), chưa làm nguồn lời gốc riêng.
+
 **Mục đích:** video (nhất là Douyin, Bilibili) không có lời hoặc lời không đáng tin nhưng có phụ đề in sẵn. Cần lấy chữ đó thành các dòng phụ đề có mốc thời gian để đưa vào bước duyệt phụ đề, dịch và lồng tiếng như bình thường.
 
 ### Đã tìm hiểu API bên ngoài (kiểm tra 10/10/2026)

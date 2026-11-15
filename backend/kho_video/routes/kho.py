@@ -8,7 +8,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse
 
 from backend.shared.constants.cau_hinh import THU_MUC_GOC
-from backend.kho_video.models.kho import LibraryBatch, LibraryChiaDai, LibraryCheck, LibraryCleanup, LibraryCleanupCompleted, LibraryExclude, LibraryCrawl, LibraryEstimate, LibraryJoin, LibraryNewCover, LibraryOcr, LibraryProcess, LibraryParams, LibrarySave, LibrarySplit, LibrarySrcLang, LibraryTrackRegions, LibraryTranscript, LibraryTrim, LibraryWorkflow
+from backend.kho_video.models.kho import LibraryBatch, LibraryChiaDai, LibraryCheck, LibraryCues, LibraryCleanup, LibraryCleanupCompleted, LibraryExclude, LibraryCrawl, LibraryEstimate, LibraryJoin, LibraryNewCover, LibraryOcr, LibraryProcess, LibraryParams, LibrarySave, LibrarySplit, LibrarySrcLang, LibraryTrackRegions, LibraryTranscript, LibraryTrim, LibraryWorkflow
 from backend.tu_dong_hoa.models.quy_trinh import WorkflowOptions
 from backend.kho_video.services import don_kho
 from backend.he_thong.services import uoc_tinh
@@ -373,6 +373,33 @@ async def api_library_transcript(item_id: str, body: LibraryTranscript):
     qua /api/edit/jobs/{id}; kết quả `{lang, cues, by}` (by: saved | subtitles | asr)."""
     form_hard = {"on": body.hard_subs, "pos": body.hard_pos, "lang": body.hard_lang} if body.hard_subs else None
     return await run_in_threadpool(quy_trinh.start_transcript_job, item_id, body.src_lang, body.source == "asr", form_hard)
+
+
+@router.put("/api/library/{item_id}/cues")
+async def api_library_cues_put(item_id: str, body: LibraryCues):
+    """Ghi đè lời gốc đã lưu của một mục (15/11/2026: lưu câu trả lời Meta AI người dùng dán lại, đã chỉnh giờ, để khỏi hỏi lại). Lần chạy sau dùng
+    bản này ở bước "Lời gốc đã lưu". Ghi QUA server vì chỉ mục Kho nằm trong bộ nhớ của server: tiến trình khác ghi thẳng sẽ bị ghi đè."""
+    lib.require_library()
+    item = lib.get_item(item_id)
+    if not item:
+        raise HTTPException(404, "Không tìm thấy mục trong kho")
+    if (item.get("flow") or {}).get("status") == "running":
+        raise HTTPException(409, "Video đang được xử lý, chờ xong rồi hãy ghi lời gốc")
+    if len(body.cues) > lib.CUES_MAX:
+        raise HTTPException(400, f"Quá nhiều dòng (tối đa {lib.CUES_MAX})")
+    cues = []
+    for n, c in enumerate(body.cues, 1):
+        try:
+            bd, dd, chu = float(c[0]), float(c[1]), str(c[2]).strip()
+        except (TypeError, ValueError, IndexError):
+            raise HTTPException(400, f"Dòng {n} sai dạng, cần [bắt đầu, độ dài, chữ]") from None
+        if not (0 <= bd < 1e6 and 0 < dd < 3600) or not chu or len(chu) > 2000:
+            raise HTTPException(400, f"Dòng {n} có giờ hoặc chữ không hợp lệ")
+        cues.append([bd, dd, chu])
+    cues.sort(key=lambda c: c[0])
+    if not await run_in_threadpool(lib.save_cues, item_id, body.lang, cues, body.by):
+        raise HTTPException(500, "Không ghi được lời gốc cạnh file video")
+    return {"ok": True, "count": len(cues), "by": body.by}
 
 
 @router.post("/api/library/{item_id}/ocr")

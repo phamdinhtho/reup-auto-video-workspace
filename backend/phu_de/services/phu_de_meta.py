@@ -11,7 +11,7 @@ from backend.ai.services import meta_web
 from backend.shared.tac_vu.co_so_tac_vu import _kiem_tra_huy, _do_file
 from backend.shared.constants.cau_hinh import THU_MUC_BIEN_TAP, FFMPEG
 from backend.database.luu_tru import tao_ma_moi
-from backend.phu_de.services import do_phu_loi, moc_giong_noi
+from backend.phu_de.services import chinh_gio_ocr, do_phu_loi, moc_giong_noi
 
 MAX_MB = 400            # trên mức này không gửi (chưa thử lớn hơn 28 MB; trang có thể từ chối sớm hơn)
 # Không giới hạn thời lượng (14/11/2026, người dùng: "Meta AI vẫn nhận" video dài hơn 1 giờ; trước đó `MAX_SECONDS` = 3600 chặn và đẩy thẳng sang Grok). Video dài chỉ làm Meta AI
@@ -97,6 +97,34 @@ def _ghim_theo_song_am(lines: list, db) -> list:
         return lines
 
 
+def _bat_dau_doc_phu_de(item: dict, tong: float | None):
+    """Bắt đầu đọc phụ đề in trên hình của video GỐC ở luồng nền (`chinh_gio_ocr`), chạy song song lúc chờ Meta AI. None khi tắt/không dùng được."""
+    try:
+        return chinh_gio_ocr.bat_dau_doc(str(lib.source_path(item["id"])[0]), tong)
+    except Exception:
+        return None
+
+
+def _chinh_gio_theo_phu_de(lines: list, doc_nen, job: dict, tong: float | None) -> list:
+    """Chỉnh mốc giờ câu trả lời ĐẦU của Meta AI theo phụ đề in trên hình (15/11/2026: Meta AI chép đúng chữ nhưng mốc trôi tới +6,6 phút ở cuối
+    video 75 phút). Video không có phụ đề cứng hay lỗi bất kỳ thì giữ nguyên `lines`; chỉ huỷ mới bay ra."""
+    if doc_nen is None:
+        return lines
+    try:
+        job["stage"] = "Đang chờ đọc xong phụ đề in trên hình để chỉnh mốc giờ của Meta AI..."
+        khung = doc_nen.ket_qua(kiem_tra_huy=lambda: _kiem_tra_huy(job))
+        moi, tt = chinh_gio_ocr.chinh_moc(lines, chinh_gio_ocr.ghep_neo(khung, lines), tong)
+        if tt.get("chinh"):
+            job["stage"] = (f"Đã chỉnh mốc giờ Meta AI theo phụ đề in trên hình ({tt['neo']} mốc neo, lệch lớn nhất "
+                            f"{do_phu_loi.dinh_dang_gio(tt['lech_lon_nhat'])})")
+            return moi
+        job["stage"] = f"Không chỉnh mốc giờ theo phụ đề in trên hình (chỉ {tt['neo']} mốc neo, video có thể không có phụ đề cứng)"
+        return lines
+    except Exception:
+        _kiem_tra_huy(job)
+        return lines
+
+
 def run(job: dict, item: dict, lang: str | None) -> dict:
     saved = lib.get_cues(item["id"])
     if saved and lib.cues_by(item["id"]) == "meta":        # Meta AI đã nghe video này rồi (lần chạy trước hỏng giữa chừng): dùng lại
@@ -104,6 +132,7 @@ def run(job: dict, item: dict, lang: str | None) -> dict:
         return {"lang": saved[0], "cues": saved[1], "by": "saved"}
     work = THU_MUC_BIEN_TAP / "tmp" / tao_ma_moi()
     work.mkdir(parents=True, exist_ok=True)
+    doc_nen = None
     try:
         job["stage"], job["percent"] = "Đang chuẩn bị video...", 2.0
         path = _prepare(item, work, job)
@@ -111,11 +140,13 @@ def run(job: dict, item: dict, lang: str | None) -> dict:
         if os.path.getsize(path) > MAX_MB * 1024 * 1024:
             raise RuntimeError(f"File video lớn hơn {MAX_MB} MB, hãy chia nhỏ hoặc dùng nhận dạng giọng nói tại máy.")
         _kiem_tra_huy(job)
+        tong = info.get("duration")
+        doc_nen = _bat_dau_doc_phu_de(item, tong)               # đọc phụ đề trên hình TRONG LÚC chờ Meta AI (~0,6 giây mỗi khung, 10 giây video một khung)
         text = meta_web.ask_video(path, meta_web.prompt_for(lang), job, do_dai=info.get("duration"))
         lines = meta_web.parse_lines(text)
         if not lines:
             raise RuntimeError("Meta AI trả lời nhưng không đúng định dạng từng câu có mốc giờ; thử lại hoặc dùng nhận dạng giọng nói tại máy.")
-        tong = info.get("duration")
+        lines = _chinh_gio_theo_phu_de(lines, doc_nen, job, tong)
         job["stage"], job["percent"] = "Đang đối chiếu lời chép với sóng âm...", 92.0
         db = _doc_muc_db(item, tong)
 
@@ -132,4 +163,6 @@ def run(job: dict, item: dict, lang: str | None) -> dict:
         lib.save_cues(item["id"], lang, cues, by="meta")      # lưu ngay: các bước sau hỏng thì lần sau khỏi hỏi Meta AI lại
         return {"lang": lang, "cues": cues, "by": "meta"}
     finally:
+        if doc_nen is not None:
+            doc_nen.dung()
         shutil.rmtree(work, ignore_errors=True)
