@@ -35,6 +35,27 @@ async function waRun(w, itemIds) {
   waLoad();
 }
 
+// Huỷ lần chạy: nút đổi ngay thành "Đang huỷ..." vì server chỉ dừng được khi bước đang làm nhận cờ huỷ (có thể vài giây); lỗi thì báo, không nuốt im lặng
+async function waHuy(w) {
+  wa.huy.add(w.id);
+  waRender();
+  try {
+    const res = await fetch(`/api/workflows/${encodeURIComponent(w.id)}/run`, { method: "DELETE" });
+    if (!res.ok) {
+      wa.huy.delete(w.id);
+      if (res.status === 404) toast("Quy trình đã dừng trước khi lệnh huỷ tới");
+      else {
+        const d = await jsonOrEmpty(res);
+        toast(typeof d.detail === "string" ? d.detail : "Không huỷ được, hãy thử lại");
+      }
+    }
+  } catch {
+    wa.huy.delete(w.id);
+    toast("Không kết nối được máy chủ, chưa huỷ được");
+  }
+  waLoad();
+}
+
 async function waDelete(w) {
   wa.open.delete(w.id);
   wa.editing.delete(w.id);

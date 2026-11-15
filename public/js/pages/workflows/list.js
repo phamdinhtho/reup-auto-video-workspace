@@ -354,7 +354,13 @@ function waRow(w) {
   const state = document.createElement("div");
   state.className = "wa-state";
   const last = !running && w.history && w.history[0];
-  if (running) {
+  const dangHuy = running && (!!w.run.cancel || wa.huy.has(w.id));
+  if (dangHuy) {
+    state.appendChild(stateBadge("paused", "Đang huỷ..."));
+    const t = document.createElement("small");
+    t.textContent = "Chờ bước đang làm dừng lại";
+    state.appendChild(t);
+  } else if (running) {
     const items = (w.run && w.run.items) || [];
     const settled = items.filter((i) => ["done", "error", "paused", "cancelled", "skipped"].includes(i.status)).length;
     state.appendChild(stateBadge("running", w.run.stage ? "Đang lấy video" : `Đang chạy ${settled}/${items.length}`));
@@ -386,10 +392,10 @@ function waRow(w) {
   const acts = document.createElement("div");
   acts.className = "wa-acts";
   if (running) {
-    acts.appendChild(waBtn("Huỷ", "secondary", async () => {
-      try { await fetch(`/api/workflows/${encodeURIComponent(w.id)}/run`, { method: "DELETE" }); } catch {}
-      waLoad();
-    }, "ui-x"));
+    const huy = waBtn(dangHuy ? "Đang huỷ..." : "Huỷ", "secondary", () => waHuy(w), "ui-x");
+    huy.disabled = dangHuy;
+    huy.title = dangHuy ? "Đã gửi lệnh huỷ, đang chờ bước đang làm dừng lại" : "Dừng lần chạy này (video đang làm dở về chưa xử lý)";
+    acts.appendChild(huy);
   } else {
     acts.appendChild(waBtn("Chạy ngay", "", () => waRun(w), "ui-play"));
   }

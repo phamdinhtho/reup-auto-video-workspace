@@ -1375,15 +1375,20 @@ def _make_new_cover(product_id: str, source_id: str, title: str, opts: WorkflowO
 def _process_original(fresh: dict, opts: WorkflowOptions, name: str, st: dict, run: dict) -> None:
     """Chế độ giữ video gốc: không dịch, không lồng tiếng, không render lại. Video gốc (mục lưu tách riêng hình/tiếng thì
     ghép lại bằng -c copy) được chỉnh sửa tự động nếu có cấu hình rồi lưu thành phẩm vào Kho, coi như chỉ tải video gốc về.
-    `rewrite_meta` bật thì tên và mô tả được viết lại trước khi lưu (chỉ chữ, file video vẫn là bản gốc)."""
+    `rewrite_meta` bật thì tên và mô tả được viết lại trước khi lưu (chỉ chữ, file video vẫn là bản gốc).
+    Huỷ (nút Huỷ của quy trình): dừng được tới lúc LƯU THÀNH PHẨM (chỉnh sửa tự động nhận cờ huỷ qua `run["pre_job"]`, ffmpeg bị dừng ngay ở `cancel_run`);
+    video về "chưa xử lý", không tính là một lần lỗi. Thành phẩm đã lưu thì làm nốt ảnh bìa như thường."""
     work = None
+    dang_chay = None                                             # công đoạn đã ghi "running" mà chưa ghi kết quả: huỷ thì bỏ dấu "running" đó
     try:
+        _kiem_tra_huy(run)
         path, _ = lib.source_path(fresh["id"])
         final = Path(path)
         title, desc, tags = fresh.get("title") or "video", fresh.get("description") or "", None
         buoc_dang_lam = "meta"                                   # công đoạn đang làm: lỗi bất ngờ thì ghi vào đúng công đoạn này
         if opts.rewrite_meta and opts.save_product:
             _mark(fresh["id"], opts, "running", ("meta",))
+            dang_chay = "meta"
             t_meta = time.time()
             title, desc, tags = _rewrite_meta(fresh, opts, st)
             buoc_meta = {"meta": [_buoc_meta(st, time.time() - t_meta)]}
@@ -1391,10 +1396,12 @@ def _process_original(fresh: dict, opts: WorkflowOptions, name: str, st: dict, r
                 _mark(fresh["id"], opts, "failed", ("meta",), error=st.get("meta_error"), steps_by=buoc_meta)
             else:
                 _mark(fresh["id"], opts, "success", ("meta",), steps_by=buoc_meta)
+            dang_chay = None
             st["stage"] = "Đang lưu video gốc làm thành phẩm..."
         elif opts.rewrite_meta:
             title, desc, tags = _rewrite_meta(fresh, opts, st)
             st["stage"] = "Đang lưu video gốc làm thành phẩm..."
+        _kiem_tra_huy(run)
         buoc_dang_lam = "edit"
         auto_edit = effective_options(fresh, opts).auto_edit      # kèm vùng che theo vật thể đã lưu riêng cho video này (nếu có)
         if fresh.get("audio_rel") or auto_edit:
@@ -1416,9 +1423,16 @@ def _process_original(fresh: dict, opts: WorkflowOptions, name: str, st: dict, r
         if auto_edit:
             st["stage"] = "Đang chỉnh sửa tự động..."
             _mark(fresh["id"], opts, "running", ("edit",))       # trang Kết quả video thấy bước đang chạy và biết nó mất bao lâu
+            dang_chay = "edit"
             files: dict = {}
-            fake = {"cancel": run["cancel"], "steps": st.setdefault("steps", [])}   # dùng chung danh sách với `st`: bước con hiện ngay trong lúc chạy
-            note = long_tieng._auto_edit(fake, work, auto_edit, final, lib._slug(title, 80), files)
+            fake = {"cancel": bool(run["cancel"]), "steps": st.setdefault("steps", [])}   # dùng chung danh sách với `st`: bước con hiện ngay trong lúc chạy
+            # Đăng ký để nút Huỷ tới được: trước đây `fake` chỉ CHỤP cờ huỷ lúc bắt đầu nên bấm Huỷ giữa lúc dò chữ / ffmpeg (có thể hàng chục phút)
+            # không dừng gì, video vẫn chỉnh sửa xong và LƯU THÀNH PHẨM (đã gặp 15/11/2026)
+            run["pre_job"] = fake
+            try:
+                note = long_tieng._auto_edit(fake, work, auto_edit, final, lib._slug(title, 80), files)
+            finally:
+                run.pop("pre_job", None)
             canh_bao_sua = fake.get("edit_warnings") or []
             if note or canh_bao_sua:
                 st["note"] = " ".join([n for n in (note, *canh_bao_sua) if n])
@@ -1430,9 +1444,12 @@ def _process_original(fresh: dict, opts: WorkflowOptions, name: str, st: dict, r
                 _mark(fresh["id"], opts, "success", ("edit",), steps_by=buoc_sua, timing_by=gio_sua, work_by=lam_sua)
             else:
                 _mark(fresh["id"], opts, "failed", ("edit",), error=note, steps_by=buoc_sua, timing_by=gio_sua, work_by=lam_sua)
+            dang_chay = None
+        _kiem_tra_huy(run)                                       # điểm dừng cuối: từ đây thành phẩm mới thay bản cũ
         if opts.save_product:
             buoc_dang_lam = "product"
             _mark(fresh["id"], opts, "running", ("product",))
+            dang_chay = "product"
             t_luu = time.time()
             title = _nhan_phan(title, fresh)                    # phần của video dài: thêm nhãn "Phần k/n" (cả ảnh bìa mới dùng tên này)
             _giu_anh_bia_moi_cu(fresh["id"], opts, title if st.get("meta") == "done" else None, name)   # TRƯỚC khi thành phẩm mới thay bản cũ
@@ -1441,6 +1458,7 @@ def _process_original(fresh: dict, opts: WorkflowOptions, name: str, st: dict, r
             buoc_luu = ([_buoc("Ghép hình và tiếng của video gốc", "done", "Chép luồng, không mã hoá lại", giay_ghep)] if giay_ghep is not None else []) \
                 + [_buoc("Lưu thành phẩm vào Kho", "done", f"Đã lưu «{title}»"[:200], time.time() - t_luu)]
             _mark(fresh["id"], opts, "success", ("product",), steps_by={"product": buoc_luu})
+            dang_chay = None
             buoc_dang_lam = "newcover"
             _make_new_cover(out["id"], fresh["id"], title, opts, st)
             buoc_dang_lam = "cover"
@@ -1448,6 +1466,12 @@ def _process_original(fresh: dict, opts: WorkflowOptions, name: str, st: dict, r
         lib.set_flow(fresh["id"], "done", langs=[], by=name, attempts=st.get("attempt"))
         st["status"] = "done"
     except Exception as e:
+        if run.get("cancel") and not st.get("product_id"):       # huỷ trước khi có thành phẩm: như `_process_item`, video về "chưa xử lý", không tính lần lỗi
+            if dang_chay:
+                quy_trinh_chuan.record(fresh["id"], {dang_chay: None})
+            lib.set_flow(fresh["id"], None)
+            st.update(status="cancelled", stage="Đã huỷ")
+            return
         msg = _error_text(e)[:300] or "Không lưu được video gốc"
         if locals().get("buoc_dang_lam") in ("meta", "edit", "product"):
             _mark(fresh["id"], opts, "failed", (buoc_dang_lam,), error=msg)
@@ -1931,7 +1955,9 @@ def _lam_not(item: dict, opts: WorkflowOptions, name: str, st: dict) -> None:
 
 
 def _public_run(r: dict) -> dict:
-    return {k: r.get(k) for k in ("id", "status", "trigger", "started_at", "finished_at", "items", "ok", "failed", "skipped", "error", "stage", "crawl", "note")}
+    out = {k: r.get(k) for k in ("id", "status", "trigger", "started_at", "finished_at", "items", "ok", "failed", "skipped", "error", "stage", "crawl", "note")}
+    out["cancel"] = bool(r.get("cancel"))                        # đã bấm Huỷ, đang chờ bước hiện tại dừng: giao diện hiện "Đang huỷ..." thay vì như chưa bấm
+    return out
 
 
 def _run(wf: dict, run: dict) -> None:
@@ -2226,9 +2252,15 @@ def cancel_run(wf_id: str) -> bool:
         if _active == wf_id and wf_id in _runs:
             run = _runs[wf_id]
             run["cancel"] = True
-            pre = run.get("pre_job")                             # đang nhận dạng giọng nói trước khi tạo tác vụ lồng tiếng
+            pre = run.get("pre_job")                             # việc đang chạy ngoài tác vụ lồng tiếng: lấy lời gốc, dò vị trí phụ đề, chỉnh sửa tự động (giữ video gốc)
             if pre is not None:
                 pre["cancel"] = True
+                proc = pre.get("proc")                           # ffmpeg / whisper đang chạy thì dừng NGAY: cờ huỷ chỉ được đọc khi tiến trình đã xong (có thể vài chục phút)
+                try:
+                    if proc is not None and proc.poll() is None:
+                        proc.terminate()
+                except Exception:
+                    pass
             return True
     return False
 
