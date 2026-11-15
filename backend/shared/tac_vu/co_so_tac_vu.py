@@ -353,5 +353,30 @@ def _chay_tien_trinh(tac_vu: dict, lenh: list, **kw):
     return tien_trinh
 
 
+# Không có "unknown" trần: dòng mô tả luồng cũng có (`gray(pc, gbr/unknown/unknown)`)
+_DONG_LOI_FFMPEG = re.compile(r"invalid|error|failed|no such|not found|unable|cannot|could not|unknown (?:encoder|decoder|format|filter|option)"
+                              r"|unrecognized|does not|too big|too small|mismatch", re.I)
+# Dòng HỆ QUẢ ffmpeg in ra sau lỗi thật (không nói nguyên nhân), và dòng tiến độ
+_DONG_HE_QUA_FFMPEG = re.compile(r"conversion failed|nothing was written|task finished with error|terminating thread|error reinitializing filters"
+                                 r"|error while filtering|error while processing the decoded data|^\s*frame=", re.I)
+_DIA_CHI_FFMPEG = re.compile(r" @ (?:0x)?[0-9a-fA-F]+\]")
+
+
+def tom_tat_loi_ffmpeg(stderr: str | None, toi_da: int = 200) -> str:
+    """Rút gọn stderr của ffmpeg để ghi vào lỗi của tác vụ: ưu tiên các dòng nêu NGUYÊN NHÂN (tối đa 3 dòng khác nhau, bỏ địa chỉ bộ nhớ `@ 000001fc...`),
+    không có thì giữ đuôi stderr như trước. ffmpeg 7+ kết thúc bằng các dòng hệ quả ("Nothing was written into output file ... received no packets",
+    "Conversion failed!") dài hơn 200 ký tự nên lấy đuôi làm mất dòng lỗi thật (đã gặp 15/11/2026: lỗi boxblur bị che hoàn toàn)."""
+    van_ban = stderr or ""
+    nguyen_nhan: list = []
+    for dong in van_ban.splitlines():
+        dong = _DIA_CHI_FFMPEG.sub("]", dong.strip())
+        if dong and _DONG_LOI_FFMPEG.search(dong) and not _DONG_HE_QUA_FFMPEG.search(dong) and dong not in nguyen_nhan:
+            nguyen_nhan.append(dong)
+    if not nguyen_nhan:
+        return van_ban.strip()[-toi_da:]
+    ket_qua = " | ".join(nguyen_nhan[:3])
+    return ket_qua if len(ket_qua) <= toi_da else ket_qua[:toi_da - 1] + "…"
+
+
 if CO_BIEN_TAP:
     _nap_cac_tac_vu()

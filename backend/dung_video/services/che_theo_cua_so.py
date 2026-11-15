@@ -20,6 +20,10 @@ from backend.phu_de.services import dot_phu_de
 HE_SO_MAT_NA = 4            # mặt nạ vẽ nhỏ đi chừng này lần rồi ffmpeg phóng lại (viền mềm, ghi ảnh nhanh)
 LE_MAT_NA = 1               # ô mặt nạ nới thêm mỗi cạnh để không hở viền sau khi phóng lại
 THOI_GIAN_MAC_DINH = 36000.0   # video không biết thời lượng: đoạn cuối kéo dài chừng này (ffmpeg dừng theo luồng hình chính)
+# `boxblur=1:1` cần mỗi cạnh của hình đã thu nhỏ từ chừng này điểm trở lên (kênh màu 4:2:0 chỉ còn một nửa); nhỏ hơn thì ffmpeg từ chối CẢ lệnh
+# ("Invalid chroma_param radius value 1", rồi "Nothing was written into output file ... received no packets"). Đã đo với ffmpeg 9.0.2 (15/11/2026):
+# 5 điểm lỗi, 6 điểm trở lên chạy được ở yuv420p, yuva420p, yuv420p10le. Hộp chữ đứng yên (chữ ở góc) luôn thu về 2 đến 3 điểm nên trước đây luôn lỗi.
+BOXBLUR_CANH_TOI_THIEU = 6
 
 
 def _chan(n: float) -> int:
@@ -132,7 +136,10 @@ def bo_loc(lop: dict, nguon: str, ra: str, nhan: str) -> list:
         hieu_ung = "drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill"
     else:
         f = lop["he_so"]
-        hieu_ung = f"scale={max(2, w // f)}:{max(2, h // f)},boxblur=1:1,scale={w}:{h}:flags=bilinear"
+        nw, nh = max(2, w // f), max(2, h // f)
+        # Thu nhỏ tới mức chữ chỉ còn vài điểm đã đủ để không đọc được; boxblur chỉ làm mịn thêm và chỉ thêm khi hình đủ lớn cho nó (xem BOXBLUR_CANH_TOI_THIEU)
+        lam_min = ",boxblur=1:1" if min(nw, nh) >= BOXBLUR_CANH_TOI_THIEU else ""
+        hieu_ung = f"scale={nw}:{nh}{lam_min},scale={w}:{h}:flags=bilinear"
     sau_che = f"[{nhan}d]" if lop.get("i_chu") is not None else ra
     buoc = [f"{nguon}split[{nhan}a][{nhan}b]",
             f"[{nhan}b]crop={w}:{h}:{x}:{y},{hieu_ung}[{nhan}c]",

@@ -26,7 +26,7 @@ from backend.kho_video.services import kho
 from backend.giong_noi.services import cam_xuc, giong_vieneu
 from fastapi import HTTPException
 
-from backend.shared.tac_vu.co_so_tac_vu import _kiem_tra_huy, _cac_tac_vu, _khoa_bien_tap, _cac_tep_tai_len, _tac_vu_moi, _xoa_tac_vu, _yeu_cau_bien_tap, _giai_nguon, _luu_tac_vu, _lay_bo_loc_ffmpeg, _tuy_chon_dau_vao_ffmpeg, _do_file, _chay_tien_trinh, _thoi_gian_srt
+from backend.shared.tac_vu.co_so_tac_vu import _kiem_tra_huy, _cac_tac_vu, _khoa_bien_tap, _cac_tep_tai_len, _tac_vu_moi, _xoa_tac_vu, _yeu_cau_bien_tap, _giai_nguon, _luu_tac_vu, _lay_bo_loc_ffmpeg, _tuy_chon_dau_vao_ffmpeg, _do_file, _chay_tien_trinh, _thoi_gian_srt, tom_tat_loi_ffmpeg
 from backend.shared.constants.cau_hinh import THU_MUC_BIEN_TAP, FFMPEG
 from backend.database.luu_tru import tao_ma_moi
 from backend.giong_noi.services.nhan_dang_giong import WHISPER_BIN, _stt_api_configured, _transcribe, _whisper_model_path
@@ -1056,7 +1056,7 @@ def _buoc_dung_video(job, req, job_dir, base, v, a, done_tracks, src_export, src
                 job.pop("proc", None)
                 _kiem_tra_huy(job)
                 if proc.returncode != 0:
-                    raise (_LoiGop if gop is not None else RuntimeError)("ffmpeg lỗi khi ghép: " + (err or "")[-200:])
+                    raise (_LoiGop if gop is not None else RuntimeError)("ffmpeg lỗi khi ghép: " + tom_tat_loi_ffmpeg(err))
                 if rkey and gop is None:
                     kho.save_render(lib_item, "dub", rkey, job_dir / "dub.mp4")
 
@@ -1980,9 +1980,10 @@ def _auto_edit(job: dict, job_dir: Path, cfg, video: Path, base: str, files: dic
         _kiem_tra_huy(job)
         out = job_dir / "out.mp4"
         if proc.returncode != 0 or not out.exists():
-            _ghi_buoc(job, "edit", status="error", detail=(err or "")[-160:])
-            _ghi_thao_tac(job, thao_tac, "loi", (err or "")[-160:])
-            return "Chỉnh sửa tự động lỗi: " + (err or "")[-160:]
+            loi = tom_tat_loi_ffmpeg(err, 160)
+            _ghi_buoc(job, "edit", status="error", detail=loi)
+            _ghi_thao_tac(job, thao_tac, "loi", loi)
+            return "Chỉnh sửa tự động lỗi: " + loi
         files["video-edited"] = (out, f"{base}.chinh_sua.mp4")
         _ghi_buoc(job, "edit", status="done")
         _ghi_thao_tac(job, thao_tac, "xong")
