@@ -1364,6 +1364,28 @@ def _mark(item_id: str, opts: WorkflowOptions, status: str, keys, error: str | N
         pass
 
 
+def danh_dau_loi_goc_nhap(item_id: str, so_dong: int, by: str | None) -> dict:
+    """Sau khi lời gốc được ghi TỪ BÊN NGOÀI (`PUT /api/library/{id}/cues`, 15/11/2026: người dùng dán lại câu trả lời Meta AI, đã chỉnh giờ): trang Kết quả
+    vẫn hiện lỗi cũ của lần chạy trước ở công đoạn Lời gốc, và nút "Làm lại từ bước này" ở đó sẽ XOÁ chính lời gốc vừa lưu. Nên: (1) công đoạn `transcript`
+    ghi `success` theo quy trình đã xử lý video (`flow.by`, như `GET /api/library/{id}/stages`), kèm một bước con nói rõ nguồn; (2) dấu `flow` đang LỖI thì
+    đặt về "chưa xử lý" để quy trình nhặt lại (như "Làm lại từ bước này" nhưng GIỮ lời gốc). Trả {"cong_doan": True/False, "flow_dat_lai": True/False}."""
+    item = lib.get_item(item_id) or {}
+    flow = item.get("flow") or {}
+    found = lookup(name=flow.get("by")) if flow.get("by") else None
+    if found is None and item.get("workflow_id"):
+        found = lookup(wf_id=item["workflow_id"])
+    cong_doan = False
+    if found is not None:
+        buoc = [{"key": "src:nhap", "name": "Lời gốc nhập từ bên ngoài", "status": "done", "seconds": None,
+                 "detail": f"{so_dong} dòng, nguồn {by or 'tay'} (thay kết quả của lần chạy trước)"}]
+        _mark(item_id, WorkflowOptions(**found["options"]), "success", ("transcript",), steps_by={"transcript": buoc})
+        cong_doan = ((lib.get_item(item_id) or {}).get("stages") or {}).get("transcript", {}).get("status") == "success"
+    flow_dat_lai = flow.get("status") == "error"
+    if flow_dat_lai:
+        lib.set_flow(item_id, None)
+    return {"cong_doan": cong_doan, "flow_dat_lai": flow_dat_lai}
+
+
 def _khoang_cua_buoc(ds) -> list:
     """Các khoảng (bắt đầu, kết thúc) epoch của những bước con THÔ đủ số liệu (`started` và `seconds`)."""
     return [(b["started"], b["started"] + b["seconds"]) for b in (ds or [])

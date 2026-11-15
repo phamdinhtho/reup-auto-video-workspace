@@ -399,7 +399,8 @@ async def api_library_cues_put(item_id: str, body: LibraryCues):
     cues.sort(key=lambda c: c[0])
     if not await run_in_threadpool(lib.save_cues, item_id, body.lang, cues, body.by):
         raise HTTPException(500, "Không ghi được lời gốc cạnh file video")
-    return {"ok": True, "count": len(cues), "by": body.by}
+    trang_thai = await run_in_threadpool(quy_trinh.danh_dau_loi_goc_nhap, item_id, len(cues), body.by)   # trang Kết quả hết hiện lỗi cũ của bước Lời gốc
+    return {"ok": True, "count": len(cues), "by": body.by, **trang_thai}
 
 
 @router.post("/api/library/{item_id}/ocr")

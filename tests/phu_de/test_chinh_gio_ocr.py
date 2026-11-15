@@ -218,9 +218,40 @@ class LuuLoiGocRouteTest(DubEnvCase):
 
     def test_luu_va_doc_lai_dung_nguon(self):
         kq = self.goi("a1", lang="zh", cues=[[5, 2, "再见"], [1.5, 2, "你好"]], by="meta")
-        self.assertEqual(kq, {"ok": True, "count": 2, "by": "meta"})
+        self.assertEqual({k: kq[k] for k in ("ok", "count", "by")}, {"ok": True, "count": 2, "by": "meta"})
         self.assertEqual(mt.lib.get_cues("a1"), ("zh", [[1.5, 2.0, "你好"], [5.0, 2.0, "再见"]]))
         self.assertEqual(mt.lib.cues_by("a1"), "meta")
+
+    def test_luu_xong_thi_trang_ket_qua_het_hien_loi_cu_cua_buoc_loi_goc(self):
+        """15/11/2026, người dùng: "kết quả đã có nhưng state vẫn còn cũ": lần chạy trước ghi công đoạn Lời gốc là LỖI và dấu flow lỗi; lưu lời gốc qua route
+        phải đổi công đoạn thành xong (theo quy trình đã xử lý video) và đặt flow về chưa xử lý, GIỮ lời gốc."""
+        from backend.dung_video.services import quy_trinh_chuan as qc
+        from backend.tu_dong_hoa.models.quy_trinh import WorkflowOptions
+        from backend.tu_dong_hoa.services import quy_trinh as qt
+        qt_found = {"id": "w1", "name": "Quy trình thử", "options": {"langs": ["vi"]}}
+        with mock.patch.object(qt, "lookup", lambda wf_id=None, name=None: qt_found if name == "Quy trình thử" or wf_id == "w1" else None):
+            mt.lib.set_flow("a1", "error", error="Meta AI chép lời chưa đủ", by="Quy trình thử")
+            qt._mark("a1", WorkflowOptions(langs=["vi"]), "failed", ("transcript",), error="Meta AI chép lời chưa đủ")
+            self.assertEqual(mt.lib.get_item("a1")["stages"]["transcript"]["status"], "failed")
+            kq = self.goi("a1", lang="zh", cues=[[1, 2, "你好"]], by="meta")
+            self.assertEqual((kq["cong_doan"], kq["flow_dat_lai"]), (True, True))
+            item = mt.lib.get_item("a1")
+            self.assertIsNone(item.get("flow"))
+            rec = item["stages"]["transcript"]
+            self.assertEqual(rec["status"], "success")
+            self.assertIsNone(rec.get("error"))
+            self.assertIn("nhập từ bên ngoài", rec["steps"][0]["name"])
+            ds = {d["key"]: d["state"] for d in qc.describe(item, qt.signature_options(item, WorkflowOptions(langs=["vi"])))}
+            self.assertEqual(ds["transcript"], qc.DONE)
+            self.assertEqual(mt.lib.cues_by("a1"), "meta", "lời gốc vẫn còn")
+
+    def test_khong_tim_ra_quy_trinh_thi_van_luu_va_chi_dat_lai_flow_loi(self):
+        from backend.tu_dong_hoa.services import quy_trinh as qt
+        with mock.patch.object(qt, "lookup", return_value=None):
+            mt.lib.set_flow("a1", "done")
+            kq = self.goi("a1", cues=[[1, 2, "你好"]])
+        self.assertEqual((kq["cong_doan"], kq["flow_dat_lai"]), (False, False))
+        self.assertEqual(mt.lib.get_item("a1")["flow"]["status"], "done", "video đã xong không bị đặt lại")
 
     def test_tu_choi_dong_sai_muc_khong_co_va_video_dang_chay(self):
         for cues in ([[1, 2]], [["x", 2, "a"]], [[1, 0, "a"]], [[1, 2, "   "]]):
