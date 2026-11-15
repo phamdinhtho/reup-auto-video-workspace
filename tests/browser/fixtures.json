@@ -241,5 +241,36 @@
     "env": false,
     "active": null,
     "keys": []
+  },
+  "/api/profiles/pr1/videos": {
+    "items": [
+      {
+        "id": "v1",
+        "title": "Video kênh thử 1",
+        "thumbnail": null,
+        "duration": 61,
+        "view_count": 1200,
+        "channel": "Kênh Ẩm Thực",
+        "url": "https://www.youtube.com/watch?v=aaaaaaaaaa1",
+        "published": "2026-09-30"
+      },
+      {
+        "id": "v2",
+        "title": "Video kênh thử 2",
+        "thumbnail": null,
+        "duration": 95,
+        "view_count": 340,
+        "channel": "Kênh Ẩm Thực",
+        "url": "https://www.youtube.com/watch?v=aaaaaaaaaa2",
+        "published": "2026-09-28"
+      }
+    ],
+    "next_offset": 2,
+    "has_more": false,
+    "total": 2,
+    "server_sort": true,
+    "can_year": false,
+    "stale_at": null,
+    "skipped_members": 0
   }
 }

@@ -9,14 +9,17 @@
       "failed": [],
       "api": [
         "GET /api/activity",
+        "GET /api/ai-errors/summary",
         "GET /api/attention",
         "GET /api/dub/status",
         "GET /api/edit/status",
+        "GET /api/firebase",
         "GET /api/library",
         "GET /api/library/it03/stages",
         "GET /api/library/summary",
         "GET /api/profiles",
         "GET /api/schedule",
+        "GET /api/tang",
         "GET /api/translate/status",
         "GET /api/workflows"
       ],
@@ -131,6 +134,7 @@
         "KeyboardLayoutMap",
         "LANG_FLAGS",
         "LANG_NAMES",
+        "LIBRARY_CHECK_CHUNK",
         "LanguageDetector",
         "LanguageModel",
         "LinearAccelerationSensor",
@@ -159,8 +163,11 @@
         "OV_FLOW_TEXT",
         "OV_TOOLS",
         "OrientationSensor",
+        "PIPE_MANUAL_TEXT",
+        "PIPE_NHOM",
         "PIPE_SHORT",
         "PIPE_STATE_TEXT",
+        "PIPE_UU_TIEN",
         "PLATFORMS",
         "PLATFORM_KEYS",
         "PLATFORM_LABELS",
@@ -185,9 +192,12 @@
         "ProtectedAudience",
         "PublicKeyCredential",
         "RelativeOrientationSensor",
+        "SAMPLE_TEXT_KEY",
+        "SAMPLE_TEXT_MAX",
         "SETTINGS_DEFAULT",
         "SETTINGS_KEY",
         "SNAPWC_PAGES",
+        "SRC_LANG_NAMES",
         "STATE_ICONS",
         "SUB_FONTS",
         "SUB_TRANSLATE_MAX",
@@ -221,6 +231,8 @@
         "USBIsochronousOutTransferResult",
         "USBOutTransferResult",
         "VOICES_FOLDED",
+        "VOICE_GROUP_EDGE",
+        "VOICE_STYLES",
         "VideoDecoder",
         "VideoEncoder",
         "VirtualKeyboard",
@@ -290,7 +302,9 @@
         "analysisSources",
         "apiErr",
         "apiPost",
+        "appendVoiceOptions",
         "applySettings",
+        "arLoiAi",
         "autoreupNotify",
         "bindLibraryLinkPanel",
         "bindSubStyleForm",
@@ -325,7 +339,6 @@
         "lastAnalysis",
         "libraryCheck",
         "libraryDetail",
-        "libraryMeta",
         "libraryOcr",
         "libraryProcess",
         "librarySave",
@@ -336,6 +349,7 @@
         "loadDubStatus",
         "loadEditStatus",
         "loadGenres",
+        "loadSampleText",
         "loadSettings",
         "loadSnapwc",
         "loadVoiceCatalog",
@@ -364,6 +378,10 @@
         "ovText",
         "ovTime",
         "ovUrl",
+        "pipeAfter",
+        "pipeGroups",
+        "pipeName",
+        "playCustomSample",
         "playSample",
         "pollJob",
         "pollLogin",
@@ -390,6 +408,9 @@
         "renderSubPreview",
         "renderSystem",
         "renderTools",
+        "resolutionLabel",
+        "resolutionNote",
+        "sampleText",
         "saveChannel",
         "saveSettings",
         "setBadge",
@@ -403,15 +424,19 @@
         "showOpenFilePicker",
         "showSaveFilePicker",
         "slugify",
+        "srcLangText",
         "startLogin",
         "stateBadge",
         "stopSample",
+        "storeSampleText",
         "storeSettings",
         "sttReady",
+        "subFontText",
         "subStyleBody",
         "subsCache",
         "syncGenreSelects",
         "syncSettingsForm",
+        "syncSettingsSummary",
         "syncSubStyleForm",
         "toast",
         "toastTimer",
@@ -426,6 +451,7 @@
         "webSafeVideo"
       ],
       "ids": [
+        "ai-err-btn",
         "ai-note",
         "ar-activity",
         "bk-export",
@@ -482,6 +508,16 @@
         "page-title",
         "pbar",
         "reload-btn",
+        "set-acc-acct",
+        "set-acc-out",
+        "set-acc-out-s",
+        "set-acc-sub",
+        "set-acc-sub-s",
+        "set-acc-sys",
+        "set-acc-tr",
+        "set-acc-tr-s",
+        "set-acc-voice",
+        "set-acc-voice-s",
         "set-burn",
         "set-close",
         "set-fbsrt",
@@ -497,6 +533,7 @@
         "set-rate-l",
         "set-render",
         "set-reset",
+        "set-sample",
         "set-srt",
         "set-voices",
         "set-voices-more",
@@ -530,12 +567,14 @@
         "sw-snap-note",
         "theme-btn",
         "toast",
+        "top-fb",
+        "top-fb-t",
         "top-q",
         "top-search",
         "top-status",
         "top-status-t"
       ],
-      "elements": 588,
+      "elements": 648,
       "buttons": 16,
       "title": "Tổng quan · AutoReup"
     },
@@ -547,13 +586,16 @@
       "failed": [],
       "api": [
         "GET /api/activity",
+        "GET /api/ai-errors/summary",
         "GET /api/dub/jobs",
         "GET /api/dub/status",
         "GET /api/dub/voices",
         "GET /api/edit/status",
+        "GET /api/firebase",
         "GET /api/library",
         "GET /api/library/it06/stages",
         "GET /api/library/summary",
+        "GET /api/tang",
         "GET /api/translate/status",
         "GET /api/workflows"
       ],
@@ -672,6 +714,7 @@
         "KeyboardLayoutMap",
         "LANG_FLAGS",
         "LANG_NAMES",
+        "LIBRARY_CHECK_CHUNK",
         "LOGO_PREFS_KEY",
         "LanguageDetector",
         "LanguageModel",
@@ -698,8 +741,11 @@
         "NavigatorManagedData",
         "OTPCredential",
         "OrientationSensor",
+        "PIPE_MANUAL_TEXT",
+        "PIPE_NHOM",
         "PIPE_SHORT",
         "PIPE_STATE_TEXT",
+        "PIPE_UU_TIEN",
         "PLATFORMS",
         "PLATFORM_KEYS",
         "PLATFORM_LABELS",
@@ -725,13 +771,19 @@
         "PublicKeyCredential",
         "REGION_MAX",
         "REGION_MODES",
+        "REGION_TRACK_GRACE",
+        "REGION_TRACK_MARGIN",
         "RelativeOrientationSensor",
+        "SAMPLE_TEXT_KEY",
+        "SAMPLE_TEXT_MAX",
         "SETTINGS_DEFAULT",
         "SETTINGS_KEY",
         "SNAPWC_PAGES",
+        "SRC_LANG_NAMES",
         "STATE_ICONS",
         "SUB_FONTS",
         "SUB_TRANSLATE_MAX",
+        "SW_INPUTS_KEY",
         "ScreenDetailed",
         "ScreenDetails",
         "Sensor",
@@ -762,21 +814,38 @@
         "USBIsochronousOutTransferResult",
         "USBOutTransferResult",
         "VOICES_FOLDED",
+        "VOICE_GROUP_EDGE",
+        "VOICE_STYLES",
         "VideoDecoder",
         "VideoEncoder",
         "VirtualKeyboard",
         "WFQ_FILTERS",
+        "WFQ_GENDERS",
         "WFQ_LABELS",
         "WF_CUES_BY",
         "WF_EST_DELAY",
         "WF_JOB_KEY",
         "WF_LANG_NAMES_SHOWN",
+        "WF_META_STALL_MS",
+        "WF_PF_FRESH_MS",
+        "WF_PF_TIMEOUT_MS",
+        "WF_PF_TOOLS",
+        "WF_POST_OFF",
         "WF_PRESET_KEY",
         "WF_PRESET_MAX",
         "WF_PRESET_NAME_MAX",
+        "WF_REGION_FIELDS",
+        "WF_REGION_MAX",
+        "WF_REGION_MODES",
+        "WF_RERUN_KEYS",
+        "WF_STEP",
+        "WF_STEP_RERUN",
         "WF_THUMB_STEP",
         "WGSLLanguageFeatures",
         "WM_PREFS_KEY",
+        "WP_EXCERPT",
+        "WP_INPUTS_KEY",
+        "WP_POLL_MS",
         "WakeLock",
         "WakeLockSentinel",
         "WebTransport",
@@ -843,9 +912,12 @@
         "analysisSources",
         "apiErr",
         "apiPost",
+        "appendVoiceOptions",
         "applyAudioChoice",
         "applyLogoStyle",
         "applySettings",
+        "applyTrack",
+        "arLoiAi",
         "autoLoadLogo",
         "autoreupNotify",
         "bindLibraryLinkPanel",
@@ -855,6 +927,7 @@
         "buildVoicePicker",
         "buildVoiceRows",
         "caches",
+        "cancelTrack",
         "clampN",
         "clampNum",
         "cleanSettings",
@@ -888,19 +961,26 @@
         "edLibDlg",
         "edLibRender",
         "edLibUrl",
+        "edLoadSavedTrack",
         "edOpenLibraryById",
         "edOpenPicker",
         "edPanelEl",
         "edPause",
+        "edRegionKey",
+        "edSaveTrackRegions",
         "edSeek",
         "edShowEdited",
+        "edSourceSize",
         "edStatus",
         "edSyncBurnPos",
         "edSyncFormatUi",
+        "edSyncSaveRow",
         "edSyncSubPreview",
         "edTick",
         "edTime",
         "edTogglePlay",
+        "edTracked",
+        "edVideoRef",
         "exportProgress",
         "fetchEditCues",
         "fetchLater",
@@ -923,7 +1003,6 @@
         "lastAnalysis",
         "libraryCheck",
         "libraryDetail",
-        "libraryMeta",
         "libraryOcr",
         "libraryProcess",
         "librarySave",
@@ -935,6 +1014,7 @@
         "loadEditStatus",
         "loadGenres",
         "loadLogoPrefs",
+        "loadSampleText",
         "loadSettings",
         "loadSnapwc",
         "loadVoiceCatalog",
@@ -954,6 +1034,10 @@
         "paintStepTime",
         "parseSubtitleFile",
         "pctOf",
+        "pipeAfter",
+        "pipeGroups",
+        "pipeName",
+        "playCustomSample",
         "playSample",
         "pollJob",
         "pollLogin",
@@ -965,6 +1049,7 @@
         "refreshEditForm",
         "refreshLogin",
         "refreshVoiceUIs",
+        "regionBoxAt",
         "registerSavedLogo",
         "renderCookies",
         "renderCueEditor",
@@ -982,7 +1067,10 @@
         "renderWfResult",
         "resetMedia",
         "resetWorkflowView",
+        "resolutionLabel",
+        "resolutionNote",
         "runEdit",
+        "sampleText",
         "saveChannel",
         "saveLogoPrefs",
         "saveSettings",
@@ -993,6 +1081,7 @@
         "setEditError",
         "setMute",
         "setRangeFromPlayhead",
+        "setRegNote",
         "setSourceInfo",
         "setSwError",
         "setSwNotice",
@@ -1008,30 +1097,44 @@
         "showSaveFilePicker",
         "showSavedLogo",
         "slugify",
+        "srcLangText",
         "startLogin",
         "stateBadge",
         "stepBar",
         "stopSample",
+        "storeSampleText",
         "storeSettings",
         "stripPct",
         "sttReady",
+        "subFontText",
         "subStyleBody",
         "subsCache",
         "sw",
-        "swAddClip",
         "swAnalyze",
+        "swCheckRow",
+        "swCheckSource",
+        "swChecksBox",
+        "swClipLinks",
         "swOpenEditor",
         "swProgress",
+        "swReadSavedInputs",
+        "swRestoreInputs",
         "swRun",
+        "swSaveInputs",
+        "swShortLink",
         "swStartJob",
         "swStep",
+        "swSyncClips",
         "swSyncMusic",
         "syncGenreSelects",
         "syncMute",
         "syncSettingsForm",
+        "syncSettingsSummary",
         "syncSubStyleForm",
         "toast",
         "toastTimer",
+        "trackRegion",
+        "trackRow",
         "translateStyle",
         "translateTexts",
         "updateOverlay",
@@ -1052,35 +1155,57 @@
         "webSafeVideo",
         "wf",
         "wfAccSync",
-        "wfAnalysis",
-        "wfAnalyze",
+        "wfAspectText",
         "wfAutoLoad",
         "wfAutoOptions",
         "wfCopyBlock",
+        "wfCover",
         "wfCoverBody",
+        "wfCoverPresetY",
         "wfDownloadTop",
-        "wfDropJobUrl",
+        "wfDubDone",
+        "wfDubEntries",
+        "wfDubIndex",
+        "wfDubProgress",
         "wfEditSlot",
         "wfEndNote",
         "wfEst",
         "wfEstText",
         "wfEstimate",
-        "wfFindDuplicates",
+        "wfFact",
+        "wfFileRow",
+        "wfFillPreviewCard",
         "wfFollow",
+        "wfHardAuto",
+        "wfHardAutoTick",
         "wfHidePreview",
+        "wfJobFromUrl",
         "wfLangNames",
         "wfLibraryAnalysis",
         "wfLink",
         "wfLoadHistory",
-        "wfMetaLang",
+        "wfLoadResultCues",
         "wfMountEditor",
-        "wfNormUrl",
         "wfOnEdited",
         "wfOpenEditor",
         "wfOpenJob",
         "wfPauseReset",
+        "wfPct",
+        "wfPfCheck",
+        "wfPfRow",
+        "wfPfSet",
         "wfPipe",
         "wfPipelineRefresh",
+        "wfPlaceCoverPv",
+        "wfPost",
+        "wfPostAfterDub",
+        "wfPostConfirm",
+        "wfPostCrop",
+        "wfPostOptions",
+        "wfPostPrepare",
+        "wfPostRegions",
+        "wfPostSync",
+        "wfPreflight",
         "wfPresetApply",
         "wfPresetDelTimer",
         "wfPresetNote",
@@ -1090,38 +1215,66 @@
         "wfPresetsLoad",
         "wfPresetsStore",
         "wfPreviewCard",
-        "wfPreviewUrl",
         "wfProgress",
         "wfPurge",
+        "wfRegionClamp",
+        "wfRegionRow",
+        "wfRegions",
+        "wfRegionsPaint",
         "wfRenderTranslator",
         "wfRenderVoices",
+        "wfRerunFrom",
+        "wfResetView",
         "wfRestore",
+        "wfResultHead",
         "wfResume",
         "wfRun",
         "wfRunOne",
         "wfRunQueue",
         "wfSection",
+        "wfSetBtnIcon",
         "wfShowPartial",
         "wfShowPreview",
         "wfStep",
+        "wfSubKey",
+        "wfSubNote",
+        "wfSubs",
+        "wfSubsClear",
+        "wfSubsPaint",
+        "wfSubsSettle",
         "wfSyncBed",
+        "wfSyncCoverY",
         "wfSyncHardSub",
         "wfSyncRender",
         "wfSyncRunLabel",
+        "wfSyncStepRerun",
         "wfThumbRefreshStrip",
         "wfThumbSection",
-        "wfTypedUrl",
+        "wfTipify",
+        "wfTranscribeWatched",
         "wfUnmountEditor",
         "wfUseOcr",
         "wfVoicesOpen",
         "wfq",
         "wfqById",
+        "wfqChannelKey",
+        "wfqChannelOf",
+        "wfqGenreLabel",
+        "wfqHasParams",
+        "wfqInChannel",
         "wfqLoad",
+        "wfqParamText",
+        "wfqParamsBar",
         "wfqPending",
+        "wfqPreview",
+        "wfqPv",
         "wfqRender",
+        "wfqRenderChannels",
         "wfqRenderFilters",
         "wfqRow",
         "wfqSave",
+        "wfqSetCompleted",
+        "wfqSetParam",
         "wfqState",
         "wfqVisible",
         "wfr",
@@ -1137,9 +1290,43 @@
         "wmFields",
         "wmInit",
         "wmRefresh",
-        "wmSavePrefs"
+        "wmSavePrefs",
+        "wp",
+        "wpAiRow",
+        "wpAnhRow",
+        "wpBox",
+        "wpChannel",
+        "wpChonRow",
+        "wpChosen",
+        "wpDangRow",
+        "wpDichRow",
+        "wpFetch",
+        "wpFinish",
+        "wpIsYoutube",
+        "wpKetQua",
+        "wpLabel",
+        "wpLoadChannels",
+        "wpLoadDang",
+        "wpNote",
+        "wpPaint",
+        "wpProgress",
+        "wpReadInputs",
+        "wpRefresh",
+        "wpRenderDang",
+        "wpResume",
+        "wpRows",
+        "wpRun",
+        "wpSaveInputs",
+        "wpSetError",
+        "wpSleep",
+        "wpSrc",
+        "wpStep",
+        "wpSyncBar",
+        "wpWatch",
+        "wpWho"
       ],
       "ids": [
+        "ai-err-btn",
         "ai-note",
         "ai-warn",
         "ar-activity",
@@ -1204,7 +1391,12 @@
         "e-reg-list",
         "e-reg-logo",
         "e-reg-note",
+        "e-reg-obj",
+        "e-reg-save",
+        "e-reg-saved",
+        "e-reg-saverow",
         "e-reg-sub",
+        "e-reg-unsave",
         "e-result",
         "e-result-info",
         "e-run",
@@ -1267,6 +1459,16 @@
         "pv-wm",
         "pv-wrap",
         "reload-btn",
+        "set-acc-acct",
+        "set-acc-out",
+        "set-acc-out-s",
+        "set-acc-sub",
+        "set-acc-sub-s",
+        "set-acc-sys",
+        "set-acc-tr",
+        "set-acc-tr-s",
+        "set-acc-voice",
+        "set-acc-voice-s",
         "set-burn",
         "set-close",
         "set-fbsrt",
@@ -1282,6 +1484,7 @@
         "set-rate-l",
         "set-render",
         "set-reset",
+        "set-sample",
         "set-srt",
         "set-voices",
         "set-voices-more",
@@ -1311,12 +1514,15 @@
         "ss-size",
         "ss-size-l",
         "st-title",
-        "sw-add",
         "sw-audio-file",
         "sw-audio-name",
         "sw-audio-url",
         "sw-cancel",
+        "sw-clip-files",
+        "sw-clip-list",
         "sw-clips",
+        "sw-clips-count",
+        "sw-clips-l",
         "sw-error",
         "sw-fit",
         "sw-fit-l",
@@ -1343,18 +1549,24 @@
         "tl-subs",
         "tl-video",
         "toast",
+        "top-fb",
+        "top-fb-t",
         "top-q",
         "top-search",
         "top-status",
         "top-status-t",
         "wf-acc-out",
         "wf-acc-out-s",
+        "wf-acc-post",
+        "wf-acc-post-s",
         "wf-acc-src",
         "wf-acc-src-s",
         "wf-acc-voice",
         "wf-acc-voice-s",
         "wf-all",
         "wf-auto",
+        "wf-auto-gender",
+        "wf-auto-gender-hint",
         "wf-auto-name",
         "wf-auto-note",
         "wf-auto-save",
@@ -1365,12 +1577,35 @@
         "wf-burn-note",
         "wf-cancel",
         "wf-cover",
+        "wf-cover-auto",
+        "wf-cover-fixed",
         "wf-cover-h",
         "wf-cover-h-l",
         "wf-cover-mode",
         "wf-cover-pos",
+        "wf-cover-pv",
         "wf-cover-sub",
+        "wf-cover-y",
+        "wf-cover-y-l",
+        "wf-cut-outro",
         "wf-duck",
+        "wf-edit",
+        "wf-edit-crop",
+        "wf-edit-crop-h",
+        "wf-edit-crop-scale",
+        "wf-edit-crop-sub",
+        "wf-edit-crop-w",
+        "wf-edit-crop-x",
+        "wf-edit-crop-y",
+        "wf-edit-fit",
+        "wf-edit-format",
+        "wf-edit-reg",
+        "wf-edit-reg-add",
+        "wf-edit-reg-list",
+        "wf-edit-reg-sub",
+        "wf-edit-sub",
+        "wf-edit-trim-end",
+        "wf-edit-trim-start",
         "wf-error",
         "wf-form",
         "wf-gender",
@@ -1388,8 +1623,9 @@
         "wf-langs-edit",
         "wf-langs-l",
         "wf-langs-sum",
-        "wf-meta",
         "wf-mode",
+        "wf-multi-voice",
+        "wf-multi-voice-hint",
         "wf-music-clear",
         "wf-music-file",
         "wf-music-name",
@@ -1401,12 +1637,13 @@
         "wf-ocr-sub",
         "wf-orig-vol",
         "wf-orig-vol-l",
-        "wf-paste",
         "wf-pause",
         "wf-pbar",
         "wf-pipe-focus",
         "wf-pipe-h",
         "wf-pipeline",
+        "wf-posts",
+        "wf-preflight",
         "wf-preset",
         "wf-preset-cancel",
         "wf-preset-del",
@@ -1416,6 +1653,10 @@
         "wf-preset-ok",
         "wf-preset-save",
         "wf-preview",
+        "wf-prog",
+        "wf-prog-h",
+        "wf-pv-facts",
+        "wf-pv-thumb",
         "wf-pv-title",
         "wf-pv-video",
         "wf-queue",
@@ -1430,17 +1671,19 @@
         "wf-steps",
         "wf-swap",
         "wf-translator",
-        "wf-translator-t",
-        "wf-url",
         "wf-vi-default",
         "wf-vi-keep",
         "wf-voices",
         "wf-voices-more",
         "wf-work",
+        "wfq-channel",
         "wfq-clear",
         "wfq-count",
+        "wfq-dlg",
+        "wfq-dlg-h",
         "wfq-list",
         "wfq-note",
+        "wfq-open",
         "wfq-pick",
         "wfq-q",
         "wfq-state",
@@ -1455,10 +1698,31 @@
         "wfr-shift",
         "wfr-shift-btn",
         "wfr-title",
-        "wfr-undo"
+        "wfr-undo",
+        "wp-ai",
+        "wp-bar-note",
+        "wp-cancel",
+        "wp-channel",
+        "wp-dang-l",
+        "wp-dang-list",
+        "wp-dang-note",
+        "wp-dich",
+        "wp-error",
+        "wp-form",
+        "wp-limit",
+        "wp-note",
+        "wp-pbar",
+        "wp-prog",
+        "wp-prog-h",
+        "wp-run",
+        "wp-source",
+        "wp-steps",
+        "wp-thu",
+        "wp-url",
+        "xl-head"
       ],
-      "elements": 1261,
-      "buttons": 78,
+      "elements": 1780,
+      "buttons": 117,
       "title": "Quy trình · AutoReup"
     },
     "download": {
@@ -1469,7 +1733,10 @@
       "failed": [],
       "api": [
         "GET /api/activity",
+        "GET /api/ai-errors/summary",
+        "GET /api/firebase",
         "GET /api/library/summary",
+        "GET /api/tang",
         "GET /api/translate/status"
       ],
       "globals": [
@@ -1585,6 +1852,7 @@
         "KeyboardLayoutMap",
         "LANG_FLAGS",
         "LANG_NAMES",
+        "LIBRARY_CHECK_CHUNK",
         "LanguageDetector",
         "LanguageModel",
         "LinearAccelerationSensor",
@@ -1634,9 +1902,12 @@
         "ProtectedAudience",
         "PublicKeyCredential",
         "RelativeOrientationSensor",
+        "SAMPLE_TEXT_KEY",
+        "SAMPLE_TEXT_MAX",
         "SETTINGS_DEFAULT",
         "SETTINGS_KEY",
         "SNAPWC_PAGES",
+        "SRC_LANG_NAMES",
         "STATE_ICONS",
         "SUB_FONTS",
         "SUB_TRANSLATE_MAX",
@@ -1670,6 +1941,8 @@
         "USBIsochronousOutTransferResult",
         "USBOutTransferResult",
         "VOICES_FOLDED",
+        "VOICE_GROUP_EDGE",
+        "VOICE_STYLES",
         "VideoDecoder",
         "VideoEncoder",
         "VirtualKeyboard",
@@ -1741,7 +2014,9 @@
         "analyze",
         "apiErr",
         "apiPost",
+        "appendVoiceOptions",
         "applySettings",
+        "arLoiAi",
         "autoreupNotify",
         "bindLibraryLinkPanel",
         "bindSubStyleForm",
@@ -1779,7 +2054,6 @@
         "libraryCheck",
         "libraryDetail",
         "libraryId",
-        "libraryMeta",
         "libraryOcr",
         "libraryProcess",
         "librarySave",
@@ -1791,6 +2065,7 @@
         "loadEditStatus",
         "loadGenres",
         "loadHistory",
+        "loadSampleText",
         "loadSettings",
         "loadSnapwc",
         "loadVoiceCatalog",
@@ -1806,6 +2081,7 @@
         "ondeviceorientationabsolute",
         "onpointerrawupdate",
         "openSettings",
+        "playCustomSample",
         "playSample",
         "pollJob",
         "pollLogin",
@@ -1823,7 +2099,10 @@
         "renderSubPreview",
         "resetDubBox",
         "resetResultTitle",
+        "resolutionLabel",
+        "resolutionNote",
         "resultTitle",
+        "sampleText",
         "saveChannel",
         "saveHistory",
         "saveSettings",
@@ -1841,18 +2120,22 @@
         "showOpenFilePicker",
         "showSaveFilePicker",
         "slugify",
+        "srcLangText",
         "startDub",
         "startLogin",
         "startUrl",
         "stateBadge",
         "stopSample",
+        "storeSampleText",
         "storeSettings",
         "sttReady",
+        "subFontText",
         "subStyleBody",
         "subsCache",
         "syncGenreSelects",
         "syncInput",
         "syncSettingsForm",
+        "syncSettingsSummary",
         "syncSubStyleForm",
         "toast",
         "toastTimer",
@@ -1867,6 +2150,7 @@
         "webSafeVideo"
       ],
       "ids": [
+        "ai-err-btn",
         "ai-note",
         "ai-warn",
         "ar-activity",
@@ -1934,6 +2218,16 @@
         "reload-btn",
         "result",
         "save-channel",
+        "set-acc-acct",
+        "set-acc-out",
+        "set-acc-out-s",
+        "set-acc-sub",
+        "set-acc-sub-s",
+        "set-acc-sys",
+        "set-acc-tr",
+        "set-acc-tr-s",
+        "set-acc-voice",
+        "set-acc-voice-s",
         "set-burn",
         "set-close",
         "set-fbsrt",
@@ -1949,6 +2243,7 @@
         "set-rate-l",
         "set-render",
         "set-reset",
+        "set-sample",
         "set-srt",
         "set-voices",
         "set-voices-more",
@@ -1989,6 +2284,8 @@
         "to-edit",
         "to-library",
         "toast",
+        "top-fb",
+        "top-fb-t",
         "top-q",
         "top-search",
         "top-status",
@@ -1998,8 +2295,8 @@
         "translate-title",
         "url"
       ],
-      "elements": 416,
-      "buttons": 25,
+      "elements": 482,
+      "buttons": 26,
       "title": "Tải video · AutoReup"
     },
     "discover": {
@@ -2010,7 +2307,10 @@
       "failed": [],
       "api": [
         "GET /api/activity",
+        "GET /api/ai-errors/summary",
+        "GET /api/firebase",
         "GET /api/library/summary",
+        "GET /api/tang",
         "GET /api/translate/status"
       ],
       "globals": [
@@ -2047,6 +2347,8 @@
         "CredentialsContainer",
         "CryptoKey",
         "DISCOVER_PAGE",
+        "DOUYIN_IMG_HOSTS",
+        "DOUYIN_MAX_ITEMS",
         "DeviceMotionEvent",
         "DeviceMotionEventAcceleration",
         "DeviceMotionEventRotationRate",
@@ -2125,6 +2427,7 @@
         "KeyboardLayoutMap",
         "LANG_FLAGS",
         "LANG_NAMES",
+        "LIBRARY_CHECK_CHUNK",
         "LanguageDetector",
         "LanguageModel",
         "LinearAccelerationSensor",
@@ -2175,9 +2478,12 @@
         "PublicKeyCredential",
         "REGION_PLATFORMS",
         "RelativeOrientationSensor",
+        "SAMPLE_TEXT_KEY",
+        "SAMPLE_TEXT_MAX",
         "SETTINGS_DEFAULT",
         "SETTINGS_KEY",
         "SNAPWC_PAGES",
+        "SRC_LANG_NAMES",
         "STATE_ICONS",
         "SUB_FONTS",
         "SUB_TRANSLATE_MAX",
@@ -2214,6 +2520,8 @@
         "USBOutTransferResult",
         "VI",
         "VOICES_FOLDED",
+        "VOICE_GROUP_EDGE",
+        "VOICE_STYLES",
         "VideoDecoder",
         "VideoEncoder",
         "VirtualKeyboard",
@@ -2283,8 +2591,10 @@
         "analysisSources",
         "apiErr",
         "apiPost",
+        "appendVoiceOptions",
         "applySettings",
         "applyTitles",
+        "arLoiAi",
         "autoreupNotify",
         "bindLibraryLinkPanel",
         "bindSubStyleForm",
@@ -2309,7 +2619,14 @@
         "discoverState",
         "discoverView",
         "documentPictureInPicture",
+        "douyinBookmarklet",
+        "douyinGrab",
+        "douyinImageOk",
+        "douyinImport",
+        "douyinParse",
+        "douyinShowPanel",
         "dub",
+        "dyBookmark",
         "edStatus",
         "embedUrl",
         "fetchDiscover",
@@ -2319,7 +2636,9 @@
         "fmtBytes",
         "fmtSecs",
         "foldVoiceRows",
+        "formatCount",
         "formatDuration",
+        "formatPublished",
         "formatViews",
         "genreList",
         "getScreenDetails",
@@ -2331,7 +2650,6 @@
         "lastAnalysis",
         "libraryCheck",
         "libraryDetail",
-        "libraryMeta",
         "libraryOcr",
         "libraryProcess",
         "librarySave",
@@ -2342,6 +2660,7 @@
         "loadDubStatus",
         "loadEditStatus",
         "loadGenres",
+        "loadSampleText",
         "loadSettings",
         "loadSnapwc",
         "loadSubs",
@@ -2361,9 +2680,11 @@
         "onpointerrawupdate",
         "openDetail",
         "openSettings",
+        "playCustomSample",
         "playSample",
         "pollJob",
         "pollLogin",
+        "qualityCache",
         "qualityLabel",
         "qualityText",
         "queryLocalFonts",
@@ -2381,6 +2702,9 @@
         "renderSubs",
         "renderSuggest",
         "resetSubs",
+        "resolutionLabel",
+        "resolutionNote",
+        "sampleText",
         "saveChannel",
         "saveSettings",
         "saveToLibrary",
@@ -2398,14 +2722,17 @@
         "showQueryVi",
         "showSaveFilePicker",
         "slugify",
+        "srcLangText",
         "srtTime",
         "startLogin",
         "startPlayer",
         "stateBadge",
         "stopPlayer",
         "stopSample",
+        "storeSampleText",
         "storeSettings",
         "sttReady",
+        "subFontText",
         "subStyleBody",
         "subsCache",
         "subsState",
@@ -2415,6 +2742,7 @@
         "syncDiscoverTheme",
         "syncGenreSelects",
         "syncSettingsForm",
+        "syncSettingsSummary",
         "syncSubStyleForm",
         "timeLabel",
         "toast",
@@ -2433,6 +2761,7 @@
         "webSafeVideo"
       ],
       "ids": [
+        "ai-err-btn",
         "ai-note",
         "ai-warn",
         "ar-activity",
@@ -2445,6 +2774,12 @@
         "ck-login-note",
         "ck-note",
         "d-btn",
+        "d-douyin",
+        "d-dy-bm",
+        "d-dy-copy",
+        "d-dy-note",
+        "d-dy-paste",
+        "d-dy-text",
         "d-empty",
         "d-error",
         "d-form",
@@ -2503,6 +2838,16 @@
         "page-title",
         "pbar",
         "reload-btn",
+        "set-acc-acct",
+        "set-acc-out",
+        "set-acc-out-s",
+        "set-acc-sub",
+        "set-acc-sub-s",
+        "set-acc-sys",
+        "set-acc-tr",
+        "set-acc-tr-s",
+        "set-acc-voice",
+        "set-acc-voice-s",
         "set-burn",
         "set-close",
         "set-fbsrt",
@@ -2518,6 +2863,7 @@
         "set-rate-l",
         "set-render",
         "set-reset",
+        "set-sample",
         "set-srt",
         "set-voices",
         "set-voices-more",
@@ -2557,13 +2903,15 @@
         "sw-snap-note",
         "theme-btn",
         "toast",
+        "top-fb",
+        "top-fb-t",
         "top-q",
         "top-search",
         "top-status",
         "top-status-t"
       ],
-      "elements": 420,
-      "buttons": 35,
+      "elements": 503,
+      "buttons": 38,
       "title": "Khám phá · AutoReup"
     },
     "saved": {
@@ -2574,15 +2922,23 @@
       "failed": [],
       "api": [
         "GET /api/activity",
+        "GET /api/ai-errors/summary",
+        "GET /api/firebase",
+        "GET /api/library/crawls",
         "GET /api/library/summary",
         "GET /api/profiles",
+        "GET /api/profiles/pr1/videos",
         "GET /api/profiles/stats",
+        "GET /api/schedule",
+        "GET /api/tang",
         "GET /api/translate/status",
+        "POST /api/library/check",
         "POST /api/profiles/pr1/refresh",
         "POST /api/profiles/pr2/refresh"
       ],
       "globals": [
         "$",
+        "ALIAS_KEY",
         "AbsoluteOrientationSensor",
         "Accelerometer",
         "AudioDecoder",
@@ -2692,6 +3048,8 @@
         "KeyboardLayoutMap",
         "LANG_FLAGS",
         "LANG_NAMES",
+        "LAST_PROFILE_KEY",
+        "LIBRARY_CHECK_CHUNK",
         "LanguageDetector",
         "LanguageModel",
         "LinearAccelerationSensor",
@@ -2712,6 +3070,7 @@
         "MediaKeyStatusMap",
         "MediaKeySystemAccess",
         "MediaKeys",
+        "NON_LATIN_RE",
         "NavigationPreloadManager",
         "NavigatorLogin",
         "NavigatorManagedData",
@@ -2743,11 +3102,16 @@
         "ProtectedAudience",
         "PublicKeyCredential",
         "RelativeOrientationSensor",
+        "SAMPLE_TEXT_KEY",
+        "SAMPLE_TEXT_MAX",
         "SAVED_PAGE",
+        "SC_STATUS",
         "SELECT_CHUNK",
         "SETTINGS_DEFAULT",
         "SETTINGS_KEY",
         "SNAPWC_PAGES",
+        "SORT_KEY",
+        "SRC_LANG_NAMES",
         "STATE_ICONS",
         "SUB_FONTS",
         "SUB_TRANSLATE_MAX",
@@ -2781,6 +3145,8 @@
         "USBIsochronousOutTransferResult",
         "USBOutTransferResult",
         "VOICES_FOLDED",
+        "VOICE_GROUP_EDGE",
+        "VOICE_STYLES",
         "VideoDecoder",
         "VideoEncoder",
         "VirtualKeyboard",
@@ -2843,15 +3209,23 @@
         "XRWebGLDepthInformation",
         "XRWebGLLayer",
         "XRWebGLSubImage",
+        "YEAR_FROM",
+        "YEAR_ROUNDS",
         "aiLoad",
         "aiRefreshWarning",
         "aiRequest",
         "aiSummary",
+        "aliasOf",
         "analysisSources",
         "apiErr",
         "apiPost",
+        "appendVoiceOptions",
         "applySettings",
         "applyTitles",
+        "arLoiAi",
+        "autoOpenProfile",
+        "autoOpened",
+        "autoPatch",
         "autoreupNotify",
         "avatarBusy",
         "avatarTried",
@@ -2869,6 +3243,7 @@
         "cleanVoiceBy",
         "confirmDialog",
         "cookieStore",
+        "countsText",
         "crawlId",
         "crawlSummary",
         "crawlTimer",
@@ -2888,23 +3263,26 @@
         "fetchLater",
         "fetchProfileVideos",
         "fillMissingAvatars",
+        "fillProfileAliases",
+        "fillYearOptions",
         "fmtBytes",
         "fmtSecs",
         "foldVoiceRows",
         "formatDuration",
+        "formatPublished",
         "formatViews",
         "genreList",
         "getScreenDetails",
         "hideFound",
         "iconButton",
         "iconEl",
+        "itemRow",
         "jsonOrEmpty",
         "langLabel",
         "langName",
         "lastAnalysis",
         "libraryCheck",
         "libraryDetail",
-        "libraryMeta",
         "libraryOcr",
         "libraryProcess",
         "librarySave",
@@ -2917,9 +3295,11 @@
         "loadGenres",
         "loadProfileStats",
         "loadProfiles",
+        "loadSampleText",
         "loadSettings",
         "loadSnapwc",
         "loadSubs",
+        "loadVideos",
         "loadVoiceCatalog",
         "loginSupported",
         "loginTimer",
@@ -2938,16 +3318,19 @@
         "openProfile",
         "openSettings",
         "platformRank",
+        "playCustomSample",
         "playSample",
         "pollCrawl",
         "pollJob",
         "pollLogin",
+        "profileAlias",
         "profileFilter",
         "profileMeta",
         "profileOrder",
         "profileStats",
         "profileStatsTimer",
         "profiles",
+        "qualityCache",
         "qualityLabel",
         "qualityText",
         "queryLocalFonts",
@@ -2956,30 +3339,52 @@
         "refreshLogin",
         "refreshSavedProfile",
         "refreshVoiceUIs",
+        "renderAuto",
+        "renderChannels",
         "renderCookies",
         "renderCrawl",
         "renderCrawlLog",
         "renderGrid",
+        "renderHistory",
         "renderLogin",
         "renderProfileFilter",
         "renderProfiles",
         "renderSaved",
+        "renderSchedule",
         "renderSnapwc",
+        "renderStatus",
         "renderSubPreview",
         "renderSubs",
         "resetRowBtn",
         "resetSubs",
+        "resolutionLabel",
+        "resolutionNote",
         "resumeCrawl",
         "rowByUrl",
+        "sampleText",
         "saveChannel",
         "saveSettings",
         "saveToLibrary",
+        "savedCanYear",
         "savedHasMore",
         "savedItems",
+        "savedLoading",
+        "savedMembers",
+        "savedNext",
         "savedProfile",
+        "savedSeq",
+        "savedServerSort",
+        "savedStaleAt",
+        "savedTotal",
         "savedView",
+        "sc",
+        "scHistoryDelete",
+        "scLoad",
+        "scSave",
+        "scTimeLabel",
         "selectBusy",
         "selectedRows",
+        "selectedYear",
         "setAllSelected",
         "setBadge",
         "setBtnText",
@@ -2995,9 +3400,9 @@
         "showFound",
         "showOpenFilePicker",
         "showSaveFilePicker",
-        "showStaleNote",
         "slugify",
         "sortProfiles",
+        "srcLangText",
         "srtTime",
         "startCrawl",
         "startLogin",
@@ -3006,15 +3411,19 @@
         "statsTime",
         "stopPlayer",
         "stopSample",
+        "storeSampleText",
         "storeSettings",
         "sttReady",
+        "subFontText",
         "subStyleBody",
         "subsCache",
         "subsState",
         "subsTrack",
         "switchSubsTab",
         "syncGenreSelects",
+        "syncSavedControls",
         "syncSettingsForm",
+        "syncSettingsSummary",
         "syncSubStyleForm",
         "timeLabel",
         "toast",
@@ -3024,6 +3433,7 @@
         "translateTexts",
         "translateView",
         "updateCrawlMore",
+        "updateSavedNote",
         "updateSelectBar",
         "updateVoicesFold",
         "voiceDefault",
@@ -3035,6 +3445,7 @@
         "webSafeVideo"
       ],
       "ids": [
+        "ai-err-btn",
         "ai-note",
         "ai-warn",
         "ar-activity",
@@ -3105,11 +3516,41 @@
         "p-toolbar",
         "p-url",
         "p-videos",
+        "p-year",
         "page-desc",
         "page-title",
         "pbar",
         "reload-btn",
         "saved-panel",
+        "sc-at",
+        "sc-at-l",
+        "sc-auto",
+        "sc-auto-opts",
+        "sc-body",
+        "sc-cancel",
+        "sc-channels",
+        "sc-empty",
+        "sc-history",
+        "sc-history-clear",
+        "sc-hours",
+        "sc-hours-l",
+        "sc-lay-video",
+        "sc-mode",
+        "sc-next",
+        "sc-off",
+        "sc-run",
+        "sc-status",
+        "schedule-panel",
+        "set-acc-acct",
+        "set-acc-out",
+        "set-acc-out-s",
+        "set-acc-sub",
+        "set-acc-sub-s",
+        "set-acc-sys",
+        "set-acc-tr",
+        "set-acc-tr-s",
+        "set-acc-voice",
+        "set-acc-voice-s",
         "set-burn",
         "set-close",
         "set-fbsrt",
@@ -3125,6 +3566,7 @@
         "set-rate-l",
         "set-render",
         "set-reset",
+        "set-sample",
         "set-srt",
         "set-voices",
         "set-voices-more",
@@ -3164,13 +3606,15 @@
         "sw-snap-note",
         "theme-btn",
         "toast",
+        "top-fb",
+        "top-fb-t",
         "top-q",
         "top-search",
         "top-status",
         "top-status-t"
       ],
-      "elements": 390,
-      "buttons": 38,
+      "elements": 586,
+      "buttons": 48,
       "title": "Kênh đã lưu · AutoReup"
     },
     "edit": {
@@ -3181,10 +3625,13 @@
       "failed": [],
       "api": [
         "GET /api/activity",
+        "GET /api/ai-errors/summary",
         "GET /api/dub/status",
         "GET /api/edit/logo",
         "GET /api/edit/status",
+        "GET /api/firebase",
         "GET /api/library/summary",
+        "GET /api/tang",
         "GET /api/translate/status"
       ],
       "globals": [
@@ -3303,6 +3750,7 @@
         "KeyboardLayoutMap",
         "LANG_FLAGS",
         "LANG_NAMES",
+        "LIBRARY_CHECK_CHUNK",
         "LOGO_PREFS_KEY",
         "LanguageDetector",
         "LanguageModel",
@@ -3354,10 +3802,15 @@
         "PublicKeyCredential",
         "REGION_MAX",
         "REGION_MODES",
+        "REGION_TRACK_GRACE",
+        "REGION_TRACK_MARGIN",
         "RelativeOrientationSensor",
+        "SAMPLE_TEXT_KEY",
+        "SAMPLE_TEXT_MAX",
         "SETTINGS_DEFAULT",
         "SETTINGS_KEY",
         "SNAPWC_PAGES",
+        "SRC_LANG_NAMES",
         "STATE_ICONS",
         "SUB_FONTS",
         "SUB_TRANSLATE_MAX",
@@ -3391,6 +3844,8 @@
         "USBIsochronousOutTransferResult",
         "USBOutTransferResult",
         "VOICES_FOLDED",
+        "VOICE_GROUP_EDGE",
+        "VOICE_STYLES",
         "VideoDecoder",
         "VideoEncoder",
         "VirtualKeyboard",
@@ -3463,9 +3918,12 @@
         "analysisSources",
         "apiErr",
         "apiPost",
+        "appendVoiceOptions",
         "applyAudioChoice",
         "applyLogoStyle",
         "applySettings",
+        "applyTrack",
+        "arLoiAi",
         "autoLoadLogo",
         "autoreupNotify",
         "bindLibraryLinkPanel",
@@ -3475,6 +3933,7 @@
         "buildVoicePicker",
         "buildVoiceRows",
         "caches",
+        "cancelTrack",
         "clampN",
         "clampNum",
         "cleanSettings",
@@ -3507,18 +3966,25 @@
         "edLibDlg",
         "edLibRender",
         "edLibUrl",
+        "edLoadSavedTrack",
         "edOpenLibraryById",
         "edOpenPicker",
         "edPause",
+        "edRegionKey",
+        "edSaveTrackRegions",
         "edSeek",
         "edShowEdited",
+        "edSourceSize",
         "edStatus",
         "edSyncBurnPos",
         "edSyncFormatUi",
+        "edSyncSaveRow",
         "edSyncSubPreview",
         "edTick",
         "edTime",
         "edTogglePlay",
+        "edTracked",
+        "edVideoRef",
         "exportProgress",
         "fetchEditCues",
         "fetchLater",
@@ -3539,7 +4005,6 @@
         "lastAnalysis",
         "libraryCheck",
         "libraryDetail",
-        "libraryMeta",
         "libraryOcr",
         "libraryProcess",
         "librarySave",
@@ -3551,6 +4016,7 @@
         "loadEditStatus",
         "loadGenres",
         "loadLogoPrefs",
+        "loadSampleText",
         "loadSettings",
         "loadSnapwc",
         "loadVoiceCatalog",
@@ -3569,6 +4035,7 @@
         "pa",
         "parseSubtitleFile",
         "pctOf",
+        "playCustomSample",
         "playSample",
         "pollJob",
         "pollLogin",
@@ -3580,6 +4047,7 @@
         "refreshEditForm",
         "refreshLogin",
         "refreshVoiceUIs",
+        "regionBoxAt",
         "registerSavedLogo",
         "renderCookies",
         "renderCueEditor",
@@ -3593,7 +4061,10 @@
         "renderSubPreview",
         "renderTimeline",
         "resetMedia",
+        "resolutionLabel",
+        "resolutionNote",
         "runEdit",
+        "sampleText",
         "saveChannel",
         "saveLogoPrefs",
         "saveSettings",
@@ -3604,6 +4075,7 @@
         "setEditError",
         "setMute",
         "setRangeFromPlayhead",
+        "setRegNote",
         "setSourceInfo",
         "setTheme",
         "setVoices",
@@ -3616,19 +4088,25 @@
         "showSaveFilePicker",
         "showSavedLogo",
         "slugify",
+        "srcLangText",
         "startLogin",
         "stateBadge",
         "stopSample",
+        "storeSampleText",
         "storeSettings",
         "sttReady",
+        "subFontText",
         "subStyleBody",
         "subsCache",
         "syncGenreSelects",
         "syncMute",
         "syncSettingsForm",
+        "syncSettingsSummary",
         "syncSubStyleForm",
         "toast",
         "toastTimer",
+        "trackRegion",
+        "trackRow",
         "translateStyle",
         "translateTexts",
         "updateOverlay",
@@ -3655,6 +4133,7 @@
         "wmSavePrefs"
       ],
       "ids": [
+        "ai-err-btn",
         "ai-note",
         "ai-warn",
         "ar-activity",
@@ -3719,7 +4198,12 @@
         "e-reg-list",
         "e-reg-logo",
         "e-reg-note",
+        "e-reg-obj",
+        "e-reg-save",
+        "e-reg-saved",
+        "e-reg-saverow",
         "e-reg-sub",
+        "e-reg-unsave",
         "e-result",
         "e-result-info",
         "e-run",
@@ -3780,6 +4264,16 @@
         "pv-wm",
         "pv-wrap",
         "reload-btn",
+        "set-acc-acct",
+        "set-acc-out",
+        "set-acc-out-s",
+        "set-acc-sub",
+        "set-acc-sub-s",
+        "set-acc-sys",
+        "set-acc-tr",
+        "set-acc-tr-s",
+        "set-acc-voice",
+        "set-acc-voice-s",
         "set-burn",
         "set-close",
         "set-fbsrt",
@@ -3795,6 +4289,7 @@
         "set-rate-l",
         "set-render",
         "set-reset",
+        "set-sample",
         "set-srt",
         "set-voices",
         "set-voices-more",
@@ -3834,13 +4329,16 @@
         "tl-subs",
         "tl-video",
         "toast",
+        "top-fb",
+        "top-fb-t",
         "top-q",
         "top-search",
         "top-status",
-        "top-status-t"
+        "top-status-t",
+        "xl-head"
       ],
-      "elements": 552,
-      "buttons": 39,
+      "elements": 665,
+      "buttons": 43,
       "title": "Chỉnh sửa video · AutoReup"
     },
     "library": {
@@ -3851,10 +4349,15 @@
       "failed": [],
       "api": [
         "GET /api/activity",
+        "GET /api/ai-errors/summary",
         "GET /api/data/usage",
+        "GET /api/edit/logos",
+        "GET /api/firebase",
         "GET /api/library",
         "GET /api/library/summary",
-        "GET /api/studio"
+        "GET /api/series",
+        "GET /api/studio",
+        "GET /api/tang"
       ],
       "globals": [
         "$",
@@ -3892,6 +4395,7 @@
         "CredentialsContainer",
         "CryptoKey",
         "DATA_GROUPS",
+        "DEL_DA_GUI",
         "DeviceMotionEvent",
         "DeviceMotionEventAcceleration",
         "DeviceMotionEventRotationRate",
@@ -3967,10 +4471,16 @@
         "ImageTrack",
         "ImageTrackList",
         "JOB_STATUS",
+        "KD_BADGE",
+        "KD_MOI_GIAY",
+        "KD_TEN",
+        "KD_TREO_PHUT",
         "Keyboard",
         "KeyboardLayoutMap",
         "LANG_FLAGS",
         "LANG_NAMES",
+        "LIBRARY_CHECK_CHUNK",
+        "LIB_DONE_LO",
         "LP_DRIFT",
         "LanguageDetector",
         "LanguageModel",
@@ -4000,6 +4510,7 @@
         "PLATFORMS",
         "PLATFORM_KEYS",
         "PLATFORM_LABELS",
+        "PLATFORM_LANG_HINT",
         "PROCESS_MAX",
         "PRODUCT_PLATFORMS",
         "PasswordCredential",
@@ -4022,11 +4533,14 @@
         "ProtectedAudience",
         "PublicKeyCredential",
         "RelativeOrientationSensor",
+        "SAMPLE_TEXT_KEY",
+        "SAMPLE_TEXT_MAX",
         "SETTINGS_DEFAULT",
         "SETTINGS_KEY",
         "SNAPWC_PAGES",
         "SORTERS",
         "SORT_STATUS",
+        "SRC_LANG_NAMES",
         "STAGE_BADGE",
         "STATE_ICONS",
         "STATUS_CHIPS",
@@ -4034,6 +4548,7 @@
         "STUDIO_AUTO_MAX",
         "SUB_FONTS",
         "SUB_TRANSLATE_MAX",
+        "SV_RENDER",
         "ScreenDetailed",
         "ScreenDetails",
         "Sensor",
@@ -4064,6 +4579,8 @@
         "USBIsochronousOutTransferResult",
         "USBOutTransferResult",
         "VOICES_FOLDED",
+        "VOICE_GROUP_EDGE",
+        "VOICE_STYLES",
         "VideoDecoder",
         "VideoEncoder",
         "VirtualKeyboard",
@@ -4126,6 +4643,8 @@
         "XRWebGLDepthInformation",
         "XRWebGLLayer",
         "XRWebGLSubImage",
+        "_esc",
+        "_libLogos",
         "addLinks",
         "addResultRow",
         "aiLoad",
@@ -4135,8 +4654,11 @@
         "analysisSources",
         "apiErr",
         "apiPost",
+        "appendVoiceOptions",
         "applyLibView",
         "applySettings",
+        "arLoiAi",
+        "assignWorkflow",
         "autoreupNotify",
         "bindLibraryLinkPanel",
         "bindSubStyleForm",
@@ -4147,7 +4669,10 @@
         "buildVoiceRows",
         "byName",
         "caches",
+        "canAssignWorkflow",
+        "canExclude",
         "channelOf",
+        "chiaVideoDai",
         "clampNum",
         "cleanSettings",
         "cleanVoiceBy",
@@ -4155,18 +4680,25 @@
         "clearLibSelection",
         "clearWorkflowJob",
         "closePlayer",
+        "completedCache",
+        "completedReset",
+        "completedSources",
         "confirmDialog",
         "cookieStore",
         "createProgress",
+        "dangLogo",
+        "dangTrinhDuyet",
         "dataUsage",
         "deleteCookies",
         "deleteDataEntry",
         "deleteItem",
+        "deleteProducts",
         "detectPlatform",
         "documentPictureInPicture",
         "downloadItem",
         "dub",
         "edStatus",
+        "excludeItems",
         "fetchLater",
         "fillSelect",
         "flowState",
@@ -4177,12 +4709,34 @@
         "genreList",
         "getScreenDetails",
         "groupDetails",
+        "groupSelect",
         "iconButton",
         "iconEl",
+        "isCompleted",
+        "isPanelView",
         "isProduct",
         "itemDownloadHref",
         "itemMeta",
         "jsonOrEmpty",
+        "kd",
+        "kdCanXuLy",
+        "kdChips",
+        "kdDaLen",
+        "kdDangChay",
+        "kdDichLuc",
+        "kdDung",
+        "kdKenhBai",
+        "kdLinkBaiYoutube",
+        "kdNoiDinh",
+        "kdPhut",
+        "kdQuaTrinhDuyet",
+        "kdRenderPanel",
+        "kdSig",
+        "kdStates",
+        "kdSync",
+        "kdTaiNoiDang",
+        "kdTenKenh",
+        "kdTreo",
         "langLabel",
         "langName",
         "lastAnalysis",
@@ -4191,11 +4745,21 @@
         "libCleanLoad",
         "libCleanRender",
         "libClosed",
+        "libCompletedLoad",
+        "libDonVideo",
+        "libDone",
+        "libDoneDaChon",
         "libEmpty",
+        "libLogoCount",
+        "libLogoDelete",
+        "libLogoInput",
+        "libLogoLoad",
+        "libLogoUpload",
+        "libSeriesLoad",
+        "libSyncSelection",
         "libView",
         "libraryCheck",
         "libraryDetail",
-        "libraryMeta",
         "libraryOcr",
         "libraryProcess",
         "librarySave",
@@ -4208,6 +4772,7 @@
         "loadEditStatus",
         "loadGenres",
         "loadLibrary",
+        "loadSampleText",
         "loadSettings",
         "loadSnapwc",
         "loadStages",
@@ -4219,14 +4784,19 @@
         "logoEl",
         "lp",
         "lpComparing",
+        "lpFillLangSelect",
+        "lpFillSrcLang",
         "lpPlayable",
+        "lpSaveParams",
         "lpSourceOf",
         "lpSrcVideo",
         "lpVideo",
         "lt",
+        "ltCheck",
         "ltDelete",
         "ltDlg",
         "ltMake",
+        "ltNew",
         "ltRender",
         "mainProgress",
         "makeFileName",
@@ -4241,11 +4811,14 @@
         "openSettings",
         "openThumbVi",
         "parseLinks",
+        "pickWorkflowDialog",
         "platformOf",
+        "playCustomSample",
         "playSample",
         "player",
         "pollJob",
         "pollLogin",
+        "postAssignWorkflow",
         "qualityLabel",
         "qualityText",
         "queryLocalFonts",
@@ -4257,16 +4830,30 @@
         "renderJobs",
         "renderLibrary",
         "renderLogin",
+        "renderLogoGrid",
         "renderMoreCount",
         "renderSnapwc",
         "renderStats",
         "renderSubPreview",
         "rerunStage",
+        "resolutionLabel",
+        "resolutionNote",
         "resolutionText",
+        "restoreExcluded",
+        "sampleText",
         "saveChannel",
         "saveSettings",
         "scoped",
         "sendToStudio",
+        "ser",
+        "serChuoi",
+        "serDelete",
+        "serEl",
+        "serKenh",
+        "serQuet",
+        "serRename",
+        "serRender",
+        "serThieu",
         "setBadge",
         "setBtnText",
         "setCompare",
@@ -4280,24 +4867,38 @@
         "showDirectoryPicker",
         "showOpenFilePicker",
         "showSaveFilePicker",
+        "showStageResult",
         "slugify",
         "sortItems",
+        "srcLangText",
         "startLogin",
         "stateBadge",
         "stepPlayer",
         "stopSample",
+        "storeSampleText",
         "storeSettings",
         "sttReady",
         "studioBadge",
         "studioRetryNote",
+        "subFontText",
         "subStyleBody",
         "subsCache",
         "summaryOf",
+        "svAudio",
+        "svCues",
+        "svEl",
+        "svImage",
+        "svInfo",
+        "svTime",
+        "svTranslation",
+        "svVideo",
         "syncGenreSelects",
         "syncSettingsForm",
+        "syncSettingsSummary",
         "syncSubStyleForm",
         "toast",
         "toastTimer",
+        "toggleCompleted",
         "topQuery",
         "translateStyle",
         "translateTexts",
@@ -4305,15 +4906,18 @@
         "updateNav",
         "updateSelectBar",
         "updateVoicesFold",
+        "viewStage",
         "visibleItems",
         "voiceDefault",
         "voiceLabel",
         "voiceList",
         "voiceName",
         "voicesOpen",
-        "webSafeVideo"
+        "webSafeVideo",
+        "wfHienCoText"
       ],
       "ids": [
+        "ai-err-btn",
         "ai-note",
         "ar-activity",
         "bk-export",
@@ -4336,21 +4940,35 @@
         "lib-clean-all",
         "lib-clean-go",
         "lib-clean-list",
+        "lib-clean-selected",
         "lib-clean-sum",
         "lib-clean-unposted",
         "lib-clear",
         "lib-clear-all",
+        "lib-completed-bar",
+        "lib-completed-clean",
+        "lib-completed-sum",
+        "lib-count-completed",
+        "lib-count-excluded",
+        "lib-count-logo",
         "lib-count-product",
+        "lib-count-series",
         "lib-count-source",
         "lib-data-info",
         "lib-data-list",
         "lib-data-summary",
+        "lib-delete",
         "lib-empty",
+        "lib-exclude",
         "lib-files",
         "lib-folder",
         "lib-grid",
         "lib-jobs",
         "lib-join",
+        "lib-logo",
+        "lib-logo-file",
+        "lib-logo-grid",
+        "lib-logo-note",
         "lib-more",
         "lib-more-n",
         "lib-off",
@@ -4362,9 +4980,17 @@
         "lib-select-bar",
         "lib-select-count",
         "lib-select-none",
+        "lib-series",
+        "lib-series-list",
+        "lib-series-scan",
+        "lib-series-scan-note",
+        "lib-show-cleaned",
+        "lib-show-cleaned-t",
+        "lib-show-cleaned-wrap",
         "lib-sort",
         "lib-split",
         "lib-split-n",
+        "lib-srcview",
         "lib-stats",
         "lib-status",
         "lib-studio",
@@ -4381,14 +5007,26 @@
         "lp-close",
         "lp-compare",
         "lp-compare-btn",
+        "lp-dang",
+        "lp-dang-list",
+        "lp-dang-note",
+        "lp-dang-sum",
         "lp-delete",
         "lp-download",
+        "lp-hardsub",
+        "lp-hs-lang",
+        "lp-hs-pos",
+        "lp-hs-sub",
+        "lp-hs-wrap",
+        "lp-ketqua",
+        "lp-lang-wrap",
         "lp-meta",
         "lp-next",
         "lp-open",
         "lp-platform",
         "lp-pos",
         "lp-prev",
+        "lp-src-lang",
         "lp-src-sound",
         "lp-src-video",
         "lp-stages",
@@ -4396,12 +5034,16 @@
         "lp-stages-note",
         "lp-title",
         "lp-video",
+        "lp-workflow",
+        "lt-check",
         "lt-close",
         "lt-delete",
         "lt-download",
         "lt-empty",
         "lt-list",
         "lt-make",
+        "lt-new",
+        "lt-new-nv",
         "lt-note",
         "lt-orig",
         "lt-title",
@@ -4411,6 +5053,16 @@
         "page-title",
         "pbar",
         "reload-btn",
+        "set-acc-acct",
+        "set-acc-out",
+        "set-acc-out-s",
+        "set-acc-sub",
+        "set-acc-sub-s",
+        "set-acc-sys",
+        "set-acc-tr",
+        "set-acc-tr-s",
+        "set-acc-voice",
+        "set-acc-voice-s",
         "set-burn",
         "set-close",
         "set-fbsrt",
@@ -4426,6 +5078,7 @@
         "set-rate-l",
         "set-render",
         "set-reset",
+        "set-sample",
         "set-srt",
         "set-voices",
         "set-voices-more",
@@ -4465,14 +5118,16 @@
         "tc-title",
         "theme-btn",
         "toast",
+        "top-fb",
+        "top-fb-t",
         "top-q",
         "top-search",
         "top-status",
         "top-status-t",
         "typed-confirm"
       ],
-      "elements": 627,
-      "buttons": 60,
+      "elements": 837,
+      "buttons": 84,
       "title": "Kho · AutoReup"
     },
     "schedule": {
@@ -4483,12 +5138,14 @@
       "failed": [],
       "api": [
         "GET /api/activity",
+        "GET /api/ai-errors/summary",
         "GET /api/dub/status",
         "GET /api/edit/status",
+        "GET /api/firebase",
         "GET /api/library",
         "GET /api/library/summary",
         "GET /api/profiles",
-        "GET /api/schedule",
+        "GET /api/tang",
         "GET /api/translate/status",
         "GET /api/workflows"
       ],
@@ -4603,6 +5260,7 @@
         "KeyboardLayoutMap",
         "LANG_FLAGS",
         "LANG_NAMES",
+        "LIBRARY_CHECK_CHUNK",
         "LanguageDetector",
         "LanguageModel",
         "LinearAccelerationSensor",
@@ -4652,10 +5310,12 @@
         "ProtectedAudience",
         "PublicKeyCredential",
         "RelativeOrientationSensor",
-        "SC_STATUS",
+        "SAMPLE_TEXT_KEY",
+        "SAMPLE_TEXT_MAX",
         "SETTINGS_DEFAULT",
         "SETTINGS_KEY",
         "SNAPWC_PAGES",
+        "SRC_LANG_NAMES",
         "STATE_ICONS",
         "SUB_FONTS",
         "SUB_TRANSLATE_MAX",
@@ -4689,11 +5349,21 @@
         "USBIsochronousOutTransferResult",
         "USBOutTransferResult",
         "VOICES_FOLDED",
+        "VOICE_GROUP_EDGE",
+        "VOICE_STYLES",
         "VideoDecoder",
         "VideoEncoder",
         "VirtualKeyboard",
+        "WA_BUOC_TEXT",
+        "WA_CROP_DEFAULT",
+        "WA_CROP_MIN",
+        "WA_FORMAT_RATIO",
         "WA_FRAME_NAMES",
+        "WA_KINDS",
         "WA_MODES",
+        "WA_REGION_ASPECTS",
+        "WA_REGION_MAX",
+        "WA_REGION_MIN",
         "WA_STATUS",
         "WA_WM_POS",
         "WF_JOB_KEY",
@@ -4762,8 +5432,9 @@
         "analysisSources",
         "apiErr",
         "apiPost",
+        "appendVoiceOptions",
         "applySettings",
-        "autoPatch",
+        "arLoiAi",
         "autoreupNotify",
         "bindLibraryLinkPanel",
         "bindSubStyleForm",
@@ -4777,7 +5448,6 @@
         "cleanVoiceBy",
         "confirmDialog",
         "cookieStore",
-        "countsText",
         "createProgress",
         "deleteCookies",
         "detectPlatform",
@@ -4793,14 +5463,12 @@
         "getScreenDetails",
         "iconButton",
         "iconEl",
-        "itemRow",
         "jsonOrEmpty",
         "langLabel",
         "langName",
         "lastAnalysis",
         "libraryCheck",
         "libraryDetail",
-        "libraryMeta",
         "libraryOcr",
         "libraryProcess",
         "librarySave",
@@ -4811,6 +5479,7 @@
         "loadDubStatus",
         "loadEditStatus",
         "loadGenres",
+        "loadSampleText",
         "loadSettings",
         "loadSnapwc",
         "loadVoiceCatalog",
@@ -4826,6 +5495,7 @@
         "ondeviceorientationabsolute",
         "onpointerrawupdate",
         "openSettings",
+        "playCustomSample",
         "playSample",
         "pollJob",
         "pollLogin",
@@ -4834,21 +5504,15 @@
         "queryLocalFonts",
         "refreshLogin",
         "refreshVoiceUIs",
-        "renderAuto",
-        "renderChannels",
         "renderCookies",
-        "renderHistory",
         "renderLogin",
-        "renderSchedule",
         "renderSnapwc",
-        "renderStatus",
         "renderSubPreview",
+        "resolutionLabel",
+        "resolutionNote",
+        "sampleText",
         "saveChannel",
         "saveSettings",
-        "sc",
-        "scHistoryDelete",
-        "scLoad",
-        "scSave",
         "setBadge",
         "setBtnText",
         "setTheme",
@@ -4860,15 +5524,19 @@
         "showOpenFilePicker",
         "showSaveFilePicker",
         "slugify",
+        "srcLangText",
         "startLogin",
         "stateBadge",
         "stopSample",
+        "storeSampleText",
         "storeSettings",
         "sttReady",
+        "subFontText",
         "subStyleBody",
         "subsCache",
         "syncGenreSelects",
         "syncSettingsForm",
+        "syncSettingsSummary",
         "syncSubStyleForm",
         "timeLabel",
         "toast",
@@ -4882,6 +5550,7 @@
         "voiceName",
         "voicesOpen",
         "wa",
+        "waAutoEditStage",
         "waBody",
         "waBtn",
         "waCell",
@@ -4899,19 +5568,22 @@
         "waEditProduct",
         "waEditSchedule",
         "waEditSrt",
-        "waEditStudio",
         "waEditTranslate",
         "waEditVideo",
         "waEditVoice",
         "waField",
         "waFieldRow",
         "waGate",
+        "waHuy",
+        "waKindOptions",
         "waLoad",
         "waLoadKho",
         "waLoadProfiles",
-        "waLoadStudio",
         "waLoadVoices",
+        "waNhaChuot",
         "waOptSelect",
+        "waPickFromKho",
+        "waPickKind",
         "waRange",
         "waRender",
         "waRow",
@@ -4920,11 +5592,16 @@
         "waSave",
         "waScheduleText",
         "waSection",
+        "waSoVideoOptions",
         "waSourceOptions",
+        "waStepsEl",
         "waToggle",
+        "waVeKhiRanh",
+        "waVoiceText",
         "webSafeVideo"
       ],
       "ids": [
+        "ai-err-btn",
         "ai-note",
         "ar-activity",
         "bk-export",
@@ -4941,25 +5618,20 @@
         "page-title",
         "pbar",
         "reload-btn",
-        "sc-at",
-        "sc-at-l",
-        "sc-auto",
-        "sc-auto-opts",
         "sc-body",
-        "sc-cancel",
-        "sc-channels",
-        "sc-empty",
         "sc-h2",
-        "sc-history",
-        "sc-history-clear",
-        "sc-hours",
-        "sc-hours-l",
-        "sc-mode",
-        "sc-next",
         "sc-off",
-        "sc-run",
-        "sc-status",
         "schedule-panel",
+        "set-acc-acct",
+        "set-acc-out",
+        "set-acc-out-s",
+        "set-acc-sub",
+        "set-acc-sub-s",
+        "set-acc-sys",
+        "set-acc-tr",
+        "set-acc-tr-s",
+        "set-acc-voice",
+        "set-acc-voice-s",
         "set-burn",
         "set-close",
         "set-fbsrt",
@@ -4975,6 +5647,7 @@
         "set-rate-l",
         "set-render",
         "set-reset",
+        "set-sample",
         "set-srt",
         "set-voices",
         "set-voices-more",
@@ -5008,6 +5681,8 @@
         "sw-snap-note",
         "theme-btn",
         "toast",
+        "top-fb",
+        "top-fb-t",
         "top-q",
         "top-search",
         "top-status",
@@ -5015,11 +5690,12 @@
         "wa-empty",
         "wa-list",
         "wa-new",
-        "wa-warn"
+        "wa-warn",
+        "xl-head"
       ],
-      "elements": 366,
-      "buttons": 15,
-      "title": "Lịch · AutoReup"
+      "elements": 428,
+      "buttons": 13,
+      "title": "Quy trình · Xử lý video · AutoReup"
     },
     "ai": {
       "exceptions": [],
@@ -5029,15 +5705,23 @@
       "failed": [],
       "api": [
         "GET /api/activity",
+        "GET /api/ai-errors/summary",
+        "GET /api/firebase",
+        "GET /api/grok",
         "GET /api/library/summary",
+        "GET /api/loi-goc/nguon",
         "GET /api/meta",
+        "GET /api/qwen",
+        "GET /api/tang",
         "GET /api/thumbnail/gemini",
+        "GET /api/translate/chatgpt",
         "GET /api/translate/keys",
         "GET /api/translate/status",
         "GET /api/translate/web"
       ],
       "globals": [
         "$",
+        "AGK_GIU_FILE",
         "AIO_STATE",
         "AIO_SWITCH_URL",
         "AIT_TABS",
@@ -5150,6 +5834,7 @@
         "KeyboardLayoutMap",
         "LANG_FLAGS",
         "LANG_NAMES",
+        "LIBRARY_CHECK_CHUNK",
         "LanguageDetector",
         "LanguageModel",
         "LinearAccelerationSensor",
@@ -5170,6 +5855,7 @@
         "MediaKeyStatusMap",
         "MediaKeySystemAccess",
         "MediaKeys",
+        "NLG_CONG_TAC",
         "NavigationPreloadManager",
         "NavigatorLogin",
         "NavigatorManagedData",
@@ -5199,9 +5885,12 @@
         "ProtectedAudience",
         "PublicKeyCredential",
         "RelativeOrientationSensor",
+        "SAMPLE_TEXT_KEY",
+        "SAMPLE_TEXT_MAX",
         "SETTINGS_DEFAULT",
         "SETTINGS_KEY",
         "SNAPWC_PAGES",
+        "SRC_LANG_NAMES",
         "STATE_ICONS",
         "SUB_FONTS",
         "SUB_TRANSLATE_MAX",
@@ -5235,6 +5924,8 @@
         "USBIsochronousOutTransferResult",
         "USBOutTransferResult",
         "VOICES_FOLDED",
+        "VOICE_GROUP_EDGE",
+        "VOICE_STYLES",
         "VideoDecoder",
         "VideoEncoder",
         "VirtualKeyboard",
@@ -5297,10 +5988,24 @@
         "XRWebGLDepthInformation",
         "XRWebGLLayer",
         "XRWebGLSubImage",
+        "agkAct",
+        "agkKhi",
+        "agkLoad",
+        "agkRender",
+        "agkSummary",
+        "agkTimer",
         "aiLoad",
         "aiRefreshWarning",
         "aiRequest",
+        "aiSetBtn",
         "aiSummary",
+        "aiTipBtn",
+        "aicAct",
+        "aicData",
+        "aicLoad",
+        "aicRender",
+        "aicSummary",
+        "aicTimer",
         "aigAct",
         "aigData",
         "aigLoad",
@@ -5332,7 +6037,14 @@
         "aioRender",
         "aioRow",
         "aioToggle",
+        "aiqAct",
+        "aiqData",
+        "aiqLoad",
+        "aiqRender",
+        "aiqSummary",
+        "aiqTimer",
         "aitInit",
+        "aitInitTips",
         "aitSelect",
         "aiwAct",
         "aiwData",
@@ -5343,7 +6055,9 @@
         "analysisSources",
         "apiErr",
         "apiPost",
+        "appendVoiceOptions",
         "applySettings",
+        "arLoiAi",
         "autoreupNotify",
         "bindLibraryLinkPanel",
         "bindSubStyleForm",
@@ -5378,7 +6092,6 @@
         "lastAnalysis",
         "libraryCheck",
         "libraryDetail",
-        "libraryMeta",
         "libraryOcr",
         "libraryProcess",
         "librarySave",
@@ -5389,6 +6102,7 @@
         "loadDubStatus",
         "loadEditStatus",
         "loadGenres",
+        "loadSampleText",
         "loadSettings",
         "loadSnapwc",
         "loadVoiceCatalog",
@@ -5399,11 +6113,15 @@
         "mainProgress",
         "makeFileName",
         "migrateLegacyVoices",
+        "nlgLoad",
+        "nlgLuu",
+        "nlgRender",
         "ondevicemotion",
         "ondeviceorientation",
         "ondeviceorientationabsolute",
         "onpointerrawupdate",
         "openSettings",
+        "playCustomSample",
         "playSample",
         "pollJob",
         "pollLogin",
@@ -5416,6 +6134,9 @@
         "renderLogin",
         "renderSnapwc",
         "renderSubPreview",
+        "resolutionLabel",
+        "resolutionNote",
+        "sampleText",
         "saveChannel",
         "saveSettings",
         "setBadge",
@@ -5429,15 +6150,19 @@
         "showOpenFilePicker",
         "showSaveFilePicker",
         "slugify",
+        "srcLangText",
         "startLogin",
         "stateBadge",
         "stopSample",
+        "storeSampleText",
         "storeSettings",
         "sttReady",
+        "subFontText",
         "subStyleBody",
         "subsCache",
         "syncGenreSelects",
         "syncSettingsForm",
+        "syncSettingsSummary",
         "syncSubStyleForm",
         "toast",
         "toastTimer",
@@ -5452,10 +6177,37 @@
         "webSafeVideo"
       ],
       "ids": [
+        "agk-cancel",
+        "agk-clean",
+        "agk-clean-files",
+        "agk-del",
+        "agk-h",
+        "agk-help",
+        "agk-het-luot",
+        "agk-login",
+        "agk-more",
+        "agk-nghe",
+        "agk-note",
+        "agk-save",
+        "agk-status",
+        "agk-test",
+        "agk-text",
+        "ai-err-btn",
         "ai-note",
         "ai-warn",
+        "aic-cancel",
+        "aic-clean",
+        "aic-h",
+        "aic-help",
+        "aic-login",
+        "aic-note",
+        "aic-status",
+        "aic-test",
+        "aic-toggle",
         "aig-cancel",
+        "aig-clean",
         "aig-h",
+        "aig-help",
         "aig-login",
         "aig-note",
         "aig-status",
@@ -5470,8 +6222,10 @@
         "aik-env",
         "aik-eye",
         "aik-form",
+        "aik-form-help",
         "aik-h-add",
         "aik-h-list",
+        "aik-help",
         "aik-key",
         "aik-label",
         "aik-list",
@@ -5483,23 +6237,35 @@
         "aik-save",
         "aik-status",
         "aim-cancel",
+        "aim-clean",
         "aim-h",
+        "aim-help",
         "aim-login",
         "aim-note",
         "aim-status",
         "aim-test",
         "aio-current",
         "aio-h",
+        "aio-help",
         "aio-list",
         "aio-note",
         "aip-cover",
         "aip-lab",
         "aip-translate",
+        "aiq-cancel",
+        "aiq-h",
+        "aiq-help",
+        "aiq-login",
+        "aiq-note",
+        "aiq-status",
+        "aiq-test",
         "ait-cover",
         "ait-lab",
         "ait-translate",
         "aiw-cancel",
+        "aiw-clean",
         "aiw-h",
+        "aiw-help",
         "aiw-login",
         "aiw-note",
         "aiw-status",
@@ -5516,10 +6282,32 @@
         "ck-note",
         "kb-btn",
         "main-card",
+        "nlg-ds",
+        "nlg-ds-hint",
+        "nlg-grok",
+        "nlg-grok-hint",
+        "nlg-h",
+        "nlg-help",
+        "nlg-meta",
+        "nlg-meta-hint",
+        "nlg-note",
+        "nlg-ocr",
+        "nlg-qwen",
+        "nlg-qwen-hint",
         "page-desc",
         "page-title",
         "pbar",
         "reload-btn",
+        "set-acc-acct",
+        "set-acc-out",
+        "set-acc-out-s",
+        "set-acc-sub",
+        "set-acc-sub-s",
+        "set-acc-sys",
+        "set-acc-tr",
+        "set-acc-tr-s",
+        "set-acc-voice",
+        "set-acc-voice-s",
         "set-burn",
         "set-close",
         "set-fbsrt",
@@ -5535,6 +6323,7 @@
         "set-rate-l",
         "set-render",
         "set-reset",
+        "set-sample",
         "set-srt",
         "set-voices",
         "set-voices-more",
@@ -5568,13 +6357,15 @@
         "sw-snap-note",
         "theme-btn",
         "toast",
+        "top-fb",
+        "top-fb-t",
         "top-q",
         "top-search",
         "top-status",
         "top-status-t"
       ],
-      "elements": 329,
-      "buttons": 28,
+      "elements": 600,
+      "buttons": 59,
       "title": "AI dịch · AutoReup"
     },
     "log": {
@@ -5585,8 +6376,11 @@
       "failed": [],
       "api": [
         "GET /api/activity",
+        "GET /api/ai-errors/summary",
         "GET /api/errors",
-        "GET /api/library/summary"
+        "GET /api/firebase",
+        "GET /api/library/summary",
+        "GET /api/tang"
       ],
       "globals": [
         "$",
@@ -5699,6 +6493,7 @@
         "KeyboardLayoutMap",
         "LANG_FLAGS",
         "LANG_NAMES",
+        "LIBRARY_CHECK_CHUNK",
         "LanguageDetector",
         "LanguageModel",
         "LinearAccelerationSensor",
@@ -5748,9 +6543,12 @@
         "ProtectedAudience",
         "PublicKeyCredential",
         "RelativeOrientationSensor",
+        "SAMPLE_TEXT_KEY",
+        "SAMPLE_TEXT_MAX",
         "SETTINGS_DEFAULT",
         "SETTINGS_KEY",
         "SNAPWC_PAGES",
+        "SRC_LANG_NAMES",
         "STATE_ICONS",
         "SUB_FONTS",
         "SUB_TRANSLATE_MAX",
@@ -5784,6 +6582,8 @@
         "USBIsochronousOutTransferResult",
         "USBOutTransferResult",
         "VOICES_FOLDED",
+        "VOICE_GROUP_EDGE",
+        "VOICE_STYLES",
         "VideoDecoder",
         "VideoEncoder",
         "VirtualKeyboard",
@@ -5853,7 +6653,9 @@
         "analysisSources",
         "apiErr",
         "apiPost",
+        "appendVoiceOptions",
         "applySettings",
+        "arLoiAi",
         "autoreupNotify",
         "bindLibraryLinkPanel",
         "bindSubStyleForm",
@@ -5888,7 +6690,6 @@
         "lastAnalysis",
         "libraryCheck",
         "libraryDetail",
-        "libraryMeta",
         "libraryOcr",
         "libraryProcess",
         "librarySave",
@@ -5899,6 +6700,7 @@
         "loadDubStatus",
         "loadEditStatus",
         "loadGenres",
+        "loadSampleText",
         "loadSettings",
         "loadSnapwc",
         "loadVoiceCatalog",
@@ -5920,6 +6722,7 @@
         "ondeviceorientationabsolute",
         "onpointerrawupdate",
         "openSettings",
+        "playCustomSample",
         "playSample",
         "pollJob",
         "pollLogin",
@@ -5932,6 +6735,9 @@
         "renderLogin",
         "renderSnapwc",
         "renderSubPreview",
+        "resolutionLabel",
+        "resolutionNote",
+        "sampleText",
         "saveChannel",
         "saveSettings",
         "setBadge",
@@ -5945,15 +6751,19 @@
         "showOpenFilePicker",
         "showSaveFilePicker",
         "slugify",
+        "srcLangText",
         "startLogin",
         "stateBadge",
         "stopSample",
+        "storeSampleText",
         "storeSettings",
         "sttReady",
+        "subFontText",
         "subStyleBody",
         "subsCache",
         "syncGenreSelects",
         "syncSettingsForm",
+        "syncSettingsSummary",
         "syncSubStyleForm",
         "toast",
         "toastTimer",
@@ -5968,6 +6778,7 @@
         "webSafeVideo"
       ],
       "ids": [
+        "ai-err-btn",
         "ai-note",
         "ar-activity",
         "bk-export",
@@ -5992,6 +6803,16 @@
         "page-title",
         "pbar",
         "reload-btn",
+        "set-acc-acct",
+        "set-acc-out",
+        "set-acc-out-s",
+        "set-acc-sub",
+        "set-acc-sub-s",
+        "set-acc-sys",
+        "set-acc-tr",
+        "set-acc-tr-s",
+        "set-acc-voice",
+        "set-acc-voice-s",
         "set-burn",
         "set-close",
         "set-fbsrt",
@@ -6007,6 +6828,7 @@
         "set-rate-l",
         "set-render",
         "set-reset",
+        "set-sample",
         "set-srt",
         "set-voices",
         "set-voices-more",
@@ -6040,13 +6862,15 @@
         "sw-snap-note",
         "theme-btn",
         "toast",
+        "top-fb",
+        "top-fb-t",
         "top-q",
         "top-search",
         "top-status",
         "top-status-t"
       ],
-      "elements": 263,
-      "buttons": 11,
+      "elements": 329,
+      "buttons": 12,
       "title": "Nhật ký lỗi · AutoReup"
     }
   },
@@ -6061,43 +6885,43 @@
       "open-edit": {
         "value": {
           "found": true,
-          "nodes": 567,
-          "html": -85931265,
-          "state": 1533219283,
-          "visible": 283,
-          "controls": 103
+          "nodes": 717,
+          "html": 1761324718,
+          "state": 1935382485,
+          "visible": 336,
+          "controls": 139
         },
         "errors": []
       },
       "toggle-each-checkbox": {
         "value": {
-          "n": 54
+          "n": 68
         },
         "errors": []
       },
       "after-toggle": {
         "value": {
           "found": true,
-          "nodes": 636,
-          "html": -1573853337,
-          "state": 471053675,
-          "visible": 361,
-          "controls": 117
+          "nodes": 759,
+          "html": 1596573218,
+          "state": -442550379,
+          "visible": 387,
+          "controls": 142
         },
         "errors": []
       },
       "radios-and-selects": {
-        "value": 21,
+        "value": 22,
         "errors": []
       },
       "after-inputs": {
         "value": {
           "found": true,
-          "nodes": 636,
-          "html": 1579800716,
-          "state": -41377976,
-          "visible": 153,
-          "controls": 117
+          "nodes": 759,
+          "html": -162157872,
+          "state": -858398070,
+          "visible": 212,
+          "controls": 142
         },
         "errors": []
       },
@@ -6106,7 +6930,7 @@
         "errors": []
       },
       "default-options": {
-        "value": 465,
+        "value": 562,
         "errors": []
       },
       "source-options": {
@@ -6127,11 +6951,20 @@
                   "en"
                 ],
                 "gender": "Female",
+                "auto_gender": false,
+                "cut_outro": true,
+                "multi_voice": false,
                 "voices": null,
+                "voices_by": null,
                 "rate": 0,
+                "emotion": true,
                 "render": true,
                 "export_srt": true,
                 "burn_subs": false,
+                "sub_credit": null,
+                "split_over_min": null,
+                "split_part_min": 80,
+                "split_keep_original": false,
                 "srt_facebook": false,
                 "sub_style": {
                   "font": "Arial",
@@ -6158,8 +6991,12 @@
                 "cover": null,
                 "auto_edit": null,
                 "save_product": true,
-                "studio": null,
-                "thumb_vi": false
+                "dang": null,
+                "thumb_vi": false,
+                "rewrite_meta": false,
+                "new_cover": false,
+                "cover_ai": false,
+                "cover_style": null
               },
               "sources": [
                 "YouTube"
@@ -6222,11 +7059,20 @@
                   "en"
                 ],
                 "gender": "Female",
+                "auto_gender": true,
+                "cut_outro": false,
+                "multi_voice": false,
                 "voices": null,
+                "voices_by": null,
                 "rate": 0,
+                "emotion": true,
                 "render": false,
                 "export_srt": false,
                 "burn_subs": false,
+                "sub_credit": null,
+                "split_over_min": 110,
+                "split_part_min": 80,
+                "split_keep_original": true,
                 "srt_facebook": false,
                 "sub_style": {
                   "font": "Arial",
@@ -6253,8 +7099,12 @@
                 "cover": null,
                 "auto_edit": null,
                 "save_product": false,
-                "studio": null,
-                "thumb_vi": false
+                "dang": null,
+                "thumb_vi": false,
+                "rewrite_meta": false,
+                "new_cover": false,
+                "cover_ai": false,
+                "cover_style": null
               },
               "sources": [
                 "AutoReup",
@@ -6269,7 +7119,9 @@
               ],
               "limit": 5,
               "crawl": {
-                "profiles": [],
+                "profiles": [
+                  "pr2"
+                ],
                 "limit": 10
               },
               "schedule": {
@@ -6299,14 +7151,20 @@
                   "en"
                 ],
                 "gender": "Female",
-                "voices": {
-                  "vi": "vi-VN-NamMinhNeural",
-                  "en": "en-US-GuyNeural"
-                },
+                "auto_gender": true,
+                "cut_outro": false,
+                "multi_voice": false,
+                "voices": null,
+                "voices_by": null,
                 "rate": 0,
+                "emotion": true,
                 "render": false,
                 "export_srt": false,
                 "burn_subs": false,
+                "sub_credit": null,
+                "split_over_min": 10,
+                "split_part_min": 10,
+                "split_keep_original": true,
                 "srt_facebook": false,
                 "sub_style": {
                   "font": "Trebuchet MS",
@@ -6333,8 +7191,12 @@
                 "cover": null,
                 "auto_edit": null,
                 "save_product": false,
-                "studio": null,
-                "thumb_vi": false
+                "dang": null,
+                "thumb_vi": false,
+                "rewrite_meta": false,
+                "new_cover": false,
+                "cover_ai": false,
+                "cover_style": null
               },
               "sources": [
                 "AutoReup",
@@ -6349,8 +7211,10 @@
               ],
               "limit": 50,
               "crawl": {
-                "profiles": [],
-                "limit": 50
+                "profiles": [
+                  "pr2"
+                ],
+                "limit": 10
               },
               "schedule": {
                 "mode": "after_crawl",
@@ -6379,14 +7243,20 @@
                   "en"
                 ],
                 "gender": "Female",
-                "voices": {
-                  "vi": "vi-VN-NamMinhNeural",
-                  "en": "en-US-GuyNeural"
-                },
+                "auto_gender": true,
+                "cut_outro": false,
+                "multi_voice": false,
+                "voices": null,
+                "voices_by": null,
                 "rate": 0,
+                "emotion": true,
                 "render": false,
                 "export_srt": false,
                 "burn_subs": false,
+                "sub_credit": null,
+                "split_over_min": 10,
+                "split_part_min": 10,
+                "split_keep_original": true,
                 "srt_facebook": false,
                 "sub_style": {
                   "font": "Trebuchet MS",
@@ -6413,8 +7283,12 @@
                 "cover": null,
                 "auto_edit": null,
                 "save_product": false,
-                "studio": null,
-                "thumb_vi": false
+                "dang": null,
+                "thumb_vi": false,
+                "rewrite_meta": false,
+                "new_cover": false,
+                "cover_ai": false,
+                "cover_style": null
               },
               "sources": [
                 "AutoReup",
@@ -6429,8 +7303,10 @@
               ],
               "limit": 50,
               "crawl": {
-                "profiles": [],
-                "limit": 50
+                "profiles": [
+                  "pr2"
+                ],
+                "limit": 10
               },
               "schedule": {
                 "mode": "after_crawl",
@@ -6460,14 +7336,20 @@
                   "en"
                 ],
                 "gender": "Female",
-                "voices": {
-                  "vi": "vi-VN-NamMinhNeural",
-                  "en": "en-US-GuyNeural"
-                },
+                "auto_gender": true,
+                "cut_outro": false,
+                "multi_voice": false,
+                "voices": null,
+                "voices_by": null,
                 "rate": 0,
+                "emotion": true,
                 "render": true,
                 "export_srt": false,
-                "burn_subs": false,
+                "burn_subs": true,
+                "sub_credit": "abc",
+                "split_over_min": 10,
+                "split_part_min": 10,
+                "split_keep_original": true,
                 "srt_facebook": false,
                 "sub_style": {
                   "font": "Trebuchet MS",
@@ -6491,11 +7373,7 @@
                 "src_lang": "yue",
                 "hard_subs": true,
                 "hard_sub_lang": "yue",
-                "cover": {
-                  "mode": "blur",
-                  "position": "top",
-                  "height": 0.16
-                },
+                "cover": null,
                 "auto_edit": {
                   "trim_start": 7,
                   "trim_end": 7,
@@ -6514,30 +7392,66 @@
                     "x": 0.96,
                     "y": 0.05,
                     "size": 25,
-                    "opacity": 0.8
+                    "opacity": 0.8,
+                    "move_every_min": 0
                   },
                   "regions": [
                     {
                       "x": 0.1,
-                      "y": 0.02,
-                      "w": 0.3,
-                      "h": 0.1,
+                      "y": 0.1,
+                      "w": 0.30000000000000004,
+                      "h": 0.19999999999999998,
                       "mode": "blur"
                     },
                     {
-                      "x": 0.02,
-                      "y": 0.02,
-                      "w": 0.2,
-                      "h": 0.1,
+                      "x": 0.5,
+                      "y": 0.6,
+                      "w": 0.4,
+                      "h": 0.20000000000000007,
                       "mode": "blur"
                     }
                   ],
+                  "cover_texts": [
+                    {
+                      "text": "abc",
+                      "mode": "box",
+                      "replace": {
+                        "text": "abc",
+                        "font": "Arial",
+                        "color": "#336699",
+                        "outline_color": "#000000",
+                        "outline": 2,
+                        "bold": true
+                      }
+                    }
+                  ],
+                  "cover_corners": {
+                    "corners": [
+                      "tl",
+                      "bl",
+                      "br"
+                    ],
+                    "w": 0.35,
+                    "h": 0.15,
+                    "mode": "box"
+                  },
                   "format": "square",
-                  "fit": "pad"
+                  "fit": "pad",
+                  "crop": {
+                    "x": 0.04,
+                    "y": 0.04,
+                    "w": 0.92,
+                    "h": 0.92,
+                    "scale": false
+                  }
                 },
                 "save_product": false,
-                "studio": null,
-                "thumb_vi": false
+                "dang": null,
+                "thumb_vi": false,
+                "rewrite_meta": false,
+                "new_cover": false,
+                "cover_ai": false,
+                "cover_style": null
               },
               "sources": [
                 "AutoReup",
@@ -6552,8 +7466,10 @@
               ],
               "limit": 50,
               "crawl": {
-                "profiles": [],
-                "limit": 50
+                "profiles": [
+                  "pr2"
+                ],
+                "limit": 10
               },
               "schedule": {
                 "mode": "after_crawl",
@@ -6570,16 +7486,7 @@
         },
         "errors": []
       },
-      "studio-without-page": {
-        "value": {
-          "saved": [],
-          "toasts": [
-            "Hãy chọn page đích ở mục Gửi sang Studio"
-          ]
-        },
-        "errors": []
-      },
-      "studio-with-page": {
+      "without-product": {
         "value": {
           "saved": [
             {
@@ -6591,14 +7498,20 @@
                   "en"
                 ],
                 "gender": "Female",
-                "voices": {
-                  "vi": "vi-VN-NamMinhNeural",
-                  "en": "en-US-GuyNeural"
-                },
+                "auto_gender": true,
+                "cut_outro": false,
+                "multi_voice": false,
+                "voices": null,
+                "voices_by": null,
                 "rate": 0,
+                "emotion": true,
                 "render": true,
                 "export_srt": false,
-                "burn_subs": false,
+                "burn_subs": true,
+                "sub_credit": "abc",
+                "split_over_min": 10,
+                "split_part_min": 10,
+                "split_keep_original": true,
                 "srt_facebook": false,
                 "sub_style": {
                   "font": "Trebuchet MS",
@@ -6622,11 +7535,7 @@
                 "src_lang": "yue",
                 "hard_subs": true,
                 "hard_sub_lang": "yue",
-                "cover": {
-                  "mode": "blur",
-                  "position": "top",
-                  "height": 0.16
-                },
+                "cover": null,
                 "auto_edit": {
                   "trim_start": 7,
                   "trim_end": 7,
@@ -6645,35 +7554,66 @@
                     "x": 0.96,
                     "y": 0.05,
                     "size": 25,
-                    "opacity": 0.8
+                    "opacity": 0.8,
+                    "move_every_min": 0
                   },
                   "regions": [
                     {
                       "x": 0.1,
-                      "y": 0.02,
-                      "w": 0.3,
-                      "h": 0.1,
+                      "y": 0.1,
+                      "w": 0.30000000000000004,
+                      "h": 0.19999999999999998,
                       "mode": "blur"
                     },
                     {
-                      "x": 0.02,
-                      "y": 0.02,
-                      "w": 0.2,
-                      "h": 0.1,
+                      "x": 0.5,
+                      "y": 0.6,
+                      "w": 0.4,
+                      "h": 0.20000000000000007,
                       "mode": "blur"
                     }
                   ],
+                  "cover_texts": [
+                    {
+                      "text": "abc",
+                      "mode": "box",
+                      "replace": {
+                        "text": "abc",
+                        "font": "Arial",
+                        "color": "#336699",
+                        "outline_color": "#000000",
+                        "outline": 2,
+                        "bold": true
+                      }
+                    }
+                  ],
+                  "cover_corners": {
+                    "corners": [
+                      "tl",
+                      "bl",
+                      "br"
+                    ],
+                    "w": 0.35,
+                    "h": 0.15,
+                    "mode": "box"
+                  },
                   "format": "square",
-                  "fit": "pad"
+                  "fit": "pad",
+                  "crop": {
+                    "x": 0.04,
+                    "y": 0.04,
+                    "w": 0.92,
+                    "h": 0.92,
+                    "scale": false
+                  }
                 },
-                "save_product": true,
-                "studio": {
-                  "page": "pagethu",
-                  "targets": [
-                    "facebook"
-                  ]
-                },
-                "thumb_vi": true
+                "save_product": false,
+                "dang": null,
+                "thumb_vi": false,
+                "rewrite_meta": false,
+                "new_cover": false,
+                "cover_ai": false,
+                "cover_style": null
               },
               "sources": [
                 "AutoReup",
@@ -6688,8 +7628,10 @@
               ],
               "limit": 50,
               "crawl": {
-                "profiles": [],
-                "limit": 50
+                "profiles": [
+                  "pr2"
+                ],
+                "limit": 10
               },
               "schedule": {
                 "mode": "after_crawl",
@@ -6703,15 +7645,6 @@
             }
           ],
           "toasts": []
-        },
-        "errors": []
-      },
-      "studio-without-product": {
-        "value": {
-          "saved": [],
-          "toasts": [
-            "Gửi sang Studio cần bật lưu video thành phẩm vào Kho"
-          ]
         },
         "errors": []
       }
@@ -6732,6 +7665,7 @@
           "none": 3,
           "active": 3,
           "done": 3,
+          "completed": 3,
           "error": 3
         },
         "errors": []
@@ -6740,7 +7674,7 @@
         "value": {
           "selected": 5,
           "label": "Chạy hàng đợi (5)",
-          "note": "Sẽ chạy 5 video đã chọn trong Kho, lần lượt từng video với các tuỳ chọn ở bên phải.",
+          "note": "Sẽ chạy 5 video đã chọn trong Kho, lần lượt từng video với các tuỳ chọn ở bên dưới.",
           "pending": 5
         },
         "errors": []
@@ -6781,7 +7715,7 @@
             "setGender": "Female",
             "note": "Đã áp dụng mẫu \"Mẫu A\". Giọng, tốc độ, kiểu phụ đề và thể loại trong Cài đặt cũng đổi theo."
           },
-          "armed": "Bấm lại để xoá",
+          "armed": "",
           "afterDelete": {
             "opts": [
               ""
@@ -6812,6 +7746,72 @@
         },
         "errors": []
       },
+      "auto-edit-regions": {
+        "value": {
+          "start": {
+            "regTickable": true,
+            "editOff": true,
+            "regSubHidden": true
+          },
+          "regOffPayload": [],
+          "ticked": {
+            "subHidden": false,
+            "rows": 1,
+            "summary": "chỉnh sửa dọc 9:16, che 1 vùng",
+            "payload": [
+              {
+                "x": 0.72,
+                "y": 0.03,
+                "w": 0.26,
+                "h": 0.1,
+                "mode": "delogo"
+              }
+            ]
+          },
+          "clamped": {
+            "payload": {
+              "x": 0.95,
+              "y": 0.03,
+              "w": 0.050000000000000044,
+              "h": 0.1,
+              "mode": "delogo"
+            },
+            "shown": [
+              "95",
+              "3",
+              "5",
+              "10"
+            ]
+          },
+          "mode": "box",
+          "max": {
+            "rows": 6,
+            "addDisabled": true,
+            "payload": 6,
+            "summary": "chỉnh sửa dọc 9:16, che 6 vùng"
+          },
+          "empty": {
+            "rows": 0,
+            "addDisabled": false,
+            "payload": []
+          },
+          "unticked": {
+            "subHidden": true,
+            "payload": [],
+            "kept": 1
+          },
+          "noRender": {
+            "opts": {},
+            "editDisabled": true
+          },
+          "restored": {
+            "edit": false,
+            "reg": false,
+            "summary": "tắt"
+          }
+        },
+        "errors": []
+      },
       "search": {
         "value": {
           "a": 5,
@@ -6829,61 +7829,77 @@
         },
         "errors": []
       },
-      "url-label": {
-        "value": "Sẽ chạy link đã dán.",
+      "video-params": {
+        "value": {
+          "barBeforeTick": false,
+          "barAfterTick": true,
+          "genderOptions": [
+            "",
+            "auto",
+            "Female",
+            "Male"
+          ],
+          "saved": "Male",
+          "meta": true,
+          "note": "Sẽ chạy 1 video đã chọn trong Kho, lần lượt từng video với các tuỳ chọn ở bên dưới; 1 video có param riêng nên dùng param của nó thay cho form.",
+          "stillTicked": true,
+          "cleared": null,
+          "metaCleared": true,
+          "barAfterUntick": false
+        },
         "errors": []
       },
-      "stale-job-url": {
+      "run-label-without-link-box": {
         "value": {
-          "before": {
-            "url": true,
-            "label": "Chạy quy trình"
+          "none": {
+            "label": "Chạy quy trình",
+            "note": "Chọn video trong Kho để bắt đầu. Muốn thêm video mới thì thêm vào Kho (tab Kho).",
+            "hasUrlBox": false
           },
-          "after": {
-            "url": "",
-            "fromJob": false,
-            "selected": 1,
-            "label": "Chạy hàng đợi (1)"
+          "one": {
+            "label": "Chạy hàng đợi (1)",
+            "note": "Sẽ chạy 1 video đã chọn trong Kho, lần l"
           },
-          "kept": "Chạy hàng đợi (1)",
           "selected": 0
         },
         "errors": []
       },
       "form-before": {
         "value": {
-          "state": -486666025,
-          "visible": 69
+          "state": 409190398,
+          "visible": 184
         },
         "errors": []
       },
       "toggle-checkboxes": {
-        "value": 23,
+        "value": 28,
         "errors": []
       },
       "form-after-toggle": {
         "value": {
-          "state": 1432969323,
-          "visible": 67
+          "state": 1164682313,
+          "visible": 120
         },
         "errors": []
       },
       "radios-selects": {
-        "value": 10,
+        "value": 14,
         "errors": []
       },
       "form-after-inputs": {
         "value": {
-          "state": 2077167819,
-          "visible": 69
+          "state": 1553824819,
+          "visible": 120
         },
         "errors": []
       },
       "auto-options": {
         "value": {
           "keys": [
+            "auto_gender",
             "burn_subs",
             "cover",
+            "cut_outro",
             "duck",
             "export_srt",
             "gender",
@@ -6891,6 +7907,7 @@
             "hard_sub_lang",
             "hard_subs",
             "langs",
+            "multi_voice",
             "orig_volume",
             "rate",
             "render",
@@ -6900,9 +7917,10 @@
             "sub_style",
             "vi_default",
             "vi_keep",
-            "voices"
+            "voices",
+            "voices_by"
           ],
-          "hash": 1571412739
+          "hash": 1643510320
         },
         "errors": []
       },
@@ -6918,24 +7936,48 @@
           "picked": {
             "Female": {},
             "Male": {
-              "vi": "vi-VN-NamMinhNeural"
+              "vi": "vi-VN-NamMinhNeural",
+              "en": "en-US-GuyNeural"
             }
           },
           "sent": {
-            "vi": "vi-VN-NamMinhNeural"
+            "vi": "vi-VN-NamMinhNeural",
+            "en": "en-US-GuyNeural"
           },
           "cleared": {
             "Female": {},
-            "Male": {}
+            "Male": {
+              "en": "en-US-GuyNeural"
+            }
           },
-          "sentAfter": null,
+          "sentAfter": {
+            "en": "en-US-GuyNeural"
+          },
           "otherAria": "Giọng nữ · Tiếng Việt"
+        },
+        "errors": []
+      },
+      "icon-ui": {
+        "value": {
+          "tips": 9,
+          "before": true,
+          "opened": true,
+          "closed": true,
+          "stillChecked": true,
+          "gender": [
+            "Giọng nữ:true",
+            "Giọng nam:true"
+          ],
+          "langsEdit": "Chọn ngôn ngữ",
+          "presetSave": "Lưu mẫu",
+          "genreLabelText": "Thể loại dịch",
+          "translatorIsLink": "A",
+          "langsSum": "Việt · Anh · Tây Ban Nha · Bồ Đào Nha, +5"
         },
         "errors": []
       },
       "functions": {
         "value": {
-          "wfAnalyze": true,
           "wfRunOne": true,
           "wfRunQueue": true,
           "wfRun": true,
@@ -6989,7 +8031,10 @@
           ],
           "transcript": {
             "src_lang": null,
-            "source": "auto"
+            "source": "auto",
+            "hard_subs": true,
+            "hard_pos": "auto",
+            "hard_lang": null
           },
           "process": {
             "cues": [
@@ -7008,8 +8053,10 @@
             "cues_by": "asr",
             "music": null,
             "optionKeys": [
+              "auto_gender",
               "burn_subs",
               "cover",
+              "cut_outro",
               "duck",
               "export_srt",
               "gender",
@@ -7017,6 +8064,7 @@
               "hard_sub_lang",
               "hard_subs",
               "langs",
+              "multi_voice",
               "orig_volume",
               "rate",
               "render",
@@ -7026,7 +8074,8 @@
               "sub_style",
               "vi_default",
               "vi_keep",
-              "voices"
+              "voices",
+              "voices_by"
             ],
             "langs": [
               "vi",
@@ -7042,41 +8091,18 @@
             "render": true
           },
           "steps": [
-            "done:YouTube · Video thử số 1: nấu phở bò kiểu Hà Nội",
             "done:🇨🇳 Tiếng Trung (giản thể) · theo âm thanh",
-            "done:tv-base",
+            "pending:",
+            "done:",
+            "done:",
             "done:1 ngôn ngữ, 2 dòng",
+            "pending:Không bật: tick mục \"Chỉnh sửa tự động\" ở form trước khi chạy",
             "done:Đã lồng tiếng xong, tải về hoặc làm ảnh bìa ở bước kế tiếp",
+            "pending:",
             "pending:"
           ],
           "info": "tv-base",
           "busy": false,
-          "error": ""
-        },
-        "errors": []
-      },
-      "link-goes-through-the-library": {
-        "value": {
-          "r": {
-            "ok": true,
-            "jobId": "dj1"
-          },
-          "sequence": [
-            "POST /api/library",
-            "POST /api/library/ITEM/transcript",
-            "POST /api/library/ITEM/process"
-          ],
-          "saveBody": {
-            "url": "https://youtu.be/k1"
-          },
-          "steps": [
-            "done:YouTube · Video thử số 1: nấu phở bò kiểu Hà Nội",
-            "done:🇨🇳 Tiếng Trung (giản thể) · theo âm thanh",
-            "done:tv-base",
-            "done:1 ngôn ngữ, 2 dòng",
-            "done:Đã lồng tiếng xong, tải về hoặc làm ảnh bìa ở bước kế tiếp",
-            "pending:"
-          ],
           "error": ""
         },
         "errors": []
@@ -7116,11 +8142,14 @@
             ]
           ],
           "steps": [
-            "done:YouTube · Video thử số 1: nấu phở bò kiểu Hà Nội",
             "done:🇨🇳 Tiếng Trung (giản thể) · theo âm thanh",
-            "done:tv-base",
+            "done:Đã duyệt",
+            "done:",
+            "done:",
             "done:1 ngôn ngữ, 2 dòng",
+            "pending:Không bật: tick mục \"Chỉnh sửa tự động\" ở form trước khi chạy",
             "done:Đã lồng tiếng xong, tải về hoặc làm ảnh bìa ở bước kế tiếp",
+            "pending:",
             "pending:"
           ]
         },
@@ -7130,9 +8159,47 @@
         "value": {
           "hint": {
             "src_lang": "ja",
-            "source": "auto"
+            "source": "auto",
+            "hard_subs": true,
+            "hard_pos": "auto",
+            "hard_lang": null
           },
           "optionSrcLang": "ja"
+        },
+        "errors": []
+      },
+      "hard-subs-use-transcript-without-review": {
+        "value": {
+          "r": {
+            "ok": true,
+            "jobId": "dj1"
+          },
+          "subShown": true,
+          "sequence": [
+            "POST /api/library/ITEM/transcript",
+            "POST /api/library/ITEM/process"
+          ],
+          "transcriptBody": {
+            "src_lang": null,
+            "source": "auto",
+            "hard_subs": true,
+            "hard_pos": "middle",
+            "hard_lang": null
+          },
+          "noOcrCall": true,
+          "askedForReview": false,
+          "steps": [
+            "done:🇨🇳 Tiếng Trung (giản thể) · theo âm thanh",
+            "pending:",
+            "done:",
+            "done:",
+            "done:1 ngôn ngữ, 2 dòng",
+            "pending:Không bật: tick mục \"Chỉnh sửa tự động\" ở form trước khi chạy",
+            "done:Đã lồng tiếng xong, tải về hoặc làm ảnh bìa ở bước kế tiếp",
+            "pending:",
+            "pending:"
+          ],
+          "accSummary": "Nói: theo nền tảng · lấy lời từ chữ trên hình"
         },
         "errors": []
       },
@@ -7144,9 +8211,12 @@
             "jobId": null
           },
           "steps": [
-            "done:YouTube · Video thử số 1: nấu phở bò kiểu Hà Nội",
-            "done:🇨🇳 Tiếng Trung (giản thể) · lời gốc từ nhận dạng giọng nói",
-            "error:",
+            "done:🇨🇳 Tiếng Trung (giản thể) · theo lời gốc",
+            "pending:",
+            "error:Video đang trong quy trình, hãy chờ xong hoặc huỷ trước.",
+            "pending:",
+            "pending:",
+            "pending:Không bật: tick mục \"Chỉnh sửa tự động\" ở form trước khi chạy",
             "pending:",
             "pending:",
             "pending:"
@@ -7176,6 +8246,122 @@
         "errors": []
       }
     },
+    "flowRerun": {
+      "after-follows-dependencies": {
+        "value": {
+          "fromTranscript": [
+            "translate",
+            "voice",
+            "render",
+            "edit",
+            "publish"
+          ],
+          "fromRender": [
+            "edit",
+            "publish"
+          ],
+          "fromCover": [
+            "publish"
+          ],
+          "fromDownload": [
+            "transcript",
+            "translate",
+            "voice",
+            "render",
+            "edit",
+            "cover",
+            "publish"
+          ],
+          "none": 0
+        },
+        "errors": []
+      },
+      "strip-only-clickable-when-asked": {
+        "value": {
+          "plain": 0,
+          "acts": [
+            "-",
+            "button:0",
+            "button:0",
+            "button:0",
+            "button:0",
+            "-",
+            "-"
+          ],
+          "picked": [
+            "translate",
+            "voice"
+          ],
+          "title": "Dịch nội dung và biên tập phụ đề\nBấm để chạy lại từ «Dịch»"
+        },
+        "errors": []
+      },
+      "rerun-confirms-resets-then-runs": {
+        "value": [
+          "confirm: Chạy lại video \"Video A\" từ bước \"Dịch\". Kết quả của bước này và các bước sau (Lồng tiếng, Dựng video) sẽ bị xoá và làm lại, các bước trước được giữ và dùng lại. Chạy ngay với tuỳ chọn đang chọn ở form. Đăng bài không tự chạy ở đây, làm lại bằng nút riêng.",
+          "POST /api/library/it01/stages/translate/rerun",
+          "run it01 quiet=true"
+        ],
+        "errors": []
+      },
+      "rerun-cancelled-at-confirm": {
+        "value": [
+          "confirm: Chạy lại video \"Video A\" từ bước \"Lồng tiếng\". Kết quả của bước này và các bước sau (Dựng video) sẽ bị xoá và làm lại, các bước trước được giữ và dùng lại. Chạy ngay với tuỳ chọn đang chọn ở form. Đăng bài không tự chạy ở đây, làm lại bằng nút riêng."
+        ],
+        "errors": []
+      },
+      "rerun-refused-by-server": {
+        "value": [
+          "confirm: Chạy lại video \"Video A\" từ bước \"Lồng tiếng\". Kết quả của bước này và các bước sau (Dựng video) sẽ bị xoá và làm lại, các bước trước được giữ và dùng lại. Chạy ngay với tuỳ chọn đang chọn ở form. Đăng bài không tự chạy ở đây, làm lại bằng nút riêng.",
+          "POST /api/library/it01/stages/voice/rerun",
+          "toast: Video đang trong quy trình"
+        ],
+        "errors": []
+      },
+      "rerun-refused-while-busy": {
+        "value": [
+          "toast: Đang có quy trình chạy, hãy chờ xong hoặc huỷ trước"
+        ],
+        "errors": []
+      },
+      "progress-step-icons": {
+        "value": {
+          "idle": "shown,-,shown,shown,shown,shown,shown,-,-",
+          "busy": "hidden,-,hidden,hidden,hidden,hidden,hidden,-,-",
+          "noVideo": "hidden,-,hidden,hidden,hidden,hidden,hidden,-,-",
+          "title": "Chạy lại từ bước này",
+          "log": [
+            "confirm: Chạy lại video \"Video A\" từ bước \"Lồng tiếng\". Kết quả của bước này và các bước sau (Dựng video) sẽ bị xoá và làm lại, các bước trước được giữ và dùng lại. Chạy ngay với tuỳ chọn đang chọn ở form. Đăng bài không tự chạy ở đây, làm lại bằng nút riêng.",
+            "POST /api/library/it01/stages/voice/rerun",
+            "run it01 quiet=true"
+          ]
+        },
+        "errors": []
+      },
+      "pick-another-video-resets-view": {
+        "value": {
+          "same": {
+            "steps": false,
+            "result": "ket qua cu",
+            "info": true
+          },
+          "other": {
+            "steps": true,
+            "result": "",
+            "info": null,
+            "res": null,
+            "focus": "it02"
+          }
+        },
+        "errors": []
+      },
+      "rerun-refused-for-running-item": {
+        "value": [
+          "toast: Video này đang trong quy trình, hãy tạm dừng hoặc huỷ trước"
+        ],
+        "errors": []
+      }
+    },
     "downloadDub": {
       "build-form": {
         "value": {
@@ -7197,7 +8383,10 @@
           ],
           "transcript": {
             "src_lang": null,
-            "source": "auto"
+            "source": "auto",
+            "hard_subs": false,
+            "hard_pos": null,
+            "hard_lang": null
           },
           "cues": [
             [
@@ -7232,7 +8421,10 @@
         "value": {
           "transcript": {
             "src_lang": null,
-            "source": "asr"
+            "source": "asr",
+            "hard_subs": false,
+            "hard_pos": null,
+            "hard_lang": null
           },
           "zip": false,
           "mux": false
@@ -7277,7 +8469,8 @@
         "value": {
           "reupHidden": true,
           "swapHidden": false,
-          "clips": 1
+          "clips": "",
+          "count": ""
         },
         "errors": []
       },
@@ -7363,6 +8556,121 @@
         },
         "errors": []
       },
+      "compose-links-by-space": {
+        "value": {
+          "count": "4 clip",
+          "listed": 1,
+          "analyzed": 4,
+          "clips": [
+            {
+              "kind": "token",
+              "ref": "/api/download?t=tok"
+            },
+            {
+              "kind": "token",
+              "ref": "/api/download?t=tok"
+            },
+            {
+              "kind": "token",
+              "ref": "/api/download?t=tok"
+            },
+            {
+              "kind": "upload",
+              "ref": "up1"
+            }
+          ],
+          "error": "dừng ở đây (kịch bản kiểm tra)"
+        },
+        "errors": []
+      },
+      "reject-unsupported-clip-link": {
+        "value": {
+          "error": "Link clip không thuộc nền tảng được hỗ trợ (các link cách nhau bằng dấu cách): link-sai",
+          "calls": 0
+        },
+        "errors": []
+      },
+      "check-step-lists-every-link": {
+        "value": {
+          "rows": [
+            [
+              "done",
+              "Tiếng Việt",
+              "Bản Việt · YouTube · 0:05"
+            ],
+            [
+              "done",
+              "Clip 1",
+              "Bản Việt · YouTube · 0:05"
+            ],
+            [
+              "done",
+              "Clip 2",
+              "Bản Việt · YouTube · 0:05"
+            ]
+          ],
+          "step0": "done",
+          "summary": "Tiếng 0:05 · 2 clip hình (tổng 0:10)",
+          "analyzed": 3
+        },
+        "errors": []
+      },
+      "check-step-reports-bad-link-and-stops": {
+        "value": {
+          "rows": [
+            [
+              "done",
+              "Tiếng Việt",
+              "Bản Việt · YouTube · 0:05"
+            ],
+            [
+              "done",
+              "Clip 1",
+              "Bản Việt · YouTube · 0:05"
+            ],
+            [
+              "error",
+              "Clip 2",
+              "Video không tồn tại"
+            ],
+            [
+              "done",
+              "Clip 3",
+              "Bản Việt · YouTube · 0:05"
+            ]
+          ],
+          "step0": "error",
+          "note": "1/4 nguồn lỗi",
+          "error": "1/4 nguồn không dùng được, xem từng dòng ở bước \"Kiểm tra các link video\". Sửa hoặc bỏ nguồn lỗi rồi chạy lại.",
+          "laterCalls": 0
+        },
+        "errors": []
+      },
+      "remember-inputs": {
+        "value": {
+          "saved": {
+            "audio": "https://youtu.be/abc",
+            "clips": "https://youtu.be/a https://youtu.be/b"
+          },
+          "restored": {
+            "audio": "https://youtu.be/abc",
+            "clips": "https://youtu.be/a https://youtu.be/b",
+            "count": "2 clip"
+          },
+          "keepsTyped": {
+            "audio": "https://youtu.be/giu",
+            "clips": "https://youtu.be/a https://youtu.be/b"
+          }
+        },
+        "errors": []
+      },
+      "invalid-run-does-not-save": {
+        "value": {
+          "stored": null,
+          "error": "Hãy dán link hoặc chọn file ít nhất một clip hình."
+        },
+        "errors": []
+      },
       "compose-with-music": {
         "value": {
           "sequence": [
@@ -7419,7 +8727,10 @@
         "value": {
           "swSyncMusic": true,
           "swRun": true,
-          "swAddClip": true,
+          "swClipLinks": true,
+          "swSyncClips": true,
+          "swSaveInputs": true,
+          "swRestoreInputs": true,
           "swAnalyze": true,
           "swStartJob": true,
           "renderSwResult": true
@@ -7485,14 +8796,18 @@
             "isCovered",
             "jobId",
             "logo",
+            "markItem",
             "mute",
             "objUrl",
             "onEdited",
             "regions",
+            "savedTrack",
+            "savingTrack",
             "sel",
             "source",
             "start",
             "t",
+            "trackJob",
             "upload"
           ],
           "wm": [
@@ -7508,7 +8823,7 @@
       "form-before": {
         "value": {
           "state": 1004432532,
-          "visible": 147
+          "visible": 149
         },
         "errors": []
       },
@@ -7519,7 +8834,7 @@
       "form-after-toggle": {
         "value": {
           "state": -2022492396,
-          "visible": 147
+          "visible": 149
         },
         "errors": []
       },
@@ -7527,7 +8842,101 @@
         "value": {
           "before": 0,
           "after": 2,
-          "boxes": 6
+          "boxes": 8
+        },
+        "errors": []
+      },
+      "region-track": {
+        "value": {
+          "mid": {
+            "cx": 0.4,
+            "cy": 0.5,
+            "w": 0.224
+          },
+          "before": null,
+          "after": null,
+          "grace": true,
+          "static": {
+            "x": 0.1,
+            "y": 0.2,
+            "w": 0.3,
+            "h": 0.4
+          },
+          "render": {
+            "tracked": [
+              true,
+              false
+            ],
+            "handles": [
+              false,
+              true
+            ],
+            "inpaint": [
+              false,
+              true
+            ],
+            "rows": [
+              [
+                "đầu",
+                "25%",
+                "50%",
+                "75%",
+                "cuối",
+                "Bỏ theo dõi"
+              ],
+              [
+                "Theo dõi vật thể từ đây"
+              ]
+            ],
+            "modes": [
+              "blur,box,delogo,inpaint"
+            ]
+          },
+          "overlay": {
+            "rx": 0.288,
+            "off": false
+          },
+          "overlayOut": true
+        },
+        "errors": []
+      },
+      "region-save-row": {
+        "value": {
+          "upload": {
+            "hidden": true,
+            "saveDisabled": true,
+            "unsaveHidden": true,
+            "info": false
+          },
+          "libraryNoRegion": {
+            "hidden": false,
+            "saveDisabled": true,
+            "unsaveHidden": true,
+            "info": false
+          },
+          "libraryTracked": {
+            "hidden": false,
+            "saveDisabled": false,
+            "unsaveHidden": true,
+            "info": false
+          },
+          "saved": {
+            "hidden": false,
+            "saveDisabled": false,
+            "unsaveHidden": false,
+            "info": true
+          },
+          "key": [
+            true,
+            false
+          ],
+          "tracked": 1,
+          "restored": {
+            "hidden": true,
+            "saveDisabled": true,
+            "unsaveHidden": true,
+            "info": false
+          }
         },
         "errors": []
       },
@@ -7590,14 +8999,14 @@
       "selects": {
         "value": {
           "n": 8,
-          "state": 1797563758,
-          "visible": 163
+          "state": -1788809408,
+          "visible": 165
         },
         "errors": []
       },
       "refresh-form": {
         "value": {
-          "state": 1797563758
+          "state": -1788809408
         },
         "errors": []
       }
@@ -7656,13 +9065,37 @@
             "note": "Kết quả cuối của các quy trình",
             "summary": "1 video · 10 KB."
           },
+          "completed": {
+            "cards": 0,
+            "selected": "true",
+            "filesHidden": true,
+            "statusShown": true,
+            "note": "Video đã chuyển sang Hoàn thàn",
+            "summary": ""
+          },
+          "excluded": {
+            "cards": 0,
+            "selected": "true",
+            "filesHidden": true,
+            "statusShown": true,
+            "note": "Video bạn đã loại bỏ: không xử",
+            "summary": ""
+          },
           "files": {
-            "cards": 1,
+            "cards": 0,
             "selected": "true",
             "filesHidden": false,
             "statusShown": true,
             "note": "Video tải từ nền tảng về, là n",
-            "summary": "1 video · 10 KB."
+            "summary": ""
+          },
+          "logo": {
+            "cards": 0,
+            "selected": "true",
+            "filesHidden": true,
+            "statusShown": true,
+            "note": "Video tải từ nền tảng về, là n",
+            "summary": ""
           },
           "back": 5
         },
@@ -7769,7 +9202,7 @@
           "open": {
             "open": true,
             "title": "Video thử số 2: nấu phở bò kiểu Hà Nội",
-            "meta": "Kênh Ẩm Thực · 720p · 4 KB · 2/10/2026",
+            "meta": "Kênh Ẩm Thực · 720p · 4 KB · Nói tiếng Việt (theo nền tảng) · 2/10/2026",
             "dl": "/api/library/it02/file?download=1&name=video_thu_so_2_nau_pho_bo_kieu_ha_noi",
             "link": "https://youtu.be/k2",
             "src": "/api/library/it02/file",
@@ -7791,11 +9224,12 @@
             "note": "Theo quy trình «Quy trình A». Chạy lại t",
             "rows": [
               "Tải về Kho:done:0",
-              "Lời gốc (phụ đề / nhận dạng giọng):none:1",
+              "Lời gốc (phụ đề / chữ trên hình / nhận dạng giọng):none:1",
               "Dịch:none:1",
               "Lồng tiếng và trộn âm:none:1",
               "Dựng video:none:1",
-              "Kiểm tra thành phẩm:none:1"
+              "Kiểm tra thành phẩm:none:1",
+              "Lưu thành phẩm vào Kho:paused:2"
             ]
           },
           "it01": {
@@ -7813,11 +9247,12 @@
             "note": "Theo quy trình «Quy trình A». Chạy lại t",
             "rows": [
               "Tải về Kho:done:0",
-              "Lời gốc (phụ đề / nhận dạng giọng):none:0",
+              "Lời gốc (phụ đề / chữ trên hình / nhận dạng giọng):none:0",
               "Dịch:none:0",
               "Lồng tiếng và trộn âm:none:0",
               "Dựng video:none:0",
-              "Kiểm tra thành phẩm:none:0"
+              "Kiểm tra thành phẩm:none:0",
+              "Lưu thành phẩm vào Kho:paused:1"
             ]
           }
         },
@@ -7834,12 +9269,85 @@
         },
         "errors": []
       },
+      "dang-bai": {
+        "value": {
+          "stuck": [
+            "youtube:done:YouTube",
+            "facebook:stuck:Facebook · có thể treo"
+          ],
+          "running": [
+            "youtube:done:YouTube",
+            "facebook:running:Facebook · đang đăng"
+          ],
+          "orphan": [
+            "youtube:done:YouTube",
+            "facebook:missing:Facebook · chưa đăng"
+          ],
+          "error": [
+            "youtube:done:YouTube",
+            "facebook:error:Facebook · lỗi"
+          ],
+          "check": [
+            "youtube:done:YouTube",
+            "facebook:check:Facebook · cần kiểm tra"
+          ],
+          "done": [
+            "youtube:done:YouTube",
+            "facebook:done:Facebook"
+          ],
+          "card": {
+            "chips": [
+              "YouTube",
+              "Facebook · chưa đăng"
+            ],
+            "menu": [
+              "Đăng lại bằng trình duyệt"
+            ]
+          },
+          "cardDone": {
+            "chips": [
+              "YouTube",
+              "Facebook"
+            ],
+            "menu": []
+          },
+          "panel": {
+            "hidden": false,
+            "sum": "Đã đăng 1/2 nơi",
+            "note": "Lần đăng này chưa bấm Đăng nên",
+            "rows": [
+              "done:Mở bài đã đăng:Đăng lại",
+              "error:Hết thời gian chờ:Đăng lại/Đã lên rồi"
+            ]
+          },
+          "panelStuck": {
+            "rows": [
+              "done:Đăng lại",
+              "stuck:Dừng việc này"
+            ],
+            "note": "Có việc đăng chạy quá lâu. Bấm"
+          },
+          "panelQueued": [
+            "done:Đăng lại",
+            "running:Huỷ việc chờ"
+          ],
+          "panelCheck": {
+            "rows": [
+              "done:Đăng lại",
+              "check:Đăng lại/Đã lên rồi"
+            ],
+            "note": "AutoReup đã bấm Đăng nhưng chư"
+          },
+          "panelNone": true
+        },
+        "errors": []
+      },
       "download-links": {
         "value": {
           "video": "/api/library/it06/file?download=1&name=video_thu_so_6_nau_pho_bo_kieu_ha_noi",
           "audio": "/api/library/it04/file?download=1&track=audio&name=video_thu_so_4_nau_pho_bo_kieu_ha_noi",
-          "splitMeta": "720p · hình + tiếng riêng · 8 KB · 4/10/2026",
-          "meta": "720p · 12 KB · 6/10/2026"
+          "splitMeta": "720p · hình + tiếng riêng · 8 KB · Nói tiếng Trung (theo nền tảng) · 4/10/2026",
+          "meta": "720p · 12 KB · Nói tiếng Trung (theo nền tảng) · 6/10/2026"
         },
         "errors": []
       },
@@ -7983,6 +9491,9 @@
         "value": {
           "settings": {
             "gender": "Male",
+            "autoGender": true,
+            "multiVoice": true,
+            "cutOutro": true,
             "rate": 15,
             "voices": {},
             "voiceBy": {
@@ -8007,7 +9518,7 @@
             "genre": "",
             "styleNote": "",
             "musicVol": 0.25,
-            "origVol": 0,
+            "origVol": 0.2,
             "duck": true,
             "review": false,
             "subStyle": {
@@ -8022,9 +9533,10 @@
               "bold": true,
               "position": "bottom",
               "margin": 6
-            }
+            },
+            "bedV": 2
           },
-          "hash": 1200610600,
+          "hash": 1672958743,
           "stored": null
         },
         "errors": []
@@ -8032,7 +9544,7 @@
       "open": {
         "value": {
           "open": true,
-          "state": 954028562,
+          "state": -1076517082,
           "langs": [
             "1 · Tiếng Việt",
             "2 · Tiếng Anh",
@@ -8055,7 +9567,7 @@
           "voiceNote": "",
           "voiceRows": 32,
           "cookies": [
-            "YouTubechưa có",
+            "YouTubechưa cóĐăng nhập",
             "TikTokchưa cóĐăng nhập",
             "Facebookchưa có",
             "Douyinchưa cóĐăng nhập",
@@ -8201,6 +9713,9 @@
         "value": {
           "stored": {
             "gender": "Male",
+            "autoGender": false,
+            "multiVoice": true,
+            "cutOutro": true,
             "rate": 20,
             "voices": {},
             "voiceBy": {
@@ -8219,7 +9734,7 @@
             "genre": "movie",
             "styleNote": "Giữ nguyên tên nhân vật",
             "musicVol": 0.25,
-            "origVol": 0,
+            "origVol": 0.2,
             "duck": true,
             "review": false,
             "subStyle": {
@@ -8234,10 +9749,11 @@
               "bold": false,
               "position": "top",
               "margin": 10
-            }
+            },
+            "bedV": 2
           },
           "same": true,
-          "hash": -279080490
+          "hash": -1978454384
         },
         "errors": []
       },
@@ -8255,6 +9771,9 @@
         "value": {
           "settings": {
             "gender": "Male",
+            "autoGender": true,
+            "multiVoice": true,
+            "cutOutro": true,
             "rate": 15,
             "voices": {},
             "voiceBy": {
@@ -8279,7 +9798,7 @@
             "genre": "",
             "styleNote": "",
             "musicVol": 0.25,
-            "origVol": 0,
+            "origVol": 0.2,
             "duck": true,
             "review": false,
             "subStyle": {
@@ -8294,10 +9813,11 @@
               "bold": true,
               "position": "bottom",
               "margin": 6
-            }
+            },
+            "bedV": 2
           },
-          "hash": 1200610600,
-          "form": 954028562
+          "hash": 1672958743,
+          "form": -1076517082
         },
         "errors": []
       },
@@ -8368,7 +9888,7 @@
           "helpWhileTyping": false,
           "help": {
             "open": true,
-            "rows": 14,
+            "rows": 15,
             "first": "Ctrl + K  hoặc  /",
             "title": "Phím tắt"
           },
@@ -8402,7 +9922,7 @@
             "3/20"
           ],
           "sum": [
-            "✓ 1 đã lưu · ⏭ 1 đã có · ✗ 1 lỗi"
+            "✓ 1 đã lưu · ⏭ 1 bỏ qua · ✗ 1 lỗi"
           ],
           "cur": [
             "Đang xử lý: Video đang xử lý"

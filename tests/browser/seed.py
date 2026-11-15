@@ -74,7 +74,8 @@ quy_trinh.create(
     "Quy trình A", WorkflowOptions(mode="dub", langs=["vi", "en"], gender="Female"), ["YouTube"], 5,
     {"enabled": False, "mode": "interval", "every_hours": 6}, {"profiles": ["pr1"], "limit": 10},
 )
-wfs = json.loads(quy_trinh.WORKFLOWS_FILE.read_text(encoding="utf-8"))
-wfs[0].update(id="wf-test", created_at="2026-10-01T08:00:00")
-quy_trinh.WORKFLOWS_FILE.write_text(json.dumps(wfs, ensure_ascii=False, indent=2), encoding="utf-8")
+# Đọc/ghi qua `_load`/`_save` của service (lớp `luu_tru`): từ 06/11/2026 quy trình nằm trong SQLite (`autoreup.db`), không còn file workflows.json
+wfs = quy_trinh._load()
+wfs[0].update(id="0000000000a1", created_at="2026-10-01T08:00:00")      # mã đúng dạng thật (12 ký tự hex): route ảnh nền mẫu từ chối mã khác (404)
+quy_trinh._save(wfs)
 print(f"đã tạo dữ liệu mẫu ở {DATA}")

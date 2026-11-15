@@ -89,11 +89,16 @@ const scheduleSave = {
         P().querySelector('.wfa-mode input[value=dub]').click(); await wait(50); return r;`)],
     ["regions", saveRun(`await ensure('Dựng lại video có tiếng lồng', true); await ensure('Tự chỉnh sửa video sau khi dựng', true);
         await ensure('Che các vùng cố định', true);
-        const add = () => [...P().querySelectorAll('.wfa-regions button')].find((b) => b.textContent.includes('Thêm vùng'));
-        add().click(); await wait(20); add().click(); await wait(20);
-        const first = P().querySelectorAll('.wfa-regions .wfa-row')[0].querySelectorAll('input[type=number]');
-        set(first[0], '10'); set(first[2], '30');
-        return { rows: P().querySelectorAll('.wfa-regions .wfa-row').length, ...(await doSave()) };`)],
+        // Từ 11/11/2026 vùng che được VẼ bằng cách kéo chuột trên khung demo (waAutoEditStage), không còn nút "Thêm vùng": giả lập hai lần kéo
+        const stage = P().querySelector('.wfa-regions .wfa-rg-stage'); stage.scrollIntoView(); await wait(20);
+        const ve = async (x0, y0, x1, y1) => {
+          const b = stage.getBoundingClientRect();
+          const at = (x, y) => ({ clientX: b.left + b.width * x, clientY: b.top + b.height * y, button: 0, pointerId: 1, bubbles: true });
+          stage.dispatchEvent(new PointerEvent('pointerdown', at(x0, y0))); stage.dispatchEvent(new PointerEvent('pointermove', at(x1, y1)));
+          stage.dispatchEvent(new PointerEvent('pointerup', at(x1, y1))); await wait(20);
+        };
+        await ve(0.1, 0.1, 0.4, 0.3); await ve(0.5, 0.6, 0.9, 0.8);
+        return { rows: stage.querySelectorAll('.wfa-rg[data-kind=region]').length, ...(await doSave()) };`)],
     ["without-product", saveRun(`await ensure('Lưu video thành phẩm vào Kho', false); return await doSave();`)],
   ],
 };
@@ -442,6 +447,11 @@ if (!window.__runStub) {
     }
     if (u === '/api/edit/jobs/dj1') return json({ status: 'done', id: 'dj1', name: 'tv-base', files: [], files_public: [], meta: INFO,
       result: { langs: [{ code: 'vi', name: 'Tiếng Việt' }], lines: 2, src_lang: 'zh', has_video: false } });
+    // Bước kiểm tra kết nối AI bắt buộc trước khi chạy (pages/flow/preflight.js, từ 16/10/2026): server thử nghiệm không đăng nhập AI nào nên
+    // nó báo lỗi rồi mở hộp thoại chờ người bấm, kịch bản treo tới hết giờ. Trả "đã đăng nhập, kết nối tốt"; không ghi vào danh sách lời gọi.
+    const pf = typeof WF_PF_TOOLS !== 'undefined' ? WF_PF_TOOLS : [];
+    if (m === 'GET' && pf.some((t) => t.status === u)) return json({ browser: 'edge', logged_in_at: '2026-10-01T00:00:00' });
+    if (m === 'POST' && pf.some((t) => t.test === u)) return json({ ok: true, ms: 5 });
     return real(url, opts);
   };
   window.wfrAsk = async (cues, lang, title) => { window.__review = { cues, lang, title }; return cues.map((c) => [c[0], c[1], c[2] + '!']); };
