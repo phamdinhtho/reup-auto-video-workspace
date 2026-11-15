@@ -588,6 +588,20 @@ def bu_buoc_xoa(item_id: str, cac_khoa: list | tuple | None = None) -> bool:
         return True
 
 
+def clear_meta_vi(item_id: str) -> bool:
+    """Bỏ tên / mô tả / hashtag đã viết lại của một mục (bấm làm lại bước "Viết lại tên và mô tả": lần chạy sau AI viết mới). True nếu có gì bị bỏ."""
+    if not LIBRARY_ENABLED:
+        return False
+    with _index_lock:
+        items = _load_index()
+        item = next((i for i in items if i.get("id") == item_id), None)
+        if not item or "meta_vi" not in item:
+            return False
+        item.pop("meta_vi", None)
+        _save_index(items)
+    return True
+
+
 def save_meta_vi(item_id: str, key: str, title: str, desc: str, tags: list | None = None) -> bool:
     if not LIBRARY_ENABLED:
         return False

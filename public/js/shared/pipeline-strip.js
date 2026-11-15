@@ -18,14 +18,17 @@ const pipeName = (s) => (PIPE_SHORT[s.key] || [s.label])[0];
 // Dải gộp các công đoạn thành 6 yếu tố (cộng nhóm Thành phẩm và Đăng bài khi có), cùng cách gộp với trang Kết quả video (`san_sang.NHOM_HIEN_THI` ở backend):
 // 1 Nhận video gốc, 2 Trích xuất lời thoại và mốc thời gian, 3 Dịch nội dung và biên tập phụ đề, 4 Lồng tiếng và trộn âm, 5 Chỉnh sửa tự động và dựng video,
 // 6 Kiểm tra thành phẩm. CHỈ là lớp trình bày: mã công đoạn, chữ ký và việc chạy lại vẫn theo từng công đoạn (`members`).
+const PIPE_DOC_LAP_TEN = { meta: "Viết lại tên và mô tả", newcover: "Ảnh bìa mới bằng AI", cover: "Ảnh bìa tiếng Việt" };
 const PIPE_NHOM = [
   { id: "nhan_video", ten: () => "Nhận video gốc", ngan: "Nhận video", icon: "ui-download", keys: ["download"] },
   { id: "trich_xuat", ten: () => "Trích xuất lời thoại và mốc thời gian", ngan: "Lời thoại", icon: "ui-captions", keys: ["transcript", "gender"] },
-  { id: "dich", ten: (k) => (k.includes("translate") ? "Dịch nội dung và biên tập phụ đề" : "Viết lại tên và mô tả"), ngan: "Dịch", icon: "ui-globe", keys: ["meta", "translate"] },
+  { id: "dich", ten: (k) => (k.includes("translate") ? "Dịch nội dung và biên tập phụ đề" : "Viết lại tên và mô tả"), ngan: "Dịch", icon: "ui-globe", keys: ["translate"] },
   { id: "long_tieng", ten: () => "Lồng tiếng và trộn âm", ngan: "Lồng tiếng", icon: "ui-mic", keys: ["voice"] },
   { id: "dung", ten: (k) => (k.includes("edit") && k.includes("render") ? "Chỉnh sửa tự động và dựng video" : k.includes("render") ? "Dựng video" : "Chỉnh sửa tự động"), ngan: "Dựng video", icon: "ui-film", keys: ["render", "edit"] },
   { id: "kiem_tra", ten: () => "Kiểm tra thành phẩm", ngan: "Kiểm tra", icon: "ui-eye", keys: ["qc"] },
-  { id: "thanh_pham", ten: (k) => (k.length > 1 ? "Lưu thành phẩm và ảnh bìa" : k[0] === "product" ? "Lưu thành phẩm vào Kho" : "Ảnh bìa"), ngan: "Thành phẩm", icon: "ui-package", keys: ["product", "newcover", "cover"] },
+  { id: "thanh_pham", ten: () => "Lưu thành phẩm vào Kho", ngan: "Thành phẩm", icon: "ui-package", keys: ["product"] },
+  // Bước ĐỘC LẬP (16/11/2026, khớp DOC_LAP ở backend/tang/services/san_sang.py): chạy song song với chuỗi, làm lại không kéo theo bước khác
+  { id: "doc_lap", ten: (k) => (k.length > 1 ? "Bước độc lập: tên, mô tả và ảnh bìa" : PIPE_DOC_LAP_TEN[k[0]]), ngan: "Độc lập", icon: "ui-image", keys: ["meta", "newcover", "cover"] },
   { id: "publish", ten: () => "Gửi sang Studio", ngan: "Đăng bài", icon: "ui-upload", keys: ["publish"] },
 ];
 const PIPE_UU_TIEN = ["running", "failed", "stale", "pending", "done"];   // trạng thái của nhóm = trạng thái "xấu nhất" của các công đoạn đang dùng trong nhóm

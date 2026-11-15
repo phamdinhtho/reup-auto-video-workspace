@@ -150,12 +150,16 @@ def _ap_truc_tiep(buoc: list, live: dict, bay_gio: float) -> list:
 NHOM_HIEN_THI = (                         # (mã nhóm, các công đoạn thuộc nhóm) theo 6 yếu tố người dùng nêu 13/11/2026, thêm nhóm thành phẩm (tuỳ chọn) ở cuối
     ("nhan_video", ("download",)),                          # 1. Nhận video gốc
     ("trich_xuat", ("transcript", "gender")),               # 2. Trích xuất lời thoại và mốc thời gian (kèm các bước phân tích khác: nhận dạng giọng nam/nữ)
-    ("dich", ("meta", "translate")),                        # 3. Dịch nội dung và biên tập phụ đề
+    ("dich", ("translate",)),                               # 3. Dịch nội dung và biên tập phụ đề (viết lại tên và mô tả là bước độc lập, xem DOC_LAP)
     ("long_tieng", ("voice",)),                             # 4. Lồng tiếng và trộn âm
     ("dung", ("render", "edit")),                           # 5. Chỉnh sửa tự động (nếu có) và dựng video
     ("kiem_tra", ("qc",)),                                  # 6. Kiểm tra thành phẩm
-    ("thanh_pham", ("product", "newcover", "cover")),       # lưu thành phẩm và ảnh bìa (chỉ khi quy trình lưu thành phẩm)
+    ("thanh_pham", ("product",)),                           # 7. Lưu thành phẩm vào Kho (chỉ khi quy trình lưu thành phẩm)
 )
+# Bước ĐỘC LẬP (16/11/2026, người dùng: "thiết kế giao diện thành 2 đoạn, đoạn không phụ thuộc và đoạn phụ thuộc các bước với nhau", chọn hai cột cạnh nhau):
+# chạy bên cạnh chuỗi chính, không bước nào của chuỗi cần chúng, làm lại không kéo theo bước khác của chuỗi. Không thuộc nhóm nào: mỗi bước một thẻ ở đoạn
+# "Các bước độc lập" (`doan: "doc_lap"`, kèm `can` = bước nó cần). Ảnh bìa mới được tạo sớm ngay khi có tên đã dịch (`quy_trinh._anh_bia_moi_som`).
+DOC_LAP = ("meta", "newcover", "cover")       # viết lại tên và mô tả: độc lập từ 16/11/2026 ("bước đó cũng là độc lập")
 
 
 def _nhan_nhom(nhom: str, khoa: set, nhan_goc: str) -> str:
@@ -225,7 +229,22 @@ def _lam_lai(tv: list) -> list:
     (chỉnh sửa cần video đã dựng). Mỗi mục {key, label, keo_theo}: `keo_theo` = làm lại nó kéo theo công đoạn khác. Tải về không làm lại được."""
     khoa = [x["key"] for x in tv]
     return [{"key": x["key"], "label": x["label"], "keo_theo": len(chuan.descendants(x["key"])) > 1} for x in tv
-            if x["key"] != "download" and not any(k != x["key"] and k in chuan.ancestors(x["key"]) for k in khoa)]
+            if x["key"] != "download" and not any(k not in (x["key"], "download") and k in chuan.ancestors(x["key"]) for k in khoa)]   # Tải về không làm lại được: không tính là bước "đứng trước" trong thẻ
+
+
+def _can_buoc(key: str, co: set) -> list:
+    """Tên các bước đang áp dụng mà công đoạn `key` cần ngay (bước không áp dụng thì đi tiếp lên bước nó cần), cho dòng "Cần: ..." của thẻ bước độc lập."""
+    ra: list = []
+
+    def di(k: str) -> None:
+        for n in chuan.BY_KEY[k].needs:
+            if n in co:
+                if n not in ra:
+                    ra.append(n)
+            else:
+                di(n)
+    di(key)
+    return [chuan.BY_KEY[n].label.split(" (")[0] for n in ra if not any(o != n and n in chuan.ancestors(o) for o in ra)]   # tên ngắn: "Lời gốc"
 
 
 def gop_hien_thi(ap_dung: list, nguon: dict | None = None) -> list:
@@ -248,7 +267,10 @@ def gop_hien_thi(ap_dung: list, nguon: dict | None = None) -> list:
     for g in ra:
         tv = g["thanh_vien"]
         if "key" in g:
-            out.append({**g, "lam_lai": _lam_lai(tv)})
+            rieng = {**g, "lam_lai": _lam_lai(tv), "doan": "doc_lap" if g["key"] in DOC_LAP else "noi_tiep"}
+            if rieng["doan"] == "doc_lap":
+                rieng["can"] = _can_buoc(g["key"], {x["key"] for x in ap_dung})
+            out.append(rieng)
             continue
         dau = tv[0]
         so = lambda khoa: [x[khoa] for x in tv if isinstance(x.get(khoa), (int, float)) and not isinstance(x.get(khoa), bool)]   # noqa: E731
@@ -261,7 +283,7 @@ def gop_hien_thi(ap_dung: list, nguon: dict | None = None) -> list:
             nhan = " + ".join(_ten_ngan(x["label"]) for x in tv)
         chay = next((x for x in tv if x["state"] == chuan.RUNNING), None)
         cu = next((x for x in tv if x["state"] == chuan.STALE), None)
-        m = {**dau, "label": nhan, "state": trang_thai, "thanh_vien": tv, "lam_lai": _lam_lai(tv),
+        m = {**dau, "label": nhan, "state": trang_thai, "thanh_vien": tv, "lam_lai": _lam_lai(tv), "doan": "noi_tiep",
              "steps": [s for x in tv for s in (x.get("steps") or [])], "nhom": g["nhom"],
              "error": next((x["error"] for x in tv if x.get("error")), None),
              "at": max((x["at"] for x in tv if x.get("at")), default=None),

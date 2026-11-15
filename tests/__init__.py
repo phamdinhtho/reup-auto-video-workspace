@@ -11,6 +11,10 @@ os.environ.setdefault("TRINH_DUYET_HIEN", "0")
 # Không tự đọc phụ đề trên hình bằng RapidOCR mỗi lần test gọi `phu_de_meta.run` (chậm, kết quả theo máy); test của `chinh_gio_ocr` tự bật lại.
 os.environ.setdefault("META_CHINH_GIO_OCR", "0")
 
+# Không tạo ảnh bìa mới SỚM ở luồng nền mỗi lần test chạy một video (`quy_trinh._bat_dau_anh_bia_som` sẽ gọi AI tạo ảnh thật, và luồng nền ghi công đoạn
+# lẫn vào thứ tự mà test kiểm); test của ảnh bìa sớm (tests/tu_dong_hoa/test_anh_bia_som.py) tự bật lại.
+os.environ.setdefault("ANH_BIA_SOM", "0")
+
 # Cũng không bao giờ đọc/ghi thư mục dữ liệu thật `data/` khi chạy test: cấu hình AI web chat (data/webchat.json, chatgptweb.json...) đang bật trên máy
 # làm test dịch/viết nội dung thật sự mở trình duyệt và gọi DeepSeek/ChatGPT (chậm hàng trăm giây, kết quả đổi theo máy). Test nào cần cấu hình
 # thì tự patch `CONFIG_FILE` của module như trước. Đồng thời tách luôn cơ sở dữ liệu (lỗi AI web chat được ghi tự động khi hàm AI bị mock cho lỗi).

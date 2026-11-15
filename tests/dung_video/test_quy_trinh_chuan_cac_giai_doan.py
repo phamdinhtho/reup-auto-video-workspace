@@ -38,10 +38,10 @@ class GraphTest(unittest.TestCase):
 
     def test_enabled_follows_options(self):
         keys = lambda o: [s.key for s in quy_trinh_chuan.enabled(o)]   # noqa: E731
-        self.assertEqual(keys(_opts()), ["download", "transcript", "translate", "voice", "render", "qc", "product"])
+        self.assertEqual(keys(_opts()), ["download", "transcript", "meta", "translate", "voice", "render", "qc", "product"])   # meta: viết lại tên và mô tả (cả chế độ dịch từ 16/11/2026)
         full = _opts(auto_edit=AutoEdit(trim_start=3), thumb_vi=True, auto_gender=True, dang=_dang())
-        self.assertEqual(keys(full), [s.key for s in quy_trinh_chuan.STAGES if s.key not in ("meta", "newcover")])   # meta và newcover chỉ có ở chế độ giữ video gốc
-        self.assertEqual(keys(_opts(auto_gender=True)), ["download", "transcript", "gender", "translate", "voice", "render", "qc", "product"])
+        self.assertEqual(keys(full), [s.key for s in quy_trinh_chuan.STAGES if s.key != "newcover"])
+        self.assertEqual(keys(_opts(auto_gender=True)), ["download", "transcript", "meta", "gender", "translate", "voice", "render", "qc", "product"])
         self.assertEqual(keys(_opts(render=False)), ["download", "transcript", "translate", "voice"])
         self.assertEqual(keys(_opts(mode="original", auto_edit=AutoEdit(trim_start=3))), ["download", "edit", "product"])
         # giữ video gốc: viết lại tên/mô tả, lưu thành phẩm và ảnh bìa mới là các công đoạn riêng (trước đây quy trình này chỉ thấy MỘT bước)
@@ -59,7 +59,7 @@ class GraphTest(unittest.TestCase):
         # Ảnh bìa mới không cần video đã dựng (15/11/2026, xem test_buoc_doc_lap.py): làm lại Dựng video không kéo theo nó
         self.assertEqual(quy_trinh_chuan.descendants("render"), ["render", "edit", "qc", "product", "publish"])
         self.assertEqual(quy_trinh_chuan.descendants("cover"), ["cover", "publish"])
-        self.assertEqual(quy_trinh_chuan.descendants("transcript")[:4], ["transcript", "gender", "translate", "voice"])
+        self.assertEqual(quy_trinh_chuan.descendants("transcript")[:5], ["transcript", "meta", "gender", "translate", "voice"])
         self.assertNotIn("cover", quy_trinh_chuan.descendants("transcript"))
 
 
@@ -76,10 +76,10 @@ class SignatureTest(unittest.TestCase):
         self.assertEqual(self._changed(gender="Male"), {"voice", "render", "edit", "qc", "product", "publish"})
 
     def test_changing_translation_style_invalidates_from_translate(self):
-        self.assertEqual(self._changed(genre="movie"), {"translate", "voice", "render", "edit", "qc", "product", "publish"})
+        self.assertEqual(self._changed(genre="movie"), {"meta", "translate", "voice", "render", "edit", "qc", "product", "publish"})   # tên/mô tả viết theo thể loại
 
     def test_changing_source_language_invalidates_everything_after_download(self):
-        self.assertEqual(self._changed(src_lang="zh"), {"transcript", "translate", "voice", "render", "edit", "qc", "product", "publish"})
+        self.assertEqual(self._changed(src_lang="zh"), {"transcript", "meta", "translate", "voice", "render", "edit", "qc", "product", "publish"})
 
     def test_changing_cover_option_touches_only_cover_and_publish(self):
         self.assertEqual(self._changed(thumb_vi=False), {"cover", "publish"})
@@ -135,7 +135,7 @@ class DescribeTest(LibraryCase):
         self.assertEqual(st["download"], "done")
         self.assertEqual(st["transcript"], "pending")
         self.assertEqual(st["edit"], "off")
-        self.assertEqual(quy_trinh_chuan.next_runs(self.item(), _opts()), ["transcript", "translate", "voice", "render", "qc", "product"])
+        self.assertEqual(quy_trinh_chuan.next_runs(self.item(), _opts()), ["transcript", "meta", "translate", "voice", "render", "qc", "product"])
 
     def test_recorded_success_is_done_until_options_change(self):
         o = _opts()

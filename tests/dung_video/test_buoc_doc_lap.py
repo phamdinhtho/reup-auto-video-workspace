@@ -30,26 +30,33 @@ class DoThiTest(unittest.TestCase):
         self.assertEqual(chuan.descendants("newcover"), ["newcover"])
 
     def test_doi_ten_thi_anh_bia_moi_lam_lai(self):
-        self.assertIn("newcover", chuan.descendants("translate"))          # tên in lên ảnh là tên đã dịch
-        self.assertIn("newcover", chuan.descendants("meta"))               # giữ video gốc: tên đã viết lại
+        self.assertIn("newcover", chuan.descendants("meta"))               # tên in lên ảnh là tên đã viết lại (cả hai chế độ, từ 16/11/2026)
+        self.assertIn("newcover", chuan.descendants("transcript"))         # tên viết theo lời gốc
+        self.assertNotIn("newcover", chuan.descendants("translate"))       # dịch lại lời thoại không đổi tên
 
     def test_phu_thuoc_theo_che_do(self):
-        self.assertEqual(chuan.deps("newcover", DUB), ["translate"])
+        self.assertEqual(chuan.deps("newcover", DUB), ["meta"])
+        self.assertEqual(chuan.deps("meta", DUB), ["transcript"])
         goc = {"mode": "original", "save_product": True, "new_cover": True, "rewrite_meta": True}
         self.assertEqual(chuan.deps("newcover", goc), ["meta"])
         self.assertEqual(chuan.deps("newcover", {**goc, "rewrite_meta": False}), ["download"])
-        self.assertEqual(chuan.deps("newcover", DUB, cu=True), ["product"])            # đồ thị cũ
+        self.assertEqual(chuan.deps("newcover", DUB, cu=0), ["product"])               # đồ thị cũ trước 15/11
+        self.assertEqual(chuan.deps("newcover", DUB, cu=1), ["translate"])             # đồ thị 15/11
+        self.assertEqual(chuan.deps("product", DUB, cu=0), ["qc"])                     # chế độ dịch chưa có `meta`
+        self.assertEqual(chuan.deps("meta", goc), ["download"])                        # giữ video gốc: không có lời gốc, như trước
 
-    def test_chi_chu_ky_anh_bia_moi_khac_giua_hai_do_thi(self):
-        moi, cu = chuan.signatures({"id": "a", "size": 1}, DUB), chuan.signatures({"id": "a", "size": 1}, DUB, cu=True)
-        self.assertEqual([k for k in moi if moi[k] != cu.get(k)], ["newcover"])
+    def test_chi_chu_ky_thanh_pham_va_anh_bia_moi_khac_giua_cac_do_thi(self):
+        moi = chuan.signatures({"id": "a", "size": 1}, DUB)
+        for v in range(chuan.SO_DO_THI_CU):
+            cu = chuan.signatures({"id": "a", "size": 1}, DUB, cu=v)
+            self.assertEqual([k for k in moi if moi[k] != cu.get(k)], ["product", "newcover"], v)
 
 
 class ChuKyCuTest(unittest.TestCase):
     """Video đã xử lý trước khi tách: mọi bản ghi mang chữ ký theo đồ thị cũ."""
 
     def _item(self, sig_newcover):
-        sigs = chuan.signatures({"id": "a", "size": 1}, DUB, cu=True)
+        sigs = chuan.signatures({"id": "a", "size": 1}, DUB, cu=0)
         stages = {k: {"status": "success", "sig": v} for k, v in sigs.items()}
         stages["newcover"]["sig"] = sig_newcover(sigs)
         return {"id": "a", "size": 1, "stages": stages}
@@ -325,7 +332,7 @@ class NutLamLaiTest(KhoTamBase):
 
 class NangChuKyTest(KhoTamBase):
     def test_nang_chu_ky_truoc_khi_xoa_buoc_truoc_thi_anh_bia_van_xong(self):
-        cu = chuan.signatures(lib.get_item("a"), DUB, cu=True)
+        cu = chuan.signatures(lib.get_item("a"), DUB, cu=0)
         chuan.record("a", {k: chuan.make_record("success", v) for k, v in cu.items()})
         doi = {**DUB, "sub_style": {"box": True}}
         self.assertEqual(chuan.nang_chu_ky("a", doi), ["newcover"])
@@ -350,10 +357,11 @@ class NutLamLaiTrenTheTest(unittest.TestCase):
 
     def test_moi_buoc_doc_lap_mot_nut(self):
         the = self._the(["download", "transcript", "gender", "translate", "voice", "render", "edit", "qc", "product", "newcover", "cover"])
-        self.assertEqual(the["thanh_pham"], ["product", "newcover", "cover"])
+        self.assertEqual(the["thanh_pham"], ["product"])
         self.assertEqual(the["dung"], ["render"])                          # chỉnh sửa cần video đã dựng: làm lại theo Dựng video
         self.assertEqual(the["trich_xuat"], ["transcript"])
-        self.assertEqual(the["nhan_video"], [])
+        self.assertEqual(the["nhan_video"], [])                            # tải về không làm lại được
+        self.assertEqual((the["newcover"], the["cover"]), (["newcover"], ["cover"]))     # bước độc lập: mỗi bước một thẻ, một nút
 
     def test_keo_theo(self):
         ap_dung = [{"key": k, "label": chuan.BY_KEY[k].label, "state": chuan.DONE, "steps": [], "error": None, "at": None} for k in ("render", "edit", "product", "newcover")]

@@ -62,6 +62,7 @@ def _buoc_khoi_dong_kho() -> bool:
         reconcile_library_flow()    # dấu quy trình của Kho khớp lại với các tác vụ vừa nạp
         try:
             bo_sung_cong_doan.bo_sung()   # một lần: bù bản ghi công đoạn meta/product/newcover cho video đã xử lý trước đó (xem bo_sung_cong_doan.py)
+            bo_sung_cong_doan.bo_sung_meta_che_do_dich()   # một lần: bước Viết lại tên và mô tả của chế độ dịch (ghi nhận từ 16/11/2026)
             chuyen_quy_trinh.chuyen()   # một lần: cấu hình lấy video / đăng cũ của quy trình thành việc lịch TẮT ở tầng Lưu trữ / Studio (xem chuyen_quy_trinh.py)
         except HTTPException:
             raise

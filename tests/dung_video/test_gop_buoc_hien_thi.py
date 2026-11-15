@@ -22,8 +22,10 @@ class GopHienThiTest(unittest.TestCase):
               b("qc", label="Kiểm tra thành phẩm"), b("product"), b("newcover")]
         out = san_sang.gop_hien_thi(ap)
         self.assertEqual([g["label"] for g in out], ["Nhận video gốc", "Trích xuất lời thoại và mốc thời gian (kèm nhận dạng giọng)", "Dịch nội dung và biên tập phụ đề",
-                                                       "Lồng tiếng và trộn âm", "Chỉnh sửa tự động và dựng video", "Kiểm tra thành phẩm", "Lưu thành phẩm và ảnh bìa"])
-        self.assertEqual([[m["key"] for m in g["thanh_vien"]] for g in out], [["download"], ["transcript", "gender"], ["translate"], ["voice"], ["render", "edit"], ["qc"], ["product", "newcover"]])
+                                                       "Lồng tiếng và trộn âm", "Chỉnh sửa tự động và dựng video", "Kiểm tra thành phẩm", "product", "newcover"])
+        # Ảnh bìa mới là bước ĐỘC LẬP (16/11/2026): thẻ riêng ở đoạn "Các bước độc lập", không gộp với Lưu thành phẩm
+        self.assertEqual([[m["key"] for m in g["thanh_vien"]] for g in out], [["download"], ["transcript", "gender"], ["translate"], ["voice"], ["render", "edit"], ["qc"], ["product"], ["newcover"]])
+        self.assertEqual([g["doan"] for g in out], ["noi_tiep"] * 7 + ["doc_lap"])
 
     def test_khong_chinh_sua_thi_giu_nhan_dung_video(self):
         out = san_sang.gop_hien_thi([b("render", label="Dựng video"), b("qc")])

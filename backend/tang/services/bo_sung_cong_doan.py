@@ -55,3 +55,38 @@ def bo_sung() -> dict:
     lich_tang.dat_meta(DAU, time.strftime("%Y-%m-%dT%H:%M:%S"))
     log.info("Đã bù bản ghi công đoạn mới cho video cũ: %s", ra)
     return ra
+
+
+DAU_META_DICH = "da_bo_sung_meta_che_do_dich"
+BANG_CHUNG_META_DICH = ("translate", "voice", "render", "edit", "qc", "product")
+
+
+def bo_sung_meta_che_do_dich() -> int:
+    """Từ 16/11/2026 bước "Viết lại tên và mô tả" (`meta`) áp dụng cả chế độ dịch và là bước bắt buộc của thành phẩm, nhưng trước đó ở chế độ này nó chạy mà KHÔNG
+    được ghi nhận (`quy_trinh._build_request` luôn viết lại tên ngay trước khi tạo tác vụ lồng tiếng). Video đã qua bước đó mà thiếu bản ghi sẽ bị coi là chưa làm:
+    cổng Studio chặn và quy trình tự đặt lại rồi xử lý lại hàng loạt. Bằng chứng đã qua: có bản ghi của một công đoạn sau nó (`BANG_CHUNG_META_DICH`), có tác vụ
+    lồng tiếng (`flow.job_id`) hoặc có thành phẩm. Chỉ chạy MỘT lần (dấu `DAU_META_DICH`). Trả số video được bù."""
+    if lich_tang.lay_meta(DAU_META_DICH):
+        return 0
+    muc = kho.list_items()
+    co_thanh_pham = {(p.get("product") or {}).get("source_id") for p in muc if p.get("product")}
+    so = 0
+    for n in muc:
+        if n.get("product"):
+            continue
+        da_co = n.get("stages") if isinstance(n.get("stages"), dict) else {}
+        if "meta" in da_co:
+            continue
+        if not (any(k in da_co for k in BANG_CHUNG_META_DICH) or (n.get("flow") or {}).get("job_id") or n["id"] in co_thanh_pham):
+            continue
+        opts, _ten = san_sang._tuy_chon(n)
+        if opts is None or opts.get("mode", "dub") != "dub":      # không biết quy trình, hoặc chế độ giữ video gốc (đã ghi nhận `meta` từ trước): để nguyên
+            continue
+        sig = chuan.signatures(n, opts).get("meta")
+        if sig:
+            chuan.record(n["id"], {"meta": chuan.make_record("success", sig, steps=[{"name": "Viết lại tên, mô tả và hashtag", "status": "done",
+                                                                                    "detail": "Bù bản ghi: video xử lý trước khi bước này được ghi nhận"}])})
+            so += 1
+    lich_tang.dat_meta(DAU_META_DICH, time.strftime("%Y-%m-%dT%H:%M:%S"))
+    log.info("Đã bù bản ghi bước Viết lại tên và mô tả (chế độ dịch) cho %d video", so)
+    return so

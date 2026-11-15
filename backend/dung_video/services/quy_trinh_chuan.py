@@ -59,10 +59,11 @@ class Stage:
     options: tuple = ()                        # khoá tuỳ chọn quy trình làm đổi kết quả của công đoạn này
     when: Callable[[dict], bool] = lambda o: True   # công đoạn có áp dụng với tuỳ chọn này không
     optional: bool = False                     # bật riêng theo quy trình: video xong mà chưa từng ghi nhận thì coi là không dùng
-    # Phụ thuộc CŨ, trước khi công đoạn được tách khỏi dây chuyền (`needs` đổi): bản ghi ghi theo đồ thị cũ vẫn là "xong" khi chữ ký của nó khớp chữ ký tính
-    # theo đồ thị cũ (`signatures(..., cu=True)`). Không có thì đổi `needs` làm chữ ký đổi theo và MỌI video đã xử lý thành "cần làm lại" (cổng Studio chặn
-    # hàng loạt, quy trình tự làm lại hàng loạt). Bản ghi mới luôn ghi theo đồ thị mới.
-    needs_cu: tuple | None = None
+    # Phụ thuộc CŨ, mỗi phần tử là `needs` của một ĐỒ THỊ CŨ (đồ thị cũ thứ v dùng `needs_cu[v]`, công đoạn có ít phần tử hơn dùng phần tử cuối, không có thì
+    # dùng `needs`): bản ghi ghi theo một đồ thị cũ vẫn là "xong" khi chữ ký của nó khớp chữ ký tính theo đồ thị đó (`signatures(..., cu=v)`). Không có thì đổi
+    # phụ thuộc làm chữ ký đổi theo và MỌI video đã xử lý thành "cần làm lại" (cổng Studio chặn hàng loạt, quy trình tự làm lại hàng loạt). Bản ghi mới luôn
+    # ghi theo đồ thị hiện tại. Đổi `when` của một công đoạn làm đổi phụ thuộc thật của công đoạn khác thì ghi phụ thuộc hiệu lực cũ của công đoạn kia vào đây.
+    needs_cu: tuple = ()
 
 
 # Thứ tự trong danh sách cũng là thứ tự chạy (mỗi công đoạn chỉ cần công đoạn đứng trước nó).
@@ -71,9 +72,12 @@ STAGES = (
     # 07/11/2026: ba công đoạn trước đây không được ghi nhận nên quy trình giữ video gốc chỉ thấy MỘT bước (Tải về) và cổng vào hàng chờ Studio không kiểm được gì.
     # `meta` chỉ có ở chế độ giữ video gốc (chế độ dịch viết lại tên/mô tả ngay trong công đoạn `translate`). Thêm công đoạn mới KHÔNG đổi chữ ký của công đoạn cũ
     # (chữ ký chỉ gồm tuỳ chọn riêng và công đoạn đứng trước), nên dấu đã ghi không bị STALE.
-    Stage("meta", "Viết lại tên và mô tả", ("download",), ("rewrite_meta", "genre", "style_note"),
-          lambda o: _original(o) and bool(o.get("rewrite_meta")) and _saves(o), optional=True),
     Stage("transcript", "Lời gốc (phụ đề / chữ trên hình / nhận dạng giọng)", ("download",), ("src_lang", "hard_subs", "hard_sub_lang"), _dub),
+    # 16/11/2026 (người dùng: "bước biên tập tên video và mô tả đâu", "bước đó cũng là độc lập"): chế độ dịch cũng có bước này (trước đó tên/mô tả vẫn được viết
+    # lại trong `quy_trinh._build_request` nhưng không ghi nhận, trang Kết quả còn ghi "không dùng"). Cần LỜI GỐC (tên viết theo lời thoại, không theo bản dịch);
+    # chế độ giữ video gốc không có lời gốc nên nối thẳng về Tải về như trước (chữ ký không đổi).
+    Stage("meta", "Viết lại tên và mô tả", ("transcript",), ("rewrite_meta", "genre", "style_note"),
+          lambda o: (_dub(o) or (_original(o) and bool(o.get("rewrite_meta")))) and _saves(o), optional=True),
     Stage("gender", "Nhận dạng giọng nam/nữ", ("transcript",), ("auto_gender", "multi_voice"),
           lambda o: _dub(o) and bool(o.get("auto_gender")), optional=True),
     Stage("translate", "Dịch", ("transcript",), ("langs", "genre", "style_note", "cut_outro"), _dub),
@@ -82,12 +86,14 @@ STAGES = (
     Stage("render", "Dựng video", ("voice",), ("burn_subs", "sub_credit", "sub_style", "hard_subs", "hard_sub_lang", "cover"), _renders),
     Stage("edit", "Chỉnh sửa tự động", ("render", "download"), ("auto_edit",), _edits, optional=True),
     Stage("qc", "Kiểm tra thành phẩm", ("render", "edit"), (), _renders),
-    Stage("product", "Lưu thành phẩm vào Kho", ("edit", "qc", "meta"), ("save_product",), _saves, optional=True),
+    # Đồ thị cũ (trước 16/11/2026): chế độ dịch chưa có `meta` nên thành phẩm chỉ nối về kiểm tra / chỉnh sửa
+    Stage("product", "Lưu thành phẩm vào Kho", ("edit", "qc", "meta"), ("save_product",), _saves, optional=True, needs_cu=(("edit", "qc"),)),
     # Ảnh bìa mới chỉ cần video gốc và TÊN in lên ảnh (tên đã dịch ở `translate`, hoặc đã viết lại ở `meta`), KHÔNG cần video đã dựng: tách khỏi `product`
     # (15/11/2026, người dùng: "ảnh bìa đã làm xong thì làm lại làm gì? nó không lệ thuộc vào các quy trình trước"). Ảnh lưu ở video GỐC rồi chép sang mỗi
     # thành phẩm mới (`quy_trinh._make_new_cover`), nên dựng lại video không gọi AI tạo ảnh lại.
-    Stage("newcover", "Ảnh bìa mới bằng AI", ("meta", "translate"), ("new_cover", "cover_style"),
-          lambda o: bool(o.get("new_cover")) and _saves(o), optional=True, needs_cu=("product",)),   # cả chế độ dịch/lồng tiếng (11/11/2026) chứ không chỉ giữ video gốc
+    # Đồ thị cũ: trước 15/11/2026 cần `product`; 15/11 cần tên đã dịch (`translate`, chế độ dịch chưa có `meta`); từ 16/11 cần `meta` ở cả hai chế độ.
+    Stage("newcover", "Ảnh bìa mới bằng AI", ("meta",), ("new_cover", "cover_style"),
+          lambda o: bool(o.get("new_cover")) and _saves(o), optional=True, needs_cu=(("product",), ("translate",))),   # cả chế độ dịch/lồng tiếng (11/11/2026) chứ không chỉ giữ video gốc
     Stage("cover", "Ảnh bìa tiếng Việt", ("download",), ("thumb_vi",),
           lambda o: bool(o.get("thumb_vi")) and _saves(o), optional=True),
     # "studio" còn trong danh sách khoá dù quy trình không còn tuỳ chọn đó: bỏ khoá thì chữ ký đổi và mọi dấu "publish" đã ghi thành STALE
@@ -107,14 +113,14 @@ def _check_graph() -> None:
     for s in STAGES:
         if s.key in seen:
             raise ValueError(f"Trùng mã công đoạn: {s.key}")
-        missing = [n for n in (*s.needs, *(s.needs_cu or ())) if n not in seen]
+        missing = [n for n in (*s.needs, *(n for bien in s.needs_cu for n in bien)) if n not in seen]
         if missing:
             raise ValueError(f"Công đoạn {s.key} cần {missing} nhưng chúng chưa đứng trước nó")
         seen.add(s.key)
 
 
 _check_graph()
-CO_DO_THI_CU = any(s.needs_cu is not None for s in STAGES)
+SO_DO_THI_CU = max((len(s.needs_cu) for s in STAGES), default=0)      # số đồ thị cũ còn phải nhận bản ghi
 
 
 # ---------------------------------------------------------------- đồ thị
@@ -123,13 +129,15 @@ def enabled(options: dict) -> list:
     return [s for s in STAGES if s.when(options)]
 
 
-def _can(key: str, cu: bool = False) -> tuple:
-    """Các công đoạn `key` cần trực tiếp: theo đồ thị hiện tại, hoặc theo đồ thị CŨ (`cu`, xem `Stage.needs_cu`)."""
+def _can(key: str, cu: int | None = None) -> tuple:
+    """Các công đoạn `key` cần trực tiếp: theo đồ thị hiện tại (`cu` None), hoặc theo đồ thị CŨ thứ `cu` (xem `Stage.needs_cu`)."""
     s = BY_KEY[key]
-    return s.needs_cu if cu and s.needs_cu is not None else s.needs
+    if cu is None or not s.needs_cu:
+        return s.needs
+    return s.needs_cu[min(cu, len(s.needs_cu) - 1)]
 
 
-def ancestors(key: str, cu: bool = False) -> set:
+def ancestors(key: str, cu: int | None = None) -> set:
     """Mọi công đoạn mà `key` phụ thuộc (trực tiếp hay gián tiếp), tính trên đồ thị đầy đủ."""
     out: set = set()
     for n in _can(key, cu):
@@ -138,7 +146,7 @@ def ancestors(key: str, cu: bool = False) -> set:
     return out
 
 
-def deps(key: str, options: dict, cu: bool = False) -> list:
+def deps(key: str, options: dict, cu: int | None = None) -> list:
     """Công đoạn đứng ngay trước `key` theo cấu hình: công đoạn bị tắt được bỏ qua và thay bằng phụ thuộc của nó;
     công đoạn đã nằm sau một công đoạn khác trong danh sách thì bỏ (chỉ giữ phụ thuộc trực tiếp, không thừa)."""
     out: list = []
@@ -164,8 +172,8 @@ def descendants(key: str) -> list:
 
 
 # ---------------------------------------------------------------- chữ ký
-def signatures(item: dict, options: dict, cu: bool = False) -> dict:
-    """{mã công đoạn: chữ ký} của các công đoạn áp dụng. Công đoạn tải về ký theo chính mục Kho (mã và dung lượng). `cu`: tính theo đồ thị CŨ
+def signatures(item: dict, options: dict, cu: int | None = None) -> dict:
+    """{mã công đoạn: chữ ký} của các công đoạn áp dụng. Công đoạn tải về ký theo chính mục Kho (mã và dung lượng). `cu`: tính theo đồ thị CŨ thứ `cu`
     (`Stage.needs_cu`), chỉ để nhận bản ghi ghi trước khi đổi phụ thuộc; bản ghi mới luôn ghi chữ ký theo đồ thị hiện tại."""
     sigs: dict = {}
     for s in enabled(options):
@@ -184,12 +192,12 @@ def _ky(s: Stage, item: dict, options: dict, up: list) -> str:
     return hashlib.sha1(raw.encode("utf-8")).hexdigest()[:12]
 
 
-def _ky_cu_theo_ban_ghi(s: Stage, item: dict, options: dict, recorded: dict) -> str | None:
+def _ky_cu_theo_ban_ghi(s: Stage, item: dict, options: dict, recorded: dict, cu: int = 0) -> str | None:
     """Chữ ký theo đồ thị CŨ tính từ chữ ký ĐÃ GHI của các công đoạn nó từng cần (ghi cùng lần chạy), không theo tuỳ chọn HIỆN TẠI của chúng: bản ghi cũ
     khớp thì tuỳ chọn riêng của nó chưa đổi, dù tuỳ chọn của công đoạn nó từng cần đã đổi sau đó (đổi kiểu phụ đề làm Dựng video cần làm lại nhưng không
     đụng ảnh bìa mới). Thiếu bản ghi của công đoạn nào thì None (không kiểm được)."""
     up = []
-    for d in deps(s.key, options, cu=True):
+    for d in deps(s.key, options, cu=cu):
         sig = (recorded.get(d) or {}).get("sig")
         if not sig:
             return None
@@ -377,13 +385,23 @@ def record(item_id: str, entries: dict) -> bool:
     return lib.update_stages(item_id, apply)
 
 
+def _khop_cu(s: Stage, sig, item: dict, options: dict, recorded: dict, sigs_cu: list) -> bool:
+    """Chữ ký đã ghi `sig` khớp một đồ thị CŨ: theo tuỳ chọn hiện tại, hoặc (công đoạn đã đổi phụ thuộc) theo chữ ký đã ghi của các công đoạn nó từng cần."""
+    if not sig:
+        return False
+    for v, sc in enumerate(sigs_cu):
+        if sig == sc.get(s.key) or (s.needs_cu and s.key in sc and sig == _ky_cu_theo_ban_ghi(s, item, options, recorded, v)):
+            return True
+    return False
+
+
 def describe(item: dict, options: dict | None = None) -> list:
     """Danh sách công đoạn kèm trạng thái cho giao diện. Không truyền `options` thì chỉ báo điều đã ghi nhận
     (không biết "cần làm lại"); có `options` thì tính đủ done / stale / pending / off."""
     recorded = item.get("stages") if isinstance(item.get("stages"), dict) else {}
     sigs = signatures(item, options) if options is not None else {}
-    # Chữ ký theo đồ thị CŨ: chỉ khác `sigs` ở công đoạn đã đổi phụ thuộc (và các công đoạn sau nó); bản ghi ghi trước khi đổi vẫn được nhận
-    sigs_cu = signatures(item, options, cu=True) if options is not None and CO_DO_THI_CU else {}
+    # Chữ ký theo các đồ thị CŨ: chỉ khác `sigs` ở công đoạn đã đổi phụ thuộc (và các công đoạn sau nó); bản ghi ghi trước khi đổi vẫn được nhận
+    sigs_cu = [signatures(item, options, cu=v) for v in range(SO_DO_THI_CU)] if options is not None else []
     # Không biết cấu hình (chạy tay): video đã xong mà công đoạn tuỳ chọn chưa từng được ghi nhận thì là không dùng,
     # nếu không thanh tiến độ kẹt ở 6/9 dù video đã "Hoàn thành".
     finished = options is None and (item.get("flow") or {}).get("status") == "done"
@@ -408,7 +426,7 @@ def describe(item: dict, options: dict | None = None) -> list:
                 st = DONE
             else:
                 chua_xong = [d for d in deps(s.key, options) if state.get(d) != DONE]
-                khop = rec.get("sig") == sigs.get(s.key) or (s.key in sigs_cu and rec.get("sig") in (sigs_cu[s.key], _ky_cu_theo_ban_ghi(s, item, options, recorded)))
+                khop = rec.get("sig") == sigs.get(s.key) or _khop_cu(s, rec.get("sig"), item, options, recorded, sigs_cu)
                 st = DONE if khop and not chua_xong else STALE
                 if st == STALE:
                     # Bước phía trước chưa xong thì đó là nguyên nhân (chữ ký của bước này gồm cả chữ ký bước trước); không thì chính tuỳ chọn của bước đã đổi
@@ -467,12 +485,12 @@ def nang_chu_ky(item_id: str, options: dict) -> list:
     đã làm bị coi là cần làm lại. Trả mã các công đoạn đã ghi lại; lỗi chỉ bỏ qua."""
     try:
         item = lib.get_item(item_id)
-        if not item or not CO_DO_THI_CU:
+        if not item or not SO_DO_THI_CU:
             return []
         recorded = item.get("stages") if isinstance(item.get("stages"), dict) else {}
         sigs = signatures(item, options)
         trang_thai = {d["key"]: d["state"] for d in describe(item, options)}
-        moi = {k: {**recorded[k], "sig": sigs[k]} for k in sigs if BY_KEY[k].needs_cu is not None and trang_thai.get(k) == DONE
+        moi = {k: {**recorded[k], "sig": sigs[k]} for k in sigs if BY_KEY[k].needs_cu and trang_thai.get(k) == DONE
                and isinstance(recorded.get(k), dict) and recorded[k].get("sig") != sigs[k]}
         if moi:
             record(item_id, moi)
@@ -506,6 +524,8 @@ def invalidate(item_id: str, key: str) -> list:
         lib.clear_render(item_id)
     elif "edit" in dropped:
         lib.clear_render(item_id, ("edit",))
+    if key == "meta":
+        lib.clear_meta_vi(item_id)                      # bấm làm lại bước này: AI viết tên / mô tả mới (không dùng lại bản đã lưu)
     if key == "newcover":
         lib.clear_anh_bia_moi(item_id)                  # bấm làm lại đúng bước này: tạo ảnh mới bằng AI (các bước khác không bao giờ xoá ảnh này)
     if key == "cover":

@@ -17,12 +17,11 @@ flowchart LR
     R --> E["edit<br/>Chỉnh sửa tự động"]
     R --> Q["qc<br/>Kiểm tra"]
     E --> Q
-    D --> M["meta<br/>Viết lại tên (giữ video gốc)"]
+    T --> M["meta<br/>Viết lại tên và mô tả"]
     Q --> PR["product<br/>Lưu thành phẩm"]
     E --> PR
     M --> PR
-    TR --> N["newcover<br/>Ảnh bìa mới bằng AI"]
-    M --> N
+    M --> N["newcover<br/>Ảnh bìa mới bằng AI"]
     D --> C["cover<br/>Ảnh bìa Việt"]
     D --> E
     Q --> P["publish<br/>Gửi Studio"]
@@ -30,11 +29,12 @@ flowchart LR
     C --> P
 ```
 
-**Bước độc lập (15/11/2026):** `newcover` chỉ cần video gốc và TÊN in lên ảnh (tên đã dịch ở `translate`, hoặc đã viết lại ở `meta`), không cần video
-đã dựng, nên làm lại Dựng video / Chỉnh sửa / Lưu thành phẩm không tạo lại ảnh: ảnh lưu ở video gốc (`<tiêu đề>.voice/anh-bia-moi.jpg`, khoá = tên in
-lên ảnh + kiểu ảnh bìa) và được CHÉP sang mỗi thành phẩm mới. Trước đó nó khai báo cần `product`; `Stage.needs_cu` giữ phụ thuộc cũ để bản ghi ghi theo
-đồ thị cũ (chữ ký `signatures(..., cu=True)`) vẫn là `done`, không thành "cần làm lại" hàng loạt. Đổi `needs` của một công đoạn đã có bản ghi thì làm
-y như vậy.
+**Bước độc lập (15/11 và 16/11/2026):** `meta` (viết lại tên, mô tả, hashtag) áp dụng cả chế độ dịch và chỉ cần lời gốc (chế độ giữ video gốc không có lời gốc nên nối về Tải về).
+`newcover` chỉ cần video gốc và TÊN in lên ảnh (`meta`), không cần video
+đã dựng, nên làm lại Dựng video / Chỉnh sửa / Lưu thành phẩm / Dịch không tạo lại ảnh; ảnh được tạo SỚM (song song lúc dịch / lồng tiếng / dựng), lưu ở video gốc (`<tiêu đề>.voice/anh-bia-moi.jpg`, khoá = tên in
+lên ảnh + kiểu ảnh bìa) và được CHÉP sang mỗi thành phẩm mới. `Stage.needs_cu` giữ phụ thuộc của các ĐỒ THỊ CŨ (mỗi phần tử một đồ thị, `signatures(..., cu=v)`)
+để bản ghi ghi theo đồ thị cũ vẫn là `done`, không thành "cần làm lại" hàng loạt. Đổi phụ thuộc (kể cả đổi `when` làm đổi phụ thuộc thật của bước khác) của một
+công đoạn đã có bản ghi thì làm y như vậy. Trang Kết quả video hiện `meta`, `newcover`, `cover` ở cột "Các bước độc lập" (`san_sang.DOC_LAP`).
 
 | Mã | Làm gì | Tuỳ chọn làm đổi kết quả | Kết quả được giữ lại để dùng lại |
 |---|---|---|---|
@@ -46,7 +46,7 @@ y như vậy.
 | `render` | Che phụ đề cứng, in phụ đề mới, gắn các luồng tiếng | `burn_subs`, `sub_style`, `hard_subs`, `hard_sub_lang`, `cover` | (chưa có) |
 | `edit` | Khung hình 9:16, cắt, logo, watermark, che vùng | `auto_edit` | (chưa có) |
 | `qc` | Kiểm tra thành phẩm | (không có) | số đo trong kết quả tác vụ |
-| `meta` | Viết lại tên và mô tả (chỉ chế độ giữ video gốc) | `rewrite_meta`, `genre`, `style_note` | `meta_vi` trong chỉ mục Kho |
+| `meta` | Viết lại tên, mô tả và hashtag (chế độ dịch: luôn; giữ video gốc: khi bật `rewrite_meta`) | `rewrite_meta`, `genre`, `style_note` | `meta_vi` trong chỉ mục Kho |
 | `product` | Lưu thành phẩm vào Kho | `save_product` | mục thành phẩm |
 | `newcover` | Ảnh bìa mới bằng AI (bước độc lập, xem trên) | `new_cover`, `cover_style` | `<tiêu đề>.voice/anh-bia-moi.jpg` của video gốc, chép sang thành phẩm |
 | `cover` | Ảnh bìa tiếng Việt | `thumb_vi` | ảnh cạnh ảnh bìa gốc |

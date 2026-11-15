@@ -95,7 +95,7 @@ function kqBuoc(d, b, idx, ctx) {
   const li = kqEl("li");
   li.dataset.state = KQ_BUOC_STATE[b.state] || "pending";
   const main = kqEl("div");
-  const ten = kqEl("b", null, `${idx}. ${b.label}`);
+  const ten = kqEl("b", null, idx ? `${idx}. ${b.label}` : b.label);          // bước độc lập không đánh số (không nằm trong chuỗi nối tiếp)
   if (ctx.cham === b.key) {
     li.classList.add("kq-slow");
     const nhan = kqEl("span", "kq-tag-slow", "Chậm nhất");
@@ -108,6 +108,7 @@ function kqBuoc(d, b, idx, ctx) {
   const small = kqEl("small", null, phu);
   small.title = phu;
   main.append(ten, small);
+  if (Array.isArray(b.can) && b.can.length) main.append(kqEl("small", "kq-can", `Cần: ${b.can.join(", ")}`));
   const giay = kqGiayLam(b);
   const conGio = typeof giay === "number";
   const thanh = (pct, nhan) => {
@@ -150,7 +151,8 @@ function kqBuoc(d, b, idx, ctx) {
   if (b.state !== "running") {
     for (const l of dsLai) {
       const ten = l.label.split(" (")[0];
-      const chu = tv.length > 1 || dsLai.length > 1 ? (l.keo_theo ? `Làm lại từ «${ten}»` : `Làm lại «${ten}»`) : "Làm lại từ bước này";
+      const chu = tv.length > 1 || dsLai.length > 1 ? (l.keo_theo ? `Làm lại từ «${ten}»` : `Làm lại «${ten}»`)
+        : l.keo_theo === false ? "Làm lại bước này" : "Làm lại từ bước này";     // không kéo theo bước nào (bước độc lập, Lưu thành phẩm): không có "từ"
       const lai = kqEl("button", "btn secondary small", chu);
       lai.type = "button";
       lai.disabled = d.flow === "running";
@@ -296,9 +298,22 @@ function kqRenderDetail() {
   // Các bước cộng lại nhiều hơn thời gian thật khi có bước chạy chồng nhau (dò chữ chạy cùng lúc với đọc giọng): nói rõ để khỏi tưởng sai số
   if (typeof d.tong_giay === "number" && ctx.tong - d.tong_giay >= 60) tongGio.append(kqEl("small", null, ` · các bước cộng lại ${kqGiay(ctx.tong)} vì có bước chạy chồng nhau`));
   tongGio.title = "Cộng thời gian các bước đã chạy (kể cả bước đang chờ làm lại: là thời gian của lần chạy trước); phần chạy chồng nhau, ví dụ dò chữ cùng lúc với đọc giọng, chỉ tính một lần. Video xử lý trước ngày có tính năng này chỉ có tổng thời gian các bước con, nên có thể chênh một chút.";
-  const ol = kqEl("ol", "wf-steps", ...dung.map((b, i) => kqBuoc(d, b, i + 1, ctx)));
+  // Hai đoạn (16/11/2026, người dùng chọn hai cột cạnh nhau): trái là chuỗi bước NỐI TIẾP (bước sau cần bước trước, đánh số), phải là bước ĐỘC LẬP (server: `doan`)
+  // chạy song song, làm lại không kéo theo bước khác. Màn hẹp xếp dọc. Hai danh sách là con trực tiếp của `.wf-prog` vì luật khung gắn theo id (`#kq-steps`, `#kq-steps-dl`).
+  const noiTiep = dung.filter((b) => b.doan !== "doc_lap"), docLap = dung.filter((b) => b.doan === "doc_lap");
+  const ol = kqEl("ol", "wf-steps", ...noiTiep.map((b, i) => kqBuoc(d, b, i + 1, ctx)));
   ol.id = "kq-steps";
-  box.append(kqEl("section", "wf-prog", kqEl("div", "wf-prog-head", kqEl("h3", "wf-prog-t", "Tiến trình"), tongGio), ol));
+  const prog = kqEl("section", "wf-prog kq-2doan", kqEl("div", "wf-prog-head", kqEl("h3", "wf-prog-t", "Tiến trình"), tongGio));
+  if (docLap.length) {
+    const olDl = kqEl("ol", "wf-steps", ...docLap.map((b) => kqBuoc(d, b, 0, ctx)));
+    olDl.id = "kq-steps-dl";
+    prog.classList.add("co-doc-lap");
+    prog.append(kqEl("p", "kq-doan-t kq-doan-noi", kqEl("b", null, "Các bước nối tiếp nhau"), kqEl("small", null, "Bước sau cần bước trước; làm lại một bước kéo theo các bước sau nó")), ol,
+      kqEl("p", "kq-doan-t kq-doan-dl", kqEl("b", null, "Các bước độc lập"), kqEl("small", null, "Chạy song song với chuỗi bên cạnh; làm lại không ảnh hưởng bước khác")), olDl);
+  } else {
+    prog.append(ol);
+  }
+  box.append(prog);
   if (khong.length) box.append(kqEl("p", "kq-muted", `Không dùng với quy trình này: ${khong.map((b) => b.label).join(", ")}.`));
   box.append(kqEl("h3", "kq-h3", `Thành phẩm (${d.thanh_pham.length})`));
   if (!d.thanh_pham.length) box.append(kqEl("div", "kq-empty", "Chưa có thành phẩm nào của video này trong Kho."));
