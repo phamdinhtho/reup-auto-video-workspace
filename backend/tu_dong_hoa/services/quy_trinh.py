@@ -1230,19 +1230,28 @@ def tao_anh_bia_moi(muc_id: str, ai: bool = True, tieu_de: str | None = None, ng
 
     def ai_fn(khung: Path, dst: Path) -> None:
         them = {"tieu_de": tieu_de} if tieu_de else {}
-        if kieu == "nhan_vat":                                  # ảnh thô là ảnh ghép nhân vật cắt từ video NGUỒN (chưa gắn logo/cắt khung của ta), cùng khổ với khung hình đã chọn
-            muc_nguon = src or prod
-            from PIL import Image
+        # Khổ ảnh bìa = khổ khung hình của THÀNH PHẨM (15/11/2026): `khung` được lấy từ chính file của `muc_id` (đã cắt khung / đổi khung xuất nếu quy trình có),
+        # không cắt gì thì là khung của video gốc. Ảnh gửi AI và ảnh AI trả về đều được đưa về đúng khổ này (`lam_moi(khung=...)`).
+        from PIL import Image
+        try:
             with Image.open(khung) as k:
                 kich_thuoc = k.size
+        except Exception:                                       # không đọc được khung: không dặn khổ (như trước), ảnh vẫn tạo được
+            kich_thuoc = None
+        if kieu == "nhan_vat":                                  # ảnh thô là ảnh ghép nhân vật cắt từ video NGUỒN (chưa gắn logo/cắt khung của ta), cùng khổ với khung hình đã chọn
+            if kich_thuoc is None:
+                with Image.open(khung) as k:                    # ghép nhân vật bắt buộc biết cỡ khung: để lỗi đọc ảnh bay ra như trước
+                    kich_thuoc = k.size
+            muc_nguon = src or prod
             with tempfile.TemporaryDirectory(prefix="ghep-") as t:
                 ghep = Path(t) / "ghep.jpg"
                 gh = tach_nhan_vat.ghep_tu_video(Path(lib.source_path(muc_nguon["id"])[0]), muc_nguon.get("duration"), ghep, kich_thuoc)
-                kq_ai.update(lam_moi_thumbnail.lam_moi(ghep, dst, key=muc_id, anh_goc=goc_ai, kieu="ghep", **them), nen="ghep",
-                             so_nhan_vat=gh["so_nhan_vat"], giay_nhan_vat=gh["giay"])
+                kq_ai.update(lam_moi_thumbnail.lam_moi(ghep, dst, key=muc_id, anh_goc=goc_ai, kieu="ghep", khung=kich_thuoc, **them), nen="ghep",
+                             so_nhan_vat=gh["so_nhan_vat"], giay_nhan_vat=gh["giay"], kho=lam_moi_thumbnail.ti_le_chu(*kich_thuoc))
             return
-        nen = goc_ai or khung                                   # ưu tiên làm mới từ ảnh bìa gốc; không dùng được thì từ khung hình đã chọn
-        kq_ai.update(lam_moi_thumbnail.lam_moi(nen, dst, key=muc_id, anh_goc=goc_ai, **them), nen="anh_goc" if goc_ai else "khung_hinh")
+        nen = goc_ai or khung                                   # ưu tiên làm mới từ ảnh bìa gốc (cắt giữa về khung nếu lệch ít); không dùng được thì từ khung hình đã chọn
+        kq_ai.update(lam_moi_thumbnail.lam_moi(nen, dst, key=muc_id, anh_goc=goc_ai, khung=kich_thuoc, **them), nen="anh_goc" if goc_ai else "khung_hinh",
+                     kho=lam_moi_thumbnail.ti_le_chu(*kich_thuoc) if kich_thuoc else None)
     video = Path(lib.source_path(muc_id)[0])
     goc = lib._thumb_path(src) if src else None                  # mốc "khác ảnh cũ" khi chọn khung hình (không phụ thuộc hướng ảnh)
     dich = video.with_name(video.stem + ".vi.jpg")
@@ -1252,8 +1261,11 @@ def tao_anh_bia_moi(muc_id: str, ai: bool = True, tieu_de: str | None = None, ng
         ghi_chu = f"Gemini không tạo được ({kq_ai['ly_do_doi'][:140]}) nên dùng Meta AI"
     elif kq_ai.get("con_giong"):
         ghi_chu = f"AI làm mới nhưng ảnh còn giống ảnh gốc (khác {round((kq_ai.get('khac') or 0) * 100)}%)"
+    if kq_ai.get("khung_chinh") == "nen_mo":                     # AI trả ảnh sai khổ hẳn: báo để người dùng xem lại ảnh (chữ không bị cắt nhưng có dải nền mờ)
+        ghi_chu = (ghi_chu + "; " if ghi_chu else "") + f"AI trả ảnh sai khổ nên đã đặt vừa khung {kq_ai.get('kho') or 'video'} trên nền mờ"
     return {**info, "ghi_chu": ghi_chu, "ai_nen": kq_ai.get("nen"), "ai_khac": kq_ai.get("khac"), "ai_nguon": kq_ai.get("nguon"),
-            "so_nhan_vat": kq_ai.get("so_nhan_vat"), "giay_nhan_vat": kq_ai.get("giay_nhan_vat")}
+            "so_nhan_vat": kq_ai.get("so_nhan_vat"), "giay_nhan_vat": kq_ai.get("giay_nhan_vat"), "kho": kq_ai.get("kho"),
+            "khung_chinh": kq_ai.get("khung_chinh")}
 
 
 def _khoa_anh_bia_moi(tieu_de_anh: str | None, kieu: str | None) -> str:
@@ -1270,12 +1282,32 @@ def _newcover_xong(source_id: str, opts: WorkflowOptions) -> bool:
                for d in quy_trinh_chuan.describe(item, signature_options(item, opts)))
 
 
-def _anh_bia_moi_dung_lai(source_id: str, opts: WorkflowOptions, tieu_de_anh: str | None) -> tuple | None:
+def _sai_kho(anh: Path, khung: tuple | None) -> bool:
+    """Ảnh `anh` khác khổ khung hình `khung` = (rộng, cao) của thành phẩm (không biết khung hoặc không đọc được ảnh thì coi như đúng khổ)."""
+    if not khung or not all(khung):
+        return False
+    try:
+        from PIL import Image
+        with Image.open(anh) as a:
+            w, h = a.size
+        return lam_moi_thumbnail.do_lech_kho(w, h, *khung) > KHO_DUNG_LAI_LECH_TOI_DA
+    except Exception:
+        return False
+
+
+KHO_DUNG_LAI_LECH_TOI_DA = 1.03       # ảnh bìa mới đã lưu lệch khổ thành phẩm hơn chừng này lần thì tạo lại (quy trình vừa đổi cắt khung / khung xuất)
+
+
+def _anh_bia_moi_dung_lai(source_id: str, opts: WorkflowOptions, tieu_de_anh: str | None, khung: tuple | None = None) -> tuple | None:
     """Ảnh bìa mới đã lưu ở video gốc còn dùng lại được không: (đường dẫn, thông tin) hoặc None. Ảnh quy trình tạo: đúng khoá (tên in lên ảnh + kiểu).
-    Ảnh tạo bằng tay ở Kho (`tay`, không biết tên nào được in): dùng khi công đoạn ảnh bìa mới còn `done` (bấm làm lại hay đổi tuỳ chọn ảnh bìa thì thôi)."""
+    Ảnh tạo bằng tay ở Kho (`tay`, không biết tên nào được in): dùng khi công đoạn ảnh bìa mới còn `done` (bấm làm lại hay đổi tuỳ chọn ảnh bìa thì thôi).
+    `khung` = (rộng, cao) của thành phẩm: ảnh khác khổ (quy trình vừa đổi cắt khung hay khung xuất) thì KHÔNG dùng lại, tạo ảnh mới đúng khổ.
+    Cố ý không đưa khổ vào khoá: đổi khoá làm MỌI ảnh đã tạo phải nhờ AI tạo lại, trong khi ảnh đúng khổ vẫn dùng được."""
     try:
         da_co = lib.get_anh_bia_moi(source_id)
         if da_co is None:
+            return None
+        if _sai_kho(da_co[0], khung):
             return None
         if da_co[1].get("tay"):
             return da_co if _newcover_xong(source_id, opts) else None
@@ -1329,8 +1361,10 @@ def _make_new_cover(product_id: str, source_id: str, title: str, opts: WorkflowO
     # chỉ đưa tiêu đề lên ảnh khi nó thật sự là tên MỚI (`st["meta"] == "done"`); chưa viết lại thì title còn là tên gốc, không được in lên ảnh mới
     tieu_de_anh = title if (st.get("meta") == "done" if co_ten_moi is None else co_ten_moi) else None
     t_goc = time.time()
-    # Ảnh bìa mới là bước RIÊNG (15/11/2026): đã tạo cho video gốc này (cùng tên in lên ảnh, cùng kiểu) thì chép sang thành phẩm, không gọi AI lại
-    da_co = _anh_bia_moi_dung_lai(source_id, opts, tieu_de_anh)
+    tp = lib.get_item(product_id) or {}
+    khung = (tp.get("width"), tp.get("height")) if tp.get("width") and tp.get("height") else None
+    # Ảnh bìa mới là bước RIÊNG (15/11/2026): đã tạo cho video gốc này (cùng tên in lên ảnh, cùng kiểu, cùng khổ khung hình) thì chép sang thành phẩm, không gọi AI lại
+    da_co = _anh_bia_moi_dung_lai(source_id, opts, tieu_de_anh, khung)
     if da_co is not None:
         try:
             _chep_anh_vao_thanh_pham(da_co[0], product_id)
@@ -1356,6 +1390,7 @@ def _make_new_cover(product_id: str, source_id: str, title: str, opts: WorkflowO
         else:
             mo_mo_ta = "AI làm mới từ " + ("ảnh bìa gốc" if info.get("ai_nen") == "anh_goc" else "khung hình của video")
         mo_ta = (mo_mo_ta + (f", khác ảnh gốc {round(khac * 100)}%" if khac is not None else "")
+                 + (f", khổ {info['kho']} theo khung video" if info.get("kho") else "")
                  + (" (bằng Meta AI)" if info.get("ai_nguon") == "meta" else ""))
         st.update(cover="done", cover_info=mo_ta)
         if info.get("ghi_chu"):

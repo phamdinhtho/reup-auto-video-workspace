@@ -194,10 +194,93 @@ def _huong(rong: int, cao: int) -> str:
     return "ngang" if ti_le > 1.1 else "doc" if ti_le < 0.9 else "vuong"
 
 
+# Khổ ảnh bìa mới = khổ KHUNG HÌNH của thành phẩm (người dùng chốt 15/11/2026: "mặc định khung hình gốc, nếu có điều chỉnh khung hình thì cũng phải điều chỉnh theo"):
+# quy trình không cắt / đổi khung thì là khung của video gốc; có cắt khung hay đổi khung xuất (Reels 9:16, vuông...) thì theo khung đó. Thay quyết định cũ (04/11/2026)
+# "giữ tỉ lệ ảnh bìa gốc", vốn cho ảnh bìa 16:9 làm nền cho video vuông và không kiểm khổ ảnh AI trả về.
+# AI DỰNG khung, hệ thống KHÔNG cắt (người dùng hỏi lại cùng ngày: "gửi cho AI tạo chứ không phải hệ thống tự cắt phải không"): ảnh nền lệch khổ được đặt TRỌN lên một khung
+# đúng khổ (phần thừa là nền mờ) và lời nhờ bảo AI dựng lại cảnh cho kín khung đó (`loi_dan_khung`); ảnh AI trả về không bị cắt.
+LECH_DUNG_NEN_TOI_DA = 1.4        # ảnh bìa gốc lệch khổ tới chừng này lần thì đặt vào khung video cho AI dựng lại (16:9 → 4:3 là 1,33); lệch hơn thì AI làm mới từ khung hình của video
+LECH_GIU_NGUYEN = 1.08            # ảnh AI trả về lệch khổ tới chừng này lần thì giữ nguyên (nền tảng tự co vừa); lệch hơn = AI không theo khổ: đặt trọn ảnh vào khung trên nền mờ
+LECH_BO_QUA = 1.02                # lệch dưới chừng này coi như đúng khổ (làm tròn số điểm ảnh)
+
+
+def ti_le_chu(rong: int, cao: int) -> str:
+    """Tỉ lệ khung dễ đọc cho người dùng: "16:9", "9:16", "1:1", "4:3"...; tỉ lệ lạ thì "1,85:1"."""
+    ti_le = rong / cao
+    for a, b in ((16, 9), (9, 16), (1, 1), (4, 3), (3, 4), (4, 5), (5, 4), (21, 9), (2, 3), (3, 2)):
+        if abs(ti_le / (a / b) - 1) < 0.02:
+            return f"{a}:{b}"
+    return (f"{ti_le:.2f}:1" if ti_le >= 1 else f"1:{1 / ti_le:.2f}").replace(".", ",")
+
+
+def do_lech_kho(w: int, h: int, rong: int, cao: int) -> float:
+    """Hai khổ lệch nhau bao nhiêu LẦN (≥ 1; 1 = cùng tỉ lệ)."""
+    a, b = w / h, rong / cao
+    return max(a, b) / min(a, b)
+
+
+def _cat_giua(anh, rong: int, cao: int):
+    """Cắt phần GIỮA của ảnh PIL cho đúng tỉ lệ rong:cao (không đổi cỡ). Chỉ dùng dựng NỀN MỜ đệm (`_dat_tren_nen_mo`), không bao giờ cắt ảnh gửi AI hay ảnh AI trả về."""
+    w, h = anh.size
+    if w / h > rong / cao:                                    # ảnh rộng hơn khung: cắt bớt hai bên
+        moi = max(1, round(h * rong / cao))
+        x = (w - moi) // 2
+        return anh.crop((x, 0, x + moi, h))
+    moi = max(1, round(w * cao / rong))
+    y = (h - moi) // 2
+    return anh.crop((0, y, w, y + moi))
+
+
+def _dat_tren_nen_mo(anh, rong: int, cao: int):
+    """Đặt TRỌN ảnh vào khung rong:cao, phần thừa là chính ảnh phóng to, làm mờ và tối đi (như khung xuất kiểu nền mờ của video): giữ nguyên mọi
+    chữ AI đã vẽ thay vì cắt mất."""
+    from PIL import ImageEnhance, ImageFilter
+    w, h = anh.size
+    if w / h > rong / cao:                                    # khung cao hơn ảnh: khung rộng bằng ảnh
+        kw, kh = w, max(1, round(w * cao / rong))
+    else:
+        kw, kh = max(1, round(h * rong / cao)), h
+    nen = _cat_giua(anh, kw, kh).resize((kw, kh))
+    nen = ImageEnhance.Brightness(nen.filter(ImageFilter.GaussianBlur(max(kw, kh) / 30))).enhance(0.55)
+    nen.paste(anh, ((kw - w) // 2, (kh - h) // 2))
+    return nen
+
+
+def ep_kho(duong_dan: Path, rong: int, cao: int) -> str | None:
+    """Kiểm khổ ảnh AI trả về (`duong_dan`, JPEG) so với khung rong:cao. KHÔNG BAO GIỜ cắt ảnh của AI: lệch tới `LECH_GIU_NGUYEN` thì giữ nguyên, trả None;
+    lệch hơn (AI không theo khổ đã dặn) thì đặt TRỌN ảnh vào khung đúng khổ trên nền mờ, ghi đè tại chỗ, trả "nen_mo" để người gọi báo người dùng xem lại.
+    Không đọc được ảnh thì ném lỗi."""
+    from PIL import Image
+    with Image.open(duong_dan) as a:
+        anh = a.convert("RGB")
+    if do_lech_kho(anh.width, anh.height, rong, cao) <= LECH_GIU_NGUYEN:
+        return None
+    _dat_tren_nen_mo(anh, rong, cao).save(duong_dan, "JPEG", quality=92)
+    return "nen_mo"
+
+
+def loi_dan_khung(rong: int, cao: int, co_dem: bool) -> str:
+    """Câu dặn khổ ảnh nối vào lời nhờ khi biết khung của thành phẩm. `co_dem`: ảnh đính kèm có nền mờ đệm thêm (ảnh nền lệch khổ được đặt trọn vào khung):
+    bảo AI coi phần đó là chỗ trống, dựng tiếp cảnh cho kín khung, không để lại dải mờ hay viền."""
+    huong = {"ngang": "landscape", "doc": "portrait (vertical)", "vuong": "square"}[_huong(rong, cao)]
+    cau = f"FRAME: the attached image is exactly {ti_le_chu(rong, cao)} {huong}; your edited image MUST have exactly this {ti_le_chu(rong, cao)} {huong} frame. "
+    if co_dem:
+        cau += ("The blurred, darkened areas at its edges are only empty padding, not part of the picture: recompose and extend the scene so the new picture "
+                "fills the ENTIRE frame edge to edge, with no blurred bands, bars or borders. ")
+    return cau
+
+
+def them_loi_dan_khung(prompt: str, rong: int, cao: int, co_dem: bool = False) -> str:
+    """Chèn `loi_dan_khung` vào lời nhờ chuẩn, ngay trước câu kết "Reply with only the edited image." (lời nhờ chuẩn `soan_prompt` không đổi)."""
+    dan = loi_dan_khung(rong, cao, co_dem)
+    return prompt[: -len(_CUOI)] + dan + _CUOI if prompt.endswith(_CUOI) else prompt + dan
+
+
 def lay_anh_bia_goc(nguon: dict | None, rong: int | None = None, cao: int | None = None) -> tuple:
     """Bước "lấy ảnh bìa gốc của video gốc": (đường dẫn ảnh, "") hoặc (None, lý do không dùng được). `nguon`: mục Kho của VIDEO GỐC.
-    `rong`/`cao`: kích thước video sẽ đăng; ảnh bìa gốc khác hướng (ảnh ngang của video dọc, thường là ảnh có hai dải đen) thì không dùng làm nền để
-    Gemini không làm ra ảnh sai khổ: khi đó người gọi làm mới từ khung hình của chính video."""
+    `rong`/`cao`: kích thước KHUNG HÌNH của video sẽ đăng (thành phẩm, sau khi cắt / đổi khung). Ảnh bìa gốc lệch khổ quá `LECH_DUNG_NEN_TOI_DA` (ảnh ngang của
+    video dọc, thường có hai dải đen; ảnh 16:9 của video vuông) thì không dùng làm nền vì AI phải bịa thêm quá nhiều: khi đó người gọi làm mới từ khung
+    hình của chính video (đã đúng khổ). Lệch ít hơn thì vẫn dùng, `lam_moi(khung=...)` đặt trọn ảnh vào khung đúng khổ cho AI dựng lại (không cắt)."""
     if not nguon:
         return None, "không có video gốc"
     duong_dan = kho._thumb_path(nguon)
@@ -210,10 +293,12 @@ def lay_anh_bia_goc(nguon: dict | None, rong: int | None = None, cao: int | None
                 w, h = anh.size
         except Exception:                                    # không đọc được kích thước (thiếu Pillow, ảnh hỏng): cứ dùng, Gemini tự báo nếu ảnh hỏng
             return duong_dan, ""
-        a, b = _huong(w, h), _huong(rong, cao)
-        if a != b and "vuong" not in (a, b):
-            ten = {"ngang": "ngang", "doc": "dọc", "vuong": "vuông"}              # lý do hiện cho người dùng nên phải có dấu
-            return None, f"ảnh bìa gốc {ten[a]} nhưng video {ten[b]}"
+        if do_lech_kho(w, h, rong, cao) > LECH_DUNG_NEN_TOI_DA:
+            a, b = _huong(w, h), _huong(rong, cao)
+            if a != b and "vuong" not in (a, b):
+                ten = {"ngang": "ngang", "doc": "dọc"}       # lý do hiện cho người dùng nên phải có dấu
+                return None, f"ảnh bìa gốc {ten[a]} nhưng video {ten[b]}"
+            return None, f"ảnh bìa gốc {ti_le_chu(w, h)} nhưng khung video {ti_le_chu(rong, cao)}"
     return duong_dan, ""
 
 
@@ -228,28 +313,61 @@ def do_khac_anh(a: Path, b: Path) -> float | None:
         return None
 
 
-def lam_moi(anh_nen: Path, dst: Path, key: str | None = None, anh_goc: Path | None = None, tieu_de: str | None = None, kieu: str | None = None) -> dict:
+def lam_moi(anh_nen: Path, dst: Path, key: str | None = None, anh_goc: Path | None = None, tieu_de: str | None = None, kieu: str | None = None,
+            khung: tuple | None = None) -> dict:
     """Nhờ AI làm mới `anh_nen` rồi lưu ra `dst` (JPEG) bằng CÙNG MỘT lời nhờ (`soan_prompt`; `tieu_de` = tên tiếng Việt mới của video thì chữ duy nhất trên ảnh là tiêu đề đó). Thử Gemini trước; Gemini chưa bật, hết hạn mức hoặc lỗi thì chuyển sang
     Meta AI (phụ) nếu đã đăng nhập. `anh_goc`: ảnh bìa gốc để đo độ khác (mặc định chính `anh_nen`). `key` (mã mục Kho): lần sau còn lấy được ảnh Gemini bằng
-    `gemini_web.check_result` khi lượt treo (Meta AI không có). Trả {"khac", "con_giong", "nguon": "gemini" | "meta", "ly_do_doi": vì sao không dùng Gemini
-    (khi `nguon` = "meta" mà Gemini đã thử và lỗi), hoặc None}. Ném `gemini_web.GeminiWebError` khi không AI nào tạo được ảnh (người gọi quyết định; KHÔNG có đường làm tại máy)."""
+    `gemini_web.check_result` khi lượt treo (Meta AI không có). `khung` = (rộng, cao) của khung hình thành phẩm: AI DỰNG ảnh theo đúng khổ đó, hệ thống không cắt: ảnh nền
+    lệch khổ được đặt TRỌN vào khung đúng khổ (nền mờ đệm), lời nhờ thêm `loi_dan_khung` (khổ phải ra, dựng tiếp cảnh cho kín phần đệm); ảnh AI trả về chỉ được kiểm
+    (`ep_kho`). Trả {"khac", "con_giong", "nguon": "gemini" | "meta", "ly_do_doi": vì sao không dùng Gemini (khi `nguon` = "meta" mà Gemini đã thử và lỗi), hoặc None,
+    "khung_chinh": None | "nen_mo" (AI trả sai khổ hẳn nên ảnh được đặt vào khung trên nền mờ)}.
+    Ném `gemini_web.GeminiWebError` khi không AI nào tạo được ảnh (người gọi quyết định; KHÔNG có đường làm tại máy)."""
     prompt = soan_prompt(tieu_de, kieu)                      # `kieu="ghep"`: `anh_nen` là ảnh ghép nhân vật, không được vẽ lại nhân vật
-    nguon, loi_gemini = None, None
-    if gemini_web.enabled():
+    gui = Path(anh_nen)
+    tam = None
+    if khung:
+        co_dem = False
         try:
-            gemini_web.generate_cover(Path(anh_nen), Path(dst), prompt=prompt, key=key)
-            nguon = "gemini"
-        except gemini_web.GeminiWebError as e:
+            from PIL import Image
+            with Image.open(gui) as a:
+                anh = a.convert("RGB")
+            if do_lech_kho(anh.width, anh.height, *khung) > LECH_BO_QUA:
+                import tempfile
+                fd, ten = tempfile.mkstemp(prefix="anhbia-khung-", suffix=".jpg")
+                os.close(fd)
+                tam = Path(ten)
+                _dat_tren_nen_mo(anh, *khung).save(tam, "JPEG", quality=92)    # đặt trọn, không cắt: AI dựng tiếp phần đệm
+                gui, co_dem = tam, True
+        except Exception:                                    # không đọc được ảnh nền: gửi nguyên như cũ, vẫn dặn khổ cần ra
+            gui = Path(anh_nen)
+        prompt = them_loi_dan_khung(prompt, *khung, co_dem)
+    try:
+        nguon, loi_gemini = None, None
+        if gemini_web.enabled():
+            try:
+                gemini_web.generate_cover(gui, Path(dst), prompt=prompt, key=key)
+                nguon = "gemini"
+            except gemini_web.GeminiWebError as e:
+                if not meta_san_sang():
+                    raise
+                loi_gemini = str(e)
+        if nguon is None:
             if not meta_san_sang():
-                raise
-            loi_gemini = str(e)
-    if nguon is None:
-        if not meta_san_sang():
-            raise gemini_web.GeminiWebError(LY_DO_KHONG_CO_AI)
+                raise gemini_web.GeminiWebError(LY_DO_KHONG_CO_AI)
+            try:
+                meta_web.generate_cover(gui, Path(dst), prompt, key)
+                nguon = "meta"
+            except meta_web.MetaWebError as e:
+                raise gemini_web.GeminiWebError((f"Gemini: {loi_gemini}. " if loi_gemini else "") + f"Meta AI: {e}") from None
+    finally:
+        if tam is not None:
+            tam.unlink(missing_ok=True)
+    khung_chinh = None
+    if khung:
         try:
-            meta_web.generate_cover(Path(anh_nen), Path(dst), prompt, key)
-            nguon = "meta"
-        except meta_web.MetaWebError as e:
-            raise gemini_web.GeminiWebError((f"Gemini: {loi_gemini}. " if loi_gemini else "") + f"Meta AI: {e}") from None
+            khung_chinh = ep_kho(Path(dst), *khung)
+        except Exception:                                    # ảnh AI hỏng thì bước sau (đọc ảnh) tự báo lỗi
+            pass
     khac = do_khac_anh(Path(anh_goc or anh_nen), Path(dst))
-    return {"khac": khac, "con_giong": khac is not None and khac < KHAC_TOI_THIEU, "nguon": nguon, "ly_do_doi": loi_gemini if nguon == "meta" else None}
+    return {"khac": khac, "con_giong": khac is not None and khac < KHAC_TOI_THIEU, "nguon": nguon, "ly_do_doi": loi_gemini if nguon == "meta" else None,
+            "khung_chinh": khung_chinh}

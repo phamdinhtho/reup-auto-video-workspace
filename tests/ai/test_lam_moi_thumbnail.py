@@ -238,10 +238,17 @@ class LayAnhBiaGocTest(unittest.TestCase):
         self.assertIn("ảnh bìa gốc ngang nhưng video dọc", ly_do)
         self.assertIsNone(self._lay(self.doc, 1920, 1080)[0])
 
-    def test_anh_vuong_khop_ca_hai_huong(self):
-        self.assertEqual(self._lay(self.vuong, 1920, 1080)[0], self.vuong)
-        self.assertEqual(self._lay(self.vuong, 1080, 1920)[0], self.vuong)
-        self.assertEqual(self._lay(self.ngang, 1080, 1080)[0], self.ngang)
+    def test_lech_kho_qua_nhieu_thi_khong_dung_ke_ca_anh_vuong(self):
+        # Khổ ảnh bìa theo khung video (15/11/2026): trước đây ảnh vuông "khớp mọi hướng" nên ảnh 16:9 làm nền cho video vuông và ngược lại
+        duong, ly_do = self._lay(self.vuong, 1920, 1080)
+        self.assertIsNone(duong)
+        self.assertIn("ảnh bìa gốc 1:1 nhưng khung video 16:9", ly_do)
+        self.assertIsNone(self._lay(self.vuong, 1080, 1920)[0])
+        self.assertIsNone(self._lay(self.ngang, 1080, 1080)[0])
+
+    def test_cung_huong_lech_it_thi_van_dung_de_cat_ve_khung(self):
+        self.assertEqual(self._lay(self.ngang, 1440, 1080), (self.ngang, ""))    # 16:9 cho khung 4:3 (quy trình cắt bớt hai bên): đặt trọn vào khung 4:3 cho AI dựng lại
+        self.assertEqual(self._lay(self.vuong, 1080, 1350), (self.vuong, ""))    # 1:1 cho khung 4:5
 
     def test_khong_biet_kich_thuoc_video_thi_cu_dung(self):
         self.assertEqual(self._lay(self.ngang), (self.ngang, ""))
@@ -250,6 +257,58 @@ class LayAnhBiaGocTest(unittest.TestCase):
         hong = self.root / "hong.jpg"
         hong.write_bytes(b"khong phai anh")
         self.assertEqual(self._lay(hong, 1920, 1080), (hong, ""))
+
+
+class EpKhoTest(unittest.TestCase):
+    """Khổ ảnh bìa mới = khổ khung hình của thành phẩm (người dùng chốt 15/11/2026)."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+
+    def _kho(self, duong_dan: Path) -> tuple:
+        with Image.open(duong_dan) as a:
+            return a.size
+
+    def test_ten_ti_le_de_doc(self):
+        self.assertEqual(lm.ti_le_chu(1920, 1080), "16:9")
+        self.assertEqual(lm.ti_le_chu(1080, 1920), "9:16")
+        self.assertEqual(lm.ti_le_chu(720, 720), "1:1")
+        self.assertEqual(lm.ti_le_chu(1440, 1080), "4:3")
+        self.assertEqual(lm.ti_le_chu(1850, 1000), "1,85:1")
+
+    def test_dung_kho_thi_khong_dong_toi(self):
+        anh = _ve(self.root / "a.jpg", (1280, 720))
+        truoc = anh.read_bytes()
+        self.assertIsNone(lm.ep_kho(anh, 1920, 1080))
+        self.assertEqual(anh.read_bytes(), truoc)
+
+    def test_lech_it_thi_giu_nguyen_anh_ai_khong_cat(self):
+        anh = _ve(self.root / "a.jpg", (1344, 720))                        # Gemini hay trả 1344x768/1376x768: lệch vài phần trăm so với 16:9
+        truoc = anh.read_bytes()
+        self.assertIsNone(lm.ep_kho(anh, 1920, 1080))                     # hệ thống KHÔNG cắt ảnh của AI (người dùng hỏi lại 15/11/2026)
+        self.assertEqual(anh.read_bytes(), truoc)
+
+    def test_lech_nhieu_thi_dat_tron_anh_tren_nen_mo_khong_cat_chu(self):
+        anh = self.root / "a.jpg"
+        goc = Image.new("RGB", (800, 800), (240, 240, 240))
+        ImageDraw.Draw(goc).rectangle([0, 700, 799, 799], fill=(220, 20, 20))   # dải chữ ở ĐÁY ảnh (chỗ AI vẽ tiêu đề): cắt giữa sẽ mất
+        goc.save(anh, "JPEG", quality=95)
+        self.assertEqual(lm.ep_kho(anh, 1920, 1080), "nen_mo")
+        w, h = self._kho(anh)
+        self.assertAlmostEqual(w / h, 16 / 9, delta=0.01)
+        self.assertEqual(h, 800)                                         # ảnh AI giữ nguyên cỡ, chỉ thêm nền hai bên
+        with Image.open(anh) as a:
+            r, g, b = a.convert("RGB").getpixel((w // 2, 750))
+        self.assertGreater(r, 150)
+        self.assertLess(g, 90)                                           # dải đỏ ở đáy vẫn còn nguyên
+
+    def test_anh_doc_cho_khung_doc(self):
+        anh = _ve(self.root / "a.jpg", (1024, 1024))
+        lm.ep_kho(anh, 1080, 1920)
+        w, h = self._kho(anh)
+        self.assertAlmostEqual(w / h, 9 / 16, delta=0.01)
 
 
 class LamMoiTest(unittest.TestCase):
@@ -308,6 +367,49 @@ class LamMoiTest(unittest.TestCase):
             out, _ = self._lam(_ve(self.root / "kq.jpg", (320, 180), vach=True))
         meta.assert_not_called()
         self.assertEqual((out["nguon"], out["ly_do_doi"]), ("gemini", None))
+
+    def test_khung_video_4_3_thi_ai_nhan_tron_anh_tren_khung_4_3_va_loi_dan_khung(self):
+        da_gui = {}
+
+        def gia(src, dst, prompt=None, key=None):
+            with Image.open(src) as a:
+                da_gui["kho"] = a.size
+                da_gui["giua"] = a.convert("RGB").getpixel((a.width // 2, a.height // 2))
+                da_gui["mep"] = a.convert("RGB").getpixel((a.width // 2, 2))
+            da_gui["prompt"] = prompt
+            Image.new("RGB", da_gui["kho"], (10, 120, 60)).save(dst, "JPEG")
+        with mock.patch.object(lm.gemini_web, "generate_cover", side_effect=gia):
+            out = lm.lam_moi(self.goc, self.dst, key="p1", khung=(1440, 1080))     # ảnh bìa gốc 16:9, quy trình cắt khung còn 4:3
+        w, h = da_gui["kho"]
+        self.assertAlmostEqual(w / h, 4 / 3, delta=0.02)
+        self.assertEqual(w, 320)                                             # ảnh gốc 320 rộng được giữ TRỌN (không cắt hai bên), khung cao thêm phần đệm
+        self.assertGreater(da_gui["giua"][0], 150)                           # giữa khung là ảnh gốc (màu cam)
+        self.assertLess(sum(da_gui["mep"]), sum(da_gui["giua"]))             # mép trên là nền mờ tối đi
+        self.assertIn("exactly 4:3 landscape", da_gui["prompt"])
+        self.assertIn("fills the ENTIRE frame", da_gui["prompt"])            # bảo AI dựng tiếp phần đệm
+        self.assertTrue(da_gui["prompt"].endswith("Reply with only the edited image."))
+        self.assertIsNone(out["khung_chinh"])                                # AI giữ đúng khổ đã gửi
+        self.assertTrue(self.goc.exists())
+
+    def test_anh_ai_tra_sai_kho_han_thi_dat_tron_vao_khung_tren_nen_mo(self):
+        out, gen = self._lam(_ve(self.root / "kq.jpg", (512, 512), vach=True), khung=(1280, 720))   # AI trả ảnh vuông cho video 16:9
+        self.assertEqual(gen.call_args.args[0], self.goc)                    # ảnh gốc đã đúng 16:9: gửi nguyên, không đệm
+        prompt = gen.call_args.kwargs["prompt"]
+        self.assertIn("exactly 16:9 landscape", prompt)
+        self.assertNotIn("padding", prompt)
+        self.assertEqual(out["khung_chinh"], "nen_mo")
+        with Image.open(self.dst) as a:
+            self.assertAlmostEqual(a.width / a.height, 16 / 9, delta=0.01)
+            self.assertEqual(a.height, 512)                                  # ảnh AI giữ trọn, chỉ thêm nền hai bên
+
+    def test_loi_dan_khung_doc(self):
+        self.assertIn("exactly 9:16 portrait (vertical)", lm.loi_dan_khung(1080, 1920, False))
+
+    def test_khong_truyen_khung_thi_giu_nhu_cu(self):
+        out, _ = self._lam(_ve(self.root / "kq.jpg", (512, 512), vach=True))
+        self.assertIsNone(out["khung_chinh"])
+        with Image.open(self.dst) as a:
+            self.assertEqual(a.size, (512, 512))
 
 
 class ChungVoiVietHoaTest(unittest.TestCase):

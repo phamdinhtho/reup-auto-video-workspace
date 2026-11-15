@@ -291,7 +291,7 @@ class NoiVaoQuyTrinhTest(unittest.TestCase):
             info = quy_trinh.tao_anh_bia_moi("p1", kieu="nhan_vat")
         args = ghep.call_args.args
         self.assertEqual((args[0], args[1], args[3]), (self.video, 7554, (1280, 720)))     # video NGUỒN, thời lượng nguồn, cùng khổ với khung đã chọn
-        self.assertEqual(gen.call_args.kwargs["prompt"], lam_moi_thumbnail.soan_prompt(None, "ghep"))
+        self.assertEqual(gen.call_args.kwargs["prompt"], lam_moi_thumbnail.them_loi_dan_khung(lam_moi_thumbnail.soan_prompt(None, "ghep"), 1280, 720))   # kèm câu dặn khổ theo khung thành phẩm (15/11/2026)
         self.assertEqual(Path(gen.call_args.args[0]).name, "ghep.jpg")                       # ảnh đính kèm là ảnh ghép, không phải ảnh bìa gốc hay khung hình
         self.assertEqual((info["ai_nen"], info["so_nhan_vat"], info["giay_nhan_vat"]), ("ghep", 3, [10, 20, 30]))
 
@@ -314,7 +314,7 @@ class NoiVaoQuyTrinhTest(unittest.TestCase):
                 mock.patch.object(quy_trinh.tach_nhan_vat, "ghep_tu_video") as ghep:
             quy_trinh.tao_anh_bia_moi("p1")
         ghep.assert_not_called()
-        self.assertEqual(gen.call_args.kwargs["prompt"], lam_moi_thumbnail.soan_prompt(None))
+        self.assertEqual(gen.call_args.kwargs["prompt"], lam_moi_thumbnail.them_loi_dan_khung(lam_moi_thumbnail.soan_prompt(None), 1280, 720))
 
     def test_make_new_cover_uses_the_workflow_style_and_describes_it(self):
         st = {}
