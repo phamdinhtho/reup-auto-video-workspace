@@ -199,6 +199,22 @@ class DubEndToEndTest(DubEnvCase):
         self.assertFalse(by["fallback"])
         self.assertTrue((self.root / "Bilibili/K/v.tr.json").is_file())          # đủ tin cậy nên lưu cạnh video
 
+    def test_long_dialogue_with_deepseek_goes_through_the_series_translator_without_polish(self):
+        # 16/11/2026: đường dịch từng lô đẩy CẢ lô 500 dòng sang Google khi DeepSeek trả cụt; đường dịch dài chia đôi lô lỗi. Không rà lại để khỏi gửi gấp đôi số tin.
+        seen: dict = {}
+
+        def fake_series(texts, target, genre=None, note=None, check=None, progress=None, video=None, nho=None, on_stable=None, ra_soat=True):
+            seen.update(n=len(texts), ra_soat=ra_soat)
+            return {"texts": ["VI " + t for t in texts], "failed": [], "degraded": 0, "error": None, "polish": None}
+        cues = [[i * 0.1, 0.1, f"句{i}"] for i in range(40)]
+        req = DubJob(video=EditSource(kind="library", ref="a1"), cues=cues, src_lang="zh", langs=["vi"], keep_original=False, name="thu", duration=6)
+        with mock.patch.object(long_tieng, "current_engine", return_value="webchat"), mock.patch.object(long_tieng, "translate_series", fake_series):
+            job = self.wait_job(long_tieng.create_dub_job(req))
+        self.assertEqual(job["status"], "done", job.get("error"))
+        self.assertEqual(seen, {"n": 40, "ra_soat": False})
+        self.assertEqual(self.translate_calls, [])                              # không đi đường dịch từng lô cũ
+        self.assertEqual(lib.list_translations("a1")["vi"], ["VI 句" + str(i) for i in range(40)])
+
     def test_series_with_untranslatable_lines_warns_and_does_not_save_the_translation(self):
         job, _ = self._run_long_with_series({"failed": [0, 1], "degraded": 5, "error": "lỗi giả"})
         self.assertEqual(job["status"], "done", job.get("error"))

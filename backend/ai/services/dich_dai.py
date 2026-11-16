@@ -22,7 +22,7 @@ import time
 from backend.ai.services import chat_web, chatgpt_web
 from backend.ai.services.dich import (
     GENRES, STYLE_NOTE_MAX, TARGET_NAMES, TRANSLATE_BATCH, TRANSLATE_MAX_CHARS,
-    _ai_instruction, _translate_chatgpt, _translate_web, quy_tac_tien_te, translate_texts,
+    _ai_instruction, _translate_chatgpt, _translate_web, quy_tac_phu_de, quy_tac_tien_te, translate_texts,
 )
 
 POLISH_ENABLED = os.environ.get("TRANSLATE_POLISH", "1") != "0"
@@ -103,7 +103,7 @@ OCR_NOTE = ("The source lines were read automatically (text recognition on the p
 
 
 def _draft_system(target, genre, note, context: list, video: str | None = None) -> str:
-    s = _ai_instruction(target, genre, note, video) + " " + OCR_NOTE
+    s = _ai_instruction(target, genre, note, video, phu_de=True) + " " + OCR_NOTE
     if context:
         s += ("\n\nThis batch continues a long video. The lines just before it are already translated (source and translation). "
               "They are CONTEXT ONLY, do not output them: keep names, terms, pronouns and tone consistent with them.\n"
@@ -299,7 +299,7 @@ def _polish_system(target, genre, note, glossary: dict, context: list, video: st
         "address identical everywhere, remove word-for-word phrasing and calques from the source language, and fix awkward wording. "
         "Keep each line's meaning, tone and numbers, never add information, never merge or split lines, and keep every line no longer "
         "than its draft because it is read aloud in a fixed time slot. If a draft is already good, return it unchanged. " + OCR_NOTE
-        + _style(genre, note) + quy_tac_tien_te(target)
+        + quy_tac_phu_de(target) + _style(genre, note) + quy_tac_tien_te(target)
     )
     if video:
         s += "Background of the video (context only, do not output it): " + video + ". "
@@ -445,13 +445,15 @@ def _polish(srcs: list, drafts: list, target, genre, note, check, progress, vide
 # ---------------------------------------------------------------- vào chung
 
 def translate_series(texts: list, target: str, genre=None, note=None, check=_nothing, progress=lambda text, fraction: None, video: str | None = None,
-                     nho: dict | None = None, on_stable=None) -> dict:
+                     nho: dict | None = None, on_stable=None, ra_soat: bool = True) -> dict:
     """Dịch cả lời thoại dài, giữ nhất quán. `check()` ném lỗi khi người dùng huỷ; `progress(chữ, 0..1)` báo tiến độ.
     Trả {"texts", "failed" (chỉ số dòng giữ nguyên văn vì không trình dịch nào dịch được), "degraded" (số dòng do trình dịch
     khác ChatGPT làm), "error" (lỗi ChatGPT gần nhất hoặc None), "polish" (thống kê bước rà lại hoặc None nếu không chạy)}.
     `nho` = {"doc": () -> {"drafts", "polish"} | None, "ghi": (drafts, polish | None) -> None}: LÀM ĐẾN ĐÂU LƯU ĐẾN ĐÓ. Sau mỗi lô dịch nháp và mỗi đoạn rà lại
-    gọi `ghi`; lần chạy sau (kể cả sau khi server khởi động lại giữa chừng) `doc` trả phần đã làm để dịch tiếp thay vì dịch lại từ đầu."""
-    draft_share = 0.7 if POLISH_ENABLED else 1.0
+    gọi `ghi`; lần chạy sau (kể cả sau khi server khởi động lại giữa chừng) `doc` trả phần đã làm để dịch tiếp thay vì dịch lại từ đầu.
+    `ra_soat=False`: chỉ dịch nháp (một lượt hỏi mỗi lô), không gom thuật ngữ và rà lại (DeepSeek: tránh gửi gấp đôi số tin, xem `long_tieng`)."""
+    lam_ra_soat = POLISH_ENABLED and ra_soat
+    draft_share = 0.7 if lam_ra_soat else 1.0
     da_luu = None
     if nho is not None:
         try:
@@ -462,14 +464,14 @@ def translate_series(texts: list, target: str, genre=None, note=None, check=_not
     # `on_stable(dòng đầu, các dòng)`: báo các dòng ĐÃ ỔN ĐỊNH (chắc chắn là bản cuối) ngay khi có, để đọc giọng sớm trong lúc phần còn lại còn đang dịch.
     # Bước rà lại có thể sửa bản nháp nên khi nó SẼ chạy thì bản nháp chưa ổn định: chỉ báo từng đoạn sau khi rà xong. Không rà lại (tắt, danh sách ngắn, trang chat
     # chưa sẵn sàng) thì bản nháp chính là bản cuối và được báo ngay sau mỗi lô.
-    se_ra_soat = bool(POLISH_ENABLED and (chatgpt_web.van_ban_san_sang() or chat_web.enabled()) and len(texts) > BATCH)
+    se_ra_soat = bool(lam_ra_soat and (chatgpt_web.van_ban_san_sang() or chat_web.enabled()) and len(texts) > BATCH)
     out, failed, degraded, error, web_down = _draft(
         texts, target, genre, note, check, lambda text, f: progress(text, f * draft_share), video,
         da_co=da_luu.get("drafts"), ghi=(lambda ds: nho["ghi"](ds, None)) if nho is not None else None,
         on_stable=None if se_ra_soat else on_stable)
     polish = None
     # Trang chat đã bỏ giữa chừng thì không thử rà lại (mỗi lần lỗi có thể chờ nhiều phút); chạy lại sau khi trang chat ổn
-    if POLISH_ENABLED and (chatgpt_web.van_ban_san_sang() or chat_web.enabled()) and not web_down and len(texts) > BATCH:
+    if se_ra_soat and not web_down:
         # Trạng thái rà lại chỉ lưu khi bản nháp SẠCH (mọi dòng do AI chat dịch): nó gắn với đúng bản nháp đó
         sach = nho is not None and not failed and not degraded
         draft_luu = list(out)

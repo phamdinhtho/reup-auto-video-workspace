@@ -464,6 +464,42 @@ class RetryingTest(unittest.TestCase):
         reset.assert_not_called()
 
 
+class QuyTacPhuDeTest(SeriesCase):
+    """16/11/2026 (người dùng gửi prompt biên tập phụ đề kèm hai bản dịch: "bản sau khi đã biên tập lại hay hơn"): mọi lời nhờ dịch LỜI THOẠI sang tiếng Việt
+    mang quy tắc biên tập phụ đề; dịch tên/mô tả hay ngôn ngữ khác thì không."""
+
+    def test_every_draft_and_polish_request_carries_the_subtitle_rules(self):
+        from backend.ai.services.dich import QUY_TAC_PHU_DE_VI
+        chat = FakeChat()
+        self.run_series(lines(70), chat)                       # không có ngữ cảnh video: vẫn là lời thoại
+        self.assertGreaterEqual(len(chat.calls), 3)            # hai lô nháp + ít nhất một đoạn rà lại
+        for system, _items in chat.calls:
+            self.assertIn(QUY_TAC_PHU_DE_VI, system)
+            self.assertIn("đại từ xưng hô", system)
+            self.assertIn("tệ", system)                         # quy tắc đổi tiền vẫn còn
+
+    def test_short_path_uses_the_rules_only_for_subtitle_lines_in_vietnamese(self):
+        from backend.ai.services import dich
+        self.assertIn(dich.QUY_TAC_PHU_DE_VI, dich._ai_instruction("vi", None, None, "title: abc"))      # dịch từng lô có ngữ cảnh video = lời thoại
+        self.assertIn(dich.QUY_TAC_PHU_DE_VI, dich._ai_instruction("vi", None, None, phu_de=True))
+        self.assertNotIn(dich.QUY_TAC_PHU_DE_VI, dich._ai_instruction("vi", None, None))               # tên kênh, tiêu đề: giữ lời dặn cũ
+        self.assertIn("social media", dich._ai_instruction("vi", None, None))
+        self.assertNotIn(dich.QUY_TAC_PHU_DE_VI, dich._ai_instruction("en", None, None, "title: abc"))
+        self.assertIn("same length as the input", dich._ai_instruction("vi", None, None, phu_de=True))  # định dạng trả lời do code giữ
+
+    def test_without_ra_soat_only_draft_requests_are_sent(self):
+        chat = FakeChat()
+        self.run_series([], chat)                               # dựng các patch (rà lại BẬT)
+        res = dich_dai.translate_series(lines(130), "vi", ra_soat=False)
+        self.assertIsNone(res["polish"])
+        self.assertEqual(chat.term_prompts, [])                 # không gom thuật ngữ
+        self.assertTrue(all(not isinstance(items[0], dict) for _, items in chat.calls))      # không có lượt rà lại
+        self.assertEqual(sum(len(items) for _, items in chat.calls), 130)
+        stable: list = []
+        dich_dai.translate_series(lines(70), "vi", ra_soat=False, on_stable=lambda lo, ds: stable.append(lo))
+        self.assertEqual(stable, [0, 30, 60])                   # không rà lại thì bản nháp là bản cuối: báo ổn định ngay từng lô
+
+
 class VideoContextTest(SeriesCase):
     """Phần giới thiệu video (tên, mô tả gốc) đi kèm MỌI lượt dịch, vì mỗi lượt là một cuộc trò chuyện mới của ChatGPT."""
 

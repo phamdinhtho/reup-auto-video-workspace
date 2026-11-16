@@ -1268,8 +1268,11 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                 step(lang, f"{label}: đang dịch bằng {engine_name(eng)}", 0.0)
                 if DOC_SOM and lib_item:
                     som = _DocSom(lib_item, job, giong_dong, req.rate, job_dir / f"tts_som_{lang}", nhan_dong=nhan_dong)
-                if eng == "chatgpt" and len(cues) > TRANSLATE_MAX_ITEMS:
-                    # lời thoại dài: dịch nháp có ngữ cảnh rồi rà lại toàn bộ cho nhất quán (ai/services/dich_dai.py)
+                if eng in ("chatgpt", "webchat") and len(cues) > TRANSLATE_MAX_ITEMS:
+                    # lời thoại dài: dịch nháp có ngữ cảnh rồi rà lại toàn bộ cho nhất quán (ai/services/dich_dai.py). DeepSeek (16/11/2026) cũng đi đường này vì
+                    # lô to bị cụt thì được CHIA ĐÔI dần (500 -> 250 -> 125 -> 60) thay vì cả lô 500 dòng rơi về Google như đường dịch từng lô (đã gặp: video 71 phút
+                    # gần như toàn bản Google, đọc như dịch máy); nhưng KHÔNG rà lại (`ra_soat=False`): rà lại gửi thêm khoảng một tin mỗi 60 dòng, gấp nhiều lần
+                    # số tin dịch nháp, trong khi lời dặn biên tập phụ đề đã nằm trong lượt dịch nháp.
                     # LÀM ĐẾN ĐÂU LƯU ĐẾN ĐÓ: bản dịch nháp (từng lô) và bước rà lại (bảng thuật ngữ, từng đoạn) lưu cạnh video ngay khi xong, nên server
                     # khởi động lại, huỷ hay lỗi giữa chừng thì lần chạy sau dịch TIẾP chứ không dịch lại từ đầu (dich_dai.translate_series, `nho`)
                     nho = {"doc": lambda: kho.get_partial_translation(lib_item, lang, tr_key, len(cues)),
@@ -1287,7 +1290,7 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                         nho["doc"] = doc_nhap_som
                     res = translate_series([c[2] for c in cues], gcode, req.genre, req.style_note, lambda: _kiem_tra_huy(job),
                                            lambda text, f: step(lang, f"{label}: {text}", 0.14 * f), nho=nho,
-                                           **({"on_stable": som.them} if som else {}), **video_kw)
+                                           **({"on_stable": som.them} if som else {}), **({"ra_soat": False} if eng == "webchat" else {}), **video_kw)
                     texts, pol = res["texts"], res["polish"]
                     tr_trusted = not res["failed"]
                     if lib_item and tr_trusted:

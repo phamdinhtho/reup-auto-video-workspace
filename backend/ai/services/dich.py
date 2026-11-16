@@ -139,15 +139,45 @@ def quy_tac_tien_te(target: str) -> str:
     )
 
 
-def _ai_instruction(target: str, genre=None, note=None, video: str | None = None) -> str:
+# Quy tắc biên tập phụ đề tiếng Việt: theo prompt người dùng gửi 16/11/2026 (so một bản dịch máy với bản đã biên tập: "bản sau khi đã biên tập lại hay hơn").
+# Phần "định dạng đầu ra" của prompt gốc (mốc thời gian, không hiện lại tiếng Trung) được thay bằng định dạng JSON cố định của code: mỗi phần tử vào là MỘT câu thoại.
+QUY_TAC_PHU_DE_VI = (
+    "Bạn là biên dịch viên chuyên nghiệp, chuyên biên tập phụ đề phim (thường là phim Trung Quốc) sang tiếng Việt. Hãy dịch và biên tập từng câu "
+    "thoại thành tiếng Việt tự nhiên như người Việt bản ngữ đang nói chuyện. "
+    "1. Nguyên tắc dịch: dịch đúng ý nghĩa và ngữ cảnh của câu gốc; không dịch word-by-word, không giữ cấu trúc câu tiếng Trung một cách máy móc; "
+    "ưu tiên cách diễn đạt tự nhiên, gần gũi, đúng văn phong giao tiếp của người Việt, từ ngữ phổ thông, dễ hiểu; điều chỉnh đại từ xưng hô "
+    "(anh, em, chị, cậu, tôi, tao, mày, ông, bà...) theo quan hệ nhân vật và tình huống hội thoại, giữ nhất quán giữa các câu; giữ nguyên cảm xúc, "
+    "thái độ, sắc thái biểu cảm của nhân vật; câu cảm thán, chửi thề, trêu chọc hoặc hài hước được Việt hoá tự nhiên, đúng mức độ; loại bỏ cách "
+    "diễn đạt cứng nhắc, tối nghĩa hoặc mang dấu vết dịch máy. "
+    "2. Biên tập phụ đề: mỗi phần tử của mảng là đúng một câu thoại, giữ nguyên thứ tự, không tự ý gộp, tách, bỏ hoặc thêm câu thoại; mỗi câu ngắn "
+    "gọn, súc tích, dễ đọc, dễ hiểu; ưu tiên cách nói tự nhiên thay vì bám sát từng từ; không giải thích, không bình luận, không thêm nội dung "
+    "ngoài lời thoại. "
+    "3. Câu khó dịch: dựa vào các câu trước và sau để xác định ý nghĩa chính xác; câu gốc bị lỗi nhận dạng giọng nói hoặc thiếu ngữ cảnh thì chọn "
+    "cách dịch hợp lý nhất; không tự suy diễn nội dung không có trong bản gốc; giữ lại từ ngữ đặc trưng khi cần để không sai lệch nội dung. "
+    "4. Văn phong: tiếng Việt bản ngữ, tự nhiên, mượt mà, giống lời thoại phim Việt được biên tập chuyên nghiệp; có cảm xúc, có nhịp điệu, không "
+    "khô khan; không dùng từ Hán Việt rườm rà nếu có cách nói thuần Việt dễ hiểu hơn; phù hợp với văn hoá và cách giao tiếp của người Việt hiện nay. "
+    "Mục tiêu: bản phụ đề tiếng Việt như lời thoại do người Việt viết trực tiếp, không có cảm giác đang đọc một bản dịch. "
+)
+
+
+def quy_tac_phu_de(target: str) -> str:
+    """Lời dặn biên tập phụ đề cho mọi prompt dịch LỜI THOẠI (dịch nháp, dịch từng lô có ngữ cảnh video, rà lại); rỗng với ngôn ngữ đích khác tiếng Việt."""
+    return QUY_TAC_PHU_DE_VI if target == "vi" else ""
+
+
+def _ai_instruction(target: str, genre=None, note=None, video: str | None = None, phu_de: bool | None = None) -> str:
+    """Lời dặn dịch. `phu_de` = các chuỗi là câu thoại của video (mặc định: có ngữ cảnh `video`), khi đó tiếng Việt dùng quy tắc biên tập phụ đề."""
     lang = TARGET_NAMES.get(target, "the language with ISO code " + target)
+    phu_de = bool(video) if phu_de is None else phu_de
     style = (
         "Do NOT translate word for word like a machine translator. The strings are video titles, "
         "descriptions or subtitle lines: understand the meaning and tone first, then rewrite them "
         f"the way a native {lang} speaker would naturally say or write them, with idioms, slang and "
         "wordplay carried over by meaning and an engaging, concise title style. "
     )
-    if target == "vi":
+    if target == "vi" and phu_de:
+        style = quy_tac_phu_de(target) + quy_tac_tien_te(target)
+    elif target == "vi":
         style += (
             "Use everyday modern Vietnamese as used on social media; avoid stiff Sino-Vietnamese "
             "or word-order calques from Chinese/English, and fix awkward phrasing. "
