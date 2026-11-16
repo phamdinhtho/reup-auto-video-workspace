@@ -6,11 +6,14 @@ Người dùng báo 09/11/2026: mỗi lần dịch ChatGPT lại mở một đo�
 
 from pathlib import Path
 import json
+import shutil
+import subprocess
 import tempfile
 import unittest
 from unittest import mock
 
 from backend.ai.services import chat_web, chatgpt_web, dich, don_dep_phien
+from backend.shared.trinh_duyet import dieu_khien_trinh_duyet
 
 CUOC_A = "https://chatgpt.com/c/aaaa-1111"
 CUOC_B = "https://chatgpt.com/c/bbbb-2222"
@@ -372,6 +375,22 @@ class KhungSoanTest(unittest.TestCase):
         self.assertIn("nút Ngừng=có", msg)
         self.assertEqual((khung.clicks, khung.enters), (0, 0), "không gửi bừa khi nút chưa sẵn sàng")
 
+    def test_het_gio_thi_loi_ghi_chu_tren_the_va_thong_bao_cua_trang(self):
+        """Lỗi AI web #38: nút Gửi tắt 60 giây mà không biết vì sao; nay lỗi kèm chữ trên thẻ đính kèm và thông báo đang hiện của trang."""
+        class K(_KhungSoan):
+            def eval(self, cdp, sid, expression, timeout=20):
+                if "bao:" in expression:
+                    return json.dumps({"the": "Văn bản đã dán (3).txt Không tải lên được", "bao": "Bạn đã đạt giới hạn tải tệp"})
+                return super().eval(cdp, sid, expression, timeout)
+        khung = K([{**SAN_SANG, "typed": 230, "send_on": False}])
+        with mock.patch.object(chatgpt_web, "_cuoc_day", return_value=False):
+            with self.assertRaises(chatgpt_web.ChatGPTWebError) as cm:
+                self.chay(chatgpt_web._gui_tin, khung, "ref-abc")
+        msg = str(cm.exception)
+        self.assertIn("nút Gửi=có nhưng tắt", msg)
+        self.assertIn('chữ trên thẻ="Văn bản đã dán (3).txt Không tải lên được"', msg)
+        self.assertIn('thông báo của trang="Bạn đã đạt giới hạn tải tệp"', msg)
+
     def test_nut_gui_bi_tat_thi_cung_phai_cho(self):
         khung = _KhungSoan([{**SAN_SANG, "send_on": False}] * 4 + [SAN_SANG])
         self.chay(chatgpt_web._gui_tin, khung, "ref-abc")
@@ -611,9 +630,13 @@ class NeoTheoMocTest(unittest.TestCase):
         with mock.patch.object(chatgpt_web.chat_web, "_eval", return_value=json.dumps({"trong": True, "thay": False, "stop": True, "user": 1})):
             self.assertTrue(chatgpt_web._da_gui(cdp, "s", "ref-1", cho=0.1, moc={"user": 1}))
 
-        # Không có ref- và không có stop nhưng số tin user tăng so với mốc
-        with mock.patch.object(chatgpt_web.chat_web, "_eval", return_value=json.dumps({"trong": True, "thay": False, "stop": False, "user": 2})):
+        # Không có ref- và không có stop nhưng có tin người dùng MỚI sau tin cuối lúc lấy mốc
+        with mock.patch.object(chatgpt_web.chat_web, "_eval", return_value=json.dumps({"trong": True, "thay": False, "stop": False, "user": 2, "moi": True})):
             self.assertTrue(chatgpt_web._da_gui(cdp, "s", "ref-1", cho=0.1, moc={"user": 1}))
+
+        # Số tin tăng mà không có tin mới sau mốc (trang vừa vẽ thêm lượt CŨ): chưa coi là đã gửi (lỗi AI web #39)
+        with mock.patch.object(chatgpt_web.chat_web, "_eval", return_value=json.dumps({"trong": True, "thay": False, "stop": False, "user": 2, "moi": False})):
+            self.assertFalse(chatgpt_web._da_gui(cdp, "s", "ref-1", cho=0.1, moc={"user": 1}))
 
         # Ô soạn chưa trống thì chưa coi là đã gửi
         with mock.patch.object(chatgpt_web.chat_web, "_eval", return_value=json.dumps({"trong": False, "thay": False, "stop": False, "user": 2})):
@@ -621,18 +644,64 @@ class NeoTheoMocTest(unittest.TestCase):
 
     def test_tin_da_len_kiem_qua_moc_khi_khong_thay_nonce(self):
         cdp = mock.Mock()
-        moc = {"user": 1, "sels": {"sel": 1}}
-        # Không thấy nonce nhưng user tăng
-        with mock.patch.object(chatgpt_web.chat_web, "_eval", side_effect=["khác", json.dumps({"user": 2})]):
+        moc = {"user": 1, "sels": {"sel": 1}, "last_user": "m1:user"}
+        # Không thấy nonce nhưng có tin người dùng mới sau mốc
+        with mock.patch.object(chatgpt_web.chat_web, "_eval", side_effect=["khác", json.dumps({"moi": True})]):
             self.assertTrue(chatgpt_web._tin_da_len(cdp, "s", "ref-1", moc))
 
-        # Không thấy nonce, user không tăng, nhưng có khối trả lời mới sau mốc
-        with mock.patch.object(chatgpt_web.chat_web, "_eval", side_effect=["khác", json.dumps({"user": 1}), json.dumps({"n": 1, "text": "abc"})]):
-            self.assertTrue(chatgpt_web._tin_da_len(cdp, "s", "ref-1", moc))
-
-        # Không dấu hiệu nào
-        with mock.patch.object(chatgpt_web.chat_web, "_eval", side_effect=["khác", json.dumps({"user": 1}), json.dumps({"n": 0, "text": ""})]):
+        # Không thấy nonce, không có tin mới (khối trả lời cũ vừa vẽ thêm không tính)
+        with mock.patch.object(chatgpt_web.chat_web, "_eval", side_effect=["khác", json.dumps({"moi": False})]):
             self.assertFalse(chatgpt_web._tin_da_len(cdp, "s", "ref-1", moc))
+
+        # Đọc lỗi thì coi là chưa lên
+        with mock.patch.object(chatgpt_web.chat_web, "_eval", side_effect=["khác", "không phải JSON"]):
+            self.assertFalse(chatgpt_web._tin_da_len(cdp, "s", "ref-1", moc))
+
+    def test_moc_chi_lay_khi_trang_da_ve_xong_cac_luot_cu(self):
+        """Lỗi AI web #39: mốc lấy lúc trang mới vẽ một phần; nay đọc lại tới khi ba lần liền giống nhau, cuộc cũ phải có ít nhất một tin người dùng."""
+        cdp = mock.Mock()
+        doc = [{"user": 0, "sels": {}}, {"user": 0, "sels": {}}, {"user": 0, "sels": {}}, {"user": 2, "sels": {"a": 1}, "last_user": "m2:user"},
+               {"user": 3, "sels": {"a": 2}, "last_user": "m3:user"}, {"user": 3, "sels": {"a": 2}, "last_user": "m3:user"},
+               {"user": 3, "sels": {"a": 2}, "last_user": "m3:user"}, {"user": 9, "sels": {}}]
+        with mock.patch.object(chatgpt_web, "_dau_moc", side_effect=doc), mock.patch.object(chatgpt_web.time, "sleep"):
+            self.assertEqual(chatgpt_web._moc_on_dinh(cdp, "s", True)["last_user"], "m3:user")
+        with mock.patch.object(chatgpt_web, "_dau_moc", side_effect=doc[:3] + [{"user": 0, "sels": {}}] * 20), mock.patch.object(chatgpt_web.time, "sleep"):
+            self.assertEqual(chatgpt_web._moc_on_dinh(cdp, "s", False), {"user": 0, "sels": {}}, "cuộc mới: trống mà ổn định là đủ")
+        dem = mock.Mock(return_value={"user": 0, "sels": {}})
+        with mock.patch.object(chatgpt_web, "_dau_moc", dem), mock.patch.object(chatgpt_web.time, "sleep"):
+            chatgpt_web._moc_on_dinh(cdp, "s", True)
+        self.assertEqual(dem.call_count, chatgpt_web.MOC_DOC_TOI_DA + 1, "cuộc cũ không bao giờ hiện tin thì thôi chờ sau số lần tối đa")
+
+    def test_ghi_chu_go_khong_vao_thi_dan_thu_mot_lan(self):
+        khung = _KhungSoan([SAN_SANG, SAN_SANG, SAN_SANG, SAN_SANG, SAN_SANG, {**SAN_SANG, "typed": 150}])
+        dan: list = []
+        goc = khung.eval
+
+        def ev(cdp, sid, expression, timeout=20):
+            if "ClipboardEvent" in expression:
+                dan.append(expression)
+            return goc(cdp, sid, expression, timeout)
+        cdp = mock.Mock()
+        with mock.patch.object(chatgpt_web.chat_web, "_eval", ev), mock.patch.object(chatgpt_web.time, "sleep"):
+            self.assertTrue(chatgpt_web._them_ghi_chu(cdp, "sid", "(ref-abc) ghi chú (ref-abc-end)"))
+        self.assertEqual(cdp.call.call_count, 1, "gõ một lần bằng insertText")
+        self.assertEqual(len(dan), 1, "không vào thì dán đúng một lần")
+        self.assertIn("ref-abc", dan[0])
+
+    def test_hoi_mot_lan_doc_theo_moc_thi_chan_doan_ghi_ro_cach_lay(self):
+        cdp = mock.Mock()
+        state_khong_start = {"n": 0, "text": "", "typed": 0, "streaming": 0, "diag": {"start": False}, "path": "/c/moi"}
+        with mock.patch.object(chatgpt_web, "_page", return_value=(cdp, "s")), mock.patch.object(chatgpt_web, "_cho_o_chat", return_value={"input": True}), \
+                mock.patch.object(chatgpt_web, "_cuoc_day", return_value=False), mock.patch.object(chatgpt_web, "_don_o_soan"), \
+                mock.patch.object(chatgpt_web, "_moc_on_dinh", return_value={"user": 1, "sels": {}, "last_user": "m1:user"}), \
+                mock.patch.object(chatgpt_web, "_go_chu"), mock.patch.object(chatgpt_web, "_gui_tin"), \
+                mock.patch.object(chatgpt_web.chat_web, "_eval", return_value="https://chatgpt.com/c/moi"), \
+                mock.patch.object(chatgpt_web, "_state", return_value=state_khong_start), \
+                mock.patch.object(chatgpt_web, "_tra_loi_theo_moc", return_value={"n": 1, "text": "x" * 80, "sel": "sel"}), \
+                mock.patch.object(chatgpt_web.time, "sleep"), mock.patch.object(chatgpt_web, "SETTLE", 0.0), mock.patch.object(chatgpt_web, "GIVE_UP_STABLE", 0):
+            with self.assertRaises(chatgpt_web.ChatGPTWebError) as cm:
+                chatgpt_web._hoi_mot_lan("p", lambda t: False, 5.0, "")
+        self.assertIn("cách lấy=theo mốc (sel)", str(cm.exception))
 
     def test_hoi_mot_lan_doc_cau_tra_loi_theo_moc_khi_mat_ma_ref(self):
         cdp = mock.Mock()
@@ -653,6 +722,120 @@ class NeoTheoMocTest(unittest.TestCase):
             text, link = chatgpt_web._hoi_mot_lan("prompt dài", lambda t: "câu trả lời dài" in t, 5.0, "")
         self.assertEqual(text, "câu trả lời dài")
         self.assertEqual(link, "https://chatgpt.com/c/moi")
+
+
+# Trang giả có cấu trúc chatgpt.com đã đo (13/11 và 15/11/2026): mỗi lượt bọc trong [data-turn-key], tin người dùng / trả lời có data-content-search-unit-key "<mã>:user" / ":assistant".
+def _luot(ma: str, hoi: str, tra_loi: str | None) -> str:
+    tl = f'<div data-content-search-unit-key="{ma}:assistant"><h4>ChatGPT đã nói:</h4><p>{tra_loi}</p></div>' if tra_loi is not None else ""
+    return f'<div data-turn-key="{ma}"><div data-content-search-unit-key="{ma}:user"><p>{hoi}</p></div>{tl}</div>'
+
+
+_KHUNG = ('<form><div data-composer-attachments><div class="composer-attachment-surface">Văn bản đã dán (3).txt<br>Tài liệu</div></div>'
+          '<div id="prompt-textarea" contenteditable="true">ghi chú</div><button aria-label="Gửi lời nhắc" disabled>↑</button></form>'
+          '<div role="alert">Không tải lên được tệp</div>')
+
+
+@unittest.skipUnless(dieu_khien_trinh_duyet.tim_trinh_duyet(), "cần Edge/Chrome để chạy script trên DOM thật")
+class ScriptTrenTrangThatTest(unittest.TestCase):
+    """Chạy ĐÚNG các script đọc trang của `chatgpt_web` trên Edge/Chrome ẩn (hồ sơ tạm, không đụng hồ sơ đăng nhập). Lỗi AI web #39 (17/11/2026): đọc theo mốc ĐẾM khối nên khi mốc thiếu
+    lượt trước (trang chưa vẽ xong), câu trả lời của lượt trước bị coi là câu trả lời mới; nay neo theo tin người dùng cuối cùng lúc lấy mốc."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.thu_muc = tempfile.mkdtemp()
+        cls.tt = subprocess.Popen([dieu_khien_trinh_duyet.tim_trinh_duyet(), "--headless=new", "--remote-debugging-port=0", f"--user-data-dir={cls.thu_muc}",
+                                   "--no-first-run", "--no-default-browser-check", "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            cong, duong = dieu_khien_trinh_duyet._doc_cong_dieu_khien(Path(cls.thu_muc), cls.tt)
+            cls.cdp = dieu_khien_trinh_duyet._KhachDevTools(f"ws://127.0.0.1:{cong}{duong}")
+            ma = cls.cdp.call("Target.createTarget", {"url": "about:blank"})["targetId"]
+            cls.sid = cls.cdp.call("Target.attachToTarget", {"targetId": ma, "flatten": True})["sessionId"]
+        except Exception:
+            cls.tearDownClass()
+            raise
+
+    @classmethod
+    def tearDownClass(cls):
+        try:
+            cls.cdp.call("Browser.close", timeout=5)
+        except Exception:
+            pass
+        try:
+            cls.tt.wait(timeout=10)
+        except Exception:
+            cls.tt.kill()
+        shutil.rmtree(cls.thu_muc, ignore_errors=True)
+
+    def chay(self, bieu_thuc: str):
+        r = self.cdp.call("Runtime.evaluate", {"expression": bieu_thuc, "returnByValue": True}, session=self.sid)
+        if "exceptionDetails" in r:
+            raise AssertionError(str(r["exceptionDetails"])[:300])
+        v = r.get("result", {}).get("value")
+        return json.loads(v) if isinstance(v, str) else v
+
+    def trang(self, *luot: str, khung: str = ""):
+        self.chay("document.body.innerHTML = " + json.dumps("<main>" + "".join(luot) + "</main>" + khung) + "; true")
+
+    def moc(self) -> dict:
+        return self.chay(chatgpt_web._js_soan(chatgpt_web._MOC_SCRIPT))
+
+    def theo_moc(self, moc: dict) -> dict:
+        return self.chay(chatgpt_web._js_soan(chatgpt_web._TRA_LOI_THEO_MOC_SCRIPT, moc=moc))
+
+    def test_moc_ghi_khoa_cua_tin_nguoi_dung_cuoi(self):
+        self.trang(_luot("m1", "hỏi 1", "đáp 1"), _luot("m2", "hỏi 2", "đáp 2"))
+        m = self.moc()
+        self.assertEqual((m["user"], m["last_user"]), (2, "m2:user"))
+
+    def test_chua_co_tin_moi_thi_khong_doc_cau_tra_loi_cu_du_dem_khoi_sai(self):
+        self.trang(_luot("m1", "hỏi thuật ngữ", '[{"term": "林枫", "use": "Lâm Phong"}]'))
+        m = {**self.moc(), "sels": {}}                                  # mốc đếm thiếu khối trả lời (trang chưa vẽ xong lượt trước), như lỗi #39
+        self.assertEqual(self.theo_moc(m)["n"], 0, "cách cũ đọc khối trả lời CŨ thành câu trả lời của lượt này")
+        self.assertFalse(self.chay(chatgpt_web._js_soan(chatgpt_web._TIN_MOI_SCRIPT, moc=m))["moi"])
+
+    def test_co_tin_moi_thi_chi_doc_cau_tra_loi_sau_no(self):
+        cu = _luot("m1", "hỏi thuật ngữ", "bảng thuật ngữ cũ")
+        self.trang(cu)
+        m = self.moc()
+        self.trang(cu, _luot("m2", "rà lại", None))
+        self.assertEqual(self.theo_moc(m)["n"], 0, "tin đã lên nhưng chưa có câu trả lời")
+        self.assertTrue(self.chay(chatgpt_web._js_soan(chatgpt_web._TIN_MOI_SCRIPT, moc=m))["moi"])
+        self.trang(cu, _luot("m2", "rà lại", "[[1, \"câu mới\"]]"))
+        r = self.theo_moc(m)
+        self.assertEqual(r["n"], 1)
+        self.assertIn("câu mới", r["text"])
+        self.assertNotIn("bảng thuật ngữ cũ", r["text"])
+
+    def test_luot_cu_bi_an_bot_khoi_van_doc_dung(self):
+        """Trang chỉ giữ vài lượt gần nhất (ảo hoá): số tin người dùng GIẢM sau khi gửi mà vẫn nhận ra tin mới."""
+        self.trang(_luot("m1", "a", "b"), _luot("m2", "c", "d"), _luot("m3", "e", "f"))
+        m = self.moc()
+        self.trang(_luot("m3", "e", "f"), _luot("m4", "rà lại", "đáp mới"))
+        self.assertEqual(self.theo_moc(m)["text"].count("đáp mới"), 1)
+
+    def test_moc_mat_tin_neo_thi_khong_doan(self):
+        self.trang(_luot("m1", "a", "b"))
+        m = self.moc()
+        self.trang(_luot("m9", "khác", "trả lời khác"))
+        self.assertEqual(self.theo_moc(m)["n"], 0)
+
+    def test_cuoc_moi_chua_co_tin_thi_so_theo_so_luong(self):
+        self.trang()
+        m = self.moc()
+        self.assertEqual((m["user"], m["last_user"]), (0, ""))
+        self.trang(_luot("m1", "hỏi", "đáp"))
+        self.assertEqual(self.theo_moc(m)["n"], 1)
+
+    def test_da_gui_va_chan_doan_khung_soan(self):
+        self.trang(_luot("m1", "a", "b"), khung=_KHUNG)
+        m = self.moc()
+        d = self.chay(chatgpt_web._js_soan(chatgpt_web._DA_GUI_SCRIPT, "ref-x", moc=m))
+        self.assertEqual((d["trong"], d["moi"]), (False, False))
+        k = self.chay(chatgpt_web._js_soan(chatgpt_web._KET_SOAN_SCRIPT))
+        self.assertEqual(k["the"], "Văn bản đã dán (3).txt Tài liệu")
+        self.assertEqual(k["bao"], "Không tải lên được tệp")
+        s = self.chay(chatgpt_web._js_soan(chatgpt_web._SOAN_TIN_SCRIPT))
+        self.assertEqual((s["chips"], s["send"], s["send_on"]), (1, True, False))
 
 
 class DonChatCuTest(_Cau):

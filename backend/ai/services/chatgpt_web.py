@@ -360,35 +360,59 @@ _BAM_GUI_CG_SCRIPT = """(() => {
   return true;
 })()"""
 
-# Tin đã đi: ô soạn đã trống (không chữ, không thẻ) VÀ có một dấu hiệu máy chủ đã nhận: mã `ref-` của lượt hiện trong cuộc trò chuyện, HOẶC nút Ngừng đang hiện (ChatGPT đang trả lời), HOẶC số tin của
-# người dùng tăng so với trước khi gửi. Không được chỉ dựa vào mã `ref-`: tin DÀI bị chatgpt.com đổi thành tệp "Văn bản đã dán (n).txt — Tài liệu" nên mã biến mất khỏi chữ của trang (ĐÃ ĐO 13/11/2026).
-_DA_GUI_SCRIPT = """(() => {
+# Tin người dùng MỚI so với mốc (`__tinMoi(mốc)`): tin người dùng cuối cùng nằm SAU tin người dùng cuối cùng lúc lấy mốc (`last_user` = khoá `data-content-search-unit-key` /
+# `data-message-id` của nó). Mốc không có khoá (cuộc mới chưa có tin, giao diện cũ) thì so SỐ tin. Trả phần tử tin mới cuối cùng hoặc null. Neo theo VỊ TRÍ chứ không theo số khối
+# trả lời: lỗi AI web #39 (17/11/2026) đếm khối lúc trang chưa vẽ xong lượt trước, nên câu trả lời của lượt TRƯỚC (bảng thuật ngữ, 43 cặp) bị đọc thành câu trả lời của lượt rà lại.
+_JS_TIN_MOI = """
+  const __khoa = (e) => e.getAttribute('data-content-search-unit-key') || e.getAttribute('data-message-id') || '';
+  const __tinMoi = (base) => {
+    const users = [...document.querySelectorAll(__USER__)];
+    if (!base.last_user) return users.length > (base.user || 0) ? users[users.length - 1] : null;
+    const tu = users.find((u) => __khoa(u) === base.last_user);
+    if (!tu) return null;
+    const moi = users.filter((u) => tu.compareDocumentPosition(u) & Node.DOCUMENT_POSITION_FOLLOWING);
+    return moi.length ? moi[moi.length - 1] : null;
+  };
+"""
+
+# Tin đã đi: ô soạn đã trống (không chữ, không thẻ) VÀ có một dấu hiệu máy chủ đã nhận: mã `ref-` của lượt hiện trong cuộc trò chuyện, HOẶC nút Ngừng đang hiện (ChatGPT đang trả lời), HOẶC có tin của
+# người dùng mới so với mốc trước khi gửi. Không được chỉ dựa vào mã `ref-`: tin DÀI bị chatgpt.com đổi thành tệp "Văn bản đã dán (n).txt — Tài liệu" nên mã biến mất khỏi chữ của trang (ĐÃ ĐO 13/11/2026).
+_DA_GUI_SCRIPT = """(() => {""" + _JS_TIN_MOI + """
   const el = document.querySelector(__INPUT__);
   const att = document.querySelectorAll(__ATTACH__).length;
   const val = el ? (el.value !== undefined ? el.value : (el.innerText || '')).trim().length : 0;
   const root = (el && el.closest('form')) || document;
   const dung = [...root.querySelectorAll('button')].some((b) => b.offsetParent !== null && (/^(ngừng|stop)/i.test((b.getAttribute('aria-label') || '').trim()) || b.getAttribute('data-testid') === 'stop-button'));
   return JSON.stringify({trong: val === 0 && att === 0, thay: (document.body.innerText || '').includes(__NONCE__), stop: dung,
-                         user: document.querySelectorAll(__USER__).length});
+                         user: document.querySelectorAll(__USER__).length, moi: !!__tinMoi(__MOC__)});
 })()"""
 
-# Mốc TRƯỚC khi gửi: số tin người dùng và số khối trả lời khớp từng bộ chọn. Câu trả lời của lượt này là các khối nằm SAU mốc (không phụ thuộc mã `ref-`, xem `_DA_GUI_SCRIPT`).
+# Mốc TRƯỚC khi gửi: số tin người dùng, khoá của tin người dùng cuối cùng và số khối trả lời khớp từng bộ chọn. Câu trả lời của lượt này là các khối nằm SAU tin người dùng mới (không
+# phụ thuộc mã `ref-`, xem `_JS_TIN_MOI`).
 USER_SELECTOR = '[data-content-search-unit-key$=":user"], [data-message-author-role="user"]'
 _MOC_SCRIPT = """(() => {
   const sels = {};
   for (const sel of __MESSAGES__) { try { sels[sel] = document.querySelectorAll(sel).length; } catch (e) { sels[sel] = 0; } }
-  return JSON.stringify({user: document.querySelectorAll(__USER__).length, sels: sels});
+  const users = [...document.querySelectorAll(__USER__)];
+  const cuoi = users.length ? users[users.length - 1] : null;
+  return JSON.stringify({user: users.length, sels: sels,
+                         last_user: cuoi ? (cuoi.getAttribute('data-content-search-unit-key') || cuoi.getAttribute('data-message-id') || '') : ''});
 })()"""
-_TRA_LOI_THEO_MOC_SCRIPT = """(() => {
-  const base = __MOC__;
+_TRA_LOI_THEO_MOC_SCRIPT = """(() => {""" + _JS_TIN_MOI + """
+  const cuoi = __tinMoi(__MOC__);
+  if (!cuoi) return JSON.stringify({n: 0, text: '', sel: ''});
   for (const sel of __MESSAGES__) {
     let found = [];
     try { found = [...document.querySelectorAll(sel)]; } catch (e) {}
-    const b = (base.sels || {})[sel] || 0;
-    if (found.length > b) return JSON.stringify({n: found.length - b, text: found.slice(b).map((e) => e.innerText || '').join('\\n'), sel: sel});
+    const sau = found.filter((e) => cuoi.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING);
+    if (sau.length) return JSON.stringify({n: sau.length, text: sau.map((e) => e.innerText || '').join('\\n'), sel: sel});
   }
   return JSON.stringify({n: 0, text: '', sel: ''});
 })()"""
+_TIN_MOI_SCRIPT = """(() => {""" + _JS_TIN_MOI + """
+  return JSON.stringify({moi: !!__tinMoi(__MOC__)});
+})()"""
+MOC_DOC_TOI_DA = 10             # lần đọc mốc tối đa (~6 giây) chờ cuộc trò chuyện cũ vẽ xong các lượt trước khi lấy mốc
 
 
 def _js_soan(template: str, nonce: str = "", moc: dict | None = None) -> str:
@@ -405,8 +429,31 @@ def _dau_moc(cdp, sid) -> dict:
     return d if isinstance(d, dict) and isinstance(d.get("sels"), dict) else {"user": 0, "sels": {}}
 
 
+def _moc_on_dinh(cdp, sid, cuoc_cu: bool) -> dict:
+    """Mốc lấy SAU khi trang đã vẽ xong các lượt cũ: đọc lại tới khi ba lần liền giống nhau (`cuoc_cu`: cuộc trò chuyện có sẵn thì còn phải thấy ít nhất một tin người dùng),
+    tối đa `MOC_DOC_TOI_DA` lần. Lỗi AI web #39 (17/11/2026): tin cũ của cuộc tải chậm hơn ô chat, mốc lấy sớm thiếu lượt trước nên câu trả lời của lượt trước bị coi là mới."""
+    moc, giong = _dau_moc(cdp, sid), 0
+    for _ in range(MOC_DOC_TOI_DA):
+        if giong >= 2 and (not cuoc_cu or int(moc.get("user") or 0) > 0):
+            break
+        time.sleep(0.6)
+        moi = _dau_moc(cdp, sid)
+        giong = giong + 1 if moi == moc else 0
+        moc = moi
+    return moc
+
+
+def _co_tin_moi(cdp, sid, moc: dict) -> bool:
+    """Trang đã có tin người dùng MỚI so với mốc chưa (tin của lượt này đã lên cuộc trò chuyện). Lỗi đọc thì coi là chưa."""
+    try:
+        return bool(json.loads(chat_web._eval(cdp, sid, _js_soan(_TIN_MOI_SCRIPT, moc=moc))).get("moi"))
+    except Exception:
+        return False
+
+
 def _tra_loi_theo_moc(cdp, sid, moc: dict) -> dict:
-    """{n, text}: các khối trả lời xuất hiện SAU mốc (câu trả lời của lượt này). Dùng khi mã `ref-` của lượt không còn trong chữ của trang (tin dài thành tệp đính kèm)."""
+    """{n, text, sel}: các khối trả lời nằm SAU tin người dùng mới so với mốc (câu trả lời của lượt này; chưa có tin mới thì n = 0, không bao giờ là câu trả lời của lượt
+    trước). Dùng khi mã `ref-` của lượt không còn trong chữ của trang (tin dài thành tệp đính kèm mà ghi chú có mã không vào được ô)."""
     try:
         d = json.loads(chat_web._eval(cdp, sid, _js_soan(_TRA_LOI_THEO_MOC_SCRIPT, moc=moc)))
     except Exception:
@@ -444,16 +491,21 @@ GHI_CHU_DINH_KEM = ("({nonce}) The attached pasted text is my complete request f
 
 
 def _them_ghi_chu(cdp, sid, ghi_chu: str) -> bool:
-    """Gõ `ghi_chu` vào ô chat (đang chỉ có thẻ đính kèm). Trả có vào ô không; không vào thì thôi (vẫn gửi được thẻ như trước, không chặn việc đang làm)."""
-    try:
-        chat_web._eval(cdp, sid, _script(claude_web._FOCUS_SCRIPT))
-        cdp.call("Input.insertText", {"text": ghi_chu}, session=sid, timeout=30)
-    except Exception:
-        return False
-    for _ in range(5):
-        time.sleep(0.4)
-        if _doc_soan_tin(cdp, sid).get("typed"):
-            return True
+    """Gõ `ghi_chu` vào ô chat (đang chỉ có thẻ đính kèm); gõ không vào thì DÁN thử một lần (ghi chú ngắn, vẫn nằm trong ô): thiếu ghi chú thì tin của lượt không có mã `ref-`
+    và câu trả lời phải đọc theo mốc (lỗi AI web #39). Trả có vào ô không; không vào thì thôi (vẫn gửi được thẻ như trước, không chặn việc đang làm)."""
+    for lan in range(2):
+        try:
+            chat_web._eval(cdp, sid, _script(claude_web._FOCUS_SCRIPT))
+            if lan == 0:
+                cdp.call("Input.insertText", {"text": ghi_chu}, session=sid, timeout=30)
+            else:
+                chat_web._eval(cdp, sid, _script(claude_web._PASTE_TEXT_SCRIPT, text=ghi_chu), timeout=30)
+        except Exception:
+            continue
+        for _ in range(5):
+            time.sleep(0.4)
+            if _doc_soan_tin(cdp, sid).get("typed"):
+                return True
     return False
 
 
@@ -479,6 +531,28 @@ def _go_chu(cdp, sid, noi_dung: str, ghi_chu: str = "") -> None:
 
 MSG_CHUA_SAN_SANG = ("ChatGPT chưa sẵn sàng nhận tin sau {giay} giây (văn bản dán còn đang xử lý hoặc nút Gửi không bật), nên chưa gửi. {chi_tiet}")
 
+# Chỉ đọc lúc hết giờ chờ nút Gửi: chữ trên thẻ đính kèm (tên tệp, trạng thái tải lên hay lỗi của thẻ) và thông báo đang hiện của trang (toast/alert). Lỗi AI web #38 (17/11/2026):
+# thẻ "Văn bản đã dán" của lời nhờ 17.215 ký tự, ô có ghi chú, nút Gửi có nhưng TẮT suốt 60 giây, không nút Ngừng; chưa biết vì sao, lần sau chữ này cho biết.
+_KET_SOAN_SCRIPT = """(() => {
+  const gon = (t) => (t || '').replace(/\\s+/g, ' ').trim();
+  const the = [...document.querySelectorAll(__ATTACH__)].map((e) => gon(e.innerText).slice(0, 60)).filter((t) => t).join(' | ');
+  const bao = [...document.querySelectorAll('[role="alert"], [role="status"], [data-testid*="toast" i], [class*="toast" i]')]
+    .filter((e) => e.offsetParent !== null).map((e) => gon(e.innerText)).filter((t) => t).join(' | ');
+  return JSON.stringify({the: the.slice(0, 90), bao: bao.slice(0, 140)});
+})()"""
+
+
+def _ket_soan(cdp, sid) -> str:
+    """Chuỗi chẩn đoán khi nút Gửi không bật: chữ trên thẻ đính kèm và thông báo của trang (rỗng nếu không có gì hoặc đọc lỗi)."""
+    try:
+        d = json.loads(chat_web._eval(cdp, sid, _js_soan(_KET_SOAN_SCRIPT)))
+    except Exception:
+        return ""
+    if not isinstance(d, dict):
+        return ""
+    phan = [f"chữ trên thẻ=\"{d['the']}\"" if d.get("the") else "", f"thông báo của trang=\"{d['bao']}\"" if d.get("bao") else ""]
+    return " ".join(p for p in phan if p)
+
 
 def _cho_san_sang_gui(cdp, sid, han: float = SAN_SANG_GUI_TOI_DA, nonce: str = "") -> dict:
     """Chờ tới khi ô chat có nội dung (chữ hoặc thẻ đính kèm) VÀ nút Gửi đã bật VÀ không còn nút Ngừng (thẻ "Văn bản đã dán" đang xử lý thì nút tròn hiện "Ngừng"). Hết giờ thì báo lỗi nêu rõ
@@ -493,8 +567,9 @@ def _cho_san_sang_gui(cdp, sid, han: float = SAN_SANG_GUI_TOI_DA, nonce: str = "
         if lan % 4 == 0 and not d.get("send_on") and _cuoc_day(cdp, sid, nonce):        # mỗi ~2 giây (quét cả trang tốn hơn đọc ô soạn)
             raise ChatGPTCuocDay(MSG_CUOC_DAY)
         time.sleep(0.5)
+    them = _ket_soan(cdp, sid)
     ct = (f"[ô có chữ={d.get('typed', '?')} ký tự, thẻ đính kèm={d.get('chips', '?')}, nút Gửi={'bật' if d.get('send_on') else ('có nhưng tắt' if d.get('send') else 'không thấy')}, "
-          f"nút Ngừng={'có' if d.get('stop') else 'không'}]")
+          f"nút Ngừng={'có' if d.get('stop') else 'không'}{', ' + them if them else ''}]")
     raise ChatGPTWebError(MSG_CHUA_SAN_SANG.format(giay=int(han), chi_tiet=ct))
 
 
@@ -502,10 +577,10 @@ def _da_gui(cdp, sid, nonce: str, cho: float = DA_GUI_CHO, moc: dict | None = No
     t0 = time.time()
     while time.time() - t0 < cho:
         try:
-            d = json.loads(chat_web._eval(cdp, sid, _js_soan(_DA_GUI_SCRIPT, nonce)))
+            d = json.loads(chat_web._eval(cdp, sid, _js_soan(_DA_GUI_SCRIPT, nonce, moc=moc)))
         except Exception:
             d = {}
-        if isinstance(d, dict) and d.get("trong") and (d.get("thay") or d.get("stop") or (moc is not None and int(d.get("user") or 0) > int(moc.get("user") or 0))):
+        if isinstance(d, dict) and d.get("trong") and (d.get("thay") or d.get("stop") or (moc is not None and d.get("moi"))):
             return True
         time.sleep(0.5)
     return False
@@ -541,15 +616,12 @@ def _tom_tat_tra_loi(text: str, can: int | None = None) -> str:
 
 
 def _tin_da_len(cdp, sid, nonce: str, moc: dict | None) -> bool:
-    """Máy chủ đã nhận tin của lượt này chưa: mã `ref-` có trong chữ của trang, hoặc số tin người dùng / khối trả lời đã vượt mốc trước khi gửi."""
+    """Máy chủ đã nhận tin của lượt này chưa: mã `ref-` có trong chữ của trang, hoặc có tin người dùng mới so với mốc trước khi gửi (kéo theo câu trả lời của nó)."""
     try:
         if nonce in str(chat_web._eval(cdp, sid, "document.body.innerText") or ""):
             return True
-        if moc is not None:
-            if int(json.loads(chat_web._eval(cdp, sid, _js_soan(_DA_GUI_SCRIPT, nonce))).get("user") or 0) > int(moc.get("user") or 0):
-                return True
-            if int(_tra_loi_theo_moc(cdp, sid, moc).get("n") or 0) > 0:
-                return True
+        if moc is not None and _co_tin_moi(cdp, sid, moc):
+            return True
     except Exception:
         return False
     return False
@@ -596,7 +668,8 @@ def _hoi_mot_lan(prompt: str, done, timeout: float, url: str = "") -> tuple[str,
         _cho_o_chat(cdp, sid, nonce, READY_TIMEOUT)
         time.sleep(0.8)
     _don_o_soan(cdp, sid)                                                      # nháp cũ (nếu có) không được lẫn vào lời nhờ này
-    moc = _dau_moc(cdp, sid)                                                   # đếm trước khi gửi: tin dài mất mã `ref-` khỏi chữ của trang nên câu trả lời phải neo theo SỐ KHỐI
+    # Mốc trước khi gửi (tin dài có thể mất mã `ref-` khỏi chữ của trang, khi đó câu trả lời neo theo tin người dùng mới), lấy khi trang đã vẽ xong các lượt cũ
+    moc = _moc_on_dinh(cdp, sid, dich != URL_CUOC_MOI and not day)
     ghi_chu = GHI_CHU_DINH_KEM.format(nonce=nonce)
     _go_chu(cdp, sid, f"({nonce})\n{prompt}\n({nonce}-end)", ghi_chu)
     _gui_tin(cdp, sid, nonce, moc)                                             # chờ nút Gửi sẵn sàng (văn bản dài thành thẻ "Văn bản đã dán" cần vài giây), bấm, rồi kiểm tin đã đi
@@ -617,7 +690,8 @@ def _hoi_mot_lan(prompt: str, done, timeout: float, url: str = "") -> tuple[str,
             # Không thấy mã `ref-` của lượt (tin dài đã thành tệp đính kèm): lấy câu trả lời theo số khối sau mốc thay vì coi là chưa có.
             r = _tra_loi_theo_moc(cdp, sid, moc)
             if int(r.get("n") or 0) > 0:
-                s = {**s, "n": int(r["n"]), "text": str(r.get("text") or "")}
+                s = {**s, "n": int(r["n"]), "text": str(r.get("text") or ""),
+                     "diag": {**(s.get("diag") or {}), "method": f"theo mốc ({r.get('sel') or '?'})"}}     # chẩn đoán ghi rõ đã đọc theo mốc chứ không theo mã
         dang_viet = int(s.get("streaming") or 0) > 0
         if (dang_viet or int(s.get("n") or 0) >= 1) and not da_thay_dau_hieu:
             da_thay_dau_hieu, moc_tien_trien = True, time.time()               # ChatGPT bắt đầu trả lời: hết nghi pending

@@ -24,7 +24,7 @@ class FakeChat:
         self.ask_timeouts: list = []           # `timeout` của từng lần gom thuật ngữ
         self.n = 0
 
-    def web(self, items, target, genre=None, note=None, system=None, timeout=None):
+    def web(self, items, target, genre=None, note=None, system=None, timeout=None, danh_so=False, bo_sung=True):
         self.timeouts.append(timeout)
         self.n += 1
         self.calls.append((system, items))
@@ -202,7 +202,7 @@ class BigBatchTest(SeriesCase):
         chat = FakeChat()
         goc = chat.web
 
-        def web(items, target, genre=None, note=None, system=None, timeout=None):
+        def web(items, target, genre=None, note=None, system=None, timeout=None, danh_so=False, bo_sung=True):
             if qua_to(items):
                 chat.calls.append((system, items))
                 raise chatgpt_web.ChatGPTWebError("kết quả sai định dạng")
@@ -222,20 +222,22 @@ class BigBatchTest(SeriesCase):
         self.assertTrue(all(s <= 125 for s in sizes[3:]), "đã thu nhỏ thì giữ cỡ nhỏ cho phần còn lại")
         self.assertEqual(sum(sizes[2:]), 600, "mọi dòng được dịch đúng một lần sau lần chia đôi")
 
-    def test_draft_prompt_asks_for_plain_strings_not_objects(self):
-        # 17/11/2026: lô 500 dòng kiểu {text, src} dài ~27.700 ký tự, cả ChatGPT lẫn DeepSeek đều hỏng; dịch nháp chỉ dùng `text`
+    def test_draft_prompt_asks_for_numbered_translations_not_objects(self):
+        # 17/11/2026: lô 500 dòng kiểu {text, src} dài ~27.700 ký tự, cả ChatGPT lẫn DeepSeek đều hỏng; dịch nháp chỉ dùng `text`.
+        # Cùng ngày (lỗi AI web #32 đến #37): mảng chuỗi khớp theo vị trí vẫn lệch 1 dòng ở cả lô 60 dòng, nên mỗi dòng mang số và đọc lại theo số.
         s = dich_dai._draft_system("vi", None, None, [])
-        self.assertIn("JSON array of strings", s)
+        self.assertIn("[line number, translation] pairs", s)
         self.assertNotIn('"src"', s)
-        self.assertIn("never merge two lines", s)
+        self.assertIn("Never merge two lines", s)
         self.assertEqual(dich._parse_ai('["một", "hai"]', ["a", "b"]), [{"text": "một", "src": None}, {"text": "hai", "src": None}])
         self.assertIn('"src"', dich._ai_instruction("vi"), "các đường dịch khác vẫn đòi {text, src}")
+        self.assertNotIn("line number", dich._ai_instruction("vi", phu_de=True), "chỉ dịch dài mới đánh số")
 
     def test_a_failed_big_chatgpt_batch_is_halved_without_sending_it_whole_to_deepseek(self):
         chat = FakeChat()
         goc = chat.web
 
-        def web(items, target, genre=None, note=None, system=None, timeout=None):
+        def web(items, target, genre=None, note=None, system=None, timeout=None, danh_so=False, bo_sung=True):
             if len(items) > 150:
                 chat.calls.append((system, items))
                 raise chatgpt_web.ChatGPTWebError("ChatGPT trả về kết quả sai định dạng (mảng JSON: 498/500 phần tử)")
@@ -243,7 +245,7 @@ class BigBatchTest(SeriesCase):
         chat.web = web
         ds: list = []
 
-        def deepseek(items, target, genre=None, note=None, system=None, video=None, timeout=None):
+        def deepseek(items, target, genre=None, note=None, system=None, video=None, timeout=None, danh_so=False, bo_sung=True):
             ds.append(len(items))
             return [{"text": "ds:" + t, "src": None} for t in items]
         res = self.run_series(lines(600), chat, polish=False, deepseek=deepseek)
@@ -254,7 +256,7 @@ class BigBatchTest(SeriesCase):
         chat = FakeChat(fail_calls=set(range(1, 60)))             # ChatGPT hỏng hoàn toàn
         ds: list = []
 
-        def deepseek(items, target, genre=None, note=None, system=None, video=None, timeout=None):
+        def deepseek(items, target, genre=None, note=None, system=None, video=None, timeout=None, danh_so=False, bo_sung=True):
             ds.append(len(items))
             return [{"text": "ds:" + t, "src": None} for t in items]
         res = self.run_series(lines(300), chat, polish=False, deepseek=deepseek)
@@ -544,6 +546,124 @@ class QuyTacPhuDeTest(SeriesCase):
         stable: list = []
         dich_dai.translate_series(lines(70), "vi", ra_soat=False, on_stable=lambda lo, ds: stable.append(lo))
         self.assertEqual(stable, [0, 30, 60])                   # không rà lại thì bản nháp là bản cuối: báo ổn định ngay từng lô
+
+
+class ChatGPTDanhSo:
+    """Thay `chatgpt_web.ask` ở mức TRANG CHAT (không thay `_translate_chatgpt`): đọc lời nhờ đánh số thật, trả [số, bản dịch]. `bo(lần hỏi, dòng gửi đi)` = dòng AI bỏ
+    sót (gộp chữ vào dòng trước, như phụ đề cắt giữa câu). Như hàm thật: câu trả lời mà `done` chưa nhận thì lỗi "sai định dạng". Gom thuật ngữ trả bảng rỗng."""
+
+    def __init__(self, bo=lambda lan, dong: False):
+        self.bo = bo
+        self.hoi: list = []                    # (lời dặn, các dòng đã gửi) của từng lần hỏi dịch / rà lại
+        self.urls: list = []
+        self.thuat_ngu: list = []              # lời nhờ gom thuật ngữ
+
+    def ask(self, prompt, done, timeout=300, url=""):
+        self.urls.append(url)
+        if "\n\nJSON array to translate:\n" not in prompt:
+            self.thuat_ngu.append(prompt)
+            return "```json\n[]\n```", "https://chatgpt.com/c/x"
+        system, payload = prompt.split("\n\nJSON array to translate:\n", 1)
+        dong = __import__("json").loads(payload)
+        lan = len(self.hoi) + 1
+        self.hoi.append((system, dong))
+        out: list = []
+        for d in dong:
+            if self.bo(lan, d):
+                if out:
+                    out[-1][1] += " + " + d[1]
+                continue
+            out.append([d[0], d[2].replace("vi:", "ra:") if len(d) == 3 else "vi:" + d[1]])
+        answer = "JSON\n" + __import__("json").dumps(out, ensure_ascii=False)
+        if not done(answer):
+            raise chatgpt_web.ChatGPTWebError("ChatGPT trả về kết quả sai định dạng (giả)")
+        return answer, "https://chatgpt.com/c/x"
+
+
+class DanhSoDongTest(unittest.TestCase):
+    """Lỗi AI web #32 đến #37 (17/11/2026): lô dịch nháp gửi mảng chuỗi khớp theo vị trí, ChatGPT gộp/tách dòng (249/250, 61/60, 59/60) nên cả lô bị vứt sau 60 giây chờ
+    và chia đôi tới 60 dòng vẫn hỏng. Nay mỗi dòng mang số, đọc lại theo số; dòng sót được hỏi lại riêng."""
+
+    def chay(self, texts, chat, polish=False):
+        for p in (mock.patch.object(dich_dai, "BATCH", 30), mock.patch.object(chatgpt_web, "ask", chat.ask),
+                  mock.patch.object(chatgpt_web, "van_ban_san_sang", return_value=True), mock.patch.object(chatgpt_web, "quen_cuoc_van_ban"),
+                  mock.patch.object(chat_web, "enabled", return_value=False), mock.patch.object(dich_dai, "RETRY_PAUSE", 0),
+                  mock.patch.object(dich_dai, "POLISH_ENABLED", polish)):
+            p.start()
+            self.addCleanup(p.stop)
+        return dich_dai.translate_series(texts, "vi")
+
+    def test_draft_lines_are_sent_with_numbers_and_read_back_by_number(self):
+        chat = ChatGPTDanhSo()
+        res = self.chay(lines(40), chat)
+        self.assertEqual(res["texts"], ["vi:" + t for t in lines(40)])
+        self.assertEqual(chat.hoi[0][1][:2], [[1, "nguon0"], [2, "nguon1"]])
+        self.assertEqual(chat.hoi[1][1][0], [1, "nguon30"], "mỗi lô đánh số lại từ 1")
+        self.assertIn("[line number, translation] pairs", chat.hoi[0][0])
+        self.assertTrue(all(u == chatgpt_web.CUOC_VAN_BAN for u in chat.urls), "vẫn dùng lại cuộc trò chuyện văn bản")
+
+    def test_a_line_merged_into_its_neighbour_is_asked_again_alone_not_the_whole_batch(self):
+        chat = ChatGPTDanhSo(bo=lambda lan, d: lan == 1 and d[0] == 7)
+        res = self.chay(lines(30), chat)
+        self.assertEqual(len(chat.hoi), 2, "một lần hỏi cả lô + một lần hỏi riêng dòng bị sót, không gửi lại cả lô")
+        self.assertEqual(chat.hoi[1][1], [[7, "nguon6"]], "chỉ hỏi lại đúng dòng sót, giữ đúng số của nó")
+        self.assertIn("vi:nguon5 + nguon6", chat.hoi[1][0], "kèm bản dịch dòng liền trước làm ngữ cảnh")
+        self.assertEqual(res["texts"][6], "vi:nguon6")
+        self.assertEqual(res["texts"][5], "vi:nguon5 + nguon6")
+        self.assertEqual((res["failed"], res["degraded"], res["error"]), ([], 0, None))
+
+    def test_a_line_still_missing_after_asking_again_fails_the_batch_which_is_retried(self):
+        chat = ChatGPTDanhSo(bo=lambda lan, d: lan in (1, 2) and d[0] == 7)
+        res = self.chay(lines(30), chat)
+        self.assertEqual(len(chat.hoi), 3, "hỏi lô, hỏi lại dòng sót (vẫn sót) rồi lô bị tính lỗi và gửi lại nguyên lô")
+        self.assertEqual(res["texts"], ["vi:" + t for t in lines(30)])
+
+    def test_polish_keeps_the_draft_of_a_line_it_left_out_without_asking_again(self):
+        chat = ChatGPTDanhSo(bo=lambda lan, d: len(d) == 3 and d[0] == 4)
+        res = self.chay(lines(70), chat, polish=True)
+        ra = [h for h in chat.hoi if len(h[1][0]) == 3]
+        self.assertEqual(len(ra), 2, "hai đoạn rà lại (60 + 10 dòng), không hỏi lại dòng sót")
+        self.assertEqual(ra[0][1][0], [1, "nguon0", "vi:nguon0"], "rà lại gửi [số, nguồn, bản nháp]")
+        self.assertEqual(res["texts"][3], "vi:nguon3", "dòng AI bỏ sót khi rà lại giữ bản nháp")
+        self.assertEqual(res["texts"][2], "vi:nguon2", "dòng bị gộp thêm chữ của dòng sau dài hơn bản nháp nên `_accept` cũng giữ bản nháp")
+        self.assertEqual(res["texts"][1], "ra:nguon1")
+        self.assertEqual(res["polish"]["failed"], 0)
+
+    def test_glossary_payload_is_compact_pairs(self):
+        # Lỗi AI web #38: lời nhờ gom thuật ngữ 17.215 ký tự thành thẻ "Văn bản đã dán" và nút Gửi tắt 60 giây; cặp [nguồn, bản nháp] ngắn hơn {"src", "draft"}
+        chat = ChatGPTDanhSo()
+        self.chay(lines(70), chat, polish=True)
+        self.assertIn('[["nguon0", "vi:nguon0"], ["nguon1", "vi:nguon1"]', chat.thuat_ngu[0])
+        self.assertNotIn('"draft"', chat.thuat_ngu[0])
+
+
+class DocDanhSoTest(unittest.TestCase):
+    def test_reads_pairs_objects_and_falls_back_to_position(self):
+        so = [1, 2, 3]
+        self.assertEqual(dich.doc_danh_so([[1, "a"], [2, "b"], [3, "c"]], so), {1: "a", 2: "b", 3: "c"})
+        self.assertEqual(dich.doc_danh_so([["2", "b"], [1, "a"]], so), {1: "a", 2: "b"}, "số dạng chuỗi, thứ tự lộn vẫn đọc theo số")
+        self.assertEqual(dich.doc_danh_so([[1, "nguồn", "a"]], so), {1: "a"}, "AI chép lại cả dòng nguồn: lấy phần tử cuối")
+        self.assertEqual(dich.doc_danh_so([{"n": 1, "text": "a"}, {"2": "b"}], so), {1: "a", 2: "b"})
+        self.assertEqual(dich.doc_danh_so(["a", "b", "c"], so), {1: "a", 2: "b", 3: "c"}, "bỏ đánh số mà đủ dòng thì nhận theo vị trí")
+        self.assertEqual(dich.doc_danh_so(["a", "b"], so), {}, "bỏ đánh số mà thiếu dòng thì không đoán")
+        self.assertEqual(dich.doc_danh_so([[1, "a"], [1, "x"], [9, "y"], [True, "z"]], so), {1: "a"}, "số trùng lấy lần đầu, số không hỏi bị bỏ")
+        self.assertEqual(dich.doc_danh_so(None, so), {})
+
+    def test_threshold_and_streaming(self):
+        self.assertEqual([dich.du_de_nhan(n) for n in (1, 5, 60, 500)], [1, 4, 54, 450])
+        thay: list = []
+        dich._hoi_danh_so(lambda p, done: thay.append((done('[[1, "a"], [2, "b"], [3, "c'), done('[[1, "a"]]'), done('[[1, "a"], [2, "b"]]'),
+                                                       done('[[1, "a"], [2, "b"], [3, "c"]]'))) or '[[1, "a"], [2, "b"], [3, "c"]]', ["x", "y", "z"], [1, 2, 3], "S")
+        self.assertEqual(thay, [(False, False, True, True)], "đang viết dở (mảng chưa đóng) thì chưa nhận; sót 1/3 dòng thì nhận (dòng sót hỏi lại), sót 2/3 thì không")
+
+    def test_still_missing_after_asking_again_raises_the_given_error(self):
+        def hoi(prompt, done):
+            dong = __import__("json").loads(prompt.split("JSON array to translate:\n", 1)[1])
+            return __import__("json").dumps([[d[0], "v"] for d in dong if d[0] != 3])
+        with self.assertRaises(chatgpt_web.ChatGPTWebError) as cm:
+            dich._dich_danh_so(hoi, ["a", "b", "c", "d", "e"], "S", True, chatgpt_web.ChatGPTWebError, "ChatGPT")
+        self.assertIn("bỏ sót 1/5 dòng", str(cm.exception))
+        self.assertEqual(dich._dich_danh_so(hoi, ["a", "b", "c", "d", "e"], "S", False, chatgpt_web.ChatGPTWebError, "ChatGPT")[2], {"text": None, "src": None})
 
 
 class VideoContextTest(SeriesCase):
