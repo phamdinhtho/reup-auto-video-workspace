@@ -337,7 +337,17 @@ ANSWER_TIMEOUT = 900      # giây chờ câu trả lời (tối thiểu)
 ANSWER_HE_SO = 0.5        # video dài thì chờ tối đa `do_dai` x hệ số này nếu lớn hơn mức tối thiểu (đã đo ~0,2 đến 0,35 lần thời lượng; 75 phút ~ 13 phút trả lời, sát 900 giây)
 SETTLE = 3.0              # giây chữ đứng yên (cộng nút Gửi hiện lại) mới coi là xong
 QUIET_FALLBACK = 20.0     # không thấy nút Gửi nhưng chữ đã có dòng và đứng yên chừng này giây thì cũng coi là xong
-LINE_RE = re.compile(r"^\s*\[?(\d+(?:\.\d+)?)\s*s?\]?\s*\|\s*([^|]*?)\s*(?:\|\s*(.*?))?\s*$")        # `giây | câu gốc`; cột thứ ba (bản dịch) chỉ nhận nếu Meta vẫn trả
+# `giây | câu gốc`; cột thứ ba (bản dịch) chỉ nhận nếu Meta vẫn trả. Mốc nhận cả `13:28` / `1:05:12` (đổi ra giây ở `_so_giay`); mốc phút+giây DÍNH LIỀN (`1328`) thì
+# không phân biệt được với số giây ở đây, `phu_de_meta.chuan_hoa_phut_giay` nhận ra theo cả câu trả lời.
+LINE_RE = re.compile(r"^\s*\[?(\d+(?::\d{1,2}){0,2}(?:[.,]\d+)?)\s*s?\]?\s*\|\s*([^|]*?)\s*(?:\|\s*(.*?))?\s*$")
+
+
+def _so_giay(s: str) -> float:
+    """'12.5', '12,5', '13:28', '1:05:12.5' -> số giây."""
+    v = 0.0
+    for x in s.replace(",", ".").split(":"):
+        v = v * 60 + float(x)
+    return v
 _SEND_STATE = """(() => { const b = [...document.querySelectorAll('button')].find((x) => (x.getAttribute('aria-label') || '').trim() === 'Gửi');
   return b ? JSON.stringify({disabled: b.disabled || b.getAttribute('aria-disabled') === 'true'}) : null; })()"""
 _SEND_CLICK = ("(() => { const b = [...document.querySelectorAll('button')].find((x) => (x.getAttribute('aria-label') || '').trim() === 'Gửi'); "
@@ -347,9 +357,11 @@ _SEND_CLICK = ("(() => { const b = [...document.querySelectorAll('button')].find
 def prompt_for(lang: str | None) -> str:
     where = {"zh": "simplified Chinese", "en": "English", "ja": "Japanese", "ko": "Korean"}.get((lang or "").split("-")[0], "the original language")
     # CHỈ chép lời, KHÔNG dịch (14/11/2026): bước dịch của quy trình (ChatGPT / DeepSeek) lo; "nghe kèm dịch" cũ đã bỏ.
+    # 16/11/2026: Meta từng ghi mốc phút+giây dính liền (1328 = 13:28) và gộp cả chục câu vào một dòng; nói rõ hai điều đó (mã vẫn tự sửa nếu Meta không nghe).
     return (f"Transcribe everything that is spoken in this video in {where}, exactly as heard. Do NOT translate. Output ONLY lines in "
             "this exact format, one per spoken sentence, no other text: start_seconds | original sentence\n"
-            "start_seconds is when the sentence starts, in seconds from the very start of the video, with one decimal (for example 4.3).")
+            "start_seconds is when the sentence starts, as a plain number of seconds from the very start of the video, with one decimal (for example 4.3). "
+            "Do NOT write minutes: 13 minutes 28 seconds is 808.0, not 1328 and not 13:28. Never put several sentences on one line.")
 
 
 def _loi_node_cu(e: Exception) -> bool:
@@ -391,7 +403,8 @@ def prompt_tiep(khoang: list, lang: str | None) -> str:
     ds = ", ".join(f"{a:.0f}s to {b:.0f}s" for a, b in khoang[:6])
     return (f"Your transcript of this video is incomplete: speech is still missing in these ranges, counted in seconds from the very start of the video: {ds}. "
             f"Continue the transcript now in {where}, exactly as heard, do NOT translate and do NOT repeat sentences you already wrote. Output ONLY the missing lines, one per spoken "
-            "sentence, in the same format as before: start_seconds | original sentence (start_seconds counted from the very start of the video, one decimal). "
+            "sentence, in the same format as before: start_seconds | original sentence (start_seconds is a plain number of seconds counted from the very start of the video, "
+            "one decimal, never minutes). "
             "If a range has no speech at all (only music or silence), output ONE line for it: start_seconds | (âm nhạc).")
 
 
@@ -401,7 +414,10 @@ def parse_lines(text: str) -> list:
     for ln in (text or "").splitlines():
         m = LINE_RE.match(ln)
         if m and m.group(2):
-            out.append((float(m.group(1)), m.group(2), m.group(3) or ""))
+            try:
+                out.append((_so_giay(m.group(1)), m.group(2), m.group(3) or ""))
+            except ValueError:
+                continue
     return sorted(out, key=lambda x: x[0])
 
 

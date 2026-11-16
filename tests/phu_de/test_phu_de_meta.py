@@ -48,6 +48,66 @@ class ParseTest(unittest.TestCase):
         self.assertIn("start_seconds | original sentence", mw.prompt_for("zh"))
 
 
+class MocPhutGiayVaCauGopTest(unittest.TestCase):
+    """16/11/2026, video 71 phút (4281 giây): Meta AI ghi mốc phút+giây dính liền (`1328.0` = 13:28, dòng cuối `7111.0` = 71:11) và gộp cả chục câu vào một dòng; app hiểu
+    là giây nên chỉnh giờ lệch 36:38, báo thiếu 28%. Chạy lại trên chính câu trả lời đó sau khi sửa: lệch tối đa 4 giây, thiếu 5,2% (phần lớn là nhạc)."""
+
+    def dong(self, *moc):
+        return [(float(g), f"câu {g}", "") for g in moc]
+
+    def test_moc_phut_giay_dinh_lien_doi_ra_giay(self):
+        lines, kieu = mt.chuan_hoa_phut_giay(self.dong(1, 56, 110, 158, 201, 959, 1001, 1328, 2749, 7111), 4281.0)
+        self.assertEqual(kieu, "phut_giay")
+        self.assertEqual([g for g, *_ in lines], [1.0, 56.0, 70.0, 118.0, 121.0, 599.0, 601.0, 808.0, 1669.0, 4271.0])
+        self.assertEqual(lines[2][1], "câu 110", "chữ đi cùng mốc của nó")
+
+    def test_so_giay_that_khong_bi_doi(self):
+        thuong = self.dong(1, 9, 110, 167, 290, 1236, 1807, 4270)        # có mốc 167, 290 (hai số cuối >= 60): chắc chắn là giây
+        self.assertEqual(mt.chuan_hoa_phut_giay(thuong, 4281.0), (thuong, None))
+        trong_video = self.dong(1, 100, 205, 310, 415, 1520, 2030, 4150)  # hai số cuối đều < 60 nhưng không vượt cuối video: không đủ chứng cứ, giữ nguyên
+        self.assertEqual(mt.chuan_hoa_phut_giay(trong_video, 4281.0)[1], None)
+        it_moc = self.dong(1, 1328, 7111)                                 # quá ít mốc để kết luận
+        self.assertEqual(mt.chuan_hoa_phut_giay(it_moc, 4281.0)[1], None)
+        self.assertEqual(mt.chuan_hoa_phut_giay(self.dong(110, 158, 201, 959, 1328, 7111), None)[1], None, "không biết thời lượng thì không đoán")
+
+    def test_gio_phut_giay_cho_video_dai_hon_100_phut(self):
+        lines, kieu = mt.chuan_hoa_phut_giay(self.dong(5, 130, 2059, 5930, 10512, 13010), 2 * 3600.0)   # 1:30:10 = 13010
+        self.assertEqual(kieu, "gio_phut_giay")
+        self.assertEqual(lines[-1][0], 5410.0)
+
+    def test_dong_viet_tiep_dung_cung_kieu_cua_cau_tra_loi_dau(self):
+        lines, kieu = mt.chuan_hoa_phut_giay(self.dong(5230, 5302), 4281.0, "phut_giay")
+        self.assertEqual((kieu, [g for g, *_ in lines]), ("phut_giay", [3150.0, 3182.0]))
+
+    def test_doc_duoc_moc_kieu_phut_giay_co_dau_hai_cham(self):
+        self.assertEqual([l[0] for l in mw.parse_lines("13:28 | 抱着芋头不撒手\n1:05:12.5 | 再见\n12,5 | 你好")], [12.5, 808.0, 3912.5])
+
+    def test_loi_nho_noi_ro_so_giay_va_moi_cau_mot_dong(self):
+        p = mw.prompt_for("zh")
+        self.assertIn("not 1328", p)
+        self.assertIn("Never put several sentences on one line", p)
+        self.assertEqual(mw.parse_lines(p), [])
+
+    def test_dong_gop_nhieu_cau_duoc_tach_o_dau_cau_va_rai_moc_theo_so_chu(self):
+        gop = "他们有顾虑也不是没道理，毕竟大家不认识，我提一个折中方案，白天你过来帮忙，大家一起干活，一起分配食物，晚上你睡那边，岩石另一侧，隔开视线，怎么样？"
+        ra = mt.tach_cau([(43.0, gop, ""), (56.0, "行啊", "")], 600.0)
+        cau = [c for _g, c, _v in ra]
+        self.assertEqual("".join(cau), gop + "行啊", "không mất chữ nào")
+        self.assertGreater(len(ra), 3)
+        self.assertTrue(all(len(mt.chinh_gio_ocr.chu_han(c)) <= mt.CAU_MUC for c in cau[:-1]))
+        giay = [g for g, *_ in ra]
+        self.assertEqual(giay[0], 43.0)
+        self.assertEqual(giay, sorted(giay))
+        self.assertLess(giay[-2], 56.0, "các câu tách ra nằm trước dòng kế tiếp")
+        self.assertEqual(ra[-1][0], 56.0)
+
+    def test_nhieu_dong_cung_moc_duoc_rai_ra_dong_ngan_rieng_moc_giu_nguyen(self):
+        ra = mt.tach_cau([(1.0, "她是个男人，肯定对我们图谋不轨。", ""), (1.0, "在这个荒岛上，谁能保证？", ""), (9.0, "我刚花了半小时", "")], 60.0)
+        self.assertEqual([round(g, 2) for g, *_ in ra], [1.0, 4.5, 9.0])             # câu đầu 14 chữ Hán ở 4 chữ/giây = 3,5 giây
+        cham = mt.tach_cau([(1.0, "一二三四五六七八九十一二三四五六七八九十", ""), (1.0, "一二三四五六七八九十一二三四五六七八九十", ""), (3.0, "后", "")], 60.0)
+        self.assertLess(cham[1][0], 3.0, "không đủ chỗ trước mốc kế tiếp thì rải sát hơn")
+
+
 class FakeAskTest(unittest.TestCase):
     """ask_video với trang giả: chờ tải xong, gửi, chờ nút Gửi hiện lại và chữ đứng yên."""
 

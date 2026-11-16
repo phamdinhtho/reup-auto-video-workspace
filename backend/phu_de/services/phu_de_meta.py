@@ -4,6 +4,7 @@ phản hồi thì rơi xuống Grok rồi Qwen. Trả [bắt đầu, độ dài,
 
 import hashlib
 import os
+import re
 import shutil
 import subprocess
 
@@ -29,6 +30,96 @@ AAC_HZ = 16000
 # lúc chờ đọc phụ đề / viết tiếp thì lần sau KHÔNG gửi lại video. Xoá khi bước Meta AI đã có kết luận (lưu lời gốc, gần đủ, hoặc thiếu nhiều: lần sau hỏi lại từ đầu vì Meta trả
 # lời mỗi lần một khác).
 DIEM_DUNG = "meta_nghe"
+
+
+LE_MOC = 5.0                # giây được vượt cuối video khi kiểm một cách đọc mốc giờ
+MOC_PHUT_GIAY_TOI_THIEU = 5  # cần ít nhất chừng này mốc >= 100 (đều có hai chữ số cuối < 60) mới tin là kiểu phút+giây dính liền
+CAU_DAI = 26                # dòng có nhiều chữ Hán hơn chừng này là Meta GỘP nhiều câu: tách ở dấu câu
+CAU_MUC = 20                # mỗi đoạn tách ra tối đa chừng này chữ Hán (gộp các vế ngắn cho tới mức này)
+CHU_MOI_GIAY = 4.0          # tốc độ nói ước lượng (chữ Hán mỗi giây) để rải mốc các câu tách ra / các dòng trùng mốc
+DAU_CAU_RE = re.compile(r"(?<=[，。！？；、,!?;…])")
+
+
+def chuan_hoa_phut_giay(lines: list, tong: float | None, kieu: str | None = None) -> tuple:
+    """(dòng đã đổi mốc ra giây, kiểu đã nhận ra hoặc None). 16/11/2026, video 71 phút: Meta AI ghi mốc kiểu PHÚT+GIÂY DÍNH LIỀN (`1328.0` = 13:28, `7111.0` = 71:11)
+    thay vì số giây; app hiểu là giây nên chỉnh giờ theo phụ đề lệch tới 36:38 và báo thiếu 28%, dù mốc thật của câu trả lời đó còn khớp phụ đề trong ~2 giây. Nhận ra
+    khi: có ít nhất `MOC_PHUT_GIAY_TOI_THIEU` mốc >= 100 và MỌI mốc đó có hai chữ số cuối < 60 (số giây thật thì ~40% rơi vào 60-99), mốc lớn nhất vượt cuối video,
+    và sau khi đổi thì nằm gọn trong video. Thử `phut_giay` (MMSS, phút có thể > 59) rồi `gio_phut_giay` (HMMSS). `kieu` (của câu trả lời đầu) thì áp thẳng cho các dòng
+    viết tiếp nếu hợp lệ. Không chắc thì giữ nguyên."""
+    if not lines:
+        return lines, None
+    gia = [float(d[0]) for d in lines]
+    lon = [int(g) for g in gia if g >= 100]
+    if any(v % 100 >= 60 for v in lon):
+        return lines, None
+
+    def doi(g: float, k: str) -> float:
+        n, le = int(g), g - int(g)
+        if k == "phut_giay":
+            return n // 100 * 60 + n % 100 + le
+        return n // 10000 * 3600 + (n // 100) % 100 * 60 + n % 100 + le
+
+    if kieu is None:
+        if len(lon) < MOC_PHUT_GIAY_TOI_THIEU or not tong or max(gia) <= tong + LE_MOC:
+            return lines, None
+        thu = ["phut_giay"] + (["gio_phut_giay"] if all((v // 100) % 100 < 60 for v in lon) else [])
+    else:
+        thu = [kieu]
+    for k in thu:
+        moi = [round(doi(g, k), 3) for g in gia]
+        if not tong or max(moi) <= tong + LE_MOC:
+            return sorted(((m, *tuple(d)[1:]) for m, d in zip(moi, lines)), key=lambda x: x[0]), k
+    return lines, None
+
+
+def _so_chu(s: str) -> int:
+    return len(chinh_gio_ocr.chu_han(s)) or len((s or "").strip())
+
+
+def _tach_doan(chu: str) -> list:
+    """Cắt một dòng dài ở dấu câu thành các đoạn tối đa ~`CAU_MUC` chữ Hán (vế ngắn được gộp với vế kế)."""
+    ve = [v for v in DAU_CAU_RE.split(chu) if v.strip()]
+    ra, cur = [], ""
+    for v in ve:
+        if cur and _so_chu(cur) + _so_chu(v) > CAU_MUC:
+            ra.append(cur)
+            cur = v
+        else:
+            cur += v
+    if cur:
+        ra.append(cur)
+    return [x.strip() for x in ra if x.strip()]
+
+
+def tach_cau(lines: list, tong: float | None) -> list:
+    """Meta AI hay GỘP nhiều câu vào một dòng (đã gặp dòng ~200 chữ = ~45 giây lời) và ghi nhiều dòng cùng một mốc. Dòng gộp vừa làm lớp độ phủ tính phần sau
+    của nó là "thiếu" (mỗi dòng chỉ phủ 12 giây), vừa làm giọng đọc phải nhồi cả đoạn vào một ô tối đa 8 giây. Nay: dòng dài hơn `CAU_DAI` chữ Hán được tách ở dấu
+    câu; các dòng cùng mốc (kể cả phần vừa tách) được rải mốc theo số chữ, ở tốc độ `CHU_MOI_GIAY`, co lại nếu không đủ chỗ trước mốc kế tiếp. Bước ghim sóng âm sau
+    đó kéo từng mốc về chỗ tiếng nói bắt đầu thật. Dòng ngắn có mốc riêng giữ nguyên."""
+    if not lines:
+        return lines
+    nhom: list = []                                       # [[mốc, [các phần tử (chữ, phần còn lại của tuple)]]]
+    for d in sorted(lines, key=lambda x: float(x[0])):
+        g, chu, du = float(d[0]), d[1], tuple(d)[2:]
+        doan = _tach_doan(chu) if _so_chu(chu) > CAU_DAI else [chu]
+        if nhom and abs(g - nhom[-1][0]) < 0.05:
+            nhom[-1][1] += [(x, du) for x in doan]
+        else:
+            nhom.append([g, [(x, du) for x in doan]])
+    ra = []
+    for i, (g, cac) in enumerate(nhom):
+        if len(cac) == 1:
+            ra.append((g, cac[0][0], *cac[0][1]))
+            continue
+        sau = nhom[i + 1][0] if i + 1 < len(nhom) else (float(tong) if tong and tong > g else None)
+        so = [max(1, _so_chu(x)) for x, _ in cac]
+        can = sum(so) / CHU_MOI_GIAY
+        co = (sau - g) / can if sau is not None and sau - g < can else 1.0   # không đủ chỗ trước mốc kế tiếp: rải sát hơn
+        cong = 0
+        for (x, du), n in zip(cac, so):
+            ra.append((round(g + cong / CHU_MOI_GIAY * co, 3), x, *du))
+            cong += n
+    return ra
 
 
 class MetaGanDu(RuntimeError):
@@ -168,6 +259,7 @@ def run(job: dict, item: dict, lang: str | None) -> dict:
         khoa = _khoa_diem_dung(item, tong, prompt)
         ck = lib.get_checkpoint(ma, DIEM_DUNG, khoa)
         tu_diem_dung = bool(ck.get("tra_loi") or ck.get("dong"))
+        kieu_moc = None                                           # Meta ghi mốc kiểu phút+giây dính liền (xem `chuan_hoa_phut_giay`): áp cùng kiểu cho dòng viết tiếp
         if ck.get("dong"):                                        # lần trước đã nghe VÀ chỉnh giờ xong: khỏi gửi lại video, khỏi đọc lại phụ đề
             job["stage"], job["percent"] = "Dùng câu trả lời Meta AI đã lưu ở lần chạy trước (đã chỉnh giờ, không gửi lại video)", 80.0
             text, lines = ck.get("tra_loi") or "", [tuple(x) for x in ck["dong"]]
@@ -183,6 +275,10 @@ def run(job: dict, item: dict, lang: str | None) -> dict:
             if not lines:
                 lib.clear_checkpoint(ma, DIEM_DUNG)
                 raise RuntimeError("Meta AI trả lời nhưng không đúng định dạng từng câu có mốc giờ; thử lại hoặc dùng nhận dạng giọng nói tại máy.")
+            lines, kieu_moc = chuan_hoa_phut_giay(lines, tong)
+            if kieu_moc:
+                job["stage"] = "Meta AI ghi mốc kiểu phút+giây dính liền (1328 = 13:28): đã đổi ra số giây"
+            lines = tach_cau(lines, tong)                        # TRƯỚC khi chỉnh giờ: mốc neo phụ đề ghép vào từng câu chứ không vào cả đoạn gộp
             lines = _chinh_gio_theo_phu_de(lines, doc_nen, job, tong)
             lib.save_checkpoint(ma, DIEM_DUNG, khoa, {"tra_loi": text, "dong": lines})
         job["stage"], job["percent"] = "Đang đối chiếu lời chép với sóng âm...", 92.0
@@ -196,7 +292,8 @@ def run(job: dict, item: dict, lang: str | None) -> dict:
             if loi_viet_tiep:
                 return []
             try:
-                return meta_web.parse_lines(meta_web.hoi_tiep(meta_web.prompt_tiep(khoang, lang), job, do_dai=tong))
+                moi = meta_web.parse_lines(meta_web.hoi_tiep(meta_web.prompt_tiep(khoang, lang), job, do_dai=tong))
+                return tach_cau(chuan_hoa_phut_giay(moi, tong, kieu_moc)[0], tong)
             except meta_web.MetaWebError as e:
                 loi_viet_tiep.append(str(e))
                 return []
