@@ -42,8 +42,11 @@ _TRA_LOI = ("sai định dạng", "không phản hồi", "câu trả lời", "tr
 
 
 def phan_loai(loi: BaseException) -> str | None:
-    """'giao_dien' | 'tra_loi' | 'khac', hoặc None nếu lỗi không đáng ghi (hết lượt, bận, chưa đăng nhập, huỷ)."""
-    cau = str(loi or "").lower()
+    """'giao_dien' | 'tra_loi' | 'khac', hoặc None nếu lỗi không đáng ghi (hết lượt, bận, chưa đăng nhập, huỷ).
+    Chỉ xét phần ĐỨNG TRƯỚC đoạn trích câu trả lời ("nhận được ..."): chữ trong đó là của AI hoặc của bản tóm tắt, không nói gì về loại lỗi.
+    Đã gặp 17/11/2026: "ChatGPT trả về kết quả sai định dạng (nhận được ..., mảng JSON: 498 phần tử ...)" bị xếp "nghi giao diện đổi" vì chữ
+    "phần tử"; một câu thoại có chữ "đã huỷ" / "tạm dừng" trong đoạn trích cũng sẽ làm lỗi bị bỏ qua không ghi."""
+    cau = str(loi or "").lower().split("nhận được", 1)[0]
     ten = type(loi).__name__.lower()
     if any(k in ten for k in _BO_QUA_TEN_LOP) or any(k in cau for k in _BO_QUA_CAU):
         return None

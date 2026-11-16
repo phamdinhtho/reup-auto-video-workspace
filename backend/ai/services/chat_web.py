@@ -185,6 +185,17 @@ def extract_json_array(text: str) -> list | None:
     return None
 
 
+def tom_tat_tra_loi(text: str, can: int | None = None) -> str:
+    """Tóm tắt câu trả lời bị coi là sai định dạng, đủ để biết AI trả sai (thiếu/thừa dòng), câu trả lời bị CỤT hay code đọc thiếu chữ: tổng độ dài,
+    mảng JSON đọc được bao nhiêu phần tử (`can`: số phần tử cần có, nếu người hỏi biết) hay "chưa trọn", đầu và cuối câu trả lời. Bảng lỗi AI web chỉ giữ
+    400 ký tự nên mỗi phần đều ngắn. Dùng chung cho DeepSeek (trước 17/11/2026 chỉ ghi 160 ký tự đầu, không biết lô 500 dòng hỏng vì cụt hay thiếu dòng) và ChatGPT."""
+    gon = " ".join((text or "").split())
+    mang = extract_json_array(text)
+    dem = "chưa trọn" if mang is None else (f"{len(mang)}/{can} phần tử" if can else f"{len(mang)} phần tử")
+    tom = f"nhận được {len(gon)} ký tự, mảng JSON: {dem}, đầu: \"{gon[:100]}\""
+    return tom + (f", cuối: \"{gon[-60:]}\"" if len(gon) > 160 else "")
+
+
 # ---------------------------------------------------------------- điều khiển trình duyệt
 
 # Chạy trong trang: có ô chat không, đường dẫn (chưa đăng nhập thì trang tự chuyển sang /sign_in), số khối trả lời
@@ -624,8 +635,7 @@ def _ask_one_try(prov: dict, prompt: str, done, timeout: float, images: list | N
             current_url = str(_eval(cdp, sid, "location.href") or "")
             return text, current_url
         if text and now - changed_at >= GIVE_UP_STABLE:
-            snippet = " ".join(text.split())[:160]
-            raise WebChatError(f"{prov['label']} trả về kết quả sai định dạng (nhận được: \"{snippet}\").")
+            raise WebChatError(f"{prov['label']} trả về kết quả sai định dạng ({tom_tat_tra_loi(text, getattr(done, 'can', None))}).")
     raise WebChatError(f"{prov['label']} không phản hồi sau {int(timeout)} giây.")
 
 

@@ -52,6 +52,15 @@ class LoiAiWebTest(unittest.TestCase):
         self.assertEqual(loi.phan_loai(RuntimeError("DeepSeek trả về kết quả sai định dạng")), "tra_loi")
         self.assertEqual(loi.phan_loai(RuntimeError("Không gõ được vào ô chat")), "giao_dien")
 
+    def test_doan_trich_cau_tra_loi_khong_quyet_dinh_loai_loi(self):
+        # Lỗi thật #28 (17/11/2026): chữ "phần tử" của bản tóm tắt làm lỗi câu trả lời bị xếp "nghi giao diện đổi"
+        cau = ('ChatGPT trả về kết quả sai định dạng (nhận được 27730 ký tự, mảng JSON: 498/500 phần tử, đầu: "JSON [ {"text":"Tìm thấy rồi!"}"). '
+               '[Chẩn đoán: cách lấy=[data-content-search-unit-key$=":assistant"], thấy tin của lượt này=có]')
+        self.assertEqual(loi.phan_loai(RuntimeError(cau)), "tra_loi")
+        # câu thoại trong đoạn trích có chữ "đã huỷ" / "tạm dừng": lỗi vẫn phải được ghi, không bị coi là người dùng huỷ
+        cau = 'DeepSeek trả về kết quả sai định dạng (nhận được 900 ký tự, mảng JSON: chưa trọn, đầu: "json Copy [ "Kế hoạch đã huỷ, tạm dừng hết"")'
+        self.assertEqual(loi.phan_loai(RuntimeError(cau)), "tra_loi")
+
     def test_da_sua_roi_loi_lai_thi_mo_lai(self):
         ma = loi.ghi_loi("meta", "đọc chữ trên hình", RuntimeError("Không thấy nút gửi trên giao diện"))
         self.assertTrue(loi.danh_dau_da_sua(ma))

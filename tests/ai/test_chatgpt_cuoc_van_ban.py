@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from backend.ai.services import chatgpt_web, dich, don_dep_phien
+from backend.ai.services import chat_web, chatgpt_web, dich, don_dep_phien
 
 CUOC_A = "https://chatgpt.com/c/aaaa-1111"
 CUOC_B = "https://chatgpt.com/c/bbbb-2222"
@@ -557,6 +557,13 @@ class PendingTest(unittest.TestCase):
         self.assertIn("mảng JSON: chưa trọn", cut)
         self.assertLess(len(chatgpt_web._tom_tat_tra_loi("x" * 5000)), 260, "bảng lỗi chỉ giữ 400 ký tự, phần tóm tắt phải ngắn")
         self.assertLess(len("ChatGPT trả về kết quả sai định dạng (" + tom), 400)
+
+    def test_tom_tat_ghi_so_phan_tu_can_co_khi_biet(self):
+        # 17/11/2026: lô 500 dòng, ChatGPT trả 498 dòng; ghi "498/500" thì biết ngay AI thiếu dòng chứ không phải trang đổi giao diện
+        du = "JSON\n" + json.dumps(["câu %d" % i for i in range(498)], ensure_ascii=False)
+        self.assertIn("mảng JSON: 498/500 phần tử", chatgpt_web._tom_tat_tra_loi(du, 500))
+        self.assertIn("mảng JSON: 498/500 phần tử", chat_web.tom_tat_tra_loi(du, 500), "DeepSeek dùng chung bản tóm tắt")
+        self.assertIn("mảng JSON: chưa trọn", chat_web.tom_tat_tra_loi(du[:3000], 500), "câu trả lời bị cụt")
 
     def test_chan_doan_dat_do_dai_chu_truoc_phan_dai(self):
         s = {"text": "abc", "path": "/c/x", "diag": {"method": "sel", "start": True, "counts": {"a" * 300: 1}, "outline": ["b" * 300]}}

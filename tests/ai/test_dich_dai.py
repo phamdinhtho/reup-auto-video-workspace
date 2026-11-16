@@ -4,7 +4,7 @@ liên tiếp, rà lại cho nhất quán."""
 import unittest
 from unittest import mock
 
-from backend.ai.services import chat_web, chatgpt_web, dich_dai
+from backend.ai.services import chat_web, chatgpt_web, dich, dich_dai
 
 
 def lines(n: int) -> list:
@@ -44,7 +44,8 @@ class FakeChat:
 class SeriesCase(unittest.TestCase):
     BATCH = 30      # các test cũ tính theo lô 30 dòng; cỡ lô thật (500, 14/11/2026) được kiểm riêng ở BigBatchTest
 
-    def run_series(self, texts, chat, polish=True, translate=None, enabled=True, nho=None, check=None, on_stable=None):
+    def run_series(self, texts, chat, polish=True, translate=None, enabled=True, nho=None, check=None, on_stable=None, deepseek=None):
+        """`deepseek`: hàm thay `_translate_web` (DeepSeek bật); không truyền thì DeepSeek tắt."""
         self.quen = mock.Mock()                # bỏ cuộc trò chuyện đang dùng lại (không ghi vào data/ thật)
         patches = [
             mock.patch.object(dich_dai, "BATCH", self.BATCH),
@@ -52,10 +53,12 @@ class SeriesCase(unittest.TestCase):
             mock.patch.object(dich_dai, "_translate_chatgpt", chat.web),
             mock.patch.object(chatgpt_web, "ask", chat.ask),
             mock.patch.object(chatgpt_web, "van_ban_san_sang", return_value=enabled),
-            mock.patch.object(chat_web, "enabled", return_value=False),     # các test này nói về ChatGPT: không để DeepSeek thật trên máy chen vào
+            mock.patch.object(chat_web, "enabled", return_value=deepseek is not None),     # mặc định không để DeepSeek thật trên máy chen vào
             mock.patch.object(dich_dai, "RETRY_PAUSE", 0),
             mock.patch.object(dich_dai, "POLISH_ENABLED", polish),
         ]
+        if deepseek is not None:
+            patches.append(mock.patch.object(dich_dai, "_translate_web", deepseek))
         if translate:
             patches.append(mock.patch.object(dich_dai, "translate_texts", translate))
         for p in patches:
@@ -218,6 +221,46 @@ class BigBatchTest(SeriesCase):
         self.assertEqual(sizes[:3], [500, 250, 125], "mỗi lần lỗi chỉ hỏi MỘT lần rồi chia đôi, không hỏi lại nguyên cỡ")
         self.assertTrue(all(s <= 125 for s in sizes[3:]), "đã thu nhỏ thì giữ cỡ nhỏ cho phần còn lại")
         self.assertEqual(sum(sizes[2:]), 600, "mọi dòng được dịch đúng một lần sau lần chia đôi")
+
+    def test_draft_prompt_asks_for_plain_strings_not_objects(self):
+        # 17/11/2026: lô 500 dòng kiểu {text, src} dài ~27.700 ký tự, cả ChatGPT lẫn DeepSeek đều hỏng; dịch nháp chỉ dùng `text`
+        s = dich_dai._draft_system("vi", None, None, [])
+        self.assertIn("JSON array of strings", s)
+        self.assertNotIn('"src"', s)
+        self.assertIn("never merge two lines", s)
+        self.assertEqual(dich._parse_ai('["một", "hai"]', ["a", "b"]), [{"text": "một", "src": None}, {"text": "hai", "src": None}])
+        self.assertIn('"src"', dich._ai_instruction("vi"), "các đường dịch khác vẫn đòi {text, src}")
+
+    def test_a_failed_big_chatgpt_batch_is_halved_without_sending_it_whole_to_deepseek(self):
+        chat = FakeChat()
+        goc = chat.web
+
+        def web(items, target, genre=None, note=None, system=None, timeout=None):
+            if len(items) > 150:
+                chat.calls.append((system, items))
+                raise chatgpt_web.ChatGPTWebError("ChatGPT trả về kết quả sai định dạng (mảng JSON: 498/500 phần tử)")
+            return goc(items, target, genre, note, system, timeout)
+        chat.web = web
+        ds: list = []
+
+        def deepseek(items, target, genre=None, note=None, system=None, video=None, timeout=None):
+            ds.append(len(items))
+            return [{"text": "ds:" + t, "src": None} for t in items]
+        res = self.run_series(lines(600), chat, polish=False, deepseek=deepseek)
+        self.assertEqual(ds, [], "lô 500/250 hỏng ở ChatGPT thì chia đôi luôn, không tốn thêm một lượt DeepSeek cho cả lô to")
+        self.assertEqual(res["texts"], ["vi:" + t for t in lines(600)])
+
+    def test_deepseek_still_backs_up_chatgpt_once_batches_are_small(self):
+        chat = FakeChat(fail_calls=set(range(1, 60)))             # ChatGPT hỏng hoàn toàn
+        ds: list = []
+
+        def deepseek(items, target, genre=None, note=None, system=None, video=None, timeout=None):
+            ds.append(len(items))
+            return [{"text": "ds:" + t, "src": None} for t in items]
+        res = self.run_series(lines(300), chat, polish=False, deepseek=deepseek)
+        self.assertTrue(ds and all(s <= dich_dai.BATCH_TOI_THIEU for s in ds), ds)
+        self.assertEqual(res["texts"], ["ds:" + t for t in lines(300)])
+        self.assertEqual(res["degraded"], 0)
 
     def test_halving_stops_at_the_minimum_size_then_the_old_rules_apply(self):
         chat = FakeChat(fail_calls=set(range(1, 40)))              # trang chat hỏng hoàn toàn

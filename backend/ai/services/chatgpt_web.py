@@ -535,13 +535,9 @@ def _chan_doan(s: dict) -> str:
     return claude_web._chan_doan(s)
 
 
-def _tom_tat_tra_loi(text: str) -> str:
-    """Tóm tắt câu trả lời bị coi là sai định dạng, đủ để biết AI trả sai hay code đọc THIẾU chữ: tổng độ dài, mảng JSON đọc được bao nhiêu phần tử
-    (hay chưa trọn), đầu và cuối câu trả lời. Bảng lỗi AI web chỉ giữ 400 ký tự nên mỗi phần đều ngắn."""
-    gon = " ".join((text or "").split())
-    mang = chat_web.extract_json_array(text)
-    tom = f"nhận được {len(gon)} ký tự, mảng JSON: {'chưa trọn' if mang is None else str(len(mang)) + ' phần tử'}, đầu: \"{gon[:100]}\""
-    return tom + (f", cuối: \"{gon[-60:]}\"" if len(gon) > 160 else "")
+def _tom_tat_tra_loi(text: str, can: int | None = None) -> str:
+    """Tóm tắt câu trả lời bị coi là sai định dạng (dùng chung `chat_web.tom_tat_tra_loi`)."""
+    return chat_web.tom_tat_tra_loi(text, can)
 
 
 def _tin_da_len(cdp, sid, nonce: str, moc: dict | None) -> bool:
@@ -664,7 +660,7 @@ def _hoi_mot_lan(prompt: str, done, timeout: float, url: str = "") -> tuple[str,
             _last["cach"] = str((s.get("diag") or {}).get("method") or "")
             return text, (link if link.startswith(TIEN_TO_CUOC) else "")
         if now - changed_at >= GIVE_UP_STABLE and len(text.strip()) >= claude_web.CHU_TOI_THIEU_DE_BO_CUOC:
-            raise ChatGPTWebError(f"ChatGPT trả về kết quả sai định dạng ({_tom_tat_tra_loi(text)}). {_chan_doan(s)}")
+            raise ChatGPTWebError(f"ChatGPT trả về kết quả sai định dạng ({_tom_tat_tra_loi(text, getattr(done, 'can', None))}). {_chan_doan(s)}")
     raise ChatGPTWebError(f"ChatGPT không phản hồi sau {int(timeout)} giây. {_chan_doan(s)} (Nếu trang đã có câu trả lời: bộ chọn của chatgpt.com "
                           "có thể đã đổi, chỉnh CHATGPT_MESSAGE_SELECTOR, các bộ chọn ngăn bằng dấu |.)")
 

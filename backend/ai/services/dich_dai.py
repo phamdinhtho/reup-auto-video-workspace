@@ -103,7 +103,8 @@ OCR_NOTE = ("The source lines were read automatically (text recognition on the p
 
 
 def _draft_system(target, genre, note, context: list, video: str | None = None) -> str:
-    s = _ai_instruction(target, genre, note, video, phu_de=True) + " " + OCR_NOTE
+    # Mảng CHUỖI (`chi_chu`), không phải {text, src}: dịch nháp chỉ lấy `text`, và câu trả lời của lô 500 dòng ngắn đi khoảng một phần ba (xem `_ai_instruction`)
+    s = _ai_instruction(target, genre, note, video, phu_de=True, chi_chu=True) + " " + OCR_NOTE
     if context:
         s += ("\n\nThis batch continues a long video. The lines just before it are already translated (source and translation). "
               "They are CONTEXT ONLY, do not output them: keep names, terms, pronouns and tone consistent with them.\n"
@@ -154,7 +155,9 @@ def _draft(texts: list, target, genre, note, check, progress, video: str | None 
                                                                     tien_do=lambda t: progress(t, len(out) / n), **so_lan_thu)]
                         strikes = 0
                     except chat_web.WebChatError as e:
-                        if chat_web.enabled():
+                        # Lô TO mà ChatGPT hỏng thì chia đôi luôn, KHÔNG gửi nguyên lô đó sang DeepSeek: đã đo 17/11/2026 lô 500 dòng hỏng ở cả hai
+                        # (ChatGPT 498/500 dòng, DeepSeek không trả đủ), lượt DeepSeek chỉ tốn thêm ~2-3 phút. DeepSeek vẫn là dự phòng ở lô <= BATCH_TOI_THIEU.
+                        if chat_web.enabled() and not lo_to:
                             res = [o["text"] for o in _retrying(lambda: _translate_web(batch, target, genre, note, system=system, video=video), check,
                                                                 reset=lambda: None, tien_do=lambda t: progress(t, len(out) / n), **so_lan_thu)]
                             strikes = 0
