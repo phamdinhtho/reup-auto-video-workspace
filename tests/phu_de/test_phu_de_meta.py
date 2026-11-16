@@ -422,10 +422,26 @@ class BanNheTest(DubEnvCase):
         cau_dau = "\n".join(f"{t}.0 | câu {t}" for t in range(0, 1201, 60))
         res, da_nho = self.chay_video_dai(cau_dau, lambda p, lan: f"{1260 + lan * 60}.0 | thêm một câu {lan}")     # mỗi lần chỉ thêm một dòng
         self.assertIsInstance(res, RuntimeError)
+        self.assertNotIsInstance(res, mt.MetaGanDu, "thiếu ~70% không phải gần đủ")
         self.assertIn("chép lời chưa đủ", str(res))
         self.assertIn("3 lần nhờ viết tiếp", str(res))
         self.assertEqual(len(da_nho), 3)
         self.assertIsNone(mt.lib.cues_by("a1"), "thiếu quá dung sai thì KHÔNG lưu: quy trình rơi xuống Grok")
+        self.assertEqual(mt.lib.get_checkpoint("a1", mt.DIEM_DUNG, "bat-ky"), {})
+
+    def test_thieu_qua_2_phan_tram_nhung_duoi_5_thi_nem_gan_du_mang_san_loi_va_chua_luu(self):
+        """16/11/2026: video 71 phút "thiếu" 1:42 (2,4%) sau 3 lần viết tiếp làm cả bước lỗi, mất 7 phút nghe. Nay `MetaGanDu` mang sẵn lời đã ghim giờ để `gather_cues` dùng
+        khi không còn nguồn nghe nào khác; ở đây chưa lưu."""
+        cau_dau = "\n".join(f"{t}.0 | câu {t}" for t in range(0, 4381, 60))       # đuôi thiếu 4500 - 4392 = 108 giây: quá 90 (2%), dưới 225 (5%)
+        res, da_nho = self.chay_video_dai(cau_dau, lambda p, lan: "Xin lỗi, tôi đã chép hết.")
+        self.assertIsInstance(res, mt.MetaGanDu)
+        self.assertEqual(len(da_nho), 2, "vẫn nhờ viết tiếp như cũ trước khi kết luận")
+        self.assertEqual(len(res.cues), 74)
+        self.assertEqual((res.cues[0][2], res.cues[-1][0]), ("câu 0", 4380.0))
+        self.assertEqual(res.lang, "zh")
+        self.assertTrue(res.dg["gan_du"])
+        self.assertFalse(res.dg["du"])
+        self.assertIsNone(mt.lib.cues_by("a1"), "chưa lưu: nguồn nghe sau có thể đủ hơn")
 
     def test_viet_tiep_khong_co_dong_nao_hai_lan_lien_thi_dung_som(self):
         cau_dau = "\n".join(f"{t}.0 | câu {t}" for t in range(0, 1201, 60))
@@ -439,12 +455,65 @@ class BanNheTest(DubEnvCase):
         self.assertEqual(da_nho, [])
         self.assertEqual(res["by"], "meta")
 
-    def test_viet_tiep_bao_loi_thi_loi_bay_ra_de_quy_trinh_roi_xuong_grok(self):
+    def test_viet_tiep_bao_loi_thi_thoi_nho_va_danh_gia_phan_da_co_khong_vut_ca_cau_tra_loi(self):
+        """Trước 16/11/2026 lỗi khi viết tiếp bỏ luôn cả câu trả lời đầu (7 phút nghe). Nay thôi nhờ viết tiếp, đánh giá phần đã có: thiếu nhiều thì vẫn là lỗi (kèm lý do viết
+        tiếp hỏng), gần đủ thì là `MetaGanDu`."""
         def hong(p, lan):
             raise mw.MetaWebError("Meta AI không còn đoạn chat của lần nghe trước để viết tiếp.")
-        res, _ = self.chay_video_dai("0.0 | chỉ một câu", hong)
-        self.assertIsInstance(res, mw.MetaWebError)
-        self.assertIn("không còn đoạn chat", str(res))
+        res, da_nho = self.chay_video_dai("0.0 | chỉ một câu", hong)
+        self.assertIsInstance(res, RuntimeError)
+        self.assertNotIsInstance(res, mw.MetaWebError)
+        self.assertIn("chép lời chưa đủ", str(res))
+        self.assertIn("viết tiếp bị lỗi: Meta AI không còn đoạn chat", str(res))
+        self.assertEqual(len(da_nho), 1, "lỗi một lần là thôi, không chờ thêm lượt viết tiếp nào")
+        res, _ = self.chay_video_dai("\n".join(f"{t}.0 | câu {t}" for t in range(0, 4381, 60)), hong)
+        self.assertIsInstance(res, mt.MetaGanDu, "câu trả lời gần đủ không bị vứt chỉ vì viết tiếp hỏng")
+
+    def test_huy_luc_viet_tiep_van_bay_thang_ra(self):
+        def huy(p, lan):
+            raise RuntimeError("Đã huỷ")
+        res, _ = self.chay_video_dai("0.0 | chỉ một câu", huy)
+        self.assertEqual(str(res), "Đã huỷ")
+
+    def test_cau_tra_loi_luu_lam_diem_dung_bi_cat_ngang_thi_lan_sau_khong_gui_lai_video(self):
+        """Làm đến đâu lưu đến đó: huỷ / server khởi động lại trong lúc chờ đọc phụ đề trên hình thì lần sau dùng lại câu trả lời, không gửi lại video cho Meta AI."""
+        cau_tra_loi = "\n".join(f"{t}.0 | câu {t}" for t in range(0, 4491, 60)) + "\n4490.0 | câu cuối"
+        tep = {"duration": 4500.0, "has_video": True, "has_audio": True}
+        with mock.patch.object(mt, "_do_file", return_value=tep), mock.patch.object(mw, "ask_video", lambda *a, **kw: cau_tra_loi), \
+                mock.patch.object(mt, "_chinh_gio_theo_phu_de", side_effect=RuntimeError("Đã huỷ")):
+            with self.assertRaises(RuntimeError):
+                mt.run({}, mt.lib.get_item("a1"), "zh")
+        self.assertIsNone(mt.lib.cues_by("a1"))
+        with mock.patch.object(mt, "_do_file", return_value=tep), mock.patch.object(mw, "ask_video", lambda *a, **kw: self.fail("không được gửi lại video")):
+            res = mt.run({}, mt.lib.get_item("a1"), "zh")
+        self.assertEqual(res["by"], "meta")
+        self.assertEqual(res["cues"][-1][2], "câu cuối")
+        khoa = mt._khoa_diem_dung(mt.lib.get_item("a1"), 4500.0, mw.prompt_for("zh"))
+        self.assertEqual(mt.lib.get_checkpoint("a1", mt.DIEM_DUNG, khoa), {}, "đã lưu lời gốc thì bỏ điểm dừng")
+
+    def test_diem_dung_da_chinh_gio_thi_dung_lai_nhung_khong_nho_viet_tiep_vao_doan_chat_dang_mo(self):
+        """Câu trả lời lấy từ điểm dừng: đoạn chat đang mở có thể đã là của video khác nên KHÔNG viết tiếp; thiếu thì kết luận ngay (ở đây thiếu nhiều nên là lỗi)."""
+        cau_dau = "\n".join(f"{t}.0 | câu {t}" for t in range(0, 1201, 60))
+        tep = {"duration": 4500.0, "has_video": True, "has_audio": True}
+        with mock.patch.object(mt, "_do_file", return_value=tep), mock.patch.object(mw, "ask_video", lambda *a, **kw: cau_dau), \
+                mock.patch.object(mt.do_phu_loi, "bo_sung_den_du", side_effect=RuntimeError("Đã huỷ")):
+            with self.assertRaises(RuntimeError):
+                mt.run({}, mt.lib.get_item("a1"), "zh")
+        khoa = mt._khoa_diem_dung(mt.lib.get_item("a1"), 4500.0, mw.prompt_for("zh"))
+        self.assertEqual(len(mt.lib.get_checkpoint("a1", mt.DIEM_DUNG, khoa)["dong"]), 21, "đã lưu cả các dòng đã chỉnh giờ")
+        job = {}
+        with mock.patch.object(mt, "_do_file", return_value=tep), mock.patch.object(mw, "ask_video", lambda *a, **kw: self.fail("không được gửi lại video")), \
+                mock.patch.object(mw, "hoi_tiep", lambda *a, **kw: self.fail("không được viết tiếp vào đoạn chat đang mở")):
+            with self.assertRaises(RuntimeError) as cm:
+                mt.run(job, mt.lib.get_item("a1"), "zh")
+        self.assertIn("chép lời chưa đủ", str(cm.exception))
+        self.assertEqual(mt.lib.get_checkpoint("a1", mt.DIEM_DUNG, khoa), {}, "đã kết luận: lần sau hỏi Meta AI lại từ đầu")
+
+    def test_lam_lai_tu_buoc_loi_goc_bo_ca_cau_tra_loi_meta_con_do(self):
+        from backend.dung_video.services import quy_trinh_chuan
+        mt.lib.save_checkpoint("a1", mt.DIEM_DUNG, "k", {"tra_loi": "0.0 | câu"})
+        quy_trinh_chuan.invalidate("a1", "transcript")
+        self.assertEqual(mt.lib.get_checkpoint("a1", mt.DIEM_DUNG, "k"), {})
 
     def test_han_cho_cau_tra_loi_tang_theo_do_dai_video(self):
         """Video 75 phút: mức tối thiểu 900 giây sát giới hạn (~13 phút trả lời đã đo), nên hạn chờ phải lớn hơn khi video dài."""

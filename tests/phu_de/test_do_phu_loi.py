@@ -309,5 +309,34 @@ class BoSungTest(unittest.TestCase):
         self.assertIn("lồng tiếng", tb)
 
 
+class GanDuTest(unittest.TestCase):
+    """Mức GẦN ĐỦ (16/11/2026): thiếu quá dung sai 2% nhưng không quá 5% thì vẫn dùng được khi không còn nguồn nào khác (video 71 phút thiếu 1:42 = 2,4% từng làm cả bước lỗi)."""
+
+    def test_thieu_qua_2_phan_tram_nhung_khong_qua_5_la_gan_du(self):
+        tong = 1000.0                                                     # dung sai 20 giây, mức gần đủ 50 giây; không có sóng âm nên chỉ so đuôi (dòng cuối + 12 giây)
+        dg = dp.danh_gia(dong_moi(*range(0, 951, 10)), tong)             # đuôi thiếu 1000 - 962 = 38 giây
+        self.assertFalse(dg["du"])
+        self.assertTrue(dg["gan_du"])
+        self.assertEqual((dg["dung_sai"], dg["dung_sai_mem"]), (20.0, 50.0))
+        self.assertFalse(dp.danh_gia(dong_moi(*range(0, 901, 10)), tong)["gan_du"], "thiếu 88 giây (8,8%) không còn là gần đủ")
+        du = dp.danh_gia(dong_moi(*range(0, 991, 10)), tong)
+        self.assertTrue(du["du"] and du["gan_du"], "đủ thì cũng là gần đủ")
+
+    def test_muc_gan_du_khong_bao_gio_nho_hon_dung_sai_thuong(self):
+        with mock.patch.object(dp, "DUNG_SAI_MEM_TI_LE", 0.0):
+            self.assertEqual(dp.dung_sai_mem(1000.0), dp.dung_sai(1000.0))
+        self.assertEqual(dp.dung_sai_mem(100.0), dp.DUNG_SAI_TOI_THIEU, "video ngắn: 5% vẫn dưới mức tối thiểu 8 giây")
+
+    def test_mo_ta_cho_thieu_cho_nguoi_doc(self):
+        self.assertEqual(dp.mo_ta_khoang([(723.0, 740.0), (1800.0, 1830.0)]), "12:03-12:20, 30:00-30:30")
+        self.assertEqual(dp.mo_ta_khoang([(i * 100.0, i * 100.0 + 5) for i in range(6)]), "0:00-0:05, 1:40-1:45, 3:20-3:25, 5:00-5:05 và 2 khoảng khác")
+        self.assertEqual(dp.mo_ta_khoang([]), "")
+        dg = dp.danh_gia(dong_moi(*range(0, 951, 10)), 1000.0)
+        chu = dp.mo_ta_gan_du(dg)
+        self.assertIn("thiếu 0:38 (3.8%)", chu)
+        self.assertIn("gần đủ 0:50", chu)
+        self.assertIn("chỗ thiếu: 16:02-16:40", chu)
+
+
 if __name__ == "__main__":
     unittest.main()

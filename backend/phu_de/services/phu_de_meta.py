@@ -2,6 +2,7 @@
 phản hồi thì rơi xuống Grok rồi Qwen. Trả [bắt đầu, độ dài, chữ gốc] như các nguồn khác; luôn đi qua bước duyệt phụ đề ở tab Quy trình. CHỈ chép lời, không dịch (bước dịch của quy trình lo);
 đã bỏ cách cũ "gửi nguyên video gốc nghe kèm dịch" và tác vụ riêng `meta-transcript`."""
 
+import hashlib
 import os
 import shutil
 import subprocess
@@ -24,6 +25,20 @@ MAX_MB = 400            # trên mức này không gửi (chưa thử lớn hơn 
 # upload từ khoảng 42 Mbps trở lên, còn đường chậm thì mất hơn 40 giây. Muốn nhẹ hơn nữa thì hạ hằng số này, nhưng phải thử lại với Meta AI.
 AAC_KBPS = 32
 AAC_HZ = 16000
+# Câu trả lời của Meta AI là MỘT đơn vị việc tốn ~7 phút (video 71 phút): lưu ngay làm điểm dừng của Kho (quy tắc "làm đến đâu lưu đến đó"), để server khởi động lại hay huỷ giữa
+# lúc chờ đọc phụ đề / viết tiếp thì lần sau KHÔNG gửi lại video. Xoá khi bước Meta AI đã có kết luận (lưu lời gốc, gần đủ, hoặc thiếu nhiều: lần sau hỏi lại từ đầu vì Meta trả
+# lời mỗi lần một khác).
+DIEM_DUNG = "meta_nghe"
+
+
+class MetaGanDu(RuntimeError):
+    """Meta AI chép GẦN ĐỦ: thiếu quá dung sai (`do_phu_loi.dung_sai`, 2%) nhưng không quá mức gần đủ (`do_phu_loi.dung_sai_mem`, 5%). Mang sẵn lời gốc đã chỉnh giờ (`lang`,
+    `cues`, cùng dạng kết quả của `run`) và kết quả đánh giá (`dg`). KHÔNG lưu ở đây: `quy_trinh.gather_cues` thử các nguồn nghe sau trước (giữ luật 2%), không nguồn nào ra lời thì
+    lưu và dùng bản này thay vì báo lỗi (người dùng 16/11/2026: "đang chạy mà lỗi làm sao được?")."""
+
+    def __init__(self, thong_bao: str, lang: str | None, cues: list, dg: dict):
+        super().__init__(thong_bao)
+        self.lang, self.cues, self.dg = lang, cues, dg
 
 
 def _chay_ffmpeg(lenh: list, out) -> None:
@@ -125,7 +140,14 @@ def _chinh_gio_theo_phu_de(lines: list, doc_nen, job: dict, tong: float | None) 
         return lines
 
 
+def _khoa_diem_dung(item: dict, tong: float | None, prompt: str) -> str:
+    """Khoá điểm dừng câu trả lời Meta AI: đổi file video, thời lượng hay lời nhờ thì không dùng lại câu trả lời cũ."""
+    return f"{item.get('size')}|{round(float(tong or 0))}|{hashlib.sha1(prompt.encode('utf-8')).hexdigest()[:12]}"
+
+
 def run(job: dict, item: dict, lang: str | None) -> dict:
+    """Lời gốc bằng Meta AI. Trả {lang, cues, by} và LƯU khi đủ; thiếu quá dung sai nhưng còn trong mức gần đủ thì ném `MetaGanDu` (mang sẵn lời, chưa lưu); thiếu
+    nhiều hơn thì ném RuntimeError và không lưu gì."""
     saved = lib.get_cues(item["id"])
     if saved and lib.cues_by(item["id"]) == "meta":        # Meta AI đã nghe video này rồi (lần chạy trước hỏng giữa chừng): dùng lại
         job["stage"], job["percent"] = "Dùng lời gốc Meta AI đã lưu", 100.0
@@ -133,6 +155,7 @@ def run(job: dict, item: dict, lang: str | None) -> dict:
     work = THU_MUC_BIEN_TAP / "tmp" / tao_ma_moi()
     work.mkdir(parents=True, exist_ok=True)
     doc_nen = None
+    ma = item["id"]
     try:
         job["stage"], job["percent"] = "Đang chuẩn bị video...", 2.0
         path = _prepare(item, work, job)
@@ -141,26 +164,60 @@ def run(job: dict, item: dict, lang: str | None) -> dict:
             raise RuntimeError(f"File video lớn hơn {MAX_MB} MB, hãy chia nhỏ hoặc dùng nhận dạng giọng nói tại máy.")
         _kiem_tra_huy(job)
         tong = info.get("duration")
-        doc_nen = _bat_dau_doc_phu_de(item, tong)               # đọc phụ đề trên hình TRONG LÚC chờ Meta AI (~0,6 giây mỗi khung, 10 giây video một khung)
-        text = meta_web.ask_video(path, meta_web.prompt_for(lang), job, do_dai=info.get("duration"))
-        lines = meta_web.parse_lines(text)
-        if not lines:
-            raise RuntimeError("Meta AI trả lời nhưng không đúng định dạng từng câu có mốc giờ; thử lại hoặc dùng nhận dạng giọng nói tại máy.")
-        lines = _chinh_gio_theo_phu_de(lines, doc_nen, job, tong)
+        prompt = meta_web.prompt_for(lang)
+        khoa = _khoa_diem_dung(item, tong, prompt)
+        ck = lib.get_checkpoint(ma, DIEM_DUNG, khoa)
+        tu_diem_dung = bool(ck.get("tra_loi") or ck.get("dong"))
+        if ck.get("dong"):                                        # lần trước đã nghe VÀ chỉnh giờ xong: khỏi gửi lại video, khỏi đọc lại phụ đề
+            job["stage"], job["percent"] = "Dùng câu trả lời Meta AI đã lưu ở lần chạy trước (đã chỉnh giờ, không gửi lại video)", 80.0
+            text, lines = ck.get("tra_loi") or "", [tuple(x) for x in ck["dong"]]
+        else:
+            doc_nen = _bat_dau_doc_phu_de(item, tong)           # đọc phụ đề trên hình TRONG LÚC chờ Meta AI (~0,6 giây mỗi khung, 10 giây video một khung)
+            text = ck.get("tra_loi")
+            if text:
+                job["stage"], job["percent"] = "Dùng câu trả lời Meta AI đã lưu ở lần chạy trước (không gửi lại video)", 80.0
+            else:
+                text = meta_web.ask_video(path, prompt, job, do_dai=info.get("duration"))
+                lib.save_checkpoint(ma, DIEM_DUNG, khoa, {"tra_loi": text})
+            lines = meta_web.parse_lines(text)
+            if not lines:
+                lib.clear_checkpoint(ma, DIEM_DUNG)
+                raise RuntimeError("Meta AI trả lời nhưng không đúng định dạng từng câu có mốc giờ; thử lại hoặc dùng nhận dạng giọng nói tại máy.")
+            lines = _chinh_gio_theo_phu_de(lines, doc_nen, job, tong)
+            lib.save_checkpoint(ma, DIEM_DUNG, khoa, {"tra_loi": text, "dong": lines})
         job["stage"], job["percent"] = "Đang đối chiếu lời chép với sóng âm...", 92.0
         db = _doc_muc_db(item, tong)
+        loi_viet_tiep: list = []
 
         def viet_tiep(khoang, lan):
-            """Nhờ Meta AI viết tiếp trong CHÍNH đoạn chat vừa nghe: trả các dòng của câu trả lời mới (đã gộp và lọc trùng ở `do_phu_loi`)."""
-            return meta_web.parse_lines(meta_web.hoi_tiep(meta_web.prompt_tiep(khoang, lang), job, do_dai=tong))
-        lines, dg = do_phu_loi.bo_sung_den_du(lines, tong, db, viet_tiep, vi_tri_chu=1, theo_doi=lambda t: job.__setitem__("stage", t),
-                                              kiem_tra_huy=lambda: _kiem_tra_huy(job))
-        if not dg["du"]:                                          # vẫn thiếu quá dung sai: KHÔNG lưu, báo lỗi để quy trình rơi xuống Grok (lồng tiếng im lặng ở phần thiếu thì tệ hơn)
-            raise RuntimeError(do_phu_loi.thong_bao_thieu("Meta AI", dg))
+            """Nhờ Meta AI viết tiếp trong CHÍNH đoạn chat vừa nghe: trả các dòng của câu trả lời mới (đã gộp và lọc trùng ở `do_phu_loi`). Viết tiếp LỖI (trang hỏng, hết
+            giờ, mất đoạn chat) thì thôi không nhờ nữa và giữ những gì đã có để đánh giá, KHÔNG vứt cả câu trả lời đầu (trước 16/11/2026 lỗi này bỏ luôn nguồn Meta AI).
+            Huỷ vẫn bay thẳng ra."""
+            if loi_viet_tiep:
+                return []
+            try:
+                return meta_web.parse_lines(meta_web.hoi_tiep(meta_web.prompt_tiep(khoang, lang), job, do_dai=tong))
+            except meta_web.MetaWebError as e:
+                loi_viet_tiep.append(str(e))
+                return []
+        # Câu trả lời lấy từ điểm dừng: KHÔNG nhờ viết tiếp, vì đoạn chat đang mở / nhớ trong trình duyệt có thể đã là của video khác (lần chạy trước bị cắt ngang).
+        lines, dg = do_phu_loi.bo_sung_den_du(lines, tong, db, viet_tiep, vi_tri_chu=1, lan_toi_da=0 if tu_diem_dung else None,
+                                              theo_doi=lambda t: job.__setitem__("stage", t), kiem_tra_huy=lambda: _kiem_tra_huy(job))
+        if dg["so_lan_tiep"]:
+            lib.save_checkpoint(ma, DIEM_DUNG, khoa, {"tra_loi": text, "dong": lines})
+        if not dg["du"]:
+            them = f" (viết tiếp bị lỗi: {loi_viet_tiep[0][:80]})" if loi_viet_tiep else ""
+            lib.clear_checkpoint(ma, DIEM_DUNG)                  # đã có kết luận: lần sau hỏi Meta AI lại từ đầu (mỗi lần trả lời một khác)
+            if dg["gan_du"]:                                      # gần đủ: chưa lưu, để `gather_cues` thử nguồn nghe sau trước, không nguồn nào ra lời thì dùng bản này
+                job["stage"], job["percent"] = "Đang chỉnh mốc giờ theo sóng âm...", 95.0
+                cues = meta_web.to_cues(_ghim_theo_song_am(lines, db), tong)
+                raise MetaGanDu(do_phu_loi.thong_bao_thieu("Meta AI", dg) + them, lang, cues, dg)
+            raise RuntimeError(do_phu_loi.thong_bao_thieu("Meta AI", dg) + them)   # thiếu nhiều: KHÔNG lưu, quy trình rơi xuống Grok (lồng tiếng im cả đoạn dài thì tệ hơn)
         job["stage"], job["percent"] = "Đang chỉnh mốc giờ theo sóng âm...", 95.0
         lines = _ghim_theo_song_am(lines, db)
         cues = meta_web.to_cues(lines, tong)
-        lib.save_cues(item["id"], lang, cues, by="meta")      # lưu ngay: các bước sau hỏng thì lần sau khỏi hỏi Meta AI lại
+        lib.save_cues(ma, lang, cues, by="meta")              # lưu ngay: các bước sau hỏng thì lần sau khỏi hỏi Meta AI lại
+        lib.clear_checkpoint(ma, DIEM_DUNG)
         return {"lang": lang, "cues": cues, "by": "meta"}
     finally:
         if doc_nen is not None:

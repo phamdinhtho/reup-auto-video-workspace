@@ -657,6 +657,55 @@ class GatherCuesTest(Base):
             cues, lang, by = self.gather()
         self.assertEqual((cues, by, self.goi), (None, None, []))
 
+    def meta_gan_du(self):
+        """Meta AI chép GẦN ĐỦ (`phu_de_meta.MetaGanDu`, như video 71 phút ngày 16/11/2026: thiếu 1:42 = 2,4%, quá 2% nhưng dưới 5%), mang sẵn lời."""
+        dg = {"du": False, "gan_du": True, "thieu_giay": 102.0, "khoang_thieu": [(1200.0, 1230.0)], "dung_sai": 85.6, "dung_sai_mem": 214.0, "tong": 4281.0}
+
+        def meta(*a, **kw):
+            self.goi.append("meta")
+            raise quy_trinh.phu_de_meta.MetaGanDu("Meta AI chép lời chưa đủ: thiếu khoảng 1:42 (2%)", "zh", CUES, dg)
+        self.meta_dang_nhap(meta_run=meta)
+
+    def test_meta_gan_du_ma_grok_va_qwen_tat_thi_luu_va_dung_luon_khong_bao_loi(self):
+        """Người dùng 16/11/2026: "đang chạy mà lỗi làm sao được?" (Grok và Qwen tắt để chạy thử Meta AI, Meta chép gần đủ mà cả bước lỗi)."""
+        self.with_toggles(grok=False)
+        self.meta_gan_du()
+        ghi = {"steps": []}
+        cues, lang, by = self.gather(ghi=ghi)
+        self.assertEqual((by, lang, cues, self.goi), ("meta", "zh", CUES, ["meta"]))
+        self.assertEqual(lib.cues_by("a1"), "meta", "bản gần đủ được LƯU: lần sau và các bước sau dùng lại")
+        b = {x["key"]: x for x in ghi["steps"]}["src:meta"]
+        self.assertEqual(b["status"], "done")
+        self.assertIn("gần đủ", b["detail"])
+        self.assertIn("20:00-20:30", b["detail"], "nêu chỗ thiếu để người dùng biết chỗ nào có thể bị im")
+        self.assertIn("Grok và Qwen đang tắt", b["detail"])
+
+    def test_meta_gan_du_thi_van_thu_grok_truoc_grok_ra_loi_thi_dung_grok(self):
+        self.with_toggles()
+        self.meta_gan_du()
+        ghi = {"steps": []}
+        cues, _, by = self.gather(ghi=ghi)
+        self.assertEqual((by, cues, self.goi), ("grok", CUES, ["meta", "grok"]), "luật 2% giữ nguyên: còn nguồn nghe khác thì thử trước")
+        b = {x["key"]: x for x in ghi["steps"]}["src:meta"]
+        self.assertEqual(b["status"], "error")
+        self.assertIn("thử Grok trước", b["detail"])
+        self.assertNotEqual(lib.cues_by("a1"), "meta", "Grok ra lời thì không lưu bản gần đủ của Meta AI")
+
+    def test_meta_gan_du_cac_nguon_sau_loi_thi_dung_ban_meta_thay_vi_bao_loi(self):
+        self.with_toggles()
+        self.qwen_vang()
+        self.meta_gan_du()
+        self.whisper(loi=AssertionError("bản gần đủ của Meta AI đứng trước nhận dạng tại máy"))
+        ghi = {"steps": []}
+        with mock.patch.object(quy_trinh.phu_de_grok, "run", side_effect=RuntimeError("Grok hỏng")):
+            cues, lang, by = self.gather(ghi=ghi)
+        self.assertEqual((by, lang, cues), ("meta", "zh", CUES))
+        buoc = {x["key"]: x for x in ghi["steps"]}
+        self.assertEqual(buoc["src:grok"]["status"], "error")
+        self.assertEqual(buoc["src:meta"]["status"], "done", "bước Meta AI đổi từ lỗi sang xong khi dùng bản gần đủ")
+        self.assertIn("các nguồn nghe sau không ra lời", buoc["src:meta"]["detail"])
+        self.assertEqual(lib.cues_by("a1"), "meta")
+
     def test_grok_loi_thi_ghi_loi_roi_xuong_nguon_sau_chu_khong_chet(self):
         self.with_toggles()
         self.qwen_vang()

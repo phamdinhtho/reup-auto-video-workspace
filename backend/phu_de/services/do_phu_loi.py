@@ -33,6 +33,10 @@ def _so_thuc_env(ten: str, mac_dinh: float, lo: float, hi: float) -> float:
 
 
 DUNG_SAI_TI_LE = _so_thuc_env("LOI_GOC_DUNG_SAI_PHAN_TRAM", 2.0, 0.0, 50.0) / 100.0   # được phép thiếu chừng này phần thời lượng (người dùng: "cho phép thiếu 2%")
+# Mức GẦN ĐỦ (16/11/2026, người dùng: "đưa ra 1 giải pháp mới chứ đang chạy mà lỗi làm sao được?"): video 71 phút Meta AI chép đủ cả đoạn video lặp lại, chỉ "thiếu" 1:42 (2,4%,
+# phần lớn là nhạc nền bị sóng âm tính là lời) mà cả bước lỗi, mất 7 phút nghe và không lưu gì. Thiếu quá `DUNG_SAI_TI_LE` nhưng không quá mức này thì vẫn thử nguồn nghe sau
+# trước (giữ luật 2% của người dùng), KHÔNG nguồn nào ra lời thì dùng bản gần đủ thay vì báo lỗi (`quy_trinh.gather_cues`). Thiếu nhiều hơn (kiểu cụt ở phút 20) vẫn là lỗi.
+DUNG_SAI_MEM_TI_LE = _so_thuc_env("LOI_GOC_DUNG_SAI_MEM_PHAN_TRAM", 5.0, 0.0, 50.0) / 100.0
 DUNG_SAI_TOI_THIEU = 8.0          # video ngắn thì 2% chỉ còn vài giây, nhỏ hơn cả đoạn nhạc đầu/cuối: không để dung sai thấp hơn mức này (giây)
 LAN_TIEP_TOI_DA = 3               # số lần gọi AI viết tiếp tối đa
 KHONG_TIEN_TRIEN_TOI_DA = 2       # số lần liền không thêm được dòng nào thì dừng
@@ -51,6 +55,11 @@ NHAC_RE = re.compile(r"^[\s(\[♪*]*(âm nhạc|nhạc|music|instrumental)[\s)\]
 def dung_sai(tong: float) -> float:
     """Số giây tiếng nói được phép thiếu cho video dài `tong` giây."""
     return max(DUNG_SAI_TI_LE * float(tong or 0), DUNG_SAI_TOI_THIEU)
+
+
+def dung_sai_mem(tong: float) -> float:
+    """Số giây tiếng nói được phép thiếu mà vẫn là GẦN ĐỦ (dùng được khi không còn nguồn nào khác); không bao giờ nhỏ hơn `dung_sai`."""
+    return max(DUNG_SAI_MEM_TI_LE * float(tong or 0), dung_sai(tong))
 
 
 def dinh_dang_gio(giay: float) -> str:
@@ -105,7 +114,8 @@ def _db_dung_duoc(db, tong: float):
 
 def danh_gia(dong: list, tong: float, db=None) -> dict:
     """`dong` = [(giây bắt đầu, chữ)] của kết quả AI (chưa cần sắp), `tong` = thời lượng video (giây), `db` = mức âm của `moc_giong_noi.doc_muc_db` (không bắt buộc). Trả
-    {du, thieu_giay, khoang_thieu: [(a, b)], cue_dau, cue_cuoi, noi_cuoi, co_song_am, dung_sai, tong, khoang_thieu_dau: [(a, b)], khoang_hoi: [(a, b)], can_bo_sung}.
+    {du, gan_du, thieu_giay, khoang_thieu: [(a, b)], cue_dau, cue_cuoi, noi_cuoi, co_song_am, dung_sai, dung_sai_mem, tong, khoang_thieu_dau: [(a, b)], khoang_hoi: [(a, b)], can_bo_sung}.
+    `gan_du`: thiếu không quá `dung_sai_mem` (luôn đúng khi `du`), dùng được khi không còn nguồn nào khác.
     `du` và `thieu_giay` chỉ tính phần thiếu (kể cả đuôi và lỗ hổng giữa chừng); đầu video bị sót là luật mềm (`khoang_thieu_dau`) chỉ làm `can_bo_sung` = True và vào `khoang_hoi`."""
     tong = float(tong or 0)
     moc = sorted((float(g), chu or "") for g, chu in dong)
@@ -147,8 +157,9 @@ def danh_gia(dong: list, tong: float, db=None) -> dict:
             if min(b, het_dau) - a >= DAU_THIEU_TOI_THIEU:
                 dau.append((round(max(0.0, a), 3), round(min(b, het_dau), 3)))
     hoi = thieu if not dau else [(round(a, 3), round(b, 3)) for a, b in _hop(thieu + dau, 1.0)]     # các khoảng đem đi hỏi lại: khoảng thiếu cộng đầu video, đầu video đứng trước
-    return {"du": du, "thieu_giay": thieu_giay, "khoang_thieu": thieu, "cue_cuoi": moc[-1][0] if moc else None, "cue_dau": moc[0][0] if moc else None,
-            "noi_cuoi": doan[-1][1] if doan else None, "co_song_am": bool(doan), "dung_sai": round(ds, 3), "tong": tong,
+    dsm = dung_sai_mem(tong)
+    return {"du": du, "gan_du": thieu_giay <= dsm, "thieu_giay": thieu_giay, "khoang_thieu": thieu, "cue_cuoi": moc[-1][0] if moc else None, "cue_dau": moc[0][0] if moc else None,
+            "noi_cuoi": doan[-1][1] if doan else None, "co_song_am": bool(doan), "dung_sai": round(ds, 3), "dung_sai_mem": round(dsm, 3), "tong": tong,
             "khoang_thieu_dau": dau, "khoang_hoi": hoi, "can_bo_sung": (not du) or bool(dau)}
 
 
@@ -164,6 +175,22 @@ def mo_ta(dg: dict) -> str:
 def mo_ta_dau(dg: dict) -> str:
     """Một câu cho người đọc khi chỉ đầu video bị sót (luật mềm): tiếng nói bắt đầu ở giây nào, dòng đầu tiên mới ở giây nào."""
     return f"tiếng nói bắt đầu ở {dinh_dang_gio(dg['khoang_thieu_dau'][0][0])} nhưng dòng đầu tiên mới ở {dinh_dang_gio(dg.get('cue_dau') or 0)}"
+
+
+def mo_ta_khoang(khoang: list, toi_da: int = 4) -> str:
+    """"12:03-12:20, 30:15-30:40 và 3 khoảng khác": các khoảng thiếu cho người đọc (rỗng nếu không có)."""
+    phan = [f"{dinh_dang_gio(a)}-{dinh_dang_gio(b)}" for a, b in (khoang or [])[:toi_da]]
+    con = len(khoang or []) - len(phan)
+    return ", ".join(phan) + (f" và {con} khoảng khác" if con > 0 else "")
+
+
+def mo_ta_gan_du(dg: dict) -> str:
+    """Một câu cho bước lời gốc khi dùng bản GẦN ĐỦ: thiếu bao nhiêu, so với dung sai nào, thiếu ở đâu."""
+    tong = dg["tong"] or 0
+    ti_le = 100.0 * dg["thieu_giay"] / tong if tong else 0.0
+    khoang = mo_ta_khoang(dg.get("khoang_thieu"))
+    return (f"thiếu {dinh_dang_gio(dg['thieu_giay'])} ({ti_le:.1f}%), quá dung sai {dinh_dang_gio(dg['dung_sai'])} nhưng trong mức gần đủ "
+            f"{dinh_dang_gio(dg.get('dung_sai_mem') or dung_sai_mem(tong))}" + (f"; chỗ thiếu: {khoang}" if khoang else ""))
 
 
 def thong_bao_thieu(ten: str, dg: dict) -> str:

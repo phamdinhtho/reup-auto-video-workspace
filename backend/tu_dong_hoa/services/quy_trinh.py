@@ -42,7 +42,7 @@ from backend.giong_noi.services.nhan_dang_giong import WHISPER_BIN, _detect_lang
 from backend.database.luu_tru import doc_json, ghi_json, tao_ma_moi
 from backend.phu_de.services.phu_de_youtube import lay_phu_de_youtube
 from backend.dung_video.services import anh_bia_moi, bien_tap, chia_video_dai, doan_ket, tach_nhan_vat
-from backend.phu_de.services import che_phu_de, doc_chu, hieu_dinh, nguon_loi_goc, phu_de_grok, phu_de_meta, phu_de_qwen
+from backend.phu_de.services import che_phu_de, doc_chu, do_phu_loi, hieu_dinh, nguon_loi_goc, phu_de_grok, phu_de_meta, phu_de_qwen
 from backend.ai.services import chatgpt_web, dich_som, grok_web, meta_web, chat_web, qwen_web
 from backend.ai.services.dich import (
     META_TITLE_MAX, clip_text, compose_meta_chatgpt, compose_meta_deepseek, guess_language, translate_texts, video_context,
@@ -845,6 +845,14 @@ def gather_cues(item: dict, lang_hint: str | None, run: dict | None = None, job:
             ocr_error = _error_text(e)
             dong("src:ocr", "error", ocr_error[:160])
     meta_error = None
+    meta_gan_du = None                                            # Meta AI chép GẦN ĐỦ (`phu_de_meta.MetaGanDu`): dự phòng khi các nguồn nghe sau không ra lời
+
+    def dung_meta_gan_du(e, ly_do: str) -> tuple:
+        """Lưu và dùng bản gần đủ của Meta AI (người dùng 16/11/2026: "đang chạy mà lỗi làm sao được?"): bước Meta AI đổi từ lỗi sang xong, kèm chỗ thiếu."""
+        lang_md = e.lang or lang_hint
+        lib.save_cues(item["id"], lang_md, e.cues, by="meta")
+        dong("src:meta", "done", f"{len(e.cues)} dòng, gần đủ ({do_phu_loi.mo_ta_gan_du(e.dg)}); {ly_do} nên dùng bản này")
+        return e.cues, lang_md, "meta"
     if nguon_loi_goc.meta_nghe_bat():                             # 1. Meta AI nghe bản nhẹ (hình đen + giọng): ĐỨNG ĐẦU
         if not meta_dang_nhap:
             mo("src:meta", "Meta AI nghe (bản nhẹ: hình đen + giọng)")
@@ -858,7 +866,13 @@ def gather_cues(item: dict, lang_hint: str | None, run: dict | None = None, job:
                     dong("src:meta", "error", "Đã huỷ" if isinstance(e, Exception) else _error_text(e)[:160])
                     raise                                        # người dùng huỷ (hoặc ngắt tiến trình): không rơi sang nguồn khác
                 meta_error = _error_text(e)
-                dong("src:meta", "error", meta_error[:130] + (f" → chuyển sang {sau_meta}" if sau_meta else " (Grok và Qwen đang tắt nên không còn nguồn nghe nào khác)"))   # lỗi hoặc không phản hồi: Grok, rồi Qwen (nếu bật)
+                if isinstance(e, phu_de_meta.MetaGanDu):
+                    if not sau_meta:
+                        return dung_meta_gan_du(e, "Grok và Qwen đang tắt")
+                    meta_gan_du = e
+                    dong("src:meta", "error", f"Gần đủ nhưng {do_phu_loi.mo_ta_gan_du(e.dg)[:100]} → thử {sau_meta} trước, không được thì dùng bản này")
+                else:
+                    dong("src:meta", "error", meta_error[:130] + (f" → chuyển sang {sau_meta}" if sau_meta else " (Grok và Qwen đang tắt nên không còn nguồn nghe nào khác)"))   # lỗi hoặc không phản hồi: Grok, rồi Qwen (nếu bật)
             else:
                 dong("src:meta", "done", f"{len(cues)} dòng, ngôn ngữ {lang or 'không rõ'}" + (", dùng bản Meta AI đã nghe trước đó" if by == "saved" else ""))
                 return cues, lang, by
@@ -904,6 +918,8 @@ def gather_cues(item: dict, lang_hint: str | None, run: dict | None = None, job:
             else:
                 dong("src:qwen", "done", f"{len(cues)} dòng, ngôn ngữ {lang or 'không rõ'}" + (", dùng bản AI đã nghe trước đó" if by == "saved" else ""))
                 return cues, lang, by
+    if meta_gan_du is not None:                                   # Grok / Qwen không ra lời: bản gần đủ của Meta AI tốt hơn báo lỗi (và hơn nhận dạng tại máy hay chỉ đọc chữ trên hình)
+        return dung_meta_gan_du(meta_gan_du, "các nguồn nghe sau không ra lời")
     if _stt_ready():                                              # 4. nhận dạng giọng nói tại máy (chỉ khi bật)
         theo_doi = mo("src:asr", "Nhận dạng giọng nói tại máy")
         try:

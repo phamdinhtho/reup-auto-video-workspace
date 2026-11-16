@@ -507,6 +507,7 @@ def invalidate(item_id: str, key: str) -> list:
     dropped = descendants(key)
     if "transcript" in dropped:
         lib.clear_cues(item_id, ca_ban_tho=True)          # làm lại hẳn từ bước Lời gốc: bỏ cả chữ OCR thô, đọc lại từ hình (khác "Đặt lại" ở tab Quy trình: giữ lời gốc)
+        lib.clear_checkpoint(item_id, "meta_nghe")        # và câu trả lời Meta AI còn dở của lần bị cắt ngang (`phu_de_meta.DIEM_DUNG`): người dùng muốn nghe lại thật
     if "gender" in dropped:
         lib.clear_gender(item_id)
         lib.clear_speakers(item_id)
