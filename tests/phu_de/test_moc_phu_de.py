@@ -118,10 +118,19 @@ class TraLoiTest(unittest.TestCase):
     def test_lam_sach_ky_tu_rac_dau_cuoi_cau(self):
         """Đã gặp trên video thật: nền sau phụ đề bị OCR thành ký tự rác dính đầu/cuối câu."""
         self.assertEqual(mp.lam_sach_ocr("70而你们呢"), "而你们呢")
-        self.assertEqual(mp.lam_sach_ocr("若晴妹做饭辛苦7"), "若晴妹做饭辛苦")
+        self.assertEqual(mp.lam_sach_ocr("若晴妹做饭辛苦7"), "若晴妹做饭辛苦了", "chữ 7 cuối câu là 了 đọc nhầm (Meta nghe: 做饭辛苦了)")
         self.assertEqual(mp.lam_sach_ocr("M本就觅食不方便"), "本就觅食不方便")
         self.assertEqual(mp.lam_sach_ocr("你有意见'"), "你有意见")
         self.assertEqual(mp.lam_sach_ocr("定制款市价130万"), "定制款市价130万", "số giữa câu giữ nguyên")
+
+    def test_chu_le_doc_nham_thanh_7_va_rac_latin_dau_phay_thua(self):
+        """Video thật 16/11/2026: phông phụ đề làm RapidOCR đọc "了" thành "7" ở hàng chục câu; số thật phải giữ."""
+        for sai, dung in [("为7取水", "为了取水"), ("吃饱7吧", "吃饱了吧"), ("东西少7当然分的少", "东西少了当然分的少"), ("虽然颜色怪7点", "虽然颜色怪了点"),
+                          ("他死洞里7吗", "他死洞里了吗"), ("上岛这么久7..", "上岛这么久了"), ("別说是不要脸MAN", "別说是不要脸"), ("，他一出发6，", "他一出发"),
+                          ("我们就派人跟上去、", "我们就派人跟上去")]:
+            self.assertEqual(mp.lam_sach_ocr(sai), dung, sai)
+        for giu in ["你们17个人举手的时候想过自私吗", "这7个人", "第7集", "恐怕连1/3路都走不完", "不是你的T台", "的苹果14居然才2千多", "你说什么？"]:
+            self.assertEqual(mp.lam_sach_ocr(giu), giu, giu)
 
     def test_meta_lech_moc_khi_da_so_mau_khac_han_chu_ocr(self):
         meta = {0: "我刚花了半小时", 1: "清理出一条能吃的鱼", 2: "你们刚才在干嘛", 3: "你看他这个态度"}
@@ -196,7 +205,13 @@ class RunTest(unittest.TestCase):
             self.assertAlmostEqual(c[0] + c[1], b, delta=0.15, msg="mốc lấy từ phụ đề trên hình, không từ Meta")
         self.assertEqual(sorted(set(self.ocr_goi) - {0, 2}), [1, 3], "chỉ OCR câu không xác định và câu bị bỏ sót (ngoài vài câu đối chiếu)")
         self.assertIn("2 câu Meta không xác định", res["ghi_chu"])
+        self.assertIn("Meta AI điền 2/4 câu", res["ghi_chu"], "đo được Meta đóng góp bao nhiêu (lần chạy thật đầu tiên không biết được)")
         self.assertEqual(lib.cues_by("a1"), "moc:meta")
+        tho = lib.get_checkpoint("a1", mp.DIEM_DUNG_THO, mp._khoa(lib.get_item("a1"), DAI) + "|" + "|".join(str(x) for x in (
+            lambda d: (d["x0"], d["x1"], d["y0"], d["y1"]))(mp.tim_dai(str(self.root / "Bilibili/K/v.mp4"), W, H, DAI))))
+        self.assertEqual(sorted(tho["lo"]), ["0", "1"], "câu trả lời thô của từng lô được GIỮ sau khi xong")
+        self.assertIn("1 | 你好啊朋友", tho["lo"]["0"])
+        self.assertNotIn("trang cũ", tho["lo"]["0"], "chỉ phần sau mã ref của đúng tin đó")
 
     def test_lo_meta_dien_lech_moc_thi_ca_lo_dung_ocr(self):
         def ask(path, prompt, job, do_dai=None):
@@ -204,6 +219,7 @@ class RunTest(unittest.TestCase):
         res = self.chay(ask, lo=4)
         self.assertEqual([c[2] for c in res["cues"]], ["大家好朋友", "这是第二句话", "第三句话来了", "最后一句话了"])
         self.assertIn("lệch mốc", res["ghi_chu"])
+        self.assertIn("Meta AI điền 0/4 câu", res["ghi_chu"])
 
     def test_meta_loi_thi_phan_con_lai_ocr_khong_bao_loi(self):
         def ask(path, prompt, job, do_dai=None):

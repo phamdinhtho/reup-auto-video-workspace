@@ -37,6 +37,7 @@ from backend.shared.tac_vu.co_so_tac_vu import _do_file, _kiem_tra_huy
 CACH_META = "meta"
 CACH_OCR = "ocr"
 DIEM_DUNG = "moc_phu_de"
+DIEM_DUNG_THO = "moc_meta_tho"  # câu trả lời thô của Meta từng lô: KHÔNG xoá khi xong (người dùng từng hỏi "Meta AI trả về đúng rồi, bạn có lưu câu trả lời không")
 PHIEN_BAN = "v1"              # đổi khi cách cắt mốc đổi: mốc đã lưu theo cách cũ không dùng lại
 
 FPS = 10                      # khung mỗi giây khi cắt mốc: mốc chính xác 0,1 giây
@@ -253,13 +254,33 @@ def _gio(giay: float) -> str:
 # ---------------------------------------------------------------- OCR một câu
 
 
-_RAC_DAU_CUOI = re.compile(r"^[A-Za-z0-9'\"`.,:;!?_\-]{1,2}(?=[一-鿿])|(?<=[一-鿿])[A-Za-z0-9'\"`.,:;_\-]{1,2}$")
+_RAC_DAU_CUOI = re.compile(r"^[A-Za-z0-9'\"`.,:;!?_\-]{1,2}(?=[一-鿿])|(?<=[一-鿿])(?:[0-9'\"`.,:;_\-]{1,2}|[A-Za-z]{1,3})$")
+_DAU_THUA = re.compile(r"^[，、,。.：:；;\s]+|[，、,：:；;\s]+$")
+_LUONG_TU = set("个只天年月日号万千百十块位次岁人件条张斤分秒届集部名层楼")
+_CJK = re.compile(r"[一-鿿]")
+
+
+def _sua_7(chu: str) -> str:
+    """Phông phụ đề hay gặp làm RapidOCR đọc "了" thành "7" (video thật 16/11/2026: "为7取水", "吃饱7吧", "东西少7当然分的少", "怪7点"). Đổi "7" ĐỨNG MỘT MÌNH sau
+    một chữ Hán (không phải "第") và trước chữ Hán không phải lượng từ, dấu câu hay hết câu; số thật ("17个人", "7个", "第7集") giữ nguyên."""
+    ra = list(chu)
+    for i, c in enumerate(chu):
+        if c != "7":
+            continue
+        truoc, sau = chu[i - 1] if i else "", chu[i + 1] if i + 1 < len(chu) else ""
+        if truoc and _CJK.match(truoc) and truoc != "第" and (not sau or sau in "，。？！、.…" or (_CJK.match(sau) and sau not in _LUONG_TU)):
+            ra[i] = "了"
+    return "".join(ra)
 
 
 def lam_sach_ocr(chu: str) -> str:
-    """Bỏ 1-2 ký tự rác (chữ Latin, số, dấu nháy) dính ở ĐẦU hoặc CUỐI câu chữ Hán do nền sau phụ đề (đã gặp: "70而你们呢", "若晴妹做饭辛苦7", "M本就觅食不方便").
-    Số nằm giữa câu ("市价130万") giữ nguyên."""
-    return _RAC_DAU_CUOI.sub("", (chu or "").strip()).strip()
+    """Làm sạch chữ OCR của một câu phụ đề: "7" đọc nhầm thành "了" (`_sua_7`); 1-2 ký tự rác (số, dấu nháy) hay 1-3 chữ Latin dính ở ĐẦU hoặc CUỐI câu do nền
+    sau phụ đề (đã gặp: "70而你们呢", "若晴妹做饭辛苦7", "M本就觅食不方便", "不要脸MAN"); dấu phẩy / chấm thừa ở đầu hay cuối câu. Số nằm giữa câu ("市价130万",
+    "1/3", "T台") giữ nguyên."""
+    s = _sua_7((chu or "").strip())
+    for _ in range(2):
+        s = _DAU_THUA.sub("", _RAC_DAU_CUOI.sub("", s)).strip()
+    return s
 
 
 def doc_anh(duong) -> str:
@@ -395,7 +416,8 @@ def run(job: dict, item: dict, lang: str | None, cach: str = CACH_META) -> dict:
         lib.clear_checkpoint(ma, DIEM_DUNG)
         bo = len(cau) - len(cues)
         ghi_chu.insert(0, f"{len(cau)} câu phụ đề" + (f", bỏ {bo} câu không có chữ" if bo else ""))
-        return {"lang": lang, "cues": cues, "by": by, "ghi_chu": "; ".join(ghi_chu)}
+        job["ghi_chu_moc"] = "; ".join(ghi_chu)                   # đường chạy tay (`_run_transcript_job`) không ghi bước con: đưa ghi chú vào kết quả tác vụ
+        return {"lang": lang, "cues": cues, "by": by, "ghi_chu": job["ghi_chu_moc"]}
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
@@ -406,7 +428,8 @@ def _meta_dien(job, item, cau, lang, tong, ocr, ma, khoa, ck, work, ghi_chu) -> 
     da = {int(k): v for k, v in (ck.get("meta") or {}).items()}     # {chỉ số câu: chữ Meta, hoặc None = không xác định}
     lo_ocr = set(ck.get("lo_ocr") or [])                             # các lô đã quyết định dùng OCR (Meta lệch mốc / lỗi)
     cac_lo = [list(range(s, min(s + LO_MOC, len(cau)))) for s in range(0, len(cau), LO_MOC)]
-    nhe, da_gui, loi_meta, so_kxd, so_lech = None, False, None, 0, 0
+    nhe, da_gui, loi_meta, so_kxd, so_lech, so_meta = None, False, None, 0, 0, 0
+    tho = (lib.get_checkpoint(ma, DIEM_DUNG_THO, khoa).get("lo") or {}) if ck.get("meta") else {}
     for k, lo in enumerate(cac_lo):
         _kiem_tra_huy(job)
         if k in lo_ocr or all(i in da for i in lo):
@@ -436,6 +459,8 @@ def _meta_dien(job, item, cau, lang, tong, ocr, ma, khoa, ck, work, ghi_chu) -> 
             lo_ocr.add(k)
             continue
         phan = text.rsplit(ma_ref, 1)[-1] if ma_ref in text else text
+        tho[str(k)] = phan[:200000]                          # câu trả lời thô của Meta: GIỮ lại (không xoá khi xong) để xem Meta đã trả gì khi kết quả lạ
+        lib.save_checkpoint(ma, DIEM_DUNG_THO, khoa, {"lo": tho})
         tl = doc_tra_loi(phan, {i + 1 for i in lo})
         meta = {i: tl[i + 1] for i in lo if (i + 1) in tl}
         co_chu = [i for i in lo if meta.get(i)]
@@ -449,12 +474,15 @@ def _meta_dien(job, item, cau, lang, tong, ocr, ma, khoa, ck, work, ghi_chu) -> 
     chu = {}
     for k, lo in enumerate(cac_lo):
         for i in lo:
-            if k in lo_ocr or not da.get(i):
+            meta = _DAU_THUA.sub("", da.get(i) or "").strip() if k not in lo_ocr else ""
+            if meta:
+                chu[i] = meta
+                so_meta += 1
+            else:
                 if k not in lo_ocr:
                     so_kxd += 1
                 chu[i] = ocr(i)
-            else:
-                chu[i] = da[i]
+    ghi_chu.append(f"Meta AI điền {so_meta}/{len(cau)} câu")
     if so_kxd:
         ghi_chu.append(f"{so_kxd} câu Meta không xác định / bỏ sót: đọc chữ tại máy")
     if so_lech:

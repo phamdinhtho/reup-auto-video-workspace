@@ -2272,6 +2272,8 @@ def _run_transcript_job(job: dict, item: dict, lang_hint: str | None, force_asr:
         if not cues:
             raise RuntimeError(NO_CUES_MESSAGE)
         result = {"lang": lang, "cues": cues, "by": by}
+        if job.get("ghi_chu_moc") and str(by).startswith("moc:"):
+            result["ghi_chu"] = job["ghi_chu_moc"]                   # lời theo mốc phụ đề: bao nhiêu câu Meta điền / OCR, lô lệch mốc (`moc_phu_de.run`)
         if by == "ocr" and job.get("read_failed"):
             result["failed"] = int(job["read_failed"])               # số lần hỏi DeepSeek hỏng hẳn nên một đoạn chữ bị thiếu
         job.update(status="done", percent=100.0, stage="Hoàn tất", result=result)
