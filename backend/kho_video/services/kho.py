@@ -947,7 +947,8 @@ def get_voice(item_id: str, lang: str, key: str, need_m4a: bool = False) -> dict
     mp3, m4a = d / f"{lang}.mp3", d / f"{lang}.m4a"
     if not isinstance(meta, dict) or meta.get("key") != key or not mp3.is_file() or (need_m4a and not m4a.is_file()):
         return None
-    return {"mp3": mp3, "m4a": m4a if m4a.is_file() else None}
+    moc = meta.get("moc")
+    return {"mp3": mp3, "m4a": m4a if m4a.is_file() else None, "moc": moc if isinstance(moc, list) else None}
 
 
 def _ensure_voice_dir(item_id: str) -> Path | None:
@@ -1188,9 +1189,10 @@ def get_voice_parts(item_id: str, lang: str) -> dict | None:
     return parts if isinstance(parts, dict) else None
 
 
-def save_voice(item_id: str, lang: str, key: str, mp3: Path, m4a: Path | None, parts: dict | None = None) -> bool:
+def save_voice(item_id: str, lang: str, key: str, mp3: Path, m4a: Path | None, parts: dict | None = None, moc: list | None = None) -> bool:
     """Lưu bản tiếng của một ngôn ngữ cạnh video (chép file, vì thư mục tác vụ sẽ bị dọn). Lỗi ghi file chỉ trả False.
-    `parts`: các yếu tố làm ra khoá (xem long_tieng._voice_parts), chỉ để chẩn đoán."""
+    `parts`: các yếu tố làm ra khoá (xem long_tieng._voice_parts), chỉ để chẩn đoán. `moc`: [giây bắt đầu, giây kết thúc] thật của giọng từng dòng
+    (long_tieng._compose_track, giọng có thể trễ sau lời gốc), để lần dùng lại bản tiếng này phụ đề vẫn khớp giọng; `get_voice` trả lại ở khoá "moc"."""
     if not LIBRARY_ENABLED or not _LANG_RE.match(lang or ""):
         return False
     try:
@@ -1213,7 +1215,7 @@ def save_voice(item_id: str, lang: str, key: str, mp3: Path, m4a: Path | None, p
                 os.replace(tmp, dst)
             meta = d / f"{lang}.json"
             tmp = d / f"{lang}.json.tmp"
-            tmp.write_text(json.dumps({"key": key, "saved_at": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime()), "parts": parts}), encoding="utf-8")
+            tmp.write_text(json.dumps({"key": key, "saved_at": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime()), "parts": parts, "moc": moc}), encoding="utf-8")
             os.replace(tmp, meta)
             item["voice_rel"] = d.relative_to(LIBRARY_DIR).as_posix()
             _save_index(items)

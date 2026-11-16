@@ -5,11 +5,13 @@ import asyncio
 from concurrent.futures import ThreadPoolExecutor, as_completed, wait as cho_xong
 import hashlib
 import json
+import math
 import os
 import queue
 from pathlib import Path
 import re
 import shutil
+import statistics
 import subprocess
 import threading
 import time
@@ -574,107 +576,318 @@ def _fit_to_slots(cues: list, texts: list, paths: list, total_sec: float, shorte
     return n
 
 
-def _compose_track(cues: list, paths: list, total_sec: float, thong_ke: dict | None = None):
-    """Đặt các đoạn đọc vào đúng mốc; đoạn dài hơn khoảng cho phép thì tăng tốc (tối đa 1,8 lần), và mọi đoạn đều đọc ít nhất `_toc_do_san()` lần (mặc định 1 = không đổi).
-    Có numpy thì giải mã song song và cộng các lớp bằng vector (nhanh hơn nhiều với hàng trăm dòng).
-    `thong_ke` (dict, tuỳ chọn) được điền để đo độ đều của tốc độ: `so_dong` (dòng có tiếng), `tang_toc` (dòng bị tăng tốc), `nhanh` (dòng mà bản dịch dài hơn khoảng thời gian quá
-    `FIT_ABOVE` lần), `toi_da` (tốc độ áp lớn nhất, lần). Bản không numpy (`_compose_track_py`) không điền."""
+# ----- Xếp giọng theo lịch giãn, cân bằng âm lượng từng dòng, hạ tiếng gốc theo lịch đọc (17/11/2026) -----
+# Người dùng (sau khi so với một kênh thuyết minh khác): "bỏ lúc nhanh lúc chậm, bỏ âm lượng lúc to lúc nhỏ". Đã đo phút 2 đến 5 của một video AutoReup:
+# 9,1% đoạn đọc nhanh hơn 6 âm tiết/giây (kênh kia 0%) vì dòng dài bị nén MỘT MÌNH tới 1,8 lần xen giữa các dòng đọc tốc độ tự nhiên; độ chênh to nhỏ
+# (LRA) 14,2 LU so với 6,1 vì tiếng gốc phồng lên ở mỗi chỗ ngắt câu (sidechaincompress nhả sau 350 ms, nền giữa câu to hơn lúc đọc ~11,6 dB) và VieNeu
+# đọc câu to câu nhỏ (đo 8 câu giọng Hải Đăng: -13,5 đến -18,6 dBFS, câu cảm thán ngắn luôn to hơn).
+TOC_DO_TOI_DA = _env_so("DUB_TOC_DO_TOI_DA", 1.2, 1.0, 1.8)    # trần tốc độ THƯỜNG (lần): cả cụm thoại dày đọc chung một tốc độ không quá mức này
+TOC_DO_CUNG = 1.8                                               # trần cứng (như cũ), chỉ dùng khi giọng đã trễ quá TRE_CUNG
+TRE_TOI_DA = _env_so("DUB_TRE_TOI_DA", 2.0, 0.0, 6.0)           # giây giọng được trễ sau mốc lời gốc trước khi phải đọc nhanh hơn
+TRE_CUNG = max(TRE_TOI_DA, 4.0)                                 # trễ quá mức này thì nén riêng dòng đó (tới TOC_DO_CUNG) để giọng không trôi mãi
+SOM_TOI_DA = 0.5                                                # giây dòng dài được bắt đầu SỚM hơn mốc, chỉ vào khoảng lặng phía trước
+KHE_GIONG = 0.12                                                # giây nghỉ tối thiểu giữa hai dòng: không bao giờ đọc chồng hai dòng
+CAN_BANG_GIONG = os.environ.get("DUB_CAN_BANG_GIONG", "1") != "0"   # tắt (=0) để giữ độ to tự nhiên của từng dòng như trước
+CAN_BANG_TOI_DA = 8.0                                           # dB tăng/giảm tối đa cho một dòng
+DINH_DONG = 0.89                                                # trần đỉnh một dòng sau khi tăng (≈ -1 dBFS): chỉ tăng tới đó, không làm vỡ tiếng
+KHUNG_MUC = 1200                                                # mẫu mỗi khung đo độ to (50 ms ở 24 kHz)
+NGUONG_KHUNG_DB = 25.0                                          # khung nhỏ hơn khung to nhất quá mức này là chỗ ngắt hơi, không tính vào mức nói
+XEP_GIONG_PHIEN_BAN = 2                                         # đổi cách xếp giọng / cân bằng / hạ tiếng gốc thì tăng số này: bản tiếng đã lưu tự không khớp
+
+
+def _cach_xep_giong() -> list:
+    """Các thông số của cách ghép giọng (nằm trong khoá bản tiếng đã lưu): đổi biến môi trường thì bản đã lưu phải làm lại."""
+    return [XEP_GIONG_PHIEN_BAN, TOC_DO_TOI_DA, TRE_TOI_DA, CAN_BANG_GIONG]
+
+
+def _xep_giong(cues: list, durs: list, total_sec: float) -> list:
+    """Chọn chỗ đặt và tốc độ cho từng dòng đọc: [(giây bắt đầu, tốc độ) | None] theo thứ tự `cues` (None = dòng không có tiếng), `durs` = độ dài tự nhiên.
+    Thay cách cũ (mỗi dòng đúng mốc; dài hơn khoảng thì nén MỘT MÌNH nó tới 1,8 lần, dài nữa thì đọc chồng lên dòng sau), nên tốc độ đều:
+    - dòng dài tràn sang chỗ của dòng sau, dòng sau lùi lại (giọng TRỄ sau lời gốc) rồi bắt kịp ở khoảng lặng kế tiếp; được bắt đầu sớm tối đa
+      SOM_TOI_DA giây vào khoảng lặng phía trước;
+    - một CỤM thoại (từ dòng vào đúng mốc tới trước dòng kế tiếp lại vào đúng mốc) đọc CHUNG một tốc độ, nhỏ nhất trong [`_toc_do_san()`, TOC_DO_TOI_DA]
+      mà giữ được độ trễ trong TRE_TOI_DA (tìm nhị phân: chỗ đặt chỉ sớm đi khi tốc độ tăng), nên không có dòng nào nhanh vọt lên giữa các dòng chậm;
+    - cụm dày tới mức đọc TOC_DO_TOI_DA vẫn trễ quá TRE_CUNG thì riêng dòng làm trễ quá được nén tới TOC_DO_CUNG; dòng cuối phải xong trước hết video.
+    Giữa hai dòng luôn có ít nhất KHE_GIONG giây."""
+    co = [i for i, d in enumerate(durs) if d]
+    out: list = [None] * len(cues)
+    if not co:
+        return out
+    san = _toc_do_san()
+    mem = max(san, TOC_DO_TOI_DA)
+
+    def mo_phong(j0: int, ket: float, k: float) -> tuple:
+        """Đặt các dòng từ co[j0] (dòng trước kết thúc ở `ket`) với tốc độ chung k cho tới khi giọng hết trễ.
+        Trả (chỗ đặt [(i, bắt đầu, tốc độ)], chỉ số kế tiếp trong `co`, giây kết thúc dòng cuối, trễ lớn nhất, giây tràn quá hết video, số dòng phải nén riêng)."""
+        dat, tre, j = [], 0.0, j0
+        while j < len(co):
+            i = co[j]
+            moc = cues[i][0]
+            bd = max(moc, ket + KHE_GIONG)
+            if j > j0 and bd <= moc + 1e-6:
+                break                                           # dòng này vào đúng mốc: hết trễ, cụm kết thúc
+            cuoi = j + 1 >= len(co)
+            sau = total_sec if cuoi else cues[co[j + 1]][0]
+            dai = durs[i] / k
+            if dai > sau - KHE_GIONG - bd:                      # dài hơn chỗ tới dòng sau: bắt đầu sớm một chút vào khoảng lặng phía trước
+                bd = max(ket + KHE_GIONG, moc - SOM_TOI_DA, 0.0, min(bd, sau - KHE_GIONG - dai))
+            toc = k
+            han = total_sec if cuoi else sau + TRE_CUNG - KHE_GIONG
+            if bd + durs[i] / toc > han:                        # dòng sau sẽ trễ quá TRE_CUNG (hoặc tràn hết video): nén riêng dòng này
+                toc = TOC_DO_CUNG if han <= bd else min(TOC_DO_CUNG, durs[i] / (han - bd))
+            ket = bd + durs[i] / toc
+            tre = max(tre, bd - moc)
+            dat.append((i, bd, toc))
+            j += 1
+        return dat, j, ket, tre, (ket - total_sec if j >= len(co) else 0.0), sum(1 for _, _, t in dat if t > k + 1e-9)
+
+    def dat_yeu_cau(kq: tuple) -> bool:
+        """Trễ trong TRE_TOI_DA, không tràn quá hết video và không dòng nào phải nén riêng (cả cụm đọc đúng một tốc độ)."""
+        return kq[3] <= TRE_TOI_DA + 1e-6 and kq[4] <= 1e-6 and not kq[5]
+
+    j, ket = 0, -1e9
+    while j < len(co):
+        kq = mo_phong(j, ket, san)
+        if not dat_yeu_cau(kq) and mem > san:
+            cao = mo_phong(j, ket, mem)
+            if dat_yeu_cau(cao):
+                thap, tren = san, mem
+                for _ in range(14):
+                    giua = (thap + tren) / 2
+                    thu = mo_phong(j, ket, giua)
+                    if dat_yeu_cau(thu):
+                        tren, cao = giua, thu
+                    else:
+                        thap = giua
+            kq = cao
+        dat, j, ket = kq[0], kq[1], kq[2]
+        for i, bd, toc in dat:
+            out[i] = (round(bd, 3), round(toc, 3))
+    return out
+
+
+def _muc_dong(pcm) -> tuple | None:
+    """(mức nói dBFS, đỉnh 0..1) của một dòng đã đọc, None khi im lặng. Mức nói = công suất trung bình các khung 50 ms không nhỏ hơn khung to nhất quá
+    NGUONG_KHUNG_DB (bỏ chỗ ngắt hơi đầu, giữa, cuối câu, nên câu ngắn và câu dài so được với nhau)."""
+    if pcm is None or not len(pcm):
+        return None
+    try:
+        import numpy as np
+        x = np.asarray(pcm, dtype=np.float64)
+        dinh = float(np.abs(x).max()) / 32768.0
+        m = len(x) // KHUNG_MUC
+        cs = (x[: m * KHUNG_MUC].reshape(m, KHUNG_MUC) ** 2).mean(axis=1).tolist() if m else [float((x ** 2).mean())]
+    except ImportError:
+        x = list(pcm)
+        dinh = max(abs(v) for v in x) / 32768.0
+        m = len(x) // KHUNG_MUC
+        cs = [sum(v * v for v in x[k * KHUNG_MUC:(k + 1) * KHUNG_MUC]) / KHUNG_MUC for k in range(m)] or [sum(v * v for v in x) / len(x)]
+    lon = max(cs)
+    if lon <= 0:
+        return None
+    giu = [c for c in cs if c >= lon * 10 ** (-NGUONG_KHUNG_DB / 10)]
+    return 10 * math.log10(sum(giu) / len(giu) / 32768.0 ** 2), dinh
+
+
+def _db_cam_xuc(nhan_dong: list | None, i: int) -> float:
+    """dB mà nhãn cảm xúc của dòng i CỐ Ý đổi (thì thầm nhỏ đi, quát to lên); 0 khi không có nhãn."""
+    nhan = nhan_dong[i] if nhan_dong and i < len(nhan_dong) else None
+    return cam_xuc.thong_so(nhan)[2] if nhan and nhan != cam_xuc.MAC_DINH else 0.0
+
+
+def _he_so_can_bang(pcms: list, nhan_dong: list | None = None) -> list:
+    """Hệ số nhân âm lượng của từng dòng để các dòng to đều nhau: mức nói "tự thân" (mức đo trừ phần dB của nhãn cảm xúc, nên thì thầm vẫn nhỏ, quát vẫn to)
+    của mọi dòng đưa về trung vị, tối đa ±CAN_BANG_TOI_DA dB; dòng chỉ được TĂNG tới khi đỉnh chạm DINH_DONG (giảm thì không giới hạn bởi đỉnh). Làm tròn 0,1 dB.
+    Mức chung của cả bản tiếng vẫn do `_loc_chuan_hoa` đặt sau đó."""
+    he_so = [1.0] * len(pcms)
+    if not CAN_BANG_GIONG:
+        return he_so
+    muc = [_muc_dong(p) for p in pcms]
+    tu_than = {i: m[0] - _db_cam_xuc(nhan_dong, i) for i, m in enumerate(muc) if m}
+    if len(tu_than) < 2:
+        return he_so
+    dich = statistics.median(tu_than.values())
+    for i, goc in tu_than.items():
+        g = max(-CAN_BANG_TOI_DA, min(CAN_BANG_TOI_DA, dich - goc))
+        if g > 0:
+            g = min(g, max(0.0, 20 * math.log10(DINH_DONG / muc[i][1])))
+        g = round(g, 1)
+        if abs(g) >= 0.1:
+            he_so[i] = 10 ** (g / 20)
+    return he_so
+
+
+def _ghi_lich_va_thong_ke(cues: list, dat: list, pcms: list, lich: list | None, thong_ke: dict | None) -> None:
+    if lich is not None:
+        lich[:] = [[round(d[0], 3), round(d[0] + len(pcms[i]) / SAMPLE_RATE, 3)] if d and pcms[i] is not None and len(pcms[i]) else None
+                   for i, d in enumerate(dat)]
+    if thong_ke is not None:
+        toc = [d[1] for d in dat if d]
+        tre = [d[0] - cues[i][0] for i, d in enumerate(dat) if d]
+        thong_ke.update(so_dong=len(toc), tang_toc=sum(1 for t in toc if t > 1.02), nhanh=sum(1 for t in toc if t > max(_toc_do_san(), TOC_DO_TOI_DA) + 0.005),
+                        toi_da=max(toc) if toc else 1.0, tre_toi_da=round(max(tre), 2) if tre else 0.0)
+
+
+def _compose_track(cues: list, paths: list, total_sec: float, thong_ke: dict | None = None, nhan_dong: list | None = None, lich: list | None = None):
+    """Ghép các dòng đọc thành một bản tiếng. Chỗ đặt và tốc độ do `_xep_giong` chọn (cụm thoại dày đọc chung một tốc độ ≤ TOC_DO_TOI_DA, giọng trễ sau lời
+    gốc tối đa TRE_TOI_DA rồi bắt kịp ở khoảng lặng, không đọc chồng), độ to từng dòng do `_he_so_can_bang` cân lại (`nhan_dong` = nhãn cảm xúc để giữ phần to
+    nhỏ cố ý). Có numpy thì giải mã song song và cộng bằng vector (nhanh hơn nhiều với hàng trăm dòng).
+    `lich` (list, tuỳ chọn) được điền [giây bắt đầu, giây kết thúc] THẬT của từng dòng (None = dòng không có tiếng): phụ đề và hạ tiếng gốc theo đó.
+    `thong_ke` (dict, tuỳ chọn): `so_dong` (dòng có tiếng), `tang_toc` (dòng đọc nhanh hơn tự nhiên), `nhanh` (dòng phải nén quá TOC_DO_TOI_DA vì cụm quá dày),
+    `toi_da` (tốc độ lớn nhất, lần), `tre_toi_da` (giây giọng trễ nhất sau mốc lời gốc)."""
     try:
         import numpy as np
     except ImportError:
-        return _compose_track_py(cues, paths, total_sec)
+        return _compose_track_py(cues, paths, total_sec, thong_ke=thong_ke, nhan_dong=nhan_dong, lich=lich)
     n = int(total_sec * SAMPLE_RATE) + SAMPLE_RATE
-    buf = np.zeros(n, dtype=np.int32)                           # int32 để cộng các lớp chồng nhau không bị tràn
-    san = _toc_do_san()
-    ap_dung: list = []                                          # tốc độ áp cho từng dòng có tiếng
-    nhanh = 0
+    buf = np.zeros(n, dtype=np.int32)                           # int32 để cộng không bị tràn
     with ThreadPoolExecutor(DECODE_WORKERS) as ex:
         pcms = list(ex.map(lambda p: _decode_pcm(p) if p else None, paths))
-        redo = {}
-        for i, pcm in enumerate(pcms):
-            if pcm is None or not len(pcm):
-                continue
-            limit = _slot_limit(cues, i, total_sec)
-            dur = len(pcm) / SAMPLE_RATE
-            can = dur / limit                                    # tốc độ CẦN để vừa khoảng thời gian của dòng
-            he_so = min(max(can, san), 1.8)
-            ap_dung.append(he_so)
-            if can > FIT_ABOVE:
-                nhanh += 1
-            if he_so > 1.02:
-                redo[i] = ex.submit(_decode_pcm, paths[i], he_so)
+        dat = _xep_giong(cues, [len(p) / SAMPLE_RATE if p is not None and len(p) else None for p in pcms], total_sec)
+        redo = {i: ex.submit(_decode_pcm, paths[i], d[1]) for i, d in enumerate(dat) if d and d[1] > 1.005}
         for i, fut in redo.items():
             fast = fut.result()
             if len(fast):
                 pcms[i] = fast
-    if thong_ke is not None:
-        thong_ke.update(so_dong=len(ap_dung), tang_toc=sum(1 for h in ap_dung if h > 1.02), nhanh=nhanh, toi_da=max(ap_dung) if ap_dung else 1.0)
-    for cue, pcm in zip(cues, pcms):
-        off = int(cue[0] * SAMPLE_RATE)
-        if pcm is None or not len(pcm) or off >= n:
+    he_so = _he_so_can_bang(pcms, nhan_dong)
+    for i, d in enumerate(dat):
+        off = int(d[0] * SAMPLE_RATE) if d else n
+        if off >= n:
             continue
-        arr = np.frombuffer(pcm, dtype=np.int16)
+        arr = np.frombuffer(pcms[i], dtype=np.int16)
+        if he_so[i] != 1.0:
+            arr = (arr.astype(np.float64) * he_so[i]).astype(np.int32)
         end = min(off + len(arr), n)
         buf[off:end] += arr[: end - off]
     np.clip(buf, -32768, 32767, out=buf)
+    _ghi_lich_va_thong_ke(cues, dat, pcms, lich, thong_ke)
     return buf.astype(np.int16)
 
 
-def _compose_track_py(cues: list, paths: list, total_sec: float) -> "array.array":
-    """Bản không cần numpy của _compose_track (chậm hơn)."""
+def _compose_track_py(cues: list, paths: list, total_sec: float, thong_ke: dict | None = None, nhan_dong: list | None = None, lich: list | None = None) -> "array.array":
+    """Bản không cần numpy của _compose_track (chậm hơn, cùng kết quả)."""
+    pcms = [_decode_pcm(p) if p else None for p in paths]
+    dat = _xep_giong(cues, [len(p) / SAMPLE_RATE if p is not None and len(p) else None for p in pcms], total_sec)
+    for i, d in enumerate(dat):
+        if d and d[1] > 1.005:
+            fast = _decode_pcm(paths[i], d[1])
+            if len(fast):
+                pcms[i] = fast
+    he_so = _he_so_can_bang(pcms, nhan_dong)
     buf = array.array("h", bytes((int(total_sec * SAMPLE_RATE) + SAMPLE_RATE) * 2))
     filled = 0
-    for i, (cue, path) in enumerate(zip(cues, paths)):
-        if not path:
-            continue
-        pcm = _decode_pcm(path)
-        if not len(pcm):
-            continue
-        start, slot = cue[0], max(cue[1], 0.3)
-        nxt = cues[i + 1][0] if i + 1 < len(cues) else total_sec
-        limit = max(slot, min(nxt - start, slot * 1.6))            # được tràn sang khoảng lặng phía sau
-        dur = len(pcm) / SAMPLE_RATE
-        he_so = min(max(dur / limit, _toc_do_san()), 1.8)
-        if he_so > 1.02:
-            pcm = _decode_pcm(path, he_so) or pcm
-        off = int(start * SAMPLE_RATE)
-        end = min(off + len(pcm), len(buf))
+    for i, d in enumerate(dat):
+        off = int(d[0] * SAMPLE_RATE) if d else len(buf)
         if off >= len(buf):
             continue
-        if off >= filled:
-            buf[off:end] = pcm[: end - off]
-        else:                                                      # chồng lên đoạn trước: cộng tín hiệu
+        g, pcm = he_so[i], pcms[i]
+        end = min(off + len(pcm), len(buf))
+        doan = [int(v * g) for v in pcm[: end - off]] if g != 1.0 else pcm[: end - off]
+        if off >= filled and g == 1.0:
+            buf[off:end] = doan
+        else:                                                      # chồng lên đoạn trước hoặc đã đổi âm lượng: cộng tín hiệu và chặn đỉnh
             for j in range(off, end):
-                s = buf[j] + pcm[j - off]
+                s = buf[j] + doan[j - off]
                 buf[j] = 32767 if s > 32767 else -32768 if s < -32768 else s
         filled = max(filled, end)
+    _ghi_lich_va_thong_ke(cues, dat, pcms, lich, thong_ke)
     return buf
 
 
-def _mix_bed(wav: Path, out: Path, total: float, orig_src, music_src, orig_vol: float, music_vol: float, duck: bool) -> None:
+def _moc_phu_de(cues: list, lich: list | None) -> list:
+    """[(giây bắt đầu, giây kết thúc)] của từng dòng phụ đề: theo chỗ giọng THẬT SỰ được đặt (`lich` của `_compose_track`: giọng trễ hay bắt đầu sớm thì
+    phụ đề theo giọng), kéo tới hết khoảng lời gốc nếu giọng xong sớm hơn nhưng không đè lên dòng sau. Dòng không có tiếng, hoặc không có lịch (bản tiếng
+    lưu từ trước), giữ mốc lời gốc."""
+    tho = []
+    for i, c in enumerate(cues):
+        g = lich[i] if lich and i < len(lich) and lich[i] else None
+        bd, kt = (g[0], g[1]) if g else (c[0], c[0])           # dòng không có tiếng: không có phần giọng nào phải giữ
+        tho.append((bd, kt, max(kt, c[0] + c[1])))             # (bắt đầu, hết giọng, muốn kéo tới)
+    out = []
+    for i, (bd, kt, muon) in enumerate(tho):
+        sau = tho[i + 1][0] if i + 1 < len(tho) else None
+        if sau is not None and sau > bd:
+            muon = min(muon, sau - 0.04)
+        out.append((bd, max(kt, muon)))
+    return out
+
+
+HA_NEN_DB = 12.0          # dB tiếng gốc hạ xuống trong lúc thuyết minh (sidechaincompress cũ hạ ~11,6 dB, đã đo)
+GIU_NEN_GIAY = 2.0        # chỗ nghỉ giữa hai câu ngắn hơn mức này thì tiếng gốc VẪN hạ: không phồng lên rồi hạ xuống ở mỗi chỗ ngắt câu
+NEN_XUONG = 0.3           # giây hạ dần ngay trước khi giọng bắt đầu
+NEN_LEN = 0.8             # giây nâng dần sau khi hết một đoạn thuyết minh
+NEN_MAU = 1000            # mẫu/giây của đường âm lượng (ffmpeg nội suy lên 44,1 kHz)
+
+
+def _ghi_duong_ha_nen(dich: Path, vung: list, total: float) -> None:
+    """Ghi đường âm lượng nhân vào tiếng gốc (wav stereo 16 bit, NEN_MAU mẫu/giây, 32767 = giữ nguyên): hạ HA_NEN_DB trong các đoạn có giọng đọc
+    (`vung` = [(bắt đầu, kết thúc)]), gộp các đoạn cách nhau dưới GIU_NEN_GIAY, hạ / nâng dần theo dB. Biết trước giọng nằm ở đâu nên không phải nghe
+    giọng để đoán như sidechaincompress (nó nhả sau 350 ms nên nền phồng lên ở mỗi chỗ ngắt câu)."""
+    import numpy as np
+    n = int(total * NEN_MAU) + NEN_MAU
+    db = np.zeros(n)
+    t = np.arange(n) / NEN_MAU
+    gop: list = []
+    for s, e in sorted((float(s), float(e)) for s, e in vung if e > s):
+        if gop and s - gop[-1][1] < GIU_NEN_GIAY:
+            gop[-1][1] = max(gop[-1][1], e)
+        else:
+            gop.append([s, e])
+    for s, e in gop:
+        a, b = max(0, int((s - NEN_XUONG) * NEN_MAU)), min(n, int((e + NEN_LEN) * NEN_MAU) + 1)
+        if a >= b:
+            continue
+        tt = t[a:b]
+        muc = np.full(b - a, -HA_NEN_DB)
+        truoc, sau = tt < s, tt > e
+        muc[truoc] = -HA_NEN_DB * np.clip((tt[truoc] - (s - NEN_XUONG)) / NEN_XUONG, 0, 1)
+        muc[sau] = -HA_NEN_DB * np.clip(1 - (tt[sau] - e) / NEN_LEN, 0, 1)
+        db[a:b] = np.minimum(db[a:b], muc)
+    mau = np.repeat(np.round(10 ** (db / 20) * 32767).astype("<i2"), 2)
+    with wave.open(str(dich), "wb") as w:
+        w.setnchannels(2)
+        w.setsampwidth(2)
+        w.setframerate(NEN_MAU)
+        w.writeframes(mau.tobytes())
+
+
+def _mix_bed(wav: Path, out: Path, total: float, orig_src, music_src, orig_vol: float, music_vol: float, duck: bool, vung_giong: list | None = None) -> None:
     """Trộn giọng đọc với tiếng gốc nhỏ phía sau (tự hạ khi có giọng, nếu duck) và nhạc nền (lặp, mờ dần ở cuối).
-    Ghi `out` (wav stereo 44,1 kHz). Giọng đọc luôn là lớp to nhất; bộ giới hạn chống vỡ tiếng khi cộng các lớp."""
+    Ghi `out` (wav stereo 44,1 kHz). Giọng đọc luôn là lớp to nhất; bộ giới hạn chống vỡ tiếng khi cộng các lớp.
+    Có `vung_giong` (chỗ giọng thật sự nằm, từ `lich` của `_compose_track`) thì hạ tiếng gốc theo ĐÚNG lịch đó (`_ghi_duong_ha_nen` + `amultiply`), giữ hạ qua
+    các chỗ ngắt câu ngắn; không có (hoặc ffmpeg thiếu amultiply, không có numpy) thì hạ bằng sidechaincompress như trước."""
     use_orig = bool(orig_src) and orig_vol > 0.01
     use_music = bool(music_src) and music_vol > 0.01
     if not (use_orig or use_music):
         shutil.copyfile(wav, out)
         return
+    duong = None
+    if use_orig and duck and vung_giong is not None and "amultiply" in _lay_bo_loc_ffmpeg():
+        try:
+            duong = out.with_name(out.stem + ".nen.wav")
+            _ghi_duong_ha_nen(duong, vung_giong, total)
+        except (ImportError, OSError, ValueError):
+            duong = None
     fmt = "aformat=sample_rates=44100:channel_layouts=stereo"
     cmd = [FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", str(wav)]
     chains, parts, n = [], ["[vm]"], 1
-    if use_orig and duck:
+    if use_orig and duck and duong is None:
         chains.append(f"[0:a]{fmt},asplit=2[vm][vs]")
     else:
         chains.append(f"[0:a]{fmt}[vm]")
     if use_orig:
         cmd += [*_tuy_chon_dau_vao_ffmpeg(str(orig_src)), "-i", str(orig_src)]
         o = f"[{n}:a:0]{fmt},volume={orig_vol:.3f},atrim=0:{total:.2f},asetpts=PTS-STARTPTS"
-        if duck:    # giọng đọc là tín hiệu điều khiển: có giọng thì tiếng gốc bị nén xuống
+        n += 1
+        if duong is not None:    # hạ theo lịch đọc đã biết
+            cmd += ["-i", str(duong)]
+            chains += [f"{o}[ob]", f"[{n}:a]aresample=44100,{fmt}[duong]", "[ob][duong]amultiply[od]"]
+            n += 1
+        elif duck:    # giọng đọc là tín hiệu điều khiển: có giọng thì tiếng gốc bị nén xuống
             chains += [f"{o}[ob]", "[ob][vs]sidechaincompress=threshold=0.02:ratio=10:attack=15:release=350[od]"]
         else:
             chains.append(f"{o}[od]")
         parts.append("[od]")
-        n += 1
     if use_music:
         cmd += ["-stream_loop", "-1", "-i", str(music_src)]
         chains.append(f"[{n}:a:0]{fmt},volume={music_vol:.3f},atrim=0:{total:.2f},asetpts=PTS-STARTPTS,"
@@ -684,7 +897,11 @@ def _mix_bed(wav: Path, out: Path, total: float, orig_src, music_src, orig_vol: 
     # amix chia mỗi lớp cho k nên nhân lại k để giọng đọc giữ nguyên mức
     chains.append("".join(parts) + f"amix=inputs={k}:duration=first:dropout_transition=0,volume={k},alimiter=limit=0.95[mix]")
     cmd += ["-filter_complex", ";".join(chains), "-map", "[mix]", "-ar", "44100", "-ac", "2", str(out)]
-    proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    finally:
+        if duong is not None:
+            duong.unlink(missing_ok=True)
     if proc.returncode != 0:
         raise RuntimeError("Không trộn được nhạc nền/tiếng gốc: " + (proc.stderr or "")[-200:])
 
@@ -748,6 +965,7 @@ def _voice_key(texts: list, voice: str, rate: int, total: float, orig_volume: fl
         parts.append([_nhan_dang_tep(music_src), round(float(music_volume), 3)])
     if _toc_do_san() > 1.0:                        # mức sàn tốc độ (DUB_TOC_DO_SAN) đổi tiếng ở bước ghép; mặc định 1 thì khoá giữ nguyên như trước (14/11/2026)
         parts.append(["toc_do_san", _toc_do_san()])
+    parts.append(["xep_giong", *_cach_xep_giong()])     # 17/11/2026: ghép giọng kiểu mới (lịch giãn, cân bằng, hạ tiếng gốc theo lịch) nên bản trộn kiểu cũ phải làm lại
     return hashlib.sha1(json.dumps(parts, ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
@@ -758,7 +976,8 @@ def _voice_parts(texts: list, voice: str, rate: int, total: float, orig_volume: 
             "tốc độ đọc": rate, "độ dài video": round(float(total), 2),
             "tiếng gốc": [round(float(orig_volume), 3), bool(duck), _nhan_dang_tep(orig_src)],
             "nhạc nền": [_nhan_dang_tep(music_src), round(float(music_volume), 3)] if music_src else None,
-            "chuẩn hoá âm lượng": [LOUDNESS_TARGET, SAMPLE_RATE], "tốc độ sàn": _toc_do_san() if _toc_do_san() > 1.0 else None}
+            "chuẩn hoá âm lượng": [LOUDNESS_TARGET, SAMPLE_RATE], "tốc độ sàn": _toc_do_san() if _toc_do_san() > 1.0 else None,
+            "cách ghép giọng": _cach_xep_giong()}
 
 
 def _translation_key(texts: list, gcode: str, genre, note) -> str:
@@ -1425,8 +1644,11 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                         warnings.append(f"{label}: làm lại bản tiếng vì {', '.join(doi)} khác với bản đã lưu (dòng nào đã đọc rồi thì dùng lại).")
             mp3 = job_dir / f"{lang}.mp3"
             m4a = job_dir / f"{lang}.m4a" if need_m4a else None
+            lich_g: list | None = None              # chỗ giọng thật sự nằm từng dòng ([bắt đầu, kết thúc] | None): phụ đề theo đó
             if cached:
                 step(lang, f"{label}: dùng bản tiếng đã lưu", 0.9)
+                moc_luu = cached.get("moc")
+                lich_g = moc_luu if isinstance(moc_luu, list) and len(moc_luu) == len(cues_g) else None
                 subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", str(cached["mp3"]), "-c", "copy",
                                 "-metadata", f"language={iso3}", "-metadata", f"title={base} ({label})", str(mp3)],
                                check=True, capture_output=True)       # chép luồng, chỉ ghi lại thẻ tên theo tiêu đề hiện tại
@@ -1476,18 +1698,21 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                             vkey, vparts = khoa_tieng()
                 step(lang, f"{label}: đang ghép vào mốc thời gian", 0.8)
                 tk: dict = {}
-                pcm = _compose_track(cues_g, paths, total, thong_ke=tk)
-                if tk.get("nhanh", 0) >= 3 and tk["nhanh"] >= 0.02 * tk.get("so_dong", 0):     # đo độ đều của tốc độ: còn nhiều dòng bị nén thì nói rõ (nguyên nhân giọng lúc nhanh lúc chậm)
-                    nguong, nhanh_nhat = f"{FIT_ABOVE:g}".replace(".", ","), f"{tk['toi_da']:.2f}".replace(".", ",")
+                lich_g = []
+                pcm = _compose_track(cues_g, paths, total, thong_ke=tk, lich=lich_g, **({"nhan_dong": list(nhan_g)} if nhan_g else {}))
+                if tk.get("nhanh", 0) >= 3 and tk["nhanh"] >= 0.02 * tk.get("so_dong", 0):     # đo độ đều của tốc độ: cụm thoại quá dày vẫn phải nén riêng vài dòng thì nói rõ
+                    tran, nhanh_nhat = f"{max(_toc_do_san(), TOC_DO_TOI_DA):g}".replace(".", ","), f"{tk['toi_da']:.2f}".replace(".", ",")
                     with lock:
-                        warnings.append(f"{label}: còn {tk['nhanh']}/{tk['so_dong']} dòng dịch dài hơn khoảng thời gian của dòng quá {nguong} lần nên giọng bị tăng tốc (nhanh nhất {nhanh_nhat} lần).")
+                        warnings.append(f"{label}: {tk['nhanh']}/{tk['so_dong']} dòng vẫn phải đọc nhanh hơn {tran} lần (nhanh nhất {nhanh_nhat} lần) vì đoạn thoại quá dày, "
+                                        f"lời dịch dài hơn hẳn lời gốc dù giọng đã được trễ tới {f'{TRE_CUNG:g}'.replace('.', ',')} giây.")
                 wav = job_dir / f"{lang}.wav"
                 _write_wav(wav, pcm)
                 if music is not None or req.orig_volume > 0.01:
                     step(lang, f"{label}: đang trộn nhạc nền và tiếng gốc", 0.85)
                     mixed = job_dir / f"{lang}.mix.wav"
                     src = (a or v)[0] if req.orig_volume > 0.01 else None
-                    _mix_bed(wav, mixed, total, src, music[0] if music else None, req.orig_volume, req.music_volume, req.duck)
+                    _mix_bed(wav, mixed, total, src, music[0] if music else None, req.orig_volume, req.music_volume, req.duck,
+                             vung_giong=[(g[0], g[1]) for g in lich_g if g])
                     os.replace(mixed, wav)
                 loc_am_luong: list = []
                 if LOUDNESS_TARGET:
@@ -1502,10 +1727,11 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                 wav.unlink(missing_ok=True)
                 shutil.rmtree(tdir, ignore_errors=True)
                 if vkey and not failed:             # đọc đủ mọi dòng mới lưu (bản thiếu dòng sẽ được thử lại ở lần sau)
-                    kho.save_voice(lib_item, lang, vkey, mp3, m4a, vparts)
+                    kho.save_voice(lib_item, lang, vkey, mp3, m4a, vparts, moc=lich_g)
             srt = job_dir / f"{lang}.srt"
-            srt.write_text("\n".join(f"{i + 1}\n{_thoi_gian_srt(c[0])} --> {_thoi_gian_srt(c[0] + c[1])}\n{t}\n"
-                                     for i, (c, t) in enumerate(zip(cues_g, texts_g))), encoding="utf-8")      # có luôn dòng ghi công (đúng lúc nó được đọc); bản in lên hình dùng chính file này
+            # Mốc phụ đề theo chỗ giọng thật sự nằm (giọng có thể trễ sau lời gốc tới TRE_TOI_DA giây), có luôn dòng ghi công; bản in lên hình dùng chính file này
+            srt.write_text("\n".join(f"{i + 1}\n{_thoi_gian_srt(m[0])} --> {_thoi_gian_srt(m[1])}\n{t}\n"
+                                     for i, (m, t) in enumerate(zip(_moc_phu_de(cues_g, lich_g), texts_g))), encoding="utf-8")
             with lock:
                 files[f"audio-{lang}"] = (mp3, f"{base}.{lang}.mp3")
                 if req.export_srt:

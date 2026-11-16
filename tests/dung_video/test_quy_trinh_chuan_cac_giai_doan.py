@@ -724,6 +724,13 @@ class VoiceCacheTest(LibraryCase):
         got = lib.get_voice("a1", "vi", "k", need_m4a=True)
         self.assertEqual((got["mp3"].read_bytes(), got["m4a"].read_bytes()), (b"mp3", b"m4a"))
 
+    def test_voice_timings_are_kept_with_the_voice_for_subtitles(self):
+        mp3, m4a = self._files()
+        lib.save_voice("a1", "vi", "k", mp3, m4a, moc=[[0.0, 1.2], None, [2.5, 3.0]])
+        self.assertEqual(lib.get_voice("a1", "vi", "k")["moc"], [[0.0, 1.2], None, [2.5, 3.0]])
+        lib.save_voice("a1", "vi", "k", mp3, m4a)                         # bản lưu không có mốc (kiểu cũ): phụ đề giữ mốc lời gốc
+        self.assertIsNone(lib.get_voice("a1", "vi", "k")["moc"])
+
     def test_wrong_key_or_missing_m4a_is_a_miss(self):
         mp3, _ = self._files(with_m4a=False)
         lib.save_voice("a1", "vi", "k", mp3, None)

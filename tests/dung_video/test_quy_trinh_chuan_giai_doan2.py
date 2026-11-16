@@ -133,20 +133,23 @@ class ComposeTrackTest(unittest.TestCase):
         self.assertEqual(len(fast), len(slow))
         self.assertEqual(list(fast), list(slow))
 
-    def test_overlap_is_summed_and_clipped(self):
-        tones = {"a": self._tone(1.0, 30000), "b": self._tone(1.0, 30000)}
+    def test_two_lines_on_the_same_cue_are_never_read_on_top_of_each_other(self):
+        # Trước 17/11/2026 hai dòng cùng mốc bị cộng tín hiệu (đọc chồng); nay dòng sau lùi tới khi dòng trước đọc xong (xem `_xep_giong`).
+        tones = {"a": self._tone(1.0, 3000), "b": self._tone(1.0, 3000)}
         fake, _ = self._decode(tones)
+        lich: list = []
         with mock.patch.object(long_tieng, "_decode_pcm", side_effect=fake):
-            out = long_tieng._compose_track([[0.0, 1.0, "a"], [0.0, 1.0, "b"]], ["a", "b"], 2.0)
-        self.assertEqual(int(out[100]), 32767)
+            out = long_tieng._compose_track([[0.0, 1.0, "a"], [0.0, 1.0, "b"]], ["a", "b"], 4.0, lich=lich)
+        self.assertEqual(int(out[100]), 3000)
+        self.assertGreaterEqual(lich[1][0], lich[0][1] + long_tieng.KHE_GIONG - 1e-3)
 
-    def test_failed_lines_stay_silent_and_too_long_lines_are_sped_up(self):
+    def test_failed_lines_stay_silent_and_too_long_last_line_is_sped_up(self):
         tones = {"b": self._tone(3.0, 500)}
         fake, calls = self._decode(tones)
         with mock.patch.object(long_tieng, "_decode_pcm", side_effect=fake):
-            out = long_tieng._compose_track([[0.0, 1.0, "a"], [2.0, 1.0, "b"]], [None, "b"], 6.0)
+            out = long_tieng._compose_track([[0.0, 1.0, "a"], [2.0, 1.0, "b"]], [None, "b"], 4.0)
         self.assertEqual(int(out[0]), 0)                                      # dòng lỗi (None) để trống
-        self.assertTrue(any(t for _, t in calls))                             # dòng b dài 3s trong khoảng 1s: có tăng tốc
+        self.assertTrue(any(t for _, t in calls))                             # dòng cuối dài 3s mà video còn chưa tới 2,5s: phải tăng tốc
         self.assertLessEqual(max(t for _, t in calls if t), 1.8)
 
 
