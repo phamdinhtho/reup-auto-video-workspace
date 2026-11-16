@@ -278,7 +278,7 @@ class ChayBaiDangTest(unittest.TestCase):
 
     def _dich(self, texts, target, **kw):
         self.dich_goi.append(list(texts))
-        kw.get("report", {}).update(engine="google")
+        kw.get("report", {}).update(engine="api")
         return [{"text": "VI: " + t, "src": "en"} for t in texts]
 
     def _ai(self, cac_chu, ten_kenh=""):

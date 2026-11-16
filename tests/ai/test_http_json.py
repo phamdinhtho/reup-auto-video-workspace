@@ -1,4 +1,5 @@
-"""Dịch dự phòng bằng Google Translate: gọi bằng urllib thường, chỉ nhờ yt-dlp khi lỗi kết nối."""
+"""`dich._http_json` (gọi API của nhà cung cấp AI qua API key): urllib thường trước, chỉ nhờ yt-dlp khi lỗi kết nối.
+Trước 16/11/2026 kiểm qua hàm dịch Google Translate (`_translate_one`), đã gỡ cùng Google Translate."""
 
 import io
 import json
@@ -17,19 +18,18 @@ class FakeResp(io.BytesIO):
         return False
 
 
-def payload(text="thế hệ cũ", src="zh-CN"):
-    return FakeResp(json.dumps([[[text, "老一辈", None, None, 1]], None, src]).encode())
+def payload(data=None):
+    return FakeResp(json.dumps(data if data is not None else {"data": [{"id": "gemini-2.5-flash"}]}).encode())
 
 
-class GoogleFallbackTest(unittest.TestCase):
-    def setUp(self):
-        dich._translate_cache.clear()
+class HttpJsonTest(unittest.TestCase):
+    URL = "https://example.invalid/v1/models"
 
     def test_uses_plain_urllib(self):
         ydl = mock.Mock()
         with mock.patch.object(dich.urllib.request, "urlopen", return_value=payload()):
-            out = dich._translate_one(ydl, "老一辈", "vi")
-        self.assertEqual(out, {"text": "thế hệ cũ", "src": "zh-CN"})
+            out = dich._http_json(ydl, self.URL)
+        self.assertEqual(out, {"data": [{"id": "gemini-2.5-flash"}]})
         ydl.urlopen.assert_not_called()
 
     def test_http_error_is_not_retried_through_ytdlp(self):
@@ -37,15 +37,15 @@ class GoogleFallbackTest(unittest.TestCase):
         err = urllib.error.HTTPError("u", 429, "Too Many Requests", {}, None)
         with mock.patch.object(dich.urllib.request, "urlopen", side_effect=err):
             with self.assertRaises(urllib.error.HTTPError):
-                dich._translate_one(ydl, "老一辈", "vi")
+                dich._http_json(ydl, self.URL)
         ydl.urlopen.assert_not_called()
 
     def test_connection_error_falls_back_to_ytdlp(self):
         ydl = mock.Mock()
-        ydl.urlopen.return_value = payload("thế hệ cũ")
+        ydl.urlopen.return_value = payload({"ok": True})
         with mock.patch.object(dich.urllib.request, "urlopen", side_effect=OSError("ssl")):
-            out = dich._translate_one(ydl, "老一辈", "vi")
-        self.assertEqual(out["text"], "thế hệ cũ")
+            out = dich._http_json(ydl, self.URL)
+        self.assertEqual(out, {"ok": True})
         ydl.urlopen.assert_called_once()
 
 

@@ -1,13 +1,12 @@
-"""Dịch văn bản theo lô: bộ nhớ đệm, AI tương thích OpenAI nếu cấu hình, mặc định Google Translate."""
+"""Dịch văn bản theo lô CHỈ bằng AI (ChatGPT / DeepSeek web chat, hoặc API key tương thích OpenAI), có bộ nhớ đệm. Không có Google Translate (gỡ 16/11/2026)."""
 
-from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 import re
 import time
 import urllib.error
 import urllib.request
-from urllib.parse import urlencode, urlparse
+from urllib.parse import urlparse
 import uuid
 
 from fastapi import HTTPException
@@ -19,18 +18,20 @@ from backend.ai.services import chat_web, chatgpt_web
 from backend.database.luu_tru import ghi_rieng_tu
 
 
-# Dịch. Mặc định dùng endpoint công khai (không chính thức) của Google Translate, không cần key.
-# Nếu đặt TRANSLATE_API_KEY và TRANSLATE_MODEL thì dùng nhà cung cấp AI tương thích giao thức
-# chat completions kiểu OpenAI (TRANSLATE_API_BASE, mặc định https://api.openai.com/v1);
-# hoặc nhập key ở hộp Cài đặt (lưu ở data/translate.json, xem save_ai_config; biến môi trường
-# được ưu tiên hơn file). AI lỗi thì quay về Google. Dịch lỗi hẳn thì trả lại nguyên văn.
+# Dịch CHỈ qua AI (người dùng 16/11/2026: "loại bỏ Google translate luôn tôi chỉ có 1 đường làm việc qua AI thôi"; trước đó Google là
+# dự phòng cuối và làm cả lô 500 dòng thành bản dịch máy khi DeepSeek trả cụt). Nếu đặt TRANSLATE_API_KEY và TRANSLATE_MODEL thì dùng
+# nhà cung cấp AI tương thích giao thức chat completions kiểu OpenAI (TRANSLATE_API_BASE, mặc định https://api.openai.com/v1);
+# hoặc nhập key ở trang AI dịch (lưu ở data/translate.json; biến môi trường được ưu tiên hơn file). AI lỗi (hoặc chưa bật AI nào)
+# thì dòng đó trả lại NGUYÊN VĂN kèm `error`, người gọi tự quyết: giao diện giữ chữ gốc, lồng tiếng báo lỗi bước Dịch để chạy lại.
 # DeepSeek (ai/services/chat_web.py) trích xuất và hiệu đính sub gốc (đọc chữ trên ảnh, phu_de/services/doc_chu.py
 # + hieu_dinh.py) VÀ có thể thay dịch, viết nội dung (viết tên/mô tả, hashtag, rút gọn dòng, đoán ngôn ngữ, chỉnh bài đăng)
 # nếu được bật. ChatGPT (ai/services/chatgpt_web.py, chatgpt_web.van_ban_enabled()/van_ban_san_sang()) nếu bật được ưu tiên hơn;
-# nếu ChatGPT tắt hoặc lỗi thì DeepSeek thay thế trước khi rơi xuống API key / Google.
+# nếu ChatGPT tắt hoặc lỗi thì DeepSeek thay thế; không bật cả hai thì dùng API key.
 # (Đã bỏ dịch bằng Claude CLI theo yêu cầu người dùng 16/10/2026.)
 # Kết quả chỉ nhớ tạm trong bộ nhớ của instance.
 TRANSLATE_MAX_ITEMS = 30
+KHONG_CO_AI = ("Chưa bật AI dịch nào (ChatGPT, DeepSeek hoặc API key) nên không dịch được: bật ở trang AI dịch. "
+               "Không còn dịch dự phòng bằng Google Translate.")
 
 # Số dòng lời thoại của MỘT lần hỏi AI khi dịch cả video (14/11/2026, người dùng yêu cầu 500: gửi nhiều lượt cùng kiểu quá thì bị nền tảng coi là spam).
 # Khác `TRANSLATE_MAX_ITEMS` (trần của một yêu cầu `/api/translate` từ giao diện và ngưỡng "lời đủ dài để đi đường dịch dài").
@@ -44,27 +45,6 @@ _translate_cache: dict = {}
 
 CJK_RE = re.compile(r"[\u3400-\u9fff]")
 _NHAC_RE = re.compile(r"^[\s\(\[\{]*(?:âm\s*nhạc|nhạc|music|instrumental|bgm|♪)[\s\)\]\}]*$", re.IGNORECASE)
-
-
-def _google_json(ydl, url: str) -> list:
-    """Gọi endpoint Google Translate bằng _http_json (urllib trước: yt-dlp bị Google trả 429, đo 10/2026)."""
-    return _http_json(ydl, url, {"User-Agent": CHUOI_DAI_DIEN_BILIBILI})
-
-
-def _translate_one(ydl, text: str, target: str, style: str = "") -> dict:
-    key = (target, style, text)
-    if key in _translate_cache:
-        return _translate_cache[key]
-    query = urlencode({"client": "gtx", "sl": "auto", "tl": target, "dt": "t", "q": text})
-    data = _google_json(ydl, "https://translate.googleapis.com/translate_a/single?" + query)
-    result = {
-        "text": "".join(seg[0] for seg in data[0] if seg and seg[0]),
-        "src": data[2] if len(data) > 2 else None,
-    }
-    if len(_translate_cache) >= TRANSLATE_CACHE_MAX:
-        _translate_cache.clear()
-    _translate_cache[key] = result
-    return result
 
 
 TARGET_NAMES = {
@@ -428,8 +408,8 @@ def activate_ai_key(kid: str) -> dict:
 
 
 def _http_json(ydl, url: str, headers: dict | None = None, data: bytes | None = None):
-    """GET/POST JSON. Dùng urllib thường trước: yt-dlp thêm header kiểu trình duyệt khiến một số nơi (Google
-    Translate) trả 429. Chỉ khi urllib lỗi kết nối/chứng chỉ mới nhờ yt-dlp (nó lo chứng chỉ và proxy);
+    """GET/POST JSON. Dùng urllib thường trước: yt-dlp thêm header kiểu trình duyệt khiến một số nơi
+    trả 429. Chỉ khi urllib lỗi kết nối/chứng chỉ mới nhờ yt-dlp (nó lo chứng chỉ và proxy);
     lỗi HTTP của máy chủ thì báo ngay."""
     headers = headers or {}
     try:
@@ -556,11 +536,11 @@ def _ai_error_message(e: Exception) -> str:
 def translator_chain() -> dict:
     """Các trình dịch theo thứ tự ưu tiên thật của translate_texts, và cái đang được dùng.
     Mỗi mục: id, label, state (active = đang dùng; ready = sẵn sàng nhưng đang nhường; off = không dùng được),
-    note, switch ({on, can} nếu có công tắc). Lỗi dịch chỉ làm lượt đó rơi xuống Google, không đổi thứ tự."""
+    note, switch ({on, can} nếu có công tắc). Lỗi dịch chỉ làm các dòng của lượt đó giữ nguyên văn, không đổi thứ tự. Chưa bật AI nào thì `current` = "none"."""
     cgpt = chatgpt_web.van_ban_san_sang()
     web = chat_web.enabled()
     cfg = _ai_config()
-    current = "chatgpt" if cgpt else "webchat" if web else "api" if cfg else "google"
+    current = "chatgpt" if cgpt else "webchat" if web else "api" if cfg else "none"
 
     store = _load_store()
     env = bool(os.environ.get("TRANSLATE_API_KEY") and os.environ.get("TRANSLATE_MODEL"))
@@ -592,22 +572,20 @@ def translator_chain() -> dict:
          "switch": {"on": web, "can": bool(wc["logged_in_at"])}},
         {"id": "api", "label": api_label, "ready": cfg is not None, "note": api_note,
          "switch": {"on": store["enabled"], "can": bool(env or store["keys"])}},
-        {"id": "google", "label": "Google Translate (dịch sát chữ)", "ready": True,
-         "note": "Dự phòng khi trình dịch ở trên lỗi hoặc đang tắt.", "switch": None},
     ]
     chain = []
     for r in rows:
         state = "active" if r["id"] == current else "ready" if r["ready"] else "off"
         item = {"id": r["id"], "label": r["label"], "state": state, "note": r["note"], "switch": r["switch"]}
-        if state == "active" and r["id"] != "google" and _ai_error:
+        if state == "active" and _ai_error:
             item["error"] = _ai_error
         chain.append(item)
     return {"current": current, "chain": chain}
 
 
 def current_engine() -> str:
-    """Trình dịch mà translate_texts sẽ thử đầu tiên: chatgpt, webchat, api hoặc google."""
-    return "chatgpt" if chatgpt_web.van_ban_san_sang() else "webchat" if chat_web.enabled() else "api" if _ai_config() else "google"
+    """Trình dịch mà translate_texts sẽ thử đầu tiên: chatgpt, webchat, api, hoặc none khi chưa bật AI nào."""
+    return "chatgpt" if chatgpt_web.van_ban_san_sang() else "webchat" if chat_web.enabled() else "api" if _ai_config() else "none"
 
 
 def engine_name(engine: str) -> str:
@@ -621,7 +599,7 @@ def engine_name(engine: str) -> str:
         return f"AI {cfg['model']} (API key)" if cfg else "AI (API key)"
     if engine == "cache":
         return "bản dịch đã nhớ"
-    return "Google Translate"
+    return "chưa bật AI dịch"
 
 
 def translate_status() -> dict:
@@ -629,7 +607,9 @@ def translate_status() -> dict:
     mode = current_engine()
     warning = _ai_error
     if warning:
-        warning += " Đang dùng Google Translate (dịch sát chữ)."
+        warning += " Dòng nào AI chưa dịch được thì giữ nguyên chữ gốc (không còn dịch bằng Google Translate)."
+    elif mode == "none":
+        warning = KHONG_CO_AI
     chain = translator_chain()
     return {"mode": mode, "warning": warning, "genres": genre_list(), "current_name": engine_name(chain["current"]), **chain}
 
@@ -974,10 +954,10 @@ def guess_language(texts: list) -> str | None:
 
 def translate_texts(texts: list, target: str, genre=None, note=None, report: dict | None = None, use_web: bool = True, video: str | None = None) -> list:
     """Dịch theo lô. genre (mã trong GENRES) và note (ghi chú riêng) chỉ ảnh hưởng khi dịch bằng AI.
-    `report` (tuỳ chọn) được điền để người gọi biết trình dịch THẬT SỰ dùng: `engine` (chatgpt, webchat, api, google,
-    hoặc cache khi mọi dòng đã có sẵn), `fallback` và `error` khi AI lỗi nên phải rơi về Google Translate.
+    `report` (tuỳ chọn) được điền để người gọi biết trình dịch THẬT SỰ dùng: `engine` (chatgpt, webchat, api, none khi chưa bật AI
+    nào, hoặc cache khi mọi dòng đã có sẵn) và `error` khi AI lỗi hoặc chưa bật: các dòng chưa dịch khi đó là NGUYÊN VĂN kèm `"error": True`.
     `use_web=False` bỏ qua ChatGPT và DeepSeek (người gọi vừa thấy nó lỗi, khỏi chờ thêm một lần nữa).
-    Thứ tự: ChatGPT (nếu bật) → DeepSeek (nếu bật) → API key → Google."""
+    Thứ tự: ChatGPT (nếu bật) → DeepSeek (nếu bật) → API key. KHÔNG có Google Translate (gỡ 16/11/2026)."""
     texts = [t.strip()[:TRANSLATE_MAX_CHARS] for t in texts]
     style = _style_key(genre, note) + ("|v:" + str(abs(hash(video))) if video else "")     # cùng câu ở video khác bối cảnh thì dịch lại
     results: list = [None] * len(texts)
@@ -996,7 +976,9 @@ def translate_texts(texts: list, target: str, genre=None, note=None, report: dic
         web = use_web and chat_web.enabled()
         cfg = _ai_config()
         if report is not None:
-            report["engine"] = ("chatgpt" if cgpt else "webchat" if web else "api" if cfg else "google") if todo else "cache"
+            report["engine"] = ("chatgpt" if cgpt else "webchat" if web else "api" if cfg else "none") if todo else "cache"
+        if todo and not (cgpt or web or cfg) and report is not None:
+            report["error"] = KHONG_CO_AI
         if todo and (cgpt or web or cfg):
             try:
                 batch = [texts[i] for i in todo]
@@ -1019,21 +1001,11 @@ def translate_texts(texts: list, target: str, genre=None, note=None, report: dic
                         _translate_cache.clear()
                     _translate_cache[(target, style, texts[i])] = r
             except Exception as e:
-                # báo lên giao diện, rồi quay về Google Translate bên dưới
+                # báo lên giao diện; các dòng này giữ NGUYÊN VĂN kèm `error` (không còn dịch dự phòng bằng Google)
                 _ai_error = str(e) if (cgpt or web) else _ai_error_message(e)
                 if report is not None:
-                    report["fallback"] = True
                     report["error"] = _ai_error
-
-        todo = [i for i, r in enumerate(results) if r is None]
-
-        def run(i: int) -> dict:
-            try:
-                return _translate_one(ydl, texts[i], target, style)
-            except Exception:
-                return {"text": texts[i], "src": None, "error": True}
-
-        with ThreadPoolExecutor(max_workers=6) as pool:
-            for i, r in zip(todo, pool.map(run, todo)):
-                results[i] = r
+    for i, r in enumerate(results):
+        if r is None:
+            results[i] = {"text": texts[i], "src": None, "error": True}
     return results

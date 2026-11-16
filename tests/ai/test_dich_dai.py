@@ -93,7 +93,10 @@ class OnDinhTest(SeriesCase):
 
     def test_when_the_chat_page_is_not_ready_nothing_will_be_polished_so_drafts_are_stable(self):
         chat = FakeChat()
-        res, co = self._thu(lines(70), chat, enabled=False)
+
+        def api_key(batch, target, genre=None, note=None, report=None, use_web=True):      # trang chat chưa sẵn sàng: AI qua API key dịch thay
+            return [{"text": "k:" + t, "src": "zh"} for t in batch]
+        res, co = self._thu(lines(70), chat, enabled=False, translate=api_key)
         self.assertEqual([(lo, len(d)) for lo, d, _ in co], [(0, 30), (30, 30), (60, 10)])
 
     def test_a_chunk_whose_polish_failed_keeps_its_draft_and_is_reported(self):

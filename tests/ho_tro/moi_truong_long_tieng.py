@@ -54,7 +54,7 @@ class DubEnvCase(unittest.TestCase):
         def fake_translate(batch, target, genre=None, note=None, report=None, video=None):
             self.translate_calls.append(len(batch))
             if report is not None:
-                report["engine"] = "google"
+                report["engine"] = "api"       # chỉ dịch bằng AI (đã gỡ Google Translate 16/11/2026)
             return [{"text": "Xin chào " + t, "src": "zh"} for t in batch]
 
         self._patches = [

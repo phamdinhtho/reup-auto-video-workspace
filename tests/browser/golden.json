@@ -9583,7 +9583,7 @@
           ],
           "ckNote": "",
           "ai": {
-            "note": "Chưa có key: đang dùng DeepSeek (nếu đã bật) hoặc Google Tra",
+            "note": "Chưa có key: dịch bằng ChatGPT / DeepSeek nếu đã bật ở trang",
             "link": true
           },
           "genres": [

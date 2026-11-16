@@ -147,7 +147,7 @@
         <label class="e-field">Ghi chú riêng cho kênh (tuỳ chọn)
           <textarea id="set-note" rows="2" maxlength="300" placeholder="Ví dụ: xưng hô &quot;mình&quot; và &quot;các bạn&quot;, giữ nguyên tên nhân vật" autocomplete="off"></textarea>
         </label>
-        <div class="hint">Thể loại và ghi chú chỉ có tác dụng khi dịch bằng AI, Google Translate bỏ qua. Key và model quản lý ở trang <a href="ai.html">AI dịch</a>.</div>
+        <div class="hint">Thể loại và ghi chú được gửi kèm mọi lượt dịch bằng AI. Key và model quản lý ở trang <a href="ai.html">AI dịch</a>.</div>
         <div id="ai-note" class="hint" aria-live="polite"></div>
       </div>
     </details>

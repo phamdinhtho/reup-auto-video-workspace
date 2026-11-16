@@ -357,14 +357,14 @@ function renderSystem() {
   const { edit, dub, tr } = ov.sys;
   const box = $("ov-sys");
   box.textContent = "";
-  const trMode = { api: "AI (API key)", chatgpt: "ChatGPT (web chat)" };
+  const trMode = { api: "AI (API key)", chatgpt: "ChatGPT (web chat)", webchat: "DeepSeek (web chat)" };
   const rows = [
     ["ffmpeg (dựng, chỉnh sửa)", edit ? (edit.enabled ? "ok" : "off") : "unknown", edit ? (edit.enabled ? "Sẵn sàng" : "Chưa có") : "Không đọc được"],
     ["Giọng đọc (edge-tts)", dub ? (dub.tts ? "ok" : "off") : "unknown", dub ? (dub.tts ? "Sẵn sàng" : "Chưa cài") : "Không đọc được"],
     ["Giọng tiếng Việt (VieNeu)", dub ? (dub.vieneu ? "ok" : "off") : "unknown", dub ? (dub.vieneu ? "Sẵn sàng" : "Chưa cấu hình (dùng edge-tts)") : "Không đọc được"],
     ["Nhận dạng giọng nói", dub ? (dub.stt_api ? "ok" : dub.whisper && dub.model ? "ok" : "off") : "unknown",
       dub ? (dub.stt_api ? "API ngoài" : dub.whisper && dub.model ? `whisper ${dub.model_name || ""}`.trim() : "Chưa có") : "Không đọc được"],
-    ["Dịch", tr ? (tr.warning ? "warn" : "ok") : "unknown", tr ? (tr.warning ? "Đang dùng Google (dự phòng)" : trMode[tr.mode] || "Google Translate") : "Không đọc được"],
+    ["Dịch", tr ? (tr.mode === "none" ? "off" : tr.warning ? "warn" : "ok") : "unknown", tr ? (tr.mode === "none" ? "Chưa bật AI dịch" : tr.warning ? "AI dịch vừa lỗi" : trMode[tr.mode] || tr.current_name || "AI") : "Không đọc được"],
     ["Dung lượng Kho", "ok", ov.lib ? fmtBytes(ov.lib.bytes) : "–"],
   ];
   for (const [name, state, text] of rows) {

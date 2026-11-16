@@ -1261,7 +1261,6 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
             ph["p"] = "translate"
             tr_key = _translation_key([c[2] for c in cues], gcode, req.genre, req.style_note)
             texts = kho.get_translation(lib_item, lang, tr_key, len(cues)) if lib_item else None
-            tr_trusted = texts is not None
             som = None                                   # bộ đọc giọng sớm (xem `_DocSom`): chỉ khi còn phải dịch và có mục Kho để lưu từng dòng đã đọc
             if texts is None:
                 eng = current_engine()
@@ -1292,26 +1291,30 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                                            lambda text, f: step(lang, f"{label}: {text}", 0.14 * f), nho=nho,
                                            **({"on_stable": som.them} if som else {}), **({"ra_soat": False} if eng == "webchat" else {}), **video_kw)
                     texts, pol = res["texts"], res["polish"]
-                    tr_trusted = not res["failed"]
-                    if lib_item and tr_trusted:
+                    if res["failed"]:
+                        # Chỉ dịch bằng AI (16/11/2026, đã gỡ Google Translate): còn dòng AI không dịch được thì DỪNG bước Dịch, không đọc chữ gốc bằng giọng
+                        # tiếng Việt. Phần đầu đã dịch xong đã lưu (`nho`) nên lần chạy sau dịch tiếp từ đó.
+                        raise RuntimeError(f"{label}: AI dịch lỗi ({res['error'] or 'không rõ'}), còn {len(res['failed'])}/{len(cues)} dòng chưa dịch được. "
+                                           "Phần đã dịch đã được lưu, chạy lại để dịch tiếp (không còn dịch dự phòng bằng Google Translate).")
+                    if lib_item:
                         kho.save_translation(lib_item, lang, tr_key, texts)
                         if dich_som.DICH_SOM:
                             kho.clear_checkpoint(lib_item, dich_som.ten_diem_dung(gcode))        # đã có bản dịch đủ: bỏ các lô dịch sớm
-                    fb = res["error"] and (res["degraded"] or res["failed"])
+                    fb = res["error"] and res["degraded"]
                     used = engine_name(eng) + (" (đã rà lại cho nhất quán)" if pol and pol["changed"] else "")
                     if fb:
-                        used = f"{engine_name(eng)} lỗi, một phần dùng trình dịch khác"
+                        used = f"{engine_name(eng)} lỗi, một phần dịch bằng AI qua API key"
                     with lock:
                         if fb:
-                            warnings.append(f"{label}: {engine_name(eng)} lỗi ({res['error']}), {res['degraded'] + len(res['failed'])} dòng "
-                                            "đã dịch bằng trình dịch khác (sát chữ) và chưa được rà lại; chạy lại công đoạn dịch khi trang chat ổn.")
+                            warnings.append(f"{label}: {engine_name(eng)} lỗi ({res['error']}), {res['degraded']} dòng "
+                                            "đã dịch bằng AI qua API key và chưa được rà lại; chạy lại công đoạn dịch khi trang chat ổn.")
                         if pol and (pol["failed"] or pol["stopped"]):
                             warnings.append(f"{label}: bước rà lại cho nhất quán chưa xong ({pol['failed']} đoạn lỗi), phần đó giữ bản dịch nháp.")
                         translators[lang] = {"code": lang, "name": label, "by": used, "fallback": bool(fb)}
                 else:
                     batches = [[c[2] for c in cues[i:i + TRANSLATE_BATCH]] for i in range(0, len(cues), TRANSLATE_BATCH)]
-                    fell_back: list = []                # dòng dịch lỗi phải giữ nguyên văn (không được lưu bản dịch này)
-                    reports: list = []                  # mỗi lô một báo cáo: trình dịch thật sự dùng, có rơi về Google không
+                    fell_back: list = []                # dòng AI không dịch được (lỗi hoặc chưa bật AI): có thì bước Dịch báo lỗi
+                    reports: list = []                  # mỗi lô một báo cáo: trình dịch thật sự dùng, lỗi gì
                     # Làm đến đâu lưu đến đó: nhiều lô thì mỗi lô dịch tốt xong được lưu ngay (lô rơi về nguyên văn thì không), lần chạy sau dùng lại các lô đó.
                     # Khoá = `tr_key` (băm của lời gốc + cách dịch) nên đổi lời gốc hay thể loại thì không dùng nhầm.
                     ten_ck = f"dich_{lang}"
@@ -1333,38 +1336,38 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                         out = []
                         loi_lo = False
                         for t, b in zip(tr, batch):
-                            if t and not t.get("error") and t.get("text"):
+                            if not b.strip():
+                                out.append(b)           # dòng nguồn rỗng: không có gì để dịch
+                            elif t and not t.get("error") and t.get("text"):
                                 out.append(t["text"])
                             else:
                                 fell_back.append(b)
                                 loi_lo = True
                                 out.append(b)
-                        if ck_khoa and not loi_lo and not rep.get("fallback"):
+                        if ck_khoa and not loi_lo:
                             with khoa_ghi:
                                 da_dich[str(i)] = out
                                 kho.save_checkpoint(lib_item, ten_ck, tr_key, dict(da_dich))
-                        if som and not loi_lo and not rep.get("fallback"):
-                            som.them(i * TRANSLATE_BATCH, out)       # chỉ lô dịch SẠCH bằng trình dịch chính mới đọc sớm (lô rơi về nguyên văn/Google để lượt đọc chính lo)
+                        if som and not loi_lo:
+                            som.them(i * TRANSLATE_BATCH, out)       # chỉ lô dịch SẠCH mới đọc sớm
                         return out
 
                     with ThreadPoolExecutor(3) as ex:
                         texts = [t for part in ex.map(translate_batch, list(enumerate(batches))) for t in part]
-                    tr_trusted = not fell_back          # bản dịch đủ tin cậy để lưu (không có dòng rơi về nguyên văn)
-                    if lib_item and tr_trusted:         # lưu cạnh video: đổi giọng/dựng lại không phải dịch lại
+                    if fell_back:
+                        # Chỉ dịch bằng AI (16/11/2026, đã gỡ Google Translate): không đọc chữ gốc bằng giọng tiếng Việt. Lô đã dịch sạch đã lưu (`ck_khoa`).
+                        loi = next((r.get("error") for r in reports if r.get("error")), None) or "không rõ"
+                        raise RuntimeError(f"{label}: AI dịch lỗi ({loi}), còn {len(fell_back)}/{len(cues)} dòng chưa dịch được. "
+                                           + ("Các lô đã dịch xong đã được lưu, chạy lại để dịch tiếp" if ck_khoa else "Chạy lại để dịch")
+                                           + " (không còn dịch dự phòng bằng Google Translate).")
+                    if lib_item:                        # lưu cạnh video: đổi giọng/dựng lại không phải dịch lại
                         kho.save_translation(lib_item, lang, tr_key, texts)
                         if ck_khoa:
                             kho.clear_checkpoint(lib_item, ten_ck)
-                    fb = next((r for r in reports if r.get("fallback")), None)
-                    if fb:                               # AI lỗi giữa chừng nên cả lô rơi về Google: nói rõ để người dùng biết
-                        used = f"{engine_name(eng)} lỗi, đã dùng Google Translate"
-                        with lock:
-                            warnings.append(f"{label}: {engine_name(eng)} lỗi ({fb.get('error') or 'không rõ'}), "
-                                            "phần đó đã dịch bằng Google Translate (sát chữ).")
-                    else:
-                        seen = [r["engine"] for r in reports if r.get("engine")]
-                        used = engine_name(max(set(seen), key=seen.count)) if seen else engine_name(eng)
+                    seen = [r["engine"] for r in reports if r.get("engine")]
+                    used = engine_name(max(set(seen), key=seen.count)) if seen else engine_name(eng)
                     with lock:
-                        translators[lang] = {"code": lang, "name": label, "by": used, "fallback": bool(fb)}
+                        translators[lang] = {"code": lang, "name": label, "by": used, "fallback": False}
             else:
                 with lock:
                     translators[lang] = {"code": lang, "name": label, "by": engine_name("cache"), "fallback": False}
@@ -1467,7 +1470,7 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                     if fitted:
                         with lock:
                             warnings.append(f"{label}: đã rút gọn {fitted} dòng dịch dài hơn khoảng thời gian của dòng để giọng khỏi bị tăng tốc quá gấp.")
-                        if lib_item and tr_trusted:    # lưu bản đã rút gọn: lần chạy sau dùng lại, khoá bản tiếng đổi theo lời mới
+                        if lib_item:                   # lưu bản đã rút gọn: lần chạy sau dùng lại, khoá bản tiếng đổi theo lời mới
                             kho.save_translation(lib_item, lang, tr_key, texts_de_luu())
                         if vkey:
                             vkey, vparts = khoa_tieng()

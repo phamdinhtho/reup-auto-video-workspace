@@ -136,9 +136,9 @@ class DocSomE2ETest(DubEnvCase):
             if batch[0] == "句30":                                          # lô 2 chờ tới khi đã có dòng được đọc sớm (các lô khác dịch ngay, chạy song song)
                 thay["doc_trong_luc_dich"] = self.wait_until(lambda: bool(self.tts_calls), timeout=20)
             if report is not None:
-                report["engine"] = "google"
+                report["engine"] = "api"
             return [{"text": "VI " + t, "src": "zh"} for t in batch]
-        with mock.patch.object(long_tieng, "current_engine", return_value="google"), mock.patch.object(long_tieng, "translate_texts", dich):
+        with mock.patch.object(long_tieng, "current_engine", return_value="api"), mock.patch.object(long_tieng, "translate_texts", dich):
             job = self.wait_job(long_tieng.create_dub_job(self._yeu_cau(70)))
         self.assertEqual(job["status"], "done", job.get("error"))
         self.assertTrue(thay["doc_trong_luc_dich"])
@@ -147,10 +147,10 @@ class DocSomE2ETest(DubEnvCase):
     def test_a_batch_that_fell_back_is_left_to_the_main_pass_and_still_read_once(self):
         def dich(batch, target, genre=None, note=None, report=None, **kw):
             if report is not None:
-                report["engine"] = "google"
+                report["engine"] = "api"
                 report["fallback"] = batch[0] == "句30"                    # lô 2 rơi về trình dịch dự phòng
             return [{"text": "VI " + t, "src": "zh"} for t in batch]
-        with mock.patch.object(long_tieng, "current_engine", return_value="google"), mock.patch.object(long_tieng, "translate_texts", dich):
+        with mock.patch.object(long_tieng, "current_engine", return_value="api"), mock.patch.object(long_tieng, "translate_texts", dich):
             job = self.wait_job(long_tieng.create_dub_job(self._yeu_cau(70)))
         self.assertEqual(job["status"], "done", job.get("error"))
         self.assertEqual(sum(self.tts_calls), 70)
@@ -166,7 +166,7 @@ class DocSomE2ETest(DubEnvCase):
         self.assertEqual(self.tts_calls, [40])
 
     def test_a_rerun_with_the_translation_saved_does_not_start_an_early_reader(self):
-        with mock.patch.object(long_tieng, "current_engine", return_value="google"):
+        with mock.patch.object(long_tieng, "current_engine", return_value="api"):
             self.assertEqual(self.wait_job(long_tieng.create_dub_job(self._yeu_cau(10)))["status"], "done")
             n_luong = sum(1 for t in __import__("threading").enumerate() if t.name == "clipnest-doc-som")
             self.assertEqual(n_luong, 0, "luồng đọc sớm phải được dọn sau khi dịch xong")
@@ -181,7 +181,7 @@ class DocSomE2ETest(DubEnvCase):
                 time.sleep(0.3)
                 raise RuntimeError("bộ dịch chết")
             return [{"text": "VI " + t, "src": "zh"} for t in batch]
-        with mock.patch.object(long_tieng, "current_engine", return_value="google"), mock.patch.object(long_tieng, "translate_texts", dich):
+        with mock.patch.object(long_tieng, "current_engine", return_value="api"), mock.patch.object(long_tieng, "translate_texts", dich):
             job = self.wait_job(long_tieng.create_dub_job(self._yeu_cau(70)))
         self.assertEqual(job["status"], "error")
         self.assertTrue(self.wait_until(lambda: not any(t.name == "clipnest-doc-som" and t.is_alive() for t in __import__("threading").enumerate()), timeout=15),

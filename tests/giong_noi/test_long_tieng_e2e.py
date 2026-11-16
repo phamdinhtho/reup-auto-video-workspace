@@ -41,8 +41,8 @@ class DubEndToEndTest(DubEnvCase):
         self.assertEqual((info["width"], info["height"]), (1080, 1920))     # đổi khung 9:16 thật
         self.assertEqual(self.tts_calls, [2])
         self.assertEqual(self.translate_calls, [2])
-        # kết quả ghi trình dịch thật sự đã dùng (bản giả của test báo "google")
-        self.assertEqual([(t["code"], t["by"], t["fallback"]) for t in res["translate"]], [("vi", "Google Translate", False)])
+        # kết quả ghi trình dịch thật sự đã dùng (bản giả của test báo "api")
+        self.assertEqual([(t["code"], t["by"], t["fallback"]) for t in res["translate"]], [("vi", "AI (API key)", False)])
         # bản dịch và bản tiếng đã lưu cạnh video
         self.assertTrue((self.root / "Bilibili/K/v.tr.json").is_file())
         self.assertTrue((self.root / "Bilibili/K/v.voice/vi.mp3").is_file())
@@ -215,12 +215,33 @@ class DubEndToEndTest(DubEnvCase):
         self.assertEqual(self.translate_calls, [])                              # không đi đường dịch từng lô cũ
         self.assertEqual(lib.list_translations("a1")["vi"], ["VI 句" + str(i) for i in range(40)])
 
-    def test_series_with_untranslatable_lines_warns_and_does_not_save_the_translation(self):
+    def test_series_with_untranslatable_lines_stops_the_translate_step(self):
+        # Chỉ dịch bằng AI (16/11/2026, đã gỡ Google Translate): còn dòng AI không dịch được thì bước Dịch báo lỗi, KHÔNG đọc chữ gốc bằng giọng Việt
         job, _ = self._run_long_with_series({"failed": [0, 1], "degraded": 5, "error": "lỗi giả"})
+        self.assertEqual(job["status"], "error")
+        self.assertIn("AI dịch lỗi (lỗi giả), còn 2/40 dòng chưa dịch được", job["error"])
+        self.assertEqual(self.tts_calls, [])                                     # không đọc gì
+        self.assertFalse((self.root / "Bilibili/K/v.tr.json").exists())
+
+    def test_series_with_lines_done_by_the_api_key_warns_and_saves(self):
+        job, _ = self._run_long_with_series({"degraded": 5, "error": "lỗi giả"})
         self.assertEqual(job["status"], "done", job.get("error"))
         self.assertTrue(job["result"]["translate"][0]["fallback"])
-        self.assertTrue(any("lỗi giả" in w and "7 dòng" in w for w in job["result"].get("warnings", [])), job["result"].get("warnings"))
-        self.assertFalse((self.root / "Bilibili/K/v.tr.json").exists())
+        self.assertTrue(any("lỗi giả" in w and "5 dòng" in w and "API key" in w for w in job["result"].get("warnings", [])), job["result"].get("warnings"))
+        self.assertTrue((self.root / "Bilibili/K/v.tr.json").is_file())
+
+    def test_batch_path_with_untranslated_lines_stops_the_translate_step(self):
+        def dich(batch, target, genre=None, note=None, report=None, **kw):
+            if report is not None:
+                report.update(engine="api", error="hết hạn mức")
+            return [{"text": b, "src": None, "error": True} if i == 1 else {"text": "VI " + b, "src": "zh"} for i, b in enumerate(batch)]
+        req = DubJob(video=EditSource(kind="library", ref="a1"), cues=[[0.0, 1.0, "你好"], [1.5, 1.0, "再见"], [3.0, 1.0, ""]], src_lang="zh",
+                     langs=["vi"], keep_original=False, name="thu", duration=6)
+        with mock.patch.object(long_tieng, "current_engine", return_value="api"), mock.patch.object(long_tieng, "translate_texts", dich):
+            job = self.wait_job(long_tieng.create_dub_job(req))
+        self.assertEqual(job["status"], "error")
+        self.assertIn("AI dịch lỗi (hết hạn mức), còn 1/3 dòng chưa dịch được", job["error"])    # dòng rỗng không tính là lỗi
+        self.assertEqual(self.tts_calls, [])
 
     def _chay_dai(self, fake_series) -> dict:
         cues = [[i * 0.1, 0.1, f"句{i}"] for i in range(40)]

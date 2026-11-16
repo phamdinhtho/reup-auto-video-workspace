@@ -27,7 +27,7 @@ Không lưu từng lô khi: không chia được (một tiến trình duy nhất
 | **Lời gốc: hiệu đính chữ OCR (DeepSeek)** | nhiều lô | **Có, mỗi lô** | `.voice/ck/hieu_dinh.json`, khoá lô = băm các dòng gửi đi và ngữ cảnh | Như trên |
 | Giọng nam/nữ | đo F0 từng dòng, vài giây | Lưu khi xong | `item["gender_detect"]` | Nhanh |
 | **Dịch: ChatGPT, lời thoại dài (> 30 dòng)** | dịch nháp từng lô 30 dòng, rồi gom thuật ngữ và rà lại từng đoạn 60 dòng | **Có, mỗi lô nháp, bảng thuật ngữ và mỗi đoạn rà lại** | `<tiêu đề>.tr.json`, mục `partial` theo ngôn ngữ, khoá = băm lời gốc + cách dịch | Đắt nhất (hàng chục lượt ChatGPT). Lô rơi về trình dịch khác (bản kém) KHÔNG được lưu |
-| **Dịch: trình dịch khác, nhiều lô 30 dòng** | từng lô, 3 luồng song song | **Có, mỗi lô tốt** | `.voice/ck/dich_<ngôn ngữ>.json`, khoá = băm lời gốc + cách dịch | Như trên; lô rơi về Google hay còn dòng nguyên văn thì không lưu |
+| **Dịch: trình dịch khác, nhiều lô 30 dòng** | từng lô, 3 luồng song song | **Có, mỗi lô tốt** | `.voice/ck/dich_<ngôn ngữ>.json`, khoá = băm lời gốc + cách dịch | Như trên; lô còn dòng nguyên văn (AI lỗi) thì không lưu |
 | Dịch tên và mô tả | một lượt | Lưu khi xong | bộ nhớ đệm `meta_vi` | Một lượt |
 | Lồng tiếng: đọc từng dòng | hàng trăm dòng TTS | Có, mỗi dòng (từ trước) | `.voice/lines/`, khoá = băm giọng, tốc độ, chữ | Đã đủ; ghép tiếng và trộn nhạc dựng lại nhanh từ các dòng |
 | Nhiều ngôn ngữ | mỗi ngôn ngữ một bản | Có, mỗi ngôn ngữ xong (từ trước) | `done_langs` trong `job.json` | Đã đủ |

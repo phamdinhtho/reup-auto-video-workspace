@@ -19,7 +19,7 @@ from backend.shared.tac_vu.co_so_tac_vu import _kiem_tra_huy, _tuy_chon_dau_vao_
 # ---------------------------------------------------------------------------
 # Nhận dạng giọng nói (STT) và lồng tiếng đa ngôn ngữ. Chỉ chạy trên máy cá nhân (cùng điều kiện với chỉnh sửa).
 #   STT:  API kiểu OpenAI (TRANSCRIBE_API_KEY, TRANSCRIBE_MODEL, TRANSCRIBE_API_BASE) hoặc whisper.cpp chạy tại máy
-#   Dịch: dùng lại translate_texts (Google hoặc AI đã cấu hình)
+#   Dịch: dùng lại translate_texts (chỉ AI: ChatGPT, DeepSeek hoặc API key)
 #   Đọc:  edge-tts (giọng tổng hợp của Microsoft Edge, không chính thức, cần mạng)
 #   Ghép: ghép các đoạn đọc vào đúng mốc thời gian (co giãn nếu dài hơn), mỗi ngôn ngữ một luồng tiếng
 # ---------------------------------------------------------------------------

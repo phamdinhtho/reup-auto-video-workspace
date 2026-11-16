@@ -42,15 +42,22 @@ class ChainTest(unittest.TestCase):
         c = tr.translator_chain()
         return c["current"], {i["id"]: i for i in c["chain"]}
 
-    def test_order_is_chatgpt_webchat_api_google(self):
+    def test_order_is_chatgpt_webchat_api_and_google_is_gone(self):
+        # 16/11/2026 (người dùng: "loại bỏ Google translate luôn tôi chỉ có 1 đường làm việc qua AI thôi")
         c = tr.translator_chain()
-        self.assertEqual([i["id"] for i in c["chain"]], ["chatgpt", "webchat", "api", "google"])
+        self.assertEqual([i["id"] for i in c["chain"]], ["chatgpt", "webchat", "api"])
+        self.assertFalse(hasattr(tr, "_translate_one"))
+        self.assertFalse(hasattr(tr, "_google_json"))
 
-    def test_nothing_configured_uses_google(self):
+    def test_nothing_configured_translates_nothing_and_says_why(self):
         current, by = self.states()
-        self.assertEqual(current, "google")
-        self.assertEqual(by["google"]["state"], "active")
+        self.assertEqual(current, "none")
         self.assertEqual(by["api"]["state"], "off")
+        self.assertEqual(tr.translate_status()["warning"], tr.KHONG_CO_AI)
+        rep: dict = {}
+        out = tr.translate_texts(["Hello nothing"], "vi", report=rep)
+        self.assertEqual(out, [{"text": "Hello nothing", "src": None, "error": True}])      # giữ nguyên văn, đánh dấu lỗi
+        self.assertEqual((rep["engine"], rep["error"]), ("none", tr.KHONG_CO_AI))
         self.assertIn("Chưa có key", by["api"]["note"])
         self.assertEqual(by["chatgpt"]["state"], "off")
         self.assertIn("Chưa đăng nhập", by["chatgpt"]["note"])
@@ -63,7 +70,6 @@ class ChainTest(unittest.TestCase):
         self.assertIn("Google AI Studio (Gemini)", by["api"]["label"])
         self.assertIn("gemini-2.5-flash", by["api"]["label"])
         self.assertEqual(by["api"]["switch"], {"on": True, "can": True})
-        self.assertEqual(by["google"]["state"], "ready")
 
     def test_switch_off_keeps_key_but_stops_using_it(self):
         tr.add_ai_key("gemini", SECRET, "gemini-2.5-flash", None, None)
@@ -72,17 +78,16 @@ class ChainTest(unittest.TestCase):
         self.assertEqual(len(status["keys"]), 1)           # key vẫn còn
         self.assertIsNone(tr._ai_config())
         current, by = self.states()
-        self.assertEqual(current, "google")
+        self.assertEqual(current, "none")
         self.assertEqual(by["api"]["state"], "off")
         self.assertIn("Đã tắt", by["api"]["note"])
         self.assertEqual(by["api"]["switch"], {"on": False, "can": True})
 
-        # dịch thật: không gọi API, rơi xuống Google
-        with mock.patch.object(tr, "_translate_ai") as ai, \
-                mock.patch.object(tr, "_translate_one", return_value={"text": "Google", "src": "en"}):
+        # dịch thật: không gọi API và không có trình dịch nào khác: giữ nguyên văn
+        with mock.patch.object(tr, "_translate_ai") as ai:
             out = tr.translate_texts(["Hello"], "vi")
         ai.assert_not_called()
-        self.assertEqual(out[0]["text"], "Google")
+        self.assertEqual(out[0], {"text": "Hello", "src": None, "error": True})
 
     def test_switch_back_on(self):
         tr.add_ai_key("gemini", SECRET, "m", None, None)
@@ -107,17 +112,18 @@ class ChainTest(unittest.TestCase):
         tr.translate_texts(["Hello report"], "vi", report=again)         # đã nhớ trong bộ nhớ: không gọi trình dịch nào
         self.assertEqual(again["engine"], "cache")
 
-    def test_report_marks_fallback_to_google_when_ai_fails(self):
+    def test_ai_failure_keeps_the_original_text_marked_as_error(self):
         tr.add_ai_key("gemini", SECRET, "gemini-2.5-flash", None, None)
         tr._translate_cache.clear()
         rep: dict = {}
-        with mock.patch.object(tr, "_translate_ai", side_effect=RuntimeError("boom")), \
-                mock.patch.object(tr, "_translate_one", return_value={"text": "Google", "src": "en"}):
-            out = tr.translate_texts(["Hello fallback"], "vi", report=rep)
-        self.assertEqual(out[0]["text"], "Google")
+        with mock.patch.object(tr, "_translate_ai", side_effect=RuntimeError("boom")):
+            out = tr.translate_texts(["Hello fallback", ""], "vi", report=rep)
+        self.assertEqual(out[0], {"text": "Hello fallback", "src": None, "error": True})   # không có dịch dự phòng
+        self.assertEqual(out[1], {"text": "", "src": None})                               # dòng rỗng không phải lỗi
         self.assertEqual(rep["engine"], "api")                           # trình dịch đã THỬ
-        self.assertTrue(rep["fallback"])
+        self.assertNotIn("fallback", rep)
         self.assertTrue(rep["error"])
+        self.assertIn("không còn dịch bằng Google Translate", tr.translate_status()["warning"])
 
     def test_switch_survives_adding_and_activating_keys(self):
         a = tr.add_ai_key("gemini", SECRET, "m", None, None)["keys"][0]["id"]
@@ -142,7 +148,7 @@ class ChainTest(unittest.TestCase):
         os.environ["TRANSLATE_MODEL"] = "gpt-4o-mini"
         self.assertEqual(tr.translator_chain()["current"], "api")
         tr.set_api_enabled(False)
-        self.assertEqual(tr.translator_chain()["current"], "google")
+        self.assertEqual(tr.translator_chain()["current"], "none")
 
     def test_chatgpt_outranks_api_key(self):
         tr.add_ai_key("gemini", SECRET, "m", None, None)
@@ -170,14 +176,13 @@ class ChainTest(unittest.TestCase):
         self.assertEqual(current, "webchat")
         self.assertEqual(by["webchat"]["state"], "active")
         self.assertEqual(by["api"]["state"], "ready")     # sẵn sàng nhưng nhường DeepSeek
-        self.assertEqual(by["google"]["state"], "ready")
 
     def test_last_error_is_attached_to_the_active_translator_only(self):
         tr.add_ai_key("gemini", SECRET, "m", None, None)
         tr._ai_error = "Đã hết hạn mức hoặc gọi quá nhanh, thử lại sau."
         _, by = self.states()
         self.assertIn("hạn mức", by["api"]["error"])
-        self.assertNotIn("error", by["google"])
+        self.assertNotIn("error", by["webchat"])
 
     def test_status_endpoint_payload_has_chain_and_no_secret(self):
         tr.add_ai_key("gemini", SECRET, "m", None, None)

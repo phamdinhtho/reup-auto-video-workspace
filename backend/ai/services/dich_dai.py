@@ -4,8 +4,8 @@
 1. **Dịch nháp** theo lô, tuần tự. Mỗi lô là một cuộc trò chuyện MỚI (ChatGPT không tự giữ phiên như DeepSeek) nhưng được gửi kèm vài
    dòng vừa dịch xong của lô trước (nguồn + bản dịch) và phần giới thiệu video (tên, mô tả) để hiểu chủ đề, giữ tên riêng, xưng hô và
    giọng văn — đây là cơ chế giữ nhất quán CHÍNH (không dựa vào ChatGPT nhớ cuộc trò chuyện cũ). Lô lỗi thì nghỉ ít giây rồi gửi lại kèm
-   đúng phần ngữ cảnh đó (không cần đóng/mở lại gì vì mỗi lần hỏi vốn đã là cuộc mới); lỗi liên tiếp thì phần còn lại rơi sang trình dịch
-   khác (API key, Google) thay vì chờ từng lô hết hạn.
+   đúng phần ngữ cảnh đó (không cần đóng/mở lại gì vì mỗi lần hỏi vốn đã là cuộc mới); lỗi liên tiếp thì phần còn lại sang AI qua API key
+   (nếu có) thay vì chờ từng lô hết hạn; không có thì các dòng đó là `failed` (không còn Google Translate: người gọi báo lỗi để chạy lại).
 2. **Rà lại cho nhất quán**: gom bảng thuật ngữ (tên riêng, thuật ngữ, cụm cố định) rồi viết lại từng đoạn ~60 dòng theo
    bảng đó, bỏ lối dịch từng chữ. Chỉ qua ChatGPT (quy ước dự án: AI viết/dịch văn bản đều là ChatGPT), lỗi thì giữ bản nháp.
 
@@ -166,7 +166,7 @@ def _draft(texts: list, target, genre, note, check, progress, video: str | None 
                     strikes = 0
             except chat_web.WebChatError as e:
                 if lo_to:
-                    size = max(BATCH_TOI_THIEU, len(batch) // 2)   # lỗi vì lô quá to: hỏi lại đúng đoạn này với lô nhỏ hơn, KHÔNG tính là một lần hỏng (không đẩy sang Google)
+                    size = max(BATCH_TOI_THIEU, len(batch) // 2)   # lỗi vì lô quá to: hỏi lại đúng đoạn này với lô nhỏ hơn, KHÔNG tính là một lần hỏng (không bỏ cuộc)
                     progress(f"lô {len(batch)} dòng bị lỗi ({e}), thử lại với lô {size} dòng...", len(out) / n)
                     continue
                 strikes, error = strikes + 1, str(e)
@@ -176,7 +176,9 @@ def _draft(texts: list, target, genre, note, check, progress, video: str | None 
             tr = translate_texts(batch, target, genre, note, use_web=False)
             res = []
             for i, (t, b) in enumerate(zip(tr, batch)):
-                if t and not t.get("error") and t.get("text"):
+                if not b:
+                    res.append("")                                   # dòng nguồn rỗng: không có gì để dịch
+                elif t and not t.get("error") and t.get("text"):
                     res.append(t["text"])
                     degraded += 1
                 else:

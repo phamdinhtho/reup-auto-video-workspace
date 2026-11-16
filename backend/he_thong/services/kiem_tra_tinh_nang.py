@@ -17,12 +17,9 @@ import subprocess
 import tempfile
 import threading
 import time
-import urllib.error
-import urllib.request
 from collections import Counter
 from datetime import date
 from pathlib import Path
-from urllib.parse import urlencode
 
 from fastapi import HTTPException
 
@@ -303,23 +300,6 @@ def _kt_snapwc(_):
 
 
 # ---------------------------------------------------------------- dịch và AI
-@_dang_ky("dich_google", "dich", "Google Translate (dự phòng)")
-def _kt_dich_google(_):
-    url = "https://translate.googleapis.com/translate_a/single?" + urlencode(
-        {"client": "gtx", "sl": "auto", "tl": "vi", "dt": "t", "q": "Hello, how are you today?"})
-    try:
-        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=25) as r:
-            du_lieu = json.loads(r.read().decode())
-    except urllib.error.HTTPError as e:
-        return LOI, f"Google Translate trả HTTP {e.code}.", "429 là bị giới hạn tần suất: đợi một lúc rồi thử lại."
-    except Exception as e:
-        return LOI, f"Không kết nối được tới Google Translate ({type(e).__name__}).", "Kiểm tra mạng / proxy."
-    chu = "".join(seg[0] for seg in du_lieu[0] if seg and seg[0])
-    if not chu.strip():
-        return LOI, "Google trả kết quả rỗng."
-    return OK, f"“Hello, how are you today?” → “{chu}”"
-
-
 @_dang_ky("dich_api", "dich", "AI dịch bằng API key")
 def _kt_dich_api(_):
     trang_thai = dich.ai_keys_status()

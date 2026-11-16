@@ -87,3 +87,11 @@ Người dùng lần lượt: "đưa bước Lấy ảnh bìa gốc / Tạo ản
 - **Bù bản ghi một lần** `bo_sung_cong_doan.bo_sung_meta_che_do_dich` (dấu `da_bo_sung_meta_che_do_dich`, gọi ở `_buoc_khoi_dong_kho`): video chế độ dịch đã qua `_build_request` (có bản ghi dịch/lồng tiếng/dựng..., có `flow.job_id` hoặc có thành phẩm) mà thiếu `meta` thì ghi `success`. Không bù thì cổng Studio chặn và `_dat_lai_buoc_thieu` xử lý lại hàng loạt. Đã chạy trên dữ liệu thật: so nhóm trạng thái 127 video trước/sau, không video nào bị đẩy sang "thiếu bước".
 - **Bẫy đã gặp:** đặt `needs` của `meta` là `transcript` khi `meta` còn đứng TRƯỚC `transcript` trong `STAGES` làm `_check_graph` ném lỗi lúc import, server `--reload` thật không lên được (may là trước mọi bước khởi động nên chưa ghi gì). Sửa `STAGES` thì chạy `python -c "import backend.dev"` với `DATA_DIR` tạm TRƯỚC khi lưu file vào cây đang chạy.
 - Còn lỗi có sẵn chưa sửa: trang Kết quả ở 390px tràn ngang (chữ đầu trang và bộ lọc bị cắt), có từ trước, ngoài khung Tiến trình.
+
+## "Xem kết quả" của bước Dịch rỗng dù bước đã xong (16/11/2026)
+
+Người dùng: "bước Dịch nội dung và biên tập phụ đề thành công nhưng nhấn xem kết quả lại không được". Video 71 phút: DeepSeek trả sai định dạng ở vài lô nên phần đó rơi về Google, bản dịch không sạch nên không được lưu (`save_translation` chỉ lưu bản sạch để khỏi dùng lại bản lỗi mãi), 15 dòng không đọc được nên bản tiếng cũng không lưu; video vẫn dựng bằng chính các bản đó, còn "Xem kết quả" chỉ đọc bản đã lưu nên hiện "Chưa có bản dịch".
+
+- **Why:** "lưu để dùng lại" và "lưu để xem" là hai việc khác nhau; gộp làm một thì bước báo xong mà không có gì để xem.
+- **How to apply:** hàm xem (`xem_ket_qua_buoc`) không có bản lưu thì đọc `.srt` / `audio-<ngôn ngữ>` của tác vụ lồng tiếng hiện tại (mất khi tác vụ hết hạn sau 7 ngày). Cùng ngày người dùng gỡ hẳn Google Translate ("chỉ 1 đường qua AI"): từ đó bản dịch hoặc đủ (được lưu) hoặc bước Dịch báo lỗi, nên đừng thêm lại kiểu "lưu bản không sạch để xem"; bản tiếng vẫn có thể thiếu dòng nên đường dự phòng của bước Lồng tiếng vẫn cần. Thêm kết quả mới cần xem thì đừng gắn việc xem vào điều kiện "đủ sạch để dùng lại".
+

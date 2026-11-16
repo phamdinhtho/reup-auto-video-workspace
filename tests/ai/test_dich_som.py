@@ -171,7 +171,7 @@ class DichSomTest(unittest.TestCase):
     def setUp(self):
         self.chat = FakeChat()
         for p in (mock.patch.object(dich_dai, "_translate_chatgpt", self.chat.web), mock.patch.object(chatgpt_web, "quen_cuoc_van_ban"),
-                  mock.patch.object(chatgpt_web, "van_ban_san_sang", return_value=True),    # dịch nháp chỉ gọi ChatGPT khi nó sẵn sàng (không thì DeepSeek / Google)
+                  mock.patch.object(chatgpt_web, "van_ban_san_sang", return_value=True),    # dịch nháp chỉ gọi ChatGPT khi nó sẵn sàng (không thì DeepSeek / API key)
                   mock.patch.object(dich_dai, "RETRY_PAUSE", 0)):
             p.start()
             self.addCleanup(p.stop)
@@ -293,7 +293,7 @@ class BatDauTest(unittest.TestCase):
         kq, lop = self.goi()
         self.assertIs(kq, lop.return_value)
         lop.assert_called_once()
-        for ten, kw in (("công tắc tắt (mặc định)", {"bat": False}), ("lời ngắn: đường dịch từng lô", {"so_dong": 30}), ("trình dịch không phải ChatGPT", {"engine": "google"}),
+        for ten, kw in (("công tắc tắt (mặc định)", {"bat": False}), ("lời ngắn: đường dịch từng lô", {"so_dong": 30}), ("trình dịch không phải ChatGPT", {"engine": "api"}),
                         ("ChatGPT chưa sẵn sàng", {"san_sang": False}), ("không có chỗ lưu", {"nho": False}), ("không có cấu hình", {"cfg": None}), ("không có ngôn ngữ đích", {"cfg": {"target": ""}})):
             with self.subTest(ten):
                 kq, lop = self.goi(**kw)
@@ -398,7 +398,7 @@ class DocChuTichHopTest(unittest.TestCase):
 @unittest.skipUnless(HAVE_FFMPEG, "cần ffmpeg và ffprobe")
 class TacVuDungLaiBanDichSomTest(DubEnvCase):
     N = 70
-    VAN_BAN_SAN_SANG = True        # dịch nháp chỉ gọi `_translate_chatgpt` (đã giả) khi ChatGPT sẵn sàng; không thì rơi xuống DeepSeek / Google thật
+    VAN_BAN_SAN_SANG = True        # dịch nháp chỉ gọi `_translate_chatgpt` (đã giả) khi ChatGPT sẵn sàng; không thì rơi xuống DeepSeek thật
 
     def setUp(self):
         super().setUp()
