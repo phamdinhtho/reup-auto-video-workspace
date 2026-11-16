@@ -6,9 +6,13 @@ hoặc trong tác vụ lồng tiếng hiện tại của mục; không chạy g�
 """
 
 from backend.giong_noi.services.long_tieng import DUB_LANGS
+from backend.phu_de.services import dot_phu_de
+from backend.shared.constants.cau_hinh import THU_MUC_BIEN_TAP
 from backend.shared.tac_vu.co_so_tac_vu import _cac_tac_vu
 from backend.kho_video.services import kho as lib
 from pathlib import Path
+
+KHOP_SRT_TOI_THIEU = 0.5      # bản dịch đọc lại từ .srt của tác vụ chỉ dùng khi ít nhất chừng này dòng lời gốc tìm được dòng cùng mốc
 
 BY_SOURCE = {"asr": "nhận dạng giọng nói", "meta": "Meta AI nghe video", "subtitles": "phụ đề của nền tảng", "moc:meta": "mốc phụ đề in trên hình, Meta AI điền chữ",
              "moc:ocr": "mốc phụ đề in trên hình, máy đọc chữ"}
@@ -68,20 +72,67 @@ def _gender(item: dict) -> dict:
     return {"kind": "info", "rows": rows}
 
 
+def _job_langs(job: dict | None) -> list:
+    """Mã các ngôn ngữ đã xong của tác vụ lồng tiếng (theo thứ tự của tác vụ)."""
+    res = (job or {}).get("result") or {}
+    return [l.get("code") for l in (res.get("langs") or []) if isinstance(l, dict) and l.get("code")]
+
+
+def _job_translator(job: dict | None, lang: str) -> str:
+    for t in ((job or {}).get("result") or {}).get("translate") or []:
+        if isinstance(t, dict) and t.get("code") == lang:
+            return str(t.get("by") or "")
+    return ""
+
+
+def _dich_tu_srt(job: dict, lang: str, source: list) -> list | None:
+    """Bản dịch đọc lại từ `<ngôn ngữ>.srt` mà tác vụ lồng tiếng đã ghi (bản in lên video), xếp theo mốc của lời gốc. Dùng khi bản dịch KHÔNG được lưu cạnh
+    video: video dựng trước 16/11/2026 có dòng rơi về Google Translate (bản không sạch thì không lưu để dùng lại) nhưng phụ đề của lần dựng vẫn còn trong
+    thư mục tác vụ (tới khi tác vụ hết hạn). Dòng ghi công chèn thêm không trùng mốc lời gốc nào nên tự bị bỏ."""
+    if not source or not lib._LANG_RE.match(lang or ""):
+        return None
+    srt = THU_MUC_BIEN_TAP / "jobs" / str(job.get("id") or "") / f"{lang}.srt"
+    try:
+        dong = dot_phu_de.parse_srt(srt) if srt.is_file() else []
+    except OSError:
+        return None
+    theo_moc = {round(c[0] * 1000): c[2] for c in dong}
+    texts = [theo_moc.get(round(float(c[0]) * 1000), "") for c in source]
+    return texts if sum(1 for t in texts if t) >= KHOP_SRT_TOI_THIEU * len(source) else None
+
+
 def _translate(item: dict) -> dict:
-    texts = lib.list_translations(item["id"])
-    if not texts:
-        return _empty("Chưa có bản dịch được lưu (chỉ lưu khi dịch được mọi dòng).")
+    sach = lib.list_translations(item["id"])
     saved = lib.get_cues(item["id"])
-    return {"kind": "translation", "source": saved[1] if saved else [],
-            "langs": [{"code": c, "name": _lang_name(c), "texts": t} for c, t in texts.items()]}
+    source = saved[1] if saved else []
+    langs = [{"code": c, "name": _lang_name(c), "texts": t} for c, t in sach.items()]
+    job = _job_of(item)
+    for c in _job_langs(job):
+        if c in sach:
+            continue
+        texts = _dich_tu_srt(job, c, source)
+        if texts:
+            nguon = _job_translator(job, c)
+            langs.append({"code": c, "name": _lang_name(c), "texts": texts,
+                          "note": f"Đọc lại từ phụ đề của lần dựng gần nhất{f' ({nguon})' if nguon else ''}: bản dịch này chưa được lưu để dùng lại vì có dòng "
+                                  "không dịch được bằng trình dịch chính. Tác vụ lồng tiếng hết hạn sau 7 ngày thì không còn xem được ở đây."})
+    if not langs:
+        return _empty("Chưa có bản dịch được lưu cho video này.")
+    return {"kind": "translation", "source": source, "langs": langs}
 
 
 def _voice(item: dict) -> dict:
     langs = lib.list_voice_langs(item["id"])
-    if not langs:
+    tracks = [{"code": c, "name": _lang_name(c), "url": f"/api/library/{item['id']}/voice/{c}"} for c in langs]
+    for c in _job_langs(_job_of(item)):
+        url = None if c in langs else _job_file(item, f"audio-{c}")
+        if url:               # bản tiếng có dòng không đọc được thì không lưu cạnh video để dùng lại, nhưng file của lần dựng vẫn nghe được
+            tracks.append({"code": c, "name": _lang_name(c), "url": url,
+                           "note": "Bản tiếng của lần dựng gần nhất, lấy từ tác vụ lồng tiếng: chưa lưu cạnh video để dùng lại vì có dòng không đọc được. "
+                                   "Tác vụ hết hạn sau 7 ngày thì không còn nghe được ở đây."})
+    if not tracks:
         return _empty("Chưa có bản tiếng nào được lưu.")
-    return {"kind": "audio", "tracks": [{"code": c, "name": _lang_name(c), "url": f"/api/library/{item['id']}/voice/{c}"} for c in langs]}
+    return {"kind": "audio", "tracks": tracks}
 
 
 def _video(item: dict, kind: str, job_key: str, label: str) -> dict:

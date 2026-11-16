@@ -3,6 +3,7 @@
 import asyncio
 from pathlib import Path
 import unittest
+from unittest import mock
 
 from fastapi import HTTPException
 
@@ -45,6 +46,48 @@ class StageResultTest(LibraryCase):
         self.assertEqual(r["kind"], "translation")
         self.assertEqual(r["source"], [[0.0, 2.0, "你好"]])
         self.assertEqual({l["code"]: (l["name"], l["texts"]) for l in r["langs"]}, {"vi": ("Tiếng Việt", ["Xin chào"]), "en": ("Tiếng Anh", ["Hello"])})
+
+    def _tac_vu(self, files: dict | None = None) -> Path:
+        """Tác vụ lồng tiếng giả của mục a1 (dấu flow trỏ tới nó) và thư mục tác vụ tạm."""
+        from backend.shared.tac_vu import co_so_tac_vu
+        jobs = Path(self._tmp.name) / "edit"
+        jdir = jobs / "jobs" / "j1"
+        jdir.mkdir(parents=True)
+        p = mock.patch.object(xem_ket_qua_buoc, "THU_MUC_BIEN_TAP", jobs)
+        p.start()
+        self.addCleanup(p.stop)
+        co_so_tac_vu._cac_tac_vu["j1"] = {"id": "j1", "kind": "dub", "files": files or {},
+                                          "result": {"langs": [{"code": "vi", "name": "Tiếng Việt"}],
+                                                     "translate": [{"code": "vi", "by": "DeepSeek (web chat) lỗi, một phần dịch bằng trình khác"}]}}
+        self.addCleanup(co_so_tac_vu._cac_tac_vu.pop, "j1", None)
+        lib.set_flow("a1", "done", job_id="j1")
+        return jdir
+
+    def test_old_runs_read_the_translation_back_from_the_job_subtitles(self):
+        # Video dựng TRƯỚC khi có bản đã dùng: đọc lại .srt của tác vụ, xếp theo mốc lời gốc; dòng ghi công chèn thêm không trùng mốc nào nên bị bỏ
+        lib.save_cues("a1", "zh", [[0.0, 2.0, "你好"], [3.25, 1.5, "再见"]], by="asr")
+        jdir = self._tac_vu()
+        (jdir / "vi.srt").write_text("1\n00:00:00,000 --> 00:00:02,000\nXin chào\n\n2\n00:01:00,000 --> 00:01:04,000\n"
+                                     "Phim được thuyết minh bởi X\n\n3\n00:00:03,250 --> 00:00:04,750\nTạm biệt\n", encoding="utf-8")
+        r = self.result("translate")
+        self.assertEqual([(l["code"], l["texts"]) for l in r["langs"]], [("vi", ["Xin chào", "Tạm biệt"])])
+        self.assertIn("DeepSeek (web chat) lỗi", r["langs"][0]["note"])
+
+    def test_job_subtitles_that_do_not_match_the_source_are_not_shown(self):
+        lib.save_cues("a1", "zh", [[0.0, 2.0, "你好"], [3.0, 2.0, "再见"], [6.0, 2.0, "好"]], by="asr")
+        jdir = self._tac_vu()
+        (jdir / "vi.srt").write_text("1\n00:00:09,000 --> 00:00:10,000\nKhác hẳn\n", encoding="utf-8")
+        self.assertEqual(self.result("translate")["kind"], "empty")
+
+    def test_voice_falls_back_to_the_audio_of_the_last_render(self):
+        mp3 = Path(self._tmp.name) / "vi.mp3"
+        mp3.write_bytes(b"mp3")
+        self._tac_vu({"audio-vi": (str(mp3), "V.vi.mp3")})
+        r = self.result("voice")
+        self.assertEqual([(t["code"], t["url"]) for t in r["tracks"]], [("vi", "/api/dub/jobs/j1/files/audio-vi")])
+        self.assertTrue(r["tracks"][0]["note"])
+        lib.save_voice("a1", "vi", "k", mp3, None)                           # có bản lưu cạnh video thì chỉ hiện bản đó
+        self.assertEqual([t["url"] for t in self.result("voice")["tracks"]], ["/api/library/a1/voice/vi"])
 
     def test_voice_lists_tracks_with_a_playable_url(self):
         mp3 = Path(self._tmp.name) / "x.mp3"

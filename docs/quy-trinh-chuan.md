@@ -180,3 +180,6 @@ Thành phẩm không còn bị xoá sau 7 ngày nếu nó đang là kết quả 
   (`dung_video/services/xem_ket_qua_buoc.py`): lời gốc, bản dịch theo ngôn ngữ, nghe từng bản tiếng (`/api/library/{id}/voice/{lang}`),
   xem video đã dựng / chỉnh sửa (`/api/library/{id}/render/{dub|edit}`), số đo kiểm tra, ảnh bìa, trạng thái Studio. Mỗi bước có một
   hàm trong `VIEWERS`; thêm công đoạn mới thì thêm hàm xem tương ứng (test kiểm tra mọi công đoạn đều có).
+  Bản dịch / bản tiếng chỉ được lưu cạnh video khi sạch (mọi dòng dịch bằng AI, mọi dòng đọc được). Không có bản lưu thì bước Dịch đọc
+  lại `<ngôn ngữ>.srt` của tác vụ lồng tiếng hiện tại (xếp theo mốc lời gốc; cho video dựng trước khi gỡ Google Translate) và bước Lồng
+  tiếng phát `audio-<ngôn ngữ>` của tác vụ (bản tiếng có dòng không đọc được thì không lưu). Hai đường này còn tới khi tác vụ hết hạn (7 ngày).

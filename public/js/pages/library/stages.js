@@ -118,9 +118,12 @@ function svTranslation(d) {
     pick.appendChild(o);
   });
   const list = svEl("div", "sv-list");
+  const note = svEl("p", "cf-text sv-note");      // bản dịch chưa đủ sạch để dùng lại: server nói rõ vì sao (xem xem_ket_qua_buoc._translate)
   const draw = () => {
     list.textContent = "";
     const l = d.langs[Number(pick.value)];
+    note.textContent = l.note || "";
+    note.hidden = !l.note;
     l.texts.forEach((t, k) => {
       const src = d.source[k];
       const row = svEl("div", "sv-row sv-two");
@@ -129,7 +132,7 @@ function svTranslation(d) {
     });
   };
   pick.addEventListener("change", draw);
-  box.append(pick, list);
+  box.append(pick, note, list);
   draw();
   return box;
 }
@@ -144,6 +147,7 @@ function svAudio(d) {
     audio.src = t.url;
     row.append(svEl("b", "", t.name), audio);
     box.appendChild(row);
+    if (t.note) box.appendChild(svEl("p", "cf-text sv-note", t.note));
   });
   return box;
 }
