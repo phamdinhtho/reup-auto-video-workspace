@@ -417,15 +417,15 @@ class NguonLoiGocRouteTest(unittest.TestCase):
                 mock.patch.dict(os.environ, {}, clear=False), mock.patch.object(grok_web, "da_dang_nhap", return_value=False), \
                 mock.patch.object(lay_phu_de.meta_web, "status", return_value={"logged_in_at": None}), \
                 mock.patch.object(lay_phu_de.qwen_web, "da_dang_nhap", return_value=False), mock.patch.object(lay_phu_de.chat_web, "enabled", return_value=False):
-            for k in ("LOI_GOC_META_NGHE", "LOI_GOC_GROK_NGHE", "LOI_GOC_QWEN_NGHE", "LOI_GOC_OCR_AI", "LOI_GOC_DEEPSEEK_CUOI"):
+            for k in ("LOI_GOC_MOC_PHU_DE", "LOI_GOC_MOC_OCR", "LOI_GOC_META_NGHE", "LOI_GOC_GROK_NGHE", "LOI_GOC_QWEN_NGHE", "LOI_GOC_OCR_AI", "LOI_GOC_DEEPSEEK_CUOI"):
                 os.environ.pop(k, None)
             nen = {"grok_dang_nhap": False, "meta_dang_nhap": False, "qwen_dang_nhap": False, "deepseek_bat": False}
-            mac_dinh = {"meta_nghe": True, "grok_nghe": True, "qwen_nghe": True, "ocr_ai": False, "deepseek_cuoi": True}
+            mac_dinh = {"moc_phu_de": True, "moc_ocr": False, "meta_nghe": True, "grok_nghe": True, "qwen_nghe": True, "ocr_ai": False, "deepseek_cuoi": True}
             self.assertEqual(asyncio.run(lay_phu_de.lay_nguon_loi_goc()), {**mac_dinh, **nen})
             kq = asyncio.run(lay_phu_de.doi_nguon_loi_goc(CapNhatNguonLoiGoc(ocr_ai=True)))
             self.assertEqual(kq, {**mac_dinh, "ocr_ai": True, **nen}, "chỉ đổi trường được gửi")
             kq = asyncio.run(lay_phu_de.doi_nguon_loi_goc(CapNhatNguonLoiGoc(grok_nghe=False, meta_nghe=False, deepseek_cuoi=False)))
-            self.assertEqual(kq, {"meta_nghe": False, "grok_nghe": False, "qwen_nghe": True, "ocr_ai": True, "deepseek_cuoi": False, **nen}, "tắt Grok KHÔNG kéo theo Qwen")
+            self.assertEqual(kq, {"moc_phu_de": True, "moc_ocr": False, "meta_nghe": False, "grok_nghe": False, "qwen_nghe": True, "ocr_ai": True, "deepseek_cuoi": False, **nen}, "tắt Grok KHÔNG kéo theo Qwen")
             kq = asyncio.run(lay_phu_de.doi_nguon_loi_goc(CapNhatNguonLoiGoc(qwen_nghe=False)))
             self.assertEqual((kq["grok_nghe"], kq["qwen_nghe"], kq["meta_nghe"]), (False, False, False))
 
@@ -440,7 +440,7 @@ class NguonLoiGocTest(unittest.TestCase):
         e = mock.patch.dict(os.environ, {}, clear=False)
         e.start()
         self.addCleanup(e.stop)
-        for k in ("LOI_GOC_META_NGHE", "LOI_GOC_GROK_NGHE", "LOI_GOC_QWEN_NGHE", "LOI_GOC_OCR_AI", "LOI_GOC_DEEPSEEK_CUOI"):
+        for k in ("LOI_GOC_MOC_PHU_DE", "LOI_GOC_MOC_OCR", "LOI_GOC_META_NGHE", "LOI_GOC_GROK_NGHE", "LOI_GOC_QWEN_NGHE", "LOI_GOC_OCR_AI", "LOI_GOC_DEEPSEEK_CUOI"):
             os.environ.pop(k, None)
 
     def test_mac_dinh_meta_grok_qwen_nghe_bat_ocr_ai_tat_deepseek_cuoi_bat(self):
@@ -449,7 +449,8 @@ class NguonLoiGocTest(unittest.TestCase):
         self.assertTrue(nguon_loi_goc.qwen_nghe_bat())
         self.assertFalse(nguon_loi_goc.ocr_ai_bat())
         self.assertTrue(nguon_loi_goc.deepseek_cuoi_bat())
-        self.assertEqual(nguon_loi_goc.doc(), {"meta_nghe": True, "grok_nghe": True, "qwen_nghe": True, "ocr_ai": False, "deepseek_cuoi": True})
+        self.assertEqual(nguon_loi_goc.doc(), {"moc_phu_de": True, "moc_ocr": False, "meta_nghe": True, "grok_nghe": True, "qwen_nghe": True, "ocr_ai": False,
+                                                "deepseek_cuoi": True})
 
     def test_qwen_chua_tung_dat_thi_theo_grok_nhu_truoc_khi_co_cong_tac_rieng(self):
         """Trước 14/11/2026 Qwen dùng chung công tắc Grok: ai đã tắt Grok không được thấy Qwen tự bật sau khi nâng cấp."""

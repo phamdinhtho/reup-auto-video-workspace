@@ -10,7 +10,8 @@ from backend.shared.tac_vu.co_so_tac_vu import _cac_tac_vu
 from backend.kho_video.services import kho as lib
 from pathlib import Path
 
-BY_SOURCE = {"asr": "nhận dạng giọng nói", "meta": "Meta AI nghe video", "subtitles": "phụ đề của nền tảng"}
+BY_SOURCE = {"asr": "nhận dạng giọng nói", "meta": "Meta AI nghe video", "subtitles": "phụ đề của nền tảng", "moc:meta": "mốc phụ đề in trên hình, Meta AI điền chữ",
+             "moc:ocr": "mốc phụ đề in trên hình, máy đọc chữ"}
 PUBLISH_TEXT = {"sent": "Chờ duyệt ở Studio", "partial": "Đã đăng một phần", "published": "Đã đăng đủ", "error": "Gửi lỗi"}
 
 
@@ -46,7 +47,7 @@ def _transcript(item: dict) -> dict:
         return _empty("Chưa có lời gốc được lưu cho video này.")
     lang, cues = saved
     by = (lib.cues_tho_by(item["id"]) if tho else lib.cues_by(item["id"])) or ""
-    nguon = BY_SOURCE.get(by.split(":")[0], "chữ in trên hình" if by.startswith("ocr") else by)
+    nguon = BY_SOURCE.get(by) or BY_SOURCE.get(by.split(":")[0], "chữ in trên hình" if by.startswith("ocr") else by)
     return {"kind": "cues", "lang": lang, "lang_name": _lang_name(lang) if lang else "", "by": nguon + (" (chưa hiệu đính)" if tho else ""), "cues": cues}
 
 

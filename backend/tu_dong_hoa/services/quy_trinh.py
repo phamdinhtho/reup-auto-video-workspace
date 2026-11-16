@@ -42,7 +42,7 @@ from backend.giong_noi.services.nhan_dang_giong import WHISPER_BIN, _detect_lang
 from backend.database.luu_tru import doc_json, ghi_json, tao_ma_moi
 from backend.phu_de.services.phu_de_youtube import lay_phu_de_youtube
 from backend.dung_video.services import anh_bia_moi, bien_tap, chia_video_dai, doan_ket, tach_nhan_vat
-from backend.phu_de.services import che_phu_de, doc_chu, do_phu_loi, hieu_dinh, nguon_loi_goc, phu_de_grok, phu_de_meta, phu_de_qwen
+from backend.phu_de.services import che_phu_de, doc_chu, do_phu_loi, hieu_dinh, moc_phu_de, nguon_loi_goc, phu_de_grok, phu_de_meta, phu_de_qwen
 from backend.ai.services import chatgpt_web, dich_som, grok_web, meta_web, chat_web, qwen_web
 from backend.ai.services.dich import (
     META_TITLE_MAX, clip_text, compose_meta_chatgpt, compose_meta_deepseek, guess_language, translate_texts, video_context,
@@ -655,6 +655,22 @@ def _transcribe_meta(item: dict, lang: str | None, run: dict | None, job: dict |
     return res.get("lang") or lang, res["cues"], res.get("by") or "meta"
 
 
+def _lay_loi_theo_moc(item: dict, lang: str | None, cach: str, run: dict | None, job: dict | None = None, theo_doi=None) -> tuple:
+    """Lời gốc theo mốc phụ đề in trên hình (`moc_phu_de.run`, lưu ngay khi xong): (mã ngôn ngữ, các dòng, nguồn "moc:meta" | "moc:ocr", ghi chú). Ném
+    `moc_phu_de.KhongCoPhuDe` khi video không có phụ đề cứng. Quy trình theo lịch: đăng ký tác vụ tạm vào run["pre_job"] để nút Huỷ dừng được bước này."""
+    own = job is None
+    if own:
+        job = _JobTheoDoi({"cancel": bool(run and run["cancel"]), "stage": None, "percent": 0.0}, ghi=theo_doi)
+        if run is not None:
+            run["pre_job"] = job
+    try:
+        res = moc_phu_de.run(job, item, lang, cach)
+    finally:
+        if own and run is not None:
+            run.pop("pre_job", None)
+    return res.get("lang") or lang, res["cues"], res.get("by") or f"moc:{cach}", res.get("ghi_chu") or ""
+
+
 def _transcribe_grok(item: dict, lang: str | None, run: dict | None, job: dict | None = None, theo_doi=None) -> tuple:
     """Lấy lời gốc VÀ cảm xúc từng câu bằng cách gửi ÂM THANH cho Grok nghe (`phu_de_grok.run`; đã có bản Grok lưu từ lần trước thì dùng lại, mỗi đoạn nghe xong lưu ngay). Trả
     (mã ngôn ngữ, các dòng, nguồn). Quy trình theo lịch: đăng ký tác vụ tạm vào run["pre_job"] để nút Huỷ dừng được bước này."""
@@ -844,6 +860,21 @@ def gather_cues(item: dict, lang_hint: str | None, run: dict | None = None, job:
                 raise                                            # người dùng huỷ: không rơi sang nguồn khác
             ocr_error = _error_text(e)
             dong("src:ocr", "error", ocr_error[:160])
+    if nguon_loi_goc.moc_phu_de_bat():                            # 0. video có phụ đề in trên hình: lời theo MỐC của chính phụ đề (người dùng 16/11/2026), trước mọi nguồn nghe
+        cach = moc_phu_de.CACH_OCR if (nguon_loi_goc.moc_ocr_bat() or not meta_bat) else moc_phu_de.CACH_META
+        theo_doi = mo("src:moc", "Lời theo mốc phụ đề in trên hình (" + ("máy tự đọc chữ" if cach == moc_phu_de.CACH_OCR else "Meta AI điền chữ") + ")")
+        try:
+            lang_m, cues_m, by_m, ghi_chu = _lay_loi_theo_moc(item, lang_hint, cach, run, job, **_theo(theo_doi))
+        except moc_phu_de.KhongCoPhuDe as e:
+            dong("src:moc", "skip", f"{e}: lấy lời bằng các nguồn nghe")
+        except BaseException as e:
+            if (run and run["cancel"]) or (job and job.get("cancel")) or not isinstance(e, Exception):
+                dong("src:moc", "error", "Đã huỷ" if isinstance(e, Exception) else _error_text(e)[:160])
+                raise                                            # người dùng huỷ: không rơi sang nguồn khác
+            dong("src:moc", "error", _error_text(e)[:130] + " → lấy lời bằng các nguồn nghe")
+        else:
+            dong("src:moc", "done", f"{len(cues_m)} câu ({ghi_chu})" if ghi_chu else f"{len(cues_m)} câu")
+            return cues_m, lang_m, by_m
     meta_error = None
     meta_gan_du = None                                            # Meta AI chép GẦN ĐỦ (`phu_de_meta.MetaGanDu`): dự phòng khi các nguồn nghe sau không ra lời
 
@@ -1066,7 +1097,7 @@ def _build_request(item: dict, opts: WorkflowOptions, run: dict | None = None, c
         det = {"lang": asr_lang.split("-")[0], "by": "âm thanh"}
     elif by in ("meta", "grok", "qwen") and src_lang:                    # lời do Meta AI / Grok nghe từ video: ngôn ngữ bạn chọn hoặc nền tảng, không nghe lại
         det = {"lang": src_lang.split("-")[0], "by": "Meta AI" if by == "meta" else "Grok nghe âm thanh"}
-    elif by == "ocr" and src_lang:                               # lời lấy từ chữ in trên hình: ngôn ngữ của chữ, không nghe âm thanh
+    elif (by == "ocr" or str(by).startswith("moc:")) and src_lang:   # lời lấy từ chữ in trên hình (hoặc theo mốc của nó): ngôn ngữ của chữ, không nghe âm thanh
         det = {"lang": src_lang.split("-")[0], "by": "chữ trên hình"}
     elif plat_lang:                                              # không có bằng chứng từ lời/âm thanh: theo nền tảng
         det = {"lang": plat_lang, "by": "mặc định theo nền tảng"}

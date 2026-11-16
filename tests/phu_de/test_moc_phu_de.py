@@ -1,0 +1,346 @@
+"""Lời gốc theo MỐC PHỤ ĐỀ IN TRÊN HÌNH (`phu_de/services/moc_phu_de.py`, 16/11/2026): máy cắt mốc từng câu phụ đề (ffmpeg + numpy thật trên video tự tạo bằng Pillow),
+Meta AI điền chữ theo mốc (giả), câu không xác định / bỏ sót / lô lệch mốc thì OCR (giả), cách 2 OCR hết, điểm dừng, và chỗ nối vào `gather_cues`."""
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+from unittest import mock
+
+import numpy as np
+
+from backend.ai.services import meta_web
+from backend.kho_video.services import kho as lib
+from backend.phu_de.services import moc_phu_de as mp, nguon_loi_goc
+from backend.shared.constants.cau_hinh import FFMPEG
+from backend.tu_dong_hoa.services import quy_trinh
+
+W, H, FPS_VIDEO, DAI = 640, 360, 25, 10.0
+# (từ giây, tới giây, chữ): A và B liền nhau (đổi câu không có khoảng trống), C và D cách nhau
+CAU = [(1.0, 2.5, "HELLO THERE FRIEND"), (2.5, 4.0, "ANOTHER LINE HERE"), (5.0, 6.2, "THIRD ONE"), (7.0, 9.0, "THE FOURTH SENTENCE")]
+
+
+def _font(co: int):
+    from PIL import ImageFont
+    for ten in ("arialbd.ttf", "arial.ttf", "DejaVuSans-Bold.ttf"):
+        try:
+            return ImageFont.truetype(ten, co)
+        except OSError:
+            continue
+    return ImageFont.load_default(size=co)
+
+
+def tao_video(duong: Path, co_phu_de: bool = True) -> None:
+    """Video 640x360 dài 10 giây: nền xanh tối có nhiễu, logo cố định chữ trắng viền đen ở góc PHẢI DƯỚI (cùng hàng với phụ đề), phụ đề chữ trắng viền đen canh
+    giữa theo `CAU`. Khung then chốt mỗi 0,2 giây để `tim_dai` (chỉ đọc khung then chốt) có đủ mẫu."""
+    from PIL import Image, ImageDraw
+    rng = np.random.default_rng(7)
+    nen = np.zeros((H, W, 3), np.uint8)
+    nen[..., 2] = np.linspace(40, 120, W, dtype=np.uint8)[None, :]
+    nen[..., 1] = np.linspace(20, 60, H, dtype=np.uint8)[:, None]
+    f_cau, f_logo = _font(26), _font(14)
+    p = subprocess.Popen([FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(FPS_VIDEO), "-i", "-",
+                          "-f", "lavfi", "-i", f"sine=frequency=220:duration={DAI:g}", "-map", "0:v", "-map", "1:a",
+                          "-c:v", "libx264", "-g", "5", "-crf", "18", "-pix_fmt", "yuv420p", "-c:a", "aac", str(duong)], stdin=subprocess.PIPE)
+    for i in range(int(DAI * FPS_VIDEO)):
+        t = i / FPS_VIDEO
+        anh = Image.fromarray(np.clip(nen.astype(np.int16) + rng.integers(-12, 12, nen.shape), 0, 255).astype(np.uint8))
+        ve = ImageDraw.Draw(anh)
+        ve.text((560, 318), "LOGO TV", font=f_logo, fill="white", stroke_width=2, stroke_fill="black")
+        for a, b, chu in CAU:
+            if co_phu_de and a <= t < b:
+                ve.text((W // 2, 322), chu, font=f_cau, fill="white", stroke_width=3, stroke_fill="black", anchor="mm")
+        p.stdin.write(np.asarray(anh).tobytes())
+    p.stdin.close()
+    p.wait()
+
+
+@unittest.skipUnless(FFMPEG, "cần ffmpeg")
+class CatMocTest(unittest.TestCase):
+    """ffmpeg + numpy THẬT trên video tự tạo: tìm dải, bỏ logo cố định, cắt đúng mốc từng câu (kể cả hai câu liền nhau)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls._tmp = tempfile.TemporaryDirectory()
+        cls.thu_muc = Path(cls._tmp.name)
+        cls.video = cls.thu_muc / "co.mp4"
+        tao_video(cls.video)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._tmp.cleanup()
+
+    def test_tim_dung_dai_phu_de_va_bo_qua_logo_o_goc(self):
+        dai = mp.tim_dai(str(self.video), W, H, DAI)
+        self.assertIsNotNone(dai)
+        self.assertLess(dai["y0"], 322 / H)
+        self.assertGreater(dai["y1"], 322 / H)
+        self.assertLess(dai["y1"] - dai["y0"], mp.CAO_DAI_TOI_DA + 2 * mp.LE_DOC)
+        self.assertLess(dai["x1"], 560 / W, "logo ở góc phải không lọt vào dải (phụ đề canh giữa)")
+        self.assertGreater(dai["co_chu"], 0.3)
+
+    def test_cat_dung_moc_tung_cau_ke_ca_hai_cau_lien_nhau(self):
+        dai = mp.tim_dai(str(self.video), W, H, DAI)
+        cau = mp.cat_moc(str(self.video), W, H, dai, self.thu_muc / "anh", DAI, {})
+        self.assertEqual(len(cau), len(CAU), cau)
+        for (a, b, _chu), c in zip(CAU, cau):
+            self.assertAlmostEqual(c["tu"], a, delta=0.15)
+            self.assertAlmostEqual(c["den"], b, delta=0.15)
+            self.assertTrue(Path(c["anh"]).is_file(), "mỗi câu có một ảnh dải để OCR khi cần")
+
+    def test_video_khong_co_phu_de_cung_thi_none(self):
+        khong = self.thu_muc / "khong.mp4"
+        tao_video(khong, co_phu_de=False)
+        self.assertIsNone(mp.tim_dai(str(khong), W, H, DAI), "chỉ có logo cố định: không phải phụ đề cứng")
+
+    def test_huy_giua_chung_thi_dung(self):
+        dai = mp.tim_dai(str(self.video), W, H, DAI)
+        with self.assertRaises(RuntimeError) as cm:
+            mp.cat_moc(str(self.video), W, H, dai, self.thu_muc / "huy", DAI, {"cancel": True})
+        self.assertIn("huỷ", str(cm.exception))
+
+
+class TraLoiTest(unittest.TestCase):
+    def test_doc_cau_tra_loi_theo_so_chi_nhan_so_cua_lo(self):
+        tl = mp.doc_tra_loi("lời nhờ lặp lại\n#3 1.0s-2.0s\n3 | 你好\n4｜ (không xác định)\n#5 | 第五句 | Câu năm\n6. | 听不清\n99 | ngoài lô\n3 | trùng", {3, 4, 5, 6, 7})
+        self.assertEqual(tl, {3: "你好", 4: None, 5: "第五句", 6: None})
+        self.assertNotIn(7, tl, "số Meta bỏ sót không có trong kết quả (sẽ OCR)")
+
+    def test_loi_nho_khong_bi_doc_nham_la_cau_tra_loi(self):
+        p = mp.prompt_moc([(1, 0.2, 1.2), (2, 1.4, 2.7)], "zh", "ref-abc", dau=True)
+        self.assertIn("ref-abc", p)
+        self.assertIn("#1 0.2s-1.2s", p)
+        self.assertIn(mp.KHONG_XAC_DINH, p)
+        self.assertEqual(mp.doc_tra_loi(p, {1, 2}), {}, "danh sách mốc trong lời nhờ không phải câu trả lời")
+        self.assertEqual(meta_web.parse_lines(p), [], "ask_video không coi lời nhờ lặp lại trên trang là đã trả lời xong")
+        self.assertIn("Same video", mp.prompt_moc([(3, 3.0, 4.0)], "zh", "ref-x", dau=False))
+
+    def test_lam_sach_ky_tu_rac_dau_cuoi_cau(self):
+        """Đã gặp trên video thật: nền sau phụ đề bị OCR thành ký tự rác dính đầu/cuối câu."""
+        self.assertEqual(mp.lam_sach_ocr("70而你们呢"), "而你们呢")
+        self.assertEqual(mp.lam_sach_ocr("若晴妹做饭辛苦7"), "若晴妹做饭辛苦")
+        self.assertEqual(mp.lam_sach_ocr("M本就觅食不方便"), "本就觅食不方便")
+        self.assertEqual(mp.lam_sach_ocr("你有意见'"), "你有意见")
+        self.assertEqual(mp.lam_sach_ocr("定制款市价130万"), "定制款市价130万", "số giữa câu giữ nguyên")
+
+    def test_meta_lech_moc_khi_da_so_mau_khac_han_chu_ocr(self):
+        meta = {0: "我刚花了半小时", 1: "清理出一条能吃的鱼", 2: "你们刚才在干嘛", 3: "你看他这个态度"}
+        self.assertFalse(mp._meta_lech(meta, {0: "我刚花了半小时", 1: "心里出一条能吃的鱼", 2: "你们刚才在干嘛"}), "nghe nhầm vài chữ vẫn là đúng mốc")
+        self.assertTrue(mp._meta_lech(meta, {0: "既然不欢迎那我走", 1: "等一下小兄弟", 2: "毕竟大家不认识"}))
+        self.assertFalse(mp._meta_lech(meta, {0: "", 1: "嗯"}), "quá ít mẫu đọc được thì không kết luận")
+
+
+@unittest.skipUnless(FFMPEG, "cần ffmpeg")
+class RunTest(unittest.TestCase):
+    """`moc_phu_de.run` trên Kho tạm có video tự tạo; Meta AI và OCR là giả."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls._tmp_video = tempfile.TemporaryDirectory()
+        cls.mau = Path(cls._tmp_video.name) / "v.mp4"
+        tao_video(cls.mau)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._tmp_video.cleanup()
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        base = Path(self._tmp.name)
+        self.root = base / "kho"
+        (self.root / "Bilibili/K").mkdir(parents=True)
+        (self.root / "Bilibili/K/v.mp4").write_bytes(self.mau.read_bytes())
+        self._p = [mock.patch.object(lib, "LIBRARY_DIR", self.root), mock.patch.object(lib, "INDEX_FILE", self.root / "index.json"),
+                   mock.patch.object(lib, "_index_cache", None), mock.patch.object(mp, "THU_MUC_BIEN_TAP", base / "edit"),
+                   mock.patch.object(mp, "doc_anh", side_effect=self._ocr)]
+        for p in self._p:
+            p.start()
+        lib._save_index([{"id": "a1", "key": "k:a1", "url": "", "title": "T", "platform": "Bilibili", "size": 7, "duration": DAI,
+                          "rel": "Bilibili/K/v.mp4", "ext": "mp4", "added_at": "2026-10-01T10:00:00"}])
+        self.ocr_goi: list = []
+        self.ocr_chu = {0: "大家好朋友", 1: "这是第二句话", 2: "第三句话来了", 3: "最后一句话了"}
+
+    def tearDown(self):
+        for p in reversed(self._p):
+            p.stop()
+        self._tmp.cleanup()
+
+    def _ocr(self, duong):
+        so = int(Path(duong).stem.split("-")[-1])
+        self.ocr_goi.append(so)
+        return self.ocr_chu.get(so, "")
+
+    def chay(self, ask, tiep=None, cach=mp.CACH_META, lo=2):
+        with mock.patch.object(mp, "LO_MOC", lo), mock.patch.object(meta_web, "ask_video", side_effect=ask), \
+                mock.patch.object(meta_web, "hoi_tiep", side_effect=tiep or (lambda *a, **k: self.fail("không được viết tiếp"))):
+            return mp.run({}, lib.get_item("a1"), "zh", cach)
+
+    def test_meta_dien_theo_moc_cho_khong_xac_dinh_va_bo_sot_thi_ocr(self):
+        gui = {}
+
+        def ask(path, prompt, job, do_dai=None):
+            gui["file"], gui["prompt"] = Path(path).name, prompt
+            return "trang cũ 9 | không phải của lô này\n" + prompt + "\n1 | 你好啊朋友\n2 | (không xác định)"
+
+        def tiep(prompt, job, do_dai=None):
+            gui["tiep"] = prompt
+            return prompt + "\n3 | 第三句话来啦"                         # số 4 bị bỏ sót
+        res = self.chay(ask, tiep)
+        self.assertEqual(gui["file"], "meta-nhe.mp4", "gửi bản nhẹ (hình đen + giọng) như Meta AI nghe thường")
+        self.assertRegex(gui["prompt"], r"#1 (0\.9|1\.0|1\.1)s-2\.\ds\n#2 2\.\ds-")
+        self.assertIn("Same video", gui["tiep"])
+        self.assertEqual(res["by"], "moc:meta")
+        self.assertEqual([c[2] for c in res["cues"]], ["你好啊朋友", "这是第二句话", "第三句话来啦", "最后一句话了"])
+        for (a, b, _x), c in zip(CAU, res["cues"]):
+            self.assertAlmostEqual(c[0], a, delta=0.15)
+            self.assertAlmostEqual(c[0] + c[1], b, delta=0.15, msg="mốc lấy từ phụ đề trên hình, không từ Meta")
+        self.assertEqual(sorted(set(self.ocr_goi) - {0, 2}), [1, 3], "chỉ OCR câu không xác định và câu bị bỏ sót (ngoài vài câu đối chiếu)")
+        self.assertIn("2 câu Meta không xác định", res["ghi_chu"])
+        self.assertEqual(lib.cues_by("a1"), "moc:meta")
+
+    def test_lo_meta_dien_lech_moc_thi_ca_lo_dung_ocr(self):
+        def ask(path, prompt, job, do_dai=None):
+            return prompt + "\n1 | 既然不欢迎那我走\n2 | 等一下小兄弟\n3 | 毕竟大家不认识\n4 | 我提个折中方案"
+        res = self.chay(ask, lo=4)
+        self.assertEqual([c[2] for c in res["cues"]], ["大家好朋友", "这是第二句话", "第三句话来了", "最后一句话了"])
+        self.assertIn("lệch mốc", res["ghi_chu"])
+
+    def test_meta_loi_thi_phan_con_lai_ocr_khong_bao_loi(self):
+        def ask(path, prompt, job, do_dai=None):
+            raise meta_web.MetaWebError("Meta AI không trả lời xong sau 15 phút.")
+        res = self.chay(ask)
+        self.assertEqual(len(res["cues"]), 4)
+        self.assertIn("Meta AI lỗi giữa chừng", res["ghi_chu"])
+
+    def test_khong_tao_duoc_ban_nhe_thi_ocr_khong_bao_loi(self):
+        from backend.phu_de.services import phu_de_meta
+        with mock.patch.object(phu_de_meta, "_prepare", side_effect=RuntimeError("Không tạo được bản nhẹ để gửi Meta AI: không có luồng tiếng")):
+            res = self.chay(lambda *a, **k: self.fail("không có bản nhẹ thì không hỏi Meta"))
+        self.assertEqual(len(res["cues"]), 4)
+        self.assertIn("bản nhẹ", res["ghi_chu"])
+
+    def test_cach_ocr_khong_hoi_meta(self):
+        res = self.chay(lambda *a, **k: self.fail("cách OCR không hỏi Meta AI"), cach=mp.CACH_OCR)
+        self.assertEqual((res["by"], len(res["cues"])), ("moc:ocr", 4))
+        self.assertEqual(sorted(self.ocr_goi), [0, 1, 2, 3])
+
+    def test_huy_giua_chung_giu_moc_da_cat_lan_sau_khong_cat_lai(self):
+        def ask(path, prompt, job, do_dai=None):
+            raise RuntimeError("Đã huỷ")
+        with self.assertRaises(RuntimeError):
+            self.chay(ask)
+        with mock.patch.object(mp, "cat_moc", side_effect=AssertionError("đã có mốc lưu ở điểm dừng, không cắt lại")):
+            res = self.chay(lambda path, prompt, job, do_dai=None: prompt + "\n1 | 一\n2 | 二", lambda prompt, job, do_dai=None: prompt + "\n3 | 三\n4 | 四")
+        self.assertEqual([c[2] for c in res["cues"]], ["一", "二", "三", "四"])
+
+    def test_video_khong_co_phu_de_cung_bao_khong_co_phu_de(self):
+        tao_video(self.root / "Bilibili/K/v.mp4", co_phu_de=False)
+        with self.assertRaises(mp.KhongCoPhuDe):
+            self.chay(lambda *a, **k: self.fail("không có phụ đề thì không hỏi Meta"))
+
+
+class GatherCuesMocTest(unittest.TestCase):
+    """`quy_trinh.gather_cues`: lời theo mốc đứng TRƯỚC các nguồn nghe; không có phụ đề cứng hay lỗi thì rơi xuống Meta AI nghe như cũ."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        root = Path(self._tmp.name) / "kho"
+        (root / "Bilibili/K").mkdir(parents=True)
+        (root / "Bilibili/K/v.mp4").write_bytes(b"x")
+        ps = [mock.patch.object(lib, "LIBRARY_DIR", root), mock.patch.object(lib, "INDEX_FILE", root / "index.json"), mock.patch.object(lib, "_index_cache", None),
+              mock.patch.dict(os.environ, {"LOI_GOC_MOC_PHU_DE": "1", "LOI_GOC_MOC_OCR": "0", "LOI_GOC_META_NGHE": "1", "LOI_GOC_GROK_NGHE": "0",
+                                           "LOI_GOC_QWEN_NGHE": "0", "LOI_GOC_OCR_AI": "0", "LOI_GOC_DEEPSEEK_CUOI": "0"}),
+              mock.patch.object(quy_trinh.meta_web, "status", return_value={"logged_in_at": "x"}),
+              mock.patch.object(quy_trinh.grok_web, "da_dang_nhap", return_value=False), mock.patch.object(quy_trinh.grok_web, "dang_het_luot", return_value=False),
+              mock.patch.object(quy_trinh.qwen_web, "da_dang_nhap", return_value=False), mock.patch.object(quy_trinh, "_stt_ready", return_value=False),
+              mock.patch.object(quy_trinh.chat_web, "enabled", return_value=False)]
+        for p in ps:
+            p.start()
+            self.addCleanup(p.stop)
+        self.addCleanup(self._tmp.cleanup)
+        lib._save_index([{"id": "a1", "key": "k:a1", "url": "", "title": "T", "platform": "Bilibili", "size": 1, "duration": 90.0,
+                          "rel": "Bilibili/K/v.mp4", "ext": "mp4", "added_at": "2026-10-01T10:00:00"}])
+        self.cach: list = []
+
+    def moc(self, ket_qua=None, loi=None):
+        def run(job, item, lang, cach):
+            self.cach.append(cach)
+            if loi:
+                raise loi
+            return ket_qua
+        p = mock.patch.object(quy_trinh.moc_phu_de, "run", side_effect=run)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def meta(self):
+        p = mock.patch.object(quy_trinh, "_transcribe_meta", return_value=("zh", [[0.0, 2.0, "meta"]], "meta"))
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_co_phu_de_cung_thi_lay_theo_moc_meta_dien_mac_dinh(self):
+        self.moc({"lang": "zh", "cues": [[1.0, 1.5, "你好"]], "by": "moc:meta", "ghi_chu": "1 câu phụ đề"})
+        self.meta()
+        ghi = {"steps": []}
+        cues, lang, by = quy_trinh.gather_cues(lib.get_item("a1"), "zh", ghi=ghi)
+        self.assertEqual((cues, lang, by, self.cach), ([[1.0, 1.5, "你好"]], "zh", "moc:meta", ["meta"]))
+        b = {x["key"]: x for x in ghi["steps"]}["src:moc"]
+        self.assertEqual(b["status"], "done")
+        self.assertIn("Meta AI điền chữ", b["name"])
+
+    def test_cong_tac_ocr_hoac_meta_chua_dang_nhap_thi_may_tu_doc_chu(self):
+        self.moc({"lang": "zh", "cues": [[1.0, 1.5, "你好"]], "by": "moc:ocr"})
+        with mock.patch.dict(os.environ, {"LOI_GOC_MOC_OCR": "1"}):
+            quy_trinh.gather_cues(lib.get_item("a1"), "zh")
+        with mock.patch.object(quy_trinh.meta_web, "status", return_value={"logged_in_at": None}):
+            quy_trinh.gather_cues(lib.get_item("a1"), "zh")
+        self.assertEqual(self.cach, ["ocr", "ocr"])
+
+    def test_khong_co_phu_de_cung_hoac_loi_thi_nghe_bang_meta_nhu_cu(self):
+        self.moc(loi=quy_trinh.moc_phu_de.KhongCoPhuDe("Không thấy phụ đề in trên hình"))
+        self.meta()
+        ghi = {"steps": []}
+        cues, _l, by = quy_trinh.gather_cues(lib.get_item("a1"), "zh", ghi=ghi)
+        self.assertEqual((by, cues), ("meta", [[0.0, 2.0, "meta"]]))
+        self.assertEqual({x["key"]: x for x in ghi["steps"]}["src:moc"]["status"], "skip")
+        self.cach.clear()
+        quy_trinh.moc_phu_de.run.side_effect = RuntimeError("ffmpeg hỏng")
+        ghi = {"steps": []}
+        _c, _l, by = quy_trinh.gather_cues(lib.get_item("a1"), "zh", ghi=ghi)
+        self.assertEqual(by, "meta")
+        self.assertIn("ffmpeg hỏng", {x["key"]: x for x in ghi["steps"]}["src:moc"]["detail"])
+
+    def test_cong_tac_tat_thi_khong_cat_moc(self):
+        self.moc(loi=AssertionError("công tắc tắt thì không được gọi"))
+        self.meta()
+        with mock.patch.dict(os.environ, {"LOI_GOC_MOC_PHU_DE": "0"}):
+            _c, _l, by = quy_trinh.gather_cues(lib.get_item("a1"), "zh")
+        self.assertEqual((by, self.cach), ("meta", []))
+
+    def test_huy_thi_khong_roi_xuong_nguon_khac(self):
+        job = {"cancel": False}
+
+        def run(*a, **k):
+            job["cancel"] = True
+            raise RuntimeError("Đã huỷ")
+        p = mock.patch.object(quy_trinh.moc_phu_de, "run", side_effect=run)
+        p.start()
+        self.addCleanup(p.stop)
+        p2 = mock.patch.object(quy_trinh, "_transcribe_meta", side_effect=AssertionError("huỷ thì không nghe tiếp"))
+        p2.start()
+        self.addCleanup(p2.stop)
+        with self.assertRaises(RuntimeError):
+            quy_trinh.gather_cues(lib.get_item("a1"), "zh", job=job)
+
+    def test_cong_tac_mac_dinh_va_luu(self):
+        with mock.patch.dict(os.environ, {}, clear=False):
+            for k in ("LOI_GOC_MOC_PHU_DE", "LOI_GOC_MOC_OCR"):
+                os.environ.pop(k, None)
+            with mock.patch.object(nguon_loi_goc, "CONFIG_FILE", Path(self._tmp.name) / "loi_goc.json"):
+                d = nguon_loi_goc.doc()
+                self.assertEqual((d["moc_phu_de"], d["moc_ocr"]), (True, False), "mặc định: bật, Meta AI điền")
+                d = nguon_loi_goc.ghi(moc_ocr=True)
+                self.assertTrue(d["moc_ocr"])
+
+
+if __name__ == "__main__":
+    unittest.main()

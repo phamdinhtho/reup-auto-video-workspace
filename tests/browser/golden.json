@@ -163,6 +163,7 @@
         "OV_FLOW_TEXT",
         "OV_TOOLS",
         "OrientationSensor",
+        "PIPE_DOC_LAP_TEN",
         "PIPE_MANUAL_TEXT",
         "PIPE_NHOM",
         "PIPE_SHORT",
@@ -574,7 +575,7 @@
         "top-status",
         "top-status-t"
       ],
-      "elements": 648,
+      "elements": 658,
       "buttons": 16,
       "title": "Tổng quan · AutoReup"
     },
@@ -741,6 +742,7 @@
         "NavigatorManagedData",
         "OTPCredential",
         "OrientationSensor",
+        "PIPE_DOC_LAP_TEN",
         "PIPE_MANUAL_TEXT",
         "PIPE_NHOM",
         "PIPE_SHORT",
@@ -1721,9 +1723,9 @@
         "wp-url",
         "xl-head"
       ],
-      "elements": 1780,
+      "elements": 1787,
       "buttons": 117,
-      "title": "Quy trình · AutoReup"
+      "title": "Chạy thủ công · Xử lý video · AutoReup"
     },
     "download": {
       "exceptions": [],
@@ -6290,6 +6292,10 @@
         "nlg-help",
         "nlg-meta",
         "nlg-meta-hint",
+        "nlg-moc",
+        "nlg-moc-hint",
+        "nlg-moc-ocr",
+        "nlg-moc-ocr-hint",
         "nlg-note",
         "nlg-ocr",
         "nlg-qwen",
@@ -6364,7 +6370,7 @@
         "top-status",
         "top-status-t"
       ],
-      "elements": 600,
+      "elements": 607,
       "buttons": 59,
       "title": "AI dịch · AutoReup"
     },
@@ -6886,7 +6892,7 @@
         "value": {
           "found": true,
           "nodes": 717,
-          "html": 1761324718,
+          "html": -282194540,
           "state": 1935382485,
           "visible": 336,
           "controls": 139
@@ -6903,7 +6909,7 @@
         "value": {
           "found": true,
           "nodes": 759,
-          "html": 1596573218,
+          "html": 976649160,
           "state": -442550379,
           "visible": 387,
           "controls": 142
@@ -6918,7 +6924,7 @@
         "value": {
           "found": true,
           "nodes": 759,
-          "html": -162157872,
+          "html": -978051978,
           "state": -858398070,
           "visible": 212,
           "controls": 142
@@ -9225,6 +9231,7 @@
             "rows": [
               "Tải về Kho:done:0",
               "Lời gốc (phụ đề / chữ trên hình / nhận dạng giọng):none:1",
+              "Viết lại tên và mô tả:paused:2",
               "Dịch:none:1",
               "Lồng tiếng và trộn âm:none:1",
               "Dựng video:none:1",
@@ -9248,6 +9255,7 @@
             "rows": [
               "Tải về Kho:done:0",
               "Lời gốc (phụ đề / chữ trên hình / nhận dạng giọng):none:0",
+              "Viết lại tên và mô tả:paused:1",
               "Dịch:none:0",
               "Lồng tiếng và trộn âm:none:0",
               "Dựng video:none:0",

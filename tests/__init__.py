@@ -11,6 +11,9 @@ os.environ.setdefault("TRINH_DUYET_HIEN", "0")
 # Không tự đọc phụ đề trên hình bằng RapidOCR mỗi lần test gọi `phu_de_meta.run` (chậm, kết quả theo máy); test của `chinh_gio_ocr` tự bật lại.
 os.environ.setdefault("META_CHINH_GIO_OCR", "0")
 
+# Không tự lấy lời theo mốc phụ đề in trên hình (`moc_phu_de`, giải mã cả video + RapidOCR) mỗi lần test gọi `gather_cues`; test của nó tự bật lại.
+os.environ.setdefault("LOI_GOC_MOC_PHU_DE", "0")
+
 # Không tạo ảnh bìa mới SỚM ở luồng nền mỗi lần test chạy một video (`quy_trinh._bat_dau_anh_bia_som` sẽ gọi AI tạo ảnh thật, và luồng nền ghi công đoạn
 # lẫn vào thứ tự mà test kiểm); test của ảnh bìa sớm (tests/tu_dong_hoa/test_anh_bia_som.py) tự bật lại.
 os.environ.setdefault("ANH_BIA_SOM", "0")

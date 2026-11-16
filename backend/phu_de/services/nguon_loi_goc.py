@@ -14,7 +14,12 @@ Nguồn lỗi hoặc không phản hồi thì tự chuyển xuống nguồn sau.
 - `deepseek_cuoi` (MẶC ĐỊNH BẬT, người dùng 14/11/2026: "DeepSeek ngoại lệ on/off nếu toàn bộ đều lỗi"): khi Meta AI, Grok, Qwen (và nhận dạng giọng nói tại máy nếu bật) đều không cho ra lời, mà video CÓ phụ đề
   cứng và DeepSeek (web chat, trang AI dịch) đã bật thì thử đọc chữ in trên hình như cách cuối. DeepSeek không nghe được âm thanh nên video không có chữ in trên hình thì công tắc này không có tác dụng.
 
-Biến môi trường ghi đè (ưu tiên hơn file): `LOI_GOC_META_NGHE=0|1`, `LOI_GOC_GROK_NGHE=0|1`, `LOI_GOC_QWEN_NGHE=0|1`, `LOI_GOC_OCR_AI=0|1`, `LOI_GOC_DEEPSEEK_CUOI=0|1`. Tra lúc gọi (không giữ trong biến cấp module) để test chặn được."""
+- `moc_phu_de` (MẶC ĐỊNH BẬT, người dùng 16/11/2026: "máy cắt sẵn các phụ đề trên video gốc ở các mili giây nào, gửi kèm trong prompt để Meta AI trả về cho đúng"): video có phụ đề
+  in trên hình thì lấy lời THEO MỐC của chính phụ đề (`moc_phu_de`), đứng TRƯỚC các nguồn nghe; video không có phụ đề cứng thì bỏ qua.
+- `moc_ocr` (MẶC ĐỊNH TẮT, người dùng chọn "làm 2 cách, mặc định Meta điền theo mốc"): chữ của từng mốc do máy tự đọc (OCR) thay vì Meta AI điền. Meta AI tắt hoặc chưa đăng nhập
+  thì cũng dùng OCR.
+
+Biến môi trường ghi đè (ưu tiên hơn file): `LOI_GOC_MOC_PHU_DE=0|1`, `LOI_GOC_MOC_OCR=0|1`, `LOI_GOC_META_NGHE=0|1`, `LOI_GOC_GROK_NGHE=0|1`, `LOI_GOC_QWEN_NGHE=0|1`, `LOI_GOC_OCR_AI=0|1`, `LOI_GOC_DEEPSEEK_CUOI=0|1`. Tra lúc gọi (không giữ trong biến cấp module) để test chặn được."""
 
 import os
 
@@ -24,8 +29,8 @@ from backend.shared.constants.cau_hinh import THU_MUC_DU_LIEU
 from backend.database.luu_tru import doc_json, ghi_json
 
 CONFIG_FILE = THU_MUC_DU_LIEU / "loi_goc.json"
-MAC_DINH = {"meta_nghe": True, "grok_nghe": True, "qwen_nghe": True, "ocr_ai": False, "deepseek_cuoi": True}
-_ENV = {"meta_nghe": "LOI_GOC_META_NGHE", "grok_nghe": "LOI_GOC_GROK_NGHE", "qwen_nghe": "LOI_GOC_QWEN_NGHE", "ocr_ai": "LOI_GOC_OCR_AI", "deepseek_cuoi": "LOI_GOC_DEEPSEEK_CUOI"}
+MAC_DINH = {"moc_phu_de": True, "moc_ocr": False, "meta_nghe": True, "grok_nghe": True, "qwen_nghe": True, "ocr_ai": False, "deepseek_cuoi": True}
+_ENV = {"moc_phu_de": "LOI_GOC_MOC_PHU_DE", "moc_ocr": "LOI_GOC_MOC_OCR", "meta_nghe": "LOI_GOC_META_NGHE", "grok_nghe": "LOI_GOC_GROK_NGHE", "qwen_nghe": "LOI_GOC_QWEN_NGHE", "ocr_ai": "LOI_GOC_OCR_AI", "deepseek_cuoi": "LOI_GOC_DEEPSEEK_CUOI"}
 
 
 def _doc_file() -> dict:
@@ -52,6 +57,16 @@ def _lay(khoa: str) -> bool:
     if env in ("0", "1"):
         return env == "1"
     return _lay_tu_file(khoa, _doc_file())
+
+
+def moc_phu_de_bat() -> bool:
+    """Video có phụ đề in trên hình thì lấy lời theo mốc của chính phụ đề (`moc_phu_de`) trước khi nghe (mặc định có)."""
+    return _lay("moc_phu_de")
+
+
+def moc_ocr_bat() -> bool:
+    """Chữ của từng mốc phụ đề do máy tự đọc (OCR) thay vì Meta AI điền (mặc định không: Meta AI điền)."""
+    return _lay("moc_ocr")
 
 
 def meta_nghe_bat() -> bool:
@@ -81,7 +96,7 @@ def ocr_ai_bat() -> bool:
 
 
 def doc() -> dict:
-    """{meta_nghe, grok_nghe, qwen_nghe, ocr_ai, deepseek_cuoi} đang hiệu lực (đã tính biến môi trường)."""
+    """{moc_phu_de, moc_ocr, meta_nghe, grok_nghe, qwen_nghe, ocr_ai, deepseek_cuoi} đang hiệu lực (đã tính biến môi trường)."""
     return {k: _lay(k) for k in MAC_DINH}
 
 
