@@ -543,8 +543,14 @@ def _save_jpeg(data: bytes, dst: Path) -> None:
         im.load()
     except Exception:
         raise GeminiWebError(f"Dữ liệu ảnh {LABEL} trả về không đọc được.") from None
+    im = im.convert("RGB")
+    try:                                                       # gỡ logo ngôi sao Gemini ở góc phải dưới (17/11/2026, xem xoa_logo_gemini): MỌI ảnh Gemini đi qua đây
+        from backend.ai.services import xoa_logo_gemini
+        im, _ = xoa_logo_gemini.xoa(im)
+    except Exception:
+        pass                                                   # gỡ hỏng thì lưu nguyên ảnh, không làm hỏng việc tạo ảnh
     dst.parent.mkdir(parents=True, exist_ok=True)
-    im.convert("RGB").save(dst, "JPEG", quality=92)
+    im.save(dst, "JPEG", quality=92)
 
 
 # ---------------------------------------------------------------- một lượt tạo ảnh
