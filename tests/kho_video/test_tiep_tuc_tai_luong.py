@@ -616,3 +616,32 @@ class MayChuTreoTest(unittest.TestCase):
             srv.server_close()
         self.assertEqual((used["url"], size), (b["url"], len(DATA)))
         self.assertTrue(any("không phản hồi" in r["text"] for r in self.job["log"]))
+
+    def _hai_luong_cung_may_chu_treo(self, bo_qua: int):
+        """Luồng chính và luồng thay thế cùng ở một máy chủ treo, rồi máy chủ tốt (cuối): trả (số lần treo, giây, đã dùng máy chủ tốt)."""
+        port = self._treo()
+        srv, _ = _make_server("clean")
+        try:
+            a = {"url": f"http://127.0.0.1:{port}/upgcxcode/v1.m4s", "kiem_toc_do": True}
+            b = {"url": f"http://127.0.0.1:{port}/upgcxcode/v2.m4s", "kiem_toc_do": True}
+            c = {"url": f"http://127.0.0.1:{srv.server_address[1]}/upgcxcode/v2.m4s", "kiem_toc_do": True}
+            t0 = time.time()
+            with mock.patch.object(luu_vao_kho, "HAN_KET_NOI_MAY_CHU", 1), mock.patch.object(luu_vao_kho, "BO_QUA_MAY_CHU_TREO", bo_qua), \
+                    mock.patch.object(luu_vao_kho, "STREAM_CHUNK", 1024 * 1024):
+                _, used = luu_vao_kho._download_with_fallback(a, [b, c], {}, self.dest, self.job, 0, 100, {}, True)
+            giay = time.time() - t0
+        finally:
+            srv.shutdown()
+            srv.server_close()
+        return sum("không phản hồi" in r["text"] for r in self.job["log"]), giay, used["url"] == c["url"]
+
+    def test_host_that_just_hung_is_skipped_for_the_next_stream(self):
+        so_lan_treo, giay, dung_may_chu_tot = self._hai_luong_cung_may_chu_treo(300)
+        self.assertEqual(so_lan_treo, 1)                  # luồng thay thế ở cùng máy chủ treo bị bỏ qua, không chờ thêm một hạn
+        self.assertLess(giay, 2.5)
+        self.assertTrue(dung_may_chu_tot)
+
+    def test_hung_host_is_tried_again_once_the_skip_window_is_over(self):
+        so_lan_treo, _, dung_may_chu_tot = self._hai_luong_cung_may_chu_treo(0)
+        self.assertEqual(so_lan_treo, 2)
+        self.assertTrue(dung_may_chu_tot)

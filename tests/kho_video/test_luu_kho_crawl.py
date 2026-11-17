@@ -237,6 +237,36 @@ class RunJobTest(_LibraryCase):
         self.assertEqual((lib._jobs[job_id]["status"], tried), ("done", ["https://cdn.example/v.mp4", "https://cdn/ok"]))
         self.assertEqual(lib.find_by_key(key)["fps"], 24)
 
+    def test_bilibili_alternate_stream_also_tries_mirrors_before_the_origin_host(self):
+        """17/11/2026: hai mirror treo một lần là luồng thay thế chỉ còn máy chủ gốc (akamai, ~0,2 MB/s) tới hết video."""
+        job_id, url, platform, key = self._start("https://www.bilibili.com/video/BV1tmwRzdExn")
+        goc = "https://upos-hz-mirrorakam.akamaized.net/upgcxcode/1/2/{}.m4s?e=ky"
+        split = {"video": {"url": goc.format("hinh-chinh"), "ext": "mp4", "height": 1920, "short": 1080, "fps": 30},
+                 "audio": {"url": goc.format("tieng"), "ext": "m4a"},
+                 "alternates": {"video": [{"url": goc.format("hinh-phu"), "ext": "mp4", "height": 1920, "short": 1080, "fps": 25}],
+                                "audio": []}}
+        tried = []
+
+        def fake(url_, headers, dest, job, lo, hi, **kw):
+            host, ten = url_.split("/")[2], url_.split("/")[-1].split(".")[0]
+            tried.append((host, ten, "kiem_toc_do" if kw.get("toc_do_toi_thieu") else "kien_nhan"))
+            if ten == "hinh-chinh" or (ten == "hinh-phu" and host != "m2.bilivideo.com"):
+                raise RuntimeError("bị cắt")
+            return _fake_download(url_, headers, dest, job, lo, hi)
+
+        with mock.patch.object(save, "KHO_BILIBILI_MAY_CHU", ["m1.bilivideo.com", "m2.bilivideo.com"]), \
+                mock.patch.object(save, "phan_tich_hoac_bao_loi", return_value=("Bilibili", _data(direct_url=None, split=split))), \
+                mock.patch.object(save, "_download_stream", side_effect=fake), \
+                mock.patch.object(save, "_fetch_thumb", return_value=False), mock.patch.object(save, "_frame_thumb", return_value=False):
+            save._run_job(job_id, url, platform, key)
+        self.assertEqual(lib._jobs[job_id]["status"], "done")
+        self.assertEqual(tried, [
+            ("m1.bilivideo.com", "hinh-chinh", "kiem_toc_do"), ("m2.bilivideo.com", "hinh-chinh", "kiem_toc_do"),
+            ("upos-hz-mirrorakam.akamaized.net", "hinh-chinh", "kiem_toc_do"),
+            ("m1.bilivideo.com", "hinh-phu", "kiem_toc_do"), ("m2.bilivideo.com", "hinh-phu", "kiem_toc_do"),   # luồng thay thế cũng qua mirror
+            ("m1.bilivideo.com", "tieng", "kiem_toc_do")])
+        self.assertEqual(lib.find_by_key(key)["fps"], 25)
+
     def _fake_snap_file(self, name="Món ăn - Original.mp4"):
         src = self.root / "snaptmp"
         src.mkdir(exist_ok=True)

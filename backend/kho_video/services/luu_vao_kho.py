@@ -48,8 +48,11 @@ KHO_CHO_TRUC_TIEP = max(20, so_nguyen_moi_truong("LIBRARY_DIRECT_WAIT") or 75)
 
 # Máy chủ CDN thử trước khi tải luồng Bilibili (cùng luồng, chỉ đổi tên máy chủ trong link; BBDown cũng làm vậy). Đã đo
 # 19/10/2026 từ Việt Nam: estgcos/mirrorcos 4-6 MB/s bền (mirrorali đã bỏ 19/10/2026: có IP treo, người dùng thấy chậm); akamai bị cắt sau vài MB; mirror hải ngoại (*ov) 0,2-0,4 MB/s.
+# Đo lại 17/11/2026 (cùng luồng 1080p, 2 video, kết nối như app): mirror08c và mirrorhw (chỉ IPv4) lần nào cũng mở trong 0,3-1,4 giây,
+# 1,8-16 MB/s; estgcos và mirrorcos mở mất 1,3-22 giây (IPv6 có lúc treo), 3/8 lần quá HAN_KET_NOI_MAY_CHU, nên xếp sau.
 # Đặt BILIBILI_UPOS_HOSTS="a.bilivideo.com,b.bilivideo.com" để đổi danh sách, "0" để tắt (dùng nguyên link phân tích trả về).
-_MAY_CHU_BILIBILI_MAC_DINH = "upos-sz-estgcos.bilivideo.com,upos-sz-mirrorcos.bilivideo.com"
+_MAY_CHU_BILIBILI_MAC_DINH = ("upos-sz-mirror08c.bilivideo.com,upos-sz-mirrorhw.bilivideo.com,"
+                              "upos-sz-estgcos.bilivideo.com,upos-sz-mirrorcos.bilivideo.com")
 _may_chu_env = os.environ.get("BILIBILI_UPOS_HOSTS")
 KHO_BILIBILI_MAY_CHU = [] if _may_chu_env == "0" else [
     h.strip().lower() for h in (_may_chu_env or _MAY_CHU_BILIBILI_MAC_DINH).split(",") if h.strip().lower().endswith(".bilivideo.com")]
@@ -73,6 +76,10 @@ class _Cancelled(Exception):
 
 class _TooSlow(RuntimeError):
     """Tốc độ đo được cho thấy cả file sẽ vượt ngân sách thời gian (còn đường khác nhanh hơn để thử)."""
+
+
+class _KhongPhanHoi(_TooSlow):
+    """Máy chủ không trả header trong hạn cứng (_open_co_han): _download_with_fallback tạm bỏ qua máy chủ này."""
 
 
 def _open_co_han(ydl, url: str, headers: dict | None, han: float):
@@ -103,7 +110,7 @@ def _open_co_han(ydl, url: str, headers: dict | None, han: float):
     if "loi" in ket_qua:
         raise ket_qua["loi"]
     bo.set()
-    raise _TooSlow(f"Máy chủ không phản hồi sau {han:g} giây")
+    raise _KhongPhanHoi(f"Máy chủ không phản hồi sau {han:g} giây")
 
 
 def _ghi_nhat_ky(job: dict, noi_dung: str) -> None:
@@ -186,6 +193,8 @@ PARALLEL_MIN_BYTES = 8 * 1024 * 1024  # phần còn lại nhỏ hơn mức này 
 PARALLEL_NEVER = {"Bilibili"}         # nền tảng đã ghi nhận phạt nặng khi mở nhiều kết nối: luôn một kết nối
 TOC_DO_TOI_THIEU = 500_000          # B/s: luồng có `kiem_toc_do` chạy dưới mức này (sau TOC_DO_DO_SAU giây) thì bỏ, thử máy chủ kế
 HAN_KET_NOI_MAY_CHU = 10             # giây: máy chủ ưu tiên chưa trả header sau từng này thì bỏ (một IP treo có thể chờ cả 160 giây)
+BO_QUA_MAY_CHU_TREO = 300            # giây: máy chủ vừa không phản hồi thì các luồng sau của CÙNG tác vụ bỏ qua nó trong từng này
+                                     # (đã gặp 17/11/2026: estgcos treo cả lúc tải hình lẫn lúc tải tiếng 18 phút sau)
 TOC_DO_DO_SAU = 6                    # giây kể từ byte đầu tiên mới kiểm tốc độ (bỏ qua phần bùng nổ ở đầu)
 BUDGET_CHECK_AFTER = 8               # giây: sau từng này mới đo tốc độ để so với ngân sách thời gian
 SWITCH_TRIES = 3                     # khi còn đường khác (snapwc), chỉ thử tối đa từng này luồng trực tiếp trước khi chuyển
@@ -512,8 +521,12 @@ def _download_with_fallback(primary: dict, alternates: list, dl: dict, dest: Pat
     options = [primary, *alternates]
     if not last_patient:
         options = options[:SWITCH_TRIES]            # còn đường khác (snapwc): đừng mất cả phút thử hết các luồng
+    treo = job.setdefault("_may_chu_treo", {})      # máy chủ (netloc) -> lúc vừa không phản hồi trong tác vụ này
     for i, cand in enumerate(options):
         last = i == len(options) - 1
+        may_chu = urlparse(cand["url"]).netloc
+        if not last and cand.get("kiem_toc_do") and time.time() - treo.get(may_chu, 0) < BO_QUA_MAY_CHU_TREO:
+            continue                                # vừa treo với luồng trước: thử lại chỉ tốn thêm HAN_KET_NOI_MAY_CHU giây
         if deadline and time.time() >= deadline:
             raise _TooSlow("Hết thời gian dành cho luồng trực tiếp")
         job["stream"] = _ten_luong(cand)
@@ -532,6 +545,8 @@ def _download_with_fallback(primary: dict, alternates: list, dl: dict, dest: Pat
         except _Cancelled:
             raise
         except Exception as e:
+            if isinstance(e, _KhongPhanHoi):
+                treo[may_chu] = time.time()
             if last:
                 raise
             print(f"Luồng {cand.get('short') or cand.get('height') or 'tiếng'} bị đứng yên ({type(e).__name__}), đổi sang luồng khác ({i + 1}/{len(options) - 1})")
@@ -771,10 +786,12 @@ def _run_job(job_id: str, url: str, platform: str, key: str, profile_id: str | N
                     return luong_thay_the
                 return [a for a in luong_thay_the if (a.get("short") or 0) >= HIGH_QUALITY]
 
-            def dau_vao(luong: dict, thay_the: list) -> tuple:
-                """(luồng thử đầu, các luồng thử sau): cùng luồng ở các máy chủ CDN ưu tiên trước, rồi tới luồng thay thế."""
-                ung_vien = _ung_vien_may_chu(luong, platform, dl)
-                return ung_vien[0], [*ung_vien[1:], *thay_the]
+            def dau_vao(luong: dict, thay_the: list) -> tuple[dict, list]:
+                """(luồng thử đầu, các luồng thử sau): luồng chính rồi từng luồng thay thế, MỖI luồng thử ở các máy chủ CDN ưu
+                tiên trước, máy chủ gốc sau. Luồng thay thế cũng đi qua mirror: trước 17/11/2026 chúng chỉ có máy chủ gốc (akamai),
+                nên hai mirror treo một lần là cả tác vụ kẹt ~0,2 MB/s tới hết."""
+                ung_vien = [c for l in (luong, *thay_the) for c in _ung_vien_may_chu(l, platform, dl)]
+                return ung_vien[0], ung_vien[1:]
 
             def attempt_direct(patient: bool) -> dict:
                 """Tải luồng trực tiếp (hai file hình + tiếng, hoặc một file gộp sẵn). Ném lỗi nếu không tải được."""
