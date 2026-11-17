@@ -70,6 +70,7 @@ function tgRunBadge(l) {
 }
 
 // ---------------------------------------------------------------- dải ba tầng
+// Mỗi thẻ có bốn phần (đầu, vào/ra, số liệu, chân); CSS xếp chúng bằng subgrid nên phần cùng loại của ba thẻ luôn thẳng hàng.
 function tgRenderFlow() {
   const box = document.getElementById("tg-flow");
   box.textContent = "";
@@ -80,23 +81,24 @@ function tgRenderFlow() {
       tgEl("div", { class: "tg-stat" }, tgEl("b", null, tgNum(t.thong_ke && t.thong_ke[k])), tgEl("span", null, nhan)));
     const card = tgEl("button", {
       class: "tg-tier", type: "button", dataset: { tier: t.tang }, "aria-pressed": String(t.tang === TG.tier),
+      title: `Xem việc lịch của tầng ${t.ten}`,
       onclick: () => tgSelect(t.tang),
     },
       tgEl("div", { class: "tg-tier-head" },
         tgEl("span", { class: "tg-n", "aria-hidden": "true" }, String(t.stt)),
         tgEl("div", { class: "tg-tier-t" }, tgEl("b", null, t.ten), tgEl("span", null, t.tom_tat)),
         t.dang_chay ? tgEl("span", { class: "tg-live" }, tgEl("i"), "Đang chạy") : null),
-      tgEl("div", { class: "tg-io" },
-        tgEl("div", null, tgEl("span", null, "Vào"), t.vao),
-        tgEl("div", null, tgEl("span", null, "Ra"), t.ra)),
+      tgEl("dl", { class: "tg-io" },
+        tgEl("div", null, tgEl("dt", null, "Vào"), tgEl("dd", null, t.vao)),
+        tgEl("div", null, tgEl("dt", null, "Ra"), tgEl("dd", null, t.ra))),
       tgEl("div", { class: "tg-stats" }, stats),
       tgEl("div", { class: "tg-tier-foot" },
-        tgEl("span", null, `${bat.length}/${t.viec.length} việc lịch đang bật`),
-        tgEl("span", null, ke ? `Kế tiếp ${tgTime(ke)}` : "Chưa hẹn giờ")));
+        tgEl("span", { class: "tg-on", dataset: { on: bat.length ? "1" : "0" } }, tgEl("i", { "aria-hidden": "true" }), `${bat.length}/${t.viec.length} việc đang bật`),
+        tgEl("span", { class: "tg-next" }, iconEl("ui-clock"), ke ? `Kế tiếp ${tgTime(ke)}` : "Chưa hẹn giờ")));
     box.append(tgEl("li", { class: "tg-step" }, card));
     if (i < TG.tiers.length - 1) {
       box.append(tgEl("li", { class: "tg-link", "aria-hidden": "true" },
-        tgEl("span", { class: "tg-link-t" }, "Qua Kho"), iconEl("ui-chevron", "tg-link-ico")));
+        tgEl("span", { class: "tg-link-c" }, iconEl("ui-chevron", "tg-link-ico")), tgEl("span", { class: "tg-link-t" }, "Qua Kho")));
     }
   });
 }
@@ -104,39 +106,44 @@ function tgRenderFlow() {
 // ---------------------------------------------------------------- danh sách việc của tầng đang xem
 function tgRenderPanel() {
   const t = tgTier(TG.tier);
-  const tabs = document.getElementById("tg-tabs");
-  tabs.textContent = "";
-  for (const x of TG.tiers) {
-    tabs.append(tgEl("button", {
-      class: "tg-tab", type: "button", role: "tab", "aria-selected": String(x.tang === TG.tier),
-      onclick: () => tgSelect(x.tang),
-    }, tgEl("span", { class: "tg-n sm", "aria-hidden": "true" }, String(x.stt)), x.ten));
-  }
-  document.getElementById("tg-title").textContent = `Tầng ${t.stt} · ${t.ten}`;
-  document.getElementById("tg-sub").textContent = `${t.tom_tat}. Vào: ${t.vao.toLowerCase()}. Ra: ${t.ra.toLowerCase()}.`;
+  const bat = t.viec.filter((v) => v.bat).length;
+  document.getElementById("tg-eyebrow").textContent = `Tầng ${t.stt} · ${t.ten}`;
+  document.getElementById("tg-title").textContent = "Việc lịch";
+  document.getElementById("tg-sub").textContent = t.viec.length
+    ? `${t.viec.length} việc, ${bat} đang bật. Bật hoặc tắt từng việc bằng công tắc; "Chạy" chạy ngay một lần.`
+    : t.tom_tat + ".";
 
   const box = document.getElementById("tg-jobs");
   box.textContent = "";
   const empty = document.getElementById("tg-empty");
   empty.hidden = t.viec.length > 0;
-  empty.textContent = t.viec.length ? "" : "Tầng này chưa có việc lịch. Bấm \"Thêm việc\" để tạo; việc mới luôn ở trạng thái tắt cho tới khi bạn bật.";
+  empty.textContent = "";
+  if (!t.viec.length) {
+    empty.append(tgEl("b", null, "Tầng này chưa có việc lịch"),
+      tgEl("span", null, "Bấm \"Thêm việc\" để tạo. Việc mới luôn ở trạng thái tắt cho tới khi bạn bật."));
+  }
   if (t.viec.length) {
-    box.append(tgEl("div", { class: "tg-row tg-row-h", "aria-hidden": "true" },
-      tgEl("span", null, "Việc"), tgEl("span", null, "Lịch"), tgEl("span", null, "Kế tiếp"), tgEl("span", null, "Lần chạy cuối"), tgEl("span")));
+    const th = (txt) => tgEl("span", { role: "columnheader" }, txt);
+    box.append(tgEl("div", { class: "tg-row tg-row-h", role: "row" },
+      th("Việc"), th("Lịch"), th("Kế tiếp"), th("Lần chạy cuối"), tgEl("span", { role: "columnheader" }, tgEl("span", { class: "tg-sr" }, "Thao tác"))));
   }
   for (const v of t.viec) box.append(tgJobRow(t, v));
 
+  document.getElementById("tg-h-sub").textContent = `Tầng ${t.ten}`;
   const hist = document.getElementById("tg-history");
   hist.textContent = "";
-  const ls = TG.history || [];
-  if (!ls.length) hist.append(tgEl("p", { class: "hint" }, "Chưa có lần chạy nào."));
-  for (const l of ls.slice(0, 12)) {
+  const ls = (TG.history || []).slice(0, 12);
+  hist.style.setProperty("--tg-h-rows", String(Math.max(1, Math.ceil(ls.length / 2)))); // số hàng khi lịch sử chia hai cột (CSS)
+  if (!ls.length) hist.append(tgEl("p", { class: "tg-h-empty" }, "Tầng này chưa có lần chạy nào."));
+  for (const l of ls) {
     const [state, text] = l.trang_thai === "loi" ? ["error", "Lỗi"] : l.trang_thai === "chay" ? ["running", "Đang chạy"] : ["done", "Xong"];
-    hist.append(tgEl("div", { class: "tg-hrow" },
+    const msg = l.loi || tgBrief(l.ket_qua);
+    hist.append(tgEl("div", { class: "tg-hrow", dataset: { state } },
       stateBadge(state, text),
-      tgEl("b", null, l.ten),
-      tgEl("span", { class: "tg-muted" }, `${l.kieu === "tay" ? "Chạy tay" : "Tự động"} · ${tgTime(l.bat_dau)}`),
-      tgEl("span", { class: "tg-hmsg" }, l.loi || tgBrief(l.ket_qua))));
+      tgEl("div", { class: "tg-hmain" },
+        tgEl("b", { title: l.ten }, l.ten),
+        tgEl("span", { class: "tg-hmsg", title: msg || null }, `${l.kieu === "tay" ? "Chạy tay" : "Tự động"}${msg ? ` · ${msg}` : ""}`)),
+      tgEl("time", { class: "tg-htime" }, tgTime(l.bat_dau))));
   }
 }
 
@@ -161,8 +168,9 @@ function tgJobRow(t, v) {
   const sw = tgEl("input", { type: "checkbox", role: "switch", "aria-label": `Bật hoặc tắt «${v.ten}»` });
   sw.checked = v.bat;
   sw.addEventListener("change", async () => {
-    if (sw.checked && v.loai === "dang_thanh_pham" &&
-        !window.confirm("Việc này ĐĂNG CÔNG KHAI thành phẩm lên các nơi đăng đã chọn theo lịch. Bật?")) { sw.checked = false; return; }
+    if (sw.checked && v.loai === "dang_thanh_pham" && !(await confirmDialog(
+      `Việc «${v.ten}» ĐĂNG CÔNG KHAI thành phẩm lên các nơi đăng đã chọn theo lịch. Bật lịch cho việc này?`,
+      { title: "Bật đăng công khai theo lịch", ok: "Bật lịch", danger: true }))) { sw.checked = false; return; }
     try { await tgApi("PUT", `/${t.tang}/viec/${v.id}`, { bat: sw.checked }); toast(sw.checked ? "Đã bật lịch" : "Đã tắt lịch"); }
     catch (e) { toast(e.message); }
     await tgLoad();
@@ -174,20 +182,21 @@ function tgJobRow(t, v) {
     setTimeout(tgLoad, 800);
   } }, iconEl("ui-play"), "Chạy");
   const sua = tgEl("button", { class: "btn secondary small icon-btn", type: "button", title: "Sửa", "aria-label": "Sửa", onclick: () => tgOpenDialog(v) }, iconEl("ui-edit"));
-  const xoa = tgEl("button", { class: "btn secondary small icon-btn", type: "button", title: "Xoá", "aria-label": "Xoá", onclick: async () => {
-    if (!window.confirm(`Xoá việc «${v.ten}» và lịch sử chạy của nó?`)) return;
+  const xoa = tgEl("button", { class: "btn secondary small icon-btn tg-del", type: "button", title: "Xoá", "aria-label": "Xoá", onclick: async () => {
+    if (!(await confirmDialog(`Xoá việc «${v.ten}» và lịch sử chạy của nó?`, { title: "Xoá việc lịch", ok: "Xoá", danger: true }))) return;
     try { await tgApi("DELETE", `/${t.tang}/viec/${v.id}`); } catch (e) { toast(e.message); }
     await tgLoad();
   } }, iconEl("ui-trash"));
   const last = v.lan_cuoi;
-  return tgEl("div", { class: "tg-row", dataset: { on: v.bat ? "1" : "0" } },
-    tgEl("div", { class: "tg-job" },
+  const kind = TG_KIND_LABEL[v.loai] || v.loai;
+  return tgEl("div", { class: "tg-row", role: "row", dataset: { on: v.bat ? "1" : "0" } },
+    tgEl("div", { class: "tg-job", role: "cell" },
       tgEl("label", { class: "tg-switch" }, sw, tgEl("i")),
-      tgEl("div", null, tgEl("b", null, v.ten), (TG_KIND_LABEL[v.loai] || v.loai) !== v.ten ? tgEl("span", { class: "tg-kind" }, TG_KIND_LABEL[v.loai] || v.loai) : null)),
-    tgEl("span", { class: "tg-cell", "data-l": "Lịch" }, tgSchedText(v)),
-    tgEl("span", { class: "tg-cell", "data-l": "Kế tiếp" }, v.bat && v.lan_toi ? tgTime(v.lan_toi) : tgEl("span", { class: "tg-muted" }, "Đang tắt")),
-    tgEl("span", { class: "tg-cell", "data-l": "Lần chạy cuối" }, tgRunBadge(last), last && last.loi ? tgEl("span", { class: "tg-err", title: last.loi }, last.loi) : null),
-    tgEl("div", { class: "tg-acts" }, chay, sua, xoa));
+      tgEl("div", null, tgEl("b", { title: v.ten }, v.ten), kind !== v.ten ? tgEl("span", { class: "tg-kind" }, kind) : null)),
+    tgEl("span", { class: "tg-cell", role: "cell", "data-l": "Lịch" }, tgSchedText(v)),
+    tgEl("span", { class: "tg-cell", role: "cell", "data-l": "Kế tiếp" }, v.bat && v.lan_toi ? tgTime(v.lan_toi) : tgEl("span", { class: "tg-muted" }, "Đang tắt")),
+    tgEl("span", { class: "tg-cell", role: "cell", "data-l": "Lần chạy cuối" }, tgRunBadge(last), last && last.loi ? tgEl("span", { class: "tg-err", title: last.loi }, last.loi) : null),
+    tgEl("div", { class: "tg-acts", role: "cell" }, chay, sua, xoa));
 }
 
 // ---------------------------------------------------------------- hộp thoại thêm / sửa
@@ -286,7 +295,9 @@ async function tgSave(ev) {
     luc: document.getElementById("tg-f-luc").value || "08:00",
     tham_so: tgCollectParams(loai),
   };
-  if (body.bat && loai === "dang_thanh_pham" && !window.confirm("Việc này ĐĂNG CÔNG KHAI thành phẩm theo lịch. Bật ngay?")) return;
+  if (body.bat && loai === "dang_thanh_pham" && !(await confirmDialog(
+    "Việc này ĐĂNG CÔNG KHAI thành phẩm theo lịch. Lưu và bật lịch ngay?",
+    { title: "Bật đăng công khai theo lịch", ok: "Lưu và bật", danger: true }))) return;
   const btn = document.getElementById("tg-dlg-save");
   btn.disabled = true;
   try {
@@ -334,4 +345,5 @@ for (const id of ["tg-dlg-close", "tg-dlg-cancel"]) document.getElementById(id).
 const _tgHash = (location.hash || "").slice(1);
 if (["luu_tru", "xu_ly", "studio"].includes(_tgHash)) TG.tier = _tgHash;
 tgLoad();
-setInterval(() => { if (!document.hidden && !document.getElementById("tg-dlg").open) tgLoad(); }, 5000);
+// Không làm mới khi đang mở bất kỳ hộp thoại nào (sửa việc, hộp xác nhận) để khỏi dựng lại bảng dưới tay người dùng.
+setInterval(() => { if (!document.hidden && !document.querySelector("dialog[open]")) tgLoad(); }, 5000);

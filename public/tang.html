@@ -25,29 +25,36 @@
           </div>
         </header>
 
-        <main>
+        <main class="tg-main">
           <div id="pbar" class="pbar" role="progressbar" aria-label="Tiến trình xử lý" aria-busy="true" hidden>
             <div class="pbar-track"><div class="pbar-fill"></div></div>
             <div class="pbar-label hint" aria-live="polite"></div>
           </div>
-          <ol id="tg-flow" class="tg-flow" aria-label="Chuỗi ba tầng"></ol>
+          <div id="tg-error" class="error" hidden></div>
+          <ol id="tg-flow" class="tg-flow" aria-label="Chuỗi ba tầng, bấm một tầng để xem việc lịch của nó"></ol>
 
-          <section class="card tg-panel" aria-labelledby="tg-title">
-            <div class="tg-panel-head">
-              <div class="tg-tabs" id="tg-tabs" role="tablist" aria-label="Chọn tầng"></div>
-              <button id="tg-new" class="btn" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-plus"/></svg>Thêm việc</button>
-            </div>
-            <div class="tg-intro">
-              <h2 id="tg-title"></h2>
-              <p id="tg-sub" class="hint"></p>
-            </div>
-            <div id="tg-error" class="error" hidden></div>
-            <div id="tg-jobs" class="tg-jobs"></div>
-            <div id="tg-empty" class="tg-empty" hidden></div>
+          <div class="tg-body">
+            <section class="card tg-panel" aria-labelledby="tg-title">
+              <header class="tg-panel-head">
+                <div class="tg-intro">
+                  <span id="tg-eyebrow" class="tg-eyebrow"></span>
+                  <h2 id="tg-title"></h2>
+                  <p id="tg-sub" class="tg-sub"></p>
+                </div>
+                <button id="tg-new" class="btn" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-plus"/></svg>Thêm việc</button>
+              </header>
+              <div id="tg-jobs" class="tg-jobs" role="table" aria-labelledby="tg-title"></div>
+              <div id="tg-empty" class="tg-empty" hidden></div>
+            </section>
 
-            <h3 class="tg-h3">Lần chạy gần đây</h3>
-            <div id="tg-history" class="tg-history"></div>
-          </section>
+            <aside class="card tg-side" aria-labelledby="tg-h-title">
+              <header class="tg-side-head">
+                <h3 id="tg-h-title">Lần chạy gần đây</h3>
+                <span id="tg-h-sub" class="tg-muted"></span>
+              </header>
+              <div id="tg-history" class="tg-history"></div>
+            </aside>
+          </div>
         </main>
 
         <footer>
