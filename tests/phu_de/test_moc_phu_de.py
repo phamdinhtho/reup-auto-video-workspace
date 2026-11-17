@@ -191,13 +191,14 @@ class RunTest(unittest.TestCase):
             gui["file"], gui["prompt"] = Path(path).name, prompt
             return "trang cũ 9 | không phải của lô này\n" + prompt + "\n1 | 你好啊朋友\n2 | (không xác định)"
 
-        def tiep(prompt, job, do_dai=None):
-            gui["tiep"] = prompt
+        def tiep(prompt, job, do_dai=None, nhan=None):
+            gui["tiep"], gui["nhan"] = prompt, nhan
             return prompt + "\n3 | 第三句话来啦"                         # số 4 bị bỏ sót
         res = self.chay(ask, tiep)
         self.assertEqual(gui["file"], "meta-nhe.mp4", "gửi bản nhẹ (hình đen + giọng) như Meta AI nghe thường")
         self.assertRegex(gui["prompt"], r"#1 (0\.9|1\.0|1\.1)s-2\.\ds\n#2 2\.\ds-")
         self.assertIn("Same video", gui["tiep"])
+        self.assertEqual(gui["nhan"], "Meta AI đang điền chữ theo mốc: lô 2/2", "lô sau không ghi nhầm là 'viết tiếp phần lời còn thiếu'")
         self.assertEqual(res["by"], "moc:meta")
         self.assertEqual([c[2] for c in res["cues"]], ["你好啊朋友", "这是第二句话", "第三句话来啦", "最后一句话了"])
         for (a, b, _x), c in zip(CAU, res["cues"]):
@@ -246,8 +247,45 @@ class RunTest(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             self.chay(ask)
         with mock.patch.object(mp, "cat_moc", side_effect=AssertionError("đã có mốc lưu ở điểm dừng, không cắt lại")):
-            res = self.chay(lambda path, prompt, job, do_dai=None: prompt + "\n1 | 一\n2 | 二", lambda prompt, job, do_dai=None: prompt + "\n3 | 三\n4 | 四")
+            res = self.chay(lambda path, prompt, job, do_dai=None: prompt + "\n1 | 一\n2 | 二", lambda prompt, job, do_dai=None, nhan=None: prompt + "\n3 | 三\n4 | 四")
         self.assertEqual([c[2] for c in res["cues"]], ["一", "二", "三", "四"])
+
+    def test_bao_tien_do_phan_may_tu_lam_sau_khi_meta_tra_loi(self):
+        """17/11/2026, người dùng: "chưa show phần xử lý hệ thống sau khi Meta trích xuất xong". Sau câu trả lời của Meta, máy đọc câu mẫu để kiểm rồi đọc lại tại máy
+        các câu Meta không điền được: hai việc này phải có chữ tiến độ riêng, không được nằm dưới dòng chờ Meta AI."""
+        class GhiLai(dict):
+            def __init__(self):
+                super().__init__()
+                self.cac_chu: list = []
+
+            def __setitem__(self, k, v):
+                super().__setitem__(k, v)
+                if k == "stage":
+                    self.cac_chu.append(v)
+        job = GhiLai()
+
+        def ask(path, prompt, job, do_dai=None):                      # cả lô điền lệch mốc: phải đọc lại cả 4 câu tại máy
+            job["stage"] = "Meta AI đang nghe video..."
+            return prompt + "\n1 | 既然不欢迎那我走\n2 | 等一下小兄弟\n3 | 毕竟大家不认识\n4 | 我提个折中方案"
+        with mock.patch.object(mp, "LO_MOC", 4), mock.patch.object(meta_web, "ask_video", side_effect=ask):
+            res = mp.run(job, lib.get_item("a1"), "zh", mp.CACH_META)
+        self.assertIn("Meta AI điền 0/4 câu", res["ghi_chu"])
+        sau_meta = job.cac_chu[job.cac_chu.index("Meta AI đang nghe video..."):]
+        doi_chieu = [c for c in sau_meta if c.startswith("Đối chiếu chữ Meta AI")]
+        self.assertEqual(doi_chieu[-1], "Đối chiếu chữ Meta AI với 4 câu mẫu máy tự đọc: lô 1/1 · Meta điền 4/4 câu · 1 lô lệch mốc")
+        self.assertIn("Máy tự đọc chữ phụ đề cho câu Meta AI không điền được hoặc lô lệch mốc: 4/4 câu", sau_meta)
+        self.assertEqual(sau_meta[-1], "Đang bỏ chữ đọc nhầm lặp lại và lưu lời gốc...")
+        from backend.giong_noi.services import long_tieng
+        self.assertEqual(len({long_tieng._khoa_giai_doan(c) for c in doi_chieu}), 1, "mọi lô gộp thành MỘT giai đoạn ở trang Kết quả")
+
+    def test_huy_trong_luc_may_doc_lai_thi_dung_khong_luu(self):
+        """Trước 17/11/2026 vòng đọc lại tại máy (cả chục phút ở video dài) không kiểm nút Huỷ."""
+        def ask(path, prompt, job, do_dai=None):
+            job["cancel"] = True                                      # người dùng bấm Huỷ ngay sau khi Meta trả lời
+            return prompt + "\n1 | 既然不欢迎那我走\n2 | 等一下小兄弟\n3 | 毕竟大家不认识\n4 | 我提个折中方案"
+        with mock.patch.object(mp, "LO_MOC", 4), mock.patch.object(meta_web, "ask_video", side_effect=ask), self.assertRaises(RuntimeError):
+            mp.run({}, lib.get_item("a1"), "zh", mp.CACH_META)
+        self.assertIsNone(lib.get_cues("a1"), "huỷ thì không lưu lời gốc")
 
     def test_video_khong_co_phu_de_cung_bao_khong_co_phu_de(self):
         tao_video(self.root / "Bilibili/K/v.mp4", co_phu_de=False)

@@ -146,9 +146,10 @@ def bo_loc(che_do: str, y0: int, hh: int, chi_so_mat_na: int, nguon: str = "[0:v
             f"[cpa][cpd]overlay=0:{y0}:eof_action=pass{ra}"]
 
 
-def cua_so_cho_muc(item: dict, job: dict | None = None) -> list | None:
+def cua_so_cho_muc(item: dict, job: dict | None = None, tien_do=None) -> list | None:
     """Các đoạn che cho một mục Kho: dùng kết quả dò đã lưu (lần đọc chữ trên hình) hoặc quét video ngay bây giờ rồi lưu lại.
-    None khi không dò được (video không có chữ viền tối): người gọi che bằng dải cố định."""
+    None khi không dò được (video không có chữ viền tối): người gọi che bằng dải cố định. `tien_do(0..1)`: báo tiến độ lúc phải quét
+    (video 71 phút mất ~5 phút; trước 17/11/2026 không báo gì nên giao diện đứng yên ở chữ của bước trước)."""
     from backend.kho_video.services import kho as lib
     from backend.shared.tac_vu.co_so_tac_vu import _do_file
     from backend.shared.constants.cau_hinh import THU_MUC_BIEN_TAP
@@ -165,7 +166,8 @@ def cua_so_cho_muc(item: dict, job: dict | None = None) -> list | None:
         work = THU_MUC_BIEN_TAP / "tmp" / tao_ma_moi()
         try:
             quet = vi_tri_chu.quet(video, int(info.get("width") or 0) or 720, int(info.get("height") or 0) or 1280, buoc,
-                                   job if job is not None else {}, work, luu_anh=False)
+                                   job if job is not None else {}, work, luu_anh=False,
+                                   **({"tong_khung": max(1, int(thoi_luong / buoc)), "tien_do": tien_do} if tien_do and thoi_luong and buoc else {}))
         finally:
             shutil.rmtree(work, ignore_errors=True)
         lib.save_scan(item["id"], key, buoc, quet["khung"])

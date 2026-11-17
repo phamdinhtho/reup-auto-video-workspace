@@ -586,6 +586,18 @@ def _translate_meta_plain(title: str, description: str, genre, note) -> tuple:
     return out[0], desc
 
 
+def _bao_chu(buoc_truoc: dict | None, chu: str) -> None:
+    """Chữ tiến độ CHUNG của video trong lần chạy quy trình (`st["stage"]`) lúc đang chuẩn bị, trước khi có tác vụ lồng tiếng: `_process_item` đặt hàm
+    `bao` vào `buoc_truoc`. Trước 17/11/2026 chữ này đứng yên ở "Đang nhận dạng giọng nói và dịch tên..." suốt lúc lấy lời gốc, dò vị trí phụ đề và viết
+    lại tên (cả nửa giờ với video 71 phút), và trang Kết quả gắn nó vào thẻ "Viết lại tên" như thể thẻ đó đang treo. Chỉ là hiển thị: lỗi thì bỏ qua."""
+    bao = (buoc_truoc or {}).get("bao")
+    if bao is not None and chu:
+        try:
+            bao(str(chu)[:200])
+        except Exception:
+            pass
+
+
 class _JobTheoDoi(dict):
     """Tác vụ tạm của MỘT nguồn lấy lời gốc (các hàm `_transcribe_item`, `_read_hard_subs`, `_transcribe_meta` tự dựng nó khi không có tác vụ nào được truyền
     vào): mỗi lần chúng ghi `job["stage"]` hoặc `job["percent"]` thì báo cho `ghi` (ghi vào bước con của nguồn đó: chữ tiến độ thành giai đoạn nhỏ cấp 3,
@@ -784,10 +796,12 @@ def gather_cues(item: dict, lang_hint: str | None, run: dict | None = None, job:
         if ghi is None:
             return None
         long_tieng._ghi_buoc(ghi, khoa, ten, status="running")
+        _bao_chu(ghi, f"Lấy lời gốc: {ten}...")
 
         def theo_doi(k: str, v) -> None:
             if k == "stage" and v:
                 long_tieng._ghi_buoc(ghi, khoa, detail=str(v))
+                _bao_chu(ghi, str(v))
             elif k == "percent" and isinstance(v, (int, float)) and not isinstance(v, bool):
                 long_tieng._ghi_buoc(ghi, khoa, percent=max(0, min(100, round(v))))
         return theo_doi
@@ -1119,6 +1133,7 @@ def _build_request(item: dict, opts: WorkflowOptions, run: dict | None = None, c
         det = {"lang": src_lang.split("-")[0], "by": "phụ đề"}
     cut_end = None
     if opts.cut_outro and platform == "Bilibili" and opts.render and cues:   # thẻ kênh cuối video Bilibili: cắt luôn video, tiếng và lời của nó
+        _bao_chu(buoc_truoc, "Đang tìm thẻ kênh ở cuối video Bilibili để cắt bỏ...")
         try:
             cut_end = doan_ket.tim_diem_cat(lib.source_path(item["id"])[0], float(item.get("duration") or 0))
         except Exception:
@@ -1133,15 +1148,34 @@ def _build_request(item: dict, opts: WorkflowOptions, run: dict | None = None, c
         job = {"cancel": bool(run and run["cancel"])}
         if run is not None:
             run["pre_job"] = job
+        # Ghi thành MỘT bước con (công đoạn Lời gốc, xem `_buoc_theo_cong_doan`) kèm phần trăm: phải quét cả video nên video dài mất vài phút
+        # (71 phút: ~5 phút), trước 17/11/2026 việc này chạy ngầm, giao diện đứng yên ở chữ của bước trước.
+        ten_do = "Dò vị trí phụ đề gốc từng lúc (để che khi dựng video)"
+        if buoc_truoc is not None:
+            long_tieng._ghi_buoc(buoc_truoc, "phu-de-goc", ten_do, status="running", percent=0, detail="Đang quét video tìm chỗ có phụ đề in trên hình")
+        _bao_chu(buoc_truoc, "Đang dò vị trí phụ đề gốc từng lúc để che khi dựng video...")
+
+        def tien_do_do(f: float) -> None:
+            phan_tram = max(0, min(100, round(f * 100)))
+            if buoc_truoc is not None:
+                long_tieng._ghi_buoc(buoc_truoc, "phu-de-goc", percent=phan_tram)
+            _bao_chu(buoc_truoc, f"Đang dò vị trí phụ đề gốc từng lúc để che khi dựng video: {phan_tram}%")
+        loi_do = None
         try:
-            windows = che_phu_de.cua_so_cho_muc(item, job)
+            windows = che_phu_de.cua_so_cho_muc(item, job, tien_do=tien_do_do)
         except Exception as e:
             if (run and run["cancel"]) or job.get("cancel"):
+                if buoc_truoc is not None:
+                    long_tieng._ghi_buoc(buoc_truoc, "phu-de-goc", status="error", detail="Đã huỷ")
                 raise
-            windows = None                                       # không dò được: che bằng dải cố định như trước
+            windows, loi_do = None, _error_text(e)               # không dò được: che bằng dải cố định như trước
         finally:
             if run is not None:
                 run.pop("pre_job", None)
+        if buoc_truoc is not None:
+            long_tieng._ghi_buoc(buoc_truoc, "phu-de-goc", status="done", percent=100, detail=(
+                f"{len(windows)} đoạn che theo vị trí phụ đề từng lúc" if windows else
+                "Không dò được vị trí phụ đề: che bằng dải cố định ở đáy khung" + (f" ({loi_do[:100]})" if loi_do else "")))
         cover = cover.model_copy(update={"windows": windows})
         cover_auto = bool(windows)
     if not det:
@@ -1158,6 +1192,12 @@ def _build_request(item: dict, opts: WorkflowOptions, run: dict | None = None, c
     meta_cached = False
     hashtags = None                                          # None = chưa gợi ý (video tiếng Việt không qua bước viết tên): lúc đăng sẽ gợi ý bù
     t_meta = time.time()
+    buoc_meta = None                                         # bước con "meta" ghi RUNNING ngay (trang Kết quả thấy thẻ Viết lại tên đang chạy THẬT), xong thì cập nhật tại chỗ
+    if buoc_truoc is not None:
+        buoc_meta = {"key": "meta", "name": "Viết lại tên, mô tả và hashtag", "status": "running", "detail": "", "started": t_meta, "seconds": None}
+        buoc_truoc.setdefault("steps", []).append(buoc_meta)
+    if not is_vi:
+        _bao_chu(buoc_truoc, "Đang viết lại tên, mô tả và hashtag...")
     if is_vi:
         title_vi, desc_vi = title, desc
     else:
@@ -1169,15 +1209,19 @@ def _build_request(item: dict, opts: WorkflowOptions, run: dict | None = None, c
             _nho_chuoi(item, title, title_vi)
             hashtags = lib.get_meta_tags(item["id"], mkey)   # bản lưu từ trước khi có hashtag thì None
         else:
-            title_vi, desc_vi, hashtags = _ten_theo_chuoi(item, title, desc, opts.genre, opts.style_note, cues)
+            try:
+                title_vi, desc_vi, hashtags = _ten_theo_chuoi(item, title, desc, opts.genre, opts.style_note, cues)
+            except BaseException as e:
+                if buoc_meta is not None:                    # không để bước con nằm "đang chạy" mãi
+                    buoc_meta.update(status="error", detail=_error_text(e)[:200], seconds=round(time.time() - t_meta, 1))
+                raise
             if title and title_vi and title_vi != title:     # dịch được thật (không rơi về nguyên văn do lỗi dịch) thì lưu
                 lib.save_meta_vi(item["id"], mkey, title_vi, desc_vi, hashtags or None)
             hashtags = hashtags or None                      # rỗng = AI không trả hashtag: coi như chưa gợi ý để lúc đăng gợi ý bù
-    if buoc_truoc is not None:                               # công đoạn `meta` (bước độc lập, 16/11/2026): trang Kết quả video thấy tên cũ → tên mới
+    if buoc_meta is not None:                                # công đoạn `meta` (bước độc lập, 16/11/2026): trang Kết quả video thấy tên cũ → tên mới
         ct = ("Video đã là tiếng Việt: giữ tên và mô tả gốc" if is_vi else
               (f"Dùng lại bản đã viết · «{title_vi}»" if meta_cached else f"«{title}» → «{title_vi}»"))[:200]
-        buoc_truoc.setdefault("steps", []).append({"key": "meta", "name": "Viết lại tên, mô tả và hashtag", "status": "done", "detail": ct,
-                                                   "started": t_meta, "seconds": round(time.time() - t_meta, 1)})
+        buoc_meta.update(status="done", detail=ct, seconds=round(time.time() - t_meta, 1))
     base = lib._slug(title_vi, 120, "") or lib._slug(title, 120, "") or "video"
 
     langs = list(dict.fromkeys(opts.langs))
@@ -1819,8 +1863,10 @@ def _buoc_theo_cong_doan(steps) -> dict:
             dich = "voice"
         elif k == "meta":                                     # viết lại tên, mô tả và hashtag (ghi ở `_build_request`)
             dich = "meta"
-        elif k.startswith("src:") or k in ("transcript", "render", "qc"):   # `src:<nguồn>` = một nguồn lấy lời gốc (xem `gather_cues`)
-            dich = "transcript" if k.startswith("src:") else k
+        elif k.startswith("src:") or k == "phu-de-goc" or k in ("transcript", "render", "qc"):   # `src:<nguồn>` = một nguồn lấy lời gốc (xem `gather_cues`)
+            # `phu-de-goc` (dò vị trí phụ đề in trên hình để che, `_build_request`) chạy NGAY SAU lấy lời gốc, trước khi có tác vụ: để ở công đoạn Lời gốc chứ
+            # không ở Dựng video, vì công đoạn Dựng video chỉ có bước con này thì trang Kết quả coi nó đã XONG trong lúc còn đang dịch
+            dich = "transcript" if (k.startswith("src:") or k == "phu-de-goc") else k
         else:
             continue
         out.setdefault(dich, []).append(b)
@@ -1901,10 +1947,10 @@ def _process_item(item: dict, opts: WorkflowOptions, name: str, st: dict, run: d
         return
     # Đánh dấu ngay để chạy tay hay quy trình khác không lấy lại video này trong lúc chuẩn bị (nhận dạng, dịch có thể mất vài phút)
     lib.set_flow(item["id"], "running", langs=opts.langs, by=name, attempts=st["attempt"])
-    st.update(status="preparing", stage="Đang nhận dạng giọng nói và dịch tên...")
+    st.update(status="preparing", stage="Đang lấy lời gốc...")
     # Việc lấy lời gốc chạy TRƯỚC khi có tác vụ lồng tiếng nên các bước con của nó ghi vào `pre` (cùng danh sách với st["steps"]: trang Kết quả video thấy ngay
-    # trong lúc chạy) rồi mới gộp với bước của tác vụ; công đoạn `transcript` ghi "running" để biết nó mất bao lâu.
-    pre = {"steps": []}
+    # trong lúc chạy) rồi mới gộp với bước của tác vụ; công đoạn `transcript` ghi "running" để biết nó mất bao lâu. `bao`: chữ tiến độ chung (xem `_bao_chu`).
+    pre = {"steps": [], "bao": lambda chu: st.__setitem__("stage", chu)}
     st["steps"] = st["steps_truoc"] = pre["steps"]                # `steps_truoc` không ra API (`CAC_KHOA_MUC_QUY_TRINH_3` không có), chỉ để đọc tiến độ trực tiếp
     _mark(item["id"], opts, "running", ("transcript",))
     try:

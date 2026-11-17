@@ -407,6 +407,8 @@ def run(job: dict, item: dict, lang: str | None, cach: str = CACH_META) -> dict:
                     _kiem_tra_huy(job)
                     job["stage"], job["percent"] = f"Đang đọc chữ phụ đề tại máy: {i}/{len(cau)} câu", round(45.0 + 50.0 * i / len(cau), 1)
                 chu[i] = ocr(i)
+            job["stage"] = f"Đang đọc chữ phụ đề tại máy: {len(cau)}/{len(cau)} câu"
+        job["stage"] = "Đang bỏ chữ đọc nhầm lặp lại và lưu lời gốc..."
         chu = {**chu, **_bo_chu_lap({i: c for i, c in chu.items() if i in ocr_cache and c == ocr_cache[i]}, len(cau))}
         cues = [[c["tu"], round(max(0.3, c["den"] - c["tu"]), 3), chu[i]] for i, c in enumerate(cau) if chu.get(i)]
         if not cues:
@@ -420,6 +422,15 @@ def run(job: dict, item: dict, lang: str | None, cach: str = CACH_META) -> dict:
         return {"lang": lang, "cues": cues, "by": by, "ghi_chu": job["ghi_chu_moc"]}
     finally:
         shutil.rmtree(work, ignore_errors=True)
+
+
+def _chu_doi_chieu(k: int, so_lo: int, so_mau: int, co_chu: int, co_lo: int, so_lech: int) -> str:
+    """Chữ tiến độ lúc máy kiểm câu trả lời của lô `k`. Phần thay đổi chỉ là SỐ nên mọi lô là MỘT giai đoạn ở trang Kết quả (xem `long_tieng._khoa_giai_doan`)."""
+    return (f"Đối chiếu chữ Meta AI với {so_mau} câu mẫu máy tự đọc: lô {k + 1}/{so_lo} · Meta điền {co_chu}/{co_lo} câu · {so_lech} lô lệch mốc")
+
+
+def _chu_doc_lai(dem: int, can: int) -> str:
+    return f"Máy tự đọc chữ phụ đề cho câu Meta AI không điền được hoặc lô lệch mốc: {dem}/{can} câu"
 
 
 def _meta_dien(job, item, cau, lang, tong, ocr, ma, khoa, ck, work, ghi_chu) -> dict:
@@ -437,7 +448,8 @@ def _meta_dien(job, item, cau, lang, tong, ocr, ma, khoa, ck, work, ghi_chu) -> 
         if loi_meta:
             lo_ocr.add(k)
             continue
-        job["stage"], job["percent"] = f"Meta AI đang điền chữ theo mốc: lô {k + 1}/{len(cac_lo)}", round(45.0 + 45.0 * k / len(cac_lo), 1)
+        nhan_lo = f"Meta AI đang điền chữ theo mốc: lô {k + 1}/{len(cac_lo)}"
+        job["stage"], job["percent"] = nhan_lo, round(45.0 + 45.0 * k / len(cac_lo), 1)
         ma_ref = f"ref-{uuid.uuid4().hex[:10]}"
         loi_nho = prompt_moc([(i + 1, cau[i]["tu"], cau[i]["den"]) for i in lo], lang, ma_ref, dau=not da_gui)
         if not da_gui and nhe is None:
@@ -452,8 +464,8 @@ def _meta_dien(job, item, cau, lang, tong, ocr, ma, khoa, ck, work, ghi_chu) -> 
             if not da_gui:                                   # tin đầu của lần chạy này: gửi kèm video (chạy tiếp sau khi bị cắt ngang cũng phải gửi lại)
                 text = meta_web.ask_video(nhe, loi_nho, job, do_dai=tong)
                 da_gui = True
-            else:
-                text = meta_web.hoi_tiep(loi_nho, job, do_dai=tong)
+            else:                                            # lô sau: KHÔNG phải nhờ viết tiếp phần thiếu, nên ghi đúng việc đang chờ
+                text = meta_web.hoi_tiep(loi_nho, job, do_dai=tong, nhan=nhan_lo)
         except meta_web.MetaWebError as e:
             loi_meta = str(e)
             lo_ocr.add(k)
@@ -465,13 +477,19 @@ def _meta_dien(job, item, cau, lang, tong, ocr, ma, khoa, ck, work, ghi_chu) -> 
         meta = {i: tl[i + 1] for i in lo if (i + 1) in tl}
         co_chu = [i for i in lo if meta.get(i)]
         mau = co_chu[::max(1, len(co_chu) // SO_MAU)][:SO_MAU]
+        # Phần máy tự làm sau mỗi câu trả lời (17/11/2026, người dùng: "chưa show phần xử lý hệ thống sau khi Meta trích xuất xong"): đọc vài câu mẫu tại
+        # máy để biết Meta có điền đúng mốc không. Cùng một dòng chữ cho mọi lô (chỉ khác số) nên trang Kết quả gộp thành MỘT giai đoạn, kèm số lô lệch.
+        job["stage"] = _chu_doi_chieu(k, len(cac_lo), len(mau), len(co_chu), len(lo), so_lech)
         if _meta_lech(meta, {i: ocr(i) for i in mau}):
             lo_ocr.add(k)
             so_lech += 1
         else:
             da.update({i: meta.get(i) for i in lo})       # số Meta bỏ sót = None: OCR như không xác định
+        job["stage"] = _chu_doi_chieu(k, len(cac_lo), len(mau), len(co_chu), len(lo), so_lech)
         lib.save_checkpoint(ma, DIEM_DUNG, khoa, {**ck, "moc": [[c["tu"], c["den"]] for c in cau], "meta": {str(i): v for i, v in da.items()}, "lo_ocr": sorted(lo_ocr)})
     chu = {}
+    can = sum(1 for k, lo in enumerate(cac_lo) for i in lo if k in lo_ocr or not _DAU_THUA.sub("", da.get(i) or "").strip())
+    dem = 0
     for k, lo in enumerate(cac_lo):
         for i in lo:
             meta = _DAU_THUA.sub("", da.get(i) or "").strip() if k not in lo_ocr else ""
@@ -481,7 +499,13 @@ def _meta_dien(job, item, cau, lang, tong, ocr, ma, khoa, ck, work, ghi_chu) -> 
             else:
                 if k not in lo_ocr:
                     so_kxd += 1
+                if dem % 25 == 0:                            # câu Meta không điền / lô lệch mốc: đọc tại máy (~0,4 giây mỗi câu, cả video có thể ~10 phút)
+                    _kiem_tra_huy(job)                       # trước 17/11/2026 vòng này không báo tiến độ và bấm Huỷ cũng không dừng được
+                    job["stage"], job["percent"] = _chu_doc_lai(dem, can), round(90.0 + 9.0 * dem / max(1, can), 1)
+                dem += 1
                 chu[i] = ocr(i)
+    if can:
+        job["stage"] = _chu_doc_lai(can, can)
     ghi_chu.append(f"Meta AI điền {so_meta}/{len(cau)} câu")
     if so_kxd:
         ghi_chu.append(f"{so_kxd} câu Meta không xác định / bỏ sót: đọc chữ tại máy")

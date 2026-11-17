@@ -1069,15 +1069,21 @@ def _buoc_cam_xuc(job: dict, req: DubJob, cues: list, lib_item: str | None, boi_
         _ghi_buoc(job, "emotion", "Gắn nhãn cảm xúc", status="done", percent=100, detail=_tom_tat_nhan(nhan) + f" · nhãn do {'Qwen' if kho.cues_by(lib_item) == 'qwen' else 'Grok'} nghe từ giọng nói")
         return nhan
     _ghi_buoc(job, "emotion", "Gắn nhãn cảm xúc", status="running", percent=0, detail="đang chuẩn bị")
+    # Chữ tiến độ CHUNG của tác vụ cũng phải đổi: bước này chạy trước khi dịch nên trước 17/11/2026 tác vụ vẫn ghi "Đang chờ đến lượt..." suốt mấy phút gắn nhãn
+    job["stage"] = "Đang gắn nhãn cảm xúc cho giọng đọc..."
     dung_ai = chat_web.enabled()
     nho = None
     if lib_item:
         nho = {"doc": lambda: kho.get_checkpoint(lib_item, "cam_xuc", cam_xuc.KHOA_CK),
                "ghi": lambda d: kho.save_checkpoint(lib_item, "cam_xuc", cam_xuc.KHOA_CK, d)}
+
+    def tien_do(text: str, f: float) -> None:
+        job["stage"] = (text[:1].upper() + text[1:]) if text else job.get("stage")
+        _ghi_buoc(job, "emotion", status="running", percent=round(f * 100), detail=text)
     try:
         nhan, st = cam_xuc.gan_nhan(
             [c[2] for c in cues], boi_canh, GENRES[req.genre][0] if req.genre in GENRES else None, check=lambda: _kiem_tra_huy(job),
-            progress=lambda text, f: _ghi_buoc(job, "emotion", status="running", percent=round(f * 100), detail=text), nho=nho, dung_ai=dung_ai)
+            progress=tien_do, nho=nho, dung_ai=dung_ai)
     except Exception as e:
         _kiem_tra_huy(job)                                   # huỷ hay tạm dừng thì ném lại ở đây; còn lại là lỗi bất ngờ
         _ghi_buoc(job, "emotion", status="error", detail=f"không gắn được nhãn cảm xúc ({str(e)[:100]})")
@@ -1843,8 +1849,10 @@ GIAI_DOAN_TOI_DA = 30                                         # giai đoạn nh�
 
 
 def _khoa_giai_doan(chu: str) -> str:
-    """Khoá nhận ra "cùng một giai đoạn": bỏ số đếm và phần trăm, nên "đang dịch nháp 12/334 dòng" và "... 80/334 dòng" là MỘT giai đoạn."""
-    chu = re.sub(r"\d+\s*/\s*\d+", "", str(chu or ""))
+    """Khoá nhận ra "cùng một giai đoạn": bỏ số đếm, mốc giờ và phần trăm, nên "đang dịch nháp 12/334 dòng" và "... 80/334 dòng" là MỘT giai đoạn, "cắt mốc
+    59:40 / 1:11:45" và "cắt mốc 1:11:40 / 1:11:45" cũng vậy (trước 17/11/2026 mốc có thêm giờ thứ hai thành giai đoạn riêng)."""
+    chu = re.sub(r"\d+(?::\d+)+", "", str(chu or ""))
+    chu = re.sub(r"\d+\s*/\s*\d+", "", chu)
     chu = re.sub(r"\d+(?:[.,]\d+)?%?", "", chu)
     return re.sub(r"\s+", " ", chu).strip()
 

@@ -535,10 +535,12 @@ def _phan_moi(truoc: str, sau: str, prompt: str) -> str:
 
 
 @theo_doi("meta", "viết tiếp lời")
-def hoi_tiep(prompt: str, job: dict, do_dai: float | None = None) -> str:
+def hoi_tiep(prompt: str, job: dict, do_dai: float | None = None, nhan: str | None = None) -> str:
     """Gửi MỘT tin chữ (không kèm file) vào đoạn chat ĐANG MỞ của lần `ask_video` vừa xong, rồi trả phần chữ mới của câu trả lời (người dùng 14/11/2026: lời chép thiếu thì "gọi ngay
     đoạn chat đó để tiếp tục"). Trình duyệt còn giữ trang sau lần nghe (`IDLE_CLOSE`); trang không còn ở một đoạn chat thì mở lại đoạn chat gần nhất đã nhớ, không có thì báo lỗi (KHÔNG mở chat mới
-    vì chat mới không còn video để viết tiếp). Câu trả lời không có dòng lời thoại nào cũng là kết quả hợp lệ (AI không có gì để thêm): trả phần chữ đó."""
+    vì chat mới không còn video để viết tiếp). Câu trả lời không có dòng lời thoại nào cũng là kết quả hợp lệ (AI không có gì để thêm): trả phần chữ đó.
+    `nhan`: chữ tiến độ trong lúc chờ trả lời khi tin này KHÔNG phải nhờ viết tiếp (lời theo mốc gửi lô kế tiếp: "Meta AI đang điền chữ theo mốc: lô 3/8"); bỏ trống thì
+    ghi "đang viết tiếp phần lời còn thiếu" như trước."""
     from backend.shared.tac_vu.co_so_tac_vu import _kiem_tra_huy
     han_tra_loi = max(ANSWER_TIMEOUT, int((do_dai or 0) * ANSWER_HE_SO))
     if not _browser_lock.acquire(timeout=QUEUE_TIMEOUT):
@@ -556,7 +558,7 @@ def hoi_tiep(prompt: str, job: dict, do_dai: float | None = None) -> str:
         time.sleep(0.5)
         if chat_web._eval(cdp, sid, _SEND_CLICK) is not True:
             raise MetaWebError("Không bấm được nút Gửi của Meta AI.")
-        job["stage"] = "Meta AI đang viết tiếp phần lời còn thiếu..."
+        job["stage"] = nhan or "Meta AI đang viết tiếp phần lời còn thiếu..."
         time.sleep(1.5)
         echo = chat_web._eval(cdp, sid, "document.body.innerText") or ""
         t_send, last, changed, da_tra_loi = time.time(), echo, time.time(), False
