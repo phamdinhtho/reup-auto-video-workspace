@@ -43,7 +43,12 @@ class _KhachDevTools:
     def __init__(self, url: str):
         from websockets.sync.client import connect
 
-        self.ws = connect(url, max_size=32 * 1024 * 1024, open_timeout=10)
+        # `max_queue=None`: luồng nền của `websockets` luôn đọc hết socket. Với mặc định 16, đủ 16 sự kiện DevTools chưa ai lấy (cửa sổ đăng bài
+        # giữ lại, cửa sổ AI đang rảnh, trang bật Page/Network vẫn bắn sự kiện) thì luồng đọc DỪNG, khung pong của keepalive kẹt sau các sự kiện đó,
+        # sau ~40 giây thư viện tự đóng kết nối ("keepalive ping timeout", 1011) và `close()` treo thêm 10 giây vì không đọc được khung đóng.
+        # Đã tái hiện 18/11/2026 bằng Edge thật (trang console.log 5 lần/giây, giữ kết nối 20 giây không đọc). Sự kiện tồn đọng nằm trong bộ nhớ
+        # tới lần `call()` kế tiếp; kết nối giữ lâu chỉ có cửa sổ AI (đóng sau vài phút rảnh) và cửa sổ đăng bài (chỉ bật Page) nên không đáng kể.
+        self.ws = connect(url, max_size=32 * 1024 * 1024, open_timeout=10, max_queue=None)
         self.n = 0
         self.su_kien: list = []                      # sự kiện DevTools (có `method`, không phải phản hồi lệnh) đã nhận mà chưa ai lấy; giữ tối đa `SU_KIEN_TOI_DA` cái
 
