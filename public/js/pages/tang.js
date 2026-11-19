@@ -90,9 +90,13 @@ function tgKetQua(loai, l) {
   // Lần chạy trước 14/11/2026: việc chạy quy trình trả ngay khi vừa bắt đầu (chưa chờ xong) nên kết quả lưu là một lần chạy "running" cũ
   if (o.status === "running") return { state: "none", text: "Đã bắt đầu", msg: "Kết quả của lần đó xem ở trang Quy trình" };
   if (loai === "crawl_mot_kenh" || loai === "quet_kenh" || "luu" in o) {
-    if (o.loi) return { state: "error", text: `Lỗi ${o.loi} video`, msg: `lưu ${o.luu || 0}, bỏ qua ${o.bo_qua || 0}` };
-    return o.luu ? { state: "done", text: `Lưu ${o.luu} video mới`, msg: o.bo_qua ? `bỏ qua ${o.bo_qua} đã có` : "" }
-      : { state: "none", text: "Không có video mới", msg: o.bo_qua ? `${o.bo_qua} video mới nhất đều đã có trong Kho` : "" };
+    // `bo_sung` (việc lấy video một kênh bật "tự lấy thêm video cũ"): {can, luu, het, loi}
+    const bs = o.bo_sung && typeof o.bo_sung === "object" ? o.bo_sung : null;
+    const cu = bs ? bs.luu || 0 : 0;
+    const ghiBs = bs ? (bs.loi ? `lấy thêm video cũ lỗi: ${bs.loi}` : cu ? `lấy thêm ${cu} video cũ` : bs.het ? "đã quét hết kênh, không còn video cũ để lấy thêm" : "") : "";
+    if (o.loi) return { state: "error", text: `Lỗi ${o.loi} video`, msg: [`lưu ${o.luu || 0}, bỏ qua ${o.bo_qua || 0}`, ghiBs].filter(Boolean).join(" · ") };
+    if (o.luu || cu) return { state: "done", text: `Lưu ${(o.luu || 0) + cu} video`, msg: [o.luu ? `${o.luu} video mới` : "", ghiBs].filter(Boolean).join(" · ") };
+    return { state: "none", text: "Không có video mới", msg: ghiBs || (o.bo_qua ? `${o.bo_qua} video mới nhất đều đã có trong Kho` : "") };
   }
   if ("xep" in o) {
     if (o.loi && o.loi.length) return { state: "error", text: "Lỗi đăng", msg: String(o.loi[0]) };
@@ -212,6 +216,11 @@ function dpActions(ds) {
     } else if (h.kieu === "tao_viec" && TG_TANG_TEN[h.tang]) {
       ra.push(tgEl("button", { type: "button", class: "btn small", onclick: () => tgOpenDialog(null, h.tang, { loai: h.loai, ten: h.ten, tham_so: h.tham_so || {} }) },
         iconEl("ui-plus"), h.nhan));
+    } else if (h.kieu === "sua_viec" && TG_TANG_TEN[h.tang]) {      // mở hộp thoại sửa đúng việc đó (ví dụ để bật "tự lấy thêm video cũ")
+      ra.push(tgEl("button", { type: "button", class: "btn small", onclick: () => {
+        const v = (tgTier(h.tang) || { viec: [] }).viec.find((x) => x.id === h.id);
+        if (v) tgOpenDialog(v, h.tang); else toast("Việc này không còn, hãy tải lại trang");
+      } }, iconEl("ui-edit"), h.nhan));
     }
   }
   return ra;
@@ -367,8 +376,17 @@ function tgParamsUI(loai, tham) {
     return tgEl("label", { class: "e-field" }, label, s);
   };
   if (loai === "crawl_mot_kenh") {
+    const boSung = tgEl("input", { id: "tg-p-bo-sung", type: "checkbox", checked: !!tham.tu_bo_sung });
+    const nguong = tgEl("label", { class: "e-field" }, "Lấy thêm khi số video CHƯA XỬ LÝ của kênh trong Kho ít hơn",
+      tgEl("input", { id: "tg-p-nguong", class: "text-input", type: "number", min: "1", max: "20", value: tham.nguong || 2 }));
+    const dongBo = () => { nguong.hidden = !boSung.checked; };
+    boSung.addEventListener("change", dongBo);
     box.append(sel("tg-p-kenh", "Kênh", TG.refs.kenh.map((p) => [p.id, `${p.name || p.id} · ${p.platform}`]), tham.profile_id, "Chưa có kênh đã lưu"),
-      tgEl("label", { class: "e-field" }, "Số video mỗi lần", tgEl("input", { id: "tg-p-limit", class: "text-input", type: "number", min: "1", max: "200", value: tham.limit || 20 })));
+      tgEl("label", { class: "e-field" }, "Số video mới nhất xem mỗi lần", tgEl("input", { id: "tg-p-limit", class: "text-input", type: "number", min: "1", max: "200", value: tham.limit || 20 })),
+      tgEl("label", { class: "check" }, boSung, " Tự lấy thêm video CŨ khi kênh sắp hết video để xử lý"),
+      nguong,
+      tgEl("p", { class: "hint" }, "Lấy video mới xong mà Kho còn ít hơn số trên video chưa xử lý của kênh thì đi tiếp xuống các video cũ hơn (từ chỗ lần trước dừng) và lưu thêm cho đủ, để khâu Xử lý không bị cạn video. Bilibili đi được hết kênh (cùng cách đọc danh sách với trang Kênh đã lưu), có nghỉ giữa các video."));
+    dongBo();
   } else if (loai === "chay_quy_trinh") {
     box.append(sel("tg-p-qt", "Quy trình", TG.refs.quy_trinh.map((w) => [w.id, w.name]), tham.workflow_id, "Chưa có quy trình"),
       tgEl("p", { class: "hint" }, "Quy trình chỉ xử lý video đã có trong Kho rồi lưu thành phẩm; lấy video về Kho là việc của tầng Lưu trữ, đăng là việc của tầng Studio."));
@@ -389,7 +407,10 @@ function tgParamsUI(loai, tham) {
 
 function tgCollectParams(loai) {
   const v = (id) => (document.getElementById(id) || {}).value;
-  if (loai === "crawl_mot_kenh") return { profile_id: v("tg-p-kenh"), limit: Number(v("tg-p-limit")) };
+  if (loai === "crawl_mot_kenh") {
+    const boSung = document.getElementById("tg-p-bo-sung").checked;
+    return { profile_id: v("tg-p-kenh"), limit: Number(v("tg-p-limit")), tu_bo_sung: boSung, nguong: Number(v("tg-p-nguong")) || 2 };
+  }
   if (loai === "chay_quy_trinh") return { workflow_id: v("tg-p-qt") };
   if (loai === "dang_thanh_pham") {
     return { dich_ids: [...document.querySelectorAll(".tg-p-dich:checked")].map((c) => c.value), limit: Number(v("tg-p-limit")), nhan_ai: document.getElementById("tg-p-ai").checked, quy_trinh: v("tg-p-qt-loc") || "" };

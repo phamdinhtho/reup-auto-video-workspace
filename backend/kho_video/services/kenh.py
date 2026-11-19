@@ -349,6 +349,16 @@ def _list_ytdlp(profile: dict, limit: int, offset: int, popular: bool = False) -
     return items, ordered
 
 
+def video_theo_con_tro(profile: dict, limit: int, con_tro: int = 0) -> tuple:
+    """Video của kênh từ MỚI tới CŨ bắt đầu ở `con_tro`, đi được HẾT kênh (Bilibili qua API wbi `space/wbi/arc/search` như giao diện
+    Kênh đã lưu, không bị giới hạn 30 video mới nhất như `list_profile_videos`). Dùng cho việc lấy thêm video CŨ của tầng Lưu trữ
+    (người dùng chọn dùng API wbi 20/11/2026). Trả `([(video, con_tro_sau_no)], het)`; con trỏ cùng nghĩa với `browse_profile_videos`
+    (Bilibili: trang * 30 + vị trí; YouTube/TikTok: số video đã đi qua)."""
+    ghi = {"stale": None, "total": None, "xep_dung": True}
+    lay = _lay_bilibili(profile, "new", ghi) if profile["platform"] == "Bilibili" else _lay_ytdlp(profile, "new", ghi)
+    return lay(max(0, int(con_tro)), max(1, int(limit)))
+
+
 def list_profile_videos(profile: dict, limit: int, offset: int = 0) -> list:
     """Video MỚI NHẤT của kênh (crawl và Lịch dùng). Giao diện Kênh đã lưu dùng `browse_profile_videos`."""
     if profile["platform"] == "Bilibili":

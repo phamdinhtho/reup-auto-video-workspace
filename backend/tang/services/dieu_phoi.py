@@ -111,7 +111,7 @@ def _khau_lay(w: dict, kenh: list, viec_luu_tru: list) -> dict:
         if not vs and not any(v["bat"] for v in quet):
             cho.append(f"Chưa có việc lấy video cho kênh {ten}")
             hd.append({"kieu": "tao_viec", "tang": "luu_tru", "loai": "crawl_mot_kenh", "ten": f"Lấy video: {ten}"[:80],
-                       "tham_so": {"profile_id": p["id"], "limit": LAY_MAC_DINH}, "nhan": f"Tạo việc lấy video cho {ten}"})
+                       "tham_so": {"profile_id": p["id"], "limit": LAY_MAC_DINH, "tu_bo_sung": True, "nguong": 2}, "nhan": f"Tạo việc lấy video cho {ten}"})
         elif vs and not any(v["bat"] for v in vs) and not any(v["bat"] for v in quet):
             cho.append(f"Việc lấy video của kênh {ten} đang tắt")
     for v in viec + quet:
@@ -122,10 +122,23 @@ def _khau_lay(w: dict, kenh: list, viec_luu_tru: list) -> dict:
             loi.append(f"«{v['ten']}» lỗi lúc {_gio(lc.get('bat_dau'))}: {(lc.get('loi') or 'không rõ')[:200]}")
         elif lc.get("trang_thai") == "xong":
             da_chay = True
-            luu_gan += _ket_qua(lc).get("luu") or 0
+            kq = _ket_qua(lc)
+            luu_gan += (kq.get("luu") or 0) + ((kq.get("bo_sung") or {}).get("luu") or 0)
+            if (kq.get("bo_sung") or {}).get("loi"):
+                loi.append(f"«{v['ten']}» lấy thêm video cũ lỗi: {kq['bo_sung']['loi'][:200]}")
     viec += [v for v in quet if v not in viec]
     if not loi and da_chay and not luu_gan and not con:
-        cho.append("Kênh không có video mới: lần lấy gần nhất lưu 0 video và Kho đã hết video chờ xử lý")
+        chua_bat = [v for v in viec if v["loai"] == "crawl_mot_kenh" and v["bat"] and not (v.get("tham_so") or {}).get("tu_bo_sung")]
+        het = [v for v in viec if (_ket_qua(v.get("lan_cuoi")).get("bo_sung") or {}).get("het")]
+        if chua_bat:
+            cho.append("Kênh không có video mới: lần lấy gần nhất lưu 0 video và Kho đã hết video chờ xử lý. "
+                       "Bật «Tự lấy thêm video cũ» để lấy tiếp các video cũ hơn của kênh")
+            hd.append({"kieu": "sua_viec", "tang": "luu_tru", "id": chua_bat[0]["id"], "nhan": "Bật tự lấy thêm video cũ"})
+        elif het:
+            cho.append("Kênh không còn video mới hay cũ nào chưa lấy: đã quét hết kênh. Thêm kênh nguồn khác cho quy trình")
+            hd.append({"kieu": "lien_ket", "nhan": "Mở trang Quy trình", "href": f"schedule.html?wf={quote(w.get('name') or '')}"})
+        else:
+            cho.append("Kênh không có video mới: lần lấy gần nhất lưu 0 video và Kho đã hết video chờ xử lý")
     tom = f"Kho còn {con} video chờ xử lý" + (f" · lần lấy gần nhất lưu {luu_gan} video" if da_chay else "")
     k = _khau("lay_video", "Lấy video vào Kho", loi, cho, tom, viec, hd, {"con_cho": con, "luu_gan": luu_gan})
     k["tu_dong"] = tu_dong

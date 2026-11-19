@@ -286,7 +286,8 @@ class CaChuyenQuyTrinhCu(unittest.TestCase):
         self.assertEqual((kq["kenh"], kq["dang"], kq["ghi_chu"]), (2, 1, []))
         crawl = lich_tang.danh_sach("luu_tru")
         self.assertEqual([(v["loai"], v["tham_so"], v["bat"]) for v in crawl],
-                         [("crawl_mot_kenh", {"profile_id": "k1", "limit": 7}, False), ("crawl_mot_kenh", {"profile_id": "k2", "limit": 7}, False)])
+                         [("crawl_mot_kenh", {"profile_id": "k1", "limit": 7, "tu_bo_sung": False, "nguong": 2}, False),
+                          ("crawl_mot_kenh", {"profile_id": "k2", "limit": 7, "tu_bo_sung": False, "nguong": 2}, False)])   # tự lấy thêm video cũ: mặc định tắt
         dang = lich_tang.danh_sach("studio")
         self.assertEqual([(v["loai"], v["bat"], v["tham_so"]) for v in dang],
                          [("dang_thanh_pham", False, {"dich_ids": ["d1", "d2"], "limit": 2, "nhan_ai": True, "quy_trinh": "Dịch A"})])   # chỉ thành phẩm của quy trình đó

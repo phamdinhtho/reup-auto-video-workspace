@@ -27,6 +27,7 @@ def _crawl_public(c: dict) -> dict:
     keys = ("id", "profile_id", "name", "platform", "limit", "offset", "status", "total", "done", "saved", "skipped",
             "failed", "current", "error", "errors", "log", "created")
     out = {k: c[k] for k in keys if k != "log"}
+    out["cu"], out["het"] = bool(c.get("cu")), bool(c.get("het"))    # lấy video cũ (tầng Lưu trữ "tự lấy thêm"); đã quét tới cuối kênh
     out["log"] = c.get("log") or []        # trạng thái dựng bởi mã cũ/test có thể chưa có nhật ký
     out["finished_at"] = c.get("finished_at")   # None khi còn chạy
     return out
@@ -58,12 +59,17 @@ def _next_to_save(videos: list, after: int) -> str | None:
 
 
 def _run_crawl(crawl_id: str, profile: dict) -> None:
-    from backend.kho_video.services.kenh import list_profile_videos   # nhập muộn: tránh phụ thuộc vòng
+    from backend.kho_video.services.kenh import list_profile_videos, video_theo_con_tro   # nhập muộn: tránh phụ thuộc vòng
 
     c = _crawls[crawl_id]
     videos = None
+    con_tro: list = []                                    # đường lấy video cũ: con trỏ ngay sau từng video (mốc "đã quét tới")
     try:
-        videos = list_profile_videos(profile, c["limit"], c["offset"])
+        if c.get("cu"):                                   # đi từ con trỏ xuống video cũ hơn, hết kênh thì `het`
+            cap, c["het"] = video_theo_con_tro(profile, c["limit"], c["offset"])
+            videos, con_tro = [v for v, _ in cap], [ct for _, ct in cap]
+        else:
+            videos = list_profile_videos(profile, c["limit"], c["offset"])
         if c["cancel"]:
             c["status"] = "cancelled"
             return
@@ -116,6 +122,8 @@ def _run_crawl(crawl_id: str, profile: dict) -> None:
                 c["saved"] += 1
                 _log(c, title, "saved")
                 streak = 0
+                if c.get("toi_da_luu") and c["saved"] >= c["toi_da_luu"]:
+                    break                                 # đã lưu đủ số video cần (lấy thêm video cũ): không tải thêm
             elif st.get("status") == "cancelled":
                 c["status"] = "cancelled"
                 return
@@ -148,10 +156,15 @@ def _run_crawl(crawl_id: str, profile: dict) -> None:
         c["job_id"] = None
         c["finished_at"] = time.time()
         listed = len(videos) if videos is not None else None
-        _remember_crawl_progress(
-            profile["id"], c["offset"], c["offset"] + c["done"] if listed else 0,
-            exhausted=listed is not None and listed < c["limit"] and c["status"] == "done",
-        )
+        if c.get("cu"):                                   # mốc theo con trỏ của danh sách đi hết kênh
+            if listed is not None:
+                _remember_crawl_progress(profile["id"], c["offset"], con_tro[c["done"] - 1] if c["done"] else c["offset"],
+                                         exhausted=bool(c.get("het")) and c["done"] == listed and c["status"] == "done")
+        else:
+            _remember_crawl_progress(
+                profile["id"], c["offset"], c["offset"] + c["done"] if listed else 0,
+                exhausted=listed is not None and listed < c["limit"] and c["status"] == "done",
+            )
 
 
 def _remember_crawl_progress(profile_id: str, offset: int, reached: int, exhausted: bool) -> None:
@@ -178,8 +191,10 @@ def _remember_crawl_progress(profile_id: str, offset: int, reached: int, exhaust
         pass                                              # chỉ là gợi ý cho giao diện, không làm hỏng tác vụ
 
 
-def start_crawl(profile: dict, limit: int, offset: int = 0) -> dict:
-    """Lưu các video mới nhất của một kênh đã lưu vào kho (tuần tự, bỏ qua video đã có). Mỗi kênh một lần chạy."""
+def start_crawl(profile: dict, limit: int, offset: int = 0, cu: bool = False, toi_da_luu: int = 0) -> dict:
+    """Lưu các video mới nhất của một kênh đã lưu vào kho (tuần tự, bỏ qua video đã có). Mỗi kênh một lần chạy.
+    `cu`: đi từ con trỏ `offset` xuống video CŨ hơn bằng danh sách đi hết kênh (`kenh.video_theo_con_tro`, Bilibili qua API wbi);
+    `toi_da_luu` > 0: dừng ngay khi đã lưu đủ chừng ấy video (không tải hết `limit` video)."""
     require_library()
     limit = max(1, min(int(limit), CRAWL_MAX))
     offset = max(0, min(int(offset), CRAWL_OFFSET_MAX))
@@ -192,6 +207,7 @@ def start_crawl(profile: dict, limit: int, offset: int = 0) -> dict:
             "id": crawl_id, "profile_id": profile["id"], "name": profile.get("name") or "", "platform": profile["platform"],
             "limit": limit, "offset": offset, "status": "listing", "total": 0, "done": 0, "saved": 0, "skipped": 0, "failed": 0,
             "current": None, "error": None, "errors": [], "log": [], "cancel": False, "job_id": None, "created": time.time(),
+            "cu": bool(cu), "toi_da_luu": max(0, int(toi_da_luu or 0)), "het": False,
         }
         while len(_crawls) > 20:
             old = next((k for k, v in _crawls.items() if v["status"] not in _CRAWL_ACTIVE), None)

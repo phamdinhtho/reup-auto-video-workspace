@@ -11,6 +11,9 @@ from backend.he_thong.services import lich_tang
 from backend.tang.services import cho_xong
 
 TANG = "luu_tru"
+NGUONG_MAC_DINH = 2           # "tự lấy thêm video cũ" khi kênh còn ít hơn chừng này video chưa xử lý (người dùng 20/11/2026: "ít hơn 2")
+LO_VIDEO_CU = 30              # số video cũ xem mỗi vòng (một trang danh sách Bilibili); dừng ngay khi đã lưu đủ
+VONG_VIDEO_CU = 3             # tối đa số vòng mỗi lần chạy (90 video cũ), còn thiếu thì lần chạy sau đi tiếp từ mốc đã quét
 
 
 def _quet_kenh(_tham_so: dict) -> dict:
@@ -50,7 +53,60 @@ def _kiem_tra_crawl(tham_so: dict) -> dict:
         raise HTTPException(422, "Số video phải là số nguyên.") from None
     if not 1 <= gioi_han <= 200:
         raise HTTPException(422, "Số video mỗi lần phải từ 1 đến 200.")
-    return {"profile_id": ma, "limit": gioi_han}
+    try:
+        nguong = NGUONG_MAC_DINH if tham_so.get("nguong") in (None, "") else int(tham_so["nguong"])   # 0 là sai, không thành mặc định
+    except (TypeError, ValueError):
+        raise HTTPException(422, "Ngưỡng lấy thêm phải là số nguyên.") from None
+    if not 1 <= nguong <= 20:
+        raise HTTPException(422, "Ngưỡng lấy thêm phải từ 1 đến 20 video.")
+    return {"profile_id": ma, "limit": gioi_han, "tu_bo_sung": bool(tham_so.get("tu_bo_sung")), "nguong": nguong}
+
+
+def dem_chua_xu_ly(kenh: dict) -> int:
+    """Số video gốc CÒN FILE của kênh mà tầng Xử lý còn lấy được (cùng điều kiện quy trình chọn video: chưa có dấu quy trình, hoặc lỗi
+    còn lượt thử; không tính thành phẩm, video đã chia / Hoàn thành / dọn / loại bỏ). Video thuộc kênh khi gắn đúng kênh đã lưu
+    (`profile_id`) hoặc cùng nền tảng và tên kênh."""
+    from backend.kho_video.services import kho
+    from backend.tu_dong_hoa.services import quy_trinh
+    n = 0
+    for m in kho.list_items():
+        if m.get("product") or m.get("excluded") or m.get("archived") or m.get("completed") or m.get("split_into"):
+            continue
+        cua_kenh = m.get("profile_id") == kenh.get("id") or (
+            (m.get("platform") or "") == (kenh.get("platform") or "") and (m.get("channel") or "") == (kenh.get("name") or ""))
+        if cua_kenh and quy_trinh._eligible(kho._public_flow(m)) and not kho.mat_file(m):
+            n += 1
+    return n
+
+
+def _lay_them_video_cu(kenh: dict, tham_so: dict) -> dict:
+    """Kênh còn ít hơn `nguong` video chưa xử lý thì đi tiếp xuống video CŨ (từ mốc `crawled_to` của lần trước) và lưu cho đủ, tối đa
+    VONG_VIDEO_CU vòng mỗi lần chạy. Trả {nguong, con, can, luu, het, tu, [loi], [van_chay]}: `het` = đã quét tới cuối kênh."""
+    from backend.kho_video.services import crawl_kenh
+    from backend.kho_video.services.kenh import _load_profiles
+    nguong = int(tham_so.get("nguong") or NGUONG_MAC_DINH)
+    con = dem_chua_xu_ly(kenh)
+    ra = {"nguong": nguong, "con": con, "can": max(0, nguong - con), "luu": 0, "het": False}
+    if con >= nguong:
+        return ra
+    for _ in range(VONG_VIDEO_CU):
+        moi = next((p for p in _load_profiles() if p.get("id") == kenh["id"]), kenh)    # mốc vừa được lần lấy trước cập nhật
+        tu = max(int(moi.get("crawled_to") or 0), int(tham_so.get("limit") or 0))
+        ra.setdefault("tu", tu)
+        lan = crawl_kenh.start_crawl(moi, LO_VIDEO_CU, tu, cu=True, toi_da_luu=ra["can"] - ra["luu"])
+        mat = {**lan, "status": "khong_ro"}
+        cuoi = cho_xong.cho(lambda: crawl_kenh.crawl_state(lan["id"]) or mat, lambda t: t.get("status") not in ("listing", "running"))
+        ra["luu"] += cuoi.get("saved") or 0
+        ra["het"] = bool(cuoi.get("het"))
+        if cuoi.get("status") in ("listing", "running"):
+            ra["van_chay"] = True
+            break
+        if cuoi.get("status") != "done":
+            ra["loi"] = (cuoi.get("error") or "Lần lấy video cũ bị huỷ hoặc không đọc được kết quả")[:200]
+            break
+        if ra["luu"] >= ra["can"] or ra["het"] or not cuoi.get("total"):
+            break
+    return ra
 
 
 def _crawl_mot_kenh(tham_so: dict) -> dict:
@@ -68,14 +124,17 @@ def _crawl_mot_kenh(tham_so: dict) -> dict:
         return {"trang_thai": "khong_ro", "ghi_chu": "Lần lấy đã bị đẩy khỏi bộ nhớ nên không đọc được kết quả."}
     if cuoi.get("status") == "error":
         raise HTTPException(500, f"Lấy video từ kênh {kenh.get('name') or ''} lỗi: {cuoi.get('error') or 'không rõ'}")
+    kq = {"trang_thai": "da_huy" if cuoi.get("status") == "cancelled" else "xong", "tong": cuoi.get("total"), "luu": cuoi.get("saved"),
+          "bo_qua": cuoi.get("skipped"), "loi": cuoi.get("failed")}
     if cuoi.get("status") == "done":
+        if tham_so.get("tu_bo_sung"):                  # kênh sắp hết video để xử lý: lấy thêm video cũ cho đủ ngưỡng
+            kq["bo_sung"] = _lay_them_video_cu(kenh, tham_so)
         from backend.tu_dong_hoa.services import quy_trinh
         quy_trinh.notify_crawl_done()      # các quy trình kiểu "sau khi lấy video xong" đến hạn ngay, như khi tab Lịch lấy xong
-    return {"trang_thai": "da_huy" if cuoi.get("status") == "cancelled" else "xong", "tong": cuoi.get("total"), "luu": cuoi.get("saved"),
-            "bo_qua": cuoi.get("skipped"), "loi": cuoi.get("failed")}
+    return kq
 
 
 def dang_ky_viec() -> None:
     lich_tang.dang_ky(TANG, "quet_kenh", _quet_kenh, "Lấy video mới từ mọi kênh đã bật ở tab Lịch về Kho")
     lich_tang.dang_ky(TANG, "crawl_mot_kenh", _crawl_mot_kenh, "Lấy video mới của MỘT kênh đã lưu về Kho",
-                      kiem_tra=_kiem_tra_crawl, tham_so_mau={"profile_id": "<mã kênh>", "limit": 20})
+                      kiem_tra=_kiem_tra_crawl, tham_so_mau={"profile_id": "<mã kênh>", "limit": 20, "tu_bo_sung": False, "nguong": NGUONG_MAC_DINH})
