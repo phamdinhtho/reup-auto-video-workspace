@@ -4,6 +4,7 @@ Người dùng báo 09/11/2026: mỗi lần dịch ChatGPT lại mở một đo�
 đoạn mới" (quy ước có từ DeepSeek, xem `chat_web`). Cùng lúc thêm việc dọn chat cũ cho ChatGPT như DeepSeek/Gemini/Meta.
 """
 
+import contextlib
 from pathlib import Path
 import json
 import shutil
@@ -12,7 +13,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from backend.ai.services import chat_web, chatgpt_web, dich, don_dep_phien
+from backend.ai.services import chat_web, chatgpt_web, claude_web, dich, don_dep_phien
 from backend.shared.trinh_duyet import dieu_khien_trinh_duyet
 
 CUOC_A = "https://chatgpt.com/c/aaaa-1111"
@@ -262,6 +263,13 @@ class HoiMotLanCuocDayTest(unittest.TestCase):
         kq, mo, go = self.chay(day=[False, True, True], states=[self.TRA_LOI])
         self.assertEqual(kq[0], "xin chào")
 
+    def test_chu_doc_theo_cau_truc_khong_che_bieu_ngu_day(self):
+        """Lỗi AI web #44 (18/11/2026): không bộ chọn nào khớp câu trả lời, cách tìm theo cấu trúc đọc được 39 ký tự ở chỗ câu trả lời; vì "đã có chữ" nên biểu ngữ
+        cuộc đã đầy không bao giờ được dò, làm mới trang 2 lần rồi báo pending (6 lần). Nay đọc theo cấu trúc vẫn dò biểu ngữ."""
+        cau_truc = {"n": 1, "text": "ChatGPT đã nói:\nCửa sổ ngữ cảnh đã đầy.", "typed": 0, "path": "/c/aaaa-1111", "diag": {"method": "cau-truc", "start": True}}
+        kq, mo, go = self.chay(day=[False, True], states=[cau_truc])
+        self.assertIsInstance(kq, chatgpt_web.ChatGPTCuocDay, "trước đây chữ của biểu ngữ còn bị nhận làm câu trả lời")
+
 
 TRONG = {"typed": 0, "chips": 0, "send": False, "send_on": False, "stop": False}
 DANG_XU_LY = {"typed": 0, "chips": 1, "send": True, "send_on": True, "stop": True}       # văn bản dài đã thành thẻ, nút tròn còn hiện "Ngừng" (đã đo ~7 giây)
@@ -496,8 +504,9 @@ class PendingTest(unittest.TestCase):
     TRA_LOI = {"n": 1, "text": "xin chào", "typed": 0, "streaming": 0, "path": "/c/aaaa-1111"}
     DANG_VIET_KET = {"n": 1, "text": "xin chà", "typed": 0, "streaming": 1, "path": "/c/aaaa-1111"}
 
-    def chay(self, *, state_truoc, state_sau=None, thay_tin=True, done=lambda t: True):
-        """`state_truoc`: trạng thái trang TRƯỚC khi làm mới; `state_sau` (mặc định TRA_LOI): sau khi làm mới. Trả (kết quả hoặc lỗi, số lần làm mới, số lần dán, số lần gửi)."""
+    def chay(self, *, state_truoc, state_sau=None, thay_tin=True, done=lambda t: True, cuoc_day=True):
+        """`state_truoc`: trạng thái trang TRƯỚC khi làm mới; `state_sau` (mặc định TRA_LOI): sau khi làm mới. Trả (kết quả hoặc lỗi, số lần làm mới, số lần dán, số lần gửi).
+        `cuoc_day=False`: không giả `_cuoc_day` (test tự giả)."""
         self.moi = 0
         self.dan = 0
         self.gui = 0
@@ -514,7 +523,8 @@ class PendingTest(unittest.TestCase):
             return thay_tin
         cdp = mock.Mock()
         with mock.patch.object(chatgpt_web, "_page", return_value=(cdp, "s")), mock.patch.object(chatgpt_web, "_cho_o_chat", return_value={"input": True}), \
-                mock.patch.object(chatgpt_web, "_cuoc_day", return_value=False), mock.patch.object(chatgpt_web, "_don_o_soan"), \
+                (mock.patch.object(chatgpt_web, "_cuoc_day", return_value=False) if cuoc_day else contextlib.nullcontext()), \
+                mock.patch.object(chatgpt_web, "_don_o_soan"), \
                 mock.patch.object(chatgpt_web, "_go_chu", side_effect=lambda *a, **k: (self.go_args.append(a), setattr(self, "dan", self.dan + 1))), \
                 mock.patch.object(chatgpt_web, "_gui_tin", side_effect=lambda *a, **k: setattr(self, "gui", self.gui + 1)), \
                 mock.patch.object(chatgpt_web, "_lam_moi_trang", side_effect=lam_moi), \
@@ -588,6 +598,35 @@ class PendingTest(unittest.TestCase):
         s = {"text": "abc", "path": "/c/x", "diag": {"method": "sel", "start": True, "counts": {"a" * 300: 1}, "outline": ["b" * 300]}}
         d = chatgpt_web._chan_doan(s)
         self.assertLess(d.index("độ dài chữ=3"), d.index("khối khớp bộ chọn"))
+
+    def test_chu_doc_theo_cau_truc_khong_phai_cau_tra_loi_da_xong(self):
+        """Lỗi AI web #45 (18/11/2026): không có khối trả lời nào, cách tìm theo cấu trúc đọc dòng chân trang "ChatGPT có thể mắc lỗi..." (58 ký tự ≥ 40) nên bị coi là câu
+        trả lời đã xong, bỏ qua kiểm pending và báo "sai định dạng" sau 60 giây. Nay chữ đọc theo cấu trúc vẫn đi đường pending (làm mới trang rồi đọc lại)."""
+        chan_trang = {"n": 1, "text": "ChatGPT có thể mắc lỗi. Hãy kiểm tra thông tin quan trọng.", "typed": 0, "streaming": 0, "path": "/c/aaaa-1111",
+                      "diag": {"method": "cau-truc", "start": True}}
+        kq, moi, dan, gui = self.chay(state_truoc=chan_trang, thay_tin=True, done=lambda t: t == "xin chào")
+        self.assertEqual(kq[0], "xin chào")
+        self.assertEqual((moi, dan, gui), (1, 1, 1))
+
+    def test_nghi_pending_ma_trang_bao_cuoc_day_thi_sang_cuoc_moi_khong_lam_moi_trang(self):
+        """Khối trả lời chỉ có tiêu đề ẩn (chữ ngắn, đứng yên): trước khi làm mới trang vì nghi pending thì dò biểu ngữ "đã đầy" (làm mới cuộc đầy là vô ích)."""
+        chi_tieu_de = {"n": 1, "text": "ChatGPT đã nói:", "typed": 0, "streaming": 0, "path": "/c/aaaa-1111", "diag": {"method": "[sel]", "start": True}}
+        lan = {"n": 0}
+
+        def day(*a, **k):
+            lan["n"] += 1
+            return lan["n"] >= 2                 # lần dò trước khi gửi: chưa đầy; lần dò lúc nghi pending: đã đầy
+        with mock.patch.object(chatgpt_web, "_cuoc_day", side_effect=day):
+            kq, moi, dan, gui = self.chay(state_truoc=chi_tieu_de, state_sau=chi_tieu_de, done=lambda t: False, cuoc_day=False)
+        self.assertIsInstance(kq, chatgpt_web.ChatGPTCuocDay)
+        self.assertEqual((moi, dan, gui), (0, 1, 1))
+
+    def test_chan_doan_ghi_dau_chu_doc_theo_cau_truc(self):
+        s = {"text": "ChatGPT đã nói:\nĐã xảy ra lỗi \"x\"", "path": "/c/x", "diag": {"method": "cau-truc", "start": True, "counts": {"a" * 300: 1}}}
+        d = chatgpt_web._chan_doan(s)
+        self.assertIn("chữ đọc theo cấu trúc=\"ChatGPT đã nói: Đã xảy ra lỗi 'x'\"", d)
+        self.assertLess(d.index("chữ đọc theo cấu trúc"), d.index("khối khớp bộ chọn"), "đứng trước phần dài (bảng lỗi chỉ giữ 400 ký tự)")
+        self.assertNotIn("chữ đọc theo cấu trúc", chatgpt_web._chan_doan({**s, "diag": {"method": "[sel]"}}), "đọc bằng bộ chọn thì không ghi chữ trả lời")
 
     def test_tra_loi_ngan_duoi_nguong_ma_dung_yen_van_kiem_pending(self):
         """Chỉ có tiêu đề ẩn "ChatGPT đã nói:" (chưa có chữ thật) thì vẫn là chưa trả lời: giữ đường làm mới trang."""
@@ -825,6 +864,29 @@ class ScriptTrenTrangThatTest(unittest.TestCase):
         self.assertEqual((m["user"], m["last_user"]), (0, ""))
         self.trang(_luot("m1", "hỏi", "đáp"))
         self.assertEqual(self.theo_moc(m)["n"], 1)
+
+    def test_tim_theo_cau_truc_khong_doc_dong_chan_trang_dinh(self):
+        """Lỗi AI web #45: chưa có khối trả lời, cách tìm theo cấu trúc leo lên tới khung trò chuyện và đọc dòng "ChatGPT có thể mắc lỗi..." (div.sticky cạnh khung)."""
+        nonce = "ref-abc123"
+        tin = f'<div data-turn-key="m1"><div data-content-search-unit-key="m1:user"><p>({nonce}) dịch giúp ({nonce}-end)</p></div></div>'
+        chan = '<div style="position: {}; bottom: 0">ChatGPT có thể mắc lỗi. Hãy kiểm tra thông tin quan trọng.</div>'
+        doc = lambda: self.chay(chatgpt_web._script(claude_web._STATE_SCRIPT, nonce))      # noqa: E731
+        self.chay("document.body.innerHTML = " + json.dumps(f'<main><div class="khung">{tin}</div>{chan.format("static")}</main>') + "; true")
+        self.assertEqual(doc()["n"], 1, "phần tử thường đứng sau khung vẫn được đọc như trước (dò lại test nếu đổi)")
+        self.chay("document.body.innerHTML = " + json.dumps(f'<main><div class="khung">{tin}</div>{chan.format("sticky")}</main>') + "; true")
+        s = doc()
+        self.assertEqual((s["n"], s["text"]), (0, ""), "phần tử dính (sticky) không phải câu trả lời")
+
+    def test_bieu_ngu_day_khong_nham_cau_thoai_cu_hay_loi_nho(self):
+        nonce = "ref-abc123"
+        do = lambda: self.chay(chatgpt_web._DAY_SCRIPT.replace("__NONCE__", json.dumps(nonce)).replace("__PATTERN__", json.dumps(chatgpt_web.CUOC_DAY_MAU)))  # noqa: E731
+        cu = _luot("m1", "Cuộc trò chuyện này quá dài rồi.", None) + \
+            '<div data-content-search-unit-key="m1:assistant"><pre><code><span>[57, "Cuộc trò chuyện này quá dài rồi."]</span></code></pre></div>'
+        self.trang(cu)
+        self.assertFalse(do(), "câu thoại trong tin người dùng và trong khối mã của bản dịch cũ không phải biểu ngữ")
+        self.trang(cu, f'<div data-turn-key="m2"><div data-content-search-unit-key="m2:user"><p>({nonce}) hỏi</p></div>'
+                       '<div data-content-search-unit-key="m2:system"><h4>ChatGPT đã nói:</h4><p>Cửa sổ ngữ cảnh đã đầy.</p></div></div>')
+        self.assertTrue(do())
 
     def test_da_gui_va_chan_doan_khung_soan(self):
         self.trang(_luot("m1", "a", "b"), khung=_KHUNG)

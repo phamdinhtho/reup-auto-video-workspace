@@ -230,11 +230,12 @@ CUOC_DAY_MAU = os.environ.get("CHATGPT_FULL_PATTERN") or (
     r"|reached the maximum length for this conversation|cuộc trò chuyện (?:này )?(?:quá dài|đã đầy)")
 
 # Tìm trong trang một phần tử LÁ (có chữ ngắn) khớp mẫu, bỏ ô soạn tin và mọi phần tử chứa dấu `ref-` của lượt này (lời nhờ của chính ta có thể chứa chữ giống biểu ngữ).
+# Bỏ cả khối mã và tin người dùng: cuộc dùng lại chứa các bản dịch cũ (mỗi dòng một phần tử trong khối mã), một câu thoại "cuộc trò chuyện này quá dài" không phải biểu ngữ.
 _DAY_SCRIPT = """(() => {
   const nonce = __NONCE__;
   const re = new RegExp(__PATTERN__, 'i');
   for (const el of document.querySelectorAll('body *')) {
-    if (el.children.length || el.closest('[contenteditable="true"], textarea, script, style')) continue;
+    if (el.children.length || el.closest('[contenteditable="true"], textarea, script, style, pre, code, [data-content-search-unit-key$=":user"], [data-message-author-role="user"]')) continue;
     const t = (el.textContent || '').normalize('NFC');
     if (t.length > 300 || (nonce && t.includes(nonce))) continue;
     if (re.test(t)) return true;
@@ -607,12 +608,18 @@ def bo_nhan_dau(text: str) -> str:
 
 
 def _chan_doan(s: dict) -> str:
-    return claude_web._chan_doan(s)
+    """Chẩn đoán dùng chung với claude.ai; đọc theo cấu trúc thì ghi thêm ĐẦU chữ đã đọc (ngắn, đứng trước phần dài vì bảng lỗi chỉ giữ 400 ký tự): lỗi AI web #44
+    chỉ biết "39 ký tự" mà không biết trang đang hiện gì ở chỗ câu trả lời (thông báo lỗi, biểu ngữ, dấu đang nghĩ...)."""
+    d = claude_web._chan_doan(s)
+    if str((s.get("diag") or {}).get("method") or "") == "cau-truc":
+        chu = " ".join(str(s.get("text") or "").split())[:60].replace('"', "'")
+        d = d.replace("[Chẩn đoán: ", f"[Chẩn đoán: chữ đọc theo cấu trúc=\"{chu}\", ", 1)
+    return d
 
 
-def _tom_tat_tra_loi(text: str, can: int | None = None) -> str:
+def _tom_tat_tra_loi(text: str, can: int | None = None, dem=None) -> str:
     """Tóm tắt câu trả lời bị coi là sai định dạng (dùng chung `chat_web.tom_tat_tra_loi`)."""
-    return chat_web.tom_tat_tra_loi(text, can)
+    return chat_web.tom_tat_tra_loi(text, can, dem)
 
 
 def _tin_da_len(cdp, sid, nonce: str, moc: dict | None) -> bool:
@@ -677,6 +684,7 @@ def _hoi_mot_lan(prompt: str, done, timeout: float, url: str = "") -> tuple[str,
     t0 = time.time()
     last_text, changed_at, resent, s = None, t0, False, {}
     moc_tien_trien, lam_moi, da_thay_dau_hieu = t0, 0, False                  # mốc lần cuối thấy ChatGPT tiến triển (dấu hiệu trả lời đầu tiên, hoặc chữ đổi)
+    lan_do_day = 0.0                                                           # lần cuối dò biểu ngữ "đã đầy" khi chữ chỉ đọc được theo cấu trúc
     while time.time() - t0 < timeout:
         time.sleep(POLL)
         s = _state(cdp, sid, nonce) or s
@@ -695,14 +703,20 @@ def _hoi_mot_lan(prompt: str, done, timeout: float, url: str = "") -> tuple[str,
         dang_viet = int(s.get("streaming") or 0) > 0
         if (dang_viet or int(s.get("n") or 0) >= 1) and not da_thay_dau_hieu:
             da_thay_dau_hieu, moc_tien_trien = True, time.time()               # ChatGPT bắt đầu trả lời: hết nghi pending
+        # Chữ đọc "theo cấu trúc" (không bộ chọn nào khớp khối trả lời nằm sau tin của lượt này) KHÔNG phải bằng chứng ChatGPT đã trả lời: trên giao diện hiện tại cách đó đọc
+        # nhầm dòng chân trang "ChatGPT có thể mắc lỗi..." (58 ký tự, lỗi AI web #45) hay một lượt không phải câu trả lời (39 ký tự, lỗi #44, 18/11/2026). Chữ đó chặn mọi phép
+        # kiểm "chưa có câu trả lời" ở dưới (biểu ngữ cuộc đã đầy, hết lượt), nên khi đọc theo cấu trúc vẫn dò hai thứ đó, và không cho nó né kiểm pending.
+        theo_cau_truc = str((s.get("diag") or {}).get("method") or "") == "cau-truc"
         # Đã có câu trả lời đủ chữ mà ChatGPT không còn viết (không nút Ngừng): đó là câu trả lời ĐÃ XONG, đúng hay sai định dạng do `done` / GIVE_UP_STABLE quyết định ở dưới, KHÔNG phải pending.
         # Trước 15/11/2026 câu trả lời xong mà sai định dạng (ChatGPT hỏi lại) đứng yên quá PENDING_SAU (45 < GIVE_UP_STABLE 60) bị coi là pending: làm mới trang 2 lần rồi mới báo
         # "không phản hồi (pending)", mất ~3 phút trước khi người gọi sang DeepSeek, và lỗi ghi lại không nói ChatGPT đã trả lời gì.
-        xong_chu = (not dang_viet and int(s.get("n") or 0) >= 1
+        xong_chu = (not dang_viet and not theo_cau_truc and int(s.get("n") or 0) >= 1
                     and len(bo_nhan_dau(str(s.get("text") or "")).strip()) >= claude_web.CHU_TOI_THIEU_DE_BO_CUOC)
         # Kiểm phản hồi: gửi xong mà không thấy dấu hiệu trả lời PENDING_SAU giây (pending), hoặc đang trả lời mà chữ đứng yên STUCK_SAU giây (kẹt) thì tải lại trang: tin đã lên máy chủ thì đọc
         # lại câu trả lời, chưa lên (nháp vẫn nằm đó) thì gửi lại ĐÚNG tin. Làm mới tối đa PENDING_LAM_MOI_TOI_DA lần rồi báo `ChatGPTPending` (người gọi thử lại nhanh, không để bước bị lặng lẽ bỏ qua).
         if not xong_chu and time.time() - moc_tien_trien > (STUCK_SAU if dang_viet else PENDING_SAU):
+            if _cuoc_day(cdp, sid, nonce):                                     # cuộc đầy thì làm mới trang vô ích: sang cuộc mới ngay
+                raise ChatGPTCuocDay(MSG_CUOC_DAY)
             if lam_moi >= PENDING_LAM_MOI_TOI_DA:
                 raise ChatGPTPending(f"ChatGPT nhận tin nhưng không phản hồi (pending) dù đã làm mới trang {lam_moi} lần. {_chan_doan(s)}")
             lam_moi += 1
@@ -712,18 +726,23 @@ def _hoi_mot_lan(prompt: str, done, timeout: float, url: str = "") -> tuple[str,
                 _gui_tin(cdp, sid, nonce, moc)
             moc_tien_trien, da_thay_dau_hieu, last_text, resent = time.time(), False, None, False
             continue
-        if int(s.get("n") or 0) < 1 or not str(s.get("text") or "").strip():
-            # Chưa có câu trả lời mà trang hiện biểu ngữ "đã đầy": lượt này vừa làm đầy cuộc (hoặc biểu ngữ hiện muộn sau khi mở). Chỉ xét khi CHƯA có
-            # câu trả lời: có rồi mà biểu ngữ hiện sau đó thì câu trả lời vẫn dùng được, lượt kế tiếp sẽ tự sang cuộc mới ở bước kiểm trước khi gửi.
-            if _cuoc_day(cdp, sid, nonce):
-                raise ChatGPTCuocDay(MSG_CUOC_DAY)
-            if not resent and time.time() - t0 > RESEND_AFTER and int(s.get("typed") or 0) > 0:
+        chua_co = int(s.get("n") or 0) < 1 or not str(s.get("text") or "").strip()
+        if chua_co or theo_cau_truc:
+            # Chưa có câu trả lời (hoặc chỉ có chữ đọc theo cấu trúc) mà trang hiện biểu ngữ "đã đầy": lượt này vừa làm đầy cuộc (hoặc biểu ngữ hiện muộn sau khi mở). Không xét
+            # khi đã có câu trả lời thật: biểu ngữ hiện sau đó thì câu trả lời vẫn dùng được, lượt kế tiếp sẽ tự sang cuộc mới ở bước kiểm trước khi gửi. Đọc theo cấu trúc
+            # thì dò thưa hơn (mỗi ~3 giây: quét cả trang tốn hơn đọc trạng thái).
+            if chua_co or time.time() - lan_do_day >= 3:
+                lan_do_day = time.time()
+                if _cuoc_day(cdp, sid, nonce):
+                    raise ChatGPTCuocDay(MSG_CUOC_DAY)
+            if chua_co and not resent and time.time() - t0 > RESEND_AFTER and int(s.get("typed") or 0) > 0:
                 chat_web._press_enter(cdp, sid)
                 chat_web._eval(cdp, sid, "(() => { const b = document.querySelector('[data-testid=\"send-button\"]:not([disabled])'); if (b) b.click(); })()")
                 resent = True
             if s.get("limit"):
                 raise ChatGPTHetHanMuc("ChatGPT báo hết lượt nhắn hoặc đang quá tải.")
-            continue
+            if chua_co:
+                continue
         text = bo_nhan_dau(str(s.get("text") or ""))
         now = time.time()
         if text != last_text:
@@ -734,7 +753,8 @@ def _hoi_mot_lan(prompt: str, done, timeout: float, url: str = "") -> tuple[str,
             _last["cach"] = str((s.get("diag") or {}).get("method") or "")
             return text, (link if link.startswith(TIEN_TO_CUOC) else "")
         if now - changed_at >= GIVE_UP_STABLE and len(text.strip()) >= claude_web.CHU_TOI_THIEU_DE_BO_CUOC:
-            raise ChatGPTWebError(f"ChatGPT trả về kết quả sai định dạng ({_tom_tat_tra_loi(text, getattr(done, 'can', None))}). {_chan_doan(s)}")
+            raise ChatGPTWebError(f"ChatGPT trả về kết quả sai định dạng ({_tom_tat_tra_loi(text, getattr(done, 'can', None), getattr(done, 'dem', None))}). "
+                                  f"{_chan_doan(s)}")
     raise ChatGPTWebError(f"ChatGPT không phản hồi sau {int(timeout)} giây. {_chan_doan(s)} (Nếu trang đã có câu trả lời: bộ chọn của chatgpt.com "
                           "có thể đã đổi, chỉnh CHATGPT_MESSAGE_SELECTOR, các bộ chọn ngăn bằng dấu |.)")
 

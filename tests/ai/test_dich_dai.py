@@ -656,6 +656,31 @@ class DocDanhSoTest(unittest.TestCase):
                                                        done('[[1, "a"], [2, "b"], [3, "c"]]'))) or '[[1, "a"], [2, "b"], [3, "c"]]', ["x", "y", "z"], [1, 2, 3], "S")
         self.assertEqual(thay, [(False, False, True, True)], "đang viết dở (mảng chưa đóng) thì chưa nhận; sót 1/3 dòng thì nhận (dòng sót hỏi lại), sót 2/3 thì không")
 
+    def test_broken_json_is_read_pair_by_pair(self):
+        """Lỗi AI web #46, #47 (18-19/11/2026): câu trả lời đủ dòng nhưng mảng JSON hỏng (dấu phẩy thừa trước `]`, chuỗi có dấu nháy kép chưa thoát) nên cả lô
+        bị coi là "2/125 phần tử", chờ 60 giây rồi vứt. Nay đọc từng cặp [số, chữ]."""
+        so = [1, 2, 3, 4, 5]
+        a47 = ('JSON\n[\n  [1, "Xong rồi!"],\n  [2, "Cậu gọi đó là "món ăn" à?"],\n  [3, "a\\"b"],\n  [4, "x"]\n  [5, "Đây là một chiếc xe..."]\n]\nCode')
+        self.assertEqual(dich.doc_tra_loi_danh_so(a47, so),
+                         {1: "Xong rồi!", 2: 'Cậu gọi đó là "món ăn" à?', 3: 'a"b', 4: "x", 5: "Đây là một chiếc xe..."})
+        a46 = 'JSON\n[\n  [1, "(Nhạc)"],\n  [2, "b"],\n  [3, "c"],\n  [4, "d"],\n  [5, "Hỏng rồi!"],\n]'
+        self.assertEqual(len(dich.doc_tra_loi_danh_so(a46, so)), 5)
+        mot_dong = '[[1, "a"], [2, "x "y" z"], [3, "c"], [4, "d"], [5, "e"]]'
+        self.assertEqual(sorted(dich.doc_tra_loi_danh_so(mot_dong, so)), [1, 3, 4, 5], "cặp hỏng trên mảng một dòng thì bỏ cặp đó (hỏi lại riêng), không đoán")
+        self.assertEqual(dich.doc_tra_loi_danh_so('[\n  [1, "nguồn "x"", "a"],\n  [2, "b"]\n]', [1, 2]), {2: "b"}, "cặp [số, nguồn, chữ] hỏng thì không đoán chữ nào là bản dịch")
+
+    def test_broken_json_still_waits_for_the_array_to_close(self):
+        so = [1, 2, 3]
+        self.assertEqual(dich.doc_cap_tung_dong('JSON\n[\n  [1, "a"],\n  [2, "x "y" z"],\n  [3, "c"]', so), {}, "chưa có dấu ] đóng mảng: đang viết dở")
+        self.assertEqual(dich.doc_cap_tung_dong('[\n  [1, "a"],\n  [2, "b"],\n  [3, "c', so), {})
+        self.assertEqual(len(dich.doc_cap_tung_dong('[\n  [1, "a"],\n  [2, "x "y" z"],\n  [3, "c"]\n]', so)), 3)
+        self.assertEqual(len(dich.doc_cap_tung_dong('[\n  [1, "a"],\n  [2, "b"],\n  [3, "x "y" z"]]', so)), 3, "dấu ] đóng mảng nằm cuối dòng cuối")
+        thay: list = []
+        hong = '[\n  [1, "a"],\n  [2, "x "y" z"],\n  [3, "c"],\n]'
+        kq = dich._hoi_danh_so(lambda p, done: thay.append((done(hong[:-2]), done(hong), done.dem(hong))) or hong, ["x", "y", "z"], so, "S")
+        self.assertEqual(thay, [(False, True, 3)])
+        self.assertEqual(kq, {1: "a", 2: 'x "y" z', 3: "c"})
+
     def test_still_missing_after_asking_again_raises_the_given_error(self):
         def hoi(prompt, done):
             dong = __import__("json").loads(prompt.split("JSON array to translate:\n", 1)[1])

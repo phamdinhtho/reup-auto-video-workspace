@@ -164,10 +164,53 @@ def _set_last(ok: bool, message: str = "") -> None:
 
 # ---------------------------------------------------------------- phân tích câu trả lời
 
+def _bo_phay_thua(s: str) -> str:
+    """Bỏ dấu phẩy thừa đứng ngay trước `]` / `}` (chỉ ngoài chuỗi). JSON không cho phép, nhưng AI hay viết `..., [125, "câu cuối"], ]`: lỗi AI web #46
+    (18/11/2026) có đủ 125/125 dòng mà cả mảng bị coi là hỏng vì một dấu phẩy, rồi bộ đọc rơi xuống mảng con đầu tiên ("2/125 phần tử")."""
+    out, trong, thoat, n = [], False, False, len(s)
+    for i, c in enumerate(s):
+        if trong:
+            out.append(c)
+            if thoat:
+                thoat = False
+            elif c == "\\":
+                thoat = True
+            elif c == '"':
+                trong = False
+            continue
+        if c == '"':
+            trong = True
+        elif c == ",":
+            j = i + 1
+            while j < n and s[j] in " \t\r\n":
+                j += 1
+            if j < n and s[j] in "]}":
+                continue
+        out.append(c)
+    return "".join(out)
+
+
+def _mang_ngoai_cung(text: str) -> str:
+    """Đoạn từ dấu `[` đầu tiên tới dấu `]` cuối cùng của câu trả lời ("" nếu không có): nơi mảng kết quả nằm."""
+    dau, cuoi = text.find("["), text.rfind("]")
+    return text[dau:cuoi + 1] if 0 <= dau < cuoi else ""
+
+
 def extract_json_array(text: str) -> list | None:
     """Mảng JSON đầu tiên đọc được trong câu trả lời, bỏ phần chữ thừa của giao diện (nhãn "json", nút Copy...).
-    Trả None khi chưa có mảng hoàn chỉnh (đang gõ dở hoặc sai định dạng)."""
+    Trả None khi chưa có mảng hoàn chỉnh (đang gõ dở hoặc sai định dạng). Mảng ngoài cùng chỉ hỏng vì dấu phẩy thừa trước `]`/`}` vẫn đọc được."""
     text = (text or "").replace("\xa0", " ")
+    khung = _mang_ngoai_cung(text)
+    if khung:
+        try:
+            value = json.loads(khung)
+        except ValueError:
+            try:
+                value = json.loads(_bo_phay_thua(khung))
+            except ValueError:
+                value = None
+        if isinstance(value, list):
+            return value
     start, tries = text.find("["), 0
     while start >= 0 and tries < 4:
         end = text.rfind("]")
@@ -185,15 +228,41 @@ def extract_json_array(text: str) -> list | None:
     return None
 
 
-def tom_tat_tra_loi(text: str, can: int | None = None) -> str:
+def _cho_json_hong(text: str) -> str:
+    """Mảng ngoài cùng của câu trả lời hỏng ở đâu: "JSON hỏng ở ký tự X/Y (lý do): "chữ quanh chỗ hỏng"", rỗng khi không có mảng hoặc mảng đọc được."""
+    khung = _mang_ngoai_cung((text or "").replace("\xa0", " "))
+    if not khung:
+        return ""
+    sua = _bo_phay_thua(khung)
+    try:
+        json.loads(sua)
+        return ""
+    except json.JSONDecodeError as e:
+        quanh = " ".join(sua[max(0, e.pos - 30):e.pos + 12].split())
+        return f"JSON hỏng ở ký tự {e.pos}/{len(sua)} ({e.msg}): \"{quanh}\""
+
+
+def tom_tat_tra_loi(text: str, can: int | None = None, dem=None) -> str:
     """Tóm tắt câu trả lời bị coi là sai định dạng, đủ để biết AI trả sai (thiếu/thừa dòng), câu trả lời bị CỤT hay code đọc thiếu chữ: tổng độ dài,
     mảng JSON đọc được bao nhiêu phần tử (`can`: số phần tử cần có, nếu người hỏi biết) hay "chưa trọn", đầu và cuối câu trả lời. Bảng lỗi AI web chỉ giữ
-    400 ký tự nên mỗi phần đều ngắn. Dùng chung cho DeepSeek (trước 17/11/2026 chỉ ghi 160 ký tự đầu, không biết lô 500 dòng hỏng vì cụt hay thiếu dòng) và ChatGPT."""
+    400 ký tự nên mỗi phần đều ngắn. Dùng chung cho DeepSeek (trước 17/11/2026 chỉ ghi 160 ký tự đầu, không biết lô 500 dòng hỏng vì cụt hay thiếu dòng) và ChatGPT.
+    `dem(chữ)`: số dòng người hỏi đọc được theo cách riêng của nó (câu trả lời đánh số đọc từng cặp kể cả khi JSON hỏng). Mảng hỏng thì ghi chỗ hỏng (lỗi AI web #47,
+    19/11/2026: chỉ biết "2/492 phần tử", không biết JSON hỏng vì đâu) và rút ngắn phần đầu/cuối cho vừa."""
     gon = " ".join((text or "").split())
     mang = extract_json_array(text)
-    dem = "chưa trọn" if mang is None else (f"{len(mang)}/{can} phần tử" if can else f"{len(mang)} phần tử")
-    tom = f"nhận được {len(gon)} ký tự, mảng JSON: {dem}, đầu: \"{gon[:100]}\""
-    return tom + (f", cuối: \"{gon[-60:]}\"" if len(gon) > 160 else "")
+    so_pt = "chưa trọn" if mang is None else (f"{len(mang)}/{can} phần tử" if can else f"{len(mang)} phần tử")
+    tom = f"nhận được {len(gon)} ký tự, mảng JSON: {so_pt}"
+    if dem is not None:
+        try:
+            tom += f", đọc theo số dòng: {int(dem(text))}" + (f"/{can}" if can else "")
+        except Exception:
+            pass
+    hong = _cho_json_hong(text)
+    dai_dau, dai_cuoi = (60, 40) if hong else (100, 60)
+    if hong:
+        tom += ", " + hong
+    tom += f", đầu: \"{gon[:dai_dau]}\""
+    return tom + (f", cuối: \"{gon[-dai_cuoi:]}\"" if len(gon) > dai_dau + dai_cuoi else "")
 
 
 # ---------------------------------------------------------------- điều khiển trình duyệt
@@ -635,7 +704,7 @@ def _ask_one_try(prov: dict, prompt: str, done, timeout: float, images: list | N
             current_url = str(_eval(cdp, sid, "location.href") or "")
             return text, current_url
         if text and now - changed_at >= GIVE_UP_STABLE:
-            raise WebChatError(f"{prov['label']} trả về kết quả sai định dạng ({tom_tat_tra_loi(text, getattr(done, 'can', None))}).")
+            raise WebChatError(f"{prov['label']} trả về kết quả sai định dạng ({tom_tat_tra_loi(text, getattr(done, 'can', None), getattr(done, 'dem', None))}).")
     raise WebChatError(f"{prov['label']} không phản hồi sau {int(timeout)} giây.")
 
 

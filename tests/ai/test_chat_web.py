@@ -37,6 +37,26 @@ class ExtractJsonArrayTest(unittest.TestCase):
         raw = 'Kết quả [mới]:\n[{"text": "[Review] Phim hay", "src": "zh"}]'
         self.assertEqual(chat_web.extract_json_array(raw), [{"text": "[Review] Phim hay", "src": "zh"}])
 
+    def test_trailing_comma_before_closing_bracket_is_tolerated(self):
+        # Lỗi AI web #46 (18/11/2026): đủ 125/125 dòng, kết thúc bằng `], ]`; trước đây cả mảng hỏng nên đọc ra mảng con đầu tiên [1, "(Nhạc)"] = "2/125 phần tử"
+        raw = 'JSON\n[\n  [1, "(Nhạc)"],\n  [2, "Hừm, bắt đầu!"],\n  [3, "Hỏng rồi, ống hút rỗng không!"],\n]'
+        self.assertEqual(chat_web.extract_json_array(raw), [[1, "(Nhạc)"], [2, "Hừm, bắt đầu!"], [3, "Hỏng rồi, ống hút rỗng không!"]])
+        self.assertEqual(chat_web.extract_json_array('[{"text": "a",}, {"text": "b, ]"},]'), [{"text": "a"}, {"text": "b, ]"}], "dấu phẩy trong chuỗi giữ nguyên")
+        self.assertIsNone(chat_web.extract_json_array('[{"text": "a"}, {"text": "b"},'), "đang viết dở vẫn là chưa có mảng")
+
+    def test_summary_points_at_where_the_json_breaks(self):
+        # Lỗi AI web #47 (19/11/2026): 18.977 ký tự, 492 dòng mà chỉ biết "mảng JSON: 2/492 phần tử"; nay ghi chỗ hỏng và số dòng đọc được theo số
+        dong = [f'  [{i}, "câu {i}"],' for i in range(1, 40)]
+        dong[19] = '  [20, "Cậu gọi đó là "món ăn" à?"],'
+        raw = "JSON\n[\n" + "\n".join(dong)[:-1] + "\n]\nCode"
+        tom = chat_web.tom_tat_tra_loi(raw, 39, lambda t: 39)
+        self.assertIn("mảng JSON: 2/39 phần tử", tom)
+        self.assertIn("đọc theo số dòng: 39/39", tom)
+        self.assertIn("JSON hỏng ở ký tự", tom)
+        self.assertIn("món ăn", tom, "chữ quanh chỗ hỏng")
+        self.assertLess(len("ChatGPT trả về kết quả sai định dạng (" + tom), 400)
+        self.assertNotIn("JSON hỏng", chat_web.tom_tat_tra_loi('[[1, "a"]]'), "mảng đọc được thì không ghi chỗ hỏng")
+
 
 class FakeCdp:
     def __init__(self):

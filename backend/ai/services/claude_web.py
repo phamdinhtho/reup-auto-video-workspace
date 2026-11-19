@@ -176,7 +176,9 @@ _STATE_SCRIPT = """(() => {
       for (let el = userEl; el && el !== document.body && el !== document.documentElement; el = el.parentElement) {
         const col = [];
         // bỏ nút bấm và phần tử quá ngắn (dấu "…" cắt bớt tin dài cạnh tin người dùng trên chatgpt.com chiếm chỗ của câu trả lời, đã đo 05/11/2026); bỏ phần tử chứa ô soạn tin (chân trang): lúc Claude còn đang nghĩ thì đó là chữ duy nhất và đứng yên, sẽ bị nhầm là "câu trả lời sai định dạng"
-        for (let s = el.nextElementSibling; s; s = s.nextElementSibling) { if ((s.innerText || '').trim().length >= 4 && !s.matches('button, [role="button"]') && !s.querySelector('[contenteditable="true"], textarea') && !s.matches('[contenteditable="true"], textarea')) col.push(s); }
+        // bỏ phần tử dính cố định (sticky/fixed): câu trả lời không bao giờ dính; chatgpt.com đặt dòng "ChatGPT có thể mắc lỗi..." trong div.sticky cạnh khung trò chuyện và nó bị đọc thành câu trả lời (lỗi AI web #45, 18/11/2026)
+        const dinh = (s) => { try { return /^(sticky|fixed)$/.test(getComputedStyle(s).position); } catch (e) { return false; } };
+        for (let s = el.nextElementSibling; s; s = s.nextElementSibling) { if ((s.innerText || '').trim().length >= 4 && !s.matches('button, [role="button"]') && !s.querySelector('[contenteditable="true"], textarea') && !s.matches('[contenteditable="true"], textarea') && !dinh(s)) col.push(s); }
         if (col.length) { nodes = col; method = 'cau-truc'; break; }
       }
     }

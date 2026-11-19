@@ -258,6 +258,57 @@ def doc_danh_so(arr, so: list) -> dict:
     return out
 
 
+# Đọc TỪNG CẶP khi cả mảng JSON không hợp lệ (lỗi AI web #46, #47 ngày 18-19/11/2026: câu trả lời đủ 125/125 và 492/492 dòng nhưng một dấu phẩy thừa hay một
+# chuỗi hỏng làm cả mảng bị vứt, bộ đọc rơi xuống mảng con đầu tiên "[1, ...]" nên báo "2/125 phần tử", mất 60 giây chờ rồi cả lô bị chia đôi gửi lại). Lượt 1: cặp
+# đúng chuẩn JSON ([số, chữ], kể cả [số, nguồn, chữ]); lượt 2: mỗi dòng một cặp, lấy chữ tới dấu nháy CUỐI dòng (chữ có dấu nháy kép chưa thoát như
+# `"Cậu gọi đó là "món ăn" à?"`). Chỉ nhận khi mảng đã ĐÓNG (sau cặp cuối là dấu `]`): đang viết dở thì chưa nhận.
+_CHUOI_JSON = r'"((?:[^"\\\n]|\\.)*)"'
+_CAP_RE = re.compile(r'\[\s*"?(\d{1,5})"?\s*,\s*(?:"(?:[^"\\\n]|\\.)*"\s*,\s*)?' + _CHUOI_JSON + r'\s*(\])')
+_CAP_DONG_RE = re.compile(r'^[ \t]*\[\s*"?(\d{1,5})"?\s*,\s*"(.*)"\s*(\])[ \t]*[,\]]?[ \t]*$', re.M)
+_MANG_DONG_RE = re.compile(r"[\s,]*\]")
+
+
+def _giai_chuoi(s: str) -> str:
+    """Chuỗi JSON (chưa có hai dấu nháy bao ngoài) thành chữ; dấu nháy kép chưa thoát thì thoát rồi đọc lại, vẫn hỏng thì giữ nguyên văn."""
+    for thu in (s, re.sub(r'(?<!\\)"', r'\\"', s)):
+        try:
+            v = json.loads('"' + thu + '"')
+        except ValueError:
+            continue
+        if isinstance(v, str):
+            return v
+    return s
+
+
+def doc_cap_tung_dong(answer: str, so: list) -> dict:
+    """{số dòng: chữ} đọc từng cặp `[số, chữ]` ngay trong chữ của câu trả lời, không cần cả mảng là JSON hợp lệ. Rỗng khi mảng chưa đóng (đang viết dở)."""
+    text = (answer or "").replace("\xa0", " ")
+    hoi, out, cuoi = set(so), {}, -1
+    for m in _CAP_RE.finditer(text):
+        s = int(m.group(1))
+        if s in hoi and s not in out:
+            out[s] = _giai_chuoi(m.group(2))
+        cuoi = max(cuoi, m.end(3))
+    for m in _CAP_DONG_RE.finditer(text):
+        s, chu = int(m.group(1)), m.group(2)
+        if re.search(r'"\s*,\s*"', chu):          # trông như [số, nguồn, chữ] bị hỏng: không đoán chữ nào là bản dịch
+            continue
+        if s in hoi and s not in out:
+            out[s] = _giai_chuoi(chu)
+        cuoi = max(cuoi, m.end(3))
+    if cuoi < 0 or not _MANG_DONG_RE.match(text, cuoi):
+        return {}
+    return out
+
+
+def doc_tra_loi_danh_so(answer: str, so: list) -> dict:
+    """{số dòng: chữ} của câu trả lời đánh số: đọc mảng JSON như thường (`doc_danh_so`), còn thiếu dòng (mảng hỏng) thì bù bằng `doc_cap_tung_dong`."""
+    kq = doc_danh_so(chat_web.extract_json_array(answer), so)
+    if len(kq) < len(so):
+        kq = {**doc_cap_tung_dong(answer, so), **kq}
+    return kq
+
+
 def du_de_nhan(n: int) -> int:
     """Số dòng tối thiểu AI phải trả cho một lời nhờ `n` dòng thì mới nhận câu trả lời (phần thiếu hỏi lại riêng): thiếu tới 10% (ít nhất 1 dòng) vẫn nhận,
     thiếu nhiều hơn là câu trả lời có vấn đề (cụt, hiểu sai) nên để đường lỗi cũ lo (chia đôi lô, thử lại)."""
@@ -269,12 +320,12 @@ def _hoi_danh_so(hoi, items: list, so: list, system: str) -> dict:
     want = len(items)
 
     def done(answer: str) -> bool:
-        arr = chat_web.extract_json_array(answer)
-        return arr is not None and len(doc_danh_so(arr, so)) >= du_de_nhan(want)
+        return len(doc_tra_loi_danh_so(answer, so)) >= du_de_nhan(want)
     done.can = want                         # thông báo "sai định dạng" ghi được "59/60 phần tử"
+    done.dem = lambda answer: len(doc_tra_loi_danh_so(answer, so))      # và số dòng đọc được theo số (kể cả khi JSON hỏng)
 
     prompt = system + WEB_FORMAT_NOTE + "\n\nJSON array to translate:\n" + json.dumps(danh_so_dong(items, so), ensure_ascii=False)
-    return doc_danh_so(chat_web.extract_json_array(hoi(prompt, done)), so)
+    return doc_tra_loi_danh_so(hoi(prompt, done), so)
 
 
 def _dich_danh_so(hoi, items: list, system: str, bo_sung: bool, loi, ten: str) -> list:
