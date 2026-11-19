@@ -9,13 +9,14 @@ function updateSelectBar() {
   $("lib-process").disabled = !n;
   $("lib-join").disabled = n < 2;
   $("lib-split").disabled = !n;
-  $("lib-exclude").disabled = !lib.items.some((i) => lib.selected.has(i.id) && canExclude(i));
+  const chon = [...lib.selected].map(libItem).filter(Boolean);     // video đã chọn, có thể ở trang/tab khác (lib.known)
+  $("lib-exclude").disabled = !chon.some(canExclude);
   const donDuoc = lib.tab === "completed" && typeof libDoneDaChon === "function" ? libDoneDaChon() : [];      // tab Hoàn thành: dọn dẹp những video đã chọn (cleanup.js)
   $("lib-clean-selected").hidden = lib.tab !== "completed";
   $("lib-clean-selected").disabled = !donDuoc.length;
   setBtnText($("lib-clean-selected"), donDuoc.length ? `Dọn dẹp ${donDuoc.length} video (${fmtBytes(donDuoc.reduce((n, c) => n + c.size, 0))})` : "Dọn dẹp video đã chọn");
   libSyncSelection();
-  const nTp = lib.items.filter((i) => lib.selected.has(i.id) && isProduct(i)).length;   // xoá hàng loạt chỉ cho thành phẩm
+  const nTp = chon.filter(isProduct).length;   // xoá hàng loạt chỉ cho thành phẩm
   $("lib-delete").hidden = !nTp;
   $("lib-delete").disabled = !nTp;
   setBtnText($("lib-delete"), nTp > 1 ? `Xoá ${nTp} thành phẩm` : "Xoá thành phẩm");
@@ -31,7 +32,9 @@ function libSyncSelection() {
   }
 }
 
-function setLibSelected(on) {
+// "Chọn tất cả" chọn MỌI video khớp bộ lọc như trước khi phân trang: còn trang chưa tải thì tải nốt (tối đa LIB_PAGE_MAX) rồi mới chọn
+async function setLibSelected(on) {
+  if (on && lib.page && lib.page.has_more) await loadLibrary({ more: true, all: true });
   for (const i of visibleItems()) {
     if (i.missing) continue;
     if (on) lib.selected.add(i.id);

@@ -5,6 +5,7 @@ import shutil
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Query
+from fastapi.concurrency import run_in_threadpool
 
 from backend.shared.tac_vu import co_so_tac_vu as dich_vu_tac_vu
 from backend.giong_noi.services.nhan_dang_giong import MODELS_DIR as THU_MUC_MO_HINH
@@ -86,8 +87,13 @@ def _danh_sach_muc_du_lieu() -> list:
 @bo_dinh_tuyen.get("/api/data/usage")
 async def lay_tinh_hinh_dung_luong():
     """Dung lượng file do ứng dụng tạo ra (tác vụ, file tải lên) và mô hình nhận dạng giọng nói, kèm danh sách
-    từng mục (`entries`) để giao diện cho xoá riêng từng cái."""
+    từng mục (`entries`) để giao diện cho xoá riêng từng cái. Duyệt cả cây thư mục (đã đo ~6 giây trên máy thật) nên chạy ở
+    threadpool: chạy thẳng trong hàm async từng chặn MỌI yêu cầu khác của server suốt thời gian đó (trang Kho bị lag, 20/11/2026)."""
     dich_vu_tac_vu._yeu_cau_bien_tap()
+    return await run_in_threadpool(_tinh_dung_luong)
+
+
+def _tinh_dung_luong() -> dict:
     return {
         "jobs": _dung_luong_thu_muc(dich_vu_tac_vu.THU_MUC_BIEN_TAP / "jobs"),
         "uploads": _dung_luong_thu_muc(THU_MUC_TEP_TAI_LEN),

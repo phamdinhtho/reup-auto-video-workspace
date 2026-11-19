@@ -67,7 +67,7 @@ async function chiaVideoDai(i) {
 
 // Xoá nhiều thành phẩm đã chọn (thanh chọn nhiều). Chỉ nhận thành phẩm: video gốc dùng "Loại bỏ" (giữ link để lịch không lưu lại). Xoá lần lượt từng cái; cái nào bị chặn (đang đăng) thì báo riêng.
 async function deleteProducts(ids) {
-  const ds = lib.items.filter((x) => ids.includes(x.id) && isProduct(x));
+  const ds = ids.map(libItem).filter((x) => x && isProduct(x));     // có thể chọn qua nhiều trang (lib.known)
   if (!ds.length) return;
   const tong = ds.reduce((s, x) => s + (x.size || 0), 0);
   const ten = ds.slice(0, 5).map((x) => `• ${x.title || "video"}`).join("\n") + (ds.length > 5 ? `\n• ...và ${ds.length - 5} thành phẩm khác` : "");
@@ -212,7 +212,8 @@ const LP_DRIFT = 0.5;                              // giây lệch tối đa gi�
 // Video gốc của một thành phẩm nếu còn file trong Kho (thành phẩm của quy trình có source_id)
 function lpSourceOf(i) {
   if (!i || !i.source_id) return null;
-  const s = lib.items.find((x) => x.id === i.source_id);
+  if (i.source) return i.source.missing ? null : { id: i.source_id };    // server gửi kèm thành phẩm: video gốc có thể không nằm trong trang đang tải
+  const s = libItem(i.source_id);
   return s && !s.missing ? s : null;
 }
 

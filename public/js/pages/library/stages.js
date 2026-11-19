@@ -74,8 +74,8 @@ async function rerunStage(i, s) {
   } catch (e) {
     toast(e.message || "Không đặt lại được");
   }
-  await loadLibrary();                                              // dấu "chưa xử lý" của mục đổi theo
-  const fresh = lib.items.find((x) => x.id === i.id);
+  await loadLibrary({ keep: true });                                // dấu "chưa xử lý" của mục đổi theo
+  const fresh = await libGetItem(i.id, true);
   if (fresh && lp.item && lp.item.id === i.id) { lp.item = fresh; loadStages(fresh); }
 }
 

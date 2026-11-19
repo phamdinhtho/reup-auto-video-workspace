@@ -109,24 +109,48 @@ function groupDetails(key, className, platform) {
   return d;
 }
 
+// Tổng số video và dung lượng từng nhóm do server đếm trên KẾT QUẢ ĐÃ LỌC (không chỉ các trang đã tải): "nền tảng\0kênh" -> {n, bytes}
+function libGroupTotals() {
+  const m = new Map();
+  for (const g of (lib.page && lib.page.groups) || []) m.set(`${g.platform}\u0000${g.channel}`, g);
+  return m;
+}
+function groupSummary(loaded, n, bytes) {
+  return `${n} video · ${fmtBytes(bytes)}${loaded < n ? ` · đang hiện ${loaded}` : ""}`;
+}
+
 function renderLibrary() {
-  const all = scoped();
-  $("lib-summary").textContent = all.length ? `${summaryOf(all)}${all.length !== visibleItems().length ? ` · đang hiện ${visibleItems().length}` : ""}.` : "";
+  if (libBangRieng()) {                             // màn hình bảng riêng (Dọn dẹp, Danh sách phát, Logo): không có lưới video
+    $("lib-summary").textContent = "";
+    $("lib-grid").textContent = "";
+    $("lib-more-wrap").hidden = true;
+    return;
+  }
+  const pg = lib.page || {};
+  const tabN = pg.tab_total || 0;
+  const locN = pg.total || 0;
+  const items = visibleItems();
+  $("lib-summary").textContent = tabN
+    ? `${tabN} video · ${fmtBytes(pg.tab_bytes || 0)}${locN !== tabN ? ` · khớp bộ lọc ${locN}` : ""}${items.length < locN ? ` · đang hiện ${items.length}` : ""}.`
+    : "";
   $("lib-folder").textContent = lib.dir
     ? `Thư mục lưu: ${lib.dir}/<Nền tảng>/<Kênh>/<tiêu đề>.mp4 (đổi gốc bằng biến môi trường LIBRARY_DIR). Xoá ở đây là xoá file thật; mục "File AutoReup đã tạo" bên dưới không đụng tới kho.`
     : "";
-  const items = visibleItems();
   const root = $("lib-grid");
   root.textContent = "";
   libEmpty.style.display = items.length || lib.jobs.length || lib.crawls.length ? "none" : "block";
-  libEmpty.textContent = scoped().length ? "Không có video nào khớp bộ lọc."
+  libEmpty.textContent = tabN ? "Không có video nào khớp bộ lọc."
     : lib.tab === "product" ? "Chưa có thành phẩm. Chạy một quy trình ở tab Lịch (hoặc chia/nối video) để có thành phẩm ở đây."
     : lib.tab === "excluded" ? "Chưa loại bỏ video nào. Ở tab Video gốc, mở menu ⋯ trên thẻ video và chọn \"Loại bỏ\" (hoặc chọn nhiều video rồi bấm Loại bỏ) cho video bạn không muốn xử lý."
-    : lib.tab === "completed" ? (!lib.showCleaned && lib.items.some((i) => isCompleted(i) && !i.excluded && i.archived)
+    : lib.tab === "completed" ? (!lib.showCleaned && (pg.counts || {}).cleaned
       ? "Các video Hoàn thành đều đã dọn dẹp nên đang được ẩn. Bật \"Hiện video đã dọn dẹp\" ở trên để xem lại danh sách (còn link, không còn file)."
       : "Chưa có video nào được đánh dấu Hoàn thành. Vào tab Thành phẩm, mở menu ⋯ trên thẻ video và chọn \"Đánh dấu hoàn thành\".")
     : 'Kho còn trống. Bấm "Thêm video bằng link" ở trên, hoặc "Lưu vào kho" ở tab Kênh đã lưu hoặc Tải video.';
-  if (!scoped().length && lib.tab === "source" && !lib.jobs.length) {   // kho trống: dẫn thẳng tới việc cần làm
+  // Còn video chưa tải của bộ lọc này: nút Xem thêm (tự bấm khi cuộn tới, xem main.js)
+  const con = Math.max(locN - items.length, 0);
+  $("lib-more-wrap").hidden = !pg.has_more || !con || libBangRieng();
+  setBtnText($("lib-load-more"), `Xem thêm ${Math.min(con, LIB_PAGE)} video (còn ${con})`);
+  if (!tabN && lib.tab === "source" && !lib.jobs.length) {   // kho trống: dẫn thẳng tới việc cần làm
     libEmpty.append(" ");
     const go = document.createElement("button");
     go.type = "button";
@@ -145,9 +169,11 @@ function renderLibrary() {
     if (!chans.has(c)) chans.set(c, []);
     chans.get(c).push(i);
   }
+  const tong = libGroupTotals();
   for (const p of [...groups.keys()].sort(byName)) {
     const chans = groups.get(p);
     const platformItems = [...chans.values()].flat();
+    const nhomP = [...tong.values()].filter((g) => g.platform === p);      // mọi kênh của nền tảng trong kết quả đã lọc (kể cả kênh chưa tải tới)
     const pd = groupDetails("p:" + p, "lib-plat", p);
     const ps = document.createElement("summary");
     const pcb = groupSelect(platformItems, p);
@@ -158,7 +184,9 @@ function renderLibrary() {
     pn.textContent = p;
     const pc = document.createElement("span");
     pc.className = "count";
-    pc.textContent = `${chans.size} kênh · ${summaryOf(platformItems)}`;
+    pc.textContent = nhomP.length
+      ? `${nhomP.length} kênh · ${groupSummary(platformItems.length, nhomP.reduce((s, g) => s + g.n, 0), nhomP.reduce((s, g) => s + g.bytes, 0))}`
+      : `${chans.size} kênh · ${summaryOf(platformItems)}`;
     ps.append(pn, pc);
     pd.appendChild(ps);
 
@@ -172,7 +200,8 @@ function renderLibrary() {
       cn.textContent = c;
       const cc = document.createElement("span");
       cc.className = "count";
-      cc.textContent = summaryOf(list);
+      const g = tong.get(`${p}\u0000${c}`);
+      cc.textContent = g ? groupSummary(list.length, g.n, g.bytes) : summaryOf(list);
       cs.append(cn, cc);
       cd.appendChild(cs);
       const grid = document.createElement("div");
@@ -239,9 +268,10 @@ function buildCard(i) {
     tag = stateBadge("done", `Đã chia ${i.split_into.length} phần`, "lib-flow");
     tag.style.cursor = "pointer";
     const TEN_TT = { none: "chưa xử lý", running: "đang xử lý", paused: "tạm dừng", done: "xong", error: "lỗi" };
-    tag.title = "Bấm để chỉ hiện các phần của video này.\n" + lib.items.filter((x) => x.part_of && x.part_of.source_id === i.id).sort((a, b) => a.part_of.so_phan - b.part_of.so_phan)
-      .map((x) => `Phần ${x.part_of.so_phan}/${x.part_of.tong}: ${TEN_TT[flowState(x)] || flowState(x)}${x.missing ? " (mất file)" : ""}`).join("\n");
-    tag.addEventListener("click", (e) => { e.stopPropagation(); $("lib-q").value = i.title || ""; renderLibrary(); });
+    // Trạng thái từng phần do server gửi kèm (`split_parts`): các phần có thể nằm ở trang chưa tải
+    tag.title = "Bấm để chỉ hiện các phần của video này.\n" + (i.split_parts || []).filter((x) => x.part_of).sort((a, b) => a.part_of.so_phan - b.part_of.so_phan)
+      .map((x) => `Phần ${x.part_of.so_phan}/${x.part_of.tong}: ${TEN_TT[x.flow || "none"] || x.flow}${x.missing ? " (mất file)" : ""}`).join("\n");
+    tag.addEventListener("click", (e) => { e.stopPropagation(); $("lib-q").value = i.title || ""; libReload(); });
   } else {
     tag = stateBadge(st, { none: "Chưa xử lý", running: "Đang xử lý", paused: "Tạm dừng", done: "Đã xử lý", error: "Lỗi" }[st], "lib-flow");
     if (i.flow && i.flow.by) tag.title = `Quy trình: ${i.flow.by}`;
@@ -330,7 +360,7 @@ function buildCard(i) {
     editBtn.addEventListener("click", () => { location.href = `edit.html?lib=${encodeURIComponent(i.id)}`; });
     act.appendChild(editBtn);
     // Kết quả của video này ở tab Quy trình (thành phẩm thì theo video gốc của nó); tác vụ hết hạn thì trang Quy trình báo
-    const origin = i.product && i.source_id ? lib.items.find((x) => x.id === i.source_id) : i;
+    const origin = i.product && i.source_id ? (i.source || libItem(i.source_id)) : i;     // `source` = {flow, missing} của video gốc, server gửi kèm thành phẩm
     const flow = origin && origin.flow;
     if (flow && flow.job_id) {
       const label = flow.status === "running" ? "Theo dõi ở Quy trình" : flow.status === "done" ? "Xem kết quả ở Quy trình" : "Mở ở Quy trình";

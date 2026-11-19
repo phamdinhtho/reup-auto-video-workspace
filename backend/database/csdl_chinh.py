@@ -128,13 +128,15 @@ CREATE INDEX IF NOT EXISTS ix_loi_ai_web_tt ON loi_ai_web(trang_thai, lan_cuoi);
 # Cột thuộc tính / trạng thái của video, tách ra từ JSON `j` để lọc, sắp xếp, đếm bằng SQL (chỉ điền cho chỉ mục Kho; `j` vẫn là nguồn thật).
 # Thêm cột mới = thêm một dòng ở đây + một khoá ở `_cot_kho`, rồi TĂNG `PB_COT` để dòng cũ được tính lại một lần ở lần mở DB kế tiếp.
 # Cột đã có không bao giờ đổi tên hay kiểu (DB cũ chỉ được ALTER ADD COLUMN).
-PB_COT = 1
+PB_COT = 2                            # 2 (20/11/2026): thêm da_loai_bo, da_don, so_phan_chia cho trang Kho phân trang (kho_video/services/trang_kho.py)
 COT_KHO = (
     ("video_key", "TEXT"), ("url", "TEXT"), ("tieu_de", "TEXT"), ("kenh", "TEXT"), ("profile_id", "TEXT"),
     ("thoi_luong", "REAL"), ("rong", "INTEGER"), ("cao", "INTEGER"), ("fps", "REAL"), ("kich_thuoc", "INTEGER"), ("dinh_dang", "TEXT"),
     ("duong_dan", "TEXT"), ("anh_bia", "TEXT"), ("tieng_rel", "TEXT"), ("tach_hinh_tieng", "INTEGER"),
     ("trang_thai_dang", "TEXT"), ("quy_trinh_id", "TEXT"), ("ten_quy_trinh", "TEXT"), ("nguon_id", "TEXT"),
     ("flow_lan_thu", "INTEGER"), ("flow_luc", "TEXT"), ("hoan_thanh_luc", "TEXT"), ("loai_bo_luc", "TEXT"),
+    # `da_loai` cũ gộp "loại bỏ" với "đã dọn" nên không tách được tab Loại bỏ và Hoàn thành: hai cờ riêng + số phần đã chia (`split_into`)
+    ("da_loai_bo", "INTEGER"), ("da_don", "INTEGER"), ("so_phan_chia", "INTEGER"),
 )
 # Mọi cột suy ra từ `j`, đúng thứ tự `_cot_loc` trả về (6 cột cũ trước, rồi `COT_KHO`, rồi phiên bản cột).
 TEN_COT_LOC = ("nen_tang", "quy_trinh", "thanh_pham", "hoan_thanh", "da_loai", "them_luc") + tuple(t for t, _ in COT_KHO) + ("cot_pb",)
@@ -228,6 +230,7 @@ def _cot_kho(b: dict) -> tuple:
     pub = b.get("publish") if isinstance(b.get("publish"), dict) else {}
     sp = b.get("product") if isinstance(b.get("product"), dict) else {}
     loai = b.get("excluded")
+    chia = b.get("split_into")
     return (
         _chu(b.get("key"), 200), _chu(b.get("url"), 1000), _chu(b.get("title"), 300), _chu(b.get("channel"), 120), _chu(b.get("profile_id"), 64),
         _so(b.get("duration"), float), _so(b.get("width"), int), _so(b.get("height"), int), _so(b.get("fps"), float), _so(b.get("size"), int), _chu(b.get("ext"), 12),
@@ -235,6 +238,7 @@ def _cot_kho(b: dict) -> tuple:
         _chu(pub.get("status"), 16), _chu(b.get("workflow_id"), 64), _chu(sp.get("workflow"), 80), _chu(sp.get("source_id"), 64),
         _so(flow.get("attempts"), int), _chu(flow.get("at"), 25), _chu(b.get("completed_at"), 25),
         _chu(loai.get("at") if isinstance(loai, dict) else None, 25),
+        1 if loai else 0, 1 if b.get("archived") else 0, len(chia) if isinstance(chia, list) else 0,
     )
 
 
@@ -263,6 +267,7 @@ def _nang_cap_cot(db: sqlite3.Connection) -> None:
         db.execute("ALTER TABLE ban_ghi ADD COLUMN cot_pb INTEGER NOT NULL DEFAULT 0")
     db.execute("CREATE INDEX IF NOT EXISTS ix_ban_ghi_video_key ON ban_ghi(nut, video_key)")
     db.execute("CREATE INDEX IF NOT EXISTS ix_ban_ghi_kenh ON ban_ghi(nut, nen_tang, kenh)")
+    db.execute("CREATE INDEX IF NOT EXISTS ix_ban_ghi_nguon ON ban_ghi(nut, nguon_id)")      # thành phẩm của một video gốc (tab Hoàn thành)
     can_tinh = db.execute("SELECT nut, khoa, j FROM ban_ghi WHERE cot_pb < ?", (PB_COT,)).fetchall()
     if not can_tinh:
         return

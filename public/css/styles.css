@@ -1808,7 +1808,8 @@ footer {
   text-align: center;
 }
 
-#d-more-wrap {
+#d-more-wrap,
+#lib-more-wrap {
   margin-top: 20px;
   text-align: center;
 }

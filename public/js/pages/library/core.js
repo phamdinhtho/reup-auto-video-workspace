@@ -1,6 +1,13 @@
-/* Trang Kho: file video thật đã lưu trong thư mục trên máy chạy ClipNest (xem backend/kho_video/services/kho.py). */
+/* Trang Kho: file video thật đã lưu trong thư mục trên máy chạy ClipNest (xem backend/kho_video/services/kho.py).
+   PHÂN TRANG (20/11/2026): server lọc, đếm, sắp xếp bằng SQL (GET /api/library?tab=..., kho_video/services/trang_kho.py) và trả từng trang
+   LIB_PAGE video; `lib.items` chỉ là các trang đã tải của tab và bộ lọc đang chọn, `lib.page` giữ số liệu của cả tab (số trên tab, nút lọc
+   trạng thái, danh sách nền tảng/kênh, tổng từng nhóm). Mục đã từng thấy nằm ở `lib.known` để các thao tác theo mã (chọn nhiều qua nhiều
+   trang, mở trình phát) không cần cả Kho; mục chưa thấy thì `libGetItem` hỏi GET /api/library/{id}. */
 
-const lib = { items: [], jobs: [], crawls: [], dir: "", pollTimer: null, sig: "", selected: new Set(), tab: "source" };
+const LIB_PAGE = 60;            // số video mỗi trang (server cho tới 500)
+const LIB_PAGE_MAX = 500;
+const lib = { items: [], jobs: [], crawls: [], dir: "", pollTimer: null, sig: "", selected: new Set(), tab: "source",
+  page: null, known: new Map(), seq: 0, busy: null, studioPicked: false };
 try { lib.tab = localStorage.getItem("clipnest-lib-tab") || "source"; } catch {}
 // Danh sách phát (series nhiều phần, series.js) nằm TRONG tab Video gốc như một kiểu xem: `lib.srcView` = "videos" (lưới video) | "series" (danh sách phát)
 lib.srcView = "videos";
@@ -14,55 +21,95 @@ if (location.hash.slice(1) === "series") { lib.tab = "source"; lib.srcView = "se
 else if (["source", "product", "completed", "excluded", "files"].includes(location.hash.slice(1))) lib.tab = location.hash.slice(1);   // library.html#product mở thẳng tab Thành phẩm
 // Đang ở màn hình có bảng riêng thay cho lưới video (không có lọc, chọn nhiều, trình phát): tab Dọn dẹp (cleanup.js) hoặc Video gốc ở kiểu xem Danh sách phát (series.js)
 const isPanelView = () => lib.tab === "files" || (lib.tab === "source" && lib.srcView === "series");
+const libBangRieng = () => isPanelView() || lib.tab === "logo";     // thêm tab Logo: không có lưới video nên chỉ đọc số liệu
 
 // Thành phẩm: kết quả cuối của quy trình theo lịch và video đã chia/nối (nhóm AutoReup); còn lại là video gốc tải từ nền tảng
 const isProduct = (i) => !!i.product || PRODUCT_PLATFORMS.includes(i.platform);
-// Đã chuyển sang Hoàn thành: thành phẩm có dấu; video gốc có dấu riêng, hoặc có thành phẩm và MỌI thành phẩm đều có dấu (giống hộp thoại
-// chọn video ở tab Quy trình). Tập video gốc kiểu sau tính một lần cho mỗi lần đọc Kho (completedReset khi dấu đổi tại chỗ).
-let completedCache = null;
-const completedReset = () => { completedCache = null; };
-function completedSources() {
-  if (!completedCache) {
-    const by = new Map();
-    for (const p of lib.items) if (p.product && p.source_id) by.set(p.source_id, [...(by.get(p.source_id) || []), p]);
-    completedCache = new Set([...by].filter(([, list]) => list.every((p) => p.completed)).map(([id]) => id));
-  }
-  return completedCache;
-}
-const isCompleted = (i) => !!i.completed || (!isProduct(i) && flowState(i) === "done" && completedSources().has(i.id));
+// Đã chuyển sang Hoàn thành: thành phẩm có dấu; video gốc có dấu riêng, hoặc có thành phẩm và MỌI thành phẩm đều có dấu. Phần sau cần cả Kho
+// nên SERVER tính và gửi `completed_unit` (trang_kho.py); mục lấy theo mã (GET /api/library/{id}) không có trường này thì chỉ xét dấu riêng.
+const isCompleted = (i) => !!i.completed || !!i.completed_unit;
+const completedReset = () => {};     // giữ tên cho mã cũ: Hoàn thành nay do server tính
 const flowState = (i) => (i.flow && i.flow.status) || (i.split_into && i.split_into.length ? "split" : "none");     // "split": video gốc đã chia thành các phần (không còn là nguồn xử lý)
-// Video đã LOẠI BỎ (xem exclude.js) nằm riêng ở tab Loại bỏ, không lẫn vào các tab khác dù cũng là mục đã dọn file.
-const scoped = () => {
-  if (lib.tab === "excluded") return lib.items.filter((i) => i.excluded);
-  if (lib.tab === "product") return lib.items.filter((i) => isProduct(i) && !isCompleted(i) && !i.excluded);
-  if (lib.tab === "completed") return lib.items.filter((i) => isCompleted(i) && !i.excluded && (lib.showCleaned || !i.archived));
-  return lib.items.filter((i) => !isProduct(i) && !isCompleted(i) && !i.excluded);
-};
+// Server đã lọc theo tab và bộ lọc: danh sách đang hiện chính là các trang đã tải (giữ tên cũ cho player.js, select.js)
+const visibleItems = () => lib.items;
+const libItem = (id) => lib.known.get(id) || null;
 const PROCESS_MAX = 50;   // số video tối đa mỗi lần chuyển sang Quy trình
 const libEmpty = $("lib-empty");
 
-async function loadLibrary() {
+// Một mục theo mã: đã thấy thì dùng luôn, chưa thấy (trang khác, tab khác) hoặc cần bản mới thì hỏi server. Trả null nếu không còn.
+async function libGetItem(id, moi = false) {
+  if (!moi && lib.known.has(id)) return lib.known.get(id);
+  try {
+    const res = await fetch(`/api/library/${encodeURIComponent(id)}`);
+    if (!res.ok) return moi ? lib.known.get(id) || null : null;
+    const it = await res.json();
+    lib.known.set(id, { ...(lib.known.get(id) || {}), ...it });
+    return lib.known.get(id);
+  } catch {
+    return lib.known.get(id) || null;
+  }
+}
+
+// Tham số GET /api/library cho tab và bộ lọc đang chọn (màn hình bảng riêng: chỉ cần số liệu nên hỏi tab Video gốc, 1 video)
+function libQuery(offset, limit) {
+  const tab = ["source", "product", "completed", "excluded"].includes(lib.tab) && !libBangRieng() ? lib.tab : "source";
+  const p = new URLSearchParams({ tab, offset: String(offset), limit: String(limit), cleaned: lib.showCleaned ? "true" : "false" });
+  if (!libBangRieng()) {
+    const q = $("lib-q").value.trim();
+    if (q) p.set("q", q.slice(0, 200));
+    for (const [k, id] of [["platform", "lib-platform"], ["channel", "lib-channel"], ["sort", "lib-sort"]]) if ($(id).value) p.set(k, $(id).value);
+    if (tab === "source" && $("lib-status").value) p.set("status", $("lib-status").value);
+  }
+  return p;
+}
+
+// Đọc Kho từ server. opts.more: tải trang kế tiếp (opts.all: tải nốt mọi video còn lại của bộ lọc, tối đa LIB_PAGE_MAX);
+// opts.keep: làm mới mà giữ số video đang hiện (thăm dò khi đang lưu/đăng, sau một thao tác). Lần đọc cũ về sau lần mới thì bỏ.
+function loadLibrary(opts = {}) {
+  const p = libLoad(opts);
+  lib.busy = p;
+  return p;
+}
+async function libLoad(opts) {
+  const seq = ++lib.seq;
+  const panel = libBangRieng();
+  const da = lib.items.length;
+  let offset = 0, limit = LIB_PAGE;
+  if (panel) limit = 1;
+  else if (opts.more) {
+    offset = da;
+    const conLai = Math.max(((lib.page && lib.page.total) || 0) - da, 1);
+    limit = opts.all ? Math.min(conLai, LIB_PAGE_MAX) : LIB_PAGE;
+  } else if (opts.keep) limit = Math.min(Math.max(da, LIB_PAGE), LIB_PAGE_MAX);
+  const sent = { platform: $("lib-platform").value, channel: $("lib-channel").value };
   let d;
   try {
-    const res = await fetch("/api/library");
+    const res = await fetch(`/api/library?${libQuery(offset, limit)}`);
     d = await jsonOrEmpty(res);
     if (!res.ok) throw new Error();
   } catch {
-    $("lib-summary").textContent = "Không đọc được kho, thử tải lại trang.";
+    if (seq === lib.seq) $("lib-summary").textContent = "Không đọc được kho, thử tải lại trang.";
     return;
   }
+  if (seq !== lib.seq) return;                      // đã đổi tab/bộ lọc giữa chừng: kết quả này cũ
   $("lib-off").style.display = d.enabled ? "none" : "block";
   $("lib-body").style.display = d.enabled ? "" : "none";
-  lib.items = d.items || [];
-  completedReset();
+  const moi = d.items || [];
+  for (const i of moi) lib.known.set(i.id, i);
+  if (panel) lib.items = [];
+  else if (opts.more) {
+    const co = new Set(lib.items.map((i) => i.id));
+    lib.items = [...lib.items, ...moi.filter((i) => !co.has(i.id))];
+  } else lib.items = moi;
+  lib.page = d;
   lib.jobs = d.jobs || [];
   lib.crawls = d.crawls || [];
   lib.dir = d.dir || "";
-  const ids = new Set(lib.items.filter((i) => !i.missing).map((i) => i.id));
-  for (const id of [...lib.selected]) if (!ids.has(id)) lib.selected.delete(id);   // mục đã xoá/mất file thì bỏ chọn
+  for (const i of moi) if (i.missing) lib.selected.delete(i.id);   // mục mất file thì bỏ chọn (mục ở trang khác giữ nguyên lựa chọn)
   const dangLive = await kdSync();   // việc đăng bằng trình duyệt (dang-bai.js): chỉ hỏi server khi có thành phẩm đăng chưa đủ
+  if (seq !== lib.seq) return;
   // Chỉ dựng lại danh sách khi nội dung đổi (đang lưu thì thăm dò liên tục, tránh nhấp nháy)
-  const sig = lib.items.map((i) => i.id + (i.missing ? "!" : "") + (i.has_thumb_vi ? "v" : "") + (i.edited ? "e" + (i.edited.count || 1) : "") + flowState(i) + (i.src_lang || "") + (i.src_lang_by || "") + (i.hard_subs ? "h" + (i.hard_sub_lang || "") + i.hard_sub_pos : "") + (i.gender || "") + (i.genre || "") + (i.completed ? "C" : "") + (i.workflow_id ? "w" + i.workflow_id : "") + (i.track_regions ? "t" + i.track_regions : "") + kdSig(i)).join(",");
+  const sig = JSON.stringify([d.total, d.tab_total, d.counts, d.status_counts, d.platforms, d.channels]) + lib.items.map((i) => i.id + (i.missing ? "!" : "") + (i.has_thumb_vi ? "v" : "") + (i.edited ? "e" + (i.edited.count || 1) : "") + flowState(i) + (i.src_lang || "") + (i.src_lang_by || "") + (i.hard_subs ? "h" + (i.hard_sub_lang || "") + i.hard_sub_pos : "") + (i.gender || "") + (i.genre || "") + (i.completed ? "C" : "") + (i.completed_unit ? "U" : "") + (i.workflow_id ? "w" + i.workflow_id : "") + (i.track_regions ? "t" + i.track_regions : "") + kdSig(i)).join(",");
   renderStats();
   if (sig !== lib.sig) {
     lib.sig = sig;
@@ -71,10 +118,18 @@ async function loadLibrary() {
   }
   renderJobs();
   updateSelectBar();
-  if (lp.item) kdRenderPanel(lib.items.find((x) => x.id === lp.item.id) || lp.item);   // hộp xem video đang mở: bảng đăng theo dữ liệu mới
+  if (lp.item) kdRenderPanel(libItem(lp.item.id) || lp.item);   // hộp xem video đang mở: bảng đăng theo dữ liệu mới
   clearTimeout(lib.pollTimer);
-  if (lib.jobs.length || lib.crawls.length) lib.pollTimer = setTimeout(loadLibrary, 1500);   // đang lưu: cập nhật tiến độ
-  else if (dangLive) lib.pollTimer = setTimeout(loadLibrary, 4000);                          // đang đăng: cập nhật trạng thái từng nền tảng
+  if (lib.jobs.length || lib.crawls.length) lib.pollTimer = setTimeout(() => loadLibrary({ keep: true }), 1500);   // đang lưu: cập nhật tiến độ
+  else if (dangLive) lib.pollTimer = setTimeout(() => loadLibrary({ keep: true }), 4000);                          // đang đăng: cập nhật trạng thái từng nền tảng
+  // Nền tảng / kênh đã gửi đi không còn trong tab này (vừa đổi tab): ô chọn đã tự về "Tất cả", đọc lại cho khớp
+  if (!panel && (sent.platform !== $("lib-platform").value || sent.channel !== $("lib-channel").value)) return libLoad({});
+}
+
+// Đổi tab, bộ lọc, ô tìm, cách sắp xếp: đọc lại từ trang đầu
+function libReload() {
+  lib.sig = "";
+  return loadLibrary();
 }
 
 function fillSelect(sel, values, allLabel) {
@@ -97,48 +152,34 @@ const platformOf = (i) => i.platform || "Khác";
 const channelOf = (i) => i.channel || "Không rõ kênh";
 const byName = (a, b) => a.localeCompare(b, "vi", { sensitivity: "base" });
 
-// Bộ lọc nền tảng và kênh (danh sách kênh theo nền tảng đang chọn)
+// Bộ lọc nền tảng và kênh: server gửi danh sách của cả tab (kênh theo nền tảng đang chọn)
 function renderFilters() {
-  const base = scoped();
-  fillSelect($("lib-platform"), [...new Set(base.map(platformOf))].sort(byName), "Tất cả nền tảng");
-  const p = $("lib-platform").value;
-  const chans = base.filter((i) => !p || platformOf(i) === p).map(channelOf);
-  fillSelect($("lib-channel"), [...new Set(chans)].sort(byName), "Tất cả kênh");
+  const pg = lib.page || {};
+  fillSelect($("lib-platform"), pg.platforms || [], "Tất cả nền tảng");
+  fillSelect($("lib-channel"), pg.channels || [], "Tất cả kênh");
 }
 
-const STATUS_FILTERS = { todo: ["none", "error"], active: ["running", "paused"], done: ["done"], error: ["error"] };
-
-function visibleItems() {
-  const q = $("lib-q").value.trim().toLowerCase();
-  const p = $("lib-platform").value;
-  const c = $("lib-channel").value;
-  const sf = lib.tab === "source" ? STATUS_FILTERS[$("lib-status").value] : null;
-  return scoped().filter((i) =>
-    (!p || platformOf(i) === p) && (!c || channelOf(i) === c) && (!sf || sf.includes(flowState(i))) &&
-    (!q || `${i.title || ""} ${i.channel || ""}`.toLowerCase().includes(q)));
-}
-
-// Lọc nhanh theo trạng thái xử lý (chỉ mục Video gốc) kèm số lượng; số lượng trên tab
+// Lọc nhanh theo trạng thái xử lý (chỉ mục Video gốc) kèm số lượng; số lượng trên tab. Mọi số do server đếm trên cả Kho (không tính
+// video đã dọn file), không phải trên các trang đã tải.
 const STATUS_CHIPS = [["", "Tất cả"], ["todo", "Chưa xử lý"], ["active", "Đang xử lý"], ["done", "Đã xử lý xong"], ["error", "Lỗi"]];
 function renderStats() {
-  const ok = lib.items.filter((i) => !i.missing);
-  const src = ok.filter((i) => !isProduct(i) && !isCompleted(i));
-  const prod = ok.filter((i) => isProduct(i) && !isCompleted(i));
-  const daDon = lib.items.filter((i) => isCompleted(i) && !i.excluded && i.archived).length;      // đã dọn file, còn hồ sơ link
-  const done = lib.items.filter((i) => isCompleted(i) && !i.excluded && (lib.showCleaned || !i.archived));   // số trên tab = số video đang được liệt kê
+  const pg = lib.page || {};
+  const c = pg.counts || {};
+  const st = pg.status_counts || {};
+  const daDon = c.cleaned || 0;                     // Hoàn thành đã dọn file, còn hồ sơ link
   $("lib-show-cleaned").checked = lib.showCleaned;
   $("lib-show-cleaned-t").textContent = `Hiện video đã dọn dẹp (${daDon})`;
   $("lib-show-cleaned-wrap").hidden = !daDon;
-  $("lib-count-excluded").textContent = String(lib.items.filter((i) => i.excluded).length);
-  $("lib-count-source").textContent = String(src.length);
-  $("lib-count-product").textContent = String(prod.length);
-  $("lib-count-completed").textContent = String(done.length);
+  $("lib-count-excluded").textContent = String(c.excluded || 0);
+  $("lib-count-source").textContent = String(c.source || 0);
+  $("lib-count-product").textContent = String(c.product || 0);
+  $("lib-count-completed").textContent = String(c.completed || 0);   // số trên tab = số video đang được liệt kê (theo "Hiện video đã dọn dẹp")
   const box = $("lib-stats");
-  box.hidden = lib.tab !== "source" || lib.srcView === "series" || !src.length;
+  box.hidden = lib.tab !== "source" || lib.srcView === "series" || !c.source;
   box.textContent = "";
   const cur = $("lib-status").value;
   for (const [value, label] of STATUS_CHIPS) {
-    const n = value ? src.filter((i) => STATUS_FILTERS[value].includes(flowState(i))).length : src.length;
+    const n = st[value] || 0;
     const b = document.createElement("button");
     b.type = "button";
     b.className = "lib-chip";
@@ -148,7 +189,7 @@ function renderStats() {
     b.addEventListener("click", () => {
       $("lib-status").value = value;
       renderStats();
-      renderLibrary();
+      libReload();
     });
     box.appendChild(b);
   }
@@ -173,9 +214,11 @@ function setTab(tab) {
   const r = document.querySelector(`input[name="lib-srcview"][value="${lib.srcView}"]`);
   if (r) r.checked = true;
   if (tab === "files" && typeof libCleanLoad === "function") libCleanLoad();      // gợi ý dọn video gốc (pages/library/cleanup.js)
+  if (tab === "files" && typeof loadDataUsage === "function") loadDataUsage();    // dung lượng file AutoReup đã tạo: duyệt cả thư mục, chỉ hỏi khi mở tab này (features/data-files.js)
+  if (tab === "product" && !lib.studioPicked && typeof loadStudioPick === "function") { lib.studioPicked = true; loadStudioPick(); }   // ô chọn page Studio: hỏi Studio mất ~2 giây khi nó không chạy
   if (series && typeof libSeriesLoad === "function") libSeriesLoad();             // danh sách phát theo kênh (pages/library/series.js)
   if (tab === "logo" && typeof libLogoLoad === "function") libLogoLoad();        // thư viện logo (pages/library/logo.js)
-  for (const id of ["lib-toolbar", "lib-more", "lib-summary", "lib-jobs", "lib-empty", "lib-grid", "lib-folder", "lib-tab-note"]) $(id).style.display = files ? "none" : "";
+  for (const id of ["lib-toolbar", "lib-more", "lib-summary", "lib-jobs", "lib-empty", "lib-grid", "lib-folder", "lib-tab-note", "lib-more-wrap"]) $(id).style.display = files ? "none" : "";
   if (files) $("lib-select-bar").hidden = true;
   $("lib-studio").hidden = tab !== "product";  // chỉ hiện panel Studio khi ở tab Thành phẩm
   $("lib-completed-bar").hidden = tab !== "completed";
@@ -189,11 +232,13 @@ function setTab(tab) {
     : tab === "excluded"
     ? "Video bạn đã loại bỏ: không xử lý, file nặng đã xoá, chỉ giữ link nên quy trình theo lịch và quét kênh KHÔNG lưu lại. Muốn lưu lại thì bấm Khôi phục (video sẽ được lưu ở lần quét hoặc lần lưu link kế tiếp)."
     : "Video tải từ nền tảng về, là nguồn để dịch, lồng tiếng hoặc xử lý. Nhãn trên mỗi video cho biết đã qua quy trình chưa.";
-  if (!files) {
+  if (!files) {                                     // dọn lưới cũ ngay để không thấy video của tab trước trong lúc chờ server
+    lib.items = [];
     lib.sig = "";
-    renderFilters();
-    renderLibrary();
+    $("lib-grid").textContent = "";
+    $("lib-more-wrap").hidden = true;
     updateSelectBar();
   }
+  return loadLibrary();                             // màn hình bảng riêng vẫn đọc để có số trên tab và việc đang lưu
 }
 

@@ -122,14 +122,9 @@ async function toggleCompleted(i, complete) {
     const d = await jsonOrEmpty(res);
     if (!res.ok) throw new Error(d.detail || (complete ? "Không đánh dấu được hoàn thành" : "Không chuyển lại được thành phẩm"));
     toast(complete ? "✓ Đã chuyển sang Hoàn thành" : "✓ Đã chuyển lại khỏi Hoàn thành");
-    // Cập nhật ngay trong bộ nhớ để không cần tải lại toàn bộ
-    const item = lib.items.find((x) => x.id === i.id);
-    if (item) { item.completed = complete; item.completed_at = complete ? new Date().toISOString().slice(0, 19) : null; }
-    completedReset();
-    lib.sig = "";  // buộc dựng lại danh sách
-    renderFilters();
-    renderLibrary();
-    renderStats();
+    // Video chuyển tab: đọc lại trang đang xem và số trên các tab từ server (giữ số video đang hiện), không tự đoán tại chỗ
+    lib.sig = "";
+    await loadLibrary({ keep: true });
     if (typeof libCompletedLoad === "function") libCompletedLoad();
   } catch (e) {
     toast(e.message);
@@ -165,7 +160,7 @@ $("lib-studio-page").addEventListener("change", async (e) => {
     toast(e.target.value ? "✓ Đã chọn page Studio" : "Đã bỏ chọn page Studio");
   } catch { toast("Không lưu được page Studio"); }
 });
-loadStudioPick();
+// loadStudioPick chỉ chạy khi mở tab Thành phẩm (setTab ở core.js): Studio không chạy thì hỏi mất ~2 giây, không cần ở các tab khác
 
 $("lib-studio-sync").addEventListener("click", async () => {
   const btn = $("lib-studio-sync");

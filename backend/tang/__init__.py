@@ -28,12 +28,14 @@ def thong_ke() -> dict:
         from backend.kho_video.services import kho
         muc = kho.list_items()
         goc = [m for m in muc if not m.get("product")]
-        pub = {id(m): kho.public_item(m) for m in muc}
+        # kho.mat_file = public_item()["missing"] nhưng chỉ kiểm file hình/tiếng; public_item còn kiểm ảnh bìa Việt, phụ đề... cho MỌI mục
+        # (~5 lần đọc ổ đĩa mỗi mục: thanh bên mọi trang từng mất ~1 giây, 20/11/2026)
+        mat = {id(m): kho.mat_file(m) for m in muc}
     except Exception:
         return {}
-    co_file = [m for m in goc if not pub[id(m)]["missing"]]
-    flow = [(pub[id(m)]["flow"] or {}).get("status") for m in co_file if not m.get("split_into")]       # video gốc đã chia không còn là nguồn xử lý: các PHẦN của nó mới tính
-    thanh_pham = [m for m in muc if m.get("product") and not pub[id(m)]["missing"]]
+    co_file = [m for m in goc if not mat[id(m)]]
+    flow = [(kho._public_flow(m) or {}).get("status") for m in co_file if not m.get("split_into")]       # video gốc đã chia không còn là nguồn xử lý: các PHẦN của nó mới tính
+    thanh_pham = [m for m in muc if m.get("product") and not mat[id(m)]]
     return {
         "luu_tru": {"video_goc": len(co_file), "chua_xu_ly": sum(1 for s in flow if s in (None, "error"))},
         "xu_ly": {"dang_xu_ly": flow.count("running") + flow.count("paused"), "da_xong": flow.count("done"), "loi": flow.count("error"), "thanh_pham": len(thanh_pham)},

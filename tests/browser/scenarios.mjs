@@ -536,6 +536,7 @@ const all = (sel) => [...document.querySelectorAll(sel)];
 const cards = () => all('#lib-grid .vcard').length;
 const fire = (el, v, ev = 'change') => { el.value = v; el.dispatchEvent(new Event(ev, { bubbles: true })); };
 const tabBtn = (t) => all('.lib-tab').find((b) => b.dataset.tab === t);
+const ready = async (ms = 20) => { await wait(ms); await lib.busy; await wait(20); };   // Kho phân trang: bộ lọc đọc lại từ server, ô tìm chờ 250 ms
 `;
 const libRun = (body) => run(`${LIBH} ${body}`);
 
@@ -547,23 +548,23 @@ const library = {
         platforms: [...$('lib-platform').options].map((o) => o.value), channels: [...$('lib-channel').options].map((o) => o.value),
         empty: $('lib-empty').style.display, folderShown: $('lib-folder').textContent.length > 0 };`)],
     ["tabs", libRun(`const out = {};
-        for (const b of all('.lib-tab')) { b.click(); await wait(100);
+        for (const b of all('.lib-tab')) { b.click(); await ready(100);
           out[b.dataset.tab] = { cards: cards(), selected: b.getAttribute('aria-selected'), filesHidden: $('lib-files').hidden,
             statusShown: $('lib-status').style.display !== 'none', note: $('lib-tab-note').textContent.slice(0, 30), summary: $('lib-summary').textContent }; }
-        tabBtn('source').click(); await wait(100); out.back = cards(); return out;`)],
+        tabBtn('source').click(); await ready(100); out.back = cards(); return out;`)],
     ["filters", libRun(`const out = {};
-        fire($('lib-platform'), 'YouTube'); await wait(30); out.youtube = { cards: cards(), channels: [...$('lib-channel').options].map((o) => o.value) };
-        fire($('lib-channel'), 'Kênh Ẩm Thực'); await wait(30); out.channel = cards();
-        fire($('lib-platform'), ''); await wait(30); out.platformReset = { cards: cards(), channel: $('lib-channel').value };
-        for (const s of ['todo', 'active', 'done', 'error', '']) { fire($('lib-status'), s); await wait(30); out['status:' + s] = cards(); }
-        fire($('lib-q'), 'phở', 'input'); await wait(30); out.search = cards();
-        fire($('lib-q'), 'zzzz-khong-co', 'input'); await wait(30); out.none = { cards: cards(), empty: $('lib-empty').textContent };
-        fire($('lib-q'), '', 'input'); await wait(30); out.back = cards(); return out;`)],
+        fire($('lib-platform'), 'YouTube'); await ready(); out.youtube = { cards: cards(), channels: [...$('lib-channel').options].map((o) => o.value) };
+        fire($('lib-channel'), 'Kênh Ẩm Thực'); await ready(); out.channel = cards();
+        fire($('lib-platform'), ''); await ready(); out.platformReset = { cards: cards(), channel: $('lib-channel').value };
+        for (const s of ['todo', 'active', 'done', 'error', '']) { fire($('lib-status'), s); await ready(); out['status:' + s] = cards(); }
+        fire($('lib-q'), 'phở', 'input'); await ready(300); out.search = cards();
+        fire($('lib-q'), 'zzzz-khong-co', 'input'); await ready(300); out.none = { cards: cards(), empty: $('lib-empty').textContent };
+        fire($('lib-q'), '', 'input'); await ready(300); out.back = cards(); return out;`)],
     ["selection", libRun(`const boxes = all('#lib-grid .vsel'); const out = { boxes: boxes.length };
         const bar = () => ({ n: lib.selected.size, text: $('lib-select-count').textContent, join: $('lib-join').disabled, split: $('lib-split').disabled,
           process: $('lib-process').disabled, none: $('lib-select-none').disabled, hidden: $('lib-select-bar').hidden });
         out.start = bar(); boxes[0].click(); await wait(20); out.one = bar(); boxes[1].click(); await wait(20); out.two = bar();
-        $('lib-select-none').click(); await wait(20); out.cleared = bar(); $('lib-select-all').click(); await wait(20); out.all = bar();
+        $('lib-select-none').click(); await wait(20); out.cleared = bar(); $('lib-select-all').click(); await ready(); out.all = bar();
         $('lib-select-none').click(); await wait(20); out.end = bar(); return out;`)],
     ["studio-bar", libRun(`return { syncHidden: $('lib-studio-sync').hidden, pickHidden: $('lib-studio-pick').hidden, pages: [...$('lib-studio-page').options].map((o) => o.value) };`)],
     ["player", libRun(`const item = lib.items.find((i) => !i.missing && i.platform === 'YouTube'); const out = {};
@@ -576,9 +577,9 @@ const library = {
         const read = () => ({ hidden: $('lp-stages').hidden, note: $('lp-stages-note').textContent.slice(0, 40),
           rows: all('#lp-stages-list li').map((li) => li.querySelector('.ls-name').textContent + ':' + li.querySelector('.flow-badge').dataset.state + ':' + li.querySelectorAll('button').length) });
         // it06 có dấu "đang chạy" nhưng server tự gỡ khi khởi động (tác vụ không còn), nên giả lập bằng bản sao của it02
-        const base = (id) => lib.items.find((i) => i.id === id);
-        const cases = { it02: base('it02'), it01: base('it01'), it05: base('it05'),
-          running: { ...base('it02'), flow: { status: 'running', by: 'Quy trình A', langs: [] } } };
+        const base = (id) => libGetItem(id);
+        const cases = { it02: await base('it02'), it01: await base('it01'), it05: await base('it05'),
+          running: { ...(await base('it02')), flow: { status: 'running', by: 'Quy trình A', langs: [] } } };
         for (const [name, item] of Object.entries(cases)) {
           openPlayer(item); await wait(500); out[name] = read(); closePlayer(); await wait(50);
         }
@@ -613,7 +614,7 @@ const library = {
         kd.viec = []; kdRenderPanel(mk({ status: 'error', error: 'Facebook: Đã bấm Đăng', dang_do: { facebook: { da_bam: true, thu: 1 } } })); out.panelCheck = { rows: rowsOf(), note: $('lp-dang-note').textContent.slice(0, 30) };
         kdRenderPanel({ ...base, publish: null }); out.panelNone = $('lp-dang').hidden;
         kd.viec = []; return out;`)],
-    ["download-links", libRun(`const split = lib.items.find((i) => i.split); const one = lib.items[0];
+    ["download-links", libRun(`const split = await libGetItem('it04'); const one = await libGetItem('it06');
         return { video: itemDownloadHref(one), audio: itemDownloadHref(split, true), splitMeta: itemMeta(split), meta: itemMeta(one) };`)],
     ["add-links", libRun(`const out = {};
         out.parsed = parseLinks('  https://a.com/x  junk\\nhttp://b.org/y https://a.com/x ftp://z\\n');
@@ -628,7 +629,7 @@ const library = {
         'updateSelectBar','setLibSelected','mediaToolPost','clearLibSelection','parseLinks','addResultRow','addLinks','loadStages','rerunStage'];
         const out = {}; for (const n of names) out[n] = exists(n); return out;`)],
     // Hộp xem video: so sánh thành phẩm với video gốc, Trước/Sau (pages/library/player.js)
-    ["player-compare", libRun(`const out = {}; setTab('product'); await wait(100);
+    ["player-compare", libRun(`const out = {}; await setTab('product'); await wait(100);
         const prod = lib.items.find((i) => i.source_id && !i.missing); out.hasProduct = !!prod; if (!prod) return out;
         openPlayer(prod); await wait(300);
         out.start = { btn: !$('lp-compare-btn').hidden, compareHidden: $('lp-compare').hidden, pressed: $('lp-compare-btn').getAttribute('aria-pressed') };
@@ -638,7 +639,7 @@ const library = {
         $('lp-compare-btn').click(); out.off = { hidden: $('lp-compare').hidden, src: lpSrcVideo.getAttribute('src'), mainMuted: lpVideo.muted };
         out.nav = { pos: $('lp-pos').textContent, prev: $('lp-prev').disabled, next: $('lp-next').disabled };
         stepPlayer(1); await wait(100); out.afterNext = lp.item && lp.item.id === prod.id ? 'same' : 'moved';
-        closePlayer(); setTab('source'); await wait(100);
+        closePlayer(); await setTab('source'); await wait(100);
         const plain = lib.items.find((i) => !i.source_id && !i.missing); openPlayer(plain); await wait(200);
         out.plain = { btnHidden: $('lp-compare-btn').hidden, nav: $('lp-pos').textContent }; closePlayer();
         return out;`)],
@@ -649,14 +650,14 @@ const library = {
         const box = $('lib-clean-unposted'); box.click(); await wait(400);
         out.unposted = { sum: $('lib-clean-sum').textContent, rows: rows(), go: $('lib-clean-go').disabled, all: $('lib-clean-all').textContent };
         $('lib-clean-all').click(); out.picked = { sum: $('lib-clean-sum').textContent, go: $('lib-clean-go').disabled, all: $('lib-clean-all').textContent };
-        const before = lib.items.find((i) => i.id === 'it02');
+        const before = await libGetItem('it02', true);
         $('lib-clean-go').click(); await wait(200);
         const dlg = document.querySelector('dialog.confirm-dlg');
         out.confirm = dlg ? { title: dlg.querySelector('h3').textContent, danger: !!dlg.querySelector('.cf-danger'), text: dlg.querySelector('.dlg-inner').textContent.includes('CHƯA đăng') } : null;
         dlg.querySelector('.btn.secondary').click(); await wait(100);
-        out.afterCancel = { archived: lib.items.find((i) => i.id === 'it02').archived, rows: rows().length };
+        out.afterCancel = { archived: (await libGetItem('it02', true)).archived, rows: rows().length };
         $('lib-clean-go').click(); await wait(200); document.querySelector('dialog.confirm-dlg .cf-danger').click(); await wait(900);
-        const after = lib.items.find((i) => i.id === 'it02');
+        const after = await libGetItem('it02', true);
         out.done = { archived: after.archived, missing: after.missing, rows: rows().length, sum: $('lib-clean-sum').textContent, sizeBefore: before.size > 0, sizeAfter: after.size };
         return out;`)],
   ],

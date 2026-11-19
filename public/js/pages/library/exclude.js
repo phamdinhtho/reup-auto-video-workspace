@@ -3,11 +3,12 @@
 // Video gốc có thể loại bỏ: không phải thành phẩm, chưa loại bỏ, không đang xử lý, chưa có thành phẩm (đã có thì dùng Hoàn thành rồi dọn dẹp).
 function canExclude(i) {
   if (isProduct(i) || i.excluded || flowState(i) === "running") return false;
+  if (typeof i.has_product === "boolean") return !i.has_product;   // server tính trên cả Kho (thành phẩm có thể ở tab khác)
   return !lib.items.some((p) => p.source_id === i.id);
 }
 
 async function excludeItems(ids) {
-  const chon = lib.items.filter((i) => ids.includes(i.id) && canExclude(i));
+  const chon = ids.map(libItem).filter((i) => i && canExclude(i));
   if (!chon.length) {
     toast("Không có video nào loại bỏ được (thành phẩm, video đang xử lý hoặc đã có thành phẩm thì không loại bỏ).");
     return;

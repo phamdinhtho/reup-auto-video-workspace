@@ -1787,10 +1787,15 @@ def set_video_params(item_id: str, patch: dict) -> bool:
         return True
 
 
+def mat_file(item: dict) -> bool:
+    """File hình (và file tiếng nếu lưu riêng) của mục không còn trên đĩa. Chỉ 1-2 lần đọc ổ đĩa: nơi chỉ cần biết điều này
+    (số liệu ba tầng) dùng hàm này thay cho cả `public_item` (~5 lần đọc mỗi mục)."""
+    ap = _audio_path(item)
+    return not _file_path(item).is_file() or (ap is not None and not ap.is_file())
+
+
 def public_item(item: dict) -> dict:
     """Mục gửi về trình duyệt: không lộ đường dẫn trên đĩa."""
-    p = _file_path(item)
-    ap = _audio_path(item)
     src_lang, src_lang_by = src_lang_of(item)
     return {
         "id": item["id"], "key": item["key"], "url": item["url"], "title": item.get("title"),
@@ -1801,7 +1806,7 @@ def public_item(item: dict) -> dict:
         "edited": _public_edit(item),
         "folder": Path(item["rel"]).parent.as_posix() if item.get("rel") else "",
         "split": bool(item.get("audio_rel")), "audio_ext": item.get("audio_ext"),
-        "missing": not p.is_file() or (ap is not None and not ap.is_file()),
+        "missing": mat_file(item),
         "archived": bool(item.get("archived")),          # đã dọn file gốc để lấy lại dung lượng, còn hồ sơ (cũng là missing)
         "src_lang": src_lang, "src_lang_by": src_lang_by,      # ngôn ngữ nói của video (đặt riêng hoặc theo nền tảng)
         "hard_subs": bool(item.get("hard_subs")), "hard_sub_lang": item.get("hard_sub_lang"),   # phụ đề in trên hình của video gốc

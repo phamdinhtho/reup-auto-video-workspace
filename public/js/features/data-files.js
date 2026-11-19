@@ -180,4 +180,4 @@ async function clearData(everything) {
 
 $("lib-clear").addEventListener("click", () => clearData(false));
 $("lib-clear-all").addEventListener("click", () => clearData(true));
-loadDataUsage();
+// Không tự hỏi lúc nạp trang: duyệt cả thư mục dữ liệu mất vài giây, nên trang Kho chỉ hỏi khi mở tab Dọn dẹp (setTab ở pages/library/core.js)

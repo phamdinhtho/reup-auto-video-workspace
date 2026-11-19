@@ -330,14 +330,14 @@ class CaThongKeTang(unittest.TestCase):
     def test_thong_ke_dem_dung_tung_tang(self):
         from backend import tang
         muc = [
-            {"id": "a"}, {"id": "b"}, {"id": "c"}, {"id": "d"},                                   # video gốc
+            {"id": "a"}, {"id": "b", "flow": {"status": "done"}}, {"id": "c", "flow": {"status": "running"}}, {"id": "d"},   # video gốc
             {"id": "p1", "product": {"source_id": "a"}}, {"id": "p2", "product": {"source_id": "b"}, "completed": True},
             {"id": "p3", "product": {"source_id": "c"}},                                         # thành phẩm mất file
         ]
-        pub = {"a": {"missing": False, "flow": None}, "b": {"missing": False, "flow": {"status": "done"}},
-               "c": {"missing": False, "flow": {"status": "running"}}, "d": {"missing": True, "flow": None},
-               "p1": {"missing": False, "flow": None}, "p2": {"missing": False, "flow": None}, "p3": {"missing": True, "flow": None}}
-        with mock.patch("backend.kho_video.services.kho.list_items", return_value=muc),                 mock.patch("backend.kho_video.services.kho.public_item", side_effect=lambda m: pub[m["id"]]):
+        mat = {"d", "p3"}
+        with mock.patch("backend.kho_video.services.kho.list_items", return_value=muc), \
+                mock.patch("backend.kho_video.services.kho.mat_file", side_effect=lambda m: m["id"] in mat), \
+                mock.patch("backend.kho_video.services.kho.public_item", side_effect=AssertionError("thanh bên không được gọi public_item cho mọi mục")):
             kq = tang.thong_ke()
         self.assertEqual(kq["luu_tru"], {"video_goc": 3, "chua_xu_ly": 1})      # d mất file nên không tính
         self.assertEqual(kq["xu_ly"], {"dang_xu_ly": 1, "da_xong": 1, "loi": 0, "thanh_pham": 2})   # p1 và p2; p3 mất file

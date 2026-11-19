@@ -13,6 +13,7 @@ from backend.tu_dong_hoa.models.quy_trinh import WorkflowOptions
 from backend.kho_video.services import don_kho
 from backend.he_thong.services import uoc_tinh
 from backend.kho_video.services import kho as lib
+from backend.kho_video.services import trang_kho
 from backend.kho_video.services import crawl_kenh as crawl
 from backend.kho_video.services import luu_vao_kho as save
 from backend.dung_video.services import cong_cu_media
@@ -35,15 +36,28 @@ def _dir_label() -> str:
         return str(lib.LIBRARY_DIR)
 
 
+def _ca_kho() -> dict:
+    items = [lib.public_item(i) for i in lib.list_items()]
+    return {"items": items, "count": len(items), "bytes": sum(i["size"] for i in items)}
+
+
 @router.get("/api/library")
-async def api_library_list():
+async def api_library_list(tab: str | None = Query(None, pattern="^(source|product|completed|excluded)$"),
+                           q: str = Query("", max_length=200), platform: str = Query("", max_length=300),
+                           channel: str = Query("", max_length=300), status: str = Query("", pattern="^(todo|active|done|error)?$"),
+                           sort: str = Query("", pattern="^(added|title|duration|size|status)?$"), cleaned: bool = Query(False),
+                           offset: int = Query(0, ge=0, le=1_000_000), limit: int = Query(trang_kho.TRANG_MAC_DINH, ge=1, le=trang_kho.TRANG_TOI_DA)):
+    """Không có `tab`: cả Kho (Tổng quan, Quy trình, Lịch... cần cả danh sách). Có `tab`: MỘT TRANG của tab đó, lọc/đếm/sắp xếp bằng SQL
+    (trang Kho, xem kho_video/services/trang_kho.py). Cả hai chạy ở threadpool: kiểm file trên đĩa từng mục từng chặn cả server."""
     if not lib.LIBRARY_ENABLED:
         return {"enabled": False, "items": [], "jobs": [], "crawls": [], "count": 0, "bytes": 0, "dir": ""}
-    items = [lib.public_item(i) for i in lib.list_items()]
+    if tab is None:
+        out = await run_in_threadpool(_ca_kho)
+    else:
+        out = await run_in_threadpool(trang_kho.trang, tab, q, platform, channel, status, sort, cleaned, offset, limit)
     return {
-        "enabled": True, "items": items, "jobs": lib.active_jobs(), "dir": _dir_label(),
+        "enabled": True, **out, "jobs": lib.active_jobs(), "dir": _dir_label(),
         "crawls": [c for c in crawl.list_crawls() if c["status"] in ("listing", "running")],
-        "count": len(items), "bytes": sum(i["size"] for i in items),
     }
 
 

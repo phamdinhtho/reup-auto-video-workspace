@@ -96,8 +96,8 @@ function serChuoi(s) {
       const a = serEl("button", "ser-part", `Phần ${p.so_phan}`);
       a.type = "button";
       a.title = tip;
-      a.addEventListener("click", () => {
-        const it = lib.items.find((i) => i.id === p.muc_id);
+      a.addEventListener("click", async () => {
+        const it = await libGetItem(p.muc_id);         // danh sách phát không tải lưới video: hỏi theo mã
         if (it) openPlayer(it);
         else toast("Không tìm thấy video này trong Kho.");
       });

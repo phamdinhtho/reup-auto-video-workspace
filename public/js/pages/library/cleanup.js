@@ -126,7 +126,7 @@ function libDoneDaChon() {
   const duoc = new Map(libDone.items.map((c) => [c.id, c]));
   const ids = new Set();
   for (const id of lib.selected) {
-    const i = lib.items.find((x) => x.id === id);
+    const i = libItem(id);
     const goc = i && i.product && i.source_id ? i.source_id : id;
     if (duoc.has(goc)) ids.add(goc);
   }
@@ -174,7 +174,7 @@ $("lib-show-cleaned").addEventListener("change", () => {
   lib.showCleaned = $("lib-show-cleaned").checked;
   try { localStorage.setItem("clipnest-lib-show-cleaned", lib.showCleaned ? "1" : "0"); } catch {}
   renderStats();
-  renderLibrary();
+  libReload();                                         // danh sách và số trên tab Hoàn thành do server lọc
   updateSelectBar();
 });
 if (lib.tab === "completed") libCompletedLoad();           // mở thẳng vào tab Hoàn thành (setTab chạy trước khi file này nạp xong)
