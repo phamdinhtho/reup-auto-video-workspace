@@ -504,15 +504,22 @@ class PendingTest(unittest.TestCase):
     TRA_LOI = {"n": 1, "text": "xin chào", "typed": 0, "streaming": 0, "path": "/c/aaaa-1111"}
     DANG_VIET_KET = {"n": 1, "text": "xin chà", "typed": 0, "streaming": 1, "path": "/c/aaaa-1111"}
 
-    def chay(self, *, state_truoc, state_sau=None, thay_tin=True, done=lambda t: True, cuoc_day=True):
+    def chay(self, *, state_truoc, state_sau=None, thay_tin=True, done=lambda t: True, cuoc_day=True, api=None, timeout=600.0):
         """`state_truoc`: trạng thái trang TRƯỚC khi làm mới; `state_sau` (mặc định TRA_LOI): sau khi làm mới. Trả (kết quả hoặc lỗi, số lần làm mới, số lần dán, số lần gửi).
-        `cuoc_day=False`: không giả `_cuoc_day` (test tự giả)."""
+        `cuoc_day=False`: không giả `_cuoc_day` (test tự giả). `api`: kết quả `_theo_api` (dict, hoặc hàm nhận số lần hỏi); mặc định {} = không đọc được API."""
         self.moi = 0
         self.dan = 0
         self.gui = 0
+        self.api_goi = 0
         self.go_args = []
         sau = state_sau if state_sau is not None else self.TRA_LOI
         clock = {"t": 0.0}
+
+        def theo_api(*a, **k):
+            self.api_goi += 1
+            if api is None:
+                return {}
+            return api(self.api_goi) if callable(api) else api
 
         def now():
             clock["t"] += 1.0
@@ -532,9 +539,10 @@ class PendingTest(unittest.TestCase):
                 mock.patch.object(chatgpt_web, "_state", side_effect=lambda *a, **k: sau if self.moi else state_truoc), \
                 mock.patch.object(chatgpt_web.time, "sleep"), mock.patch.object(chatgpt_web.time, "time", now), \
                 mock.patch.object(chatgpt_web, "PENDING_SAU", 10), mock.patch.object(chatgpt_web, "STUCK_SAU", 10), \
-                mock.patch.object(chatgpt_web, "SETTLE", 0.0), mock.patch.object(chatgpt_web, "CUOC_DAY_CHO", 0.0):
+                mock.patch.object(chatgpt_web, "SETTLE", 0.0), mock.patch.object(chatgpt_web, "CUOC_DAY_CHO", 0.0), \
+                mock.patch.object(chatgpt_web, "_theo_api", side_effect=theo_api):
             try:
-                kq = chatgpt_web._hoi_mot_lan("p", done, 600.0, CUOC_A)
+                kq = chatgpt_web._hoi_mot_lan("p", done, timeout, CUOC_A)
             except Exception as e:                   # noqa: BLE001 - trả lỗi để test kiểm loại lỗi
                 kq = e
         return kq, self.moi, self.dan, self.gui
@@ -645,6 +653,120 @@ class PendingTest(unittest.TestCase):
     def test_chatgpt_pending_la_loi_chatgpt_nen_cac_noi_goi_bat_duoc_nhu_cu(self):
         self.assertTrue(issubclass(chatgpt_web.ChatGPTPending, chatgpt_web.ChatGPTWebError))
         self.assertFalse(issubclass(chatgpt_web.ChatGPTPending, chatgpt_web.ChatGPTHetHanMuc))
+
+    # ---- Lỗi AI web #48 (19/11/2026): khối trả lời của lượt RỖNG (độ dài chữ 0, không nút Ngừng) cả sau hai lần làm mới; nay hỏi API của trang.
+    KHOI_RONG = {"n": 1, "text": "", "typed": 0, "streaming": 0, "path": "/c/aaaa-1111", "diag": {"method": '[data-content-search-unit-key$=":assistant"]', "start": True}}
+    API_DANG = {"ok": True, "user": True, "msgs": [{"role": "assistant", "ct": "text", "st": "in_progress", "len": 0}]}
+    API_CHUA = {"ok": True, "user": True, "msgs": []}
+
+    @staticmethod
+    def api_xong(text: str) -> dict:
+        return {"ok": True, "user": True, "msgs": [{"role": "assistant", "ct": "text", "st": "finished_successfully", "len": len(text)}],
+                "tra_loi": {"st": "finished_successfully", "het": True, "cuoi": True, "text": text}}
+
+    def test_khoi_tra_loi_rong_ma_may_chu_da_xong_thi_lay_qua_api_khong_lam_moi_khong_gui_lai(self):
+        kq, moi, dan, gui = self.chay(state_truoc=self.KHOI_RONG, state_sau=self.KHOI_RONG, api=self.api_xong("xin chào"), done=lambda t: t == "xin chào")
+        self.assertEqual(kq, ("xin chào", "https://chatgpt.com/c/aaaa-1111"))
+        self.assertEqual((moi, dan, gui), (0, 1, 1), "trước đây: làm mới trang 2 lần rồi báo pending, người gọi gửi lại cùng lời nhờ")
+        self.assertEqual(chatgpt_web._last["cach"], "api")
+
+    def test_may_chu_con_dang_nghi_thi_cho_khong_lam_moi_khong_gui_lai(self):
+        kq, moi, dan, gui = self.chay(state_truoc=self.KHOI_RONG, state_sau=self.KHOI_RONG, done=lambda t: t == "xin chào",
+                                      api=lambda n: self.API_DANG if n < 8 else self.api_xong("xin chào"))
+        self.assertEqual(kq[0], "xin chào")
+        self.assertEqual((moi, dan, gui), (0, 1, 1), "ChatGPT còn đang nghĩ / viết là tiến triển, không phải pending")
+        self.assertGreaterEqual(self.api_goi, 8)
+
+    def test_may_chu_dang_nghi_mai_thi_het_gio_kem_chan_doan_khong_bao_pending(self):
+        kq, moi, dan, gui = self.chay(state_truoc=self.KHOI_RONG, state_sau=self.KHOI_RONG, api=self.API_DANG, timeout=200.0, done=lambda t: False)
+        self.assertIsInstance(kq, chatgpt_web.ChatGPTWebError)
+        self.assertNotIsInstance(kq, chatgpt_web.ChatGPTPending)
+        self.assertIn("không phản hồi sau 200 giây", str(kq))
+        self.assertIn("api=text:in_progress:0", str(kq))
+        self.assertEqual((moi, gui), (0, 1))
+
+    def test_may_chu_chua_co_tra_loi_thi_van_lam_moi_roi_bao_pending_kem_chan_doan_api(self):
+        kq, moi, dan, gui = self.chay(state_truoc=self.KHOI_RONG, state_sau=self.KHOI_RONG, api=self.API_CHUA, done=lambda t: False)
+        self.assertIsInstance(kq, chatgpt_web.ChatGPTPending)
+        self.assertEqual(moi, chatgpt_web.PENDING_LAM_MOI_TOI_DA)
+        d = str(kq)
+        self.assertIn("api=máy chủ có tin nhưng chưa có tin trả lời", d)
+        self.assertLess(d.index("api="), d.index("độ dài chữ"), "điều máy chủ thấy đứng đầu chẩn đoán (bảng lỗi chỉ giữ 400 ký tự)")
+
+    def test_may_chu_tra_loi_xong_ma_sai_dinh_dang_thi_bao_ngay(self):
+        kq, moi, dan, gui = self.chay(state_truoc=self.KHOI_RONG, state_sau=self.KHOI_RONG, api=self.api_xong("Bạn muốn mình dịch toàn bộ phụ đề không?"),
+                                      done=lambda t: t.startswith("["))
+        self.assertIsInstance(kq, chatgpt_web.ChatGPTWebError)
+        self.assertNotIsInstance(kq, chatgpt_web.ChatGPTPending)
+        self.assertIn("sai định dạng", str(kq))
+        self.assertIn("đọc qua API của trang", str(kq))
+        self.assertIn("Bạn muốn mình dịch", str(kq))
+        self.assertEqual(moi, 0)
+
+    def test_chu_tren_trang_thieu_ma_may_chu_du_thi_dung_ban_cua_may_chu_thay_vi_bao_sai_dinh_dang(self):
+        thieu = {"n": 1, "text": "ChatGPT đã nói:" + "[[1, \"câu một\"], [2, \"câu" * 3, "typed": 0, "streaming": 0, "path": "/c/aaaa-1111",
+                 "diag": {"method": "[sel]", "start": True}}
+        du = '[[1, "câu một"], [2, "câu hai"]]'
+        kq, moi, dan, gui = self.chay(state_truoc=thieu, state_sau=thieu, api=self.api_xong(du), done=lambda t: t == du)
+        self.assertEqual(kq[0], du)
+        self.assertEqual(moi, 0)
+
+    def test_chu_tren_trang_dung_yen_ma_may_chu_con_viet_thi_chua_bao_sai_dinh_dang(self):
+        dung_yen = {"n": 1, "text": "ChatGPT đã nói:" + "x" * 80, "typed": 0, "streaming": 0, "path": "/c/aaaa-1111", "diag": {"method": "[sel]", "start": True}}
+        lan = {"n": 0}
+
+        def api(n):
+            lan["n"] = n
+            return self.API_DANG if n < 3 else self.api_xong("xong rồi")
+        kq, moi, dan, gui = self.chay(state_truoc=dung_yen, state_sau=dung_yen, api=api, done=lambda t: t == "xong rồi")
+        self.assertEqual(kq[0], "xong rồi")
+        self.assertEqual(moi, 0)
+
+    def test_api_khong_doc_duoc_thi_giu_nguyen_duong_cu(self):
+        kq, moi, dan, gui = self.chay(state_truoc=self.KHOI_RONG, thay_tin=True, done=lambda t: t == "xin chào")
+        self.assertEqual(kq[0], "xin chào")
+        self.assertEqual(moi, 1, "không đọc được API: làm mới trang như trước")
+        self.assertGreater(self.api_goi, 0)
+
+    def test_trang_dang_viet_binh_thuong_thi_khong_hoi_api(self):
+        self.chay(state_truoc=self.TRA_LOI)
+        self.assertEqual(self.api_goi, 0, "trang cho chữ trả lời bình thường thì không tốn thêm lần đọc API")
+
+
+class XetApiTest(unittest.TestCase):
+    XONG = {"st": "finished_successfully", "het": True, "cuoi": True, "text": "[1]"}
+
+    def test_ket_luan(self):
+        x = chatgpt_web._xet_api
+        self.assertEqual(x({}), "")
+        self.assertEqual(x({"ok": False, "loi": "HTTP 403"}), "")
+        self.assertEqual(x({"ok": True, "user": False}), "", "máy chủ không có tin của lượt: để đường cũ gửi lại")
+        self.assertEqual(x({"ok": True, "user": True, "msgs": []}), "chua")
+        self.assertEqual(x({"ok": True, "user": True, "msgs": [{"ct": "reasoning_recap", "st": "finished_successfully"}, {"ct": "text", "st": "in_progress"}]}), "dang")
+        self.assertEqual(x({"ok": True, "user": True, "msgs": [{"ct": "text", "st": "finished_successfully"}], "tra_loi": self.XONG}), "xong")
+        self.assertEqual(x({"ok": True, "user": True, "msgs": [{"ct": "text", "st": "finished_successfully"}],
+                            "tra_loi": {**self.XONG, "het": False, "cuoi": False}}), "chua", "còn tin khác sau câu chữ (công cụ...) thì chưa coi là xong")
+        self.assertEqual(x({"ok": True, "user": True, "msgs": [{"ct": "text", "st": "finished_successfully"}], "tra_loi": {**self.XONG, "text": " "}}), "chua")
+        self.assertEqual(x("không phải dict"), "")
+
+    def test_tom_tat_ngan_khong_co_noi_dung(self):
+        t = chatgpt_web._tom_tat_api
+        self.assertEqual(t(None), "")
+        self.assertEqual(t({}), "api=không đọc được")
+        self.assertEqual(t({"ok": False, "loi": "HTTP 403"}), "api=lỗi (HTTP 403)")
+        self.assertEqual(t({"ok": True, "user": False}), "api=máy chủ không có tin của lượt này")
+        self.assertEqual(t({"ok": True, "user": True, "msgs": [{"ct": "reasoning_recap", "st": "finished_successfully", "len": 0},
+                                                               {"ct": "text", "st": "in_progress", "len": 120}],
+                            "tra_loi": {"text": "BÍ MẬT"}}), "api=reasoning_recap:finished_successfully:0 text:in_progress:120")
+
+    def test_theo_api_khong_bao_gio_nem(self):
+        cdp = mock.Mock()
+        cdp.call.side_effect = RuntimeError("mất kết nối")
+        self.assertEqual(chatgpt_web._theo_api(cdp, "s", "ref-1"), {})
+        cdp.call.side_effect = None
+        cdp.call.return_value = {"result": {"value": json.dumps({"ok": True, "user": True})}}
+        self.assertEqual(chatgpt_web._theo_api(cdp, "s", "ref-1"), {"ok": True, "user": True})
+        self.assertTrue(cdp.call.call_args.args[1]["awaitPromise"])
 
 
 class NeoTheoMocTest(unittest.TestCase):
@@ -887,6 +1009,58 @@ class ScriptTrenTrangThatTest(unittest.TestCase):
         self.trang(cu, f'<div data-turn-key="m2"><div data-content-search-unit-key="m2:user"><p>({nonce}) hỏi</p></div>'
                        '<div data-content-search-unit-key="m2:system"><h4>ChatGPT đã nói:</h4><p>Cửa sổ ngữ cảnh đã đầy.</p></div></div>')
         self.assertTrue(do())
+
+    # ---- _API_SCRIPT (lỗi AI web #48): `fetch` giả trả cấu trúc /backend-api/conversation/<mã> như đã đo 19/11/2026 (mapping, current_node, reasoning_recap không có chữ).
+    NONCE = "ref-abc123"
+
+    @staticmethod
+    def cuoc(current: str, a1_status: str = "finished_successfully") -> dict:
+        def tin(cha, con, role, ct, chu, status="finished_successfully", end=None, channel=None):
+            m = {"author": {"role": role}, "content": {"content_type": ct, "parts": [chu] if chu is not None else []}, "status": status,
+                 "end_turn": end, "recipient": "all", "channel": channel}
+            return {"message": m, "parent": cha, "children": con}
+        mp = {"r": {"message": None, "parent": None, "children": ["u0"]},
+              "u0": tin("r", ["a0", "x"], "user", "text", "lượt cũ (ref-cu0000)"),
+              "a0": tin("u0", ["u1"], "assistant", "text", "đáp cũ", end=True, channel="final"),
+              "x": tin("u0", [], "assistant", "text", "nhánh khác", end=True, channel="final"),
+              "u1": tin("a0", ["rr"], "user", "text", "(ref-abc123)\nrà lại\n(ref-abc123-end)"),
+              "rr": tin("u1", ["a1"], "assistant", "reasoning_recap", None),
+              "a1": tin("rr", ["u2"], "assistant", "text", '```json\n[[1, "câu một"]]\n```', status=a1_status, end=a1_status != "in_progress", channel="final"),
+              "u2": tin("a1", ["a2"], "user", "text", "lượt sau"),
+              "a2": tin("u2", [], "assistant", "text", "đáp của lượt sau", end=True, channel="final")}
+        return {"mapping": mp, "current_node": current}
+
+    def api(self, conv: dict, nonce: str = NONCE) -> tuple[dict, str]:
+        self.chay("window.fetch = async (url, opt) => { window.__hdr = (opt && opt.headers) || {}; return {ok: true, status: 200, json: async () => "
+                  "(String(url).includes('/api/auth/session') ? {accessToken: 'TOKEN-BI-MAT'} : " + json.dumps(conv) + ")}; }; true")
+        r = self.cdp.call("Runtime.evaluate", {"expression": f"{chatgpt_web._API_SCRIPT}({json.dumps(nonce)}, '6afe0000-0000-0000-0000-000000000000')",
+                                               "returnByValue": True, "awaitPromise": True}, session=self.sid)
+        if "exceptionDetails" in r:
+            raise AssertionError(str(r["exceptionDetails"])[:300])
+        tho = r["result"]["value"]
+        return json.loads(tho), tho
+
+    def test_api_doc_cau_tra_loi_cua_luot_bo_qua_tin_nghi_va_luot_sau(self):
+        a, tho = self.api(self.cuoc("a2"))
+        self.assertTrue(a["ok"] and a["user"])
+        self.assertEqual([(m["ct"], m["st"]) for m in a["msgs"]], [("reasoning_recap", "finished_successfully"), ("text", "finished_successfully")],
+                         "dừng ở tin người dùng kế tiếp, không lấy câu trả lời của lượt sau")
+        self.assertEqual(a["tra_loi"]["text"], '```json\n[[1, "câu một"]]\n```')
+        self.assertEqual(chatgpt_web._xet_api(a), "xong")
+        self.assertEqual(chatgpt_web.chat_web.extract_json_array(a["tra_loi"]["text"]), [[1, "câu một"]], "chữ thô của máy chủ (markdown) vẫn đọc được mảng")
+        self.assertNotIn("TOKEN-BI-MAT", tho, "dấu đăng nhập không bao giờ ra khỏi trang")
+        self.assertEqual(self.chay("JSON.stringify(window.__hdr)"), {"Authorization": "Bearer TOKEN-BI-MAT"})
+
+    def test_api_dang_viet_va_nhanh_hien_tai_o_cho_khac(self):
+        a, _ = self.api(self.cuoc("a1", a1_status="in_progress"))
+        self.assertEqual(chatgpt_web._xet_api(a), "dang")
+        a, _ = self.api(self.cuoc("x"))                                 # nhánh đang hiện không đi qua tin của lượt: theo con cuối cùng
+        self.assertEqual(a["tra_loi"]["text"], '```json\n[[1, "câu một"]]\n```')
+
+    def test_api_khong_thay_tin_cua_luot(self):
+        a, _ = self.api(self.cuoc("a2"), nonce="ref-khac99")
+        self.assertEqual((a["ok"], a["user"]), (True, False))
+        self.assertEqual(chatgpt_web._xet_api(a), "")
 
     def test_da_gui_va_chan_doan_khung_soan(self):
         self.trang(_luot("m1", "a", "b"), khung=_KHUNG)

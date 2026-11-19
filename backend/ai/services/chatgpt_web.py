@@ -3,7 +3,8 @@
 Cùng cách làm với `claude_web` (xem docstring ở đó): trình duyệt thật qua DevTools, KHÔNG giả UA hay che dấu hiệu tự động hoá, đăng nhập MỘT lần
 bằng cửa sổ không có cổng gỡ lỗi (nên dùng TÀI KHOẢN PHỤ), phiên và cấu hình riêng (`data/chatgptweb.json`, hồ sơ `data/login/chatgpt-web/`).
 Cuộc trò chuyện: việc văn bản của AI dịch (`url=CUOC_VAN_BAN`) DÙNG LẠI cuộc gần nhất và chỉ mở cuộc mới khi cuộc đó lỗi (cùng quy ước với DeepSeek
-ở `chat_web`, tránh bị coi là spam); tab Nội dung truyền link cuộc riêng của Page hoặc không truyền gì (cuộc mới). Dọn chat cũ: `clean_old_sessions`. Đọc câu trả lời bằng cùng script `claude_web._STATE_SCRIPT` (nhiều bộ chọn rồi tìm theo cấu trúc).
+ở `chat_web`, tránh bị coi là spam); tab Nội dung truyền link cuộc riêng của Page hoặc không truyền gì (cuộc mới). Dọn chat cũ: `clean_old_sessions`. Đọc câu trả lời bằng cùng script `claude_web._STATE_SCRIPT` (nhiều bộ chọn rồi tìm theo cấu trúc);
+trang không cho chữ trả lời dùng được (khối rỗng, nghi pending, sắp báo sai định dạng, hết giờ) thì đối chiếu với API của chính trang (`_theo_api`, lỗi AI web #48).
 
 Điểm riêng: chatgpt.com cho CHAT ẨN DANH (không đăng nhập vẫn có ô chat), nên "đã đăng nhập" không suy ra được từ việc thấy ô chat; ta nhận ra bằng nút
 Đăng nhập/Đăng ký của trang (`ANON_SELECTOR`) và coi là chưa đăng nhập khi còn thấy chúng. Giống claude.ai, chatgpt.com đặt Cloudflare phía trước: gặp xác minh
@@ -70,6 +71,9 @@ HET_HAN_MUC_NGHI = 30 * 60
 PENDING_SAU = 45                # giây sau khi gửi mà CHƯA có dấu hiệu ChatGPT trả lời (không khối trả lời, không nút Ngừng): coi là "pending", làm mới trang để kiểm tin đã lên máy chủ chưa
 STUCK_SAU = 120                 # giây ChatGPT đang trả lời (có nút Ngừng) mà chữ đứng yên: coi là kẹt, làm mới trang để đọc lại
 PENDING_LAM_MOI_TOI_DA = 2      # số lần làm mới trang vì pending/kẹt trước khi báo `ChatGPTPending`
+API_SAU = 15                    # giây sau khi gửi mà trang vẫn KHÔNG cho chữ trả lời dùng được (khối trả lời rỗng, chỉ đọc được theo cấu trúc): hỏi API của trang (`_theo_api`)
+API_NHIP = 6                    # giây tối thiểu giữa hai lần hỏi API của trang
+API_TIMEOUT = 25
 CUOC_DAY_CHO = 4.0              # giây dò biểu ngữ "cuộc đã đầy" sau khi mở cuộc đã lưu (biểu ngữ chỉ hiện SAU khi trang tải xong tin cũ, ĐÃ ĐO ~2 giây)
 SAN_SANG_GUI_TOI_DA = 60        # giây chờ nút Gửi bật sau khi dán (thẻ "Văn bản đã dán" mất vài giây xử lý, ĐÃ ĐO ~7 giây cho 38.000 ký tự)
 DA_GUI_CHO = 8.0                # giây chờ tin xuất hiện trong cuộc trò chuyện sau mỗi lần bấm gửi
@@ -252,6 +256,91 @@ def _cuoc_day(cdp, sid, nonce: str = "") -> bool:
         return chat_web._eval(cdp, sid, _DAY_SCRIPT.replace("__NONCE__", json.dumps(nonce)).replace("__PATTERN__", json.dumps(CUOC_DAY_MAU))) is True
     except Exception:
         return False
+
+
+# Tin trả lời của lượt này theo API mà CHÍNH giao diện chatgpt.com dùng để vẽ cuộc trò chuyện (/backend-api/conversation/<mã>, dấu đăng nhập lấy ở /api/auth/session
+# và KHÔNG trả ra ngoài; cùng cách `_CLEAN_SESSIONS_SCRIPT` đang dùng). Lỗi AI web #48 (19/11/2026): trang hiện khối trả lời của lượt RỖNG (độ dài chữ 0, không nút Ngừng) cả
+# sau hai lần làm mới, nên code đoán "pending" rồi gửi lại cùng lời nhờ 3 lần, trong khi trang không cho biết máy chủ đang làm gì. ĐÃ ĐO cùng ngày: trong lúc ChatGPT viết,
+# API trả tin trả lời `in_progress` kèm phần chữ đã có; xong thì `finished_successfully` đúng nguyên văn (8.406 ký tự khớp phần trang hiện), kể cả khi làm mới trang giữa chừng
+# (trang trống vài giây sau khi tải lại, API thì không). Tin người dùng của lượt nhận ra bằng mã `ref-` (có trong lời nhờ, hoặc trong ghi chú khi lời nhờ thành tệp đính kèm).
+# Chuỗi trả lời = các tin nằm SAU tin đó trên nhánh đang hiện (`current_node`), dừng ở tin người dùng kế tiếp. Trả JSON: ok, user (máy chủ có tin của lượt), msgs (loại,
+# trạng thái, độ dài: không có nội dung), tra_loi (tin chữ cuối cùng gửi cho người dùng: trạng thái, end_turn, có phải tin cuối, chữ). `ma` để trống thì lấy từ đường dẫn trang.
+_API_SCRIPT = """(async (nonce, ma) => {
+  const out = {ok: false};
+  try {
+    ma = ma || ((location.pathname.match(/^\\/c\\/([0-9a-fA-F-]{36})/) || [])[1] || '');
+    if (!ma) { out.loi = 'chưa có mã cuộc'; return JSON.stringify(out); }
+    const s = await fetch('/api/auth/session', {credentials: 'include'});
+    const sd = await s.json().catch(() => null);
+    const tk = (sd && sd.accessToken) || '';
+    if (!tk) { out.loi = 'không có dấu đăng nhập'; return JSON.stringify(out); }
+    const r = await fetch('/backend-api/conversation/' + encodeURIComponent(ma), {headers: {'Authorization': 'Bearer ' + tk}});
+    if (!r.ok) { out.loi = 'HTTP ' + r.status; return JSON.stringify(out); }
+    const d = await r.json().catch(() => null);
+    const map = (d && d.mapping) || {};
+    const chu = (m) => { const c = (m && m.content) || {}; return (Array.isArray(c.parts) ? c.parts.filter(p => typeof p === 'string').join('') : '') + (typeof c.text === 'string' ? c.text : ''); };
+    let u = '';
+    for (const k in map) { const m = map[k] && map[k].message; if (m && m.author && m.author.role === 'user' && chu(m).includes(nonce)) u = k; }
+    out.ok = true; out.user = !!u;
+    if (!u) return JSON.stringify(out);
+    let chuoi = [], thay = false;
+    for (let k = d.current_node; k && map[k]; k = map[k].parent) { if (k === u) { thay = true; break; } chuoi.push(k); }
+    if (thay) chuoi.reverse();
+    else { chuoi = []; for (let k = u; map[k] && (map[k].children || []).length && chuoi.length < 40; ) { const c = map[k].children; k = c[c.length - 1]; chuoi.push(k); } }
+    const tin = [];
+    for (const k of chuoi) { const m = map[k] && map[k].message; if (!m || !m.author) continue; if (m.author.role === 'user') break; tin.push(m); }
+    out.msgs = tin.map(m => ({role: m.author.role, ct: (m.content || {}).content_type || '', st: m.status || '', len: chu(m).length}));
+    for (let i = tin.length - 1; i >= 0; i--) {
+      const m = tin[i];
+      if (m.author.role === 'assistant' && (m.recipient || 'all') === 'all' && (m.content || {}).content_type === 'text' && (!m.channel || m.channel === 'final')) {
+        out.tra_loi = {st: m.status || '', het: m.end_turn === true, cuoi: i === tin.length - 1, text: chu(m)};
+        break;
+      }
+    }
+  } catch (e) { out.loi = String(e).slice(0, 80); }
+  return JSON.stringify(out);
+})"""
+
+
+def _theo_api(cdp, sid, nonce: str) -> dict:
+    """Tin trả lời của lượt (mã `nonce`) theo API của trang, xem `_API_SCRIPT`. {} khi không đọc được; không bao giờ ném (chỉ là nguồn đối chiếu)."""
+    try:
+        r = cdp.call("Runtime.evaluate", {"expression": f"{_API_SCRIPT}({json.dumps(nonce)}, '')", "returnByValue": True, "awaitPromise": True},
+                     session=sid, timeout=API_TIMEOUT)
+        d = json.loads((r.get("result") or {}).get("value") or "")
+    except Exception:
+        return {}
+    return d if isinstance(d, dict) else {}
+
+
+def _xet_api(a: dict) -> str:
+    """Kết luận từ `_theo_api`: "xong" (máy chủ có câu trả lời ĐÃ XONG), "dang" (ChatGPT còn đang nghĩ / viết), "chua" (máy chủ có tin của lượt nhưng không có gì
+    đang chạy và chưa có câu trả lời xong), "" (không biết: không đọc được, hoặc máy chủ không có tin của lượt: để cách cũ làm mới trang / gửi lại)."""
+    if not isinstance(a, dict) or not a.get("ok") or not a.get("user"):
+        return ""
+    msgs = [m for m in (a.get("msgs") or []) if isinstance(m, dict)]
+    if any(str(m.get("st") or "") == "in_progress" for m in msgs):
+        return "dang"
+    tl = a.get("tra_loi") if isinstance(a.get("tra_loi"), dict) else {}
+    if str(tl.get("st") or "").startswith("finished") and (tl.get("het") or tl.get("cuoi")) and str(tl.get("text") or "").strip():
+        return "xong"
+    return "chua"
+
+
+def _tom_tat_api(a: dict | None) -> str:
+    """Một mẩu ngắn cho chẩn đoán: máy chủ thấy gì ở lượt này (không có nội dung trò chuyện). "" khi chưa hỏi API."""
+    if a is None:
+        return ""
+    if not a:
+        return "api=không đọc được"
+    if a.get("loi"):
+        return f"api=lỗi ({str(a['loi'])[:40]})"
+    if not a.get("user"):
+        return "api=máy chủ không có tin của lượt này"
+    msgs = [m for m in (a.get("msgs") or []) if isinstance(m, dict)]
+    if not msgs:
+        return "api=máy chủ có tin nhưng chưa có tin trả lời"
+    return "api=" + " ".join(f"{m.get('ct') or '?'}:{m.get('st') or '?'}:{m.get('len') or 0}" for m in msgs[-3:])
 
 
 MSG_CHUA_DANG_NHAP = "Chưa đăng nhập ChatGPT hoặc phiên đã hết hạn: hãy bấm Đăng nhập lại ở tab Kết nối & lịch."
@@ -607,13 +696,16 @@ def bo_nhan_dau(text: str) -> str:
     return NHAN_DAU_RE.sub("", text or "", count=1)
 
 
-def _chan_doan(s: dict) -> str:
+def _chan_doan(s: dict, api: dict | None = None) -> str:
     """Chẩn đoán dùng chung với claude.ai; đọc theo cấu trúc thì ghi thêm ĐẦU chữ đã đọc (ngắn, đứng trước phần dài vì bảng lỗi chỉ giữ 400 ký tự): lỗi AI web #44
-    chỉ biết "39 ký tự" mà không biết trang đang hiện gì ở chỗ câu trả lời (thông báo lỗi, biểu ngữ, dấu đang nghĩ...)."""
+    chỉ biết "39 ký tự" mà không biết trang đang hiện gì ở chỗ câu trả lời (thông báo lỗi, biểu ngữ, dấu đang nghĩ...). Đã hỏi API của trang thì ghi máy chủ thấy gì
+    ĐẦU TIÊN (lỗi #48 mất phần sau của chẩn đoán vì bị cắt)."""
     d = claude_web._chan_doan(s)
     if str((s.get("diag") or {}).get("method") or "") == "cau-truc":
         chu = " ".join(str(s.get("text") or "").split())[:60].replace('"', "'")
         d = d.replace("[Chẩn đoán: ", f"[Chẩn đoán: chữ đọc theo cấu trúc=\"{chu}\", ", 1)
+    if api is not None:
+        d = d.replace("[Chẩn đoán: ", f"[Chẩn đoán: {_tom_tat_api(api)}, ", 1)
     return d
 
 
@@ -685,6 +777,25 @@ def _hoi_mot_lan(prompt: str, done, timeout: float, url: str = "") -> tuple[str,
     last_text, changed_at, resent, s = None, t0, False, {}
     moc_tien_trien, lam_moi, da_thay_dau_hieu = t0, 0, False                  # mốc lần cuối thấy ChatGPT tiến triển (dấu hiệu trả lời đầu tiên, hoặc chữ đổi)
     lan_do_day = 0.0                                                           # lần cuối dò biểu ngữ "đã đầy" khi chữ chỉ đọc được theo cấu trúc
+    api, lan_hoi_api, api_dang = None, 0.0, False                              # lần đọc API của trang gần nhất, lúc đọc, API đang báo ChatGPT còn làm
+
+    def hoi_api() -> str:
+        """Hỏi API của trang (cách nhau ít nhất API_NHIP giây, không thì dùng lại lần trước) và trả kết luận của `_xet_api`."""
+        nonlocal api, lan_hoi_api
+        if api is None or time.time() - lan_hoi_api >= API_NHIP:
+            lan_hoi_api = time.time()
+            api = _theo_api(cdp, sid, nonce)
+        return _xet_api(api)
+
+    def ket_qua(text: str, cach: str) -> tuple[str, str]:
+        link = str(chat_web._eval(cdp, sid, "location.href") or "")
+        _last["cach"] = cach
+        return text, (link if link.startswith(TIEN_TO_CUOC) else "")
+
+    def sai_dinh_dang(text: str, qua_api: bool = False) -> ChatGPTWebError:
+        return ChatGPTWebError(f"ChatGPT trả về kết quả sai định dạng ({_tom_tat_tra_loi(text, getattr(done, 'can', None), getattr(done, 'dem', None))}"
+                               f"{', đọc qua API của trang' if qua_api else ''}). {_chan_doan(s, api)}")
+
     while time.time() - t0 < timeout:
         time.sleep(POLL)
         s = _state(cdp, sid, nonce) or s
@@ -712,13 +823,29 @@ def _hoi_mot_lan(prompt: str, done, timeout: float, url: str = "") -> tuple[str,
         # "không phản hồi (pending)", mất ~3 phút trước khi người gọi sang DeepSeek, và lỗi ghi lại không nói ChatGPT đã trả lời gì.
         xong_chu = (not dang_viet and not theo_cau_truc and int(s.get("n") or 0) >= 1
                     and len(bo_nhan_dau(str(s.get("text") or "")).strip()) >= claude_web.CHU_TOI_THIEU_DE_BO_CUOC)
+        qua_han = not xong_chu and time.time() - moc_tien_trien > (STUCK_SAU if dang_viet else PENDING_SAU)
+        # Trang không cho chữ trả lời dùng được (khối trả lời rỗng hay chỉ có tiêu đề ẩn, chữ chỉ đọc được theo cấu trúc) đã lâu, hoặc sắp coi là pending/kẹt: hỏi API của trang
+        # (lỗi AI web #48: khối trả lời RỖNG cả sau hai lần làm mới, code đoán pending rồi gửi lại cùng lời nhờ). Máy chủ có câu trả lời xong thì dùng luôn; ChatGPT còn đang
+        # nghĩ / viết thì đó là tiến triển (KHÔNG làm mới trang, không gửi lại, chờ tới hết `timeout`); không biết hoặc máy chủ chưa làm gì thì giữ đường cũ ở dưới.
+        trang_trong = theo_cau_truc or not bo_nhan_dau(str(s.get("text") or "")).strip()
+        if not xong_chu and (qua_han or api_dang or (trang_trong and time.time() - t0 >= API_SAU)):
+            kq_api = hoi_api()
+            if kq_api == "xong":
+                text = str((api.get("tra_loi") or {}).get("text") or "")
+                if done(text):
+                    return ket_qua(text, "api")
+                raise sai_dinh_dang(text, qua_api=True)
+            api_dang = kq_api == "dang"
+            if api_dang:
+                moc_tien_trien = time.time()
+                qua_han = False
         # Kiểm phản hồi: gửi xong mà không thấy dấu hiệu trả lời PENDING_SAU giây (pending), hoặc đang trả lời mà chữ đứng yên STUCK_SAU giây (kẹt) thì tải lại trang: tin đã lên máy chủ thì đọc
         # lại câu trả lời, chưa lên (nháp vẫn nằm đó) thì gửi lại ĐÚNG tin. Làm mới tối đa PENDING_LAM_MOI_TOI_DA lần rồi báo `ChatGPTPending` (người gọi thử lại nhanh, không để bước bị lặng lẽ bỏ qua).
-        if not xong_chu and time.time() - moc_tien_trien > (STUCK_SAU if dang_viet else PENDING_SAU):
+        if qua_han:
             if _cuoc_day(cdp, sid, nonce):                                     # cuộc đầy thì làm mới trang vô ích: sang cuộc mới ngay
                 raise ChatGPTCuocDay(MSG_CUOC_DAY)
             if lam_moi >= PENDING_LAM_MOI_TOI_DA:
-                raise ChatGPTPending(f"ChatGPT nhận tin nhưng không phản hồi (pending) dù đã làm mới trang {lam_moi} lần. {_chan_doan(s)}")
+                raise ChatGPTPending(f"ChatGPT nhận tin nhưng không phản hồi (pending) dù đã làm mới trang {lam_moi} lần. {_chan_doan(s, api)}")
             lam_moi += 1
             if not _lam_moi_trang(cdp, sid, nonce, dich, moc):
                 _don_o_soan(cdp, sid)                                          # máy chủ chưa nhận tin: gửi lại đúng lời nhờ, không để nháp cũ lẫn vào
@@ -749,13 +876,24 @@ def _hoi_mot_lan(prompt: str, done, timeout: float, url: str = "") -> tuple[str,
             last_text, changed_at, moc_tien_trien = text, now, now
             continue
         if done(text) and now - changed_at >= SETTLE:
-            link = str(chat_web._eval(cdp, sid, "location.href") or "")
-            _last["cach"] = str((s.get("diag") or {}).get("method") or "")
-            return text, (link if link.startswith(TIEN_TO_CUOC) else "")
+            return ket_qua(text, str((s.get("diag") or {}).get("method") or ""))
         if now - changed_at >= GIVE_UP_STABLE and len(text.strip()) >= claude_web.CHU_TOI_THIEU_DE_BO_CUOC:
-            raise ChatGPTWebError(f"ChatGPT trả về kết quả sai định dạng ({_tom_tat_tra_loi(text, getattr(done, 'can', None), getattr(done, 'dem', None))}). "
-                                  f"{_chan_doan(s)}")
-    raise ChatGPTWebError(f"ChatGPT không phản hồi sau {int(timeout)} giây. {_chan_doan(s)} (Nếu trang đã có câu trả lời: bộ chọn của chatgpt.com "
+            # Trước khi kết luận sai định dạng, đối chiếu với máy chủ: chữ trên trang có thể thiếu (trang vẽ dở) trong khi câu trả lời thật đã đủ, hoặc ChatGPT vẫn còn viết.
+            kq_api = hoi_api()
+            if kq_api == "xong":
+                tl = str((api.get("tra_loi") or {}).get("text") or "")
+                if done(tl):
+                    return ket_qua(tl, "api")
+                raise sai_dinh_dang(tl, qua_api=True)
+            if kq_api == "dang":
+                changed_at = moc_tien_trien = time.time()
+                continue
+            raise sai_dinh_dang(text)
+    if hoi_api() == "xong":                                                    # hết giờ mà máy chủ có câu trả lời đúng: dùng (trang không hiện nó)
+        tl = str((api.get("tra_loi") or {}).get("text") or "")
+        if done(tl):
+            return ket_qua(tl, "api")
+    raise ChatGPTWebError(f"ChatGPT không phản hồi sau {int(timeout)} giây. {_chan_doan(s, api)} (Nếu trang đã có câu trả lời: bộ chọn của chatgpt.com "
                           "có thể đã đổi, chỉnh CHATGPT_MESSAGE_SELECTOR, các bộ chọn ngăn bằng dấu |.)")
 
 

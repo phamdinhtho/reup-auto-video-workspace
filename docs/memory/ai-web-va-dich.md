@@ -231,3 +231,26 @@ Người dùng dán lỗi AI web #44 đến #47.
 - **Đã thử thật** (script riêng, cuộc MỚI trong trình duyệt chung): lời nhờ rà lại 10.271 ký tự (60 dòng, nội dung giả) vẫn nằm TRONG ô (không thành thẻ), khối `:assistant` hiện sau 2 giây, xong ở giây 16, đủ 60/60 dòng, nút Ngừng được nhận khi đang viết. Nên #44/#45 không do kiểu lời nhờ mà do trạng thái của cuộc dùng lại.
 - **Chưa kiểm:** biểu ngữ "đã đầy" thật nằm ở đâu khi hiện ở chỗ câu trả lời (lượt có khoá `data-content-search-unit-key` không kết thúc `:assistant`?). Lỗi mới có "chữ đọc theo cấu trúc" thì đọc chữ đó rồi chỉnh `CUOC_DAY_MAU` hoặc bộ chọn, đừng đoán.
 - **Bẫy khi thử bằng tiến trình riêng:** `trinh_duyet_chung` đăng ký `atexit` đóng CẢ trình duyệt chung (`dong_het`), nên script thử phải `atexit._clear()` sau khi import và sau `_page()`, rồi tự đóng cửa sổ của mình bằng `chatgpt_web._close_session()`. Server `--reload` theo dõi mọi `.py` trong `autoreup/` (cả `tests/`): đừng sửa file `.py` khi script thử đang chạy.
+
+## ChatGPT: trang không cho chữ trả lời thì hỏi API của chính trang (lỗi AI web #48, 19/11/2026)
+
+- **#48 (pending, 3 lần, chạy code đã sửa #44 đến #47):** lời nhờ rà lại 9,5k ký tự trong cuộc văn bản. Khối `:assistant` của lượt CÓ trên trang nhưng `innerText` rỗng (0 ký tự, thiếu cả tiêu đề ẩn "ChatGPT đã nói:"), không nút Ngừng, cả sau hai lần làm mới, nên code báo pending và người gọi gửi lại cùng lời nhờ. Không tái hiện được vì sao khối rỗng: cuộc đó đã bị nút Dọn chat xoá lúc 14:13. Các thử thật đã loại trừ:
+  - làm mới trang giữa lúc ChatGPT đang viết KHÔNG làm hỏng câu trả lời (ChatGPT viết tiếp, nút Ngừng hiện lại, trang trống khoảng 2 giây rồi hiện lại khối có tiêu đề ẩn 15 ký tự);
+  - lượt "suy nghĩ" của gpt-6 (tin `reasoning_recap`, `hide_all`, 0 giây) không tạo khối riêng.
+
+  Mọi khối `:assistant` đã đo đều có tiêu đề ẩn 15 ký tự, nên 0 ký tự nghĩa là khối bị ẩn hoặc chưa được vẽ, không đơn thuần là chưa có chữ.
+- **Đã làm:**
+  - `_API_SCRIPT` / `_theo_api` / `_xet_api` đọc tin trả lời qua API mà chính giao diện dùng (`/backend-api/conversation/<mã>`). Dấu đăng nhập lấy từ `/api/auth/session` và không ra khỏi trang, cùng cách `_CLEAN_SESSIONS_SCRIPT`. Tin người dùng nhận ra bằng mã `ref-`; đi theo nhánh `current_node` và dừng ở tin người dùng kế tiếp.
+  - `_hoi_mot_lan` hỏi API ở bốn lúc: trang không cho chữ dùng được quá `API_SAU` = 15 giây, trước khi coi là pending hay kẹt, trước khi báo sai định dạng, và lúc hết giờ. Cách nhau ít nhất `API_NHIP` = 6 giây.
+  - Kết quả theo API: máy chủ xong thì dùng chữ của máy chủ (`last.cach` = `api`); còn `in_progress` thì chờ (không làm mới, không gửi lại, tới hết `timeout`); máy chủ chưa có gì hoặc không đọc được thì đi đường cũ.
+  - Chẩn đoán ghi `api=<loại>:<trạng thái>:<độ dài>` ở ĐẦU (bảng lỗi cắt ở 400 ký tự).
+- **Đã đo thật:**
+  - Trong lúc viết, API trả `in_progress` kèm phần chữ đã có; xong thì `finished_successfully` đúng nguyên văn (8.406 ký tự khớp phần trang hiện).
+  - Chạy `_hoi_mot_lan` thật với trang bị giả là trống: giây 23 hỏi API thấy đang viết 4.873 ký tự, giây 29 xong, lấy đủ 400/400 phần tử.
+- **Giới hạn:** chữ của máy chủ là markdown thô (khối ```json còn nguyên dấu rào). Mảng JSON vẫn đọc được; bài viết của tab Nội dung đi qua đường này có thể còn dấu `**`, nhưng chỉ khi trang không hiện câu trả lời.
+- **Đọc lỗi ChatGPT lần sau:**
+  - `api=máy chủ có tin nhưng chưa có tin trả lời`: pending thật phía máy chủ.
+  - `api=text:in_progress:N` kéo dài tới hết giờ: máy chủ kẹt.
+  - `api=máy chủ không có tin của lượt này`: tin chưa lên máy chủ.
+  - `api=lỗi (HTTP 401/403)`: phiên đăng nhập hoặc Cloudflare.
+- **Bẫy:** nút Dọn chat chỉ giữ 2 cuộc mới nhất nên xoá luôn cuộc của lỗi vừa gặp. Muốn soi cuộc của một lỗi thì soi TRƯỚC khi dọn: script đọc API chỉ cần tiền tố mã cuộc có trong chẩn đoán.
