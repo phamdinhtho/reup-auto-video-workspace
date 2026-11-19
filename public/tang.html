@@ -20,8 +20,8 @@
       <div class="wrap">
         <header class="page-head">
           <div class="page-head-text">
-            <h1 id="page-title">Điều phối 3 tầng</h1>
-            <p id="page-desc">Mỗi tầng làm một việc và trao kết quả cho tầng kế qua Kho. Mỗi tầng có lịch việc riêng, chạy độc lập.</p>
+            <h1 id="page-title">Điều phối quy trình</h1>
+            <p id="page-desc">Mỗi quy trình lớn gồm ba khâu tự động: Lấy video vào Kho → Xử lý video → Đăng thành phẩm. Quy trình lỗi và đang chờ nằm trên cùng, kèm lý do và cách sửa.</p>
           </div>
         </header>
 
@@ -31,30 +31,54 @@
             <div class="pbar-label hint" aria-live="polite"></div>
           </div>
           <div id="tg-error" class="error" hidden></div>
-          <ol id="tg-flow" class="tg-flow" aria-label="Chuỗi ba tầng, bấm một tầng để xem việc lịch của nó"></ol>
 
-          <div class="tg-body">
-            <section class="card tg-panel" aria-labelledby="tg-title">
-              <header class="tg-panel-head">
-                <div class="tg-intro">
-                  <span id="tg-eyebrow" class="tg-eyebrow"></span>
-                  <h2 id="tg-title"></h2>
-                  <p id="tg-sub" class="tg-sub"></p>
-                </div>
-                <button id="tg-new" class="btn" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-plus"/></svg>Thêm việc</button>
-              </header>
-              <div id="tg-jobs" class="tg-jobs" role="table" aria-labelledby="tg-title"></div>
-              <div id="tg-empty" class="tg-empty" hidden></div>
-            </section>
+          <!-- Bảng quy trình lớn (GET /api/tang/dieu-phoi, backend/tang/services/dieu_phoi.py): dải tổng bấm để lọc, mỗi quy trình ba khâu -->
+          <div id="dp-sum" class="dp-sum" role="group" aria-label="Lọc quy trình theo trạng thái"></div>
+          <p class="dp-legend tg-muted">
+            <span data-state="loi">Lỗi: có khâu đang hỏng, cần sửa</span>
+            <span data-state="cho">Đang chờ: chuỗi bị đứt hoặc chưa tự động, cần bạn làm một việc</span>
+            <span data-state="tot">Tốt: cả ba khâu tự chạy được</span>
+            <span data-state="nghi">Nghỉ: khâu đang đợi khâu trước</span>
+          </p>
+          <section id="dp-list" class="dp-list" aria-label="Các quy trình lớn"></section>
 
-            <aside class="card tg-side" aria-labelledby="tg-h-title">
-              <header class="tg-side-head">
-                <h3 id="tg-h-title">Lần chạy gần đây</h3>
-                <span id="tg-h-sub" class="tg-muted"></span>
-              </header>
-              <div id="tg-history" class="tg-history"></div>
-            </aside>
-          </div>
+          <section id="dp-le" class="card dp-le" aria-labelledby="dp-le-title" hidden>
+            <h2 id="dp-le-title">Việc lịch không thuộc quy trình nào</h2>
+            <p class="tg-sub">Kênh của việc này không nằm trong nguồn của quy trình nào, hoặc việc lọc theo một quy trình đã đổi tên / đã xoá.</p>
+            <div id="dp-le-list" class="dp-jobs"></div>
+          </section>
+
+          <details id="tg-manage" class="card tg-manage">
+            <summary>
+              <span class="tg-manage-t"><b>Quản lý việc lịch theo tầng</b><span class="tg-muted">Thêm, sửa, xoá việc của từng tầng và xem các lần chạy gần đây</span></span>
+              <svg class="ico tg-manage-ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-chevron"/></svg>
+            </summary>
+            <div class="tg-manage-body">
+              <div id="tg-tiers" class="seg tg-tiers" role="radiogroup" aria-label="Chọn tầng"></div>
+              <div class="tg-body">
+                <section class="tg-panel" aria-labelledby="tg-title">
+                  <header class="tg-panel-head">
+                    <div class="tg-intro">
+                      <span id="tg-eyebrow" class="tg-eyebrow"></span>
+                      <h2 id="tg-title"></h2>
+                      <p id="tg-sub" class="tg-sub"></p>
+                    </div>
+                    <button id="tg-new" class="btn" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-plus"/></svg>Thêm việc</button>
+                  </header>
+                  <div id="tg-jobs" class="tg-jobs" role="table" aria-labelledby="tg-title"></div>
+                  <div id="tg-empty" class="tg-empty" hidden></div>
+                </section>
+
+                <aside class="tg-side" aria-labelledby="tg-h-title">
+                  <header class="tg-side-head">
+                    <h3 id="tg-h-title">Lần chạy gần đây</h3>
+                    <span id="tg-h-sub" class="tg-muted"></span>
+                  </header>
+                  <div id="tg-history" class="tg-history"></div>
+                </aside>
+              </div>
+            </div>
+          </details>
         </main>
 
         <footer>

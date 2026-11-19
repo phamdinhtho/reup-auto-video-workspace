@@ -17,7 +17,7 @@ public/
 ├── ket-qua.html      # Kết quả video (tab thứ tư của Xử lý video): danh sách video gốc + từng bước xong/lỗi/cần làm lại + thành phẩm nào vào được hàng chờ Studio (`pages/ket-qua.js`, tiền tố `kq`)
 ├── reels.html        # Reels (tầng 3): đăng video Thành phẩm lên TikTok, Facebook, YouTube (chọn nơi đăng, chọn video, lọc Chờ đăng/Đang đăng/Cần xử lý/Đã đăng; `pages/reels.js`, tiền tố `rl`; POST /api/tang/studio/dang)
 ├── noi-dang.html     # Nơi đăng (tầng 3): bảng nơi đăng và đăng nhập (`pages/dang.js`) + "Thành phẩm cần xử lý" theo kênh đăng (`pages/noi-dang.js`, tiền tố `nd2`)
-├── tang.html         # Điều phối 3 tầng (dải Lưu trữ → Xử lý video → Studio kèm số liệu từ Kho, việc lịch riêng của từng tầng, lần chạy gần đây; JS `pages/tang.js`, tiền tố `tg`; bố cục theo container query `tg` của `<main>`, xem docs/memory/giao-dien.md)
+├── tang.html         # Điều phối quy trình (20/11/2026): dải Lỗi / Đang chờ / Tốt bấm để lọc + mỗi QUY TRÌNH LỚN một thẻ ba khâu Lấy video → Xử lý → Đăng (lý do, nút sửa nhanh, việc lịch của từng khâu; tiền tố `dp`, GET /api/tang/dieu-phoi) + mục gập "Quản lý việc lịch theo tầng" (tiền tố `tg`, như cũ); JS `pages/tang.js`; bố cục theo container query `tg` của `<main>`, xem docs/memory/giao-dien.md
 ├── schedule.html     # Lịch (một nút lấy video mới, tự chạy theo giờ)
 ├── noi-dung.html     # Nội dung (kế hoạch bài đăng 3 ngày, viết bằng Claude, ảnh minh hoạ bằng Gemini; tiền tố JS `nd`)
 ├── ai.html           # AI dịch (quản lý API key, chọn model tải động)

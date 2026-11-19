@@ -8,7 +8,7 @@ from fastapi import HTTPException
 from backend.tang.models.yeu_cau import DangThanhPhamTay, DuyetStudioTay, ViecTangSua, ViecTangTao
 from backend.he_thong.services import lich_tang
 from backend.tang import MO_TA, thong_ke
-from backend.tang.services import san_sang, tang_studio
+from backend.tang.services import dieu_phoi, san_sang, tang_studio
 
 bo_dinh_tuyen = APIRouter()
 
@@ -20,6 +20,12 @@ async def tong_quan_cac_tang():
         return [{"tang": t, **MO_TA[t], "stt": i + 1, "dang_chay": lich_tang.dang_chay(t), "thong_ke": so_lieu.get(t),
                  "loai_viec": lich_tang.cac_loai(t), "viec": lich_tang.danh_sach(t)} for i, t in enumerate(lich_tang.TANG)]
     return await run_in_threadpool(lam)
+
+
+@bo_dinh_tuyen.get("/api/tang/dieu-phoi")
+async def bang_dieu_phoi():
+    """Mỗi quy trình lớn (lấy video → xử lý → đăng) với trạng thái Lỗi / Đang chờ / Tốt của từng khâu và lý do (tang/services/dieu_phoi.py). Chỉ đọc."""
+    return await run_in_threadpool(dieu_phoi.bang)
 
 
 @bo_dinh_tuyen.get("/api/tang/{tang}/viec")

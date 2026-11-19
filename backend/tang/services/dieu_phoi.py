@@ -1,0 +1,275 @@
+"""Bảng điều phối theo QUY TRÌNH LỚN (người dùng 20/11/2026: "1 quy trình lớn gồm 3 quy trình nhỏ là lấy video vào kho, xử lý video và
+đăng thành phẩm; màn hình hiện tại nếu 1 quy trình lỗi không biết được? làm sao mà tự động hoá").
+
+Mỗi quy trình theo lịch (tầng 2) là MỘT quy trình lớn, ghép với:
+- khâu Lấy video: việc `crawl_mot_kenh` của tầng Lưu trữ có kênh thuộc NGUỒN của quy trình (nguồn "Nền tảng/Kênh" khớp kênh đã lưu theo tên, hoặc
+  theo kênh đã lưu của các video trong Kho thuộc nguồn đó; nguồn "Nền tảng" = mọi kênh đã lưu của nền tảng) và việc `quet_kenh` (mọi kênh bật ở tab Lịch);
+- khâu Xử lý: lịch riêng của quy trình và việc `chay_quy_trinh` trỏ tới nó;
+- khâu Đăng: việc `dang_thanh_pham` lọc đúng tên quy trình (hoặc không lọc = mọi quy trình) và các thành phẩm của quy trình.
+Mỗi khâu có trạng thái `loi` | `cho` | `nghi` | `tot` kèm lý do (một câu đủ để biết phải làm gì) và gợi ý hành động. `nghi` = khâu đang đợi khâu TRƯỚC
+(không có video để xử lý, không có thành phẩm để đăng): vẫn hiện lý do nhưng KHÔNG kéo cả quy trình thành "Đang chờ", vì nguyên nhân gốc (kênh hết video
+mới, chưa có việc lấy video...) đã được báo ở khâu gây ra nó; nếu khâu trước vẫn có việc thì chuỗi vẫn đang chạy bình thường. Trạng thái quy trình lớn là
+khâu tệ nhất trong loi > cho > tot (`nghi` tính như tot),
+`tu_dong` cho biết cả ba khâu đã có lịch bật chưa. Việc lịch không thuộc quy trình nào nằm ở `viec_le`.
+CHỈ ĐỌC: không chạy, không bật, không sửa gì (hành động `tao_viec` chỉ là gợi ý để giao diện mở sẵn hộp thoại, người dùng tự lưu)."""
+
+import json
+import time
+from urllib.parse import quote
+
+from backend.he_thong.services import lich_tang
+
+MUC = {"tot": 0, "cho": 1, "loi": 2}
+MUC_KHAU = {"tot": 0, "nghi": 0, "cho": 1, "loi": 2}
+LAY_MAC_DINH = 2                     # số video mỗi lần của việc lấy video gợi ý tạo
+
+
+def _gio(t) -> str:
+    if not t:
+        return ""
+    lt = time.localtime(float(t))
+    return time.strftime("%H:%M", lt) + ("" if time.strftime("%Y%m%d", lt) == time.strftime("%Y%m%d") else time.strftime(" %d/%m", lt))
+
+
+def _ket_qua(lan: dict | None) -> dict:
+    """`ket_qua` của một lần chạy việc lịch (lưu dạng chuỗi JSON) thành dict; không đọc được thì {}."""
+    raw = (lan or {}).get("ket_qua")
+    if isinstance(raw, dict):
+        return raw
+    try:
+        o = json.loads(raw) if raw else {}
+    except (TypeError, ValueError):
+        return {}
+    return o if isinstance(o, dict) else {}
+
+
+def _khau(ma: str, ten: str, loi: list, cho: list, tom_tat: str, viec: list, hanh_dong: list, so: dict | None = None, nghi: list | None = None) -> dict:
+    nghi = nghi or []
+    trang_thai = "loi" if loi else "cho" if cho else "nghi" if nghi else "tot"
+    return {"ma": ma, "ten": ten, "trang_thai": trang_thai, "ly_do": loi + cho + nghi, "tom_tat": tom_tat, "viec": viec,
+            "hanh_dong": hanh_dong, "so": so or {}, "tu_dong": any(v.get("bat") for v in viec)}
+
+
+def _ten_kenh_hien(p: dict) -> str:
+    return p.get("name_vi") or p.get("name") or p.get("id") or "kênh"
+
+
+# ---------------------------------------------------------------- khâu 1: lấy video vào Kho
+def kenh_nguon(w: dict, profiles: list, items: list) -> list:
+    """[{nguon, profile}] các kênh nguồn của quy trình; `profile` None khi kênh chưa có trong Kênh đã lưu (không tự lấy video được)."""
+    from backend.tu_dong_hoa.services import quy_trinh
+    ra, da = [], set()
+
+    def them(nguon, p):
+        khoa = p["id"] if p else nguon
+        if khoa not in da:
+            da.add(khoa)
+            ra.append({"nguon": nguon, "profile": p})
+
+    for s in w.get("sources") or []:
+        nt, _, kn = str(s).partition("/")
+        if not kn:                                        # cả một nền tảng: mọi kênh đã lưu của nó
+            for p in profiles:
+                if (p.get("platform") or "") == nt:
+                    them(f"{nt}/{p.get('name') or ''}", p)
+            continue
+        p = next((p for p in profiles if (p.get("platform") or "") == nt and (p.get("name") or "") == kn), None)
+        if p is None:                                     # kênh đổi tên: tìm theo kênh đã lưu của video trong Kho thuộc nguồn này
+            pid = next((i.get("profile_id") for i in items if i.get("profile_id") and (i.get("platform") or "Khác") == nt
+                        and quy_trinh._ten_kenh(i) == kn), None)
+            p = next((x for x in profiles if x.get("id") == pid), None)
+        them(s, p)
+    for c in (w.get("crawl") or {}).get("profiles") or []:   # danh sách kênh cũ của quy trình (chỉ còn là nguồn); kênh đã xoá thì bỏ
+        pid = c.get("id") if isinstance(c, dict) else c
+        p = next((x for x in profiles if x.get("id") == pid), None)
+        if p:
+            them(f"{p.get('platform') or ''}/{p.get('name') or ''}", p)
+    return ra
+
+
+def _khau_lay(w: dict, kenh: list, viec_luu_tru: list) -> dict:
+    loi, cho, hd, viec = [], [], [], []
+    quet = [v for v in viec_luu_tru if v["loai"] == "quet_kenh"]
+    tu_dong = bool(kenh) or any(v["bat"] for v in quet)       # mọi kênh nguồn đều có việc lấy video đang bật
+    con = (w.get("stats") or {}).get("pending") or 0
+    luu_gan, da_chay = 0, False
+    if not kenh and not quet:
+        cho.append("Quy trình chưa có kênh nguồn nào trong Kênh đã lưu: không có gì để tự lấy video")
+        hd.append({"kieu": "lien_ket", "nhan": "Mở Kênh đã lưu", "href": "saved.html"})
+    for k in kenh:
+        p = k["profile"]
+        if p is None:
+            tu_dong = False
+            cho.append(f"Kênh {k['nguon']} chưa có trong Kênh đã lưu nên không tự lấy video được")
+            hd.append({"kieu": "lien_ket", "nhan": "Mở Kênh đã lưu", "href": "saved.html"})
+            continue
+        ten = _ten_kenh_hien(p)
+        vs = [v for v in viec_luu_tru if v["loai"] == "crawl_mot_kenh" and (v.get("tham_so") or {}).get("profile_id") == p["id"]]
+        viec += [v for v in vs if v not in viec]
+        if not any(v["bat"] for v in vs + quet):
+            tu_dong = False
+        if not vs and not any(v["bat"] for v in quet):
+            cho.append(f"Chưa có việc lấy video cho kênh {ten}")
+            hd.append({"kieu": "tao_viec", "tang": "luu_tru", "loai": "crawl_mot_kenh", "ten": f"Lấy video: {ten}"[:80],
+                       "tham_so": {"profile_id": p["id"], "limit": LAY_MAC_DINH}, "nhan": f"Tạo việc lấy video cho {ten}"})
+        elif vs and not any(v["bat"] for v in vs) and not any(v["bat"] for v in quet):
+            cho.append(f"Việc lấy video của kênh {ten} đang tắt")
+    for v in viec + quet:
+        lc = v.get("lan_cuoi")
+        if not lc:
+            continue
+        if lc.get("trang_thai") == "loi":
+            loi.append(f"«{v['ten']}» lỗi lúc {_gio(lc.get('bat_dau'))}: {(lc.get('loi') or 'không rõ')[:200]}")
+        elif lc.get("trang_thai") == "xong":
+            da_chay = True
+            luu_gan += _ket_qua(lc).get("luu") or 0
+    viec += [v for v in quet if v not in viec]
+    if not loi and da_chay and not luu_gan and not con:
+        cho.append("Kênh không có video mới: lần lấy gần nhất lưu 0 video và Kho đã hết video chờ xử lý")
+    tom = f"Kho còn {con} video chờ xử lý" + (f" · lần lấy gần nhất lưu {luu_gan} video" if da_chay else "")
+    k = _khau("lay_video", "Lấy video vào Kho", loi, cho, tom, viec, hd, {"con_cho": con, "luu_gan": luu_gan})
+    k["tu_dong"] = tu_dong
+    return k
+
+
+# ---------------------------------------------------------------- khâu 2: xử lý video
+def _khau_xu_ly(w: dict, active: str | None, viec_xu_ly: list) -> dict:
+    loi, cho, hd, nghi = [], [], [], []
+    st = w.get("stats") or {}
+    lich = w.get("schedule") or {}
+    vs = [v for v in viec_xu_ly if v["loai"] == "chay_quy_trinh" and (v.get("tham_so") or {}).get("workflow_id") == w["id"]]
+    tu_chay = bool(lich.get("enabled")) or any(v["bat"] for v in vs)
+    dang_chay = active == w["id"] or bool(w.get("run"))
+    h = next((x for x in w.get("history") or [] if x.get("status") not in ("running",)), None)
+    if (st.get("failed") or 0) > 0:
+        loi.append(f"{st['failed']} video lỗi đã hết lượt thử: xem lý do ở trang Kết quả video rồi làm lại hoặc loại bỏ")
+        hd.append({"kieu": "lien_ket", "nhan": "Xem video lỗi", "href": "ket-qua.html#loi"})
+    if h and h.get("status") == "error":
+        loi.append(f"Lần chạy {_gio(h.get('started_at'))} dừng vì lỗi: {(h.get('error') or 'không rõ')[:200]}")
+    elif h and (h.get("failed") or 0) > 0:
+        e = next((i.get("error") for i in h.get("items") or [] if i.get("status") == "error" and i.get("error")), "")
+        loi.append(f"Lần chạy {_gio(h.get('started_at'))} lỗi {h['failed']} video" + (f": {e[:200]}" if e else ""))
+        hd.append({"kieu": "lien_ket", "nhan": "Xem video lỗi", "href": "ket-qua.html#loi"})
+    if not tu_chay:
+        cho.append("Lịch tự chạy của quy trình đang tắt")
+        hd.append({"kieu": "lien_ket", "nhan": "Mở trang Quy trình", "href": f"schedule.html?wf={quote(w.get('name') or '')}"})
+    if not dang_chay and not (st.get("pending") or 0):
+        nghi.append("Không có video chờ xử lý: đang chờ khâu Lấy video đưa video mới vào Kho")
+    if dang_chay:
+        it = next((i for i in (w.get("run") or {}).get("items") or [] if i.get("status") == "running"), None)
+        tom = "Đang xử lý" + (f": {(it.get('title') or '')[:60]}" + (f" · {it['stage'][:60]}" if it.get("stage") else "") if it else "")
+    else:
+        bits = [f"Còn {st.get('pending') or 0} video chờ"]
+        if tu_chay and lich.get("next_run"):
+            bits.append(f"chạy kế tiếp {_gio(lich['next_run'])}")
+        if h:
+            bits.append(f"lần trước {_gio(h.get('started_at'))} xong {h.get('ok') or 0} video")
+        tom = " · ".join(bits)
+    lich_viec = {"id": w["id"], "ten": w.get("name") or "", "loai": "lich_quy_trinh", "bat": bool(lich.get("enabled")),
+                 "every_hours": lich.get("every_hours"), "mode": lich.get("mode"), "at": lich.get("at"), "lan_toi": lich.get("next_run"),
+                 "dang_chay": dang_chay, "lan_cuoi": {"trang_thai": "loi" if h and (h.get("status") == "error" or (h.get("failed") or 0) > 0) else "xong",
+                                                      "bat_dau": h.get("started_at"), "ket_qua": {"ok": h.get("ok") or 0, "failed": h.get("failed") or 0}} if h else None}
+    k = _khau("xu_ly", "Xử lý video", loi, cho, tom, [lich_viec] + vs, hd,
+              {"cho": st.get("pending") or 0, "loi": st.get("failed") or 0, "thu_lai": st.get("retry") or 0, "xong": st.get("done") or 0, "dang_chay": dang_chay}, nghi)
+    k["tu_dong"] = tu_chay
+    return k
+
+
+# ---------------------------------------------------------------- khâu 3: đăng thành phẩm
+def _phan_loai_thanh_pham(tp: list) -> dict:
+    """Chia thành phẩm CHƯA Hoàn thành của một quy trình: đăng lỗi cần người xem / đang đăng / chờ đăng (đủ điều kiện) / chưa đủ điều kiện."""
+    from backend.kho_video.services import kho
+    from backend.tang.services import san_sang, tang_studio
+    from backend.tu_dong_hoa.services import dang_trinh_duyet
+    ra = {"loi_dang": [], "dang_dang": [], "cho_dang": [], "chua_du": []}
+    for m in tp:
+        pub = m.get("publish") or {}
+        if dang_trinh_duyet.dang_cho_muc(m["id"]):
+            ra["dang_dang"].append(m)
+        elif (pub.get("error") or pub.get("status") == "error") and not dang_trinh_duyet.loi_an_toan(pub):
+            ra["loi_dang"].append(m)
+        elif kho.mat_file(m) or not tang_studio._can_dang(m):
+            continue
+        else:
+            ok, ly_do = san_sang.kiem_tra(m["id"])
+            if ok:
+                ra["cho_dang"].append(m)
+            else:
+                ra["chua_du"].append((m, ly_do))
+    return ra
+
+
+def _khau_dang(w: dict, viec_studio: list, items: list) -> dict:
+    loi, cho, hd, nghi = [], [], [], []
+    ten_qt = w.get("name") or ""
+    vs = [v for v in viec_studio if v["loai"] == "dang_thanh_pham" and (not (v.get("tham_so") or {}).get("quy_trinh") or v["tham_so"]["quy_trinh"] == ten_qt)]
+    bat = [v for v in vs if v["bat"]]
+    tp = [m for m in items if (m.get("product") or {}).get("workflow") == ten_qt and not m.get("completed") and not m.get("archived") and not m.get("excluded")]
+    pl = _phan_loai_thanh_pham(tp)
+    for v in vs:
+        lc = v.get("lan_cuoi") or {}
+        if lc.get("trang_thai") == "loi":
+            loi.append(f"«{v['ten']}» lỗi lúc {_gio(lc.get('bat_dau'))}: {(lc.get('loi') or 'không rõ')[:200]}")
+        elif lc.get("trang_thai") == "xong" and _ket_qua(lc).get("loi"):
+            loi.append(f"«{v['ten']}» lúc {_gio(lc.get('bat_dau'))} không đăng được: {str(_ket_qua(lc)['loi'][0])[:200]}")
+    if pl["loi_dang"]:
+        loi.append(f"{len(pl['loi_dang'])} thành phẩm đăng lỗi, cần kiểm tra ở Kho (bài có thể đã lên): «{(pl['loi_dang'][0].get('title') or '')[:60]}»")
+        hd.append({"kieu": "lien_ket", "nhan": "Mở thành phẩm ở Kho", "href": f"library.html?open={pl['loi_dang'][0]['id']}#product"})
+    if not vs:
+        cho.append(f"Chưa có việc đăng cho quy trình này" + (f": {len(pl['cho_dang'])} thành phẩm đang chờ mà không ai đăng" if pl["cho_dang"] else ""))
+        hd.append({"kieu": "tao_viec", "tang": "studio", "loai": "dang_thanh_pham", "ten": f"Đăng thành phẩm: {ten_qt}"[:80],
+                   "tham_so": {"quy_trinh": ten_qt, "limit": 1, "dich_ids": [], "nhan_ai": False}, "nhan": "Tạo việc đăng"})
+    elif not bat:
+        cho.append("Việc đăng của quy trình này đang tắt")
+    if pl["chua_du"]:
+        m, ly_do = pl["chua_du"][0]
+        cho.append(f"{len(pl['chua_du'])} thành phẩm chưa đủ điều kiện vào hàng chờ Studio" + (f": {str(ly_do[0])[:160]}" if ly_do else ""))
+        hd.append({"kieu": "lien_ket", "nhan": "Xem các bước còn thiếu", "href": f"ket-qua.html?id={m['id']}"})
+    if not pl["cho_dang"] and not pl["dang_dang"] and not pl["chua_du"] and not pl["loi_dang"]:
+        nghi.append("Không có thành phẩm chờ đăng: đang chờ khâu Xử lý làm xong video mới")
+    bits = [f"{len(pl['cho_dang'])} thành phẩm chờ đăng"]
+    if pl["dang_dang"]:
+        bits.append(f"{len(pl['dang_dang'])} đang đăng")
+    ke = sorted(v["lan_toi"] for v in bat if v.get("lan_toi"))
+    if ke:
+        bits.append(f"đăng kế tiếp {_gio(ke[0])}")
+    lc = max((v.get("lan_cuoi") for v in vs if v.get("lan_cuoi")), key=lambda l: l.get("bat_dau") or 0, default=None)
+    if lc and lc.get("trang_thai") == "xong":
+        bits.append(f"lần trước {_gio(lc.get('bat_dau'))} xếp đăng {_ket_qua(lc).get('xep') or 0} video")
+    return _khau("dang", "Đăng thành phẩm", loi, cho, " · ".join(bits), vs, hd,
+                 {"cho_dang": len(pl["cho_dang"]), "dang_dang": len(pl["dang_dang"]), "chua_du": len(pl["chua_du"]), "loi_dang": len(pl["loi_dang"])}, nghi)
+
+
+# ---------------------------------------------------------------- ghép
+def danh_gia_quy_trinh(w: dict, active, profiles: list, items: list, viec: dict) -> dict:
+    kenh = kenh_nguon(w, profiles, items)
+    khau = [_khau_lay(w, kenh, viec["luu_tru"]), _khau_xu_ly(w, active, viec["xu_ly"]), _khau_dang(w, viec["studio"], items)]
+    te = max(khau, key=lambda k: MUC_KHAU[k["trang_thai"]])
+    muc = "tot" if te["trang_thai"] == "nghi" else te["trang_thai"]
+    return {
+        "id": w["id"], "ten": w.get("name") or "", "nguon": w.get("sources") or [], "kenh": [k["nguon"] for k in kenh],
+        "trang_thai": muc,
+        "ly_do": f"{te['ten']}: {te['ly_do'][0]}" if muc != "tot" else f"Đang chạy tốt: {khau[1]['tom_tat']}",
+        "tu_dong": {"du": all(k["tu_dong"] for k in khau), "thieu": [k["ten"] for k in khau if not k["tu_dong"]]},
+        "dang_chay": bool(khau[1]["so"].get("dang_chay")),
+        "khau": khau,
+    }
+
+
+def bang() -> dict:
+    """Mọi quy trình lớn, xếp Lỗi trước rồi Đang chờ rồi Tốt; kèm số đếm và việc lịch không thuộc quy trình nào."""
+    from backend.kho_video.services import kho
+    from backend.kho_video.services.kenh import _load_profiles
+    from backend.tu_dong_hoa.services import quy_trinh
+    ov = quy_trinh.get_overview()
+    viec = {t: lich_tang.danh_sach(t) for t in lich_tang.TANG}
+    for t, ds in viec.items():
+        for v in ds:
+            v["tang"] = t
+    profiles = _load_profiles()
+    items = kho.list_items()
+    ds = [danh_gia_quy_trinh(w, ov.get("active"), profiles, items, viec) for w in ov.get("workflows") or []]
+    ds.sort(key=lambda q: (-MUC[q["trang_thai"]], q["ten"].casefold()))
+    dung = {v["id"] for q in ds for k in q["khau"] for v in k["viec"]}
+    le = [v for t in lich_tang.TANG for v in viec[t] if v["id"] not in dung]
+    return {"quy_trinh": ds, "dem": {m: sum(1 for q in ds if q["trang_thai"] == m) for m in MUC}, "viec_le": le, "luc": time.time()}

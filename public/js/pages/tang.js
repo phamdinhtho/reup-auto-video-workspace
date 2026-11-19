@@ -1,19 +1,30 @@
-/* Trang Điều phối 3 tầng: dải ba tầng (số liệu thật từ Kho), việc lịch riêng của từng tầng (GET/POST/PUT/DELETE /api/tang). Chữ từ server luôn qua textContent. */
+/* Trang Điều phối quy trình (thiết kế lại 20/11/2026, người dùng: "1 quy trình lớn gồm 3 quy trình nhỏ là lấy video vào kho, xử lý video và đăng
+   thành phẩm; màn hình hiện tại nếu 1 quy trình lỗi không biết được"):
+   - BẢNG QUY TRÌNH LỚN (tiền tố `dp`, GET /api/tang/dieu-phoi, backend/tang/services/dieu_phoi.py): mỗi quy trình ba khâu, mỗi khâu Lỗi / Đang chờ /
+     Nghỉ / Tốt kèm lý do và cách sửa; server tính trạng thái, trang chỉ vẽ. Dải tổng bấm để lọc.
+   - QUẢN LÝ VIỆC LỊCH theo tầng (tiền tố `tg`, GET/POST/PUT/DELETE /api/tang): như trước, thu gọn bên dưới; hộp thoại thêm / sửa mở được từ mọi khâu
+     (`tgOpenDialog(việc, tầng, điền sẵn)`).
+   Chữ từ server luôn qua textContent (tgEl). */
 
 const TG = {
   tiers: [],            // /api/tang
-  tier: "luu_tru",      // tầng đang xem
+  tier: "luu_tru",      // tầng đang xem ở phần quản lý
+  dlgTier: "luu_tru",   // tầng của hộp thoại thêm / sửa đang mở
   edit: null,           // việc đang sửa (null = thêm mới)
   refs: { kenh: [], quy_trinh: [], noi_dang: [] },
+  history: [],
+  dp: null,             // /api/tang/dieu-phoi
+  loc: "",              // lọc bảng quy trình: "" | loi | cho | tot
+  mo: new Set(),        // quy trình đang mở phần "việc lịch của 3 khâu" (giữ qua các lần làm mới)
+  dangTai: false,
+  taiLai: false,
 };
 
 const TG_KIND_LABEL = { quet_kenh: "Quét kênh đã bật", crawl_mot_kenh: "Lấy video một kênh", chay_quy_trinh: "Chạy quy trình", dang_thanh_pham: "Đăng thành phẩm", quet_noi_dung: "Quét tab Nội dung" };
 const TG_PLATFORM = { facebook: "Facebook", youtube: "YouTube", tiktok: "TikTok" };
-const TG_STATS = {
-  luu_tru: [["video_goc", "Video gốc trong Kho"], ["chua_xu_ly", "Chưa xử lý"]],
-  xu_ly: [["dang_xu_ly", "Đang xử lý"], ["da_xong", "Đã dựng xong"]],
-  studio: [["cho_dang", "Thành phẩm chờ đăng"], ["hoan_thanh", "Hoàn thành"]],
-};
+const TG_TANG_TEN = { luu_tru: "Lưu trữ", xu_ly: "Xử lý video", studio: "Studio" };
+// Trạng thái quy trình / khâu (server) -> trạng thái huy hiệu dùng chung (stateBadge) và chữ
+const DP_STATE = { loi: ["error", "Lỗi"], cho: ["paused", "Đang chờ"], nghi: ["none", "Nghỉ"], tot: ["done", "Tốt"] };
 
 function tgEl(tag, props, ...kids) {
   const el = document.createElement(tag);
@@ -47,7 +58,6 @@ async function tgApi(method, url, body) {
 }
 
 const tgTier = (id) => TG.tiers.find((t) => t.tang === id);
-const tgNum = (n) => (n == null ? "–" : Number(n).toLocaleString("vi-VN"));
 
 function tgTime(sec) {
   if (!sec) return "";
@@ -63,49 +73,207 @@ function tgSchedText(v) {
   return g < 1 ? `Mỗi ${Math.round(g * 60)} phút` : `Mỗi ${g % 1 ? g.toFixed(1).replace(".", ",") : g} giờ`;
 }
 
-function tgRunBadge(l) {
-  if (!l) return tgEl("span", { class: "tg-muted" }, "Chưa chạy");
-  const [state, text] = l.trang_thai === "loi" ? ["error", "Lỗi"] : l.trang_thai === "chay" ? ["running", "Đang chạy"] : ["done", "Xong"];
-  return tgEl("span", { class: "tg-last" }, stateBadge(state, text), tgEl("span", { class: "tg-muted" }, tgTime(l.bat_dau)));
+// ---------------------------------------------------------------- ý nghĩa thật của lần chạy cuối
+// "Xong" mà không làm được gì (lấy video lưu 0, đăng không xếp được video nào) không phải là tốt: ghi rõ chuyện đã xảy ra.
+function tgParse(raw) {
+  if (raw && typeof raw === "object") return raw;
+  try { const o = JSON.parse(raw); return o && typeof o === "object" ? o : null; } catch { return null; }
 }
 
-// ---------------------------------------------------------------- dải ba tầng
-// Mỗi thẻ có bốn phần (đầu, vào/ra, số liệu, chân); CSS xếp chúng bằng subgrid nên phần cùng loại của ba thẻ luôn thẳng hàng.
-function tgRenderFlow() {
-  const box = document.getElementById("tg-flow");
-  box.textContent = "";
-  TG.tiers.forEach((t, i) => {
-    const bat = t.viec.filter((v) => v.bat);
-    const ke = bat.map((v) => v.lan_toi).filter(Boolean).sort((a, b) => a - b)[0];
-    const stats = TG_STATS[t.tang].map(([k, nhan]) =>
-      tgEl("div", { class: "tg-stat" }, tgEl("b", null, tgNum(t.thong_ke && t.thong_ke[k])), tgEl("span", null, nhan)));
-    const card = tgEl("button", {
-      class: "tg-tier", type: "button", dataset: { tier: t.tang }, "aria-pressed": String(t.tang === TG.tier),
-      title: `Xem việc lịch của tầng ${t.ten}`,
-      onclick: () => tgSelect(t.tang),
-    },
-      tgEl("div", { class: "tg-tier-head" },
-        tgEl("span", { class: "tg-n", "aria-hidden": "true" }, String(t.stt)),
-        tgEl("div", { class: "tg-tier-t" }, tgEl("b", null, t.ten), tgEl("span", null, t.tom_tat)),
-        t.dang_chay ? tgEl("span", { class: "tg-live" }, tgEl("i"), "Đang chạy") : null),
-      tgEl("dl", { class: "tg-io" },
-        tgEl("div", null, tgEl("dt", null, "Vào"), tgEl("dd", null, t.vao)),
-        tgEl("div", null, tgEl("dt", null, "Ra"), tgEl("dd", null, t.ra))),
-      tgEl("div", { class: "tg-stats" }, stats),
-      tgEl("div", { class: "tg-tier-foot" },
-        tgEl("span", { class: "tg-on", dataset: { on: bat.length ? "1" : "0" } }, tgEl("i", { "aria-hidden": "true" }), `${bat.length}/${t.viec.length} việc đang bật`),
-        tgEl("span", { class: "tg-next" }, iconEl("ui-clock"), ke ? `Kế tiếp ${tgTime(ke)}` : "Chưa hẹn giờ")));
-    box.append(tgEl("li", { class: "tg-step" }, card));
-    if (i < TG.tiers.length - 1) {
-      box.append(tgEl("li", { class: "tg-link", "aria-hidden": "true" },
-        tgEl("span", { class: "tg-link-c" }, iconEl("ui-chevron", "tg-link-ico")), tgEl("span", { class: "tg-link-t" }, "Qua Kho")));
+function tgKetQua(loai, l) {
+  if (!l) return { state: "none", text: "Chưa chạy", msg: "" };
+  if (l.trang_thai === "loi") return { state: "error", text: "Lỗi", msg: l.loi || "" };
+  if (l.trang_thai === "chay") return { state: "running", text: "Đang chạy", msg: "" };
+  const o = tgParse(l.ket_qua);
+  if (!o) return { state: "done", text: "Xong", msg: tgBrief(l.ket_qua) };
+  if (o.trang_thai === "van_chay") return { state: "running", text: "Vẫn đang chạy", msg: o.ghi_chu || "" };
+  // Lần chạy trước 14/11/2026: việc chạy quy trình trả ngay khi vừa bắt đầu (chưa chờ xong) nên kết quả lưu là một lần chạy "running" cũ
+  if (o.status === "running") return { state: "none", text: "Đã bắt đầu", msg: "Kết quả của lần đó xem ở trang Quy trình" };
+  if (loai === "crawl_mot_kenh" || loai === "quet_kenh" || "luu" in o) {
+    if (o.loi) return { state: "error", text: `Lỗi ${o.loi} video`, msg: `lưu ${o.luu || 0}, bỏ qua ${o.bo_qua || 0}` };
+    return o.luu ? { state: "done", text: `Lưu ${o.luu} video mới`, msg: o.bo_qua ? `bỏ qua ${o.bo_qua} đã có` : "" }
+      : { state: "none", text: "Không có video mới", msg: o.bo_qua ? `${o.bo_qua} video mới nhất đều đã có trong Kho` : "" };
+  }
+  if ("xep" in o) {
+    if (o.loi && o.loi.length) return { state: "error", text: "Lỗi đăng", msg: String(o.loi[0]) };
+    if (o.xep) return { state: "done", text: `Xếp đăng ${o.xep} video`, msg: o.chua_du ? `${o.chua_du} thành phẩm chưa đủ điều kiện` : "" };
+    if (o.chua_du) return { state: "paused", text: "Chưa đủ điều kiện", msg: `${o.chua_du} thành phẩm chưa xử lý đủ các bước` };
+    return { state: "none", text: "Không có gì để đăng", msg: o.bo_qua ? `${o.bo_qua} thành phẩm đã đăng hoặc đang đăng` : "Không có thành phẩm chờ đăng" };
+  }
+  if ("ok" in o && "failed" in o) {
+    if (o.failed) return { state: "error", text: `Lỗi ${o.failed} video`, msg: o.ok ? `xong ${o.ok} video` : "" };
+    return o.ok ? { state: "done", text: `Xong ${o.ok} video`, msg: "" } : { state: "none", text: "Không có video", msg: "" };
+  }
+  return { state: "done", text: "Xong", msg: tgBrief(l.ket_qua) };
+}
+
+function tgBrief(raw) {
+  if (!raw) return "";
+  const o = tgParse(raw);
+  if (o) {
+    if ("ke_hoach" in o) {
+      const parts = [["ke_hoach", "kế hoạch"], ["viet_bai", "viết bài"], ["anh", "ảnh"], ["dang", "đăng bài"], ["trang_moi", "Page mới"]].filter(([k]) => o[k]).map(([k, t]) => `${t} ${o[k]}`);
+      return parts.length ? `Đã xếp: ${parts.join(", ")}` : "Không có việc nào tới hạn";
     }
-  });
+    return Object.entries(o).filter(([, x]) => typeof x !== "object").slice(0, 4).map(([k, x]) => `${k}: ${x}`).join(" · ");
+  }
+  return String(raw).slice(0, 140);
 }
 
-// ---------------------------------------------------------------- danh sách việc của tầng đang xem
+// Huy hiệu lần chạy cuối + giờ + một dòng giải thích
+function tgRunCell(loai, l) {
+  const k = tgKetQua(loai, l);
+  if (!l) return tgEl("span", { class: "tg-muted" }, "Chưa chạy");
+  return [tgEl("span", { class: "tg-last" }, stateBadge(k.state, k.text), tgEl("span", { class: "tg-muted" }, tgTime(l.bat_dau))),
+    k.msg ? tgEl("span", { class: k.state === "error" ? "tg-err" : "tg-note", title: k.msg }, k.msg) : null];
+}
+
+// ---------------------------------------------------------------- bảng quy trình lớn
+function dpRender() {
+  const d = TG.dp;
+  const sum = document.getElementById("dp-sum");
+  const list = document.getElementById("dp-list");
+  sum.textContent = "";
+  list.textContent = "";
+  if (!d) {
+    list.append(tgEl("p", { class: "dp-empty" }, "Đang đọc trạng thái các quy trình..."));
+    return;
+  }
+  const ds = d.quy_trinh || [];
+  for (const [k, nhan] of [["", "Tất cả"], ["loi", "Lỗi"], ["cho", "Đang chờ"], ["tot", "Tốt"]]) {
+    const n = k ? (d.dem || {})[k] || 0 : ds.length;
+    sum.append(tgEl("button", {
+      type: "button", class: "dp-pill", dataset: { state: k || "all", n: String(n) }, "aria-pressed": String(TG.loc === k),
+      onclick: () => { TG.loc = TG.loc === k ? "" : k; dpRender(); },
+    }, tgEl("b", null, String(n)), tgEl("span", null, nhan)));
+  }
+  const hien = ds.filter((q) => !TG.loc || q.trang_thai === TG.loc);
+  if (!ds.length) {
+    list.append(tgEl("div", { class: "dp-empty" }, tgEl("b", null, "Chưa có quy trình nào"),
+      tgEl("span", null, "Tạo quy trình ở trang "), tgEl("a", { href: "schedule.html" }, "Quy trình"), tgEl("span", null, ", rồi quay lại đây để nối việc lấy video và việc đăng cho nó.")));
+  } else if (!hien.length) {
+    list.append(tgEl("p", { class: "dp-empty" }, `Không có quy trình nào ở trạng thái «${DP_STATE[TG.loc][1]}».`));
+  }
+  for (const q of hien) list.append(dpCard(q));
+
+  const le = d.viec_le || [];
+  document.getElementById("dp-le").hidden = !le.length;
+  const leBox = document.getElementById("dp-le-list");
+  leBox.textContent = "";
+  for (const v of le) leBox.append(dpJobRow(v));
+}
+
+function dpCard(q) {
+  const [st, nhan] = DP_STATE[q.trang_thai] || DP_STATE.cho;
+  const mo = TG.mo.has(q.id);
+  const tu = q.tu_dong || { du: false, thieu: [] };
+  const nut = tgEl("button", {
+    type: "button", class: "btn secondary small dp-more", "aria-expanded": String(mo),
+    onclick: () => { if (TG.mo.has(q.id)) TG.mo.delete(q.id); else TG.mo.add(q.id); dpRender(); },
+  }, iconEl("ui-list"), mo ? "Thu gọn việc lịch" : "Việc lịch của 3 khâu");
+  return tgEl("article", { class: "dp-card", dataset: { state: q.trang_thai } },
+    tgEl("header", { class: "dp-head" },
+      tgEl("div", { class: "dp-title" },
+        stateBadge(st, nhan, "dp-badge"),
+        tgEl("h3", { title: q.ten }, q.ten),
+        q.dang_chay ? tgEl("span", { class: "tg-live" }, tgEl("i"), "Đang chạy") : null,
+        tgEl("span", { class: "dp-auto", dataset: { du: tu.du ? "1" : "0" },
+          title: tu.du ? "Cả ba khâu đều có lịch đang bật" : `Khâu chưa có lịch tự chạy: ${tu.thieu.join(", ")}` },
+        tu.du ? "Tự động đủ 3 khâu" : `Chưa tự động: ${tu.thieu.join(", ")}`)),
+      tgEl("p", { class: "dp-why" }, q.ly_do),
+      tgEl("p", { class: "dp-src tg-muted" }, `Nguồn: ${(q.nguon || []).join(", ") || "cả Kho"}`)),
+    tgEl("ol", { class: "dp-stages" }, q.khau.map((k, i) => dpStage(k, i))),
+    tgEl("div", { class: "dp-foot" }, nut),
+    mo ? dpDetail(q) : null);
+}
+
+function dpStage(k, i) {
+  const [st, nhan] = DP_STATE[k.trang_thai] || DP_STATE.cho;
+  return tgEl("li", { class: "dp-stage", dataset: { state: k.trang_thai } },
+    tgEl("div", { class: "dp-st-head" },
+      tgEl("span", { class: "dp-st-n", "aria-hidden": "true" }, String(i + 1)),
+      tgEl("b", null, k.ten),
+      stateBadge(st, nhan)),
+    tgEl("p", { class: "dp-st-sum" }, k.tom_tat),
+    k.ly_do.length ? tgEl("ul", { class: "dp-st-why" }, k.ly_do.slice(0, 3).map((r) => tgEl("li", { title: r }, r))) : null,
+    k.hanh_dong.length ? tgEl("div", { class: "dp-st-acts" }, dpActions(k.hanh_dong)) : null);
+}
+
+// Hành động gợi ý của server: mở trang liên quan (chỉ nhận trang nội bộ dạng "ten.html...") hoặc mở hộp thoại tạo việc đã điền sẵn
+function dpActions(ds) {
+  const da = new Set();
+  const ra = [];
+  for (const h of ds) {
+    const khoa = h.kieu + (h.href || h.nhan);
+    if (da.has(khoa) || ra.length >= 3) continue;
+    da.add(khoa);
+    if (h.kieu === "lien_ket" && /^[a-z-]+\.html([?#].*)?$/.test(h.href || "")) {
+      ra.push(tgEl("a", { class: "btn secondary small", href: h.href }, h.nhan));
+    } else if (h.kieu === "tao_viec" && TG_TANG_TEN[h.tang]) {
+      ra.push(tgEl("button", { type: "button", class: "btn small", onclick: () => tgOpenDialog(null, h.tang, { loai: h.loai, ten: h.ten, tham_so: h.tham_so || {} }) },
+        iconEl("ui-plus"), h.nhan));
+    }
+  }
+  return ra;
+}
+
+function dpDetail(q) {
+  return tgEl("div", { class: "dp-detail" }, q.khau.map((k, i) => tgEl("section", { class: "dp-d-st" },
+    tgEl("h4", null, `${i + 1} · ${k.ten}`),
+    k.viec.length ? tgEl("div", { class: "dp-jobs" }, k.viec.map((v) => (v.loai === "lich_quy_trinh" ? dpWfRow(v) : dpJobRow(v))))
+      : tgEl("p", { class: "tg-muted" }, "Chưa có việc lịch nào cho khâu này."))));
+}
+
+// Một việc lịch dạng gọn (trong một khâu, hoặc ở mục "không thuộc quy trình nào"): công tắc, tên, lịch, lần chạy cuối, Chạy, Sửa
+function dpJobRow(v) {
+  const tang = v.tang || TG.tier;
+  const p = tgJobParts(tang, v);
+  return tgEl("div", { class: "dp-job", dataset: { on: v.bat ? "1" : "0" } },
+    tgEl("label", { class: "tg-switch" }, p.sw, tgEl("i")),
+    tgEl("div", { class: "dp-job-t" }, tgEl("b", { title: v.ten }, v.ten),
+      tgEl("span", { class: "tg-muted" }, `${TG_TANG_TEN[tang] || tang} · ${TG_KIND_LABEL[v.loai] || v.loai} · ${tgSchedText(v)}${v.bat && v.lan_toi ? ` · kế tiếp ${tgTime(v.lan_toi)}` : v.bat ? "" : " · đang tắt"}`)),
+    tgEl("div", { class: "tg-cell" }, tgRunCell(v.loai, v.lan_cuoi)),
+    tgEl("div", { class: "tg-acts" }, p.chay, p.sua));
+}
+
+// Lịch riêng của quy trình (khâu Xử lý): bật / tắt và sửa ở trang Quy trình; ở đây chỉ chạy ngay
+function dpWfRow(v) {
+  const che = v.mode === "daily" && v.at ? `Hằng ngày lúc ${v.at}` : v.mode === "after_crawl" ? "Sau mỗi lần lấy video xong" : v.every_hours ? `Mỗi ${v.every_hours} giờ` : "Theo lịch của quy trình";
+  const chay = tgEl("button", { class: "btn secondary small", type: "button", title: "Chạy quy trình ngay một lần", onclick: async (ev) => {
+    ev.currentTarget.disabled = true;
+    try {
+      const res = await fetch(`/api/workflows/${encodeURIComponent(v.id)}/run`, { method: "POST" });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(typeof d.detail === "string" ? d.detail : "Không chạy được quy trình");
+      toast("Đã bắt đầu chạy quy trình");
+    } catch (e) { toast(e.message); }
+    setTimeout(tgLoad, 1500);
+  } }, iconEl("ui-play"), "Chạy");
+  const sua = tgEl("a", { class: "btn secondary small", href: `schedule.html?wf=${encodeURIComponent(v.ten)}`, title: "Bật / tắt lịch và sửa quy trình ở trang Quy trình" }, iconEl("ui-edit"), "Mở quy trình");
+  return tgEl("div", { class: "dp-job", dataset: { on: v.bat ? "1" : "0" } },
+    tgEl("span", { class: "dp-wf-on", dataset: { on: v.bat ? "1" : "0" } }, v.bat ? "Bật" : "Tắt"),
+    tgEl("div", { class: "dp-job-t" }, tgEl("b", null, "Lịch tự chạy của quy trình"),
+      tgEl("span", { class: "tg-muted" }, `${che}${v.bat && v.lan_toi ? ` · kế tiếp ${tgTime(v.lan_toi)}` : v.bat ? "" : " · đang tắt"}${v.dang_chay ? " · đang chạy" : ""}`)),
+    tgEl("div", { class: "tg-cell" }, tgRunCell("lich_quy_trinh", v.lan_cuoi)),
+    tgEl("div", { class: "tg-acts" }, chay, sua));
+}
+
+// ---------------------------------------------------------------- quản lý việc lịch theo tầng
+function tgRenderTiers() {
+  const box = document.getElementById("tg-tiers");
+  box.textContent = "";
+  for (const t of TG.tiers) {
+    const bat = t.viec.filter((v) => v.bat).length;
+    const r = tgEl("input", { type: "radio", name: "tg-tier", value: t.tang });
+    r.checked = t.tang === TG.tier;
+    r.addEventListener("change", () => tgSelect(t.tang));
+    box.append(tgEl("label", null, r, tgEl("span", null, `${t.stt} · ${t.ten} (${bat}/${t.viec.length} bật)`)));
+  }
+}
+
 function tgRenderPanel() {
   const t = tgTier(TG.tier);
+  if (!t) return;
   const bat = t.viec.filter((v) => v.bat).length;
   document.getElementById("tg-eyebrow").textContent = `Tầng ${t.stt} · ${t.ten}`;
   document.getElementById("tg-title").textContent = "Việc lịch";
@@ -127,7 +295,7 @@ function tgRenderPanel() {
     box.append(tgEl("div", { class: "tg-row tg-row-h", role: "row" },
       th("Việc"), th("Lịch"), th("Kế tiếp"), th("Lần chạy cuối"), tgEl("span", { role: "columnheader" }, tgEl("span", { class: "tg-sr" }, "Thao tác"))));
   }
-  for (const v of t.viec) box.append(tgJobRow(t, v));
+  for (const v of t.viec) box.append(tgJobRow(t.tang, v));
 
   document.getElementById("tg-h-sub").textContent = `Tầng ${t.ten}`;
   const hist = document.getElementById("tg-history");
@@ -135,68 +303,56 @@ function tgRenderPanel() {
   const ls = (TG.history || []).slice(0, 12);
   hist.style.setProperty("--tg-h-rows", String(Math.max(1, Math.ceil(ls.length / 2)))); // số hàng khi lịch sử chia hai cột (CSS)
   if (!ls.length) hist.append(tgEl("p", { class: "tg-h-empty" }, "Tầng này chưa có lần chạy nào."));
+  const loaiCua = new Map(t.viec.map((v) => [v.id, v.loai]));
   for (const l of ls) {
-    const [state, text] = l.trang_thai === "loi" ? ["error", "Lỗi"] : l.trang_thai === "chay" ? ["running", "Đang chạy"] : ["done", "Xong"];
-    const msg = l.loi || tgBrief(l.ket_qua);
-    hist.append(tgEl("div", { class: "tg-hrow", dataset: { state } },
-      stateBadge(state, text),
+    const k = tgKetQua(loaiCua.get(l.viec_id), l);
+    hist.append(tgEl("div", { class: "tg-hrow", dataset: { state: k.state } },
+      stateBadge(k.state, k.text),
       tgEl("div", { class: "tg-hmain" },
         tgEl("b", { title: l.ten }, l.ten),
-        tgEl("span", { class: "tg-hmsg", title: msg || null }, `${l.kieu === "tay" ? "Chạy tay" : "Tự động"}${msg ? ` · ${msg}` : ""}`)),
+        tgEl("span", { class: "tg-hmsg", title: k.msg || null }, `${l.kieu === "tay" ? "Chạy tay" : "Tự động"}${k.msg ? ` · ${k.msg}` : ""}`)),
       tgEl("time", { class: "tg-htime" }, tgTime(l.bat_dau))));
   }
 }
 
-function tgBrief(raw) {
-  if (!raw) return "";
-  try {
-    const o = JSON.parse(raw);
-    if (o && typeof o === "object") {
-      if (o.status === "running") return "Đã bắt đầu, xem tiến độ ở trang của việc đó";
-      if ("xep" in o) return `Đã xếp ${o.xep} video, bỏ qua ${o.bo_qua}${o.loi && o.loi.length ? `, lỗi ${o.loi.length}` : ""}`;
-      if ("ke_hoach" in o) {
-        const parts = [["ke_hoach", "kế hoạch"], ["viet_bai", "viết bài"], ["anh", "ảnh"], ["dang", "đăng bài"], ["trang_moi", "Page mới"]].filter(([k]) => o[k]).map(([k, t]) => `${t} ${o[k]}`);
-        return parts.length ? `Đã xếp: ${parts.join(", ")}` : "Không có việc nào tới hạn";
-      }
-      return Object.entries(o).filter(([, x]) => typeof x !== "object").slice(0, 4).map(([k, x]) => `${k}: ${x}`).join(" · ");
-    }
-  } catch { /* không phải JSON */ }
-  return String(raw).slice(0, 140);
-}
-
-function tgJobRow(t, v) {
+// Công tắc, nút Chạy / Sửa / Xoá của một việc (dùng chung cho bảng theo tầng và hàng gọn trong từng khâu)
+function tgJobParts(tang, v) {
   const sw = tgEl("input", { type: "checkbox", role: "switch", "aria-label": `Bật hoặc tắt «${v.ten}»` });
   sw.checked = v.bat;
   sw.addEventListener("change", async () => {
     if (sw.checked && v.loai === "dang_thanh_pham" && !(await confirmDialog(
       `Việc «${v.ten}» ĐĂNG CÔNG KHAI thành phẩm lên các nơi đăng đã chọn theo lịch. Bật lịch cho việc này?`,
       { title: "Bật đăng công khai theo lịch", ok: "Bật lịch", danger: true }))) { sw.checked = false; return; }
-    try { await tgApi("PUT", `/${t.tang}/viec/${v.id}`, { bat: sw.checked }); toast(sw.checked ? "Đã bật lịch" : "Đã tắt lịch"); }
+    try { await tgApi("PUT", `/${tang}/viec/${v.id}`, { bat: sw.checked }); toast(sw.checked ? "Đã bật lịch" : "Đã tắt lịch"); }
     catch (e) { toast(e.message); }
     await tgLoad();
   });
   const chay = tgEl("button", { class: "btn secondary small", type: "button", title: "Chạy ngay một lần", onclick: async (ev) => {
     ev.currentTarget.disabled = true;
-    try { await tgApi("POST", `/${t.tang}/viec/${v.id}/chay`); toast("Đã bắt đầu chạy"); }
+    try { await tgApi("POST", `/${tang}/viec/${v.id}/chay`); toast("Đã bắt đầu chạy"); }
     catch (e) { toast(e.message); }
     setTimeout(tgLoad, 800);
   } }, iconEl("ui-play"), "Chạy");
-  const sua = tgEl("button", { class: "btn secondary small icon-btn", type: "button", title: "Sửa", "aria-label": "Sửa", onclick: () => tgOpenDialog(v) }, iconEl("ui-edit"));
-  const xoa = tgEl("button", { class: "btn secondary small icon-btn tg-del", type: "button", title: "Xoá", "aria-label": "Xoá", onclick: async () => {
+  const sua = tgEl("button", { class: "btn secondary small icon-btn", type: "button", title: "Sửa", "aria-label": `Sửa «${v.ten}»`, onclick: () => tgOpenDialog(v, tang) }, iconEl("ui-edit"));
+  const xoa = tgEl("button", { class: "btn secondary small icon-btn tg-del", type: "button", title: "Xoá", "aria-label": `Xoá «${v.ten}»`, onclick: async () => {
     if (!(await confirmDialog(`Xoá việc «${v.ten}» và lịch sử chạy của nó?`, { title: "Xoá việc lịch", ok: "Xoá", danger: true }))) return;
-    try { await tgApi("DELETE", `/${t.tang}/viec/${v.id}`); } catch (e) { toast(e.message); }
+    try { await tgApi("DELETE", `/${tang}/viec/${v.id}`); } catch (e) { toast(e.message); }
     await tgLoad();
   } }, iconEl("ui-trash"));
-  const last = v.lan_cuoi;
+  return { sw, chay, sua, xoa };
+}
+
+function tgJobRow(tang, v) {
+  const p = tgJobParts(tang, v);
   const kind = TG_KIND_LABEL[v.loai] || v.loai;
   return tgEl("div", { class: "tg-row", role: "row", dataset: { on: v.bat ? "1" : "0" } },
     tgEl("div", { class: "tg-job", role: "cell" },
-      tgEl("label", { class: "tg-switch" }, sw, tgEl("i")),
+      tgEl("label", { class: "tg-switch" }, p.sw, tgEl("i")),
       tgEl("div", null, tgEl("b", { title: v.ten }, v.ten), kind !== v.ten ? tgEl("span", { class: "tg-kind" }, kind) : null)),
     tgEl("span", { class: "tg-cell", role: "cell", "data-l": "Lịch" }, tgSchedText(v)),
     tgEl("span", { class: "tg-cell", role: "cell", "data-l": "Kế tiếp" }, v.bat && v.lan_toi ? tgTime(v.lan_toi) : tgEl("span", { class: "tg-muted" }, "Đang tắt")),
-    tgEl("span", { class: "tg-cell", role: "cell", "data-l": "Lần chạy cuối" }, tgRunBadge(last), last && last.loi ? tgEl("span", { class: "tg-err", title: last.loi }, last.loi) : null),
-    tgEl("div", { class: "tg-acts", role: "cell" }, chay, sua, xoa));
+    tgEl("span", { class: "tg-cell", role: "cell", "data-l": "Lần chạy cuối" }, tgRunCell(v.loai, v.lan_cuoi)),
+    tgEl("div", { class: "tg-acts", role: "cell" }, p.chay, p.sua, p.xoa));
 }
 
 // ---------------------------------------------------------------- hộp thoại thêm / sửa
@@ -247,8 +403,11 @@ function tgSyncWhen() {
   document.getElementById("tg-f-luc-l").hidden = !hn;
 }
 
-async function tgOpenDialog(v) {
-  const t = tgTier(TG.tier);
+// v: việc đang sửa (null = thêm mới); tang: tầng của việc; dien: điền sẵn khi thêm mới từ gợi ý của một khâu {loai, ten, tham_so}
+async function tgOpenDialog(v, tang = TG.tier, dien = null) {
+  TG.dlgTier = tang;
+  const t = tgTier(tang);
+  if (!t) return;
   TG.edit = v || null;
   document.getElementById("tg-dlg-title").textContent = v ? "Sửa việc" : "Thêm việc";
   document.getElementById("tg-dlg-sub").textContent = `Tầng ${t.stt} · ${t.ten}`;
@@ -256,21 +415,21 @@ async function tgOpenDialog(v) {
   loai.textContent = "";
   for (const k of t.loai_viec) loai.append(tgEl("option", { value: k.loai }, TG_KIND_LABEL[k.loai] || k.loai));
   loai.disabled = !!v;
-  loai.value = v ? v.loai : t.loai_viec[0].loai;
-  document.getElementById("tg-f-ten").value = v ? v.ten : "";
+  loai.value = v ? v.loai : dien && t.loai_viec.some((k) => k.loai === dien.loai) ? dien.loai : t.loai_viec[0].loai;
+  document.getElementById("tg-f-ten").value = v ? v.ten : dien ? dien.ten || "" : "";
   document.querySelector(`input[name="tg-che-do"][value="${v ? v.che_do : "khoang"}"]`).checked = true;
   document.getElementById("tg-f-gio").value = v ? v.moi_gio : 6;
   document.getElementById("tg-f-luc").value = v ? v.luc : "08:00";
-  document.getElementById("tg-f-bat").checked = v ? v.bat : false;
+  document.getElementById("tg-f-bat").checked = v ? v.bat : false;          // việc mới luôn tắt cho tới khi người dùng tự bật
   document.getElementById("tg-dlg-error").hidden = true;
   await tgLoadRefs();
-  tgOnKind(v ? v.tham_so : {});
+  tgOnKind(v ? v.tham_so : dien ? dien.tham_so : {});
   tgSyncWhen();
   document.getElementById("tg-dlg").showModal();
 }
 
 function tgOnKind(tham) {
-  const t = tgTier(TG.tier);
+  const t = tgTier(TG.dlgTier);
   const loai = document.getElementById("tg-f-loai").value;
   const k = t.loai_viec.find((x) => x.loai === loai);
   document.getElementById("tg-f-mota").textContent = k ? k.mo_ta : "";
@@ -284,7 +443,6 @@ async function tgLoadRefs() {
 
 async function tgSave(ev) {
   ev.preventDefault();
-  const t = tgTier(TG.tier);
   const err = document.getElementById("tg-dlg-error");
   const loai = document.getElementById("tg-f-loai").value;
   const body = {
@@ -301,8 +459,8 @@ async function tgSave(ev) {
   const btn = document.getElementById("tg-dlg-save");
   btn.disabled = true;
   try {
-    if (TG.edit) await tgApi("PUT", `/${t.tang}/viec/${TG.edit.id}`, body);
-    else await tgApi("POST", `/${t.tang}/viec`, { loai, ...body });
+    if (TG.edit) await tgApi("PUT", `/${TG.dlgTier}/viec/${TG.edit.id}`, body);
+    else await tgApi("POST", `/${TG.dlgTier}/viec`, { loai, ...body });
     document.getElementById("tg-dlg").close();
     toast("Đã lưu việc");
     await tgLoad();
@@ -322,28 +480,50 @@ async function tgSelect(id) {
 }
 
 async function tgLoad() {
+  if (TG.dangTai) { TG.taiLai = true; return; }   // đang tải dở (vd. vừa bật/tắt một việc): tải thêm một lần ngay sau lần này để không hiện dữ liệu cũ
+  TG.dangTai = true;
   const err = document.getElementById("tg-error");
   try {
-    TG.tiers = await tgApi("GET", "");
-    err.hidden = true;
+    const [tiers, dp, hist] = await Promise.all([
+      tgApi("GET", ""),
+      tgApi("GET", "/dieu-phoi").catch((e) => ({ loi: e.message })),
+      tgApi("GET", `/${TG.tier}/lich-su?gioi_han=12`).catch(() => []),
+    ]);
+    TG.tiers = tiers;
+    TG.history = hist;
+    if (dp && dp.loi) {
+      err.textContent = `Không đọc được trạng thái các quy trình: ${dp.loi}`;
+      err.hidden = false;
+    } else {
+      TG.dp = dp;
+      err.hidden = true;
+    }
   } catch (e) {
     err.textContent = `Không tải được dữ liệu các tầng: ${e.message}`;
     err.hidden = false;
     return;
+  } finally {
+    TG.dangTai = false;
+    if (TG.taiLai) { TG.taiLai = false; setTimeout(tgLoad, 0); }
   }
-  try { TG.history = await tgApi("GET", `/${TG.tier}/lich-su?gioi_han=12`); } catch { TG.history = []; }
-  tgRenderFlow();
+  dpRender();
+  tgRenderTiers();
   tgRenderPanel();
 }
 
-document.getElementById("tg-new").addEventListener("click", () => tgOpenDialog(null));
+document.getElementById("tg-new").addEventListener("click", () => tgOpenDialog(null, TG.tier));
 document.getElementById("tg-form").addEventListener("submit", tgSave);
 document.getElementById("tg-f-loai").addEventListener("change", () => tgOnKind({}));
 document.getElementById("tg-f-che-do").addEventListener("change", tgSyncWhen);
 for (const id of ["tg-dlg-close", "tg-dlg-cancel"]) document.getElementById(id).addEventListener("click", () => document.getElementById("tg-dlg").close());
 
+// tang.html#luu_tru|xu_ly|studio (tiêu đề nhóm ở thanh bên): mở thẳng phần quản lý việc lịch của tầng đó
 const _tgHash = (location.hash || "").slice(1);
-if (["luu_tru", "xu_ly", "studio"].includes(_tgHash)) TG.tier = _tgHash;
-tgLoad();
+if (["luu_tru", "xu_ly", "studio"].includes(_tgHash)) {
+  TG.tier = _tgHash;
+  document.getElementById("tg-manage").open = true;
+}
+dpRender();
+tgLoad().then(() => { if (document.getElementById("tg-manage").open && _tgHash) document.getElementById("tg-manage").scrollIntoView({ block: "start" }); });
 // Không làm mới khi đang mở bất kỳ hộp thoại nào (sửa việc, hộp xác nhận) để khỏi dựng lại bảng dưới tay người dùng.
-setInterval(() => { if (!document.hidden && !document.querySelector("dialog[open]")) tgLoad(); }, 5000);
+setInterval(() => { if (!document.hidden && !document.querySelector("dialog[open]")) tgLoad(); }, 10000);

@@ -127,6 +127,7 @@ Các endpoint dưới đây đều có thật trong app (đối chiếu với da
 | Endpoint | Việc làm |
 |---|---|
 | `GET /api/tang` | Tổng quan ba tầng (`luu_tru`, `xu_ly`, `studio`): mỗi tầng kèm loại việc lịch và danh sách việc |
+| `GET /api/tang/dieu-phoi` | Bảng điều phối theo QUY TRÌNH LỚN (`tang/services/dieu_phoi.py`, chỉ đọc): `{quy_trinh[{id, ten, nguon, kenh, trang_thai: loi\|cho\|tot, ly_do, tu_dong{du, thieu}, dang_chay, khau[{ma: lay_video\|xu_ly\|dang, ten, trang_thai: loi\|cho\|nghi\|tot, ly_do[], tom_tat, viec[], hanh_dong[{kieu: lien_ket\|tao_viec, ...}], so, tu_dong}]}], dem{loi, cho, tot}, viec_le[], luc}`; xếp Lỗi trước. `nghi` = khâu đợi khâu trước, không kéo cả quy trình thành Đang chờ |
 | `GET/POST /api/tang/{tang}/viec` | Liệt kê / tạo việc lịch của một tầng (việc mới luôn TẮT) |
 | `PUT/DELETE /api/tang/{tang}/viec/{id}` | Sửa / xoá một việc lịch |
 | `POST /api/tang/{tang}/viec/{id}/chay` | Chạy ngay một việc lịch |
