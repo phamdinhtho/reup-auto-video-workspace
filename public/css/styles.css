@@ -11718,6 +11718,99 @@ body[data-tier="xu_ly"] .page-head { display: none; }
   .dp-job > .tg-cell, .dp-job > .tg-acts { grid-column: 2; justify-content: flex-start; }
 }
 
+/* ---------- Tổng quan dạng QUẢN TRỊ (index.html, pages/overview.js tiền tố qt; thiết kế lại 20/11/2026) ----------
+   Hàng KPI, rồi hai cột từ khung nội dung 1000px (container "qt"): trái = quy trình lớn + hiệu quả công đoạn, phải = cần chú ý, AI, hệ thống,
+   đang chạy. Màu theo trạng thái dùng chung với huy hiệu: lỗi --st-err, cần xem --st-warn, ổn --st-ok. (Các quy tắc .ov-* cũ phía trên là của
+   bản Tổng quan trước, không còn phần tử nào dùng; chúng nằm lẫn trong nhiều khối nên chưa gỡ.) */
+.qt-main { container: qt / inline-size; display: flex; flex-direction: column; gap: var(--sp-4); }
+#qt-error { margin: 0; }
+.qt-kpi { display: grid; grid-template-columns: repeat(auto-fit, minmax(176px, 1fr)); gap: 10px; }
+.qt-k {
+  position: relative; display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 14px 16px 14px 18px;
+  border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--text); text-decoration: none; overflow: clip;
+}
+.qt-k::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--border-strong); }
+.qt-k[data-state="error"]::before { background: var(--st-err); }
+.qt-k[data-state="paused"]::before { background: var(--st-warn); }
+.qt-k[data-state="done"]::before { background: var(--st-ok); }
+.qt-k[data-state="running"]::before { background: var(--primary); }
+.qt-k b { font-size: 24px; font-weight: 700; letter-spacing: -.02em; line-height: 1.2; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.qt-k[data-state="error"] b { color: var(--st-err); }
+.qt-k[data-state="paused"] b { color: var(--st-warn); }
+.qt-k[data-state="done"] b { color: var(--st-ok); }
+.qt-k[data-state="running"] b { color: var(--primary-text); }
+.qt-k-t { font-size: var(--fs-sm); font-weight: 600; }
+.qt-k-s { color: var(--muted); font-size: var(--fs-xs); line-height: 1.4; }
+a.qt-k:hover { border-color: var(--border-strong); }
+a.qt-k:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+
+.qt-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); align-items: start; }
+.qt-col { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
+.qt-card { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.qt-card-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; }
+.qt-card-head h2 { margin: 0; font-size: var(--fs-lg); font-weight: 700; letter-spacing: -.01em; }
+.qt-link { color: var(--primary-text); font-size: var(--fs-sm); }
+.qt-sub { margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.5; }
+.qt-note { margin: 0; line-height: 1.5; }
+.qt-empty { margin: 0; padding: 12px 0; color: var(--muted); font-size: var(--fs-sm); }
+
+/* Hàng trạng thái: huy hiệu | tên + dòng phụ */
+.qt-rows { display: flex; flex-direction: column; }
+.qt-row { display: grid; grid-template-columns: 112px minmax(0, 1fr); align-items: start; gap: 12px; padding: 10px 0; border-top: 1px solid var(--border); }
+.qt-row:first-child { border-top: 0; padding-top: 2px; }
+.qt-row > .flow-badge { justify-self: start; }
+.qt-row-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.qt-row-t { color: var(--text); font-size: var(--fs-sm); font-weight: 600; line-height: 1.45; overflow-wrap: anywhere; }
+a.qt-row-t { text-decoration: none; }
+a.qt-row-t:hover { text-decoration: underline; }
+.qt-row-sub { color: var(--muted); font-size: var(--fs-xs); line-height: 1.45; overflow-wrap: anywhere; }
+.qt-row[data-state="error"] .qt-row-sub { color: var(--error-text); }
+.qt-row[data-state="paused"] .qt-row-sub { color: var(--warn-text); }
+.qt-khau { display: inline-flex; gap: 4px; margin-top: 4px; }
+.qt-khau i { width: 26px; height: 6px; border-radius: 3px; background: var(--border-strong); }
+.qt-khau i[data-state="error"] { background: var(--st-err); }
+.qt-khau i[data-state="paused"] { background: var(--st-warn); }
+.qt-khau i[data-state="done"] { background: var(--st-ok); }
+
+/* Hiệu quả công đoạn: sản lượng + bảng từng công đoạn (một lưới, mỗi hàng subgrid) */
+.qt-ngay { flex-wrap: nowrap; }
+.qt-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.qt-tile { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--surface-2); }
+.qt-tile b { font-size: 20px; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.qt-tile span { color: var(--muted); font-size: var(--fs-xs); }
+.qt-tile[data-state="error"] b { color: var(--st-err); }
+.qt-tile[data-state="done"] b { color: var(--st-ok); }
+.qt-cd {
+  display: grid; grid-template-columns: minmax(140px, 1.6fr) minmax(48px, .45fr) minmax(64px, .6fr) minmax(80px, .8fr) minmax(140px, 1.5fr);
+  border: 1px solid var(--border); border-radius: 10px; overflow: hidden;
+}
+.qt-cd > .qt-empty { grid-column: 1 / -1; padding: 14px; }
+.qt-cd-row { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; column-gap: 12px; padding: 9px 12px; border-top: 1px solid var(--border); font-size: var(--fs-sm); }
+.qt-cd-row:first-child { border-top: 0; }
+.qt-cd-h { background: var(--surface-2); color: var(--muted); font-size: 11px; font-weight: 650; text-transform: uppercase; letter-spacing: .06em; }
+.qt-cd-row[data-cham="1"] { background: color-mix(in srgb, var(--warn-bg) 45%, transparent); }
+.qt-cd-ten { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; }
+.qt-cd-ten b { min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.qt-cd-loi[data-co="1"] { color: var(--error-text); font-weight: 600; }
+.qt-tag { padding: 1px 7px; border-radius: 999px; background: var(--warn-bg); color: var(--warn-text); font-size: 11px; font-weight: 650; white-space: nowrap; }
+.qt-tag[data-kind="loi"] { background: var(--error-bg); color: var(--error-text); }
+.qt-cd-tong { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.qt-cd-tong > span:last-child { color: var(--muted); font-size: var(--fs-xs); }
+.qt-bar { display: block; height: 6px; border-radius: 3px; background: var(--surface-2); overflow: hidden; }
+.qt-bar i { display: block; height: 100%; border-radius: 3px; background: var(--primary); }
+.qt-cd-row[data-cham="1"] .qt-bar i { background: var(--st-warn); }
+
+@container qt (min-width: 1000px) {
+  .qt-grid { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
+}
+@container qt (max-width: 620px) {
+  .qt-row { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .qt-cd { display: flex; flex-direction: column; }
+  .qt-cd-h { display: none; }
+  .qt-cd-row { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 6px; }
+  .qt-cd-ten, .qt-cd-tong { grid-column: 1 / -1; }
+}
+
 /* ==================================================================================================================================
    RÀ SOÁT GIAO DIỆN 12/11/2026 — khối CUỐI file, ghi đè các khối cũ ở trên: đừng chèn quy tắc nào SAU nó.
    Nguyên nhân gốc đã gặp ở màn hẹp: khối "Làm mới giao diện" (~dòng 9470) khai báo lại `.brand-sub { display: block }` và `.top-status { display: inline-flex }`

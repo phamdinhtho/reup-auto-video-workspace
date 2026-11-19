@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Tổng quan AutoReup: chạy lấy video mới một nút, xem kho và việc đang chạy.">
+  <meta name="description" content="Tổng quan AutoReup dạng quản trị: quy trình nào đứt, công đoạn nào chậm hay hay lỗi, AI nào sẵn sàng, tình trạng hệ thống.">
   <title>Tổng quan · AutoReup</title>
   <link rel="icon" type="image/png" href="img/logo.png?v=1">
   <link rel="stylesheet" href="css/styles.css">
@@ -21,125 +21,93 @@
         <header class="page-head">
           <div class="page-head-text">
             <h1 id="page-title">Tổng quan</h1>
-            <p id="page-desc">Trung tâm thu thập video (dán link, khám phá, kênh đã lưu), theo dõi việc đang chạy và các quy trình.</p>
+            <p id="page-desc">Bảng quản trị: quy trình nào đứt, công đoạn nào chậm hay hay lỗi, AI nào sẵn sàng, tình trạng hệ thống.</p>
+          </div>
+          <div class="page-head-actions">
+            <span id="qt-luc" class="tg-muted" aria-live="polite"></span>
+            <button id="qt-tai-lai" class="btn secondary small" type="button" title="Đọc lại số liệu"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-refresh"/></svg>Làm mới</button>
           </div>
         </header>
 
-        <main>
-          <section id="main-card" class="card">
-            <div id="pbar" class="pbar" role="progressbar" aria-label="Tiến trình xử lý" aria-busy="true" hidden>
-              <div class="pbar-track"><div class="pbar-fill"></div></div>
-              <div class="pbar-label hint" aria-live="polite"></div>
-            </div>
+        <!-- Trang Tổng quan dạng QUẢN TRỊ (20/11/2026, pages/overview.js tiền tố `qt`): số liệu từ GET /api/quan-tri, /api/tang/dieu-phoi, /api/attention,
+             /api/activity, /api/edit/status, /api/dub/status. Không có thao tác chỉnh sửa nội dung ở đây (thu thập, xem video ở các trang riêng). -->
+        <main class="qt-main">
+          <div id="pbar" class="pbar" role="progressbar" aria-label="Tiến trình xử lý" aria-busy="true" hidden>
+            <div class="pbar-track"><div class="pbar-fill"></div></div>
+            <div class="pbar-label hint" aria-live="polite"></div>
+          </div>
+          <div id="qt-error" class="error" hidden></div>
 
-            <section id="ov-attn" class="ov-attn" aria-labelledby="ov-attn-h" hidden>
-              <h2 id="ov-attn-h"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-alert"/></svg><span>Cần chú ý</span><small id="ov-attn-n"></small></h2>
-              <ul id="ov-attn-list" class="ov-attn-list"></ul>
-            </section>
+          <section id="qt-kpi" class="qt-kpi" aria-label="Tình trạng chung"></section>
 
-            <section class="ov-pipe" aria-labelledby="ov-pipe-h">
-              <h2 id="ov-pipe-h" class="vh">Quy trình chuẩn</h2>
-              <ol id="ov-pipeline" class="pipe"></ol>
-            </section>
-
-            <div class="ov-dash">
-              <section class="ov-panel" aria-labelledby="ov-cur-h">
-                <h2 id="ov-cur-h">Video đang theo dõi</h2>
-                <div id="ov-preview-box" class="ov-preview" hidden><video id="ov-preview" controls playsinline preload="none"></video></div>
-                <div id="ov-current" class="ov-cur"></div>
-                <h3 class="ov-sub-h">Chi tiết từng bước</h3>
-                <ol id="ov-steps" class="ov-steps"></ol>
+          <div class="qt-grid">
+            <div class="qt-col">
+              <section class="card qt-card" aria-labelledby="qt-cy-title">
+                <header class="qt-card-head">
+                  <h2 id="qt-cy-title">Cần chú ý</h2>
+                  <span id="qt-cy-n" class="tg-muted"></span>
+                </header>
+                <div id="qt-chu-y" class="qt-rows"></div>
               </section>
-              <div class="ov-side">
-              <section class="ov-panel" aria-labelledby="ov-queue-h">
-                <h2 id="ov-queue-h"><span>Hàng đợi xử lý</span><a href="flow.html">Mở Quy trình</a></h2>
-                <div id="ov-queue" class="ov-queue"></div>
+
+              <section class="card qt-card" aria-labelledby="qt-qt-title">
+                <header class="qt-card-head">
+                  <h2 id="qt-qt-title">Quy trình lớn</h2>
+                  <a class="qt-link" href="tang.html">Mở Điều phối</a>
+                </header>
+                <p class="qt-sub">Mỗi quy trình gồm ba khâu: lấy video vào Kho, xử lý video, đăng thành phẩm. Lỗi và đang chờ đứng đầu.</p>
+                <div id="qt-quy-trinh" class="qt-rows"></div>
               </section>
-              <section class="ov-panel" aria-labelledby="ov-sys-h">
-                <h2 id="ov-sys-h"><span>Thông tin hệ thống</span><a href="library.html">Mở Kho</a></h2>
-                <div id="ov-sys" class="ov-sys"></div>
+
+              <section class="card qt-card" aria-labelledby="qt-cd-title">
+                <header class="qt-card-head">
+                  <h2 id="qt-cd-title">Hiệu quả công đoạn</h2>
+                  <div id="qt-ngay" class="seg qt-ngay" role="radiogroup" aria-label="Khoảng thời gian">
+                    <label><input type="radio" name="qt-ngay" value="7" checked><span>7 ngày</span></label>
+                    <label><input type="radio" name="qt-ngay" value="30"><span>30 ngày</span></label>
+                  </div>
+                </header>
+                <div id="qt-san-luong" class="qt-tiles"></div>
+                <div id="qt-cong-doan" class="qt-cd" role="table" aria-labelledby="qt-cd-title"></div>
+                <p class="qt-note tg-muted">Thời gian là thời gian LÀM VIỆC thật của công đoạn (không tính lúc nằm chờ). Mỗi video chỉ giữ lần chạy gần nhất của mỗi công đoạn, nên lỗi rồi làm lại thành công chỉ còn tính là thành công.</p>
               </section>
-              </div>
             </div>
 
-            <section class="ov-collect" aria-labelledby="ov-collect-h">
-              <div class="ov-sec-h">
-                <h2 id="ov-collect-h"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-download"/></svg> Thu thập video</h2>
-                <span class="hint">Lấy video về Kho từ link, từ chủ đề hoặc từ kênh đã lưu.</span>
-              </div>
-              <form id="ov-paste" class="ov-paste" autocomplete="off">
-                <input id="ov-url" class="text-input" type="url" inputmode="url" placeholder="Dán link video (YouTube, TikTok, Facebook, Douyin, Bilibili)" aria-label="Link video" required>
-                <button id="ov-info" class="btn secondary" type="submit"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-eye"/></svg>Lấy thông tin</button>
-                <button id="ov-save" class="btn" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-archive"/></svg>Lưu vào kho</button>
-              </form>
-              <div id="ov-note" class="hint" aria-live="polite"></div>
-              <div id="ov-lib" class="dlg-lib" hidden>
-                <h4>Lưu vào kho</h4>
-                <div class="hint">Dán <b>link tải xuống</b> (mp4) của video này: AutoReup tải đúng file đó rồi lưu vào Kho, không tự phân tích video. Sau đó quy trình chạy như bình thường.</div>
-                <div class="dlg-lib-row">
-                  <input id="ov-meta-title" type="text" maxlength="200" placeholder="Tiêu đề video (tuỳ chọn)" aria-label="Tiêu đề video" autocomplete="off">
-                </div>
-                <div class="dlg-lib-row">
-                  <input id="ov-link" type="url" placeholder="https://… (link tải xuống mp4)" aria-label="Link tải xuống" autocomplete="off" spellcheck="false">
-                  <button id="ov-link-save" class="btn" type="button">Lưu bằng link này</button>
-                </div>
-                <div class="dlg-lib-row">
-                  <a id="ov-snap" class="btn secondary small" target="_blank" rel="noopener noreferrer" hidden>Lấy link tải ở snapwc.com</a>
-                  <button id="ov-link-auto" class="btn secondary small" type="button">Tự động, không cần link</button>
-                </div>
-                <div id="ov-lib-note" class="hint" aria-live="polite"></div>
-              </div>
-              <div class="ov-ways">
-                <a class="ov-way" href="download.html"><b><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-download"/></svg>Tải video</b><span>Dán link, xem thông tin rồi tải về máy hoặc lưu vào Kho.</span></a>
-                <a class="ov-way" href="discover.html"><b><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-compass"/></svg>Khám phá</b><span>Tìm video theo chủ đề ở Việt Nam và Trung Quốc.</span></a>
-                <a class="ov-way" href="saved.html"><b><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-bookmark"/></svg>Kênh đã lưu <small id="ov-ch-count"></small></b><span>Video mới nhất của các kênh, lưu cả kênh vào Kho.</span></a>
-              </div>
-              <div class="ov-hero">
-                <div class="ov-state" aria-live="polite">
-                  <b><span id="ov-dot" class="ov-dot"></span><span id="ov-title">Đang tải...</span></b>
-                  <span id="ov-sub" class="hint"></span>
-                </div>
-                <div class="ov-act">
-                  <button id="ov-run" class="btn" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-play"/></svg><span>Lấy video mới</span></button>
-                  <button id="ov-cancel" class="btn secondary" type="button" hidden>Huỷ</button>
-                </div>
-              </div>
-            </section>
+            <div class="qt-col">
+              <section class="card qt-card" aria-labelledby="qt-run-title">
+                <header class="qt-card-head">
+                  <h2 id="qt-run-title">Đang chạy</h2>
+                  <a class="qt-link" href="schedule.html">Mở Quy trình</a>
+                </header>
+                <div id="qt-dang-chay" class="qt-rows"></div>
+              </section>
 
-            <div id="ov-stats" class="ov-stats"></div>
+              <section class="card qt-card" aria-labelledby="qt-ai-title">
+                <header class="qt-card-head">
+                  <h2 id="qt-ai-title">Trạng thái AI</h2>
+                  <a class="qt-link" href="ai.html">Mở AI dịch</a>
+                </header>
+                <div id="qt-ai" class="qt-rows"></div>
+              </section>
 
-            <div class="ov-cols">
-              <div class="ov-box">
-                <h2>Đang chạy</h2>
-                <div id="ov-running" class="ov-list"></div>
-              </div>
-              <div class="ov-box">
-                <h2>Lần chạy gần đây</h2>
-                <div id="ov-history" class="ov-list"></div>
-              </div>
+              <section class="card qt-card" aria-labelledby="qt-ht-title">
+                <header class="qt-card-head">
+                  <h2 id="qt-ht-title">Hệ thống</h2>
+                  <a class="qt-link" href="health.html">Kiểm tra tính năng</a>
+                </header>
+                <div id="qt-he-thong" class="qt-rows"></div>
+              </section>
             </div>
-
-            <div class="ov-recent">
-              <h2><span>Video mới trong Kho</span><a href="library.html">Mở kho</a></h2>
-              <div id="ov-recent" class="grid"></div>
-              <div id="ov-recent-empty" class="ov-empty">Kho còn trống. Bấm "Chạy ngay" hoặc dán link ở trên để bắt đầu.</div>
-            </div>
-
-            <div class="ov-sec-h"><h2>Xử lý và lưu trữ</h2></div>
-            <div id="ov-tools" class="ov-tools"></div>
-          </section>
+          </div>
         </main>
 
-        <footer>
-          Chỉ dùng cho nội dung của bạn hoặc nội dung được phép tải. Video thuộc bản quyền của người đăng.
-        </footer>
+        <footer>Chỉ dùng cho nội dung của bạn hoặc nội dung được phép tải. Video thuộc bản quyền của chủ sở hữu.</footer>
       </div>
     </div>
   </div>
 
   <script src="js/shared/core.js"></script>
   <script src="js/shared/api.js"></script>
-  <script src="js/shared/pipeline-strip.js"></script>
   <script src="js/shared/settings/core.js"></script>
   <script src="js/shared/settings/voices.js"></script>
   <script src="js/shared/settings/substyle.js"></script>

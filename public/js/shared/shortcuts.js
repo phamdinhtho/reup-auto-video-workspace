@@ -6,7 +6,7 @@
     ["o", "index.html", "Tổng quan"], ["t", "download.html", "Tải video"], ["d", "discover.html", "Khám phá"], ["s", "saved.html", "Kênh đã lưu"],
     ["q", "flow.html", "Chạy thủ công"], ["e", "edit.html", "Chỉnh sửa video"], ["k", "library.html", "Kho"], ["l", "schedule.html", "Quy trình"], ["a", "ai.html", "AI dịch"], ["j", "log.html", "Nhật ký lỗi"], ["h", "health.html", "Kiểm tra tính năng"],
   ];
-  const LINK_INPUTS = ["ov-url", "url", "lib-urls", "p-url"];      // ô dán link của từng trang, theo thứ tự thử
+  const LINK_INPUTS = ["url", "lib-urls", "p-url"];                // ô dán link của từng trang, theo thứ tự thử
   const CHORD_MS = 1200;                                                       // thời gian chờ phím thứ hai sau "g"
 
   let pendingG = 0;

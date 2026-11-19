@@ -10,6 +10,7 @@ from fastapi.concurrency import run_in_threadpool
 from backend.he_thong.routes.tac_vu_nen import bo_dinh_tuyen as tac_vu_nen_bo_dinh_tuyen
 from backend.tai_ve.routes.phan_tich import bo_dinh_tuyen as phan_tich_bo_dinh_tuyen
 from backend.he_thong.routes.chu_y import bo_dinh_tuyen as chu_y_bo_dinh_tuyen
+from backend.he_thong.routes.quan_tri import bo_dinh_tuyen as quan_tri_bo_dinh_tuyen
 from backend.he_thong.routes.sao_luu import bo_dinh_tuyen as sao_luu_bo_dinh_tuyen
 from backend.he_thong.routes.dong_bo_firebase import bo_dinh_tuyen as dong_bo_firebase_bo_dinh_tuyen
 from backend.he_thong.routes.trinh_duyet import bo_dinh_tuyen as trinh_duyet_bo_dinh_tuyen
@@ -110,6 +111,7 @@ app = FastAPI(lifespan=lifespan)
 app.include_router(tac_vu_nen_bo_dinh_tuyen)
 app.include_router(phan_tich_bo_dinh_tuyen)
 app.include_router(chu_y_bo_dinh_tuyen)
+app.include_router(quan_tri_bo_dinh_tuyen)
 app.include_router(sao_luu_bo_dinh_tuyen)
 app.include_router(dong_bo_firebase_bo_dinh_tuyen)
 app.include_router(trinh_duyet_bo_dinh_tuyen)
