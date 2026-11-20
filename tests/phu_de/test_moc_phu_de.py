@@ -1,9 +1,12 @@
 """Lời gốc theo MỐC PHỤ ĐỀ IN TRÊN HÌNH (`phu_de/services/moc_phu_de.py`, 16/11/2026): máy cắt mốc từng câu phụ đề (ffmpeg + numpy thật trên video tự tạo bằng Pillow),
-Meta AI điền chữ theo mốc (giả), câu không xác định / bỏ sót / lô lệch mốc thì OCR (giả), cách 2 OCR hết, điểm dừng, và chỗ nối vào `gather_cues`."""
+Meta AI điền chữ theo mốc (giả), câu không xác định / bỏ sót / lô lệch mốc thì OCR (giả), cách 2 OCR hết, điểm dừng, và chỗ nối vào `gather_cues`. OCR theo lô
+(`cat_dong` + `doc_nhieu`, 20/11/2026): cắt dòng bằng numpy thật, bộ nhận dạng giả, và một test RapidOCR thật trên ảnh chữ Hán tự vẽ."""
+import importlib.util
 import os
 from pathlib import Path
 import subprocess
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest import mock
 
@@ -132,11 +135,104 @@ class TraLoiTest(unittest.TestCase):
         for giu in ["你们17个人举手的时候想过自私吗", "这7个人", "第7集", "恐怕连1/3路都走不完", "不是你的T台", "的苹果14居然才2千多", "你说什么？"]:
             self.assertEqual(mp.lam_sach_ocr(giu), giu, giu)
 
+    def test_bo_net_rac_sau_dau_cau_cuoi(self):
+        """Video thật 20/11/2026: nền sau phụ đề thành "一", "V", "7" dính SAU dấu chấm than cuối câu."""
+        for sai, dung in [("十人，足矣！一", "十人，足矣！"), ("还能吃上饱饭哩！V", "还能吃上饱饭哩！"), ("大碗喝酒，大秤分金！7", "大碗喝酒，大秤分金！")]:
+            self.assertEqual(mp.lam_sach_ocr(sai), dung, sai)
+        for giu in ["第一！", "我说一", "好！！", "大哥，这……这是金子！", "什么？！"]:
+            self.assertEqual(mp.lam_sach_ocr(giu), giu, giu)
+
+    def test_phon_the_ve_gian_the_khi_ca_video_la_gian_the(self):
+        """Bộ nhận dạng đôi khi trả chữ phồn thể cho phụ đề giản thể ("四海之內皆兄弟", "不曉得"); video phụ đề phồn thể thì giữ nguyên."""
+        gian = mp._ve_gian_the({0: "四海之內皆兄弟！", 1: "具体多少俺不曉得", 2: "这个人们说", 3: ""})
+        self.assertEqual(gian, {0: "四海之内皆兄弟！", 1: "具体多少俺不晓得", 2: "这个人们说", 3: ""})
+        phon = {0: "這個人們說的話", 1: "四海之內皆兄弟", 2: "你好"}
+        self.assertEqual(mp._ve_gian_the(phon), phon)
+        k = mp._PHON_GIAN[0::2]
+        self.assertEqual((len(mp._PHON_GIAN) % 2, len(set(k)), set(k) & set(mp._PHON_GIAN[1::2])), (0, len(k), set()), "bảng từng cặp, không trùng, không chuỗi")
+
     def test_meta_lech_moc_khi_da_so_mau_khac_han_chu_ocr(self):
         meta = {0: "我刚花了半小时", 1: "清理出一条能吃的鱼", 2: "你们刚才在干嘛", 3: "你看他这个态度"}
         self.assertFalse(mp._meta_lech(meta, {0: "我刚花了半小时", 1: "心里出一条能吃的鱼", 2: "你们刚才在干嘛"}), "nghe nhầm vài chữ vẫn là đúng mốc")
         self.assertTrue(mp._meta_lech(meta, {0: "既然不欢迎那我走", 1: "等一下小兄弟", 2: "毕竟大家不认识"}))
         self.assertFalse(mp._meta_lech(meta, {0: "", 1: "嗯"}), "quá ít mẫu đọc được thì không kết luận")
+
+
+def anh_dai(dong: list, logo: bool = False, chi_logo: bool = False, font=None) -> np.ndarray:
+    """Ảnh dải phụ đề 640x96 (cỡ ảnh `cat_moc` lưu): nền tối có nhiễu, mỗi phần tử của `dong` một dòng chữ trắng viền đen canh giữa, `logo` = chữ cố định ở góc phải
+    cùng hàng dòng dưới."""
+    from PIL import Image, ImageDraw
+    rng = np.random.default_rng(3)
+    anh = Image.fromarray(np.clip(rng.integers(30, 90, (96, 640, 3)), 0, 255).astype(np.uint8))
+    ve = ImageDraw.Draw(anh)
+    if logo or chi_logo:
+        ve.text((590, 70), "TV", font=_font(14), fill="white", stroke_width=2, stroke_fill="black", anchor="mm")
+    if not chi_logo:
+        f = font or _font(26)
+        for k, chu in enumerate(dong):
+            ve.text((320, 26 + 44 * k if len(dong) > 1 else 70), chu, font=f, fill="white", stroke_width=3, stroke_fill="black", anchor="mm")
+    return np.asarray(anh)
+
+
+class DocNhieuTest(unittest.TestCase):
+    """OCR theo lô (20/11/2026): `cat_dong` (numpy thật) cắt từng dòng chữ, `doc_nhieu` chỉ chạy bộ nhận dạng (giả ở đây) rồi ghép chữ, đọc lại bằng `doc_anh` khi rỗng."""
+
+    def test_cat_tung_dong_tren_xuong_duoi(self):
+        dong = mp.cat_dong(anh_dai(["A VERY LONG FIRST LINE", "SHORT"]))
+        self.assertEqual(len(dong), 2, "phụ đề hai dòng: hai ảnh dòng")
+        self.assertGreater(dong[0].shape[1], 2 * dong[1].shape[1], "dòng trên (dài) trước, dòng dưới (ngắn) sau, mỗi dòng cắt sát chữ")
+        for d in dong:
+            self.assertEqual((d.ndim, d.shape[2]), (3, 3))
+            self.assertLess(d.shape[0], 60, "mỗi ảnh chỉ một dòng")
+        self.assertEqual(mp.cat_dong(anh_dai([])), [], "không có chữ thì không có dòng")
+
+    def test_bo_chu_co_dinh_cung_hang(self):
+        co_dinh = mp.mat_na_chu(anh_dai([], chi_logo=True))
+        lien = mp.cat_dong(anh_dai(["HELLO"], logo=True))
+        bo = mp.cat_dong(anh_dai(["HELLO"], logo=True), co_dinh)
+        self.assertEqual((len(lien), len(bo)), (1, 1))
+        self.assertGreater(lien[0].shape[1], 200, "không trừ chữ cố định thì dòng kéo tới tận logo")
+        self.assertLess(bo[0].shape[1], 150, "trừ chữ cố định (`co_dinh`) thì chỉ còn chữ phụ đề")
+
+    def _luu(self, thu_muc: Path, ten: str, anh: np.ndarray) -> str:
+        from PIL import Image
+        duong = thu_muc / ten
+        Image.fromarray(anh).save(duong)
+        return str(duong)
+
+    def test_ghep_dong_loc_diem_thap_va_doc_lai_khi_rong(self):
+        nhan: list = []
+
+        def recognize_txt(dong):
+            nhan.append(len(dong))                           # cả lô một lần: 2 dòng của ảnh đầu + 1 dòng của ảnh thứ ba
+            return SimpleNamespace(txts=("第一行", "第二行", "噪"), scores=(0.9, 0.8, 0.3))
+        doc_anh = mock.Mock(return_value="一")
+        with tempfile.TemporaryDirectory() as td, mock.patch.object(mp.chinh_gio_ocr, "_ocr", return_value=SimpleNamespace(recognize_txt=recognize_txt)), \
+                mock.patch.object(mp, "doc_anh", doc_anh):
+            hai = self._luu(Path(td), "hai.png", anh_dai(["LINE ONE", "LINE TWO"]))
+            trong = self._luu(Path(td), "trong.png", anh_dai([]))
+            mot = self._luu(Path(td), "mot.png", anh_dai(["NOISE"]))
+            kq = mp.doc_nhieu([hai, trong, None, mot])
+        self.assertEqual(nhan, [3])
+        self.assertEqual(kq, ["第一行第二行", "一", "", "一"], "ảnh không có dòng hoặc chỉ có chữ điểm thấp thì đọc lại bằng doc_anh; đường dẫn None thì rỗng")
+        self.assertEqual([c.args[0] for c in doc_anh.call_args_list], [trong, mot])
+
+    def test_bo_nhan_dang_loi_thi_doc_lai_bang_cach_cu(self):
+        def hong(_dong):
+            raise RuntimeError("The text recognize result is empty")
+        with tempfile.TemporaryDirectory() as td, mock.patch.object(mp.chinh_gio_ocr, "_ocr", return_value=SimpleNamespace(recognize_txt=hong)), \
+                mock.patch.object(mp, "doc_anh", return_value="你好"):
+            self.assertEqual(mp.doc_nhieu([self._luu(Path(td), "a.png", anh_dai(["HELLO"]))]), ["你好"])
+
+    @unittest.skipUnless(importlib.util.find_spec("rapidocr") and Path(r"C:\Windows\Fonts\msyh.ttc").is_file(), "cần RapidOCR và font chữ Hán")
+    def test_rapidocr_that_doc_phu_de_hai_dong(self):
+        """RapidOCR THẬT (đúng phiên bản trong .venv): `recognize_txt` vẫn là đường dùng được, ảnh chữ Hán trắng viền đen đọc đúng cả hai dòng."""
+        from PIL import ImageFont
+        f = ImageFont.truetype(r"C:\Windows\Fonts\msyh.ttc", 28)
+        with tempfile.TemporaryDirectory() as td:
+            duong = self._luu(Path(td), "zh.png", anh_dai(["四海之内皆兄弟！", "这才对嘛"], font=f))
+            with mock.patch.object(mp, "doc_anh", side_effect=AssertionError("đọc được bằng cách nhanh thì không đọc lại")):
+                self.assertEqual(mp.doc_nhieu([duong]), ["四海之内皆兄弟！这才对嘛"])
 
 
 @unittest.skipUnless(FFMPEG, "cần ffmpeg")
@@ -161,13 +257,20 @@ class RunTest(unittest.TestCase):
         (self.root / "Bilibili/K/v.mp4").write_bytes(self.mau.read_bytes())
         self._p = [mock.patch.object(lib, "LIBRARY_DIR", self.root), mock.patch.object(lib, "INDEX_FILE", self.root / "index.json"),
                    mock.patch.object(lib, "_index_cache", None), mock.patch.object(mp, "THU_MUC_BIEN_TAP", base / "edit"),
-                   mock.patch.object(mp, "doc_anh", side_effect=self._ocr)]
+                   mock.patch.object(mp, "doc_nhieu", side_effect=self._doc_nhieu)]
         for p in self._p:
             p.start()
         lib._save_index([{"id": "a1", "key": "k:a1", "url": "", "title": "T", "platform": "Bilibili", "size": 7, "duration": DAI,
                           "rel": "Bilibili/K/v.mp4", "ext": "mp4", "added_at": "2026-10-01T10:00:00"}])
         self.ocr_goi: list = []
+        self.lo_goi: list = []
         self.ocr_chu = {0: "大家好朋友", 1: "这是第二句话", 2: "第三句话来了", 3: "最后一句话了"}
+
+    def _doc_nhieu(self, cac_duong, co_dinh=None):
+        self.lo_goi.append(len(cac_duong))
+        if co_dinh is not None:
+            self.assertEqual(co_dinh.ndim, 2, "mặt nạ chữ cố định theo cỡ ảnh dải")
+        return [self._ocr(d) if d else "" for d in cac_duong]
 
     def tearDown(self):
         for p in reversed(self._p):
@@ -240,6 +343,14 @@ class RunTest(unittest.TestCase):
         res = self.chay(lambda *a, **k: self.fail("cách OCR không hỏi Meta AI"), cach=mp.CACH_OCR)
         self.assertEqual((res["by"], len(res["cues"])), ("moc:ocr", 4))
         self.assertEqual(sorted(self.ocr_goi), [0, 1, 2, 3])
+        self.assertEqual(self.lo_goi, [4], "đọc cả lô một lần, không từng câu")
+
+    def test_cach_ocr_doc_theo_lo_va_doi_phon_the(self):
+        self.ocr_chu[1] = "這是第二句話"                              # bộ nhận dạng trả phồn thể cho một câu của video giản thể
+        with mock.patch.object(mp, "LO_DOC", 3):
+            res = self.chay(lambda *a, **k: self.fail("cách OCR không hỏi Meta AI"), cach=mp.CACH_OCR)
+        self.assertEqual(self.lo_goi, [3, 1])
+        self.assertEqual([c[2] for c in res["cues"]], ["大家好朋友", "这是第二句话", "第三句话来了", "最后一句话了"])
 
     def test_huy_giua_chung_giu_moc_da_cat_lan_sau_khong_cat_lai(self):
         def ask(path, prompt, job, do_dai=None):
@@ -331,7 +442,17 @@ class GatherCuesMocTest(unittest.TestCase):
         p.start()
         self.addCleanup(p.stop)
 
-    def test_co_phu_de_cung_thi_lay_theo_moc_meta_dien_mac_dinh(self):
+    def test_mac_dinh_may_tu_doc_chu_theo_moc(self):
+        """20/11/2026: Meta AI điền lệch mốc gần hết ở lần chạy thật đầu, OCR theo lô nhanh hơn cả Meta lúc tốt nhất: mặc định máy tự đọc chữ."""
+        self.moc({"lang": "zh", "cues": [[1.0, 1.5, "你好"]], "by": "moc:ocr", "ghi_chu": "1 câu phụ đề"})
+        os.environ.pop("LOI_GOC_MOC_OCR")
+        with mock.patch.object(nguon_loi_goc, "CONFIG_FILE", Path(self._tmp.name) / "loi_goc.json"):
+            ghi = {"steps": []}
+            _c, _l, by = quy_trinh.gather_cues(lib.get_item("a1"), "zh", ghi=ghi)
+        self.assertEqual((by, self.cach), ("moc:ocr", ["ocr"]))
+        self.assertIn("máy tự đọc chữ", {x["key"]: x for x in ghi["steps"]}["src:moc"]["name"])
+
+    def test_tat_ocr_thi_meta_dien_chu_theo_moc(self):
         self.moc({"lang": "zh", "cues": [[1.0, 1.5, "你好"]], "by": "moc:meta", "ghi_chu": "1 câu phụ đề"})
         self.meta()
         ghi = {"steps": []}
@@ -391,9 +512,9 @@ class GatherCuesMocTest(unittest.TestCase):
                 os.environ.pop(k, None)
             with mock.patch.object(nguon_loi_goc, "CONFIG_FILE", Path(self._tmp.name) / "loi_goc.json"):
                 d = nguon_loi_goc.doc()
-                self.assertEqual((d["moc_phu_de"], d["moc_ocr"]), (True, False), "mặc định: bật, Meta AI điền")
-                d = nguon_loi_goc.ghi(moc_ocr=True)
-                self.assertTrue(d["moc_ocr"])
+                self.assertEqual((d["moc_phu_de"], d["moc_ocr"]), (True, True), "mặc định: bật, máy tự đọc chữ (từ 20/11/2026)")
+                d = nguon_loi_goc.ghi(moc_ocr=False)
+                self.assertFalse(d["moc_ocr"])
 
 
 if __name__ == "__main__":

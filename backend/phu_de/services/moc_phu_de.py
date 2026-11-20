@@ -12,10 +12,12 @@ Vì sao: Meta AI nghe được chữ nhưng mốc giờ không tin được (vid
 2. `cat_moc`: giải mã MỘT lượt chỉ dải đó, `FPS` khung/giây, đọc từng khung qua ống (không giữ cả video trong RAM). Có chữ khi đủ điểm chữ (trừ điểm cố định và điểm sáng
    liên tục quá `TINH_KHUNG` khung), đổi câu khi mặt nạ chữ đổi nhiều (`DOI_CAU`). Mỗi câu lưu MỘT ảnh (khung nhiều chữ nhất) để OCR khi cần. Đã đo bằng bản thử
    (video 1920x1080, 10 phút đầu, máy i3-10100): giải mã 22x thời gian thực, 247 câu, mốc 0,1 giây, 6 câu gộp nhầm hai câu, 1 cặp cắt thừa.
-3. Lấy CHỮ theo mốc (`run`): mặc định Meta AI điền (`CACH_META`): gửi bản nhẹ (hình đen + giọng) cùng danh sách mốc, mỗi tin `LO_MOC` mốc, các lô sau gửi tiếp trong CÙNG
-   đoạn chat; Meta trả `số | câu` hoặc `số | (không xác định)`. Số thiếu / không xác định thì OCR ảnh của câu đó. Mỗi lô OCR thử `SO_MAU` câu để đối chiếu: Meta điền lệch
-   mốc (đa số mẫu khác hẳn chữ OCR) thì cả lô dùng OCR. Meta lỗi giữa chừng thì các lô còn lại dùng OCR. Cách 2 (`CACH_OCR`): OCR mọi câu tại máy, không cần AI.
-   Làm đến đâu lưu đến đó (điểm dừng `DIEM_DUNG`): các mốc đã cắt, chữ từng lô."""
+3. Lấy CHỮ theo mốc (`run`), hai cách. `CACH_OCR` (MẶC ĐỊNH từ 20/11/2026, công tắc `moc_ocr` ở `nguon_loi_goc`): máy tự đọc chữ mọi câu, không cần AI. `doc_nhieu`
+   cắt dòng chữ bằng mặt nạ chữ rồi chỉ chạy bộ nhận dạng theo lô, khoảng 0,08 giây/câu. `CACH_META`: Meta AI điền. Gửi bản nhẹ (hình đen + giọng) cùng danh sách
+   mốc, mỗi tin `LO_MOC` mốc, các lô sau gửi tiếp trong CÙNG đoạn chat; Meta trả `số | câu` hoặc `số | (không xác định)`. Số thiếu / không xác định thì OCR ảnh của câu
+   đó. Mỗi lô OCR thử `SO_MAU` câu để đối chiếu: Meta điền lệch mốc (đa số mẫu khác hẳn chữ OCR) thì cả lô dùng OCR. Meta lỗi giữa chừng thì các lô còn lại dùng OCR.
+   Hai lần chạy thật Meta điền 0/1476 câu (17/11/2026) và 0/1704 câu (20/11/2026, lệch mốc 8/9 lô): mốc giờ Meta ghi lệch ±1-3 giây, trong khi mỗi câu chỉ dài ~2
+   giây, nên mặc định chuyển sang OCR. Làm đến đâu lưu đến đó (điểm dừng `DIEM_DUNG`): các mốc đã cắt, chữ từng lô."""
 
 import difflib
 import hashlib
@@ -61,6 +63,9 @@ SO_MAU = 8                    # số câu mỗi lô OCR thử để đối chi�
 GIONG_MAU = 0.25              # chữ Meta và chữ OCR của cùng một câu giống dưới mức này là KHÁC HẲN (nghe nhầm thường vẫn trùng nửa câu)
 LECH_MAU_TI_LE = 0.5          # từ tỉ lệ này số mẫu khác hẳn thì coi như Meta điền lệch mốc cả lô
 LAP_TOI_DA = 5                # cùng một chữ OCR ở nhiều hơn chừng này câu (và > 5% số câu) là chữ cố định đọc nhầm, bỏ
+KHE_DONG = 3                  # hai hàng có điểm chữ cách nhau hơn chừng này điểm ảnh là hai dòng chữ khác nhau (phụ đề hai dòng)
+CAO_DONG_MIN = 6              # cụm hàng thấp hơn chừng này điểm ảnh là vệt mỏng, không phải dòng chữ
+LO_DOC = 50                   # số câu mỗi lần gom ảnh đem nhận dạng (giữa hai lần báo tiến độ / kiểm nút Huỷ)
 KHONG_XAC_DINH = "(không xác định)"
 _KXD_RE = re.compile(r"không\s*xác\s*định|unclear|inaudible|unknown|不确定|听不清|无法识别|不清楚|^[?？.…\s-]*$", re.IGNORECASE)
 _DONG_RE = re.compile(r"^\s*[#＃]?\s*(\d{1,5})\s*[.)、]?\s*[|｜]\s*(.*?)\s*$")
@@ -255,6 +260,7 @@ def _gio(giay: float) -> str:
 
 
 _RAC_DAU_CUOI = re.compile(r"^[A-Za-z0-9'\"`.,:;!?_\-]{1,2}(?=[一-鿿])|(?<=[一-鿿])(?:[0-9'\"`.,:;_\-]{1,2}|[A-Za-z]{1,3})$")
+_RAC_SAU_DAU = re.compile(r"(?<=[！？。!?…])\s*(?:[一丨丶丿亅]{1,2}|[A-Za-z0-9'\"`.,:;_\-]{1,2})$")
 _DAU_THUA = re.compile(r"^[，、,。.：:；;\s]+|[，、,：:；;\s]+$")
 _LUONG_TU = set("个只天年月日号万千百十块位次岁人件条张斤分秒届集部名层楼")
 _CJK = re.compile(r"[一-鿿]")
@@ -275,11 +281,11 @@ def _sua_7(chu: str) -> str:
 
 def lam_sach_ocr(chu: str) -> str:
     """Làm sạch chữ OCR của một câu phụ đề: "7" đọc nhầm thành "了" (`_sua_7`); 1-2 ký tự rác (số, dấu nháy) hay 1-3 chữ Latin dính ở ĐẦU hoặc CUỐI câu do nền
-    sau phụ đề (đã gặp: "70而你们呢", "若晴妹做饭辛苦7", "M本就觅食不方便", "不要脸MAN"); dấu phẩy / chấm thừa ở đầu hay cuối câu. Số nằm giữa câu ("市价130万",
-    "1/3", "T台") giữ nguyên."""
+    sau phụ đề (đã gặp: "70而你们呢", "若晴妹做饭辛苦7", "M本就觅食不方便", "不要脸MAN"); 1-2 nét rác ("一") hay ký tự rác SAU dấu câu cuối (20/11/2026: "足矣！一",
+    "饱饭哩！V", "分金！7"); dấu phẩy / chấm thừa ở đầu hay cuối câu. Số nằm giữa câu ("市价130万", "1/3", "T台") giữ nguyên."""
     s = _sua_7((chu or "").strip())
     for _ in range(2):
-        s = _DAU_THUA.sub("", _RAC_DAU_CUOI.sub("", s)).strip()
+        s = _DAU_THUA.sub("", _RAC_SAU_DAU.sub("", _RAC_DAU_CUOI.sub("", s))).strip()
     return s
 
 
@@ -296,6 +302,83 @@ def doc_anh(duong) -> str:
         return lam_sach_ocr("".join(cac))
     except Exception:
         return ""
+
+
+def cat_dong(anh: np.ndarray, co_dinh: np.ndarray | None = None) -> list:
+    """Ảnh từng DÒNG chữ (RGB, trên xuống dưới) trong một ảnh dải phụ đề. Các hàng có điểm chữ (`mat_na_chu`, trừ chữ cố định `co_dinh` cùng cỡ) gom thành cụm, khe
+    hơn `KHE_DONG` hàng thì sang dòng khác; cụm thấp hơn `CAO_DONG_MIN` là vệt mỏng nên bỏ. Mỗi dòng cắt sát các cột có chữ, chừa lề để bộ nhận dạng thấy đủ nét."""
+    hh, ww = anh.shape[:2]
+    m = mat_na_chu(anh)
+    if co_dinh is not None and co_dinh.shape == m.shape:
+        m &= ~co_dinh
+    co = np.nonzero(m.sum(axis=1) >= 2)[0]
+    if co.size == 0:
+        return []
+    tach = np.nonzero(np.diff(co) > KHE_DONG)[0]
+    ra = []
+    for y0, y1 in zip(np.r_[co[0], co[tach + 1]], np.r_[co[tach], co[-1]]):
+        if y1 - y0 + 1 < CAO_DONG_MIN:
+            continue
+        cot = np.nonzero(m[y0:y1 + 1].any(axis=0))[0]
+        le_y, le_x = max(3, int(y1 - y0) // 4), max(6, int(y1 - y0) // 2)
+        ra.append(np.ascontiguousarray(anh[max(0, y0 - le_y):min(hh, y1 + 1 + le_y), max(0, cot[0] - le_x):min(ww, cot[-1] + 1 + le_x)]))
+    return ra
+
+
+def doc_nhieu(cac_duong: list, co_dinh: np.ndarray | None = None) -> list:
+    """Chữ của nhiều ảnh dải phụ đề, cùng thứ tự (rỗng nếu không đọc được; đường dẫn None thì rỗng). Cách nhanh (20/11/2026): cắt dòng chữ bằng mặt nạ chữ
+    (`cat_dong`), rồi CHỈ chạy bộ nhận dạng của RapidOCR theo lô, bỏ bước dò vùng chữ và xoay của `doc_anh`. Đo trên video thật (219 câu, máy đang bận việc khác):
+    0,08 giây/câu, `doc_anh` mất 0,81. Chữ khớp `doc_anh` ở 203/219 câu; phần khác phần lớn cách này đúng hơn (`doc_anh` bỏ sót câu ngắn như "走！", đọc "饿死鬼" thành
+    "俄死鬼"). Ảnh không cắt được dòng nào hoặc đọc ra rỗng thì đọc lại bằng `doc_anh`: chữ một nét như "一" bị coi là vệt mỏng, hay kiểu chữ không phải trắng viền tối."""
+    from PIL import Image
+    dong, cua = [], []
+    for k, duong in enumerate(cac_duong):
+        if not duong:
+            continue
+        try:
+            with Image.open(duong) as anh:
+                arr = np.asarray(anh.convert("RGB"))
+        except Exception:
+            continue
+        for d in cat_dong(arr, co_dinh):
+            dong.append(d)
+            cua.append(k)
+    chu = [""] * len(cac_duong)
+    if dong:
+        try:
+            kq = chinh_gio_ocr._ocr().recognize_txt(dong)    # bộ nhận dạng của chính máy OCR dùng chung (nạp một lần), tự chia lô theo tỉ lệ ngang/dọc
+            for k, t, d in zip(cua, kq.txts or [], kq.scores or []):
+                t = (t or "").strip()
+                if t and d >= chinh_gio_ocr.DIEM_TOI_THIEU and (chinh_gio_ocr.chu_han(t) or len(t) > 3):
+                    chu[k] += t
+        except Exception:
+            pass                                             # bộ nhận dạng lỗi: mọi ảnh rơi xuống `doc_anh` bên dưới
+    ra = []
+    for k, duong in enumerate(cac_duong):
+        c = lam_sach_ocr(chu[k])
+        ra.append(c if c or not duong else doc_anh(duong))
+    return ra
+
+
+# Chữ phồn thể hay gặp trong lời thoại → giản thể. Bộ nhận dạng đôi khi trả chữ phồn thể cho phụ đề giản thể (video thật 20/11/2026: "四海之內皆兄弟", "不曉得").
+# Chỉ gồm chữ KHÔNG dùng trong văn bản giản thể chuẩn; bỏ các chữ hai nghĩa như 乾 (乾隆), 著 (著名), 於 (họ).
+_PHON_GIAN = ("們们這这個个來来會会說说時时爲为為为過过還还對对沒没麼么嗎吗裡里裏里後后從从讓让給给開开關关見见現现點点實实進进動动長长問问間间頭头東东"
+              "車车門门機机電电話话語语謝谢請请認认識识讀读寫写聽听覺觉學学當当樣样種种經经幾几發发髮发邊边氣气錢钱買买賣卖號号歲岁愛爱親亲媽妈爺爷孫孙"
+              "兒儿歡欢樂乐難难興兴隊队傳传帶带張张將将夠够劍剑戰战殺杀險险齊齐處处國国華华漢汉內内兩两萬万與与無无師师曉晓別别鐵铁銀银飯饭餓饿魚鱼雞鸡"
+              "鳥鸟馬马龍龙書书條条雙双輕轻歸归應应該该誰谁變变舊旧熱热燈灯風风飛飞業业員员聲声隨随陽阳醫医藥药顏颜願愿題题傷伤價价盡尽圍围團团園园圖图"
+              "壞坏場场塊块報报夢梦寶宝擔担斷断換换極极樓楼決决況况淚泪滿满爭争獨独環环產产確确禮礼穩稳窮穷節节紅红級级紙纸線线組组終终結结絕绝綠绿網网"
+              "緊紧總总腦脑腳脚舉举蟲虫術术衝冲裝装規规視视觀观計计記记許许論论設设試试課课講讲證证議议負负責责貴贵費费資资賊贼趕赶輸输轉转辦办連连運运"
+              "遠远選选錯错閉闭閒闲陣阵陳陈隱隐雖虽離离靜静響响頂顶順顺領领顯显養养驚惊體体鬧闹黃黄吶呐喫吃嘆叹")
+_DOI_GIAN = str.maketrans(_PHON_GIAN[0::2], _PHON_GIAN[1::2])
+_PHON, _GIAN = set(_PHON_GIAN[0::2]), set(_PHON_GIAN[1::2])
+
+
+def _ve_gian_the(chu: dict) -> dict:
+    """Đổi chữ phồn thể trong bảng `_PHON_GIAN` về giản thể, chỉ khi CẢ VIDEO chủ yếu là giản thể (đếm chữ của bảng ở cả hai dạng). Video phụ đề phồn thể giữ nguyên."""
+    phon = sum(1 for c in chu.values() for x in (c or "") if x in _PHON)
+    if not phon or phon > sum(1 for c in chu.values() for x in (c or "") if x in _GIAN):
+        return chu
+    return {k: (c.translate(_DOI_GIAN) if c else c) for k, c in chu.items()}
 
 
 def _bo_chu_lap(chu: dict, so_cau: int) -> dict:
@@ -391,25 +474,29 @@ def run(job: dict, item: dict, lang: str | None, cach: str = CACH_META) -> dict:
         if not cau:
             raise KhongCoPhuDe("Có dải chữ nhưng không cắt được câu phụ đề nào")
         ocr_cache: dict = {}
+        co_dinh = _co_dinh_theo_dai(dai, *_kich_thuoc_dai(dai, rong, cao))       # cùng cỡ ảnh dải lưu lúc cắt mốc (và ảnh cắt lại bằng `anh_moc`)
 
-        def ocr(i: int) -> str:
-            if i not in ocr_cache:
-                duong = cau[i].get("anh") or anh_moc(video, rong, cao, dai, (cau[i]["tu"] + cau[i]["den"]) / 2, work / f"lai-{i:05d}.jpg")
-                ocr_cache[i] = doc_anh(duong) if duong else ""
-            return ocr_cache[i]
+        def ocr_lo(cac: list) -> dict:
+            """{chỉ số câu: chữ máy tự đọc} cho các câu `cac`, đọc MỘT lượt theo lô (`doc_nhieu`) những câu chưa đọc."""
+            moi = [i for i in dict.fromkeys(cac) if i not in ocr_cache]
+            if moi:
+                duong = [cau[i].get("anh") or anh_moc(video, rong, cao, dai, (cau[i]["tu"] + cau[i]["den"]) / 2, work / f"lai-{i:05d}.jpg") for i in moi]
+                ocr_cache.update(zip(moi, doc_nhieu(duong, co_dinh)))
+            return {i: ocr_cache[i] for i in cac}
         ghi_chu: list = []
         if cach == CACH_META:
-            chu = _meta_dien(job, item, cau, lang, tong, ocr, ma, khoa, ck, work, ghi_chu)
+            chu = _meta_dien(job, item, cau, lang, tong, ocr_lo, ma, khoa, ck, work, ghi_chu)
         else:
             chu = {}
-            for i in range(len(cau)):
-                if i % 50 == 0:
-                    _kiem_tra_huy(job)
-                    job["stage"], job["percent"] = f"Đang đọc chữ phụ đề tại máy: {i}/{len(cau)} câu", round(45.0 + 50.0 * i / len(cau), 1)
-                chu[i] = ocr(i)
+            for s in range(0, len(cau), LO_DOC):
+                _kiem_tra_huy(job)
+                job["stage"], job["percent"] = f"Đang đọc chữ phụ đề tại máy: {s}/{len(cau)} câu", round(45.0 + 50.0 * s / len(cau), 1)
+                chu.update(ocr_lo(list(range(s, min(s + LO_DOC, len(cau))))))
+            _kiem_tra_huy(job)
             job["stage"] = f"Đang đọc chữ phụ đề tại máy: {len(cau)}/{len(cau)} câu"
         job["stage"] = "Đang bỏ chữ đọc nhầm lặp lại và lưu lời gốc..."
         chu = {**chu, **_bo_chu_lap({i: c for i, c in chu.items() if i in ocr_cache and c == ocr_cache[i]}, len(cau))}
+        chu = _ve_gian_the(chu)
         cues = [[c["tu"], round(max(0.3, c["den"] - c["tu"]), 3), chu[i]] for i, c in enumerate(cau) if chu.get(i)]
         if not cues:
             raise RuntimeError("Cắt được mốc phụ đề nhưng không lấy được chữ của câu nào.")
@@ -433,8 +520,8 @@ def _chu_doc_lai(dem: int, can: int) -> str:
     return f"Máy tự đọc chữ phụ đề cho câu Meta AI không điền được hoặc lô lệch mốc: {dem}/{can} câu"
 
 
-def _meta_dien(job, item, cau, lang, tong, ocr, ma, khoa, ck, work, ghi_chu) -> dict:
-    """{chỉ số câu: chữ} do Meta AI điền theo mốc (lô `LO_MOC`, cùng đoạn chat), chỗ không xác định / bỏ sót / lô lệch mốc / Meta lỗi thì OCR."""
+def _meta_dien(job, item, cau, lang, tong, ocr_lo, ma, khoa, ck, work, ghi_chu) -> dict:
+    """{chỉ số câu: chữ} do Meta AI điền theo mốc (lô `LO_MOC`, cùng đoạn chat), chỗ không xác định / bỏ sót / lô lệch mốc / Meta lỗi thì OCR (`ocr_lo`: đọc theo lô)."""
     from backend.phu_de.services import phu_de_meta
     da = {int(k): v for k, v in (ck.get("meta") or {}).items()}     # {chỉ số câu: chữ Meta, hoặc None = không xác định}
     lo_ocr = set(ck.get("lo_ocr") or [])                             # các lô đã quyết định dùng OCR (Meta lệch mốc / lỗi)
@@ -480,16 +567,14 @@ def _meta_dien(job, item, cau, lang, tong, ocr, ma, khoa, ck, work, ghi_chu) -> 
         # Phần máy tự làm sau mỗi câu trả lời (17/11/2026, người dùng: "chưa show phần xử lý hệ thống sau khi Meta trích xuất xong"): đọc vài câu mẫu tại
         # máy để biết Meta có điền đúng mốc không. Cùng một dòng chữ cho mọi lô (chỉ khác số) nên trang Kết quả gộp thành MỘT giai đoạn, kèm số lô lệch.
         job["stage"] = _chu_doi_chieu(k, len(cac_lo), len(mau), len(co_chu), len(lo), so_lech)
-        if _meta_lech(meta, {i: ocr(i) for i in mau}):
+        if _meta_lech(meta, ocr_lo(mau)):
             lo_ocr.add(k)
             so_lech += 1
         else:
             da.update({i: meta.get(i) for i in lo})       # số Meta bỏ sót = None: OCR như không xác định
         job["stage"] = _chu_doi_chieu(k, len(cac_lo), len(mau), len(co_chu), len(lo), so_lech)
         lib.save_checkpoint(ma, DIEM_DUNG, khoa, {**ck, "moc": [[c["tu"], c["den"]] for c in cau], "meta": {str(i): v for i, v in da.items()}, "lo_ocr": sorted(lo_ocr)})
-    chu = {}
-    can = sum(1 for k, lo in enumerate(cac_lo) for i in lo if k in lo_ocr or not _DAU_THUA.sub("", da.get(i) or "").strip())
-    dem = 0
+    chu, doc_lai = {}, []
     for k, lo in enumerate(cac_lo):
         for i in lo:
             meta = _DAU_THUA.sub("", da.get(i) or "").strip() if k not in lo_ocr else ""
@@ -499,12 +584,14 @@ def _meta_dien(job, item, cau, lang, tong, ocr, ma, khoa, ck, work, ghi_chu) -> 
             else:
                 if k not in lo_ocr:
                     so_kxd += 1
-                if dem % 25 == 0:                            # câu Meta không điền / lô lệch mốc: đọc tại máy (~0,4 giây mỗi câu, cả video có thể ~10 phút)
-                    _kiem_tra_huy(job)                       # trước 17/11/2026 vòng này không báo tiến độ và bấm Huỷ cũng không dừng được
-                    job["stage"], job["percent"] = _chu_doc_lai(dem, can), round(90.0 + 9.0 * dem / max(1, can), 1)
-                dem += 1
-                chu[i] = ocr(i)
+                doc_lai.append(i)
+    can = len(doc_lai)
+    for s in range(0, can, LO_DOC):                          # câu Meta không điền / lô lệch mốc: máy tự đọc theo lô (~0,08 giây mỗi câu)
+        _kiem_tra_huy(job)                                   # trước 17/11/2026 vòng này không báo tiến độ và bấm Huỷ cũng không dừng được
+        job["stage"], job["percent"] = _chu_doc_lai(s, can), round(90.0 + 9.0 * s / can, 1)
+        chu.update(ocr_lo(doc_lai[s:s + LO_DOC]))
     if can:
+        _kiem_tra_huy(job)
         job["stage"] = _chu_doc_lai(can, can)
     ghi_chu.append(f"Meta AI điền {so_meta}/{len(cau)} câu")
     if so_kxd:

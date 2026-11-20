@@ -4,7 +4,7 @@
    - Qwen nghe âm thanh khi Meta AI và Grok không dùng được: MẶC ĐỊNH BẬT, công tắc RIÊNG với Grok (14/11/2026: tắt cả hai để chỉ chạy thử Meta AI).
    - Đọc chữ in trên hình bằng AI (OCR phụ đề cứng): MẶC ĐỊNH TẮT.
    - DeepSeek đọc chữ in trên hình như ngoại lệ cuối khi mọi nguồn nghe đều lỗi: MẶC ĐỊNH BẬT (cần DeepSeek đã bật và video có phụ đề cứng).
-   - Lời theo mốc phụ đề in trên hình (16/11/2026): MẶC ĐỊNH BẬT; máy cắt mốc từng câu rồi Meta AI điền chữ theo mốc (mặc định) hoặc OCR tại máy (`moc_ocr`). */
+   - Lời theo mốc phụ đề in trên hình (16/11/2026): MẶC ĐỊNH BẬT; máy cắt mốc từng câu rồi OCR tại máy (`moc_ocr`, mặc định bật từ 20/11/2026) hoặc Meta AI điền chữ theo mốc. */
 
 const NLG_CONG_TAC = ["nlg-moc", "nlg-moc-ocr", "nlg-meta", "nlg-grok", "nlg-qwen", "nlg-ocr", "nlg-ds"];
 
@@ -13,8 +13,8 @@ function nlgRender(d) {
   $("nlg-moc-ocr").checked = !!d.moc_ocr;
   $("nlg-moc-hint").textContent = !d.moc_phu_de ? "Đang tắt: video có phụ đề in trên hình cũng lấy lời bằng các nguồn nghe bên dưới."
     : "Đang bật. Mốc giờ lấy từ chính phụ đề trên hình (chính xác 0,1 giây). Video không có phụ đề cứng thì bỏ qua bước này.";
-  $("nlg-moc-ocr-hint").textContent = d.moc_ocr ? "Đang bật: máy tự đọc chữ của mọi câu, không cần AI (video 71 phút mất chừng 10 phút đọc chữ)."
-    : d.meta_nghe && d.meta_dang_nhap ? "Đang tắt: Meta AI điền chữ cho từng mốc; câu Meta ghi \"(không xác định)\", bỏ sót, hoặc cả lô Meta điền lệch mốc thì máy tự đọc chữ."
+  $("nlg-moc-ocr-hint").textContent = d.moc_ocr ? "Đang bật (mặc định): máy tự đọc chữ của mọi câu, không cần AI (video 1 giờ mất chừng 1 đến 2 phút đọc chữ, sau bước cắt mốc)."
+    : d.meta_nghe && d.meta_dang_nhap ? "Đang tắt: Meta AI điền chữ cho từng mốc; câu Meta ghi \"(không xác định)\", bỏ sót, hoặc cả lô Meta điền lệch mốc thì máy tự đọc chữ. Các lần chạy thật, Meta điền lệch mốc gần hết nên chậm hơn bật OCR."
     : "Đang tắt, nhưng Meta AI " + (d.meta_nghe ? "CHƯA đăng nhập" : "đang tắt") + " nên máy sẽ tự đọc chữ (OCR) cho mọi câu.";
   $("nlg-meta").checked = !!d.meta_nghe;
   $("nlg-grok").checked = !!d.grok_nghe;

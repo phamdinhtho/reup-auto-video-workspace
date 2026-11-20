@@ -16,8 +16,9 @@ Nguồn lỗi hoặc không phản hồi thì tự chuyển xuống nguồn sau.
 
 - `moc_phu_de` (MẶC ĐỊNH BẬT, người dùng 16/11/2026: "máy cắt sẵn các phụ đề trên video gốc ở các mili giây nào, gửi kèm trong prompt để Meta AI trả về cho đúng"): video có phụ đề
   in trên hình thì lấy lời THEO MỐC của chính phụ đề (`moc_phu_de`), đứng TRƯỚC các nguồn nghe; video không có phụ đề cứng thì bỏ qua.
-- `moc_ocr` (MẶC ĐỊNH TẮT, người dùng chọn "làm 2 cách, mặc định Meta điền theo mốc"): chữ của từng mốc do máy tự đọc (OCR) thay vì Meta AI điền. Meta AI tắt hoặc chưa đăng nhập
-  thì cũng dùng OCR.
+- `moc_ocr` (MẶC ĐỊNH BẬT từ 20/11/2026; trước đó tắt vì người dùng chọn "làm 2 cách, mặc định Meta điền theo mốc"): chữ của từng mốc do máy tự đọc (OCR) thay vì Meta AI
+  điền. Hai lần chạy thật Meta điền 0/1476 và 0/1704 câu (lệch mốc gần hết các lô), còn OCR theo lô chỉ mất ~0,04 giây/câu nên người dùng đồng ý đổi. Tắt thì Meta AI điền; Meta AI tắt hoặc
+  chưa đăng nhập thì vẫn dùng OCR. Video KHÔNG có phụ đề cứng không qua bước này, Meta AI vẫn nghe như cũ.
 
 Biến môi trường ghi đè (ưu tiên hơn file): `LOI_GOC_MOC_PHU_DE=0|1`, `LOI_GOC_MOC_OCR=0|1`, `LOI_GOC_META_NGHE=0|1`, `LOI_GOC_GROK_NGHE=0|1`, `LOI_GOC_QWEN_NGHE=0|1`, `LOI_GOC_OCR_AI=0|1`, `LOI_GOC_DEEPSEEK_CUOI=0|1`. Tra lúc gọi (không giữ trong biến cấp module) để test chặn được."""
 
@@ -29,7 +30,7 @@ from backend.shared.constants.cau_hinh import THU_MUC_DU_LIEU
 from backend.database.luu_tru import doc_json, ghi_json
 
 CONFIG_FILE = THU_MUC_DU_LIEU / "loi_goc.json"
-MAC_DINH = {"moc_phu_de": True, "moc_ocr": False, "meta_nghe": True, "grok_nghe": True, "qwen_nghe": True, "ocr_ai": False, "deepseek_cuoi": True}
+MAC_DINH = {"moc_phu_de": True, "moc_ocr": True,"meta_nghe": True, "grok_nghe": True, "qwen_nghe": True, "ocr_ai": False, "deepseek_cuoi": True}
 _ENV = {"moc_phu_de": "LOI_GOC_MOC_PHU_DE", "moc_ocr": "LOI_GOC_MOC_OCR", "meta_nghe": "LOI_GOC_META_NGHE", "grok_nghe": "LOI_GOC_GROK_NGHE", "qwen_nghe": "LOI_GOC_QWEN_NGHE", "ocr_ai": "LOI_GOC_OCR_AI", "deepseek_cuoi": "LOI_GOC_DEEPSEEK_CUOI"}
 
 
@@ -65,7 +66,7 @@ def moc_phu_de_bat() -> bool:
 
 
 def moc_ocr_bat() -> bool:
-    """Chữ của từng mốc phụ đề do máy tự đọc (OCR) thay vì Meta AI điền (mặc định không: Meta AI điền)."""
+    """Chữ của từng mốc phụ đề do máy tự đọc (OCR) thay vì Meta AI điền (mặc định có từ 20/11/2026)."""
     return _lay("moc_ocr")
 
 
