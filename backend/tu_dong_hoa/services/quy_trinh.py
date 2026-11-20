@@ -65,6 +65,12 @@ CN_PLATFORMS = ("Douyin", "Bilibili", "Kuaishou")     # nền tảng Trung Quố
 _lock = threading.Lock()
 _runs: dict = {}                      # mã quy trình -> lần chạy gần nhất (đang chạy hoặc vừa xong), trong bộ nhớ
 _active: str | None = None            # mã quy trình đang chạy (mỗi lần một quy trình)
+# Hàng đợi (20/11/2026, người dùng: "nếu đang có quy trình chạy thì quy trình khác chạy thì cần thêm vào hàng đợi"): bấm chạy khi máy đang chạy quy trình
+# khác thì lần đó chờ ở đây và tự chạy khi tới lượt, thay vì lỗi 409. Lưu ra file để server khởi động lại (`--reload` mỗi lần sửa code) không mất.
+HANG_CHO_FILE = Path(os.environ.get("WORKFLOW_QUEUE_FILE") or THU_MUC_DU_LIEU / "hang_cho_quy_trinh.json")
+HANG_CHO_TOI_DA = 20                  # số lần chạy chờ tối đa
+_hang_cho_ket_thuc: dict = {}         # mã lần chờ -> lần chờ đã kết thúc mà KHÔNG chạy (bị bỏ, không bắt đầu được), để tầng Xử lý đọc qua `lan_chay`
+_dang_bat_dau: dict | None = None     # lần chờ vừa lấy khỏi hàng mà chưa có trong `_runs` (đang bắt đầu): `lan_chay` vẫn thấy nó
 _started = False
 
 
@@ -2291,11 +2297,114 @@ def _run(wf: dict, run: dict) -> None:
                         _save(wfs)
         except Exception:
             pass
+        try:                                                     # máy rảnh: lần chờ đầu hàng chạy ngay, không đợi lượt của bộ định giờ
+            with _lock:
+                con_cho = bool(_doc_hang_cho())
+            if con_cho:
+                threading.Thread(target=_chay_hang_cho_nen, daemon=True, name="quy-trinh-hang-cho").start()
+        except Exception:
+            pass
 
 
-def run_now(wf_id: str, trigger: str = "manual", item_ids: list | None = None) -> dict:
-    """Bắt đầu một lần chạy; quy trình này đang chạy thì trả lại lần đó, máy đang chạy quy trình khác thì lỗi 409.
-    `item_ids` (mã mục Kho) = chỉ xử lý đúng các video đã chọn; không video nào còn đủ điều kiện thì lỗi 422 (không bắt đầu lần chạy rỗng)."""
+# ---------------------------------------------------------------- hàng đợi quy trình
+def _doc_hang_cho() -> list:
+    """Hàng đợi (gọi khi đã giữ `_lock`): [{id, wf_id, trigger, only_ids, queued_at}], đầu danh sách chạy trước."""
+    ds = doc_json(HANG_CHO_FILE, "hàng đợi quy trình")
+    return [m for m in ds if isinstance(m, dict) and m.get("id") and m.get("wf_id")] if isinstance(ds, list) else []
+
+
+def _ghi_hang_cho(ds: list) -> None:
+    ghi_json(HANG_CHO_FILE, ds, "hàng đợi quy trình")
+
+
+def _cong_khai_cho(m: dict, vi_tri: int) -> dict:
+    """Lần chạy đang chờ, cùng dạng `_public_run` (trạng thái `queued`) để giao diện và tầng Xử lý đọc như một lần chạy."""
+    return {"id": m["id"], "status": "queued", "trigger": m.get("trigger") or "manual", "started_at": None, "finished_at": None, "items": [],
+            "ok": 0, "failed": 0, "skipped": 0, "error": None, "stage": None, "crawl": None, "note": None, "cancel": False,
+            "queued_at": m.get("queued_at"), "vi_tri": vi_tri, "so_video": len(m["only_ids"]) if m.get("only_ids") else None}
+
+
+def _vao_hang_cho(wf_id: str, trigger: str, chon: list | None, dau: dict | None = None) -> dict:
+    """Thêm một lần chạy vào CUỐI hàng (gọi khi đã giữ `_lock`). Đã có lần chờ cùng quy trình và cùng lựa chọn video thì trả lần đó (không chạy trùng).
+    `dau`: lần chờ vừa lấy ra mà máy lại bận trước khi kịp bắt đầu: trả về ĐẦU hàng để giữ thứ tự."""
+    ds = _doc_hang_cho()
+    if dau is not None:
+        ds.insert(0, dau)
+        _ghi_hang_cho(ds)
+        return _cong_khai_cho(dau, 1)
+    for n, m in enumerate(ds):
+        if m["wf_id"] == wf_id and (m.get("only_ids") or None) == (chon or None):
+            return _cong_khai_cho(m, n + 1)
+    if len(ds) >= HANG_CHO_TOI_DA:
+        raise HTTPException(409, f"Hàng đợi đã có {HANG_CHO_TOI_DA} lần chạy, hãy chờ bớt hoặc bỏ bớt lần chờ.")
+    m = {"id": tao_ma_moi(), "wf_id": wf_id, "trigger": trigger, "only_ids": list(chon) if chon else None, "queued_at": time.time()}
+    ds.append(m)
+    _ghi_hang_cho(ds)
+    return _cong_khai_cho(m, len(ds))
+
+
+def _ket_thuc_cho(m: dict, status: str, loi: str | None) -> dict:
+    """Ghi lại lần chờ kết thúc mà không chạy (`cancelled`: người dùng bỏ; `error`: không bắt đầu được), giữ 50 lần gần nhất."""
+    bay_gio = time.time()
+    pub = {**_cong_khai_cho(m, 0), "status": status, "error": loi, "started_at": bay_gio, "finished_at": bay_gio}
+    _hang_cho_ket_thuc[m["id"]] = pub
+    while len(_hang_cho_ket_thuc) > 50:
+        _hang_cho_ket_thuc.pop(next(iter(_hang_cho_ket_thuc)))
+    return pub
+
+
+def _ghi_lich_su(wf_id: str, pub: dict) -> None:
+    """Thêm một dòng vào lịch sử chạy của quy trình (lần chờ không bắt đầu được: người dùng thấy lý do ở đó). Lỗi ghi thì bỏ qua."""
+    try:
+        with _lock:
+            wfs = _load()
+            w = next((x for x in wfs if x.get("id") == wf_id), None)
+            if w is not None:
+                w["history"] = [pub, *(w.get("history") or [])][:HISTORY_MAX]
+                _save(wfs)
+    except Exception:
+        pass
+
+
+def chay_hang_cho() -> bool:
+    """Máy rảnh thì bắt đầu lần chạy ĐẦU hàng đợi (gọi khi một lần chạy xong và ở mỗi lượt của bộ định giờ). Lần nào không bắt đầu được (quy trình đã
+    xoá, video đã chọn không còn chờ, thiếu công cụ) thì bỏ, ghi lý do vào lịch sử của quy trình và thử lần kế. Trả True nếu đã bắt đầu một lần chạy."""
+    global _dang_bat_dau
+    while True:
+        with _lock:
+            if _active or _dang_bat_dau is not None:
+                return False
+            ds = _doc_hang_cho()
+            if not ds:
+                return False
+            m = ds.pop(0)
+            _ghi_hang_cho(ds)
+            _dang_bat_dau = m
+        try:
+            pub = run_now(m["wf_id"], m.get("trigger") or "manual", m.get("only_ids"), _tu_hang_cho=m)
+        except Exception as e:                                   # không bắt đầu được: bỏ lần này, sang lần kế
+            with _lock:
+                _dang_bat_dau = None
+                ket = _ket_thuc_cho(m, "error", f"Không bắt đầu được từ hàng đợi: {_error_text(e)[:200]}")
+            _ghi_lich_su(m["wf_id"], ket)
+            continue
+        with _lock:
+            _dang_bat_dau = None
+        return pub.get("status") != "queued"                     # máy vừa bận lại: lần này đã về đầu hàng
+
+
+def _chay_hang_cho_nen() -> None:
+    try:
+        chay_hang_cho()
+    except Exception:
+        pass                                                     # đọc hàng đợi lỗi: bộ định giờ thử lại ở lượt sau
+
+
+def run_now(wf_id: str, trigger: str = "manual", item_ids: list | None = None, _tu_hang_cho: dict | None = None) -> dict:
+    """Bắt đầu một lần chạy. Máy đang chạy quy trình khác (hoặc còn lần chờ trước đó) thì lần này vào HÀNG ĐỢI và tự chạy khi tới lượt (20/11/2026;
+    trước đây lỗi 409): trả lần chờ (`status: "queued"`, `vi_tri`). Bấm chạy lại đúng quy trình đang chạy (không chọn video) thì trả lại lần đó.
+    `item_ids` (mã mục Kho) = chỉ xử lý đúng các video đã chọn; không video nào còn đủ điều kiện thì lỗi 422 (không bắt đầu lần chạy rỗng).
+    `_tu_hang_cho`: lần chờ `chay_hang_cho` vừa lấy ra: lần chạy mang đúng mã của nó; máy lại bận thì nó về đầu hàng."""
     global _active
     lib.require_library()
     chon = None
@@ -2315,20 +2424,26 @@ def run_now(wf_id: str, trigger: str = "manual", item_ids: list | None = None) -
             raise HTTPException(503, "Chưa cài edge-tts. Chạy: pip install -r requirements-local.txt")
     elif wf_opts.get("auto_edit"):
         _yeu_cau_bien_tap()
+    cho = None
     with _lock:
         wfs = _load()
         wf = _find(wfs, wf_id)
-        if _active:
-            if _active == wf_id and wf_id in _runs:
-                return _public_run(_runs[wf_id])
-            other = next((w.get("name") for w in wfs if w.get("id") == _active), "khác")
-            raise HTTPException(409, f"Đang chạy quy trình «{other}», hãy chờ xong hoặc huỷ trước.")
-        run = {"id": tao_ma_moi(), "status": "running", "trigger": trigger, "started_at": time.time(),
-               "finished_at": None, "cancel": False, "items": [], "ok": 0, "failed": 0, "skipped": 0, "error": None,
-               "stage": None, "crawl": None, "only_ids": chon}
-        _runs[wf_id] = run
-        _active = wf_id
-        wf = json.loads(json.dumps(wf))                          # bản sao: sửa cấu hình trong lúc chạy không ảnh hưởng lần này
+        if _tu_hang_cho is None and chon is None and _active == wf_id and wf_id in _runs:
+            return _public_run(_runs[wf_id])
+        if _active or (_tu_hang_cho is None and (_dang_bat_dau is not None or _doc_hang_cho())):
+            cho = _vao_hang_cho(wf_id, trigger, chon, dau=_tu_hang_cho)
+            go_hang = not _active                                # máy rảnh mà còn lần chờ trước: lần này xếp sau chúng, đẩy hàng chạy ngay
+        else:
+            run = {"id": (_tu_hang_cho or {}).get("id") or tao_ma_moi(), "status": "running", "trigger": trigger, "started_at": time.time(),
+                   "finished_at": None, "cancel": False, "items": [], "ok": 0, "failed": 0, "skipped": 0, "error": None,
+                   "stage": None, "crawl": None, "only_ids": chon}
+            _runs[wf_id] = run
+            _active = wf_id
+            wf = json.loads(json.dumps(wf))                      # bản sao: sửa cấu hình trong lúc chạy không ảnh hưởng lần này
+    if cho is not None:
+        if go_hang:
+            threading.Thread(target=_chay_hang_cho_nen, daemon=True, name="quy-trinh-hang-cho").start()
+        return cho
     threading.Thread(target=_run, args=(wf, run), daemon=True).start()
     return _public_run(run)
 
@@ -2531,6 +2646,13 @@ def cancel_run(wf_id: str) -> bool:
                 except Exception:
                     pass
             return True
+        ds = _doc_hang_cho()                                     # chưa chạy mà đang chờ trong hàng: bỏ khỏi hàng
+        bo = [m for m in ds if m["wf_id"] == wf_id]
+        if bo:
+            _ghi_hang_cho([m for m in ds if m["wf_id"] != wf_id])
+            for m in bo:
+                _ket_thuc_cho(m, "cancelled", "Đã bỏ khỏi hàng đợi")
+            return True
     return False
 
 
@@ -2621,12 +2743,22 @@ def public_runs() -> list:
 
 def lan_chay(wf_id: str, run_id: str | None = None) -> dict | None:
     """Lần chạy gần nhất của quy trình `wf_id` (đang chạy hoặc vừa xong), dạng công khai kèm `ranh`: máy đã nhả quy trình này (chạy tiếp quy trình khác được).
-    Có `run_id` thì chỉ trả khi vẫn đúng lần đó, None nếu đã có lần khác thay. Dùng cho việc lịch của tầng Xử lý chờ lần chạy xong."""
+    Có `run_id` thì chỉ trả khi vẫn đúng lần đó (kể cả khi nó còn trong hàng đợi: `status: "queued"`, hoặc đã bị bỏ khỏi hàng / không bắt đầu được),
+    None nếu đã có lần khác thay. Dùng cho việc lịch của tầng Xử lý chờ lần chạy xong."""
     with _lock:
         r = _runs.get(wf_id)
-        if r is None or (run_id is not None and r.get("id") != run_id):
+        if r is not None and (run_id is None or r.get("id") == run_id):
+            return {**_public_run(r), "ranh": _active != wf_id}
+        if run_id is None:
             return None
-        return {**_public_run(r), "ranh": _active != wf_id}
+        if _dang_bat_dau is not None and _dang_bat_dau["id"] == run_id:
+            return {**_cong_khai_cho(_dang_bat_dau, 1), "ranh": False}
+        for n, m in enumerate(_doc_hang_cho()):                 # còn trong hàng đợi: chưa xong
+            if m["id"] == run_id:
+                return {**_cong_khai_cho(m, n + 1), "ranh": False}
+        if run_id in _hang_cho_ket_thuc:                          # bị bỏ khỏi hàng hoặc không bắt đầu được
+            return {**_hang_cho_ket_thuc[run_id], "ranh": True}
+        return None
 
 
 def get_overview() -> dict:
@@ -2634,10 +2766,17 @@ def get_overview() -> dict:
     with _lock:
         wfs = _load()
         active = _active
+        hang = _doc_hang_cho()
     snap = _snapshot()
+    cho: dict = {}                                               # lần chờ SỚM NHẤT của mỗi quy trình, kèm số lần chờ của nó
+    for n, m in enumerate(hang):
+        if m["wf_id"] in cho:
+            cho[m["wf_id"]]["so_lan"] += 1
+        else:
+            cho[m["wf_id"]] = {**_cong_khai_cho(m, n + 1), "so_lan": 1}
     return {
-        "workflows": [_public(w, snap) for w in wfs],
-        "active": active, "now": time.time(),
+        "workflows": [{**_public(w, snap), "cho": cho.get(w["id"])} for w in wfs],
+        "active": active, "hang_cho": len(hang), "now": time.time(),
         "ready": {"editor": CO_BIEN_TAP, "tts": _tts_installed(), "stt": _stt_ready()},
     }
 
@@ -2694,6 +2833,9 @@ def delete(wf_id: str) -> dict:
         _find(wfs, wf_id)
         _save([w for w in wfs if w.get("id") != wf_id])
         _runs.pop(wf_id, None)
+        ds = _doc_hang_cho()
+        if any(m["wf_id"] == wf_id for m in ds):
+            _ghi_hang_cho([m for m in ds if m["wf_id"] != wf_id])
     lib.bo_gan_quy_trinh(wf_id)                 # video đã gán tay vào quy trình này trở lại chọn theo nguồn, không bị bỏ rơi
     from backend.tu_dong_hoa.services import nen_mau_quy_trinh
     nen_mau_quy_trinh.don_khi_xoa_quy_trinh(wf_id)      # ảnh nền mẫu của khung demo đi theo quy trình
@@ -2722,7 +2864,10 @@ def _tick() -> None:
     with _lock:
         if _active:
             return                                               # máy đang bận: quy trình đến hạn chờ tới lượt
+        con_cho = bool(_doc_hang_cho())
         wfs = _load()
+    if con_cho and chay_hang_cho():
+        return                                                   # lần chờ trong hàng đợi (người dùng bấm khi máy bận) đi trước quy trình đến hạn theo lịch
     due = [w for w in wfs if (w.get("schedule") or {}).get("enabled") and (w["schedule"].get("next_run") or 0) and w["schedule"]["next_run"] <= now
            and in_window(w["schedule"], now)]                    # ngoài khung giờ thì giữ nguyên "đến hạn", mở khung là chạy
     if not due:

@@ -10,7 +10,7 @@ Quy ước: hàm xử lý `ham(tham_so) -> dict | str | None` chạy trong luồ
 chỉ XẾP HÀNG việc dài (việc đăng của tầng Studio: bộ đăng chạy riêng và ghi dấu `publish`) thì "xong" nghĩa là đã xếp hàng. Việc của tầng Lưu trữ và Xử lý CHỜ
 việc nền (lấy video, quy trình) xong rồi mới trả (`tang/services/cho_xong.py`), nên lần chạy ghi kết quả thật và lỗi nền thành lần chạy lỗi; lần chạy còn "chay"
 lúc server khởi động bị đóng bằng lỗi (`don_dep_khoi_dong`).
-Mỗi tầng một lúc chỉ chạy một việc (khoá theo tầng). Việc đăng công khai KHÔNG có sẵn: người dùng phải tự tạo việc và chọn nơi đăng."""
+Mỗi tầng một lúc chỉ chạy một việc (khoá theo tầng); bấm Chạy khi tầng đang bận thì việc XẾP HÀNG (`chay_ngay`, `_cho`) và chạy trước lượt hẹn giờ. Việc đăng công khai KHÔNG có sẵn: người dùng phải tự tạo việc và chọn nơi đăng."""
 
 from datetime import datetime, timedelta
 import json
@@ -36,8 +36,12 @@ TICK_GIAY = 20
 LICH_SU_TOI_DA = 50          # số lần chạy giữ lại cho mỗi việc
 VIEC_TOI_DA_MOI_TANG = 30
 
+NHIP_CHO = 1.0               # giây giữa hai lần việc chạy tay đang chờ hỏi đã tới lượt chưa
+
 _dang_ky: dict[tuple[str, str], dict] = {}
 _khoa_tang = {t: threading.Lock() for t in TANG}      # mỗi tầng một lúc một việc
+_cho: dict[str, list[str]] = {t: [] for t in TANG}    # hàng đợi chạy tay của từng tầng (mã việc, đầu danh sách chạy trước); chỉ trong bộ nhớ
+_cho_lock = threading.Lock()                          # chỉ giữ ngắn, không bao giờ chờ khoá tầng khi đang giữ nó
 _da_bat: set[str] = set()
 _bat_lock = threading.Lock()
 
@@ -125,11 +129,14 @@ def dat_meta(khoa: str, gia_tri: str) -> None:
 # ---------------------------------------------------------------- CRUD
 def danh_sach(tang: str) -> list[dict]:
     _kiem_tang(tang)
+    with _cho_lock:
+        hang = list(_cho[tang])
     with phien() as s:
         ds = []
         for viec in s.exec(select(Viec).where(Viec.tang == tang).order_by(Viec.tao_luc)).all():
             gan = s.exec(select(LanChay).where(LanChay.viec_id == viec.id).order_by(col(LanChay.bat_dau).desc()).limit(1)).first()
-            ds.append({**_ra(viec), "lan_cuoi": _ra(gan) if gan else None})
+            ds.append({**_ra(viec), "lan_cuoi": _ra(gan) if gan else None,
+                       "cho": hang.index(viec.id) + 1 if viec.id in hang else None})      # vị trí trong hàng đợi chạy tay của tầng
         return ds
 
 
@@ -195,6 +202,7 @@ def sua(tang: str, viec_id: str, **thay: object) -> dict:
 
 def xoa(tang: str, viec_id: str) -> dict:
     lay(tang, viec_id)
+    bo_cho(tang, viec_id)
     with phien() as s:
         s.exec(delete(Viec).where(Viec.id == viec_id, Viec.tang == tang))       # các lần chạy của việc xoá theo qua khoá ngoại (ON DELETE CASCADE)
     return {"ok": True}
@@ -246,10 +254,20 @@ def dang_chay(tang: str) -> bool:
 
 
 def chay_ngay(tang: str, viec_id: str) -> dict:
-    """Chạy tay ngay (luồng nền). Tầng đang bận việc khác thì 409."""
+    """Chạy tay (luồng nền). Tầng rảnh thì chạy ngay; tầng đang bận thì XẾP HÀNG (20/11/2026, người dùng: "nếu đang có quy trình chạy thì quy trình
+    khác chạy thì cần thêm vào hàng đợi, đăng thành phẩm cũng tương tự"; trước đây báo 409): tới lượt thì chạy, trước các việc hẹn giờ đến hạn.
+    Việc đang chờ rồi thì không xếp thêm. Trả {ok, viec_id, cho}: `cho` = vị trí trong hàng đợi, None nếu đã chạy luôn."""
     viec = lay(tang, viec_id)
-    if not _khoa_tang[tang].acquire(blocking=False):
-        raise HTTPException(409, f"Tầng «{tang}» đang chạy một việc khác, hãy chờ xong.")
+    with _cho_lock:
+        if viec_id in _cho[tang]:
+            return {"ok": True, "viec_id": viec_id, "cho": _cho[tang].index(viec_id) + 1}
+        chay_luon = not _cho[tang] and _khoa_tang[tang].acquire(blocking=False)
+        if not chay_luon:
+            _cho[tang].append(viec_id)
+            vi_tri = len(_cho[tang])
+    if not chay_luon:
+        threading.Thread(target=_cho_toi_luot, args=(tang, viec_id), name=f"tang-{tang}-cho", daemon=True).start()
+        return {"ok": True, "viec_id": viec_id, "cho": vi_tri}
 
     def chay():
         try:
@@ -258,19 +276,54 @@ def chay_ngay(tang: str, viec_id: str) -> dict:
             _khoa_tang[tang].release()
 
     threading.Thread(target=chay, name=f"tang-{tang}-tay", daemon=True).start()
-    return {"ok": True, "viec_id": viec_id}
+    return {"ok": True, "viec_id": viec_id, "cho": None}
+
+
+def _cho_toi_luot(tang: str, viec_id: str) -> None:
+    """Luồng của một việc chạy tay đang chờ: đứng đầu hàng VÀ tầng rảnh thì giữ khoá tầng rồi chạy. Bị bỏ khỏi hàng (`bo_cho`, xoá việc) thì thôi.
+    Hàng đợi chỉ ở bộ nhớ: server khởi động lại thì mất (bấm Chạy lại)."""
+    while True:
+        with _cho_lock:
+            if viec_id not in _cho[tang]:
+                return
+            if _cho[tang][0] == viec_id and _khoa_tang[tang].acquire(blocking=False):
+                _cho[tang].pop(0)
+                break
+        time.sleep(NHIP_CHO)
+    try:
+        _chay_viec(lay(tang, viec_id), "tay")              # đọc lại việc: tham số có thể đã sửa trong lúc chờ
+    except HTTPException:
+        pass                                              # việc đã bị xoá trong lúc chờ
+    finally:
+        _khoa_tang[tang].release()
+
+
+def bo_cho(tang: str, viec_id: str) -> bool:
+    """Bỏ một việc khỏi hàng đợi chạy tay của tầng; False nếu nó không đang chờ."""
+    _kiem_tang(tang)
+    with _cho_lock:
+        if viec_id in _cho[tang]:
+            _cho[tang].remove(viec_id)
+            return True
+    return False
+
+
+def so_dang_cho(tang: str) -> int:
+    with _cho_lock:
+        return len(_cho[tang])
 
 
 def quet_den_han(tang: str, bay_gio: float | None = None) -> int:
-    """Một lượt hẹn giờ của tầng: chạy các việc bật và đã tới giờ (lần lượt). Trả số việc đã chạy."""
+    """Một lượt hẹn giờ của tầng: chạy các việc bật và đã tới giờ (lần lượt). Việc chạy tay đang xếp hàng được chạy TRƯỚC (người dùng đã bấm chờ
+    từ trước), nên còn việc chờ thì lượt hẹn giờ nhường. Trả số việc đã chạy."""
     bay_gio = time.time() if bay_gio is None else bay_gio
     with phien() as s:
         den = [_ra(v) for v in s.exec(select(Viec).where(Viec.tang == tang, col(Viec.bat) == True, col(Viec.lan_toi).is_not(None),  # noqa: E712
                                                          Viec.lan_toi <= bay_gio).order_by(Viec.lan_toi)).all()]
     da_chay = 0
     for viec in den:
-        if not _khoa_tang[tang].acquire(blocking=False):
-            break                                           # tầng đang bận (chạy tay): lượt sau
+        if so_dang_cho(tang) or not _khoa_tang[tang].acquire(blocking=False):
+            break                                           # tầng đang bận hoặc còn việc chạy tay xếp hàng: lượt sau
         try:
             _chay_viec(viec, "auto")
             da_chay += 1

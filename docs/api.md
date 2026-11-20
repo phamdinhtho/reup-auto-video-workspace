@@ -132,7 +132,8 @@ Các endpoint dưới đây đều có thật trong app (đối chiếu với da
 | `GET /api/tang/dieu-phoi` | Bảng điều phối theo QUY TRÌNH LỚN (`tang/services/dieu_phoi.py`, chỉ đọc): `{quy_trinh[{id, ten, nguon, kenh, trang_thai: loi\|cho\|tot, ly_do, tu_dong{du, thieu}, dang_chay, khau[{ma: lay_video\|xu_ly\|dang, ten, trang_thai: loi\|cho\|nghi\|tot, ly_do[], tom_tat, viec[], hanh_dong[{kieu: lien_ket\|tao_viec, ...}], so, tu_dong}]}], dem{loi, cho, tot}, viec_le[], luc}`; xếp Lỗi trước. `nghi` = khâu đợi khâu trước, không kéo cả quy trình thành Đang chờ |
 | `GET/POST /api/tang/{tang}/viec` | Liệt kê / tạo việc lịch của một tầng (việc mới luôn TẮT) |
 | `PUT/DELETE /api/tang/{tang}/viec/{id}` | Sửa / xoá một việc lịch |
-| `POST /api/tang/{tang}/viec/{id}/chay` | Chạy ngay một việc lịch |
+| `POST /api/tang/{tang}/viec/{id}/chay` | Chạy ngay một việc lịch; tầng đang chạy việc khác thì XẾP HÀNG, trả `{ok, viec_id, cho}` (`cho` = vị trí trong hàng, `null` nếu chạy luôn). `GET /api/tang` ghi `cho` ở từng việc và `dang_cho` ở từng tầng |
+| `DELETE /api/tang/{tang}/viec/{id}/cho` | Bỏ một việc khỏi hàng đợi chạy tay của tầng (404 nếu nó không còn chờ) |
 | `GET /api/tang/{tang}/lich-su` | Lịch sử chạy của tầng |
 | `GET /api/tang/ket-qua` | Trang Kết quả video: mỗi video gốc đã/đang xử lý một dòng (tiến độ bước, lỗi, nhóm để lọc) |
 | `GET /api/tang/ket-qua/{mã}` | Chi tiết một video (mã video gốc hoặc thành phẩm): các bước, trạng thái, lỗi, thành phẩm nào được vào hàng chờ Studio |

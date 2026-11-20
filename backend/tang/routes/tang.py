@@ -17,7 +17,7 @@ bo_dinh_tuyen = APIRouter()
 async def tong_quan_cac_tang():
     def lam():
         so_lieu = thong_ke()
-        return [{"tang": t, **MO_TA[t], "stt": i + 1, "dang_chay": lich_tang.dang_chay(t), "thong_ke": so_lieu.get(t),
+        return [{"tang": t, **MO_TA[t], "stt": i + 1, "dang_chay": lich_tang.dang_chay(t), "dang_cho": lich_tang.so_dang_cho(t), "thong_ke": so_lieu.get(t),
                  "loai_viec": lich_tang.cac_loai(t), "viec": lich_tang.danh_sach(t)} for i, t in enumerate(lich_tang.TANG)]
     return await run_in_threadpool(lam)
 
@@ -51,6 +51,13 @@ async def xoa_viec(tang: str, viec_id: str):
 @bo_dinh_tuyen.post("/api/tang/{tang}/viec/{viec_id}/chay")
 async def chay_viec_ngay(tang: str, viec_id: str):
     return await run_in_threadpool(lich_tang.chay_ngay, tang, viec_id)
+
+
+@bo_dinh_tuyen.delete("/api/tang/{tang}/viec/{viec_id}/cho")
+async def bo_viec_khoi_hang_cho(tang: str, viec_id: str):
+    if not await run_in_threadpool(lich_tang.bo_cho, tang, viec_id):
+        raise HTTPException(404, "Việc này không còn trong hàng đợi (có thể đã bắt đầu chạy).")
+    return {"ok": True}
 
 
 @bo_dinh_tuyen.get("/api/tang/{tang}/lich-su")

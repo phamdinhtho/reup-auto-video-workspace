@@ -26,6 +26,8 @@ def _tong_ket(lan: dict) -> dict:
     """Kết quả THẬT của một lần chạy quy trình, tính từ trạng thái từng video (các tổng ok/failed của lần chạy chỉ đủ sau khi nó dọn xong). Lỗi cả lần, hoặc
     mọi video đều lỗi, thì ném HTTPException để lần chạy của việc lịch ghi "lỗi" (Điều phối và mục Cần chú ý thấy)."""
     mat = lan.get("status") not in ("running", "done", "cancelled", "error")
+    if lan.get("status") == "queued" and lan.get("finished_at") is None:
+        return {"trang_thai": "van_cho", "ghi_chu": "Quá thời gian chờ, quy trình vẫn trong hàng đợi: xem ở tab Quy trình."}
     if lan.get("status") == "running" and lan.get("finished_at") is None:
         return {"trang_thai": "van_chay", "ghi_chu": "Quá thời gian chờ, quy trình vẫn đang chạy: xem kết quả ở tab Quy trình."}
     if mat:
@@ -48,10 +50,12 @@ def _tong_ket(lan: dict) -> dict:
 
 
 def _chay_quy_trinh(tham_so: dict) -> dict:
-    """Chạy quy trình rồi CHỜ nó xong để ghi kết quả thật (trước đây trả ngay "đã bắt đầu" nên Điều phối luôn hiện thành công)."""
+    """Chạy quy trình rồi CHỜ nó xong để ghi kết quả thật (trước đây trả ngay "đã bắt đầu" nên Điều phối luôn hiện thành công). Máy đang chạy quy trình
+    khác thì quy trình vào hàng đợi của tab Quy trình (20/11/2026, trước đây lỗi 409) và việc này chờ cả lúc nó còn trong hàng: lần chờ mang sẵn mã của
+    lần chạy sau này, nên `lan_chay` theo được từ lúc chờ tới lúc xong; bị bỏ khỏi hàng hoặc không bắt đầu được thì kết thúc với trạng thái tương ứng."""
     from backend.tu_dong_hoa.services import quy_trinh
     ma = tham_so["workflow_id"]
-    lan = quy_trinh.run_now(ma, "auto")              # máy đang chạy quy trình khác thì 409, lần ghi lỗi để người dùng thấy
+    lan = quy_trinh.run_now(ma, "auto")
     mat = {**lan, "status": "khong_ro", "finished_at": time.time()}
     cuoi = cho_xong.cho(lambda: quy_trinh.lan_chay(ma, lan["id"]) or mat,
                         lambda t: t.get("finished_at") is not None and t.get("ranh", True))

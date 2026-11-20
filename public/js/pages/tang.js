@@ -87,6 +87,7 @@ function tgKetQua(loai, l) {
   const o = tgParse(l.ket_qua);
   if (!o) return { state: "done", text: "Xong", msg: tgBrief(l.ket_qua) };
   if (o.trang_thai === "van_chay") return { state: "running", text: "Vẫn đang chạy", msg: o.ghi_chu || "" };
+  if (o.trang_thai === "van_cho") return { state: "none", text: "Vẫn trong hàng đợi", msg: o.ghi_chu || "" };
   // Lần chạy trước 14/11/2026: việc chạy quy trình trả ngay khi vừa bắt đầu (chưa chờ xong) nên kết quả lưu là một lần chạy "running" cũ
   if (o.status === "running") return { state: "none", text: "Đã bắt đầu", msg: "Kết quả của lần đó xem ở trang Quy trình" };
   if (loai === "crawl_mot_kenh" || loai === "quet_kenh" || "luu" in o) {
@@ -254,7 +255,7 @@ function dpWfRow(v) {
       const res = await fetch(`/api/workflows/${encodeURIComponent(v.id)}/run`, { method: "POST" });
       const d = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(typeof d.detail === "string" ? d.detail : "Không chạy được quy trình");
-      toast("Đã bắt đầu chạy quy trình");
+      toast(d.status === "queued" ? `Đang có quy trình khác chạy: đã thêm vào hàng đợi (vị trí ${d.vi_tri})` : "Đã bắt đầu chạy quy trình");
     } catch (e) { toast(e.message); }
     setTimeout(tgLoad, 1500);
   } }, iconEl("ui-play"), "Chạy");
@@ -336,12 +337,22 @@ function tgJobParts(tang, v) {
     catch (e) { toast(e.message); }
     await tgLoad();
   });
-  const chay = tgEl("button", { class: "btn secondary small", type: "button", title: "Chạy ngay một lần", onclick: async (ev) => {
-    ev.currentTarget.disabled = true;
-    try { await tgApi("POST", `/${tang}/viec/${v.id}/chay`); toast("Đã bắt đầu chạy"); }
-    catch (e) { toast(e.message); }
-    setTimeout(tgLoad, 800);
-  } }, iconEl("ui-play"), "Chạy");
+  // Tầng đang bận thì bấm Chạy là XẾP HÀNG (server trả `cho` = vị trí); việc đang chờ thì nút thành "Bỏ chờ"
+  const chay = v.cho
+    ? tgEl("button", { class: "btn secondary small", type: "button", title: "Việc đang chờ tầng rảnh để chạy. Bấm để bỏ khỏi hàng đợi", onclick: async (ev) => {
+      ev.currentTarget.disabled = true;
+      try { await tgApi("DELETE", `/${tang}/viec/${v.id}/cho`); toast("Đã bỏ khỏi hàng đợi"); }
+      catch (e) { toast(e.message); }
+      await tgLoad();
+    } }, iconEl("ui-x"), `Bỏ chờ (thứ ${v.cho})`)
+    : tgEl("button", { class: "btn secondary small", type: "button", title: "Chạy ngay một lần (tầng đang bận thì xếp hàng chờ)", onclick: async (ev) => {
+      ev.currentTarget.disabled = true;
+      try {
+        const d = await tgApi("POST", `/${tang}/viec/${v.id}/chay`);
+        toast(d.cho ? `Tầng đang chạy việc khác: đã xếp hàng (thứ ${d.cho})` : "Đã bắt đầu chạy");
+      } catch (e) { toast(e.message); }
+      setTimeout(tgLoad, 800);
+    } }, iconEl("ui-play"), "Chạy");
   const sua = tgEl("button", { class: "btn secondary small icon-btn", type: "button", title: "Sửa", "aria-label": `Sửa «${v.ten}»`, onclick: () => tgOpenDialog(v, tang) }, iconEl("ui-edit"));
   const xoa = tgEl("button", { class: "btn secondary small icon-btn tg-del", type: "button", title: "Xoá", "aria-label": `Xoá «${v.ten}»`, onclick: async () => {
     if (!(await confirmDialog(`Xoá việc «${v.ten}» và lịch sử chạy của nó?`, { title: "Xoá việc lịch", ok: "Xoá", danger: true }))) return;

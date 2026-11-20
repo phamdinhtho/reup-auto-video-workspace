@@ -166,8 +166,7 @@ function waBody(w) {
     `Chọn video để chạy ngay (${(w.pick || []).length}${st.pending > (w.pick || []).length ? ` trên ${st.pending}` : ""})`,
     (w.pick || []).map((n) => {
       const btn = waBtn("Chạy video này", "secondary", () => waRun(w, [n.id]), "ui-play");
-      btn.disabled = busy;
-      btn.title = busy ? "Quy trình đang chạy, hãy chờ xong hoặc huỷ trước" : "Chỉ xử lý video này, không theo giới hạn video mỗi lần";
+      btn.title = busy ? "Quy trình đang chạy: video này vào hàng đợi, chạy khi lần hiện tại xong" : "Chỉ xử lý video này, không theo giới hạn video mỗi lần";
       return {
         text: n.title || "(Không có tiêu đề)",
         sub: [n.platform, n.channel, n.duration ? formatDuration(n.duration) : "", n.retry && n.error ? n.error : ""].filter(Boolean).join(" · "),
@@ -184,8 +183,7 @@ function waBody(w) {
     if (!id) return;
     await waRun(w, [id]);
   }, "ui-filter");
-  pickFromKhoBtn.disabled = busy;
-  pickFromKhoBtn.title = busy ? "Quy trình đang chạy, hãy chờ xong hoặc huỷ trước" : "Mở Kho để chọn 1 video chạy ngay (không theo giới hạn số video mỗi lần)";
+  pickFromKhoBtn.title = busy ? "Quy trình đang chạy: video chọn từ Kho vào hàng đợi, chạy khi lần hiện tại xong" : "Mở Kho để chọn 1 video chạy ngay (không theo giới hạn số video mỗi lần)";
   pickFromKhoBtn.className += " wfa-pick-kho-btn";
   pick.appendChild(pickFromKhoBtn);
   body.appendChild(pick);
@@ -364,6 +362,12 @@ function waRow(w) {
     const items = (w.run && w.run.items) || [];
     const settled = items.filter((i) => ["done", "error", "paused", "cancelled", "skipped"].includes(i.status)).length;
     state.appendChild(stateBadge("running", w.run.stage ? "Đang lấy video" : `Đang chạy ${settled}/${items.length}`));
+  } else if (w.cho) {
+    // Bấm chạy khi máy đang chạy quy trình khác: lần này chờ trong hàng đợi, tự chạy khi tới lượt
+    state.appendChild(stateBadge("none", `Trong hàng đợi (thứ ${w.cho.vi_tri})`));
+    const t = document.createElement("small");
+    t.textContent = `${w.cho.so_video ? `${w.cho.so_video} video đã chọn · ` : ""}tự chạy khi quy trình trước xong`;
+    state.appendChild(t);
   } else if (last) {
     const bad = last.status === "error" || (last.failed || 0) > 0;
     state.appendChild(stateBadge(bad ? "error" : last.status === "cancelled" ? "paused" : "done",
@@ -396,6 +400,10 @@ function waRow(w) {
     huy.disabled = dangHuy;
     huy.title = dangHuy ? "Đã gửi lệnh huỷ, đang chờ bước đang làm dừng lại" : "Dừng lần chạy này (video đang làm dở về chưa xử lý)";
     acts.appendChild(huy);
+  } else if (w.cho) {
+    const bo = waBtn("Bỏ chờ", "secondary", () => waHuy(w, true), "ui-x");
+    bo.title = "Bỏ quy trình này khỏi hàng đợi (không chạy nữa)";
+    acts.appendChild(bo);
   } else {
     acts.appendChild(waBtn("Chạy ngay", "", () => waRun(w), "ui-play"));
   }

@@ -28,22 +28,28 @@ async function waRun(w, itemIds) {
       : { method: "POST" });
     const d = await jsonOrEmpty(res);
     if (!res.ok) throw new Error(typeof d.detail === "string" ? d.detail : "Không chạy được");
-    toast(chon ? `Đã bắt đầu chạy ${itemIds.length} video đã chọn` : "Đã bắt đầu chạy quy trình");
+    // Máy đang chạy quy trình khác: server xếp lần này vào hàng đợi (status "queued", vi_tri) thay vì báo lỗi như trước
+    if (d.status === "queued") toast(`Đang có quy trình khác chạy: đã thêm vào hàng đợi (thứ ${d.vi_tri}), tự chạy khi tới lượt`);
+    else toast(chon ? `Đã bắt đầu chạy ${itemIds.length} video đã chọn` : "Đã bắt đầu chạy quy trình");
   } catch (e) {
     toast(e.message);
   }
   waLoad();
 }
 
-// Huỷ lần chạy: nút đổi ngay thành "Đang huỷ..." vì server chỉ dừng được khi bước đang làm nhận cờ huỷ (có thể vài giây); lỗi thì báo, không nuốt im lặng
-async function waHuy(w) {
-  wa.huy.add(w.id);
-  waRender();
+// Huỷ lần chạy: nút đổi ngay thành "Đang huỷ..." vì server chỉ dừng được khi bước đang làm nhận cờ huỷ (có thể vài giây); lỗi thì báo, không nuốt im lặng.
+// boCho: quy trình chỉ đang chờ trong hàng đợi, cùng lệnh DELETE bỏ nó khỏi hàng (không có bước nào phải chờ dừng)
+async function waHuy(w, boCho) {
+  if (!boCho) {
+    wa.huy.add(w.id);
+    waRender();
+  }
   try {
     const res = await fetch(`/api/workflows/${encodeURIComponent(w.id)}/run`, { method: "DELETE" });
+    if (res.ok && boCho) toast("Đã bỏ quy trình khỏi hàng đợi");
     if (!res.ok) {
       wa.huy.delete(w.id);
-      if (res.status === 404) toast("Quy trình đã dừng trước khi lệnh huỷ tới");
+      if (res.status === 404) toast(boCho ? "Quy trình không còn trong hàng đợi (có thể đã bắt đầu chạy)" : "Quy trình đã dừng trước khi lệnh huỷ tới");
       else {
         const d = await jsonOrEmpty(res);
         toast(typeof d.detail === "string" ? d.detail : "Không huỷ được, hãy thử lại");

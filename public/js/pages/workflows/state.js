@@ -19,7 +19,7 @@ async function waLoad() {
   for (const id of [...wa.huy]) if (!wa.list.some((w) => w.id === id && w.run && w.run.status === "running")) wa.huy.delete(id);
   waVeKhiRanh();
   clearTimeout(wa.timer);
-  if (wa.list.some((w) => w.run && w.run.status === "running")) wa.timer = setTimeout(waLoad, 2000);
+  if (wa.list.some((w) => (w.run && w.run.status === "running") || w.cho)) wa.timer = setTimeout(waLoad, 2000);   // còn lần chờ: theo dõi tới lúc nó chạy
 }
 
 // Bảng được dựng lại mỗi lần thăm dò (2 giây khi có quy trình đang chạy). Dựng lại ĐÚNG lúc đang nhấn chuột thì nút dưới tay bị thay bằng nút mới và

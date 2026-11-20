@@ -101,26 +101,54 @@ class CaLichTang(unittest.TestCase):
         self.assertEqual(lich_tang.lich_su("xu_ly", tot["id"])[0]["trang_thai"], "xong")
         self.assertIsNotNone(lich_tang.lay("xu_ly", hong["id"])["lan_toi"])          # lỗi vẫn hẹn lần sau
 
-    def test_chay_tay_khong_doi_lich_va_khoa_tang(self):
+    def _cho_tang_ranh(self, tang):
+        for _ in range(200):
+            if not lich_tang.so_dang_cho(tang) and lich_tang._khoa_tang[tang].acquire(blocking=False):
+                lich_tang._khoa_tang[tang].release()
+                return
+            time.sleep(0.05)
+        self.fail(f"tầng {tang} không rảnh")
+
+    def test_chay_tay_khong_doi_lich_va_tang_ban_thi_xep_hang(self):
+        """20/11/2026: tầng đang bận thì bấm Chạy là XẾP HÀNG (trước đây 409); tới lượt thì chạy, trước lượt hẹn giờ."""
         cho, dung = threading.Event(), threading.Event()
         lich_tang.dang_ky("studio", "cham", lambda ts: (dung.set(), cho.wait(5)) and None, "chậm")
         v = lich_tang.tao("studio", "cham", "cham", bat=True)
+        sau = lich_tang.tao("studio", "viec_mau", "việc bấm sau")
         lan_toi = v["lan_toi"]
-        lich_tang.chay_ngay("studio", v["id"])
-        self.assertTrue(dung.wait(5))
-        with self.assertRaises(HTTPException) as c:                                   # tầng đang bận
-            lich_tang.chay_ngay("studio", v["id"])
-        self.assertEqual(c.exception.status_code, 409)
-        self.assertEqual(lich_tang.quet_den_han("studio", time.time() + 99999), 0)  # hẹn giờ cũng nhường
-        cho.set()
-        for _ in range(100):
-            if lich_tang._khoa_tang["studio"].acquire(blocking=False):
-                lich_tang._khoa_tang["studio"].release()
-                break
-            time.sleep(0.05)
+        with mock.patch.object(lich_tang, "NHIP_CHO", 0.02):
+            self.assertIsNone(lich_tang.chay_ngay("studio", v["id"])["cho"])         # tầng rảnh: chạy luôn
+            self.assertTrue(dung.wait(5))
+            self.assertEqual(lich_tang.chay_ngay("studio", sau["id"])["cho"], 1)     # tầng đang bận: xếp hàng, không báo lỗi
+            self.assertEqual(lich_tang.chay_ngay("studio", sau["id"])["cho"], 1)     # bấm lại không xếp trùng
+            self.assertEqual({x["id"]: x["cho"] for x in lich_tang.danh_sach("studio")}, {v["id"]: None, sau["id"]: 1})
+            self.assertEqual(lich_tang.quet_den_han("studio", time.time() + 99999), 0)  # hẹn giờ nhường (tầng bận, còn việc chờ)
+            self.assertEqual(self.goi["studio"], [])
+            cho.set()
+            self._cho_tang_ranh("studio")
+        self.assertEqual(len(self.goi["studio"]), 1)                                  # việc chờ đã chạy khi tầng rảnh
         ls = lich_tang.lich_su("studio", v["id"])
         self.assertEqual((ls[0]["kieu"], ls[0]["trang_thai"]), ("tay", "xong"))
+        self.assertEqual(lich_tang.lich_su("studio", sau["id"])[0]["kieu"], "tay")
         self.assertEqual(lich_tang.lay("studio", v["id"])["lan_toi"], lan_toi)       # chạy tay không dời lịch
+
+    def test_bo_cho_va_xoa_viec_dang_cho_thi_khong_chay(self):
+        cho, dung = threading.Event(), threading.Event()
+        lich_tang.dang_ky("xu_ly", "cham", lambda ts: (dung.set(), cho.wait(5)) and None, "chậm")
+        v = lich_tang.tao("xu_ly", "cham", "cham")
+        a, b, c = (lich_tang.tao("xu_ly", "viec_mau", ten) for ten in ("a", "b", "c"))
+        with mock.patch.object(lich_tang, "NHIP_CHO", 0.02):
+            lich_tang.chay_ngay("xu_ly", v["id"])
+            self.assertTrue(dung.wait(5))
+            self.assertEqual([lich_tang.chay_ngay("xu_ly", x["id"])["cho"] for x in (a, b, c)], [1, 2, 3])
+            self.assertTrue(lich_tang.bo_cho("xu_ly", a["id"]))
+            self.assertFalse(lich_tang.bo_cho("xu_ly", a["id"]))                     # không còn chờ
+            lich_tang.xoa("xu_ly", b["id"])                                           # xoá việc thì bỏ luôn khỏi hàng
+            self.assertEqual(lich_tang.so_dang_cho("xu_ly"), 1)
+            cho.set()
+            self._cho_tang_ranh("xu_ly")
+        self.assertEqual(len(self.goi["xu_ly"]), 1)                                   # chỉ c chạy
+        self.assertEqual(lich_tang.lich_su("xu_ly", a["id"]), [])
 
     def test_lich_su_gioi_han(self):
         v = lich_tang.tao("luu_tru", "viec_mau", "x", bat=True)
