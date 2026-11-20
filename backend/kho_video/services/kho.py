@@ -538,20 +538,6 @@ def get_meta_tags(item_id: str, key: str) -> list | None:
     return None
 
 
-def set_hashtags(item_id: str, tags: list) -> bool:
-    """Ghi hashtag cho một mục (thành phẩm). Danh sách rỗng nghĩa là đã gợi ý mà không có gì (khác None = chưa từng gợi ý)."""
-    if not LIBRARY_ENABLED:
-        return False
-    with _index_lock:
-        items = _load_index()
-        item = next((i for i in items if i.get("id") == item_id), None)
-        if not item:
-            return False
-        item["hashtags"] = [str(t)[:40] for t in tags][:12]
-        _save_index(items)
-        return True
-
-
 def bu_buoc_tang(item_id: str, khoa: str) -> int:
     """Tăng số lần quy trình đã TỰ bù công đoạn `khoa` cho video gốc này (`bu_buoc` = {khoa: số lần}); trả số lần sau khi tăng, 0 nếu không có mục.
     Dùng để chặn vòng lặp: công đoạn bù hoài vẫn thiếu thì dừng, để người xử lý (mục "Cần chú ý" nêu)."""
@@ -1607,7 +1593,7 @@ def add_product(src: Path, title: str, workflow: str, source_id: str, duration: 
         "flow": {"status": "done", "job_id": job_id, "langs": [], "error": None, "at": now, "by": workflow[:80], "attempts": 1},
         "product": {"workflow": workflow[:80], "source_id": source_id},
     }
-    if hashtags is not None:                              # AI gợi ý cùng bước viết tên/mô tả; chưa có thì để trống, lúc đăng sẽ gợi ý bù
+    if hashtags is not None:                              # AI gợi ý ở bước viết tên/mô tả của quy trình; chưa có thì để trống (bước đăng không gọi AI, đăng không hashtag)
         item["hashtags"] = [str(t)[:40] for t in hashtags][:12]
     with _index_lock:
         items = _load_index()

@@ -33,7 +33,7 @@ from urllib.parse import parse_qs, quote, urlparse
 from fastapi import HTTPException
 
 from backend.shared.constants.cau_hinh import THU_MUC_DU_LIEU
-from backend.ai.services import chat_web, chatgpt_web, dich
+from backend.ai.services import chat_web, dich
 from backend.shared.trinh_duyet import trinh_duyet_chung
 from backend.database.luu_tru import doc_json, ghi_json, tao_ma_moi
 from backend.kho_video.services import kho as lib
@@ -1926,22 +1926,11 @@ def _voi_hashtag(mo_ta: str, tags: list) -> str:
     return f"{mo_ta}\n\n{dong}".strip() if dong else mo_ta
 
 
-def _hashtag_cua(muc: dict, tieu_de: str, mo_ta: str, buoc=None) -> list:
-    """Hashtag của thành phẩm: lấy bản AI đã gợi ý ở bước viết tên/mô tả; chưa có (video làm trước khi có tính năng, hoặc video tiếng Việt)
-    thì nhờ ChatGPT gợi ý ngay và lưu lại. ChatGPT chưa bật hoặc lỗi thì không có hashtag (không chặn việc đăng)."""
+def _hashtag_cua(muc: dict) -> list:
+    """Hashtag đã lưu ở thành phẩm (AI gợi ý ở bước "Viết lại tên, mô tả và hashtag" của quy trình). Bước đăng KHÔNG gọi AI (20/11/2026, người dùng:
+    "bước đăng thành phẩm chỉ có đăng video thôi, không làm gì liên quan đến AI"): chưa có hashtag thì đăng không có hashtag."""
     tags = muc.get("hashtags")
-    if isinstance(tags, list):
-        return dich.clean_hashtags(tags)
-    if not (chatgpt_web.van_ban_san_sang() or chat_web.enabled()):
-        return []
-    if buoc:
-        buoc("Đang gợi ý hashtag bằng AI...")
-    try:
-        tags = dich.suggest_hashtags(tieu_de, mo_ta)
-    except Exception:
-        return []
-    lib.set_hashtags(muc["id"], tags)
-    return tags
+    return dich.clean_hashtags(tags) if isinstance(tags, list) else []
 
 
 def _noi_dung(muc: dict) -> tuple:
@@ -2075,7 +2064,7 @@ def _chay_viec(job: dict) -> None:
         if not tep.is_file():
             raise DangLoi("Không còn file video trong Kho.")
         tieu_de, mo_ta = _noi_dung(muc)
-        mo_ta = _voi_hashtag(mo_ta, _hashtag_cua(muc, tieu_de, mo_ta, lambda s: v.update(buoc=s)))
+        mo_ta = _voi_hashtag(mo_ta, _hashtag_cua(muc))
         hien_thi = HIEN_THI.get(HIEN_THI_MAC_DINH, "PUBLIC")
         def buoc(s: str) -> None:
             v.update(buoc=s, cap_nhat=time.time())

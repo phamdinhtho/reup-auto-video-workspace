@@ -962,28 +962,28 @@ class HashtagTest(unittest.TestCase):
         self.assertEqual(dang._cat("mô tả dài\n\nhết, không phải hashtag " * 20, 50), (("mô tả dài\n\nhết, không phải hashtag " * 20)[:50]))
 
     def test_dung_hashtag_ai_da_goi_y_o_buoc_viet_ten(self):
-        with mock.patch.object(dang.dich, "suggest_hashtags", side_effect=AssertionError("không được gọi lại")):
-            self.assertEqual(dang._hashtag_cua({"id": "m1", "hashtags": ["pokemon", "#xuhuong"]}, "T", "D"), ["pokemon", "xuhuong"])
-            self.assertEqual(dang._hashtag_cua({"id": "m1", "hashtags": []}, "T", "D"), [])          # đã gợi ý mà rỗng: không hỏi lại
+        with mock.patch.object(dang.dich, "suggest_hashtags", side_effect=AssertionError("bước đăng không gọi AI")):
+            self.assertEqual(dang._hashtag_cua({"id": "m1", "hashtags": ["pokemon", "#xuhuong"]}), ["pokemon", "xuhuong"])
+            self.assertEqual(dang._hashtag_cua({"id": "m1", "hashtags": []}), [])          # đã gợi ý mà rỗng
 
-    def test_chua_co_hashtag_thi_goi_y_bu_va_luu_lai(self):
-        da_luu = {}
-        buoc = []
-        with mock.patch.object(dang.chatgpt_web, "van_ban_san_sang", return_value=True), \
-                mock.patch.object(dang.dich, "suggest_hashtags", return_value=["pokemon", "charmander"]) as sg, \
-                mock.patch.object(dang.lib, "set_hashtags", side_effect=lambda i, t: da_luu.update({i: t})):
-            self.assertEqual(dang._hashtag_cua({"id": "m1"}, "Tên", "Mô tả", buoc.append), ["pokemon", "charmander"])
-        self.assertEqual(da_luu, {"m1": ["pokemon", "charmander"]})
-        self.assertIn("hashtag", buoc[0])
-        self.assertEqual(sg.call_args.args, ("Tên", "Mô tả"))
+    def test_chua_co_hashtag_thi_dang_khong_hashtag_khong_goi_ai(self):
+        # 20/11/2026: mọi việc AI nằm ở quy trình; bước đăng KHÔNG gợi ý bù dù AI đang bật
+        with mock.patch.object(dang.dich, "suggest_hashtags", side_effect=AssertionError("bước đăng không gọi AI")):
+            self.assertEqual(dang._hashtag_cua({"id": "m1"}), [])
+            self.assertEqual(dang._hashtag_cua({"id": "m1", "hashtags": None}), [])
 
-    def test_ai_tat_hoac_loi_thi_khong_co_hashtag_va_khong_chan_viec_dang(self):
-        with mock.patch.object(dang.chatgpt_web, "van_ban_san_sang", return_value=False):
-            self.assertEqual(dang._hashtag_cua({"id": "m1"}, "T", "D"), [])
-        with mock.patch.object(dang.chatgpt_web, "van_ban_san_sang", return_value=True), \
-                mock.patch.object(dang.dich, "suggest_hashtags", side_effect=RuntimeError("ChatGPT lỗi")), \
-                mock.patch.object(dang.lib, "set_hashtags", side_effect=AssertionError("lỗi thì không lưu")):
-            self.assertEqual(dang._hashtag_cua({"id": "m1"}, "T", "D"), [])
+    def test_buoc_dang_khong_goi_ai(self):
+        """Quy ước của người dùng (20/11/2026): tầng Studio chỉ đăng video, không làm gì liên quan đến AI. Quét mã nguồn ba module đăng thành
+        phẩm: không được gọi hàm AI nào (viết tên/mô tả, hashtag, dịch, ảnh bìa, AI web). `chat_web._launch`/`_shutdown` chỉ là mở trình duyệt."""
+        from pathlib import Path
+        goc = Path(__file__).resolve().parents[2] / "backend"
+        cam = ("suggest_hashtags", "compose_meta", "translate_texts", "_translate_meta", "chatgpt_web", "gemini_web", "grok_web", "meta_web",
+               "qwen_web", "claude_web", "lam_moi_thumbnail", "chu_anh_bia", "chat_web.ask", "chat_web.enabled", "viet_hoa_muc", "dich_som",
+               "dich_dai", "hieu_dinh", "chinh_sua_bai_dang")
+        for tep in ("tu_dong_hoa/services/dang_trinh_duyet.py", "tu_dong_hoa/services/gui_studio.py", "tang/services/tang_studio.py"):
+            ma = (goc / tep).read_text(encoding="utf-8")
+            for ten in cam:
+                self.assertNotIn(ten, ma, f"{tep} gọi AI ({ten}): việc AI phải làm ở quy trình")
 
 
 class CuaSoTt:

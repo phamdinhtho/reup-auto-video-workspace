@@ -19,7 +19,8 @@ def build(platform, opts=None, cues=None, cues_lang=None, cues_by=None, guess=No
          mock.patch.object(quy_trinh, "_stt_ready", return_value=False), \
          mock.patch.object(quy_trinh.chatgpt_web, "van_ban_san_sang", return_value=guess is not None), \
          mock.patch.object(quy_trinh, "guess_language", return_value=guess) as g, \
-         mock.patch.object(quy_trinh, "_translate_meta", return_value=("Tiêu đề", "Mô tả", [])):
+         mock.patch.object(quy_trinh, "_translate_meta", return_value=("Tiêu đề", "Mô tả", [])), \
+         mock.patch.object(quy_trinh, "_goi_y_hashtag", return_value=None):
         req, info = quy_trinh._build_request(item, opts, cues=cues, cues_lang=cues_lang, cues_by=cues_by)
     return req, info, g
 

@@ -382,14 +382,16 @@ class DocChuTichHopTest(unittest.TestCase):
         with mock.patch.object(dich_som, "DICH_SOM", True), mock.patch.object(quy_trinh, "gather_cues", gather), \
                 mock.patch.object(quy_trinh, "_audio_path_of", return_value="x.mp4"), mock.patch.object(quy_trinh.lib, "get_meta_vi", return_value=("Tên", "Mô tả")), \
                 mock.patch.object(quy_trinh, "_nho_chuoi"), mock.patch.object(quy_trinh.lib, "get_meta_tags", return_value=None), \
-                mock.patch.object(quy_trinh, "_speaker_gender", return_value=("Female", None, None)), mock.patch.object(quy_trinh, "_cue_genders", return_value=(None, None)):
+                mock.patch.object(quy_trinh, "_speaker_gender", return_value=("Female", None, None)), mock.patch.object(quy_trinh, "_cue_genders", return_value=(None, None)), \
+                mock.patch.object(quy_trinh, "_goi_y_hashtag", return_value=None):
             quy_trinh._build_request(item, opts)
         self.assertEqual(thay["dich_som_cfg"], {"target": "vi", "genre": "phim", "note": "xưng hô mình", "video": video_context("Tên gốc", "Mô tả gốc")})
         thay.clear()
         with mock.patch.object(dich_som, "DICH_SOM", True), mock.patch.object(quy_trinh, "gather_cues", gather), \
                 mock.patch.object(quy_trinh, "_audio_path_of", return_value="x.mp4"), mock.patch.object(quy_trinh.lib, "get_meta_vi", return_value=("Tên", "Mô tả")), \
                 mock.patch.object(quy_trinh, "_nho_chuoi"), mock.patch.object(quy_trinh.lib, "get_meta_tags", return_value=None), \
-                mock.patch.object(quy_trinh, "_speaker_gender", return_value=("Female", None, None)), mock.patch.object(quy_trinh, "_cue_genders", return_value=(None, None)):
+                mock.patch.object(quy_trinh, "_speaker_gender", return_value=("Female", None, None)), mock.patch.object(quy_trinh, "_cue_genders", return_value=(None, None)), \
+                mock.patch.object(quy_trinh, "_goi_y_hashtag", return_value=None):
             quy_trinh._build_request(item, WorkflowOptions(langs=["en"]))
         self.assertNotIn("dich_som_cfg", thay, "quy trình không dịch ra tiếng Việt thì không dịch sớm")
 

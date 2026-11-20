@@ -152,7 +152,7 @@ class WorkflowMetaChatGptTest(unittest.TestCase):
                 mock.patch.object(quy_trinh, "_translate_meta_plain", return_value=("Tên dịch " * 30, "Mô tả dịch")):
             t, d, tags = quy_trinh._translate_meta("标题", "说明", None, None, CUES)
         self.assertLessEqual(len(t), 100)
-        self.assertEqual((d, tags), ("Mô tả dịch", []))      # dịch thường không có hashtag: lúc đăng sẽ gợi ý bù
+        self.assertEqual((d, tags), ("Mô tả dịch", []))      # dịch thường không có hashtag: bước viết tên gợi ý bù (_goi_y_hashtag)
 
     def test_everything_off_goes_straight_to_plain_translation(self):
         with mock.patch.object(quy_trinh, "_translate_meta_plain", return_value=("Tên", "Mô tả")):

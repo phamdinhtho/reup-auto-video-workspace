@@ -45,7 +45,7 @@ from backend.dung_video.services import anh_bia_moi, bien_tap, chia_video_dai, d
 from backend.phu_de.services import che_phu_de, doc_chu, do_phu_loi, hieu_dinh, moc_phu_de, nguon_loi_goc, phu_de_grok, phu_de_meta, phu_de_qwen
 from backend.ai.services import chatgpt_web, dich_som, grok_web, meta_web, chat_web, qwen_web
 from backend.ai.services.dich import (
-    META_TITLE_MAX, clip_text, compose_meta_chatgpt, compose_meta_deepseek, guess_language, translate_texts, video_context,
+    META_TITLE_MAX, clip_text, compose_meta_chatgpt, compose_meta_deepseek, guess_language, suggest_hashtags, translate_texts, video_context,
 )
 
 
@@ -544,7 +544,7 @@ def _nho_chuoi(item: dict, title: str, title_vi: str) -> None:
 def _translate_meta(title: str, description: str, genre, note, cues: list | None = None, chuoi: dict | None = None) -> tuple:
     """(Tên tối đa 100 ký tự, mô tả, hashtag) tiếng Việt của video. Ưu tiên nhờ AI VIẾT dựa trên tên, mô tả gốc và lời thoại (hashtag
     gợi ý trong cùng lần hỏi); AI chưa bật hoặc lỗi thì dịch từng đoạn bằng bộ dịch thường (giữ xuống dòng, lỗi dịch thì giữ nguyên văn)
-    và hashtag rỗng (lúc đăng sẽ gợi ý bù nếu thành phẩm chưa có).
+    và hashtag rỗng (người gọi gợi ý bù bằng `_goi_y_hashtag`).
     Thứ tự thử: ChatGPT (nếu bật công tắc "Dùng để dịch và viết nội dung", có lời thoại) → DeepSeek (nếu bật, có lời thoại) → dịch thường. Lỗi/hết lượt thì rơi tiếp."""
     if chatgpt_web.van_ban_san_sang():
         try:
@@ -564,6 +564,16 @@ def _translate_meta(title: str, description: str, genre, note, cues: list | None
             pass                                    # rơi về dịch thường bên dưới
     t, d = _translate_meta_plain(title, description, genre, note)
     return clip_text(t, META_TITLE_MAX), d, []
+
+
+def _goi_y_hashtag(ten: str, mo_ta: str) -> list | None:
+    """Gợi ý hashtag khi bước "Viết lại tên, mô tả và hashtag" chưa có (video tiếng Việt giữ tên gốc, bản lưu từ trước khi có hashtag, AI không trả
+    hashtag, dịch thường dự phòng). Mọi việc AI nằm ở quy trình (20/11/2026): bước đăng chỉ dùng hashtag đã lưu ở thành phẩm, không gợi ý bù.
+    AI chưa bật, lỗi hoặc không gợi ý được thì None (thành phẩm đăng không có hashtag)."""
+    try:
+        return suggest_hashtags(ten, mo_ta) or None
+    except Exception:
+        return None
 
 
 def _translate_meta_plain(title: str, description: str, genre, note) -> tuple:
@@ -1193,7 +1203,8 @@ def _build_request(item: dict, opts: WorkflowOptions, run: dict | None = None, c
     # Video tiếng Trung (hoặc không rõ nhưng đến từ nền tảng Trung Quốc): bỏ tiếng gốc, thay bằng tiếng Việt
     drop_orig = known in ("zh", "yue") if known else platform in CN_PLATFORMS
     meta_cached = False
-    hashtags = None                                          # None = chưa gợi ý (video tiếng Việt không qua bước viết tên): lúc đăng sẽ gợi ý bù
+    hashtags = None                                          # None = chưa gợi ý (video tiếng Việt không qua bước viết tên): gợi ý bù ngay trong bước này, bên dưới
+    mkey = None                                              # khoá bộ nhớ đệm tên/mô tả (chỉ video không phải tiếng Việt)
     t_meta = time.time()
     buoc_meta = None                                         # bước con "meta" ghi RUNNING ngay (trang Kết quả thấy thẻ Viết lại tên đang chạy THẬT), xong thì cập nhật tại chỗ
     if buoc_truoc is not None:
@@ -1221,8 +1232,13 @@ def _build_request(item: dict, opts: WorkflowOptions, run: dict | None = None, c
                 raise
             if title and title_vi and title_vi != title:     # dịch được thật (không rơi về nguyên văn do lỗi dịch) thì lưu
                 lib.save_meta_vi(item["id"], mkey, title_vi, desc_vi, hashtags or None)
-            hashtags = hashtags or None                      # rỗng = AI không trả hashtag: coi như chưa gợi ý để lúc đăng gợi ý bù
-    if buoc_meta is not None:                                # công đoạn `meta` (bước độc lập, 16/11/2026): trang Kết quả video thấy tên cũ → tên mới
+            hashtags = hashtags or None                      # rỗng = AI không trả hashtag: coi như chưa gợi ý, gợi ý bù ngay bên dưới
+    if not hashtags:                                         # bước đăng (tầng Studio) không gọi AI nên hashtag phải có từ đây
+        _bao_chu(buoc_truoc, "Đang gợi ý hashtag...")
+        hashtags = _goi_y_hashtag(title_vi, desc_vi)
+        if hashtags and mkey and lib.get_meta_vi(item["id"], mkey):    # có bản lưu tên/mô tả: lưu kèm hashtag để lần chạy lại khỏi hỏi AI
+            lib.save_meta_vi(item["id"], mkey, title_vi, desc_vi, hashtags)
+    if buoc_meta is not None:                               # công đoạn `meta` (bước độc lập, 16/11/2026): trang Kết quả video thấy tên cũ → tên mới
         ct = ("Video đã là tiếng Việt: giữ tên và mô tả gốc" if is_vi else
               (f"Dùng lại bản đã viết · «{title_vi}»" if meta_cached else f"«{title}» → «{title_vi}»"))[:200]
         buoc_meta.update(status="done", detail=ct, seconds=round(time.time() - t_meta, 1))
@@ -1286,6 +1302,11 @@ def _rewrite_meta(item: dict, opts: WorkflowOptions, st: dict) -> tuple:
         st.update(meta="error", meta_error=_error_text(e)[:200] or "Không viết lại được")
         return title, desc, None
     new_title, new_desc = new_title or title, new_desc or desc
+    if not tags:                                             # AI không trả hashtag hoặc bản lưu cũ chưa có: gợi ý bù ở đây, bước đăng không gọi AI
+        st["stage"] = "Đang gợi ý hashtag..."
+        tags = _goi_y_hashtag(new_title, new_desc)
+        if tags and lib.get_meta_vi(item["id"], mkey):
+            lib.save_meta_vi(item["id"], mkey, new_title, new_desc, tags)
     st.update(meta="done" if (new_title, new_desc) != (title, desc) else "same", meta_title=new_title)
     return new_title, new_desc, tags or None
 

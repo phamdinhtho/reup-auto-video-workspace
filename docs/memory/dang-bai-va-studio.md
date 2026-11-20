@@ -88,3 +88,11 @@ Người dùng nhắn: "studio đăng ưu tiên, tiktok, youtube, facebook nếu
 - **Cách hiểu khác chưa làm:** ưu tiên xuyên nhiều thành phẩm (mọi bài TikTok trước, rồi mới YouTube, rồi Facebook). Hiện vẫn lần lượt từng video, xong cả ba nền tảng của video này mới sang video sau. Muốn kiểu kia thì đổi `_hang` thành hàng đợi ưu tiên (`PriorityQueue` theo hạng nền tảng rồi số thứ tự xếp); hỏi người dùng trước vì nó đổi cả thứ tự giữa các video.
 - Test cũ khẳng định thứ tự đăng theo thứ tự tick đã được sửa theo quy tắc mới (`test_mot_nen_tang_loi_khong_chan_nen_tang_kia_va_loi_duoc_giu`: vai lỗi và vai thành công đổi sang YouTube lỗi, Facebook đăng sau; ý nghĩa giữ nguyên).
 - **Lỗi có sẵn, không liên quan:** `tests/tu_dong_hoa/test_bai_dang.py::ChinhSuaAiTest::test_lenh_chi_tra_ve_chu_khong_them_nguon_hay_link` hỏng vì lời nhờ AI (`chinh_sua_bai_dang`) không còn chứa cụm "reply with the post text only" (đã hỏng trước thay đổi này, chưa sửa).
+
+### Bước đăng (tầng Studio) không làm gì liên quan đến AI (20/11/2026)
+
+Người dùng: "có phải mọi bước xử lý đều ở bước quy trình không? ở bước studio tức là bước đăng thành phẩm chỉ có đăng video thôi, không làm gì liên quan đến AI". Rà lại thì chỉ có một chỗ vi phạm: `dang_trinh_duyet._hashtag_cua` nhờ ChatGPT/DeepSeek gợi ý hashtag ngay lúc đăng khi thành phẩm chưa có. Đã chuyển việc đó vào bước "Viết lại tên, mô tả và hashtag" của quy trình (`quy_trinh._goi_y_hashtag`, cả chế độ lồng tiếng lẫn giữ video gốc, cả video tiếng Việt) và gỡ `kho.set_hashtags` (không còn ai gọi).
+
+- **Why:** người dùng muốn mọi việc AI (tốn lượt, chậm, có thể lỗi) xong hết ở quy trình; bước đăng chỉ lấy thành phẩm có sẵn và đăng.
+- **How to apply:** đừng thêm lời gọi AI nào vào `dang_trinh_duyet.py`, `gui_studio.py`, `tang_studio.py`; cần thêm nội dung cho bài đăng thì làm ở quy trình rồi lưu vào thành phẩm. `test_buoc_dang_khong_goi_ai` quét mã ba file này (`chat_web._launch`/`_shutdown` chỉ là mở trình duyệt, được phép). Thành phẩm cũ chưa có hashtag giờ đăng KHÔNG có hashtag. Bật nhãn "nội dung do AI tạo" (`nhan_ai`) chỉ là tick ô trên nền tảng, không phải gọi AI.
+- **Chưa quyết:** tầng Studio vẫn có việc lịch `quet_noi_dung` (tab Nội dung: AI lập kế hoạch, viết bài, tạo ảnh cho bài đăng Page). Đó không phải đăng thành phẩm video nên chưa đụng; đã hỏi người dùng có muốn chuyển nó khỏi tầng Studio không.

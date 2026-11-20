@@ -47,11 +47,45 @@ class RewriteMetaTest(unittest.TestCase):
         st = {}
         with mock.patch.object(quy_trinh.lib, "get_meta_vi", return_value=None), \
                 mock.patch.object(quy_trinh, "_translate_meta", return_value=("Original title", "Original description", [])), \
+                mock.patch.object(quy_trinh, "_goi_y_hashtag", return_value=None), \
                 mock.patch.object(quy_trinh.lib, "save_meta_vi") as save:
             out = quy_trinh._rewrite_meta(ITEM, _opts(), st)
         self.assertEqual(st["meta"], "same")
-        self.assertEqual(out, ("Original title", "Original description", None))   # hashtag rỗng = chưa gợi ý, lúc đăng sẽ gợi ý bù
+        self.assertEqual(out, ("Original title", "Original description", None))   # AI không gợi ý được hashtag: đăng không có hashtag
         save.assert_not_called()
+
+    def test_missing_hashtags_are_suggested_here_not_at_posting(self):
+        """20/11/2026: bước đăng không gọi AI nên hashtag thiếu phải được gợi ý bù ngay trong bước viết tên, và lưu kèm bản tên/mô tả đã viết."""
+        st = {}
+        with mock.patch.object(quy_trinh.lib, "get_meta_vi", side_effect=[None, ("Tên mới", "Mô tả mới")]), \
+                mock.patch.object(quy_trinh, "_translate_meta", return_value=("Tên mới", "Mô tả mới", [])), \
+                mock.patch.object(quy_trinh, "_goi_y_hashtag", return_value=["goi", "y"]) as gy, \
+                mock.patch.object(quy_trinh.lib, "save_meta_vi") as save:
+            out = quy_trinh._rewrite_meta(ITEM, _opts(), st)
+        self.assertEqual(out, ("Tên mới", "Mô tả mới", ["goi", "y"]))
+        gy.assert_called_once_with("Tên mới", "Mô tả mới")
+        self.assertEqual(save.call_args.args[2:5], ("Tên mới", "Mô tả mới", ["goi", "y"]))
+        self.assertEqual(st["meta"], "done")
+
+    def test_cached_without_hashtags_gets_them_once(self):
+        st = {}
+        with mock.patch.object(quy_trinh.lib, "get_meta_vi", return_value=("Tên cũ đã viết", "Mô tả cũ đã viết")), \
+                mock.patch.object(quy_trinh.lib, "get_meta_tags", return_value=None), \
+                mock.patch.object(quy_trinh, "_translate_meta") as tr, \
+                mock.patch.object(quy_trinh, "_goi_y_hashtag", return_value=["moi"]), \
+                mock.patch.object(quy_trinh.lib, "save_meta_vi") as save:
+            out = quy_trinh._rewrite_meta(ITEM, _opts(), st)
+        tr.assert_not_called()
+        self.assertEqual(out, ("Tên cũ đã viết", "Mô tả cũ đã viết", ["moi"]))
+        self.assertEqual(save.call_args.args[2:5], ("Tên cũ đã viết", "Mô tả cũ đã viết", ["moi"]))   # lần chạy lại khỏi hỏi AI
+
+    def test_goi_y_hashtag_never_raises(self):
+        with mock.patch.object(quy_trinh, "suggest_hashtags", side_effect=RuntimeError("ChatGPT lỗi")):
+            self.assertIsNone(quy_trinh._goi_y_hashtag("T", "D"))
+        with mock.patch.object(quy_trinh, "suggest_hashtags", return_value=[]):
+            self.assertIsNone(quy_trinh._goi_y_hashtag("T", "D"))
+        with mock.patch.object(quy_trinh, "suggest_hashtags", return_value=["a"]):
+            self.assertEqual(quy_trinh._goi_y_hashtag("T", "D"), ["a"])
 
     def test_cached_skips_the_writer(self):
         st = {}
