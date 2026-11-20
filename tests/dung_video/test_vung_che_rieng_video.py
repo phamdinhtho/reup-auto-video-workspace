@@ -190,7 +190,7 @@ class ChinhSuaTuDongDungVungRiengTest(DungKho, unittest.TestCase):
         ra = Path(files["video-edited"][0])
         for giay in (0.5, 2.0, 3.5):
             self.assertGreater(self._net_nguon(giay), 5, "video gốc phải có nét ở vật thể")
-            self.assertLess(self._net(ra, giay), 2.0, f"giây {giay}: vật thể chưa bị làm mờ")
+            self.assertLess(self._net(ra, giay), 2.0, f"giây {giay}: vật thể chưa bị xoá (lấp từ viền)")
         self.assertTrue(co_audio(ra))
 
     def _net_nguon(self, giay):

@@ -1195,7 +1195,7 @@ def _buoc_dung_video(job, req, job_dir, base, v, a, done_tracks, src_export, src
                         lst_che, y0_che, cao_che = mat_na
                         cmd += ["-f", "concat", "-safe", "0", "-i", str(lst_che)]
                         steps += che_phu_de.bo_loc(cover.mode, y0_che, cao_che, n + len(done_tracks) + (1 if ov_idx is not None else 0), cur, "[r0]",
-                                                   che_phu_de.ban_kinh_lam_mo(cover.windows, cinfo["height"]))
+                                                   rong=cinfo["width"], cao=cinfo["height"], cua_so=cover.windows)
                     else:                # không dò được: một dải cố định cho cả video
                         region = EditRegion(x=0, y=_mep_tren_dai_che(cover), w=1, h=cover.height, mode=cover.mode)
                         steps.append(_region_filter(region, 0, cur, cinfo["width"], cinfo["height"], 0.0, None))
@@ -2010,7 +2010,7 @@ class _LoiGop(RuntimeError):
 GOP_CHINH_SUA = os.environ.get("DUB_GOP_CHINH_SUA", "1") != "0"          # tắt (=0) để luôn dựng rồi mới chỉnh sửa như trước
 
 _GOC_VI = {"tl": "trái trên", "tr": "phải trên", "bl": "trái dưới", "br": "phải dưới"}
-_CACH_CHE_VI = {"blur": "làm mờ", "box": "hộp đen", "delogo": "xoá logo", "inpaint": "tái tạo nền"}
+_CACH_CHE_VI = {"blur": "xoá chữ (delogo)", "box": "hộp đen", "delogo": "xoá logo", "inpaint": "tái tạo nền"}   # "blur" xoá bằng delogo từ 20/11/2026
 _KHUNG_VI = {"reels": "dọc 9:16", "youtube": "ngang 16:9", "square": "vuông 1:1"}
 _FIT_VI = {"blur": "nền mờ", "crop": "cắt cho vừa khung", "pad": "viền đen"}
 

@@ -108,10 +108,10 @@ function waEditOrigVideo(ctx) {
   const srcLangSel = waOptSelect(langOptions, o.src_lang || "");
   const hasHard = waToggle("Video gốc đã có phụ đề in trên hình", o.hard_subs);
   const hardLangSel = waOptSelect([{ code: "", name: "Giống tiếng nói" }, ...langOptions.slice(1)], o.hard_sub_lang || "");
-  // Quy trình mới dùng dải che mặc định (làm mờ, cao 8%, mép trên ở 67%); quy trình đã lưu giữ đúng giá trị của nó (không có `top` thì theo vị trí mẫu)
+  // Quy trình mới dùng dải che mặc định (xoá bằng delogo, giá trị `blur`; cao 8%, mép trên ở 67%); quy trình đã lưu giữ đúng giá trị của nó (không có `top` thì theo vị trí mẫu)
   const cv = o.cover ? { mode: "box", position: "bottom", height: 0.16, top: null, auto: true, ...o.cover } : { mode: "blur", position: "bottom", height: 0.08, top: 0.67, auto: true };
   const cover = waToggle("Che phụ đề gốc trước khi dựng video", !!o.cover);
-  const coverMode = waOptSelect([{ code: "box", name: "Hộp đen" }, { code: "blur", name: "Làm mờ" }], cv.mode);
+  const coverMode = waOptSelect([{ code: "box", name: "Hộp đen" }, { code: "blur", name: "Xoá (delogo)" }], cv.mode);
   coverMode.value = cv.mode;
   const coverPos = waOptSelect([{ code: "bottom", name: "Phía dưới" }, { code: "middle", name: "Giữa" }, { code: "top", name: "Phía trên" }], cv.position);
   coverPos.value = cv.position;
@@ -530,7 +530,7 @@ function waAutoEditStage(c) {
     }
     const name = document.createElement("b");
     name.textContent = `Vùng ${selected + 1}`;
-    const mode = waOptSelect([{ code: "blur", name: "Làm mờ" }, { code: "box", name: "Hộp đen" }, { code: "delogo", name: "Xoá logo" }], r.mode || "blur");
+    const mode = waOptSelect([{ code: "blur", name: "Xoá chữ" }, { code: "box", name: "Hộp đen" }, { code: "delogo", name: "Xoá logo" }], r.mode || "blur");
     mode.value = r.mode || "blur";
     mode.setAttribute("aria-label", "Cách che vùng đang chọn");
     mode.addEventListener("change", () => { r.mode = mode.value; if (r.mode === "delogo") delete r.replace; paint(); notify(); });
@@ -890,7 +890,7 @@ function waEditAutoEdit(ctx) {
       t.value = x.text;
       t.setAttribute("aria-label", "Chữ cần che");
       t.addEventListener("input", () => { x.text = t.value; });
-      const m = waOptSelect([{ code: "blur", name: "Làm mờ" }, { code: "box", name: "Hộp đen" }], x.mode);
+      const m = waOptSelect([{ code: "blur", name: "Xoá (delogo)" }, { code: "box", name: "Hộp đen" }], x.mode);
       m.value = x.mode;
       m.setAttribute("aria-label", "Cách che");
       m.addEventListener("change", () => { x.mode = m.value; });
@@ -952,7 +952,7 @@ function waEditAutoEdit(ctx) {
   }
   const cgW = waRange(10, 60, 1, Math.round((cgCfg.w || 0.35) * 100), (v) => `${v}% chiều rộng`);
   const cgH = waRange(5, 40, 1, Math.round((cgCfg.h || 0.15) * 100), (v) => `${v}% chiều cao`);
-  const cgMode = waOptSelect([{ code: "blur", name: "Làm mờ" }, { code: "box", name: "Hộp đen" }], cgCfg.mode || "blur");
+  const cgMode = waOptSelect([{ code: "blur", name: "Xoá (delogo)" }, { code: "box", name: "Hộp đen" }], cgCfg.mode || "blur");
   cgMode.value = cgCfg.mode || "blur";
   const cgNote = document.createElement("div");
   cgNote.className = "hint";

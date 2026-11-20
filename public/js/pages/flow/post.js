@@ -8,7 +8,7 @@ const WF_POST_OFF = "Không bật: tick mục \"Chỉnh sửa tự động\" ở
 // Vùng che cố định (AutoEdit.regions): mỗi vùng {x, y, w, h, mode} theo tỉ lệ 0..1 của khung hình video gốc, che suốt video.
 // Nhập bằng % cho dễ đọc. Ô của từng dòng không đặt id (các tính năng quét ô theo id của form, ví dụ preset, không cần biết chúng).
 const WF_REGION_MAX = 6;
-const WF_REGION_MODES = [["blur", "Làm mờ"], ["box", "Hộp đen"], ["delogo", "Xoá logo"]];
+const WF_REGION_MODES = [["blur", "Xoá chữ"], ["box", "Hộp đen"], ["delogo", "Xoá logo"]];   // "blur": xoá bằng delogo từ 20/11/2026
 const WF_REGION_FIELDS = [["x", "Trái"], ["y", "Trên"], ["w", "Rộng"], ["h", "Cao"]];
 const wfRegions = [];
 

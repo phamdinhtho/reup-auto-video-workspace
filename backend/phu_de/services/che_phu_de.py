@@ -2,13 +2,18 @@
 
 Từ kết quả dò vị trí chữ ở từng khung (`vi_tri_chu`) dựng kế hoạch che: các đoạn [bắt đầu, kết thúc, trên, dưới] (giây, tỉ lệ chiều
 cao khung). Khi dựng video, mỗi đoạn là một hình chữ nhật che ở đúng vị trí lúc đó. Làm bằng ảnh mặt nạ (như phụ đề in bằng Pillow):
-một chuỗi ảnh trắng/đen ghép theo thời gian, ffmpeg dùng `alphamerge` để chỉ phần trắng của vùng làm mờ (hoặc hộp đen) được chồng lên
+một chuỗi ảnh trắng/đen ghép theo thời gian, ffmpeg dùng `alphamerge` để chỉ phần trắng của vùng đã xoá chữ (hoặc hộp đen) được chồng lên
 hình. Cách này không bị giới hạn số đoạn (biểu thức `enable=between(...)` dài quá giới hạn dòng lệnh khi có hàng trăm đoạn).
+
+Chế độ `blur` (giao diện ghi "Xoá"): từ 20/11/2026 xoá bằng delogo thay cho làm mờ (người dùng: làm mờ "vẫn còn chữ mờ mờ"), xem `xoa_delogo`. delogo lấp vùng
+bằng điểm ảnh ngay ngoài vùng nên mỗi DẢI CON mà phụ đề từng chiếm được xoá riêng (`cac_dai_con`), không xoá cả vùng bao của mọi đoạn (phụ đề có lúc nhảy
+lên cao thì vùng bao cao gần nửa khung, phần lấp sẽ lấy từ những hàng rất xa).
 """
 
 import math
 from pathlib import Path
 
+from backend.dung_video.services import xoa_delogo
 from backend.phu_de.services import vi_tri_chu
 
 # Khung mẫu i (bộ lọc fps=1/bước, làm tròn mặc định) là hình ở khoảng giây i*bước + bước/2, nên phụ đề thấy ở các khung i..j chắc chắn
@@ -20,6 +25,8 @@ CUNG_VI_TRI = 0.02             # hai khung liền nhau coi là cùng một vị 
 CUNG_CAO = 0.03                # ...và chiều cao dải lệch không quá tỉ lệ này
 LE_DAI = 0.004                 # che rộng thêm quanh dải dò được (tỉ lệ chiều cao)
 CAO_TOI_THIEU = 0.03           # dải che không thấp hơn mức này (tỉ lệ chiều cao)
+DAI_CON_TOI_DA = 6             # số dải con xoá riêng tối đa (mỗi dải thêm một nhánh lọc); nhiều hơn thì gộp hai dải gần nhau nhất
+KHE_GOP_DAI = 6                # hai dải con cách nhau không quá chừng này điểm ảnh thì gộp làm một
 
 
 def _gan(a, b) -> bool:
@@ -65,19 +72,10 @@ def dung_mat_na(cua_so: list, rong: int, cao: int, thu_muc: Path):
     chiều rộng (bao mọi đoạn), mặt nạ trắng ở chỗ cần che. None nếu không có đoạn nào hợp lệ."""
     from PIL import Image, ImageDraw
 
-    doan = []
-    for c in cua_so:
-        try:
-            a, b, tren, duoi = (float(x) for x in c)
-        except (TypeError, ValueError):
-            continue
-        if b > a and 0.0 <= tren < duoi <= 1.0:
-            doan.append((a, b, tren, duoi))
+    doan = _doan_hop_le(cua_so)
     if not doan:
         return None
-    y0 = max(0, int(math.floor(min(d[2] for d in doan) * cao)) // 2 * 2)
-    y1 = min(cao, int(math.ceil(max(d[3] for d in doan) * cao) + 1) // 2 * 2)
-    hh = y1 - y0
+    y0, hh = _vung_xu_ly(doan, cao)
     if hh < 16:
         return None
     thu_muc.mkdir(parents=True, exist_ok=True)
@@ -107,10 +105,8 @@ def dung_mat_na(cua_so: list, rong: int, cao: int, thu_muc: Path):
     return lst, y0, hh
 
 
-def dai_dat_phu_de(cua_so: list | None, dai_co_dinh: tuple):
-    """Hàm (bắt đầu, kết thúc) giây -> (trên, dưới) tỉ lệ chiều cao: dải mà phụ đề MỚI nên nằm vào để trùng chỗ phụ đề gốc bị che.
-    Có đoạn che hợp lệ thì lấy đoạn trùng thời gian nhiều nhất với dòng (không trùng đoạn nào, ví dụ gốc ngừng nói, thì lấy đoạn gần
-    nhất theo thời gian để chữ không nhảy khỏi chỗ cũ); không có thì dùng `dai_co_dinh`."""
+def _doan_hop_le(cua_so: list | None) -> list:
+    """Các đoạn che hợp lệ [(bắt đầu, kết thúc, trên, dưới)] (bỏ dòng hỏng, đoạn ngược, dải ra ngoài khung)."""
     doan = []
     for c in cua_so or []:
         try:
@@ -119,6 +115,42 @@ def dai_dat_phu_de(cua_so: list | None, dai_co_dinh: tuple):
             continue
         if b > a and 0.0 <= tren < duoi <= 1.0:
             doan.append((a, b, tren, duoi))
+    return doan
+
+
+def _vung_xu_ly(doan: list, cao: int) -> tuple:
+    """(y0, chiều cao) của vùng bao mọi đoạn, pixel chẵn."""
+    y0 = max(0, int(math.floor(min(d[2] for d in doan) * cao)) // 2 * 2)
+    y1 = min(cao, int(math.ceil(max(d[3] for d in doan) * cao) + 1) // 2 * 2)
+    return y0, y1 - y0
+
+
+def cac_dai_con(cua_so: list | None, cao: int) -> list:
+    """Các khoảng hàng [trên, dưới) RỜI NHAU (tính từ y0 của vùng xử lý, pixel chẵn, nằm trong [0, cao vùng)) mà phụ đề từng chiếm: gộp các đoạn che
+    chồng hoặc sát nhau (cách nhau không quá KHE_GOP_DAI điểm). Quá DAI_CON_TOI_DA dải thì gộp hai dải có khe nhỏ nhất. Rỗng nếu không có đoạn hợp lệ."""
+    doan = _doan_hop_le(cua_so)
+    if not doan:
+        return []
+    y0, hh = _vung_xu_ly(doan, cao)
+    khoang = sorted({(max(0, math.floor(d[2] * cao) - y0) // 2 * 2, min(hh, (math.ceil(d[3] * cao) - y0 + 1) // 2 * 2)) for d in doan})
+    gop: list = []
+    for t, d in khoang:
+        if gop and t <= gop[-1][1] + KHE_GOP_DAI:
+            gop[-1][1] = max(gop[-1][1], d)
+        else:
+            gop.append([t, d])
+    while len(gop) > DAI_CON_TOI_DA:
+        i = min(range(len(gop) - 1), key=lambda k: gop[k + 1][0] - gop[k][1])
+        gop[i][1] = gop[i + 1][1]
+        del gop[i + 1]
+    return [(t, d) for t, d in gop if d - t >= 2]
+
+
+def dai_dat_phu_de(cua_so: list | None, dai_co_dinh: tuple):
+    """Hàm (bắt đầu, kết thúc) giây -> (trên, dưới) tỉ lệ chiều cao: dải mà phụ đề MỚI nên nằm vào để trùng chỗ phụ đề gốc bị che.
+    Có đoạn che hợp lệ thì lấy đoạn trùng thời gian nhiều nhất với dòng (không trùng đoạn nào, ví dụ gốc ngừng nói, thì lấy đoạn gần
+    nhất theo thời gian để chữ không nhảy khỏi chỗ cũ); không có thì dùng `dai_co_dinh`."""
+    doan = _doan_hop_le(cua_so)
 
     def tim(bat_dau: float, ket_thuc: float) -> tuple:
         if not doan:
@@ -128,22 +160,34 @@ def dai_dat_phu_de(cua_so: list | None, dai_co_dinh: tuple):
     return tim
 
 
-def ban_kinh_lam_mo(cua_so: list, cao: int) -> int:
-    """Bán kính làm mờ theo chiều cao dải che điển hình (không theo cả vùng xử lý, nếu không hình bị mờ thành một mảng màu phẳng):
-    bằng 1/5 chiều cao một dải, như bộ lọc che chữ ở tab Chỉnh sửa."""
-    cao_dai = sorted((c[3] - c[2]) * cao for c in cua_so)
-    return max(2, round(cao_dai[len(cao_dai) // 2] / 5)) if cao_dai else 4
-
-
-def bo_loc(che_do: str, y0: int, hh: int, chi_so_mat_na: int, nguon: str = "[0:v:0]", ra: str = "[r0]", ban_kinh: int = 8) -> list:
-    """Các bước lọc ffmpeg che theo mặt nạ: cắt vùng [y0, y0+hh), làm mờ (hoặc hộp đen), chỉ phần trắng của mặt nạ (đầu vào số
-    `chi_so_mat_na`) được chồng lại lên hình gốc. Kết quả mang nhãn `ra`."""
-    hieu_ung = "drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill" if che_do == "box" else f"boxblur=luma_radius={max(2, ban_kinh)}:luma_power=3"
-    return [f"{nguon}split[cpa][cpb]",
-            f"[cpb]crop=iw:{hh}:0:{y0},{hieu_ung}[cpc]",
-            f"[{chi_so_mat_na}:v]format=gray[cpm]",
-            "[cpc][cpm]alphamerge[cpd]",
-            f"[cpa][cpd]overlay=0:{y0}:eof_action=pass{ra}"]
+def bo_loc(che_do: str, y0: int, hh: int, chi_so_mat_na: int, nguon: str = "[0:v:0]", ra: str = "[r0]", rong: int | None = None,
+           cao: int | None = None, cua_so: list | None = None) -> list:
+    """Các bước lọc ffmpeg che theo mặt nạ (đầu vào số `chi_so_mat_na`, cỡ rong x hh; vùng xử lý là các hàng [y0, y0+hh)); kết quả mang nhãn `ra`.
+    `box`: phủ đen cả vùng xử lý, chỉ phần trắng của mặt nạ được chồng lên. Chế độ khác (`blur`, giao diện "Xoá"): mỗi dải con của `cua_so`
+    (`cac_dai_con`) xoá bằng delogo trên hình đầy đủ rồi cắt ra, ghép với đúng các hàng tương ứng của mặt nạ, chồng lần lượt lên hình;
+    cần `rong`, `cao` (cỡ hình) để đặt delogo."""
+    if che_do == "box":
+        return [f"{nguon}split[cpa][cpb]",
+                f"[cpb]crop=iw:{hh}:0:{y0},drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill[cpc]",
+                f"[{chi_so_mat_na}:v]format=gray[cpm]",
+                "[cpc][cpm]alphamerge[cpd]",
+                f"[cpa][cpd]overlay=0:{y0}:eof_action=pass{ra}"]
+    if not rong or not cao:
+        raise ValueError("Xoá phụ đề bằng delogo cần cỡ hình (rong, cao)")
+    dai = [(t, d) for t, d in (cac_dai_con(cua_so, cao) if cua_so else [(0, hh)]) if d <= hh] or [(0, hh)]
+    n = len(dai)
+    buoc = [f"{nguon}split={n + 1}[cpa]" + "".join(f"[cpx{k}]" for k in range(n)),
+            f"[{chi_so_mat_na}:v]format=gray" + (f",split={n}" if n > 1 else "") + "".join(f"[cpm{k}]" for k in range(n))]
+    hien = "[cpa]"
+    for k, (t, d) in enumerate(dai):
+        y, h = y0 + t, d - t
+        nhan_ra = ra if k == n - 1 else f"[cpo{k}]"
+        buoc += [xoa_delogo.bo_loc_vung(f"[cpx{k}]", f"[cpc{k}]", 0, y, rong, h, rong, cao),
+                 f"[cpm{k}]crop={rong}:{h}:0:{t}[cpn{k}]",
+                 f"[cpc{k}][cpn{k}]alphamerge[cpd{k}]",
+                 f"{hien}[cpd{k}]overlay=0:{y}:eof_action=pass{nhan_ra}"]
+        hien = nhan_ra
+    return buoc
 
 
 def cua_so_cho_muc(item: dict, job: dict | None = None, tien_do=None) -> list | None:

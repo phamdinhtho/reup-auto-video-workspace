@@ -14,7 +14,7 @@ import random
 
 from backend.dung_video.models.chinh_sua import ComposeJob, EditJob, SubStyle
 from backend.phu_de.services import dot_phu_de
-from backend.dung_video.services import che_theo_cua_so
+from backend.dung_video.services import che_theo_cua_so, xoa_delogo
 from backend.shared.tac_vu.co_so_tac_vu import _cac_tac_vu, _khe_bien_tap, _lay_bo_loc_ffmpeg, _tuy_chon_dau_vao_ffmpeg, _do_file, _giai_nguon, _ghi_srt
 
 
@@ -156,8 +156,8 @@ def _region_filter(r, i: int, src: str, width: int, height: int, offset: float, 
         return f"{src}drawbox=x={x}:y={y}:w={w}:h={h}:color=black:t=fill{en}[r{i}]"
     if r.mode == "delogo":
         return f"{src}delogo=x={x}:y={y}:w={w}:h={h}{en}[r{i}]"
-    radius = max(2, min(w, h) // 5)                        # bán kính làm mờ không được vượt 1/4 cạnh ngắn (mặt phẳng màu)
-    return (f"{src}split[s{i}a][s{i}b];[s{i}b]crop={w}:{h}:{x}:{y},boxblur=luma_radius={radius}:luma_power=3[s{i}c];"
+    # "blur" (giao diện ghi "Xoá chữ"): từ 20/11/2026 xoá bằng delogo thay cho làm mờ (làm mờ còn dáng chữ), vùng rộng làm mịn thêm (`xoa_delogo`)
+    return (f"{src}split[s{i}a][s{i}b];" + xoa_delogo.bo_loc_vung(f"[s{i}b]", f"[s{i}c]", x, y, w, h, width, height) + ";"
             f"[s{i}a][s{i}c]overlay={x}:{y}{en}[r{i}]")
 
 

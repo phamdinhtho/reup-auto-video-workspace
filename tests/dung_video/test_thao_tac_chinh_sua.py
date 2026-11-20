@@ -28,9 +28,9 @@ class ThaoTacChinhSuaTest(unittest.TestCase):
         self.assertEqual([o["key"] for o in ops], ["trim", "regions", "texts", "corners", "logo", "watermark"])
         mo_ta = {o["key"]: o["detail"] for o in ops}
         self.assertEqual(mo_ta["trim"], "bỏ 3 giây đầu, bỏ 5 giây cuối")
-        self.assertEqual(mo_ta["regions"], "2 vùng: 1 hộp đen, 1 làm mờ")
+        self.assertEqual(mo_ta["regions"], "2 vùng: 1 hộp đen, 1 xoá chữ (delogo)")
         self.assertIn("«Nâu ReviewPhim»", mo_ta["texts"])
-        self.assertEqual(mo_ta["corners"], "góc trái trên, phải dưới · làm mờ")
+        self.assertEqual(mo_ta["corners"], "góc trái trên, phải dưới · xoá chữ (delogo)")
         self.assertEqual(mo_ta["logo"], "góc phải dưới, cỡ 20% chiều rộng")
         self.assertEqual(mo_ta["watermark"], "«Thơ Phạm Review»")
         self.assertTrue(all(o["status"] == "pending" for o in ops))

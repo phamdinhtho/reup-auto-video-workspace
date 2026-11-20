@@ -1,6 +1,7 @@
 // Trình chỉnh sửa: che vùng cố định và vùng theo vật thể (renderRegions, addRegion, dragRegion, trackRegion).
 /* --- Che chữ gốc --- */
-const REGION_MODES = { blur: "Làm mờ", box: "Che đen", delogo: "Xoá logo", inpaint: "Tái tạo (inpaint)" };
+// "blur" giữ tên cũ trong dữ liệu nhưng từ 20/11/2026 xoá bằng delogo (vùng rộng làm mịn thêm), không còn làm mờ
+const REGION_MODES = { blur: "Xoá chữ", box: "Che đen", delogo: "Xoá logo", inpaint: "Tái tạo (inpaint)" };
 const REGION_MAX = 6;
 const REGION_TRACK_MARGIN = 0.06;     // khớp LE_THEO_DOI ở backend/dung_video/services/che_vung_dong.py: vùng theo vật thể được nới mỗi cạnh chừng này khi xuất
 const REGION_TRACK_GRACE = 0.07;      // khớp DT_PHAN_CUNG ở che_vung_dong.py: còn hiệu lực chừng này giây sau điểm theo dõi cuối
@@ -132,7 +133,7 @@ function renderRegions() {
     $("e-reg-note").textContent = ed.regions.some((r) => r.mode === "inpaint")
       ? "Tái tạo (inpaint) dựng lại vùng từ nền xung quanh, xử lý từng khung hình nên xuất lâu hơn; hợp với vùng nhỏ trên nền đơn giản."
       : ed.regions.some((r) => r.mode === "delogo")
-        ? "Chế độ Xoá logo hợp với logo nhỏ ở góc; chữ lớn hoặc dài nên dùng làm mờ hoặc che đen."
+        ? "Chế độ Xoá logo hợp với logo nhỏ ở góc; chữ lớn hoặc dài nên dùng Xoá chữ (làm mịn thêm phần lấp) hoặc che đen."
         : "";
   }
   for (const id of ["e-reg-auto", "e-reg-sub", "e-reg-logo", "e-reg-obj"]) $(id).disabled = ed.regions.length >= REGION_MAX;

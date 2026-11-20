@@ -120,16 +120,37 @@ class MatNa(unittest.TestCase):
             self.assertEqual(text.count("duration"), 3)       # 0-1,5 | 1,5-2 (hai dải) | 2-4
             self.assertEqual(len(list(Path(d).glob("m*.png"))), 3)
 
-    def test_ban_kinh_lam_mo_theo_dai_chu_khong_theo_ca_vung(self):
-        self.assertEqual(che_phu_de.ban_kinh_lam_mo([[0, 1, 0.70, 0.76]], 1920), round(0.06 * 1920 / 5))
-        self.assertGreaterEqual(che_phu_de.ban_kinh_lam_mo([], 1920), 2)
+    def test_dai_con_gop_doan_chong_nhau_tach_doan_xa(self):
+        """Phụ đề ở đáy (2 vị trí sát nhau) và có lúc nhảy lên trên: hai dải con rời nhau, không một dải bao cao gần cả khung."""
+        cs = [[0, 1, 0.70, 0.76], [1, 2, 0.72, 0.78], [2, 3, 0.10, 0.15]]
+        dai = che_phu_de.cac_dai_con(cs, 1000)
+        self.assertEqual(len(dai), 2)
+        y0 = 100                                                   # vùng xử lý bắt đầu ở 0.10 * 1000
+        (t1, d1), (t2, d2) = dai
+        self.assertLessEqual(t1 + y0, 100)
+        self.assertGreaterEqual(d1 + y0, 150)
+        self.assertLessEqual(t2 + y0, 700)
+        self.assertGreaterEqual(d2 + y0, 780)
+        self.assertTrue(all(v % 2 == 0 for v in (t1, d1, t2, d2)))
+        self.assertEqual(che_phu_de.cac_dai_con([], 1000), [])
 
-    def test_bo_loc(self):
-        steps = che_phu_de.bo_loc("blur", 800, 200, 2, "[0:v:0]", "[r0]", 9)
-        self.assertIn("boxblur=luma_radius=9", ";".join(steps))
-        self.assertIn("[2:v]format=gray", ";".join(steps))
+    def test_dai_con_qua_nhieu_thi_gop_khe_nho_nhat(self):
+        cs = [[k, k + 1, 0.05 + 0.1 * k, 0.08 + 0.1 * k] for k in range(9)]
+        self.assertEqual(len(che_phu_de.cac_dai_con(cs, 1000)), che_phu_de.DAI_CON_TOI_DA)
+
+    def test_bo_loc_xoa_bang_delogo_tung_dai_con(self):
+        cs = [[0, 1, 0.70, 0.76], [2, 3, 0.10, 0.15]]
+        y0, hh = 100, 662
+        steps = che_phu_de.bo_loc("blur", y0, hh, 2, "[0:v:0]", "[r0]", rong=1920, cao=1000, cua_so=cs)
+        loc = ";".join(steps)
+        self.assertNotIn("boxblur=luma_radius=9", loc)
+        self.assertEqual(loc.count("delogo="), 2)                  # mỗi dải con một lần xoá, không xoá cả vùng bao
+        self.assertIn("[2:v]format=gray,split=2", loc)
+        self.assertIn("delogo=x=1:y=100:w=1918:", loc)             # delogo cách mép trái/phải 1 điểm
         self.assertTrue(steps[-1].endswith("[r0]"))
         self.assertIn("drawbox", ";".join(che_phu_de.bo_loc("box", 0, 100, 1)))
+        with self.assertRaises(ValueError):
+            che_phu_de.bo_loc("blur", 0, 100, 1)                   # xoá cần cỡ hình
 
 
 @unittest.skipUnless(FFMPEG, "máy không có ffmpeg")
@@ -162,6 +183,36 @@ class CheBangFfmpeg(unittest.TestCase):
             tren_dai = trong[int(0.30 * h):int(0.40 * h)]
             self.assertLess(np.abs(tren_dai - goc_trong[int(0.30 * h):int(0.40 * h)]).mean(), 6)   # ngoài dải: giữ nguyên
             self.assertLess(np.abs(ngoai_dai[:int(0.60 * h)] - goc_trong[:int(0.60 * h)]).mean(), 6)
+
+    def test_xoa_bang_delogo_khong_con_net_chu(self):
+        """Chế độ `blur` (giao diện "Xoá", 20/11/2026): nét chữ trắng trong dải mất hẳn (không còn điểm sáng như làm mờ), ngoài dải và ngoài đoạn giữ nguyên.
+        Có thêm một đoạn che ở trên cao để kiểm nhánh nhiều dải con."""
+        w, h = 360, 640
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            src = d / "src.mp4"
+            net = ",".join(f"drawbox=x={40 + 28 * k}:y={int(0.72 * h)}:w=10:h={int(0.04 * h)}:color=white:t=fill:enable='between(t,1,2)'" for k in range(10))
+            subprocess.run([FFMPEG, "-y", "-loglevel", "error", "-f", "lavfi", "-i", f"color=c=gray:s={w}x{h}:r=25:d=3,drawgrid=w=12:h=12:t=1:c=0x404040,{net}",
+                            "-pix_fmt", "yuv420p", str(src)], check=True)
+            cs = [[1.0, 2.0, 0.70, 0.78], [2.2, 2.8, 0.10, 0.15]]
+            lst, y0, hh = che_phu_de.dung_mat_na(cs, w, h, d / "m")
+            steps = che_phu_de.bo_loc("blur", y0, hh, 1, "[0:v:0]", "[r0]", rong=w, cao=h, cua_so=cs)
+            out = d / "out.mp4"
+            r = subprocess.run([FFMPEG, "-y", "-loglevel", "error", "-i", str(src), "-f", "concat", "-safe", "0", "-i", str(lst),
+                                "-filter_complex", ";".join(steps), "-map", "[r0]", "-c:v", "libx264", "-crf", "12", "-t", "3", str(out)],
+                               capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr[-400:])
+
+            def xam(path, t):
+                raw = subprocess.run([FFMPEG, "-loglevel", "error", "-ss", str(t), "-i", str(path), "-frames:v", "1", "-f", "rawvideo",
+                                      "-pix_fmt", "gray", "-"], capture_output=True).stdout
+                return np.frombuffer(raw, np.uint8).reshape(h, w).astype(int)
+            goc, ra = xam(src, 1.5), xam(out, 1.5)
+            dai = slice(int(0.72 * h), int(0.76 * h))
+            self.assertGreater((goc[dai] > 230).sum(), 500)                          # gốc: có nét chữ trắng
+            self.assertEqual((ra[dai] > 200).sum(), 0)                                # đã xoá: không còn điểm sáng nào
+            self.assertLess(np.abs(ra[: int(0.60 * h)] - goc[: int(0.60 * h)]).mean(), 4)   # ngoài dải: giữ nguyên
+            self.assertLess(np.abs(xam(out, 0.4) - xam(src, 0.4)).mean(), 4)        # ngoài đoạn che: giữ nguyên
 
 
 from backend.dung_video.models.chinh_sua import EditSource

@@ -225,7 +225,7 @@
                         <label class="check"><input id="wf-cover-auto" type="checkbox" checked autocomplete="off"> Tự dò vị trí phụ đề từng lúc (khuyên dùng)</label>
                         <div class="hint" data-tip>Phụ đề gốc hay nhảy lên xuống: máy tự tìm chỗ chữ nằm ở từng khung hình rồi che đúng chỗ đó, đúng lúc đó. Không dò được chữ (kiểu chữ lạ) thì che dải cố định ở mục bên dưới; bỏ tick để tự canh dải cố định.</div>
                         <div class="wf-head"><label class="flabel" for="wf-cover-mode">Cách che</label>
-                          <select id="wf-cover-mode" autocomplete="off"><option value="box">Hộp đen</option><option value="blur" selected>Làm mờ</option></select>
+                          <select id="wf-cover-mode" autocomplete="off"><option value="box">Hộp đen</option><option value="blur" selected>Xoá (delogo)</option></select>
                         </div>
                         <div id="wf-cover-fixed" class="wf-sub" hidden>
                         <div class="wf-head"><label class="flabel" for="wf-cover-pos">Vị trí phụ đề gốc</label>
@@ -293,7 +293,7 @@
                       <div id="wf-edit-reg-sub" class="wf-sub" hidden>
                         <div id="wf-edit-reg-list" class="wf-reg-list"></div>
                         <div><button id="wf-edit-reg-add" type="button" class="btn secondary small">＋ Thêm vùng che</button></div>
-                        <div class="hint" data-tip>Mỗi vùng là một khung chữ nhật, tính theo % khung hình của video gốc (trước khi đổi khung hình), che suốt video. Mở video trong Kho để xem logo nằm ở góc nào. "Xoá logo" nội suy pixel từ viền quanh vùng nên hợp với logo nhỏ trên nền đơn giản; "Làm mờ" và "Hộp đen" che kín hơn nhưng để lại vết. Tối đa 6 vùng.</div>
+                        <div class="hint" data-tip>Mỗi vùng là một khung chữ nhật, tính theo % khung hình của video gốc (trước khi đổi khung hình), che suốt video. Mở video trong Kho để xem logo nằm ở góc nào. "Xoá logo" và "Xoá chữ" nội suy pixel từ viền quanh vùng (không còn dáng chữ); "Xoá chữ" làm mịn thêm phần lấp, hợp với dòng chữ dài. "Hộp đen" che kín nhưng để lại vết. Tối đa 6 vùng.</div>
                       </div>
                       <div class="hint" data-tip>Logo và chữ watermark cấu hình ở trang Quy trình (quy trình theo lịch); ở đây chỉnh khung hình, điểm cắt và vùng che cố định. Video nào đã lưu vùng che theo vật thể (tab Chỉnh sửa, nút "Lưu vùng theo vật thể cho video này") thì các vùng đó được che thêm khi chạy video ấy, miễn là mục này đang bật.</div>
                     </div>

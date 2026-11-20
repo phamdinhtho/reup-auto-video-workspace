@@ -3,27 +3,23 @@
 Một vùng theo lịch (`EditRegion.windows`: nhiều hộp, mỗi hộp có một đoạn thời gian; hoặc một vùng cố định có `replace`) được đổi thành:
  - một chuỗi ảnh MẶT NẠ (ffconcat, mỗi đoạn một ảnh xám độ phân giải thấp, trắng ở chỗ cần che),
  - nếu có chữ đè: một chuỗi ảnh chữ (RGBA, cùng cỡ vùng bao) vẽ sẵn chữ mới vừa khít từng hộp.
-Bộ lọc ffmpeg (`bo_loc`) cắt VÙNG BAO của mọi hộp, làm mờ (thu nhỏ rồi phóng lại cho nhanh) hoặc phủ đen, chỉ phần trắng của mặt nạ được chồng lại lên hình, rồi đặt chữ đè lên trên.
+Bộ lọc ffmpeg (`bo_loc`) lấy VÙNG BAO của mọi hộp, xoá chữ bằng delogo (`xoa_delogo`, từ 20/11/2026 thay cho làm mờ) hoặc phủ đen, chỉ phần trắng của mặt nạ được chồng lại lên hình, rồi đặt chữ đè lên trên.
 Cả video vẫn chỉ mã hoá MỘT lần trong lệnh ffmpeg chính (cùng kỹ thuật `phu_de/che_phu_de`), nên thời gian render gần như không đổi; không dùng cách OpenCV từng khung
 (`che_vung_dong`, mã hoá hai lần) vì chậm hơn nhiều.
 """
 
 import math
 from pathlib import Path
-import statistics
 
 from fastapi import HTTPException
 
+from backend.dung_video.services import xoa_delogo
 from backend.phu_de.services import dot_phu_de
 
 
 HE_SO_MAT_NA = 4            # mặt nạ vẽ nhỏ đi chừng này lần rồi ffmpeg phóng lại (viền mềm, ghi ảnh nhanh)
 LE_MAT_NA = 1               # ô mặt nạ nới thêm mỗi cạnh để không hở viền sau khi phóng lại
 THOI_GIAN_MAC_DINH = 36000.0   # video không biết thời lượng: đoạn cuối kéo dài chừng này (ffmpeg dừng theo luồng hình chính)
-# `boxblur=1:1` cần mỗi cạnh của hình đã thu nhỏ từ chừng này điểm trở lên (kênh màu 4:2:0 chỉ còn một nửa); nhỏ hơn thì ffmpeg từ chối CẢ lệnh
-# ("Invalid chroma_param radius value 1", rồi "Nothing was written into output file ... received no packets"). Đã đo với ffmpeg 9.0.2 (15/11/2026):
-# 5 điểm lỗi, 6 điểm trở lên chạy được ở yuv420p, yuva420p, yuv420p10le. Hộp chữ đứng yên (chữ ở góc) luôn thu về 2 đến 3 điểm nên trước đây luôn lỗi.
-BOXBLUR_CANH_TOI_THIEU = 6
 
 
 def _chan(n: float) -> int:
@@ -61,7 +57,7 @@ def _hinh_chu_de(replace, thu_muc: Path):
 
 
 def chuan_bi(r, rong: int, cao: int, offset: float, tong: float, thu_muc: Path):
-    """Ghi các ảnh mặt nạ (và ảnh chữ đè) cho vùng `r`. Trả dict {mat_na, chu, x, y, w, h, mode, he_so} hoặc None khi không có đoạn hợp lệ.
+    """Ghi các ảnh mặt nạ (và ảnh chữ đè) cho vùng `r`. Trả dict {mat_na, chu, x, y, w, h, mode, rong, cao} hoặc None khi không có đoạn hợp lệ.
     `mat_na`/`chu` là đường dẫn danh sách ffconcat; (x, y, w, h) là vùng bao tính bằng pixel chẵn."""
     from PIL import Image, ImageDraw
 
@@ -124,25 +120,21 @@ def chuan_bi(r, rong: int, cao: int, offset: float, tong: float, thu_muc: Path):
         dong_c.append(f"file {cuoi_c}")
         lst_c = thu_muc / "chu.ffconcat"
         lst_c.write_text("\n".join(dong_c) + "\n", encoding="utf-8")
-    nho_nhat = statistics.median(min(d[4] - d[2], d[5] - d[3]) for d in doan)         # cạnh ngắn điển hình của hộp (≈ chiều cao dòng chữ)
-    he_so = max(2, min(12, round(nho_nhat / 3)))                                        # làm mờ bằng thu nhỏ: chữ cao ~3 điểm ảnh thì không đọc được
-    return {"mat_na": lst_m, "chu": lst_c, "x": bx0, "y": by0, "w": bw, "h": bh, "mode": r.mode, "he_so": he_so}
+    return {"mat_na": lst_m, "chu": lst_c, "x": bx0, "y": by0, "w": bw, "h": bh, "mode": r.mode, "rong": rong, "cao": cao}
 
 
 def bo_loc(lop: dict, nguon: str, ra: str, nhan: str) -> list:
     """Các bước lọc ffmpeg che theo mặt nạ rồi đặt chữ đè. `lop` đã có thêm `i_mat_na` (và `i_chu` nếu có chữ đè): số thứ tự đầu vào ffmpeg."""
     x, y, w, h = lop["x"], lop["y"], lop["w"], lop["h"]
     if lop["mode"] == "box":
-        hieu_ung = "drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill"
+        cat = f"[{nhan}b]crop={w}:{h}:{x}:{y},drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill[{nhan}c]"
     else:
-        f = lop["he_so"]
-        nw, nh = max(2, w // f), max(2, h // f)
-        # Thu nhỏ tới mức chữ chỉ còn vài điểm đã đủ để không đọc được; boxblur chỉ làm mịn thêm và chỉ thêm khi hình đủ lớn cho nó (xem BOXBLUR_CANH_TOI_THIEU)
-        lam_min = ",boxblur=1:1" if min(nw, nh) >= BOXBLUR_CANH_TOI_THIEU else ""
-        hieu_ung = f"scale={nw}:{nh}{lam_min},scale={w}:{h}:flags=bilinear"
+        # "blur" (giao diện ghi "Xoá"): xoá bằng delogo trên hình đầy đủ rồi mới cắt vùng bao, để phần lấp nội suy từ điểm ảnh thật ngay ngoài vùng.
+        # Trước 20/11/2026 là làm mờ bằng thu nhỏ rồi phóng lại: chữ không đọc được nhưng vẫn thấy dáng chữ mờ mờ.
+        cat = xoa_delogo.bo_loc_vung(f"[{nhan}b]", f"[{nhan}c]", x, y, w, h, lop["rong"], lop["cao"])
     sau_che = f"[{nhan}d]" if lop.get("i_chu") is not None else ra
     buoc = [f"{nguon}split[{nhan}a][{nhan}b]",
-            f"[{nhan}b]crop={w}:{h}:{x}:{y},{hieu_ung}[{nhan}c]",
+            cat,
             f"[{lop['i_mat_na']}:v]scale={w}:{h}:flags=bilinear,format=gray[{nhan}m]",
             f"[{nhan}c][{nhan}m]alphamerge[{nhan}e]",
             f"[{nhan}a][{nhan}e]overlay={x}:{y}:eof_action=pass{sau_che}"]

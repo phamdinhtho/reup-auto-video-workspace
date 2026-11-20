@@ -32,7 +32,7 @@ Mô hình tải vào thư mục thường (`local_dir`, ~570 MB), **không** dù
 
 ### Theo dõi vật thể (tab Chỉnh sửa, tuỳ chọn)
 
-Nút "Vật thể (theo dõi)" ở mục "Xoá chữ & logo gốc" cho khoanh một vật thể rồi che theo nó (làm mờ, che đen hoặc tái tạo bằng OpenCV). Cần `opencv-python-headless` và `numpy` (có sẵn trong `requirements-local.txt`) và nên có **mô hình theo dõi ViT** của OpenCV Zoo (~0,7 MB, một file ONNX). Không có file này vẫn chạy được bằng bộ theo dõi dự phòng `TrackerMIL` của OpenCV nhưng kém chính xác hơn, giao diện sẽ ghi rõ. Tải trên Windows (ổ D cùng ổ với dự án như các công cụ khác):
+Nút "Vật thể (theo dõi)" ở mục "Xoá chữ & logo gốc" cho khoanh một vật thể rồi che theo nó (xoá chữ bằng cách lấp từ viền, che đen hoặc tái tạo bằng OpenCV). Cần `opencv-python-headless` và `numpy` (có sẵn trong `requirements-local.txt`) và nên có **mô hình theo dõi ViT** của OpenCV Zoo (~0,7 MB, một file ONNX). Không có file này vẫn chạy được bằng bộ theo dõi dự phòng `TrackerMIL` của OpenCV nhưng kém chính xác hơn, giao diện sẽ ghi rõ. Tải trên Windows (ổ D cùng ổ với dự án như các công cụ khác):
 
 ```powershell
 New-Item -ItemType Directory -Force D:\Tools\tracker

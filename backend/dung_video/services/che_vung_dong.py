@@ -10,6 +10,7 @@ import subprocess
 
 from backend.shared.tac_vu.co_so_tac_vu import _tuy_chon_dau_vao_ffmpeg
 from backend.shared.constants.cau_hinh import FFMPEG, FFPROBE
+from backend.dung_video.services import xoa_delogo
 from backend.dung_video.services.theo_vat_the import kich_thuoc_khung, mo_giai_ma
 
 
@@ -77,8 +78,8 @@ def _che(khung, mode: str, hop: tuple, rong: int, cao: int) -> None:
         return
     if mode == "box":
         khung[y1:y2, x1:x2] = 0
-    elif mode == "blur":
-        khung[y1:y2, x1:x2] = cv2.GaussianBlur(khung[y1:y2, x1:x2], (0, 0), max(3.0, min(w, h) / 5))
+    elif mode == "blur":                                                # giao diện "Xoá chữ": từ 20/11/2026 lấp từ viền như delogo, thay cho làm mờ
+        xoa_delogo.lap_tu_vien(khung, x1, y1, x2, y2)
     else:                                                               # inpaint (và delogo của vùng di động): tái tạo từ nền quanh vùng
         le = max(6, min(w, h) // 4)
         a1, b1, a2, b2 = max(0, x1 - le), max(0, y1 - le), min(rong, x2 + le), min(cao, y2 + le)

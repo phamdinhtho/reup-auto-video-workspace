@@ -1,6 +1,7 @@
-"""Che theo lịch, chế độ làm mờ: hộp chữ ĐỨNG YÊN (chữ ở góc) không được làm ffmpeg từ chối cả lệnh.
+"""Che theo lịch, chế độ `blur` (giao diện ghi "Xoá"; từ 20/11/2026 xoá bằng delogo thay cho làm mờ): hộp chữ ĐỨNG YÊN (chữ ở góc) không được làm
+ffmpeg từ chối cả lệnh, chữ phải bị xoá thật (không còn dáng chữ như làm mờ).
 
-Lỗi thật 15/11/2026 (video 1:14:42, che chữ 3 góc + logo + watermark): `bo_loc` thu vùng bao về ~3 điểm rồi `boxblur=1:1`, ffmpeg báo
+Lỗi thật 15/11/2026 (khi còn làm mờ) (video 1:14:42, che chữ 3 góc + logo + watermark): `bo_loc` thu vùng bao về ~3 điểm rồi `boxblur=1:1`, ffmpeg báo
 "Invalid chroma_param radius value 1" rồi "Nothing was written into output file ... received no packets"; trang Kết quả chỉ thấy đuôi stderr
 nên không biết nguyên nhân. Kiểm cả bộ rút gọn lỗi ffmpeg (`tom_tat_loi_ffmpeg`)."""
 
@@ -12,7 +13,7 @@ from pathlib import Path
 import numpy as np
 
 from backend.dung_video.models.chinh_sua import EditJob, EditRegion
-from backend.dung_video.services import bien_tap, che_theo_cua_so as ctcs
+from backend.dung_video.services import bien_tap, che_theo_cua_so as ctcs, xoa_delogo
 from backend.shared.constants.cau_hinh import FFMPEG
 from backend.shared.tac_vu.co_so_tac_vu import tom_tat_loi_ffmpeg
 
@@ -31,25 +32,29 @@ class BoLocTest(unittest.TestCase):
         lop["i_mat_na"] = 3
         return lop
 
-    def test_hop_dung_yen_nho_khong_dung_boxblur(self):
+    def test_xoa_bang_delogo_tren_hinh_day_du_roi_moi_cat(self):
         for cao_px in (20, 26, 32, 40, 60):
             lop = self._lop(_vung_dung_yen(cao_px))
+            x, y, w, h = lop["x"], lop["y"], lop["w"], lop["h"]
             loc = ";".join(ctcs.bo_loc(lop, "[0:v:0]", "[r0]", "z0"))
-            f = lop["he_so"]
-            nho = min(max(2, lop["w"] // f), max(2, lop["h"] // f))
-            self.assertLess(nho, ctcs.BOXBLUR_CANH_TOI_THIEU, f"hộp {cao_px}px: trường hợp này phải là trường hợp từng lỗi")
-            self.assertNotIn("boxblur", loc, f"hộp {cao_px}px")
-            self.assertIn(f"crop={lop['w']}:{lop['h']}:{lop['x']}:{lop['y']},scale=", loc)
+            self.assertIn(f"[z0b]delogo=x={x}:y={y}:w={w}:h={h},crop={w}:{h}:{x}:{y}", loc, f"hộp {cao_px}px")
+            self.assertNotIn("scale=" + str(max(2, w // 4)), loc)                # không còn thu nhỏ rồi phóng lại (cách làm mờ cũ)
+            if w >= xoa_delogo.TI_LE_LAM_MIN * h and h >= xoa_delogo.CAO_TOI_THIEU_LAM_MIN:
+                r = int(loc.split("boxblur=luma_radius=")[1].split(":")[0])     # dòng chữ dài: làm mịn vệt sọc, bán kính an toàn cho kênh màu
+                self.assertLess(r, h / 4)
 
-    def test_vung_bao_lon_giu_nguyen_chuoi_loc_cu(self):
-        """Vùng bao cao hơn nhiều so với hộp chữ (chữ di chuyển, phần 1 của video lỗi vẫn chạy được) cho đúng chuỗi lọc như trước khi sửa."""
-        h = 30 / CAO
-        vung = EditRegion(x=0.02, y=0.03, w=0.2, h=0.3, mode="blur",
-                          windows=[[0.0, 1.0, 0.02, 0.03, 0.2, h], [1.0, 2.0, 0.02, 0.25, 0.2, h]])
+    def test_vung_sat_mep_khung_delogo_lui_vao_mot_diem(self):
+        """delogo cần một hàng điểm ảnh bên ngoài vùng để nội suy: vùng chạm mép khung thì thu vào trong."""
+        vung = EditRegion(x=0.0, y=0.0, w=0.2, h=40 / CAO, mode="blur", windows=[[0.0, 2.0, 0.0, 0.0, 0.2, 40 / CAO]])
         lop = self._lop(vung)
-        f, w, hh = lop["he_so"], lop["w"], lop["h"]
-        cu = f"scale={max(2, w // f)}:{max(2, hh // f)},boxblur=1:1,scale={w}:{hh}:flags=bilinear"
-        self.assertIn(cu, ";".join(ctcs.bo_loc(lop, "[0:v:0]", "[r0]", "z0")))
+        loc = ";".join(ctcs.bo_loc(lop, "[0:v:0]", "[r0]", "z0"))
+        self.assertIn(f"delogo=x=1:y=1:w={lop['w'] - 1}:h={lop['h'] - 1},crop={lop['w']}:{lop['h']}:0:0", loc)
+
+    def test_hop_den_giu_nguyen(self):
+        vung = EditRegion(x=0.02, y=0.03, w=0.2, h=30 / CAO, mode="box", windows=[[0.0, 2.0, 0.02, 0.03, 0.2, 30 / CAO]])
+        loc = ";".join(ctcs.bo_loc(self._lop(vung), "[0:v:0]", "[r0]", "z0"))
+        self.assertIn("drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill", loc)
+        self.assertNotIn("delogo", loc)
 
 
 @unittest.skipUnless(FFMPEG, "cần ffmpeg")
@@ -75,7 +80,7 @@ class FfmpegThatTest(unittest.TestCase):
 
     def test_hop_dung_yen_cac_co_deu_che_duoc(self):
         goc = self._xam(self.src)
-        for cao_px in (20, 32, 60):
+        for cao_px in (20, 32, 60, 120):
             with self.subTest(cao_px=cao_px):
                 jd = self.dir / f"job{cao_px}"
                 jd.mkdir()
@@ -88,7 +93,7 @@ class FfmpegThatTest(unittest.TestCase):
                 ra = self._xam(jd / "out.mp4")
                 x0, y0 = int(0.02 * RONG) + 4, int(0.03 * CAO) + 2
                 trong = (slice(y0, y0 + cao_px - 4), slice(x0, x0 + int(0.2 * RONG) - 8))
-                # Trong hộp: chi tiết (độ lệch chuẩn theo chiều ngang) giảm rõ rệt, tức đã bị làm mờ
+                # Trong hộp: chi tiết (độ lệch chuẩn theo chiều ngang) giảm rõ rệt, tức lưới (chữ) đã bị xoá
                 self.assertLess(np.abs(np.diff(ra[trong], axis=1)).mean(), 0.5 * np.abs(np.diff(goc[trong], axis=1)).mean())
                 # Ngoài vùng che (giữa khung): gần như không đổi (chỉ sai số mã hoá)
                 giua = (slice(CAO // 2 - 100, CAO // 2 + 100), slice(RONG // 2 - 200, RONG // 2 + 200))

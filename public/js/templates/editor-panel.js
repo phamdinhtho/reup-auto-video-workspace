@@ -83,8 +83,8 @@
         </details>
 
         <details class="ed-sec" name="ed-acc">
-          <summary><span class="ed-sec-ico"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-eraser"/></svg></span><span class="ed-sec-t"><b>Xoá chữ &amp; logo gốc</b><small>Làm mờ hoặc che phụ đề, logo có sẵn</small></span></summary>
-          <div class="hint">Làm mờ hoặc che phụ đề, logo có sẵn trong hình. Kéo khung trên video để đặt vùng, kéo góc để đổi cỡ. Mặc định áp dụng cả clip; đặt "Từ / Đến" để mỗi đoạn che một chỗ khác nhau.</div>
+          <summary><span class="ed-sec-ico"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-eraser"/></svg></span><span class="ed-sec-t"><b>Xoá chữ &amp; logo gốc</b><small>Xoá hoặc che phụ đề, logo có sẵn</small></span></summary>
+          <div class="hint">Xoá hoặc che phụ đề, logo có sẵn trong hình. Kéo khung trên video để đặt vùng, kéo góc để đổi cỡ. Mặc định áp dụng cả clip; đặt "Từ / Đến" để mỗi đoạn che một chỗ khác nhau.</div>
           <div class="e-reg-add">
             <button id="e-reg-auto" class="btn small" type="button" title="Xem vài khung hình mẫu để đoán vị trí phụ đề cứng và logo"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-wand"/></svg>Tự nhận diện</button>
             <button id="e-reg-sub" class="btn secondary small" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-plus"/></svg>Vùng phụ đề</button>
