@@ -154,12 +154,12 @@ class TieuDeMoiTest(unittest.TestCase):
 
 
 class TieuDeCoSoPhanTest(unittest.TestCase):
-    """Video thuộc series: tiêu đề "<tên series> - Phần N" thì dòng tiêu đề chỉ còn tên chung và số phần thành NHÃN riêng "PHẦN N" ở góc trên trái, cùng kiểu ở mọi phần."""
+    """Video thuộc series: tiêu đề "Phần N - <tên series>" (kiểu cũ "<tên series> - Phần N" cũng vậy) thì dòng tiêu đề chỉ còn tên chung và số phần thành NHÃN riêng "PHẦN N" ở góc trên trái, cùng kiểu ở mọi phần."""
 
     def test_so_phan_tach_khoi_tieu_de_thanh_nhan_rieng(self):
-        p = lm.soan_prompt("Đấu La Tái Xuất - Phần 2")
+        p = lm.soan_prompt("Phần 2 - Đấu La Tái Xuất")
         self.assertIn('"Đấu La Tái Xuất"', p)                                    # dòng tiêu đề không còn "Phần 2"
-        self.assertNotIn("Đấu La Tái Xuất - Phần 2", p)
+        self.assertNotIn("Phần 2 - Đấu La Tái Xuất", p)
         self.assertIn('reads exactly "PHẦN 2"', p)                               # nhãn in hoa, đủ dấu
         self.assertIn("TOP-LEFT corner", p)
         self.assertIn("exactly TWO pieces of text and NOTHING else", p)
@@ -169,7 +169,8 @@ class TieuDeCoSoPhanTest(unittest.TestCase):
         self.assertIn("exactly 2 balanced lines", p)                                                  # số dòng tính trên tên chung, không tính "Phần N"
 
     def test_cac_phan_cua_cung_series_chi_khac_nhau_o_so_phan(self):
-        p1, p2 = lm.soan_prompt("Đấu La Tái Xuất - Phần 1"), lm.soan_prompt("Đấu La Tái Xuất - Phần 2")
+        p1, p2 = lm.soan_prompt("Phần 1 - Đấu La Tái Xuất"), lm.soan_prompt("Phần 2 - Đấu La Tái Xuất")
+        self.assertEqual(p2, lm.soan_prompt("Đấu La Tái Xuất - Phần 2"), "tên kiểu cũ (số phần ở cuối) ra cùng lời nhờ")
         self.assertEqual(p1.replace("PHẦN 1", "PHẦN N").replace("number 1 exactly", "number N exactly"),
                          p2.replace("PHẦN 2", "PHẦN N").replace("number 2 exactly", "number N exactly"))      # cùng kiểu, cùng vị trí: thumbnail của cả bộ nhìn ra là một bộ
 

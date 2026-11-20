@@ -2,7 +2,7 @@
 
 Quy tắc (người dùng chốt 11/11/2026):
 - Tên gốc có số phần (Phần 1, Part 2, Tập 3, P4, 第5集...): GIỮ số phần, tên mới viết như bình thường nhưng KHÔNG mang số phần; số phần do máy
-  ghép lại (`ghep_ten`, dạng "<tên series> - Phần N") để mọi phần cùng một cách viết.
+  ghép lại (`ghep_ten`, dạng "Phần N - <tên series>": số phần đứng ĐẦU tiêu đề, người dùng chọn 20/11/2026) để mọi phần cùng một cách viết.
 - Phần đầu tiên của một series gặp được thì tạo series mới (tên series = tên mới đã bỏ số phần) và lưu phần đó.
 - Các phần sau của CÙNG kênh nguồn: so tên gốc (đã bỏ số phần) với các series đã có, đủ giống (`NGUONG_GIONG`) thì dùng lại TÊN SERIES và chỉ đổi
   số phần; không giống thì mở series mới. Mỗi series là một danh sách phát của kênh đó (`danh_sach_phat`).
@@ -76,13 +76,34 @@ def tach_phan(tieu_de) -> tuple:
     return goc, None
 
 
+def _ghep_nhan(ten: str, nhan: str) -> str:
+    """"<nhãn> - <tên>": nhãn số phần đứng ĐẦU tên, cắt phần tên cho vừa `TEN_TOI_DA` ký tự (nhãn luôn giữ nguyên)."""
+    dau = f"{nhan} - "
+    ten = " ".join(str(ten or "").split()).strip(" -–—:|,;")
+    if not ten:
+        return nhan
+    if len(dau) + len(ten) > TEN_TOI_DA:
+        ten = ten[:max(1, TEN_TOI_DA - len(dau))].rstrip(" -–—:|,;")
+    return dau + ten
+
+
 def ghep_ten(ten_series: str, so_phan: int) -> str:
-    """"<tên series> - Phần N", cắt phần tên series cho vừa `TEN_TOI_DA` ký tự (số phần luôn giữ nguyên)."""
-    duoi = f" - Phần {int(so_phan)}"
-    ten = " ".join(str(ten_series or "").split()).rstrip(" -–—:|,;")
-    if len(ten) + len(duoi) > TEN_TOI_DA:
-        ten = ten[:max(1, TEN_TOI_DA - len(duoi))].rstrip(" -–—:|,;")
-    return ten + duoi
+    """"Phần N - <tên series>" (người dùng chọn 20/11/2026: số phần đứng ĐẦU tiêu đề; trước đó là "<tên series> - Phần N").
+    Cắt phần tên series cho vừa `TEN_TOI_DA` ký tự, số phần luôn giữ nguyên."""
+    return _ghep_nhan(ten_series, f"Phần {int(so_phan)}")
+
+
+_SO_PHAN_CUOI = re.compile(r"^(.*\S)\s*[-–—]\s*Phần\s+(\d{1,3}(?:\s*/\s*\d{1,3})?)$", re.I)
+
+
+def dua_phan_len_dau(ten) -> str:
+    """Tên kiểu CŨ do máy ghép, số phần ở cuối ("<tên> - Phần N", "<tên> - Phần k/n"; còn trong bộ nhớ tên đã viết của các lần chạy trước
+    20/11/2026) thành kiểu mới "Phần N - <tên>". Tên khác giữ nguyên văn."""
+    goc = str(ten or "")
+    m = _SO_PHAN_CUOI.match(" ".join(goc.split()))
+    if not m:
+        return goc
+    return _ghep_nhan(m.group(1), "Phần " + m.group(2).replace(" ", ""))
 
 
 def _chuan(s) -> str:

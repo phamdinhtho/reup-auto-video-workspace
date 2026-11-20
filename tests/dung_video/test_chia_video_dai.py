@@ -366,16 +366,20 @@ class NhanPhanTest(unittest.TestCase):
     PHAN = {"part_of": {"source_id": "a1", "so_phan": 2, "tong": 3}}
 
     def test_part_label_is_added_to_the_product_title(self):
-        self.assertEqual(quy_trinh._nhan_phan("Tên phim", self.PHAN), "Tên phim - Phần 2/3")
-        self.assertEqual(quy_trinh._nhan_phan("Tên phim (2/3)", self.PHAN), "Tên phim - Phần 2/3", "không nhân đôi nhãn khi tên còn đuôi (k/n)")
+        self.assertEqual(quy_trinh._nhan_phan("Tên phim", self.PHAN), "Phần 2/3 - Tên phim")                      # nhãn đứng ĐẦU tiêu đề (20/11/2026)
+        self.assertEqual(quy_trinh._nhan_phan("Tên phim (2/3)", self.PHAN), "Phần 2/3 - Tên phim", "không nhân đôi nhãn khi tên còn đuôi (k/n)")
+        self.assertEqual(quy_trinh._nhan_phan("(2/3) Tên phim", self.PHAN), "Phần 2/3 - Tên phim", "không nhân đôi nhãn khi tên còn đầu (k/n)")
+        self.assertEqual(quy_trinh._nhan_phan("Phần 2/3 - Tên phim", self.PHAN), "Phần 2/3 - Tên phim", "chạy lại không thêm nhãn lần nữa")
+        self.assertEqual(quy_trinh._nhan_phan("Tên phim - Phần 2/3", self.PHAN), "Phần 2/3 - Tên phim", "tên kiểu cũ được đưa nhãn lên đầu")
 
     def test_title_that_already_has_a_series_part_number_only_gets_the_fraction(self):
-        self.assertEqual(quy_trinh._nhan_phan("Tro Tàn Cửu Châu Phần 32", self.PHAN), "Tro Tàn Cửu Châu Phần 32 (2/3)")
+        self.assertEqual(quy_trinh._nhan_phan("Tro Tàn Cửu Châu Phần 32", self.PHAN), "(2/3) Tro Tàn Cửu Châu Phần 32")
 
     def test_not_a_part_is_unchanged(self):
         self.assertEqual(quy_trinh._nhan_phan("Tên phim", {}), "Tên phim")
         self.assertEqual(quy_trinh._nhan_phan("Tên phim", {"part_of": None}), "Tên phim")
         self.assertEqual(quy_trinh._bo_nhan_phan_cu("Tên (a/b)"), "Tên (a/b)")
+        self.assertEqual(quy_trinh._bo_nhan_phan_cu("(1/2) Tên (3/4)"), "Tên")
 
 
 class TuyChonTest(unittest.TestCase):

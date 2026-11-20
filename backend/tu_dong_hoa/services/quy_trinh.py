@@ -209,30 +209,31 @@ def _matches(item: dict, sources: list, profiles: list | tuple = (), wf_id: str 
     return p in sources or f"{p}/{_ten_kenh(item)}" in sources or (bool(profiles) and item.get("profile_id") in profiles)
 
 
+_NHAN_KN_DAU = re.compile(r"^\(\s*\d+\s*/\s*\d+\s*\)\s*")
+_NHAN_KN_CUOI = re.compile(r"\s*\(\s*\d+\s*/\s*\d+\s*\)$")
+
+
 def _bo_nhan_phan_cu(ten: str) -> str:
-    """Bỏ đuôi "(k/n)" nếu có (tên phần do chia video dài đặt, hoặc AI giữ lại khi viết lại tên) để gắn nhãn Phần chuẩn một lần."""
-    t = str(ten or "").rstrip()
-    if t.endswith(")"):
-        i = t.rfind("(")
-        if i != -1:
-            a, _, b = t[i + 1:-1].replace(" ", "").partition("/")
-            if a.isdigit() and b.isdigit():
-                return t[:i].rstrip()
-    return t
+    """Bỏ nhãn "(k/n)" ở đầu hoặc cuối nếu có (tên phần do chia video dài đặt, hoặc AI giữ lại khi viết lại tên) để gắn nhãn Phần chuẩn một lần."""
+    t = str(ten or "").strip()
+    return _NHAN_KN_CUOI.sub("", _NHAN_KN_DAU.sub("", t))
 
 
 def _nhan_phan(ten: str, item: dict) -> str:
-    """Tên thành phẩm của một PHẦN của video dài đã chia: thêm nhãn "Phần k/n" để người xem biết đây là phần mấy (`item["part_of"]`, xem chia_video_dai.py).
-    Tên đã có số phần riêng của video (series "Phần 32") thì chỉ thêm "(k/n)" cho khỏi nhầm hai số phần. Không phải một phần thì trả nguyên."""
+    """Tên thành phẩm của một PHẦN của video dài đã chia: thêm nhãn "Phần k/n" ở ĐẦU tên để người xem biết đây là phần mấy (`item["part_of"]`, xem
+    chia_video_dai.py; số phần đứng đầu tiêu đề theo lựa chọn của người dùng 20/11/2026). Tên đã có số phần riêng của video (series "Phần 32") thì chỉ thêm
+    "(k/n)" ở đầu cho khỏi nhầm hai số phần. Không phải một phần thì trả nguyên."""
     p = item.get("part_of") if isinstance(item, dict) else None
     if not isinstance(p, dict) or not p.get("so_phan"):
         return ten
-    goc = _bo_nhan_phan_cu(ten)
+    goc = chuoi_phan.dua_phan_len_dau(_bo_nhan_phan_cu(ten))     # tên kiểu cũ "<tên> - Phần k" thì đưa số phần lên đầu trước khi xét
     so = int(p["so_phan"])
-    if goc.lower().rstrip().endswith(f"phần {so}"):
+    if re.match(rf"phần {so}(?:/\d+)?(?:\s*[-–—:|]|$)", goc.lower()):
         return goc                                       # tên đã mang nhãn "Phần k" do series ghép (`_ten_theo_chuoi_phan`): không thêm lần nữa
     nhan = f"{so}/{int(p['tong'])}"
-    return f"{goc} ({nhan})" if chuoi_phan.tach_phan(goc)[1] is not None else f"{goc} - Phần {nhan}"
+    if not goc:
+        return f"Phần {nhan}"
+    return f"({nhan}) {goc}" if chuoi_phan.tach_phan(goc)[1] is not None else f"Phần {nhan} - {goc}"
 
 
 def _chia_cac_video_dai(sources: list, profiles: list, wf_id: str, opts: WorkflowOptions, run: dict, chi_ma: list | None = None) -> list:
@@ -477,7 +478,7 @@ def _split_for_translate(line: str, limit: int = 280) -> list:
 
 def _ten_theo_chuoi(item: dict, title: str, description: str, genre, note, cues: list | None = None) -> tuple:
     """`_translate_meta` có nhận diện series nhiều phần. Tên gốc không có số phần (Phần 1, Part 2, Tập 3, 第4集...) thì y như `_translate_meta`.
-    Có số phần: tìm series đã có của CÙNG kênh nguồn mà tên gốc (bỏ số phần) đủ giống; có thì AI nhận tên series đó và máy ghép "<tên series> - Phần N";
+    Có số phần: tìm series đã có của CÙNG kênh nguồn mà tên gốc (bỏ số phần) đủ giống; có thì AI nhận tên series đó và máy ghép "Phần N - <tên series>";
     chưa có thì AI viết tên chung không mang số phần, máy ghép số phần của chính video này rồi tạo series mới. Ghi video vào bảng `chuoi_phan`.
     Lỗi cơ sở dữ liệu của series không bao giờ làm hỏng việc viết tên (rơi về cách cũ, tên vẫn giữ số phần). Trả (tên, mô tả, hashtag)."""
     p = item.get("part_of")
@@ -505,7 +506,7 @@ def _ten_theo_chuoi(item: dict, title: str, description: str, genre, note, cues:
 
 
 def _ten_theo_chuoi_phan(item: dict, title: str, description: str, genre, note, cues, p: dict) -> tuple:
-    """`_ten_theo_chuoi` cho một PHẦN của video dài đã chia (`dung_video/chia_video_dai.py`): các phần của MỘT video gốc thành MỘT series riêng, tên "<tên series> - Phần k"; lúc đăng
+    """`_ten_theo_chuoi` cho một PHẦN của video dài đã chia (`dung_video/chia_video_dai.py`): các phần của MỘT video gốc thành MỘT series riêng, tên "Phần k - <tên series>"; lúc đăng
     YouTube, bộ đăng lấy tên series làm tên DANH SÁCH PHÁT nên các phần tự vào một danh sách phát. Khác series thường: series tìm theo các mục anh em (cùng `part_of.source_id`),
     không theo độ giống tên (tên gốc của phần có thể là "Phần 32" của cả một bộ phim, sẽ khớp nhầm vào series của bộ phim); số phần là số phần của việc chia (k), tên series giữ nguyên
     số phần riêng của video gốc nếu có. Phần đầu được xử lý nhờ AI viết tên chung (không mang số phần), các phần sau dùng lại đúng tên đó. Lỗi series không làm hỏng việc viết tên."""
@@ -1208,6 +1209,7 @@ def _build_request(item: dict, opts: WorkflowOptions, run: dict | None = None, c
         cached = lib.get_meta_vi(item["id"], mkey)           # đã dịch tên/mô tả ở lần chạy trước: dùng lại
         if cached:
             (title_vi, desc_vi), meta_cached = cached, True
+            title_vi = chuoi_phan.dua_phan_len_dau(title_vi)   # bản lưu trước 20/11/2026 có số phần ở cuối: đưa lên đầu như tên mới
             _nho_chuoi(item, title, title_vi)
             hashtags = lib.get_meta_tags(item["id"], mkey)   # bản lưu từ trước khi có hashtag thì None
         else:
@@ -1274,6 +1276,7 @@ def _rewrite_meta(item: dict, opts: WorkflowOptions, st: dict) -> tuple:
         cached = lib.get_meta_vi(item["id"], mkey)           # đã viết lại ở lần chạy trước: dùng lại, không tốn lượt DeepSeek
         if cached:
             (new_title, new_desc), tags = cached, lib.get_meta_tags(item["id"], mkey)
+            new_title = chuoi_phan.dua_phan_len_dau(new_title)   # bản lưu trước 20/11/2026 có số phần ở cuối: đưa lên đầu như tên mới
             _nho_chuoi(item, title, new_title)
         else:
             new_title, new_desc, tags = _ten_theo_chuoi(item, title, desc, opts.genre, opts.style_note)

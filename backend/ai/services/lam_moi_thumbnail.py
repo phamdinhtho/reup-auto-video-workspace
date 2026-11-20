@@ -60,7 +60,7 @@ _CHU_TIEU_DE = (
     + _KIEU_CHU +
     "Do not add any other text, logo or watermark. "
 )
-# Tiêu đề của video thuộc series ("<tên series> - Phần N", xem kho_video/services/chuoi_phan.py): số phần KHÔNG nằm lẫn trong dòng chữ tiêu đề mà là một NHÃN riêng, chữ in hoa "PHẦN N", cùng kiểu và
+# Tiêu đề của video thuộc series ("Phần N - <tên series>", xem kho_video/services/chuoi_phan.py): số phần KHÔNG nằm lẫn trong dòng chữ tiêu đề mà là một NHÃN riêng, chữ in hoa "PHẦN N", cùng kiểu và
 # cùng vị trí (góc trên bên trái) ở mọi phần của series để các thumbnail trong một danh sách phát nhìn ra ngay là một bộ. Vẫn do AI vẽ (máy không in chữ lên ảnh, quyết định 04/11/2026), nên nhãn ngắn và
 # dặn rõ phải giữ đúng dấu của chữ "PHẦN".
 _CHU_TIEU_DE_PHAN = (
@@ -161,7 +161,7 @@ def soan_prompt(tieu_de: str | None = None, kieu: str | None = None) -> str:
     vẽ lớn, đậm, viền đen, 3D, đổ bóng, AI tự chia dòng và nhấn từ khoá."""
     t = chuan_hoa_tieu_de(tieu_de)
     ten, so_phan = chuoi_phan.tach_phan(t) if t else (t, None)
-    if so_phan is not None and ten != t:                  # tiêu đề có số phần ("... - Phần 2"): dòng tiêu đề chỉ còn tên chung, số phần thành nhãn riêng
+    if so_phan is not None and ten != t:                  # tiêu đề có số phần ("Phần 2 - ..."): dòng tiêu đề chỉ còn tên chung, số phần thành nhãn riêng
         ten = chuan_hoa_tieu_de(ten)
         dong, tren = so_dong_chu(ten)
         chu = _CHU_TIEU_DE_PHAN.format(tieu_de=ten, so=so_phan, dong=dong, tren=tren)
