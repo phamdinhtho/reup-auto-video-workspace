@@ -521,6 +521,11 @@ def _dinh_va_gui(cdp, sid, paths: list, prompt: str, kiem_tra_huy, han_tai_len: 
         time.sleep(1.0)
     else:
         raise QwenWebError(f"{LABEL} chưa tải xong file sau {int(han_tai_len)} giây (file quá lớn, mạng chậm hoặc bị từ chối), nên chưa gửi câu hỏi.")
+    return _go_va_gui(cdp, sid, prompt)
+
+
+def _go_va_gui(cdp, sid, prompt: str) -> str:
+    """Gõ `(mã)\\nprompt` vào ô nhập rồi gửi (Enter, không được thì bấm nút Gửi); trả MÃ của lượt khi tin đã hiện trên trang."""
     chat_web._eval(cdp, sid, _js("(() => { const e = [...document.querySelectorAll(__INPUT__)].find((x) => x.offsetParent !== null); if (e) e.focus(); return !!e; })()"))
     ma = grok_web._ma_luot()
     cdp.call("Input.insertText", {"text": f"({ma})\n{prompt}"}, session=sid, timeout=30)
@@ -582,6 +587,53 @@ def _chay_hoi(ham, *a, **kw):
         raise err from None
     finally:
         _browser_lock.release()
+
+
+# ---------------------------------------------------------------- hỏi bằng CHỮ: AI dịch dự phòng (20/11/2026)
+# Người dùng (20/11/2026): dịch theo thứ tự ChatGPT -> DeepSeek -> Meta AI -> Grok -> Qwen (xem `dich.trinh_web_san_sang`). Cùng khung `_chay_hoi` với đọc chữ / nghe.
+CHU_TRA_LOI = 300          # giây chờ câu trả lời mặc định
+CHU_SAI_DINH_DANG = 60     # trang đã trả lời (chữ đứng yên chừng này giây) mà `done` vẫn chưa nhận: bỏ, báo sai định dạng
+
+
+def dich_bat() -> bool:
+    """Công tắc "dùng Qwen để dịch khi các AI đứng trước lỗi" (mặc định bật)."""
+    return _read_config().get("dich") is not False
+
+
+def set_dich(on: bool) -> dict:
+    _update_config(dich=bool(on))
+    return status()
+
+
+@theo_doi("qwen", "dịch")
+def hoi_chu(prompt: str, done, timeout: float | None = None) -> str:
+    """Gửi MỘT tin chữ, chờ tới khi `done(chữ sau mã)` nhận và chữ đứng yên, rồi trả chữ đó (còn phần sau mã của chính tin vừa gửi: người gọi chỉ đọc các dòng
+    đúng định dạng). Lỗi là QwenWebError (hết lượt là QwenHetLuot)."""
+    return _chay_hoi(_hoi_chu_trong_trang, prompt, done, int(timeout or CHU_TRA_LOI))
+
+
+def _hoi_chu_trong_trang(cdp, sid, dung_lai: bool, prompt: str, done, han: int) -> str:
+    ma = _go_va_gui(cdp, sid, prompt)
+    t_send, last, changed = time.time(), "", time.time()
+    while time.time() - t_send < han:
+        time.sleep(1.0)
+        cur = grok_web._sau_ma(chat_web._eval(cdp, sid, "document.body.innerText") or "", ma)
+        now = time.time()
+        if cur != last:
+            last, changed = cur, now
+            continue
+        yen, xong = now - changed, done(cur)
+        if xong and yen >= 2.0:
+            _ket_thuc_lan_hoi(cdp, sid)
+            return cur
+        if not xong and now - t_send > 10 and _GIOI_HAN_RE.search(cur):         # chỉ khi chưa có câu trả lời: bản dịch có thể chứa chữ "giới hạn"
+            raise _het_luot()
+        if not xong and dung_lai and yen >= 5.0 and _CUOC_KHONG_DUNG.search(cur):
+            raise QwenCuocKhongDung("trang báo cuộc trò chuyện quá dài hoặc đã đầy")
+        if cur and yen >= CHU_SAI_DINH_DANG:
+            raise QwenWebError(f"{LABEL} trả lời sai định dạng ({chat_web.tom_tat_tra_loi(cur, getattr(done, 'can', None), getattr(done, 'dem', None))}).")
+    loi = f"{LABEL} không trả lời xong sau {han} giây."
+    raise (QwenCuocKhongDung(loi) if dung_lai else QwenWebError(loi))
 
 
 # ---------------------------------------------------------------- đọc chữ trên ảnh

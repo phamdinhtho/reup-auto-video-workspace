@@ -102,6 +102,20 @@ async def thu_dich_chatgpt():
     return await run_in_threadpool(tr.test_chatgpt_translate)
 
 
+# Dịch dự phòng bằng Meta AI / Grok / Qwen (20/11/2026, chuỗi ChatGPT -> DeepSeek -> Meta AI -> Grok -> Qwen -> API key, xem ai/services/dich.py).
+# `trinh` là meta | grok | qwen; đăng nhập các AI này ở tab "Lấy lời từ video".
+@bo_dinh_tuyen.put("/api/translate/web-khac/{trinh}")
+async def bat_tat_dich_web_khac(trinh: str, yeu_cau: CapNhatWebChat):
+    """Bật/tắt dùng AI này để dịch khi các AI đứng trước lỗi. Trả lại trạng thái dịch (như GET /api/translate/status)."""
+    return tr.set_dich_web_khac(trinh, yeu_cau.enabled)
+
+
+@bo_dinh_tuyen.post("/api/translate/web-khac/{trinh}/test")
+async def thu_dich_web_khac(trinh: str):
+    """Dịch thử một câu thật bằng AI này (gửi một tin vào đoạn chat dịch của nó). Chưa đăng nhập thì 409, lỗi thì 502 kèm lý do."""
+    return await run_in_threadpool(tr.test_dich_web_khac, trinh)
+
+
 # Tạo ảnh bìa tiếng Việt bằng trang web Gemini (cửa sổ trình duyệt đăng nhập sẵn, hồ sơ riêng với DeepSeek)
 @bo_dinh_tuyen.get("/api/thumbnail/gemini")
 async def lay_trang_thai_gemini():

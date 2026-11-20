@@ -1,4 +1,4 @@
-"""Dịch văn bản theo lô CHỈ bằng AI (ChatGPT / DeepSeek web chat, hoặc API key tương thích OpenAI), có bộ nhớ đệm. Không có Google Translate (gỡ 16/11/2026)."""
+"""Dịch văn bản theo lô CHỈ bằng AI (web chat theo thứ tự ChatGPT → DeepSeek → Meta AI → Grok → Qwen, rồi API key tương thích OpenAI), có bộ nhớ đệm. Không có Google Translate (gỡ 16/11/2026)."""
 
 import json
 import os
@@ -14,7 +14,7 @@ import yt_dlp
 from yt_dlp.networking import Request
 
 from backend.shared.constants.cau_hinh import CHUOI_DAI_DIEN_BILIBILI, THU_MUC_DU_LIEU
-from backend.ai.services import chat_web, chatgpt_web
+from backend.ai.services import chat_web, chatgpt_web, grok_web, meta_web, qwen_web
 from backend.database.luu_tru import ghi_rieng_tu
 
 
@@ -206,6 +206,30 @@ DINH_DANG_DANH_SO = (
 )
 
 
+# Dòng CHỮ THUẦN `số | bản dịch` cho Meta AI, Grok, Qwen (20/11/2026): Meta AI dựng khối JSON thành khung xem dạng cây nên chữ trên trang không còn là JSON đọc lại được
+# (đã gặp khi đọc chữ trên ảnh, xem meta_web), và cả ba đọc câu trả lời từ CHỮ CỦA TRANG, gồm cả tin vừa gửi. Nguồn gửi đi vẫn là mảng JSON trên MỘT dòng nên không bao giờ
+# bị đọc nhầm là câu trả lời; câu trả lời là các dòng bắt đầu bằng số. Lời dặn không được có dòng nào bắt đầu bằng số (ví dụ mẫu) vì sẽ bị đọc thành câu trả lời.
+DINH_DANG_DONG = (
+    "Each item of the user's JSON array is [line number, source line]. Reply with ONLY plain text lines, one line for EVERY input item, in the same order: "
+    "the line number, a vertical bar, then the translation. Never merge two lines into one and never split one line into two, even when a sentence continues "
+    "on the next line: translate just the words that are on that line, so each translation still fits its own line."
+)
+DUOI_DONG = " Write the lines as plain text: no code block, no table, nothing before or after the lines."
+_DONG_SO_RE = re.compile(r"^[\s>*\-`#]*(\d{1,5})\s*[.)、:]?\s*[*`]*\s*[|｜\t]\s*(.*?)\s*$")
+
+
+def doc_dong_danh_so(answer: str, so: list) -> dict:
+    """{số dòng: chữ} từ các dòng `số | bản dịch` của câu trả lời (cả `số | nguồn | bản dịch`: lấy phần cuối; bảng markdown đã dựng thì ô cách nhau bằng tab).
+    Số trùng thì lấy LẦN CUỐI: khi không tách được phần mới, chữ của trang còn câu trả lời cũ (cùng số dòng) đứng trước câu trả lời mới."""
+    hoi, out = set(so), {}
+    for ln in (answer or "").replace("\xa0", " ").splitlines():
+        m = _DONG_SO_RE.match(ln)
+        if not m or int(m.group(1)) not in hoi:
+            continue
+        out[int(m.group(1))] = re.split(r"\s*[|｜\t]\s*", m.group(2))[-1].strip().strip("*`").strip()
+    return out
+
+
 def danh_so_dong(items: list, so: list | None = None) -> list:
     """Dòng gửi đi kèm số: chuỗi thành [số, chuỗi], dòng rà lại {src, draft} thành [số, src, draft]. `so`: số của từng dòng (mặc định 1, 2, 3...)."""
     so = so or list(range(1, len(items) + 1))
@@ -315,32 +339,34 @@ def du_de_nhan(n: int) -> int:
     return max(1, n - max(1, n // 10))
 
 
-def _hoi_danh_so(hoi, items: list, so: list, system: str) -> dict:
-    """Hỏi MỘT lượt các dòng `items` (số `so`) bằng `hoi(prompt, done) -> chữ trả lời`; trả {số: chữ} của các dòng AI đã trả lời."""
+def _hoi_danh_so(hoi, items: list, so: list, system: str, doc=None, duoi: str | None = None) -> dict:
+    """Hỏi MỘT lượt các dòng `items` (số `so`) bằng `hoi(prompt, done) -> chữ trả lời`; trả {số: chữ} của các dòng AI đã trả lời.
+    `doc(câu trả lời, so)`: bộ đọc (mặc định mảng JSON `doc_tra_loi_danh_so`; dòng chữ thuần là `doc_dong_danh_so`), `duoi`: chữ dặn cách viết nối sau lời dặn."""
+    doc = doc or doc_tra_loi_danh_so
     want = len(items)
 
     def done(answer: str) -> bool:
-        return len(doc_tra_loi_danh_so(answer, so)) >= du_de_nhan(want)
+        return len(doc(answer, so)) >= du_de_nhan(want)
     done.can = want                         # thông báo "sai định dạng" ghi được "59/60 phần tử"
-    done.dem = lambda answer: len(doc_tra_loi_danh_so(answer, so))      # và số dòng đọc được theo số (kể cả khi JSON hỏng)
+    done.dem = lambda answer: len(doc(answer, so))      # và số dòng đọc được theo số (kể cả khi JSON hỏng)
 
-    prompt = system + WEB_FORMAT_NOTE + "\n\nJSON array to translate:\n" + json.dumps(danh_so_dong(items, so), ensure_ascii=False)
-    return doc_tra_loi_danh_so(hoi(prompt, done), so)
+    prompt = system + (WEB_FORMAT_NOTE if duoi is None else duoi) + "\n\nJSON array to translate:\n" + json.dumps(danh_so_dong(items, so), ensure_ascii=False)
+    return doc(hoi(prompt, done), so)
 
 
-def _dich_danh_so(hoi, items: list, system: str, bo_sung: bool, loi, ten: str) -> list:
+def _dich_danh_so(hoi, items: list, system: str, bo_sung: bool, loi, ten: str, doc=None, duoi: str | None = None) -> list:
     """Dịch cả lô bằng lời nhờ đánh số. Trả [{"text": chữ | None, "src": None}] đúng thứ tự `items`. Dòng AI bỏ sót: `bo_sung` thì hỏi lại RIÊNG các
     dòng đó (giữ đúng số, kèm bản dịch của dòng liền trước/sau làm ngữ cảnh) và vẫn sót thì ném `loi`; không `bo_sung` (bước rà lại: dòng sót giữ bản
-    nháp) thì để `text` là None."""
+    nháp) thì để `text` là None. `doc`, `duoi`: như `_hoi_danh_so`."""
     so = list(range(1, len(items) + 1))
-    kq = _hoi_danh_so(hoi, items, so, system)
+    kq = _hoi_danh_so(hoi, items, so, system, doc, duoi)
     thieu = [s for s in so if s not in kq]
     if thieu and bo_sung:
         canh = [[s, items[s - 1] if not isinstance(items[s - 1], dict) else items[s - 1].get("src", ""), kq[s]]
                 for s in sorted({k for t in thieu for k in (t - 1, t + 1)}) if s in kq]
         he = system + (("\n\nThese are lines your previous answer left out. Neighbouring lines and their accepted translations (context only, do not "
                         "output them): " + json.dumps(canh, ensure_ascii=False)) if canh else "")
-        kq.update(_hoi_danh_so(hoi, [items[s - 1] for s in thieu], thieu, he))
+        kq.update(_hoi_danh_so(hoi, [items[s - 1] for s in thieu], thieu, he, doc, duoi))
         thieu = [s for s in so if s not in kq]
         if thieu:
             raise loi(f"{ten} bỏ sót {len(thieu)}/{len(items)} dòng dù đã hỏi lại riêng các dòng đó (dòng {', '.join(map(str, thieu[:8]))}"
@@ -702,14 +728,127 @@ def _ai_error_message(e: Exception) -> str:
     return "Không kết nối được tới nhà cung cấp AI (kiểm tra mạng)."
 
 
+# ---------------------------------------------------------------- CHUỖI AI dịch bằng web chat (20/11/2026)
+# Người dùng (20/11/2026, kèm ảnh khối "Đang dịch bằng"): "làm thêm dịch ChatGPT -> DeepSeek -> Meta AI -> Grok -> Qwen theo thứ tự nếu AI lỗi". AI nào đang bật và dùng được
+# thì vào chuỗi theo đúng thứ tự này; lượt dịch lỗi ở một AI thì hỏi AI kế tiếp; API key (nếu có) đứng CUỐI. Meta AI, Grok, Qwen là dự phòng: mỗi AI một công tắc riêng
+# (mặc định bật, lưu trong cấu hình của chính AI đó), cần đã đăng nhập ở tab "Lấy lời từ video"; Grok / Qwen đang nghỉ vì hết lượt thì bị bỏ qua.
+TRINH_WEB = ("chatgpt", "webchat", "meta", "grok", "qwen")
+_WEB_KHAC = {"meta": meta_web, "grok": grok_web, "qwen": qwen_web}
+_TEN_WEB_KHAC = {"meta": "Meta AI", "grok": "Grok", "qwen": "Qwen"}
+_loi_trinh: dict = {}                    # lỗi dịch gần nhất của từng trình (id -> chữ), xoá khi trình đó dịch được; hiện ở từng dòng của khối "Đang dịch bằng"
+
+
+class DichWebLoi(chat_web.WebChatError):
+    """Lỗi khi dịch bằng Meta AI / Grok / Qwen: cùng họ với lỗi DeepSeek / ChatGPT để các vòng thử lại (`dich_dai._retrying`) bắt được."""
+
+
+def _web_khac_san_sang(trinh: str) -> bool:
+    m = _WEB_KHAC[trinh]
+    if not (m.dich_bat() and m.da_dang_nhap()):
+        return False
+    return not (trinh in ("grok", "qwen") and m.dang_het_luot())
+
+
+def trinh_san_sang(trinh: str) -> bool:
+    """Trình dịch web chat `trinh` có dịch được ngay không (đã bật, đã đăng nhập, không đang nghỉ)."""
+    try:
+        if trinh == "chatgpt":
+            return chatgpt_web.van_ban_san_sang()
+        if trinh == "webchat":
+            return chat_web.enabled()
+        if trinh in _WEB_KHAC:
+            return _web_khac_san_sang(trinh)
+    except Exception:
+        return False
+    return False
+
+
+def trinh_web_san_sang() -> list:
+    """Các AI web chat dịch được ngay, ĐÚNG thứ tự thử: ChatGPT, DeepSeek, Meta AI, Grok, Qwen."""
+    return [t for t in TRINH_WEB if trinh_san_sang(t)]
+
+
+def ten_trinh(trinh: str) -> str:
+    """Tên ngắn của một trình dịch (dùng trong chữ tiến độ và thông báo lỗi)."""
+    if trinh == "chatgpt":
+        return chatgpt_web.LABEL
+    if trinh == "webchat":
+        return chat_web.status().get("label") or "DeepSeek"
+    return _TEN_WEB_KHAC.get(trinh) or ("API key" if trinh == "api" else trinh)
+
+
+def ghi_loi_trinh(trinh: str, loi) -> None:
+    """Nhớ lỗi dịch gần nhất của `trinh` (None = vừa dịch được: xoá)."""
+    if loi is None:
+        _loi_trinh.pop(trinh, None)
+    else:
+        _loi_trinh[trinh] = str(loi)[:300]
+
+
+def set_dich_web_khac(trinh: str, on: bool) -> dict:
+    """Bật/tắt dịch dự phòng bằng Meta AI / Grok / Qwen (công tắc trong khối "Đang dịch bằng")."""
+    if trinh not in _WEB_KHAC:
+        raise HTTPException(404, "Không có trình dịch này.")
+    _WEB_KHAC[trinh].set_dich(on)
+    if on:
+        ghi_loi_trinh(trinh, None)
+    return translate_status()
+
+
+def dich_bang(trinh: str, texts: list, target: str, genre=None, note=None, system: str | None = None, video: str | None = None,
+              timeout: float | None = None, danh_so: bool = False, bo_sung: bool = True) -> list:
+    """Dịch cả lô bằng MỘT trình web chat `trinh` (không tự chuyển trình khác). Lỗi luôn thuộc họ `chat_web.WebChatError`."""
+    if trinh == "chatgpt":
+        return _translate_chatgpt(texts, target, genre, note, system=system, video=video, timeout=timeout, danh_so=danh_so, bo_sung=bo_sung)
+    if trinh == "webchat":
+        return _translate_web(texts, target, genre, note, system=system, video=video, timeout=timeout, danh_so=danh_so, bo_sung=bo_sung)
+    if trinh in _WEB_KHAC:
+        return _translate_dong(trinh, texts, target, genre, note, system=system, video=video, timeout=timeout, bo_sung=bo_sung)
+    raise DichWebLoi(f"Không có trình dịch {trinh}.")
+
+
+def _translate_dong(trinh: str, texts: list, target: str, genre=None, note=None, system: str | None = None, video: str | None = None,
+                    timeout: float | None = None, bo_sung: bool = True) -> list:
+    """Dịch cả lô qua Meta AI / Grok / Qwen bằng lời nhờ đánh số, trả lời là dòng chữ thuần `số | bản dịch` (`DINH_DANG_DONG`). `system` là lời dặn kiểu đánh số
+    (`_ai_instruction(..., danh_so=True)`, của dịch nháp dài); phần định dạng JSON trong đó được đổi sang dạng dòng."""
+    m, ten = _WEB_KHAC[trinh], ten_trinh(trinh)
+    he = system or _ai_instruction(target, genre, note, video, danh_so=True)
+    he = he.replace(DINH_DANG_DANH_SO, DINH_DANG_DONG) if DINH_DANG_DANH_SO in he else he + " " + DINH_DANG_DONG
+    loi_trang = (meta_web.MetaWebError, grok_web.GrokWebError, qwen_web.QwenWebError)
+
+    def hoi(prompt, done):
+        try:
+            return m.hoi_chu(prompt, done, timeout)
+        except loi_trang as e:
+            raise DichWebLoi(str(e)) from None
+    return _dich_danh_so(hoi, texts, he, bo_sung, DichWebLoi, ten, doc=doc_dong_danh_so, duoi=DUOI_DONG)
+
+
+def test_dich_web_khac(trinh: str) -> dict:
+    """Dịch thử bằng Meta AI / Grok / Qwen (nút ở khối "Đang dịch bằng"): BA câu ngắn, để kiểm cả cách đánh số nhiều dòng `số | bản dịch`. Lỗi thì 502 kèm lý do."""
+    if trinh not in _WEB_KHAC:
+        raise HTTPException(404, "Không có trình dịch này.")
+    if not _WEB_KHAC[trinh].da_dang_nhap():
+        raise HTTPException(409, f"{ten_trinh(trinh)} chưa đăng nhập: đăng nhập ở tab Lấy lời từ video.")
+    t0 = time.perf_counter()
+    try:
+        out = _translate_dong(trinh, ["Hello, how are you today?", "I'm fine, thank you.", "See you tomorrow!"], "vi")
+    except chat_web.WebChatError as e:
+        ghi_loi_trinh(trinh, e)
+        raise HTTPException(502, str(e))
+    ghi_loi_trinh(trinh, None)
+    return {"ok": True, "sample": " / ".join(o["text"] or "" for o in out), "model": ten_trinh(trinh) + " (web)", "ms": int((time.perf_counter() - t0) * 1000)}
+
+
 def translator_chain() -> dict:
-    """Các trình dịch theo thứ tự ưu tiên thật của translate_texts, và cái đang được dùng.
+    """Các trình dịch theo thứ tự ưu tiên thật (ChatGPT, DeepSeek, Meta AI, Grok, Qwen, API key), và cái đang được dùng.
     Mỗi mục: id, label, state (active = đang dùng; ready = sẵn sàng nhưng đang nhường; off = không dùng được),
-    note, switch ({on, can} nếu có công tắc). Lỗi dịch chỉ làm các dòng của lượt đó giữ nguyên văn, không đổi thứ tự. Chưa bật AI nào thì `current` = "none"."""
-    cgpt = chatgpt_web.van_ban_san_sang()
-    web = chat_web.enabled()
+    ten (tên ngắn), note, switch ({on, can} nếu có công tắc), error (lỗi dịch gần nhất của trình đó), test (có nút dịch thử). Lượt dịch lỗi ở một trình thì trình kế tiếp làm.
+    Chưa bật AI nào thì `current` = "none"."""
+    web_ok = trinh_web_san_sang()
     cfg = _ai_config()
-    current = "chatgpt" if cgpt else "webchat" if web else "api" if cfg else "none"
+    current = web_ok[0] if web_ok else "api" if cfg else "none"
+    cgpt, web = "chatgpt" in web_ok, "webchat" in web_ok
 
     store = _load_store()
     env = bool(os.environ.get("TRANSLATE_API_KEY") and os.environ.get("TRANSLATE_MODEL"))
@@ -739,22 +878,34 @@ def translator_chain() -> dict:
         {"id": "webchat", "label": f"{wc['label']} (dịch và viết nội dung)", "ready": web,
          "note": "" if web else ("Đang tắt." if wc["logged_in_at"] else "Chưa đăng nhập."),
          "switch": {"on": web, "can": bool(wc["logged_in_at"])}},
-        {"id": "api", "label": api_label, "ready": cfg is not None, "note": api_note,
-         "switch": {"on": store["enabled"], "can": bool(env or store["keys"])}},
     ]
+    for t, m in _WEB_KHAC.items():
+        try:
+            bat, dn = m.dich_bat(), m.da_dang_nhap()
+            nghi = m.con_lai_het_luot() if t in ("grok", "qwen") else 0
+        except Exception:
+            bat, dn, nghi = False, False, 0
+        rows.append({"id": t, "label": f"{_TEN_WEB_KHAC[t]} (dịch dự phòng)", "ready": t in web_ok, "test": dn,
+                     "note": "" if t in web_ok else ("Đang tắt." if not bat else "Chưa đăng nhập: đăng nhập ở tab Lấy lời từ video." if not dn
+                                                     else f"Đang nghỉ vì hết lượt (còn khoảng {max(1, nghi // 60)} phút)."),
+                     "switch": {"on": bat, "can": dn}})
+    rows.append({"id": "api", "label": api_label, "ready": cfg is not None, "note": api_note,
+                 "switch": {"on": store["enabled"], "can": bool(env or store["keys"])}})
     chain = []
     for r in rows:
         state = "active" if r["id"] == current else "ready" if r["ready"] else "off"
-        item = {"id": r["id"], "label": r["label"], "state": state, "note": r["note"], "switch": r["switch"]}
-        if state == "active" and _ai_error:
-            item["error"] = _ai_error
+        item = {"id": r["id"], "label": r["label"], "ten": ten_trinh(r["id"]), "state": state, "note": r["note"], "switch": r["switch"], "test": bool(r.get("test"))}
+        loi = _loi_trinh.get(r["id"]) or (_ai_error if state == "active" and r["id"] == "api" else None)
+        if loi:
+            item["error"] = loi
         chain.append(item)
     return {"current": current, "chain": chain}
 
 
 def current_engine() -> str:
-    """Trình dịch mà translate_texts sẽ thử đầu tiên: chatgpt, webchat, api, hoặc none khi chưa bật AI nào."""
-    return "chatgpt" if chatgpt_web.van_ban_san_sang() else "webchat" if chat_web.enabled() else "api" if _ai_config() else "none"
+    """Trình dịch mà translate_texts sẽ thử đầu tiên: chatgpt, webchat, meta, grok, qwen, api, hoặc none khi chưa bật AI nào."""
+    web_ok = trinh_web_san_sang()
+    return web_ok[0] if web_ok else "api" if _ai_config() else "none"
 
 
 def engine_name(engine: str) -> str:
@@ -763,6 +914,8 @@ def engine_name(engine: str) -> str:
         return f"{chatgpt_web.status()['label']} (web chat)"
     if engine == "webchat":
         return f"{chat_web.status()['label']} (web chat)"
+    if engine in _WEB_KHAC:
+        return f"{_TEN_WEB_KHAC[engine]} (web chat)"
     if engine == "api":
         cfg = _ai_config()
         return f"AI {cfg['model']} (API key)" if cfg else "AI (API key)"
@@ -1134,10 +1287,10 @@ def guess_language(texts: list) -> str | None:
 
 def translate_texts(texts: list, target: str, genre=None, note=None, report: dict | None = None, use_web: bool = True, video: str | None = None) -> list:
     """Dịch theo lô. genre (mã trong GENRES) và note (ghi chú riêng) chỉ ảnh hưởng khi dịch bằng AI.
-    `report` (tuỳ chọn) được điền để người gọi biết trình dịch THẬT SỰ dùng: `engine` (chatgpt, webchat, api, none khi chưa bật AI
+    `report` (tuỳ chọn) được điền để người gọi biết trình dịch THẬT SỰ dùng: `engine` (chatgpt, webchat, meta, grok, qwen, api, none khi chưa bật AI
     nào, hoặc cache khi mọi dòng đã có sẵn) và `error` khi AI lỗi hoặc chưa bật: các dòng chưa dịch khi đó là NGUYÊN VĂN kèm `"error": True`.
-    `use_web=False` bỏ qua ChatGPT và DeepSeek (người gọi vừa thấy nó lỗi, khỏi chờ thêm một lần nữa).
-    Thứ tự: ChatGPT (nếu bật) → DeepSeek (nếu bật) → API key. KHÔNG có Google Translate (gỡ 16/11/2026)."""
+    `use_web=False` bỏ qua mọi AI web chat (người gọi vừa thấy chúng lỗi, khỏi chờ thêm một lần nữa).
+    Thứ tự (20/11/2026): ChatGPT → DeepSeek → Meta AI → Grok → Qwen (AI nào đang bật và dùng được, lỗi thì AI kế tiếp) → API key. KHÔNG có Google Translate (gỡ 16/11/2026)."""
     texts = [t.strip()[:TRANSLATE_MAX_CHARS] for t in texts]
     style = _style_key(genre, note) + ("|v:" + str(abs(hash(video))) if video else "")     # cùng câu ở video khác bối cảnh thì dịch lại
     results: list = [None] * len(texts)
@@ -1152,37 +1305,43 @@ def translate_texts(texts: list, target: str, genre=None, note=None, report: dic
 
         todo = [i for i, r in enumerate(results) if r is None]
         global _ai_error
-        cgpt = use_web and chatgpt_web.van_ban_san_sang()
-        web = use_web and chat_web.enabled()
+        trinh = trinh_web_san_sang() if use_web else []
         cfg = _ai_config()
         if report is not None:
-            report["engine"] = ("chatgpt" if cgpt else "webchat" if web else "api" if cfg else "none") if todo else "cache"
-        if todo and not (cgpt or web or cfg) and report is not None:
+            report["engine"] = ((trinh[0] if trinh else "api" if cfg else "none")) if todo else "cache"
+        if todo and not (trinh or cfg) and report is not None:
             report["error"] = KHONG_CO_AI
-        if todo and (cgpt or web or cfg):
-            try:
-                batch = [texts[i] for i in todo]
-                if cgpt:
-                    try:
-                        ai = _translate_chatgpt(batch, target, genre, note, video=video)
-                    except Exception as e:
-                        if web:
-                            ai = _translate_web(batch, target, genre, note, video=video)
-                        else:
-                            raise
-                elif web:
-                    ai = _translate_web(batch, target, genre, note, video=video)
-                else:
+        if todo and (trinh or cfg):
+            batch = [texts[i] for i in todo]
+            ai, loi = None, None
+            for t in trinh:                                      # lần lượt từng AI web chat; lỗi thì AI kế tiếp
+                try:
+                    ai = dich_bang(t, batch, target, genre, note, video=video)
+                except Exception as e:
+                    loi = str(e)
+                    ghi_loi_trinh(t, e)
+                    continue
+                ghi_loi_trinh(t, None)
+                if report is not None:
+                    report["engine"] = t
+                break
+            if ai is None and cfg:
+                try:
                     ai = _translate_ai(ydl, cfg, batch, target, genre, note)
+                    if report is not None:
+                        report["engine"] = "api"
+                except Exception as e:
+                    loi = _ai_error_message(e)
+            if ai is not None:
                 _ai_error = None
                 for i, r in zip(todo, ai):
                     results[i] = r
                     if len(_translate_cache) >= TRANSLATE_CACHE_MAX:
                         _translate_cache.clear()
                     _translate_cache[(target, style, texts[i])] = r
-            except Exception as e:
+            else:
                 # báo lên giao diện; các dòng này giữ NGUYÊN VĂN kèm `error` (không còn dịch dự phòng bằng Google)
-                _ai_error = str(e) if (cgpt or web) else _ai_error_message(e)
+                _ai_error = loi or "AI dịch lỗi."
                 if report is not None:
                     report["error"] = _ai_error
     for i, r in enumerate(results):

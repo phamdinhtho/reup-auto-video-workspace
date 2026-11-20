@@ -33,7 +33,7 @@ from backend.shared.constants.cau_hinh import THU_MUC_BIEN_TAP, FFMPEG
 from backend.database.luu_tru import tao_ma_moi
 from backend.giong_noi.services.nhan_dang_giong import WHISPER_BIN, _stt_api_configured, _transcribe, _whisper_model_path
 from backend.ai.services import chatgpt_web
-from backend.ai.services.dich import GENRES, TRANSLATE_BATCH, TRANSLATE_MAX_ITEMS, current_engine, engine_name, shorten_texts, translate_texts, video_context
+from backend.ai.services.dich import GENRES, TRANSLATE_BATCH, TRANSLATE_MAX_ITEMS, TRINH_WEB, current_engine, engine_name, shorten_texts, translate_texts, video_context
 from backend.ai.services import chat_web
 from backend.ai.services import dich_dai, dich_som
 from backend.ai.services.dich_dai import translate_series
@@ -1492,7 +1492,7 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                 step(lang, f"{label}: đang dịch bằng {engine_name(eng)}", 0.0)
                 if DOC_SOM and lib_item:
                     som = _DocSom(lib_item, job, giong_dong, req.rate, job_dir / f"tts_som_{lang}", nhan_dong=nhan_dong)
-                if eng in ("chatgpt", "webchat") and len(cues) > TRANSLATE_MAX_ITEMS:
+                if eng in TRINH_WEB and len(cues) > TRANSLATE_MAX_ITEMS:          # mọi AI web chat (ChatGPT, DeepSeek, Meta AI, Grok, Qwen; 20/11/2026)
                     # lời thoại dài: dịch nháp có ngữ cảnh rồi rà lại toàn bộ cho nhất quán (ai/services/dich_dai.py). DeepSeek (16/11/2026) cũng đi đường này vì
                     # lô to bị cụt thì được CHIA ĐÔI dần (500 -> 250 -> 125 -> 60) thay vì cả lô 500 dòng rơi về Google như đường dịch từng lô (đã gặp: video 71 phút
                     # gần như toàn bản Google, đọc như dịch máy); nhưng KHÔNG rà lại (`ra_soat=False`): rà lại gửi thêm khoảng một tin mỗi 60 dòng, gấp nhiều lần
@@ -1514,7 +1514,7 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                         nho["doc"] = doc_nhap_som
                     res = translate_series([c[2] for c in cues], gcode, req.genre, req.style_note, lambda: _kiem_tra_huy(job),
                                            lambda text, f: step(lang, f"{label}: {text}", 0.14 * f), nho=nho,
-                                           **({"on_stable": som.them} if som else {}), **({"ra_soat": False} if eng == "webchat" else {}), **video_kw)
+                                           **({"on_stable": som.them} if som else {}), **({"ra_soat": False} if eng != "chatgpt" else {}), **video_kw)
                     texts, pol = res["texts"], res["polish"]
                     if res["failed"]:
                         # Chỉ dịch bằng AI (16/11/2026, đã gỡ Google Translate): còn dòng AI không dịch được thì DỪNG bước Dịch, không đọc chữ gốc bằng giọng

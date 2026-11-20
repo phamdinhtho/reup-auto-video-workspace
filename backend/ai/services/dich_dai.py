@@ -22,7 +22,8 @@ import time
 from backend.ai.services import chat_web, chatgpt_web
 from backend.ai.services.dich import (
     GENRES, STYLE_NOTE_MAX, TARGET_NAMES, TRANSLATE_BATCH, TRANSLATE_MAX_CHARS,
-    _ai_instruction, _translate_chatgpt, _translate_web, quy_tac_phu_de, quy_tac_tien_te, translate_texts,
+    _ai_instruction, _translate_chatgpt, _translate_dong, _translate_web, ghi_loi_trinh, quy_tac_phu_de, quy_tac_tien_te, ten_trinh,
+    translate_texts, trinh_web_san_sang,
 )
 
 POLISH_ENABLED = os.environ.get("TRANSLATE_POLISH", "1") != "0"
@@ -40,6 +41,7 @@ POLISH_LONGER = 1.15                # bản rà lại dài hơn bản nháp quá
 # Rà lại chỉ là bước TUỲ CHỌN (kẹt thì giữ bản nháp), nên không được để nó giữ cả quy trình: mỗi lời gọi chờ tối đa POLISH_ASK_TIMEOUT giây và chỉ thử lại
 # POLISH_RETRIES lần (đã gặp 12/11/2026: ChatGPT không nhận tin, mỗi lần chờ 300 giây x 3 lần thử, nên một lời gom thuật ngữ kẹt cả chục phút; nay `chatgpt_web` tự nhận ra
 # pending/kẹt sau vài chục giây nên thử lại một lần là rẻ), và cả bước rà lại có ngân sách POLISH_BUDGET giây; hết thì bỏ phần còn lại. Dịch nháp (việc bắt buộc) thử lại như cũ.
+RETRIES_DU_PHONG = 1                # Meta AI, Grok, Qwen (dịch dự phòng, 20/11/2026): thử lại MỘT lần rồi chuyển AI kế tiếp, khỏi chờ lâu ở AI dự phòng
 POLISH_ASK_TIMEOUT = 180
 POLISH_RETRIES = 1                  # thử lại MỘT lần: `chatgpt_web` đã nhận ra pending/kẹt sau vài chục giây (không còn chờ 180 đến 300 giây mới biết) nên thử lại rẻ, và tin pending không bị lặng lẽ bỏ qua
 POLISH_BUDGET = 900
@@ -124,6 +126,34 @@ def _bao_on_dinh(on_stable, lo: int, dong: list) -> None:
         pass
 
 
+def _hoi_trinh(trinh: str, batch: list, target, genre, note, system: str, video: str | None) -> list:
+    """MỘT lần hỏi dịch nháp `batch` (lời nhờ đánh số) bằng AI web chat `trinh`. ChatGPT / DeepSeek gọi đúng như trước (test vá `_translate_chatgpt` / `_translate_web`)."""
+    if trinh == "chatgpt":
+        return _translate_chatgpt(batch, target, genre, note, system=system, danh_so=True)
+    if trinh == "webchat":
+        return _translate_web(batch, target, genre, note, system=system, video=video, danh_so=True)
+    return _translate_dong(trinh, batch, target, genre, note, system=system, video=video)
+
+
+def _thu_lan_luot(trinh: list, batch: list, target, genre, note, system: str, video, check, tien_do, so_lan_thu: dict) -> tuple:
+    """Dịch nháp `batch` bằng lần lượt từng AI trong `trinh` (thứ tự ChatGPT → DeepSeek → Meta AI → Grok → Qwen, chỉ các AI đang sẵn sàng), AI lỗi sau các lần thử lại
+    thì chuyển AI kế tiếp và báo ra dòng tiến độ (20/11/2026). Trả (các dòng dịch | None, lỗi của AI cuối cùng | None)."""
+    loi = None
+    for k, t in enumerate(trinh):
+        lan = so_lan_thu or ({"retries": RETRIES_DU_PHONG} if t not in ("chatgpt", "webchat") else {})
+        try:
+            res = [o["text"] for o in _retrying(lambda t=t: _hoi_trinh(t, batch, target, genre, note, system, video), check, reset=lambda: None, tien_do=tien_do, **lan)]
+        except chat_web.WebChatError as e:
+            loi = e
+            ghi_loi_trinh(t, e)
+            if k + 1 < len(trinh) and tien_do is not None:
+                tien_do(f"{ten_trinh(t)} lỗi ({str(e)[:80]}), chuyển sang {ten_trinh(trinh[k + 1])}...")
+            continue
+        ghi_loi_trinh(t, None)
+        return res, None
+    return None, loi
+
+
 def _draft(texts: list, target, genre, note, check, progress, video: str | None = None, da_co: list | None = None, ghi=None, on_stable=None) -> tuple:
     """Dịch nháp cả danh sách. Trả (bản dịch, chỉ số dòng không dịch được bằng trình nào, số dòng do trình dịch khác làm,
     lỗi ChatGPT gần nhất hoặc None, ChatGPT có bị bỏ giữa chừng không).
@@ -149,26 +179,15 @@ def _draft(texts: list, target, genre, note, check, progress, video: str | None 
         so_lan_thu = {"retries": 0} if lo_to else {}
         if not web_down:
             system = _draft_system(target, genre, note, _pairs(texts, out, lo, CONTEXT_LINES, "translation"), video)
-            try:
-                if chatgpt_web.van_ban_san_sang():
-                    try:
-                        res = [o["text"] for o in _retrying_chatgpt(lambda: _translate_chatgpt(batch, target, genre, note, system=system, danh_so=True), check,
-                                                                    tien_do=lambda t: progress(t, len(out) / n), **so_lan_thu)]
-                        strikes = 0
-                    except chat_web.WebChatError as e:
-                        # Lô TO mà ChatGPT hỏng thì chia đôi luôn, KHÔNG gửi nguyên lô đó sang DeepSeek: đã đo 17/11/2026 lô 500 dòng hỏng ở cả hai
-                        # (ChatGPT 498/500 dòng, DeepSeek không trả đủ), lượt DeepSeek chỉ tốn thêm ~2-3 phút. DeepSeek vẫn là dự phòng ở lô <= BATCH_TOI_THIEU.
-                        if chat_web.enabled() and not lo_to:
-                            res = [o["text"] for o in _retrying(lambda: _translate_web(batch, target, genre, note, system=system, video=video, danh_so=True), check,
-                                                                reset=lambda: None, tien_do=lambda t: progress(t, len(out) / n), **so_lan_thu)]
-                            strikes = 0
-                        else:
-                            raise
-                elif chat_web.enabled():
-                    res = [o["text"] for o in _retrying(lambda: _translate_web(batch, target, genre, note, system=system, video=video, danh_so=True), check,
-                                                        reset=lambda: None, tien_do=lambda t: progress(t, len(out) / n), **so_lan_thu)]
-                    strikes = 0
-            except chat_web.WebChatError as e:
+            trinh = trinh_web_san_sang()
+            if lo_to:
+                # Lô TO mà AI đầu hỏng thì chia đôi luôn, KHÔNG gửi nguyên lô đó sang AI kế tiếp: đã đo 17/11/2026 lô 500 dòng hỏng ở cả ChatGPT (498/500 dòng)
+                # lẫn DeepSeek (không trả đủ), lượt DeepSeek chỉ tốn thêm ~2-3 phút. Các AI sau là dự phòng ở lô <= BATCH_TOI_THIEU.
+                trinh = trinh[:1]
+            res, e = _thu_lan_luot(trinh, batch, target, genre, note, system, video, check, lambda t: progress(t, len(out) / n), so_lan_thu)
+            if res is not None:
+                strikes = 0
+            elif e is not None:
                 if lo_to:
                     size = max(BATCH_TOI_THIEU, len(batch) // 2)   # lỗi vì lô quá to: hỏi lại đúng đoạn này với lô nhỏ hơn, KHÔNG tính là một lần hỏng (không bỏ cuộc)
                     progress(f"lô {len(batch)} dòng bị lỗi ({e}), thử lại với lô {size} dòng...", len(out) / n)
@@ -222,24 +241,13 @@ def khoa_lo(truoc: str, chu_lo: list) -> str:
 
 
 def dich_nhap_mot_lo(texts: list, out: list, lo: int, target: str, genre, note, check=_nothing, video: str | None = None):
-    """Dịch nháp MỘT lô `texts[lo:lo + BATCH]` bằng ChatGPT (hoặc DeepSeek nếu ChatGPT không sẵn sàng), ngữ cảnh là `CONTEXT_LINES` dòng vừa dịch (`out[:lo]`): đúng một vòng của `_draft`, nhưng KHÔNG rơi sang
-    trình dịch khác. Trả danh sách bản dịch, hoặc None khi trang chat lỗi sau các lần thử lại (người gọi dừng; phần còn lại để bước dịch chính lo). `check()` ném lỗi khi huỷ."""
+    """Dịch nháp MỘT lô `texts[lo:lo + BATCH]` bằng lần lượt các AI web chat đang sẵn sàng (ChatGPT → DeepSeek → Meta AI → Grok → Qwen), ngữ cảnh là `CONTEXT_LINES`
+    dòng vừa dịch (`out[:lo]`): đúng một vòng của `_draft`, nhưng KHÔNG rơi sang API key. Trả danh sách bản dịch, hoặc None khi mọi AI lỗi sau các lần thử lại
+    (người gọi dừng; phần còn lại để bước dịch chính lo). `check()` ném lỗi khi huỷ."""
     batch = [t.strip()[:TRANSLATE_MAX_CHARS] for t in texts[lo:lo + BATCH]]
     system = _draft_system(target, genre, note, _pairs(texts, out, lo, CONTEXT_LINES, "translation"), video)
-    if chatgpt_web.van_ban_san_sang():
-        try:
-            res = _retrying_chatgpt(lambda: _translate_chatgpt(batch, target, genre, note, system=system, danh_so=True), check)
-            return [o["text"] for o in res]
-        except chat_web.WebChatError:
-            if not chat_web.enabled():
-                return None
-    if chat_web.enabled():
-        try:
-            res = _retrying(lambda: _translate_web(batch, target, genre, note, system=system, video=video, danh_so=True), check, reset=lambda: None)
-            return [o["text"] for o in res]
-        except chat_web.WebChatError:
-            return None
-    return None
+    res, _loi = _thu_lan_luot(trinh_web_san_sang(), batch, target, genre, note, system, video, check, None, {})
+    return res
 
 
 def doc_ban_nhap_som(da_luu: dict, texts: list, khoa_goc: str) -> list:

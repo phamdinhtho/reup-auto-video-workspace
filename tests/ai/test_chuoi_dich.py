@@ -42,10 +42,10 @@ class ChainTest(unittest.TestCase):
         c = tr.translator_chain()
         return c["current"], {i["id"]: i for i in c["chain"]}
 
-    def test_order_is_chatgpt_webchat_api_and_google_is_gone(self):
-        # 16/11/2026 (người dùng: "loại bỏ Google translate luôn tôi chỉ có 1 đường làm việc qua AI thôi")
+    def test_order_is_chatgpt_webchat_meta_grok_qwen_api_and_google_is_gone(self):
+        # 16/11/2026 (người dùng: "loại bỏ Google translate luôn tôi chỉ có 1 đường làm việc qua AI thôi"); 20/11/2026 thêm Meta AI, Grok, Qwen trước API key
         c = tr.translator_chain()
-        self.assertEqual([i["id"] for i in c["chain"]], ["chatgpt", "webchat", "api"])
+        self.assertEqual([i["id"] for i in c["chain"]], ["chatgpt", "webchat", "meta", "grok", "qwen", "api"])
         self.assertFalse(hasattr(tr, "_translate_one"))
         self.assertFalse(hasattr(tr, "_google_json"))
 

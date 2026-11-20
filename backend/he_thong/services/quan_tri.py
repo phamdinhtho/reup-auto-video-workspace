@@ -61,6 +61,11 @@ def _ai_mot(ma: str, ten: str, st: dict, vai_tro: list, bat: bool, loi_moi: int,
             "loi_moi": loi_moi, "trang_thai": tt, "ly_do": ly_do, "href": href}
 
 
+def _vai_dich(dang_dich, du_phong_dich, ma: str) -> list:
+    """Việc dịch của Meta AI / Grok / Qwen trong chuỗi AI dịch (20/11/2026: ChatGPT -> DeepSeek -> Meta AI -> Grok -> Qwen)."""
+    return ["Dịch (đang dùng)"] if dang_dich(ma) else ["Dịch (dự phòng)"] if du_phong_dich(ma) else []
+
+
 def ai() -> list:
     from backend.ai.services import chat_web, chatgpt_web, claude_web, dich, gemini_web, grok_web, loi_ai_web, meta_web, qwen_web
     from backend.phu_de.services import nguon_loi_goc as ng
@@ -81,15 +86,15 @@ def ai() -> list:
     ra.append(_ai_mot("deepseek", st.get("label") or "DeepSeek", st, vt, bool(st.get("enabled")), int(loi.get("deepseek") or 0)))
 
     st = meta_web.status()
-    vt = (["Nghe lời gốc (chính)"] if ng.meta_nghe_bat() else []) + ["Ảnh bìa (dự phòng Gemini)"]
+    vt = (["Nghe lời gốc (chính)"] if ng.meta_nghe_bat() else []) + ["Ảnh bìa (dự phòng Gemini)"] + _vai_dich(dang_dich, du_phong_dich, "meta")
     ra.append(_ai_mot("meta", "Meta AI", st, vt, True, int(loi.get("meta") or 0)))
 
     st = grok_web.status()
-    vt = (["Nghe lời gốc"] if ng.grok_nghe_bat() else []) + (["Đọc chữ trên hình"] if ng.ocr_ai_bat() else [])
+    vt = (["Nghe lời gốc"] if ng.grok_nghe_bat() else []) + (["Đọc chữ trên hình"] if ng.ocr_ai_bat() else []) + _vai_dich(dang_dich, du_phong_dich, "grok")
     ra.append(_ai_mot("grok", "Grok", st, vt, bool(vt), int(loi.get("grok") or 0), st.get("het_luot_con") or 0))
 
     st = qwen_web.status()
-    vt = ["Nghe lời gốc khi Grok hết lượt"] if ng.qwen_nghe_bat() else []
+    vt = (["Nghe lời gốc khi Grok hết lượt"] if ng.qwen_nghe_bat() else []) + _vai_dich(dang_dich, du_phong_dich, "qwen")
     ra.append(_ai_mot("qwen", "Qwen", st, vt, bool(vt), int(loi.get("qwen") or 0), st.get("het_luot_con") or 0))
 
     st = gemini_web.status()

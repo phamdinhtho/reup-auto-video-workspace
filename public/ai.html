@@ -34,8 +34,9 @@
               <h2 id="aio-h" class="aik-h"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-wand"/></svg>Đang dịch bằng<button class="tip" type="button" data-tip-for="aio-help" aria-expanded="false" aria-controls="aio-help" aria-label="Giải thích" title="Giải thích"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-info"/></svg></button></h2>
               <span id="aio-current" class="ai-cur" aria-live="polite"></span>
             </div>
-            <div id="aio-help" class="ai-tipbox" hidden><p class="hint">Từ trái sang phải: trình dịch đầu tiên đang bật và dùng được sẽ làm việc. Chỉ dịch bằng AI: lượt nào AI lỗi thì có cảnh báo, chữ chưa dịch được giữ nguyên chữ gốc, riêng lồng tiếng thì bước Dịch báo lỗi để chạy lại (không còn dịch dự phòng bằng Google Translate). Tắt công tắc không xoá key hay đăng nhập.</p></div>
-            <div id="aio-list" class="ai-chain"></div>
+            <div id="aio-help" class="ai-tipbox" hidden><p class="hint">Từ trên xuống dưới: trình dịch đầu tiên đang bật và dùng được sẽ làm việc; lượt dịch nào trình đó lỗi thì trình kế tiếp (dòng dưới) dịch lại lượt đó. Thứ tự: ChatGPT → DeepSeek → Meta AI → Grok → Qwen → API key. Meta AI, Grok, Qwen chỉ là dự phòng, cần đã đăng nhập ở tab "Lấy lời từ video"; Grok, Qwen đang nghỉ vì hết lượt thì bị bỏ qua.</p><p class="hint">Chỉ dịch bằng AI: mọi trình đều lỗi thì có cảnh báo, chữ chưa dịch được giữ nguyên chữ gốc, riêng lồng tiếng thì bước Dịch báo lỗi để chạy lại (không còn dịch dự phòng bằng Google Translate). Tắt công tắc không xoá key hay đăng nhập. "Dịch thử" gửi một câu thật cho AI đó.</p></div>
+            <div id="aio-flow" class="aio-flow" aria-label="Thứ tự dịch khi AI lỗi"></div>
+            <ol id="aio-list" class="aio-list" aria-label="Các AI dịch theo thứ tự dự phòng"></ol>
             <div id="aio-note" class="hint" aria-live="polite"></div>
           </section>
 

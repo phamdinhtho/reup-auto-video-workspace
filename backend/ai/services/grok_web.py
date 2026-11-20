@@ -747,6 +747,92 @@ def _ocr_trong_trang(cdp, sid, paths: list, so_anh: int, prompt: str, n: int, ki
     raise (GrokCuocKhongDung(loi) if dung_lai else GrokWebError(loi))
 
 
+# ---------------------------------------------------------------- hỏi bằng CHỮ: AI dịch dự phòng (20/11/2026)
+# Người dùng (20/11/2026): dịch theo thứ tự ChatGPT -> DeepSeek -> Meta AI -> Grok -> Qwen (xem `dich.trinh_web_san_sang`). Dùng lại cuộc trò chuyện như đọc chữ / nghe
+# (`_mo_cuoc`), chỉ đọc chữ SAU mã của lượt.
+CHU_TRA_LOI = 300          # giây chờ câu trả lời mặc định
+CHU_SAI_DINH_DANG = 60     # trang đã trả lời (chữ đứng yên chừng này giây) mà `done` vẫn chưa nhận: bỏ, báo sai định dạng
+
+
+def dich_bat() -> bool:
+    """Công tắc "dùng Grok để dịch khi các AI đứng trước lỗi" (mặc định bật)."""
+    return _read_config().get("dich") is not False
+
+
+def set_dich(on: bool) -> dict:
+    _update_config(dich=bool(on))
+    return status()
+
+
+@theo_doi("grok", "dịch")
+def hoi_chu(prompt: str, done, timeout: float | None = None) -> str:
+    """Gửi MỘT tin chữ (`(mã)` + `prompt`), chờ tới khi `done(chữ sau mã)` nhận và chữ đứng yên, rồi trả chữ đó (còn phần sau mã của chính tin vừa gửi: người gọi chỉ đọc
+    các dòng đúng định dạng). Lỗi là GrokWebError (hết lượt là GrokHetLuot)."""
+    han = int(timeout or CHU_TRA_LOI)
+    if not _browser_lock.acquire(timeout=QUEUE_TIMEOUT):
+        raise GrokWebError(f"{LABEL} đang bận với lượt khác, hãy thử lại sau.")
+    try:
+        cdp, sid = _page()
+        dung_lai = _mo_cuoc(cdp, sid)
+        try:
+            return _hoi_chu_trong_trang(cdp, sid, prompt, done, han, dung_lai)
+        except GrokCuocKhongDung:
+            if not dung_lai:
+                raise
+            clear_last_session_url()                                          # cuộc cũ đầy: hỏi lại ĐÚNG MỘT lần trong cuộc mới
+            _mo_cuoc(cdp, sid, moi=True)
+            return _hoi_chu_trong_trang(cdp, sid, prompt, done, han, False)
+    except GrokWebError as e:
+        _set_last(False, str(e))
+        raise
+    except RuntimeError:
+        raise
+    except Exception as e:
+        try:
+            _close_session()
+        except Exception:
+            pass
+        err = GrokWebError(f"Không điều khiển được trình duyệt ({type(e).__name__}: {str(e)[:80]}).")
+        _set_last(False, str(err))
+        raise err from None
+    finally:
+        _browser_lock.release()
+
+
+def _hoi_chu_trong_trang(cdp, sid, prompt: str, done, han: int, dung_lai: bool) -> str:
+    chat_web._eval(cdp, sid, _js("(() => { const e = [...document.querySelectorAll(__INPUT__)].find((x) => x.offsetParent !== null); if (e) e.focus(); return !!e; })()"))
+    ma = _ma_luot()
+    cdp.call("Input.insertText", {"text": f"({ma})\n{prompt}"}, session=sid, timeout=30)
+    time.sleep(0.8)
+    chat_web._press_enter(cdp, sid)
+    t_send, last, changed = time.time(), "", time.time()
+    while time.time() - t_send < han:
+        time.sleep(1.0)
+        cur = _sau_ma(chat_web._eval(cdp, sid, "document.body.innerText") or "", ma)
+        now = time.time()
+        if cur != last:
+            last, changed = cur, now
+            continue
+        yen, xong = now - changed, done(cur)
+        if xong and yen >= 2.0:
+            _set_last(True)
+            _xoa_het_luot()
+            if _session is not None:
+                _session["used"] = time.time()
+            ket_thuc = _lay_url_cuoc(cdp, sid)
+            if ket_thuc:
+                set_last_session_url(ket_thuc)
+            return cur
+        if not xong and now - t_send > 20 and _OCR_GIOI_HAN.search(cur):    # chỉ khi chưa có câu trả lời: bản dịch có thể chứa chữ "đạt giới hạn"
+            raise _het_luot()
+        if not xong and dung_lai and yen >= 5.0 and _CUOC_KHONG_DUNG.search(cur):
+            raise GrokCuocKhongDung("trang báo cuộc trò chuyện quá dài hoặc đã đầy")
+        if cur and yen >= CHU_SAI_DINH_DANG:
+            raise GrokWebError(f"{LABEL} trả lời sai định dạng ({chat_web.tom_tat_tra_loi(cur, getattr(done, 'can', None), getattr(done, 'dem', None))}).")
+    loi = f"{LABEL} không trả lời xong sau {han} giây."
+    raise (GrokCuocKhongDung(loi) if dung_lai else GrokWebError(loi))
+
+
 # ---------------------------------------------------------------- nghe âm thanh (lời gốc + cảm xúc, xem phu_de_grok)
 # Người dùng (13/11/2026): "Grok nghe được âm thanh". Cùng cách đính file với `ocr_images` (ô `input[type=file]` có sẵn, thẻ `[data-attachment]` có `data-state`, nút Gửi chỉ bật khi file
 # đã tải xong), nhưng chỉ MỘT file âm thanh (mp3) mỗi tin và câu trả lời là các dòng `giây | cảm xúc | câu` rồi một dòng `DONE`. CHƯA đo trên grok.com thật: chưa biết trang có nhận mp3,

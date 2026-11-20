@@ -165,7 +165,7 @@ def _dich_cac_bai(chu_ds: list, ten_kenh: str) -> tuple:
             ra[i], tt[i] = moi, "xong"
         else:
             tt[i] = "loi"
-    bang = {"chatgpt": "ChatGPT", "webchat": "DeepSeek", "api": "AI (API key)", "cache": "bộ nhớ đệm"}.get(report.get("engine"), "")
+    bang = {"chatgpt": "ChatGPT", "webchat": "DeepSeek", "meta": "Meta AI", "grok": "Grok", "qwen": "Qwen", "api": "AI (API key)", "cache": "bộ nhớ đệm"}.get(report.get("engine"), "")
     ghi = f"Đã dịch {tt.count('xong')}/{len(can)} bài" + (f" bằng {bang}" if bang else "")
     if tt.count("loi"):
         ghi += f"; {tt.count('loi')} bài không dịch được, giữ chữ gốc"

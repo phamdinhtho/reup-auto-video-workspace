@@ -593,6 +593,92 @@ def hoi_tiep(prompt: str, job: dict, do_dai: float | None = None, nhan: str | No
             pass
 
 
+# ---------------------------------------------------------------- hỏi bằng CHỮ: AI dịch dự phòng (20/11/2026)
+# Người dùng (20/11/2026): dịch theo thứ tự ChatGPT -> DeepSeek -> Meta AI -> Grok -> Qwen, AI đứng trước lỗi thì chuyển AI sau (xem `dich.trinh_web_san_sang`).
+# Dịch dùng một đoạn chat RIÊNG (`cuoc_dich` trong cấu hình), không chen vào đoạn chat của lần nghe video; và vì `hoi_tiep` gửi vào đoạn chat ĐANG MỞ trên trang,
+# dịch xong thì trả trang về đúng chỗ cũ (đoạn chat đang mở, hoặc trang chủ để `hoi_tiep` tự mở lại đoạn chat đã nhớ).
+CHU_TRA_LOI = 300          # giây chờ câu trả lời mặc định
+CHU_SAI_DINH_DANG = 60     # trang đã trả lời (chữ đứng yên chừng này giây) mà `done` vẫn chưa nhận: bỏ, báo sai định dạng
+
+
+def dich_bat() -> bool:
+    """Công tắc "dùng Meta AI để dịch khi các AI đứng trước lỗi" (mặc định bật)."""
+    return _read_config().get("dich") is not False
+
+
+def set_dich(on: bool) -> dict:
+    _update_config(dich=bool(on))
+    return status()
+
+
+@theo_doi("meta", "dịch")
+def hoi_chu(prompt: str, done, timeout: float | None = None) -> str:
+    """Gửi MỘT tin chữ vào đoạn chat dịch, chờ tới khi `done(phần chữ mới)` nhận và chữ đứng yên, rồi trả phần chữ MỚI của trang (có cả tin vừa gửi: người gọi
+    chỉ đọc các dòng đúng định dạng). Lỗi là MetaWebError."""
+    han = int(timeout or CHU_TRA_LOI)
+    if not _browser_lock.acquire(timeout=QUEUE_TIMEOUT):
+        raise MetaWebError(f"{LABEL} đang bận với lượt khác, hãy thử lại sau.")
+    cdp = sid = None
+    truoc_href = ""
+    try:
+        cdp, sid = _page()
+        truoc_href = str(chat_web._eval(cdp, sid, "location.href") or "")
+        cuoc = str(_read_config().get("cuoc_dich") or "")
+        try:
+            _open_chat(cdp, sid, url=cuoc) if cuoc else _open_chat(cdp, sid, force_new=True)
+        except MetaWebError:
+            if not cuoc:
+                raise
+            _update_config(cuoc_dich=None)                    # đoạn chat dịch cũ không mở được: dùng đoạn chat mới
+            _open_chat(cdp, sid, force_new=True)
+        truoc = chat_web._eval(cdp, sid, "document.body.innerText") or ""
+        chat_web._eval(cdp, sid, "document.querySelector('textarea').focus()")
+        cdp.call("Input.insertText", {"text": prompt}, session=sid, timeout=30)
+        time.sleep(0.5)
+        if chat_web._eval(cdp, sid, _SEND_CLICK) is not True:
+            raise MetaWebError("Không bấm được nút Gửi của Meta AI.")
+        t_send, last, changed, da_doi = time.time(), truoc, time.time(), False
+        while time.time() - t_send < han:
+            time.sleep(0.5)
+            cur = chat_web._eval(cdp, sid, "document.body.innerText") or ""
+            now = time.time()
+            if cur != last:
+                last, changed, da_doi = cur, now, True
+                continue
+            if not da_doi:
+                continue
+            phan, yen = _phan_moi(truoc, cur, prompt), now - changed
+            if done(phan) and ((chat_web._eval(cdp, sid, _SEND_STATE) is not None and yen >= SETTLE) or yen >= QUIET_FALLBACK):
+                href = str(chat_web._eval(cdp, sid, "location.href") or "")
+                if _la_trang_chat(href):
+                    _update_config(cuoc_dich=href)
+                if _session is not None:
+                    _session["used"] = time.time()
+                return phan
+            if yen >= CHU_SAI_DINH_DANG:
+                raise MetaWebError(f"{LABEL} trả lời sai định dạng ({chat_web.tom_tat_tra_loi(phan, getattr(done, 'can', None), getattr(done, 'dem', None))}).")
+        raise MetaWebError(f"{LABEL} không trả lời xong sau {han} giây.")
+    except RuntimeError:
+        raise
+    except Exception as e:
+        try:
+            _close_session()
+        except Exception:
+            pass
+        cdp = None
+        raise MetaWebError(f"Không điều khiển được trình duyệt ({type(e).__name__}: {str(e)[:80]}).") from None
+    finally:
+        try:
+            if cdp is not None:                                  # trả trang về chỗ cũ để `hoi_tiep` của lần nghe video không gửi nhầm vào đoạn chat dịch
+                cdp.call("Page.navigate", {"url": truoc_href if _la_trang_chat(truoc_href) else URL}, session=sid, timeout=PAGE_TIMEOUT)
+        except Exception:
+            pass
+        try:
+            _browser_lock.release()
+        except RuntimeError:
+            pass
+
+
 # ---------------------------------------------------------------- đọc chữ trên ảnh (dự phòng khi DeepSeek lỗi, xem doc_chu._read_batches)
 # Đã dò thật 12/11/2026 (tài khoản đã đăng nhập, giao diện tiếng Việt): `input[type=file]` của Meta AI nhận NHIỀU ảnh một lần (multiple), đính 8 ảnh xếp dải rồi gửi thì đọc đúng
 # cả 32 dải trong 13 giây. Nút "Gửi" bật khi ảnh tải xong (cùng dấu hiệu `ask_video` dùng; số vòng tròn tiến độ trên trang KHÔNG đáng tin vì luôn còn một cái). Meta AI dựng khối

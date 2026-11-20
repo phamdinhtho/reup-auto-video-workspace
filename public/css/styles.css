@@ -10184,17 +10184,37 @@ body[data-page="ai"] .ai-svc #aiw-note,
 body[data-page="ai"] .ai-svc #aig-note,
 body[data-page="ai"] .ai-svc #aim-note { margin-top: 4px; }
 
-/* Chuỗi dịch: ba thẻ ngang theo thứ tự ưu tiên */
-.ai-chain { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; margin-top: 12px; }
-.ai-step { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 4px 12px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); }
-.ai-step[data-state="active"] { border-color: color-mix(in srgb, var(--success) 55%, var(--border)); }
-.ai-step[data-state="off"] { opacity: .75; }
-.ai-step-n { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 50%; background: var(--surface); border: 1px solid var(--border-strong); font-size: 12px; font-weight: 700; color: var(--muted); }
-.ai-step[data-state="active"] .ai-step-n { background: var(--success); border-color: var(--success); color: #fff; }
-.ai-step-body { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 0; }
-.ai-step-name { font-size: 13.5px; font-weight: 650; overflow-wrap: anywhere; line-height: 1.35; }
-.ai-step-side { display: inline-flex; align-items: center; gap: 2px; }
-.ai-step-tip { grid-column: 1 / -1; margin: 6px 0 0; }
+/* Chuỗi AI dịch (20/11/2026, người dùng: "dịch ChatGPT -> DeepSeek -> Meta AI -> Grok -> Qwen theo thứ tự nếu AI lỗi", "sửa lại giao diện theo kiểu dễ quản lý hơn"):
+   dải tóm tắt thứ tự + danh sách DỌC, mỗi trình một dòng; đường nối giữa các số thứ tự = lượt dịch lỗi thì trình ở dòng dưới làm. JS: pages/aiorder.js */
+.aio-flow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; }
+.aio-flow:empty { display: none; }
+.aio-chip { padding: 3px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-2); color: var(--muted); font-size: 12.5px; font-weight: 600; }
+.aio-chip[data-state="active"] { background: var(--success); border-color: var(--success); color: #fff; }
+.aio-chip[data-state="ready"] { border-color: var(--border-strong); color: var(--text); }
+.aio-chip[data-state="off"] { text-decoration: line-through; opacity: .6; }
+.aio-chip[data-state="cho"] { border-style: dashed; }
+.aio-arrow { color: var(--muted); font-size: 12px; }
+.aio-list { display: flex; flex-direction: column; margin: 12px 0 0; padding: 0; list-style: none; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); overflow: clip; }
+.aio-row { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 12px; padding: 12px 14px; }
+.aio-row + .aio-row { border-top: 1px solid var(--border); }
+.aio-row:not(:last-child)::after { content: ""; position: absolute; left: 25px; top: 38px; bottom: -12px; width: 2px; background: var(--border-strong); }
+.aio-row[data-state="active"] { background: color-mix(in srgb, var(--success) 9%, transparent); }
+.aio-n { position: relative; z-index: 1; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border: 1px solid var(--border-strong); border-radius: 50%; background: var(--surface); color: var(--muted); font-size: 12px; font-weight: 700; }
+.aio-row[data-state="active"] .aio-n { background: var(--success); border-color: var(--success); color: #fff; }
+.aio-row[data-state="ready"] .aio-n { border-color: var(--primary); color: var(--text); }
+.aio-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.aio-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-height: 24px; }
+.aio-name { font-size: 14px; font-weight: 650; line-height: 1.35; overflow-wrap: anywhere; }
+.aio-row:is([data-state="off"], [data-state="cho"]) .aio-name { color: var(--muted); }
+.aio-line { margin: 0; color: var(--muted); font-size: 12.5px; line-height: 1.45; overflow-wrap: anywhere; }
+.aio-line.aio-err { color: var(--error-text); }
+.aio-line.aio-ok { color: var(--success); }
+.aio-side { display: inline-flex; align-items: center; gap: 10px; align-self: center; }
+.aio-test .ico { width: 15px; height: 15px; }
+@media (max-width: 560px) {
+  .aio-row { grid-template-columns: auto minmax(0, 1fr); }
+  .aio-side { grid-column: 2; justify-self: start; }
+}
 .tip.tip-warn { color: var(--error-text); }
 .ai-sw { margin: 0; }
 

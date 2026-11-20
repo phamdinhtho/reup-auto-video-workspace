@@ -270,3 +270,24 @@ Người dùng thấy bước Lời gốc ghi "8 lô lệch mốc" và hỏi "đ
   - Meta AI vẫn nghe video KHÔNG có phụ đề cứng (`meta_nghe`). Đừng đưa "Meta điền theo mốc" về làm mặc định khi chưa có cách cho Meta khớp mốc (ví dụ: Meta trả chữ không kèm mốc, máy căn theo chữ OCR).
   - `recognize_txt` là hàm của RapidOCR 3.x: nâng RapidOCR thì chạy `DocNhieuTest.test_rapidocr_that_doc_phu_de_hai_dong`.
   - Chưa kiểm phụ đề hai dòng trên video thật, và kiểu chữ không phải trắng viền tối (sẽ rơi xuống `doc_anh`, chậm như cũ). Lỗi nhận dạng kiểu "大话" thành "大活" vẫn còn.
+
+## Chuỗi AI dịch ChatGPT → DeepSeek → Meta AI → Grok → Qwen → API key (20/11/2026)
+
+Người dùng gửi ảnh khối "Đang dịch bằng" kèm lời: "làm thêm dịch ChatGPT -> DeepSeek -> Meta AI -> Grok -> Qwen theo thứ tự nếu AI lỗi", rồi "sửa lại giao diện theo kiểu dễ quản lý hơn".
+- **Đã làm:**
+  - Meta AI, Grok, Qwen mỗi AI có thêm `hoi_chu` (gửi tin chữ) và công tắc `dich` riêng, mặc định bật.
+  - `dich.trinh_web_san_sang` / `dich_bang` / `_translate_dong` dùng định dạng dòng `số | bản dịch`.
+  - `translate_texts` và `dich_dai` chuyển sang AI kế tiếp khi AI trước lỗi.
+  - Khối "Đang dịch bằng" thành danh sách dọc: lỗi gần nhất của từng AI luôn hiện, có nút Dịch thử. Chi tiết ở `backend/AGENTS.md` và `public/AGENTS.md`.
+- **Quyết định mình tự chọn, chưa hỏi lại:**
+  - API key đứng CUỐI (người dùng không nhắc).
+  - Ba AI mới chỉ thử lại 1 lần rồi chuyển AI kế.
+  - Lô to (> 60 dòng) không gửi sang AI dự phòng mà chia đôi như cũ.
+  - Rà lại, rút gọn, viết tên/mô tả vẫn chỉ ChatGPT → DeepSeek.
+  - Dịch nháp sớm (`dich_som`) chỉ bắt đầu khi ChatGPT/DeepSeek đứng đầu.
+- **Why dòng chữ thuần, không JSON:** Meta AI dựng khối JSON thành khung cây (đã gặp ở đọc chữ trên ảnh), và cả ba AI đọc câu trả lời từ chữ của trang, có cả tin vừa gửi.
+- **How to apply:**
+  - Lời dặn cho ba AI này không được có dòng nào bắt đầu bằng số, vì sẽ bị đọc thành câu trả lời (có test kiểm).
+  - Meta AI dịch trong đoạn chat riêng (`cuoc_dich`) và trả trang về chỗ cũ: đừng bỏ bước này, vì `hoi_tiep` gửi vào đoạn chat ĐANG MỞ.
+  - Đã dịch thử thật 3 câu: Meta AI mất 12 giây, Qwen 35 giây. Lúc đó Grok bị Cloudflare chặn (cần nhập lại cookie `cf_clearance` + `sso`). Grok bị chặn vẫn được coi là sẵn sàng nên mỗi lô sẽ thử Grok rồi mới sang Qwen. Nếu thấy chậm thì cân nhắc tự tạm bỏ Grok khi gặp lỗi Cloudflare.
+  - CHƯA chạy một video dài thật mà ChatGPT/DeepSeek đều lỗi, nên chưa biết lô 60 dòng qua Meta / Qwen có trả đủ số dòng không.
