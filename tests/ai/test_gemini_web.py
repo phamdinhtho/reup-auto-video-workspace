@@ -161,7 +161,7 @@ class GenerateKeepsConversationTest(unittest.TestCase):
             p.stop()
         self.tmp.cleanup()
 
-    def _state(self, on_call=None, text="Xin lỗi, mình không thể tạo ảnh này."):
+    def _state(self, on_call=None, text="Bạn muốn giữ nguyên bố cục hay đổi góc chụp?"):     # chỉ có chữ, KHÔNG phải lời từ chối (từ chối: `TuChoiTest`)
         calls = {"n": 0}
 
         def fake(cdp, sid):
@@ -177,9 +177,23 @@ class GenerateKeepsConversationTest(unittest.TestCase):
         with self._state():
             with self.assertRaises(gemini_web.GeminiWebError) as cm:
                 gemini_web._generate_locked(Path("a.jpg"), Path(self.tmp.name) / "a.vi.jpg", "p", "a")
-        self.assertIn("không thể tạo ảnh này", str(cm.exception))
+        self.assertIn("giữ nguyên bố cục", str(cm.exception))
         self.assertIn("Kiểm tra kết quả", str(cm.exception))
         self.assertEqual(gemini_web.pending_of("a")["url"], CONV)
+
+    def test_loi_tu_choi_bao_ngay_khong_mo_cuoc_moi_va_khong_nhac_kiem_tra_ket_qua(self):
+        """Lỗi AI web #57 (20/11/2026): "Sorry, I can't generate unsafe images." Trước đây: đang dùng lại cuộc cũ thì mở cuộc MỚI hỏi lại (tốn thêm một lượt tạo ảnh),
+        rồi báo "bấm Kiểm tra kết quả" dù sẽ không có ảnh nào ra."""
+        gemini_web.set_last_session_url(CONV)                               # đang dùng lại cuộc cũ: đường lỗi thường sẽ thử lại ở cuộc mới
+        with mock.patch.object(gemini_web, "TU_CHOI_SAU", 0), mock.patch.object(gemini_web, "TEXT_ONLY_AFTER", 10 ** 6),                 self._state(text="Sorry, I can't generate unsafe images."):
+            with self.assertRaises(gemini_web.GeminiTuChoi) as cm:
+                gemini_web._generate_locked(Path("a.jpg"), Path(self.tmp.name) / "a.vi.jpg", "p", "a")
+        self.assertIn("từ chối", str(cm.exception))
+        self.assertIn("unsafe images", str(cm.exception))
+        self.assertNotIn("Kiểm tra kết quả", str(cm.exception))
+        self.assertFalse(gemini_web.has_pending("a"))
+        self.assertEqual(gemini_web._open_chat.call_count, 1, "từ chối thì không mở cuộc mới để hỏi lại")
+        self.assertIsInstance(cm.exception, gemini_web.GeminiWebError, "bên gọi (lam_moi_thumbnail) vẫn bắt được để chuyển sang Meta AI")
 
     def test_no_key_means_nothing_is_remembered(self):
         with self._state():
@@ -230,6 +244,18 @@ class GenerateKeepsConversationTest(unittest.TestCase):
         self.assertIn("không tạo xong ảnh", str(cm.exception))
         self.assertIn("Kiểm tra kết quả", str(cm.exception))                                      # vẫn nhớ cuộc trò chuyện để lấy ảnh sau
         self.assertEqual(gemini_web.pending_of("a")["url"], CONV)
+
+
+class TuChoiTest(unittest.TestCase):
+    def test_chi_nhan_loi_tu_choi_ro_rang(self):
+        for ten, text, mong_doi in [("lỗi #57", "Sorry, I can't generate unsafe images.", True),
+                                    ("dấu nháy cong", "I can’t create images of real people.", True),
+                                    ("tiếng Việt", "Xin lỗi, mình không thể tạo ảnh này.", True),
+                                    ("chữ chờ", "Creating your image", False),
+                                    ("hết hạn mức", "I can create more images as soon as your limit resets.", False),
+                                    ("hỏi lại", "Bạn muốn giữ nguyên bố cục hay đổi góc chụp?", False), ("rỗng", "", False)]:
+            with self.subTest(ten):
+                self.assertEqual(gemini_web._tu_choi(text), mong_doi)
 
 
 class DangTaoAnhTest(unittest.TestCase):

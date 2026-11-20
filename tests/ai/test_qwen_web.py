@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from backend.ai.services import chat_web, grok_web, qwen_web as q
+from backend.ai.services import chat_web, grok_web, loi_ai_web, qwen_web as q
 from backend.phu_de.services import doc_chu
 
 CU = "https://chat.qwen.ai/c/0123456789abcdef"
@@ -323,6 +323,7 @@ class HoiQwenTest(Isolated):
         self.assertIn("does not support the file type", str(cm.exception))
         self.assertIsNone(fake.n_doc_khi_go, "upload lỗi thì không gõ và không gửi câu hỏi")
         self.assertFalse(q._last["ok"], "lỗi được ghi để thẻ Qwen hiện")
+        self.assertFalse(q._read_config().get("tai_len_hong_den"), "định dạng không hỗ trợ là lỗi của file này, không phải Qwen hỏng tải lên: không nghỉ gửi file")
 
     def test_the_file_o_trang_thai_loi_la_loi_ro(self):
         fake = FakeQwen(dinh_kem=[{"n": 1, "busy": 0, "chip_loi": 1}])
@@ -378,6 +379,55 @@ class HoiQwenTest(Isolated):
         self.assertIn("QWEN_MENU_SELECTOR", str(cm.exception))
         self.assertEqual(fake.typed, "", "không đính được file thì không gửi tin")
         self.assertEqual(fake.intercept[-1], False)
+
+    # ---- tải file lên hỏng: "Upload failed" (lỗi AI web #55, 20/11/2026)
+    UPLOAD_FAILED = "Upload failed. Please try again after your network connection is restored."
+
+    def test_upload_failed_thi_nghi_gui_file_va_lan_sau_bo_qua_ngay(self):
+        # Đã đo: hỏng cả ở cuộc mới với mp3 8 giây; mỗi lần mất ~60 giây chờ thẻ file. Nghe bù gọi 3 khoảng x 2 lượt nên một video mất 7 lần chờ như vậy.
+        fake = FakeQwen(dinh_kem=[{"n": 1, "busy": 1}, {"n": 1, "busy": 0, "loi": self.UPLOAD_FAILED, "chip_loi": 1}])
+        with self.assertRaises(q.QwenTaiLenHong) as cm:
+            self.chay(q.nghe_am_thanh, fake, path=self.mp3(), prompt="P")
+        self.assertIn("Upload failed", str(cm.exception))
+        self.assertIn("Tạm ngưng gửi file", str(cm.exception))
+        self.assertIsNone(fake.n_doc_khi_go, "tải lên hỏng thì không gửi câu hỏi")
+        self.assertTrue(q._read_config().get("tai_len_hong_den"))
+        self.assertIn("Upload failed", q._read_config().get("tai_len_hong_loi"))
+        self.assertIsNotNone(loi_ai_web.phan_loai(cm.exception), "lần hỏng THẬT vẫn được ghi vào bảng lỗi AI web")
+        for ham, kw in ((q.nghe_am_thanh, {"path": self.mp3(), "prompt": "P"}), (q.ocr_images, {"images": [PNG], "counts": [1]})):
+            sau = FakeQwen(dinh_kem=self.SAN_SANG, pages=["0 | vui | 你好\nDONE"])
+            with self.subTest(ham.__name__), self.assertRaises(q.QwenTaiLenHong) as cm2:
+                self.chay(ham, sau, **kw)
+            self.assertEqual((self.mo, sau.navigated, sau.files), ([], [], []), "đang nghỉ thì không mở trang, không đính file (khỏi chờ ~60 giây để hỏng lại)")
+            self.assertIn("đang nghỉ gửi file", str(cm2.exception))
+            self.assertTrue(cm2.exception.tam_nghi, "đọc chữ trên hình chuyển ngay sang nơi khác, không thử lại Qwen")
+            self.assertIsNone(loi_ai_web.phan_loai(cm2.exception), "lần bỏ qua nhanh không ghi thêm vào bảng lỗi")
+
+    def test_the_file_do_khong_kem_thong_bao_cung_nghi_gui_file(self):
+        fake = FakeQwen(dinh_kem=[{"n": 1, "busy": 0, "chip_loi": 1}])
+        with self.assertRaises(q.QwenTaiLenHong):
+            self.chay(q.nghe_am_thanh, fake, path=self.mp3(), prompt="P")
+        self.assertTrue(q._read_config().get("tai_len_hong_den"))
+
+    def test_dang_nghi_gui_file_thi_khong_thay_grok_nhung_dich_chu_van_dung(self):
+        from backend.ai.services import dich
+        q._tai_len_hong(self.UPLOAD_FAILED)
+        self.assertTrue(q.dang_hong_tai_len())
+        self.assertFalse(q.san_sang(), "nghe âm thanh / đọc chữ (gửi file) bỏ qua Qwen")
+        st = q.status()
+        self.assertGreater(st["tai_len_hong_con"], 0)
+        self.assertIn("Upload failed", st["tai_len_hong_loi"])
+        self.assertTrue(dich._web_khac_san_sang("qwen"), "dịch chữ không gửi file nên vẫn dùng Qwen")
+        q.xoa_tai_len_hong()
+        self.assertTrue(q.san_sang())
+        self.assertEqual(q.status()["tai_len_hong_con"], 0)
+
+    def test_het_gio_nghi_thi_thu_lai_va_tai_len_duoc_thi_bo_dau_nghi(self):
+        q._update_config(tai_len_hong_den=0.5, tai_len_hong_luc="2026-11-20T11:30:00", tai_len_hong_loi=self.UPLOAD_FAILED)   # đã hết hạn theo đồng hồ giả của `chay`
+        fake = FakeQwen(dinh_kem=[{"n": 1, "busy": 0, "send": True}], pages=["0 | vui | 你好\nDONE"])
+        self.assertIn("DONE", self.chay(q.nghe_am_thanh, fake, path=self.mp3(), prompt="P"))
+        self.assertIsNone(q._read_config().get("tai_len_hong_den"))
+        self.assertIsNone(q._read_config().get("tai_len_hong_loi"))
 
     def test_lan_hoi_thanh_cong_bo_thoi_gian_nghi(self):
         q._het_luot()
@@ -497,6 +547,29 @@ class ChuoiDocChuTest(Isolated):
         self.assertEqual(goi, ["Grok", "Qwen"], "hết lượt thì Grok chỉ được hỏi một lần rồi sang Qwen")
         self.assertEqual(job["read_qwen"], 1)
         self.assertEqual(job["read_grok"], 0)
+        self.assertTrue(out)
+
+    def test_qwen_dang_nghi_gui_file_thi_khong_thu_lai_ma_chuyen_ngay_sang_noi_sau(self):
+        goi = []
+
+        def hoi(ten, loi):
+            def f(images, nm, counts):
+                goi.append(ten)
+                if loi:
+                    raise loi
+                return ["chữ"] * len(images)
+            return f
+        ncc = [{"ten": "Qwen", "toi_da": 10, "loi": (q.QwenWebError,), "chia_doi": False, "so_lan_khong_cuoi": 2, "so_lan_cuoi": 3, "hong": 0, "doc": "read_qwen",
+                "hoi": hoi("Qwen", q.QwenTaiLenHong("Qwen đang nghỉ gửi file thêm khoảng 18 phút"))},
+               {"ten": "DeepSeek", "toi_da": 32, "loi": (chat_web.WebChatError,), "chia_doi": True, "so_lan_khong_cuoi": 2, "so_lan_cuoi": 3, "hong": 0, "doc": "read_deepseek",
+                "hoi": hoi("DeepSeek", None)}]
+
+        def hoi_theo_khuc(group, names, ham, toi_da):
+            return ham(group, names, [len(s) for s in group])
+        job: dict = {}
+        with mock.patch.object(doc_chu, "_nha_cung_cap", return_value=ncc), mock.patch.object(doc_chu, "_hoi_theo_khuc", hoi_theo_khuc):
+            out = doc_chu._read_batches([PNG, PNG, PNG], "zh", job, 0.0, 100.0)
+        self.assertEqual(goi, ["Qwen", "DeepSeek"], "đang nghỉ gửi file thì Qwen chỉ được hỏi một lần rồi sang nơi sau")
         self.assertTrue(out)
 
 

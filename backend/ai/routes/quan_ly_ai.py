@@ -285,6 +285,13 @@ async def huy_dang_nhap_qwen():
     return qwen_web.login_cancel()
 
 
+@bo_dinh_tuyen.post("/api/qwen/tai-len/bo")
+async def bo_nghi_tai_len_qwen():
+    """Bỏ thời gian nghỉ gửi file cho Qwen (sau một lần tải lên bị từ chối "Upload failed"): lần nghe âm thanh / đọc chữ kế tiếp thử Qwen lại ngay."""
+    qwen_web.xoa_tai_len_hong()
+    return qwen_web.status()
+
+
 @bo_dinh_tuyen.post("/api/qwen/test")
 async def kiem_tra_qwen():
     """Kiểm tra phiên đăng nhập: chỉ mở trang và tìm ô nhập, không gửi gì."""

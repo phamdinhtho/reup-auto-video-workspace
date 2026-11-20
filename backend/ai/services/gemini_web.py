@@ -65,6 +65,13 @@ HET_HAN_MUC_NGHI = 1200    # giây Gemini nghỉ (không mở trang, báo lỗi 
 HET_HAN_MUC_MAU = ("limit resets", "reached your limit", "reached the limit", "daily limit", "hết hạn mức", "đã đạt giới hạn", "đạt đến giới hạn", "giới hạn tạo hình ảnh")
 _nghi = {"den": 0.0}      # đến lúc này (time.time()) Gemini còn nghỉ vì hết hạn mức
 TEXT_ONLY_AFTER = 25       # giây câu trả lời chỉ có chữ, đứng yên: Gemini từ chối/hỏi lại thay vì tạo ảnh (không tính chữ chờ, xem CHO_TAO_ANH)
+# Lời TỪ CHỐI rõ ràng của Gemini (chính sách nội dung, không phải hỏi lại hay chữ chờ). Lỗi AI web #57 (20/11/2026): "Sorry, I can't generate unsafe images." với ảnh bìa của một video;
+# Meta AI dự phòng vẫn tạo được ảnh. Từ chối thì báo ngay (`GeminiTuChoi`): KHÔNG mở cuộc mới hỏi lại (tốn thêm một lượt tạo ảnh và ~1 phút, thường bị từ chối lại), không nhắc
+# "bấm Kiểm tra kết quả" (sẽ không có ảnh nào ra sau đó).
+TU_CHOI_MAU = ("can't generate", "cannot generate", "can not generate", "unable to generate", "not able to generate", "can't create", "cannot create", "unable to create",
+               "not able to create", "can't edit", "cannot edit", "unable to edit", "not able to edit", "can't help with", "unsafe image", "against my policies",
+               "không thể tạo", "không thể chỉnh sửa", "không thể giúp", "không tạo được hình ảnh này")
+TU_CHOI_SAU = 8            # giây chữ từ chối đứng yên (không ảnh) mới kết luận: Gemini có khi nói "không tạo được đúng như vậy, nhưng..." rồi vẫn ra ảnh
 CHO_TAO_ANH = ("creating your image", "đang tạo hình ảnh", "đang tạo ảnh")   # chữ Gemini hiện TRƯỚC khi ảnh ra, không phải từ chối: cứ chờ tới GENERATE_TIMEOUT
 RESEND_AFTER = 6           # giây sau khi gõ Enter mà chưa thấy tin gửi đi thì bấm nút Gửi
 CHECK_WAIT = 25            # giây chờ câu trả lời của cuộc trò chuyện cũ hiện đủ khi kiểm tra kết quả
@@ -99,6 +106,11 @@ _stop_for = {"key": None}     # mục đang được kiểm tra kết quả: lư
 
 class GeminiWebError(RuntimeError):
     """Lỗi tạo ảnh bằng Gemini web; thông báo là tiếng Việt, không chứa dữ liệu đăng nhập."""
+
+
+class GeminiTuChoi(GeminiWebError):
+    """Gemini từ chối tạo ảnh vì chính sách nội dung ("I can't generate unsafe images"). Không phải lỗi giao diện: bảng lỗi AI web không ghi (tên lớp có "tuchoi"),
+    không thử lại ở cuộc mới; bên gọi chuyển sang Meta AI như mọi lỗi Gemini."""
 
 
 class GeminiHetHanMuc(GeminiWebError):
@@ -566,6 +578,12 @@ def con_nghi() -> float:
     return max(0.0, _nghi["den"] - time.time())
 
 
+def _tu_choi(text: str) -> bool:
+    """Câu trả lời chỉ có chữ là lời từ chối vì chính sách (không phải hết hạn mức, không phải chữ chờ "Creating your image")."""
+    gon = " ".join(str(text or "").lower().replace("’", "'").split())
+    return bool(gon) and not _het_han_muc(gon) and not _dang_tao_anh(gon) and any(mau in gon for mau in TU_CHOI_MAU)
+
+
 def _dang_tao_anh(text: str) -> bool:
     """Câu trả lời chỉ là chữ chờ của Gemini (“Creating your image”) chứ không phải lời từ chối hay câu hỏi lại: ảnh còn đang được tạo.
     Đã gặp khi chạy thật (29/10/2026): coi chữ này là từ chối thì bỏ cuộc sau 25 giây trong khi ảnh ra ngay sau đó (lấy lại được bằng `check_result`).
@@ -675,10 +693,15 @@ def _generate_locked(src: Path | None, dst: Path, prompt: str, key: str | None =
                 _nghi["den"] = time.time() + HET_HAN_MUC_NGHI
                 snippet = " ".join(text.split())[:140]
                 raise GeminiHetHanMuc(f"{LABEL} hết hạn mức tạo ảnh: “{snippet}”")
+            if not imgs and text and now - changed_at >= TU_CHOI_SAU and _tu_choi(text):     # từ chối rõ ràng: báo sớm, không chờ đủ TEXT_ONLY_AFTER
+                snippet = " ".join(text.split())[:140]
+                raise GeminiTuChoi(f"{LABEL} từ chối tạo ảnh này (chính sách nội dung của Gemini, không phải lỗi giao diện): “{snippet}”")
             if not imgs and text and now - changed_at >= TEXT_ONLY_AFTER and not _dang_tao_anh(text):
                 snippet = " ".join(text.split())[:140]
                 raise GeminiWebError(f"{LABEL} không tạo ảnh mà trả lời bằng chữ: “{snippet}”")
         raise GeminiWebError(f"{LABEL} không tạo xong ảnh sau {GENERATE_TIMEOUT} giây.")
+    except GeminiTuChoi:
+        raise                                                                   # từ chối vì nội dung: cuộc mới cũng vậy, và không có ảnh nào ra sau để "Kiểm tra kết quả"
     except GeminiWebError as e:
         if is_reusing and not force_new and not (rieng and isinstance(e, GeminiHetHanMuc)):      # hết hạn mức thì cuộc mới cũng không ra ảnh: báo luôn, không tạo thêm cuộc
             # Phiên cũ bị lỗi hoặc hết hạn mức -> Mở phiên mới và thử lại

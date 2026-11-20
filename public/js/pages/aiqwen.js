@@ -10,6 +10,10 @@ function aiqSummary(d) {
     const phut = Math.max(1, Math.round(d.het_luot_con / 60));
     return `${d.label} đã hết lượt, đang nghỉ thêm khoảng ${phut} phút.`;
   }
+  if (d.tai_len_hong_con > 0) {    // lần tải file lên gần nhất bị Qwen từ chối ("Upload failed"): nghe âm thanh và đọc chữ bỏ qua Qwen một lúc, dịch chữ vẫn dùng
+    const phut = Math.max(1, Math.round(d.tai_len_hong_con / 60));
+    return `${d.label} vừa từ chối file tải lên (“${d.tai_len_hong_loi || "Upload failed"}”), đang nghỉ gửi file thêm khoảng ${phut} phút. Dịch chữ bằng ${d.label} vẫn dùng được.`;
+  }
   if (d.logged_in_at) {
     let when = d.logged_in_at;
     try { when = new Date(d.logged_in_at).toLocaleString("vi-VN"); } catch { /* giữ chuỗi gốc */ }
@@ -23,7 +27,8 @@ function aiqRender(d) {
   const waiting = d.login.state === "waiting";
   const loggedIn = !!d.logged_in_at;
   $("aiq-status").textContent = aiqSummary(d);
-  $("aiq-status").dataset.state = !d.browser ? "error" : waiting ? "run" : d.het_luot_con > 0 ? "error" : loggedIn ? "done" : "off";
+  $("aiq-status").dataset.state = !d.browser ? "error" : waiting ? "run" : (d.het_luot_con > 0 || d.tai_len_hong_con > 0) ? "error" : loggedIn ? "done" : "off";
+  $("aiq-tai-len").hidden = !(d.tai_len_hong_con > 0);
   $("aiq-login").disabled = waiting || !d.browser;
   aiSetBtn($("aiq-login"), loggedIn ? `Đăng nhập lại ${d.label}` : `Đăng nhập ${d.label}`);
   $("aiq-cancel").hidden = !waiting;
@@ -53,6 +58,7 @@ async function aiqAct(method, url, body) {
 
 $("aiq-login").addEventListener("click", () => aiqAct("POST", "/api/qwen/login"));
 $("aiq-cancel").addEventListener("click", () => aiqAct("POST", "/api/qwen/login/cancel"));
+$("aiq-tai-len").addEventListener("click", () => aiqAct("POST", "/api/qwen/tai-len/bo"));
 
 $("aiq-test").addEventListener("click", async () => {
   const btn = $("aiq-test");

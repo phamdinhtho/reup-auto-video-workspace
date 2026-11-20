@@ -951,6 +951,8 @@ def gather_cues(item: dict, lang_hint: str | None, run: dict | None = None, job:
             dong("src:qwen", "skip", "Qwen chưa đăng nhập (đăng nhập ở trang AI dịch, tab Lấy lời từ video)")
         elif qwen_web.dang_het_luot():
             dong("src:qwen", "skip", f"Qwen đang hết lượt (nghỉ thêm khoảng {max(1, qwen_web.con_lai_het_luot() // 60)} phút)")
+        elif qwen_web.dang_hong_tai_len():                        # lần tải file lên gần nhất bị Qwen từ chối ("Upload failed", lỗi AI web #55): khỏi chờ ~60 giây để hỏng lại
+            dong("src:qwen", "skip", f"Qwen đang nghỉ gửi file vì lần tải lên gần nhất bị từ chối (nghỉ thêm khoảng {max(1, qwen_web.con_lai_tai_len_hong() // 60)} phút)")
         else:
             try:
                 lang, cues, by = _transcribe_qwen(item, lang_hint, run, job, **_theo(theo_doi))

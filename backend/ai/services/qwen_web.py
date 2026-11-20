@@ -58,6 +58,11 @@ LOGIN_TIMEOUT = 600
 LOGIN_POLL = 2.0
 LOGIN_CHO = 8.0                 # giây trang vẫn mời đăng nhập mới kết luận là chưa đăng nhập (tiêu đề trang đôi khi hiện nút "Log in" trước khi biết phiên)
 NGHI_SAU_HET_LUOT = int(os.environ.get("QWEN_NGHI_HET_LUOT") or 30 * 60)
+# Tải file lên Qwen hỏng (toast "Upload failed. Please try again after your network connection is restored."): ĐÃ ĐO 20/11/2026 lỗi kéo dài ít nhất từ 11:30 tới 13:05,
+# hỏng cả ở cuộc MỚI với mp3 8 giây (32 KB), trong khi Qwen chat chữ vẫn chạy. Mỗi lần thử mất ~60 giây chờ thẻ file rồi mới báo lỗi, và nghe bù gọi tới 3 khoảng x 2 lượt
+# (lỗi AI web #55: 7 lần ~7 phút cho một video). Nên hỏng một lần thì nghỉ GỬI FILE chừng này giây (đọc chữ trên hình và nghe âm thanh bỏ qua Qwen ngay); dịch chữ không bị ảnh hưởng.
+NGHI_SAU_TAI_LEN_HONG = int(os.environ.get("QWEN_NGHI_TAI_LEN") or 20 * 60)
+_TAI_LEN_HONG_RE = re.compile(r"upload failed|network connection|tải (file |tệp )?lên (không thành công|thất bại)", re.I)
 
 OCR_IMAGES_MAX = int(os.environ.get("QWEN_OCR_ANH") or 10)       # CHƯA đo: số ảnh mỗi tin Qwen nhận được; lấy mức thận trọng (cùng cỡ Meta AI), người dùng chỉnh bằng QWEN_OCR_ANH
 OCR_UPLOAD_TIMEOUT = 180
@@ -93,6 +98,12 @@ class QwenWebError(RuntimeError):
 class QwenHetLuot(QwenWebError):
     """Qwen báo hết lượt / đạt giới hạn: nghỉ Qwen một lúc, nơi gọi chuyển sang nguồn khác."""
     het_luot = True
+
+
+class QwenTaiLenHong(QwenWebError):
+    """Qwen không nhận file tải lên (lỗi phía Qwen / mạng tới máy chủ lưu file, không phải giao diện): nghỉ gửi file `NGHI_SAU_TAI_LEN_HONG` giây. `tam_nghi`: nơi gọi
+    (đọc chữ trên hình) chuyển ngay sang nơi khác thay vì thử lại Qwen."""
+    tam_nghi = True
 
 
 class QwenCuocKhongDung(QwenWebError):
@@ -160,13 +171,52 @@ def dang_het_luot() -> bool:
 
 
 def san_sang() -> bool:
-    """Qwen dùng thay Grok được ngay: đã đăng nhập và không đang nghỉ vì hết lượt. Tra lúc gọi để test chặn được."""
-    return da_dang_nhap() and not dang_het_luot()
+    """Qwen dùng thay Grok được ngay (đọc chữ trên hình, nghe âm thanh: đều GỬI FILE): đã đăng nhập, không đang nghỉ vì hết lượt, không đang nghỉ vì tải file lên hỏng.
+    Dịch chữ không dùng hàm này (`dich._web_khac_san_sang`). Tra lúc gọi để test chặn được."""
+    return da_dang_nhap() and not dang_het_luot() and not dang_hong_tai_len()
 
 
 def _xoa_het_luot() -> None:
     if _read_config().get("het_luot_den"):
         _update_config(het_luot_den=None, het_luot_luc=None)
+
+
+def _tai_len_hong(loi: str) -> QwenTaiLenHong:
+    """Ghi lần tải lên hỏng (nghỉ gửi file) và trả lỗi để ném."""
+    phut = max(1, NGHI_SAU_TAI_LEN_HONG // 60)
+    try:
+        _update_config(tai_len_hong_den=time.time() + NGHI_SAU_TAI_LEN_HONG, tai_len_hong_luc=time.strftime("%Y-%m-%dT%H:%M:%S"), tai_len_hong_loi=loi[:160])
+    except Exception:
+        pass
+    return QwenTaiLenHong(f"{LABEL} từ chối file tải lên: {loi[:160]} Tạm ngưng gửi file cho {LABEL} {phut} phút (lỗi phía Qwen hoặc mạng tới máy chủ lưu file; "
+                          f"dịch chữ bằng {LABEL} vẫn dùng được).")
+
+
+def con_lai_tai_len_hong() -> int:
+    try:
+        return max(0, int(float(_read_config().get("tai_len_hong_den") or 0) - time.time()))
+    except (TypeError, ValueError):
+        return 0
+
+
+def dang_hong_tai_len() -> bool:
+    return con_lai_tai_len_hong() > 0
+
+
+def xoa_tai_len_hong() -> None:
+    """Bỏ thời gian nghỉ gửi file (tải lên vừa thành công, hoặc người dùng bấm thử lại ngay)."""
+    if _read_config().get("tai_len_hong_den"):
+        _update_config(tai_len_hong_den=None, tai_len_hong_luc=None, tai_len_hong_loi=None)
+
+
+def _kiem_nghi_tai_len() -> None:
+    """Đang nghỉ gửi file thì báo NGAY (không mở trang, không chờ 60 giây thẻ file rồi mới hỏng). Câu báo có "đang nghỉ" nên bảng lỗi AI web không ghi lại (lần hỏng thật đã ghi)."""
+    con = con_lai_tai_len_hong()
+    if con > 0:
+        cfg = _read_config()
+        luc = str(cfg.get("tai_len_hong_luc") or "")[11:16]
+        raise QwenTaiLenHong(f"{LABEL} đang nghỉ gửi file thêm khoảng {max(1, con // 60)} phút vì lần tải lên{' lúc ' + luc if luc else ''} bị từ chối "
+                             f"(“{str(cfg.get('tai_len_hong_loi') or 'Upload failed')[:100]}”).")
 
 
 def status() -> dict:
@@ -182,6 +232,9 @@ def status() -> dict:
         "phien_cu": bool(get_last_session_url()),
         "het_luot_con": con_lai_het_luot(),
         "het_luot_luc": str(cfg.get("het_luot_luc") or ""),
+        "tai_len_hong_con": con_lai_tai_len_hong(),
+        "tai_len_hong_luc": str(cfg.get("tai_len_hong_luc") or ""),
+        "tai_len_hong_loi": str(cfg.get("tai_len_hong_loi") or ""),
     }
 
 
@@ -504,9 +557,11 @@ def _dinh_va_gui(cdp, sid, paths: list, prompt: str, kiem_tra_huy, han_tai_len: 
         d = _doc_dinh_kem(cdp, sid)
         n, busy = d["n"], d["busy"]
         if d["loi"] and d["loi"] != loi0:                                      # thông báo đỏ của trang (ví dụ định dạng file không được hỗ trợ): nêu nguyên văn, không gửi tin
+            if _TAI_LEN_HONG_RE.search(d["loi"]):                              # "Upload failed..." (lỗi #55): nghỉ gửi file, các lần sau bỏ qua Qwen ngay
+                raise _tai_len_hong(d["loi"])
             raise QwenWebError(f"{LABEL} từ chối file tải lên: {d['loi'][:160]}")
-        if d["chip_loi"]:
-            raise QwenWebError(f"{LABEL} báo lỗi khi tải file lên (thẻ file ở trạng thái lỗi).")
+        if d["chip_loi"]:                                                      # thẻ file đỏ mà không có thông báo mới: cũng là tải lên hỏng
+            raise _tai_len_hong("thẻ file ở trạng thái lỗi (báo lỗi khi tải file lên).")
         if time.time() - t_bao >= DINH_KEM_BAO_TIEN:
             t_bao = time.time()
             bao(f"đang tải file lên Qwen ({int(time.time() - t0)} giây, đợi xong mới hỏi)...")
@@ -521,6 +576,7 @@ def _dinh_va_gui(cdp, sid, paths: list, prompt: str, kiem_tra_huy, han_tai_len: 
         time.sleep(1.0)
     else:
         raise QwenWebError(f"{LABEL} chưa tải xong file sau {int(han_tai_len)} giây (file quá lớn, mạng chậm hoặc bị từ chối), nên chưa gửi câu hỏi.")
+    xoa_tai_len_hong()                                                         # tải lên được: hết nghỉ (người dùng bấm thử tay, hoặc hết giờ nghỉ rồi thử lại)
     return _go_va_gui(cdp, sid, prompt)
 
 
@@ -649,6 +705,7 @@ def ocr_images(images: list, languages: str = "Chinese", counts: list | None = N
         raise QwenWebError("Số dải của từng ảnh không khớp số ảnh.")
     if len(images) > OCR_IMAGES_MAX:
         raise QwenWebError(f"Chỉ gửi được tối đa {OCR_IMAGES_MAX} ảnh mỗi lần cho {LABEL}.")
+    _kiem_nghi_tai_len()
     n = sum(counts)
     prompt = chat_web.ocr_prompt(len(images), counts, languages, reply=chat_web.OCR_REPLY_LINES, note="")
     prompt += "\nThis conversation may contain earlier images and answers: ignore them, only the images attached to THIS message count."
@@ -702,6 +759,7 @@ def nghe_am_thanh(path: str, prompt: str, kiem_tra_huy=None, theo_doi=None, do_d
     Cùng chữ ký với `grok_web.nghe_am_thanh` (`kiem_tra_cau_dau` bị bỏ qua: Qwen chưa có bước nhờ nghe lại câu đầu). Người gọi (`phu_de_grok.parse`) tự đọc các dòng. Lỗi là QwenWebError."""
     if not Path(path).is_file():
         raise QwenWebError("Không thấy file âm thanh để gửi cho Qwen.")
+    _kiem_nghi_tai_len()
     han_tai_len = max(NGHE_UPLOAD_TIMEOUT, int(Path(path).stat().st_size / 1_000_000 * NGHE_GIAY_MOI_MB))
     han_tra_loi = max(NGHE_ANSWER_TIMEOUT, int((do_dai or 0) * NGHE_HE_SO_TRA_LOI))
     path = str(path).replace("\\", "/")

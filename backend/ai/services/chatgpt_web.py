@@ -39,7 +39,10 @@ TIEN_TO_CUOC = "https://chatgpt.com/c/"
 CUOC_VAN_BAN = "van-ban"        # giá trị `url` đặc biệt của ask(): tiếp tục cuộc trò chuyện dùng gần nhất của việc văn bản (AI dịch)
 CONFIG_FILE = Path(os.environ.get("CHATGPTWEB_FILE") or THU_MUC_DU_LIEU / "chatgptweb.json")
 PROFILE_DIR = Path(os.environ.get("CHATGPTWEB_DIR") or THU_MUC_DU_LIEU / "login") / "chatgpt-web"
-INPUT_SELECTOR = os.environ.get("CHATGPT_INPUT_SELECTOR") or '#prompt-textarea, div[contenteditable="true"].ProseMirror, textarea'
+# Ô soạn tin THẬT (ProseMirror trong `form` của khung chat; ĐÃ ĐO 20/11/2026: không còn `#prompt-textarea`). KHÔNG dùng `textarea` trơn: sau câu trả lời dịch, chatgpt.com hiện bảng
+# khảo sát "Follow my instructions more closely / ..." có ô `textarea` "Share any additional feedback..." (ngoài form) đứng TRƯỚC ô soạn tin, nên `querySelector` khớp nó: lời nhờ được
+# gõ vào ô góp ý, ô soạn trống, nút Gửi không hiện (chỉ có nút "Bắt đầu Giọng nói") -> "chưa sẵn sàng nhận tin sau 60 giây ... nút Gửi=không thấy" (lỗi AI web #56).
+INPUT_SELECTOR = os.environ.get("CHATGPT_INPUT_SELECTOR") or '#prompt-textarea, form div.ProseMirror[contenteditable="true"]'
 # ĐÃ ĐO 13/11/2026 (giao diện "app shell" mới của chatgpt.com): KHÔNG còn `data-message-author-role`, `article` hay `.markdown`. Mỗi lượt là `div[data-talvt-turn-state]`, lượt trả lời nằm trong
 # `div[data-content-search-unit-key="...:assistant"]` (có tiêu đề ẩn `h4[data-conversation-role=assistant]` "ChatGPT đã nói:" ở đầu, nên chữ đọc được có tiền tố đó: `bo_nhan_dau`). Bộ chọn cũ giữ phía sau
 # cho giao diện cũ. Không khớp bộ chọn nào thì `claude_web._STATE_SCRIPT` rơi sang tìm theo cấu trúc và đọc NHẦM thanh bên (lỗi "sai định dạng" nhận được tiêu đề các cuộc trò chuyện).
@@ -864,7 +867,7 @@ def _hoi_mot_lan(prompt: str, done, timeout: float, url: str = "") -> tuple[str,
                     raise ChatGPTCuocDay(MSG_CUOC_DAY)
             if chua_co and not resent and time.time() - t0 > RESEND_AFTER and int(s.get("typed") or 0) > 0:
                 chat_web._press_enter(cdp, sid)
-                chat_web._eval(cdp, sid, "(() => { const b = document.querySelector('[data-testid=\"send-button\"]:not([disabled])'); if (b) b.click(); })()")
+                chat_web._eval(cdp, sid, _js_soan(_BAM_GUI_CG_SCRIPT))     # nút Gửi của khung soạn (nhãn "Gửi"/"Send"; `data-testid="send-button"` không còn từ 20/11/2026)
                 resent = True
             if s.get("limit"):
                 raise ChatGPTHetHanMuc("ChatGPT báo hết lượt nhắn hoặc đang quá tải.")

@@ -1073,6 +1073,19 @@ class ScriptTrenTrangThatTest(unittest.TestCase):
         s = self.chay(chatgpt_web._js_soan(chatgpt_web._SOAN_TIN_SCRIPT))
         self.assertEqual((s["chips"], s["send"], s["send_on"]), (1, True, False))
 
+    def test_o_gop_y_cua_bang_khao_sat_khong_bi_nham_la_o_soan_tin(self):
+        # Lỗi AI web #56 (20/11/2026): sau câu trả lời dịch, chatgpt.com hiện bảng khảo sát có `textarea` "Share any additional feedback..." đứng TRƯỚC ô soạn tin (ProseMirror trong form,
+        # không còn id prompt-textarea). Bộ chọn cũ có `textarea` trơn nên lời nhờ bị gõ vào ô góp ý, ô soạn trống, nút Gửi không hiện ("nút Gửi=không thấy").
+        khao_sat = ('<div><span>Select all that apply. Optional.</span><button>Follow my instructions more closely</button>'
+                    '<textarea placeholder="Share any additional feedback...">lời nhờ gõ nhầm</textarea><button>Submit feedback</button></div>')
+        soan = ('<form><div class="ProseMirror" contenteditable="true"><p>lời nhờ</p></div>'
+                '<button aria-label="Thêm tệp và nội dung khác">+</button><button aria-label="Gửi">↑</button></form>')
+        self.trang(_luot("m1", "a", "b") + khao_sat, khung=soan)
+        self.assertEqual(self.chay(chatgpt_web._script("(() => JSON.stringify(document.querySelector(__INPUT__).tagName))()")), "DIV")
+        s = self.chay(chatgpt_web._js_soan(chatgpt_web._SOAN_TIN_SCRIPT))
+        self.assertEqual((s["typed"], s["send"], s["send_on"]), (len("lời nhờ"), True, True))
+        self.assertTrue(self.chay(chatgpt_web._js_soan(chatgpt_web._BAM_GUI_CG_SCRIPT)), "bấm được nút Gửi của khung soạn")
+
 
 class DonChatCuTest(_Cau):
     def test_ma_cuoc_lay_tu_link(self):

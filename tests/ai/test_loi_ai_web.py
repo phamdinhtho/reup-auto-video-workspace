@@ -45,6 +45,10 @@ class LoiAiWebTest(unittest.TestCase):
                     "Đang mở cửa sổ đăng nhập DeepSeek, hãy hoàn tất hoặc huỷ trước.", "Đã huỷ theo yêu cầu.", "Tác vụ bị tạm dừng."):
             self.assertIsNone(loi.ghi_loi("grok", "hỏi", RuntimeError(cau)), cau)
         self.assertIsNone(loi.ghi_loi("gemini", "tạo ảnh bìa", type("GeminiHetHanMuc", (RuntimeError,), {})("Hết quota ảnh.")))
+        # Lỗi #57 (20/11/2026): Gemini từ chối vì chính sách nội dung, Meta AI đã làm thay: không phải lỗi sửa được bằng code
+        self.assertIsNone(loi.ghi_loi("gemini", "tạo ảnh bìa", type("GeminiTuChoi", (RuntimeError,), {})("Gemini từ chối tạo ảnh này: “Sorry, I can't generate unsafe images.”")))
+        # Qwen đang nghỉ gửi file sau một lần "Upload failed" (lỗi #55): lần hỏng thật đã ghi, các lần bỏ qua nhanh sau đó không ghi thêm
+        self.assertIsNone(loi.ghi_loi("qwen", "nghe âm thanh", RuntimeError("Qwen đang nghỉ gửi file thêm khoảng 18 phút vì lần tải lên lúc 11:30 bị từ chối")))
         self.assertEqual(loi.liet_ke(), [])
 
     def test_phan_loai(self):

@@ -511,6 +511,7 @@ class GatherCuesTest(Base):
             "grok_nghi": mock.patch.object(grok_web, "dang_het_luot", return_value=False),    # không đọc cấu hình Grok thật của người dùng
             "qwen_dn": mock.patch.object(qwen_web, "da_dang_nhap", return_value=False),       # mặc định Qwen chưa đăng nhập: không nghe thật
             "qwen_nghi": mock.patch.object(qwen_web, "dang_het_luot", return_value=False),
+            "qwen_tai_len": mock.patch.object(qwen_web, "dang_hong_tai_len", return_value=False),   # không đọc cấu hình Qwen thật (nghỉ gửi file sau "Upload failed")
             "doc": mock.patch.object(doc_chu, "co_the_doc_chu", return_value=True),
             "ds": mock.patch.object(quy_trinh.chat_web, "enabled", return_value=False),       # mặc định DeepSeek chưa bật: không có ngoại lệ cuối
             "grok_run": mock.patch.object(quy_trinh.phu_de_grok, "run", side_effect=self._grok),
@@ -908,6 +909,19 @@ class GrokHetLuotChuyenQwenTest(GatherCuesTest):
         buoc = {b["key"]: b for b in ghi["steps"]}
         self.assertEqual(buoc["src:grok"]["status"], "skip")
         self.assertIn("10 phút", buoc["src:grok"]["detail"])
+
+    def test_qwen_dang_nghi_gui_file_thi_bo_qua_ngay_va_ghi_ly_do(self):
+        """Lỗi AI web #55 (20/11/2026): Qwen từ chối tải file lên ("Upload failed") thì nghỉ gửi file; trong lúc nghỉ không tải âm thanh lên Qwen (mỗi lần mất ~60 giây để hỏng)."""
+        self.with_toggles()
+        ghi = {"steps": []}
+        with mock.patch.object(qwen_web, "dang_hong_tai_len", return_value=True), mock.patch.object(qwen_web, "con_lai_tai_len_hong", return_value=900),                 mock.patch.object(quy_trinh.phu_de_grok, "run", side_effect=grok_web.GrokHetLuot("hết lượt")):
+            with self.assertRaises(RuntimeError):
+                self.gather(ghi=ghi)
+        self.assertEqual(self.goi, [], "Qwen không được gọi")
+        buoc = {b["key"]: b for b in ghi["steps"]}
+        self.assertEqual(buoc["src:qwen"]["status"], "skip")
+        self.assertIn("nghỉ gửi file", buoc["src:qwen"]["detail"])
+        self.assertIn("15 phút", buoc["src:qwen"]["detail"])
 
     def test_qwen_chua_dang_nhap_thi_ghi_ly_do_va_bao_loi_ro(self):
         self.with_toggles()

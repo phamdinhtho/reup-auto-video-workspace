@@ -7,7 +7,7 @@ người dùng mở xem chi tiết, sao chép gửi cho Claude sửa, rồi đá
 Cách gắn: `@theo_doi("deepseek", "hỏi")` bọc quanh hàm vào của từng module (ask, ocr_images, nghe_am_thanh...). Bọc chỉ GHI RỒI NÉM LẠI
 đúng lỗi cũ, không đổi hành vi nào của hàm; ghi lỗi hỏng thì bỏ qua lặng lẽ (không bao giờ làm hỏng việc đang chạy).
 
-Không ghi: hết lượt / hết hạn mức (không phải lỗi code), đang bận / đang mở cửa sổ đăng nhập, chưa đăng nhập hoặc phiên hết hạn (người dùng
+Không ghi: hết lượt / hết hạn mức (không phải lỗi code), AI từ chối vì chính sách nội dung (`GeminiTuChoi`), đang bận / đang nghỉ / đang mở cửa sổ đăng nhập, chưa đăng nhập hoặc phiên hết hạn (người dùng
 tự đăng nhập lại), người dùng huỷ hoặc tạm dừng. Lỗi trùng (cùng nguồn, thao tác, loại, thông báo) gộp một dòng và tăng `so_lan`; dòng
 đã đánh dấu "đã sửa" mà lỗi lại thì mở lại thành "mới" (để biết bản sửa chưa hiệu quả)."""
 
@@ -31,7 +31,7 @@ GOC = Path(__file__).resolve().parents[3]     # thư mục dự án, để rút 
 _khoa = threading.Lock()
 
 # Lỗi KHÔNG phải do giao diện đổi / lỗi code: bỏ qua (so khớp trên chữ thường của câu báo lỗi hoặc tên lớp lỗi).
-_BO_QUA_TEN_LOP = ("hethanmuc", "hetluot", "pending")
+_BO_QUA_TEN_LOP = ("hethanmuc", "hetluot", "pending", "tuchoi")   # tuchoi: AI từ chối vì chính sách nội dung (GeminiTuChoi, lỗi #57), sửa code không giúp được
 _BO_QUA_CAU = (
     "hết lượt", "hết hạn mức", "đang nghỉ", "đang bận", "đang mở cửa sổ đăng nhập", "chưa đăng nhập", "phiên đã hết hạn",
     "đã huỷ", "đã hủy", "bị huỷ", "bị hủy", "tạm dừng", "cancel",

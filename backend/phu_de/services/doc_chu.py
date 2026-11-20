@@ -314,8 +314,9 @@ def _read_batches(strips: list, lang: str | None, job: dict, lo: float, hi: floa
                     if job.get("cancel"):
                         raise
                     last_error = e
-                    if getattr(e, "het_luot", False):     # hết lượt/giới hạn: thử lại cũng vô ích, chuyển ngay sang nơi sau (Qwen thay Grok)
-                        job["stage"] = f"{p['ten']} báo hết lượt, chuyển sang nơi đọc khác (lần hỏi {k}/{total})..."
+                    if getattr(e, "het_luot", False) or getattr(e, "tam_nghi", False):     # hết lượt / đang nghỉ gửi file: thử lại cũng vô ích, chuyển ngay sang nơi sau
+                        ly_do = "báo hết lượt" if getattr(e, "het_luot", False) else "đang nghỉ gửi file (tải lên bị từ chối)"
+                        job["stage"] = f"{p['ten']} {ly_do}, chuyển sang nơi đọc khác (lần hỏi {k}/{total})..."
                         break
                     job["stage"] = f"{p['ten']} trả lỗi, đang thử lại ({attempt}/{so_lan}) lần hỏi {k}/{total}..."
             if part is not None:
