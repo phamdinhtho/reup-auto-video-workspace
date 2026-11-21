@@ -886,7 +886,10 @@ def _hoi_mot_lan(prompt: str, done, timeout: float, url: str = "") -> tuple[str,
             continue
         if done(text) and now - changed_at >= SETTLE:
             return ket_qua(text, str((s.get("diag") or {}).get("method") or ""))
-        if now - changed_at >= GIVE_UP_STABLE and len(text.strip()) >= claude_web.CHU_TOI_THIEU_DE_BO_CUOC:
+        # Còn nút Ngừng (ChatGPT còn làm) thì chữ đứng yên KHÔNG phải câu trả lời sai định dạng: lỗi AI web #61 (21/11/2026), lời nhờ dịch 14.198 ký tự thành tệp đính kèm, ChatGPT
+        # ở pha "Đang tìm kiếm và kiểm tra tệp đính kèm" (77 ký tự, dấu đang viết = 1) quá 60 giây thì bị báo sai định dạng; các lô cùng cỡ khác qua được pha này. Khi đó để
+        # đường "kẹt" ở trên lo (STUCK_SAU, hỏi API, làm mới trang), bị chặn bởi `timeout` như mọi lượt.
+        if now - changed_at >= GIVE_UP_STABLE and len(text.strip()) >= claude_web.CHU_TOI_THIEU_DE_BO_CUOC and not dang_viet:
             # Trước khi kết luận sai định dạng, đối chiếu với máy chủ: chữ trên trang có thể thiếu (trang vẽ dở) trong khi câu trả lời thật đã đủ, hoặc ChatGPT vẫn còn viết.
             kq_api = hoi_api()
             if kq_api == "xong":

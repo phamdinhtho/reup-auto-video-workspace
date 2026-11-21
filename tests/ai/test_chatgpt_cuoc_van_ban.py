@@ -864,6 +864,34 @@ class NeoTheoMocTest(unittest.TestCase):
                 chatgpt_web._hoi_mot_lan("p", lambda t: False, 5.0, "")
         self.assertIn("cách lấy=theo mốc (sel)", str(cm.exception))
 
+    def _hoi_voi_cac_trang_thai(self, cac_trang_thai: list, done, timeout: float = 5.0):
+        cdp, seq = mock.Mock(), iter(cac_trang_thai)
+
+        def state(*a, **k):
+            return next(seq, cac_trang_thai[-1])
+        with mock.patch.object(chatgpt_web, "_page", return_value=(cdp, "s")), mock.patch.object(chatgpt_web, "_cho_o_chat", return_value={"input": True}), \
+                mock.patch.object(chatgpt_web, "_cuoc_day", return_value=False), mock.patch.object(chatgpt_web, "_don_o_soan"), \
+                mock.patch.object(chatgpt_web, "_moc_on_dinh", return_value={"user": 1, "sels": {}, "last_user": "m1:user"}), \
+                mock.patch.object(chatgpt_web, "_go_chu"), mock.patch.object(chatgpt_web, "_gui_tin"), mock.patch.object(chatgpt_web, "_theo_api", return_value={}), \
+                mock.patch.object(chatgpt_web.chat_web, "_eval", return_value="https://chatgpt.com/c/moi"), mock.patch.object(chatgpt_web, "_state", state), \
+                mock.patch.object(chatgpt_web.time, "sleep"), mock.patch.object(chatgpt_web, "SETTLE", 0.0), mock.patch.object(chatgpt_web, "GIVE_UP_STABLE", 0):
+            return chatgpt_web._hoi_mot_lan("p", done, timeout, "")
+
+    def test_con_dang_viet_thi_chu_trang_thai_dung_yen_khong_phai_sai_dinh_dang(self):
+        """Lỗi AI web #61: ChatGPT đang "Đang tìm kiếm và kiểm tra tệp đính kèm" (còn nút Ngừng) mà chữ đứng yên quá GIVE_UP_STABLE thì trước đây bị báo sai định dạng."""
+        dang_tim = {"n": 1, "text": "Đang tìm kiếm và kiểm tra tệp đính kèm Đang tìm kiếm và kiểm tra tệp đính kèm", "typed": 0, "streaming": 1,
+                    "diag": {"start": True, "method": "cau-truc"}, "path": "/c/moi"}
+        xong = {"n": 1, "text": '[[1, "Xin chào"]]', "typed": 0, "streaming": 0, "diag": {"start": True, "method": "sel"}, "path": "/c/moi"}
+        text, _ = self._hoi_voi_cac_trang_thai([dang_tim] * 8 + [xong], lambda t: t.startswith("[[1"))
+        self.assertEqual(text, '[[1, "Xin chào"]]')
+
+    def test_da_xong_ma_sai_dinh_dang_van_bao_nhu_cu(self):
+        sai = {"n": 1, "text": "Bạn muốn mình dịch toàn bộ sang tiếng Việt như yêu cầu trong tệp không?", "typed": 0, "streaming": 0,
+               "diag": {"start": True, "method": "sel"}, "path": "/c/moi"}
+        with self.assertRaises(chatgpt_web.ChatGPTWebError) as cm:
+            self._hoi_voi_cac_trang_thai([sai], lambda t: False)
+        self.assertIn("sai định dạng", str(cm.exception))
+
     def test_hoi_mot_lan_doc_cau_tra_loi_theo_moc_khi_mat_ma_ref(self):
         cdp = mock.Mock()
         # State không có start (diag.start = False do mã ref- nằm trong tệp đính kèm bị ẩn), nhưng tra_loi_theo_moc thấy khối mới
