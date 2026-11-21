@@ -10,6 +10,7 @@ const agkKhi = (iso) => {
 function agkSummary(d) {
   if (!d.browser) return "Không tìm thấy Edge hoặc Chrome trên máy nên chưa dùng được cách này.";
   if (d.login.state === "waiting") return d.login.message;
+  if (d.xac_minh) return "Cloudflare đang đòi xác minh \"bạn là con người\": bấm nút Đăng nhập Grok (cửa sổ riêng), tick ô xác minh trong cửa sổ vừa mở rồi đóng cửa sổ; hoặc nhập lại cookie gồm cf_clearance và sso. Trong lúc chờ, lời gốc và đọc chữ chuyển sang AI kế tiếp.";
   const ck = d.cookies;
   const phan = [];
   if (ck) {
@@ -28,7 +29,7 @@ function agkRender(d) {
   const waiting = d.login.state === "waiting";
   const loggedIn = !!d.logged_in_at;
   $("agk-status").textContent = agkSummary(d);
-  $("agk-status").dataset.state = !d.browser ? "error" : waiting ? "run" : loggedIn ? "done" : "off";
+  $("agk-status").dataset.state = !d.browser || (d.xac_minh && !waiting) ? "error" : waiting ? "run" : loggedIn ? "done" : "off";
   $("agk-login").disabled = waiting || !d.browser;
   $("agk-cancel").hidden = !waiting;
   $("agk-test").disabled = waiting || !(d.cookies || loggedIn);

@@ -431,6 +431,7 @@ def _login_run() -> None:
             _set_login("failed", f"Chưa thấy phiên đăng nhập {LABEL}: có thể bạn đóng cửa sổ trước khi đăng nhập xong. Bấm nút để thử lại. ({why})")
             return
         _update_config(logged_in_at=time.strftime("%Y-%m-%dT%H:%M:%S"))
+        _set_last(True)               # trang đã vào được sau khi đăng nhập lại: bỏ "Lần gần nhất lỗi" cũ (lỗi AI web #59)
         _set_login("done", f"Đã đăng nhập {LABEL}. Bấm Kiểm tra để xem trang có nhận file không.")
     except (QwenWebError, chat_web.WebChatError) as e:
         _set_login("failed", str(e))

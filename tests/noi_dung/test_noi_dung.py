@@ -18,7 +18,7 @@ from pydantic import ValidationError
 from backend.ai.models.yeu_cau import CapNhatWebChat
 from backend.noi_dung.models.yeu_cau import NdCaiDat, NdDangBai, NdMauPrompt, NdMucNhap, NdNhapFacebook, NdNhieuBai, NdTrang, NdXacNhanDang, NdYeuCauKeHoach
 from backend.noi_dung.routes import noi_dung as R
-from backend.ai.services import chatgpt_web, claude_web, gemini_web, meta_web
+from backend.ai.services import chatgpt_web, cho_xac_minh, claude_web, gemini_web, meta_web
 from backend.noi_dung.services import anh_phu_de, dang_bai, du_lieu as dl, lich, nhap_facebook, prompt as pr, san_xuat as sx
 from backend.database import csdl_noi_dung as csdl
 from backend.tu_dong_hoa.services import dang_trinh_duyet as dang_ngoai
@@ -893,12 +893,23 @@ class DuPhongChatGPTTest(DbTam):
         self.assertEqual(ctx.exception.status_code, 409)
 
 
-class ChatGPTWebTest(unittest.TestCase):
+class _KhongLayDauXacMinh(unittest.TestCase):
+    """Dấu "đang chờ xác minh Cloudflare" (cho_xac_minh) nằm trong bộ nhớ của module: mỗi test một dấu mới, để test gặp xác minh không làm
+    các lượt hỏi của test sau báo lỗi ngay."""
+
+    def setUp(self):
+        for p in (mock.patch.object(chatgpt_web, "_xac_minh", cho_xac_minh.ChoXacMinh("chatgpt")),
+                  mock.patch.object(claude_web, "_xac_minh", cho_xac_minh.ChoXacMinh("claude"))):
+            p.start()
+            self.addCleanup(p.stop)
+
+
+class ChatGPTWebTest(_KhongLayDauXacMinh):
     def test_trang_thai_khong_lo_gia_tri_nhay_cam_va_mac_dinh_tat(self):
         with tempfile.TemporaryDirectory() as t, mock.patch.object(chatgpt_web, "CONFIG_FILE", Path(t) / "g.json"):
             st = chatgpt_web.status()
             self.assertFalse(chatgpt_web.san_sang())
-        self.assertEqual(set(st), {"label", "enabled", "van_ban", "logged_in_at", "browser", "login", "last", "nghi_giay"})
+        self.assertEqual(set(st), {"label", "enabled", "van_ban", "logged_in_at", "browser", "login", "last", "nghi_giay", "xac_minh"})
         self.assertFalse(st["enabled"])
         self.assertFalse(st["van_ban"])
 
@@ -1929,11 +1940,11 @@ class TiepTucCuocTroChuyenWebTest(unittest.TestCase):
         self.assertEqual(nav, ["https://chatgpt.com/c/zzz", chatgpt_web.URL_CUOC_MOI])
 
 
-class ClaudeWebTest(unittest.TestCase):
+class ClaudeWebTest(_KhongLayDauXacMinh):
     def test_trang_thai_khong_lo_gia_tri_nhay_cam(self):
         with tempfile.TemporaryDirectory() as t, mock.patch.object(claude_web, "CONFIG_FILE", Path(t) / "c.json"):
             st = claude_web.status()
-        self.assertEqual(set(st), {"label", "enabled", "logged_in_at", "browser", "login", "last", "nghi_giay"})
+        self.assertEqual(set(st), {"label", "enabled", "logged_in_at", "browser", "login", "last", "nghi_giay", "xac_minh"})
         self.assertFalse(st["enabled"])
 
     def test_san_sang_can_dang_nhap_bat_va_khong_dang_nghi(self):

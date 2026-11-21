@@ -12,7 +12,7 @@ from fastapi import HTTPException
 
 from backend.ai.models.yeu_cau import NhapCookieGrok
 from backend.ai.routes import quan_ly_ai as route
-from backend.ai.services import grok_web as g
+from backend.ai.services import cho_xac_minh, grok_web as g
 
 BI_MAT_SSO = "SSO_GIA_TRI_BI_MAT_123"
 BI_MAT_CF = "CF_GIA_TRI_BI_MAT_456"
@@ -47,7 +47,7 @@ class IsolatedCase(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         d = Path(tmp.name)
         for p in (mock.patch.object(g, "COOKIE_FILE", d / "grok_cookies.json"), mock.patch.object(g, "CONFIG_FILE", d / "grokweb.json"),
-                  mock.patch.object(g, "_close_session")):
+                  mock.patch.object(g, "_close_session"), mock.patch.object(g, "_xac_minh", cho_xac_minh.ChoXacMinh("grok"))):
             p.start()
             self.addCleanup(p.stop)
         self.dir = d

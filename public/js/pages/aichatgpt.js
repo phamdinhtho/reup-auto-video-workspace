@@ -10,6 +10,7 @@ let aicTimer = null;
 function aicSummary(d) {
   if (!d.browser) return "Không tìm thấy Edge hoặc Chrome trên máy nên chưa dùng được cách này.";
   if (d.login.state === "waiting") return d.login.message;
+  if (d.xac_minh) return "Cloudflare đang đòi xác minh \"bạn là con người\": bấm nút Đăng nhập lại ChatGPT (biểu tượng liên kết bên phải), tick ô xác minh trong cửa sổ vừa mở rồi đóng cửa sổ. Trong lúc chờ, việc dịch chuyển sang AI kế tiếp.";
   if (d.nghi_giay > 0) return `ChatGPT đang nghỉ vì hết lượt (còn khoảng ${Math.ceil(d.nghi_giay / 60)} phút).`;
   if (d.van_ban) return "Đang dùng ChatGPT để dịch và viết nội dung, thay DeepSeek (lỗi thì rơi về API key hoặc Google).";
   if (d.logged_in_at) {
@@ -25,7 +26,7 @@ function aicRender(d) {
   const waiting = d.login.state === "waiting";
   const loggedIn = !!d.logged_in_at;
   $("aic-status").textContent = aicSummary(d);
-  $("aic-status").dataset.state = !d.browser ? "error" : waiting ? "run" : d.van_ban ? "done" : "off";
+  $("aic-status").dataset.state = !d.browser || (d.xac_minh && !waiting) ? "error" : waiting ? "run" : d.van_ban ? "done" : "off";
   $("aic-login").disabled = waiting || !d.browser;
   aiSetBtn($("aic-login"), loggedIn ? "Đăng nhập lại ChatGPT" : "Đăng nhập ChatGPT");
   $("aic-cancel").hidden = !waiting;

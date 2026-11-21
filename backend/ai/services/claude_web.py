@@ -28,7 +28,7 @@ from fastapi import HTTPException
 
 from backend.shared.constants.cau_hinh import THU_MUC_DU_LIEU
 from backend.ai.services.canh_phien_ranh import canh_phien_ranh
-from backend.ai.services import chat_web
+from backend.ai.services import chat_web, cho_xac_minh
 from backend.shared.trinh_duyet import dieu_khien_trinh_duyet
 from backend.database.luu_tru import doc_json, ghi_json
 from backend.ai.services.loi_ai_web import theo_doi
@@ -70,6 +70,7 @@ _login_lock = threading.Lock()
 _login_cancel = threading.Event()
 _login = {"state": "idle", "message": "", "started_at": 0.0}
 _last = {"ok": None, "message": "", "at": 0.0}
+_xac_minh = cho_xac_minh.ChoXacMinh("claude")      # đang chờ người dùng qua màn xác minh Cloudflare (xem cho_xac_minh)
 _session: dict | None = None
 _reaper_started = False
 _het_han_muc_den = 0.0
@@ -135,6 +136,7 @@ def status() -> dict:
         "login": login,
         "last": dict(_last),
         "nghi_giay": con_nghi_giay(),
+        "xac_minh": _xac_minh.can_xac_minh(),
     }
 
 
@@ -242,14 +244,11 @@ def _dang_nhap_lai(st: dict) -> bool:
 
 # Cloudflare chặn trước claude.ai bằng trang "xác minh bạn là con người". Trình duyệt do AutoReup điều khiển có cổng gỡ lỗi nên
 # `navigator.webdriver` = true (đã đo ở chat_web), Cloudflare nhận ra và đòi xác minh lặp đi lặp lại. AutoReup KHÔNG giả hay che dấu hiệu
-# tự động hoá để vượt qua (quy ước của dự án, và đó là cách né một lớp chống bot của trang): chỉ nhận ra trang này và báo rõ nguyên nhân.
+# tự động hoá để vượt qua (quy ước của dự án, và đó là cách né một lớp chống bot của trang): chỉ nhận ra trang này và báo rõ nguyên nhân. Người dùng tự qua
+# bằng nút Đăng nhập lại (cửa sổ thường, tick ô xác minh); trong lúc chờ, lượt hỏi báo lỗi ngay thay vì mở trang chờ (xem cho_xac_minh).
 THU_THACH_CHO = 25            # giây chờ trang xác minh tự qua (trình duyệt thường đôi khi qua được không cần bấm) trước khi báo lỗi
 THU_THACH_DAU_HIEU = ("challenge", "just a moment", "chờ một chút", "attention required", "verify you are human")
-THU_THACH_THONG_BAO = (
-    "claude.ai đang đòi xác minh \"bạn là con người\" (Cloudflare) và nhận ra trình duyệt đang được điều khiển tự động. AutoReup không giả "
-    "dấu hiệu tự động hoá để vượt qua. Cách thử: bấm Đăng nhập lại, trong cửa sổ đó (mở như trình duyệt thường) tự tick xác minh rồi đóng "
-    "cửa sổ; nếu vẫn lặp lại thì dùng cách dán kết quả thủ công hoặc API key thay cho claude.ai."
-)
+THU_THACH_THONG_BAO = cho_xac_minh.thong_bao("claude.ai", "Claude")
 
 
 def _thu_thach(st: dict) -> bool:
@@ -350,15 +349,18 @@ def _cho_o_chat(cdp, sid, nonce: str, han: float) -> dict:
         if _dang_nhap_lai(st):
             raise ClaudeWebError("Chưa đăng nhập Claude hoặc phiên đã hết hạn: hãy bấm Đăng nhập lại.")
         if st.get("input"):
+            _xac_minh.xong()
             return st
         if _thu_thach(st):
             thu_thach_tu = thu_thach_tu or time.time()
             if time.time() - thu_thach_tu >= THU_THACH_CHO:
+                _xac_minh.gap()
                 raise ClaudeWebError(THU_THACH_THONG_BAO)
         else:
             thu_thach_tu = None
         time.sleep(0.5)
     if _thu_thach(st):
+        _xac_minh.gap()
         raise ClaudeWebError(THU_THACH_THONG_BAO)
     raise ClaudeWebError("Không thấy ô chat của Claude: giao diện trang có thể đã đổi (chỉnh CLAUDE_INPUT_SELECTOR) "
                          "hoặc trang đang đòi xác minh (đặt CLAUDE_SHOW=1 rồi khởi động lại để hiện cửa sổ và xem).")
@@ -406,6 +408,7 @@ def _hoi_mot_lan(prompt: str, done, timeout: float, url: str = "") -> tuple[str,
         if _dang_nhap_lai(s):
             raise ClaudeWebError("Phiên đăng nhập Claude đã hết hạn: hãy bấm Đăng nhập lại.")
         if _thu_thach(s):
+            _xac_minh.gap()
             raise ClaudeWebError(THU_THACH_THONG_BAO)
         if int(s.get("n") or 0) < 1 or not str(s.get("text") or "").strip():
             if not resent and time.time() - t0 > RESEND_AFTER and int(s.get("typed") or 0) > 0:
@@ -441,6 +444,8 @@ def ask(prompt: str, done, timeout: float = ASK_TIMEOUT, url: str = "") -> tuple
     with _login_lock:
         if _login["state"] == "waiting":
             raise ClaudeWebError("Đang mở cửa sổ đăng nhập Claude, hãy hoàn tất hoặc huỷ trước.")
+    if _xac_minh.dang_cho():
+        raise ClaudeWebError(THU_THACH_THONG_BAO)             # vừa gặp xác minh và chưa ai qua: báo ngay, không mở trang chờ ~25 giây
     if not _browser_lock.acquire(timeout=QUEUE_TIMEOUT):
         raise ClaudeWebError("Claude đang bận với lượt khác, hãy thử lại sau.")
     try:
@@ -518,7 +523,8 @@ def _login_run() -> None:
     try:
         _close_session()
         proc = chat_web._launch_plain(URL_TRANG_CHU, profile=PROFILE_DIR)
-        _set_login("waiting", "Hãy đăng nhập Claude trong cửa sổ vừa mở (nên dùng tài khoản phụ), xong thì ĐÓNG cửa sổ đó để hoàn tất.")
+        _set_login("waiting", "Hãy đăng nhập Claude trong cửa sổ vừa mở (nên dùng tài khoản phụ; trang đòi xác minh \"bạn là con người\" thì tick ô đó), "
+                              "xong thì ĐÓNG cửa sổ đó để hoàn tất.")
         deadline = time.time() + LOGIN_TIMEOUT
         while proc.poll() is None and time.time() < deadline and not _login_cancel.is_set():
             time.sleep(LOGIN_POLL)
@@ -543,12 +549,15 @@ def _login_run() -> None:
             time.sleep(0.5)
         _close_session()
         if _thu_thach(st):
+            _xac_minh.gap()
             _set_login("failed", "Bạn đã đăng nhập ở cửa sổ riêng, nhưng khi AutoReup mở lại để kiểm tra thì " + THU_THACH_THONG_BAO)
             return
         if not st.get("input") or _dang_nhap_lai(st):
             _set_login("failed", "Chưa thấy phiên đăng nhập Claude: có thể bạn đóng cửa sổ trước khi đăng nhập xong. Bấm nút để thử lại.")
             return
         _update_config(logged_in_at=time.strftime("%Y-%m-%dT%H:%M:%S"))
+        _xac_minh.xong(dang_nhap_lai=True)
+        _set_last(True)               # trang đã vào được: bỏ "Lần dùng gần nhất lỗi" cũ (thường chính là lỗi xác minh vừa qua)
         _set_login("done", "Đã đăng nhập Claude. Bấm Kiểm tra rồi bật Dùng để viết nội dung.")
     except chat_web.WebChatError as e:
         _set_login("failed", str(e))

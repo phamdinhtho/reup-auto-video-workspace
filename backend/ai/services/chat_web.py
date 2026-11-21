@@ -1048,6 +1048,7 @@ def _login_run() -> None:
                                  "đăng nhập xong. Bấm nút để thử lại.")
             return
         _update_config(logged_in_at=time.strftime("%Y-%m-%dT%H:%M:%S"))
+        _set_last(True)               # trang đã vào được sau khi đăng nhập lại: bỏ "Lần gần nhất lỗi" cũ (lỗi AI web #59)
         _set_login("done", f"Đã đăng nhập {prov['label']}. Bấm Kiểm tra rồi bật Dùng để dịch.")
     except WebChatError as e:
         _set_login("failed", str(e))

@@ -23,7 +23,7 @@ from fastapi import HTTPException
 from backend.shared.constants.cau_hinh import THU_MUC_DU_LIEU
 from backend.ai.services.canh_phien_ranh import canh_phien_ranh
 from backend.shared.trinh_duyet import dieu_khien_trinh_duyet
-from backend.ai.services import chat_web
+from backend.ai.services import chat_web, cho_xac_minh
 from backend.shared.trinh_duyet import trinh_duyet_chung
 from backend.database.luu_tru import doc_json, ghi_json, ghi_rieng_tu
 from backend.ai.services.loi_ai_web import theo_doi
@@ -41,6 +41,8 @@ TOI_DA_GIA_TRI = 8192                                     # byte của một coo
 PAGE_TIMEOUT = 30
 READY_TIMEOUT = 45
 CLOUDFLARE_CHO = 30                                       # giây chờ màn xác minh Cloudflare tự qua trước khi báo lỗi
+MSG_CLOUDFLARE = cho_xac_minh.thong_bao("grok.com", LABEL, nut=f"Đăng nhập {LABEL} (cửa sổ riêng)",
+                                        them="Cách khác: nhập lại cookie gồm cf_clearance và sso lấy từ CHÍNH trình duyệt và mạng này.")
 QUEUE_TIMEOUT = 900
 IDLE_CLOSE = 180
 LOGIN_TIMEOUT = 600
@@ -51,6 +53,7 @@ _login_lock = threading.Lock()
 _login_cancel = threading.Event()
 _login = {"state": "idle", "message": "", "started_at": 0.0}
 _last = {"ok": None, "message": "", "at": 0.0}
+_xac_minh = cho_xac_minh.ChoXacMinh("grok")        # đang chờ người dùng qua màn xác minh Cloudflare (xem cho_xac_minh)
 _session: dict | None = None
 _reaper_started = False
 
@@ -242,6 +245,7 @@ def import_cookies(text: str) -> dict:
     ghi_rieng_tu(tam, json.dumps(cookies, ensure_ascii=False))
     os.replace(tam, COOKIE_FILE)
     _update_config(cookies_at=time.strftime("%Y-%m-%dT%H:%M:%S"), logged_in_at=None)      # cookie mới thì phải kiểm tra lại
+    _xac_minh.thu_lai()                                                                    # cf_clearance mới có thể đã gỡ xác minh: lượt kế tiếp mở trang thật
     if _browser_lock.acquire(blocking=False):                                              # cửa sổ đang giữ đã nạp bộ cũ: đóng để lần sau nạp bộ mới
         try:
             _close_session()
@@ -305,6 +309,7 @@ def status() -> dict:
         "browser": dieu_khien_trinh_duyet.tim_trinh_duyet() is not None,
         "login": login,
         "last": dict(_last),
+        "xac_minh": _xac_minh.can_xac_minh(),                     # lần mở trang gần nhất gặp màn xác minh Cloudflare, chưa qua
         "phien_cu": bool(get_last_session_url()),                  # đã nhớ một cuộc trò chuyện để dùng lại (không trả link ra ngoài)
         "het_luot_con": con_lai_het_luot(),                        # giây còn nghỉ vì Grok hết lượt (0 = dùng được); các nguồn dùng AI chuyển sang Qwen trong lúc này
         "het_luot_luc": str(cfg.get("het_luot_luc") or ""),
@@ -383,8 +388,11 @@ def _reap_idle() -> None:
     canh_phien_ranh(lambda: _session, lambda: IDLE_CLOSE, lambda: _browser_lock, lambda: _close_session())
 
 
-def _open(cdp, sid, url: str = URL) -> dict:
-    """Mở grok.com và chờ ô nhập. Màn xác minh Cloudflare được chờ tới CLOUDFLARE_CHO giây (đôi khi tự qua nhờ cookie `cf_clearance`) rồi mới báo lỗi."""
+def _open(cdp, sid, url: str = URL, that: bool = False) -> dict:
+    """Mở grok.com và chờ ô nhập. Màn xác minh Cloudflare được chờ tới CLOUDFLARE_CHO giây (đôi khi tự qua nhờ cookie `cf_clearance`) rồi mới báo lỗi.
+    Vừa gặp xác minh mà chưa ai qua thì báo lỗi ngay, không mở trang (xem cho_xac_minh); `that` (kiểm tra, đăng nhập) luôn mở trang thật."""
+    if not that and _xac_minh.dang_cho():
+        raise GrokWebError(MSG_CLOUDFLARE)
     cdp.call("Page.navigate", {"url": url}, session=sid, timeout=PAGE_TIMEOUT)
     t0 = time.time()
     st: dict = {}
@@ -392,9 +400,10 @@ def _open(cdp, sid, url: str = URL) -> dict:
         st = _state(cdp, sid)
         if st.get("cloudflare"):
             if time.time() - t0 > CLOUDFLARE_CHO:
-                raise GrokWebError("Cloudflare đang chặn grok.com (màn \"Xác minh bạn là con người\"). Hãy nhập lại cookie gồm cf_clearance và sso lấy từ CHÍNH trình duyệt và mạng này, "
-                                   f"hoặc bấm Đăng nhập {LABEL} để tự vượt xác minh trong cửa sổ thường.")
+                _xac_minh.gap()
+                raise GrokWebError(MSG_CLOUDFLARE)
         elif signed_in(st):
+            _xac_minh.xong()
             return st
         elif st.get("login_cta") and st.get("input") is not None and time.time() - t0 > 8:
             break                                   # trang đã dựng xong mà vẫn mời đăng nhập
@@ -592,7 +601,7 @@ def check() -> dict:
     t0 = time.time()
     try:
         cdp, sid = _page()
-        st = _open(cdp, sid)
+        st = _open(cdp, sid, that=True)
         if _session is not None:
             _session["used"] = time.time()
     except GrokWebError as e:
@@ -1319,7 +1328,8 @@ def _mo_thu_vien(cdp, sid, tab: str = LIB_TAB) -> None:
         if st.get("login_cta"):
             raise GrokWebError(f"Chưa đăng nhập {LABEL}: hãy nhập cookie hoặc bấm Đăng nhập ở thẻ Grok.")
         if st.get("cloudflare") and time.time() - t0 > CLOUDFLARE_CHO:
-            raise GrokWebError("Cloudflare đang chặn grok.com (màn xác minh): nhập lại cookie gồm cf_clearance và sso, hoặc đăng nhập bằng cửa sổ thường.")
+            _xac_minh.gap()
+            raise GrokWebError(MSG_CLOUDFLARE)
         if not st.get("cloudflare") and _vi_tri(cdp, sid, "tab", 0, tab):
             break
         time.sleep(0.7)
@@ -1469,7 +1479,7 @@ def _login_run() -> None:
         _set_login("waiting", "Đang kiểm tra phiên đăng nhập...")
         cdp, sid = _page()
         try:
-            _open(cdp, sid)
+            _open(cdp, sid, that=True)
             ok, why = True, ""
         except GrokWebError as e:
             ok, why = False, str(e)
@@ -1478,6 +1488,8 @@ def _login_run() -> None:
             _set_login("failed", f"Chưa thấy phiên đăng nhập {LABEL}: có thể bạn đóng cửa sổ trước khi đăng nhập xong. Bấm nút để thử lại. ({why})")
             return
         _update_config(logged_in_at=time.strftime("%Y-%m-%dT%H:%M:%S"))
+        _xac_minh.xong(dang_nhap_lai=True)
+        _set_last(True)               # trang đã vào được: bỏ "Lần gần nhất lỗi" cũ (xác minh Cloudflare vừa qua, phiên hết hạn...)
         _set_login("done", f"Đã đăng nhập {LABEL}. Bấm Kiểm tra để xem trang có nhận ảnh không.")
     except (GrokWebError, chat_web.WebChatError) as e:
         _set_login("failed", str(e))

@@ -27,7 +27,7 @@ from fastapi import HTTPException
 
 from backend.shared.constants.cau_hinh import THU_MUC_DU_LIEU
 from backend.ai.services.canh_phien_ranh import canh_phien_ranh
-from backend.ai.services import chat_web, claude_web
+from backend.ai.services import chat_web, cho_xac_minh, claude_web
 from backend.shared.trinh_duyet import dieu_khien_trinh_duyet
 from backend.database.luu_tru import doc_json, ghi_json
 from backend.ai.services.loi_ai_web import theo_doi
@@ -88,6 +88,7 @@ _login_lock = threading.Lock()
 _login_cancel = threading.Event()
 _login = {"state": "idle", "message": "", "started_at": 0.0}
 _last = {"ok": None, "message": "", "at": 0.0}
+_xac_minh = cho_xac_minh.ChoXacMinh("chatgpt")     # đang chờ người dùng qua màn xác minh Cloudflare (xem cho_xac_minh)
 _session: dict | None = None
 _reaper_started = False
 _het_han_muc_den = 0.0
@@ -195,7 +196,8 @@ def status() -> dict:
         login = {"state": _login["state"], "message": _login["message"]}
     return {"label": LABEL, "enabled": cfg.get("enabled") is True, "van_ban": cfg.get("van_ban") is True,
             "logged_in_at": str(cfg.get("logged_in_at") or ""),
-            "browser": dieu_khien_trinh_duyet.tim_trinh_duyet() is not None, "login": login, "last": dict(_last), "nghi_giay": con_nghi_giay()}
+            "browser": dieu_khien_trinh_duyet.tim_trinh_duyet() is not None, "login": login, "last": dict(_last), "nghi_giay": con_nghi_giay(),
+            "xac_minh": _xac_minh.can_xac_minh()}
 
 
 def _set_last(ok: bool, message: str = "") -> None:
@@ -347,7 +349,7 @@ def _tom_tat_api(a: dict | None) -> str:
 
 
 MSG_CHUA_DANG_NHAP = "Chưa đăng nhập ChatGPT hoặc phiên đã hết hạn: hãy bấm Đăng nhập lại ở tab Kết nối & lịch."
-MSG_THU_THACH = claude_web.THU_THACH_THONG_BAO.replace("claude.ai", "chatgpt.com")
+MSG_THU_THACH = cho_xac_minh.thong_bao("chatgpt.com", LABEL)
 
 
 # ---------------------------------------------------------------- phiên trình duyệt
@@ -401,17 +403,20 @@ def _cho_o_chat(cdp, sid, nonce: str, han: float) -> dict:
         if claude_web._thu_thach(st):
             thu_thach_tu = thu_thach_tu or time.time()
             if time.time() - thu_thach_tu >= claude_web.THU_THACH_CHO:
+                _xac_minh.gap()
                 raise ChatGPTWebError(MSG_THU_THACH)
         else:
             thu_thach_tu = None
             if st.get("input"):
                 if _can_dang_nhap(st):
                     raise ChatGPTWebError(MSG_CHUA_DANG_NHAP)
+                _xac_minh.xong()
                 return st
             if "/auth/" in str(st.get("path") or ""):
                 raise ChatGPTWebError(MSG_CHUA_DANG_NHAP)
         time.sleep(0.5)
     if claude_web._thu_thach(st):
+        _xac_minh.gap()
         raise ChatGPTWebError(MSG_THU_THACH)
     raise ChatGPTWebError("Không thấy ô chat của ChatGPT: giao diện trang có thể đã đổi (chỉnh CHATGPT_INPUT_SELECTOR) "
                           "hoặc trang đang đòi xác minh (đặt CHATGPT_SHOW=1 rồi khởi động lại để hiện cửa sổ và xem).")
@@ -807,6 +812,7 @@ def _hoi_mot_lan(prompt: str, done, timeout: float, url: str = "") -> tuple[str,
         if "/auth/" in str(s.get("path") or ""):
             raise ChatGPTWebError(MSG_CHUA_DANG_NHAP)
         if claude_web._thu_thach(s):
+            _xac_minh.gap()
             raise ChatGPTWebError(MSG_THU_THACH)
         if not (s.get("diag") or {}).get("start"):
             # Không thấy mã `ref-` của lượt (tin dài đã thành tệp đính kèm): lấy câu trả lời theo số khối sau mốc thay vì coi là chưa có.
@@ -932,6 +938,8 @@ def ask(prompt: str, done, timeout: float = ASK_TIMEOUT, url: str = "") -> tuple
     with _login_lock:
         if _login["state"] == "waiting":
             raise ChatGPTWebError("Đang mở cửa sổ đăng nhập ChatGPT, hãy hoàn tất hoặc huỷ trước.")
+    if _xac_minh.dang_cho():
+        raise ChatGPTWebError(MSG_THU_THACH)                  # vừa gặp xác minh và chưa ai qua: báo ngay, không mở trang chờ ~25 giây (lỗi AI web #59)
     if not _browser_lock.acquire(timeout=QUEUE_TIMEOUT):
         raise ChatGPTWebError("ChatGPT đang bận với lượt khác, hãy thử lại sau.")
     try:
@@ -1189,8 +1197,8 @@ def _login_run() -> None:
     try:
         _close_session()
         proc = chat_web._launch_plain(URL_TRANG_CHU, profile=PROFILE_DIR)
-        _set_login("waiting", "Hãy ĐĂNG NHẬP ChatGPT trong cửa sổ vừa mở (nên dùng tài khoản phụ; chưa đăng nhập thì ChatGPT vẫn cho chat ẩn danh nhưng AutoReup không nhận), "
-                              "xong thì ĐÓNG cửa sổ đó để hoàn tất.")
+        _set_login("waiting", "Hãy ĐĂNG NHẬP ChatGPT trong cửa sổ vừa mở (nên dùng tài khoản phụ; chưa đăng nhập thì ChatGPT vẫn cho chat ẩn danh nhưng AutoReup không nhận). "
+                              "Trang đòi xác minh \"bạn là con người\" thì tick ô đó. Xong thì ĐÓNG cửa sổ đó để hoàn tất.")
         deadline = time.time() + LOGIN_TIMEOUT
         while proc.poll() is None and time.time() < deadline and not _login_cancel.is_set():
             time.sleep(LOGIN_POLL)
@@ -1215,12 +1223,15 @@ def _login_run() -> None:
             time.sleep(0.5)
         _close_session()
         if claude_web._thu_thach(st):
+            _xac_minh.gap()
             _set_login("failed", "Bạn đã đăng nhập ở cửa sổ riêng, nhưng khi AutoReup mở lại để kiểm tra thì " + MSG_THU_THACH)
             return
         if not st.get("input") or _can_dang_nhap(st):
             _set_login("failed", "Chưa thấy phiên đăng nhập ChatGPT (còn nút Đăng nhập hoặc chưa thấy ô chat): có thể bạn đóng cửa sổ trước khi đăng nhập xong. Bấm nút để thử lại.")
             return
         _update_config(logged_in_at=time.strftime("%Y-%m-%dT%H:%M:%S"))
+        _xac_minh.xong(dang_nhap_lai=True)
+        _set_last(True)               # trang đã vào được: bỏ "Lần dùng gần nhất lỗi" cũ (thường chính là lỗi xác minh vừa qua, lỗi AI web #59)
         _set_login("done", "Đã đăng nhập ChatGPT. Bấm Kiểm tra rồi bật Dùng làm dự phòng.")
     except chat_web.WebChatError as e:
         _set_login("failed", str(e))

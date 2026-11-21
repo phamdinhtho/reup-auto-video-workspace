@@ -246,6 +246,17 @@ def danh_dau_het_da_sua() -> int:
         db.close()
 
 
+def danh_dau_da_sua_xac_minh(nguon: str) -> int:
+    """Đặt 'da_sua' cho các lỗi 'moi' của `nguon` là màn xác minh Cloudflare: gọi khi trang của AI đó đã vào lại được (người dùng Đăng nhập lại và tick
+    xác minh, xem `cho_xac_minh`). Gặp lại thì `ghi_loi` tự mở lại dòng đó như mọi lỗi lặp lại. Trả số dòng đã đổi."""
+    db = _ket_noi()
+    try:
+        return db.execute("UPDATE loi_ai_web SET trang_thai='da_sua', da_sua_luc=? WHERE nguon=? AND trang_thai='moi' AND thong_bao LIKE '%Cloudflare%'",
+                          (time.time(), str(nguon))).rowcount
+    finally:
+        db.close()
+
+
 def xoa(ma: int) -> bool:
     db = _ket_noi()
     try:
