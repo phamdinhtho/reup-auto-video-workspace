@@ -506,7 +506,9 @@ async function wfqLoad() {
   const lost = [...wfq.selected].filter((id) => !wfqById(id));
   for (const id of lost) wfq.selected.delete(id);
   wfqSave();
-  wfqRender();
+  // Lần đọc Kho này thường là tự làm mới (4 giây khi có video đang chạy): người dùng đang tick / bấm trong bộ lọc hay danh sách thì hoãn dựng lại
+  // tới lúc nhả chuột (veKhiRanh, shared/core.js), không thì cú bấm rơi vào phần tử vừa bị thay. Ô tìm và ô chọn kênh không bị dựng lại nên không tính.
+  veKhiRanh([$("wfq-state"), $("wfq-list")], wfqRender);
   if (lost.length) $("wfq-note").textContent = `${lost.length} video không còn trong Kho nên đã bỏ khỏi hàng đợi.`;
   if (wf.busy || wfq.items.some((i) => wfqState(i) === "running")) wfq.timer = setTimeout(wfqLoad, 4000);
 }

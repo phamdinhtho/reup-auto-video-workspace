@@ -2,7 +2,7 @@
    Tuỳ chọn xử lý (ngôn ngữ, giọng...) được lưu từ tab Quy trình; ở đây xem, đặt nguồn, lịch, chạy ngay, huỷ, xoá. */
 
 const wa = { list: [], ready: null, kho: [], timer: null, editing: new Set(), open: new Set(), voices: null, profiles: null, dangOpen: new Set(), dangTimer: null,
-  huy: new Set(), nhan: false, choVe: false };
+  huy: new Set(), khungSua: new Map() };
 
 const WA_STATUS = { queued: "đang chờ", preparing: "đang chuẩn bị", running: "đang lồng tiếng", done: "xong", error: "lỗi", paused: "tạm dừng", cancelled: "đã huỷ", skipped: "bỏ qua" };
 const WA_MODES = { daily: "Hằng ngày vào giờ", interval: "Cứ sau một khoảng", after_crawl: "Sau khi \"Chỉ lấy video về Kho\" chạy xong" };
@@ -22,26 +22,20 @@ async function waLoad() {
   if (wa.list.some((w) => (w.run && w.run.status === "running") || w.cho)) wa.timer = setTimeout(waLoad, 2000);   // còn lần chờ: theo dõi tới lúc nó chạy
 }
 
-// Bảng được dựng lại mỗi lần thăm dò (2 giây khi có quy trình đang chạy). Dựng lại ĐÚNG lúc đang nhấn chuột thì nút dưới tay bị thay bằng nút mới và
-// trình duyệt bỏ cú click (nhấn ở nút cũ, nhả ở nút mới): nút Huỷ, Chạy ngay, công tắc "không nghe lời". Đang nhấn trong bảng thì hoãn tới lúc nhả.
+// Bảng được dựng lại mỗi lần thăm dò (2 giây khi có quy trình đang chạy). Dựng lại đúng lúc người dùng đang nhấn chuột, gõ trong ô hay bôi đen chữ
+// trong bảng thì mất cú bấm (nút Huỷ, Chạy ngay, công tắc "không nghe lời"), mất con trỏ: hoãn tới lúc thôi thao tác (`veKhiRanh`, shared/core.js).
 function waVeKhiRanh() {
-  if (wa.nhan) { wa.choVe = true; return; }
-  waRender();
+  veKhiRanh($("wa-list"), waRender);
 }
 
-function waNhaChuot() {
-  if (!wa.nhan) return;
-  wa.nhan = false;
-  if (wa.choVe) {
-    wa.choVe = false;
-    setTimeout(waRender, 0);                                         // sau sự kiện click của chính lần nhả này
-  }
+// Khung Chỉnh sửa của từng quy trình được GIỮ NGUYÊN qua các lần dựng lại bảng (không dựng mới từ cấu hình đã lưu): dựng mới mỗi 2 giây từng xoá chữ
+// người dùng đang sửa dở chưa bấm Lưu, đóng các mục đang mở và gọi lại các yêu cầu của khung demo. Đóng khung (Lưu, Huỷ, bấm lại nút sửa) thì
+// `waRender` bỏ bản giữ, lần mở sau dựng mới từ cấu hình đã lưu.
+function waKhungSua(w) {
+  let k = wa.khungSua.get(w.id);
+  if (!k) { k = waEditPanel(w); wa.khungSua.set(w.id, k); }
+  return k;
 }
-
-document.addEventListener("pointerdown", (e) => { if (e.target instanceof Element && e.target.closest("#wa-list")) wa.nhan = true; }, true);
-document.addEventListener("pointerup", waNhaChuot, true);
-document.addEventListener("pointercancel", waNhaChuot, true);
-window.addEventListener("blur", waNhaChuot);
 
 // Danh sách nền tảng và kênh trong Kho (cùng cách gọi tên với tab Kho) để chọn nguồn
 async function waLoadKho() {

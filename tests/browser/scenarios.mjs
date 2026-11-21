@@ -103,6 +103,81 @@ const scheduleSave = {
   ],
 };
 
+// ---- Trang Lịch: tự làm mới bảng (thăm dò 2 giây khi có quy trình đang chạy) mà không phá thao tác của người dùng (21/11/2026: veKhiRanh, giuMo ở
+// shared/core.js; waKhungSua). Lần thăm dò đi qua waVeKhiRanh(). Trước đây bảng dựng lại ngay: xoá chữ đang sửa dở trong khung Chỉnh sửa, đóng các mục
+// gập, nhấn trúng lúc dựng lại thì mất cú bấm. `__cu` đánh dấu bảng hiện tại để biết lần làm mới đã dựng lại hay còn hoãn.
+const REFRESH = `
+const P = () => document.querySelector('.wfa-edit');
+const nameInput = () => P().querySelector('input[aria-label="Tên quy trình"]');
+const danhDau = () => { document.querySelector('#wa-list .wa-table').__cu = true; };
+const conCu = () => !!(document.querySelector('#wa-list .wa-table') || {}).__cu;
+const tim = (t) => [...document.querySelectorAll('#wa-list details.wfa-more')].find((d) => d.querySelector('summary').textContent.startsWith(t));
+`;
+const refreshRun = (body) => run(`${REFRESH} ${body}`);
+
+const scheduleRefresh = {
+  page: "schedule",
+  steps: [
+    ["typing-defers-and-keeps-text", refreshRun(`const id = wa.list[0].id; wa.editing.add(id); wa.open.add(id); waRender(); await wait(500);
+        const panel = P(), inp = nameInput(); inp.focus(); inp.value = 'Đang sửa dở'; inp.dispatchEvent(new Event('input', { bubbles: true }));
+        danhDau(); waVeKhiRanh(); await wait(50);
+        const luc_go = { hoan: conCu(), focus: document.activeElement === inp };
+        // Chrome không giao diện: trang không có focus của hệ thống nên blur() không phát focusout; lưới an toàn kiểm lại mỗi giây (_henKiemLai) mới dựng
+        inp.blur(); await wait(1300);
+        return { luc_go, sau_khi_roi_o: { da_dung_lai: !conCu(), cung_khung: P() === panel, chu: nameInput().value, con_cho: _veCho.size } };`)],
+    ["details-stay-open", refreshRun(`tim('Lịch sử chạy').querySelector('summary').click(); await wait(50);
+        waVeKhiRanh(); await wait(50);
+        return { lich_su: tim('Lịch sử chạy').open, kenh: tim('Kênh trong Kho').open };`)],
+    ["pointer-defers", refreshRun(`document.querySelector('#wa-list .wa-row').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 1 }));
+        danhDau(); waVeKhiRanh(); await wait(50); const luc_nhan = conCu();
+        document.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 1 })); await wait(50);
+        return { luc_nhan_con_bang_cu: luc_nhan, sau_khi_nha_con_bang_cu: conCu() };`)],
+    ["close-rebuilds-from-saved", refreshRun(`const id = wa.list[0].id; wa.editing.delete(id); waRender(); wa.editing.add(id); waRender(); await wait(300);
+        return { chu: nameInput().value, ten_da_luu: wa.list[0].name };`)],
+  ],
+};
+
+// ---- Trang Kết quả video: lần tự làm mới (kqTai(..., true) mỗi 3 giây khi video đang chạy, kqTaiDs(true) cho danh sách) hoãn khi người dùng đang nhấn
+// trong khung, và mục gập "Vì sao chưa đủ điều kiện" không tự đóng (21/11/2026). Chi tiết giả gán thẳng vào kq.ct vì dữ liệu mẫu không có video nhiều lý do.
+const KQ_GIA = `{ ma: 'gia1', tieu_de: 'Video thử', nen_tang: 'YouTube', kenh: 'Kênh', quy_trinh: 'Quy trình A', buoc: [], nhom: [], thanh_pham: [],
+  biet_quy_trinh: true, ly_do: ['Thiếu bước A', 'Thiếu bước B', 'Thiếu bước C'], xong: 0, tong: 0 }`;
+const ketQuaRefresh = {
+  page: "ket-qua",
+  steps: [
+    ["why-stays-open", run(`kq.ct = ${KQ_GIA}; kqRenderDetail();
+        document.querySelector('#kq-detail .kq-why-wrap summary').click(); await wait(50);
+        kq.ct = ${KQ_GIA}; kqRenderDetail(); await wait(50);
+        return { mo: document.querySelector('#kq-detail .kq-why-wrap').open };`)],
+    ["detail-pointer-defers", run(`kq.ct = ${KQ_GIA}; kq.chon = ''; kqRenderDetail(); const cu = document.querySelector('#kq-detail h2');
+        cu.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 1 }));
+        await kqTai(false, true); const luc_nhan = { con_cu: cu.isConnected };
+        document.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 1 })); await wait(50);
+        return { luc_nhan, sau_khi_nha: { con_cu: cu.isConnected, trong: document.querySelector('#kq-detail .kq-empty') !== null } };`)],
+    ["list-pointer-defers", run(`await kqTaiDs(); const ul = document.getElementById('kq-list'); const cu = ul.firstElementChild;
+        if (!cu) return { hang: 0 };
+        cu.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 1 }));
+        await kqTaiDs(true); const luc_nhan = cu.isConnected;
+        document.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 1 })); await wait(50);
+        return { hang: ul.children.length, luc_nhan_con_hang_cu: luc_nhan, sau_khi_nha_con_hang_cu: cu.isConnected };`)],
+  ],
+};
+
+// ---- Chạy thủ công: lần đọc lại Kho (wfqLoad, 4 giây khi có video đang chạy) hoãn dựng danh sách khi đang nhấn trong danh sách; gõ trong ô tìm (ngoài
+// phần bị dựng lại) thì không chặn (21/11/2026)
+const flowRefresh = {
+  page: "flow",
+  steps: [
+    ["queue-pointer-defers", run(`for (let i = 0; i < 40 && !$('wfq-list').firstElementChild; i++) await wait(50);
+        const cu = $('wfq-list').firstElementChild;
+        cu.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 1 }));
+        await wfqLoad(); const luc_nhan = cu.isConnected;
+        document.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 1 })); await wait(50);
+        return { luc_nhan_con_hang_cu: luc_nhan, sau_khi_nha_con_hang_cu: cu.isConnected };`)],
+    ["search-box-does-not-block", run(`const q = $('wfq-q'); q.focus(); const cu = $('wfq-list').firstElementChild;
+        await wfqLoad(); const r = { da_dung_lai: !cu.isConnected }; q.blur(); return r;`)],
+  ],
+};
+
 // ---- Trang Quy trình: hàng đợi Kho, bộ lọc, tìm kiếm, form, đọc tuỳ chọn (pages/flow/)
 const flow = {
   page: "flow",
@@ -886,4 +961,4 @@ const flowRerun = {
         await wfRerunFrom({ id: 'it01', title: 'Video A', flow: { status: 'running' } }, STAGES[3]); return log();`)],
   ],
 };
-export default { schedule, scheduleSave, flow, flowRun, flowRerun, downloadDub, flowSwap, edit, library, settingsDialog, activity, logPage };
+export default { schedule, scheduleSave, scheduleRefresh, ketQuaRefresh, flowRefresh, flow, flowRun, flowRerun, downloadDub, flowSwap, edit, library, settingsDialog, activity, logPage };

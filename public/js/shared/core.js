@@ -156,6 +156,83 @@ function confirmDialog(
   });
 }
 
+// ---- Tự làm mới mà không phá thao tác của người dùng (21/11/2026, người dùng: "cứ gọi API render liên tục, giao diện rất phiền không thao tác được")
+// Nhiều trang tự làm mới vài giây một lần bằng cách xoá trắng rồi dựng lại cả khung. Dựng lại ĐÚNG lúc người dùng đang nhấn chuột thì mất cú bấm (nhấn ở
+// nút cũ, nhả ở nút mới), đang gõ thì con trỏ văng khỏi ô, ô chọn đang mở tự đóng, chữ đang bôi đen mất vùng chọn.
+// `veKhiRanh(khung, ve)`: người dùng đang thao tác TRONG khung thì hoãn lần dựng tới lúc thôi (nhả chuột, rời ô, bỏ bôi đen); hoãn nhiều lần vẫn chỉ dựng
+// một lần, và `ve` đọc dữ liệu mới nhất lúc chạy. `khung` là phần tử (hoặc mảng phần tử) mà `ve` XOÁ RỒI DỰNG LẠI: ô tìm nằm ngoài nó thì gõ trong ô tìm
+// không chặn việc cập nhật. Chỉ dùng cho lần TỰ làm mới; dựng lại vì chính người dùng vừa bấm thì gọi thẳng hàm dựng.
+const _veCho = new Map();       // hàm dựng đang chờ -> khung của nó
+let _dangNhanTai = null;        // phần tử đang bị nhấn chuột (null khi đã nhả)
+
+// Ô nhận bàn phím: đang ở trong đó mà dựng lại thì mất con trỏ / đóng ô chọn. Ô tick, nút, thanh trượt thì không tính (kéo thanh trượt đã là đang nhấn chuột).
+function _laOGo(el) {
+  if (!(el instanceof Element)) return false;
+  if (el.isContentEditable || el.tagName === "TEXTAREA" || el.tagName === "SELECT") return true;
+  return el.tagName === "INPUT" && !["checkbox", "radio", "button", "submit", "reset", "image", "range"].includes(el.type);
+}
+
+function dangThaoTac(khung) {
+  if (Array.isArray(khung)) return khung.some(dangThaoTac);
+  if (!khung || !khung.isConnected) return false;
+  if (_dangNhanTai && khung.contains(_dangNhanTai)) return true;
+  const a = document.activeElement;
+  if (a && khung.contains(a) && _laOGo(a)) return true;
+  try {
+    const s = getSelection();
+    if (s && !s.isCollapsed && s.anchorNode && khung.contains(s.anchorNode)) return true;
+  } catch {}
+  return false;
+}
+
+function veKhiRanh(khung, ve) {
+  if (dangThaoTac(khung)) { _veCho.set(ve, khung); _henKiemLai(); return false; }
+  _veCho.delete(ve);
+  ve();
+  return true;
+}
+
+// Lưới an toàn: sự kiện bên dưới có lúc không tới (trang không có focus của hệ thống thì rời ô không phát focusout, đã gặp ở Chrome không giao diện), nên
+// còn lần dựng đang chờ thì cứ mỗi giây kiểm lại; hết chờ thì tắt. Không có nó, lần dựng cuối (việc vừa chạy xong, không còn lần thăm dò nào) có thể kẹt mãi.
+let _henKiem = null;
+function _henKiemLai() {
+  if (_henKiem) return;
+  _henKiem = setInterval(() => {
+    _veNeuRanh();
+    if (!_veCho.size) { clearInterval(_henKiem); _henKiem = null; }
+  }, 1000);
+}
+
+function _veNeuRanh() {
+  for (const [ve, khung] of [..._veCho]) {
+    if (dangThaoTac(khung)) continue;
+    _veCho.delete(ve);
+    try { ve(); } catch (e) { console.error(e); }
+  }
+}
+// setTimeout: dựng SAU sự kiện click của chính lần nhả chuột này (click chạy ngay sau pointerup trong cùng một lượt)
+const _nhaChuot = () => { if (!_dangNhanTai) return; _dangNhanTai = null; if (_veCho.size) setTimeout(_veNeuRanh, 0); };
+document.addEventListener("pointerdown", (e) => { _dangNhanTai = e.target; }, true);
+document.addEventListener("pointerup", _nhaChuot, true);
+document.addEventListener("pointercancel", _nhaChuot, true);
+window.addEventListener("blur", _nhaChuot);                       // nhả chuột ngoài cửa sổ thì không có pointerup
+document.addEventListener("focusout", () => { if (_veCho.size) setTimeout(_veNeuRanh, 0); }, true);
+document.addEventListener("selectionchange", () => { if (_veCho.size) setTimeout(_veNeuRanh, 0); });
+
+// Mục gập (<details>) trong khung tự làm mới: nhớ người dùng đã mở hay đóng theo một khoá ỔN ĐỊNH (không theo chữ tiêu đề vì chữ có số đếm đổi liên tục),
+// để lần dựng sau không tự đóng mục người dùng vừa mở. Chưa từng bấm thì theo `macDinh` (được đổi theo dữ liệu, ví dụ tự mở khi có bước lỗi).
+const _moDaChon = new Map();
+function giuMo(det, khoa, macDinh = false) {
+  det.open = _moDaChon.has(khoa) ? _moDaChon.get(khoa) : !!macDinh;
+  let theoMa = det.open;                     // giá trị do mã đặt: sự kiện toggle sinh ra từ chính lần đặt này không phải người dùng bấm
+  det.addEventListener("toggle", () => {
+    if (det.open === theoMa) return;
+    theoMa = det.open;
+    _moDaChon.set(khoa, det.open);
+  });
+  return det;
+}
+
 // Hình đen mà vẫn có tiếng nghĩa là trình duyệt không giải mã được luồng hình (HEVC/AV1 của Bilibili...). Lúc đó chuyển
 // sang bản H.264 do server dựng khi cần (thêm web=1, xem backend/kho_video/services/ban_xem_h264.py). Chỉ áp cho link /api của server.
 function webSafeVideo(video) {

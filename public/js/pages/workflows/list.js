@@ -7,10 +7,11 @@ function waChip(text, title) {
   return c;
 }
 
-// Mục gập: tiêu đề + danh sách dòng { text, sub, badge }
-function waDetails(title, rows, emptyText) {
+// Mục gập: tiêu đề + danh sách dòng { text, sub, badge }. `khoa` để nhớ người dùng đã mở/đóng qua các lần tự làm mới bảng (giuMo, shared/core.js)
+function waDetails(title, rows, emptyText, khoa) {
   const d = document.createElement("details");
   d.className = "wfa-more";
+  if (khoa) giuMo(d, khoa);
   const sum = document.createElement("summary");
   sum.textContent = title;
   d.appendChild(sum);
@@ -159,6 +160,7 @@ function waBody(w) {
       badge: n.finishing ? "Lưu thành phẩm trước" : n.retry ? `Lỗi · thử lại ${n.attempts}/${w.max_attempts || 3}` : "Chưa xử lý", state: n.finishing ? "running" : n.retry ? "error" : "none",
     })),
     "Không có video nào chờ xử lý khớp nguồn này. Chỉ lấy video đã có file trong Kho và chưa xử lý thành công (chưa chạy, hoặc lỗi thì thử lại tối đa " + (w.max_attempts || 3) + " lần). Video đã dựng xong mà chưa Hoàn thành thì được làm nốt (đăng, đánh dấu Hoàn thành) trước, không dựng lại.",
+    `${w.id}:next`,
   ));
   // Chọn đúng một video để chạy ngay (bỏ qua giới hạn "video mỗi lần"); video khác của quy trình không bị đụng tới
   const busy = !!w.run && w.run.status === "running";
@@ -175,6 +177,7 @@ function waBody(w) {
       };
     }),
     "Không có video nào chờ xử lý khớp nguồn này để chọn.",
+    `${w.id}:pick`,
   );
   pick.classList.add("wfa-pick");
   // Nút chọn 1 video tuỳ ý từ Kho (mở hộp thoại), không giới hạn danh sách w.pick
@@ -191,6 +194,7 @@ function waBody(w) {
     `Kênh trong Kho khớp nguồn (${(w.channels || []).length})`,
     (w.channels || []).map((c) => ({ text: `${c.platform} / ${c.channel}`, sub: `${c.total} video · ${c.done} đã hoàn thành · ${c.pending} chờ xử lý` })),
     "Chưa có video nào trong Kho khớp nguồn này.",
+    `${w.id}:channels`,
   ));
   body.appendChild(waDetails(
     `Lịch sử chạy (${(w.history || []).length})`,
@@ -199,11 +203,12 @@ function waBody(w) {
       sub: `${WA_STATUS[h.status] || h.status} · xong ${h.ok}${h.failed ? `, lỗi ${h.failed}` : ""}${h.skipped ? `, bỏ qua ${h.skipped}` : ""}${(h.crawl || []).length ? ` · lấy video từ ${h.crawl.length} kênh` : ""}`,
     })),
     "Chưa có lần chạy nào.",
+    `${w.id}:history`,
   ));
 
   const run = waRunBlock(w);
   if (run) body.appendChild(run);
-  if (wa.editing.has(w.id)) body.appendChild(waEditPanel(w));
+  if (wa.editing.has(w.id)) body.appendChild(waKhungSua(w));
   return body;
 }
 
@@ -422,6 +427,7 @@ function waRow(w) {
 
 function waRender() {
   const box = $("wa-list");
+  for (const id of [...wa.khungSua.keys()]) if (!wa.editing.has(id) || !wa.list.some((w) => w.id === id)) wa.khungSua.delete(id);   // khung đã đóng / quy trình đã xoá
   box.textContent = "";
   $("wa-empty").style.display = wa.list.length ? "none" : "block";
   const r = wa.ready;

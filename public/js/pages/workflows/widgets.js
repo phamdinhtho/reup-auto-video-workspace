@@ -32,7 +32,8 @@ function waScheduleText(w) {
 // Các bước của tác vụ (job.steps): mỗi bước một dòng, bước chạy song song cùng hiện "Đang chạy" một lúc; bước xong ghi số giây để thấy bước nào tốn thời gian
 const WA_BUOC_TEXT = { pending: "Chờ", running: "Đang chạy", done: "Xong", error: "Lỗi", skip: "Bỏ qua" };
 
-function waStepsEl(steps, open) {
+// `khoa`: nhớ người dùng đã mở/đóng mục "Chi tiết N bước" qua các lần tự làm mới bảng (giuMo, shared/core.js)
+function waStepsEl(steps, open, khoa) {
   const list = document.createElement("ul");
   list.className = "wfa-bsteps";
   const now = Date.now() / 1000;
@@ -62,6 +63,7 @@ function waStepsEl(steps, open) {
   const sum = document.createElement("summary");
   sum.textContent = `Chi tiết ${steps.length} bước`;
   det.append(sum, list);
+  if (khoa) giuMo(det, khoa);
   return det;
 }
 
@@ -143,7 +145,7 @@ function waRunBlock(w) {
       s.textContent = sub;
       row.appendChild(s);
     }
-    if (i.steps && i.steps.length) row.appendChild(waStepsEl(i.steps, i.status === "running"));
+    if (i.steps && i.steps.length) row.appendChild(waStepsEl(i.steps, i.status === "running", `${w.id}:buoc:${i.id || i.title}`));
     box.appendChild(row);
   }
   if (run.error) {

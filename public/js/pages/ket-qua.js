@@ -51,6 +51,7 @@ function kqRenderList() {
   const q = kq.tim.trim().toLowerCase();
   const ds = kq.ds.filter((r) => (kq.loc === "tat_ca" || r.nhom === kq.loc) && (!q || `${r.tieu_de} ${r.kenh} ${r.quy_trinh || ""}`.toLowerCase().includes(q)));
   const ul = document.getElementById("kq-list");
+  const top = ul.scrollTop;                                         // danh sách tự làm mới 9 giây một lần: giữ chỗ đang xem
   ul.textContent = "";
   for (const r of ds) {
     const [st, chu] = KQ_NHOM_BADGE[r.nhom] || ["none", r.nhom];
@@ -68,6 +69,7 @@ function kqRenderList() {
     a.addEventListener("click", () => kqMo(r.ma));
     ul.append(kqEl("li", null, a));
   }
+  ul.scrollTop = top;
   const trong = document.getElementById("kq-list-empty");
   trong.hidden = ds.length > 0;
   trong.textContent = ds.length ? "" : kq.ds.length ? "Không có video nào khớp." : "Chưa có video nào được xử lý.";
@@ -260,7 +262,7 @@ function kqThanhPham(d, tp) {
   duyet.addEventListener("click", () => kqDuyet(tp, !tp.duyet_tay));
   // Lý do chưa vào được hàng chờ thường trùng với danh sách ở đầu trang: nhiều hơn 2 thì gập lại
   const dsLyDo = tp.san_sang || tp.da_hoan_thanh ? null : kqEl("ul", "kq-why", ...tp.ly_do.map((l) => kqEl("li", null, l)));
-  const lyDo = dsLyDo && tp.ly_do.length > 2 ? kqEl("details", "kq-why-wrap", kqEl("summary", null, `Vì sao chưa vào được hàng chờ (${tp.ly_do.length} lý do)`), dsLyDo) : dsLyDo;
+  const lyDo = dsLyDo && tp.ly_do.length > 2 ? giuMo(kqEl("details", "kq-why-wrap", kqEl("summary", null, `Vì sao chưa vào được hàng chờ (${tp.ly_do.length} lý do)`), dsLyDo), `${tp.id}:ly_do`) : dsLyDo;
   return kqEl("div", "kq-sp", kqEl("div", "kq-sp-h", kqEl("b", null, tp.tieu_de || "(Thành phẩm)"), stateBadge(st, chu)),
     tp.duyet_tay ? kqEl("small", "kq-muted", `Duyệt thủ công lúc ${kqGio(tp.duyet_tay.at)}${tp.duyet_tay.ghi_chu ? ` · ${tp.duyet_tay.ghi_chu}` : ""}`) : null, lyDo,
     kqEl("div", "kq-acts", mo, tp.san_sang && !tp.da_hoan_thanh ? reels : null, tp.da_hoan_thanh ? null : duyet));
@@ -287,7 +289,7 @@ function kqRenderDetail() {
   if (!sanSang && d.ly_do.length) {
     const ds = kqEl("ul", "kq-why", ...d.ly_do.map((l) => kqEl("li", null, l)));
     // Nhiều lý do (thường là một chuỗi "cần làm lại" kéo theo nhau) thì gập lại, chỉ hiện số lượng, khỏi chiếm chỗ của khung Tiến trình
-    if (d.ly_do.length > 2) box.append(kqEl("details", "kq-why-wrap", kqEl("summary", null, `Vì sao chưa đủ điều kiện (${d.ly_do.length} lý do)`), ds));
+    if (d.ly_do.length > 2) box.append(giuMo(kqEl("details", "kq-why-wrap", kqEl("summary", null, `Vì sao chưa đủ điều kiện (${d.ly_do.length} lý do)`), ds), `${d.ma}:ly_do`));
     else box.append(ds);
   }
   // Khung Tiến trình: cùng kiểu với Tiến trình của Chạy thủ công, thêm thời gian từng bước (thanh = phần trăm trên tổng) và tổng thời gian
@@ -327,20 +329,22 @@ async function kqMo(ma) {
   await kqTai(false);
 }
 
-async function kqTai(lamMoiDs) {
+// `tuDong`: lần tự làm mới theo nhịp (không phải người dùng vừa bấm): người dùng đang thao tác trong khung thì hoãn dựng lại (veKhiRanh, shared/core.js)
+async function kqTai(lamMoiDs, tuDong = false) {
   if (kq.chon) {
     try { kq.ct = await kqApi(`/api/tang/ket-qua/${encodeURIComponent(kq.chon)}`); }
-    catch (e) { kq.ct = null; toast(e.message); }
+    catch (e) { kq.ct = null; if (!tuDong) toast(e.message); }
     if (kq.ct) kq.chon = kq.ct.ma;                         // mở từ mã thành phẩm thì chuyển sang mã video gốc
   } else kq.ct = null;
-  kqRenderDetail();
-  if (lamMoiDs) await kqTaiDs();
+  if (tuDong) veKhiRanh(document.getElementById("kq-detail"), kqRenderDetail); else kqRenderDetail();
+  if (lamMoiDs) await kqTaiDs(tuDong);
 }
 
-async function kqTaiDs() {
+async function kqTaiDs(tuDong = false) {
   try { kq.ds = await kqApi("/api/tang/ket-qua"); } catch { kq.ds = []; }
-  kqRenderFilters();
-  kqRenderList();
+  if (!tuDong) { kqRenderFilters(); kqRenderList(); return; }
+  veKhiRanh(document.getElementById("kq-filters"), kqRenderFilters);
+  veKhiRanh(document.getElementById("kq-list"), kqRenderList);
 }
 
 document.getElementById("kq-q").addEventListener("input", (e) => { kq.tim = e.target.value; kqRenderList(); });
@@ -358,6 +362,6 @@ document.getElementById("kq-q").addEventListener("input", (e) => { kq.tim = e.ta
     nhip++;
     if (!dangMo && nhip % 2) return;
     kq.ban = true;
-    kqTai(dangMo ? nhip % 3 === 0 : true).finally(() => { kq.ban = false; });
+    kqTai(dangMo ? nhip % 3 === 0 : true, true).finally(() => { kq.ban = false; });
   }, 3000);
 })();

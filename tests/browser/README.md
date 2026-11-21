@@ -31,7 +31,9 @@ không đụng `data/` thật), chọn cổng trống, dựng server, gọi `che
   cấp cao), danh sách `id`, số phần tử (không tính `<script>`, nên đổi cách chia file không làm lệch), số nút, các
   endpoint `/api` được gọi.
 - **Kịch bản tương tác** (`scenarios.mjs`: trang Lịch, Quy trình, Chỉnh sửa; riêng `scheduleSave` đo **payload thật** của nút Lưu ở khung chỉnh sửa quy trình, gồm cả các thông báo kiểm tra hợp lệ): bấm công tắc, đổi ô chọn, lọc/tìm hàng
-  đợi, thêm vùng che, parse phụ đề... và ghi trạng thái form/DOM sau từng bước.
+  đợi, thêm vùng che, parse phụ đề... và ghi trạng thái form/DOM sau từng bước. `scheduleRefresh`, `ketQuaRefresh` (trang Kết quả video), `flowRefresh`
+  đo lần tự làm mới có hoãn khi người dùng đang thao tác không (`veKhiRanh` ở `shared/core.js`): giả lập nhấn chuột bằng `PointerEvent`; trang trong Chrome
+  không giao diện không có focus nên rời ô không phát `focusout`, bước nào cần thì chờ lưới an toàn kiểm lại mỗi giây.
 
 Có lỗi trong trang thì luôn thất bại, kể cả khi golden khớp.
 
