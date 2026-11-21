@@ -1,0 +1,192 @@
+"""Meta AI hỏi bằng chữ (`meta_web.hoi_chu`, `_gui_tin`, `_phan_moi`) với trang giả, lỗi AI web #60 (21/11/2026): lời nhờ dịch dài bị bấm Gửi khi nút còn tắt
+(lời nhờ nằm lại trong ô nhập), Meta viết dở rồi đứng yên, và bảng lỗi chỉ trích được chính lời nhờ. Không mở trình duyệt, không gửi gì thật."""
+import json
+import unittest
+from unittest import mock
+
+from backend.ai.services import loi_ai_web, meta_web as mw
+
+PROMPT = 'Translate every item into Vietnamese.\n[[1, "你好"], [2, "再见"]]'
+DUOI_CU = 'Translate every item into Vietnamese.\n[[1, "早上好"], [2, "晚安"]]'
+TRUOC = "Đoạn chat dịch\n" + DUOI_CU + "\n1 | Chào buổi sáng\n2 | Chúc ngủ ngon\nHỏi Meta AI... Tức thì"
+DU = "\n1 | Xin chào\n2 | Tạm biệt\n"
+
+
+class _Done:
+    """`done` của chuỗi dịch: đủ khi đọc được dòng 1 và 2."""
+    can = 2
+
+    def __call__(self, phan):
+        return "1 | Xin chào" in phan and "2 | Tạm biệt" in phan
+
+    def dem(self, phan):
+        return sum(1 for x in ("1 | ", "2 | ") if x in phan)
+
+
+class _Trang:
+    """Trang Meta giả. `nut`: trạng thái nút Gửi lần lượt ('tat' | 'bat' | 'dung' = không có nút Gửi, đang là nút Dừng); `nut_sau_gui`: trạng thái
+    nút từ khi tin đã đi (bỏ trống thì vẫn theo `nut`); `o_nhap`: số ký tự còn trong ô nhập sau
+    mỗi lần bấm Gửi; `chu`: chữ của trang lần lượt sau khi gửi; `sau_tai_lai`: chữ của trang sau khi tải lại đoạn chat."""
+
+    def __init__(self, nut=("bat",), o_nhap=(0,), chu=(), sau_tai_lai=None, nut_sau_gui=None):
+        self.nut, self.o_nhap, self.chu = list(nut), list(o_nhap), list(chu)
+        self.sau_tai_lai, self.nut_sau_gui = sau_tai_lai, nut_sau_gui
+        self.cur, self.bam, self.tai_lai, self.da_gui = TRUOC, [], [], False
+        self.t = 0.0
+
+    def _nut(self):
+        if self.da_gui and self.nut_sau_gui is not None:
+            return self.nut_sau_gui
+        return self.nut.pop(0) if len(self.nut) > 1 else self.nut[0]
+
+    def eval(self, c, s, expr, timeout=20):
+        if expr == "location.href":
+            return "https://www.meta.ai/prompt/abc123def456"
+        if expr == mw._SEND_CLICK:
+            st = self._nut()
+            self.bam.append((self.t, st))
+            if st == "dung":
+                return False
+            if st == "bat":
+                con = self.o_nhap.pop(0) if self.o_nhap else 0
+                self.da_gui = self.da_gui or con == 0
+            return True
+        if expr == mw._SEND_STATE:
+            st = self._nut()
+            return None if st == "dung" else json.dumps({"disabled": st == "tat"})
+        if expr == mw._js(mw._O_NHAP_CON):
+            return 0 if self.da_gui else len(PROMPT)
+        if expr == "document.body.innerText":
+            if self.da_gui and self.chu:
+                self.cur = self.chu.pop(0)
+            return self.cur
+        return None
+
+    def mo_lai(self, c, s, url=None, force_new=False):
+        if not self.da_gui:
+            return                                           # `hoi_chu` mở đoạn chat dịch trước khi gửi: không phải tải lại
+        self.tai_lai.append(url)
+        if self.sau_tai_lai is not None:
+            self.cur, self.chu = self.sau_tai_lai, []
+
+    def ngu(self, s):
+        self.t += s
+
+    def chay(self, ham, *a, **k):
+        cdp = mock.Mock()
+        with mock.patch.object(mw, "_page", return_value=(cdp, "sid")), mock.patch.object(mw, "_open_chat", self.mo_lai), \
+                mock.patch.object(mw, "_read_config", return_value={"cuoc_dich": "https://www.meta.ai/prompt/abc123def456"}), \
+                mock.patch.object(mw, "_update_config"), mock.patch.object(mw, "_close_session"), \
+                mock.patch.object(mw.chat_web, "_eval", self.eval), mock.patch.object(mw.time, "sleep", self.ngu), \
+                mock.patch.object(mw.time, "time", lambda: self.t), mock.patch.object(loi_ai_web, "ghi_loi"):
+            return ham(cdp, *a, **k)
+
+
+class PhanMoiTest(unittest.TestCase):
+    def test_bo_tin_vua_gui_ma_trang_hien_lai(self):
+        sau = TRUOC + "\n" + PROMPT + DU + "Hỏi Meta AI... Tức thì"
+        phan = mw._phan_moi(TRUOC, sau, PROMPT)
+        self.assertNotIn("Translate every item", phan, "bảng lỗi phải trích câu trả lời, không phải lời nhờ")
+        self.assertIn("1 | Xin chào", phan)
+
+    def test_tin_dai_bi_thu_gon_van_bo_duoc_phan_loi_dan(self):
+        """Meta thu gọn tin dài (nút "Mở rộng tin nhắn"): trang chỉ hiện tới hết lời dặn, không có mảng câu nguồn (đo thật 21/11/2026)."""
+        sau = TRUOC + "\nTranslate every item into Vietnamese.\nTôi chưa thấy nội dung đầu vào.\nHỏi Meta AI... Tức thì"
+        phan = mw._phan_moi(TRUOC, sau, PROMPT)
+        self.assertNotIn("Translate every item", phan)
+        self.assertIn("chưa thấy nội dung đầu vào", phan)
+        self.assertEqual(mw._phan_moi("", sau, PROMPT, chac=True), "", "sau khi tải lại chỉ tin đuôi riêng của lô này")
+
+    def test_trang_dung_lai_khong_thay_duoi_loi_nho_nay_thi_khong_nhan_cau_tra_loi_cu(self):
+        """Sau khi tải lại, trang chỉ có lô trước (cùng câu mở đầu, khác đuôi): không được nhận câu trả lời của lô trước."""
+        self.assertEqual(mw._phan_moi("", TRUOC, PROMPT, chac=True), "")
+        self.assertIn("1 | Chào buổi sáng", mw._phan_moi("", TRUOC, PROMPT), "không `chac` thì giữ cách cũ (lấy dư)")
+        self.assertIn("1 | Xin chào", mw._phan_moi("", TRUOC + "\n" + PROMPT + DU, PROMPT, chac=True))
+
+
+class GuiTinTest(unittest.TestCase):
+    def test_cho_nut_gui_bat_roi_moi_bam(self):
+        trang = _Trang(nut=("tat", "tat", "tat", "tat", "bat"))
+        trang.chay(lambda cdp: mw._gui_tin(cdp, "sid", PROMPT))
+        self.assertEqual([st for _, st in trang.bam], ["bat"], "chỉ bấm một lần, khi nút đã bật")
+        self.assertTrue(trang.da_gui)
+
+    def test_bam_ma_loi_nho_van_nam_trong_o_nhap_thi_bam_lai(self):
+        trang = _Trang(o_nhap=(len(PROMPT), 0))
+        trang.chay(lambda cdp: mw._gui_tin(cdp, "sid", PROMPT))
+        self.assertEqual(len(trang.bam), 2)
+        self.assertTrue(trang.da_gui)
+
+    def test_bam_mai_khong_di_thi_bao_loi_ro_rang(self):
+        trang = _Trang(o_nhap=(len(PROMPT),) * 5)
+        with self.assertRaises(mw.MetaWebError) as cm:
+            trang.chay(lambda cdp: mw._gui_tin(cdp, "sid", PROMPT))
+        self.assertIn("không nhận tin", str(cm.exception))
+        self.assertEqual(len(trang.bam), mw.GUI_THU)
+
+    def test_khong_doc_duoc_o_nhap_thi_coi_nhu_da_gui(self):
+        trang = _Trang()
+        goc = trang.eval
+        trang.eval = lambda c, s, expr, timeout=20: None if expr == mw._js(mw._O_NHAP_CON) else goc(c, s, expr, timeout)
+        trang.chay(lambda cdp: mw._gui_tin(cdp, "sid", PROMPT))
+        self.assertEqual(len(trang.bam), 1)
+
+
+class HoiChuTest(unittest.TestCase):
+    def test_tra_loi_binh_thuong(self):
+        xong = TRUOC + "\n" + PROMPT + DU + "Hỏi Meta AI... Tức thì"
+        trang = _Trang(chu=[xong])
+        out = trang.chay(lambda cdp: mw.hoi_chu(PROMPT, _Done()))
+        self.assertIn("1 | Xin chào", out)
+        self.assertNotIn("Translate every item", out)
+        self.assertEqual(trang.tai_lai, [], "không đứng yên thì không tải lại")
+
+    def test_viet_do_roi_dung_thi_tai_lai_doan_chat_mot_lan_va_doc_cau_tra_loi(self):
+        do = TRUOC + "\n" + PROMPT + "\nHôm nay\nHỏi Meta AI... Tức thì"
+        trang = _Trang(chu=[do], nut_sau_gui="dung", sau_tai_lai=TRUOC + "\n" + PROMPT + DU + "Hỏi Meta AI... Tức thì")
+        out = trang.chay(lambda cdp: mw.hoi_chu(PROMPT, _Done()))
+        self.assertEqual(trang.tai_lai, ["https://www.meta.ai/prompt/abc123def456"])
+        self.assertIn("2 | Tạm biệt", out)
+
+    def test_tai_lai_van_dung_thi_bao_viet_do_khong_phai_sai_dinh_dang(self):
+        do = TRUOC + "\n" + PROMPT + "\nHôm nay\nHỏi Meta AI... Tức thì"
+        trang = _Trang(chu=[do], nut_sau_gui="dung", sau_tai_lai=do)
+        with self.assertRaises(mw.MetaWebError) as cm:
+            trang.chay(lambda cdp: mw.hoi_chu(PROMPT, _Done()))
+        loi = str(cm.exception)
+        self.assertIn("viết dở", loi)
+        self.assertIn("kể cả sau khi tải lại", loi)
+        self.assertNotIn("Translate every item", loi, "đoạn trích là câu trả lời, không phải lời nhờ")
+        self.assertEqual(loi_ai_web.phan_loai(cm.exception), "tra_loi")
+        self.assertEqual(len(trang.tai_lai), 1, "chỉ tải lại MỘT lần")
+
+    def test_tai_lai_ma_trang_chi_con_lo_truoc_thi_khong_nhan_nham(self):
+        """Lời nhờ chưa tới máy chủ: trang tải lại chỉ có lô trước với câu trả lời đủ số dòng. Không được trả câu trả lời đó cho lô này."""
+        do = TRUOC + "\n" + PROMPT + "\nHôm nay\nHỏi Meta AI... Tức thì"
+        cu_du = TRUOC.replace("Chào buổi sáng", "Xin chào").replace("Chúc ngủ ngon", "Tạm biệt")
+        trang = _Trang(chu=[do], nut_sau_gui="dung", sau_tai_lai=cu_du)
+        with self.assertRaises(mw.MetaWebError):
+            trang.chay(lambda cdp: mw.hoi_chu(PROMPT, _Done()))
+
+    def test_meta_tra_loi_xong_ma_khong_co_dong_nao_thi_bao_som(self):
+        """Đo thật: Meta "suy nghĩ" rồi kết luận "chưa thấy nội dung đầu vào", nút Gửi hiện lại. Báo sau QUIET_FALLBACK giây, không chờ đủ 60 giây."""
+        xong = TRUOC + "\n" + PROMPT + "\nXác định yêu cầu dịch\nTôi chưa thấy nội dung đầu vào.\nHỏi Meta AI... Tức thì"
+        trang = _Trang(chu=[xong])
+        with self.assertRaises(mw.MetaWebError) as cm:
+            trang.chay(lambda cdp: mw.hoi_chu(PROMPT, _Done()))
+        self.assertIn("chưa thấy nội dung đầu vào", str(cm.exception))
+        self.assertLess(trang.t, mw.CHU_SAI_DINH_DANG, "Meta đã xong thì không chờ đủ ngưỡng 60 giây")
+        self.assertEqual(trang.tai_lai, [])
+
+    def test_viet_xong_ma_sai_dinh_dang_van_bao_sai_dinh_dang(self):
+        sai = TRUOC + "\n" + PROMPT + "\nXin chào, tạm biệt.\nHỏi Meta AI... Tức thì"
+        trang = _Trang(chu=[sai])
+        with self.assertRaises(mw.MetaWebError) as cm:
+            trang.chay(lambda cdp: mw.hoi_chu(PROMPT, _Done()))
+        self.assertIn("sai định dạng", str(cm.exception))
+        self.assertIn("Xin chào, tạm biệt", str(cm.exception))
+        self.assertEqual(trang.tai_lai, [], "nút Gửi đã hiện lại (Meta viết xong): tải lại không giúp gì")
+
+
+if __name__ == "__main__":
+    unittest.main()

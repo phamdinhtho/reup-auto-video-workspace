@@ -353,6 +353,44 @@ _SEND_STATE = """(() => { const b = [...document.querySelectorAll('button')].fin
   return b ? JSON.stringify({disabled: b.disabled || b.getAttribute('aria-disabled') === 'true'}) : null; })()"""
 _SEND_CLICK = ("(() => { const b = [...document.querySelectorAll('button')].find((x) => (x.getAttribute('aria-label') || '').trim() === 'Gửi'); "
                "if (!b) return false; b.click(); return true; })()")
+# Số ký tự còn trong ô nhập đang hiện (-1: không thấy ô nào). Đo thật 21/11/2026: ô nhập là `contenteditable` (không có textarea hiện), gửi xong thì trống.
+_O_NHAP_CON = """(() => { const vis = (e) => !!(e.offsetParent || e.getClientRects().length);
+  const o = [...document.querySelectorAll(__INPUT__)].filter(vis).map((e) => ((e.value !== undefined ? e.value : e.innerText) || '').trim().length);
+  return o.length ? Math.max(...o) : -1; })()"""
+GUI_CHO_BAT = 15.0         # giây chờ nút Gửi bật sau khi gõ lời nhờ (lời nhờ dài thì ô nhập xử lý lâu hơn 0,5 giây)
+GUI_THU = 3                # số lần bấm Gửi mà lời nhờ vẫn nằm trong ô nhập thì báo lỗi
+
+
+def _gui_tin(cdp, sid, prompt: str) -> None:
+    """Gõ `prompt` vào ô nhập, bấm Gửi khi nút đã BẬT, rồi xác nhận tin đã đi (ô nhập trống); chưa đi thì bấm lại.
+    Lỗi AI web #60 (21/11/2026): lời nhờ dịch 6885 ký tự, code cũ bấm Gửi 0,5 giây sau khi gõ mà không xét nút đã bật chưa. Lời nhờ nằm lại trong ô
+    nhập (đuôi chữ trang là lời nhờ rồi "Tức thì", thiếu chữ mờ "Hỏi Meta AI..." của ô trống), trang đứng yên và lượt bị báo nhầm là "sai định dạng".
+    Không đọc được ô nhập (giao diện đổi, trang giả trong test) thì coi như đã gửi, như trước."""
+    chat_web._eval(cdp, sid, "document.querySelector('textarea').focus()")
+    cdp.call("Input.insertText", {"text": prompt}, session=sid, timeout=30)
+    time.sleep(0.5)
+    han = time.time() + GUI_CHO_BAT
+    for lan in range(GUI_THU):
+        while time.time() < han:
+            st = chat_web._eval(cdp, sid, _SEND_STATE)
+            try:
+                tat = bool(st) and json.loads(st).get("disabled") is True
+            except (TypeError, ValueError):
+                tat = False
+            if not tat:
+                break
+            time.sleep(0.5)
+        if chat_web._eval(cdp, sid, _SEND_CLICK) is not True:
+            if lan:
+                return                                       # nút Gửi đã biến mất sau lần bấm trước (thành nút Dừng): tin đã đi
+            raise MetaWebError("Không bấm được nút Gửi của Meta AI.")
+        time.sleep(1.0)
+        con = chat_web._eval(cdp, sid, _js(_O_NHAP_CON))
+        if not isinstance(con, (int, float)) or con < max(30, len(prompt) // 2):
+            return
+        han = max(han, time.time() + 3)
+    raise MetaWebError(f"{LABEL} không nhận tin: đã bấm nút Gửi {GUI_THU} lần mà lời nhờ ({len(prompt)} ký tự) vẫn nằm trong ô nhập "
+                       "(giao diện có thể đã đổi).")
 
 
 def prompt_for(lang: str | None) -> str:
@@ -525,14 +563,26 @@ def _la_trang_chat(href: str) -> bool:
         return False
 
 
-def _phan_moi(truoc: str, sau: str, prompt: str) -> str:
+def _phan_moi(truoc: str, sau: str, prompt: str, chac: bool = False) -> str:
     """Phần chữ MỚI của trang sau khi gửi `prompt`: nếu trang chỉ nối thêm thì phần nối thêm, không thì phần sau lời nhờ (tìm theo dòng đầu), không tìm được thì cả trang
-    (người gọi lọc dòng trùng nên lấy dư không hại)."""
+    (người gọi lọc dòng trùng nên lấy dư không hại). Rồi bỏ tin vừa gửi mà trang hiện lại: chỉ giữ phần sau ĐUÔI lời nhờ, để bảng lỗi AI web trích đúng câu trả
+    lời (lỗi #60 chỉ trích được chính lời nhờ). Đuôi là 40 ký tự cuối của dòng cuối (ở lời nhờ dịch đó là cuối mảng câu nguồn, riêng cho từng lô); tin dài bị
+    Meta thu gọn (nút "Mở rộng tin nhắn", đã gặp 21/11/2026: trang chỉ hiện tới hết lời dặn, không hiện mảng câu nguồn) thì lần lượt thử đuôi các dòng trước.
+    `chac`: trang vừa tải lại, không so được với chữ cũ: chỉ nhận đuôi của dòng CUỐI (riêng cho lời nhờ này), không thấy thì trả "" thay vì cả trang, kẻo nhận
+    nhầm câu trả lời của lô trước trong cùng đoạn chat (các dòng lời dặn giống hệt nhau giữa các lô)."""
     if truoc and sau.startswith(truoc):
-        return sau[len(truoc):]
-    dong_dau = next((x.strip() for x in prompt.splitlines() if x.strip()), "")[:40]
-    i = sau.rfind(dong_dau) if dong_dau else -1
-    return sau[i + len(dong_dau):] if i >= 0 else sau
+        phan = sau[len(truoc):]
+    else:
+        dong_dau = next((x.strip() for x in prompt.splitlines() if x.strip()), "")[:40]
+        i = sau.rfind(dong_dau) if dong_dau else -1
+        phan = sau[i + len(dong_dau):] if i >= 0 else sau
+    dong = [x.strip() for x in reversed(prompt.splitlines()) if x.strip()]
+    thu = dong[:1] if chac else ([d for d in dong if len(d) >= 20] or dong[:1])     # dòng quá ngắn dễ trùng chữ trong câu trả lời
+    for duoi in [d[-40:] for d in thu]:
+        j = phan.rfind(duoi)
+        if j >= 0:
+            return phan[j + len(duoi):]
+    return "" if chac else phan
 
 
 @theo_doi("meta", "viết tiếp lời")
@@ -554,11 +604,7 @@ def hoi_tiep(prompt: str, job: dict, do_dai: float | None = None, nhan: str | No
                 raise MetaWebError(f"{LABEL} không còn đoạn chat của lần nghe trước để viết tiếp.")
             _open_chat(cdp, sid, url=url)
         truoc = chat_web._eval(cdp, sid, "document.body.innerText") or ""
-        chat_web._eval(cdp, sid, "document.querySelector('textarea').focus()")
-        cdp.call("Input.insertText", {"text": prompt}, session=sid, timeout=30)
-        time.sleep(0.5)
-        if chat_web._eval(cdp, sid, _SEND_CLICK) is not True:
-            raise MetaWebError("Không bấm được nút Gửi của Meta AI.")
+        _gui_tin(cdp, sid, prompt)
         job["stage"] = nhan or "Meta AI đang viết tiếp phần lời còn thiếu..."
         time.sleep(1.5)
         echo = chat_web._eval(cdp, sid, "document.body.innerText") or ""
@@ -602,6 +648,18 @@ CHU_TRA_LOI = 300          # giây chờ câu trả lời mặc định
 CHU_SAI_DINH_DANG = 60     # trang đã trả lời (chữ đứng yên chừng này giây) mà `done` vẫn chưa nhận: bỏ, báo sai định dạng
 
 
+def _loi_chu(phan: str, done, yen: int, dang_viet: bool, tai_lai: bool) -> str:
+    """Câu báo lỗi khi chữ của trang đứng yên `yen` giây mà `done` chưa nhận. Tách ba trường hợp, trước đây đều là "sai định dạng": chưa viết gì, viết dở
+    rồi đứng (trang vẫn coi là đang viết) và viết xong nhưng sai định dạng. Hai trường hợp đầu có chữ "không phản hồi" nên bảng lỗi AI web xếp vào loại câu trả lời."""
+    tom = chat_web.tom_tat_tra_loi(phan, getattr(done, "can", None), getattr(done, "dem", None))
+    sau = " kể cả sau khi tải lại đoạn chat" if tai_lai else ""
+    if not phan.strip():
+        return f"{LABEL} không phản hồi: trang chỉ có tin vừa gửi, đứng yên {yen} giây{sau}."
+    if dang_viet:
+        return f"{LABEL} viết dở rồi không phản hồi tiếp: chữ đứng yên {yen} giây{sau} ({tom})."
+    return f"{LABEL} trả lời sai định dạng ({tom})."
+
+
 def dich_bat() -> bool:
     """Công tắc "dùng Meta AI để dịch khi các AI đứng trước lỗi" (mặc định bật)."""
     return _read_config().get("dich") is not False
@@ -633,12 +691,8 @@ def hoi_chu(prompt: str, done, timeout: float | None = None) -> str:
             _update_config(cuoc_dich=None)                    # đoạn chat dịch cũ không mở được: dùng đoạn chat mới
             _open_chat(cdp, sid, force_new=True)
         truoc = chat_web._eval(cdp, sid, "document.body.innerText") or ""
-        chat_web._eval(cdp, sid, "document.querySelector('textarea').focus()")
-        cdp.call("Input.insertText", {"text": prompt}, session=sid, timeout=30)
-        time.sleep(0.5)
-        if chat_web._eval(cdp, sid, _SEND_CLICK) is not True:
-            raise MetaWebError("Không bấm được nút Gửi của Meta AI.")
-        t_send, last, changed, da_doi = time.time(), truoc, time.time(), False
+        _gui_tin(cdp, sid, prompt)
+        t_send, last, changed, da_doi, tai_lai = time.time(), truoc, time.time(), False, False
         while time.time() - t_send < han:
             time.sleep(0.5)
             cur = chat_web._eval(cdp, sid, "document.body.innerText") or ""
@@ -648,16 +702,27 @@ def hoi_chu(prompt: str, done, timeout: float | None = None) -> str:
                 continue
             if not da_doi:
                 continue
-            phan, yen = _phan_moi(truoc, cur, prompt), now - changed
-            if done(phan) and ((chat_web._eval(cdp, sid, _SEND_STATE) is not None and yen >= SETTLE) or yen >= QUIET_FALLBACK):
+            phan, yen = _phan_moi(truoc, cur, prompt, chac=tai_lai), now - changed
+            xong_viet = chat_web._eval(cdp, sid, _SEND_STATE) is not None      # nút Gửi đã hiện lại (không còn nút Dừng): Meta coi là đã trả lời xong
+            if done(phan) and ((xong_viet and yen >= SETTLE) or yen >= QUIET_FALLBACK):
                 href = str(chat_web._eval(cdp, sid, "location.href") or "")
                 if _la_trang_chat(href):
                     _update_config(cuoc_dich=href)
                 if _session is not None:
                     _session["used"] = time.time()
                 return phan
-            if yen >= CHU_SAI_DINH_DANG:
-                raise MetaWebError(f"{LABEL} trả lời sai định dạng ({chat_web.tom_tat_tra_loi(phan, getattr(done, 'can', None), getattr(done, 'dem', None))}).")
+            # Đo thật 21/11/2026 (lỗi #60), cùng một lô 60 câu ~7400 ký tự gửi nhiều lần: phần lớn trả đủ 60/60 trong ~27 giây; có lần Meta "suy nghĩ" rồi kết
+            # luận "chưa thấy nội dung đầu vào" và trả lời xong mà không có dòng nào (nút Gửi hiện lại), có lần chữ đứng yên sau vài chữ đầu. Meta đã xong mà
+            # sai thì báo sau QUIET_FALLBACK giây (trước đây luôn chờ đủ 60 giây) để chuỗi dịch thử lại / sang AI kế sớm; trang còn coi là đang viết mà chữ
+            # đứng yên thì tải lại đoạn chat MỘT lần để đọc câu trả lời đã lưu trên máy chủ.
+            if (xong_viet and yen >= QUIET_FALLBACK) or yen >= CHU_SAI_DINH_DANG:
+                href = str(chat_web._eval(cdp, sid, "location.href") or "")
+                if not xong_viet and not tai_lai and _la_trang_chat(href):
+                    tai_lai, truoc = True, ""                    # trang dựng lại từ đầu: chỉ nhận phần sau đuôi của chính lời nhờ này (`chac`)
+                    _open_chat(cdp, sid, url=href)
+                    last, changed = chat_web._eval(cdp, sid, "document.body.innerText") or "", time.time()
+                    continue
+                raise MetaWebError(_loi_chu(phan, done, int(yen), not xong_viet, tai_lai))
         raise MetaWebError(f"{LABEL} không trả lời xong sau {han} giây.")
     except RuntimeError:
         raise
