@@ -12,7 +12,16 @@ function waEditProduct(ctx) {
   const rewriteMeta = waToggle("Viết lại tên và mô tả bằng AI trước khi lưu thành phẩm để đăng", !!o.rewrite_meta);
   const rewriteHint = document.createElement("div");
   rewriteHint.className = "hint";
-  rewriteHint.textContent = "Dùng DeepSeek nếu đã bật ở trang AI dịch (không thì dịch thường sang tiếng Việt) và gợi ý kèm hashtag. Viết lỗi thì giữ tên và mô tả gốc. Chỉ đổi chữ, video vẫn là bản gốc.";
+  rewriteHint.textContent = "Dùng DeepSeek nếu đã bật ở trang AI dịch (không thì dịch thường sang tiếng Việt), gợi ý kèm hashtag nếu bật mục Hashtag bên dưới. Viết lỗi thì giữ tên và mô tả gốc. Chỉ đổi chữ, video vẫn là bản gốc.";
+  // Hashtag tuỳ chọn (người dùng 21/11/2026: "chuyển hashtag thành optional trong quy trình"): options.hashtags, mặc định bật như trước.
+  // Tắt thì quy trình không nhờ AI gợi ý bù hashtag và thành phẩm đăng không kèm hashtag. Không vào chữ ký công đoạn: đổi không làm chạy lại bước nào
+  const hashtagOpt = waToggle("Gợi ý hashtag bằng AI và gắn vào bài đăng", o.hashtags !== false);
+  const hashtagHint = document.createElement("div");
+  hashtagHint.className = "hint";
+  hashtagHint.textContent = "Tắt thì bài đăng chỉ có tên và mô tả, quy trình bớt một lượt hỏi AI mỗi video (khi AI viết tên không trả kèm hashtag). Áp dụng cho thành phẩm lưu sau khi lưu quy trình; thành phẩm đã có giữ nguyên hashtag đã lưu.";
+  const hashtagBox = document.createElement("div");
+  hashtagBox.className = "wfa-sub";
+  hashtagBox.append(hashtagOpt.el, hashtagHint);
   // Ảnh bìa MỚI (chỉ chế độ giữ video gốc): luôn do AI (một prompt chuẩn): bước LÀM MỚI THUMBNAIL (Gemini, dự phòng Meta AI, làm mới ảnh bìa gốc cho khác ảnh gốc, viết lại chữ trên ảnh, bỏ logo, tên kênh), không có đường làm tại máy.
   // Bộ đăng đặt ảnh này làm ảnh bìa (options.dang.anh_bia = new_cover): YouTube, TikTok, Facebook Page; Facebook cá nhân chưa tự đặt được
   const newCover = waToggle("Làm ảnh bìa mới bằng AI Gemini, dự phòng Meta AI (lấy ảnh bìa gốc, làm mới cho khác ảnh gốc, viết lại chữ) và đặt làm ảnh bìa khi đăng (YouTube, TikTok, Facebook Page)", !!o.new_cover);
@@ -37,10 +46,12 @@ function waEditProduct(ctx) {
       ? "Lưu bản cuối cùng (đã chỉnh sửa tự động nếu bật) thành mục mới trong Kho, nhóm AutoReup, kèm ảnh xem trước. Thành phẩm không bị quy trình nào lấy xử lý lại."
       : "Cần bật \"Dựng lại video có tiếng lồng\" ở mục Video xuất ra thì mới có video để lưu.";
     rewriteBox.hidden = !(isOrig() && saveProd.input.checked);
+    hashtagBox.hidden = !(saveProd.input.checked && (!isOrig() || rewriteMeta.input.checked));   // hashtag do bước viết tên/mô tả gợi ý: chế độ dịch luôn có, giữ video gốc cần bật viết lại
     coverBox.hidden = !(saveProd.input.checked && (isOrig() || render.input.checked));      // dịch/lồng tiếng chỉ có thành phẩm (và ảnh bìa cho nó) khi dựng lại video
   };
   render.input.addEventListener("change", syncProd);
   saveProd.input.addEventListener("change", syncProd);
+  rewriteMeta.input.addEventListener("change", syncProd);
   syncProd();
   // Ảnh bìa tiếng Việt: OCR chữ Trung trên ảnh bìa video gốc, dịch, vẽ lại; bộ đăng đặt làm ảnh bìa (YouTube, TikTok, Facebook Page)
   const thumbVi = waToggle("Tạo ảnh bìa tiếng Việt từ ảnh bìa video gốc", !!o.thumb_vi);
@@ -52,11 +63,13 @@ function waEditProduct(ctx) {
   const secProd = add(waSection("Thành phẩm", false, () => {
     if (!saveProd.input.checked) return "Không lưu vào Kho";
     return ["Lưu vào Kho", isOrig() && rewriteMeta.input.checked ? "viết lại tên/mô tả" : "",
+            !hashtagBox.hidden && !hashtagOpt.input.checked ? "không hashtag" : "",
             newCover.input.checked ? (coverStyle.input.checked ? "ảnh bìa mới (ghép nhân vật + AI)" : "ảnh bìa mới (AI)") : "",
             thumbVi.input.checked ? "ảnh bìa tiếng Việt" : ""].filter(Boolean).join(" · ");
   }));
-  secProd.body.append(saveProd.el, prodHint, rewriteBox, coverBox, waGate(saveProd, thumbVi.el, thumbHint));
+  secProd.body.append(saveProd.el, prodHint, rewriteBox, hashtagBox, coverBox, waGate(saveProd, thumbVi.el, thumbHint));
   thumbVi.input.addEventListener("change", () => secProd.refresh());
   coverStyle.input.addEventListener("change", () => secProd.refresh());
-  return { saveProd, thumbVi, rewriteMeta, newCover, coverStyle, syncProd, sec: secProd };
+  hashtagOpt.input.addEventListener("change", () => secProd.refresh());
+  return { saveProd, thumbVi, rewriteMeta, hashtagOpt, newCover, coverStyle, syncProd, sec: secProd };
 }

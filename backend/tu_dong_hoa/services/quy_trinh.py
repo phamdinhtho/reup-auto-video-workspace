@@ -1213,11 +1213,13 @@ def _build_request(item: dict, opts: WorkflowOptions, run: dict | None = None, c
     mkey = None                                              # khoá bộ nhớ đệm tên/mô tả (chỉ video không phải tiếng Việt)
     t_meta = time.time()
     buoc_meta = None                                         # bước con "meta" ghi RUNNING ngay (trang Kết quả thấy thẻ Viết lại tên đang chạy THẬT), xong thì cập nhật tại chỗ
+    co_tag = opts.hashtags is not False                      # quy trình tắt hashtag: không gợi ý bù, thành phẩm đăng không kèm hashtag
+    ten_buoc = "Viết lại tên, mô tả và hashtag" if co_tag else "Viết lại tên và mô tả"
     if buoc_truoc is not None:
-        buoc_meta = {"key": "meta", "name": "Viết lại tên, mô tả và hashtag", "status": "running", "detail": "", "started": t_meta, "seconds": None}
+        buoc_meta = {"key": "meta", "name": ten_buoc, "status": "running", "detail": "", "started": t_meta, "seconds": None}
         buoc_truoc.setdefault("steps", []).append(buoc_meta)
     if not is_vi:
-        _bao_chu(buoc_truoc, "Đang viết lại tên, mô tả và hashtag...")
+        _bao_chu(buoc_truoc, f"Đang {ten_buoc[0].lower()}{ten_buoc[1:]}...")
     if is_vi:
         title_vi, desc_vi = title, desc
     else:
@@ -1239,7 +1241,9 @@ def _build_request(item: dict, opts: WorkflowOptions, run: dict | None = None, c
             if title and title_vi and title_vi != title:     # dịch được thật (không rơi về nguyên văn do lỗi dịch) thì lưu
                 lib.save_meta_vi(item["id"], mkey, title_vi, desc_vi, hashtags or None)
             hashtags = hashtags or None                      # rỗng = AI không trả hashtag: coi như chưa gợi ý, gợi ý bù ngay bên dưới
-    if not hashtags:                                         # bước đăng (tầng Studio) không gọi AI nên hashtag phải có từ đây
+    if not co_tag:
+        hashtags = None                                      # hashtag AI trả kèm tên vẫn nằm trong bộ nhớ đệm (`meta_vi`) cho lúc bật lại, nhưng không gắn vào thành phẩm
+    elif not hashtags:                                       # bước đăng (tầng Studio) không gọi AI nên hashtag phải có từ đây
         _bao_chu(buoc_truoc, "Đang gợi ý hashtag...")
         hashtags = _goi_y_hashtag(title_vi, desc_vi)
         if hashtags and mkey and lib.get_meta_vi(item["id"], mkey):    # có bản lưu tên/mô tả: lưu kèm hashtag để lần chạy lại khỏi hỏi AI
@@ -1308,7 +1312,9 @@ def _rewrite_meta(item: dict, opts: WorkflowOptions, st: dict) -> tuple:
         st.update(meta="error", meta_error=_error_text(e)[:200] or "Không viết lại được")
         return title, desc, None
     new_title, new_desc = new_title or title, new_desc or desc
-    if not tags:                                             # AI không trả hashtag hoặc bản lưu cũ chưa có: gợi ý bù ở đây, bước đăng không gọi AI
+    if opts.hashtags is False:                               # quy trình tắt hashtag: không gợi ý bù, thành phẩm đăng không kèm hashtag
+        tags = None
+    elif not tags:                                           # AI không trả hashtag hoặc bản lưu cũ chưa có: gợi ý bù ở đây, bước đăng không gọi AI
         st["stage"] = "Đang gợi ý hashtag..."
         tags = _goi_y_hashtag(new_title, new_desc)
         if tags and lib.get_meta_vi(item["id"], mkey):

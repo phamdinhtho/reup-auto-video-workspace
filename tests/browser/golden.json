@@ -7001,28 +7001,28 @@
       "open-edit": {
         "value": {
           "found": true,
-          "nodes": 717,
-          "html": -282194540,
-          "state": 1935382485,
-          "visible": 336,
-          "controls": 139
+          "nodes": 722,
+          "html": 1819173467,
+          "state": -1622392681,
+          "visible": 341,
+          "controls": 140
         },
         "errors": []
       },
       "toggle-each-checkbox": {
         "value": {
-          "n": 68
+          "n": 69
         },
         "errors": []
       },
       "after-toggle": {
         "value": {
           "found": true,
-          "nodes": 759,
-          "html": 976649160,
-          "state": -442550379,
+          "nodes": 764,
+          "html": 1879376268,
+          "state": 345393890,
           "visible": 387,
-          "controls": 142
+          "controls": 143
         },
         "errors": []
       },
@@ -7033,11 +7033,11 @@
       "after-inputs": {
         "value": {
           "found": true,
-          "nodes": 759,
-          "html": -978051978,
-          "state": -858398070,
+          "nodes": 764,
+          "html": -1181253574,
+          "state": 1253471159,
           "visible": 212,
-          "controls": 142
+          "controls": 143
         },
         "errors": []
       },
@@ -7110,6 +7110,7 @@
                 "dang": null,
                 "thumb_vi": false,
                 "rewrite_meta": false,
+                "hashtags": true,
                 "new_cover": false,
                 "cover_ai": false,
                 "cover_style": null
@@ -7218,6 +7219,7 @@
                 "dang": null,
                 "thumb_vi": false,
                 "rewrite_meta": false,
+                "hashtags": false,
                 "new_cover": false,
                 "cover_ai": false,
                 "cover_style": null
@@ -7310,6 +7312,7 @@
                 "dang": null,
                 "thumb_vi": false,
                 "rewrite_meta": false,
+                "hashtags": false,
                 "new_cover": false,
                 "cover_ai": false,
                 "cover_style": null
@@ -7402,6 +7405,7 @@
                 "dang": null,
                 "thumb_vi": false,
                 "rewrite_meta": false,
+                "hashtags": false,
                 "new_cover": false,
                 "cover_ai": false,
                 "cover_style": null
@@ -7565,6 +7569,7 @@
                 "dang": null,
                 "thumb_vi": false,
                 "rewrite_meta": false,
+                "hashtags": false,
                 "new_cover": false,
                 "cover_ai": false,
                 "cover_style": null
@@ -7727,6 +7732,7 @@
                 "dang": null,
                 "thumb_vi": false,
                 "rewrite_meta": false,
+                "hashtags": false,
                 "new_cover": false,
                 "cover_ai": false,
                 "cover_style": null

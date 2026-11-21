@@ -137,3 +137,62 @@ class ProcessOriginalTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HashtagTuyChonTest(unittest.TestCase):
+    """Hashtag tuỳ chọn trong quy trình (21/11/2026, người dùng: "chuyển hashtag thành optional trong quy trình"): `WorkflowOptions.hashtags`."""
+
+    def test_mac_dinh_bat_nhu_truoc(self):
+        self.assertTrue(WorkflowOptions(langs=["vi"]).hashtags)
+
+    def test_giu_video_goc_tat_hashtag_thi_khong_goi_y_va_khong_gan(self):
+        st = {}
+        with mock.patch.object(quy_trinh.lib, "get_meta_vi", return_value=None), \
+                mock.patch.object(quy_trinh, "_translate_meta", return_value=("Tên mới", "Mô tả mới", ["mot"])), \
+                mock.patch.object(quy_trinh, "_goi_y_hashtag") as gy, \
+                mock.patch.object(quy_trinh.lib, "save_meta_vi") as save:
+            out = quy_trinh._rewrite_meta(ITEM, _opts(hashtags=False), st)
+        self.assertEqual(out, ("Tên mới", "Mô tả mới", None), "thành phẩm đăng không kèm hashtag")
+        gy.assert_not_called()
+        self.assertEqual(save.call_args.args[4], ["mot"], "hashtag AI trả kèm vẫn nằm trong bộ nhớ đệm cho lúc bật lại")
+
+    def test_giu_video_goc_tat_hashtag_ma_ai_khong_tra_hashtag_thi_khong_hoi_them(self):
+        with mock.patch.object(quy_trinh.lib, "get_meta_vi", return_value=None), \
+                mock.patch.object(quy_trinh, "_translate_meta", return_value=("Tên mới", "Mô tả mới", [])), \
+                mock.patch.object(quy_trinh, "_goi_y_hashtag") as gy, mock.patch.object(quy_trinh.lib, "save_meta_vi"):
+            out = quy_trinh._rewrite_meta(ITEM, _opts(hashtags=False), {})
+        self.assertIsNone(out[2])
+        gy.assert_not_called()
+
+    def _build(self, **kw):
+        item = {"id": "a1", "platform": "Bilibili", "title": "Tên gốc", "description": "Mô tả gốc", "duration": 60, "size": 1, "rel": "x.mp4"}
+        buoc = {}
+        with mock.patch.object(quy_trinh, "gather_cues", return_value=([[0.0, 1.0, "你好"]], "zh", "ocr")), \
+                mock.patch.object(quy_trinh, "_audio_path_of", return_value="x.mp4"), \
+                mock.patch.object(quy_trinh.lib, "get_meta_vi", return_value=("Tên", "Mô tả")), mock.patch.object(quy_trinh, "_nho_chuoi"), \
+                mock.patch.object(quy_trinh.lib, "get_meta_tags", return_value=None), \
+                mock.patch.object(quy_trinh, "_speaker_gender", return_value=("Female", None, None)), \
+                mock.patch.object(quy_trinh, "_cue_genders", return_value=(None, None)), \
+                mock.patch.object(quy_trinh, "_goi_y_hashtag", return_value=["goi", "y"]) as gy:
+            _, info = quy_trinh._build_request(item, WorkflowOptions(langs=["vi"], **kw), buoc_truoc=buoc)
+        return info, gy, buoc
+
+    def test_che_do_dich_tat_hashtag(self):
+        info, gy, buoc = self._build(hashtags=False)
+        self.assertIsNone(info["hashtags"])
+        gy.assert_not_called()
+        self.assertEqual(buoc["steps"][-1]["name"], "Viết lại tên và mô tả")
+
+    def test_che_do_dich_bat_hashtag_van_goi_y_bu_nhu_cu(self):
+        info, gy, buoc = self._build()
+        self.assertEqual(info["hashtags"], ["goi", "y"])
+        gy.assert_called_once()
+        self.assertEqual(buoc["steps"][-1]["name"], "Viết lại tên, mô tả và hashtag")
+
+    def test_bat_tat_hashtag_khong_doi_chu_ky_cong_doan(self):
+        """Đổi công tắc không được làm viết lại tên hay dựng lại thành phẩm của video đã xử lý."""
+        from backend.dung_video.services import quy_trinh_chuan
+        for mode in ("dub", "original"):
+            bat = _opts(mode=mode, hashtags=True).model_dump()
+            tat = _opts(mode=mode, hashtags=False).model_dump()
+            self.assertEqual(quy_trinh_chuan.signatures(ITEM, bat), quy_trinh_chuan.signatures(ITEM, tat), mode)

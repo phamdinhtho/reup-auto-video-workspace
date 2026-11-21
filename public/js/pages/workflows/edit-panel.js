@@ -31,7 +31,7 @@ function waEditPanel(w) {
   const { srcLangSel, hasHard, hardLangSel, cover, coverAuto, coverMode, coverPos, coverH, coverTop, coverTopPos, sec: secSrcVideo } = origVideo;
   const { autoOn, fmtSel, fitSel, trimOn, trimStart, trimEnd, cropOn, crops, cropScale, logoOn, logoPos, logoSize, logoOp, wmOn, wmText, wmFont, wmColor, wmPos, wmSize, wmOp, wmMove, wmEvery, regOn, regs, ctOn, cts, cgOn, cgCorners, cgW, cgH, cgMode, logoSel, syncEdit } = autoEdit;
   const { wm } = autoEdit;
-  const { saveProd, thumbVi, rewriteMeta, newCover, coverStyle, syncProd } = product;
+  const { saveProd, thumbVi, rewriteMeta, hashtagOpt, newCover, coverStyle, syncProd } = product;
   const { srt, fb, sec: secSrt } = srtSec;
   const { hasStyle, genre, note, sec: secTr } = trans;
   const { keepOrig, orig, duck, viKeep, viDefault, sec: secOrig } = audio;
@@ -94,6 +94,7 @@ function waEditPanel(w) {
       save_product: saveProd.input.checked,
       thumb_vi: saveProd.input.checked && thumbVi.input.checked,
       rewrite_meta: isOrig() && saveProd.input.checked && rewriteMeta.input.checked,
+      hashtags: hashtagOpt.input.checked,                     // hashtag tuỳ chọn (mặc định bật); tắt thì thành phẩm đăng không kèm hashtag
       new_cover: saveProd.input.checked && newCover.input.checked,
       cover_style: saveProd.input.checked && newCover.input.checked && coverStyle.input.checked ? "nhan_vat" : null,   // ghép nhân vật cắt từ video (null = AI làm mới ảnh bìa gốc như cũ)
       cover_ai: false,                                        // không còn công tắc: ảnh bìa mới luôn do AI tạo (server bỏ qua trường này)

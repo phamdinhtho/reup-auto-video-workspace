@@ -96,7 +96,7 @@ function waBody(w) {
   const steps = orig ? [
     ["Chọn video", `Video có sẵn trong Kho · ${cr.length ? `kênh ${cr.map((p) => p.name_vi || p.name).join(", ")}` : w.sources.length ? "theo nguồn đã chọn" : "cả Kho"} · chưa xử lý thành công · tối đa ${w.limit} video mỗi lần${o.split_over_min ? ` · tự chia video dài hơn ${o.split_over_min} phút thành các phần ~${o.split_part_min || 80} phút` : ""}`],
     ["Giữ video gốc", "Không dịch, không lồng tiếng, không render lại"],
-    ["Viết lại tên và mô tả", o.rewrite_meta && o.save_product !== false ? "AI viết lại tên, mô tả và gợi ý hashtag trước khi đăng" : "Không: giữ tên và mô tả gốc"],
+    ["Viết lại tên và mô tả", o.rewrite_meta && o.save_product !== false ? (o.hashtags !== false ? "AI viết lại tên, mô tả và gợi ý hashtag trước khi đăng" : "AI viết lại tên và mô tả trước khi đăng (không hashtag)") : "Không: giữ tên và mô tả gốc"],
     ["Chỉnh sửa tự động", o.auto_edit ? (editParts.join(", ") || "bật") : "Không"],
     ["Lưu thành phẩm", o.save_product !== false ? "Video gốc vào Kho (AutoReup / Thành phẩm)" : "Chỉ đánh dấu đã tải, không lưu bản sao"],
     ["Tạo ảnh bìa mới", o.new_cover && o.save_product !== false
