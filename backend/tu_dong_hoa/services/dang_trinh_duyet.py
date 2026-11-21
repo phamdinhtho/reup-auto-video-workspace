@@ -26,6 +26,7 @@ import re
 import subprocess
 import threading
 import time
+import unicodedata
 import urllib.error
 import urllib.request
 from urllib.parse import parse_qs, quote, urlparse
@@ -91,6 +92,7 @@ JS_TIEN_DO = ("(()=>{const t=(document.body&&document.body.innerText)||'';"
               "const sz=(t.match(/\\d+(?:[.,]\\d+)?\\s*(?:KB|MB|GB)/gi)||[]).slice(0,4).join('|');return pc+'#'+pb+'#'+sz;})()")
 TOI_DA_THEM = 600               # đồng hồ canh việc: quá hạn tải lên + ngần này giây thì đóng trình duyệt (phòng lời gọi nào đó treo hẳn)
 FB_TIEP_TOI_DA = 12             # Facebook chỉ cần vài lần "Tiếp"; bấm hơn ngần này mà chưa tới nút đăng là đang kẹt
+FB_DIEN_LAI_TOI_DA = 3          # ô mô tả mất chữ đã điền quá ngần này lần thì dừng, không đăng bài thiếu tiêu đề (xem `_dang_facebook`)
 THU_LAI_TOI_DA = 2              # số lần đăng lại TỰ ĐỘNG sau lỗi chắc chắn chưa có bài (ngoài lần đầu)
 THUC_DAY_NHIP = 300             # giây giữa hai lần quét việc đăng bị mất (thuc_day)
 BUOC_DA_BAM = "Đã bấm Đăng"     # bộ đăng gọi buoc() với chữ mở đầu này NGAY SAU khi bấm nút đăng cuối: từ đó bài có thể đã lên dù báo lỗi
@@ -279,7 +281,11 @@ _khoa_cua_so_giu = threading.Lock()
 # đời 02/11/2026, trong cửa sổ đã dùng rồi, chuyển kênh (dấu ✓ ở "Tất cả các kênh" đổi thật) mà Studio vẫn hiện "không có quyền xem trang này",
 # 0/6 lần chuyển sang AI Short Film hoặc Ẩm thực thành công; dùng cửa sổ mới mỗi lần thì 7/7 lần thành công (nhờ vậy chốt chặn đăng nhầm kênh không biến
 # thành "không đăng được kênh nào"). Chưa biết vì sao cửa sổ cũ hỏng (đã thử tải lại, xoá sessionStorage, chờ trang ổn định: đều không sửa được).
-NEN_TANG_KHONG_DUNG_LAI_CUA_SO = ("youtube",)
+# Facebook (21/11/2026, người dùng báo Page "Cậu Vàng Review" đăng bài không có tiêu đề): đối chiếu danh sách bài của Page trong Business Suite với Kho, bài đăng
+# trong cửa sổ MỚI (lần đầu sau khi server nạp lại) đều có tiêu đề (19/11 21:41, 20/11 21:45), còn bài đăng trong cửa sổ đã đăng thật một bài trước đó thì
+# hỏng: lên với tên "Thước phim của bạn" (20/11 3:15, 21/11 0:49), hoặc không có trên Page dù bộ đăng báo xong (21/11 03:54, 10:06). Chạy thử hai lượt
+# liền nhau trong một cửa sổ (không bấm Chia sẻ) thì không hỏng, nên chưa biết trang giữ lại gì sau một lần đăng thật. Cửa sổ mới mỗi lần như YouTube.
+NEN_TANG_KHONG_DUNG_LAI_CUA_SO = ("youtube", "facebook")
 
 
 def _dong_an_toan(cs) -> None:
@@ -585,6 +591,28 @@ class _CuaSo:
             return False
         self.cdp.call("Input.insertText", {"text": chu}, session=self.sid)
         return True
+
+    def o_mo_ta(self, chu: str) -> str:
+        """Ô soạn còn giữ `chu` đã điền không: 'co' | 'thieu' (có ô soạn mà ô mô tả không còn đầu `chu`) | 'khong_thay' (bước này không có ô soạn).
+        Cùng cách chọn vùng và ô như `dien_o_trong`: có ô mang nhãn mô tả thì xét ĐÚNG ô đó, không thì ô nào còn chữ cũng được. So 20 chữ cái/chữ số
+        đầu, bỏ khoảng trắng, dấu câu, emoji, để trang có tự đổi dấu cách hay biểu tượng cũng không bị coi là mất chữ."""
+        can = re.sub(r"[\W_]", "", unicodedata.normalize("NFC", chu))[:20]
+        if not can:
+            return "co"
+        return self.js("""(() => {
+            const vis = e => !!(e.offsetParent || e.getClientRects().length);
+            const n = s => (s || '').normalize('NFC').replace(/[^\\p{L}\\p{N}]/gu, '');
+            const S = '[contenteditable=true], [role=textbox], textarea';
+            const d = document.querySelector('[role=dialog]');
+            const root = (d && d.querySelector(S)) ? d : ((location.hostname.startsWith('business.') || location.pathname.includes('reel')) ? document : null);
+            if (!root) return 'khong_thay';
+            const all = [...root.querySelectorAll(S)].filter(vis);
+            if (!all.length) return 'khong_thay';
+            const re = /(mô tả|chú thích|describe|caption|nhập|viết)/i;
+            const t = all.find(e => re.test(e.getAttribute('aria-label') || e.getAttribute('placeholder') || e.getAttribute('data-placeholder') || ''));
+            const co = e => n(e.innerText || e.value).includes(__CAN__);
+            return (t ? co(t) : all.some(co)) ? 'co' : 'thieu';
+        })()""".replace("__CAN__", json.dumps(can))) or "khong_thay"
 
     def chup(self, x: float, y: float, rong: float, cao: float) -> bytes:
         """Chụp một vùng của trang (toạ độ theo tài liệu, px CSS) thành PNG: lấy logo đúng như đang hiển thị, không phải tải ảnh từ CDN
@@ -1513,7 +1541,23 @@ def _dang_facebook(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: str, 
     da_bia = not (anh_bia and loai == "page")        # chỉ Page có mục ảnh bìa đã dò; mục này chỉ ở bước Tạo nên phải đặt TRƯỚC khi bấm Tiếp
     han_bia = time.time() + FB_ANH_BIA_CHO
     gia_han = _GiaHan(cs, _han_tai_len(tep))
-    so_tiep = 0
+    so_tiep = dien_lai = 0
+
+    def con_mo_ta() -> bool:
+        """Đọc lại ô mô tả ngay trước khi rời bước đang có nó (bấm Tiếp, bấm nút cuối). Mất chữ thì điền lại và trả False (vòng sau xét lại);
+        quá `FB_DIEN_LAI_TOI_DA` lần thì DangLoi TRƯỚC điểm không quay lại. Đã gặp 21/11/2026: Page đăng bài tên "Thước phim của bạn" (không tiêu đề)
+        mà bộ đăng vẫn báo xong, vì trước đây chữ chỉ được điền một lần, không ai đọc lại."""
+        nonlocal dien_lai
+        if not chu or cs.o_mo_ta(chu) != "thieu":
+            return True
+        dien_lai += 1
+        if dien_lai > FB_DIEN_LAI_TOI_DA:
+            raise DangLoi(f"Ô mô tả của Facebook mất tiêu đề và mô tả đã điền ({FB_DIEN_LAI_TOI_DA} lần điền lại vẫn trống): dừng, không đăng bài thiếu tiêu đề.")
+        buoc(f"Lưu ý: ô mô tả của Facebook bị mất chữ trước khi sang bước sau, đã điền lại tiêu đề và mô tả (lần {dien_lai}).")
+        cs.dien_o_trong(chu)
+        time.sleep(1)
+        return False
+
     while not gia_han.het_gio():
         if not da_dien:
             da_dien = cs.dien_o_trong(chu)
@@ -1535,6 +1579,8 @@ def _dang_facebook(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: str, 
             time.sleep(1)
             continue
         if tiep == "enabled":
+            if not con_mo_ta():
+                continue
             so_tiep += 1
             if so_tiep > FB_TIEP_TOI_DA:          # đã gặp 28/10/2026: vòng này lặp tới hết hạn tải lên (cả giờ) khi Facebook không cho sang bước cuối
                 raise DangLoi(f"Facebook bắt bấm 'Tiếp' hơn {FB_TIEP_TOI_DA} lần mà vẫn chưa tới nút đăng (có thể đang chờ bạn chọn gì đó hoặc giao diện đã đổi).")
@@ -1543,6 +1589,8 @@ def _dang_facebook(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: str, 
             time.sleep(1.5)
             continue
         if tiep == "none" and not da_bam_cuoi and da_dien and da_ai and cs.trang_thai_nut(FB_BUOC_CUOI, o_duoi=True) == "enabled":
+            if not con_mo_ta():
+                continue
             if chay_thu:
                 raise DangChayThu("Đã tới nút đăng cuối của Facebook, chưa bấm.")
             buoc("Đang bấm đăng...")

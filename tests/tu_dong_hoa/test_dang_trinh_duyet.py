@@ -1325,8 +1325,9 @@ class NhanAiTiktokTest(unittest.TestCase):
 class CuaSoFb:
     """Thay `_CuaSo` cho Facebook: mô phỏng trình soạn Reels (video tải xong thì bấm Tiếp `tiep_so` lần rồi tới nút đăng cuối)."""
 
-    def __init__(self, tiep_so=2, het_han=False, hop_thoai_xong=False, nut_bia_sau=0, bia_loi=False):
+    def __init__(self, tiep_so=2, het_han=False, hop_thoai_xong=False, nut_bia_sau=0, bia_loi=False, mat_chu=0):
         self.nhat_ky, self.tiep_so, self.tiep_da_bam = [], tiep_so, 0
+        self.mat_chu = mat_chu                         # số lần đọc lại ô mô tả ở bước Tạo mà thấy mất chữ (lỗi đăng Facebook 21/11/2026)
         self.da_tai, self.cuoi_da_bam, self.het_han = False, False, het_han
         self.hop_thoai_xong = hop_thoai_xong          # Business Suite: sau khi đăng hiện hộp thoại "Đang xử lý thước phim", trình soạn không tự đóng
         self.nut_bia_sau, self.bia_loi, self.hoi_nut_bia = nut_bia_sau, bia_loi, 0   # mục "Hình thu nhỏ": hiện sau `nut_bia_sau` lần hỏi (None = không bao giờ hiện)
@@ -1383,6 +1384,14 @@ class CuaSoFb:
         self.nhat_ky.append(("dien", chu))
         return True
 
+    def o_mo_ta(self, chu):
+        if self.tiep_da_bam > 0:                       # các bước sau bước Tạo của Business Suite không còn ô soạn (đã đo thật)
+            return "khong_thay"
+        if self.mat_chu > 0:
+            self.mat_chu -= 1
+            return "thieu"
+        return "co"
+
 
 class DangFacebookTest(unittest.TestCase):
     page = {"id": "0123456789ab", "nen_tang": "facebook", "ten": "Fan Club", "loai": "page",
@@ -1429,6 +1438,30 @@ class DangFacebookTest(unittest.TestCase):
     def test_link_page_da_luu_hong_thi_bao_loi(self):
         with self.assertRaises(dang.DangLoi):
             self.chay(CuaSoFb(), {**self.page, "url": "https://business.facebook.com/latest/home"})
+
+    def test_o_mo_ta_mat_chu_thi_dien_lai_roi_moi_bam_tiep(self):
+        """Page từng lên bài tên "Thước phim của bạn" (không tiêu đề) mà bộ đăng báo xong (21/11/2026): đọc lại ô mô tả trước khi rời bước Tạo."""
+        cs, buoc = CuaSoFb(tiep_so=2, mat_chu=1), []
+        with mock.patch.object(dang.time, "sleep"):
+            dang._dang_facebook(cs, self.page, Path("v.mp4"), "Tiêu đề", "Mô tả", "PUBLIC", buoc.append)
+        thao_tac = [o[0] for o in cs.nhat_ky if o[0] in ("dien", "bam_nut")]
+        self.assertEqual(thao_tac, ["dien", "dien", "bam_nut", "bam_nut", "bam_nut"], "điền lại TRƯỚC lần bấm Tiếp đầu tiên")
+        self.assertTrue(cs.cuoi_da_bam)
+        self.assertTrue(any(x.startswith("Lưu ý: ô mô tả") for x in buoc), "người dùng thấy được là đã phải điền lại")
+
+    def test_o_mo_ta_mat_chu_mai_thi_dung_khong_dang(self):
+        cs = CuaSoFb(tiep_so=2, mat_chu=99)
+        with self.assertRaises(dang.DangLoi) as cm:
+            self.chay(cs, self.page)
+        self.assertIn("không đăng bài thiếu tiêu đề", str(cm.exception))
+        self.assertFalse(cs.cuoi_da_bam)
+        self.assertEqual([o for o in cs.nhat_ky if o[0] == "bam_nut"], [], "dừng ở bước Tạo, chưa bấm gì")
+        self.assertEqual(len([o for o in cs.nhat_ky if o[0] == "dien"]), 1 + dang.FB_DIEN_LAI_TOI_DA)
+
+    def test_chay_thu_cung_doc_lai_o_mo_ta(self):
+        cs = CuaSoFb(tiep_so=1, mat_chu=99)
+        with self.assertRaises(dang.DangLoi):
+            self.chay(cs, self.page, chay_thu=True)
 
 
 class AnhBiaFacebookTest(unittest.TestCase):

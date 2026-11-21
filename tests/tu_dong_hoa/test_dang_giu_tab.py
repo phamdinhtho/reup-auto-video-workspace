@@ -190,11 +190,11 @@ class CuaSoGiuTest(unittest.TestCase):
 
     def test_bat_trinh_duyet_chung_thi_giu_cua_so_va_dung_lai_cho_viec_sau(self):
         with mock.patch.object(dang.trinh_duyet_chung, "bat", return_value=True):
-            self.dung("facebook")
+            self.dung("tiktok")
             self.assertEqual(len(CuaSoGia.ds), 1)
             self.assertFalse(CuaSoGia.ds[0].da_dong)               # KHÔNG đóng
-            self.assertIs(dang._cua_so_giu["facebook"], CuaSoGia.ds[0])
-            self.dung("facebook")
+            self.assertIs(dang._cua_so_giu["tiktok"], CuaSoGia.ds[0])
+            self.dung("tiktok")
             self.assertEqual(len(CuaSoGia.ds), 1, "việc thứ hai phải dùng lại đúng cửa sổ, không mở thêm")
             self.assertEqual(CuaSoGia.ds[0].so_dat_lai, 1)         # được đưa về trạng thái sạch trước khi dùng lại
             self.assertFalse(CuaSoGia.ds[0].da_dong)
@@ -217,18 +217,29 @@ class CuaSoGiuTest(unittest.TestCase):
             self.dung("youtube")
             self.dung("facebook")
             self.dung("tiktok")
-            self.dung("facebook")                                  # Facebook dùng lại cửa sổ của nó
+            self.dung("tiktok")                                    # TikTok dùng lại cửa sổ của nó
         self.assertEqual(sorted(dang._cua_so_giu), ["facebook", "tiktok", "youtube"])
         self.assertEqual(len(CuaSoGia.ds), 3)
+
+    def test_facebook_giu_cua_so_sau_viec_nhung_viec_sau_mo_cua_so_moi(self):
+        """21/11/2026: bài đăng trong cửa sổ Facebook đã đăng thật một bài thì lên không có tiêu đề hoặc không lên; cửa sổ mới thì đúng."""
+        with mock.patch.object(dang.trinh_duyet_chung, "bat", return_value=True):
+            self.dung("facebook")
+            self.assertFalse(CuaSoGia.ds[0].da_dong)               # vẫn ở lại sau khi xong việc
+            self.dung("facebook")
+        self.assertEqual(len(CuaSoGia.ds), 2, "việc thứ hai phải mở cửa sổ mới")
+        self.assertEqual(CuaSoGia.ds[0].so_dat_lai, 0)
+        self.assertTrue(CuaSoGia.ds[0].da_dong)
+        self.assertIs(dang._cua_so_giu["facebook"], CuaSoGia.ds[1])
 
     def test_loi_nghiep_vu_van_giu_cua_so_vi_van_dung_duoc(self):
         with mock.patch.object(dang.trinh_duyet_chung, "bat", return_value=True):
             with self.assertRaises(dang.DangLoi):
-                self.dung("facebook", loi=dang.DangLoi("Không thấy nút"))
+                self.dung("tiktok", loi=dang.DangLoi("Không thấy nút"))
             with self.assertRaises(dang.DangChayThu):
-                self.dung("facebook", loi=dang.DangChayThu("Đã tới nút Đăng"))
+                self.dung("tiktok", loi=dang.DangChayThu("Đã tới nút Đăng"))
         self.assertFalse(CuaSoGia.ds[0].da_dong)
-        self.assertIs(dang._cua_so_giu["facebook"], CuaSoGia.ds[0])
+        self.assertIs(dang._cua_so_giu["tiktok"], CuaSoGia.ds[0])
 
     def test_loi_ket_noi_hay_loi_la_thi_dong_cua_so_va_lan_sau_mo_lai(self):
         with mock.patch.object(dang.trinh_duyet_chung, "bat", return_value=True):
