@@ -1059,8 +1059,9 @@ def _tom_tat_nhan(nhan: list) -> str:
 
 def _buoc_cam_xuc(job: dict, req: DubJob, cues: list, lib_item: str | None, boi_canh: str | None, canh_bao: list, khoa: threading.Lock) -> list | None:
     """Bước "Gắn nhãn cảm xúc" (luôn bật từ 13/11/2026, `req.emotion`): MỘT lần cho cả video, SAU khi có lời gốc và TRƯỚC khi các ngôn ngữ dịch/đọc (xem `cam_xuc`). Trả nhãn từng
-    dòng theo thứ tự `cues`, hoặc None khi không bật / không gắn được. KHÔNG bao giờ làm hỏng việc lồng tiếng: DeepSeek chưa bật hay lỗi thì các dòng đoán theo dấu câu
-    và có cảnh báo; lỗi bất ngờ thì bỏ biểu cảm; chỉ việc huỷ hoặc tạm dừng mới dừng cả tác vụ. Có mục Kho thì từng lô lưu ngay khi xong (`kho.save_checkpoint`)."""
+    dòng theo thứ tự `cues`, hoặc None khi không bật / không gắn được. KHÔNG bao giờ làm hỏng việc lồng tiếng: AI gắn nhãn theo chuỗi DeepSeek → ChatGPT → Meta AI → Grok → Qwen
+    (`cam_xuc.ai_san_sang`, 21/11/2026), không AI nào dùng được hay mọi AI lỗi thì các dòng đoán theo dấu câu và có cảnh báo; lỗi bất ngờ thì bỏ biểu cảm; chỉ việc huỷ hoặc
+    tạm dừng mới dừng cả tác vụ. Có mục Kho thì từng lô lưu ngay khi xong (`kho.save_checkpoint`)."""
     if not req.emotion or not cues:
         return None
     nghe = kho.get_nhan_cues(lib_item, cues) if lib_item else None   # nhãn Grok nghe được từ chính GIỌNG NÓI (lưu cạnh lời gốc, xem phu_de_grok): dùng thẳng, khỏi nhờ DeepSeek đoán từ chữ
@@ -1071,7 +1072,8 @@ def _buoc_cam_xuc(job: dict, req: DubJob, cues: list, lib_item: str | None, boi_
     _ghi_buoc(job, "emotion", "Gắn nhãn cảm xúc", status="running", percent=0, detail="đang chuẩn bị")
     # Chữ tiến độ CHUNG của tác vụ cũng phải đổi: bước này chạy trước khi dịch nên trước 17/11/2026 tác vụ vẫn ghi "Đang chờ đến lượt..." suốt mấy phút gắn nhãn
     job["stage"] = "Đang gắn nhãn cảm xúc cho giọng đọc..."
-    dung_ai = chat_web.enabled()
+    cac_ai = cam_xuc.ai_san_sang()          # DeepSeek → ChatGPT → Meta AI → Grok → Qwen, chỉ AI đang dùng được (21/11/2026: DeepSeek hết lượt thì AI khác làm)
+    dung_ai = bool(cac_ai)
     nho = None
     if lib_item:
         nho = {"doc": lambda: kho.get_checkpoint(lib_item, "cam_xuc", cam_xuc.KHOA_CK),
@@ -1083,20 +1085,25 @@ def _buoc_cam_xuc(job: dict, req: DubJob, cues: list, lib_item: str | None, boi_
     try:
         nhan, st = cam_xuc.gan_nhan(
             [c[2] for c in cues], boi_canh, GENRES[req.genre][0] if req.genre in GENRES else None, check=lambda: _kiem_tra_huy(job),
-            progress=tien_do, nho=nho, dung_ai=dung_ai)
+            progress=tien_do, nho=nho, dung_ai=dung_ai, cac_ai=cac_ai)
     except Exception as e:
         _kiem_tra_huy(job)                                   # huỷ hay tạm dừng thì ném lại ở đây; còn lại là lỗi bất ngờ
         _ghi_buoc(job, "emotion", status="error", detail=f"không gắn được nhãn cảm xúc ({str(e)[:100]})")
         with khoa:
             canh_bao.append(f"Biểu cảm: không gắn được nhãn cảm xúc ({str(e)[:100]}), giọng đọc đều như thường.")
         return None
-    chi_tiet = _tom_tat_nhan(nhan) + (f" · {st['nho']} dòng dùng lại bản đã lưu" if st["nho"] else "")
+    chi_tiet = _tom_tat_nhan(nhan) + (f" · {st['nho']} dòng dùng lại bản đã lưu" if st["nho"] else "") + cam_xuc.mo_ta_ai(st)
     _ghi_buoc(job, "emotion", status="done", percent=100, detail=chi_tiet)
     with khoa:
         if not dung_ai:
-            canh_bao.append("Biểu cảm: DeepSeek chưa bật nên chỉ đoán theo dấu câu (bật ở trang AI dịch để AI gắn nhãn).")
+            ds = ("DeepSeek chưa bật" if not chat_web.enabled() else "DeepSeek đang nghỉ vì hết lượt" if chat_web.dang_het_luot()
+                  else "DeepSeek chưa dùng được")
+            canh_bao.append(f"Biểu cảm: {ds} và không có AI dự phòng nào (ChatGPT, Meta AI, Grok, Qwen) dùng được nên chỉ đoán theo dấu câu "
+                            "(bật ở trang AI dịch để AI gắn nhãn).")
         elif st["dau_cau"]:
-            canh_bao.append(f"Biểu cảm: {st['dau_cau']}/{len(nhan)} dòng đoán theo dấu câu vì DeepSeek chưa trả lời được (đã hỏng {st['loi']} lô).")
+            loi = "; ".join(f"{cam_xuc.ten_ai(t)}: {m[:80]}" for t, m in (st.get("loi_ai") or {}).items())
+            canh_bao.append(f"Biểu cảm: {st['dau_cau']}/{len(nhan)} dòng đoán theo dấu câu vì các AI chưa trả lời được (đã hỏng {st['loi']} lô"
+                            + (f"; {loi}" if loi else "") + ").")
     return nhan
 
 

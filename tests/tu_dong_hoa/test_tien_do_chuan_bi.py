@@ -87,12 +87,13 @@ class CamXucChuTienDoTest(unittest.TestCase):
         job = {"stage": "Đang chờ đến lượt...", "steps": []}
         thay: list = []
 
-        def gan_nhan(texts, boi_canh, the_loai, check, progress, nho, dung_ai):
+        def gan_nhan(texts, boi_canh, the_loai, check, progress, nho, dung_ai, cac_ai=None):
             progress("đang gắn nhãn cảm xúc 120/240 dòng", 0.5)
             thay.append(job["stage"])
             return ["binh_thuong"] * len(texts), {"nho": 0, "dau_cau": 0, "loi": 0}
         req = mock.Mock(emotion=True, genre=None)
         with mock.patch.object(long_tieng.cam_xuc, "gan_nhan", side_effect=gan_nhan), \
+                mock.patch.object(long_tieng.cam_xuc, "ai_san_sang", return_value=["webchat"]), \
                 mock.patch.object(long_tieng.chat_web, "enabled", return_value=True):
             long_tieng._buoc_cam_xuc(job, req, CUES, None, None, [], __import__("threading").Lock())
         self.assertEqual(thay, ["Đang gắn nhãn cảm xúc 120/240 dòng"])

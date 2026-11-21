@@ -755,7 +755,7 @@ def trinh_san_sang(trinh: str) -> bool:
         if trinh == "chatgpt":
             return chatgpt_web.van_ban_san_sang()
         if trinh == "webchat":
-            return chat_web.enabled()
+            return chat_web.enabled() and not chat_web.dang_het_luot()      # tài khoản hết lượt: nghỉ tới giờ reset, AI kế tiếp làm
         if trinh in _WEB_KHAC:
             return _web_khac_san_sang(trinh)
     except Exception:
@@ -871,13 +871,15 @@ def translator_chain() -> dict:
     gpt = chatgpt_web.status()
     cgpt_on = gpt["van_ban"]
     wc = chat_web.status()
+    web_bat = chat_web.enabled()
     rows = [
         {"id": "chatgpt", "label": f"{gpt['label']} (dịch và viết nội dung)", "ready": cgpt,
          "note": "" if cgpt else ("Đang tắt." if gpt["logged_in_at"] else "Chưa đăng nhập."),
          "switch": {"on": cgpt_on, "can": bool(gpt["logged_in_at"])}},
         {"id": "webchat", "label": f"{wc['label']} (dịch và viết nội dung)", "ready": web,
-         "note": "" if web else ("Đang tắt." if wc["logged_in_at"] else "Chưa đăng nhập."),
-         "switch": {"on": web, "can": bool(wc["logged_in_at"])}},
+         "note": "" if web else (f"Đang nghỉ vì hết lượt (còn khoảng {max(1, int(wc.get('het_luot_con') or 0) // 60)} phút)." if web_bat and wc.get("het_luot_con")
+                                 else "Đang tắt." if wc["logged_in_at"] else "Chưa đăng nhập."),
+         "switch": {"on": web_bat, "can": bool(wc["logged_in_at"])}},     # công tắc vẫn bật khi đang nghỉ vì hết lượt
     ]
     for t, m in _WEB_KHAC.items():
         try:

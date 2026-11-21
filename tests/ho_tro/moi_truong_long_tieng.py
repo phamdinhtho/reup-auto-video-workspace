@@ -10,7 +10,7 @@ import time
 import unittest
 from unittest import mock
 
-from backend.giong_noi.services import long_tieng
+from backend.giong_noi.services import cam_xuc, long_tieng
 from backend.shared.tac_vu import co_so_tac_vu
 from backend.tu_dong_hoa.services import quy_trinh
 from backend.kho_video.services import kho as lib
@@ -65,7 +65,11 @@ class DubEnvCase(unittest.TestCase):
             mock.patch.object(quy_trinh, "translate_texts", fake_translate),     # tên/mô tả dịch bằng bản giả, không gọi mạng
             mock.patch.object(quy_trinh.chat_web, "enabled", return_value=False),  # không chạm DeepSeek thật của máy đang chạy test
             mock.patch.object(quy_trinh.chatgpt_web, "van_ban_san_sang", return_value=self.VAN_BAN_SAN_SANG),  # và không chạm ChatGPT thật (mặc định tắt;
-        ]                                                                          # viết tên/mô tả qua ChatGPT, _translate_meta_plain dùng fake_translate)
+                                                                           # viết tên/mô tả qua ChatGPT, _translate_meta_plain dùng fake_translate)
+            # Gắn nhãn cảm xúc chỉ xét DeepSeek (như trước 21/11/2026): chuỗi AI dự phòng mà thấy ChatGPT "sẵn sàng" (lớp con đặt VAN_BAN_SAN_SANG để giả lập DỊCH) sẽ gọi
+            # `chatgpt_web.ask` THẬT (đã gặp ở test_dich_som: mở trình duyệt với hồ sơ trống). Test chuỗi AI tự patch lại `cam_xuc.ai_san_sang`.
+            mock.patch.object(cam_xuc, "ai_san_sang", lambda: ["webchat"] if cam_xuc.chat_web.enabled() else []),
+        ]
         for p in self._patches:
             p.start()
         lib._save_index([{"id": "a1", "key": "k:a1", "url": "", "title": "V", "rel": "Bilibili/K/v.mp4", "ext": "mp4",

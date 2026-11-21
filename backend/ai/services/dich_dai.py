@@ -74,8 +74,8 @@ def _retrying(call, check, reset=None, tien_do=None, retries=None):
         bat_dau = time.monotonic()
         try:
             return call()
-        except chat_web.WebChatError:
-            if attempt >= retries:
+        except chat_web.WebChatError as e:
+            if attempt >= retries or getattr(e, "het_luot", False):      # hết lượt (DeepSeekHetLuot...): thử lại không giúp gì, để người gọi chuyển AI ngay
                 raise
             if tien_do is not None:
                 # Ghi cả THỜI GIAN lần hỏi hỏng đã chờ (C1 của docs/memory/toi-uu-quy-trinh.md): một lần chờ "2p16s" không nói được là trang chat treo hay chỉ sinh

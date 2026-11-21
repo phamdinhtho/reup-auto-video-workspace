@@ -356,5 +356,107 @@ class ConfigAndLoginGuardTest(unittest.TestCase):
         self.assertFalse(chat_web.enabled())
 
 
+class HetLuotTest(unittest.TestCase):
+    """Tài khoản DeepSeek hết lượt (21/11/2026, ảnh của người dùng: "Usage limit reached ... Your limit will reset on Nov 22, 2026 at 00:00"): không mở cuộc mới,
+    giữ cuộc đang dùng, nghỉ tới giờ reset, trong lúc nghỉ báo lỗi ngay không mở trình duyệt."""
+    CU = "https://chat.deepseek.com/a/chat/s/cuoc-cu"
+    THONG_BAO = "Server is busy. Usage limit reached. Your limit will reset on Nov 22, 2026 at 00:00."
+    ANSWER = '```json\n["ok"]\n```'
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.patch = mock.patch.object(chat_web, "CONFIG_FILE", Path(self.tmp.name) / "webchat.json")
+        self.patch.start()
+
+    def tearDown(self):
+        self.patch.stop()
+        self.tmp.cleanup()
+
+    def chay(self, states, phien=CU):
+        """`_ask_locked` dùng lại cuộc `phien` với trạng thái trang theo kịch bản; trả (kết quả hoặc lỗi, lệnh CDP)."""
+        cdp, seq = FakeCdp(), iter(states)
+
+        def fake_state(_cdp, _sid, _prov, _nonce=""):
+            try:
+                return next(seq)
+            except StopIteration:
+                return states[-1]
+        with mock.patch.object(chat_web, "_page", return_value=(cdp, "s1")), mock.patch.object(chat_web, "_state", fake_state), \
+                mock.patch.object(chat_web, "_eval", return_value=True), mock.patch.object(chat_web.time, "sleep", lambda s: None), \
+                mock.patch.object(chat_web, "SETTLE", 0), mock.patch.object(chat_web, "RESEND_AFTER", 0), \
+                mock.patch.object(chat_web, "HISTORY_SETTLE", 0), mock.patch.object(chat_web, "READY_TIMEOUT", 0.2):
+            chat_web.set_last_session_url(phien)
+            try:
+                return chat_web._ask_locked(chat_web.PROVIDERS["deepseek"], "P", lambda t: chat_web.extract_json_array(t) is not None, 5), cdp.calls
+            except chat_web.WebChatError as e:
+                return e, cdp.calls
+
+    def test_het_luot_khong_mo_cuoc_moi_giu_cuoc_cu_va_bat_dau_nghi(self):
+        out, calls = self.chay([{"input": True, "n": 0, "typed": 0},
+                                {"input": True, "n": 0, "limit": True, "mark": True, "quota": True, "quota_after": True, "quota_text": self.THONG_BAO}])
+        self.assertIsInstance(out, chat_web.DeepSeekHetLuot)
+        self.assertNotIsInstance(out, chat_web.SessionUnusable)
+        self.assertTrue(out.het_luot)
+        self.assertEqual(len(keys(calls, "Input.insertText")), 1, "chỉ gửi MỘT tin, không mở cuộc mới rồi gửi lại")
+        self.assertEqual(chat_web.get_last_session_url(), self.CU)
+        self.assertTrue(chat_web.dang_het_luot())
+        self.assertGreater(chat_web.status()["het_luot_con"], 0)
+
+    def test_thong_bao_cu_trong_lich_su_khong_bi_nhan_la_het_luot(self):
+        # Chữ "Usage limit reached" của lần trước còn trong cuộc dùng lại (đứng TRƯỚC tin vừa gửi): chỉ là lỗi của cuộc đó (`limit`), mở cuộc mới như cũ
+        out, calls = self.chay([{"input": True, "n": 0, "typed": 0},
+                                {"input": True, "n": 0, "limit": True, "mark": True, "quota": True, "quota_after": False},
+                                {"input": True, "n": 0, "typed": 0},
+                                {"input": True, "n": 1, "text": self.ANSWER}, {"input": True, "n": 1, "text": self.ANSWER}])
+        self.assertEqual(out, self.ANSWER)
+        self.assertFalse(chat_web.dang_het_luot())
+
+    def test_trang_khong_cho_gui_chi_hien_thong_bao_het_luot(self):
+        with mock.patch.object(chat_web, "CHO_THONG_BAO_KHONG_GUI", 0):
+            out, _ = self.chay([{"input": True, "n": 0, "typed": 0},
+                                {"input": True, "n": 0, "typed": 5, "mark": False, "quota": True, "quota_text": "Usage limit reached."}],
+                               phien=chat_web.PROVIDERS["deepseek"]["url"])
+        self.assertIsInstance(out, chat_web.DeepSeekHetLuot)
+
+    def test_dang_nghi_thi_bao_ngay_khong_mo_trinh_duyet(self):
+        chat_web._update_config(het_luot_den=chat_web.time.time() + 600)
+        with mock.patch.object(chat_web, "_ask_locked", side_effect=AssertionError("không được mở trình duyệt")):
+            with self.assertRaises(chat_web.DeepSeekHetLuot) as cm:
+                chat_web.ask("x", lambda t: True)
+        self.assertIn("hết lượt", str(cm.exception))
+
+    def test_hoi_duoc_thi_bo_dau_nghi_da_het_han(self):
+        chat_web._update_config(het_luot_den=chat_web.time.time() - 5)
+        with mock.patch.object(chat_web, "_ask_locked", return_value="ok"), mock.patch.object(chat_web, "_browser_lock"):
+            self.assertEqual(chat_web.ask("x", lambda t: True), "ok")
+        self.assertIsNone(chat_web._read_config().get("het_luot_den"))
+
+    def test_doc_gio_reset(self):
+        import datetime as dt
+        now = dt.datetime(2026, 11, 21, 19, 0).timestamp()
+        self.assertEqual(chat_web.doc_gio_reset(self.THONG_BAO, now), dt.datetime(2026, 11, 22, 0, 0).timestamp())
+        self.assertEqual(chat_web.doc_gio_reset("Your limit will reset on December 1 2026", dt.datetime(2026, 11, 30).timestamp()),
+                         dt.datetime(2026, 12, 1).timestamp())
+        self.assertIsNone(chat_web.doc_gio_reset("Your limit will reset on Nov 20, 2026 at 00:00.", now), "đã qua")
+        self.assertIsNone(chat_web.doc_gio_reset("Your limit will reset on Dec 22, 2026 at 00:00.", now), "xa vô lý")
+        self.assertIsNone(chat_web.doc_gio_reset("Usage limit reached.", now))
+        self.assertIsNone(chat_web.doc_gio_reset("reset on Foo 22, 2026", now))
+
+    def test_khong_doc_duoc_gio_reset_thi_nghi_mac_dinh(self):
+        loi = chat_web._het_luot("Usage limit reached.")
+        self.assertIsInstance(loi, chat_web.DeepSeekHetLuot)
+        self.assertAlmostEqual(chat_web.con_lai_het_luot(), chat_web.NGHI_SAU_HET_LUOT, delta=5)
+
+    def test_chuoi_dich_bo_qua_deepseek_khi_dang_nghi(self):
+        from backend.ai.services import dich
+        chat_web._update_config(enabled=True, logged_in_at="2026-11-21T10:00:00")
+        self.assertTrue(dich.trinh_san_sang("webchat"))
+        chat_web._update_config(het_luot_den=chat_web.time.time() + 1800)
+        self.assertFalse(dich.trinh_san_sang("webchat"))
+        dong = next(r for r in dich.translator_chain()["chain"] if r["id"] == "webchat")
+        self.assertIn("hết lượt", dong["note"])
+        self.assertTrue(dong["switch"]["on"], "công tắc vẫn bật trong lúc nghỉ")
+
+
 if __name__ == "__main__":
     unittest.main()

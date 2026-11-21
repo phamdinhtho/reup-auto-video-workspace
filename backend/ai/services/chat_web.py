@@ -91,6 +91,13 @@ class SessionUnusable(WebChatError):
     đã bị xoá). Chỉ lỗi này mới đổi sang cuộc trò chuyện mới; timeout, sai định dạng hay chưa đăng nhập thì giữ nguyên cuộc cũ."""
 
 
+class DeepSeekHetLuot(WebChatError):
+    """TÀI KHOẢN DeepSeek hết lượt ("Usage limit reached ... Your limit will reset on <ngày> at <giờ>", 21/11/2026). Khác `SessionUnusable`: mở cuộc
+    trò chuyện mới không giúp gì (trước đây mỗi lô thử lại 3 lần, mỗi lần mở thêm một cuộc mới, ~50 giây một lô) nên GIỮ cuộc đang dùng và nghỉ tới giờ
+    reset (`het_luot_den` trong cấu hình); trong lúc nghỉ `ask` báo lỗi ngay không mở trình duyệt, và các việc có AI dự phòng chuyển sang AI khác."""
+    het_luot = True
+
+
 # ---------------------------------------------------------------- cấu hình
 
 def _read_config() -> dict:
@@ -141,6 +148,7 @@ def status() -> dict:
         "login": login,
         "last": dict(_last),
         "last_session_url": str(cfg.get("last_session_url") or ""),
+        "het_luot_con": con_lai_het_luot(),          # giây còn nghỉ vì tài khoản hết lượt (0 = dùng được)
     }
 
 
@@ -156,6 +164,69 @@ def set_last_session_url(url: str) -> None:
 
 def clear_last_session_url() -> None:
     _update_config(last_session_url="")
+
+
+# ---------------------------------------------------------------- hết lượt của tài khoản
+
+NGHI_SAU_HET_LUOT = int(os.environ.get("WEBCHAT_NGHI_HET_LUOT") or 60 * 60)   # giây nghỉ khi không đọc được giờ reset trong thông báo của trang
+NGHI_TOI_DA = 48 * 3600                # giờ reset đọc được mà xa hơn chừng này (đọc sai) thì cũng chỉ nghỉ mặc định
+NGHI_THEM = 60                         # nghỉ quá giờ reset thêm chút cho chắc
+CHO_THONG_BAO_KHONG_GUI = 8            # giây: tin chưa hiện trong trang (trang không cho gửi) mà đã thấy thông báo hết lượt thì mới tin là hết lượt
+_THANG = {m: i for i, m in enumerate(("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"), 1)}
+_RESET_RE = re.compile(r"reset\w*\s+(?:on\s+)?([A-Za-z]{3,9})\.?\s+(\d{1,2}),?\s+(\d{4})(?:\s+(?:at\s+)?(\d{1,2}):(\d{2}))?", re.I)
+
+
+def doc_gio_reset(text: str, now: float | None = None) -> float | None:
+    """Thời điểm (epoch, giờ máy) DeepSeek nói lượt dùng được đặt lại, đọc từ "Your limit will reset on Nov 22, 2026 at 00:00"; None nếu không đọc được,
+    đã qua, hoặc xa vô lý (> `NGHI_TOI_DA`)."""
+    import datetime as _dt
+    m = _RESET_RE.search(text or "")
+    if not m:
+        return None
+    thang = _THANG.get(m.group(1)[:3].lower())
+    if not thang:
+        return None
+    try:
+        ts = _dt.datetime(int(m.group(3)), thang, int(m.group(2)), int(m.group(4) or 0), int(m.group(5) or 0)).timestamp()
+    except (ValueError, OverflowError, OSError):
+        return None
+    now = time.time() if now is None else now
+    return ts if now < ts <= now + NGHI_TOI_DA else None
+
+
+def _het_luot(text: str = "") -> DeepSeekHetLuot:
+    """Ghi nhận tài khoản vừa báo hết lượt (bắt đầu nghỉ tới giờ reset, không đọc được thì `NGHI_SAU_HET_LUOT`) và trả lỗi để ném lên."""
+    reset = doc_gio_reset(text)
+    den = (reset + NGHI_THEM) if reset else time.time() + NGHI_SAU_HET_LUOT
+    try:
+        _update_config(het_luot_den=den, het_luot_luc=time.strftime("%Y-%m-%dT%H:%M:%S"))
+    except Exception:
+        pass                                   # không ghi được cấu hình thì vẫn báo lỗi hết lượt như thường
+    return DeepSeekHetLuot(f"{PROVIDERS[provider()]['label']} báo hết lượt sử dụng (Usage limit reached), nghỉ tới "
+                           f"{time.strftime('%H:%M %d/%m', time.localtime(den))}; việc có AI dự phòng sẽ chuyển sang AI khác.")
+
+
+def con_lai_het_luot() -> int:
+    """Số giây DeepSeek còn đang nghỉ vì hết lượt (0 = dùng được)."""
+    try:
+        return max(0, int(float(_read_config().get("het_luot_den") or 0) - time.time()))
+    except (TypeError, ValueError):
+        return 0
+
+
+def dang_het_luot() -> bool:
+    return con_lai_het_luot() > 0
+
+
+def _xoa_het_luot() -> None:
+    if _read_config().get("het_luot_den"):
+        _update_config(het_luot_den=None, het_luot_luc=None)
+
+
+def bo_het_luot() -> dict:
+    """Thử lại DeepSeek ngay (bỏ thời gian nghỉ), ví dụ giờ reset đọc sai."""
+    _xoa_het_luot()
+    return status()
 
 
 def _set_last(ok: bool, message: str = "") -> None:
@@ -274,10 +345,10 @@ _STATE_SCRIPT = """(() => {
   const input = document.querySelector(__INPUT__);
   const all = [...document.querySelectorAll(__MESSAGE__)];
   let nodes = all;
+  let mark = null;
   if (nonce) {
     // Cuộc trò chuyện dài chỉ được vẽ vài khối gần nhất (số khối luôn như cũ dù đã có câu trả lời mới, đã đo 26/10/2026), nên không
     // đếm khối được: chỉ lấy các khối nằm SAU tin có mã này (chưa gửi thì chưa có mã trong trang, n = 0).
-    let mark = null;
     const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     while (w.nextNode()) { if (w.currentNode.nodeValue.includes(nonce)) { mark = w.currentNode; break; } }
     nodes = mark ? all.filter(b => mark.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) : [];
@@ -287,14 +358,27 @@ _STATE_SCRIPT = """(() => {
   // Thông báo lỗi của trang là chữ ngắn nằm ngoài các khối trả lời. Không quét cả body: cuộc trò chuyện dùng lại chứa lời thoại
   // cũ, một dòng phụ đề có chữ "server is busy" sẽ bị nhận nhầm là trang báo lỗi.
   const limitRe = /hạn mức|limit reached|quota exceeded|context length exceeded|cuộc trò chuyện quá dài|start a new chat|bắt đầu cuộc trò chuyện mới|quá tải|server is busy|máy chủ bận/i;
-  let limit = false;
+  // HẾT LƯỢT CỦA TÀI KHOẢN (21/11/2026, ảnh của người dùng: dưới tin vừa gửi "Usage limit reached. Please try again after your quota resets.", cạnh ô chat
+  // "Server is busy. Usage limit reached. Your limit will reset on Nov 22, 2026 at 00:00."): khác `limit` (lỗi của MỘT cuộc trò chuyện), mở cuộc mới không giúp gì.
+  // `quotaAfter` chỉ tính chữ nằm SAU tin có mã của lượt này: thông báo cũ còn trong lịch sử cuộc trò chuyện dùng lại không được làm nhận nhầm là đang hết lượt.
+  const quotaRe = /usage limit reached|limit will reset|quota resets|đã đạt giới hạn sử dụng|giới hạn sẽ được đặt lại/i;
+  let limit = false, quota = false, quotaAfter = false, quotaText = '';
   for (const el of document.querySelectorAll('body *')) {
     if (el.children.length || el.closest(__MESSAGE__)) continue;
     const t = el.textContent || '';
-    if (t.length <= 200 && limitRe.test(t)) { limit = true; break; }
+    if (t.length > 200) continue;
+    if (limitRe.test(t)) limit = true;
+    if (quotaRe.test(t)) {
+      quota = true;
+      if (mark && (mark.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)) quotaAfter = true;
+      const p = el.parentElement, pt = p ? (p.textContent || '') : '';
+      const full = pt.length <= 300 && quotaRe.test(pt) ? pt : t;           // giờ reset có thể nằm ở thẻ con bên cạnh
+      if (!quotaText || (/reset/i.test(full) && /\\d/.test(full))) quotaText = full;
+    }
   }
   return JSON.stringify({input: !!input, path: location.pathname, typed: typed.length,
-                         n: nodes.length, total: all.length, text: last ? (last.innerText || '') : '', limit: limit});
+                         n: nodes.length, total: all.length, text: last ? (last.innerText || '') : '', limit: limit,
+                         mark: !!mark, quota: quota, quota_after: quotaAfter, quota_text: quotaText.slice(0, 300)});
 })()"""
 
 _TYPED_SCRIPT = """(() => {
@@ -691,6 +775,9 @@ def _ask_one_try(prov: dict, prompt: str, done, timeout: float, images: list | N
                 resent = True
             if images and time.time() - t0 > SEND_STUCK_AFTER and int(s.get("typed") or 0) > 0:
                 raise WebChatError(f"{prov['label']} không gửi được tin kèm ảnh (ảnh tải lên lỗi hoặc máy chủ bận).")
+            # Tài khoản hết lượt: xét TRƯỚC `limit` (cùng chữ "limit reached") vì đây không phải lỗi của cuộc trò chuyện, mở cuộc mới không giúp gì
+            if s.get("quota_after") or (s.get("quota") and not s.get("mark") and time.time() - t0 > CHO_THONG_BAO_KHONG_GUI):
+                raise _het_luot(str(s.get("quota_text") or ""))
             # Kiểm tra xem có thông báo lỗi / hết hạn mức
             if s.get("limit"):
                 raise SessionUnusable(f"{prov['label']} báo lỗi hoặc hết hạn mức phiên.")
@@ -894,10 +981,17 @@ def ask(prompt: str, done, timeout: float = ASK_TIMEOUT, images: list | None = N
     with _login_lock:
         if _login["state"] == "waiting":
             raise WebChatError(f"Đang mở cửa sổ đăng nhập {prov['label']}, hãy hoàn tất hoặc huỷ trước.")
+    con = con_lai_het_luot()
+    if con > 0:                        # đang nghỉ vì hết lượt: báo ngay, không mở trình duyệt và không gửi thêm tin (mỗi tin gửi lúc hết lượt là một cuộc trò chuyện rác)
+        raise DeepSeekHetLuot(f"{prov['label']} đang nghỉ vì hết lượt sử dụng (còn khoảng {max(1, con // 60)} phút).")
     if not _browser_lock.acquire(timeout=QUEUE_TIMEOUT):
         raise WebChatError(f"{prov['label']} đang bận với lượt dịch khác, hãy thử lại sau.")
     try:
         text = _ask_locked(prov, prompt, done, timeout, images)
+        try:
+            _xoa_het_luot()
+        except Exception:
+            pass
         if _session is not None:
             _session["used"] = time.time()
     except WebChatError as e:

@@ -4,6 +4,7 @@ chữ ký công đoạn, và chạy trọn tác vụ lồng tiếng (ffmpeg th�
 import array
 import asyncio
 from contextlib import ExitStack
+import json
 from pathlib import Path
 import re
 import tempfile
@@ -14,7 +15,7 @@ from unittest import mock
 from backend.dung_video.models.chinh_sua import EditSource
 from backend.giong_noi.models.long_tieng import DubJob
 from backend.tu_dong_hoa.models.quy_trinh import WorkflowOptions
-from backend.ai.services import chat_web, dich_dai
+from backend.ai.services import chat_web, chatgpt_web, dich, dich_dai, grok_web, meta_web, qwen_web
 from backend.dung_video.services import quy_trinh_chuan
 from backend.giong_noi.services import cam_xuc, giong_vieneu, long_tieng
 from backend.kho_video.services import kho
@@ -272,6 +273,129 @@ class GanNhanTest(unittest.TestCase):
         self.assertEqual((out, asked), ([], []))
 
 
+class ChuoiAiTest(unittest.TestCase):
+    """AI dự phòng (21/11/2026, DeepSeek hết lượt làm cả video 2446 dòng rơi về đoán theo dấu câu, 0 dòng có biểu cảm): DeepSeek → ChatGPT → Meta AI → Grok → Qwen."""
+
+    @staticmethod
+    def so_trong_json(prompt: str) -> list:
+        """Số dòng trong mảng dữ liệu của lời nhờ `_MAU_DONG`."""
+        return [so for so, _ in json.loads(prompt.split("ngôn ngữ gốc]):\n", 1)[1])]
+
+    def chay(self, texts, cac_ai, deepseek=None, chatgpt=None, meta=None, grok=None):
+        """Mỗi AI là hàm (số lần đã hỏi AI đó, lời nhờ) -> chữ trả lời; None = không được gọi tới."""
+        goi: dict = {}
+        progress: list = []
+
+        def gia(ten, ham, tra_tuple=False):
+            def f(prompt, done, *a, **k):
+                goi.setdefault(ten, []).append(prompt)
+                if ham is None:
+                    self.fail(f"không được hỏi {ten}")
+                out = ham(len(goi[ten]), prompt)
+                self.assertTrue(done(out), f"{ten}: câu trả lời đủ phải được `done` nhận")
+                return (out, "link") if tra_tuple else out
+            return f
+        with ExitStack() as st:
+            st.enter_context(mock.patch.object(chat_web, "ask", gia("webchat", deepseek)))
+            st.enter_context(mock.patch.object(chat_web, "reset_session"))
+            st.enter_context(mock.patch.object(chatgpt_web, "ask", gia("chatgpt", chatgpt, tra_tuple=True)))
+            st.enter_context(mock.patch.object(meta_web, "hoi_chu", gia("meta", meta)))
+            st.enter_context(mock.patch.object(grok_web, "hoi_chu", gia("grok", grok)))
+            st.enter_context(mock.patch.object(dich_dai, "RETRY_PAUSE", 0))
+            out, stats = cam_xuc.gan_nhan(texts, cac_ai=cac_ai, progress=lambda t, f: progress.append(t))
+        return out, stats, goi, progress
+
+    @staticmethod
+    def tra_loi_dong(prompt, nhan="gian"):
+        """Câu trả lời đánh số kiểu DeepSeek / ChatGPT (lời nhờ `_MAU`)."""
+        ds = [int(m.group(1)) for m in re.finditer(r"(?m)^(\d+)\|", prompt.split("CÁC DÒNG CẦN GẮN NHÃN")[1])]
+        return "\n".join(f"{so}|{nhan}" for so in ds) + "\nDONE"
+
+    def test_deepseek_het_luot_thi_chatgpt_lam_va_khong_hoi_lai_deepseek(self):
+        n = cam_xuc.CHUNK * 2 + 5
+
+        def ds(k, prompt):
+            raise chat_web.DeepSeekHetLuot("DeepSeek báo hết lượt sử dụng")
+        out, stats, goi, progress = self.chay([f"d{i}" for i in range(n)], ["webchat", "chatgpt"], deepseek=ds,
+                                              chatgpt=lambda k, p: self.tra_loi_dong(p, "buon"))
+        self.assertEqual(len(goi["webchat"]), 1, "hết lượt: không thử lại, không hỏi lại ở các lô sau")
+        self.assertEqual(len(goi["chatgpt"]), 3)
+        self.assertEqual(out, ["buon"] * n)
+        self.assertEqual((stats["ai"], stats["dau_cau"], stats["loi"], stats["theo_ai"]), (n, 0, 0, {"chatgpt": n}))
+        self.assertTrue(any("chuyển sang ChatGPT" in t for t in progress), progress)
+        self.assertIn("gắn bằng ChatGPT", cam_xuc.mo_ta_ai(stats))
+        self.assertIn("bỏ qua DeepSeek", cam_xuc.mo_ta_ai(stats))
+
+    def test_ai_doc_chu_cua_trang_khong_doc_nham_tin_vua_gui(self):
+        """Meta AI / Grok / Qwen trả cả tin vừa gửi: lời nhờ không được có `số|nhãn` hay DONE, dòng thoại có `|` cũng không lọt thành kết quả."""
+        texts = ["Hôm nay trời đẹp", "12|so what", "3|gian", "Anh dám lừa tôi sao?!"]
+
+        def meta(k, prompt):
+            self.assertNotIn("DONE", prompt)
+            self.assertEqual(cam_xuc.doc_nhan(prompt, 1, 10 ** 6), {}, "không chuỗi nào trong lời nhờ đọc được thành kết quả")
+            self.assertFalse(cam_xuc._du_dong(prompt, 1, len(texts)))
+            self.assertEqual(self.so_trong_json(prompt), [1, 2, 3, 4])
+            return prompt + "\n1|binh_thuong\n2|vui\n3|so\n4|gian"          # chữ của trang: tin vừa gửi rồi câu trả lời
+        out, stats, goi, _ = self.chay(texts, ["meta"], meta=meta)
+        self.assertEqual(out, ["binh_thuong", "vui", "so", "gian"])
+        self.assertEqual(stats["theo_ai"], {"meta": 4})
+
+    def test_ai_du_phong_thu_lai_mot_lan_roi_sang_ai_ke(self):
+        def meta(k, prompt):
+            raise meta_web.MetaWebError("Meta AI trả lời sai định dạng")
+
+        def grok(k, prompt):
+            return "\n".join(f"{so}|vui" for so in self.so_trong_json(prompt))
+        out, stats, goi, _ = self.chay(["a", "b"], ["meta", "grok"], meta=meta, grok=grok)
+        self.assertEqual(len(goi["meta"]), cam_xuc.RETRIES_DU_PHONG + 1)
+        self.assertEqual(out, ["vui", "vui"])
+        self.assertIn("meta", stats["loi_ai"])
+
+    def test_ai_hong_hai_lo_lien_thi_bo_cho_phan_con_lai(self):
+        n = cam_xuc.CHUNK * 4
+
+        def ds(k, prompt):
+            raise chat_web.WebChatError("trang chat lỗi")
+        out, stats, goi, _ = self.chay([f"d{i}" for i in range(n)], ["webchat", "chatgpt"], deepseek=ds,
+                                       chatgpt=lambda k, p: self.tra_loi_dong(p, "vui"))
+        self.assertEqual(len(goi["webchat"]), cam_xuc.STRIKES_MAX * (dich_dai.DRAFT_RETRIES + 1), "hai lô đầu còn hỏi DeepSeek, từ lô ba thì thôi")
+        self.assertEqual(out, ["vui"] * n)
+        self.assertEqual((stats["loi"], stats["dung"]), (0, False))
+
+    def test_grok_het_luot_thi_sang_qwen_ngay(self):
+        def grok(k, prompt):
+            raise grok_web.GrokHetLuot("Grok báo hết lượt")
+        qwen_goi: list = []
+
+        def qwen(prompt, done, *a, **k):
+            qwen_goi.append(prompt)
+            return "\n".join(f"{so}|nhan_manh" for so in self.so_trong_json(prompt))
+        with mock.patch.object(qwen_web, "hoi_chu", qwen):
+            out, stats, goi, _ = self.chay(["a"], ["grok", "qwen"], grok=grok)
+        self.assertEqual(len(goi["grok"]), 1)
+        self.assertEqual(out, ["nhan_manh"])
+        self.assertEqual(len(qwen_goi), 1)
+
+    def test_moi_ai_deu_hong_thi_doan_theo_dau_cau(self):
+        def hong(k, prompt):
+            raise chat_web.WebChatError("lỗi")
+        out, stats, _, _ = self.chay(["xong rồi!", "thôi..."], ["webchat", "chatgpt"], deepseek=hong, chatgpt=hong)
+        self.assertEqual(out, ["vui", "buon"])
+        self.assertEqual((stats["loi"], stats["dau_cau"], stats["ai"]), (1, 2, 0))
+
+    def test_ai_san_sang_theo_dung_thu_tu(self):
+        san = {"webchat": False, "chatgpt": True, "meta": True, "grok": False, "qwen": True}
+        with mock.patch.object(dich, "trinh_san_sang", lambda t: san[t]):
+            self.assertEqual(cam_xuc.ai_san_sang(), ["chatgpt", "meta", "qwen"])
+
+    def test_loi_nho_deepseek_giu_nguyen_ban_da_duyet(self):
+        p = cam_xuc.soan_prompt([(1, "a"), (2, "b")])
+        self.assertIn("VÍ DỤ", p)
+        self.assertIn("Dòng cuối cùng ghi đúng chữ DONE", p)
+        self.assertIn("6. Mỗi số dòng xuất hiện ĐÚNG MỘT lần", p)
+        self.assertTrue(p.rstrip().endswith("1|a\n2|b"))
+
+
 class TtsTest(unittest.TestCase):
     @staticmethod
     def _communicate_gia(ghi: list):
@@ -489,6 +613,21 @@ class TacVuCamXucTest(DubEnvCase):
         job = self.chay(emotion=True, tra_loi=chat_web.WebChatError("trang chat lỗi"))
         self.assertEqual(self.nhan_thay, [["binh_thuong", "ngac_nhien", "buon"]])
         self.assertTrue(any("đoán theo dấu câu" in w for w in job["result"]["warnings"]), job["result"]["warnings"])
+
+    def test_deepseek_het_luot_thi_chatgpt_gan_nhan_va_buoc_con_ghi_ro(self):
+        chatgpt_hoi: list = []
+
+        def chatgpt(prompt, done, *a, **k):
+            chatgpt_hoi.append(prompt)
+            return "1|binh_thuong\n2|gian\n3|buon\nDONE", "link"
+        with mock.patch.object(cam_xuc, "ai_san_sang", return_value=["webchat", "chatgpt"]), mock.patch.object(chatgpt_web, "ask", chatgpt):
+            job = self.chay(emotion=True, tra_loi=chat_web.DeepSeekHetLuot("DeepSeek báo hết lượt sử dụng"))
+        self.assertEqual(self.nhan_thay, [["binh_thuong", "gian", "buon"]])
+        self.assertEqual((len(self.hoi), len(chatgpt_hoi)), (1, 1))
+        b = self.buoc(job, "emotion")
+        self.assertIn("gắn bằng ChatGPT 3 dòng", b["detail"])
+        self.assertIn("bỏ qua DeepSeek", b["detail"])
+        self.assertEqual([w for w in job["result"]["warnings"] if "Biểu cảm" in w], [], "AI dự phòng gắn đủ thì không có cảnh báo")
 
     def test_loi_bat_ngo_o_buoc_gan_nhan_khong_lam_hong_tac_vu(self):
         with mock.patch.object(cam_xuc, "gan_nhan", side_effect=ValueError("hỏng bất ngờ")):
