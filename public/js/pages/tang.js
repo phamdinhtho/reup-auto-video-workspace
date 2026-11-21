@@ -441,7 +441,7 @@ function tgParamsUI(loai, tham) {
     dongBo();
   } else if (loai === "don_hoan_thanh") {
     // Tự dọn video Hoàn thành (21/11/2026): cùng thao tác với nút "Dọn dẹp Hoàn thành" của Kho, server: tang_luu_tru._don_hoan_thanh
-    box.append(tgEl("div", { class: "notice-warn", role: "note" }, "Việc này XOÁ file KHÔNG hoàn tác: thành phẩm và mọi file của video gốc (video, tiếng, phụ đề, bản dịch...). Giữ lại link, tên, kênh và ảnh bìa gốc để lần lấy video sau KHÔNG tải lại video đó. Bài đã đăng trên nền tảng không bị xoá."),
+    box.append(tgEl("div", { class: "notice-warn tg-public", role: "note" }, "Việc này XOÁ file KHÔNG hoàn tác: thành phẩm và mọi file của video gốc (video, tiếng, phụ đề, bản dịch...). Giữ lại link, tên, kênh và ảnh bìa gốc để lần lấy video sau KHÔNG tải lại video đó. Bài đã đăng trên nền tảng không bị xoá."),
       tgEl("label", { class: "e-field" }, "Dọn video đã Hoàn thành từ (ngày) trở lên",
         tgEl("input", { id: "tg-p-ngay", class: "text-input", type: "number", min: "1", max: "365", value: tham.so_ngay || 7 })),
       tgEl("p", { class: "hint" }, "Tính từ lúc cả video gốc và mọi thành phẩm của nó đều Hoàn thành (đăng đủ nơi). Video không ghi lúc Hoàn thành thì không tự dọn (dọn tay ở tab Hoàn thành của Kho)."));
